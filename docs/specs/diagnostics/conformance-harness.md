@@ -3,7 +3,7 @@
 **Status:** Active
 **Target Platforms:** `[XSC]`, `[XSA]`, `[HDI]`, `[CLOUD]`
 **Components under test:** `source.hanasql` TextMate grammar, SQL formatter (`formatDocument`), syntax analyzer (`HANA-SYN-*`)
-**Implementation:** `test/helpers/conformance.ts` (checks), `test/conformance.test.ts` (fixture suite)
+**Implementation:** `test/helpers/conformance.ts` (checks, fixture parser), `test/conformance.test.ts` (fixture suite), `test/mutation.test.ts` (mutation sweep)
 
 ---
 
@@ -114,3 +114,30 @@ A case passes when:
 5. The matrix has a `deterministic` (`@fix`) or `ambiguous` (`@choice`) row for `<ruleId>`.
 
 Snippets follow the rules of §2.1: re-authored, minimal, one mistake per snippet.
+
+---
+
+## 3. Mutation sweep
+
+Location: `test/mutation.test.ts`, run by `npm test`. The fixture suite proves that valid code stays clean; the sweep proves that the analyzer notices when valid code breaks. It derives broken snippets from valid ones and requires an error diagnostic for each.
+
+### 3.1 Sources
+
+- Every file under `samples/` outside `samples/broken/` whose language (`package.json` suffix) is a SQLScript block language: `sql`, `hanasql`, `hdbprocedure`, `hdbfunction`, `hdbtablefunction`, `hdbscalarfunction`, `hdblibrary`, `hdbtrigger`.
+- Every case of `test/fixtures/conformance/*.sql` (§2) without `-- @todo syntax`.
+
+A source with a `HANA-SYN-*` diagnostic of its own is skipped (the fixture suite and the clean-sample sweep report it), and so is a source with a routine body in another language (`LANGUAGE GRAPH`, `LANGUAGE RLANG`), which the analyzer does not check.
+
+### 3.2 Operators
+
+Each mutant applies one operator at one site of one source. Mutants are enumerated in source order, never drawn at random, so the suite is the same on every run and a failure names the source, the line and the token.
+
+| Operator | Site | Expected |
+| :--- | :--- | :--- |
+| `drop-semicolon` | A `;` that ends a statement of a block's statement list, a compound statement or a library member (`syntax-rules.md` `HANA-SYN-025` item 2): inside `BEGIN ... END`, at parenthesis depth 0, not directly after another `;` or a word of catalog role `compound-boundary-prev` (`BEGIN`, `THEN`, `ELSE`, `DO`, ...), and not directly before another `;` | at least one `error` of category `syntax` |
+
+A site lies inside `BEGIN ... END` when a `BEGIN` is open: `BEGIN` and `CASE` open a level, `END CASE` and a plain `END` close one, and `END IF | WHILE | FOR | LOOP` close nothing (their openers are not counted). Comments, strings and quoted identifiers never hold a site (the formatter tokenizer skips them).
+
+### 3.3 Known gaps
+
+A mutant the analyzer does not report yet is listed in `KNOWN_GAPS` of `test/mutation.test.ts` as `<source>:<line>:<operator>` with a reason. `<source>` is the repository path of a sample or `<fixture file>#<case title>` of a fixture case; `<line>` counts from 1 within the sample or the case snippet. The pass / known-failure semantics of §2.2 apply: a listed mutant that is reported fails the suite until its entry is removed, and an unlisted mutant that is not reported fails it.
