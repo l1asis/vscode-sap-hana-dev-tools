@@ -809,6 +809,58 @@ test('hanasql: the clause context words stay identifiers outside their clauses',
   bareIn('source.hanasql', 'CREATE GRAPH WORKSPACE g EDGE TABLE e SOURCE a TARGET b KEY k VERTEX TABLE v KEY id; SELECT source, label FROM e;', ['source', 'label']);
 });
 
+const GRAPHSCRIPT_FN = 'support.function.sqlscript.hanasql';
+
+test('hanasql: GraphScript SOURCE, TARGET and type casts are functions inside LANGUAGE GRAPH bodies', () => {
+  const src = [
+    'CREATE PROCEDURE hops (OUT n DECIMAL) LANGUAGE GRAPH READS SQL DATA AS',
+    'BEGIN',
+    "  GRAPH g = GRAPH(\"NET\", \"ROADS\");",
+    '  FOREACH e IN EDGES(:g) {',
+    '    VERTEX a = SOURCE(:e); VERTEX b = TARGET (:e);',
+    '    IF (:e.closed) { END TRAVERSE; }',
+    "    INTEGER i = INTEGER(:e.len); BIGINT l = BIGINT(:i); DOUBLE d = DOUBLE(:l); NVARCHAR s = NVARCHAR(:e.name);",
+    "    VARCHAR v = VARCHAR(:s); TIMESTAMP ts = TIMESTAMP('2026-01-01'); DATE dt = DATE('2026-01-01');",
+    '    n = TO_BIGINT(:e.cnt, 0L);',
+    '  }',
+    'END;',
+  ].join('\n');
+  const t = tokenize('source.hanasql', src);
+  for (const w of ['SOURCE', 'TARGET', 'TO_BIGINT']) assert.deepEqual(scopesOf(t, w), [GRAPHSCRIPT_FN], w);
+  // the declared type keeps the data type scope, the call after `=` is the cast
+  for (const w of ['INTEGER', 'BIGINT', 'DOUBLE', 'NVARCHAR', 'VARCHAR', 'TIMESTAMP', 'DATE']) {
+    assert.deepEqual(scopesOf(t, w, 0), ['storage.type.hanasql'], `${w} declaration`);
+    assert.deepEqual(scopesOf(t, w, 1), [GRAPHSCRIPT_FN], `${w}( cast`);
+  }
+  assert.deepEqual(scopesOf(t, 'LANGUAGE'), ['keyword.other.ddl.hanasql']);
+  assert.deepEqual(scopesOf(t, 'GRAPH'), ['support.constant.hanasql'], 'the language name, as SQLSCRIPT');
+  // END TRAVERSE does not close the body; the final END does and keeps its keyword scope
+  assert.deepEqual(scopesOf(t, 'END', 0), ['keyword.control.flow.hanasql']);
+  assert.deepEqual(scopesOf(t, 'END', 1), ['keyword.control.flow.hanasql']);
+});
+
+test('hanasql: anonymous GraphScript blocks and comments inside the body', () => {
+  const t = tokenize('source.hanasql', 'DO (IN k BIGINT => ?) LANGUAGE GRAPH\nBEGIN\n  -- END of the header\n  VERTEX v = SOURCE(:e);\nEND');
+  assert.deepEqual(scopesOf(t, 'SOURCE'), [GRAPHSCRIPT_FN], 'a comment holding END does not close the body');
+});
+
+test('hanasql: SOURCE, TARGET and the cast names keep their SQL scopes outside graph bodies', () => {
+  const src = [
+    'CREATE PROCEDURE hops (OUT n BIGINT) LANGUAGE GRAPH AS BEGIN n = 1L; END;',
+    'SELECT * FROM HIERARCHY (SOURCE (SELECT node_id, parent_id FROM h));',
+    'CREATE TABLE t (a NVARCHAR(10), b TIMESTAMP, c DECIMAL(5, 2));',
+    "SELECT source(1), TO_BIGINT('7') FROM DUMMY;",
+    'CREATE PROCEDURE q LANGUAGE SQLSCRIPT AS BEGIN SELECT CAST(a AS INTEGER) FROM t; x = TARGET(1); END;',
+  ].join('\n');
+  const t = tokenize('source.hanasql', src);
+  assert.deepEqual(scopesOf(t, 'SOURCE'), [CLAUSE], 'hierarchy clause');
+  assert.deepEqual(scopesOf(t, 'NVARCHAR'), ['storage.type.hanasql'], 'column type');
+  assert.deepEqual(scopesOf(t, 'TIMESTAMP'), ['storage.type.hanasql'], 'column type');
+  assert.deepEqual(scopesOf(t, 'source'), [], 'plain SQL call of an unknown function');
+  assert.deepEqual(scopesOf(t, 'TO_BIGINT'), ['support.function.conversion.hanasql'], 'SQL conversion function');
+  assert.deepEqual(scopesOf(t, 'TARGET'), [], 'SQLScript body');
+});
+
 test('hanasql: anonymization view clauses scope their context words', () => {
   keywordIn(
     'source.hanasql',

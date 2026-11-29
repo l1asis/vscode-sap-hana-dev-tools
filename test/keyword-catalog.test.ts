@@ -169,6 +169,8 @@ test('catalog: the validator accepts the shipped catalog and rejects inconsisten
   assert.match(broken((r) => r.keywords.artifactRoots.hdbprocedure.push('NOT_A_WORD')), /artifactRoots.hdbprocedure: 'NOT_A_WORD' is not a catalog word/);
   assert.match(broken((r) => (r.functions.functions[0].category = 'astrology')), /unknown category 'astrology'/);
   assert.match(broken((r) => r.functions.functions.push({ ...r.functions.functions[0] })), /is listed twice/);
+  assert.match(broken((r) => (r.functions.categories['graphscript-body'].region = 'trigger-body')), /graphscript-body': unknown region 'trigger-body'/);
+  assert.match(broken((r) => delete r.functions.categories['graphscript-body'].scope), /graphscript-body': a region needs a scope/);
   assert.match(
     broken((r) => (r.keywords.roles['expr-prefix-word'].const = 'EXPR_CLAUSE_TERMINATORS')),
     /both emit EXPR_CLAUSE_TERMINATORS into analyzer/
@@ -221,7 +223,10 @@ test('catalog: ordered follow sets keep clause order; derived sets come from fun
 
 test('catalog: every highlighted built-in function has function hover, not keyword hover', () => {
   const raw = readCatalog();
-  const scoped = new Set(Object.entries(raw.functions.categories).filter(([, c]) => c.scope).map(([id]) => id));
+  const cats = Object.entries(raw.functions.categories);
+  const scoped = new Set(cats.filter(([, c]) => c.scope && !c.region).map(([id]) => id));
+  const graphBody = new Set(cats.filter(([, c]) => c.region === 'graph-body').map(([id]) => id));
+  assert.ok(graphBody.size > 0, 'a graph-body category exists');
   const missing: string[] = [];
   for (const f of raw.functions.functions.filter((x) => scoped.has(x.category))) {
     const code = f.signatures[0].startsWith('NEW ') ? `x = NEW ${f.name}(1)` : `x = ${f.name}(1)`;
@@ -229,6 +234,17 @@ test('catalog: every highlighted built-in function has function hover, not keywo
     if (!hover || !hover.markdown.includes(f.signatures[0])) missing.push(f.name);
   }
   assert.deepEqual(missing, []);
+  // graph-body categories: the function card inside a LANGUAGE GRAPH body, never outside it
+  const inBody: string[] = [];
+  const outside: string[] = [];
+  for (const f of raw.functions.functions.filter((x) => graphBody.has(x.category))) {
+    const body = `DO LANGUAGE GRAPH BEGIN x = ${f.name}(1); END;`;
+    if (!getSqlHover(body, body.indexOf(`${f.name}(`) + 1)?.markdown.includes(f.signatures[0])) inBody.push(f.name);
+    const plain = `SELECT ${f.name}(1) FROM DUMMY`;
+    if (getSqlHover(plain, plain.indexOf(f.name) + 1)?.markdown.includes(f.signatures[0])) outside.push(f.name);
+  }
+  assert.deepEqual(inBody, [], 'graph-body functions have a card inside the body');
+  assert.deepEqual(outside, [], 'graph-body functions have no card outside the body');
   const vertices = getSqlHover('n = VERTICES(:g)', 6);
   assert.ok(vertices?.markdown.includes('VERTICES(<graph>) -> MULTISET<VERTEX>'), 'GraphScript VERTICES is a function');
   assert.equal(getSqlHover('x = NOT_A_FUNCTION(1)', 6), null);

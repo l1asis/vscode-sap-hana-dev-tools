@@ -307,3 +307,36 @@ BEGIN
   SELECT COUNT(*) INTO lv_total FROM :lt_codes;
   ov_count := :lv_total;
 END
+
+
+-- @case GraphScript procedure with edge accessors and casts
+-- @todo grammar GraphScript type names in declarations (GRAPH g, VERTEX v) are not scoped
+CREATE PROCEDURE edge_ends (OUT o_hops BIGINT)
+LANGUAGE GRAPH READS SQL DATA AS
+BEGIN
+  GRAPH g = GRAPH("ROADS", "NETWORK");
+  BIGINT hops = 0L;
+  FOREACH e IN EDGES(:g) {
+    VERTEX a = SOURCE(:e);
+    VERTEX b = TARGET(:e);
+    INTEGER len = INTEGER(:e."LEN");
+    hops = :hops + BIGINT(:len);
+  }
+  o_hops = :hops;
+END;
+
+-- @case GraphScript anonymous block with a defaulted cast
+-- @todo grammar GraphScript type names in declarations (GRAPH g, VERTEX v) are not scoped
+DO (IN i_key NVARCHAR(10) => 'A', OUT o_val BIGINT => ?) LANGUAGE GRAPH
+BEGIN
+  GRAPH g = GRAPH("ROADS", "NETWORK");
+  VERTEX v = VERTEX(:g, :i_key);
+  o_val = TO_BIGINT(:v."WEIGHT", 0L);
+END;
+
+-- @case hierarchy SOURCE clause after a GraphScript procedure
+CREATE PROCEDURE one_hop (OUT o_n BIGINT) LANGUAGE GRAPH AS
+BEGIN
+  o_n = 1L;
+END;
+SELECT node_id FROM HIERARCHY (SOURCE (SELECT node_id, parent_id FROM tree_nodes));
