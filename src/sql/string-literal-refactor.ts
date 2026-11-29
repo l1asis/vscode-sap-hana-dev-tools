@@ -110,8 +110,9 @@ function splitEdits(
 }
 
 /**
- * The split point for the cursor (§10.3): out of a `''` pair, then to a word boundary, so a name or a `:name`
- * placeholder of dynamic SQL is never cut. `null` when the point would be an edge of the value.
+ * The split point for the cursor (§10.3): out of a `''` pair, then out of a `:name` / `?n` placeholder, which
+ * Rename reads per literal (§8.3 row 11). Anywhere else it is the cursor. `null` when the point would be an edge of
+ * the value.
  */
 function splitPoint(text: string, lit: StringLiteral, cursor: number): number | null {
   const first = lit.open + 1;
@@ -126,17 +127,19 @@ function splitPoint(text: string, lit: StringLiteral, cursor: number): number | 
     k++;
   }
   const isWord = (k: number): boolean => k >= first && k < last && WORD_CHAR.test(text[k]);
-  const sign = (k: number): boolean => k >= first && (text[k] === ':' || text[k] === '?');
-  if (isWord(at) && (isWord(at - 1) || sign(at - 1))) {
+  if (isWord(at)) {
     let w = at;
     while (isWord(w - 1)) w--;
-    while (sign(w - 1)) w--;
-    if (w > first) {
-      at = w;
-    } else {
-      let e = at;
-      while (isWord(e)) e++;
-      at = e;
+    const s = w - 1;
+    const sign = s >= first && (text[s] === '?' || (text[s] === ':' && text[s - 1] !== ':'));
+    if (sign) {
+      if (s > first) {
+        at = s;
+      } else {
+        let e = at;
+        while (isWord(e)) e++;
+        at = e;
+      }
     }
   }
   return at > first && at < last ? at : null;

@@ -80,18 +80,25 @@ test('split: not offered where the syntax wants one literal or the value could c
   }
 });
 
-test('split: the split point moves out of escapes and words', () => {
+test('split: at the cursor, except inside an escape or a placeholder', () => {
   // between the two quotes of '' -> after the pair, or before it next to the closing quote
   assert.equal(split("SELECT 'it'¦'s here' || c FROM t;"), "SELECT 'it''' || 's here' || c FROM t;");
   assert.equal(split("SELECT 'say ''hi'¦'' || c FROM t;"), "SELECT 'say ''hi' || '''' || c FROM t;");
-  // inside a word -> to its start, or to its end when the start is the start of the value
-  assert.equal(split("SELECT 'one tw¦o' || c FROM t;"), "SELECT 'one ' || 'two' || c FROM t;");
-  assert.equal(split("SELECT 'wo¦rd rest' || c FROM t;"), "SELECT 'word' || ' rest' || c FROM t;");
-  assert.equal(split("SELECT 'wo¦rd' || c FROM t;"), null);
-  // a :name or ? placeholder stays whole
+  // inside a word: exactly at the cursor
+  assert.equal(split("SELECT 'one tw¦o' || c FROM t;"), "SELECT 'one tw' || 'o' || c FROM t;");
+  assert.equal(split("SELECT 'wo¦rd' || c FROM t;"), "SELECT 'wo' || 'rd' || c FROM t;");
+  assert.equal(split("SELECT 'ab¦cd ' || c FROM t;"), "SELECT 'ab' || 'cd ' || c FROM t;");
+  assert.equal(split(proc("EXEC 'SELECT lv_n¦ame FROM DUMMY';")), proc("EXEC 'SELECT lv_n' || 'ame FROM DUMMY';"));
+  // a :name or ?n placeholder stays whole: to before its sign, or after its name at the start of the value
   assert.equal(split(proc("EXEC 'SELECT :lv_n¦ame FROM DUMMY' USING :lv;")), proc("EXEC 'SELECT ' || ':lv_name FROM DUMMY' USING :lv;"));
   assert.equal(split(proc("EXEC 'SELECT :¦a FROM DUMMY' USING :a;")), proc("EXEC 'SELECT ' || ':a FROM DUMMY' USING :a;"));
   assert.equal(split(proc("EXEC 'SELECT ?¦1 FROM DUMMY' USING :a;")), proc("EXEC 'SELECT ' || '?1 FROM DUMMY' USING :a;"));
+  assert.equal(split(proc("EXEC ':l¦v FROM DUMMY' USING :lv;")), proc("EXEC ':lv' || ' FROM DUMMY' USING :lv;"));
+  assert.equal(split(proc("EXEC ':l¦v' USING :lv;")), null);
+  // before the sign and after the name are not inside; ::name is a system variable, not a placeholder
+  assert.equal(split(proc("EXEC 'SELECT ¦:a FROM DUMMY' USING :a;")), proc("EXEC 'SELECT ' || ':a FROM DUMMY' USING :a;"));
+  assert.equal(split(proc("EXEC 'SELECT :a¦ FROM DUMMY' USING :a;")), proc("EXEC 'SELECT :a' || ' FROM DUMMY' USING :a;"));
+  assert.equal(split(proc("EXEC 'SELECT ::ROW¦COUNT FROM DUMMY';")), proc("EXEC 'SELECT ::ROW' || 'COUNT FROM DUMMY';"));
   // the edges of the value and single-space parts
   assert.equal(split("SELECT '¦abc ' || c FROM t;"), null);
   assert.equal(split("SELECT 'abc ¦' || c FROM t;"), null);
@@ -122,8 +129,6 @@ test('split onto a new line: the indent of the line plus one formatter unit', ()
     "SELECT 'ab '\n    ||'cd' || c FROM t;"
   );
   assert.equal(split("SELECT 'ab ¦cd' || c FROM t;", { ...OPTIONS, spacesAroundOperators: false }), "SELECT 'ab '||'cd' || c FROM t;");
-  // the edge case that refused these: a word at the start whose end leaves a single space
-  assert.equal(split("SELECT 'ab¦cd ' || c FROM t;"), null);
 });
 
 test('join: the run of literals around the cursor or selection', () => {
@@ -168,6 +173,7 @@ test('split then join gives back the original text', () => {
     proc("EXEC 'SELECT a FROM t1 ¦WHERE a > 0';"),
     "SELECT N'it''s a ¦test' || c FROM t;",
     proc("lv = 'first ¦second';"),
+    "SELECT 'wo¦rd' || c FROM t;",
   ]) {
     const { text } = parse(marked);
     for (const kind of ['split', 'split-line'] as const) {
