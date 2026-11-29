@@ -11,7 +11,7 @@ import { checkSqlSelectClauseOrder, isPrivilegeSelect } from './sql-order';
 import { checkCorrelatedTopOrderBy } from './sql-order-by';
 import { checkSqlScriptOrderAndContext } from './sql-context';
 import { checkSqlLexicalIntegrity, dedupeLexicalCascade } from './sql-lexical';
-import { createClauseHooks, type ExecStatement } from './sql-clauses';
+import { createClauseHooks, type ExecStatement, type StatementOutcome, type TokenEdge } from './sql-clauses';
 import { parseRoutineHeader } from './sql-header';
 import { BLOCK_MODIFIERS, checkSqlStatements } from './sql-statements';
 import { matchKeywordTypo, suggestSlotKeyword } from './typo';
@@ -530,7 +530,15 @@ function analyzeSqlSection(slice: string, opts: SqlSectionScanOptions): Analyzer
   }
   const clauseParserRuns = parserTokenCount > 0 && !structureBroken && !hasConditionalCompilation;
 
+  // Diagnostics of the token heuristics (steps 4 and 5). Inside the tokens the consuming parsers check (step 9),
+  // the parsers report these mistakes themselves, and the heuristic diagnostics are dropped there.
+  const heuristic = new Set<AnalyzerDiagnostic>();
+  const markHeuristic = (from: number): void => {
+    for (let k = from; k < diagnostics.length; k++) heuristic.add(diagnostics[k]);
+  };
+
   // 4. Missing comma separators (HANA-SYN-023) & trailing commas (HANA-SYN-024)
+  const commasFrom = diagnostics.length;
   checkSqlMissingCommas(
     codeTokens,
     baseOffset,
@@ -541,6 +549,7 @@ function analyzeSqlSection(slice: string, opts: SqlSectionScanOptions): Analyzer
     clauseParserRuns ? parserTokenCount : 0,
     diagnostics
   );
+  markHeuristic(commasFrom);
 
   // 5. Expression operators, incomplete clauses & missing body semicolons (HANA-SYN-024, HANA-SYN-025)
   // 6. SELECT query clause ordering & duplicate clause checks (HANA-SYN-027)
@@ -559,6 +568,7 @@ function analyzeSqlSection(slice: string, opts: SqlSectionScanOptions): Analyzer
         diagnostics
       );
     }
+    const exprFrom = diagnostics.length;
     checkSqlExpressionsAndClauses(
       codeTokens,
       baseOffset,
@@ -568,6 +578,7 @@ function analyzeSqlSection(slice: string, opts: SqlSectionScanOptions): Analyzer
       delimResult.unmatchedCloseStarts,
       diagnostics
     );
+    markHeuristic(exprFrom);
     checkSqlSelectClauseOrder({
       codeTokens,
       baseOffset,
@@ -592,7 +603,8 @@ function analyzeSqlSection(slice: string, opts: SqlSectionScanOptions): Analyzer
     }
   }
   // 9. Statement starters & imperative assignment targets (HANA-SYN-041, HANA-SYN-021) and consuming clause /
-  //    expression parsers (HANA-SYN-042, HANA-SYN-021, HANA-SYN-023).
+  //    expression parsers (HANA-SYN-042, HANA-SYN-021, HANA-SYN-023, HANA-SYN-024, HANA-SYN-025), which replace the
+  //    diagnostics of steps 4 and 5 inside the statements they check (`dropParserOwnedHeuristics`).
   if (clauseParserRuns) {
     const parserTokens = parserTokenCount === codeTokens.length ? codeTokens : codeTokens.slice(0, parserTokenCount);
     const isBlocked = (tok: Token): boolean =>
@@ -600,6 +612,9 @@ function analyzeSqlSection(slice: string, opts: SqlSectionScanOptions): Analyzer
       delimResult.unmatchedCloseStarts.has(tok.start) ||
       brokenQidentLines.has(findLineNumber(lineStarts, tok.start));
     const execStatements: ExecStatement[] = [];
+    const outcomes: StatementOutcome[] = [];
+    /** Parser diagnostics by offset: a heuristic diagnostic at the same token is the same mistake. */
+    const parserAt = new Map<number, AnalyzerDiagnostic>();
     const hooks = createClauseHooks(
       codeTokens,
       (issue) => {
@@ -615,7 +630,9 @@ function analyzeSqlSection(slice: string, opts: SqlSectionScanOptions): Analyzer
           const at = baseOffset + codeTokens[issue.insert.afterTok].end;
           fixes.push(makeReplaceFix(`Insert '${issue.insert.text.trim()}'`, at, at, issue.insert.text));
         }
-        diagnostics.push({
+        const edge = ([k, side, delta = 0]: TokenEdge): number => baseOffset + (side === 'start' ? codeTokens[k].start : codeTokens[k].end) + delta;
+        for (const f of issue.fixes ?? []) fixes.push({ ...makeReplaceFix(f.title, edge(f.from), edge(f.to), f.text), isPreferred: f.preferred });
+        const parserDiag: AnalyzerDiagnostic = {
           ruleId: issue.ruleId,
           category: 'syntax',
           severity: issue.likelyAlias ? 'warning' : 'error',
@@ -623,14 +640,17 @@ function analyzeSqlSection(slice: string, opts: SqlSectionScanOptions): Analyzer
           start: baseOffset + tok.start,
           end: baseOffset + (codeTokens[issue.endTokIdx ?? issue.tokIdx] ?? tok).end,
           fixes,
-        });
+        };
+        diagnostics.push(parserDiag);
+        if (!parserAt.has(parserDiag.start)) parserAt.set(parserDiag.start, parserDiag);
       },
       (start, end) => {
         const from = baseOffset + codeTokens[start].start;
         const to = baseOffset + codeTokens[Math.min(end, codeTokens.length) - 1].end;
-        return diagnostics.some((d) => d.start >= from && d.start <= to);
+        return diagnostics.some((d) => !heuristic.has(d) && d.start >= from && d.start <= to);
       },
-      (stmt) => execStatements.push(stmt)
+      (stmt) => execStatements.push(stmt),
+      (outcome) => outcomes.push(outcome)
     );
     checkSqlStatements({
       languageId,
@@ -642,6 +662,7 @@ function analyzeSqlSection(slice: string, opts: SqlSectionScanOptions): Analyzer
       diagnostics,
       hooks,
     });
+    dropParserOwnedHeuristics(diagnostics, heuristic, outcomes, parserAt, codeTokens, baseOffset);
     for (const stmt of execStatements) checkDynamicSql(stmt, codeTokens, slice, baseOffset, diagnostics);
     // 10. `TOP` / `ORDER BY` in a correlated subquery (HANA-SYN-044)
     checkCorrelatedTopOrderBy(parserTokens, baseOffset, isBlocked, diagnostics);
@@ -664,6 +685,51 @@ function analyzeSqlSection(slice: string, opts: SqlSectionScanOptions): Analyzer
 
   if (afterLexicalIdx > lexicalStartIdx) dedupeLexicalCascade(diagnostics, afterLexicalIdx, slice, baseOffset);
   return diagnostics;
+}
+
+/**
+ * Removes the token-heuristic diagnostics (`HANA-SYN-023` / `024` / `025`, and the `AND` / `OR` typo of `HANA-SYN-021`)
+ * that lie in tokens a consuming parser checked: a statement it consumed, or its tokens up to the issue it reported.
+ * Groups the parser skipped, statements it bailed on, and statements that already carried another diagnostic keep them.
+ * The first token of a statement keeps them too: a missing `;` reported there belongs to the statement before it
+ * (`END IF` + newline + `CALL p;`), except after a `DECLARE ... HANDLER FOR <condition>` header, which takes no `;`. A heuristic diagnostic at a token the parser reported is the same mistake: the
+ * parser diagnostic takes its place in the list.
+ */
+function dropParserOwnedHeuristics(
+  diagnostics: AnalyzerDiagnostic[],
+  heuristic: ReadonlySet<AnalyzerDiagnostic>,
+  outcomes: readonly StatementOutcome[],
+  parserAt: ReadonlyMap<number, AnalyzerDiagnostic>,
+  codeTokens: readonly Token[],
+  baseOffset: number
+): void {
+  if (heuristic.size === 0) return;
+  const owned: Array<readonly [number, number]> = [];
+  const holes: Array<readonly [number, number]> = [];
+  const span = (from: number, to: number): readonly [number, number] => [baseOffset + codeTokens[from].start, baseOffset + codeTokens[to].end];
+  for (const o of outcomes) {
+    if (o.kind === 'bail' || o.prior || o.end <= o.start) continue;
+    const last = Math.min(o.kind === 'stop' ? o.stopTok : o.end - 1, codeTokens.length - 1);
+    if (last < o.start || (last === o.start && !o.handlerBody)) continue;
+    owned.push(span(o.handlerBody ? o.start : o.start + 1, last));
+    for (const [a, b] of o.skipped) if (b > a) holes.push(span(a, Math.min(b, codeTokens.length) - 1));
+  }
+  const inside = (ranges: ReadonlyArray<readonly [number, number]>, at: number): boolean => ranges.some(([a, b]) => at >= a && at < b);
+  const moved = new Set<AnalyzerDiagnostic>();
+  const kept: AnalyzerDiagnostic[] = [];
+  for (const d of diagnostics) {
+    if (moved.has(d)) continue;
+    if (!heuristic.has(d)) {
+      kept.push(d);
+      continue;
+    }
+    const twin = parserAt.get(d.start);
+    if (twin && !moved.has(twin)) {
+      kept.push(twin);
+      moved.add(twin);
+    } else if (!twin && !(inside(owned, d.start) && !inside(holes, d.start))) kept.push(d);
+  }
+  diagnostics.splice(0, diagnostics.length, ...kept);
 }
 
 /** Upper-case name of a variable reference or identifier token (`:lt` -> `LT`, `"Lt"` -> `Lt`). */

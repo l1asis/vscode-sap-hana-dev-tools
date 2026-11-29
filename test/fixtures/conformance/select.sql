@@ -107,3 +107,9 @@ SELECT order_id FROM erp.v_orders WITH HINT (USE_HEX_PLAN, NO_AGGR_THRU_JOIN REM
 -- @case SQL on Files and AI table functions
 SELECT snapshot_id, record_count FROM GET_ICEBERG_TABLE_SNAPSHOTS('LAKE', 'SENSOR_EVENTS');
 SELECT AI_CORE_REQUEST('AI', 'AI_CORE_SRC', '/v2/embeddings', '{"input": ["hello"]}') AS answer FROM DUMMY;
+
+-- @case time zone conversions with an error handling clause
+SELECT LOCALTOUTC(created_at, 'EST', 'sap' NULL ON ERROR) AS created_utc, UTCTOLOCAL(created_at, 'CET', 'sap' DEFAULT '1970-01-01 00:00:00' ON ERROR) AS created_local FROM orders;
+
+-- @case conditions, CASE and IN lists with every operator kind
+SELECT order_id, CASE WHEN amount >= 100 AND region IN ('EU', 'US') THEN 'large' ELSE 'small' END AS size_class FROM orders WHERE (amount + 5) * 2 > 10 OR NOT region LIKE 'A%' ORDER BY order_id, amount DESC;

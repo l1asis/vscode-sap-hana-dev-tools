@@ -824,6 +824,16 @@
       "context": "Expression scanning (HANA-SYN-023). `LEFT (` / `RIGHT (` are calls, not terminators.",
       "source": "docs/specs/diagnostics/syntax-rules.md (HANA-SYN-023)"
     },
+    "operand-end": {
+      "group": "context",
+      "const": "OPERAND_END_WORDS",
+      "emit": [
+        "analyzer"
+      ],
+      "description": "Word that ends an operand besides the clause terminators: an operator right before it lacks its right operand.",
+      "context": "Consuming expression parser (HANA-SYN-024 dangling operator). Combined with `select-stop-clause` and `expr-clause-terminator`.",
+      "source": "docs/specs/diagnostics/syntax-rules.md (HANA-SYN-024)"
+    },
     "expr-prefix-word": {
       "group": "context",
       "const": "EXPR_PREFIX_WORDS",
@@ -948,8 +958,9 @@
       "emit": [
         "analyzer"
       ],
-      "description": "JSON function that takes space-separated clauses after its path argument.",
-      "context": "Name before `(`."
+      "description": "Function whose argument list ends in space-separated clauses: the JSON functions after their path argument, and the [CLOUD] time zone conversions after their last argument (`NULL ON ERROR`).",
+      "context": "Name before `(`. The clauses start with a `json-call-clause` word.",
+      "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"LOCALTOUTC Function (Datetime)\", \"UTCTOLOCAL Function (Datetime)\" § Syntax"
     },
     "json-call-clause": {
       "group": "context",
@@ -1130,14 +1141,14 @@
     {"name": "ANALYSIS", "roles": ["clause-word"], "source": "SAP HANA SQL Reference Guide for SAP HANA Platform, \"SAP HANA SQL Reference Guide for SAP HANA Platform\" … \"Expressions\" § TEXT, <fulltext_elem>"},
     {"name": "ANALYTIC", "roles": ["statement-noun"]},
     {"name": "ANALYZERSUPPRESS", "roles": ["annotation"]},
-    {"name": "AND", "roles": ["word-operator", "block-end-stop-prev", "statement-continuation-prev", "non-alias", "select-prefix-op", "incomplete-where-follow", "expr-infix-direct", "call-infix-or-clause", "paren-expression-prev", "fmt-non-value"]},
+    {"name": "AND", "roles": ["word-operator", "block-end-stop-prev", "statement-continuation-prev", "non-alias", "select-prefix-op", "incomplete-where-follow", "operand-end", "expr-infix-direct", "call-infix-or-clause", "paren-expression-prev", "fmt-non-value"]},
     {"name": "ANNOTATE", "roles": ["ddl", "sql-statement-starter"]},
     {"name": "ANONYMIZATION", "roles": ["clause-word", "parser-owned-paren"], "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"CREATE VIEW Statement (Data Definition)\" § WITH ANONYMIZATION; \"REFRESH VIEW Statement (Data Definition)\""},
     {"name": "ANY", "roles": ["word-operator", "expr-prefix-word", "paren-expression-prev", "fmt-non-value"]},
     {"name": "APPLICATION", "roles": ["alter-system-word", "ddl-modifier", "fmt-hdi-first"]},
     {"name": "APPLY", "roles": ["alter-system-word", "non-alias"]},
     {"name": "ARRAY", "roles": ["type", "column-end-modifier", "json-column-trailing"]},
-    {"name": "AS", "roles": ["dml", "reserved", "block-end-stop-prev", "statement-continuation-prev", "subselect-context", "routine-clause-starter", "column-clause-modifier", "column-attribute-starter", "non-alias", "special-call", "call-infix-or-clause", "paren-expression-prev", "fmt-header-word", "fmt-non-value"]},
+    {"name": "AS", "roles": ["dml", "reserved", "block-end-stop-prev", "statement-continuation-prev", "subselect-context", "routine-clause-starter", "column-clause-modifier", "column-attribute-starter", "non-alias", "operand-end", "special-call", "call-infix-or-clause", "paren-expression-prev", "fmt-header-word", "fmt-non-value"]},
     {"name": "ASC", "roles": ["dml", "column-end-modifier", "non-alias", "window-order-modifier", "call-infix-or-clause"]},
     {"name": "ASSOCIATIONS", "roles": ["parser-owned-paren", "special-call"], "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"CREATE USER Statement (Access Control)\" … \"CREATE VIRTUAL TABLE Statement (Data Definition)\" § CREATE VIEW Statement (with_association_clause)"},
     {"name": "ASYNC", "roles": ["column-attribute-starter"], "source": "SAP HANA SQL Reference Guide for SAP HANA Platform, \"SAP HANA SQL Reference Guide for SAP HANA Platform\" … \"Expressions\" § TEXT, <fulltext_elem>"},
@@ -1398,6 +1409,7 @@
     {"name": "LOADABLE", "roles": ["statement-noun", "column-end-modifier"]},
     {"name": "LOB", "roles": ["alter-system-word"]},
     {"name": "LOCAL", "roles": ["ddl", "ddl-modifier", "column-end-modifier"]},
+    {"name": "LOCALTOUTC", "roles": ["json-clause-function"]},
     {"name": "LOCATION", "roles": ["alter-system-word"]},
     {"name": "LOCK", "roles": ["sql-statement-starter", "general-sql-root", "fmt-statement-verb"]},
     {"name": "LOG", "roles": ["alter-system-word"]},
@@ -1451,7 +1463,7 @@
     {"name": "OF", "roles": ["preposition", "keyword"]},
     {"name": "OFFSET", "roles": ["dml", "query-clause", "non-alias", "select-stop-clause", "incomplete-from-follow", "incomplete-where-follow", "incomplete-having-follow", "expr-clause-terminator", "paren-expression-prev", "fmt-non-value"]},
     {"name": "OMIT", "roles": ["json-call-clause", "json-column-trailing"]},
-    {"name": "ON", "roles": ["dml", "reserved", "block-end-stop-prev", "statement-continuation-prev", "column-clause-modifier", "select-privilege-follow", "structured-filter-clause", "non-alias", "ident-context", "json-call-clause", "json-column-trailing", "call-prefix-no-op", "paren-expression-prev", "fmt-non-value"]},
+    {"name": "ON", "roles": ["dml", "reserved", "block-end-stop-prev", "statement-continuation-prev", "column-clause-modifier", "select-privilege-follow", "structured-filter-clause", "non-alias", "ident-context", "operand-end", "json-call-clause", "json-column-trailing", "call-prefix-no-op", "paren-expression-prev", "fmt-non-value"]},
     {"name": "ONE", "roles": ["join-starter", "non-alias", "follow-hidden"]},
     {"name": "ONLINE", "roles": ["clause-word", "ddl-modifier", "column-end-modifier"]},
     {"name": "ONLY", "roles": ["clause-word", "keyword"]},
@@ -1459,7 +1471,7 @@
     {"name": "OPENCYPHER_TABLE", "roles": ["special-call"]},
     {"name": "OPENJSON", "roles": ["special-call"]},
     {"name": "OPTION", "roles": ["select-stop-clause", "expr-clause-terminator"]},
-    {"name": "OR", "roles": ["word-operator", "block-end-stop-prev", "statement-continuation-prev", "ddl-modifier", "non-alias", "select-prefix-op", "incomplete-where-follow", "expr-infix-direct", "call-infix-or-clause", "paren-expression-prev", "fmt-non-value"]},
+    {"name": "OR", "roles": ["word-operator", "block-end-stop-prev", "statement-continuation-prev", "ddl-modifier", "non-alias", "select-prefix-op", "incomplete-where-follow", "operand-end", "expr-infix-direct", "call-infix-or-clause", "paren-expression-prev", "fmt-non-value"]},
     {"name": "ORDER", "roles": ["dml", "reserved", "query-clause", "non-alias", "select-stop-clause", "incomplete-from-follow", "incomplete-where-follow", "incomplete-having-follow", "expr-clause-terminator", "call-infix-or-clause", "paren-expression-prev"]},
     {"name": "ORDINALITY", "roles": ["clause-word"]},
     {"name": "ORPHAN", "roles": ["clause-word", "hierarchy-clause"]},
@@ -1691,6 +1703,7 @@
     {"name": "USERGROUP", "roles": ["statement-noun", "ddl-noun"], "platforms": ["CLOUD"]},
     {"name": "USING", "roles": ["dml", "reserved", "sqlscript-statement-starter", "block-end-stop-prev", "subselect-context", "body-statement-word", "library-member-starter", "routine-clause-starter", "non-alias", "expr-clause-terminator", "special-call", "call-infix-or-clause", "call-prefix-no-op", "paren-expression-prev", "fmt-non-value"]},
     {"name": "UTCTIMESTAMP", "roles": ["system-value", "reserved", "reserved-operand"]},
+    {"name": "UTCTOLOCAL", "roles": ["json-clause-function"]},
     {"name": "VALID", "roles": ["clause-word", "hierarchy-clause"]},
     {"name": "VALIDATE", "roles": ["sql-statement-starter", "general-sql-root", "fmt-statement-verb"]},
     {"name": "VALIDATED", "roles": ["clause-word"], "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"Non-Heterogeneous Create Partition Clauses\" § <references_specification>, <constraint_enforcement>"},

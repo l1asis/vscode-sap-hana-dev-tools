@@ -38,3 +38,9 @@ ROLLBACK;
 -- @case load and unload
 LOAD employees ALL;
 UNLOAD employees DELETE PERSISTENT MEMORY;
+
+-- @case procedure call running in the background
+CALL refresh_totals(1) ASYNC;
+
+-- @case update with several assignments and a condition
+UPDATE orders SET amount = amount * 2, region = 'EU' WHERE order_id IN (1, 2, 3) AND region IS NULL;

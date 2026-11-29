@@ -410,6 +410,11 @@ export const EXPR_CLAUSE_TERMINATORS: ReadonlySet<string> = new Set<string>([
   'WITH',
 ]);
 
+/** Word that ends an operand besides the clause terminators: an operator right before it lacks its right operand. Context: Consuming expression parser (HANA-SYN-024 dangling operator). Combined with `select-stop-clause` and `expr-clause-terminator`. Catalog role `operand-end`. */
+export const OPERAND_END_WORDS: ReadonlySet<string> = new Set<string>([
+  'AND', 'AS', 'ON', 'OR',
+]);
+
 /** Word that expects an operand after it (unary / prefix keyword). Context: Expression scanning (HANA-SYN-023). Catalog role `expr-prefix-word`. */
 export const EXPR_PREFIX_WORDS: ReadonlySet<string> = new Set<string>([
   'ALL', 'ANY', 'BINARY', 'CASE', 'CAST', 'CONNECT_BY_ROOT', 'DISTINCT', 'EXISTS', 'NEW', 'NOT', 'PRIOR',
@@ -481,9 +486,9 @@ export const HIERARCHY_CLAUSE_STARTERS: ReadonlySet<string> = new Set<string>([
   'RETAIN', 'SIBLING', 'SOURCE', 'START', 'VALID', 'WHERE', 'WITH',
 ]);
 
-/** JSON function that takes space-separated clauses after its path argument. Context: Name before `(`. Catalog role `json-clause-function`. */
+/** Function whose argument list ends in space-separated clauses: the JSON functions after their path argument, and the [CLOUD] time zone conversions after their last argument (`NULL ON ERROR`). Context: Name before `(`. The clauses start with a `json-call-clause` word. Catalog role `json-clause-function`. */
 export const JSON_CLAUSE_CALL_NAMES: ReadonlySet<string> = new Set<string>([
-  'JSON_QUERY', 'JSON_VALUE',
+  'JSON_QUERY', 'JSON_VALUE', 'LOCALTOUTC', 'UTCTOLOCAL',
 ]);
 
 /** Clause keyword inside `JSON_VALUE` / `JSON_QUERY` (`RETURNING`, `WRAPPER`, `ON EMPTY`, ...). Context: Only inside JSON_VALUE / JSON_QUERY argument lists. Catalog role `json-call-clause`. */

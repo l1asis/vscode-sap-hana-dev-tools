@@ -44,7 +44,7 @@ test('HANA-SYN-042: statements inside SQLScript blocks and HDI DDL', () => {
     ['hdbsequence', 'SEQUENCE "s" START WITH 1 INCREMENT BY 1 foo', 'HANA-SYN-042:foo'],
   ];
   for (const [lang, src, expected] of cases) {
-    // An existing rule (HANA-SYN-023 / 024) may claim the statement first; the blamed token must match.
+    // After a `SET MESSAGE_TEXT` value the operand is a missing operator (HANA-SYN-024); the blamed token must match.
     const token = expected.slice(expected.indexOf(':') + 1);
     assert.ok(blamed(lang, src).some((b) => b.endsWith(`:${token}`)), `${src}\n${blamed(lang, src).join('\n')}`);
   }

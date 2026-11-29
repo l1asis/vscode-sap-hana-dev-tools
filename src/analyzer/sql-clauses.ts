@@ -34,25 +34,54 @@ import { type StatementScope, type StatementWalkerHooks } from './sql-statements
 import { matchKeywordTypo, suggestOptionKeyword, suggestSlotKeyword } from './typo';
 import {
   BLOCK_STOPS,
+  CALL_INFIX_OR_CLAUSE,
+  CALL_PREFIX_KEYWORDS_NO_OP,
+  CALL_PREFIX_WORDS,
+  CLAUSE_SYNTAX_CALLS,
   COLUMN_ATTRIBUTE_STARTERS,
   CURSOR_ATTRIBUTES,
+  EXPR_CLAUSE_TERMINATORS,
+  EXPR_INFIX_DIRECT,
   FOLLOW_HIDDEN,
   GRAPH_WORKSPACE_CLAUSES,
   HIERARCHY_CLAUSE_FUNCTIONS,
   HIERARCHY_CLAUSE_STARTERS,
+  INCOMPLETE_FROM_FOLLOW,
+  INCOMPLETE_HAVING_FOLLOW,
+  INCOMPLETE_WHERE_FOLLOW,
   INTERVAL_UNITS,
   JOIN_STARTERS,
+  JSON_CALL_CLAUSE_STARTERS,
+  JSON_CLAUSE_CALL_NAMES,
   NON_ALIAS,
+  OPERAND_END_WORDS,
   QUERY_CLAUSES,
   RESERVED_OPERANDS,
+  SELECT_STOP_CLAUSES,
+  SPECIAL_CALL_NAMES,
+  STMT_BLOCK_END_STOP_PREV_WORDS,
   STRUCTURED_FILTER_CLAUSES,
+  SUBSELECT_CONTEXT_WORDS,
   TABLE_CONSTRAINT_STARTERS,
   TYPED_LITERAL_WORDS,
+  UNAMBIGUOUS_STMT_START_WORDS,
   USERGROUP_CLAUSES,
 } from './keyword-sets';
 
+/** A token edge `[token index, 'start' | 'end', characters after that edge]`. */
+export type TokenEdge = readonly [number, 'start' | 'end', number?];
+
+/** QuickFix of a {@link ClauseIssue}: replace the text between two token edges with `text`. */
+export interface IssueFix {
+  readonly title: string;
+  readonly from: TokenEdge;
+  readonly to: TokenEdge;
+  readonly text: string;
+  readonly preferred: boolean;
+}
+
 export interface ClauseIssue {
-  readonly ruleId: 'HANA-SYN-021' | 'HANA-SYN-023' | 'HANA-SYN-025' | 'HANA-SYN-042';
+  readonly ruleId: 'HANA-SYN-021' | 'HANA-SYN-023' | 'HANA-SYN-024' | 'HANA-SYN-025' | 'HANA-SYN-042';
   readonly tokIdx: number;
   /** Last token of the span when it covers more than `tokIdx` (`NOT LIKE`). */
   readonly endTokIdx?: number;
@@ -64,6 +93,8 @@ export interface ClauseIssue {
   readonly likelyAlias?: boolean;
   /** QuickFix: insert `text` right after token `afterTok` (`Insert 'IMMEDIATE'`). */
   readonly insert?: { readonly afterTok: number; readonly text: string };
+  /** Other QuickFixes (`Remove trailing ','`, `Remove duplicate '='`, `Replace ':' with '::'`). */
+  readonly fixes?: readonly IssueFix[];
 }
 
 /**
@@ -81,6 +112,25 @@ export interface ExecStatement {
   readonly usingIdx: number;
 }
 
+/**
+ * How the parser left one statement (or condition) `[start, end)`. The token heuristics of `HANA-SYN-023` / `024` /
+ * `025` (`syntax.ts`) are dropped inside the tokens the parser checked: a statement it consumed (`ok`), or the part of
+ * it up to the issue it reported (`stop`), minus the groups it skipped without checking (`skipped`). A statement it
+ * bailed on (`bail`), or one that already carried a diagnostic (`prior`), keeps the heuristics.
+ */
+export interface StatementOutcome {
+  readonly start: number;
+  readonly end: number;
+  readonly kind: 'ok' | 'stop' | 'bail';
+  /** `stop`: the last token of the reported issue. */
+  readonly stopTok: number;
+  readonly prior: boolean;
+  /** The action statement of a `DECLARE ... HANDLER FOR <condition>` header (`StatementWalkerHooks.checkStatement`). */
+  readonly handlerBody: boolean;
+  /** `[from, to)` token ranges that were skipped without being checked. */
+  readonly skipped: ReadonlyArray<readonly [number, number]>;
+}
+
 /** Silent abort: the statement uses syntax that is not modelled. */
 class Bail {
   readonly bail = true;
@@ -94,6 +144,12 @@ class Stop {
 const BAIL = new Bail();
 
 const COMPARISON_OPS = new Set<string>(['=', '<>', '!=', '<', '>', '<=', '>=']);
+/** Binary operators that never start an operand (`+` / `-` may be unary). */
+const BINARY_ONLY_OPS = new Set<string>(['*', '/', '%', '||', '=', '<>', '!=', '<', '>', '<=', '>=', '~=', '^=']);
+/** Tokens before which a statement start is still part of the statement (`x =\n SELECT`, `AND\n IF`). */
+const STATEMENT_CONTINUES_AFTER = new Set<string>([';', ',', '(', '[', '.', '::', ':=', '=', '=>', ...STMT_BLOCK_END_STOP_PREV_WORDS]);
+/** Words that end an expression: an operator right before one of them lacks its right operand. */
+const OPERAND_END = new Set<string>([...SELECT_STOP_CLAUSES, ...EXPR_CLAUSE_TERMINATORS, ...OPERAND_END_WORDS]);
 
 /**
  * Creates the walker hooks that run the clause parsers. `report` receives one issue per statement;
@@ -103,12 +159,19 @@ export function createClauseHooks(
   T: readonly Token[],
   report: (issue: ClauseIssue) => void,
   hasDiagnosticIn: (start: number, end: number) => boolean,
-  onExec?: (stmt: ExecStatement) => void
+  onExec?: (stmt: ExecStatement) => void,
+  onOutcome?: (outcome: StatementOutcome) => void
 ): StatementWalkerHooks {
   let lim = 0;
   let i = 0;
   /** Recovered hierarchy-call issues of the current statement (reported even when parsing stops later). */
   let soft: ClauseIssue[] = [];
+  /** Token ranges of the current statement that were skipped without being checked. */
+  let skipped: Array<readonly [number, number]> = [];
+  /** Records `[from, i)` as skipped (after a lenient scan that started at `from`). */
+  const skippedFrom = (from: number): void => {
+    if (i > from) skipped.push([from, i]);
+  };
 
   // ---- token helpers ----------------------------------------------------------------------------------------
   const tok = (k: number): Token | undefined => (k < lim ? T[k] : undefined);
@@ -143,6 +206,7 @@ export function createClauseHooks(
 
   /** Skips a balanced `(` ... `)` / `[` ... `]` group starting at `i`. */
   const skipGroup = (): void => {
+    const from = i;
     const open = tx(i);
     const close = open === '(' ? ')' : ']';
     let depth = 0;
@@ -150,6 +214,7 @@ export function createClauseHooks(
       if (tx(i) === open) depth++;
       else if (tx(i) === close && --depth === 0) {
         i++;
+        skippedFrom(from);
         return;
       }
     }
@@ -163,22 +228,237 @@ export function createClauseHooks(
     return t.type === 'word' && !RESERVED.has(t.text.toUpperCase());
   };
 
+  // ---- operand and operator checks (HANA-SYN-023 / 024 / 025) --------------------------------------------------
+  /** First token of the current statement, and whether it is a statement of a `BEGIN ... END` block. */
+  let stmtStart = 0;
+  let blockScope = false;
+  /** A comparison or predicate was read since the last `AND` / `OR` of the current condition. */
+  let cmpSeen = false;
+  /** Upper-case name of the innermost function call whose arguments are being read. */
+  let callName = '';
+  /** Upper-case names of the cursors declared in the section (`DECLARE CURSOR c`, `DECLARE c CURSOR`). */
+  let cursorNames: ReadonlySet<string> | null = null;
+  const declaredCursors = (): ReadonlySet<string> => {
+    if (cursorNames) return cursorNames;
+    const names = new Set<string>();
+    const wordAt = (k: number): string => (T[k]?.type === 'word' ? T[k].text.toUpperCase() : '');
+    for (let k = 0; k + 2 < T.length; k++) {
+      if (wordAt(k) !== 'DECLARE') continue;
+      if (wordAt(k + 1) === 'CURSOR' && T[k + 2].type === 'word') names.add(T[k + 2].text.toUpperCase());
+      else if (T[k + 1].type === 'word' && wordAt(k + 2) === 'CURSOR') names.add(T[k + 1].text.toUpperCase());
+    }
+    cursorNames = names;
+    return names;
+  };
+
+  /** The token at `k` (before `i`) is an operator that still needs its right operand. */
+  const isOperatorAt = (k: number): boolean => {
+    if (k < stmtStart) return false;
+    const t = T[k];
+    if (!t) return false;
+    if (t.type === 'op') return BINARY_ONLY_OPS.has(t.text) || t.text === '+' || t.text === '-';
+    // `IN` takes a list or a variable, never an operand slot of its own
+    return t.type === 'word' && EXPR_INFIX_DIRECT.has(t.text.toUpperCase()) && t.text.toUpperCase() !== 'IN';
+  };
+  /** The token at `k` ends an operand slot: the statement end, `)`, `,`, `;` or a clause word (not a `LEFT(` call). */
+  const endsOperandAt = (k: number): boolean => {
+    const t = tok(k);
+    if (!t) return true;
+    if (t.text === ')' || t.text === ',' || t.text === ';') return true;
+    return t.type === 'word' && OPERAND_END.has(t.text.toUpperCase()) && tx(k + 1) !== '(';
+  };
+  /** Text of the token at `k` in messages: clause keywords upper-case, `AND` / `OR` as written, `EOF` past the end. */
+  const shownAt = (k: number): string => {
+    const t = T[k];
+    if (!t) return 'EOF';
+    const w = t.text.toUpperCase();
+    return t.type === 'word' && w !== 'AND' && w !== 'OR' ? w : t.text;
+  };
+  const removeFix = (title: string, from: TokenEdge, to: TokenEdge, preferred = true): IssueFix => ({ title, from, to, text: '', preferred });
+
+  /**
+   * Operator errors at an operand slot `i` (`HANA-SYN-024`): an operator before the end of the expression lacks its right
+   * operand (`a + FROM`), two binary operators follow each other (`a = = 1`, `a * / b`), or a binary operator starts the
+   * expression (`WHERE = 1`).
+   */
+  const operandSlot = (): void => {
+    const p = i - 1;
+    if (isOperatorAt(p) && endsOperandAt(i)) {
+      throw new Stop({ ruleId: 'HANA-SYN-024', tokIdx: p, message: `Dangling operator '${T[p].text}' before '${shownAt(i)}'.` });
+    }
+    const t = tok(i);
+    if (t?.type !== 'op' || !BINARY_ONLY_OPS.has(t.text)) return;
+    if (!isOperatorAt(p)) throw new Stop({ ruleId: 'HANA-SYN-024', tokIdx: i, message: `Unexpected leading operator '${t.text}'.` });
+    const first = T[p].text;
+    throw new Stop({
+      ruleId: 'HANA-SYN-024',
+      tokIdx: i,
+      message: `Unexpected operator '${t.text}' after '${first}'.`,
+      fixes:
+        first === t.text
+          ? [removeFix(`Remove duplicate '${t.text}'`, [p, 'end'], [i, 'end'])]
+          : [removeFix(`Remove '${first}'`, [p, 'start'], [i, 'start'], false), removeFix(`Remove '${t.text}'`, [p, 'end'], [i, 'end'], false)],
+    });
+  };
+
+  /** An operand can start at `k`: a literal, variable, parameter, quoted identifier, or a word that is not a keyword. */
+  const valueStartAt = (k: number, inCall: boolean): boolean => {
+    const t = tok(k);
+    if (!t) return false;
+    if (t.type === 'number' || t.type === 'string' || t.type === 'qident' || t.type === 'var' || t.type === 'param' || t.type === 'sysvar') return true;
+    if (t.type !== 'word') return false;
+    const w = t.text.toUpperCase();
+    if (RESERVED_OPERANDS.has(w)) return true;
+    if (KEYWORDS.has(w) || RESERVED.has(w)) return false;
+    return !(inCall && (CALL_INFIX_OR_CLAUSE.has(w) || CALL_PREFIX_WORDS.has(w)));
+  };
+
+  /** `,` at `commaIdx` is followed by the end of its list: `HANA-SYN-024` with `Remove trailing ','`. */
+  const trailingComma = (commaIdx: number): never => {
+    throw new Stop({
+      ruleId: 'HANA-SYN-024',
+      tokIdx: commaIdx,
+      message: `Unexpected trailing ',' before '${T[commaIdx + 1]?.text ?? 'EOF'}'.`,
+      fixes: [removeFix("Remove trailing ','", [commaIdx, 'start'], [commaIdx, 'end'])],
+    });
+  };
+
+  /** `HANA-SYN-025`: the clause keyword at `kwIdx` is directly followed by the end of its clause. */
+  const incompleteClause = (kwIdx: number, missingWhat: string): never => {
+    throw new Stop({
+      ruleId: 'HANA-SYN-025',
+      tokIdx: kwIdx,
+      message: `Incomplete '${T[kwIdx].text.toUpperCase()}' clause: missing ${missingWhat} before '${T[i]?.text ?? 'EOF'}'.`,
+    });
+  };
+
+  /** Parenthesis depth of `k` relative to the statement start. */
+  const depthAt = (k: number): number => {
+    let depth = 0;
+    for (let j = stmtStart; j < k; j++) {
+      if (T[j].text === '(' || T[j].text === '[') depth++;
+      else if (T[j].text === ')' || T[j].text === ']') depth = Math.max(0, depth - 1);
+    }
+    return depth;
+  };
+  /** `word` follows `k` before the next `;`, `BEGIN` or `END` at depth 0 (`IF ... THEN`, `FOR ... DO`). */
+  const keywordAhead = (k: number, word: string): boolean => {
+    let depth = 0;
+    for (let j = k; j < T.length; j++) {
+      const t = T[j].text;
+      if (t === '(') depth++;
+      else if (t === ')') depth = Math.max(0, depth - 1);
+      else if (depth === 0) {
+        if (t === ';') return false;
+        const w = T[j].type === 'word' ? t.toUpperCase() : '';
+        if (w === word) return true;
+        if (w === 'BEGIN' || w === 'END') return false;
+      }
+    }
+    return false;
+  };
+  /**
+   * A new statement starts on a new line at `k` inside a block (`x := 1` + newline + `y := 2`): the previous statement
+   * misses its `;`. The token before `k` must not continue an expression (`=`, `,`, `AND`, an operator, ...).
+   */
+  const statementStartsAt = (k: number): boolean => {
+    const t = tok(k);
+    const p = T[k - 1];
+    if (!blockScope || !t || !p || k <= stmtStart || t.nlBefore === 0) return false;
+    if (p.type === 'op' || STATEMENT_CONTINUES_AFTER.has(p.type === 'word' ? p.text.toUpperCase() : p.text)) return false;
+    if (depthAt(k) > 0) return false;
+    if ((t.type === 'word' || t.type === 'var') && tx(k + 1) === ':=') return true;
+    if (t.type !== 'word') return false;
+    const w = up(k);
+    const pw = p.type === 'word' ? p.text.toUpperCase() : '';
+    if (UNAMBIGUOUS_STMT_START_WORDS.has(w)) return true;
+    if (w === 'INSERT') return !['AFTER', 'BEFORE', 'INSTEAD'].includes(pw);
+    if (w === 'UPDATE') return !['FOR', 'ON', 'AFTER', 'BEFORE'].includes(pw);
+    if (w === 'DELETE') return !['ON', 'AFTER', 'BEFORE'].includes(pw);
+    if (w === 'IF') return keywordAhead(k + 1, 'THEN');
+    if (w === 'FOR') return pw !== 'HANDLER' && keywordAhead(k + 1, 'DO');
+    if (w === 'SELECT') {
+      // `INSERT INTO t` + newline + `SELECT ...`, `x = ` ... `UNION` + newline + `SELECT`: the query belongs to the statement
+      let depth = 0;
+      for (let j = stmtStart; j < k; j++) {
+        const x = T[j].text;
+        if (x === '(' || x === '[') depth++;
+        else if (x === ')' || x === ']') depth = Math.max(0, depth - 1);
+        else if (depth === 0 && T[j].type === 'word' && SUBSELECT_CONTEXT_WORDS.has(x.toUpperCase())) return false;
+      }
+      return true;
+    }
+    return false;
+  };
+
+  /**
+   * What an operand right after a complete expression means: in a condition, assignment or parenthesized expression a
+   * missing operator (`HANA-SYN-024`), in a select list or argument list a missing `,` (`HANA-SYN-023`).
+   */
+  type OperandContext = 'none' | 'cond' | 'expr' | 'args' | 'select';
+
+  /** Reports the token at `i`, which follows a complete expression in context `ctx`, when it starts an operand. */
+  const operandAfterExpr = (ctx: OperandContext): void => {
+    if (ctx === 'none') return;
+    const t = tok(i);
+    if (!t) return;
+    if (t.text === '(') {
+      if (ctx === 'select' || ctx === 'args') {
+        throw new Stop({ ruleId: 'HANA-SYN-023', tokIdx: i, message: `Expected ',' before '(' in ${ctx === 'select' ? 'SELECT list' : 'argument list'}.`, insertCommaAfter: i - 1 });
+      }
+      throw new Stop({ ruleId: 'HANA-SYN-024', tokIdx: i, message: `Missing operator between '${tx(i - 1)}' and '('.` });
+    }
+    if (ctx === 'select' && t.text === '*') {
+      throw new Stop({ ruleId: 'HANA-SYN-023', tokIdx: i, message: "Expected ',' before '*' in SELECT list.", insertCommaAfter: i - 1 });
+    }
+    // `a ANY (SELECT ...)`: the comparison operator before ANY / SOME / ALL is missing
+    const quantifier = (ctx === 'cond' || ctx === 'expr') && t.type === 'word' && ['ANY', 'SOME', 'ALL'].includes(t.text.toUpperCase()) && tx(i + 1) === '(';
+    if (!quantifier && !valueStartAt(i, ctx === 'args')) return;
+    if (ctx === 'select') {
+      throw new Stop({ ruleId: 'HANA-SYN-023', tokIdx: i, message: `Expected ',' before '${t.text}' in SELECT list.`, insertCommaAfter: i - 1 });
+    }
+    if (ctx === 'args') throw new Stop({ ruleId: 'HANA-SYN-023', tokIdx: i, message: `Expected ',' before '${t.text}'.`, insertCommaAfter: i - 1 });
+    throw new Stop({
+      ruleId: 'HANA-SYN-024',
+      tokIdx: i,
+      message: ctx === 'cond' && cmpSeen ? `Missing logical or comparison operator before '${t.text}'.` : `Missing operator between '${tx(i - 1)}' and '${t.text}'.`,
+    });
+  };
+
+  /** `HANA-SYN-025` with `Insert ';'` when a new statement starts at `i` (see {@link statementStartsAt}). */
+  const missingSemicolon = (): void => {
+    if (statementStartsAt(i)) {
+      throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: i, message: `Missing ';' at end of preceding statement before '${tx(i)}'.`, insert: { afterTok: i - 1, text: ';' } });
+    }
+  };
+
   // ---- boundary check ---------------------------------------------------------------------------------------
   /**
    * Requires `tok(i)` to be in `follow` (words or punctuation), the statement end, or `)` when `allowClose`.
-   * Typos of follow words -> HANA-SYN-021; non-keyword tokens -> HANA-SYN-042; other keywords -> silent bail.
+   * A new statement on a new line inside a block -> HANA-SYN-025 (missing `;`). Typos of follow words -> HANA-SYN-021;
+   * an operand after a complete expression -> HANA-SYN-023 / 024 by `ctx`; other non-keyword tokens -> HANA-SYN-042;
+   * other keywords -> silent bail.
    */
-  const boundary = (follow: readonly string[], context: string, allowClose: boolean): void => {
+  const boundary = (follow: readonly string[], context: string, allowClose: boolean, ctx: OperandContext = 'none'): void => {
     if (atEnd()) return;
     const t = tok(i);
     if (!t) return;
     const w = up(i);
     if (t.type === 'word' ? follow.includes(w) : follow.includes(t.text)) return;
     if (allowClose && t.text === ')') return;
+    missingSemicolon();
+    // `(a = 1,)`: a `,` right before `)` or the end
+    if (t.text === ',' && (tx(i + 1) === ')' || !tok(i + 1))) trailingComma(i);
     if (t.type === 'word') {
+      // `WHERE a = 1 ANDD b = 2`: a word between two operands of a condition reads as a misspelled `AND` / `OR`.
+      if (ctx === 'cond' && !KEYWORDS.has(w) && !RESERVED.has(w) && (valueStartAt(i + 1, false) || tx(i + 1) === '(')) {
+        const logical = suggestSlotKeyword(t.text, ['AND', 'OR']);
+        if (logical) throw new Stop({ ruleId: 'HANA-SYN-021', tokIdx: i, message: `Unknown keyword '${t.text}' in condition. Did you mean '${logical}'?`, replaceWith: logical });
+      }
       const words = follow.filter((f) => /^[A-Z_]+$/.test(f));
-      // Clause keywords win over the block stops (`WHER` is `WHERE`, not `WHEN`)
-      const fix = suggestSlotKeyword(t.text, words.filter((f) => !BLOCK_STOPS.has(f))) ?? suggestSlotKeyword(t.text, words);
+      // Clause keywords win over the block stops (`WHER` is `WHERE`, not `WHEN`). A keyword is never a typo (`a = 1 of`).
+      const known = KEYWORDS.has(w) || RESERVED.has(w);
+      const fix = known ? null : (suggestSlotKeyword(t.text, words.filter((f) => !BLOCK_STOPS.has(f))) ?? suggestSlotKeyword(t.text, words));
       if (fix) {
         throw new Stop({
           ruleId: 'HANA-SYN-021',
@@ -187,8 +467,9 @@ export function createClauseHooks(
           replaceWith: fix,
         });
       }
-      if (KEYWORDS.has(w) || RESERVED.has(w)) throw BAIL;
     }
+    operandAfterExpr(ctx);
+    if (t.type === 'word' && (KEYWORDS.has(w) || RESERVED.has(w))) throw BAIL;
     if (t.type === 'other' || t.type === 'raw') throw BAIL;
     const shownList = follow.filter((f) => !FOLLOW_HIDDEN.has(f));
     const shown = shownList.slice(0, 10).map((f) => `'${f}'`).join(', ');
@@ -213,6 +494,7 @@ export function createClauseHooks(
     }
     const t = tok(i);
     if (!t) return null;
+    missingSemicolon(); // `FROM t` + newline + `call p(...)`: not an alias
     if (t.type === 'qident' || (t.type === 'word' && !RESERVED.has(up(i)) && !NON_ALIAS.has(up(i)))) {
       const n = tok(i + 1);
       const nextOk =
@@ -278,13 +560,23 @@ export function createClauseHooks(
     }
   };
 
-  /** Parses a comma-separated function argument list leniently: any failure skips the group silently. */
+  /**
+   * Parses a comma-separated function argument list. Two adjacent arguments are `HANA-SYN-023` and a `,` before `)` is a
+   * trailing comma (`HANA-SYN-024`), except in special-syntax calls (`CAST(x AS INT)`, `TRIM(BOTH ' ' FROM s)`, catalog
+   * role `special-call`). Anything not modelled skips the group silently.
+   */
   const callArgs = (): void => {
     const open = i;
     if (hasSeriesTableArg(open)) {
       seriesCallArgs();
       return;
     }
+    const name = T[open - 1]?.type === 'word' ? T[open - 1].text.toUpperCase() : '';
+    // Special-syntax and clause-syntax calls (`CAST(x AS INT)`, `SCORE('x' IN c EXACT)`) are not plain argument lists.
+    const strict = !SPECIAL_CALL_NAMES.has(name) && !CLAUSE_SYNTAX_CALLS.has(name);
+    const outerCmp = cmpSeen;
+    const outerCall = callName;
+    callName = name;
     try {
       i++;
       if (eat(')')) return;
@@ -298,15 +590,49 @@ export function createClauseHooks(
             expr(0);
           }
         }
-        if (eat(',')) continue;
+        if (eat(',')) {
+          if (strict && tx(i) === ')') trailingComma(i - 1);
+          continue;
+        }
         if (eat(')')) return;
+        // `JSON_VALUE(<ctx>, <path> RETURNING ... ERROR ON ERROR)`: trailing clauses, not arguments
+        if (strict && !(JSON_CLAUSE_CALL_NAMES.has(name) && JSON_CALL_CLAUSE_STARTERS.has(up(i)))) operandAfterExpr('args');
         throw BAIL;
       }
     } catch (e) {
       if (e instanceof Stop) throw e;
+      if (!(e instanceof Bail)) throw e;
       i = open;
       skipGroup();
+    } finally {
+      cmpSeen = outerCmp;
+      callName = outerCall;
     }
+  };
+
+  /**
+   * `( <expr> {, <expr>} )` at `i`: a parenthesized expression, a row value, or the value list of `IN` / `VALUES`. In a
+   * value list two adjacent values miss a `,` (`HANA-SYN-023`); elsewhere they miss an operator (`HANA-SYN-024`).
+   */
+  const parenExprList = (): void => {
+    const before = T[i - 1];
+    const valueList = before?.type === 'word' && (before.text.toUpperCase() === 'IN' || before.text.toUpperCase() === 'VALUES');
+    // The column list after `IN` inside `SCORE(...)` / `GROUP_SCORE(...)` takes search options (`IN (a FUZZY MINIMAL SCORE 0.7)`).
+    const lenient = valueList && CLAUSE_SYNTAX_CALLS.has(callName) && before.text.toUpperCase() === 'IN';
+    const outerCmp = cmpSeen;
+    i++;
+    for (;;) {
+      cmpSeen = false;
+      expr(0);
+      if (eat(',')) {
+        if (tx(i) === ')') trailingComma(i - 1);
+        continue;
+      }
+      if (eat(')')) break;
+      if (!lenient) operandAfterExpr(valueList ? 'args' : 'expr');
+      throw BAIL;
+    }
+    cmpSeen = outerCmp;
   };
 
   /** Postfix chain after a primary: `.name`, `.method(...)`, `[index]`, window / aggregate modifiers. */
@@ -335,7 +661,29 @@ export function createClauseHooks(
     }
   };
 
+  /**
+   * `"PRICE" (1.0 + :tax)`: an unqualified quoted column followed by a spaced `( ... )` without a top-level `,` is a
+   * missing operator, not a call. `"pkg::fn" (x)`, `s."fn" (x)` and `CALL "proc" (x)` are calls.
+   */
+  const quotedColumnBeforeParen = (q: number): boolean => {
+    const open = q + 1;
+    const p = T[open];
+    if (!p || (!p.wsBefore && p.nlBefore === 0) || T[q].text.includes('::')) return false;
+    const before = T[q - 1];
+    if (q - 1 >= stmtStart && before && (before.text === '.' || before.text === '::' || (before.type === 'word' && CALL_PREFIX_KEYWORDS_NO_OP.has(before.text.toUpperCase())))) {
+      return false;
+    }
+    let depth = 0;
+    for (let k = open; k < lim; k++) {
+      if (tx(k) === '(') depth++;
+      else if (tx(k) === ')' && --depth === 0) return true;
+      else if (depth === 1 && tx(k) === ',') return false;
+    }
+    return false;
+  };
+
   const primary = (): void => {
+    operandSlot();
     const t = tok(i);
     if (!t) throw BAIL;
     switch (t.type) {
@@ -350,12 +698,16 @@ export function createClauseHooks(
         postfix();
         return;
       case 'qident':
+        if (tx(i + 1) === '(' && quotedColumnBeforeParen(i)) {
+          throw new Stop({ ruleId: 'HANA-SYN-024', tokIdx: i + 1, message: `Missing operator between ${t.text} and '('.` });
+        }
         i++;
         if (tx(i) === '(') callArgs();
         postfix();
         return;
       case 'op':
         if (t.text === '-' || t.text === '+') {
+          if (t.text === '+' && tx(i - 1) === '(' && tx(i + 1) === ')') throw BAIL; // `(+)` outer join marker
           i++;
           expr(8);
           return;
@@ -364,14 +716,13 @@ export function createClauseHooks(
       case 'punct':
         if (t.text === '(') {
           if (isWord(i + 1, 'SELECT') || isWord(i + 1, 'WITH')) {
+            const outerCmp = cmpSeen;
             i++;
             query(true);
             expect(')');
+            cmpSeen = outerCmp;
           } else {
-            i++;
-            expr(0);
-            while (eat(',')) expr(0);
-            expect(')');
+            parenExprList();
           }
           postfix();
           return;
@@ -384,16 +735,26 @@ export function createClauseHooks(
     }
     const w = up(i);
     if (w === 'CASE') {
+      const outerCmp = cmpSeen;
       i++;
-      if (!isWord(i, 'WHEN')) expr(0);
+      if (!isWord(i, 'WHEN')) {
+        expr(0);
+        if (!isWord(i, 'WHEN')) operandAfterExpr('expr');
+      }
       if (!isWord(i, 'WHEN')) throw BAIL;
       while (eat('WHEN')) {
         expr(0);
+        if (!isWord(i, 'THEN')) operandAfterExpr('expr');
         expect('THEN');
         expr(0);
+        if (!isWord(i, 'WHEN') && !isWord(i, 'ELSE') && !isWord(i, 'END')) operandAfterExpr('expr');
       }
-      if (eat('ELSE')) expr(0);
+      if (eat('ELSE')) {
+        expr(0);
+        if (!isWord(i, 'END')) operandAfterExpr('expr');
+      }
       expect('END');
+      cmpSeen = outerCmp;
       return;
     }
     if (w === 'NOT') {
@@ -433,7 +794,18 @@ export function createClauseHooks(
     i++;
     // Glued suffix of the name: cursor attribute `c::ISCLOSED`, library member variable `lib:member`.
     const suffix = tok(i);
-    if (suffix && !suffix.wsBefore && (suffix.type === 'var' || (suffix.type === 'sysvar' && CURSOR_ATTRIBUTES.has(suffix.text.slice(2).toUpperCase())))) i++;
+    if (suffix && !suffix.wsBefore && (suffix.type === 'var' || (suffix.type === 'sysvar' && CURSOR_ATTRIBUTES.has(suffix.text.slice(2).toUpperCase())))) {
+      const member = suffix.text.slice(1).toUpperCase();
+      if (suffix.type === 'var' && CURSOR_ATTRIBUTES.has(member) && declaredCursors().has(w)) {
+        throw new Stop({
+          ruleId: 'HANA-SYN-024',
+          tokIdx: i,
+          message: `Cursor attribute '${member}' of cursor '${t.text}' is written with '::' ('${t.text}::${suffix.text.slice(1)}').`,
+          fixes: [{ title: "Replace ':' with '::'", from: [i, 'start'], to: [i, 'start', 1], text: '::', preferred: true }],
+        });
+      }
+      i++;
+    }
     postfix();
   };
 
@@ -452,6 +824,7 @@ export function createClauseHooks(
         else if (t.text === '*' || t.text === '/' || t.text === '%') prec = 7;
         if (prec === 0 || prec <= minPrec) return;
         i++;
+        if (prec === 4) cmpSeen = true;
         if (prec === 4 && (isWord(i, 'ANY') || isWord(i, 'ALL') || isWord(i, 'SOME')) && tx(i + 1) === '(') {
           i++;
           primary();
@@ -464,6 +837,7 @@ export function createClauseHooks(
         const prec = w === 'OR' ? 1 : 2;
         if (prec <= minPrec) return;
         i++;
+        cmpSeen = false;
         expr(prec);
         continue;
       }
@@ -473,6 +847,7 @@ export function createClauseHooks(
       }
       if (4 <= minPrec) return;
       if (w === 'IS') {
+        cmpSeen = true;
         i++;
         eat('NOT');
         if (eat('NULL') || eat('TRUE') || eat('FALSE') || eat('UNKNOWN')) continue;
@@ -489,6 +864,7 @@ export function createClauseHooks(
         negated = true;
       }
       const pw = up(i);
+      if (pw === 'BETWEEN' || pw === 'IN' || pw === 'LIKE' || pw === 'LIKE_REGEXPR' || pw === 'MEMBER') cmpSeen = true;
       if (pw === 'BETWEEN') {
         i++;
         expr(5);
@@ -651,7 +1027,11 @@ export function createClauseHooks(
         if (eat(',')) continue;
         if (eat(')')) return true;
       }
-      soft.push({ ruleId: 'HANA-SYN-042', tokIdx: i, message: `Unexpected '${tx(i)}' in LEVELS list ${where}; expected a column name, ',' or ')'.` });
+      soft.push(
+        i > open + 1 && isNameTok(i) && isNameTok(i - 1)
+          ? { ruleId: 'HANA-SYN-023', tokIdx: i, message: `Expected ',' before '${tx(i)}'.`, insertCommaAfter: i - 1 }
+          : { ruleId: 'HANA-SYN-042', tokIdx: i, message: `Unexpected '${tx(i)}' in LEVELS list ${where}; expected a column name, ',' or ')'.` }
+      );
       i = open;
       skipGroup();
       return true;
@@ -832,6 +1212,17 @@ export function createClauseHooks(
             i = kw;
             continue;
           }
+          if (t.text === ',' && tx(i + 1) === ')') {
+            // `DEPTH 2, )`: the clauses are not comma-separated, and nothing follows this one
+            soft.push({
+              ruleId: 'HANA-SYN-024',
+              tokIdx: i,
+              message: "Unexpected trailing ',' before ')'.",
+              fixes: [removeFix("Remove trailing ','", [i, 'start'], [i, 'end'])],
+            });
+            i++;
+            continue;
+          }
           soft.push({
             ruleId: 'HANA-SYN-042',
             tokIdx: i,
@@ -873,6 +1264,8 @@ export function createClauseHooks(
   const selectListFollow = (inParens: boolean): string[] => [',', 'FROM', 'INTO', ...QUERY_CLAUSES.slice(2), ...queryFollow(inParens)];
   const fromFollow = (inParens: boolean): string[] => [',', ...JOIN_STARTERS, 'ON', 'USING', 'WHERE', 'GROUP', 'HAVING', 'WINDOW', ...queryFollow(inParens)];
   const condFollow = (extra: readonly string[], inParens: boolean): string[] => ['AND', 'OR', ...extra, ...queryFollow(inParens)];
+  const groupByFollow = (inParens: boolean): string[] => [',', 'HAVING', 'WINDOW', ...queryFollow(inParens)];
+  const orderByFollow = (inParens: boolean): string[] => [',', 'ASC', 'DESC', 'NULLS', 'LIMIT', 'OFFSET', 'FOR', 'WITH', 'INTO', ...(inParens ? [] : [';', ...BLOCK_STOPS])];
 
   /**
    * `SELECT\n  "ID"\n  "NAME"`: a bare column reference whose implicit alias starts a new line is valid SQL, but far
@@ -965,8 +1358,8 @@ export function createClauseHooks(
       expect('JOIN');
       tableRef(inParens);
       if (eat('ON')) {
-        expr(0);
-        boundary(condFollow([',', ...JOIN_STARTERS, 'WHERE', 'GROUP', 'HAVING', 'WINDOW'], inParens), 'JOIN condition', inParens);
+        condition();
+        boundary(condFollow([',', ...JOIN_STARTERS, 'WHERE', 'GROUP', 'HAVING', 'WINDOW'], inParens), 'JOIN condition', inParens, 'cond');
       } else if (eat('USING')) {
         if (tx(i) !== '(') throw BAIL;
         skipGroup();
@@ -974,40 +1367,82 @@ export function createClauseHooks(
     }
   };
 
+  /** A condition (`WHERE`, `ON`, `HAVING`, `IF`, `WHILE`): a comparison read in it makes a further operand a missing `AND` / `OR`. */
+  const condition = (): void => {
+    cmpSeen = false;
+    expr(0);
+  };
+
+  /** After the `,` of a list (`i` is past it): the list ends here, so the `,` is a trailing comma. */
+  const listComma = (stops: readonly string[]): void => {
+    if (atEnd() || tx(i) === ')' || (tok(i)?.type === 'word' && stops.includes(up(i)) && tx(i + 1) !== '(')) trailingComma(i - 1);
+  };
+
+  /**
+   * `[AS] alias` of a select item. An implicit alias candidate followed by an operator, `.`, `(` or `AS` starts the next
+   * item instead (`SELECT "NAME" "PRICE" * 1.1`, `SELECT "NAME"\n SUM(x)`): a missing `,` (`HANA-SYN-023`).
+   */
+  const selectItemAlias = (inParens: boolean): void => {
+    const t = tok(i);
+    if (t && !isWord(i, 'AS') && (t.type === 'qident' || (t.type === 'word' && !RESERVED.has(up(i)) && !NON_ALIAS.has(up(i))))) {
+      const n = tok(i + 1);
+      if (isWord(i + 1, 'AS')) throw new Stop({ ruleId: 'HANA-SYN-023', tokIdx: i, message: `Expected ',' before '${t.text}'.`, insertCommaAfter: i - 1 });
+      if (n && ((n.type === 'op' && n.text !== '=>') || n.text === '.' || n.text === '(' || n.text === '[')) {
+        throw new Stop({ ruleId: 'HANA-SYN-023', tokIdx: i, message: `Expected ',' before '${t.text}' in SELECT list.`, insertCommaAfter: i - 1 });
+      }
+    }
+    alias(selectListFollow(inParens), 'select item', false);
+  };
+
   const selectCore = (inParens: boolean): void => {
+    const selectIdx = i;
     expect('SELECT');
     if (eat('TOP')) expr(8);
     eat('DISTINCT') || eat('ALL');
+    if (atEnd() || tx(i) === ')' || isWord(i, 'FROM') || isWord(i, 'INTO') || isWord(i, 'END')) incompleteClause(selectIdx, 'projection expression');
     // select list
     for (;;) {
-      if (tx(i) === '*') i++;
-      else {
+      if (tx(i) === '*') {
+        i++;
+        // `SELECT * * FROM t`: an operator after the wildcard lacks its right operand
+        if (tok(i)?.type === 'op' && BINARY_ONLY_OPS.has(tx(i))) {
+          i++;
+          operandSlot();
+          throw BAIL;
+        }
+      } else {
         const itemStart = i;
         expr(0);
         newLineAlias(itemStart);
-        alias(selectListFollow(inParens), 'select item', false);
+        selectItemAlias(inParens);
       }
-      boundary(selectListFollow(inParens), 'select item', inParens);
+      boundary(selectListFollow(inParens), 'select item', inParens, 'select');
       if (!eat(',')) break;
+      if (atEnd() || tx(i) === ')' || (tok(i)?.type === 'word' && SELECT_STOP_CLAUSES.has(up(i)))) trailingComma(i - 1);
     }
     if (eat('INTO')) {
       intoTargets();
       boundary(['FROM', ...QUERY_CLAUSES.slice(2), ...queryFollow(inParens)], 'INTO target list', inParens);
     }
-    if (eat('FROM')) {
+    if (isWord(i, 'FROM')) {
+      const fromIdx = i++;
+      if (atEnd() || tx(i) === ')' || INCOMPLETE_FROM_FOLLOW.has(up(i))) incompleteClause(fromIdx, 'table reference');
       for (;;) {
         fromItem(inParens);
         boundary(fromFollow(inParens), 'FROM item', inParens);
         if (!eat(',')) break;
       }
     }
-    if (eat('WHERE')) {
-      expr(0);
-      boundary(condFollow(['GROUP', 'HAVING', 'WINDOW'], inParens), 'WHERE condition', inParens);
+    if (isWord(i, 'WHERE')) {
+      const whereIdx = i++;
+      if (atEnd() || tx(i) === ')' || INCOMPLETE_WHERE_FOLLOW.has(up(i))) incompleteClause(whereIdx, 'condition predicate');
+      condition();
+      boundary(condFollow(['GROUP', 'HAVING', 'WINDOW'], inParens), 'WHERE condition', inParens, 'cond');
     }
     if (isWord(i, 'GROUP')) {
       i++;
       expect('BY');
+      const follow = groupByFollow(inParens);
       for (;;) {
         if (isWord(i, 'GROUPING') && isWord(i + 1, 'SETS')) {
           if (tx(i + 2) !== '(') throw BAIL; // GROUPING SETS <options> (...): BEST, LIMIT, STRUCTURED RESULT, ...
@@ -1016,13 +1451,16 @@ export function createClauseHooks(
         } else {
           expr(0);
         }
-        boundary([',', 'HAVING', 'WINDOW', ...queryFollow(inParens)], 'GROUP BY item', inParens);
+        boundary(follow, 'GROUP BY item', inParens);
         if (!eat(',')) break;
+        listComma(follow);
       }
     }
-    if (eat('HAVING')) {
-      expr(0);
-      boundary(condFollow(['WINDOW'], inParens), 'HAVING condition', inParens);
+    if (isWord(i, 'HAVING')) {
+      const havingIdx = i++;
+      if (atEnd() || tx(i) === ')' || INCOMPLETE_HAVING_FOLLOW.has(up(i))) incompleteClause(havingIdx, 'condition predicate');
+      condition();
+      boundary(condFollow(['WINDOW'], inParens), 'HAVING condition', inParens, 'cond');
     }
     if (isWord(i, 'WINDOW')) throw BAIL;
   };
@@ -1063,14 +1501,16 @@ export function createClauseHooks(
     if (isWord(i, 'ORDER')) {
       i++;
       expect('BY');
+      const follow = orderByFollow(inParens);
       for (;;) {
         expr(0);
         eat('ASC') || eat('DESC');
         if (eat('NULLS')) {
           if (!eat('FIRST') && !eat('LAST')) throw BAIL;
         }
-        boundary([',', 'ASC', 'DESC', 'NULLS', 'LIMIT', 'OFFSET', 'FOR', 'WITH', 'INTO', ...(inParens ? [] : [';', ...BLOCK_STOPS])], 'ORDER BY item', inParens);
+        boundary(follow, 'ORDER BY item', inParens);
         if (!eat(',')) break;
+        listComma(follow);
       }
     }
     if (eat('LIMIT')) {
@@ -1087,8 +1527,8 @@ export function createClauseHooks(
   };
 
   /** Requires the statement (or query) to end here. */
-  const finish = (context: string): void => {
-    boundary([';', ...BLOCK_STOPS], context, false);
+  const finish = (context: string, ctx: OperandContext = 'none'): void => {
+    boundary([';', ...BLOCK_STOPS], context, false, ctx);
   };
 
   // ---- statements --------------------------------------------------------------------------------------------
@@ -1105,9 +1545,14 @@ export function createClauseHooks(
     if (tok(i)?.type === 'sysvar' && !tok(i)?.wsBefore) i++;
   };
 
-  const rhs = (): void => {
-    if (isWord(i, 'SELECT') || isWord(i, 'WITH')) query(false);
-    else expr(0);
+  /** Right-hand side of an assignment, initializer or `RETURN`. Returns the operand context of what follows it. */
+  const rhs = (): OperandContext => {
+    if (isWord(i, 'SELECT') || isWord(i, 'WITH')) {
+      query(false);
+      return 'none';
+    }
+    expr(0);
+    return 'expr';
   };
 
   /**
@@ -1132,8 +1577,36 @@ export function createClauseHooks(
         });
       }
     }
-    expr(0);
-    boundary(['AND', 'OR', 'WITH', ';', ...BLOCK_STOPS], 'WHERE condition', false);
+    if (atEnd() || INCOMPLETE_WHERE_FOLLOW.has(up(i))) incompleteClause(i - 1, 'condition predicate');
+    condition();
+    boundary(['AND', 'OR', 'WITH', ';', ...BLOCK_STOPS], 'WHERE condition', false, 'cond');
+  };
+
+  /**
+   * `( <column> {, <column>} )` of `INSERT` / `UPSERT` / `REPLACE`, entered at `(`. Two adjacent names miss a `,`
+   * (`HANA-SYN-023`); a `,` before `)` is a trailing comma (`HANA-SYN-024`). Anything else is skipped silently.
+   */
+  const insertColumns = (): void => {
+    const open = i;
+    try {
+      i++;
+      for (;;) {
+        if (!isNameTok(i)) throw BAIL;
+        i++;
+        while (tx(i) === '.' && isNameTok(i + 1)) i += 2;
+        if (eat(',')) {
+          if (tx(i) === ')') trailingComma(i - 1);
+          continue;
+        }
+        if (eat(')')) return;
+        if (isNameTok(i) && !KEYWORDS.has(up(i))) throw new Stop({ ruleId: 'HANA-SYN-023', tokIdx: i, message: `Expected ',' before '${tx(i)}'.`, insertCommaAfter: i - 1 });
+        throw BAIL;
+      }
+    } catch (e) {
+      if (!(e instanceof Bail)) throw e;
+      i = open;
+      skipGroup();
+    }
   };
 
   const statement = (scope: StatementScope): void => {
@@ -1171,7 +1644,7 @@ export function createClauseHooks(
         // `INTO` is optional after UPSERT / REPLACE, so a word there may be the table (`UPSERT intro VALUES ...`)
         eat('INTO');
         targetName();
-        if (tx(i) === '(' && !isWord(i + 1, 'SELECT') && !isWord(i + 1, 'WITH')) skipGroup();
+        if (tx(i) === '(' && !isWord(i + 1, 'SELECT') && !isWord(i + 1, 'WITH')) insertColumns();
         if (!isWord(i, 'VALUES') && !isWord(i, 'SELECT') && !isWord(i, 'WITH') && tx(i) !== '(') {
           slotTypo(i, ['VALUES', 'SELECT'], `after the ${w} target`);
         }
@@ -1180,8 +1653,8 @@ export function createClauseHooks(
           primary();
           if (w !== 'INSERT') {
             if (eat('WHERE')) {
-              expr(0);
-              finish('WHERE condition');
+              condition();
+              finish('WHERE condition', 'cond');
             } else if (eat('WITH')) {
               expect('PRIMARY');
               expect('KEY');
@@ -1215,8 +1688,9 @@ export function createClauseHooks(
           targetName();
           expect('=');
           expr(0);
-          boundary([',', 'FROM', 'WHERE', 'WITH', ';', ...BLOCK_STOPS], 'SET assignment', false);
+          boundary([',', 'FROM', 'WHERE', 'WITH', ';', ...BLOCK_STOPS], 'SET assignment', false, 'expr');
           if (!eat(',')) break;
+          listComma(['FROM', 'WHERE', 'WITH', ';', ...BLOCK_STOPS]);
         }
         if (eat('FROM')) {
           for (;;) {
@@ -1242,15 +1716,16 @@ export function createClauseHooks(
       case 'RETURN':
         i++;
         if (atEnd()) return;
-        rhs();
-        finish('RETURN value');
+        finish('RETURN value', rhs());
         return;
       case 'CALL':
         i++;
         targetName();
         if (tx(i) === '(') callArgs();
-        if (!atEnd()) throw BAIL; // WITH OVERVIEW, IN DEBUG MODE, ...
-        return;
+        if (atEnd()) return;
+        missingSemicolon();
+        throw BAIL; // WITH OVERVIEW, IN DEBUG MODE, ASYNC, library member calls, Data Lake argument lists
+
       case 'SIGNAL':
       case 'RESIGNAL':
         i++;
@@ -1264,6 +1739,8 @@ export function createClauseHooks(
           expect('MESSAGE_TEXT');
           expect('=');
           expr(0);
+          finish(`${w} statement`, 'expr');
+          return;
         }
         finish(`${w} statement`);
         return;
@@ -1372,9 +1849,10 @@ export function createClauseHooks(
         else break;
       }
       if (tx(i) !== '=' && tx(i) !== ':=') throw BAIL; // method calls, library calls, multi-target
+      const walrus = tx(i) === ':=';
       i++;
-      rhs();
-      finish('assignment');
+      const ctx = rhs();
+      finish('assignment', walrus ? ctx : 'none');
       return;
     }
     throw BAIL;
@@ -1528,16 +2006,20 @@ export function createClauseHooks(
     eat('CONSTANT');
     // Type: skipped leniently up to NOT NULL / initializer / end.
     let sawType = false;
+    const typeFrom = i;
     while (!atEnd() && !isWord(i, 'DEFAULT') && tx(i) !== '=' && tx(i) !== ':=' && !(isWord(i, 'NOT') && isWord(i + 1, 'NULL'))) {
+      missingSemicolon(); // `DECLARE v INT` + newline + `SELECT ...`
       if (tx(i) === '(' || tx(i) === '[') skipGroup();
       else i++;
       sawType = true;
     }
+    skippedFrom(typeFrom);
     if (!sawType && !atEnd()) throw BAIL;
     if (isWord(i, 'NOT')) i += 2;
     if (eat('DEFAULT') || eat('=') || eat(':=')) {
-      rhs();
-      finish('variable initializer');
+      const walrus = tx(i - 1) === ':=';
+      const ctx = rhs();
+      finish('variable initializer', walrus ? ctx : 'none');
     }
   };
 
@@ -1556,15 +2038,19 @@ export function createClauseHooks(
   const view = (orReplaceIdx = -1): void => {
     i++;
     let depth = 0;
+    let headerFrom = i;
     while (!atEnd() && !(depth === 0 && isWord(i, 'AS'))) {
       if (depth === 0 && tx(i) === '(' && isWord(i + 1, 'IN')) {
+        skippedFrom(headerFrom);
         viewParams();
+        headerFrom = i;
         continue;
       }
       if (tx(i) === '(') depth++;
       else if (tx(i) === ')') depth--;
       i++;
     }
+    skippedFrom(headerFrom);
     if (!eat('AS')) throw BAIL;
     query(false);
     if (isWord(i, 'WITH') && isWord(i + 1, 'ASSOCIATIONS') && tx(i + 2) === '(') {
@@ -1697,7 +2183,7 @@ export function createClauseHooks(
         alias(['ON'], 'association target', false);
         boundary(['ON'], 'association target', false);
         expect('ON');
-        expr(0);
+        condition();
         if (isWord(i, 'WITH')) {
           i++;
           expect('DEFAULT');
@@ -1714,7 +2200,7 @@ export function createClauseHooks(
       if (isWord(i, 'JOIN') || ((isWord(i, 'MANY') || isWord(i, 'ONE')) && isWord(i + 1, 'TO'))) {
         throw new Stop({ ruleId: 'HANA-SYN-023', tokIdx: i, message: `Expected ',' before association '${tx(i)}'.`, insertCommaAfter: i - 1 });
       }
-      boundary([',', 'AND', 'OR', 'WITH'], 'association', true);
+      boundary([',', 'AND', 'OR', 'WITH'], 'association', true, 'cond');
       if (eat(',')) continue;
       expect(')');
       return;
@@ -2071,10 +2557,12 @@ export function createClauseHooks(
       if (tx(i) !== '(') throw BAIL;
       primary();
     } else {
+      const from = i;
       while (!atEnd() && tx(i) !== ',' && tx(i) !== ')') {
         if (tx(i) === '(') skipGroup();
         else i++;
       }
+      skippedFrom(from);
     }
   };
 
@@ -2119,8 +2607,10 @@ export function createClauseHooks(
         continue;
       }
       partitioning = false;
+      const from = i;
       if (tx(i) === '(' || tx(i) === '[') skipGroup();
       else i++;
+      skippedFrom(from);
     }
   };
 
@@ -2521,8 +3011,8 @@ export function createClauseHooks(
     need(FILTER_CONDITION_WORDS, FILTER_CONDITION, ctx, after, []);
     if (eat('WHERE')) {
       if (atEnd()) missing('a filter condition', ctx);
-      expr(0);
-      finish('structured filter condition');
+      condition();
+      finish('structured filter condition', 'cond');
       return;
     }
     i++;
@@ -2571,7 +3061,7 @@ export function createClauseHooks(
     }
   };
 
-  const run = (start: number, end: number, body: () => void): void => {
+  const run = (start: number, end: number, scope: StatementScope | 'condition', body: () => void, handlerBody = false): void => {
     if (end <= start) return;
     // A statement with a diagnostic is still parsed for its recovered hierarchy-call issues, but its boundary
     // error is dropped: it is likely a cascade of the existing diagnostic.
@@ -2579,22 +3069,36 @@ export function createClauseHooks(
     lim = end;
     i = start;
     soft = [];
+    skipped = [];
+    stmtStart = start;
+    blockScope = scope === 'block';
+    cmpSeen = false;
+    let kind: StatementOutcome['kind'] = 'ok';
+    let stopTok = end - 1;
     try {
       body();
+      // A production that returned early (index options, ...) did not check the rest of the statement.
+      const tail = i;
+      i = end;
+      skippedFrom(tail);
     } catch (e) {
       if (e instanceof Stop) {
+        kind = 'stop';
+        stopTok = Math.max(e.issue.tokIdx, e.issue.endTokIdx ?? e.issue.tokIdx);
         if (!prior) report(e.issue);
-      } else if (!(e instanceof Bail)) throw e;
+      } else if (e instanceof Bail) kind = 'bail';
+      else throw e;
     }
     for (const issue of soft) if (!hasDiagnosticIn(issue.tokIdx, issue.tokIdx + 1)) report(issue);
+    onOutcome?.({ start, end, kind, stopTok, prior, handlerBody, skipped });
   };
 
   return {
-    checkStatement: (start, end, scope) => run(start, end, () => statement(scope)),
+    checkStatement: (start, end, scope, handlerBody) => run(start, end, scope, () => statement(scope), handlerBody),
     checkCondition: (start, end, keyword) =>
-      run(start, end, () => {
-        expr(0);
-        boundary(['AND', 'OR', keyword], `${keyword === 'DO' ? 'WHILE' : 'IF'} condition`, false);
+      run(start, end, 'condition', () => {
+        condition();
+        boundary(['AND', 'OR', keyword], `${keyword === 'DO' ? 'WHILE' : 'IF'} condition`, false, 'cond');
       }),
   };
 }

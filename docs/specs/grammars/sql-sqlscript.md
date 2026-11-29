@@ -940,7 +940,7 @@ explain_plan        ::= "EXPLAIN" [ "RECOMPILED" ] "PLAN" [ "SET" "STATEMENT_NAM
 - The references print `<connect_restriction>` without a name, but every example names it first (`CONNECT RESTRICTION (R1 IP ('1.2.3.4') APPLICATION ('hdbsql'))`, `ADD CONNECT RESTRICTION ("jumphost" IP ('1.2.3.4'))`), and `ENABLE | DISABLE | DROP CONNECT RESTRICTION <restriction_name>` refers to it. The parser requires the name.
 - `CREATE USERGROUP` accepts the clauses of the `CREATE` syntax only (`NO GRANT TO CREATOR`, `SET PARAMETER`, `ENABLE | DISABLE PARAMETER SET`, `DISABLE CLIENT CONNECT`, `DISABLE USER ADMIN`, `CONNECT RESTRICTION`). The parser accepts the `ALTER` clauses on both and does not check which statement uses which.
 - **Highlighting**: the user group clauses and the `EXPLAIN` header are scoped by the clause phrases of §3.4. `STATEMENT_NAME` is a keyword only in `EXPLAIN [RECOMPILED] PLAN SET STATEMENT_NAME`; elsewhere it is the column of the `EXPLAIN_*` views.
-- The `SET` of `EXPLAIN PLAN SET STATEMENT_NAME`, of `SET PARAMETER` and of `ALTER SYSTEM ... SET (...) = ...` assigns no column. The operator heuristic (`HANA-SYN-024`) checks `<column> = <expr>` assignments only after `UPDATE`, `MERGE ... THEN UPDATE` and `[RE]SIGNAL` (`docs/specs/diagnostics/syntax-rules.md`).
+- The `SET` of `EXPLAIN PLAN SET STATEMENT_NAME`, of `SET PARAMETER` and of `ALTER SYSTEM ... SET (...) = ...` assigns no column. `HANA-SYN-024` checks `<column> = <expr>` assignments only after `UPDATE`, `MERGE ... THEN UPDATE` and `[RE]SIGNAL` (`docs/specs/diagnostics/syntax-rules.md`): the consuming parser in `UPDATE` and `SIGNAL`, the operator heuristic in `MERGE`.
 
 **Diagnostics**: checked by the consuming clause parser (`src/analyzer/sql-clauses.ts`).
 
@@ -951,7 +951,7 @@ explain_plan        ::= "EXPLAIN" [ "RECOMPILED" ] "PLAN" [ "SET" "STATEMENT_NAM
 | `... ENABLE PARAMETER SET 'password policy' junk` | `HANA-SYN-042` | `junk` | `Unexpected 'junk' after user group clause; expected 'ADD', 'ALTER', 'CLEAR', 'CONNECT', 'DISABLE', 'DROP', 'ENABLE', 'NO', 'SET', ';'.` |
 | `EXPLAIN PLAN SET STATEMENT_NAME = 'x' FRO SELECT ...` | `HANA-SYN-021` | `FRO` | `Unknown keyword 'FRO' after EXPLAIN PLAN header. Did you mean 'FOR'?` |
 
-The explained statement gets the same checks as on its own. A missing `,` inside a `value_list` (`IP ('a' 'b')`) is reported by the argument-list heuristic (`HANA-SYN-023`).
+The explained statement gets the same checks as on its own. A missing `,` inside a `value_list` (`IP ('a' 'b')`) is `HANA-SYN-023` (`Expected ',' before IP address ''b''.`).
 
 ### 4.14 Anonymization Views `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 
@@ -1126,7 +1126,7 @@ tm_return      ::= "RETURN" [ "PRINCIPAL" "COMPONENTS" integer ] [ "CLUSTERING" 
 
 **Enterprise search** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`: `CALL SYS.ESH_SEARCH('<request>', ?)` and `CALL SYS.ESH_CONFIG('<request>', ?)` are built-in procedures `(IN request NCLOB, OUT response TABLE (response NCLOB))` with the same interface in both editions. The request is JSON in a string literal (OData-style URIs, `/v<api_version>/...`). Like `EXECUTE IMMEDIATE`, it gets no embedded highlighting (§5). Cloud does not accept API versions older than 2.0 SPS 04. The `@EnterpriseSearch.*` / `@Search.*` annotations of the search models are recorded in `docs/specs/grammars/cds.md` §3.4.
 
-**Analyzer**: `SCORE`, `GROUP_SCORE` and the six `TM_*` functions have the catalog roles `special-call` and `clause-syntax-call`. The comma (`HANA-SYN-023`) and operator (`HANA-SYN-024`) heuristics skip their top level and the column list after `IN` inside `SCORE` / `GROUP_SCORE` (`docs/specs/diagnostics/syntax-rules.md`). No consuming parser validates the clauses yet (long tail).
+**Analyzer**: `SCORE`, `GROUP_SCORE` and the six `TM_*` functions have the catalog roles `special-call` and `clause-syntax-call`. The comma (`HANA-SYN-023`) and operator (`HANA-SYN-024`) checks, in the consuming parser and in the heuristics, skip their top level and the column list after `IN` inside `SCORE` / `GROUP_SCORE` (`docs/specs/diagnostics/syntax-rules.md`). No consuming parser validates the clauses yet (long tail).
 
 **Highlighting** (§3.4): `EXACT`, `FUZZY`, `LINGUISTIC` before `(` / `)` / `;` or a scoring option keyword, `WEIGHT (`, `FULLTEXT (ON | OFF | AUTOMATIC)`, `TEXT MINING [CONFIGURATION [OVERLAY]]` before `ON` / `OFF` / `'`, and the text mining clause words (`TERM` / `DOCUMENT` before `'`, `SEARCH [NEAREST NEIGHBORS]` before `<column> FROM`, `WITH TERM TYPE`, `PRINCIPAL COMPONENTS`). Columns named `exact`, `fuzzy`, `weight`, `search` or `term` keep the identifier scope in a select list. `EXACT,` (a bare search type followed by `,`) stays unscoped, since a select list `exact, fuzzy` looks the same.
 
