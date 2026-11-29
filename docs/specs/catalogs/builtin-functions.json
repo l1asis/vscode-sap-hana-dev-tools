@@ -264,6 +264,68 @@
       "source": "SAP HANA Cloud, SAP HANA Database Property Graph Engine Reference, \"Basic Graph Operations\" § EDGES; \"Basic Vertex Operations\" § EDGES"
     },
     {
+      "name": "GRAPH",
+      "library": "GRAPHSCRIPT",
+      "category": "graphscript-body",
+      "kind": "constructor",
+      "platforms": [
+        "XSA",
+        "HDI",
+        "CLOUD"
+      ],
+      "signatures": [
+        "GRAPH(<workspace>)",
+        "GRAPH(<schema>, <workspace>)",
+        "GRAPH(<edge_table>, <source_column>, <target_column>, <edge_key_column>, <vertex_table>, <vertex_key_column>)"
+      ],
+      "params": [
+        {
+          "name": "schema",
+          "type": "identifier",
+          "optional": true,
+          "description": "Schema of the graph workspace; omitted, the usual SQL schema resolution applies."
+        },
+        {
+          "name": "workspace",
+          "type": "identifier",
+          "description": "Graph workspace, or a synonym of one."
+        },
+        {
+          "name": "edge_table",
+          "type": "table variable",
+          "description": "Edge table passed to the routine."
+        },
+        {
+          "name": "source_column",
+          "type": "identifier",
+          "description": "Column of the edge table holding the source vertex key."
+        },
+        {
+          "name": "target_column",
+          "type": "identifier",
+          "description": "Column of the edge table holding the target vertex key."
+        },
+        {
+          "name": "edge_key_column",
+          "type": "identifier",
+          "description": "Key column of the edge table."
+        },
+        {
+          "name": "vertex_table",
+          "type": "table variable",
+          "description": "Vertex table passed to the routine."
+        },
+        {
+          "name": "vertex_key_column",
+          "type": "identifier",
+          "description": "Key column of the vertex table."
+        }
+      ],
+      "returnType": "GRAPH",
+      "description": "Builds a graph from a graph workspace, or from an edge and a vertex table variable. GraphScript (`LANGUAGE GRAPH`) only.",
+      "source": "SAP HANA Cloud, SAP HANA Database Property Graph Engine Reference, \"Basic Graph Operations\" § Constructors"
+    },
+    {
       "name": "IN_DEGREE",
       "library": "GRAPHSCRIPT",
       "category": "graphscript",

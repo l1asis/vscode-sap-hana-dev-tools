@@ -469,6 +469,17 @@ function buildHanasqlGrammar(model = lib.loadCatalog()) {
           { include: '#comments' },
           { include: '#strings' },
           { include: '#quoted-identifiers' },
+          // traversal hook headers: ON VISIT VERTEX (VERTEX v) { ... }, ON EXIT VERTEX (...); the element kind belongs
+          // to the hook keyword, so it is no `VERTEX(` call
+          {
+            match: String.raw`(?i)\b(?:(VISIT)|(EXIT))\s+(VERTEX|EDGE)\b`,
+            captures: { 1: { name: scope('sqlscript-keyword') }, 2: { name: scope('control-flow') }, 3: { name: scope('sqlscript-keyword') } },
+          },
+          // declarations and type arguments: GRAPH g = ..., VERTEX v(:g, 1), MAP<VERTEX, DOUBLE> m(...), SEQUENCE<SEQUENCE<BIGINT>>;
+          // before `(` the words stay calls (`VERTEX(:g, 1)`, `GRAPH("S", "W")`)
+          { name: scope('type'), match: `${wordMatch(words('graphscript-type'))}(?=\\s*[<,>]|\\s+[A-Za-z_#$])` },
+          // BIGINT literals: 123L
+          { name: 'constant.numeric.hanasql', match: String.raw`\b\d+L\b` },
           ...graphBodyRules,
           { include: '$self' },
         ],
