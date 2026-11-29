@@ -154,6 +154,7 @@ A word can mean different things in different places: `LEFT` starts a join, but 
   "categories": {
     "<category-id>": { "scope": "support.function.string.hanasql", "description": "...", "source": "..." }
     // a category without scope (sqlscript-library) is not highlighted as a global call
+    // a category with a region (graphscript-body: "region": "graph-body") is scoped and documented only inside it
   },
   "functions": [
     { "name": "LEFT", "library": "SYS", "category": "string",
@@ -172,12 +173,12 @@ Function-specific fields beyond these (`kind`, `receiverType`, `platforms`, `par
 
 | Output | Content |
 | :--- | :--- |
-| `syntaxes/hanasql.tmLanguage.json` | Word alternations of every lexical role and function category with a `scope` (via `scripts/lib/hanasql-grammar.js`). Function categories match only before `(`. Phrases and punctuation stay in the grammar script. |
-| `src/formatter/keywords.ts` | `KEYWORDS` (roles with `format: "keyword"`), `TYPES`, `FUNCTIONS` (functions of scoped categories), `RESERVED`, `PROTECTED`, `SYSTEM_WORDS`, `STATEMENT_NOUNS`, and roles emitted to `formatter`. |
+| `syntaxes/hanasql.tmLanguage.json` | Word alternations of every lexical role and function category with a `scope` (via `scripts/lib/hanasql-grammar.js`). Function categories match only before `(`; a category with a `region` only inside that grammar region (`graph-body`: `#graph-body`). Phrases and punctuation stay in the grammar script. |
+| `src/formatter/keywords.ts` | `KEYWORDS` (roles with `format: "keyword"`), `TYPES`, `FUNCTIONS` (functions of scoped categories without a `region`), `RESERVED`, `PROTECTED`, `SYSTEM_WORDS`, `STATEMENT_NOUNS`, and roles emitted to `formatter`. |
 | `src/analyzer/keyword-sets.ts` | Roles emitted to `analyzer`, `CE_FUNCTIONS` (category `calculation-engine`), `HDI_ROOT_TARGETS` (`artifactRoots`). |
-| `src/sql/sql-catalog.ts` | Hover / completion entries: words with a scoped role (kind and scope from the first scoped role), functions and library members. |
+| `src/sql/sql-catalog.ts` | Hover / completion entries: words with a scoped role (kind and scope from the first scoped role), functions, library members, and the functions of `graph-body` categories (`SQL_GRAPH_BODY_FUNCTIONS`). |
 
-**Validation** (build fails): role ids kebab-case with a description; every word role exists; no word listed twice; names match `^[A-Z_][A-Z0-9_]*$`; platforms from the four tags; every role has at least one word; an `order` lists exactly the role's words; two roles never emit the same constant into the same module; `artifactRoots` use catalog words; every function has a known category and at least one signature; `library:name` is unique.
+**Validation** (build fails): role ids kebab-case with a description; every word role exists; no word listed twice; names match `^[A-Z_][A-Z0-9_]*$`; platforms from the four tags; every role has at least one word; an `order` lists exactly the role's words; two roles never emit the same constant into the same module; `artifactRoots` use catalog words; every function has a known category and at least one signature; a category `region` is `graph-body` and comes with a `scope`; `library:name` is unique.
 
 **Ordering**: generated sets are alphabetical. Grammar alternations put a word before any word it is a prefix of (`PROFILER` before `PROFILE`), so an alternation is correct even without a trailing `\b`.
 

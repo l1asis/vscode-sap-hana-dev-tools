@@ -147,6 +147,7 @@ Only the 88 reserved words (§3.1) are keywords in every position. Non-reserved 
 | Everywhere | `#keywords` | `keyword.other.preposition.hanasql` | Role `preposition`: `TO`, `AT`, `OF` (`GRANT ... TO`, `RENAME ... TO`, `FROM 1 TO 2`, `AT LOCATION`, `INSTEAD OF`, `WHERE CURRENT OF`) |
 | Region | `#hierarchy-call` | `keyword.other.clause.hanasql` | Roles `hierarchy-clause` and `hierarchy-option` inside `HIERARCHY*( ... )` (names: role `hierarchy-clause-function`). `#parens` balances nested `(...)`, so the region ends at the call's own `)`. Words may sit on different lines (`SIBLING` / `ORDER BY`) |
 | Region | `#graph-workspace-tables` | `keyword.other.clause.hanasql` | From the first `EDGE TABLE` / `VERTEX TABLE` of a graph workspace (§4.4) up to `;`, `)` or the end of a headerless `.hdbgraphworkspace`: `SOURCE`, `TARGET`, `KEY` (with `COLUMN` keeping `keyword.other.ddl`) and `LABEL` before `'`. The rule also takes the unquoted column name after the clause word and after each `,`, so `SOURCE COLUMN source TARGET COLUMN target` keeps both columns as identifiers. Words may sit on different lines |
+| Region | `#graph-body` | `support.function.sqlscript.hanasql` | GraphScript built-ins named like SQL words (catalog category `graphscript-body`: `SOURCE`, `TARGET`, the type casts and `DATE` / `TIMESTAMP`, see §3.4.1), before `(`, from `LANGUAGE GRAPH` to the first `END` that is not `END TRAVERSE [ALL]`. `LANGUAGE` keeps `keyword.other.ddl`, `GRAPH` gets `support.constant.hanasql` as `SQLSCRIPT` does after `LANGUAGE`, and the closing `END` keeps `keyword.control.flow`. GraphScript type names in declarations (`GRAPH g`, `VERTEX v`) are not scoped yet. Outside the region the words keep their own scopes |
 | Phrase | `#clause-phrases` | `keyword.other.clause.hanasql` | A word next to a fixed neighbour, one regex on one line (table below). A phrase scopes its whole match unless it names captures: a neighbour that has its own scope keeps it (`UNIQUE BTREE`: `UNIQUE` stays `keyword.other.ddl`), and numbers keep `constant.numeric` |
 
 **Word operators** use `keyword.other.logical.hanasql`, not `keyword.operator.logical.hanasql`. The default VS Code themes give `keyword.operator.*` the plain operator colour (the same as `=`), so stacked `WHERE ... AND ... AND ...` conditions looked unhighlighted. `keyword.operator.wordlike` is coloured by Dark+ and Light+ but not by High Contrast Dark. `keyword.other.*` gets the keyword colour in all ten default themes (Dark / Light Modern, Dark+ / Light+, Dark / Light VS, High Contrast Dark / Light, 2026 Dark / Light).
@@ -187,6 +188,24 @@ Only the 88 reserved words (§3.1) are keywords in every position. Non-reserved 
 
 - `STATEMENT_NAME` is a column of `EXPLAIN_PLAN_TABLE` and `EXPLAIN_CALL_PLANS`, and the reference code uses it as one in most blocks (`WHERE statement_name = 'x'`). The `EXPLAIN ... PLAN SET STATEMENT_NAME` phrase highlights it; as a catalog keyword it would turn those identifiers into conformance findings.
 - Words that only occur inside the phrases above (`SEPARATORS`, `FLUSH`, `QUEUE`, `MINUTES`, `DOCUMENTS`, `NODE`, `MODE`, `VARIANT`, `CLIENT`, `ADMIN`, `PARAMETER`, `OTHERS`, `IP`, `AUTHENTICATION`, `BIDIRECTIONAL`, `DECREASING`, `INCREASING`, `INDIVIDUAL`) are highlighted there but not cataloged, so they get no hover. `RANDOM` / `DETERMINISTIC` after `CLIENTSIDE ENCRYPTION ... WITH <key>` stay unscoped: the key name in between has no fixed shape.
+
+#### 3.4.1 GraphScript Bodies `[XSA]` `[HDI]` `[CLOUD]`
+
+> Source: SAP HANA Cloud, SAP HANA Database Property Graph Engine Reference, "Integration into the SAP HANA Environment"; "Basic Edge Operations" § SOURCE, § TARGET; "Type Casts"; "Date and Time Functions" § DATE, § TIMESTAMP; "Graph Traversal Statements" § END TRAVERSE Statement
+> Source: SAP HANA Graph Reference, "Type Casts"; "Time Functions" § TIMESTAMP
+
+A procedure, table function or anonymous block with `LANGUAGE GRAPH` has a GraphScript body: the `BEGIN ... END` after the header. GraphScript blocks use braces (`IF (...) { ... }`, `FOREACH e IN EDGES(:g) { ... }`), so the body has no nested `BEGIN` or `CASE`. Its only other `END` is the traversal statement `END TRAVERSE [ALL]`. The body therefore ends at the first `END` not followed by `TRAVERSE`.
+
+Some GraphScript built-ins share their name with an SQL word that is also followed by `(` in plain SQL, so a global function rule would scope `HIERARCHY(SOURCE (SELECT ...))` or the column type `NVARCHAR(10)` as a call. They are cataloged in category `graphscript-body` and scoped only by `#graph-body`:
+
+| Name | GraphScript form | Clash in plain SQL |
+| :--- | :--- | :--- |
+| `SOURCE`, `TARGET` | edge accessors, `SOURCE(<edge>)` → `VERTEX` | `HIERARCHY(SOURCE (...))`, graph workspace clauses, column names |
+| `INTEGER`, `BIGINT`, `DOUBLE`, `VARCHAR`, `NVARCHAR` | type casts with one argument (SAP HANA Graph Reference) | data types (`NVARCHAR(10)`) |
+| `DATE`, `TIMESTAMP` | `DATE(<string>)` `[CLOUD]`, `TIMESTAMP(<string>)` | data types, typed literals |
+| `TO_BOOLEAN`, `TO_INTEGER`, `TO_BIGINT`, `TO_DOUBLE`, `TO_NVARCHAR`, `TO_TIMESTAMP`, `TO_DATE` | type casts with an optional default value `[CLOUD]` | SQL conversion functions of the same name, with other arguments |
+
+The SAP HANA Cloud reference documents the casts only as `TO_*` functions, but its graph algorithm examples still call `INTEGER(...)` and `DOUBLE(...)`. The bare casts keep the platform tags of the SAP HANA Graph Reference, which documents them.
 
 ---
 
