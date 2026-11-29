@@ -30,7 +30,7 @@
  */
 import { KEYWORDS, RESERVED, TYPES } from '../formatter/keywords';
 import { type Token } from '../formatter/tokenizer';
-import { type StatementScope, type StatementWalkerHooks } from './sql-statements';
+import { assignsSectionVariable, collectSectionVariables, withStart, type StatementScope, type StatementWalkerHooks } from './sql-statements';
 import { matchKeywordTypo, suggestOptionKeyword, suggestSlotKeyword } from './typo';
 import {
   BLOCK_STOPS,
@@ -58,6 +58,7 @@ import {
   QUERY_CLAUSES,
   RESERVED_OPERANDS,
   SELECT_STOP_CLAUSES,
+  SET_OPERATORS,
   SPECIAL_CALL_NAMES,
   STMT_BLOCK_END_STOP_PREV_WORDS,
   STRUCTURED_FILTER_CLAUSES,
@@ -250,6 +251,9 @@ export function createClauseHooks(
     cursorNames = names;
     return names;
   };
+  /** Variables of the section (see {@link collectSectionVariables}), collected on first use. */
+  let variableNames: ReadonlySet<string> | null = null;
+  const sectionVariables = (): ReadonlySet<string> => (variableNames ??= collectSectionVariables(T));
 
   /** The token at `k` (before `i`) is an operator that still needs its right operand. */
   const isOperatorAt = (k: number): boolean => {
@@ -368,6 +372,8 @@ export function createClauseHooks(
     if (p.type === 'op' || STATEMENT_CONTINUES_AFTER.has(p.type === 'word' ? p.text.toUpperCase() : p.text)) return false;
     if (depthAt(k) > 0) return false;
     if ((t.type === 'word' || t.type === 'var') && tx(k + 1) === ':=') return true;
+    // `DECLARE v INT` + newline + `v = 1;`: an assignment to a variable of the section, not an operand
+    if (assignsSectionVariable(T, k, sectionVariables())) return true;
     if (t.type !== 'word') return false;
     const w = up(k);
     const pw = p.type === 'word' ? p.text.toUpperCase() : '';
@@ -377,14 +383,20 @@ export function createClauseHooks(
     if (w === 'DELETE') return !['ON', 'AFTER', 'BEFORE'].includes(pw);
     if (w === 'IF') return keywordAhead(k + 1, 'THEN');
     if (w === 'FOR') return pw !== 'HANDLER' && keywordAhead(k + 1, 'DO');
-    if (w === 'SELECT') {
-      // `INSERT INTO t` + newline + `SELECT ...`, `x = ` ... `UNION` + newline + `SELECT`: the query belongs to the statement
+    const withKind = withStart(T, k);
+    if (withKind === 'statement') return true;
+    if (w === 'SELECT' || withKind === 'query') {
+      // `... UNION ALL` + newline + `SELECT`: the next block of the query
+      if ((pw === 'ALL' || pw === 'DISTINCT') && SET_OPERATORS.has(up(k - 2))) return false;
+      // `INSERT INTO t` + newline + `SELECT ...`: the query belongs to the statement. A column alias `AS` or an
+      // earlier set operator does not make a later `SELECT` part of it (they count only right before it, above),
+      // nor does a method name (`:lt.INSERT(...)`).
       let depth = 0;
       for (let j = stmtStart; j < k; j++) {
         const x = T[j].text;
         if (x === '(' || x === '[') depth++;
         else if (x === ')' || x === ']') depth = Math.max(0, depth - 1);
-        else if (depth === 0 && T[j].type === 'word' && SUBSELECT_CONTEXT_WORDS.has(x.toUpperCase())) return false;
+        else if (depth === 0 && T[j].type === 'word' && T[j - 1]?.text !== '.' && SUBSELECT_CONTEXT_WORDS.has(x.toUpperCase())) return false;
       }
       return true;
     }

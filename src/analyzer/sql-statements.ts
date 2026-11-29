@@ -19,6 +19,7 @@ import { matchKeywordTypo } from './typo';
 import { type AnalyzerDiagnostic, type CodeFixSuggestion } from './types';
 import {
   CASE_BODY_STOPS,
+  COMPOUND_BOUNDARY_PREV_WORDS,
   END_SUFFIXES,
   HEADER_WORDS,
   IF_BODY_STOPS,
@@ -118,6 +119,80 @@ export function isImperativeTarget(tokens: readonly Token[], i: number): boolean
   }
   const op = tokens[j]?.text;
   return op === '=' || op === ':=' || (op === '(' && lastWasMember);
+}
+
+/** Lookup key of a variable name token: `:lt` -> `LT`, `lt` -> `LT`, `"Lt"` -> `Lt`. */
+function variableKey(t: Token): string {
+  if (t.type === 'var') return t.text.slice(1).toUpperCase();
+  if (t.type === 'qident') return t.text.slice(1, -1);
+  return t.text.toUpperCase();
+}
+
+const isNameToken = (t: Token | undefined): t is Token => !!t && (t.type === 'word' || t.type === 'qident');
+
+/** Words after which a statement starts (`ELSEIF` is followed by a condition, not a statement). */
+const STATEMENT_BOUNDARY_PREV: ReadonlySet<string> = new Set([...COMPOUND_BOUNDARY_PREV_WORDS].filter((w) => w !== 'ELSEIF'));
+
+/**
+ * Variables of a SQL section (`HANA-SYN-025` item 2a): names declared with `DECLARE` (`DECLARE a, b INT`),
+ * routine parameters (`IN | OUT | INOUT <v> <type>`), `FOR` loop variables (`FOR <v> IN | AS`), and targets
+ * of an assignment that starts a statement (`<v> = SELECT ...`, `<v>[1] = 2`, `<v> := 1`).
+ */
+export function collectSectionVariables(tokens: readonly Token[]): ReadonlySet<string> {
+  const out = new Set<string>();
+  const up = (k: number): string => (tokens[k]?.type === 'word' ? tokens[k].text.toUpperCase() : '');
+  for (let k = 0; k < tokens.length; k++) {
+    const w = up(k);
+    if (w === 'DECLARE') {
+      if (up(k + 1) === 'CURSOR' || ((up(k + 1) === 'EXIT' || up(k + 1) === 'CONTINUE') && up(k + 2) === 'HANDLER')) continue;
+      for (let j = k + 1; isNameToken(tokens[j]); j += 2) {
+        out.add(variableKey(tokens[j]));
+        if (tokens[j + 1]?.text !== ',') break;
+      }
+    } else if ((w === 'IN' || w === 'OUT' || w === 'INOUT') && isNameToken(tokens[k + 1]) && isNameToken(tokens[k + 2])) {
+      out.add(variableKey(tokens[k + 1]));
+    } else if (w === 'FOR' && isNameToken(tokens[k + 1]) && (up(k + 2) === 'IN' || up(k + 2) === 'AS')) {
+      out.add(variableKey(tokens[k + 1]));
+    } else if (tokens[k].type === 'word' || tokens[k].type === 'qident' || tokens[k].type === 'var') {
+      const p = tokens[k - 1];
+      const atStatementStart = !p || p.text === ';' || (p.type === 'word' && STATEMENT_BOUNDARY_PREV.has(p.text.toUpperCase()));
+      // `<v> = SELECT` is a table variable assignment wherever it stands: a query operand needs parentheses.
+      const assignsQuery = (tokens[k + 1]?.text === '=' || tokens[k + 1]?.text === ':=') && (up(k + 2) === 'SELECT' || up(k + 2) === 'WITH');
+      if ((atStatementStart || assignsQuery) && isImperativeTarget(tokens, k)) out.add(variableKey(tokens[k]));
+    }
+  }
+  return out;
+}
+
+/**
+ * What a `WITH` at `tokens[i]` starts (`HANA-SYN-025` item 2a): `'statement'` for `WITH SQL STATISTICS INTO ... DO`,
+ * `'query'` for a common table expression (`WITH c [(<columns>)] AS (`), which belongs to a preceding statement
+ * the way a `SELECT` does, and `null` for a clause (`WITH HINT (...)`, `WITH PARAMETERS (...)`).
+ */
+export function withStart(tokens: readonly Token[], i: number): 'statement' | 'query' | null {
+  const up = (k: number): string => (tokens[k]?.type === 'word' ? tokens[k].text.toUpperCase() : '');
+  if (up(i) !== 'WITH') return null;
+  if (up(i + 1) === 'SQL' && up(i + 2) === 'STATISTICS') return 'statement';
+  if (!isNameToken(tokens[i + 1])) return null;
+  let k = i + 2;
+  if (tokens[k]?.text === '(') {
+    for (let depth = 0; k < tokens.length; k++) {
+      if (tokens[k].text === '(') depth++;
+      else if (tokens[k].text === ')' && --depth === 0) break;
+    }
+    k++;
+  }
+  return up(k) === 'AS' && tokens[k + 1]?.text === '(' ? 'query' : null;
+}
+
+/**
+ * `tokens[i]` starts an assignment or table variable operation whose target is one of `variables`
+ * (`<v> = ...`, `<v>[<index>] = ...`, `:<v>.<method>(...)`; see {@link collectSectionVariables}).
+ */
+export function assignsSectionVariable(tokens: readonly Token[], i: number, variables: ReadonlySet<string>): boolean {
+  const t = tokens[i];
+  if (!t || (t.type !== 'word' && t.type !== 'qident' && t.type !== 'var')) return false;
+  return variables.has(variableKey(t)) && isImperativeTarget(tokens, i);
 }
 
 /**
@@ -247,7 +322,8 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
     i++;
     if (suffix && up(i) === suffix) i++;
     else if (!suffix && END_SUFFIXES.has(up(i)) && up(i) !== 'CASE') return i - 1; // belongs to an outer block
-    if (T[i]?.type === 'word' && !suffix && !SQLSCRIPT_STATEMENT_STARTERS.has(up(i)) && text(i + 1) === ';') i++; // `END label;`
+    // `END label;` (`END` + newline + `END;` is the outer block's `END`, not a label)
+    if (T[i]?.type === 'word' && !suffix && up(i) !== 'END' && !SQLSCRIPT_STATEMENT_STARTERS.has(up(i)) && text(i + 1) === ';') i++;
     if (text(i) === ';') i++;
     return i;
   };
@@ -285,6 +361,19 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
   const parseStatement = (start: number, scope: StatementScope, stops: ReadonlySet<string>, handlerBody = false): number => {
     const i = skipPrefixes(start);
     if (i >= n) return n;
+    const next = parseCompoundOrSimple(i, scope, stops, handlerBody);
+    // `END FOR` + newline + `x = 1;`: a compound statement of a block or library ends with `;` too
+    // (`HANA-SYN-025` item 2c). Its own `END` was consumed when the returned index moved past it.
+    if (scope !== 'top' && next > i && next < n && up(next - 1) !== '' && text(next - 1) !== ';' && endsCompound(next)) {
+      missingSemicolonAt(next - 1, next);
+    }
+    return next;
+  };
+
+  /** The statement that ended before `k` is a compound statement closed by `END [<suffix>]`. */
+  const endsCompound = (k: number): boolean => up(k - 1) === 'END' || (up(k - 2) === 'END' && END_SUFFIXES.has(up(k - 1)));
+
+  const parseCompoundOrSimple = (i: number, scope: StatementScope, stops: ReadonlySet<string>, handlerBody: boolean): number => {
     const w = up(i);
 
     // Routine / library / trigger / DO headers and their bodies.
@@ -357,7 +446,26 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
     validateStarter(i, scope);
     const end = scanToEnd(i, scope === 'top' ? NO_STOPS : stops);
     hooks?.checkStatement?.(i, end, scope, handlerBody);
+    // `HANA-SYN-025` item 2b: the statement runs into the `END` / `ELSE` / `ELSEIF` / `WHEN` ending its statement
+    // list. A `MERGE` inside a `CASE` statement branch is cut at its own `WHEN [NOT] MATCHED` instead.
+    if (scope === 'block' && end > i && end < n && stops.has(up(end)) && !(w === 'MERGE' && up(end) === 'WHEN')) {
+      missingSemicolonAt(end - 1, end, i);
+    }
     return text(end) === ';' ? end + 1 : Math.max(end, i + 1);
+  };
+
+  /**
+   * `HANA-SYN-025` (`Insert ';'` after `last`) on `next`, the token that follows a statement without its `;`.
+   * Skipped when the tokens from `from` to `next` already have an error (a cascade).
+   */
+  const missingSemicolonAt = (last: number, next: number, from = last): void => {
+    const lo = baseOffset + T[from].start;
+    const hi = baseOffset + T[next].end;
+    if (diagnostics.some((d) => d.severity === 'error' && d.start >= lo && d.start <= hi)) return;
+    const at = baseOffset + T[last].end;
+    report(next, 'HANA-SYN-025', `Missing ';' at end of preceding statement before '${T[next].text}'.`, [
+      { title: "Insert ';'", kind: 'quickfix', isPreferred: true, edits: [{ start: at, end: at, newText: ';' }] },
+    ]);
   };
 
   const validateStarter = (i: number, scope: StatementScope): void => {
