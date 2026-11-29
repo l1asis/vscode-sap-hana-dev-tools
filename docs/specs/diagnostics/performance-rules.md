@@ -74,18 +74,19 @@
 
 > Source: SAP HANA SQLScript Reference for SAP HANA Platform, "SQLScript Code Analyzer", "SQLScript Pragmas"
 
-Diagnostics honor SAP SQLScript Code Analyzer suppression comments and custom extension suppressions:
+Every rule of this spec honors the native pragmas `@AnalyzerSuppress(...)`, `@pushscope(...)` / `@popscope()`, the comment directives `hanasql-analyze-disable-next-line`, `hanasql-analyze-disable` ... `hanasql-analyze-enable` and `hanasql-analyze-disable-file`, and the `hanasql.analyze.rules` setting. Their syntax, ranges, the SAP rule names each `HANA-*` rule answers to, and the suppression QuickFixes are specified in `rule-suppression.md`.
 
 ```sql
--- SAP native syntax:
--- @AnalyzerSuppress('SAP.<RULE_NAME>.<CATEGORY>')
-/* @AnalyzerSuppress('SAP.USE_OF_CE_FUNCTIONS.PERFORMANCE') */
-
--- Extension pragma:
--- hanasql-analyze-disable HANA-PERF-004
+CREATE PROCEDURE "P" (@AnalyzerSuppress('SAP.UNNECESSARY_VARIABLE.CONSISTENCY') IN iv_x INT) AS
+BEGIN
+  @AnalyzerSuppress('SAP.USE_OF_CE_FUNCTIONS.PERFORMANCE')
+  lt_a = CE_COLUMN_TABLE("USERS", ["ID"]);
+  -- hanasql-analyze-disable-next-line HANA-PERF-004
+  SELECT * FROM :lt_a;
+END;
 ```
 
-Suppressions placed directly above a statement (consecutive comment lines) or at procedure header level silence matching rules. `SAP.USE_OF_SELECT_IN_SCALAR_UDF`, `SAP.USE_OF_UNASSIGNED_SCALAR_VARIABLE` and `SAP.UNNECESSARY_VARIABLE` silence `HANA-PERF-019`, `HANA-LINT-004` and `HANA-LINT-005` / `HANA-LINT-006`. A parameter takes its pragma on its own line (`@AnalyzerSuppress(...) IN iv_x INT,`) or on the line above it. A calculation view takes the extension pragma in an XML comment (`<!-- hanasql-analyze-disable HANA-PERF-101 -->`).
+A calculation view takes the directives in XML comments (`<!-- hanasql-analyze-disable-next-line HANA-PERF-101 -->`).
 
 ---
 
