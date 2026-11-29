@@ -8,7 +8,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { REPO_ROOT } from './helpers/conformance';
 import { analyzeDocument } from '../src/analyzer/dispatch';
-import { applyTextEdits, filterSuppressedDiagnostics, type AnalyzerDiagnostic, type TargetPlatform } from '../src/analyzer/types';
+import { applyTextEdits, type AnalyzerDiagnostic, type TargetPlatform } from '../src/analyzer/types';
 import { CONFIG_PARAMETERS } from '../src/sql/config-parameters';
 import {
   findParameters,
@@ -41,7 +41,7 @@ const hover = (code: string, targetPlatform: TargetPlatform = 'auto'): string | 
   return getSqlHover(code.replace('|', ''), at, { targetPlatform })?.markdown ?? null;
 };
 const lint = (code: string, targetPlatform: TargetPlatform = 'auto', languageId = 'hanasql'): AnalyzerDiagnostic[] =>
-  filterSuppressedDiagnostics(code, analyzeDocument({ text: code, languageId, options: { targetPlatform } })).filter((d) =>
+  analyzeDocument({ text: code, languageId, options: { targetPlatform } }).filter((d) =>
     /^HANA-LINT-2\d\d$/.test(d.ruleId)
   );
 const ids = (ds: readonly AnalyzerDiagnostic[]): string[] => ds.map((d) => d.ruleId);
