@@ -205,11 +205,12 @@ function buildHanasqlGrammar(model = lib.loadCatalog()) {
   const scope = (id) => role(id).scope;
   const roleRule = (id) => ({ name: scope(id), match: wordMatch(words(id)) });
   // One call-context pattern per function scope (several categories can share `support.function.hanasql`), in
-  // registry order. SQLScript-scoped categories are matched in `sqlscript-builtins` below.
+  // registry order. SQLScript-scoped categories are matched in `sqlscript-builtins` below, region categories only in
+  // their region (`#graph-body`).
   const sqlscriptScope = model.categories.get('sqlscript').scope;
   const byScope = new Map();
   for (const [id, c] of model.categories) {
-    if (!c.scope || c.scope === sqlscriptScope) continue;
+    if (!c.scope || c.scope === sqlscriptScope || c.region) continue;
     if (!byScope.has(c.scope)) byScope.set(c.scope, []);
     byScope.get(c.scope).push(id);
   }
@@ -252,6 +253,12 @@ function buildHanasqlGrammar(model = lib.loadCatalog()) {
       `(?:\\s+(COLUMN)\\b(?:\\s+${graphName})?|\\s+(?!(?:${graphClauseWords})\\b)${graphName})?`,
     captures: { 1: { name: clauseScope }, 2: { name: scope('ddl') } },
   };
+  // GraphScript built-ins named like SQL words (`SOURCE(:e)`, `INTEGER(:x)`, `TO_INTEGER(:x, 0)`): calls only inside a
+  // LANGUAGE GRAPH body (§3.4.1), one rule per scope of the `graph-body` categories.
+  const graphBodyRules = lib.regionCategories(model, 'graph-body').map((id) => ({
+    name: model.categories.get(id).scope,
+    match: wordMatch(lib.functionsInCategories(model, [id]), { call: true }),
+  }));
   const hierarchyFunctions = words('hierarchy-clause-function');
   const hierarchyScope = byScopeOf(model, hierarchyFunctions);
 
@@ -274,6 +281,9 @@ function buildHanasqlGrammar(model = lib.loadCatalog()) {
       },
       {
         "include": "#graph-workspace-tables"
+      },
+      {
+        "include": "#graph-body"
       },
       {
         "include": "#statements"
@@ -444,6 +454,22 @@ function buildHanasqlGrammar(model = lib.loadCatalog()) {
           // the further names of a column list: KEY a, b
           { match: `,\\s*${graphName}` },
           { name: clauseScope, match: "(?i)\\bLABEL\\b(?=\\s*')" },
+          { include: '$self' },
+        ],
+      },
+      // ... LANGUAGE GRAPH [READS SQL DATA] AS BEGIN ... END: the GraphScript header and body (§3.4.1). GraphScript blocks
+      // use braces, so the body has no nested BEGIN / CASE; its only other END is `END TRAVERSE [ALL]`.
+      'graph-body': {
+        // `GRAPH` takes the scope `LANGUAGE SQLSCRIPT` gives `SQLSCRIPT` (role `system-value`)
+        begin: String.raw`(?i)\b(LANGUAGE)\s+(GRAPH)\b`,
+        beginCaptures: { 1: { name: scope('ddl') }, 2: { name: scope('system-value') } },
+        end: String.raw`(?i)\bEND\b(?!\s+TRAVERSE\b)`,
+        endCaptures: { 0: { name: scope('control-flow') } },
+        patterns: [
+          { include: '#comments' },
+          { include: '#strings' },
+          { include: '#quoted-identifiers' },
+          ...graphBodyRules,
           { include: '$self' },
         ],
       },

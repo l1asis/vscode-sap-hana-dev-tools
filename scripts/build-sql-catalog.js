@@ -75,6 +75,9 @@ function buildSqlCatalogTs(model = lib.loadCatalog()) {
 
   const libraryNames = new Set(SQL_BUILT_IN_LIBRARIES.map((l) => l.name));
   const globalFunctions = [];
+  // Categories limited to LANGUAGE GRAPH bodies (sql-intellisense.md §6.5): looked up only there, never globally.
+  const graphBodyCategories = new Set(lib.regionCategories(model, 'graph-body'));
+  const graphBodyFunctions = [];
   const libraryMembers = {};
   for (const libName of libraryNames) libraryMembers[libName] = [];
 
@@ -107,10 +110,12 @@ function buildSqlCatalogTs(model = lib.loadCatalog()) {
       ...(f.category === 'calculation-engine' ? { deprecatedInCloud: true } : {}),
     };
     if (libraryNames.has(entry.library)) libraryMembers[entry.library].push(entry);
+    else if (graphBodyCategories.has(entry.category)) graphBodyFunctions.push(entry);
     else globalFunctions.push(entry);
   }
 
   globalFunctions.sort((a, b) => a.name.localeCompare(b.name));
+  graphBodyFunctions.sort((a, b) => a.name.localeCompare(b.name));
   for (const libName of Object.keys(libraryMembers)) libraryMembers[libName].sort((a, b) => a.name.localeCompare(b.name));
 
   const header =
@@ -173,6 +178,8 @@ function buildSqlCatalogTs(model = lib.loadCatalog()) {
     `export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = ${JSON.stringify(keywordMap, null, 2)};\n\n` +
     `export const SQL_SYSTEM_VARIABLES: readonly SqlKeywordEntry[] = ${JSON.stringify(systemVariables, null, 2)};\n\n` +
     `export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = ${JSON.stringify(globalFunctions, null, 2)};\n\n` +
+    '/** GraphScript built-ins named like SQL words, resolved only inside `LANGUAGE GRAPH` bodies (category region `graph-body`). */\n' +
+    `export const SQL_GRAPH_BODY_FUNCTIONS: readonly SqlFunctionEntry[] = ${JSON.stringify(graphBodyFunctions, null, 2)};\n\n` +
     `export const SQL_LIBRARY_MEMBERS: Readonly<Record<string, readonly SqlFunctionEntry[]>> = ${JSON.stringify(libraryMembers, null, 2)};\n`
   );
 }

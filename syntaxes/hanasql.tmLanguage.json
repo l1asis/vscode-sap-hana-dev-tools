@@ -19,6 +19,9 @@
       "include": "#graph-workspace-tables"
     },
     {
+      "include": "#graph-body"
+    },
+    {
       "include": "#statements"
     },
     {
@@ -734,6 +737,41 @@
         {
           "name": "keyword.other.clause.hanasql",
           "match": "(?i)(?:\\b|(?<=\\\\[nrt]))LABEL\\b(?=\\s*')"
+        },
+        {
+          "include": "$self"
+        }
+      ]
+    },
+    "graph-body": {
+      "begin": "(?i)(?:\\b|(?<=\\\\[nrt]))(LANGUAGE)\\s+(GRAPH)\\b",
+      "beginCaptures": {
+        "1": {
+          "name": "keyword.other.ddl.hanasql"
+        },
+        "2": {
+          "name": "support.constant.hanasql"
+        }
+      },
+      "end": "(?i)\\bEND\\b(?!\\s+TRAVERSE\\b)",
+      "endCaptures": {
+        "0": {
+          "name": "keyword.control.flow.hanasql"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#comments"
+        },
+        {
+          "include": "#strings"
+        },
+        {
+          "include": "#quoted-identifiers"
+        },
+        {
+          "name": "support.function.sqlscript.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(?:BIGINT|DATE|DOUBLE|INTEGER|NVARCHAR|SOURCE|TARGET|TIMESTAMP|TO_BIGINT|TO_BOOLEAN|TO_DATE|TO_DOUBLE|TO_INTEGER|TO_NVARCHAR|TO_TIMESTAMP|VARCHAR)\\b(?=\\s*\\()"
         },
         {
           "include": "$self"
