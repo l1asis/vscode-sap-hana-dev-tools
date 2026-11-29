@@ -3,10 +3,12 @@ import { ANALYZER_LANGUAGES, analyzeDocument } from './dispatch';
 import { convertArtifactDirection } from './migrator';
 import { clearDialectCache, readDialectSetting, resolveDialect } from '../ts-plugin/dialect';
 import { currentXsjsMode, onDidChangeXsjsMode } from '../xsjs/mode';
+import { resolveRuleSettings, suppressionFixes } from './suppression';
 import {
   DEFAULT_ANALYZER_OPTIONS,
   type AnalyzerDiagnostic,
   type AnalyzerOptions,
+  type CodeFixSuggestion,
   type DiagnosticSeverityLevel,
   type DiagnosticTagKind,
   renamedPath,
@@ -36,8 +38,29 @@ function readAnalyzerOptions(): { enabled: boolean; options: AnalyzerOptions } {
           : DEFAULT_ANALYZER_OPTIONS.variableColon,
       xsjsDialect: DEFAULT_ANALYZER_OPTIONS.xsjsDialect, // per document in refreshDocument
       xsjsLexicalSyntax: DEFAULT_ANALYZER_OPTIONS.xsjsLexicalSyntax, // per document in refreshDocument
+      rules: resolveRuleSettings(cfg.rules),
     },
   };
+}
+
+/** Command of the `Turn off <rule> in ... settings` QuickFix (rule-suppression.md §5). */
+export const TURN_OFF_RULE_COMMAND = 'hanasql.analyze.turnOffRule';
+
+/** Workspace settings with an open folder, user settings without one. */
+function settingsTarget(): vscode.ConfigurationTarget {
+  return vscode.workspace.workspaceFolders?.length
+    ? vscode.ConfigurationTarget.Workspace
+    : vscode.ConfigurationTarget.Global;
+}
+
+/** Sets `hanasql.analyze.rules[ruleId]` to `off`, keeping the other entries of the same settings scope. */
+async function turnOffRule(ruleId: unknown): Promise<void> {
+  if (typeof ruleId !== 'string' || !ruleId) return;
+  const cfg = vscode.workspace.getConfiguration('hanasql.analyze');
+  const target = settingsTarget();
+  const inspected = cfg.inspect<Record<string, unknown>>('rules');
+  const current = (target === vscode.ConfigurationTarget.Workspace ? inspected?.workspaceValue : inspected?.globalValue) ?? {};
+  await cfg.update('rules', { ...current, [ruleId]: 'off' }, target);
 }
 
 function mapSeverity(sev: DiagnosticSeverityLevel): vscode.DiagnosticSeverity {
@@ -140,42 +163,60 @@ export function registerAnalyzerFeatures(): vscode.Disposable[] {
       const reqEnd = document.offsetAt(range.end);
       const actions: vscode.CodeAction[] = [];
 
-      for (const diag of stored) {
-        if (diag.fixes.length === 0) continue;
-        // Include if diagnostic overlaps requested selection/cursor range
-        if (diag.end < reqStart || diag.start > reqEnd) continue;
-
+      const vsDiagnosticsOf = (diag: AnalyzerDiagnostic): vscode.Diagnostic[] => {
         const diagRange = new vscode.Range(document.positionAt(diag.start), document.positionAt(diag.end));
         const diagCode = diag.sapCode ? `${diag.ruleId} (${diag.sapCode})` : diag.ruleId;
-        const matchingVsDiags = context.diagnostics.filter(
-          (vd) => vd.code === diagCode && vd.range.isEqual(diagRange)
-        );
-        for (const fix of diag.fixes) {
-          const kind =
-            fix.kind === 'refactor'
-              ? vscode.CodeActionKind.RefactorRewrite
-              : vscode.CodeActionKind.QuickFix;
-          const action = new vscode.CodeAction(fix.title, kind);
-          if (fix.isPreferred) action.isPreferred = true;
+        const matching = context.diagnostics.filter((vd) => vd.code === diagCode && vd.range.isEqual(diagRange));
+        return matching.length > 0 ? matching : [new vscode.Diagnostic(diagRange, diag.message, mapSeverity(diag.severity))];
+      };
 
-          const edit = new vscode.WorkspaceEdit();
-          for (const span of fix.edits) {
-            edit.replace(
-              document.uri,
-              new vscode.Range(document.positionAt(span.start), document.positionAt(span.end)),
-              span.newText
-            );
+      const toAction = (fix: CodeFixSuggestion, diagnostics: vscode.Diagnostic[]): vscode.CodeAction => {
+        const kind = fix.kind === 'refactor' ? vscode.CodeActionKind.RefactorRewrite : vscode.CodeActionKind.QuickFix;
+        const action = new vscode.CodeAction(fix.title, kind);
+        if (fix.isPreferred) action.isPreferred = true;
+        const edit = new vscode.WorkspaceEdit();
+        for (const span of fix.edits) {
+          edit.replace(
+            document.uri,
+            new vscode.Range(document.positionAt(span.start), document.positionAt(span.end)),
+            span.newText
+          );
+        }
+        if (fix.rename) {
+          const target = document.uri.with({ path: renamedPath(document.uri.path, fix.rename) });
+          edit.renameFile(document.uri, target, { overwrite: false });
+        }
+        action.edit = edit;
+        action.diagnostics = diagnostics;
+        return action;
+      };
+
+      // the first diagnostic of each rule under the cursor gets the suppression actions (rule-suppression.md §5)
+      const firstOfRule = new Map<string, AnalyzerDiagnostic>();
+      for (const diag of stored) {
+        // Include if diagnostic overlaps requested selection/cursor range
+        if (diag.end < reqStart || diag.start > reqEnd) continue;
+        if (!firstOfRule.has(diag.ruleId)) firstOfRule.set(diag.ruleId, diag);
+        if (diag.fixes.length === 0) continue;
+        const vsDiags = vsDiagnosticsOf(diag);
+        for (const fix of diag.fixes) actions.push(toAction(fix, vsDiags));
+      }
+
+      if (firstOfRule.size > 0) {
+        const text = document.getText();
+        const inWorkspace = settingsTarget() === vscode.ConfigurationTarget.Workspace;
+        for (const [ruleId, diag] of firstOfRule) {
+          const vsDiags = vsDiagnosticsOf(diag);
+          for (const fix of suppressionFixes(text, document.languageId, ruleId, diag.start)) {
+            actions.push(toAction(fix, vsDiags));
           }
-          if (fix.rename) {
-            const target = document.uri.with({ path: renamedPath(document.uri.path, fix.rename) });
-            edit.renameFile(document.uri, target, { overwrite: false });
-          }
-          action.edit = edit;
-          action.diagnostics =
-            matchingVsDiags.length > 0
-              ? matchingVsDiags
-              : [new vscode.Diagnostic(diagRange, diag.message, mapSeverity(diag.severity))];
-          actions.push(action);
+          const off = new vscode.CodeAction(
+            `Turn off ${ruleId} in ${inWorkspace ? 'workspace' : 'user'} settings`,
+            vscode.CodeActionKind.QuickFix
+          );
+          off.command = { command: TURN_OFF_RULE_COMMAND, title: off.title, arguments: [ruleId] };
+          off.diagnostics = vsDiags;
+          actions.push(off);
         }
       }
 
@@ -192,6 +233,7 @@ export function registerAnalyzerFeatures(): vscode.Disposable[] {
     vscode.languages.registerCodeActionsProvider(selector, codeActionProvider, {
       providedCodeActionKinds: [vscode.CodeActionKind.QuickFix, vscode.CodeActionKind.RefactorRewrite],
     }),
+    vscode.commands.registerCommand(TURN_OFF_RULE_COMMAND, turnOffRule),
     vscode.workspace.onDidOpenTextDocument(refreshDocument),
     vscode.workspace.onDidChangeTextDocument((e) => scheduleRefresh(e.document)),
     vscode.workspace.onDidCloseTextDocument((doc) => {

@@ -15,7 +15,8 @@ import { analyzeSuffixMigration, SUFFIX_MIGRATION_LANGUAGES } from './suffix-mig
 import { mapEmbeddedDiagnostics } from './embedded-sql';
 import { analyzeSyntax, classicKvEmbeddedSql } from './syntax';
 import { analyzeCdsRowOrder } from './sql-order-by';
-import { filterSuppressedDiagnostics, type AnalyzerContext, type AnalyzerDiagnostic } from './types';
+import { applyRuleSettings, filterSuppressedDiagnostics } from './suppression';
+import { type AnalyzerContext, type AnalyzerDiagnostic } from './types';
 import { analyzeXsaccess } from './xsaccess';
 import { analyzeXsjs } from './xsjs';
 
@@ -51,7 +52,9 @@ function analyzeKvEmbeddedSql(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
   for (const emb of classicKvEmbeddedSql(ctx.languageId, ctx.text)) {
     if (!emb.sql.trim()) continue;
     const embeddedQuery = ctx.languageId === 'hdbview' ? ('view' as const) : undefined;
-    out.push(...mapEmbeddedDiagnostics(analyzeSqlScript({ ...ctx, languageId: 'hanasql', text: emb.sql, embeddedQuery }), emb));
+    // the SQL sits in a KV string: its own comments suppress (rule-suppression.md §1)
+    const sql = analyzeSqlScript({ ...ctx, languageId: 'hanasql', text: emb.sql, embeddedQuery });
+    out.push(...mapEmbeddedDiagnostics(filterSuppressedDiagnostics(emb.sql, 'hanasql', sql), emb));
   }
   return out;
 }
@@ -81,7 +84,7 @@ function analyzeSemantics(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
     const migration = analyzeMigration(ctx);
     if (ctx.options?.performance === false) return migration;
     // HANA-PERF-020 view trigger (performance-rules.md §3)
-    const rowOrder = filterSuppressedDiagnostics(text, analyzeCdsRowOrder(text));
+    const rowOrder = analyzeCdsRowOrder(text);
     return rowOrder.length === 0 ? migration : [...migration, ...rowOrder];
   }
 
@@ -120,7 +123,9 @@ function analyzeSemantics(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
 export function analyzeDocument(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
   const fileLevel = [...analyzeSuffixMigration(ctx), ...analyzeObjectFileName(ctx)];
   const rest = analyzeByLanguage(ctx);
-  return fileLevel.length === 0 ? rest : [...fileLevel, ...rest];
+  const all = fileLevel.length === 0 ? rest : [...fileLevel, ...rest];
+  // suppression, then hanasql.analyze.rules (rule-suppression.md §1)
+  return applyRuleSettings(filterSuppressedDiagnostics(ctx.text, ctx.languageId, all), ctx.options?.rules);
 }
 
 function analyzeByLanguage(ctx: AnalyzerContext): AnalyzerDiagnostic[] {

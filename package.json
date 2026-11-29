@@ -2637,6 +2637,32 @@
           "default": "auto",
           "markdownDescription": "Target SAP HANA platform controlling platform-specific rules (`cloud` escalates `CE_*` operators to errors; `xsc` suppresses HDI migration hints). `xsa` behaves like `hdi`."
         },
+        "hanasql.analyze.rules": {
+          "type": "object",
+          "default": {},
+          "propertyNames": {
+            "pattern": "^[Hh][Aa][Nn][Aa]-[A-Za-z]+-[0-9]+$",
+            "patternErrorMessage": "Use a rule ID such as HANA-PERF-004."
+          },
+          "additionalProperties": {
+            "type": "string",
+            "enum": [
+              "off",
+              "error",
+              "warning",
+              "information",
+              "hint"
+            ],
+            "enumDescriptions": [
+              "Never report the rule.",
+              "Report the rule as an error.",
+              "Report the rule as a warning.",
+              "Report the rule as information.",
+              "Report the rule as a hint."
+            ]
+          },
+          "markdownDescription": "Turn single rules off or change their severity, by rule ID: `{ \"HANA-PERF-004\": \"off\", \"HANA-SEC-001\": \"error\" }`. A rule whose category switch (`hanasql.analyze.security`, ...) is off stays off. In files that take comments, `-- hanasql-analyze-disable-next-line <rule>` and `hanasql-analyze-disable-file <rule>` suppress a rule locally."
+        },
         "hanasql.analyze.fileNameConvention": {
           "type": "boolean",
           "default": false,

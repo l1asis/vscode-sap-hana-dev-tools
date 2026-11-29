@@ -7,7 +7,6 @@ import { isKeyValueArtifact } from '../formatter/detect';
 import { tokenize, type Token } from '../formatter/tokenizer';
 import { HDI_ROOT_TARGETS } from './keyword-sets';
 import {
-  filterSuppressedDiagnostics,
   type AnalyzerContext,
   type AnalyzerDiagnostic,
   type CodeFixSuggestion,
@@ -175,5 +174,5 @@ export function analyzeObjectFileName(ctx: AnalyzerContext): AnalyzerDiagnostic[
       fixes: renameFixes(root, base, suffix),
     };
   }
-  return filterSuppressedDiagnostics(text, [diag]);
+  return [diag];
 }
