@@ -70,7 +70,8 @@ Our goal is to provide a complete, modern replacement for SAP HANA Studio (Eclip
 * [x] **Target Platform Setting:** `hanasql.analyze.targetPlatform` (`auto` | `xsc` | `xsa` | `hdi` | `cloud`) escalates `CE_*` operators to errors on `cloud` and hides HDI migration hints on `xsc`. `xsa` is an alias of `hdi`.
 * [ ] **Finish the Consuming Parser:** Move the remaining heuristic comma and operator checks (`HANA-SYN-023` – `HANA-SYN-025`) onto the consuming clause parser, one statement family at a time, and report missing commas in table, index, statistics, and partition DDL.
 * [ ] **Platform-Aware Filtering:** Add `xsa` and multi-platform targets, make `auto` detect the workspace platform, and filter IntelliSense and catalogs by platform.
-* [ ] **Analyzer Configuration:** Per-rule severity and suppression QuickFixes, native SAP pragmas, and optional style diagnostics.
+* [x] **Analyzer Configuration:** `hanasql.analyze.rules` turns single rules off or changes their severity. `hanasql-analyze-disable-next-line`, `-disable` / `-enable` and `-disable-file` comments work in every language that has comments, never inside strings. Native `@AnalyzerSuppress`, `@pushscope` and `@popscope` pragmas are honored. QuickFixes suppress a rule on the line, in the file, or in the workspace settings.
+* [ ] **Optional Style Diagnostics:** Off-by-default style rules (naming, casing, layout) that use the same per-rule settings.
 * [ ] **Visual Performance Rules:** Turn the PlanViz `Before` -> `After` optimizer and execution-engine diagrams of the SAP HANA Performance & Troubleshooting guides into additional `HANA-PERF-*` diagnostics and QuickFixes.
 * [ ] **Command-Line Analyzer for CI:** Run the offline analyzer over files and folders from the command line, with a severity threshold for the exit code and text or JSON output, so CI can check HANA artifacts without VS Code. A standalone language server for other editors is not planned.
 

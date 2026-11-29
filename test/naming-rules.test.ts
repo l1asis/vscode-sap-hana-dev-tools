@@ -157,7 +157,10 @@ test('HANA-LINT-301 / 302: skipped without a path, for other artifacts, Classic 
 });
 
 test('HANA-LINT-301: suppression comments and analyzeDocument wiring', () => {
-  assert.deepEqual(lint('hdbprocedure', `-- hanasql-analyze-disable-file HANA-LINT-301\n${XSC_PROC}`, '/r/x.hdbprocedure'), []);
+  // suppression runs once in analyzeDocument (rule-suppression.md §1)
+  const suppressed = `-- hanasql-analyze-disable-file HANA-LINT-301\n${XSC_PROC}`;
+  const left = analyzeDocument({ languageId: 'hdbprocedure', text: suppressed, filePath: '/r/x.hdbprocedure' });
+  assert.equal(left.some((d) => d.ruleId === 'HANA-LINT-301'), false);
   const ids = analyzeDocument({ languageId: 'hdbprocedure', text: XSC_PROC, filePath: '/r/x.hdbprocedure' }).map((d) => d.ruleId);
   assert.ok(ids.includes('HANA-LINT-301'), JSON.stringify(ids));
 });

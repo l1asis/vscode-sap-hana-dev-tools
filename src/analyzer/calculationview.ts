@@ -1,5 +1,4 @@
 import {
-  filterSuppressedDiagnostics,
   type AnalyzerContext,
   type AnalyzerDiagnostic,
   type CodeFixSuggestion,
@@ -121,7 +120,7 @@ export function analyzeCalculationView(ctx: AnalyzerContext): AnalyzerDiagnostic
         fixes: [],
       });
     }
-    return filterSuppressedDiagnostics(text, diagnostics);
+    return diagnostics;
   }
 
   const rootIdAttr = root.attrMap.get('id');
@@ -527,5 +526,5 @@ export function analyzeCalculationView(ctx: AnalyzerContext): AnalyzerDiagnostic
     analyzeCalculationViewPerformance(text, root, isHdiArtifact, diagnostics);
   }
 
-  return filterSuppressedDiagnostics(text, diagnostics);
+  return diagnostics;
 }

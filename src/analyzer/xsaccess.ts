@@ -5,7 +5,6 @@ import {
   type JsonObjectNode,
 } from './json-parser';
 import {
-  filterSuppressedDiagnostics,
   type AnalyzerContext,
   type AnalyzerDiagnostic,
 } from './types';
@@ -295,5 +294,5 @@ export function analyzeXsaccess(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
     });
   }
 
-  return filterSuppressedDiagnostics(text, diagnostics);
+  return diagnostics;
 }

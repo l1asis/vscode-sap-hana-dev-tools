@@ -250,7 +250,7 @@ Both generate `src/sql/schema-objects.ts` (`npm run build:reference-catalogs`). 
 Every diagnostic, syntax, security, performance, or migration rule MUST follow this template:
 
 - **Rule ID:** `HANA-SYN-XXX` (Syntax/Structural), `HANA-SEC-XXX` (Security), `HANA-PERF-XXX` (Performance), `HANA-LINT-XXX` (Semantic/XML Lint), or `HANA-MIG-XXX` (XSC $\rightarrow$ XSA/HDI Migration)
-- **Severity:** `Error` | `Warning` | `Information` | `Hint` (plus `hanasql.analyze.*` setting and `@AnalyzerSuppress` / `hanasql-analyze-disable` suppression behavior where applicable)
+- **Severity:** `Error` | `Warning` | `Information` | `Hint` (plus `hanasql.analyze.*` setting and `@AnalyzerSuppress` / `hanasql-analyze-disable` suppression behavior where applicable; the shared suppression and `hanasql.analyze.rules` contract is `diagnostics/rule-suppression.md`)
 - **Platform Scope:** `[XSC]` | `[XSA]` | `[HDI]` | `[CLOUD]`
 - **Target Extensions:** e.g., `.sql`, `.hdbprocedure`, `.hdbfunction`, `.xsjs`, `.hdbrole`, `.xsaccess`, `.hdiconfig`
 - **AST / Lexical Trigger:** Exact condition to match in the parser/analyzer.

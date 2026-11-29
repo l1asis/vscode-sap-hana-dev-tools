@@ -11,7 +11,6 @@ import { isClassicHdbrole, roleTokenize, type RoleToken } from '../formatter/hdb
 import { tokenize, type Token } from '../formatter/tokenizer';
 import {
   applyTextEdits,
-  filterSuppressedDiagnostics,
   type AnalyzerContext,
   type AnalyzerDiagnostic,
   type CodeFixSuggestion,
@@ -1461,5 +1460,5 @@ export function analyzeMigration(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
     });
   }
 
-  return filterSuppressedDiagnostics(text, diagnostics);
+  return diagnostics;
 }

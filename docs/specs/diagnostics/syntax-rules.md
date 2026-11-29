@@ -3,7 +3,7 @@
 **Status:** Draft (Pass 3 — Syntax Diagnostics)
 **Target Platforms:** `[XSC]`, `[XSA]`, `[HDI]`, `[CLOUD]`
 **Master Switch:** `hanasql.analyze.syntax` (boolean, default `true`)
-**Suppression Support:** Inline `-- hanasql-analyze-disable [RULE_ID]` / `// hanasql-analyze-disable` / `/* hanasql-analyze-disable */`, `@AnalyzerSuppress(...)`, and `hanasql-analyze-disable-file`
+**Suppression Support:** `hanasql-analyze-disable-next-line`, `hanasql-analyze-disable` ... `hanasql-analyze-enable` and `hanasql-analyze-disable-file` in the comments of each language, native `@AnalyzerSuppress(...)` / `@pushscope(...)` pragmas, and the `hanasql.analyze.rules` setting (`rule-suppression.md`)
 
 ---
 

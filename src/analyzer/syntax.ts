@@ -15,8 +15,8 @@ import { createClauseHooks, type ExecStatement } from './sql-clauses';
 import { parseRoutineHeader } from './sql-header';
 import { BLOCK_MODIFIERS, checkSqlStatements } from './sql-statements';
 import { matchKeywordTypo, suggestSlotKeyword } from './typo';
+import { filterSuppressedDiagnostics } from './suppression';
 import {
-  filterSuppressedDiagnostics,
   type AnalyzerContext,
   type AnalyzerDiagnostic,
   type CodeFixSuggestion,
@@ -4774,12 +4774,12 @@ export function analyzeSyntax(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
 
   // Empty documents are valid placeholders except strict JSON (which `.xsapp` explicitly allows).
   if (JSON_SYNTAX_SET.has(languageId)) {
-    return filterSuppressedDiagnostics(text, analyzeJsonArtifactSyntax(text, languageId));
+    return analyzeJsonArtifactSyntax(text, languageId);
   }
 
   if (languageId === 'hdbrole') {
     if (isHdiJsonHdbrole(text)) {
-      return filterSuppressedDiagnostics(text, analyzeJsonArtifactSyntax(text, languageId));
+      return analyzeJsonArtifactSyntax(text, languageId);
     }
     const { tokens, diagnostics } = scanNonSqlArtifacts(text, { singleLineDoubleQuote: true, doubledQuoteEscape: true });
     if (tokens.length > 0 && tokens[0].kind === 'word' && tokens[0].text.toLowerCase() !== 'role') {
@@ -4796,20 +4796,20 @@ export function analyzeSyntax(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
         });
       }
     }
-    return filterSuppressedDiagnostics(text, diagnostics);
+    return diagnostics;
   }
 
   if (XML_SYNTAX_SET.has(languageId)) {
-    return filterSuppressedDiagnostics(text, analyzeXmlSyntax(text));
+    return analyzeXmlSyntax(text);
   }
 
   if (CGUL_SYNTAX_SET.has(languageId)) {
-    return filterSuppressedDiagnostics(text, analyzeCgulSyntax(text));
+    return analyzeCgulSyntax(text);
   }
 
   if (languageId === 'xsxmla') {
     // XS Classic XMLA service definition: `//` and `/* */` comments, `"..."` names, `{ }` blocks (`xsc-legacy-artifacts.md`).
-    return filterSuppressedDiagnostics(text, scanNonSqlArtifacts(text, { singleLineDoubleQuote: true }).diagnostics);
+    return scanNonSqlArtifacts(text, { singleLineDoubleQuote: true }).diagnostics;
   }
 
   if (languageId === 'hdbmigrationtable') {
@@ -4827,7 +4827,7 @@ export function analyzeSyntax(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
         })
       );
     }
-    return filterSuppressedDiagnostics(text, out);
+    return out;
   }
 
   if (CDS_SET.has(languageId)) {
@@ -4841,7 +4841,7 @@ export function analyzeSyntax(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
       checkCdsStructuralSyntax(tokens, text, diagnostics);
       if (!lexicallyBroken) checkCdsListCommas(tokens, text, diagnostics);
     }
-    return filterSuppressedDiagnostics(text, diagnostics);
+    return diagnostics;
   }
 
   if (languageId === 'xsodata') {
@@ -4860,7 +4860,7 @@ export function analyzeSyntax(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
         });
       }
     }
-    return filterSuppressedDiagnostics(text, diagnostics);
+    return diagnostics;
   }
 
   if (looksLikeKeyValueMode(languageId, text)) {
@@ -4873,9 +4873,10 @@ export function analyzeSyntax(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
     for (const emb of findKvEmbeddedSql(text, tokens, languageId, diagnostics)) {
       if (!emb.sql.trim()) continue;
       const sqlDiags = analyzeSqlSection(emb.sql, { baseOffset: 0, languageId: 'hanasql', checkBlocks: false, checkHeaderRoots: false });
-      diagnostics.push(...mapEmbeddedDiagnostics(sqlDiags, emb));
+      // the SQL sits in a KV string: its own comments suppress (rule-suppression.md §1)
+      diagnostics.push(...mapEmbeddedDiagnostics(filterSuppressedDiagnostics(emb.sql, 'hanasql', sqlDiags), emb));
     }
-    return filterSuppressedDiagnostics(text, diagnostics);
+    return diagnostics;
   }
 
   if (SQL_SYNTAX_SET.has(languageId) || DEDICATED_ARTIFACT_LANGUAGES.includes(languageId)) {
@@ -4886,7 +4887,7 @@ export function analyzeSyntax(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
       checkBlocks: SQLSCRIPT_BLOCK_LANGUAGES.has(languageId),
       checkHeaderRoots: languageId !== 'sql' && languageId !== 'hanasql',
     });
-    return filterSuppressedDiagnostics(text, diagnostics);
+    return diagnostics;
   }
 
   return [];

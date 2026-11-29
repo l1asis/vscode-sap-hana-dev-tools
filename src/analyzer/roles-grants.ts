@@ -7,7 +7,6 @@ import {
   type JsonObjectProperty,
 } from './json-parser';
 import {
-  filterSuppressedDiagnostics,
   type AnalyzerContext,
   type AnalyzerDiagnostic,
   type CodeFixSuggestion,
@@ -745,7 +744,7 @@ export function analyzeRolesAndGrants(ctx: AnalyzerContext): AnalyzerDiagnostic[
     analyzeHdbgrantsOrRevokes(text, languageId, diagnostics);
   }
 
-  return filterSuppressedDiagnostics(text, diagnostics);
+  return diagnostics;
 }
 
 /**
@@ -807,5 +806,5 @@ export function analyzeXsodata(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
     }
   }
 
-  return filterSuppressedDiagnostics(text, diagnostics);
+  return diagnostics;
 }

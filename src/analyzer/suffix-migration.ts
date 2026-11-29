@@ -1,4 +1,4 @@
-import { filterSuppressedDiagnostics, type AnalyzerContext, type AnalyzerDiagnostic } from './types';
+import { type AnalyzerContext, type AnalyzerDiagnostic } from './types';
 
 /**
  * A design-time suffix that is renamed, replaced or unsupported in HDI (`HANA-MIG-013`).
@@ -178,7 +178,7 @@ export function analyzeSuffixMigration(ctx: AnalyzerContext): AnalyzerDiagnostic
 
   const nl = text.indexOf('\n');
   const end = nl === -1 ? text.length : text[nl - 1] === '\r' ? nl - 1 : nl;
-  return filterSuppressedDiagnostics(text, [
+  return [
     {
       ruleId: 'HANA-MIG-013',
       category: 'migration',
@@ -191,5 +191,5 @@ export function analyzeSuffixMigration(ctx: AnalyzerContext): AnalyzerDiagnostic
           ? [{ title: `Rename to ${entry.target}`, kind: 'quickfix', isPreferred: true, edits: [], rename: { toExtension: entry.target } }]
           : [],
     },
-  ]);
+  ];
 }

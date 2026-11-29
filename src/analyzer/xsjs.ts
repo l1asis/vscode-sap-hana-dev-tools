@@ -3,7 +3,6 @@ import { matchKeywordTypo } from './typo';
 import { XSJS_CATALOG } from '../xsjs/xsjs-catalog';
 import { findConditionalCatches, findModuleSyntax, scanJsTokens, toJavaScriptView, type JsToken } from '../xsjs/js-view';
 import {
-  filterSuppressedDiagnostics,
   type AnalyzerContext,
   type AnalyzerDiagnostic,
   type CodeFixSuggestion,
@@ -599,7 +598,7 @@ export function analyzeXsjs(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
     }
   }
 
-  return filterSuppressedDiagnostics(text, diagnostics);
+  return diagnostics;
 }
 
 /**

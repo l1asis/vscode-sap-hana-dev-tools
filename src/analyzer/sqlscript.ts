@@ -1,6 +1,5 @@
 import { tokenize, type Token } from '../formatter/tokenizer';
 import {
-  filterSuppressedDiagnostics,
   type AnalyzerContext,
   type AnalyzerDiagnostic,
   type CodeFixSuggestion,
@@ -1672,5 +1671,5 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
     checkSysBicAndSchemaPrefixes(codeTokens, languageId, targetPlatform, diagnostics);
   }
 
-  return filterSuppressedDiagnostics(text, diagnostics);
+  return diagnostics;
 }
