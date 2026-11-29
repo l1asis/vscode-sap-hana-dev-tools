@@ -379,6 +379,50 @@ DO BEGIN
   SELECT :v_n FROM DUMMY;
 END;
 
+-- @case missing semicolon before END IF on the same line
+-- @fix HANA-SYN-025 Insert ';'
+DO BEGIN
+  DECLARE v_n INTEGER = 0;
+  IF :v_n = 0 THEN v_n = 1 END IF;
+END;
+-- @expect
+DO BEGIN
+  DECLARE v_n INTEGER = 0;
+  IF :v_n = 0 THEN v_n = 1; END IF;
+END;
+
+-- @case missing semicolon between a sorted query and the next query
+-- @fix HANA-SYN-025 Insert ';'
+DO BEGIN
+  DECLARE v_n INTEGER;
+  lt_top = SELECT id AS order_id FROM orders ORDER BY order_id DESC
+  SELECT COUNT(*) INTO v_n FROM :lt_top;
+END;
+-- @expect
+DO BEGIN
+  DECLARE v_n INTEGER;
+  lt_top = SELECT id AS order_id FROM orders ORDER BY order_id DESC;
+  SELECT COUNT(*) INTO v_n FROM :lt_top;
+END;
+
+-- @case missing semicolon after END FOR
+-- @fix HANA-SYN-025 Insert ';'
+DO BEGIN
+  DECLARE v_n INTEGER = 0;
+  FOR i IN 1..3 DO
+    v_n = :v_n + :i;
+  END FOR
+  v_n = :v_n * 2;
+END;
+-- @expect
+DO BEGIN
+  DECLARE v_n INTEGER = 0;
+  FOR i IN 1..3 DO
+    v_n = :v_n + :i;
+  END FOR;
+  v_n = :v_n * 2;
+END;
+
 -- @case library variable initializer without CONSTANT
 -- @fix HANA-SYN-028 Add 'CONSTANT'
 CREATE LIBRARY order_limits AS

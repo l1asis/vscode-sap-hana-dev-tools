@@ -12,6 +12,7 @@
  *
  * Spec: docs/specs/diagnostics/conformance-harness.md
  */
+import assert from 'node:assert/strict';
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -417,4 +418,73 @@ export function problems(r: ConformanceResult, check: ConformanceCheck, text: st
     case 'grammar':
       return r.unscoped.length ? [`grammar: unscoped keywords ${r.unscoped.join(', ')}`] : [];
   }
+}
+
+// ---------------------------------------------------------------------------
+// Fixture files (§2.1)
+// ---------------------------------------------------------------------------
+
+export const FIXTURE_DIR = path.join(REPO_ROOT, 'test', 'fixtures', 'conformance');
+
+/** One `-- @case` of a fixture file. */
+export interface FixtureCase {
+  readonly file: string;
+  readonly title: string;
+  readonly line: number;
+  readonly text: string;
+  readonly languageId: string;
+  /** Known failures, per check: `-- @todo <syntax|formatter|grammar> <reason>`. */
+  readonly todo: ReadonlyMap<ConformanceCheck, string>;
+}
+
+export function parseFixture(file: string, source: string): FixtureCase[] {
+  const lines = source.replace(/\r\n/g, '\n').split('\n');
+  const cases: FixtureCase[] = [];
+  let current: { title: string; line: number; body: string[]; languageId: string; todo: Map<ConformanceCheck, string> } | null = null;
+  const flush = (): void => {
+    if (!current) return;
+    const text = current.body.join('\n').trim();
+    assert.ok(text, `${file}:${current.line}: case "${current.title}" is empty`);
+    cases.push({ file, title: current.title, line: current.line, text, languageId: current.languageId, todo: current.todo });
+  };
+  lines.forEach((raw, i) => {
+    const caseMatch = /^-- @case\s+(.+)$/.exec(raw);
+    if (caseMatch) {
+      flush();
+      current = { title: caseMatch[1].trim(), line: i + 1, body: [], languageId: 'hanasql', todo: new Map() };
+      return;
+    }
+    if (!current) {
+      assert.ok(raw.trim() === '' || raw.startsWith('--'), `${file}:${i + 1}: content before the first "-- @case"`);
+      return;
+    }
+    const directive = /^-- @(todo|lang)\s+(.+)$/.exec(raw);
+    if (directive && current.body.length === 0) {
+      if (directive[1] === 'lang') {
+        current.languageId = directive[2].trim();
+        return;
+      }
+      const todo = /^(\w+)\s+(\S.*)$/.exec(directive[2].trim());
+      assert.ok(
+        todo && (CONFORMANCE_CHECKS as readonly string[]).includes(todo[1]),
+        `${file}:${i + 1}: expected "-- @todo <${CONFORMANCE_CHECKS.join('|')}> <reason>"`
+      );
+      const check = todo[1] as ConformanceCheck;
+      assert.ok(!current.todo.has(check), `${file}:${i + 1}: duplicate @todo ${check}`);
+      current.todo.set(check, todo[2]);
+      return;
+    }
+    current.body.push(raw);
+  });
+  flush();
+  return cases;
+}
+
+/** Every case of every `test/fixtures/conformance/*.sql` file, files sorted by name. */
+export function loadFixtureCases(): FixtureCase[] {
+  return fs
+    .readdirSync(FIXTURE_DIR)
+    .filter((f) => f.endsWith('.sql'))
+    .sort()
+    .flatMap((f) => parseFixture(f, fs.readFileSync(path.join(FIXTURE_DIR, f), 'utf8')));
 }
