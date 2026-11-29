@@ -576,7 +576,7 @@ A **splittable literal** is a `string` token of the SQL tokenizer that:
 - does not follow a word of the catalog role `typed-literal-prefix` (`DATE`, `TIME`, `TIMESTAMP`, `SECONDDATE`);
 - has a value (the text between the quotes with `''` read as `'`) of at most 5000 characters when it has no `N`.
 
-A literal inside a `-- hanasql-format off` region, a comment or another string is not a token and is never offered.
+A literal inside a comment or another string is not a token and is never offered. A `-- hanasql-format off` region turns off formatting only, so its literals are offered like any other.
 
 ### 10.3 Split string literal
 
@@ -587,11 +587,11 @@ Offered when the selection is empty, the cursor is strictly between the quotes o
 | 1 | Operand of a concatenation | `\|\|` | not `*`, `/`, `%`, `+`, `-` |
 | 1 | | not `*`, `/`, `%`, `+`, `-` | `\|\|` |
 | 2 | SQL of dynamic SQL | `EXEC`, or `IMMEDIATE` after `EXECUTE` | `;`, `INTO`, `USING`, `READS`, or the end of the text |
-| 3 | Value of a scalar assignment | `=` or `:=`, after a target `<name> { [ ... ] \| . <name> }` that starts a statement in a SQLScript body | `;` |
-| 4 | Default of a declaration | `DEFAULT`, `=` or `:=` of a `DECLARE` statement that starts a statement in a SQLScript body | `;` |
+| 3 | Value of a scalar assignment | `=` or `:=` of an assignment whose target is an occurrence of §8.3 row 4, with `L` as its whole value | `;` |
+| 4 | Default of a variable | `DEFAULT`, `=` or `:=` of a variable declaration (§8.2: `DECLARE` in a body, or a declaration between `AS` and `BEGIN`), with `L` as its whole value | `;` |
 | 5 | Message of `SIGNAL` / `RESIGNAL` | `SET MESSAGE_TEXT =` | `;` |
 
-"Starts a statement in a SQLScript body" is the walk of §9.2 (statement start, in a body).
+Positions 3 and 4 come from the resolver of §8.6 (`resolveSqlScriptSymbols`), so they hold only inside routines with a SQLScript body. A routine parameter's default and the `=>` of an anonymous block's parameters are not offered.
 
 **Split point.** The cursor offset, moved in this order:
 
@@ -639,7 +639,7 @@ A **static SQL string** is one closed literal, or a run `S1 || ... || Sk` as in 
 
 ### 10.6 Scope and implementation
 
-- **Languages:** every SQL language of §1.1. Positions 3–5 occur only in SQLScript bodies.
+- **Languages:** every SQL language of §1.1. Positions 3 and 4 occur only in SQLScript bodies.
 - **Setting:** `hanasql.sql.enableIntelliSense`, as for §8.
 - **Not covered:** JavaScript strings in `.xsjs` / `.xsjslib` (VS Code's JavaScript tooling), Classic KV string values, CDS, quoted identifiers.
 - **Code:** the shared reader of literals and static SQL strings in `src/analyzer/string-literals.ts`; the pure refactor logic in `src/sql/string-literal-refactor.ts` (`stringLiteralRefactors(text, start, end, options)` returns titles and edits); the `CodeActionProvider` in `src/sql/providers.ts` only reads the settings and maps offsets to ranges.
