@@ -307,7 +307,7 @@ Inside the parentheses of `<schema>.<name>(` for a cataloged procedure with para
 
 - **Languages:** `hanasql`, `sql`, `hdbprocedure`, `hdbfunction`, `hdbtablefunction`, `hdbtrigger`, `hdblibrary` (from §1.1), gated by `hanasql.sql.enableIntelliSense`.
 - **Where:** inside a routine with a SQLScript body (`CREATE PROCEDURE`, `CREATE FUNCTION`, `CREATE TRIGGER`, headerless HDI routines, `DO [(...)] BEGIN ... END`). A file may hold several routines, each with its own symbols. Outside a body, all four features return nothing.
-- **Comments** never hold occurrences. Strings hold only the dynamic SQL placeholders of §8.3 row 11.
+- **Comments** never hold occurrences. Strings hold only the dynamic SQL placeholders of §8.3 row 11. The literals of an `EXEC` / `EXECUTE IMMEDIATE` expression are read in order as one SQL text, so a nested `''...''` literal may open in one literal and close in a later one (`'... WHERE c = ''' || :v || ''' AND d = :w'`: `:w` is a placeholder).
 
 ### 8.2 Symbols and scopes
 
@@ -344,7 +344,7 @@ A token is classified by the first row that matches. A bare name that resolves t
 | 8 | Cursor name | `OPEN c`, `FETCH c`, `CLOSE c`, `FOR r AS c`, `c::ISOPEN` | definite | `Read` |
 | 9 | Condition name | `DECLARE EXIT HANDLER FOR cond`, `SIGNAL cond`, `RESIGNAL cond` | definite | `Read` |
 | 10 | Bare name inside a SQL statement (`SELECT`, `INSERT`, `UPDATE`, `DELETE`, `UPSERT`, `MERGE`, the subquery of a table assignment or a cursor), outside its `INTO` list | `WHERE id = lv_id` | **ambiguous**: a column of that name takes precedence, so it is usually a column | none |
-| 11 | `:name` placeholder in a string literal of an `EXEC` / `EXECUTE IMMEDIATE` statement whose `USING` or `INTO` clause lists `name` | `EXEC 'SELECT :lv_x FROM DUMMY' INTO lv_y USING :lv_x` | **string**: `USING` / `INTO` bind placeholders by name | none |
+| 11 | `:name` placeholder in a string literal of an `EXEC` / `EXECUTE IMMEDIATE` statement whose `USING` or `INTO` clause lists `name`, outside a nested `''...''` literal of the SQL | `EXEC 'SELECT :lv_x FROM DUMMY' INTO lv_y USING :lv_x` | **string**: `USING` / `INTO` bind placeholders by name | none |
 
 Never an occurrence: a name after `.` (`t.lv_x`, `:lr_row.lv_x`: a column or row field), the left side of `=>` (`CALL p(lv_x => :a)`: the callee's parameter), a column of a `ROW (...)` or `TABLE (...)` type or of the column list of `INSERT INTO <t> (...)`, `UPSERT <t> (...)` or `CREATE TABLE <t> (...)`, the column of `SET <column> = ...`, an alias (`AS x`, or a name right after an operand: `SELECT amount total`, `FROM orders o`, `COUNT(*) n`), a database object name (after `FROM`, `JOIN`, `UPDATE`, `UPSERT`, `INTO` of `INSERT`, `TABLE`, `CALL`, a name followed by `(` that is not a built-in function, and a user-defined type), a reserved keyword in its position, and anything in a comment. A table position that names a visible symbol (`FROM lt` with a table variable `lt`) is recorded apart, for `HANA-LINT-008` (`performance-rules.md`).
 
@@ -593,12 +593,12 @@ Offered when the selection is empty, the cursor is strictly between the quotes o
 
 Positions 3 and 4 come from the resolver of §8.6 (`resolveSqlScriptSymbols`), so they hold only inside routines with a SQLScript body. A routine parameter's default and the `=>` of an anonymous block's parameters are not offered.
 
-**Split point.** The cursor offset, moved in this order:
+**Split point.** The cursor offset. It moves only where a split there would break something, in this order:
 
-1. Between the two quotes of `''`: to after the pair, or to before it when after would be the closing quote.
-2. Inside a word of the value (a letter, digit, `_`, `#` or `$` on both sides, or a `:` / `?` placeholder sign right before a name): to the start of that word, with its `:` or `?`. When that is the start of the value, to the end of the word instead. A split never cuts a name or a `:name` placeholder of dynamic SQL (§8.3 row 11).
+1. Between the two quotes of `''` (the split would leave an unclosed literal): to after the pair, or to before it when after would be the closing quote.
+2. Inside a placeholder: after its sign and before the end of its name, where the sign is `:` (not part of `::`) or `?` and the name is a run of letters, digits, `_`, `#` and `$`. The point moves to before the sign. When that is the start of the value, it moves to the end of the name instead. Rename reads the placeholders of each literal (§8.3 row 11), so a cut placeholder would drop out of Rename and Find All References.
 
-The action is not offered when the moved point is at the start or the end of the value, or when one part would be `' '`.
+Anywhere else, including inside a word, the split falls exactly at the cursor: the parts concatenate to the same value. The action is not offered when the point is at the start or the end of the value, or when one part would be `' '`.
 
 **Edits.** `p` is the literal's prefix as written (none, `N` or `n`). With `hanasql.format.spacesAroundOperators` on (default), the operator is ` || `, otherwise `||`.
 
@@ -649,7 +649,7 @@ A **static SQL string** is one closed literal, or a run `S1 || ... || Sk` as in 
 `test/string-literal-refactor.test.ts`:
 
 - each position of §10.3, positive and negative: a literal in `COMMENT ... IS`, a function argument, a `WHERE` comparison, an `UPDATE ... SET`, a `SELECT` list, an assignment outside a body, an assignment without `;`;
-- split points: `''` pairs (also next to the closing quote), words, `:name` and `?` placeholders, the edges of the value, a `' '` part;
+- split points: `''` pairs (also next to the closing quote), exactly at the cursor inside a word, `:name`, `::name` and `?n` placeholders (also at the start of the value), the edges of the value, a `' '` part;
 - prefixes: `N'`, `n'`; refused: `X'`, `DATE'...'`, `DATE '...'`, an unclosed literal, an arithmetic neighbour, a value over 5000 characters without `N`;
 - the new-line variant with spaces, tabs and an indented line; the operator without spaces;
 - join: whole chains, runs inside longer chains, a selection, mixed prefixes, comments, arithmetic neighbours at both ends, `''` and `' '` operands, the 5000-character limit;
