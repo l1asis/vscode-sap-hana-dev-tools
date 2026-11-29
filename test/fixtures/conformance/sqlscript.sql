@@ -353,3 +353,16 @@ BEGIN
     };
   o_reached = COUNT(:reached);
 END;
+
+-- @case handler actions on the line after the handler condition
+DO BEGIN
+  DECLARE EXIT HANDLER FOR SQL_ERROR_CODE 301
+    RESIGNAL;
+  INSERT INTO orders VALUES (1, 20);
+END;
+DO BEGIN
+  DECLARE v_code INT := 0;
+  DECLARE CONTINUE HANDLER FOR SQLEXCEPTION
+    v_code := ::SQL_ERROR_CODE;
+  INSERT INTO orders VALUES (2, 30);
+END;
