@@ -2,6 +2,37 @@
 
 All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
 
+## [0.16.0] - 2026-11-29
+
+### Added
+
+- **Per-Rule Settings:** `hanasql.analyze.rules` turns single rules off or changes their severity (`error`, `warning`, `information`, `hint`), for example `{ "HANA-PERF-003": "off" }`. A rule whose category is switched off stays off.
+- **Suppression Comments:** `hanasql-analyze-disable-next-line`, `hanasql-analyze-disable` … `hanasql-analyze-enable` and `hanasql-analyze-disable-file`, each with an optional list of rules and a reason. They work in the comments of every supported language and never inside strings.
+- **SQLScript Pragmas:** The native `@AnalyzerSuppress('SAP.<RULE>.<CATEGORY>')` pragma suppresses the matching diagnostics for its next statement, and `@pushscope(@AnalyzerSuppress(...))` … `@popscope()` for everything in between.
+- **Suppression QuickFixes:** suppress a rule on the line, in the file, or turn it off in the workspace settings.
+- **Split and Join String Literals:** Refactors split a SQL string literal at the cursor into a `||` chain, inline or onto a new line, and join a chain of literals back into one. They are offered only where the value stays the same, such as the SQL of `EXEC` / `EXECUTE IMMEDIATE`, assignments, variable defaults and `SET MESSAGE_TEXT`.
+
+### Changed
+
+- **Precise Syntax Messages:** In queries, DML, `DECLARE`, assignments, `RETURN`, `CALL`, `SIGNAL`, conditions, views, tables and sequences, mistakes are reported with a specific message instead of a generic "Unexpected token": a missing operator or comma, a dangling or doubled operator, a trailing comma, an empty `SELECT` / `FROM` / `WHERE` / `HAVING`, or a missing `;`. More of them come with a QuickFix, such as `Remove duplicate '='`, `Insert ','` and `Remove trailing ','`.
+- **More Mistakes Found:** Doubled or dangling operators in `SET` assignments and variable initializers, `SELECT TOP n FROM` without a select list, trailing commas in `GROUP BY`, `ORDER BY` and `SET` lists, and missing commas in `VALUES` and argument lists are now reported.
+- **Static Dynamic SQL:** A chain of string literals in `EXEC` / `EXECUTE IMMEDIATE` (`'SELECT a ' || 'FROM t'`) is checked as static SQL, like a single literal.
+
+### Fixed
+
+- **False Errors on Valid SQL:**
+  - A handler whose action starts on the next line (`DECLARE EXIT HANDLER FOR SQLEXCEPTION`, then `RESIGNAL;`) no longer reports a missing `;`.
+  - `LOCALTOUTC` and `UTCTOLOCAL` with `NULL ON ERROR` or `DEFAULT '<value>' ON ERROR` (SAP HANA Cloud) no longer report missing commas.
+  - A keyword is no longer suggested as a typo of another keyword (`WHERE a = 1 of b = 2` is not offered `OR`).
+- **Missing Semicolons in SQLScript Blocks:** A missing `;` inside `BEGIN ... END` used to go unnoticed in several places. The two statements were read as one, so the diagnostics of the second statement disappeared as well. A missing `;` is now reported, with `Insert ';'`:
+  - between a query and the next `SELECT` or `WITH`, also when the query has column aliases (`... ORDER BY amount DESC`, then `SELECT COUNT(*) ...`);
+  - before the `END`, `ELSE`, `ELSEIF` or `WHEN` of the block, also on the same line (`IF :n > 0 THEN x = 1 END IF;`);
+  - after `END IF`, `END FOR`, `END WHILE`, `END LOOP`, `END CASE`, a nested `BEGIN ... END` and a library member;
+  - before an `=` assignment to a declared variable, parameter or loop variable (`DECLARE v INT`, then `v = 1;`), which used to get a generic "Unexpected" message without a QuickFix.
+- **Dynamic SQL Security Rule:** `HANA-SEC-001` no longer fires on a concatenation of string literals only, such as `EXEC 'SELECT 1 ' || 'FROM DUMMY'`.
+- **Rename and References:** `:name` placeholders after a nested quoted value that spans several literals of an `EXEC` string are found again.
+- **Suppression Coverage:** Suppression comments now also cover the `ALTER SYSTEM ALTER CONFIGURATION` checks (`HANA-LINT-201` – `206`).
+
 ## [0.15.0] - 2026-11-29
 
 ### Added
