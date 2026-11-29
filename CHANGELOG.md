@@ -24,6 +24,11 @@ All notable changes to the **Developer Tools for SAP HANA** extension will be do
   - A handler whose action starts on the next line (`DECLARE EXIT HANDLER FOR SQLEXCEPTION`, then `RESIGNAL;`) no longer reports a missing `;`.
   - `LOCALTOUTC` and `UTCTOLOCAL` with `NULL ON ERROR` or `DEFAULT '<value>' ON ERROR` (SAP HANA Cloud) no longer report missing commas.
   - A keyword is no longer suggested as a typo of another keyword (`WHERE a = 1 of b = 2` is not offered `OR`).
+- **Missing Semicolons in SQLScript Blocks:** A missing `;` inside `BEGIN ... END` used to go unnoticed in several places. The two statements were read as one, so the diagnostics of the second statement disappeared as well. A missing `;` is now reported, with `Insert ';'`:
+  - between a query and the next `SELECT` or `WITH`, also when the query has column aliases (`... ORDER BY amount DESC`, then `SELECT COUNT(*) ...`);
+  - before the `END`, `ELSE`, `ELSEIF` or `WHEN` of the block, also on the same line (`IF :n > 0 THEN x = 1 END IF;`);
+  - after `END IF`, `END FOR`, `END WHILE`, `END LOOP`, `END CASE`, a nested `BEGIN ... END` and a library member;
+  - before an `=` assignment to a declared variable, parameter or loop variable (`DECLARE v INT`, then `v = 1;`), which used to get a generic "Unexpected" message without a QuickFix.
 - **Dynamic SQL Security Rule:** `HANA-SEC-001` no longer fires on a concatenation of string literals only, such as `EXEC 'SELECT 1 ' || 'FROM DUMMY'`.
 - **Rename and References:** `:name` placeholders after a nested quoted value that spans several literals of an `EXEC` string are found again.
 - **Suppression Coverage:** Suppression comments now also cover the `ALTER SYSTEM ALTER CONFIGURATION` checks (`HANA-LINT-201` – `206`).
