@@ -13,7 +13,7 @@ import { checkSqlScriptOrderAndContext } from './sql-context';
 import { checkSqlLexicalIntegrity, dedupeLexicalCascade } from './sql-lexical';
 import { createClauseHooks, type ExecStatement, type StatementOutcome, type TokenEdge } from './sql-clauses';
 import { parseRoutineHeader } from './sql-header';
-import { BLOCK_MODIFIERS, checkSqlStatements } from './sql-statements';
+import { BLOCK_MODIFIERS, assignsSectionVariable, checkSqlStatements, collectSectionVariables, withStart } from './sql-statements';
 import { matchKeywordTypo, suggestSlotKeyword } from './typo';
 import { filterSuppressedDiagnostics } from './suppression';
 import {
@@ -59,6 +59,7 @@ import {
   QUERY_START_PREV_WORDS,
   SELECT_PREFIX_OP_WORDS,
   SELECT_STOP_CLAUSES,
+  SET_OPERATORS,
   SPECIAL_CALL_NAMES,
   SQL_TYPE_ARG_NAMES,
   SQL_TYPE_ARG_UNITS,
@@ -2727,6 +2728,8 @@ function checkSqlExpressionsAndClauses(
     return next;
   };
 
+  /** Variables of the section (`HANA-SYN-025` item 2a), collected on first use. */
+  let sectionVariables: ReadonlySet<string> | null = null;
   for (let i = 0; i < codeTokens.length; i++) {
     if (skipTokensCount > 0) {
       skipTokensCount--;
@@ -2796,7 +2799,10 @@ function checkSqlExpressionsAndClauses(
         !endsPragma(codeTokens, i - 1)
       ) {
         const isAssignmentStart =
-          (tok.type === 'word' || tok.type === 'var') && codeTokens[i + 1]?.text === ':=';
+          ((tok.type === 'word' || tok.type === 'var') && codeTokens[i + 1]?.text === ':=') ||
+          assignsSectionVariable(codeTokens, i, (sectionVariables ??= collectSectionVariables(codeTokens)));
+        // `... UNION ALL` + newline + `SELECT`: the next block of the query
+        const afterSetQuantifier = (prevUp === 'ALL' || prevUp === 'DISTINCT') && SET_OPERATORS.has(codeTokens[i - 2]?.text.toUpperCase() ?? '');
         const isBlockStmtStart =
           UNAMBIGUOUS_STMT_START_WORDS.has(up) ||
           (up === 'INSERT' && !['AFTER', 'BEFORE', 'INSTEAD'].includes(prevUp)) ||
@@ -2804,7 +2810,8 @@ function checkSqlExpressionsAndClauses(
           (up === 'DELETE' && !['ON', 'AFTER', 'BEFORE'].includes(prevUp)) ||
           (up === 'IF' && hasKeywordBeforeBoundary(codeTokens, i + 1, 'THEN')) ||
           (up === 'FOR' && prevUp !== 'HANDLER' && hasKeywordBeforeBoundary(codeTokens, i + 1, 'DO')) ||
-          (up === 'SELECT' && !stmtAllowsSubSelectAtDepth.get(0));
+          ((up === 'SELECT' || withStart(codeTokens, i) === 'query') && !stmtAllowsSubSelectAtDepth.get(0) && !afterSetQuantifier) ||
+          withStart(codeTokens, i) === 'statement';
         const isBlockEndWithoutSemi = up === 'END' && topBlk.hasStmtToken;
 
         if ((isAssignmentStart || isBlockStmtStart || isBlockEndWithoutSemi) && !isOnBrokenLine(tok)) {
@@ -2909,7 +2916,8 @@ function checkSqlExpressionsAndClauses(
     }
 
     // Track whether current statement allows `SELECT` subclause without `;`
-    if (parenDepth === 0 && SUBSELECT_CONTEXT_WORDS.has(up)) {
+    // A method name (`:lt.INSERT(...)`) is no statement word
+    if (parenDepth === 0 && SUBSELECT_CONTEXT_WORDS.has(up) && prev?.text !== '.') {
       stmtAllowsSubSelectAtDepth.set(0, true);
     }
 

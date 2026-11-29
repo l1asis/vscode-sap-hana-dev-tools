@@ -583,6 +583,72 @@ test('HANA-SYN-021 & HANA-SYN-025: SQL signature/clause typos, incomplete clause
   assert.equal(applyTextEdits(missingEndSemi, endSemiDiags[0].fixes[0].edits), baseFn);
 });
 
+test('HANA-SYN-025: missing semicolon after a query, before a block keyword, after a compound statement and before an assignment', () => {
+  const body = (s: string): string => `DO (IN p INT => 1) BEGIN\n  DECLARE v INT = 0;\n  DECLARE arr INT ARRAY;\n${s}\nEND;`;
+  /** `[token, fixed text]` of every HANA-SYN-025 diagnostic. */
+  const semis = (s: string): Array<[string, string]> => {
+    const text = body(s);
+    const diags = syntaxDiags('hanasql', text);
+    assert.deepEqual(diags.filter((d) => d.ruleId !== 'HANA-SYN-025').map((d) => d.ruleId), [], s);
+    return diags.map((d) => [text.slice(d.start, d.end), applyTextEdits(text, d.fixes[0].edits)]);
+  };
+  const reports = (s: string, token: string, fixed: string): void => {
+    assert.deepEqual(semis(s), [[token, body(fixed)]], s);
+  };
+
+  // 2a: a SELECT after a complete query, whatever aliases or set operators came before
+  reports('  lt = SELECT a AS x FROM t ORDER BY x DESC\n  SELECT COUNT(*) INTO v FROM :lt;', 'SELECT', '  lt = SELECT a AS x FROM t ORDER BY x DESC;\n  SELECT COUNT(*) INTO v FROM :lt;');
+  reports('  lt = SELECT a FROM t UNION ALL SELECT b FROM u\n  SELECT COUNT(*) INTO v FROM :lt;', 'SELECT', '  lt = SELECT a FROM t UNION ALL SELECT b FROM u;\n  SELECT COUNT(*) INTO v FROM :lt;');
+  reports('  :lt.INSERT((1))\n  SELECT COUNT(*) INTO v FROM :lt;', 'SELECT', '  :lt.INSERT((1));\n  SELECT COUNT(*) INTO v FROM :lt;');
+  reports("  v = 1\n  WITH c AS (SELECT 1 AS a FROM dummy) SELECT a INTO v FROM c;", 'WITH', "  v = 1;\n  WITH c AS (SELECT 1 AS a FROM dummy) SELECT a INTO v FROM c;");
+  reports("  EXEC 'SELECT 1 FROM dummy' INTO v\n  WITH SQL STATISTICS INTO rv DO EXEC 'SELECT 1 FROM dummy';", 'WITH', "  EXEC 'SELECT 1 FROM dummy' INTO v;\n  WITH SQL STATISTICS INTO rv DO EXEC 'SELECT 1 FROM dummy';");
+  // 2a: `=` assignments to variables of the section: declared, parameters, FOR variables, table variables
+  reports("  DECLARE w NVARCHAR(10)\n  w = 'A';", 'w', "  DECLARE w NVARCHAR(10);\n  w = 'A';");
+  reports('  v = 1\n  p = 2;', 'p', '  v = 1;\n  p = 2;');
+  reports('  v = 1\n  arr[1] = 2;', 'arr', '  v = 1;\n  arr[1] = 2;');
+  reports('  v = 1\n  lt = SELECT 1 AS a FROM dummy;', 'lt', '  v = 1;\n  lt = SELECT 1 AS a FROM dummy;');
+  reports('  SELECT 1 INTO v FROM dummy\n  p = :v;', 'p', '  SELECT 1 INTO v FROM dummy;\n  p = :v;');
+  // 2b: a block keyword after the statement, on the same line or the next
+  reports('  IF :v > 0 THEN v = 1 END IF;', 'END', '  IF :v > 0 THEN v = 1; END IF;');
+  reports('  IF :v > 0 THEN v = 1 ELSE v = 2; END IF;', 'ELSE', '  IF :v > 0 THEN v = 1; ELSE v = 2; END IF;');
+  reports('  IF :v > 0 THEN v = 1 ELSEIF :v < 0 THEN v = 2; END IF;', 'ELSEIF', '  IF :v > 0 THEN v = 1; ELSEIF :v < 0 THEN v = 2; END IF;');
+  reports('  IF :v > 0 THEN\n    v = 1\n  ELSE\n    v = 2;\n  END IF;', 'ELSE', '  IF :v > 0 THEN\n    v = 1;\n  ELSE\n    v = 2;\n  END IF;');
+  reports('  CASE :v WHEN 1 THEN v = 2 WHEN 2 THEN v = 3; END CASE;', 'WHEN', '  CASE :v WHEN 1 THEN v = 2; WHEN 2 THEN v = 3; END CASE;');
+  reports('  WHILE :v < 3 DO v = :v + 1 END WHILE;', 'END', '  WHILE :v < 3 DO v = :v + 1; END WHILE;');
+  // 2c: a compound statement of a block ends with `;`
+  reports('  FOR i IN 1..2 DO\n    v = :v + :i;\n  END FOR\n  v = 0;', 'v', '  FOR i IN 1..2 DO\n    v = :v + :i;\n  END FOR;\n  v = 0;');
+  reports('  IF :v > 0 THEN v = 1; END IF\n  v = 2;', 'v', '  IF :v > 0 THEN v = 1; END IF;\n  v = 2;');
+  reports('  BEGIN\n    v = 1;\n  END', 'END', '  BEGIN\n    v = 1;\n  END;');
+  // 2c: a library member ends with `;`; `END` + newline + `END` is never a block label
+  const lib = 'LIBRARY "L" AS BEGIN\n  PUBLIC PROCEDURE "P"() AS BEGIN END\n  PUBLIC PROCEDURE "Q"() AS BEGIN END;\nEND';
+  const libDiags = syntaxDiags('hdblibrary', lib);
+  assert.deepEqual(libDiags.map((d) => [d.ruleId, lib.slice(d.start, d.end)]), [['HANA-SYN-025', 'PUBLIC']]);
+  assert.equal(applyTextEdits(lib, libDiags[0].fixes[0].edits), lib.replace('BEGIN END\n', 'BEGIN END;\n'));
+
+  // Valid look-alikes stay clean
+  for (const valid of [
+    '  lt = SELECT a AS x FROM t UNION ALL\n  SELECT b FROM u;',
+    '  lt = SELECT a AS x FROM t UNION DISTINCT\n  SELECT b FROM u;',
+    '  lt = SELECT a AS x FROM t\n  UNION\n  SELECT b FROM u;',
+    '  lt = WITH c AS (SELECT 1 AS a FROM dummy)\n  SELECT a FROM c;',
+    '  INSERT INTO t (a, b)\n  SELECT a, b FROM u;',
+    '  DECLARE CURSOR c FOR\n  SELECT a FROM t;',
+    '  UPDATE t SET\n  a = 1,\n  b = 2\n  WHERE c = 3;',
+    '  lt = SELECT a FROM t WITH HINT (NO_INLINE);',
+    '  v = CASE WHEN :v > 0 THEN 1 ELSE 2 END;',
+    '  IF :v > 0 THEN v = 1; ELSE v = 2; END IF;',
+    '  CASE :v WHEN 1 THEN v = 2; ELSE v = 3; END CASE;',
+    '  DECLARE EXIT HANDLER FOR SQLEXCEPTION v = 1;',
+    '  BEGIN AUTONOMOUS TRANSACTION\n    v = 1;\n  END;',
+  ]) {
+    assert.deepEqual(semis(valid), [], valid);
+  }
+  // A routine body keeps its optional final `;`
+  assert.deepEqual(syntaxDiags('hdbprocedure', 'PROCEDURE "P"() AS BEGIN\n  SELECT 1 FROM dummy;\nEND'), []);
+  // A name that is no variable of the section stays an operand of the condition (missing operator)
+  assert.deepEqual(syntaxDiags('hanasql', body('  lt = SELECT a FROM t WHERE a = 1\n  b = 2;')).map((d) => d.ruleId), ['HANA-SYN-024']);
+});
+
 test('HANA-SYN-026: CDS (.hdbdd / .hdbcds) missing colon, type, and semicolons', () => {
   // Missing `;` on `namespace` / `using`
   const cdsHeader = 'namespace demo.app\nusing demo.common::Types as T\nentity Order { key id : Integer; };';
@@ -1604,7 +1670,7 @@ test('HANA-SYN-004 / 028 / 029 QuickFixes, trailing statement and library member
   const noVisLib = `LIBRARY "L" AS BEGIN
   VARIABLE "V" CONSTANT INT := 1;
   PROCEDURE "P"() AS BEGIN END;
-  FUNCTION "F"() RETURNS r INT AS BEGIN r = 1; END
+  FUNCTION "F"() RETURNS r INT AS BEGIN r = 1; END;
 END`;
   const visDiags = byRule('hdblibrary', noVisLib, 'HANA-SYN-029');
   assert.equal(visDiags.length, 3);
@@ -1944,7 +2010,9 @@ test('HANA-SYN-020/024: IF [NOT] EXISTS and IF NOT <expr> conditions open an IF 
   const dangling = syntaxDiags('hanasql', body('  IF EXISTS (SELECT 1 FROM DUMMY) AND AND x > 0 THEN\n    x = 1;\n  END IF;'));
   assert.deepEqual(dangling.map((d) => d.ruleId), ['HANA-SYN-024']);
   const missingSemi = syntaxDiags('hanasql', body('  IF EXISTS (SELECT 1 FROM DUMMY) THEN\n    SELECT 1 INTO x FROM DUMMY\n    x = 2;\n  END IF;'));
-  assert.deepEqual(missingSemi.map((d) => d.ruleId), ['HANA-SYN-042']);
+  // `x` is a declared variable, so `x = 2` on the next line starts a statement: a missing `;`
+  assert.deepEqual(missingSemi.map((d) => d.ruleId), ['HANA-SYN-025']);
+  assert.deepEqual(missingSemi[0].fixes?.map((f) => f.title), ["Insert ';'"]);
 
   // DDL `IF EXISTS` is not an IF block
   assert.deepEqual(syntaxDiags('hanasql', 'DROP TABLE T IF EXISTS;'), []);

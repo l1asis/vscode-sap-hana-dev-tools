@@ -366,3 +366,53 @@ DO BEGIN
     v_code := ::SQL_ERROR_CODE;
   INSERT INTO orders VALUES (2, 30);
 END;
+
+-- @case query blocks after a set operator on the next line
+DO BEGIN
+  DECLARE v_n INTEGER;
+  lt_ids = SELECT id AS order_id FROM orders UNION ALL
+    SELECT id FROM returns;
+  lt_more = SELECT id AS order_id FROM orders
+    UNION
+    SELECT id FROM returns;
+  lt_diff = SELECT id AS order_id FROM orders EXCEPT
+    SELECT id FROM returns;
+  SELECT COUNT(*) INTO v_n FROM :lt_ids;
+END;
+
+-- @case common table expression and INSERT query on the next line
+DO BEGIN
+  lt_recent = WITH recent AS (SELECT id AS order_id FROM orders)
+    SELECT order_id FROM recent;
+  INSERT INTO order_archive (id)
+    SELECT order_id FROM :lt_recent;
+  :lt_recent.INSERT((7));
+  SELECT COUNT(*) FROM :lt_recent;
+END;
+
+-- @case multi-line conditions and SET lists keep their operands
+DO BEGIN
+  DECLARE v_n INTEGER = 0;
+  UPDATE orders SET
+    status = 'C',
+    amount = 0
+    WHERE id = 1;
+  lt_open = SELECT id FROM orders WHERE status = 'A'
+    AND amount = 0;
+  v_n = CASE WHEN :v_n > 0 THEN 1 ELSE 2 END;
+END;
+
+-- @case nested blocks, loops and library members each end with a semicolon
+CREATE LIBRARY order_tools AS
+BEGIN
+  PUBLIC PROCEDURE touch_orders() AS
+  BEGIN
+    DECLARE v_n INTEGER = 0;
+    FOR i IN 1..2 DO
+      v_n = :v_n + :i;
+    END FOR;
+    BEGIN
+      v_n = :v_n * 2;
+    END;
+  END;
+END;

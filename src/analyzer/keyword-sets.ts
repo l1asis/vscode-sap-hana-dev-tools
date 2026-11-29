@@ -99,8 +99,7 @@ export const SET_OPERATORS: ReadonlySet<string> = new Set<string>([
 
 /** Statement word after which a nested `SELECT` belongs to the same statement (no `;` expected before it). Context: Top paren depth of a statement (HANA-SYN-024). Catalog role `subselect-context`. */
 export const SUBSELECT_CONTEXT_WORDS: ReadonlySet<string> = new Set<string>([
-  'ALTER', 'AS', 'CREATE', 'EXCEPT', 'FOR', 'INSERT', 'INTERSECT', 'MERGE', 'MINUS', 'RETURN', 'UNION',
-  'UPSERT', 'USING', 'WITH',
+  'ALTER', 'CREATE', 'FOR', 'INSERT', 'MERGE', 'RETURN', 'UPSERT', 'USING', 'WITH',
 ]);
 
 /** Word after `END` that closes a compound statement (`END IF`, `END LOOP`, `END WHILE`, `END FOR`). Context: Directly after `END`. Catalog role `end-compound-suffix`. */
