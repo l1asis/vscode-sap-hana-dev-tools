@@ -310,7 +310,6 @@ END
 
 
 -- @case GraphScript procedure with edge accessors and casts
--- @todo grammar GraphScript type names in declarations (GRAPH g, VERTEX v) are not scoped
 CREATE PROCEDURE edge_ends (OUT o_hops BIGINT)
 LANGUAGE GRAPH READS SQL DATA AS
 BEGIN
@@ -326,7 +325,6 @@ BEGIN
 END;
 
 -- @case GraphScript anonymous block with a defaulted cast
--- @todo grammar GraphScript type names in declarations (GRAPH g, VERTEX v) are not scoped
 DO (IN i_key NVARCHAR(10) => 'A', OUT o_val BIGINT => ?) LANGUAGE GRAPH
 BEGIN
   GRAPH g = GRAPH("ROADS", "NETWORK");
@@ -340,3 +338,18 @@ BEGIN
   o_n = 1L;
 END;
 SELECT node_id FROM HIERARCHY (SOURCE (SELECT node_id, parent_id FROM tree_nodes));
+
+-- @case GraphScript traversal with container types (CLOUD: MAP)
+DO (OUT o_reached BIGINT => ?) LANGUAGE GRAPH
+BEGIN
+  GRAPH g = GRAPH("ROADS", "NETWORK");
+  VERTEX start(:g, 1);
+  MAP<VERTEX, BIGINT> depth(:g, 64L);
+  MULTISET<VERTEX> reached = {};
+  TRAVERSE BFS :g FROM :start
+    ON VISIT VERTEX (VERTEX cur, BIGINT lvl) {
+      depth[:cur] = :lvl;
+      reached = :reached UNION ALL :cur;
+    };
+  o_reached = COUNT(:reached);
+END;

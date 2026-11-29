@@ -770,8 +770,30 @@
           "include": "#quoted-identifiers"
         },
         {
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(?:(VISIT)|(EXIT))\\s+(VERTEX|EDGE)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.control.sqlscript.hanasql"
+            },
+            "2": {
+              "name": "keyword.control.flow.hanasql"
+            },
+            "3": {
+              "name": "keyword.control.sqlscript.hanasql"
+            }
+          }
+        },
+        {
+          "name": "storage.type.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(?:EDGE|GRAPH|MAP|MULTISET|PRIORITYQUEUE|SEQUENCE|VERTEX|WEIGHTEDPATH)\\b(?=\\s*[<,>]|\\s+[A-Za-z_#$])"
+        },
+        {
+          "name": "constant.numeric.hanasql",
+          "match": "\\b\\d+L\\b"
+        },
+        {
           "name": "support.function.sqlscript.hanasql",
-          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(?:BIGINT|DATE|DOUBLE|INTEGER|NVARCHAR|SOURCE|TARGET|TIMESTAMP|TO_BIGINT|TO_BOOLEAN|TO_DATE|TO_DOUBLE|TO_INTEGER|TO_NVARCHAR|TO_TIMESTAMP|VARCHAR)\\b(?=\\s*\\()"
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(?:BIGINT|DATE|DOUBLE|GRAPH|INTEGER|NVARCHAR|SOURCE|TARGET|TIMESTAMP|TO_BIGINT|TO_BOOLEAN|TO_DATE|TO_DOUBLE|TO_INTEGER|TO_NVARCHAR|TO_TIMESTAMP|VARCHAR)\\b(?=\\s*\\()"
         },
         {
           "include": "$self"

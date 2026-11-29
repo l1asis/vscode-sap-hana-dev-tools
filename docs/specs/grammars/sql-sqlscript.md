@@ -117,7 +117,8 @@ TRUE, UNION, UNKNOWN, USING, UTCTIMESTAMP, VALUES, WHEN, WHERE, WHILE, WITH
 | Document Store | `JSON` | `[CLOUD]` |
 | Vector Engine | `REAL_VECTOR` (`REAL_VECTOR[(<n>)]`, `1..65000`), `HALF_VECTOR` (`HALF_VECTOR[(<n>)]`, `1..65000`) | `[CLOUD]` |
 | Spatial | `ST_GEOMETRY`, `ST_POINT`, `ST_CURVE`, `ST_LINESTRING`, `ST_CIRCULARSTRING`, `ST_SURFACE`, `ST_POLYGON`, `ST_GEOMETRYCOLLECTION`, `ST_MULTIPOINT`, `ST_MULTICURVE`, `ST_MULTILINESTRING`, `ST_MULTISURFACE`, `ST_MULTIPOLYGON`, `ST_POINTZ`, `ST_POINTM`, `ST_POINTZM` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` |
-| SQLScript / GraphScript | `TABLE (...)`, `ROW (...)`, `ROW LIKE <type>`, `<type> ARRAY`, `CURSOR`, `CONDITION`, `GRAPH`, `VERTEX`, `EDGE`, `WEIGHTEDPATH`, `MULTISET`, `SEQUENCE`, `SQLSCRIPT_STATEMENT_STATISTICS_TYPE`, `SQLSCRIPT_LOGGING_TABLE_TYPE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` |
+| SQLScript | `TABLE (...)`, `ROW (...)`, `ROW LIKE <type>`, `<type> ARRAY`, `CURSOR`, `CONDITION`, `SQLSCRIPT_STATEMENT_STATISTICS_TYPE`, `SQLSCRIPT_LOGGING_TABLE_TYPE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` |
+| GraphScript (§3.4.1) | `GRAPH`, `VERTEX`, `EDGE`, `WEIGHTEDPATH<type>`, `MULTISET<type>`, `SEQUENCE<type>`, `MAP<key, value>` (`[CLOUD]`), `PRIORITYQUEUE<element, priority>` (`[CLOUD]`), and the scalar types above | `[XSA]` `[HDI]` `[CLOUD]` |
 
 ### 3.3 Built-In `SYS.SQLSCRIPT_*` Libraries
 
@@ -147,7 +148,7 @@ Only the 88 reserved words (§3.1) are keywords in every position. Non-reserved 
 | Everywhere | `#keywords` | `keyword.other.preposition.hanasql` | Role `preposition`: `TO`, `AT`, `OF` (`GRANT ... TO`, `RENAME ... TO`, `FROM 1 TO 2`, `AT LOCATION`, `INSTEAD OF`, `WHERE CURRENT OF`) |
 | Region | `#hierarchy-call` | `keyword.other.clause.hanasql` | Roles `hierarchy-clause` and `hierarchy-option` inside `HIERARCHY*( ... )` (names: role `hierarchy-clause-function`). `#parens` balances nested `(...)`, so the region ends at the call's own `)`. Words may sit on different lines (`SIBLING` / `ORDER BY`) |
 | Region | `#graph-workspace-tables` | `keyword.other.clause.hanasql` | From the first `EDGE TABLE` / `VERTEX TABLE` of a graph workspace (§4.4) up to `;`, `)` or the end of a headerless `.hdbgraphworkspace`: `SOURCE`, `TARGET`, `KEY` (with `COLUMN` keeping `keyword.other.ddl`) and `LABEL` before `'`. The rule also takes the unquoted column name after the clause word and after each `,`, so `SOURCE COLUMN source TARGET COLUMN target` keeps both columns as identifiers. Words may sit on different lines |
-| Region | `#graph-body` | `support.function.sqlscript.hanasql` | GraphScript built-ins named like SQL words (catalog category `graphscript-body`: `SOURCE`, `TARGET`, the type casts and `DATE` / `TIMESTAMP`, see §3.4.1), before `(`, from `LANGUAGE GRAPH` to the first `END` that is not `END TRAVERSE [ALL]`. `LANGUAGE` keeps `keyword.other.ddl`, `GRAPH` gets `support.constant.hanasql` as `SQLSCRIPT` does after `LANGUAGE`, and the closing `END` keeps `keyword.control.flow`. GraphScript type names in declarations (`GRAPH g`, `VERTEX v`) are not scoped yet. Outside the region the words keep their own scopes |
+| Region | `#graph-body` | `support.function.sqlscript.hanasql`, `storage.type.hanasql`, `constant.numeric.hanasql` | GraphScript built-ins named like SQL words (catalog category `graphscript-body`: `SOURCE`, `TARGET`, `GRAPH`, the type casts and `DATE` / `TIMESTAMP`, see §3.4.1) before `(`, GraphScript type names (role `graphscript-type`) in type position, and `BIGINT` literals (`10L`), from `LANGUAGE GRAPH` to the first `END` that is not `END TRAVERSE [ALL]`. `LANGUAGE` keeps `keyword.other.ddl`, `GRAPH` gets `support.constant.hanasql` as `SQLSCRIPT` does after `LANGUAGE`, and the closing `END` keeps `keyword.control.flow`. Outside the region the words keep their own scopes |
 | Phrase | `#clause-phrases` | `keyword.other.clause.hanasql` | A word next to a fixed neighbour, one regex on one line (table below). A phrase scopes its whole match unless it names captures: a neighbour that has its own scope keeps it (`UNIQUE BTREE`: `UNIQUE` stays `keyword.other.ddl`), and numbers keep `constant.numeric` |
 
 **Word operators** use `keyword.other.logical.hanasql`, not `keyword.operator.logical.hanasql`. The default VS Code themes give `keyword.operator.*` the plain operator colour (the same as `=`), so stacked `WHERE ... AND ... AND ...` conditions looked unhighlighted. `keyword.operator.wordlike` is coloured by Dark+ and Light+ but not by High Contrast Dark. `keyword.other.*` gets the keyword colour in all ten default themes (Dark / Light Modern, Dark+ / Light+, Dark / Light VS, High Contrast Dark / Light, 2026 Dark / Light).
@@ -191,8 +192,8 @@ Only the 88 reserved words (§3.1) are keywords in every position. Non-reserved 
 
 #### 3.4.1 GraphScript Bodies `[XSA]` `[HDI]` `[CLOUD]`
 
-> Source: SAP HANA Cloud, SAP HANA Database Property Graph Engine Reference, "Integration into the SAP HANA Environment"; "Basic Edge Operations" § SOURCE, § TARGET; "Type Casts"; "Date and Time Functions" § DATE, § TIMESTAMP; "Graph Traversal Statements" § END TRAVERSE Statement
-> Source: SAP HANA Graph Reference, "Type Casts"; "Time Functions" § TIMESTAMP
+> Source: SAP HANA Cloud, SAP HANA Database Property Graph Engine Reference, "Integration into the SAP HANA Environment"; "Language Fundamentals" § Definition Statements; "Graph Primitives"; "Basic Graph Operations" § Constructors; "Basic Edge Operations" § SOURCE, § TARGET; "Container Types and Operations"; "MAP"; "PRIORITYQUEUE"; "Typed Literals" § Numeric Literals; "Type Casts"; "Date and Time Functions" § DATE, § TIMESTAMP; "Graph Traversal Statements"
+> Source: SAP HANA Graph Reference, "Language Fundamentals"; "Graph Primitives"; "Basic Graph Operations" § Constructors; "Container Types and Operations"; "Typed Literals"; "Type Casts"; "Time Functions" § TIMESTAMP
 
 A procedure, table function or anonymous block with `LANGUAGE GRAPH` has a GraphScript body: the `BEGIN ... END` after the header. GraphScript blocks use braces (`IF (...) { ... }`, `FOREACH e IN EDGES(:g) { ... }`), so the body has no nested `BEGIN` or `CASE`. Its only other `END` is the traversal statement `END TRAVERSE [ALL]`. The body therefore ends at the first `END` not followed by `TRAVERSE`.
 
@@ -201,11 +202,16 @@ Some GraphScript built-ins share their name with an SQL word that is also follow
 | Name | GraphScript form | Clash in plain SQL |
 | :--- | :--- | :--- |
 | `SOURCE`, `TARGET` | edge accessors, `SOURCE(<edge>)` → `VERTEX` | `HIERARCHY(SOURCE (...))`, graph workspace clauses, column names |
+| `GRAPH` | graph constructor, `GRAPH([<schema>,] <workspace>)` or from edge and vertex table variables | `CREATE GRAPH WORKSPACE`, `LANGUAGE GRAPH` |
 | `INTEGER`, `BIGINT`, `DOUBLE`, `VARCHAR`, `NVARCHAR` | type casts with one argument (SAP HANA Graph Reference) | data types (`NVARCHAR(10)`) |
 | `DATE`, `TIMESTAMP` | `DATE(<string>)` `[CLOUD]`, `TIMESTAMP(<string>)` | data types, typed literals |
 | `TO_BOOLEAN`, `TO_INTEGER`, `TO_BIGINT`, `TO_DOUBLE`, `TO_NVARCHAR`, `TO_TIMESTAMP`, `TO_DATE` | type casts with an optional default value `[CLOUD]` | SQL conversion functions of the same name, with other arguments |
 
 The SAP HANA Cloud reference documents the casts only as `TO_*` functions, but its graph algorithm examples still call `INTEGER(...)` and `DOUBLE(...)`. The bare casts keep the platform tags of the SAP HANA Graph Reference, which documents them.
+
+**Declarations.** A GraphScript definition statement starts with its type: `<type> <name> [= <expr>];`, or the constructor form `<type> <name>(<args>);` (`VERTEX v(:g, 1);`, `MAP<VERTEX, DOUBLE> m(:g, 1024L);`). The graph and container types are `GRAPH`, `VERTEX`, `EDGE`, `WEIGHTEDPATH<INT | BIGINT | DOUBLE>`, `MULTISET<element>` and `SEQUENCE<element>` (both may nest), and `[CLOUD]` `MAP<key, value>` and `PRIORITYQUEUE<vertex_or_edge, priority>`. Inside `#graph-body` these words (catalog role `graphscript-type`, no scope of its own) are `storage.type.hanasql` when a name, `<`, `,` or `>` follows. Before `(` they stay calls: `VERTEX(:g, 1)` and `EDGE(:g, 1)` are global GraphScript functions, `GRAPH("S", "W")` the `graphscript-body` constructor. In a traversal hook header (`ON VISIT VERTEX (VERTEX v, BIGINT lvl) { ... }`, `ON VISIT EDGE (EDGE e) { ... }`, `ON EXIT VERTEX (VERTEX v) { ... }`) the `VERTEX` / `EDGE` after `VISIT` or `EXIT` belongs to the hook keyword and gets the scope of `VISIT` (`keyword.control.sqlscript.hanasql`), not the call scope; the parameter types are types. In `WITH TEMPORARY ATTRIBUTES (VERTEX INTEGER cost = 1)` the leading `VERTEX` / `EDGE` is a type too. Outside the region `SEQUENCE` keeps its DDL scope, `VERTEX` / `EDGE` stay graph workspace clause words, and `map`, `multiset` are identifiers.
+
+**Literals.** A `BIGINT` literal is an integer with the suffix `L` (`123L`). Inside `#graph-body` it is one `constant.numeric.hanasql` token; elsewhere `L` is no SQL literal suffix.
 
 ---
 
