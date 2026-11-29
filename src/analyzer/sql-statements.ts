@@ -41,9 +41,10 @@ export interface StatementWalkerHooks {
   /**
    * Validates one simple statement. `start` is its first token (after prefixes, already validated as a
    * starter) and `end` the index of its terminating `;`, of the stop token that ends it, or EOF. The walker
-   * owns statement extents; hooks only inspect `[start, end)`.
+   * owns statement extents; hooks only inspect `[start, end)`. `handlerBody`: the statement is the action of a
+   * `DECLARE EXIT | CONTINUE HANDLER FOR <condition>` header, which no `;` separates from it.
    */
-  readonly checkStatement?: (start: number, end: number, scope: StatementScope) => void;
+  readonly checkStatement?: (start: number, end: number, scope: StatementScope, handlerBody: boolean) => void;
   /** Validates an `IF` / `ELSEIF` / `WHILE` condition spanning `[start, end)`; `tokens[end]` is `THEN` / `DO`. */
   readonly checkCondition?: (start: number, end: number, keyword: string) => void;
 }
@@ -281,7 +282,7 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
     return consumeEnd(i, null);
   };
 
-  const parseStatement = (start: number, scope: StatementScope, stops: ReadonlySet<string>): number => {
+  const parseStatement = (start: number, scope: StatementScope, stops: ReadonlySet<string>, handlerBody = false): number => {
     const i = skipPrefixes(start);
     if (i >= n) return n;
     const w = up(i);
@@ -345,7 +346,7 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
               if (text(j) !== ',') break;
               j++;
             }
-            return parseStatement(j, 'block', stops);
+            return parseStatement(j, 'block', stops, true);
           }
           break;
         default:
@@ -355,7 +356,7 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
 
     validateStarter(i, scope);
     const end = scanToEnd(i, scope === 'top' ? NO_STOPS : stops);
-    hooks?.checkStatement?.(i, end, scope);
+    hooks?.checkStatement?.(i, end, scope, handlerBody);
     return text(end) === ';' ? end + 1 : Math.max(end, i + 1);
   };
 
