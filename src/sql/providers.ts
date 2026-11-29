@@ -1,0 +1,271 @@
+import * as vscode from 'vscode';
+import { type CaseMode } from '../formatter/options';
+import {
+  ARTIFACT_INTELLISENSE_LANGUAGES,
+  getArtifactCompletions,
+  getArtifactHover,
+  isDesignTimeConfigOrKvMode,
+} from './artifact-intellisense';
+import {
+  getSqlCompletions,
+  getSqlHover,
+  getSqlSignatureHelp,
+  SQL_INTELLISENSE_LANGUAGES,
+  SQL_TEMPLATE_LANGUAGES,
+  type SqlCompletionCandidate,
+  type SqlCompletionKind,
+  type SqlIntelliSenseOptions,
+} from './intellisense-core';
+import { resolveTargetPlatform } from '../analyzer/types';
+import {
+  findSqlScriptDefinition,
+  findSqlScriptHighlights,
+  findSqlScriptReferences,
+  prepareSqlScriptRename,
+  renameSqlScriptSymbol,
+} from '../analyzer/sqlscript-rename';
+
+const SQL_LANGUAGE_SET = new Set<string>(SQL_INTELLISENSE_LANGUAGES);
+const SQL_TEMPLATE_LANGUAGE_SET = new Set<string>(SQL_TEMPLATE_LANGUAGES);
+
+/** Languages with SQLScript bodies: Rename, References, Definition, Highlight (sql-intellisense.md §8.1). */
+export const SQLSCRIPT_SYMBOL_LANGUAGES: readonly string[] = [
+  'hanasql',
+  'sql',
+  'hdbprocedure',
+  'hdbfunction',
+  'hdbtablefunction',
+  'hdbtrigger',
+  'hdblibrary',
+];
+
+export const ALL_INTELLISENSE_LANGUAGES: readonly string[] = [
+  ...new Set([...SQL_LANGUAGE_SET, ...ARTIFACT_INTELLISENSE_LANGUAGES]),
+];
+
+function isSqlIntelliSenseEnabled(): boolean {
+  return vscode.workspace.getConfiguration('hanasql').get<boolean>('sql.enableIntelliSense', true);
+}
+
+function readSqlOptions(languageId: string): SqlIntelliSenseOptions {
+  const cfg = vscode.workspace.getConfiguration('hanasql');
+  return {
+    keywordCase: cfg.get<CaseMode>('format.keywordCase', 'upper'),
+    functionCase: cfg.get<CaseMode>('format.functionCase', 'upper'),
+    dataTypeCase: cfg.get<CaseMode>('format.dataTypeCase', 'upper'),
+    targetPlatform: resolveTargetPlatform(cfg.get<unknown>('analyze.targetPlatform')),
+    templatePlaceholders: SQL_TEMPLATE_LANGUAGE_SET.has(languageId),
+    blockSnippets: cfg.get<boolean>('sql.blockSnippets', true),
+    topLevelStatements: SQL_SCRIPT_LANGUAGE_SET.has(languageId),
+  };
+}
+
+/** Languages whose top level is a SQL script, not one artifact (sql-intellisense.md §9.2). */
+const SQL_SCRIPT_LANGUAGE_SET = new Set<string>(['hanasql', 'sql']);
+
+function toVsCodeCompletionKind(kind: SqlCompletionKind): vscode.CompletionItemKind {
+  switch (kind) {
+    case 'snippet':
+      return vscode.CompletionItemKind.Snippet;
+    case 'keyword':
+      return vscode.CompletionItemKind.Keyword;
+    case 'type':
+      return vscode.CompletionItemKind.TypeParameter;
+    case 'constant':
+      return vscode.CompletionItemKind.Constant;
+    case 'function':
+      return vscode.CompletionItemKind.Function;
+    case 'variable':
+      return vscode.CompletionItemKind.Variable;
+    case 'module':
+      return vscode.CompletionItemKind.Module;
+    case 'file':
+      return vscode.CompletionItemKind.File;
+    case 'property':
+      return vscode.CompletionItemKind.Property;
+    case 'view':
+      return vscode.CompletionItemKind.Struct;
+  }
+}
+
+function toCompletionItem(
+  document: vscode.TextDocument,
+  candidate: SqlCompletionCandidate
+): vscode.CompletionItem {
+  const item = new vscode.CompletionItem(candidate.label, toVsCodeCompletionKind(candidate.kind));
+  item.detail = candidate.detail;
+  item.sortText = `${candidate.sortPrefix}_${candidate.label}`;
+  item.insertText = candidate.isSnippet
+    ? new vscode.SnippetString(candidate.insertText)
+    : candidate.insertText;
+  if (candidate.filterText) {
+    item.filterText = candidate.filterText;
+  }
+  if (candidate.documentation) {
+    item.documentation = new vscode.MarkdownString(candidate.documentation);
+  }
+  if (candidate.deprecated) {
+    item.tags = [vscode.CompletionItemTag.Deprecated];
+  }
+  if (candidate.replaceStart !== undefined && candidate.replaceEnd !== undefined) {
+    item.range = new vscode.Range(
+      document.positionAt(candidate.replaceStart),
+      document.positionAt(candidate.replaceEnd)
+    );
+  }
+  return item;
+}
+
+/**
+ * Registers zero-config Completion, Hover, and SignatureHelp providers for
+ * SAP HANA SQL, SQLScript, HDI DDL, Design-Time JSON config, and Classic KV artifacts.
+ */
+export function registerSqlIntelliSense(): vscode.Disposable[] {
+  const allSelector: vscode.DocumentSelector = ALL_INTELLISENSE_LANGUAGES.map((language) => ({
+    language,
+  }));
+  const signatureSelector: vscode.DocumentSelector = [...SQL_LANGUAGE_SET].map((language) => ({
+    language,
+  }));
+
+  const completionProvider: vscode.CompletionItemProvider = {
+    provideCompletionItems(document, position) {
+      if (!isSqlIntelliSenseEnabled()) return undefined;
+      const text = document.getText();
+      const offset = document.offsetAt(position);
+      const candidates = isDesignTimeConfigOrKvMode(document.languageId, text)
+        ? getArtifactCompletions(document.languageId, text, offset)
+        : SQL_LANGUAGE_SET.has(document.languageId)
+          ? getSqlCompletions(text, offset, readSqlOptions(document.languageId))
+          : [];
+      if (candidates.length === 0) return undefined;
+      return candidates.map((c) => toCompletionItem(document, c));
+    },
+  };
+
+  const hoverProvider: vscode.HoverProvider = {
+    provideHover(document, position) {
+      if (!isSqlIntelliSenseEnabled()) return undefined;
+      const text = document.getText();
+      const offset = document.offsetAt(position);
+      const hover = isDesignTimeConfigOrKvMode(document.languageId, text)
+        ? getArtifactHover(document.languageId, text, offset)
+        : SQL_LANGUAGE_SET.has(document.languageId)
+          ? getSqlHover(text, offset, readSqlOptions(document.languageId))
+          : null;
+      if (!hover) return undefined;
+      const range = new vscode.Range(
+        document.positionAt(hover.start),
+        document.positionAt(hover.end)
+      );
+      return new vscode.Hover(new vscode.MarkdownString(hover.markdown), range);
+    },
+  };
+
+  const signatureProvider: vscode.SignatureHelpProvider = {
+    provideSignatureHelp(document, position) {
+      if (!isSqlIntelliSenseEnabled()) return undefined;
+      const text = document.getText();
+      if (isDesignTimeConfigOrKvMode(document.languageId, text)) return undefined;
+      const offset = document.offsetAt(position);
+      const sigHelp = getSqlSignatureHelp(text, offset, readSqlOptions(document.languageId));
+      if (!sigHelp || sigHelp.signatures.length === 0) return undefined;
+
+      const help = new vscode.SignatureHelp();
+      help.activeSignature = sigHelp.activeSignature;
+      help.activeParameter = sigHelp.activeParameter;
+      help.signatures = sigHelp.signatures.map((s) => {
+        const info = new vscode.SignatureInformation(
+          s.label,
+          s.documentation ? new vscode.MarkdownString(s.documentation) : undefined
+        );
+        info.parameters = s.parameters.map(
+          (p) =>
+            new vscode.ParameterInformation(
+              p.label,
+              p.documentation ? new vscode.MarkdownString(p.documentation) : undefined
+            )
+        );
+        return info;
+      });
+      return help;
+    },
+  };
+
+  return [
+    vscode.languages.registerCompletionItemProvider(allSelector, completionProvider, '.', ':', '"', '=', "'"),
+    vscode.languages.registerHoverProvider(allSelector, hoverProvider),
+    vscode.languages.registerSignatureHelpProvider(signatureSelector, signatureProvider, '(', ','),
+    ...registerSqlScriptSymbolProviders(),
+  ];
+}
+
+/**
+ * Rename, Find All References, Go to Definition and Document Highlight for the local symbols of SQLScript
+ * bodies (`sql-intellisense.md` §8). The logic lives in `src/analyzer/sqlscript-rename.ts`; this only maps
+ * offsets to ranges.
+ */
+function registerSqlScriptSymbolProviders(): vscode.Disposable[] {
+  const selector: vscode.DocumentSelector = SQLSCRIPT_SYMBOL_LANGUAGES.map((language) => ({ language }));
+  const range = (document: vscode.TextDocument, start: number, end: number): vscode.Range =>
+    new vscode.Range(document.positionAt(start), document.positionAt(end));
+
+  const renameProvider: vscode.RenameProvider = {
+    prepareRename(document, position) {
+      if (!isSqlIntelliSenseEnabled()) return undefined;
+      const result = prepareSqlScriptRename(document.getText(), document.offsetAt(position));
+      if (!result) return undefined;
+      if ('error' in result) throw new Error(result.error);
+      return { range: range(document, result.start, result.end), placeholder: result.placeholder };
+    },
+    provideRenameEdits(document, position, newName) {
+      if (!isSqlIntelliSenseEnabled()) return undefined;
+      const result = renameSqlScriptSymbol(document.getText(), document.offsetAt(position), newName);
+      if (!result) return undefined;
+      if ('error' in result) throw new Error(result.error);
+      const edit = new vscode.WorkspaceEdit();
+      for (const e of result.edits) {
+        const r = range(document, e.start, e.end);
+        if (e.confirmation) edit.replace(document.uri, r, e.newText, { needsConfirmation: true, label: e.confirmation });
+        else edit.replace(document.uri, r, e.newText);
+      }
+      return edit;
+    },
+  };
+
+  const referenceProvider: vscode.ReferenceProvider = {
+    provideReferences(document, position, context) {
+      if (!isSqlIntelliSenseEnabled()) return undefined;
+      const refs = findSqlScriptReferences(document.getText(), document.offsetAt(position), context.includeDeclaration);
+      return refs.map((r) => new vscode.Location(document.uri, range(document, r.start, r.end)));
+    },
+  };
+
+  const definitionProvider: vscode.DefinitionProvider = {
+    provideDefinition(document, position) {
+      if (!isSqlIntelliSenseEnabled()) return undefined;
+      const def = findSqlScriptDefinition(document.getText(), document.offsetAt(position));
+      return def ? new vscode.Location(document.uri, range(document, def.start, def.end)) : undefined;
+    },
+  };
+
+  const highlightProvider: vscode.DocumentHighlightProvider = {
+    provideDocumentHighlights(document, position) {
+      if (!isSqlIntelliSenseEnabled()) return undefined;
+      return findSqlScriptHighlights(document.getText(), document.offsetAt(position)).map(
+        (h) =>
+          new vscode.DocumentHighlight(
+            range(document, h.start, h.end),
+            h.kind === 'write' ? vscode.DocumentHighlightKind.Write : vscode.DocumentHighlightKind.Read
+          )
+      );
+    },
+  };
+
+  return [
+    vscode.languages.registerRenameProvider(selector, renameProvider),
+    vscode.languages.registerReferenceProvider(selector, referenceProvider),
+    vscode.languages.registerDefinitionProvider(selector, definitionProvider),
+    vscode.languages.registerDocumentHighlightProvider(selector, highlightProvider),
+  ];
+}

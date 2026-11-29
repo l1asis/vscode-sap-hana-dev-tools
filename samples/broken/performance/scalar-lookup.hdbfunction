@@ -1,0 +1,11 @@
+FUNCTION "app.fleet::TRUCK_CAPACITY" (iv_truck_id INTEGER)
+RETURNS rv_capacity DECIMAL(9, 1)
+LANGUAGE SQLSCRIPT
+SQL SECURITY INVOKER
+READS SQL DATA
+AS
+BEGIN
+  -- HANA-PERF-019: SELECT inside a scalar function.
+  -- HANA-LINT-003: SELECT INTO without DEFAULT, IS_EMPTY check or 1299 handler.
+  SELECT capacity_t INTO rv_capacity FROM trucks WHERE truck_id = :iv_truck_id;
+END

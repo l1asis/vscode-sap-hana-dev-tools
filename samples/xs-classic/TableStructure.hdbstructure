@@ -1,0 +1,5 @@
+table.schemaName = "MYSCHEMA";
+table.primaryKey.pkcolumns = ["ORDER_ID"];
+table.columns = [
+    {name = "ORDER_ID"; sqlType = VARCHAR; nullable = false; length = 20; comment = "Order number from the shop";},
+    {name = "TOTAL"; sqlType = DECIMAL; nullable = true; scale = 2; precision = 17;}];

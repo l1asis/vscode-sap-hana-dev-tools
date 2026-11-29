@@ -1,0 +1,1 @@
+{ "demo.erp::GET_STOCK_LEVEL" : { "target" : { "remote" : "ERP_PRODUCTION" } } }

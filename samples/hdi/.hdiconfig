@@ -1,0 +1,16 @@
+{
+  "plugin_version": "4.0.0.0",
+  "file_suffixes": {
+    "tags": { "plugin_name": "com.sap.hana.di.tabledata.properties" },
+    "hdbview": { "plugin_name": "com.sap.hana.di.view" },
+    "hdbcollectionadjindex": { "plugin_name": "com.sap.hana.di.collection.adjacency_index" },
+    "properties": { "plugin_name": "com.sap.hana.di.tabledata.properties" },
+    "hdbsynonym": { "plugin_name": "com.sap.hana.di.synonym" },
+    "hdbfabricvirtualtable": {
+      "plugin_name": "com.sap.hana.di.sharedreplica",
+      "plugin_version": "4.0.0.0"
+    },
+    "hdbcollectionindex": { "plugin_name": "com.sap.hana.di.collection.index" },
+    "hdbcollection": { "plugin_name": "com.sap.hana.di.collection" }
+  }
+}

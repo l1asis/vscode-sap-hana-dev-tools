@@ -1,0 +1,38 @@
+# Packaging & Dependencies
+node_modules/
+.pnpm-store/
+
+# Build & Output
+out/
+dist/
+*.vsix
+*.tsbuildinfo
+*.tgz
+
+# Test & Coverage
+.nyc_output/
+coverage/
+*.lcov
+**/.test-fixtures/
+.vscode-test/
+
+# Logs & Env
+logs/
+*.log
+.env
+.env.*
+!.env.example
+
+# VS Code
+.vscode/*
+!.vscode/extensions.json
+!.vscode/launch.json
+!.vscode/settings.json
+!.vscode/tasks.json
+
+# OS
+.DS_Store
+Thumbs.db
+
+# TypeScript server plugin build (scripts/build-ts-plugin.js)
+ts-plugin/dist/

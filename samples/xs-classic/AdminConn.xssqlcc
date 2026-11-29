@@ -1,0 +1,4 @@
+{
+    "description" : "Technical user for the nightly clean-up job"
+    "role_for_auto_user" : "acme.com.roles::JobAdministrator"
+}

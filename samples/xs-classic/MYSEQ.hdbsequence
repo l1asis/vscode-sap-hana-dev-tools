@@ -1,0 +1,9 @@
+schema= "MYSCHEMA";
+start_with= 10;
+maxvalue= 999999;
+nomaxvalue= false;
+minvalue= 1;
+nominvalue= false;
+cycles= false;
+reset_by= "SELECT IFNULL(MAX(\"ORDER_NO\"), 0) + 1 FROM \"MYSCHEMA\".\"demo.sales.tables::ORDERS\"";
+depends_on= ["demo.sales.tables::ORDERS"];

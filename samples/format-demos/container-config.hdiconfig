@@ -1,0 +1,1 @@
+{"minimum_feature_version":"1000","plugin_version":"4.0.0.0","file_suffixes":{"hdbprocedure":{"plugin_name":"com.sap.hana.di.procedure"},"hdbview":{"plugin_version":"4.0.0.0","plugin_name":"com.sap.hana.di.view"},"hdbtable":{"plugin_name":"com.sap.hana.di.table"}}}

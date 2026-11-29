@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Calculation:scenario
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xmlns:Calculation="http://www.sap.com/ndb/BiModelCalculation.ecore"
+    schemaVersion="2.3"
+    id="CV_ORDER_STAR"
+    outputViewType="Aggregation"
+    dataCategory="CUBE"
+    applyPrivilegeType="SQL_ANALYTIC_PRIVILEGE"
+    defaultClient="$$client$$">
+  <descriptions defaultDescription="Order lines per shop, star join over a shop dimension"/>
+  <dataSources>
+    <DataSource id="ORDER_LINES" type="DATA_BASE_TABLE">
+      <columnObject schemaName="SHOP_DATA" columnObjectName="ORDER_LINES"/>
+    </DataSource>
+    <DataSource id="RETURN_LINES" type="DATA_BASE_TABLE">
+      <columnObject schemaName="SHOP_DATA" columnObjectName="RETURN_LINES"/>
+    </DataSource>
+    <DataSource id="CV_SHOP" type="CALCULATION_VIEW">
+      <resourceUri>/app.shop.models/calculationviews/CV_SHOP</resourceUri>
+    </DataSource>
+  </dataSources>
+  <calculationViews>
+    <calculationView xsi:type="Calculation:JoinView" id="jn_lines" joinType="leftOuter" cardinality="CN_N">
+      <viewAttributes>
+        <viewAttribute id="LINE_ID"/>
+        <viewAttribute id="SHOP_ID"/>
+        <viewAttribute id="NET_PRICE"/>
+        <viewAttribute id="RETURNED_QTY"/>
+      </viewAttributes>
+      <input node="#ORDER_LINES">
+        <mapping xsi:type="Calculation:AttributeMapping" target="LINE_ID" source="LINE_ID"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="SHOP_ID" source="SHOP_ID"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="NET_PRICE" source="NET_PRICE"/>
+      </input>
+      <input node="#RETURN_LINES">
+        <mapping xsi:type="Calculation:AttributeMapping" target="RETURNED_QTY" source="QTY"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="LINE_ID" source="LINE_ID"/>
+      </input>
+      <joinAttribute name="LINE_ID"/>
+    </calculationView>
+    <calculationView xsi:type="Calculation:StarJoinView" id="star_shop">
+      <viewAttributes>
+        <viewAttribute id="SHOP_ID"/>
+        <viewAttribute id="NET_PRICE" aggregationType="sum"/>
+      </viewAttributes>
+      <input node="#jn_lines">
+        <mapping xsi:type="Calculation:AttributeMapping" target="SHOP_ID" source="SHOP_ID"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="NET_PRICE" source="NET_PRICE"/>
+      </input>
+      <input node="#CV_SHOP">
+        <mapping xsi:type="Calculation:AttributeMapping" target="SHOP_ID" source="SHOP_ID"/>
+      </input>
+    </calculationView>
+  </calculationViews>
+  <logicalModel id="star_shop">
+    <attributes>
+      <attribute id="SHOP_ID">
+        <keyMapping columnObjectName="star_shop" columnName="SHOP_ID"/>
+      </attribute>
+    </attributes>
+    <baseMeasures>
+      <measure id="NET_PRICE" aggregationType="sum">
+        <measureMapping columnObjectName="star_shop" columnName="NET_PRICE"/>
+      </measure>
+    </baseMeasures>
+  </logicalModel>
+</Calculation:scenario>

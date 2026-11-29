@@ -1,0 +1,1003 @@
+# SAP HANA SQLScript Performance & Lint Diagnostics Specification
+
+> **Status:** Authoritative Specification (Phase 3)
+> **Rule Namespaces:** `HANA-PERF-001` – `HANA-PERF-020` (SQL and SQLScript), `HANA-PERF-101` – `HANA-PERF-108` (calculation views), `HANA-LINT-001` – `HANA-LINT-009` (`HANA-LINT-010`, XSJS `$.import`: `xsjs-language-service.md` §8.3)
+> **Platforms:** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+>
+> **Sources:**
+> - SAP HANA SQLScript Reference for SAP HANA Platform, "Imperative SQLScript Logic" … "Recursive SQLScript Logic"
+> - SAP HANA SQLScript Reference for SAP HANA Platform, "Calculation Engine Plan Operators" … "TRACE"
+> - SAP HANA SQLScript Reference for SAP HANA Platform, "Supportability" … "Matchers for End-User Tests"
+> - SAP HANA SQLScript Reference for SAP HANA Platform, "Best Practices for Using SQLScript" … "Avoid Using Dynamic SQL"
+> - SAP HANA Performance Guide for Developers, "Schema Design" … "Additional Recommendations" (2.0 SPS 08, §3)
+> - SAP HANA Performance Guide for Developers, "SQL Tuning Guidelines" … "Using ALTER SYSTEM to Pin Hints to Problematic Queries" (§5.5, §5.6)
+> - SAP HANA Performance Guide for Developers, "SQLScript Performance Guidelines" … "Avoiding the No Data Found Exception" (§6.4)
+> - SAP HANA Performance Guide for Developers, "Optimization Features in Calculation Views" … "Avoid Long Build Times for Calculation Views" (chapter 7)
+> - SAP HANA Cloud, SAP HANA Database Performance Guide for Developers, "Schema Design" … "Avoiding Long Build Times for Calculation Views" (QRC 3/2026)
+> - SAP HANA XS Advanced Migration Guide, "Migrating XS Advanced Applications with the SAP HANA Application Migration Assistant" … "Migrate an XS Advanced Application to SAP CAP and SAP HANA Cloud with the SAP HANA Application Migration Assistant"
+> - `SAP-samples/hana-cloud-learning` @ `5777313d3045` and `SAP-samples/hana-shine-xsa` @ `0cfd539e629e`: calculation view XML attribute names (§6.1)
+> - Tier 4 pages (supporting evidence only): the SQL standard's ordering rule and error 309 reports (`HANA-PERF-020`, `HANA-LINT-009`, `syntax-rules.md` `HANA-SYN-044`)
+
+---
+
+## 1. Rule Index
+
+| Rule ID | Severity | Official SAP Rule ID | Platforms | Target Extensions | QuickFix | Summary |
+| :--- | :--- | :--- | :--- | :--- | :---: | :--- |
+| `HANA-PERF-001` | `Warning` | `USE_OF_CE_FUNCTIONS` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary` | Yes | Deprecated `CE_*` calculation engine plan operators instead of standard SQL. |
+| `HANA-PERF-002` | `Warning` | `USE_OF_CE_FUNCTIONS` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction` | Yes | Mixing `CE_*` operators and plain SQL queries in the same procedure/block. |
+| `HANA-PERF-003` | `Warning` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary` | No | Imperative cursor iteration (`FOR ... AS <cursor>` / `OPEN` / `FETCH`) instead of set-based SQL. |
+| `HANA-PERF-004` | `Warning` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdbview` | No | `SELECT *` inside stored logic disables column-store projection pushdown and risks schema drift. |
+| `HANA-PERF-005` | `Warning` | `DML_STATEMENTS_IN_LOOPS` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdblibrary` | No | DML (`INSERT`/`UPDATE`/`UPSERT`/`DELETE`/`MERGE`) inside `FOR` or `WHILE` loop. |
+| `HANA-PERF-006` | `Information` | `USE_OF_DYNAMIC_SQL` / `USE_OF_DDL_STATEMENT` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary` | No | Dynamic SQL or DDL statement disables static plan compilation and parallel optimization. |
+| `HANA-PERF-007` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction` | Yes | Inefficient `SELECT COUNT(*)` / `CARDINALITY(:tab)` / `CARDINALITY(ARRAY_AGG(:tab.col))` or debug `TRACE(:tab)` in production logic. |
+| `HANA-PERF-008` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files (§3) | No | `NOT IN (<subquery>)` instead of `NOT EXISTS`. |
+| `HANA-PERF-009` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files | No | `EXISTS` / `IN (<subquery>)` predicate connected to another predicate by `OR`. |
+| `HANA-PERF-010` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files | Yes | `UNION` (duplicate elimination) where `UNION ALL` may do. |
+| `HANA-PERF-011` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files | No | Non-equality join predicate or `OR` between join predicates in an outer join `ON`. |
+| `HANA-PERF-012` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files | No | Calculated join predicate, or a filter side computed from columns of several tables. |
+| `HANA-PERF-013` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files | No | Type conversion applied to the column side of a predicate instead of the value. |
+| `HANA-PERF-014` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files | Yes | `CREATE TABLE` without `COLUMN` or `ROW`. |
+| `HANA-PERF-015` | `Warning` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary` | Yes | Table variable accumulated with `UNION` inside a loop. |
+| `HANA-PERF-016` | `Information` | — | `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary` | No | `ARRAY_AGG(:tab.col)` to reach single cells of a table variable. |
+| `HANA-PERF-017` | `Warning` | — | `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdblibrary` | No | Busy waiting: `WHILE` condition polls the clock. |
+| `HANA-PERF-018` | `Hint` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary` | No | `CALL` with two or more positional arguments inside a body. |
+| `HANA-PERF-019` | `Information` | `USE_OF_SELECT_IN_SCALAR_UDF` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbfunction`, `.hdbscalarfunction` | No | `SELECT` inside a scalar user-defined function. |
+| `HANA-PERF-020` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files, `.hdbdd`, `.hdbcds` | Yes | `ORDER BY` whose order SAP HANA does not keep: in a subquery, a view, `INSERT ... SELECT`, or a table variable that only later queries read. |
+| `HANA-PERF-101` | `Information` | `checkJoinCardinalityInfo` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.calculationview`, `.hdbcalculationview` | No | Join or star join without a cardinality. |
+| `HANA-PERF-102` | `Hint` | `checkOptimizeJoinColumns` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.calculationview`, `.hdbcalculationview` | Yes | Prunable join (outer or referential, `..1` cardinality) without _Optimize Join Columns_. |
+| `HANA-PERF-103` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.calculationview`, `.hdbcalculationview` | No | Calculated attribute or measure used as a join attribute. |
+| `HANA-PERF-104` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.calculationview`, `.hdbcalculationview` | No | Calculated attribute or measure used in a node filter. |
+| `HANA-PERF-105` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.calculationview`, `.hdbcalculationview` | No | Node filter converts a column with a conversion function. |
+| `HANA-PERF-106` | `Information` | `checkFilterPushdownOnRankNode` | `[XSA]` `[HDI]` `[CLOUD]` | `.hdbcalculationview` | No | Rank node below a filter without _Allow Filter Push Down_. |
+| `HANA-PERF-107` | `Information` | — | `[XSA]` `[HDI]` `[CLOUD]` | `.hdbcalculationview` | No | Node with several consumers below a filter without _Ignore Multiple Outputs for Filter_. |
+| `HANA-PERF-108` | `Information` | `checkExpressions` | `[XSA]` `[HDI]` `[CLOUD]` | `.hdbcalculationview` | No | Calculated column written in the column engine expression language. |
+| `HANA-LINT-001` | `Warning` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdblibrary` | Yes | Empty or non-rethrowing `DECLARE EXIT HANDLER FOR SQLEXCEPTION` silently swallows database errors. |
+| `HANA-LINT-002` | `Information` | `ROW_COUNT_AFTER_SELECT` / `ROW_COUNT_AFTER_DYNAMIC_SQL` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure` | No | Unhandled DML error path (`DECLARE EXIT HANDLER` missing) or unreliable `::ROWCOUNT` usage. |
+| `HANA-LINT-003` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary` | Yes | `SELECT ... INTO <scalar>` that can raise _no data found_ (error 1299). |
+| `HANA-LINT-004` | `Warning` | `USE_OF_UNASSIGNED_SCALAR_VARIABLE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary` | Yes | Declared scalar variable read but never assigned. |
+| `HANA-LINT-005` | `Hint` | `UNNECESSARY_VARIABLE` (subset) | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary` | Yes | Declared variable never referenced. |
+| `HANA-LINT-006` | `Hint` | `UNNECESSARY_VARIABLE` (subset) | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary` | No | `IN` / `INOUT` parameter never referenced in the body. |
+| `HANA-LINT-007` | `Warning` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdblibrary` | No | `OUT` parameter never assigned in the body. |
+| `HANA-LINT-008` | `Information` / `Warning` / `Hint` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdbtrigger`, `.hdblibrary` | Yes | Variable read without `:`: in SQL a bare name may read a column, after `FROM` a table (`hanasql.analyze.variableColon`). |
+| `HANA-LINT-009` | `Warning` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files | Yes | Code that depends on an order SAP HANA does not keep: a sorted table function result, or `TOP`, `LIMIT`, `STRING_AGG`, `ROW_NUMBER` over a sorted source without an `ORDER BY` of their own. |
+
+**Target extensions.** "SQL and SQLScript files" are the languages `analyzeSqlScript` runs on: `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdbtablefunction`, `.hdbscalarfunction`, `.hdblibrary`, `.hdbtrigger`, DDL-style `.hdbview`, and the embedded SQL of a Classic `.hdbview` / `.hdbsequence` `[XSC]`. `HANA-PERF-020` also checks the views of CDS sources (`.hdbdd` `[XSC]`, `.hdbcds` `[XSA]` `[HDI]`).
+
+**Diagnostic code.** A diagnostic carries its rule ID as its code, followed by its SAP Code Analyzer ID in parentheses when it has one (`HANA-LINT-005 (SAP.UNNECESSARY_VARIABLE.CONSISTENCY)`). VS Code prints the code after the message, so a message never names the SAP ID itself. The SAP ID always ends in the rule's category from the table in §5.
+
+**Settings.** Every rule of this spec runs only when `hanasql.analyze.performance` is on (`AnalyzerOptions.performance`). The calculation view rules (§6) also need `hanasql.analyze.calculationView`.
+
+---
+
+## 2. Suppression Pragma Compatibility
+
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "SQLScript Code Analyzer", "SQLScript Pragmas"
+
+Diagnostics honor SAP SQLScript Code Analyzer suppression comments and custom extension suppressions:
+
+```sql
+-- SAP native syntax:
+-- @AnalyzerSuppress('SAP.<RULE_NAME>.<CATEGORY>')
+/* @AnalyzerSuppress('SAP.USE_OF_CE_FUNCTIONS.PERFORMANCE') */
+
+-- Extension pragma:
+-- hanasql-analyze-disable HANA-PERF-004
+```
+
+Suppressions placed directly above a statement (consecutive comment lines) or at procedure header level silence matching rules. `SAP.USE_OF_SELECT_IN_SCALAR_UDF`, `SAP.USE_OF_UNASSIGNED_SCALAR_VARIABLE` and `SAP.UNNECESSARY_VARIABLE` silence `HANA-PERF-019`, `HANA-LINT-004` and `HANA-LINT-005` / `HANA-LINT-006`. A parameter takes its pragma on its own line (`@AnalyzerSuppress(...) IN iv_x INT,`) or on the line above it. A calculation view takes the extension pragma in an XML comment (`<!-- hanasql-analyze-disable HANA-PERF-101 -->`).
+
+---
+
+## 3. Performance Rules (`HANA-PERF-001` – `HANA-PERF-020`)
+
+### `HANA-PERF-001` Legacy Calculation Engine (`CE_*`) Plan Operators
+- **Severity:** `Warning` (`Error` when `[CLOUD]` compatibility mode is active, as `CE_*` functions are removed in SAP HANA Cloud SQLScript)
+- **SAP Code Analyzer ID:** `SAP.USE_OF_CE_FUNCTIONS.PERFORMANCE`
+- **Target Extensions:** `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary`
+- **AST / Lexical Trigger:**
+  Invocation of any Calculation Engine plan operator:
+  `CE_COLUMN_TABLE`, `CE_JOIN_VIEW`, `CE_OLAP_VIEW`, `CE_CALC_VIEW`, `CE_JOIN`, `CE_LEFT_OUTER_JOIN`, `CE_RIGHT_OUTER_JOIN`, `CE_PROJECTION`, `CE_CALC`, `CE_AGGREGATION`, `CE_UNION_ALL`, `CE_VERTICAL_UNION`, `CE_CONVERSION`.
+- **Diagnostic Message:** `Calculation Engine operator '<CE_FUNC>' prevents SQL Optimizer / L-native optimizations and is removed in SAP HANA Cloud. Rewrite using standard SQL.`
+- **Auto-Fix / QuickFix Translation Matrix:**
+
+| CE Operator | AST Signature | Standard SQL Conversion |
+| :--- | :--- | :--- |
+| `CE_COLUMN_TABLE` | `<out> = CE_COLUMN_TABLE(<table> [, [<cols>]])` | `<out> = SELECT <cols \| *> FROM <table>;` |
+| `CE_JOIN_VIEW` | `<out> = CE_JOIN_VIEW(<view> [, [<cols>]])` | `<out> = SELECT <cols \| *> FROM <view>;` |
+| `CE_CALC_VIEW` | `<out> = CE_CALC_VIEW(<view> [, [<cols>]])` | `<out> = SELECT <cols \| *> FROM <view>;` |
+| `CE_OLAP_VIEW` | `<out> = CE_OLAP_VIEW(<view>, [<dims_and_aggs>])` | `<out> = SELECT <dims_and_aggs> FROM <view> [GROUP BY <non_agg_cols>];` |
+| `CE_PROJECTION` | `<out> = CE_PROJECTION(:<var>, [<proj_list>], ['<filter>'])` | `<out> = SELECT <mapped_proj_list> FROM :<var> [WHERE <unescaped_filter>];` |
+| `CE_JOIN` | `<out> = CE_JOIN(:<l>, :<r>, [<join_cols>] [, [<proj_list>]])` | `<out> = SELECT <cols \| *> FROM :<l> AS L INNER JOIN :<r> AS R ON <L.k = R.k ...>;` |
+| `CE_LEFT_OUTER_JOIN` | `<out> = CE_LEFT_OUTER_JOIN(:<l>, :<r>, [<join_cols>] [, [<proj_list>]])` | `<out> = SELECT <cols \| *> FROM :<l> AS L LEFT OUTER JOIN :<r> AS R ON <L.k = R.k ...>;` |
+| `CE_RIGHT_OUTER_JOIN` | `<out> = CE_RIGHT_OUTER_JOIN(:<l>, :<r>, [<join_cols>] [, [<proj_list>]])` | `<out> = SELECT <cols \| *> FROM :<l> AS L RIGHT OUTER JOIN :<r> AS R ON <L.k = R.k ...>;` |
+| `CE_AGGREGATION` | `<out> = CE_AGGREGATION(:<var>, [<aggs>] [, [<groups>]])` | `<out> = SELECT <groups>, <aggs> FROM :<var> [GROUP BY <groups>];` |
+| `CE_UNION_ALL` | `<out> = CE_UNION_ALL(:<v1>, :<v2>)` | `<out> = SELECT * FROM :<v1> UNION ALL SELECT * FROM :<v2>;` |
+
+  *(Notes: In projection lists, `"COL" AS "ALIAS"` or `CE_CALC('<expr>', <type>) AS "ALIAS"` removes enclosing quotes on the `CE_CALC` formula string, converts `'<expr>' AS <col>` to `<expr> AS <col>`, unescapes doubled `''` in `CE_PROJECTION` filter strings into SQL `'...'` literals, and replaces `"COL"` in bracket lists with valid SQL column expressions. `CE_VERTICAL_UNION` and `CE_CONVERSION` have no 1:1 pure-SQL counterpart and emit a diagnostic without QuickFix.)*
+- **Before:**
+  ```sql
+  lt_active = CE_COLUMN_TABLE("USERS", ["ID", "NAME", "STATUS"]);
+  lt_out = CE_PROJECTION(:lt_active, ["ID", "NAME"], '"STATUS" = ''A''');
+  ```
+- **After:**
+  ```sql
+  lt_active = SELECT "ID", "NAME", "STATUS" FROM "USERS";
+  lt_out = SELECT "ID", "NAME" FROM :lt_active WHERE "STATUS" = 'A';
+  ```
+
+---
+
+### `HANA-PERF-002` Mixing `CE_*` Functions with Plain SQL
+- **Severity:** `Warning`
+- **Target Extensions:** `.sql`, `.hdbprocedure`, `.hdbfunction`
+- **AST / Lexical Trigger:**
+  - A single `CREATE PROCEDURE` / `CREATE FUNCTION` / `DO BEGIN ... END` block contains **both** at least one `CE_*` call AND at least one plain SQL query (`SELECT`, `INSERT`, `UPDATE`, `UPSERT`, `DELETE`, `MERGE INTO`) on table variables or catalog objects.
+- **Diagnostic Message:** `Procedure mixes Calculation Engine (CE_*) operators with standard SQL. This forces intermediate materialization across engines and blocks query inlining.`
+- **Auto-Fix / QuickFix:** Triggers `HANA-PERF-001` QuickFixes to convert `CE_*` statements in the block to plain SQL (plus batch QuickFix `"Convert all supported CE_* operators in block to SQL"`).
+
+---
+
+### `HANA-PERF-003` Imperative Cursor Loops Over Result Sets
+- **Severity:** `Warning`
+- **Target Extensions:** `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary`
+- **AST / Lexical Trigger:**
+  - `DECLARE CURSOR <name> [ ( ... ) ] FOR <select_stmt>` (or `CURSOR <name> ... FOR` between `AS` and `BEGIN`) followed by `FOR <row> AS <name> DO ... END FOR;` OR `OPEN <name>; ... FETCH <name> INTO ...`.
+- **Diagnostic Message:** `Cursor iteration processes rows sequentially on the SQLScript engine instead of using parallel set-based SQL operators.`
+- **Auto-Fix / QuickFix:** None (semantic aggregation/update/insert rewrites depend on control flow; diagnostic message provides canonical set-based pattern hint).
+
+---
+
+### `HANA-PERF-004` `SELECT *` Inside Procedures, Functions, and Views
+- **Severity:** `Warning`
+- **Target Extensions:** `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdbview`
+- **AST / Lexical Trigger:**
+  - `SELECT` projection list contains `*` or `<alias>.*` at top level of a `SELECT` statement outside `COUNT(*)`, scalar `EXISTS (SELECT * ...)`, or generated `CE_UNION_ALL` / internal subqueries where `SELECT *` is exempted when matching `EXISTS`.
+- **Diagnostic Message:** `Avoid 'SELECT *' in stored procedures and views. Enumerate explicit columns to reduce column-store materialization and prevent schema-evolution breaks.`
+- **Auto-Fix / QuickFix:** None (catalog column schema unavailable in offline analyzer).
+
+---
+
+### `HANA-PERF-005` DML Statements Inside Loops
+- **Severity:** `Warning`
+- **SAP Code Analyzer ID:** `SAP.DML_STATEMENTS_IN_LOOPS.PERFORMANCE`
+- **Target Extensions:** `.sql`, `.hdbprocedure`, `.hdblibrary`
+- **AST / Lexical Trigger:**
+  - Any `INSERT`, `UPDATE`, `UPSERT`, `DELETE`, or `MERGE INTO` statement nested inside `FOR ... DO ... END FOR` or `WHILE ... DO ... END WHILE`.
+- **Diagnostic Message:** `DML statement inside loop incurs per-iteration runtime stack transitions. Rewrite as bulk set-based DML.`
+- **Auto-Fix / QuickFix:** None.
+
+---
+
+### `HANA-PERF-006` Optimization-Blocking Statements (`USE_OF_DYNAMIC_SQL`, `USE_OF_DDL_STATEMENT`, `USE_OF_WITH_HINT_CLAUSE`)
+- **Severity:** `Information`
+- **SAP Code Analyzer ID:** `SAP.USE_OF_DYNAMIC_SQL.PERFORMANCE`, `SAP.USE_OF_DDL_STATEMENT.INFORMATION`, `SAP.USE_OF_WITH_HINT_CLAUSE.INFORMATION`; `SAP.COMMIT_OR_ROLLBACK_IN_DYNAMIC_SQL.STYLE` when the dynamic SQL string is a `COMMIT` or `ROLLBACK`
+- **Target Extensions:** `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary`
+- **AST / Lexical Trigger:**
+  - Presence of DDL statements (`CREATE`, `ALTER`, `DROP`, `TRUNCATE`) inside a stored procedure body (forces sequential execution & invalidates plan caches), OR `WITH HINT(...)` clauses (blocks automatic query optimization). *(Note: `EXEC`/`EXECUTE IMMEDIATE` already emits `HANA-SEC-001`/`002` when dynamic/unparameterized, or `Information` plan-cache note when parameterized.)*
+- **Diagnostic Message:**
+  - DDL in procedure: `DDL inside SQLScript procedure blocks parallel statement scheduling and plan caching.`
+  - Dynamic SQL: `Dynamic SQL prevents static dependency analysis and statement inlining.`
+- The hints a `WITH HINT` clause can carry, and what each changes in the plan, are listed in §7.
+
+---
+
+### `HANA-PERF-007` Suboptimal Table Variable Checks & Leftover `TRACE()`
+
+> Source: SAP HANA Performance Guide for Developers, "Checking Whether a Table or Table Variable is Empty Using IS_EMPTY()", "Determining the Size of a Table or Table Variable Using RECORD_COUNT()"
+
+- **Severity:** `Information`
+- **Target Extensions:** `.sql`, `.hdbprocedure`, `.hdbfunction`
+- **AST / Lexical Trigger:**
+  1. `SELECT COUNT(*) INTO <var> FROM :<tabvar>;` or `<var> = CARDINALITY(:<tabvar>);` -> recommend `RECORD_COUNT(:<tabvar>)` / `IS_EMPTY(:<tabvar>)`. `CARDINALITY(:<v>)` is not reported when the document declares `<v>` as an `ARRAY`: `CARDINALITY` is the size function of arrays.
+  2. `CARDINALITY(ARRAY_AGG(:<tabvar>.<col>))`: the guide ranks it between `COUNT(*)` (a query) and `RECORD_COUNT` (no copy), because it first copies a column into an array.
+  3. `<out> = TRACE(:<tabvar>);` -> temporary trace operator has significant runtime overhead (`011_9_Calculation_Engine_Plan_Operators.md:1200`).
+- **Diagnostic Message:**
+  - `COUNT(*)`/`CARDINALITY(:var)`: `Prefer IS_EMPTY(:var) for emptiness checks or RECORD_COUNT(:var) for row counts over COUNT(*)/CARDINALITY(:var).`
+  - `TRACE(:var)`: `Remove debug TRACE() operator before production deployment (materializes rows to a temporary trace table).`
+- **Auto-Fix / QuickFix:**
+  - `CARDINALITY(:tab)` -> `RECORD_COUNT(:tab)`
+  - `CARDINALITY(ARRAY_AGG(:tab.col))` -> `RECORD_COUNT(:tab)`
+  - `lt_out = TRACE(:lt_in);` -> `lt_out = SELECT * FROM :lt_in;` or remove trace assignment.
+
+---
+
+### `HANA-PERF-008` `NOT IN` with a Subquery
+
+> Source: SAP HANA Performance Guide for Developers, "NOT IN Predicates"
+> Source: SAP HANA Cloud, SAP HANA Database Performance Guide for Developers, "NOT IN Predicates"
+
+- **Severity:** `Information`
+- **Platform Scope:** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+- **AST / Lexical Trigger:** the words `NOT IN` followed by `(` and `SELECT` (more `(` may come between).
+- **Diagnostic Span & Message:** `NOT` … `IN`. `NOT IN with a subquery costs more than NOT EXISTS. Use NOT EXISTS with a correlated condition when the compared columns cannot be NULL.`
+- **QuickFix:** none. The two forms differ when the subquery returns `NULL`: the optimizer itself rewrites only when every compared column is declared `NOT NULL`.
+  - **Before:**
+
+    ```sql
+    SELECT o.order_no FROM orders o WHERE o.cust_id NOT IN (SELECT b.cust_id FROM blocked b);
+    ```
+
+  - **After:**
+
+    ```sql
+    SELECT o.order_no FROM orders o WHERE NOT EXISTS (SELECT 1 FROM blocked b WHERE b.cust_id = o.cust_id);
+    ```
+
+---
+
+### `HANA-PERF-009` Disjunctive `EXISTS` / `IN` Subquery Predicates
+
+> Source: SAP HANA Performance Guide for Developers, "Disjunctive EXISTS and IN Predicates"
+> Source: SAP HANA Cloud, SAP HANA Database Performance Guide for Developers, "Disjunctive EXISTS and IN Predicates"
+
+- **Severity:** `Information`
+- **AST / Lexical Trigger:** a `[NOT] EXISTS (` predicate, or an `<operand> [NOT] IN ( SELECT` predicate, where the token right before the predicate (before `NOT`, and before the left operand of `IN`) or right after its closing `)` is `OR`. The left operand is a column reference (`a`, `t.a`, `"T"."A"`) or a parenthesized tuple.
+- **Rationale:** the engine maps such a predicate to a left outer join, which costs more than the inner join used for a conjunctive `EXISTS`.
+- **Diagnostic Span & Message:** the `EXISTS` / `IN` keyword (with a leading `NOT`). `EXISTS or IN subquery combined with OR runs as a left outer join. Merge the alternatives into one subquery, or combine their branches with UNION ALL inside it.`
+- **QuickFix:** none.
+  - **Before:**
+
+    ```sql
+    SELECT p.id FROM parts p
+     WHERE EXISTS (SELECT 1 FROM stock s WHERE s.part_id = p.id AND s.site = 'N')
+        OR EXISTS (SELECT 1 FROM stock s WHERE s.part_id = p.id AND s.site = 'S');
+    ```
+
+  - **After:**
+
+    ```sql
+    SELECT p.id FROM parts p
+     WHERE EXISTS (SELECT 1 FROM stock s WHERE s.part_id = p.id AND s.site IN ('N', 'S'));
+    ```
+
+---
+
+### `HANA-PERF-010` `UNION` Instead of `UNION ALL`
+
+> Source: SAP HANA Performance Guide for Developers, "Avoiding Set Operations"
+> Source: SAP HANA Cloud, SAP HANA Database Performance Guide for Developers, "Avoiding Set Operations"
+
+- **Severity:** `Information`
+- **AST / Lexical Trigger:** the word `UNION` not followed by `ALL` or `DISTINCT`. A statement reported by `HANA-PERF-015` is not reported again.
+- **Rationale:** the column engine supports none of the set operators natively; `UNION` also compares the rows to drop duplicates. The guide shows join rewrites for `UNION`, `INTERSECT` and `EXCEPT` that hold only without `NULL`s. Only `UNION` has a local rewrite, so `INTERSECT`, `EXCEPT` and `MINUS` are not reported.
+- **Diagnostic Span & Message:** `UNION`. `UNION removes duplicate rows with an extra set comparison. Use UNION ALL when duplicates are acceptable or cannot occur.`
+- **QuickFix:** `Replace UNION with UNION ALL (keeps duplicate rows)`: inserts ` ALL` after `UNION`. Not preferred: it changes the result when duplicates exist.
+
+---
+
+### `HANA-PERF-011` Non-Equijoin or `OR` Predicate in an Outer Join
+
+> Source: SAP HANA Performance Guide for Developers, "Non-Equijoin Predicates in Outer Joins"
+> Source: SAP HANA Cloud, SAP HANA Database Performance Guide for Developers, "Non-Equijoin Predicates in Outer Joins"
+
+- **Severity:** `Information`
+- **AST / Lexical Trigger:** the `ON` condition of a `LEFT` / `RIGHT` / `FULL [OUTER] JOIN` is split at `AND` / `OR` (through parentheses; the `AND` of `BETWEEN` stays in its predicate). A _join predicate_ is a comparison whose two sides both contain a column reference (a word or quoted identifier not followed by `(`, not a reserved operand such as `NULL` or `CURRENT_DATE`). Reported when:
+  - a join predicate compares with `<`, `>`, `<=`, `>=`, `<>`, `!=`, `BETWEEN` or `LIKE`; or
+  - an `OR` has a join predicate among its operands.
+  
+  Filter predicates on one input (`b.flag = 'X'`) are ignored. An `=` join predicate joined by `AND` to a non-equijoin predicate is still reported: the engine treats the whole condition as non-equijoin.
+- **Rationale:** the column engine executes only equality outer joins. Otherwise both inputs are materialized and the row engine joins them (nested loop or range join).
+- **Diagnostic Span & Message:** the offending predicate (or the `OR`). `Outer join condition uses a non-equality comparison or OR between join predicates. Both inputs are materialized and the row engine runs the join; rewrite to equality predicates if possible.`
+- **QuickFix:** none.
+  - **Before:**
+
+    ```sql
+    SELECT r.slot, COUNT(e.id) FROM rate_bands r
+      LEFT OUTER JOIN events e ON e.weight >= r.low_kg AND e.weight < r.high_kg
+     GROUP BY r.slot;
+    ```
+
+  - **After:** (with a band column precomputed on `events`)
+
+    ```sql
+    SELECT r.slot, COUNT(e.id) FROM rate_bands r
+      LEFT OUTER JOIN events e ON e.band_no = r.band_no
+     GROUP BY r.slot;
+    ```
+
+---
+
+### `HANA-PERF-012` Calculated Join Predicate or Multi-Table Filter Expression
+
+> Source: SAP HANA Performance Guide for Developers, "Calculated Column Predicates", "Rearranging Join Predicates"
+> Source: SAP HANA Cloud, SAP HANA Database Performance Guide for Developers, "Calculated Column Predicates", "Rearranging Join Predicates"
+
+- **Severity:** `Information`
+- **AST / Lexical Trigger:**
+  1. _Join:_ in the `ON` condition of any join, an `=` join predicate (§`HANA-PERF-011` definition) with a side that is calculated: it contains a function call (`<word>(`), an arithmetic or concatenation operator (`+`, `-`, `*`, `/`, `||`), or a parameter (`?`, `:<var>`) together with an operator. A conversion of one column (`TO_DATE(a.d) = b.d`) counts as calculated.
+  2. _Filter:_ in a `WHERE` / `HAVING` condition, a comparison side that has an operator or a function call and references columns with two or more different qualifiers (`a.x - b.y = 1`). Unqualified column names are not attributed to a table and do not count.
+- **Rationale:** the column engine evaluates most calculations itself, but not calculations that involve several tables or parameters. It then materializes the inputs. A multi-table expression on one side of a filter leaves a post-join filter above a cross product. Moving terms across the comparison (`a.x = b.y + 1`), or a generated column, avoids this. The SQL optimizer does not move the terms itself because of overflow risks.
+- **Diagnostic Span & Message:** the predicate.
+  - Join: `Join predicate computes a value from columns. Intermediate results are materialized; compare plain columns, for example through a generated column.`
+  - Filter: `Filter expression combines columns of several tables on one side of the comparison, which leaves a filter above a cross product. Move terms to the other side so that each side refers to one table.`
+- **QuickFix:** none. Hints `CS_EXPR_JOIN` / `NO_CS_EXPR_JOIN` choose whether the column engine computes the expression (§7.2).
+  - **Before:**
+
+    ```sql
+    SELECT s.id FROM shipments s JOIN calendar c ON ADD_DAYS(s.sent_on, 2) = c.day;
+    SELECT * FROM batches a, batches b WHERE a.seq + 1 - b.seq = 0;
+    ```
+
+  - **After:**
+
+    ```sql
+    SELECT s.id FROM shipments s JOIN calendar c ON s.due_on = c.day; -- due_on: generated column
+    SELECT * FROM batches a, batches b WHERE b.seq = a.seq + 1;
+    ```
+
+---
+
+### `HANA-PERF-013` Conversion Applied to the Column Side of a Predicate
+
+> Source: SAP HANA Performance Guide for Developers, "Avoiding Implicit Type Casting in Queries", "Additional Recommendations" § Type Columns Precisely
+> Source: SAP HANA Cloud, SAP HANA Database Performance Guide for Developers, "Avoiding Implicit Type Casting in Queries"
+
+- **Severity:** `Information`
+- **AST / Lexical Trigger:** in a `WHERE`, `ON` or `HAVING` condition, a comparison (`=`, `<>`, `!=`, `<`, `>`, `<=`, `>=`, `LIKE`, `BETWEEN`, `IN (<list>)`) where one side is exactly `CAST(<column> AS <type>)` or `<fn>(<column> [, <args>])` with `<fn>` a function of `builtin-functions.json` category `conversion` (generated set `CONVERSION_FUNCTIONS`), and the other side references no column (a literal, `?`, `:<var>`, a reserved operand, or a function of those).
+- **Rationale:** a conversion of the column runs for every row and blocks index and dictionary use. Converting the single compared value is cheap. When neither is possible, compare a generated column of the needed type. The implicit conversion the guide also describes (a string column against a `DATE`) needs column types and is not checked offline.
+- **Diagnostic Span & Message:** the conversion call. `Conversion '<FN>' is applied to column '<column>' for every row. Convert the compared value to the column's type instead.`
+- **QuickFix:** none (the value's target type and format depend on the column).
+  - **Before:**
+
+    ```sql
+    SELECT * FROM invoices WHERE TO_VARCHAR(issued_on, 'YYYYMM') = '202611';
+    ```
+
+  - **After:**
+
+    ```sql
+    SELECT * FROM invoices WHERE issued_on BETWEEN '2026-11-01' AND '2026-11-30';
+    ```
+
+---
+
+### `HANA-PERF-014` `CREATE TABLE` Without `COLUMN` or `ROW`
+
+> Source: SAP HANA Performance Guide for Developers, "Choosing the Appropriate Table Type"
+> Source: SAP HANA Cloud, SAP HANA Database Performance Guide for Developers, "Choosing the Appropriate Table Type"
+
+- **Severity:** `Information`
+- **AST / Lexical Trigger:** the word `TABLE` directly after `CREATE` (so `CREATE COLUMN TABLE`, `CREATE ROW TABLE`, `CREATE VIRTUAL TABLE` and `CREATE ... TEMPORARY ... TABLE` are not reported).
+- **Rationale:** a table created without the keyword is a column table from SAP HANA 2.0 SPS 03, and a row table up to SPS 02. Both guides advise to always write the keyword. Column store fits nearly all tables; row store suits only small, very frequently updated tables read by key.
+- **Diagnostic Span & Message:** `CREATE TABLE`. `CREATE TABLE without COLUMN or ROW depends on the release default (row tables up to SAP HANA 2.0 SPS 02). Declare the table type explicitly.`
+- **QuickFix:** `Create as COLUMN TABLE` (preferred): inserts `COLUMN ` before `TABLE`. This keeps the behavior of every release since SPS 03 and of SAP HANA Cloud.
+- **Not covered:** HDI `.hdbtable` files (`[HDI]`) are not run through the SQL analyzer.
+
+---
+
+### `HANA-PERF-015` Table Variable Accumulated with `UNION` in a Loop
+
+> Source: SAP HANA Performance Guide for Developers, "Inserting Table Variables into Other Table Variables", "Simplifying Application Coding with Parallel Operators", "Map Merge Operator"
+> Source: SAP HANA Cloud, SAP HANA Database Performance Guide for Developers, "Inserting Table Variables into Other Table Variables", "MAP_MERGE Operator"
+
+- **Severity:** `Warning`
+- **AST / Lexical Trigger:** inside `FOR ... DO` / `WHILE ... DO`, an assignment `<v> = <query>` whose query contains `UNION` (with or without `ALL`) at its top level and reads `:<v>` itself.
+- **Diagnostic Span & Message:** `<v> = … UNION`. `Table variable '<v>' is rebuilt with UNION on every iteration. Append the rows with :<v>.INSERT(:<rows>), or replace the loop with MAP_MERGE.`
+- **QuickFix:** `Replace with ':<v>.INSERT(:<rows>)'` (preferred), only for the exact forms `<v> = SELECT * FROM :<rows> UNION ALL SELECT * FROM :<v>` and `<v> = SELECT * FROM :<v> UNION ALL SELECT * FROM :<rows>`. A `UNION` without `ALL` also drops duplicates, so it gets no QuickFix. The `INSERT` table variable operator needs matching column types `[XSA]` `[HDI]` `[CLOUD]` (SAP HANA 2.0).
+  - **Before:**
+
+    ```sql
+    FOR i IN 1 .. RECORD_COUNT(:lt_regions) DO
+      CALL region_totals(:lt_regions.code[:i], lt_part);
+      lt_all = SELECT * FROM :lt_part UNION ALL SELECT * FROM :lt_all;
+    END FOR;
+    ```
+
+  - **After:**
+
+    ```sql
+    FOR i IN 1 .. RECORD_COUNT(:lt_regions) DO
+      CALL region_totals(:lt_regions.code[:i], lt_part);
+      :lt_all.INSERT(:lt_part);
+    END FOR;
+    ```
+
+---
+
+### `HANA-PERF-016` `ARRAY_AGG` to Access Table Variable Cells
+
+> Source: SAP HANA Performance Guide for Developers, "Accessing a Specific Table Cell Using Index-Based Cell Access", "Inserting Records into Table Variables"
+> Source: SAP HANA Cloud, SAP HANA Database Performance Guide for Developers, "Accessing a Specific Table Cell Using Index-Based Cell Access"
+
+- **Severity:** `Information`
+- **Platform Scope:** `[XSA]` `[HDI]` `[CLOUD]` (index-based cell access is a SAP HANA 2.0 feature)
+- **AST / Lexical Trigger:** `ARRAY_AGG(:<tab>.<col>)`: the only argument is a column of a table variable. Not reported inside `CARDINALITY(` (that is `HANA-PERF-007`).
+- **Diagnostic Span & Message:** the `ARRAY_AGG(...)` call. `ARRAY_AGG(:<tab>.<col>) copies a table variable column into an array. Read or write cells directly with :<tab>.<col>[<i>] and append rows with :<tab>.INSERT(...).`
+- **QuickFix:** none (the array's later uses decide the rewrite; `UNNEST` back into the table goes away too).
+  - **Before:** `la_ids = ARRAY_AGG(:lt_items.id); lv_first = :la_ids[1];`
+  - **After:** `lv_first = :lt_items.id[1];`
+
+---
+
+### `HANA-PERF-017` Busy Waiting
+
+> Source: SAP HANA Performance Guide for Developers, "Avoiding Busy Waiting"
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "Built-in Library SQLSCRIPT_SYNC"
+> Source: SAP HANA Cloud, SAP HANA Database Performance Guide for Developers, "Avoiding Busy Waiting"
+
+- **Severity:** `Warning`
+- **Platform Scope:** `[XSA]` `[HDI]` `[CLOUD]` (`SQLSCRIPT_SYNC` is a SAP HANA 2.0 built-in library)
+- **AST / Lexical Trigger:** the condition of a `WHILE <condition> DO` (tokens between `WHILE` and `DO`) reads the clock: a word of catalog role `clock-read` (`CURRENT_TIMESTAMP`, `CURRENT_UTCTIMESTAMP`, `CURRENT_TIME`, `CURRENT_UTCTIME`, `CURRENT_DATE`, `CURRENT_UTCDATE`, `NOW`).
+- **Diagnostic Span & Message:** `WHILE` … condition. `WHILE loop waits by polling the clock and keeps a thread busy. Pause with SQLSCRIPT_SYNC:SLEEP_SECONDS instead.`
+- **QuickFix:** none (the library must be bound with `USING SQLSCRIPT_SYNC AS <alias>`; `WAKEUP_CONNECTION` resumes a sleeping connection).
+  - **Before:**
+
+    ```sql
+    WHILE SECONDS_BETWEEN(:lv_start, CURRENT_TIMESTAMP) < 30 DO
+    END WHILE;
+    ```
+
+  - **After:**
+
+    ```sql
+    USING SQLSCRIPT_SYNC AS lib;
+    CALL lib:SLEEP_SECONDS(30);
+    ```
+
+---
+
+### `HANA-PERF-018` Positional Procedure Arguments
+
+> Source: SAP HANA Performance Guide for Developers, "Calling Procedures", "Passing Named Parameters", "Changing the Container Signature", "Accessing and Assigning Variable Values"
+> Source: SAP HANA Cloud, SAP HANA Database Performance Guide for Developers, "Passing Named Parameters"
+
+- **Severity:** `Hint`
+- **AST / Lexical Trigger:** a `CALL <name>(<args>)` statement inside a procedure, function or `DO` body with two or more top-level arguments, none written `<param> => <value>`.
+- **Rationale:** named arguments do not depend on the parameter order, and a call with named arguments can omit parameters that have a default, so it survives a signature change. Top-level `CALL` statements in a console script are not reported.
+- **Diagnostic Span & Message:** the procedure name. `CALL passes <n> arguments by position. Name them ('<param> => <value>') so the call keeps working when the signature changes.`
+- **QuickFix:** none (parameter names come from the procedure's signature, which the offline analyzer does not have).
+- The guide also asks to prefix read variables with `:` and leave written ones bare (`CALL p(:in_tab, out_tab)`); a bare input variable is not distinguishable from an output parameter without the signature, so this is not checked.
+
+---
+
+### `HANA-PERF-019` `SELECT` in a Scalar User-Defined Function
+
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "SQLScript Code Analyzer" § USE_OF_SELECT_IN_SCALAR_UDF
+
+- **Severity:** `Information`
+- **SAP Code Analyzer ID:** `SAP.USE_OF_SELECT_IN_SCALAR_UDF.PERFORMANCE`
+- **AST / Lexical Trigger:** a `[CREATE] FUNCTION` whose `RETURNS` is followed by a named scalar output (`RETURNS <name> <type>`), and every `SELECT` word in its body. `RETURNS TABLE (...)` and `RETURNS <table_type>` (followed by `LANGUAGE`, `SQL`, `AS`, `READS`, `DETERMINISTIC`, `WITH`, `DEFAULT` or `BEGIN`) are table functions and not reported.
+- **Diagnostic Span & Message:** `SELECT`. `Scalar function runs a SELECT. Read tables in a table function or procedure instead.`
+- **QuickFix:** none.
+
+---
+
+### `HANA-PERF-020` `ORDER BY` Whose Order Is Not Kept
+
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "SELECT Statement (Data Manipulation)" § `<subquery_clause>`, § `TOP`, § `LIMIT; "CREATE VIEW Statement (Data Definition)" § <as_subquery>`
+> Source: SAP HANA Cloud, SAP HANA Database SQL Reference Guide, "SELECT Statement (Data Manipulation)", "CREATE VIEW Statement (Data Definition)"
+> Source: SAP HANA Performance Guide for Developers, "SQLScript Optimizer" § Procedure flattening, "SQLScript Inlining Feature", "Inlining Process"
+> Source: SAP HANA Cloud, SAP HANA Database Performance Guide for Developers, "SQLScript Optimizer", "SQLScript Inlining Feature", "Inlining Process"
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "Index-Based Cell Access to Table Variables", "Modifying the Content of Table Variables", "Search in Table Variables", "Sorted Table Variables"
+> Source: SAP HANA Core Data Services (CDS) Reference, "CDS View Syntax Options" § ORDER BY, "CDS View Syntax Options in XS Advanced" § ORDER BY
+> Source: <https://trino.io/blog/2019/06/03/redundant-order-by.html> (SQL standard): ordering holds only for the query expression that contains the `ORDER BY`
+
+- **Severity:** `Information`
+- **Rationale:**
+  - SQL orders the rows of a result only for the query level that holds the `ORDER BY`. Derived tables, CTEs, views and tables are row sets without an order. The SQL Reference states only that rows come back in no guaranteed order without an `ORDER BY`. The `<subquery_clause>` grammar accepts an `ORDER BY` at every level.
+  - The SQLScript optimizer merges dependent table variable assignments into one `WITH` statement (_inlining_). A variable read only by later queries becomes a CTE, and its sort becomes an inner sort.
+  - The optimizer also unfolds the body of a called procedure into the caller (_procedure flattening_).
+  - In the inlining example of the Performance Guide, the `ORDER BY` assigned to the `OUT` parameter is the outermost clause of the merged statement, so an outermost call returns those rows sorted.
+  - A table variable keeps its rows at positions: index-based cell access, `SEARCH`, and positional `INSERT` / `UPDATE` / `DELETE`. The SQLScript Reference example for positional `INSERT` reads a table variable by index after assigning it a sorted query. A variable used this way is materialized in order, and is not reported.
+  - Sorted table variables are re-sorted by their search key on assignment, and only outermost-call outputs of a sorted table type have a defined order.
+  - No SAP Note, KBA or SAP Community answer was found that says when SAP HANA drops an inner sort (`EXTERNAL_SOURCES.md` S9). The rule rests on the guide facts above, and the SQL standard rule is supporting evidence.
+- **Definitions** (also used by `HANA-LINT-009` and `syntax-rules.md` `HANA-SYN-044`):
+  - **Query level:** the tokens directly inside one pair of parentheses, or outside all parentheses of a statement, when they contain a `SELECT`. The parentheses of a function call, `OVER (...)` and `WITHIN GROUP (...)` hold no `SELECT` at their own level, so they are no query level. An `ORDER BY` belongs to the query level that holds it directly. `SIBLING ORDER BY` of the hierarchy functions is no query `ORDER BY`.
+  - **Outermost query of a statement:** the statement's own query level. When that level has no `SELECT`, it is the parenthesized query that is the whole operand of one of these: the statement start, `<var> =`, `RETURN`, `INSERT | UPSERT | REPLACE INTO <table> [(<columns>)]`, `EXPORT INTO ... FROM`, `CREATE ... AS`, `VIEW ... AS`, or `DECLARE CURSOR ... FOR`.
+  - **Row-limiting level:** a query level with `TOP <n>` (after `SELECT [DISTINCT | ALL]`) or `LIMIT`. Its `ORDER BY` decides which rows come back, so this rule never reports it.
+  - **Statement prefix:** an assignment that follows `IF ... THEN`, `ELSEIF ... THEN`, `ELSE`, `WHILE ... DO` or `FOR ... DO` in the same `;`-separated statement still counts as an assignment.
+- **AST / Lexical Trigger:** an `ORDER BY` of a query level that does not limit rows, in one of these places:
+  1. **Subquery:** a query level that is not the outermost query: a derived table, a CTE, an `IN`, `EXISTS` or scalar subquery, or a parenthesized set operation branch. Not reported when the level is correlated (`HANA-SYN-044` reports it), or when `HANA-LINT-009` reports a construct that reads its order.
+  2. **View:** the outermost query of `CREATE [OR REPLACE] VIEW`, of a DDL-style `.hdbview` (`VIEW <name> AS`), and the `query` of a Classic `.hdbview` `[XSC]`. In CDS sources (`.hdbdd`, `.hdbcds`): the `ORDER BY` of a `VIEW <name> AS SELECT ...` at the view's own parenthesis depth, when no `LIMIT` follows it before the view's `;`.
+  3. **Stored rows:** the outermost query of `INSERT | UPSERT | REPLACE ... SELECT` and of `CREATE TABLE ... AS (<query>)`.
+  4. **Table variable:** `<t> = <query>;` inside a procedure, function or `DO` body, with the `ORDER BY` in the outermost query, when all of the following hold in the routine's scope:
+     - `<t>` is not an `OUT` or `INOUT` parameter of the routine;
+     - `<t>` is not written bare anywhere else, so it is not assigned again, used as an `INTO` target or `CALL` output, or written cell by cell;
+     - every read `:<t>` outside the assignment is a SQL read, and there is at least one. A read is positional when `:<t>` is followed by `.` or `[` (cell access, `SEARCH`, table variable operators, `:<t>.<column>` arguments) or is a whole `CALL` argument. One positional read means the rule does not report `<t>`. Reads as the only argument of `RECORD_COUNT`, `IS_EMPTY` or `CARDINALITY` are ignored. `RETURN :<t>` in a table function is `HANA-LINT-009`.
+- **Not reported:** the outermost `ORDER BY` of a plain query, a `SELECT ... INTO`, a cursor declaration, a `RETURN` (that is `HANA-LINT-009`), and an assignment to an `OUT` or `INOUT` parameter. For an outermost call that order is kept. The order of a nested `CALL`'s output is a cross-file check.
+- **Hierarchy sources:** a query level written as `SOURCE (<query>)` in a hierarchy function is never reported. Its `ORDER BY` orders the sibling and root nodes, like `SIBLING ORDER BY`, and SAP HANA warns (654) when both are missing.
+
+  > Source: SAP HANA Cloud, SAP HANA Database Hierarchy Developer Guide, "Separating Hierarchy Model From Navigation" (warning 654), "HIERARCHY Generator Function" § `<hierarchy_genfunc_source_spec>`
+- **Diagnostic Span & Message:** `ORDER BY`.
+  1. `ORDER BY in a subquery does not sort the outer result, and SAP HANA may skip it. Sort in the outermost query.`
+  2. `ORDER BY in a view definition does not sort the queries that read the view. Sort in those queries.`
+  3. `ORDER BY does not order the stored rows: a table keeps no row order. Sort when you read the table.`
+  4. `'<t>' is only read by later queries, which SAP HANA merges into one statement, so this ORDER BY is not kept. Sort in the query that returns the rows.`
+- **QuickFix:** `Remove ORDER BY`: deletes the clause, from the end of the token before `ORDER` to the clause's last token. The clause ends before `LIMIT`, `OFFSET`, `FOR`, `WITH`, `INTO`, the level's closing `)`, `;` or the end of the text. Not preferred: code that happens to depend on the order changes its observed result.
+  - **Before:**
+
+    ```sql
+    lt_recent = SELECT order_id, placed_at FROM orders WHERE region = :iv_region ORDER BY placed_at DESC;
+    et_report = SELECT r.order_id, c.name FROM :lt_recent AS r JOIN customers AS c ON c.id = r.order_id;
+    ```
+
+  - **After:**
+
+    ```sql
+    lt_recent = SELECT order_id, placed_at FROM orders WHERE region = :iv_region;
+    et_report = SELECT r.order_id, c.name FROM :lt_recent AS r JOIN customers AS c ON c.id = r.order_id ORDER BY r.placed_at DESC;
+    ```
+
+    The fix removes the clause; moving the sort to `et_report` is the author's change.
+
+---
+
+## 4. SQLScript Error-Handling & Reliability Rules (`HANA-LINT-001` – `HANA-LINT-009`)
+
+### `HANA-LINT-001` Swallowed Exception in `DECLARE EXIT HANDLER`
+- **Severity:** `Warning`
+- **Target Extensions:** `.sql`, `.hdbprocedure`, `.hdblibrary`
+- **AST / Lexical Trigger:**
+  - `DECLARE EXIT HANDLER FOR { SQLEXCEPTION | SQL_ERROR_CODE <n> | <cond> }` whose handler body is:
+    - An empty `BEGIN END;` block (optionally containing only comments), OR
+    - A single `BEGIN ... END;` (or single statement) that performs logging/assignment (`::SQL_ERROR_CODE`, `::SQL_ERROR_MESSAGE`, `INSERT`) without containing `RESIGNAL;` or `SIGNAL ...;`.
+- **Diagnostic Message:** `'DECLARE EXIT HANDLER' catches SQL exceptions without propagating them via RESIGNAL/SIGNAL, silently masking failures and partial commits.`
+- **Auto-Fix / QuickFix:**
+  Insert `RESIGNAL;` before `END;` inside `BEGIN ... END;` (or wrap single non-`SIGNAL`/`RESIGNAL` statement in `BEGIN ... RESIGNAL; END;` if missing).
+  - **Before:**
+    ```sql
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+      INSERT INTO "ERR_LOG" VALUES (::SQL_ERROR_CODE, ::SQL_ERROR_MESSAGE);
+    END;
+    ```
+  - **After:**
+    ```sql
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+      INSERT INTO "ERR_LOG" VALUES (::SQL_ERROR_CODE, ::SQL_ERROR_MESSAGE);
+      RESIGNAL;
+    END;
+    ```
+
+---
+
+### `HANA-LINT-002` Missing Exception Handler for DML or Unreliable `::ROWCOUNT`
+- **Severity:** `Information`
+- **SAP Code Analyzer ID:** `SAP.ROW_COUNT_AFTER_SELECT.BEHAVIOR` after a `SELECT`, `SAP.ROW_COUNT_AFTER_DYNAMIC_SQL.BEHAVIOR` after `EXEC` / `EXECUTE IMMEDIATE`
+- **Target Extensions:** `.sql`, `.hdbprocedure`
+- **AST / Lexical Trigger:**
+  1. `CREATE PROCEDURE` contains top-level DML (`INSERT`, `UPDATE`, `UPSERT`, `DELETE`, `MERGE INTO`) and does not declare any `EXIT HANDLER` or `CONTINUE HANDLER`.
+  2. `::ROWCOUNT` system variable read directly after a `SELECT` or `EXEC` / `EXECUTE IMMEDIATE` statement (SAP Code Analyzer notes `::ROWCOUNT` after `SELECT` or dynamic SQL returns unreliable row counts across plans).
+- **Diagnostic Message:**
+  - Missing handler: `Procedure performs DML without a 'DECLARE EXIT HANDLER FOR SQLEXCEPTION'. Add error handling or ensure callers handle exceptions.`
+  - `::ROWCOUNT` after a `SELECT`: `Use of ::ROWCOUNT after SELECT may yield unreliable counts.`
+  - `::ROWCOUNT` after dynamic SQL: `Use of ::ROWCOUNT after dynamic SQL may yield unreliable counts.`
+
+---
+
+### `HANA-LINT-003` `SELECT INTO` Without Handling an Empty Result
+
+> Source: SAP HANA Performance Guide for Developers, "Avoiding the No Data Found Exception"
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "SELECT INTO with DEFAULT Values"
+> Source: SAP HANA Cloud, SAP HANA SQLScript Reference, "SELECT INTO with DEFAULT Values"
+
+- **Severity:** `Information`
+- **AST / Lexical Trigger:** a statement that starts with `SELECT` inside a body and has `INTO` at its top level before `FROM` (the scalar form `SELECT <list> INTO <vars> [DEFAULT <exprs>] FROM ...`). It is **not** reported when:
+  - `DEFAULT` follows the `INTO` targets;
+  - `FROM` reads `DUMMY` (`DUMMY` or `SYS.DUMMY`);
+  - every select-list item is a call of an aggregate function (`builtin-functions.json` category `aggregate`, generated set `AGGREGATE_FUNCTIONS`) and there is no top-level `GROUP BY`: such a query always returns one row;
+  - the scope declares a handler or condition for `SQL_ERROR_CODE 1299` or an `EXIT HANDLER FOR SQLEXCEPTION`;
+  - the query reads `FROM :<t>` and the scope calls `IS_EMPTY(:<t>)`;
+  - an `INTO` target is declared in the scope as a table, array or with `LIKE :<table>`.
+- **Diagnostic Span & Message:** `SELECT` … `INTO`. `SELECT INTO raises 'no data found' (SQL error 1299) when the query returns no row. Add a DEFAULT clause, check the source with IS_EMPTY, or declare a handler for SQL_ERROR_CODE 1299.`
+- **QuickFix:** `Add DEFAULT NULL for every INTO target` (not preferred: the variables become `NULL` instead of the error being raised). Inserts `DEFAULT NULL[, NULL ...] ` before `FROM`, one `NULL` per target. The `DEFAULT` clause exists in SAP HANA 2.0 and SAP HANA Cloud; an `[XSC]` system on SAP HANA 1.0 has no `DEFAULT` clause.
+  - **Before:** `SELECT price INTO lv_price FROM :lt_offers WHERE sku = :iv_sku;`
+  - **After:** `SELECT price INTO lv_price DEFAULT NULL FROM :lt_offers WHERE sku = :iv_sku;`
+
+---
+
+### `HANA-LINT-004` Scalar Variable Read but Never Assigned
+
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "SQLScript Code Analyzer" § USE_OF_UNASSIGNED_SCALAR_VARIABLE
+
+- **Severity:** `Warning`
+- **SAP Code Analyzer ID:** `SAP.USE_OF_UNASSIGNED_SCALAR_VARIABLE.CONSISTENCY`
+- **AST / Lexical Trigger:** inside one scope (the body of a `PROCEDURE` / `FUNCTION`, together with the declarations between its `AS` and `BEGIN`; a file without routine headers is one scope), a `DECLARE <name>[, <name> ...] <type>;` (between `AS` and `BEGIN` also without `DECLARE`) without `DEFAULT`, `=` or `:=`, and every later occurrence of `<name>` is a read `:<name>`. A bare `<name>` anywhere else (assignment target, `INTO` target, output argument of `CALL`, `FOR <name> IN`, `FETCH ... INTO`) counts as a possible write and silences the rule. Declarations of `CURSOR`, `CONDITION`, handlers, `CONSTANT`, `TABLE`, `ARRAY` and `LIKE :<table>` are skipped.
+- **Rationale:** an unassigned variable keeps an undefined default. SAP's analyzer follows the control flow; this subset (never assigned at all) needs none and gives no false positives on branches.
+- **Diagnostic Span & Message:** the variable name in its `DECLARE`. `Variable '<name>' is read but never assigned. Assign it, or declare it with a default value.`
+- **QuickFix:** `Initialize '<name>' with NULL` (preferred, only for a single-name declaration): inserts ` = NULL` before the closing `;`.
+
+---
+
+### `HANA-LINT-005` Declared Variable Never Used
+
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "SQLScript Code Analyzer" § UNNECESSARY_VARIABLE
+
+- **Severity:** `Hint`, tag `unnecessary` (rendered faded)
+- **SAP Code Analyzer ID:** `SAP.UNNECESSARY_VARIABLE.CONSISTENCY` (subset)
+- **AST / Lexical Trigger:** in one scope (as in `HANA-LINT-004`), a `DECLARE` of a variable (scalar, `TABLE`, `ARRAY`), or a declaration between `AS` and `BEGIN` without `DECLARE`, whose name never occurs again, neither bare nor as `:<name>`, and is not found as a whole word in any string literal of the scope (dynamic SQL). Cursors, conditions and handlers are skipped.
+- **Rationale:** SAP's rule also reports variables whose value never reaches an output, a DML statement, a result set or a control condition. That needs data-flow analysis; the never-referenced case is its certain subset.
+- **Diagnostic Span & Message:** the variable name. `Variable '<name>' is declared but never used.`
+- **QuickFix:** `Remove unused variable '<name>'` (preferred, only for a single-name declaration): deletes the `DECLARE` statement with its indentation and line break.
+
+### `HANA-LINT-006` Parameter Never Used
+
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "CREATE PROCEDURE", "Procedure Parameters", "CREATE FUNCTION", "SQLScript Code Analyzer" § UNNECESSARY_VARIABLE, "SQLScript Pragmas"
+> Source: SAP HANA Cloud, SAP HANA SQLScript Reference, "SQLScript Code Analyzer", "SQLScript Pragmas"
+
+- **Severity:** `Hint`, tag `unnecessary` (rendered faded)
+- **SAP Code Analyzer ID:** `SAP.UNNECESSARY_VARIABLE.CONSISTENCY` (subset). The pragma grammar allows a pragma in front of each parameter (`<parameter_with_pragma>`), and the pragma chapter's limitations name this rule inside a parameter list, so SAP's rule covers parameters as well as declared variables.
+- **Routines checked:** every `PROCEDURE` / `FUNCTION` header with a `BEGIN ... END` body: `CREATE [OR REPLACE] PROCEDURE | FUNCTION`, a headerless HDI definition, and a `.hdblibrary` member (`PUBLIC | PRIVATE PROCEDURE | FUNCTION`; the header rules `HANA-SEC-003` / `004`, `HANA-MIG-010` and `HANA-LINT-002` still apply to the library, not to each member). Skipped: `HEADER ONLY` declarations, `VIRTUAL` routines, `AS BUILTIN` system interfaces, a `LANGUAGE` other than `SQLSCRIPT` (an `R` procedure body is not SQLScript), a body that contains a `...` / `…` placeholder (a documentation excerpt, not deployable code), `DO (...)` block parameters (bound by the caller of the block), and the `RETURNS` variables of a scalar function.
+- **Scope end:** the `END` that closes the body's `BEGIN`. Each `END` closes the innermost open `BEGIN` or `CASE` (`CASE ... END` expressions, `CASE ... END CASE` statements); `END IF`, `END FOR`, `END WHILE` and `END LOOP` close neither.
+- **Parameter list:** `( <parameter> {, <parameter>} )`, split at top-level commas. A parameter is `{@<pragma>(...)} [IN | OUT | INOUT] <name> <type> [DEFAULT <value> | DEFAULT EMPTY]`; leading pragmas are skipped and the mode defaults to `IN`. A function parameter is always `IN`. The any-table type `TABLE(...)` is a type, not a placeholder.
+- **AST / Lexical Trigger:** an `IN` or `INOUT` parameter whose name never occurs in the routine's scope (as in `HANA-LINT-004`: the declarations between `AS` and `BEGIN` and the body), neither bare (a word not preceded by `.`) nor as `:<name>`, and is not found as a whole word in a string literal of the scope (dynamic SQL). An unquoted name compares case-insensitively; a quoted name (`"ivValue"`, read as `:"ivValue"`) compares exactly.
+- **Rationale:** an unused input is usually left over from a refactoring, or a sign that the body ignores a filter the caller expects it to apply.
+- **Diagnostic Span & Message:** the parameter name. `Parameter '<name>' is never used.`
+- **QuickFix:** none. Removing a parameter changes the signature, and every caller (and positional `CALL` arguments, `HANA-PERF-018`) would break. A parameter that a fixed interface requires is suppressed with a pragma instead.
+
+---
+
+### `HANA-LINT-007` Output Parameter Never Assigned
+
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "CREATE PROCEDURE", "Procedure Parameters", "DEFAULT EMPTY for Tabular Parameters", "Modifying the Content of Table Variables", "SQL DML Statements on Table Variables"
+> Source: SAP HANA Performance Guide for Developers, "Pinning SQL Hints to SQLScript Procedures" (a table output passed on as `:<name>` in a nested `CALL`)
+
+- **Severity:** `Warning`
+- **SAP Code Analyzer ID:** none. `USE_OF_UNASSIGNED_SCALAR_VARIABLE` reports reads of unassigned variables; an output parameter that nothing writes is a different defect.
+- **Routines checked:** as in `HANA-LINT-006`. Functions have no `OUT` parameters.
+- **AST / Lexical Trigger:** an `OUT` parameter (scalar or table) without `DEFAULT EMPTY` that is never written in the routine's scope. These count as a possible write:
+  - a bare occurrence, as in `HANA-LINT-004`: an assignment target (`ov_n = ...;`, `et_rows = SELECT ...;`), an `INTO` target, an output argument of `CALL`, an element assignment (`ov_arr[1] = ...`);
+  - a table modification through `:<name>`: `:<name>[.(<columns>)].INSERT | UPDATE | DELETE(...)`, and the target of `INSERT INTO :<name>`, `UPDATE :<name>`, `DELETE FROM :<name>`;
+  - a whole argument `:<name>` of `CALL <proc>(...)`, positional or named (`=> :<name>`): a table output can be passed on to a nested procedure's output parameter this way.
+
+  Other reads (`:<name>`) do not count. Not reported when the name is found as a whole word in a string literal of the scope.
+- **Rationale:** the caller binds an output that the body never fills, which is almost always a missing assignment in one of the code paths or a leftover from a signature change. For a table output SAP HANA rejects the `CREATE` with an error that the parameter is not assigned; `DEFAULT EMPTY` is the declared way to return an empty table, so such a parameter is not reported.
+- **Diagnostic Span & Message:** the parameter name. `Output parameter '<name>' is never assigned. Assign it in the body, or remove it from the signature.`
+- **QuickFix:** none (a value to assign cannot be derived; removal breaks callers).
+- An `INOUT` parameter that is only read is not reported: it hands its input value back unchanged.
+
+---
+
+### `HANA-LINT-008` Variable Read Without `:`
+
+> Source: SAP HANA Performance Guide for Developers, "Accessing and Assigning Variable Values"
+> Source: SAP HANA Cloud, SAP HANA Database Performance Guide for Developers, "Accessing and Assigning Variable Values" (QRC 3/2026, same rule)
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "Scalar Variables", "Referencing Variables"
+> Source: SAP HANA Cloud, SAP HANA SQLScript Reference, "Scalar Variables"
+
+- **Facts from the sources:** a read is written `:<name>` and a write `<name>`; quoted names read as `:"<name>"`. Inside a SQL statement, a bare name is taken for a column when the statement's tables have a column of that name. In a `CALL` argument list the `:` tells inputs (`:<name>`) from outputs (`<name>`). A table variable in `FROM` is `:<name>`.
+- **Severity:** by context, below. **SAP Code Analyzer ID:** none.
+- **Setting:** `hanasql.analyze.variableColon` (`AnalyzerOptions.variableColon`): `off`, `sql` (default), `all`. The rule runs with the performance rules (`hanasql.analyze.performance`).
+- **Routines checked:** every routine the SQLScript resolver reads (`sql-intellisense.md` §8.1): procedures, functions, triggers, library members, `DO` blocks. Symbols: parameters, header declarations, variables, cursor parameters, loop variables, implicit table variables. Cursors and conditions are named without `:` and never reported.
+- **AST / Lexical Trigger:** the occurrences of `sql-intellisense.md` §8.3 that are written without `:`:
+
+| Mode | Context | Severity | QuickFix preferred | Message |
+| :--- | :--- | :--- | :---: | :--- |
+| `sql` | a bare name inside a SQL statement (§8.3 row 10) | `Information` | no | `'<name>' in a SQL statement is read as a column when a column has that name. Write ':<name>' to read the variable.` |
+| `sql` | a whole argument of `EXEC ... USING` (row 7) | `Information` | yes | `'<name>' in USING passes a value. Write ':<name>' to read the variable.` |
+| `sql` | a whole argument of `CALL` for an `IN` parameter (row 7), when the callee is a routine of the same file and the parameter is found by position or by `<param> =>` | `Information` | yes | `'<name>' is passed to an IN parameter. Write ':<name>' to pass its value; a bare name marks an output.` |
+| `sql` | a table variable, or a parameter or variable of a `TABLE (...)`, `LIKE ...` or user-defined type, named after `FROM`, `JOIN`, `UPDATE`, `UPSERT` or `INSERT INTO` | `Warning` | no | `'<name>' after <keyword> names a database table, not the table variable. Write ':<name>' to use the variable.` |
+| `all` | a bare read in an imperative expression (row 6): `IF` / `ELSEIF` / `WHILE` conditions, right-hand sides, `FOR` bounds, array indexes, `RETURN`, `SIGNAL ... SET` values | `Hint` | yes | `'<name>' is read here. Write ':<name>': a ':' marks a read, a bare name a write.` |
+
+  `all` reports everything `sql` reports.
+
+- **Not reported:**
+  - declarations, write targets (`x = ...`, `x[i] = ...`, `r.c = ...`), `INTO` lists, the `FOR` variable, and outputs of `CALL`: these are writes (§8.3 rows 1, 4, 5);
+  - a `CALL` argument whose callee is not in the file, or whose parameter is `OUT` / `INOUT`: an output cannot be told from an input without the signature;
+  - names after `.`, `<param> =>` labels, aliases (`AS x`, `SELECT a x`, `FROM t x`), `SET <column> =`, column lists of `INSERT INTO t (...)`, `UPSERT t (...)` and `CREATE TABLE t (...)` (§8.3 never-occurrences);
+  - a bare name in a SQL statement that also reads the variable as `:<name>` (`WHERE country = :country`), or that writes it with `SELECT ... INTO` (`SELECT name INTO name FROM t`): the bare name is the column;
+  - a bare name in `ORDER BY`, `GROUP BY` or `PARTITION BY`, and inside the parentheses of `MAP_MERGE` / `MAP_REDUCE` (mapper outputs);
+  - a table position in a statement that writes the same table variable (`lt = SELECT * FROM lt`): it fills the variable from the table of that name.
+- **Rationale:** in a SQL statement a column of the same name wins silently, and a table variable without `:` after `FROM` reads a table. Both compile and return other data than intended. In imperative code a bare read is unambiguous, so `all` is a style choice.
+- **Diagnostic Span:** the name, quotes included.
+- **QuickFix:** `Add ':' prefix` inserts `:` before the name (`:"My Var"` for a quoted name). Not preferred where it changes what the statement reads if a column or table of that name exists.
+- **Suppression:** `-- hanasql-analyze-disable HANA-LINT-008` above a statement, a `hanasql-analyze-disable` / `hanasql-analyze-enable` pair around a block, or `-- hanasql-analyze-disable-file HANA-LINT-008` (§2). The rule has no SAP Code Analyzer ID, so `@AnalyzerSuppress` does not name it.
+
+---
+
+### `HANA-LINT-009` Code That Depends on an Order That Is Not Kept
+
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "Sorted Table Variables" (a table function output cannot be a sorted table type)
+> Source: SAP HANA Performance Guide for Developers, "SQLScript Inlining Feature", "Inlining Process"
+> Source: SAP HANA Cloud, SAP HANA Database SQL Reference Guide, "SELECT Statement (Data Manipulation)" § `TOP`, § `LIMIT` (without `ORDER BY` the returned rows can change)
+
+- **Severity:** `Warning`
+- **Definitions:** query level, outermost query, row-limiting level and statement prefix as in `HANA-PERF-020`. An **ordered source** of a query level `P` is one of these, read in `P`'s `FROM` clause:
+  - a derived table `(<query>)` after `FROM`, a join word, `,` or `LATERAL`, whose query level has an `ORDER BY`;
+  - a CTE of `P`'s `WITH` clause whose query level has an `ORDER BY`, read by name;
+  - `:<t>`, where `<t>` is a table variable that `HANA-PERF-020` trigger 4 accepts (assigned once, in the same scope, from a query with an `ORDER BY`, with no positional read). Unlike that trigger, `TOP` / `LIMIT` in the assignment is allowed here.
+- **AST / Lexical Trigger:**
+  1. **Sorted table function result:** in a `FUNCTION` that is not scalar (`RETURNS TABLE (...)` or `RETURNS <table_type>`, as in `HANA-PERF-019`), either of these, when the query does not limit rows:
+     - `RETURN <query>` whose outermost query has an `ORDER BY`;
+     - `RETURN :<t>` whose `<t>` is a table variable as in `HANA-PERF-020` trigger 4, apart from the `RETURN` read itself.
+     Table function calls are merged into the calling statement, and the result cannot be declared sorted, so the caller never sees this order.
+  2. **Order-dependent read:** a query level `P` without an `ORDER BY` of its own that reads an ordered source and has one of these, at `P`'s own level:
+     - `TOP <n>` or `LIMIT`: which rows come back is arbitrary;
+     - a call of catalog role `order-sensitive-call` without an order of its own: `STRING_AGG(...)` without `ORDER BY` inside its parentheses, or `ROW_NUMBER() OVER (...)` without `ORDER BY` in the window. `OVER <window_name>` is not checked.
+     The source's `ORDER BY` is then not reported by `HANA-PERF-020`.
+- **Diagnostic Span & Message:**
+  1. `ORDER BY`. `A table function's rows reach the caller in no order, so this ORDER BY is lost. Sort in the query that reads the function.`
+  2. `TOP`, `LIMIT`, or the function name. `<construct> depends on row order, but the ORDER BY of <source> is not kept here. Add ORDER BY to this query.` `<construct>` is `TOP`, `LIMIT`, `STRING_AGG` or `ROW_NUMBER`. `<source>` is `the subquery`, or the CTE or table variable name in quotes.
+- **QuickFix** (trigger 2): `Add 'ORDER BY <items>'`, when all of the following hold:
+  - `P` reads exactly one `FROM` item and has no set operator;
+  - each `ORDER BY` item of the source is a column name, optionally qualified (the qualifier is dropped), optionally followed by `ASC` / `DESC` and `NULLS FIRST` / `NULLS LAST`;
+  - the source's select list returns that column: `*`, the bare or qualified column, or an alias of that name.
+
+  The fix inserts a space and `ORDER BY <items>` in one of these places:
+  - for `TOP` or `LIMIT`: before `P`'s `LIMIT`; without `LIMIT`, before `P`'s first `FOR`, `WITH` or `INTO` after `FROM`; otherwise at the end of `P`;
+  - for `STRING_AGG`: before its `)`;
+  - for `ROW_NUMBER`: before the window's `)`.
+
+  Not preferred: the source's order may not be the one the author wanted.
+  - **Before:** `SELECT TOP 1 order_id FROM (SELECT order_id, placed_at FROM orders ORDER BY placed_at DESC) AS o;`
+  - **After:** `SELECT TOP 1 order_id FROM (SELECT order_id, placed_at FROM orders ORDER BY placed_at DESC) AS o ORDER BY placed_at DESC;` (`HANA-PERF-020` then reports the inner `ORDER BY`).
+- **Not reported:** a `RETURN` query that limits rows; a source without `ORDER BY`; a level `P` with its own `ORDER BY`.
+
+---
+
+## 5. Official SAP SQLScript Code Analyzer Reference Mapping
+
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "SQLScript Code Analyzer", "Limitations in the SQLScript Code Analyzer"
+
+| Official SAP Rule Name | Category | Coverage Status in Phase 3 |
+| :--- | :--- | :--- |
+| `UNCHECKED_SQL_INJECTION_SAFETY` | `SECURITY` | `HANA-SEC-001`, `HANA-SEC-002`, `HANA-SEC-005` |
+| `USE_OF_DYNAMIC_SQL` | `PERFORMANCE` | `HANA-SEC-001`, `HANA-SEC-003`, `HANA-PERF-006` |
+| `USE_OF_CE_FUNCTIONS` | `PERFORMANCE` | `HANA-PERF-001`, `HANA-PERF-002` (with QuickFix) |
+| `DML_STATEMENTS_IN_LOOPS` | `PERFORMANCE` | `HANA-PERF-005` |
+| `USE_OF_DDL_STATEMENT` | `INFORMATION` | `HANA-PERF-006` |
+| `USE_OF_WITH_HINT_CLAUSE` | `INFORMATION` | `HANA-PERF-006` |
+| `ROW_COUNT_AFTER_SELECT` | `BEHAVIOR` | `HANA-LINT-002` |
+| `ROW_COUNT_AFTER_DYNAMIC_SQL` | `BEHAVIOR` | `HANA-LINT-002` |
+| `USE_OF_SELECT_IN_SCALAR_UDF` | `PERFORMANCE` | `HANA-PERF-019` |
+| `COMMIT_OR_ROLLBACK_IN_DYNAMIC_SQL` | `STYLE` | Covered if dynamic string matches `COMMIT`/`ROLLBACK` |
+| `UNNECESSARY_VARIABLE` | `CONSISTENCY` | `HANA-LINT-005` (never-referenced variables), `HANA-LINT-006` (never-referenced parameters); the data-flow part is deferred to the Phase 3.2 dataflow analyzer |
+| `UNUSED_VARIABLE_VALUE` | `CONSISTENCY` | Deferred to Phase 3.2 dataflow analyzer (an assigned value that no later statement reads) |
+| `USE_OF_UNASSIGNED_SCALAR_VARIABLE` | `CONSISTENCY` | `HANA-LINT-004` (never-assigned subset); branch-sensitive cases deferred to Phase 3.2 |
+| `SINGLE_SPACE_LITERAL` | `CONSISTENCY` | Covered by SQL literal checks |
+| `USE_OF_SET_SESSION_VARIABLE` | `INFORMATION` | Deferred |
+| `OUTPUT_LENGTH_VIOLATION` | `CONSISTENCY` | Deferred: needs the declared lengths of output columns and of nested procedures and functions, which the offline analyzer does not resolve |
+
+The categories `USE_OF_DYNAMIC_SQL`, `USE_OF_SELECT_IN_SCALAR_UDF` and `COMMIT_OR_ROLLBACK_IN_DYNAMIC_SQL` follow the rule table of the SQLScript Reference; the `USE_OF_DDL_STATEMENT`, `USE_OF_WITH_HINT_CLAUSE`, `ROW_COUNT_AFTER_*` and `USE_OF_SET_SESSION_VARIABLE` rows followed later. Every SAP ID the analyzer reports ends in its category from this table. Suppressions match the rule name only, so a pragma that still names an earlier category (`SAP.USE_OF_DYNAMIC_SQL.SECURITY`) keeps working.
+
+---
+
+## 6. Calculation View Performance Rules (`HANA-PERF-101` – `HANA-PERF-108`)
+
+> Source: SAP HANA Performance Guide for Developers, "Optimization Features in Calculation Views", "Condensed Performance Suggestions"
+> Source: SAP HANA Cloud, SAP HANA Database Performance Guide for Developers, "Analytical Model Health Check", "Condensed Performance Suggestions"
+
+Target: `.hdbcalculationview` `[XSA]` `[HDI]` `[CLOUD]` and `.calculationview` `[XSC]`. The XS Advanced Migration Guide gives both suffixes the same XML (`artifacts/calculationview-schema.md` §6), so rules on shared XML (`HANA-PERF-101` – `105`) run on both. Rules on options that only the XS Advanced modelers offer (`106` – `108`) run on `.hdbcalculationview`, or on a `.calculationview` checked with `targetPlatform` `hdi` / `cloud`.
+
+The procedure `CHECK_ANALYTICAL_MODEL` checks a deployed view at run time. Its check names appear in the _Official SAP Rule ID_ column of §1. Its checks `checkJoinReferentialIntegrity` (could an inner join be referential), `checkDynamicJoin`, `checkEnforceSQLExecution` and `checkScenarioResultCacheability` depend on data or on the queries that reach the view, and have no offline rule (§8).
+
+### 6.1 XML attribute names `[XSA]` `[HDI]` `[CLOUD]`
+
+> Source: SAP-samples/hana-cloud-learning @ 5777313d3045 (GitHub): `calculationViewTraining/modellingExercises/db/src/optimizeJoinColumns/solution/optimizeJoinColumnExample.hdbcalculationview`; `CV_2026_QRC1_Selected_Calculation_View_Modeling_Features/db/src/visualizationOfFilterBlocker/vOFB_cv.hdbcalculationview`; `CV_2025_QRC3_Selected_Calculation_View_Modeling_Features/db/src/semijoin/sJ_cv.hdbcalculationview`; and the other 168 `.hdbcalculationview` files of that commit (values counted)
+> Source: SAP-samples/hana-shine-xsa @ 0cfd539e629e (GitHub): `core-db/src/models/SALES_ORDER_RANKING.hdbcalculationview`
+
+The guides name the modeler options but never print their XML. The SAP sample repositories (tier 3, `SPEC_RULES.md` §1 rule 8) do. All files use `schemaVersion="3.0"`.
+
+<!-- wording: facts -->
+| Modeler option | Element | Attribute | Values seen | Absent means |
+| :--- | :--- | :--- | :--- | :--- |
+| Join type | `calculationView xsi:type="Calculation:JoinView"` | `joinType` | `inner`, `leftOuter`, `rightOuter`, `referential`, `semi` | — |
+| Cardinality | `calculationView xsi:type="Calculation:JoinView"` | `cardinality` | `C1_1`, `C1_N`, `CN_1`, `CN_N` | not set (a `referential` join without it is in the samples) |
+| Optimize Join Columns | `calculationView xsi:type="Calculation:JoinView"` | `optimizeJoinColumns` | `true`, `false` | not set |
+| Dynamic Join | `calculationView xsi:type="Calculation:JoinView"` | `dynamic` | `true`, `false` | not set |
+| Join attributes | child `joinAttribute` of a join node | `name` | an output column id of the join node | — |
+| Star join to a shared dimension | `logicalModel/sharedDimensions/logicalJoin/properties` | `cardinality`, `joinType`, `joinOperator` | `CN_1`, `CN_N`; `leftOuter`; `Equal` | — |
+| Allow Filter Push Down | `calculationView xsi:type="Calculation:RankView"` | `allowFilterPushdown` | `true`, `false` | not set (blocked) |
+| Ignore Multiple Outputs for Filter | any `calculationView` | `ignoreMultipleOutputsForFilter` | `true`, `false` | not set |
+| Node filter | child `filter` of a `calculationView` (text is the expression), language in the node's `filterExpressionLanguage` | — | `SQL` | — |
+| Calculated column | `calculatedViewAttributes/calculatedViewAttribute` with child `formula` | `expressionLanguage` | `SQL`, `COLUMN_ENGINE` (hana-shine-xsa) | — |
+| Measure in a node | `viewAttribute` | `aggregationType` | `sum`, `max`, … | the column is an attribute |
+| Execute in SQL Engine | root `Calculation:scenario` | `enforceSqlExecution` | `true`, `false` | — |
+| Execution hints | root child `executionHints` | `name`, `value` | for example `instantiate_rank_node_as_window_function` = `1` | — |
+
+Cardinality `C<l>_<r>`: `<l>` is the number of matching rows each right row can have on the left, `<r>` the number each left row can have on the right, `N` meaning any number (Performance Guide §7.2 notation `1..n` = `C1_N`). No sample sets `filterExpressionLanguage="COLUMN_ENGINE"` (searched, §2 of `EXTERNAL_SOURCES.md`), so filters are not checked for the column engine language. `[XSC]` `.calculationview` files of the repository use the same names for the join attributes (`samples/xs-classic/CV_ORDER_STAR.calculationview`).
+
+### `HANA-PERF-101` Join Without Cardinality
+
+> Source: SAP HANA Performance Guide for Developers, "Setting Join Cardinality", "Join Cardinality", "Analytical Model Health Check"
+> Source: SAP HANA Cloud, SAP HANA Database Performance Guide for Developers, "Setting Join Cardinality"
+
+- **Severity:** `Information`
+- **AST / Lexical Trigger:** a `Calculation:JoinView` node without a non-empty `cardinality`, or a star join `logicalJoin/properties` element without one.
+- **Rationale:** with a cardinality of `..1` toward an input that the query does not read, the optimizer can drop the join (join pruning). It trusts the setting without a run-time check, so a cardinality lower than the data's changes measures.
+- **Diagnostic Span & Message:** the node `id` value (join node) or the `properties` tag (star join).
+  - `Join node '<id>' has no cardinality. Set the cardinality that the data guarantees so the optimizer can prune the join.`
+  - `Star join to '<associatedObjectUri>' has no cardinality. Set the cardinality that the data guarantees so the optimizer can prune the join.`
+- **QuickFix:** none (only the data decides the value; the modeler proposes one from the current data).
+
+### `HANA-PERF-102` Prunable Join Without _Optimize Join Columns_
+
+> Source: SAP HANA Performance Guide for Developers, "Optimizing Join Columns", "Optimize Join Columns Option", "Prerequisites for Pruning Join Columns"
+
+- **Severity:** `Hint`
+- **AST / Lexical Trigger:** a `Calculation:JoinView` with `optimizeJoinColumns` not `true`, where a join partner can be pruned:
+
+  | `joinType` | `cardinality` |
+  | :--- | :--- |
+  | `leftOuter` | `CN_1`, `C1_1` (right side `..1`) |
+  | `rightOuter` | `C1_N`, `C1_1` (left side `1..`) |
+  | `referential` | `CN_1`, `C1_N`, `C1_1` |
+
+  `inner` joins and `CN_N` never qualify. Text joins are pruned like left outer joins, but their `joinType` value is not in the samples and is not checked.
+- **Rationale:** by default every join column stays in the aggregation level even when the query does not request it. With the option set, the join column is dropped when only one partner's fields are requested, so rows aggregate earlier. A wrong cardinality then gives wrong results, and aggregations that depend on the level (such as `MAX`) can change with the requested fields.
+- **Diagnostic Span & Message:** the node `id` value. `Join node '<id>' (<joinType>, <cardinality>) could prune its join columns, but Optimize Join Columns is not set.`
+- **QuickFix:** `Set optimizeJoinColumns="true"` (not preferred, see the rationale): sets the attribute value, or inserts ` optimizeJoinColumns="true"` at the end of the start tag.
+
+### `HANA-PERF-103` Calculated Attribute or Measure as Join Attribute
+
+> Source: SAP HANA Performance Guide for Developers, "Condensed Performance Suggestions" § Calculated attributes in join conditions, § Measures in join conditions
+
+- **Severity:** `Information`
+- **AST / Lexical Trigger:** a `joinAttribute name="<c>"` of a `Calculation:JoinView` where `<c>`:
+  - is a `calculatedViewAttribute` of the join node; or
+  - is a `viewAttribute` of the join node with `aggregationType` (a measure); or
+  - is mapped (`<mapping target="<c>" source="<s>"/>` in an `<input>`) from a column `<s>` that the input node defines as a `calculatedViewAttribute` or as a `viewAttribute` with `aggregationType`.
+- **Diagnostic Span & Message:** the `name` value. `Join node '<id>' joins on <calculated attribute|measure> '<c>'. This blocks join optimizations; join on stored attribute columns.`
+- **QuickFix:** none.
+
+### `HANA-PERF-104` Calculated Attribute or Measure in a Node Filter
+
+> Source: SAP HANA Performance Guide for Developers, "Condensed Performance Suggestions" § Calculated attributes in filter expressions, § Measures in filter expressions
+
+- **Severity:** `Information`
+- **AST / Lexical Trigger:** the text of a node's `<filter>` (XML entities decoded) names a quoted column `"<c>"` that the same node defines as a `calculatedViewAttribute`, or as a `viewAttribute` with `aggregationType`. One diagnostic per column.
+- **Diagnostic Span & Message:** the `<filter>` element. `Filter of node '<id>' uses <calculated attribute|measure> '<c>', which keeps the filter from being pushed down.`
+- **QuickFix:** none.
+
+### `HANA-PERF-105` Column Conversion in a Node Filter
+
+> Source: SAP HANA Performance Guide for Developers, "Condensed Performance Suggestions" § Data type conversion in filters
+
+- **Severity:** `Information`
+- **AST / Lexical Trigger:** the `<filter>` text contains `<fn>( "<c>"` (case-insensitive) with `<fn>` in `CONVERSION_FUNCTIONS` (catalog category `conversion`, including `CAST`).
+- **Diagnostic Span & Message:** the `<filter>` element. `Filter of node '<id>' converts column '<c>' with <FN>. Convert the compared value instead of the column.`
+- **QuickFix:** none.
+
+### `HANA-PERF-106` Rank Node Blocks a Filter Above It
+
+> Source: SAP HANA Performance Guide for Developers, "Push Down Filters in Rank Nodes"
+> Source: SAP HANA Cloud, SAP HANA Database Performance Guide for Developers, "Pushing Down Filters", "Example: Push Down Filters in Rank or Window Function Nodes"
+
+- **Severity:** `Information`
+- **Platform Scope:** `[XSA]` `[HDI]` `[CLOUD]`
+- **AST / Lexical Trigger:** a `Calculation:RankView` without `allowFilterPushdown="true"`, and a node that consumes it directly or through other nodes has a `<filter>`.
+- **Rationale:** rank nodes never push filters down by default, since filtering before or after ranking gives different rows. The option is correct only where both give the same result (for example a filter on a partition column).
+- **Diagnostic Span & Message:** the rank node `id` value. `Rank node '<id>' does not pass the filter of node '<consumer>' down (Allow Filter Push Down is not set); the rank reads all rows below it.`
+- **QuickFix:** none (semantic decision). SAP HANA Cloud also has window function nodes with the same option; their `xsi:type` is not in the samples and is not checked.
+
+### `HANA-PERF-107` Node With Several Consumers Blocks a Filter
+
+> Source: SAP HANA Cloud, SAP HANA Database Performance Guide for Developers, "Pushing Down Filters", "Example: Ignore Multiple Outputs"
+> Source: SAP HANA Modeling Guide for SAP Web IDE for SAP HANA, "Filter Output of View Nodes"
+
+- **Severity:** `Information`
+- **Platform Scope:** `[XSA]` `[HDI]` `[CLOUD]`
+- **AST / Lexical Trigger:** a `calculationView` that two or more other nodes name in an `<input node>`, without `ignoreMultipleOutputsForFilter="true"`, where one of those consumers has a `<filter>`.
+- **Rationale:** a filter of one consumer is not pushed into a shared node, since it would also remove rows from the other consumer. The option pushes it anyway and changes the other consumer's result.
+- **Diagnostic Span & Message:** the shared node `id` value. `Node '<id>' feeds <n> nodes, so the filter of node '<consumer>' stays above it (Ignore Multiple Outputs for Filter is not set).`
+- **QuickFix:** none (semantic decision).
+
+### `HANA-PERF-108` Column Engine Expression Language
+
+> Source: SAP HANA Cloud, SAP HANA Database Performance Guide for Developers, "Analytical Model Health Check" § Listing the Checks (`checkExpressions`)
+
+- **Severity:** `Information`
+- **Platform Scope:** `[XSA]` `[HDI]` `[CLOUD]` (the check is in the CLOUD-ready category)
+- **AST / Lexical Trigger:** an element with `expressionLanguage="COLUMN_ENGINE"`.
+- **Diagnostic Span & Message:** the attribute value. `'<id>' uses the column engine expression language. SQL expressions (expressionLanguage="SQL") are optimized better and are the SAP HANA Cloud default.`
+- **QuickFix:** none (the formula has to be rewritten in SQL).
+
+---
+
+## 7. Optimizer Hints
+
+> Source: SAP HANA Performance Guide for Developers, "Using Hints to Alter a Query Plan" … "Using ALTER SYSTEM to Pin Hints to Problematic Queries"
+> Source: SAP HANA Cloud, SAP HANA Database Performance Guide for Developers, "Using Hints to Alter a Query Plan" … "Using ALTER SYSTEM to Pin Hints to Problematic Queries"
+
+A hint is written `WITH HINT (<hint> [, ...])` at the end of a query, or pinned with `ALTER SYSTEM ADD STATEMENT HINT (<hint>) FOR <statement>`. Each hint below has a `NO_<hint>` form that blocks the change. The analyzer reports every `WITH HINT` as `HANA-PERF-006` (`USE_OF_WITH_HINT_CLAUSE`); this table documents what each hint does for hover text and reviews.
+
+### 7.1 Plan transformations (from the `Before` / `After` diagrams)
+
+> Source: SAP HANA Performance Guide for Developers, "Changing Query Transformation", figure, loiof43b6ea271c54ae88887141783ff6dee_LowRes.png (108 `GROUPING_SIMPLIFICATION`)
+> Source: SAP HANA Performance Guide for Developers, "Changing Query Transformation", figure, loio5c7d0b3607a940e4a069bf6a003cf061_LowRes.png (108 `GROUPING_REMOVAL`)
+> Source: SAP HANA Performance Guide for Developers, "Changing Operator Order", figure, loio1dadd6b88a7d40a58197afc7bc928c66_LowRes.png (109 `AGGR_THRU_JOIN`)
+> Source: SAP HANA Performance Guide for Developers, "Changing Operator Order", figure, loiobcfdcca213a54d07aebbf6b933111e7b_LowRes.png (109 `PREAGGR_BEFORE_JOIN`)
+> Source: SAP HANA Performance Guide for Developers, "Changing Operator Order", figure, loio4fb7fc575c50447b848cc2ca4c7e6c74_LowRes.png (109 `FILTER_THRU_JOIN`)
+> Source: SAP HANA Performance Guide for Developers, "Choosing Preferred Algorithms", figure, loio2cb801bcb0754774bf3d6ea1a498eaac_LowRes.png (110 `CS_JOIN`)
+> Source: SAP HANA Performance Guide for Developers, "Choosing Preferred Algorithms", figure, loioa54b7c6724e345249b56408d081e8aa5_LowRes.png (110 `CS_ORDERBY`)
+> Source: SAP HANA Performance Guide for Developers, "Choosing Preferred Algorithms", figure, loio6b7b4c385dd04b25a54faf2697761eda_LowRes.png (110 `RANGE_JOIN`)
+
+The topics show each hint only as a pair of plan-graph screenshots. Read from the diagrams (operator names as the plan visualizer prints them):
+
+| Hint | Group | Plan before | Plan after | Effect |
+| :--- | :--- | :--- | :--- | :--- |
+| `GROUPING_SIMPLIFICATION` | query transformation | `Aggregation` grouping by a key column and by further columns of the same table that the key determines (7 grouping columns) | `Aggregation` grouping only by the key column and the columns from other tables (2 grouping columns) | Drops grouping columns that a key functionally determines |
+| `GROUPING_REMOVAL` | query transformation | `Filter` (join condition of a semi-join) above `Distinct` above `Filter` (`LIKE` on the input) | the same plan without the `Distinct` | Removes a duplicate elimination whose result is only probed for existence |
+| `AGGR_THRU_JOIN` | operator order | `Aggregation` above an inner `Hash Join` | `Aggregation` below the `Hash Join`, on one input | Moves an aggregation through a join to its input |
+| `PREAGGR_BEFORE_JOIN` | operator order | inner `Hash Join` reading both row tables directly | a `Distinct` (pre-aggregation) on one input before the `Hash Join`; that input shrinks (5 → 2 rows) | Adds a pre-aggregation under the join and keeps the aggregation above |
+| `FILTER_THRU_JOIN` | operator order | `Filter` (comparison with a subquery minimum) above an inner `Hash Join` | the `Filter` below the `Hash Join`, on one input; the join input shrinks | Pushes a filter through a join |
+| `CS_JOIN` | algorithm | row engine `Nested Loop Join (inner)` over two `Column Table` scans | one `Column Search` (join over 2 tables) | Runs the join in the column engine |
+| `CS_ORDERBY` | algorithm | row engine `Order By` above a `Column Search` | the sort is part of the `Column Search`; no separate `Order By` | Runs the sort in the column engine |
+| `RANGE_JOIN` | algorithm | a `Column Search` joining 2 tables on a `>` predicate | a row engine `Range Join (inner)` over two single-table `Column Search` inputs | Uses the range join algorithm for a non-equality join predicate |
+
+### 7.2 Other hints the SQL tuning guidelines name
+
+| Hint | Effect | Topic |
+| :--- | :--- | :--- |
+| `USE_OLAP_PLAN` / `NO_USE_OLAP_PLAN` (generally `USE_<engine>_PLAN` / `NO_USE_<engine>_PLAN`) | Prefer or avoid one execution engine (join, OLAP, HEX or ESX engine); without effect when the query cannot run in that engine | 107 |
+| `CS_EXPR_JOIN` / `NO_CS_EXPR_JOIN` | Prefer or avoid computing a calculated join predicate in the column engine (`HANA-PERF-012`) | 096 |
+| `CYCLIC_JOIN` / `NO_CYCLIC_JOIN` | Keep a cyclic inner join, or break it into two column searches | 098 |
+| `OPTIMIZE_METAMODEL` / `NO_OPTIMIZE_METAMODEL` | Build, or avoid building, a concatenated attribute for a multi-column join at query time. In the Platform edition only (§9) | 105 |
+| `NO_INLINE` | Keep a SQLScript statement out of the combined query the SQLScript optimizer builds | 134 |
+| `NO_CALC_VIEW_UNFOLDING` | Do not unfold a calculation view into SQL (also an execution hint `no_calc_view_unfolding` = `1`, or the `indexserver.ini` parameter `[calcengine] no_calc_view_unfolding`) | 210 |
+| `RESULT_CACHE_BEFORE_ANALYTIC_PRIVILEGE` | Build a view's static cache before analytic privileges of underlying views apply; the privilege is checked when the cache is read | 220 |
+
+---
+
+## 8. Guideline Coverage
+
+Every guideline of the two Performance Guides that can be read from source text maps to a rule. The others need data, statistics, the deployed catalog, or the queries that reach a view, and are listed with the reason.
+
+| Guideline (Platform topic / Cloud topic) | Rule or reason |
+| :--- | :--- |
+| Table type | `HANA-PERF-014` |
+| Indexes, partitioning, delta and main storage, denormalization | Not checked: depend on data volume and access patterns |
+| Typed columns; `NVARCHAR(<n>)` / `BINARY(<n>)` instead of `NCLOB` / `BLOB` up to 5000 | Not checked: whether a value fits needs the data. Conversions in predicates: `HANA-PERF-013` |
+| Implicit type casting | Explicit conversion of the column: `HANA-PERF-013`. Implicit casts need column types |
+| Non-equijoin or `OR` in outer joins | `HANA-PERF-011` |
+| Calculated join predicates, parameters, several tables | `HANA-PERF-012` |
+| Rearranging join predicates | `HANA-PERF-012` (filter form, qualified columns) |
+| Cyclic joins | Not checked: needs the join graph with key relations over all predicates |
+| Multi-table filter or constant projection in a subquery below an outer join | Not checked: needs column-to-table resolution inside derived tables |
+| Disjunctive `EXISTS` / `IN` | `HANA-PERF-009` |
+| `NOT IN` | `HANA-PERF-008` |
+| Set operations | `HANA-PERF-010` (`UNION` only) |
+| Multiple-column joins | Not checked: the concatenated index is a schema decision |
+| Hints | §7; `WITH HINT` reported by `HANA-PERF-006` |
+| HEX memory, read-enabled replicas | Not checked: system configuration (`[CLOUD]` only) |
+| Reduce complexity and dependencies; `NO_INLINE` | Not checked: no static threshold |
+| SQLScript optimizer: inlining and procedure flattening | `HANA-PERF-020`, `HANA-LINT-009`: an `ORDER BY` that merging turns into an inner sort |
+| Cursors | `HANA-PERF-003` |
+| `IS_EMPTY`, `RECORD_COUNT` | `HANA-PERF-007` |
+| Index-based cell access | `HANA-PERF-016` |
+| `SEARCH`, row `UPDATE` / `DELETE` operators of table variables | Not checked: the slower forms (a loop of cell assignments, a `ROW_NUMBER` copy) have no reliable token pattern |
+| `INSERT` of table variables | `HANA-PERF-015` |
+| Skipping expensive queries | Not checked: needs to know which query is expensive |
+| Dynamic SQL, `INTO` / `USING` | `HANA-PERF-006`, `HANA-SEC-001` / `002` |
+| `MAP_MERGE` / `MAP_REDUCE` | `HANA-PERF-015` names `MAP_MERGE` |
+| Row-based to set-based | `HANA-PERF-003`, `HANA-PERF-005` |
+| Busy waiting | `HANA-PERF-017` |
+| Named parameters, container signature | `HANA-PERF-018` |
+| Colon for reads | Not checked: output parameters need the callee's signature (`HANA-PERF-018`) |
+| No data found | `HANA-LINT-003` |
+| Join cardinality | `HANA-PERF-101` |
+| Optimize join columns | `HANA-PERF-102` |
+| Dynamic joins | Not checked (`checkDynamicJoin`): whether results may change with the requested fields is a modeling decision |
+| Greedy join pruning | Not checked: `[CLOUD]` modeling option without a wrong default |
+| Union pruning, parallelization, currency conversion | Not checked: need the pruning table, partitions or data |
+| Execute in SQL engine, unfolding | Not checked (`checkEnforceSQLExecution`): useful mainly for the topmost views that MDS clients query, which the view file does not tell |
+| Filter push-down in rank nodes | `HANA-PERF-106` |
+| Ignore multiple outputs | `HANA-PERF-107` (the option is also in the SPS 08 Web IDE modeler) |
+| Filter mapping | Not checked: needs the columns the queries filter on |
+| Static cache and its prerequisites | Not checked: cacheability (deterministic analytic privileges, privileges on underlying views, granularity tracking) needs the deployed views |
+| Analytical model health check | §6 maps its checks |
+| Condensed suggestions | `HANA-PERF-101` – `105`; partition criteria of joined tables need the table definitions |
+| Long build times | Not checked: the `SQL ACCESS ONLY` advice depends on front ends (`artifacts/calculationview-schema.md` §6.3) |
+| MDS query performance, cube cache | Not checked: run time only |
+
+---
+
+## 9. Edition Differences
+
+> Source: SAP HANA Performance Guide for Developers (2.0 SPS 08, build 1277)
+> Source: SAP HANA Cloud, SAP HANA Database Performance Guide for Developers (QRC 3/2026, build 585)
+
+The shared topics of chapters 5.5, 6.4 and 7 have identical text except for the rows below (compared topic by topic).
+
+| Topic | SAP HANA Platform 2.0 SPS 08 | SAP HANA Cloud QRC 3/2026 | Effect on rules |
+| :--- | :--- | :--- | :--- |
+| Table type | Column store also for tables with a full-text index | row missing | none |
+| Additional recommendations | — | HDI container design note | none |
+| Implicit type casting | Examples with `VARCHAR` / `TO_VARCHAR` | Examples with `NVARCHAR` / `TO_NVARCHAR` | none (`HANA-PERF-013` covers all conversion functions) |
+| Multiple-column joins | Hints `OPTIMIZE_METAMODEL` / `NO_OPTIMIZE_METAMODEL` | hints missing | §7.2 tags them Platform only |
+| Filter push-down | Rank nodes only | Rank and window function nodes, multiple outputs, filter mapping | `HANA-PERF-107` cites the Cloud copy and the Web IDE Modeling Guide |
+| Join pruning | — | Greedy join pruning | none |
+| Health check | Two checks, `action` always empty | Check list (`list` action) with the check names of §6 | §6 uses the Cloud names |
+| Condensed suggestions | badges as linked icons | same | `HANA-PERF-101` – `105` |

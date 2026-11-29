@@ -1,0 +1,532 @@
+# SAP HANA SQL, SQLScript & Artifact Suggestions Specification (`sql-intellisense.md`)
+
+> **Status:** Authoritative Specification (Phase 3)
+> **Platforms:** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+>
+> **Sources:**
+> - `docs/specs/catalogs/sql-keywords.json` (`sql-keywords`)
+> - `docs/specs/catalogs/builtin-functions.json` (`builtin-functions`)
+> - `docs/specs/catalogs/configuration-parameters.json` (`ALTER SYSTEM ALTER CONFIGURATION` literals, `diagnostics/configuration-rules.md`)
+> - `docs/specs/catalogs/system-views.json`, `afl-procedures.json` (schema objects of `_SYS_STATISTICS`, `_SYS_AFL`, `SAP_PA_APL`, §7)
+> - `docs/specs/catalogs/xsjs-api.json` (`xsjs`, `dbutils`, `test_tools`)
+> - `docs/specs/grammars/sql-sqlscript.md` (`SQLScript EBNF`, `SYS.SQLSCRIPT_*`, `::` variables)
+> - `docs/specs/artifacts/classic-kv-formatting.md` (`.hdbtable`, `.hdbview`, `.hdbsequence`, `.hdbti`, `.xshttpdest`)
+> - `docs/specs/artifacts/hdiconfig.md` (`.hdiconfig` properties and plug-in suffixes)
+> - `docs/specs/diagnostics/security-rules.md` (`.xsaccess`, `.hdbrole`, `.hdbgrants` keys & secure defaults)
+
+---
+
+## 1. Target Language Coverage
+
+### 1.1 SQL & SQLScript IntelliSense (`hanasql.sql.enableIntelliSense`)
+
+Triggered for:
+- Core SQL / SQLScript: `hanasql`, `sql`, `hdbprocedure`, `hdbfunction`, `hdbtablefunction`, `hdbscalarfunction`, `hdbtrigger`, `hdblibrary`
+- Headerless HDI DDL: `hdbindex`, `hdbfulltextindex`, `hdbconstraint`, `hdbvirtualtable`, `hdbtabletype`, `hdbprojectionview`, `hdbstructuredprivilege`, `hdbstructuredfilter`, `hdbresultcache`, `hdbstatistics`, `hdbsystemversioning`, `hdbschedulerjob`, `hdbremotetablereplica`, `hdbcollection`, `hdbcollectionindex`, `hdbcollectionadjindex`, `hdbfabricvirtualtable`, `hdbdropcreatetable`, `hdbapplicationtime`, `hdbgraphworkspace`, `hdbvirtualprocedure`, `hdbvirtualfunction`
+- Dual-mode extensions when NOT Classic Key-Value (`!isKeyValueArtifact(text)`): `hdbtable`, `hdbstructure`, `hdbview`, `hdbsequence`
+- SQL bodies that are not formatted as SQL: `proceduretemplate` `[XSC]` and `hdbmigrationtable` `[XSA]` `[HDI]` `[CLOUD]`. They are not in `SQL_LANGUAGES` (the formatter and SQL analyzer list). `SQL_INTELLISENSE_LANGUAGES` in `src/sql/intellisense-core.ts` is the list for this section.
+  - `.hdbmigrationtable`: the `== version = N` / `== migration = N` markers (`artifact-registry.md`) are not SQL words, so they get no hover or completion.
+  - `.proceduretemplate` (`artifact-registry.md` §4.2): a template parameter is an identifier between `<` and `>`. Hovering the identifier of `<Name>` shows nothing, even when it is also a keyword (`<Table>`, `<Schema>`). Completion offers nothing while the word before the cursor follows a `<` directly, e.g. `FROM <Ta`. A `<` followed by a space still gets completion, so `WHERE a < b` keeps it, but `a<b` without a space does not. Signature help works inside placeholder arguments, e.g. `UPPER(<Value>)`.
+
+### 1.2 Design-Time Config & Classic KV IntelliSense (`hanasql.sql.enableIntelliSense`)
+
+Triggered for:
+- JSON Config / Security Artifacts: `xsaccess`, `hdiconfig`, `hdbgrants`, `hdbrevokes`, `hdbrole` (when JSON)
+- Classic Key-Value Artifacts: `hdbtable`, `hdbstructure`, `hdbview`, `hdbsequence`, `hdbschema`, `hdbti`, `xshttpdest` (when `isKeyValueArtifact(text)` or dedicated KV language)
+
+### 1.3 Extended XSJS / XSDS / XSUnit IntelliSense (`hanasql.xsjs.enableIntelliSense`)
+
+Only in the `fallback` mode of `xsjs-language-service.md` §6.1. While VS Code's TypeScript service serves XSJS files, the same knowledge comes from `resources/xsjs.d.ts` and these providers return nothing (§6.2).
+
+Triggered for `xsjs`, `xsjslib`, covering:
+- Global `$` namespaces (`$.db`, `$.hdb`, `$.net`, `$.session`, `$.security`, `$.text`, `$.trace`, `$.util`, `$.web`, `$.jobs`, `$.Application`, `$.Session`)
+- `$.import(package, library)` module type resolution for:
+  - `sap.hana.xs.libs.dbutils` -> `xsds` (`$importEntity`, `$defineEntity`, `$getEntity`, `Entity`, `Expr`, `Query`, `Rename`, `Transaction`), `procedures` (`allProcedures`, `procedure`, `procedureOfSchema`, `setTempSchema`, `configuration`, `notrace`, `simpletrace`)
+  - `sap.hana.testtools.mockstar` -> `mockstar` / `apiFacade` (`TruncOptions`, `createTestModel`), `mockstarEnvironment` (`define`, `defineAndCreate`, `MockstarEnvironment`)
+  - `sap.hana.testtools.unit.util` -> `sqlExecutor` (`SqlExecutor`), `tableDataSet` (`TableDataSet`, `createFromArray`, `createFromCSVList`, `createFromJSON`, `createFromResultSet`, `isTableDataSet`), `tableUtils` (`TableUtils`), `dateUtils` (`DateUtils`)
+- XSUnit global BDD functions & namespace: `jasmine.*` (`CallTracker`, `Expectation`, `Spec`, `Spy`, `SpyStrategy`, `Suite`, `createSpy`, `createSpyObj`, `callHTTPService`, `dbConnection`, `hdbConnection`, `tags`, `addProfile`, `any`, `isSpy`, `log`, `objectContaining`), plus `describe`, `xdescribe`, `describeDb`, `xdescribeDb`, `it`, `xit`, `expect`, `spyOn`, `beforeEach`, `afterEach`, `beforeOnce`, `afterOnce`
+
+---
+
+## 2. Offline Suggestion, Hover & Signature Rules
+
+### 2.1 Comment & String Suppression
+
+- Line comments (`--`, `//`), block comments (`/* ... */`), and string literals MUST suppress SQL/XSJS identifier completions and hover popups.
+- **Exception (`ALTER SYSTEM ALTER CONFIGURATION`):** completion and hover work inside the file, layer, section, key and value literals of the statement, from `docs/specs/catalogs/configuration-parameters.json` (`docs/specs/diagnostics/configuration-rules.md` §3).
+- **Exception (XSJS `$.import`):** String literal completion is enabled inside the 1st and 2nd string arguments of `$.import("...", "...")` to suggest known SAP XS package and library names (`sap.hana.xs.libs.dbutils`, `sap.hana.testtools.mockstar`, `sap.hana.testtools.unit.util`, etc.).
+
+### 2.2 SQLScript Context Triggers
+
+| Trigger Context | Suggested Items | Example |
+| :--- | :--- | :--- |
+| `::` prefix | Built-in SQLScript system variables | `::ROWCOUNT`, `::SQL_ERROR_CODE`, `::SQL_ERROR_MESSAGE`, `::CURRENT_LINE_NUMBER`, `::CURRENT_OBJECT_NAME`, `::CURRENT_OBJECT_SCHEMA` |
+| `USING [SYS.]` or `SYS.` | Built-in `SYS.SQLSCRIPT_*` libraries | `SQLSCRIPT_SYNC`, `SQLSCRIPT_STRING`, `SQLSCRIPT_PRINT`, `SQLSCRIPT_LOGGING`, `SQLSCRIPT_TEST` |
+| `<libAlias>:` or `<LIB_NAME>:` | Members and constants of resolved library (from `USING [SYS.]<LIB> AS <alias>;` or direct `SQLSCRIPT_*`) | `STR_LIB:SPLIT`, `LOG_LIB:LEVEL_ERROR` |
+| `:` variable prefix (not `::` and not preceded by identifier) | Declared parameters (`IN`/`OUT`/`INOUT`) and `DECLARE` local variables/cursors/conditions in file | `:iv_id`, `:lt_items`, `:lv_total` |
+| `_SYS_STATISTICS.`, `_SYS_AFL.`, `SAP_PA_APL.`, `<schema>."` | Views, tables and AFL procedures of the schema (§7) | `_SYS_STATISTICS.HOST_SQL_PLAN_CACHE`, `_SYS_AFL.PAL_KMEANS` |
+| General identifier context | Cased SQL keywords (`KEYWORDS`), data types (`TYPES`), system constants, and built-in functions (`SYS`, `GRAPHSCRIPT`) | `SELECT`, `NVARCHAR`, `CURRENT_TIMESTAMP`, `L2DISTANCE(...)`, `COALESCE(...)` |
+| General identifier context, where the block is valid (§9.2) | Block snippets after the keywords (§9) | `IF … ELSEIF … ELSE`, `FOR … AS cursor`, `MERGE INTO … USING`, `CASE WHEN … END` |
+
+### 2.3 Case Adaptation & Platform Hints
+
+- Keyword, function, and data-type completion insert text respects `hanasql.format.keywordCase`, `hanasql.format.functionCase`, and `hanasql.format.dataTypeCase` (defaulting `'preserve'` to uppercase canonical form).
+- Built-in function completions insert call snippet `<FUNC>($1)` / `<FUNC>()` when not immediately followed by `(`.
+- Legacy `CE_*` operators carry platform notes (`[XSC]/[XSA]/[HDI]`) and are tagged `Deprecated` when `hanasql.analyze.targetPlatform === 'cloud'`.
+- **Target platform values:** `hanasql.analyze.targetPlatform` takes `auto`, `xsc`, `xsa`, `hdi` or `cloud`. `xsa` is an alias of `hdi`: an XS Advanced database module deploys through HDI, and no rule treats `[XSA]` apart from `[HDI]` yet. The alias is resolved once where the setting is read (`resolveTargetPlatform` in `src/analyzer/types.ts`), so the analyzers and IntelliSense only see `hdi`. An unknown value falls back to `auto`. No rule tells XS Advanced from HDI yet.
+
+### 2.4 Design-Time JSON & Classic KV Suggestions
+
+Key completion and hover offer exactly the keys, types, defaults and enum values of the artifact specs. `src/sql/artifact-intellisense.ts` holds one field table per context and must not add keys the specs do not list.
+
+| Language | Contexts (cursor inside ...) | Key schema |
+| :--- | :--- | :--- |
+| `xsaccess` | root, `authentication`, `cors`, `headers` | `docs/specs/artifacts/xsc-application-artifacts.md` §3 |
+| `xshttpdest` (Classic KV) | file level; enum values of `authType`, `sslAuth`, `proxyType` | `xsc-application-artifacts.md` §8 |
+| `hdiconfig` | root, `file_suffixes.<suffix>`; `plugin_name` values | `docs/specs/artifacts/hdiconfig.md`, plug-in list `artifact-registry.md` §2 / §3 |
+| `hdbgrants`, `hdbrevokes` | grantee (`object_owner`, `application_user`), privilege-set items | `docs/specs/artifacts/hdi-grants-roles.md` §2 |
+| `hdbrole` (HDI JSON) | root, `role`, privilege and role entries | `hdi-grants-roles.md` §3 |
+| `hdbtable`, `hdbview`, `hdbsequence`, `hdbschema`, `hdbti` (Classic KV) | file level, column and index objects | `docs/specs/artifacts/classic-kv-formatting.md`, `docs/specs/grammars/hdb-classic-kv.md` |
+
+The other JSON artifacts (`hdi-target-configs.md`, the rest of `xsc-application-artifacts.md`) have no key completion yet.
+
+### 2.5 XSJS Inheritance, Overloads & Hover Cards `[XSC]` `[XSA]`
+
+Applies to `xsjs` / `xsjslib` completions, hover, and signature help driven by `docs/specs/catalogs/xsjs-api.json`. Its texts are our own wording (`SPEC_RULES.md` §1 rule 9).
+
+- **Inherited member resolution:** Members and methods are collected from the resolved type and its `extends` ancestors in breadth-first order (most-derived first).
+  - Properties are deduplicated by name; the most-derived declaration wins.
+  - Methods are deduplicated by **overload signature** — `name`, `static` flag, and the ordered list of parameter `type` + `optional` flags (parameter names are ignored). The most-derived declaration wins; ancestor overloads with a distinct signature are still inherited.
+  - Example: `$.net.http.Request` → `$.web.WebRequest` → `$.web.WebEntityRequest` all declare `setBody(body: any | ArrayBuffer, index?: number)`; exactly one `setBody` overload is exposed, so completions show no `(+N overloads)` suffix and signature help lists one signature.
+- **Static vs. instance filtering:** For `class` entries, hover applies the same rule as completions — a class reference (`$.net.http.Request.x`) only matches `static` members/methods, an instance (`new $.net.http.Request(...).x`, `$.request.x`) only matches non-static ones. Namespaces are not filtered.
+- **XS Advanced notes:** an entry, member or method with `xsa` in `xsjs-api.json` gets one line after the deprecation note: `**[XSA]** Not supported in XS Advanced (@sap/xsjs).` or `**[XSA]** Differs in XS Advanced (@sap/xsjs): <note>`. The generated `resources/xsjs.d.ts` carries the same sentence in its JSDoc. Overloads that share the note show it once. Source: §2.6.
+- **Consolidated overload card:** Hover over an overloaded method (and method completion documentation) renders **one** card, never one card per overload:
+  1. One `ts` code block stacking every overload signature. When the hovered identifier is directly followed by a call `(...)`, the overload whose arity accepts the call-site argument count is listed first.
+  2. `**@deprecated**` notes: when every overload shares the same deprecation message it is shown once; otherwise each note is prefixed with the deprecated overload's signature (e.g. `$.db.getConnection(sqlcc, isolationLevel)`).
+  3. Description: shown once when all overloads share identical prose (`$.import`, `$.db.getConnection`); otherwise listed per overload as `` `name(p1, p2)` — description `` (`$.net.http.Client.request`).
+  4. `**Parameters**`: the union of all overload parameters, deduplicated by name + type + description, rendered as `` - `name` (`type`): description ``.
+
+### 2.6 XS JavaScript Reference cross-check `[XSC]` `[XSA]`
+
+> Source: SAP HANA XS JavaScript Reference, "Differences between XS JavaScript on Node.js and on SAP HANA XS Classic" (2.0 SPS 08)
+> Source: SAP HANA XS Advanced Migration Guide, "Migrated XS JavaScript (JS) Objects" § XS classic Javascript files
+
+- **Coverage.** Every `$.<...>` chain of the guide's 78 topics resolves in `xsjs-api.json`, following member types (`$.request` → `$.web.WebRequest`). That includes the HTTP method and status constants of `$.net.http`, which the catalog keeps as constant properties of the `http` member of `$.net`. The only exceptions are not XS API members: `$.repo` (not cataloged; `HANA-MIG-020`), library paths of `$.import` examples (`$.sap.myapp.lib`, `$.path.to.your.library`), and the client-side jQuery `$.ajax` in the CSRF topic. No deprecation is added or changed.
+- **`xsa` field.** The XS JavaScript Reference topic _Differences between XS JavaScript on Node.js and on SAP HANA XS Classic_ lists what `@sap/xsjs` lacks or does differently. Entries, members and methods carry `xsa: { support: "none" | "partial", note? }` (53 tags): `none` for an API the topic calls unsupported, `partial` for one that works with a stated difference. Notes are our own wording. Tagged: the `$.session` members other than `language`, `getUsername`, `hasAppPrivilege` and `assertAppPrivilege` (`none`; the two privilege checks and `language` are `partial`); `$.db.ParameterMetaData.hasDefault` / `isNullable` / `isSigned` and `$.db.ResultSetMetaData.getCatalogName` / `getColumnDisplaySize` (`none`), and their type code and name getters (`partial`); `$.db.ResultSet.close`; `$.hdb.ColumnMetadata.catalogName` / `displaySize` (`none`) and `isNullable` (`partial`); `$.jobs.Job` and `getConfiguration`; `$.jobs.JobLog.jobLogs`; `$.net.Destination`, `$.net.Mail`, `$.net.SMTPConnection`; `$.util.Zip`, `$.util.compression.gunzip`, `$.util.SAXParser` (`stop`, `resume`, the three position properties and ten handlers `none`); `$.text.analysis`; `$.web.WebResponse.setBody`; `$.web.WebRequest.headers`.
+- **Migrator.** `HANA-MIG-020` takes its `$.session` list from the `none` tags (`migration-xsc-to-hdi.md` §3). The XS Advanced Migration Guide (_Migrated XS JavaScript (JS) Objects_) and that topic agree on `hasAppPrivilege` / `assertAppPrivilege`: they still run, but check XSUAA scopes, so the rule keeps reporting them, now with a scope message instead of calling them unsupported.
+- **Not cataloged.** The same topic names `$.session.user` and `securityContext` as `@sap/xsjs` properties. The XS Classic JSDoc reference does not define them, and `xsjs-api.json` covers XS Classic (its `platform` is `XSC`), so they stay out. The `@sap/async-xsjs` library changes the call style (`await`), not the API names. Which calls it makes asynchronous is the `async` field (`xsjs-language-service.md` §7.2.1). It feeds only `resources/async-xsjs.d.ts`; our own completion and hover do not show it.
+
+### 2.7 XSJS Local Bindings on Hover `[XSC]` `[XSA]`
+
+`inferXsjsLocalBindings` reads every binding of a `.xsjs` / `.xsjslib` file in text order: `var | let | const <name> = <value>`, `var | let <name>;`, and a reassignment `<name> = <value>` (not `==`, `===`, `=>` or a compound operator). Only the first declarator of a statement is read. Bindings are file-wide: function scopes are not modeled, a later declaration of the same name starts a new binding, and a reassignment of a `const` is ignored. The shown type is the cataloged type of the latest value that has one; otherwise the type of the latest value, except that `any` keeps an earlier known type.
+
+**Type of the value**, by the first rule that matches:
+
+| Value | Type | Value shown |
+| :--- | :--- | :--- |
+| A chain that resolves in `xsjs-api.json` (`$.hdb.getConnection()`, `new $.net.http.Request(...)`, a local of a cataloged type) | the cataloged type (§2.5) | no |
+| Number literal (`42`, `-0.19`, `1e3`, `0x1F`) | `number` | yes |
+| String literal (`'...'`, `"..."`, a template without `${`) | `string` | yes |
+| `true`, `false` | `boolean` | yes |
+| `null`, `undefined` | `null`, `undefined` | yes |
+| Array literal | `number[]` / `string[]` when every element is a literal of that type, else `any[]` | when one line of 60 characters or less |
+| Object literal | `object` | when one line of 60 characters or less |
+| `function ...`, `(...) => ...`, `<name> => ...` | `function` | no |
+| Regular expression literal | `RegExp` | no |
+| `new <Name>(...)` of an uncataloged constructor | `<Name>` | no |
+| anything else | `any` | no |
+
+**Hover card** on a binding name that is not after `.`, including the name of its own declaration:
+
+1. A `ts` code block `<keyword> <name>: <type>`, where `<keyword>` is the declaring `var`, `let` or `const` (`var` for a name only ever assigned). A `const` adds ` = <value>` when its value is shown. On the declaring name itself, `var` and `let` add it too.
+2. Elsewhere, for `var` and `let`, the line *Last assignment above, line &lt;n&gt;:* followed by the assignment as written (`<name> = <value>`, whitespace collapsed, cut to 80 characters with `…`), when the latest binding of the name before the hovered name is not its declaration and its value is on one line. "Above" means text order, not control flow. Values in the code block are cut the same way.
+3. The catalog description of a cataloged type, as before.
+
+A binding hovered on its own declaration counts that declaration; a name on the right side of an assignment (`x = x + 1`) sees only the bindings whose statement ends before it. Completion and signature help use the cataloged types of the same bindings.
+
+---
+
+## 6. Built-in SQL Function Documentation `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+
+> Source: `docs/specs/catalogs/builtin-functions.json`, taken from the SQL References (Platform, Cloud, prebuilt PDF), SQLScript References, Spatial References, Hierarchy, Property Graph, Search and Series Data guides (facts only), then curated. The SAP HANA Cloud SQLScript, Spatial and Property Graph references are read from their Help Portal HTML topics (`SPEC_RULES.md` §1 rule 7), which print every syntax line whole. Every text is our own wording (`SPEC_RULES.md` §1 rule 9), checked with `node scripts/check-own-wording.js`. Catalog schema: `docs/specs/SPEC_RULES.md` §C.1.
+
+### 6.1 Function entry schema
+
+| Field | Required | Meaning |
+| :--- | :---: | :--- |
+| `name`, `library` | yes | Upper-case name; `SYS`, `GRAPHSCRIPT` or a `SQLSCRIPT_*` library. `library:name` is unique. |
+| `category` | yes | Key of `categories`. A category with a `scope` is highlighted (before `(`) and cased by `functionCase`. |
+| `kind` | yes | `function`, `aggregate`, `window`, `table-function`, `procedure`, `method` (`<geometry>.ST_Area()`), `constructor` (`NEW ST_Point(...)`, `ARRAY(...)`), `constant` (library constants), `niladic` (no parentheses: `CURRENT_DATE`). |
+| `receiverType` | methods | Type the method is called on (`ST_Geometry`, `ST_LineString`, ...). |
+| `platforms` | yes | Platforms whose reference documents the function: Platform references → `[XSC]` `[XSA]` `[HDI]`, Cloud references → `[CLOUD]`. |
+| `signatures` | yes | Every documented form, as in the reference, brackets balanced. Never a `NAME(...)` placeholder. |
+| `params` | no | `{ name, type?, optional?, keyword?, description }` per argument. `keyword` marks a clause argument (`SOURCE`, `START WHERE`, `AS`, `FROM`, `RETURNING`, `ON EMPTY`); its value is the clause text as written in the signature. `description` may be empty when the name says enough. |
+| `returnType` | yes | A data type (`BIGINT`, `ST_Point`, `TABLE`), a dependent type (`type of <string>`, `<data_type>`, `numeric (by input type)`), or a short rule (`CHAR(9), or INTEGER with a pattern`). Never a union guessed from the category. |
+| `returnDescription` | no | Result details: output columns of table functions (`Columns: ...`), the input → result type mapping of aggregates (`By input type: ...`), or a short note such as `NULL for an empty geometry`. Omitted when the return type says enough. |
+| `description` | yes | One short statement in our own words of what the function returns or does, without platform badges. Never a sentence copied from the reference. |
+| `source` | no | Chapter cited as `<guide>/<file>.md § <heading>`. |
+
+Functions not documented by any SAP HANA reference are not cataloged. Two GraphScript accessors, `SOURCE(<edge>)` and `TARGET(<edge>)`, are left out on purpose: `SOURCE (` also starts the clause of `HIERARCHY(SOURCE (SELECT ...))`. A global entry would mis-highlight that clause and give it the wrong hover. The same holds for the GraphScript type casts `INTEGER(...)`, `BIGINT(...)`, `DOUBLE(...)`, `NVARCHAR(...)` and `TIMESTAMP(...)` (Property Graph Engine Reference § Type Casts; there is no `VARCHAR` cast). Context-scoped highlighting and hover inside `LANGUAGE GRAPH` bodies are not implemented yet.
+
+**Verified absent:** these names are in neither the SAP HANA guides (a whole-word search of every guide, including the prebuilt PDFs, Data Lake, SDI and Modeling guides) nor the SAP Help Portal (full-text search of all products, 2026-11-21; the same search finds `ST_LineInterpolatePoint`, `ST_VoronoiCell`, `ST_ConcaveHull` and `TO_DATS`): `ST_AllocatedSize`, `ST_AsEsriShape`, `ST_ClosestPoint`, `ST_CurveToLine`, `ST_Duplicates`, `ST_FlipCoordinates`, `ST_GeneratePoints`, `ST_GeohashBoundary`, `ST_GeohashNeighbors`, `ST_GeomFromEsriShape`, `ST_LineHash`, `ST_LineMerge`, `ST_MakeEnvelope`, `ST_MinimumBoundingCircle`, `ST_NumPatches`, `ST_PatchN`, `ST_SetPoint`, `ST_ShortestLine`, `ST_Split`, `ST_Subdivide`, `ST_VoronoiCellAggr`, `BITAT`, `RECORD_LOCK_STATE`, `ROW_LOCK_WAIT_STATISTICS`, `TO_TIMS`. Two near misses stay out too: `ST_InterpolatePoint` occurs once, in the `ST_LineLocatePoint` remarks, as a slip for the documented `ST_LineInterpolatePoint`; `geof:ST_SetSRID` is a GeoSPARQL function of the SPARQL Reference, not an SQL built-in.
+
+**`TO_CHAR` / `TO_NCHAR`:** the SQL References have no chapter for them; they only list them among the explicit conversion functions for spatial values. Their syntax is in the calculation view SQL function list of the HANA 2.0 Modeling Guides (XS Advanced and SAP Web IDE, § Using SQL Functions > Conversion Functions): `TO_CHAR (value)` and `TO_NCHAR( string-expression [, source-charset-name ] )`. That text is copied from SAP SQL Anywhere (`TO_CHAR` purpose sentence word for word; `TO_NCHAR` syntax identical). Corroboration: both names are in the generated SAP HANA keyword list of `@sap/cds-compiler@7.2.1` (`lib/base/keywords.js`, `hana`), and `SAP-samples/hana-ml-samples` @ `5995b80a7c19` calls both with one argument on HANA (`APL-SQL/51_Get_JSON_Code_for_Standalone_Apply.sql`, `PAL-AMDP/ISLM-UnifiedClassification-example/sql_pal_ucl_sflight_validation.sql`). No source uses the `source-charset-name` argument on HANA; it stays in the signature as the only documented form, flagged in its parameter description. The earlier `[, <format>]` argument of `TO_CHAR` is in no source and was removed. The return type is not documented (`string (type not documented)`).
+
+**`CHR`:** only `CHR(1)` in the `M_TOPOLOGY_TREE` examples of the SQL References. It is not in the Modeling Guide SQL function lists, has no SAP Help Portal page for SAP HANA, and no SAP GitHub repository uses it in SQL. It stays cataloged with that one form until a reference or a test on a live system settles it. The cds-compiler keyword list does not settle this: it also misses many documented functions (string 31/48, vector 0/12), so an absence there is not evidence. `GET_NUM_SERVERS()` is documented only inside the partition clauses, without a type.
+
+### 6.2 Hover card
+
+````text
+```sql
+<signature 1> -> <returnType>
+<signature 2> -> <returnType>
+```
+
+_<Category label>[, <kind label>]_[ of `<receiverType>`] · `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+
+<description>
+
+**Parameters**
+
+- `<name>` _(<type>, optional)_: <description>      (clause arguments: `START WHERE` instead of `<name>`)
+
+**Returns** `<returnType>`: <returnDescription>
+````
+
+- Niladic values render their name only (`CURRENT_DATE -> DATE`), never `NAME(...)`.
+- A built-in procedure returning `VOID` has no **Returns** line.
+- After `.`, a spatial method name gets its method card (`p1.ST_Distance(p2)`, `ST_Point.ST_GeomFromText(...)`). Any other identifier after `.` is a qualified column name and gets no hover, except `SYS.<member>`.
+- Call context: a word that is both a keyword and a function whose signatures all need `(` shows the keyword card unless `(` follows (`LEFT JOIN` vs `LEFT(`). A `NEW`-only constructor that is also a data type (`ST_POINT`) shows the type card unless `NEW` precedes it (`geom ST_POINT(4326)` vs `NEW ST_POINT(1, 2)`).
+- A catalog keyword whose kind is `function` is labelled "built-in function".
+
+### 6.3 Signature help
+
+- Parameters of a signature: the documented positional `params` whose `<name>` occurs in that signature, in signature order, so optional arguments are separate (`ROUND(<number> [, <position> [, <rounding_mode>]])` → three parameters). An undocumented signature is split on top-level commas. Clause `params` follow, labelled with their clause text.
+- A function whose `params` are all clauses (`HIERARCHY*`, `OPENCYPHER_TABLE`) has no positional part.
+- Active parameter: the clause whose keyword sequence was typed last at the call's top level (`ERROR ON EMPTY` activates `ON EMPTY`, not `ON ERROR`). Otherwise the top-level comma count. Variadic arguments keep counting, and a comma never reaches a clause parameter.
+- `ParameterInformation.documentation` is `(<type>, optional) <description>` from `params`.
+- Niladic values and library constants get no signature help.
+
+### 6.4 Completion
+
+- `detail`: `<first signature> -> <returnType>`. `documentation`: the hover card.
+- Insert text: the bare name for constants, niladic values and functions with optional parentheses (`CURRENT_TIMESTAMP`). Otherwise `NAME()` for zero-argument functions and the snippet `NAME($1)` for the rest.
+
+---
+
+## 7. Schema Objects of the Reference Catalogs `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+
+> Source: SAP HANA Embedded Statistics Service Catalog (_SYS_STATISTICS) Reference, "GLOBAL_CATALOG_CONSISTENCY View (Embedded Statistics Service)" … "TEL_SYSTEM_OVERVIEW View (Embedded Statistics Service)" § Structure (2.0 SPS 08)
+> Source: SAP HANA Cloud, SAP HANA Database Embedded Statistics Service Catalog (_SYS_STATISTICS) Reference, "GLOBAL_CATALOG_CONSISTENCY View (Embedded Statistics Service)" … "SHARED_ALTER_PAGE_LOADABLE Procedure (Embedded Statistics Service)" § Structure (QRC 3/2026)
+> Source: SAP HANA Predictive Analysis Library (PAL), "PAL Procedures" (procedure list) and the algorithm topics "Clustering Algorithms" … "Text Tokenize" § Overview of all tables
+> Source: SAP HANA Automated Predictive Library Developer Guide _Function Reference_ topics (51 functions) § Syntax, and their _Input/Output Tables_ children
+> Source: SAP HANA Business Function Library (BFL), "Diminishing Balance Depreciation" … "Year-to-Date Statistical" § Signature, § Example (the `CALL` names the procedure)
+
+### 7.1 Decisions
+
+| Guide | Decision | Reason |
+| :--- | :--- | :--- |
+| Embedded Statistics Service Catalog (`_SYS_STATISTICS`), Platform and Cloud | Catalog: `system-views.json` (`SPEC_RULES.md` §C.3) | Monitoring SQL names these views schema-qualified; the topics are one table each (column, type, unit), so the facts carry over exactly. A live catalog (Phase 4, `SYS.VIEW_COLUMNS`) can replace the offline list later without changing the IntelliSense rules below. |
+| PAL, APL, BFL | Catalog: `afl-procedures.json` (`SPEC_RULES.md` §C.4) | They are procedures, not built-in functions: their arguments are tables in a fixed order, which a signature card shows well and which is easy to get wrong. They stay out of `builtin-functions.json` because they are not called without a schema, are not keywords, and need no highlighting. |
+
+Both catalogs keep facts only (`SPEC_RULES.md` §1 rule 9): names, kinds, column types and units, parameter order, direction and table or scalar kind. The view summaries, column descriptions, parameter tables and examples are not copied, and no entry has a description.
+
+### 7.2 Catalog contents
+
+- **`_SYS_STATISTICS`**: 93 objects (83 views, 8 tables, 2 procedures); 91 in the Platform reference, 71 in the Cloud one. 43 shared views list other columns in the Cloud reference (mostly an added `SITE_ID`; `HOST_SQL_PLAN_CACHE` adds the execution memory and buffer cache counters) and keep them in `cloudColumns`. The Platform reference prints `HOST_SAVEPOINTS.STATE` and `HOST_DATA_VOLUME_PAGE_STATISTICS.PORT` twice, with two types for `STATE`; the catalog keeps the first row. The editions name one view differently: Platform `HOST_PERSISTENT_MEMORY_VOLUME_STATISTICS`, Cloud `HOST_PERSISTENT_MEMORY_VOLUMES_STATISTICS`; both are cataloged as printed.
+- **PAL** (`_SYS_AFL`): the 279 names of the procedure list (_PAL Procedures_). 238 have their parameters, read from the _Overview of all tables_ table under the procedure's heading. The headings are written in four ways (`_SYS_AFL.PAL_X`, `_SYS_AFL. PAL_X`, `_AFL_SYS.PAL_X`, `PAL_X`) and the table header in three; all are read. 41 procedures (31 of them `PAL_MASSIVE_*` batch variants, which the _Massive Execution_ topic describes generically) have no table and get name completion only. Parameter names are the printed table labels in upper snake case (`<TRAINING DATA table>` → `TRAINING_DATA`). Tagged `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`: the SAP HANA Cloud product page links this deliverable (`CHECKLIST.md`: the Cloud PAL copy is a duplicate).
+- **APL**: 102 procedures of the two call forms that have a fixed name: `"SAP_PA_APL"."sap.pa.apl.base::<FUNCTION>"` (PROCEDURE technique, 46 names) and `"_SYS_AFL"."APL_<FUNCTION>[__OVERLOAD_<n>_<m>]"` (ANY PROCEDURE technique, 56 names). The DIRECT technique calls a wrapper the user generates, so it has no catalog name. Directions come from the _Input/Output Tables_ child, matched in order, so the `DATASET` input and the `DATASET` output of `APPLY_MODEL` keep their own direction. The `*_SCHEMA` / `*_NAME` arguments of the PROCEDURE technique are scalar strings. Tagged with all four platforms: APL 2624 documents SAP HANA Cloud as well (_Configuration Settings in the SAP HANA Cloud, SAP HANA Database_).
+- **BFL** (`_SYS_AFL`): 49 `AFLBFL_<FUNCTION>_PROC` procedures, parameters in the order of the _Signature_ tables (input tables, input values, output tables, as each topic prints them). Two procedures serve two topics each (`AFLBFL_CUMULATE_DECUMULATE_PROC`, `AFLBFL_MAX_MIN_VALUE_PROC`, selected by a flag value). The six functions that need `SYS.AFLLANG_WRAPPER_PROCEDURE_CREATE` (Delay, Driver, Forecast Driver, Forecast Dual Driver, Moving Average & Moving Sum, Time Sum) have a user-chosen procedure name and are not cataloged. Tagged `[XSC]` `[XSA]` `[HDI]`: the guide is a Platform deliverable only.
+
+### 7.3 Completion
+
+| Trigger | Candidates | Insert text |
+| :--- | :--- | :--- |
+| `_SYS_STATISTICS.` | views, tables and procedures of the schema | the name |
+| `_SYS_AFL.` | PAL, ANY PROCEDURE APL and BFL procedures | the name |
+| `SAP_PA_APL.` (empty prefix) | the PROCEDURE technique names | the name in double quotes |
+| `<schema>."` (inside a quoted name) | the same objects, compared case-sensitively | the name |
+
+The schema may be quoted (`"_SYS_AFL".`) and is compared upper-case when it is not. Candidates follow `hanasql.analyze.targetPlatform` (`cloud`: Cloud-tagged objects only; `xsc` / `hdi`: Platform-tagged; `auto`: all). Comments and strings suppress the trigger as in §2.1. Column names after a table alias are not offered: that needs the alias resolution of the live catalog.
+
+### 7.4 Hover
+
+The card shows on the name part of `<schema>.<name>` (either part may be quoted):
+
+````text
+```sql
+_SYS_STATISTICS.<VIEW> (
+  <COLUMN> <TYPE>,  -- <unit>
+  ...
+)
+```
+
+_Embedded statistics service view | table | procedure_ · `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+
+**SAP HANA Cloud:** adds `SITE_ID`; has no `<COLUMN>`.      (only when the editions list other columns)
+````
+
+With target `cloud` the card lists the Cloud columns and names the Platform differences. A procedure card is `CALL <schema>.<name>(<DIRECTION> <PARAM>, ...);` per documented call form, then `_<Library> procedure_` and the platform badges. A procedure without a parameter table says so.
+
+### 7.5 Signature help
+
+Inside the parentheses of `<schema>.<name>(` for a cataloged procedure with parameters: one signature per call form, labelled `<schema>.<name>(IN DATA, IN PARAMETER, OUT RESULT, ...)`. Each parameter is `<DIRECTION> <NAME>` with the documentation `Input table`, `Output table`, `Input value`, .... The active parameter is the top-level comma count; the active signature is the first with enough parameters.
+
+## 8. SQLScript Local Symbols: Rename, References, Definition, Highlight `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "Variable Scope Nesting" (2.0 SPS 08)
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "CREATE PROCEDURE" § Syntax (`<proc_decl_list>`, `<proc_cursor>`, `<proc_condition>`, `<proc_if>`, `<proc_loop>`, `<proc_while>`, `<proc_for>`, `<proc_foreach>`)
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "FOR Loop" § Syntax, "Looping Over Result Sets" § Syntax, "Loop" § Syntax
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "Referencing Variables", "Binding Table Variables", "Row-Type Variable" § Syntax
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "SELECT INTO with DEFAULT Values" § Syntax, "USING and INTO Clauses in DSQL"
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "Anonymous Block" § Syntax, "CREATE FUNCTION" § Syntax (`<return_parameter_list>`)
+> Source: SAP HANA Cloud, SAP HANA SQLScript Reference, "Variable Scope Nesting", "Referencing Variables", "USING and INTO Clauses in DSQL" (QRC 3/2026, same rules as the Platform topics)
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "Introduction to SQL" § Identifiers and case sensitivity
+
+### 8.1 Features
+
+| VS Code feature | Provider | Result |
+| :--- | :--- | :--- |
+| Rename Symbol (F2) | `RenameProvider` (`prepareRename`, `provideRenameEdits`) | one `WorkspaceEdit` on the current document (§8.4) |
+| Find All References | `ReferenceProvider` | the definite occurrences of §8.3, with the declaration when `includeDeclaration` is set |
+| Go to Definition | `DefinitionProvider` | the declaring name token (§8.2) |
+| Document Highlight | `DocumentHighlightProvider` | the definite occurrences, kind `Write` or `Read` as in §8.3 |
+
+- **Languages:** `hanasql`, `sql`, `hdbprocedure`, `hdbfunction`, `hdbtablefunction`, `hdbtrigger`, `hdblibrary` (from §1.1), gated by `hanasql.sql.enableIntelliSense`.
+- **Where:** inside a routine with a SQLScript body (`CREATE PROCEDURE`, `CREATE FUNCTION`, `CREATE TRIGGER`, headerless HDI routines, `DO [(...)] BEGIN ... END`). A file may hold several routines, each with its own symbols. Outside a body, all four features return nothing.
+- **Comments** never hold occurrences. Strings hold only the dynamic SQL placeholders of §8.3 row 11.
+
+### 8.2 Symbols and scopes
+
+Names compare normalized: an undelimited identifier upper-cased, a delimited one (`"..."`) as written. `lv_sum`, `LV_SUM` and `"LV_SUM"` are one name; `"lv_sum"` is another.
+
+| Kind | Declared by | Scope |
+| :--- | :--- | :--- |
+| Parameter | `IN` / `OUT` / `INOUT <name>` in the routine header; `<name> <type>` in the `RETURNS` list of a scalar function; `(IN \| OUT) <name> <type> => <value>` of an anonymous block | the routine body |
+| Header declaration | `<name> <type>;` between `AS` and `BEGIN` (`headerDeclaration` of `extractStatements`) | the routine body |
+| Variable | `DECLARE <name> [, <name>]... [CONSTANT] <type \| ROW ... \| TABLE ... \| <type> ARRAY \| LIKE ...>` | the enclosing block |
+| Cursor | `DECLARE CURSOR <name> [(<params>)] FOR <subquery>` | the enclosing block |
+| Cursor parameter | `<param> <type>` in the parentheses of `DECLARE CURSOR` | that cursor's subquery |
+| Condition | `DECLARE <name> CONDITION [FOR SQL_ERROR_CODE <n>]` | the enclosing block |
+| Loop variable | `FOR <name> IN ... DO`, `FOR <name> AS <cursor> ... DO` | the loop, `DO` to `END FOR` (see below) |
+| Implicit table variable | `<name> = <subquery>` (or another table expression: `CE_*`, `APPLY_FILTER`, `UNNEST`, `MAP_MERGE`, `:<table_variable>`) or a bare whole argument of `CALL` (an output table, `CALL p(:it_in, lt_out)`), with no visible declaration of `<name>`; the first binding is the definition, and its own value does not see it (`lt = SELECT * FROM lt` reads the table `LT`) | the routine body |
+
+**Blocks that open a scope:** `BEGIN ... END`; each branch of an `IF` (`THEN`, each `ELSEIF ... THEN`, `ELSE`, up to the next branch or `END IF`); `LOOP ... END LOOP`; `WHILE ... DO ... END WHILE`; `FOR ... DO ... END FOR`. The grammar places `<proc_decl_list>` at the start of each, so a declaration covers its whole block. The parameters, the header declarations and the declarations of the outermost `BEGIN ... END` share one scope. A `FOR` loop opens two: the loop variable's, and inside it the scope of the loop body's declarations, so a `DECLARE` in the body hides the loop variable instead of clashing with it. An inner declaration hides an outer one of the same name until its block ends. A handler body (`DECLARE EXIT | CONTINUE HANDLER FOR ... <stmt>`) sees the declarations of the block that declares the handler.
+
+**Loop variable with the name of a visible symbol.** The reference's `FOR` example declares the loop variable's name first and reads it after `END FOR`, without stating whether the loop variable is that same variable. The resolver therefore links the loop variable to the visible symbol: one symbol, renamed together. That keeps the code's meaning under either reading. Only when no symbol of that name is visible is the loop variable a symbol of its own.
+
+### 8.3 Occurrences
+
+A token is classified by the first row that matches. A bare name that resolves to no visible symbol is never an occurrence.
+
+| # | Context | Form | Occurrence | Highlight |
+| :-: | :--- | :--- | :--- | :--- |
+| 1 | The declaring token of §8.2 | `DECLARE lv_x INT`, `IN iv_id INT` | definite (declaration) | `Write` |
+| 2 | Variable reference, anywhere in the body | `:lv_x`, `:"Lv X"` | definite | `Read` |
+| 3 | Table variable written through a reference | `INSERT INTO :lt`, `UPDATE :lt`, `DELETE FROM :lt`, `:lt.INSERT(...)`, `:lt.(c1).DELETE(...)` (`TABLE_VARIABLE_METHODS`) | definite | `Write` |
+| 4 | Assignment target of an imperative statement | `lv_x = ...`, `lv_x := ...`, `la_arr[2] = ...`, `lr_row.c1 = ...`, `lt = SELECT ...` | definite | `Write` |
+| 5 | `INTO` list | `SELECT ... INTO lv_a, lv_b ...`, `FETCH c INTO lv_a`, `EXEC '...' INTO lv_a` | definite | `Write` |
+| 6 | Bare name in an imperative expression | `IF lv_x > 0`, `WHILE lv_i < 9`, `FOR i IN 1 .. lv_n`, the right side of a scalar assignment, `RETURN lv_x`, `SIGNAL ... SET MESSAGE_TEXT = lv_msg` | definite | `Read` |
+| 7 | Bare whole argument of `CALL` or `EXEC ... USING` | `CALL p(lt_in, lv_out)`, `CALL p(x => lv_out)` | definite | `Write` |
+| 8 | Cursor name | `OPEN c`, `FETCH c`, `CLOSE c`, `FOR r AS c`, `c::ISOPEN` | definite | `Read` |
+| 9 | Condition name | `DECLARE EXIT HANDLER FOR cond`, `SIGNAL cond`, `RESIGNAL cond` | definite | `Read` |
+| 10 | Bare name inside a SQL statement (`SELECT`, `INSERT`, `UPDATE`, `DELETE`, `UPSERT`, `MERGE`, the subquery of a table assignment or a cursor), outside its `INTO` list | `WHERE id = lv_id` | **ambiguous**: a column of that name takes precedence, so it is usually a column | none |
+| 11 | `:name` placeholder in a string literal of an `EXEC` / `EXECUTE IMMEDIATE` statement whose `USING` or `INTO` clause lists `name` | `EXEC 'SELECT :lv_x FROM DUMMY' INTO lv_y USING :lv_x` | **string**: `USING` / `INTO` bind placeholders by name | none |
+
+Never an occurrence: a name after `.` (`t.lv_x`, `:lr_row.lv_x`: a column or row field), the left side of `=>` (`CALL p(lv_x => :a)`: the callee's parameter), a column of a `ROW (...)` or `TABLE (...)` type or of the column list of `INSERT INTO <t> (...)`, `UPSERT <t> (...)` or `CREATE TABLE <t> (...)`, the column of `SET <column> = ...`, an alias (`AS x`, or a name right after an operand: `SELECT amount total`, `FROM orders o`, `COUNT(*) n`), a database object name (after `FROM`, `JOIN`, `UPDATE`, `UPSERT`, `INTO` of `INSERT`, `TABLE`, `CALL`, a name followed by `(` that is not a built-in function, and a user-defined type), a reserved keyword in its position, and anything in a comment. A table position that names a visible symbol (`FROM lt` with a table variable `lt`) is recorded apart, for `HANA-LINT-008` (`performance-rules.md`).
+
+**Statements.** A pragma at statement start (`@pushscope(...)`, `@popscope()`) has no `;` and is skipped. A statement that is only `<name> {. <name>} (<args>)` is a procedure call without `CALL`, read as `CALL`. An index after a reference (`:arr[i]`, `:lt.c[i]`) is an imperative expression, also inside a SQL statement.
+
+### 8.4 Rename
+
+**`prepareRename`** returns the name's range, without the `:` prefix and the double quotes, and its text as the placeholder. It refuses with a message when the cursor is on:
+
+| Cursor on | Message |
+| :--- | :--- |
+| an ambiguous occurrence (§8.3 row 10) | `'<name>' is read as a column here. Write ':<name>' to refer to the variable, then rename it.` |
+| a name after `.`, or a column of a table type | `Columns and row fields can't be renamed yet.` |
+| a table, view, procedure, function, synonym or schema name | `Renaming database objects needs the workspace index.` |
+| a keyword, built-in function, type, literal, system variable (`::ROWCOUNT`), comment or string | `This element can't be renamed.` |
+| a bare name with no visible declaration | `No declaration of '<name>' is visible here.` |
+
+**New name.** An undelimited identifier (`^[A-Za-z_][A-Za-z0-9_#$]*$`) that has no reserved role in `sql-keywords.json` is written as typed. A name typed in double quotes is written quoted at every occurrence (`"New Name"`, `:"New Name"`). Anything else is refused: `'<text>' is not a valid SQLScript identifier. Put it in double quotes.`
+
+**Conflicts.** The resolver runs again on the renamed text. The rename is refused when any occurrence of any symbol resolves to a different symbol than before:
+
+| Cause | Message |
+| :--- | :--- |
+| a symbol of the new name is declared in the same scope | `'<new>' is already declared in this block.` |
+| an inner scope declares the new name, so an occurrence of the renamed symbol would bind to it | `'<new>' is declared in an inner block and would hide the renamed symbol at line <n>.` |
+| an outer symbol of the new name is used inside the renamed symbol's scope | `The renamed symbol would hide '<new>' at line <n>.` |
+| a loop variable of the new name would become linked to the renamed symbol (§8.2) | `The loop variable '<new>' at line <n> would become the renamed variable.` |
+| the new name changes how a statement parses (an unreserved keyword in that position, such as `DO` after `WHILE`), so an occurrence no longer resolves | `'<new>' would change how line <n> is read.` |
+
+When several apply, the message is chosen in this order: same block, loop variable, inner block, hides an outer symbol, changes how a line is read. Within one cause, the first line wins. The loop variable row comes before the hiding rows because linking a loop variable also changes where its uses in the loop resolve (§8.5).
+
+**Edits.** Definite occurrences are replaced and keep their `:` prefix. The others are added with `WorkspaceEditEntryMetadata.needsConfirmation = true`, which opens the Refactor Preview:
+
+| Edit | Annotation label |
+| :--- | :--- |
+| ambiguous occurrence (§8.3 row 10) | `May be a column with the same name (no ':' prefix)` |
+| string placeholder (§8.3 row 11) | `Dynamic SQL placeholder` |
+| the declaration of a parameter | `Changes the routine signature: callers that pass '<old> =>' are not updated` |
+
+A rename whose edits are all definite is applied at once.
+
+### 8.5 Example
+
+```sql
+CREATE PROCEDURE p_tally (IN iv_limit INT, OUT ov_sum INT) AS
+BEGIN
+  DECLARE lv_sum INT = 0;              -- (A) declaration
+  FOR i IN 1 .. :iv_limit DO           -- loop variable i
+    DECLARE lv_sum INT = 10;           -- (B) hides (A) inside the loop
+    lv_sum = :lv_sum + :i;             -- (B) write, (B) read, i read
+  END FOR;
+  SELECT COUNT(*) INTO lv_sum          -- (A) write
+    FROM orders WHERE lv_sum > 0;      -- ambiguous, probably the column ORDERS.LV_SUM
+  ov_sum = :lv_sum;                    -- (A) read
+END;
+```
+
+- Renaming (A) to `lv_total` edits its declaration, the `INTO` target and the `:lv_sum` that sets `ov_sum`. The `WHERE` occurrence waits for confirmation in the Refactor Preview, and the loop lines keep `lv_sum`.
+- Renaming (A) to `i` is refused: the loop variable `i` would become linked to (A).
+- Renaming (B) to `i` is refused: (B) would hide the loop variable at `:i`.
+- Renaming (B) to `lv_total` edits only the two loop lines.
+
+### 8.6 Implementation
+
+- One resolver, pure TypeScript with no `vscode` import (`AGENTS.md` §3 rule 5), in `src/analyzer/sqlscript-symbols.ts`. `resolveSqlScriptSymbols(text)` returns the symbols (kind, name token, scope range, parent scope) and the classified occurrences of §8.3. It works on the `sql-lexical` tokens and the routine boundaries of `findProcedureHeaders`, and adds the block scopes of §8.2.
+- The queries on top of it (`prepareSqlScriptRename`, `renameSqlScriptSymbol`, `findSqlScriptReferences`, `findSqlScriptDefinition`, `findSqlScriptHighlights`) are pure too, in `src/analyzer/sqlscript-rename.ts`, and return offsets, edits and the messages of §8.4.
+- The providers live in `src/sql/providers.ts` next to completion and hover, and only map offsets to `vscode` ranges.
+- `HANA-LINT-003` – `007` keep `countUses`: they over-count on purpose (`performance-rules.md` §4). Variable hover uses the resolver (§8.8). Variable completion (`extractSqlLocalVariables`, §2.2) still reads the text before the cursor.
+
+### 8.7 Out of scope
+
+- Columns, table aliases, row fields and table-type columns.
+- Database objects, and every cross-file edit: named-argument callers of a renamed parameter, object names in `.hdbgrants` / `.hdbrole`.
+- Library member variables (`<lib>:<var>`) and global session variables.
+- XSJS (`.xsjs`, `.xsjslib`): rename and references come from VS Code's TypeScript service, not from the XSJS formatter's virtual document, which gets syntax-only features (`xsjs-language-service.md` §1, §4.2).
+
+### 8.8 Hover
+
+Hover over any occurrence of §8.3 (the declaration, a `:name` reference, a bare name, an assignment target) shows its symbol, for every language of §8.1. It comes before the keyword, function and library hovers of §2, which never apply to an occurrence. A string placeholder (row 11) gets no hover. Where the resolver finds no occurrence, a `:name` falls back to `extractSqlLocalVariables`, so a routine it cannot read still gets the old card.
+
+**Code block** (`sql`), one line. Each `<...>` part is the source text with runs of whitespace collapsed to one space, cut to 80 characters with `…`:
+
+| Kind | Line |
+| :--- | :--- |
+| Parameter | `(IN \| OUT \| INOUT) :<name> <type> [DEFAULT <value>]`; `(RETURNS) :<name> <type>` for a scalar function's `RETURNS` list; `=> <value>` instead of `DEFAULT` for an anonymous block |
+| Header declaration, variable | `(DECLARE) :<name> [CONSTANT] <type> [DEFAULT \| = \| := <value>]` |
+| Cursor | `(CURSOR) <name> [(<params>)] FOR <subquery>` |
+| Cursor parameter | `(CURSOR PARAMETER) :<name> <type>` |
+| Condition | `(CONDITION) <name> [FOR SQL_ERROR_CODE <n>]` |
+| Loop variable | `(FOR) :<name> IN [REVERSE] <from> .. <to>`, `(FOR) :<name> AS <cursor> [(<args>)]` |
+| Implicit table variable | `(TABLE VARIABLE) :<name> = <value>` for an assignment; `(TABLE VARIABLE) :<name>` for a `CALL` output, with the line *Bound by* `<call>` *at line &lt;n&gt;.* |
+
+Cursors and conditions are written without `:`, because the code names them without it. A loop variable linked to a visible symbol (§8.2) is that symbol, so its card is the symbol's.
+
+**Lines under the code block**, in this order:
+
+1. On an ambiguous occurrence (§8.3 row 10): *In a SQL statement a column named* `<name>` *takes precedence. Write* `:<name>` *to read the variable.*
+2. For a symbol that is not `CONSTANT`: the latest definite write before the hovered token, in text order, when it is not the declaration. An assignment (row 4) shows *Last assignment above, line &lt;n&gt;:* followed by the statement in code, without its `;`. The other writes show *Last write above, line &lt;n&gt;:* followed by `<what>`, where `<what>` is `SELECT ... INTO` or `FETCH ... INTO` or `EXEC ... INTO` (row 5), `a table variable operation` (row 3), `an argument of CALL` or `an argument of EXEC ... USING` (row 7), or `the FOR loop` (a linked loop variable). Text order is not control flow: the line says "above", and a write in a loop or branch counts as well.
+
+## 9. Block Snippets `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "Conditionals", "Loop", "While Loop", "FOR Loop", "Break and Continue", "Looping Over Result Sets" § Syntax
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "Variable Scope Nesting", "Autonomous Transaction", "Explicit Parallel Execution", "Anonymous Block" § Syntax
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "Define Cursor", "DECLARE EXIT HANDLER", "DECLARE CONTINUE HANDLER", "DECLARE CONDITION", "SIGNAL and RESIGNAL" § Syntax
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "MERGE INTO Statement (Data Manipulation)", "SELECT Statement (Data Manipulation)" (`<with_clause>`), "Expressions" § Case Expressions
+> Source: SAP HANA Cloud, SAP HANA SQLScript Reference, "Conditionals" … "Break and Continue", "Anonymous Block", "Define Cursor", "Looping Over Result Sets", "Autonomous Transaction", "DECLARE EXIT HANDLER" … "SIGNAL and RESIGNAL", "Explicit Parallel Execution" (QRC 3/2026, same syntax as the Platform topics)
+
+SQL completion also offers whole blocks: a control structure with its closing words, a declaration, a handler, or a statement or expression of several clauses. Each one is offered only where its code is valid, so picking it never adds a syntax diagnostic. The code is in `src/sql/block-snippets.ts`, the completion item in `getSqlCompletions` (`src/sql/intellisense-core.ts`).
+
+### 9.1 Snippets
+
+Listed in completion order. `…` in a label stands for the parts to fill in. In the code column, `<x>` is a placeholder whose default text is `x`, `$0` the final cursor position, and `/` a line break. Bodies of blocks are indented one level.
+
+| Label | Context (§9.2) | Inserted code |
+| :--- | :--- | :--- |
+| `IF … END IF` | statement | `IF <bool_expr> THEN` / `$0` / `END IF;` |
+| `IF … ELSE` | statement | `IF <bool_expr> THEN` / tab stop / `ELSE` / `$0` / `END IF;` |
+| `IF … ELSEIF` | statement | `IF <bool_expr> THEN` / tab stop / `ELSEIF <bool_expr> THEN` / `$0` / `END IF;` |
+| `IF … ELSEIF … ELSE` | statement | the two above combined, `ELSE` last |
+| `WHILE … END WHILE` | statement | `WHILE <bool_expr> DO` / `$0` / `END WHILE;` |
+| `FOR … IN … END FOR` | statement | `FOR <i> IN <1>..<10> DO` / `$0` / `END FOR;` |
+| `FOR … AS cursor` | statement | `FOR <r> AS <cursor_name> DO` / `$0` / `END FOR;` |
+| `LOOP … END LOOP` | statement | `LOOP` / `IF <bool_expr> THEN` / `BREAK;` / `END IF;` / `$0` / `END LOOP;` |
+| `BEGIN … END` | statement | `BEGIN` / `$0` / `END;` |
+| `BEGIN AUTONOMOUS TRANSACTION … END` | statement | `BEGIN AUTONOMOUS TRANSACTION` / `$0` / `END;` |
+| `BEGIN PARALLEL EXECUTION … END` | statement | `BEGIN PARALLEL EXECUTION` / `$0` / `END;` |
+| `DECLARE CURSOR … FOR SELECT` | declaration | `DECLARE CURSOR <cursor_name> FOR` / `SELECT <column_name>` / `FROM <table_name>;` |
+| `DECLARE … CONDITION` | declaration | `DECLARE <my_condition> CONDITION FOR SQL_ERROR_CODE <10000>;` |
+| `DECLARE EXIT HANDLER … BEGIN … END` | handler | `DECLARE EXIT HANDLER FOR <SQLEXCEPTION>` / `BEGIN` / `$0` / `RESIGNAL;` / `END;` |
+| `DECLARE CONTINUE HANDLER … BEGIN … END` | handler | `DECLARE CONTINUE HANDLER FOR <SQLEXCEPTION>` / `BEGIN` / `$0` / `END;` |
+| `SIGNAL … SET MESSAGE_TEXT` | statement | `SIGNAL <my_condition> SET MESSAGE_TEXT = '<message>';` |
+| `MERGE INTO … USING` | sql | `MERGE INTO <target_table> AS t` / `USING <source_table> AS s` / `ON <t.id = s.id>` / `WHEN MATCHED THEN UPDATE SET <t.val = s.val>` / `WHEN NOT MATCHED THEN INSERT VALUES (<s.id, s.val>);` |
+| `WITH … AS (…) SELECT` | sql | `WITH <q> AS (` / `SELECT <column_name>` / `FROM <table_name>` / `)` / `SELECT <column_name>` / `FROM <q>;` (the second `<q>` mirrors the first) |
+| `DO BEGIN … END` | top | `DO BEGIN` / `$0` / `END;` |
+| `CASE WHEN … END` | expression | `CASE` / `WHEN <bool_expr> THEN <then_value>` / `ELSE <else_value>` / `END` |
+| `CASE … WHEN … END` | expression | `CASE <expr>` / `WHEN <match_value> THEN <then_value>` / `ELSE <else_value>` / `END` |
+
+**Choices:**
+
+- **`ELSEIF`** is one word in SQLScript, so the labels spell it that way. More `ELSEIF` branches are added by hand.
+- **`LOOP`** has no condition of its own and ends only by `BREAK` or `RETURN`, so the snippet brings an exit test with it.
+- **Cursor and condition declarations** are separate from the loop or `SIGNAL` that uses them. `HANA-SYN-028` (`syntax-rules.md`) wants every declaration before the handlers and the executable statements of its block, so a combined "declare and loop" snippet would be wrong anywhere after the first statement.
+- **`EXIT HANDLER`** keeps `RESIGNAL;` after the cursor, so the error still reaches the caller and `HANA-LINT-001` (`performance-rules.md`) does not fire. To swallow the error on purpose, delete it.
+- **`CASE`** is offered only as an expression. SQLScript in the SAP HANA database has no `CASE` statement: no guide documents an `END CASE` for it, only the Data Lake Relational Engine.
+- **Placeholder names** are not reserved words (`bool_expr`, not `condition`), and the queries name a column instead of `*`. With the defaults kept, the inserted code has no syntax diagnostic and no `HANA-PERF-004`. A cursor loop still gets `HANA-PERF-003`, as any cursor does.
+- **Left out:**
+  - one-word statements (`BREAK`, `CONTINUE`, `RETURN`, `COMMIT`, `ROLLBACK`): keyword completion already inserts them whole;
+  - call-shaped operators (`MAP_MERGE`, `MAP_REDUCE`, `APPLY_FILTER`, `EXEC`, `EXECUTE IMMEDIATE`);
+  - whole objects (`PROCEDURE`, `FUNCTION`, `LIBRARY`): these stay static snippets in `snippets/sqlscript.code-snippets`;
+  - options that are quick to type afterwards (`REVERSE`, `SEQUENTIAL EXECUTION`, cursor parameters, `SQL_ERROR_CODE <n>` handlers, `WITH HINT`).
+- **Static `hana-exit-handler`** stays. It is a different template: it copies `::SQL_ERROR_CODE` and `::SQL_ERROR_MESSAGE` into variables and appears only under its `hana-` prefix, while the handler snippets appear under `DECLARE`.
+
+### 9.2 Where a snippet is offered
+
+The typed word must be a prefix of the snippet's first keyword (its trigger: `IF`, `WHILE`, `FOR`, `LOOP`, `BEGIN`, `DECLARE`, `SIGNAL`, `MERGE`, `WITH`, `DO`, `CASE`), compared without letter case. An empty word matches every trigger. Nothing is offered in comments or strings, after `.` or `::`, or right after `END` (`END IF`, `END FOR`, ...). The other cases of §2.2, such as `:` variables and `USING` libraries, return before the general list, so they get no snippets either.
+
+The position comes from a walk over the code tokens before the typed word. It follows `BEGIN ... END`, `IF ... END IF`, `WHILE ... END WHILE`, `FOR ... END FOR`, `LOOP ... END LOOP`, `CASE ... END` and parentheses, and tolerates code that is still being typed:
+
+- **Statement start:** one of these positions, outside parentheses and `CASE`:
+  - the first token of the file;
+  - after `;` or `BEGIN`;
+  - after a block option (`BEGIN AUTONOMOUS TRANSACTION`, `DO SEQUENTIAL EXECUTION`, and the other `BLOCK_MODIFIERS` of `sql-statements.ts`);
+  - after `THEN` or `ELSE` of an `IF`, `DO` of a `WHILE` or `FOR`, or `LOOP`.
+
+  These words come from the catalog role `compound-boundary-prev`. `THEN` and `ELSE` of a `CASE` expression are no statement start. Neither are `ELSEIF` and `IF`, which a condition follows, nor `DO` at the top level, which the anonymous block's `BEGIN` follows.
+- **In a body:** an open `BEGIN` is the body of a routine read by `resolveSqlScriptSymbols` (§8.1: `CREATE PROCEDURE | FUNCTION | TRIGGER`, headerless HDI routines, `.hdblibrary` member routines, `DO` blocks). A body that is not closed yet counts too, so the snippets work right after typing `BEGIN`. Between the members of a library, the position is not in a body.
+- **Top level:** no block or parenthesis is open, and the language is `hanasql` or `sql`. An artifact file (`.hdbprocedure`, `.hdbview`, ...) holds one object, so its top level takes none of these statements.
+- **Part of the block:** each block, each `IF` branch and each loop body starts in its declarations. A `DECLARE ... EXIT | CONTINUE HANDLER` moves it to the handlers. Any other statement, including a nested block or compound statement, moves it to the statements.
+
+| Context | Offered when |
+| :--- | :--- |
+| statement | statement start in a body |
+| declaration | statement start in a body, while the block is in its declarations |
+| handler | statement start in a body, while the block is in its declarations or handlers |
+| sql | statement start in a body, or at the top level |
+| top | statement start at the top level |
+| expression | no statement start (a `SELECT` list, the right side of an assignment, an argument, a condition, ...) |
+
+### 9.3 Completion item
+
+- **Kind** `Snippet`. **Insert text:** the body as a VS Code snippet (`${n:default}`, `$n`, `$0`). One tab per indent level, so VS Code applies the editor's indentation and the current line's indent.
+- **Case:** the upper-case words of the label, body and trigger follow `hanasql.format.keywordCase` (§2.3: `lower` lowers them, `upper` and `preserve` keep upper case). Placeholder names are lower case already, and string literals are left alone.
+- **Filter text:** the cased trigger, so every `IF` form appears with the `IF` keyword when `if` is typed.
+- **Order:** sort prefix `1~NN`, with `NN` the position in §9.1. In the sort text `<prefix>_<label>`, `1~` sorts after every keyword (`1_…`) and before functions and data types (`2_…`).
+- **Detail:** `SQLScript block`, `SQLScript declaration`, `SQLScript handler`, `SQL statement`, `SQLScript anonymous block` or `SQL expression`, by context.
+- **Documentation:** the body with its placeholders at their default text, as a `sql` code block, then one sentence of our own on what the block does.
+- **Setting:** `hanasql.sql.blockSnippets` (default `true`) turns block snippets off. Keyword completion is unchanged. `hanasql.sql.enableIntelliSense` turns off both.
+- **Layout:** each body is laid out the way the SQL formatter writes it. With its tab stops filled, formatting the inserted code changes nothing.
+
+### 9.4 Tests
+
+`test/block-snippets.test.ts`:
+
+- every body, with its defaults and a statement in each empty tab stop, has no `HANA-SYN-*` diagnostic and stays unchanged under the formatter;
+- order between keywords and functions;
+- case modes;
+- each context of §9.2 positive and negative: unclosed bodies, headerless and library routines, declarations and handlers after statements, each branch and nested block, top level and artifacts, `CASE` expressions, `THEN` / `ELSE` of a `CASE`, after `END`, parentheses, conditions, strings, comments, `.`, `::`;
+- the setting.

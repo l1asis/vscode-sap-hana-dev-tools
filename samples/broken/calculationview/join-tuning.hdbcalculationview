@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Calculation view performance patterns (performance-rules.md §6). -->
+<Calculation:scenario xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:Calculation="http://www.sap.com/ndb/BiModelCalculation.ecore"
+    id="app.fleet::CV_TRIP_COSTS" applyPrivilegeType="SQL_ANALYTIC_PRIVILEGE" dataCategory="CUBE" schemaVersion="3.0" outputViewType="Aggregation">
+  <descriptions defaultDescription="Trip costs per depot"/>
+  <dataSources>
+    <DataSource id="TRIPS" type="DATA_BASE_TABLE"><resourceUri>app.fleet::TRIPS</resourceUri></DataSource>
+    <DataSource id="DEPOTS" type="DATA_BASE_TABLE"><resourceUri>app.fleet::DEPOTS</resourceUri></DataSource>
+    <DataSource id="FUEL" type="DATA_BASE_TABLE"><resourceUri>app.fleet::FUEL</resourceUri></DataSource>
+  </dataSources>
+  <calculationViews>
+    <!-- HANA-PERF-108: column engine expression; HANA-PERF-107: consumed by two nodes, one filters. -->
+    <calculationView xsi:type="Calculation:ProjectionView" id="prj_trips">
+      <viewAttributes>
+        <viewAttribute id="TRIP_ID"/>
+        <viewAttribute id="DEPOT_ID"/>
+        <viewAttribute id="KM"/>
+      </viewAttributes>
+      <calculatedViewAttributes>
+        <calculatedViewAttribute id="DEPOT_KEY" datatype="NVARCHAR" length="10" expressionLanguage="COLUMN_ENGINE">
+          <formula>string(&quot;DEPOT_ID&quot;)</formula>
+        </calculatedViewAttribute>
+      </calculatedViewAttributes>
+      <input node="TRIPS"/>
+    </calculationView>
+    <!-- HANA-PERF-104 / 105: filter on a calculated column and on a converted column. -->
+    <calculationView xsi:type="Calculation:ProjectionView" id="prj_long_trips" filterExpressionLanguage="SQL">
+      <viewAttributes>
+        <viewAttribute id="TRIP_ID"/>
+        <viewAttribute id="DEPOT_ID"/>
+        <viewAttribute id="KM"/>
+      </viewAttributes>
+      <calculatedViewAttributes>
+        <calculatedViewAttribute id="KM_ROUNDED" datatype="INTEGER" expressionLanguage="SQL">
+          <formula>ROUND(&quot;KM&quot;, 0)</formula>
+        </calculatedViewAttribute>
+      </calculatedViewAttributes>
+      <input node="prj_trips"/>
+      <filter>&quot;KM_ROUNDED&quot; &gt; 100 AND TO_NVARCHAR(&quot;DEPOT_ID&quot;) = '7'</filter>
+    </calculationView>
+    <!-- HANA-PERF-106: rank node below a filter. -->
+    <calculationView xsi:type="Calculation:RankView" id="rnk_top_trips">
+      <viewAttributes>
+        <viewAttribute id="TRIP_ID"/>
+        <viewAttribute id="DEPOT_ID"/>
+        <viewAttribute id="KM"/>
+      </viewAttributes>
+      <input node="prj_trips"/>
+    </calculationView>
+    <calculationView xsi:type="Calculation:ProjectionView" id="prj_depot_7" filterExpressionLanguage="SQL">
+      <viewAttributes>
+        <viewAttribute id="TRIP_ID"/>
+        <viewAttribute id="DEPOT_ID"/>
+        <viewAttribute id="KM"/>
+      </viewAttributes>
+      <input node="rnk_top_trips"/>
+      <filter>&quot;DEPOT_ID&quot; = 7</filter>
+    </calculationView>
+    <!-- HANA-PERF-101: no cardinality. -->
+    <calculationView xsi:type="Calculation:JoinView" id="jn_trip_depot" joinType="inner">
+      <viewAttributes>
+        <viewAttribute id="TRIP_ID"/>
+        <viewAttribute id="DEPOT_ID"/>
+        <viewAttribute id="KM"/>
+        <viewAttribute id="DEPOT_NAME"/>
+      </viewAttributes>
+      <input node="prj_long_trips">
+        <mapping xsi:type="Calculation:AttributeMapping" target="TRIP_ID" source="TRIP_ID"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="DEPOT_ID" source="DEPOT_ID"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="KM" source="KM"/>
+      </input>
+      <input node="DEPOTS">
+        <mapping xsi:type="Calculation:AttributeMapping" target="DEPOT_NAME" source="DEPOT_NAME"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="DEPOT_ID" source="DEPOT_ID"/>
+      </input>
+      <joinAttribute name="DEPOT_ID"/>
+    </calculationView>
+    <!-- HANA-PERF-102: prunable left outer join; HANA-PERF-103: joins on a measure of the aggregation below. -->
+    <calculationView xsi:type="Calculation:AggregationView" id="agg_fuel">
+      <viewAttributes>
+        <viewAttribute id="DEPOT_ID"/>
+        <viewAttribute id="LITRES" aggregationType="sum"/>
+      </viewAttributes>
+      <input node="FUEL"/>
+    </calculationView>
+    <calculationView xsi:type="Calculation:JoinView" id="jn_fuel" joinType="leftOuter" cardinality="CN_1">
+      <viewAttributes>
+        <viewAttribute id="TRIP_ID"/>
+        <viewAttribute id="DEPOT_ID"/>
+        <viewAttribute id="KM"/>
+        <viewAttribute id="DEPOT_NAME"/>
+        <viewAttribute id="FUEL_LITRES"/>
+      </viewAttributes>
+      <input node="jn_trip_depot">
+        <mapping xsi:type="Calculation:AttributeMapping" target="TRIP_ID" source="TRIP_ID"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="DEPOT_ID" source="DEPOT_ID"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="KM" source="KM"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="DEPOT_NAME" source="DEPOT_NAME"/>
+      </input>
+      <input node="agg_fuel">
+        <mapping xsi:type="Calculation:AttributeMapping" target="FUEL_LITRES" source="LITRES"/>
+      </input>
+      <joinAttribute name="FUEL_LITRES"/>
+    </calculationView>
+    <calculationView xsi:type="Calculation:UnionView" id="un_all">
+      <viewAttributes>
+        <viewAttribute id="TRIP_ID"/>
+        <viewAttribute id="DEPOT_ID"/>
+        <viewAttribute id="KM"/>
+      </viewAttributes>
+      <input node="jn_fuel"/>
+      <input node="prj_depot_7"/>
+    </calculationView>
+    <calculationView xsi:type="Calculation:AggregationView" id="agg_out">
+      <viewAttributes>
+        <viewAttribute id="DEPOT_ID"/>
+        <viewAttribute id="KM" aggregationType="sum"/>
+      </viewAttributes>
+      <input node="un_all"/>
+    </calculationView>
+  </calculationViews>
+  <logicalModel id="agg_out">
+    <attributes>
+      <attribute id="DEPOT_ID"><keyMapping columnObjectName="agg_out" columnName="DEPOT_ID"/></attribute>
+    </attributes>
+    <baseMeasures>
+      <measure id="KM" aggregationType="sum"><measureMapping columnObjectName="agg_out" columnName="KM"/></measure>
+    </baseMeasures>
+  </logicalModel>
+</Calculation:scenario>

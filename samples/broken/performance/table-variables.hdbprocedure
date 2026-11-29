@@ -1,0 +1,37 @@
+PROCEDURE "app.fleet::COLLECT_ROUTES" (IN it_depots TABLE (depot_id INTEGER), OUT et_routes TABLE (route_id INTEGER, depot_id INTEGER))
+LANGUAGE SQLSCRIPT
+SQL SECURITY INVOKER
+READS SQL DATA
+AS
+BEGIN
+  DECLARE i INTEGER;
+  DECLARE lv_depots INTEGER;
+  DECLARE lv_first INTEGER;
+  DECLARE lv_limit INTEGER;
+  DECLARE lv_started TIMESTAMP = CURRENT_TIMESTAMP;
+  -- HANA-LINT-005: declared, never used.
+  DECLARE lv_spare NVARCHAR(10);
+  DECLARE la_ids INTEGER ARRAY;
+  DECLARE EXIT HANDLER FOR SQLEXCEPTION RESIGNAL;
+
+  -- HANA-PERF-007: size through an array copy.
+  lv_depots = CARDINALITY(ARRAY_AGG(:it_depots.depot_id));
+  -- HANA-PERF-016: array copy to read one cell.
+  la_ids = ARRAY_AGG(:it_depots.depot_id);
+  lv_first = :la_ids[1];
+
+  FOR i IN 1 .. :lv_depots DO
+    -- HANA-PERF-018: positional arguments.
+    CALL "app.fleet::ROUTES_OF_DEPOT"(:it_depots.depot_id[:i], :lv_first, lt_part);
+    -- HANA-PERF-015: table variable rebuilt with UNION ALL on every iteration.
+    et_routes = SELECT * FROM :lt_part UNION ALL SELECT * FROM :et_routes;
+  END FOR;
+
+  -- HANA-LINT-004: lv_limit is read but never assigned.
+  et_routes = SELECT route_id, depot_id FROM :et_routes WHERE route_id <= :lv_limit;
+
+  -- HANA-PERF-017: waits by polling the clock.
+  WHILE SECONDS_BETWEEN(:lv_started, CURRENT_TIMESTAMP) < 5 DO
+    lv_first = :lv_first + 1;
+  END WHILE;
+END

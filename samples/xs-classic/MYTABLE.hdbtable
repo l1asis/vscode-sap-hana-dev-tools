@@ -1,0 +1,13 @@
+table.schemaName = "MYSCHEMA";
+table.tableType = COLUMNSTORE;
+table.columns = [
+    {name = "ORDER_ID"; sqlType = VARCHAR; nullable = false; length = 20; comment = "Order number from the shop";},
+    {name = "LINE_NO"; sqlType = INTEGER; nullable = false;},
+    {name = "STATUS"; sqlType = NVARCHAR; nullable = true; length = 12; defaultValue = "OPEN";},
+    {name = "AMOUNT"; sqlType = DECIMAL; nullable = false; precision = 15; scale = 2;}];
+table.primaryKey.pkcolumns = ["ORDER_ID", "LINE_NO"];
+table.indexes = [
+    {name = "IDX_LINE_NO"; unique = false; order = ASC; indexColumns = ["LINE_NO"];},
+    {name = "IDX_ORDER_AMOUNT"; unique = true; order = DSC; indexType = B_TREE; indexColumns = ["ORDER_ID", "AMOUNT"];}];
+table.loggingType = NOLOGGING;
+table.temporary = true;

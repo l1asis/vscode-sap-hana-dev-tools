@@ -1,0 +1,12 @@
+PROCEDURE "app.fleet::summarize_trips" (
+    IN iv_depot NVARCHAR(8),
+    IN iv_since DATE,
+    OUT ev_trip_count INT,
+    OUT et_trips TABLE (trip_id INT, km DECIMAL(9, 1))
+)
+LANGUAGE SQLSCRIPT SQL SECURITY INVOKER READS SQL DATA AS
+BEGIN
+    -- iv_since was meant to filter the trips but is never used.
+    et_trips = SELECT trip_id, km FROM "app.fleet::trips" WHERE depot = :iv_depot;
+    -- ev_trip_count is never assigned: RECORD_COUNT(:et_trips) was forgotten.
+END

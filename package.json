@@ -1,0 +1,2883 @@
+{
+  "name": "sap-hana-dev-tools",
+  "displayName": "Developer Tools for SAP HANA",
+  "description": "Offline language support for SAP HANA XS Classic, XS Advanced / HDI and SAP HANA Cloud: highlighting, safe formatting, syntax, security and performance checks, IntelliSense for SQLScript and XSJS, and XSC <-> HDI migration QuickFixes. Community project, not affiliated with SAP SE.",
+  "version": "0.14.0",
+  "icon": "images/icon.png",
+  "publisher": "l1asis",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/l1asis/vscode-sap-hana-dev-tools.git"
+  },
+  "bugs": {
+    "url": "https://github.com/l1asis/vscode-sap-hana-dev-tools/issues"
+  },
+  "homepage": "https://github.com/l1asis/vscode-sap-hana-dev-tools#readme",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Formatters",
+    "Linters",
+    "Snippets"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "hanasql",
+        "aliases": [
+          "SAP HANA SQL",
+          "HANA SQL",
+          "hanasql"
+        ],
+        "extensions": [
+          ".sql"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./images/icons/sql.svg",
+          "dark": "./images/icons/sql.svg"
+        }
+      },
+      {
+        "id": "hdbprocedure",
+        "aliases": [
+          "SAP HANA Procedure"
+        ],
+        "extensions": [
+          ".hdbprocedure"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./images/icons/hdbprocedure.svg",
+          "dark": "./images/icons/hdbprocedure.svg"
+        }
+      },
+      {
+        "id": "hdbfunction",
+        "aliases": [
+          "SAP HANA Function"
+        ],
+        "extensions": [
+          ".hdbfunction"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./images/icons/hdbfunction.svg",
+          "dark": "./images/icons/hdbfunction.svg"
+        }
+      },
+      {
+        "id": "hdbtablefunction",
+        "aliases": [
+          "SAP HANA Table Function"
+        ],
+        "extensions": [
+          ".hdbtablefunction"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./images/icons/hdbtablefunction.svg",
+          "dark": "./images/icons/hdbtablefunction.svg"
+        }
+      },
+      {
+        "id": "hdbscalarfunction",
+        "aliases": [
+          "SAP HANA Scalar Function (XS Classic)"
+        ],
+        "extensions": [
+          ".hdbscalarfunction"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./images/icons/hdbfunction.svg",
+          "dark": "./images/icons/hdbfunction.svg"
+        }
+      },
+      {
+        "id": "hdbtrigger",
+        "aliases": [
+          "SAP HANA Trigger"
+        ],
+        "extensions": [
+          ".hdbtrigger"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./images/icons/hdbtrigger.svg",
+          "dark": "./images/icons/hdbtrigger.svg"
+        }
+      },
+      {
+        "id": "hdbindex",
+        "aliases": [
+          "SAP HANA Index"
+        ],
+        "extensions": [
+          ".hdbindex"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./images/icons/hdbindex.svg",
+          "dark": "./images/icons/hdbindex.svg"
+        }
+      },
+      {
+        "id": "hdbfulltextindex",
+        "aliases": [
+          "SAP HANA Fulltext Index"
+        ],
+        "extensions": [
+          ".hdbfulltextindex"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./images/icons/hdbfulltextindex.svg",
+          "dark": "./images/icons/hdbfulltextindex.svg"
+        }
+      },
+      {
+        "id": "hdbconstraint",
+        "aliases": [
+          "SAP HANA Constraint"
+        ],
+        "extensions": [
+          ".hdbconstraint"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./images/icons/hdbconstraint.svg",
+          "dark": "./images/icons/hdbconstraint.svg"
+        }
+      },
+      {
+        "id": "hdbvirtualtable",
+        "aliases": [
+          "SAP HANA Virtual Table"
+        ],
+        "extensions": [
+          ".hdbvirtualtable"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./images/icons/hdbvirtualtable.svg",
+          "dark": "./images/icons/hdbvirtualtable.svg"
+        }
+      },
+      {
+        "id": "hdbtabletype",
+        "aliases": [
+          "SAP HANA Table Type"
+        ],
+        "extensions": [
+          ".hdbtabletype"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./images/icons/hdbtabletype.svg",
+          "dark": "./images/icons/hdbtabletype.svg"
+        }
+      },
+      {
+        "id": "hdbprojectionview",
+        "aliases": [
+          "SAP HANA Projection View"
+        ],
+        "extensions": [
+          ".hdbprojectionview"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./images/icons/hdbprojectionview.svg",
+          "dark": "./images/icons/hdbprojectionview.svg"
+        }
+      },
+      {
+        "id": "hdbstructuredprivilege",
+        "aliases": [
+          "SAP HANA Structured Privilege"
+        ],
+        "extensions": [
+          ".hdbstructuredprivilege"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./images/icons/hdbstructuredprivilege.svg",
+          "dark": "./images/icons/hdbstructuredprivilege.svg"
+        }
+      },
+      {
+        "id": "hdbstructuredfilter",
+        "aliases": [
+          "SAP HANA Structured Filter"
+        ],
+        "extensions": [
+          ".hdbstructuredfilter"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./images/icons/hdbstructuredfilter.svg",
+          "dark": "./images/icons/hdbstructuredfilter.svg"
+        }
+      },
+      {
+        "id": "hdbresultcache",
+        "aliases": [
+          "SAP HANA Result Cache"
+        ],
+        "extensions": [
+          ".hdbresultcache"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./images/icons/hdbresultcache.svg",
+          "dark": "./images/icons/hdbresultcache.svg"
+        }
+      },
+      {
+        "id": "hdbstatistics",
+        "aliases": [
+          "SAP HANA Statistics"
+        ],
+        "extensions": [
+          ".hdbstatistics"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./images/icons/hdbstatistics.svg",
+          "dark": "./images/icons/hdbstatistics.svg"
+        }
+      },
+      {
+        "id": "hdbsystemversioning",
+        "aliases": [
+          "SAP HANA System Versioning"
+        ],
+        "extensions": [
+          ".hdbsystemversioning"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./images/icons/hdbsystemversioning.svg",
+          "dark": "./images/icons/hdbsystemversioning.svg"
+        }
+      },
+      {
+        "id": "hdbschedulerjob",
+        "aliases": [
+          "SAP HANA Scheduler Job"
+        ],
+        "extensions": [
+          ".hdbschedulerjob"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./images/icons/hdbschedulerjob.svg",
+          "dark": "./images/icons/hdbschedulerjob.svg"
+        }
+      },
+      {
+        "id": "hdbremotetablereplica",
+        "aliases": [
+          "SAP HANA Remote Table Replica"
+        ],
+        "extensions": [
+          ".hdbremotetablereplica"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./images/icons/hdbremotetablereplica.svg",
+          "dark": "./images/icons/hdbremotetablereplica.svg"
+        }
+      },
+      {
+        "id": "hdbcollection",
+        "aliases": [
+          "SAP HANA Collection"
+        ],
+        "extensions": [
+          ".hdbcollection"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./images/icons/hdbcollection.svg",
+          "dark": "./images/icons/hdbcollection.svg"
+        }
+      },
+      {
+        "id": "hdbcollectionindex",
+        "aliases": [
+          "SAP HANA Collection Index"
+        ],
+        "extensions": [
+          ".hdbcollectionindex"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./images/icons/hdbcollectionindex.svg",
+          "dark": "./images/icons/hdbcollectionindex.svg"
+        }
+      },
+      {
+        "id": "hdbcollectionadjindex",
+        "aliases": [
+          "SAP HANA Collection Adjacency Index"
+        ],
+        "extensions": [
+          ".hdbcollectionadjindex"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./images/icons/hdbcollectionadjindex.svg",
+          "dark": "./images/icons/hdbcollectionadjindex.svg"
+        }
+      },
+      {
+        "id": "hdblibrary",
+        "aliases": [
+          "SAP HANA SQLScript Library"
+        ],
+        "extensions": [
+          ".hdblibrary"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./images/icons/hdblibrary.svg",
+          "dark": "./images/icons/hdblibrary.svg"
+        }
+      },
+      {
+        "id": "hdbdropcreatetable",
+        "aliases": [
+          "SAP HANA Drop/Create Table"
+        ],
+        "extensions": [
+          ".hdbdropcreatetable"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./images/icons/hdbdropcreatetable.svg",
+          "dark": "./images/icons/hdbdropcreatetable.svg"
+        }
+      },
+      {
+        "id": "hdbapplicationtime",
+        "aliases": [
+          "SAP HANA Application Time"
+        ],
+        "extensions": [
+          ".hdbapplicationtime"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./images/icons/hdbapplicationtime.svg",
+          "dark": "./images/icons/hdbapplicationtime.svg"
+        }
+      },
+      {
+        "id": "hdbgraphworkspace",
+        "aliases": [
+          "SAP HANA Graph Workspace"
+        ],
+        "extensions": [
+          ".hdbgraphworkspace"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./images/icons/hdbgraphworkspace.svg",
+          "dark": "./images/icons/hdbgraphworkspace.svg"
+        }
+      },
+      {
+        "id": "hdbvirtualprocedure",
+        "aliases": [
+          "SAP HANA Virtual Procedure"
+        ],
+        "extensions": [
+          ".hdbvirtualprocedure"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./images/icons/hdbvirtualprocedure.svg",
+          "dark": "./images/icons/hdbvirtualprocedure.svg"
+        }
+      },
+      {
+        "id": "hdbvirtualfunction",
+        "aliases": [
+          "SAP HANA Virtual Function"
+        ],
+        "extensions": [
+          ".hdbvirtualfunction"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./images/icons/hdbvirtualfunction.svg",
+          "dark": "./images/icons/hdbvirtualfunction.svg"
+        }
+      },
+      {
+        "id": "hdbtable",
+        "aliases": [
+          "SAP HANA HDBTable"
+        ],
+        "extensions": [
+          ".hdbtable"
+        ],
+        "configuration": "./language-configuration-xs.json",
+        "icon": {
+          "light": "./images/icons/hdbtable.svg",
+          "dark": "./images/icons/hdbtable.svg"
+        }
+      },
+      {
+        "id": "hdbstructure",
+        "aliases": [
+          "SAP HANA HDBStructure"
+        ],
+        "extensions": [
+          ".hdbstructure"
+        ],
+        "configuration": "./language-configuration-xs.json",
+        "icon": {
+          "light": "./images/icons/hdbstructure.svg",
+          "dark": "./images/icons/hdbstructure.svg"
+        }
+      },
+      {
+        "id": "hdbview",
+        "aliases": [
+          "SAP HANA HDBView"
+        ],
+        "extensions": [
+          ".hdbview"
+        ],
+        "configuration": "./language-configuration-xs.json",
+        "icon": {
+          "light": "./images/icons/hdbview.svg",
+          "dark": "./images/icons/hdbview.svg"
+        }
+      },
+      {
+        "id": "hdbsequence",
+        "aliases": [
+          "SAP HANA HDBSequence"
+        ],
+        "extensions": [
+          ".hdbsequence"
+        ],
+        "configuration": "./language-configuration-xs.json",
+        "icon": {
+          "light": "./images/icons/hdbsequence.svg",
+          "dark": "./images/icons/hdbsequence.svg"
+        }
+      },
+      {
+        "id": "hdbschema",
+        "aliases": [
+          "SAP HANA HDBSchema"
+        ],
+        "extensions": [
+          ".hdbschema"
+        ],
+        "configuration": "./language-configuration-xs.json",
+        "icon": {
+          "light": "./images/icons/hdbschema.svg",
+          "dark": "./images/icons/hdbschema.svg"
+        }
+      },
+      {
+        "id": "hdbti",
+        "aliases": [
+          "SAP HANA Table Import"
+        ],
+        "extensions": [
+          ".hdbti"
+        ],
+        "configuration": "./language-configuration-xs.json",
+        "icon": {
+          "light": "./images/icons/hdbti.svg",
+          "dark": "./images/icons/hdbti.svg"
+        }
+      },
+      {
+        "id": "hdbdd",
+        "aliases": [
+          "SAP HANA CDS",
+          "HDBDD"
+        ],
+        "extensions": [
+          ".hdbdd"
+        ],
+        "configuration": "./language-configuration-xs.json",
+        "icon": {
+          "light": "./images/icons/hdbdd.svg",
+          "dark": "./images/icons/hdbdd.svg"
+        }
+      },
+      {
+        "id": "hdbrole",
+        "aliases": [
+          "SAP HANA Role"
+        ],
+        "extensions": [
+          ".hdbrole"
+        ],
+        "configuration": "./language-configuration-xs.json",
+        "icon": {
+          "light": "./images/icons/hdbrole.svg",
+          "dark": "./images/icons/hdbrole.svg"
+        }
+      },
+      {
+        "id": "hdbsynonym",
+        "aliases": [
+          "SAP HANA Synonym"
+        ],
+        "extensions": [
+          ".hdbsynonym"
+        ],
+        "configuration": "./language-configuration-xsjson.json",
+        "icon": {
+          "light": "./images/icons/hdbsynonym.svg",
+          "dark": "./images/icons/hdbsynonym.svg"
+        }
+      },
+      {
+        "id": "xsodata",
+        "aliases": [
+          "SAP HANA OData Service",
+          "XSOData"
+        ],
+        "extensions": [
+          ".xsodata"
+        ],
+        "configuration": "./language-configuration-xs.json",
+        "icon": {
+          "light": "./images/icons/xsodata.svg",
+          "dark": "./images/icons/xsodata.svg"
+        }
+      },
+      {
+        "id": "xshttpdest",
+        "aliases": [
+          "SAP HANA XS HTTP Destination"
+        ],
+        "extensions": [
+          ".xshttpdest"
+        ],
+        "configuration": "./language-configuration-xs.json",
+        "icon": {
+          "light": "./images/icons/xshttpdest.svg",
+          "dark": "./images/icons/xshttpdest.svg"
+        }
+      },
+      {
+        "id": "xsaccess",
+        "aliases": [
+          "SAP HANA XS Access"
+        ],
+        "extensions": [
+          ".xsaccess"
+        ],
+        "configuration": "./language-configuration-xsjson.json",
+        "filenames": [
+          ".xsaccess"
+        ],
+        "icon": {
+          "light": "./images/icons/xsaccess.svg",
+          "dark": "./images/icons/xsaccess.svg"
+        }
+      },
+      {
+        "id": "xsapp",
+        "aliases": [
+          "SAP HANA XS Application Descriptor"
+        ],
+        "extensions": [
+          ".xsapp"
+        ],
+        "configuration": "./language-configuration-xsjson.json",
+        "filenames": [
+          ".xsapp"
+        ],
+        "icon": {
+          "light": "./images/icons/xsapp.svg",
+          "dark": "./images/icons/xsapp.svg"
+        }
+      },
+      {
+        "id": "xsjob",
+        "aliases": [
+          "SAP HANA XS Job"
+        ],
+        "extensions": [
+          ".xsjob"
+        ],
+        "configuration": "./language-configuration-xsjson.json",
+        "icon": {
+          "light": "./images/icons/xsjob.svg",
+          "dark": "./images/icons/xsjob.svg"
+        }
+      },
+      {
+        "id": "xssqlcc",
+        "aliases": [
+          "SAP HANA XS SQL Connection"
+        ],
+        "extensions": [
+          ".xssqlcc"
+        ],
+        "configuration": "./language-configuration-xsjson.json",
+        "icon": {
+          "light": "./images/icons/xssqlcc.svg",
+          "dark": "./images/icons/xssqlcc.svg"
+        }
+      },
+      {
+        "id": "xsprivileges",
+        "aliases": [
+          "SAP HANA XS Privileges"
+        ],
+        "extensions": [
+          ".xsprivileges"
+        ],
+        "configuration": "./language-configuration-xsjson.json",
+        "filenames": [
+          ".xsprivileges"
+        ],
+        "icon": {
+          "light": "./images/icons/xsprivileges.svg",
+          "dark": "./images/icons/xsprivileges.svg"
+        }
+      },
+      {
+        "id": "xssecurestore",
+        "aliases": [
+          "SAP HANA XS Secure Store"
+        ],
+        "extensions": [
+          ".xssecurestore"
+        ],
+        "configuration": "./language-configuration-xsjson.json",
+        "icon": {
+          "light": "./images/icons/xssecurestore.svg",
+          "dark": "./images/icons/xssecurestore.svg"
+        }
+      },
+      {
+        "id": "analyticprivilege",
+        "aliases": [
+          "SAP HANA Analytic Privilege"
+        ],
+        "extensions": [
+          ".analyticprivilege"
+        ],
+        "configuration": "./language-configuration-xml.json",
+        "icon": {
+          "light": "./images/icons/analyticprivilege.svg",
+          "dark": "./images/icons/analyticprivilege.svg"
+        }
+      },
+      {
+        "id": "analyticview",
+        "aliases": [
+          "SAP HANA Analytic View"
+        ],
+        "extensions": [
+          ".analyticview"
+        ],
+        "configuration": "./language-configuration-xml.json",
+        "icon": {
+          "light": "./images/icons/analyticview.svg",
+          "dark": "./images/icons/analyticview.svg"
+        }
+      },
+      {
+        "id": "attributeview",
+        "aliases": [
+          "SAP HANA Attribute View"
+        ],
+        "extensions": [
+          ".attributeview"
+        ],
+        "configuration": "./language-configuration-xml.json",
+        "icon": {
+          "light": "./images/icons/attributeview.svg",
+          "dark": "./images/icons/attributeview.svg"
+        }
+      },
+      {
+        "id": "calculationview",
+        "aliases": [
+          "SAP HANA Calculation View"
+        ],
+        "extensions": [
+          ".calculationview"
+        ],
+        "configuration": "./language-configuration-xml.json",
+        "icon": {
+          "light": "./images/icons/calculationview.svg",
+          "dark": "./images/icons/calculationview.svg"
+        }
+      },
+      {
+        "id": "hdbanalyticprivilege",
+        "aliases": [
+          "SAP HANA HDI Analytic Privilege"
+        ],
+        "extensions": [
+          ".hdbanalyticprivilege"
+        ],
+        "configuration": "./language-configuration-xml.json",
+        "icon": {
+          "light": "./images/icons/hdbanalyticprivilege.svg",
+          "dark": "./images/icons/hdbanalyticprivilege.svg"
+        }
+      },
+      {
+        "id": "hdbcalculationview",
+        "aliases": [
+          "SAP HANA HDI Calculation View"
+        ],
+        "extensions": [
+          ".hdbcalculationview"
+        ],
+        "configuration": "./language-configuration-xml.json",
+        "icon": {
+          "light": "./images/icons/hdbcalculationview.svg",
+          "dark": "./images/icons/hdbcalculationview.svg"
+        }
+      },
+      {
+        "id": "hdbflowgraph",
+        "aliases": [
+          "SAP HANA Flowgraph"
+        ],
+        "extensions": [
+          ".hdbflowgraph"
+        ],
+        "configuration": "./language-configuration-xml.json",
+        "icon": {
+          "light": "./images/icons/hdbflowgraph.svg",
+          "dark": "./images/icons/hdbflowgraph.svg"
+        }
+      },
+      {
+        "id": "hdbreptask",
+        "aliases": [
+          "SAP HANA Replication Task"
+        ],
+        "extensions": [
+          ".hdbreptask"
+        ],
+        "configuration": "./language-configuration-xml.json",
+        "icon": {
+          "light": "./images/icons/hdbreptask.svg",
+          "dark": "./images/icons/hdbreptask.svg"
+        }
+      },
+      {
+        "id": "hdbsearchruleset",
+        "aliases": [
+          "SAP HANA Search Rule Set"
+        ],
+        "extensions": [
+          ".hdbsearchruleset",
+          ".searchruleset"
+        ],
+        "configuration": "./language-configuration-xml.json",
+        "icon": {
+          "light": "./images/icons/hdbsearchruleset.svg",
+          "dark": "./images/icons/hdbsearchruleset.svg"
+        }
+      },
+      {
+        "id": "hdbtextconfig",
+        "aliases": [
+          "SAP HANA Text Analysis Configuration"
+        ],
+        "extensions": [
+          ".hdbtextconfig"
+        ],
+        "configuration": "./language-configuration-xml.json",
+        "icon": {
+          "light": "./images/icons/hdbtextconfig.svg",
+          "dark": "./images/icons/hdbtextconfig.svg"
+        }
+      },
+      {
+        "id": "hdbtextdict",
+        "aliases": [
+          "SAP HANA Text Analysis Dictionary"
+        ],
+        "extensions": [
+          ".hdbtextdict"
+        ],
+        "configuration": "./language-configuration-xml.json",
+        "icon": {
+          "light": "./images/icons/hdbtextdict.svg",
+          "dark": "./images/icons/hdbtextdict.svg"
+        }
+      },
+      {
+        "id": "hdbtextminingconfig",
+        "aliases": [
+          "SAP HANA Text Mining Configuration"
+        ],
+        "extensions": [
+          ".hdbtextminingconfig",
+          ".textminingconfig"
+        ],
+        "configuration": "./language-configuration-xml.json",
+        "icon": {
+          "light": "./images/icons/hdbtextminingconfig.svg",
+          "dark": "./images/icons/hdbtextminingconfig.svg"
+        }
+      },
+      {
+        "id": "hdbmigrationtable",
+        "aliases": [
+          "SAP HANA HDI Migration Table"
+        ],
+        "extensions": [
+          ".hdbmigrationtable"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./images/icons/hdbmigrationtable.svg",
+          "dark": "./images/icons/hdbmigrationtable.svg"
+        }
+      },
+      {
+        "id": "hdbcds",
+        "aliases": [
+          "SAP HANA CDS (XS Advanced)",
+          "HDBCDS"
+        ],
+        "extensions": [
+          ".hdbcds"
+        ],
+        "configuration": "./language-configuration-xs.json",
+        "icon": {
+          "light": "./images/icons/hdbcds.svg",
+          "dark": "./images/icons/hdbcds.svg"
+        }
+      },
+      {
+        "id": "xsjs",
+        "aliases": [
+          "SAP HANA XS JavaScript",
+          "XSJS"
+        ],
+        "extensions": [
+          ".xsjs"
+        ],
+        "configuration": "./language-configuration-xs.json",
+        "icon": {
+          "light": "./images/icons/xsjs.svg",
+          "dark": "./images/icons/xsjs.svg"
+        }
+      },
+      {
+        "id": "xsjslib",
+        "aliases": [
+          "SAP HANA XS JavaScript Library",
+          "XSJSLIB"
+        ],
+        "extensions": [
+          ".xsjslib"
+        ],
+        "configuration": "./language-configuration-xs.json",
+        "icon": {
+          "light": "./images/icons/xsjslib.svg",
+          "dark": "./images/icons/xsjslib.svg"
+        }
+      },
+      {
+        "id": "hdbgrants",
+        "aliases": [
+          "SAP HANA HDI Grants"
+        ],
+        "extensions": [
+          ".hdbgrants",
+          ".hdbsynonymgrantor"
+        ],
+        "configuration": "./language-configuration-xsjson.json",
+        "icon": {
+          "light": "./images/icons/hdbgrants.svg",
+          "dark": "./images/icons/hdbgrants.svg"
+        }
+      },
+      {
+        "id": "hdbrevokes",
+        "aliases": [
+          "SAP HANA HDI Revokes"
+        ],
+        "extensions": [
+          ".hdbrevokes"
+        ],
+        "configuration": "./language-configuration-xsjson.json",
+        "icon": {
+          "light": "./images/icons/hdbrevokes.svg",
+          "dark": "./images/icons/hdbrevokes.svg"
+        }
+      },
+      {
+        "id": "hdbroleconfig",
+        "aliases": [
+          "SAP HANA HDI Role Configuration"
+        ],
+        "extensions": [
+          ".hdbroleconfig"
+        ],
+        "configuration": "./language-configuration-xsjson.json",
+        "icon": {
+          "light": "./images/icons/hdbroleconfig.svg",
+          "dark": "./images/icons/hdbroleconfig.svg"
+        }
+      },
+      {
+        "id": "hdbsynonymconfig",
+        "aliases": [
+          "SAP HANA HDI Synonym Configuration"
+        ],
+        "extensions": [
+          ".hdbsynonymconfig",
+          ".hdbsynonymtemplate"
+        ],
+        "configuration": "./language-configuration-xsjson.json",
+        "icon": {
+          "light": "./images/icons/hdbsynonymconfig.svg",
+          "dark": "./images/icons/hdbsynonymconfig.svg"
+        }
+      },
+      {
+        "id": "hdbpublicsynonym",
+        "aliases": [
+          "SAP HANA HDI Public Synonym"
+        ],
+        "extensions": [
+          ".hdbpublicsynonym"
+        ],
+        "configuration": "./language-configuration-xsjson.json",
+        "icon": {
+          "light": "./images/icons/hdbpublicsynonym.svg",
+          "dark": "./images/icons/hdbpublicsynonym.svg"
+        }
+      },
+      {
+        "id": "hdbvirtualtableconfig",
+        "aliases": [
+          "SAP HANA HDI Virtual Table Configuration"
+        ],
+        "extensions": [
+          ".hdbvirtualtableconfig"
+        ],
+        "configuration": "./language-configuration-xsjson.json",
+        "icon": {
+          "light": "./images/icons/hdbvirtualtableconfig.svg",
+          "dark": "./images/icons/hdbvirtualtableconfig.svg"
+        }
+      },
+      {
+        "id": "hdblogicalschemaconfig",
+        "aliases": [
+          "SAP HANA HDI Logical Schema Configuration"
+        ],
+        "extensions": [
+          ".hdblogicalschemaconfig"
+        ],
+        "configuration": "./language-configuration-xsjson.json",
+        "icon": {
+          "light": "./images/icons/hdblogicalschemaconfig.svg",
+          "dark": "./images/icons/hdblogicalschemaconfig.svg"
+        }
+      },
+      {
+        "id": "hdbprojectionviewconfig",
+        "aliases": [
+          "SAP HANA HDI Projection View Configuration"
+        ],
+        "extensions": [
+          ".hdbprojectionviewconfig"
+        ],
+        "configuration": "./language-configuration-xsjson.json",
+        "icon": {
+          "light": "./images/icons/hdbprojectionviewconfig.svg",
+          "dark": "./images/icons/hdbprojectionviewconfig.svg"
+        }
+      },
+      {
+        "id": "hdbtabledata",
+        "aliases": [
+          "SAP HANA HDI Table Data"
+        ],
+        "extensions": [
+          ".hdbtabledata"
+        ],
+        "configuration": "./language-configuration-xsjson.json",
+        "icon": {
+          "light": "./images/icons/hdbtabledata.svg",
+          "dark": "./images/icons/hdbtabledata.svg"
+        }
+      },
+      {
+        "id": "hdbeshconfig",
+        "aliases": [
+          "SAP HANA HDI Enterprise Search Configuration"
+        ],
+        "extensions": [
+          ".hdbeshconfig"
+        ],
+        "configuration": "./language-configuration-xsjson.json",
+        "icon": {
+          "light": "./images/icons/hdbeshconfig.svg",
+          "dark": "./images/icons/hdbeshconfig.svg"
+        }
+      },
+      {
+        "id": "hdiconfig",
+        "aliases": [
+          "SAP HANA HDI Container Configuration"
+        ],
+        "extensions": [
+          ".hdiconfig"
+        ],
+        "configuration": "./language-configuration-xsjson.json",
+        "filenames": [
+          ".hdiconfig"
+        ],
+        "icon": {
+          "light": "./images/icons/hdiconfig.svg",
+          "dark": "./images/icons/hdiconfig.svg"
+        }
+      },
+      {
+        "id": "hdinamespace",
+        "aliases": [
+          "SAP HANA HDI Namespace Rules"
+        ],
+        "extensions": [
+          ".hdinamespace"
+        ],
+        "configuration": "./language-configuration-xsjson.json",
+        "filenames": [
+          ".hdinamespace"
+        ],
+        "icon": {
+          "light": "./images/icons/hdinamespace.svg",
+          "dark": "./images/icons/hdinamespace.svg"
+        }
+      },
+      {
+        "id": "xsoauthappconfig",
+        "aliases": [
+          "SAP HANA XS OAuth Application Configuration"
+        ],
+        "extensions": [
+          ".xsoauthappconfig"
+        ],
+        "configuration": "./language-configuration-xsjson.json",
+        "icon": {
+          "light": "./images/icons/xsoauthappconfig.svg",
+          "dark": "./images/icons/xsoauthappconfig.svg"
+        }
+      },
+      {
+        "id": "xsoauthclientconfig",
+        "aliases": [
+          "SAP HANA XS OAuth Client Configuration"
+        ],
+        "extensions": [
+          ".xsoauthclientconfig"
+        ],
+        "configuration": "./language-configuration-xsjson.json",
+        "icon": {
+          "light": "./images/icons/xsoauthclientconfig.svg",
+          "dark": "./images/icons/xsoauthclientconfig.svg"
+        }
+      },
+      {
+        "id": "xsoauthclientflavor",
+        "aliases": [
+          "SAP HANA XS OAuth Client Flavor"
+        ],
+        "extensions": [
+          ".xsoauthclientflavor"
+        ],
+        "configuration": "./language-configuration-xsjson.json",
+        "icon": {
+          "light": "./images/icons/xsoauthclientflavor.svg",
+          "dark": "./images/icons/xsoauthclientflavor.svg"
+        }
+      },
+      {
+        "id": "hdbtextrule",
+        "aliases": [
+          "SAP HANA Text Analysis Rules"
+        ],
+        "extensions": [
+          ".hdbtextrule"
+        ],
+        "configuration": "./language-configuration-xs.json",
+        "icon": {
+          "light": "./images/icons/hdbtextrule.svg",
+          "dark": "./images/icons/hdbtextrule.svg"
+        }
+      },
+      {
+        "id": "hdbtextinclude",
+        "aliases": [
+          "SAP HANA Text Analysis Rules Include"
+        ],
+        "extensions": [
+          ".hdbtextinclude"
+        ],
+        "configuration": "./language-configuration-xs.json",
+        "icon": {
+          "light": "./images/icons/hdbtextinclude.svg",
+          "dark": "./images/icons/hdbtextinclude.svg"
+        }
+      },
+      {
+        "id": "hdbtextlexicon",
+        "aliases": [
+          "SAP HANA Text Analysis Lexicon"
+        ],
+        "extensions": [
+          ".hdbtextlexicon"
+        ],
+        "configuration": "./language-configuration-xs.json",
+        "icon": {
+          "light": "./images/icons/hdbtextlexicon.svg",
+          "dark": "./images/icons/hdbtextlexicon.svg"
+        }
+      },
+      {
+        "id": "hdblogicalschema",
+        "aliases": [
+          "SAP HANA HDI Logical Schema"
+        ],
+        "extensions": [
+          ".hdblogicalschema"
+        ],
+        "configuration": "./language-configuration-xsjson.json",
+        "icon": {
+          "light": "./images/icons/hdblogicalschema.svg",
+          "dark": "./images/icons/hdblogicalschema.svg"
+        }
+      },
+      {
+        "id": "hdbsysbicsynonym",
+        "aliases": [
+          "SAP HANA HDI _SYS_BIC Synonym"
+        ],
+        "extensions": [
+          ".hdbsysbicsynonym"
+        ],
+        "configuration": "./language-configuration-xsjson.json",
+        "icon": {
+          "light": "./images/icons/hdbsysbicsynonym.svg",
+          "dark": "./images/icons/hdbsysbicsynonym.svg"
+        }
+      },
+      {
+        "id": "hdbvirtualprocedureconfig",
+        "aliases": [
+          "SAP HANA HDI Virtual Procedure Configuration"
+        ],
+        "extensions": [
+          ".hdbvirtualprocedureconfig"
+        ],
+        "configuration": "./language-configuration-xsjson.json",
+        "icon": {
+          "light": "./images/icons/hdbvirtualprocedureconfig.svg",
+          "dark": "./images/icons/hdbvirtualprocedureconfig.svg"
+        }
+      },
+      {
+        "id": "hdbvirtualfunctionconfig",
+        "aliases": [
+          "SAP HANA HDI Virtual Function Configuration"
+        ],
+        "extensions": [
+          ".hdbvirtualfunctionconfig"
+        ],
+        "configuration": "./language-configuration-xsjson.json",
+        "icon": {
+          "light": "./images/icons/hdbvirtualfunctionconfig.svg",
+          "dark": "./images/icons/hdbvirtualfunctionconfig.svg"
+        }
+      },
+      {
+        "id": "hdbafllangprocedure",
+        "aliases": [
+          "SAP HANA HDI AFL Language Procedure"
+        ],
+        "extensions": [
+          ".hdbafllangprocedure"
+        ],
+        "configuration": "./language-configuration-xsjson.json",
+        "icon": {
+          "light": "./images/icons/hdbafllangprocedure.svg",
+          "dark": "./images/icons/hdbafllangprocedure.svg"
+        }
+      },
+      {
+        "id": "hdbfabricvirtualtable",
+        "aliases": [
+          "SAP HANA HDI Fabric Virtual Table"
+        ],
+        "extensions": [
+          ".hdbfabricvirtualtable"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./images/icons/hdbfabricvirtualtable.svg",
+          "dark": "./images/icons/hdbfabricvirtualtable.svg"
+        }
+      },
+      {
+        "id": "hdbfabricvirtualtableconfig",
+        "aliases": [
+          "SAP HANA HDI Fabric Virtual Table Configuration"
+        ],
+        "extensions": [
+          ".hdbfabricvirtualtableconfig"
+        ],
+        "configuration": "./language-configuration-xsjson.json",
+        "icon": {
+          "light": "./images/icons/hdbfabricvirtualtableconfig.svg",
+          "dark": "./images/icons/hdbfabricvirtualtableconfig.svg"
+        }
+      },
+      {
+        "id": "hdbvirtualpackagehadoop",
+        "aliases": [
+          "SAP HANA HDI Hadoop Virtual Package"
+        ],
+        "extensions": [
+          ".hdbvirtualpackagehadoop"
+        ],
+        "icon": {
+          "light": "./images/icons/hdbvirtualpackagehadoop.svg",
+          "dark": "./images/icons/hdbvirtualpackagehadoop.svg"
+        }
+      },
+      {
+        "id": "hdbvirtualpackagesparksql",
+        "aliases": [
+          "SAP HANA HDI SparkSQL Virtual Package"
+        ],
+        "extensions": [
+          ".hdbvirtualpackagesparksql"
+        ],
+        "icon": {
+          "light": "./images/icons/hdbvirtualpackagesparksql.svg",
+          "dark": "./images/icons/hdbvirtualpackagesparksql.svg"
+        }
+      },
+      {
+        "id": "hdbmrjob",
+        "aliases": [
+          "SAP HANA HDI Hadoop MapReduce Job"
+        ],
+        "extensions": [
+          ".hdbmrjob",
+          ".hdbrmjob",
+          ".hdbhadoopmrjob"
+        ],
+        "icon": {
+          "light": "./images/icons/hdbmrjob.svg",
+          "dark": "./images/icons/hdbmrjob.svg"
+        }
+      },
+      {
+        "id": "hdbremotesource",
+        "aliases": [
+          "SAP HANA XS Classic Remote Source"
+        ],
+        "extensions": [
+          ".hdbremotesource"
+        ],
+        "icon": {
+          "light": "./images/icons/hdbremotesource.svg",
+          "dark": "./images/icons/hdbremotesource.svg"
+        }
+      },
+      {
+        "id": "xsappsite",
+        "aliases": [
+          "SAP HANA XS Application Site"
+        ],
+        "extensions": [
+          ".xsappsite"
+        ],
+        "configuration": "./language-configuration-xsjson.json",
+        "icon": {
+          "light": "./images/icons/xsappsite.svg",
+          "dark": "./images/icons/xsappsite.svg"
+        }
+      },
+      {
+        "id": "hdbdecisiontable",
+        "aliases": [
+          "SAP HANA Decision Table"
+        ],
+        "extensions": [
+          ".hdbdecisiontable",
+          ".hdbruldec",
+          ".decrule"
+        ],
+        "configuration": "./language-configuration-xml.json",
+        "icon": {
+          "light": "./images/icons/hdbdecisiontable.svg",
+          "dark": "./images/icons/hdbdecisiontable.svg"
+        }
+      },
+      {
+        "id": "xswidget",
+        "aliases": [
+          "SAP HANA XS Widget Catalog"
+        ],
+        "extensions": [
+          ".xswidget"
+        ],
+        "configuration": "./language-configuration-xml.json",
+        "icon": {
+          "light": "./images/icons/xswidget.svg",
+          "dark": "./images/icons/xswidget.svg"
+        }
+      },
+      {
+        "id": "xsxmla",
+        "aliases": [
+          "SAP HANA XS XMLA Service"
+        ],
+        "extensions": [
+          ".xsxmla"
+        ],
+        "configuration": "./language-configuration-xs.json",
+        "icon": {
+          "light": "./images/icons/xsxmla.svg",
+          "dark": "./images/icons/xsxmla.svg"
+        }
+      },
+      {
+        "id": "hdbtid",
+        "aliases": [
+          "SAP HANA Table Import Data"
+        ],
+        "extensions": [
+          ".hdbtid"
+        ],
+        "configuration": "./language-configuration-xs.json",
+        "icon": {
+          "light": "./images/icons/hdbtid.svg",
+          "dark": "./images/icons/hdbtid.svg"
+        }
+      },
+      {
+        "id": "hdbtim",
+        "aliases": [
+          "SAP HANA Table Import Schema"
+        ],
+        "extensions": [
+          ".hdbtim"
+        ],
+        "configuration": "./language-configuration-xs.json",
+        "icon": {
+          "light": "./images/icons/hdbtim.svg",
+          "dark": "./images/icons/hdbtim.svg"
+        }
+      },
+      {
+        "id": "xscprocedure",
+        "aliases": [
+          "SAP HANA XS Classic XML Procedure (deprecated)"
+        ],
+        "extensions": [
+          ".procedure"
+        ],
+        "configuration": "./language-configuration-xml.json",
+        "icon": {
+          "light": "./images/icons/hdbprocedure.svg",
+          "dark": "./images/icons/hdbprocedure.svg"
+        }
+      },
+      {
+        "id": "proceduretemplate",
+        "aliases": [
+          "SAP HANA Procedure Template (XS Classic)"
+        ],
+        "extensions": [
+          ".proceduretemplate"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./images/icons/hdbprocedure.svg",
+          "dark": "./images/icons/hdbprocedure.svg"
+        }
+      },
+      {
+        "id": "hdbtextbundle",
+        "aliases": [
+          "SAP HANA Text Bundle (XS Classic)"
+        ],
+        "extensions": [
+          ".hdbtextbundle"
+        ],
+        "configuration": "./language-configuration-properties.json",
+        "icon": {
+          "light": "./images/icons/hdbtextbundle.svg",
+          "dark": "./images/icons/hdbtextbundle.svg"
+        }
+      },
+      {
+        "id": "hdbflowgraphtemplate",
+        "aliases": [
+          "SAP HANA XS Classic Node Palette Flowgraph"
+        ],
+        "extensions": [
+          ".hdbflowgraphtemplate"
+        ],
+        "configuration": "./language-configuration-xml.json",
+        "icon": {
+          "light": "./images/icons/hdbflowgraphtemplate.svg",
+          "dark": "./images/icons/hdbflowgraphtemplate.svg"
+        }
+      },
+      {
+        "id": "aflpmml",
+        "aliases": [
+          "SAP HANA XS Classic AFL Model"
+        ],
+        "extensions": [
+          ".aflpmml"
+        ],
+        "configuration": "./language-configuration-xml.json",
+        "icon": {
+          "light": "./images/icons/aflpmml.svg",
+          "dark": "./images/icons/aflpmml.svg"
+        }
+      },
+      {
+        "id": "dqconfig",
+        "aliases": [
+          "SAP HANA XS Classic Data Quality Configuration"
+        ],
+        "extensions": [
+          ".dqconfig"
+        ],
+        "configuration": "./language-configuration-xml.json",
+        "icon": {
+          "light": "./images/icons/dqconfig.svg",
+          "dark": "./images/icons/dqconfig.svg"
+        }
+      },
+      {
+        "id": "xscdataflow",
+        "aliases": [
+          "SAP HANA XS Classic Data Provisioning Flow"
+        ],
+        "extensions": [
+          ".dataflow"
+        ],
+        "configuration": "./language-configuration-xml.json",
+        "icon": {
+          "light": "./images/icons/xscdataflow.svg",
+          "dark": "./images/icons/xscdataflow.svg"
+        }
+      },
+      {
+        "id": "epmmodel",
+        "aliases": [
+          "SAP HANA XS Classic EPM Model"
+        ],
+        "extensions": [
+          ".epmmodel"
+        ],
+        "configuration": "./language-configuration-xml.json",
+        "icon": {
+          "light": "./images/icons/epmmodel.svg",
+          "dark": "./images/icons/epmmodel.svg"
+        }
+      },
+      {
+        "id": "epmquerysource",
+        "aliases": [
+          "SAP HANA XS Classic EPM Query Source"
+        ],
+        "extensions": [
+          ".epmquerysource"
+        ],
+        "configuration": "./language-configuration-xml.json",
+        "icon": {
+          "light": "./images/icons/epmquerysource.svg",
+          "dark": "./images/icons/epmquerysource.svg"
+        }
+      },
+      {
+        "id": "halmscenario",
+        "aliases": [
+          "SAP HANA Application Lifecycle Management Scenario"
+        ],
+        "extensions": [
+          ".halmscenario"
+        ],
+        "configuration": "./language-configuration-xml.json",
+        "icon": {
+          "light": "./images/icons/halmscenario.svg",
+          "dark": "./images/icons/halmscenario.svg"
+        }
+      },
+      {
+        "id": "pvsscenario",
+        "aliases": [
+          "SAP HANA Operational Process Intelligence Scenario"
+        ],
+        "extensions": [
+          ".pvsscenario"
+        ],
+        "configuration": "./language-configuration-xml.json",
+        "icon": {
+          "light": "./images/icons/pvsscenario.svg",
+          "dark": "./images/icons/pvsscenario.svg"
+        }
+      },
+      {
+        "id": "ignore",
+        "filenames": [
+          ".hdiignore"
+        ]
+      }
+    ],
+    "grammars": [
+      {
+        "language": "hanasql",
+        "scopeName": "source.hanasql",
+        "path": "./syntaxes/hanasql.tmLanguage.json"
+      },
+      {
+        "language": "hdbprocedure",
+        "scopeName": "source.hanasql",
+        "path": "./syntaxes/hanasql.tmLanguage.json"
+      },
+      {
+        "language": "hdbfunction",
+        "scopeName": "source.hanasql",
+        "path": "./syntaxes/hanasql.tmLanguage.json"
+      },
+      {
+        "language": "hdbtablefunction",
+        "scopeName": "source.hanasql",
+        "path": "./syntaxes/hanasql.tmLanguage.json"
+      },
+      {
+        "language": "hdbscalarfunction",
+        "scopeName": "source.hanasql",
+        "path": "./syntaxes/hanasql.tmLanguage.json"
+      },
+      {
+        "language": "hdbtrigger",
+        "scopeName": "source.hanasql",
+        "path": "./syntaxes/hanasql.tmLanguage.json"
+      },
+      {
+        "language": "hdbindex",
+        "scopeName": "source.hanasql",
+        "path": "./syntaxes/hanasql.tmLanguage.json"
+      },
+      {
+        "language": "hdbfulltextindex",
+        "scopeName": "source.hanasql",
+        "path": "./syntaxes/hanasql.tmLanguage.json"
+      },
+      {
+        "language": "hdbconstraint",
+        "scopeName": "source.hanasql",
+        "path": "./syntaxes/hanasql.tmLanguage.json"
+      },
+      {
+        "language": "hdbvirtualtable",
+        "scopeName": "source.hanasql",
+        "path": "./syntaxes/hanasql.tmLanguage.json"
+      },
+      {
+        "language": "hdbtabletype",
+        "scopeName": "source.hanasql",
+        "path": "./syntaxes/hanasql.tmLanguage.json"
+      },
+      {
+        "language": "hdbprojectionview",
+        "scopeName": "source.hanasql",
+        "path": "./syntaxes/hanasql.tmLanguage.json"
+      },
+      {
+        "language": "hdbstructuredprivilege",
+        "scopeName": "source.hanasql",
+        "path": "./syntaxes/hanasql.tmLanguage.json"
+      },
+      {
+        "language": "hdbstructuredfilter",
+        "scopeName": "source.hanasql",
+        "path": "./syntaxes/hanasql.tmLanguage.json"
+      },
+      {
+        "language": "hdbresultcache",
+        "scopeName": "source.hanasql",
+        "path": "./syntaxes/hanasql.tmLanguage.json"
+      },
+      {
+        "language": "hdbstatistics",
+        "scopeName": "source.hanasql",
+        "path": "./syntaxes/hanasql.tmLanguage.json"
+      },
+      {
+        "language": "hdbsystemversioning",
+        "scopeName": "source.hanasql",
+        "path": "./syntaxes/hanasql.tmLanguage.json"
+      },
+      {
+        "language": "hdbschedulerjob",
+        "scopeName": "source.hanasql",
+        "path": "./syntaxes/hanasql.tmLanguage.json"
+      },
+      {
+        "language": "hdbremotetablereplica",
+        "scopeName": "source.hanasql",
+        "path": "./syntaxes/hanasql.tmLanguage.json"
+      },
+      {
+        "language": "hdbcollection",
+        "scopeName": "source.hanasql",
+        "path": "./syntaxes/hanasql.tmLanguage.json"
+      },
+      {
+        "language": "hdblibrary",
+        "scopeName": "source.hanasql",
+        "path": "./syntaxes/hanasql.tmLanguage.json"
+      },
+      {
+        "language": "hdbdropcreatetable",
+        "scopeName": "source.hanasql",
+        "path": "./syntaxes/hanasql.tmLanguage.json"
+      },
+      {
+        "language": "hdbapplicationtime",
+        "scopeName": "source.hanasql",
+        "path": "./syntaxes/hanasql.tmLanguage.json"
+      },
+      {
+        "language": "hdbgraphworkspace",
+        "scopeName": "source.hanasql",
+        "path": "./syntaxes/hanasql.tmLanguage.json"
+      },
+      {
+        "language": "hdbvirtualprocedure",
+        "scopeName": "source.hanasql",
+        "path": "./syntaxes/hanasql.tmLanguage.json"
+      },
+      {
+        "language": "hdbvirtualfunction",
+        "scopeName": "source.hanasql",
+        "path": "./syntaxes/hanasql.tmLanguage.json"
+      },
+      {
+        "language": "hdbtable",
+        "scopeName": "source.hdbtable",
+        "path": "./syntaxes/hdbtable.tmLanguage.json"
+      },
+      {
+        "language": "hdbstructure",
+        "scopeName": "source.hdbstructure",
+        "path": "./syntaxes/hdbstructure.tmLanguage.json"
+      },
+      {
+        "language": "hdbview",
+        "scopeName": "source.hdbview",
+        "path": "./syntaxes/hdbview.tmLanguage.json"
+      },
+      {
+        "language": "hdbsequence",
+        "scopeName": "source.hdbsequence",
+        "path": "./syntaxes/hdbsequence.tmLanguage.json"
+      },
+      {
+        "language": "hdbschema",
+        "scopeName": "source.hdbschema",
+        "path": "./syntaxes/hdbschema.tmLanguage.json"
+      },
+      {
+        "language": "hdbti",
+        "scopeName": "source.hdbti",
+        "path": "./syntaxes/hdbti.tmLanguage.json"
+      },
+      {
+        "language": "hdbdd",
+        "scopeName": "source.hdbdd",
+        "path": "./syntaxes/hdbdd.tmLanguage.json"
+      },
+      {
+        "language": "hdbrole",
+        "scopeName": "source.hdbrole",
+        "path": "./syntaxes/hdbrole.tmLanguage.json"
+      },
+      {
+        "language": "hdbsynonym",
+        "scopeName": "source.hdbsynonym",
+        "path": "./syntaxes/hdbsynonym.tmLanguage.json"
+      },
+      {
+        "language": "xsodata",
+        "scopeName": "source.xsodata",
+        "path": "./syntaxes/xsodata.tmLanguage.json"
+      },
+      {
+        "language": "xshttpdest",
+        "scopeName": "source.xshttpdest",
+        "path": "./syntaxes/xshttpdest.tmLanguage.json"
+      },
+      {
+        "language": "xsaccess",
+        "scopeName": "source.xsaccess",
+        "path": "./syntaxes/xsaccess.tmLanguage.json"
+      },
+      {
+        "language": "xsapp",
+        "scopeName": "source.xsapp",
+        "path": "./syntaxes/xsapp.tmLanguage.json"
+      },
+      {
+        "language": "xsjob",
+        "scopeName": "source.xsjob",
+        "path": "./syntaxes/xsjob.tmLanguage.json"
+      },
+      {
+        "language": "xssqlcc",
+        "scopeName": "source.xssqlcc",
+        "path": "./syntaxes/xssqlcc.tmLanguage.json"
+      },
+      {
+        "language": "xsprivileges",
+        "scopeName": "source.xsprivileges",
+        "path": "./syntaxes/xsprivileges.tmLanguage.json"
+      },
+      {
+        "language": "xssecurestore",
+        "scopeName": "source.xssecurestore",
+        "path": "./syntaxes/xssecurestore.tmLanguage.json"
+      },
+      {
+        "language": "hdbmigrationtable",
+        "scopeName": "source.hdbmigrationtable",
+        "path": "./syntaxes/hdbmigrationtable.tmLanguage.json"
+      },
+      {
+        "language": "hdbcds",
+        "scopeName": "source.hdbcds",
+        "path": "./syntaxes/hdbcds.tmLanguage.json"
+      },
+      {
+        "language": "xsjs",
+        "scopeName": "source.xsjs",
+        "path": "./syntaxes/xsjs.tmLanguage.json"
+      },
+      {
+        "language": "xsjslib",
+        "scopeName": "source.xsjs",
+        "path": "./syntaxes/xsjs.tmLanguage.json"
+      },
+      {
+        "scopeName": "xsjs.injection",
+        "path": "./syntaxes/xsjs-injection.tmLanguage.json",
+        "injectTo": [
+          "source.xsjs"
+        ]
+      },
+      {
+        "language": "hdbgrants",
+        "scopeName": "source.hdbgrants",
+        "path": "./syntaxes/hdbgrants.tmLanguage.json"
+      },
+      {
+        "language": "hdbrevokes",
+        "scopeName": "source.hdbrevokes",
+        "path": "./syntaxes/hdbrevokes.tmLanguage.json"
+      },
+      {
+        "language": "hdbroleconfig",
+        "scopeName": "source.hdbroleconfig",
+        "path": "./syntaxes/hdbroleconfig.tmLanguage.json"
+      },
+      {
+        "language": "hdbsynonymconfig",
+        "scopeName": "source.hdbsynonymconfig",
+        "path": "./syntaxes/hdbsynonymconfig.tmLanguage.json"
+      },
+      {
+        "language": "hdbpublicsynonym",
+        "scopeName": "source.hdbpublicsynonym",
+        "path": "./syntaxes/hdbpublicsynonym.tmLanguage.json"
+      },
+      {
+        "language": "hdbvirtualtableconfig",
+        "scopeName": "source.hdbvirtualtableconfig",
+        "path": "./syntaxes/hdbvirtualtableconfig.tmLanguage.json"
+      },
+      {
+        "language": "hdblogicalschemaconfig",
+        "scopeName": "source.hdblogicalschemaconfig",
+        "path": "./syntaxes/hdblogicalschemaconfig.tmLanguage.json"
+      },
+      {
+        "language": "hdbprojectionviewconfig",
+        "scopeName": "source.hdbprojectionviewconfig",
+        "path": "./syntaxes/hdbprojectionviewconfig.tmLanguage.json"
+      },
+      {
+        "language": "hdbtabledata",
+        "scopeName": "source.hdbtabledata",
+        "path": "./syntaxes/hdbtabledata.tmLanguage.json"
+      },
+      {
+        "language": "hdbeshconfig",
+        "scopeName": "source.hdbeshconfig",
+        "path": "./syntaxes/hdbeshconfig.tmLanguage.json"
+      },
+      {
+        "language": "hdiconfig",
+        "scopeName": "source.hdiconfig",
+        "path": "./syntaxes/hdiconfig.tmLanguage.json"
+      },
+      {
+        "language": "hdinamespace",
+        "scopeName": "source.hdinamespace",
+        "path": "./syntaxes/hdinamespace.tmLanguage.json"
+      },
+      {
+        "language": "xsoauthappconfig",
+        "scopeName": "source.xsoauthappconfig",
+        "path": "./syntaxes/xsoauthappconfig.tmLanguage.json"
+      },
+      {
+        "language": "xsoauthclientconfig",
+        "scopeName": "source.xsoauthclientconfig",
+        "path": "./syntaxes/xsoauthclientconfig.tmLanguage.json"
+      },
+      {
+        "language": "xsoauthclientflavor",
+        "scopeName": "source.xsoauthclientflavor",
+        "path": "./syntaxes/xsoauthclientflavor.tmLanguage.json"
+      },
+      {
+        "language": "hdbtextrule",
+        "scopeName": "source.hdbtextrule",
+        "path": "./syntaxes/hdbtextrule.tmLanguage.json"
+      },
+      {
+        "language": "hdbtextinclude",
+        "scopeName": "source.hdbtextinclude",
+        "path": "./syntaxes/hdbtextinclude.tmLanguage.json"
+      },
+      {
+        "language": "hdbtextlexicon",
+        "scopeName": "source.hdbtextlexicon",
+        "path": "./syntaxes/hdbtextlexicon.tmLanguage.json"
+      },
+      {
+        "language": "hdblogicalschema",
+        "scopeName": "source.hdblogicalschema",
+        "path": "./syntaxes/hdblogicalschema.tmLanguage.json"
+      },
+      {
+        "language": "hdbsysbicsynonym",
+        "scopeName": "source.hdbsysbicsynonym",
+        "path": "./syntaxes/hdbsysbicsynonym.tmLanguage.json"
+      },
+      {
+        "language": "hdbvirtualprocedureconfig",
+        "scopeName": "source.hdbvirtualprocedureconfig",
+        "path": "./syntaxes/hdbvirtualprocedureconfig.tmLanguage.json"
+      },
+      {
+        "language": "hdbvirtualfunctionconfig",
+        "scopeName": "source.hdbvirtualfunctionconfig",
+        "path": "./syntaxes/hdbvirtualfunctionconfig.tmLanguage.json"
+      },
+      {
+        "language": "hdbafllangprocedure",
+        "scopeName": "source.hdbafllangprocedure",
+        "path": "./syntaxes/hdbafllangprocedure.tmLanguage.json"
+      },
+      {
+        "language": "analyticprivilege",
+        "scopeName": "text.xml.hana",
+        "path": "./syntaxes/hanaxml.tmLanguage.json"
+      },
+      {
+        "language": "analyticview",
+        "scopeName": "text.xml.hana",
+        "path": "./syntaxes/hanaxml.tmLanguage.json"
+      },
+      {
+        "language": "attributeview",
+        "scopeName": "text.xml.hana",
+        "path": "./syntaxes/hanaxml.tmLanguage.json"
+      },
+      {
+        "language": "calculationview",
+        "scopeName": "text.xml.hana",
+        "path": "./syntaxes/hanaxml.tmLanguage.json"
+      },
+      {
+        "language": "hdbanalyticprivilege",
+        "scopeName": "text.xml.hana",
+        "path": "./syntaxes/hanaxml.tmLanguage.json"
+      },
+      {
+        "language": "hdbcalculationview",
+        "scopeName": "text.xml.hana",
+        "path": "./syntaxes/hanaxml.tmLanguage.json"
+      },
+      {
+        "language": "hdbflowgraph",
+        "scopeName": "text.xml.hana",
+        "path": "./syntaxes/hanaxml.tmLanguage.json"
+      },
+      {
+        "language": "hdbreptask",
+        "scopeName": "text.xml.hana",
+        "path": "./syntaxes/hanaxml.tmLanguage.json"
+      },
+      {
+        "language": "hdbsearchruleset",
+        "scopeName": "text.xml.hana",
+        "path": "./syntaxes/hanaxml.tmLanguage.json"
+      },
+      {
+        "language": "hdbtextconfig",
+        "scopeName": "text.xml.hana",
+        "path": "./syntaxes/hanaxml.tmLanguage.json"
+      },
+      {
+        "language": "hdbtextdict",
+        "scopeName": "text.xml.hana",
+        "path": "./syntaxes/hanaxml.tmLanguage.json"
+      },
+      {
+        "language": "hdbtextminingconfig",
+        "scopeName": "text.xml.hana",
+        "path": "./syntaxes/hanaxml.tmLanguage.json"
+      },
+      {
+        "language": "hdbfabricvirtualtable",
+        "scopeName": "source.hanasql",
+        "path": "./syntaxes/hanasql.tmLanguage.json"
+      },
+      {
+        "language": "hdbcollectionindex",
+        "scopeName": "source.hanasql",
+        "path": "./syntaxes/hanasql.tmLanguage.json"
+      },
+      {
+        "language": "hdbcollectionadjindex",
+        "scopeName": "source.hanasql",
+        "path": "./syntaxes/hanasql.tmLanguage.json"
+      },
+      {
+        "language": "hdbfabricvirtualtableconfig",
+        "scopeName": "source.hdbfabricvirtualtableconfig",
+        "path": "./syntaxes/hdbfabricvirtualtableconfig.tmLanguage.json"
+      },
+      {
+        "language": "xsappsite",
+        "scopeName": "source.xsappsite",
+        "path": "./syntaxes/xsappsite.tmLanguage.json"
+      },
+      {
+        "language": "hdbdecisiontable",
+        "scopeName": "text.xml.hana",
+        "path": "./syntaxes/hanaxml.tmLanguage.json"
+      },
+      {
+        "language": "xswidget",
+        "scopeName": "text.xml.hana",
+        "path": "./syntaxes/hanaxml.tmLanguage.json"
+      },
+      {
+        "language": "xsxmla",
+        "scopeName": "source.xsxmla",
+        "path": "./syntaxes/xsxmla.tmLanguage.json"
+      },
+      {
+        "language": "hdbtid",
+        "scopeName": "source.hdbtid",
+        "path": "./syntaxes/hdbtid.tmLanguage.json"
+      },
+      {
+        "language": "hdbtim",
+        "scopeName": "source.hdbtim",
+        "path": "./syntaxes/hdbtim.tmLanguage.json"
+      },
+      {
+        "language": "xscprocedure",
+        "scopeName": "text.xml.hana",
+        "path": "./syntaxes/hanaxml.tmLanguage.json"
+      },
+      {
+        "language": "proceduretemplate",
+        "scopeName": "source.proceduretemplate",
+        "path": "./syntaxes/proceduretemplate.tmLanguage.json"
+      },
+      {
+        "scopeName": "proceduretemplate.injection",
+        "path": "./syntaxes/proceduretemplate-injection.tmLanguage.json",
+        "injectTo": [
+          "source.proceduretemplate"
+        ]
+      },
+      {
+        "language": "hdbtextbundle",
+        "scopeName": "source.hdbtextbundle",
+        "path": "./syntaxes/hdbtextbundle.tmLanguage.json"
+      },
+      {
+        "language": "hdbflowgraphtemplate",
+        "scopeName": "text.xml.hana",
+        "path": "./syntaxes/hanaxml.tmLanguage.json"
+      },
+      {
+        "language": "aflpmml",
+        "scopeName": "text.xml.hana",
+        "path": "./syntaxes/hanaxml.tmLanguage.json"
+      },
+      {
+        "language": "dqconfig",
+        "scopeName": "text.xml.hana",
+        "path": "./syntaxes/hanaxml.tmLanguage.json"
+      },
+      {
+        "language": "xscdataflow",
+        "scopeName": "text.xml.hana",
+        "path": "./syntaxes/hanaxml.tmLanguage.json"
+      },
+      {
+        "language": "epmmodel",
+        "scopeName": "text.xml.hana",
+        "path": "./syntaxes/hanaxml.tmLanguage.json"
+      },
+      {
+        "language": "epmquerysource",
+        "scopeName": "text.xml.hana",
+        "path": "./syntaxes/hanaxml.tmLanguage.json"
+      },
+      {
+        "language": "halmscenario",
+        "scopeName": "text.xml.hana",
+        "path": "./syntaxes/hanaxml.tmLanguage.json"
+      },
+      {
+        "language": "pvsscenario",
+        "scopeName": "text.xml.hana",
+        "path": "./syntaxes/hanaxml.tmLanguage.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "hanasql.openFormatterSettings",
+        "title": "SAP HANA SQL: Open Formatter Settings"
+      },
+      {
+        "command": "hanasql.migrateArtifactToHdi",
+        "title": "SAP HANA: Convert Artifact from XSC to HDI / XSA Syntax"
+      },
+      {
+        "command": "hanasql.convertArtifactToXsc",
+        "title": "SAP HANA: Convert Artifact from HDI to XSC Classic Syntax"
+      },
+      {
+        "command": "hanasql.installXsjsTypes",
+        "title": "SAP HANA XSJS: Configure jsconfig.json for Project-Wide XSJS Features"
+      }
+    ],
+    "configurationDefaults": {
+      "[hanasql]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbprocedure]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbfunction]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbtablefunction]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbscalarfunction]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbtrigger]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbindex]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbfulltextindex]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbconstraint]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbvirtualtable]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbtabletype]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbprojectionview]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbstructuredprivilege]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbstructuredfilter]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbresultcache]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbstatistics]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbsystemversioning]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbschedulerjob]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbremotetablereplica]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbcollection]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbcollectionindex]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbcollectionadjindex]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdblibrary]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbdropcreatetable]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbapplicationtime]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbgraphworkspace]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbvirtualprocedure]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbvirtualfunction]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbfabricvirtualtable]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbtable]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbstructure]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbview]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbsequence]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbschema]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbti]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbdd]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbcds]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[xsodata]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbtid]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbtim]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[xshttpdest]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbrole]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbmigrationtable]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[xsaccess]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[xsapp]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[xsprivileges]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[xssecurestore]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[xssqlcc]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[xsjob]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbsynonym]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[xsappsite]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[xsoauthappconfig]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[xsoauthclientconfig]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[xsoauthclientflavor]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbgrants]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbrevokes]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbroleconfig]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbsynonymconfig]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbpublicsynonym]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbvirtualtableconfig]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdblogicalschemaconfig]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbprojectionviewconfig]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbfabricvirtualtableconfig]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbtabledata]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbeshconfig]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdiconfig]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdinamespace]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdblogicalschema]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbsysbicsynonym]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbvirtualprocedureconfig]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbvirtualfunctionconfig]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[hdbafllangprocedure]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[xsjs]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      },
+      "[xsjslib]": {
+        "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
+      }
+    },
+    "configuration": {
+      "title": "SAP HANA SQL Formatter",
+      "properties": {
+        "hanasql.format.enable": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Enable the SAP HANA SQL formatter."
+        },
+        "hanasql.format.indentSize": {
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 16,
+          "markdownDescription": "Spaces per indentation level. `0` uses the editor's `editor.tabSize`."
+        },
+        "hanasql.format.indentStyle": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "spaces",
+            "tabs"
+          ],
+          "default": "auto",
+          "markdownDescription": "Indent with spaces or tabs. `auto` follows `editor.insertSpaces`."
+        },
+        "hanasql.format.keywordCase": {
+          "type": "string",
+          "enum": [
+            "upper",
+            "lower",
+            "preserve"
+          ],
+          "default": "upper",
+          "markdownDescription": "Letter case of keywords (`SELECT`, `FROM`, `BEGIN`, ...)."
+        },
+        "hanasql.format.functionCase": {
+          "type": "string",
+          "enum": [
+            "upper",
+            "lower",
+            "preserve"
+          ],
+          "default": "upper",
+          "markdownDescription": "Letter case of built-in function names (`COALESCE`, `ADD_DAYS`, ...)."
+        },
+        "hanasql.format.dataTypeCase": {
+          "type": "string",
+          "enum": [
+            "upper",
+            "lower",
+            "preserve"
+          ],
+          "default": "upper",
+          "markdownDescription": "Letter case of data types (`NVARCHAR`, `DECIMAL`, ...)."
+        },
+        "hanasql.format.identifierCase": {
+          "type": "string",
+          "enum": [
+            "upper",
+            "lower",
+            "preserve"
+          ],
+          "default": "preserve",
+          "markdownDescription": "Letter case of **unquoted** identifiers and `:variables`. Quoted identifiers and string literals are never changed. Unquoted identifiers are case-insensitive in SAP HANA, so changing them is safe."
+        },
+        "hanasql.format.maxLineLength": {
+          "type": "integer",
+          "default": 120,
+          "minimum": 0,
+          "maximum": 1000,
+          "markdownDescription": "Wrap lines longer than this (after commas, before `AND`/`OR` and binary operators). `0` disables wrapping."
+        },
+        "hanasql.format.spacesAroundOperators": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Spaces around binary operators (`=`, `<>`, `+`, `||`, `:=`, `=>`, ...). Unary signs and `*` wildcards are handled correctly."
+        },
+        "hanasql.format.spaceAfterComma": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Space after commas that do not end a line."
+        },
+        "hanasql.format.spacesInsideParentheses": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Spaces inside parentheses: `( a, b )`."
+        },
+        "hanasql.format.spaceBeforeListParenthesis": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Space between a name and the opening parenthesis in `CREATE TABLE t (`, `CREATE PROCEDURE p (`, `INSERT INTO t (`."
+        },
+        "hanasql.format.commaPosition": {
+          "type": "string",
+          "enum": [
+            "trailing",
+            "leading"
+          ],
+          "default": "trailing",
+          "markdownDescription": "Commas at the end of a line or at the start of the next one."
+        },
+        "hanasql.format.oneItemPerLine": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "select",
+              "from",
+              "groupBy",
+              "orderBy",
+              "set",
+              "columnDefinitions",
+              "parameters",
+              "insertColumns",
+              "values"
+            ]
+          },
+          "uniqueItems": true,
+          "default": [
+            "select",
+            "set",
+            "columnDefinitions",
+            "parameters"
+          ],
+          "markdownDescription": "List contexts that are broken into one item per line when they contain more than one item."
+        },
+        "hanasql.format.beginOnNewLine": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Put `BEGIN` on its own line. `DO BEGIN` always stays together."
+        },
+        "hanasql.format.procedureHeaderOnSeparateLines": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Put `RETURNS`, `LANGUAGE`, `SQL SECURITY`, `READS SQL DATA`, `AS`, ... of `CREATE PROCEDURE/FUNCTION` on separate lines."
+        },
+        "hanasql.format.joinOnNewLine": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Put the `ON` condition of a join on a new, indented line."
+        },
+        "hanasql.format.breakLogicalOperators": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "New line for each top-level `AND`/`OR` in `WHERE`, `HAVING` and `ON`."
+        },
+        "hanasql.format.logicalOperatorPosition": {
+          "type": "string",
+          "enum": [
+            "before",
+            "after"
+          ],
+          "default": "before",
+          "markdownDescription": "`AND`/`OR` at the start or at the end of the line."
+        },
+        "hanasql.format.caseLayout": {
+          "type": "string",
+          "enum": [
+            "multiline",
+            "inline"
+          ],
+          "default": "multiline",
+          "markdownDescription": "Layout of `CASE` expressions. SQLScript `CASE` statements are always multi-line."
+        },
+        "hanasql.format.embeddedQueryLayout": {
+          "type": "string",
+          "enum": [
+            "hanging",
+            "aligned",
+            "newLine"
+          ],
+          "enumDescriptions": [
+            "`SELECT` stays after `=` / `RETURN`; the query clauses are indented one level under the statement.",
+            "`SELECT` stays after `=` / `RETURN`; the query clauses align with the column of `SELECT`. Falls back to `hanging` with tab indentation or when `SELECT` starts past half of `maxLineLength`.",
+            "Break after `=` / `RETURN`; the whole query starts on the next line, one level deeper."
+          ],
+          "default": "hanging",
+          "markdownDescription": "Layout of a query assigned to a table variable (`lt = SELECT ...`, `lt := WITH ...`) or returned from a table function (`RETURN SELECT ...`). Parenthesised queries are not affected."
+        },
+        "hanasql.format.trailingSemicolon": {
+          "type": "string",
+          "enum": [
+            "preserve",
+            "add",
+            "remove"
+          ],
+          "default": "preserve",
+          "markdownDescription": "`add`: terminate unterminated statements (also before `END`/`ELSE`), except the root statement of HDI design-time files (`.hdbprocedure`, ...). `remove`: strip the final `;` of the document and collapse `;;`.",
+          "enumDescriptions": [
+            "Leave semicolons as they are.",
+            "Add missing semicolons.",
+            "Remove the semicolon after the last statement."
+          ]
+        },
+        "hanasql.format.maxConsecutiveBlankLines": {
+          "type": "integer",
+          "default": 1,
+          "minimum": 0,
+          "maximum": 20,
+          "markdownDescription": "Maximum number of consecutive blank lines to keep."
+        },
+        "hanasql.format.blankLinesBetweenTopLevelStatements": {
+          "type": "integer",
+          "default": 1,
+          "minimum": -1,
+          "maximum": 20,
+          "markdownDescription": "Blank lines between top-level statements. `-1` keeps the source spacing."
+        },
+        "hanasql.format.blankLinesBetweenStatements": {
+          "type": "integer",
+          "default": -1,
+          "minimum": -1,
+          "maximum": 20,
+          "markdownDescription": "Blank lines between statements inside `BEGIN ... END`, `IF`, loops, ... `-1` keeps the source spacing."
+        },
+        "hanasql.format.removeBlankLinesAtBlockEdges": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Remove blank lines directly after `BEGIN`/`THEN`/`ELSE`/`DO` and directly before `END`."
+        },
+        "hanasql.format.insertFinalNewline": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "End the file with exactly one line break."
+        },
+        "hanasql.format.endOfLine": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "lf",
+            "crlf"
+          ],
+          "default": "auto",
+          "markdownDescription": "Line ending. `auto` keeps the document's."
+        },
+        "hanasql.format.identifierQuotes": {
+          "type": "string",
+          "enum": [
+            "preserve",
+            "removeUnnecessary"
+          ],
+          "default": "preserve",
+          "markdownDescription": "`removeUnnecessary` drops the double quotes from `\"UPPER_CASE_NAMES\"` that are not reserved words (semantically identical). Everything else stays quoted."
+        },
+        "hanasql.format.notEqualOperator": {
+          "type": "string",
+          "enum": [
+            "preserve",
+            "<>",
+            "!="
+          ],
+          "default": "preserve",
+          "markdownDescription": "Normalize the not-equal operator."
+        },
+        "hanasql.format.spaceAfterCommentMarker": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Turn `--comment` into `-- comment`."
+        },
+        "hanasql.analyze.enable": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Enable offline security, performance, Calculation View, and migration diagnostics for SAP HANA artifacts."
+        },
+        "hanasql.analyze.security": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Enable offline security checks (SQL injection, `SQL SECURITY DEFINER`, XSJS `$.db`/`$.hdb`, `.xsaccess`, `.hdbrole`, `.hdbgrants`)."
+        },
+        "hanasql.analyze.performance": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Enable SQLScript performance and error-handling checks (`CE_*` operators, cursors, `SELECT *`, `DECLARE EXIT HANDLER`)."
+        },
+        "hanasql.analyze.migration": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Enable XSC <-> XSA/HDI migration hints and refactoring actions."
+        },
+        "hanasql.analyze.calculationView": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Enable XML schema and semantic validation for `.calculationview` and `.hdbcalculationview` artifacts."
+        },
+        "hanasql.analyze.syntax": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Enable offline lexical and structural syntax error diagnostics (`HANA-SYN-*`) across SQL, SQLScript, JSON, CDS, Classic KV, and XSJS artifacts."
+        },
+        "hanasql.analyze.targetPlatform": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "xsc",
+            "xsa",
+            "hdi",
+            "cloud"
+          ],
+          "enumDescriptions": [
+            "Report the rules of every platform.",
+            "SAP HANA XS Classic: hide the HDI migration hints.",
+            "SAP HANA XS Advanced: same as `hdi`, since its database modules deploy through HDI.",
+            "SAP HANA Deployment Infrastructure (HDI) containers.",
+            "SAP HANA Cloud: `CE_*` operators become errors."
+          ],
+          "default": "auto",
+          "markdownDescription": "Target SAP HANA platform controlling platform-specific rules (`cloud` escalates `CE_*` operators to errors; `xsc` suppresses HDI migration hints). `xsa` behaves like `hdi`."
+        },
+        "hanasql.analyze.fileNameConvention": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Report HDI artifacts (procedures, functions, tables, views, ...) whose object name differs from the file name (`HANA-LINT-302`). HDI allows different names, so this only serves teams that keep them equal. XS Classic routines are always checked (`HANA-LINT-301`)."
+        },
+        "hanasql.analyze.variableColon": {
+          "type": "string",
+          "enum": [
+            "off",
+            "sql",
+            "all"
+          ],
+          "enumDescriptions": [
+            "Never report a variable read without ':'.",
+            "Report bare variable names inside SQL statements, a table variable after FROM / JOIN / UPDATE / INTO, and bare arguments of IN parameters and EXEC ... USING.",
+            "Also report bare variable reads in imperative code (IF / WHILE conditions, right-hand sides, FOR bounds, indexes, RETURN)."
+          ],
+          "default": "sql",
+          "markdownDescription": "Report SQLScript variables read without the `:` prefix (`HANA-LINT-008`), with an `Add ':' prefix` QuickFix. A `:` marks a read and a bare name a write; inside a SQL statement a bare name is read as a column when one has that name."
+        },
+        "hanasql.xsjs.enableIntelliSense": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Enable built-in Completion, Hover, and SignatureHelp IntelliSense for XSJS, XSDS (`xsds`/`procedures`), and XSUnit (`jasmine`/`Mockstar`) APIs in `.xsjs` and `.xsjslib` files."
+        },
+        "hanasql.xsjs.languageService": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "off"
+          ],
+          "enumDescriptions": [
+            "VS Code's TypeScript service serves `.xsjs` and `.xsjslib` files as JavaScript: completion, hover, go to definition, references, rename and syntax errors.",
+            "TypeScript gives no results for `.xsjs` and `.xsjslib` files; only this extension's own XSJS features run."
+          ],
+          "default": "auto",
+          "markdownDescription": "Plain JavaScript features for `.xsjs` / `.xsjslib` through VS Code's TypeScript service (TypeScript 6 server plugin). The `$` API declarations are loaded automatically."
+        },
+        "hanasql.xsjs.dialect": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "xsjs",
+            "async-xsjs"
+          ],
+          "enumDescriptions": [
+            "An `.xsjs` / `.xsjslib` file is an `@sap/async-xsjs` ES module when the nearest `package.json` above it lists `@sap/async-xsjs` in `dependencies`; otherwise an XS Classic / `@sap/xsjs` script.",
+            "XS Classic and `@sap/xsjs` scripts: libraries through `$.import`, conditional `catch` accepted.",
+            "`@sap/async-xsjs` ES modules: `import` / `export`, awaited XS API calls."
+          ],
+          "default": "auto",
+          "markdownDescription": "Dialect of `.xsjs` / `.xsjslib` files: decides the conditional `catch` view, ES module syntax (`HANA-SYN-035`) and the JavaScript built-ins TypeScript offers."
+        },
+        "hanasql.sql.enableIntelliSense": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Enable offline Completion, Hover, and SignatureHelp IntelliSense for SAP HANA SQL, SQLScript (`SYS.SQLSCRIPT_*`, `::` variables, local `:var`), Design-Time JSON configs, and Classic KV artifacts."
+        },
+        "hanasql.sql.blockSnippets": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Suggest whole blocks after the keywords in SQL completion: `IF … END IF` and its `ELSE` / `ELSEIF` forms, loops, nested and autonomous blocks, cursor and condition declarations, handlers, `MERGE INTO`, `WITH`, `DO BEGIN … END` and `CASE` expressions. Each is offered only where its code is valid, in the case of `#hanasql.format.keywordCase#`."
+        }
+      }
+    },
+    "snippets": [
+      {
+        "path": "./snippets/sqlscript.code-snippets"
+      },
+      {
+        "path": "./snippets/artifacts.code-snippets"
+      },
+      {
+        "path": "./snippets/xsjs.code-snippets"
+      }
+    ],
+    "jsonValidation": [
+      {
+        "fileMatch": "undeploy.json",
+        "url": "./resources/schemas/undeploy.schema.json"
+      }
+    ],
+    "typescriptServerPlugins": [
+      {
+        "name": "sap-hana-xsjs-ts-plugin",
+        "enableForWorkspaceTypeScriptVersions": true,
+        "languages": [
+          "xsjs",
+          "xsjslib"
+        ]
+      }
+    ]
+  },
+  "main": "./out/src/extension.js",
+  "activationEvents": [
+    "onLanguage:hanasql",
+    "onLanguage:hdbprocedure",
+    "onLanguage:hdbfunction",
+    "onLanguage:hdbtablefunction",
+    "onLanguage:hdbscalarfunction",
+    "onLanguage:hdbtrigger",
+    "onLanguage:hdbindex",
+    "onLanguage:hdbfulltextindex",
+    "onLanguage:hdbconstraint",
+    "onLanguage:hdbvirtualtable",
+    "onLanguage:hdbtabletype",
+    "onLanguage:hdbprojectionview",
+    "onLanguage:hdbstructuredprivilege",
+    "onLanguage:hdbstructuredfilter",
+    "onLanguage:hdbresultcache",
+    "onLanguage:hdbstatistics",
+    "onLanguage:hdbsystemversioning",
+    "onLanguage:hdbschedulerjob",
+    "onLanguage:hdbremotetablereplica",
+    "onLanguage:hdbcollection",
+    "onLanguage:hdblibrary",
+    "onLanguage:hdbdropcreatetable",
+    "onLanguage:hdbapplicationtime",
+    "onLanguage:hdbgraphworkspace",
+    "onLanguage:hdbvirtualprocedure",
+    "onLanguage:hdbvirtualfunction",
+    "onLanguage:hdbtable",
+    "onLanguage:hdbstructure",
+    "onLanguage:hdbview",
+    "onLanguage:hdbsequence",
+    "onLanguage:hdbschema",
+    "onLanguage:hdbti",
+    "onLanguage:hdbdd",
+    "onLanguage:hdbrole",
+    "onLanguage:hdbsynonym",
+    "onLanguage:xsodata",
+    "onLanguage:xshttpdest",
+    "onLanguage:xsaccess",
+    "onLanguage:xsapp",
+    "onLanguage:xsjob",
+    "onLanguage:xssqlcc",
+    "onLanguage:xsprivileges",
+    "onLanguage:xssecurestore",
+    "onLanguage:analyticprivilege",
+    "onLanguage:analyticview",
+    "onLanguage:attributeview",
+    "onLanguage:calculationview",
+    "onLanguage:hdbanalyticprivilege",
+    "onLanguage:hdbcalculationview",
+    "onLanguage:hdbflowgraph",
+    "onLanguage:hdbreptask",
+    "onLanguage:hdbsearchruleset",
+    "onLanguage:hdbtextconfig",
+    "onLanguage:hdbtextdict",
+    "onLanguage:hdbtextminingconfig",
+    "onLanguage:hdbmigrationtable",
+    "onLanguage:hdbcds",
+    "onLanguage:xsjs",
+    "onLanguage:xsjslib",
+    "onLanguage:hdbgrants",
+    "onLanguage:hdbrevokes",
+    "onLanguage:hdbroleconfig",
+    "onLanguage:hdbsynonymconfig",
+    "onLanguage:hdbpublicsynonym",
+    "onLanguage:hdbvirtualtableconfig",
+    "onLanguage:hdblogicalschemaconfig",
+    "onLanguage:hdbprojectionviewconfig",
+    "onLanguage:hdbtabledata",
+    "onLanguage:hdbeshconfig",
+    "onLanguage:hdiconfig",
+    "onLanguage:hdinamespace",
+    "onLanguage:xsoauthappconfig",
+    "onLanguage:xsoauthclientconfig",
+    "onLanguage:xsoauthclientflavor",
+    "onLanguage:hdbtextrule",
+    "onLanguage:hdbtextinclude",
+    "onLanguage:hdbtextlexicon",
+    "onLanguage:hdblogicalschema",
+    "onLanguage:hdbsysbicsynonym",
+    "onLanguage:hdbvirtualprocedureconfig",
+    "onLanguage:hdbvirtualfunctionconfig",
+    "onLanguage:hdbafllangprocedure",
+    "onLanguage:hdbfabricvirtualtable",
+    "onLanguage:hdbcollectionindex",
+    "onLanguage:hdbcollectionadjindex",
+    "onLanguage:hdbfabricvirtualtableconfig",
+    "onLanguage:hdbvirtualpackagehadoop",
+    "onLanguage:hdbvirtualpackagesparksql",
+    "onLanguage:hdbmrjob",
+    "onLanguage:hdbremotesource",
+    "onLanguage:xsappsite",
+    "onLanguage:hdbdecisiontable",
+    "onLanguage:xswidget",
+    "onLanguage:xsxmla",
+    "onLanguage:hdbtid",
+    "onLanguage:hdbtim",
+    "onLanguage:xscprocedure",
+    "onLanguage:proceduretemplate",
+    "onLanguage:hdbtextbundle",
+    "onLanguage:hdbflowgraphtemplate",
+    "onLanguage:aflpmml",
+    "onLanguage:dqconfig",
+    "onLanguage:xscdataflow",
+    "onLanguage:epmmodel",
+    "onLanguage:epmquerysource",
+    "onLanguage:halmscenario",
+    "onLanguage:pvsscenario"
+  ],
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "node ./node_modules/typescript/bin/tsc -p ./ && node scripts/build-ts-plugin.js",
+    "watch": "node ./node_modules/typescript/bin/tsc -watch -p ./",
+    "test": "npm run compile && node --test out/test/*.test.js",
+    "build:grammars": "node scripts/build-grammars.js",
+    "build:keywords": "node scripts/build-keywords.js && node scripts/build-sql-catalog.js && node scripts/build-grammars.js",
+    "build:sql-catalog": "node scripts/build-sql-catalog.js",
+    "build:xsjs-dts": "node scripts/build-xsjs-dts.js",
+    "build:reference-catalogs": "node scripts/build-reference-catalogs.js",
+    "build:ts-plugin": "node scripts/build-ts-plugin.js",
+    "build:dom-globals": "node scripts/build-dom-globals.js"
+  },
+  "keywords": [
+    "SAP HANA",
+    "HANA",
+    "SQLScript",
+    "XS Classic",
+    "XS Advanced",
+    "HDI",
+    "CDS",
+    "XSJS",
+    "hdbtable",
+    "hdbcds",
+    "hdbprocedure",
+    "formatter",
+    "linter",
+    "SAP HANA Cloud",
+    "migration"
+  ],
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "^1.75.0",
+    "typescript": "^7.0.2",
+    "typescript-6": "npm:typescript@6.0.3",
+    "typescript-7.1": "npm:typescript@^7.1.0-beta"
+  },
+  "dependencies": {
+    "sap-hana-xsjs-ts-plugin": "file:./ts-plugin"
+  }
+}

@@ -1,0 +1,116 @@
+# Conformance Harness Specification (SQL / SQLScript)
+
+**Status:** Active
+**Target Platforms:** `[XSC]`, `[XSA]`, `[HDI]`, `[CLOUD]`
+**Components under test:** `source.hanasql` TextMate grammar, SQL formatter (`formatDocument`), syntax analyzer (`HANA-SYN-*`)
+**Implementation:** `test/helpers/conformance.ts` (checks), `test/conformance.test.ts` (fixture suite)
+
+---
+
+## 1. Checks
+
+Every check takes one snippet `S` (language `hanasql` unless stated) and returns a list of problems. An empty list means the check passes.
+
+| Check | Name in fixtures | Passes when |
+| :--- | :--- | :--- |
+| Analyzer | `syntax` | `analyzeDocument(S)` with only `syntax: true` yields zero diagnostics of category `syntax` |
+| Formatter | `formatter` | All invariants F1–F5 hold for `F = formatDocument(S, P)` under every profile `P` of §1.1 |
+| Grammar | `grammar` | No word of `S` that is a catalog keyword (a `sql-keywords.json` word with at least one role that has a `scope`, see `SPEC_RULES.md` §C.1) is left without a significant scope by `source.hanasql` |
+| Catalog | *(report only)* | No `NAME(` call is unknown to both the grammar and `builtin-functions.json` |
+
+### 1.1 Formatter invariants
+
+Every invariant is checked once per option profile (`FORMATTER_PROFILES` in `test/helpers/conformance.ts`). Options a profile does not list keep their defaults.
+
+| Profile | Options | Why |
+| :--- | :--- | :--- |
+| `default` | none | The shipped settings |
+| `narrow` | `maxLineLength: 40` | Forces wrapping, where layout bugs show up that never trigger at 120 columns |
+
+A violation under a non-default profile has its detail prefixed with `[<profile>]`.
+
+| ID | Kind | Invariant |
+| :--- | :--- | :--- |
+| F1 | `throw` | `formatDocument` returns for `S` and for `F` |
+| F2 | `non-idempotent` | `formatDocument(F, P) === F` |
+| F3 | `word-sequence` | `lex(S) === lex(F)` over code lexemes, words case-folded |
+| F4 | `comment-sequence` | Comment bodies in order are equal, internal whitespace collapsed |
+| F5 | `format-off` | Every `-- hanasql-format off` … `-- hanasql-format on` region (or `off` to end of text) of `S` occurs verbatim in `F` |
+
+`lex` is an independent lexer (no code shared with `src/formatter/tokenizer.ts`):
+
+```text
+skip        ::= whitespace
+comment     ::= "--" <to end of line> | "/*" <to "*/" or end>
+literal     ::= "'" ( <char> | "''" )* "'" | '"' ( <char> | '""' )* '"'     (verbatim)
+word        ::= [A-Za-z_ U+00C0-U+FFFF] [A-Za-z0-9_$# U+00C0-U+FFFF]*   (upper-cased)
+number      ::= "0" [xX] [0-9A-Fa-f]+ | [0-9]+ ( "." (?!".") [0-9]* )? ( [eE] [+-]? [0-9]+ )?
+operator    ::= ".." | "<=" | ">=" | "<>" | "!=" | "||" | "=>" | "::" | ":=" | "->" | <any other char>
+```
+
+Trailing whitespace of `S` and `F` is layout and is ignored, also when an unterminated literal runs to the end of the text.
+
+### 1.2 Grammar scope rule
+
+- Tokenize `S` with `source.hanasql`. A word's significant scopes are its scopes minus the grammar root and every `meta.*` scope.
+- A word is **unscoped** when it has no significant scope.
+- Words inside strings, comments and quoted identifiers carry their own scope and are never unscoped.
+- Words directly preceded by `[A-Za-z0-9_$#".:]` (tails of qualified names, variables, `::` system variables) are skipped.
+- The check cannot tell keyword position from identifier position. Fixtures must not use catalog keywords as bare identifiers (`content`, `result`, `data`).
+
+### 1.3 Catalog call rule (report only)
+
+A word immediately followed by `(` is an unknown call when it is unscoped, is not in `builtin-functions.json` or `sql-keywords.json`, and is not preceded by a declaring word (`TABLE`, `INTO`, `VIEW`, `FUNCTION`, `PROCEDURE`, `TYPE`, `INDEX`, `ON`, `REFERENCES`, `CALL`, `TRIGGER`, `EXISTS`, `AS`, `UPDATE`, `KEY`, `SEQUENCE`, `SYNONYM`, `LIBRARY`, `WORKSPACE`, `HIERARCHY`, `PARTITION`, `OF`, `FROM`, `JOIN`, `USING`, `DECLARE`, `RETURNS`, `COLUMN`).
+
+---
+
+## 2. Committed fixture suite
+
+Location: `test/fixtures/conformance/<family>.sql`, run by `npm test`.
+
+### 2.1 Fixture format
+
+```text
+fixture     ::= header_comment* case+
+case        ::= "-- @case " <title> NL directive* <snippet>
+directive   ::= "-- @lang " <languageId> NL
+              | "-- @todo " ( "syntax" | "formatter" | "grammar" ) " " <reason> NL
+```
+
+- Directives must directly follow the `-- @case` line. The snippet runs to the next `-- @case` or end of file, trimmed.
+- Titles are unique per file.
+- Snippets are re-authored minimal examples, never copied from the SAP references.
+- Every snippet is valid SQL / SQLScript on its tagged platforms.
+
+### 2.2 Pass / known-failure semantics
+
+| Check state | Test result |
+| :--- | :--- |
+| No `@todo` for the check, passes | pass |
+| No `@todo` for the check, fails | **fail** |
+| `@todo` for the check, fails | `TODO` (reported, not failing) |
+| `@todo` for the check, passes | **fail**: remove the marker in the PR that fixed it |
+
+`@todo` is per check, so a grammar gap never disables the analyzer and formatter checks of the same case. Every fixed false positive adds or un-marks a fixture case.
+
+### 2.3 QuickFix fixtures
+
+Location: `test/fixtures/quickfix/<family>.sql`, run by `test/quickfix.test.ts` in `npm test`. Each case is one broken snippet, one QuickFix of one rule, and the text that fix must produce. Every deterministic QuickFix of the matrix in `syntax-rules.md` (*QuickFix Matrix*) has a case.
+
+```text
+fixture     ::= header_comment* case+
+case        ::= "-- @case " <title> NL directive* <broken snippet> "-- @expect" NL <fixed snippet>
+directive   ::= "-- @lang " <languageId> NL
+              | "-- @fix " <ruleId> " " <QuickFix title> NL       (* deterministic: the fix is preferred *)
+              | "-- @choice " <ruleId> " " <QuickFix title> NL    (* ambiguous: one of several non-preferred fixes *)
+```
+
+A case passes when:
+
+1. A diagnostic of `<ruleId>` offers the fix titled `<QuickFix title>`, and its `isPreferred` is `true` for `@fix` and `false` for `@choice`.
+2. Applying it (`applyTextEdits`) gives the fixed snippet (both trimmed).
+3. The fixed text has no `HANA-SYN-*` diagnostic and passes the formatter invariants (§1.1).
+4. Every *other* preferred fix offered on the broken snippet also leaves text without syntax diagnostics: a fix never produces text that the analyzer rejects.
+5. The matrix has a `deterministic` (`@fix`) or `ambiguous` (`@choice`) row for `<ruleId>`.
+
+Snippets follow the rules of §2.1: re-authored, minimal, one mistake per snippet.

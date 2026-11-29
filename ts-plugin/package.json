@@ -1,0 +1,16 @@
+{
+  "name": "sap-hana-xsjs-ts-plugin",
+  "version": "1.0.0",
+  "private": true,
+  "description": "TypeScript 6 server plugin and TypeScript 7 content mapper of Developer Tools for SAP HANA: serve .xsjs and .xsjslib files as JavaScript. Built by scripts/build-ts-plugin.js.",
+  "main": "dist/ts-plugin/index.js",
+  "license": "MIT",
+  "typescript": {
+    "contentMapper": {
+      "exec": [
+        "node",
+        "./dist/ts-plugin/content-mapper.js"
+      ]
+    }
+  }
+}

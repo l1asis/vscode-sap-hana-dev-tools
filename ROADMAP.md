@@ -1,0 +1,84 @@
+# Project Roadmap
+
+Our goal is to provide a complete, modern replacement for SAP HANA Studio (Eclipse) inside VS Code—supporting both **XS Classic (XSC)** and **XS Advanced / HDI (XSA)** workflows.
+
+## Feature Progress Matrix
+
+**Legend:**
+
+* 🟢 **Complete** — Shipped and covered by unit tests
+* 🟡 **In Progress / Partial** — Basic support shipped; expanding edge cases
+* 🔵 **Planned (Next Up)** — Scheduled for upcoming milestones
+* ⚪ **Backlog / N/A** — Future phase or not applicable to this artifact
+
+| Artifact Family | Syntax Highlighting | AST Formatter | Offline LSP, Linter & Suggestions | XSC <-> XSA Migrator | Live DB Activate / Deploy |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **SQL & SQLScript** (`.sql`, `.hdbprocedure`, `.hdbfunction`) | 🟢 Complete | 🟢 Complete | 🟢 Complete | 🟡 QuickFixes | ⚪ Phase 4 |
+| **HDI Headerless SQL** (`.hdbtabletype`, `.hdbprojectionview`, etc.) | 🟢 Complete | 🟢 Complete | 🟢 Complete | ⚪ N/A | ⚪ Phase 4 |
+| **Classic & HDI Tables/Views** (`.hdbtable`, `.hdbview`, `.hdbsequence`) | 🟢 Complete | 🟢 Complete | 🟢 Complete | 🟢 Complete | ⚪ Phase 4 |
+| **CDS Models** (`.hdbdd`, `.hdbcds`) | 🟢 Complete | 🟢 Complete | 🟡 Syntax & Hints | 🟢 Complete | ⚪ Phase 4 |
+| **XS JavaScript** (`.xsjs`, `.xsjslib`) | 🟢 Complete | 🟢 Complete | 🟢 Complete | 🟡 `$.db`/`$.repo` | ⚪ Phase 4 |
+| **XS OData** (`.xsodata`) | 🟢 Complete | 🟢 Complete | 🟡 Syntax & Hints | 🟡 Guidance | ⚪ Phase 4 |
+| **Roles, Grants & JSON Configs** (`.hdbrole`, `.hdbgrants`, `.xsaccess`, `.hdiconfig`, etc.) | 🟢 Complete | 🟢 Complete | 🟢 Complete | 🟢 Complete | ⚪ Phase 4 |
+| **Text Analysis (CGUL)** (`.hdbtextrule`, `.hdbtextlexicon`) | 🟢 Complete | ⚪ Backlog | 🟡 Syntax Checks | ⚪ N/A | ⚪ Phase 4 |
+| **Calculation Views & XML** (`.calculationview`, `.hdbcalculationview`) | 🟢 Complete | ⚪ Backlog | 🟢 Schema & Graph | 🟡 Suffix Rename | ⚪ Phase 4 |
+
+---
+
+## Engineering Phases
+
+### Phase 1: Universal Syntax Highlighting (Completed)
+
+* [x] Every documented XS Classic, XS Advanced / HDI, and SAP HANA Cloud file suffix registered (115 extensions), listed in `docs/specs/artifacts/artifact-registry.md` and kept in sync by a test.
+* [x] Embedded SQL highlighting inside classic `.hdbview` and `.hdbsequence` files.
+* [x] HANA Cloud SQL keywords, vector types (`REAL_VECTOR`, `HALF_VECTOR`), and `SQLSCRIPT_*` libraries.
+* [x] Refine edge-case grammar rules for CGUL rule bodies (`.hdbtextrule`) and complex `.xsodata` annotations.
+
+### Phase 2: Formatters Across All Design-Time Artifacts (Completed)
+
+* [x] Configurable HANA SQL & SQLScript formatter (`hanasql.format.*`) with HDI procedure semicolon safety and `-- hanasql-format off` pragmas.
+* [x] Dedicated formatter for classic key-value artifacts (`.hdbtable`, `.hdbstructure`, `.hdbview`, `.hdbsequence`, `.hdbschema`, `.hdbti`, `.hdbtid`, `.hdbtim`, `.xshttpdest`).
+* [x] AST formatter for `.hdbdd` / `.hdbcds` and `.xsodata` service definitions.
+* [x] Tolerant JSON/JSONC formatter covering 29 JSON-based design-time artifacts (`.hdiconfig`, `.hdbgrants`, `.xsaccess`, `.xsapp`, `.hdbrole` HDI, etc.), classic `.hdbrole` DSL formatter, and `.hdbmigrationtable` section formatter.
+* [x] XSJS / `.xsjslib` formatting via virtual-document delegation to VS Code's built-in JS/TS formatter with `hanasql-format off` pragma masking, plus `package.json` `defaultFormatter` bindings across all formatted languages.
+
+### Phase 3: Offline Language Server (LSP), Static Analyzers & Migration Assistant (Core Shipped — Expanding Rules)
+
+* [x] **XSJS, XSDS & XSUnit IntelliSense:** Inject generated `xsjs.d.ts` definitions (`$.*`, `sap.hana.xs.libs.dbutils.*`, `sap.hana.testtools.*`, `jasmine.*`, XSUnit BDD globals) and register zero-config Completion, Hover, and SignatureHelp plus `$.import(...)` module resolution for `.xsjs` and `.xsjslib`.
+* [x] **SQL, SQLScript & Artifact Suggestions:** Keyword/type/function/system-variable completions, hover docs, signature help, `USING [SYS.]SQLSCRIPT_*` library member resolution (`alias:member`), local `DECLARE`/parameter `:var` completions, JSON/Classic KV property suggestions, and native SAP HANA code snippets.
+* [x] **Offline Syntax Error Diagnostics & QuickFixes (`HANA-SYN-001` – `HANA-SYN-044`):**
+  * Indentation- and nesting-aware delimiter recovery (`()`, `[]`, `{}`), lexical quote/comment validation (including same-line quote-chain localization), compound block matching (`BEGIN..END`, `IF..END IF`, `FOR..END FOR`), and anchored keyword typo QuickFixes across SQL, SQLScript, Classic KV, CDS, `.xsodata`, `.hdbrole`, and `.hdbmigrationtable`.
+  * Strict `SELECT` clause ordering (`HANA-SYN-027`), routine header / compound block / `.hdblibrary` declaration ordering and QuickFixes (`HANA-SYN-028`), read-only `FUNCTION` / `READS SQL DATA` and `.hdbtrigger` legality (`HANA-SYN-029`), strict headerless HDI root & aggregated trailing-statement QuickFixes (`HANA-SYN-004`).
+  * Recovery JSON/JSONC parser across 29 JSON artifacts with trailing-comma QuickFixes (`HANA-SYN-010` – `HANA-SYN-011`), plus regex- and template-aware `.xsjs`/`.xsjslib` syntax diagnostics (`HANA-SYN-030` – `HANA-SYN-034`).
+  * XML well-formedness checks with exact positions for calculation views and the other XML artifacts (`HANA-SYN-012`), and CGUL rule-file checks for unclosed strings, unbalanced brackets, and misspelled `#` directives.
+  * Consuming parsers for routine headers (`HANA-SYN-040`), statement starters (`HANA-SYN-041`), clauses and Pratt expressions (`HANA-SYN-042`), and dynamic SQL (`HANA-SYN-043`), validated against the SQL / SQLScript conformance harness (`npm run conformance`).
+  * `TOP` or `ORDER BY` in a correlated subquery, which SAP HANA rejects with error 309 (`HANA-SYN-044`).
+* [x] **SQLScript Performance & Security Static Analyzers:**
+  * Flag performance anti-patterns (`HANA-PERF-001` – `HANA-PERF-007`: legacy `CE_*` functions, mixing `CE_*` with SQL, cursor loops, `SELECT *`, DML in loops, dynamic SQL/DDL, `CARDINALITY`/`TRACE`) and error-handling gaps (`HANA-LINT-001` – `HANA-LINT-002`: empty `EXIT HANDLER`, unreliable `::ROWCOUNT`).
+  * Performance Guide rules: SQL tuning (`HANA-PERF-008` – `HANA-PERF-014`: `NOT IN` subqueries, disjunctive `EXISTS`, `UNION`, outer join and calculated join predicates, column-side conversions, `CREATE TABLE` without `COLUMN`), SQLScript guidelines (`HANA-PERF-015` – `HANA-PERF-019`, `HANA-LINT-003` – `HANA-LINT-005`: `UNION` accumulation in loops, `ARRAY_AGG` cell access, busy waiting, positional `CALL`, `SELECT` in scalar UDFs, `SELECT INTO` without empty-result handling, unassigned and unused variables), and calculation view tuning (`HANA-PERF-101` – `HANA-PERF-108`: join cardinality, Optimize Join Columns, calculated attributes and measures in joins and filters, filter push-down blockers, column engine expressions).
+  * Row order: `ORDER BY` that SAP HANA does not keep, in subqueries, views, CDS views, `INSERT ... SELECT` and table variables that only later queries read (`HANA-PERF-020`). Also code that depends on such an order: sorted table function results, and `TOP`, `LIMIT`, `STRING_AGG` or `ROW_NUMBER` over a sorted source (`HANA-LINT-009`).
+  * Flag security risks (`HANA-SEC-001` – `HANA-SEC-042`: dynamic SQL string concatenation without `USING` bind variables, `SQL SECURITY DEFINER` escalation, XSJS `$.db`/`$.response.setBody`, `.xsaccess`, `.hdbrole`, `.hdbgrants`, and `.hdbrevokes` least-privilege rules) and Calculation View XML schema/graph errors (`HANA-LINT-101` – `HANA-LINT-107`).
+* [x] **Interactive XSC <-> XSA Migration CodeActions (`HANA-MIG-001` – `HANA-MIG-020`):**
+  * Bidirectional AST conversion between classic `.hdbtable`/`.hdbview`/`.hdbsequence` and HDI DDL, plus `.hdbrole` -> JSON, `.hdbdd` -> `.hdbcds`, and `.hdbstructure` -> `.hdbtabletype` CodeActions and Command Palette commands, with source comments preserved.
+  * Hints for XS Classic suffixes that HDI renamed, replaced, or dropped, with a file-rename QuickFix where the content stays valid (`HANA-MIG-013`).
+  * Inline deprecation hints and AST QuickFixes for legacy `$.db` / `$.repo` calls and `CE_*` functions.
+* [x] **Function Catalog:** All 564 entries in `builtin-functions.json` carry real signatures, descriptions, return types, and platform tags from the SAP references, feeding Hover, Signature Help, and Completion.
+* [x] **Configuration Parameter Catalog:** The 1,243 public parameters of the Platform and Cloud Configuration Parameter References (`configuration-parameters.json`, facts only) drive completion and hover inside `ALTER SYSTEM ALTER CONFIGURATION` literals, and `HANA-LINT-201` – `HANA-LINT-206` (unknown keys with a typo QuickFix, values outside their restrictions, the `SYSTEM` layer on Cloud, keys missing from the target's reference, layer restrictions, system-managed parameters).
+* [x] **System View & AFL Procedure Catalogs:** The 93 `_SYS_STATISTICS` views, tables and procedures (Platform and Cloud columns) and 430 PAL, APL and BFL procedures (`system-views.json`, `afl-procedures.json`, facts only) drive completion after their schema, hover cards and procedure signature help. The XS JavaScript Reference's `@sap/xsjs` differences tag 53 XSJS APIs for hover, `xsjs.d.ts` and `HANA-MIG-020`.
+* [x] **SQLScript Rename & References:** One token-based resolver for the local symbols of SQLScript bodies, with nested block scopes, drives Rename Symbol (conflict checks, Refactor Preview for column-like and dynamic SQL edits), Find All References, Go to Definition, and Document Highlight. Variable hover reads the same resolver: type, `CONSTANT`, defaults and values, and the last write above; XSJS bindings show `var` / `let` / `const` with literal types and values.
+* [x] **Target Platform Setting:** `hanasql.analyze.targetPlatform` (`auto` | `xsc` | `xsa` | `hdi` | `cloud`) escalates `CE_*` operators to errors on `cloud` and hides HDI migration hints on `xsc`. `xsa` is an alias of `hdi`.
+* [ ] **Finish the Consuming Parser:** Move the remaining heuristic comma and operator checks (`HANA-SYN-023` – `HANA-SYN-025`) onto the consuming clause parser, one statement family at a time, and report missing commas in table, index, statistics, and partition DDL.
+* [ ] **Platform-Aware Filtering:** Add `xsa` and multi-platform targets, make `auto` detect the workspace platform, and filter IntelliSense and catalogs by platform.
+* [ ] **Analyzer Configuration:** Per-rule severity and suppression QuickFixes, native SAP pragmas, and optional style diagnostics.
+* [ ] **Visual Performance Rules:** Turn the PlanViz `Before` -> `After` optimizer and execution-engine diagrams of the SAP HANA Performance & Troubleshooting guides into additional `HANA-PERF-*` diagnostics and QuickFixes.
+* [ ] **Command-Line Analyzer for CI:** Run the offline analyzer over files and folders from the command line, with a severity threshold for the exit code and text or JSON output, so CI can check HANA artifacts without VS Code. A standalone language server for other editors is not planned.
+
+### Phase 4: Workspace Schema Index, Live HANA Connectivity, `_SYS_REPO` & Git Integration
+
+* [ ] **Connectivity & System View Specs:** Specify the `_SYS_REPO` / `SYS.REPOSITORY_REST` (`SapBackPack`), `_SYS_DI`, and `@sap/hana-client` wire/SQL contracts in `docs/specs/connectivity/` and `docs/specs/catalogs/system-views.json`.
+* [ ] **Offline Workspace Schema Index:** Incremental AST cache and cross-file table/view/CDS entity symbol indexing for table & column suggestions in SQL/SQLScript/XSDS.
+* [ ] **Cross-File Row Order Check:** Report callers that depend on the sort of a table function, view or called procedure, using the workspace index (needs the workspace index).
+* [ ] Secure connection manager powered by `@sap/hana-client` and VS Code `SecretStorage`.
+* [ ] Live catalog explorer and schema-aware SQL autocomplete (`SYS.TABLES`, `SYS.VIEWS`, `SYS.PROCEDURES`).
+* [ ] **XS Classic Repository Engine:** Check, Save Inactive, and Activate directly against `_SYS_REPO` / `SYS.REPOSITORY_REST` with line-level error diagnostics.
+* [ ] **Git + HANA Sync Workflow:** Transactional "Activate-before-Commit" guard and branch-switch batch activation.

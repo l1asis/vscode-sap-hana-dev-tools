@@ -1,0 +1,15 @@
+# Allow list: the package holds only what is listed here.
+**
+!package.json
+!README.md
+!CHANGELOG.md
+!LICENSE
+!TRADEMARKS.md
+!images/**
+!language-configuration*.json
+!out/src/**/*.js
+!resources/**
+!snippets/**
+!syntaxes/**
+!node_modules/sap-hana-xsjs-ts-plugin/package.json
+!node_modules/sap-hana-xsjs-ts-plugin/dist/**/*.js

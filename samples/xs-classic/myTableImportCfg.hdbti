@@ -1,0 +1,13 @@
+import = [
+   {
+      table = "demo.sales.tables::ORDERS";
+      schema = "MYSCHEMA";
+      file = "demo.sales.data:orders.csv";
+      header = true;
+      useHeaderNames = true;
+      delimField = ",";
+      delimEnclosing="'";
+      distinguishEmptyFromNull = false;
+      keys = [ "REGION" : "EMEA", "REGION" : "APJ" ];
+   }
+];

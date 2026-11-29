@@ -1,0 +1,312 @@
+# SAP HANA Calculation View XML Schema & Validation Specification
+
+> **Status:** Authoritative Specification (Phase 3)
+> **Rule Namespace:** `HANA-LINT-101` – `HANA-LINT-107`
+> **Target Extensions:** `.calculationview` `[XSC]`, `.hdbcalculationview` `[XSA]` `[HDI]` `[CLOUD]`
+>
+> **Sources:**
+> - SAP HANA Deployment Infrastructure (HDI) Reference for SAP HANA Platform, "Calculation Views (.hdbcalculationview)" … "Copy Only (.txt)"
+> - SAP HANA Modeling Guide for SAP Web IDE for SAP HANA, "Authorizations for Calculation Views" … "Consume Objects That are not Included in Your Development Project"
+> - SAP HANA XS Advanced Migration Guide, "hdbtextbundle" … "Migrated XS JavaScript (JS) Objects"
+> - SAP HANA Modeling Guide for SAP HANA Studio, "Using Calculation Views" … "Quick Reference: Information View Properties" (`[XSC]`, §6)
+> - SAP HANA Modeling Guide for SAP HANA Web Workbench, "Create Graphical Calculation Views" … "Quick Reference: Calculation View Properties" (`[XSC]`, §6)
+
+---
+
+## 1. Platform & Plug-in Overview
+
+| Variant | Extension | HDI Plug-in | Data Source Reference Style | Privilege Property |
+| :--- | :--- | :--- | :--- | :--- |
+| `[XSC]` | `.calculationview` | Repository (`_SYS_BIC`) | `<columnObject schemaName="..." columnObjectName="..."/>` or `<resourceUri>` | `checkAnalyticPrivileges`, `ANALYTIC_PRIVILEGE` / `SQL_ANALYTIC_PRIVILEGE` |
+| `[XSA]` `[HDI]` `[CLOUD]` | `.hdbcalculationview` | `com.sap.hana.di.calculationview` | `<resourceUri>pkg::OBJECT</resourceUri>` | `applyPrivilegeType="SQL_ANALYTIC_PRIVILEGE"` \| `"NONE"` |
+
+---
+
+## 2. Canonical XML Structural Schema
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Calculation:scenario
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xmlns:Calculation="http://www.sap.com/ndb/BiModelCalculation.ecore"
+    schemaVersion="2.3"
+    id="<package::ViewName>"
+    outputViewType="Projection | Aggregation | Join | Union | StarJoin"
+    dataCategory="CUBE | DIMENSION | DEFAULT | SQL_ACCESS_ONLY"
+    applyPrivilegeType="SQL_ANALYTIC_PRIVILEGE | ANALYTIC_PRIVILEGE | NONE"
+    defaultClient="$$client$$ | <fixed_client>">
+
+  <descriptions defaultDescription="..."/>
+  <localVariables>
+    <variable id="..." parameter="true | false">...</variable>
+  </localVariables>
+
+  <dataSources>
+    <DataSource id="DS_1" type="DATA_BASE_TABLE | CALCULATION_VIEW | TABLE_FUNCTION">
+      <!-- [HDI] -->
+      <resourceUri>pkg::TABLE_OR_SYNONYM</resourceUri>
+      <!-- [XSC legacy] -->
+      <columnObject schemaName="SCHEMA" columnObjectName="TABLE"/>
+    </DataSource>
+  </dataSources>
+
+  <calculationViews>
+    <calculationView xsi:type="Calculation:ProjectionView" id="Projection_1">
+      <viewAttributes>
+        <viewAttribute id="COL1"/>
+      </viewAttributes>
+      <calculatedViewAttributes>
+        <calculatedViewAttribute id="CALC_COL" datatype="INTEGER">
+          <formula>...</formula>
+        </calculatedViewAttribute>
+      </calculatedViewAttributes>
+      <input node="#DS_1">
+        <mapping xsi:type="Calculation:AttributeMapping" target="COL1" source="COL1"/>
+      </input>
+    </calculationView>
+  </calculationViews>
+
+  <logicalModel id="Projection_1">
+    <attributes>
+      <attribute id="COL1">
+        <keyMapping columnObjectName="Projection_1" columnName="COL1"/>
+      </attribute>
+    </attributes>
+    <calculatedAttributes>...</calculatedAttributes>
+    <baseMeasures> <!-- or <measures> -->
+      <measure id="AMT" aggregationType="sum">
+        <measureMapping columnObjectName="Projection_1" columnName="AMT"/>
+      </measure>
+    </baseMeasures>
+  </logicalModel>
+
+</Calculation:scenario>
+```
+
+---
+
+## 3. Supported View Node Types & Cardinality Constraints
+
+| `xsi:type` Value | Required `<input>` Count | Notes / Constraints |
+| :--- | :---: | :--- |
+| `Calculation:ProjectionView` | `= 1` | Default leaf/output node for `DIMENSION` and `SQL Access Only`. |
+| `Calculation:AggregationView` | `= 1` | Default output node for `CUBE`; measures use `SUM`, `MIN`, `MAX`, `COUNT`, `AVG`, `VAR`, `STDDEV`, `MEDIAN`. |
+| `Calculation:RankView` | `= 1` | Partitions and ranks rows (`partitionAttributes`, `orderByElements`). |
+| `Calculation:JoinView` | `>= 2` `[XSA]` `[HDI]`; `= 2` `[XSC]` | Equi-join / temporal join; defines `<joinAttribute>` keys. More than two inputs (multi join) only in the XS Advanced modelers (§6.2). |
+| `Calculation:NonEquiJoinView` | `>= 2` | Non-equi comparisons (`<`, `>=`, `!=`). |
+| `Calculation:StarJoinView` | `>= 1` (1 fact + dims) | `[XSA]` `[HDI]`: `dataCategory` `CUBE` or SQL Access Only, never `DIMENSION`. `[XSC]`: `CUBE` only (§6.3). |
+| `Calculation:UnionView` | `>= 2` | Combines result sets via column mappings. |
+| `Calculation:IntersectView` | `= 2` | Set intersection across two sources. |
+| `Calculation:MinusView` | `= 2` | Set difference across two sources. |
+| `Calculation:HierarchyView` | `>= 1` | SAP HANA hierarchy functions node. |
+| `Calculation:TableFunctionView` | `0..N` | Invokes tabular/scalar `.hdbfunction` as source node. |
+| `Calculation:GraphView` | `0..1` | Leaf node referencing graph workspace. |
+| `Calculation:AnonymizationView` | `= 1` | Leaf anonymization node (k-anonymity / differential privacy). |
+| `Calculation:ScriptView` *(Legacy)* | `0` | **Deprecated in HDI / unsupported in HANA Cloud**; convert to Table Function (`.hdbfunction`). `[XSC]`: the only node of a script-based view; `dataCategory` `CUBE` or none (§6.1). |
+
+---
+
+## 4. Semantic & Security Properties
+
+- **Data Category Constraints (`dataCategory`):**
+  - `CUBE`: Must define at least one measure under `<baseMeasures>` / `<measures>` for multidimensional reporting (`005_3_Creating_Calculation_Views.md:289`). Supports Star Join.
+  - `DIMENSION`: Outputs attributes only; cannot define measures or Star Join root (`005_3_Creating_Calculation_Views.md:125, 458`).
+  - `SQL_ACCESS_ONLY` / blank: Not exposed to BI reporting tools; discouraged in SAP HANA Cloud (prefer `DIMENSION`/`CUBE` without MDX technical hierarchies: `005_3_Creating_Calculation_Views.md:145`).
+- **Privilege Mode (`applyPrivilegeType`):**
+  - `SQL_ANALYTIC_PRIVILEGE`: Recommended for HDI and SAP HANA Cloud (`004_2_Migrating_...md:4248`).
+  - `ANALYTIC_PRIVILEGE`: Classical XML analytic privilege (`[XSC]` only; convert to `.hdbanalyticprivilege` SQL privileges).
+  - `NONE`: Unprotected analytical view output (no row-level analytic privilege filtering).
+  - `checkAnalyticPrivileges`: Legacy XSC boolean attribute ignored in HDI (`004_2_Migrating_...md:4267`).
+
+---
+
+## 5. Static Validation Rules (`HANA-LINT-101` – `HANA-LINT-107`)
+
+| Rule ID | Severity | QuickFix | Trigger Condition | Message |
+| :--- | :--- | :---: | :--- | :--- |
+| `HANA-LINT-101` | `Error` | No | XML syntax error (unclosed/mismatched tag), missing `<Calculation:scenario>` root, or missing root `id` attribute. | `Malformed calculation view XML: <detail>.` |
+| `HANA-LINT-102` | `Error` | No | `<input node="#X">` points to undefined DataSource/calculationView ID, missing `node` attribute, or cyclic/self input reference. | `Unresolved or cyclic node input '#<X>' in calculationView '<id>'.` |
+| `HANA-LINT-103` | `Error` | No | Node `<input>` count violates arity rules (e.g., `ProjectionView`/`AggregationView`/`RankView` != 1 input; `JoinView`/`UnionView`/`IntersectView`/`MinusView` < 2 inputs). `[XSC]` `.calculationview`: `JoinView` != 2 inputs (§6.2). | `Node '<id>' of type '<xsi:type>' requires <expected> <input> elements (found <actual>).` |
+| `HANA-LINT-104` | `Error` / `Warning` | No | Missing `<logicalModel>` or `logicalModel@id` does not match any `<calculationView id>`; OR `dataCategory="CUBE"` defines 0 measures; OR `dataCategory="DIMENSION"` defines measures; OR a node type is used with a data category it does not allow (§6.3: `StarJoinView` with `DIMENSION`, and in `[XSC]` with anything but `CUBE`; `[XSC]` `ScriptView` with `DIMENSION`). | `LogicalModel validation error: <detail>.` |
+| `HANA-LINT-105` | `Warning` | No | Duplicate `id` across `<DataSource>`/`<calculationView>`/`<attribute>`/`<measure>`, OR `<keyMapping>`/`<measureMapping>` `columnObjectName` does not match any view node or DataSource ID. | `Duplicate ID '<id>' or unknown columnObjectName '<name>' in mapping.` |
+| `HANA-LINT-106` | `Warning` | Yes | `applyPrivilegeType="ANALYTIC_PRIVILEGE"`, `checkAnalyticPrivileges="true"`, or `applyPrivilegeType="NONE"` on `CUBE`/`DIMENSION` view. QuickFix updates to `applyPrivilegeType="SQL_ANALYTIC_PRIVILEGE"`. | `Calculation view uses legacy/missing analytic privilege setting ('<val>'). Prefer 'applyPrivilegeType="SQL_ANALYTIC_PRIVILEGE"'.` |
+| `HANA-LINT-107` | `Warning` | Yes | `.hdbcalculationview` contains XSC `<columnObject schemaName="..."/>`, `defaultSchema="..."`, or deprecated `Calculation:ScriptView`. QuickFix strips `schemaName`/`defaultSchema` where applicable. | `XSC-only construct ('<attr>') found in HDI .hdbcalculationview. Use schema-agnostic <resourceUri> and Table Functions.` |
+
+---
+
+## 6. XS Classic `.calculationview` (SAP HANA Studio and Web Workbench) `[XSC]`
+
+> Source: SAP HANA Modeling Guide for SAP HANA Studio, "Using Calculation Views" … "Supported Data Categories for Information Views"
+> Source: SAP HANA Modeling Guide for SAP HANA Web Workbench, "Create Graphical Calculation Views" … "Supported Data Categories for Information Views"
+> Source: SAP HANA XS Advanced Migration Guide, "Migrated XS Database Objects"
+
+The XS Advanced Migration Guide marks `.calculationview` as supported in the repository and in HDI with the same syntax, so the XML of §2 covers both suffixes. The two XS Classic modelers (SAP HANA Studio, SAP HANA Web Workbench) offer fewer node types than the XS Advanced modelers, and their data-category rules are stricter. The Studio and Web Workbench guides agree on every rule below. Neither prints the XML: the guides describe modeler concepts, and the XML names come from §2 and §3.
+
+### 6.1 View types
+
+> Source: SAP HANA Modeling Guide for SAP HANA Studio, "Create Script-Based Calculation Views"
+> Source: SAP HANA Modeling Guide for SAP HANA Studio, "Use Script-based Calculation Views as Table Functions"
+> Source: SAP HANA Modeling Guide for SAP HANA Studio, "Create Graphical Calculation Views"
+> Source: SAP HANA Modeling Guide for SAP HANA Studio, "Quick Reference: Information View Properties" § Script-based Calculation View Properties
+> Source: SAP HANA Modeling Guide for SAP HANA Studio, "Convert Script-based Calculation Views to Graphical Calculation Views"
+
+| View type | Modeler _Type_ | Nodes | Data categories | Properties only this type has |
+| :--- | :--- | :--- | :--- | :--- |
+| Graphical | Graphical | §6.2 | Cube, Dimension, blank | §6.4 |
+| Script-based | SQL Script | exactly one script node (`Calculation:ScriptView`) | Cube or blank | _Run With_ (definer's or invoker's rights), _Parameter Case Sensitive_ (set at creation), _Default Schema_ for unqualified names in the script |
+
+Script-based views:
+
+- The output structure is a list of columns with type and length. The script fills it by assigning a query to `var_out`, which must return the declared columns in the declared order and types.
+- Two output columns with the same name are an error.
+- `IN` cannot filter on a dynamic value list inside the script; the guide names `APPLY_FILTER` instead.
+- Without a default schema, every object in the script is schema-qualified.
+- The Studio modeler can save the script as a table function and keep the view (_Save_), or replace the view (_Migrate_): the table function becomes the data source of the default node of a new graphical view with the same name. The bulk migration (SPS 11 and later) names the table function `TABLE_FUNCTION_<view>`. The new graphical view always runs with security mode `DEFINER`, even when the script view used `INVOKER`.
+- HDI and SAP HANA Cloud do not support script views (`HANA-LINT-107`, §3).
+
+### 6.2 View nodes and data sources
+
+> Source: SAP HANA Modeling Guide for SAP HANA Studio, "Supported View Nodes for Modeling Graphical Calculation Views"
+> Source: SAP HANA Modeling Guide for SAP HANA Studio, "Create Graphical Calculation Views With Star Joins"
+> Source: SAP HANA Modeling Guide for SAP HANA Studio, "Use Table Functions as a Data Source" … "Modeling Graphical Calculation Views With Tenant Databases"
+> Source: SAP HANA Modeling Guide for SAP HANA Studio, "Create Joins", "Create Unions"
+> Source: SAP HANA Modeling Guide for SAP HANA Web Workbench, "Supported View Nodes for Modeling Graphical Calculation Views"
+> Source: SAP HANA Modeling Guide for SAP Web IDE for SAP HANA, "Supported View Nodes for Modeling Calculation Views", "Create Joins" § multi join
+
+| Modeler node | `xsi:type` | Inputs `[XSC]` | Inputs `[XSA]` `[HDI]` | `[XSC]` notes |
+| :--- | :--- | :---: | :---: | :--- |
+| Projection | `Calculation:ProjectionView` | 1 | 1 | Default node of Dimension and blank views |
+| Aggregation | `Calculation:AggregationView` | 1 | 1 | Default node of Cube views. The node table names `sum`, `min`, `max` as aggregation types |
+| Rank | `Calculation:RankView` | 1 | 1 | |
+| Join | `Calculation:JoinView` | **exactly 2** | 2 or more (multi join) | The first source added is the left table. _Swap Left and Right Tables_ exchanges them |
+| Union | `Calculation:UnionView` | 2 or more | 2 or more | An unmapped target column can take a constant; a new constant column is null by default |
+| Star join | `Calculation:StarJoinView` | 1 fact input + dimension sources | same | Chosen at creation (_With Star Join_), only for data category Cube (§6.3) |
+| Script | `Calculation:ScriptView` | 0 | not supported | Only node of a script-based view (§6.1) |
+
+The node types the XS Advanced modelers add (`NonEquiJoinView`, `IntersectView`, `MinusView`, `HierarchyView`, `GraphView`, `AnonymizationView`, the table function node) are missing from the XS Classic modelers. They are not reported in a `.calculationview`: the guides list what a modeler offers, not what activation rejects.
+
+**Data sources** of a graphical XS Classic view:
+
+| Source | Constraint |
+| :--- | :--- |
+| Catalog tables, column views, attribute, analytic and calculation views | — |
+| Table functions | Repository or catalog table functions. They are edited in the SAP HANA Development perspective, not in the Modeler perspective |
+| SAP HANA CDS entities and views | From SAP HANA 1.0 SPS 10. Names are case-sensitive. Added through _Add Objects_ only |
+| Objects of another tenant database | Catalog tables, SQL views and graphical calculation views, active before use. The local `_SYS_REPO` needs a remote identity in the remote database. Remote sources cannot use the session client: model cross-client views |
+| Star join dimension sources | Calculation views with data category Dimension or blank only. The star join node's input supplies the central fact table. The bottom data source runs first |
+
+**Validation:** `HANA-LINT-103` requires 2 join inputs in a `.calculationview`. A `.hdbcalculationview`, or a `.calculationview` checked with `targetPlatform` `hdi` / `cloud`, keeps the XS Advanced rule of 2 or more. The star-join source categories need the referenced views and are not checked offline.
+
+### 6.3 Data categories
+
+> Source: SAP HANA Modeling Guide for SAP HANA Studio, "Supported Data Categories for Information Views"
+> Source: SAP HANA Modeling Guide for SAP HANA Studio, "Create Graphical Calculation Views With Star Joins"
+> Source: SAP HANA Modeling Guide for SAP HANA Studio, "Quick Reference: Information View Properties"
+> Source: SAP HANA Modeling Guide for SAP Web IDE for SAP HANA, "Supported Data Categories for Calculation Views", "Create Calculation Views with Star Joins"
+> Source: SAP HANA Cloud, SAP HANA Database Performance Guide for Developers, "Avoiding Long Build Times for Calculation Views"
+
+| Data category | `dataCategory` | Default node | Measures | Star join `[XSC]` | Star join `[XSA]` `[HDI]` | Visible to reporting tools |
+| :--- | :--- | :--- | :--- | :---: | :---: | :---: |
+| Cube | `CUBE` | Aggregation | at least one, or activation fails | yes | yes | yes |
+| Dimension | `DIMENSION` | Projection | none (numeric columns stay attributes) | no | no | only through Cube views that use it |
+| blank `[XSC]` / SQL Access Only `[XSA]` | not printed for `[XSC]`. The Cloud Performance Guide writes the XS Advanced value as `SQL ACCESS ONLY`, formerly `DEFAULT` | Projection | allowed | no | yes | no |
+
+Allowed data categories per view type `[XSC]`: graphical calculation view Cube, Dimension or blank; script-based calculation view Cube or blank. Analytic and attribute views: `artifacts/xsc-modeled-views.md` §3.3. SAP HANA Cloud has no SQL Access Only category.
+
+**Validation (`HANA-LINT-104`, `Error`).** Runs only when the root has a `dataCategory` attribute, because the XML spelling of the blank category is not printed. The span is the attribute value.
+
+| Condition | Platform | Message detail |
+| :--- | :--- | :--- |
+| A `Calculation:StarJoinView` node and `dataCategory` other than `CUBE` | `.calculationview` `[XSC]` | `a star join node requires dataCategory="CUBE" in an XS Classic calculation view (found '<value>')` |
+| A `Calculation:StarJoinView` node and `dataCategory="DIMENSION"` | `.hdbcalculationview` `[XSA]` `[HDI]` | `a star join node cannot be used in a view with dataCategory="DIMENSION"` |
+| A `Calculation:ScriptView` node and `dataCategory="DIMENSION"` | `.calculationview` `[XSC]` | `a script-based XS Classic calculation view allows dataCategory="CUBE" or no data category, not "DIMENSION"` |
+
+### 6.4 View properties
+
+> Source: SAP HANA Modeling Guide for SAP HANA Studio, "Quick Reference: Information View Properties"
+> Source: SAP HANA Modeling Guide for SAP HANA Studio, "Working With Information View Properties" … "Maintain Modeler Object Labels in Multiple Languages"
+> Source: SAP HANA Modeling Guide for SAP HANA Studio, "Create Graphical Calculation Views" § Procedure steps 11–12
+> Source: SAP HANA Modeling Guide for SAP HANA Web Workbench, "Quick Reference: Calculation View Properties"
+> Source: SAP HANA Modeling Guide for SAP Web IDE for SAP HANA, "Quick Reference: Calculation View Properties"
+
+Properties of the _View Properties_ tab. The guides do not print their XML attribute names; only those already in §2 (`dataCategory`, `applyPrivilegeType`, `defaultClient`, `defaultSchema`) are known. The last column compares with the Web IDE quick reference.
+
+| Property | Graphical | Script-based | Values / effect | In the `[XSA]` quick reference |
+| :--- | :---: | :---: | :--- | :---: |
+| Data Category | ✔ | ✔ | §6.3 | ✔ |
+| Default Client | ✔ | ✔ | blank: no client filter (cross client); _Session Client_: client of the user profile; _Fixed Client_: one client value such as `001` | ✔ |
+| Apply Privileges | ✔ | ✔ | Classical Analytic Privileges, SQL Analytic Privileges, or none (`artifacts/analytic-privileges.md` §2) | ✔ |
+| Default Schema | ✔ | ✔ | Graphical: schema of the currency and unit conversion tables. Script-based: schema for unqualified names. Removed by the HDI migration (`HANA-LINT-107`) | — |
+| Default Member | ✔ | — | Default member of every hierarchy of the view | — |
+| Enable History, History Input Parameter | ✔ | ✔ | Time travel queries; the input parameter carries the timestamp | — |
+| Deprecate | ✔ | ✔ | Boolean. The editor warns on views and analytic privileges that use a deprecated view | — |
+| Translate | ✔ | ✔ | Boolean: object labels kept in several languages | — |
+| Execute In | ✔ | — | SQL engine or column engine | ✔ |
+| Cache, Cache Invalidation Period | ✔ | ✔ | Cache invalidation support; invalidation by time interval or on data change | ✔ |
+| Pruning Configuration Table | ✔ | — | Table that drives union pruning | ✔ |
+| Propagate Instantiation to SQL | ✔ | — | Boolean: unrequested attributes are pruned also for SQL and CDS views on top | ✔ |
+| Analyticview Compatibility Mode | ✔ | — | Boolean: the join engine drops an N:M join of the star join when neither side is requested and no filter applies | ✔ |
+| Count Star Column | ✔ | — | Column that stores `COUNT(*)` results. Set to `row.count` in views migrated from analytic views | ✔ |
+| Run With | — | ✔ | Definer's rights or invoker's rights | — |
+| Execution Hints | Web Workbench only | — | | ✔ |
+| Static Cache, Snapshots | — | — | XS Advanced only | ✔ |
+
+Graphical views also have _Always Aggregate Results_ on the default aggregation node and _Keep Flag_ on output columns (the column stays in the `GROUP BY` when the query does not request it).
+
+### 6.5 Joins
+
+> Source: SAP HANA Modeling Guide for SAP HANA Studio, "Join Properties", "Supported Join Types"
+> Source: SAP HANA Modeling Guide for SAP HANA Studio, "Create Graphical Calculation Views With Star Joins" § Procedure step 13
+> Source: SAP HANA Modeling Guide for SAP HANA Studio, "Migration Impact" § Temporal Joins
+
+| Join type | Notes |
+| :--- | :--- |
+| Inner, Left Outer, Right Outer | |
+| Referential | Inner join that assumes referential integrity |
+| Text Join | Needs a language column |
+| Full Outer | Only in calculation views created with SPS 11 or later |
+
+Join properties: _Join Type_, _Cardinality_ (empty by default: determined at run time), _Language Column_, _Dynamic Join_, _Optimize Join Columns_. In a star join, Right Outer and Full Outer are allowed only on the last (bottom) data source. Temporal joins exist only in star joins.
+
+Their XML attributes (`joinType`, `cardinality`, `optimizeJoinColumns`, `dynamic` on the join node; `logicalJoin/properties` for a star join) are not printed in the SAP guides. `diagnostics/performance-rules.md` §6.1 lists them from SAP sample repositories, with the performance rules `HANA-PERF-101` – `108` that read them.
+
+### 6.6 Columns, filters and parameters
+
+> Source: SAP HANA Modeling Guide for SAP HANA Studio, "Attributes and Measures"
+> Source: SAP HANA Modeling Guide for SAP HANA Studio, "Supported Operators for Filters", "Empty Union Behavior"
+> Source: SAP HANA Modeling Guide for SAP HANA Studio, "Counter Properties", "Calculated Column Properties", "Restricted Column Properties"
+> Source: SAP HANA Modeling Guide for SAP HANA Studio, "Supported Variable Types", "Create Input Parameters", "Input Parameters", "Input Parameter Properties"
+> Source: SAP HANA Modeling Guide for SAP HANA Studio, "Node Style", "Supported Drilldown Types for Attributes", "Default Client Values"
+
+<!-- wording: facts -->
+| Item | Values |
+| :--- | :--- |
+| Attribute kinds | simple, calculated, local |
+| Measure kinds | simple, calculated, restricted, counter |
+| Counter exception aggregation | `COUNT_DISTINCT` only |
+| Filter operators | Equal, Not Equal, Between, List of Values, Not in list, Is NULL, Is not NULL, Less than, Less than or Equal to, Greater than, Greater than or Equal to, Contains Pattern (`?` one character, `*` any number) |
+| Variable types | Single Value, Interval, Range |
+| Input parameter types | Column, Derived from table, Direct, Static List, Derived from Procedure/Scalar functions |
+| Input parameter properties | Default Value (Constant or Expression), Parameter Type, Multiple Entries, Is Mandatory |
+| Empty Union Behavior | No Row, Row with Constant |
+| Drilldown types | blank, Drill Down, Drill Down with flat hierarchy (MDX) |
+| Level hierarchy node style | Level Name, Name Only, Name Path |
+
+Constraints:
+
+- Expressions write an input parameter as `$$<name>$$`; the query passes the value in the `PLACEHOLDER` clause. A query that gives no value to a parameter without a default fails.
+- Input parameters of type _Derived from table_ and _Derived from Procedure/Scalar functions_ can be neither mandatory nor multi-valued.
+- _Drill Down with flat hierarchy (MDX)_ exists only for attributes of Dimension calculation views and of attribute views.
+
+### 6.7 Differences from the XS Advanced variant
+
+| Topic | `.calculationview` `[XSC]` | `.hdbcalculationview` `[XSA]` `[HDI]` | Checked by |
+| :--- | :--- | :--- | :--- |
+| Join inputs | exactly 2 | 2 or more | `HANA-LINT-103` |
+| Star join data category | Cube | Cube or SQL Access Only | `HANA-LINT-104` |
+| Blank data category | blank | SQL Access Only (not in SAP HANA Cloud) | — |
+| Script-based views | supported (Cube or blank) | not supported | `HANA-LINT-104`, `HANA-LINT-107` |
+| Further node types (§6.2) | not offered | offered | — |
+| Default Schema, `schemaName` | allowed | removed by migration | `HANA-LINT-107` |
+| Default of Apply Privileges | Classical Analytic Privileges (XML-based) | SQL Analytic Privileges | `HANA-LINT-106` |
+| Data source reference | repository path `/<package>/calculationviews/<view>`, `columnObject schemaName` | `pkg::OBJECT` | `HANA-LINT-107` |

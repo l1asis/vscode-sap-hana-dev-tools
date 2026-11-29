@@ -1,0 +1,12 @@
+FUNCTION "app.sales::top_customers" (IN iv_region NVARCHAR(10))
+  RETURNS TABLE (customer_id INTEGER, revenue DECIMAL(15, 2))
+  LANGUAGE SQLSCRIPT
+  SQL SECURITY INVOKER AS
+BEGIN
+  -- HANA-LINT-009: callers read this result in no order
+  RETURN SELECT customer_id, SUM(amount) AS revenue
+    FROM sales_orders
+    WHERE region = :iv_region
+    GROUP BY customer_id
+    ORDER BY revenue DESC;
+END;

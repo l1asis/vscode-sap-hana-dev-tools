@@ -1,0 +1,319 @@
+{
+  "name": "SAP HANA Text Analysis Rules (CGUL)",
+  "scopeName": "source.hdbtextrule",
+  "patterns": [
+    {
+      "include": "#comment"
+    },
+    {
+      "include": "#import"
+    },
+    {
+      "include": "#definition"
+    },
+    {
+      "include": "#string"
+    },
+    {
+      "include": "#marker"
+    },
+    {
+      "include": "#character-class"
+    },
+    {
+      "include": "#token"
+    },
+    {
+      "include": "#item-reference"
+    },
+    {
+      "include": "#classifier"
+    },
+    {
+      "include": "#escape"
+    },
+    {
+      "include": "#attribute"
+    },
+    {
+      "include": "#number"
+    },
+    {
+      "include": "#operators"
+    }
+  ],
+  "repository": {
+    "comment": {
+      "name": "comment.line.exclamation.hdbtextrule",
+      "match": "(?<!\\\\)!.*$"
+    },
+    "string": {
+      "name": "string.quoted.double.hdbtextrule",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [
+        {
+          "name": "constant.character.escape.hdbtextrule",
+          "match": "\\\\."
+        }
+      ]
+    },
+    "number": {
+      "name": "constant.numeric.hdbtextrule",
+      "match": "(?<![\\w.])-?\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?\\b"
+    },
+    "escape": {
+      "name": "constant.character.escape.hdbtextrule",
+      "match": "\\\\."
+    },
+    "import": {
+      "patterns": [
+        {
+          "match": "^\\s*(#(?:include|lexicon))\\s+(?:([A-Za-z_]\\w*)\\s+)?(<)([^>\\n]*)(>)",
+          "captures": {
+            "1": {
+              "name": "keyword.control.import.hdbtextrule"
+            },
+            "2": {
+              "name": "entity.name.type.hdbtextrule"
+            },
+            "3": {
+              "name": "punctuation.definition.string.begin.hdbtextrule"
+            },
+            "4": {
+              "name": "string.unquoted.path.hdbtextrule"
+            },
+            "5": {
+              "name": "punctuation.definition.string.end.hdbtextrule"
+            }
+          }
+        },
+        {
+          "match": "^\\s*(#(?:include|lexicon))\\s+(?:([A-Za-z_]\\w*)\\s+)?(\")([^\"\\n]*)(\")",
+          "captures": {
+            "1": {
+              "name": "keyword.control.import.hdbtextrule"
+            },
+            "2": {
+              "name": "entity.name.type.hdbtextrule"
+            },
+            "3": {
+              "name": "punctuation.definition.string.begin.hdbtextrule"
+            },
+            "4": {
+              "name": "string.quoted.double.path.hdbtextrule"
+            },
+            "5": {
+              "name": "punctuation.definition.string.end.hdbtextrule"
+            }
+          }
+        }
+      ]
+    },
+    "definition": {
+      "match": "^\\s*(#(?:define|subgroup|group))\\b(?:\\s+([A-Za-z_]\\w*)(?:(@)([A-Za-z_]\\w*))?)?",
+      "captures": {
+        "1": {
+          "name": "keyword.control.directive.hdbtextrule"
+        },
+        "2": {
+          "name": "entity.name.type.hdbtextrule"
+        },
+        "3": {
+          "name": "punctuation.separator.subtype.hdbtextrule"
+        },
+        "4": {
+          "name": "entity.name.type.subtype.hdbtextrule"
+        }
+      }
+    },
+    "marker": {
+      "begin": "(\\[)(/?)(P|SN|NP|CL|CC|OD|TE|UL|UC)\\b",
+      "beginCaptures": {
+        "1": {
+          "name": "punctuation.definition.marker.begin.hdbtextrule"
+        },
+        "2": {
+          "name": "punctuation.definition.marker.close.hdbtextrule"
+        },
+        "3": {
+          "name": "keyword.control.marker.hdbtextrule"
+        }
+      },
+      "end": "\\]|$",
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.marker.end.hdbtextrule"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#string"
+        },
+        {
+          "include": "#attribute"
+        },
+        {
+          "name": "entity.name.label.hdbtextrule",
+          "match": "[A-Za-z_]\\w*"
+        },
+        {
+          "name": "keyword.operator.hdbtextrule",
+          "match": "[|@]"
+        }
+      ]
+    },
+    "character-class": {
+      "begin": "\\[\\^?",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.character-class.begin.hdbtextrule"
+        }
+      },
+      "end": "\\]|$",
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.character-class.end.hdbtextrule"
+        }
+      },
+      "name": "meta.character-class.hdbtextrule",
+      "patterns": [
+        {
+          "include": "#escape"
+        },
+        {
+          "name": "constant.character.set.hdbtextrule",
+          "match": "[A-Za-z0-9]-[A-Za-z0-9]"
+        }
+      ]
+    },
+    "attribute": {
+      "match": "\\b([A-Za-z_][\\w.]*)(?=\\s*=\\s*\")",
+      "name": "variable.parameter.attribute.hdbtextrule"
+    },
+    "item-reference": {
+      "match": "(%)(\\()([A-Za-z_]\\w*(?:::[A-Za-z_]\\w*)?)(\\))",
+      "captures": {
+        "1": {
+          "name": "keyword.operator.hdbtextrule"
+        },
+        "2": {
+          "name": "punctuation.section.parens.hdbtextrule"
+        },
+        "3": {
+          "name": "variable.other.item.hdbtextrule"
+        },
+        "4": {
+          "name": "punctuation.section.parens.hdbtextrule"
+        }
+      }
+    },
+    "classifier": {
+      "name": "keyword.operator.classifier.hdbtextrule",
+      "match": "\\\\p\\{(?:ci|di)\\}"
+    },
+    "token": {
+      "begin": "<",
+      "end": ">|$",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.token.begin.hdbtextrule"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.token.end.hdbtextrule"
+        }
+      },
+      "contentName": "meta.token.hdbtextrule",
+      "patterns": [
+        {
+          "include": "#comment"
+        },
+        {
+          "include": "#string"
+        },
+        {
+          "include": "#classifier"
+        },
+        {
+          "include": "#escape"
+        },
+        {
+          "include": "#item-reference"
+        },
+        {
+          "include": "#character-class"
+        },
+        {
+          "begin": "\\b(POS)\\s*(:)",
+          "beginCaptures": {
+            "1": {
+              "name": "support.type.property-name.hdbtextrule"
+            },
+            "2": {
+              "name": "punctuation.separator.hdbtextrule"
+            }
+          },
+          "end": "(?=[,>!]|$)",
+          "patterns": [
+            {
+              "include": "#string"
+            },
+            {
+              "name": "constant.language.pos-tag.hdbtextrule",
+              "match": "\\b(?:Abbr|Adj|Adv|Art|Aux|Conj|Det|Interj|Modal|Nn|Num|Part|Prep|Pron|Prop|Punct|Symb|V)(?:[-/][A-Za-z]+)*\\b"
+            },
+            {
+              "name": "keyword.operator.hdbtextrule",
+              "match": "[|~()]"
+            }
+          ]
+        },
+        {
+          "match": "\\b(STEM)\\s*(:)",
+          "captures": {
+            "1": {
+              "name": "support.type.property-name.hdbtextrule"
+            },
+            "2": {
+              "name": "punctuation.separator.hdbtextrule"
+            }
+          }
+        },
+        {
+          "name": "punctuation.separator.hdbtextrule",
+          "match": ","
+        },
+        {
+          "name": "keyword.operator.hdbtextrule",
+          "match": "[|+*?^~.()-]|\\{\\d+(?:\\s*,\\s*\\d+)?\\}"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.quantifier.hdbtextrule",
+          "match": "\\{\\d+(?:\\s*,\\s*\\d+)?\\}|[+*?]"
+        },
+        {
+          "name": "keyword.operator.hdbtextrule",
+          "match": "[|^~-]"
+        },
+        {
+          "name": "punctuation.separator.colon.hdbtextrule",
+          "match": ":"
+        },
+        {
+          "name": "punctuation.section.parens.hdbtextrule",
+          "match": "[()]"
+        },
+        {
+          "name": "punctuation.section.braces.hdbtextrule",
+          "match": "[{}]"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+    "privileges" : [
+        { "name" : "Execute", "description" : "Open the order dashboard" },
+        { "name" : "Admin",   "description" : "Change dashboard settings" }
+    ]
+}

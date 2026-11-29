@@ -1,0 +1,443 @@
+# Changelog
+
+All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
+
+## [0.14.0] - 2026-11-29
+
+### Added
+
+- **XSJS through TypeScript:** `.xsjs` and `.xsjslib` files are served as JavaScript by VS Code's TypeScript service: completion for locals and built-ins, hover with inferred types, go to definition, references, rename and syntax errors. Works with the built-in TypeScript (a TypeScript server plugin) and with TypeScript 7 (a content mapper; the workspace must be trusted and `node` must be on `PATH`). The `# Changelog
+
+All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
+
+ API, XSDS and XSUnit are typed without setup. `hanasql.xsjs.languageService: "off"` keeps TypeScript out, and the extension's own XSJS features serve the files instead.
+- **XSJS Dialects:** `hanasql.xsjs.dialect` tells XS Classic / `@sap/xsjs` scripts from `@sap/async-xsjs` ES modules (`auto` reads the nearest `package.json`). XS Classic's guarded `catch (e if ...)` is accepted. In `@sap/async-xsjs` files the asynchronous XS API calls return Promises, so a missing `await` shows up as a type error under `// @ts-check`.
+- **`$.import` Across Files:** Libraries loaded with `$.import("<package>", "<library>")` are found in the workspace, with completion, hover and go to definition for their members. A library the workspace does not contain gets an information note (`HANA-LINT-010`). A command writes a `jsconfig.json` that includes all XSJS files, so references and rename reach files that are not open.
+- **SQLScript Rename & References:** Rename Symbol, Find All References, Go to Definition and Document Highlight for parameters, variables, cursors, conditions, loop variables and implicit table variables, with nested block scopes, conflict checks and a Refactor Preview for edits that might change behavior. Hover shows a variable's type, `CONSTANT`, default and last assignment.
+- **Block Completion:** SQL completion offers whole `IF`, loop, handler, cursor, `MERGE INTO`, `WITH`, `DO BEGIN … END` and `CASE` blocks where they are valid (`hanasql.sql.blockSnippets`).
+- **Configuration Parameters:** Completion, hover and checks (`HANA-LINT-201` – `206`) for the ini files, sections, keys, values and layers of `ALTER SYSTEM ALTER CONFIGURATION`, from the public parameters of the Platform and Cloud configuration references.
+- **System Views and AFL Procedures:** Completion, hover and signature help for the `_SYS_STATISTICS` views and the PAL, APL and BFL procedures after their schema.
+- **Performance Rules:** SQL tuning, SQLScript and calculation view rules from the SAP HANA performance guides (`HANA-PERF-008` – `020`, `HANA-PERF-101` – `108`), including `ORDER BY` whose order SAP HANA does not keep.
+- **More Checks:** a colon hint on SQLScript variable reads (`HANA-LINT-008`, `hanasql.analyze.variableColon`), unused and never-assigned routine parameters, routines named unlike their file, XS Classic join inputs and star join data categories, and deterministic QuickFixes for more SQL syntax diagnostics.
+- **SQL Syntax:** full-text search and text mining clauses, anonymization view clauses, SQL on Files paths and remote hints, and the SAP HANA Cloud data access built-ins.
+- **Target Platform `xsa`:** `hanasql.analyze.targetPlatform` accepts `xsa`, resolved to `hdi`.
+- **Trademark List:** `TRADEMARKS.md` lists every product and brand name the extension uses, with its owner.
+
+### Changed
+
+- **SQLScript Code Analyzer IDs:** The SAP rule ID is shown once, not repeated in the message, and SAP's rule categories are used.
+- **Packaging:** The VSIX contains only the files the extension needs at run time.
+
+### Fixed
+
+- **False Errors on Valid SQL:** valid cursor, table variable, library and end-user test constructs; variable and cursor declarations between `AS` and `BEGIN`; quoted variable references such as `:"Name"`; one CDS select-list alias without `as`; a routine scope no longer ends at a `CASE` expression's `END`.
+- **CGUL:** highlighting and checks follow the directives of the Text Analysis Extraction Customization Guide.
+- **Migration Hints:** `HANA-MIG-010`, `-011` and `-020` are hidden on the `xsc` target; XS Classic routines that set `DEFAULT SCHEMA` without a schema prefix are checked.
+- **IntelliSense:** SQL hover and completion in `.proceduretemplate` and `.hdbmigrationtable`; XSJS completions no longer offer browser globals.
+
+## [0.13.1] - 2026-11-22
+
+### Added
+
+- **Open VSX:** Releases are now also published to [Open VSX](https://open-vsx.org/extension/l1asis/sap-hana-dev-tools), so VSCodium, Cursor and other VS Code forks can install the extension from their built-in marketplace.
+
+### Changed
+
+- **Missing Commas in Table DDL:** A missing `,` in table, index, statistics, partition, window (`OVER (PARTITION BY ...)`) and graph workspace definitions is now reported with an `Insert ','` QuickFix. This covers `.hdbtable`, `.hdbtabletype`, `.hdbmigrationtable`, `.hdbindex`, `.hdbstatistics`, `.hdbcollectionindex` and `.hdbgraphworkspace` files. Typos such as `DEFALT`, `PRIMARYKEY` and `NOTNULL` get a Replace QuickFix.
+- **Context Keyword Highlighting:** Column attributes (`FUZZY SEARCH INDEX`, `AUDIT READ`, `DEFAULT LOADABLE`, `SCHEMA FLEXIBILITY`, ...), fulltext options, index types, constraint states (`ENFORCED`, `VALIDATED`, ...), user group clauses, `EXPLAIN PLAN` and graph workspace clauses (`SOURCE`, `TARGET`, `KEY`, `LABEL`) are highlighted as keywords. They are highlighted only inside those clauses, so columns named `source`, `target` or `validated` still look like columns.
+- **Function Hovers and Completion:** Every built-in function in the catalog now cites its SAP documentation chapter, and signatures were checked against it. Corrected signatures include `RDF_GRAPH_FROM_GRAPH_WORKSPACE` / `RDF_GRAPH_TO_GRAPH_WORKSPACE`, `MAP_MERGE` / `MAP_REDUCE`, `SPARQL_EXECUTE`, `CROSS_ENCODE`, `CREATE_VECTOR_EMBEDDINGS`, `GET_REMOTE_SOURCE_AI_MODELS` and `TO_CHAR` / `TO_NCHAR`. `HIGHLIGHTED` now returns `NCLOB`, and functions without a documented return type say so instead of guessing.
+- **Marketplace Listing:** The description, README and categories (now also *Linters* and *Snippets*) describe the checks, IntelliSense and migration features.
+
+### Fixed
+
+- **False Errors on Valid SQL:** These valid statements no longer report syntax errors:
+  - Column attributes such as `HIDDEN`, `GENERATED ...`, `FUZZY SEARCH INDEX ON` or fulltext options were read as a missing comma.
+  - `CREATE` / `ALTER USERGROUP` with `CONNECT RESTRICTION`, `SET PARAMETER` or `ENABLE PARAMETER SET`, and `EXPLAIN PLAN SET STATEMENT_NAME = '...' FOR ...`. Only `UPDATE`, `MERGE ... THEN UPDATE` and `SIGNAL` / `RESIGNAL` treat `SET` as a column assignment now.
+  - `SERIES_GENERATE(SERIES TABLE ...)` and the other series functions with a `SERIES TABLE` argument.
+  - A statement right after `BEGIN AUTONOMOUS TRANSACTION`, `BEGIN SEQUENTIAL EXECUTION` or `BEGIN PARALLEL EXECUTION`.
+  - `SELECT` as a privilege name, as in `GRANT INSERT, SELECT ON t` or `AUDITING ALL SELECT ON t`.
+- **Specs & Tests:** Specs for table DDL, user group DDL, `EXPLAIN PLAN`, series arguments and context keyword scopes, plus the recorded function catalog decisions. The suite grew to `534` passing tests, and no `@todo` cases are left.
+
+## [0.13.0] - 2026-11-21
+
+### Added
+
+- **Every SAP HANA Artifact Suffix Registered:** The extension now recognizes the remaining documented suffixes:
+  - `.hdbscalarfunction` gets SQL highlighting, formatting and checks.
+  - `.proceduretemplate` gets SQLScript highlighting, including its `<Parameter>` placeholders.
+  - `.hdbtextbundle` gets a properties grammar.
+  - `.procedure`, `.hdbflowgraphtemplate`, `.aflpmml`, `.dqconfig`, `.dataflow`, `.epmmodel`, `.epmquerysource`, `.halmscenario` and `.pvsscenario` get XML highlighting and checks, each as its own language with its own file icon.
+  - `.searchruleset`, `.textminingconfig`, `.hdbruldec`, `.decrule`, `.hdbsynonymgrantor` and `.hdbsynonymtemplate` reuse their existing languages.
+  - `.hdiignore` opens as an ignore file, and `undeploy.json` gets JSON validation.
+
+  `docs/specs/artifacts/artifact-registry.md` lists every suffix, and a test keeps it in sync with the extension.
+- **Renamed Suffixes in HDI (`HANA-MIG-013`):** An information hint marks XS Classic suffixes that HDI renamed, replaced or no longer supports, such as `.calculationview`, `.attributeview`, `.hdbtablefunction` and `.hdbremotesource`. Where the content can stay the same, a QuickFix renames the file (`.calculationview` -> `.hdbcalculationview`). Turn it off with `hanasql.analyze.targetPlatform: "xsc"` or `hanasql.analyze.migration: false`.
+- **Syntax Checks for 21 More Languages:** Files that had no checks before are now checked:
+  - XML artifacts report unclosed tags, attribute values, comments and CDATA, plus malformed attributes (new rule `HANA-SYN-012`), with exact positions. Calculation views get the same, more precise messages.
+  - CGUL rule files report unclosed strings and comments, unbalanced brackets and misspelled `#` directives, with a typo QuickFix.
+  - `.xsxmla` gets the same checks as `.xsodata`, and five more JSON artifacts (`.hdblogicalschema`, `.hdbsysbicsynonym`, `.hdbvirtualprocedureconfig`, `.hdbvirtualfunctionconfig`, `.hdbafllangprocedure`) get JSON checks and formatting.
+- **Structured Filters and Remote Table Replicas `[HDI]` `[CLOUD]`:** `.hdbstructuredfilter` and `.hdbremotetablereplica` are checked for missing clauses (`FOR SELECT`, `ON`, `WHERE` / `CONDITION PROVIDER`, ...), misplaced `NOT LIKE` lists and misspelled keywords, with a typo QuickFix. `CONDITION PROVIDER` is highlighted as a keyword phrase.
+- **Query Layout After Assignments (`hanasql.format.embeddedQueryLayout`):** Queries after `lt = ...`, `:=` or `RETURN` are now indented under the assignment, so their clauses no longer look like separate statements. Choose `hanging` (default), `aligned` (under `SELECT`) or `newLine` (`SELECT` on its own line).
+
+### Changed
+
+- **Key Completion Matches the SAP Documentation:** Completion in `.xsaccess`, `.xshttpdest`, `.hdbgrants` and `.hdbrole` now offers the documented keys and values. Wrong ones like `mime_types` and `clientCertificate` are gone, and missing ones like `mime_mapping`, `customHeaders`, `global_roles`, `system_privileges` and `pattern_mode` are added. `.hdbgrants` also offers `reference` and `names` again, as the HDI Deployer accepts them.
+- **`.hdiconfig` Plug-in Completion:** All 63 documented plug-ins are offered, including `copyonly` and `table.migration`. The non-existent `com.sap.hana.di.migrationtable` is gone.
+- **Structured Filter Formatting:** `FOR SELECT` stays on the header line, and `ON`, `ESCAPE`, `LIKE`, `NOT LIKE`, `WHERE` and `CONDITION PROVIDER` each start their own line.
+- **One Language per XS Classic Model:** The shared `xscxmlmodel` language is split into eight languages, one per suffix. If you set `files.associations` or `[xscxmlmodel]` settings for these files, switch to the new language IDs.
+- **SAP HANA Studio Files:** `.project`, `.jsdtscope` and `.regiignore` are no longer associated with the extension.
+
+### Fixed
+
+- **Binary Files Treated as JSON:** `.hdbmrjob` (also `.hdbhadoopmrjob` and `.hdbrmjob`), `.hdbvirtualpackagehadoop` and `.hdbvirtualpackagesparksql` hold JAR or SparkSQL content, not JSON. They are no longer highlighted, formatted or checked as JSON and keep only their file icons. `.hdbvirtualpackage` is not a real suffix and is no longer registered.
+- **False Error on `CONDITION PROVIDER` Filters:** A structured filter using `CONDITION PROVIDER` no longer reports a bogus `HANA-SYN-023`.
+- **Formatter Not Stable on Unclosed Strings:** An unclosed `'...` or `"..."` no longer absorbs the trailing newline, so formatting twice gives the same result even at the line-length limit.
+- **Classic `.hdbrole` Quotes `[XSC]`:** `""` inside a catalog name is read as an escaped quote, and a backslash no longer escapes.
+- **Specs & Tests:** New specs for the SQL formatter, HANA XML, XS Classic modeled views, structured filters and replicas, JSON artifact properties and the artifact registry, plus rules for citing sources outside the SAP HANA guides. The suite grew to `497` passing tests (`8` tracked `@todo` cases).
+
+## [0.12.0] - 2026-11-19
+
+### Added
+
+- **Embedded SQL in Classic `.hdbview` / `.hdbsequence` `[XSC]`:** The SQL inside `query = "..."` and `reset_by = "..."` is now checked by every SQL syntax rule, plus the security and performance rules. Problems and QuickFixes point at the exact spot in the KV file, outside the `\"` escapes. An unescaped `"` that ends the SQL early is reported, with a QuickFix that escapes the inner quotes.
+- **Hierarchy Function Clauses:** Inside the nine clause-syntax `HIERARCHY*( ... )` functions, every misspelled clause or option keyword gets its own diagnostic with a typo QuickFix (`SORCE` -> `SOURCE`, `CYCLE BRKUP` -> `BREAKUP`, `DISTNCE FRM 1 TOO 3`), even several in one call. `DEPTH` without an integer (`DEPTH FIRST`) and `LOAD` without `BULK`, `INCREMENTAL` or a string (`LOAD BY ...`) are reported too, since neither form is documented syntax.
+- **Hierarchy Formatting:** The formatter puts each clause of a `HIERARCHY*( ... )` call on its own indented line and cases clause keywords only where they act as keywords, so `START WHERE depth = 1` keeps `depth` as an identifier.
+- **Dynamic SQL (`EXEC` / `EXECUTE IMMEDIATE`):**
+  - Clause errors: `EXECUTE` without `IMMEDIATE` (QuickFix `Insert 'IMMEDIATE'`), a missing SQL string, `INTO` after `USING`, duplicate clauses, `DEFAULT` without `INTO` or with a different number of values, empty lists, and `READS SQL DATA` typos.
+  - New rule `HANA-SYN-043` for binding errors from the SQLScript Reference: mixed `?` and `:<variable>` parameters, a `?` count that differs from the `USING` values, unbound `:<variable>` parameters, and a table variable in both `INTO` and `USING`.
+  - A single static SQL literal is checked like any other SQL, with positions mapped through the `''` escapes (`EXEC 'SELCT ...'` -> `SELECT`). Concatenated and variable SQL is never inspected.
+- **CDS Lists:** Missing commas are reported, with an `Insert ','` QuickFix, in view select lists, `group by` / `order by` lists, `with parameters` declarations and `technical configuration` index element lists.
+
+### Changed
+
+- **Column on Its Own Line:** `SELECT\n  "ID"\n  "NAME"` is valid SQL, but `"NAME"` most likely needs a comma before it. When a bare column reference is followed by a name on the next line, a warning offers `Insert ','` and `Insert 'AS'`. Wrapped long expressions are not affected.
+- **Dynamic SQL in Read-Only Routines (`HANA-SYN-029`):** `EXEC` / `EXECUTE IMMEDIATE` is now allowed in table functions and `READS SQL DATA` procedures, where SAP HANA runs it read-only. It is reported there only when a static SQL string changes data or the catalog (`EXEC 'DELETE FROM t'`), and scalar functions still reject it.
+- **Classic KV Values `[XSC]`:** Single-quoted strings (QuickFix `Use double quotes`), parenthesized values, missing commas in value lists (`depends_on = "a" "b"`) and numeric arrays (`[1 2]`) are reported. A value that loses its closing quote no longer swallows the next `key =` line, and an unclosed `[` stops at its `;` instead of misreporting the following entries.
+- **Word Operators:** `AND`, `OR`, `NOT`, `IN`, `IS`, `LIKE`, `BETWEEN`, `EXISTS` and the other word operators now use `keyword.other.logical.hanasql`, which gets the keyword colour in all ten default VS Code themes.
+- **Context-Aware Keyword Highlighting:** Non-reserved words are highlighted only where they act as keywords:
+  - `TO`, `AT` and `OF` everywhere;
+  - hierarchy clause and option words only inside `HIERARCHY*( ... )`;
+  - fixed phrases such as window frames, `NULLS FIRST`, `WITH HINT`, `WHEN [NOT] MATCHED`, `EXECUTE IMMEDIATE`, `READS SQL DATA` and `WITH [NO] DATA`.
+
+  The same words used as column names (`source`, `depth`, `data`, `no`) stay plain.
+
+### Fixed
+
+- **`WITH ASSOCIATIONS` False Positives:** Views, projection views and tables with `WITH ASSOCIATIONS (...)` no longer report bogus missing commas or operators. A missing comma between two associations and an `ONN` typo are reported instead.
+- **Parameterized Views:** `VIEW v (IN p INT, IN q NVARCHAR(10) DEFAULT 'x') AS ...` no longer reports missing commas between parameter names and types.
+- **`IN (1 2)`:** One missing comma is reported once, not also as a missing operator.
+- **Misleading Hierarchy Errors:** Misspelled hierarchy keywords no longer show up as `Missing operator between 'CACHEE' and 'FORCEE'`.
+- **Unclosed Strings in CDS and `.xsodata`:** An unclosed `'` no longer adds a cascading unclosed-`{` error for the enclosing braces.
+- **Classic KV Detection:** A broken HDI `.hdbview` that merely mentions a KV key name (`SELECT public FROM ...`) is no longer treated as a Classic KV file.
+- **Embedded SQL Highlighting in `.hdbview` / `.hdbsequence`:** SQL comments, clause keywords and escaped identifiers spanning lines are highlighted inside `query` / `reset_by`, keywords after `\n` escapes are recognized, and an unclosed `(` or `HIERARCHY(` no longer swallows the following `key = value;` lines.
+- **Specs & Tests:** Spec updates in `docs/specs/diagnostics/syntax-rules.md` (including a table of parser-backed statement families), `sql-sqlscript.md` §4.5, `hdb-classic-kv.md` §4.3 and `cds.md`, plus new broken samples and conformance fixtures, bringing the suite to `429` passing tests (`8` tracked `@todo` cases). Known `@todo` failures in the conformance suite no longer print stack traces.
+
+## [0.11.0] - 2026-11-19
+
+### Added
+
+- **Function Hover Cards (`src/sql/intellisense-core.ts`):** Hover over a built-in function now shows:
+  - every documented signature with its return type;
+  - a line with the category and the platform tags `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`;
+  - a description, a **Parameters** list (type, optional, meaning) and a **Returns** line with the output columns of table functions or the input-to-result type mapping of aggregates (`SUM`, `AVG`, ...).
+- **Context-Aware Hover:**
+  - `LEFT JOIN` shows the keyword, while `LEFT(` shows the string function.
+  - Spatial methods get their card after `.` (`p1.ST_Distance(p2)`, `geom.ST_Area()`).
+  - `NEW ST_POINT(1, 2)` shows the constructor overloads, while a column type `ST_POINT(4326)` shows the data type.
+  - Niladic values render without parentheses (`CURRENT_DATE -> DATE`).
+- **Signature Help:** Every parameter is documented, and optional arguments are separate parameters (`ROUND(<number> [, <position> [, <rounding_mode>]])`). For clause syntax, the active parameter follows the clause keyword you typed last:
+  - `HIERARCHY` `SOURCE` / `START WHERE` / `SIBLING ORDER BY` / `DEPTH` / ...
+  - `CAST ... AS`, `TRIM ... FROM`, `EXTRACT ... FROM`
+  - `JSON_VALUE ... RETURNING` / `ON EMPTY` / `ON ERROR`
+  - `OPENCYPHER_TABLE ... QUERY`
+
+  Niladic values and library constants get no signature help, and completion inserts them without parentheses (`CURRENT_TIMESTAMP`).
+- **Built-in Functions (`docs/specs/catalogs/builtin-functions.json`):** All 564 entries now have real signatures, descriptions, return types, a kind and platform tags taken from the SAP reference that documents them, and 291 have parameter documentation. No `NAME(...)` placeholders or guessed return types such as `NVARCHAR | INTEGER` remain. Newly documented and highlighted:
+  - `SNIPPETS`, `HIGHLIGHTED`, `TRACE`, `SUBSTR`, `ARRAY`
+  - `ENCRYPTION_ROOT_KEYS_EXTRACT_ALL_KEYS_FOR_DATABASE`, `ENCRYPTION_ROOT_KEYS_VALIDATE_BACKUP`
+  - the typed `SERIES_GENERATE_<type>` / `SERIES_DISAGGREGATE_<type>` variants
+  - spatial constructors and methods (`ST_Point` ... `ST_Polygon`, `ST_3DLength`, `ST_AddMeasure`, `ST_InvalidReason`, `ST_GeomFromGeoHash`, ...)
+  - GraphScript built-ins (`VERTICES`, `EDGES`, `IN_DEGREE`, `REACHABLE_VERTICES`, `MAX_FLOW`, `VERTEX_EXISTS`, ...)
+
+  The function entries hold facts from the SAP HANA references; curated entries are kept.
+
+### Changed
+
+- **One SQL Word Catalog (`docs/specs/catalogs/sql-keywords.json`, `scripts/lib/sql-catalog.js`):** Every SQL / SQLScript word list is now generated from one catalog that records each word's roles and where each role applies. For example, `LEFT` is a join starter but `LEFT(` is a string function, and `SOURCE` is a clause keyword only inside `HIERARCHY*( ... )`. The generated lists are:
+  - the `hanasql` grammar's keyword and function alternations;
+  - the formatter's word classes (`src/formatter/keywords.ts`);
+  - about 95 analyzer and formatter word sets (now in `src/analyzer/keyword-sets.ts`);
+  - hover and completion data.
+
+  A test fails if a hand-written keyword set reappears in the analyzer or the SQL formatter, or if a generated file is out of date. The schema is in `docs/specs/SPEC_RULES.md` §C.1.
+- **Formatter:** The 18 SQLScript and GraphScript built-ins that are already highlighted as functions (`RECORD_COUNT`, `IS_EMPTY`, `IS_REACHABLE`, `VERTICES`, ...) now follow `hanasql.format.functionCase` when called.
+- **Function Highlighting:** The SAP HANA references document none of these names, so they are no longer highlighted as functions:
+  - 23 `ST_*` names (`ST_SetSRID`, `ST_MakeEnvelope`, `ST_LineMerge`, ...);
+  - `BITAT`, `RECORD_LOCK_STATE`, `ROW_LOCK_WAIT_STATISTICS`, `TO_TIMS`.
+
+  Spatial constructors keep the data type scope in column definitions such as `geom ST_POINT(4326)`.
+
+### Fixed
+
+- **`ALTER SYSTEM SAVEPOINT` Highlighting:** The statement keyword no longer stops at `SAVE`. Generated word alternations now list longer words before their prefixes, as in `PROFILER` before `PROFILE`.
+- **GraphScript Hover:** `VERTICES`, `EDGES`, `IN_DEGREE`, `OUT_DEGREE`, `DEGREE`, `IN_EDGES` and `OUT_EDGES` used to show "non-reserved keyword" on hover. They now show their function signature.
+- **Platform Tags:** On-premise-only functions (`PLAINTEXT`, `MIMETYPE`, `TO_ALPHANUM`, ...) are no longer tagged `[CLOUD]`. Cloud-only functions (`AI_TEXT_COMPLETION`, `GET_DELTA_LAKE_TABLE_CHANGES`, ...) are no longer tagged `[XSC]` / `[XSA]` / `[HDI]`.
+- **Specs & Tests:** Added `docs/specs/SPEC_RULES.md` §C.1 and `docs/specs/diagnostics/sql-intellisense.md` §6, plus catalog, guard, hover and signature help tests, bringing the test suite to `381` passing tests (`33` tracked `@todo` cases).
+
+## [0.10.3] - 2026-11-18
+
+### Added
+
+- **SQL / SQLScript Conformance Harness (`test/conformance.test.ts`, `docs/specs/diagnostics/conformance-harness.md`):** A repeatable check of the analyzer, formatter, grammar, and function catalog against valid SQL. It reports false `HANA-SYN-*` diagnostics and formatter output that throws, is not idempotent, or changes the word or comment sequence. It also reports changed `-- hanasql-format off` regions, catalog keywords the grammar leaves unscoped, and unknown function calls. `npm test` runs 91 committed fixture cases in 7 statement families (`test/fixtures/conformance/*.sql`). Known failures carry a per-check `-- @todo` marker, and the suite fails once a marked check starts passing..
+- **Broken Samples Suite (`samples/broken/`, `test/broken-samples.test.ts`):** 34 intentionally invalid artifacts covering 69 rule IDs across the `SYN`, `SEC`, `PERF`, `LINT`, and `MIG` rule families. `samples/broken/README.md` lists each file's expected rule IDs, severities, and QuickFix titles, and the test checks that the reported diagnostics match that table exactly. All other samples must stay free of syntax diagnostics.
+
+### Changed
+
+- **VSIX Packaging (`.vscodeignore`):** The packaged extension no longer ships the compiled test suite (`out/test/**`, ~300 KB).
+
+### Fixed
+
+- **Hexadecimal Numeric Literals (`src/formatter/tokenizer.ts`, `src/analyzer/sql-lexical.ts`):** `0x0abc` / `0X1F` now lex as one number token. The formatter no longer splits `SELECT 0x0abc "hex_value"` into `SELECT 0 x0abc "hex_value"`, which changed the query's meaning, and the analyzer no longer reports a false `HANA-SYN-023` there. A word glued to a hex literal (`0x1Fzz`) is still reported as `HANA-SYN-006`.
+- **Specs & Tests:** Added `docs/specs/diagnostics/conformance-harness.md` and positive and negative tests for the hex literal fix, bringing the test suite to `355` passing tests (`33` tracked `@todo` cases).
+
+## [0.10.2] - 2026-11-18
+
+### Fixed
+
+- **`.hdbsequence` Migration QuickFix (`src/analyzer/migrator.ts`, `HANA-MIG-003`):** The Classic KV -> HDI DDL conversion now emits the valid `NO MAXVALUE` / `NO MINVALUE` form, and the reverse conversion reads it while still accepting the legacy single-word form. `RESET BY` now strips the `"<schema>".` prefix that matches `schema=`, as `.hdbview` already did.
+- **`.hdbdd` -> `.hdbcds` Migration QuickFix (`HANA-MIG-005`):** The `technical configuration` block is now placed after the entity's closing brace (`} technical configuration { ... };`). An existing block is merged into instead of duplicated, and store clauses or index names it already has are not added again. Indentation follows the entity's elements, CRLF / LF line endings are kept, and index clauses use the documented `[unique] index I on (a, b) asc;` form.
+- **Classic `.hdbrole` -> JSON Migration QuickFix (`HANA-MIG-004`):** The role header is split at each `extends` into `name`, `schema_roles`, and `global_roles`, including comma lists. A `sql object` list becomes one entry per object (`pkg::OBJ`, with its type taken from its own suffix). Content the QuickFix cannot carry over (`package` and `application privilege` lines, the `catalog sql object` synonym reminder, unknown object types, a system-privilege grant option) is listed in the diagnostic message under "Not carried over by the QuickFix".
+- **Comments in Migration QuickFixes:** Classic KV -> SQL conversions (table, view, sequence, structure) move source comments into a SQL header block in source order, with `//` turned into `--`. Reverse conversions bring them back as `//` without duplicating comments inside copied SQL, `-- TODO(.hdbindex)` lines convert back into `table.indexes`, and `.hdbrole` -> JSON lists each dropped comment in the diagnostic message.
+- **Duplicated XSJS Hover Cards (`src/xsjs/intellisense-core.ts`):**
+  - Inherited methods are deduplicated by overload signature, keeping the most-derived override. `$.response.setBody`, `$.request.setBody`, and `new $.net.http.Request(...).setBody` no longer show the same hover card 2–3 times, and signature help and completion `(+N overloads)` counts no longer include the duplicates.
+  - An overloaded method now gets one hover card: its signatures stacked in one block (the overload matching the call-site argument count first), a description shared by all overloads shown once (`$.import`), per-overload deprecation notes (`$.db.getConnection`), and a merged parameter list, which hover previously left out.
+  - Member hover now filters `static` vs. instance members the same way completions do, so `Order.$save` on an XSDS entity class and `item.$find` on an instance no longer show a card.
+- **Specs & Tests:** Updated `docs/specs/diagnostics/migration-xsc-to-hdi.md` and `docs/specs/diagnostics/sql-intellisense.md` (new §2.5). Added a sample-driven regression harness that applies every structural migration QuickFix to the files in `samples/`, plus positive and negative XSJS IntelliSense tests, bringing the test suite to `185/185` passing.
+
+## [0.10.1] - 2026-11-18
+
+### Added
+
+- **Built-in Functions (`syntaxes/hanasql.tmLanguage.json`, `docs/specs/catalogs/builtin-functions.json`, `src/sql/sql-catalog.ts`):** Added `TO_CHAR` / `TO_NCHAR` (conversion), `CHR` (string), `GET_NUM_SERVERS` (misc), and the SQLScript table variable built-ins `RECORD_COUNT` / `IS_EMPTY`, which the SQL / SQLScript references use without giving them a chapter. They are now highlighted (only when followed by `(`) and have hover and completion with real signatures, e.g. `TO_CHAR(<value> [, <format>])` and `RECORD_COUNT(<table_variable>)`.
+
+### Fixed
+
+- **`IF [NOT] EXISTS` / `IF NOT` Conditions (`src/analyzer/syntax.ts`, `HANA-SYN-020`):** An SQLScript `IF` whose condition starts with `EXISTS`, `NOT EXISTS`, or any `NOT` (`IF NOT :flag THEN`) now opens an `IF` block instead of reporting a false `Unexpected 'END IF'`. Errors inside such conditions and bodies (`AND AND`, a missing `;`) are now reported too. DDL `DROP ... IF EXISTS` is unaffected.
+- **`LEFT(` / `RIGHT(` in Conditions (`HANA-SYN-024`):** The `LEFT` / `RIGHT` string functions no longer end a `WHERE` / `ON` / `HAVING` condition, which caused false `Dangling operator 'AND' before 'LEFT'` errors. `LEFT [OUTER] JOIN` / `RIGHT [OUTER] JOIN` still end it.
+- **Missing-Operator and Missing-Comma False Positives (`HANA-SYN-023`, `HANA-SYN-024`):** `[NOT] LIKE_REGEXPR <pattern> [FLAG <flags>]`, `MERGE INTO ... WHEN MATCHED ... WHEN NOT MATCHED ...` branches, `ALTER SYSTEM ALTER CONFIGURATION ... SET (...) = <value> WITH RECONFIGURE`, and typed cursor parameters (`DECLARE CURSOR c (p NVARCHAR(10)) FOR ...`) no longer produce false diagnostics. Genuine errors in these constructs are still reported.
+- **Specs & Tests:** Updated `docs/specs/diagnostics/syntax-rules.md` and `docs/specs/grammars/sql-sqlscript.md` and added positive and negative tests for each fix, bringing the test suite to `161/161` passing.
+
+## [0.10.0] - 2026-11-17
+
+### Added
+
+- **SQL & SQLScript Lexical Integrity (`src/analyzer/sql-lexical.ts`, `HANA-SYN-005`, `HANA-SYN-006`, `HANA-SYN-024`):**
+  - **Invalid Characters, `//` Comments & Pragmas (`HANA-SYN-005`):** Reports `//` line comments (SQL / SQLScript only support `--` and `/* ... */`), characters outside the SQL lexical grammar (`&`, single `|`, `\`, backtick, single `!`, `~`, `^`, typographic quotes, dashes, arrows, ellipsis), and unknown `@` pragmas (anything other than `@AnalyzerSuppress`, `@pushscope` / `@popscope`, and the `SQLSCRIPT_TEST` annotations), with `Replace '//' with '--'` and `Remove '<char>'` QuickFixes. `//` is still scanned to end of line, so a stray quote inside it cannot swallow the rest of the file.
+  - **Token Boundaries (`HANA-SYN-006`):** Reports glued tokens with an `Insert space` QuickFix: `error` for numeric literals (`123abc`), `warning` for string literals and quoted identifiers (`'s'abc`, `"T"alias`), with hexadecimal literals (`0x1F`) excluded. Also reports undelimited object names containing `::` (`com.acme::tbl`) with a `Quote as "..."` QuickFix, excluding cursor attributes (`c::ISCLOSED`, `::NOTFOUND`, `::ROWCOUNT`).
+  - **Punctuation Hygiene (`HANA-SYN-024`):** Reports consecutive commas (`,,,,`, one diagnostic per run), leading commas after `(`, trailing commas before `;`, and stray or repeated `.` separators (`,.`, `...`, `t. FROM`). Follow-up diagnostics from other rules inside or directly after a lexical span are dropped to avoid cascades.
+- **Consuming Routine Header Parser (`src/analyzer/sql-header.ts`, `HANA-SYN-040`, `HANA-SYN-021`):**
+  - Parses `[CREATE [OR REPLACE] | ALTER] [VIRTUAL] PROCEDURE | FUNCTION | LIBRARY` headers, `.hdblibrary` member headers, `TRIGGER` headers (action time, event list, `ON`, `REFERENCING`, `FOR EACH`, `FOLLOWS` / `PRECEDES`, `ONLINE`), and `DO [(...)] BEGIN` blocks. Every token through `AS` -> `{ USING ...; }` -> `BEGIN` / `HEADER ONLY [ON INVALID]` must be consumed by a header production.
+  - Reports unconsumed tokens (one per contiguous run), malformed clause arguments, and a missing mandatory `AS` before `BEGIN` / `HEADER ONLY` (`Insert 'AS'` QuickFix). Option-only and management `ALTER` forms, virtual-routine adapter options, and `AS BUILTIN` signatures are accepted.
+  - Matches unconsumed words against the follow-set of their exact header slot, including 2–3 letter keywords (`ASd` -> `AS`, `LANUAGE` -> `LANGUAGE`, `INVOKR` -> `INVOKER`, `AFTR` -> `AFTER`, `OM` -> `ON`), with a `HANA-SYN-021` QuickFix; parsing then continues as if the keyword had been written.
+- **Statement-Starter Validation (`src/analyzer/sql-statements.ts`, `HANA-SYN-041`, `HANA-SYN-021`):**
+  - Adds a statement walker that follows routine, library, and trigger bodies, `BEGIN ... END`, `IF` / `ELSEIF` / `ELSE`, `WHILE`, `FOR`, `LOOP`, statement-level `CASE ... END CASE`, `DECLARE ... HANDLER`, and `BEGIN ... END` nested inside statements, keeping expression-level `CASE ... END` out of statement boundaries.
+  - Rejects invalid statement starters (`foobar;`, `'Active';`, `123;`, stray operators) at top level and inside blocks. Valid starters are the documented SQL statement verbs, SQLScript imperative keywords, parenthesized queries, and imperative targets: `x = ..`, `x := ..`, `arr[i] = ..`, `tv.col[i] = ..`, `:tv.INSERT(..)`, `(i, j) = SUDF(..)`, and `LIB:member(..)`. `@pragma(...)`, `#[INLINE]`, and `label:` prefixes are skipped.
+  - Suggests the intended starter for typos (`SELECTT`, `DECLRE`, `UPSRT`, `PUBLC` in library scope) with a `HANA-SYN-021` QuickFix.
+- **Consuming Clause & Pratt Expression Parsers (`src/analyzer/sql-clauses.ts`, `HANA-SYN-042`, `HANA-SYN-021`):**
+  - Adds a zero-dependency Pratt expression parser and consuming parsers for queries (`WITH`, set operations, select lists, `FROM` items with joins, join cardinality, and association navigation, `WHERE`, `GROUP BY`, `HAVING`, `ORDER BY`, `LIMIT`), `INSERT`, `UPDATE`, `UPSERT` / `REPLACE`, `DELETE`, `DECLARE`, `RETURN`, assignments, `CALL`, `SIGNAL` / `RESIGNAL`, `IF` / `ELSEIF` / `WHILE` conditions, and `VIEW` / `COLUMN | ROW TABLE` / `SEQUENCE` DDL.
+  - Reports tokens left over at a clause boundary (`FROM t a b`, `SELECT a b c`, `WHERE a = 1 foo`, `ORDER BY x y`, `DECLARE v INT = 1 junk;`) and clause-keyword typos (`WHEREE`, `GROUPP BY`, `ORDR`, `ANDD`, `DSC`) with a `HANA-SYN-021` QuickFix. Unmodelled keywords, special-syntax function arguments, and long-tail column attributes end validation silently, and existing rules keep precedence (one diagnostic per statement).
+- **Specs & Tests:**
+  - Documented `HANA-SYN-005`, `HANA-SYN-006`, and `HANA-SYN-040` – `HANA-SYN-042` in `docs/specs/diagnostics/syntax-rules.md`, and added the character set / token separation rules and the corrected header, trigger, and `DO` productions to `docs/specs/grammars/sql-sqlscript.md`.
+  - Added `test/sql-lexical.test.ts`, `test/sql-header-parser.test.ts`, `test/sql-statement-starters.test.ts`, and `test/sql-clause-parser.test.ts` (positive, negative, and QuickFix round-trip coverage), plus a sweep asserting every SQL sample in `samples/` analyzes with zero syntax diagnostics, bringing the test suite to `156/156` passing.
+
+### Changed
+
+- **Routine Header Checks (`src/analyzer/sql-context.ts`, `src/analyzer/syntax.ts`, `HANA-SYN-021`, `HANA-SYN-028`):** Replaced the skip-loops in `tryParseRoutineHeader` and the `inRoutineHeader` typo scan with the consuming header parser; `HANA-SYN-028` placement and compatibility checks are now derived from the parsed clause list (messages unchanged). Skips virtual routines in the missing-`RETURNS` check.
+- **Shared Typo Matching (`src/analyzer/typo.ts`):** Moved `damerauLevenshtein` and `matchKeywordTypo` into a shared module (still re-exported from `syntax.ts`) and added `suggestSlotKeyword` for follow-set matching of short keywords.
+- **Grammar Spec Corrections (`docs/specs/grammars/sql-sqlscript.md`):** Removed `//` line comments and the unsupported `~=` / `^=` operators from the SQL / SQLScript lexical tokens (the SQL Reference defines only `--` / `/* */` comments and `=`, `>`, `<`, `>=`, `<=`, `!=`, `<>`). Moved block modifiers (`SEQUENTIAL EXECUTION`, ...) after `BEGIN` and the table-UDF result cache after `END`.
+- **Repository Line Endings (`.gitattributes`, `.vscode/settings.json`):** Enforced LF line endings and renormalized existing CRLF files.
+
+### Fixed
+
+- **Silently Accepted Broken SQL / SQLScript (`src/analyzer/syntax.ts`):** Corrupted artifacts such as an `.hdbfunction` header ending in `SQL SECURITY INVOKER,,,,.//asd/.AWlpqwkr` followed by `ASd` previously produced zero diagnostics; stray punctuation, `//` text, misspelled header keywords, missing `AS`, bogus statements, and trailing garbage inside clauses are now reported.
+
+## [0.9.0] - 2026-11-17
+
+### Changed
+
+- **Specs & Roadmap (`docs/specs/SPEC_RULES.md`, `docs/specs/diagnostics/syntax-rules.md`, `ROADMAP.md`):**
+  - Documented `HANA-SYN-023` clause-syntax exclusions (`HIERARCHY*`, `OPENCYPHER_TABLE`, `JSON_VALUE` / `JSON_QUERY`), `JSON_TABLE` entry-level column list checking, and scoped `HANA-SYN-024` hierarchy clause terminators with platform tags in `docs/specs/diagnostics/syntax-rules.md`.
+  - Upgraded `docs/specs/SPEC_RULES.md` with rules for diagrams (stated as text, never copied), Custom-PDF `<pre>` clipping cross-checks, `HANA-SYN-XXX` diagnostic template fields (`Platform Scope`, `Diagnostic Span & Message`, multi-language fences), and aligned `system-views.json` / `xsjs-api.json` schemas; synced `ROADMAP.md` with v0.8.0 support (95 extensions, `HANA-SYN-001` – `HANA-SYN-034`, remaining Phase 3 tasks, and Phase 4 spec foundations).
+- **Contributor Rules & Packaging (`AGENTS.md`, `GEMINI.md`, `.vscodeignore`):**
+  - Split OS-scoped Antigravity / Gemini terminal execution rules from `AGENTS.md` into `GEMINI.md` and excluded both `AGENTS.md` and `GEMINI.md` from `.vsix` packaging in `.vscodeignore`.
+
+### Fixed
+
+- **Clause-Syntax SQL Function False Positives (`src/analyzer/syntax.ts`, `HANA-SYN-023`, `HANA-SYN-024`):**
+  - **`HIERARCHY*` Generators & Navigators & `OPENCYPHER_TABLE`:** Added the 9 clause-syntax `HIERARCHY*` functions (`HIERARCHY`, `HIERARCHY_LEVELED`, `HIERARCHY_SPANTREE`, `HIERARCHY_TEMPORAL`, `HIERARCHY_ANCESTORS`, `HIERARCHY_ANCESTORS_AGGREGATE`, `HIERARCHY_DESCENDANTS`, `HIERARCHY_DESCENDANTS_AGGREGATE`, `HIERARCHY_SIBLINGS`) and `OPENCYPHER_TABLE` to `SPECIAL_CALL_NAMES` while keeping `HIERARCHY_COMPOSITE_ID` comma-checked alongside nested `LEVELS (...)`, `MEASURES (...)`, `PARAMETERS (...)`, `IN (...)`, function calls, and `SOURCE` / `START` subqueries. Scoped `HIERARCHY_CLAUSE_TERMINATORS` (`SOURCE`, `START`, `JOIN`, `MEASURES`, `DISTANCE`, `LEVELS`, `SIBLING`, `VALID`, `DEPTH`, `MULTIPARENT`, `ORPHAN`, `CYCLE`, `CACHE`, `NO`, `LOAD`, `RETAIN`) to `START WHERE` / `WHERE` / `JOIN ... ON` conditions inside top-level `HIERARCHY*` call frames after complete operands, and prevented `UNTIL` inside `HIERARCHY_TEMPORAL` `VALID FROM ... UNTIL ...` from opening a loop condition while preserving `depth` / `valid` as plain SQL column names.
+  - **`JSON_VALUE` & `JSON_QUERY`:** Stopped top-level argument comma checking at the first trailing clause keyword (`RETURNING`, `WITH`, `WITHOUT`, `ERROR`, `NULL`, `DEFAULT`, `EMPTY`, `ON`, `KEEP`, `OMIT`) while keeping `<ctx>, <path>` and nested type arguments (`RETURNING DECIMAL(10, 2)`) validated.
+  - **`JSON_TABLE` `COLUMNS (...)` Lists:** Added entry-level `json_columns` paren-frame validation (including `NESTED [PATH] '...' COLUMNS (...)`) accepting space-separated clauses (`FOR ORDINALITY`, `FORMAT JSON`, `PATH '...'`, `ON EMPTY` / `ON ERROR`, wrapper clauses) while flagging missing commas between complete column entries with the `Insert ','` QuickFix.
+  - **Tests (`test/syntax-analyzer.test.ts`):** Added positive, negative, and regression tests covering all 9 `HIERARCHY*` functions (across `.sql`, `.hdbprocedure`, `.hdbfunction`, and `.hdbview`), `HIERARCHY_COMPOSITE_ID`, `OPENCYPHER_TABLE`, `JSON_VALUE`, `JSON_QUERY`, and `JSON_TABLE`.
+
+## [0.8.0] - 2026-11-15
+
+### Added
+
+- **Syntax QuickFixes & Refactors (`HANA-SYN-004`, `HANA-SYN-028`, `HANA-SYN-029`):**
+  - **Redundant HDI `CREATE` Detection & QuickFix (`src/analyzer/syntax.ts`, `HANA-SYN-004`):** Emits a `warning` diagnostic when a headerless HDI DDL artifact begins with a redundant `CREATE` or `CREATE OR REPLACE` prefix in front of an expected root keyword, paired with a preferred `Remove leading 'CREATE'` / `Remove leading 'CREATE OR REPLACE'` QuickFix.
+  - **`.hdblibrary` Visibility, `CONSTANT` & Relocation Actions (`src/analyzer/sql-context.ts`, `HANA-SYN-028`, `HANA-SYN-029`):** Adds preferred `Add 'PRIVATE'` and alternative `Add 'PUBLIC'` QuickFixes for library members missing visibility modifiers, a preferred `Add 'CONSTANT'` QuickFix for initialized non-constant `VARIABLE` declarations (supporting `DEFAULT`, `=`, and `:=` initializers), and a non-preferred `refactor` action (`Move declaration before first member`) that relocates out-of-order library variables ahead of the first member procedure or function.
+- **Specs & Tests:**
+  - Updated `docs/specs/diagnostics/syntax-rules.md` for `HANA-SYN-004`, `HANA-SYN-028`, and `HANA-SYN-029` QuickFixes and refactors, and expanded `test/syntax-analyzer.test.ts` with positive, negative, multi-edit replacement, and library variable coverage.
+
+### Changed
+
+- **Aggregated Single-Object HDI Trailing Diagnostics (`src/analyzer/syntax.ts`, `HANA-SYN-004`):** Aggregates multiple trailing top-level statements after the single root HDI object completes into one diagnostic spanning from the first trailing token through the last non-comment trailing token (reporting the trailing statement count when multiple trailing statements are present), paired with a preferred `Remove trailing statement` / `Remove trailing statements` QuickFix that preserves comments after the final trailing token.
+
+### Fixed
+
+- **`.hdblibrary` Variable Name Parsing & Trigger Block Precedence (`src/analyzer/sql-context.ts`, `HANA-SYN-028`, `HANA-SYN-029`):** Parsed qualified and quoted `.hdblibrary` `VARIABLE` identifiers accurately via `skipQualifiedName` before initializers so `Add 'CONSTANT'` offsets remain accurate, and suppressed secondary `autonomous` / `parallel` body diagnostics inside `TRIGGER` blocks where `BEGIN AUTONOMOUS TRANSACTION` or `BEGIN PARALLEL EXECUTION` is already rejected at the block header while preserving direct `TRIGGER` restrictions.
+
+## [0.7.0] - 2026-11-15
+
+### Added
+
+- **SQL & SQLScript Order, Context & HDI Root Diagnostics (`HANA-SYN-004`, `HANA-SYN-027` – `HANA-SYN-029`):**
+  - **`SELECT` Clause Ordering & Duplicates (`src/analyzer/sql-order.ts`, `HANA-SYN-027`):** Pure-TypeScript query analyzer tracking `(parenDepth, bracketDepth)` nesting levels to enforce canonical SAP HANA clause precedence (`SELECT` [pre-`FROM` `INTO`] -> `FROM` -> `WHERE` -> `GROUP BY` -> `HAVING` -> `WINDOW` -> `UNION`/`INTERSECT`/`EXCEPT`/`MINUS` -> `ORDER BY` -> `LIMIT` -> `OFFSET` -> `FOR UPDATE`/`FOR SHARE LOCK`/`FOR XML`/`FOR JSON` -> post-`FROM` `INTO` -> `WITH HINT`) and detect duplicate non-repeatable clauses, isolating subqueries, `CASE ... END`, `OVER`/`WITHIN GROUP`, temporal `FROM`, `IS DISTINCT FROM`, `FOR ... DO` cursor loops, and privilege/audit statements.
+  - **SQLScript Routine Header, Block Declaration & `.hdblibrary` Ordering (`src/analyzer/sql-context.ts`, `HANA-SYN-028`):** Validates routine header clause placement before `AS` without duplicates (`RETURNS`, `LANGUAGE`, `SQL SECURITY`, `DEFAULT SCHEMA`, `READS SQL DATA` [permitted optionally in `FUNCTION` headers], `DETERMINISTIC`, `WITH ENCRYPTION`, `AUTOCOMMIT DDL`, `[NO] STRUCTURED FILTER CHECK`), rejects incompatible header options and `OUT`/`INOUT` modes on `FUNCTION`, restricts `USING` library imports to routine root level, enforces compound block declaration ordering (`BEGIN` modifier -> `DECLARE` variables/cursors/conditions -> `DECLARE EXIT|CONTINUE HANDLER` -> executable statements), detects `EXIT`/`CONTINUE` handler scope conflicts and duplicate condition handlers, flags unreachable statements after `RETURN`/`SIGNAL`/`RESIGNAL`/`BREAK`/`CONTINUE` (`warning` with `unnecessary` tag), and validates `.hdblibrary` member ordering (`USING` -> `VARIABLE` -> `PROCEDURE`/`FUNCTION`) and `CONSTANT` initializers.
+  - **Context-Sensitive SQL & SQLScript Legality (`src/analyzer/sql-context.ts`, `HANA-SYN-029`):** Enforces read-only restrictions inside `FUNCTION` and `READS SQL DATA` `PROCEDURE` bodies (disallowing persistent DML writes while permitting `:table_var` mutations, DDL, transaction control, dynamic SQL, `BEGIN AUTONOMOUS TRANSACTION`, plus `CALL` and `BEGIN PARALLEL EXECUTION` inside `FUNCTION`), warns on non-deterministic built-ins and `.NEXTVAL`/`.CURRVAL` inside `DETERMINISTIC` routines, checks `RETURN` / `RETURN <expr>` semantics across Table UDFs vs Scalar UDFs / procedures / triggers / `DO`, validates `BREAK`/`CONTINUE` loop nesting, `RESIGNAL` handler scope, `SIGNAL SQL_ERROR_CODE` (`10000..19999`), nested `DO BEGIN`, `BEGIN PARALLEL EXECUTION` / `BEGIN AUTONOMOUS TRANSACTION` restrictions, top-level imperative statements, `.hdblibrary` `PUBLIC`/`PRIVATE` member visibility and direct-statement prohibitions, and `.hdbtrigger` body restrictions.
+  - **Strict HDI Artifact Root & Single-Object Enforcement (`src/analyzer/syntax.ts`, `HANA-SYN-004`):** Flags unexpected non-typo root keywords and mismatched `CREATE [OR REPLACE] <object>` targets in headerless HDI SQL DDL artifacts (preserving `HANA-SYN-021` typo QuickFixes), and adds `checkSingleObjectHdiTrailing` to reject trailing top-level statements after the single object completes (allowing `USING ...;` headers before root `BEGIN` and excluding `.hdbdropcreatetable`, `.sql`/`.hanasql`, and `.hdbmigrationtable`).
+- **Specs & Tests:**
+  - Documented `HANA-SYN-004` and `HANA-SYN-027` – `HANA-SYN-029` in `docs/specs/diagnostics/syntax-rules.md` and expanded `test/syntax-analyzer.test.ts` (positive, negative, edge-case, multi-violation, and QuickFix coverage), bringing the test suite to `122/122` passing.
+
+### Changed
+
+- **HDI Syntax Analyzer Coverage (`src/analyzer/syntax.ts`):** Expanded `SQLSCRIPT_BLOCK_LANGUAGES` with `hdbscalarfunction`, `hdblibrary`, `hdbvirtualprocedure`, and `hdbvirtualfunction`, and updated `HDI_ROOT_TARGETS` (`hdbscalarfunction`, `HASH`/`BLOCK` for `hdbcollectionindex`, and `SHARED` for `hdbfabricvirtualtable`).
+
+## [0.6.0] - 2026-11-15
+
+### Added
+
+- **Offline Lexical & Structural Syntax Error Diagnostics (`HANA-SYN-*`):**
+  - **Shared Delimiter & Recovery Engine (`src/analyzer/delimiters.ts`):** Pure-TypeScript bracket matcher (`()`, `[]`, `{}`) with statement/type-dimension boundary fencing and indentation- and nesting-aware minimum-cost alignment to pinpoint inner unbalanced delimiters without cascading false positives (`HANA-SYN-003`, `HANA-SYN-010`, `HANA-SYN-031`).
+  - **SQL, SQLScript, CDS, Classic KV, `.xsodata`, `.hdbrole` & `.hdbmigrationtable` (`src/analyzer/syntax.ts`, `HANA-SYN-001` – `HANA-SYN-003`, `HANA-SYN-020` – `HANA-SYN-026`):**
+    - Lexical checks for unterminated strings (preserving valid multiline SQL `'...'` and `''` / backslash escapes), single-line quoted identifiers with same-line quote-chain localization, CDS `![...]` expressions, and unterminated `/* ... */` block comments (`HANA-SYN-001` – `HANA-SYN-002`), scanning `-- hanasql-format off` regions and isolating `.hdbmigrationtable` `== version` / `== dev-version` / `== migration` sections.
+    - SQLScript compound block matching (`BEGIN..END`, `IF..END IF`, `FOR..END FOR`, `LOOP..END LOOP`, `WHILE..END WHILE`, `CASE..END`) skipping `LANGUAGE R` / `RLANG` / `GRAPH` bodies and DDL `IF EXISTS` (`HANA-SYN-020`).
+    - Anchored header, signature, SQL clause, and CDS keyword typo detection with QuickFixes (`HANA-SYN-021`), Classic Key-Value validation preserving `.hdbview` and `.hdbti` tolerances (`HANA-SYN-022`), missing comma checks with QuickFixes (`HANA-SYN-023`), missing/dangling/consecutive SQL operators and trailing commas with QuickFixes (`HANA-SYN-024`), incomplete SQL clauses and missing `;` between statements inside `BEGIN..END` with QuickFixes (`HANA-SYN-025`), and CDS `.hdbdd` / `.hdbcds` missing `:`, type, and `;` checks (`HANA-SYN-026`).
+  - **Strict JSON / JSONC Parser with Recovery AST (`src/analyzer/json-parser.ts`, `HANA-SYN-010` – `HANA-SYN-011`):** Added `parseJsonAstWithErrors` across JSON/JSONC artifacts and HDI JSON `.hdbrole` to preserve partial ASTs for downstream security checks (`HANA-SEC-*`) while diagnosing syntax errors (`HANA-SYN-010`, honoring `.xssqlcc` omitted commas and `.xsapp` empty marker files) and trailing commas with a 1-click QuickFix (`HANA-SYN-011`).
+  - **XSJS / XSJSLIB Regex-Aware Syntax Diagnostics (`src/analyzer/xsjs.ts`, `HANA-SYN-030` – `HANA-SYN-034`):** Detects unterminated strings, regex literals (disambiguated from division `/`), template literals with nested `${...}` expressions, and block comments (`HANA-SYN-030`), unmatched/unclosed JS delimiters and `${...}` interpolations (`HANA-SYN-031`), anchored JS keyword typos with QuickFixes (`HANA-SYN-032`), missing commas in call/array lists with QuickFixes (`HANA-SYN-033`), and missing, dangling, or consecutive binary operators (`HANA-SYN-034`).
+- **Analyzer Settings, Spec & Tests:**
+  - Added `hanasql.analyze.syntax` setting (`package.json`, `src/analyzer/types.ts`, `src/analyzer/vscode-provider.ts`) and expanded `ANALYZER_LANGUAGES` in `src/analyzer/dispatch.ts` across all SQL, JSON, dedicated DDL/KV, and XSJS language IDs, honoring `@AnalyzerSuppress` / `hanasql-analyze-disable` pragmas.
+  - Added `docs/specs/diagnostics/syntax-rules.md` and `test/syntax-analyzer.test.ts` (positive, negative, QuickFix, quote/delimiter localization, and zero-false-positive sample audit across `samples/`), bringing the test suite to `116/116` passing.
+
+### Changed
+
+- **SQL Tokenizer Options (`src/formatter/tokenizer.ts`):** Extended `tokenize` with `TokenizeOptions` (`collapseFormatOff`, `slashComments`, `singleLineQident`) so syntax analysis inspects `-- hanasql-format off` regions verbatim, recognizes `//` comments in Classic KV / CDS / `.xsodata` / `.hdbrole`, and stops runaway double-quoted identifiers at line breaks without changing formatter behavior.
+
+## [0.5.0] - 2026-11-15
+
+### Added
+
+- **Phase 3 Offline Static Analyzers & QuickFixes (`src/analyzer/`):**
+  - **Security Diagnostics (`HANA-SEC-001` – `HANA-SEC-042`):** Detects SQLScript dynamic SQL concatenation and unsanitized `EXEC` / `EXECUTE IMMEDIATE` / `APPLY_FILTER` inputs, `SQL SECURITY DEFINER` privilege risks, XSJS SQL injection, legacy `$.db` usage, reflected XSS (`$.response.setBody`), `.xsaccess` misconfigurations (`authentication`, `prevent_xsrf`, `anonymous_connection`, `cors`, `force_ssl`, `X-Frame-Options`), and `.hdbrole` / `.hdbgrants` / `.hdbrevokes` over-privileged grants (`WITH GRANT OPTION`, `#` role suffix rules, `ALL PRIVILEGES`, `application_user` DDL/write grants), with automated QuickFixes.
+  - **SQLScript Performance & Lint Rules (`HANA-PERF-001` – `HANA-PERF-007`, `HANA-LINT-001` – `HANA-LINT-002`):** Flags legacy `CE_*` plan operators (escalated to `Error` when `hanasql.analyze.targetPlatform` is `cloud`), mixed `CE_*` and SQL blocks, imperative cursor loops, `SELECT *`, DML inside loops, dynamic SQL/DDL, `CARDINALITY` / `TRACE`, empty `DECLARE EXIT HANDLER` blocks, and unreliable `::ROWCOUNT` usage, with `CE_*` -> SQL and `EXIT HANDLER` QuickFixes plus `@AnalyzerSuppress(...)` and `-- hanasql-analyze-disable` suppression support.
+  - **Calculation View XML Schema & Graph Validation (`HANA-LINT-101` – `HANA-LINT-107`):** Validates `.calculationview` and `.hdbcalculationview` XML structure, `<input node="#...">` resolution and cycle detection, node arity constraints, `<logicalModel>` and `CUBE`/`DIMENSION` measure rules, duplicate IDs, legacy `ANALYTIC_PRIVILEGE` / `NONE` privilege settings, and XSC-only constructs (`columnObject@schemaName`, `defaultSchema`, deprecated `Calculation:ScriptView`) with QuickFixes.
+- **Bidirectional XSC <-> HDI / XSA Migration & Refactoring (`src/analyzer/migrator.ts`):**
+  - **Rules & CodeActions (`HANA-MIG-001` – `HANA-MIG-020`):** Supports bidirectional AST conversion between Classic KV and HDI DDL for `.hdbtable`, `.hdbview`, and `.hdbsequence`, plus XSC -> HDI conversion for classic `.hdbrole`, `.hdbdd` (including inline `@Schema` and single-line entities) -> `.hdbcds`, and `.hdbstructure` -> `.hdbtabletype`, alongside cleanup diagnostics/QuickFixes for `DEFAULT SCHEMA`, `_SYS_BIC`, `.hdbschema` / `.hdbti` / `.xsodata`, and deprecated XSJS `$.repo` APIs.
+  - **Commands & Settings (`package.json`, `src/analyzer/vscode-provider.ts`):** Added `hanasql.migrateArtifactToHdi`, `hanasql.convertArtifactToXsc`, and `hanasql.analyze.*` (`enable`, `security`, `performance`, `migration`, `calculationView`, `targetPlatform`) settings.
+- **Zero-Config Offline IntelliSense & Code Snippets (`src/xsjs/`, `src/sql/`, `snippets/`):**
+  - **XSJS, XSDS & XSUnit IntelliSense:** Added `resources/xsjs.d.ts` generator (`scripts/build-xsjs-dts.js`), `src/xsjs/xsjs-catalog.ts`, and Completion, Hover, and SignatureHelp providers covering `$.*`, `$.import(...)` package/library string completions, `sap.hana.xs.libs.dbutils` (`xsds`, `procedures`), `sap.hana.testtools` (`mockstar`, `unit.util`), and `jasmine` / XSUnit BDD globals, plus `hanasql.installXsjsTypes` and `hanasql.xsjs.enableIntelliSense`.
+  - **SQL, SQLScript & Design-Time Artifact IntelliSense:** Added `src/sql/sql-catalog.ts` (`scripts/build-sql-catalog.js`, `scripts/build-catalogs.js`) and providers for case-adapted SQL keywords/types/functions, `::` SQLScript system variables, `USING [SYS.]SQLSCRIPT_*` library members (`alias:member`), local `:var` parameters/declarations, `.xsaccess` / `.hdiconfig` / `.hdbgrants` / `.hdbrevokes` / JSON `.hdbrole` properties, Classic KV artifact keys, and `hanasql.sql.enableIntelliSense`.
+  - **VS Code Snippets (`snippets/`):** Contributed `sqlscript.code-snippets`, `artifacts.code-snippets`, and `xsjs.code-snippets`.
+- **Phase 3 Specs, Catalogs, Samples & Tests:**
+  - Added specs in `docs/specs/diagnostics/` (`security-rules.md`, `performance-rules.md`, `migration-xsc-to-hdi.md`, `sql-intellisense.md`) and `docs/specs/artifacts/calculationview-schema.md`, plus `docs/specs/catalogs/xsjs-api.json` and expanded `builtin-functions.json`.
+  - Added sample `samples/hdi/CV_SALES_PROJECTION.hdbcalculationview` and 6 new test suites (`security-analyzer`, `performance-analyzer`, `calculationview-validator`, `migration-transformer`, `xsjs-intellisense`, `sql-intellisense`) bringing the test suite to `103/103` passing.
+
+### Changed
+
+- **Build Scripts & Roadmap (`package.json`, `ROADMAP.md`):** Added `build:sql-catalog` and `build:xsjs-dts` scripts, chained `build:sql-catalog` into `build:keywords`, and marked Phase 3 complete in `ROADMAP.md`.
+
+### Fixed
+
+- **XSJS Nested Block Highlighting (`syntaxes/xsjs-injection.tmLanguage.json`, `syntaxes/xsjs.tmLanguage.json`, `scripts/build-grammars.js`, `package.json`):** Registered a `xsjs.injection` grammar targeting `source.xsjs` so `$.*` API property and method scopes highlight reliably inside nested JS blocks, verified with nested API highlighting assertions in `test/grammar.test.ts`.
+
+## [0.4.1] - 2026-11-15
+
+### Fixed
+
+- **XSJS Grammar (`syntaxes/xsjs.tmLanguage.json`, `scripts/build-grammars.js`):** Added `$.application` (`$.Application`) to the highlighted XS JavaScript API root namespaces, alongside positive and negative grammar test coverage (`samples/xs-classic/lib.xsjs`, `test/grammar.test.ts`).
+
+## [0.4.0] - 2026-11-15
+
+### Added
+
+- **Phase 2 AST Formatters Across Design-Time Artifacts:**
+  - **Classic Key-Value (`src/formatter/classic-kv.ts`):** Pure-TypeScript AST formatter for `.hdbtable`, `.hdbstructure`, `.hdbview`, `.hdbsequence`, `.hdbschema`, `.hdbti`, `.xshttpdest`, `.hdbtid`, and `.hdbtim`, including comment preservation, `-- hanasql-format off` pragmas, semicolon recovery, and embedded SQL formatting inside `query` and `reset_by` string literals.
+  - **CDS Models (`src/formatter/cds.ts`):** AST formatter for `.hdbdd` and `.hdbcds` (`namespace`, `using`, `@Annotation` placement, `context`, `entity`, `type`, `view`, `select from`, `mixin`/`into`, `where`/`group by`/`order by`, CAP identifiers, and `technical configuration`).
+  - **XS OData (`src/formatter/xsodata.ts`):** AST formatter for `.xsodata` (`service`, short and multi-clause entity exposures, `association`, `navigates`, modification exits, `settings`, and annotations).
+  - **Tolerant JSON / JSONC (`src/formatter/json.ts`):** AST formatter for 28 JSON-based SAP HANA design-time artifacts (`.hdiconfig`, `.hdbgrants`, `.hdbrevokes`, `.hdbtabledata`, `.hdbsynonym`, `.xsaccess`, `.xsapp`, `.xsjob`, `.xssqlcc`, etc.) plus HDI JSON `.hdbrole`, preserving comments, `hanasql-format off` pragmas, and tolerating malformed inputs (such as `.xssqlcc` missing commas).
+  - **Classic & HDI Roles (`src/formatter/hdbrole.ts`):** Content sniffer (`isClassicHdbrole`) and AST formatter supporting both classic XSC `.hdbrole` DSL and HDI JSON `.hdbrole`.
+  - **HDI Migration Tables (`src/formatter/migration-table.ts`):** Section-aware formatter for `== version`, `== dev-version`, and `== migration` blocks with SQL body formatting and `--` / `/* ... */` pragma preservation.
+  - **XS JavaScript Delegation (`src/formatter/xsjs.ts`, `src/extension.ts`):** Formats `.xsjs` and `.xsjslib` via a virtual document (`hanasql-xsjs-format:/delegate.js`) delegated to VS Code's built-in JS/TS formatter while masking `hanasql-format off`/`on` pragma regions.
+- **Formatting Specs, Demos & Tests:**
+  - Added canonical formatting specifications in `docs/specs/artifacts/` (`classic-kv-formatting.md`, `hdbrole-formatting.md`, `json-formatting.md`, `xsjs-formatting.md`) and updated `docs/specs/grammars/` (`cds.md`, `sql-sqlscript.md`, `xsodata.md`), and `ROADMAP.md`.
+  - Added 16 unformatted demonstration fixtures under `samples/format-demos/` and comprehensive unit/integration tests in `test/artifact-format.test.ts` (`73/73` total tests passing).
+- **CI/CD Workflows (`.github/workflows/`):**
+  - Added `ci.yml` (Node `lts/*` and `current` build, generated grammar/keyword sync verification, unit tests, and VSIX dry-run packaging) and `release.yml` (automated VSIX GitHub Releases and VS Code Marketplace publishing via `--oidc`).
+
+### Changed
+
+- **Manifest Formatter Bindings (`package.json`, `src/formatter/dispatch.ts`):** Bound `editor.defaultFormatter` (`l1asis.sap-hana-dev-tools`) and `activationEvents` for all 72 registered formatter languages (`ALL_FORMATTER_LANGUAGES`), and routed dual-syntax XSC KV / HDI DDL extensions (`.hdbtable`, `.hdbstructure`, `.hdbview`, `.hdbsequence`) via content inspection.
+- **HDI Headerless SQL Safety (`src/formatter/formatter.ts`):** Preserved omitted trailing semicolons on headerless HDI root statements including `.hdbprocedure` / `.hdbfunction` with `USING` library clauses, `.hdblibrary`, `.hdbtabletype`, and `.hdbprojectionview`.
+- **Contributor Documentation (`AGENTS.md`):** Updated workflow, issue/PR automation, and Windows PowerShell rules.
+
+## [0.3.0] - 2026-11-15
+
+### Added
+
+- **13 New Design-Time File Extensions (95 Total Supported Extensions):**
+  - **HDI Headerless SQL DDL (`source.hanasql`):** `.hdbcollectionadjindex` (`ADJACENCY INDEX`) and `.hdbfabricvirtualtable` (`SHARED [SNAPSHOT] REPLICA [PAGE|COLUMN LOADABLE] ON`), alongside dedicated language registration for `.hdbcollectionindex`.
+  - **HDI JSON / JSONC Configuration:** `.hdbfabricvirtualtableconfig`, `.hdbvirtualpackage`, `.hdbvirtualpackagehadoop`, `.hdbvirtualpackagesparksql`, and `.hdbmrjob`.
+  - **XS Classic JSON & XML Models:** `.xsappsite` (tolerant JSON), `.hdbdecisiontable`, and `.xswidget` (SAP HANA XML).
+  - **Classic Service & Table Import Definitions:** `.xsxmla` (`service { ... }` blocks and repository object refs), `.hdbtid`, and `.hdbtim`.
+- **14 Custom File Icons (`images/icons/`):** Dedicated SVG icons bound for `.hdbcollectionindex`, `.hdbcollectionadjindex`, `.hdbfabricvirtualtable`, `.hdbfabricvirtualtableconfig`, `.hdbvirtualpackage`, `.hdbvirtualpackagehadoop`, `.hdbvirtualpackagesparksql`, `.hdbmrjob`, `.xsappsite`, `.hdbdecisiontable`, `.xswidget`, `.xsxmla`, `.hdbtid`, and `.hdbtim`.
+- **Artifact Specifications (`docs/specs/artifacts/`):** Added specs for `.hdiconfig`, `.hdbcollectionindex` / `.hdbcollectionadjindex`, `.hdbfabricvirtualtable` / `.hdbfabricvirtualtableconfig`, `.hdbvirtualpackage*` / `.hdbmrjob`, and legacy XS Classic artifacts, plus updated `sql-sqlscript.md` and `README.md`.
+- **Samples & Tests:** Added HDI and XS Classic sample files in `samples/` and expanded `test/grammar.test.ts` and `test/format.test.ts` (`52/52` passing, including icon file existence validation).
+
+### Changed
+
+- **`.hdiconfig` Grammar:** Recognized `"properties"`, `"tags"`, `"csv"`, `"txt"`, and `"jar"` as valid `entity.name.type.hdiconfig` plug-in suffix keys without registering generic extensions globally.
+- **SQL Grammar & Formatter (`hanasql`):** Added headerless `ADJACENCY INDEX`, `BLOCK RANGE INDEX`, and `SHARED [SNAPSHOT] REPLICA [PAGE|COLUMN LOADABLE] ON` rules, updated `HDI_FIRST` root detection and `STATEMENT_NOUNS` casing so headerless collection indexes and fabric virtual tables format cleanly without trailing semicolons, and wired `SQL_LANGUAGES` for the new SQL artifact IDs.
+
+## [0.2.0] - 2026-11-14
+
+### Added
+
+- **Grammar Specifications & Lexical Catalogs (`docs/specs/`):**
+  - Added compiler-grade grammar specs for CDS (`cds.md`), CGUL Text Analysis (`cgul-text-analysis.md`), Classic Key-Value & Embedded SQL (`hdb-classic-kv.md`), XS OData (`xsodata.md`), and SQL/SQLScript (`sql-sqlscript.md`).
+  - Added machine-readable SQL keyword (`sql-keywords.json`, 471 entries) and built-in function/library (`builtin-functions.json`, 538 entries) catalogs covering HANA 2.0 SPS 08 and SAP HANA Cloud.
+- **HANA Cloud & Multi-Engine SQL Highlighting:** Added `ST_*` spatial functions, `REAL_VECTOR`/`HALF_VECTOR` & `HNSW` vector index clauses, Property Graph / OpenCypher (`OPENCYPHER_TABLE`), Knowledge Graph (`SPARQL_TABLE`, `SPARQL_EXECUTE`), Hierarchy generators/navigators, JSON Document Store (`JSON_TABLE`, `PARSE_JSON`), and `SYS.SQLSCRIPT_*` library members/pragmas.
+- **Unit Tests:** Added positive and negative TextMate grammar test suites for CGUL, XS OData, Classic Key-Value, CDS, and HANA Cloud SQL/SQLScript (`50/50` passing).
+
+### Changed
+
+- **Text Analysis (CGUL) Grammar:** Refined `.hdbtextrule`, `.hdbtextinclude`, and `.hdbtextlexicon` highlighting for `--` comments, `#include`/`#lexicon` quoted paths, all `#` directives, token specifiers (`STEM`, `POS`, `ORTH`, `REGEXP`, etc.), POS tags, slot bindings (`[label]:`), character classes, group references (`%(...)`), slot variables (`$slot`), and action blocks (`=>`, `->`).
+- **XS OData Grammar:** Added `SUM`/`AVG`/`MIN`/`MAX` aggregate highlighting, multiplicity literals (`"1"`, `"0..1"`, `"1..*"`, `"*"`), `precommit`/`postcommit` exits, `storage`/`no storage`, and `OData4SAP` annotations.
+- **Classic Key-Value & CDS Grammars:** Added `SchemaName`, struct-form `table.primaryKey`, `package` in `.hdbsynonym`, `table type`, `temporary entity`, `via entity`, `mixin`, `$projection`/`$parameters`, and `technical configuration` clauses.
+
+## [0.1.1] - 2026-11-13
+
+### Changed
+
+- Renamed extension display name and documentation references from **SAP HANA Developer Tools** to **Developer Tools for SAP HANA**.
+- Added legal disclaimer and trademark notice to `README.md`.
+
+## [0.1.0] - 2026-11-13
+
+### Added
+
+- **Syntax Highlighting** for 60+ SAP HANA XS Classic (XSC), XS Advanced (XSA), and SAP HANA Cloud (HDI) file extensions.
+- **Embedded SQL Highlighting** inside classic `.hdbview` (`query`) and `.hdbsequence` (`reset_by`) string literals.
+- **XS JavaScript (`$`) Support** for `.xsjs` and `.xsjslib` files (`$.import`, `$.hdb`, `$.db`, `$.request`, `$.response`, `$.net`, `$.session`).
+- **CDS Highlighting** for both XS Classic (`.hdbdd`) and XS Advanced (`.hdbcds`).
+- **Configurable HANA SQL & SQLScript Formatter** (`hanasql.format.*`) supporting keyword/function/type casing, leading/trailing commas, line wrapping, and `-- hanasql-format off` regions.
+- **HDI & Classic Formatter Safety:** Automatically skips `key = value;` classic configuration files and prevents unwanted trailing semicolons on root HDI design-time statements.

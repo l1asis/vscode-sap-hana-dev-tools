@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<SearchRuleSet:ruleSet scoreSelection="firstRule" xmlns:SearchRuleSet="http://www.sap.com/ndb/SearchRuleSet.ecore">
+  <attributeView name="demo.crm.views::AT_CONTACTS">
+    <keyColumn name="CONTACT_ID"/>
+    <keyColumn name="REGION"/>
+  </attributeView>
+  <rule name="Similar last name in the same city">
+    <column minFuzziness="0.8" name="LAST_NAME" weight="1.0">
+      <textColumnOptions abbreviationSimilarity="0.8"/>
+    </column>
+    <column minFuzziness="0.95" name="CITY">
+      <textColumnOptions/>
+    </column>
+  </rule>
+</SearchRuleSet:ruleSet>

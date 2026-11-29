@@ -1,0 +1,10 @@
+host = "forecast.example.org";
+port = 443;
+description = "Hourly weather forecast feed";
+useSSL = true;
+pathPrefix = "/api/v2/hourly";
+authType = none;
+useProxy = true;
+proxyHost = "proxy.corp.example";
+proxyPort = 3128;
+timeout = 30;

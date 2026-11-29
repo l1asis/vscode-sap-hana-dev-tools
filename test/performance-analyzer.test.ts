@@ -1,0 +1,738 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { analyzeDocument } from '../src/analyzer/dispatch';
+import { REPO_ROOT } from './helpers/conformance';
+import { applyTextEdits } from '../src/analyzer/types';
+
+test('HANA-PERF-001 / 002: CE_* operators, mixed SQL, Cloud escalation, and SQL QuickFix', () => {
+  const ceProc = `CREATE PROCEDURE "CE_REPORT" (OUT et_res TABLE(ID INT, TOTAL DECIMAL(10, 2)))
+  LANGUAGE SQLSCRIPT SQL SECURITY INVOKER READS SQL DATA AS
+BEGIN
+  lt_active = CE_COLUMN_TABLE("USERS", ["ID", "NAME", "STATUS"]);
+  lt_proj = CE_PROJECTION(:lt_active, ["ID", CE_CALC('"PRICE" * "QTY"', DECIMAL(10, 2)) AS "TOTAL"], '"STATUS" = ''A''');
+  lt_joined = CE_LEFT_OUTER_JOIN(:lt_proj, :lt_active, ["ID"], ["ID", "NAME", "TOTAL"]);
+  lt_union = CE_UNION_ALL(:lt_joined, :lt_joined);
+  et_res = SELECT "ID", "TOTAL" FROM :lt_union;
+END;`;
+
+  const diags = analyzeDocument({ text: ceProc, languageId: 'hdbprocedure' });
+  const perf001 = diags.filter((d) => d.ruleId === 'HANA-PERF-001');
+  const perf002 = diags.find((d) => d.ruleId === 'HANA-PERF-002');
+  assert.equal(perf001.length, 4);
+  assert.ok(perf001.every((d) => d.severity === 'warning'));
+  assert.ok(perf002, 'Expected HANA-PERF-002 when mixing CE_* with plain SELECT');
+
+  // Target platform = cloud upgrades HANA-PERF-001 to error
+  const cloudDiags = analyzeDocument({
+    text: ceProc,
+    languageId: 'hdbprocedure',
+    options: { targetPlatform: 'cloud' },
+  });
+  assert.ok(cloudDiags.some((d) => d.ruleId === 'HANA-PERF-001' && d.severity === 'error'));
+
+  // Batch QuickFix converts all 4 supported CE_* statements into clean SQL
+  const batchFix = perf002.fixes[0];
+  assert.ok(batchFix);
+  const convertedSql = applyTextEdits(ceProc, batchFix.edits);
+  assert.match(convertedSql, /lt_active = SELECT "ID", "NAME", "STATUS" FROM "USERS";/);
+  assert.match(
+    convertedSql,
+    /lt_proj = SELECT "ID", "PRICE" \* "QTY" AS "TOTAL" FROM :lt_active WHERE "STATUS" = 'A';/
+  );
+  assert.match(
+    convertedSql,
+    /lt_joined = SELECT "ID", "NAME", "TOTAL" FROM :lt_proj AS L LEFT OUTER JOIN :lt_active AS R ON L\."ID" = R\."ID";/
+  );
+  assert.match(convertedSql, /lt_union = SELECT \* FROM :lt_joined UNION ALL SELECT \* FROM :lt_joined;/);
+  assert.equal(
+    analyzeDocument({ text: convertedSql, languageId: 'hdbprocedure' }).some((d) => d.ruleId === 'HANA-PERF-001'),
+    false
+  );
+});
+
+test('HANA-PERF-003 .. 007: cursor loops, SELECT *, DML in loop, DDL/HINT, CARDINALITY/TRACE', () => {
+  const perfProc = `CREATE PROCEDURE "PERF_PROBLEMS" ()
+  LANGUAGE SQLSCRIPT SQL SECURITY INVOKER AS
+BEGIN
+  DECLARE CURSOR c_ord FOR SELECT * FROM "ORDERS";
+  FOR r AS c_ord DO
+    UPDATE "ORDERS" SET STATUS = 'DONE' WHERE ID = r.ID;
+  END FOR;
+  DROP TABLE "TEMP_STAGE";
+  lv_cnt = CARDINALITY(:lt_items);
+  lt_dbg = TRACE(:lt_items);
+  lt_filtered = SELECT "ID" FROM "ORDERS" WITH HINT(NO_INLINE);
+END;`;
+
+  const diags = analyzeDocument({ text: perfProc, languageId: 'hdbprocedure' });
+  const ids = new Set(diags.map((d) => d.ruleId));
+  for (const expected of ['HANA-PERF-003', 'HANA-PERF-004', 'HANA-PERF-005', 'HANA-PERF-006', 'HANA-PERF-007', 'HANA-LINT-002']) {
+    assert.ok(ids.has(expected), `Expected ${expected}`);
+  }
+
+  // CARDINALITY -> RECORD_COUNT QuickFix
+  const cardDiag = diags.find((d) => d.ruleId === 'HANA-PERF-007' && d.fixes[0]?.title.includes('RECORD_COUNT'));
+  assert.ok(cardDiag);
+  assert.match(applyTextEdits(perfProc, cardDiag.fixes[0].edits), /lv_cnt = RECORD_COUNT\(:lt_items\);/);
+
+  // TRACE -> SELECT * FROM :lt_items QuickFix
+  const traceDiag = diags.find((d) => d.ruleId === 'HANA-PERF-007' && d.fixes[0]?.title.includes('TRACE'));
+  assert.ok(traceDiag);
+  assert.match(applyTextEdits(perfProc, traceDiag.fixes[0].edits), /lt_dbg = SELECT \* FROM :lt_items;/);
+
+  // Negative check: EXISTS (SELECT * ...) should NOT trigger HANA-PERF-004
+  const cleanExists = `CREATE PROCEDURE "CLEAN_EXISTS" ()
+  LANGUAGE SQLSCRIPT SQL SECURITY INVOKER READS SQL DATA AS
+BEGIN
+  SELECT "ID" FROM "ORDERS" o WHERE EXISTS (SELECT * FROM "ITEMS" i WHERE i."OID" = o."ID");
+END;`;
+  assert.equal(
+    analyzeDocument({ text: cleanExists, languageId: 'hdbprocedure' }).some((d) => d.ruleId === 'HANA-PERF-004'),
+    false
+  );
+});
+
+test('HANA-LINT-001 / 002: swallowed EXIT HANDLER QuickFix and unreliable ::ROWCOUNT', () => {
+  const badHandlerProc = `CREATE PROCEDURE "SWALLOW_ERR" ()
+  LANGUAGE SQLSCRIPT SQL SECURITY INVOKER AS
+BEGIN
+  DECLARE EXIT HANDLER FOR SQLEXCEPTION
+  BEGIN
+    INSERT INTO "ERR_LOG" VALUES (::SQL_ERROR_CODE, ::SQL_ERROR_MESSAGE);
+  END;
+  SELECT "ID" FROM "ORDERS";
+  lv_rc = ::ROWCOUNT;
+END;`;
+
+  const diags = analyzeDocument({ text: badHandlerProc, languageId: 'hdbprocedure' });
+  const lint001 = diags.find((d) => d.ruleId === 'HANA-LINT-001');
+  const lint002 = diags.find((d) => d.ruleId === 'HANA-LINT-002');
+  assert.ok(lint001);
+  assert.ok(lint002);
+
+  const fixedHandler = applyTextEdits(badHandlerProc, lint001.fixes[0].edits);
+  assert.match(fixedHandler, /RESIGNAL;/);
+  assert.equal(
+    analyzeDocument({ text: fixedHandler, languageId: 'hdbprocedure' }).some((d) => d.ruleId === 'HANA-LINT-001'),
+    false
+  );
+});
+
+test('Suppressions: @AnalyzerSuppress and hanasql-analyze-disable honor comment pragmas', () => {
+  const suppressedProc = `CREATE PROCEDURE "SUPPRESSED" ()
+  LANGUAGE SQLSCRIPT SQL SECURITY INVOKER READS SQL DATA AS
+BEGIN
+  -- @AnalyzerSuppress('SAP.USE_OF_CE_FUNCTIONS.PERFORMANCE')
+  lt_a = CE_COLUMN_TABLE("USERS", ["ID"]);
+  -- hanasql-analyze-disable HANA-PERF-004
+  SELECT * FROM :lt_a;
+  SELECT * FROM "UNSUPPRESSED_TABLE";
+END;`;
+
+  const diags = analyzeDocument({ text: suppressedProc, languageId: 'hdbprocedure' });
+  assert.equal(diags.some((d) => d.ruleId === 'HANA-PERF-001'), false);
+  // First SELECT * suppressed, second SELECT * NOT suppressed
+  const perf004 = diags.filter((d) => d.ruleId === 'HANA-PERF-004');
+  assert.equal(perf004.length, 1);
+  assert.ok(perf004[0].start > suppressedProc.indexOf('UNSUPPRESSED_TABLE') - 30);
+});
+
+// ---------------------------------------------------------------------------
+// Performance Guide rules (performance-rules.md §3, §4)
+// ---------------------------------------------------------------------------
+
+const only = (text: string, ruleId: string, languageId = 'sql') =>
+  analyzeDocument({ text, languageId }).filter((d) => d.ruleId === ruleId);
+const proc = (body: string, header = 'PROCEDURE "app::P" (IN it TABLE (id INT), OUT ot TABLE (id INT))'): string =>
+  `${header}\nLANGUAGE SQLSCRIPT SQL SECURITY INVOKER AS\nBEGIN\n${body}\nEND`;
+
+test('HANA-PERF-008: NOT IN with a subquery, not NOT IN with a value list', () => {
+  assert.equal(only('SELECT a FROM t WHERE t.k NOT IN (SELECT s.k FROM s);', 'HANA-PERF-008').length, 1);
+  assert.equal(only('SELECT a FROM t WHERE t.k NOT IN ((SELECT s.k FROM s));', 'HANA-PERF-008').length, 1);
+  assert.equal(only('SELECT a FROM t WHERE t.k NOT IN (1, 2, 3);', 'HANA-PERF-008').length, 0);
+  assert.equal(only('SELECT a FROM t WHERE t.k IN (SELECT s.k FROM s);', 'HANA-PERF-008').length, 0);
+});
+
+test('HANA-PERF-009: EXISTS / IN subquery next to OR, not inside an AND chain', () => {
+  assert.equal(only('SELECT a FROM t WHERE EXISTS (SELECT 1 FROM s WHERE s.k = t.k) OR t.f = 1;', 'HANA-PERF-009').length, 1);
+  assert.equal(only('SELECT a FROM t WHERE t.f = 1 OR NOT EXISTS (SELECT 1 FROM s WHERE s.k = t.k);', 'HANA-PERF-009').length, 1);
+  assert.equal(only('SELECT a FROM t WHERE t.f = 1 OR t.k IN (SELECT s.k FROM s);', 'HANA-PERF-009').length, 1);
+  assert.equal(only('SELECT a FROM t WHERE t.f = 1 OR (t.k, t.j) IN (SELECT s.k, s.j FROM s);', 'HANA-PERF-009').length, 1);
+  // OR inside the subquery, or with a value list, is not a disjunctive subquery predicate
+  assert.equal(
+    only('SELECT a FROM t WHERE t.f = 1 AND EXISTS (SELECT 1 FROM s WHERE s.k = t.k AND (s.a = 1 OR s.b = 2));', 'HANA-PERF-009').length,
+    0
+  );
+  assert.equal(only('SELECT a FROM t WHERE t.f = 1 OR t.k IN (1, 2);', 'HANA-PERF-009').length, 0);
+});
+
+test('HANA-PERF-010: UNION gets a non-preferred UNION ALL QuickFix; UNION ALL / DISTINCT are fine', () => {
+  const sql = 'SELECT a FROM t UNION SELECT a FROM s;';
+  const [d] = only(sql, 'HANA-PERF-010');
+  assert.ok(d);
+  assert.notEqual(d.fixes[0].isPreferred, true);
+  const fixed = applyTextEdits(sql, d.fixes[0].edits);
+  assert.equal(fixed, 'SELECT a FROM t UNION ALL SELECT a FROM s;');
+  assert.equal(only(fixed, 'HANA-PERF-010').length, 0);
+  assert.equal(only('SELECT a FROM t UNION DISTINCT SELECT a FROM s;', 'HANA-PERF-010').length, 0);
+});
+
+test('HANA-PERF-011: non-equijoin or OR between join predicates of an outer join', () => {
+  assert.equal(only('SELECT * FROM r LEFT OUTER JOIN e ON e.w >= r.lo AND e.w < r.hi;', 'HANA-PERF-011').length, 2);
+  assert.equal(only('SELECT * FROM r RIGHT JOIN e ON e.d BETWEEN r.lo AND r.hi;', 'HANA-PERF-011').length, 1);
+  assert.equal(only('SELECT * FROM r FULL OUTER JOIN e ON e.k = r.k OR e.k2 = r.k2;', 'HANA-PERF-011').length, 1);
+  // inner joins, filter predicates and OR between filters are not reported
+  assert.equal(only('SELECT * FROM r JOIN e ON e.w >= r.lo;', 'HANA-PERF-011').length, 0);
+  assert.equal(
+    only("SELECT * FROM r LEFT JOIN e ON e.k = r.k AND e.qty > 0 AND (e.t = 'X' OR e.t = 'Y');", 'HANA-PERF-011').length,
+    0
+  );
+});
+
+test('HANA-PERF-012: calculated join predicate and multi-table filter expression', () => {
+  assert.equal(only('SELECT * FROM s JOIN c ON ADD_DAYS(s.d, 1) = c.d;', 'HANA-PERF-012').length, 1);
+  assert.equal(only('SELECT * FROM s JOIN c ON s.amt + ? = c.target;', 'HANA-PERF-012').length, 1);
+  assert.equal(only('SELECT * FROM a, b WHERE a.x - b.y = 1;', 'HANA-PERF-012').length, 1);
+  // plain columns, a calculation over one table, and unqualified columns are fine
+  assert.equal(only('SELECT * FROM s JOIN c ON s.k = c.k WHERE c.d > ADD_DAYS(CURRENT_DATE, -2);', 'HANA-PERF-012').length, 0);
+  assert.equal(only('SELECT * FROM a, b WHERE a.x = b.y + 1;', 'HANA-PERF-012').length, 0);
+  assert.equal(only('SELECT * FROM a, b WHERE x - y = 1;', 'HANA-PERF-012').length, 0);
+});
+
+test('HANA-PERF-013: conversion of a column compared with a value, not of a value', () => {
+  const sql = "SELECT * FROM t WHERE TO_VARCHAR(d, 'YYYY') = '2026' AND ? < CAST(t.n AS INT) AND x LIKE TO_NVARCHAR(:p);";
+  const diags = only(sql, 'HANA-PERF-013');
+  assert.deepEqual(diags.map((d) => sql.slice(d.start, d.end)), ["TO_VARCHAR(d, 'YYYY')", 'CAST(t.n AS INT)']);
+  // a column on both sides is a join predicate, not a value comparison
+  assert.equal(only('SELECT * FROM a JOIN b ON TO_DATE(a.d) = b.d;', 'HANA-PERF-013').length, 0);
+});
+
+test('HANA-PERF-014: CREATE TABLE without COLUMN / ROW, with an insert-COLUMN QuickFix', () => {
+  const sql = 'CREATE TABLE t (a INT);';
+  const [d] = only(sql, 'HANA-PERF-014');
+  assert.equal(d?.fixes[0].isPreferred, true);
+  assert.equal(applyTextEdits(sql, d.fixes[0].edits), 'CREATE COLUMN TABLE t (a INT);');
+  for (const ok of ['CREATE COLUMN TABLE t (a INT);', 'CREATE ROW TABLE t (a INT);', 'CREATE LOCAL TEMPORARY TABLE #t (a INT);']) {
+    assert.equal(only(ok, 'HANA-PERF-014').length, 0, ok);
+  }
+});
+
+test('HANA-PERF-015: UNION accumulation in a loop, with INSERT QuickFix only for UNION ALL of SELECT *', () => {
+  const text = proc('  DECLARE i INT;\n  FOR i IN 1 .. 3 DO\n    CALL q(:i, lt_part);\n    ot = SELECT * FROM :ot UNION ALL SELECT * FROM :lt_part;\n  END FOR;');
+  const [d] = only(text, 'HANA-PERF-015', 'hdbprocedure');
+  assert.equal(d?.severity, 'warning');
+  const fixed = applyTextEdits(text, d.fixes[0].edits);
+  assert.match(fixed, /\n {4}:ot\.INSERT\(:lt_part\);\n/);
+  assert.equal(only(fixed, 'HANA-PERF-015', 'hdbprocedure').length, 0);
+
+  const distinct = proc('  DECLARE i INT;\n  FOR i IN 1 .. 3 DO\n    ot = SELECT id FROM :ot UNION SELECT id FROM :it;\n  END FOR;');
+  const diags = analyzeDocument({ text: distinct, languageId: 'hdbprocedure' });
+  assert.deepEqual(diags.find((x) => x.ruleId === 'HANA-PERF-015')?.fixes, []);
+  assert.equal(diags.some((x) => x.ruleId === 'HANA-PERF-010'), false, 'not reported again as HANA-PERF-010');
+  // outside a loop, or without reading itself, it is not accumulation
+  assert.equal(only(proc('  ot = SELECT * FROM :ot UNION ALL SELECT * FROM :it;'), 'HANA-PERF-015', 'hdbprocedure').length, 0);
+  assert.equal(
+    only(proc('  DECLARE i INT;\n  FOR i IN 1 .. 3 DO\n    ot = SELECT * FROM :it UNION ALL SELECT * FROM :it;\n  END FOR;'), 'HANA-PERF-015', 'hdbprocedure').length,
+    0
+  );
+});
+
+test('HANA-PERF-007 / 016: ARRAY_AGG copies of table variable columns; CARDINALITY of real arrays', () => {
+  const text = proc('  DECLARE n INT;\n  DECLARE la INT ARRAY;\n  n = CARDINALITY(ARRAY_AGG(:it.id));\n  la = ARRAY_AGG(:it.id);\n  n = CARDINALITY(:la);\n  ot = SELECT :n AS id FROM DUMMY;');
+  const diags = analyzeDocument({ text, languageId: 'hdbprocedure' });
+  const card = diags.filter((d) => d.ruleId === 'HANA-PERF-007');
+  assert.equal(card.length, 1, 'CARDINALITY(:la) of a declared ARRAY is not reported');
+  assert.match(applyTextEdits(text, card[0].fixes[0].edits), /n = RECORD_COUNT\(:it\);/);
+  const agg = diags.filter((d) => d.ruleId === 'HANA-PERF-016');
+  assert.equal(agg.length, 1, 'ARRAY_AGG inside CARDINALITY is reported once, as HANA-PERF-007');
+  assert.equal(text.slice(agg[0].start, agg[0].end), 'ARRAY_AGG(:it.id)');
+  assert.equal(only(proc('  la = ARRAY_AGG(:lv_values);'), 'HANA-PERF-016', 'hdbprocedure').length, 0);
+});
+
+test('HANA-PERF-017: busy waiting on the clock, not a loop on data', () => {
+  const busy = proc('  DECLARE t0 TIMESTAMP = CURRENT_TIMESTAMP;\n  WHILE SECONDS_BETWEEN(:t0, NOW()) < 10 DO\n  END WHILE;');
+  assert.equal(only(busy, 'HANA-PERF-017', 'hdbprocedure')[0]?.severity, 'warning');
+  const data = proc('  DECLARE i INT = 0;\n  WHILE :i < RECORD_COUNT(:it) DO\n    i = :i + 1;\n  END WHILE;');
+  assert.equal(only(data, 'HANA-PERF-017', 'hdbprocedure').length, 0);
+});
+
+test('HANA-PERF-018: positional CALL arguments inside a body only', () => {
+  assert.equal(only(proc('  CALL q(:it, ot);'), 'HANA-PERF-018', 'hdbprocedure')[0]?.severity, 'hint');
+  assert.equal(only(proc('  CALL q(a => :it, b => ot);'), 'HANA-PERF-018', 'hdbprocedure').length, 0);
+  assert.equal(only(proc('  CALL q(:it);'), 'HANA-PERF-018', 'hdbprocedure').length, 0);
+  assert.equal(only('CALL q(1, ?);', 'HANA-PERF-018').length, 0, 'console CALL outside a body');
+});
+
+test('HANA-PERF-019: SELECT in a scalar UDF, not in a table UDF', () => {
+  const scalar = 'FUNCTION f (a INT) RETURNS r INT LANGUAGE SQLSCRIPT SQL SECURITY INVOKER AS\nBEGIN\n  SELECT MAX(x) INTO r FROM t WHERE k = :a;\nEND';
+  const [d] = only(scalar, 'HANA-PERF-019', 'hdbfunction');
+  assert.equal(d?.sapCode, 'SAP.USE_OF_SELECT_IN_SCALAR_UDF.PERFORMANCE');
+  const noSelect = 'FUNCTION f (a INT) RETURNS r INT LANGUAGE SQLSCRIPT AS\nBEGIN\n  r = :a + 1;\nEND';
+  assert.equal(only(noSelect, 'HANA-PERF-019', 'hdbfunction').length, 0);
+  for (const ret of ['TABLE (x INT)', '"app::TT_OUT"']) {
+    const tudf = `FUNCTION g (a INT) RETURNS ${ret} LANGUAGE SQLSCRIPT AS\nBEGIN\n  RETURN SELECT x FROM t WHERE k = :a;\nEND`;
+    assert.equal(only(tudf, 'HANA-PERF-019', 'hdbfunction').length, 0, ret);
+  }
+  // @AnalyzerSuppress with the SAP rule name silences it
+  const suppressed = scalar.replace('BEGIN\n', "BEGIN\n  -- @AnalyzerSuppress('SAP.USE_OF_SELECT_IN_SCALAR_UDF.PERFORMANCE')\n");
+  assert.equal(only(suppressed, 'HANA-PERF-019', 'hdbfunction').length, 0);
+});
+
+test('HANA-LINT-003: SELECT INTO that can raise no data found, and its exemptions', () => {
+  const text = proc('  DECLARE n INT;\n  DECLARE s NVARCHAR(10);\n  SELECT id, id INTO n, s FROM :it WHERE id = 1;\n  ot = SELECT :n AS id FROM DUMMY;');
+  const [d] = only(text, 'HANA-LINT-003', 'hdbprocedure');
+  assert.ok(d);
+  assert.notEqual(d.fixes[0].isPreferred, true);
+  const fixed = applyTextEdits(text, d.fixes[0].edits);
+  assert.match(fixed, /INTO n, s DEFAULT NULL, NULL FROM :it/);
+  assert.equal(only(fixed, 'HANA-LINT-003', 'hdbprocedure').length, 0);
+
+  const exempt = [
+    '  DECLARE n INT;\n  SELECT COUNT(*) INTO n FROM :it;',
+    '  DECLARE n INT;\n  SELECT MAX(id) AS m INTO n FROM :it;',
+    '  DECLARE n INT;\n  SELECT 1 INTO n FROM DUMMY;',
+    '  DECLARE n INT;\n  DECLARE EXIT HANDLER FOR SQL_ERROR_CODE 1299 n = NULL;\n  SELECT id INTO n FROM :it;',
+    '  DECLARE n INT;\n  DECLARE EXIT HANDLER FOR SQLEXCEPTION RESIGNAL;\n  SELECT id INTO n FROM :it;',
+    '  DECLARE n INT;\n  IF NOT IS_EMPTY(:it) THEN\n    SELECT id INTO n FROM :it;\n  END IF;',
+  ];
+  for (const body of exempt) assert.equal(only(proc(body), 'HANA-LINT-003', 'hdbprocedure').length, 0, body);
+  // an aggregate grouped by a column can return no row
+  assert.equal(only(proc('  DECLARE n INT;\n  SELECT MAX(id) INTO n FROM :it GROUP BY id;'), 'HANA-LINT-003', 'hdbprocedure').length, 1);
+});
+
+test('HANA-LINT-004 / 005: unassigned and unused variables', () => {
+  const text = proc(
+    [
+      '  DECLARE lv_read INT;',
+      '  DECLARE lv_unused INT;',
+      '  DECLARE lv_dflt INT = 1;',
+      '  DECLARE lv_out INT;',
+      '  DECLARE lv_dyn NVARCHAR(10);',
+      '  DECLARE a, b INT;',
+      '  CALL q(:lv_dflt, lv_out);',
+      "  EXECUTE IMMEDIATE 'SELECT lv_dyn FROM DUMMY';",
+      '  ot = SELECT :lv_read + :lv_out + :lv_dflt + :a AS id FROM DUMMY;',
+    ].join('\n')
+  );
+  const diags = analyzeDocument({ text, languageId: 'hdbprocedure' });
+  const name = (d: { start: number; end: number }): string => text.slice(d.start, d.end);
+  const unassigned = diags.filter((d) => d.ruleId === 'HANA-LINT-004');
+  assert.deepEqual(unassigned.map(name), ['lv_read', 'a']);
+  assert.equal(unassigned[0].sapCode, 'SAP.USE_OF_UNASSIGNED_SCALAR_VARIABLE.CONSISTENCY');
+  assert.match(applyTextEdits(text, unassigned[0].fixes[0].edits), /DECLARE lv_read INT = NULL;/);
+  assert.deepEqual(unassigned[1].fixes, [], 'no QuickFix inside a multi-name DECLARE');
+
+  const unused = diags.filter((d) => d.ruleId === 'HANA-LINT-005');
+  assert.deepEqual(unused.map(name), ['lv_unused', 'b']);
+  assert.deepEqual(unused[0].tags, ['unnecessary']);
+  const removed = applyTextEdits(text, unused[0].fixes[0].edits);
+  assert.doesNotMatch(removed, /lv_unused/);
+  assert.match(removed, /BEGIN\n {2}DECLARE lv_read INT;\n {2}DECLARE lv_dflt INT = 1;/);
+});
+
+test('HANA-LINT-004 / 005, HANA-PERF-003: declarations between AS and BEGIN are routine variables', () => {
+  const src = `CREATE PROCEDURE p_codes (OUT o_code NVARCHAR(10)) LANGUAGE SQLSCRIPT SQL SECURITY INVOKER READS SQL DATA AS
+  lv_code NVARCHAR(10);
+  lv_unused INTEGER;
+  lv_never_set INTEGER;
+  CURSOR c_codes FOR SELECT code FROM regions;
+BEGIN
+  OPEN c_codes;
+  FETCH c_codes INTO lv_code;
+  CLOSE c_codes;
+  o_code := :lv_code || :lv_never_set;
+END;`;
+  const diags = analyzeDocument({ text: src, languageId: 'hanasql' });
+  const at = (rule: string): string[] => diags.filter((d) => d.ruleId === rule).map((d) => src.slice(d.start, d.end));
+  assert.deepEqual(at('HANA-LINT-005'), ['lv_unused']);
+  assert.deepEqual(at('HANA-LINT-004'), ['lv_never_set']);
+  assert.ok(at('HANA-PERF-003').some((s) => s.startsWith('CURSOR c_codes')));
+
+  // The QuickFix removes the whole declaration line.
+  const unused = diags.find((d) => d.ruleId === 'HANA-LINT-005');
+  assert.ok(unused);
+  const fixed = applyTextEdits(src, unused.fixes[0].edits);
+  assert.ok(!fixed.includes('lv_unused'));
+  assert.ok(fixed.includes('  lv_code NVARCHAR(10);\n  lv_never_set INTEGER;'));
+
+  // Negative: a variable declared there and read in the body is neither unused nor unassigned.
+  const used = 'CREATE PROCEDURE p (OUT o INT) AS\n  lv_a INT := 1;\nBEGIN\n  o := :lv_a;\nEND;';
+  assert.deepEqual(
+    analyzeDocument({ text: used, languageId: 'hanasql' }).filter((d) => d.ruleId === 'HANA-LINT-005' || d.ruleId === 'HANA-LINT-004'),
+    []
+  );
+});
+
+const paramFindings = (text: string, languageId = 'hanasql'): string[] =>
+  analyzeDocument({ text, languageId })
+    .filter((d) => d.ruleId === 'HANA-LINT-006' || d.ruleId === 'HANA-LINT-007')
+    .map((d) => `${d.ruleId} ${text.slice(d.start, d.end)}`);
+
+test('HANA-LINT-006 / 007: unused and never-assigned routine parameters', () => {
+  const src = `CREATE PROCEDURE p_stock (
+  IN iv_site NVARCHAR(4),
+  IN iv_spare INT,
+  INOUT cv_untouched INT,
+  INOUT cv_passed INT,
+  OUT ov_qty INT,
+  OUT ov_echo INT,
+  OUT "ovMissing" INT,
+  OUT ot_rows TABLE (id INT)
+) LANGUAGE SQLSCRIPT SQL SECURITY INVOKER READS SQL DATA AS
+BEGIN
+  SELECT SUM(qty) INTO ov_qty FROM stock WHERE site = :iv_site;
+  IF :ov_echo > 0 THEN ov_qty = 0; END IF;
+  ot_rows = SELECT id FROM stock;
+  cv_passed = :cv_passed;
+END;`;
+  const diags = analyzeDocument({ text: src, languageId: 'hdbprocedure' });
+  assert.deepEqual(paramFindings(src, 'hdbprocedure'), [
+    'HANA-LINT-006 iv_spare',
+    'HANA-LINT-006 cv_untouched',
+    'HANA-LINT-007 ov_echo',
+    'HANA-LINT-007 "ovMissing"',
+  ]);
+  const unused = diags.find((d) => d.ruleId === 'HANA-LINT-006');
+  assert.ok(unused);
+  assert.equal(unused.severity, 'hint');
+  assert.deepEqual(unused.tags, ['unnecessary']);
+  assert.equal(unused.sapCode, 'SAP.UNNECESSARY_VARIABLE.CONSISTENCY');
+  assert.deepEqual(unused.fixes, [], 'removing a parameter would break callers');
+  const unassigned = diags.find((d) => d.ruleId === 'HANA-LINT-007');
+  assert.ok(unassigned);
+  assert.equal(unassigned.severity, 'warning');
+  assert.equal(unassigned.message, "Output parameter 'ov_echo' is never assigned. Assign it in the body, or remove it from the signature.");
+
+  // Functions (parameters without a mode) and quoted names.
+  const fn = `CREATE FUNCTION f_rate (iv_base DECIMAL(10, 2), "ivFactor" INT, iv_extra INT)
+RETURNS rv DECIMAL(10, 2) AS
+BEGIN
+  rv = :iv_base * :"ivFactor";
+END;`;
+  assert.deepEqual(paramFindings(fn, 'hdbfunction'), ['HANA-LINT-006 iv_extra']);
+
+  // A `.hdblibrary` member is checked like a routine.
+  const lib = `LIBRARY lib_calc LANGUAGE SQLSCRIPT AS
+BEGIN
+  PUBLIC PROCEDURE p_double (IN iv_n INT, IN iv_ignored INT, OUT ov_n INT) AS
+  BEGIN
+    ov_n = :iv_n * 2;
+  END;
+  PRIVATE FUNCTION f_one (iv_any INT) RETURNS rv INT AS
+  BEGIN
+    rv = 1;
+  END;
+END;`;
+  assert.deepEqual(paramFindings(lib, 'hdblibrary'), ['HANA-LINT-006 iv_ignored', 'HANA-LINT-006 iv_any']);
+});
+
+test('HANA-LINT-006 / 007: writes, exemptions and routines without a SQLScript body', () => {
+  // Table outputs written through `:<t>` methods, DML on `:<t>`, nested CALL arguments; scalar outputs via CALL.
+  const writes = `CREATE PROCEDURE p_fill (
+  OUT ot_a TABLE (n INT), OUT ot_b TABLE (n INT), OUT ot_c TABLE (n INT),
+  OUT ot_d TABLE (n INT), OUT ot_e TABLE (n INT), OUT ot_f TABLE (n INT),
+  OUT ot_g TABLE (n INT), OUT ov_h INT, OUT ot_i TABLE (n INT) DEFAULT EMPTY
+) AS
+BEGIN
+  :ot_a.INSERT((1));
+  :ot_b.(n).UPDATE((2), 1);
+  INSERT INTO :ot_c VALUES (3);
+  UPDATE :ot_d SET n = 4;
+  DELETE FROM :ot_e WHERE n = 5;
+  CALL p_source(:ot_f, iv_limit => 10);
+  CALL p_source(et_out => :ot_g);
+  CALL p_count(ov_h);
+END;`;
+  assert.deepEqual(paramFindings(writes), []);
+
+  // A name in a dynamic SQL string, a CASE expression before the use (the scope ends at the body's END).
+  const scoped = `CREATE PROCEDURE p_case (IN iv_mode INT, IN iv_tab NVARCHAR(30), OUT ov_label NVARCHAR(10)) AS
+BEGIN
+  lt = SELECT CASE WHEN id > 0 THEN 'A' ELSE 'B' END AS k FROM items;
+  CASE :iv_mode WHEN 1 THEN ov_label = 'one'; ELSE ov_label = 'other'; END CASE;
+  EXEC 'SELECT COUNT(*) FROM ' || 'iv_tab';
+END;`;
+  assert.deepEqual(paramFindings(scoped), []);
+
+  // Not checked: HEADER ONLY, AS BUILTIN, another language, placeholder bodies, DO block parameters.
+  for (const skipped of [
+    'CREATE PROCEDURE p_decl (IN iv_a INT, OUT ov_b INT) AS HEADER ONLY;',
+    'CREATE PROCEDURE p_sys (IN iv_a NCLOB, OUT ov_b NCLOB) AS BUILTIN;',
+    'CREATE PROCEDURE p_r (IN iv_df "T_IN", OUT ov_df "T_OUT") LANGUAGE RLANG AS\nBEGIN\n  x <- 1\nEND;',
+    'CREATE PROCEDURE p_doc (IN iv_a INT, OUT ov_b INT) AS\nBEGIN\n  ...\nEND;',
+    'DO (IN iv_a INT => 1, OUT ov_b INT => ?)\nBEGIN\n  SELECT 1 AS x FROM DUMMY;\nEND;',
+  ]) {
+    assert.deepEqual(paramFindings(skipped), [], skipped);
+  }
+});
+
+test('HANA-LINT-006 / 007: suppression on the parameter line, and LINT-004 keeps scalar CALL reads', () => {
+  const src = `CREATE PROCEDURE p_iface (
+  @AnalyzerSuppress('SAP.UNNECESSARY_VARIABLE.CONSISTENCY') IN iv_reserved INT,
+  -- hanasql-analyze-disable HANA-LINT-007
+  OUT ov_later INT,
+  IN iv_flag INT
+) AS
+BEGIN
+  SELECT 1 AS x FROM DUMMY;
+END;`;
+  assert.deepEqual(paramFindings(src), ['HANA-LINT-006 iv_flag']);
+
+  // `CALL p(:lv_x)` passes a scalar value: it is a read, so LINT-004 still reports the variable.
+  const read = 'CREATE PROCEDURE p (OUT ov INT) AS\nBEGIN\n  DECLARE lv_x INT;\n  CALL p_use(:lv_x);\n  ov = 1;\nEND;';
+  const lint004 = analyzeDocument({ text: read, languageId: 'hanasql' }).filter((d) => d.ruleId === 'HANA-LINT-004');
+  assert.deepEqual(lint004.map((d) => read.slice(d.start, d.end)), ['lv_x']);
+});
+
+test('HANA-LINT-005: the routine scope runs past a CASE expression to the END of the body', () => {
+  const src = `CREATE PROCEDURE p_grade (OUT ov_hits INT) AS
+BEGIN
+  DECLARE lv_hits INT = 0;
+  lt = SELECT CASE WHEN score > 50 THEN 'pass' ELSE 'fail' END AS grade FROM results;
+  lv_hits = RECORD_COUNT(:lt);
+  ov_hits = :lv_hits;
+END;`;
+  const diags = analyzeDocument({ text: src, languageId: 'hanasql' });
+  assert.deepEqual(diags.filter((d) => /HANA-LINT-00[4-7]/.test(d.ruleId)).map((d) => d.ruleId), []);
+});
+
+// ---------------------------------------------------------------------------
+// HANA-LINT-008: variable read without ':' (performance-rules.md)
+// ---------------------------------------------------------------------------
+
+type ColonMode = 'off' | 'sql' | 'all';
+
+function colonFindings(body: string, mode?: ColonMode, params = 'IN iv_id INT, OUT ot_res TABLE (id INT)'): Array<{ name: string; severity: string; line: string; preferred: boolean }> {
+  const text = `CREATE PROCEDURE demo.p_colon (${params}) AS\nBEGIN\n${body}\nEND;`;
+  return analyzeDocument({ text, languageId: 'hdbprocedure', options: mode ? { variableColon: mode } : {} })
+    .filter((d) => d.ruleId === 'HANA-LINT-008')
+    .map((d) => ({
+      name: text.slice(d.start, d.end),
+      severity: d.severity,
+      line: text.slice(text.lastIndexOf('\n', d.start) + 1, text.indexOf('\n', d.start) === -1 ? undefined : text.indexOf('\n', d.start)).trim(),
+      preferred: d.fixes[0]?.isPreferred === true,
+    }));
+}
+
+test('HANA-LINT-008: bare names inside SQL statements (sql mode, the default)', () => {
+  const found = colonFindings([
+    '  DECLARE lv_min INT = 10;',
+    '  DECLARE "Lv Max" INT = 99;',
+    '  ot_res = SELECT id FROM orders WHERE id > lv_min AND id < "Lv Max";',
+    '  ot_res = SELECT lv_min AS id FROM DUMMY;',
+    '  UPDATE orders SET qty = iv_id WHERE id = :iv_id + 1;',
+  ].join('\n'));
+  assert.deepEqual(found.map((f) => [f.name, f.severity, f.preferred]), [
+    ['lv_min', 'information', false],
+    ['"Lv Max"', 'information', false],
+    ['lv_min', 'information', false],
+  ]);
+  // Negative: the SET target is a column, and `iv_id` is also read as ':iv_id' in that UPDATE, so it is the column.
+  assert.ok(!found.some((f) => f.line.startsWith('UPDATE')));
+});
+
+test('HANA-LINT-008: the QuickFix adds ":" and writes ":\\"Name\\"" for a quoted name', () => {
+  const text = 'CREATE PROCEDURE p () AS\nBEGIN\n  DECLARE "Lv Max" INT = 1;\n  SELECT 1 FROM DUMMY WHERE 2 > "Lv Max";\nEND;';
+  const d = analyzeDocument({ text, languageId: 'hdbprocedure' }).find((x) => x.ruleId === 'HANA-LINT-008');
+  assert.ok(d);
+  assert.equal(d.fixes[0].title, "Add ':' prefix");
+  const fixed = applyTextEdits(text, d.fixes[0].edits);
+  assert.match(fixed, /WHERE 2 > :"Lv Max";/);
+  // The fixed text no longer reports the rule and has no syntax finding the original did not have.
+  const syntaxOf = (t: string): string[] =>
+    analyzeDocument({ text: t, languageId: 'hdbprocedure' }).filter((x) => x.category === 'syntax').map((x) => x.ruleId);
+  const after = analyzeDocument({ text: fixed, languageId: 'hdbprocedure' });
+  assert.ok(!after.some((x) => x.ruleId === 'HANA-LINT-008'));
+  assert.deepEqual(syntaxOf(fixed), syntaxOf(text));
+});
+
+test('HANA-LINT-008: writes, aliases, qualified names and labels are never reported', () => {
+  const found = colonFindings([
+    '  DECLARE lv_n INT;',
+    '  DECLARE la INT ARRAY;',
+    '  DECLARE lr ROW (c INT);',
+    '  DECLARE CURSOR c_o FOR SELECT id FROM orders;',
+    '  lv_n = 1;',
+    '  la[2] = 3;',
+    '  lr.c = 4;',
+    '  SELECT COUNT(*) INTO lv_n FROM orders;',
+    "  EXEC 'SELECT 1 FROM DUMMY' INTO lv_n;",
+    '  FETCH c_o INTO lv_n;',
+    '  FOR i IN 1 .. 3 DO BREAK; END FOR;',
+    '  ot_res = SELECT o.lv_n AS id FROM orders AS o;',
+    '  ot_res = SELECT id lv_n FROM orders o;',
+    '  CALL demo.p_other(lv_n => 1);',
+    '  CREATE LOCAL TEMPORARY TABLE #t (lv_n INT);',
+    '  INSERT INTO #t (lv_n) VALUES (1);',
+    '  ot_res = SELECT id FROM orders ORDER BY lv_n;',
+  ].join('\n'));
+  assert.deepEqual(found, []);
+});
+
+test('HANA-LINT-008: SELECT INTO the same name and table positions that fill the variable', () => {
+  const found = colonFindings([
+    '  DECLARE name NVARCHAR(10);',
+    '  DECLARE lt TABLE (id INT);',
+    '  SELECT name INTO name FROM customers;',
+    '  lt = SELECT * FROM lt;',
+    '  ot_res = SELECT * FROM lt;',
+    '  ot_res = SELECT * FROM :lt;',
+    '  INSERT INTO lt VALUES (1);',
+  ].join('\n'));
+  assert.deepEqual(found.map((f) => [f.line, f.severity]), [
+    ['ot_res = SELECT * FROM lt;', 'warning'],
+    ['INSERT INTO lt VALUES (1);', 'warning'],
+  ]);
+  assert.ok(found.every((f) => !f.preferred));
+  // Negative: a scalar variable named like a table is not a table variable.
+  assert.deepEqual(colonFindings('  DECLARE orders INT = 1;\n  ot_res = SELECT id FROM orders;'), []);
+});
+
+test('HANA-LINT-008: CALL IN arguments of a routine in the same file, and EXEC ... USING', () => {
+  const text = [
+    'CREATE PROCEDURE demo.p_sum (IN iv_a INT, OUT ov_sum INT) AS BEGIN ov_sum = :iv_a; END;',
+    'CREATE PROCEDURE demo.p_main () AS',
+    'BEGIN',
+    '  DECLARE lv_a INT = 1;',
+    '  DECLARE lv_s INT;',
+    '  CALL demo.p_sum(lv_a, lv_s);',
+    '  CALL demo.p_sum(ov_sum => lv_s, iv_a => lv_a);',
+    '  CALL elsewhere.p_x(lv_a, lv_s);',
+    "  EXEC 'SELECT :lv_a FROM DUMMY' USING lv_a;",
+    'END;',
+  ].join('\n');
+  const found = analyzeDocument({ text, languageId: 'sql' }).filter((d) => d.ruleId === 'HANA-LINT-008');
+  const line = (d: { start: number }): number => text.slice(0, d.start).split('\n').length;
+  assert.deepEqual(found.map((d) => [line(d), text.slice(d.start, d.end), d.fixes[0].isPreferred]), [
+    [6, 'lv_a', true],
+    [7, 'lv_a', true],
+    [9, 'lv_a', true],
+  ]);
+  // Negative: outputs (lv_s) and a callee outside the file (line 8) are not reported.
+  assert.ok(found.every((d) => /IN parameter|USING/.test(d.message)));
+});
+
+test('HANA-LINT-008: imperative reads only in all mode; off reports nothing', () => {
+  const body = [
+    '  DECLARE lv_i INT = 0;',
+    '  DECLARE la INT ARRAY;',
+    '  WHILE lv_i < 3 DO',
+    '    lv_i = lv_i + 1;',
+    '    la[lv_i] = lv_i;',
+    '  END WHILE;',
+    '  IF :lv_i > 2 THEN RETURN; END IF;',
+    '  ot_res = SELECT id FROM orders WHERE id = lv_i;',
+  ].join('\n');
+  assert.deepEqual(colonFindings(body).map((f) => f.name), ['lv_i'], 'sql mode: only the SQL statement');
+  const all = colonFindings(body, 'all');
+  assert.deepEqual(all.map((f) => [f.line, f.severity]), [
+    ['WHILE lv_i < 3 DO', 'hint'],
+    ['lv_i = lv_i + 1;', 'hint'],
+    ['la[lv_i] = lv_i;', 'hint'],
+    ['la[lv_i] = lv_i;', 'hint'],
+    ['ot_res = SELECT id FROM orders WHERE id = lv_i;', 'information'],
+  ]);
+  assert.ok(all.filter((f) => f.severity === 'hint').every((f) => f.preferred));
+  assert.deepEqual(colonFindings(body, 'off'), []);
+  // The extension pragma silences the rule: above a statement, or for the whole file.
+  const stmt = colonFindings(`  -- hanasql-analyze-disable HANA-LINT-008\n  SELECT 1 FROM DUMMY WHERE 1 = iv_id;`);
+  assert.deepEqual(stmt, []);
+  const whole = `-- hanasql-analyze-disable-file HANA-LINT-008\nCREATE PROCEDURE p (IN iv_id INT) AS\nBEGIN\n${body.replace(/ot_res = /, '')}\nEND;`;
+  assert.ok(!analyzeDocument({ text: whole, languageId: 'hdbprocedure', options: { variableColon: 'all' } }).some((d) => d.ruleId === 'HANA-LINT-008'));
+  // The performance switch turns it off with the other lint rules.
+  const text = `CREATE PROCEDURE p (IN iv INT) AS\nBEGIN\n  SELECT 1 FROM DUMMY WHERE 1 = iv;\nEND;`;
+  assert.ok(!analyzeDocument({ text, languageId: 'hdbprocedure', options: { performance: false } }).some((d) => d.ruleId === 'HANA-LINT-008'));
+});
+
+// One procedure and one scalar function that together fire every rule carrying an SAP Code Analyzer ID.
+const SAP_ID_PROC = `PROCEDURE p_all (IN iv_tab NVARCHAR(30), IN iv_spare INT)
+  LANGUAGE SQLSCRIPT SQL SECURITY INVOKER AS
+BEGIN
+  DECLARE lv_unused INT;
+  DECLARE lv_never INT;
+  DECLARE lv_n INT;
+  DECLARE lv_i INT;
+  EXEC 'DELETE FROM t WHERE c = ''' || :iv_tab || '''';
+  EXECUTE IMMEDIATE :iv_tab;
+  EXECUTE IMMEDIATE 'COMMIT';
+  EXECUTE IMMEDIATE 'SELECT 1 FROM DUMMY';
+  lv_n = ::ROWCOUNT;
+  SELECT 1 INTO lv_n FROM DUMMY;
+  lv_n = ::ROWCOUNT;
+  SELECT a FROM t WITH HINT(NO_INLINE);
+  CREATE COLUMN TABLE t2 (a INT);
+  FOR lv_i IN 1..3 DO
+    INSERT INTO t VALUES (:lv_never);
+  END FOR;
+  lt = CE_COLUMN_TABLE("USERS", ["ID"]);
+  SELECT id FROM :lt;
+END`;
+const SAP_ID_FN = `FUNCTION f_s (iv INT) RETURNS rv INT AS
+BEGIN
+  SELECT COUNT(*) INTO rv FROM t WHERE c = :iv;
+END`;
+
+/** Rule name -> category, from the SAP rule table in performance-rules.md §5. */
+function specSapCategories(): Map<string, string> {
+  const spec = fs.readFileSync(path.join(REPO_ROOT, 'docs/specs/diagnostics/performance-rules.md'), 'utf8');
+  const section = spec.slice(spec.indexOf('## 5. Official SAP SQLScript Code Analyzer Reference Mapping'));
+  const categories = new Map<string, string>();
+  for (const m of section.matchAll(/^\| `([A-Z_]+)` \| `([A-Z]+)` \|/gm)) categories.set(m[1], m[2]);
+  return categories;
+}
+
+test('SAP Code Analyzer IDs: messages leave the ID to the diagnostic code, and each ID ends in its SAP category', () => {
+  const diags = [
+    ...analyzeDocument({ text: SAP_ID_PROC, languageId: 'hdbprocedure' }),
+    ...analyzeDocument({ text: SAP_ID_FN, languageId: 'hdbfunction' }),
+  ];
+  const withSap = diags.filter((d) => d.sapCode);
+  assert.deepEqual([...new Set(withSap.map((d) => d.sapCode))].sort(), [
+    'SAP.COMMIT_OR_ROLLBACK_IN_DYNAMIC_SQL.STYLE',
+    'SAP.DML_STATEMENTS_IN_LOOPS.PERFORMANCE',
+    'SAP.ROW_COUNT_AFTER_DYNAMIC_SQL.BEHAVIOR',
+    'SAP.ROW_COUNT_AFTER_SELECT.BEHAVIOR',
+    'SAP.UNCHECKED_SQL_INJECTION_SAFETY.SECURITY',
+    'SAP.UNNECESSARY_VARIABLE.CONSISTENCY',
+    'SAP.USE_OF_CE_FUNCTIONS.PERFORMANCE',
+    'SAP.USE_OF_DDL_STATEMENT.INFORMATION',
+    'SAP.USE_OF_DYNAMIC_SQL.PERFORMANCE',
+    'SAP.USE_OF_SELECT_IN_SCALAR_UDF.PERFORMANCE',
+    'SAP.USE_OF_UNASSIGNED_SCALAR_VARIABLE.CONSISTENCY',
+    'SAP.USE_OF_WITH_HINT_CLAUSE.INFORMATION',
+  ]);
+
+  const categories = specSapCategories();
+  for (const d of withSap) {
+    const [, rule, category] = /^SAP\.([A-Z_]+)\.([A-Z]+)$/.exec(d.sapCode ?? '') ?? [];
+    assert.equal(category, categories.get(rule), `${d.ruleId} reports ${d.sapCode}; the spec's SAP table lists ${rule} as ${categories.get(rule)}`);
+  }
+  // VS Code prints the code "<rule> (<SAP ID>)" after the message, so the message must not repeat it.
+  for (const d of diags) assert.doesNotMatch(d.message, /SAP\.[A-Z_]/, `${d.ruleId}: ${d.message}`);
+
+  // ::ROWCOUNT names only the case that fired.
+  const rowcount = diags.filter((d) => d.ruleId === 'HANA-LINT-002' && d.sapCode).map((d) => [d.sapCode, d.message]);
+  assert.deepEqual(rowcount, [
+    ['SAP.ROW_COUNT_AFTER_DYNAMIC_SQL.BEHAVIOR', 'Use of ::ROWCOUNT after dynamic SQL may yield unreliable counts.'],
+    ['SAP.ROW_COUNT_AFTER_SELECT.BEHAVIOR', 'Use of ::ROWCOUNT after SELECT may yield unreliable counts.'],
+  ]);
+});
+
+test('SAP Code Analyzer IDs: a pragma naming an earlier category still suppresses the rule', () => {
+  const src = (pragma: string): string => `PROCEDURE p (IN iv_sql NVARCHAR(100)) LANGUAGE SQLSCRIPT SQL SECURITY INVOKER AS
+BEGIN
+  DECLARE lv INT;
+${pragma}
+  EXECUTE IMMEDIATE 'SELECT 1 FROM DUMMY';
+  SELECT 1 INTO lv FROM DUMMY;
+  lv = ::ROWCOUNT;
+END`;
+  const dynamic = (pragma: string) =>
+    analyzeDocument({ text: src(pragma), languageId: 'hdbprocedure' }).filter((d) => d.sapCode === 'SAP.USE_OF_DYNAMIC_SQL.PERFORMANCE');
+  assert.equal(dynamic('').length, 1);
+  assert.equal(dynamic("  -- @AnalyzerSuppress('SAP.USE_OF_DYNAMIC_SQL.PERFORMANCE')").length, 0);
+  assert.equal(dynamic("  -- @AnalyzerSuppress('SAP.USE_OF_DYNAMIC_SQL.SECURITY')").length, 0);
+  assert.equal(dynamic("  -- @AnalyzerSuppress('SAP.ROW_COUNT_AFTER_SELECT.BEHAVIOR')").length, 1, 'another rule stays reported');
+});

@@ -1,0 +1,17 @@
+PROCEDURE "app.sales::shipment_queue" (
+  IN iv_depot NVARCHAR(10),
+  OUT et_queue TABLE (shipment_id INTEGER, due_on DATE),
+  OUT ev_next INTEGER
+)
+  LANGUAGE SQLSCRIPT
+  SQL SECURITY INVOKER
+  READS SQL DATA AS
+BEGIN
+  -- HANA-PERF-020: only later queries read lt_due, so its sort is merged away
+  lt_due = SELECT shipment_id, due_on FROM shipments WHERE depot = :iv_depot ORDER BY due_on;
+  et_queue = SELECT shipment_id, due_on FROM :lt_due WHERE due_on IS NOT NULL;
+
+  -- HANA-LINT-009: TOP picks a row in an order that is not kept
+  lt_late = SELECT shipment_id, due_on FROM shipments WHERE depot = :iv_depot ORDER BY due_on DESC;
+  SELECT TOP 1 shipment_id INTO ev_next DEFAULT NULL FROM :lt_late;
+END;

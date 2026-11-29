@@ -1,0 +1,278 @@
+# SAP HANA Specification Rules (`SPEC_RULES.md`)
+
+Rules for the compiler-grade, machine-actionable specifications in `docs/specs/` of the `vscode-sap-hana-dev-tools` extension. The specs and catalogs state facts from SAP's public SAP HANA guides (names, syntax, keys, types, values) and cite the guide they come from.
+
+## 1. Global Rules
+
+1. **Zero Prose Fluff:** Do not write high-level marketing summaries or conceptual introductions. Emit only EBNF/BNF grammars, lexical token tables, keyword lists, JSON/XML schemas, API signatures, and AST transformation rules.
+2. **Protect BNF & Code Blocks:** Always wrap BNF/EBNF syntax definitions inside ` ```ebnf ` or ` ```text ` code fences so `<non_terminal>` angle brackets and `|` pipes are never stripped as HTML.
+3. **Target Platform Tagging:** Explicitly tag every syntax rule, keyword, or artifact property with its supported platform:
+   - `[XSC]` — SAP HANA XS Classic (HANA 1.0 / 2.0 `_SYS_REPO`)
+   - `[XSA]` — SAP HANA XS Advanced (HANA 2.0 On-Premise)
+   - `[HDI]` — SAP HANA Deployment Infrastructure (XSA & HANA Cloud)
+   - `[CLOUD]` — SAP HANA Cloud specific (e.g., `REAL_VECTOR`, `HALF_VECTOR`, Data Lake Relational Engine)
+4. **Source Citations:** At the top of every section, a blockquote names the guide and the topic the rules come from, with the section of the topic or the pages of a PDF when the rule comes from one part of it:
+
+   `> Source: <guide title>, "<topic title>" § <section>`
+   `> Source: <guide title>, pp. X–Y`
+   `> Source: <guide title>, "<topic title>", figure` (a rule read from a diagram, rule 6)
+
+   Use the guide and topic titles as SAP prints them (`SAP HANA SQL Reference Guide for SAP HANA Platform, "CREATE TABLE Statement (Data Definition)" § Syntax`). A rule taken from several topics of one guide lists each title (`"A", "B"` or `"A" … "B"` for a range in table-of-contents order). Catalog `source` fields use the same form. Never cite file names, folder names or local paths.
+
+   A source outside the SAP HANA guides (rule 8) is cited with its version:
+
+   `> Source: <package>@<version> (npm): <file> § <section>`
+   `> Source: <URL> (<product> <release>): § <section> (Page X)`
+5. **Incremental Merging:** Never overwrite existing rules in a `docs/specs/` file when adding facts from another guide. Merge new keywords, edge cases, or version differences into the existing specification.
+6. **Diagrams:** When a guide explains a rule with a diagram (PlanViz `Before` / `After` query plans, execution engine stacks, Calculation View node mappings, architecture flows), state its rules, transformations, or AST constraints as prose, tables, or code fences. Never copy or embed SAP images.
+7. **Complete Syntax Lines:** SAP Dynamic Custom PDFs clip wide code lines at the right edge of the code box, and the cut text is not in the PDF at all. Take a syntax rule or code example from the first of these that has it:
+   1. the guide's topic on the SAP Help Portal (HTML), which prints every line whole;
+   2. the guide's prebuilt PDF, which wraps long lines instead of cutting them;
+   3. a Custom PDF, checked against the Help Portal topic wherever a line looks cut mid-token.
+
+   Cite the release of the guide that was read when a rule depends on it (`2.0 SPS 08`, `QRC 3/2026`).
+8. **External Sources:** The SAP HANA guides are the default source. Look outside them, without asking first, only when the guides:
+   - never mention the suffix, key, value or statement in question;
+   - mention it but print no syntax, schema or example;
+   - contradict themselves (`.hdbconfig` next to `.hdiconfig` for the same file);
+   - or when an issue asks for a check outside the guides.
+
+   Do not use outside sources to add detail where the guides already give a clear answer.
+
+   **Sources, strongest first:**
+
+   | Tier | Source | Pinned by |
+   | :--- | :--- | :--- |
+   | 1 | Source code and documentation shipped in an SAP tool (`@sap/hdi-deploy`, `@sap/cds-compiler`, ...) | `<package>@<version>` and the file path |
+   | 2 | SAP Help Portal topics and SAP PDF guides | URL and product release (`SAP HANA Platform 2.0 SPS 02`) |
+   | 3 | Repositories of the `SAP`, `SAP-samples`, `SAP-archive` and `sap-tutorials` GitHub organizations | repository, path and commit or branch |
+   | 4 | SAP Community posts, third-party blogs and books | URL. Supporting evidence only: never the only source of a spec rule |
+
+   When sources disagree, the behaviour of the shipped tool (tier 1) wins over documentation, and the newer release wins over the older one. Record the conflict in the spec next to the rule that depends on it; do not resolve it silently.
+
+   **Manifest:** every outside source cited in `docs/specs/` or a catalog gets a row in `EXTERNAL_SOURCES.md` §1, in the same PR as the citation. The row gives the source pinned as in the table above, the product release, the tier, a license note, and what the source was used for. Sources that were only searched for a negative result go into §2 of the manifest. The manifest makes a lookup reproducible. It does not relax the Safety rules below. `test/external-sources.test.ts` fails when a cited URL, package or repository has no row.
+
+   **Negative results are findings.** When nothing is found, write what was searched (sources, queries, versions) in the spec row that depends on it (for example the Reason column of `artifacts/artifact-registry.md` §3). Leave the item unregistered or blocked; never guess a format.
+
+   - **Read every hit.** Before you record a name as undocumented, read every place the guides mention it and classify each as one of:
+     - _definition_: a topic, syntax line or schema for the name;
+     - _example_: the name used in a code example;
+     - _mention_: the name in a list or in prose, with no syntax;
+     - _other product_: text taken from another product (Data Lake, SQL Anywhere, ...).
+
+     Record the classification with the negative result. A hit dismissed without reading it does not count as searched: an unread row of the Modeling Guides' _Using SQL Functions_ table once made the catalog call `TO_CHAR` / `TO_NCHAR` undocumented.
+   - **Incomplete lists are not evidence.** A name missing from a list that also misses documented names, such as a generated keyword list, proves nothing. Measure the list's coverage of documented names first and record it, as `diagnostics/sql-intellisense.md` §6.1 does for the `@sap/cds-compiler` keyword list.
+
+   **Safety:**
+   - Search queries never contain project, user or customer details.
+   - Downloaded packages and files go into a fresh scratch folder outside the repository. They are read, never installed or run (`npm pack`, not `npm install`).
+   - Nothing from an outside source is committed. Specs keep only the rule and its citation (rule 4).
+9. **Own Wording:** SAP documentation may be read, not republished. Take the facts and write the text yourself:
+   - **Facts stay:** names, signatures and syntax productions, parameter names and types, optionality, return types, platforms, categories, kinds, keyword roles, column lists, short functional definitions, and the `source` / `> Source:` citations.
+   - **Text is ours:** every `description`, `returnDescription`, `deprecated`, `comment` and `note` in `docs/specs/catalogs/*.json`, every spec sentence, and every sample or fixture. The catalog texts ship in the extension (hover, completion, signature help, `resources/xsjs.d.ts`). Write a clear, factual statement in your own words; readability comes first. Leave a parameter or return text empty when the name and signature already say enough.
+   - **Samples, fixtures and spec examples** are our own examples that show the same format features, never SAP's example with the values changed. A conformance fixture (`test/fixtures/conformance/*.sql`) is the smallest statement that reproduces the case, not the guide's example block. A single syntax line from the guide is a fact and may stay.
+   - **Quotes:** do not quote SAP sentences in specs, even with a citation. State the fact and cite the topic (rule 4).
+   - **Check:** before a release, maintainers compare catalogs, specs, samples, fixtures and the built VSIX with the SAP guides for word-for-word copies (sentences in prose, runs of values in code). Facts are not checked: ```` ```ebnf ```` / ```` ```bnf ```` fences, `> Source:` lines, and a spec fence or line right after `<!-- wording: facts -->`, which marks a keyword, type or plugin listing. Use the marker only for such listings, never for examples.
+   - **New catalog entries** hold facts only until someone writes their text: `test/sql-function-docs.test.ts` fails while a function has no description.
+
+---
+
+## 2. Folder-Specific Schema Contracts
+
+### A. `docs/specs/grammars/<language>.md` (For Highlighters & Formatters)
+
+Every grammar specification MUST contain these exact sections:
+
+1. **File Extensions & Scope Name:** List all associated file extensions (e.g., `.xsodata`, `.hdbtextrule`) and the target TextMate `scopeName`.
+2. **Lexical Tokens & Comments:** Line comments, block comments, string literals, escape sequences, numeric literals, and identifier quoting rules (`"..."` vs unquoted).
+3. **Keywords by TextMate Scope:**
+   - `keyword.control.<lang>` (clauses, control flow, directives)
+   - `storage.type.<lang>` (data types, artifact declarations)
+   - `storage.modifier.<lang>` (modifiers like `NULL`, `NOT NULL`, `PRIMARY KEY`, `INVOKER`, `DEFINER`)
+   - `constant.language.<lang>` (booleans, system constants, pragmas)
+   - `support.function.<lang>` (built-in functions, `CE_*`, `SQLSCRIPT_*`)
+4. **Embedded Language Injections:** Exact start/end delimiters where another language is embedded (e.g., SQL expressions inside classic `.hdbview` `query = "..."`, or SQL inside `.hdbtable` / `.xsodata`).
+5. **Complete EBNF / BNF Productions:** Every production rule from the reference guide.
+6. **Canonical Formatting Rules (Phase 2):**
+   - Block openers/closers that trigger indentation (`+1` / `-1` indent).
+   - Mandatory line-break tokens and list-separator alignment rules.
+   - Statement termination & semicolon safety rules (e.g., HDI headerless files vs `CREATE PROCEDURE` blocks).
+
+### B. `docs/specs/artifacts/<artifact-family>.md` (For Design-Time Artifacts)
+
+Every artifact specification MUST contain:
+
+1. **Metadata Table:** File extension(s), Runtime (`XSC` | `XSA` | `HDI`), `.hdiconfig` plugin name, and minimum HANA version.
+2. **Structural Format:** Key-Value AST (Classic `.hdbtable`, `.hdbview`, `.hdbschema`, `.hdbti`), DDL-style (HDI `.hdbtable`, `.hdbrole`), JSON (`.xsaccess`, `.hdbgrants`, `.hdbrole`), YAML (`mta.yaml`), or XML/XSD (`.calculationview`, `.hdbcalculationview`).
+3. **Property & Key Schema:** Exhaustive table of all valid keys/properties, their types (`String`, `Boolean`, `Enum`, `Array`, `Object`), default values, and validation constraints.
+4. **Valid & Invalid Examples:** Minimal, edge-case, and complex valid examples modeled on SAP docs and written as our own (§1 rule 9).
+
+### C. `docs/specs/catalogs/<catalog>.json` (Machine-Readable JSON)
+
+Catalogs MUST be valid, minifiable JSON arrays/objects so build scripts in `scripts/` can generate TextMate regexes, hover docs, and `.d.ts` files:
+
+- `sql-keywords.json` + `builtin-functions.json`: the **SQL word catalog** (schema below). The single source of every SQL / SQLScript word list.
+- `system-views.json`: views, tables and procedures of system schemas, facts only (schema §C.3; `_SYS_STATISTICS` now, more schemas with the Phase 4 live catalog).
+- `afl-procedures.json`: PAL, APL and BFL procedures with their ordered parameters (schema §C.4).
+- `configuration-parameters.json`: public configuration parameters of the Configuration Parameter References (schema §C.2).
+- `xsjs-api.json`: Structured namespace tree (`$.db`, `$.hdb`, `$.net`, `$.session`, `$.security`, `$.util`, `$.jobs`, plus `sap.hana.xs.libs.dbutils.*`, `sap.hana.testtools.*`, and `jasmine.*` / XSUnit globals) with methods, parameter types, return types, and JSDoc descriptions for generating `resources/xsjs.d.ts`. An entry, member or method may carry `xsa: { "support": "none" | "partial", "note": "..." }`: its `@sap/xsjs` support in XS Advanced (`diagnostics/sql-intellisense.md` §2.6).
+
+#### C.1 SQL word catalog
+
+A word can mean different things in different places: `LEFT` starts a join, but `LEFT(` is a string function. `SOURCE` is a clause keyword inside `HIERARCHY(...)` and an ordinary column name elsewhere. The catalog therefore records **roles** per word, and every role says where it applies. Nothing else in the repository may keep its own list of SQL words.
+
+**`sql-keywords.json`**: every word that is not only a function name.
+
+```jsonc
+{
+  "roles": {
+    "<role-id>": {                       // kebab-case; registry order = hover precedence for lexical roles
+      "group": "lexical" | "context",    // lexical: what the word is; context: where a heuristic expects it
+      "const": "UPPER_SNAKE",            // generated constant name (required with emit / order)
+      "emit": ["analyzer", "formatter"], // src/analyzer/keyword-sets.ts, src/formatter/keywords.ts
+      "scope": "keyword.other.dml.hanasql", // lexical only: TextMate scope = highlighting and hover class
+      "format": "keyword" | "type",      // lexical only: formatter word class (keywordCase / dataTypeCase)
+      "description": "...",              // required: what the role means
+      "context": "...",                  // where the role applies, e.g. "Only inside HIERARCHY*( ... )"
+      "source": "<guide>, \"<topic>\" § <heading>", // citation (§1 rule 4), or a spec section
+      "order": ["FROM", "INTO", ...]     // only for order-sensitive roles: exact member list, in display order
+    }
+  },
+  "artifactRoots": { "<languageId>": ["PROCEDURE", "CREATE"] }, // headerless HDI artifact roots [HDI]
+  "words": [
+    { "name": "LEFT", "roles": ["dml", "reserved", "join-starter", "expr-clause-terminator", ...],
+      "platforms": ["CLOUD"],            // omitted = [XSC] [XSA] [HDI] [CLOUD]
+      "source": "...", "note": "..." }   // optional per-word traceability
+  ]
+}
+```
+
+**`builtin-functions.json`**: every built-in function and SQLScript library member.
+
+```jsonc
+{
+  "categories": {
+    "<category-id>": { "scope": "support.function.string.hanasql", "description": "...", "source": "..." }
+    // a category without scope (sqlscript-library) is not highlighted as a global call
+  },
+  "functions": [
+    { "name": "LEFT", "library": "SYS", "category": "string",
+      "signatures": ["LEFT(<str>, <n>)"], "returnType": "NVARCHAR", "description": "...", "source": "..." }
+  ]
+}
+```
+
+Function-specific fields beyond these (`kind`, `receiverType`, `platforms`, `params`, `returnDescription`) and the hover / signature help rules built on them are specified in `docs/specs/diagnostics/sql-intellisense.md` §6. Function entries hold the facts of the guides; their texts are written by hand (§1 rule 9).
+
+**Lexical roles** (registry order): `control-flow`, `dml`, `ddl`, `word-operator`, `literal`, `system-value`, `type`, `pragma`, `annotation`, `system-variable`, `hint`, `sqlscript-keyword`, `reserved`, `alter-system-word`, `statement-noun`, `preposition` (`TO`, `AT`, `OF`: highlighted everywhere), `clause-word` (highlighted only by the context regions and phrases of `grammars/sql-sqlscript.md` §3.4), `keyword` (non-reserved, cased by the formatter everywhere), `quote-protected` (must keep its quotes under `identifierQuotes: "removeUnnecessary"`). Function roles are not repeated in `sql-keywords.json`: a function's category is its role.
+
+**Context roles** replace the hand-written word sets of the analyzers and the SQL formatter, one role per set (`expr-clause-terminator`, `join-starter`, `hierarchy-clause`, `column-clause-modifier`, ...). Their `context` and `source` fields name the rule (`HANA-SYN-0xx`) or production they serve. A context role without `emit` can still drive highlighting: the grammar scopes the words of `hierarchy-clause` and `hierarchy-option` as `clause-word` inside `HIERARCHY*( ... )` calls.
+
+**Generated from the catalog** (`npm run build:keywords`; never hand-edit):
+
+| Output | Content |
+| :--- | :--- |
+| `syntaxes/hanasql.tmLanguage.json` | Word alternations of every lexical role and function category with a `scope` (via `scripts/lib/hanasql-grammar.js`). Function categories match only before `(`. Phrases and punctuation stay in the grammar script. |
+| `src/formatter/keywords.ts` | `KEYWORDS` (roles with `format: "keyword"`), `TYPES`, `FUNCTIONS` (functions of scoped categories), `RESERVED`, `PROTECTED`, `SYSTEM_WORDS`, `STATEMENT_NOUNS`, and roles emitted to `formatter`. |
+| `src/analyzer/keyword-sets.ts` | Roles emitted to `analyzer`, `CE_FUNCTIONS` (category `calculation-engine`), `HDI_ROOT_TARGETS` (`artifactRoots`). |
+| `src/sql/sql-catalog.ts` | Hover / completion entries: words with a scoped role (kind and scope from the first scoped role), functions and library members. |
+
+**Validation** (build fails): role ids kebab-case with a description; every word role exists; no word listed twice; names match `^[A-Z_][A-Z0-9_]*$`; platforms from the four tags; every role has at least one word; an `order` lists exactly the role's words; two roles never emit the same constant into the same module; `artifactRoots` use catalog words; every function has a known category and at least one signature; `library:name` is unique.
+
+**Ordering**: generated sets are alphabetical. Grammar alternations put a word before any word it is a prefix of (`PROFILER` before `PROFILE`), so an alternation is correct even without a trailing `\b`.
+
+**Guard** (`test/keyword-catalog.test.ts`): `src/analyzer/*.ts` and `src/formatter/formatter.ts` must not declare a `new Set([...])` or named list of two or more catalog words, nor an inline list of six or more. Short inline lists are production alternatives (`expectAt(j, ['BEFORE', 'AFTER', 'INSTEAD'])`) and stay in code. The test keeps a small allowlist, with a reason for each entry, for ordered parser follow sets and `.hdbrole` privilege names. The same test fails when a generated file is stale.
+
+#### C.2 Configuration parameter catalog
+
+**`configuration-parameters.json`**: one entry per `(section, key, files)` of the two Configuration Parameter References. Facts only: no description field (§1 rule 9).
+
+```jsonc
+{
+  "description": "...", "sources": { "platform": "<guide>, \"<topic>\"", "cloud": "..." }, "spec": "...",
+  "parameters": [
+    { "files": ["<service>.ini", "global.ini"],   // INIFILE_NAMES; <service>.ini = the file of any service
+      "section": "session", "key": "idle_connection_timeout",
+      "platforms": ["XSC", "XSA", "HDI", "CLOUD"], // Platform reference -> XSC/XSA/HDI, Cloud reference -> CLOUD
+      "type": "BIGINT", "default": "...", "unit": "Minute",
+      "restrictions": "[[0,2147483647]]",          // VALUE_RESTRICTIONS as printed
+      "layers": ["HOST"],                          // LAYER_RESTRICTIONS; absent = any layer
+      "restart": false, "systemManaged": false,
+      "template": true,                            // only when section or key holds *
+      "cloud": { "default": "..." } }              // Cloud values that differ ("" / [] = none)
+  ]
+}
+```
+
+Generated: `src/sql/config-parameters.ts` (`npm run build:reference-catalogs`, `scripts/build-reference-catalogs.js`). **Validation** (build fails): known fields only; `files` are `*.ini` names; `section`, `key`, `type` present; platforms from the four tags; layers from `SYSTEM`, `HOST`, `DATABASE`; `template` set exactly when `*` occurs; `cloud` only with the `CLOUD` tag; no triple listed twice. Consumers and rules: `diagnostics/configuration-rules.md`.
+
+#### C.3 System view catalog
+
+**`system-views.json`**: one entry per object of a system schema. Facts only: no summary or column description (§1 rule 9).
+
+```jsonc
+{
+  "description": "...", "spec": "...",
+  "objects": [
+    { "schema": "_SYS_STATISTICS", "name": "HOST_CS_UNLOADS",
+      "kind": "view",                              // view | table | procedure
+      "platforms": ["XSC", "XSA", "HDI", "CLOUD"], // Platform reference -> XSC/XSA/HDI, Cloud reference -> CLOUD
+      "columns": [{ "name": "SNAPSHOT_ID", "type": "TIMESTAMP", "unit": "Datetime" }],  // none for a procedure
+      "cloudColumns": [],                          // only when the Cloud reference lists other columns
+      "source": "<guide>, \"<topic>\"", "cloudSource": "..." }
+  ]
+}
+```
+
+#### C.4 AFL procedure catalog
+
+**`afl-procedures.json`**: one entry per procedure name of the PAL, APL and BFL guides. Facts only.
+
+```jsonc
+{
+  "description": "...", "spec": "...",
+  "procedures": [
+    { "library": "PAL",                            // PAL | APL | BFL
+      "schema": "_SYS_AFL",                        // _SYS_AFL | SAP_PA_APL
+      "name": "PAL_KMEANS",                        // APL PROCEDURE technique: "sap.pa.apl.base::<FUNCTION>"
+      "platforms": ["XSC", "XSA", "HDI", "CLOUD"],
+      "signatures": [[{ "name": "DATA", "direction": "IN", "kind": "table" }]],  // absent: no parameter table
+      "source": "<guide>, \"<topic>\"" }
+  ]
+}
+```
+
+Both generate `src/sql/schema-objects.ts` (`npm run build:reference-catalogs`). **Validation** (build fails): known fields only; upper-case identifiers for system schema and object names; kind `view` / `table` / `procedure`; views and tables have columns with an SQL type; platforms from the four tags; `cloudColumns` only with the `CLOUD` tag; AFL library and schema from the lists above; parameter names are identifiers, directions `IN` / `OUT` / `INOUT`, kinds `table` / `scalar`; a source per entry; no object listed twice. Consumers: `diagnostics/sql-intellisense.md` §7.
+
+### D. `docs/specs/diagnostics/<domain>-rules.md` (Linter, Syntax, Security, Migrator & IntelliSense)
+
+Every diagnostic, syntax, security, performance, or migration rule MUST follow this template:
+
+- **Rule ID:** `HANA-SYN-XXX` (Syntax/Structural), `HANA-SEC-XXX` (Security), `HANA-PERF-XXX` (Performance), `HANA-LINT-XXX` (Semantic/XML Lint), or `HANA-MIG-XXX` (XSC $\rightarrow$ XSA/HDI Migration)
+- **Severity:** `Error` | `Warning` | `Information` | `Hint` (plus `hanasql.analyze.*` setting and `@AnalyzerSuppress` / `hanasql-analyze-disable` suppression behavior where applicable)
+- **Platform Scope:** `[XSC]` | `[XSA]` | `[HDI]` | `[CLOUD]`
+- **Target Extensions:** e.g., `.sql`, `.hdbprocedure`, `.hdbfunction`, `.xsjs`, `.hdbrole`, `.xsaccess`, `.hdiconfig`
+- **AST / Lexical Trigger:** Exact condition to match in the parser/analyzer.
+- **Diagnostic Span & Message:** Exact span targeting rules and clear diagnostic message shown in VS Code Problems panel.
+- **QuickFix / Refactoring Transformation:** (use the matching language fence: `sql`, `jsonc`, `javascript`, `xml`, etc.)
+  - **Vulnerable / Invalid / Legacy Code (`Before`):**
+
+    ```sql
+    -- Example before
+    ```
+
+  - **Refactored / Fixed / Migrated Code (`After`):**
+
+    ```sql
+    -- Example after
+    ```
+
+_(Note: Pure IntelliSense capability specs such as `docs/specs/diagnostics/sql-intellisense.md` may instead document target languages, comment/string suppression rules, trigger tables, and catalog mappings.)_
+
+### E. `docs/specs/connectivity/<protocol>.md` (Live DB Management & Activation)
+
+Must document exact wire-level and SQL-level contracts:
+
+- Stored procedure signatures, input/output table types, and parameter schemas (`_SYS_REPO`, `SYS.REPOSITORY_REST`, `_SYS_DI`).
+- JSON request/response payloads and status/error code tables.
+- `@sap/hana-client` connection parameters, SSL/TLS options, and catalog introspection SQL queries.

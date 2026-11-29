@@ -1,0 +1,7 @@
+-- Wildcard structured filter: rows of the views that match LIKE, minus those that match NOT LIKE, are limited to their owner.
+STRUCTURED FILTER ORDER_VIEWS_BY_OWNER
+FOR SELECT ON SALES_ORDERS
+ESCAPE '\'
+LIKE "ORDERS\_%", "RETURNS\_%"
+NOT LIKE "ORDERS\_ARCHIVE%"
+WHERE SALES_ORDERS.OWNER = CURRENT_USER

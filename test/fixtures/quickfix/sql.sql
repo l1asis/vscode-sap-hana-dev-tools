@@ -1,0 +1,520 @@
+-- QuickFix fixtures: SQL / SQLScript. Re-authored minimal snippets (not copied from SAP docs).
+-- Format: docs/specs/diagnostics/conformance-harness.md §2.3 (QuickFix fixtures)
+
+-- @case slash comment
+-- @fix HANA-SYN-005 Replace '//' with '--'
+SELECT 1 FROM DUMMY; // note
+-- @expect
+SELECT 1 FROM DUMMY; -- note
+
+-- @case typographic single quotes
+-- @fix HANA-SYN-005 Replace with ASCII '...'
+SELECT ‘open’ AS state FROM DUMMY;
+-- @expect
+SELECT 'open' AS state FROM DUMMY;
+
+-- @case typographic double quotes
+-- @fix HANA-SYN-005 Replace with ASCII "..."
+SELECT “Amount” FROM orders;
+-- @expect
+SELECT "Amount" FROM orders;
+
+-- @case backtick identifier
+-- @fix HANA-SYN-005 Replace with ASCII "..."
+SELECT `order_id` FROM orders;
+-- @expect
+SELECT "order_id" FROM orders;
+
+-- @case en dash as minus
+-- @fix HANA-SYN-005 Replace '–' (U+2013) with '-'
+SELECT price – discount FROM orders;
+-- @expect
+SELECT price - discount FROM orders;
+
+-- @case tilde not-equal
+-- @fix HANA-SYN-005 Replace '~=' with '!='
+SELECT id FROM orders WHERE state ~= 'open';
+-- @expect
+SELECT id FROM orders WHERE state != 'open';
+
+-- @case pragma typo keeps the author's case
+-- @fix HANA-SYN-005 Replace '@AnalyzerSupress' with '@AnalyzerSuppress'
+DO BEGIN
+  @AnalyzerSupress('SAP.UNNECESSARY_VARIABLE.CONSISTENCY')
+  DECLARE v_unused INTEGER;
+  SELECT 1 FROM DUMMY;
+END;
+-- @expect
+DO BEGIN
+  @AnalyzerSuppress('SAP.UNNECESSARY_VARIABLE.CONSISTENCY')
+  DECLARE v_unused INTEGER;
+  SELECT 1 FROM DUMMY;
+END;
+
+-- @case number glued to a word
+-- @fix HANA-SYN-006 Insert space
+SELECT 42total FROM DUMMY;
+-- @expect
+SELECT 42 total FROM DUMMY;
+
+-- @case repository name with double colon
+-- @fix HANA-SYN-006 Quote as "app.sales::orders"
+SELECT * FROM app.sales::orders;
+-- @expect
+SELECT * FROM "app.sales::orders";
+
+-- @case redundant CREATE in a headerless artifact
+-- @lang hdbprocedure
+-- @fix HANA-SYN-004 Remove leading 'CREATE'
+CREATE PROCEDURE "app.sales::count_orders" AS
+BEGIN
+  SELECT COUNT(*) FROM orders;
+END
+-- @expect
+PROCEDURE "app.sales::count_orders" AS
+BEGIN
+  SELECT COUNT(*) FROM orders;
+END
+
+-- @case missing END IF before END
+-- @fix HANA-SYN-020 Insert 'END IF'
+DO BEGIN
+  DECLARE v_n INTEGER = 3;
+  IF :v_n > 1 THEN
+    v_n = 1;
+END;
+-- @expect
+DO BEGIN
+  DECLARE v_n INTEGER = 3;
+  IF :v_n > 1 THEN
+    v_n = 1;
+  END IF;
+END;
+
+-- @case missing END FOR before END
+-- @fix HANA-SYN-020 Insert 'END FOR'
+DO BEGIN
+  DECLARE v_sum INTEGER = 0;
+  DECLARE i INTEGER;
+  FOR i IN 1..5 DO
+    v_sum = :v_sum + :i;
+END;
+-- @expect
+DO BEGIN
+  DECLARE v_sum INTEGER = 0;
+  DECLARE i INTEGER;
+  FOR i IN 1..5 DO
+    v_sum = :v_sum + :i;
+  END FOR;
+END;
+
+-- @case missing END WHILE before END
+-- @fix HANA-SYN-020 Insert 'END WHILE'
+DO BEGIN
+  DECLARE v_n INTEGER = 5;
+  WHILE :v_n > 0 DO
+    v_n = :v_n - 1;
+END;
+-- @expect
+DO BEGIN
+  DECLARE v_n INTEGER = 5;
+  WHILE :v_n > 0 DO
+    v_n = :v_n - 1;
+  END WHILE;
+END;
+
+-- @case missing END LOOP before END
+-- @fix HANA-SYN-020 Insert 'END LOOP'
+DO BEGIN
+  LOOP
+    BREAK;
+END;
+-- @expect
+DO BEGIN
+  LOOP
+    BREAK;
+  END LOOP;
+END;
+
+-- @case missing END IF inside a loop
+-- @fix HANA-SYN-020 Insert 'END IF'
+DO BEGIN
+  DECLARE i INTEGER;
+  FOR i IN 1..3 DO
+    IF :i = 2 THEN
+      CONTINUE;
+  END FOR;
+END;
+-- @expect
+DO BEGIN
+  DECLARE i INTEGER;
+  FOR i IN 1..3 DO
+    IF :i = 2 THEN
+      CONTINUE;
+    END IF;
+  END FOR;
+END;
+
+-- @case wrong closer kind
+-- @fix HANA-SYN-020 Replace 'END WHILE' with 'END IF'
+DO BEGIN
+  DECLARE v_n INTEGER = 0;
+  IF :v_n = 0 THEN
+    v_n = 1;
+  END WHILE;
+END;
+-- @expect
+DO BEGIN
+  DECLARE v_n INTEGER = 0;
+  IF :v_n = 0 THEN
+    v_n = 1;
+  END IF;
+END;
+
+-- @case block still open at the end of the file
+-- @fix HANA-SYN-020 Insert 'END IF', 'END'
+CREATE PROCEDURE close_orders (IN p_limit INTEGER)
+AS
+BEGIN
+  IF :p_limit > 0 THEN
+    UPDATE orders SET state = 'closed' WHERE id < :p_limit;
+-- @expect
+CREATE PROCEDURE close_orders (IN p_limit INTEGER)
+AS
+BEGIN
+  IF :p_limit > 0 THEN
+    UPDATE orders SET state = 'closed' WHERE id < :p_limit;
+  END IF;
+END;
+
+-- @case misspelled object kind after CREATE
+-- @fix HANA-SYN-021 Replace 'VEIW' with 'VIEW'
+CREATE VEIW open_orders AS SELECT id FROM orders WHERE state = 'open';
+-- @expect
+CREATE VIEW open_orders AS SELECT id FROM orders WHERE state = 'open';
+
+-- @case misspelled header keyword
+-- @fix HANA-SYN-021 Replace 'LANGAUGE' with 'LANGUAGE'
+CREATE PROCEDURE list_orders LANGAUGE SQLSCRIPT AS
+BEGIN
+  SELECT id FROM orders;
+END;
+-- @expect
+CREATE PROCEDURE list_orders LANGUAGE SQLSCRIPT AS
+BEGIN
+  SELECT id FROM orders;
+END;
+
+-- @case misspelled statement keyword in a block
+-- @fix HANA-SYN-021 Replace 'DECLRE' with 'DECLARE'
+DO BEGIN
+  DECLRE v_n INTEGER;
+  SELECT 1 FROM DUMMY;
+END;
+-- @expect
+DO BEGIN
+  DECLARE v_n INTEGER;
+  SELECT 1 FROM DUMMY;
+END;
+
+-- @case misspelled WHERE
+-- @fix HANA-SYN-021 Replace 'WHER' with 'WHERE'
+SELECT id FROM orders WHER state = 'open';
+-- @expect
+SELECT id FROM orders WHERE state = 'open';
+
+-- @case misspelled JOIN
+-- @fix HANA-SYN-021 Replace 'JION' with 'JOIN'
+SELECT o.id FROM orders o JION customers c ON o.customer_id = c.id;
+-- @expect
+SELECT o.id FROM orders o JOIN customers c ON o.customer_id = c.id;
+
+-- @case misspelled HAVING
+-- @fix HANA-SYN-021 Replace 'HAVNG' with 'HAVING'
+SELECT state, COUNT(*) FROM orders GROUP BY state HAVNG COUNT(*) > 1;
+-- @expect
+SELECT state, COUNT(*) FROM orders GROUP BY state HAVING COUNT(*) > 1;
+
+-- @case misspelled AND in a condition
+-- @fix HANA-SYN-021 Replace 'ANDD' with 'AND'
+SELECT id FROM orders WHERE state = 'open' ANDD total > 10;
+-- @expect
+SELECT id FROM orders WHERE state = 'open' AND total > 10;
+
+-- @case misspelled INTO
+-- @fix HANA-SYN-021 Replace 'INOT' with 'INTO'
+INSERT INOT orders VALUES (1, 'open');
+-- @expect
+INSERT INTO orders VALUES (1, 'open');
+
+-- @case misspelled VALUES
+-- @fix HANA-SYN-021 Replace 'VALUSE' with 'VALUES'
+INSERT INTO orders VALUSE (1, 'open');
+-- @expect
+INSERT INTO orders VALUES (1, 'open');
+
+-- @case misspelled SET
+-- @fix HANA-SYN-021 Replace 'SER' with 'SET'
+UPDATE orders SER state = 'closed';
+-- @expect
+UPDATE orders SET state = 'closed';
+
+-- @case misspelled hierarchy clause
+-- @fix HANA-SYN-021 Replace 'SOURCEE' with 'SOURCE'
+SELECT * FROM HIERARCHY (SOURCEE (SELECT id AS node_id, parent AS parent_id FROM tree));
+-- @expect
+SELECT * FROM HIERARCHY (SOURCE (SELECT id AS node_id, parent AS parent_id FROM tree));
+
+-- @case misspelled column attribute
+-- @fix HANA-SYN-021 Replace 'DEFALT' with 'DEFAULT'
+CREATE COLUMN TABLE orders (id INTEGER, state NVARCHAR(10) DEFALT 'open');
+-- @expect
+CREATE COLUMN TABLE orders (id INTEGER, state NVARCHAR(10) DEFAULT 'open');
+
+-- @case missing comma in a SELECT list
+-- @fix HANA-SYN-023 Insert ','
+SELECT id state total FROM orders;
+-- @expect
+SELECT id state, total FROM orders;
+
+-- @case missing comma between arguments
+-- @fix HANA-SYN-023 Insert ','
+SELECT COALESCE(discount 0) FROM orders;
+-- @expect
+SELECT COALESCE(discount, 0) FROM orders;
+
+-- @case missing comma between parameters
+-- @fix HANA-SYN-023 Insert ','
+CREATE PROCEDURE order_range (IN p_from INTEGER IN p_to INTEGER) AS
+BEGIN
+  SELECT id FROM orders WHERE id BETWEEN :p_from AND :p_to;
+END;
+-- @expect
+CREATE PROCEDURE order_range (IN p_from INTEGER, IN p_to INTEGER) AS
+BEGIN
+  SELECT id FROM orders WHERE id BETWEEN :p_from AND :p_to;
+END;
+
+-- @case missing comma between table columns
+-- @fix HANA-SYN-023 Insert ','
+CREATE COLUMN TABLE order_items (order_id INTEGER item_no INTEGER);
+-- @expect
+CREATE COLUMN TABLE order_items (order_id INTEGER, item_no INTEGER);
+
+-- @case column on its own line
+-- @fix HANA-SYN-023 Insert ','
+SELECT
+  id
+  state
+FROM orders;
+-- @expect
+SELECT
+  id,
+  state
+FROM orders;
+
+-- @case trailing comma before a closing parenthesis
+-- @fix HANA-SYN-024 Remove trailing ','
+SELECT COALESCE(discount, 0,) FROM orders;
+-- @expect
+SELECT COALESCE(discount, 0) FROM orders;
+
+-- @case trailing comma before FROM
+-- @fix HANA-SYN-024 Remove trailing ','
+SELECT id, state, FROM orders;
+-- @expect
+SELECT id, state FROM orders;
+
+-- @case consecutive commas
+-- @fix HANA-SYN-024 Remove extra ','
+SELECT id,, state FROM orders;
+-- @expect
+SELECT id, state FROM orders;
+
+-- @case leading comma
+-- @fix HANA-SYN-024 Remove leading ','
+INSERT INTO orders (, id) VALUES (1);
+-- @expect
+INSERT INTO orders ( id) VALUES (1);
+
+-- @case stray dot
+-- @fix HANA-SYN-024 Remove '.'
+SELECT o. FROM orders o;
+-- @expect
+SELECT o FROM orders o;
+
+-- @case repeated operator
+-- @fix HANA-SYN-024 Remove duplicate '='
+SELECT id FROM orders WHERE state = = 'open';
+-- @expect
+SELECT id FROM orders WHERE state = 'open';
+
+-- @case cursor attribute written with one colon
+-- @fix HANA-SYN-024 Replace ':' with '::'
+DO BEGIN
+  DECLARE CURSOR c_orders FOR SELECT id FROM orders;
+  IF c_orders:ISCLOSED THEN
+    OPEN c_orders;
+  END IF;
+END;
+-- @expect
+DO BEGIN
+  DECLARE CURSOR c_orders FOR SELECT id FROM orders;
+  IF c_orders::ISCLOSED THEN
+    OPEN c_orders;
+  END IF;
+END;
+
+-- @case missing semicolon between statements
+-- @fix HANA-SYN-025 Insert ';'
+DO BEGIN
+  DECLARE v_n INTEGER;
+  v_n = 1
+  SELECT :v_n FROM DUMMY;
+END;
+-- @expect
+DO BEGIN
+  DECLARE v_n INTEGER;
+  v_n = 1;
+  SELECT :v_n FROM DUMMY;
+END;
+
+-- @case library variable initializer without CONSTANT
+-- @fix HANA-SYN-028 Add 'CONSTANT'
+CREATE LIBRARY order_limits AS
+BEGIN
+  PUBLIC VARIABLE max_items INTEGER = 50;
+END;
+-- @expect
+CREATE LIBRARY order_limits AS
+BEGIN
+  PUBLIC VARIABLE max_items CONSTANT INTEGER = 50;
+END;
+
+-- @case declaration after a statement
+-- @fix HANA-SYN-028 Move declaration before the executable statements
+DO BEGIN
+  DECLARE v_n INTEGER;
+  SELECT COUNT(*) INTO v_n FROM orders;
+  DECLARE v_label NVARCHAR(10) = 'count';
+END;
+-- @expect
+DO BEGIN
+  DECLARE v_n INTEGER;
+  DECLARE v_label NVARCHAR(10) = 'count';
+  SELECT COUNT(*) INTO v_n FROM orders;
+END;
+
+-- @case declaration after a handler
+-- @fix HANA-SYN-028 Move declaration before the handlers
+DO BEGIN
+  DECLARE EXIT HANDLER FOR SQLEXCEPTION SELECT ::SQL_ERROR_CODE FROM DUMMY;
+  DECLARE v_n INTEGER;
+  SELECT 1 FROM DUMMY;
+END;
+-- @expect
+DO BEGIN
+  DECLARE v_n INTEGER;
+  DECLARE EXIT HANDLER FOR SQLEXCEPTION SELECT ::SQL_ERROR_CODE FROM DUMMY;
+  SELECT 1 FROM DUMMY;
+END;
+
+-- @case header clause after AS
+-- @fix HANA-SYN-028 Move 'READS SQL DATA' before 'AS'
+CREATE PROCEDURE read_orders AS READS SQL DATA
+BEGIN
+  SELECT id FROM orders;
+END;
+-- @expect
+CREATE PROCEDURE read_orders READS SQL DATA AS
+BEGIN
+  SELECT id FROM orders;
+END;
+
+-- @case repeated header clause
+-- @fix HANA-SYN-028 Remove duplicate 'SQL SECURITY'
+CREATE PROCEDURE read_orders SQL SECURITY INVOKER SQL SECURITY INVOKER AS
+BEGIN
+  SELECT id FROM orders;
+END;
+-- @expect
+CREATE PROCEDURE read_orders SQL SECURITY INVOKER AS
+BEGIN
+  SELECT id FROM orders;
+END;
+
+-- @case library member without visibility
+-- @fix HANA-SYN-029 Add 'PRIVATE'
+CREATE LIBRARY order_tools AS
+BEGIN
+  PROCEDURE count_orders AS
+  BEGIN
+    SELECT COUNT(*) FROM orders;
+  END;
+END;
+-- @expect
+CREATE LIBRARY order_tools AS
+BEGIN
+  PRIVATE PROCEDURE count_orders AS
+  BEGIN
+    SELECT COUNT(*) FROM orders;
+  END;
+END;
+
+-- @case missing AS before BEGIN
+-- @fix HANA-SYN-040 Insert 'AS'
+CREATE PROCEDURE list_orders
+BEGIN
+  SELECT id FROM orders;
+END;
+-- @expect
+CREATE PROCEDURE list_orders
+AS BEGIN
+  SELECT id FROM orders;
+END;
+
+-- @case SQL SECURITY without its mode
+-- @choice HANA-SYN-040 Insert 'INVOKER'
+CREATE PROCEDURE list_orders SQL SECURITY AS
+BEGIN
+  SELECT id FROM orders;
+END;
+-- @expect
+CREATE PROCEDURE list_orders SQL SECURITY INVOKER AS
+BEGIN
+  SELECT id FROM orders;
+END;
+
+-- @case EXECUTE without IMMEDIATE
+-- @fix HANA-SYN-042 Insert 'IMMEDIATE'
+DO BEGIN
+  EXECUTE 'SELECT 1 FROM DUMMY';
+END;
+-- @expect
+DO BEGIN
+  EXECUTE IMMEDIATE 'SELECT 1 FROM DUMMY';
+END;
+
+-- @case positioned update without OF
+-- @fix HANA-SYN-042 Insert 'OF'
+DO BEGIN
+  DECLARE CURSOR c_orders FOR SELECT id FROM orders FOR UPDATE;
+  OPEN c_orders;
+  UPDATE orders SET state = 'seen' WHERE CURRENT c_orders;
+  CLOSE c_orders;
+END;
+-- @expect
+DO BEGIN
+  DECLARE CURSOR c_orders FOR SELECT id FROM orders FOR UPDATE;
+  OPEN c_orders;
+  UPDATE orders SET state = 'seen' WHERE CURRENT OF c_orders;
+  CLOSE c_orders;
+END;
+
+-- @case misspelled anonymization algorithm
+-- @fix HANA-SYN-042 Replace ''K-ANONIMITY'' with ''K-ANONYMITY''
+CREATE VIEW visits_anon AS SELECT visit_id, region FROM clinic_visits
+  WITH ANONYMIZATION (ALGORITHM 'K-ANONIMITY' PARAMETERS '{"k": 2}');
+-- @expect
+CREATE VIEW visits_anon AS SELECT visit_id, region FROM clinic_visits
+  WITH ANONYMIZATION (ALGORITHM 'K-ANONYMITY' PARAMETERS '{"k": 2}');

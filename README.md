@@ -1,0 +1,207 @@
+# Developer Tools for SAP HANA
+
+[![Visual Studio Marketplace Version](https://vsmarketplacebadges.dev/version/l1asis.sap-hana-dev-tools.svg)](https://marketplace.visualstudio.com/items?itemName=l1asis.sap-hana-dev-tools)
+[![Open VSX](https://img.shields.io/open-vsx/v/l1asis/sap-hana-dev-tools?label=Open%20VSX)](https://open-vsx.org/extension/l1asis/sap-hana-dev-tools)
+
+Language support for **SAP HANA XS Classic (XSC)**, **XS Advanced (XSA) / HDI**, and **SAP HANA Cloud**, all in VS Code and without a database connection.
+
+Open a `.hdbprocedure`, `.hdbtable`, `.hdbdd`, `.xsjs`, or `.hdbrole` file and you get highlighting, formatting, error checking, completion, and migration help right away. Nothing to set up and no server to run.
+
+## What You Get
+
+| Feature | What it does |
+| :--- | :--- |
+| **Highlighting** | 115 file extensions, from classic repository artifacts to HDI and HANA Cloud SQL. |
+| **Formatting** | SQLScript, CDS, `.xsodata`, classic key-value files, JSON configs, and roles. It never breaks a design-time artifact. |
+| **Error checking** | Finds syntax errors as you type, many with a QuickFix. Also flags security and performance problems in SQLScript and XSJS. |
+| **IntelliSense** | Completion, hover docs, and signature help for 564 built-in SQL functions, `SQLSCRIPT_*` libraries, and the XSJS `$` API. Rename, references, and go to definition for SQLScript variables. |
+| **Migration** | Converts classic `.hdbtable`, `.hdbview`, `.hdbsequence`, `.hdbstructure`, `.hdbrole`, and `.hdbdd` files to HDI syntax. Tables, views, and sequences also convert back. |
+| **Snippets** | Starter templates for procedures, functions, tables, CDS entities, roles, and XSJS queries. |
+
+## Highlighting
+
+* **Classic and HDI in one place:** `.hdbtable`, `.hdbview`, and `.hdbsequence` can hold either classic key-value syntax (`table.columns = [...]`) or HDI SQL DDL. The extension detects which one you have.
+* **SQL inside strings:** The SQL in a classic `.hdbview` `query = "..."` or a `.hdbsequence` `reset_by = "..."` is highlighted as SQL.
+* **HANA-specific SQL:** `CE_*` functions, `MAP_MERGE`, `APPLY_FILTER`, `SQLSCRIPT_*` library calls (`USING SQLSCRIPT_STRING AS lib; lib:split_to_table(...)`), vector types (`REAL_VECTOR`, `HALF_VECTOR`), and system DDL such as `CREATE JWT PROVIDER`.
+* **XS JavaScript:** `.xsjs` and `.xsjslib` highlight the HANA globals (`$.import`, `$.hdb`, `$.db`, `$.request`, `$.response`, `$.session`, `$.net.http.*`).
+
+## Formatting
+
+Press `Shift+Alt+F` to format the file, or select some lines and run **Format Selection**.
+
+| Files | Formatted as |
+| :--- | :--- |
+| `.sql`, `.hdbprocedure`, `.hdbfunction`, and other SQL artifacts | HANA SQL & SQLScript, with configurable rules |
+| `.hdbtable`, `.hdbview`, `.hdbsequence`, `.hdbschema`, `.hdbti`, ... (classic) | Classic key-value syntax |
+| `.hdbdd`, `.hdbcds` | CDS |
+| `.xsodata` | OData service definitions |
+| `.hdbgrants`, `.hdiconfig`, `.xsaccess`, `.xsapp`, HDI `.hdbrole`, ... | JSON / JSONC, comments kept |
+| Classic `.hdbrole`, `.hdbmigrationtable` | Their own formats |
+| `.xsjs`, `.xsjslib` | VS Code's JavaScript formatter |
+
+### Safe for HANA Artifacts
+
+* **No stray semicolons:** HDI artifacts such as `.hdbprocedure` must not end in `;`. With `trailingSemicolon: "add"`, the formatter still adds none after the root statement.
+* **Your names stay as written:** Case rules change keywords, functions, data types, and unquoted names only. Quoted identifiers (`"MyColumn"`), strings (`'text'`, `N'text'`, `X'00'`), and comments keep their exact text.
+* **Opt out where you need to:** Wrap code in pragma comments to keep your own alignment:
+
+```sql
+-- hanasql-format off
+SELECT   MANDT,   BUKRS,   BELNR   FROM "BSEG";
+-- hanasql-format on
+```
+
+### Formatter Settings
+
+Run **SAP HANA SQL: Open Formatter Settings** to see every option in the Settings UI, or add them to `settings.json`:
+
+```jsonc
+{
+  "[hanasql]": {
+    "editor.defaultFormatter": "l1asis.sap-hana-dev-tools",
+    "editor.formatOnSave": true,
+    "editor.tabSize": 2
+  },
+  "hanasql.format.keywordCase": "upper",         // "upper" | "lower" | "preserve"
+  "hanasql.format.functionCase": "upper",        // "upper" | "lower" | "preserve"
+  "hanasql.format.dataTypeCase": "lower",        // "upper" | "lower" | "preserve"
+  "hanasql.format.identifierCase": "preserve",   // Applies to unquoted identifiers only
+  "hanasql.format.maxLineLength": 100,           // 0 = disable line wrapping
+  "hanasql.format.commaPosition": "leading",     // "trailing" | "leading"
+  "hanasql.format.oneItemPerLine": ["select", "set", "groupBy", "columnDefinitions", "parameters"],
+  "hanasql.format.embeddedQueryLayout": "hanging", // Queries after lt = ..., := or RETURN: "hanging" | "aligned" | "newLine"
+  "hanasql.format.trailingSemicolon": "add",     // "preserve" | "add" | "remove"
+  "hanasql.format.identifierQuotes": "removeUnnecessary",
+  "hanasql.format.notEqualOperator": "<>"        // "<>" | "!="
+}
+```
+
+## Error Checking & QuickFixes
+
+The checks run offline as you type. Problems appear in the editor and the **Problems** panel. Each one carries a rule ID (such as `HANA-SEC-001`) that you can look up in the specs.
+
+| Area | Examples | Setting |
+| :--- | :--- | :--- |
+| **Syntax** (`HANA-SYN-*`) | Unclosed strings, comments, and brackets. Unmatched `BEGIN`/`END` and `IF`/`END IF`. Misspelled keywords, with a typo fix. Clauses in the wrong order. Trailing commas in JSON. Broken XML tags. Covers SQL, SQLScript, CDS, classic files, JSON, XSJS, XML, and text-analysis rules. | `hanasql.analyze.syntax` |
+| **Security** (`HANA-SEC-*`) | Dynamic SQL built by string concatenation instead of `USING` bind variables. `SQL SECURITY DEFINER` combined with dynamic SQL. Risky `$.db` and `$.response.setBody` use in XSJS. Overly broad `.xsaccess`, `.hdbrole`, `.hdbgrants`, and `.hdbrevokes` settings. | `hanasql.analyze.security` |
+| **Performance** (`HANA-PERF-*`, `HANA-LINT-*`) | Legacy `CE_*` functions, cursor loops, `SELECT *`, DML inside loops, empty `EXIT HANDLER`s, unreliable `::ROWCOUNT`, and variables read without `:` (a bare name in SQL may read a column, after `FROM` a table). | `hanasql.analyze.performance`, `hanasql.analyze.variableColon` (`off` / `sql` / `all`) |
+| **Configuration** (`HANA-LINT-2xx`) | `ALTER SYSTEM ALTER CONFIGURATION` with an undocumented key (with a typo fix), a value outside the parameter's range or list, the `SYSTEM` layer on SAP HANA Cloud, or a layer the parameter does not allow. | `hanasql.analyze.syntax` |
+| **Calculation views** (`HANA-LINT-1xx`) | XML schema and graph errors in `.calculationview` and `.hdbcalculationview`. | `hanasql.analyze.calculationView` |
+| **Migration** (`HANA-MIG-*`) | Classic-only code that will not deploy to HDI: `DEFAULT SCHEMA`, hardcoded `_SYS_BIC` schemas, `$.repo` calls, and file suffixes HDI renamed. | `hanasql.analyze.migration` |
+
+Set `hanasql.analyze.targetPlatform` to `xsc`, `xsa`, `hdi`, or `cloud` to match your system. The default is `auto`. With `cloud`, `CE_*` functions become errors, and with `xsc`, the HDI migration hints are hidden. `xsa` works the same as `hdi`, because XS Advanced database modules deploy through HDI.
+
+## IntelliSense
+
+**SQL & SQLScript:** completion for keywords, data types, and built-in functions. Hover and signature help for all 564 built-in functions. Members of `USING SQLSCRIPT_*` libraries (`lib:member`). Your own `DECLARE` variables and parameters after `:`. Hover over a variable, parameter, cursor, condition, or table variable anywhere in a body, its declaration included, to see its type, `CONSTANT`, its default or initial value, and the last assignment above. Keys and values in JSON and classic config files. Ini files, sections, keys, and values inside `ALTER SYSTEM ALTER CONFIGURATION`, with type, default, and allowed values on hover. Views of `_SYS_STATISTICS` and the PAL, APL, and BFL procedures after their schema (`_SYS_AFL.`, `"SAP_PA_APL".`), with columns or the parameter order on hover and in signature help.
+
+**SQLScript symbols:** Rename Symbol (F2), Find All References, Go to Definition, and Document Highlight for parameters, variables, cursors, conditions, loop variables, and implicit table variables of a procedure, function, trigger, library member, or `DO` block. Nested blocks are scoped, so an inner `DECLARE` keeps its own name. A rename that would make a name refer to a different variable is refused with the line it would change. Edits that might change behavior wait in the Refactor Preview: a bare name inside a SQL statement, which may be a column, a `:name` placeholder in dynamic SQL, and a parameter that callers pass by name.
+
+**XSJS:** `.xsjs` and `.xsjslib` files are served as JavaScript by VS Code's own TypeScript service: completion for local variables and built-ins such as `Array` or `JSON`, hover with inferred types, go to definition, references, rename, and syntax errors. The `$` API, XSDS and XSUnit (`jasmine`, Mockstar) are typed without any setup, and hover shows their docs, deprecations, and which APIs XS Advanced (`@sap/xsjs`) does not support or runs differently.
+
+* Works with the built-in TypeScript and with the TypeScript 7 extension (`js/ts.experimental.useTsgo`). Under TypeScript 7 the workspace must be trusted, and on the desktop `node` must be on `PATH`: TypeScript 7 runs this extension's XSJS converter with it. Without `node`, the extension's own XSJS features serve the files, and a warning says so.
+* Every file has its own scope, as on the server, and no browser globals (`window`, `document`) are offered. A `jsconfig.json` / `tsconfig.json` that sets `lib` decides for itself.
+* `hanasql.xsjs.dialect` tells XS Classic / `@sap/xsjs` scripts from `@sap/async-xsjs` ES modules; `auto` reads the nearest `package.json`. XS Classic's guarded `catch (e if ...)` is accepted. In `@sap/async-xsjs` files, the asynchronous XS API calls (`$.hdb.getConnection`, `executeQuery`, `commit`, `$.import`, ...) return Promises, so with `// @ts-check` a missing `await` shows up as a type error.
+* Libraries loaded with `$.import("<package>", "<library>")` are found in the workspace (`<package as folders>/<library>.xsjslib`, nearest match first): completion and hover for their top-level functions and variables (a `var` inside a top-level `if` or `try` block counts too), and go to definition on the call, on `$.<package>.<library>` and on each member. A library that the workspace does not contain gets an information note (`HANA-LINT-010`); SAP-delivered `sap.*` packages are skipped.
+* Run **SAP HANA XSJS: Configure jsconfig.json for Project-Wide XSJS Features** to include all `.xsjs` / `.xsjslib` files in a `jsconfig.json`, so references and rename reach files that are not open.
+* Set `hanasql.xsjs.languageService` to `off` to keep TypeScript out of XSJS files. The extension's own completion, hover, signature help and lexical syntax checks then run instead, as they do when no TypeScript service is available.
+* With TypeScript 7 enabled for all workspaces, its extension may warn once per session that our TypeScript server plugin will not load. That plugin serves only the built-in TypeScript; under TypeScript 7 the content mapper takes over, so the warning is harmless.
+
+## Migrating Between XS Classic and HDI
+
+Place the cursor in a classic artifact and open the QuickFix menu (`Ctrl+.`), or run a command from the Command Palette:
+
+* **SAP HANA: Convert Artifact from XSC to HDI / XSA Syntax**
+* **SAP HANA: Convert Artifact from HDI to XSC Classic Syntax**
+
+| From | To | Direction |
+| :--- | :--- | :---: |
+| Classic `.hdbtable`, `.hdbview`, `.hdbsequence` | HDI SQL DDL | ⇄ |
+| Classic `.hdbstructure` | HDI `.hdbtabletype` | → |
+| Classic `.hdbrole` DSL | HDI JSON role | → |
+| `.hdbdd` | `.hdbcds` | → |
+| Renamed suffixes (`.calculationview`, ...) | HDI suffix (`.hdbcalculationview`, ...), when the content can stay as it is | → |
+
+Comments are kept: they move into a header block when a file becomes SQL, and come back when you convert it back.
+
+## Snippets
+
+Type a prefix and pick the snippet: `hana-proc`, `hana-tfunc`, `hana-exit-handler`, `hdi-table`, `hdi-view`, `xsc-table`, `cds-entity`, `hdi-role`, `xsodata-service`, `xsjs-hdb-query`, `xsunit-suite`, and more.
+
+SQL completion also lists whole blocks right after the keywords: type `if` in a procedure body for `IF … END IF`, `IF … ELSE`, `IF … ELSEIF` and `IF … ELSEIF … ELSE`. There are blocks for loops, nested and autonomous blocks, cursor and condition declarations, handlers, `MERGE INTO`, `WITH`, `DO BEGIN … END` and `CASE` expressions. Each block is only offered where its code is valid, so declarations don't appear after the first statement and `DO` doesn't appear inside a body. Keywords follow `hanasql.format.keywordCase`. Set `hanasql.sql.blockSnippets` to `false` to turn them off.
+
+## Supported File Types
+
+The extension recognizes 115 file extensions across XS Classic, HDI, and SAP HANA Cloud.
+
+<details>
+<summary><strong>Show every file type and what it gets</strong></summary>
+
+### 1. SQL, SQLScript & Procedural Artifacts
+
+| Extensions | Support Details |
+| :--- | :--- |
+| `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdbtablefunction`, `.hdbscalarfunction`, `.hdbtrigger` | Full HANA SQL & SQLScript grammar, procedural blocks, `CE_*` functions, and `SQLSCRIPT_*` library calls |
+| `.hdbindex`, `.hdbfulltextindex`, `.hdbconstraint`, `.hdbvirtualtable`, `.hdbtabletype` | DDL highlighting and SQL formatting |
+| `.hdbmigrationtable` | HDI migration table SQL plus `== version = N` / `== migration = N` header markers |
+| `.hdbstructuredprivilege`, `.hdbstructuredfilter`, `.hdbresultcache`, `.hdbstatistics`, `.hdbsystemversioning`, `.hdbschedulerjob`, `.hdbremotetablereplica`, `.hdbcollection`, `.hdbcollectionindex`, `.hdbcollectionadjindex`, `.hdbfabricvirtualtable`, `.hdblibrary`, `.hdbprojectionview` | HDI headerless SQL artifacts (highlighted and formatted without requiring `CREATE`) |
+| `.hdbapplicationtime`, `.hdbgraphworkspace`, `.hdbdropcreatetable`, `.hdbvirtualprocedure`, `.hdbvirtualfunction` | Specialized HDI SQL artifacts |
+
+### 2. Data Modeling & CDS (Classic & XS Advanced)
+
+| Extensions | Support Details |
+| :--- | :--- |
+| `.hdbtable`, `.hdbstructure` | Classic `table.columns = [...]` configuration syntax **and** HDI-style SQL DDL |
+| `.hdbview`, `.hdbsequence` | Classic config syntax (with embedded SQL highlighting inside `query` and `reset_by` strings) **and** HDI SQL DDL |
+| `.hdbdd` | XS Classic CDS (`namespace`, `context`, `entity`, `type`, `view`, associations, annotations, technical configuration) |
+| `.hdbcds` | XS Advanced CDS (extends `.hdbdd` with `AccessPolicy`, `role`, `aspect`, `grant`, `extend`, `package ... depends on`, `$user`) |
+| `.hdbschema`, `.hdbti`, `.hdbtid`, `.hdbtim` | Classic schema declarations (`schema_name = ...;`), Table Import (`import = [{ ... }];`), and legacy `.hdbtid` / `.hdbtim` definitions |
+
+### 3. XS Classic Application Layer
+
+| Extensions | Support Details |
+| :--- | :--- |
+| `.xsjs`, `.xsjslib` | Server-side JavaScript plus HANA `$` API globals (`$.import`, `$.db`, `$.hdb`, `$.request`, `$.response`, `$.net`, `$.session`) |
+| `.xsodata`, `.xsxmla` | OData v2 (`service`, `navigates`, `aggregates always`, `concurrencytoken`, `cache-control`, exits) and XMLA service definitions |
+| `.xsaccess`, `.xsapp`, `.xsappsite`, `.xsjob`, `.xssqlcc`, `.xsprivileges`, `.xssecurestore`, `.hdbsynonym` | Fault-tolerant XS JSON configuration (including `xscron` schedule expressions in `.xsjob` and Fiori launchpad `.xsappsite`) |
+| `.xshttpdest`, `.xsoauthappconfig`, `.xsoauthclientconfig`, `.xsoauthclientflavor` | Outbound HTTP destination and OAuth configurations |
+
+### 4. Security, Text Analysis & XML Models
+
+| Extensions | Support Details |
+| :--- | :--- |
+| `.hdbrole` | Both XS Classic `role x::y { ... }` syntax and HDI JSON role definitions |
+| `.hdbgrants` (also `.hdbsynonymgrantor`), `.hdbrevokes`, `.hdbroleconfig`, `.hdbsynonymconfig` (also `.hdbsynonymtemplate`), `.hdbpublicsynonym`, `.hdbvirtualtableconfig`, `.hdbfabricvirtualtableconfig`, `.hdblogicalschemaconfig`, `.hdbprojectionviewconfig`, `.hdbtabledata`, `.hdbeshconfig`, `.hdiconfig`, `.hdinamespace` | Schema-aware HDI JSON / JSONC configuration keys (with `//` comment support; `.hdiconfig` also highlights `"properties"` and `"tags"` plug-in keys) |
+| `.hdbafllangprocedure`, `.hdblogicalschema`, `.hdbsysbicsynonym`, `.hdbvirtualprocedureconfig`, `.hdbvirtualfunctionconfig` | Specialized HDI JSON / JSONC configuration artifacts |
+| `.hdbvirtualpackagehadoop`, `.hdbvirtualpackagesparksql`, `.hdbmrjob` (also `.hdbhadoopmrjob`, `.hdbrmjob`) | File icon only: Hadoop JARs and SparkSQL resources get no highlighting, formatting or syntax checks |
+| `.hdbtextrule`, `.hdbtextinclude`, `.hdbtextlexicon` | Text analysis extraction rules (CGUL directives `#include`, `#lexicon`, `#define`, `#group`, `<STEM:x>`, `%(name)`) |
+| `.calculationview`, `.hdbcalculationview`, `.attributeview`, `.analyticview`, `.analyticprivilege`, `.hdbanalyticprivilege`, `.hdbdecisiontable` (also `.hdbruldec`, `.decrule`), `.xswidget`, `.hdbtextconfig`, `.hdbtextdict`, `.hdbtextminingconfig` (also `.textminingconfig`), `.hdbsearchruleset` (also `.searchruleset`), `.hdbreptask`, `.hdbflowgraph` | Automatically associated with VS Code's XML grammar |
+| `.procedure`, `.hdbflowgraphtemplate`, `.aflpmml`, `.dqconfig`, `.dataflow`, `.epmmodel`, `.epmquerysource`, `.halmscenario`, `.pvsscenario` | Older XS Classic XML models (XML highlighting) |
+| `.proceduretemplate`, `.hdbtextbundle` | XS Classic procedure templates (SQLScript with `<Parameter>` placeholders) and UI text bundles |
+
+### 5. Project Files
+
+| Files | What You Get |
+| :--- | :--- |
+| `.hdiignore` | HDI Deployer ignore list opens as an ignore file |
+| `undeploy.json` | HDI Deployer undeploy allowlist, validated against a JSON schema |
+
+</details>
+
+Renamed or HDI-unsupported XS Classic suffixes (`.searchruleset`, `.hdbtablefunction`, `.attributeview`, ...) show a `HANA-MIG-013` hint, with a QuickFix that renames the file where the content can stay as it is. The full list of suffixes and what each one gets is in [`docs/specs/artifacts/artifact-registry.md`](docs/specs/artifacts/artifact-registry.md).
+
+## Roadmap & Feedback
+
+Coming next: a workspace-wide schema index for table and column completion, live connections to SAP HANA, `_SYS_REPO` / HDI activation from the editor, and a command-line analyzer for CI. See [ROADMAP.md](./ROADMAP.md) for the full plan.
+
+Found a file that isn't highlighted, formatted, or checked correctly? Please [open an issue](https://github.com/l1asis/vscode-sap-hana-dev-tools/issues) and include a short snippet that shows the problem.
+
+## License & Legal Notice
+
+Distributed under the MIT License. See [LICENSE](./LICENSE) for more information.
+
+### Disclaimer & Trademark Notice
+
+This extension is an independent, community-driven open-source project and is **not affiliated with, endorsed by, sponsored by, or supported by SAP SE** or any of its affiliates.
+
+**SAP**, **SAP HANA**, **SAP HANA Cloud**, **XS Classic**, **XS Advanced**, and **SQLScript** are the trademarks or registered trademarks of **SAP SE** or its affiliates in Germany and in several other countries. Other product and service names belong to their owners. All of them are used in this project strictly for descriptive and nominative purposes to indicate compatibility and interoperability. The full list of names and owners is in [TRADEMARKS.md](./TRADEMARKS.md).

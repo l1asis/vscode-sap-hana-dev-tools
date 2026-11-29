@@ -1,0 +1,8 @@
+-- HANA-LINT-301: the file is orders_import.hdbprocedure, but the procedure is IMPORT_ORDERS.
+PROCEDURE "SALES"."app.sales::IMPORT_ORDERS" (IN iv_day DATE, OUT ov_count INTEGER)
+  LANGUAGE SQLSCRIPT
+  SQL SECURITY INVOKER
+  READS SQL DATA AS
+BEGIN
+  SELECT COUNT(*) INTO ov_count FROM "SALES"."app.sales::ORDERS" WHERE order_day = :iv_day;
+END;

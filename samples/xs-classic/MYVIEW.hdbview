@@ -1,0 +1,4 @@
+schema="MYSCHEMA";
+public=false
+query="SELECT O.\"ORDER_ID\", C.\"NAME\" FROM \"MYSCHEMA\".\"demo.sales.tables::ORDERS\" AS O LEFT JOIN \"MYSCHEMA\".\"demo.sales.tables::CUSTOMERS\" AS C ON O.\"CUSTOMER_ID\" = C.\"ID\" WHERE O.\"STATUS\" = 'OPEN' WITH read only";
+depends_on=["demo.sales.tables::ORDERS", "demo.sales.tables::CUSTOMERS"];

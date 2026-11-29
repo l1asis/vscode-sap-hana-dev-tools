@@ -1,0 +1,22 @@
+namespace app.sales;
+
+context Reporting {
+    entity Invoice {
+        key id   : Integer;
+        issuedOn : LocalDate;
+        total    : Decimal(15, 2);
+    };
+
+    // HANA-PERF-020: a view keeps no row order
+    view RecentInvoices as select from Invoice {
+        id,
+        issuedOn,
+        total
+    } order by issuedOn desc;
+
+    // Not reported: LIMIT makes the sort choose the rows
+    view LatestInvoices as select from Invoice {
+        id,
+        issuedOn
+    } order by issuedOn desc limit 5;
+};

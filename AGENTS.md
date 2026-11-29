@@ -1,0 +1,69 @@
+# AGENTS.md — vscode-sap-hana-dev-tools
+
+## 1. Project Overview
+
+VS Code language support, formatters, static analyzers, and tooling for **SAP HANA XS Classic (`[XSC]`)**, **XS Advanced (`[XSA]`)**, **HDI (`[HDI]`)**, and **SAP HANA Cloud (`[CLOUD]`)**.
+
+## 2. Repository Map
+
+- `syntaxes/` — TextMate grammars (`*.tmLanguage.json`).
+- `scripts/` — Code/grammar generators (`build-grammars.js`, `build-keywords.js`, ...).
+- `src/` — Extension source, AST formatters, offline analyzers, and DB connectivity.
+- `test/` — Headless unit and integration tests (`*.test.ts`, run via `npm test`).
+- `samples/` — Sample SAP HANA artifacts for manual and automated testing.
+- `docs/specs/` — Technical specifications, governed by `docs/specs/SPEC_RULES.md`.
+- `docs/specs/EXTERNAL_SOURCES.md` — Manifest of every source outside the SAP HANA guides that the specs cite (`SPEC_RULES.md` §1 rule 8).
+- `TRADEMARKS.md` — Every product and brand name the repository uses, with its owner.
+
+## 3. Core Operating Rules
+
+1. **Spec-First Development:** Before implementing or modifying a grammar (`syntaxes/`), formatter, linter rule, or API client (`src/`), read its spec in `docs/specs/`. If it is missing or incomplete, write it first following `docs/specs/SPEC_RULES.md`.
+2. **Platform Tagging:** Always distinguish between `[XSC]`, `[XSA]`, `[HDI]`, and `[CLOUD]` syntax variants in specs and code comments.
+3. **Zero Runtime Dependencies for Parsers:** Keep lexers, formatters, and static analyzers dependency-free in pure TypeScript.
+4. **Facts, Not Text:** SAP documentation may be read, not republished. Take facts from it: names, syntax, keys, types and values. Never copy its sentences or examples into catalogs, specs, samples, fixtures, code comments, issues or PRs. Write your own text and examples (`docs/specs/SPEC_RULES.md` §1 rule 9).
+5. **Cite Guides, Not Files (provenance rule):** Comments, specs, catalogs and tests state the fact. When a source helps, name the SAP guide and its topic, section or page (`SAP HANA SQL Reference Guide for SAP HANA Platform, "CREATE TABLE Statement" § Syntax`; `SPEC_RULES.md` §1 rule 4). Never write local paths, file or folder names of downloaded documents, words about how the facts were gathered, or references to issues, pull requests or commits: write what the referenced change established instead. `test/provenance.test.ts` enforces this on every tracked file.
+6. **Trademarks:** A PR that adds a product or brand name to shipped text (README, `package.json`, `CHANGELOG.md`, `snippets/`, `resources/`, catalog texts, messages in `src/`) adds it to `TRADEMARKS.md`. `test/trademarks.test.ts` enforces this. Use names only to say what the extension works with; never use SAP logos or trade dress.
+
+## 4. Coding & Build Conventions
+
+- **Strict TypeScript:** `strict: true` in `tsconfig.json`. Avoid `any`; use discriminated unions for AST nodes and tokens.
+- **Generated Artifacts Sync:**
+  - Never hand-edit generated files in `syntaxes/`. Edit `scripts/build-grammars.js` and run `npm run build:grammars`.
+  - SQL / SQLScript words live only in `docs/specs/catalogs/sql-keywords.json` (roles per word) and `builtin-functions.json` (`docs/specs/SPEC_RULES.md` §C.1). Never add a keyword `Set` or list to `src/analyzer/` or `src/formatter/formatter.ts`: add a catalog role, run `npm run build:keywords`, and import from `src/analyzer/keyword-sets.ts` / `src/formatter/keywords.ts`. `test/keyword-catalog.test.ts` enforces this.
+- **Formatting Safety:** Formatters must never corrupt valid code, strip comments, append semicolons to headerless HDI root statements, or break `-- hanasql-format off` pragmas.
+- **Testing:** Every new grammar rule, formatter feature, or diagnostic rule must include positive and negative test cases in `test/` and pass `npm test`.
+- **Conformance Fixtures:** Valid SQL that a grammar, formatter, or analyzer change fixes or breaks goes into `test/fixtures/conformance/*.sql`, written as the smallest statement that reproduces the case. A known failure is marked `-- @todo <syntax|formatter|grammar> <reason>`; remove the marker in the PR that makes it pass, otherwise `npm test` fails. Spec: `docs/specs/diagnostics/conformance-harness.md`.
+- **Broken Samples:** Intentionally invalid artifacts live only in `samples/broken/`, with their expected rule IDs, severities, and QuickFixes listed in `samples/broken/README.md`. Everything else under `samples/` must stay free of syntax diagnostics.
+- **Packaging:** `.vscodeignore` is an allow list. A new runtime file or folder ships only once it is listed there.
+
+## 5. Git & Branching Workflow
+
+1. **Feature Branches:** Never commit feature or fix work directly to `main`. Branch first using `feat/<slug>`, `fix/<slug>`, or `docs/<slug>`.
+2. **Incremental Atomic Commits:** Commit logical units separately (e.g., 1st: spec in `docs/specs/`; 2nd: implementation + regenerated artifacts; 3rd: samples & tests).
+3. **Conventional Commits with Emojis (Mandatory):**
+   Format all commit messages and PR titles as:
+   `<type>(<scope>): <emoji> <concise description in imperative mood>`
+
+   | Type | Emoji | Usage |
+   | :--- | :---: | :--- |
+   | `feat` | ✨ | New grammar, formatter capability, LSP feature, or artifact support |
+   | `fix` | 🐛 | Bug fix in highlighting, formatting, or parser edge cases |
+   | `docs` | 📝 | Documentation (`README.md`, `ROADMAP.md`, `docs/specs/*`) |
+   | `test` | ✅ | Adding or updating unit tests and sample fixtures |
+   | `refactor` | ♻️ | Internal code restructuring without behavior change |
+   | `perf` | ⚡ | Lexer, parser, or formatter performance optimization |
+   | `build` | 📦 | Build scripts, dependencies, or VSIX packaging |
+   | `ci` | 👷 | GitHub Actions workflows (`.github/workflows/*`) |
+   | `chore` | 🔧 | Maintenance, label setup, config, or release preparation |
+
+## 6. GitHub CLI (`gh`) Issue, Label & PR Management
+
+1. **Labels:** Run `gh label list` before creating issues or PRs and assign accurate existing labels (`area:*`, `platform:*`, `phase:*`). Create missing category labels only when genuinely needed (`gh label create "<name>" --color "<hex>" --description "<desc>" --force`).
+2. **Issues:** Check `gh issue list` to avoid duplicates, create structured issues (`gh issue create --title '...' --label '...'`) using plain, natural-language titles without Conventional Commit prefixes or emojis (e.g., `Add .hdbti formatter support`), and link them (`Closes #N` or `Refs #N`) in PR descriptions. Issue numbers belong in PR descriptions only, never in code, specs or tests.
+3. **Pull Requests:** Verify `npm test` passes and `git status` is clean. Then push (`git push -u origin <branch>`), and open the PR (`gh pr create --title '...' --label '...' --body-file ...`).
+4. **Human-Only Merge Gate (STRICT):** **NEVER** run `gh pr merge` or merge feature branches into `main` locally. Leave all PRs open for human review.
+
+## 7. Changelog & Versioning Policy
+
+1. **Hands Off on Feature Branches:** Never modify `CHANGELOG.md` or bump `"version"` in `package.json` during feature, fix, or spec tasks.
+2. **Release Prep Only:** Update `CHANGELOG.md` and `package.json` version exclusively when explicitly asked to prepare a release (synthesizing `git log <last-tag>..HEAD` into domain-grouped `Added` / `Changed` / `Fixed` sections). Release notes describe features and fixes, never issue numbers or how the facts were gathered.

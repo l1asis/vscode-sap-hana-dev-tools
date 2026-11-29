@@ -1,0 +1,14 @@
+{
+    "description": "Refresh the weather forecast cache",
+    "action": "demo.weather:refresh.xsjs::updateForecast",
+    "schedules": [
+        {
+            "description": "Every 15 minutes on weekdays",
+            "signature_version": 1,
+            "xscron": "* * * mon-fri * */15 30",
+            "parameter": {
+                "city": "Lisbon"
+            }
+        }
+    ]
+}

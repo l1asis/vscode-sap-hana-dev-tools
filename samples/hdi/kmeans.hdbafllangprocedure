@@ -1,0 +1,9 @@
+{
+    "procedure" : "demo.pal::CLUSTER_CUSTOMERS",
+    "area" : "AFLPAL",
+    "function" : "KMEANS",
+    "parameters" : [
+      { "type" : "demo.pal::CUSTOMER_FEATURES", "direction" : "IN" },
+      { "type" : "demo.pal::KMEANS_RESULT", "direction" : "OUT" }
+    ]
+}

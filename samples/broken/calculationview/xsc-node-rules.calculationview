@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- XS Classic rules: a join node takes exactly two inputs, a star join needs a CUBE view,
+     and a script view cannot be a DIMENSION view. -->
+<Calculation:scenario
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xmlns:Calculation="http://www.sap.com/ndb/BiModelCalculation.ecore"
+    schemaVersion="2.3"
+    id="CV_DEPOT_STOCK"
+    dataCategory="DIMENSION"
+    applyPrivilegeType="SQL_ANALYTIC_PRIVILEGE">
+  <dataSources>
+    <DataSource id="DEPOTS" type="DATA_BASE_TABLE">
+      <columnObject schemaName="STOCK" columnObjectName="DEPOTS"/>
+    </DataSource>
+    <DataSource id="BINS" type="DATA_BASE_TABLE">
+      <columnObject schemaName="STOCK" columnObjectName="BINS"/>
+    </DataSource>
+    <DataSource id="PALLETS" type="DATA_BASE_TABLE">
+      <columnObject schemaName="STOCK" columnObjectName="PALLETS"/>
+    </DataSource>
+  </dataSources>
+  <calculationViews>
+    <calculationView xsi:type="Calculation:JoinView" id="jn_three_way" cardinality="CN_N">
+      <input node="#DEPOTS"/>
+      <input node="#BINS"/>
+      <input node="#PALLETS"/>
+    </calculationView>
+    <calculationView xsi:type="Calculation:StarJoinView" id="star_depot">
+      <input node="#jn_three_way"/>
+    </calculationView>
+    <calculationView xsi:type="Calculation:ScriptView" id="script_bins"/>
+  </calculationViews>
+  <logicalModel id="star_depot">
+    <attributes>
+      <attribute id="DEPOT_ID">
+        <keyMapping columnObjectName="star_depot" columnName="DEPOT_ID"/>
+      </attribute>
+    </attributes>
+  </logicalModel>
+</Calculation:scenario>

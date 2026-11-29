@@ -1,0 +1,8 @@
+{ "acme.com.app1::MySynonym1" : {
+    "target" : {
+        "schema": "ERP_REPLICA",
+        "object": "CUSTOMER_MASTER"
+    },
+    "schema": "SALES_APP"
+  }
+}
