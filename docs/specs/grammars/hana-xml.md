@@ -170,7 +170,7 @@ attr_name       ::= ( letter | digit | "_" | ":" | "-" | "." ) { letter | digit 
 char_data       ::= { any_char - ( "<" | "&" ) } ;
 ```
 
-**Well-formedness errors.** Rule IDs for the languages of §1 (`docs/specs/diagnostics/syntax-rules.md`). Calculation views report every row as `HANA-LINT-101` instead.
+**Well-formedness errors.** Rule IDs for the languages of §1 (`docs/specs/diagnostics/syntax-rules.md`). Calculation views (`.calculationview`, `.hdbcalculationview`) report every row as `HANA-LINT-101` instead, with `Malformed calculation view XML:` before the message (`artifacts/calculationview-schema.md` §5).
 
 | Condition | Rule | Message | Span |
 | :--- | :--- | :--- | :--- |
@@ -193,21 +193,6 @@ char_data       ::= { any_char - ( "<" | "&" ) } ;
 - After an unterminated comment, CDATA section, PI, declaration or attribute value that reaches the end of the file, the elements still open are not reported again.
 
 **Not checked** (accepted silently): DTD content (`<!DOCTYPE>` is skipped), undefined entity names (`&nbsp;`), a bare `&` in text or values, a `<` in text content, duplicate attributes, multiple root elements, text before the root, unbound namespace prefixes, root element names.
-
---- | :--- | :--- |
-| `<!--` without `-->` | `Unterminated XML comment` | the `<!--` opener |
-| `<![CDATA[` without `]]>` | `Unterminated CDATA section` | the `<![CDATA[` opener |
-| `<?` without `?>` | `Unterminated XML processing instruction` | the `<?` opener |
-| `<name` without `>` (quotes respected) | `Unterminated opening XML tag` | the first 20 characters from `<` |
-| `</name` without `>` | `Unterminated closing tag` | the first 4 characters from `</` |
-| Attribute without `=`, value not quoted, value quote not closed, or stray character in the tag | `Expected '=' after attribute '<a>'` / `Expected quoted value for attribute '<a>'` / `Unterminated quote in attribute '<a>'` / `Unexpected character '<c>' inside element attributes` | the whole tag |
-| `</b>` while `<a>` is open | `Mismatched closing tag '</b>' (expected '</a>')` | the end tag |
-| `</a>` with nothing open | `Unexpected closing tag '</a>'` | the end tag |
-| Element still open at end of file | `Unclosed XML element '<a>'` | the start tag |
-
-**Not checked** (accepted silently): `<!DOCTYPE>` declarations, undefined entity names (`&nbsp;`), a bare `&` or `<` inside an attribute value, duplicate attributes, multiple root elements, text before the root, unbound namespace prefixes.
-
-Diagnostics: `.calculationview` / `.hdbcalculationview` report these errors as `HANA-LINT-101` (`artifacts/calculationview-schema.md` §5). Syntax checks for the other languages of §1 are specified in `docs/specs/diagnostics/syntax-rules.md`.
 
 ---
 
