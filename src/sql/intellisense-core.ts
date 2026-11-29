@@ -1,6 +1,7 @@
 import {
   SQL_BUILT_IN_LIBRARIES,
   SQL_FUNCTIONS,
+  SQL_GRAPH_BODY_FUNCTIONS,
   SQL_KEYWORD_ENTRIES,
   SQL_KEYWORDS_MAP,
   SQL_LIBRARY_MEMBERS,
@@ -238,6 +239,33 @@ const FUNCTIONS_BY_NAME: ReadonlyMap<string, SqlFunctionEntry> = new Map(
   SQL_FUNCTIONS.map((f) => [f.name.toUpperCase(), f])
 );
 
+/** GraphScript built-ins named like SQL words (`SOURCE`, `INTEGER`, `TO_INTEGER`): only inside graph bodies (§6.5). */
+const GRAPH_BODY_FUNCTIONS_BY_NAME: ReadonlyMap<string, SqlFunctionEntry> = new Map(
+  SQL_GRAPH_BODY_FUNCTIONS.map((f) => [f.name.toUpperCase(), f])
+);
+
+/**
+ * `true` when `offset` of the masked text lies in a GraphScript body `[XSA]` `[HDI]` `[CLOUD]`: after the first `BEGIN`
+ * that follows a `LANGUAGE GRAPH` header and before the first `END` that is not `END TRAVERSE [ALL]`. GraphScript
+ * blocks use braces, so the body nests no `BEGIN` or `CASE` (sql-sqlscript.md §3.4.1).
+ */
+export function isInGraphBody(masked: string, offset: number): boolean {
+  let header = -1;
+  for (const m of masked.matchAll(/\bLANGUAGE\s+GRAPH\b/gi)) {
+    if (m.index >= offset) break;
+    header = m.index + m[0].length;
+  }
+  if (header < 0) return false;
+  const begin = /\bBEGIN\b/gi;
+  begin.lastIndex = header;
+  const b = begin.exec(masked);
+  if (!b || b.index + b[0].length > offset) return false;
+  const end = /\bEND\b(?!\s+TRAVERSE\b)/gi;
+  end.lastIndex = b.index + b[0].length;
+  const e = end.exec(masked);
+  return !e || offset <= e.index;
+}
+
 const LIBRARIES_BY_NAME = new Map(
   SQL_BUILT_IN_LIBRARIES.map((l) => [l.name.toUpperCase(), l])
 );
@@ -356,6 +384,7 @@ const CATEGORY_LABELS: Readonly<Record<string, string>> = {
   'calculation-engine': 'Calculation Engine operator',
   sqlscript: 'SQLScript built-in',
   graphscript: 'GraphScript built-in',
+  'graphscript-body': 'GraphScript built-in',
   'sqlscript-library': 'SQLScript library member',
 };
 
@@ -792,10 +821,15 @@ export function getSqlHover(
 
   // 4. Built-in SQL/GraphScript/CE function, unless the context makes the word a keyword or type:
   //    `LEFT JOIN` (no call parentheses), `geom ST_POINT(4326)` (a column type, not `NEW ST_POINT(...)`).
+  //    Inside a GraphScript body a call of a graph-body built-in comes first (`SOURCE(:e)`, `INTEGER(:x)`, §6.5).
+  const isCall = nextCharIsOpenParen(masked, end);
+  const graphFn = isCall ? GRAPH_BODY_FUNCTIONS_BY_NAME.get(identUpper) : undefined;
+  if (graphFn && isInGraphBody(masked, start)) {
+    return { markdown: formatFunctionMarkdown(graphFn, options), start, end };
+  }
   const fn = FUNCTIONS_BY_NAME.get(identUpper);
   const kw = SQL_KEYWORDS_MAP[identUpper];
   if (fn) {
-    const isCall = nextCharIsOpenParen(masked, end);
     const keywordContext =
       kw !== undefined &&
       ((!isCall && requiresCallParens(fn)) ||
@@ -1002,7 +1036,8 @@ export function getSqlSignatureHelp(
       }
     }
   } else {
-    fnEntry = FUNCTIONS_BY_NAME.get(fnUpper);
+    const graphFn = GRAPH_BODY_FUNCTIONS_BY_NAME.get(fnUpper);
+    fnEntry = (graphFn && isInGraphBody(masked, start) ? graphFn : undefined) ?? FUNCTIONS_BY_NAME.get(fnUpper);
   }
 
   if (!fnEntry || fnEntry.isConstant || fnEntry.kind === 'niladic') return null;

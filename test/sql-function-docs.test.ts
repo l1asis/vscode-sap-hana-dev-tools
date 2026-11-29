@@ -8,8 +8,8 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { REPO_ROOT } from './helpers/conformance';
 import { tokenize, has } from './helpers/tm';
-import { getSqlCompletions, getSqlHover, getSqlSignatureHelp } from '../src/sql/intellisense-core';
-import { SQL_FUNCTIONS, SQL_LIBRARY_MEMBERS } from '../src/sql/sql-catalog';
+import { getSqlCompletions, getSqlHover, getSqlSignatureHelp, isInGraphBody } from '../src/sql/intellisense-core';
+import { SQL_FUNCTIONS, SQL_GRAPH_BODY_FUNCTIONS, SQL_LIBRARY_MEMBERS } from '../src/sql/sql-catalog';
 
 interface FnJson {
   name: string;
@@ -78,8 +78,16 @@ test('functions: documented additions are present, undocumented names are gone',
   ]) {
     assert.ok(!has(n), `${n} is not cataloged`);
   }
-  // GraphScript accessors named like SQL clause words are not global functions
-  for (const n of ['SOURCE', 'TARGET']) assert.ok(!catalog.functions.some((f) => f.name === n && f.category === 'graphscript'));
+  // GraphScript built-ins named like SQL words are cataloged only for LANGUAGE GRAPH bodies, never as global functions
+  const graphBody = ['SOURCE', 'TARGET', 'INTEGER', 'BIGINT', 'DOUBLE', 'VARCHAR', 'NVARCHAR', 'DATE', 'TIMESTAMP'];
+  const casts = ['TO_BOOLEAN', 'TO_INTEGER', 'TO_BIGINT', 'TO_DOUBLE', 'TO_NVARCHAR', 'TO_TIMESTAMP', 'TO_DATE'];
+  for (const n of [...graphBody, ...casts]) {
+    assert.ok(catalog.functions.some((f) => f.name === n && f.library === 'GRAPHSCRIPT' && f.category === 'graphscript-body'), `${n} is a graph-body built-in`);
+    assert.ok(SQL_GRAPH_BODY_FUNCTIONS.some((f) => f.name === n), `${n} is emitted for graph bodies`);
+  }
+  for (const n of graphBody) assert.ok(!SQL_FUNCTIONS.some((f) => f.name === n), `${n} is not a global function`);
+  // the SQL conversion functions of the same name stay global
+  for (const n of casts) assert.equal(SQL_FUNCTIONS.find((f) => f.name === n)?.library, 'SYS', n);
 });
 
 test('functions: platform tags follow the reference that documents the function', () => {
@@ -207,6 +215,47 @@ test('hover: GraphScript, hierarchy, table and library functions', () => {
   assert.match(lib, /SQLScript library member/);
 });
 
+test('hover: GraphScript body built-ins resolve only inside LANGUAGE GRAPH bodies', () => {
+  const proc = [
+    'CREATE PROCEDURE hops (OUT n BIGINT) LANGUAGE GRAPH READS SQL DATA AS',
+    'BEGIN',
+    '  FOREACH e IN EDGES(:g) {',
+    '    VERTEX a = SOURCE(:e);',
+    '    IF (:e.closed) { END TRAVERSE; }',
+    '    INTEGER i = INTEGER(:e.len);',
+    '    n = TO_BIGINT(:e.cnt, 0L) + TARGET (:e).id;',
+    '  }',
+    'END;',
+    'SELECT * FROM HIERARCHY (SOURCE (SELECT node_id, parent_id FROM h));',
+    "SELECT TO_BIGINT('7'), CAST(a AS NVARCHAR(10)) FROM DUMMY;",
+  ].join('\n');
+  assert.match(hoverAt(proc, 'SOURCE')!, /SOURCE\(<edge>\) -> VERTEX[\s\S]*_GraphScript built-in_ · `\[XSA\]` `\[HDI\]` `\[CLOUD\]`/);
+  assert.match(hoverAt(proc, 'TARGET')!, /TARGET\(<edge>\) -> VERTEX/, 'after END TRAVERSE, with a space before the parenthesis');
+  assert.match(hoverAt(proc, 'INTEGER', 1)!, /INTEGER\(<value>\) -> INTEGER[\s\S]*`<value>` _\(INTEGER, DOUBLE or BIGINT\)_/);
+  assert.match(hoverAt(proc, 'TO_BIGINT')!, /TO_BIGINT\(<value> \[, <default>\]\) -> BIGINT/);
+  // no call parentheses: the data type card
+  assert.match(hoverAt(proc, 'INTEGER', 0)!, /SAP HANA data type/);
+  // after the body: the SQL meanings
+  assert.match(hoverAt(proc, 'SOURCE', 1)!, /^```sql\nSOURCE\n```/);
+  assert.match(hoverAt(proc, 'TO_BIGINT', 1)!, /TO_BIGINT\(<value>\) -> BIGINT[\s\S]*Data type conversion function/);
+  assert.match(hoverAt(proc, 'NVARCHAR')!, /SAP HANA data type/);
+  // a SQLScript routine is no graph body
+  const sqlscript = 'CREATE PROCEDURE q LANGUAGE SQLSCRIPT AS BEGIN x = INTEGER(1); END;';
+  assert.ok(!hoverAt(sqlscript, 'INTEGER')!.includes('INTEGER(<value>)'));
+});
+
+test('hover: the graph body runs from BEGIN to the first END that is not END TRAVERSE', () => {
+  const at = (code: string, marker: string) => isInGraphBody(code, code.indexOf(marker));
+  const anon = 'DO (IN k BIGINT => ?) LANGUAGE GRAPH\nBEGIN\n  x = 1; END TRAVERSE ALL; y = 2;\nEND; z = 3;';
+  assert.ok(at(anon, 'x ='));
+  assert.ok(at(anon, 'y ='), 'END TRAVERSE ALL does not end the body');
+  assert.ok(!at(anon, 'z ='), 'after the body');
+  assert.ok(!at(anon, 'k BIGINT'), 'the header is no body');
+  assert.ok(!at('SELECT a FROM t; x = 1;', 'x ='), 'no LANGUAGE GRAPH');
+  const twice = 'CREATE PROCEDURE a LANGUAGE GRAPH AS BEGIN p = 1; END; CREATE PROCEDURE b LANGUAGE SQLSCRIPT AS BEGIN q = 1; END;';
+  assert.ok(at(twice, 'p =') && !at(twice, 'q ='));
+});
+
 // ---------------------------------------------------------------------------
 // signature help
 // ---------------------------------------------------------------------------
@@ -216,6 +265,18 @@ const sigAt = (code: string) => {
   const sig = s.signatures[s.activeSignature];
   return { label: sig.label, params: sig.parameters.map((p) => p.label), active: sig.parameters[s.activeParameter], index: s.activeParameter };
 };
+
+test('signature help: GraphScript casts inside graph bodies, SQL conversion functions outside', () => {
+  const body = 'DO LANGUAGE GRAPH BEGIN BIGINT b = TO_BIGINT(:x, ';
+  const inBody = sigAt(body);
+  assert.equal(inBody.label, 'TO_BIGINT(<value> [, <default>]) -> BIGINT');
+  assert.deepEqual(inBody.params, ['<value>', '<default>']);
+  assert.equal(inBody.index, 1);
+  assert.equal(sigAt('DO LANGUAGE GRAPH BEGIN VERTEX v = SOURCE(').label, 'SOURCE(<edge>) -> VERTEX');
+  assert.equal(sigAt('SELECT TO_BIGINT(').label, 'TO_BIGINT(<value>) -> BIGINT');
+  const hierarchy = 'SELECT * FROM HIERARCHY (SOURCE (';
+  assert.equal(getSqlSignatureHelp(hierarchy, hierarchy.length), null, 'the hierarchy SOURCE clause is no call');
+});
 
 test('signature help: optional positional arguments are separate, documented parameters', () => {
   const r = sigAt('SELECT ROUND(1.5, ');

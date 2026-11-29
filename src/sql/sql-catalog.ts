@@ -25318,6 +25318,399 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
   }
 ];
 
+/** GraphScript built-ins named like SQL words, resolved only inside `LANGUAGE GRAPH` bodies (category region `graph-body`). */
+export const SQL_GRAPH_BODY_FUNCTIONS: readonly SqlFunctionEntry[] = [
+  {
+    "name": "BIGINT",
+    "library": "GRAPHSCRIPT",
+    "category": "graphscript-body",
+    "kind": "function",
+    "platforms": [
+      "XSA",
+      "HDI"
+    ],
+    "signatures": [
+      "BIGINT(<value>)"
+    ],
+    "params": [
+      {
+        "name": "value",
+        "type": "BIGINT, INTEGER or DOUBLE",
+        "description": ""
+      }
+    ],
+    "returnType": "BIGINT",
+    "description": "Converts a number to BIGINT; a value out of range raises a conversion error. GraphScript (`LANGUAGE GRAPH`) only."
+  },
+  {
+    "name": "DATE",
+    "library": "GRAPHSCRIPT",
+    "category": "graphscript-body",
+    "kind": "function",
+    "platforms": [
+      "CLOUD"
+    ],
+    "signatures": [
+      "DATE(<string>)"
+    ],
+    "params": [
+      {
+        "name": "string",
+        "type": "NVARCHAR",
+        "description": ""
+      }
+    ],
+    "returnType": "DATE",
+    "description": "Parses a string as a DATE; an invalid string raises a conversion error. GraphScript (`LANGUAGE GRAPH`) only."
+  },
+  {
+    "name": "DOUBLE",
+    "library": "GRAPHSCRIPT",
+    "category": "graphscript-body",
+    "kind": "function",
+    "platforms": [
+      "XSA",
+      "HDI"
+    ],
+    "signatures": [
+      "DOUBLE(<value>)"
+    ],
+    "params": [
+      {
+        "name": "value",
+        "type": "DOUBLE, INTEGER or BIGINT",
+        "description": ""
+      }
+    ],
+    "returnType": "DOUBLE",
+    "description": "Converts a number to DOUBLE. GraphScript (`LANGUAGE GRAPH`) only."
+  },
+  {
+    "name": "INTEGER",
+    "library": "GRAPHSCRIPT",
+    "category": "graphscript-body",
+    "kind": "function",
+    "platforms": [
+      "XSA",
+      "HDI"
+    ],
+    "signatures": [
+      "INTEGER(<value>)"
+    ],
+    "params": [
+      {
+        "name": "value",
+        "type": "INTEGER, DOUBLE or BIGINT",
+        "description": ""
+      }
+    ],
+    "returnType": "INTEGER",
+    "description": "Converts a number to INTEGER; a value out of range raises a conversion error. GraphScript (`LANGUAGE GRAPH`) only."
+  },
+  {
+    "name": "NVARCHAR",
+    "library": "GRAPHSCRIPT",
+    "category": "graphscript-body",
+    "kind": "function",
+    "platforms": [
+      "XSA",
+      "HDI"
+    ],
+    "signatures": [
+      "NVARCHAR(<value>)"
+    ],
+    "params": [
+      {
+        "name": "value",
+        "type": "VARCHAR",
+        "description": ""
+      }
+    ],
+    "returnType": "NVARCHAR",
+    "description": "Converts a VARCHAR string to NVARCHAR. GraphScript (`LANGUAGE GRAPH`) only."
+  },
+  {
+    "name": "SOURCE",
+    "library": "GRAPHSCRIPT",
+    "category": "graphscript-body",
+    "kind": "function",
+    "platforms": [
+      "XSA",
+      "HDI",
+      "CLOUD"
+    ],
+    "signatures": [
+      "SOURCE(<edge>)"
+    ],
+    "params": [
+      {
+        "name": "edge",
+        "type": "EDGE",
+        "description": ""
+      }
+    ],
+    "returnType": "VERTEX",
+    "description": "Returns the vertex an edge starts from. On an inverse graph it returns the inverse result. GraphScript (`LANGUAGE GRAPH`) only."
+  },
+  {
+    "name": "TARGET",
+    "library": "GRAPHSCRIPT",
+    "category": "graphscript-body",
+    "kind": "function",
+    "platforms": [
+      "XSA",
+      "HDI",
+      "CLOUD"
+    ],
+    "signatures": [
+      "TARGET(<edge>)"
+    ],
+    "params": [
+      {
+        "name": "edge",
+        "type": "EDGE",
+        "description": ""
+      }
+    ],
+    "returnType": "VERTEX",
+    "description": "Returns the vertex an edge points to. On an inverse graph it returns the inverse result. GraphScript (`LANGUAGE GRAPH`) only."
+  },
+  {
+    "name": "TIMESTAMP",
+    "library": "GRAPHSCRIPT",
+    "category": "graphscript-body",
+    "kind": "function",
+    "platforms": [
+      "XSA",
+      "HDI",
+      "CLOUD"
+    ],
+    "signatures": [
+      "TIMESTAMP(<string>)"
+    ],
+    "params": [
+      {
+        "name": "string",
+        "type": "NVARCHAR",
+        "description": ""
+      }
+    ],
+    "returnType": "TIMESTAMP",
+    "description": "Parses a string as a TIMESTAMP; an invalid string raises a conversion error. GraphScript (`LANGUAGE GRAPH`) only."
+  },
+  {
+    "name": "TO_BIGINT",
+    "library": "GRAPHSCRIPT",
+    "category": "graphscript-body",
+    "kind": "function",
+    "platforms": [
+      "CLOUD"
+    ],
+    "signatures": [
+      "TO_BIGINT(<value> [, <default>])"
+    ],
+    "params": [
+      {
+        "name": "value",
+        "type": "BIGINT, INTEGER, DOUBLE, NVARCHAR or BOOLEAN",
+        "description": ""
+      },
+      {
+        "name": "default",
+        "type": "BIGINT",
+        "optional": true,
+        "description": "Returned instead when the cast fails or the value is NULL."
+      }
+    ],
+    "returnType": "BIGINT",
+    "description": "Converts a value to BIGINT; out of range raises a conversion error unless a default is given. GraphScript (`LANGUAGE GRAPH`) only."
+  },
+  {
+    "name": "TO_BOOLEAN",
+    "library": "GRAPHSCRIPT",
+    "category": "graphscript-body",
+    "kind": "function",
+    "platforms": [
+      "CLOUD"
+    ],
+    "signatures": [
+      "TO_BOOLEAN(<value> [, <default>])"
+    ],
+    "params": [
+      {
+        "name": "value",
+        "type": "BOOLEAN, INTEGER, BIGINT or NVARCHAR",
+        "description": ""
+      },
+      {
+        "name": "default",
+        "type": "BOOLEAN",
+        "optional": true,
+        "description": "Returned instead when the cast fails or the value is NULL."
+      }
+    ],
+    "returnType": "BOOLEAN",
+    "description": "Converts 1 / 0, true / false or the strings '1', '0', 'true', 'false' (any case) to BOOLEAN; any other value raises an error unless a default is given. GraphScript (`LANGUAGE GRAPH`) only."
+  },
+  {
+    "name": "TO_DATE",
+    "library": "GRAPHSCRIPT",
+    "category": "graphscript-body",
+    "kind": "function",
+    "platforms": [
+      "CLOUD"
+    ],
+    "signatures": [
+      "TO_DATE(<value> [, <default>])"
+    ],
+    "params": [
+      {
+        "name": "value",
+        "type": "DATE or NVARCHAR",
+        "description": ""
+      },
+      {
+        "name": "default",
+        "type": "DATE",
+        "optional": true,
+        "description": "Returned instead when the cast fails or the value is NULL."
+      }
+    ],
+    "returnType": "DATE",
+    "description": "Converts a string to DATE, or returns the default when that fails. GraphScript (`LANGUAGE GRAPH`) only."
+  },
+  {
+    "name": "TO_DOUBLE",
+    "library": "GRAPHSCRIPT",
+    "category": "graphscript-body",
+    "kind": "function",
+    "platforms": [
+      "CLOUD"
+    ],
+    "signatures": [
+      "TO_DOUBLE(<value> [, <default>])"
+    ],
+    "params": [
+      {
+        "name": "value",
+        "type": "DOUBLE, INTEGER, BIGINT or NVARCHAR",
+        "description": ""
+      },
+      {
+        "name": "default",
+        "type": "DOUBLE",
+        "optional": true,
+        "description": "Returned instead when the cast fails or the value is NULL."
+      }
+    ],
+    "returnType": "DOUBLE",
+    "description": "Converts a value to DOUBLE, or returns the default when that fails. GraphScript (`LANGUAGE GRAPH`) only."
+  },
+  {
+    "name": "TO_INTEGER",
+    "library": "GRAPHSCRIPT",
+    "category": "graphscript-body",
+    "kind": "function",
+    "platforms": [
+      "CLOUD"
+    ],
+    "signatures": [
+      "TO_INTEGER(<value> [, <default>])"
+    ],
+    "params": [
+      {
+        "name": "value",
+        "type": "INTEGER, DOUBLE, BIGINT, NVARCHAR or BOOLEAN",
+        "description": ""
+      },
+      {
+        "name": "default",
+        "type": "INTEGER",
+        "optional": true,
+        "description": "Returned instead when the cast fails or the value is NULL."
+      }
+    ],
+    "returnType": "INTEGER",
+    "description": "Converts a value to INTEGER; out of range raises a conversion error unless a default is given. GraphScript (`LANGUAGE GRAPH`) only."
+  },
+  {
+    "name": "TO_NVARCHAR",
+    "library": "GRAPHSCRIPT",
+    "category": "graphscript-body",
+    "kind": "function",
+    "platforms": [
+      "CLOUD"
+    ],
+    "signatures": [
+      "TO_NVARCHAR(<value> [, <default>])"
+    ],
+    "params": [
+      {
+        "name": "value",
+        "type": "NVARCHAR, INTEGER, BIGINT, DOUBLE or BOOLEAN",
+        "description": ""
+      },
+      {
+        "name": "default",
+        "type": "NVARCHAR",
+        "optional": true,
+        "description": "Returned instead when the cast fails or the value is NULL."
+      }
+    ],
+    "returnType": "NVARCHAR",
+    "description": "Converts a value to its NVARCHAR text, or returns the default for NULL. GraphScript (`LANGUAGE GRAPH`) only."
+  },
+  {
+    "name": "TO_TIMESTAMP",
+    "library": "GRAPHSCRIPT",
+    "category": "graphscript-body",
+    "kind": "function",
+    "platforms": [
+      "CLOUD"
+    ],
+    "signatures": [
+      "TO_TIMESTAMP(<value> [, <default>])"
+    ],
+    "params": [
+      {
+        "name": "value",
+        "type": "TIMESTAMP or NVARCHAR",
+        "description": ""
+      },
+      {
+        "name": "default",
+        "type": "TIMESTAMP",
+        "optional": true,
+        "description": "Returned instead when the cast fails or the value is NULL."
+      }
+    ],
+    "returnType": "TIMESTAMP",
+    "description": "Converts a string to TIMESTAMP, or returns the default when that fails. GraphScript (`LANGUAGE GRAPH`) only."
+  },
+  {
+    "name": "VARCHAR",
+    "library": "GRAPHSCRIPT",
+    "category": "graphscript-body",
+    "kind": "function",
+    "platforms": [
+      "XSA",
+      "HDI"
+    ],
+    "signatures": [
+      "VARCHAR(<value>)"
+    ],
+    "params": [
+      {
+        "name": "value",
+        "type": "NVARCHAR",
+        "description": ""
+      }
+    ],
+    "returnType": "VARCHAR",
+    "description": "Converts an NVARCHAR string to VARCHAR. GraphScript (`LANGUAGE GRAPH`) only."
+  }
+];
+
 export const SQL_LIBRARY_MEMBERS: Readonly<Record<string, readonly SqlFunctionEntry[]>> = {
   "SQLSCRIPT_SYNC": [
     {

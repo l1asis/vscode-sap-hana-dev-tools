@@ -155,7 +155,7 @@ A binding hovered on its own declaration counts that declaration; a name on the 
 | Field | Required | Meaning |
 | :--- | :---: | :--- |
 | `name`, `library` | yes | Upper-case name; `SYS`, `GRAPHSCRIPT` or a `SQLSCRIPT_*` library. `library:name` is unique. |
-| `category` | yes | Key of `categories`. A category with a `scope` is highlighted (before `(`) and cased by `functionCase`. |
+| `category` | yes | Key of `categories`. A category with a `scope` is highlighted (before `(`) and cased by `functionCase`. A category that also names a `region` is highlighted, hovered and given signature help only inside that region, and is not cased by `functionCase` (§6.5). |
 | `kind` | yes | `function`, `aggregate`, `window`, `table-function`, `procedure`, `method` (`<geometry>.ST_Area()`), `constructor` (`NEW ST_Point(...)`, `ARRAY(...)`), `constant` (library constants), `niladic` (no parentheses: `CURRENT_DATE`). |
 | `receiverType` | methods | Type the method is called on (`ST_Geometry`, `ST_LineString`, ...). |
 | `platforms` | yes | Platforms whose reference documents the function: Platform references → `[XSC]` `[XSA]` `[HDI]`, Cloud references → `[CLOUD]`. |
@@ -166,7 +166,7 @@ A binding hovered on its own declaration counts that declaration; a name on the 
 | `description` | yes | One short statement in our own words of what the function returns or does, without platform badges. Never a sentence copied from the reference. |
 | `source` | no | Chapter cited as `<guide>/<file>.md § <heading>`. |
 
-Functions not documented by any SAP HANA reference are not cataloged. Two GraphScript accessors, `SOURCE(<edge>)` and `TARGET(<edge>)`, are left out on purpose: `SOURCE (` also starts the clause of `HIERARCHY(SOURCE (SELECT ...))`. A global entry would mis-highlight that clause and give it the wrong hover. The same holds for the GraphScript type casts `INTEGER(...)`, `BIGINT(...)`, `DOUBLE(...)`, `NVARCHAR(...)` and `TIMESTAMP(...)` (Property Graph Engine Reference § Type Casts; there is no `VARCHAR` cast). Context-scoped highlighting and hover inside `LANGUAGE GRAPH` bodies are not implemented yet.
+Functions not documented by any SAP HANA reference are not cataloged. GraphScript built-ins named like an SQL word that plain SQL also follows with `(` (`SOURCE(<edge>)`, `TARGET(<edge>)`, the type casts) are in category `graphscript-body`, region `graph-body`, never global functions (§6.5).
 
 **Verified absent:** these names are in neither the SAP HANA guides (a whole-word search of every guide, including the prebuilt PDFs, Data Lake, SDI and Modeling guides) nor the SAP Help Portal (full-text search of all products, 2026-11-21; the same search finds `ST_LineInterpolatePoint`, `ST_VoronoiCell`, `ST_ConcaveHull` and `TO_DATS`): `ST_AllocatedSize`, `ST_AsEsriShape`, `ST_ClosestPoint`, `ST_CurveToLine`, `ST_Duplicates`, `ST_FlipCoordinates`, `ST_GeneratePoints`, `ST_GeohashBoundary`, `ST_GeohashNeighbors`, `ST_GeomFromEsriShape`, `ST_LineHash`, `ST_LineMerge`, `ST_MakeEnvelope`, `ST_MinimumBoundingCircle`, `ST_NumPatches`, `ST_PatchN`, `ST_SetPoint`, `ST_ShortestLine`, `ST_Split`, `ST_Subdivide`, `ST_VoronoiCellAggr`, `BITAT`, `RECORD_LOCK_STATE`, `ROW_LOCK_WAIT_STATISTICS`, `TO_TIMS`. Two near misses stay out too: `ST_InterpolatePoint` occurs once, in the `ST_LineLocatePoint` remarks, as a slip for the documented `ST_LineInterpolatePoint`; `geof:ST_SetSRID` is a GeoSPARQL function of the SPARQL Reference, not an SQL built-in.
 
@@ -211,6 +211,19 @@ _<Category label>[, <kind label>]_[ of `<receiverType>`] · `[XSC]` `[XSA]` `[HD
 
 - `detail`: `<first signature> -> <returnType>`. `documentation`: the hover card.
 - Insert text: the bare name for constants, niladic values and functions with optional parentheses (`CURRENT_TIMESTAMP`). Otherwise `NAME()` for zero-argument functions and the snippet `NAME($1)` for the rest.
+
+### 6.5 GraphScript body functions `[XSA]` `[HDI]` `[CLOUD]`
+
+> Source: SAP HANA Cloud, SAP HANA Database Property Graph Engine Reference, "Basic Edge Operations"; "Type Casts"; "Date and Time Functions"
+> Source: SAP HANA Graph Reference, "Type Casts"; "Time Functions"
+
+Category `graphscript-body` (`region: "graph-body"`) holds the GraphScript built-ins of `grammars/sql-sqlscript.md` §3.4.1: `SOURCE`, `TARGET`, the casts `INTEGER`, `BIGINT`, `DOUBLE`, `VARCHAR`, `NVARCHAR`, `DATE`, `TIMESTAMP` and the `[CLOUD]` casts `TO_BOOLEAN`, `TO_INTEGER`, `TO_BIGINT`, `TO_DOUBLE`, `TO_NVARCHAR`, `TO_TIMESTAMP`, `TO_DATE` (library `GRAPHSCRIPT`). They are emitted as `SQL_GRAPH_BODY_FUNCTIONS`, not into `SQL_FUNCTIONS`.
+
+- **Graph body:** from the first `BEGIN` after a `LANGUAGE GRAPH` header to the first `END` not followed by `TRAVERSE`, with comments and strings masked. The header belongs to `CREATE PROCEDURE`, `CREATE FUNCTION`, a headerless HDI routine or `DO [(...)] LANGUAGE GRAPH`.
+- **Hover:** inside a graph body, a word of the category directly followed by `(` gets the card of its `graphscript-body` entry, before the global function and keyword lookups. So `TO_INTEGER(:v, 2)` shows the GraphScript cast with its default argument, and `INTEGER(:x)` the cast instead of the data type. Without `(` (`INTEGER i = 1;`), or outside a body, the usual lookup applies: `SOURCE` and `INTEGER` keep their keyword and data type cards and `TO_INTEGER` its SQL card.
+- **Signature help:** inside a graph body the call name resolves in the category first, then globally.
+- **Completion:** not offered from the category. The words are already offered as keywords, data types or SQL functions, and a second item with the same label would only differ in the inserted parentheses.
+- **Formatter:** the category is not in `FUNCTIONS`. `INTEGER(:x)` keeps the data type case and `SOURCE(:e)` stays as written.
 
 ---
 

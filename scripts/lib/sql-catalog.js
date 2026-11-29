@@ -30,6 +30,8 @@ const EMIT_MODULES = {
 const WORD_RE = /^[A-Z_][A-Z0-9_]*$/;
 const ROLE_ID_RE = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 const CONST_RE = /^[A-Z][A-Z0-9_]*$/;
+/** Grammar regions a function category can be limited to (spec: grammars/sql-sqlscript.md §3.4.1). */
+const FUNCTION_REGIONS = ['graph-body'];
 
 class CatalogError extends Error {}
 
@@ -111,6 +113,8 @@ function loadCatalog(raw = { keywords: readJson(KEYWORDS_PATH), functions: readJ
   for (const [id, c] of categories) {
     if (!ROLE_ID_RE.test(id)) fail(`function category '${id}' must be kebab-case`);
     if (!c.description) fail(`function category '${id}': description is required`);
+    if (c.region !== undefined && !FUNCTION_REGIONS.includes(c.region)) fail(`function category '${id}': unknown region '${c.region}'`);
+    if (c.region !== undefined && !c.scope) fail(`function category '${id}': a region needs a scope`);
   }
   const functions = [];
   const fnKeys = new Set();
@@ -144,10 +148,15 @@ function functionsInCategories(model, categoryIds) {
   return [...new Set(model.functions.filter((f) => set.has(f.category)).map((f) => f.name))].sort();
 }
 
-/** Categories whose functions are highlighted as global calls (have a grammar scope). */
+/** Categories whose functions are highlighted as global calls (have a grammar scope and no region). */
 function globalFunctionNames(model) {
-  const cats = [...model.categories].filter(([, c]) => c.scope).map(([id]) => id);
+  const cats = [...model.categories].filter(([, c]) => c.scope && !c.region).map(([id]) => id);
   return functionsInCategories(model, cats);
+}
+
+/** Ids of the function categories limited to grammar region `region` (`graph-body`). */
+function regionCategories(model, region) {
+  return [...model.categories].filter(([, c]) => c.region === region).map(([id]) => id);
 }
 
 /** A library constant (`LEVEL_INFO CONSTANT VARCHAR(7)`) or other name used without a call. */
@@ -347,12 +356,14 @@ module.exports = {
   KEYWORDS_PATH,
   FUNCTIONS_PATH,
   PLATFORMS,
+  FUNCTION_REGIONS,
   EMIT_MODULES,
   CatalogError,
   loadCatalog,
   wordsWithRole,
   functionsInCategories,
   globalFunctionNames,
+  regionCategories,
   isConstantFunction,
   primaryScopedRole,
   formatKeywordCatalog,
