@@ -80,6 +80,7 @@ Rules enforced by SAP HANA SQLScript compiler:
 - **Target Extensions:** `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary`
 - **AST / Lexical Trigger:**
   - `EXEC` or `EXECUTE IMMEDIATE` statement whose SQL argument expression contains `||` concatenation combining string literals and SQLScript variables (`:var`, local identifiers), OR a string variable `EXEC :lv_sql` / `EXECUTE IMMEDIATE :lv_sql` initialized via `||` within the same block without parameterization.
+  - Not reported: a chain of string literals only (`EXEC 'SELECT a ' || 'FROM t'`). It is a static SQL string (`sql-intellisense.md` §10.5) and gets `HANA-PERF-006` like a single literal.
   - Suppression: Exempt if preceded by `@AnalyzerSuppress('SAP.USE_OF_DYNAMIC_SQL.PERFORMANCE')` / `-- hanasql-analyze-disable HANA-SEC-001`.
 - **Diagnostic Message:** `Dynamic SQL concatenation risks SQL injection. Use 'EXECUTE IMMEDIATE ... USING ...' with '?' placeholders for value arguments.`
 - **Auto-Fix / QuickFix:**

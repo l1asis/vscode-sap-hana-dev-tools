@@ -543,3 +543,115 @@ The position comes from a walk over the code tokens before the typed word. It fo
 - case modes;
 - each context of §9.2 positive and negative: unclosed bodies, headerless and library routines, declarations and handlers after statements, each branch and nested block, top level and artifacts, `CASE` expressions, `THEN` / `ELSE` of a `CASE`, after `END`, parentheses, conditions, strings, comments, `.`, `::`;
 - the setting.
+
+## 10. String Literal Refactors: Split and Join `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "Data Types" § Typed Constants
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "Operators" § Operator Precedence, § String Operators
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "EXEC", "USING and INTO Clauses in DSQL", "Scalar Variables" § Syntax (`<proc_default>`), "SIGNAL and RESIGNAL"
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "SQLScript Code Analyzer" § SINGLE_SPACE_LITERAL, § COMMIT_OR_ROLLBACK_IN_DYNAMIC_SQL
+> Source: SAP HANA Client Interface Programming Reference, "Node.js Connection Properties" (`abapVarCharMode`)
+> Source: SAP HANA Cloud, SAP HANA Database SQL Reference Guide, "Data Types" § Typed Constants, "Operators" § String Operators (QRC 3/2026, same rules as the Platform topics)
+
+Two code actions of kind `refactor.rewrite` cut a long string literal into a `||` chain and put a chain of literals back together. Both keep the value of the expression exactly. Where the tokens cannot show that, the action is not offered.
+
+### 10.1 Facts the actions rely on
+
+| Fact | Consequence |
+| :--- | :--- |
+| A character string constant is `'...'`, a Unicode one `N'...'`; `''` inside stands for one quote. | Both parts of a split keep the prefix. A split never falls between the two quotes of `''`. |
+| `X'...'` is a binary string constant; `DATE'...'`, `TIME'...'`, `TIMESTAMP'...'` are typed constants (with or without a space before the quote). | Neither is split or joined. |
+| Adjacent literals are not concatenated implicitly; `\|\|` concatenates. | A split inserts `\|\|`. |
+| `\|\|` binds more loosely than `*`, `/`, `+`, `-` and more tightly than comparisons. | A literal next to an arithmetic operator is not split, and is not part of a join. |
+| A `VARCHAR` concatenation is limited to 5000 characters; an `NVARCHAR` one to 64 MB. | A literal without `N` whose value is longer than 5000 characters is not split, and a join whose value would be longer is not offered. |
+| Under ABAP VARCHAR mode a single space and an empty string are the same value. | A split never creates a part `' '`. A join is not offered when an operand is `''` or `' '`. |
+| Many clauses that take a string, such as `COMMENT ... IS`, `CONTAINS`, `LANGUAGE`, `JSON SCHEMA` and many function arguments, are written as `<string_literal>` in the syntax, not as an expression. | A split is offered only in the expression positions of §10.3. A join turns a chain into one literal, so it is offered wherever the chain is. |
+
+### 10.2 Literals
+
+A **splittable literal** is a `string` token of the SQL tokenizer that:
+
+- is closed (its last quote is not part of a `''` pair);
+- has no prefix or the prefix `N` / `n`;
+- does not follow the word `DATE`, `TIME` or `TIMESTAMP`;
+- has a value (the text between the quotes with `''` read as `'`) of at most 5000 characters when it has no `N`.
+
+A literal inside a `-- hanasql-format off` region, a comment or another string is not a token and is never offered.
+
+### 10.3 Split string literal
+
+Offered when the selection is empty, the cursor is strictly between the quotes of a splittable literal `L` (not right after the opening quote, not right before the closing one), and `L` stands in one of these positions. "Before" and "after" mean the neighbouring code tokens, comments skipped.
+
+| # | Position | Before `L` | After `L` |
+| :-: | :--- | :--- | :--- |
+| 1 | Operand of a concatenation | `\|\|` | not `*`, `/`, `%`, `+`, `-` |
+| 1 | | not `*`, `/`, `%`, `+`, `-` | `\|\|` |
+| 2 | SQL of dynamic SQL | `EXEC`, or `IMMEDIATE` after `EXECUTE` | `;`, `INTO`, `USING`, `READS`, or the end of the text |
+| 3 | Value of a scalar assignment | `=` or `:=`, after a target `<name> { [ ... ] \| . <name> }` that starts a statement in a SQLScript body | `;` |
+| 4 | Default of a declaration | `DEFAULT`, `=` or `:=` of a `DECLARE` statement that starts a statement in a SQLScript body | `;` |
+| 5 | Message of `SIGNAL` / `RESIGNAL` | `SET MESSAGE_TEXT =` | `;` |
+
+"Starts a statement in a SQLScript body" is the walk of §9.2 (statement start, in a body).
+
+**Split point.** The cursor offset, moved in this order:
+
+1. Between the two quotes of `''`: to after the pair, or to before it when after would be the closing quote.
+2. Inside a word of the value (a letter, digit, `_`, `#` or `$` on both sides, or a `:` / `?` placeholder sign right before a name): to the start of that word, with its `:` or `?`. When that is the start of the value, to the end of the word instead. A split never cuts a name or a `:name` placeholder of dynamic SQL (§8.3 row 11).
+
+The action is not offered when the moved point is at the start or the end of the value, or when one part would be `' '`.
+
+**Edits.** `p` is the literal's prefix as written (none, `N` or `n`). With `hanasql.format.spacesAroundOperators` on (default), the operator is ` || `, otherwise `||`.
+
+| Title | Inserted at the split point |
+| :--- | :--- |
+| `Split string literal` | `'`, the operator, `p'` |
+| `Split string literal onto a new line` | `'`, a line break, the indent, `\|\|`, a space when the operator has spaces, `p'` |
+
+The indent of the new line is the leading whitespace of the line holding `L`'s opening quote plus one indent unit of the SQL formatter (`hanasql.format.indentSize` / `indentStyle`, falling back to the editor's tab size and `insertSpaces`). The formatter puts a line it breaks before `||` at that indent too (`sql-formatting.md` §4.6), so formatting moves only what no longer fits. The line break is the document's.
+
+```sql
+-- before (cursor after "FROM t1 ")
+EXEC 'SELECT a, b FROM t1 WHERE a > 0';
+-- Split string literal
+EXEC 'SELECT a, b FROM t1 ' || 'WHERE a > 0';
+-- Split string literal onto a new line
+EXEC 'SELECT a, b FROM t1 '
+    || 'WHERE a > 0';
+```
+
+### 10.4 Join string literals
+
+Offered when the cursor, or the whole selection, is on a literal `S` (from its first character to its last, prefix and quotes included) that belongs to a **constant chain**: the longest run `S1 || S2 || ... || Sk` (`k ≥ 2`) of code tokens around `S` where
+
+- every `Si` is a closed `string` token with the same prefix as `S1`, compared without letter case, and that prefix is none or `N`;
+- `S1` does not follow `DATE`, `TIME`, `TIMESTAMP`, `*`, `/`, `%`, `+` or `-`, and `Sk` is not followed by `*`, `/`, `%`, `+` or `-` (the run is shortened from that end instead, and the action is not offered when fewer than two literals are left);
+- there is no comment between `S1` and `Sk`;
+- no `Si` has the value `''` or `' '`;
+- without `N`, the joined value has at most 5000 characters.
+
+In a longer chain with other operands (`'a' || 'b' || :v || 'c'`), only the run of literals around the cursor is joined (`'ab' || :v || 'c'`). `||` is associative and a literal is never `NULL`, so the value is the same.
+
+**Edit.** Title `Join string literals`. The text from `S1`'s first character to `Sk`'s last is replaced by `S1`'s prefix, `'`, the texts between the quotes of `S1` ... `Sk` (escapes kept as written), and `'`. Line breaks and spaces between the operands go away.
+
+### 10.5 Dynamic SQL after a split
+
+A **static SQL string** is one closed literal, or a run `S1 || ... || Sk` as in §10.4 without its last two conditions (operand values and length), that makes up the whole SQL position of `EXEC` / `EXECUTE IMMEDIATE`. The analyzers read its joined value as they read a single literal: `HANA-SYN-029` and `HANA-SYN-043` (`syntax-rules.md`), `HANA-SEC-001` (`security-rules.md`) and `HANA-PERF-006` (`performance-rules.md`). A split therefore never turns a check off or a finding on. The SQLScript Code Analyzer of the database checks only a single literal; that is a limit of that tool, not of this extension.
+
+### 10.6 Scope and implementation
+
+- **Languages:** every SQL language of §1.1. Positions 3–5 occur only in SQLScript bodies.
+- **Setting:** `hanasql.sql.enableIntelliSense`, as for §8.
+- **Not covered:** JavaScript strings in `.xsjs` / `.xsjslib` (VS Code's JavaScript tooling), Classic KV string values, CDS, quoted identifiers.
+- **Code:** the shared reader of literals and static SQL strings in `src/analyzer/string-literals.ts`; the pure refactor logic in `src/sql/string-literal-refactor.ts` (`stringLiteralRefactors(text, start, end, options)` returns titles and edits); the `CodeActionProvider` in `src/sql/providers.ts` only reads the settings and maps offsets to ranges.
+
+### 10.7 Tests
+
+`test/string-literal-refactor.test.ts`:
+
+- each position of §10.3, positive and negative: a literal in `COMMENT ... IS`, a function argument, a `WHERE` comparison, an `UPDATE ... SET`, a `SELECT` list, an assignment outside a body, an assignment without `;`;
+- split points: `''` pairs (also next to the closing quote), words, `:name` and `?` placeholders, the edges of the value, a `' '` part;
+- prefixes: `N'`, `n'`; refused: `X'`, `DATE'...'`, `DATE '...'`, an unclosed literal, an arithmetic neighbour, a value over 5000 characters without `N`;
+- the new-line variant with spaces, tabs and an indented line; the operator without spaces;
+- join: whole chains, runs inside longer chains, a selection, mixed prefixes, comments, arithmetic neighbours at both ends, `''` and `' '` operands, the 5000-character limit;
+- every split followed by a join gives back the original text;
+- a split dynamic SQL literal keeps its `HANA-SYN-043` and `HANA-SYN-029` findings and gets no `HANA-SEC-001`.
