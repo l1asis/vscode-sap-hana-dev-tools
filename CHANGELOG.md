@@ -2,6 +2,13 @@
 
 All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
 
+## [0.15.0] - 2026-11-29
+
+### Added
+
+- **GraphScript Built-Ins:** Inside `LANGUAGE GRAPH` procedures, functions and `DO` blocks, `SOURCE(...)`, `TARGET(...)`, the `GRAPH(...)` constructor and the type casts are highlighted, with hover and signature help. The casts are `INTEGER`, `BIGINT`, `DOUBLE`, `VARCHAR`, `NVARCHAR`, `DATE` and `TIMESTAMP`, and on SAP HANA Cloud also `TO_INTEGER`, `TO_BIGINT` and the other `TO_*` casts with a default value. Outside these bodies nothing changes: `HIERARCHY(SOURCE (...))`, `NVARCHAR(10)` column types and the SQL `TO_*` functions keep their usual highlighting and hover.
+- **GraphScript Declarations:** `GRAPH`, `VERTEX`, `EDGE`, `WEIGHTEDPATH`, `MULTISET`, `SEQUENCE`, `MAP` and `PRIORITYQUEUE` are highlighted as types in declarations and type arguments, such as `VERTEX v(:g, 1);` or `MAP<VERTEX, DOUBLE> m(:g, 1024L);`. Traversal hooks (`ON VISIT VERTEX (VERTEX v) { ... }`) and `BIGINT` literals such as `123L` are highlighted too, and so is the language name in `LANGUAGE GRAPH`.
+
 ## [0.14.0] - 2026-11-29
 
 ### Added
