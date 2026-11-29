@@ -6,11 +6,7 @@ All notable changes to the **Developer Tools for SAP HANA** extension will be do
 
 ### Added
 
-- **XSJS through TypeScript:** `.xsjs` and `.xsjslib` files are served as JavaScript by VS Code's TypeScript service: completion for locals and built-ins, hover with inferred types, go to definition, references, rename and syntax errors. Works with the built-in TypeScript (a TypeScript server plugin) and with TypeScript 7 (a content mapper; the workspace must be trusted and `node` must be on `PATH`). The `# Changelog
-
-All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
-
- API, XSDS and XSUnit are typed without setup. `hanasql.xsjs.languageService: "off"` keeps TypeScript out, and the extension's own XSJS features serve the files instead.
+- **XSJS through TypeScript:** `.xsjs` and `.xsjslib` files are served as JavaScript by VS Code's TypeScript service: completion for locals and built-ins, hover with inferred types, go to definition, references, rename and syntax errors. Works with the built-in TypeScript (a TypeScript server plugin) and with TypeScript 7 (a content mapper; the workspace must be trusted and `node` must be on `PATH`). The `$` API, XSDS and XSUnit are typed without setup. `hanasql.xsjs.languageService: "off"` keeps TypeScript out, and the extension's own XSJS features serve the files instead.
 - **XSJS Dialects:** `hanasql.xsjs.dialect` tells XS Classic / `@sap/xsjs` scripts from `@sap/async-xsjs` ES modules (`auto` reads the nearest `package.json`). XS Classic's guarded `catch (e if ...)` is accepted. In `@sap/async-xsjs` files the asynchronous XS API calls return Promises, so a missing `await` shows up as a type error under `// @ts-check`.
 - **`$.import` Across Files:** Libraries loaded with `$.import("<package>", "<library>")` are found in the workspace, with completion, hover and go to definition for their members. A library the workspace does not contain gets an information note (`HANA-LINT-010`). A command writes a `jsconfig.json` that includes all XSJS files, so references and rename reach files that are not open.
 - **SQLScript Rename & References:** Rename Symbol, Find All References, Go to Definition and Document Highlight for parameters, variables, cursors, conditions, loop variables and implicit table variables, with nested block scopes, conflict checks and a Refactor Preview for edits that might change behavior. Hover shows a variable's type, `CONSTANT`, default and last assignment.
