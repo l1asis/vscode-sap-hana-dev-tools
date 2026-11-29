@@ -17,6 +17,7 @@ import { TYPES } from '../formatter/keywords';
 import { analyzeSqlPerformance, declaredArrays, type RoutineParam } from './sql-performance';
 import { analyzeRowOrder } from './sql-order-by';
 import { parseRoutineHeader } from './sql-header';
+import { joinedValue, staticStringLiterals } from './string-literals';
 import { checkVariableColon } from './variable-colon';
 
 interface IndexedStatement {
@@ -532,7 +533,9 @@ function analyzeDynamicSqlStatement(
   }
   concatParts.push(currentPart);
 
-  const hasConcat = concatParts.length > 1;
+  // A chain of literals only is a static SQL string, like one literal (sql-intellisense.md §10.5).
+  const staticLiterals = staticStringLiterals(exprTokens, 0, exprTokens.length);
+  const hasConcat = concatParts.length > 1 && !staticLiterals;
   const singleVar =
     !hasConcat && exprTokens.length === 1 && (exprTokens[0].type === 'var' || exprTokens[0].type === 'word')
       ? exprTokens[0].text.toUpperCase()
@@ -584,10 +587,7 @@ function analyzeDynamicSqlStatement(
   }
 
   // Case 3: Safe or literal EXEC/EXECUTE IMMEDIATE -> still flag dynamic SQL as Info for optimizer visibility
-  const sqlText =
-    exprTokens.length === 1 && exprTokens[0].type === 'string'
-      ? unescapeSingleQuotedSql(exprTokens[0].text).toUpperCase()
-      : '';
+  const sqlText = staticLiterals ? joinedValue(staticLiterals).toUpperCase() : '';
   const isCommitOrRollback = /\b(?:COMMIT|ROLLBACK)\b/.test(sqlText);
   diagnostics.push({
     ruleId: 'HANA-PERF-006',

@@ -1,6 +1,7 @@
 import { type Token } from '../formatter/tokenizer';
 import { parseRoutineHeader } from './sql-header';
 import { findLineNumber } from './sql-order';
+import { joinedValue, staticStringLiterals, staticStringRunEnd } from './string-literals';
 import {
   type AnalyzerDiagnostic,
   type CodeFixSuggestion,
@@ -108,13 +109,16 @@ interface BlockScope {
 }
 
 /**
- * The first keyword of a static dynamic SQL literal when it changes data or the catalog (`EXEC 'DROP TABLE t'`),
- * or `''`. Only a single string literal is inspected: a concatenation (`'...' || :v`) or a variable is not.
+ * The first keyword of a static dynamic SQL string when it changes data or the catalog (`EXEC 'DROP TABLE t'`,
+ * `EXEC 'DROP ' || 'TABLE t'`), or `''`. Only a static SQL string (one literal, or a chain of literals only:
+ * `sql-intellisense.md` §10.5) is inspected: a concatenation with a variable (`'...' || :v`) or a variable is not.
  */
 function staticDynamicSqlWrite(codeTokens: readonly Token[], k: number): string {
-  const lit = codeTokens[k];
-  if (!lit || lit.type !== 'string' || codeTokens[k + 1]?.text === '||') return '';
-  const body = lit.text.replace(/^[A-Za-z]*'/, '').replace(/'$/, '').replace(/''/g, "'");
+  const end = staticStringRunEnd(codeTokens, k);
+  if (end === k || codeTokens[end]?.text === '||') return '';
+  const literals = staticStringLiterals(codeTokens, k, end);
+  if (!literals) return '';
+  const body = joinedValue(literals);
   const m = /^(?:\s+|--[^\n]*\n|\/\*[\s\S]*?\*\/|\()*([A-Za-z_]+)/.exec(body);
   const w = m ? m[1].toUpperCase() : '';
   return DML_WRITE_KEYWORDS.has(w) || DDL_KEYWORDS.has(w) || w === 'COMMIT' || w === 'ROLLBACK' ? w : '';

@@ -171,7 +171,7 @@ Suppressions placed directly above a statement (consecutive comment lines) or at
 
 ### `HANA-PERF-006` Optimization-Blocking Statements (`USE_OF_DYNAMIC_SQL`, `USE_OF_DDL_STATEMENT`, `USE_OF_WITH_HINT_CLAUSE`)
 - **Severity:** `Information`
-- **SAP Code Analyzer ID:** `SAP.USE_OF_DYNAMIC_SQL.PERFORMANCE`, `SAP.USE_OF_DDL_STATEMENT.INFORMATION`, `SAP.USE_OF_WITH_HINT_CLAUSE.INFORMATION`; `SAP.COMMIT_OR_ROLLBACK_IN_DYNAMIC_SQL.STYLE` when the dynamic SQL string is a `COMMIT` or `ROLLBACK`
+- **SAP Code Analyzer ID:** `SAP.USE_OF_DYNAMIC_SQL.PERFORMANCE`, `SAP.USE_OF_DDL_STATEMENT.INFORMATION`, `SAP.USE_OF_WITH_HINT_CLAUSE.INFORMATION`; `SAP.COMMIT_OR_ROLLBACK_IN_DYNAMIC_SQL.STYLE` when the dynamic SQL is a static SQL string (one literal, or a chain of literals only: `sql-intellisense.md` §10.5) holding `COMMIT` or `ROLLBACK`
 - **Target Extensions:** `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary`
 - **AST / Lexical Trigger:**
   - Presence of DDL statements (`CREATE`, `ALTER`, `DROP`, `TRUNCATE`) inside a stored procedure body (forces sequential execution & invalidates plan caches), OR `WITH HINT(...)` clauses (blocks automatic query optimization). *(Note: `EXEC`/`EXECUTE IMMEDIATE` already emits `HANA-SEC-001`/`002` when dynamic/unparameterized, or `Information` plan-cache note when parameterized.)*

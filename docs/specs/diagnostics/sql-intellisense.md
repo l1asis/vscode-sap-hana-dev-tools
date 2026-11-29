@@ -307,7 +307,7 @@ Inside the parentheses of `<schema>.<name>(` for a cataloged procedure with para
 
 - **Languages:** `hanasql`, `sql`, `hdbprocedure`, `hdbfunction`, `hdbtablefunction`, `hdbtrigger`, `hdblibrary` (from §1.1), gated by `hanasql.sql.enableIntelliSense`.
 - **Where:** inside a routine with a SQLScript body (`CREATE PROCEDURE`, `CREATE FUNCTION`, `CREATE TRIGGER`, headerless HDI routines, `DO [(...)] BEGIN ... END`). A file may hold several routines, each with its own symbols. Outside a body, all four features return nothing.
-- **Comments** never hold occurrences. Strings hold only the dynamic SQL placeholders of §8.3 row 11.
+- **Comments** never hold occurrences. Strings hold only the dynamic SQL placeholders of §8.3 row 11. The literals of an `EXEC` / `EXECUTE IMMEDIATE` expression are read in order as one SQL text, so a nested `''...''` literal may open in one literal and close in a later one (`'... WHERE c = ''' || :v || ''' AND d = :w'`: `:w` is a placeholder).
 
 ### 8.2 Symbols and scopes
 
@@ -344,7 +344,7 @@ A token is classified by the first row that matches. A bare name that resolves t
 | 8 | Cursor name | `OPEN c`, `FETCH c`, `CLOSE c`, `FOR r AS c`, `c::ISOPEN` | definite | `Read` |
 | 9 | Condition name | `DECLARE EXIT HANDLER FOR cond`, `SIGNAL cond`, `RESIGNAL cond` | definite | `Read` |
 | 10 | Bare name inside a SQL statement (`SELECT`, `INSERT`, `UPDATE`, `DELETE`, `UPSERT`, `MERGE`, the subquery of a table assignment or a cursor), outside its `INTO` list | `WHERE id = lv_id` | **ambiguous**: a column of that name takes precedence, so it is usually a column | none |
-| 11 | `:name` placeholder in a string literal of an `EXEC` / `EXECUTE IMMEDIATE` statement whose `USING` or `INTO` clause lists `name` | `EXEC 'SELECT :lv_x FROM DUMMY' INTO lv_y USING :lv_x` | **string**: `USING` / `INTO` bind placeholders by name | none |
+| 11 | `:name` placeholder in a string literal of an `EXEC` / `EXECUTE IMMEDIATE` statement whose `USING` or `INTO` clause lists `name`, outside a nested `''...''` literal of the SQL | `EXEC 'SELECT :lv_x FROM DUMMY' INTO lv_y USING :lv_x` | **string**: `USING` / `INTO` bind placeholders by name | none |
 
 Never an occurrence: a name after `.` (`t.lv_x`, `:lr_row.lv_x`: a column or row field), the left side of `=>` (`CALL p(lv_x => :a)`: the callee's parameter), a column of a `ROW (...)` or `TABLE (...)` type or of the column list of `INSERT INTO <t> (...)`, `UPSERT <t> (...)` or `CREATE TABLE <t> (...)`, the column of `SET <column> = ...`, an alias (`AS x`, or a name right after an operand: `SELECT amount total`, `FROM orders o`, `COUNT(*) n`), a database object name (after `FROM`, `JOIN`, `UPDATE`, `UPSERT`, `INTO` of `INSERT`, `TABLE`, `CALL`, a name followed by `(` that is not a built-in function, and a user-defined type), a reserved keyword in its position, and anything in a comment. A table position that names a visible symbol (`FROM lt` with a table variable `lt`) is recorded apart, for `HANA-LINT-008` (`performance-rules.md`).
 
@@ -543,3 +543,115 @@ The position comes from a walk over the code tokens before the typed word. It fo
 - case modes;
 - each context of §9.2 positive and negative: unclosed bodies, headerless and library routines, declarations and handlers after statements, each branch and nested block, top level and artifacts, `CASE` expressions, `THEN` / `ELSE` of a `CASE`, after `END`, parentheses, conditions, strings, comments, `.`, `::`;
 - the setting.
+
+## 10. String Literal Refactors: Split and Join `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "Data Types" § Typed Constants
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "Operators" § Operator Precedence, § String Operators
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "EXEC", "USING and INTO Clauses in DSQL", "Scalar Variables" § Syntax (`<proc_default>`), "SIGNAL and RESIGNAL"
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "SQLScript Code Analyzer" § SINGLE_SPACE_LITERAL, § COMMIT_OR_ROLLBACK_IN_DYNAMIC_SQL
+> Source: SAP HANA Client Interface Programming Reference, "Node.js Connection Properties" (`abapVarCharMode`)
+> Source: SAP HANA Cloud, SAP HANA Database SQL Reference Guide, "Data Types" § Typed Constants, "Operators" § String Operators (QRC 3/2026, same rules as the Platform topics)
+
+Two code actions of kind `refactor.rewrite` cut a long string literal into a `||` chain and put a chain of literals back together. Both keep the value of the expression exactly. Where the tokens cannot show that, the action is not offered.
+
+### 10.1 Facts the actions rely on
+
+| Fact | Consequence |
+| :--- | :--- |
+| A character string constant is `'...'`, a Unicode one `N'...'`; `''` inside stands for one quote. | Both parts of a split keep the prefix. A split never falls between the two quotes of `''`. |
+| `X'...'` is a binary string constant; `DATE'...'`, `TIME'...'`, `TIMESTAMP'...'` are typed constants (with or without a space before the quote). | Neither is split or joined. The prefix words are the catalog role `typed-literal-prefix`, which also holds `SECONDDATE`. |
+| Adjacent literals are not concatenated implicitly; `\|\|` concatenates. | A split inserts `\|\|`. |
+| `\|\|` binds more loosely than `*`, `/`, `+`, `-` and more tightly than comparisons. | A literal next to an arithmetic operator is not split, and is not part of a join. |
+| A `VARCHAR` concatenation is limited to 5000 characters; an `NVARCHAR` one to 64 MB. | A literal without `N` whose value is longer than 5000 characters is not split, and a join whose value would be longer is not offered. |
+| Under ABAP VARCHAR mode a single space and an empty string are the same value. | A split never creates a part `' '`. A join is not offered when an operand is `''` or `' '`. |
+| Many clauses that take a string, such as `COMMENT ... IS`, `CONTAINS`, `LANGUAGE`, `JSON SCHEMA` and many function arguments, are written as `<string_literal>` in the syntax, not as an expression. | A split is offered only in the expression positions of §10.3. A join turns a chain into one literal, so it is offered wherever the chain is. |
+
+### 10.2 Literals
+
+A **splittable literal** is a `string` token of the SQL tokenizer that:
+
+- is closed (its last quote is not part of a `''` pair);
+- has no prefix or the prefix `N` / `n`;
+- does not follow a word of the catalog role `typed-literal-prefix` (`DATE`, `TIME`, `TIMESTAMP`, `SECONDDATE`);
+- has a value (the text between the quotes with `''` read as `'`) of at most 5000 characters when it has no `N`.
+
+A literal inside a comment or another string is not a token and is never offered. A `-- hanasql-format off` region turns off formatting only, so its literals are offered like any other.
+
+### 10.3 Split string literal
+
+Offered when the selection is empty, the cursor is strictly between the quotes of a splittable literal `L` (not right after the opening quote, not right before the closing one), and `L` stands in one of these positions. "Before" and "after" mean the neighbouring code tokens, comments skipped.
+
+| # | Position | Before `L` | After `L` |
+| :-: | :--- | :--- | :--- |
+| 1 | Operand of a concatenation | `\|\|` | not `*`, `/`, `%`, `+`, `-` |
+| 1 | | not `*`, `/`, `%`, `+`, `-` | `\|\|` |
+| 2 | SQL of dynamic SQL | `EXEC`, or `IMMEDIATE` after `EXECUTE` | `;`, `INTO`, `USING`, `READS`, or the end of the text |
+| 3 | Value of a scalar assignment | `=` or `:=` of an assignment whose target is an occurrence of §8.3 row 4, with `L` as its whole value | `;` |
+| 4 | Default of a variable | `DEFAULT`, `=` or `:=` of a variable declaration (§8.2: `DECLARE` in a body, or a declaration between `AS` and `BEGIN`), with `L` as its whole value | `;` |
+| 5 | Message of `SIGNAL` / `RESIGNAL` | `SET MESSAGE_TEXT =` | `;` |
+
+Positions 3 and 4 come from the resolver of §8.6 (`resolveSqlScriptSymbols`), so they hold only inside routines with a SQLScript body. A routine parameter's default and the `=>` of an anonymous block's parameters are not offered.
+
+**Split point.** The cursor offset. It moves only where a split there would break something, in this order:
+
+1. Between the two quotes of `''` (the split would leave an unclosed literal): to after the pair, or to before it when after would be the closing quote.
+2. Inside a placeholder: after its sign and before the end of its name, where the sign is `:` (not part of `::`) or `?` and the name is a run of letters, digits, `_`, `#` and `$`. The point moves to before the sign. When that is the start of the value, it moves to the end of the name instead. Rename reads the placeholders of each literal (§8.3 row 11), so a cut placeholder would drop out of Rename and Find All References.
+
+Anywhere else, including inside a word, the split falls exactly at the cursor: the parts concatenate to the same value. The action is not offered when the point is at the start or the end of the value, or when one part would be `' '`.
+
+**Edits.** `p` is the literal's prefix as written (none, `N` or `n`). With `hanasql.format.spacesAroundOperators` on (default), the operator is ` || `, otherwise `||`.
+
+| Title | Inserted at the split point |
+| :--- | :--- |
+| `Split string literal` | `'`, the operator, `p'` |
+| `Split string literal onto a new line` | `'`, a line break, the indent, `\|\|`, a space when the operator has spaces, `p'` |
+
+The indent of the new line is the leading whitespace of the line holding `L`'s opening quote plus one indent unit of the SQL formatter (`hanasql.format.indentSize` / `indentStyle`, falling back to the editor's tab size and `insertSpaces`). The formatter puts a line it breaks before `||` at that indent too (`sql-formatting.md` §4.6), so formatting moves only what no longer fits. The line break is the document's.
+
+```sql
+-- before (cursor after "FROM t1 ")
+EXEC 'SELECT a, b FROM t1 WHERE a > 0';
+-- Split string literal
+EXEC 'SELECT a, b FROM t1 ' || 'WHERE a > 0';
+-- Split string literal onto a new line
+EXEC 'SELECT a, b FROM t1 '
+    || 'WHERE a > 0';
+```
+
+### 10.4 Join string literals
+
+Offered when the cursor, or the whole selection, is on a literal `S` (from its first character to its last, prefix and quotes included) that belongs to a **constant chain**: the longest run `S1 || S2 || ... || Sk` (`k ≥ 2`) of code tokens around `S` where
+
+- every `Si` is a closed `string` token with the same prefix as `S1`, compared without letter case, and that prefix is none or `N`;
+- `S1` does not follow a `typed-literal-prefix` word, `*`, `/`, `%`, `+` or `-`, and `Sk` is not followed by `*`, `/`, `%`, `+` or `-` (the run is shortened from that end instead, and the action is not offered when fewer than two literals are left);
+- there is no comment between `S1` and `Sk`;
+- no `Si` has the value `''` or `' '`;
+- without `N`, the joined value has at most 5000 characters.
+
+In a longer chain with other operands (`'a' || 'b' || :v || 'c'`), only the run of literals around the cursor is joined (`'ab' || :v || 'c'`). `||` is associative and a literal is never `NULL`, so the value is the same.
+
+**Edit.** Title `Join string literals`. The text from `S1`'s first character to `Sk`'s last is replaced by `S1`'s prefix, `'`, the texts between the quotes of `S1` ... `Sk` (escapes kept as written), and `'`. Line breaks and spaces between the operands go away.
+
+### 10.5 Dynamic SQL after a split
+
+A **static SQL string** is one closed literal, or a run `S1 || ... || Sk` as in §10.4 without its last two conditions (operand values and length), that makes up the whole SQL position of `EXEC` / `EXECUTE IMMEDIATE`. The analyzers read its joined value as they read a single literal: `HANA-SYN-029` and `HANA-SYN-043` (`syntax-rules.md`), `HANA-SEC-001` (`security-rules.md`) and `HANA-PERF-006` (`performance-rules.md`). A split therefore never turns a check off or a finding on. The SQLScript Code Analyzer of the database checks only a single literal; that is a limit of that tool, not of this extension.
+
+### 10.6 Scope and implementation
+
+- **Languages:** every SQL language of §1.1. Positions 3 and 4 occur only in SQLScript bodies.
+- **Setting:** `hanasql.sql.enableIntelliSense`, as for §8.
+- **Not covered:** JavaScript strings in `.xsjs` / `.xsjslib` (VS Code's JavaScript tooling), Classic KV string values, CDS, quoted identifiers.
+- **Code:** the shared reader of literals and static SQL strings in `src/analyzer/string-literals.ts`; the pure refactor logic in `src/sql/string-literal-refactor.ts` (`stringLiteralRefactors(text, start, end, options)` returns titles and edits); the `CodeActionProvider` in `src/sql/providers.ts` only reads the settings and maps offsets to ranges.
+
+### 10.7 Tests
+
+`test/string-literal-refactor.test.ts`:
+
+- each position of §10.3, positive and negative: a literal in `COMMENT ... IS`, a function argument, a `WHERE` comparison, an `UPDATE ... SET`, a `SELECT` list, an assignment outside a body, an assignment without `;`;
+- split points: `''` pairs (also next to the closing quote), exactly at the cursor inside a word, `:name`, `::name` and `?n` placeholders (also at the start of the value), the edges of the value, a `' '` part;
+- prefixes: `N'`, `n'`; refused: `X'`, `DATE'...'`, `DATE '...'`, an unclosed literal, an arithmetic neighbour, a value over 5000 characters without `N`;
+- the new-line variant with spaces, tabs and an indented line; the operator without spaces;
+- join: whole chains, runs inside longer chains, a selection, mixed prefixes, comments, arithmetic neighbours at both ends, `''` and `' '` operands, the 5000-character limit;
+- every split followed by a join gives back the original text;
+- a split dynamic SQL literal keeps its `HANA-SYN-043` and `HANA-SYN-029` findings and gets no `HANA-SEC-001`.

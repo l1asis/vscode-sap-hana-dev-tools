@@ -72,8 +72,8 @@ export interface ClauseIssue {
  */
 export interface ExecStatement {
   readonly kwIdx: number;
-  /** The SQL expression when it is a single string literal (`EXEC 'SELECT ...'`), else `-1`. */
-  readonly literalIdx: number;
+  /** `[start, end)` token range of the SQL expression (`'SELECT ...'`, `'SELECT a ' || 'FROM t'`, `:lv_sql`). */
+  readonly sql: readonly [number, number];
   /** First token of each `INTO` target. */
   readonly into: readonly number[];
   /** `[start, end)` token ranges of the `USING` expressions, or `null` without `USING`. */
@@ -1423,7 +1423,7 @@ export function createClauseHooks(
     if (atEnd()) throw new Stop({ ruleId: 'HANA-SYN-042', tokIdx: i - 1, message: `Missing the SQL string after '${label}'.` });
     const exprStart = i;
     expr(0);
-    const literalIdx = i === exprStart + 1 && tok(exprStart)?.type === 'string' ? exprStart : -1;
+    const sql = [exprStart, i] as const;
 
     const into: number[] = [];
     let using: Array<readonly [number, number]> | null = null;
@@ -1500,7 +1500,7 @@ export function createClauseHooks(
     const fix = t?.type === 'word' ? suggestSlotKeyword(t.text, ['INTO', 'USING', 'READS']) : null;
     if (fix) throw new Stop({ ruleId: 'HANA-SYN-021', tokIdx: i, message: `Unknown keyword '${t!.text}' in ${label} statement. Did you mean '${fix}'?`, replaceWith: fix });
     boundary(['INTO', 'USING', 'READS', ';', ...BLOCK_STOPS], `${label} statement`, false);
-    onExec?.({ kwIdx, literalIdx, into, using, usingIdx });
+    onExec?.({ kwIdx, sql, into, using, usingIdx });
   };
 
   /** `DECLARE <names> [CONSTANT] <type> [NOT NULL] [(DEFAULT | = | :=) <expr | query>]` and cursors. */

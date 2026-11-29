@@ -455,6 +455,23 @@ test('row 11: dynamic SQL placeholders bound by USING or INTO', () => {
   assert.ok(strings.every((o) => o.row === 11 && o.access === null));
 });
 
+test('row 11: the literals of one EXEC are one SQL text for nested literals', () => {
+  const placeholders = (exec: string): string[] => {
+    const text = proc(['  DECLARE lv_x NVARCHAR(9) = 1;', '  DECLARE lv_y INT;', `  ${exec}`].join('\n'));
+    return resolveSqlScriptSymbols(text)
+      .occurrences.filter((o) => o.kind === 'string')
+      .map((o) => `${o.symbol.name}@${o.start - text.indexOf('EXEC')}`);
+  };
+  // a quoted value concatenated in: the nested literal closes in the second literal
+  const quoted = "EXEC 'SELECT c FROM t WHERE a = ''' || :lv_x || ''' AND b = :lv_y' INTO lv_y;";
+  assert.deepEqual(placeholders(quoted), [`LV_Y@${quoted.indexOf(':lv_y') + 1}`]);
+  // a split inside a nested literal
+  const split = "EXEC 'SELECT c FROM t WHERE a = ''ab' || 'c'' AND b = :lv_y' INTO lv_y;";
+  assert.deepEqual(placeholders(split), [`LV_Y@${split.indexOf(':lv_y') + 1}`]);
+  // negative: a nested literal that spans two literals holds no placeholder
+  assert.deepEqual(placeholders("EXEC 'SELECT ''a' || ' :lv_y'' FROM DUMMY' INTO lv_y;"), []);
+});
+
 test('never an occurrence: fields, =>, type columns, keywords, comments, objects', () => {
   const text = proc([
     '  DECLARE lv_x INT;',

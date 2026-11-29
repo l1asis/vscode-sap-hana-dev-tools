@@ -78,6 +78,40 @@ test('HANA-SYN-*: the SQL of a static literal is checked, mapped through the quo
   assert.deepEqual(spans("EXEC 'SELECT c FROM t WHERE c IN (1 2)';"), [['HANA-SYN-023', '2']]);
 });
 
+test('HANA-SYN-043: a chain of literals only is static SQL, read through every literal', () => {
+  // binding rules see the joined SQL
+  assert.deepEqual(spans("EXEC 'SELECT c FROM t ' || 'WHERE c = ? AND d = :b' USING :a;"), [['HANA-SYN-043', ':b']]);
+  assert.deepEqual(messages("EXEC 'SELECT c FROM t ' || 'WHERE c = ?';"), ["HANA-SYN-043 The SQL has 1 '?' parameter, but there is no 'USING' clause."]);
+  assert.deepEqual(spans("EXEC 'SELECT c FROM t ' || 'WHERE c = ?';"), [['HANA-SYN-043', "'SELECT c FROM t ' || 'WHERE c = ?'"]]);
+  assert.deepEqual(syntaxDiags('hdbprocedure', proc("EXEC N'SELECT c FROM t ' || N'WHERE c = ?' USING :a;")), []);
+  // SQL rules map into the right literal, through escapes in an earlier one
+  assert.deepEqual(spans("EXEC 'SELECT ''a'' AS x ' || 'FROM t WHERE c IN (1 2)';"), [['HANA-SYN-023', '2']]);
+  const text = proc("EXEC 'SELECT c FROM t ' || 'WHEREE c = 1';");
+  const ds = syntaxDiags('hdbprocedure', text);
+  assert.deepEqual(ds.map((d) => [d.ruleId, text.slice(d.start, d.end)]), [['HANA-SYN-021', 'WHEREE']]);
+  assert.equal(applyTextEdits(text, ds[0].fixes[0].edits), proc("EXEC 'SELECT c FROM t ' || 'WHERE c = 1';"));
+  // a fix that spans two literals joins them into one valid literal
+  const across = proc("EXEC 'SEL' || 'CT c FROM t';");
+  const fix = syntaxDiags('hdbprocedure', across).find((d) => d.ruleId === 'HANA-SYN-021');
+  assert.ok(fix, 'SELCT split across two literals is still checked');
+  assert.equal(applyTextEdits(across, fix.fixes[0].edits), proc("EXEC 'SELECT c FROM t';"));
+  // mixed prefixes, binary literals and other operands are not static
+  for (const body of ["EXEC 'SELECT ?' || N' FROM DUMMY';", "EXEC 'SELECT ?' || :a;", "EXEC 'SELECT ? ' || X'00';", "EXEC ('SELECT ?') || ' FROM DUMMY';"]) {
+    assert.deepEqual(syntaxDiags('hdbprocedure', proc(body)).filter((d) => d.ruleId === 'HANA-SYN-043'), [], body);
+  }
+});
+
+test('HANA-SEC-001 / HANA-PERF-006: a chain of literals only is static SQL', () => {
+  const ruleIds = (body: string) =>
+    analyzeDocument({ languageId: 'hdbprocedure', text: proc(body), options: { ...DEFAULT_ANALYZER_OPTIONS, syntax: false } })
+      .filter((d) => d.ruleId === 'HANA-SEC-001' || d.ruleId === 'HANA-PERF-006')
+      .map((d) => `${d.ruleId} ${d.sapCode}`);
+  assert.deepEqual(ruleIds("EXEC 'SELECT c ' || 'FROM t';"), ['HANA-PERF-006 SAP.USE_OF_DYNAMIC_SQL.PERFORMANCE']);
+  assert.deepEqual(ruleIds("EXEC 'COM' || 'MIT';"), ['HANA-PERF-006 SAP.COMMIT_OR_ROLLBACK_IN_DYNAMIC_SQL.STYLE']);
+  assert.deepEqual(ruleIds("EXEC N'ROLL' || N'BACK';"), ['HANA-PERF-006 SAP.COMMIT_OR_ROLLBACK_IN_DYNAMIC_SQL.STYLE']);
+  assert.deepEqual(ruleIds("EXEC 'SELECT c FROM ' || :a;"), ['HANA-SEC-001 SAP.USE_OF_DYNAMIC_SQL.PERFORMANCE']);
+});
+
 test('EXEC: valid dynamic SQL stays clean, concatenated and variable SQL is never inspected', () => {
   for (const body of [
     "EXEC 'SELECT c FROM t WHERE c = ? AND d = ?' INTO x USING :a, :b + 1 READS SQL DATA;",
@@ -114,6 +148,11 @@ test('HANA-SYN-029: dynamic SQL runs read-only in table UDFs and READS SQL DATA 
   assert.deepEqual(syn29('hdbfunction', "FUNCTION f() RETURNS r INT LANGUAGE SQLSCRIPT AS BEGIN EXEC 'SELECT 1 FROM DUMMY' INTO r; END"), [
     "Dynamic SQL ('EXEC') is not allowed inside a scalar FUNCTION.",
   ]);
+  // a chain of literals only is read as one; a concatenation with a variable is not
+  assert.deepEqual(syn29('hdbprocedure', "PROCEDURE p() READS SQL DATA AS BEGIN EXEC 'DELETE ' || 'FROM t'; END"), [
+    "Dynamic SQL in a READS SQL DATA procedure runs read-only; 'DELETE' is not a read-only statement.",
+  ]);
+  assert.deepEqual(syn29('hdbprocedure', "PROCEDURE p(IN a NVARCHAR(9)) READS SQL DATA AS BEGIN EXEC 'DELETE ' || 'FROM ' || :a; END"), []);
   // a normal procedure may write
   assert.deepEqual(syn29('hdbprocedure', "PROCEDURE p() AS BEGIN EXEC 'DROP TABLE t'; END"), []);
 });

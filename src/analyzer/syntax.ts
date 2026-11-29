@@ -4,7 +4,8 @@ import { tokenize, type Token } from '../formatter/tokenizer';
 import { analyzeCgulSyntax, analyzeXmlSyntax, CGUL_SYNTAX_LANGUAGES, XML_SYNTAX_LANGUAGES } from './artifact-syntax';
 import { KEYWORDS as FMT_KEYWORDS, RESERVED as FMT_RESERVED } from '../formatter/keywords';
 import { analyzeDelimiters, type DelimTokenInput } from './delimiters';
-import { embeddedOffset, type EmbeddedSql, mapEmbeddedDiagnostics, unescapeKvString, unescapeSqlLiteral } from './embedded-sql';
+import { embeddedOffset, type EmbeddedSql, mapEmbeddedDiagnostics, unescapeKvString, unescapeSqlLiterals } from './embedded-sql';
+import { staticStringLiterals } from './string-literals';
 import { parseJsonAstWithErrors } from './json-parser';
 import { checkSqlSelectClauseOrder, isPrivilegeSelect } from './sql-order';
 import { checkCorrelatedTopOrderBy } from './sql-order-by';
@@ -693,10 +694,11 @@ function collectTableVariables(codeTokens: readonly Token[]): ReadonlySet<string
  * Binding rules and the static SQL of a consumed `EXEC` / `EXECUTE IMMEDIATE` statement (`HANA-SYN-043`,
  * SQLScript Reference 8.10 Dynamic SQL):
  * - a table variable cannot be used in both `INTO` and `USING`;
- * - for a single string literal: `?` and `:<variable>` parameters cannot be mixed; the `?` count must match the
- *   `USING` values; with `:<variable>` parameters, `USING` takes variable references only and must bind each name;
- * - the literal's SQL is checked by every SQL rule, with spans mapped back into the literal (`''` escapes).
- * A concatenated (`'...' || :v`) or variable-held SQL string is never inspected.
+ * - for a static SQL string (one literal, or a chain of literals only: `sql-intellisense.md` §10.5): `?` and
+ *   `:<variable>` parameters cannot be mixed; the `?` count must match the `USING` values; with `:<variable>`
+ *   parameters, `USING` takes variable references only and must bind each name;
+ * - its SQL is checked by every SQL rule, with spans mapped back into the literals (`''` escapes).
+ * SQL concatenated with a variable (`'...' || :v`) or held in a variable is never inspected.
  */
 function checkDynamicSql(
   stmt: ExecStatement,
@@ -718,9 +720,10 @@ function checkDynamicSql(
     }
   }
 
-  if (stmt.literalIdx < 0) return;
-  const lit = codeTokens[stmt.literalIdx];
-  const emb = unescapeSqlLiteral(slice, lit.start, lit.end, 'EXEC');
+  const literals = staticStringLiterals(codeTokens, stmt.sql[0], stmt.sql[1]);
+  if (!literals) return;
+  const lit = { start: codeTokens[stmt.sql[0]].start, end: codeTokens[stmt.sql[1] - 1].end };
+  const emb = unescapeSqlLiterals(slice, literals, 'EXEC');
   if (!emb || !emb.sql.trim()) return;
   const inner = tokenize(emb.sql, { collapseFormatOff: false, slashComments: true, singleLineQident: true });
   const params = inner.filter((t) => t.type === 'param');

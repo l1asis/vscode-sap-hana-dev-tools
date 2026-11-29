@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
-import { type CaseMode } from '../formatter/options';
+import { type CaseMode, type IndentStyle, resolveOptions } from '../formatter/options';
+import { stringLiteralRefactors, type StringLiteralRefactorOptions } from './string-literal-refactor';
 import {
   ARTIFACT_INTELLISENSE_LANGUAGES,
   getArtifactCompletions,
@@ -197,7 +198,60 @@ export function registerSqlIntelliSense(): vscode.Disposable[] {
     vscode.languages.registerHoverProvider(allSelector, hoverProvider),
     vscode.languages.registerSignatureHelpProvider(signatureSelector, signatureProvider, '(', ','),
     ...registerSqlScriptSymbolProviders(),
+    registerStringLiteralRefactors(signatureSelector),
   ];
+}
+
+/** Split / join string literal refactor options from `hanasql.format` and the document's editor (§10.3). */
+function readStringRefactorOptions(document: vscode.TextDocument): StringLiteralRefactorOptions {
+  const cfg = vscode.workspace.getConfiguration('hanasql.format', document);
+  const editorCfg = vscode.workspace.getConfiguration('editor', document);
+  const shown = vscode.window.visibleTextEditors.find((e) => e.document === document)?.options;
+  const tabSize = typeof shown?.tabSize === 'number' ? shown.tabSize : editorCfg.get<number>('tabSize');
+  const insertSpaces = typeof shown?.insertSpaces === 'boolean' ? shown.insertSpaces : editorCfg.get<boolean>('insertSpaces');
+  const o = resolveOptions(
+    {
+      indentSize: cfg.get<number>('indentSize'),
+      indentStyle: cfg.get<IndentStyle>('indentStyle'),
+      spacesAroundOperators: cfg.get<boolean>('spacesAroundOperators'),
+    },
+    { tabSize, insertSpaces }
+  );
+  return {
+    indentUnit: o.useTabs ? '\t' : ' '.repeat(o.indentWidth),
+    eol: document.eol === vscode.EndOfLine.CRLF ? '\r\n' : '\n',
+    spacesAroundOperators: o.spacesAroundOperators,
+  };
+}
+
+/** Split and join string literal refactors (`sql-intellisense.md` §10); the logic is in `string-literal-refactor.ts`. */
+function registerStringLiteralRefactors(selector: vscode.DocumentSelector): vscode.Disposable {
+  const provider: vscode.CodeActionProvider = {
+    provideCodeActions(document, range, context) {
+      if (!isSqlIntelliSenseEnabled()) return undefined;
+      if (context.only && !vscode.CodeActionKind.RefactorRewrite.intersects(context.only)) return undefined;
+      const text = document.getText();
+      if (isDesignTimeConfigOrKvMode(document.languageId, text)) return undefined;
+      const refactors = stringLiteralRefactors(
+        text,
+        document.offsetAt(range.start),
+        document.offsetAt(range.end),
+        readStringRefactorOptions(document)
+      );
+      return refactors.map((r) => {
+        const action = new vscode.CodeAction(r.title, vscode.CodeActionKind.RefactorRewrite);
+        const edit = new vscode.WorkspaceEdit();
+        for (const e of r.edits) {
+          edit.replace(document.uri, new vscode.Range(document.positionAt(e.start), document.positionAt(e.end)), e.newText);
+        }
+        action.edit = edit;
+        return action;
+      });
+    },
+  };
+  return vscode.languages.registerCodeActionsProvider(selector, provider, {
+    providedCodeActionKinds: [vscode.CodeActionKind.RefactorRewrite],
+  });
 }
 
 /**
