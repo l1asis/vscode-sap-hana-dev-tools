@@ -560,7 +560,7 @@ Two code actions of kind `refactor.rewrite` cut a long string literal into a `||
 | Fact | Consequence |
 | :--- | :--- |
 | A character string constant is `'...'`, a Unicode one `N'...'`; `''` inside stands for one quote. | Both parts of a split keep the prefix. A split never falls between the two quotes of `''`. |
-| `X'...'` is a binary string constant; `DATE'...'`, `TIME'...'`, `TIMESTAMP'...'` are typed constants (with or without a space before the quote). | Neither is split or joined. |
+| `X'...'` is a binary string constant; `DATE'...'`, `TIME'...'`, `TIMESTAMP'...'` are typed constants (with or without a space before the quote). | Neither is split or joined. The prefix words are the catalog role `typed-literal-prefix`, which also holds `SECONDDATE`. |
 | Adjacent literals are not concatenated implicitly; `\|\|` concatenates. | A split inserts `\|\|`. |
 | `\|\|` binds more loosely than `*`, `/`, `+`, `-` and more tightly than comparisons. | A literal next to an arithmetic operator is not split, and is not part of a join. |
 | A `VARCHAR` concatenation is limited to 5000 characters; an `NVARCHAR` one to 64 MB. | A literal without `N` whose value is longer than 5000 characters is not split, and a join whose value would be longer is not offered. |
@@ -573,7 +573,7 @@ A **splittable literal** is a `string` token of the SQL tokenizer that:
 
 - is closed (its last quote is not part of a `''` pair);
 - has no prefix or the prefix `N` / `n`;
-- does not follow the word `DATE`, `TIME` or `TIMESTAMP`;
+- does not follow a word of the catalog role `typed-literal-prefix` (`DATE`, `TIME`, `TIMESTAMP`, `SECONDDATE`);
 - has a value (the text between the quotes with `''` read as `'`) of at most 5000 characters when it has no `N`.
 
 A literal inside a `-- hanasql-format off` region, a comment or another string is not a token and is never offered.
@@ -624,7 +624,7 @@ EXEC 'SELECT a, b FROM t1 '
 Offered when the cursor, or the whole selection, is on a literal `S` (from its first character to its last, prefix and quotes included) that belongs to a **constant chain**: the longest run `S1 || S2 || ... || Sk` (`k ≥ 2`) of code tokens around `S` where
 
 - every `Si` is a closed `string` token with the same prefix as `S1`, compared without letter case, and that prefix is none or `N`;
-- `S1` does not follow `DATE`, `TIME`, `TIMESTAMP`, `*`, `/`, `%`, `+` or `-`, and `Sk` is not followed by `*`, `/`, `%`, `+` or `-` (the run is shortened from that end instead, and the action is not offered when fewer than two literals are left);
+- `S1` does not follow a `typed-literal-prefix` word, `*`, `/`, `%`, `+` or `-`, and `Sk` is not followed by `*`, `/`, `%`, `+` or `-` (the run is shortened from that end instead, and the action is not offered when fewer than two literals are left);
 - there is no comment between `S1` and `Sk`;
 - no `Si` has the value `''` or `' '`;
 - without `N`, the joined value has at most 5000 characters.

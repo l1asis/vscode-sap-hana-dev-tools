@@ -3,12 +3,13 @@
  *
  * - Classic key-value string values `[XSC]`: `.hdbview` `query = "..."` and `.hdbsequence` `reset_by = "..."`
  *   (`\"` -> `"`, `\\` -> `\`, `\n` -> newline, ...; `docs/specs/grammars/hdb-classic-kv.md` §4.3).
- * - Static dynamic SQL literals `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`: `EXEC 'SELECT ''x'' FROM t'` (`''` -> `'`;
- *   `docs/specs/diagnostics/syntax-rules.md` `HANA-SYN-043`).
+ * - Static dynamic SQL strings `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`: `EXEC 'SELECT ''x'' FROM t'`, also as a chain of
+ *   literals only (`''` -> `'`; `docs/specs/diagnostics/syntax-rules.md` `HANA-SYN-043`).
  *
  * Every SQL character keeps the document offset it came from, so diagnostics and QuickFix edits computed on the SQL
  * map back to exact positions in the host document.
  */
+import { type StringLiteral } from './string-literals';
 import { type AnalyzerDiagnostic, type CodeFixSuggestion, type TextEditSpan } from './types';
 
 export interface EmbeddedSql {
@@ -51,21 +52,23 @@ export function unescapeKvString(doc: string, start: number, end: number, key: s
 }
 
 /**
- * Unescapes the SQL string literal token `doc.slice(start, end)` (`'...'`, optionally prefixed: `N'...'`): `''` is
- * one quote. Returns `null` when the literal is not closed.
+ * Unescapes the literals of a static SQL string (`'SELECT ...'`, `N'...'`, or `'SELECT a ' || 'FROM t'`:
+ * `sql-intellisense.md` §10.5) and joins them; `''` is one quote. Returns `null` when a literal is not closed.
+ * The first character of each later literal maps to its own position, so an edit that spans a `' || '` boundary
+ * replaces it too and leaves one valid literal.
  */
-export function unescapeSqlLiteral(doc: string, start: number, end: number, key: string): EmbeddedSql | null {
-  const open = doc.indexOf("'", start);
-  if (open < 0 || open >= end - 1 || doc[end - 1] !== "'") return null;
+export function unescapeSqlLiterals(doc: string, literals: readonly StringLiteral[], key: string): EmbeddedSql | null {
+  if (literals.length === 0 || literals.some((l) => !l.closed)) return null;
   let sql = '';
   const map: number[] = [];
-  const close = end - 1;
-  for (let k = open + 1; k < close; k++) {
-    sql += doc[k];
-    map.push(k);
-    if (doc[k] === "'" && doc[k + 1] === "'") k++;
+  for (const lit of literals) {
+    for (let k = lit.open + 1; k < lit.close; k++) {
+      sql += doc[k];
+      map.push(k);
+      if (doc[k] === "'" && doc[k + 1] === "'") k++;
+    }
   }
-  map.push(close);
+  map.push(literals[literals.length - 1].close);
   return { key, sql, map, escape: (text) => text.replace(/'/g, "''") };
 }
 
