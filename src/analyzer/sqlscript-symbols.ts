@@ -897,18 +897,22 @@ class Resolver {
       }
     }
     if (bound.size === 0) return;
+    // The literals of the expression are one SQL text: a nested '...' may open in one and close in a later one.
+    let inner = false;
     for (let k = i; k < exprEnd; k++) {
       const t = this.code[k];
-      if (t.type === 'string') this.placeholders(t, bound);
+      if (t.type === 'string') inner = this.placeholders(t, bound, inner);
     }
   }
 
-  /** `:name` placeholders of a string literal, outside its nested `''...''` literals (§8.3 row 11). */
-  private placeholders(lit: Token, bound: ReadonlyMap<string, SqlScriptSymbol>): void {
+  /**
+   * `:name` placeholders of a string literal, outside the nested `''...''` literals of the SQL (§8.3 row 11).
+   * `inner` tells whether the literal starts inside a nested literal; returns whether it ends inside one.
+   */
+  private placeholders(lit: Token, bound: ReadonlyMap<string, SqlScriptSymbol>, inner: boolean): boolean {
     const s = lit.text;
     const open = s.indexOf("'");
-    if (open < 0) return;
-    let inner = false;
+    if (open < 0) return inner;
     for (let p = open + 1; p < s.length - 1; p++) {
       const c = s[p];
       if (c === "'") {
@@ -930,6 +934,7 @@ class Resolver {
       }
       p += m[0].length;
     }
+    return inner;
   }
 
   /**
