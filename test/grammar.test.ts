@@ -861,6 +861,54 @@ test('hanasql: SOURCE, TARGET and the cast names keep their SQL scopes outside g
   assert.deepEqual(scopesOf(t, 'TARGET'), [], 'SQLScript body');
 });
 
+test('hanasql: GraphScript declaration types, hook headers and BIGINT literals inside LANGUAGE GRAPH bodies', () => {
+  const src = [
+    'DO (OUT o_n BIGINT => ?) LANGUAGE GRAPH',
+    'BEGIN',
+    '  GRAPH g = GRAPH("NET", "ROADS") WITH TEMPORARY ATTRIBUTES (VERTEX INTEGER hops = 0);',
+    '  VERTEX start(:g, 7); EDGE first = EDGE(:g, 3L);',
+    '  MULTISET<VERTEX> near = VERTICES(:g); SEQUENCE<SEQUENCE<EDGE>> runs = {};',
+    '  WEIGHTEDPATH<DOUBLE> best = SHORTEST_PATH(:g, :start, :start);',
+    '  MAP<VERTEX, BIGINT> seen(:g, 64L); PRIORITYQUEUE<EDGE, DOUBLE> todo(:g);',
+    '  TRAVERSE BFS :g FROM :start ON VISIT VERTEX (VERTEX cur, BIGINT lvl) { o_n = :lvl; } ON VISIT EDGE (EDGE hop) { };',
+    'END;',
+  ].join('\n');
+  const t = tokenize('source.hanasql', src);
+  const TYPE = 'storage.type.hanasql';
+  // declarations (`GRAPH g`, `VERTEX start(...)`) and type arguments (`<VERTEX>`, nested `<SEQUENCE<EDGE>>`)
+  for (const [w, n] of [['GRAPH', 1], ['VERTEX', 0], ['VERTEX', 1], ['EDGE', 0], ['MULTISET', 0], ['VERTEX', 2], ['SEQUENCE', 0], ['SEQUENCE', 1], ['EDGE', 2], ['WEIGHTEDPATH', 0], ['MAP', 0], ['VERTEX', 3], ['PRIORITYQUEUE', 0], ['EDGE', 3]] as const) {
+    assert.deepEqual(scopesOf(t, w, n), [TYPE], `${w} #${n}`);
+  }
+  // before `(` the words stay calls
+  assert.deepEqual(scopesOf(t, 'GRAPH', 2), [GRAPHSCRIPT_FN], 'GRAPH( constructor');
+  assert.deepEqual(scopesOf(t, 'EDGE', 1), [GRAPHSCRIPT_FN], 'EDGE( function');
+  // hook headers: the element kind takes the VISIT scope, the parameter types are types
+  assert.deepEqual(scopesOf(t, 'VERTEX', 4), ['keyword.control.sqlscript.hanasql'], 'ON VISIT VERTEX');
+  assert.deepEqual(scopesOf(t, 'VERTEX', 5), [TYPE], 'hook parameter type');
+  assert.deepEqual(scopesOf(t, 'EDGE', 4), ['keyword.control.sqlscript.hanasql'], 'ON VISIT EDGE');
+  assert.deepEqual(scopesOf(t, 'EDGE', 5), [TYPE], 'hook parameter type');
+  for (const lit of ['3L', '64L']) assert.deepEqual(scopesOf(t, lit), ['constant.numeric.hanasql'], lit);
+  // ON EXIT VERTEX keeps EXIT as control flow
+  const exit = tokenize('source.hanasql', 'DO LANGUAGE GRAPH BEGIN TRAVERSE DFS :g FROM :s ON EXIT VERTEX (VERTEX v) { }; END');
+  assert.deepEqual(scopesOf(exit, 'EXIT'), ['keyword.control.flow.hanasql']);
+  assert.deepEqual(scopesOf(exit, 'VERTEX', 0), ['keyword.control.sqlscript.hanasql']);
+});
+
+test('hanasql: GraphScript type names keep their SQL scopes outside graph bodies', () => {
+  const src = [
+    'CREATE SEQUENCE seq_orders START WITH 1;',
+    'CREATE GRAPH WORKSPACE g EDGE TABLE e SOURCE a TARGET b KEY k VERTEX TABLE v KEY id;',
+    'SELECT map, multiset, weightedpath, priorityqueue FROM t WHERE map > 1;',
+    'CREATE PROCEDURE q LANGUAGE SQLSCRIPT AS BEGIN SELECT vertex, edge FROM t; x = 10; END;',
+  ].join('\n');
+  const t = tokenize('source.hanasql', src);
+  assert.deepEqual(scopesOf(t, 'SEQUENCE'), ['keyword.control.ddl.hanasql']);
+  assert.ok(scopesOf(t, 'VERTEX').includes(CLAUSE), 'graph workspace VERTEX TABLE');
+  for (const w of ['map', 'multiset', 'weightedpath', 'priorityqueue', 'vertex', 'edge']) assert.deepEqual(scopesOf(t, w), [], w);
+  // no L suffix in plain SQL: `10L` is not a literal there
+  assert.deepEqual(scopesOf(tokenize('source.hanasql', 'SELECT 10L FROM DUMMY;'), '10L'), []);
+});
+
 test('hanasql: anonymization view clauses scope their context words', () => {
   keywordIn(
     'source.hanasql',

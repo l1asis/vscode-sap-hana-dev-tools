@@ -244,6 +244,38 @@ test('hover: GraphScript body built-ins resolve only inside LANGUAGE GRAPH bodie
   assert.ok(!hoverAt(sqlscript, 'INTEGER')!.includes('INTEGER(<value>)'));
 });
 
+test('hover: the GraphScript GRAPH constructor inside graph bodies only', () => {
+  const code = 'DO LANGUAGE GRAPH BEGIN GRAPH g = GRAPH("NET", "ROADS"); END; CREATE GRAPH WORKSPACE w EDGE TABLE e SOURCE a TARGET b KEY k VERTEX TABLE v KEY id;';
+  const card = hoverAt(code, 'GRAPH', 2)!;
+  assert.match(card, /GRAPH\(<schema>, <workspace>\) -> GRAPH/);
+  assert.match(card, /_GraphScript built-in, constructor_/);
+  assert.ok(!hoverAt(code, 'GRAPH', 1)?.includes('GRAPH(<workspace>)'), 'the declared type is no call');
+  assert.ok(!hoverAt(code, 'GRAPH', 3)?.includes('GRAPH(<workspace>)'), 'CREATE GRAPH WORKSPACE');
+  const two = 'DO LANGUAGE GRAPH BEGIN GRAPH g = GRAPH("NET", ';
+  const sig = getSqlSignatureHelp(two, two.length)!;
+  assert.equal(sig.signatures[sig.activeSignature].label, 'GRAPH(<schema>, <workspace>) -> GRAPH');
+  const table = 'DO LANGUAGE GRAPH BEGIN GRAPH g = GRAPH(:e, "S", "T", "K", ';
+  const six = getSqlSignatureHelp(table, table.length)!;
+  assert.match(six.signatures[six.activeSignature].label, /^GRAPH\(<edge_table>, /);
+  assert.equal(six.activeParameter, 4);
+});
+
+test('catalog: GraphScript type names carry the graphscript-type role, not a global scope', () => {
+  const keywords = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'docs/specs/catalogs/sql-keywords.json'), 'utf8')) as {
+    roles: Record<string, { scope?: string }>;
+    words: Array<{ name: string; roles: string[]; platforms?: string[] }>;
+  };
+  assert.equal(keywords.roles['graphscript-type'].scope, undefined);
+  const word = (n: string) => keywords.words.find((w) => w.name === n);
+  for (const n of ['GRAPH', 'VERTEX', 'EDGE', 'WEIGHTEDPATH', 'MULTISET', 'SEQUENCE', 'MAP', 'PRIORITYQUEUE']) {
+    assert.ok(word(n)?.roles.includes('graphscript-type'), n);
+  }
+  assert.deepEqual(word('MAP')?.platforms, ['CLOUD']);
+  assert.deepEqual(word('PRIORITYQUEUE')?.platforms, ['CLOUD']);
+  // a word with only context roles is no keyword of its own: no hover card
+  assert.equal(getSqlHover('SELECT multiset FROM t', 9), null);
+});
+
 test('hover: the graph body runs from BEGIN to the first END that is not END TRAVERSE', () => {
   const at = (code: string, marker: string) => isInGraphBody(code, code.indexOf(marker));
   const anon = 'DO (IN k BIGINT => ?) LANGUAGE GRAPH\nBEGIN\n  x = 1; END TRAVERSE ALL; y = 2;\nEND; z = 3;';
