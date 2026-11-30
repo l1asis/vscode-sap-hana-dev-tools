@@ -2,6 +2,26 @@
 
 All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
 
+## [0.17.0] - 2026-11-30
+
+### Added
+
+- **Target Platform Sets:** `hanasql.targetPlatforms` lists every platform a workspace deploys to, such as `["xsc", "xsa"]` during a migration or `["hdi", "cloud"]`. Completion offers only the keywords, data types, functions, built-in libraries, schema objects and configuration parameters documented for those platforms. Hover and signature help still explain the others and note that they are not documented for the target platforms. In a mixed set, no rule is stricter than another platform of the set allows: `CE_*` functions become errors only when `cloud` is the only platform, and the HDI migration hints are hidden only when `xsc` is.
+- **Workspace Detection:** When neither `hanasql.targetPlatforms` nor `hanasql.analyze.targetPlatform` is set, the extension reads the workspace. `.xsapp` and `.xsaccess` files mean XS Classic, and `.hdiconfig` and `mta.yaml` files mean HDI or SAP HANA Cloud. The set is updated when such a file is added or removed. Without these files, every platform stays on.
+- **Style Consistency Hints:** `hanasql.analyze.styleConsistency` (off by default) reports mixed spellings in SQL and SQLScript files as hints: `<>` next to `!=` (`HANA-STYLE-001`), the letter case of keywords, function names and data types (`HANA-STYLE-002` – `004`), and commas at the start of some lines and the end of others (`HANA-STYLE-005`). `inconsistent` compares with the form most of the file uses, and `formatter` compares with your `hanasql.format.*` settings. Each hint fixes one spot, or every reported spot of its rule in the file. Comments, strings, quoted names and `hanasql-format off` regions are never changed.
+- **CSV Imports Without Load Options:** `IMPORT FROM CSV FILE` without `THREADS` or `BATCH` loads on one thread with default commits (`HANA-PERF-021`). A QuickFix adds `THREADS 10 BATCH 10000`, a starting point for column tables.
+- **Execution Engine Turned Off:** An `ALTER SYSTEM ALTER CONFIGURATION` that sets `indexserver.ini` `[sql] esx_level` to `'0'` or `hex_enabled` to `'false'` is reported, because it turns the ESX or HEX engine off for every query (`HANA-PERF-022`). The message names the hint that avoids an engine for one query instead.
+
+### Changed
+
+- **`COMMIT` / `ROLLBACK` in Dynamic SQL:** `EXEC 'COMMIT'` and `EXEC 'ROLLBACK'` now explain that the memory of the open transaction is not freed. A QuickFix replaces them with the SQLScript `COMMIT;` or `ROLLBACK;` in procedures where that statement is allowed.
+- **`IGNORE_PLAN_CACHE`:** A `WITH HINT (IGNORE_PLAN_CACHE)` gets its own message: the statement is compiled again on every execution.
+- **Engine Parameters Are Known:** `esx_level` and `hex_enabled` in the `[sql]` section of `indexserver.ini` are no longer reported as undocumented parameters.
+
+### Fixed
+
+- **Performance Setting for Dynamic SQL:** With `hanasql.analyze.performance` off, dynamic SQL is no longer reported as a performance note. With `hanasql.analyze.security` off, `EXEC 'COMMIT'` / `'ROLLBACK'` keeps its own message.
+
 ## [0.16.1] - 2026-11-30
 
 ### Fixed
