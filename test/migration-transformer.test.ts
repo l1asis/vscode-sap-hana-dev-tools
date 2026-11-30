@@ -693,3 +693,44 @@ test('HANA-MIG-002 / 003: the schema strip removes schema qualifiers only', () =
   );
   assert.match(mixed, /^AS SELECT sales\.X, "Y", T\."Sales"\.Z FROM T \/\* "Sales"\.old \*\/$/m);
 });
+
+test('HANA-MIG-011: every _SYS_BIC reference in an XSJS string, plain or with escaped quotes', () => {
+  const mig011 = (text: string, languageId = 'xsjs') =>
+    analyzeDocument({ text, languageId }).filter((d) => d.ruleId === 'HANA-MIG-011');
+  const fixAll = (text: string, languageId = 'xsjs'): string =>
+    mig011(text, languageId)
+      .sort((a, b) => b.start - a.start)
+      .reduce((out, d) => applyTextEdits(out, d.fixes[0].edits), text);
+
+  // Two references in one string: two diagnostics, and fixing both leaves none.
+  const joined = `var sql = 'SELECT * FROM "_SYS_BIC"."sales.models/CV_A" a JOIN "_SYS_BIC"."sales.models/CV_B" b ON a.ID = b.ID';`;
+  assert.deepEqual(
+    mig011(joined).map((d) => d.message.match(/'("_SYS_BIC"[^']*)'/)?.[1]),
+    ['"_SYS_BIC"."sales.models/CV_A"', '"_SYS_BIC"."sales.models/CV_B"']
+  );
+  assert.equal(
+    fixAll(joined),
+    `var sql = 'SELECT * FROM "sales.models::CV_A" a JOIN "sales.models::CV_B" b ON a.ID = b.ID';`
+  );
+
+  // Escaped quotes in a double-quoted string: reported, and the fix keeps the escapes (also in .xsjslib).
+  const escaped = String.raw`var sql = "SELECT * FROM \"_SYS_BIC\".\"sales.models/CV_ORDERS\" o, _SYS_BIC.\"sales.models/CV_B\" b";`;
+  for (const languageId of ['xsjs', 'xsjslib']) {
+    const diags = mig011(escaped, languageId);
+    assert.equal(diags.length, 2, languageId);
+    assert.match(diags[0].message, /'"_SYS_BIC"\."sales\.models\/CV_ORDERS"'/);
+    const out = fixAll(escaped, languageId);
+    assert.equal(out, String.raw`var sql = "SELECT * FROM \"sales.models::CV_ORDERS\" o, \"sales.models::CV_B\" b";`);
+    assert.deepEqual(
+      analyzeDocument({ text: out, languageId }).filter((d) => d.category === 'syntax' || d.ruleId === 'HANA-MIG-011'),
+      []
+    );
+  }
+
+  // One reference per string, template literals and concatenated parts stay one diagnostic each.
+  assert.equal(mig011(`var t = \`SELECT * FROM "_SYS_BIC"."p/CV" WHERE A = \${a}\`;`).length, 1);
+  assert.equal(mig011(`var q = 'SELECT * FROM "_SYS_BIC"."p/A" ' +\n  'JOIN "_SYS_BIC"."p/B" ON 1 = 1';`).length, 2);
+
+  // Negative: _SYS_BIC in a comment or as part of another name is not a reference.
+  assert.deepEqual(mig011(`// "_SYS_BIC"."p/CV"\nvar q = 'SELECT * FROM "MY_SYS_BIC"."p/CV", X_SYS_BIC."p/CV"';`), []);
+});
