@@ -243,6 +243,8 @@ class Layout {
   private lastEnd: LastEndState;
   private lastTok: LayoutToken | null;
   private prevCode: LayoutToken | null;
+  /** `classifyWords`: the layout token made for each source word, by its start offset. */
+  words: Map<number, LayoutWordToken> | null = null;
 
   constructor(tokens: readonly Token[], o: ResolvedFormatterOptions, extra: FormatExtraOptions) {
     this.t = tokens;
@@ -336,7 +338,9 @@ class Layout {
       else if (st.filter && up === 'PROVIDER' && prevT && prevT.text.toUpperCase() === 'CONDITION') cls = 'keyword';
     }
     const mode = cls === 'keyword' ? this.o.keywordCase : cls === 'function' ? this.o.functionCase : cls === 'type' ? this.o.dataTypeCase : this.o.identifierCase;
-    return { t: this.caseOf(tok.text, mode), k: 'word', cls, up, srcSp: tok.wsBefore };
+    const word: LayoutWordToken = { t: this.caseOf(tok.text, mode), k: 'word', cls, up, srcSp: tok.wsBefore };
+    this.words?.set(tok.start, word);
+    return word;
   }
 
   mkTok(tok: Token, i: number): LayoutToken {
@@ -1598,6 +1602,23 @@ function isResolvedOptions(
   opts: PartialFormatterOptions | ResolvedFormatterOptions
 ): opts is ResolvedFormatterOptions {
   return 'listCtx' in opts && opts.listCtx instanceof Set;
+}
+
+/**
+ * The case class (sql-formatting.md §7.1) of every word the formatter would case with `keywordCase`,
+ * `functionCase` or `dataTypeCase`, by the word's start offset. Words of class `ident`, words inside
+ * `hanasql-format off` regions and all other tokens are left out (style-rules.md §3.3).
+ */
+export function classifyWords(text: string): Map<number, Exclude<WordClass, 'ident'>> {
+  const out = new Map<number, Exclude<WordClass, 'ident'>>();
+  const tokens = tokenize(text);
+  if (tokens.length === 0) return out;
+  const layout = new Layout(tokens, resolveOptions(), {});
+  layout.words = new Map();
+  layout.run();
+  // read the classes after the run: a HIERARCHY clause word is re-classed after it is made
+  for (const [start, word] of layout.words) if (word.cls !== 'ident') out.set(start, word.cls);
+  return out;
 }
 
 export function format(

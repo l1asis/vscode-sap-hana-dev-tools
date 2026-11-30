@@ -214,7 +214,8 @@ function splitMigrationTableSections(text: string): Array<{ slice: string; baseO
   return sections;
 }
 
-function hasForeignLanguageProcedureBody(codeTokens: readonly Token[]): number {
+/** Start of a `LANGUAGE R | RLANG | GRAPH` routine body (its `BEGIN`, else after the language name), or -1. */
+export function hasForeignLanguageProcedureBody(codeTokens: readonly Token[]): number {
   for (let i = 0; i + 1 < codeTokens.length; i++) {
     if (
       codeTokens[i].type === 'word' &&

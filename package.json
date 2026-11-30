@@ -2689,6 +2689,21 @@
           "default": false,
           "markdownDescription": "Report HDI artifacts (procedures, functions, tables, views, ...) whose object name differs from the file name (`HANA-LINT-302`). HDI allows different names, so this only serves teams that keep them equal. XS Classic routines are always checked (`HANA-LINT-301`)."
         },
+        "hanasql.analyze.styleConsistency": {
+          "type": "string",
+          "enum": [
+            "off",
+            "inconsistent",
+            "formatter"
+          ],
+          "enumDescriptions": [
+            "Never report style differences.",
+            "Report forms that differ from the form most of the file uses, such as one `!=` among several `<>`.",
+            "Report forms that differ from the `hanasql.format.*` settings. A setting of `preserve` falls back to `inconsistent`."
+          ],
+          "default": "off",
+          "markdownDescription": "Report mixed spellings in SQL, SQLScript and HDI DDL files as hints (`HANA-STYLE-*`): the not-equal operator (`<>` / `!=`), the letter case of keywords, function names and data types, and the comma position at line breaks. Each hint has a QuickFix for that spot and one for the whole file. Useful where files are not formatted on save; `hanasql.analyze.rules` turns single rules off."
+        },
         "hanasql.analyze.variableColon": {
           "type": "string",
           "enum": [
