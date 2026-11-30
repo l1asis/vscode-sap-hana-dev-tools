@@ -649,6 +649,43 @@ test('HANA-SYN-025: missing semicolon after a query, before a block keyword, aft
   assert.deepEqual(syntaxDiags('hanasql', body('  lt = SELECT a FROM t WHERE a = 1\n  b = 2;')).map((d) => d.ruleId), ['HANA-SYN-024']);
 });
 
+test('HANA-SYN-020/025/029: a compound statement after a missing semicolon opens its block', () => {
+  const body = (s: string): string => `DO BEGIN\n  DECLARE n INT = 0;\n${s}\nEND;`;
+  /** `[rule, token]` of every diagnostic. */
+  const diags = (s: string): Array<[string, string]> => {
+    const text = body(s);
+    return syntaxDiags('hanasql', text).map((d) => [d.ruleId, text.slice(d.start, d.end)]);
+  };
+
+  // One mistake, one diagnostic: no HANA-SYN-020 at the closer, no HANA-SYN-029 for BREAK / CONTINUE in the body
+  for (const [s, starter] of [
+    ['  SELECT COUNT(*) INTO n FROM t\n  IF :n > 0 THEN n = 1; END IF;', 'IF'],
+    ['  n = 1\n  WHILE :n < 3 DO n = :n + 1; END WHILE;', 'WHILE'],
+    ['  CALL p()\n  FOR i IN 1..3 DO CALL q(); END FOR;', 'FOR'],
+    ['  n = 1\n  LOOP\n    n = :n + 1;\n    IF :n > 3 THEN BREAK; END IF;\n  END LOOP;', 'LOOP'],
+    ['  n = 1\n  WHILE :n < 3 DO\n    IF :n = 2 THEN BREAK; END IF;\n    n = :n + 1;\n  END WHILE;', 'WHILE'],
+    ['  n = 1\n  FOR i IN 1..3 DO\n    CONTINUE;\n  END FOR;', 'FOR'],
+    ['  IF :n > 0 THEN\n    n = 1\n    IF :n > 1 THEN n = 2; END IF;\n  END IF;', 'IF'],
+    ['  n = 1\n  IF :n > 0 THEN\n    n = 2;\n  ELSE\n    n = 3;\n  END IF;\n  n = 4;', 'IF'],
+    // The query's own `FOR UPDATE` line is no loop: the `;` is missing before `FOR <v> AS`
+    ['  DECLARE CURSOR c FOR SELECT a FROM t\n    FOR UPDATE OF a\n  FOR r AS c DO\n    n = :n + 1;\n  END FOR;', 'FOR'],
+  ] as const) {
+    assert.deepEqual(diags(s), [['HANA-SYN-025', starter]], s);
+  }
+  const proc = 'PROCEDURE "P"() AS BEGIN\n  DECLARE n INT = 0;\n  n = 1\n  WHILE :n < 3 DO n = :n + 1; END WHILE;\nEND';
+  assert.deepEqual(syntaxDiags('hdbprocedure', proc).map((d) => [d.ruleId, proc.slice(d.start, d.end)]), [['HANA-SYN-025', 'WHILE']]);
+
+  // A closer without an opener is still an error
+  assert.deepEqual(diags('  n = 1;\n  END IF;'), [['HANA-SYN-020', 'END IF']]);
+  assert.deepEqual(diags('  IF :n > 0 THEN n = 1; END IF;\n  END WHILE;'), [['HANA-SYN-020', 'END WHILE']]);
+  // On the same line no statement start is recognized: the closer stays unmatched
+  assert.deepEqual(diags('  n = 1 IF :n > 0 THEN n = 2; END IF;'), [['HANA-SYN-020', 'END IF']]);
+  // Valid statements that continue on the next line with `FOR` open no block
+  for (const valid of ['  SELECT a INTO n FROM t\n  FOR UPDATE;', '  DECLARE CURSOR c\n  FOR SELECT a FROM t;\n  n = 1;']) {
+    assert.deepEqual(diags(valid), [], valid);
+  }
+});
+
 test('HANA-SYN-026: CDS (.hdbdd / .hdbcds) missing colon, type, and semicolons', () => {
   // Missing `;` on `namespace` / `using`
   const cdsHeader = 'namespace demo.app\nusing demo.common::Types as T\nentity Order { key id : Integer; };';

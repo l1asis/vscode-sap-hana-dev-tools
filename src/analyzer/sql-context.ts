@@ -1,6 +1,7 @@
 import { type Token } from '../formatter/tokenizer';
 import { parseRoutineHeader } from './sql-header';
 import { findLineNumber } from './sql-order';
+import { opensCompoundAfterMissingSemicolon } from './sql-statements';
 import { joinedValue, staticStringLiterals, staticStringRunEnd } from './string-literals';
 import {
   type AnalyzerDiagnostic,
@@ -1235,7 +1236,9 @@ export function checkSqlScriptOrderAndContext(opts: SqlContextOptions): void {
       continue;
     }
 
-    // 5. Inside a SQLScript compound block at statement start
+    // 5. Inside a SQLScript compound block at statement start. A compound statement after a statement that lost its
+    //    `;` (`HANA-SYN-025` item 2a) starts a statement too: its body is checked in its own scope.
+    if (!atStmtStart && opensCompoundAfterMissingSemicolon(codeTokens, i)) atStmtStart = true;
     if (!atStmtStart || parenDepth !== topScope.parenDepth || caseDepth !== 0) {
       i++;
       continue;

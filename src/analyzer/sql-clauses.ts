@@ -30,7 +30,15 @@
  */
 import { KEYWORDS, RESERVED, TYPES } from '../formatter/keywords';
 import { type Token } from '../formatter/tokenizer';
-import { assignsSectionVariable, collectSectionVariables, withStart, type StatementScope, type StatementWalkerHooks } from './sql-statements';
+import {
+  assignsSectionVariable,
+  collectSectionVariables,
+  hasKeywordBeforeBoundary,
+  isForLoopHeader,
+  withStart,
+  type StatementScope,
+  type StatementWalkerHooks,
+} from './sql-statements';
 import { matchKeywordTypo, suggestOptionKeyword, suggestSlotKeyword } from './typo';
 import {
   BLOCK_STOPS,
@@ -345,22 +353,6 @@ export function createClauseHooks(
     }
     return depth;
   };
-  /** `word` follows `k` before the next `;`, `BEGIN` or `END` at depth 0 (`IF ... THEN`, `FOR ... DO`). */
-  const keywordAhead = (k: number, word: string): boolean => {
-    let depth = 0;
-    for (let j = k; j < T.length; j++) {
-      const t = T[j].text;
-      if (t === '(') depth++;
-      else if (t === ')') depth = Math.max(0, depth - 1);
-      else if (depth === 0) {
-        if (t === ';') return false;
-        const w = T[j].type === 'word' ? t.toUpperCase() : '';
-        if (w === word) return true;
-        if (w === 'BEGIN' || w === 'END') return false;
-      }
-    }
-    return false;
-  };
   /**
    * A new statement starts on a new line at `k` inside a block (`x := 1` + newline + `y := 2`): the previous statement
    * misses its `;`. The token before `k` must not continue an expression (`=`, `,`, `AND`, an operator, ...).
@@ -381,8 +373,8 @@ export function createClauseHooks(
     if (w === 'INSERT') return !['AFTER', 'BEFORE', 'INSTEAD'].includes(pw);
     if (w === 'UPDATE') return !['FOR', 'ON', 'AFTER', 'BEFORE'].includes(pw);
     if (w === 'DELETE') return !['ON', 'AFTER', 'BEFORE'].includes(pw);
-    if (w === 'IF') return keywordAhead(k + 1, 'THEN');
-    if (w === 'FOR') return pw !== 'HANDLER' && keywordAhead(k + 1, 'DO');
+    if (w === 'IF') return hasKeywordBeforeBoundary(T, k + 1, 'THEN');
+    if (w === 'FOR') return pw !== 'HANDLER' && isForLoopHeader(T, k) && hasKeywordBeforeBoundary(T, k + 1, 'DO');
     const withKind = withStart(T, k);
     if (withKind === 'statement') return true;
     if (w === 'SELECT' || withKind === 'query') {
