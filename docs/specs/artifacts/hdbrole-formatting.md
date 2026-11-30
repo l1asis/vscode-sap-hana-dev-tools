@@ -56,7 +56,7 @@
 == migration = <int>
 <Standard SQL DDL statements: ALTER TABLE ...; RENAME COLUMN ...;>
 ```
-Markers matching `/^\s*==\s*(version|dev-version|migration)\s*=\s*(\d+)\s*$/i` partition the file into independent SQL/DDL sections (including `== version=28` without spaces).
+Markers matching `/^\s*==\s*(version|dev-version|migration)\s*=\s*(\d+)\s*((?:\/\*|--).*)?$/i` partition the file into independent SQL/DDL sections (including `== version=28` without spaces, and a marker followed by a comment). A line inside a `hanasql-format off` region (from a line with an `off` pragma comment to the next line with an `on` one) is never a marker. `splitMigrationTable` (`src/formatter/migration-table.ts`) does the split for the formatter and for the style rules (`docs/specs/diagnostics/style-rules.md` §3.6).
 
 ### Canonical Layout Rules
 1. **Marker Header Line:** Normalize header lines to `== <lowercase-kind> = <number>` at indent `0` (`== version = 2`, `== dev-version = 28`, `== migration = 2`). Separate consecutive sections with 1 blank line (respecting `maxConsecutiveBlankLines` / header spacing).
