@@ -1,7 +1,7 @@
 # SAP HANA SQLScript Performance & Lint Diagnostics Specification
 
 > **Status:** Authoritative Specification (Phase 3)
-> **Rule Namespaces:** `HANA-PERF-001` – `HANA-PERF-020` (SQL and SQLScript), `HANA-PERF-101` – `HANA-PERF-108` (calculation views), `HANA-LINT-001` – `HANA-LINT-009` (`HANA-LINT-010`, XSJS `$.import`: `xsjs-language-service.md` §8.3)
+> **Rule Namespaces:** `HANA-PERF-001` – `HANA-PERF-022` (SQL and SQLScript), `HANA-PERF-101` – `HANA-PERF-108` (calculation views), `HANA-LINT-001` – `HANA-LINT-009` (`HANA-LINT-010`, XSJS `$.import`: `xsjs-language-service.md` §8.3)
 > **Platforms:** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 >
 > **Sources:**
@@ -14,6 +14,9 @@
 > - SAP HANA Performance Guide for Developers, "SQLScript Performance Guidelines" … "Avoiding the No Data Found Exception" (§6.4)
 > - SAP HANA Performance Guide for Developers, "Optimization Features in Calculation Views" … "Avoid Long Build Times for Calculation Views" (chapter 7)
 > - SAP HANA Cloud, SAP HANA Database Performance Guide for Developers, "Schema Design" … "Avoiding Long Build Times for Calculation Views" (QRC 3/2026)
+> - SAP HANA Troubleshooting and Performance Analysis Guide, "Analyzing Generic Symptoms" … "Alerts Reference" (2.0 SPS 08, §8.1)
+> - SAP HANA Cloud, SAP HANA Database Troubleshooting Guide, "Analyzing Generic Symptoms" … "Available Services for SAP BTP" (QRC 3/2026, §8.1)
+> - SAP HANA Cloud, Data Lake Performance and Tuning for Data Lake Relational Engine (Basics and Monitoring Views, QRC 3/2026): supporting evidence only (§8.1)
 > - SAP HANA XS Advanced Migration Guide, "Migrating XS Advanced Applications with the SAP HANA Application Migration Assistant" … "Migrate an XS Advanced Application to SAP CAP and SAP HANA Cloud with the SAP HANA Application Migration Assistant"
 > - `SAP-samples/hana-cloud-learning` @ `5777313d3045` and `SAP-samples/hana-shine-xsa` @ `0cfd539e629e`: calculation view XML attribute names (§6.1)
 > - Tier 4 pages (supporting evidence only): the SQL standard's ordering rule and error 309 reports (`HANA-PERF-020`, `HANA-LINT-009`, `syntax-rules.md` `HANA-SYN-044`)
@@ -29,7 +32,7 @@
 | `HANA-PERF-003` | `Warning` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary` | No | Imperative cursor iteration (`FOR ... AS <cursor>` / `OPEN` / `FETCH`) instead of set-based SQL. |
 | `HANA-PERF-004` | `Warning` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdbview` | No | `SELECT *` inside stored logic disables column-store projection pushdown and risks schema drift. |
 | `HANA-PERF-005` | `Warning` | `DML_STATEMENTS_IN_LOOPS` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdblibrary` | No | DML (`INSERT`/`UPDATE`/`UPSERT`/`DELETE`/`MERGE`) inside `FOR` or `WHILE` loop. |
-| `HANA-PERF-006` | `Information` | `USE_OF_DYNAMIC_SQL` / `USE_OF_DDL_STATEMENT` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary` | No | Dynamic SQL or DDL statement disables static plan compilation and parallel optimization. |
+| `HANA-PERF-006` | `Information` | `USE_OF_DYNAMIC_SQL` / `USE_OF_DDL_STATEMENT` / `USE_OF_WITH_HINT_CLAUSE` / `COMMIT_OR_ROLLBACK_IN_DYNAMIC_SQL` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary` | Yes | Dynamic SQL, DDL or a `WITH HINT` clause disables static plan compilation and parallel optimization; `COMMIT` / `ROLLBACK` in dynamic SQL. |
 | `HANA-PERF-007` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction` | Yes | Inefficient `SELECT COUNT(*)` / `CARDINALITY(:tab)` / `CARDINALITY(ARRAY_AGG(:tab.col))` or debug `TRACE(:tab)` in production logic. |
 | `HANA-PERF-008` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files (§3) | No | `NOT IN (<subquery>)` instead of `NOT EXISTS`. |
 | `HANA-PERF-009` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files | No | `EXISTS` / `IN (<subquery>)` predicate connected to another predicate by `OR`. |
@@ -44,6 +47,8 @@
 | `HANA-PERF-018` | `Hint` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary` | No | `CALL` with two or more positional arguments inside a body. |
 | `HANA-PERF-019` | `Information` | `USE_OF_SELECT_IN_SCALAR_UDF` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbfunction`, `.hdbscalarfunction` | No | `SELECT` inside a scalar user-defined function. |
 | `HANA-PERF-020` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files, `.hdbdd`, `.hdbcds` | Yes | `ORDER BY` whose order SAP HANA does not keep: in a subquery, a view, `INSERT ... SELECT`, or a table variable that only later queries read. |
+| `HANA-PERF-021` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files | Yes | `IMPORT FROM CSV FILE` without `THREADS` or `BATCH`. |
+| `HANA-PERF-022` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` | SQL and SQLScript files | No | `ALTER SYSTEM ALTER CONFIGURATION` turns off the ESX or HEX execution engine. |
 | `HANA-PERF-101` | `Information` | `checkJoinCardinalityInfo` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.calculationview`, `.hdbcalculationview` | No | Join or star join without a cardinality. |
 | `HANA-PERF-102` | `Hint` | `checkOptimizeJoinColumns` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.calculationview`, `.hdbcalculationview` | Yes | Prunable join (outer or referential, `..1` cardinality) without _Optimize Join Columns_. |
 | `HANA-PERF-103` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.calculationview`, `.hdbcalculationview` | No | Calculated attribute or measure used as a join attribute. |
@@ -90,7 +95,7 @@ A calculation view takes the directives in XML comments (`<!-- hanasql-analyze-d
 
 ---
 
-## 3. Performance Rules (`HANA-PERF-001` – `HANA-PERF-020`)
+## 3. Performance Rules (`HANA-PERF-001` – `HANA-PERF-022`)
 
 ### `HANA-PERF-001` Legacy Calculation Engine (`CE_*`) Plan Operators
 - **Severity:** `Warning` (`Error` when the target platform set is `cloud` alone, `sql-intellisense.md` §11.4, as `CE_*` functions are removed in SAP HANA Cloud SQLScript; a mixed set such as `["hdi", "cloud"]` keeps `Warning`)
@@ -179,7 +184,36 @@ A calculation view takes the directives in XML comments (`<!-- hanasql-analyze-d
 - **Diagnostic Message:**
   - DDL in procedure: `DDL inside SQLScript procedure blocks parallel statement scheduling and plan caching.`
   - Dynamic SQL: `Dynamic SQL prevents static dependency analysis and statement inlining.`
+  - `COMMIT` / `ROLLBACK` in dynamic SQL: `COMMIT or ROLLBACK in dynamic SQL leaves the transaction of the query execution open, so its memory is not freed. Write COMMIT or ROLLBACK as a SQLScript statement.`
+  - `WITH HINT`: `WITH HINT clause overrides the SQL optimizer plan selection; verify necessity across HANA upgrades.`
+  - `WITH HINT` whose list names `IGNORE_PLAN_CACHE`: `IGNORE_PLAN_CACHE compiles the statement on every execution and keeps it out of the plan cache. Remove the hint once the analysis is done.`
+- **Settings:** like every rule of this spec, `HANA-PERF-006` is reported only when `hanasql.analyze.performance` is on. The security rules on the same `EXEC` (`HANA-SEC-001` / `002`) come with `hanasql.analyze.security`; with security off, a concatenated `EXEC` gets the dynamic SQL message.
 - The hints a `WITH HINT` clause can carry, and what each changes in the plan, are listed in §7.
+
+#### `COMMIT` / `ROLLBACK` in dynamic SQL
+
+> Source: SAP HANA Troubleshooting and Performance Analysis Guide, "Out of Memory Caused by Continuously Increased Memory Usage"
+> Source: SAP HANA Cloud, SAP HANA Database Troubleshooting Guide, "Out of Memory Caused by Continuously Increased Memory Usage" (the replacement table)
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "COMMIT and ROLLBACK"
+> Source: SAP HANA Cloud, SAP HANA SQLScript Reference, "COMMIT and ROLLBACK"
+
+- **Facts:** both Troubleshooting Guides name `EXEC 'COMMIT'` / `EXEC 'ROLLBACK'` in a stored procedure as a cause of memory that grows until out-of-memory errors: the system cannot reclaim the memory of the query execution while its transaction stays open. The Cloud guide and both SQLScript References replace them with the SQLScript statements `COMMIT;` / `ROLLBACK;`. Those statements are not allowed in a function, a `READS SQL DATA` procedure, a trigger or `BEGIN PARALLEL EXECUTION` (`syntax-rules.md` `HANA-SYN-029`).
+- **QuickFix:** `Replace with 'COMMIT;'` / `Replace with 'ROLLBACK;'` (preferred): replaces `EXEC <literal>` (or `EXECUTE IMMEDIATE <literal>`) with the word. Offered only when all of these hold:
+  - the static SQL text is the single word `COMMIT` or `ROLLBACK` (any case, surrounding spaces allowed);
+  - the statement has no `INTO`, `USING` or `READS SQL DATA` clause;
+  - it is in the body of a `PROCEDURE` whose header has no `READS SQL DATA`, and that body has no `PARALLEL EXECUTION` block.
+  - **Before:** `EXEC 'COMMIT';`
+  - **After:** `COMMIT;`
+
+  The native statements are SAP HANA 2.0 and SAP HANA Cloud SQLScript; an `[XSC]` system on SAP HANA 1.0 keeps the dynamic form.
+
+#### `IGNORE_PLAN_CACHE`
+
+> Source: SAP HANA Troubleshooting and Performance Analysis Guide, "A Statement is Sometimes Slow and Sometimes Fast"
+> Source: SAP HANA Cloud, SAP HANA Database Troubleshooting Guide, "A Statement is Sometimes Slow and Sometimes Fast"
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "HINT Details" § Hints for Controlling Cache Behaviors
+
+The Troubleshooting Guides add the hint to measure how long a query takes to compile. The hint skips the plan cache entry and adds none, so every execution compiles the statement again. It is matched case-insensitively among the top-level entries of the hint list. A `DO ... END WITH HINT (IGNORE_PLAN_CACHE)` block gets the same message: the SQLScript Reference shows the hint on anonymous blocks, which still compile on every run.
 
 ---
 
@@ -521,6 +555,44 @@ A calculation view takes the directives in XML comments (`<!-- hanasql-analyze-d
     ```
 
     The fix removes the clause; moving the sort to `et_report` is the author's change.
+
+---
+
+### `HANA-PERF-021` CSV Import Without `THREADS` or `BATCH`
+
+> Source: SAP HANA Troubleshooting and Performance Analysis Guide, "Further Recommendations"
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "IMPORT FROM Statement (Data Import Export)" § `<import_from_option>`
+> Source: SAP HANA Cloud, SAP HANA Database SQL Reference Guide, "IMPORT FROM Statement (Data Import Export)" § `<import_from_option>`
+
+- **Severity:** `Information`
+- **Facts:** `THREADS <n>` sets the number of threads of the import (default 1, at most 256); `BATCH <n>` sets the number of records per commit. Both SQL References and the Platform Troubleshooting Guide recommend both options together for parallel loading with few commits, and give 10 threads and at least 10,000 records per commit as a good setting for column tables. `BATCH` is not supported for Parquet files `[CLOUD]`. An extended table of the deprecated dynamic tiering option takes no `THREADS`; the target table's type is not known offline.
+- **AST / Lexical Trigger:** a statement that starts with `IMPORT FROM CSV FILE`, has no top-level `INTO STATISTICS`, and has no top-level word `THREADS` or no top-level word `BATCH` after `FROM` (a column named in `COLUMN LIST (...)` is inside parentheses). Not reported: `IMPORT FROM CONTROL FILE` and `IMPORT FROM <path>` without a file type (the control file holds the load options), `PARQUET FILE` and `JSON FILE` `[CLOUD]`, and `IMPORT <objects> FROM` (catalog import).
+- **Diagnostic Span & Message:** `IMPORT` … `FILE`. `CSV import without <missing> loads on one thread and commits by default. Set THREADS and BATCH; for a column table, start with THREADS 10 BATCH 10000.` `<missing>` is `THREADS and BATCH`, `THREADS` or `BATCH`.
+- **QuickFix:** `Add '<options>'` (not preferred: the values are a starting point that depends on the file and the table), with `<options>` the missing ones of `THREADS 10` and `BATCH 10000`. After a top-level `WITH`, inserts a space and `<options>` after the `WITH`; without one, inserts a space and `WITH <options>` after the statement's last token before `;`.
+  - **Before:**
+
+    ```sql
+    IMPORT FROM CSV FILE '/loads/parcels.csv' INTO logistics.parcels WITH FIELD DELIMITED BY ';';
+    ```
+
+  - **After:**
+
+    ```sql
+    IMPORT FROM CSV FILE '/loads/parcels.csv' INTO logistics.parcels WITH THREADS 10 BATCH 10000 FIELD DELIMITED BY ';';
+    ```
+
+---
+
+### `HANA-PERF-022` Execution Engine Turned Off
+
+> Source: SAP HANA Troubleshooting and Performance Analysis Guide, "Statement Performance Analysis" § Ongoing Development of SQL Query Processing Engines, § Query Hints
+
+- **Severity:** `Information`
+- **Platform Scope:** `[XSC]` `[XSA]` `[HDI]`. Not reported when the target platform set is `cloud` alone (`sql-intellisense.md` §11.4 _cloud only_): only the Platform guide names the parameters.
+- **Facts:** from SAP HANA 2.0 SPS 02 the optimizer can use the Extended SQL Executor (ESX) and the SAP HANA Execution Engine (HEX). `indexserver.ini` `[sql] esx_level` (default `1`) and `[sql] hex_enabled` (default `true`) turn them off with `0` / `false`. The guide allows this when SAP Support asks for it, and advises against leaving an engine off, because both engines get better with every release. The hints `NO_USE_ESX_PLAN` / `NO_USE_HEX_PLAN` avoid an engine for one query (§7.2). Neither key is in the Configuration Parameter Reference, so `HANA-LINT-201` does not report them (`configuration-rules.md`).
+- **AST / Lexical Trigger:** an `ALTER SYSTEM ALTER CONFIGURATION` statement (`configuration-rules.md` §3) for file `indexserver.ini` with a `SET` entry `('sql', 'esx_level') = '0'` or `('sql', 'hex_enabled') = 'false'`. File, section and key compare case-insensitively, and the value after trimming spaces. `UNSET` restores the default and is not reported.
+- **Diagnostic Span & Message:** the value literal. `[sql] <key> = '<value>' turns off the <engine> for every query. Turn it off only while SAP Support asks for it, and UNSET the parameter afterwards; NO_USE_<ESX|HEX>_PLAN avoids it for one query.` `<engine>` is `Extended SQL Executor (ESX)` or `SAP HANA Execution Engine (HEX)`.
+- **QuickFix:** none (the setting may be a support instruction).
 
 ---
 
@@ -929,6 +1001,8 @@ The topics show each hint only as a pair of plan-graph screenshots. Read from th
 | `NO_INLINE` | Keep a SQLScript statement out of the combined query the SQLScript optimizer builds | 134 |
 | `NO_CALC_VIEW_UNFOLDING` | Do not unfold a calculation view into SQL (also an execution hint `no_calc_view_unfolding` = `1`, or the `indexserver.ini` parameter `[calcengine] no_calc_view_unfolding`) | 210 |
 | `RESULT_CACHE_BEFORE_ANALYTIC_PRIVILEGE` | Build a view's static cache before analytic privileges of underlying views apply; the privilege is checked when the cache is read | 220 |
+| `IGNORE_PLAN_CACHE` | Compile the statement although a plan cache entry exists, and add no entry; `HANA-PERF-006` gives it its own message | Troubleshooting Guide, "A Statement is Sometimes Slow and Sometimes Fast" |
+| `RESULT_CACHE`, `RESULT_CACHE_MAX_LAG(<seconds>)`, `RESULT_CACHE_NON_TRANSACTIONAL`, `RESULT_CACHE_NO_REFRESH` | Read a view's static result cache (off without a hint), with a retention period, across joins and unions, or without a refresh | Troubleshooting Guide, "Static Result Cache" |
 
 ---
 
@@ -982,6 +1056,48 @@ Every guideline of the two Performance Guides that can be read from source text 
 | Condensed suggestions | `HANA-PERF-101` – `105`; partition criteria of joined tables need the table definitions |
 | Long build times | Not checked: the `SQL ACCESS ONLY` advice depends on front ends (`artifacts/calculationview-schema.md` §6.3) |
 | MDS query performance, cube cache | Not checked: run time only |
+
+### 8.1 Troubleshooting and Data Lake guides
+
+> Source: SAP HANA Troubleshooting and Performance Analysis Guide (2.0 SPS 08, build 1211)
+> Source: SAP HANA Cloud, SAP HANA Database Troubleshooting Guide (QRC 3/2026)
+> Source: SAP HANA Cloud, Data Lake Performance and Tuning for Data Lake Relational Engine (Basics), (Monitoring Views) (QRC 3/2026)
+
+Every topic of the Platform guide was checked for advice on statements, procedures, views or models, and the topics with such advice were read in full; the Cloud guide was compared with it topic by topic. Most of both guides is run-time diagnosis: traces, the plan cache, monitoring views, alerts, memory, CPU, disk, locks and configuration. A source file cannot show any of that, so those chapters are summarized in single rows below. Outcomes: **rule** (new or refined), **covered** (an existing rule already checks it), **not checkable** (with the reason).
+
+| Topic (Platform guide; Cloud differences in the last column) | Advice that concerns source code | Outcome |
+| :--- | :--- | :--- |
+| Optimization of Critical SQL Statements | Indexes on often-queried non-key columns, native models, procedures, AFL, scaling | Not checkable: needs the query workload, data volume and hardware |
+| Outlier Queries | Load, delta merges, column unloads, savepoints | Not checkable: run time |
+| Data Manipulation Language (DML) Statements | Lock waits in the plan cache | Not checkable: run time |
+| Native HANA Models | Replace Analytic and Attribute Views with graphical calculation views; join cardinality, optimize join columns | Covered: `HANA-MIG-*` (`.analyticview` / `.attributeview` → `.hdbcalculationview`, `migration-xsc-to-hdi.md`), `HANA-PERF-101`, `HANA-PERF-102` |
+| Developing Procedures | Use procedures for data-intensive logic; follow the SQLScript best practices | Covered by §3 and §4 as a whole; no single pattern of its own |
+| Application Function Library (AFL), Aspects of Scalability | Installation, roles, partitioning, hardware | Not checkable: system setup |
+| Further Recommendations | Version space reclaim for long transactions; dynamic joins for multi-column joins; delta merge after loading text-indexed tables; `IMPORT FROM` with `THREADS` and `BATCH`, `TABLE LOCK` for initial loads | **Rule** `HANA-PERF-021` for `THREADS` / `BATCH`. Dynamic joins: not checked, as in §8 (a modeling decision). `TABLE LOCK`: not checked, it suits initial loads only, which the file does not tell. The rest is administration |
+| Statement Performance Analysis | Do not leave the ESX or HEX engine off; engine hints | **Rule** `HANA-PERF-022`. Hints: §7.2 (`USE_<engine>_PLAN`). Not in the Cloud guide |
+| A Statement is Sometimes Slow and Sometimes Fast | `WITH HINT (IGNORE_PLAN_CACHE)` to measure compile time; plan stability | **Rule** (refined): `HANA-PERF-006` message for `IGNORE_PLAN_CACHE`. Plan stability: run time |
+| Slow Select for all Entries (FAE) Query | No `<` / `>` filters in an FAE query; concatenated indexes | Not checkable: FAE is ABAP Open SQL, which the extension does not analyze |
+| All Statements Accessing a Specific Table are Slow; MVCC; Blocked Transactions | Commit early, close cursors, avoid long transactions | Not checkable: transaction length is run time. `HANA-PERF-003` already reports cursor loops |
+| Out of Memory Caused by Continuously Increased Memory Usage | No `EXEC 'COMMIT'` / `EXEC 'ROLLBACK'` in procedures | Covered and **refined**: `HANA-PERF-006` (`COMMIT_OR_ROLLBACK_IN_DYNAMIC_SQL`) now states the memory effect and offers the native statement. The Cloud guide adds the replacement table |
+| Out of Memory Caused by Sudden Increased Memory Usage; Setting a Memory Limit for SQL Statements | Large intermediate results, statement memory limits | Not checkable: run time and configuration |
+| Internal Columns, Large Memory LOBs, Large Delta Store, Delta Storage Optimization | Concatenated attributes, hybrid LOBs, partitioning large tables | Not checkable: data volume. LOB types in table definitions: as in §8 (_Typed columns_) |
+| Controlling Parallel Execution of SQL Statements | Thread pool parameters | Not checkable: workload. `HANA-LINT-202` checks the values against the reference |
+| Application Performance Analysis: SQL Trace Analysis, Data Analysis, Source Analysis | Too many calls, repeated identical selects, all columns selected; calculation view checks (cardinality, dynamic joins, execution hints, calculated join attributes, engine switches) | Covered: `SELECT *` by `HANA-PERF-004`; calculation view checks by `HANA-PERF-101` – `108`. Repeated calls and result sizes: run time. Calculation view execution hints: not checked, a hint may be a deliberate choice, as `WITH HINT` is (`HANA-PERF-006` reports SQL hints only) |
+| Analyzing SQL Execution with the Plan Explanation | Avoid engine switches between row and column engine | Not checkable: the engine of each operator is known from the plan only |
+| Static Result Cache, Dynamic Result Cache | Not for views that read the current time; dynamic cache only on aggregations of one column table; hints to read the cache | Not checked: the cache is added by `ALTER VIEW ... ADD CACHE` or a separate result cache artifact, usually not in the view's file. Hints: §7.2 |
+| SAP HANA Dynamic Tiering: Statistics, Data Loading Performance | Statistics on extended tables; `IMPORT FROM` with several files, `INSERT ... SELECT`, array inserts | Not checked: dynamic tiering is deprecated, and an extended table is not known from the statement. `HANA-PERF-021` notes the `THREADS` restriction |
+| Tools and Tracing, Alerts, SQLDBC errors, system replication, network, security, licenses, backup, BW, MDS | — | Not checkable: run time or administration |
+| Cloud guide only: administration, sizing, topology, limits, support topics | Statement thread limits per workload class | Not checkable: run time or administration |
+
+**Data Lake Relational Engine** (another engine; supporting evidence only, no rule rests on it):
+
+| Topic | Use |
+| :--- | :--- |
+| Proper Data Type Sizing; LONG VARCHAR and LONG VARBINARY | Supports §8 _Typed columns_: size types as narrowly as the data allows |
+| Null Values | Supports `HANA-PERF-008`: `NOT NULL` gives the optimizer information it uses for rewrites |
+| Structuring Queries | Supports `HANA-PERF-012`: store a frequently calculated value in its own column. Its advice to write subqueries as joins and to order `GROUP BY` columns by distinct values is engine-specific and not applied |
+| Indexing, Hash Partitioning, UNION ALL Views, Enhancing ORDER BY Query Performance, Zone Maps, Optimizing Delete Operations, Temporary Tables | Not applied: `HG` / `WD` indexes, `UNION ALL` view optimizations and `#` tables are Data Lake features |
+| Tuning Options, Monitoring, Monitoring Views guide | Not checkable: server options and run time |
 
 ---
 
