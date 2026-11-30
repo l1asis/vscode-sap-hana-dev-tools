@@ -1605,19 +1605,20 @@ function isResolvedOptions(
 }
 
 /**
- * The case class (sql-formatting.md §7.1) of every word the formatter would case with `keywordCase`,
- * `functionCase` or `dataTypeCase`, by the word's start offset. Words of class `ident`, words inside
- * `hanasql-format off` regions and all other tokens are left out (style-rules.md §3.3).
+ * The case class (sql-formatting.md §7.1) of every word the formatter cases, by the word's start offset:
+ * `keyword`, `function` and `type` follow `keywordCase` / `functionCase` / `dataTypeCase`, `ident` follows
+ * `identifierCase`. Words inside `hanasql-format off` regions and all other tokens (`:var`, `::SYSVAR`,
+ * quoted identifiers) are left out (style-rules.md §3.3).
  */
-export function classifyWords(text: string): Map<number, Exclude<WordClass, 'ident'>> {
-  const out = new Map<number, Exclude<WordClass, 'ident'>>();
+export function classifyWords(text: string): Map<number, WordClass> {
+  const out = new Map<number, WordClass>();
   const tokens = tokenize(text);
   if (tokens.length === 0) return out;
   const layout = new Layout(tokens, resolveOptions(), {});
   layout.words = new Map();
   layout.run();
   // read the classes after the run: a HIERARCHY clause word is re-classed after it is made
-  for (const [start, word] of layout.words) if (word.cls !== 'ident') out.set(start, word.cls);
+  for (const [start, word] of layout.words) out.set(start, word.cls);
   return out;
 }
 

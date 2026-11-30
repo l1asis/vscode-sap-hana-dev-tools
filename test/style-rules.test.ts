@@ -1,5 +1,5 @@
 /**
- * `HANA-STYLE-001` .. `005`: opt-in style consistency rules (`docs/specs/diagnostics/style-rules.md`).
+ * `HANA-STYLE-001` .. `006`: opt-in style consistency rules (`docs/specs/diagnostics/style-rules.md`).
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,6 +8,7 @@ import { analyzeDocument } from '../src/analyzer/dispatch';
 import { analyzeStyle } from '../src/analyzer/style';
 import { formatDocument, SQL_LANGUAGES } from '../src/formatter/dispatch';
 import { classifyWords } from '../src/formatter/formatter';
+import { splitMigrationTable } from '../src/formatter/migration-table';
 import {
   applyTextEdits,
   type AnalyzerDiagnostic,
@@ -29,7 +30,7 @@ function style(
   const options: Partial<AnalyzerOptions> = {
     ...ONLY_STYLE,
     styleConsistency: mode,
-    stylePreferences: { notEqualOperator: 'preserve', keywordCase: 'upper', functionCase: 'upper', dataTypeCase: 'upper', commaPosition: 'trailing', spaceAfterComma: true, ...prefs },
+    stylePreferences: { notEqualOperator: 'preserve', keywordCase: 'upper', functionCase: 'upper', dataTypeCase: 'upper', identifierCase: 'preserve', commaPosition: 'trailing', spaceAfterComma: true, ...prefs },
     ...extra,
   };
   return analyzeDocument({ text, languageId, options }).filter((d) => d.ruleId.startsWith('HANA-STYLE-'));
@@ -151,8 +152,9 @@ test('classifyWords: matches the word classes the formatter cases', () => {
   assert.equal(at('CAST'), 'function');
   assert.equal(at('DECIMAL'), 'type');
   assert.equal(at('SUM'), 'function');
-  assert.equal(at('select'), undefined); // next to '.'
-  assert.equal(at('a '), undefined);
+  assert.equal(at('select'), 'ident'); // next to '.'
+  assert.equal(at('a '), 'ident');
+  assert.equal(at('t '), 'ident');
   assert.equal(classifyWords('').size, 0);
 });
 
@@ -237,11 +239,11 @@ test('guardrails: hanasql.analyze.rules turns single style rules off or changes 
   assert.equal(warn.find((d) => d.ruleId === 'HANA-STYLE-001')?.severity, 'warning');
 });
 
-test('guardrails: classic key-value artifacts and LANGUAGE R / GRAPH bodies are skipped', () => {
+test('guardrails: classic key-value tables and structures and LANGUAGE R / GRAPH bodies are skipped', () => {
   const kv = 'table.schemaName = "SALES";\ntable.columns = [\n  {name = "ID"; sqlType = integer;},\n  {name = "N"; sqlType = NVARCHAR;}\n];';
-  assert.deepEqual(style(kv, 'formatter', { dataTypeCase: 'upper', keywordCase: 'lower' }, 'hdbtable'), []);
-  const view = 'schema = "SALES";\nquery = "select a from t where x != 1 and y <> 2 and z <> 3";';
-  assert.deepEqual(style(view, 'inconsistent', {}, 'hdbview'), []);
+  const all = { dataTypeCase: 'upper', keywordCase: 'lower', identifierCase: 'upper' } as const;
+  assert.deepEqual(style(kv, 'formatter', all, 'hdbtable'), []);
+  assert.deepEqual(style(kv.replace('table.schemaName = "SALES";\n', ''), 'formatter', all, 'hdbstructure'), []);
 
   const r = [
     'PROCEDURE "app::SCORE" (IN data "app::TT", OUT result "app::TT")',
@@ -257,7 +259,7 @@ test('guardrails: classic key-value artifacts and LANGUAGE R / GRAPH bodies are 
   const graph = 'PROCEDURE "app::G" (OUT n INT)\n  LANGUAGE GRAPH READS SQL DATA AS\nBEGIN\n  Graph g = Graph("app::WS");\n  n = Count(Vertices(:g)) != 0;\nEND;';
   assert.deepEqual(style(graph, 'formatter', { notEqualOperator: '<>' }, 'hdbprocedure'), []);
 
-  for (const languageId of ['hdbdd', 'hdbcds', 'xsjs', 'hdbmigrationtable', 'hdbgrants']) {
+  for (const languageId of ['hdbdd', 'hdbcds', 'xsjs', 'hdbgrants']) {
     assert.deepEqual(analyzeStyle({ languageId, text: 'select a from t where x != 1 and y <> 2;', options: { styleConsistency: 'formatter' } }), [], languageId);
   }
 });
@@ -273,12 +275,13 @@ test('document-wide fixes: one shared fix per rule over every reported occurrenc
 });
 
 test('every SQL sample: applying the document-wide fixes clears the style rules and adds no syntax error', () => {
-  const sqlLanguages = new Set(['sql', ...SQL_LANGUAGES]);
+  const sqlLanguages = new Set(['sql', 'hdbmigrationtable', ...SQL_LANGUAGES]);
   const opposite: StylePreferences = {
     notEqualOperator: '!=',
     keywordCase: 'lower',
     functionCase: 'lower',
     dataTypeCase: 'lower',
+    identifierCase: 'lower',
     commaPosition: 'leading',
     spaceAfterComma: true,
   };
@@ -289,7 +292,7 @@ test('every SQL sample: applying the document-wide fixes clears the style rules 
     const text = fs.readFileSync(file, 'utf8');
     const syntax = (t: string) =>
       analyzeDocument({ text: t, languageId, filePath: file }).filter((d) => d.category === 'syntax').map((d) => d.ruleId);
-    for (const prefs of [opposite, { ...opposite, keywordCase: 'upper', functionCase: 'upper', dataTypeCase: 'upper', commaPosition: 'trailing', notEqualOperator: '<>' } as StylePreferences]) {
+    for (const prefs of [opposite, { ...opposite, keywordCase: 'upper', functionCase: 'upper', dataTypeCase: 'upper', identifierCase: 'upper', commaPosition: 'trailing', notEqualOperator: '<>' } as StylePreferences]) {
       const ds = style(text, 'formatter', prefs, languageId);
       if (ds.length === 0) continue;
       checked++;
@@ -302,15 +305,15 @@ test('every SQL sample: applying the document-wide fixes clears the style rules 
 });
 
 test('every SQL sample: the case and operator fixes change exactly what the formatter changes', () => {
-  const sqlLanguages = new Set(['sql', ...SQL_LANGUAGES]);
-  const preserve = { keywordCase: 'preserve', functionCase: 'preserve', dataTypeCase: 'preserve', notEqualOperator: 'preserve' } as const;
+  const sqlLanguages = new Set(['sql', 'hdbmigrationtable', ...SQL_LANGUAGES]);
+  const preserve = { keywordCase: 'preserve', functionCase: 'preserve', dataTypeCase: 'preserve', identifierCase: 'preserve', notEqualOperator: 'preserve' } as const;
   let checked = 0;
   for (const file of walkSamples({ includeBroken: false })) {
     const languageId = sampleLanguageId(file);
     if (!languageId || !sqlLanguages.has(languageId)) continue;
     const text = fs.readFileSync(file, 'utf8');
     for (const c of ['lower', 'upper'] as const) {
-      const target = { keywordCase: c, functionCase: c, dataTypeCase: c, notEqualOperator: c === 'lower' ? '!=' : '<>' } as const;
+      const target = { keywordCase: c, functionCase: c, dataTypeCase: c, identifierCase: c, notEqualOperator: c === 'lower' ? '!=' : '<>' } as const;
       const ds = style(text, 'formatter', target, languageId).filter((d) => d.ruleId !== 'HANA-STYLE-005');
       if (ds.length === 0) continue;
       checked++;
@@ -330,4 +333,205 @@ test('HANA-STYLE-002: a ::SYSVAR name counts as a keyword', () => {
   const ds = style(text);
   assert.deepEqual(spans(text, ds), ['HANA-STYLE-002 rowcount']);
   assert.equal(applyTextEdits(text, ds[0].fixes[0].edits), text.replace('::rowcount', '::ROWCOUNT'));
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// HANA-STYLE-006
+
+test('HANA-STYLE-006: unquoted identifiers and :variable names against identifierCase', () => {
+  const text = "SELECT o.amount, \"order_id\" FROM orders o WHERE o.region = :iv_region AND memo = 'abc'; -- lower case";
+  const ds = style(text, 'formatter', { identifierCase: 'upper' });
+  assert.deepEqual(spans(text, ds), [
+    'HANA-STYLE-006 o',
+    'HANA-STYLE-006 amount',
+    'HANA-STYLE-006 orders',
+    'HANA-STYLE-006 o',
+    'HANA-STYLE-006 o',
+    'HANA-STYLE-006 region',
+    'HANA-STYLE-006 iv_region',
+    'HANA-STYLE-006 memo',
+  ]);
+  const v = ds.find((d) => text.slice(d.start, d.end) === 'iv_region');
+  assert.equal(v?.start, text.indexOf(':iv_region') + 1, 'the span leaves out the colon');
+  assert.deepEqual([ds[1].severity, ds[1].category], ['hint', 'style']);
+  assert.equal(ds[1].message, "Identifier 'amount' is not in upper case (hanasql.format.identifierCase).");
+  assert.deepEqual(ds[1].fixes.map((f) => [f.title, f.kind]), [
+    ["Change 'amount' to 'AMOUNT'", 'quickfix'],
+    ['Change every identifier in this file to upper case', 'refactor'],
+  ]);
+  assert.equal(
+    applyTextEdits(text, ds[1].fixes[1].edits),
+    "SELECT O.AMOUNT, \"order_id\" FROM ORDERS O WHERE O.REGION = :IV_REGION AND MEMO = 'abc'; -- lower case"
+  );
+
+  const upper = 'SELECT O.AMOUNT, orderId FROM ORDERS O;';
+  assert.deepEqual(spans(upper, style(upper, 'formatter', { identifierCase: 'upper' })), ['HANA-STYLE-006 orderId']);
+  assert.deepEqual(spans(upper, style(upper, 'formatter', { identifierCase: 'lower' })).map((s) => s.split(' ')[1]), [
+    'O',
+    'AMOUNT',
+    'orderId',
+    'ORDERS',
+    'O',
+  ]);
+});
+
+test('HANA-STYLE-006: no report in inconsistent mode or with identifierCase preserve', () => {
+  const text = 'SELECT O.AMOUNT, o.region, orderId FROM ORDERS o WHERE o.x = :lv_x;';
+  assert.deepEqual(style(text, 'inconsistent', { identifierCase: 'upper' }), []);
+  assert.deepEqual(style(text, 'formatter', { identifierCase: 'preserve' }), []);
+  // keywords and identifiers are separate classes
+  const ds = style('select a from t;', 'formatter', { keywordCase: 'lower', identifierCase: 'upper' });
+  assert.deepEqual(ds.map((d) => d.ruleId), ['HANA-STYLE-006', 'HANA-STYLE-006']);
+});
+
+test('HANA-STYLE-006: declared names count, and the spec example fixes as written', () => {
+  const text = [
+    'PROCEDURE "app.sales::TOTAL" (IN iv_region NVARCHAR(10), OUT ev_total DECIMAL(15, 2))',
+    'AS',
+    'BEGIN',
+    '  SELECT SUM(o.amount) INTO ev_total FROM orders o WHERE o.region = :iv_region;',
+    'END',
+  ].join('\n');
+  const ds = style(text, 'formatter', { identifierCase: 'upper' }, 'hdbprocedure');
+  assert.ok(ds.some((d) => d.start === text.indexOf('iv_region')), 'the parameter declaration');
+  assert.equal(
+    fixAll(text, ds),
+    [
+      'PROCEDURE "app.sales::TOTAL" (IN IV_REGION NVARCHAR(10), OUT EV_TOTAL DECIMAL(15, 2))',
+      'AS',
+      'BEGIN',
+      '  SELECT SUM(O.AMOUNT) INTO EV_TOTAL FROM ORDERS O WHERE O.REGION = :IV_REGION;',
+      'END',
+    ].join('\n')
+  );
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// SQL in Classic key-value values (style-rules.md §3.5)
+
+const syntaxIds = (text: string, languageId: string): string[] =>
+  analyzeDocument({ text, languageId }).filter((d) => d.category === 'syntax').map((d) => d.ruleId);
+
+test('Classic key-value SQL: the query value is checked and fixes map back past escapes', () => {
+  const view = 'schema = "SALES";\nquery = "SELECT \\"ID\\", a FROM t where x != 1 AND y <> 2 AND z <> 3";\npublic = false;';
+  const ds = style(view, 'inconsistent', {}, 'hdbview');
+  assert.deepEqual(spans(view, ds), ['HANA-STYLE-001 !=', 'HANA-STYLE-002 where']);
+  const fixed = fixAll(view, ds);
+  assert.equal(fixed, 'schema = "SALES";\nquery = "SELECT \\"ID\\", a FROM t WHERE x <> 1 AND y <> 2 AND z <> 3";\npublic = false;');
+  assert.deepEqual(syntaxIds(fixed, 'hdbview'), []);
+  assert.deepEqual(style(fixed, 'inconsistent', {}, 'hdbview'), []);
+
+  const ids = style(view, 'formatter', { identifierCase: 'upper' }, 'hdbview').filter((d) => d.ruleId === 'HANA-STYLE-006');
+  assert.deepEqual(spans(view, ids).map((s) => s.split(' ')[1]), ['a', 't', 'x', 'y', 'z'], 'the escaped "ID" is quoted');
+
+  // the keys and values around the SQL are never checked
+  const kv = 'schema = "sales";\nquery = "SELECT A FROM T";\npublic = false;';
+  assert.deepEqual(style(kv, 'formatter', { keywordCase: 'upper', identifierCase: 'upper' }, 'hdbview'), []);
+});
+
+test('Classic key-value SQL: reset_by of a sequence is checked', () => {
+  const seq = 'schema = "SALES";\nstart_with = 1;\nreset_by = "select max(\\"ID\\") + 1 from \\"SALES\\".\\"ORDERS\\"";';
+  const ds = style(seq, 'formatter', { keywordCase: 'upper', functionCase: 'upper' }, 'hdbsequence');
+  assert.deepEqual(spans(seq, ds), ['HANA-STYLE-002 select', 'HANA-STYLE-002 from', 'HANA-STYLE-003 max']);
+  const fixed = fixAll(seq, ds);
+  assert.equal(fixed, 'schema = "SALES";\nstart_with = 1;\nreset_by = "SELECT MAX(\\"ID\\") + 1 FROM \\"SALES\\".\\"ORDERS\\"";');
+  assert.deepEqual(syntaxIds(fixed, 'hdbsequence'), syntaxIds(seq, 'hdbsequence'));
+});
+
+test('Classic key-value SQL: comma fixes across raw and escaped line breaks stay inside the string', () => {
+  // raw line breaks inside the value
+  const raw = 'schema = "SALES";\nquery = "SELECT a,\n       b\n     , c\n  FROM t";';
+  const r = style(raw, 'inconsistent', {}, 'hdbview');
+  assert.deepEqual(spans(raw, r), ['HANA-STYLE-005 ,']);
+  const rawFixed = applyTextEdits(raw, r[0].fixes[0].edits);
+  assert.equal(rawFixed, 'schema = "SALES";\nquery = "SELECT a,\n       b,\n       c\n  FROM t";');
+  assert.deepEqual(syntaxIds(rawFixed, 'hdbview'), []);
+
+  // `\n` escapes: a leading comma in column 0 moves before the escape of the line break
+  const esc = 'schema = "SALES";\nquery = "SELECT a,\\n  b\\n, c FROM t";';
+  const e = style(esc, 'inconsistent', {}, 'hdbview');
+  assert.deepEqual(spans(esc, e), ['HANA-STYLE-005 ,']);
+  const escFixed = applyTextEdits(esc, e[0].fixes[0].edits);
+  assert.equal(escFixed, 'schema = "SALES";\nquery = "SELECT a,\\n  b,\\nc FROM t";');
+  assert.deepEqual(syntaxIds(escFixed, 'hdbview'), []);
+
+  // to the start of the line: the comma leaves the escape alone and writes over the indentation
+  const trail = 'schema = "SALES";\nquery = "SELECT a,\\n       b FROM t";';
+  const l = style(trail, 'formatter', { commaPosition: 'leading' }, 'hdbview');
+  const leadFixed = applyTextEdits(trail, l[0].fixes[0].edits);
+  assert.equal(leadFixed, 'schema = "SALES";\nquery = "SELECT a\\n     , b FROM t";');
+  assert.deepEqual(syntaxIds(leadFixed, 'hdbview'), []);
+});
+
+test('Classic key-value SQL: comments in the SQL and in the key-value file suppress', () => {
+  const sql = 'select a FROM t WHERE x != 1 AND y <> 2 AND z <> 3';
+  const inSql = `schema = "SALES";\nquery = "-- hanasql-analyze-disable-file style\\n${sql}";`;
+  assert.deepEqual(style(inSql, 'inconsistent', {}, 'hdbview'), []);
+  const inKv = `// hanasql-analyze-disable-file HANA-STYLE-001\nschema = "SALES";\nquery = "${sql}";`;
+  assert.deepEqual(style(inKv, 'inconsistent', {}, 'hdbview').map((d) => d.ruleId), ['HANA-STYLE-002']);
+});
+
+test('Classic key-value SQL: a value ended early by an unescaped quote is not checked', () => {
+  const broken = 'schema = "SALES";\nquery = "select "ID" from t";';
+  assert.deepEqual(style(broken, 'formatter', { keywordCase: 'upper', identifierCase: 'upper' }, 'hdbview'), []);
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// .hdbmigrationtable sections (style-rules.md §3.6)
+
+test('.hdbmigrationtable: sections are checked on their own, with one dominant form for the file', () => {
+  const text = [
+    '== version = 2',
+    'COLUMN TABLE "app::T" ("ID" INTEGER, "N" NVARCHAR(10))',
+    '== migration = 2',
+    'alter table "app::T" add ("N" nvarchar(10));',
+  ].join('\n');
+  const ds = style(text, 'inconsistent', {}, 'hdbmigrationtable');
+  // keywords: 2 upper in the version section, 3 lower in the migration section -> lower
+  assert.deepEqual(spans(text, ds), ['HANA-STYLE-002 COLUMN', 'HANA-STYLE-002 TABLE', 'HANA-STYLE-004 nvarchar']);
+  assert.equal(ds[0].message, "Keyword 'COLUMN' is not in lower case like the other keywords in this file.");
+  const fixed = fixAll(text, ds);
+  assert.equal(fixed, text.replace('COLUMN TABLE', 'column table').replace('nvarchar(10));', 'NVARCHAR(10));'));
+  assert.deepEqual(syntaxIds(fixed, 'hdbmigrationtable'), syntaxIds(text, 'hdbmigrationtable'));
+  assert.deepEqual(style(fixed, 'inconsistent', {}, 'hdbmigrationtable'), []);
+
+  // marker lines are never checked
+  const f = style(text, 'formatter', { keywordCase: 'upper', identifierCase: 'upper' }, 'hdbmigrationtable');
+  assert.ok(f.every((d) => !/version|migration/.test(text.slice(d.start, d.end))), spans(text, f).join('; '));
+});
+
+test('.hdbmigrationtable: a marker inside a format-off region is body text, and the region is skipped', () => {
+  const text = [
+    '== version = 3',
+    'COLUMN TABLE "app::T" ("ID" INTEGER)',
+    '-- hanasql-format off',
+    '== migration = 2',
+    'alter table "app::T" add ("N" nvarchar(10));',
+    '-- hanasql-format on',
+    '== migration = 3',
+    'ALTER TABLE "app::T" ADD ("M" INTEGER);',
+  ].join('\n');
+  assert.deepEqual(style(text, 'inconsistent', {}, 'hdbmigrationtable'), []);
+  assert.deepEqual(style(text, 'formatter', { keywordCase: 'upper', dataTypeCase: 'upper' }, 'hdbmigrationtable'), []);
+});
+
+test('splitMigrationTable: body offsets, marker comments, line breaks and format-off regions', () => {
+  const text = 'pre\r\n== version = 2 -- first\r\nA\r\n-- hanasql-format off\r\n== migration = 2\r\n-- hanasql-format on\r\n==migration=3\nB';
+  const sections = splitMigrationTable(text);
+  assert.deepEqual(
+    sections.map((s) => [s.marker && `${s.marker.kind} ${s.marker.num} ${s.marker.comment ?? ''}`.trim(), text.slice(s.bodyStart, s.bodyEnd)]),
+    [
+      [null, 'pre\r\n'],
+      ['version 2 -- first', 'A\r\n-- hanasql-format off\r\n== migration = 2\r\n-- hanasql-format on\r\n'],
+      ['migration 3', 'B'],
+    ]
+  );
+  assert.deepEqual(splitMigrationTable('').map((s) => [s.marker, s.bodyStart, s.bodyEnd]), [[null, 0, 0]]);
+  assert.deepEqual(
+    splitMigrationTable('== version = 1').map((s) => [s.marker?.kind ?? null, s.bodyStart, s.bodyEnd]),
+    [
+      [null, 0, 0],
+      ['version', 14, 14],
+    ]
+  );
 });

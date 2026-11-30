@@ -25,6 +25,7 @@ export interface StylePreferences {
   readonly keywordCase: CaseMode;
   readonly functionCase: CaseMode;
   readonly dataTypeCase: CaseMode;
+  readonly identifierCase: CaseMode;
   readonly commaPosition: CommaPosition;
   readonly spaceAfterComma: boolean;
 }
@@ -109,6 +110,7 @@ export const DEFAULT_ANALYZER_OPTIONS: AnalyzerOptions = {
     keywordCase: FORMAT_DEFAULTS.keywordCase,
     functionCase: FORMAT_DEFAULTS.functionCase,
     dataTypeCase: FORMAT_DEFAULTS.dataTypeCase,
+    identifierCase: FORMAT_DEFAULTS.identifierCase,
     commaPosition: FORMAT_DEFAULTS.commaPosition,
     spaceAfterComma: FORMAT_DEFAULTS.spaceAfterComma,
   },
