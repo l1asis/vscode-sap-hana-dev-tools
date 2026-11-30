@@ -7,6 +7,7 @@
  * drops DOM-only globals (R3, §5.4 step 4). `hanasql.xsjs.languageService: off` removes the
  * registration. Settings changes register again.
  */
+import { currentTargetPlatforms, onDidChangeTargetPlatforms } from '../analyzer/platform-tracker';
 import { execFile } from 'child_process';
 import * as vscode from 'vscode';
 import { resolveDialect } from '../ts-plugin/dialect';
@@ -42,7 +43,7 @@ function useTsgo(): boolean {
 
 function currentConfig() {
   const cfg = vscode.workspace.getConfiguration('hanasql');
-  return pluginConfigFromSettings(cfg.get('xsjs.languageService'), cfg.get('analyze.targetPlatform'), cfg.get('xsjs.dialect'));
+  return pluginConfigFromSettings(cfg.get('xsjs.languageService'), currentTargetPlatforms(), cfg.get('xsjs.dialect'));
 }
 
 async function ts7Api(): Promise<Ts7Api | undefined> {
@@ -143,6 +144,9 @@ export function registerXsjsContentMapper(context: vscode.ExtensionContext): vsc
       ) {
         void register();
       }
+    }),
+    onDidChangeTargetPlatforms(() => {
+      if (started) void register();
     }),
     configWatcher,
     configWatcher.onDidCreate(clearProjectLibCache),

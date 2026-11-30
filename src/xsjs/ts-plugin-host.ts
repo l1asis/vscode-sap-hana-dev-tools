@@ -6,7 +6,8 @@
  * through the extension's public API (`getAPI(0).configurePlugin`). Settings changes are sent again.
  */
 import * as vscode from 'vscode';
-import { resolveTargetPlatform } from '../analyzer/types';
+import { currentTargetPlatforms, onDidChangeTargetPlatforms } from '../analyzer/platform-tracker';
+import { platformSet, type TargetPlatforms } from '../analyzer/target-platforms';
 import { readDialectSetting } from '../ts-plugin/dialect';
 import { PLUGIN_NAME, type XsjsPluginConfig } from '../ts-plugin/rules';
 
@@ -17,18 +18,22 @@ interface TypeScriptApi {
   configurePlugin(pluginId: string, configuration: unknown): void;
 }
 
-/** Plugin configuration from `hanasql.xsjs.languageService`, `hanasql.analyze.targetPlatform` and `hanasql.xsjs.dialect`. */
-export function pluginConfigFromSettings(languageService: unknown, targetPlatform: unknown, dialect?: unknown): XsjsPluginConfig {
+/** Plugin configuration from `hanasql.xsjs.languageService`, the target platform set and `hanasql.xsjs.dialect`. */
+export function pluginConfigFromSettings(
+  languageService: unknown,
+  targetPlatforms: TargetPlatforms | undefined,
+  dialect?: unknown
+): XsjsPluginConfig {
   return {
     enabled: languageService !== 'off',
-    targetPlatform: resolveTargetPlatform(targetPlatform),
+    targetPlatforms: platformSet(targetPlatforms),
     dialect: readDialectSetting(dialect),
   };
 }
 
 function currentConfig(): XsjsPluginConfig {
   const cfg = vscode.workspace.getConfiguration('hanasql');
-  return pluginConfigFromSettings(cfg.get('xsjs.languageService'), cfg.get('analyze.targetPlatform'), cfg.get('xsjs.dialect'));
+  return pluginConfigFromSettings(cfg.get('xsjs.languageService'), currentTargetPlatforms(), cfg.get('xsjs.dialect'));
 }
 
 async function typeScriptApi(): Promise<TypeScriptApi | undefined> {
@@ -59,11 +64,13 @@ export function registerXsjsTypeScriptPlugin(): vscode.Disposable {
       if (!started) return;
       if (
         e.affectsConfiguration('hanasql.xsjs.languageService') ||
-        e.affectsConfiguration('hanasql.analyze.targetPlatform') ||
         e.affectsConfiguration('hanasql.xsjs.dialect')
       ) {
         void send();
       }
+    }),
+    onDidChangeTargetPlatforms(() => {
+      if (started) void send();
     })
   );
 }

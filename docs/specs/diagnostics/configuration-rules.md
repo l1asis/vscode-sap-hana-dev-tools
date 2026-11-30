@@ -82,12 +82,12 @@ Every name and value is a string literal. The completion and hover exception to 
 
 ### 3.1 Completion
 
-Inside a literal the candidate replaces the typed content; in an empty slot (right after `(`, `,` or `=`) it is inserted with quotes. `'` is a completion trigger character. Candidates follow `hanasql.analyze.targetPlatform`: `cloud` uses the Cloud reference, `xsc` / `hdi` the Platform one, `auto` both.
+Inside a literal the candidate replaces the typed content; in an empty slot (right after `(`, `,` or `=`) it is inserted with quotes. `'` is a completion trigger character. Candidates follow the target platform set (`sql-intellisense.md` §11): `cloud` in the set uses the Cloud reference, `xsc` or `hdi` the Platform one, and a set with both uses both.
 
 | Literal | Candidates |
 | :--- | :--- |
 | `<filename>` | ini files the catalog names (without `<service>.ini`) |
-| `<layer>` | `SYSTEM`, `HOST`, `DATABASE`; `HOST`, `DATABASE` for `cloud` |
+| `<layer>` | `SYSTEM`, `HOST`, `DATABASE`; `HOST`, `DATABASE` when the set is `cloud` alone |
 | `<section_name>` | non-template sections of parameters for the file |
 | `<parameter_name>` | non-template keys of the section (a template section such as `traceprofile_*` matches its pattern) |
 | `<parameter_value>` | `true` / `false` for `BOOLEAN`, the list values of the restriction, the default |
@@ -116,7 +116,7 @@ _Configuration parameter_ · `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 **SAP HANA Cloud:** `<field>` <Cloud value> · ...      (only when the editions differ)
 ````
 
-The card shows the Cloud values first when the target is `cloud` or the parameter is Cloud only, and then lists the Platform values that differ.
+The card shows the Cloud values first when the target platform set is `cloud` alone or the parameter is Cloud only, and then lists the Platform values that differ.
 
 ## 4. Rules
 
@@ -126,8 +126,8 @@ All rules use category `lint` and run for the SQL / SQLScript analyzer languages
 | :--- | :--- | :--- | :--- | :---: |
 | `HANA-LINT-201` | `Hint` | all | Key not in the catalog for a section the catalog documents for the file | Yes, closest key |
 | `HANA-LINT-202` | `Warning` | all | `SET` value outside the restriction, or not a number for a numeric type | No |
-| `HANA-LINT-203` | `Warning` | all / `[CLOUD]` | Layer other than `SYSTEM`, `HOST`, `DATABASE`; `SYSTEM` when the target is `cloud` | Yes for `SYSTEM` |
-| `HANA-LINT-204` | `Information` | target-specific | Parameter not in the reference of the target (`cloud`: Platform only; `xsc` / `hdi`: Cloud only) | No |
+| `HANA-LINT-203` | `Warning` | all / `[CLOUD]` | Layer other than `SYSTEM`, `HOST`, `DATABASE`; `SYSTEM` when the target platform set is `cloud` alone | Yes for `SYSTEM` |
+| `HANA-LINT-204` | `Information` | target-specific | Parameter in no reference of the target platform set (set `cloud` alone: Platform only; set without `cloud`: Cloud only) | No |
 | `HANA-LINT-205` | `Warning` | all | Layer outside the parameter's layer restriction | No |
 | `HANA-LINT-206` | `Information` | `[XSC]` `[XSA]` `[HDI]` | `SET` of a system-managed parameter | No |
 
@@ -163,7 +163,7 @@ All rules use category `lint` and run for the SQL / SQLScript analyzer languages
 
 > Source: the two `ALTER SYSTEM ALTER CONFIGURATION` topics § Syntax Elements (`<layer>`)
 
-- **Trigger:** the layer literal is not `SYSTEM`, `HOST` or `DATABASE` (case-insensitive), or it is `SYSTEM` and `hanasql.analyze.targetPlatform` is `cloud`.
+- **Trigger:** the layer literal is not `SYSTEM`, `HOST` or `DATABASE` (case-insensitive), or it is `SYSTEM` and the target platform set is `cloud` alone.
 - **Span & Message:** the layer literal. `Unknown configuration layer '<layer>': use 'SYSTEM', 'HOST', 'DATABASE'.` / `SAP HANA Cloud has no 'SYSTEM' layer: use 'DATABASE' (or 'HOST' with a host name).`
 - **QuickFix (`SYSTEM` on Cloud):** replace the content with `DATABASE`.
 
@@ -179,7 +179,7 @@ All rules use category `lint` and run for the SQL / SQLScript analyzer languages
 
 ### `HANA-LINT-204` — Parameter Not Documented for the Target Platform
 
-- **Trigger:** the parameter is cataloged, but not by the reference of the target: a Platform-only parameter with target `cloud` (Cloud lists only the parameters of interest for administration, so the key may still exist there), or a Cloud-only one with target `xsc` / `hdi`. Not reported with `auto`.
+- **Trigger:** the parameter is cataloged, but by no reference of the target platform set: a Platform-only parameter with the set `cloud` alone (Cloud lists only the parameters of interest for administration, so the key may still exist there), or a Cloud-only one with a set without `cloud`. Not reported when the set holds `cloud` and an on-premise platform.
 - **Span & Message:** the key literal. `[<section>] <key> is not in the SAP HANA Cloud configuration parameter reference.` / `[<section>] <key> is documented for SAP HANA Cloud only.`
 
 ### `HANA-LINT-205` — Layer Outside the Parameter's Layer Restriction

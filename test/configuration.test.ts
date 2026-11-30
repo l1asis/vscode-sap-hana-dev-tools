@@ -8,7 +8,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { REPO_ROOT } from './helpers/conformance';
 import { analyzeDocument } from '../src/analyzer/dispatch';
-import { applyTextEdits, type AnalyzerDiagnostic, type TargetPlatform } from '../src/analyzer/types';
+import { applyTextEdits, type AnalyzerDiagnostic, type PlatformId } from '../src/analyzer/types';
 import { CONFIG_PARAMETERS } from '../src/sql/config-parameters';
 import {
   findParameters,
@@ -25,23 +25,26 @@ const catalogJson = JSON.parse(
   fs.readFileSync(path.join(REPO_ROOT, 'docs/specs/catalogs/configuration-parameters.json'), 'utf8')
 ) as { parameters: Array<Record<string, unknown>> };
 
+/** One platform, or every platform for `auto`. */
+const setOf = (target: PlatformId | 'auto'): PlatformId[] | undefined => (target === 'auto' ? undefined : [target]);
+
 const HEAD = "ALTER SYSTEM ALTER CONFIGURATION ('global.ini', 'SYSTEM')";
 
 /** Completion labels at the `|` marker. */
-const complete = (code: string, targetPlatform: TargetPlatform = 'auto'): string[] => {
+const complete = (code: string, target: PlatformId | 'auto' = 'auto'): string[] => {
   const at = code.indexOf('|');
-  return getSqlCompletions(code.replace('|', ''), at, { targetPlatform }).map((c) => c.label);
+  return getSqlCompletions(code.replace('|', ''), at, { targetPlatforms: setOf(target) }).map((c) => c.label);
 };
-const completeItems = (code: string, targetPlatform: TargetPlatform = 'auto') => {
+const completeItems = (code: string, target: PlatformId | 'auto' = 'auto') => {
   const at = code.indexOf('|');
-  return getSqlCompletions(code.replace('|', ''), at, { targetPlatform });
+  return getSqlCompletions(code.replace('|', ''), at, { targetPlatforms: setOf(target) });
 };
-const hover = (code: string, targetPlatform: TargetPlatform = 'auto'): string | null => {
+const hover = (code: string, target: PlatformId | 'auto' = 'auto'): string | null => {
   const at = code.indexOf('|');
-  return getSqlHover(code.replace('|', ''), at, { targetPlatform })?.markdown ?? null;
+  return getSqlHover(code.replace('|', ''), at, { targetPlatforms: setOf(target) })?.markdown ?? null;
 };
-const lint = (code: string, targetPlatform: TargetPlatform = 'auto', languageId = 'hanasql'): AnalyzerDiagnostic[] =>
-  analyzeDocument({ text: code, languageId, options: { targetPlatform } }).filter((d) =>
+const lint = (code: string, target: PlatformId | 'auto' = 'auto', languageId = 'hanasql'): AnalyzerDiagnostic[] =>
+  analyzeDocument({ text: code, languageId, options: { targetPlatforms: setOf(target) } }).filter((d) =>
     /^HANA-LINT-2\d\d$/.test(d.ruleId)
   );
 const ids = (ds: readonly AnalyzerDiagnostic[]): string[] => ds.map((d) => d.ruleId);

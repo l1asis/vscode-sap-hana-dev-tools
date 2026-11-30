@@ -151,22 +151,22 @@ test('ts-plugin: strict-mode-only errors are dropped for @sap/xsjs-only targets 
     return [...syn, ...sem].map((d) => d.code).filter((c) => STRICT_MODE_ONLY_CODES.has(c)).sort();
   };
 
-  assert.deepEqual(await codes('app/sloppy.xsjs'), [1101, 1121], 'target auto keeps them');
-  server.notify('configurePlugin', { pluginName: 'sap-hana-xsjs-ts-plugin', configuration: { enabled: true, targetPlatform: 'hdi', dialect: 'xsjs' } });
-  assert.deepEqual(await codes('app/sloppy.xsjs'), [], 'target hdi drops them');
+  assert.deepEqual(await codes('app/sloppy.xsjs'), [1101, 1121], 'every platform keeps them');
+  server.notify('configurePlugin', { pluginName: 'sap-hana-xsjs-ts-plugin', configuration: { enabled: true, targetPlatforms: ['hdi'], dialect: 'xsjs' } });
+  assert.deepEqual(await codes('app/sloppy.xsjs'), [], 'hdi alone drops them');
   assert.deepEqual(await codes('app/strict.xsjs'), [1101, 1121], "'use strict' keeps them");
-  server.notify('configurePlugin', { pluginName: 'sap-hana-xsjs-ts-plugin', configuration: { enabled: true, targetPlatform: 'auto', dialect: 'xsjs' } });
+  server.notify('configurePlugin', { pluginName: 'sap-hana-xsjs-ts-plugin', configuration: { enabled: true, targetPlatforms: ['xsc', 'hdi', 'cloud'], dialect: 'xsjs' } });
   assert.deepEqual(await codes('app/sloppy.xsjs'), [1101, 1121]);
 });
 
 test('ts-plugin: hanasql.xsjs.languageService off gives no results for XSJS files', async () => {
-  server.notify('configurePlugin', { pluginName: 'sap-hana-xsjs-ts-plugin', configuration: { enabled: false, targetPlatform: 'auto', dialect: 'xsjs' } });
+  server.notify('configurePlugin', { pluginName: 'sap-hana-xsjs-ts-plugin', configuration: { enabled: false, targetPlatforms: ['xsc', 'hdi', 'cloud'], dialect: 'xsjs' } });
   const at = locate(SERVICE, 'items.');
   const info = await server.request<CompletionInfo>('completionInfo', { file: file('app/service.xsjs'), ...at });
   assert.deepEqual(info.entries, []);
   const diags = await server.request<Diagnostic[]>('syntacticDiagnosticsSync', { file: file('app/broken.xsjs') });
   assert.deepEqual(diags, []);
-  server.notify('configurePlugin', { pluginName: 'sap-hana-xsjs-ts-plugin', configuration: { enabled: true, targetPlatform: 'auto', dialect: 'xsjs' } });
+  server.notify('configurePlugin', { pluginName: 'sap-hana-xsjs-ts-plugin', configuration: { enabled: true, targetPlatforms: ['xsc', 'hdi', 'cloud'], dialect: 'xsjs' } });
   const again = await server.request<CompletionInfo>('completionInfo', { file: file('app/service.xsjs'), ...at });
   assert.ok(again.entries.some((e) => e.name === 'map'));
 });
@@ -261,18 +261,27 @@ test('js-view: use strict directive detection', () => {
 });
 
 test('ts-plugin rules: config, lib per dialect, strict-mode filter', () => {
-  assert.deepEqual(readConfig(undefined), { enabled: true, targetPlatform: 'auto', dialect: 'auto' });
-  assert.deepEqual(readConfig({ enabled: false, targetPlatform: 'hdi', dialect: 'async-xsjs', extra: 1 }), {
-    enabled: false, targetPlatform: 'hdi', dialect: 'async-xsjs',
+  const every = ['xsc', 'hdi', 'cloud'];
+  assert.deepEqual(readConfig(undefined), { enabled: true, targetPlatforms: every, dialect: 'auto' });
+  assert.deepEqual(readConfig({ enabled: false, targetPlatforms: ['cloud', 'hdi'], dialect: 'async-xsjs', extra: 1 }), {
+    enabled: false, targetPlatforms: ['hdi', 'cloud'], dialect: 'async-xsjs',
   });
-  assert.deepEqual(readConfig({ enabled: 'no', dialect: 'other' }), { enabled: true, targetPlatform: 'auto', dialect: 'auto' });
+  assert.deepEqual(readConfig({ targetPlatforms: ['xsa', 'xsc'] }).targetPlatforms, ['xsc', 'hdi'], 'xsa is read as hdi');
+  // Negative: a wrong type, an empty list, unknown values and the former single value all mean every platform
+  assert.deepEqual(readConfig({ enabled: 'no', dialect: 'other' }), { enabled: true, targetPlatforms: every, dialect: 'auto' });
+  for (const targetPlatforms of ['hdi', [], ['onprem'], [3]]) {
+    assert.deepEqual(readConfig({ targetPlatforms }).targetPlatforms, every, JSON.stringify(targetPlatforms));
+  }
+  assert.deepEqual(readConfig({ targetPlatform: 'hdi' }).targetPlatforms, every);
   assert.deepEqual(libFor('xsjs'), ['lib.es2018.d.ts']);
   assert.deepEqual(libFor('async-xsjs'), ['lib.es2023.d.ts']);
-  const cfg = (targetPlatform: string) => ({ enabled: true, targetPlatform, dialect: 'auto' as const });
+  const cfg = (...targetPlatforms: string[]) => ({ enabled: true, targetPlatforms, dialect: 'auto' as const });
   assert.ok(dropsStrictModeErrors(cfg('hdi'), 'with (a) {}', 'xsjs'));
   assert.ok(dropsStrictModeErrors(cfg('cloud'), 'with (a) {}', 'xsjs'));
-  assert.ok(!dropsStrictModeErrors(cfg('auto'), 'with (a) {}', 'xsjs'));
+  assert.ok(dropsStrictModeErrors(cfg('hdi', 'cloud'), 'with (a) {}', 'xsjs'), 'no xsc in a mixed set');
+  assert.ok(!dropsStrictModeErrors(cfg('xsc', 'hdi', 'cloud'), 'with (a) {}', 'xsjs'));
   assert.ok(!dropsStrictModeErrors(cfg('xsc'), 'with (a) {}', 'xsjs'));
+  assert.ok(!dropsStrictModeErrors(cfg('xsc', 'hdi'), 'with (a) {}', 'xsjs'), 'a migration set keeps them');
   assert.ok(!dropsStrictModeErrors(cfg('hdi'), "'use strict'; with (a) {}", 'xsjs'));
   assert.ok(!dropsStrictModeErrors(cfg('hdi'), 'with (a) {}', 'async-xsjs'));
 });

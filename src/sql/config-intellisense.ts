@@ -2,6 +2,7 @@
  * Completion and hover inside `ALTER SYSTEM ALTER CONFIGURATION`.
  * Spec: docs/specs/diagnostics/configuration-rules.md §3.
  */
+import { ALL_PLATFORMS, type TargetPlatforms } from '../analyzer/target-platforms';
 import {
   allowedValues,
   configCompletionContext,
@@ -15,7 +16,6 @@ import {
   statementLayers,
   type ConfigStatement,
   type ConfigStringRole,
-  type ConfigTarget,
 } from './configuration';
 import { type ConfigParameterEntry } from './config-parameters';
 
@@ -40,7 +40,7 @@ const entryOf = (statement: ConfigStatement, index: number | undefined) =>
 
 const quote = (v: string): string => `'${v.replace(/'/g, "''")}'`;
 
-function sectionCandidates(file: string | undefined, target: ConfigTarget): Map<string, ConfigParameterEntry[]> {
+function sectionCandidates(file: string | undefined, target: TargetPlatforms): Map<string, ConfigParameterEntry[]> {
   const out = new Map<string, ConfigParameterEntry[]>();
   for (const p of parametersOf(file, target)) {
     if (p.section.includes('*')) continue;
@@ -51,7 +51,7 @@ function sectionCandidates(file: string | undefined, target: ConfigTarget): Map<
   return out;
 }
 
-function keyCandidates(file: string | undefined, section: string, target: ConfigTarget): ConfigParameterEntry[] {
+function keyCandidates(file: string | undefined, section: string, target: TargetPlatforms): ConfigParameterEntry[] {
   const seen = new Set<string>();
   return parametersOf(file, target)
     .filter((p) => !p.key.includes('*') && nameMatches(p.section, section))
@@ -59,7 +59,7 @@ function keyCandidates(file: string | undefined, section: string, target: Config
 }
 
 /** Completions for the literal under the cursor, or for the literal slot after `(`, `,` or `=`. */
-export function getConfigCompletions(text: string, offset: number, target: ConfigTarget = 'auto'): ConfigCompletion[] | null {
+export function getConfigCompletions(text: string, offset: number, target: TargetPlatforms = ALL_PLATFORMS): ConfigCompletion[] | null {
   const ctx = configCompletionContext(text, offset);
   if (!ctx) return null;
   const { statement } = ctx;
@@ -117,7 +117,7 @@ export function getConfigCompletions(text: string, offset: number, target: Confi
 export function getConfigHover(
   text: string,
   offset: number,
-  target: ConfigTarget = 'auto'
+  target: TargetPlatforms = ALL_PLATFORMS
 ): { markdown: string; start: number; end: number } | null {
   const hit = configStringAt(text, offset);
   if (!hit) return null;

@@ -5,7 +5,8 @@
  * library. TypeScript types an uncataloged `$.import` as `any`, so none of this repeats it.
  */
 import * as vscode from 'vscode';
-import { resolveTargetPlatform } from '../analyzer/types';
+import { currentTargetPlatforms } from '../analyzer/platform-tracker';
+import { onlyPlatform } from '../analyzer/target-platforms';
 import {
   findXsjsImports,
   importArgumentAt,
@@ -26,7 +27,7 @@ const intelliSenseOn = (): boolean => vscode.workspace.getConfiguration('hanasql
 const analyzeOn = (): boolean => vscode.workspace.getConfiguration('hanasql').get<boolean>('analyze.enable', true);
 /** XS JavaScript Reference, Differences between XS JavaScript on Node.js and on SAP HANA XS Classic § Other: top-level `const` of a library is not visible outside it in `@sap/xsjs`. */
 const constNote = (): string | undefined =>
-  resolveTargetPlatform(vscode.workspace.getConfiguration('hanasql').get('analyze.targetPlatform')) === 'xsc'
+  onlyPlatform(currentTargetPlatforms(), 'xsc')
     ? undefined
     : '**[XSA]** A top-level `const` of a library is not visible outside it in XS Advanced (@sap/xsjs).';
 

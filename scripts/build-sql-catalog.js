@@ -19,27 +19,27 @@ const SQL_BUILT_IN_LIBRARIES = [
   {
     name: 'SQLSCRIPT_SYNC',
     fullName: 'SYS.SQLSCRIPT_SYNC',
-    description: 'Built-in SQLScript synchronization library (SLEEP_SECONDS, WAIT_SECONDS, mutex/barrier helpers) ([XSA]/[HDI]/[CLOUD]).',
+    description: 'Built-in SQLScript synchronization library (SLEEP_SECONDS, WAIT_SECONDS, mutex/barrier helpers).',
   },
   {
     name: 'SQLSCRIPT_STRING',
     fullName: 'SYS.SQLSCRIPT_STRING',
-    description: 'Built-in SQLScript string formatting, splitting, and table summary library ([XSC]/[XSA]/[HDI]/[CLOUD]).',
+    description: 'Built-in SQLScript string formatting, splitting, and table summary library.',
   },
   {
     name: 'SQLSCRIPT_PRINT',
     fullName: 'SYS.SQLSCRIPT_PRINT',
-    description: 'Built-in SQLScript console print helpers (PRINT_LINE, PRINT_TABLE) ([XSC]/[XSA]/[HDI]/[CLOUD]).',
+    description: 'Built-in SQLScript console print helpers (PRINT_LINE, PRINT_TABLE).',
   },
   {
     name: 'SQLSCRIPT_LOGGING',
     fullName: 'SYS.SQLSCRIPT_LOGGING',
-    description: 'Built-in SQLScript structured logging configuration and log writer library ([XSA]/[HDI]/[CLOUD]).',
+    description: 'Built-in SQLScript structured logging configuration and log writer library.',
   },
   {
     name: 'SQLSCRIPT_TEST',
     fullName: 'SYS.SQLSCRIPT_TEST',
-    description: 'Built-in SQLScript unit testing assertions and discovery helpers ([XSA]/[HDI]/[CLOUD]).',
+    description: 'Built-in SQLScript unit testing assertions and discovery helpers.',
   },
 ];
 
@@ -114,6 +114,12 @@ function buildSqlCatalogTs(model = lib.loadCatalog()) {
     else globalFunctions.push(entry);
   }
 
+  // A library is documented where any of its members is (sql-intellisense.md §11.5).
+  const libraries = SQL_BUILT_IN_LIBRARIES.map((l) => {
+    const tags = new Set(libraryMembers[l.name].flatMap((m) => m.platforms));
+    return { ...l, platforms: lib.PLATFORMS.filter((p) => tags.has(p)) };
+  });
+
   globalFunctions.sort((a, b) => a.name.localeCompare(b.name));
   graphBodyFunctions.sort((a, b) => a.name.localeCompare(b.name));
   for (const libName of Object.keys(libraryMembers)) libraryMembers[libName].sort((a, b) => a.name.localeCompare(b.name));
@@ -169,11 +175,13 @@ function buildSqlCatalogTs(model = lib.loadCatalog()) {
     '  readonly name: string;\n' +
     '  readonly fullName: string;\n' +
     '  readonly description: string;\n' +
+    '  /** Platforms of its members. */\n' +
+    '  readonly platforms: readonly SqlPlatform[];\n' +
     '}\n\n';
 
   return (
     header +
-    `export const SQL_BUILT_IN_LIBRARIES: readonly SqlBuiltinLibraryInfo[] = ${JSON.stringify(SQL_BUILT_IN_LIBRARIES, null, 2)};\n\n` +
+    `export const SQL_BUILT_IN_LIBRARIES: readonly SqlBuiltinLibraryInfo[] = ${JSON.stringify(libraries, null, 2)};\n\n` +
     `export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = ${JSON.stringify(keywords, null, 2)};\n\n` +
     `export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = ${JSON.stringify(keywordMap, null, 2)};\n\n` +
     `export const SQL_SYSTEM_VARIABLES: readonly SqlKeywordEntry[] = ${JSON.stringify(systemVariables, null, 2)};\n\n` +

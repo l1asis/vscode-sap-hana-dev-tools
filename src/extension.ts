@@ -1,3 +1,4 @@
+import { registerTargetPlatformTracker } from './analyzer/platform-tracker';
 import * as vscode from 'vscode';
 import { registerAnalyzerFeatures, runMigrationCommand } from './analyzer/vscode-provider';
 import {
@@ -231,6 +232,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const xsjsSelector: vscode.DocumentFilter[] = XSJS_LANGUAGES.map((language) => ({ language }));
 
   // first: providers and the analyzer read the mode (xsjs-language-service.md §6.1)
+  context.subscriptions.push(registerTargetPlatformTracker());
   context.subscriptions.push(registerXsjsModeTracker());
   context.subscriptions.push(
     output,

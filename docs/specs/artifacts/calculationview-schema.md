@@ -195,7 +195,7 @@ The node types the XS Advanced modelers add (`NonEquiJoinView`, `IntersectView`,
 | Objects of another tenant database | Catalog tables, SQL views and graphical calculation views, active before use. The local `_SYS_REPO` needs a remote identity in the remote database. Remote sources cannot use the session client: model cross-client views |
 | Star join dimension sources | Calculation views with data category Dimension or blank only. The star join node's input supplies the central fact table. The bottom data source runs first |
 
-**Validation:** `HANA-LINT-103` requires 2 join inputs in a `.calculationview`. A `.hdbcalculationview`, or a `.calculationview` checked with `targetPlatform` `hdi` / `cloud`, keeps the XS Advanced rule of 2 or more. The star-join source categories need the referenced views and are not checked offline.
+**Validation:** `HANA-LINT-103` requires 2 join inputs in a `.calculationview`. A `.hdbcalculationview`, or a `.calculationview` checked with a target platform set without `xsc` (`diagnostics/sql-intellisense.md` §11.4), keeps the XS Advanced rule of 2 or more. The star-join source categories need the referenced views and are not checked offline.
 
 ### 6.3 Data categories
 

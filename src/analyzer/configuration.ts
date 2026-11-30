@@ -2,6 +2,7 @@
  * `HANA-LINT-201`..`206`: `ALTER SYSTEM ALTER CONFIGURATION` checked against the configuration parameter catalog.
  * Spec: docs/specs/diagnostics/configuration-rules.md §4.
  */
+import { ALL_PLATFORMS, onlyPlatform, platformSet, type TargetPlatforms } from './target-platforms';
 import {
   documentedFor,
   editionsFor,
@@ -12,13 +13,12 @@ import {
   statementLayers,
   valueProblem,
   type ConfigString,
-  type ConfigTarget,
 } from '../sql/configuration';
 import { damerauLevenshtein } from './typo';
 import { type AnalyzerContext, type AnalyzerDiagnostic, type CodeFixSuggestion, type DiagnosticSeverityLevel } from './types';
 
 /** Layer literals of the statement syntax (configuration-rules.md §3). */
-const LAYERS: ReadonlySet<string> = new Set(statementLayers('auto'));
+const LAYERS: ReadonlySet<string> = new Set(statementLayers(ALL_PLATFORMS));
 
 function diag(
   ruleId: string,
@@ -38,7 +38,7 @@ const replaceContent = (s: ConfigString, value: string, title: string): CodeFixS
 });
 
 /** Closest documented key of the section (distance <= 2, unique), for the `HANA-LINT-201` QuickFix. */
-function closestKey(file: string | undefined, section: string, key: string, target: ConfigTarget): string | null {
+function closestKey(file: string | undefined, section: string, key: string, target: TargetPlatforms): string | null {
   const lower = key.toLowerCase();
   let best: string | null = null;
   let bestDistance = 3;
@@ -61,7 +61,7 @@ function closestKey(file: string | undefined, section: string, key: string, targ
 
 export function analyzeConfiguration(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
   if (!/\bCONFIGURATION\b/i.test(ctx.text)) return [];
-  const target: ConfigTarget = ctx.options?.targetPlatform ?? 'auto';
+  const target = platformSet(ctx.options?.targetPlatforms);
   const out: AnalyzerDiagnostic[] = [];
 
   for (const st of parseConfigurationStatements(ctx.text)) {
@@ -87,11 +87,11 @@ export function analyzeConfiguration(ctx: AnalyzerContext): AnalyzerDiagnostic[]
       if (!entry.section || !entry.key) continue;
       const section = entry.section.value;
       const key = entry.key.value;
-      const hits = findParameters(file, section, key, 'auto');
+      const hits = findParameters(file, section, key, ALL_PLATFORMS);
 
       if (hits.length === 0) {
         // HANA-LINT-201: only inside a documented section, so custom and hidden sections stay quiet.
-        if (!sectionKnown(file, section, 'auto')) continue;
+        if (!sectionKnown(file, section, ALL_PLATFORMS)) continue;
         const suggestion = closestKey(file, section, key, target);
         out.push(
           diag(
@@ -113,14 +113,14 @@ export function analyzeConfiguration(ctx: AnalyzerContext): AnalyzerDiagnostic[]
             'HANA-LINT-204',
             'information',
             entry.key,
-            target === 'cloud'
+            onlyPlatform(target, 'cloud')
               ? `[${section}] ${key} is not in the SAP HANA Cloud configuration parameter reference.`
               : `[${section}] ${key} is documented for SAP HANA Cloud only.`
           )
         );
       }
       const checked = forTarget.length > 0 ? forTarget : hits;
-      const editions = checked.flatMap((p) => editionsFor(p, forTarget.length > 0 ? target : 'auto'));
+      const editions = checked.flatMap((p) => editionsFor(p, forTarget.length > 0 ? target : ALL_PLATFORMS));
 
       // HANA-LINT-205: layer restriction of the parameter
       if (st.layer && layer && LAYERS.has(layer)) {

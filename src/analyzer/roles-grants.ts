@@ -1,3 +1,4 @@
+import { onlyPlatform } from './target-platforms';
 import { isClassicHdbrole, roleTokenize, type RoleToken } from '../formatter/hdbrole';
 import {
   findObjectProp,
@@ -752,7 +753,7 @@ export function analyzeRolesAndGrants(ctx: AnalyzerContext): AnalyzerDiagnostic[
  */
 export function analyzeXsodata(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
   const { text, options } = ctx;
-  if (options?.migration === false || options?.targetPlatform === 'xsc') return [];
+  if (options?.migration === false || onlyPlatform(options?.targetPlatforms, 'xsc')) return [];
 
   const diagnostics: AnalyzerDiagnostic[] = [];
   // Match string literals referencing XSC calculation views or _SYS_BIC schema paths

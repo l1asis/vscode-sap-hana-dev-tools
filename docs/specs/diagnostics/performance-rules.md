@@ -93,7 +93,7 @@ A calculation view takes the directives in XML comments (`<!-- hanasql-analyze-d
 ## 3. Performance Rules (`HANA-PERF-001` – `HANA-PERF-020`)
 
 ### `HANA-PERF-001` Legacy Calculation Engine (`CE_*`) Plan Operators
-- **Severity:** `Warning` (`Error` when `[CLOUD]` compatibility mode is active, as `CE_*` functions are removed in SAP HANA Cloud SQLScript)
+- **Severity:** `Warning` (`Error` when the target platform set is `cloud` alone, `sql-intellisense.md` §11.4, as `CE_*` functions are removed in SAP HANA Cloud SQLScript; a mixed set such as `["hdi", "cloud"]` keeps `Warning`)
 - **SAP Code Analyzer ID:** `SAP.USE_OF_CE_FUNCTIONS.PERFORMANCE`
 - **Target Extensions:** `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary`
 - **AST / Lexical Trigger:**
@@ -760,7 +760,7 @@ The categories `USE_OF_DYNAMIC_SQL`, `USE_OF_SELECT_IN_SCALAR_UDF` and `COMMIT_O
 > Source: SAP HANA Performance Guide for Developers, "Optimization Features in Calculation Views", "Condensed Performance Suggestions"
 > Source: SAP HANA Cloud, SAP HANA Database Performance Guide for Developers, "Analytical Model Health Check", "Condensed Performance Suggestions"
 
-Target: `.hdbcalculationview` `[XSA]` `[HDI]` `[CLOUD]` and `.calculationview` `[XSC]`. The XS Advanced Migration Guide gives both suffixes the same XML (`artifacts/calculationview-schema.md` §6), so rules on shared XML (`HANA-PERF-101` – `105`) run on both. Rules on options that only the XS Advanced modelers offer (`106` – `108`) run on `.hdbcalculationview`, or on a `.calculationview` checked with `targetPlatform` `hdi` / `cloud`.
+Target: `.hdbcalculationview` `[XSA]` `[HDI]` `[CLOUD]` and `.calculationview` `[XSC]`. The XS Advanced Migration Guide gives both suffixes the same XML (`artifacts/calculationview-schema.md` §6), so rules on shared XML (`HANA-PERF-101` – `105`) run on both. Rules on options that only the XS Advanced modelers offer (`106` – `108`) run on `.hdbcalculationview`, or on a `.calculationview` when the target platform set has no `xsc` (`sql-intellisense.md` §11.4).
 
 The procedure `CHECK_ANALYTICAL_MODEL` checks a deployed view at run time. Its check names appear in the _Official SAP Rule ID_ column of §1. Its checks `checkJoinReferentialIntegrity` (could an inner join be referential), `checkDynamicJoin`, `checkEnforceSQLExecution` and `checkScenarioResultCacheability` depend on data or on the queries that reach the view, and have no offline rule (§8).
 

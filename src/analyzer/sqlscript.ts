@@ -1,3 +1,4 @@
+import { onlyPlatform, targetsPlatform, type TargetPlatforms } from './target-platforms';
 import { tokenize, type Token } from '../formatter/tokenizer';
 import {
   type AnalyzerContext,
@@ -1167,10 +1168,10 @@ function checkApplyFilterCalls(
 function checkSysBicAndSchemaPrefixes(
   codeTokens: readonly Token[],
   languageId: string,
-  targetPlatform: string,
+  platforms: TargetPlatforms | undefined,
   diagnostics: AnalyzerDiagnostic[]
 ): void {
-  if (targetPlatform === 'xsc') return;
+  if (onlyPlatform(platforms, 'xsc')) return;
 
   for (let i = 0; i < codeTokens.length; i++) {
     const t = codeTokens[i];
@@ -1230,8 +1231,8 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
   const opts = ctx.options ?? {};
   const checkSec = opts.security ?? true;
   const checkPerf = opts.performance ?? true;
-  const checkMig = (opts.migration ?? true) && opts.targetPlatform !== 'xsc';
-  const targetPlatform = opts.targetPlatform ?? 'auto';
+  const checkMig = (opts.migration ?? true) && !onlyPlatform(opts.targetPlatforms, 'xsc');
+  const platforms = opts.targetPlatforms;
 
   const allTokens = tokenize(text);
   const codeTokens = allTokens.filter(
@@ -1482,7 +1483,7 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
 
   // Emit HANA-PERF-001 and HANA-PERF-002 for CE_* calls
   if (checkPerf && ceEntries.length > 0) {
-    const ceSeverity: DiagnosticSeverityLevel = targetPlatform === 'cloud' ? 'error' : 'warning';
+    const ceSeverity: DiagnosticSeverityLevel = onlyPlatform(platforms, 'cloud') ? 'error' : 'warning';
     const allFixes = ceEntries.map((c) => c.edit).filter((e): e is TextEditSpan => e !== null);
 
     for (const ce of ceEntries) {
@@ -1615,8 +1616,7 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
         languageId === 'hdbfunction' ||
         languageId === 'hdbtablefunction' ||
         languageId === 'hdbscalarfunction' ||
-        targetPlatform === 'hdi' ||
-        targetPlatform === 'cloud')
+        !targetsPlatform(platforms, 'xsc'))
     ) {
       diagnostics.push({
         ruleId: 'HANA-MIG-010',
@@ -1668,7 +1668,7 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
   }
 
   if (checkMig) {
-    checkSysBicAndSchemaPrefixes(codeTokens, languageId, targetPlatform, diagnostics);
+    checkSysBicAndSchemaPrefixes(codeTokens, languageId, platforms, diagnostics);
   }
 
   return diagnostics;

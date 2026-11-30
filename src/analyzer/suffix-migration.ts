@@ -1,3 +1,4 @@
+import { onlyPlatform } from './target-platforms';
 import { type AnalyzerContext, type AnalyzerDiagnostic } from './types';
 
 /**
@@ -171,7 +172,7 @@ export function fileSuffix(filePath: string | undefined): string | undefined {
  */
 export function analyzeSuffixMigration(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
   const { text, filePath, options } = ctx;
-  if (options?.migration === false || options?.targetPlatform === 'xsc') return [];
+  if (options?.migration === false || onlyPlatform(options?.targetPlatforms, 'xsc')) return [];
   const suffix = fileSuffix(filePath);
   const entry = suffix ? SUFFIX_MIGRATIONS[suffix] : undefined;
   if (!suffix || !entry) return [];

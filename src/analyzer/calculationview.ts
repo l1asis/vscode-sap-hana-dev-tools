@@ -1,3 +1,4 @@
+import { onlyPlatform, targetsPlatform } from './target-platforms';
 import {
   type AnalyzerContext,
   type AnalyzerDiagnostic,
@@ -86,9 +87,9 @@ export function analyzeCalculationView(ctx: AnalyzerContext): AnalyzerDiagnostic
   const { text, languageId, options } = ctx;
   if (options?.calculationView === false) return [];
 
-  const targetPlatform = options?.targetPlatform ?? 'auto';
-  const isHdiArtifact =
-    languageId === 'hdbcalculationview' || targetPlatform === 'hdi' || targetPlatform === 'cloud';
+  const platforms = options?.targetPlatforms;
+  // sql-intellisense.md §11.4: a .calculationview is an XS Advanced one when no target is XS Classic
+  const isHdiArtifact = languageId === 'hdbcalculationview' || !targetsPlatform(platforms, 'xsc');
 
   const parsed = parseXmlTree(text);
   const diagnostics: AnalyzerDiagnostic[] = [];
@@ -203,7 +204,7 @@ export function analyzeCalculationView(ctx: AnalyzerContext): AnalyzerDiagnostic
       diagnostics.push({
         ruleId: 'HANA-LINT-107',
         category: 'calculationview',
-        severity: targetPlatform === 'cloud' ? 'error' : 'warning',
+        severity: onlyPlatform(platforms, 'cloud') ? 'error' : 'warning',
         tags: ['deprecated'],
         message:
           "XSC-only construct ('Calculation:ScriptView') found in HDI .hdbcalculationview. Convert scripted logic to a Table Function (.hdbfunction).",

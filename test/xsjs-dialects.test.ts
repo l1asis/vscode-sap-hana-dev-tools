@@ -150,7 +150,7 @@ test('HANA-MIG-021: one-line block, catch chains, target xsc, async-xsjs', () =>
   assert.equal(chained.length, 2);
   assert.ok(chained.every((x) => x.fixes.length === 0 && /Merge them/.test(x.message)));
 
-  assert.deepEqual(ids(analyze(oneLine, { targetPlatform: 'xsc' })).filter((r) => r === 'HANA-MIG-021'), []);
+  assert.deepEqual(ids(analyze(oneLine, { targetPlatforms: ['xsc'] })).filter((r) => r === 'HANA-MIG-021'), []);
   assert.deepEqual(ids(analyze(oneLine, { migration: false })).filter((r) => r === 'HANA-MIG-021'), []);
   assert.deepEqual(ids(analyze(oneLine, { xsjsDialect: 'async-xsjs' })).filter((r) => r === 'HANA-MIG-021'), []);
 });
@@ -170,7 +170,7 @@ test('HANA-MIG-022: instanceof on built-in types, with QuickFixes for Array and 
   const unary = analyze('if (!typeof a instanceof Array) {}').filter((x) => x.ruleId === 'HANA-MIG-022');
   assert.equal(unary.length, 1);
   assert.equal(unary[0].fixes.length, 0, 'operand inside a unary expression: no fix');
-  assert.deepEqual(ids(analyze('a instanceof Array', { targetPlatform: 'xsc' })).filter((r) => r === 'HANA-MIG-022'), []);
+  assert.deepEqual(ids(analyze('a instanceof Array', { targetPlatforms: ['xsc'] })).filter((r) => r === 'HANA-MIG-022'), []);
 });
 
 // --- backends ---------------------------------------------------------------------------------

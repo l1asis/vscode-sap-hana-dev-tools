@@ -153,12 +153,12 @@ test('HANA-LINT-103 [XSC]: a join node of a .calculationview takes exactly two i
   assert.match(arity(join(['DEPOTS']), 'calculationview')[0].message, /exactly 2 .*found 1/);
   // [XSA] [HDI]: the multi join of the Web IDE modeler is valid
   assert.deepEqual(arity(join(['DEPOTS', 'BINS', 'PALLETS']), 'hdbcalculationview'), []);
-  // targetPlatform "hdi" treats a .calculationview as an HDI artifact
+  // the target platform set ["hdi"] treats a .calculationview as an HDI artifact
   assert.deepEqual(
     analyzeDocument({
       text: join(['DEPOTS', 'BINS', 'PALLETS']),
       languageId: 'calculationview',
-      options: { targetPlatform: 'hdi' },
+      options: { targetPlatforms: ['hdi'] },
     }).filter((d) => d.ruleId === 'HANA-LINT-103'),
     []
   );
