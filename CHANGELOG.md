@@ -2,6 +2,18 @@
 
 All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
 
+## [0.18.0] - 2026-11-30
+
+### Added
+
+- **Analyze Workspace:** **SAP HANA: Analyze Workspace** (Command Palette) and **SAP HANA: Analyze Folder** (Explorer context menu) check every SAP HANA file of the open folders with your current settings and target platforms. The results stay in the Problems panel without opening the files; open a file to get its QuickFixes. The **SAP HANA Analysis** output channel lists the problems per rule and per file, which helps to size a migration. Folders in `files.exclude`, `search.exclude` and `hanasql.analyze.workspace.exclude` are skipped (by default `node_modules`, `.git`, `gen` and `mta_archives`; set a pattern to `false` to include it), and `files.associations` decides which files count. A run stops after `hanasql.analyze.workspace.maxFiles` files (default 5,000) and can be cancelled. Files over 5 MiB and binary files are skipped and listed. Results follow edits, saves, deletes and setting changes. **SAP HANA: Clear Workspace Diagnostics** removes them.
+- **Naming Conventions:** `hanasql.analyze.namingConventions` (off by default) reports SQLScript names without the prefix of your convention as hints: parameters and the return value of a scalar function (`HANA-STYLE-101`), local variables, constants and cursors (`HANA-STYLE-102`), and table type names (`HANA-STYLE-103`). `importExport` follows SAP's sample applications: `im_` for IN and `ex_` for OUT parameters, `lv_` for local scalars, `lt_` for local tables, `c_` for cursors and `tt_` for table types. `hanasql.analyze.namingPrefixes` sets your own prefix per kind, such as `iv_` / `it_` / `ev_` / `et_`, and `custom` checks only the kinds you list. A parameter of a named table type counts as a table parameter, and prefixes match regardless of letter case. Local names get a QuickFix that renames the declaration and every use, offered only when the rename is safe. Parameters get no QuickFix, because callers in other files pass them by name.
+- **Identifier Case:** With `hanasql.analyze.styleConsistency` set to `formatter` and `hanasql.format.identifierCase` set to `upper` or `lower`, unquoted identifiers and `:variable` names in the other case are reported as hints (`HANA-STYLE-006`), with a QuickFix for the spot and one for the whole file. Quoted names are never changed.
+
+### Changed
+
+- **Style Hints in Classic Views, Sequences and Migration Tables:** The style consistency hints now also check the SQL in the `query` of Classic `.hdbview` files and the `reset_by` of Classic `.hdbsequence` files. Their fixes stay inside the string, also across line breaks written as `\n`. In `.hdbmigrationtable` files, each `== version` and `== migration` section is checked on its own, and one form is chosen for the whole file.
+
 ## [0.17.0] - 2026-11-30
 
 ### Added
