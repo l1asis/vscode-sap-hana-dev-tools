@@ -9,6 +9,7 @@ import {
   type CodeFixSuggestion,
   type TextEditSpan,
 } from './types';
+import { sysBicNameToHdi } from './sys-bic';
 
 interface JsSpan {
   readonly start: number;
@@ -569,29 +570,32 @@ export function analyzeXsjs(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
       });
     }
 
-    // Also flag hardcoded `_SYS_BIC` inside XSJS SQL strings when migration checks are enabled
-    const spans = scanJsSpans(text);
-    for (const s of spans) {
+    // Also flag every hardcoded `_SYS_BIC` reference inside XSJS SQL strings (migration-xsc-to-hdi.md §3
+    // HANA-MIG-011). SQL identifier quotes are `"` or, in a double-quoted JS string, `\"`; group 1 / 2 hold the
+    // quote as written, and the replacement reuses the object name's quote so the string stays valid.
+    const sysBicRe = /(?:(\\?")_SYS_BIC\1|\b_SYS_BIC\b)\s*\.\s*(\\?")([^"\\\r\n]+)\2/gi;
+    for (const s of scanJsSpans(text)) {
       if (s.kind !== 'string' && s.kind !== 'template') continue;
       const raw = text.slice(s.start, s.end);
-      const sysBicM = /(["']?)_SYS_BIC\1\."([^"]+)"/i.exec(raw);
-      if (sysBicM) {
-        const hitStart = s.start + sysBicM.index;
-        const hitEnd = hitStart + sysBicM[0].length;
-        const hdiRef = `"${sysBicM[2].replace(/\//g, '::')}"`;
+      for (const m of raw.matchAll(sysBicRe)) {
+        const hitStart = s.start + (m.index ?? 0);
+        const hitEnd = hitStart + m[0].length;
+        const quote = m[2];
+        const hdiName = sysBicNameToHdi(m[3]);
+        const shown = m[0].replace(/\\"/g, '"');
         diagnostics.push({
           ruleId: 'HANA-MIG-011',
           category: 'migration',
           severity: 'warning',
-          message: `Hardcoded _SYS_BIC reference '${sysBicM[0]}' in XSJS query. Replace with container object '${hdiRef}'.`,
+          message: `Hardcoded _SYS_BIC reference '${shown}' in XSJS query. Replace with container object '"${hdiName}"'.`,
           start: hitStart,
           end: hitEnd,
           fixes: [
             {
-              title: `Replace '${sysBicM[0]}' with '${hdiRef}'`,
+              title: `Replace '${shown}' with '"${hdiName}"'`,
               kind: 'quickfix',
               isPreferred: true,
-              edits: [{ start: hitStart, end: hitEnd, newText: hdiRef }],
+              edits: [{ start: hitStart, end: hitEnd, newText: `${quote}${hdiName}${quote}` }],
             },
           ],
         });

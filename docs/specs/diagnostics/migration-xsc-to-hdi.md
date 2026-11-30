@@ -105,7 +105,7 @@ COLUMN TABLE "app.data::ORDERS" (
 #### Classic KV -> HDI DDL Mapping
 1. Parse `schema = "<S>";`, `query = "<Q>";`, optional `public = ...;`, `depends_on_table`, `depends_on_view`, `depends_on`.
 2. Unescape JavaScript/KV string escapes inside `query` (`\"` -> `"`, `\n` -> newline, `\t` -> tab, `\\` -> `\`).
-3. Strip `"<S>".` (exact matching `schema` prefix and optional `_SYS_BIC.`) from table/view references inside `<Q>` so container-local objects resolve cleanly (cross-schema objects still emit `.hdbsynonym` reminder comment if another schema prefix remains).
+3. Strip the schema qualifier `<S>.` and rewrite `_SYS_BIC` references (`HANA-MIG-011`) in table/view references inside `<Q>` so container-local objects resolve cleanly (cross-schema objects still emit `.hdbsynonym` reminder comment if another schema prefix remains). A schema qualifier is an identifier token followed by `.`: a quoted identifier equal to `<S>` (`"SALES".`), or an unquoted one equal to `<S>` after upper-casing (`SALES.`, `sales.`). Quoted identifiers that only contain the name (`"sales.data::ORDERS"`, `"Sales.Region"`), string literals and comments are never changed.
 4. Determine HDI view artifact name from active file URI path / basename (e.g., `my.pkg::MY_VIEW` or `"MY_VIEW"`).
 5. Emit:
    ```sql
@@ -216,7 +216,11 @@ XS Classic attribute views become calculation views with `dataCategory="DIMENSIO
 - **Severity:** `Warning`
 - **Target Extensions:** `.hdbprocedure`, `.hdbfunction`, `.sql`
 - **AST / Lexical Trigger:** `DEFAULT SCHEMA <ident>` inside `CREATE PROCEDURE` / `PROCEDURE` / `FUNCTION` header in HDI-oriented code (also catches XSC KV artifact properties `default_schema` in headers).
-- **QuickFix:** Remove `DEFAULT SCHEMA <ident>` from the procedure/function header (`004_2_Migrating_...md:4074`).
+- **Diagnostic Span:** from `DEFAULT` to the schema name.
+- **QuickFix:** Remove `DEFAULT SCHEMA <ident>` from the procedure/function header (`004_2_Migrating_...md:4074`). The edit also removes the whitespace the clause leaves behind:
+  - Alone on its line: the whole line, line break included.
+  - First on its line, more header text after it: the clause and the spaces after it, so the line keeps its indentation.
+  - Otherwise: the clause and the spaces before it, and the spaces after it when it ends its line.
 
 ### `HANA-MIG-011` Hardcoded Schema or `_SYS_BIC` Qualifiers
 - **Severity:** `Warning`
@@ -224,8 +228,9 @@ XS Classic attribute views become calculation views with `dataCategory="DIMENSIO
 - **AST / Lexical Trigger:**
   - Object reference matching `"_SYS_BIC"."pkg/name"` or `_SYS_BIC."pkg/name"` or `"_SYS_BIC"."pkg::name"`, OR explicit `"_SYS_REPO".*` usage.
   - `.xsodata` exposed service paths using slash separator `"pkg/VIEW.calculationview"` (`004_2_Migrating_...md:4460-4476`).
+  - `.xsjs` / `.xsjslib`: every `_SYS_BIC` reference inside a string or template literal, each with its own diagnostic and QuickFix. The SQL identifier quotes may be plain (`'... "_SYS_BIC"."pkg/CV" ...'`) or escaped, as a double-quoted JavaScript string needs (`"... \"_SYS_BIC\".\"pkg/CV\" ..."`). The replacement writes its quotes the way the object name's quotes are written (`\"pkg::CV\"`), so the string stays valid.
 - **QuickFix:**
-  - Replace `"_SYS_BIC"."pkg/name"` -> `"pkg::name"` (add suggestion for `.hdbsysbicsynonym` / `.hdbsynonym` if cross-container).
+  - Replace `"_SYS_BIC"."pkg/name"` -> `"pkg::name"` (add suggestion for `.hdbsysbicsynonym` / `.hdbsynonym` if cross-container). Only the first `/` changes: it separates the package (whose levels use `.`) from the object name, and the object name can hold more `/`. The views generated for a calculation view's hierarchies are named `<view_name>/<column_name>/hier/<column_name>` (SAP HANA Performance Guide for Developers, "Avoid Long Build Times for Calculation Views"), so `"_SYS_BIC"."sales.models/CV_ORDERS/REGION/hier/REGION"` becomes `"sales.models::CV_ORDERS/REGION/hier/REGION"`. The same rewrite applies in SQLScript artifacts, the classic `.hdbview` / `.hdbsequence` conversions, `.xsodata` and XSJS strings.
   - Replace `.xsodata` `"pkg/NAME.calculationview"` -> `"pkg::NAME"`.
 
 ### `HANA-MIG-012` Obsolete XSC Metadata Artifacts

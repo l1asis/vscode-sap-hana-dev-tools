@@ -19,6 +19,7 @@ import { analyzeRowOrder } from './sql-order-by';
 import { parseRoutineHeader } from './sql-header';
 import { joinedValue, staticStringLiterals } from './string-literals';
 import { checkVariableColon } from './variable-colon';
+import { sysBicNameToHdi } from './sys-bic';
 
 interface IndexedStatement {
   readonly tokens: readonly Token[];
@@ -60,6 +61,31 @@ function lineIndentAt(text: string, offset: number): string {
 /**
  * Finds the matching closing `)` or `]` starting from `openIndex`.
  */
+/**
+ * Range that removes the clause at `start..end` together with the whitespace it would leave behind
+ * (`docs/specs/diagnostics/migration-xsc-to-hdi.md` §3 `HANA-MIG-010`):
+ * - alone on its line: the whole line and one line break (the one before it on the last line);
+ * - first on its line: the clause and the spaces after it, so the line keeps its indentation;
+ * - otherwise: the spaces before the clause and the clause, plus trailing spaces at the end of a line.
+ */
+function clauseRemovalRange(text: string, start: number, end: number): { start: number; end: number } {
+  const isBlank = (c: string | undefined): boolean => c === ' ' || c === '\t';
+  let before = start;
+  while (isBlank(text[before - 1])) before--;
+  let after = end;
+  while (isBlank(text[after])) after++;
+  const atLineStart = before === 0 || text[before - 1] === '\n';
+  const atLineEnd = after === text.length || text[after] === '\n' || text[after] === '\r';
+
+  if (atLineStart && atLineEnd) {
+    if (after < text.length) return { start: before, end: after + (text.startsWith('\r\n', after) ? 2 : 1) };
+    if (before > 0) return { start: before - (text[before - 2] === '\r' ? 2 : 1), end: after };
+    return { start: before, end: after };
+  }
+  if (atLineStart) return { start, end: after };
+  return { start: before, end: atLineEnd ? after : end };
+}
+
 function findMatchingClose(tokens: readonly Token[], openIndex: number): number {
   const open = tokens[openIndex]?.text;
   const close = open === '(' ? ')' : open === '[' ? ']' : '';
@@ -221,7 +247,12 @@ interface ProcedureHeaderInfo {
     readonly modeEnd: number;
   };
   readonly insertSecurityAt?: number;
-  readonly defaultSchemaSpan?: { readonly start: number; readonly end: number };
+  /** `DEFAULT SCHEMA <name>`, and the range its QuickFix removes (`clauseRemovalRange`). */
+  readonly defaultSchemaSpan?: {
+    readonly start: number;
+    readonly end: number;
+    readonly removal: { readonly start: number; readonly end: number };
+  };
   readonly bodyStartTokenIdx: number;
   readonly bodyEndTokenIdx: number;
   /** First token of the declaration section between `AS` and `BEGIN`, or `bodyStartTokenIdx` without one. */
@@ -380,12 +411,11 @@ function findProcedureHeaders(codeTokens: readonly Token[], text: string): Proce
         codeTokens[j + 2]
       ) {
         const schemaTok = codeTokens[j + 2];
-        // Extend backward over preceding horizontal whitespace so removal stays clean
-        let delStart = cur.start;
-        while (delStart > 0 && (text[delStart - 1] === ' ' || text[delStart - 1] === '\t')) {
-          delStart--;
-        }
-        defaultSchemaSpan = { start: delStart, end: schemaTok.end };
+        defaultSchemaSpan = {
+          start: cur.start,
+          end: schemaTok.end,
+          removal: clauseRemovalRange(text, cur.start, schemaTok.end),
+        };
         if (insertSecurityAt === undefined) insertSecurityAt = cur.start;
       } else if (u === 'READS' && isWord(codeTokens[j + 1], 'SQL')) {
         readsSqlData = true;
@@ -1229,7 +1259,7 @@ function checkSysBicAndSchemaPrefixes(
     if (unquoted === '_SYS_BIC' && codeTokens[i + 1]?.text === '.' && codeTokens[i + 2]) {
       const targetTok = codeTokens[i + 2];
       const rawTarget = targetTok.text.replace(/^"|"$/g, '');
-      const hdiName = `"${rawTarget.replace(/\//g, '::')}"`;
+      const hdiName = `"${sysBicNameToHdi(rawTarget)}"`;
       const isMixedOrQuoted = t.type === 'qident' || t.type === 'word';
       if (isMixedOrQuoted) {
         diagnostics.push({
@@ -1672,7 +1702,7 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
             title: 'Remove DEFAULT SCHEMA clause for HDI compatibility',
             kind: 'quickfix',
             isPreferred: true,
-            edits: [{ start: h.defaultSchemaSpan.start, end: h.defaultSchemaSpan.end, newText: '' }],
+            edits: [{ ...h.defaultSchemaSpan.removal, newText: '' }],
           },
         ],
       });
