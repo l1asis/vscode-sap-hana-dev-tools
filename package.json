@@ -2,7 +2,7 @@
   "name": "sap-hana-dev-tools",
   "displayName": "Developer Tools for SAP HANA",
   "description": "Offline language support for SAP HANA XS Classic, XS Advanced / HDI and SAP HANA Cloud: highlighting, safe formatting, syntax, security and performance checks, IntelliSense for SQLScript and XSJS, and XSC <-> HDI migration QuickFixes. Community project, not affiliated with SAP SE.",
-  "version": "0.16.0",
+  "version": "0.16.1",
   "icon": "images/icon.png",
   "publisher": "l1asis",
   "repository": {
