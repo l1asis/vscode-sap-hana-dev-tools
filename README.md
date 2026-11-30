@@ -94,6 +94,17 @@ The checks run offline as you type. Problems appear in the editor and the **Prob
 
 **Single rules:** `hanasql.analyze.rules` turns a rule off or changes its severity, such as `{ "HANA-PERF-004": "off", "HANA-SEC-001": "error" }`. To silence one finding, put a comment above it: `-- hanasql-analyze-disable-next-line HANA-PERF-004` (`//` in JavaScript, CDS and classic files, `<!-- ... -->` in XML). Use `hanasql-analyze-disable` and `hanasql-analyze-enable` around a block, or `hanasql-analyze-disable-file` for the whole file. Comments inside strings never count. SQLScript's own `@AnalyzerSuppress('SAP.<RULE>.<CATEGORY>')` and `@pushscope(...)` / `@popscope()` pragmas work as well. Every problem offers QuickFixes to suppress it on its line, in its file, or in the workspace settings. HDI JSON files such as `.hdbgrants` and `.hdbrole` cannot hold comments, so they get only the settings fix.
 
+### Analyze a Whole Workspace
+
+The checks above run on open files. To see the state of a whole project, such as an exported XS Classic repository before a migration, run **SAP HANA: Analyze Workspace** from the Command Palette, or **SAP HANA: Analyze Folder** from a folder's context menu in the Explorer.
+
+* Every SAP HANA file of the open folders is checked with your current settings and target platforms. The results stay in the **Problems** panel without opening the files. Open a file to get its QuickFixes.
+* The **SAP HANA Analysis** output channel lists the problems per rule and per file, so you can size a migration without scrolling through the Problems panel.
+* Folders in `files.exclude` and `search.exclude` are skipped, as are those in `hanasql.analyze.workspace.exclude` (by default `node_modules`, `.git`, `gen` and `mta_archives`). Set a pattern there to `false`, such as `"**/gen": false`, to include build output. `files.associations` decides which files count as SAP HANA files, as in the editor.
+* A run stops after `hanasql.analyze.workspace.maxFiles` files (default 5,000) and can be cancelled from its notification. Files larger than 5 MiB and binary files are skipped and listed in the summary.
+* Results stay up to date when you edit, save or delete a file, or change the analyzer settings. New and renamed files are picked up by the next run. **SAP HANA: Clear Workspace Diagnostics** removes the results.
+* XSJS files get the extension's own checks only. The TypeScript errors you see in an open `.xsjs` file are not part of the workspace results.
+
 ## IntelliSense
 
 **SQL & SQLScript:** completion for keywords, data types, and built-in functions. Hover and signature help for all 564 built-in functions. Members of `USING SQLSCRIPT_*` libraries (`lib:member`). Your own `DECLARE` variables and parameters after `:`. Hover over a variable, parameter, cursor, condition, or table variable anywhere in a body, its declaration included, to see its type, `CONSTANT`, its default or initial value, and the last assignment above. Keys and values in JSON and classic config files. Ini files, sections, keys, and values inside `ALTER SYSTEM ALTER CONFIGURATION`, with type, default, and allowed values on hover. Views of `_SYS_STATISTICS` and the PAL, APL, and BFL procedures after their schema (`_SYS_AFL.`, `"SAP_PA_APL".`), with columns or the parameter order on hover and in signature help.
