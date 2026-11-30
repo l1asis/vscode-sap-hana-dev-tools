@@ -2,6 +2,23 @@
 
 All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
 
+## [0.19.0] - 2026-11-30
+
+### Added
+
+- **Dark-Theme File Icons:** Every SAP HANA file type now has its own icon for dark themes. Each color is a lighter shade of the light-theme color and reaches a contrast of 5.6:1 to 8.3:1 on the default dark sidebars.
+
+### Changed
+
+- **File Icon Colors in Light Themes:** The amber, green and orange file icons are one shade darker, so they reach a contrast of at least 4.5:1 on light sidebars.
+
+### Fixed
+
+- **Schema Names in Classic View and Sequence Conversions (`HANA-MIG-002`, `HANA-MIG-003`):** Converting a Classic `.hdbview` or `.hdbsequence` to HDI removed the schema name wherever its text appeared, in any letter case. When a package shared the schema's name, `"sales.data::ORDERS"` became `"data::ORDERS"` and `'Sales. Total'` became `'Total'`. Now only a schema qualifier (`"SALES".`, `SALES.` or `sales.`) is removed. Quoted names, strings and comments stay as written.
+- **Hierarchy Views in `_SYS_BIC` References (`HANA-MIG-011`):** Only the `/` after the package now becomes `::`. Views generated for a calculation view's hierarchies keep the rest of their name: `"_SYS_BIC"."pkg/CV/REGION/hier/REGION"` becomes `"pkg::CV/REGION/hier/REGION"`. This applies to SQLScript files, Classic view and sequence conversions, `.xsodata` and XSJS.
+- **`_SYS_BIC` in XSJS Strings (`HANA-MIG-011`):** Every `_SYS_BIC` reference in a string is reported, not only the first. References in double-quoted strings, written as `\"_SYS_BIC\".\"pkg/CV\"`, are found too, and their QuickFix keeps the escapes.
+- **`DEFAULT SCHEMA` QuickFix (`HANA-MIG-010`):** Removing a `DEFAULT SCHEMA` clause that stands on its own line no longer leaves an empty line, and a line that starts with the clause keeps its indentation.
+
 ## [0.18.0] - 2026-11-30
 
 ### Added
