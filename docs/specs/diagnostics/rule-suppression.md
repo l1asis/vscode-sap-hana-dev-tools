@@ -9,7 +9,7 @@
 
 `analyzeDocument` runs these steps on every document:
 
-1. The category switches `hanasql.analyze.security`, `performance`, `migration`, `calculationView` and `syntax`, and `hanasql.analyze.styleConsistency` for the `style` category (`style-rules.md` §2), decide which rules run. A rule whose category is off is never reported, and §2 cannot turn it back on.
+1. The category switches `hanasql.analyze.security`, `performance`, `migration`, `calculationView` and `syntax`, `hanasql.analyze.styleConsistency` for the consistency rules of the `style` category (`style-rules.md` §2), and `hanasql.analyze.namingConventions` for its naming rules `HANA-STYLE-101` – `103` (`naming-conventions.md` §3), decide which rules run. A rule whose category is off is never reported, and §2 cannot turn it back on.
 2. Suppression (§3, §4) drops the diagnostics it covers.
 3. `hanasql.analyze.rules` (§2) drops the rules set to `off` and changes the severity of the others it names.
 4. The style rules get their document-wide fix (`style-rules.md` §4).

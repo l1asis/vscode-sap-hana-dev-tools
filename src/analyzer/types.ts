@@ -19,6 +19,27 @@ export type { PlatformId, TargetPlatforms } from './target-platforms';
 /** `hanasql.analyze.styleConsistency` (style-rules.md §2). */
 export type StyleConsistencyMode = 'off' | 'inconsistent' | 'formatter';
 
+/** `hanasql.analyze.namingConventions` (naming-conventions.md §3). */
+export type NamingConventionMode = 'off' | 'importExport' | 'custom';
+
+/** A name kind of naming-conventions.md §4, as named in `hanasql.analyze.namingPrefixes`. */
+export type NameKind =
+  | 'inScalarParameter'
+  | 'inTableParameter'
+  | 'outScalarParameter'
+  | 'outTableParameter'
+  | 'inoutParameter'
+  | 'returnValue'
+  | 'localScalarVariable'
+  | 'localRowVariable'
+  | 'localTableVariable'
+  | 'constant'
+  | 'cursor'
+  | 'tableType';
+
+/** `hanasql.analyze.namingPrefixes`: name kind -> prefix; `''` leaves a kind unchecked. */
+export type NamingPrefixes = Readonly<Partial<Record<NameKind, string>>>;
+
 /** The `hanasql.format.*` settings the style rules compare with in `formatter` mode (style-rules.md §1). */
 export interface StylePreferences {
   readonly notEqualOperator: NotEqualOperatorMode;
@@ -86,6 +107,10 @@ export interface AnalyzerOptions {
   readonly styleConsistency: StyleConsistencyMode;
   /** The formatter settings of the document, for `styleConsistency: 'formatter'`. */
   readonly stylePreferences: StylePreferences;
+  /** `HANA-STYLE-101` .. `103`: off, the `importExport` preset or custom prefixes (naming-conventions.md §3). */
+  readonly namingConventions: NamingConventionMode;
+  /** `hanasql.analyze.namingPrefixes`: per-kind prefixes over the preset. */
+  readonly namingPrefixes: NamingPrefixes;
   /** `hanasql.analyze.rules`: upper-case rule ID -> `off` or a severity (`rule-suppression.md` §2). */
   readonly rules: Readonly<Record<string, RuleSetting>>;
 }
@@ -114,6 +139,8 @@ export const DEFAULT_ANALYZER_OPTIONS: AnalyzerOptions = {
     commaPosition: FORMAT_DEFAULTS.commaPosition,
     spaceAfterComma: FORMAT_DEFAULTS.spaceAfterComma,
   },
+  namingConventions: 'off',
+  namingPrefixes: {},
   rules: {},
 };
 

@@ -2731,6 +2731,41 @@
           "default": "off",
           "markdownDescription": "Report mixed spellings in SQL, SQLScript and HDI DDL files, the SQL of Classic `.hdbview` / `.hdbsequence` files and the sections of `.hdbmigrationtable` files as hints (`HANA-STYLE-*`): the not-equal operator (`<>` / `!=`), the letter case of keywords, function names, data types and unquoted identifiers, and the comma position at line breaks. Each hint has a QuickFix for that spot and one for the whole file. Useful where files are not formatted on save; `hanasql.analyze.rules` turns single rules off."
         },
+        "hanasql.analyze.namingConventions": {
+          "type": "string",
+          "enum": [
+            "off",
+            "importExport",
+            "custom"
+          ],
+          "enumDescriptions": [
+            "Never report names.",
+            "The scheme of SAP's sample applications: `im_` for IN and `ex_` for OUT parameters and return values, `lv_` for local scalars, `lt_` for local tables, `c_` for cursors, `tt_` for table types. `hanasql.analyze.namingPrefixes` can change single kinds.",
+            "Only the kinds that `hanasql.analyze.namingPrefixes` gives a prefix."
+          ],
+          "default": "off",
+          "markdownDescription": "Report SQLScript names without the prefix of their convention as hints (`HANA-STYLE-101` parameters, `HANA-STYLE-102` local variables, constants and cursors, `HANA-STYLE-103` table types). Prefixes match regardless of letter case. Local names get a QuickFix that renames every use; parameters don't, because callers in other files pass them by name."
+        },
+        "hanasql.analyze.namingPrefixes": {
+          "type": "object",
+          "default": {},
+          "markdownDescription": "Prefix per kind of name for `hanasql.analyze.namingConventions`. With `importExport` a value replaces the preset's prefix for that kind; `\"\"` stops checking the kind. With `custom` only the kinds listed here are checked. Example of the `iv_` / `it_` scheme: `{ \"inScalarParameter\": \"iv_\", \"inTableParameter\": \"it_\", \"outScalarParameter\": \"ev_\", \"outTableParameter\": \"et_\" }`.",
+          "properties": {
+            "inScalarParameter": { "type": "string", "description": "IN parameter of a SQL data type (also an ARRAY)." },
+            "inTableParameter": { "type": "string", "description": "IN parameter of a table type: TABLE (...), a table type name, ANY TABLE TYPE." },
+            "outScalarParameter": { "type": "string", "description": "OUT parameter of a SQL data type." },
+            "outTableParameter": { "type": "string", "description": "OUT parameter of a table type." },
+            "inoutParameter": { "type": "string", "description": "INOUT parameter." },
+            "returnValue": { "type": "string", "description": "The name in the RETURNS list of a scalar function." },
+            "localScalarVariable": { "type": "string", "description": "DECLARE of a SQL data type or an ARRAY, without CONSTANT." },
+            "localRowVariable": { "type": "string", "description": "DECLARE of a ROW type." },
+            "localTableVariable": { "type": "string", "description": "DECLARE of a table type, and a table variable assigned without DECLARE (lt = SELECT ...)." },
+            "constant": { "type": "string", "description": "DECLARE ... CONSTANT." },
+            "cursor": { "type": "string", "description": "DECLARE CURSOR." },
+            "tableType": { "type": "string", "description": "Object name of a .hdbtabletype or of CREATE TYPE ... AS TABLE (the part after '::')." }
+          },
+          "additionalProperties": false
+        },
         "hanasql.analyze.variableColon": {
           "type": "string",
           "enum": [

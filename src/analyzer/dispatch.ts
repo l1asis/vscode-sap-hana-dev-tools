@@ -14,6 +14,7 @@ import { analyzeSqlScript } from './sqlscript';
 import { analyzeStyle, refreshStyleDocumentFixes } from './style';
 import { analyzeSuffixMigration, SUFFIX_MIGRATION_LANGUAGES } from './suffix-migration';
 import { mapEmbeddedDiagnostics } from './embedded-sql';
+import { analyzeNamingConventions } from './naming-conventions';
 import { analyzeSyntax, classicKvEmbeddedSql } from './syntax';
 import { analyzeCdsRowOrder } from './sql-order-by';
 import { applyRuleSettings, filterSuppressedDiagnostics } from './suppression';
@@ -126,7 +127,7 @@ export function analyzeDocument(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
   const fileLevel = [...analyzeSuffixMigration(ctx), ...analyzeObjectFileName(ctx)];
   const rest = analyzeByLanguage(ctx);
   const style = analyzeStyle(ctx);
-  const all = [...fileLevel, ...rest, ...style];
+  const all = [...fileLevel, ...rest, ...style, ...analyzeNamingConventions(ctx)];
   // suppression, then hanasql.analyze.rules (rule-suppression.md §1)
   const result = applyRuleSettings(filterSuppressedDiagnostics(ctx.text, ctx.languageId, all), ctx.options?.rules);
   // the style rules' document-wide fixes cover what is still reported (style-rules.md §4)
