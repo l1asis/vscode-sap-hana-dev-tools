@@ -1,3 +1,4 @@
+import { DEFAULTS as FORMAT_DEFAULTS, type CaseMode, type CommaPosition, type NotEqualOperatorMode } from '../formatter/options';
 import { ALL_PLATFORMS, type TargetPlatforms } from './target-platforms';
 
 export type DiagnosticSeverityLevel = 'error' | 'warning' | 'information' | 'hint';
@@ -10,9 +11,23 @@ export type DiagnosticCategory =
   | 'lint'
   | 'migration'
   | 'calculationview'
-  | 'syntax';
+  | 'syntax'
+  | 'style';
 
 export type { PlatformId, TargetPlatforms } from './target-platforms';
+
+/** `hanasql.analyze.styleConsistency` (style-rules.md §2). */
+export type StyleConsistencyMode = 'off' | 'inconsistent' | 'formatter';
+
+/** The `hanasql.format.*` settings the style rules compare with in `formatter` mode (style-rules.md §1). */
+export interface StylePreferences {
+  readonly notEqualOperator: NotEqualOperatorMode;
+  readonly keywordCase: CaseMode;
+  readonly functionCase: CaseMode;
+  readonly dataTypeCase: CaseMode;
+  readonly commaPosition: CommaPosition;
+  readonly spaceAfterComma: boolean;
+}
 
 /** `HANA-LINT-008` scope (performance-rules.md): no reports, SQL contexts only, or also imperative reads. */
 export type VariableColonMode = 'off' | 'sql' | 'all';
@@ -66,6 +81,10 @@ export interface AnalyzerOptions {
    * reports their syntax errors itself (`xsjs-language-service.md` §6.2).
    */
   readonly xsjsLexicalSyntax: boolean;
+  /** `HANA-STYLE-*`: off, mixed forms in a file, or forms other than the formatter settings (style-rules.md §2). */
+  readonly styleConsistency: StyleConsistencyMode;
+  /** The formatter settings of the document, for `styleConsistency: 'formatter'`. */
+  readonly stylePreferences: StylePreferences;
   /** `hanasql.analyze.rules`: upper-case rule ID -> `off` or a severity (`rule-suppression.md` §2). */
   readonly rules: Readonly<Record<string, RuleSetting>>;
 }
@@ -84,6 +103,15 @@ export const DEFAULT_ANALYZER_OPTIONS: AnalyzerOptions = {
   variableColon: 'sql',
   xsjsDialect: 'xsjs',
   xsjsLexicalSyntax: true,
+  styleConsistency: 'off',
+  stylePreferences: {
+    notEqualOperator: FORMAT_DEFAULTS.notEqualOperator,
+    keywordCase: FORMAT_DEFAULTS.keywordCase,
+    functionCase: FORMAT_DEFAULTS.functionCase,
+    dataTypeCase: FORMAT_DEFAULTS.dataTypeCase,
+    commaPosition: FORMAT_DEFAULTS.commaPosition,
+    spaceAfterComma: FORMAT_DEFAULTS.spaceAfterComma,
+  },
   rules: {},
 };
 

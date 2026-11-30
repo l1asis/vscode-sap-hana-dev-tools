@@ -11,9 +11,12 @@ import {
   type CodeFixSuggestion,
   type DiagnosticSeverityLevel,
   type DiagnosticTagKind,
+  type StyleConsistencyMode,
+  type StylePreferences,
   renamedPath,
 } from './types';
 import { currentTargetPlatforms, onDidChangeTargetPlatforms } from './platform-tracker';
+import { resolveOptions } from '../formatter/options';
 
 const DIAGNOSTIC_SOURCE = 'SAP HANA';
 
@@ -37,8 +40,35 @@ function readAnalyzerOptions(): { enabled: boolean; options: AnalyzerOptions } {
           : DEFAULT_ANALYZER_OPTIONS.variableColon,
       xsjsDialect: DEFAULT_ANALYZER_OPTIONS.xsjsDialect, // per document in refreshDocument
       xsjsLexicalSyntax: DEFAULT_ANALYZER_OPTIONS.xsjsLexicalSyntax, // per document in refreshDocument
+      styleConsistency: readStyleMode(cfg.styleConsistency),
+      stylePreferences: DEFAULT_ANALYZER_OPTIONS.stylePreferences, // per document in refreshDocument
       rules: resolveRuleSettings(cfg.rules),
     },
+  };
+}
+
+function readStyleMode(value: unknown): StyleConsistencyMode {
+  return value === 'inconsistent' || value === 'formatter' ? value : 'off';
+}
+
+/** The `hanasql.format.*` settings of one document, as the formatter resolves them (style-rules.md §2). */
+function readStylePreferences(doc: vscode.TextDocument): StylePreferences {
+  const cfg = vscode.workspace.getConfiguration('hanasql.format', doc);
+  const o = resolveOptions({
+    notEqualOperator: cfg.get('notEqualOperator'),
+    keywordCase: cfg.get('keywordCase'),
+    functionCase: cfg.get('functionCase'),
+    dataTypeCase: cfg.get('dataTypeCase'),
+    commaPosition: cfg.get('commaPosition'),
+    spaceAfterComma: cfg.get('spaceAfterComma'),
+  });
+  return {
+    notEqualOperator: o.notEqualOperator,
+    keywordCase: o.keywordCase,
+    functionCase: o.functionCase,
+    dataTypeCase: o.dataTypeCase,
+    commaPosition: o.commaPosition,
+    spaceAfterComma: o.spaceAfterComma,
   };
 }
 
@@ -118,7 +148,12 @@ export function registerAnalyzerFeatures(): vscode.Disposable[] {
       text: doc.getText(),
       languageId: doc.languageId,
       filePath: doc.uri.fsPath,
-      options: { ...options, xsjsDialect, xsjsLexicalSyntax: currentXsjsMode() === 'fallback' },
+      options: {
+        ...options,
+        xsjsDialect,
+        xsjsLexicalSyntax: currentXsjsMode() === 'fallback',
+        stylePreferences: options.styleConsistency === 'formatter' ? readStylePreferences(doc) : options.stylePreferences,
+      },
     });
     resultsByUri.set(key, analyzerDiagnostics);
 
@@ -245,6 +280,9 @@ export function registerAnalyzerFeatures(): vscode.Disposable[] {
     }),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration('hanasql.analyze') || e.affectsConfiguration('hanasql.xsjs.dialect')) {
+        refreshAllOpen();
+      } else if (e.affectsConfiguration('hanasql.format') && readAnalyzerOptions().options.styleConsistency === 'formatter') {
+        // the style rules compare with the formatter settings (style-rules.md §2)
         refreshAllOpen();
       }
     }),

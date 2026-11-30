@@ -11,6 +11,7 @@ import { analyzeMigration } from './migrator';
 import { analyzeObjectFileName } from './object-name';
 import { analyzeRolesAndGrants, analyzeXsodata } from './roles-grants';
 import { analyzeSqlScript } from './sqlscript';
+import { analyzeStyle, refreshStyleDocumentFixes } from './style';
 import { analyzeSuffixMigration, SUFFIX_MIGRATION_LANGUAGES } from './suffix-migration';
 import { mapEmbeddedDiagnostics } from './embedded-sql';
 import { analyzeSyntax, classicKvEmbeddedSql } from './syntax';
@@ -123,9 +124,12 @@ function analyzeSemantics(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
 export function analyzeDocument(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
   const fileLevel = [...analyzeSuffixMigration(ctx), ...analyzeObjectFileName(ctx)];
   const rest = analyzeByLanguage(ctx);
-  const all = fileLevel.length === 0 ? rest : [...fileLevel, ...rest];
+  const style = analyzeStyle(ctx);
+  const all = [...fileLevel, ...rest, ...style];
   // suppression, then hanasql.analyze.rules (rule-suppression.md §1)
-  return applyRuleSettings(filterSuppressedDiagnostics(ctx.text, ctx.languageId, all), ctx.options?.rules);
+  const result = applyRuleSettings(filterSuppressedDiagnostics(ctx.text, ctx.languageId, all), ctx.options?.rules);
+  // the style rules' document-wide fixes cover what is still reported (style-rules.md §4)
+  return style.length === 0 ? result : refreshStyleDocumentFixes(result);
 }
 
 function analyzeByLanguage(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
