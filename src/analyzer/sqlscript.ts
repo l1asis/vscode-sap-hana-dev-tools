@@ -232,6 +232,8 @@ interface ProcedureHeaderInfo {
   readonly libraryMember: boolean;
   /** Parameters checked by HANA-LINT-006 / 007; empty for routines without a SQLScript body. */
   readonly params: readonly RoutineParam[];
+  /** `READS SQL DATA` in the header: no transaction control in the body (HANA-PERF-006 QuickFix). */
+  readonly readsSqlData: boolean;
 }
 
 /**
@@ -338,6 +340,7 @@ function findProcedureHeaders(codeTokens: readonly Token[], text: string): Proce
     let securityClause: ProcedureHeaderInfo['securityClause'];
     let insertSecurityAt: number | undefined;
     let defaultSchemaSpan: ProcedureHeaderInfo['defaultSchemaSpan'];
+    let readsSqlData = false;
 
     for (let j = i + 1; j < codeTokens.length; j++) {
       const cur = codeTokens[j];
@@ -385,6 +388,7 @@ function findProcedureHeaders(codeTokens: readonly Token[], text: string): Proce
         defaultSchemaSpan = { start: delStart, end: schemaTok.end };
         if (insertSecurityAt === undefined) insertSecurityAt = cur.start;
       } else if (u === 'READS' && isWord(codeTokens[j + 1], 'SQL')) {
+        readsSqlData = true;
         if (insertSecurityAt === undefined) insertSecurityAt = cur.start;
       } else if (u === 'AS') {
         if (insertSecurityAt === undefined) insertSecurityAt = cur.start;
@@ -463,6 +467,7 @@ function findProcedureHeaders(codeTokens: readonly Token[], text: string): Proce
       scopeStartTokenIdx: declarationStarts[0] ?? bodyBeginIdx,
       declarationStarts,
       libraryMember,
+      readsSqlData,
       params: header && hasSqlScriptBody(codeTokens, header, bodyBeginIdx, bodyEndIdx)
         ? parseRoutineParams(codeTokens, header.paramOpenIdx, header.paramCloseIdx)
         : [],
@@ -473,15 +478,17 @@ function findProcedureHeaders(codeTokens: readonly Token[], text: string): Proce
 }
 
 /**
- * Analyzes an `EXEC` / `EXECUTE IMMEDIATE` statement for SQL injection and generates
- * an AST QuickFix rewriting `'...' || :v1 || '...'` into `EXECUTE IMMEDIATE '...' USING :v1`.
+ * Analyzes an `EXEC` / `EXECUTE IMMEDIATE` statement for SQL injection (`HANA-SEC-001` / `002`, with `checkSec`) and
+ * generates an AST QuickFix rewriting `'...' || :v1 || '...'` into `EXECUTE IMMEDIATE '...' USING :v1`; otherwise
+ * reports it as `HANA-PERF-006` (with `checkPerf`). `nativeTx`: a SQLScript `COMMIT` / `ROLLBACK` is allowed here.
  */
 function analyzeDynamicSqlStatement(
   stmt: IndexedStatement,
   text: string,
   safeVars: ReadonlySet<string>,
   taintedVars: ReadonlySet<string>,
-  diagnostics: AnalyzerDiagnostic[]
+  diagnostics: AnalyzerDiagnostic[],
+  flags: { readonly checkSec: boolean; readonly checkPerf: boolean; readonly nativeTx: boolean }
 ): void {
   const toks = stmt.tokens;
   let exprStartIdx = -1;
@@ -542,7 +549,7 @@ function analyzeDynamicSqlStatement(
       : null;
   const isTaintedSingleVar = singleVar !== null && taintedVars.has(singleVar);
 
-  if (hasConcat || isTaintedSingleVar) {
+  if (flags.checkSec && (hasConcat || isTaintedSingleVar)) {
     const fixes: CodeFixSuggestion[] = [];
     if (hasConcat) {
       const paramFix = buildParameterizedExecFix(toks, stmt, concatParts, exprEndIdx, usingIdx, text);
@@ -568,6 +575,7 @@ function analyzeDynamicSqlStatement(
 
   // Case 2: Unconcatenated variable without USING and without prior IS_SQL_INJECTION_SAFE / ESCAPE_* check
   if (
+    flags.checkSec &&
     singleVar !== null &&
     usingIdx === -1 &&
     !safeVars.has(singleVar)
@@ -587,8 +595,21 @@ function analyzeDynamicSqlStatement(
   }
 
   // Case 3: Safe or literal EXEC/EXECUTE IMMEDIATE -> still flag dynamic SQL as Info for optimizer visibility
+  if (!flags.checkPerf) return;
   const sqlText = staticLiterals ? joinedValue(staticLiterals).toUpperCase() : '';
   const isCommitOrRollback = /\b(?:COMMIT|ROLLBACK)\b/.test(sqlText);
+  const fixes: CodeFixSuggestion[] = [];
+  // performance-rules.md HANA-PERF-006 § COMMIT / ROLLBACK in dynamic SQL: the SQLScript statement instead
+  const word = sqlText.trim();
+  const hasClause = intoIdx !== -1 || usingIdx !== -1 || toks.slice(exprEndIdx).some((t) => isWord(t, 'READS'));
+  if (isCommitOrRollback && flags.nativeTx && !hasClause && (word === 'COMMIT' || word === 'ROLLBACK')) {
+    fixes.push({
+      title: `Replace with '${word};'`,
+      kind: 'quickfix',
+      isPreferred: true,
+      edits: [{ start: stmt.start, end: exprTokens[exprTokens.length - 1].end, newText: word }],
+    });
+  }
   diagnostics.push({
     ruleId: 'HANA-PERF-006',
     sapCode: isCommitOrRollback
@@ -597,12 +618,32 @@ function analyzeDynamicSqlStatement(
     category: 'performance',
     severity: 'information',
     message: isCommitOrRollback
-      ? 'Transaction control (COMMIT/ROLLBACK) inside dynamic SQL breaks SQLScript transaction boundaries.'
+      ? 'COMMIT or ROLLBACK in dynamic SQL leaves the transaction of the query execution open, so its memory is not freed. Write COMMIT or ROLLBACK as a SQLScript statement.'
       : 'Dynamic SQL prevents static dependency analysis and statement inlining.',
     start: stmt.start,
     end: exprTokens[exprTokens.length - 1].end,
-    fixes: [],
+    fixes,
   });
+}
+
+/**
+ * A SQLScript `COMMIT` / `ROLLBACK` may replace the statement: it is in the body of a `PROCEDURE` without
+ * `READS SQL DATA`, and that body has no `PARALLEL EXECUTION` block (syntax-rules.md `HANA-SYN-029`).
+ * Functions, triggers and `DO` blocks get no rewrite.
+ */
+function nativeTransactionControl(
+  headers: readonly ProcedureHeaderInfo[],
+  codeTokens: readonly Token[],
+  stmt: IndexedStatement
+): boolean {
+  const h = headers.find(
+    (x) => (codeTokens[x.bodyStartTokenIdx]?.start ?? Infinity) <= stmt.start && stmt.end <= (codeTokens[x.bodyEndTokenIdx]?.end ?? -1)
+  );
+  if (!h || h.kind !== 'PROCEDURE' || h.readsSqlData) return false;
+  for (let i = h.bodyStartTokenIdx; i < h.bodyEndTokenIdx; i++) {
+    if (isWord(codeTokens[i], 'PARALLEL') && isWord(codeTokens[i + 1], 'EXECUTION')) return false;
+  }
+  return true;
 }
 
 function endsWithIdentifierKeyword(sqlSoFar: string): boolean {
@@ -1109,13 +1150,21 @@ function checkSelectStar(
   // Also check `WITH HINT (...)`
   for (let i = 0; i + 2 < toks.length; i++) {
     if (isWord(toks[i], 'WITH') && isWord(toks[i + 1], 'HINT') && toks[i + 2].text === '(') {
+      // Top-level entries of the hint list: `IGNORE_PLAN_CACHE` gets its own message (performance-rules.md HANA-PERF-006)
+      let ignoresPlanCache = false;
+      for (let j = i + 3, depth = 0; j < toks.length; j++) {
+        if (toks[j].text === '(') depth++;
+        else if (toks[j].text === ')' && depth-- === 0) break;
+        else if (depth === 0 && isWord(toks[j], 'IGNORE_PLAN_CACHE')) ignoresPlanCache = true;
+      }
       diagnostics.push({
         ruleId: 'HANA-PERF-006',
         sapCode: 'SAP.USE_OF_WITH_HINT_CLAUSE.INFORMATION',
         category: 'performance',
         severity: 'information',
-        message:
-          'WITH HINT clause overrides the SQL optimizer plan selection; verify necessity across HANA upgrades.',
+        message: ignoresPlanCache
+          ? 'IGNORE_PLAN_CACHE compiles the statement on every execution and keeps it out of the plan cache. Remove the hint once the analysis is done.'
+          : 'WITH HINT clause overrides the SQL optimizer plan selection; verify necessity across HANA upgrades.',
         start: toks[i].start,
         end: toks[i + 2].end,
         fixes: [],
@@ -1278,19 +1327,11 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
 
     // 2. Dynamic SQL & APPLY_FILTER
     const isDynamicExec = isWord(toks[0], 'EXEC') || (isWord(toks[0], 'EXECUTE') && isWord(toks[1], 'IMMEDIATE'));
-    if (checkSec && isDynamicExec) {
-      analyzeDynamicSqlStatement(stmt, text, safeVars, taintedVars, diagnostics);
-    } else if (checkPerf && isDynamicExec) {
-      // Performance note covered inside analyzeDynamicSqlStatement when security enabled
-      diagnostics.push({
-        ruleId: 'HANA-PERF-006',
-        sapCode: 'SAP.USE_OF_DYNAMIC_SQL.PERFORMANCE',
-        category: 'performance',
-        severity: 'information',
-        message: 'Dynamic SQL prevents static dependency analysis and statement inlining.',
-        start: stmt.start,
-        end: stmt.end,
-        fixes: [],
+    if ((checkSec || checkPerf) && isDynamicExec) {
+      analyzeDynamicSqlStatement(stmt, text, safeVars, taintedVars, diagnostics, {
+        checkSec,
+        checkPerf,
+        nativeTx: nativeTransactionControl(headers, codeTokens, stmt),
       });
     }
 

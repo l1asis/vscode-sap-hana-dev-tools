@@ -1,6 +1,6 @@
 /**
  * SQL tuning and SQLScript guideline rules of the SAP HANA Performance Guide for Developers
- * (`docs/specs/diagnostics/performance-rules.md` §3 `HANA-PERF-007` – `019`, §4 `HANA-LINT-003` – `007`).
+ * (`docs/specs/diagnostics/performance-rules.md` §3 `HANA-PERF-007` – `019`, `021`, §4 `HANA-LINT-003` – `007`).
  *
  * Token-based and offline: no catalog types, so every rule only fires on shapes that the source text
  * decides on its own. All rules run on `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` sources unless the spec says otherwise.
@@ -422,6 +422,39 @@ function checkCreateTable(toks: readonly Token[], out: AnalyzerDiagnostic[]): vo
   }
 }
 
+/** HANA-PERF-021: `IMPORT FROM CSV FILE` without `THREADS` or `BATCH` (the load options of the statement). */
+function checkCsvImport(toks: readonly Token[], out: AnalyzerDiagnostic[]): void {
+  if (!isWord(toks[0], 'IMPORT') || !isWord(toks[1], 'FROM') || !isWord(toks[2], 'CSV') || !isWord(toks[3], 'FILE')) return;
+  let depth = 0;
+  let withTok: Token | undefined;
+  let hasThreads = false;
+  let hasBatch = false;
+  let last = toks[3];
+  for (let i = 4; i < toks.length; i++) {
+    const t = toks[i];
+    if (t.text === ';' && depth === 0) break;
+    last = t;
+    if (t.text === '(') depth++;
+    else if (t.text === ')') depth = Math.max(0, depth - 1);
+    if (depth > 0) continue;
+    if (isWord(t, 'INTO') && isWord(toks[i + 1], 'STATISTICS')) return;
+    if (isWord(t, 'WITH') && !withTok) withTok = t;
+    else if (isWord(t, 'THREADS')) hasThreads = true;
+    else if (isWord(t, 'BATCH')) hasBatch = true;
+  }
+  if (hasThreads && hasBatch) return;
+  const missing = [!hasThreads && 'THREADS', !hasBatch && 'BATCH'].filter((m): m is string => !!m);
+  const options = [!hasThreads && 'THREADS 10', !hasBatch && 'BATCH 10000'].filter((m): m is string => !!m).join(' ');
+  const edit: TextEditSpan = withTok
+    ? { start: withTok.end, end: withTok.end, newText: ` ${options}` }
+    : { start: last.end, end: last.end, newText: ` WITH ${options}` };
+  push(out, 'HANA-PERF-021', 'information',
+    `CSV import without ${missing.join(' and ')} loads on one thread and commits by default. Set THREADS and BATCH; for a column table, start with THREADS 10 BATCH 10000.`,
+    toks[0].start, toks[3].end, {
+      fixes: [{ title: `Add '${options}'`, kind: 'quickfix', edits: [edit] }],
+    });
+}
+
 // ---------------------------------------------------------------------------
 // SQLScript rules
 // ---------------------------------------------------------------------------
@@ -835,6 +868,7 @@ export function analyzeSqlPerformance(ctx: PerfContext, out: AnalyzerDiagnostic[
     checkSubqueryPredicates(toks, out);
     checkPredicates(toks, out);
     checkCreateTable(toks, out);
+    checkCsvImport(toks, out);
     checkArrayCopies(toks, out);
     checkBusyWait(toks, out);
     checkPositionalCall(stmt, out);

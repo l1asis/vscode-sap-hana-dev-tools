@@ -1,6 +1,7 @@
 /**
  * `HANA-LINT-201`..`206`: `ALTER SYSTEM ALTER CONFIGURATION` checked against the configuration parameter catalog.
  * Spec: docs/specs/diagnostics/configuration-rules.md §4.
+ * `HANA-PERF-022`: an execution engine turned off (docs/specs/diagnostics/performance-rules.md §3).
  */
 import { ALL_PLATFORMS, onlyPlatform, platformSet, type TargetPlatforms } from './target-platforms';
 import {
@@ -16,6 +17,19 @@ import {
 } from '../sql/configuration';
 import { damerauLevenshtein } from './typo';
 import { type AnalyzerContext, type AnalyzerDiagnostic, type CodeFixSuggestion, type DiagnosticSeverityLevel } from './types';
+
+/**
+ * `indexserver.ini` `[sql]` switches of the ESX and HEX engines (SAP HANA Troubleshooting and Performance Analysis
+ * Guide, "Statement Performance Analysis"), with the value that turns each engine off. Not in the Configuration
+ * Parameter Reference, so `HANA-LINT-201` skips them.
+ */
+const ENGINE_SWITCHES: ReadonlyMap<string, { readonly off: string; readonly engine: string; readonly hint: string }> = new Map([
+  ['esx_level', { off: '0', engine: 'Extended SQL Executor (ESX)', hint: 'NO_USE_ESX_PLAN' }],
+  ['hex_enabled', { off: 'false', engine: 'SAP HANA Execution Engine (HEX)', hint: 'NO_USE_HEX_PLAN' }],
+]);
+
+const engineSwitch = (file: string, section: string, key: string) =>
+  file.toLowerCase() === 'indexserver.ini' && section.toLowerCase() === 'sql' ? ENGINE_SWITCHES.get(key.toLowerCase()) : undefined;
 
 /** Layer literals of the statement syntax (configuration-rules.md §3). */
 const LAYERS: ReadonlySet<string> = new Set(statementLayers(ALL_PLATFORMS));
@@ -62,7 +76,12 @@ function closestKey(file: string | undefined, section: string, key: string, targ
 export function analyzeConfiguration(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
   if (!/\bCONFIGURATION\b/i.test(ctx.text)) return [];
   const target = platformSet(ctx.options?.targetPlatforms);
+  const lint = ctx.options?.syntax !== false;
+  const perf = ctx.options?.performance !== false && !onlyPlatform(target, 'cloud');
+  /** `HANA-LINT-2xx`, kept only with `syntax` on. */
   const out: AnalyzerDiagnostic[] = [];
+  /** `HANA-PERF-022`, kept with `performance` on. */
+  const perfOut: AnalyzerDiagnostic[] = [];
 
   for (const st of parseConfigurationStatements(ctx.text)) {
     const file = st.file?.value;
@@ -88,8 +107,23 @@ export function analyzeConfiguration(ctx: AnalyzerContext): AnalyzerDiagnostic[]
       const section = entry.section.value;
       const key = entry.key.value;
       const hits = findParameters(file, section, key, ALL_PLATFORMS);
+      const engine = engineSwitch(file, section, key);
+
+      // HANA-PERF-022: ESX or HEX turned off (performance-rules.md §3)
+      if (perf && engine && st.action === 'SET' && entry.value?.value.trim().toLowerCase() === engine.off) {
+        perfOut.push({
+          ruleId: 'HANA-PERF-022',
+          category: 'performance',
+          severity: 'information',
+          message: `[${section}] ${key} = '${entry.value.value}' turns off the ${engine.engine} for every query. Turn it off only for a support case, and UNSET the parameter afterwards; ${engine.hint} avoids it for one query.`,
+          start: entry.value.start,
+          end: entry.value.end,
+          fixes: [],
+        });
+      }
 
       if (hits.length === 0) {
+        if (engine) continue;
         // HANA-LINT-201: only inside a documented section, so custom and hidden sections stay quiet.
         if (!sectionKnown(file, section, ALL_PLATFORMS)) continue;
         const suggestion = closestKey(file, section, key, target);
@@ -149,5 +183,5 @@ export function analyzeConfiguration(ctx: AnalyzerContext): AnalyzerDiagnostic[]
       }
     }
   }
-  return out;
+  return lint ? [...out, ...perfOut] : perfOut;
 }
