@@ -4,6 +4,7 @@ import { convertArtifactDirection } from './migrator';
 import { clearDialectCache, readDialectSetting, resolveDialect } from '../ts-plugin/dialect';
 import { currentXsjsMode, onDidChangeXsjsMode } from '../xsjs/mode';
 import { resolveRuleSettings, suppressionFixes } from './suppression';
+import { NAME_KINDS } from './naming-conventions';
 import {
   DEFAULT_ANALYZER_OPTIONS,
   type AnalyzerDiagnostic,
@@ -11,6 +12,9 @@ import {
   type CodeFixSuggestion,
   type DiagnosticSeverityLevel,
   type DiagnosticTagKind,
+  type NameKind,
+  type NamingConventionMode,
+  type NamingPrefixes,
   type StyleConsistencyMode,
   type StylePreferences,
   renamedPath,
@@ -44,6 +48,8 @@ function readAnalyzerOptions(): { enabled: boolean; options: AnalyzerOptions } {
       xsjsLexicalSyntax: DEFAULT_ANALYZER_OPTIONS.xsjsLexicalSyntax, // per file in analyzerOptionsFor
       styleConsistency: readStyleMode(cfg.styleConsistency),
       stylePreferences: DEFAULT_ANALYZER_OPTIONS.stylePreferences, // per file in analyzerOptionsFor
+      namingConventions: readNamingMode(cfg.namingConventions),
+      namingPrefixes: readNamingPrefixes(cfg.namingPrefixes),
       rules: resolveRuleSettings(cfg.rules),
     },
   };
@@ -51,6 +57,21 @@ function readAnalyzerOptions(): { enabled: boolean; options: AnalyzerOptions } {
 
 function readStyleMode(value: unknown): StyleConsistencyMode {
   return value === 'inconsistent' || value === 'formatter' ? value : 'off';
+}
+
+function readNamingMode(value: unknown): NamingConventionMode {
+  return value === 'importExport' || value === 'custom' ? value : 'off';
+}
+
+/** `hanasql.analyze.namingPrefixes`: the string values of known kinds (naming-conventions.md §3). */
+function readNamingPrefixes(value: unknown): NamingPrefixes {
+  if (!value || typeof value !== 'object') return {};
+  const out: Partial<Record<NameKind, string>> = {};
+  for (const kind of NAME_KINDS) {
+    const prefix = (value as Record<string, unknown>)[kind];
+    if (typeof prefix === 'string') out[kind] = prefix;
+  }
+  return out;
 }
 
 /** The `hanasql.format.*` settings of one file, as the formatter resolves them (style-rules.md §2). */
