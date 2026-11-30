@@ -2,6 +2,16 @@
 
 All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
 
+## [0.16.1] - 2026-11-30
+
+### Fixed
+
+- **One Error for One Missing Semicolon:** When the `;` is missing before an `IF`, `WHILE`, `FOR` or `LOOP` on the next line, only the missing `;` is reported, with `Insert ';'`. The `END IF`, `END WHILE`, `END FOR` or `END LOOP` is no longer also reported as unmatched, with a QuickFix that would have replaced it by `END`. `BREAK` and `CONTINUE` inside the loop are no longer reported as misplaced, and the rest of the block is checked as usual.
+- **Compound Statements as Handler Actions:** A handler whose action is an `IF`, `WHILE`, `FOR` or `LOOP` (`DECLARE EXIT HANDLER FOR SQLEXCEPTION`, then `IF ... END IF;`) no longer reports a missing `;` or an unmatched `END IF`, on the same line or the next.
+- **`FOR UPDATE` Is No Loop:** A cursor query whose `FOR UPDATE` clause stands on a line of its own is no longer mistaken for a `FOR` loop.
+- **Missing Semicolon after `SIGNAL` / `RESIGNAL`:** A statement on the line after `SIGNAL` or `RESIGNAL` without a `;` in between is now reported, with `Insert ';'`.
+- **`SET MESSAGE_TEXT` without `=`:** `SIGNAL ... SET MESSAGE_TEXT 'text'` is now reported, with `Insert '='`.
+
 ## [0.16.0] - 2026-11-29
 
 ### Added
