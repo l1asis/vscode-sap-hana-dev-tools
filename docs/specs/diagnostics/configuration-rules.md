@@ -135,7 +135,7 @@ All rules use category `lint` and run for the SQL / SQLScript analyzer languages
 
 - **Severity:** `Hint`. The references list the public parameters only, and `SET` may add keys of its own, so an unknown key is not an error.
 - **Target Extensions:** `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdbtablefunction`, `.hdbscalarfunction`, `.hdblibrary`, `.hdbtrigger`
-- **Trigger:** `(file, section, key)` matches no catalog entry of either reference, and the section matches at least one entry for the file. Unknown sections are not reported.
+- **Trigger:** `(file, section, key)` matches no catalog entry of either reference, and the section matches at least one entry for the file. Unknown sections are not reported. Also not reported: `indexserver.ini` `[sql] esx_level` and `[sql] hex_enabled`, which the SAP HANA Troubleshooting and Performance Analysis Guide documents ("Statement Performance Analysis"); `performance-rules.md` `HANA-PERF-022` reports turning them off.
 - **Span & Message:** the key literal. `'<key>' is not a documented parameter of [<section>] in <file>; did you mean '<closest>'?`
 - **QuickFix:** when exactly one key of the section is closest by Damerau-Levenshtein distance ≤ 2 (`src/analyzer/typo.ts`), replace the literal's content with it.
 

@@ -65,7 +65,8 @@ function analyzeSemantics(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
 
   if (SQLSCRIPT_ANALYZER_LANGUAGES.has(languageId)) {
     const sql = analyzeSqlScript(ctx);
-    if (ctx.options?.syntax === false) return sql;
+    // HANA-LINT-201 .. 206 with `syntax`, HANA-PERF-022 with `performance`
+    if (ctx.options?.syntax === false && ctx.options?.performance === false) return sql;
     const config = analyzeConfiguration(ctx);
     return config.length === 0 ? sql : [...sql, ...config];
   }
