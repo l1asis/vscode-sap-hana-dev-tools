@@ -275,14 +275,14 @@ test('HANA-MIG-013: .hdbremotesource gets only the migration hint, whatever its 
     assert.deepEqual(all[0].fixes, []);
   }
   // negative: an XS Classic-only workspace is not told to migrate
-  assert.deepEqual(mig013('/repo/HADOOP_SRC.hdbremotesource', 'hdbremotesource', 'x', { targetPlatform: 'xsc' }), []);
+  assert.deepEqual(mig013('/repo/HADOOP_SRC.hdbremotesource', 'hdbremotesource', 'x', { targetPlatforms: ['xsc'] }), []);
 });
 
-test('HANA-MIG-013: current suffixes, missing paths, targetPlatform xsc and migration off stay silent', () => {
+test('HANA-MIG-013: current suffixes, missing paths, target platform set xsc and migration off stay silent', () => {
   assert.deepEqual(mig013('x.hdbsearchruleset', 'hdbsearchruleset'), []);
   assert.deepEqual(mig013('x.hdbcalculationview', 'hdbcalculationview'), []);
   assert.deepEqual(analyzeDocument({ languageId: 'hdbsearchruleset', text: '<a/>' }).filter((d) => d.ruleId === 'HANA-MIG-013'), []);
-  assert.deepEqual(mig013('x.searchruleset', 'hdbsearchruleset', '<a/>', { targetPlatform: 'xsc' }), []);
+  assert.deepEqual(mig013('x.searchruleset', 'hdbsearchruleset', '<a/>', { targetPlatforms: ['xsc'] }), []);
   assert.deepEqual(mig013('x.searchruleset', 'hdbsearchruleset', '<a/>', { migration: false }), []);
   assert.deepEqual(mig013('x.searchruleset', 'hdbsearchruleset', '<!-- hanasql-analyze-disable HANA-MIG-013 -->\n<a/>'), []);
 });

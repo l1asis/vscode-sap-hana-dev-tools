@@ -48,12 +48,14 @@ test('SQL IntelliSense: keywords, data types, functions, case adaptation, and Cl
   const graphItems = getSqlCompletions('RETURN SHORTEST_', 'RETURN SHORTEST_'.length);
   assert.ok(graphItems.some((c) => c.label === 'SHORTEST_PATH' && c.kind === 'function'));
 
-  // CE_* deprecated ONLY on Cloud target platform
-  const ceAuto = getSqlCompletions('lt = CE_PROJ', 'lt = CE_PROJ'.length, { targetPlatform: 'auto' });
-  assert.equal(ceAuto.find((c) => c.label === 'CE_PROJECTION')?.deprecated, undefined);
-
-  const ceCloud = getSqlCompletions('lt = CE_PROJ', 'lt = CE_PROJ'.length, { targetPlatform: 'cloud' });
-  assert.ok(ceCloud.find((c) => c.label === 'CE_PROJECTION')?.deprecated);
+  // CE_* are deprecated when SAP HANA Cloud is a target (sql-intellisense.md §11.4), and not offered for Cloud alone
+  const ce = (targetPlatforms?: readonly ('xsc' | 'hdi' | 'cloud')[]) =>
+    getSqlCompletions('lt = CE_PROJ', 'lt = CE_PROJ'.length, { targetPlatforms }).find((c) => c.label === 'CE_PROJECTION');
+  assert.ok(ce()?.deprecated, 'every platform includes cloud');
+  assert.ok(ce(['hdi', 'cloud'])?.deprecated);
+  const onPrem = ce(['xsc', 'hdi']);
+  assert.ok(onPrem && onPrem.deprecated === undefined);
+  assert.equal(ce(['cloud']), undefined, 'CE_* are not documented for SAP HANA Cloud');
 });
 
 test('SQLScript IntelliSense: :: sysvars, USING SYS.SQLSCRIPT_*, alias:member, and :localVar', () => {

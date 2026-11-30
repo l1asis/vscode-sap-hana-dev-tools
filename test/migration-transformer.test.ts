@@ -55,11 +55,11 @@ table.primaryKey.pkcolumns = ["ORDER_ID"];`;
   assert.ok(mig001);
   assert.match(applyTextEdits(classicTable, mig001.fixes[0].edits), /COLUMN TABLE "data::ORDERS"/);
 
-  // Suppressed when targetPlatform is 'xsc'
+  // Suppressed when the target platform set is xsc alone
   const xscMode = analyzeDocument({
     text: classicTable,
     languageId: 'hdbtable',
-    options: { targetPlatform: 'xsc' },
+    options: { targetPlatforms: ['xsc'] },
   });
   assert.deepEqual(xscMode, []);
 });
@@ -167,7 +167,7 @@ if ($.session.hasSystemPrivilege("USER ADMIN")) {}`;
   assert.equal(xsjsDiags.filter((d) => d.ruleId === 'HANA-MIG-020').length, 2);
 });
 
-test('HANA-MIG-010 / 011 / 020: off when targetPlatform is xsc', () => {
+test('HANA-MIG-010 / 011 / 020: off when the target platform set is xsc alone', () => {
   const migIds = (text: string, languageId: string, options?: Partial<AnalyzerOptions>): string[] =>
     analyzeDocument({ text, languageId, options })
       .filter((d) => d.category === 'migration')
@@ -194,7 +194,7 @@ var active = $.repo.createActiveSession();`;
 
   // Positive: auto and hdi keep reporting
   assert.deepEqual(migIds(routine, 'hdbprocedure'), ['HANA-MIG-010', 'HANA-MIG-011']);
-  assert.deepEqual(migIds(routine, 'hdbprocedure', { targetPlatform: 'hdi' }), ['HANA-MIG-010', 'HANA-MIG-011']);
+  assert.deepEqual(migIds(routine, 'hdbprocedure', { targetPlatforms: ['hdi'] }), ['HANA-MIG-010', 'HANA-MIG-011']);
   assert.deepEqual(migIds(fn, 'hdbfunction'), ['HANA-MIG-010']);
   assert.deepEqual(migIds(service, 'xsjs'), ['HANA-MIG-011', 'HANA-MIG-020']);
 
@@ -207,7 +207,7 @@ var active = $.repo.createActiveSession();`;
     [service, 'xsjs'],
     [service, 'xsjslib'],
   ] as const) {
-    assert.deepEqual(migIds(text, languageId, { targetPlatform: 'xsc' }), [], `${languageId} under xsc`);
+    assert.deepEqual(migIds(text, languageId, { targetPlatforms: ['xsc'] }), [], `${languageId} under xsc`);
   }
 });
 

@@ -13,7 +13,7 @@ import { getSqlCompletions, getSqlHover, getSqlSignatureHelp } from '../src/sql/
 import { AFL_PROCEDURES, SYSTEM_VIEWS } from '../src/sql/schema-objects';
 import { getXsjsCompletions, getXsjsHover } from '../src/xsjs/intellisense-core';
 import { XSJS_CATALOG } from '../src/xsjs/xsjs-catalog';
-import type { TargetPlatform } from '../src/analyzer/types';
+import type { PlatformId } from '../src/analyzer/types';
 
 type Outputs = Record<string, string>;
 const script = <T>(rel: string): T => require(path.join(REPO_ROOT, 'scripts', rel)) as T;
@@ -21,12 +21,12 @@ const readCatalog = <T>(name: string): T =>
   JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'docs/specs/catalogs', name), 'utf8')) as T;
 
 const at = (code: string): [string, number] => [code.replace('|', ''), code.indexOf('|')];
-const complete = (code: string, targetPlatform: TargetPlatform = 'auto') =>
-  getSqlCompletions(...at(code), { targetPlatform });
-const labels = (code: string, targetPlatform: TargetPlatform = 'auto'): string[] =>
-  complete(code, targetPlatform).map((c) => c.label);
-const hover = (code: string, targetPlatform: TargetPlatform = 'auto'): string | null =>
-  getSqlHover(...at(code), { targetPlatform })?.markdown ?? null;
+const complete = (code: string, target: PlatformId | 'auto' = 'auto') =>
+  getSqlCompletions(...at(code), { targetPlatforms: target === 'auto' ? undefined : [target] });
+const labels = (code: string, target: PlatformId | 'auto' = 'auto'): string[] =>
+  complete(code, target).map((c) => c.label);
+const hover = (code: string, target: PlatformId | 'auto' = 'auto'): string | null =>
+  getSqlHover(...at(code), { targetPlatforms: target === 'auto' ? undefined : [target] })?.markdown ?? null;
 const signature = (code: string) => getSqlSignatureHelp(...at(code));
 
 // ---------------------------------------------------------------------------

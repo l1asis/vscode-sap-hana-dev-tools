@@ -28,7 +28,7 @@ END;`;
   const cloudDiags = analyzeDocument({
     text: ceProc,
     languageId: 'hdbprocedure',
-    options: { targetPlatform: 'cloud' },
+    options: { targetPlatforms: ['cloud'] },
   });
   assert.ok(cloudDiags.some((d) => d.ruleId === 'HANA-PERF-001' && d.severity === 'error'));
 

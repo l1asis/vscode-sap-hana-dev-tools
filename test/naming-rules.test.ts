@@ -68,12 +68,12 @@ test('HANA-LINT-301: compares case-sensitively, and covers scalar and table func
 
 test('HANA-LINT-301: platform selection (§2.3)', () => {
   const hdiStyle = 'PROCEDURE "app::LOAD" AS BEGIN END;';
-  // targetPlatform xsc checks a name without schema too
-  assert.equal(lint('hdbprocedure', hdiStyle, '/r/x.hdbprocedure', { targetPlatform: 'xsc' })[0]?.ruleId, 'HANA-LINT-301');
+  // the target platform set xsc checks a name without schema too
+  assert.equal(lint('hdbprocedure', hdiStyle, '/r/x.hdbprocedure', { targetPlatforms: ['xsc'] })[0]?.ruleId, 'HANA-LINT-301');
   // auto without schema, or hdi / cloud: never HANA-LINT-301
   assert.deepEqual(lint('hdbprocedure', hdiStyle, '/r/x.hdbprocedure'), []);
-  assert.deepEqual(lint('hdbprocedure', XSC_PROC, '/r/x.hdbprocedure', { targetPlatform: 'hdi' }), []);
-  assert.deepEqual(lint('hdbprocedure', XSC_PROC, '/r/x.hdbprocedure', { targetPlatform: 'cloud', fileNameConvention: true }), []);
+  assert.deepEqual(lint('hdbprocedure', XSC_PROC, '/r/x.hdbprocedure', { targetPlatforms: ['hdi'] }), []);
+  assert.deepEqual(lint('hdbprocedure', XSC_PROC, '/r/x.hdbprocedure', { targetPlatforms: ['cloud'], fileNameConvention: true }), []);
   // a schema-qualified table under auto gets neither rule
   assert.deepEqual(lint('hdbtable', 'COLUMN TABLE "S"."app::T" (ID INT)', '/r/x.hdbtable', { fileNameConvention: true }), []);
 });
@@ -87,7 +87,7 @@ test('HANA-LINT-301: a DEFAULT SCHEMA clause marks a name without schema as XS C
   assert.deepEqual([d?.ruleId, d?.severity], ['HANA-LINT-301', 'warning']);
   assert.deepEqual(lint('hdbprocedure', withClause, '/r/IMPORT_ORDERS.hdbprocedure'), []);
   // XS Classic markers keep HANA-LINT-302 away, also on HDI targets
-  assert.deepEqual(lint('hdbprocedure', withClause, '/r/x.hdbprocedure', { targetPlatform: 'hdi', fileNameConvention: true }), []);
+  assert.deepEqual(lint('hdbprocedure', withClause, '/r/x.hdbprocedure', { targetPlatforms: ['hdi'], fileNameConvention: true }), []);
 
   // A parameter DEFAULT is not the clause, and the scan stops at AS
   const paramDefault = 'PROCEDURE "app::P" (IN iv_schema NVARCHAR(10) DEFAULT \'SCHEMA\', IN n INT DEFAULT 1) AS BEGIN END;';
@@ -132,7 +132,7 @@ test('HANA-LINT-302: off by default; with fileNameConvention, compares HDI names
   );
   assert.equal(d.fixes[1].title, "Rename file to 'ORDER_ITEMS.hdbtable'");
   assert.deepEqual(lint('hdbtable', table, '/db/order_items.hdbtable', on), []);
-  assert.deepEqual(lint('hdbtable', table, '/db/orders_import.hdbtable', { ...on, targetPlatform: 'xsc' }), []);
+  assert.deepEqual(lint('hdbtable', table, '/db/orders_import.hdbtable', { ...on, targetPlatforms: ['xsc'] }), []);
   for (const [lang, text] of [
     ['hdbprocedure', 'PROCEDURE "app::LOAD" AS BEGIN END;'],
     ['hdbfunction', 'FUNCTION "app::LOAD" () RETURNS INT AS BEGIN RETURN 1; END;'],

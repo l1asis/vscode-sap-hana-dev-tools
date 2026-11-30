@@ -213,7 +213,7 @@ test('ts7 mode: no Node.js for the mapper falls back to our providers (§6.1)', 
 
 test('ts7 contribution: mapper process, declarations, exec per host', () => {
   const ext = path.join('/x', 'ext');
-  const config = { enabled: true, targetPlatform: 'auto', dialect: 'auto' as const };
+  const config = { enabled: true, targetPlatforms: ['xsc', 'hdi', 'cloud'], dialect: 'auto' as const };
   const asNode = contentMapperContribution({ extensionPath: ext, config, command: '/vscode/Code' });
   const pkg = path.join(ext, 'node_modules', 'sap-hana-xsjs-ts-plugin');
   assert.deepEqual(asNode, {
