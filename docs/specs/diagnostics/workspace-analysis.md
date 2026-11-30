@@ -3,7 +3,7 @@
 > **Status:** Authoritative Specification (Phase 3)
 > **Applies to:** every analyzer language of `src/analyzer/dispatch.ts` (`ANALYZER_LANGUAGES`)
 > **Platforms:** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
-> **Code:** `src/analyzer/workspace-files.ts` (language mapping, exclusion globs, file discovery), `src/analyzer/workspace-summary.ts` (positions, summary text), `src/analyzer/workspace-node-fs.ts` (Node.js directory reader), `src/analyzer/vscode-provider.ts` (commands, workspace results)
+> **Code:** `src/analyzer/workspace-files.ts` (language mapping, exclusion globs, file discovery), `src/analyzer/workspace-summary.ts` (positions, summary text), `src/analyzer/workspace-node-fs.ts` (Node.js directory reader), `src/analyzer/vscode-workspace.ts` (commands, workspace results, watcher, summary channel), `src/analyzer/vscode-provider.ts` (shared options and diagnostic collection)
 
 The analyzer normally runs on open documents only (`rule-suppression.md` §1). Workspace analysis runs the same `analyzeDocument` over the files of the open folders and keeps the results in the Problems panel. The pure modules import no `vscode` API, so a command-line analyzer can reuse them.
 
@@ -13,10 +13,11 @@ The analyzer normally runs on open documents only (`rule-suppression.md` §1). W
 
 | Command | Title | Argument | Effect |
 | :--- | :--- | :--- | :--- |
-| `hanasql.analyzeWorkspace` | `SAP HANA: Analyze Workspace` | optional folder `Uri` | Discovers the files (§2), analyzes them (§3), replaces the previous workspace results (§4), writes the summary (§6). |
+| `hanasql.analyzeWorkspace` | `SAP HANA: Analyze Workspace` | — | Discovers the files of every workspace folder (§2), analyzes them (§3), replaces the previous workspace results (§4), writes the summary (§6). |
+| `hanasql.analyzeFolder` | `SAP HANA: Analyze Folder` | folder `Uri` | The same for one folder. Explorer context menu of a folder (`explorerResourceIsFolder`) only; hidden from the Command Palette. Without a `Uri` it runs `hanasql.analyzeWorkspace`. |
 | `hanasql.clearWorkspaceDiagnostics` | `SAP HANA: Clear Workspace Diagnostics` | — | Cancels a running analysis and drops every workspace result (§4). |
 
-- **Roots:** without an argument, every workspace folder, in the order of the folder list. With a folder `Uri` (Explorer context menu on a folder, `explorerResourceIsFolder`), only that folder; it must lie inside a workspace folder, whose root the exclusion globs (§2.3) stay relative to. A folder outside every workspace folder gives the message `Analyze Workspace works on folders of the open workspace.`
+- **Roots:** Analyze Workspace walks every workspace folder, in the order of the folder list. Analyze Folder walks only its folder, which must lie inside a workspace folder; paths and exclusion globs (§2.3) stay relative to that workspace folder, and the chosen folder itself is read even when an exclusion matches it. A folder outside every workspace folder gives the message `Analyze Workspace works on folders of the open workspace.`
 - **No folder open:** the message `Open a folder to analyze its SAP HANA files.` and nothing else.
 - **`hanasql.analyze.enable` is `false`:** the message `SAP HANA analysis is turned off (hanasql.analyze.enable).` and nothing else.
 - **Running again** while an analysis runs cancels the running one as its Cancel button does (§4), and the new run starts from discovery.
@@ -39,7 +40,7 @@ The analyzer normally runs on open documents only (`rule-suppression.md` §1). W
 
 `createLanguageIndex(contributions, { analyzerLanguages, associations })` maps a relative path to a language ID, the way VS Code assigns a language when the file opens:
 
-1. **`files.associations`** (user associations win over contributions). Keys that contain `/` are matched against the relative path, then keys without `/` against the base name. In each group the longest matching key wins. The glob syntax is that of §2.3.
+1. **`files.associations`** (user associations win over contributions). Keys that contain `/` are matched against the relative path, then keys without `/` against the base name, both ignoring case. In each group the longest matching key wins. The glob syntax is that of §2.3.
 2. **Contributed `filenames`**: the base name equals the entry, ignoring case (`.xsaccess`, `.hdiconfig`).
 3. **Contributed `extensions`**: the base name ends with the entry, ignoring case. The longest matching entry wins (`.hdbsynonymconfig` before `.hdbsynonym`); between equal lengths, the language contributed first.
 
@@ -137,35 +138,41 @@ The output channel `SAP HANA Analysis` is cleared and filled at the end of each 
 SAP HANA workspace analysis, 2026-11-30 14:05:12
 Roots: hana-app
 Target platforms: xsc, hdi
-Files: 412 analyzed, 97 with problems, 2 skipped
-Problems: 318 (12 errors, 140 warnings, 160 information, 6 hints)
+Files: 7 analyzed, 6 with problems, 2 skipped
+Problems: 13 (2 errors, 6 warnings, 5 information, 0 hints)
 
 By rule:
-  Rule            Severity     Count  Files
-  HANA-MIG-013    information    88     88
-  HANA-MIG-001    information    41     41
-  HANA-SEC-001    warning        23      9
-  HANA-SYN-001    error          12      4
+  Rule           Severity     Count  Files
+  HANA-SEC-001   warning          5      2
+  HANA-MIG-001   information      2      2
+  HANA-PERF-004  information      2      2
+  HANA-SYN-001   error            2      1
+  HANA-MIG-002   information      1      1
+  HANA-SEC-024   warning          1      1
 
 By file:
   Errors  Warnings  Info  Hints  File
-       3         5     1      0  hana-app/src/procedures/LOAD_ORDERS.hdbprocedure
-       0         1     0      0  hana-app/.xsaccess
+       2         3     1      0  hana-app/src/procedures/LOAD_ORDERS.hdbprocedure
+       0         2     1      0  hana-app/src/procedures/SYNC_STOCK.hdbprocedure
+       0         1     0      0  hana-app/src/.xsaccess
+       0         0     1      0  hana-app/src/tables/ITEMS.hdbtable
+       0         0     1      0  hana-app/src/tables/ORDERS.hdbtable
+       0         0     1      0  hana-app/src/views/ORDERS.hdbview
 
 Skipped:
   hana-app/data/export.sql (larger than 5 MiB)
-  hana-app/data/image.hdbtextdict (binary)
+  hana-app/data/dictionary.hdbtextdict (binary)
 ```
 
 | Part | Rule |
 | :--- | :--- |
 | Header | Local date and time of the end of the run, `YYYY-MM-DD HH:MM:SS`. |
-| `Roots` | Workspace folder names, or the folder argument relative to its workspace folder, comma separated. |
+| `Roots` | Workspace folder names, comma separated; for Analyze Folder the workspace folder name, `/` and the folder's relative path. |
 | `Target platforms` | The resolved set (`sql-intellisense.md` §11). |
 | `Files` | Analyzed files (open files included), files with at least one diagnostic, skipped files. |
 | `Problems` | Total and per severity, severities with a count of 0 included. |
 | Status line | After `Problems`, one of `Cancelled after <i> of <n> files.` or `Stopped at the file limit of <n> (hanasql.analyze.workspace.maxFiles).`, when it applies. |
-| `By rule` | One row per rule ID and reported severity (a rule that `hanasql.analyze.rules` or the rule itself reports at two severities has two rows). Sorted by count descending, then rule ID. `Files` counts distinct files. |
+| `By rule` | One row per rule ID and reported severity (a rule that `hanasql.analyze.rules` or the rule itself reports at two severities has two rows). Sorted by count descending, then rule ID, then severity. `Files` counts distinct files. |
 | `By file` | One row per file with at least one diagnostic. Sorted by errors, warnings, information, hints (all descending), then path. The path is the root name, `/`, and the relative path. |
 | `Skipped` | One row per skipped file with its reason: `larger than 5 MiB`, `binary`, `unreadable`, `analyzer error`. Omitted when empty. |
 | Empty sections | `By rule` and `By file` print one row `(none)`, indented by two spaces, when there are no diagnostics. |
@@ -192,7 +199,8 @@ A change of either setting does not touch existing workspace results (§4); it a
 | `workspace-files.ts` | none (pure) | `createLanguageIndex`, `compileGlob`, `createExcludeMatcher`, `DEFAULT_WORKSPACE_EXCLUDE`, `discoverFiles` (takes a `DirectoryReader`), `WORKSPACE_MAX_FILE_BYTES`, `decodeFileText` (returns the text or a skip reason) |
 | `workspace-summary.ts` | none (pure) | `createPositionMapper` (offset -> line and character, `\r\n`, `\r` and `\n` as line breaks, as VS Code counts them), `formatWorkspaceSummary` |
 | `workspace-node-fs.ts` | `node:fs` | `nodeDirectoryReader(root)`: a `DirectoryReader` over a local folder |
-| `vscode-provider.ts` | `vscode` | The commands, progress, watcher and collection handling of §1, §4, §5; a `DirectoryReader` over `vscode.workspace.fs`, so remote and virtual folders work |
+| `vscode-workspace.ts` | `vscode` | The commands, progress, watcher, collection handling and summary channel of §1, §4, §5, §6; a `DirectoryReader` over `vscode.workspace.fs`, so remote and virtual folders work |
+| `vscode-provider.ts` | `vscode` | `analyzerOptionsFor` (§3), shared by open documents and workspace analysis; the `hanasql` diagnostic collection |
 
 ---
 

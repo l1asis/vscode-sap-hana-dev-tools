@@ -2103,8 +2103,35 @@
       {
         "command": "hanasql.installXsjsTypes",
         "title": "SAP HANA XSJS: Configure jsconfig.json for Project-Wide XSJS Features"
+      },
+      {
+        "command": "hanasql.analyzeWorkspace",
+        "title": "SAP HANA: Analyze Workspace"
+      },
+      {
+        "command": "hanasql.analyzeFolder",
+        "title": "SAP HANA: Analyze Folder"
+      },
+      {
+        "command": "hanasql.clearWorkspaceDiagnostics",
+        "title": "SAP HANA: Clear Workspace Diagnostics"
       }
     ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "hanasql.analyzeFolder",
+          "when": "false"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "hanasql.analyzeFolder",
+          "when": "explorerResourceIsFolder",
+          "group": "7_modification@90"
+        }
+      ]
+    },
     "configurationDefaults": {
       "[hanasql]": {
         "editor.defaultFormatter": "l1asis.sap-hana-dev-tools"
@@ -2718,6 +2745,43 @@
           ],
           "default": "sql",
           "markdownDescription": "Report SQLScript variables read without the `:` prefix (`HANA-LINT-008`), with an `Add ':' prefix` QuickFix. A `:` marks a read and a bare name a write; inside a SQL statement a bare name is read as a column when one has that name."
+        },
+        "hanasql.analyze.workspace.exclude": {
+          "type": "object",
+          "scope": "resource",
+          "default": {
+            "**/node_modules": true,
+            "**/.git": true,
+            "**/gen": true,
+            "**/mta_archives": true
+          },
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "when": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "when"
+                ]
+              }
+            ]
+          },
+          "markdownDescription": "Folders and files that **SAP HANA: Analyze Workspace** skips, as glob patterns relative to the workspace folder. They add to `#files.exclude#` and `#search.exclude#`. Set a pattern to `false` to analyze it after all, such as `\"**/gen\": false` for build output."
+        },
+        "hanasql.analyze.workspace.maxFiles": {
+          "type": "integer",
+          "scope": "window",
+          "default": 5000,
+          "minimum": 1,
+          "maximum": 100000,
+          "markdownDescription": "The most files one run of **SAP HANA: Analyze Workspace** analyzes. The run stops with a warning when a workspace holds more."
         },
         "hanasql.xsjs.enableIntelliSense": {
           "type": "boolean",

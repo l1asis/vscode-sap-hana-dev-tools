@@ -17,6 +17,8 @@ import {
 } from './types';
 import { currentTargetPlatforms, onDidChangeTargetPlatforms } from './platform-tracker';
 import { resolveOptions } from '../formatter/options';
+import { registerWorkspaceAnalysis } from './vscode-workspace';
+import type { LanguageContribution } from './workspace-files';
 
 const DIAGNOSTIC_SOURCE = 'SAP HANA';
 
@@ -38,10 +40,10 @@ function readAnalyzerOptions(): { enabled: boolean; options: AnalyzerOptions } {
         cfg.variableColon === 'off' || cfg.variableColon === 'all' || cfg.variableColon === 'sql'
           ? cfg.variableColon
           : DEFAULT_ANALYZER_OPTIONS.variableColon,
-      xsjsDialect: DEFAULT_ANALYZER_OPTIONS.xsjsDialect, // per document in refreshDocument
-      xsjsLexicalSyntax: DEFAULT_ANALYZER_OPTIONS.xsjsLexicalSyntax, // per document in refreshDocument
+      xsjsDialect: DEFAULT_ANALYZER_OPTIONS.xsjsDialect, // per file in analyzerOptionsFor
+      xsjsLexicalSyntax: DEFAULT_ANALYZER_OPTIONS.xsjsLexicalSyntax, // per file in analyzerOptionsFor
       styleConsistency: readStyleMode(cfg.styleConsistency),
-      stylePreferences: DEFAULT_ANALYZER_OPTIONS.stylePreferences, // per document in refreshDocument
+      stylePreferences: DEFAULT_ANALYZER_OPTIONS.stylePreferences, // per file in analyzerOptionsFor
       rules: resolveRuleSettings(cfg.rules),
     },
   };
@@ -51,9 +53,9 @@ function readStyleMode(value: unknown): StyleConsistencyMode {
   return value === 'inconsistent' || value === 'formatter' ? value : 'off';
 }
 
-/** The `hanasql.format.*` settings of one document, as the formatter resolves them (style-rules.md §2). */
-function readStylePreferences(doc: vscode.TextDocument): StylePreferences {
-  const cfg = vscode.workspace.getConfiguration('hanasql.format', doc);
+/** The `hanasql.format.*` settings of one file, as the formatter resolves them (style-rules.md §2). */
+function readStylePreferences(scope: vscode.Uri): StylePreferences {
+  const cfg = vscode.workspace.getConfiguration('hanasql.format', scope);
   const o = resolveOptions({
     notEqualOperator: cfg.get('notEqualOperator'),
     keywordCase: cfg.get('keywordCase'),
@@ -113,14 +115,66 @@ function mapTags(tags?: readonly DiagnosticTagKind[]): vscode.DiagnosticTag[] | 
 }
 
 /**
+ * The options of the file at `uri` in `languageId`, the same for an open document and for workspace analysis
+ * (workspace-analysis.md §3); `undefined` while `hanasql.analyze.enable` is `false`.
+ */
+function analyzerOptionsFor(uri: vscode.Uri, languageId: string): AnalyzerOptions | undefined {
+  const { enabled, options } = readAnalyzerOptions();
+  if (!enabled) return undefined;
+  const xsjsDialect =
+    languageId === 'xsjs' || languageId === 'xsjslib'
+      ? resolveDialect(
+          uri.scheme === 'file' ? uri.fsPath : '',
+          readDialectSetting(vscode.workspace.getConfiguration('hanasql').get('xsjs.dialect'))
+        )
+      : options.xsjsDialect;
+  return {
+    ...options,
+    xsjsDialect,
+    xsjsLexicalSyntax: currentXsjsMode() === 'fallback',
+    stylePreferences: options.styleConsistency === 'formatter' ? readStylePreferences(uri) : options.stylePreferences,
+  };
+}
+
+function toVsDiagnostics(
+  diagnostics: readonly AnalyzerDiagnostic[],
+  positionAt: (offset: number) => vscode.Position
+): vscode.Diagnostic[] {
+  return diagnostics.map((d) => {
+    const range = new vscode.Range(positionAt(d.start), positionAt(d.end));
+    const diag = new vscode.Diagnostic(range, d.message, mapSeverity(d.severity));
+    diag.source = DIAGNOSTIC_SOURCE;
+    diag.code = d.sapCode ? `${d.ruleId} (${d.sapCode})` : d.ruleId;
+    const mappedTags = mapTags(d.tags);
+    if (mappedTags) diag.tags = mappedTags;
+    return diag;
+  });
+}
+
+/**
  * Registers the Phase 3 offline diagnostic engine, CodeAction QuickFix provider,
  * and interactive XSC <-> HDI migration commands.
  */
-export function registerAnalyzerFeatures(): vscode.Disposable[] {
+export function registerAnalyzerFeatures(languages: readonly LanguageContribution[]): vscode.Disposable[] {
   const languageSet = new Set(ANALYZER_LANGUAGES);
   const collection = vscode.languages.createDiagnosticCollection('hanasql');
   const resultsByUri = new Map<string, AnalyzerDiagnostic[]>();
   const pendingTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  // workspace results of unopened files share the collection (workspace-analysis.md §4)
+  const workspace = registerWorkspaceAnalysis(
+    {
+      collection,
+      isOpen: (uri) => {
+        const key = uri.toString();
+        return vscode.workspace.textDocuments.some((d) => d.uri.toString() === key);
+      },
+      optionsFor: analyzerOptionsFor,
+      openResult: (uri) => resultsByUri.get(uri.toString()),
+      toVsDiagnostics,
+    },
+    languages,
+    ANALYZER_LANGUAGES
+  );
 
   const refreshDocument = (doc: vscode.TextDocument): void => {
     const key = doc.uri.toString();
@@ -130,43 +184,21 @@ export function registerAnalyzerFeatures(): vscode.Disposable[] {
       return;
     }
 
-    const { enabled, options } = readAnalyzerOptions();
-    if (!enabled) {
+    const options = analyzerOptionsFor(doc.uri, doc.languageId);
+    if (!options) {
       collection.delete(doc.uri);
       resultsByUri.delete(key);
       return;
     }
 
-    const xsjsDialect =
-      doc.languageId === 'xsjs' || doc.languageId === 'xsjslib'
-        ? resolveDialect(
-            doc.uri.scheme === 'file' ? doc.uri.fsPath : '',
-            readDialectSetting(vscode.workspace.getConfiguration('hanasql').get('xsjs.dialect'))
-          )
-        : options.xsjsDialect;
     const analyzerDiagnostics = analyzeDocument({
       text: doc.getText(),
       languageId: doc.languageId,
       filePath: doc.uri.fsPath,
-      options: {
-        ...options,
-        xsjsDialect,
-        xsjsLexicalSyntax: currentXsjsMode() === 'fallback',
-        stylePreferences: options.styleConsistency === 'formatter' ? readStylePreferences(doc) : options.stylePreferences,
-      },
+      options,
     });
     resultsByUri.set(key, analyzerDiagnostics);
-
-    const vsDiagnostics = analyzerDiagnostics.map((d) => {
-      const range = new vscode.Range(doc.positionAt(d.start), doc.positionAt(d.end));
-      const diag = new vscode.Diagnostic(range, d.message, mapSeverity(d.severity));
-      diag.source = DIAGNOSTIC_SOURCE;
-      diag.code = d.sapCode ? `${d.ruleId} (${d.sapCode})` : d.ruleId;
-      const mappedTags = mapTags(d.tags);
-      if (mappedTags) diag.tags = mappedTags;
-      return diag;
-    });
-    collection.set(doc.uri, vsDiagnostics);
+    collection.set(doc.uri, toVsDiagnostics(analyzerDiagnostics, (offset) => doc.positionAt(offset)));
   };
 
   const scheduleRefresh = (doc: vscode.TextDocument): void => {
@@ -182,10 +214,12 @@ export function registerAnalyzerFeatures(): vscode.Disposable[] {
     );
   };
 
+  /** Open documents first, then the workspace results of closed files (workspace-analysis.md §4). */
   const refreshAllOpen = (): void => {
     for (const doc of vscode.workspace.textDocuments) {
       refreshDocument(doc);
     }
+    workspace.inputsChanged();
   };
 
   const codeActionProvider: vscode.CodeActionProvider = {
@@ -264,6 +298,7 @@ export function registerAnalyzerFeatures(): vscode.Disposable[] {
 
   return [
     collection,
+    ...workspace.disposables,
     vscode.languages.registerCodeActionsProvider(selector, codeActionProvider, {
       providedCodeActionKinds: [vscode.CodeActionKind.QuickFix, vscode.CodeActionKind.RefactorRewrite],
     }),
@@ -276,7 +311,8 @@ export function registerAnalyzerFeatures(): vscode.Disposable[] {
       if (timer) clearTimeout(timer);
       pendingTimers.delete(key);
       resultsByUri.delete(key);
-      collection.delete(doc.uri);
+      // a file with a workspace result is analyzed again from disk instead (workspace-analysis.md §4)
+      if (!workspace.handleClose(doc)) collection.delete(doc.uri);
     }),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration('hanasql.analyze') || e.affectsConfiguration('hanasql.xsjs.dialect')) {

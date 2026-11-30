@@ -1,6 +1,7 @@
 import { registerTargetPlatformTracker } from './analyzer/platform-tracker';
 import * as vscode from 'vscode';
 import { registerAnalyzerFeatures, runMigrationCommand } from './analyzer/vscode-provider';
+import type { LanguageContribution } from './analyzer/workspace-files';
 import {
   ARTIFACT_FORMATTER_LANGUAGES,
   SQL_LANGUAGES,
@@ -247,7 +248,9 @@ export function activate(context: vscode.ExtensionContext): void {
     registerXsjsTypeScriptPlugin(),
     registerXsjsContentMapper(context),
     ...registerSqlIntelliSense(),
-    ...registerAnalyzerFeatures(),
+    ...registerAnalyzerFeatures(
+      (context.extension.packageJSON as { contributes?: { languages?: LanguageContribution[] } }).contributes?.languages ?? []
+    ),
     vscode.commands.registerCommand('hanasql.openFormatterSettings', () =>
       vscode.commands.executeCommand('workbench.action.openSettings', '@ext:l1asis.sap-hana-dev-tools hanasql')
     ),
