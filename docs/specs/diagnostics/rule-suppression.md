@@ -1,7 +1,7 @@
 # Analyzer Rule Settings and Suppression (`rule-suppression.md`)
 
 > **Status:** Authoritative Specification (Phase 3)
-> **Applies to:** every `HANA-SYN-*`, `HANA-SEC-*`, `HANA-PERF-*`, `HANA-LINT-*` and `HANA-MIG-*` rule of `docs/specs/diagnostics/`
+> **Applies to:** every `HANA-SYN-*`, `HANA-SEC-*`, `HANA-PERF-*`, `HANA-LINT-*`, `HANA-MIG-*` and `HANA-STYLE-*` rule of `docs/specs/diagnostics/`
 > **Platforms:** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 > **Code:** `src/analyzer/suppression.ts` (directives, pragmas, QuickFix edits), `src/analyzer/dispatch.ts` (`analyzeDocument`), `src/analyzer/vscode-provider.ts` (code actions, settings command)
 
@@ -9,9 +9,10 @@
 
 `analyzeDocument` runs these steps on every document:
 
-1. The category switches `hanasql.analyze.security`, `performance`, `migration`, `calculationView` and `syntax` decide which rules run. A rule whose category is off is never reported, and §2 cannot turn it back on.
+1. The category switches `hanasql.analyze.security`, `performance`, `migration`, `calculationView` and `syntax`, and `hanasql.analyze.styleConsistency` for the `style` category (`style-rules.md` §2), decide which rules run. A rule whose category is off is never reported, and §2 cannot turn it back on.
 2. Suppression (§3, §4) drops the diagnostics it covers.
 3. `hanasql.analyze.rules` (§2) drops the rules set to `off` and changes the severity of the others it names.
+4. The style rules get their document-wide fix (`style-rules.md` §4).
 
 Each analyzer returns its diagnostics unfiltered. Embedded SQL is the one exception: the SQL of a Classic `.hdbview` / `.hdbsequence` `[XSC]` sits in a KV string, so its diagnostics are first filtered against the comments of the SQL text itself (§3.3 SQL family), and then mapped back to the document.
 
@@ -52,7 +53,7 @@ kind       ::= "disable-next-line" | "disable-file" | "disable" | "enable" ;
 rule_list  ::= rule_ref { ( "," | whitespace ) rule_ref } ;
 rule_ref   ::= rule_id | category | sap_id | "all" ;
 rule_id    ::= "HANA-" letter { letter } "-" digit { digit } ;
-category   ::= "security" | "performance" | "lint" | "migration" | "calculationview" | "syntax" ;
+category   ::= "security" | "performance" | "lint" | "migration" | "calculationview" | "syntax" | "style" ;
 sap_id     ::= "SAP." rule_name [ "." sap_category ] ;
 reason     ::= "--" { any_char } ;
 ```
