@@ -38,7 +38,7 @@
         "configuration": "./language-configuration.json",
         "icon": {
           "light": "./images/icons/sql.svg",
-          "dark": "./images/icons/sql.svg"
+          "dark": "./images/icons/dark/sql.svg"
         }
       },
       {
@@ -52,7 +52,7 @@
         "configuration": "./language-configuration.json",
         "icon": {
           "light": "./images/icons/hdbprocedure.svg",
-          "dark": "./images/icons/hdbprocedure.svg"
+          "dark": "./images/icons/dark/hdbprocedure.svg"
         }
       },
       {
@@ -66,7 +66,7 @@
         "configuration": "./language-configuration.json",
         "icon": {
           "light": "./images/icons/hdbfunction.svg",
-          "dark": "./images/icons/hdbfunction.svg"
+          "dark": "./images/icons/dark/hdbfunction.svg"
         }
       },
       {
@@ -80,7 +80,7 @@
         "configuration": "./language-configuration.json",
         "icon": {
           "light": "./images/icons/hdbtablefunction.svg",
-          "dark": "./images/icons/hdbtablefunction.svg"
+          "dark": "./images/icons/dark/hdbtablefunction.svg"
         }
       },
       {
@@ -94,7 +94,7 @@
         "configuration": "./language-configuration.json",
         "icon": {
           "light": "./images/icons/hdbfunction.svg",
-          "dark": "./images/icons/hdbfunction.svg"
+          "dark": "./images/icons/dark/hdbfunction.svg"
         }
       },
       {
@@ -108,7 +108,7 @@
         "configuration": "./language-configuration.json",
         "icon": {
           "light": "./images/icons/hdbtrigger.svg",
-          "dark": "./images/icons/hdbtrigger.svg"
+          "dark": "./images/icons/dark/hdbtrigger.svg"
         }
       },
       {
@@ -122,7 +122,7 @@
         "configuration": "./language-configuration.json",
         "icon": {
           "light": "./images/icons/hdbindex.svg",
-          "dark": "./images/icons/hdbindex.svg"
+          "dark": "./images/icons/dark/hdbindex.svg"
         }
       },
       {
@@ -136,7 +136,7 @@
         "configuration": "./language-configuration.json",
         "icon": {
           "light": "./images/icons/hdbfulltextindex.svg",
-          "dark": "./images/icons/hdbfulltextindex.svg"
+          "dark": "./images/icons/dark/hdbfulltextindex.svg"
         }
       },
       {
@@ -150,7 +150,7 @@
         "configuration": "./language-configuration.json",
         "icon": {
           "light": "./images/icons/hdbconstraint.svg",
-          "dark": "./images/icons/hdbconstraint.svg"
+          "dark": "./images/icons/dark/hdbconstraint.svg"
         }
       },
       {
@@ -164,7 +164,7 @@
         "configuration": "./language-configuration.json",
         "icon": {
           "light": "./images/icons/hdbvirtualtable.svg",
-          "dark": "./images/icons/hdbvirtualtable.svg"
+          "dark": "./images/icons/dark/hdbvirtualtable.svg"
         }
       },
       {
@@ -178,7 +178,7 @@
         "configuration": "./language-configuration.json",
         "icon": {
           "light": "./images/icons/hdbtabletype.svg",
-          "dark": "./images/icons/hdbtabletype.svg"
+          "dark": "./images/icons/dark/hdbtabletype.svg"
         }
       },
       {
@@ -192,7 +192,7 @@
         "configuration": "./language-configuration.json",
         "icon": {
           "light": "./images/icons/hdbprojectionview.svg",
-          "dark": "./images/icons/hdbprojectionview.svg"
+          "dark": "./images/icons/dark/hdbprojectionview.svg"
         }
       },
       {
@@ -206,7 +206,7 @@
         "configuration": "./language-configuration.json",
         "icon": {
           "light": "./images/icons/hdbstructuredprivilege.svg",
-          "dark": "./images/icons/hdbstructuredprivilege.svg"
+          "dark": "./images/icons/dark/hdbstructuredprivilege.svg"
         }
       },
       {
@@ -220,7 +220,7 @@
         "configuration": "./language-configuration.json",
         "icon": {
           "light": "./images/icons/hdbstructuredfilter.svg",
-          "dark": "./images/icons/hdbstructuredfilter.svg"
+          "dark": "./images/icons/dark/hdbstructuredfilter.svg"
         }
       },
       {
@@ -234,7 +234,7 @@
         "configuration": "./language-configuration.json",
         "icon": {
           "light": "./images/icons/hdbresultcache.svg",
-          "dark": "./images/icons/hdbresultcache.svg"
+          "dark": "./images/icons/dark/hdbresultcache.svg"
         }
       },
       {
@@ -248,7 +248,7 @@
         "configuration": "./language-configuration.json",
         "icon": {
           "light": "./images/icons/hdbstatistics.svg",
-          "dark": "./images/icons/hdbstatistics.svg"
+          "dark": "./images/icons/dark/hdbstatistics.svg"
         }
       },
       {
@@ -262,7 +262,7 @@
         "configuration": "./language-configuration.json",
         "icon": {
           "light": "./images/icons/hdbsystemversioning.svg",
-          "dark": "./images/icons/hdbsystemversioning.svg"
+          "dark": "./images/icons/dark/hdbsystemversioning.svg"
         }
       },
       {
@@ -276,7 +276,7 @@
         "configuration": "./language-configuration.json",
         "icon": {
           "light": "./images/icons/hdbschedulerjob.svg",
-          "dark": "./images/icons/hdbschedulerjob.svg"
+          "dark": "./images/icons/dark/hdbschedulerjob.svg"
         }
       },
       {
@@ -290,7 +290,7 @@
         "configuration": "./language-configuration.json",
         "icon": {
           "light": "./images/icons/hdbremotetablereplica.svg",
-          "dark": "./images/icons/hdbremotetablereplica.svg"
+          "dark": "./images/icons/dark/hdbremotetablereplica.svg"
         }
       },
       {
@@ -304,7 +304,7 @@
         "configuration": "./language-configuration.json",
         "icon": {
           "light": "./images/icons/hdbcollection.svg",
-          "dark": "./images/icons/hdbcollection.svg"
+          "dark": "./images/icons/dark/hdbcollection.svg"
         }
       },
       {
@@ -318,7 +318,7 @@
         "configuration": "./language-configuration.json",
         "icon": {
           "light": "./images/icons/hdbcollectionindex.svg",
-          "dark": "./images/icons/hdbcollectionindex.svg"
+          "dark": "./images/icons/dark/hdbcollectionindex.svg"
         }
       },
       {
@@ -332,7 +332,7 @@
         "configuration": "./language-configuration.json",
         "icon": {
           "light": "./images/icons/hdbcollectionadjindex.svg",
-          "dark": "./images/icons/hdbcollectionadjindex.svg"
+          "dark": "./images/icons/dark/hdbcollectionadjindex.svg"
         }
       },
       {
@@ -346,7 +346,7 @@
         "configuration": "./language-configuration.json",
         "icon": {
           "light": "./images/icons/hdblibrary.svg",
-          "dark": "./images/icons/hdblibrary.svg"
+          "dark": "./images/icons/dark/hdblibrary.svg"
         }
       },
       {
@@ -360,7 +360,7 @@
         "configuration": "./language-configuration.json",
         "icon": {
           "light": "./images/icons/hdbdropcreatetable.svg",
-          "dark": "./images/icons/hdbdropcreatetable.svg"
+          "dark": "./images/icons/dark/hdbdropcreatetable.svg"
         }
       },
       {
@@ -374,7 +374,7 @@
         "configuration": "./language-configuration.json",
         "icon": {
           "light": "./images/icons/hdbapplicationtime.svg",
-          "dark": "./images/icons/hdbapplicationtime.svg"
+          "dark": "./images/icons/dark/hdbapplicationtime.svg"
         }
       },
       {
@@ -388,7 +388,7 @@
         "configuration": "./language-configuration.json",
         "icon": {
           "light": "./images/icons/hdbgraphworkspace.svg",
-          "dark": "./images/icons/hdbgraphworkspace.svg"
+          "dark": "./images/icons/dark/hdbgraphworkspace.svg"
         }
       },
       {
@@ -402,7 +402,7 @@
         "configuration": "./language-configuration.json",
         "icon": {
           "light": "./images/icons/hdbvirtualprocedure.svg",
-          "dark": "./images/icons/hdbvirtualprocedure.svg"
+          "dark": "./images/icons/dark/hdbvirtualprocedure.svg"
         }
       },
       {
@@ -416,7 +416,7 @@
         "configuration": "./language-configuration.json",
         "icon": {
           "light": "./images/icons/hdbvirtualfunction.svg",
-          "dark": "./images/icons/hdbvirtualfunction.svg"
+          "dark": "./images/icons/dark/hdbvirtualfunction.svg"
         }
       },
       {
@@ -430,7 +430,7 @@
         "configuration": "./language-configuration-xs.json",
         "icon": {
           "light": "./images/icons/hdbtable.svg",
-          "dark": "./images/icons/hdbtable.svg"
+          "dark": "./images/icons/dark/hdbtable.svg"
         }
       },
       {
@@ -444,7 +444,7 @@
         "configuration": "./language-configuration-xs.json",
         "icon": {
           "light": "./images/icons/hdbstructure.svg",
-          "dark": "./images/icons/hdbstructure.svg"
+          "dark": "./images/icons/dark/hdbstructure.svg"
         }
       },
       {
@@ -458,7 +458,7 @@
         "configuration": "./language-configuration-xs.json",
         "icon": {
           "light": "./images/icons/hdbview.svg",
-          "dark": "./images/icons/hdbview.svg"
+          "dark": "./images/icons/dark/hdbview.svg"
         }
       },
       {
@@ -472,7 +472,7 @@
         "configuration": "./language-configuration-xs.json",
         "icon": {
           "light": "./images/icons/hdbsequence.svg",
-          "dark": "./images/icons/hdbsequence.svg"
+          "dark": "./images/icons/dark/hdbsequence.svg"
         }
       },
       {
@@ -486,7 +486,7 @@
         "configuration": "./language-configuration-xs.json",
         "icon": {
           "light": "./images/icons/hdbschema.svg",
-          "dark": "./images/icons/hdbschema.svg"
+          "dark": "./images/icons/dark/hdbschema.svg"
         }
       },
       {
@@ -500,7 +500,7 @@
         "configuration": "./language-configuration-xs.json",
         "icon": {
           "light": "./images/icons/hdbti.svg",
-          "dark": "./images/icons/hdbti.svg"
+          "dark": "./images/icons/dark/hdbti.svg"
         }
       },
       {
@@ -515,7 +515,7 @@
         "configuration": "./language-configuration-xs.json",
         "icon": {
           "light": "./images/icons/hdbdd.svg",
-          "dark": "./images/icons/hdbdd.svg"
+          "dark": "./images/icons/dark/hdbdd.svg"
         }
       },
       {
@@ -529,7 +529,7 @@
         "configuration": "./language-configuration-xs.json",
         "icon": {
           "light": "./images/icons/hdbrole.svg",
-          "dark": "./images/icons/hdbrole.svg"
+          "dark": "./images/icons/dark/hdbrole.svg"
         }
       },
       {
@@ -543,7 +543,7 @@
         "configuration": "./language-configuration-xsjson.json",
         "icon": {
           "light": "./images/icons/hdbsynonym.svg",
-          "dark": "./images/icons/hdbsynonym.svg"
+          "dark": "./images/icons/dark/hdbsynonym.svg"
         }
       },
       {
@@ -558,7 +558,7 @@
         "configuration": "./language-configuration-xs.json",
         "icon": {
           "light": "./images/icons/xsodata.svg",
-          "dark": "./images/icons/xsodata.svg"
+          "dark": "./images/icons/dark/xsodata.svg"
         }
       },
       {
@@ -572,7 +572,7 @@
         "configuration": "./language-configuration-xs.json",
         "icon": {
           "light": "./images/icons/xshttpdest.svg",
-          "dark": "./images/icons/xshttpdest.svg"
+          "dark": "./images/icons/dark/xshttpdest.svg"
         }
       },
       {
@@ -589,7 +589,7 @@
         ],
         "icon": {
           "light": "./images/icons/xsaccess.svg",
-          "dark": "./images/icons/xsaccess.svg"
+          "dark": "./images/icons/dark/xsaccess.svg"
         }
       },
       {
@@ -606,7 +606,7 @@
         ],
         "icon": {
           "light": "./images/icons/xsapp.svg",
-          "dark": "./images/icons/xsapp.svg"
+          "dark": "./images/icons/dark/xsapp.svg"
         }
       },
       {
@@ -620,7 +620,7 @@
         "configuration": "./language-configuration-xsjson.json",
         "icon": {
           "light": "./images/icons/xsjob.svg",
-          "dark": "./images/icons/xsjob.svg"
+          "dark": "./images/icons/dark/xsjob.svg"
         }
       },
       {
@@ -634,7 +634,7 @@
         "configuration": "./language-configuration-xsjson.json",
         "icon": {
           "light": "./images/icons/xssqlcc.svg",
-          "dark": "./images/icons/xssqlcc.svg"
+          "dark": "./images/icons/dark/xssqlcc.svg"
         }
       },
       {
@@ -651,7 +651,7 @@
         ],
         "icon": {
           "light": "./images/icons/xsprivileges.svg",
-          "dark": "./images/icons/xsprivileges.svg"
+          "dark": "./images/icons/dark/xsprivileges.svg"
         }
       },
       {
@@ -665,7 +665,7 @@
         "configuration": "./language-configuration-xsjson.json",
         "icon": {
           "light": "./images/icons/xssecurestore.svg",
-          "dark": "./images/icons/xssecurestore.svg"
+          "dark": "./images/icons/dark/xssecurestore.svg"
         }
       },
       {
@@ -679,7 +679,7 @@
         "configuration": "./language-configuration-xml.json",
         "icon": {
           "light": "./images/icons/analyticprivilege.svg",
-          "dark": "./images/icons/analyticprivilege.svg"
+          "dark": "./images/icons/dark/analyticprivilege.svg"
         }
       },
       {
@@ -693,7 +693,7 @@
         "configuration": "./language-configuration-xml.json",
         "icon": {
           "light": "./images/icons/analyticview.svg",
-          "dark": "./images/icons/analyticview.svg"
+          "dark": "./images/icons/dark/analyticview.svg"
         }
       },
       {
@@ -707,7 +707,7 @@
         "configuration": "./language-configuration-xml.json",
         "icon": {
           "light": "./images/icons/attributeview.svg",
-          "dark": "./images/icons/attributeview.svg"
+          "dark": "./images/icons/dark/attributeview.svg"
         }
       },
       {
@@ -721,7 +721,7 @@
         "configuration": "./language-configuration-xml.json",
         "icon": {
           "light": "./images/icons/calculationview.svg",
-          "dark": "./images/icons/calculationview.svg"
+          "dark": "./images/icons/dark/calculationview.svg"
         }
       },
       {
@@ -735,7 +735,7 @@
         "configuration": "./language-configuration-xml.json",
         "icon": {
           "light": "./images/icons/hdbanalyticprivilege.svg",
-          "dark": "./images/icons/hdbanalyticprivilege.svg"
+          "dark": "./images/icons/dark/hdbanalyticprivilege.svg"
         }
       },
       {
@@ -749,7 +749,7 @@
         "configuration": "./language-configuration-xml.json",
         "icon": {
           "light": "./images/icons/hdbcalculationview.svg",
-          "dark": "./images/icons/hdbcalculationview.svg"
+          "dark": "./images/icons/dark/hdbcalculationview.svg"
         }
       },
       {
@@ -763,7 +763,7 @@
         "configuration": "./language-configuration-xml.json",
         "icon": {
           "light": "./images/icons/hdbflowgraph.svg",
-          "dark": "./images/icons/hdbflowgraph.svg"
+          "dark": "./images/icons/dark/hdbflowgraph.svg"
         }
       },
       {
@@ -777,7 +777,7 @@
         "configuration": "./language-configuration-xml.json",
         "icon": {
           "light": "./images/icons/hdbreptask.svg",
-          "dark": "./images/icons/hdbreptask.svg"
+          "dark": "./images/icons/dark/hdbreptask.svg"
         }
       },
       {
@@ -792,7 +792,7 @@
         "configuration": "./language-configuration-xml.json",
         "icon": {
           "light": "./images/icons/hdbsearchruleset.svg",
-          "dark": "./images/icons/hdbsearchruleset.svg"
+          "dark": "./images/icons/dark/hdbsearchruleset.svg"
         }
       },
       {
@@ -806,7 +806,7 @@
         "configuration": "./language-configuration-xml.json",
         "icon": {
           "light": "./images/icons/hdbtextconfig.svg",
-          "dark": "./images/icons/hdbtextconfig.svg"
+          "dark": "./images/icons/dark/hdbtextconfig.svg"
         }
       },
       {
@@ -820,7 +820,7 @@
         "configuration": "./language-configuration-xml.json",
         "icon": {
           "light": "./images/icons/hdbtextdict.svg",
-          "dark": "./images/icons/hdbtextdict.svg"
+          "dark": "./images/icons/dark/hdbtextdict.svg"
         }
       },
       {
@@ -835,7 +835,7 @@
         "configuration": "./language-configuration-xml.json",
         "icon": {
           "light": "./images/icons/hdbtextminingconfig.svg",
-          "dark": "./images/icons/hdbtextminingconfig.svg"
+          "dark": "./images/icons/dark/hdbtextminingconfig.svg"
         }
       },
       {
@@ -849,7 +849,7 @@
         "configuration": "./language-configuration.json",
         "icon": {
           "light": "./images/icons/hdbmigrationtable.svg",
-          "dark": "./images/icons/hdbmigrationtable.svg"
+          "dark": "./images/icons/dark/hdbmigrationtable.svg"
         }
       },
       {
@@ -864,7 +864,7 @@
         "configuration": "./language-configuration-xs.json",
         "icon": {
           "light": "./images/icons/hdbcds.svg",
-          "dark": "./images/icons/hdbcds.svg"
+          "dark": "./images/icons/dark/hdbcds.svg"
         }
       },
       {
@@ -879,7 +879,7 @@
         "configuration": "./language-configuration-xs.json",
         "icon": {
           "light": "./images/icons/xsjs.svg",
-          "dark": "./images/icons/xsjs.svg"
+          "dark": "./images/icons/dark/xsjs.svg"
         }
       },
       {
@@ -894,7 +894,7 @@
         "configuration": "./language-configuration-xs.json",
         "icon": {
           "light": "./images/icons/xsjslib.svg",
-          "dark": "./images/icons/xsjslib.svg"
+          "dark": "./images/icons/dark/xsjslib.svg"
         }
       },
       {
@@ -909,7 +909,7 @@
         "configuration": "./language-configuration-xsjson.json",
         "icon": {
           "light": "./images/icons/hdbgrants.svg",
-          "dark": "./images/icons/hdbgrants.svg"
+          "dark": "./images/icons/dark/hdbgrants.svg"
         }
       },
       {
@@ -923,7 +923,7 @@
         "configuration": "./language-configuration-xsjson.json",
         "icon": {
           "light": "./images/icons/hdbrevokes.svg",
-          "dark": "./images/icons/hdbrevokes.svg"
+          "dark": "./images/icons/dark/hdbrevokes.svg"
         }
       },
       {
@@ -937,7 +937,7 @@
         "configuration": "./language-configuration-xsjson.json",
         "icon": {
           "light": "./images/icons/hdbroleconfig.svg",
-          "dark": "./images/icons/hdbroleconfig.svg"
+          "dark": "./images/icons/dark/hdbroleconfig.svg"
         }
       },
       {
@@ -952,7 +952,7 @@
         "configuration": "./language-configuration-xsjson.json",
         "icon": {
           "light": "./images/icons/hdbsynonymconfig.svg",
-          "dark": "./images/icons/hdbsynonymconfig.svg"
+          "dark": "./images/icons/dark/hdbsynonymconfig.svg"
         }
       },
       {
@@ -966,7 +966,7 @@
         "configuration": "./language-configuration-xsjson.json",
         "icon": {
           "light": "./images/icons/hdbpublicsynonym.svg",
-          "dark": "./images/icons/hdbpublicsynonym.svg"
+          "dark": "./images/icons/dark/hdbpublicsynonym.svg"
         }
       },
       {
@@ -980,7 +980,7 @@
         "configuration": "./language-configuration-xsjson.json",
         "icon": {
           "light": "./images/icons/hdbvirtualtableconfig.svg",
-          "dark": "./images/icons/hdbvirtualtableconfig.svg"
+          "dark": "./images/icons/dark/hdbvirtualtableconfig.svg"
         }
       },
       {
@@ -994,7 +994,7 @@
         "configuration": "./language-configuration-xsjson.json",
         "icon": {
           "light": "./images/icons/hdblogicalschemaconfig.svg",
-          "dark": "./images/icons/hdblogicalschemaconfig.svg"
+          "dark": "./images/icons/dark/hdblogicalschemaconfig.svg"
         }
       },
       {
@@ -1008,7 +1008,7 @@
         "configuration": "./language-configuration-xsjson.json",
         "icon": {
           "light": "./images/icons/hdbprojectionviewconfig.svg",
-          "dark": "./images/icons/hdbprojectionviewconfig.svg"
+          "dark": "./images/icons/dark/hdbprojectionviewconfig.svg"
         }
       },
       {
@@ -1022,7 +1022,7 @@
         "configuration": "./language-configuration-xsjson.json",
         "icon": {
           "light": "./images/icons/hdbtabledata.svg",
-          "dark": "./images/icons/hdbtabledata.svg"
+          "dark": "./images/icons/dark/hdbtabledata.svg"
         }
       },
       {
@@ -1036,7 +1036,7 @@
         "configuration": "./language-configuration-xsjson.json",
         "icon": {
           "light": "./images/icons/hdbeshconfig.svg",
-          "dark": "./images/icons/hdbeshconfig.svg"
+          "dark": "./images/icons/dark/hdbeshconfig.svg"
         }
       },
       {
@@ -1053,7 +1053,7 @@
         ],
         "icon": {
           "light": "./images/icons/hdiconfig.svg",
-          "dark": "./images/icons/hdiconfig.svg"
+          "dark": "./images/icons/dark/hdiconfig.svg"
         }
       },
       {
@@ -1070,7 +1070,7 @@
         ],
         "icon": {
           "light": "./images/icons/hdinamespace.svg",
-          "dark": "./images/icons/hdinamespace.svg"
+          "dark": "./images/icons/dark/hdinamespace.svg"
         }
       },
       {
@@ -1084,7 +1084,7 @@
         "configuration": "./language-configuration-xsjson.json",
         "icon": {
           "light": "./images/icons/xsoauthappconfig.svg",
-          "dark": "./images/icons/xsoauthappconfig.svg"
+          "dark": "./images/icons/dark/xsoauthappconfig.svg"
         }
       },
       {
@@ -1098,7 +1098,7 @@
         "configuration": "./language-configuration-xsjson.json",
         "icon": {
           "light": "./images/icons/xsoauthclientconfig.svg",
-          "dark": "./images/icons/xsoauthclientconfig.svg"
+          "dark": "./images/icons/dark/xsoauthclientconfig.svg"
         }
       },
       {
@@ -1112,7 +1112,7 @@
         "configuration": "./language-configuration-xsjson.json",
         "icon": {
           "light": "./images/icons/xsoauthclientflavor.svg",
-          "dark": "./images/icons/xsoauthclientflavor.svg"
+          "dark": "./images/icons/dark/xsoauthclientflavor.svg"
         }
       },
       {
@@ -1126,7 +1126,7 @@
         "configuration": "./language-configuration-xs.json",
         "icon": {
           "light": "./images/icons/hdbtextrule.svg",
-          "dark": "./images/icons/hdbtextrule.svg"
+          "dark": "./images/icons/dark/hdbtextrule.svg"
         }
       },
       {
@@ -1140,7 +1140,7 @@
         "configuration": "./language-configuration-xs.json",
         "icon": {
           "light": "./images/icons/hdbtextinclude.svg",
-          "dark": "./images/icons/hdbtextinclude.svg"
+          "dark": "./images/icons/dark/hdbtextinclude.svg"
         }
       },
       {
@@ -1154,7 +1154,7 @@
         "configuration": "./language-configuration-xs.json",
         "icon": {
           "light": "./images/icons/hdbtextlexicon.svg",
-          "dark": "./images/icons/hdbtextlexicon.svg"
+          "dark": "./images/icons/dark/hdbtextlexicon.svg"
         }
       },
       {
@@ -1168,7 +1168,7 @@
         "configuration": "./language-configuration-xsjson.json",
         "icon": {
           "light": "./images/icons/hdblogicalschema.svg",
-          "dark": "./images/icons/hdblogicalschema.svg"
+          "dark": "./images/icons/dark/hdblogicalschema.svg"
         }
       },
       {
@@ -1182,7 +1182,7 @@
         "configuration": "./language-configuration-xsjson.json",
         "icon": {
           "light": "./images/icons/hdbsysbicsynonym.svg",
-          "dark": "./images/icons/hdbsysbicsynonym.svg"
+          "dark": "./images/icons/dark/hdbsysbicsynonym.svg"
         }
       },
       {
@@ -1196,7 +1196,7 @@
         "configuration": "./language-configuration-xsjson.json",
         "icon": {
           "light": "./images/icons/hdbvirtualprocedureconfig.svg",
-          "dark": "./images/icons/hdbvirtualprocedureconfig.svg"
+          "dark": "./images/icons/dark/hdbvirtualprocedureconfig.svg"
         }
       },
       {
@@ -1210,7 +1210,7 @@
         "configuration": "./language-configuration-xsjson.json",
         "icon": {
           "light": "./images/icons/hdbvirtualfunctionconfig.svg",
-          "dark": "./images/icons/hdbvirtualfunctionconfig.svg"
+          "dark": "./images/icons/dark/hdbvirtualfunctionconfig.svg"
         }
       },
       {
@@ -1224,7 +1224,7 @@
         "configuration": "./language-configuration-xsjson.json",
         "icon": {
           "light": "./images/icons/hdbafllangprocedure.svg",
-          "dark": "./images/icons/hdbafllangprocedure.svg"
+          "dark": "./images/icons/dark/hdbafllangprocedure.svg"
         }
       },
       {
@@ -1238,7 +1238,7 @@
         "configuration": "./language-configuration.json",
         "icon": {
           "light": "./images/icons/hdbfabricvirtualtable.svg",
-          "dark": "./images/icons/hdbfabricvirtualtable.svg"
+          "dark": "./images/icons/dark/hdbfabricvirtualtable.svg"
         }
       },
       {
@@ -1252,7 +1252,7 @@
         "configuration": "./language-configuration-xsjson.json",
         "icon": {
           "light": "./images/icons/hdbfabricvirtualtableconfig.svg",
-          "dark": "./images/icons/hdbfabricvirtualtableconfig.svg"
+          "dark": "./images/icons/dark/hdbfabricvirtualtableconfig.svg"
         }
       },
       {
@@ -1265,7 +1265,7 @@
         ],
         "icon": {
           "light": "./images/icons/hdbvirtualpackagehadoop.svg",
-          "dark": "./images/icons/hdbvirtualpackagehadoop.svg"
+          "dark": "./images/icons/dark/hdbvirtualpackagehadoop.svg"
         }
       },
       {
@@ -1278,7 +1278,7 @@
         ],
         "icon": {
           "light": "./images/icons/hdbvirtualpackagesparksql.svg",
-          "dark": "./images/icons/hdbvirtualpackagesparksql.svg"
+          "dark": "./images/icons/dark/hdbvirtualpackagesparksql.svg"
         }
       },
       {
@@ -1293,7 +1293,7 @@
         ],
         "icon": {
           "light": "./images/icons/hdbmrjob.svg",
-          "dark": "./images/icons/hdbmrjob.svg"
+          "dark": "./images/icons/dark/hdbmrjob.svg"
         }
       },
       {
@@ -1306,7 +1306,7 @@
         ],
         "icon": {
           "light": "./images/icons/hdbremotesource.svg",
-          "dark": "./images/icons/hdbremotesource.svg"
+          "dark": "./images/icons/dark/hdbremotesource.svg"
         }
       },
       {
@@ -1320,7 +1320,7 @@
         "configuration": "./language-configuration-xsjson.json",
         "icon": {
           "light": "./images/icons/xsappsite.svg",
-          "dark": "./images/icons/xsappsite.svg"
+          "dark": "./images/icons/dark/xsappsite.svg"
         }
       },
       {
@@ -1336,7 +1336,7 @@
         "configuration": "./language-configuration-xml.json",
         "icon": {
           "light": "./images/icons/hdbdecisiontable.svg",
-          "dark": "./images/icons/hdbdecisiontable.svg"
+          "dark": "./images/icons/dark/hdbdecisiontable.svg"
         }
       },
       {
@@ -1350,7 +1350,7 @@
         "configuration": "./language-configuration-xml.json",
         "icon": {
           "light": "./images/icons/xswidget.svg",
-          "dark": "./images/icons/xswidget.svg"
+          "dark": "./images/icons/dark/xswidget.svg"
         }
       },
       {
@@ -1364,7 +1364,7 @@
         "configuration": "./language-configuration-xs.json",
         "icon": {
           "light": "./images/icons/xsxmla.svg",
-          "dark": "./images/icons/xsxmla.svg"
+          "dark": "./images/icons/dark/xsxmla.svg"
         }
       },
       {
@@ -1378,7 +1378,7 @@
         "configuration": "./language-configuration-xs.json",
         "icon": {
           "light": "./images/icons/hdbtid.svg",
-          "dark": "./images/icons/hdbtid.svg"
+          "dark": "./images/icons/dark/hdbtid.svg"
         }
       },
       {
@@ -1392,7 +1392,7 @@
         "configuration": "./language-configuration-xs.json",
         "icon": {
           "light": "./images/icons/hdbtim.svg",
-          "dark": "./images/icons/hdbtim.svg"
+          "dark": "./images/icons/dark/hdbtim.svg"
         }
       },
       {
@@ -1406,7 +1406,7 @@
         "configuration": "./language-configuration-xml.json",
         "icon": {
           "light": "./images/icons/hdbprocedure.svg",
-          "dark": "./images/icons/hdbprocedure.svg"
+          "dark": "./images/icons/dark/hdbprocedure.svg"
         }
       },
       {
@@ -1420,7 +1420,7 @@
         "configuration": "./language-configuration.json",
         "icon": {
           "light": "./images/icons/hdbprocedure.svg",
-          "dark": "./images/icons/hdbprocedure.svg"
+          "dark": "./images/icons/dark/hdbprocedure.svg"
         }
       },
       {
@@ -1434,7 +1434,7 @@
         "configuration": "./language-configuration-properties.json",
         "icon": {
           "light": "./images/icons/hdbtextbundle.svg",
-          "dark": "./images/icons/hdbtextbundle.svg"
+          "dark": "./images/icons/dark/hdbtextbundle.svg"
         }
       },
       {
@@ -1448,7 +1448,7 @@
         "configuration": "./language-configuration-xml.json",
         "icon": {
           "light": "./images/icons/hdbflowgraphtemplate.svg",
-          "dark": "./images/icons/hdbflowgraphtemplate.svg"
+          "dark": "./images/icons/dark/hdbflowgraphtemplate.svg"
         }
       },
       {
@@ -1462,7 +1462,7 @@
         "configuration": "./language-configuration-xml.json",
         "icon": {
           "light": "./images/icons/aflpmml.svg",
-          "dark": "./images/icons/aflpmml.svg"
+          "dark": "./images/icons/dark/aflpmml.svg"
         }
       },
       {
@@ -1476,7 +1476,7 @@
         "configuration": "./language-configuration-xml.json",
         "icon": {
           "light": "./images/icons/dqconfig.svg",
-          "dark": "./images/icons/dqconfig.svg"
+          "dark": "./images/icons/dark/dqconfig.svg"
         }
       },
       {
@@ -1490,7 +1490,7 @@
         "configuration": "./language-configuration-xml.json",
         "icon": {
           "light": "./images/icons/xscdataflow.svg",
-          "dark": "./images/icons/xscdataflow.svg"
+          "dark": "./images/icons/dark/xscdataflow.svg"
         }
       },
       {
@@ -1504,7 +1504,7 @@
         "configuration": "./language-configuration-xml.json",
         "icon": {
           "light": "./images/icons/epmmodel.svg",
-          "dark": "./images/icons/epmmodel.svg"
+          "dark": "./images/icons/dark/epmmodel.svg"
         }
       },
       {
@@ -1518,7 +1518,7 @@
         "configuration": "./language-configuration-xml.json",
         "icon": {
           "light": "./images/icons/epmquerysource.svg",
-          "dark": "./images/icons/epmquerysource.svg"
+          "dark": "./images/icons/dark/epmquerysource.svg"
         }
       },
       {
@@ -1532,7 +1532,7 @@
         "configuration": "./language-configuration-xml.json",
         "icon": {
           "light": "./images/icons/halmscenario.svg",
-          "dark": "./images/icons/halmscenario.svg"
+          "dark": "./images/icons/dark/halmscenario.svg"
         }
       },
       {
@@ -1546,7 +1546,7 @@
         "configuration": "./language-configuration-xml.json",
         "icon": {
           "light": "./images/icons/pvsscenario.svg",
-          "dark": "./images/icons/pvsscenario.svg"
+          "dark": "./images/icons/dark/pvsscenario.svg"
         }
       },
       {
@@ -3012,7 +3012,8 @@
     "build:xsjs-dts": "node scripts/build-xsjs-dts.js",
     "build:reference-catalogs": "node scripts/build-reference-catalogs.js",
     "build:ts-plugin": "node scripts/build-ts-plugin.js",
-    "build:dom-globals": "node scripts/build-dom-globals.js"
+    "build:dom-globals": "node scripts/build-dom-globals.js",
+    "build:icons": "node scripts/build-icons.js"
   },
   "keywords": [
     "SAP HANA",

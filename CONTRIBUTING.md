@@ -30,6 +30,14 @@ Thank you for helping improve SAP HANA language support in VS Code! This documen
      npm run build:keywords
      ```
 
+   * File icons are drawn by hand in `images/icons/*.svg` for light themes, using only the colors listed in `PALETTE` in `scripts/build-icons.js`. The dark-theme set in `images/icons/dark/` is generated from them with lighter shades of the same hues. After adding or editing an icon, run:
+
+     ```bash
+     npm run build:icons
+     ```
+
+     `npm test` fails when the dark set is stale, when an icon uses a color outside the palette, or when a palette color drops below its contrast bound on the default light or dark theme backgrounds.
+
 3. **Run unit tests (headless, no VS Code instance needed):**
 
    ```bash
