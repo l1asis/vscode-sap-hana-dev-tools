@@ -20,6 +20,7 @@ import {
   collectSectionVariables,
   hasKeywordBeforeBoundary,
   opensCompoundAfterMissingSemicolon,
+  startsHandlerAction,
   startsLineAfterOpenStatement,
   withStart,
 } from './sql-statements';
@@ -1402,7 +1403,8 @@ function checkSqlScriptBlocks(
     const up = tok.text.toUpperCase();
     const prev = i > 0 ? codeTokens[i - 1] : null;
     const prevUp = prev?.type === 'word' ? prev.text.toUpperCase() : prev?.text ?? '';
-    const isBoundaryPrev = !prev || COMPOUND_BOUNDARY_PREV.has(prevUp);
+    // The action of a `DECLARE ... HANDLER FOR <condition>` header starts a statement without a `;` before it.
+    const isBoundaryPrev = !prev || COMPOUND_BOUNDARY_PREV.has(prevUp) || startsHandlerAction(codeTokens, i);
 
     // Check anchored statement-start control-flow typos inside BEGIN..END bodies (HANA-SYN-021)
     if (parenDepth === 0 && isBoundaryPrev && hasOpenCompound()) {
@@ -2859,10 +2861,12 @@ function checkSqlExpressionsAndClauses(
         }
         continue;
       }
-      // A compound statement after a statement that lost its `;` (`HANA-SYN-025` item 2a) still opens its block.
+      // A compound statement after a statement that lost its `;` (`HANA-SYN-025` item 2a), or as the action of a
+      // handler header, still opens its block.
       const prevIsStmtBoundary =
         !prev ||
         COMPOUND_BOUNDARY_PREV.has(prevUp) ||
+        startsHandlerAction(codeTokens, i) ||
         (blockStack.length > 0 && blockStack[blockStack.length - 1].kind !== 'CASE' && opensCompoundAfterMissingSemicolon(codeTokens, i));
       if (prevIsStmtBoundary) {
         if (up === 'IF' && hasKeywordBeforeBoundary(codeTokens, i + 1, 'THEN')) {

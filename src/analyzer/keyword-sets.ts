@@ -41,8 +41,8 @@ export const UNAMBIGUOUS_STMT_START_WORDS: ReadonlySet<string> = new Set<string>
 export const STMT_BLOCK_END_STOP_PREV_WORDS: ReadonlySet<string> = new Set<string>([
   'ALTER', 'AND', 'AS', 'BEGIN', 'BETWEEN', 'BY', 'CALL', 'CASE', 'CREATE', 'CROSS', 'DECLARE', 'DO', 'DROP',
   'ELSE', 'ELSEIF', 'EXCEPT', 'FOR', 'FROM', 'FULL', 'IN', 'INNER', 'INTERSECT', 'INTO', 'IS', 'JOIN',
-  'LEFT', 'LIKE', 'LOOP', 'MINUS', 'NATURAL', 'NOT', 'ON', 'OR', 'OUTER', 'RESIGNAL', 'RETURN', 'RIGHT',
-  'SELECT', 'SET', 'SIGNAL', 'THEN', 'TO', 'UNION', 'USING', 'VALUES', 'WHEN', 'WHERE', 'WITH',
+  'LEFT', 'LIKE', 'LOOP', 'MINUS', 'NATURAL', 'NOT', 'ON', 'OR', 'OUTER', 'RETURN', 'RIGHT', 'SELECT', 'SET',
+  'THEN', 'TO', 'UNION', 'USING', 'VALUES', 'WHEN', 'WHERE', 'WITH',
 ]);
 
 /** Statement word that ends an open query when it begins a new line. Context: Line start after a FROM clause, in SQLScript bodies (clause order check). Catalog role `statement-exit-word`. */
