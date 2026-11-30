@@ -1,13 +1,20 @@
 /**
- * Opt-in style consistency rules `HANA-STYLE-001` .. `005` (`docs/specs/diagnostics/style-rules.md`)
- * `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`: not-equal operator spelling, keyword / function / data type case and
- * comma position, against the file's dominant form or the formatter settings. Pure TypeScript.
+ * Opt-in style consistency rules `HANA-STYLE-001` .. `006` (`docs/specs/diagnostics/style-rules.md`)
+ * `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`: not-equal operator spelling, keyword / function / data type / identifier case
+ * and comma position, against the file's dominant form or the formatter settings. Pure TypeScript.
+ *
+ * The rules run on checked texts (§3.1): the whole document, the SQL of a Classic key-value `query` / `reset_by`
+ * value `[XSC]` (§3.5), or each section body of a `.hdbmigrationtable` `[HDI]` (§3.6). Occurrences of all checked
+ * texts of a document decide one dominant form per rule; spans and edits map back to the document.
  */
 import { isKeyValueArtifact } from '../formatter/detect';
 import { SQL_LANGUAGES } from '../formatter/dispatch';
 import { classifyWords, type WordClass } from '../formatter/formatter';
+import { splitMigrationTable } from '../formatter/migration-table';
 import { tokenize, type Token } from '../formatter/tokenizer';
-import { hasForeignLanguageProcedureBody } from './syntax';
+import { mapEmbeddedDiagnostics, type EmbeddedSql } from './embedded-sql';
+import { filterSuppressedDiagnostics } from './suppression';
+import { classicKvEmbeddedSql, hasForeignLanguageProcedureBody } from './syntax';
 import {
   DEFAULT_ANALYZER_OPTIONS,
   LineIndex,
@@ -20,28 +27,33 @@ import {
 
 const STYLE_LANGUAGES = new Set<string>(['sql', ...SQL_LANGUAGES]);
 const DUAL_KV_LANGUAGES = new Set(['hdbtable', 'hdbstructure', 'hdbview', 'hdbsequence']);
+/** Classic key-value languages whose `query` / `reset_by` value is SQL (§3.5). */
+const KV_SQL_LANGUAGES = new Set(['hdbview', 'hdbsequence']);
 
 const RULE_NOT_EQUAL = 'HANA-STYLE-001';
 const RULE_COMMA = 'HANA-STYLE-005';
 
-type CasedClass = Exclude<WordClass, 'ident'>;
 type CaseForm = 'upper' | 'lower' | 'mixed';
 type CommaForm = 'trailing' | 'leading';
 
 interface CaseRule {
   readonly ruleId: string;
-  readonly setting: 'keywordCase' | 'functionCase' | 'dataTypeCase';
+  readonly setting: 'keywordCase' | 'functionCase' | 'dataTypeCase' | 'identifierCase';
   /** `Keyword` / `keywords` */
   readonly one: string;
   readonly many: string;
+  /** Reports in `formatter` mode with a setting other than `preserve` only (§2). */
+  readonly formatterOnly: boolean;
 }
 
 /** §3.3: word class -> rule. */
-const CASE_RULES: Readonly<Record<CasedClass, CaseRule>> = {
-  keyword: { ruleId: 'HANA-STYLE-002', setting: 'keywordCase', one: 'Keyword', many: 'keywords' },
-  function: { ruleId: 'HANA-STYLE-003', setting: 'functionCase', one: 'Function name', many: 'function names' },
-  type: { ruleId: 'HANA-STYLE-004', setting: 'dataTypeCase', one: 'Data type', many: 'data types' },
+const CASE_RULES: Readonly<Record<WordClass, CaseRule>> = {
+  keyword: { ruleId: 'HANA-STYLE-002', setting: 'keywordCase', one: 'Keyword', many: 'keywords', formatterOnly: false },
+  function: { ruleId: 'HANA-STYLE-003', setting: 'functionCase', one: 'Function name', many: 'function names', formatterOnly: false },
+  type: { ruleId: 'HANA-STYLE-004', setting: 'dataTypeCase', one: 'Data type', many: 'data types', formatterOnly: false },
+  ident: { ruleId: 'HANA-STYLE-006', setting: 'identifierCase', one: 'Identifier', many: 'identifiers', formatterOnly: true },
 };
+const CASE_CLASSES = ['keyword', 'function', 'type', 'ident'] as const;
 
 /** The rule IDs of this module. */
 export const STYLE_RULE_IDS: readonly string[] = [
@@ -50,11 +62,36 @@ export const STYLE_RULE_IDS: readonly string[] = [
   CASE_RULES.function.ruleId,
   CASE_RULES.type.ruleId,
   RULE_COMMA,
+  CASE_RULES.ident.ruleId,
 ];
 
+/** A checked text (§3.1). */
+interface Segment {
+  readonly text: string;
+  /** The code tokens the rules see (§3.1). */
+  readonly tokens: readonly Token[];
+  /** Maps offsets of `text` to document offsets; absent when `text` is the document itself. */
+  readonly emb?: EmbeddedSql;
+  /** The SQL's own comments suppress here; the document scan sees them as part of a string (§3.5). */
+  readonly suppressInside: boolean;
+}
+
 interface Occurrence<F extends string> {
+  readonly seg: Segment;
   readonly token: Token;
   readonly form: F;
+}
+
+/** A diagnostic in the offsets of its segment. */
+interface Pending {
+  readonly seg: Segment;
+  readonly diag: AnalyzerDiagnostic;
+}
+
+/** The diagnostics of one rule and the title of its document-wide fix (§4). */
+interface RuleResult {
+  readonly pending: readonly Pending[];
+  readonly allTitle: string;
 }
 
 /**
@@ -102,62 +139,99 @@ function styleTokens(text: string): Token[] {
   return foreign < 0 ? code : code.filter((t) => t.start < foreign);
 }
 
+function segment(text: string, emb: EmbeddedSql | undefined, suppressInside: boolean): Segment {
+  return { text, tokens: styleTokens(text), emb, suppressInside };
+}
+
+/** The checked texts of a document (§3.1), in document order. */
+function checkedTexts(languageId: string, text: string): Segment[] {
+  if (languageId === 'hdbmigrationtable') {
+    // §3.6: each section body, with document offsets
+    return splitMigrationTable(text)
+      .filter((s) => s.bodyEnd > s.bodyStart)
+      .map((s) => {
+        const body = text.slice(s.bodyStart, s.bodyEnd);
+        const map = Array.from({ length: body.length + 1 }, (_, k) => s.bodyStart + k);
+        return segment(body, { key: 'section', sql: body, map, escape: (t) => t }, false);
+      });
+  }
+  if (!STYLE_LANGUAGES.has(languageId)) return [];
+  if (DUAL_KV_LANGUAGES.has(languageId) && isKeyValueArtifact(text)) {
+    // §3.5: the SQL of `query` / `reset_by`; other Classic key-value files have none
+    if (!KV_SQL_LANGUAGES.has(languageId)) return [];
+    return classicKvEmbeddedSql(languageId, text).map((emb) => segment(emb.sql, emb, true));
+  }
+  return [segment(text, undefined, false)];
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // HANA-STYLE-001
 
-function notEqualDiagnostics(tokens: readonly Token[], prefs: StylePreferences, formatterMode: boolean): AnalyzerDiagnostic[] {
+function notEqualDiagnostics(segs: readonly Segment[], prefs: StylePreferences, formatterMode: boolean): RuleResult[] {
   const occ: Occurrence<'<>' | '!='>[] = [];
-  for (const t of tokens) {
-    if (t.type === 'op' && (t.text === '<>' || t.text === '!=')) occ.push({ token: t, form: t.text });
+  for (const seg of segs) {
+    for (const t of seg.tokens) {
+      if (t.type === 'op' && (t.text === '<>' || t.text === '!=')) occ.push({ seg, token: t, form: t.text });
+    }
   }
   const fromSetting = formatterMode && prefs.notEqualOperator !== 'preserve';
   const target = fromSetting ? (prefs.notEqualOperator as '<>' | '!=') : dominantForm(occ, ['<>', '!=']);
   if (!target) return [];
-  const out: AnalyzerDiagnostic[] = [];
+  const pending: Pending[] = [];
   for (const o of occ) {
     if (o.form === target) continue;
     const message = fromSetting
       ? `Not-equal operator '${o.form}' differs from hanasql.format.notEqualOperator '${target}'.`
       : `Not-equal operator '${o.form}' differs from '${target}' used elsewhere in this file.`;
-    out.push(
-      hint(RULE_NOT_EQUAL, o.token, message, {
+    pending.push({
+      seg: o.seg,
+      diag: hint(RULE_NOT_EQUAL, o.token, message, {
         title: `Change '${o.form}' to '${target}'`,
         kind: 'quickfix',
         isPreferred: true,
         edits: [{ start: o.token.start, end: o.token.end, newText: target }],
-      })
-    );
+      }),
+    });
   }
-  if (out.length > 1) attachDocumentFix(out, `Change every '${target === '<>' ? '!=' : '<>'}' in this file to '${target}'`);
-  return out;
+  return [{ pending, allTitle: `Change every '${target === '<>' ? '!=' : '<>'}' in this file to '${target}'` }];
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// HANA-STYLE-002 .. 004
+// HANA-STYLE-002 .. 004, 006
 
-function caseDiagnostics(text: string, tokens: readonly Token[], prefs: StylePreferences, formatterMode: boolean): AnalyzerDiagnostic[] {
-  const classes = classifyWords(text);
-  const byClass: Record<CasedClass, Occurrence<CaseForm>[]> = { keyword: [], function: [], type: [] };
-  for (const t of tokens) {
-    // a `::SYSVAR` name follows keywordCase (sql-formatting.md §7.1); the span and the edit cover the name
-    const word: Token | undefined =
-      t.type === 'word' ? t : t.type === 'sysvar' ? { ...t, text: t.text.slice(2), start: t.start + 2 } : undefined;
-    if (!word) continue;
-    const cls = t.type === 'sysvar' ? 'keyword' : classes.get(t.start);
-    if (!cls) continue;
-    const form = caseForm(word.text);
-    if (form) byClass[cls].push({ token: word, form });
+/** The word whose case a token carries, and its class (§3.3); the name only for `::SYSVAR` and `:var`. */
+function casedWord(t: Token, classes: ReadonlyMap<number, WordClass>): { readonly word: Token; readonly cls: WordClass } | null {
+  if (t.type === 'word') {
+    const cls = classes.get(t.start);
+    return cls ? { word: t, cls } : null;
+  }
+  if (t.type === 'sysvar') return { word: { ...t, text: t.text.slice(2), start: t.start + 2 }, cls: 'keyword' };
+  if (t.type === 'var') return { word: { ...t, text: t.text.slice(1), start: t.start + 1 }, cls: 'ident' };
+  return null;
+}
+
+function caseDiagnostics(segs: readonly Segment[], prefs: StylePreferences, formatterMode: boolean): RuleResult[] {
+  const byClass: Record<WordClass, Occurrence<CaseForm>[]> = { keyword: [], function: [], type: [], ident: [] };
+  for (const seg of segs) {
+    const classes = classifyWords(seg.text);
+    for (const t of seg.tokens) {
+      const w = casedWord(t, classes);
+      if (!w) continue;
+      const form = caseForm(w.word.text);
+      if (form) byClass[w.cls].push({ seg, token: w.word, form });
+    }
   }
 
-  const out: AnalyzerDiagnostic[] = [];
-  for (const cls of ['keyword', 'function', 'type'] as const) {
+  const out: RuleResult[] = [];
+  for (const cls of CASE_CLASSES) {
     const rule = CASE_RULES[cls];
     const setting = prefs[rule.setting];
     const fromSetting = formatterMode && setting !== 'preserve';
+    if (rule.formatterOnly && !fromSetting) continue;
     const occ = byClass[cls];
     const target = fromSetting ? (setting as 'upper' | 'lower') : dominantForm(occ, ['upper', 'lower']);
     if (!target) continue;
-    const ruleOut: AnalyzerDiagnostic[] = [];
+    const pending: Pending[] = [];
     for (const o of occ) {
       if (o.form === target) continue;
       const word = o.token.text;
@@ -165,17 +239,17 @@ function caseDiagnostics(text: string, tokens: readonly Token[], prefs: StylePre
       const message = fromSetting
         ? `${rule.one} '${word}' is not in ${target} case (hanasql.format.${rule.setting}).`
         : `${rule.one} '${word}' is not in ${target} case like the other ${rule.many} in this file.`;
-      ruleOut.push(
-        hint(rule.ruleId, o.token, message, {
+      pending.push({
+        seg: o.seg,
+        diag: hint(rule.ruleId, o.token, message, {
           title: `Change '${word}' to '${fixed}'`,
           kind: 'quickfix',
           isPreferred: true,
           edits: [{ start: o.token.start, end: o.token.end, newText: fixed }],
-        })
-      );
+        }),
+      });
     }
-    if (ruleOut.length > 1) attachDocumentFix(ruleOut, `Change every ${singular(rule.many)} in this file to ${target} case`);
-    out.push(...ruleOut);
+    out.push({ pending, allTitle: `Change every ${singular(rule.many)} in this file to ${target} case` });
   }
   return out;
 }
@@ -234,24 +308,28 @@ function toTrailingEdits(text: string, prev: Token, comma: Token): TextEditSpan[
   ];
 }
 
-function commaDiagnostics(text: string, tokens: readonly Token[], prefs: StylePreferences, formatterMode: boolean): AnalyzerDiagnostic[] {
-  const lines = new LineIndex(text);
+function commaDiagnostics(segs: readonly Segment[], prefs: StylePreferences, formatterMode: boolean): RuleResult[] {
   const occ: (Occurrence<CommaForm> & { readonly prev: Token; readonly next: Token })[] = [];
-  for (let i = 0; i < tokens.length; i++) {
-    const t = tokens[i];
-    if (t.type !== 'punct' || t.text !== ',') continue;
-    const form = commaForm(lines, tokens[i - 1], t, tokens[i + 1]);
-    if (form) occ.push({ token: t, form, prev: tokens[i - 1], next: tokens[i + 1] });
+  for (const seg of segs) {
+    const lines = new LineIndex(seg.text);
+    const { tokens } = seg;
+    for (let i = 0; i < tokens.length; i++) {
+      const t = tokens[i];
+      if (t.type !== 'punct' || t.text !== ',') continue;
+      const form = commaForm(lines, tokens[i - 1], t, tokens[i + 1]);
+      if (form) occ.push({ seg, token: t, form, prev: tokens[i - 1], next: tokens[i + 1] });
+    }
   }
   const target = formatterMode ? prefs.commaPosition : dominantForm(occ, ['trailing', 'leading']);
   if (!target) return [];
   const where = (f: CommaForm): string => (f === 'trailing' ? 'end' : 'start');
-  const out: AnalyzerDiagnostic[] = [];
+  const pending: Pending[] = [];
   for (const o of occ) {
     if (o.form === target) continue;
     const message = formatterMode
       ? `Comma at the ${where(o.form)} of the line (hanasql.format.commaPosition is '${target}').`
       : `Comma at the ${where(o.form)} of the line; the other line breaks in this file put the comma at the ${where(target)} of the line.`;
+    const { text } = o.seg;
     const fix: CodeFixSuggestion =
       target === 'leading'
         ? {
@@ -266,10 +344,9 @@ function commaDiagnostics(text: string, tokens: readonly Token[], prefs: StylePr
             isPreferred: true,
             edits: toTrailingEdits(text, o.prev, o.token),
           };
-    out.push(hint(RULE_COMMA, o.token, message, fix));
+    pending.push({ seg: o.seg, diag: hint(RULE_COMMA, o.token, message, fix) });
   }
-  if (out.length > 1) attachDocumentFix(out, `Move every comma in this file to the ${where(target)} of the line`);
-  return out;
+  return [{ pending, allTitle: `Move every comma in this file to the ${where(target)} of the line` }];
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -279,6 +356,24 @@ function commaDiagnostics(text: string, tokens: readonly Token[], prefs: StylePr
 function attachDocumentFix(diags: AnalyzerDiagnostic[], title: string): void {
   const fix: CodeFixSuggestion = { title, kind: 'refactor', edits: diags.flatMap((d) => d.fixes[0].edits) };
   for (let i = 0; i < diags.length; i++) diags[i] = { ...diags[i], fixes: [diags[i].fixes[0], fix] };
+}
+
+/**
+ * The diagnostics of one rule in document offsets: suppressed by the SQL's own comments where the segment asks
+ * for it (§3.5), mapped back to the document, and given the document-wide fix (§4).
+ */
+function finishRule(result: RuleResult): AnalyzerDiagnostic[] {
+  const out: AnalyzerDiagnostic[] = [];
+  let i = 0;
+  while (i < result.pending.length) {
+    const seg = result.pending[i].seg;
+    let diags: AnalyzerDiagnostic[] = [];
+    for (; i < result.pending.length && result.pending[i].seg === seg; i++) diags.push(result.pending[i].diag);
+    if (seg.suppressInside) diags = filterSuppressedDiagnostics(seg.text, 'hanasql', diags);
+    out.push(...(seg.emb ? mapEmbeddedDiagnostics(diags, seg.emb) : diags));
+  }
+  if (out.length > 1) attachDocumentFix(out, result.allTitle);
+  return out;
 }
 
 const STYLE_RULE_SET = new Set(STYLE_RULE_IDS);
@@ -308,20 +403,17 @@ export function refreshStyleDocumentFixes(diags: readonly AnalyzerDiagnostic[]):
 
 // ---------------------------------------------------------------------------------------------------------------
 
-/** `HANA-STYLE-001` .. `005` on a SQL, SQLScript or DDL-style document (§3.1). */
+/** `HANA-STYLE-001` .. `006` on the checked texts of a document (§3.1). */
 export function analyzeStyle(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
   const mode = ctx.options?.styleConsistency ?? DEFAULT_ANALYZER_OPTIONS.styleConsistency;
   if (mode === 'off') return [];
-  const { languageId, text } = ctx;
-  if (!STYLE_LANGUAGES.has(languageId)) return [];
-  if (DUAL_KV_LANGUAGES.has(languageId) && isKeyValueArtifact(text)) return [];
+  const segs = checkedTexts(ctx.languageId, ctx.text).filter((s) => s.tokens.length > 0);
+  if (segs.length === 0) return [];
   const prefs: StylePreferences = { ...DEFAULT_ANALYZER_OPTIONS.stylePreferences, ...ctx.options?.stylePreferences };
   const formatterMode = mode === 'formatter';
-  const tokens = styleTokens(text);
-  if (tokens.length === 0) return [];
   return [
-    ...notEqualDiagnostics(tokens, prefs, formatterMode),
-    ...caseDiagnostics(text, tokens, prefs, formatterMode),
-    ...commaDiagnostics(text, tokens, prefs, formatterMode),
-  ];
+    ...notEqualDiagnostics(segs, prefs, formatterMode),
+    ...caseDiagnostics(segs, prefs, formatterMode),
+    ...commaDiagnostics(segs, prefs, formatterMode),
+  ].flatMap(finishRule);
 }

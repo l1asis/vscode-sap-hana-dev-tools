@@ -11,9 +11,50 @@ const MARKER_RE = /^\s*==\s*(version|dev-version|migration)\s*=\s*(\d+)\s*((?:\/
 const PRAGMA_OFF_LINE_RE = /(?:--|\/\*)\s*hanasql-format\s*:?\s*off\b/i;
 const PRAGMA_ON_LINE_RE = /(?:--|\/\*)\s*hanasql-format\s*:?\s*on\b/i;
 
-interface MigrationSection {
-  readonly markerLine: string | null; // null for preamble before first marker
-  readonly bodyLines: string[];
+/** One section of a `.hdbmigrationtable` file (hdbrole-formatting.md §2). */
+export interface MigrationTableSection {
+  /** The section's marker line, or `null` for the text before the first marker. */
+  readonly marker: { readonly kind: string; readonly num: string; readonly comment: string | undefined } | null;
+  /** Offsets of the body in the text: from after the marker line's line break to the start of the next marker line. */
+  readonly bodyStart: number;
+  readonly bodyEnd: number;
+}
+
+/**
+ * Splits a `.hdbmigrationtable` file at its `== version` / `== dev-version` / `== migration` marker lines. A line
+ * inside a `hanasql-format off` region is never a marker. The first section (no marker) holds the text before the
+ * first marker and may be empty. Shared by the formatter and the style rules (style-rules.md §3.6).
+ */
+export function splitMigrationTable(text: string): MigrationTableSection[] {
+  const sections: MigrationTableSection[] = [];
+  let marker: MigrationTableSection['marker'] = null;
+  let bodyStart = 0;
+  let inPragmaOff = false;
+  const lineBreak = /\r\n|\r|\n/g;
+  let lineStart = 0;
+  while (lineStart <= text.length) {
+    lineBreak.lastIndex = lineStart;
+    const br = lineBreak.exec(text);
+    const lineEnd = br ? br.index : text.length;
+    const next = br ? br.index + br[0].length : text.length + 1;
+    const line = text.slice(lineStart, lineEnd);
+    if (!inPragmaOff) {
+      const m = MARKER_RE.exec(line);
+      if (m) {
+        sections.push({ marker, bodyStart, bodyEnd: lineStart });
+        marker = { kind: m[1].toLowerCase(), num: m[2], comment: m[3]?.trim() || undefined };
+        bodyStart = Math.min(next, text.length);
+        lineStart = next;
+        continue;
+      }
+      if (PRAGMA_OFF_LINE_RE.test(line) && !PRAGMA_ON_LINE_RE.test(line)) inPragmaOff = true;
+    } else if (PRAGMA_ON_LINE_RE.test(line)) {
+      inPragmaOff = false;
+    }
+    lineStart = next;
+  }
+  sections.push({ marker, bodyStart, bodyEnd: text.length });
+  return sections;
 }
 
 /**
@@ -30,39 +71,18 @@ export function formatMigrationTable(
     return text === '' ? '' : text;
   }
 
-  const lines = text.replace(/\r\n?/g, '\n').split('\n');
-  const sections: MigrationSection[] = [];
-  let current: MigrationSection = { markerLine: null, bodyLines: [] };
-  let inPragmaOff = false;
-
-  for (const line of lines) {
-    if (!inPragmaOff) {
-      const m = MARKER_RE.exec(line);
-      if (m) {
-        if (current.markerLine !== null || current.bodyLines.some((l) => l.trim() !== '')) {
-          sections.push(current);
-        }
-        const kind = m[1].toLowerCase();
-        const num = m[2];
-        const rawComment = m[3]?.trim();
-        let header = `== ${kind} = ${num}`;
-        if (rawComment) {
-          const isLine = rawComment.startsWith('//') || rawComment.startsWith('--');
-          header += ' ' + normalizeCommentText(rawComment, isLine, o);
-        }
-        current = { markerLine: header, bodyLines: [] };
-        continue;
+  const sections = splitMigrationTable(text).map((sec) => {
+    let markerLine: string | null = null;
+    if (sec.marker) {
+      markerLine = `== ${sec.marker.kind} = ${sec.marker.num}`;
+      const rawComment = sec.marker.comment;
+      if (rawComment) {
+        const isLine = rawComment.startsWith('//') || rawComment.startsWith('--');
+        markerLine += ' ' + normalizeCommentText(rawComment, isLine, o);
       }
-      if (PRAGMA_OFF_LINE_RE.test(line) && !PRAGMA_ON_LINE_RE.test(line)) {
-        inPragmaOff = true;
-      }
-    } else if (PRAGMA_ON_LINE_RE.test(line)) {
-      inPragmaOff = false;
     }
-
-    current.bodyLines.push(line);
-  }
-  sections.push(current);
+    return { markerLine, bodyLines: text.slice(sec.bodyStart, sec.bodyEnd).replace(/\r\n?/g, '\n').split('\n') };
+  });
 
   const sqlOpts: ResolvedFormatterOptions = {
     ...o,

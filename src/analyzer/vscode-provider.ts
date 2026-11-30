@@ -61,6 +61,7 @@ function readStylePreferences(scope: vscode.Uri): StylePreferences {
     keywordCase: cfg.get('keywordCase'),
     functionCase: cfg.get('functionCase'),
     dataTypeCase: cfg.get('dataTypeCase'),
+    identifierCase: cfg.get('identifierCase'),
     commaPosition: cfg.get('commaPosition'),
     spaceAfterComma: cfg.get('spaceAfterComma'),
   });
@@ -69,6 +70,7 @@ function readStylePreferences(scope: vscode.Uri): StylePreferences {
     keywordCase: o.keywordCase,
     functionCase: o.functionCase,
     dataTypeCase: o.dataTypeCase,
+    identifierCase: o.identifierCase,
     commaPosition: o.commaPosition,
     spaceAfterComma: o.spaceAfterComma,
   };
