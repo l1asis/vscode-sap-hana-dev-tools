@@ -686,6 +686,47 @@ test('HANA-SYN-020/025/029: a compound statement after a missing semicolon opens
   }
 });
 
+test('HANA-SYN-020/025: a compound statement as the action of an exception handler', () => {
+  const body = (s: string): string => `DO BEGIN\n  DECLARE n INT = 0;\n  DECLARE e CONDITION FOR SQL_ERROR_CODE 10001;\n${s}\n  n = 9;\nEND;`;
+  /** `[rule, token, fixed text]` of every diagnostic. */
+  const diags = (s: string): Array<[string, string, string]> => {
+    const text = body(s);
+    return syntaxDiags('hanasql', text).map((d) => [d.ruleId, text.slice(d.start, d.end), d.fixes[0] ? applyTextEdits(text, d.fixes[0].edits) : '']);
+  };
+
+  // The action follows the condition list without `;`, on the same line or the next, whatever the condition list
+  for (const header of ['DECLARE EXIT HANDLER FOR SQLEXCEPTION', 'DECLARE CONTINUE HANDLER FOR SQL_ERROR_CODE 301', 'DECLARE EXIT HANDLER FOR e, SQL_ERROR_CODE 301, SQLEXCEPTION']) {
+    for (const action of [
+      'IF :n > 0 THEN n = 1; ELSE RESIGNAL; END IF;',
+      'WHILE :n < 3 DO n = :n + 1; IF :n = 2 THEN BREAK; END IF; END WHILE;',
+      'FOR i IN 1..2 DO n = :i; CONTINUE; END FOR;',
+      'LOOP BREAK; END LOOP;',
+    ]) {
+      for (const sep of [' ', '\n    ']) {
+        const s = `  ${header}${sep}${action}`;
+        assert.deepEqual(diags(s), [], s);
+      }
+    }
+  }
+
+  // A missing `;` after the action, or inside it, is still reported
+  assert.deepEqual(diags('  DECLARE EXIT HANDLER FOR SQLEXCEPTION n = 1\n  IF :n > 0 THEN n = 2; END IF;').map(([rule, tok]) => [rule, tok]), [['HANA-SYN-025', 'IF']]);
+  assert.deepEqual(diags('  DECLARE EXIT HANDLER FOR SQLEXCEPTION\n    IF :n > 0 THEN n = 1; END IF\n  n = 2;').map(([rule, tok]) => [rule, tok]), [['HANA-SYN-025', 'n']]);
+  // `RESIGNAL` / `SIGNAL <condition>` end their statement: a statement on the next line needs a `;` before it
+  assert.deepEqual(diags('  DECLARE EXIT HANDLER FOR SQLEXCEPTION\n    RESIGNAL\n  CALL p();'), [
+    ['HANA-SYN-025', 'CALL', body('  DECLARE EXIT HANDLER FOR SQLEXCEPTION\n    RESIGNAL;\n  CALL p();')],
+  ]);
+  assert.deepEqual(diags('  DECLARE EXIT HANDLER FOR SQLEXCEPTION BEGIN\n    SIGNAL e\n    CALL p();\n  END;').map(([rule, tok]) => [rule, tok]), [['HANA-SYN-025', 'CALL']]);
+  // ... but their condition and `SET MESSAGE_TEXT` on the next line continue it
+  assert.deepEqual(diags("  DECLARE EXIT HANDLER FOR SQLEXCEPTION BEGIN\n    RESIGNAL\n      SET MESSAGE_TEXT = 'failed';\n  END;"), []);
+  assert.deepEqual(diags("  IF :n > 0 THEN\n    SIGNAL\n      e SET MESSAGE_TEXT = 'failed';\n  END IF;"), []);
+  // `SET MESSAGE_TEXT <message>` without `=`, in a handler action or elsewhere
+  assert.deepEqual(diags("  DECLARE EXIT HANDLER FOR SQLEXCEPTION\n    RESIGNAL SET MESSAGE_TEXT 'failed: ' || :n;"), [
+    ['HANA-SYN-042', "'failed: '", body("  DECLARE EXIT HANDLER FOR SQLEXCEPTION\n    RESIGNAL SET MESSAGE_TEXT = 'failed: ' || :n;")],
+  ]);
+  assert.deepEqual(diags("  IF :n > 0 THEN SIGNAL e SET MESSAGE_TEXT 'failed'; END IF;").map(([rule, tok]) => [rule, tok]), [['HANA-SYN-042', "'failed'"]]);
+});
+
 test('HANA-SYN-026: CDS (.hdbdd / .hdbcds) missing colon, type, and semicolons', () => {
   // Missing `;` on `namespace` / `using`
   const cdsHeader = 'namespace demo.app\nusing demo.common::Types as T\nentity Order { key id : Integer; };';

@@ -1733,6 +1733,7 @@ export function createClauseHooks(
       case 'SIGNAL':
       case 'RESIGNAL':
         i++;
+        missingSemicolon(); // `RESIGNAL` + newline + `CALL p();`: not a condition name
         if (isWord(i, 'SQL_ERROR_CODE')) {
           i++;
           expr(5);
@@ -1741,6 +1742,10 @@ export function createClauseHooks(
         }
         if (eat('SET')) {
           expect('MESSAGE_TEXT');
+          // `SET MESSAGE_TEXT 'text'`: the `=` before the message is missing
+          if (tx(i) !== '=' && valueStartAt(i, false)) {
+            throw new Stop({ ruleId: 'HANA-SYN-042', tokIdx: i, message: `Expected '=' in '${w} ... SET MESSAGE_TEXT = <message>'.`, insert: { afterTok: i - 1, text: ' =' } });
+          }
           expect('=');
           expr(0);
           finish(`${w} statement`, 'expr');

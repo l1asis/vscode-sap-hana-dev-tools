@@ -254,20 +254,38 @@ export function isForLoopHeader(tokens: readonly Token[], i: number): boolean {
   return isNameToken(tokens[i + 1]) && (loopWord === 'IN' || loopWord === 'AS');
 }
 
+/**
+ * `tokens[i]` starts the action of an exception handler: it follows a complete header
+ * `DECLARE [EXIT | CONTINUE] HANDLER FOR <condition>, ...`, where a condition is `SQL_ERROR_CODE <n>`, `SQLEXCEPTION` or
+ * a condition name. The action is any statement, a compound one included, and no `;` precedes it.
+ */
+export function startsHandlerAction(tokens: readonly Token[], i: number): boolean {
+  const up = (k: number): string => (tokens[k]?.type === 'word' ? tokens[k].text.toUpperCase() : '');
+  let k = i - 1;
+  for (;;) {
+    if (tokens[k]?.type === 'number' && up(k - 1) === 'SQL_ERROR_CODE') k -= 2;
+    else if (isNameToken(tokens[k])) k--;
+    else return false;
+    if (tokens[k]?.text !== ',') break;
+    k--;
+  }
+  return up(k) === 'FOR' && up(k - 1) === 'HANDLER';
+}
+
 /** Tokens after which the statement goes on past the line end (`HANA-SYN-025` item 2a). */
 const CONTINUES_ON_NEXT_LINE = new Set<string>([';', ',', '(', '[', '.', '::', ':=', '=', '=>', ...STMT_BLOCK_END_STOP_PREV_WORDS]);
 
 /**
  * `tokens[i]` starts a line, and the token before it is no operator, punctuation, word of catalog role
- * `block-end-stop-prev` or pragma: the statement on the previous line is not continued. A statement starter here
- * begins a new statement, and the `;` before it is missing (`HANA-SYN-025` item 2a).
+ * `block-end-stop-prev`, pragma or handler header: the statement on the previous line is not continued. A statement
+ * starter here begins a new statement, and the `;` before it is missing (`HANA-SYN-025` item 2a).
  */
 export function startsLineAfterOpenStatement(tokens: readonly Token[], i: number): boolean {
   const tok = tokens[i];
   const prev = tokens[i - 1];
   if (!tok || !prev || tok.nlBefore === 0 || prev.type === 'op') return false;
   const prevUp = prev.type === 'word' ? prev.text.toUpperCase() : prev.text;
-  return !CONTINUES_ON_NEXT_LINE.has(prevUp) && !endsPragma(tokens, i - 1);
+  return !CONTINUES_ON_NEXT_LINE.has(prevUp) && !endsPragma(tokens, i - 1) && !startsHandlerAction(tokens, i);
 }
 
 /**
