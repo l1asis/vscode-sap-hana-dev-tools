@@ -367,6 +367,33 @@ DO BEGIN
   INSERT INTO orders VALUES (2, 30);
 END;
 
+-- @case compound statements as handler actions
+DO BEGIN
+  DECLARE v_tries INT = 0;
+  DECLARE EXIT HANDLER FOR SQL_ERROR_CODE 301, SQLEXCEPTION
+    IF ::SQL_ERROR_CODE = 301 THEN
+      v_tries = 1;
+    ELSE
+      RESIGNAL;
+    END IF;
+  INSERT INTO orders VALUES (3, 40);
+END;
+DO BEGIN
+  DECLARE v_tries INT = 0;
+  DECLARE CONTINUE HANDLER FOR SQLEXCEPTION
+    WHILE :v_tries < 3 DO
+      v_tries = :v_tries + 1;
+      IF :v_tries = 2 THEN BREAK; END IF;
+    END WHILE;
+  INSERT INTO orders VALUES (4, 50);
+END;
+DO BEGIN
+  DECLARE v_tries INT = 0;
+  DECLARE EXIT HANDLER FOR SQLEXCEPTION FOR i IN 1..2 DO v_tries = :i; END FOR;
+  DECLARE EXIT HANDLER FOR SQL_ERROR_CODE 1299 LOOP BREAK; END LOOP;
+  INSERT INTO orders VALUES (5, 60);
+END;
+
 -- @case query blocks after a set operator on the next line
 DO BEGIN
   DECLARE v_n INTEGER;
