@@ -9,6 +9,7 @@ import {
   type CodeFixSuggestion,
   type TextEditSpan,
 } from './types';
+import { sysBicNameToHdi } from './sys-bic';
 
 interface JsSpan {
   readonly start: number;
@@ -578,7 +579,7 @@ export function analyzeXsjs(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
       if (sysBicM) {
         const hitStart = s.start + sysBicM.index;
         const hitEnd = hitStart + sysBicM[0].length;
-        const hdiRef = `"${sysBicM[2].replace(/\//g, '::')}"`;
+        const hdiRef = `"${sysBicNameToHdi(sysBicM[2])}"`;
         diagnostics.push({
           ruleId: 'HANA-MIG-011',
           category: 'migration',

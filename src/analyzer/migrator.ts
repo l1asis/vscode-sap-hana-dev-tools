@@ -18,6 +18,7 @@ import {
   type TextEditSpan,
 } from './types';
 import { SQL_UNQUOTED_DEFAULTS } from './keyword-sets';
+import { sysBicNameToHdi } from './sys-bic';
 
 function unquoteKvString(raw: string): string {
   if (raw.length < 2) return raw;
@@ -456,18 +457,37 @@ export function convertHdbtableHdiToKv(text: string, targetSchema = 'MYSCHEMA'):
   return `${sqlCommentsAsKvHeader(keptComments)}${lines.join('\n')}\n`;
 }
 
+/** The identifier a word or quoted identifier token names: unquoted words are upper-cased, as SAP HANA does. */
+function identifierName(t: Token | undefined): string | null {
+  if (t?.type === 'word') return t.text.toUpperCase();
+  if (t?.type === 'qident') return t.text.slice(1, -1).replace(/""/g, '"');
+  return null;
+}
+
 /**
- * Rewrites `"_SYS_BIC"."pkg/OBJ"` to `"pkg::OBJ"` and strips the `"<schema>".` prefix matching the classic
- * `schema=` property, so container-local objects resolve in `[HDI]`.
+ * Rewrites `"_SYS_BIC"."pkg/OBJ"` to `"pkg::OBJ"` and strips the schema qualifier matching the classic
+ * `schema=` property (`"<schema>".` or unquoted `<schema>.`), so container-local objects resolve in `[HDI]`
+ * (`migration-xsc-to-hdi.md` §2.2 step 3). Works on SQL tokens: string literals, comments and quoted
+ * identifiers that merely contain the schema name stay as they are.
  */
 function stripClassicSchemaRefs(sql: string, schema: string | null): string {
-  let out = sql.replace(/(?:"_SYS_BIC"|_SYS_BIC)\."([^"]+)"/gi, (_m, obj: string) => `"${obj.replace(/\//g, '::')}"`);
-  if (schema) {
-    const escapedSchema = schema.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    out = out.replace(new RegExp(`"${escapedSchema}"\\s*\\.\\s*`, 'g'), '');
-    out = out.replace(new RegExp(`\\b${escapedSchema}\\s*\\.\\s*`, 'gi'), '');
+  const code = tokenize(sql).filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
+  const edits: TextEditSpan[] = [];
+  for (let i = 0; i + 2 < code.length; i++) {
+    const qualifier = identifierName(code[i]);
+    const object = code[i + 2];
+    // A qualifier starts a dotted name: `a.SALES.b` is not a schema reference
+    if (qualifier === null || code[i + 1].text !== '.' || identifierName(object) === null || code[i - 1]?.text === '.') {
+      continue;
+    }
+    if (qualifier === '_SYS_BIC' && object.type === 'qident') {
+      edits.push({ start: code[i].start, end: object.end, newText: `"${sysBicNameToHdi(object.text.slice(1, -1))}"` });
+      i += 2;
+    } else if (schema && qualifier === schema) {
+      edits.push({ start: code[i].start, end: object.start, newText: '' });
+    }
   }
-  return out;
+  return applyTextEdits(sql, edits);
 }
 
 /**

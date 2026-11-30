@@ -13,6 +13,7 @@ import {
   type CodeFixSuggestion,
   type TextEditSpan,
 } from './types';
+import { sysBicNameToHdi } from './sys-bic';
 
 const CRITICAL_SYSTEM_PRIVILEGES = new Set([
   'CATALOG READ',
@@ -764,7 +765,7 @@ export function analyzeXsodata(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
     const second = m[2];
     if (second !== undefined) {
       if (first.toUpperCase() === '_SYS_BIC') {
-        const hdiRef = `"${second.replace(/\//g, '::')}"`;
+        const hdiRef = `"${sysBicNameToHdi(second)}"`;
         diagnostics.push({
           ruleId: 'HANA-MIG-011',
           category: 'migration',
