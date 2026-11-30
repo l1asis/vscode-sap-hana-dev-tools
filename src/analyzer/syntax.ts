@@ -13,7 +13,16 @@ import { checkSqlScriptOrderAndContext } from './sql-context';
 import { checkSqlLexicalIntegrity, dedupeLexicalCascade } from './sql-lexical';
 import { createClauseHooks, type ExecStatement, type StatementOutcome, type TokenEdge } from './sql-clauses';
 import { parseRoutineHeader } from './sql-header';
-import { BLOCK_MODIFIERS, assignsSectionVariable, checkSqlStatements, collectSectionVariables, withStart } from './sql-statements';
+import {
+  BLOCK_MODIFIERS,
+  assignsSectionVariable,
+  checkSqlStatements,
+  collectSectionVariables,
+  hasKeywordBeforeBoundary,
+  opensCompoundAfterMissingSemicolon,
+  startsLineAfterOpenStatement,
+  withStart,
+} from './sql-statements';
 import { matchKeywordTypo, suggestSlotKeyword } from './typo';
 import { filterSuppressedDiagnostics } from './suppression';
 import {
@@ -63,7 +72,6 @@ import {
   SPECIAL_CALL_NAMES,
   SQL_TYPE_ARG_NAMES,
   SQL_TYPE_ARG_UNITS,
-  STMT_BLOCK_END_STOP_PREV_WORDS,
   SUBSELECT_CONTEXT_WORDS,
   TYPED_LITERAL_WORDS,
   UNAMBIGUOUS_STMT_START_WORDS,
@@ -1342,34 +1350,6 @@ interface BlockFrame {
   readonly end: number;
 }
 
-function hasKeywordBeforeBoundary(
-  codeTokens: readonly Token[],
-  startIdx: number,
-  targetWord: string
-): boolean {
-  let depth = 0;
-  for (let k = startIdx; k < codeTokens.length; k++) {
-    const t = codeTokens[k];
-    if (t.text === '(') {
-      depth++;
-      continue;
-    }
-    if (t.text === ')') {
-      depth = Math.max(0, depth - 1);
-      continue;
-    }
-    if (depth === 0) {
-      if (t.text === ';') return false;
-      if (t.type === 'word') {
-        const up = t.text.toUpperCase();
-        if (up === targetWord) return true;
-        if (up === 'BEGIN' || up === 'END') return false;
-      }
-    }
-  }
-  return false;
-}
-
 const COMPOUND_BOUNDARY_PREV = new Set<string>([';', ':', ...COMPOUND_BOUNDARY_PREV_WORDS]);
 
 function checkSqlScriptBlocks(
@@ -1471,7 +1451,13 @@ function checkSqlScriptBlocks(
       continue;
     }
 
-    if (up === 'IF' && parenDepth === 0 && prevUp !== 'END' && isBoundaryPrev) {
+    // A compound statement after a statement that lost its `;` (`HANA-SYN-025` item 2a) still opens its block: its
+    // `END <kind>` is not a second error.
+    const innermost = stack[stack.length - 1];
+    const startsCompound =
+      isBoundaryPrev || (innermost !== undefined && innermost.kind !== 'CASE' && opensCompoundAfterMissingSemicolon(codeTokens, i));
+
+    if (up === 'IF' && parenDepth === 0 && prevUp !== 'END' && startsCompound) {
       // `IF [NOT] EXISTS (...) THEN` / `IF NOT <expr> THEN` are valid conditions. DDL `DROP ... IF EXISTS` /
       // `CREATE ... IF NOT EXISTS` never follows a statement boundary nor reaches a `THEN`, so no next-token guard is needed.
       if (hasKeywordBeforeBoundary(codeTokens, i + 1, 'THEN')) {
@@ -1480,21 +1466,21 @@ function checkSqlScriptBlocks(
       continue;
     }
 
-    if (up === 'FOR' && parenDepth === 0 && prevUp !== 'END' && prevUp !== 'HANDLER' && isBoundaryPrev) {
+    if (up === 'FOR' && parenDepth === 0 && prevUp !== 'END' && prevUp !== 'HANDLER' && startsCompound) {
       if (hasKeywordBeforeBoundary(codeTokens, i + 1, 'DO')) {
         stack.push({ kind: 'FOR', start: tok.start, end: tok.end });
       }
       continue;
     }
 
-    if (up === 'WHILE' && parenDepth === 0 && prevUp !== 'END' && isBoundaryPrev) {
+    if (up === 'WHILE' && parenDepth === 0 && prevUp !== 'END' && startsCompound) {
       if (hasKeywordBeforeBoundary(codeTokens, i + 1, 'DO')) {
         stack.push({ kind: 'WHILE', start: tok.start, end: tok.end });
       }
       continue;
     }
 
-    if (up === 'LOOP' && parenDepth === 0 && prevUp !== 'END' && isBoundaryPrev && hasOpenCompound()) {
+    if (up === 'LOOP' && parenDepth === 0 && prevUp !== 'END' && startsCompound && hasOpenCompound()) {
       stack.push({ kind: 'LOOP', start: tok.start, end: tok.end });
       continue;
     }
@@ -2524,8 +2510,6 @@ const EXPR_BINARY_ONLY_OPS = new Set<string>([
   '=>',
 ]);
 
-const STMT_BLOCK_END_STOP_PREV = new Set<string>([';', ',', '(', '[', '.', '::', ':=', '=', '=>', ...STMT_BLOCK_END_STOP_PREV_WORDS]);
-
 type ExprClauseKind =
   | 'select'
   | 'where'
@@ -2782,7 +2766,6 @@ function checkSqlExpressionsAndClauses(
     // Missing `;` between statements inside BEGIN ... END (HANA-SYN-025)
     if (
       parenDepth === 0 &&
-      tok.nlBefore > 0 &&
       prev &&
       blockStack.length > 0 &&
       i !== blockBodyStart
@@ -2794,9 +2777,7 @@ function checkSqlExpressionsAndClauses(
         !topBlk.isLibraryRoot &&
         topBlk.kind !== 'CASE' &&
         !insideCaseExpr &&
-        !STMT_BLOCK_END_STOP_PREV.has(prevUp) &&
-        prev.type !== 'op' &&
-        !endsPragma(codeTokens, i - 1)
+        startsLineAfterOpenStatement(codeTokens, i)
       ) {
         const isAssignmentStart =
           ((tok.type === 'word' || tok.type === 'var') && codeTokens[i + 1]?.text === ':=') ||
@@ -2808,8 +2789,7 @@ function checkSqlExpressionsAndClauses(
           (up === 'INSERT' && !['AFTER', 'BEFORE', 'INSTEAD'].includes(prevUp)) ||
           (up === 'UPDATE' && !['FOR', 'ON', 'AFTER', 'BEFORE'].includes(prevUp)) ||
           (up === 'DELETE' && !['ON', 'AFTER', 'BEFORE'].includes(prevUp)) ||
-          (up === 'IF' && hasKeywordBeforeBoundary(codeTokens, i + 1, 'THEN')) ||
-          (up === 'FOR' && prevUp !== 'HANDLER' && hasKeywordBeforeBoundary(codeTokens, i + 1, 'DO')) ||
+          opensCompoundAfterMissingSemicolon(codeTokens, i) ||
           ((up === 'SELECT' || withStart(codeTokens, i) === 'query') && !stmtAllowsSubSelectAtDepth.get(0) && !afterSetQuantifier) ||
           withStart(codeTokens, i) === 'statement';
         const isBlockEndWithoutSemi = up === 'END' && topBlk.hasStmtToken;
@@ -2879,7 +2859,11 @@ function checkSqlExpressionsAndClauses(
         }
         continue;
       }
-      const prevIsStmtBoundary = !prev || COMPOUND_BOUNDARY_PREV.has(prevUp);
+      // A compound statement after a statement that lost its `;` (`HANA-SYN-025` item 2a) still opens its block.
+      const prevIsStmtBoundary =
+        !prev ||
+        COMPOUND_BOUNDARY_PREV.has(prevUp) ||
+        (blockStack.length > 0 && blockStack[blockStack.length - 1].kind !== 'CASE' && opensCompoundAfterMissingSemicolon(codeTokens, i));
       if (prevIsStmtBoundary) {
         if (up === 'IF' && hasKeywordBeforeBoundary(codeTokens, i + 1, 'THEN')) {
           blockStack.push({ kind: 'IF', isLibraryRoot: false, hasStmtToken: false });
@@ -3524,27 +3508,6 @@ function checkSqlExpressionsAndClauses(
   while (exprStack.length > 0) {
     checkDanglingBeforeBoundary(exprStack.pop()!, 'EOF');
   }
-}
-
-/**
- * `codeTokens[k]` ends a SQLScript pragma `@name` or `@name(...)`, which prefixes the next statement and is not
- * itself a statement: no `;` follows it (`HANA-SYN-025`).
- */
-function endsPragma(codeTokens: readonly Token[], k: number): boolean {
-  let nameIdx = k;
-  if (codeTokens[k]?.text === ')') {
-    let depth = 0;
-    for (let b = k; b >= 0; b--) {
-      if (codeTokens[b].text === ')') depth++;
-      else if (codeTokens[b].text === '(' && --depth === 0) {
-        nameIdx = b - 1;
-        break;
-      } else if (codeTokens[b].text === ';') return false;
-    }
-  }
-  const name = codeTokens[nameIdx];
-  const at = codeTokens[nameIdx - 1];
-  return name?.type === 'word' && at?.text === '@' && !name.wsBefore;
 }
 
 /** Upper-case names of the cursors declared in a section: `DECLARE CURSOR <c>` and `DECLARE <c> CURSOR`. */

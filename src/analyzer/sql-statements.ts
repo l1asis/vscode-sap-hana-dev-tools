@@ -26,6 +26,7 @@ import {
   LIBRARY_MEMBER_STARTERS,
   SQLSCRIPT_STATEMENT_STARTERS,
   SQL_STATEMENT_STARTERS,
+  STMT_BLOCK_END_STOP_PREV_WORDS,
 } from './keyword-sets';
 export { SQL_STATEMENT_STARTERS, SQLSCRIPT_STATEMENT_STARTERS } from './keyword-sets';
 
@@ -196,6 +197,106 @@ export function assignsSectionVariable(tokens: readonly Token[], i: number, vari
 }
 
 /**
+ * True when the word `targetWord` (`THEN`, `DO`) follows `tokens[startIdx - 1]` at parenthesis depth 0 before the
+ * statement ends at `;`, `BEGIN` or `END`.
+ */
+export function hasKeywordBeforeBoundary(tokens: readonly Token[], startIdx: number, targetWord: string): boolean {
+  let depth = 0;
+  for (let k = startIdx; k < tokens.length; k++) {
+    const t = tokens[k];
+    if (t.text === '(') {
+      depth++;
+      continue;
+    }
+    if (t.text === ')') {
+      depth = Math.max(0, depth - 1);
+      continue;
+    }
+    if (depth === 0) {
+      if (t.text === ';') return false;
+      if (t.type === 'word') {
+        const up = t.text.toUpperCase();
+        if (up === targetWord) return true;
+        if (up === 'BEGIN' || up === 'END') return false;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * `tokens[k]` ends a SQLScript pragma `@name` or `@name(...)`, which prefixes the next statement and is not
+ * itself a statement: no `;` follows it (`HANA-SYN-025`).
+ */
+function endsPragma(tokens: readonly Token[], k: number): boolean {
+  let nameIdx = k;
+  if (tokens[k]?.text === ')') {
+    let depth = 0;
+    for (let b = k; b >= 0; b--) {
+      if (tokens[b].text === ')') depth++;
+      else if (tokens[b].text === '(' && --depth === 0) {
+        nameIdx = b - 1;
+        break;
+      } else if (tokens[b].text === ';') return false;
+    }
+  }
+  const name = tokens[nameIdx];
+  const at = tokens[nameIdx - 1];
+  return name?.type === 'word' && at?.text === '@' && !name.wsBefore;
+}
+
+/**
+ * `tokens[i]` is the `FOR` of a loop header, `FOR <v> IN | AS`: not the `FOR UPDATE` / `FOR SHARE LOCK` clause of a
+ * query that continues on its own line.
+ */
+export function isForLoopHeader(tokens: readonly Token[], i: number): boolean {
+  const loopWord = tokens[i + 2]?.type === 'word' ? tokens[i + 2].text.toUpperCase() : '';
+  return isNameToken(tokens[i + 1]) && (loopWord === 'IN' || loopWord === 'AS');
+}
+
+/** Tokens after which the statement goes on past the line end (`HANA-SYN-025` item 2a). */
+const CONTINUES_ON_NEXT_LINE = new Set<string>([';', ',', '(', '[', '.', '::', ':=', '=', '=>', ...STMT_BLOCK_END_STOP_PREV_WORDS]);
+
+/**
+ * `tokens[i]` starts a line, and the token before it is no operator, punctuation, word of catalog role
+ * `block-end-stop-prev` or pragma: the statement on the previous line is not continued. A statement starter here
+ * begins a new statement, and the `;` before it is missing (`HANA-SYN-025` item 2a).
+ */
+export function startsLineAfterOpenStatement(tokens: readonly Token[], i: number): boolean {
+  const tok = tokens[i];
+  const prev = tokens[i - 1];
+  if (!tok || !prev || tok.nlBefore === 0 || prev.type === 'op') return false;
+  const prevUp = prev.type === 'word' ? prev.text.toUpperCase() : prev.text;
+  return !CONTINUES_ON_NEXT_LINE.has(prevUp) && !endsPragma(tokens, i - 1);
+}
+
+/**
+ * `tokens[i]` opens a compound statement (`IF ... THEN`, `WHILE ... DO`, `FOR ... DO`, `LOOP`) on a line after a
+ * statement whose `;` is missing (`HANA-SYN-025` item 2a). The block trackers open its block as after a `;`, so the
+ * one missing `;` is not also reported at the statement's `END <kind>` (`HANA-SYN-020`) or inside its body
+ * (`HANA-SYN-029`). The caller checks that `tokens[i]` lies in a block's statement list at parenthesis depth 0.
+ */
+export function opensCompoundAfterMissingSemicolon(tokens: readonly Token[], i: number): boolean {
+  const tok = tokens[i];
+  if (tok?.type !== 'word' || !startsLineAfterOpenStatement(tokens, i)) return false;
+  const prev = tokens[i - 1];
+  const prevUp = prev.type === 'word' ? prev.text.toUpperCase() : '';
+  if (prevUp === 'END') return false;
+  switch (tok.text.toUpperCase()) {
+    case 'IF':
+      return hasKeywordBeforeBoundary(tokens, i + 1, 'THEN');
+    case 'WHILE':
+      return hasKeywordBeforeBoundary(tokens, i + 1, 'DO');
+    case 'FOR':
+      return prevUp !== 'HANDLER' && isForLoopHeader(tokens, i) && hasKeywordBeforeBoundary(tokens, i + 1, 'DO');
+    case 'LOOP':
+      return true;
+    default:
+      return false;
+  }
+}
+
+/**
  * Walks every statement of a SQL section and reports invalid statement starters (`HANA-SYN-041`, or
  * `HANA-SYN-021` with a QuickFix when the starter is a typo of a valid keyword for the scope).
  */
@@ -264,9 +365,11 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
 
   /**
    * Scans from `i` to the end of a simple statement: the `;` (returned index) or a stop word / `BEGIN`
-   * (returned index, not consumed) at parenthesis depth 0 outside `CASE ... END` expressions.
+   * (returned index, not consumed) at parenthesis depth 0 outside `CASE ... END` expressions. In a block
+   * (`inBlock`), a compound statement on a later line ends it too: its `;` is missing (`HANA-SYN-025` item 2a,
+   * reported by the token heuristic), and the compound statement is walked as the next statement.
    */
-  const scanToEnd = (i: number, stops: ReadonlySet<string>): number => {
+  const scanToEnd = (i: number, stops: ReadonlySet<string>, inBlock: boolean): number => {
     let depth = 0;
     let caseDepth = 0;
     for (let k = i; k < n; k++) {
@@ -285,6 +388,7 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
         if (w === 'CASE') caseDepth++;
         else if (w === 'END' && caseDepth > 0 && !END_SUFFIXES.has(up(k + 1))) caseDepth--;
         else if (caseDepth === 0 && k > i && stops.has(w)) return k;
+        else if (caseDepth === 0 && k > i && inBlock && opensCompoundAfterMissingSemicolon(T, k)) return k;
       }
     }
     return n;
@@ -444,7 +548,7 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
     }
 
     validateStarter(i, scope);
-    const end = scanToEnd(i, scope === 'top' ? NO_STOPS : stops);
+    const end = scanToEnd(i, scope === 'top' ? NO_STOPS : stops, scope === 'block');
     hooks?.checkStatement?.(i, end, scope, handlerBody);
     // `HANA-SYN-025` item 2b: the statement runs into the `END` / `ELSE` / `ELSEIF` / `WHEN` ending its statement
     // list. A `MERGE` inside a `CASE` statement branch is cut at its own `WHEN [NOT] MATCHED` instead.
