@@ -12,15 +12,14 @@ import {
   type DiagnosticSeverityLevel,
   type DiagnosticTagKind,
   renamedPath,
-  resolveTargetPlatform,
 } from './types';
+import { currentTargetPlatforms, onDidChangeTargetPlatforms } from './platform-tracker';
 
 const DIAGNOSTIC_SOURCE = 'SAP HANA';
 
 function readAnalyzerOptions(): { enabled: boolean; options: AnalyzerOptions } {
   const cfg = vscode.workspace.getConfiguration('hanasql').get<Record<string, unknown>>('analyze') ?? {};
   const enabled = cfg.enable !== false;
-  const targetPlatform = resolveTargetPlatform(cfg.targetPlatform);
 
   return {
     enabled,
@@ -30,7 +29,7 @@ function readAnalyzerOptions(): { enabled: boolean; options: AnalyzerOptions } {
       migration: cfg.migration !== false,
       calculationView: cfg.calculationView !== false,
       syntax: cfg.syntax !== false,
-      targetPlatform,
+      targetPlatforms: currentTargetPlatforms(),
       fileNameConvention: cfg.fileNameConvention === true,
       variableColon:
         cfg.variableColon === 'off' || cfg.variableColon === 'all' || cfg.variableColon === 'sql'
@@ -249,6 +248,8 @@ export function registerAnalyzerFeatures(): vscode.Disposable[] {
         refreshAllOpen();
       }
     }),
+    // a setting or a workspace marker changed the target platform set (sql-intellisense.md §11.2)
+    onDidChangeTargetPlatforms(() => refreshAllOpen()),
     // TypeScript took over or gave back XSJS syntax errors (xsjs-language-service.md §6.2)
     onDidChangeXsjsMode(() => refreshAllOpen()),
     // a package.json can switch the XSJS dialect of the files below it (xsjs-language-service.md §7.2)

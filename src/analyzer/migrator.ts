@@ -1,3 +1,4 @@
+import { onlyPlatform } from './target-platforms';
 import { cdsTokenize, type CdsToken } from '../formatter/cds';
 import {
   kvTokenize,
@@ -1340,8 +1341,7 @@ export function convertArtifactDirection(
 export function analyzeMigration(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
   const { text, languageId, filePath, options } = ctx;
   if (options?.migration === false) return [];
-  const targetPlatform = options?.targetPlatform ?? 'auto';
-  if (targetPlatform === 'xsc') return [];
+  if (onlyPlatform(options?.targetPlatforms, 'xsc')) return [];
 
   const diagnostics: AnalyzerDiagnostic[] = [];
   const endOffset = Math.min(text.length, Math.max(1, text.indexOf('\n') === -1 ? text.length : text.indexOf('\n')));

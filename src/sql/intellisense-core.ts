@@ -1,3 +1,4 @@
+import { availableOn, platformSet, targetsPlatform, unavailableNote, type TargetPlatforms } from '../analyzer/target-platforms';
 import {
   SQL_BUILT_IN_LIBRARIES,
   SQL_FUNCTIONS,
@@ -6,6 +7,7 @@ import {
   SQL_KEYWORDS_MAP,
   SQL_LIBRARY_MEMBERS,
   SQL_SYSTEM_VARIABLES,
+  type SqlBuiltinLibraryInfo,
   type SqlFunctionEntry,
   type SqlFunctionParamDoc,
   type SqlKeywordEntry,
@@ -23,8 +25,6 @@ import {
   previewBlockSnippet,
   type BlockSnippet,
 } from './block-snippets';
-
-export type TargetPlatform = 'auto' | 'xsc' | 'hdi' | 'cloud';
 
 /**
  * `[XSC]` languages whose `<Name>` template parameters get no SQL hover or completion (sql-intellisense.md §1.1,
@@ -45,7 +45,8 @@ export interface SqlIntelliSenseOptions {
   readonly keywordCase?: CaseMode;
   readonly functionCase?: CaseMode;
   readonly dataTypeCase?: CaseMode;
-  readonly targetPlatform?: TargetPlatform;
+  /** The resolved target platform set (§11); missing or empty counts as every platform. */
+  readonly targetPlatforms?: TargetPlatforms;
   /** `<Name>` is a template parameter, not SQL: no hover on it, no completion right after `<` (§1.1). */
   readonly templatePlaceholders?: boolean;
   /** Offer block snippets (§9, `hanasql.sql.blockSnippets`). Default `true`. */
@@ -415,7 +416,9 @@ function functionHeadline(fn: SqlFunctionEntry): string {
 function formatFunctionMarkdown(fn: SqlFunctionEntry, options?: SqlIntelliSenseOptions): string {
   const sigLines = fn.signatures.map((s) => `${s} -> ${fn.returnType}`).join('\n');
   const lines = [`\`\`\`sql\n${sigLines}\n\`\`\``, functionHeadline(fn)];
-  if (fn.deprecatedInCloud && options?.targetPlatform === 'cloud') {
+  const note = unavailableNote(fn.platforms, options?.targetPlatforms);
+  if (note) lines.push(note);
+  if (fn.deprecatedInCloud && targetsPlatform(options?.targetPlatforms, 'cloud')) {
     lines.push('**@deprecated** `CE_*` calculation engine operators are not supported in SAP HANA Cloud; rewrite using standard SQL.');
   }
   if (fn.description) {
@@ -435,7 +438,18 @@ function formatFunctionMarkdown(fn: SqlFunctionEntry, options?: SqlIntelliSenseO
   return lines.join('\n\n');
 }
 
-function formatKeywordMarkdown(entry: SqlKeywordEntry): string {
+/** Card of a built-in SQLScript library (`USING SYS.SQLSCRIPT_STRING AS <alias>;`). */
+function libraryMarkdown(lib: SqlBuiltinLibraryInfo, platforms: TargetPlatforms): string {
+  const note = unavailableNote(lib.platforms, platforms);
+  return [
+    `\`\`\`sql\nUSING ${lib.fullName} AS <alias>;\n\`\`\``,
+    `_Built-in SQLScript library_ · ${platformBadges(lib.platforms)}`,
+    ...(note ? [note] : []),
+    lib.description,
+  ].join('\n\n');
+}
+
+function formatKeywordMarkdown(entry: SqlKeywordEntry, options?: SqlIntelliSenseOptions): string {
   const platforms = entry.platforms.map((p) => `\`[${p}]\``).join(' ');
   const label =
     entry.kind === 'type'
@@ -450,7 +464,8 @@ function formatKeywordMarkdown(entry: SqlKeywordEntry): string {
               ? 'built-in function'
               : `${entry.category} keyword`;
   const displayName = entry.kind === 'sysvar' ? `::${entry.name}` : entry.name;
-  return `\`\`\`sql\n${displayName}\n\`\`\`\n\nSAP HANA ${label} (${platforms}).`;
+  const note = unavailableNote(entry.platforms, options?.targetPlatforms);
+  return `\`\`\`sql\n${displayName}\n\`\`\`\n\nSAP HANA ${label} (${platforms}).${note ? `\n\n${note}` : ''}`;
 }
 
 function toFunctionCompletion(
@@ -464,7 +479,7 @@ function toFunctionCompletion(
   const casedName = applyCase(fn.name, fnCase);
   const { insertText, isSnippet } = buildFunctionInsertText(casedName, fn, text, offset);
   const dep =
-    fn.deprecatedInCloud && options?.targetPlatform === 'cloud'
+    fn.deprecatedInCloud && targetsPlatform(options?.targetPlatforms, 'cloud')
       ? 'Deprecated in SAP HANA Cloud; prefer standard SQL.'
       : undefined;
 
@@ -508,7 +523,8 @@ export function getSqlCompletions(
   if (state.inComment) return [];
 
   // 0. String literals of `ALTER SYSTEM ALTER CONFIGURATION` (configuration-rules.md §3.1)
-  const config = getConfigCompletions(text, offset, options.targetPlatform ?? 'auto');
+  const platforms = platformSet(options.targetPlatforms);
+  const config = getConfigCompletions(text, offset, platforms);
   if (config) {
     return config.map((c) => ({
       label: c.label,
@@ -526,7 +542,7 @@ export function getSqlCompletions(
   if (options.templatePlaceholders && isTypingTemplatePlaceholder(text, offset)) return [];
 
   // 0b. Objects of a cataloged schema after `_SYS_STATISTICS.`, `_SYS_AFL.`, `"SAP_PA_APL"."` (sql-intellisense.md §7)
-  const objects = getObjectCompletions(text.slice(0, offset), options.targetPlatform ?? 'auto');
+  const objects = getObjectCompletions(text.slice(0, offset), platforms);
   if (objects) {
     return objects.map((o) => ({
       label: o.label,
@@ -553,6 +569,7 @@ export function getSqlCompletions(
     const beforeColons = wordStart >= 3 ? masked[wordStart - 3] : '';
     if (!beforeColons || !SQL_IDENT_RE.test(beforeColons)) {
       return SQL_SYSTEM_VARIABLES
+        .filter((v) => availableOn(v.platforms, platforms))
         .filter((v) => !lowerPrefix || v.name.toLowerCase().startsWith(lowerPrefix))
         .map((v) => {
           const cased = applyCase(v.name, keywordCase);
@@ -562,7 +579,7 @@ export function getSqlCompletions(
             filterText: `::${cased}`,
             kind: 'variable' as const,
             detail: 'SQLScript system variable',
-            documentation: formatKeywordMarkdown(v),
+            documentation: formatKeywordMarkdown(v, options),
             sortPrefix: '0',
             replaceStart: wordStart - 2,
             replaceEnd: offset,
@@ -585,6 +602,7 @@ export function getSqlCompletions(
       if (!resolvedLib) return [];
       const members = SQL_LIBRARY_MEMBERS[resolvedLib] ?? [];
       return members
+        .filter((m) => availableOn(m.platforms, platforms))
         .filter((m) => !lowerPrefix || m.name.toLowerCase().startsWith(lowerPrefix))
         .map((m) => toFunctionCompletion(m, text, offset, options, '0'));
     }
@@ -613,6 +631,7 @@ export function getSqlCompletions(
 
   if (isUsingContext || isSysDotContext) {
     const libCandidates: SqlCompletionCandidate[] = SQL_BUILT_IN_LIBRARIES
+      .filter((lib) => availableOn(lib.platforms, platforms))
       .filter((lib) => !lowerPrefix || lib.name.toLowerCase().startsWith(lowerPrefix))
       .map((lib) => {
         const cased = applyCase(lib.name, keywordCase);
@@ -621,14 +640,14 @@ export function getSqlCompletions(
           insertText: cased,
           kind: 'module' as const,
           detail: lib.fullName,
-          documentation: `\`\`\`sql\nUSING ${lib.fullName} AS <alias>;\n\`\`\`\n\n${lib.description}`,
+          documentation: libraryMarkdown(lib, platforms),
           sortPrefix: '0',
         };
       });
 
     if (isSysDotContext) {
       for (const fn of SQL_FUNCTIONS) {
-        if (fn.library !== 'SYS') continue;
+        if (fn.library !== 'SYS' || !availableOn(fn.platforms, platforms)) continue;
         if (lowerPrefix && !fn.name.toLowerCase().startsWith(lowerPrefix)) continue;
         libCandidates.push(toFunctionCompletion(fn, text, offset, options, '2'));
       }
@@ -647,6 +666,7 @@ export function getSqlCompletions(
 
   for (const fn of SQL_FUNCTIONS) {
     if (lowerPrefix && !fn.name.toLowerCase().startsWith(lowerPrefix)) continue;
+    if (!availableOn(fn.platforms, platforms)) continue;
     emittedUpper.add(fn.name.toUpperCase());
     candidates.push(toFunctionCompletion(fn, text, offset, options, fn.deprecatedInCloud ? '3' : '2'));
   }
@@ -656,6 +676,7 @@ export function getSqlCompletions(
     const upper = kw.name.toUpperCase();
     if (emittedUpper.has(upper)) continue;
     if (lowerPrefix && !kw.name.toLowerCase().startsWith(lowerPrefix)) continue;
+    if (!availableOn(kw.platforms, platforms)) continue;
     const cased =
       kw.kind === 'type'
         ? applyCase(kw.name, dataTypeCase)
@@ -667,7 +688,7 @@ export function getSqlCompletions(
       insertText: cased,
       kind: mapKeywordKind(kw),
       detail: kw.kind === 'type' ? 'SAP HANA data type' : `SQL ${kw.kind}`,
-      documentation: formatKeywordMarkdown(kw),
+      documentation: formatKeywordMarkdown(kw, options),
       sortPrefix: kw.kind === 'type' ? '2' : '1',
     });
   }
@@ -728,12 +749,13 @@ export function getSqlHover(
 ): SqlHoverResult | null {
   const state = scanSqlToMask(text, offset);
   if (state.inComment) return null;
-  if (state.inString) return getConfigHover(text, offset, options.targetPlatform ?? 'auto');
+  const platforms = platformSet(options.targetPlatforms);
+  if (state.inString) return getConfigHover(text, offset, platforms);
   if (options.templatePlaceholders && isOnTemplatePlaceholder(text, offset)) return null;
   // Local symbols of a SQLScript body (sql-intellisense.md §8.8): declarations, :name references, bare names.
   const symbolHover = getSqlScriptSymbolHover(text, offset);
   if (symbolHover) return symbolHover;
-  const objectHover = getObjectHover(text, offset, options.targetPlatform ?? 'auto');
+  const objectHover = getObjectHover(text, offset, platforms);
   if (objectHover) return objectHover;
   if (state.inDoubleQuote) return null;
 
@@ -754,7 +776,7 @@ export function getSqlHover(
       const sysvar = SQL_SYSTEM_VARIABLES.find((v) => v.name.toUpperCase() === identUpper);
       if (sysvar) {
         return {
-          markdown: formatKeywordMarkdown(sysvar),
+          markdown: formatKeywordMarkdown(sysvar, options),
           start: start - 2,
           end,
         };
@@ -813,7 +835,7 @@ export function getSqlHover(
   const libInfo = LIBRARIES_BY_NAME.get(identUpper);
   if (libInfo) {
     return {
-      markdown: `\`\`\`sql\nUSING ${libInfo.fullName} AS <alias>;\n\`\`\`\n\n${libInfo.description}`,
+      markdown: libraryMarkdown(libInfo, platforms),
       start,
       end,
     };
@@ -849,7 +871,7 @@ export function getSqlHover(
   // 5. SQL keyword / type / constant
   if (kw) {
     return {
-      markdown: formatKeywordMarkdown(kw),
+      markdown: formatKeywordMarkdown(kw, options),
       start,
       end,
     };
@@ -1004,7 +1026,7 @@ export function getSqlSignatureHelp(
   if (openParen < 0) return null;
 
   // Procedures of a cataloged schema: `CALL _SYS_AFL.PAL_KMEANS(`, `"SAP_PA_APL"."sap.pa.apl.base::APPLY_MODEL"(`
-  const procedures = getObjectSignatures(text.slice(0, openParen));
+  const procedures = getObjectSignatures(text.slice(0, openParen), platformSet(options.targetPlatforms));
   if (procedures) {
     const signatures: SqlSignatureInfo[] = procedures.map((p) => ({ ...p }));
     const activeSignature = selectActiveSignature(signatures, commaCount);
@@ -1044,13 +1066,14 @@ export function getSqlSignatureHelp(
   const fn = fnEntry;
 
   const deprecated =
-    fn.deprecatedInCloud && options.targetPlatform === 'cloud'
+    fn.deprecatedInCloud && targetsPlatform(options.targetPlatforms, 'cloud')
       ? 'CE_* operators are deprecated in SAP HANA Cloud; rewrite using standard SQL.'
       : undefined;
+  const note = unavailableNote(fn.platforms, options.targetPlatforms);
 
   const signatures: SqlSignatureInfo[] = fn.signatures.map((sig) => ({
     label: `${sig} -> ${fn.returnType}`,
-    documentation: fn.description,
+    documentation: note ? [note, fn.description].filter(Boolean).join(' · ') : fn.description,
     ...(deprecated ? { deprecated } : {}),
     parameters: buildSignatureParams(fn, sig),
   }));

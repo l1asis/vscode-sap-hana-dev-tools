@@ -2618,6 +2618,27 @@
           "default": true,
           "markdownDescription": "Enable offline lexical and structural syntax error diagnostics (`HANA-SYN-*`) across SQL, SQLScript, JSON, CDS, Classic KV, and XSJS artifacts."
         },
+        "hanasql.targetPlatforms": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "xsc",
+              "xsa",
+              "hdi",
+              "cloud"
+            ],
+            "enumDescriptions": [
+              "SAP HANA XS Classic.",
+              "SAP HANA XS Advanced: same as `hdi`, since its database modules deploy through HDI.",
+              "SAP HANA Deployment Infrastructure (HDI) containers.",
+              "SAP HANA Cloud."
+            ]
+          },
+          "uniqueItems": true,
+          "default": [],
+          "markdownDescription": "SAP HANA platforms this workspace deploys to, such as `[\"xsc\", \"xsa\"]` during a migration or `[\"hdi\", \"cloud\"]`. Completion offers only keywords, types, functions, schema objects and configuration parameters documented for these platforms, and platform-specific rules follow them: `CE_*` operators are errors when `cloud` is the only platform, and the HDI migration hints are hidden when `xsc` is the only platform. Empty: `#hanasql.analyze.targetPlatform#` decides, and when that is `auto`, the workspace files decide (`.xsapp` and `.xsaccess` mean XS Classic; `.hdiconfig` and `mta.yaml` mean HDI or SAP HANA Cloud). Without such files, every platform is on."
+        },
         "hanasql.analyze.targetPlatform": {
           "type": "string",
           "enum": [
@@ -2628,14 +2649,14 @@
             "cloud"
           ],
           "enumDescriptions": [
-            "Report the rules of every platform.",
+            "Detect the platforms from the workspace files; every platform when none is found.",
             "SAP HANA XS Classic: hide the HDI migration hints.",
             "SAP HANA XS Advanced: same as `hdi`, since its database modules deploy through HDI.",
             "SAP HANA Deployment Infrastructure (HDI) containers.",
             "SAP HANA Cloud: `CE_*` operators become errors."
           ],
           "default": "auto",
-          "markdownDescription": "Target SAP HANA platform controlling platform-specific rules (`cloud` escalates `CE_*` operators to errors; `xsc` suppresses HDI migration hints). `xsa` behaves like `hdi`."
+          "markdownDescription": "Single target SAP HANA platform. Used only when `#hanasql.targetPlatforms#` is empty; set that list to name several platforms. `xsa` behaves like `hdi`."
         },
         "hanasql.analyze.rules": {
           "type": "object",

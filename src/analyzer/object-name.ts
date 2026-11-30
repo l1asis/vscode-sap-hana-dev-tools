@@ -3,6 +3,7 @@
  * convention check `HANA-LINT-302` `[HDI]` `[CLOUD]`.
  * Spec: `docs/specs/diagnostics/naming-rules.md`.
  */
+import { onlyPlatform, targetsPlatform } from './target-platforms';
 import { isKeyValueArtifact } from '../formatter/detect';
 import { tokenize, type Token } from '../formatter/tokenizer';
 import { HDI_ROOT_TARGETS } from './keyword-sets';
@@ -146,9 +147,9 @@ export function analyzeObjectFileName(ctx: AnalyzerContext): AnalyzerDiagnostic[
   if (!root) return [];
 
   // §2.3
-  const platform = options?.targetPlatform ?? 'auto';
+  const platforms = options?.targetPlatforms;
   const xscMarkers = root.schemaQualified || root.defaultSchema;
-  const xsc = platform === 'xsc' || (platform === 'auto' && xscMarkers);
+  const xsc = onlyPlatform(platforms, 'xsc') || (targetsPlatform(platforms, 'xsc') && xscMarkers);
   let diag: AnalyzerDiagnostic | undefined;
   if (xsc) {
     if (!XSC_ROUTINE_LANGUAGES.has(languageId) || root.object === base) return [];

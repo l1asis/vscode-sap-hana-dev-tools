@@ -17,7 +17,7 @@ import {
   type SqlCompletionKind,
   type SqlIntelliSenseOptions,
 } from './intellisense-core';
-import { resolveTargetPlatform } from '../analyzer/types';
+import { currentTargetPlatforms } from '../analyzer/platform-tracker';
 import {
   findSqlScriptDefinition,
   findSqlScriptHighlights,
@@ -54,7 +54,7 @@ function readSqlOptions(languageId: string): SqlIntelliSenseOptions {
     keywordCase: cfg.get<CaseMode>('format.keywordCase', 'upper'),
     functionCase: cfg.get<CaseMode>('format.functionCase', 'upper'),
     dataTypeCase: cfg.get<CaseMode>('format.dataTypeCase', 'upper'),
-    targetPlatform: resolveTargetPlatform(cfg.get<unknown>('analyze.targetPlatform')),
+    targetPlatforms: currentTargetPlatforms(),
     templatePlaceholders: SQL_TEMPLATE_LANGUAGE_SET.has(languageId),
     blockSnippets: cfg.get<boolean>('sql.blockSnippets', true),
     topLevelStatements: SQL_SCRIPT_LANGUAGE_SET.has(languageId),

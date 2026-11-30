@@ -55,33 +55,63 @@ export interface SqlBuiltinLibraryInfo {
   readonly name: string;
   readonly fullName: string;
   readonly description: string;
+  /** Platforms of its members. */
+  readonly platforms: readonly SqlPlatform[];
 }
 
 export const SQL_BUILT_IN_LIBRARIES: readonly SqlBuiltinLibraryInfo[] = [
   {
     "name": "SQLSCRIPT_SYNC",
     "fullName": "SYS.SQLSCRIPT_SYNC",
-    "description": "Built-in SQLScript synchronization library (SLEEP_SECONDS, WAIT_SECONDS, mutex/barrier helpers) ([XSA]/[HDI]/[CLOUD])."
+    "description": "Built-in SQLScript synchronization library (SLEEP_SECONDS, WAIT_SECONDS, mutex/barrier helpers).",
+    "platforms": [
+      "XSC",
+      "XSA",
+      "HDI",
+      "CLOUD"
+    ]
   },
   {
     "name": "SQLSCRIPT_STRING",
     "fullName": "SYS.SQLSCRIPT_STRING",
-    "description": "Built-in SQLScript string formatting, splitting, and table summary library ([XSC]/[XSA]/[HDI]/[CLOUD])."
+    "description": "Built-in SQLScript string formatting, splitting, and table summary library.",
+    "platforms": [
+      "XSC",
+      "XSA",
+      "HDI",
+      "CLOUD"
+    ]
   },
   {
     "name": "SQLSCRIPT_PRINT",
     "fullName": "SYS.SQLSCRIPT_PRINT",
-    "description": "Built-in SQLScript console print helpers (PRINT_LINE, PRINT_TABLE) ([XSC]/[XSA]/[HDI]/[CLOUD])."
+    "description": "Built-in SQLScript console print helpers (PRINT_LINE, PRINT_TABLE).",
+    "platforms": [
+      "XSC",
+      "XSA",
+      "HDI",
+      "CLOUD"
+    ]
   },
   {
     "name": "SQLSCRIPT_LOGGING",
     "fullName": "SYS.SQLSCRIPT_LOGGING",
-    "description": "Built-in SQLScript structured logging configuration and log writer library ([XSA]/[HDI]/[CLOUD])."
+    "description": "Built-in SQLScript structured logging configuration and log writer library.",
+    "platforms": [
+      "XSA",
+      "HDI",
+      "CLOUD"
+    ]
   },
   {
     "name": "SQLSCRIPT_TEST",
     "fullName": "SYS.SQLSCRIPT_TEST",
-    "description": "Built-in SQLScript unit testing assertions and discovery helpers ([XSA]/[HDI]/[CLOUD])."
+    "description": "Built-in SQLScript unit testing assertions and discovery helpers.",
+    "platforms": [
+      "XSA",
+      "HDI",
+      "CLOUD"
+    ]
   }
 ];
 

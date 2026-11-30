@@ -12,22 +12,30 @@ export const PLUGIN_NAME = 'sap-hana-xsjs-ts-plugin';
 export interface XsjsPluginConfig {
   /** `false` when `hanasql.xsjs.languageService` is `off`: XSJS files get no TypeScript results. */
   readonly enabled: boolean;
-  /** Resolved `hanasql.analyze.targetPlatform`: `auto` | `xsc` | `hdi` | `cloud` (`xsa` resolves to `hdi`). */
-  readonly targetPlatform: string;
+  /** The resolved target platform set (`sql-intellisense.md` §11): `xsc`, `hdi`, `cloud`, `xsa` read as `hdi`. */
+  readonly targetPlatforms: readonly string[];
   /** `hanasql.xsjs.dialect`: resolved per file with `resolveDialect` (§7.2). */
   readonly dialect: XsjsDialectSetting;
 }
 
-export const DEFAULT_CONFIG: XsjsPluginConfig = { enabled: true, targetPlatform: 'auto', dialect: 'auto' };
+export const DEFAULT_CONFIG: XsjsPluginConfig = { enabled: true, targetPlatforms: ['xsc', 'hdi', 'cloud'], dialect: 'auto' };
 
 /** Merges a `configurePlugin` payload over the defaults, ignoring fields of the wrong type. */
 export function readConfig(raw: unknown): XsjsPluginConfig {
   const r = raw !== null && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   return {
     enabled: typeof r.enabled === 'boolean' ? r.enabled : DEFAULT_CONFIG.enabled,
-    targetPlatform: typeof r.targetPlatform === 'string' ? r.targetPlatform : DEFAULT_CONFIG.targetPlatform,
+    targetPlatforms: readPlatforms(r.targetPlatforms),
     dialect: readDialectSetting(r.dialect),
   };
+}
+
+/** A `targetPlatforms` payload: its known values, or every platform when none is known. */
+function readPlatforms(raw: unknown): readonly string[] {
+  const known = Array.isArray(raw)
+    ? DEFAULT_CONFIG.targetPlatforms.filter((p) => raw.includes(p) || (p === 'hdi' && raw.includes('xsa')))
+    : [];
+  return known.length > 0 ? known : DEFAULT_CONFIG.targetPlatforms;
 }
 
 /**
@@ -48,9 +56,9 @@ export function libFor(dialect: XsjsDialect): string[] {
 
 /**
  * Spec §3.1: strict-mode-only errors are dropped when the file runs on `@sap/xsjs` only
- * (target `hdi` / `cloud`, `xsjs` dialect of the file) and has no `'use strict'` of its own.
+ * (no `xsc` in the target platform set, `xsjs` dialect of the file) and has no `'use strict'` of its own.
  */
 export function dropsStrictModeErrors(config: XsjsPluginConfig, text: string, dialect: XsjsDialect): boolean {
-  const onNodeOnly = config.targetPlatform === 'hdi' || config.targetPlatform === 'cloud';
+  const onNodeOnly = !config.targetPlatforms.includes('xsc');
   return onNodeOnly && dialect === 'xsjs' && !hasUseStrictDirective(text);
 }

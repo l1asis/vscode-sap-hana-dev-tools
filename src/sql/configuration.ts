@@ -5,6 +5,7 @@
  * `HANA-LINT-201`..`206` rules. Pure TypeScript, no VS Code dependency.
  * Spec: docs/specs/diagnostics/configuration-rules.md.
  */
+import { ALL_PLATFORMS, availableOn, onlyPlatform, targetsOnPremise, targetsPlatform, type TargetPlatforms } from '../analyzer/target-platforms';
 import { tokenize, type Token } from '../formatter/tokenizer';
 import {
   CONFIG_PARAMETERS,
@@ -12,8 +13,6 @@ import {
   type ConfigParameterEntry,
   type ConfigParameterValues,
 } from './config-parameters';
-
-export type ConfigTarget = 'auto' | 'xsc' | 'hdi' | 'cloud';
 
 /** What a string literal of the statement names. */
 export type ConfigStringRole = 'file' | 'layer' | 'layerName' | 'section' | 'key' | 'value' | 'comment';
@@ -307,14 +306,12 @@ export function fileMatches(p: ConfigParameterEntry, file: string): boolean {
   return p.files.some((x) => x.toLowerCase() === f || (x === '<service>.ini' && f.endsWith('.ini') && f !== 'global.ini'));
 }
 
-/** Whether the target platform's reference documents the parameter (`auto`: either reference). */
-export function documentedFor(p: ConfigParameterEntry, target: ConfigTarget): boolean {
-  if (target === 'cloud') return p.platforms.includes('CLOUD');
-  if (target === 'xsc' || target === 'hdi') return p.platforms.some((x) => x !== 'CLOUD');
-  return true;
+/** Whether the reference of a platform in the target set documents the parameter (sql-intellisense.md §11.4). */
+export function documentedFor(p: ConfigParameterEntry, target: TargetPlatforms): boolean {
+  return availableOn(p.platforms, target);
 }
 
-/** Values of the edition the target uses; `auto` and an on-premise target use the Platform values. */
+/** Values of one edition: the Cloud values when `cloud` is true, the Platform values otherwise. */
 export function editionValues(p: ConfigParameterEntry, cloud: boolean): ConfigParameterValues {
   const base: ConfigParameterValues = {
     type: p.type,
@@ -334,19 +331,19 @@ export function editionValues(p: ConfigParameterEntry, cloud: boolean): ConfigPa
   return merged as unknown as ConfigParameterValues;
 }
 
-/** The editions to check a value against: Cloud for `cloud`, Platform for `xsc` / `hdi`, both for `auto`. */
-export function editionsFor(p: ConfigParameterEntry, target: ConfigTarget): ConfigParameterValues[] {
+/** The editions to check a value against: Cloud when `cloud` is in the set, Platform when `xsc` or `hdi` is. */
+export function editionsFor(p: ConfigParameterEntry, target: TargetPlatforms): ConfigParameterValues[] {
   const onPrem = p.platforms.some((x) => x !== 'CLOUD');
   const cloud = p.platforms.includes('CLOUD');
   const out: ConfigParameterValues[] = [];
-  if (onPrem && target !== 'cloud') out.push(editionValues(p, false));
-  if (cloud && (target === 'cloud' || target === 'auto')) out.push(editionValues(p, true));
+  if (onPrem && targetsOnPremise(target)) out.push(editionValues(p, false));
+  if (cloud && targetsPlatform(target, 'cloud')) out.push(editionValues(p, true));
   if (out.length === 0) out.push(editionValues(p, cloud && !onPrem));
   return out;
 }
 
 /** Parameters of `file` (all files when `file` is undefined) documented for the target. */
-export function parametersOf(file: string | undefined, target: ConfigTarget): ConfigParameterEntry[] {
+export function parametersOf(file: string | undefined, target: TargetPlatforms): ConfigParameterEntry[] {
   return CONFIG_PARAMETERS.filter((p) => documentedFor(p, target) && (file === undefined || fileMatches(p, file)));
 }
 
@@ -355,7 +352,7 @@ export function findParameters(
   file: string | undefined,
   section: string,
   key: string,
-  target: ConfigTarget = 'auto'
+  target: TargetPlatforms = ALL_PLATFORMS
 ): ConfigParameterEntry[] {
   const hits = CONFIG_PARAMETERS.filter(
     (p) =>
@@ -368,20 +365,20 @@ export function findParameters(
 }
 
 /** Whether `section` is a documented section of `file` (a template section matches by pattern). */
-export function sectionKnown(file: string | undefined, section: string, target: ConfigTarget = 'auto'): boolean {
+export function sectionKnown(file: string | undefined, section: string, target: TargetPlatforms = ALL_PLATFORMS): boolean {
   return parametersOf(file, target).some((p) => nameMatches(p.section, section));
 }
 
 /** Ini file names the catalog lists (without the `<service>.ini` placeholder). */
-export function knownFiles(target: ConfigTarget = 'auto'): string[] {
+export function knownFiles(target: TargetPlatforms = ALL_PLATFORMS): string[] {
   const files = new Set<string>();
   for (const p of parametersOf(undefined, target)) for (const f of p.files) if (f !== '<service>.ini') files.add(f);
   return [...files].sort();
 }
 
-/** Layers of the statement syntax: `SYSTEM` is not valid in SAP HANA Cloud. */
-export function statementLayers(target: ConfigTarget): readonly ConfigLayer[] {
-  return target === 'cloud' ? ['HOST', 'DATABASE'] : ['SYSTEM', 'HOST', 'DATABASE'];
+/** Layers of the statement syntax: `SYSTEM` is not valid in SAP HANA Cloud, so a Cloud-only set drops it. */
+export function statementLayers(target: TargetPlatforms): readonly ConfigLayer[] {
+  return onlyPlatform(target, 'cloud') ? ['HOST', 'DATABASE'] : ['SYSTEM', 'HOST', 'DATABASE'];
 }
 
 // ---------------------------------------------------------------------------
@@ -529,9 +526,9 @@ function valuesTable(v: ConfigParameterValues): string[] {
 }
 
 /** Hover card of one parameter (spec §3.2). */
-export function formatParameterMarkdown(p: ConfigParameterEntry, target: ConfigTarget = 'auto'): string {
+export function formatParameterMarkdown(p: ConfigParameterEntry, target: TargetPlatforms = ALL_PLATFORMS): string {
   const onPrem = p.platforms.some((x) => x !== 'CLOUD');
-  const primaryCloud = target === 'cloud' || !onPrem;
+  const primaryCloud = onlyPlatform(target, 'cloud') || !onPrem;
   const v = editionValues(p, primaryCloud);
   const lines = [
     `\`\`\`ini\n; ${p.files.join(', ')}\n[${p.section}]\n${p.key} = ${v.default !== undefined && !v.default.includes('\n') ? v.default : ''}\n\`\`\``,

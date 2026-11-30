@@ -1,3 +1,4 @@
+import { onlyPlatform } from './target-platforms';
 import { analyzeDelimiters, matchingOpener, type DelimTokenInput } from './delimiters';
 import { matchKeywordTypo } from './typo';
 import { XSJS_CATALOG } from '../xsjs/xsjs-catalog';
@@ -407,7 +408,7 @@ export function analyzeXsjs(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
   const { text } = ctx;
   const opts = ctx.options ?? {};
   const checkSec = opts.security ?? true;
-  const checkMig = (opts.migration ?? true) && opts.targetPlatform !== 'xsc';
+  const checkMig = (opts.migration ?? true) && !onlyPlatform(opts.targetPlatforms, 'xsc');
   const checkSyn = opts.syntax ?? true;
 
   const dialect = opts.xsjsDialect ?? 'xsjs';

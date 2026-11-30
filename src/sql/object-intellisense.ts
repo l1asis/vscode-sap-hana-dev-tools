@@ -3,17 +3,15 @@
  * tables and procedures, and the PAL / APL / BFL procedures of `_SYS_AFL` and `SAP_PA_APL`.
  * Spec: docs/specs/diagnostics/sql-intellisense.md §7. Pure TypeScript, no VS Code dependency.
  */
+import { ALL_PLATFORMS, availableOn, onlyPlatform, unavailableNote, type TargetPlatforms } from '../analyzer/target-platforms';
 import {
   AFL_PROCEDURES,
   SYSTEM_VIEWS,
   type AflProcedureEntry,
   type AflProcedureParam,
-  type SchemaObjectPlatform,
   type SystemViewColumn,
   type SystemViewEntry,
 } from './schema-objects';
-
-export type ObjectTarget = 'auto' | 'xsc' | 'hdi' | 'cloud';
 
 export type CatalogObject =
   | { readonly type: 'view'; readonly entry: SystemViewEntry }
@@ -47,8 +45,6 @@ function push(schema: string, o: CatalogObject): void {
 /** Schemas the catalogs know: `_SYS_STATISTICS`, `_SYS_AFL`, `SAP_PA_APL`. */
 export const CATALOG_SCHEMAS: readonly string[] = [...BY_SCHEMA.keys()];
 
-const visibleFor = (platforms: readonly SchemaObjectPlatform[], target: ObjectTarget): boolean =>
-  target === 'cloud' ? platforms.includes('CLOUD') : target === 'auto' ? true : platforms.some((p) => p !== 'CLOUD');
 
 /** Unquoted names compare upper-case; a quoted name compares as written (`"sap.pa.apl.base::CREATE_MODEL"`). */
 function findObject(schema: string, name: string, quoted: boolean): CatalogObject | undefined {
@@ -76,22 +72,29 @@ function columnLines(columns: readonly SystemViewColumn[]): string {
     .join('\n');
 }
 
-function viewMarkdown(v: SystemViewEntry, target: ObjectTarget): string {
+/** The platform badges of an entry, then the note of sql-intellisense.md §11.5 when it is outside the target set. */
+function platformLines(head: string, platforms: readonly string[], target: TargetPlatforms): string[] {
+  const note = unavailableNote(platforms, target);
+  return [`${head} · ${badges(platforms)}`, ...(note ? [note] : [])];
+}
+
+function viewMarkdown(v: SystemViewEntry, target: TargetPlatforms): string {
   const kind = v.kind === 'table' ? 'table' : v.kind === 'procedure' ? 'procedure' : 'view';
-  const columns = target === 'cloud' && v.cloudColumns ? v.cloudColumns : v.columns;
+  const cloudFirst = onlyPlatform(target, 'cloud');
+  const columns = cloudFirst && v.cloudColumns ? v.cloudColumns : v.columns;
   const lines = [
     columns
       ? `\`\`\`sql\n${qualified(v.schema, v.name)} (\n${columnLines(columns)}\n)\n\`\`\``
       : `\`\`\`sql\nCALL ${qualified(v.schema, v.name)};\n\`\`\``,
-    `_Embedded statistics service ${kind}_ · ${badges(v.platforms)}`,
+    ...platformLines(`_Embedded statistics service ${kind}_`, v.platforms, target),
   ];
   if (v.cloudColumns && v.columns) {
-    const other = target === 'cloud' ? v.columns : v.cloudColumns;
+    const other = cloudFirst ? v.columns : v.cloudColumns;
     const shown = new Set((columns ?? []).map((c) => c.name));
     const otherNames = new Set(other.map((c) => c.name));
     const only = other.filter((c) => !shown.has(c.name)).map((c) => `\`${c.name}\``);
     const missing = (columns ?? []).filter((c) => !otherNames.has(c.name)).map((c) => `\`${c.name}\``);
-    const edition = target === 'cloud' ? 'SAP HANA Platform' : 'SAP HANA Cloud';
+    const edition = cloudFirst ? 'SAP HANA Platform' : 'SAP HANA Cloud';
     const parts = [only.length ? `adds ${only.join(', ')}` : '', missing.length ? `has no ${missing.join(', ')}` : ''].filter(Boolean);
     if (parts.length) lines.push(`**${edition}:** ${parts.join('; ')}.`);
   }
@@ -112,18 +115,18 @@ function aflSignatureLabel(p: AflProcedureEntry, sig: readonly AflProcedureParam
   return `${qualified(p.schema, p.name)}(${sig.map(paramLabel).join(', ')})`;
 }
 
-function aflMarkdown(p: AflProcedureEntry): string {
+function aflMarkdown(p: AflProcedureEntry, target: TargetPlatforms): string {
   const sigs = p.signatures ?? [];
   const code = sigs.length
     ? sigs.map((s) => `CALL ${aflSignatureLabel(p, s)};`).join('\n')
     : `CALL ${qualified(p.schema, p.name)}(...);`;
-  const lines = [`\`\`\`sql\n${code}\n\`\`\``, `_${LIBRARY_LABELS[p.library]}_ · ${badges(p.platforms)}`];
+  const lines = [`\`\`\`sql\n${code}\n\`\`\``, ...platformLines(`_${LIBRARY_LABELS[p.library]}_`, p.platforms, target)];
   if (!sigs.length) lines.push('The guide prints no parameter table for this procedure.');
   return lines.join('\n\n');
 }
 
-export function objectMarkdown(o: CatalogObject, target: ObjectTarget = 'auto'): string {
-  return o.type === 'view' ? viewMarkdown(o.entry, target) : aflMarkdown(o.entry);
+export function objectMarkdown(o: CatalogObject, target: TargetPlatforms = ALL_PLATFORMS): string {
+  return o.type === 'view' ? viewMarkdown(o.entry, target) : aflMarkdown(o.entry, target);
 }
 
 // ---------------------------------------------------------------------------
@@ -134,7 +137,7 @@ export function objectMarkdown(o: CatalogObject, target: ObjectTarget = 'auto'):
  * Object names after `<schema>.` or inside `<schema>."` for a cataloged schema. `beforeCursor` is the raw text up to
  * the cursor (comments and strings already excluded by the caller).
  */
-export function getObjectCompletions(beforeCursor: string, target: ObjectTarget = 'auto'): ObjectCompletion[] | null {
+export function getObjectCompletions(beforeCursor: string, target: TargetPlatforms = ALL_PLATFORMS): ObjectCompletion[] | null {
   const m = new RegExp(`${PART}\\s*\\.\\s*(?:"((?:[^"]|"")*)|([A-Za-z0-9_$#]*))$`).exec(beforeCursor);
   if (!m) return null;
   const schema = schemaOf(m[1], m[2]);
@@ -146,7 +149,7 @@ export function getObjectCompletions(beforeCursor: string, target: ObjectTarget 
   const replaceStart = replaceEnd - typed.length;
   const out: ObjectCompletion[] = [];
   for (const o of list) {
-    if (!visibleFor(o.entry.platforms, target)) continue;
+    if (!availableOn(o.entry.platforms, target)) continue;
     const name = o.entry.name;
     const bare = /^[A-Z_][A-Z0-9_]*$/.test(name);
     if (!inQuotes && !bare) {
@@ -182,7 +185,7 @@ export function getObjectCompletions(beforeCursor: string, target: ObjectTarget 
 export function getObjectHover(
   text: string,
   offset: number,
-  target: ObjectTarget = 'auto'
+  target: TargetPlatforms = ALL_PLATFORMS
 ): { markdown: string; start: number; end: number } | null {
   // Scan the line around the cursor: qualified names never span lines in the catalogs' schemas.
   const lineStart = text.lastIndexOf('\n', offset - 1) + 1;
@@ -213,7 +216,7 @@ export function getObjectHover(
 // ---------------------------------------------------------------------------
 
 /** Procedure signatures for a call whose `(` is at the end of `beforeParen` (`CALL _SYS_AFL.PAL_KMEANS(`). */
-export function getObjectSignatures(beforeParen: string): ObjectSignature[] | null {
+export function getObjectSignatures(beforeParen: string, target: TargetPlatforms = ALL_PLATFORMS): ObjectSignature[] | null {
   const m = new RegExp(`${PART}\\s*\\.\\s*${PART}\\s*$`).exec(beforeParen);
   if (!m) return null;
   const quoted = m[3] !== undefined;
@@ -222,7 +225,7 @@ export function getObjectSignatures(beforeParen: string): ObjectSignature[] | nu
   const p = o.entry;
   return p.signatures!.map((sig) => ({
     label: aflSignatureLabel(p, sig),
-    documentation: `_${LIBRARY_LABELS[p.library]}_ · ${badges(p.platforms)}`,
+    documentation: platformLines(`_${LIBRARY_LABELS[p.library]}_`, p.platforms, target).join('\n\n'),
     parameters: sig.map((a) => ({ label: paramLabel(a), documentation: paramDoc(a) })),
   }));
 }

@@ -1,3 +1,5 @@
+import { ALL_PLATFORMS, type TargetPlatforms } from './target-platforms';
+
 export type DiagnosticSeverityLevel = 'error' | 'warning' | 'information' | 'hint';
 
 export type DiagnosticTagKind = 'deprecated' | 'unnecessary';
@@ -10,16 +12,7 @@ export type DiagnosticCategory =
   | 'calculationview'
   | 'syntax';
 
-export type TargetPlatform = 'auto' | 'xsc' | 'hdi' | 'cloud';
-
-/**
- * Reads a `hanasql.analyze.targetPlatform` value (sql-intellisense.md §2.3). `xsa` is an alias of `hdi`
- * because an XS Advanced database module deploys through HDI; unknown values fall back to `auto`.
- */
-export function resolveTargetPlatform(raw: unknown): TargetPlatform {
-  if (raw === 'xsa') return 'hdi';
-  return raw === 'xsc' || raw === 'hdi' || raw === 'cloud' || raw === 'auto' ? raw : 'auto';
-}
+export type { PlatformId, TargetPlatforms } from './target-platforms';
 
 /** `HANA-LINT-008` scope (performance-rules.md): no reports, SQL contexts only, or also imperative reads. */
 export type VariableColonMode = 'off' | 'sql' | 'all';
@@ -60,7 +53,8 @@ export interface AnalyzerOptions {
   readonly migration: boolean;
   readonly calculationView: boolean;
   readonly syntax: boolean;
-  readonly targetPlatform: TargetPlatform;
+  /** The resolved target platform set (sql-intellisense.md §11); empty counts as every platform. */
+  readonly targetPlatforms: TargetPlatforms;
   /** `HANA-LINT-302`: report HDI artifacts whose object name differs from the file name (`naming-rules.md`). */
   readonly fileNameConvention: boolean;
   /** `HANA-LINT-008`: SQLScript variable reads without `:` (`hanasql.analyze.variableColon`). */
@@ -85,7 +79,7 @@ export const DEFAULT_ANALYZER_OPTIONS: AnalyzerOptions = {
   migration: true,
   calculationView: true,
   syntax: true,
-  targetPlatform: 'auto',
+  targetPlatforms: ALL_PLATFORMS,
   fileNameConvention: false,
   variableColon: 'sql',
   xsjsDialect: 'xsjs',
