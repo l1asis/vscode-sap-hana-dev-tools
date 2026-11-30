@@ -1,0 +1,402 @@
+/**
+ * Workspace analysis without VS Code (docs/specs/diagnostics/workspace-analysis.md §10): language mapping,
+ * exclusion globs, discovery, decoding, positions, the summary text, and the samples tree.
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { ANALYZER_LANGUAGES, analyzeDocument } from '../src/analyzer/dispatch';
+import {
+  compileGlob,
+  createExcludeMatcher,
+  createLanguageIndex,
+  decodeFileText,
+  DEFAULT_WORKSPACE_EXCLUDE,
+  discoverFiles,
+  WORKSPACE_MAX_FILE_BYTES,
+  type DirectoryReader,
+  type EntryKind,
+  type LanguageContribution,
+} from '../src/analyzer/workspace-files';
+import { nodeDirectoryReader } from '../src/analyzer/workspace-node-fs';
+import { createPositionMapper, formatWorkspaceSummary, type SummaryInput } from '../src/analyzer/workspace-summary';
+import { REPO_ROOT, sampleLanguageId, walkSamples, BROKEN_SAMPLES_DIR } from './helpers/samples';
+
+const CONTRIBUTIONS = (
+  JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')) as {
+    contributes: { languages: LanguageContribution[] };
+  }
+).contributes.languages;
+
+const index = (associations?: unknown) =>
+  createLanguageIndex(CONTRIBUTIONS, { analyzerLanguages: ANALYZER_LANGUAGES, associations });
+
+// ---------------------------------------------------------------------------
+// language mapping (§2.2)
+// ---------------------------------------------------------------------------
+
+test('languages: contributed extensions and file names, ignoring case', () => {
+  const languageOf = index();
+  assert.equal(languageOf('db/src/LOAD.hdbprocedure'), 'hdbprocedure');
+  assert.equal(languageOf('db/src/LOAD.HDBPROCEDURE'), 'hdbprocedure');
+  assert.equal(languageOf('scripts/setup.sql'), 'hanasql');
+  assert.equal(languageOf('app/.xsaccess'), 'xsaccess');
+  assert.equal(languageOf('app/logic.xsjslib'), 'xsjslib');
+  assert.equal(languageOf('db/src/.hdiconfig'), 'hdiconfig');
+  // an alias extension of another language
+  assert.equal(languageOf('db/cfg/grantor.hdbsynonymgrantor'), 'hdbgrants');
+});
+
+test('languages: the longest extension wins', () => {
+  const languageOf = index();
+  assert.equal(languageOf('db/cfg/remote.hdbsynonymconfig'), 'hdbsynonymconfig');
+  assert.equal(languageOf('db/src/remote.hdbsynonym'), 'hdbsynonym');
+  assert.equal(languageOf('db/src/v.hdbvirtualtableconfig'), 'hdbvirtualtableconfig');
+  const custom = createLanguageIndex([
+    { id: 'short', extensions: ['.b'] },
+    { id: 'long', extensions: ['.a.b'] },
+    { id: 'second', extensions: ['.b'] },
+  ]);
+  assert.equal(custom('x.a.b'), 'long');
+  assert.equal(custom('x.b'), 'short', 'equal lengths: the language contributed first');
+});
+
+test('languages: files that no analyzer rule covers are skipped', () => {
+  const languageOf = index();
+  assert.equal(languageOf('README.md'), undefined);
+  assert.equal(languageOf('data/orders.csv'), undefined);
+  assert.equal(languageOf('package.json'), undefined);
+  assert.equal(languageOf('db/.hdiignore'), undefined, 'contributed, but not an analyzer language');
+  assert.equal(languageOf('noextension'), undefined);
+});
+
+test('languages: files.associations win, by path before base name, longest key first', () => {
+  const languageOf = index({
+    '*.sql': 'plsql',
+    'hana/**/*.sql': 'hanasql',
+    '*.view': 'hdbview',
+    'special.xsjs': 'xsjslib',
+    '*.XSJS': 'xsjs',
+  });
+  assert.equal(languageOf('oracle/tables.sql'), undefined, 'associated with a language the analyzer does not cover');
+  assert.equal(languageOf('hana/db/tables.sql'), 'hanasql', 'a path key beats a base name key');
+  assert.equal(languageOf('legacy/orders.view'), 'hdbview');
+  assert.equal(languageOf('lib/special.xsjs'), 'xsjslib', 'the longer base name key wins');
+  assert.equal(languageOf('lib/other.xsjs'), 'xsjs', 'association keys ignore case');
+  assert.equal(index('not an object')('a.sql'), 'hanasql');
+});
+
+// ---------------------------------------------------------------------------
+// globs and exclusions (§2.3)
+// ---------------------------------------------------------------------------
+
+test('globs: **, *, ?, classes and groups', () => {
+  const cases: [string, string, boolean][] = [
+    ['**/node_modules', 'node_modules', true],
+    ['**/node_modules', 'a/b/node_modules', true],
+    ['**/node_modules', 'a/node_modules_old', false],
+    ['gen', 'gen', true],
+    ['gen', 'db/gen', false],
+    ['db/**/*.sql', 'db/x.sql', true],
+    ['db/**/*.sql', 'db/a/b/x.sql', true],
+    ['db/**/*.sql', 'dbx/x.sql', false],
+    ['*.sql', 'a/x.sql', false],
+    ['**/*.sql', 'a/x.sql', true],
+    ['**', 'a/b/c', true],
+    ['a/**', 'a/b/c', true],
+    ['?.sql', 'a.sql', true],
+    ['?.sql', 'ab.sql', false],
+    ['x[0-9].sql', 'x7.sql', true],
+    ['x[!0-9].sql', 'x7.sql', false],
+    ['x[!0-9].sql', 'xa.sql', true],
+    ['x[^0-9].sql', 'xa.sql', true],
+    ['a[/]b', 'a/b', false],
+    ['**/*.{sql,hdbprocedure}', 'src/p.hdbprocedure', true],
+    ['**/*.{sql,hdbprocedure}', 'src/p.hdbtable', false],
+    ['{gen,dist}/**', 'dist/x', true],
+    ['a.b', 'aXb', false],
+    ['(x)+', '(x)+', true],
+    ['**/Gen', 'gen', false],
+  ];
+  for (const [glob, p, expected] of cases) assert.equal(compileGlob(glob)(p), expected, `${glob} on ${p}`);
+  assert.equal(compileGlob('*.SQL', { ignoreCase: true })('a.sql'), true);
+});
+
+test('exclusions: folders prune, trailing / and /** name the folder, absolute globs are ignored', () => {
+  const m = createExcludeMatcher([{ 'out/': true, 'build/**': true, '/abs/path': true, 'C:/abs': true, '**/tmp': true }]);
+  assert.equal(m.excludesFolder('out'), true);
+  assert.equal(m.excludesFolder('build'), true);
+  assert.equal(m.excludesFolder('src/tmp'), true);
+  assert.equal(m.excludesFolder('abs/path'), false);
+  assert.equal(m.excludesFolder('src'), false);
+  assert.equal(m.excludesFile('src/a.sql', new Set()), false);
+});
+
+test('exclusions: later settings replace earlier keys, false drops a pattern', () => {
+  const filesExclude = { '**/.git': true, '**/*.tmp.sql': true };
+  const searchExclude = { '**/gen': true, '**/*.tmp.sql': false };
+  const own = { ...DEFAULT_WORKSPACE_EXCLUDE, '**/gen': false };
+  const m = createExcludeMatcher([filesExclude, searchExclude, own]);
+  assert.equal(m.excludesFolder('.git'), true);
+  assert.equal(m.excludesFolder('db/gen'), false, '"**/gen": false brings build output back');
+  assert.equal(m.excludesFolder('node_modules'), true);
+  assert.equal(m.excludesFile('x.tmp.sql', new Set()), false, 'search.exclude turned the files.exclude key off');
+  assert.equal(createExcludeMatcher([undefined, null, ['x'], 'y']).excludesFolder('x'), false);
+});
+
+test('exclusions: when applies to files with a sibling of the same base name', () => {
+  const m = createExcludeMatcher([{ '**/*.sql': { when: '$(basename).hdbprocedure' }, '**/odd': { when: 'x' } }]);
+  assert.equal(m.excludesFile('db/LOAD.sql', new Set(['LOAD.sql', 'LOAD.hdbprocedure'])), true);
+  assert.equal(m.excludesFile('db/OTHER.sql', new Set(['OTHER.sql', 'LOAD.hdbprocedure'])), false);
+  assert.equal(m.excludesFolder('odd'), false, 'when never excludes a folder');
+});
+
+// ---------------------------------------------------------------------------
+// discovery (§2.1, §2.4)
+// ---------------------------------------------------------------------------
+
+/** An in-memory tree: folder path -> entries. */
+function memoryReader(tree: Record<string, [string, EntryKind][]>, reads: string[] = []): DirectoryReader {
+  return {
+    async readDirectory(dir) {
+      reads.push(dir);
+      const entries = tree[dir];
+      if (!entries) throw new Error(`unreadable ${dir}`);
+      return entries;
+    },
+  };
+}
+
+const TREE: Record<string, [string, EntryKind][]> = {
+  '': [
+    ['z.sql', 'file'],
+    ['db', 'directory'],
+    ['README.md', 'file'],
+    ['node_modules', 'directory'],
+    ['linked', 'other'],
+    ['B.sql', 'file'],
+    ['locked', 'directory'],
+  ],
+  db: [
+    ['src', 'directory'],
+    ['.hdiconfig', 'file'],
+    ['gen', 'directory'],
+  ],
+  'db/src': [
+    ['T.hdbtable', 'file'],
+    ['P.hdbprocedure', 'file'],
+  ],
+  'db/gen': [['G.hdbtable', 'file']],
+  node_modules: [['dep.sql', 'file']],
+};
+
+const discover = (opts: { maxFiles?: number; start?: string; exclude?: unknown; isCancelled?: () => boolean } = {}, reads?: string[]) =>
+  discoverFiles(memoryReader(TREE, reads), {
+    languageOf: index(),
+    exclude: createExcludeMatcher([opts.exclude ?? DEFAULT_WORKSPACE_EXCLUDE]),
+    maxFiles: opts.maxFiles ?? 100,
+    start: opts.start,
+    isCancelled: opts.isCancelled,
+  });
+
+test('discovery: code point order, pruned folders, links and unreadable folders skipped', async () => {
+  const reads: string[] = [];
+  const r = await discover({}, reads);
+  assert.deepEqual(
+    r.files.map((f) => `${f.path}=${f.languageId}`),
+    ['B.sql=hanasql', 'db/.hdiconfig=hdiconfig', 'db/src/P.hdbprocedure=hdbprocedure', 'db/src/T.hdbtable=hdbtable', 'z.sql=hanasql']
+  );
+  assert.equal(r.limitReached, false);
+  assert.equal(r.cancelled, false);
+  assert.ok(!reads.includes('node_modules') && !reads.includes('db/gen'), 'excluded folders are never read');
+  assert.ok(!reads.includes('linked'), 'a link to a folder is not followed');
+  assert.ok(reads.includes('locked'), 'an unreadable folder is tried and skipped');
+});
+
+test('discovery: the file limit keeps the first files and reports more', async () => {
+  const r = await discover({ maxFiles: 2 });
+  assert.deepEqual(r.files.map((f) => f.path), ['B.sql', 'db/.hdiconfig']);
+  assert.equal(r.limitReached, true);
+  const exact = await discover({ maxFiles: 5 });
+  assert.equal(exact.files.length, 5);
+  assert.equal(exact.limitReached, false, 'exactly the limit is not beyond it');
+  const none = await discover({ maxFiles: 0 });
+  assert.deepEqual([none.files.length, none.limitReached], [0, true]);
+});
+
+test('discovery: a start folder is read even when excluded; its paths stay root-relative', async () => {
+  const r = await discover({ start: 'db/gen' });
+  assert.deepEqual(r.files.map((f) => f.path), ['db/gen/G.hdbtable']);
+  const all = await discover({ exclude: {} });
+  assert.ok(all.files.some((f) => f.path === 'node_modules/dep.sql'));
+});
+
+test('discovery: cancellation stops before the next folder', async () => {
+  let calls = 0;
+  const r = await discover({ isCancelled: () => ++calls > 2 });
+  assert.equal(r.cancelled, true);
+  assert.ok(r.files.length < 5);
+});
+
+// ---------------------------------------------------------------------------
+// decoding and positions (§2.4, §3, §8)
+// ---------------------------------------------------------------------------
+
+test('decoding: byte order mark removed, binary and large files skipped', () => {
+  const bom = new Uint8Array([0xef, 0xbb, 0xbf, ...Buffer.from('SELECT 1 FROM DUMMY;')]);
+  assert.deepEqual(decodeFileText(bom), { text: 'SELECT 1 FROM DUMMY;' });
+  assert.deepEqual(decodeFileText(new Uint8Array(Buffer.from('ä', 'utf8'))), { text: 'ä' });
+  assert.deepEqual(decodeFileText(new Uint8Array([65, 0, 66])), { skip: 'binary' });
+  const lateNul = new Uint8Array(9000).fill(65);
+  lateNul[8500] = 0;
+  assert.ok('text' in decodeFileText(lateNul), 'only the first 8 KiB are probed');
+  assert.deepEqual(decodeFileText(new Uint8Array(WORKSPACE_MAX_FILE_BYTES + 1)), { skip: 'larger than 5 MiB' });
+});
+
+test('positions: \\r\\n, \\r and \\n end a line', () => {
+  const text = 'ab\r\ncd\ref\ngh';
+  const at = createPositionMapper(text);
+  assert.deepEqual(at(0), { line: 0, character: 0 });
+  assert.deepEqual(at(2), { line: 0, character: 2 });
+  assert.deepEqual(at(3), { line: 0, character: 2 }, 'between \\r and \\n');
+  assert.deepEqual(at(4), { line: 1, character: 0 });
+  assert.deepEqual(at(7), { line: 2, character: 0 });
+  assert.deepEqual(at(10), { line: 3, character: 0 });
+  assert.deepEqual(at(12), { line: 3, character: 2 });
+  assert.deepEqual(at(99), { line: 3, character: 2 }, 'clamped to the end');
+  assert.deepEqual(createPositionMapper('')(0), { line: 0, character: 0 });
+});
+
+// ---------------------------------------------------------------------------
+// summary (§6)
+// ---------------------------------------------------------------------------
+
+const SUMMARY: SummaryInput = {
+  date: new Date(2026, 10, 30, 14, 5, 2),
+  roots: ['app'],
+  targetPlatforms: ['xsc', 'hdi'],
+  files: [
+    { root: 'app', path: 'b.sql', diagnostics: [{ ruleId: 'HANA-SEC-001', severity: 'warning' }] },
+    {
+      root: 'app',
+      path: 'a.hdbprocedure',
+      diagnostics: [
+        { ruleId: 'HANA-SYN-001', severity: 'error' },
+        { ruleId: 'HANA-SEC-001', severity: 'warning' },
+        { ruleId: 'HANA-SEC-001', severity: 'error' },
+      ],
+    },
+    { root: 'app', path: 'c.hdbtable', diagnostics: [] },
+  ],
+  skipped: [{ root: 'app', path: 'big.sql', reason: 'larger than 5 MiB' }],
+  status: { kind: 'finished' },
+};
+
+test('summary: header, totals, rule and file tables, skipped rows', () => {
+  assert.equal(
+    formatWorkspaceSummary(SUMMARY),
+    [
+      'SAP HANA workspace analysis, 2026-11-30 14:05:02',
+      'Roots: app',
+      'Target platforms: xsc, hdi',
+      'Files: 3 analyzed, 2 with problems, 1 skipped',
+      'Problems: 4 (2 errors, 2 warnings, 0 information, 0 hints)',
+      '',
+      'By rule:',
+      '  Rule          Severity  Count  Files',
+      '  HANA-SEC-001  warning       2      2',
+      '  HANA-SEC-001  error         1      1',
+      '  HANA-SYN-001  error         1      1',
+      '',
+      'By file:',
+      '  Errors  Warnings  Info  Hints  File',
+      '       2         1     0      0  app/a.hdbprocedure',
+      '       0         1     0      0  app/b.sql',
+      '',
+      'Skipped:',
+      '  app/big.sql (larger than 5 MiB)',
+      '',
+    ].join('\n')
+  );
+});
+
+test('summary: status lines, singular counts and empty sections', () => {
+  const empty = formatWorkspaceSummary({
+    ...SUMMARY,
+    files: [{ root: 'app', path: 'c.hdbtable', diagnostics: [] }],
+    skipped: [],
+    status: { kind: 'cancelled', done: 1, total: 9 },
+  });
+  assert.match(empty, /^Problems: 0 \(0 errors, 0 warnings, 0 information, 0 hints\)\nCancelled after 1 of 9 files\.$/m);
+  assert.match(empty, /By rule:\n {2}\(none\)\n\nBy file:\n {2}\(none\)\n$/);
+  assert.doesNotMatch(empty, /Skipped:/);
+
+  const one = formatWorkspaceSummary({
+    ...SUMMARY,
+    files: [
+      {
+        root: 'app',
+        path: 'x.sql',
+        diagnostics: [
+          { ruleId: 'HANA-SYN-001', severity: 'error' },
+          { ruleId: 'HANA-SEC-001', severity: 'warning' },
+          { ruleId: 'HANA-LINT-006', severity: 'hint' },
+        ],
+      },
+    ],
+    status: { kind: 'limit', maxFiles: 1 },
+  });
+  assert.match(one, /^Problems: 3 \(1 error, 1 warning, 0 information, 1 hint\)$/m);
+  assert.match(one, /^Stopped at the file limit of 1 \(hanasql\.analyze\.workspace\.maxFiles\)\.$/m);
+});
+
+// ---------------------------------------------------------------------------
+// samples (§10)
+// ---------------------------------------------------------------------------
+
+const discoverSamples = (start: string, exclude: Record<string, boolean>) =>
+  discoverFiles(nodeDirectoryReader(REPO_ROOT), {
+    languageOf: index(),
+    exclude: createExcludeMatcher([DEFAULT_WORKSPACE_EXCLUDE, exclude]),
+    maxFiles: 10_000,
+    start,
+  });
+
+const analyzeDiscovered = (rel: string, languageId: string) => {
+  const file = path.join(REPO_ROOT, ...rel.split('/'));
+  const decoded = decodeFileText(new Uint8Array(fs.readFileSync(file)));
+  assert.ok('text' in decoded, `${rel} is skipped`);
+  return analyzeDocument({ text: decoded.text, languageId, filePath: file });
+};
+
+test('samples/: every analyzable sample is found and none reports a syntax diagnostic', async () => {
+  const r = await discoverSamples('samples', { 'samples/broken': true });
+  const expected = walkSamples({ includeBroken: false })
+    .map((f) => [path.relative(REPO_ROOT, f).split(path.sep).join('/'), sampleLanguageId(f)] as const)
+    .filter(([, lang]) => lang !== undefined && ANALYZER_LANGUAGES.includes(lang))
+    .map(([rel, lang]) => `${rel}=${lang}`)
+    .sort();
+  assert.deepEqual(r.files.map((f) => `${f.path}=${f.languageId}`).sort(), expected);
+  assert.ok(r.files.length >= 50, `expected >= 50 samples, found ${r.files.length}`);
+  for (const f of r.files) {
+    const syntax = analyzeDiscovered(f.path, f.languageId).filter((d) => d.ruleId.startsWith('HANA-SYN-'));
+    assert.deepEqual(syntax.map((d) => `${d.ruleId}: ${d.message}`), [], f.path);
+  }
+});
+
+test('samples/broken/: each file reports the rules of samples/broken/README.md', async () => {
+  const readme = fs.readFileSync(path.join(BROKEN_SAMPLES_DIR, 'README.md'), 'utf8');
+  const documented = new Map<string, Set<string>>();
+  for (const m of readme.matchAll(/^\| \[`[^`]+`\]\(([^)]+)\) \| `(HANA-[A-Z]+-\d+)` \| (\w+) \|/gm)) {
+    const key = `samples/broken/${m[1]}`;
+    if (!documented.has(key)) documented.set(key, new Set());
+    documented.get(key)!.add(`${m[2]} (${m[3]})`);
+  }
+  const r = await discoverSamples('samples/broken', {});
+  assert.deepEqual(r.files.map((f) => f.path).sort(), [...documented.keys()].sort());
+  for (const f of r.files) {
+    const actual = new Set(analyzeDiscovered(f.path, f.languageId).map((d) => `${d.ruleId} (${d.severity})`));
+    assert.deepEqual([...actual].sort(), [...documented.get(f.path)!].sort(), f.path);
+  }
+});
