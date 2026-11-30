@@ -52,15 +52,17 @@ The base name of `filePath` (after the last `/` or `\`) without its last suffix:
 
 A file has **XS Classic markers** when its name is schema-qualified, or when its header has a `DEFAULT SCHEMA <schema>` clause: `DEFAULT` followed by `SCHEMA` outside parentheses, between the name token and the `AS`, `BEGIN` or `;` that ends the header. A parameter's `DEFAULT <value>` sits inside the parameter parentheses and does not count.
 
-| `hanasql.analyze.targetPlatform` | XS Classic markers | Rule |
-| :--- | :--- | :--- |
-| `xsc` | any | `HANA-LINT-301` |
-| `auto` | yes | `HANA-LINT-301` |
-| `auto` | no | `HANA-LINT-302` |
-| `hdi`, `cloud` | no | `HANA-LINT-302` |
-| `hdi`, `cloud` | yes | none (HDI rejects both markers; other rules report them, such as `HANA-MIG-010`) |
+The target platform set is the resolved set of `sql-intellisense.md` §11.
 
-`HANA-LINT-301` applies only to its three extensions, and `HANA-LINT-302` only to its ten. A schema-qualified `.hdbtable` under `auto` therefore gets neither rule.
+| Target platform set | XS Classic markers | Rule |
+| :--- | :--- | :--- |
+| `xsc` alone | any | `HANA-LINT-301` |
+| `xsc` and another platform (the full set, a migration set such as `["xsc", "xsa"]`) | yes | `HANA-LINT-301` |
+| `xsc` and another platform | no | `HANA-LINT-302` |
+| no `xsc` | no | `HANA-LINT-302` |
+| no `xsc` | yes | none (HDI rejects both markers; other rules report them, such as `HANA-MIG-010`) |
+
+`HANA-LINT-301` applies only to its three extensions, and `HANA-LINT-302` only to its ten. A schema-qualified `.hdbtable` with `xsc` and another platform in the set therefore gets neither rule.
 
 ---
 

@@ -122,7 +122,7 @@ Every backend applies these to `.xsjs` / `.xsjslib` files.
 
 Class bodies are strict on every runtime, so the class variants (1210, 1213, 1251) are not in the list. `test/xsjs-ts-plugin.test.ts` checks the list against TypeScript's message table.
 
-**Rule.** For `[XSC]` and `async-xsjs`, these are real errors and are reported. For a file in the `xsjs` dialect (§7) with no `'use strict'` directive, they are real errors when the target platform is `auto` or `xsc`, and not when it is `xsa` / `hdi` / `cloud` (`@sap/xsjs` only). The `ts6` plugin drops them in that case. For `ts7`, content mappers cannot filter diagnostics by code, so the extension filters the LSP diagnostic report (§5.4 step 3). The same code still breaks when it moves to `@sap/async-xsjs`. A migration hint for that move is not implemented yet.
+**Rule.** For `[XSC]` and `async-xsjs`, these are real errors and are reported. For a file in the `xsjs` dialect (§7) with no `'use strict'` directive, they are real errors when the target platform set (`sql-intellisense.md` §11) holds `xsc`, and not when it has no `xsc` (`@sap/xsjs` only). The `ts6` plugin drops them in that case. For `ts7`, content mappers cannot filter diagnostics by code, so the extension filters the LSP diagnostic report (§5.4 step 3). The same code still breaks when it moves to `@sap/async-xsjs`. A migration hint for that move is not implemented yet.
 
 ### 3.2 Language Level
 
@@ -202,12 +202,12 @@ Every rule applies only to a project with an `.xsjs` / `.xsjslib` root file. A p
 4. The language service is wrapped:
    - syntactic and semantic diagnostics drop the strict-mode-only codes of §3.1 when `dropsStrictModeErrors(config, text)`;
    - with `enabled: false`, XSJS files get empty results: no diagnostics, an empty completion list, `undefined` for hover, signature help, definition, references and highlights, `[]` for code fixes, refactors and inlay hints, and `canRename: false`.
-5. `onConfigurationChanged(config)` receives `{ enabled, targetPlatform, dialect }` (`src/ts-plugin/rules.ts` `XsjsPluginConfig`), marks every project dirty and asks tsserver to refresh diagnostics.
+5. `onConfigurationChanged(config)` receives `{ enabled, targetPlatforms, dialect }` (`src/ts-plugin/rules.ts` `XsjsPluginConfig`), marks every project dirty and asks tsserver to refresh diagnostics.
 6. The plugin uses the `typescript` module tsserver passes to it. At run time it imports only `fs`, `path`, `./rules` and `../xsjs/js-view`.
 
 ### 4.4 Extension side
 
-`src/xsjs/ts-plugin-host.ts`. When the first `xsjs` / `xsjslib` document is open, it activates `vscode.typescript-language-features` and calls `getAPI(0).configurePlugin('sap-hana-xsjs-ts-plugin', config)`. It sends the config again when `hanasql.xsjs.languageService` or `hanasql.analyze.targetPlatform` changes. `config.enabled` is `hanasql.xsjs.languageService !== "off"`. `config.targetPlatform` is `resolveTargetPlatform(hanasql.analyze.targetPlatform)`, with `xsa` resolving to `hdi`. When the TypeScript extension is missing or fails to activate, nothing is sent, and the fallback applies (§6).
+`src/xsjs/ts-plugin-host.ts`. When the first `xsjs` / `xsjslib` document is open, it activates `vscode.typescript-language-features` and calls `getAPI(0).configurePlugin('sap-hana-xsjs-ts-plugin', config)`. It sends the config again when `hanasql.xsjs.languageService` or `hanasql.xsjs.dialect` changes, and when the target platform set changes (a setting or a workspace marker, `sql-intellisense.md` §11.2). `config.enabled` is `hanasql.xsjs.languageService !== "off"`. `config.targetPlatforms` is the resolved set, such as `["xsc", "hdi"]`, with `xsa` read as `hdi`. A payload without a valid list counts as every platform. When the TypeScript extension is missing or fails to activate, nothing is sent, and the fallback applies (§6).
 
 ### 4.5 Tests
 
@@ -305,7 +305,7 @@ The TypeScript 7 extension declares `untrustedWorkspaces.supported: false`, so i
 
 > Source: `microsoft/TypeScript` @ `v7.1-beta`: `packages/vscode-typescript/package.json` (`js/ts.contentMappers.enabled`, `capabilities.untrustedWorkspaces`)
 
-The extension sends `{ enabled, targetPlatform, dialect }` to the plugin with `configurePlugin` when the first XSJS document opens, and again whenever a setting changes (§4.4). `enabled` is `hanasql.xsjs.languageService !== "off"`. With `enabled: false`, VS Code still registers the providers of §4.2, but they return empty results for XSJS files (§4.3 step 4).
+The extension sends `{ enabled, targetPlatforms, dialect }` to the plugin with `configurePlugin` when the first XSJS document opens, and again whenever a setting or the target platform set changes (§4.4). `enabled` is `hanasql.xsjs.languageService !== "off"`. With `enabled: false`, VS Code still registers the providers of §4.2, but they return empty results for XSJS files (§4.3 step 4).
 
 ### 6.2 What steps back in `ts6` / `ts7`
 

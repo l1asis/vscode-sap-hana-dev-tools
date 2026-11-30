@@ -13,6 +13,7 @@
 2. **Never Mask Format-Off Regions:** Formatting pragmas (`-- hanasql-format off` ... `-- hanasql-format on`) disable **formatting only**, not syntax checking. Lexers scan inside format-off regions identically to active regions.
 3. **Resilient Recovery:** Syntax errors must never abort downstream semantic rules (security, performance, migration) when partial ASTs can still be recovered (especially in `json-parser.ts`).
 4. **Anchored Keyword Spellchecks:** Typo diagnostics trigger **only** at unambiguous declaration/statement anchor positions (never inside identifier positions such as `SELECT FUNC FROM MY_TABLE`), eliminating false positives on domain column/table names.
+5. **Keyed by Language, Not by Target Platform:** no `HANA-SYN-*` rule reads the target platform set (`sql-intellisense.md` §11). A platform difference in syntax is keyed by the language or suffix of the file (`HANA-SYN-004` on headerless HDI artifacts, Classic KV on `.hdbtable` / `.hdbview` content), so a single, mixed or detected set gives the same syntax diagnostics. In XSJS files, TypeScript's strict-mode errors depend on the set; they are not `HANA-SYN-*` rules (`xsjs-language-service.md` §3.1).
 
 ---
 

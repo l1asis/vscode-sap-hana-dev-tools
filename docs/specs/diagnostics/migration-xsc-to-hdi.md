@@ -210,7 +210,7 @@ XS Classic attribute views become calculation views with `dataCategory="DIMENSIO
 
 ## 3. Code-Level Migration Rules (`HANA-MIG-010` – `HANA-MIG-022`)
 
-**Platform scope:** every rule in this section is off when `hanasql.analyze.migration` is `false` or `hanasql.analyze.targetPlatform` is `xsc`, like the rules of §2 and `HANA-MIG-013`. An XS Classic project keeps its `DEFAULT SCHEMA` clauses, `_SYS_BIC` references and `$.repo` calls, so reporting them there only adds noise. Under `auto`, `hdi` and `cloud` the rules run as described below.
+**Platform scope:** every rule in this section is off when `hanasql.analyze.migration` is `false` or the target platform set (`sql-intellisense.md` §11) is `xsc` alone, like the rules of §2 and `HANA-MIG-013`. An XS Classic project keeps its `DEFAULT SCHEMA` clauses, `_SYS_BIC` references and `$.repo` calls, so reporting them there only adds noise. A set with any other platform runs the rules as described below. So does a migration set such as `["xsc", "xsa"]`, where the hints are the point.
 
 ### `HANA-MIG-010` `DEFAULT SCHEMA` in Stored Procedures/Functions
 - **Severity:** `Warning`
@@ -242,8 +242,8 @@ XS Classic attribute views become calculation views with `dataCategory="DIMENSIO
 > Source: SAP HANA XS Advanced Migration Guide, "hdbtable"
 
 - **Severity:** `Information`
-- **Platform Scope:** `[XSC]` -> `[HDI]`. Off when `hanasql.analyze.migration` is `false` or `hanasql.analyze.targetPlatform` is `xsc`. Suppressible with `hanasql-analyze-disable`.
-- **Scope:** the rule covers every suffix the migration guide marks as renamed, replaced or unsupported in HDI, including suffixes registered earlier (`.calculationview`, `.hdbtablefunction`, `.analyticprivilege`, `.attributeview`, `.analyticview`, `.hdbtid`, `.hdbtim`, `.hdbdecisiontable`). This matches `HANA-MIG-001` .. `-006` and `-012`, which also report XS Classic files under `targetPlatform: "auto"`. XS Classic-only workspaces set `hanasql.analyze.targetPlatform` to `xsc`.
+- **Platform Scope:** `[XSC]` -> `[HDI]`. Off when `hanasql.analyze.migration` is `false` or the target platform set is `xsc` alone. Suppressible with `hanasql-analyze-disable`.
+- **Scope:** the rule covers every suffix the migration guide marks as renamed, replaced or unsupported in HDI, including suffixes registered earlier (`.calculationview`, `.hdbtablefunction`, `.analyticprivilege`, `.attributeview`, `.analyticview`, `.hdbtid`, `.hdbtim`, `.hdbdecisiontable`). This matches `HANA-MIG-001` .. `-006` and `-012`, which also report XS Classic files whenever the set holds another platform. A workspace whose only markers are `.xsapp` / `.xsaccess` resolves to `xsc` alone (`sql-intellisense.md` §11.3) and gets none of these rules. To see them, set `hanasql.targetPlatforms` to `["xsc", "xsa"]` or `["xsc", "hdi"]`.
 - **Target Extensions:** every suffix whose `artifact-registry.md` §2 Migrator column lists `HANA-MIG-013` (`SUFFIX_MIGRATIONS` in `src/analyzer/suffix-migration.ts`). Suffixes handled by `HANA-MIG-005`, `-006` and `-012` (`.hdbdd`, `.hdbstructure`, `.hdbschema`, `.hdbti`) are not repeated.
 - **AST / Lexical Trigger:** the last suffix of the document's file path (case-insensitive). The content is not inspected, so the rule needs a file path and fires on untitled documents never.
 - **Diagnostic Span & Message:** the first line. `'<suffix>' <reason>`, e.g. `'.searchruleset' is the XS Classic suffix of search rule sets. HDI uses '.hdbsearchruleset' with the same syntax.`
@@ -285,7 +285,7 @@ XS Classic attribute views become calculation views with `dataCategory="DIMENSIO
 
 ### `HANA-MIG-021` Guarded Catch Clause (`catch (e if …)`)
 - **Severity:** `Warning`
-- **Platform Scope:** `[XSC]` -> `[XSA]` (not reported when `hanasql.analyze.targetPlatform` is `xsc`, nor for the `async-xsjs` dialect: `xsjs-language-service.md` §7)
+- **Platform Scope:** `[XSC]` -> `[XSA]` (not reported when the target platform set is `xsc` alone, nor for the `async-xsjs` dialect: `xsjs-language-service.md` §7)
 - **Target Extensions:** `.xsjs`, `.xsjslib`
 > Source: SAP HANA XS JavaScript Reference, "Differences between XS JavaScript on Node.js and on SAP HANA XS Classic" § JavaScript VM
 

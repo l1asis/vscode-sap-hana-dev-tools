@@ -72,8 +72,8 @@ Triggered for `xsjs`, `xsjslib`, covering:
 
 - Keyword, function, and data-type completion insert text respects `hanasql.format.keywordCase`, `hanasql.format.functionCase`, and `hanasql.format.dataTypeCase` (defaulting `'preserve'` to uppercase canonical form).
 - Built-in function completions insert call snippet `<FUNC>($1)` / `<FUNC>()` when not immediately followed by `(`.
-- Legacy `CE_*` operators carry platform notes (`[XSC]/[XSA]/[HDI]`) and are tagged `Deprecated` when `hanasql.analyze.targetPlatform === 'cloud'`.
-- **Target platform values:** `hanasql.analyze.targetPlatform` takes `auto`, `xsc`, `xsa`, `hdi` or `cloud`. `xsa` is an alias of `hdi`: an XS Advanced database module deploys through HDI, and no rule treats `[XSA]` apart from `[HDI]` yet. The alias is resolved once where the setting is read (`resolveTargetPlatform` in `src/analyzer/types.ts`), so the analyzers and IntelliSense only see `hdi`. An unknown value falls back to `auto`. No rule tells XS Advanced from HDI yet.
+- Legacy `CE_*` operators carry platform notes (`[XSC]/[XSA]/[HDI]`). They are tagged `Deprecated`, with a deprecation note on the card, when `cloud` is in the target platform set (§11.4).
+- **Target platforms:** `hanasql.targetPlatforms` and the single-value `hanasql.analyze.targetPlatform` resolve to one set of platforms (§11). Completion offers only entries documented for that set (§11.5).
 
 ### 2.4 Design-Time JSON & Classic KV Suggestions
 
@@ -260,7 +260,7 @@ Both catalogs keep facts only (`SPEC_RULES.md` §1 rule 9): names, kinds, column
 | `SAP_PA_APL.` (empty prefix) | the PROCEDURE technique names | the name in double quotes |
 | `<schema>."` (inside a quoted name) | the same objects, compared case-sensitively | the name |
 
-The schema may be quoted (`"_SYS_AFL".`) and is compared upper-case when it is not. Candidates follow `hanasql.analyze.targetPlatform` (`cloud`: Cloud-tagged objects only; `xsc` / `hdi`: Platform-tagged; `auto`: all). Comments and strings suppress the trigger as in §2.1. Column names after a table alias are not offered: that needs the alias resolution of the live catalog.
+The schema may be quoted (`"_SYS_AFL".`) and is compared upper-case when it is not. Candidates are the objects available for the target platform set (§11.5): with `cloud` alone, Cloud-tagged objects; with `xsc` or `hdi`, the Platform-tagged ones as well. Comments and strings suppress the trigger as in §2.1. Column names after a table alias are not offered: that needs the alias resolution of the live catalog.
 
 ### 7.4 Hover
 
@@ -279,7 +279,7 @@ _Embedded statistics service view | table | procedure_ · `[XSC]` `[XSA]` `[HDI]
 **SAP HANA Cloud:** adds `SITE_ID`; has no `<COLUMN>`.      (only when the editions list other columns)
 ````
 
-With target `cloud` the card lists the Cloud columns and names the Platform differences. A procedure card is `CALL <schema>.<name>(<DIRECTION> <PARAM>, ...);` per documented call form, then `_<Library> procedure_` and the platform badges. A procedure without a parameter table says so.
+When the target platform set is `cloud` alone (§11.4), the card lists the Cloud columns and names the Platform differences. A procedure card is `CALL <schema>.<name>(<DIRECTION> <PARAM>, ...);` per documented call form, then `_<Library> procedure_` and the platform badges. A procedure without a parameter table says so.
 
 ### 7.5 Signature help
 
@@ -655,3 +655,86 @@ A **static SQL string** is one closed literal, or a run `S1 || ... || Sk` as in 
 - join: whole chains, runs inside longer chains, a selection, mixed prefixes, comments, arithmetic neighbours at both ends, `''` and `' '` operands, the 5000-character limit;
 - every split followed by a join gives back the original text;
 - a split dynamic SQL literal keeps its `HANA-SYN-043` and `HANA-SYN-029` findings and gets no `HANA-SEC-001`.
+
+---
+
+## 11. Target Platform Set `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+
+> Source: SAP HANA Developer Guide, "The SAP HANA XS Application Descriptor", "The Application-Access File" (`.xsapp` and `.xsaccess` mark an XS Classic application package)
+> Source: SAP HANA Deployment Infrastructure (HDI) Reference for SAP HANA Platform, "The SAP HDI Container Configuration File"
+> Source: SAP HANA Cloud, SAP HANA Database Deployment Infrastructure (HDI) Reference, "The SAP HDI Container Configuration File"
+> Source: SAP HANA Developer Guide for SAP HANA XS Advanced Model (SAP Web IDE), "The MTA Development Descriptor"
+
+The analyzers, the SQL IntelliSense of this file and the XSJS TypeScript plugin read one resolved set of target platforms. A workspace can name several platforms, for example XS Classic and HDI during a migration.
+
+### 11.1 Settings
+
+| Setting | Values | Default | Meaning |
+| :--- | :--- | :--- | :--- |
+| `hanasql.targetPlatforms` | array of `xsc`, `xsa`, `hdi`, `cloud` | `[]` | The platforms the workspace deploys to. Empty: §11.2 steps 2 to 4 decide. |
+| `hanasql.analyze.targetPlatform` | `auto`, `xsc`, `xsa`, `hdi`, `cloud` | `auto` | Single-value form. Read only when `hanasql.targetPlatforms` has no known value. |
+
+- `xsa` is read as `hdi`. An XS Advanced database module deploys through HDI, the catalogs always tag `[XSA]` and `[HDI]` together, and no rule tells them apart.
+- Unknown values and duplicates are ignored. A list with only unknown values counts as empty.
+
+### 11.2 Resolution
+
+The first step that gives platforms wins:
+
+1. `hanasql.targetPlatforms` with at least one known value: those platforms.
+2. `hanasql.analyze.targetPlatform` other than `auto` (an unknown value counts as `auto`): that platform.
+3. Workspace markers (§11.3): the union of their platforms.
+4. Every platform: `xsc`, `hdi`, `cloud`.
+
+The resolved set is never empty and is kept in the order `xsc`, `hdi`, `cloud`. The full set behaves like the former single value `auto` in every rule (§11.4). Code: `resolveTargetPlatforms` in `src/analyzer/target-platforms.ts` (pure). `src/analyzer/platform-tracker.ts` reads the settings on every request and keeps the marker list.
+
+### 11.3 Workspace markers
+
+| File name | Platforms | Reason |
+| :--- | :--- | :--- |
+| `.xsapp` | `xsc` | XS Classic application descriptor |
+| `.xsaccess` | `xsc` | XS Classic application-access file |
+| `.hdiconfig` | `hdi`, `cloud` | HDI container configuration. HDI containers run on SAP HANA Platform and on SAP HANA Cloud, and the file does not say which. |
+| `mta.yaml` | `hdi`, `cloud` | MTA development descriptor of an XS Advanced or SAP HANA Cloud application |
+
+- **Search:** every workspace folder, glob `**/{.xsapp,.xsaccess,.hdiconfig,mta.yaml}`, without `**/node_modules/**`, at most 200 files. The base name must equal a marker exactly.
+- **When:** only while steps 1 and 2 give nothing. The search runs again when a setting of §11.1 changes, when a marker file is created or deleted, and when workspace folders are added or removed. Until the first search ends, step 4 applies.
+- **Mixed workspaces:** XS Classic and HDI markers together give all three platforms.
+- **Cloud:** no marker means SAP HANA Cloud alone. A Cloud-only workspace sets `["cloud"]`.
+
+### 11.4 Predicates
+
+Every platform-dependent rule uses one of these predicates. Each is true for the full set exactly when the former `auto` applied the rule. In a mixed set, a rule does not raise a severity for one platform if another target accepts the code. Migration hints stay on while any target is not XS Classic.
+
+| Predicate | True when | Used by |
+| :--- | :--- | :--- |
+| **available** | the entry's catalog tags meet the set (`[XSC]` → `xsc`; `[XSA]`, `[HDI]` → `hdi`; `[CLOUD]` → `cloud`) | completion filtering (§11.5); `HANA-LINT-204` (`configuration-rules.md`) |
+| **cloud only** | the set is `cloud` alone | `HANA-PERF-001` / `002` (`performance-rules.md`) and `HANA-LINT-107` (`calculationview-schema.md`) as `error`; `SYSTEM` layer reported by `HANA-LINT-203`; Cloud columns and Cloud values first on the cards (§7.4, `configuration-rules.md` §3.2) |
+| **targets cloud** | `cloud` is in the set | the `Deprecated` tag and the deprecation note of `CE_*` operators (§2.3); Cloud values of configuration parameters checked and offered |
+| **targets on-premise** | `xsc` or `hdi` is in the set | Platform values of configuration parameters checked and offered; the `SYSTEM` layer offered |
+| **XS Classic only** | the set is `xsc` alone | migration rules off (`migration-xsc-to-hdi.md`: `HANA-MIG-*`) |
+| **no XS Classic** | `xsc` is not in the set | a `.calculationview` validated as an XS Advanced one (`HANA-LINT-103`, `HANA-LINT-107`, `HANA-PERF-106` – `108`); `HANA-MIG-010` in `hanasql` / `sql` files; `HANA-LINT-301` / `302` selection (`naming-rules.md` §2.3); XSJS strict-mode errors dropped (`xsjs-language-service.md` §3.1) |
+
+### 11.5 IntelliSense
+
+- **Completion** offers only available entries: built-in functions (global, `SYS.` and library members), keywords, data types, constants, `::` system variables, the built-in libraries after `USING` and `SYS.`, schema objects (§7.3) and configuration files, sections and keys (`configuration-rules.md` §3.1). A catalog word without `platforms` is available everywhere. Block snippets and local symbols are not filtered.
+- **Hover and signature help** still show an entry that is not available: the name is already in the text. The card gets one more line, `_Not documented for the target platforms_` followed by the badges of the set (`` `[XSC]` ``, `` `[HDI]` ``, `` `[CLOUD]` ``), after the platform badges of the entry. Configuration parameters keep their behaviour: the card shows only parameters of the target, and `HANA-LINT-204` reports the others.
+- **Library data:** `SQL_BUILT_IN_LIBRARIES` carries `platforms`, written by `scripts/build-sql-catalog.js`. The library card shows them as badges instead of the description.
+
+### 11.6 Consumers
+
+- **Analyzer:** `AnalyzerOptions.targetPlatforms`, the resolved set (`src/analyzer/types.ts`). An empty or missing set counts as every platform.
+- **SQL IntelliSense:** `SqlIntelliSenseOptions.targetPlatforms`.
+- **XSJS TypeScript plugin and content mapper:** the `configurePlugin` payload `{ enabled, targetPlatforms, dialect }` (`xsjs-language-service.md` §4.3), sent again when the set changes.
+- **XSJS library hover:** the `[XSA]` note on top-level `const` is shown unless the set is `xsc` alone.
+
+### 11.7 Tests
+
+`test/target-platform.test.ts`:
+
+- reading the list: `xsa` as `hdi`, unknown values, duplicates, order, a non-array value;
+- precedence: list over single value, single value over markers, markers over the fallback; `auto` and unknown single values;
+- markers: each marker, nested paths and both separators, mixed markers, names that only contain a marker (`x.xsaccess`, `.hdiconfig.bak`);
+- the full set gives the same diagnostics and completions as no option;
+- single sets, the mixed sets `["xsc", "xsa"]` (migration hints and XS Classic naming on) and `["hdi", "cloud"]` (`CE_*` stays a warning);
+- completion filtering: `xsc` hides a Cloud-only function, data type and schema object, and `cloud` hides an XS Classic-only function; a mixed set offers the union; the hover note for an entry outside the set.
