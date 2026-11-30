@@ -1,0 +1,5 @@
+// Revenue per sales region. The schema and the top-level package are both named "sales".
+schema = "SALES";
+public = false;
+query = "SELECT R.\"REGION\", 'Sales. Total' AS \"LABEL\", SUM(O.\"AMOUNT\") AS \"AMOUNT\" FROM \"SALES\".\"sales.data::ORDERS\" AS O JOIN sales.\"sales.data::STORES\" AS S ON S.\"ID\" = O.\"STORE_ID\" JOIN \"_SYS_BIC\".\"sales.models/CV_STORES/REGION/hier/REGION\" AS R ON R.\"STORE_ID\" = S.\"ID\" GROUP BY R.\"REGION\"";
+depends_on = ["sales.data::ORDERS", "sales.data::STORES"];

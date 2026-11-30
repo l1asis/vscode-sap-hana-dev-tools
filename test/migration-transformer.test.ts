@@ -16,6 +16,7 @@ import {
   convertHdbviewHdiToKv,
   convertHdbviewKvToHdi,
 } from '../src/analyzer/migrator';
+import { sysBicNameToHdi } from '../src/analyzer/sys-bic';
 import { applyTextEdits, type AnalyzerOptions } from '../src/analyzer/types';
 
 test('HANA-MIG-001: .hdbtable bidirectional Classic KV <-> HDI DDL conversion', () => {
@@ -282,6 +283,7 @@ const EXPECTED_MIGRATABLE_SAMPLES = [
   'xs-classic/MYTABLE.hdbtable',
   'xs-classic/MYVIEW.hdbview',
   'xs-classic/MyRole.hdbrole',
+  'xs-classic/REGION_SALES.hdbview',
   'xs-classic/TableStructure.hdbstructure',
   'xs-classic/model.hdbdd',
 ];
@@ -605,4 +607,89 @@ table.columns = [{name = "A"; sqlType = INTEGER; comment = "not // a comment";}]
 
   // Negative: an artifact without comments gets no header.
   assert.match(convertHdbviewKvToHdi('schema="S";\nquery="select 1 from dummy";', 'V'), /^VIEW "V"/);
+});
+
+test('HANA-MIG-010: the QuickFix removes the clause without leaving an empty line or broken indentation', () => {
+  const fix = (text: string, languageId = 'hdbprocedure'): string => {
+    const d = analyzeDocument({ text, languageId }).find((x) => x.ruleId === 'HANA-MIG-010');
+    assert.ok(d, `HANA-MIG-010 expected:\n${text}`);
+    assert.match(text.slice(d.start, d.end), /^DEFAULT SCHEMA \S+$/, 'the diagnostic covers the clause only');
+    return applyTextEdits(text, d.fixes[0].edits);
+  };
+  const body = 'AS\nBEGIN\n  SELECT 1 FROM DUMMY;\nEND';
+
+  // Alone on its line: the line goes, LF and CRLF alike.
+  assert.equal(
+    fix(`PROCEDURE "p::A" ()\n  LANGUAGE SQLSCRIPT\n  DEFAULT SCHEMA "SHOP"\n  READS SQL DATA ${body}`),
+    `PROCEDURE "p::A" ()\n  LANGUAGE SQLSCRIPT\n  READS SQL DATA ${body}`
+  );
+  assert.equal(
+    fix(`PROCEDURE "p::A" ()\r\n  LANGUAGE SQLSCRIPT\r\n  DEFAULT SCHEMA SHOP   \r\n${body}`),
+    `PROCEDURE "p::A" ()\r\n  LANGUAGE SQLSCRIPT\r\n${body}`
+  );
+  // First on its line: the rest of the line keeps its indentation.
+  assert.equal(
+    fix(`PROCEDURE "p::A" ()\n  LANGUAGE SQLSCRIPT\n  DEFAULT SCHEMA "SHOP" READS SQL DATA ${body}`),
+    `PROCEDURE "p::A" ()\n  LANGUAGE SQLSCRIPT\n  READS SQL DATA ${body}`
+  );
+  // Inside a line, and at the end of a line with trailing spaces.
+  assert.equal(
+    fix(`PROCEDURE "p::A" () LANGUAGE SQLSCRIPT DEFAULT SCHEMA "SHOP" ${body}`),
+    `PROCEDURE "p::A" () LANGUAGE SQLSCRIPT ${body}`
+  );
+  assert.equal(
+    fix(`FUNCTION "p::F" () RETURNS r INT\n  LANGUAGE SQLSCRIPT DEFAULT SCHEMA "SHOP"  \n  AS\nBEGIN\n  r = 1;\nEND`, 'hdbfunction'),
+    `FUNCTION "p::F" () RETURNS r INT\n  LANGUAGE SQLSCRIPT\n  AS\nBEGIN\n  r = 1;\nEND`
+  );
+});
+
+test('HANA-MIG-011: only the package separator of a _SYS_BIC name becomes ::', () => {
+  assert.equal(sysBicNameToHdi('sales.models/CV_STORES'), 'sales.models::CV_STORES');
+  assert.equal(sysBicNameToHdi('sales.models/CV_STORES/REGION/hier/REGION'), 'sales.models::CV_STORES/REGION/hier/REGION');
+  assert.equal(sysBicNameToHdi('sales.models::CV_STORES'), 'sales.models::CV_STORES');
+
+  const hier = '"_SYS_BIC"."sales.models/CV_STORES/REGION/hier/REGION"';
+  const expected = '"sales.models::CV_STORES/REGION/hier/REGION"';
+  const fixed = (text: string, languageId: string): string => {
+    const d = analyzeDocument({ text, languageId }).find((x) => x.ruleId === 'HANA-MIG-011');
+    assert.ok(d?.fixes[0], `HANA-MIG-011 QuickFix expected in ${languageId}`);
+    return applyTextEdits(text, d.fixes[0].edits);
+  };
+
+  const proc = `PROCEDURE "sales.db::REGIONS" () LANGUAGE SQLSCRIPT READS SQL DATA AS\nBEGIN\n  SELECT * FROM ${hier};\nEND`;
+  assert.ok(fixed(proc, 'hdbprocedure').includes(`FROM ${expected};`));
+  assert.ok(fixed(`service {\n  ${hier} as "Regions" keys ("REGION");\n}`, 'xsodata').includes(`${expected} as "Regions"`));
+  assert.ok(fixed(`var q = 'SELECT * FROM ${hier}';`, 'xsjs').includes(`'SELECT * FROM ${expected}'`));
+
+  const classic = `schema = "S";\nquery = "SELECT * FROM ${hier.replace(/"/g, '\\"')}";`;
+  assert.match(convertHdbviewKvToHdi(classic, 'sales.db::V'), /FROM "sales\.models::CV_STORES\/REGION\/hier\/REGION"$/m);
+});
+
+test('HANA-MIG-002 / 003: the schema strip removes schema qualifiers only', () => {
+  // Quoted identifiers and literals that only contain the schema name stay, in views and sequences.
+  const view = convertHdbviewKvToHdi(
+    `schema = "SALES";\nquery = "SELECT \\"Sales.Region\\", 'Sales. Total' AS LABEL FROM \\"sales.data::ORDERS\\"";`,
+    'sales.db::V'
+  );
+  assert.match(view, /^AS SELECT "Sales\.Region", 'Sales\. Total' AS LABEL FROM "sales\.data::ORDERS"$/m);
+  const seq = convertHdbsequenceKvToHdi(
+    `schema = "SALES";\nstart_with = 1;\nreset_by = "SELECT MAX(\\"ID\\") + 1 FROM \\"sales.data::ORDERS\\"";`,
+    'sales.db::SEQ'
+  );
+  assert.match(seq, /RESET BY SELECT MAX\("ID"\) \+ 1 FROM "sales\.data::ORDERS"$/m);
+
+  // Positive: quoted, unquoted and lower-case unquoted qualifiers are stripped.
+  const qualifiers = convertHdbviewKvToHdi(
+    `schema = "SALES";\nquery = "SELECT * FROM \\"SALES\\".\\"A\\", SALES . \\"B\\", sales.C";`,
+    'V'
+  );
+  assert.match(qualifiers, /^AS SELECT \* FROM "A", "B", C$/m);
+
+  // Negative: a mixed-case schema is not named by an unquoted word; a later part of a dotted name is no
+  // qualifier; comments stay as written.
+  const mixed = convertHdbviewKvToHdi(
+    `schema = "Sales";\nquery = "SELECT sales.X, \\"Sales\\".\\"Y\\", T.\\"Sales\\".Z FROM T /* \\"Sales\\".old */";`,
+    'V'
+  );
+  assert.match(mixed, /^AS SELECT sales\.X, "Y", T\."Sales"\.Z FROM T \/\* "Sales"\.old \*\/$/m);
 });
