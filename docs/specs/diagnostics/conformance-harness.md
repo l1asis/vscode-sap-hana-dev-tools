@@ -127,7 +127,7 @@ Location: `test/mutation.test.ts`, run by `npm test`. The fixture suite proves t
 - Every file under `samples/` outside `samples/broken/` whose language (`package.json` suffix) is a SQLScript block language: `sql`, `hanasql`, `hdbprocedure`, `hdbfunction`, `hdbtablefunction`, `hdbscalarfunction`, `hdblibrary`, `hdbtrigger`.
 - Every case of `test/fixtures/conformance/*.sql` (§2) without `-- @todo syntax`.
 
-A source with a `HANA-SYN-*` diagnostic of its own is skipped (the fixture suite and the clean-sample sweep report it), and so is a source with a routine body in another language (`LANGUAGE GRAPH`, `LANGUAGE RLANG`), which the analyzer does not check.
+A source with a `HANA-SYN-*` diagnostic of its own is skipped (the fixture suite and the clean-sample sweep report it). In a source with a routine body in another language (`LANGUAGE GRAPH`, `LANGUAGE R`, `LANGUAGE RLANG`), the sites are found in the text the analyzer reads, with that body blanked (`syntax-rules.md` §1 item 6): the body has no sites, while its header and the statements around it do.
 
 ### 3.2 Operators
 
