@@ -1612,7 +1612,7 @@ function isResolvedOptions(
  */
 export function classifyWords(text: string): Map<number, WordClass> {
   const out = new Map<number, WordClass>();
-  const tokens = tokenize(text);
+  const tokens = tokenize(text, { rawForeignBodies: true });
   if (tokens.length === 0) return out;
   const layout = new Layout(tokens, resolveOptions(), {});
   layout.words = new Map();
@@ -1629,7 +1629,7 @@ export function format(
   extra: FormatExtraOptions = {}
 ): string {
   const o = isResolvedOptions(userOptions) ? userOptions : resolveOptions(userOptions, editor);
-  const tokens = tokenize(text);
+  const tokens = tokenize(text, { rawForeignBodies: true });
   if (tokens.length === 0) return o.insertFinalNewline && !extra.fragment && text.length ? '' : '';
   const lines = new Layout(tokens, o, extra).run();
   const rendered = render(lines, o);

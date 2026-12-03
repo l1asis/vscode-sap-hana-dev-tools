@@ -7,6 +7,7 @@ import {
   SQL_LANGUAGES,
   XSJS_LANGUAGES,
   formatDocument,
+  rangeKeepsForeignBodies,
   supportsRangeFormatting,
 } from './formatter/dispatch';
 import { installXsjsTypeDeclarations, registerXsjsIntelliSense } from './xsjs/providers';
@@ -125,6 +126,10 @@ const provider: vscode.DocumentFormattingEditProvider & vscode.DocumentRangeForm
         range.end.character === 0 && range.end.line > range.start.line ? range.end.line - 1 : range.end.line;
       const lineRange = new vscode.Range(range.start.line, 0, endLine, document.lineAt(endLine).text.length);
       const text = document.getText(lineRange);
+      const whole = document.getText();
+      if (!rangeKeepsForeignBodies(whole, document.offsetAt(lineRange.start), document.offsetAt(lineRange.end))) {
+        return [];
+      }
       const ed = editorInfo(document, options);
       const o = resolveOptions(raw, ed);
       // derive the starting indentation level from the first non-empty line

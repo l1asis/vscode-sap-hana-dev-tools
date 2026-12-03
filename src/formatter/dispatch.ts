@@ -5,6 +5,7 @@ import { format, FormatExtraOptions } from './formatter';
 import { formatClassicHdbrole, isClassicHdbrole } from './hdbrole';
 import { formatJsonArtifact } from './json';
 import { formatMigrationTable } from './migration-table';
+import { foreignBodySpans } from './tokenizer';
 import { EditorOptions, PartialFormatterOptions, ResolvedFormatterOptions } from './options';
 import { formatXsodata } from './xsodata';
 
@@ -170,4 +171,16 @@ export function supportsRangeFormatting(languageId: string, text: string): boole
     return false;
   }
   return true;
+}
+
+/**
+ * Whether the lines `start` .. `end` of `text` can be formatted as a fragment without touching R code
+ * (sql-formatting.md §9.1): every `LANGUAGE R | RLANG` body they overlap must also be found in the fragment
+ * alone, so the fragment holds its routine header.
+ */
+export function rangeKeepsForeignBodies(text: string, start: number, end: number): boolean {
+  const overlapped = foreignBodySpans(text).filter((s) => s.start < end && s.end > start);
+  if (overlapped.length === 0) return true;
+  const own = new Set(foreignBodySpans(text.slice(start, end)).map((s) => `${s.start + start}:${s.end + start}`));
+  return overlapped.every((s) => own.has(`${s.start}:${s.end}`));
 }
