@@ -685,6 +685,40 @@ test('LANGUAGE R: an END after the body ends the routine, also without a semicol
   assert.strictEqual(f('create procedure p language R as begin\nend;'), 'CREATE PROCEDURE p\nLANGUAGE R\nAS\nBEGIN\nEND;\n');
 });
 
+test('LANGUAGE R: a one-line routine ends at its inline END; and the statements after it are formatted', () => {
+  const cases: Array<[string, string]> = [
+    [
+      'create procedure p (in t "T") language rlang as begin result <- t; end;\nselect a from t;',
+      'CREATE PROCEDURE p (IN t "T")\nLANGUAGE RLANG\nAS\nBEGIN result <- t; END;\n\nSELECT a\nFROM t;\n',
+    ],
+    // an empty body on the line of BEGIN
+    ['create procedure p language R as begin end;\nselect a from t;', 'CREATE PROCEDURE p\nLANGUAGE R\nAS\nBEGIN\nEND;\n\nSELECT a\nFROM t;\n'],
+    // the last line of a longer body, with a SQL comment after END;
+    [
+      'create procedure p language R as\nbegin\n  x <- 1\n  y <- x * 2; END; -- done\nselect a from t;',
+      'CREATE PROCEDURE p\nLANGUAGE R\nAS\nBEGIN\n  x <- 1\n  y <- x * 2; END; -- done\n\nSELECT a\nFROM t;\n',
+    ],
+    // a headerless HDI root: no `;` after its final END
+    ['PROCEDURE "P" (IN t "T") LANGUAGE RLANG AS BEGIN r <- t; END', 'PROCEDURE "P" (IN t "T")\nLANGUAGE RLANG\nAS\nBEGIN r <- t; END\n'],
+  ];
+  for (const [src, expected] of cases) {
+    const out = f(src);
+    assert.strictEqual(out, expected, src);
+    assert.strictEqual(f(out), out, src);
+  }
+});
+
+test('LANGUAGE R: R code that only looks like an inline END keeps the body open', () => {
+  // more R code after `end;`, no `;` before `end` (`x <- end;`), an auto-printed `end` with more text after it
+  for (const line of ['x <- end; y <- 1', 'x <- end;', 'print(x); end']) {
+    const out = f(`create procedure p language R as\nbegin\n  ${line}\n  z <- 2\nend;\nselect a from t;`);
+    assert.ok(out.includes(`BEGIN\n  ${line}\n  z <- 2\nEND;\n\nSELECT a\nFROM t;\n`), JSON.stringify(out));
+  }
+  // `; END;` inside an R string or comment
+  const quoted = f('create procedure p language R as begin s <- "a; END;"\n  # b; END;\nend;\nselect a from t;');
+  assert.ok(quoted.includes('BEGIN s <- "a; END;"\n  # b; END;\nEND;\n\nSELECT a\nFROM t;\n'), JSON.stringify(quoted));
+});
+
 test('LANGUAGE R: without a closing END the body runs to the end of the text', () => {
   const out = f('create procedure p language R as begin\n  x <- 1\n  y <- x +\n  end\n\n');
   assert.strictEqual(out, 'CREATE PROCEDURE p\nLANGUAGE R\nAS\nBEGIN\n  x <- 1\n  y <- x +\n  end\n');

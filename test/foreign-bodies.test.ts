@@ -46,6 +46,10 @@ test('maskForeignBodies: blanks the body only, keeps offsets, line breaks, BEGIN
   const maskedLine = maskForeignBodies(oneLine);
   assert.equal(maskedLine.length, oneLine.length);
   assert.match(maskedLine, /^DO LANGUAGE \/\* g \*\/ GRAPH BEGIN +END;$/);
+  // idempotent: syntax.ts and style.ts mask the text dispatch already masked
+  for (const text of [src, oneLine, 'CREATE PROCEDURE p LANGUAGE R AS BEGIN r <- t; END;\nSELECT 1 FROM dummy;', ...Object.values(BEFORE)]) {
+    assert.equal(maskForeignBodies(maskForeignBodies(text)), maskForeignBodies(text), text);
+  }
   // nothing to blank
   for (const text of ['SELECT r FROM t;', 'CREATE PROCEDURE p LANGUAGE SQLSCRIPT AS BEGIN SELECT 1 AS r FROM dummy; END;', 'CREATE PROCEDURE p LANGUAGE R AS HEADER ONLY;']) {
     assert.equal(maskForeignBodies(text), text);
@@ -69,10 +73,15 @@ test('R and GraphScript routines themselves stay free of syntax errors, also as 
   assert.deepEqual(analyzeDocument({ text: hdi, languageId: 'hdbprocedure', options: OPTS }).filter((d) => d.category === 'syntax'), []);
 });
 
-test('a one-line R routine ends at its END; for the analyzers, while the formatter keeps the rest as written', () => {
+test('a one-line R routine ends at its inline END, also as a headerless HDI root', () => {
   const oneLine = 'CREATE PROCEDURE p (IN t "T") LANGUAGE RLANG AS BEGIN r <- t; END;\n';
   assert.deepEqual(ruleIdsFrom(oneLine + AFTER, oneLine.length), ruleIdsFrom(AFTER, 0));
-  assert.deepEqual(analyzeDocument({ text: oneLine, languageId: 'hanasql', options: OPTS }).filter((d) => d.category === 'syntax'), []);
+  const syntaxOf = (text: string, languageId: string) =>
+    analyzeDocument({ text, languageId, options: OPTS }).filter((d) => d.category === 'syntax');
+  assert.deepEqual(syntaxOf(oneLine, 'hanasql'), []);
+  assert.deepEqual(syntaxOf('CREATE PROCEDURE p LANGUAGE R AS BEGIN END;\n', 'hanasql'), []);
+  assert.deepEqual(syntaxOf('PROCEDURE "P" (IN t "T") LANGUAGE RLANG AS BEGIN r <- t; END', 'hdbprocedure'), []);
+  assert.deepEqual(syntaxOf('PROCEDURE "P" (IN t "T") LANGUAGE RLANG AS BEGIN r <- t; END -- done\n', 'hdbprocedure'), []);
   // `end;` inside R code on a line with more R code after a later line-start END: the line-start END wins
   const both = 'CREATE PROCEDURE p LANGUAGE R AS BEGIN x <- end; y <- 1\nEND;\n';
   assert.equal(maskForeignBodies(both), both.replace(' x <- end; y <- 1', ' '.repeat(' x <- end; y <- 1'.length)));

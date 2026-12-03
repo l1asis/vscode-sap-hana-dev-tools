@@ -86,3 +86,7 @@ select id from t;
 -- @case GraphScript body on the line of BEGIN and END
 DO LANGUAGE GRAPH BEGIN INTEGER i = 0; END;
 select id from t;
+
+-- @case R routine written on one line
+CREATE PROCEDURE "ECHO" (IN input1 "T_IN") LANGUAGE RLANG AS BEGIN echoed <- input1; END;
+select id from t;

@@ -890,6 +890,26 @@ test('hanasql: the body of a LANGUAGE R / RLANG routine is R, the header and the
   assert.ok(!scopesOf(t, 'data', 2).includes('source.r'), 'data after the routine');
 });
 
+test('hanasql: a one-line LANGUAGE R routine ends at its inline END; the statement after it is SQL', () => {
+  const one = tokenize('source.hanasql', 'CREATE PROCEDURE p (IN t "T") LANGUAGE RLANG AS BEGIN r <- t; END;\nSELECT data FROM rows_t;');
+  assert.deepEqual(scopesOf(one, 'r'), ['source.r']);
+  assert.deepEqual(scopesOf(one, 'END'), ['keyword.control.flow.hanasql']);
+  assert.deepEqual(scopesOf(one, 'SELECT'), ['keyword.other.dml.hanasql']);
+  assert.ok(!scopesOf(one, 'data').includes('source.r'));
+  // empty body on the line of BEGIN, and a SQL comment after END;
+  const empty = tokenize('source.hanasql', 'CREATE PROCEDURE p LANGUAGE R AS BEGIN END;\nSELECT 1 FROM dummy;');
+  assert.deepEqual(scopesOf(empty, 'END'), ['keyword.control.flow.hanasql']);
+  assert.deepEqual(scopesOf(empty, 'SELECT'), ['keyword.other.dml.hanasql']);
+  const comment = tokenize('source.hanasql', 'CREATE PROCEDURE p LANGUAGE R AS\nBEGIN\n  y <- 2; END; -- done\nSELECT 1 FROM dummy;');
+  assert.deepEqual(scopesOf(comment, 'END'), ['keyword.control.flow.hanasql']);
+  assert.deepEqual(scopesOf(comment, 'SELECT'), ['keyword.other.dml.hanasql']);
+  // Negative: more R code after `end;`, and `; END;` inside an R string, stay R
+  const more = tokenize('source.hanasql', 'CREATE PROCEDURE p LANGUAGE R AS BEGIN x <- end; y <- 1\n  s <- "a; END;"\nEND;');
+  assert.deepEqual(scopesOf(more, 'end'), ['source.r']);
+  assert.deepEqual(scopesOf(more, 'END', 0), ['source.r', 'string.quoted.double.r']);
+  assert.deepEqual(scopesOf(more, 'END', 1), ['keyword.control.flow.hanasql']);
+});
+
 test('hanasql: LANGUAGE R body: the closing END starts its line; R / SQLSCRIPT routines elsewhere are unchanged', () => {
   const r = tokenize('source.hanasql', 'PROCEDURE "P" (IN t "T") LANGUAGE R AS\nBEGIN\n  x <- c(start, end)\n  END -- done\nSELECT 1 FROM dummy;');
   assert.deepEqual(scopesOf(r, 'R'), ['support.constant.hanasql']);
