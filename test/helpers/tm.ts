@@ -98,13 +98,17 @@ grammars['source.js'] = {
   ],
 };
 
-// VS Code ships source.r (R language basics); comments and strings are what the tests need
+// VS Code ships source.r (R language basics). The stand-in keeps the rules of that grammar that meet the end of the
+// R body region (sql-sqlscript.md §3.4.2): comments and strings, which hide `END`; `;` matched alone, which ties with
+// the region end before `; END;`; and round brackets, a nested region that includes source.r
 grammars['source.r'] = {
   scopeName: 'source.r',
   patterns: [
     { name: 'comment.line.number-sign.r', match: '#.*$' },
     { name: 'string.quoted.double.r', begin: '"', end: '"', patterns: [{ name: 'constant.character.escape.r', match: '\\\\.' }] },
     { name: 'string.quoted.single.r', begin: "'", end: "'", patterns: [{ name: 'constant.character.escape.r', match: '\\\\.' }] },
+    { name: 'punctuation.terminator.semicolon.r', match: ';' },
+    { begin: '\\(', end: '\\)', patterns: [{ include: 'source.r' }] },
   ],
 };
 

@@ -474,7 +474,9 @@ function buildHanasqlGrammar(model = lib.loadCatalog()) {
           {
             begin: String.raw`(?i)\bBEGIN\b`,
             beginCaptures: { 0: { name: scope('control-flow') } },
-            end: String.raw`(?i)^(?=[ \t]*END\b[ \t]*(?:;|--|/\*|$))`,
+            // a line that starts with END, or the END; that ends the line of a one-line routine (§3.4.2): before its
+            // `; END;`, or right after BEGIN when the body is empty (`BEGIN END;`)
+            end: String.raw`(?i)^(?=[ \t]*END\b[ \t]*(?:;|--|/\*|$))|(?=;[ \t]*END[ \t]*;[ \t]*(?:--|/\*|$))|(?<=\bBEGIN)(?=[ \t]*END[ \t]*;[ \t]*(?:--|/\*|$))`,
             contentName: 'meta.embedded.block.r source.r',
             patterns: [{ include: 'source.r' }],
           },
