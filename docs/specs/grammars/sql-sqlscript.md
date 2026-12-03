@@ -220,7 +220,7 @@ The SAP HANA Cloud reference documents the casts only as `TO_*` functions, but i
 
 A procedure with `LANGUAGE R` or `LANGUAGE RLANG` has an R body: SAP HANA passes the code between `BEGIN` and `END` to the R environment. `#r-body` starts at the language clause, so the header before `BEGIN` keeps its SQL scopes. After `BEGIN` it opens an embedded region with content scope `meta.embedded.block.r source.r` and the patterns of `source.r`, the R grammar that VS Code ships. Without that grammar the body still gets `source.r`, so R words are never scoped as SQL keywords and a quote in an R `#` comment never opens an SQL string.
 
-The embedded region ends before the first line that starts with `END` (any case, after blanks) and holds nothing after it but blanks, `;` or a SQL comment. This is the formatter's closing `END` (`docs/specs/artifacts/sql-formatting.md` §9.1) without its third condition: a grammar cannot see that the R line before continues an expression (`y <- x +` followed by a line `end`). `#r-body` then ends at that `END`.
+The embedded region ends before the first line that starts with `END` (any case, after blanks) and holds nothing after it but blanks, `;` or a SQL comment. These are the formatter's closing `END` candidates (`docs/specs/artifacts/sql-formatting.md` §9.1) without the third condition, since a grammar cannot see that the R line before continues an expression (`y <- x +` followed by a line `end`). A grammar also reads one line at a time, so it takes the first candidate where the formatter prefers the first one followed by `;`: an R line `end` inside the body ends the highlighted region there. Only highlighting differs; the formatter keeps the body. `#r-body` then ends at that `END`.
 
 ---
 
