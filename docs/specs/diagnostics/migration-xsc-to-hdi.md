@@ -1,7 +1,7 @@
 # SAP HANA XSC <-> XSA/HDI Migration & Refactoring Specification
 
 > **Status:** Authoritative Specification (Phase 3)
-> **Rule Namespace:** `HANA-MIG-001` – `HANA-MIG-022`
+> **Rule Namespace:** `HANA-MIG-001` – `HANA-MIG-022`, `HANA-MIG-030` (to SAP HANA Cloud, §4)
 > **Platforms:** `[XSC]` <-> `[XSA]` `[HDI]` `[CLOUD]`
 >
 > **Sources:**
@@ -11,6 +11,8 @@
 > - `docs/specs/grammars/hdb-classic-kv.md`
 > - `docs/specs/artifacts/hdbrole-formatting.md`
 > - `docs/specs/grammars/cds.md`
+> - SAP HANA Cloud Migration Guide, "R INTEGRATION" (§4)
+> - SAP HANA Cloud, SAP HANA Database SQL Reference Guide, "Migration-Related SQL and SQLScript Compatibility" (§4)
 
 ---
 
@@ -31,6 +33,7 @@
 | `HANA-MIG-020` | `Warning` | `[XSC]` -> `[XSA]` | `.xsjs`, `.xsjslib` | No | XS Classic APIs that `@sap/xsjs` does not support (`$.repo`, `$.config`, `$.session` members tagged `none`) or that check XSUAA scopes instead (`hasAppPrivilege`, `assertAppPrivilege`). |
 | `HANA-MIG-021` | `Warning` | `[XSC]` -> `[XSA]` | `.xsjs`, `.xsjslib` | Yes (single clause) | Guarded catch clause `catch (<name> if <expr>)`: a SpiderMonkey extension that Node.js rejects. |
 | `HANA-MIG-022` | `Information` | `[XSC]` -> `[XSA]` | `.xsjs`, `.xsjslib` | Partial (`Array`, `String`) | `instanceof Array` / `String` / `RegExp` / `Number` can be false in `@sap/xsjs`. |
+| `HANA-MIG-030` | `Error` / `Warning` | `[XSC]` `[XSA]` `[HDI]` -> `[CLOUD]` | SQL and SQLScript files | No | `LANGUAGE R` / `RLANG` procedure: SAP HANA Cloud has no R integration (`Error` for `cloud` alone, `Warning` beside another target). |
 
 *(Note: Structural conversion diagnostics `HANA-MIG-001`–`004` and `006` fire as low-noise `Information` hints on classic artifacts or when reverse-converting HDI artifacts via command palette `hanasql.migrate.*`, enabling single-click preview/apply CodeActions without spamming errors in pure XSC workspaces.)*
 
@@ -335,7 +338,39 @@ XS Classic attribute views become calculation views with `dataCategory="DIMENSIO
 
 ---
 
-## 4. Comment Preservation & Regression Harness
+## 4. Migration to SAP HANA Cloud (`HANA-MIG-030`)
+
+**Platform scope:** a rule of this section reports only when the target platform set (`sql-intellisense.md` §11) holds `cloud`, and never when `hanasql.analyze.migration` is `false`. It names a feature that SAP HANA Platform 2.0 offers and SAP HANA Cloud does not, so code for XS Classic, XS Advanced or HDI on SAP HANA Platform alone is fine as written.
+
+### `HANA-MIG-030` R Procedure in SAP HANA Cloud
+
+> Source: SAP HANA Cloud Migration Guide, "R INTEGRATION"
+> Source: SAP HANA Cloud, SAP HANA Database SQL Reference Guide, "Migration-Related SQL and SQLScript Compatibility" § SQLScript
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "CREATE PROCEDURE Statement (Procedural)" § Syntax
+> Source: SAP HANA Cloud, SAP HANA Database SQL Reference Guide, "CREATE PROCEDURE Statement (Procedural)" § Syntax
+
+- **Severity:** `Error` when the target platform set is `cloud` alone (predicate _cloud only_, `sql-intellisense.md` §11.4); `Warning` when it holds `cloud` and another platform (_targets cloud_), since the procedure still deploys to the other one; no diagnostic otherwise. Suppressible like every `HANA-MIG-*` rule (`rule-suppression.md`).
+- **Platform Scope:** `[XSC]` `[XSA]` `[HDI]` -> `[CLOUD]`. SAP HANA Platform 2.0 runs R procedures on an external Rserve server; SAP HANA Cloud has no R integration, and its `CREATE PROCEDURE` accepts only `SQLSCRIPT` and `GRAPH` after `LANGUAGE`. A Cloud application has to replace the procedure with another design; nothing can be rewritten mechanically.
+- **Target Extensions:** the SQL and SQLScript files of `analyzeSqlScript` (`.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdbtablefunction`, `.hdbscalarfunction`, `.hdblibrary`, `.hdbtrigger`, DDL-style `.hdbview`).
+- **AST / Lexical Trigger:** `LANGUAGE` followed by `R` or `RLANG` (any case) in a procedure header: the statement starts with `CREATE [OR REPLACE] PROCEDURE`, `ALTER PROCEDURE` or, in a headerless HDI artifact, `PROCEDURE`, and `LANGUAGE` stands outside the parameter list, before the header's `AS` or `BEGIN`. The SAP HANA Platform SQL Reference spells the language `R`; the R examples of the SAP guides write `RLANG`; both are reported. The scan reads the R body as one opaque piece (the formatter's closing `END`, `sql-formatting.md` §9.1), so an apostrophe in an R comment never hides a later procedure. Not reported: `LANGUAGE` with another value, `LANGUAGE` in other statements (full-text indexes, `CONTAINS`), comments and strings.
+- **Diagnostic Span & Message:** from `LANGUAGE` to the end of the language name. `SAP HANA Cloud has no R integration, so a LANGUAGE <lang> procedure cannot be deployed there. Implement this logic another way.` (`<lang>` as written in the source.)
+- **QuickFix:** none.
+  - **Legacy Code (`Before`):**
+
+    ```sql
+    CREATE PROCEDURE sales.forecast_demand (IN history sales.t_history, OUT forecast sales.t_forecast)
+    LANGUAGE RLANG AS
+    BEGIN
+      fit <- lm(qty ~ week, data = history)
+      forecast <- data.frame(week = history$week, qty = predict(fit, history))
+    END;
+    ```
+
+  - **Migrated Code (`After`):** no code: the logic moves out of R, for example into SQLScript or a function library that SAP HANA Cloud offers.
+
+---
+
+## 5. Comment Preservation & Regression Harness
 
 AGENTS.md says tooling must never strip comments. Every structural migration QuickFix either keeps each source comment or reports it as dropped.
 
