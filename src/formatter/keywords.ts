@@ -303,6 +303,11 @@ export const END_SUFFIXES: ReadonlySet<string> = new Set<string>([
   'CASE', 'FOR', 'IF', 'LOOP', 'WHILE',
 ]);
 
+/** Value of `LANGUAGE` in a routine header. Context: After `LANGUAGE` in a routine header. Catalog role `routine-language`. */
+export const KNOWN_LANGUAGES: ReadonlySet<string> = new Set<string>([
+  'AFLLANG', 'GRAPH', 'R', 'RLANG', 'SQL', 'SQLSCRIPT',
+]);
+
 /** Word that starts a clause after the `STRUCTURED FILTER <name> FOR SELECT` header (`NOT` only as `NOT LIKE`, `CONDITION` only as `CONDITION PROVIDER`). Context: [HDI] [CLOUD] Headerless `.hdbstructuredfilter` and `CREATE STRUCTURED FILTER` only. Catalog role `structured-filter-clause`. */
 export const STRUCTURED_FILTER_CLAUSES: readonly string[] = [
   'ON', 'ESCAPE', 'LIKE', 'NOT', 'WHERE', 'CONDITION',

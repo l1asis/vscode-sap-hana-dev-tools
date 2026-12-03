@@ -861,6 +861,47 @@ test('hanasql: SOURCE, TARGET and the cast names keep their SQL scopes outside g
   assert.deepEqual(scopesOf(t, 'TARGET'), [], 'SQLScript body');
 });
 
+test('hanasql: the body of a LANGUAGE R / RLANG routine is R, the header and the code after it SQL', () => {
+  const src = [
+    'CREATE PROCEDURE score (IN input1 t_in, OUT result t_out)',
+    'LANGUAGE RLANG SQL SECURITY INVOKER AS',
+    'BEGIN',
+    "  # it's a model; keep rows where x > 0",
+    '  m <- lm(y ~ x, data = input1[input1$x > 0, ])',
+    '  s <- "END"',
+    '  result <- data.frame(p = predict(m, input1))',
+    'END;',
+    'SELECT data FROM rows_t;',
+  ].join('\n');
+  const t = tokenize('source.hanasql', src);
+  assert.deepEqual(scopesOf(t, 'LANGUAGE'), ['keyword.other.ddl.hanasql']);
+  assert.deepEqual(scopesOf(t, 'RLANG'), ['support.constant.hanasql'], 'the language name, as SQLSCRIPT');
+  assert.deepEqual(scopesOf(t, 'SECURITY'), scopesOf(tokenize('source.hanasql', 'CREATE PROCEDURE p LANGUAGE SQLSCRIPT SQL SECURITY INVOKER AS BEGIN END;'), 'SECURITY'), 'header stays SQL');
+  assert.deepEqual(scopesOf(t, 'BEGIN'), ['keyword.control.flow.hanasql']);
+  // R comments and strings come from source.r; a quote in a comment opens no SQL string
+  assert.deepEqual(scopesOf(t, 'rows'), ['source.r', 'comment.line.number-sign.r']);
+  assert.deepEqual(scopesOf(t, 'END', 0), ['source.r', 'string.quoted.double.r']);
+  // R names are never SQL keywords
+  assert.deepEqual(scopesOf(t, 'data', 0), ['source.r']);
+  assert.deepEqual(scopesOf(t, 'result', 1), ['source.r']);
+  // the closing END and the statement after the routine are SQL again
+  assert.deepEqual(scopesOf(t, 'END', 1), ['keyword.control.flow.hanasql']);
+  assert.deepEqual(scopesOf(t, 'SELECT'), ['keyword.other.dml.hanasql']);
+  assert.ok(!scopesOf(t, 'data', 2).includes('source.r'), 'data after the routine');
+});
+
+test('hanasql: LANGUAGE R body: the closing END starts its line; R / SQLSCRIPT routines elsewhere are unchanged', () => {
+  const r = tokenize('source.hanasql', 'PROCEDURE "P" (IN t "T") LANGUAGE R AS\nBEGIN\n  x <- c(start, end)\n  END -- done\nSELECT 1 FROM dummy;');
+  assert.deepEqual(scopesOf(r, 'R'), ['support.constant.hanasql']);
+  assert.deepEqual(scopesOf(r, 'end'), ['source.r'], 'END inside an R line does not close the body');
+  assert.deepEqual(scopesOf(r, 'END'), ['keyword.control.flow.hanasql']);
+  assert.deepEqual(scopesOf(r, 'SELECT'), ['keyword.other.dml.hanasql']);
+  // Negative: a SQLScript body is not R, and `r` as a name starts no R body
+  const sql = tokenize('source.hanasql', 'CREATE PROCEDURE p LANGUAGE SQLSCRIPT AS BEGIN\n  SELECT r FROM t; -- # not R\nEND;');
+  assert.ok(!sql.some((tok) => tok.scopes.includes('source.r')));
+  assert.deepEqual(scopesOf(sql, 'SELECT'), ['keyword.other.dml.hanasql']);
+});
+
 test('hanasql: GraphScript declaration types, hook headers and BIGINT literals inside LANGUAGE GRAPH bodies', () => {
   const src = [
     'DO (OUT o_n BIGINT => ?) LANGUAGE GRAPH',

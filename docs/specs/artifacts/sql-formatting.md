@@ -29,7 +29,7 @@ Layout decisions (indent levels, line breaks, list breaking) are project convent
 text ──tokenize()──▶ Token[] ──Layout.run()──▶ Line[] ──render()──▶ string
 ```
 
-1. **Tokenizer**: `word`, `number`, `string`, `qident`, `var` (`:name`), `sysvar` (`::NAME`), `param` (`?`), `op`, `punct`, `lineComment`, `blockComment`, `other`, `raw`. Each token records `nlBefore` (line breaks before it) and `wsBefore`. A `hanasql-format off` ... `on` region becomes one `raw` token (§9).
+1. **Tokenizer**: `word`, `number`, `string`, `qident`, `var` (`:name`), `sysvar` (`::NAME`), `param` (`?`), `op`, `punct`, `lineComment`, `blockComment`, `other`, `raw`, `foreignBody`. Each token records `nlBefore` (line breaks before it) and `wsBefore`. A `hanasql-format off` ... `on` region becomes one `raw` token (§9), an R or GraphScript routine body one `foreignBody` token (§9.1).
 2. **Layout**: one pass over the tokens. Keeps a statement state, a stack of blocks (`BEGIN`, `IF`, `CASE`, ...) and a stack of frames (§4). Emits `Line { level, toks, blank, kind: code | comment | raw, hang }`.
 3. **Render**: indent = `level × unit` (`unit` = one tab or `indentWidth` spaces), then the tokens with the spacing decided in layout, then wrapping at `maxLineLength` (§4.6). Lines are joined with the resolved EOL.
 
@@ -487,7 +487,7 @@ FROM t
 | `ident` | next to `.` (`t.select`, `s.f(`), or no other class applies | `identifierCase` |
 | `function` | in catalog `FUNCTIONS` and followed by `(`. If the word is also a type, it is a type after an identifier, a quoted identifier or `AS` (`CAST(a AS DECIMAL(10))`) | `functionCase` |
 | `type` | in catalog `TYPES` | `dataTypeCase` |
-| `keyword` | catalog `KEYWORDS`; `YEAR` ... `SECOND` before `FROM` (`EXTRACT(YEAR FROM d)`); statement nouns in the first 6 tokens of a DDL verb statement or HDI root; `ALTER SYSTEM` words; `HIERARCHY*` clause / option words in their slot (`sql-sqlscript.md` §4.5) | `keywordCase` |
+| `keyword` | catalog `KEYWORDS`; `YEAR` ... `SECOND` before `FROM` (`EXTRACT(YEAR FROM d)`); statement nouns in the first 6 tokens of a DDL verb statement or HDI root; `ALTER SYSTEM` words; `HIERARCHY*` clause / option words in their slot (`sql-sqlscript.md` §4.5); a routine language (catalog `KNOWN_LANGUAGES`: `SQLSCRIPT`, `GRAPH`, `R`, `RLANG`, `AFLLANG`, ...) right after `LANGUAGE`, so `R` elsewhere stays a name | `keywordCase` |
 
 String prefixes are upper-cased (`n'abc'` → `N'abc'`). String bodies, quoted identifiers and comments are never changed. `::SYSVAR` names follow `keywordCase`.
 
@@ -533,6 +533,43 @@ Before each top-level statement: `blankLinesBetweenTopLevelStatements` (if `≥ 
 | `-- hanasql-format off` ... `-- hanasql-format on` (also `/* hanasql-format off */`, optional `:`) is copied verbatim, including its whitespace. An unterminated `off` runs to end of file | `tokenizer.ts` `collapseFormatOff` |
 | Idempotent: `format(format(x)) === format(x)` for every option set. An unterminated string or quoted identifier runs to end of text but never includes the trailing whitespace there, so the final newline of pass 1 cannot widen it on pass 2 | `test/format.test.ts`, conformance harness (`default` and `narrow` profiles) |
 | `[XSC]` Classic KV content in dual-mode files is never given to the SQL formatter | `isKeyValueArtifact()` |
+| The lines between `BEGIN` and the closing `END` of a `LANGUAGE R` / `RLANG` / `GRAPH` routine are copied verbatim (§9.1) | `tokenizer.ts` `rawForeignBodies`, `test/format.test.ts` |
+
+### 9.1 R and GraphScript Routine Bodies `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+
+> Source: SAP HANA R Integration Guide (2.0 SPS 08), "R Integration with SAP HANA"
+> Source: SAP HANA Graph Reference, "Language Fundamentals" § Comments; "Typed Literals" § String Literals; "Graph Traversal Statements"
+> Source: `docs/specs/grammars/sql-sqlscript.md` §3.4.1 (GraphScript bodies)
+> Source: `docs/specs/grammars/sql-sqlscript.md` §4.1 (`LANGUAGE` clause)
+> Source: https://cran.r-project.org/doc/manuals/r-release/R-lang.html (R 4.6.2): § 10.2 Comments, § 10.3.1 Constants, § 10.3.2 Identifiers
+> Source: https://stat.ethz.ch/R-manual/R-patched/library/base/html/Quotes.html (R 4.5.0): § Raw character constants, § Names and Identifiers
+
+The body of a `LANGUAGE R` or `LANGUAGE RLANG` routine `[XSC]` `[XSA]` `[HDI]` is R code that SAP HANA hands to the R environment. The formatter must not lex it as SQL: an R `#` comment, the R assignment `<-` and R names that are SQL keywords would all be changed. The body of a `LANGUAGE GRAPH` routine `[XSA]` `[HDI]` `[CLOUD]` is GraphScript, whose blocks use braces (`FOREACH v IN VERTICES(:g) { ... }`), which the SQLScript layout does not know: it would break them and add `;` after `}`. Both bodies are copied as written.
+
+- **Trigger:** the word `R`, `RLANG` or `GRAPH` directly after the word `LANGUAGE` (comments between them are allowed), then the first word `BEGIN` before the next `;`.
+- **Closing `END` of a GraphScript body:** GraphScript has the comments and literals of SQL (`--`, `/* */`, `'...'`, `"..."`), so it is lexed as SQL. The body ends at the first word `END` that is not followed by `TRAVERSE` (`END TRAVERSE [ALL];` is a GraphScript statement), as in the grammar (`sql-sqlscript.md` §3.4.1). Without one, the body runs to the end of the text.
+- **Closing `END` of an R body:** a candidate is a word `END` (any case) after that `BEGIN` that is outside R comments (`#` to end of line), R strings (`"..."`, `'...'` with `\` escapes, raw strings `r"(...)"` / `R'[...]'` / `r"--{...}--"`) and backquoted names, and that:
+  1. starts its line (only blanks before it),
+  2. is followed on its line by nothing but blanks, `;` or a SQL comment,
+  3. does not continue an R expression: the last R character before it is not one of `+ - * / ^ < > = ! & | ~ , ( [ { $ @ : % ?`.
+
+  The first candidate followed by `;` closes the body; without one, the last candidate does. An R line `end` inside the body (an auto-printed variable) has no `;`, so it is passed over both for the routine's `END;` and for the final `END` of an HDI artifact. Without a candidate, the body runs to the end of the text (trailing whitespace excluded).
+- **Body region:** from the line after `BEGIN` to the end of the line before the closing `END`. When code follows `BEGIN` on its line, the region starts right after `BEGIN` (blanks included) and is rendered on the line of `BEGIN`. When code precedes the closing `END` on its line (GraphScript only), the region runs up to the `END` (blanks included) and `END` is rendered on the region's last line. The region becomes one `foreignBody` token and is copied verbatim like a `hanasql-format off` region: indentation, blank lines, trailing blanks and line breaks (converted to the resolved EOL). So `BEGIN INTEGER i = 0; END` stays one line. A body of blanks only gives no region.
+- **Everything else is formatted as usual:** the routine header (§6.1), `BEGIN` (`beginOnNewLine`) and `END` (re-cased, at `L`), the `;` after `END` (§8.3, no `;` after a headerless HDI root), and the statements that follow.
+- **Range formatting:** a range that overlaps such a body is formatted only when the range alone holds the whole body and its `LANGUAGE` clause. Otherwise it is left unchanged (`rangeKeepsForeignBodies` in `dispatch.ts`).
+
+```sql
+CREATE PROCEDURE "SCORE" (
+    IN input1 "T_IN",
+    OUT result "T_OUT"
+)
+LANGUAGE RLANG
+AS
+BEGIN
+  # fit a model; keep rows where x > 0
+  m <- lm(y ~ x, data = input1[input1$x > 0, ])
+END;
+```
 
 ---
 
@@ -556,4 +593,7 @@ Before each top-level statement: `blankLinesBetweenTopLevelStatements` (if `≥ 
 - `blankLinesBetweenTopLevelStatements` also applies between `USING ...;` and `BEGIN` of an HDI routine.
 - Declarations between a routine header's `AS` and `BEGIN` (`sql-sqlscript.md` §4.1 `header_decl`) start on the line after `AS`, one per line, indented one level. Between them `blankLinesBetweenStatements` applies, before `BEGIN` `blankLinesBetweenTopLevelStatements`. A headerless HDI root keeps its `END` without `;`.
 - No alignment of `AS` aliases or `=` signs, and no vertical alignment except `embeddedQueryLayout: aligned`.
+- R or GraphScript routine bodies are copied, not formatted (§9.1).
+- An R body line `end;` closes the body early. An R routine without `;` after its `END`, followed in the same file by more statements and another `END ...;`, keeps those statements in its body: they are copied unformatted (§9.1).
+- Range formatting does not see a `hanasql-format off` pragma outside the range.
 - Embedded SQL in other hosts (`.hdbview` KV `query = "..."`, CDS, `.xsjs` strings) is not formatted.

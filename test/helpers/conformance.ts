@@ -85,7 +85,13 @@ export function syntaxErrors(text: string, languageId = 'hanasql'): AnalyzerDiag
 // Formatter invariants
 // ---------------------------------------------------------------------------
 
-export type FormatterViolationKind = 'throw' | 'non-idempotent' | 'word-sequence' | 'comment-sequence' | 'format-off';
+export type FormatterViolationKind =
+  | 'throw'
+  | 'non-idempotent'
+  | 'word-sequence'
+  | 'comment-sequence'
+  | 'format-off'
+  | 'foreign-body';
 
 export interface FormatterViolation {
   readonly kind: FormatterViolationKind;
@@ -201,6 +207,19 @@ export function formatOffRegions(text: string): string[] {
 }
 
 /**
+ * Bodies of `LANGUAGE R | RLANG | GRAPH` routines, verbatim: the lines after the line of the first `BEGIN` up to
+ * the first line that starts with `END` (not `END TRAVERSE`). Deliberately simpler than the formatter's rules.
+ */
+export function foreignBodies(text: string): string[] {
+  const out: string[] = [];
+  const re = /\bLANGUAGE[ \t]+(?:RLANG|R|GRAPH)\b[^;]*?\bBEGIN\b[^\n]*\n([\s\S]*?)\n[ \t]*END\b(?![ \t]+TRAVERSE\b)/gi;
+  const lf = text.replace(/\r\n/g, '\n');
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(lf)) !== null) out.push(m[1]);
+  return out;
+}
+
+/**
  * Option profiles every formatter check runs under. The default profile covers the shipped
  * settings. `narrow` forces wrapping, where layout bugs such as an unterminated literal show up that never trigger
  * at the default `maxLineLength: 120`. Every option not listed keeps its default.
@@ -255,6 +274,11 @@ function profileViolations(text: string, languageId: string, options: PartialFor
   for (const region of formatOffRegions(text)) {
     if (!once.includes(region.replace(/\s+$/, ''))) {
       out.push({ kind: 'format-off', detail: `region not preserved verbatim: ${JSON.stringify(region.slice(0, 60))}` });
+    }
+  }
+  for (const body of foreignBodies(text)) {
+    if (!once.includes(body)) {
+      out.push({ kind: 'foreign-body', detail: `routine body not preserved verbatim: ${JSON.stringify(body.slice(0, 60))}` });
     }
   }
   return out;

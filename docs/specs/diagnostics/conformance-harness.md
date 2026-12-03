@@ -14,7 +14,7 @@ Every check takes one snippet `S` (language `hanasql` unless stated) and returns
 | Check | Name in fixtures | Passes when |
 | :--- | :--- | :--- |
 | Analyzer | `syntax` | `analyzeDocument(S)` with only `syntax: true` yields zero diagnostics of category `syntax` |
-| Formatter | `formatter` | All invariants F1–F5 hold for `F = formatDocument(S, P)` under every profile `P` of §1.1 |
+| Formatter | `formatter` | All invariants F1–F6 hold for `F = formatDocument(S, P)` under every profile `P` of §1.1 |
 | Grammar | `grammar` | No word of `S` that is a catalog keyword (a `sql-keywords.json` word with at least one role that has a `scope`, see `SPEC_RULES.md` §C.1) is left without a significant scope by `source.hanasql` |
 | Catalog | *(report only)* | No `NAME(` call is unknown to both the grammar and `builtin-functions.json` |
 
@@ -36,6 +36,7 @@ A violation under a non-default profile has its detail prefixed with `[<profile>
 | F3 | `word-sequence` | `lex(S) === lex(F)` over code lexemes, words case-folded |
 | F4 | `comment-sequence` | Comment bodies in order are equal, internal whitespace collapsed |
 | F5 | `format-off` | Every `-- hanasql-format off` … `-- hanasql-format on` region (or `off` to end of text) of `S` occurs verbatim in `F` |
+| F6 | `foreign-body` | The body of every `LANGUAGE R`, `RLANG` or `GRAPH` routine of `S` occurs verbatim in `F`: the lines after the line of the first `BEGIN` after the language, up to the first line that starts with `END` (not `END TRAVERSE`). The formatter's own rule is finer (`sql-formatting.md` §9.1); this one is simple on purpose and fits the fixtures |
 
 `lex` is an independent lexer (no code shared with `src/formatter/tokenizer.ts`):
 

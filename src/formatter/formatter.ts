@@ -172,6 +172,8 @@ class Line {
   baseShift: number;
   /** Pad of wrapped continuation lines, when it differs from `pad` (`aligned` prefix line). */
   contPad: number | null;
+  /** Rendered onto the end of the previous line, unindented: a routine body after `BEGIN` or `END` after it (§9.1). */
+  glue: boolean;
 
   constructor(level: number, pad = 0) {
     this.level = level;
@@ -183,6 +185,7 @@ class Line {
     this.pad = pad;
     this.baseShift = 0;
     this.contPad = null;
+    this.glue = false;
   }
 
   get base(): number {
@@ -243,6 +246,8 @@ class Layout {
   private lastEnd: LastEndState;
   private lastTok: LayoutToken | null;
   private prevCode: LayoutToken | null;
+  /** The next line goes onto the end of the routine body before it (`... x = 1; END`, §9.1). */
+  private glueNext = false;
   /** `classifyWords`: the layout token made for each source word, by its start offset. */
   words: Map<number, LayoutWordToken> | null = null;
 
@@ -330,6 +335,8 @@ class Layout {
       else if (isF && nextParen && !typeCtx) cls = 'function';
       else if (isT) cls = 'type';
       else if (K.KEYWORDS.has(up)) cls = 'keyword';
+      // the routine language (`LANGUAGE RLANG`, `LANGUAGE R`); `R` elsewhere is a name (§7.1)
+      else if (K.KNOWN_LANGUAGES.has(up) && prevT && prevT.type === 'word' && prevT.text.toUpperCase() === 'LANGUAGE') cls = 'keyword';
     }
     if (cls === 'ident' && !dotAdj && this.stmt) {
       const st = this.stmt;
@@ -439,6 +446,11 @@ class Layout {
       this.cur.blank = this.nextBlank;
       this.nextBlank = 0;
       this.nextLevel = null;
+      if (this.glueNext) {
+        this.cur.glue = true;
+        this.cur.blank = 0;
+        this.glueNext = false;
+      }
       this.lines.push(this.cur);
     }
     tk.sp = this.cur.toks.length === 0 ? false : this.space(this.lastTok, tk);
@@ -797,17 +809,23 @@ class Layout {
     if (isLine) this.breakLine();
   }
 
-  raw(tok: Token): void {
+  /** A `hanasql-format off` region or a routine body in another language (§9, §9.1), copied verbatim. */
+  raw(tok: Token, i: number): void {
     if (this.cur && this.cur.toks.length) this.breakLine();
     if (this.atStmtStart) this.nextBlank = this.blankFor(Math.max(0, tok.nlBefore - 1));
     const line = new Line(0);
     line.kind = 'raw';
     line.raw = tok.text;
-    line.blank = this.nextBlank;
+    // a body that starts on the line of its `BEGIN` stays there, an `END` on the body's last line stays there
+    const body = tok.type === 'foreignBody';
+    line.glue = body && tok.nlBefore === 0 && this.lines.length > 0;
+    line.blank = line.glue ? 0 : this.nextBlank;
     this.nextBlank = 0;
     this.lines.push(line);
     this.cur = null;
     this.nextLevel = null;
+    const next = this.t[i + 1];
+    this.glueNext = body && !!next && next.nlBefore === 0;
   }
 
   // ---- main loop ---------------------------------------------------------
@@ -816,7 +834,7 @@ class Layout {
     for (let i = 0; i < this.t.length; i++) {
       const tok = this.t[i];
       if (tok.type === 'lineComment' || tok.type === 'blockComment') { this.comment(tok); continue; }
-      if (tok.type === 'raw') { this.raw(tok); continue; }
+      if (tok.type === 'raw' || tok.type === 'foreignBody') { this.raw(tok, i); continue; }
       i += this.code(tok, i);
     }
     this.finish();
@@ -1500,7 +1518,9 @@ function render(lines: readonly Line[], o: ResolvedFormatterOptions): string[] {
     if (idx > 0) for (let k = 0; k < line.blank; k++) out.push('');
 
     if (line.kind === 'raw') {
-      out.push(...(line.raw ?? '').replace(/\r\n?/g, '\n').split('\n'));
+      const parts = (line.raw ?? '').replace(/\r\n?/g, '\n').split('\n');
+      if (line.glue && out.length) out[out.length - 1] += parts.shift();
+      out.push(...parts);
       return;
     }
 
@@ -1516,7 +1536,9 @@ function render(lines: readonly Line[], o: ResolvedFormatterOptions): string[] {
       return;
     }
 
+    const at = out.length;
     renderCode(line);
+    if (line.glue && at > 0 && out.length > at) out[at - 1] += out.splice(at, 1)[0].trimStart();
   });
 
   function renderCode(line: Line): void {
@@ -1612,7 +1634,7 @@ function isResolvedOptions(
  */
 export function classifyWords(text: string): Map<number, WordClass> {
   const out = new Map<number, WordClass>();
-  const tokens = tokenize(text);
+  const tokens = tokenize(text, { rawForeignBodies: true });
   if (tokens.length === 0) return out;
   const layout = new Layout(tokens, resolveOptions(), {});
   layout.words = new Map();
@@ -1629,7 +1651,7 @@ export function format(
   extra: FormatExtraOptions = {}
 ): string {
   const o = isResolvedOptions(userOptions) ? userOptions : resolveOptions(userOptions, editor);
-  const tokens = tokenize(text);
+  const tokens = tokenize(text, { rawForeignBodies: true });
   if (tokens.length === 0) return o.insertFinalNewline && !extra.fragment && text.length ? '' : '';
   const lines = new Layout(tokens, o, extra).run();
   const rendered = render(lines, o);

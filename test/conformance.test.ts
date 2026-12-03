@@ -20,6 +20,7 @@ import {
   blockHash,
   evaluate,
   extractSqlBlocks,
+  foreignBodies,
   formatOffRegions,
   formatterViolations,
   isTemplate,
@@ -127,4 +128,14 @@ test('harness: unknownCalls skips catalog functions and declared object names', 
   assert.deepEqual(unknownCalls('SELECT UPPER(a), COUNT(*) FROM t;'), []);
   assert.deepEqual(unknownCalls('CREATE TABLE my_tab (a INT); INSERT INTO my_tab (a) VALUES (1);'), []);
   assert.deepEqual(unknownCalls('SELECT my_udf(a) FROM t;'), ['MY_UDF']);
+});
+
+test('harness: routine bodies in R and GraphScript must come out verbatim (F6)', () => {
+  const r = 'CREATE PROCEDURE p LANGUAGE RLANG AS\nBEGIN\n  m <- lm(y ~ x)   # fit; keep\nEND;';
+  assert.deepEqual(foreignBodies(r), ['  m <- lm(y ~ x)   # fit; keep']);
+  assert.deepEqual(formatterViolations(r), []);
+  const g = 'DO LANGUAGE GRAPH\nBEGIN\n  IF (TRUE) {\n    END TRAVERSE;\n  }\nEND;';
+  assert.deepEqual(foreignBodies(g), ['  IF (TRUE) {\n    END TRAVERSE;\n  }']);
+  // Negative: a SQLScript body is no foreign body
+  assert.deepEqual(foreignBodies('CREATE PROCEDURE p LANGUAGE SQLSCRIPT AS\nBEGIN\n  x = 1;\nEND;'), []);
 });

@@ -49,3 +49,40 @@ DO BEGIN
     SELECT a, /* first */ b FROM t;
   lt2 /* note */ = SELECT a FROM :lt;
 END;
+
+-- @case R routine body is kept as written
+CREATE PROCEDURE "SCORE" (IN input1 "T_IN", OUT scores "T_OUT")
+LANGUAGE RLANG AS
+BEGIN
+  # fit a model; keep rows where x > 0
+  m <- lm(y ~ x, data = input1[input1$x > 0, ])
+
+  scores <- data.frame(id = input1$id, p = predict(m, input1))
+END;
+select id from t;
+
+-- @case GraphScript routine body is kept as written
+CREATE PROCEDURE "HOPS" (OUT n BIGINT) LANGUAGE GRAPH READS SQL DATA AS
+BEGIN
+  GRAPH g = GRAPH("NET", "ROADS");
+  n = 0L;
+  FOREACH v IN VERTICES(:g) { n = :n + 1L; }
+  TRAVERSE BFS :g FROM VERTEX(:g, 1) ON VISIT VERTEX (VERTEX x) {
+    IF (:n > 9L) { END TRAVERSE ALL; }
+  };
+END;
+select id from t;
+
+-- @case R routine body with an auto-printed end line
+CREATE PROCEDURE "TOP_N" (IN input1 "T_IN", OUT top "T_OUT")
+LANGUAGE RLANG AS
+BEGIN
+  n <- nrow(input1)
+  end
+  top <- head(input1, n)
+END;
+select id from t;
+
+-- @case GraphScript body on the line of BEGIN and END
+DO LANGUAGE GRAPH BEGIN INTEGER i = 0; END;
+select id from t;
