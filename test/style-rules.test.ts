@@ -239,7 +239,7 @@ test('guardrails: hanasql.analyze.rules turns single style rules off or changes 
   assert.equal(warn.find((d) => d.ruleId === 'HANA-STYLE-001')?.severity, 'warning');
 });
 
-test('guardrails: classic key-value tables and structures and LANGUAGE R / GRAPH bodies are skipped', () => {
+test('guardrails: classic key-value tables and structures and LANGUAGE R / GRAPH bodies are skipped, the code around them is not', () => {
   const kv = 'table.schemaName = "SALES";\ntable.columns = [\n  {name = "ID"; sqlType = integer;},\n  {name = "N"; sqlType = NVARCHAR;}\n];';
   const all = { dataTypeCase: 'upper', keywordCase: 'lower', identifierCase: 'upper' } as const;
   assert.deepEqual(style(kv, 'formatter', all, 'hdbtable'), []);
@@ -254,8 +254,17 @@ test('guardrails: classic key-value tables and structures and LANGUAGE R / GRAPH
     'END;',
   ].join('\n');
   const ds = style(r, 'formatter', { notEqualOperator: '<>', keywordCase: 'lower', commaPosition: 'leading' }, 'hdbprocedure');
-  assert.ok(ds.length > 0, 'the header is still checked');
-  assert.ok(ds.every((d) => d.start < r.indexOf('BEGIN')), spans(r, ds).join('; '));
+  // the header, BEGIN and END are SQL; nothing between BEGIN and END is reported
+  assert.deepEqual(spans(r, ds), [
+    'HANA-STYLE-002 PROCEDURE', 'HANA-STYLE-002 IN', 'HANA-STYLE-002 OUT', 'HANA-STYLE-002 LANGUAGE',
+    'HANA-STYLE-002 RLANG', 'HANA-STYLE-002 AS', 'HANA-STYLE-002 BEGIN', 'HANA-STYLE-002 END',
+  ]);
+  // an apostrophe in an R comment opens no SQL string: the statement after the routine is checked
+  const rThenSql = "CREATE PROCEDURE p LANGUAGE R AS\nBEGIN\n  # it's R\n  x <- 1\nEND;\nselect a from t where x != 1;";
+  const after = style(rThenSql, 'formatter', { notEqualOperator: '<>', keywordCase: 'upper' }).filter(
+    (d) => d.start > rThenSql.indexOf('END;')
+  );
+  assert.deepEqual(spans(rThenSql, after).sort(), ['HANA-STYLE-001 !=', 'HANA-STYLE-002 from', 'HANA-STYLE-002 select', 'HANA-STYLE-002 where']);
   const graph = 'PROCEDURE "app::G" (OUT n INT)\n  LANGUAGE GRAPH READS SQL DATA AS\nBEGIN\n  Graph g = Graph("app::WS");\n  n = Count(Vertices(:g)) != 0;\nEND;';
   assert.deepEqual(style(graph, 'formatter', { notEqualOperator: '<>' }, 'hdbprocedure'), []);
 
