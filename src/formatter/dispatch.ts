@@ -174,8 +174,8 @@ export function supportsRangeFormatting(languageId: string, text: string): boole
 }
 
 /**
- * Whether the lines `start` .. `end` of `text` can be formatted as a fragment without touching R code
- * (sql-formatting.md §9.1): every `LANGUAGE R | RLANG` body they overlap must also be found in the fragment
+ * Whether the lines `start` .. `end` of `text` can be formatted as a fragment without touching R or GraphScript code
+ * (sql-formatting.md §9.1): every `LANGUAGE R | RLANG | GRAPH` body they overlap must also be found in the fragment
  * alone, so the fragment holds its routine header.
  */
 export function rangeKeepsForeignBodies(text: string, start: number, end: number): boolean {

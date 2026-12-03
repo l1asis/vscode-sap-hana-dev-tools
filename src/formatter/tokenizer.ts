@@ -85,11 +85,15 @@ export interface TokenizeOptions {
   readonly slashComments?: boolean;
   readonly singleLineQident?: boolean;
   /**
-   * `[XSC]` `[XSA]` `[HDI]` The lines between the `BEGIN` and the closing `END` of a `LANGUAGE R | RLANG`
-   * routine become one `raw` token: they are R code, which the SQL lexer would misread (sql-formatting.md §9.1).
+   * The lines between the `BEGIN` and the closing `END` of a `LANGUAGE R | RLANG` routine `[XSC]` `[XSA]` `[HDI]`
+   * or a `LANGUAGE GRAPH` routine `[XSA]` `[HDI]` `[CLOUD]` become one `raw` token: they are R or GraphScript code,
+   * which the SQL layout would break (sql-formatting.md §9.1).
    */
   readonly rawForeignBodies?: boolean;
 }
+
+/** Language of a routine body that is not SQLScript (sql-formatting.md §9.1). */
+type ForeignLanguage = 'r' | 'graph';
 
 export function tokenize(text: string, options: TokenizeOptions = {}): Token[] {
   const tokens: Token[] = [];
@@ -97,32 +101,41 @@ export function tokenize(text: string, options: TokenizeOptions = {}): Token[] {
   let i = 0;
   let nl = 0;
   let ws = false;
-  // rawForeignBodies: the previous code token is `LANGUAGE` / the routine's language is R
+  // rawForeignBodies: the previous code token is `LANGUAGE` / the language of the routine being read
   let afterLanguage = false;
-  let foreignLanguage = false;
+  let foreignLanguage: ForeignLanguage | null = null;
 
   const push = <T extends TokenType>(type: T, start: number, end: number): void => {
     if (type !== 'word' && type !== 'lineComment' && type !== 'blockComment') {
       afterLanguage = false;
-      if (type === 'punct' && text[start] === ';') foreignLanguage = false;
+      if (type === 'punct' && text[start] === ';') foreignLanguage = null;
     }
     tokens.push({ type, text: text.slice(start, end), nlBefore: nl, wsBefore: ws, start, end } as Token);
     nl = 0;
     ws = false;
   };
 
-  /** Pushes the R body after a `BEGIN` that ends at `from` as one `raw` token; returns where lexing resumes. */
-  const foreignBody = (from: number): number => {
+  /** Pushes the body after a `BEGIN` that ends at `from` as one `raw` token; returns where lexing resumes. */
+  const foreignBody = (from: number, language: ForeignLanguage): number => {
     let start = from;
     while (start < n && (text[start] === ' ' || text[start] === '\t' || text[start] === '\r')) start++;
     if (text[start] === '\n') {
       start++;
       nl = 1;
     }
-    const close = rBodyClose(text, from);
-    // the closing `END` starts its line: the body ends before that line break
-    let end = close < 0 ? trimTrailingWhitespace(text, start, n) : text.lastIndexOf('\n', close - 1);
-    if (close >= 0 && text[end - 1] === '\r') end--;
+    const close = language === 'r' ? rBodyClose(text, from) : graphBodyClose(text, from);
+    let end: number;
+    if (close < 0) {
+      end = trimTrailingWhitespace(text, start, n);
+    } else {
+      // an `END` that starts its line: the body ends before that line break; otherwise right before the `END`
+      const lineBreak = text.lastIndexOf('\n', close - 1);
+      if (lineBreak >= from && /^[ \t\r]*$/.test(text.slice(lineBreak + 1, close))) {
+        end = text[lineBreak - 1] === '\r' ? lineBreak - 1 : lineBreak;
+      } else {
+        end = trimTrailingWhitespace(text, start, close);
+      }
+    }
     if (end <= start) {
       nl = 0;
       return from;
@@ -239,12 +252,17 @@ export function tokenize(text: string, options: TokenizeOptions = {}): Token[] {
       if (options.rawForeignBodies) {
         const upper = text.slice(i, j).toUpperCase();
         if (foreignLanguage && upper === 'BEGIN') {
-          afterLanguage = foreignLanguage = false;
+          const language = foreignLanguage;
+          afterLanguage = false;
+          foreignLanguage = null;
           push('word', i, j);
-          i = foreignBody(j);
+          i = foreignBody(j, language);
           continue;
         }
-        if (afterLanguage && (upper === 'R' || upper === 'RLANG')) foreignLanguage = true;
+        if (afterLanguage) {
+          if (upper === 'R' || upper === 'RLANG') foreignLanguage = 'r';
+          else if (upper === 'GRAPH') foreignLanguage = 'graph';
+        }
         afterLanguage = upper === 'LANGUAGE';
       }
       push('word', i, j);
@@ -355,6 +373,24 @@ function rBodyClose(text: string, from: number): number {
   return -1;
 }
 
+/**
+ * Start of the `END` that closes a `LANGUAGE GRAPH` routine body whose `BEGIN` ends at `from`, or -1
+ * (sql-formatting.md §9.1, sql-sqlscript.md §3.4.1): GraphScript is lexed like SQL and its blocks use braces, so
+ * the body ends at the first `END` outside comments and literals that is not `END TRAVERSE [ALL]`.
+ */
+function graphBodyClose(text: string, from: number): number {
+  const code = tokenize(text.slice(from), { collapseFormatOff: false }).filter(
+    (t) => t.type !== 'lineComment' && t.type !== 'blockComment'
+  );
+  for (let k = 0; k < code.length; k++) {
+    if (code[k].type !== 'word' || code[k].text.toUpperCase() !== 'END') continue;
+    const next = code[k + 1];
+    if (next && next.type === 'word' && next.text.toUpperCase() === 'TRAVERSE') continue;
+    return from + code[k].start;
+  }
+  return -1;
+}
+
 /** Nothing but blanks, `;` or a SQL comment follows on the line. */
 function closesBody(text: string, i: number): boolean {
   while (text[i] === ' ' || text[i] === '\t') i++;
@@ -376,7 +412,7 @@ const R_CLOSERS: Readonly<Record<string, string>> = { '(': ')', '[': ']', '{': '
 /** Last characters after which an R expression continues on the next line. */
 const R_CONTINUES: ReadonlySet<string> = new Set([...'+-*/^<>=!&|~,([{$@:%?']);
 
-/** The `raw` spans of the `LANGUAGE R | RLANG` routine bodies of `text` (sql-formatting.md §9.1). */
+/** The `raw` spans of the `LANGUAGE R | RLANG | GRAPH` routine bodies of `text` (sql-formatting.md §9.1). */
 export function foreignBodySpans(text: string): Array<{ readonly start: number; readonly end: number }> {
   return tokenize(text, { rawForeignBodies: true, collapseFormatOff: false })
     .filter((t) => t.type === 'raw')
