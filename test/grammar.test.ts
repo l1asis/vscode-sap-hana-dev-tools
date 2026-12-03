@@ -903,6 +903,17 @@ test('hanasql: a one-line LANGUAGE R routine ends at its inline END; the stateme
   const comment = tokenize('source.hanasql', 'CREATE PROCEDURE p LANGUAGE R AS\nBEGIN\n  y <- 2; END; -- done\nSELECT 1 FROM dummy;');
   assert.deepEqual(scopesOf(comment, 'END'), ['keyword.control.flow.hanasql']);
   assert.deepEqual(scopesOf(comment, 'SELECT'), ['keyword.other.dml.hanasql']);
+  // R's own `;` rule ties with the region end before `; END;`: the end wins, other `;` stay R
+  const tie = tokenize('source.hanasql', 'CREATE PROCEDURE p LANGUAGE R AS BEGIN a <- 1; r <- t; END;\nSELECT 1 FROM dummy;');
+  assert.deepEqual(scopesOf(tie, ';', 0), ['source.r', 'punctuation.terminator.semicolon.r']);
+  assert.ok(!scopesOf(tie, ';', 1).includes('source.r'), 'the `;` before END is SQL');
+  // a bracket that closes before `; END;`, and one that is still open: VS Code's R grammar keeps a bracket as a nested
+  // region, so the region end is not tried inside it (a `;` there is not valid R, so the formatter does not track it)
+  const closed = tokenize('source.hanasql', 'CREATE PROCEDURE p LANGUAGE R AS\nBEGIN\n  y <- c(1,\n  2); END;\nSELECT 1 FROM dummy;');
+  assert.deepEqual(scopesOf(closed, 'SELECT'), ['keyword.other.dml.hanasql']);
+  const open = tokenize('source.hanasql', 'CREATE PROCEDURE p LANGUAGE R AS\nBEGIN\n  y <- c(1,\n  2; END;\n  3)\nEND;');
+  assert.deepEqual(scopesOf(open, 'END', 0), ['source.r']);
+  assert.deepEqual(scopesOf(open, 'END', 1), ['keyword.control.flow.hanasql']);
   // Negative: more R code after `end;`, and `; END;` inside an R string, stay R
   const more = tokenize('source.hanasql', 'CREATE PROCEDURE p LANGUAGE R AS BEGIN x <- end; y <- 1\n  s <- "a; END;"\nEND;');
   assert.deepEqual(scopesOf(more, 'end'), ['source.r']);
