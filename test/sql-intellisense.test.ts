@@ -176,6 +176,48 @@ test('SQL IntelliSense: hover for TO_CHAR, RECORD_COUNT and IS_EMPTY', () => {
   }
 });
 
+test('SQL IntelliSense: routine language card after LANGUAGE (sql-intellisense.md §2.8)', () => {
+  const rProc = [
+    'CREATE PROCEDURE demo.p_fit (IN it_in TABLE (x DOUBLE), OUT ot_out TABLE (y DOUBLE))',
+    'LANGUAGE rlang AS',
+    'BEGIN',
+    '  ot_out <- data.frame(y = it_in$x * 2)',
+    'END;',
+  ].join('\n');
+  const rlang = getSqlHover(rProc, rProc.indexOf('rlang') + 2);
+  assert.ok(rlang, 'hover for RLANG');
+  assert.match(rlang.markdown, /^```sql\nLANGUAGE RLANG\n```/);
+  assert.match(rlang.markdown, /SAP HANA routine language \(`\[XSC\]` `\[XSA\]` `\[HDI\]`\)\./);
+  assert.match(rlang.markdown, /SAP HANA Cloud has no R integration/);
+  assert.equal(rlang.start, rProc.indexOf('rlang'));
+  assert.equal(rlang.end, rProc.indexOf('rlang') + 'rlang'.length);
+  assert.doesNotMatch(rlang.markdown, /Not documented/);
+  const cloud = getSqlHover(rProc, rProc.indexOf('rlang') + 2, { targetPlatforms: ['cloud'] });
+  assert.match(cloud?.markdown ?? '', /_Not documented for the target platforms_/);
+
+  // Comments between LANGUAGE and the word; every card of §2.8.
+  const cards: ReadonlyArray<readonly [string, RegExp]> = [
+    ['PROCEDURE p LANGUAGE /* body */ R AS BEGIN END;', /LANGUAGE R\n[\s\S]*R body/],
+    ['FUNCTION f () RETURNS INT LANGUAGE SQLSCRIPT AS BEGIN RETURN 1; END;', /LANGUAGE SQLSCRIPT\n[\s\S]*default/],
+    ['PROCEDURE g () LANGUAGE --x\n GRAPH AS BEGIN END;', /LANGUAGE GRAPH\n[\s\S]*GraphScript body/],
+    ['PROCEDURE a (IN t T) LANGUAGE AFLLANG AS BEGIN END;', /LANGUAGE AFLLANG\n[\s\S]*Application Function Library/],
+  ];
+  for (const [code, re] of cards) {
+    const word = code.match(/\b(R|SQLSCRIPT|GRAPH|AFLLANG) AS\b/)![1];
+    const hover = getSqlHover(code, code.lastIndexOf(`${word} AS`) + 1);
+    assert.match(hover?.markdown ?? '', re, code);
+  }
+
+  // Negative: not after LANGUAGE, SQL keeps its keyword card, LANGUAGE itself is unchanged.
+  const notLang = 'SELECT rlang FROM t;';
+  assert.equal(getSqlHover(notLang, notLang.indexOf('rlang') + 1), null);
+  const graphNoun = 'CREATE GRAPH WORKSPACE w EDGE TABLE e;';
+  assert.doesNotMatch(getSqlHover(graphNoun, graphNoun.indexOf('GRAPH') + 1)?.markdown ?? '', /routine language/);
+  const sqlLang = 'FUNCTION f () RETURNS INT LANGUAGE SQL AS BEGIN RETURN 1; END;';
+  assert.doesNotMatch(getSqlHover(sqlLang, sqlLang.indexOf('SQL AS') + 1)?.markdown ?? '', /routine language/);
+  assert.doesNotMatch(getSqlHover(rProc, rProc.indexOf('LANGUAGE') + 1)?.markdown ?? '', /routine language/);
+});
+
 test('SQL IntelliSense: negative check suppresses strings, comments, and unknown table alias dots', () => {
   assert.deepEqual(getSqlCompletions("SELECT '::ROW", "SELECT '::ROW".length), []);
   assert.deepEqual(getSqlCompletions('SELECT "pkg::', 'SELECT "pkg::'.length), []);
