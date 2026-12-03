@@ -14,12 +14,11 @@ const FOREIGN_NAME_RE = /\b(?:R|RLANG|GRAPH)\b/i;
 /**
  * `text` with every R and GraphScript routine body (the formatter's spans, sql-formatting.md §9.1) blanked out:
  * each character but a line break becomes a space. Offsets and line numbers stay the same, the routine keeps its
- * header, `BEGIN` and `END`, and the code after the routine is lexed as SQL again. An R body without an `END` that
- * starts its line ends at its first `END;` after code (`BEGIN x <- 1; END;`), where the formatter keeps the rest.
+ * header, `BEGIN` and `END`, and the code after the routine is lexed as SQL again.
  */
 export function maskForeignBodies(text: string): string {
   if (!LANGUAGE_RE.test(text) || !FOREIGN_NAME_RE.test(text)) return text;
-  const spans = foreignBodySpans(text, { inlineREnd: true });
+  const spans = foreignBodySpans(text);
   if (spans.length === 0) return text;
   let out = '';
   let pos = 0;

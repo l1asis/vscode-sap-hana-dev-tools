@@ -779,7 +779,7 @@
               "name": "keyword.control.flow.hanasql"
             }
           },
-          "end": "(?i)^(?=[ \\t]*END\\b[ \\t]*(?:;|--|/\\*|$))",
+          "end": "(?i)^(?=[ \\t]*END\\b[ \\t]*(?:;|--|/\\*|$))|(?=;[ \\t]*END[ \\t]*;[ \\t]*(?:--|/\\*|$))|(?<=\\bBEGIN)(?=[ \\t]*END[ \\t]*;[ \\t]*(?:--|/\\*|$))",
           "contentName": "meta.embedded.block.r source.r",
           "patterns": [
             {
