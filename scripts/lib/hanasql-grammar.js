@@ -286,6 +286,9 @@ function buildHanasqlGrammar(model = lib.loadCatalog()) {
         "include": "#graph-body"
       },
       {
+        "include": "#r-body"
+      },
+      {
         "include": "#statements"
       },
       {
@@ -454,6 +457,27 @@ function buildHanasqlGrammar(model = lib.loadCatalog()) {
           // the further names of a column list: KEY a, b
           { match: `,\\s*${graphName}` },
           { name: clauseScope, match: "(?i)\\bLABEL\\b(?=\\s*')" },
+          { include: '$self' },
+        ],
+      },
+      // ... LANGUAGE R | RLANG ... AS BEGIN <R code> END: the header is SQL, the lines between BEGIN and the closing
+      // END are R (§3.4.2). The closing END starts its line and is followed by nothing but blanks, `;` or a comment.
+      'r-body': {
+        begin: String.raw`(?i)\b(LANGUAGE)\s+(RLANG|R)\b`,
+        beginCaptures: { 1: { name: scope('ddl') }, 2: { name: scope('system-value') } },
+        end: String.raw`(?i)\bEND\b`,
+        endCaptures: { 0: { name: scope('control-flow') } },
+        patterns: [
+          { include: '#comments' },
+          { include: '#strings' },
+          { include: '#quoted-identifiers' },
+          {
+            begin: String.raw`(?i)\bBEGIN\b`,
+            beginCaptures: { 0: { name: scope('control-flow') } },
+            end: String.raw`(?i)^(?=[ \t]*END\b[ \t]*(?:;|--|/\*|$))`,
+            contentName: 'meta.embedded.block.r source.r',
+            patterns: [{ include: 'source.r' }],
+          },
           { include: '$self' },
         ],
       },
