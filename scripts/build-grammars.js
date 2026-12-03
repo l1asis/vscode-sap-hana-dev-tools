@@ -1034,7 +1034,7 @@ jsonGrammar('hdbafllangprocedure', 'SAP HANA HDI AFL Language Procedure (.hdbafl
 
 // ---------------------------------------------------------------------------
 // XS Classic text bundle (.hdbtextbundle): Java-properties-style translation texts
-// docs/specs/artifacts/artifact-registry.md §3.1
+// docs/specs/artifacts/artifact-registry.md §4.1
 // ---------------------------------------------------------------------------
 {
   const ns = 'hdbtextbundle';
@@ -1065,7 +1065,11 @@ jsonGrammar('hdbafllangprocedure', 'SAP HANA HDI AFL Language Procedure (.hdbafl
           1: { name: `support.type.property-name.${ns}` },
           2: { name: `punctuation.separator.key-value.${ns}` },
         },
-        end: R(/(?<!\\)$/),
+        // A line end after an even number of `\` (§4.1): the end match takes the escaped backslashes (`a\\`) and wins
+        // over the escape rule; an odd number leaves a continuation `\`. `\n` in the lookbehind: VS Code's engine matches
+        // each line with a trailing `\n`, after which `$` matches again.
+        end: R(/(?<![\\\n])(?:\\\\)*$/),
+        endCaptures: { 0: { name: `string.unquoted.value.${ns} constant.character.escape.${ns}` } },
         contentName: `string.unquoted.value.${ns}`,
         patterns: [
           { name: `constant.character.escape.${ns}`, match: R(/\\u[0-9A-Fa-f]{4}|\\./) },

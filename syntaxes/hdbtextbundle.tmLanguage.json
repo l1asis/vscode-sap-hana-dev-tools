@@ -45,7 +45,12 @@
           "name": "punctuation.separator.key-value.hdbtextbundle"
         }
       },
-      "end": "(?<!\\\\)$",
+      "end": "(?<![\\\\\\n])(?:\\\\\\\\)*$",
+      "endCaptures": {
+        "0": {
+          "name": "string.unquoted.value.hdbtextbundle constant.character.escape.hdbtextbundle"
+        }
+      },
       "contentName": "string.unquoted.value.hdbtextbundle",
       "patterns": [
         {
