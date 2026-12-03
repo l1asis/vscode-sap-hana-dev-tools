@@ -222,12 +222,17 @@ export function parseRoutineHeader(
     issues,
   });
 
-  // ---- 2. Anonymous block: DO [(<params>)] BEGIN --------------------------------------------------------
+  // ---- 2. Anonymous block: DO [(<params>)] [LANGUAGE GRAPH] BEGIN ----------------------------------------
   if (kind === 'do') {
     if (text(i) === '(') {
       paramOpenIdx = i;
       paramCloseIdx = matchParen(i);
       i = paramCloseIdx >= 0 ? paramCloseIdx + 1 : i + 1;
+    }
+    // A GraphScript anonymous block `[CLOUD]` (sql-sqlscript.md §4.1, `do_block`)
+    if (up(i) === 'LANGUAGE' && up(i + 1) === 'GRAPH') {
+      language = 'GRAPH';
+      i += 2;
     }
     if (up(i) === 'BEGIN') return result(i, i + 1);
     issue('HANA-SYN-040', Math.min(i, tokens.length - 1), `Expected 'BEGIN' after 'DO' block parameters.`);

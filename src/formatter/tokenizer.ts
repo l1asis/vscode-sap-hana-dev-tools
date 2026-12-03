@@ -94,6 +94,12 @@ export interface TokenizeOptions {
    * which the SQL layout would break (sql-formatting.md §9.1).
    */
   readonly rawForeignBodies?: boolean;
+  /**
+   * With `rawForeignBodies`: an `END;` after R code that ends its line (`BEGIN x <- 1; END;`) also closes an R body,
+   * when it comes before the closing `END` the formatter would take. Only the analyzers use it (syntax-rules.md §1
+   * item 6); the formatter keeps such a body, and the text up to its later closing `END`, as written.
+   */
+  readonly inlineREnd?: boolean;
 }
 
 /** Language of a routine body that is not SQLScript (sql-formatting.md §9.1). */
@@ -127,7 +133,7 @@ export function tokenize(text: string, options: TokenizeOptions = {}): Token[] {
     while (start < n && (text[start] === ' ' || text[start] === '\t' || text[start] === '\r')) start++;
     if (text[start] === '\n') start++;
     else start = from;
-    const close = language === 'r' ? rBodyClose(text, from) : graphBodyClose(text, from);
+    const close = language === 'r' ? rBodyClose(text, from, options.inlineREnd === true) : graphBodyClose(text, from);
     let end: number;
     if (close < 0) {
       end = trimTrailingWhitespace(text, start, n);
@@ -322,8 +328,9 @@ export function tokenize(text: string, options: TokenizeOptions = {}): Token[] {
  * that starts its line, is followed on that line by nothing but blanks, `;` or a SQL comment, and does not continue
  * an R expression. The first candidate followed by `;` closes the body, else the last one: an R line `end` (no `;`)
  * inside the body is never taken for the routine's `END;`, nor for the `END` that ends an HDI artifact.
+ * With `inlineEnd`, an `END;` after R code that ends its line closes the body too, when it comes first.
  */
-function rBodyClose(text: string, from: number): number {
+function rBodyClose(text: string, from: number, inlineEnd = false): number {
   const n = text.length;
   let i = from;
   let lineHasCode = true; // `BEGIN` itself is on the first line
@@ -366,6 +373,15 @@ function rBodyClose(text: string, from: number): number {
       ) {
         if (followedBySemicolon(text, j)) return i;
         candidate = i;
+      } else if (
+        inlineEnd &&
+        lineHasCode &&
+        j - i === 3 &&
+        text.slice(i, j).toUpperCase() === 'END' &&
+        !R_CONTINUES.has(last) &&
+        semicolonEndsLine(text, j)
+      ) {
+        return i;
       }
       i = j;
       last = 'a';
@@ -377,6 +393,15 @@ function rBodyClose(text: string, from: number): number {
     i++;
   }
   return candidate;
+}
+
+/** `;` follows after blanks, and after it only blanks or a SQL comment up to the end of the line. */
+function semicolonEndsLine(text: string, i: number): boolean {
+  while (text[i] === ' ' || text[i] === '\t') i++;
+  if (text[i] !== ';') return false;
+  i++;
+  while (text[i] === ' ' || text[i] === '\t') i++;
+  return i >= text.length || text[i] === '\n' || text[i] === '\r' || text.startsWith('--', i) || text.startsWith('/*', i);
 }
 
 /** `;` follows after blanks. */
@@ -425,8 +450,11 @@ const R_CLOSERS: Readonly<Record<string, string>> = { '(': ')', '[': ']', '{': '
 const R_CONTINUES: ReadonlySet<string> = new Set([...'+-*/^<>=!&|~,([{$@:%?']);
 
 /** The spans of the `LANGUAGE R | RLANG | GRAPH` routine bodies of `text` (sql-formatting.md §9.1). */
-export function foreignBodySpans(text: string): Array<{ readonly start: number; readonly end: number }> {
-  return tokenize(text, { rawForeignBodies: true, collapseFormatOff: false })
+export function foreignBodySpans(
+  text: string,
+  opts: { readonly inlineREnd?: boolean } = {}
+): Array<{ readonly start: number; readonly end: number }> {
+  return tokenize(text, { rawForeignBodies: true, collapseFormatOff: false, inlineREnd: opts.inlineREnd })
     .filter((t) => t.type === 'foreignBody')
     .map((t) => ({ start: t.start, end: t.end }));
 }

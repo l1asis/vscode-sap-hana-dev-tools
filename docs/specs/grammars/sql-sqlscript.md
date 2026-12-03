@@ -340,8 +340,9 @@ trigger_stmt ::=
 trigger_event ::= "INSERT" | "DELETE" | "UPDATE" [ [ "EXCEPT" ] "OF" identifier { "," identifier } ] ;
 transition ::= ( "OLD" | "NEW" ) ( "ROW" | "TABLE" ) [ "AS" ] identifier ;
 
-(* 3c. Anonymous Block *)
-do_block ::= "DO" [ "(" param_list ")" ] proc_block ;
+(* 3c. Anonymous Block; LANGUAGE GRAPH [CLOUD]: SAP HANA Cloud, SAP HANA Database Property Graph Engine Reference,
+   "Integration into the SAP HANA Environment" § Syntax. The body is then GraphScript (§3.4.1), not proc_block content *)
+do_block ::= "DO" [ "(" param_list ")" ] [ "LANGUAGE" "GRAPH" ] proc_block ;
 
 (* 4. SQLScript Block & Statements *)
 proc_block ::=

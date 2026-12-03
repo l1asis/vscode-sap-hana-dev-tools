@@ -16,6 +16,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { maskForeignBodies } from '../src/analyzer/foreign-bodies';
 import { COMPOUND_BOUNDARY_PREV_WORDS } from '../src/analyzer/keyword-sets';
 import { tokenize, type Token } from '../src/formatter/tokenizer';
 import { loadFixtureCases, syntaxErrors } from './helpers/conformance';
@@ -74,9 +75,9 @@ function sources(): Source[] {
   return out;
 }
 
-/** The `;` sites of `drop-semicolon` (§3.2). */
+/** The `;` sites of `drop-semicolon` (§3.2). None inside an R or GraphScript routine body, which the analyzer blanks (§3.1). */
 function semicolonSites(text: string): Site[] {
-  const code = tokenize(text).filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
+  const code = tokenize(maskForeignBodies(text)).filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
   const up = (t: Token | undefined): string => (t?.type === 'word' ? t.text.toUpperCase() : '');
   const sites: Site[] = [];
   /** Open `BEGIN` (`B`) and `CASE` (`C`) levels. */
@@ -118,11 +119,8 @@ const errorsOf = (m: Mutant, languageId: string): string[] =>
     .filter((d) => d.severity === 'error')
     .map((d) => `${d.ruleId} '${m.text.slice(d.start, d.end)}'`);
 
-/** A routine body in another language (`LANGUAGE GRAPH`, `LANGUAGE R`): the analyzer does not check it (§3.1). */
-const FOREIGN_BODY = /\bLANGUAGE\s+(?!SQLSCRIPT\b)[A-Z_]+/i;
-
 const all = sources()
-  .filter((s) => !FOREIGN_BODY.test(s.text) && syntaxErrors(s.text, s.languageId).length === 0)
+  .filter((s) => syntaxErrors(s.text, s.languageId).length === 0)
   .map((s) => ({ source: s, mutants: mutants(s) }))
   .filter((s) => s.mutants.length > 0);
 

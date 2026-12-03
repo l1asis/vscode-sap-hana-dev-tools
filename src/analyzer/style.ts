@@ -14,7 +14,8 @@ import { splitMigrationTable } from '../formatter/migration-table';
 import { tokenize, type Token } from '../formatter/tokenizer';
 import { mapEmbeddedDiagnostics, type EmbeddedSql } from './embedded-sql';
 import { filterSuppressedDiagnostics } from './suppression';
-import { classicKvEmbeddedSql, hasForeignLanguageProcedureBody } from './syntax';
+import { classicKvEmbeddedSql } from './syntax';
+import { maskForeignBodies } from './foreign-bodies';
 import {
   DEFAULT_ANALYZER_OPTIONS,
   LineIndex,
@@ -132,11 +133,9 @@ function hint(ruleId: string, token: Token, message: string, fix: CodeFixSuggest
   };
 }
 
-/** The code tokens the rules see (§3.1): no comments, nothing from a foreign-language routine body on. */
+/** The code tokens the rules see (§3.1): no comments, no R or GraphScript routine body. */
 function styleTokens(text: string): Token[] {
-  const code = tokenize(text).filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
-  const foreign = hasForeignLanguageProcedureBody(code);
-  return foreign < 0 ? code : code.filter((t) => t.start < foreign);
+  return tokenize(maskForeignBodies(text)).filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
 }
 
 function segment(text: string, emb: EmbeddedSql | undefined, suppressInside: boolean): Segment {

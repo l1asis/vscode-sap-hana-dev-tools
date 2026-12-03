@@ -18,6 +18,7 @@ import { analyzeNamingConventions } from './naming-conventions';
 import { analyzeSyntax, classicKvEmbeddedSql } from './syntax';
 import { analyzeCdsRowOrder } from './sql-order-by';
 import { applyRuleSettings, filterSuppressedDiagnostics } from './suppression';
+import { maskForeignBodies } from './foreign-bodies';
 import { type AnalyzerContext, type AnalyzerDiagnostic } from './types';
 import { analyzeXsaccess } from './xsaccess';
 import { analyzeXsjs } from './xsjs';
@@ -32,6 +33,9 @@ const SQLSCRIPT_ANALYZER_LANGUAGES = new Set([
   'hdblibrary',
   'hdbtrigger',
 ]);
+
+/** Languages whose text the SQL tokenizer reads, and whose R and GraphScript routine bodies are blanked. */
+const SQL_TEXT_LANGUAGES = new Set<string>(['sql', ...SQL_LANGUAGES, ...SQLSCRIPT_ANALYZER_LANGUAGES]);
 
 export const ANALYZER_LANGUAGES: readonly string[] = Array.from(
   new Set<string>([
@@ -123,7 +127,9 @@ function analyzeSemantics(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
  * Runs all relevant Phase 3 static analyzers (Syntax, Security, Performance, Calculation View, Migration)
  * on a document in pure TypeScript without any VS Code runtime dependency.
  */
-export function analyzeDocument(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
+export function analyzeDocument(input: AnalyzerContext): AnalyzerDiagnostic[] {
+  // R and GraphScript routine bodies are blank for every SQL rule (syntax-rules.md §1 item 6)
+  const ctx = SQL_TEXT_LANGUAGES.has(input.languageId) ? { ...input, text: maskForeignBodies(input.text) } : input;
   const fileLevel = [...analyzeSuffixMigration(ctx), ...analyzeObjectFileName(ctx)];
   const rest = analyzeByLanguage(ctx);
   const style = analyzeStyle(ctx);

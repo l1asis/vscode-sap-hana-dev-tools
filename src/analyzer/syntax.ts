@@ -1,5 +1,6 @@
 import { isKeyValueArtifact } from '../formatter/detect';
 import { DEDICATED_ARTIFACT_LANGUAGES, JSON_ARTIFACT_LANGUAGES, SQL_LANGUAGES } from '../formatter/dispatch';
+import { maskForeignBodies } from './foreign-bodies';
 import { tokenize, type Token } from '../formatter/tokenizer';
 import { analyzeCgulSyntax, analyzeXmlSyntax, CGUL_SYNTAX_LANGUAGES, XML_SYNTAX_LANGUAGES } from './artifact-syntax';
 import { KEYWORDS as FMT_KEYWORDS, RESERVED as FMT_RESERVED } from '../formatter/keywords';
@@ -214,28 +215,6 @@ function splitMigrationTableSections(text: string): Array<{ slice: string; baseO
   return sections;
 }
 
-/** Start of a `LANGUAGE R | RLANG | GRAPH` routine body (its `BEGIN`, else after the language name), or -1. */
-export function hasForeignLanguageProcedureBody(codeTokens: readonly Token[]): number {
-  for (let i = 0; i + 1 < codeTokens.length; i++) {
-    if (
-      codeTokens[i].type === 'word' &&
-      codeTokens[i].text.toUpperCase() === 'LANGUAGE' &&
-      codeTokens[i + 1].type === 'word'
-    ) {
-      const lang = codeTokens[i + 1].text.toUpperCase();
-      if (lang === 'R' || lang === 'RLANG' || lang === 'GRAPH') {
-        for (let j = i + 2; j < codeTokens.length; j++) {
-          if (codeTokens[j].type === 'word' && codeTokens[j].text.toUpperCase() === 'BEGIN') {
-            return codeTokens[j].start;
-          }
-        }
-        return codeTokens[i + 1].end;
-      }
-    }
-  }
-  return -1;
-}
-
 interface SqlSectionScanOptions {
   readonly baseOffset: number;
   readonly languageId: string;
@@ -338,7 +317,9 @@ function mergeQuotedVariables(tokens: Token[]): Token[] {
   return out;
 }
 
-function analyzeSqlSection(slice: string, opts: SqlSectionScanOptions): AnalyzerDiagnostic[] {
+function analyzeSqlSection(source: string, opts: SqlSectionScanOptions): AnalyzerDiagnostic[] {
+  // R and GraphScript routine bodies are blank (§1 item 6)
+  const slice = maskForeignBodies(source);
   const { baseOffset, languageId, checkBlocks, checkHeaderRoots } = opts;
   const diagnostics: AnalyzerDiagnostic[] = [];
   // `//` is NOT a SQL/SQLScript comment (only `--` and `/* ... */` are). The tokenizer still recognizes it so a
@@ -351,12 +332,7 @@ function analyzeSqlSection(slice: string, opts: SqlSectionScanOptions): Analyzer
       singleLineQident: true,
     })
   );
-  const preTokens = allTokens.filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
-
-  // Skip lexical & block checks inside LANGUAGE R / RLANG / GRAPH opaque embedded code bodies.
-  const foreignBodyStart = hasForeignLanguageProcedureBody(preTokens);
-  const tokens =
-    foreignBodyStart >= 0 ? allTokens.filter((t) => t.start < foreignBodyStart) : allTokens;
+  const tokens = allTokens;
 
   // 1. Lexical checks: unterminated comments/strings/qidents (HANA-SYN-001, HANA-SYN-002) & delimiters (HANA-SYN-003)
   const delimInputs: DelimTokenInput[] = [];
@@ -508,7 +484,7 @@ function analyzeSqlSection(slice: string, opts: SqlSectionScanOptions): Analyzer
   checkSqlHeaderTypos(slice, codeTokens, languageId, baseOffset, checkHeaderRoots, diagnostics);
 
   // 3. Compound block matching (HANA-SYN-020)
-  if (checkBlocks && foreignBodyStart < 0) {
+  if (checkBlocks) {
     checkSqlScriptBlocks(
       slice,
       codeTokens,
@@ -528,17 +504,7 @@ function analyzeSqlSection(slice: string, opts: SqlSectionScanOptions): Analyzer
   );
   // `##IF` / `##ifdef` ... `##else` ... `##endif` conditional compilation interleaves alternative code paths.
   const hasConditionalCompilation = codeTokens.some((t) => t.type === 'word' && t.text.startsWith('##'));
-  // Before a `LANGUAGE RLANG | GRAPH | ...` routine (whose body is cut off), the parsers see the complete statements only.
-  let parserTokenCount = codeTokens.length;
-  if (foreignBodyStart >= 0) {
-    parserTokenCount = 0;
-    for (let k = codeTokens.length - 1; k >= 0; k--) {
-      if (codeTokens[k].text === ';') {
-        parserTokenCount = k + 1;
-        break;
-      }
-    }
-  }
+  const parserTokenCount = codeTokens.length;
   const clauseParserRuns = parserTokenCount > 0 && !structureBroken && !hasConditionalCompilation;
 
   // Diagnostics of the token heuristics (steps 4 and 5). Inside the tokens the consuming parsers check (step 9),
@@ -566,22 +532,10 @@ function analyzeSqlSection(slice: string, opts: SqlSectionScanOptions): Analyzer
   // 6. SELECT query clause ordering & duplicate clause checks (HANA-SYN-027)
   // 7. SQLScript header & block declaration order & context checks (HANA-SYN-028, HANA-SYN-029)
   // 8. Single-object HDI artifact trailing statement check (HANA-SYN-004)
-  if (foreignBodyStart < 0) {
-    if (checkHeaderRoots && HDI_ROOT_TARGETS[languageId] && languageId !== 'hdbdropcreatetable') {
-      checkSingleObjectHdiTrailing(
-        codeTokens,
-        languageId,
-        baseOffset,
-        lineStarts,
-        brokenQidentLines,
-        delimResult.unclosedStarts,
-        delimResult.unmatchedCloseStarts,
-        diagnostics
-      );
-    }
-    const exprFrom = diagnostics.length;
-    checkSqlExpressionsAndClauses(
+  if (checkHeaderRoots && HDI_ROOT_TARGETS[languageId] && languageId !== 'hdbdropcreatetable') {
+    checkSingleObjectHdiTrailing(
       codeTokens,
+      languageId,
       baseOffset,
       lineStarts,
       brokenQidentLines,
@@ -589,8 +543,31 @@ function analyzeSqlSection(slice: string, opts: SqlSectionScanOptions): Analyzer
       delimResult.unmatchedCloseStarts,
       diagnostics
     );
-    markHeuristic(exprFrom);
-    checkSqlSelectClauseOrder({
+  }
+  const exprFrom = diagnostics.length;
+  checkSqlExpressionsAndClauses(
+    codeTokens,
+    baseOffset,
+    lineStarts,
+    brokenQidentLines,
+    delimResult.unclosedStarts,
+    delimResult.unmatchedCloseStarts,
+    diagnostics
+  );
+  markHeuristic(exprFrom);
+  checkSqlSelectClauseOrder({
+    codeTokens,
+    baseOffset,
+    lineStarts,
+    brokenQidentLines,
+    unclosedStarts: delimResult.unclosedStarts,
+    unmatchedCloseStarts: delimResult.unmatchedCloseStarts,
+    diagnostics,
+  });
+  if (SQLSCRIPT_BLOCK_LANGUAGES.has(languageId)) {
+    checkSqlScriptOrderAndContext({
+      languageId,
+      text: slice,
       codeTokens,
       baseOffset,
       lineStarts,
@@ -599,25 +576,12 @@ function analyzeSqlSection(slice: string, opts: SqlSectionScanOptions): Analyzer
       unmatchedCloseStarts: delimResult.unmatchedCloseStarts,
       diagnostics,
     });
-    if (SQLSCRIPT_BLOCK_LANGUAGES.has(languageId)) {
-      checkSqlScriptOrderAndContext({
-        languageId,
-        text: slice,
-        codeTokens,
-        baseOffset,
-        lineStarts,
-        brokenQidentLines,
-        unclosedStarts: delimResult.unclosedStarts,
-        unmatchedCloseStarts: delimResult.unmatchedCloseStarts,
-        diagnostics,
-      });
-    }
   }
   // 9. Statement starters & imperative assignment targets (HANA-SYN-041, HANA-SYN-021) and consuming clause /
   //    expression parsers (HANA-SYN-042, HANA-SYN-021, HANA-SYN-023, HANA-SYN-024, HANA-SYN-025), which replace the
   //    diagnostics of steps 4 and 5 inside the statements they check (`dropParserOwnedHeuristics`).
   if (clauseParserRuns) {
-    const parserTokens = parserTokenCount === codeTokens.length ? codeTokens : codeTokens.slice(0, parserTokenCount);
+    const parserTokens = codeTokens;
     const isBlocked = (tok: Token): boolean =>
       delimResult.unclosedStarts.has(tok.start) ||
       delimResult.unmatchedCloseStarts.has(tok.start) ||
