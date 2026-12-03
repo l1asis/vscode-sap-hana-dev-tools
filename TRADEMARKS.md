@@ -44,6 +44,7 @@ The following are trademarks or registered trademarks of SAP SE or an SAP affili
 | OGC | Open Geospatial Consortium |
 | PostGIS | PostGIS Project Steering Committee |
 | Python | Python Software Foundation |
+| R (the R language) | The R Foundation |
 | jOOQ | Data Geekery GmbH |
 | Trino | Trino Software Foundation |
 | Jasmine | the Jasmine project |

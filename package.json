@@ -2087,6 +2087,70 @@
         "path": "./syntaxes/hanaxml.tmLanguage.json"
       }
     ],
+    "semanticTokenTypes": [
+      {
+        "id": "rComment",
+        "description": "An R comment in a LANGUAGE R routine body."
+      },
+      {
+        "id": "rString",
+        "description": "An R string in a LANGUAGE R routine body."
+      },
+      {
+        "id": "rNumber",
+        "description": "An R number in a LANGUAGE R routine body."
+      },
+      {
+        "id": "rConstant",
+        "description": "An R constant (TRUE, NULL, NA, ...) in a LANGUAGE R routine body."
+      },
+      {
+        "id": "rKeyword",
+        "description": "An R keyword in a LANGUAGE R routine body."
+      },
+      {
+        "id": "rOperator",
+        "description": "An R operator in a LANGUAGE R routine body."
+      },
+      {
+        "id": "rFunction",
+        "description": "The name of an R function call in a LANGUAGE R routine body."
+      },
+      {
+        "id": "rCode",
+        "description": "Other R code (names, brackets) in a LANGUAGE R routine body."
+      }
+    ],
+    "semanticTokenScopes": [
+      {
+        "scopes": {
+          "rComment": [
+            "comment.line.number-sign.r"
+          ],
+          "rString": [
+            "string.quoted.double.r"
+          ],
+          "rNumber": [
+            "constant.numeric.float.decimal.r"
+          ],
+          "rConstant": [
+            "constant.language.r"
+          ],
+          "rKeyword": [
+            "keyword.control.r"
+          ],
+          "rOperator": [
+            "keyword.operator.r"
+          ],
+          "rFunction": [
+            "meta.function-call.r"
+          ],
+          "rCode": [
+            "meta.embedded.block.r"
+          ]
+        }
+      }
+    ],
     "commands": [
       {
         "command": "hanasql.openFormatterSettings",

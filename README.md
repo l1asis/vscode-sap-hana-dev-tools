@@ -23,6 +23,7 @@ Open a `.hdbprocedure`, `.hdbtable`, `.hdbdd`, `.xsjs`, or `.hdbrole` file and y
 * **Classic and HDI in one place:** `.hdbtable`, `.hdbview`, and `.hdbsequence` can hold either classic key-value syntax (`table.columns = [...]`) or HDI SQL DDL. The extension detects which one you have.
 * **SQL inside strings:** The SQL in a classic `.hdbview` `query = "..."` or a `.hdbsequence` `reset_by = "..."` is highlighted as SQL.
 * **HANA-specific SQL:** `CE_*` functions, `MAP_MERGE`, `APPLY_FILTER`, `SQLSCRIPT_*` library calls (`USING SQLSCRIPT_STRING AS lib; lib:split_to_table(...)`), vector types (`REAL_VECTOR`, `HALF_VECTOR`), and system DDL such as `CREATE JWT PROVIDER`.
+* **R and GraphScript routines:** The body of a `LANGUAGE R` / `RLANG` procedure is highlighted as R, and a `LANGUAGE GRAPH` body highlights the GraphScript types and built-ins. When an R line `end` inside the body would end the R highlighting early, semantic highlighting colors the rest of the body as R. It needs semantic highlighting, which the default themes turn on; with another theme, set `editor.semanticHighlighting.enabled` to `true` for the SQL languages.
 * **XS JavaScript:** `.xsjs` and `.xsjslib` highlight the HANA globals (`$.import`, `$.hdb`, `$.db`, `$.request`, `$.response`, `$.session`, `$.net.http.*`).
 
 ## Formatting

@@ -50,7 +50,7 @@ export type LineCommentToken = BaseToken<'lineComment'>;
 export type BlockCommentToken = BaseToken<'blockComment'>;
 export type OtherToken = BaseToken<'other'>;
 export type RawToken = BaseToken<'raw'>;
-export type ForeignBodyToken = BaseToken<'foreignBody'>;
+export type ForeignBodyToken = BaseToken<'foreignBody'> & { readonly language: ForeignLanguage };
 
 export type CommentToken = LineCommentToken | BlockCommentToken;
 
@@ -97,7 +97,7 @@ export interface TokenizeOptions {
 }
 
 /** Language of a routine body that is not SQLScript (sql-formatting.md §9.1). */
-type ForeignLanguage = 'r' | 'graph';
+export type ForeignLanguage = 'r' | 'graph';
 
 export function tokenize(text: string, options: TokenizeOptions = {}): Token[] {
   const tokens: Token[] = [];
@@ -109,12 +109,13 @@ export function tokenize(text: string, options: TokenizeOptions = {}): Token[] {
   let afterLanguage = false;
   let foreignLanguage: ForeignLanguage | null = null;
 
-  const push = <T extends TokenType>(type: T, start: number, end: number): void => {
+  const push = <T extends TokenType>(type: T, start: number, end: number, language?: ForeignLanguage): void => {
     if (type !== 'word' && type !== 'lineComment' && type !== 'blockComment') {
       afterLanguage = false;
       if (type === 'punct' && text[start] === ';') foreignLanguage = null;
     }
-    tokens.push({ type, text: text.slice(start, end), nlBefore: nl, wsBefore: ws, start, end } as Token);
+    const token = { type, text: text.slice(start, end), nlBefore: nl, wsBefore: ws, start, end };
+    tokens.push((language ? { ...token, language } : token) as Token);
     nl = 0;
     ws = false;
   };
@@ -144,7 +145,7 @@ export function tokenize(text: string, options: TokenizeOptions = {}): Token[] {
     if (end <= start || text.slice(start, end).trim() === '') return from;
     nl = start === from ? 0 : 1;
     ws = start !== from;
-    push('foreignBody', start, end);
+    push('foreignBody', start, end, language);
     return end;
   };
 
@@ -450,11 +451,13 @@ const R_CLOSERS: Readonly<Record<string, string>> = { '(': ')', '[': ']', '{': '
 /** Last characters after which an R expression continues on the next line. */
 const R_CONTINUES: ReadonlySet<string> = new Set([...'+-*/^<>=!&|~,([{$@:%?']);
 
-/** The spans of the `LANGUAGE R | RLANG | GRAPH` routine bodies of `text` (sql-formatting.md §9.1). */
-export function foreignBodySpans(text: string): Array<{ readonly start: number; readonly end: number }> {
+/** The spans of the `LANGUAGE R | RLANG | GRAPH` routine bodies of `text` and their language (sql-formatting.md §9.1). */
+export function foreignBodySpans(
+  text: string
+): Array<{ readonly start: number; readonly end: number; readonly language: ForeignLanguage }> {
   return tokenize(text, { rawForeignBodies: true, collapseFormatOff: false })
-    .filter((t) => t.type === 'foreignBody')
-    .map((t) => ({ start: t.start, end: t.end }));
+    .filter((t): t is ForeignBodyToken => t.type === 'foreignBody')
+    .map((t) => ({ start: t.start, end: t.end, language: t.language }));
 }
 
 function scanString(text: string, i: number): number {
