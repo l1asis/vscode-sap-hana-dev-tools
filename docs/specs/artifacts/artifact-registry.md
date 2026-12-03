@@ -227,9 +227,11 @@ Java-properties-style UI texts for SAP UI5 (`messagebundle.hdbtextbundle`, loade
 | Text type / length | `[XY][A-Z]{3}` [`,` digits] before `:` inside a comment | `storage.type.text-type.hdbtextbundle`, `constant.numeric.max-length.hdbtextbundle` |
 | Key | `^\s*((?:\\.\|[^\s:=\\])+)` | `support.type.property-name.hdbtextbundle` |
 | Separator | `=`, `:` or whitespace | `punctuation.separator.key-value.hdbtextbundle` |
-| Value | rest of the line; a trailing `\` continues it | `string.unquoted.value.hdbtextbundle` |
+| Value | rest of the line; an odd number of trailing `\` continues it on the next line, an even number (`\\`, an escaped backslash) does not | `string.unquoted.value.hdbtextbundle` |
 | Escape | `\uXXXX`, `\<char>` | `constant.character.escape.hdbtextbundle` |
 | Placeholder | `{0}`, `{1}`, ... | `variable.parameter.placeholder.hdbtextbundle` |
+
+**End of a value.** The value region ends at `(?<![\\\n])(?:\\\\)*$`: from a position that does not follow `\`, zero or more escaped backslashes, then the end of the line. An end match wins over the escape rule at the same position, so `a\\` ends there, and its `\\` gets the value and escape scopes from the end captures. An odd number of trailing backslashes leaves a single `\` that no end match can take, so the next line continues the value. VS Code's TextMate engine matches every line with a trailing `\n`, and `$` also matches after it. Hence the `\n` in the lookbehind: without it, the region would end after that `\n` even when the line ends with a continuation `\`.
 
 Not formatted, no syntax check. `HANA-MIG-013` notes that HDI replaces text bundles with `.properties` files.
 
