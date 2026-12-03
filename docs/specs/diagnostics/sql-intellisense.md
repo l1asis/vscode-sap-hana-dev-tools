@@ -709,8 +709,8 @@ Every platform-dependent rule uses one of these predicates. Each is true for the
 | Predicate | True when | Used by |
 | :--- | :--- | :--- |
 | **available** | the entry's catalog tags meet the set (`[XSC]` → `xsc`; `[XSA]`, `[HDI]` → `hdi`; `[CLOUD]` → `cloud`) | completion filtering (§11.5); `HANA-LINT-204` (`configuration-rules.md`) |
-| **cloud only** | the set is `cloud` alone | `HANA-PERF-001` / `002` (`performance-rules.md`) and `HANA-LINT-107` (`calculationview-schema.md`) as `error`; `SYSTEM` layer reported by `HANA-LINT-203`; Cloud columns and Cloud values first on the cards (§7.4, `configuration-rules.md` §3.2) |
-| **targets cloud** | `cloud` is in the set | the `Deprecated` tag and the deprecation note of `CE_*` operators (§2.3); Cloud values of configuration parameters checked and offered |
+| **cloud only** | the set is `cloud` alone | `HANA-PERF-001` / `002` (`performance-rules.md`), `HANA-LINT-107` (`calculationview-schema.md`) and `HANA-MIG-030` (`migration-xsc-to-hdi.md` §4) as `error`; `SYSTEM` layer reported by `HANA-LINT-203`; Cloud columns and Cloud values first on the cards (§7.4, `configuration-rules.md` §3.2) |
+| **targets cloud** | `cloud` is in the set | the `Deprecated` tag and the deprecation note of `CE_*` operators (§2.3); `HANA-MIG-030` reported (`warning` in a mixed set); Cloud values of configuration parameters checked and offered |
 | **targets on-premise** | `xsc` or `hdi` is in the set | Platform values of configuration parameters checked and offered; the `SYSTEM` layer offered |
 | **XS Classic only** | the set is `xsc` alone | migration rules off (`migration-xsc-to-hdi.md`: `HANA-MIG-*`) |
 | **no XS Classic** | `xsc` is not in the set | a `.calculationview` validated as an XS Advanced one (`HANA-LINT-103`, `HANA-LINT-107`, `HANA-PERF-106` – `108`); `HANA-MIG-010` in `hanasql` / `sql` files; `HANA-LINT-301` / `302` selection (`naming-rules.md` §2.3); XSJS strict-mode errors dropped (`xsjs-language-service.md` §3.1) |
@@ -736,5 +736,5 @@ Every platform-dependent rule uses one of these predicates. Each is true for the
 - precedence: list over single value, single value over markers, markers over the fallback; `auto` and unknown single values;
 - markers: each marker, nested paths and both separators, mixed markers, names that only contain a marker (`x.xsaccess`, `.hdiconfig.bak`);
 - the full set gives the same diagnostics and completions as no option;
-- single sets, the mixed sets `["xsc", "xsa"]` (migration hints and XS Classic naming on) and `["hdi", "cloud"]` (`CE_*` stays a warning);
+- single sets, the mixed sets `["xsc", "xsa"]` (migration hints and XS Classic naming on) and `["hdi", "cloud"]` (`CE_*` stays a warning); `HANA-MIG-030` for every set (`test/migration-cloud.test.ts`);
 - completion filtering: `xsc` hides a Cloud-only function, data type and schema object, and `cloud` hides an XS Classic-only function; a mixed set offers the union; the hover note for an entry outside the set.

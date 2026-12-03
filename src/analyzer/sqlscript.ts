@@ -20,6 +20,7 @@ import { parseRoutineHeader } from './sql-header';
 import { joinedValue, staticStringLiterals } from './string-literals';
 import { checkVariableColon } from './variable-colon';
 import { sysBicNameToHdi } from './sys-bic';
+import { checkRProcedures } from './cloud-migration';
 
 interface IndexedStatement {
   readonly tokens: readonly Token[];
@@ -1740,6 +1741,8 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
 
   if (checkMig) {
     checkSysBicAndSchemaPrefixes(codeTokens, languageId, platforms, diagnostics);
+    // HANA-MIG-030 (migration-xsc-to-hdi.md §4): only when `cloud` is a target
+    checkRProcedures(text, platforms, diagnostics);
   }
 
   return diagnostics;

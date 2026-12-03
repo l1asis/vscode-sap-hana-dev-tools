@@ -2633,7 +2633,7 @@
         "hanasql.analyze.migration": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Enable XSC <-> XSA/HDI migration hints and refactoring actions."
+          "markdownDescription": "Enable XSC <-> XSA/HDI migration hints and refactoring actions, and hints for code that SAP HANA Cloud does not support when it is a target platform."
         },
         "hanasql.analyze.calculationView": {
           "type": "boolean",
