@@ -61,7 +61,7 @@ A **checked text** is a whole document, the SQL of a key-value value, or one sec
 
 1. **Comments, string literals and quoted identifiers.** They are never words of a rule.
 2. **Format-off regions.** From a comment that starts with `hanasql-format off` (`-- hanasql-format off`, `/* hanasql-format off */`) to the next comment that starts with `hanasql-format on`, or to the end of the file. The formatter keeps these regions as they are, so the rules do too.
-3. **Routine bodies in another language.** After `LANGUAGE R`, `LANGUAGE RLANG` or `LANGUAGE GRAPH`, everything from the body's `BEGIN` to the end of the file (from the language name when no `BEGIN` follows). The header before it is checked.
+3. **Routine bodies in another language.** The body of a `LANGUAGE R`, `LANGUAGE RLANG` or `LANGUAGE GRAPH` routine, between its `BEGIN` and its closing `END`, is blanked before the tokenizer runs (`syntax-rules.md` §1 item 6). The header, `BEGIN`, `END` and the statements after the routine are checked.
 
 ### 3.2 Forms and the dominant form
 
