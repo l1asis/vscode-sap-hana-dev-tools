@@ -222,6 +222,8 @@ A procedure with `LANGUAGE R` or `LANGUAGE RLANG` has an R body: SAP HANA passes
 
 The embedded region ends before the first line that starts with `END` (any case, after blanks) and holds nothing after it but blanks, `;` or a SQL comment. These are the formatter's closing `END` candidates (`docs/specs/artifacts/sql-formatting.md` §9.1) without the third condition, since a grammar cannot see that the R line before continues an expression (`y <- x +` followed by a line `end`). A grammar also reads one line at a time, so it takes the first candidate where the formatter prefers the first one followed by `;`: an R line `end` inside the body ends the highlighted region there. Only highlighting differs; the formatter keeps the body. `#r-body` then ends at that `END`.
 
+The region also ends at the formatter's inline `END` (§9.1 of `sql-formatting.md`), so a routine written on one line (`LANGUAGE RLANG AS BEGIN result <- input1; END;`) leaves the statements after it in SQL. The region ends before a `;` when the rest of the line is that `;`, blanks, `END`, blanks, `;`, and blanks or a SQL comment. That `;` then keeps the SQL scopes. An empty body on the line of `BEGIN` (`BEGIN END;`) ends right after `BEGIN` (a fixed-length lookbehind on `BEGIN`). The final `END` of a one-line headerless HDI root has no `;`, and a grammar cannot see that the text ends after it, so that `END` stays in the R region. Nothing follows it that could be scoped wrongly. The end is a lookahead at the `;`, so it does not depend on how the R grammar splits the line, and it wins a tie with the R grammar's own `;` rule. A `;` inside an R string or comment never ends the region, because the R grammar consumes the string or comment first.
+
 ---
 
 ## 4. Formal EBNF Grammar
