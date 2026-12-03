@@ -220,9 +220,49 @@ The SAP HANA Cloud reference documents the casts only as `TO_*` functions, but i
 
 A procedure with `LANGUAGE R` or `LANGUAGE RLANG` has an R body: SAP HANA passes the code between `BEGIN` and `END` to the R environment. `#r-body` starts at the language clause, so the header before `BEGIN` keeps its SQL scopes. After `BEGIN` it opens an embedded region with content scope `meta.embedded.block.r source.r` and the patterns of `source.r`, the R grammar that VS Code ships. Without that grammar the body still gets `source.r`, so R words are never scoped as SQL keywords and a quote in an R `#` comment never opens an SQL string.
 
-The embedded region ends before the first line that starts with `END` (any case, after blanks) and holds nothing after it but blanks, `;` or a SQL comment. These are the formatter's closing `END` candidates (`docs/specs/artifacts/sql-formatting.md` §9.1) without the third condition, since a grammar cannot see that the R line before continues an expression (`y <- x +` followed by a line `end`). A grammar also reads one line at a time, so it takes the first candidate where the formatter prefers the first one followed by `;`: an R line `end` inside the body ends the highlighted region there. Only highlighting differs; the formatter keeps the body. `#r-body` then ends at that `END`.
+The embedded region ends before the first line that starts with `END` (any case, after blanks) and holds nothing after it but blanks, `;` or a SQL comment. These are the formatter's closing `END` candidates (`docs/specs/artifacts/sql-formatting.md` §9.1) without the third condition, since a grammar cannot see that the R line before continues an expression (`y <- x +` followed by a line `end`). A grammar also reads one line at a time, so it takes the first candidate where the formatter prefers the first one followed by `;`: an R line `end` inside the body ends the highlighted region there. Only highlighting differs; the formatter keeps the body. `#r-body` then ends at that `END`. The semantic tokens of §3.4.3 highlight the rest of the body as R.
 
 The region also ends at the formatter's inline `END` (§9.1 of `sql-formatting.md`), so a routine written on one line (`LANGUAGE RLANG AS BEGIN result <- input1; END;`) leaves the statements after it in SQL. The region ends before a `;` when the rest of the line is that `;`, blanks, `END`, blanks, `;`, and blanks or a SQL comment. That `;` then keeps the SQL scopes. An empty body on the line of `BEGIN` (`BEGIN END;`) ends right after `BEGIN` (a fixed-length lookbehind on `BEGIN`). The final `END` of a one-line headerless HDI root has no `;`, and a grammar cannot see that the text ends after it, so that `END` stays in the R region. Nothing follows it that could be scoped wrongly. The end is a lookahead at the `;`, so it does not depend on how the R grammar splits the line, and it wins a tie with the R grammar's own `;` rule. A `;` inside an R string or comment never ends the region, because the R grammar consumes the string or comment first.
+
+#### 3.4.3 Semantic Tokens for R Bodies `[XSC]` `[XSA]` `[HDI]`
+
+> Source: https://code.visualstudio.com/api/language-extensions/semantic-highlight-guide (VS Code 1.75): § Semantic token provider, § Semantic token classification, § Enablement of semantic highlighting, § Semantic token scope map
+> Source: https://github.com/microsoft/vscode/blob/f8bb386a48f7/extensions/r/syntaxes/r.tmLanguage.json (VS Code R grammar, f8bb386a48f7): repository § brackets, § function-calls, § comments, § strings, § keywords, § constants, § operators
+> Source: `docs/specs/artifacts/sql-formatting.md` §9.1 (closing `END` of an R body)
+
+The grammar (§3.4.2) can end the R region before the formatter's closing `END`. A semantic tokens provider for the SQL languages (`SQL_LANGUAGES` in `src/formatter/dispatch.ts`) highlights the part of the body after that point as R. It adds no tokens where the grammar and the formatter agree, so the R grammar's own scopes stay in charge there.
+
+**Body.** The provider reads the R body spans from the formatter tokenizer (`foreignBodySpans` in `src/formatter/tokenizer.ts`, the spans with language `r`). GraphScript bodies get no tokens: the grammar and the formatter both end them at the first `END` that is not `END TRAVERSE`.
+
+**Where the grammar ends the region.** The provider repeats the end rule of §3.4.2 inside each span, over the R lexemes of the formatter (`#` comments, `"..."` / `'...'` strings with `\` escapes, raw strings, backquoted names). VS Code's R grammar matches `(`, `[`, `[[`, `{` and a call `name(` as nested begin / end rules, and TextMate tries a parent rule's end only outside nested rules. So the region can end only at bracket depth 0, outside strings:
+
+- at the start of a line that matches `^[ \t]*END\b[ \t]*(?:;|--|/\*|$)` (any case);
+- at a `;` followed by blanks, `END`, blanks, `;`, and blanks or a SQL comment up to the end of the line.
+
+If the first such point lies inside the span, the grammar and the formatter disagree from there to the end of the span. Otherwise the provider adds nothing for that span. This covers an R line `end` (an auto-printed variable) before the routine's `END;`, an `end` that continues an R expression (`y <- x +` then `end`), and an R line `end` before the bare final `END` of a headerless HDI routine.
+
+**Tokens.** From that point to the end of the span the provider lexes R and emits one token per lexeme. A string or comment that spans lines gives one token per line, because VS Code semantic tokens cannot span lines. Blanks get no token. The token types are the extension's own, declared under `contributes.semanticTokenTypes` without a super type, so a theme's rules for the standard types do not apply to them. `contributes.semanticTokenScopes` maps each type, for each SQL language, to the scope that VS Code's R grammar gives the lexeme:
+
+| Token type | Lexeme | Scope |
+| :--- | :--- | :--- |
+| `rComment` | `#` to the end of the line | `comment.line.number-sign.r` |
+| `rString` | `"..."`, `'...'`, raw strings `r"(...)"` | `string.quoted.double.r` |
+| `rNumber` | `1`, `1.5e3`, `0x1F`, `2L`, `1i`, `.5` | `constant.numeric.float.decimal.r` |
+| `rConstant` | `TRUE`, `FALSE`, `NULL`, `NA`, `NA_integer_`, `NA_real_`, `NA_complex_`, `NA_character_`, `Inf`, `NaN` | `constant.language.r` |
+| `rKeyword` | `if`, `else`, `for`, `while`, `repeat`, `break`, `next`, `function`, `return`, `in` | `keyword.control.r` |
+| `rOperator` | `<-`, `<<-`, `->`, `->>`, `=`, `==`, `!=`, `<=`, `>=`, `<`, `>`, `+`, `-`, `*`, `/`, `^`, `&`, `&&`, `\|`, `\|\|`, `!`, `~`, `$`, `@`, `:`, `::`, `:::`, `\|>`, `?`, `%...%` | `keyword.operator.r` |
+| `rFunction` | a name before `(` | `meta.function-call.r` |
+| `rCode` | other names, backquoted names, brackets, `,`, `;` | `meta.embedded.block.r` |
+
+`rCode` maps to the content scope of the R region (§3.4.2). The default themes give `meta.embedded` the editor's text colour, so an R name that the SQL grammar scoped as a keyword (`end`, `top`) loses the keyword colour.
+
+**Enablement.** VS Code applies semantic tokens when `editor.semanticHighlighting.enabled` is `true`, or when it is `configuredByTheme` (the default) and the colour theme sets `semanticHighlighting`. The default themes set it. With a theme that does not, the setting can be turned on for the SQL languages only (`"[hdbprocedure]": { "editor.semanticHighlighting.enabled": true }`). The extension does not change the setting.
+
+**Limits.**
+
+- The grammar keeps the SQL scopes of the text after the span. A `'` in the R code after the point where the grammar ends the region opens a SQL string in the grammar. Inside the span the tokens hide it, but when the string is still open at the span's end, the `END` and the statements after it keep the string scope.
+- A theme without a rule for `meta.embedded` keeps the SQL colour of an `rCode` token: the token has no style of its own then.
+- The opposite case, an R region that runs past the formatter's `END`, needs a `;` inside an open bracket (`c(1,` then `2; END;`). That is not valid R, so the provider ignores it.
 
 ---
 
