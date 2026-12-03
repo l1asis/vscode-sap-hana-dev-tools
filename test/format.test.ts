@@ -711,3 +711,42 @@ test('range formatting: a range inside an R body is left alone', () => {
   assert.strictEqual(rangeKeepsForeignBodies(doc, 0, at('create')), true);
   assert.strictEqual(rangeKeepsForeignBodies('select 1 from dummy;', 0, 20), true);
 });
+
+test('LANGUAGE GRAPH: the GraphScript body is copied verbatim, END TRAVERSE does not close it', () => {
+  const body = [
+    '  GRAPH g = GRAPH("NET", "ROADS");',
+    '  -- end of the setup',
+    '  FOREACH v IN VERTICES(:g) { INTEGER i = 0; }',
+    '  TRAVERSE BFS :g FROM :s ON VISIT VERTEX (VERTEX x) {',
+    '    IF (:x.a == 1) { END TRAVERSE ALL; }',
+    '  };',
+  ];
+  const src = ['create procedure hops (out n bigint) language graph reads sql data as', 'begin', ...body, 'end;', 'select a,b from t;'].join('\n');
+  for (const opts of [{}, { trailingSemicolon: 'add' }, { maxLineLength: 20 }] as const) {
+    const out = f(src, opts);
+    assert.ok(out.includes(['LANGUAGE GRAPH', 'READS SQL DATA', 'AS', 'BEGIN', ...body, 'END;', ''].join('\n')), out);
+    assert.ok(out.endsWith('SELECT\n    a,\n    b\nFROM t;\n'), out);
+    assert.strictEqual(f(out, opts), out);
+  }
+  // anonymous block, and an END on the line of the code moves to its own line
+  assert.strictEqual(
+    f('do language graph begin integer i = 0; end;'),
+    'DO LANGUAGE GRAPH\nBEGIN\ninteger i = 0;\nEND;\n'
+  );
+});
+
+test('range formatting: a range inside a GraphScript body is left alone', () => {
+  const doc = 'create procedure p language graph as\nbegin\n  integer i = 0;\nend;\n';
+  assert.strictEqual(rangeKeepsForeignBodies(doc, doc.indexOf('  integer'), doc.indexOf('end;')), false);
+  assert.strictEqual(rangeKeepsForeignBodies(doc, 0, doc.length), true);
+});
+
+test('the routine language after LANGUAGE follows keywordCase, R elsewhere stays a name', () => {
+  assert.ok(f('create procedure p language rlang as begin\n  x <- 1\nend;').includes('\nLANGUAGE RLANG\n'));
+  assert.ok(f('create procedure p language r as begin\n  x <- 1\nend;').includes('\nLANGUAGE R\n'));
+  assert.ok(f('create procedure p language afllang as begin\nend;').includes('\nLANGUAGE AFLLANG\n'));
+  assert.ok(f('CREATE PROCEDURE p LANGUAGE /* c */ RLANG AS BEGIN\n  x <- 1\nEND;', { keywordCase: 'lower' }).includes('language /* c */ rlang\n'));
+  // Negative: R and RLANG as names keep their case
+  assert.ok(f('select r, rlang from t;').includes('    r,\n    rlang\n'));
+  assert.ok(f('select r, rlang from t;', { identifierCase: 'preserve', keywordCase: 'upper' }).includes('    r,\n'));
+});

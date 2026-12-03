@@ -51,13 +51,24 @@ DO BEGIN
 END;
 
 -- @case R routine body is kept as written
--- @todo grammar the grammar has no R scope for LANGUAGE RLANG bodies and reads their words as SQL
-CREATE PROCEDURE "SCORE" (IN input1 "T_IN", OUT result "T_OUT")
+CREATE PROCEDURE "SCORE" (IN input1 "T_IN", OUT scores "T_OUT")
 LANGUAGE RLANG AS
 BEGIN
   # fit a model; keep rows where x > 0
   m <- lm(y ~ x, data = input1[input1$x > 0, ])
 
-  result <- data.frame(id = input1$id, p = predict(m, input1))
+  scores <- data.frame(id = input1$id, p = predict(m, input1))
+END;
+select id from t;
+
+-- @case GraphScript routine body is kept as written
+CREATE PROCEDURE "HOPS" (OUT n BIGINT) LANGUAGE GRAPH READS SQL DATA AS
+BEGIN
+  GRAPH g = GRAPH("NET", "ROADS");
+  n = 0L;
+  FOREACH v IN VERTICES(:g) { n = :n + 1L; }
+  TRAVERSE BFS :g FROM VERTEX(:g, 1) ON VISIT VERTEX (VERTEX x) {
+    IF (:n > 9L) { END TRAVERSE ALL; }
+  };
 END;
 select id from t;

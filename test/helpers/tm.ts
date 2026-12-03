@@ -98,6 +98,16 @@ grammars['source.js'] = {
   ],
 };
 
+// VS Code ships source.r (R language basics); comments and strings are what the tests need
+grammars['source.r'] = {
+  scopeName: 'source.r',
+  patterns: [
+    { name: 'comment.line.number-sign.r', match: '#.*$' },
+    { name: 'string.quoted.double.r', begin: '"', end: '"', patterns: [{ name: 'constant.character.escape.r', match: '\\\\.' }] },
+    { name: 'string.quoted.single.r', begin: "'", end: "'", patterns: [{ name: 'constant.character.escape.r', match: '\\\\.' }] },
+  ],
+};
+
 grammars['text.xml'] = {
   scopeName: 'text.xml',
   patterns: [{ name: 'meta.tag.xml', begin: '<', end: '>' }],
@@ -213,7 +223,9 @@ function tokenizeLine(line: string, stack: StackEntry[], rootGrammar: TmGrammar)
   const base = [rootGrammar.scopeName];
   const emit = (text: string, extra: Array<string | undefined> = []): void => {
     if (text) {
-      tokens.push({ text, scopes: [...base, ...scopesOf(), ...extra.filter(isDefinedScope)] });
+      // a name may list several scopes separated by blanks (`meta.embedded.block.r source.r`)
+      const scopes = [...base, ...scopesOf(), ...extra.filter(isDefinedScope)].flatMap((s) => s.split(/\s+/));
+      tokens.push({ text, scopes: scopes.filter((s) => s.length > 0) });
     }
   };
 
