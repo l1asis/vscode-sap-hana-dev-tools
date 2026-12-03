@@ -67,6 +67,7 @@ When you change a rule's behavior, update the row in the same PR. Rows are group
 | [`renamed-suffix.searchruleset`](migration/renamed-suffix.searchruleset) | `HANA-MIG-013` | information | `Rename to .hdbsearchruleset` |
 | [`REPORT_ORDERS.hdbprocedure`](migration/REPORT_ORDERS.hdbprocedure) | `HANA-MIG-010` | warning | `Remove DEFAULT SCHEMA clause for HDI compatibility` |
 | [`REPORT_ORDERS.hdbprocedure`](migration/REPORT_ORDERS.hdbprocedure) | `HANA-MIG-011` | warning | `Replace '_SYS_BIC."app.sales/CV_ORDERS"' with '"app.sales::CV_ORDERS"'` |
+| [`SCORE_ORDERS.hdbprocedure`](migration/SCORE_ORDERS.hdbprocedure) | `HANA-MIG-030` | warning | — |
 
 ### `naming/`
 

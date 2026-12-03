@@ -1,0 +1,14 @@
+PROCEDURE "app.sales::SCORE_ORDERS" (
+  IN orders "app.sales::T_ORDERS",
+  OUT scores "app.sales::T_SCORES"
+)
+LANGUAGE RLANG
+SQL SECURITY INVOKER
+READS SQL DATA
+AS
+BEGIN
+  # HANA-MIG-030: R procedures cannot be deployed to SAP HANA Cloud.
+  # Warning with the default target set, error when the set is cloud alone.
+  model <- glm(paid ~ amount, data = orders, family = binomial)
+  scores <- data.frame(ORDER_ID = orders$ORDER_ID, P_PAID = predict(model, orders, type = "response"))
+END
