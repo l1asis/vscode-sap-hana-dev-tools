@@ -3,7 +3,8 @@
  *
  * Token types:
  *   word, number, string, qident, var (:name), sysvar (::NAME), param (?),
- *   op, punct, lineComment, blockComment, other, raw (format-off region, foreign routine body)
+ *   op, punct, lineComment, blockComment, other, raw (format-off region),
+ *   foreignBody (R or GraphScript routine body)
  *
  * Every token carries:
  *   nlBefore  number of line breaks in the whitespace in front of it
@@ -24,7 +25,8 @@ export type TokenType =
   | 'lineComment'
   | 'blockComment'
   | 'other'
-  | 'raw';
+  | 'raw'
+  | 'foreignBody';
 
 export interface BaseToken<T extends TokenType = TokenType> {
   readonly type: T;
@@ -48,6 +50,7 @@ export type LineCommentToken = BaseToken<'lineComment'>;
 export type BlockCommentToken = BaseToken<'blockComment'>;
 export type OtherToken = BaseToken<'other'>;
 export type RawToken = BaseToken<'raw'>;
+export type ForeignBodyToken = BaseToken<'foreignBody'>;
 
 export type CommentToken = LineCommentToken | BlockCommentToken;
 
@@ -64,7 +67,8 @@ export type Token =
   | LineCommentToken
   | BlockCommentToken
   | OtherToken
-  | RawToken;
+  | RawToken
+  | ForeignBodyToken;
 
 export type PragmaMode = 'on' | 'off';
 
@@ -86,7 +90,7 @@ export interface TokenizeOptions {
   readonly singleLineQident?: boolean;
   /**
    * The lines between the `BEGIN` and the closing `END` of a `LANGUAGE R | RLANG` routine `[XSC]` `[XSA]` `[HDI]`
-   * or a `LANGUAGE GRAPH` routine `[XSA]` `[HDI]` `[CLOUD]` become one `raw` token: they are R or GraphScript code,
+   * or a `LANGUAGE GRAPH` routine `[XSA]` `[HDI]` `[CLOUD]` become one `foreignBody` token: they are R or GraphScript code,
    * which the SQL layout would break (sql-formatting.md §9.1).
    */
   readonly rawForeignBodies?: boolean;
@@ -115,33 +119,32 @@ export function tokenize(text: string, options: TokenizeOptions = {}): Token[] {
     ws = false;
   };
 
-  /** Pushes the body after a `BEGIN` that ends at `from` as one `raw` token; returns where lexing resumes. */
+  /** Pushes the body after a `BEGIN` that ends at `from` as one `foreignBody` token; returns where lexing resumes. */
   const foreignBody = (from: number, language: ForeignLanguage): number => {
+    // Code on the line of `BEGIN`: the body starts right after `BEGIN` (`nlBefore` 0), blanks included, and is
+    // rendered on that line. Otherwise it starts on the next line.
     let start = from;
     while (start < n && (text[start] === ' ' || text[start] === '\t' || text[start] === '\r')) start++;
-    if (text[start] === '\n') {
-      start++;
-      nl = 1;
-    }
+    if (text[start] === '\n') start++;
+    else start = from;
     const close = language === 'r' ? rBodyClose(text, from) : graphBodyClose(text, from);
     let end: number;
     if (close < 0) {
       end = trimTrailingWhitespace(text, start, n);
     } else {
-      // an `END` that starts its line: the body ends before that line break; otherwise right before the `END`
+      // An `END` that starts its line: the body ends before that line break. Otherwise the body runs up to the
+      // `END`, blanks included, and the `END` is rendered on its last line.
       const lineBreak = text.lastIndexOf('\n', close - 1);
       if (lineBreak >= from && /^[ \t\r]*$/.test(text.slice(lineBreak + 1, close))) {
         end = text[lineBreak - 1] === '\r' ? lineBreak - 1 : lineBreak;
       } else {
-        end = trimTrailingWhitespace(text, start, close);
+        end = close;
       }
     }
-    if (end <= start) {
-      nl = 0;
-      return from;
-    }
-    ws = true;
-    push('raw', start, end);
+    if (end <= start || text.slice(start, end).trim() === '') return from;
+    nl = start === from ? 0 : 1;
+    ws = start !== from;
+    push('foreignBody', start, end);
     return end;
   };
 
@@ -315,15 +318,17 @@ export function tokenize(text: string, options: TokenizeOptions = {}): Token[] {
 
 /**
  * Start of the `END` that closes a `LANGUAGE R | RLANG` routine body whose `BEGIN` ends at `from`, or -1
- * (sql-formatting.md §9.1): the first `END` (any case) outside R comments, strings and backquoted names that
- * starts its line, is followed on that line by nothing but blanks, `;` or a SQL comment, and does not continue
- * an R expression.
+ * (sql-formatting.md §9.1). A candidate is an `END` (any case) outside R comments, strings and backquoted names
+ * that starts its line, is followed on that line by nothing but blanks, `;` or a SQL comment, and does not continue
+ * an R expression. The first candidate followed by `;` closes the body, else the last one: an R line `end` (no `;`)
+ * inside the body is never taken for the routine's `END;`, nor for the `END` that ends an HDI artifact.
  */
 function rBodyClose(text: string, from: number): number {
   const n = text.length;
   let i = from;
   let lineHasCode = true; // `BEGIN` itself is on the first line
   let last = ''; // last significant R character
+  let candidate = -1; // the last closing candidate without `;`
   while (i < n) {
     const ch = text[i];
     if (ch === '\n') { lineHasCode = false; i++; continue; }
@@ -359,7 +364,8 @@ function rBodyClose(text: string, from: number): number {
         !R_CONTINUES.has(last) &&
         closesBody(text, j)
       ) {
-        return i;
+        if (followedBySemicolon(text, j)) return i;
+        candidate = i;
       }
       i = j;
       last = 'a';
@@ -370,7 +376,13 @@ function rBodyClose(text: string, from: number): number {
     lineHasCode = true;
     i++;
   }
-  return -1;
+  return candidate;
+}
+
+/** `;` follows after blanks. */
+function followedBySemicolon(text: string, i: number): boolean {
+  while (text[i] === ' ' || text[i] === '\t') i++;
+  return text[i] === ';';
 }
 
 /**
@@ -412,10 +424,10 @@ const R_CLOSERS: Readonly<Record<string, string>> = { '(': ')', '[': ']', '{': '
 /** Last characters after which an R expression continues on the next line. */
 const R_CONTINUES: ReadonlySet<string> = new Set([...'+-*/^<>=!&|~,([{$@:%?']);
 
-/** The `raw` spans of the `LANGUAGE R | RLANG | GRAPH` routine bodies of `text` (sql-formatting.md §9.1). */
+/** The spans of the `LANGUAGE R | RLANG | GRAPH` routine bodies of `text` (sql-formatting.md §9.1). */
 export function foreignBodySpans(text: string): Array<{ readonly start: number; readonly end: number }> {
   return tokenize(text, { rawForeignBodies: true, collapseFormatOff: false })
-    .filter((t) => t.type === 'raw')
+    .filter((t) => t.type === 'foreignBody')
     .map((t) => ({ start: t.start, end: t.end }));
 }
 
