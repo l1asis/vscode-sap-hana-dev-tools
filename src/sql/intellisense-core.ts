@@ -12,6 +12,7 @@ import {
   type SqlFunctionParamDoc,
   type SqlKeywordEntry,
 } from './sql-catalog';
+import { KNOWN_LANGUAGES } from '../analyzer/keyword-sets';
 import { type CaseMode } from '../formatter/options';
 import { getConfigCompletions, getConfigHover } from './config-intellisense';
 import { getObjectCompletions, getObjectHover, getObjectSignatures } from './object-intellisense';
@@ -449,6 +450,58 @@ function libraryMarkdown(lib: SqlBuiltinLibraryInfo, platforms: TargetPlatforms)
   ].join('\n\n');
 }
 
+interface RoutineLanguageCard {
+  readonly platforms: readonly string[];
+  readonly description: string;
+}
+
+const ALL_PLATFORMS: readonly string[] = ['XSC', 'XSA', 'HDI', 'CLOUD'];
+const R_CARD: RoutineLanguageCard = {
+  platforms: ['XSC', 'XSA', 'HDI'],
+  description:
+    'R body, run by the R integration in an external R environment. The SQL Reference writes `R`; ' +
+    'the R integration examples write `RLANG`. SAP HANA Cloud has no R integration.',
+};
+
+/**
+ * Cards of the `routine-language` words of `sql-keywords.json` after `LANGUAGE` (sql-intellisense.md §2.8).
+ * `SQL` has none: it has no documented routine language meaning and keeps its keyword card.
+ */
+const ROUTINE_LANGUAGE_CARDS: Readonly<Record<string, RoutineLanguageCard>> = {
+  SQLSCRIPT: { platforms: ALL_PLATFORMS, description: 'SQLScript body; the default when `LANGUAGE` is left out.' },
+  R: R_CARD,
+  RLANG: R_CARD,
+  GRAPH: { platforms: ['XSA', 'HDI', 'CLOUD'], description: 'GraphScript body.' },
+  AFLLANG: {
+    platforms: ALL_PLATFORMS,
+    description:
+      'Procedure that wraps a function of an Application Function Library (PAL, APL), ' +
+      'such as one made by `SYS.AFLLANG_WRAPPER_PROCEDURE_CREATE`.',
+  },
+};
+
+function formatRoutineLanguageMarkdown(
+  name: string,
+  card: RoutineLanguageCard,
+  options?: SqlIntelliSenseOptions
+): string {
+  const platforms = card.platforms.map((p) => `\`[${p}]\``).join(' ');
+  const note = unavailableNote(card.platforms, options?.targetPlatforms);
+  return (
+    `\`\`\`sql\nLANGUAGE ${name}\n\`\`\`\n\nSAP HANA routine language (${platforms}).\n\n${card.description}` +
+    (note ? `\n\n${note}` : '')
+  );
+}
+
+/** The upper-cased word before `pos` in `masked` (comments and strings already blanked), or '' when none. */
+function previousWordUpper(masked: string, pos: number): string {
+  let end = pos;
+  while (end > 0 && /\s/.test(masked[end - 1])) end--;
+  let start = end;
+  while (start > 0 && SQL_IDENT_RE.test(masked[start - 1])) start--;
+  return masked.slice(start, end).toUpperCase();
+}
+
 function formatKeywordMarkdown(entry: SqlKeywordEntry, options?: SqlIntelliSenseOptions): string {
   const platforms = entry.platforms.map((p) => `\`[${p}]\``).join(' ');
   const label =
@@ -831,7 +884,13 @@ export function getSqlHover(
     }
   }
 
-  // 3. Built-in SQLScript library name (`SQLSCRIPT_STRING`, ...)
+  // 3. Routine language after `LANGUAGE` (sql-intellisense.md §2.8): `LANGUAGE RLANG`, `LANGUAGE GRAPH`, ...
+  const languageCard = ROUTINE_LANGUAGE_CARDS[identUpper];
+  if (languageCard && KNOWN_LANGUAGES.has(identUpper) && previousWordUpper(masked, start) === 'LANGUAGE') {
+    return { markdown: formatRoutineLanguageMarkdown(identUpper, languageCard, options), start, end };
+  }
+
+  // 4. Built-in SQLScript library name (`SQLSCRIPT_STRING`, ...)
   const libInfo = LIBRARIES_BY_NAME.get(identUpper);
   if (libInfo) {
     return {
@@ -841,7 +900,7 @@ export function getSqlHover(
     };
   }
 
-  // 4. Built-in SQL/GraphScript/CE function, unless the context makes the word a keyword or type:
+  // 5. Built-in SQL/GraphScript/CE function, unless the context makes the word a keyword or type:
   //    `LEFT JOIN` (no call parentheses), `geom ST_POINT(4326)` (a column type, not `NEW ST_POINT(...)`).
   //    Inside a GraphScript body a call of a graph-body built-in comes first (`SOURCE(:e)`, `INTEGER(:x)`, §6.5).
   const isCall = nextCharIsOpenParen(masked, end);
@@ -868,7 +927,7 @@ export function getSqlHover(
     }
   }
 
-  // 5. SQL keyword / type / constant
+  // 6. SQL keyword / type / constant
   if (kw) {
     return {
       markdown: formatKeywordMarkdown(kw, options),
