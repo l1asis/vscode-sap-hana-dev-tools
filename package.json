@@ -3005,7 +3005,7 @@
     "vscode:prepublish": "npm run compile",
     "compile": "node ./node_modules/typescript/bin/tsc -p ./ && node scripts/build-ts-plugin.js",
     "watch": "node ./node_modules/typescript/bin/tsc -watch -p ./",
-    "test": "npm run compile && node --test out/test/*.test.js",
+    "test": "npm run compile && node --import ./out/test/helpers/tm-preload.mjs --test out/test/*.test.js",
     "build:grammars": "node scripts/build-grammars.js",
     "build:keywords": "node scripts/build-keywords.js && node scripts/build-sql-catalog.js && node scripts/build-grammars.js",
     "build:sql-catalog": "node scripts/build-sql-catalog.js",
@@ -3037,7 +3037,9 @@
     "@types/vscode": "^1.75.0",
     "typescript": "^7.0.2",
     "typescript-6": "npm:typescript@6.0.3",
-    "typescript-7.1": "npm:typescript@^7.1.0-beta"
+    "typescript-7.1": "npm:typescript@^7.1.0-beta",
+    "vscode-oniguruma": "^2.0.1",
+    "vscode-textmate": "^9.4.0"
   },
   "dependencies": {
     "sap-hana-xsjs-ts-plugin": "file:./ts-plugin"
