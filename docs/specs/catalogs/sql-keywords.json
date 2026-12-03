@@ -403,7 +403,8 @@
       "group": "context",
       "const": "KNOWN_LANGUAGES",
       "emit": [
-        "analyzer"
+        "analyzer",
+        "formatter"
       ],
       "description": "Value of `LANGUAGE` in a routine header.",
       "context": "After `LANGUAGE` in a routine header."

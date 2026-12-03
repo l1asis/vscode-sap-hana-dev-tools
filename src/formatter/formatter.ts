@@ -330,6 +330,8 @@ class Layout {
       else if (isF && nextParen && !typeCtx) cls = 'function';
       else if (isT) cls = 'type';
       else if (K.KEYWORDS.has(up)) cls = 'keyword';
+      // the routine language (`LANGUAGE RLANG`, `LANGUAGE R`); `R` elsewhere is a name (§7.1)
+      else if (K.KNOWN_LANGUAGES.has(up) && prevT && prevT.type === 'word' && prevT.text.toUpperCase() === 'LANGUAGE') cls = 'keyword';
     }
     if (cls === 'ident' && !dotAdj && this.stmt) {
       const st = this.stmt;
