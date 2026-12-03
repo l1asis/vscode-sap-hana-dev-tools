@@ -2,7 +2,7 @@
   "name": "sap-hana-dev-tools",
   "displayName": "Developer Tools for SAP HANA",
   "description": "Offline language support for SAP HANA XS Classic, XS Advanced / HDI and SAP HANA Cloud: highlighting, safe formatting, syntax, security and performance checks, IntelliSense for SQLScript and XSJS, and XSC <-> HDI migration QuickFixes. Community project, not affiliated with SAP SE.",
-  "version": "0.19.0",
+  "version": "0.20.0",
   "icon": "images/icon.png",
   "publisher": "l1asis",
   "repository": {
@@ -2815,18 +2815,54 @@
           "default": {},
           "markdownDescription": "Prefix per kind of name for `hanasql.analyze.namingConventions`. With `importExport` a value replaces the preset's prefix for that kind; `\"\"` stops checking the kind. With `custom` only the kinds listed here are checked. Example of the `iv_` / `it_` scheme: `{ \"inScalarParameter\": \"iv_\", \"inTableParameter\": \"it_\", \"outScalarParameter\": \"ev_\", \"outTableParameter\": \"et_\" }`.",
           "properties": {
-            "inScalarParameter": { "type": "string", "description": "IN parameter of a SQL data type (also an ARRAY)." },
-            "inTableParameter": { "type": "string", "description": "IN parameter of a table type: TABLE (...), a table type name, ANY TABLE TYPE." },
-            "outScalarParameter": { "type": "string", "description": "OUT parameter of a SQL data type." },
-            "outTableParameter": { "type": "string", "description": "OUT parameter of a table type." },
-            "inoutParameter": { "type": "string", "description": "INOUT parameter." },
-            "returnValue": { "type": "string", "description": "The name in the RETURNS list of a scalar function." },
-            "localScalarVariable": { "type": "string", "description": "DECLARE of a SQL data type or an ARRAY, without CONSTANT." },
-            "localRowVariable": { "type": "string", "description": "DECLARE of a ROW type." },
-            "localTableVariable": { "type": "string", "description": "DECLARE of a table type, and a table variable assigned without DECLARE (lt = SELECT ...)." },
-            "constant": { "type": "string", "description": "DECLARE ... CONSTANT." },
-            "cursor": { "type": "string", "description": "DECLARE CURSOR." },
-            "tableType": { "type": "string", "description": "Object name of a .hdbtabletype or of CREATE TYPE ... AS TABLE (the part after '::')." }
+            "inScalarParameter": {
+              "type": "string",
+              "description": "IN parameter of a SQL data type (also an ARRAY)."
+            },
+            "inTableParameter": {
+              "type": "string",
+              "description": "IN parameter of a table type: TABLE (...), a table type name, ANY TABLE TYPE."
+            },
+            "outScalarParameter": {
+              "type": "string",
+              "description": "OUT parameter of a SQL data type."
+            },
+            "outTableParameter": {
+              "type": "string",
+              "description": "OUT parameter of a table type."
+            },
+            "inoutParameter": {
+              "type": "string",
+              "description": "INOUT parameter."
+            },
+            "returnValue": {
+              "type": "string",
+              "description": "The name in the RETURNS list of a scalar function."
+            },
+            "localScalarVariable": {
+              "type": "string",
+              "description": "DECLARE of a SQL data type or an ARRAY, without CONSTANT."
+            },
+            "localRowVariable": {
+              "type": "string",
+              "description": "DECLARE of a ROW type."
+            },
+            "localTableVariable": {
+              "type": "string",
+              "description": "DECLARE of a table type, and a table variable assigned without DECLARE (lt = SELECT ...)."
+            },
+            "constant": {
+              "type": "string",
+              "description": "DECLARE ... CONSTANT."
+            },
+            "cursor": {
+              "type": "string",
+              "description": "DECLARE CURSOR."
+            },
+            "tableType": {
+              "type": "string",
+              "description": "Object name of a .hdbtabletype or of CREATE TYPE ... AS TABLE (the part after '::')."
+            }
           },
           "additionalProperties": false
         },

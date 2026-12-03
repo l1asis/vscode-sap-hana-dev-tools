@@ -2,6 +2,25 @@
 
 All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
 
+## [0.20.0] - 2026-12-03
+
+### Added
+
+- **R Highlighting:** The body of a `LANGUAGE R` or `LANGUAGE RLANG` routine is now highlighted as R, with the R grammar that VS Code ships. R names are no longer colored as SQL keywords, and a quote in an R comment no longer starts a SQL string. A body line that holds only `end` (R prints the variable `end`) ends the grammar's R region early. The extension's semantic tokens color the rest of the body as R, where `editor.semanticHighlighting.enabled` allows it. The default themes allow it.
+- **R Procedures in SAP HANA Cloud (`HANA-MIG-030`):** SAP HANA Cloud has no R integration, so a `LANGUAGE R` or `LANGUAGE RLANG` procedure cannot be deployed there. It is reported as an error when `cloud` is the only target platform, and as a warning when `cloud` is one of several. There is no QuickFix, because the logic has to be written another way.
+- **Routine Language Hover:** Hovering the word after `LANGUAGE` shows a card for the routine language: `SQLSCRIPT`, `R` / `RLANG`, `GRAPH` or `AFLLANG`, with the platforms that support it and a note when your target platforms don't.
+
+### Changed
+
+- **Routine Language Case:** `hanasql.format.keywordCase` now also applies to `R`, `RLANG` and `AFLLANG` after `LANGUAGE`, as it already did to `SQLSCRIPT` and `GRAPH`. A column named `r` elsewhere keeps its case.
+
+### Fixed
+
+- **R and GraphScript Bodies Kept as Written:** The formatter treated the bodies of `LANGUAGE R`, `RLANG` and `GRAPH` routines as SQLScript and broke them: `<-` became `< -`, R comments were cut at `;`, R names were upper-cased, lines were joined, and `;` was added after GraphScript's `}`. These bodies now stay exactly as written, also when they share a line with `BEGIN` or `END`. The header, `BEGIN`, `END` and the statements after the routine are formatted as before. A format range that covers only part of such a body leaves it unchanged.
+- **One-Line R Routines:** In a routine written on one line, such as `LANGUAGE RLANG AS BEGIN r <- t; END;`, the `END;` now closes the R body. Before, the formatter left every later statement unformatted, and the following statements were highlighted as R.
+- **Code After R and GraphScript Routines Is Checked:** The syntax and style checks stopped at the first R or GraphScript routine of a file, so a misspelled `SELEC` after it went unreported. An apostrophe in an R comment (`# it's`) also hid security findings in later statements and caused false ones. Every rule now checks the code after such a routine. `DO ... LANGUAGE GRAPH BEGIN ... END` blocks are now parsed too.
+- **Continued `.hdbtextbundle` Values:** A value continued with a trailing `\` keeps its highlighting on the next line, which was colored as a property key. A value that ends in an escaped backslash (`\\`) ends on its own line.
+
 ## [0.19.0] - 2026-11-30
 
 ### Added
