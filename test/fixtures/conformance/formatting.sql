@@ -49,3 +49,15 @@ DO BEGIN
     SELECT a, /* first */ b FROM t;
   lt2 /* note */ = SELECT a FROM :lt;
 END;
+
+-- @case R routine body is kept as written
+-- @todo grammar the grammar has no R scope for LANGUAGE RLANG bodies and reads their words as SQL
+CREATE PROCEDURE "SCORE" (IN input1 "T_IN", OUT result "T_OUT")
+LANGUAGE RLANG AS
+BEGIN
+  # fit a model; keep rows where x > 0
+  m <- lm(y ~ x, data = input1[input1$x > 0, ])
+
+  result <- data.frame(id = input1$id, p = predict(m, input1))
+END;
+select id from t;

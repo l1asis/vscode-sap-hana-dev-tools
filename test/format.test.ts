@@ -4,6 +4,7 @@ import { format } from '../src/formatter/formatter';
 import { tokenize } from '../src/formatter/tokenizer';
 import { EditorOptions, PartialFormatterOptions } from '../src/formatter/options';
 import { isKeyValueArtifact } from '../src/formatter/detect';
+import { formatDocument, rangeKeepsForeignBodies } from '../src/formatter/dispatch';
 
 const ED: EditorOptions = { tabSize: 4, insertSpaces: true, eol: '\n' };
 const f = (sql: string, opts: PartialFormatterOptions = {}): string => format(sql, opts, ED);
@@ -620,4 +621,93 @@ test('declarations between AS and BEGIN: one per line, indented under AS', () =>
   // Negative: AS BEGIN and AS USING keep their layout.
   assert.ok(f('create procedure p as begin select 1 from dummy; end;').includes('AS\nBEGIN\n'));
   assert.ok(f('create procedure p as using lib1 as l; begin select 1 from dummy; end;').includes('AS\nUSING lib1 AS l;\n'));
+});
+
+const R_BODY = [
+  '  # fit a model; keep rows where x > 0',
+  "  # it's fine: quotes in comments do not open strings",
+  '  m <- lm(y ~ x, data = input1[input1$x > 0, ])',
+  '',
+  '',
+  '  result <- data.frame(id = input1$id, p = predict(m, input1))   ',
+];
+
+test('LANGUAGE RLANG: the body between BEGIN and END is copied verbatim', () => {
+  const src = [
+    'create procedure "SCORE" (in input1 "T_IN", out result "T_OUT")',
+    'language RLANG as',
+    'begin',
+    ...R_BODY,
+    'end;',
+    'select a,b from t;',
+  ].join('\n');
+  const out = f(src);
+  assert.strictEqual(
+    out,
+    [
+      'CREATE PROCEDURE "SCORE" (',
+      '    IN input1 "T_IN",',
+      '    OUT result "T_OUT"',
+      ')',
+      'LANGUAGE RLANG',
+      'AS',
+      'BEGIN',
+      ...R_BODY,
+      'END;',
+      '',
+      'SELECT',
+      '    a,',
+      '    b',
+      'FROM t;',
+      '',
+    ].join('\n')
+  );
+  assert.strictEqual(f(out), out);
+});
+
+test('LANGUAGE R: headerless HDI root, CRLF, tabs and every option profile keep the body', () => {
+  const body = ['\tx <- c(start,', '\t  end)', "\ts <- 'END'", '\t`END` <- r"(', 'END', ')"', '\ty <- 1 +', '\tend'];
+  const src = ['PROCEDURE "P" (IN t "T") LANGUAGE R SQL SECURITY INVOKER AS', 'BEGIN', ...body, 'END'].join('\r\n');
+  for (const opts of [{}, { trailingSemicolon: 'add' }, { maxLineLength: 20 }, { keywordCase: 'lower' }] as const) {
+    const out = format(src, opts, { ...ED, eol: '\r\n' });
+    assert.ok(/\r\n(BEGIN|begin)\r\n/.test(out) && out.includes(['', ...body, ''].join('\r\n')), JSON.stringify(out));
+    assert.ok(/\r\n(END|end)\r\n$/.test(out), JSON.stringify(out)); // no ';' after the HDI root
+    assert.strictEqual(format(out, opts, { ...ED, eol: '\r\n' }), out);
+  }
+});
+
+test('LANGUAGE R: an END after the body ends the routine, also without a semicolon', () => {
+  const out = f('create procedure p language R as\nbegin\n  x <- 1\nend\nselect a from t;');
+  assert.strictEqual(out, 'CREATE PROCEDURE p\nLANGUAGE R\nAS\nBEGIN\n  x <- 1\nEND\nSELECT a\nFROM t;\n');
+  // beginOnNewLine: false keeps BEGIN after AS
+  assert.ok(f('create procedure p language R as\nbegin\n  x <- 1\nend;', { beginOnNewLine: false }).includes('AS BEGIN\n  x <- 1\nEND;'));
+  // empty body
+  assert.strictEqual(f('create procedure p language R as begin\nend;'), 'CREATE PROCEDURE p\nLANGUAGE R\nAS\nBEGIN\nEND;\n');
+});
+
+test('LANGUAGE R: without a closing END the body runs to the end of the text', () => {
+  const out = f('create procedure p language R as begin\n  x <- 1\n  y <- x +\n  end\n\n');
+  assert.strictEqual(out, 'CREATE PROCEDURE p\nLANGUAGE R\nAS\nBEGIN\n  x <- 1\n  y <- x +\n  end\n');
+});
+
+test('LANGUAGE SQLSCRIPT bodies are still formatted', () => {
+  const out = f('create procedure p language sqlscript as\nbegin\n  x   =  1;\nend;');
+  assert.strictEqual(out, 'CREATE PROCEDURE p\nLANGUAGE SQLSCRIPT\nAS\nBEGIN\n    x = 1;\nEND;\n');
+  // R as a name elsewhere does not start an R body
+  assert.ok(f('create procedure p as begin select r from t where language = 1; end;').includes('    SELECT r\n'));
+});
+
+test('LANGUAGE R in .hdbprocedure goes through formatDocument unchanged', () => {
+  const src = 'PROCEDURE "P" (IN t "T")\nLANGUAGE RLANG\nAS\nBEGIN\n  a <- t$x   # one; two\nEND\n';
+  assert.strictEqual(formatDocument('hdbprocedure', src, {}, ED), src);
+});
+
+test('range formatting: a range inside an R body is left alone', () => {
+  const doc = 'select 1 from dummy;\ncreate procedure p language R as\nbegin\n  x <- 1\nend;\n';
+  const at = (s: string): number => doc.indexOf(s);
+  assert.strictEqual(rangeKeepsForeignBodies(doc, at('  x <- 1'), at('end;')), false);
+  assert.strictEqual(rangeKeepsForeignBodies(doc, at('begin'), doc.length), false); // no LANGUAGE clause
+  assert.strictEqual(rangeKeepsForeignBodies(doc, at('create'), doc.length), true);
+  assert.strictEqual(rangeKeepsForeignBodies(doc, 0, at('create')), true);
+  assert.strictEqual(rangeKeepsForeignBodies('select 1 from dummy;', 0, 20), true);
 });
