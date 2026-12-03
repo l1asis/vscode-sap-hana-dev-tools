@@ -72,3 +72,17 @@ BEGIN
   };
 END;
 select id from t;
+
+-- @case R routine body with an auto-printed end line
+CREATE PROCEDURE "TOP_N" (IN input1 "T_IN", OUT top "T_OUT")
+LANGUAGE RLANG AS
+BEGIN
+  n <- nrow(input1)
+  end
+  top <- head(input1, n)
+END;
+select id from t;
+
+-- @case GraphScript body on the line of BEGIN and END
+DO LANGUAGE GRAPH BEGIN INTEGER i = 0; END;
+select id from t;
