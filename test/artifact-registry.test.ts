@@ -356,6 +356,29 @@ test('grammar: .hdbtextbundle keys, values, directives, text types, escapes and 
   assert.ok(!has(v, 'url', 'string.unquoted.value.hdbtextbundle'));
 });
 
+test('grammar: .hdbtextbundle value continuation follows the parity of the trailing backslashes', () => {
+  const scopes = (t: ReturnType<typeof tokenize>, text: string): string[] => t.find((x) => x.text.trim() === text)?.scopes ?? [];
+  const VALUE = 'string.unquoted.value.hdbtextbundle';
+  const KEY = 'support.type.property-name.hdbtextbundle';
+  // one `\`: the next line continues the value, the line after it starts a key again
+  const one = tokenize('source.hdbtextbundle', 'a=x \\\n  more\nb=y\n');
+  assert.ok(scopes(one, 'more').includes(VALUE) && !scopes(one, 'more').includes(KEY), JSON.stringify(one));
+  assert.ok(scopes(one, 'b').includes(KEY));
+  // two continued lines in a row, and CRLF line ends
+  const two = tokenize('source.hdbtextbundle', 'a=x \\\r\n  more \\\r\n  last\r\nb=y\r\n');
+  assert.ok(scopes(two, 'last').includes(VALUE) && scopes(two, 'b').includes(KEY), JSON.stringify(two));
+  // `\\` is an escaped backslash: the value ends, and the escape keeps the value and escape scopes
+  const even = tokenize('source.hdbtextbundle', 'path=C:\\\\\nnext=1\n');
+  assert.ok(scopes(even, 'next').includes(KEY), JSON.stringify(even));
+  assert.ok(even.some((x) => x.text === '\\\\' && x.scopes.includes(VALUE) && x.scopes.includes('constant.character.escape.hdbtextbundle')));
+  // three: an escaped backslash, then a continuation
+  const odd = tokenize('source.hdbtextbundle', 'path=C:\\\\\\\n  dir\nnext=1\n');
+  assert.ok(scopes(odd, 'dir').includes(VALUE) && scopes(odd, 'next').includes(KEY), JSON.stringify(odd));
+  // an empty value and a value without a line break at the end of the text
+  const ends = tokenize('source.hdbtextbundle', 'empty=\nlast=1');
+  assert.ok(scopes(ends, 'last').includes(KEY) && scopes(ends, '1').includes(VALUE), JSON.stringify(ends));
+});
+
 test('grammar: .proceduretemplate placeholders inside SQL, but not in comments, strings or comparisons', () => {
   const t = tokenize(
     'source.proceduretemplate',
