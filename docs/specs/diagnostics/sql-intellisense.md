@@ -144,6 +144,33 @@ Applies to `xsjs` / `xsjslib` completions, hover, and signature help driven by `
 
 A binding hovered on its own declaration counts that declaration; a name on the right side of an assignment (`x = x + 1`) sees only the bindings whose statement ends before it. Completion and signature help use the cataloged types of the same bindings.
 
+### 2.8 Routine Language on Hover `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+
+A word with the `routine-language` role of `sql-keywords.json` that directly follows `LANGUAGE` (any case, whitespace and comments between) is the language of a routine header. Hovering it shows a language card, before the library, function and keyword lookups. `RLANG` and `AFLLANG` have no keyword of their own, so this is their only card; `SQLSCRIPT` and `GRAPH` get it instead of their constant and keyword cards. `SQL` has no documented routine language meaning and keeps its keyword card.
+
+````text
+```sql
+LANGUAGE <WORD>
+```
+
+SAP HANA routine language (<platform badges>).
+
+<description>
+
+<platform note of §11.5, when the target platforms miss the language>
+````
+
+| Word | Platforms | Description |
+| :--- | :--- | :--- |
+| `SQLSCRIPT` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQLScript body; the default when `LANGUAGE` is left out. |
+| `R`, `RLANG` | `[XSC]` `[XSA]` `[HDI]` | R body, run by the R integration in an external R environment. The SQL Reference writes `R`; the R integration examples write `RLANG`. SAP HANA Cloud has no R integration (`HANA-MIG-030`). |
+| `GRAPH` | `[XSA]` `[HDI]` `[CLOUD]` | GraphScript body (§6.5). |
+| `AFLLANG` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Procedure that wraps a function of an Application Function Library (PAL, APL), such as one made by `SYS.AFLLANG_WRAPPER_PROCEDURE_CREATE`. |
+
+`LANGUAGE` with any other value (a full-text index `LANGUAGE COLUMN`, a string such as `LANGUAGE 'en'`) gets no language card.
+
+Sources: SAP HANA SQL Reference Guide for SAP HANA Platform, "CREATE PROCEDURE Statement (Procedural)" § Syntax Elements (`<lang>`); SAP HANA R Integration Guide; SAP HANA Cloud Migration Guide, "R INTEGRATION"; SAP HANA Automated Predictive Library Developer Guide, "Overall Workflow".
+
 ---
 
 ## 6. Built-in SQL Function Documentation `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
