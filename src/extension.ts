@@ -16,6 +16,7 @@ import { registerXsjsContentMapper } from './xsjs/ts7-mapper-host';
 import { registerXsjsModeTracker } from './xsjs/mode';
 import { registerXsjsImportFeatures } from './xsjs/import-providers';
 import { registerSqlIntelliSense } from './sql/providers';
+import { registerRBodySemanticTokens } from './sql/semantic-tokens';
 import { format } from './formatter/formatter';
 import {
   DEFAULTS,
@@ -253,6 +254,7 @@ export function activate(context: vscode.ExtensionContext): void {
     registerXsjsTypeScriptPlugin(),
     registerXsjsContentMapper(context),
     ...registerSqlIntelliSense(),
+    registerRBodySemanticTokens(),
     ...registerAnalyzerFeatures(
       (context.extension.packageJSON as { contributes?: { languages?: LanguageContribution[] } }).contributes?.languages ?? []
     ),
