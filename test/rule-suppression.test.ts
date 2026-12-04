@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { analyzeDocument } from '../src/analyzer/dispatch';
 import {
   applyRuleSettings,
+  DEFAULT_OFF_RULES,
   commentFamily,
   filterSuppressedDiagnostics,
   resolveRuleSettings,
@@ -43,6 +44,17 @@ test('rules setting: off drops a rule, a severity re-grades it, bad entries are 
   assert.deepEqual(out.map((d) => `${d.ruleId}:${d.severity}`), ['HANA-SEC-001:error', 'HANA-PERF-006:warning']);
   assert.equal(diags[1].severity, 'warning', 'the input is not mutated');
   assert.equal(applyRuleSettings(diags, {}).length, 3);
+});
+
+test('rules setting: a rule off by default reports only with a severity', () => {
+  assert.ok(DEFAULT_OFF_RULES.has('HANA-LINT-403'));
+  const text = 'iv = 1;';
+  const diags = [{ ...at(text, 'iv', 'HANA-LINT-403'), severity: 'hint' as const }];
+  assert.equal(applyRuleSettings(diags, undefined).length, 0);
+  assert.equal(applyRuleSettings(diags, {}).length, 0);
+  assert.equal(applyRuleSettings(diags, { 'HANA-LINT-403': 'off' }).length, 0);
+  assert.deepEqual(applyRuleSettings(diags, { 'HANA-LINT-403': 'hint' }).map((d) => d.severity), ['hint']);
+  assert.deepEqual(applyRuleSettings(diags, { 'HANA-LINT-403': 'error' }).map((d) => d.severity), ['error']);
 });
 
 test('rules setting: applied by analyzeDocument after the category switches', () => {

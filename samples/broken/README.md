@@ -201,6 +201,13 @@ When you change a rule's behavior, update the row in the same PR. Rows are group
 | [`xml-tags.hdbflowgraph`](syntax/xml-tags.hdbflowgraph) | `HANA-SYN-012` | error | — |
 | [`xmla-block.xsxmla`](syntax/xmla-block.xsxmla) | `HANA-SYN-003` | error | — |
 
+### `types/`
+
+| File | Rule | Severity | QuickFixes |
+| :--- | :--- | :--- | :--- |
+| [`RATE_ORDERS.hdbprocedure`](types/RATE_ORDERS.hdbprocedure) | `HANA-LINT-401` | error | — |
+| [`RATE_ORDERS.hdbprocedure`](types/RATE_ORDERS.hdbprocedure) | `HANA-LINT-402` | error | — |
+
 ### `xsjs/`
 
 The table lists the rules with VS Code's TypeScript service off or unavailable (`hanasql.xsjs.languageService: off`). While TypeScript serves XSJS files (`docs/specs/diagnostics/xsjs-language-service.md` §6), `HANA-SYN-030`..`034` step back and TypeScript reports the syntax errors instead: `syntax-errors.xsjs` gets TS1434, TS1005, TS1109 and TS1128, and `unterminated-string.xsjs` gets TS1002 (`test/xsjs-handover.test.ts`). The other rules run in both modes.

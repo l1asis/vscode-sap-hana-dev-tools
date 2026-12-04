@@ -1156,6 +1156,35 @@ class Resolver {
   }
 }
 
+/** The parameter modes of a routine of the file: by position and by normalized name. */
+export interface SqlScriptRoutineSignature {
+  readonly byIndex: readonly string[];
+  readonly byName: ReadonlyMap<string, string>;
+}
+
+/** The signatures of the named routines of the file, by normalized routine name (the first routine of a name). */
+export function routineSignatures(table: SqlScriptSymbolTable): Map<string, SqlScriptRoutineSignature> {
+  const out = new Map<string, { byIndex: string[]; byName: Map<string, string>; routine: SqlScriptRoutine }>();
+  for (const s of table.symbols) {
+    if (s.kind !== 'parameter' || !s.routine.name || !s.detail.mode || s.detail.mode === 'RETURNS') continue;
+    let sig = out.get(s.routine.name);
+    if (!sig) out.set(s.routine.name, (sig = { byIndex: [], byName: new Map(), routine: s.routine }));
+    if (sig.routine !== s.routine) continue;
+    sig.byIndex.push(s.detail.mode);
+    sig.byName.set(s.name, s.detail.mode);
+  }
+  return out;
+}
+
+/** The mode of the callee's parameter that a `CALL` argument binds to, when the callee is a routine of the file. */
+export function calleeParameterMode(
+  sigs: ReadonlyMap<string, SqlScriptRoutineSignature>,
+  call: SqlScriptCallArgument
+): string | undefined {
+  const sig = sigs.get(call.callee);
+  return call.parameter !== null ? sig?.byName.get(call.parameter) : sig?.byIndex[call.index];
+}
+
 /**
  * Resolves the local symbols of every SQLScript routine in `text`: `CREATE PROCEDURE | FUNCTION | TRIGGER`,
  * headerless HDI routines, `.hdblibrary` member routines and `DO [(...)] BEGIN ... END` blocks (§8.1).

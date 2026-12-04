@@ -2707,7 +2707,7 @@
         "hanasql.analyze.syntax": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Enable offline lexical and structural syntax error diagnostics (`HANA-SYN-*`) across SQL, SQLScript, JSON, CDS, Classic KV, and XSJS artifacts."
+          "markdownDescription": "Enable offline lexical and structural syntax error diagnostics (`HANA-SYN-*`) across SQL, SQLScript, JSON, CDS, Classic KV, and XSJS artifacts, and the SQLScript checks of writes to constants and input parameters (`HANA-LINT-401` – `403`)."
         },
         "hanasql.targetPlatforms": {
           "type": "array",
@@ -2773,7 +2773,7 @@
               "Report the rule as a hint."
             ]
           },
-          "markdownDescription": "Turn single rules off or change their severity, by rule ID: `{ \"HANA-PERF-004\": \"off\", \"HANA-SEC-001\": \"error\" }`. A rule whose category switch (`hanasql.analyze.security`, ...) is off stays off. In files that take comments, `-- hanasql-analyze-disable-next-line <rule>` and `hanasql-analyze-disable-file <rule>` suppress a rule locally."
+          "markdownDescription": "Turn single rules off or change their severity, by rule ID: `{ \"HANA-PERF-004\": \"off\", \"HANA-SEC-001\": \"error\" }`. A rule whose category switch (`hanasql.analyze.security`, ...) is off stays off. In files that take comments, `-- hanasql-analyze-disable-next-line <rule>` and `hanasql-analyze-disable-file <rule>` suppress a rule locally. `HANA-LINT-403` (a write to an `IN` parameter) is off until this setting gives it a severity."
         },
         "hanasql.analyze.fileNameConvention": {
           "type": "boolean",

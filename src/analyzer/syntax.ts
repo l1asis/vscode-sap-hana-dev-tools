@@ -2220,7 +2220,9 @@ function checkSqlMissingCommas(
             topParen.lastItemEnd = tok.end;
             continue;
           }
-          if (COLUMN_CLAUSE_MODIFIERS.has(up) || tok.text === '=>') {
+          // `IN <param> TABLE (...) SEARCH KEY (...)`: a sorted table parameter (syntax-rules.md `HANA-SYN-023`)
+          const searchKey = topParen.kind === 'params' && up === 'SEARCH' && codeTokens[i + 1]?.text.toUpperCase() === 'KEY';
+          if (COLUMN_CLAUSE_MODIFIERS.has(up) || tok.text === '=>' || searchKey) {
             topParen.declPhase = 'inConstraint';
             topParen.lastItemEnd = tok.end;
             continue;

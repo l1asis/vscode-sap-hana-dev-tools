@@ -1,0 +1,22 @@
+-- HANA-LINT-401: writes to constants. HANA-LINT-402: a write to an input sorted table.
+-- HANA-LINT-403 (off by default) would also report the write to iv_day.
+PROCEDURE "app.sales::RATE_ORDERS" (
+  IN iv_day DATE,
+  IN it_orders TABLE (order_id INTEGER, amount DECIMAL(15, 2)) SEARCH KEY (order_id),
+  OUT et_rated TABLE (order_id INTEGER, gross DECIMAL(15, 2))
+)
+  LANGUAGE SQLSCRIPT
+  SQL SECURITY INVOKER
+  READS SQL DATA AS
+BEGIN
+  DECLARE lc_rate CONSTANT DECIMAL(5, 2) = 0.19;
+  DECLARE lc_codes CONSTANT TABLE (code NVARCHAR(3)) = SELECT 'A01' AS code FROM dummy;
+
+  iv_day = COALESCE(:iv_day, CURRENT_DATE);
+  lc_rate = 0.2;
+  SELECT MAX(tax_rate) INTO lc_rate FROM "app.sales::TAX_RATES" WHERE valid_from <= :iv_day;
+  :lc_codes.INSERT(('B02'));
+  :it_orders.DELETE(1);
+
+  et_rated = SELECT order_id, amount * (1 + :lc_rate) AS gross FROM :it_orders;
+END;
