@@ -523,6 +523,14 @@ CREATE SEQUENCE order_seq START WITH 1 NO;
 -- @expect
 CREATE SEQUENCE order_seq START WITH 1 NO CYCLE;
 
+-- @case missing semicolon before a top-level statement that a user group clause would read
+-- @fix HANA-SYN-025 Insert ';'
+CREATE USERGROUP x509_users
+DROP USERGROUP x509_users;
+-- @expect
+CREATE USERGROUP x509_users;
+DROP USERGROUP x509_users;
+
 -- @case missing ALGORITHM after the opening parenthesis of an anonymization clause
 -- @fix HANA-SYN-025 Insert 'ALGORITHM'
 CREATE VIEW visits_anon AS SELECT visit_id, region FROM clinic_visits

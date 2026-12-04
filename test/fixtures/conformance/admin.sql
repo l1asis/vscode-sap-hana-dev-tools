@@ -50,6 +50,12 @@ ALTER USERGROUP analysts DISABLE CLIENT CONNECT;
 ALTER USERGROUP analysts ENABLE USER ADMIN;
 ALTER USERGROUP auditors CLEAR PARAMETER 'minimal_password_length';
 
+-- @case usergroup clauses on lines of their own
+ALTER USERGROUP analysts
+  DROP CONNECT RESTRICTION ALL;
+ALTER USERGROUP analysts
+  ALTER CONNECT RESTRICTION kiosk_only APPLICATION DENY ('kiosk_app');
+
 -- @case explain plan for a plan cache entry and recompiled plan
 EXPLAIN PLAN SET STATEMENT_NAME = 'cached_scan' FOR SQL PLAN CACHE ENTRY 4711 VARIANT 2;
 EXPLAIN RECOMPILED PLAN FOR SELECT emp_id FROM employees;
