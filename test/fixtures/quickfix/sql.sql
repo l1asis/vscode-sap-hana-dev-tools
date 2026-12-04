@@ -608,3 +608,21 @@ CREATE VIEW visits_anon AS SELECT visit_id, region FROM clinic_visits
 -- @expect
 CREATE VIEW visits_anon AS SELECT visit_id, region FROM clinic_visits
   WITH ANONYMIZATION (ALGORITHM 'K-ANONYMITY' PARAMETERS '{"k": 2}');
+
+-- @case reserved word as a column name
+-- @fix HANA-SYN-045 Quote as "ORDER"
+CREATE COLUMN TABLE shipments (id INT, order INT);
+-- @expect
+CREATE COLUMN TABLE shipments (id INT, "ORDER" INT);
+
+-- @case reserved word as a variable name
+-- @fix HANA-SYN-045 Quote as "FROM"
+DO BEGIN
+  DECLARE from DATE = CURRENT_DATE;
+  SELECT :"FROM" FROM DUMMY;
+END;
+-- @expect
+DO BEGIN
+  DECLARE "FROM" DATE = CURRENT_DATE;
+  SELECT :"FROM" FROM DUMMY;
+END;
