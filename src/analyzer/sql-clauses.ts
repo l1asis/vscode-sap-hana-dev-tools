@@ -2066,6 +2066,7 @@ export function createClauseHooks(
       cursorTail();
       return;
     }
+    handlerHeader();
     if (!isNameTok(i)) throw BAIL;
     i++;
     if (isWord(i, 'CURSOR')) {
@@ -2079,23 +2080,95 @@ export function createClauseHooks(
     }
     if (isWord(i, 'CONDITION')) throw BAIL;
     eat('CONSTANT');
-    // Type: skipped leniently up to NOT NULL / initializer / end.
-    let sawType = false;
-    const typeFrom = i;
-    while (!atEnd() && !isWord(i, 'DEFAULT') && tx(i) !== '=' && tx(i) !== ':=' && !(isWord(i, 'NOT') && isWord(i + 1, 'NULL'))) {
-      missingSemicolon(); // `DECLARE v INT` + newline + `SELECT ...` or `CREATE TABLE ...`
-      if (tx(i) === '(' || tx(i) === '[') skipGroup();
-      else i++;
-      sawType = true;
-    }
-    skippedFrom(typeFrom);
-    if (!sawType && !atEnd()) throw BAIL;
+    declaredType();
     if (isWord(i, 'NOT')) i += 2;
     if (eat('DEFAULT') || eat('=') || eat(':=')) {
       const walrus = tx(i - 1) === ':=';
       const ctx = rhs();
       finish('variable initializer', walrus ? ctx : 'none');
     }
+  };
+
+  /**
+   * An exception handler header that lost a word reads as a variable declaration (`syntax-rules.md` `HANA-SYN-042`,
+   * *Declarations and exception handlers*): `DECLARE HANDLER FOR`, `DECLARE EXIT FOR`, and typos of `EXIT` / `CONTINUE`
+   * / `HANDLER`. The walker checks a complete `DECLARE EXIT | CONTINUE HANDLER` header.
+   */
+  const handlerHeader = (): void => {
+    const w = up(i);
+    if (w === 'HANDLER' && isWord(i + 1, 'FOR')) {
+      const insert = (kind: string, preferred: boolean): IssueFix => ({ title: `Insert '${kind}'`, from: [i, 'start'], to: [i, 'start'], text: `${kind} `, preferred });
+      throw new Stop({
+        ruleId: 'HANA-SYN-025',
+        tokIdx: i,
+        message: "Incomplete exception handler: missing 'EXIT' or 'CONTINUE' before 'HANDLER'.",
+        // An exit handler leaves the block, so no statement runs after the failure.
+        fixes: [insert('EXIT', true), insert('CONTINUE', false)],
+      });
+    }
+    if (w === 'EXIT' || w === 'CONTINUE') {
+      if (isWord(i + 1, 'FOR')) {
+        throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: i, message: `Incomplete exception handler: missing 'HANDLER' after '${tx(i)}'.`, insert: { afterTok: i, text: ' HANDLER' } });
+      }
+      if (isWord(i + 2, 'FOR')) slotTypo(i + 1, ['HANDLER'], `after '${tx(i)}'`);
+    } else if (isWord(i + 1, 'HANDLER') && isWord(i + 2, 'FOR')) {
+      slotTypo(i, ['EXIT', 'CONTINUE'], "before 'HANDLER'");
+    }
+  };
+
+  /**
+   * The type of a variable declaration: a built-in type with its arguments, `AUTO`, a user-defined type name (both with
+   * an optional `ARRAY`), or `TABLE` / `ROW` / `LIKE ...`, which is skipped leniently up to `NOT NULL`, the initializer
+   * or the end. A missing type is `HANA-SYN-025` on the word before it; a token after a type that ends neither the
+   * declaration nor starts its initializer is `HANA-SYN-042` (a keyword there ends validation).
+   */
+  const declaredType = (): void => {
+    const before = i - 1;
+    const initializerAt = (k: number): boolean => isWord(k, 'DEFAULT') || tx(k) === '=' || tx(k) === ':=' || (isWord(k, 'NOT') && isWord(k + 1, 'NULL'));
+    if (!atEnd()) missingSemicolon(); // `DECLARE v` + newline + `SELECT ...`
+    const t = tok(i);
+    const w = up(i);
+    const typeStart = !!t && (TYPES.has(w) || t.type === 'qident' || (t.type === 'word' && !RESERVED.has(w) && !initializerAt(i) && w !== 'NOT'));
+    if (!typeStart) {
+      throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: before, message: `Incomplete variable declaration: missing data type after '${tx(before)}'.` });
+    }
+    if (w === 'TABLE' || w === 'ROW' || w === 'LIKE') {
+      const typeFrom = i;
+      while (!atEnd() && !initializerAt(i)) {
+        missingSemicolon(); // `DECLARE t TABLE (a INT)` + newline + `SELECT ...` or `CREATE TABLE ...`
+        if (tx(i) === '(' || tx(i) === '[') skipGroup();
+        else i++;
+      }
+      skippedFrom(typeFrom);
+      return;
+    }
+    i++;
+    if (TYPES.has(w)) {
+      if (tx(i) === '(') skipGroup();
+    } else if (w !== 'AUTO') {
+      const udt = i - 1;
+      while (tx(i) === '.' && (tok(i + 1)?.type === 'word' || tok(i + 1)?.type === 'qident')) i += 2;
+      // `DECLARE i j INTEGER;`, `DECLARE a b, c INT;`: the 'type' is a name whose `,` is missing
+      if (i === udt + 1 && !isWord(before, 'CONSTANT') && (tx(i) === ',' || (TYPES.has(up(i)) && !isWord(i, 'ARRAY')))) {
+        throw new Stop({ ruleId: 'HANA-SYN-023', tokIdx: udt, message: `Expected ',' before '${tx(udt)}' in DECLARE name list.`, insertCommaAfter: before });
+      }
+    }
+    eat('ARRAY');
+    if (atEnd() || initializerAt(i)) return;
+    missingSemicolon(); // `DECLARE v INT` + newline + `CREATE TABLE ...`
+    const a = tok(i)!;
+    if (a.type === 'word' && (KEYWORDS.has(up(i)) || RESERVED.has(up(i)))) throw BAIL; // `SEARCH KEY (...)`
+    // `DECLARE v INT` + newline + `@AnalyzerSuppress(...)` + newline + the next statement: the `;` is missing
+    if (a.text === '@') {
+      while (tx(i) === '@' && tok(i + 1)?.type === 'word' && tx(i + 2) === '(') {
+        i += 2;
+        skipGroup();
+      }
+      missingSemicolon();
+      throw BAIL;
+    }
+    const name = isWord(before, 'CONSTANT') ? tx(before - 1) : tx(before);
+    throw new Stop({ ruleId: 'HANA-SYN-042', tokIdx: i, message: `Unexpected '${a.text}' after the data type of '${name}'; expected 'NOT NULL', 'DEFAULT', '=' or ';'.` });
   };
 
   const cursorTail = (): void => {

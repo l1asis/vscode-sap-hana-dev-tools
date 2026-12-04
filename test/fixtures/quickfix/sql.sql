@@ -601,6 +601,54 @@ DO BEGIN
   CLOSE c_orders;
 END;
 
+-- @case exception handler without its kind
+-- @fix HANA-SYN-025 Insert 'EXIT'
+DO BEGIN
+  DECLARE HANDLER FOR SQLEXCEPTION RESIGNAL;
+  DELETE FROM audit_log;
+END;
+-- @expect
+DO BEGIN
+  DECLARE EXIT HANDLER FOR SQLEXCEPTION RESIGNAL;
+  DELETE FROM audit_log;
+END;
+
+-- @case exception handler without HANDLER
+-- @fix HANA-SYN-025 Insert 'HANDLER'
+DO BEGIN
+  DECLARE CONTINUE FOR SQL_ERROR_CODE 301 SELECT 1 FROM DUMMY;
+  DELETE FROM audit_log;
+END;
+-- @expect
+DO BEGIN
+  DECLARE CONTINUE HANDLER FOR SQL_ERROR_CODE 301 SELECT 1 FROM DUMMY;
+  DELETE FROM audit_log;
+END;
+
+-- @case exception handler without FOR
+-- @fix HANA-SYN-025 Insert 'FOR'
+DO BEGIN
+  DECLARE EXIT HANDLER SQLEXCEPTION RESIGNAL;
+  DELETE FROM audit_log;
+END;
+-- @expect
+DO BEGIN
+  DECLARE EXIT HANDLER FOR SQLEXCEPTION RESIGNAL;
+  DELETE FROM audit_log;
+END;
+
+-- @case missing comma in a DECLARE name list
+-- @fix HANA-SYN-023 Insert ','
+DO BEGIN
+  DECLARE lo hi INTEGER = 0;
+  SELECT :lo, :hi FROM DUMMY;
+END;
+-- @expect
+DO BEGIN
+  DECLARE lo, hi INTEGER = 0;
+  SELECT :lo, :hi FROM DUMMY;
+END;
+
 -- @case misspelled anonymization algorithm
 -- @fix HANA-SYN-042 Replace ''K-ANONIMITY'' with ''K-ANONYMITY''
 CREATE VIEW visits_anon AS SELECT visit_id, region FROM clinic_visits

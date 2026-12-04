@@ -12,10 +12,11 @@
  * Simple (non-compound) statements and compound-statement conditions are handed to
  * {@link StatementWalkerHooks} so clause-level parsers can validate their tokens.
  */
+import { RESERVED } from '../formatter/keywords';
 import { type Token } from '../formatter/tokenizer';
 import { parseRoutineHeader } from './sql-header';
 import { isTableVariableColumnList } from './sql-lexical';
-import { matchKeywordTypo } from './typo';
+import { matchKeywordTypo, suggestSlotKeyword } from './typo';
 import { type AnalyzerDiagnostic, type CodeFixSuggestion } from './types';
 import {
   CASE_BODY_STOPS,
@@ -495,6 +496,69 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
   /** The statement that ended before `k` is a compound statement closed by `END [<suffix>]`. */
   const endsCompound = (k: number): boolean => up(k - 1) === 'END' || (up(k - 2) === 'END' && END_SUFFIXES.has(up(k - 1)));
 
+  /**
+   * `DECLARE { EXIT | CONTINUE } HANDLER FOR <condition> {, <condition>} <statement>` at `i` (`syntax-rules.md`
+   * `HANA-SYN-042`, *Declarations and exception handlers*). A condition is `SQLEXCEPTION`, `SQLWARNING`,
+   * `SQL_ERROR_CODE <n>` or a condition name. Reports a missing `FOR`, condition, error code or action and a token
+   * that cannot be a condition; the action is walked as a statement of the block.
+   */
+  const handler = (i: number, stops: ReadonlySet<string>): number => {
+    const ends = (k: number): boolean => k >= n || text(k) === ';' || stops.has(up(k));
+    /** After a reported gap: the action is missing too, or it starts at `k`. */
+    const actionAt = (k: number): number => (ends(k) ? (text(k) === ';' ? k + 1 : k) : parseStatement(k, 'block', stops, true));
+    const skipRest = (k: number): number => {
+      const e = scanToEnd(k, stops, true);
+      return text(e) === ';' ? e + 1 : Math.max(e, k + 1);
+    };
+    const startsStatement = (k: number): boolean => T[k]?.type === 'word' && (SQL_STATEMENT_STARTERS.has(up(k)) || SQLSCRIPT_STATEMENT_STARTERS.has(up(k)));
+    const incomplete = (k: number, what: string): void => report(k, 'HANA-SYN-025', `Incomplete exception handler: missing ${what} after '${T[k].text}'.`);
+    let j = i + 3;
+    if (up(j) === 'FOR') {
+      j++;
+    } else {
+      const typo = T[j]?.type === 'word' ? suggestSlotKeyword(T[j].text, ['FOR']) : null;
+      if (typo) {
+        report(j, 'HANA-SYN-021', `Unknown keyword '${T[j].text}' after 'HANDLER'. Did you mean 'FOR'?`, [replaceFix(T[j], typo)]);
+        j++;
+      } else {
+        const at = baseOffset + T[i + 2].end;
+        report(i + 2, 'HANA-SYN-025', "Incomplete exception handler: missing 'FOR' after 'HANDLER'.", [
+          { title: "Insert 'FOR'", kind: 'quickfix', isPreferred: true, edits: [{ start: at, end: at, newText: ' FOR' }] },
+        ]);
+      }
+    }
+    for (;;) {
+      // `FOR RESIGNAL;`, `FOR BEGIN ... END;`, `FOR UPDATE t SET ...`: the action follows without a condition. A starter
+      // that is not reserved can name a condition when `,` or the action follows it (`FOR close RESIGNAL;`).
+      const actionHere =
+        ends(j) ||
+        (startsStatement(j) && (RESERVED.has(up(j)) || (text(j + 1) !== ',' && !startsStatement(j + 1) && !isImperativeTarget(T, j + 1))));
+      if (actionHere) {
+        incomplete(j - 1, 'condition');
+        return actionAt(j);
+      }
+      if (up(j) === 'SQL_ERROR_CODE') {
+        if (T[j + 1]?.type !== 'number') {
+          incomplete(j, 'error code');
+          return text(j + 1) === ',' ? skipRest(j + 1) : actionAt(j + 1);
+        }
+        j += 2;
+      } else if (T[j].type === 'qident' || (T[j].type === 'word' && !RESERVED.has(up(j)))) {
+        j++;
+      } else {
+        report(j, 'HANA-SYN-042', `Unexpected '${T[j].text}' in exception handler condition; expected 'SQLEXCEPTION', 'SQLWARNING', 'SQL_ERROR_CODE <n>' or a condition name.`);
+        return skipRest(j);
+      }
+      if (text(j) !== ',') break;
+      j++;
+    }
+    if (ends(j)) {
+      incomplete(j - 1, 'handler statement');
+      return text(j) === ';' ? j + 1 : j;
+    }
+    return parseStatement(j, 'block', stops, true);
+  };
+
   const parseCompoundOrSimple = (i: number, scope: StatementScope, stops: ReadonlySet<string>, handlerBody: boolean): number => {
     const w = up(i);
 
@@ -548,17 +612,7 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
           return consumeEnd(j, 'CASE');
         }
         case 'DECLARE':
-          if ((up(i + 1) === 'EXIT' || up(i + 1) === 'CONTINUE') && up(i + 2) === 'HANDLER') {
-            let j = i + 3;
-            if (up(j) === 'FOR') j++;
-            for (;;) {
-              if (up(j) === 'SQL_ERROR_CODE') j += 2;
-              else if (T[j]?.type === 'word' || T[j]?.type === 'qident') j++;
-              if (text(j) !== ',') break;
-              j++;
-            }
-            return parseStatement(j, 'block', stops, true);
-          }
+          if ((up(i + 1) === 'EXIT' || up(i + 1) === 'CONTINUE') && up(i + 2) === 'HANDLER') return handler(i, stops);
           break;
         default:
           break;
