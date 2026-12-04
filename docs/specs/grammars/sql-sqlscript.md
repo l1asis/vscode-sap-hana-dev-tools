@@ -1076,6 +1076,7 @@ algorithm_name     ::= "'K-ANONYMITY'" | "'L-DIVERSITY'" | "'DIFFERENTIAL_PRIVAC
 | Input | Rule | Span | Message |
 | :--- | :--- | :--- | :--- |
 | `ALTER VIEW v WITH (ALGORITHM 'K-ANONYMITY')` | `HANA-SYN-025` | `WITH` | `Incomplete anonymization clause: missing 'ANONYMIZATION' after 'WITH'.` (QuickFix `Insert 'ANONYMIZATION'`; a word after `WITH` is long tail) |
+| `WITH ANONYMISATION (ALGORITHM 'K-ANONYMITY')` (`CREATE VIEW`, `ALTER VIEW`) | `HANA-SYN-021` | `ANONYMISATION` | `Unknown keyword 'ANONYMISATION' after 'WITH'. Did you mean 'ANONYMIZATION'?` (a near-miss of `ASSOCIATIONS` too; no comma is reported inside the group) |
 | `WITH ANONYMIZATION (ALGORITM 'K-ANONYMITY')` | `HANA-SYN-021` | `ALGORITM` | `Unknown keyword 'ALGORITM' after '('. Did you mean 'ALGORITHM'?` |
 | `WITH ANONYMIZATION ('K-ANONYMITY')` | `HANA-SYN-025` | `(` | `Incomplete anonymization clause: missing 'ALGORITHM' after '('.` (QuickFix `Insert 'ALGORITHM'`, giving `(ALGORITHM 'K-ANONYMITY')`) |
 | `(ALGORITHM 'K-ANONIMITY')` | `HANA-SYN-042` | `'K-ANONIMITY'` | `Unknown anonymization algorithm 'K-ANONIMITY'; expected 'K-ANONYMITY', 'L-DIVERSITY', 'DIFFERENTIAL_PRIVACY'. Did you mean 'K-ANONYMITY'?` (QuickFix replaces the string; `-` and `_` are compared as one, so `'DIFFERENTIAL-PRIVACY'` gets the fix too) |
