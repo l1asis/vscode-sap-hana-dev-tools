@@ -894,6 +894,24 @@ test('hanasql: administration clause words stay identifiers outside their clause
   bareIn('source.hanasql', 'CREATE PROCEDURE split (IN source tt_rows, OUT result tt_rows) AS BEGIN result = SELECT * FROM :source; END;', ['source', 'result']);
 });
 
+test('hanasql: hint names are keywords only at the top level of a hint list', () => {
+  const HINT = 'support.constant.hint.hanasql';
+  const hintIn = (src: string, words: readonly string[]): void => {
+    const t = tokenize('source.hanasql', src);
+    for (const w of words) assert.ok(scopesOf(t, w).includes(HINT), `${w} in ${JSON.stringify(src)}: ${scopesOf(t, w).join(' ') || '(none)'}`);
+  };
+  hintIn("SELECT * FROM orders WITH HINT (NO_INLINE, USE_HEX_PLAN, JOIN_REMOVAL, RESULT_LAG('hana_sr', 30));", ['NO_INLINE', 'USE_HEX_PLAN', 'JOIN_REMOVAL', 'RESULT_LAG']);
+  hintIn('SELECT * FROM orders WITH HINT(\n  ROUTE_BY(orders),\n  NO_CS_JOIN\n);', ['ROUTE_BY', 'NO_CS_JOIN']);
+  hintIn('ALTER SYSTEM ADD STATEMENT HINT (IGNORE_PLAN_CACHE) FOR SELECT * FROM orders;', ['IGNORE_PLAN_CACHE']);
+  hintIn('DO BEGIN lt = MAP_REDUCE(:t, mapper(:t.id) GROUP BY id AS x, reducer(x.id, x)) WITH HINT (MAP_REDUCE_CONCURRENCY(4)); END;', ['MAP_REDUCE_CONCURRENCY']);
+  // the same names as tables, columns and hint arguments stay identifiers
+  bareIn('source.hanasql', 'SELECT hash_join, index_join FROM result_cache;', ['hash_join', 'index_join', 'result_cache']);
+  bareIn('source.hanasql', 'SELECT * FROM t WITH HINT (ROUTE_BY(result_cache));', ['result_cache']);
+  // REMOTE after a hint keeps its phrase scope
+  const t = tokenize('source.hanasql', 'SELECT * FROM t WITH HINT (USE_OLAP_PLAN REMOTE);');
+  assert.deepEqual(scopesOf(t, 'REMOTE'), [CLAUSE]);
+});
+
 test('hanasql: SEARCH and TERM of a text mining call may sit on their own lines', () => {
   const src = [
     'SELECT * FROM TM_GET_RELATED_TERMS (',
