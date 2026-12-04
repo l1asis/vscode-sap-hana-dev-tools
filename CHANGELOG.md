@@ -2,6 +2,15 @@
 
 All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
 
+## [0.21.4] - 2026-12-05
+
+### Fixed
+
+- **Words Reserved Only on SAP HANA Cloud:** SAP HANA Cloud reserves 20 words that SAP HANA Platform does not: `ARRAY`, `AT`, `AUTHORIZATION`, `BETWEEN`, `BY`, `COLLATE`, `EMPTY`, `FILTER`, `GROUPING`, `NO`, `NOT`, `OF`, `OVER`, `RECURSIVE`, `ROW`, `TABLE`, `TO`, `UNNEST`, `WINDOW` and `WITHIN`. When `hanasql.targetPlatforms` is `["cloud"]` alone, they now count as reserved:
+  - **Declared names (`HANA-SYN-045`):** `CREATE COLUMN TABLE t (no INT, row NVARCHAR(10))` or `DECLARE window INT` reports the unquoted name, with the QuickFix `Quote as "NO"`, `Quote as "ROW"` or `Quote as "WINDOW"`.
+  - **`NOT` and `OVER` (`HANA-SYN-025`):** `SELECT NOT FROM t` reports a missing operand after `NOT`, and `SELECT SUM(a) over FROM t` a missing window specification after `OVER`, since neither can be a column name or alias on SAP HANA Cloud.
+  - Any other platform set, including the default, `["hdi"]` and `["hdi", "cloud"]`, keeps the words both platforms reserve. Quoted names such as `"ROW"` stay valid everywhere.
+
 ## [0.21.3] - 2026-12-05
 
 ### Fixed
