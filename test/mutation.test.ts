@@ -96,14 +96,14 @@ function semicolonSites(text: string): Site[] {
   /** Open `BEGIN` (`B`) and `CASE` (`C`) levels. */
   const levels: Array<'B' | 'C'> = [];
   let depth = 0;
-  /** Top level: the first word of the current statement, and whether it is a routine header past its `AS`. */
-  let stmtFirst = '';
+  /** Top level: the first two words of the current statement, and whether it is a routine header past its `AS`. */
+  let stmtHead: string[] = [];
   let routine = false;
   let inHeader = false;
   code.forEach((t, k) => {
     const w = up(t);
     if (levels.length === 0 && depth === 0 && t.type === 'word') {
-      stmtFirst ||= w;
+      if (stmtHead.length < 2) stmtHead.push(w);
       if (w === 'PROCEDURE' || w === 'FUNCTION') routine = true;
       else if (w === 'AS' && routine) inHeader = true;
     }
@@ -120,11 +120,11 @@ function semicolonSites(text: string): Site[] {
     } else if (t.text === ';' && depth === 0 && levels.length === 0 && !inHeader) {
       const prev = code[k - 1];
       const next = code[k + 1];
-      const first = stmtFirst;
-      stmtFirst = '';
+      const head = stmtHead.join(' ');
+      stmtHead = [];
       routine = false;
       if (!prev || !next || prev.text === ';' || next.text === ';') return;
-      if (up(prev) === 'END' || (next.nlBefore > 0 && decidedTopStart(first, code, k + 1))) {
+      if (up(prev) === 'END' || (next.nlBefore > 0 && decidedTopStart(head, code, k + 1))) {
         sites.push({ operator: 'drop-top-semicolon', at: t.start, next: up(next) });
       }
     }
@@ -134,14 +134,16 @@ function semicolonSites(text: string): Site[] {
 }
 
 /**
- * The statement at `code[k]` starts with a word that `HANA-SYN-025` item 6b decides after a statement that starts with
- * `first` (§3.2): a query, DML, `CALL`, `DO`, `GRANT`, `REVOKE`, `COMMENT ON`, `EXPLAIN PLAN`, `IMPORT`, `EXPORT`,
- * `MERGE` or a DDL verb. A DDL verb or `MERGE` after an `ALTER` statement may be a clause of it and is not decided.
+ * The statement at `code[k]` starts with a word that `HANA-SYN-025` item 6b decides after a statement whose first two
+ * words are `head` (§3.2): a query, DML, `MERGE INTO`, `MERGE DELTA`, `CALL`, `DO`, `GRANT`, `REVOKE`, `COMMENT ON`,
+ * `EXPLAIN PLAN`, `IMPORT`, `EXPORT` or a DDL verb. After an `ALTER SYSTEM` statement, whose clauses start with DDL verbs,
+ * a DDL verb is decided only as `ALTER SYSTEM`.
  */
-function decidedTopStart(first: string, code: readonly Token[], k: number): boolean {
+function decidedTopStart(head: string, code: readonly Token[], k: number): boolean {
   const up = (j: number): string => (code[j]?.type === 'word' ? code[j].text.toUpperCase() : '');
   const w = up(k);
-  if (w === 'MERGE' || DDL_KEYWORDS.has(w)) return first !== 'ALTER';
+  if (w === 'MERGE') return up(k + 1) === 'INTO' || up(k + 1) === 'DELTA';
+  if (DDL_KEYWORDS.has(w)) return head !== 'ALTER SYSTEM' || (w === 'ALTER' && up(k + 1) === 'SYSTEM');
   if (w === 'COMMENT') return up(k + 1) === 'ON';
   if (w === 'EXPLAIN') return up(k + 1) === 'PLAN';
   return ['SELECT', 'WITH', 'INSERT', 'UPDATE', 'DELETE', 'UPSERT', 'CALL', 'DO', 'GRANT', 'REVOKE', 'IMPORT', 'EXPORT'].includes(w);
@@ -247,10 +249,19 @@ test('mutation sweep: site scan', () => {
     semicolonSites(s).map(({ operator, at }) => `${operator === 'drop-top-semicolon' ? 'top: ' : ''}${s.slice(s.lastIndexOf('\n', at - 1) + 1, at).trim()}`);
   // Statements of a block; not the final `END;`. A top-level statement before a statement on a later line
   assert.deepEqual(sites('SELECT 1 FROM dummy;\nDO BEGIN\n  x = 1;\n  y = 2;\nEND;'), ['top: SELECT 1 FROM dummy', 'x = 1', 'y = 2']);
-  // Top level: after a routine `END` on the same line too; not before a statement on the same line, not before a DDL
-  // verb after `ALTER`, not between a routine header's `AS` and `BEGIN`
+  // Top level: after a routine `END` on the same line too; not before a statement on the same line, not before an
+  // undecided verb (`SET`), not before a DDL verb after `ALTER SYSTEM` but `ALTER SYSTEM`, not between a routine
+  // header's `AS` and `BEGIN`
   assert.deepEqual(sites('DO BEGIN x = 1; END; SELECT 1 FROM dummy; SELECT 2 FROM dummy;'), ['DO BEGIN x = 1', 'top: DO BEGIN x = 1; END']);
-  assert.deepEqual(sites('ALTER TABLE t ADD (a INT);\nDROP TABLE u;\nCREATE TABLE v (a INT);\nSET SCHEMA s;\nCALL p();'), ['top: DROP TABLE u', 'top: SET SCHEMA s']);
+  assert.deepEqual(sites('ALTER TABLE t ADD (a INT);\nDROP TABLE u;\nCREATE TABLE v (a INT);\nSET SCHEMA s;\nCALL p();'), [
+    'top: ALTER TABLE t ADD (a INT)',
+    'top: DROP TABLE u',
+    'top: SET SCHEMA s',
+  ]);
+  assert.deepEqual(sites("ALTER SYSTEM RECLAIM VERSION SPACE;\nCREATE TABLE t (a INT);\nALTER SYSTEM CANCEL SESSION '1';\nALTER SYSTEM CLEAR SQL PLAN CACHE;"), [
+    'top: CREATE TABLE t (a INT)',
+    "top: ALTER SYSTEM CANCEL SESSION '1'",
+  ]);
   assert.deepEqual(sites('PROCEDURE p AS\n  x INT;\nBEGIN\n  x = 1;\nEND;\nCALL p();'), ['x = 1', 'top: END']);
   // The `END` of a generated validity column closes nothing
   assert.deepEqual(sites('DO BEGIN\n  CREATE TABLE t (a TIMESTAMP GENERATED ALWAYS AS ROW END);\n  x = 1;\nEND;'), [

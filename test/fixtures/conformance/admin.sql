@@ -111,3 +111,13 @@ CREATE TABLE ON SCHEMA sales
 LEVEL INFO;
 GRANT SELECT ON sales.orders TO report_user
 WITH GRANT OPTION;
+
+-- @case ALTER clauses that start with a DDL verb on a new line
+ALTER PSE web_trust
+DROP CERTIFICATE corp_root;
+ALTER REMOTE SOURCE erp_src
+DROP CREDENTIAL TYPE 'PASSWORD';
+ALTER TABLE assignments
+RENAME CONSTRAINT share_chk TO share_range;
+ALTER FUNCTION sales.f_rates DROP CACHE;
+ALTER SYSTEM RECLAIM VERSION SPACE;
