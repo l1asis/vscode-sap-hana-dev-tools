@@ -146,8 +146,11 @@ Each mutant applies one operator at one site of one source. Mutants are enumerat
 | Operator | Site | Expected |
 | :--- | :--- | :--- |
 | `drop-semicolon` | A `;` that ends a statement of a block's statement list, a compound statement or a library member (`syntax-rules.md` `HANA-SYN-025` item 2): inside `BEGIN ... END`, at parenthesis depth 0, not directly after another `;` or a word of catalog role `compound-boundary-prev` (`BEGIN`, `THEN`, `ELSE`, `DO`, ...), and not directly before another `;` | at least one `error` of category `syntax`; exactly one when the next word is `IF`, `WHILE`, `FOR` or `LOOP` (a compound statement follows, `syntax-rules.md` `HANA-SYN-020` *Cascade*) |
+| `drop-signal-code` | The number after `SQL_ERROR_CODE` in a `SIGNAL` / `RESIGNAL` statement (`syntax-rules.md` `HANA-SYN-042` *Signals*) | exactly one `error` of category `syntax` |
+| `drop-signal-set` | The `SET` of `[RE]SIGNAL ... SET MESSAGE_TEXT` | exactly one `error` of category `syntax` |
+| `drop-message-text` | The `MESSAGE_TEXT` of `[RE]SIGNAL ... SET MESSAGE_TEXT` | exactly one `error` of category `syntax` |
 
-A site lies inside `BEGIN ... END` when a `BEGIN` is open: `BEGIN` and `CASE` open a level, `END CASE` and a plain `END` close one, and `END IF | WHILE | FOR | LOOP` close nothing (their openers are not counted). Comments, strings and quoted identifiers never hold a site (the formatter tokenizer skips them).
+A site lies inside `BEGIN ... END` when a `BEGIN` is open: `BEGIN` and `CASE` open a level, `END CASE` and a plain `END` close one, and `END IF | WHILE | FOR | LOOP` close nothing (their openers are not counted). Comments, strings and quoted identifiers never hold a site (the formatter tokenizer skips them). A `SIGNAL` / `RESIGNAL` site belongs to the statement that the word starts, up to its `;`; the `SQL_ERROR_CODE` of a handler or condition declaration holds none. Removing a word also removes the white space before it.
 
 ### 3.3 Known gaps
 
