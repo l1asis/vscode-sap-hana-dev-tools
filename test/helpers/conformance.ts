@@ -311,7 +311,9 @@ let functionSet: ReadonlySet<string> | undefined;
 export function catalogKeywords(): ReadonlySet<string> {
   if (!keywordSet) {
     const cat = readJson<KeywordCatalog>('docs/specs/catalogs/sql-keywords.json');
-    const scoped = new Set(Object.entries(cat.roles).filter(([, r]) => r.scope).map(([id]) => id));
+    // `hint` is scoped only inside a hint list (sql-sqlscript.md §3.4): a word that is nothing but a hint is a name
+    // anywhere else (`FROM RESULT_CACHE`), so it is no catalog keyword for these checks
+    const scoped = new Set(Object.entries(cat.roles).filter(([id, r]) => r.scope && id !== 'hint').map(([id]) => id));
     keywordSet = new Set(cat.words.filter((w) => w.roles.some((r) => scoped.has(r))).map((w) => w.name.toUpperCase()));
   }
   return keywordSet;
