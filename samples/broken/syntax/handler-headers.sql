@@ -1,0 +1,11 @@
+-- HANA-SYN-025 / HANA-SYN-042: exception handler headers and variable declarations that lost a word
+DO BEGIN
+  DECLARE lv_count;
+  DECLARE HANDLER FOR SQLEXCEPTION RESIGNAL;
+  SELECT COUNT(*) INTO lv_count FROM DUMMY;
+END;
+
+DO BEGIN
+  DECLARE EXIT HANDLER FOR FROM RESIGNAL;
+  SELECT 1 FROM DUMMY;
+END;

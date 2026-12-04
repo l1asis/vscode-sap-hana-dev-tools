@@ -470,3 +470,20 @@ DO BEGIN
   SELECT COUNT(*) INTO v_rows FROM tmp_rows;
   DROP TABLE tmp_rows;
 END;
+
+-- @case declaration type forms and exception handler conditions
+DO BEGIN
+  DECLARE no_rows CONDITION FOR SQL_ERROR_CODE 10001;
+  DECLARE lt_orders sales.tt_orders;
+  DECLARE lt_keys TABLE (id INT, qty INT) SEARCH KEY (id);
+  DECLARE lt_copy TABLE LIKE :lt_keys;
+  DECLARE lv_ids INT ARRAY;
+  DECLARE lv_code CHAR(2) = 'EU';
+  DECLARE lv_total AUTO = 0.0;
+  DECLARE lv_pair ROW (id INT, descr NVARCHAR(20));
+  DECLARE lv_row ROW LIKE :lt_keys;
+  DECLARE lv_qty LIKE :lt_keys.qty;
+  DECLARE CONTINUE HANDLER FOR SQL_ERROR_CODE 301, no_rows, SQLWARNING
+    lv_total = -1;
+  SELECT :lv_code, :lv_total FROM DUMMY;
+END;

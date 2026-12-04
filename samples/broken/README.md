@@ -162,6 +162,8 @@ When you change a rule's behavior, update the row in the same PR. Rows are group
 | [`exec-clauses.hdbprocedure`](syntax/exec-clauses.hdbprocedure) | `HANA-SYN-021` | error | `Replace 'SELCT' with 'SELECT'` |
 | [`exec-clauses.hdbprocedure`](syntax/exec-clauses.hdbprocedure) | `HANA-SYN-042` | error | `Insert 'IMMEDIATE'` |
 | [`exec-clauses.hdbprocedure`](syntax/exec-clauses.hdbprocedure) | `HANA-SYN-043` | error | — |
+| [`handler-headers.sql`](syntax/handler-headers.sql) | `HANA-SYN-025` | error | `Insert 'CONTINUE'`<br>`Insert 'EXIT'` |
+| [`handler-headers.sql`](syntax/handler-headers.sql) | `HANA-SYN-042` | error | — |
 | [`incomplete-clauses.sql`](syntax/incomplete-clauses.sql) | `HANA-SYN-025` | error | — |
 | [`invalid-characters.sql`](syntax/invalid-characters.sql) | `HANA-SYN-005` | error | `Replace '//' with '--'` |
 | [`json-config.hdblogicalschema`](syntax/json-config.hdblogicalschema) | `HANA-SYN-010` | error | — |
