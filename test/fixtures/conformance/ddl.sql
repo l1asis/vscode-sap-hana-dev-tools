@@ -114,6 +114,10 @@ DROP INDEX emp_name_idx;
 CREATE SEQUENCE ticket_seq START WITH 100 INCREMENT BY 1 NO CYCLE;
 SELECT ticket_seq.NEXTVAL FROM DUMMY;
 
+-- @case sequence with comma-separated options and a reset query
+CREATE SEQUENCE invoice_seq START WITH 1, INCREMENT BY 1, MAXVALUE 999999, NO CYCLE
+RESET BY SELECT IFNULL(MAX(invoice_no), 0) + 1 FROM invoices;
+
 -- @case schema and synonym
 CREATE SCHEMA sales_area;
 CREATE SYNONYM emp_syn FOR employees;

@@ -168,6 +168,7 @@ When you change a rule's behavior, update the row in the same PR. Rows are group
 | [`json-errors.hdiconfig`](syntax/json-errors.hdiconfig) | `HANA-SYN-010` | error | — |
 | [`json-errors.hdiconfig`](syntax/json-errors.hdiconfig) | `HANA-SYN-011` | error | `Remove trailing comma` |
 | [`keyword-typos.sql`](syntax/keyword-typos.sql) | `HANA-SYN-021` | error | `Replace 'WHRE' with 'WHERE'` |
+| [`missing-keyword.hdbsequence`](syntax/missing-keyword.hdbsequence) | `HANA-SYN-025` | error | `Insert 'BY'` |
 | [`missing-whitespace.sql`](syntax/missing-whitespace.sql) | `HANA-SYN-006` | warning | `Insert space` |
 | [`routine-header.sql`](syntax/routine-header.sql) | `HANA-LINT-002` | information | — |
 | [`routine-header.sql`](syntax/routine-header.sql) | `HANA-SEC-004` | information | `Add SQL SECURITY DEFINER`<br>`Add SQL SECURITY INVOKER` |
