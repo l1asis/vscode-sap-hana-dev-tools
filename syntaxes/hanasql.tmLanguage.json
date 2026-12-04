@@ -249,6 +249,10 @@
         },
         {
           "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))SEARCH\\s+KEY\\b"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
           "match": "(?i)(?:\\b|(?<=\\\\[nrt]))AUDIT\\s+(?:READ|NONE)\\b"
         },
         {
