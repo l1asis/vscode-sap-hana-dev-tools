@@ -242,6 +242,11 @@ export function createClauseHooks(
   /** First token of the current statement, and whether it is a statement of a `BEGIN ... END` block. */
   let stmtStart = 0;
   let blockScope = false;
+  /**
+   * The current statement is a query, DML or SQLScript statement, which no DDL verb continues: a DDL verb on a new line
+   * starts the next statement. In a DDL statement it does not (`ALTER TABLE t` + newline + `DROP (a)`).
+   */
+  let ddlEndsStatement = false;
   /** A comparison or predicate was read since the last `AND` / `OR` of the current condition. */
   let cmpSeen = false;
   /** Upper-case name of the innermost function call whose arguments are being read. */
@@ -357,10 +362,10 @@ export function createClauseHooks(
   /**
    * A new statement starts on a new line at `k` inside a block (`x := 1` + newline + `y := 2`): the previous statement
    * misses its `;`. The token before `k` must not continue an expression (`=`, `,`, `AND`, an operator, ...).
-   * With `ddl`, a DDL verb (catalog role `ddl-statement`: `CREATE`, `ALTER`, `DROP`, ...) starts one too: only where
-   * no clause of the current statement can begin with it (the type of a `DECLARE`).
+   * A DDL verb (catalog role `ddl-statement`: `CREATE`, `ALTER`, `DROP`, ...) starts one too when no clause of the
+   * current statement can begin with it ({@link ddlEndsStatement}).
    */
-  const statementStartsAt = (k: number, ddl = false): boolean => {
+  const statementStartsAt = (k: number): boolean => {
     const t = tok(k);
     const p = T[k - 1];
     if (!blockScope || !t || !p || k <= stmtStart || t.nlBefore === 0) return false;
@@ -372,7 +377,7 @@ export function createClauseHooks(
     if (t.type !== 'word') return false;
     const w = up(k);
     const pw = p.type === 'word' ? p.text.toUpperCase() : '';
-    if (UNAMBIGUOUS_STMT_START_WORDS.has(w) || (ddl && DDL_KEYWORDS.has(w))) return true;
+    if (UNAMBIGUOUS_STMT_START_WORDS.has(w) || (ddlEndsStatement && DDL_KEYWORDS.has(w))) return true;
     if (w === 'INSERT') return !['AFTER', 'BEFORE', 'INSTEAD'].includes(pw);
     if (w === 'UPDATE') return !['FOR', 'ON', 'AFTER', 'BEFORE'].includes(pw);
     if (w === 'DELETE') return !['ON', 'AFTER', 'BEFORE'].includes(pw);
@@ -433,8 +438,8 @@ export function createClauseHooks(
   };
 
   /** `HANA-SYN-025` with `Insert ';'` when a new statement starts at `i` (see {@link statementStartsAt}). */
-  const missingSemicolon = (ddl = false): void => {
-    if (statementStartsAt(i, ddl)) {
+  const missingSemicolon = (): void => {
+    if (statementStartsAt(i)) {
       throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: i, message: `Missing ';' at end of preceding statement before '${tx(i)}'.`, insert: { afterTok: i - 1, text: ';' } });
     }
   };
@@ -1618,6 +1623,7 @@ export function createClauseHooks(
 
   const statement = (scope: StatementScope): void => {
     const w = up(i);
+    ddlEndsStatement = false;
     switch (w) {
       case 'WITH':
         // `WITH SQL STATISTICS INTO <row_var> DO <statement>` (collect_statistics_clause)
@@ -1629,20 +1635,24 @@ export function createClauseHooks(
           statement(scope);
           return;
         }
+        ddlEndsStatement = true;
         query(false);
         finish('query');
         return;
       case 'SELECT':
+        ddlEndsStatement = true;
         query(false);
         finish('query');
         return;
       case 'EXEC':
       case 'EXECUTE':
+        ddlEndsStatement = true;
         execStmt();
         return;
       case 'INSERT':
       case 'UPSERT':
       case 'REPLACE': {
+        ddlEndsStatement = true;
         i++;
         if (w === 'INSERT' && !isWord(i, 'INTO')) {
           slotTypo(i, ['INTO'], `after '${w}'`);
@@ -1679,6 +1689,7 @@ export function createClauseHooks(
         throw BAIL;
       }
       case 'UPDATE': {
+        ddlEndsStatement = true;
         i++;
         targetName();
         const aliasAt = i;
@@ -1711,6 +1722,7 @@ export function createClauseHooks(
         return;
       }
       case 'DELETE': {
+        ddlEndsStatement = true;
         i++;
         eat('FROM');
         targetName();
@@ -1721,11 +1733,13 @@ export function createClauseHooks(
         return;
       }
       case 'RETURN':
+        ddlEndsStatement = true;
         i++;
         if (atEnd()) return;
         finish('RETURN value', rhs());
         return;
       case 'CALL':
+        ddlEndsStatement = true;
         i++;
         targetName();
         if (tx(i) === '(') callArgs();
@@ -1735,6 +1749,7 @@ export function createClauseHooks(
 
       case 'SIGNAL':
       case 'RESIGNAL':
+        ddlEndsStatement = true;
         i++;
         missingSemicolon(); // `RESIGNAL` + newline + `CALL p();`: not a condition name
         if (isWord(i, 'SQL_ERROR_CODE')) {
@@ -1757,6 +1772,7 @@ export function createClauseHooks(
         finish(`${w} statement`);
         return;
       case 'DECLARE':
+        ddlEndsStatement = true;
         declare();
         return;
       case 'VIEW':
@@ -1861,6 +1877,7 @@ export function createClauseHooks(
         else break;
       }
       if (tx(i) !== '=' && tx(i) !== ':=') throw BAIL; // method calls, library calls, multi-target
+      ddlEndsStatement = true;
       const walrus = tx(i) === ':=';
       i++;
       const ctx = rhs();
@@ -2020,7 +2037,7 @@ export function createClauseHooks(
     let sawType = false;
     const typeFrom = i;
     while (!atEnd() && !isWord(i, 'DEFAULT') && tx(i) !== '=' && tx(i) !== ':=' && !(isWord(i, 'NOT') && isWord(i + 1, 'NULL'))) {
-      missingSemicolon(true); // `DECLARE v INT` + newline + `SELECT ...` or `CREATE TABLE ...`
+      missingSemicolon(); // `DECLARE v INT` + newline + `SELECT ...` or `CREATE TABLE ...`
       if (tx(i) === '(' || tx(i) === '[') skipGroup();
       else i++;
       sawType = true;

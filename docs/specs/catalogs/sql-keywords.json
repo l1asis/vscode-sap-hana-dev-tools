@@ -241,7 +241,7 @@
         "analyzer"
       ],
       "description": "DDL statement verb.",
-      "context": "Statement start in a routine body (read-only checks; HANA-SYN-025 missing `;` after a DECLARE)."
+      "context": "Statement start in a routine body (read-only checks; HANA-SYN-025 missing `;` after a query, DML or SQLScript statement)."
     },
     "procedure-dml-statement": {
       "group": "context",
@@ -1144,7 +1144,7 @@
     {"name": "ALL", "roles": ["dml", "reserved", "alter-system-word", "query-start-prev", "select-prefix-op", "expr-prefix-word", "call-prefix-word", "paren-expression-prev", "fmt-non-value"]},
     {"name": "ALLOW", "roles": ["clause-word"], "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"CREATE USER Statement (Access Control)\" … \"CREATE VIRTUAL TABLE Statement (Data Definition)\" § CREATE USERGROUP Statement, <application_restriction>"},
     {"name": "ALPHANUM", "roles": ["type", "type-with-args"], "platforms": ["XSC", "XSA", "HDI"]},
-    {"name": "ALTER", "roles": ["ddl", "reserved", "alter-system-word", "sql-statement-starter", "general-sql-root", "block-end-stop-prev", "ddl-statement", "procedure-ddl-statement", "subselect-context", "routine-header-opener", "routine-management-action", "usergroup-clause", "fmt-statement-verb"]},
+    {"name": "ALTER", "roles": ["ddl", "reserved", "alter-system-word", "sql-statement-starter", "general-sql-root", "block-end-stop-prev", "ddl-statement", "procedure-ddl-statement", "routine-header-opener", "routine-management-action", "usergroup-clause", "fmt-statement-verb"]},
     {"name": "ALWAYS", "roles": ["ddl", "column-clause-modifier"]},
     {"name": "ANALYSIS", "roles": ["clause-word"], "source": "SAP HANA SQL Reference Guide for SAP HANA Platform, \"SAP HANA SQL Reference Guide for SAP HANA Platform\" … \"Expressions\" § TEXT, <fulltext_elem>"},
     {"name": "ANALYTIC", "roles": ["statement-noun"]},
@@ -1232,7 +1232,7 @@
     {"name": "CONTINUE", "roles": ["control-flow", "sqlscript-statement-starter", "statement-exit-word", "top-level-imperative", "terminator-statement", "body-statement-word"]},
     {"name": "CONVERT", "roles": ["special-call"]},
     {"name": "CPBTREE", "roles": ["clause-word", "ddl-modifier"], "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"Non-Heterogeneous Create Partition Clauses\" § <unique_specification>, <rs_tree_type_index>"},
-    {"name": "CREATE", "roles": ["ddl", "alter-system-word", "sql-statement-starter", "general-sql-root", "block-end-stop-prev", "ddl-statement", "procedure-ddl-statement", "subselect-context", "routine-header-opener", "fmt-statement-verb"]},
+    {"name": "CREATE", "roles": ["ddl", "alter-system-word", "sql-statement-starter", "general-sql-root", "block-end-stop-prev", "ddl-statement", "procedure-ddl-statement", "routine-header-opener", "fmt-statement-verb"]},
     {"name": "CREDENTIAL", "roles": ["statement-noun", "ddl-noun"]},
     {"name": "CROSS", "roles": ["dml", "reserved", "block-end-stop-prev", "join-starter", "non-alias", "expr-clause-terminator", "fmt-join-starter", "fmt-join-phrase"]},
     {"name": "CS_AGGR", "roles": ["hint"], "description": "Prefers aggregating in the column engine.", "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)", "source": "SAP HANA SQL Reference Guide for SAP HANA Platform, \"HINT Details\" § Hints for Query Rewriting and Logical Transformations; SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"HINT Details\" § Hints for Query Rewriting and Logical Transformations"},

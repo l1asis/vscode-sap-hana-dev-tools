@@ -77,7 +77,7 @@ export const TABLE_VARIABLE_METHODS: ReadonlySet<string> = new Set<string>([
   'DELETE', 'INSERT', 'UPDATE',
 ]);
 
-/** DDL statement verb. Context: Statement start in a routine body (read-only checks; HANA-SYN-025 missing `;` after a DECLARE). Catalog role `ddl-statement`. */
+/** DDL statement verb. Context: Statement start in a routine body (read-only checks; HANA-SYN-025 missing `;` after a query, DML or SQLScript statement). Catalog role `ddl-statement`. */
 export const DDL_KEYWORDS: ReadonlySet<string> = new Set<string>([
   'ALTER', 'CREATE', 'DROP', 'RENAME', 'TRUNCATE',
 ]);
@@ -99,7 +99,7 @@ export const SET_OPERATORS: ReadonlySet<string> = new Set<string>([
 
 /** Statement word after which a nested `SELECT` belongs to the same statement (no `;` expected before it). Context: Top paren depth of a statement (HANA-SYN-024). Catalog role `subselect-context`. */
 export const SUBSELECT_CONTEXT_WORDS: ReadonlySet<string> = new Set<string>([
-  'ALTER', 'CREATE', 'FOR', 'INSERT', 'MERGE', 'RETURN', 'UPSERT', 'USING', 'WITH',
+  'FOR', 'INSERT', 'MERGE', 'RETURN', 'UPSERT', 'USING', 'WITH',
 ]);
 
 /** Word after `END` that closes a compound statement (`END IF`, `END LOOP`, `END WHILE`, `END FOR`). Context: Directly after `END`. Catalog role `end-compound-suffix`. */
