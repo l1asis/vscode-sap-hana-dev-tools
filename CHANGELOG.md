@@ -2,6 +2,23 @@
 
 All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
 
+## [0.21.3] - 2026-12-05
+
+### Fixed
+
+- **Incomplete Queries Are Reported (`HANA-SYN-025`):** A query that lacks a required part no longer passes silently, at the top level or inside `BEGIN ... END`:
+  - **Joins:** a join without `ON` (`FROM t JOIN u WHERE ...`) reports `missing 'ON' after 'u'`, with the QuickFix `Insert 'ON'`. `ON` without a condition is reported too.
+  - **Missing parts:** `NOT` or `EXISTS` without an operand in a condition; `LIMIT` or `OFFSET` without a value; `ORDER BY`, `GROUP BY` or a window's `PARTITION BY` without an item; `UNION`, `INTERSECT`, `EXCEPT` or `MINUS` without a query; empty parentheses `()` as an operand or `IN` list; a subquery that starts with `FROM`; and `OVER` without a window after a window function such as `ROW_NUMBER()`.
+  - **Missing `AS`:** a common table expression without `AS` (`WITH c (SELECT ...)`) and a `CAST` without `AS` (`CAST(a INT)`) get the QuickFix `Insert 'AS'`.
+- **`IN` Lists and Repeated Modifiers (`HANA-SYN-024`):**
+  - An `IN` list without parentheses (`a IN 1, 2`) is reported. When the list ends at a clause word or `;`, the QuickFix `Enclose the IN list in parentheses` adds them.
+  - `DISTINCT DISTINCT`, `DISTINCT ALL`, `ASC DESC` and the like are reported, with a QuickFix that removes the second word.
+- **Valid Forms Stay Valid:** These keep working without errors:
+  - `CROSS JOIN`, `NATURAL JOIN` and `USING (...)`.
+  - Nested joins such as `t JOIN u JOIN v ON ... ON ...`. These used to report two missing operators.
+  - `IN (SELECT ...)`, `IN (:lt)`, and `IN` inside regular expression functions.
+  - `NOT`, `EXISTS` and `OVER` used as column names or aliases, such as `SELECT SUM(x) over FROM t`.
+
 ## [0.21.2] - 2026-12-04
 
 ### Fixed
