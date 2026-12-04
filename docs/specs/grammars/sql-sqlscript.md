@@ -1011,6 +1011,7 @@ explain_plan        ::= "EXPLAIN" [ "RECOMPILED" ] "PLAN" [ "SET" "STATEMENT_NAM
 | `EXPLAIN PLAN SET STATEMENT_NAME = 'x' FRO SELECT ...` | `HANA-SYN-021` | `FRO` | `Unknown keyword 'FRO' after ''x''. Did you mean 'FOR'?` |
 | `ALTER USERGROUP g SET 'k' = 'v'` | `HANA-SYN-025` | `SET` | `Incomplete user group: missing 'PARAMETER' after 'SET'.` (QuickFix `Insert 'PARAMETER'`) |
 | `ALTER USERGROUP g ENABLE RESTRICTION ALL` | `HANA-SYN-025` | `ENABLE` | `Incomplete user group: missing 'CONNECT' after 'ENABLE'.` (QuickFix `Insert 'CONNECT'`) |
+| `CREATE USERGROUP g` + newline + `DROP USERGROUP g;` | `HANA-SYN-025` | `DROP` | `Missing ';' at end of preceding statement before 'DROP'.` (QuickFix `Insert ';'`; `docs/specs/diagnostics/syntax-rules.md` `HANA-SYN-025` item 5) |
 | `ALTER USERGROUP g DISABLE;` | `HANA-SYN-025` | `DISABLE` | `Incomplete user group: missing 'PARAMETER', 'CLIENT', 'USER' or 'CONNECT' after 'DISABLE'.` (one `Insert` per choice) |
 | `EXPLAIN PLAN SELECT ...` | `HANA-SYN-025` | `PLAN` | `Incomplete EXPLAIN PLAN statement: missing 'FOR' after 'PLAN'.` (QuickFix `Insert 'FOR'`) |
 
