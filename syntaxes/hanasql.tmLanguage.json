@@ -34,6 +34,12 @@
       "include": "#hierarchy-call"
     },
     {
+      "include": "#text-mining-call"
+    },
+    {
+      "include": "#variable-cache"
+    },
+    {
       "include": "#numbers"
     },
     {
@@ -333,6 +339,10 @@
         },
         {
           "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))MINIMAL\\s+(?:TOKEN\\s+)?SCORE\\b"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
           "match": "(?i)(?:\\b|(?<=\\\\[nrt]))TEXT\\s+MINING(?:\\s+CONFIGURATION(?:\\s+OVERLAY)?)?\\b(?=\\s+(?:ON|OFF)\\b|\\s*')"
         },
         {
@@ -380,7 +390,7 @@
         },
         {
           "name": "keyword.other.clause.hanasql",
-          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))INVERTED\\s+(?:HASH|VALUE|INDIVIDUAL)\\b"
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))INVERTED\\s+(?:HASH|VALUE|INDIVIDUAL)(?:\\s+ONLINE)?\\b"
         },
         {
           "name": "keyword.other.clause.hanasql",
@@ -454,7 +464,11 @@
         },
         {
           "name": "keyword.other.clause.hanasql",
-          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))STATEMENT\\b(?=\\s+(?:HINT|HASH)\\b)"
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))STATEMENT\\s+HASH\\b"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))STATEMENT\\b(?=\\s+HINT\\b)"
         },
         {
           "name": "keyword.other.clause.hanasql",
@@ -505,8 +519,18 @@
           "match": "(?i)(?:\\b|(?<=\\\\[nrt]))WITH\\s+(?:NO\\s+)?DATA\\b(?!\\s*\\(|\\s+AS\\b)"
         },
         {
-          "name": "keyword.other.clause.hanasql",
-          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(?:IMPORT|EXPORT)\\s+DATA\\b"
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))((?:IMPORT|EXPORT)\\s+DATA)\\b(?:\\s+(INTO)\\s+(STATISTICS)\\b)?",
+          "captures": {
+            "1": {
+              "name": "keyword.other.clause.hanasql"
+            },
+            "2": {
+              "name": "keyword.other.dml.hanasql"
+            },
+            "3": {
+              "name": "keyword.other.clause.hanasql"
+            }
+          }
         },
         {
           "name": "keyword.other.clause.hanasql",
@@ -534,7 +558,11 @@
         },
         {
           "name": "keyword.other.clause.hanasql",
-          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))ADAPTER\\b(?=\\s+(?:\"|[A-Za-z_]))"
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))ADAPTER\\b(?=\\s+(?:\"|'|[A-Za-z_]))"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?<=[\\w\"]\\s)ADAPTER\\b(?=\\s*$)"
         },
         {
           "name": "keyword.other.clause.hanasql",
@@ -590,6 +618,652 @@
         },
         {
           "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(?:CSV|PARQUET|JSON|CONTROL)\\s+FILE\\b"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))FILE\\b(?=\\s*'|\\s+COLUMN\\s+LIST\\b)"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))THREADS\\b(?=\\s+\\d)"
+        },
+        {
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(WITH)\\s+(CREDENTIAL)\\b(?!\\s*\\(|\\s+AS\\b)",
+          "captures": {
+            "1": {
+              "name": "keyword.other.dml.hanasql"
+            },
+            "2": {
+              "name": "keyword.other.clause.hanasql"
+            }
+          }
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))CREDENTIAL\\b(?=\\s*')"
+        },
+        {
+          "match": "(?i)(?<=')\\s*(PSE)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.other.clause.hanasql"
+            }
+          }
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))MANAGED\\s+PSE\\b"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))ERROR\\s+LOG\\b"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))TOKEN\\s+EXCHANGER?\\b"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))TARGET\\b(?=\\s*')"
+        },
+        {
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(ACCESS)\\s+(USING)\\s+(FILE)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.other.clause.hanasql"
+            },
+            "2": {
+              "name": "keyword.other.dml.hanasql"
+            },
+            "3": {
+              "name": "keyword.other.clause.hanasql"
+            }
+          }
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(?:DATA|LOG)\\s+PATH\\b"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))CLEAR\\s+LOG\\b"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))SOURCE\\b(?=\\s*')"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))UNTIL\\b(?=\\s*'|\\s+(?:TIMESTAMP|FOREVER)\\b)"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))PATH\\b(?=\\s*')"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(?:ENABLE|DISABLE)\\s+(?:PASSWORD(?:\\s+LIFETIME)?|SAML|X509|JWT|LDAP|KERBEROS|PROVIDER|DELTA|(?:A?SYNCHRONOUS\\s+)?REPLICA|USER\\s+CREATION|ROLE\\s+ADMIN)\\b"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(?:ENABLE|DISABLE)\\b(?=\\s+PROCEDURE\\b|\\s*;)"
+        },
+        {
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(FOR)\\s+(SAML|JWT|X509|LDAP)(?:\\s+(PROVIDER))?\\b(?!\\s+(?:IN|AS)\\b)",
+          "captures": {
+            "1": {
+              "name": "keyword.control.flow.hanasql"
+            },
+            "2": {
+              "name": "keyword.other.clause.hanasql"
+            },
+            "3": {
+              "name": "keyword.other.clause.hanasql"
+            }
+          }
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?<=LDAP\\s|STANDARD\\s|RESTRICTED\\s|PRINCIPALS\\s|,|,\\s)USERGROUP\\b(?=\\s+(?:\"|[A-Za-z_]))"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))LDAP\\s+GROUP\\b(?=\\s*')"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))VALID\\b(?=\\s+(?:UNTIL|FROM\\s+(?:'|NOW\\b)))"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))FORCE\\s+(?:PASSWORD\\s+CHANGE|REBUILD)\\b"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))FORCE\\b(?=\\s*;)"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))RESET\\b(?=\\s+(?:CONNECT\\s+ATTEMPTS|TRAIL\\s+TYPE|RETENTION)\\b|\\s*;)"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))APPLICATION\\s+USER\\b"
+        },
+        {
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(APPLICATIONUSER)\\s+(?:\"[^\"]*\"|[A-Za-z_#$][\\w#$]*)\\s+(APPLICATION)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.other.clause.hanasql"
+            },
+            "2": {
+              "name": "keyword.other.clause.hanasql"
+            }
+          }
+        },
+        {
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(ADD|DROP)\\s+(PROVIDER|CERTIFICATE)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.other.ddl.hanasql"
+            },
+            "2": {
+              "name": "keyword.other.clause.hanasql"
+            }
+          }
+        },
+        {
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(ENCRYPTED)\\s+(WITH)\\s+(KEYPAIR)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.other.clause.hanasql"
+            },
+            "2": {
+              "name": "keyword.other.dml.hanasql"
+            },
+            "3": {
+              "name": "keyword.other.clause.hanasql"
+            }
+          }
+        },
+        {
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(COLUMN)\\s+(PROVIDER)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.other.ddl.hanasql"
+            },
+            "2": {
+              "name": "keyword.other.clause.hanasql"
+            }
+          }
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(?:STATIC|DYNAMIC)\\s+(?:RESULT\\s+)?CACHE(?:\\s+ENTRY)?\\b"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))RESULT\\s+CACHE(?:\\s+ENTRY)?\\b"
+        },
+        {
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(ADD|ALTER|DROP)\\s+(CACHE)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.other.ddl.hanasql"
+            },
+            "2": {
+              "name": "keyword.other.clause.hanasql"
+            }
+          }
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))CACHE\\b(?=\\s+(?:RETENTION|NAME|ENTRY)\\b|\\s+\\d)"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))RETENTION\\b(?=\\s+\\d)"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?<=SET\\s)RETENTION\\b(?!\\s*=)"
+        },
+        {
+          "match": "(?i)(?<=')\\s*(ENTRY)\\b(?=\\s*\\()",
+          "captures": {
+            "1": {
+              "name": "keyword.other.clause.hanasql"
+            }
+          }
+        },
+        {
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(WITH)\\s+(RESULT\\s+VIEW)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.other.dml.hanasql"
+            },
+            "2": {
+              "name": "keyword.other.clause.hanasql"
+            }
+          }
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))STRUCTURED\\s+RESULT\\b"
+        },
+        {
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(ADD|DROP|ALTER)\\s+(REPLICA)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.other.ddl.hanasql"
+            },
+            "2": {
+              "name": "keyword.other.clause.hanasql"
+            }
+          }
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(?:MOVE|FINALIZE|CANCEL|A?SYNCHRONOUS)\\s+REPLICA\\b"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))REPLICA\\b(?=\\s+(?:AT|PARTITION|GROUP|NAME)\\b)"
+        },
+        {
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(LIKE)\\s+(?:\"[^\"]*\"|[A-Za-z_#$][\\w#$]*)(?:\\s*\\.\\s*(?:\"[^\"]*\"|[A-Za-z_#$][\\w#$]*))?\\s+(REPLICA)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.other.logical.hanasql"
+            },
+            "2": {
+              "name": "keyword.other.clause.hanasql"
+            }
+          }
+        },
+        {
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(?:(ADD|DROP|ALTER)|(EMPTY))\\s+(FILE)\\b(?=\\s+(?:\"[^\"]*\"|[A-Za-z_#$][\\w#$]*))",
+          "captures": {
+            "1": {
+              "name": "keyword.other.ddl.hanasql"
+            },
+            "2": {
+              "name": "keyword.other.clause.hanasql"
+            },
+            "3": {
+              "name": "keyword.other.clause.hanasql"
+            }
+          }
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?<=,|,\\s)FILE\\b(?=\\s+(?:\"[^\"]*\"|[A-Za-z_#$][\\w#$]*)\\s*(?:'|,|;))"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)^\\s*FILE\\b(?=\\s+(?:\"[^\"]*\"|[A-Za-z_#$][\\w#$]*)\\s*')"
+        },
+        {
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(?:(LOCAL)|(SOURCE|SYSTEM|LINKED))\\s+(DATABASE)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.other.ddl.hanasql"
+            },
+            "2": {
+              "name": "keyword.other.clause.hanasql"
+            },
+            "3": {
+              "name": "keyword.other.clause.hanasql"
+            }
+          }
+        },
+        {
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(AT)\\s+(DATABASE)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.other.preposition.hanasql"
+            },
+            "2": {
+              "name": "keyword.other.clause.hanasql"
+            }
+          }
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))DATABASE\\b(?=\\s+PROCEDURE\\b)"
+        },
+        {
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(SYSTEM)\\s+(USER)\\b(?=\\s+PASSWORD\\b)",
+          "captures": {
+            "1": {
+              "name": "keyword.other.clause.hanasql"
+            },
+            "2": {
+              "name": "keyword.other.ddl.hanasql"
+            }
+          }
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))REMOVE\\b(?=\\s*')"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))FALLBACK\\s+SNAPSHOT\\b"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))LOG\\b(?=\\s+ENCRYPTION\\b)"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?<=ENCRYPTION\\s|MANAGEMENT\\s)CONFIGURATION\\b"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))SYSTEM\\s+REPLICATION\\b"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))REMOTE\\s+HOST\\b"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))ROOT\\s+KEYS?\\b"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))SESSION\\b(?=\\s*')"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))ABSTRACT\\s+SQL\\s+PLAN(?:\\s+FILTER)?\\b"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?<=PLAN\\s)FILTER\\b"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))PLAN\\s+PROFILER\\b"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))TRACEPROFILE\\b(?=\\s*')"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))SECTIONS\\b(?=\\s*\\()"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))VERSION\\s+SPACE\\b"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))SERVICE\\b(?=\\s*')"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))AUDIT\\s+(?:POLICY|LOG)\\b"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))CLEAR\\b(?=\\s+COLUMN\\s+JOIN\\b)"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))DATA\\s+STATISTICS\\b"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))LOB\\s+REORGANIZE\\b"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))SERIES\\b(?=\\s*\\(\\s*(?:SERIES\\s+KEY|NOT\\s+EQUIDISTANT|EQUIDISTANT|PERIOD\\s+FOR|MINVALUE|MAXVALUE|MISSING\\s+ELEMENTS|INCREMENT\\s+BY)\\b)"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)^\\s*SERIES\\b(?=\\s*\\(\\s*$)"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?<=\\()\\s*SERIES\\b(?=\\s*\\(\\s*$)"
+        },
+        {
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(PERIOD)\\s+(FOR)\\s+(SYSTEM_TIME|APPLICATION_TIME)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.other.clause.hanasql"
+            },
+            "2": {
+              "name": "keyword.control.flow.hanasql"
+            },
+            "3": {
+              "name": "keyword.other.clause.hanasql"
+            }
+          }
+        },
+        {
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(SYSTEM\\s+VERSIONING)\\b(?:\\s+(HISTORY)\\s+(TABLE)\\b)?",
+          "captures": {
+            "1": {
+              "name": "keyword.other.clause.hanasql"
+            },
+            "2": {
+              "name": "keyword.other.clause.hanasql"
+            },
+            "3": {
+              "name": "keyword.other.ddl.hanasql"
+            }
+          }
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))WITHOUT\\s+HISTORY\\b"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))HISTORY\\s+(?:SESSION|DELTA)\\b"
+        },
+        {
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(DELETE)\\s+(HISTORY)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.other.dml.hanasql"
+            },
+            "2": {
+              "name": "keyword.other.clause.hanasql"
+            }
+          }
+        },
+        {
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(TABLESAMPLE)\\s+(SYSTEM|BERNOULLI)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.other.dml.hanasql"
+            },
+            "2": {
+              "name": "keyword.other.clause.hanasql"
+            }
+          }
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))MASK\\b(?=\\s*\\(\\s*(?:\"[^\"]*\"|[A-Za-z_#$][\\w#$]*)\\s+USING\\b)"
+        },
+        {
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(DROP)\\s+(MASK)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.other.ddl.hanasql"
+            },
+            "2": {
+              "name": "keyword.other.clause.hanasql"
+            }
+          }
+        },
+        {
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(SESSION)\\s+(USER)\\s+(MASK)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.other.clause.hanasql"
+            },
+            "2": {
+              "name": "keyword.other.ddl.hanasql"
+            },
+            "3": {
+              "name": "keyword.other.clause.hanasql"
+            }
+          }
+        },
+        {
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(DEFAULT)\\s+(MASK|FILTER)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.other.ddl.hanasql"
+            },
+            "2": {
+              "name": "keyword.other.clause.hanasql"
+            }
+          }
+        },
+        {
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(STRUCTURED\\s+(?:COLUMN\\s+MASK|FILTER|PRIVILEGE))\\s+(CHECK)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.other.clause.hanasql"
+            },
+            "2": {
+              "name": "keyword.other.ddl.hanasql"
+            }
+          }
+        },
+        {
+          "match": "(?i)(?<=[)'])\\s*(ONLINE)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.other.clause.hanasql"
+            }
+          }
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))ONLINE\\b(?=\\s*;)"
+        },
+        {
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(DYNAMIC\\s+RANGE)\\s+(CHECK)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.other.clause.hanasql"
+            },
+            "2": {
+              "name": "keyword.other.ddl.hanasql"
+            }
+          }
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?<=DEFAULT\\s|AUTO\\s)DATA\\b(?=\\s+TYPE\\b)"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))RECOMPILE\\b(?=\\s*;|\\s+WITH\\s+PLAN\\b)"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))DDL\\b(?=\\s+(?:ON|OFF)\\b)"
+        },
+        {
+          "match": "(?i)(?<=\\))\\s*(PACKAGE)\\s+(?:\"[^\"]*\"|[A-Za-z_#$][\\w#$]*)(?:\\s*\\.\\s*(?:\"[^\"]*\"|[A-Za-z_#$][\\w#$]*))?\\s+(CONFIGURATION)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.other.clause.hanasql"
+            },
+            "2": {
+              "name": "keyword.other.clause.hanasql"
+            }
+          }
+        },
+        {
+          "match": "(?i)(?<=\\))\\s*(PACKAGE)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.other.clause.hanasql"
+            }
+          }
+        },
+        {
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(FOR)\\s+(ORDINALITY)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.control.flow.hanasql"
+            },
+            "2": {
+              "name": "keyword.other.clause.hanasql"
+            }
+          }
+        },
+        {
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(WITH)\\s+(ORDINALITY)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.other.dml.hanasql"
+            },
+            "2": {
+              "name": "keyword.other.clause.hanasql"
+            }
+          }
+        },
+        {
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(WITH)\\s+((?:(?:UN)?CONDITIONAL\\s+)?(?:ARRAY\\s+)?WRAPPER)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.other.dml.hanasql"
+            },
+            "2": {
+              "name": "keyword.other.clause.hanasql"
+            }
+          }
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))WITHOUT\\s+(?:ARRAY\\s+)?WRAPPER\\b"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))INIFILE\\s+ADMIN\\b"
+        },
+        {
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(ON)\\s+(ROLEGROUP)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.other.dml.hanasql"
+            },
+            "2": {
+              "name": "keyword.other.clause.hanasql"
+            }
+          }
+        },
+        {
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(GRANT|REVOKE)\\s+(PRIVILEGE)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.other.ddl.hanasql"
+            },
+            "2": {
+              "name": "keyword.other.clause.hanasql"
+            }
+          }
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))LOCATION\\b(?=\\s*(?:'|\\(\\s*'))"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
           "match": "(?i)(?:\\b|(?<=\\\\[nrt]))ESCAPE\\b(?=\\s*')"
         },
         {
@@ -614,7 +1288,7 @@
         },
         {
           "name": "keyword.other.clause.hanasql",
-          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(?:MINVALUE|MAXVALUE)\\b(?=\\s*-?\\d)"
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(?:MINVALUE|MAXVALUE)\\b(?=\\s*(?:-?\\d|'))"
         },
         {
           "name": "keyword.other.clause.hanasql",
@@ -696,6 +1370,70 @@
         },
         {
           "include": "#hierarchy-keywords"
+        },
+        {
+          "include": "$self"
+        }
+      ]
+    },
+    "text-mining-call": {
+      "begin": "(?i)(?:\\b|(?<=\\\\[nrt]))(TM_CATEGORIZE_KNN|TM_GET_RELATED_DOCUMENTS|TM_GET_RELATED_TERMS|TM_GET_RELEVANT_DOCUMENTS|TM_GET_RELEVANT_TERMS|TM_GET_SUGGESTED_TERMS)\\s*(\\()",
+      "beginCaptures": {
+        "1": {
+          "name": "support.function.hanasql"
+        }
+      },
+      "end": "\\)",
+      "patterns": [
+        {
+          "include": "#comments"
+        },
+        {
+          "include": "#strings"
+        },
+        {
+          "include": "#quoted-identifiers"
+        },
+        {
+          "include": "#parens"
+        },
+        {
+          "include": "#statements"
+        },
+        {
+          "include": "#clause-phrases"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))SEARCH(?:\\s+NEAREST\\s+NEIGHBORS)?\\b(?=\\s*$|\\s+(?:\"|[A-Za-z_]|\\d))(?!\\s+(?:AND|OR|IS|IN|LIKE|BETWEEN|NOT)\\b)"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(?:TERM|DOCUMENT)\\b(?=\\s*$)"
+        },
+        {
+          "include": "$self"
+        }
+      ]
+    },
+    "variable-cache": {
+      "begin": "(?i)(?:\\b|(?<=\\\\[nrt]))VARIABLE\\s+CACHE\\b",
+      "beginCaptures": {
+        "0": {
+          "name": "keyword.other.clause.hanasql"
+        }
+      },
+      "end": "(?i)(?=;|\\bAS\\b)|$",
+      "patterns": [
+        {
+          "include": "#comments"
+        },
+        {
+          "include": "#quoted-identifiers"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(?:ENABLE|DISABLE)\\b"
         },
         {
           "include": "$self"

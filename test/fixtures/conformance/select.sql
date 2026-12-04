@@ -113,3 +113,14 @@ SELECT LOCALTOUTC(created_at, 'EST', 'sap' NULL ON ERROR) AS created_utc, UTCTOL
 
 -- @case conditions, CASE and IN lists with every operator kind
 SELECT order_id, CASE WHEN amount >= 100 AND region IN ('EU', 'US') THEN 'large' ELSE 'small' END AS size_class FROM orders WHERE (amount + 5) * 2 > 10 OR NOT region LIKE 'A%' ORDER BY order_id, amount DESC;
+
+-- @case JSON wrapper and ordinality columns
+SELECT JSON_QUERY(doc, '$.tags' WITH CONDITIONAL ARRAY WRAPPER) AS tags FROM documents;
+SELECT jt.rn, jt.sku FROM documents, JSON_TABLE(documents.doc, '$.items[*]' COLUMNS (rn FOR ORDINALITY, sku NVARCHAR(20) PATH '$.sku')) AS jt;
+
+-- @case text mining call with one clause per line
+SELECT r.term FROM TM_GET_RELATED_TERMS (
+  TERM 'freight'
+  SEARCH notes
+  FROM shipments
+  RETURN TOP 10) AS r;
