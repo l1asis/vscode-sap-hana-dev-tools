@@ -443,3 +443,12 @@ BEGIN
     END;
   END;
 END;
+
+-- @case table parameter with a search key, and a write to an IN parameter
+-- @todo grammar SEARCH of a sorted table variable's SEARCH KEY is not scoped as a keyword
+CREATE PROCEDURE rank_orders (IN it_orders TABLE (order_id INTEGER, amount DECIMAL(15, 2)) SEARCH KEY (order_id), IN iv_limit INTEGER, OUT ev_rank INTEGER)
+AS
+BEGIN
+  iv_limit = COALESCE(:iv_limit, 10);
+  ev_rank = :it_orders.SEARCH((order_id), (:iv_limit));
+END;
