@@ -128,3 +128,10 @@ SELECT r.term FROM TM_GET_RELATED_TERMS (
 -- @case hint lists with and without arguments
 SELECT region, SUM(amount) AS total FROM orders GROUP BY region WITH HINT (USE_HEX_PLAN, NO_JOIN_REMOVAL, RESULT_LAG('hana_sr', 30));
 SELECT * FROM orders WITH HINT (ROUTE_BY(orders), IGNORE_PLAN_CACHE);
+
+-- @case grouping sets with text filter, overview and result sets
+SELECT region, product, SUM(amount) AS total, TEXT_FILTER(region) AS hit FROM orders GROUP BY GROUPING SETS TEXT_FILTER 'E*' FILL UP ((region), (product));
+SELECT region, SUM(amount) AS total FROM orders GROUP BY GROUPING SETS STRUCTURED RESULT WITH OVERVIEW PREFIX #orders_part ((region));
+
+-- @case table functions with column lists
+SELECT jt.id, jt.qty FROM documents, JSON_TABLE(documents.doc, '$.lines[*]' COLUMNS (id INT PATH '$.id', NESTED PATH '$.parts[*]' COLUMNS (qty INT PATH '$.qty'))) AS jt;

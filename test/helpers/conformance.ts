@@ -337,6 +337,22 @@ interface ScopedWord {
   readonly next: string;
   /** The previous word (upper case), if any, on the same logical statement. */
   readonly prev: string;
+  /** The word before `prev` (upper case), if any. */
+  readonly prev2: string;
+  /** The character right before the word (`@` of an annotation), or '' at the start. */
+  readonly charBefore: string;
+  /** For a word followed by `(`: the balanced parenthesis group is followed by `AS` (`q1 (c1, c2) AS (...)`). */
+  readonly listThenAs: boolean;
+}
+
+/** True when the parenthesis group that starts at `open` is followed by the word `AS`. */
+function groupThenAs(text: string, open: number): boolean {
+  let depth = 0;
+  for (let i = open; i < text.length; i++) {
+    if (text[i] === '(') depth++;
+    else if (text[i] === ')' && --depth === 0) return /^\s*AS\b/i.test(text.slice(i + 1, i + 40));
+  }
+  return false;
 }
 
 function significantScopes(t: TmToken, root: string): string[] {
@@ -358,19 +374,26 @@ function scopedWords(text: string, scopeName: string): ScopedWord[] {
   const re = /[A-Za-z_][A-Za-z0-9_$#]*/g;
   let m: RegExpExecArray | null;
   let prev = '';
+  let prev2 = '';
+  const step = (word: string): void => {
+    prev2 = prev;
+    prev = word;
+  };
   while ((m = re.exec(flat)) !== null) {
     const before = flat[m.index - 1];
     // Skip tails of quoted / dotted / variable-prefixed names: they are not keyword positions.
     if (before !== undefined && /[A-Za-z0-9_$#".:]/.test(before)) {
-      prev = m[0].toUpperCase();
+      step(m[0].toUpperCase());
       continue;
     }
     const scopes = new Set<string>();
     for (let k = m.index; k < m.index + m[0].length; k++) for (const s of scopeAt[k] ?? []) scopes.add(s);
     const rest = flat.slice(m.index + m[0].length);
-    const next = /^\s*(\S?)/.exec(rest)?.[1] ?? '';
-    out.push({ word: m[0].toUpperCase(), start: m.index, scopes: [...scopes], next, prev });
-    prev = m[0].toUpperCase();
+    const lead = /^\s*(\S?)/.exec(rest);
+    const next = lead?.[1] ?? '';
+    const listThenAs = next === '(' && groupThenAs(flat, m.index + m[0].length + (lead?.[0].length ?? 1) - 1);
+    out.push({ word: m[0].toUpperCase(), start: m.index, scopes: [...scopes], next, prev, prev2, charBefore: before ?? '', listThenAs });
+    step(m[0].toUpperCase());
   }
   return out;
 }
@@ -392,21 +415,61 @@ export function unscopedKeywords(text: string, scopeName = 'source.hanasql'): st
 const DECLARING_WORDS = new Set([
   'TABLE', 'INTO', 'VIEW', 'FUNCTION', 'PROCEDURE', 'TYPE', 'INDEX', 'ON', 'REFERENCES', 'CALL',
   'TRIGGER', 'EXISTS', 'AS', 'UPDATE', 'KEY', 'SEQUENCE', 'SYNONYM', 'LIBRARY', 'WORKSPACE',
-  'HIERARCHY', 'PARTITION', 'OF', 'FROM', 'JOIN', 'USING', 'DECLARE', 'RETURNS', 'COLUMN',
+  'HIERARCHY', 'PARTITION', 'OF', 'FROM', 'JOIN', 'USING', 'DECLARE', 'RETURNS', 'COLUMN', 'CURSOR',
 ]);
 
+const NAME = String.raw`(?:"(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$#]*)`;
+/** `CREATE [OR REPLACE] [VIRTUAL | ...] FUNCTION | PROCEDURE | SYNONYM | TABLE | VIEW ... <name>`: the defined name. */
+const DEFINITION_RE = new RegExp(
+  String.raw`\bCREATE\s+(?:OR\s+REPLACE\s+)?(?:(?:PUBLIC|VIRTUAL|COLUMN|ROW|GLOBAL|LOCAL|TEMPORARY|HISTORY)\s+)*(?:FUNCTION|PROCEDURE|SYNONYM|TABLE|VIEW)\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:${NAME}\s*\.\s*)?(${NAME})`,
+  'gi'
+);
+
+/** `DECLARE CURSOR <name>`: a cursor, opened with arguments as `c (...)`. */
+const CURSOR_RE = new RegExp(String.raw`\bDECLARE\s+CURSOR\s+(${NAME})`, 'gi');
+/** `JOIN <target> AS <name>` inside `WITH ASSOCIATIONS ( ... )`: an association, called as `name (...)`. */
+const ASSOCIATION_RE = new RegExp(String.raw`\bJOIN\s+(?:${NAME}\s*\.\s*)?${NAME}\s+AS\s+(${NAME})`, 'gi');
+
 /**
- * Names called as `NAME(` that neither the grammar scopes nor `builtin-functions.json` lists.
- * Names after a declaring keyword (`CREATE TABLE T (`, `INSERT INTO T (`, `CALL P (`) are objects,
- * not functions, and are skipped. The result is a discovery aid for larger sweeps.
+ * Names that `text` defines: functions, procedures, synonyms, tables and views of its `CREATE` statements, cursors of
+ * `DECLARE CURSOR`, and the associations of `WITH ASSOCIATIONS` (upper case, without quotes). A sweep collects them
+ * over every example block of the guides, so that a call of a routine one block creates and another block uses is no
+ * unknown call (§1.3).
  */
-export function unknownCalls(text: string, scopeName = 'source.hanasql'): string[] {
+export function definedNames(text: string): Set<string> {
+  const out = new Set<string>();
+  const add = (name: string): void => {
+    out.add(name.replace(/^"|"$/g, '').replace(/""/g, '"').toUpperCase());
+  };
+  for (const m of text.matchAll(DEFINITION_RE)) add(m[1]);
+  for (const m of text.matchAll(CURSOR_RE)) add(m[1]);
+  for (const w of text.matchAll(/\bWITH\s+ASSOCIATIONS\s*\(/gi)) {
+    let depth = 0;
+    let end = w.index + w[0].length - 1;
+    for (; end < text.length; end++) {
+      if (text[end] === '(') depth++;
+      else if (text[end] === ')' && --depth === 0) break;
+    }
+    for (const m of text.slice(w.index, end).matchAll(ASSOCIATION_RE)) add(m[1]);
+  }
+  return out;
+}
+
+/**
+ * Names called as `NAME(` that neither the grammar scopes nor `builtin-functions.json` lists (§1.3). Skipped as
+ * declarations, not calls: a name after a declaring keyword (`CREATE TABLE T (`, `INSERT INTO T (`, `CALL P (`,
+ * `DECLARE CURSOR c (`), an `INSERT INTO t <alias> (` alias, a name whose parenthesized list is followed by `AS` (a
+ * common table expression `q1 (c1) AS (...)`), an annotation `@Name(`, and a name of `defined` (`definedNames` of all
+ * example blocks). The result is a discovery aid for larger sweeps.
+ */
+export function unknownCalls(text: string, scopeName = 'source.hanasql', defined: ReadonlySet<string> = new Set()): string[] {
   const fns = catalogFunctions();
   const kw = catalogKeywords();
   const out = new Set<string>();
   for (const w of scopedWords(text, scopeName)) {
     if (w.next !== '(' || w.scopes.length > 0) continue;
-    if (fns.has(w.word) || kw.has(w.word) || DECLARING_WORDS.has(w.prev)) continue;
+    if (fns.has(w.word) || kw.has(w.word) || DECLARING_WORDS.has(w.prev) || defined.has(w.word)) continue;
+    if (w.prev2 === 'INTO' || w.listThenAs || w.charBefore === '@') continue;
     out.add(w.word);
   }
   return [...out].sort();
