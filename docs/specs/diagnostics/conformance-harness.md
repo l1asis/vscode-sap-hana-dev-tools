@@ -62,7 +62,16 @@ Trailing whitespace of `S` and `F` is layout and is ignored, also when an unterm
 
 ### 1.3 Catalog call rule (report only)
 
-A word immediately followed by `(` is an unknown call when it is unscoped, is not in `builtin-functions.json` or `sql-keywords.json`, and is not preceded by a declaring word (`TABLE`, `INTO`, `VIEW`, `FUNCTION`, `PROCEDURE`, `TYPE`, `INDEX`, `ON`, `REFERENCES`, `CALL`, `TRIGGER`, `EXISTS`, `AS`, `UPDATE`, `KEY`, `SEQUENCE`, `SYNONYM`, `LIBRARY`, `WORKSPACE`, `HIERARCHY`, `PARTITION`, `OF`, `FROM`, `JOIN`, `USING`, `DECLARE`, `RETURNS`, `COLUMN`).
+A word immediately followed by `(` is an unknown call when it is unscoped, is not in `builtin-functions.json` or `sql-keywords.json`, and is not preceded by a declaring word (`TABLE`, `INTO`, `VIEW`, `FUNCTION`, `PROCEDURE`, `TYPE`, `INDEX`, `ON`, `REFERENCES`, `CALL`, `TRIGGER`, `EXISTS`, `AS`, `UPDATE`, `KEY`, `SEQUENCE`, `SYNONYM`, `LIBRARY`, `WORKSPACE`, `HIERARCHY`, `PARTITION`, `OF`, `FROM`, `JOIN`, `USING`, `DECLARE`, `RETURNS`, `COLUMN`, `CURSOR`).
+
+These are declarations, not calls, and are skipped too:
+
+- the alias of `INSERT INTO <table> <alias> ( ... )` (the word two before is `INTO`);
+- a name whose parenthesized list is followed by `AS`: a common table expression `q1 (c1, c2) AS ( ... )`;
+- an annotation name, `@Name( ... )`;
+- a name that some example block of the guides defines (`definedNames`, collected over every block in a first pass): the functions, procedures, synonyms, tables and views of `CREATE` statements, the cursors of `DECLARE CURSOR`, and the associations of `WITH ASSOCIATIONS ( ... JOIN <target> AS <name> ... )`.
+
+What stays are names no guide block defines (an example that calls a function it never creates), other SQL dialects of the guides, and guide slips; none is a gap of the catalogs.
 
 ---
 
