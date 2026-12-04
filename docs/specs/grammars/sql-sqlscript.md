@@ -1008,7 +1008,11 @@ explain_plan        ::= "EXPLAIN" [ "RECOMPILED" ] "PLAN" [ "SET" "STATEMENT_NAM
 | `CONNECT RESTRICTION (r1 IP ('a') r2 IP ('b'))` | `HANA-SYN-023` | `r2` | `Expected ',' before connect restriction 'r2'.` |
 | `CREATE USERGROUP g SET PARAMETR 'a' = 'b'` | `HANA-SYN-021` | `PARAMETR` | `Unknown keyword 'PARAMETR' after 'SET'. Did you mean 'PARAMETER'?` |
 | `... ENABLE PARAMETER SET 'password policy' junk` | `HANA-SYN-042` | `junk` | `Unexpected 'junk' after user group clause; expected 'ADD', 'ALTER', 'CLEAR', 'CONNECT', 'DISABLE', 'DROP', 'ENABLE', 'NO', 'SET', ';'.` |
-| `EXPLAIN PLAN SET STATEMENT_NAME = 'x' FRO SELECT ...` | `HANA-SYN-021` | `FRO` | `Unknown keyword 'FRO' after EXPLAIN PLAN header. Did you mean 'FOR'?` |
+| `EXPLAIN PLAN SET STATEMENT_NAME = 'x' FRO SELECT ...` | `HANA-SYN-021` | `FRO` | `Unknown keyword 'FRO' after ''x''. Did you mean 'FOR'?` |
+| `ALTER USERGROUP g SET 'k' = 'v'` | `HANA-SYN-025` | `SET` | `Incomplete user group: missing 'PARAMETER' after 'SET'.` (QuickFix `Insert 'PARAMETER'`) |
+| `ALTER USERGROUP g ENABLE RESTRICTION ALL` | `HANA-SYN-025` | `ENABLE` | `Incomplete user group: missing 'CONNECT' after 'ENABLE'.` (QuickFix `Insert 'CONNECT'`) |
+| `ALTER USERGROUP g DISABLE;` | `HANA-SYN-025` | `DISABLE` | `Incomplete user group: missing 'PARAMETER', 'CLIENT', 'USER' or 'CONNECT' after 'DISABLE'.` (one `Insert` per choice) |
+| `EXPLAIN PLAN SELECT ...` | `HANA-SYN-025` | `PLAN` | `Incomplete EXPLAIN PLAN statement: missing 'FOR' after 'PLAN'.` (QuickFix `Insert 'FOR'`) |
 
 The explained statement gets the same checks as on its own. A missing `,` inside a `value_list` (`IP ('a' 'b')`) is `HANA-SYN-023` (`Expected ',' before IP address ''b''.`).
 
@@ -1070,16 +1074,18 @@ algorithm_name     ::= "'K-ANONYMITY'" | "'L-DIVERSITY'" | "'DIFFERENTIAL_PRIVAC
 
 | Input | Rule | Span | Message |
 | :--- | :--- | :--- | :--- |
-| `WITH ANONYMIZATION (ALGORITM 'K-ANONYMITY')` | `HANA-SYN-021` | `ALGORITM` | `Unknown keyword 'ALGORITM' after 'WITH ANONYMIZATION ('. Did you mean 'ALGORITHM'?` |
+| `WITH ANONYMIZATION (ALGORITM 'K-ANONYMITY')` | `HANA-SYN-021` | `ALGORITM` | `Unknown keyword 'ALGORITM' after '('. Did you mean 'ALGORITHM'?` |
+| `WITH ANONYMIZATION ('K-ANONYMITY')` | `HANA-SYN-025` | `(` | `Incomplete anonymization clause: missing 'ALGORITHM' after '('.` (QuickFix `Insert 'ALGORITHM'`, giving `(ALGORITHM 'K-ANONYMITY')`) |
 | `(ALGORITHM 'K-ANONIMITY')` | `HANA-SYN-042` | `'K-ANONIMITY'` | `Unknown anonymization algorithm 'K-ANONIMITY'; expected 'K-ANONYMITY', 'L-DIVERSITY', 'DIFFERENTIAL_PRIVACY'. Did you mean 'K-ANONYMITY'?` (QuickFix replaces the string; `-` and `_` are compared as one, so `'DIFFERENTIAL-PRIVACY'` gets the fix too) |
 | `(ALGORITHM K)` | `HANA-SYN-042` | `K` | `Unexpected 'K' after 'ALGORITHM'; expected an algorithm name string (...).` |
-| `WITH ANONYMIZATION ()` | `HANA-SYN-025` | `(` | `Incomplete anonymization clause: missing 'ALGORITHM <name>' after '('.` |
+| `WITH ANONYMIZATION ()`, `(COLUMN a ...)` | `HANA-SYN-025` | `(` | `Incomplete anonymization clause: missing 'ALGORITHM <name>' after '('.` |
 | `CREATE OR REPLACE VIEW ... WITH ANONYMIZATION (...)` | `HANA-SYN-042` | `OR REPLACE` | `'OR REPLACE' cannot be combined with 'WITH ANONYMIZATION'; drop the view and create it again.` |
 | `... COLUMN a PARAMETERS '{}' PARAMETERS '{...}'` | `HANA-SYN-042` | `PARAMETERS` | `View-level 'PARAMETERS' must come before the first 'COLUMN' of an anonymization clause.` |
 | `... COLUMN a)` | `HANA-SYN-025` | `a` | `Incomplete anonymization clause: missing 'PARAMETERS <json>' after 'a'.` |
+| `... COLUMN a '{}'` | `HANA-SYN-025` | `a` | `Incomplete anonymization clause: missing 'PARAMETERS' after 'a'.` (QuickFix `Insert 'PARAMETERS'`) |
 | `... PARAMETERS 3` | `HANA-SYN-042` | `3` | `Unexpected '3' after 'PARAMETERS'; expected a JSON parameter string.` |
-| `REFRESH VIEW v ANONYMISATION` | `HANA-SYN-021` | `ANONYMISATION` | `Unknown keyword 'ANONYMISATION' after the view name. Did you mean 'ANONYMIZATION'?` |
-| `REFRESH VIEW v;` | `HANA-SYN-025` | `v` | `Incomplete REFRESH VIEW statement: missing 'ANONYMIZATION' after 'v'.` |
+| `REFRESH VIEW v ANONYMISATION` | `HANA-SYN-021` | `ANONYMISATION` | `Unknown keyword 'ANONYMISATION' after 'v'. Did you mean 'ANONYMIZATION'?` |
+| `REFRESH VIEW v;`, `REFRESH VIEW v x;` | `HANA-SYN-025` | `v` | `Incomplete REFRESH VIEW statement: missing 'ANONYMIZATION' after 'v'.` (QuickFix `Insert 'ANONYMIZATION'`) |
 
 Long tail: `WITH ANONYMIZATION` after another view option (`WITH STRUCTURED PRIVILEGE CHECK WITH ANONYMIZATION (...)`) is skipped with the rest of the options, the JSON keys and values are not checked, and neither is whether a `COLUMN` is in the view's column list.
 
