@@ -487,3 +487,11 @@ DO BEGIN
     lv_total = -1;
   SELECT :lv_code, :lv_total FROM DUMMY;
 END;
+
+-- @case parameters with pragmas
+CREATE PROCEDURE copy_qty (@AnalyzerSuppress('SAP.UNNECESSARY_VARIABLE.CONSISTENCY') IN p_src INT,
+  @AnalyzerSuppress('X') p_scale INT, @AnalyzerSuppress('Y') OUT p_qty INT)
+AS
+BEGIN
+  p_qty = :p_src * :p_scale;
+END;

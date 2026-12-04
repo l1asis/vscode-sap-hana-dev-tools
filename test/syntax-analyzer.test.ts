@@ -2381,3 +2381,26 @@ test('quoted variable reference: :"Name" is one operand in SQL and imperative co
   // Negative: an unterminated quoted name after ':' is still reported.
   assert.ok(syntax('SELECT 1 FROM DUMMY WHERE :"Lv X = 1;').includes('HANA-SYN-001'));
 });
+
+test('HANA-SYN-023: a pragma in front of a routine parameter is no parameter', () => {
+  const syn = (src: string) => syntaxDiags('hanasql', src).filter((d) => d.category === 'syntax');
+  for (const ok of [
+    "PROCEDURE p (@AnalyzerSuppress('SAP.UNNECESSARY_VARIABLE.CONSISTENCY') IN a INT) AS BEGIN SELECT :a FROM DUMMY; END",
+    "PROCEDURE p (@AnalyzerSuppress('SAP.UNNECESSARY_VARIABLE.CONSISTENCY') a INT) AS BEGIN SELECT :a FROM DUMMY; END",
+    "CREATE PROCEDURE p (IN a INT, @AnalyzerSuppress('X') @AnalyzerSuppress('Y') OUT b INT) AS BEGIN b = :a; END;",
+    "CREATE FUNCTION f (a INT, @AnalyzerSuppress('X', 'Y') b DECIMAL(10, 2)) RETURNS r INT AS BEGIN r = :a; END;",
+  ]) {
+    assert.deepEqual(syn(ok).map((d) => `${d.ruleId} ${d.message}`), [], ok);
+  }
+  // Negative: a missing ',' before a parameter that has a pragma is still reported, with a QuickFix.
+  const src = "CREATE PROCEDURE p (@AnalyzerSuppress('X') IN a INT @AnalyzerSuppress('Y') IN b INT) AS BEGIN SELECT :a, :b FROM DUMMY; END;";
+  const diags = syn(src).filter((d) => d.ruleId === 'HANA-SYN-023');
+  assert.equal(diags.length, 1, diags.map((d) => d.message).join('\n'));
+  assert.match(diags[0].message, /before parameter pragma '@AnalyzerSuppress'/);
+  const fixed = applyTextEdits(src, diags[0].fixes[0].edits);
+  assert.ok(fixed.includes("IN a INT, @AnalyzerSuppress('Y')"), fixed);
+  assert.deepEqual(syn(fixed).map((d) => d.ruleId), [], fixed);
+  // Negative: a pragma scope is not allowed in a parameter list and stays reported.
+  const scoped = syn("CREATE PROCEDURE p (@pushscope(@AnalyzerSuppress('X')) IN a INT) AS BEGIN SELECT :a FROM DUMMY; END;");
+  assert.ok(scoped.some((d) => d.ruleId === 'HANA-SYN-023'), scoped.map((d) => d.message).join('\n'));
+});

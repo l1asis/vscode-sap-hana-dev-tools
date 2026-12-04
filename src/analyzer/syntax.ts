@@ -2240,6 +2240,32 @@ function checkSqlMissingCommas(
           continue;
         }
 
+        // Single pragmas in front of a parameter: `@AnalyzerSuppress('...') [IN] <name> <type>`
+        // (SAP HANA SQLScript Reference for SAP HANA Platform, "SQLScript Pragmas" § `<parameter_with_pragma>`).
+        // A pragma scope (`@pushscope(...)`, `@popscope()`) is not allowed in a parameter list: it stays reported.
+        const pragmaName = tok.text === '@' && codeTokens[i + 1]?.type === 'word' ? codeTokens[i + 1].text.toUpperCase() : '';
+        if (topParen.kind === 'params' && pragmaName && pragmaName !== 'PUSHSCOPE' && pragmaName !== 'POPSCOPE' && codeTokens[i + 2]?.text === '(') {
+          let close = -1;
+          for (let k = i + 2, depth = 0; k < codeTokens.length; k++) {
+            const s = codeTokens[k].text;
+            if (s === '(') depth++;
+            else if (s === ')' && --depth === 0) {
+              close = k;
+              break;
+            } else if (s === ';') break;
+          }
+          if (close > 0) {
+            if (topParen.declPhase !== 'start' && !isOnBrokenLine(tok) && prev) {
+              emitMissingComma(prev.end, tok, `Expected ',' before parameter pragma '@${codeTokens[i + 1].text}'.`);
+            }
+            topParen.declPhase = 'start';
+            topParen.awaitingTypeSegment = false;
+            topParen.lastItemEnd = codeTokens[close].end;
+            i = close;
+            continue;
+          }
+        }
+
         if (topParen.kind === 'params' && PARAM_MODES.has(up)) {
           if (topParen.declPhase !== 'start' && !isOnBrokenLine(tok) && prev) {
             emitMissingComma(prev.end, tok, `Expected ',' before parameter '${tok.text}'.`);
