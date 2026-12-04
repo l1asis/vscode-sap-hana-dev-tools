@@ -20,6 +20,7 @@ import { matchKeywordTypo, suggestSlotKeyword } from './typo';
 import { type AnalyzerDiagnostic, type CodeFixSuggestion } from './types';
 import {
   ALTER_CLAUSE_NOUNS,
+  ALTER_SYSTEM_CLAUSE_WORDS,
   CASE_BODY_STOPS,
   COMPOUND_BOUNDARY_PREV_WORDS,
   DDL_KEYWORDS,
@@ -341,9 +342,10 @@ export function opensCompoundAfterMissingSemicolon(tokens: readonly Token[], i: 
  * A verb right before `;` is a starter only when it is `COMMIT` or `ROLLBACK`. Statement verbs that are clauses or names
  * inside a statement are no starters: in an `ALTER` statement, a DDL verb whose noun has catalog role `alter-clause-noun`
  * or is followed by a reserved word (`ALTER TABLE t` + newline + `DROP CONSTRAINT c`, `ALTER VIEW v DROP INDEX ON ...`),
- * and in an `ALTER SYSTEM` statement any DDL verb but `ALTER SYSTEM`; a privilege before the `TO` of a `GRANT` or the
- * `FROM` of a `REVOKE`; and an audit action before the `LEVEL` of `CREATE AUDIT POLICY`. SQLScript statements (`DECLARE`, `RETURN`, `EXEC`,
- * ...) do not stand at the top level and start none.
+ * and in an `ALTER SYSTEM` statement a DDL verb whose noun is followed by a word of catalog role
+ * `alter-system-clause-word` (`ALTER TABLE PLACEMENT`, `ALTER AUDIT LOG`); a privilege before the `TO` of a `GRANT` or the
+ * `FROM` of a `REVOKE`; and an audit action before the `LEVEL` of `CREATE AUDIT POLICY`. SQLScript statements
+ * (`DECLARE`, `RETURN`, `EXEC`, ...) do not stand at the top level and start none.
  */
 export function startsTopLevelStatement(tokens: readonly Token[], k: number, stmtStart: number): boolean {
   const tok = tokens[k];
@@ -389,11 +391,12 @@ export function startsTopLevelStatement(tokens: readonly Token[], k: number, stm
   if (!DDL_KEYWORDS.has(w)) return false;
   // `ALTER SYSTEM <action>`: no object noun follows the modifier `SYSTEM`, and no clause starts with it
   if (w === 'ALTER' && up(k + 1) === 'SYSTEM') return true;
-  // The clauses of `ALTER SYSTEM` start with DDL verbs (`ALTER TABLE PLACEMENT`, `ALTER AUDIT LOG`, `CREATE RUNTIMEDUMP`)
-  if (first === 'ALTER' && up(stmtStart + 1) === 'SYSTEM') return false;
   let j = k + 1;
   while (VALID_DDL_MODIFIERS.has(up(j))) j++;
   if (!VALID_DDL_NOUNS.has(up(j))) return false;
+  // `ALTER SYSTEM` actions that start with a DDL verb: most name no object (`ALTER CONFIGURATION`, `CREATE RUNTIMEDUMP`);
+  // `ALTER TABLE PLACEMENT` and `ALTER AUDIT LOG` do, and the word after the noun tells them from a statement.
+  if (first === 'ALTER' && up(stmtStart + 1) === 'SYSTEM' && ALTER_SYSTEM_CLAUSE_WORDS.has(up(j + 1))) return false;
   // In an `ALTER` statement, a clause drops, alters or renames a part of the object (`DROP CONSTRAINT c`, `DROP INDEX ON
   // ...`): its noun has catalog role `alter-clause-noun`, or a reserved word follows it where a statement names its object.
   return first !== 'ALTER' || (!ALTER_CLAUSE_NOUNS.has(up(j)) && !RESERVED.has(up(j + 1)));

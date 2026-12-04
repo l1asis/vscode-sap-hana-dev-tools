@@ -212,6 +212,11 @@ export const ALTER_CLAUSE_NOUNS: ReadonlySet<string> = new Set<string>([
   'CERTIFICATE', 'CONSTRAINT', 'CREDENTIAL', 'LDAP',
 ]);
 
+/** Word after the object noun of an `ALTER SYSTEM` action that starts with a DDL verb (`ALTER SYSTEM ALTER TABLE PLACEMENT`, `ALTER SYSTEM ALTER AUDIT LOG`). Context: Line start inside a top-level ALTER SYSTEM statement, after `<DDL verb> <noun>`: the DDL verb starts no statement (HANA-SYN-025 item 6b). Catalog role `alter-system-clause-word`. */
+export const ALTER_SYSTEM_CLAUSE_WORDS: ReadonlySet<string> = new Set<string>([
+  'LOG', 'PLACEMENT',
+]);
+
 /** Object noun suggested by the DDL object keyword typo QuickFix. Context: After CREATE / ALTER / DROP (HANA-SYN-021). Catalog role `ddl-typo-target`. */
 export const DDL_TYPO_CANDIDATES: ReadonlySet<string> = new Set<string>([
   'COLLECTION', 'COLUMN', 'CONSTRAINT', 'FUNCTION', 'INDEX', 'LIBRARY', 'PROCEDURE', 'PROJECTION', 'ROLE',
