@@ -213,6 +213,28 @@ export function createClauseHooks(
     const fix = suggestSlotKeyword(t.text, words);
     if (fix) throw new Stop({ ruleId: 'HANA-SYN-021', tokIdx: k, message: `Unknown keyword '${t.text}' ${context}. Did you mean '${fix}'?`, replaceWith: fix });
   };
+  /**
+   * Committed keyword slot (`syntax-rules.md`, `HANA-SYN-042` *Committed and speculative keyword slots*): the word just
+   * consumed, read in a keyword position, leaves only `words` as its continuation (`RESET` -> `BY`). Consumes one of
+   * them. A typo of one is `HANA-SYN-021`; anything else is `HANA-SYN-025` on the committing word, with `Insert` for
+   * each choice (preferred when there is one). A slot after an expression or a name uses {@link expect}: the parser
+   * may have stopped short of it.
+   */
+  const commit = (words: readonly string[], production: string): void => {
+    for (const w of words) if (eat(w)) return;
+    const kw = i - 1;
+    const t = tok(i);
+    if (t?.type === 'word' && !KEYWORDS.has(up(i))) {
+      const fix = words.length === 1 ? suggestSlotKeyword(t.text, words) : suggestOptionKeyword(t.text, words);
+      if (fix) throw new Stop({ ruleId: 'HANA-SYN-021', tokIdx: i, message: `Unknown keyword '${t.text}' after '${tx(kw)}'. Did you mean '${fix}'?`, replaceWith: fix });
+    }
+    const quoted = words.map((w) => `'${w}'`);
+    const what = quoted.length === 1 ? quoted[0] : `${quoted.slice(0, -1).join(', ')} or ${quoted[quoted.length - 1]}`;
+    const message = `Incomplete ${production}: missing ${what} after '${tx(kw)}'.`;
+    if (words.length === 1) throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: kw, message, insert: { afterTok: kw, text: ` ${words[0]}` } });
+    const fixes = words.map((w): IssueFix => ({ title: `Insert '${w}'`, from: [kw, 'end'], to: [kw, 'end'], text: ` ${w}`, preferred: false }));
+    throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: kw, message, fixes });
+  };
 
   /** Skips a balanced `(` ... `)` / `[` ... `]` group starting at `i`. */
   const skipGroup = (): void => {
@@ -864,7 +886,7 @@ export function createClauseHooks(
         eat('NOT');
         if (eat('NULL') || eat('TRUE') || eat('FALSE') || eat('UNKNOWN')) continue;
         if (eat('DISTINCT')) {
-          expect('FROM');
+          commit(['FROM'], "'IS DISTINCT FROM' predicate");
           expr(4);
           continue;
         }
@@ -1102,7 +1124,7 @@ export function createClauseHooks(
         for (;;) {
           expr(0);
           eat('ASC') || eat('DESC');
-          if (eat('NULLS') && !eat('FIRST') && !eat('LAST')) throw BAIL;
+          if (eat('NULLS')) commit(['FIRST', 'LAST'], 'ORDER BY item');
           if (!eat(',')) return true;
         }
       case 'LEVELS':
@@ -1364,10 +1386,11 @@ export function createClauseHooks(
       } else if (eat('LEFT') || eat('RIGHT') || eat('FULL')) {
         eat('OUTER');
       }
-      while (eat('MANY') || eat('ONE') || eat('EXACT') || eat('TO')) {
-        /* join cardinality */
-      }
-      expect('JOIN');
+      let cardinality = false;
+      while (eat('MANY') || eat('ONE') || eat('EXACT') || eat('TO')) cardinality = true;
+      // A join type commits to `JOIN`. After a cardinality word the slot stays speculative: `ONE` may be meant as an alias.
+      if (cardinality) expect('JOIN');
+      else commit(['JOIN'], 'join');
       tableRef(inParens);
       if (eat('ON')) {
         condition();
@@ -1453,7 +1476,8 @@ export function createClauseHooks(
     }
     if (isWord(i, 'GROUP')) {
       i++;
-      expect('BY');
+      if (isWord(i, 'CLUSTER')) throw BAIL; // GROUP CLUSTER BY <column> USING <algorithm>: spatial clustering, long tail
+      commit(['BY'], 'query');
       const follow = groupByFollow(inParens);
       for (;;) {
         if (isWord(i, 'GROUPING') && isWord(i + 1, 'SETS')) {
@@ -1512,14 +1536,12 @@ export function createClauseHooks(
     }
     if (isWord(i, 'ORDER')) {
       i++;
-      expect('BY');
+      commit(['BY'], 'query');
       const follow = orderByFollow(inParens);
       for (;;) {
         expr(0);
         eat('ASC') || eat('DESC');
-        if (eat('NULLS')) {
-          if (!eat('FIRST') && !eat('LAST')) throw BAIL;
-        }
+        if (eat('NULLS')) commit(['FIRST', 'LAST'], 'ORDER BY item');
         boundary(follow, 'ORDER BY item', inParens);
         if (!eat(',')) break;
         listComma(follow);
@@ -1528,7 +1550,7 @@ export function createClauseHooks(
     if (eat('LIMIT')) {
       expr(5);
       if (eat('OFFSET')) expr(5);
-      if (eat('TOTAL')) expect('ROWCOUNT');
+      if (eat('TOTAL')) commit(['ROWCOUNT'], 'LIMIT clause');
       boundary(['FOR', 'WITH', 'INTO', ...(inParens ? [] : [';', ...BLOCK_STOPS])], 'LIMIT clause', inParens);
     }
     if (isWord(i, 'FOR') || isWord(i, 'INTO')) throw BAIL; // FOR UPDATE / SHARE LOCK / JSON / XML, post-query INTO
@@ -1629,7 +1651,7 @@ export function createClauseHooks(
         // `WITH SQL STATISTICS INTO <row_var> DO <statement>` (collect_statistics_clause)
         if (isWord(i + 1, 'SQL') && isWord(i + 2, 'STATISTICS')) {
           i += 3;
-          expect('INTO');
+          commit(['INTO'], 'WITH SQL STATISTICS clause');
           targetName();
           expect('DO');
           statement(scope);
@@ -1674,7 +1696,7 @@ export function createClauseHooks(
               finish('WHERE condition', 'cond');
             } else if (eat('WITH')) {
               expect('PRIMARY');
-              expect('KEY');
+              commit(['KEY'], 'WITH PRIMARY KEY clause');
               finish(`${w} statement`);
             }
           }
@@ -1847,7 +1869,7 @@ export function createClauseHooks(
       case 'CREATE': {
         i++;
         const orReplaceIdx = isWord(i, 'OR') ? i : -1;
-        if (eat('OR')) expect('REPLACE');
+        if (eat('OR')) commit(['REPLACE'], 'CREATE statement');
         const k = up(i);
         if (k === 'VIEW') view(orReplaceIdx);
         else if (k === 'PROJECTION' && isWord(i + 1, 'VIEW')) {
@@ -2242,9 +2264,7 @@ export function createClauseHooks(
     const shown = isWord(i, '$') && tx(i + 1) === '.' ? `$.${tx(i + 2)}` : tx(i); // document path `$."b"`
     throw new Stop({ ruleId: 'HANA-SYN-023', tokIdx: i, message: `Expected ',' before ${what} '${shown}'.`, insertCommaAfter: i - 1 });
   };
-  const onOff = (): void => {
-    if (!eat('ON') && !eat('OFF')) throw BAIL;
-  };
+  const onOff = (): void => commit(['ON', 'OFF'], 'column definition');
   const needString = (): void => {
     if (tok(i)?.type !== 'string') throw BAIL;
     i++;
@@ -2256,7 +2276,7 @@ export function createClauseHooks(
   /** `[BTREE | CPBTREE | INVERTED { HASH | VALUE | INDIVIDUAL }]` (`rs_tree_type_index`, `cs_inverted_type_index`). */
   const indexTypeOpt = (): void => {
     if (eat('BTREE') || eat('CPBTREE')) return;
-    if (eat('INVERTED') && !eat('HASH') && !eat('VALUE') && !eat('INDIVIDUAL')) throw BAIL;
+    if (eat('INVERTED')) commit(['HASH', 'VALUE', 'INDIVIDUAL'], 'index type');
   };
   /** A data type follows at `k`: a built-in type word, a quoted (user-defined) type, or a qualified type name. */
   const typeAt = (k: number): boolean => {
@@ -2324,14 +2344,15 @@ export function createClauseHooks(
       if (isWord(i, 'ON') && (isWord(i + 1, 'UPDATE') || isWord(i + 1, 'DELETE'))) {
         i += 2;
         if (eat('CASCADE') || eat('RESTRICT')) continue;
-        if (eat('SET') && (eat('NULL') || eat('DEFAULT'))) continue;
-        throw BAIL;
+        if (!eat('SET')) throw BAIL; // other referential actions: long tail
+        commit(['NULL', 'DEFAULT'], 'REFERENCES clause');
+        continue;
       }
       if (isWord(i, 'NOT') && (isWord(i + 1, 'ENFORCED') || isWord(i + 1, 'VALIDATED'))) i += 2;
       else if (eat('ENFORCED') || eat('VALIDATED')) {
         /* constraint enforcement */
       } else if (eat('INITIALLY')) {
-        if (!eat('IMMEDIATE') && !eat('DEFERRED')) throw BAIL;
+        commit(['IMMEDIATE', 'DEFERRED'], 'REFERENCES clause');
       } else return;
     }
   };
@@ -2391,12 +2412,12 @@ export function createClauseHooks(
           if (next !== 'ALWAYS' && next !== 'BY') return;
           i++;
           if (eat('BY')) {
-            expect('DEFAULT');
-            expect('AS');
-            expect('IDENTITY');
+            commit(['DEFAULT'], 'column definition');
+            commit(['AS'], 'column definition');
+            commit(['IDENTITY'], 'column definition');
           } else {
             expect('ALWAYS');
-            expect('AS');
+            commit(['AS'], 'column definition');
             if (eat('ROW')) {
               if (!eat('START') && !eat('END')) throw BAIL;
               eat('COMMIT');
@@ -2422,21 +2443,21 @@ export function createClauseHooks(
         case 'DISABLE':
           if (next !== 'SCHEMA') return;
           i += 2;
-          expect('FLEXIBILITY');
+          commit(['FLEXIBILITY'], 'column definition');
           continue;
         case 'FUZZY':
           if (next !== 'SEARCH') return;
           i += 2;
-          if (eat('INDEX')) onOff();
+          commit(['INDEX', 'MODE'], 'column definition');
+          if (up(i - 1) === 'INDEX') onOff();
           else {
-            expect('MODE');
             if (!eat('NULL') && tok(i)?.type === 'string') i++;
           }
           continue;
         case 'PERSISTENT':
           if (next !== 'MEMORY') return;
           i += 2;
-          if (!eat('ON') && !eat('OFF') && !eat('DEFAULT')) throw BAIL;
+          commit(['ON', 'OFF', 'DEFAULT'], 'column definition');
           continue;
         case 'COMMENT':
         case 'CONFIGURATION':
@@ -2501,7 +2522,7 @@ export function createClauseHooks(
         case 'PHRASE':
           if (next !== 'INDEX') return;
           i += 2;
-          expect('RATIO');
+          commit(['RATIO'], 'column definition');
           expr(5);
           continue;
         case 'SEARCH':
@@ -2568,7 +2589,7 @@ export function createClauseHooks(
   const tableConstraint = (): void => {
     if (eat('CONSTRAINT')) nameTok();
     if (eat('PRIMARY')) {
-      expect('KEY');
+      commit(['KEY'], 'table constraint');
       indexTypeOpt();
       if (tx(i) !== '(') throw BAIL;
       columnList('column', { order: true });
@@ -2577,7 +2598,7 @@ export function createClauseHooks(
       if (tx(i) !== '(') throw BAIL;
       columnList('column', { order: true });
     } else if (eat('FOREIGN')) {
-      expect('KEY');
+      commit(['KEY'], 'table constraint');
       if (tx(i) !== '(') throw BAIL;
       columnList('column');
       expect('REFERENCES');
@@ -2686,7 +2707,7 @@ export function createClauseHooks(
     i++;
     targetName();
     expect('AS');
-    expect('TABLE');
+    commit(['TABLE'], 'table type');
     if (tx(i) !== '(') throw BAIL;
     tableElements();
   };
@@ -2874,9 +2895,9 @@ export function createClauseHooks(
     };
     while (!atEnd()) {
       if (eat('NO')) {
-        expect('GRANT');
-        expect('TO');
-        expect('CREATOR');
+        commit(['GRANT'], 'user group');
+        commit(['TO'], 'user group');
+        commit(['CREATOR'], 'user group');
       } else if (eat('SET')) {
         expectKeyword('PARAMETER', "'SET'");
         for (;;) {
@@ -2894,22 +2915,22 @@ export function createClauseHooks(
         }
       } else if (eat('ENABLE') || eat('DISABLE')) {
         if (eat('PARAMETER')) {
-          expect('SET');
+          commit(['SET'], 'user group');
           needString();
-        } else if (eat('CLIENT')) expect('CONNECT');
-        else if (eat('USER')) expect('ADMIN'); // [XSC] [XSA] (2.0)
+        } else if (eat('CLIENT')) commit(['CONNECT'], 'user group');
+        else if (eat('USER')) commit(['ADMIN'], 'user group'); // [XSC] [XSA] (2.0)
         else {
           expectKeyword('CONNECT', `'${up(i - 1)}'`);
-          expect('RESTRICTION');
+          commit(['RESTRICTION'], 'user group');
           names();
         }
       } else if (eat('DROP')) {
-        expect('CONNECT');
-        expect('RESTRICTION');
+        commit(['CONNECT'], 'user group');
+        commit(['RESTRICTION'], 'user group');
         names();
       } else if (eat('ADD') || eat('ALTER') || isWord(i, 'CONNECT')) {
         expectKeyword('CONNECT', `'${up(i - 1)}'`);
-        expect('RESTRICTION');
+        commit(['RESTRICTION'], 'user group');
         connectRestrictions();
       } else {
         boundary(follow, 'user group clause', false);
@@ -2929,15 +2950,15 @@ export function createClauseHooks(
     expectKeyword('PLAN', "'EXPLAIN'");
     if (eat('SET')) {
       expectKeyword('STATEMENT_NAME', "'SET'");
-      expect('=');
+      commit(['='], 'EXPLAIN PLAN statement');
       if (tok(i)?.type !== 'string') throw BAIL;
       i++;
     }
     expectKeyword('FOR', 'EXPLAIN PLAN header');
     if (isWord(i, 'SQL') && isWord(i + 1, 'PLAN')) {
       i += 2;
-      expect('CACHE');
-      expect('ENTRY');
+      commit(['CACHE'], 'EXPLAIN PLAN statement');
+      commit(['ENTRY'], 'EXPLAIN PLAN statement');
       expr(5);
       if (eat('VARIANT')) expr(5);
       finish('SQL plan cache entry');
@@ -3062,30 +3083,49 @@ export function createClauseHooks(
     finish('virtual table name');
   };
 
-  /** `SEQUENCE <name> { <sequence_option> }` */
+  /**
+   * `SEQUENCE <name> [<option> {[,] <option>}] [RESET BY <subquery>]` (`syntax-rules.md`, `HANA-SYN-042` *Sequences*).
+   * Every option keyword commits to its continuation, so a missing word or value is `HANA-SYN-025`.
+   */
   const sequence = (): void => {
+    const ctx = 'sequence';
     expect('SEQUENCE');
     targetName();
-    const OPTIONS = ['START', 'INCREMENT', 'MAXVALUE', 'MINVALUE', 'NO', 'CYCLE', 'CACHE', 'RESET', 'RESTART', ';', ...BLOCK_STOPS];
+    const OPTIONS = ['START', 'INCREMENT', 'MAXVALUE', 'MINVALUE', 'NO', 'CYCLE', 'CACHE', 'RESET', 'RESTART', ',', ';', ...BLOCK_STOPS];
+    /** An option value: the end, `,` or the next option keyword means it is missing. */
+    const value = (what: string): void => {
+      if (atEnd() || OPTIONS.includes(up(i) || tx(i))) missing(what, ctx);
+      expr(5);
+    };
     while (!atEnd()) {
       if (eat('START') || eat('RESTART')) {
-        expect('WITH');
-        expr(5);
+        const kind = up(i - 1) === 'START' ? 'a start value' : 'a restart value';
+        commit(['WITH'], ctx);
+        value(kind);
       } else if (eat('INCREMENT')) {
-        expect('BY');
-        expr(5);
+        commit(['BY'], ctx);
+        value('an increment value');
       } else if (eat('MAXVALUE') || eat('MINVALUE') || eat('CACHE')) {
-        expr(5);
+        const w = up(i - 1);
+        value(w === 'CACHE' ? 'a cache size' : w === 'MAXVALUE' ? 'a maximum value' : 'a minimum value');
       } else if (eat('NO')) {
-        if (!eat('MAXVALUE') && !eat('MINVALUE') && !eat('CYCLE') && !eat('CACHE')) throw BAIL;
+        commit(['MAXVALUE', 'MINVALUE', 'CYCLE', 'CACHE'], ctx);
       } else if (eat('CYCLE')) {
         /* flag */
       } else if (eat('RESET')) {
-        expect('BY');
-        throw BAIL; // RESET BY <subquery>: long tail
+        commit(['BY'], ctx);
+        if (atEnd() || tx(i) === ';') missing('a subquery', ctx);
+        query(false);
+        finish('RESET BY subquery');
+        return;
       } else {
         boundary(OPTIONS, 'sequence option', false);
         throw BAIL;
+      }
+      // `<option>, <option>`: the options may be separated by commas
+      if (tx(i) === ',') {
+        if (!tok(i + 1) || tx(i + 1) === ';') trailingComma(i);
+        i++;
       }
     }
   };
