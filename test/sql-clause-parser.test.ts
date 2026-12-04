@@ -83,6 +83,19 @@ test('HANA-SYN-025 / 042: SIGNAL without a condition, error code or MESSAGE_TEXT
   ];
   for (const [s, expected, fixed] of cases) assert.deepEqual(check(s), [[expected], fixed], s);
 
+  // An incomplete statement right before `END` is reported once: its missing `;` is not reported as well
+  for (const [s, expected] of [
+    ['  SIGNAL', 'HANA-SYN-025:SIGNAL'],
+    ['  SIGNAL SQL_ERROR_CODE', 'HANA-SYN-025:SQL_ERROR_CODE'],
+    ["  SIGNAL SQL_ERROR_CODE 10001 SET = 'x'", 'HANA-SYN-025:SET'],
+    ['  DECLARE x', 'HANA-SYN-025:x'],
+    ['  IF 1 = 1 THEN\n    SIGNAL\n  END IF;', 'HANA-SYN-025:SIGNAL'],
+  ] as const) {
+    assert.deepEqual(blamed('hanasql', doBlock(s)), [expected], s);
+  }
+  // A complete statement before `END` still misses its `;`
+  assert.deepEqual(blamed('hanasql', doBlock('  SIGNAL SQL_ERROR_CODE 10001')), ['HANA-SYN-025:END']);
+
   // Valid: a condition name or `SQL_ERROR_CODE <n>`, with or without a message; `RESIGNAL` alone in a handler
   for (const s of [
     'SIGNAL c;',
