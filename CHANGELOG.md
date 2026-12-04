@@ -2,6 +2,15 @@
 
 All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
 
+## [0.21.2] - 2026-12-04
+
+### Fixed
+
+- **Missing `;` Between Top-Level Statements (`HANA-SYN-025`):** In a `.sql` file, a missing `;` between two complete statements is now reported on the first word of the second one, with the QuickFix `Insert ';'`. This covers any statement after the `END` of a routine or `DO` body, on the next line or the same one, and a statement on a new line after another one when it starts with a query, `INSERT INTO`, `UPDATE`, `DELETE`, `UPSERT`, `MERGE INTO`, `CALL`, `COMMIT`, `ROLLBACK`, `DO BEGIN`, `GRANT`, `REVOKE`, `IMPORT`, `EXPORT`, `COMMENT ON`, `EXPLAIN PLAN`, `ALTER SYSTEM` or a DDL verb with an object, such as `DROP TABLE`. Clauses that start with such a verb stay valid, as in `ALTER TABLE t DROP CONSTRAINT c`, `ALTER SYSTEM ALTER CONFIGURATION`, `GRANT CREATE SCHEMA TO u` or `MERGE PARTITIONS`. The `;` after a file's last statement and after a routine's final `END` stays optional, and `END WITH HINT (...)` and headerless HDI artifacts are unchanged.
+- **One Error Instead of Several:** `UPDATE t SET a = 1` followed by `DELETE FROM u;` on the next line reported a missing operator, often several times. It is now one missing `;`. A missing `;` no longer hides the next statement's own error, so `SELECT a FROM t` followed by `SELECT FROM u;` reports both.
+- **Statements After `WITH` Clauses and `END`:** A `WITH` clause such as `WITH SYSTEM VERSIONING ...` or `WITH HINT (...)` no longer hides a missing `;` before a following `SELECT`. `END` followed by a statement such as `COMMIT;` on the next line is no longer read as a block label. Both also apply inside `BEGIN ... END`.
+- **Code After a Routine's `END`:** A `DO BEGIN` block after a routine whose `END` has no `;` no longer reports its `DECLARE`s as misplaced (`HANA-SYN-029`). The missing `;` check now also continues after an R or GraphScript routine.
+
 ## [0.21.1] - 2026-12-04
 
 ### Added
