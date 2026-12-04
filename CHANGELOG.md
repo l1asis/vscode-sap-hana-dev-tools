@@ -2,6 +2,23 @@
 
 All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
 
+## [0.21.1] - 2026-12-04
+
+### Added
+
+- **Reserved Words as Declared Names (`HANA-SYN-045`):** A reserved word used as an unquoted name is now an error, with the QuickFix `Quote as "<WORD>"`. This covers `DECLARE` names (variables, constants, table variables, cursors, conditions), routine and cursor parameters, `FOR` loop variables, and the columns of `CREATE TABLE`, `ALTER TABLE ... ADD | ALTER`, `TYPE ... AS TABLE` and `TABLE (...)` types. Before, `CREATE COLUMN TABLE t (where INT)` passed, and `FOR where IN 1..3` reported a missing operator. Quoted names such as `"WHERE"` and non-reserved keywords such as `name` or `type` stay valid.
+
+### Fixed
+
+- **Missing Keywords Are Reported (`HANA-SYN-025`):** When a word allows only one continuation and it is missing, the check no longer stops silently. It reports the missing word on the word before the gap, such as `missing 'BY' after 'RESET'`, with an `Insert` QuickFix. Where several words are possible, as after `NO` in a sequence or `NULLS` in `ORDER BY`, each is offered. A misspelled keyword is still a typo (`HANA-SYN-021`). This applies to sequences, `GROUP BY` and `ORDER BY`, joins, `IS [NOT] DISTINCT FROM`, `CREATE OR REPLACE`, table constraints and options, user groups, `EXEC ... READS SQL DATA`, anonymized views and `EXPLAIN PLAN`.
+- **Sequences:** `,` between sequence options (`START WITH 1, INCREMENT BY 1`) is no longer reported as unexpected. A missing option value after `START WITH`, `INCREMENT BY`, `MAXVALUE` and the like is reported, and so are mistakes inside the `RESET BY` query.
+- **Missing `;` Between Statements (`HANA-SYN-025`):** In a `BEGIN ... END` body, a missing `;` is now reported between a statement and a following DDL statement (`DECLARE`, a query, an assignment, DML or `CALL` before `CREATE`, `ALTER`, `DROP`, `RENAME` or `TRUNCATE`), and between `CREATE` or `ALTER` and a following query. When a missing `;` let the next statement read as a clause, as in `CREATE USERGROUP g` followed by `DROP USERGROUP g;`, the missing `;` is now reported instead of a missing keyword with a QuickFix that made it worse.
+- **Exception Handlers and Declarations:** A handler header without `EXIT` or `CONTINUE`, `HANDLER` or `FOR`, without a condition or without a handler statement is now reported with an `Insert` QuickFix, and so is a token that cannot be a condition. A `DECLARE` without a data type, an unexpected word after the type and a missing `,` in `DECLARE i j INTEGER` are reported too. `DECLARE r ROW (a INT, b NVARCHAR(5))` no longer reports a missing comma.
+- **`SIGNAL` Statements:** `SIGNAL` without a condition name or `SQL_ERROR_CODE`, `SQL_ERROR_CODE` without an integer code, and `SET` without `MESSAGE_TEXT` are now reported. `RESIGNAL;` stays valid.
+- **One Error for an Incomplete Statement Before `END`:** An incomplete statement directly before `END` no longer also gets a missing `;` error. A complete statement there still does.
+- **Misspelled Clause Words Before `(` (`HANA-SYN-021`):** `WITH ANONYMISATION (...)`, `WITH ASSOCIATONS (...)` and `CONNECT RESTRICTON (...)` are reported as typos with a `Replace` QuickFix, instead of as missing commas inside the parentheses. Calls and CTEs with similar names keep their comma check.
+- **Pragmas Before Routine Parameters (`HANA-SYN-023`):** A pragma such as `@AnalyzerSuppress('...')` in front of a parameter is no longer reported as a missing comma. A pragma that follows a parameter without a `,` still is.
+
 ## [0.21.0] - 2026-12-04
 
 ### Added
