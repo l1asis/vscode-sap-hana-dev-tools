@@ -241,7 +241,7 @@
         "analyzer"
       ],
       "description": "DDL statement verb.",
-      "context": "Statement start in a routine body (read-only checks)."
+      "context": "Statement start in a routine body (read-only checks; HANA-SYN-025 missing `;` after a DECLARE)."
     },
     "procedure-dml-statement": {
       "group": "context",

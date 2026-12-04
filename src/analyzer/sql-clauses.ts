@@ -48,6 +48,7 @@ import {
   CLAUSE_SYNTAX_CALLS,
   COLUMN_ATTRIBUTE_STARTERS,
   CURSOR_ATTRIBUTES,
+  DDL_KEYWORDS,
   EXPR_CLAUSE_TERMINATORS,
   EXPR_INFIX_DIRECT,
   FOLLOW_HIDDEN,
@@ -356,8 +357,10 @@ export function createClauseHooks(
   /**
    * A new statement starts on a new line at `k` inside a block (`x := 1` + newline + `y := 2`): the previous statement
    * misses its `;`. The token before `k` must not continue an expression (`=`, `,`, `AND`, an operator, ...).
+   * With `ddl`, a DDL verb (catalog role `ddl-statement`: `CREATE`, `ALTER`, `DROP`, ...) starts one too: only where
+   * no clause of the current statement can begin with it (the type of a `DECLARE`).
    */
-  const statementStartsAt = (k: number): boolean => {
+  const statementStartsAt = (k: number, ddl = false): boolean => {
     const t = tok(k);
     const p = T[k - 1];
     if (!blockScope || !t || !p || k <= stmtStart || t.nlBefore === 0) return false;
@@ -369,7 +372,7 @@ export function createClauseHooks(
     if (t.type !== 'word') return false;
     const w = up(k);
     const pw = p.type === 'word' ? p.text.toUpperCase() : '';
-    if (UNAMBIGUOUS_STMT_START_WORDS.has(w)) return true;
+    if (UNAMBIGUOUS_STMT_START_WORDS.has(w) || (ddl && DDL_KEYWORDS.has(w))) return true;
     if (w === 'INSERT') return !['AFTER', 'BEFORE', 'INSTEAD'].includes(pw);
     if (w === 'UPDATE') return !['FOR', 'ON', 'AFTER', 'BEFORE'].includes(pw);
     if (w === 'DELETE') return !['ON', 'AFTER', 'BEFORE'].includes(pw);
@@ -430,8 +433,8 @@ export function createClauseHooks(
   };
 
   /** `HANA-SYN-025` with `Insert ';'` when a new statement starts at `i` (see {@link statementStartsAt}). */
-  const missingSemicolon = (): void => {
-    if (statementStartsAt(i)) {
+  const missingSemicolon = (ddl = false): void => {
+    if (statementStartsAt(i, ddl)) {
       throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: i, message: `Missing ';' at end of preceding statement before '${tx(i)}'.`, insert: { afterTok: i - 1, text: ';' } });
     }
   };
@@ -2017,7 +2020,7 @@ export function createClauseHooks(
     let sawType = false;
     const typeFrom = i;
     while (!atEnd() && !isWord(i, 'DEFAULT') && tx(i) !== '=' && tx(i) !== ':=' && !(isWord(i, 'NOT') && isWord(i + 1, 'NULL'))) {
-      missingSemicolon(); // `DECLARE v INT` + newline + `SELECT ...`
+      missingSemicolon(true); // `DECLARE v INT` + newline + `SELECT ...` or `CREATE TABLE ...`
       if (tx(i) === '(' || tx(i) === '[') skipGroup();
       else i++;
       sawType = true;
