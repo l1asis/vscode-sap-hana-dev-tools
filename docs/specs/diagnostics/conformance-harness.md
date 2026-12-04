@@ -150,8 +150,19 @@ Each mutant applies one operator at one site of one source. Mutants are enumerat
 | `drop-signal-code` | The number after `SQL_ERROR_CODE` in a `SIGNAL` / `RESIGNAL` statement (`syntax-rules.md` `HANA-SYN-042` *Signals*) | exactly one `error` of category `syntax` |
 | `drop-signal-set` | The `SET` of `[RE]SIGNAL ... SET MESSAGE_TEXT` | exactly one `error` of category `syntax` |
 | `drop-message-text` | The `MESSAGE_TEXT` of `[RE]SIGNAL ... SET MESSAGE_TEXT` | exactly one `error` of category `syntax` |
+| `drop-join-on` | The `ON <condition>` of a join (`JOIN <name> [[AS] <alias>] ON`, outside any parentheses but subqueries; `syntax-rules.md` `HANA-SYN-025` item 7) | exactly one `error` of category `syntax` |
+| `drop-join-condition` | The condition after that `ON`, keeping the `ON` | exactly one `error` of category `syntax` |
+| `drop-cte-as` | The `AS` of a common table expression (`WITH c [(<columns>)] AS (SELECT`, or after `,` in the `WITH` list) | exactly one `error` of category `syntax` |
+| `drop-cast-as` | The `AS` of `CAST(<expr> AS <built-in type>)` | exactly one `error` of category `syntax` |
+| `drop-limit-value` | The value after `LIMIT`, or after the `OFFSET` of `LIMIT <n> OFFSET`, at a query level | exactly one `error` of category `syntax` |
+| `drop-order-by-list` | The items of a query's or window's `ORDER BY` (not one inside a call such as `STRING_AGG(... ORDER BY ...)`, nor one before a window frame) | exactly one `error` of category `syntax` |
+| `drop-group-by-list` | The items of a query's `GROUP BY` | exactly one `error` of category `syntax` |
+| `drop-set-query` | The query after a set operator and its `ALL` / `DISTINCT`: a parenthesized query, or a `SELECT` up to the next set operator, `ORDER`, `LIMIT`, `FOR`, `WITH`, block keyword, `)` or `;` | exactly one `error` of category `syntax` |
+| `drop-exists-subquery` | The `( <subquery> )` after `EXISTS` | exactly one `error` of category `syntax` |
+| `drop-not-operand` | The `( ... )` or `EXISTS ( ... )` after `NOT` | exactly one `error` of category `syntax` |
+| `drop-over-window` | The `( ... )` after the `OVER` of a function that requires a window specification (generated set `WINDOW_FUNCTIONS`) | exactly one `error` of category `syntax` |
 
-A site lies inside `BEGIN ... END` when a `BEGIN` is open: `BEGIN` and `CASE` open a level, `END CASE` and a plain `END` close one, and `END IF | WHILE | FOR | LOOP` and the `END` of a generated validity column (`AS ROW END`) close nothing (their openers are not counted). In a top-level statement with a `PROCEDURE` or `FUNCTION` word, a `;` between its `AS` and `BEGIN` ends a declaration of the routine header, not the statement, and holds no site. Comments, strings and quoted identifiers never hold a site (the formatter tokenizer skips them). A `SIGNAL` / `RESIGNAL` site belongs to the statement that the word starts, up to its `;`; the `SQL_ERROR_CODE` of a handler or condition declaration holds none. Removing a word also removes the white space before it.
+A site lies inside `BEGIN ... END` when a `BEGIN` is open: `BEGIN` and `CASE` open a level, `END CASE` and a plain `END` close one, and `END IF | WHILE | FOR | LOOP` and the `END` of a generated validity column (`AS ROW END`) close nothing (their openers are not counted). In a top-level statement with a `PROCEDURE` or `FUNCTION` word, a `;` between its `AS` and `BEGIN` ends a declaration of the routine header, not the statement, and holds no site. Comments, strings and quoted identifiers never hold a site (the formatter tokenizer skips them). A `SIGNAL` / `RESIGNAL` site belongs to the statement that the word starts, up to its `;`; the `SQL_ERROR_CODE` of a handler or condition declaration holds none. `EXISTS` and `NOT` sites follow a word of catalog role `predicate-slot-prev` (`WHERE`, `AND`, `NOT`, ...). A clause of a query site (a join condition, an `ORDER BY` / `GROUP BY` list, the query after a set operator) ends at the next `,`, `;`, `)` of its depth, or a clause or join word at its depth outside `CASE ... END`. Removing a word also removes the white space before it.
 
 ### 3.3 Known gaps
 
