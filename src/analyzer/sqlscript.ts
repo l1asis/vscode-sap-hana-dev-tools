@@ -13,7 +13,7 @@ import {
   IDENT_CONTEXT_KEYWORDS,
   PROCEDURE_DDL_KEYWORDS,
 } from './keyword-sets';
-import { TYPES } from '../formatter/keywords';
+import { RESERVED, TYPES } from '../formatter/keywords';
 import { analyzeSqlPerformance, declaredArrays, type RoutineParam } from './sql-performance';
 import { analyzeRowOrder } from './sql-order-by';
 import { parseRoutineHeader } from './sql-header';
@@ -327,7 +327,8 @@ function parseRoutineParams(codeTokens: readonly Token[], openIdx: number, close
       else if (t === ',' && depth === 0) break;
       else if (depth === 0 && isWord(codeTokens[k], 'DEFAULT')) hasDefault = true;
     }
-    if (name && (name.type === 'word' || name.type === 'qident')) params.push({ name, mode, hasDefault });
+    // An unquoted reserved word is no name (`syntax-rules.md` `HANA-SYN-045` reports it).
+    if (name && (name.type === 'qident' || (name.type === 'word' && !RESERVED.has(upper(name))))) params.push({ name, mode, hasDefault });
     k++;
   }
   return params;
