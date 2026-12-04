@@ -19,6 +19,7 @@ import { isTableVariableColumnList } from './sql-lexical';
 import { matchKeywordTypo, suggestSlotKeyword } from './typo';
 import { type AnalyzerDiagnostic, type CodeFixSuggestion } from './types';
 import {
+  ALTER_CLAUSE_NOUNS,
   CASE_BODY_STOPS,
   COMPOUND_BOUNDARY_PREV_WORDS,
   DDL_KEYWORDS,
@@ -331,16 +332,17 @@ export function opensCompoundAfterMissingSemicolon(tokens: readonly Token[], i: 
  * - `SELECT` (not a privilege name) or a common table expression, unless a word of catalog role `subselect-context`
  *   precedes it in the statement at depth 0 (a `WITH` only when it starts a common table expression, a `FOR` never),
  *   the statement starts with `REPLACE`, or it follows `<set operator> ALL | DISTINCT`;
- * - `INSERT INTO`, `UPDATE` / `DELETE` (not a trigger event or `FOR UPDATE`), or a SQL statement word of catalog role
- *   `unambiguous-statement-start` (`CALL`, `UPSERT`, `MERGE`, `COMMIT`, `ROLLBACK`);
- * - `DO BEGIN` / `DO (`, `GRANT`, `REVOKE`, `IMPORT`, `EXPORT`, `COMMENT ON`, `EXPLAIN PLAN`;
+ * - `INSERT INTO`, `UPDATE` / `DELETE` (not a trigger event or `FOR UPDATE`), `MERGE INTO`, `MERGE DELTA`, or a SQL
+ *   statement word of catalog role `unambiguous-statement-start` (`CALL`, `UPSERT`, `COMMIT`, `ROLLBACK`);
+ * - `DO BEGIN` / `DO (`, `GRANT`, `REVOKE`, `IMPORT`, `EXPORT`, `COMMENT ON`, `EXPLAIN PLAN`, `ALTER SYSTEM`;
  * - a DDL verb (catalog role `ddl-statement`) followed by an object noun (catalog role `ddl-noun`, after any words of role
  *   `ddl-modifier`): `DROP TABLE`, `CREATE COLUMN TABLE`, `ALTER VIEW`.
  *
  * A verb right before `;` is a starter only when it is `COMMIT` or `ROLLBACK`. Statement verbs that are clauses or names
- * inside a statement are no starters: a DDL verb or `MERGE` in an `ALTER` statement (`ALTER TABLE t` + newline +
- * `DROP CONSTRAINT c`, `MERGE PARTITIONS`), a privilege before the `TO` of a `GRANT` or the `FROM` of a `REVOKE`, and an
- * audit action before the `LEVEL` of `CREATE | ALTER AUDIT POLICY`. SQLScript statements (`DECLARE`, `RETURN`, `EXEC`,
+ * inside a statement are no starters: in an `ALTER` statement, a DDL verb whose noun has catalog role `alter-clause-noun`
+ * or is followed by a reserved word (`ALTER TABLE t` + newline + `DROP CONSTRAINT c`, `ALTER VIEW v DROP INDEX ON ...`),
+ * and in an `ALTER SYSTEM` statement any DDL verb but `ALTER SYSTEM`; a privilege before the `TO` of a `GRANT` or the
+ * `FROM` of a `REVOKE`; and an audit action before the `LEVEL` of `CREATE AUDIT POLICY`. SQLScript statements (`DECLARE`, `RETURN`, `EXEC`,
  * ...) do not stand at the top level and start none.
  */
 export function startsTopLevelStatement(tokens: readonly Token[], k: number, stmtStart: number): boolean {
@@ -361,7 +363,7 @@ export function startsTopLevelStatement(tokens: readonly Token[], k: number, stm
     else if (depth === 0 && tokens[j].type === 'word' && tokens[j - 1]?.text !== '.') before.push(j);
   }
   // Privileges come before the `TO` of a `GRANT` / the `FROM` of a `REVOKE`, audit actions before the `LEVEL` of a policy
-  const auditPolicy = (first === 'CREATE' || first === 'ALTER') && up(stmtStart + 1) === 'AUDIT';
+  const auditPolicy = first === 'CREATE' && up(stmtStart + 1) === 'AUDIT';
   const listEnd = first === 'GRANT' ? 'TO' : first === 'REVOKE' ? 'FROM' : auditPolicy ? 'LEVEL' : '';
   if (listEnd && !before.some((j) => up(j) === listEnd)) return false;
   const withKind = withStart(tokens, k);
@@ -381,12 +383,20 @@ export function startsTopLevelStatement(tokens: readonly Token[], k: number, stm
   if (w === 'GRANT' || w === 'REVOKE' || w === 'IMPORT' || w === 'EXPORT') return true;
   if (w === 'COMMENT') return up(k + 1) === 'ON';
   if (w === 'EXPLAIN') return up(k + 1) === 'PLAN';
-  if (first === 'ALTER' && (w === 'MERGE' || DDL_KEYWORDS.has(w))) return false;
+  // `MERGE INTO`, `MERGE DELTA OF`: `MERGE PARTITIONS` is a clause of `ALTER TABLE`
+  if (w === 'MERGE') return up(k + 1) === 'INTO' || up(k + 1) === 'DELTA';
   if (UNAMBIGUOUS_STMT_START_WORDS.has(w) && SQL_STATEMENT_STARTERS.has(w)) return true;
   if (!DDL_KEYWORDS.has(w)) return false;
+  // `ALTER SYSTEM <action>`: no object noun follows the modifier `SYSTEM`, and no clause starts with it
+  if (w === 'ALTER' && up(k + 1) === 'SYSTEM') return true;
+  // The clauses of `ALTER SYSTEM` start with DDL verbs (`ALTER TABLE PLACEMENT`, `ALTER AUDIT LOG`, `CREATE RUNTIMEDUMP`)
+  if (first === 'ALTER' && up(stmtStart + 1) === 'SYSTEM') return false;
   let j = k + 1;
   while (VALID_DDL_MODIFIERS.has(up(j))) j++;
-  return VALID_DDL_NOUNS.has(up(j));
+  if (!VALID_DDL_NOUNS.has(up(j))) return false;
+  // In an `ALTER` statement, a clause drops, alters or renames a part of the object (`DROP CONSTRAINT c`, `DROP INDEX ON
+  // ...`): its noun has catalog role `alter-clause-noun`, or a reserved word follows it where a statement names its object.
+  return first !== 'ALTER' || (!ALTER_CLAUSE_NOUNS.has(up(j)) && !RESERVED.has(up(j + 1)));
 }
 
 /**
@@ -656,7 +666,9 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
     // Routine / library / trigger / DO headers and their bodies.
     if (HEADER_WORDS.has(w)) {
       const hdr = parseRoutineHeader(T, i, { inLibrary: scope === 'library' });
-      if (hdr) {
+      // A management form (`ALTER FUNCTION f DROP CACHE`) has no body: at the top level it is scanned as a simple
+      // statement, which the next statement may end (`HANA-SYN-025` item 6b).
+      if (hdr && !(hdr.isManagementForm && scope === 'top' && topChecks)) {
         if (hdr.beginIdx < 0) return hdr.nextIdx;
         // A body in another language: an R or GraphScript body is blanked (`foreign-bodies.ts`), so its `END` follows
         // `BEGIN` and the walk goes on after it. Any other body ends the walk.

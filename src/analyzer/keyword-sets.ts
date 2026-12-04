@@ -207,6 +207,11 @@ export const VALID_DDL_MODIFIERS: ReadonlySet<string> = new Set<string>([
   'LOGGING', 'NO', 'ONLINE', 'OR', 'PUBLIC', 'RANGE', 'REPLACE', 'SEARCH', 'SYSTEM', 'TEMPORARY', 'UNIQUE',
 ]);
 
+/** Object noun that also follows a DDL verb in a clause of an ALTER statement (`ALTER TABLE t DROP CONSTRAINT c`, `ALTER PSE p DROP CERTIFICATE c`). Context: Line start inside a top-level ALTER statement: the DDL verb before it starts no statement (HANA-SYN-025 item 6b). Catalog role `alter-clause-noun`. */
+export const ALTER_CLAUSE_NOUNS: ReadonlySet<string> = new Set<string>([
+  'CERTIFICATE', 'CONSTRAINT', 'CREDENTIAL', 'LDAP',
+]);
+
 /** Object noun suggested by the DDL object keyword typo QuickFix. Context: After CREATE / ALTER / DROP (HANA-SYN-021). Catalog role `ddl-typo-target`. */
 export const DDL_TYPO_CANDIDATES: ReadonlySet<string> = new Set<string>([
   'COLLECTION', 'COLUMN', 'CONSTRAINT', 'FUNCTION', 'INDEX', 'LIBRARY', 'PROCEDURE', 'PROJECTION', 'ROLE',
