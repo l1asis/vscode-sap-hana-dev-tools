@@ -664,6 +664,11 @@ test('HANA-SYN-025: missing semicolon after a query, before a block keyword, aft
   reports('  v = 1\n  arr[1] = 2;', 'arr', '  v = 1;\n  arr[1] = 2;');
   reports('  v = 1\n  lt = SELECT 1 AS a FROM dummy;', 'lt', '  v = 1;\n  lt = SELECT 1 AS a FROM dummy;');
   reports('  SELECT 1 INTO v FROM dummy\n  p = :v;', 'p', '  SELECT 1 INTO v FROM dummy;\n  p = :v;');
+  // 2a: a DDL statement after the type of a DECLARE
+  reports('  DECLARE w INTEGER\n  CREATE COLUMN TABLE t (a INT);', 'CREATE', '  DECLARE w INTEGER;\n  CREATE COLUMN TABLE t (a INT);');
+  reports('  DECLARE w INTEGER\n  ALTER TABLE t ADD (b INT);', 'ALTER', '  DECLARE w INTEGER;\n  ALTER TABLE t ADD (b INT);');
+  reports('  DECLARE w DECIMAL(15, 2)\n  DROP TABLE t;', 'DROP', '  DECLARE w DECIMAL(15, 2);\n  DROP TABLE t;');
+  reports('  DECLARE lt TABLE (a INT)\n  TRUNCATE TABLE t;', 'TRUNCATE', '  DECLARE lt TABLE (a INT);\n  TRUNCATE TABLE t;');
   // 2b: a block keyword after the statement, on the same line or the next
   reports('  IF :v > 0 THEN v = 1 END IF;', 'END', '  IF :v > 0 THEN v = 1; END IF;');
   reports('  IF :v > 0 THEN v = 1 ELSE v = 2; END IF;', 'ELSE', '  IF :v > 0 THEN v = 1; ELSE v = 2; END IF;');
@@ -689,6 +694,9 @@ test('HANA-SYN-025: missing semicolon after a query, before a block keyword, aft
     '  lt = WITH c AS (SELECT 1 AS a FROM dummy)\n  SELECT a FROM c;',
     '  INSERT INTO t (a, b)\n  SELECT a, b FROM u;',
     '  DECLARE CURSOR c FOR\n  SELECT a FROM t;',
+    '  DECLARE c CURSOR FOR SELECT a FROM t;\n  CREATE COLUMN TABLE t2 (a INT);',
+    '  DECLARE w INTEGER DEFAULT 0;\n  DROP TABLE t;',
+    '  DECLARE w INTEGER;\n  ALTER TABLE t\n  DROP (a);',
     '  UPDATE t SET\n  a = 1,\n  b = 2\n  WHERE c = 3;',
     '  lt = SELECT a FROM t WITH HINT (NO_INLINE);',
     '  v = CASE WHEN :v > 0 THEN 1 ELSE 2 END;',

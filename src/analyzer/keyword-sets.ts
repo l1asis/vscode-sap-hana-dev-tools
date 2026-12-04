@@ -77,7 +77,7 @@ export const TABLE_VARIABLE_METHODS: ReadonlySet<string> = new Set<string>([
   'DELETE', 'INSERT', 'UPDATE',
 ]);
 
-/** DDL statement verb. Context: Statement start in a routine body (read-only checks). Catalog role `ddl-statement`. */
+/** DDL statement verb. Context: Statement start in a routine body (read-only checks; HANA-SYN-025 missing `;` after a DECLARE). Catalog role `ddl-statement`. */
 export const DDL_KEYWORDS: ReadonlySet<string> = new Set<string>([
   'ALTER', 'CREATE', 'DROP', 'RENAME', 'TRUNCATE',
 ]);

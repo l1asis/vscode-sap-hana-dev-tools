@@ -462,3 +462,9 @@ DO BEGIN
   WITH SYSTEM VERSIONING HISTORY TABLE audit_log_history;
   SELECT COUNT(*) FROM audit_log;
 END;
+
+-- @case declaration before a DDL statement
+DO BEGIN
+  DECLARE v_rows INTEGER;
+  CREATE COLUMN TABLE tmp_rows (a INTEGER);
+END;
