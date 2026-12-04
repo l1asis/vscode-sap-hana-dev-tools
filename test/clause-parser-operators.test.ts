@@ -148,3 +148,108 @@ test('ownership: one diagnostic per mistake, in source order', () => {
   const src = 'SELECT a AS x b FROM t WHERE c 1;';
   assert.deepEqual(rows(src), ["HANA-SYN-023:b|Expected ',' before 'b' in SELECT list.|Insert ','*", "HANA-SYN-024:1|Missing operator between 'c' and '1'.|"]);
 });
+
+test('parser: a query without its join condition, keyword, list or operand (HANA-SYN-025)', () => {
+  const cases: Array<[string, string]> = [
+    ['SELECT a FROM t JOIN u WHERE a = 1;', "HANA-SYN-025:u|Incomplete join: missing 'ON' after 'u'.|Insert 'ON'*"],
+    ['SELECT a FROM t LEFT OUTER JOIN u x;', "HANA-SYN-025:x|Incomplete join: missing 'ON' after 'x'.|Insert 'ON'*"],
+    ['SELECT a FROM t JOIN u JOIN v ON u.b = v.b ORDER BY a;', "HANA-SYN-025:u|Incomplete join: missing 'ON' after 'u'.|Insert 'ON'*"],
+    ['SELECT a FROM t JOIN u ON WHERE a = 1;', "HANA-SYN-025:ON|Incomplete join: missing join condition after 'ON'.|"],
+    ['SELECT a FROM t WHERE EXISTS;', "HANA-SYN-025:EXISTS|Incomplete EXISTS predicate: missing subquery after 'EXISTS'.|"],
+    ['SELECT a FROM t WHERE NOT;', "HANA-SYN-025:NOT|Incomplete condition: missing operand after 'NOT'.|"],
+    ['SELECT a FROM t WHERE a = 1 AND NOT ORDER BY a;', "HANA-SYN-025:NOT|Incomplete condition: missing operand after 'NOT'.|"],
+    ['SELECT CAST(a INT) FROM t;', "HANA-SYN-025:a|Incomplete CAST call: missing 'AS' after 'a'.|Insert 'AS'*"],
+    ['SELECT a FROM t LIMIT;', "HANA-SYN-025:LIMIT|Incomplete LIMIT clause: missing row count after 'LIMIT'.|"],
+    ['SELECT a FROM t LIMIT 10 OFFSET;', "HANA-SYN-025:OFFSET|Incomplete LIMIT clause: missing row offset after 'OFFSET'.|"],
+    ['SELECT a FROM t ORDER BY;', "HANA-SYN-025:ORDER BY|Incomplete ORDER BY clause: missing sort expression after 'BY'.|"],
+    ['SELECT a FROM t GROUP BY HAVING COUNT(*) > 1;', "HANA-SYN-025:GROUP BY|Incomplete GROUP BY clause: missing grouping expression after 'BY'.|"],
+    ['SELECT RANK() OVER (ORDER BY) FROM t;', "HANA-SYN-025:ORDER BY|Incomplete ORDER BY clause: missing sort expression after 'BY'.|"],
+    ['SELECT a FROM t UNION;', "HANA-SYN-025:UNION|Incomplete set operation: missing query after 'UNION'.|"],
+    ['SELECT a FROM (SELECT a FROM t UNION ALL) x;', "HANA-SYN-025:UNION ALL|Incomplete set operation: missing query after 'ALL'.|"],
+    ['WITH c (SELECT 1 FROM DUMMY) SELECT * FROM c;', "HANA-SYN-025:c|Incomplete common table expression: missing 'AS' after 'c'.|Insert 'AS'*"],
+    ['WITH c (x) (SELECT 1 FROM DUMMY) SELECT * FROM c;', "HANA-SYN-025:)|Incomplete common table expression: missing 'AS' after ')'.|Insert 'AS'*"],
+    ['SELECT a FROM (FROM t);', "HANA-SYN-025:(|Incomplete subquery: missing 'SELECT' and its select list after '('.|"],
+    ['SELECT () FROM t;', "HANA-SYN-025:()|Incomplete expression: missing expression after '('.|"],
+    ['SELECT a FROM t WHERE a IN ();', "HANA-SYN-025:()|Incomplete IN list: missing value after '('.|"],
+    ['SELECT ROW_NUMBER() OVER FROM t;', "HANA-SYN-025:OVER|Incomplete window function: missing window specification after 'OVER'.|"],
+  ];
+  for (const [src, expected] of cases) {
+    assert.deepEqual(rows(src), [expected], src);
+    assert.deepEqual(rows(block(`  ${src}`)), [expected], `block: ${src}`);
+  }
+  // A cursor query is checked the same way
+  assert.deepEqual(rows('DO BEGIN\n  DECLARE CURSOR c FOR SELECT a FROM t UNION;\nEND;'), ["HANA-SYN-025:UNION|Incomplete set operation: missing query after 'UNION'.|"]);
+});
+
+test('parser: IN without parentheses, repeated and conflicting modifiers (HANA-SYN-024)', () => {
+  const cases: Array<[string, string]> = [
+    ['SELECT a FROM t WHERE a IN 1, 2;', "HANA-SYN-024:1|Expected '(' before '1': the values after 'IN' are enclosed in parentheses.|Enclose the IN list in parentheses*"],
+    ['SELECT a FROM t WHERE a IN 1, 2 ORDER BY a;', "HANA-SYN-024:1|Expected '(' before '1': the values after 'IN' are enclosed in parentheses.|Enclose the IN list in parentheses*"],
+    // The list may go on after `AND`: no QuickFix
+    ['SELECT a FROM t WHERE a IN 1, 2 AND b = 1;', "HANA-SYN-024:1|Expected '(' before '1': the values after 'IN' are enclosed in parentheses.|"],
+    ['SELECT DISTINCT DISTINCT a FROM t;', "HANA-SYN-024:DISTINCT|Unexpected 'DISTINCT' after 'DISTINCT'.|Remove duplicate 'DISTINCT'*"],
+    ['SELECT DISTINCT ALL a FROM t;', "HANA-SYN-024:ALL|Unexpected 'ALL' after 'DISTINCT'.|Remove 'ALL'"],
+    ['SELECT COUNT(DISTINCT DISTINCT a) FROM t;', "HANA-SYN-024:DISTINCT|Unexpected 'DISTINCT' after 'DISTINCT'.|Remove duplicate 'DISTINCT'*"],
+    ['SELECT a FROM t ORDER BY a ASC DESC;', "HANA-SYN-024:DESC|Unexpected 'DESC' after 'ASC'.|Remove 'DESC'"],
+    ['SELECT a FROM t ORDER BY a DESC DESC;', "HANA-SYN-024:DESC|Unexpected 'DESC' after 'DESC'.|Remove duplicate 'DESC'*"],
+    ['SELECT RANK() OVER (ORDER BY a ASC DESC) FROM t;', "HANA-SYN-024:DESC|Unexpected 'DESC' after 'ASC'.|Remove 'DESC'"],
+  ];
+  for (const [src, expected] of cases) {
+    assert.deepEqual(rows(src), [expected], src);
+    assert.deepEqual(rows(block(`  ${src}`)), [expected], `block: ${src}`);
+  }
+});
+
+test('parser: QuickFixes for a missing ON, AS or IN parentheses and a repeated modifier', () => {
+  const fixed = (src: string, title: string): string => {
+    const fix = syntaxDiags(src).flatMap((d) => d.fixes).find((f) => f.title === title);
+    assert.ok(fix, `${src}: no '${title}'`);
+    return applyTextEdits(src, fix.edits);
+  };
+  assert.equal(fixed('SELECT a FROM t JOIN u WHERE a = 1;', "Insert 'ON'"), 'SELECT a FROM t JOIN u ON WHERE a = 1;');
+  assert.equal(fixed('WITH c (SELECT 1 FROM DUMMY) SELECT * FROM c;', "Insert 'AS'"), 'WITH c AS (SELECT 1 FROM DUMMY) SELECT * FROM c;');
+  assert.equal(fixed('SELECT CAST(a INT) FROM t;', "Insert 'AS'"), 'SELECT CAST(a AS INT) FROM t;');
+  assert.equal(fixed('SELECT a FROM t WHERE a IN 1, 2 ORDER BY a;', 'Enclose the IN list in parentheses'), 'SELECT a FROM t WHERE a IN (1, 2) ORDER BY a;');
+  assert.equal(fixed('SELECT a FROM t WHERE a IN 1, 2;', 'Enclose the IN list in parentheses'), 'SELECT a FROM t WHERE a IN (1, 2);');
+  assert.equal(fixed('SELECT DISTINCT DISTINCT a FROM t;', "Remove duplicate 'DISTINCT'"), 'SELECT DISTINCT a FROM t;');
+  assert.equal(fixed('SELECT a FROM t ORDER BY a ASC DESC;', "Remove 'DESC'"), 'SELECT a FROM t ORDER BY a ASC;');
+  // The deterministic fixes leave a clean statement
+  for (const src of ['WITH c (SELECT 1 FROM DUMMY) SELECT * FROM c;', 'SELECT CAST(a INT) FROM t;', 'SELECT a FROM t WHERE a IN 1, 2;', 'SELECT DISTINCT DISTINCT a FROM t;']) {
+    const d = syntaxDiags(src)[0];
+    assert.deepEqual(rows(applyTextEdits(src, d.fixes.find((f) => f.isPreferred)!.edits)), [], src);
+  }
+});
+
+test('parser: complete joins, lists, casts and windows stay clean (negative)', () => {
+  const valid = [
+    'SELECT a FROM t CROSS JOIN u WHERE a = 1;',
+    'SELECT a FROM t NATURAL JOIN u;',
+    'SELECT a FROM t INNER JOIN u USING (a);',
+    'SELECT a FROM t JOIN u JOIN v ON u.b = v.b ON t.a = u.a;',
+    'SELECT a FROM t JOIN u CROSS JOIN v ON t.a = u.a;',
+    "SELECT a FROM t JOIN u FOR SYSTEM_TIME AS OF '2020-01-01' ON t.a = u.a;",
+    'SELECT a FROM t WHERE a IN (SELECT b FROM u) AND b IN (:lt) AND c IN :lt;',
+    "SELECT CAST(a AS INT), CAST(NULL AS VARCHAR(10)), CAST(a + 1 AS DECIMAL(10, 2)) FROM t;",
+    'SELECT a FROM t LIMIT 10 OFFSET 5;',
+    'SELECT a FROM t UNION ALL SELECT b FROM u UNION DISTINCT SELECT c FROM v;',
+    'WITH c AS (SELECT 1 AS x FROM DUMMY) SELECT * FROM c;',
+    'WITH c (x, y) AS (SELECT 1, 2 FROM DUMMY) SELECT * FROM c;',
+    'SELECT ROW_NUMBER() OVER () FROM t;',
+    'SELECT ROW_NUMBER() OVER (PARTITION BY a ORDER BY b DESC NULLS LAST) FROM t;',
+    'SELECT a FROM t WHERE NOT EXISTS (SELECT 1 FROM u) AND NOT a = 1;',
+    'SELECT DISTINCT a FROM t ORDER BY a ASC, b DESC;',
+    // `NOT`, `EXISTS` and `OVER` are not reserved: a column or alias outside a predicate slot
+    'SELECT exists FROM t;',
+    'SELECT a AS over, SUM(b) over FROM t GROUP BY a;',
+    // `IN` inside a call takes a plain operand
+    "SELECT OCCURRENCES_REGEXPR('a' IN s), SUBSTR_REGEXPR('[0-9]+' IN s) FROM t;",
+  ];
+  for (const src of valid) {
+    assert.deepEqual(rows(src), [], src);
+    assert.deepEqual(rows(block(`  ${src}`)), [], `block: ${src}`);
+  }
+  // A view parameter after a missing `,` is not an IN list
+  assert.deepEqual(rows("CREATE VIEW v (IN p1 NVARCHAR(10) DEFAULT '' IN p2 INT) AS SELECT 1 AS x FROM DUMMY;"), [
+    "HANA-SYN-023:IN|Expected ',' before parameter 'IN'.|Insert ','*",
+  ]);
+});

@@ -144,3 +144,19 @@ FOR UPDATE;
 SELECT order_id FROM orders
 UNION ALL
 SELECT order_id FROM archived_orders;
+
+-- @case nested joins take the inner join condition first
+SELECT o.order_id FROM orders o JOIN order_items i JOIN products p ON p.product_id = i.product_id ON i.order_id = o.order_id;
+SELECT o.order_id FROM orders o JOIN regions r CROSS JOIN currencies c ON r.region_code = o.region_code;
+
+-- @case casts, exists predicates and window functions
+SELECT CAST(emp_id AS NVARCHAR(10)) AS emp_text, RANK() OVER (PARTITION BY dept_id ORDER BY salary DESC) AS pay_rank, ROW_NUMBER() OVER () AS row_no
+FROM employees e
+WHERE NOT EXISTS (SELECT 1 FROM terminated x WHERE x.emp_id = e.emp_id)
+  AND EXISTS (SELECT 1 FROM departments d WHERE d.dept_id = e.dept_id)
+  AND NOT (salary < 1000)
+  AND CAST(hired_on AS DATE) > CAST('2020-01-01' AS DATE);
+
+-- @case IN lists of values and subqueries, common table expression with columns
+WITH dept_pay (dept_id, total) AS (SELECT dept_id, SUM(salary) FROM employees GROUP BY dept_id)
+SELECT dept_id FROM dept_pay WHERE dept_id IN (10, 20) AND dept_id IN (SELECT dept_id FROM departments) ORDER BY total DESC LIMIT 5 OFFSET 5;

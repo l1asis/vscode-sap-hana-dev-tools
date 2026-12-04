@@ -18,6 +18,12 @@
  * `SQL_ERROR_CODE`, the `SET` or the `MESSAGE_TEXT` of a `SIGNAL` / `RESIGNAL` statement (`HANA-SYN-042`
  * *Signals*). Each mutant gets exactly one syntax error.
  *
+ * Query operators (`drop-join-on`, `drop-join-condition`, `drop-cte-as`, `drop-cast-as`, `drop-limit-value`,
+ * `drop-order-by-list`, `drop-group-by-list`, `drop-set-query`, `drop-exists-subquery`, `drop-not-operand`,
+ * `drop-over-window`): remove the `ON` of a join with or without its condition, the `AS` of a common table expression
+ * or `CAST`, or the operand, list or query after a word that needs one (`HANA-SYN-025` items 4 and 7). Each mutant gets
+ * exactly one syntax error.
+ *
  * Spec: docs/specs/diagnostics/conformance-harness.md §3
  */
 import test from 'node:test';
@@ -25,7 +31,17 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { maskForeignBodies } from '../src/analyzer/foreign-bodies';
-import { COMPOUND_BOUNDARY_PREV_WORDS, DDL_KEYWORDS } from '../src/analyzer/keyword-sets';
+import {
+  BLOCK_STOPS,
+  COMPOUND_BOUNDARY_PREV_WORDS,
+  DDL_KEYWORDS,
+  JOIN_STARTERS,
+  PREDICATE_SLOT_PREV,
+  QUERY_CLAUSES,
+  SET_OPERATORS,
+  WINDOW_FUNCTIONS,
+} from '../src/analyzer/keyword-sets';
+import { RESERVED, TYPES } from '../src/formatter/keywords';
 import { isGeneratedRowEnd } from '../src/analyzer/sql-lexical';
 import { tokenize, type Token } from '../src/formatter/tokenizer';
 import { loadFixtureCases, syntaxErrors } from './helpers/conformance';
@@ -44,7 +60,12 @@ const COMPOUND_STARTERS = new Set(['IF', 'WHILE', 'FOR', 'LOOP']);
  * Mutants the analyzer does not report yet, as `<source>:<line>:<operator>` -> reason (§3.3). A listed mutant
  * that is reported fails the suite until its entry is removed.
  */
-const KNOWN_GAPS: ReadonlyMap<string, string> = new Map<string, string>([]);
+const KNOWN_GAPS: ReadonlyMap<string, string> = new Map<string, string>([
+  [
+    'sqlscript.sql#variable and cursor declarations between AS and BEGIN:7:drop-order-by-list',
+    'the query of a cursor declared between a routine header and BEGIN is not parsed by the consuming parser',
+  ],
+]);
 
 interface Source {
   /** Repository-relative path of a sample, or `<fixture file>#<case title>` of a conformance case. */
@@ -173,6 +194,142 @@ function signalSites(text: string): SignalSite[] {
   return sites;
 }
 
+type QueryOperator =
+  | 'drop-join-on'
+  | 'drop-join-condition'
+  | 'drop-cte-as'
+  | 'drop-cast-as'
+  | 'drop-limit-value'
+  | 'drop-order-by-list'
+  | 'drop-group-by-list'
+  | 'drop-set-query'
+  | 'drop-exists-subquery'
+  | 'drop-not-operand'
+  | 'drop-over-window';
+
+interface QuerySite {
+  readonly operator: QueryOperator;
+  /** Offsets of the removed tokens, with the white space before them. */
+  readonly from: number;
+  readonly to: number;
+}
+
+/** Words that end a clause of a query at its own parenthesis depth (§3.2): the next clause, a block keyword, `ON`. */
+const QUERY_STOPS = new Set<string>([...QUERY_CLAUSES, ...JOIN_STARTERS, ...BLOCK_STOPS, 'ON', 'USING']);
+/** Words that end the operand of a set operator: the next set operator and the clauses of the whole query. */
+const SET_TERM_STOPS = new Set<string>([...SET_OPERATORS, 'ORDER', 'LIMIT', 'FOR', 'WITH', ...BLOCK_STOPS]);
+
+/**
+ * The sites of the query operators (§3.2): the `ON <condition>` of a join and its condition, the `AS` of a common table
+ * expression and of `CAST(<expr> AS <built-in type>)`, the value after `LIMIT` / `OFFSET`, the list of a query's or
+ * window's `ORDER BY` and of a query's `GROUP BY`, the query after a set operator, the subquery after `EXISTS`, the
+ * operand after `NOT` (`NOT EXISTS (...)`, `NOT (...)`), and the window of `OVER (...)` after a window function. `EXISTS`
+ * and `NOT` count after a word of catalog role `predicate-slot-prev` only.
+ */
+function querySites(text: string): QuerySite[] {
+  const code = tokenize(maskForeignBodies(text)).filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
+  const up = (k: number): string => (code[k]?.type === 'word' ? code[k].text.toUpperCase() : '');
+  const tx = (k: number): string => code[k]?.text ?? '';
+  /** Index of the `)` that closes the `(` at `k`. */
+  const close = (k: number): number => {
+    let depth = 0;
+    for (let j = k; j < code.length; j++) {
+      if (tx(j) === '(') depth++;
+      else if (tx(j) === ')' && --depth === 0) return j;
+    }
+    return code.length;
+  };
+  /** First token from `k` on, at the depth of `k` and outside `CASE ... END`, that ends a clause: `)`, `;`, `,` or a stop word. */
+  const clauseEnd = (k: number, stops: ReadonlySet<string>): number => {
+    let depth = 0;
+    let cases = 0;
+    for (let j = k; j < code.length; j++) {
+      const x = tx(j);
+      const w = up(j);
+      if (x === '(') depth++;
+      else if (x === ')' && depth-- === 0) return j;
+      else if (depth > 0) continue;
+      else if (x === ';' || x === ',') return j;
+      else if (w === 'CASE') cases++;
+      else if (w === 'END' && cases > 0) cases--;
+      else if (cases === 0 && stops.has(w) && tx(j + 1) !== '(') return j;
+    }
+    return code.length;
+  };
+  /** For each `(`: the word before it, `(query` for a subquery. */
+  const openers: string[] = [];
+  const sites: QuerySite[] = [];
+  /** Removes tokens `[a, b]` with the white space before them. */
+  const site = (operator: QueryOperator, a: number, b: number): void => {
+    if (a > b || a < 1 || b >= code.length) return;
+    sites.push({ operator, from: code[a - 1].end, to: code[b].end });
+  };
+  /** The innermost `(` is a query level: none, a subquery, or a window (`OVER (`). */
+  const queryLevel = (): boolean => openers.length === 0 || openers[openers.length - 1] === '(query' || openers[openers.length - 1] === 'OVER';
+  code.forEach((t, k) => {
+    const w = up(k);
+    if (t.text === '(') {
+      openers.push(['SELECT', 'WITH'].includes(up(k + 1)) ? '(query' : up(k - 1));
+      return;
+    }
+    if (t.text === ')') {
+      openers.pop();
+      return;
+    }
+    const inside = openers[openers.length - 1] ?? '';
+    if (w === 'ON' && openers.every((o) => o === '(query')) {
+      // `JOIN <name> [[AS] <alias>] ON`
+      let j = k - 1;
+      while (j > 0 && (code[j].type === 'qident' || tx(j) === '.' || (code[j].type === 'word' && !JOIN_STARTERS.includes(up(j)) && !RESERVED.has(up(j))) || up(j) === 'AS')) j--;
+      if (up(j) !== 'JOIN' || j === k - 1) return;
+      const end = clauseEnd(k + 1, QUERY_STOPS);
+      site('drop-join-on', k, end - 1);
+      site('drop-join-condition', k + 1, end - 1);
+    } else if (w === 'AS' && tx(k + 1) === '(' && ['SELECT', 'WITH'].includes(up(k + 2))) {
+      // `WITH c [(<columns>)] AS (`, `, c AS (`
+      let name = k - 1;
+      if (tx(name) === ')') {
+        let depth = 0;
+        for (; name > 0; name--) {
+          if (tx(name) === ')') depth++;
+          else if (tx(name) === '(' && --depth === 0) break;
+        }
+        name--;
+      }
+      if ((code[name]?.type === 'word' || code[name]?.type === 'qident') && (up(name - 1) === 'WITH' || tx(name - 1) === ',')) site('drop-cte-as', k, k);
+    } else if (w === 'AS' && inside === 'CAST' && TYPES.has(up(k + 1))) {
+      site('drop-cast-as', k, k);
+    } else if ((w === 'LIMIT' || (w === 'OFFSET' && up(k - 2) === 'LIMIT')) && queryLevel() && ['number', 'param', 'var'].includes(code[k + 1]?.type ?? '')) {
+      site('drop-limit-value', k + 1, k + 1);
+    } else if ((w === 'ORDER' || w === 'GROUP') && up(k + 1) === 'BY' && queryLevel() && !(w === 'GROUP' && inside === 'OVER')) {
+      const end = clauseEnd(k + 2, QUERY_STOPS);
+      // A window frame (`ROWS BETWEEN ...`) is long tail: its `ORDER BY` holds no site
+      if (!['ROWS', 'RANGE', 'GROUPS'].some((f) => code.slice(k + 2, end).some((c, n) => up(k + 2 + n) === f && c.type === 'word'))) {
+        site(w === 'ORDER' ? 'drop-order-by-list' : 'drop-group-by-list', k + 2, end - 1);
+      }
+    } else if (SET_OPERATORS.has(w) && queryLevel()) {
+      const term = up(k + 1) === 'ALL' || up(k + 1) === 'DISTINCT' ? k + 2 : k + 1;
+      if (tx(term) === '(') site('drop-set-query', term, close(term));
+      else if (up(term) === 'SELECT') site('drop-set-query', term, clauseEnd(term + 1, SET_TERM_STOPS) - 1);
+    } else if (w === 'EXISTS' && tx(k + 1) === '(' && PREDICATE_SLOT_PREV.has(up(k - 1))) {
+      site('drop-exists-subquery', k + 1, close(k + 1));
+    } else if (w === 'NOT' && PREDICATE_SLOT_PREV.has(up(k - 1))) {
+      if (tx(k + 1) === '(') site('drop-not-operand', k + 1, close(k + 1));
+      else if (up(k + 1) === 'EXISTS' && tx(k + 2) === '(') site('drop-not-operand', k + 1, close(k + 2));
+    } else if (w === 'OVER' && tx(k + 1) === '(' && tx(k - 1) === ')') {
+      // `ROW_NUMBER() OVER (...)`: the name before the call's `(`
+      let depth = 0;
+      let open = k - 1;
+      for (; open > 0; open--) {
+        if (tx(open) === ')') depth++;
+        else if (tx(open) === '(' && --depth === 0) break;
+      }
+      if (WINDOW_FUNCTIONS.has(up(open - 1))) site('drop-over-window', k + 1, close(k + 1));
+    }
+  });
+  return sites;
+}
+
 function mutants(src: Source): Mutant[] {
   const lineOf = (at: number): number => src.text.slice(0, at).split('\n').length;
   const contextAt = (at: number): string => {
@@ -192,7 +349,13 @@ function mutants(src: Source): Mutant[] {
     context: contextAt(to),
     exactlyOne: true,
   }));
-  return [...dropSemicolon, ...dropSignalWord];
+  const dropQueryPart = querySites(src.text).map(({ operator, from, to }) => ({
+    key: `${src.id}:${lineOf(to)}:${operator}`,
+    text: src.text.slice(0, from) + src.text.slice(to),
+    context: contextAt(to),
+    exactlyOne: true,
+  }));
+  return [...dropSemicolon, ...dropSignalWord, ...dropQueryPart];
 }
 
 const errorsOf = (m: Mutant, languageId: string): string[] =>
@@ -209,10 +372,24 @@ test('mutation sweep: sources and sites are seeded', () => {
   const count = all.reduce((n, s) => n + s.mutants.length, 0);
   assert.ok(all.length >= 10, `expected >= 10 sources with mutation sites, found ${all.length}`);
   assert.ok(count >= 50, `expected >= 50 mutants, found ${count}`);
+  const countOf = (operator: string): number => all.reduce((sum, s) => sum + s.mutants.filter((m) => m.key.endsWith(`:${operator}`)).length, 0);
   for (const operator of ['drop-signal-code', 'drop-signal-set', 'drop-message-text']) {
-    const n = all.reduce((sum, s) => sum + s.mutants.filter((m) => m.key.endsWith(`:${operator}`)).length, 0);
-    assert.ok(n >= 3, `expected >= 3 ${operator} mutants, found ${n}`);
+    assert.ok(countOf(operator) >= 3, `expected >= 3 ${operator} mutants, found ${countOf(operator)}`);
   }
+  const queryOperators: QueryOperator[] = [
+    'drop-join-on',
+    'drop-join-condition',
+    'drop-cte-as',
+    'drop-cast-as',
+    'drop-limit-value',
+    'drop-order-by-list',
+    'drop-group-by-list',
+    'drop-set-query',
+    'drop-exists-subquery',
+    'drop-not-operand',
+    'drop-over-window',
+  ];
+  for (const operator of queryOperators) assert.ok(countOf(operator) >= 2, `expected >= 2 ${operator} mutants, found ${countOf(operator)}`);
   const keys = new Set(all.flatMap((s) => s.mutants.map((m) => m.key)));
   const stale = [...KNOWN_GAPS.keys()].filter((k) => !keys.has(k));
   assert.deepEqual(stale, [], 'KNOWN_GAPS entries that name no mutant');
