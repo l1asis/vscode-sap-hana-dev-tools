@@ -566,3 +566,37 @@ test('SQL IntelliSense in .hdbmigrationtable: SQL words in sections, nothing on 
   const typingSql = '== version = 1\nCOLUMN TABLE T (A NVARC';
   assert.ok(getSqlCompletions(typingSql, typingSql.length).some((c) => c.label === 'NVARCHAR'));
 });
+
+test('SQL IntelliSense: hints have hover and completion inside a hint list only', () => {
+  const at = (text: string, word: string, nth = 0): number => {
+    let i = -1;
+    for (let k = 0; k <= nth; k++) i = text.indexOf(word, i + 1);
+    return i + 1;
+  };
+  const sql = "SELECT * FROM result_cache WITH HINT (RESULT_CACHE, RESULT_LAG('hana_sr', 30), ROUTE_BY(t1));";
+  const lag = getSqlHover(sql, at(sql, 'RESULT_LAG'));
+  assert.ok(lag, 'hover on RESULT_LAG');
+  assert.match(lag.markdown, /RESULT_LAG\('<name>'\[, <seconds>\]\)/);
+  assert.match(lag.markdown, /SAP HANA hint \(.*\) · Result Cache\./);
+  assert.match(lag.markdown, /hana_sr/);
+  assert.ok(getSqlHover(sql, at(sql, 'RESULT_CACHE')), 'hover on the hint RESULT_CACHE');
+  // the system view and a hint argument are names
+  assert.equal(getSqlHover(sql, at(sql, 'result_cache')), null);
+  assert.equal(getSqlHover('SELECT hash_join FROM t;', 8), null);
+  // a pragma that is also a hint keeps its hover everywhere
+  const pragma = getSqlHover('DO BEGIN #[NO_INLINE] SELECT 1 FROM DUMMY; END;', 12);
+  assert.ok(pragma);
+  assert.match(pragma.markdown, /pragma and hint/);
+  // deprecated hints say so
+  const dep = 'SELECT * FROM t WITH HINT (OLAP_PARALLEL_AGGREGATION);';
+  assert.match(getSqlHover(dep, at(dep, 'OLAP_PARALLEL'))!.markdown, /Deprecated\./);
+
+  const typing = 'SELECT * FROM t WITH HINT (NO_INLINE, USE_H';
+  const items = getSqlCompletions(typing, typing.length);
+  assert.ok(items.some((c) => c.label === 'USE_HEX_PLAN'), 'hint completion');
+  assert.ok(items.every((c) => c.label.toUpperCase().startsWith('USE_H')), 'only hints in a hint list');
+  const general = getSqlCompletions('SELECT USE_H', 12);
+  assert.ok(!general.some((c) => c.label === 'USE_HEX_PLAN'), 'no hints outside a hint list');
+  const arg = 'SELECT * FROM t WITH HINT (ROUTE_BY(USE_H';
+  assert.ok(!getSqlCompletions(arg, arg.length).some((c) => c.label === 'USE_HEX_PLAN'), 'no hints inside a hint argument');
+});

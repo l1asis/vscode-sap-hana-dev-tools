@@ -175,6 +175,24 @@ test('catalog: the validator accepts the shipped catalog and rejects inconsisten
     broken((r) => (r.keywords.roles['expr-prefix-word'].const = 'EXPR_CLAUSE_TERMINATORS')),
     /both emit EXPR_CLAUSE_TERMINATORS into analyzer/
   );
+  const loose = (r: CatalogRaw, name: string) => word(r, name) as unknown as Record<string, unknown>;
+  assert.match(broken((r) => (loose(r, 'SELECT').hintCategory = 'Result Cache')), /word 'SELECT': hintCategory needs the role 'hint'/);
+  assert.match(broken((r) => (loose(r, 'RESULT_LAG').syntax = [])), /word 'RESULT_LAG': syntax must be a non-empty array/);
+  assert.match(broken((r) => (loose(r, 'RESULT_LAG').description = '')), /word 'RESULT_LAG': description must be a non-empty string/);
+  assert.match(broken((r) => (loose(r, 'RESULT_LAG').deprecated = false)), /word 'RESULT_LAG': deprecated is either true or absent/);
+});
+
+test('catalog: every hint has a description, a category and a source', () => {
+  const hints = readCatalog().keywords.words.filter((w) => w.roles.includes('hint')) as Array<Record<string, unknown> & { name: string }>;
+  assert.ok(hints.length > 300, `${hints.length} hints`);
+  for (const h of hints) {
+    for (const k of ['description', 'hintCategory', 'source']) assert.ok(typeof h[k] === 'string' && h[k], `${h.name}: ${k}`);
+  }
+  // a hint that takes arguments documents them
+  for (const name of ['RESULT_LAG', 'ROUTE_TO', 'WORKLOAD_CLASS', 'OPTIMIZATION_LEVEL', 'MAP_REDUCE_CONCURRENCY']) {
+    const h = hints.find((x) => x.name === name);
+    assert.ok(Array.isArray(h?.syntax) && h.syntax.every((s: string) => s.startsWith(`${name}(`)), `${name}: syntax`);
+  }
 });
 
 // ---------------------------------------------------------------------------

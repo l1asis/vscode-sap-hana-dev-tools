@@ -512,13 +512,43 @@ function formatKeywordMarkdown(entry: SqlKeywordEntry, options?: SqlIntelliSense
         : entry.kind === 'constant'
           ? 'constant'
           : entry.kind === 'pragma'
-            ? 'pragma'
-            : entry.kind === 'function'
-              ? 'built-in function'
-              : `${entry.category} keyword`;
+            ? entry.hint
+              ? 'pragma and hint'
+              : 'pragma'
+            : entry.kind === 'hint'
+              ? 'hint'
+              : entry.kind === 'function'
+                ? 'built-in function'
+                : `${entry.category} keyword`;
   const displayName = entry.kind === 'sysvar' ? `::${entry.name}` : entry.name;
+  const code = entry.syntax?.length ? entry.syntax.join('\n') : displayName;
+  const parts = [`\`\`\`sql\n${code}\n\`\`\``];
+  if (entry.description) parts.push(entry.description);
+  const category = entry.hintCategory ? ` · ${entry.hintCategory}` : '';
+  parts.push(`SAP HANA ${label} (${platforms})${category}.${entry.deprecated ? ' Deprecated.' : ''}`);
   const note = unavailableNote(entry.platforms, options?.targetPlatforms);
-  return `\`\`\`sql\n${displayName}\n\`\`\`\n\nSAP HANA ${label} (${platforms}).${note ? `\n\n${note}` : ''}`;
+  if (note) parts.push(note);
+  return parts.join('\n\n');
+}
+
+/**
+ * True when `pos` sits at the top level of a hint list, `HINT ( a, b(...), | )` (sql-intellisense.md §2.9): the innermost
+ * open parenthesis before `pos` directly follows the word `HINT`. Inside a hint argument (`ROUTE_BY(t|)`) it is false.
+ */
+export function isInHintList(masked: string, pos: number): boolean {
+  let depth = 0;
+  for (let i = pos - 1; i >= 0; i--) {
+    const c = masked[i];
+    if (c === ')') depth++;
+    else if (c === '(') {
+      if (depth > 0) {
+        depth--;
+        continue;
+      }
+      return /(?:^|[^A-Za-z0-9_$#])HINT\s*$/i.test(masked.slice(Math.max(0, i - 40), i));
+    } else if (c === ';') return false;
+  }
+  return false;
 }
 
 function toFunctionCompletion(
@@ -713,7 +743,22 @@ export function getSqlCompletions(
     return [];
   }
 
-  // 4. General identifier context: keywords, types, constants, and built-in functions
+  // 4. Hint list (§2.9): `WITH HINT ( | )` offers the hint names, and nothing else
+  if (isInHintList(masked, wordStart)) {
+    return SQL_KEYWORD_ENTRIES.filter((kw) => kw.hint)
+      .filter((kw) => availableOn(kw.platforms, platforms))
+      .filter((kw) => !lowerPrefix || kw.name.toLowerCase().startsWith(lowerPrefix))
+      .map((kw) => ({
+        label: kw.name,
+        insertText: kw.name,
+        kind: 'constant' as const,
+        detail: kw.hintCategory ? `SQL hint · ${kw.hintCategory}` : 'SQL hint',
+        documentation: formatKeywordMarkdown(kw, options),
+        sortPrefix: kw.deprecated ? '2' : '0',
+      }));
+  }
+
+  // 5. General identifier context: keywords, types, constants, and built-in functions
   const candidates: SqlCompletionCandidate[] = [];
   const emittedUpper = new Set<string>();
 
@@ -725,7 +770,7 @@ export function getSqlCompletions(
   }
 
   for (const kw of SQL_KEYWORD_ENTRIES) {
-    if (kw.kind === 'sysvar' || kw.kind === 'pragma') continue;
+    if (kw.kind === 'sysvar' || kw.kind === 'pragma' || kw.kind === 'hint') continue;
     const upper = kw.name.toUpperCase();
     if (emittedUpper.has(upper)) continue;
     if (lowerPrefix && !kw.name.toLowerCase().startsWith(lowerPrefix)) continue;
@@ -927,7 +972,9 @@ export function getSqlHover(
     }
   }
 
-  // 6. SQL keyword / type / constant
+  // 6. SQL keyword / type / constant. A word that is only a hint is one inside a hint list alone (§2.9):
+  // `FROM RESULT_CACHE` names the system view.
+  if (kw && kw.kind === 'hint' && !isInHintList(masked, start)) return null;
   if (kw) {
     return {
       markdown: formatKeywordMarkdown(kw, options),

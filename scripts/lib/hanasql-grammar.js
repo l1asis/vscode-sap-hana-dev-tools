@@ -472,6 +472,9 @@ function buildHanasqlGrammar(model = lib.loadCatalog()) {
         "include": "#hierarchy-call"
       },
       {
+        "include": "#hint-list"
+      },
+      {
         "include": "#text-mining-call"
       },
       {
@@ -617,6 +620,22 @@ function buildHanasqlGrammar(model = lib.loadCatalog()) {
           { include: '#statements' },
           { include: '#clause-phrases' },
           { include: '#hierarchy-keywords' },
+          { include: '$self' },
+        ],
+      },
+      // WITH HINT ( NO_INLINE, ROUTE_TO('indexserver') ), ALTER SYSTEM ADD STATEMENT HINT ( ... ) FOR ..., PIN ... WITH HINT
+      // ( ... ): hint names (role `hint`) are keywords only at the top level of the list that follows HINT (§3.4). The
+      // region starts at the `(`, whatever scoped HINT itself; nested parentheses (hint arguments) keep the plain rules,
+      // so `RESULT_CACHE` stays a name in `SELECT * FROM RESULT_CACHE` and in `ROUTE_BY(t)`.
+      'hint-list': {
+        begin: String.raw`(?i)(?<=\bHINT)\s*(\()`,
+        end: '\\)',
+        patterns: [
+          { include: '#comments' },
+          { include: '#strings' },
+          { include: '#quoted-identifiers' },
+          { include: '#parens' },
+          roleRule('hint'),
           { include: '$self' },
         ],
       },
@@ -775,7 +794,6 @@ function buildHanasqlGrammar(model = lib.loadCatalog()) {
             "match": "(?i)\\bSQLSCRIPT_[A-Z_]+\\b"
           },
           roleRule('system-variable'),
-          roleRule('hint'),
           roleRule('sqlscript-keyword'),
         ],
       },

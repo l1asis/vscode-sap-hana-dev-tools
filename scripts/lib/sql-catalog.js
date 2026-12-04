@@ -82,10 +82,23 @@ function loadCatalog(raw = { keywords: readJson(KEYWORDS_PATH), functions: readJ
       if (!Array.isArray(w.platforms) || w.platforms.length === 0) fail(`word '${w.name}': platforms must be a non-empty array`);
       for (const p of w.platforms || []) if (!PLATFORMS.includes(p)) fail(`word '${w.name}': unknown platform '${p}'`);
     }
+    // Optional hover texts and facts (SPEC_RULES.md §C.1)
+    for (const k of ['description', 'hintCategory']) {
+      if (w[k] !== undefined && (typeof w[k] !== 'string' || !w[k])) fail(`word '${w.name}': ${k} must be a non-empty string`);
+    }
+    if (w.syntax !== undefined && (!Array.isArray(w.syntax) || !w.syntax.length || w.syntax.some((s) => typeof s !== 'string' || !s))) {
+      fail(`word '${w.name}': syntax must be a non-empty array of strings`);
+    }
+    if (w.deprecated !== undefined && w.deprecated !== true) fail(`word '${w.name}': deprecated is either true or absent`);
+    if (w.hintCategory !== undefined && !(w.roles || []).includes('hint')) fail(`word '${w.name}': hintCategory needs the role 'hint'`);
     words.set(w.name, {
       name: w.name,
       roles: [...(w.roles || [])].sort((a, b) => roleOrder.indexOf(a) - roleOrder.indexOf(b)),
       platforms: w.platforms ? PLATFORMS.filter((p) => w.platforms.includes(p)) : PLATFORMS,
+      ...(w.description ? { description: w.description } : {}),
+      ...(w.hintCategory ? { hintCategory: w.hintCategory } : {}),
+      ...(w.syntax ? { syntax: [...w.syntax] } : {}),
+      ...(w.deprecated ? { deprecated: true } : {}),
       ...(w.source ? { source: w.source } : {}),
       ...(w.note ? { note: w.note } : {}),
     });
@@ -174,13 +187,20 @@ function primaryScopedRole(model, word) {
 // ---- canonical serialization ------------------------------------------------------------------------------------
 
 const ROLE_KEY_ORDER = ['group', 'const', 'emit', 'scope', 'format', 'description', 'context', 'source', 'order'];
-const WORD_KEY_ORDER = ['name', 'roles', 'platforms', 'source', 'note'];
+const WORD_KEY_ORDER = ['name', 'roles', 'platforms', 'description', 'hintCategory', 'syntax', 'deprecated', 'source', 'note'];
 
 function orderKeys(obj, order) {
   const out = {};
   for (const k of order) if (obj[k] !== undefined) out[k] = obj[k];
   for (const k of Object.keys(obj)) if (!(k in out)) out[k] = obj[k];
   return out;
+}
+
+/** `{"a": "x", "b": ["y", "z"]}`: one JSON line with a space after each `:` and `,` outside the strings. */
+function oneLine(value) {
+  if (Array.isArray(value)) return `[${value.map(oneLine).join(', ')}]`;
+  if (value && typeof value === 'object') return `{${Object.entries(value).map(([k, v]) => `${JSON.stringify(k)}: ${oneLine(v)}`).join(', ')}}`;
+  return JSON.stringify(value);
 }
 
 /** The canonical text of sql-keywords.json: roles pretty-printed, one line per artifact and per word. */
@@ -210,12 +230,16 @@ function formatKeywordCatalog(model) {
         name: w.name,
         roles: w.roles,
         ...(w.platforms.length === PLATFORMS.length ? {} : { platforms: w.platforms }),
+        ...(w.description ? { description: w.description } : {}),
+        ...(w.hintCategory ? { hintCategory: w.hintCategory } : {}),
+        ...(w.syntax ? { syntax: w.syntax } : {}),
+        ...(w.deprecated ? { deprecated: true } : {}),
         ...(w.source ? { source: w.source } : {}),
         ...(w.note ? { note: w.note } : {}),
       },
       WORD_KEY_ORDER
     );
-    lines.push(`    ${JSON.stringify(out).replace(/","/g, '", "').replace(/":/g, '": ').replace(/,"/g, ', "')}${i < names.length - 1 ? ',' : ''}`);
+    lines.push(`    ${oneLine(out)}${i < names.length - 1 ? ',' : ''}`);
   });
   lines.push('  ]');
   lines.push('}');

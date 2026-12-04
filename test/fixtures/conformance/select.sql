@@ -124,3 +124,7 @@ SELECT r.term FROM TM_GET_RELATED_TERMS (
   SEARCH notes
   FROM shipments
   RETURN TOP 10) AS r;
+
+-- @case hint lists with and without arguments
+SELECT region, SUM(amount) AS total FROM orders GROUP BY region WITH HINT (USE_HEX_PLAN, NO_JOIN_REMOVAL, RESULT_LAG('hana_sr', 30));
+SELECT * FROM orders WITH HINT (ROUTE_BY(orders), IGNORE_PLAN_CACHE);
