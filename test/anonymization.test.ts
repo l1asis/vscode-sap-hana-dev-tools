@@ -42,6 +42,9 @@ test('anonymization: valid views, ALTER VIEW and REFRESH VIEW stay free of synta
     // a plain OR REPLACE view, and other view options, are untouched
     'CREATE OR REPLACE VIEW v AS SELECT a FROM t;',
     'CREATE VIEW v AS SELECT a FROM t WITH READ ONLY;',
+    // other ALTER VIEW ... WITH clauses are long tail
+    'ALTER VIEW v WITH READ ONLY;',
+    'ALTER VIEW v WITH NO STRUCTURED FILTER CHECK;',
     'SELECT algorithm, anonymization FROM settings;',
   ];
   for (const src of valid) assert.deepEqual(blamed(src), [], src);
@@ -54,7 +57,7 @@ test('anonymization: typos, wrong algorithm names and misplaced clauses', () => 
     [
       "CREATE VIEW v AS SELECT a FROM t WITH ANONYMIZATION (ALGORITM 'K-ANONYMITY');",
       'HANA-SYN-021:ALGORITM',
-      "Unknown keyword 'ALGORITM' after 'WITH ANONYMIZATION ('. Did you mean 'ALGORITHM'?",
+      "Unknown keyword 'ALGORITM' after '('. Did you mean 'ALGORITHM'?",
     ],
     [
       "CREATE VIEW v AS SELECT a FROM t WITH ANONYMIZATION (ALGORITHM 'K-ANONIMITY');",
@@ -96,7 +99,7 @@ test('anonymization: typos, wrong algorithm names and misplaced clauses', () => 
     [
       "CREATE VIEW v AS SELECT a FROM t WITH ANONYMIZATION (ALGORITHM 'K-ANONYMITY' COLUMN a PARAMETRS '{}');",
       'HANA-SYN-021:PARAMETRS',
-      "Unknown keyword 'PARAMETRS' after the anonymization column name. Did you mean 'PARAMETERS'?",
+      "Unknown keyword 'PARAMETRS' after 'a'. Did you mean 'PARAMETERS'?",
     ],
     [
       "CREATE VIEW v AS SELECT a FROM t WITH ANONYMIZATION (ALGORITHM 'K-ANONYMITY' COLUMN a);",
@@ -118,8 +121,33 @@ test('anonymization: typos, wrong algorithm names and misplaced clauses', () => 
       "HANA-SYN-042:'x'",
       "Unexpected ''x'' after anonymization parameters; expected 'COLUMN'.",
     ],
-    ['REFRESH VIEW v ANONYMISATION;', 'HANA-SYN-021:ANONYMISATION', "Unknown keyword 'ANONYMISATION' after the view name. Did you mean 'ANONYMIZATION'?"],
-    ['REFRESH VIEW v;', 'HANA-SYN-025:v', "Incomplete REFRESH VIEW statement: missing 'ANONYMIZATION' after 'v'."],
+    ['REFRESH VIEW v ANONYMISATION;', 'HANA-SYN-021:ANONYMISATION', "Unknown keyword 'ANONYMISATION' after 'v'. Did you mean 'ANONYMIZATION'?"],
+    // `ALTER VIEW <name> WITH (`: only ANONYMIZATION takes a parenthesis after WITH
+    [
+      "ALTER VIEW v WITH (ALGORITHM 'K-ANONYMITY');",
+      'HANA-SYN-025:WITH',
+      "Incomplete anonymization clause: missing 'ANONYMIZATION' after 'WITH'.",
+      "ALTER VIEW v WITH ANONYMIZATION (ALGORITHM 'K-ANONYMITY');",
+    ],
+    ['REFRESH VIEW v;', 'HANA-SYN-025:v', "Incomplete REFRESH VIEW statement: missing 'ANONYMIZATION' after 'v'.", 'REFRESH VIEW v ANONYMIZATION;'],
+    // committed slots: the word or name before the gap leaves one continuation (Insert '<keyword>')
+    [
+      "CREATE VIEW v AS SELECT a FROM t WITH ANONYMIZATION ('K-ANONYMITY' COLUMN a PARAMETERS '{}');",
+      'HANA-SYN-025:(',
+      "Incomplete anonymization clause: missing 'ALGORITHM' after '('.",
+      "CREATE VIEW v AS SELECT a FROM t WITH ANONYMIZATION (ALGORITHM 'K-ANONYMITY' COLUMN a PARAMETERS '{}');",
+    ],
+    [
+      "CREATE VIEW v AS SELECT a FROM t WITH ANONYMIZATION (COLUMN a PARAMETERS '{}');",
+      'HANA-SYN-025:(',
+      "Incomplete anonymization clause: missing 'ALGORITHM <name>' after '('.",
+    ],
+    [
+      "ALTER VIEW v WITH ANONYMIZATION (ALGORITHM 'K-ANONYMITY' COLUMN a '{\"is_sequence\": true}');",
+      'HANA-SYN-025:a',
+      "Incomplete anonymization clause: missing 'PARAMETERS' after 'a'.",
+      "ALTER VIEW v WITH ANONYMIZATION (ALGORITHM 'K-ANONYMITY' COLUMN a PARAMETERS '{\"is_sequence\": true}');",
+    ],
     ['REFRESH VIEW v ANONYMIZATION extra;', 'HANA-SYN-042:extra', "Unexpected 'extra' after REFRESH VIEW statement; expected ';'."],
   ];
   for (const [src, expected, message, fixed] of cases) {
@@ -132,6 +160,8 @@ test('anonymization: typos, wrong algorithm names and misplaced clauses', () => 
     }
     if (d[0].fixes.length) assert.deepEqual(blamed(applyTextEdits(src, d[0].fixes[0].edits)), [], `after the QuickFix: ${src}`);
   }
+  // the qualified name is read whole: the slot after it is committed, and the span is its last part
+  assert.deepEqual(blamed('REFRESH VIEW s.v x;'), ['HANA-SYN-025:v']);
 });
 
 test('anonymization: the comma heuristic leaves the clause to the parser', () => {

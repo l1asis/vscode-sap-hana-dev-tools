@@ -523,6 +523,26 @@ CREATE SEQUENCE order_seq START WITH 1 NO;
 -- @expect
 CREATE SEQUENCE order_seq START WITH 1 NO CYCLE;
 
+-- @case missing ALGORITHM after the opening parenthesis of an anonymization clause
+-- @fix HANA-SYN-025 Insert 'ALGORITHM'
+CREATE VIEW visits_anon AS SELECT visit_id, region FROM clinic_visits
+  WITH ANONYMIZATION ('K-ANONYMITY' PARAMETERS '{"k": 3}' COLUMN visit_id PARAMETERS '{"is_sequence": true}');
+-- @expect
+CREATE VIEW visits_anon AS SELECT visit_id, region FROM clinic_visits
+  WITH ANONYMIZATION (ALGORITHM 'K-ANONYMITY' PARAMETERS '{"k": 3}' COLUMN visit_id PARAMETERS '{"is_sequence": true}');
+
+-- @case missing PARAMETER after SET in a user group
+-- @fix HANA-SYN-025 Insert 'PARAMETER'
+ALTER USERGROUP analysts SET 'minimal_password_length' = '14';
+-- @expect
+ALTER USERGROUP analysts SET PARAMETER 'minimal_password_length' = '14';
+
+-- @case missing FOR after the EXPLAIN PLAN header
+-- @fix HANA-SYN-025 Insert 'FOR'
+EXPLAIN PLAN SET STATEMENT_NAME = 'open_orders' SELECT id FROM orders WHERE status = 'OPEN';
+-- @expect
+EXPLAIN PLAN SET STATEMENT_NAME = 'open_orders' FOR SELECT id FROM orders WHERE status = 'OPEN';
+
 -- @case missing AS before BEGIN
 -- @fix HANA-SYN-040 Insert 'AS'
 CREATE PROCEDURE list_orders

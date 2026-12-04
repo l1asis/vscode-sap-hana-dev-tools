@@ -27,7 +27,7 @@ const spans = (body: string): string[][] => {
 };
 const messages = (body: string): string[] => syntaxDiags('hdbprocedure', proc(body)).map((d) => `${d.ruleId} ${d.message}`);
 
-test('EXEC: clause order, duplicates and missing parts are HANA-SYN-042', () => {
+test('EXEC: clause order, duplicates and missing parts are HANA-SYN-042, missing keywords HANA-SYN-025', () => {
   assert.deepEqual(messages("EXEC 'SELECT c FROM t WHERE c = ?' USING :a INTO x;"), ["HANA-SYN-042 'INTO' must come before 'USING' in EXEC statement."]);
   assert.deepEqual(messages("EXEC 'SELECT c FROM t' READS SQL DATA INTO x;"), ["HANA-SYN-042 'INTO' must come before 'READS SQL DATA' in EXEC statement."]);
   assert.deepEqual(messages("EXEC 'SELECT c FROM t WHERE c = ?' READS SQL DATA USING :a;"), ["HANA-SYN-042 'USING' must come before 'READS SQL DATA' in EXEC statement."]);
@@ -38,6 +38,10 @@ test('EXEC: clause order, duplicates and missing parts are HANA-SYN-042', () => 
   assert.deepEqual(messages("EXEC 'SELECT c FROM t WHERE c = ?' USING;"), ["HANA-SYN-042 Missing expression after 'USING'."]);
   assert.deepEqual(spans('EXEC;'), [['HANA-SYN-042', 'EXEC']]);
   assert.deepEqual(spans('EXECUTE IMMEDIATE;'), [['HANA-SYN-042', 'IMMEDIATE']]);
+  // a missing word of `READS SQL DATA` is reported on the word before the gap
+  assert.deepEqual(messages("EXEC 'SELECT c FROM t' READS DATA;"), ["HANA-SYN-025 Incomplete EXEC statement: missing 'SQL' after 'READS'."]);
+  assert.deepEqual(spans("EXEC 'SELECT c FROM t' READS;"), [['HANA-SYN-025', 'READS']]);
+  assert.deepEqual(messages("EXECUTE IMMEDIATE 'SELECT c FROM t' READS SQL;"), ["HANA-SYN-025 Incomplete EXECUTE IMMEDIATE statement: missing 'DATA' after 'SQL'."]);
 });
 
 test('EXEC: EXECUTE without IMMEDIATE and keyword typos come with QuickFixes', () => {
@@ -47,6 +51,9 @@ test('EXEC: EXECUTE without IMMEDIATE and keyword typos come with QuickFixes', (
     ["EXEC 'SELECT c FROM t' READ SQL DATA;", 'HANA-SYN-021', "EXEC 'SELECT c FROM t' READS SQL DATA;"],
     ["EXEC 'SELECT c FROM t' READS SQL DAT;", 'HANA-SYN-021', "EXEC 'SELECT c FROM t' READS SQL DATA;"],
     ["EXEC 'SELECT c FROM t' INTOO x;", 'HANA-SYN-021', "EXEC 'SELECT c FROM t' INTO x;"],
+    // `READS` and `READS SQL` are committed slots: a missing word is HANA-SYN-025 with `Insert`
+    ["EXEC 'SELECT c FROM t' READS DATA;", 'HANA-SYN-025', "EXEC 'SELECT c FROM t' READS SQL DATA;"],
+    ["EXECUTE IMMEDIATE 'SELECT c FROM t' READS SQL;", 'HANA-SYN-025', "EXECUTE IMMEDIATE 'SELECT c FROM t' READS SQL DATA;"],
   ];
   for (const [body, rule, fixed] of cases) {
     const text = proc(body);

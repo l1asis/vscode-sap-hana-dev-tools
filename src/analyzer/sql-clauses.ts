@@ -158,6 +158,8 @@ const COMPARISON_OPS = new Set<string>(['=', '<>', '!=', '<', '>', '<=', '>=']);
 const BINARY_ONLY_OPS = new Set<string>(['*', '/', '%', '||', '=', '<>', '!=', '<', '>', '<=', '>=', '~=', '^=']);
 /** Tokens before which a statement start is still part of the statement (`x =\n SELECT`, `AND\n IF`). */
 const STATEMENT_CONTINUES_AFTER = new Set<string>([';', ',', '(', '[', '.', '::', ':=', '=', '=>', ...STMT_BLOCK_END_STOP_PREV_WORDS]);
+/** Token types that need a space after a keyword inserted right before them (`('K-ANONYMITY'` -> `(ALGORITHM 'K-ANONYMITY'`). */
+const GLUED_AFTER_INSERT = new Set<Token['type']>(['word', 'number', 'string', 'qident', 'var', 'sysvar', 'param']);
 /** Words that end an expression: an operator right before one of them lacks its right operand. */
 const OPERAND_END = new Set<string>([...SELECT_STOP_CLAUSES, ...EXPR_CLAUSE_TERMINATORS, ...OPERAND_END_WORDS]);
 
@@ -217,8 +219,9 @@ export function createClauseHooks(
    * Committed keyword slot (`syntax-rules.md`, `HANA-SYN-042` *Committed and speculative keyword slots*): the word just
    * consumed, read in a keyword position, leaves only `words` as its continuation (`RESET` -> `BY`). Consumes one of
    * them. A typo of one is `HANA-SYN-021`; anything else is `HANA-SYN-025` on the committing word, with `Insert` for
-   * each choice (preferred when there is one). A slot after an expression or a name uses {@link expect}: the parser
-   * may have stopped short of it.
+   * each choice (preferred when there is one). A slot after an expression, or after a name or value that other syntax
+   * may follow, uses {@link expect}: the parser may have stopped short of it. A name or value with a single
+   * continuation commits like a word (`REFRESH VIEW <name>` -> `ANONYMIZATION`).
    */
   const commit = (words: readonly string[], production: string): void => {
     for (const w of words) if (eat(w)) return;
@@ -231,8 +234,11 @@ export function createClauseHooks(
     const quoted = words.map((w) => `'${w}'`);
     const what = quoted.length === 1 ? quoted[0] : `${quoted.slice(0, -1).join(', ')} or ${quoted[quoted.length - 1]}`;
     const message = `Incomplete ${production}: missing ${what} after '${tx(kw)}'.`;
-    if (words.length === 1) throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: kw, message, insert: { afterTok: kw, text: ` ${words[0]}` } });
-    const fixes = words.map((w): IssueFix => ({ title: `Insert '${w}'`, from: [kw, 'end'], to: [kw, 'end'], text: ` ${w}`, preferred: false }));
+    // `(ALGORITHM 'K-ANONYMITY'`: no space after `(`, one before a token that was glued to the committing word
+    const next = T[kw + 1];
+    const gap = (w: string): string => `${tx(kw) === '(' ? '' : ' '}${w}${next && !next.wsBefore && GLUED_AFTER_INSERT.has(next.type) ? ' ' : ''}`;
+    if (words.length === 1) throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: kw, message, insert: { afterTok: kw, text: gap(words[0]) } });
+    const fixes = words.map((w): IssueFix => ({ title: `Insert '${w}'`, from: [kw, 'end'], to: [kw, 'end'], text: gap(w), preferred: false }));
     throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: kw, message, fixes });
   };
 
@@ -1909,19 +1915,6 @@ export function createClauseHooks(
     throw BAIL;
   };
 
-  /** Requires keyword `w` at `i` (a typo is `HANA-SYN-021`, anything else `HANA-SYN-042`). */
-  const expectKeyword = (w: string, context: string): void => {
-    if (eat(w)) return;
-    const t = tok(i);
-    const fix = t?.type === 'word' ? suggestSlotKeyword(t.text, [w]) : null;
-    if (fix) throw new Stop({ ruleId: 'HANA-SYN-021', tokIdx: i, message: `Unknown keyword '${t!.text}' after ${context}. Did you mean '${fix}'?`, replaceWith: fix });
-    throw new Stop(
-      t
-        ? { ruleId: 'HANA-SYN-042', tokIdx: i, message: `Unexpected '${t.text}' after ${context}; expected '${w}'.` }
-        : { ruleId: 'HANA-SYN-042', tokIdx: i - 1, message: `Missing '${w}' after ${context}.` }
-    );
-  };
-
   /**
    * `(EXEC | EXECUTE IMMEDIATE) <expr> [INTO <var> {, <var>} [DEFAULT <expr> {, <expr>}]] [USING <expr> {, <expr>}]
    * [READS SQL DATA]` (SQLScript Reference, 8.10 Dynamic SQL). The clause order is fixed.
@@ -2018,8 +2011,8 @@ export function createClauseHooks(
       if (w === 'READS') {
         if (reads) clauseStop(`Duplicate 'READS SQL DATA' in ${label} statement.`);
         i++;
-        expectKeyword('SQL', "'READS'");
-        expectKeyword('DATA', "'READS SQL'");
+        commit(['SQL'], `${label} statement`);
+        commit(['DATA'], `${label} statement`);
         reads = true;
         continue;
       }
@@ -2128,8 +2121,11 @@ export function createClauseHooks(
   const alterView = (): void => {
     i += 2;
     targetName();
-    if (!isWord(i, 'WITH') || !isWord(i + 1, 'ANONYMIZATION')) throw BAIL;
-    i += 2;
+    if (!eat('WITH')) throw BAIL;
+    // Of the clauses after `WITH` (`[NO] READ ONLY`, `[NO] DDL ONLY`, `ANONYMIZATION (...)`, `[NO] STRUCTURED ... CHECK`),
+    // only `ANONYMIZATION` is followed by `(`: `WITH (` commits to it. Any other word is long tail.
+    if (tx(i) === '(') commit(['ANONYMIZATION'], 'anonymization clause');
+    else if (!eat('ANONYMIZATION')) throw BAIL;
     anonymization();
     finish('anonymization clause');
   };
@@ -2138,8 +2134,8 @@ export function createClauseHooks(
   const refreshView = (): void => {
     i += 2;
     needName('a view name', 'REFRESH VIEW statement');
-    if (atEnd()) missing("'ANONYMIZATION'", 'REFRESH VIEW statement');
-    expectKeyword('ANONYMIZATION', 'the view name');
+    // committed after the name: `ANONYMIZATION` is the only continuation of `REFRESH VIEW <name>`
+    commit(['ANONYMIZATION'], 'REFRESH VIEW statement');
     finish('REFRESH VIEW statement');
   };
 
@@ -2165,8 +2161,9 @@ export function createClauseHooks(
     const ctx = 'anonymization clause';
     if (tx(i) !== '(') throw BAIL;
     i++;
-    if (atEnd() || tx(i) === ')') missing("'ALGORITHM <name>'", ctx);
-    expectKeyword('ALGORITHM', "'WITH ANONYMIZATION ('");
+    // no algorithm name to keep: the whole clause is missing. Otherwise `(` commits to `ALGORITHM` (`('K-ANONYMITY'`)
+    if (atEnd() || tx(i) === ')' || isWord(i, 'COLUMN') || isWord(i, 'PARAMETERS')) missing("'ALGORITHM <name>'", ctx);
+    commit(['ALGORITHM'], ctx);
     const algoIdx = i;
     const algo = anonymizationString('ALGORITHM', `an algorithm name string (${ANONYMIZATION_ALGORITHMS.map((a) => `'${a}'`).join(', ')})`);
     const value = algo.slice(1, -1).replace(/''/g, "'").toUpperCase();
@@ -2186,8 +2183,9 @@ export function createClauseHooks(
     if (eat('PARAMETERS')) anonymizationString('PARAMETERS', 'a JSON parameter string');
     while (eat('COLUMN')) {
       needName('a column name', ctx);
+      // committed after the column name, which is one identifier: only `PARAMETERS` follows it
       if (atEnd() || tx(i) === ')' || isWord(i, 'COLUMN')) missing("'PARAMETERS <json>'", ctx);
-      expectKeyword('PARAMETERS', 'the anonymization column name');
+      commit(['PARAMETERS'], ctx);
       anonymizationString('PARAMETERS', 'a JSON parameter string');
     }
     if (isWord(i, 'PARAMETERS')) {
@@ -2899,7 +2897,7 @@ export function createClauseHooks(
         commit(['TO'], 'user group');
         commit(['CREATOR'], 'user group');
       } else if (eat('SET')) {
-        expectKeyword('PARAMETER', "'SET'");
+        commit(['PARAMETER'], 'user group');
         for (;;) {
           needString();
           expect('=');
@@ -2907,20 +2905,22 @@ export function createClauseHooks(
           if (!eat(',')) break;
         }
       } else if (eat('CLEAR')) {
-        expectKeyword('PARAMETER', "'CLEAR'");
+        commit(['PARAMETER'], 'user group');
         for (;;) {
           if (tok(i)?.type === 'string') i++;
           else nameTok();
           if (!eat(',')) break;
         }
       } else if (eat('ENABLE') || eat('DISABLE')) {
-        if (eat('PARAMETER')) {
+        // a closed choice; `ENABLE RESTRICTION ...` lacks only `CONNECT`
+        commit(isWord(i, 'RESTRICTION') ? ['CONNECT'] : ['PARAMETER', 'CLIENT', 'USER', 'CONNECT'], 'user group');
+        const w = up(i - 1);
+        if (w === 'PARAMETER') {
           commit(['SET'], 'user group');
           needString();
-        } else if (eat('CLIENT')) commit(['CONNECT'], 'user group');
-        else if (eat('USER')) commit(['ADMIN'], 'user group'); // [XSC] [XSA] (2.0)
+        } else if (w === 'CLIENT') commit(['CONNECT'], 'user group');
+        else if (w === 'USER') commit(['ADMIN'], 'user group'); // [XSC] [XSA] (2.0)
         else {
-          expectKeyword('CONNECT', `'${up(i - 1)}'`);
           commit(['RESTRICTION'], 'user group');
           names();
         }
@@ -2929,7 +2929,7 @@ export function createClauseHooks(
         commit(['RESTRICTION'], 'user group');
         names();
       } else if (eat('ADD') || eat('ALTER') || isWord(i, 'CONNECT')) {
-        expectKeyword('CONNECT', `'${up(i - 1)}'`);
+        commit(['CONNECT'], 'user group');
         commit(['RESTRICTION'], 'user group');
         connectRestrictions();
       } else {
@@ -2945,16 +2945,20 @@ export function createClauseHooks(
    * entered at `EXPLAIN`. The explained statement is parsed like any other statement.
    */
   const explainPlan = (scope: StatementScope): void => {
+    const ctx = 'EXPLAIN PLAN statement';
     i++;
-    eat('RECOMPILED');
-    expectKeyword('PLAN', "'EXPLAIN'");
-    if (eat('SET')) {
-      expectKeyword('STATEMENT_NAME', "'SET'");
-      commit(['='], 'EXPLAIN PLAN statement');
+    // `RECOMPILED` and `SET` are optional: a typo of one is no missing `PLAN` / `FOR`
+    if (!eat('RECOMPILED')) slotTypo(i, ['RECOMPILED'], `after '${tx(i - 1)}'`);
+    commit(['PLAN'], ctx);
+    if (!eat('SET')) slotTypo(i, ['SET'], `after '${tx(i - 1)}'`);
+    else {
+      commit(['STATEMENT_NAME'], ctx);
+      commit(['='], ctx);
       if (tok(i)?.type !== 'string') throw BAIL;
       i++;
     }
-    expectKeyword('FOR', 'EXPLAIN PLAN header');
+    // committed after `PLAN` and after the statement name string alike: only `FOR` follows
+    commit(['FOR'], ctx);
     if (isWord(i, 'SQL') && isWord(i + 1, 'PLAN')) {
       i += 2;
       commit(['CACHE'], 'EXPLAIN PLAN statement');

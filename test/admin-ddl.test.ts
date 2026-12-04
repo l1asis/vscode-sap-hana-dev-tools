@@ -44,7 +44,9 @@ test('usergroup and EXPLAIN PLAN: missing commas, typos and stray tokens', () =>
     ["CREATE USERGROUP g CONNECT RESTRICTION (r1 IP ('1.2.3.4') r2 APPLICATION ('a'));", 'HANA-SYN-023:r2', "Expected ',' before connect restriction 'r2'."],
     ["CREATE USERGROUP g SET PARAMETR 'a' = 'b';", 'HANA-SYN-021:PARAMETR', "Unknown keyword 'PARAMETR' after 'SET'. Did you mean 'PARAMETER'?"],
     ["CREATE USERGROUP g ENABLE PARAMETER SET 'password policy' junk;", 'HANA-SYN-042:junk', "Unexpected 'junk' after user group clause; expected 'ADD', 'ALTER', 'CLEAR', 'CONNECT', 'DISABLE', 'DROP', 'ENABLE', 'NO', 'SET', ';'."],
-    ["EXPLAIN PLAN SET STATEMENT_NAME = 'x' FRO SELECT a FROM t;", 'HANA-SYN-021:FRO', "Unknown keyword 'FRO' after EXPLAIN PLAN header. Did you mean 'FOR'?"],
+    ["EXPLAIN PLAN SET STATEMENT_NAME = 'x' FRO SELECT a FROM t;", 'HANA-SYN-021:FRO', "Unknown keyword 'FRO' after ''x''. Did you mean 'FOR'?"],
+    ['EXPLAIN RECOMPLED PLAN FOR SELECT a FROM t;', 'HANA-SYN-021:RECOMPLED', "Unknown keyword 'RECOMPLED' after 'EXPLAIN'. Did you mean 'RECOMPILED'?"],
+    ["EXPLAIN PLAN SETT STATEMENT_NAME = 'x' FOR SELECT a FROM t;", 'HANA-SYN-021:SETT', "Unknown keyword 'SETT' after 'PLAN'. Did you mean 'SET'?"],
     ["EXPLAIN PLAN SET STATEMENT_NAME = 'x' FOR SELECT a FROM t WHEREE b = 1;", 'HANA-SYN-021:WHEREE', "Unknown keyword 'WHEREE' after table reference 't'. Did you mean 'WHERE'?"],
   ];
   for (const [src, expected, message] of cases) {
@@ -53,6 +55,35 @@ test('usergroup and EXPLAIN PLAN: missing commas, typos and stray tokens', () =>
     assert.equal(d[0].message, message);
     if (d[0].fixes.length) assert.deepEqual(blamed(applyTextEdits(src, d[0].fixes[0].edits)), [], `after the QuickFix: ${src}`);
   }
+});
+
+test('usergroup and EXPLAIN PLAN: a missing header keyword is HANA-SYN-025 on the committing word', () => {
+  // [source, span, message, text after the preferred `Insert` QuickFix]
+  const cases: Array<[string, string, string, string]> = [
+    ["ALTER USERGROUP g SET 'k' = 'v';", 'SET', "Incomplete user group: missing 'PARAMETER' after 'SET'.", "ALTER USERGROUP g SET PARAMETER 'k' = 'v';"],
+    ["ALTER USERGROUP g CLEAR 'k';", 'CLEAR', "Incomplete user group: missing 'PARAMETER' after 'CLEAR'.", "ALTER USERGROUP g CLEAR PARAMETER 'k';"],
+    ['ALTER USERGROUP g ENABLE RESTRICTION ALL;', 'ENABLE', "Incomplete user group: missing 'CONNECT' after 'ENABLE'.", 'ALTER USERGROUP g ENABLE CONNECT RESTRICTION ALL;'],
+    ["ALTER USERGROUP g ADD RESTRICTION r1 IP '1.2.3.4';", 'ADD', "Incomplete user group: missing 'CONNECT' after 'ADD'.", "ALTER USERGROUP g ADD CONNECT RESTRICTION r1 IP '1.2.3.4';"],
+    ["EXPLAIN SET STATEMENT_NAME = 'x' FOR SELECT a FROM t;", 'EXPLAIN', "Incomplete EXPLAIN PLAN statement: missing 'PLAN' after 'EXPLAIN'.", "EXPLAIN PLAN SET STATEMENT_NAME = 'x' FOR SELECT a FROM t;"],
+    ["EXPLAIN PLAN SET = 'x' FOR SELECT a FROM t;", 'SET', "Incomplete EXPLAIN PLAN statement: missing 'STATEMENT_NAME' after 'SET'.", "EXPLAIN PLAN SET STATEMENT_NAME = 'x' FOR SELECT a FROM t;"],
+    ['EXPLAIN PLAN SELECT a FROM t;', 'PLAN', "Incomplete EXPLAIN PLAN statement: missing 'FOR' after 'PLAN'.", 'EXPLAIN PLAN FOR SELECT a FROM t;'],
+    ["EXPLAIN PLAN SET STATEMENT_NAME = 'x' SELECT a FROM t;", "'x'", "Incomplete EXPLAIN PLAN statement: missing 'FOR' after ''x''.", "EXPLAIN PLAN SET STATEMENT_NAME = 'x' FOR SELECT a FROM t;"],
+  ];
+  for (const [src, span, message, fixed] of cases) {
+    const d = syntaxDiags(src);
+    assert.deepEqual(d.map((x) => `${x.ruleId}:${src.slice(x.start, x.end)}`), [`HANA-SYN-025:${span}`], src);
+    assert.equal(d[0].message, message);
+    assert.equal(d[0].fixes.length, 1, src);
+    assert.equal(applyTextEdits(src, d[0].fixes[0].edits), fixed);
+    assert.deepEqual(blamed(fixed), [], `after the QuickFix: ${src}`);
+  }
+  // `ENABLE` / `DISABLE` alone: a closed choice, each continuation offered, none preferred
+  const [choice] = syntaxDiags('ALTER USERGROUP g DISABLE;');
+  assert.equal(choice.message, "Incomplete user group: missing 'PARAMETER', 'CLIENT', 'USER' or 'CONNECT' after 'DISABLE'.");
+  assert.deepEqual(
+    choice.fixes.map((f) => `${f.title}${f.isPreferred ? ' *' : ''}`),
+    ["Insert 'PARAMETER'", "Insert 'CLIENT'", "Insert 'USER'", "Insert 'CONNECT'"]
+  );
 });
 
 test('HANA-SYN-024: SET opens an assignment only after UPDATE, MERGE ... UPDATE and SIGNAL', () => {
