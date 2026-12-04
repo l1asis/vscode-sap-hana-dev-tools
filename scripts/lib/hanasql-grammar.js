@@ -58,6 +58,8 @@ const CLAUSE_PHRASES = [
   // column attributes and table options (§4.12): FUZZY SEARCH INDEX ON, AUDIT READ, DEFAULT LOADABLE, NUMA NODE (...) IMMEDIATE
   String.raw`\bFUZZY\s+SEARCH\s+(?:INDEX|MODE)\b`,
   String.raw`\bSEARCH\s+MODE\b`,
+  // sorted table variables and table parameters `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`: DECLARE lt TABLE (id INT) SEARCH KEY (id)
+  String.raw`\bSEARCH\s+KEY\b`,
   String.raw`\bAUDIT\s+(?:READ|NONE)\b`,
   String.raw`\bDEFAULT\s+LOADABLE\b`,
   String.raw`\b(?:MEMORY\s+THRESHOLD|CLIENTSIDE\s+ENCRYPTION|NUMA\s+NODE)\b`,

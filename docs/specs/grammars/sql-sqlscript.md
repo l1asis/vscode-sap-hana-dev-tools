@@ -139,6 +139,7 @@ TRUE, UNION, UNKNOWN, USING, UTCTIMESTAMP, VALUES, WHEN, WHERE, WHILE, WITH
 
 > Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "Reserved Words"
 > Source: SAP HANA Cloud, SAP HANA Database Hierarchy Developer Guide, "HIERARCHY Generator Function" … "HIERARCHY_ANCESTORS_AGGREGATE Navigation Function"
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "Sorted Table Variables" § Variable Declaration, § Procedure or Function Parameters; SAP HANA Cloud, SAP HANA SQLScript Reference, "Sorted Table Variables"
 
 Only the 88 reserved words (§3.1) are keywords in every position. Non-reserved words such as `RANGE`, `DATA`, `FIRST`, `SOURCE` or `MATCHED` are valid unquoted column and table names, so `source.hanasql` scopes them only where they act as keywords. The word lists come from the catalog (`docs/specs/catalogs/sql-keywords.json`, `SPEC_RULES.md` §C.1). The phrases are in `scripts/lib/hanasql-grammar.js` (`CLAUSE_PHRASES`).
 
@@ -174,6 +175,7 @@ Only the 88 reserved words (§3.1) are keywords in every position. Non-reserved 
 | Administration | `WITH RECONFIGURE`, `SERIES TABLE` |
 | Column attributes, table options (§4.12) | `FUZZY SEARCH INDEX\|MODE`, `SEARCH MODE`, `AUDIT READ\|NONE`, `DEFAULT LOADABLE`, `MEMORY THRESHOLD`, `CLIENTSIDE ENCRYPTION`, `NUMA NODE`, `PERSISTENT MEMORY [ON\|OFF\|DEFAULT [IMMEDIATE\|DEFERRED]]`, `[ENABLE\|DISABLE\|WITH] SCHEMA FLEXIBILITY`, `THRESHOLD` before a number, `IMMEDIATE\|DEFERRED\|ENFORCED\|VALIDATED` right after `)` (`NUMA NODE ('1') IMMEDIATE`, `REFERENCES p (a) ENFORCED`) |
 | Fulltext options (§4.12) | `SEARCH ONLY\|TEXT ANALYSIS` before `ON\|OFF`, `FAST PREPROCESS`, `ASYNC\|ASYNCHRONOUS FLUSH [QUEUE]`, `EVERY <n> MINUTES`, `AFTER <n> DOCUMENTS` (`<n>` keeps `constant.numeric`), `LANGUAGE DETECTION`, `DETECTION` before `(`, `MIME TYPE`, `PHRASE INDEX RATIO`, `TOKEN SEPARATORS`, `CONFIGURATION` before `'`, `PHRASE CHECK FACTOR` (`SCORE()` / `CONTAINS()` option) |
+| Sorted table variables | `SEARCH KEY`, after the type of a table variable or table parameter: `DECLARE lt TABLE (...) SEARCH KEY (id)`, `IN it tt_orders SEARCH KEY (id)` |
 | Index types (§4.12) | `UNIQUE\|KEY [CP]BTREE` (only the index type is scoped), `[CP]BTREE` before `INDEX` or `(`, `INVERTED HASH\|VALUE\|INDIVIDUAL` |
 | Referential constraints (§4.12) | `NOT ENFORCED\|VALIDATED`, `ENFORCED` before `[NOT] VALIDATED\|INITIALLY`, `INITIALLY IMMEDIATE\|DEFERRED`, `CONSTRAINT <name> ENFORCED\|VALIDATED` (`ALTER CONSTRAINT fk ENFORCED`; `CONSTRAINT` keeps `keyword.other.ddl`) |
 | Dynamic range partitions (§4.12) | `OTHERS [NO] DYNAMIC`, `NO DYNAMIC`, `DYNAMIC` before `BIDIRECTIONAL\|DECREASING\|INCREASING\|THRESHOLD\|INTERVAL\|DISTANCE`, each optionally followed by the direction and `THRESHOLD\|INTERVAL\|DISTANCE` (`<dynamic_range_property>`) |

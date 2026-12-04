@@ -766,6 +766,20 @@ test('hanasql: column attributes, index types and partitions scope their context
   assert.deepEqual(scopesOf(t, 'CONSTRAINT'), ['keyword.other.ddl.hanasql']);
 });
 
+test('hanasql: SEARCH KEY of a sorted table variable or table parameter is a clause phrase', () => {
+  const cases: Array<[string, string[]]> = [
+    ['DO BEGIN\n  DECLARE lt_rows TABLE (id INT, v INT) SEARCH KEY (id);\nEND;', ['SEARCH KEY']],
+    ['CREATE PROCEDURE p (IN it_rows TABLE (id INT) SEARCH KEY (id), OUT ev INT) AS BEGIN ev = 1; END;', ['SEARCH KEY']],
+    ['CREATE PROCEDURE p (IN it_rows tt_rows search key (id, v)) AS BEGIN END;', ['search key']],
+    ['FUNCTION "app::f" (IN it_rows TABLE (id INT) SEARCH KEY (id)) RETURNS TABLE (id INT) AS BEGIN RETURN SELECT * FROM :it_rows; END', ['SEARCH KEY']],
+  ];
+  for (const [src, words] of cases) keywordIn('source.hanasql', src, words);
+  // a column `search` stays an identifier; the SEARCH method of a table variable is no phrase
+  bareIn('source.hanasql', 'SELECT search FROM t WHERE search = 1;', ['search']);
+  const t = tokenize('source.hanasql', 'DO BEGIN DECLARE lt TABLE (id INT); DECLARE n INT; n = :lt.SEARCH((id), (1)); END;');
+  assert.ok(!scopesOf(t, 'SEARCH').includes(CLAUSE));
+});
+
 test('hanasql: user group, EXPLAIN PLAN and graph workspace clauses scope their context words', () => {
   const cases: Array<[string, string[]]> = [
     ["ALTER USERGROUP g ADD CONNECT RESTRICTION (r1 APPLICATION DENY ('a'), r2 APPLICATION ALLOW ('b'), r3 IP ('c'));", ['CONNECT RESTRICTION', 'APPLICATION DENY', 'APPLICATION ALLOW', 'IP']],
