@@ -11,7 +11,7 @@
 
 1. The category switches `hanasql.analyze.security`, `performance`, `migration`, `calculationView` and `syntax`, `hanasql.analyze.styleConsistency` for the consistency rules of the `style` category (`style-rules.md` §2), and `hanasql.analyze.namingConventions` for its naming rules `HANA-STYLE-101` – `103` (`naming-conventions.md` §3), decide which rules run. A rule whose category is off is never reported, and §2 cannot turn it back on.
 2. Suppression (§3, §4) drops the diagnostics it covers.
-3. `hanasql.analyze.rules` (§2) drops the rules set to `off` and changes the severity of the others it names.
+3. `hanasql.analyze.rules` (§2) drops the rules set to `off` and the rules off by default that it does not name, and changes the severity of the others it names.
 4. The style rules get their document-wide fix (`style-rules.md` §4).
 
 Each analyzer returns its diagnostics unfiltered. Embedded SQL is the one exception: the SQL of a Classic `.hdbview` / `.hdbsequence` `[XSC]` sits in a KV string, so its diagnostics are first filtered against the comments of the SQL text itself (§3.3 SQL family), and then mapped back to the document.
@@ -27,6 +27,8 @@ Each analyzer returns its diagnostics unfiltered. Embedded SQL is the one except
 | Key | A rule ID (`HANA-PERF-004`). Letter case is ignored. A key that names no rule has no effect. |
 | Value | `off` drops every diagnostic of the rule. A severity replaces the rule's own severity, including a severity the rule picks per finding (`HANA-PERF-001` on `cloud`, `HANA-LINT-008`). Any other value is ignored. |
 | `AnalyzerOptions` | `rules: Readonly<Record<string, RuleSetting>>` |
+
+**Rules that are off by default:** `HANA-LINT-403` (`type-rules.md`). Such a rule is reported only when the setting gives it a severity, and then with that severity; without an entry, or with `off`, it is dropped. The list is `DEFAULT_OFF_RULES` in `src/analyzer/suppression.ts`.
 
 The setting is the only way to silence a rule in a file that cannot hold comments: HDI JSON artifacts (§3.3) and the files of the "Other" family. It also changes severities, which no comment can.
 
