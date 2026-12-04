@@ -44,6 +44,7 @@
 | `HANA-SYN-040` | `error` | `syntax` | SQL, SQLScript, `.hdbprocedure`, `.hdbfunction`, `.hdbtablefunction`, `.hdbscalarfunction`, `.hdblibrary`, `.hdbtrigger`, `.hdbvirtualprocedure`, `.hdbvirtualfunction`, `.hdbmigrationtable` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Unconsumed token, malformed clause argument, or missing `AS` in a routine / library / trigger / `DO` header (consuming header parser, with QuickFix) |
 | `HANA-SYN-041` | `error` | `syntax` | SQL, SQLScript, `.hdbprocedure`, `.hdbfunction`, `.hdbtablefunction`, `.hdbscalarfunction`, `.hdblibrary`, `.hdbtrigger`, `.hdbvirtualprocedure`, `.hdbvirtualfunction`, `.hdbmigrationtable` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Invalid top-level or block-level statement start (not a SQL / SQLScript starter, imperative assignment target, or library member), with scope-aware typo QuickFix |
 | `HANA-SYN-044` | `warning` | `syntax` | SQL, SQLScript, headerless HDI DDL, Classic KV embedded SQL, `.hdbmigrationtable` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `TOP` or `ORDER BY` in a correlated subquery (SAP HANA SQL error 309) |
+| `HANA-SYN-045` | `error` | `syntax` | SQL, SQLScript, headerless HDI DDL, Classic KV embedded SQL, `.hdbmigrationtable` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Reserved word used as an unquoted name in a declaration (variable, cursor, condition, parameter, loop variable, column), with QuickFix |
 | `HANA-SYN-043` | `error` | `syntax` | SQL, SQLScript, `.hdbprocedure`, `.hdbfunction`, `.hdbtablefunction`, `.hdblibrary`, `.hdbtrigger` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Dynamic SQL binding error (`EXEC` / `EXECUTE IMMEDIATE`): mixed `?` and `:<var>` parameters, `?` vs `USING` count, unbound `:<var>`, a table variable in both `INTO` and `USING` |
 | `HANA-SYN-042` | `error` | `syntax` | SQL, SQLScript, headerless HDI DDL (`.hdbview`, `.hdbtable`, `.hdbsequence`, ...), `.hdbmigrationtable` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Unconsumed token at a clause or expression boundary (double alias, adjacent operands, trailing garbage) found by the consuming clause and Pratt expression parsers; clause-keyword typos reported as `HANA-SYN-021` with QuickFix |
 | `HANA-SYN-030` | `error` | `syntax` | `.xsjs`, `.xsjslib` | `[XSC]` `[XSA]` | Unterminated JS string literal (`'...'`, `"..."`), template literal (`` `...` ``), line regex literal, or block comment (`/* ... */`) |
@@ -123,6 +124,7 @@ A fix never produces text that the analyzer or the formatter rejects. `test/quic
 | `HANA-SYN-042` | Double alias, adjacent operands, trailing token, dynamic SQL clause errors | none | — | — |
 | `HANA-SYN-043` | Dynamic SQL binding errors | none | — | — |
 | `HANA-SYN-044` | `TOP` or `ORDER BY` in a correlated subquery | none | The rewrite (`ROW_NUMBER()` in a derived table, or an aggregate) depends on the query | — |
+| `HANA-SYN-045` | Reserved word as an unquoted declared name | deterministic | `Quote as "WHERE"`: the word in upper case between double quotes, the name SAP HANA would give the unquoted word | yes |
 
 ---
 
@@ -948,6 +950,28 @@ A heuristic diagnostic at the token the parser reported is the same mistake: the
 - **QuickFix:** none.
 - **Example (reported):** `SELECT c.id, (SELECT TOP 1 o.total FROM orders AS o WHERE o.customer_id = c.id ORDER BY o.placed_at DESC) AS last_total FROM customers AS c;`
 - **Examples (valid):** `SELECT c.id, (SELECT MAX(o.total) FROM orders AS o WHERE o.customer_id = c.id) FROM customers AS c;`, and a derived table with `TOP` and `ORDER BY` that refers to no outer name.
+
+### `HANA-SYN-045` — Reserved Word as an Unquoted Declared Name
+
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "Reserved Words"
+> Source: SAP HANA Cloud, SAP HANA Database SQL Reference Guide, "Reserved Words"
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "CREATE PROCEDURE" § Syntax (`<proc_decl>`, `<variable_name_list>`, `<proc_cursor>`, `<proc_cursor_param>`, `<proc_condition>`, `<proc_for>`, `<proc_foreach>`, `<parameter>`)
+
+- **Severity:** `error`. SAP HANA rejects a reserved word as an identifier unless it is delimited with double quotes.
+- **Platform Scope:** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+- **Target Extensions:** every SQL section `analyzeSqlSection` checks: SQL, SQLScript, headerless HDI DDL, the embedded SQL of Classic KV artifacts and `.hdbmigrationtable` sections. The check reads tokens only, so it runs even when the clause parsers do not (`HANA-SYN-042`). It skips a token that a lexical error blocks (an unclosed delimiter, a line with a broken quoted identifier).
+- **Reserved word:** an unquoted word with the catalog role `reserved` (`docs/specs/catalogs/sql-keywords.json`). A delimited identifier (`"WHERE"`) and a keyword without that role (`NAME`, `VALUE`, `TYPE`) are names.
+- **Declaration slots:**
+  1. **`DECLARE`:** each name of the name list of a variable, constant, table variable or array (`DECLARE where INT;`, `DECLARE a, from TABLE (x INT);`), the cursor name of `DECLARE CURSOR <c>` and `DECLARE <c> CURSOR`, and the condition name of `DECLARE <c> CONDITION [FOR SQL_ERROR_CODE <n>]`, in a block, in a library (`PUBLIC DECLARE ...`) or between `AS` and `BEGIN`. The header of an exception handler (`DECLARE EXIT | CONTINUE HANDLER`) declares no name.
+  2. **Parameters:** the name of each parameter of a list that `HANA-SYN-023` reads as a parameter list: `[CREATE] PROCEDURE | FUNCTION <name> (...)`, a library member, `DO (...)`, `SQL FUNCTION (...)`, a parameterized view `(IN <p> <type> ...)` and `DECLARE CURSOR <c> (<param> <type>, ...)`. The name follows the pragmas (`@<pragma>(...)`) and the mode (`IN`, `OUT`, `INOUT`) of the parameter; a mode word is never the name.
+  3. **`FOR` loops:** the loop variable of `FOR <v> IN ... DO` and the row variable of `FOR <row> AS <cursor> DO` (the word after `FOR` when the third word is `IN` or `AS`; not after `HANDLER`).
+  4. **Columns:** the first word of an element of a table element list (`[CREATE] [<table_type>] TABLE <name> (`, `TYPE <name> AS TABLE (`, `ALTER TABLE <name> ADD | ALTER (`) or of an anonymous table type (`TABLE (` of `RETURNS TABLE`, a parameter or `DECLARE <v> TABLE`), when a built-in SQL type (catalog role `type`) follows it. A table constraint starts with a word that is not reserved (`PRIMARY KEY`, `UNIQUE`, `FOREIGN KEY`, `CONSTRAINT`), and a subquery (`SELECT a FROM ...`) has no type after its first word.
+- **Diagnostic Span & Message:** the reserved word. `'WHERE' is a reserved word and cannot be used as a <kind> name without double quotes.`, where `<kind>` is `variable`, `cursor`, `condition`, `parameter`, `loop variable` or `column`.
+- **QuickFix (deterministic):** `Quote as "WHERE"` replaces the word with its upper-case form between double quotes. SAP HANA folds an unquoted name to upper case, so the quoted name is the one the author meant. The uses of the name elsewhere need the same quotes, and the fix leaves them alone.
+- **Cascades:** the token heuristics and the clause parsers read the word as the keyword it is (`FOR where IN 1..3` opens a `WHERE` condition). The diagnostics of `HANA-SYN-021`, `023`, `024` and `042` that start inside the declaration are dropped: from the name to the end of the declaration, which is the `;` of a `DECLARE`, the `DO` of a `FOR` header, or the `,` or `)` after a parameter or column. A missing `;` (`HANA-SYN-025`) concerns the statement boundary and is kept (`DECLARE where INT` + newline + `x = 1;`). `HANA-LINT-005` and `HANA-LINT-006` skip the name (`performance-rules.md`), and the symbol table does not record it as a variable.
+- **Not covered:** a declaration between `AS` and `BEGIN` without `DECLARE` (`AS where INT; BEGIN`), which `HANA-SYN-040` reports as an unexpected token, and reserved words used as names in other places (aliases, table names), which the clause parsers read as keywords.
+- **Examples (reported):** `CREATE COLUMN TABLE t (where INT, b INT);`, `PROCEDURE p (IN where INT) AS BEGIN ... END`, `DECLARE from TABLE (a INT);`, `DECLARE CURSOR where FOR SELECT 1 FROM DUMMY;`, `DECLARE where CONDITION FOR SQL_ERROR_CODE 10001;`, `FOR where IN 1..3 DO ... END FOR;`
+- **Examples (valid):** `DECLARE "WHERE" INT;`, `DECLARE name INT;`, `CREATE TABLE t (a INT, PRIMARY KEY (a));`. A word after `.` is part of a qualified name, and no slot starts there.
 
 ---
 

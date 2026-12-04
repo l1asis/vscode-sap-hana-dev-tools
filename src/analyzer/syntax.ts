@@ -14,6 +14,7 @@ import { checkSqlScriptOrderAndContext } from './sql-context';
 import { checkSqlLexicalIntegrity, dedupeLexicalCascade, isGeneratedRowEnd } from './sql-lexical';
 import { createClauseHooks, type ExecStatement, type StatementOutcome, type TokenEdge } from './sql-clauses';
 import { parseRoutineHeader } from './sql-header';
+import { findReservedDeclaredNames } from './reserved-names';
 import {
   BLOCK_MODIFIERS,
   assignsSectionVariable,
@@ -644,6 +645,17 @@ function analyzeSqlSection(source: string, opts: SqlSectionScanOptions): Analyze
     checkCorrelatedTopOrderBy(parserTokens, baseOffset, isBlocked, diagnostics);
   }
 
+  // 11. Reserved words used as unquoted declared names (HANA-SYN-045)
+  checkReservedDeclaredNames(
+    codeTokens,
+    baseOffset,
+    (tok) =>
+      delimResult.unclosedStarts.has(tok.start) ||
+      delimResult.unmatchedCloseStarts.has(tok.start) ||
+      brokenQidentLines.has(findLineNumber(lineStarts, tok.start)),
+    diagnostics
+  );
+
   // `IN (1 2)`: one missing comma is reported once (HANA-SYN-023), not also as a missing operator (HANA-SYN-024).
   const commaStarts = new Set(diagnostics.filter((d) => d.ruleId === 'HANA-SYN-023').map((d) => d.start));
   for (let k = diagnostics.length - 1; k >= 0 && commaStarts.size > 0; k--) {
@@ -706,6 +718,46 @@ function dropParserOwnedHeuristics(
     } else if (!twin && !(inside(owned, d.start) && !inside(holes, d.start))) kept.push(d);
   }
   diagnostics.splice(0, diagnostics.length, ...kept);
+}
+
+/**
+ * Rules whose diagnostics inside a declaration with a reserved name read the name as a keyword (cascade). A missing `;`
+ * (`HANA-SYN-025`) is about the statement boundary, not the name, and stays.
+ */
+const RESERVED_NAME_CASCADE = new Set<string>(['HANA-SYN-021', 'HANA-SYN-023', 'HANA-SYN-024', 'HANA-SYN-042']);
+
+/**
+ * `HANA-SYN-045`: an unquoted reserved word in a declaration slot, with `Quote as "<WORD>"`. Drops the diagnostics of
+ * {@link RESERVED_NAME_CASCADE} that start inside the declaration.
+ */
+function checkReservedDeclaredNames(
+  codeTokens: readonly Token[],
+  baseOffset: number,
+  isBlocked: (tok: Token) => boolean,
+  diagnostics: AnalyzerDiagnostic[]
+): void {
+  const slots = findReservedDeclaredNames(codeTokens, (openIdx) => isTypeListOpener(codeTokens, openIdx));
+  const spans: Array<readonly [number, number]> = [];
+  const found: AnalyzerDiagnostic[] = [];
+  for (const { tokIdx, kind, endTokIdx } of slots) {
+    const tok = codeTokens[tokIdx];
+    if (isBlocked(tok)) continue;
+    const word = tok.text.toUpperCase();
+    const start = baseOffset + tok.start;
+    found.push({
+      ruleId: 'HANA-SYN-045',
+      category: 'syntax',
+      severity: 'error',
+      message: `'${word}' is a reserved word and cannot be used as a ${kind} name without double quotes.`,
+      start,
+      end: baseOffset + tok.end,
+      fixes: [makeReplaceFix(`Quote as "${word}"`, start, baseOffset + tok.end, `"${word}"`)],
+    });
+    spans.push([start, baseOffset + codeTokens[Math.max(endTokIdx, tokIdx)].end]);
+  }
+  if (!found.length) return;
+  const cascade = (d: AnalyzerDiagnostic): boolean => RESERVED_NAME_CASCADE.has(d.ruleId) && spans.some(([a, b]) => d.start >= a && d.start < b);
+  diagnostics.splice(0, diagnostics.length, ...diagnostics.filter((d) => !cascade(d)), ...found);
 }
 
 /** Upper-case name of a variable reference or identifier token (`:lt` -> `LT`, `"Lt"` -> `Lt`). */

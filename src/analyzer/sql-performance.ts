@@ -712,6 +712,8 @@ function checkVariables(ctx: PerfContext, out: AnalyzerDiagnostic[]): void {
     const scopeToks = codeTokens.filter((t) => t.start >= scope.start && t.end <= scope.end);
     for (const nameTok of decl.names) {
       const name = nameTok.text.toUpperCase();
+      // An unquoted reserved word is no name (`syntax-rules.md` `HANA-SYN-045` reports it).
+      if (RESERVED.has(name)) continue;
       const { bare, reads } = countUses(scopeToks, nameTok, decl.stmt.start, decl.stmt.end);
       const single = decl.names.length === 1;
       const semi = decl.stmt.tokens[decl.stmt.tokens.length - 1];
