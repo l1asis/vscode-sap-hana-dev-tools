@@ -2121,8 +2121,11 @@ export function createClauseHooks(
   const alterView = (): void => {
     i += 2;
     targetName();
-    if (!isWord(i, 'WITH') || !isWord(i + 1, 'ANONYMIZATION')) throw BAIL;
-    i += 2;
+    if (!eat('WITH')) throw BAIL;
+    // Of the clauses after `WITH` (`[NO] READ ONLY`, `[NO] DDL ONLY`, `ANONYMIZATION (...)`, `[NO] STRUCTURED ... CHECK`),
+    // only `ANONYMIZATION` is followed by `(`: `WITH (` commits to it. Any other word is long tail.
+    if (tx(i) === '(') commit(['ANONYMIZATION'], 'anonymization clause');
+    else if (!eat('ANONYMIZATION')) throw BAIL;
     anonymization();
     finish('anonymization clause');
   };
