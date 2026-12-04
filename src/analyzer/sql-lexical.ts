@@ -99,6 +99,16 @@ export function isTableVariableColumnList(tokens: readonly Token[], open: number
   return after?.text === '.' && method?.type === 'word' && /^(?:INSERT|UPDATE)$/i.test(method.text) && tokens[j + 3]?.text === '(';
 }
 
+/**
+ * `tokens[i]` is the `END` of a validity column `GENERATED ALWAYS AS ROW END` (SAP HANA SQL Reference Guide for SAP
+ * HANA Platform, "CREATE TABLE Statement (Data Definition)" § Syntax Elements, `<system_versioned_table_definition>`):
+ * part of a column definition, it closes no `BEGIN` or `CASE` block. `tokens` are code tokens (no comments).
+ */
+export function isGeneratedRowEnd(tokens: readonly Token[], i: number): boolean {
+  const up = (k: number): string => (tokens[k]?.type === 'word' ? tokens[k].text.toUpperCase() : '');
+  return up(i) === 'END' && up(i - 1) === 'ROW' && up(i - 2) === 'AS';
+}
+
 /** Returns `true` for tokens that may legally appear on the right of a member-access `.`. */
 function isDotOperandRight(t: Token | undefined): boolean {
   if (!t) return false;
