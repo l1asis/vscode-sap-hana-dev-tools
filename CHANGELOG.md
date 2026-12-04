@@ -2,6 +2,25 @@
 
 All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
 
+## [0.21.0] - 2026-12-04
+
+### Added
+
+- **Writes to Constants and Input Parameters (`HANA-LINT-401` – `403`):** SQLScript code that writes to a `CONSTANT` is reported as an error (`HANA-LINT-401`), and so is a write to an `IN` table parameter declared with `SEARCH KEY`, which SAP HANA does not allow to change (`HANA-LINT-402`). Writes are assignments (also to an array element, a row field or a table cell), `SELECT`, `FETCH` and `EXEC ... INTO`, table variable operations such as `:t.INSERT` or `DELETE FROM :t`, and a `CALL` argument bound to an `OUT` or `INOUT` parameter of a routine in the same file. A write to any other `IN` parameter is valid, because it changes only the routine's copy, so `HANA-LINT-403` is off until `hanasql.analyze.rules` gives it a severity. The rules run with `hanasql.analyze.syntax`.
+- **SQL Hints:** Hover and completion now know all 305 documented hints, not only 5. Inside `WITH HINT (...)`, completion offers only hints, and a hint's card shows its syntax, a description, its category and platforms, and whether it is deprecated. Hint names are highlighted only in a hint list, so a table named `RESULT_CACHE` or a column `hash_join` stays a name, and so do hint arguments such as `ROUTE_BY(t)`.
+- **`TEXT_FILTER` Function:** `TEXT_FILTER(<grouping_column>)` is a new built-in function, with highlighting, hover and completion.
+
+### Changed
+
+- **Administration, Security and Import/Export Keywords:** About 90 phrases now highlight words that are keywords only next to a certain neighbour, such as `THREADS`, `CREDENTIAL`, `REPLICA`, `MASK`, `RETENTION`, `SERIES` and `PROVIDER`, in import and export, backup and recovery, users and providers, PSEs, result caches, replicas, tenant databases, `ALTER SYSTEM`, grants and table clauses. Inside a `TM_*` text-mining call, `SEARCH`, `TERM` and `DOCUMENT` are highlighted when each clause is on its own line. The same words used as column, table or CTE names stay identifiers.
+- **List Clause Words:** The words that open a list are highlighted: `GROUPING SETS`, `BEST`, `TEXT_FILTER`, `FILL UP`, `WITH OVERVIEW`, `PREFIX` and `MULTIPLE RESULTSETS` in grouping sets; `WITH EXPRESSION MACROS`, `ANNOTATIONS` and `ASSOCIATIONS`, `PRELOAD`, `PARTITION WITH NAME`, `EXTENDED STORAGE`, `DEFAULT STORAGE` and `PARTITIONING ON ANY COLUMNS` in views and tables; `FOR XML` and `FOR JSON` in queries; and `COLUMNS`, `NESTED`, `PASSING` and `XMLNAMESPACE` inside `JSON_TABLE` and `XMLTABLE`. A CTE or loop variable with such a name stays a name.
+- **`SEARCH KEY`:** `SEARCH` in `SEARCH KEY` of a sorted table variable or table parameter is now highlighted as a keyword. A column named `search` and the table variable method `:lt.SEARCH(...)` are not.
+
+### Fixed
+
+- **`SEARCH KEY` Table Parameters (`HANA-SYN-023`):** `IN it TABLE (...) SEARCH KEY (id)` no longer reports a missing `,` before `SEARCH`. A real missing comma is still reported.
+- **System-Versioned Tables (`HANA-SYN-020`):** The `END` of `GENERATED ALWAYS AS ROW END` no longer counts as a block closer. Before, a system-versioned table reported a stray `END` on valid SQL. Inside a routine or a `DO` block, it also ended the body early, so variables and parameters were reported unused and an exception handler's `RESIGNAL` was missed.
+
 ## [0.20.0] - 2026-12-03
 
 ### Added
