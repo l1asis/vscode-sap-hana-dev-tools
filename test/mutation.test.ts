@@ -96,14 +96,12 @@ function semicolonSites(text: string): Site[] {
   /** Open `BEGIN` (`B`) and `CASE` (`C`) levels. */
   const levels: Array<'B' | 'C'> = [];
   let depth = 0;
-  /** Top level: the first two words of the current statement, and whether it is a routine header past its `AS`. */
-  let stmtHead: string[] = [];
+  /** Top level: whether the current statement is a routine header past its `AS`. */
   let routine = false;
   let inHeader = false;
   code.forEach((t, k) => {
     const w = up(t);
     if (levels.length === 0 && depth === 0 && t.type === 'word') {
-      if (stmtHead.length < 2) stmtHead.push(w);
       if (w === 'PROCEDURE' || w === 'FUNCTION') routine = true;
       else if (w === 'AS' && routine) inHeader = true;
     }
@@ -120,11 +118,9 @@ function semicolonSites(text: string): Site[] {
     } else if (t.text === ';' && depth === 0 && levels.length === 0 && !inHeader) {
       const prev = code[k - 1];
       const next = code[k + 1];
-      const head = stmtHead.join(' ');
-      stmtHead = [];
       routine = false;
       if (!prev || !next || prev.text === ';' || next.text === ';') return;
-      if (up(prev) === 'END' || (next.nlBefore > 0 && decidedTopStart(head, code, k + 1))) {
+      if (up(prev) === 'END' || (next.nlBefore > 0 && decidedTopStart(code, k + 1))) {
         sites.push({ operator: 'drop-top-semicolon', at: t.start, next: up(next) });
       }
     }
@@ -134,19 +130,16 @@ function semicolonSites(text: string): Site[] {
 }
 
 /**
- * The statement at `code[k]` starts with a word that `HANA-SYN-025` item 6b decides after a statement whose first two
- * words are `head` (§3.2): a query, DML, `MERGE INTO`, `MERGE DELTA`, `CALL`, `DO`, `GRANT`, `REVOKE`, `COMMENT ON`,
- * `EXPLAIN PLAN`, `IMPORT`, `EXPORT` or a DDL verb. After an `ALTER SYSTEM` statement, whose clauses start with DDL verbs,
- * a DDL verb is decided only as `ALTER SYSTEM`.
+ * The statement at `code[k]` starts with a word that `HANA-SYN-025` item 6b decides (§3.2): a query, DML, `MERGE INTO`,
+ * `MERGE DELTA`, `CALL`, `DO`, `GRANT`, `REVOKE`, `COMMENT ON`, `EXPLAIN PLAN`, `IMPORT`, `EXPORT` or a DDL verb.
  */
-function decidedTopStart(head: string, code: readonly Token[], k: number): boolean {
+function decidedTopStart(code: readonly Token[], k: number): boolean {
   const up = (j: number): string => (code[j]?.type === 'word' ? code[j].text.toUpperCase() : '');
   const w = up(k);
   if (w === 'MERGE') return up(k + 1) === 'INTO' || up(k + 1) === 'DELTA';
-  if (DDL_KEYWORDS.has(w)) return head !== 'ALTER SYSTEM' || (w === 'ALTER' && up(k + 1) === 'SYSTEM');
   if (w === 'COMMENT') return up(k + 1) === 'ON';
   if (w === 'EXPLAIN') return up(k + 1) === 'PLAN';
-  return ['SELECT', 'WITH', 'INSERT', 'UPDATE', 'DELETE', 'UPSERT', 'CALL', 'DO', 'GRANT', 'REVOKE', 'IMPORT', 'EXPORT'].includes(w);
+  return DDL_KEYWORDS.has(w) || ['SELECT', 'WITH', 'INSERT', 'UPDATE', 'DELETE', 'UPSERT', 'CALL', 'DO', 'GRANT', 'REVOKE', 'IMPORT', 'EXPORT'].includes(w);
 }
 
 type SignalOperator = 'drop-signal-code' | 'drop-signal-set' | 'drop-message-text';
@@ -250,7 +243,7 @@ test('mutation sweep: site scan', () => {
   // Statements of a block; not the final `END;`. A top-level statement before a statement on a later line
   assert.deepEqual(sites('SELECT 1 FROM dummy;\nDO BEGIN\n  x = 1;\n  y = 2;\nEND;'), ['top: SELECT 1 FROM dummy', 'x = 1', 'y = 2']);
   // Top level: after a routine `END` on the same line too; not before a statement on the same line, not before an
-  // undecided verb (`SET`), not before a DDL verb after `ALTER SYSTEM` but `ALTER SYSTEM`, not between a routine
+  // undecided verb (`SET`), not between a routine
   // header's `AS` and `BEGIN`
   assert.deepEqual(sites('DO BEGIN x = 1; END; SELECT 1 FROM dummy; SELECT 2 FROM dummy;'), ['DO BEGIN x = 1', 'top: DO BEGIN x = 1; END']);
   assert.deepEqual(sites('ALTER TABLE t ADD (a INT);\nDROP TABLE u;\nCREATE TABLE v (a INT);\nSET SCHEMA s;\nCALL p();'), [
@@ -259,6 +252,7 @@ test('mutation sweep: site scan', () => {
     'top: SET SCHEMA s',
   ]);
   assert.deepEqual(sites("ALTER SYSTEM RECLAIM VERSION SPACE;\nCREATE TABLE t (a INT);\nALTER SYSTEM CANCEL SESSION '1';\nALTER SYSTEM CLEAR SQL PLAN CACHE;"), [
+    'top: ALTER SYSTEM RECLAIM VERSION SPACE',
     'top: CREATE TABLE t (a INT)',
     "top: ALTER SYSTEM CANCEL SESSION '1'",
   ]);
