@@ -1704,6 +1704,13 @@ function isTypeListOpener(codeTokens: readonly Token[], openIdx: number): 'param
   const beforeUp = before.type === 'word' ? before.text.toUpperCase() : '';
   // Anonymous table type of a routine parameter, `RETURNS TABLE (...)` or `DECLARE <v> TABLE (...)`
   if (beforeUp === 'TABLE') return 'columns';
+  // Row-type variable `DECLARE <v> [CONSTANT] ROW (<column> <type>, ...)`; a row constructor `ROW(1, 2)` is an expression
+  if (beforeUp === 'ROW' && k === openIdx - 1) {
+    const prev = codeTokens[k - 1];
+    const lead = codeTokens[k - 2];
+    const leadUp = lead?.type === 'word' ? lead.text.toUpperCase() : lead?.text;
+    if (prev && (prev.type === 'word' || prev.type === 'qident') && (leadUp === 'DECLARE' || leadUp === ',' || prev.text.toUpperCase() === 'CONSTANT')) return 'columns';
+  }
   // SQL embedded function `SQL FUNCTION (IN <p> <type> => <expr>, ...) RETURNS ...`: no name before `(`
   if (beforeUp === 'FUNCTION' && k === openIdx - 1 && codeTokens[k - 1]?.type === 'word' && codeTokens[k - 1].text.toUpperCase() === 'SQL') {
     return 'params';
