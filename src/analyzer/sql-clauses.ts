@@ -433,7 +433,10 @@ export function createClauseHooks(
         const x = T[j].text;
         if (x === '(' || x === '[') depth++;
         else if (x === ')' || x === ']') depth = Math.max(0, depth - 1);
-        else if (depth === 0 && T[j].type === 'word' && T[j - 1]?.text !== '.' && SUBSELECT_CONTEXT_WORDS.has(x.toUpperCase())) return false;
+        else if (depth === 0 && T[j].type === 'word' && T[j - 1]?.text !== '.' && SUBSELECT_CONTEXT_WORDS.has(x.toUpperCase())) {
+          // A `WITH` clause (`WITH SYSTEM VERSIONING ...`, `WITH HINT (...)`) takes no query
+          if (x.toUpperCase() !== 'WITH' || withStart(T, j) !== null) return false;
+        }
       }
       return true;
     }

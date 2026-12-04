@@ -726,6 +726,125 @@ test('HANA-SYN-025: missing semicolon after a query, before a block keyword, aft
   assert.deepEqual(syntaxDiags('hdbprocedure', 'PROCEDURE "P"() AS BEGIN\n  SELECT 1 FROM dummy;\nEND'), []);
   // A name that is no variable of the section stays an operand of the condition (missing operator)
   assert.deepEqual(syntaxDiags('hanasql', body('  lt = SELECT a FROM t WHERE a = 1\n  b = 2;')).map((d) => d.ruleId), ['HANA-SYN-024']);
+  // A `WITH` clause takes no query: the `SELECT` on the next line starts a statement
+  reports(
+    '  CREATE COLUMN TABLE t (a INT)\n  WITH SYSTEM VERSIONING HISTORY TABLE h\n  SELECT COUNT(*) INTO v FROM t;',
+    'SELECT',
+    '  CREATE COLUMN TABLE t (a INT)\n  WITH SYSTEM VERSIONING HISTORY TABLE h;\n  SELECT COUNT(*) INTO v FROM t;'
+  );
+  // `END` + newline + a statement verb is no block label
+  reports('  IF :v > 0 THEN v = 1; END IF;\n  BEGIN\n    v = 2;\n  END\n  COMMIT;', 'COMMIT', '  IF :v > 0 THEN v = 1; END IF;\n  BEGIN\n    v = 2;\n  END;\n  COMMIT;');
+});
+
+test('HANA-SYN-025: missing semicolon between top-level statements', () => {
+  /** `[rule, token, text after the first QuickFix]` of every diagnostic. */
+  const diags = (text: string, languageId = 'hanasql'): Array<[string, string, string]> =>
+    syntaxDiags(languageId, text).map((d) => [d.ruleId, text.slice(d.start, d.end), d.fixes[0] ? applyTextEdits(text, d.fixes[0].edits) : '']);
+  /** `text` gets exactly one missing `;` on `token`, fixed by inserting it where `fixed` has it. */
+  const reports = (text: string, token: string, fixed: string): void => {
+    assert.deepEqual(diags(text), [['HANA-SYN-025', token, fixed]], text);
+    assert.equal(syntaxDiags('hanasql', text)[0].message, `Missing ';' at end of preceding statement before '${token}'.`);
+  };
+  const proc = 'CREATE PROCEDURE p AS\nBEGIN\n  SELECT 1 FROM DUMMY;\nEND';
+
+  // 6a: after the `END` of a routine or `DO` body, any statement, on the next line or the same one
+  reports(`${proc}\nCREATE COLUMN TABLE z (a INT);`, 'CREATE', `${proc};\nCREATE COLUMN TABLE z (a INT);`);
+  reports(`${proc} CREATE TABLE z (a INT);`, 'CREATE', `${proc}; CREATE TABLE z (a INT);`);
+  reports('DO BEGIN\n  SELECT 1 FROM DUMMY;\nEND\nSELECT 2 FROM DUMMY;', 'SELECT', 'DO BEGIN\n  SELECT 1 FROM DUMMY;\nEND;\nSELECT 2 FROM DUMMY;');
+  reports('DO BEGIN\n  SELECT 1 FROM DUMMY;\nEND\nDO BEGIN\n  DECLARE n INT = 0;\nEND;', 'DO', 'DO BEGIN\n  SELECT 1 FROM DUMMY;\nEND;\nDO BEGIN\n  DECLARE n INT = 0;\nEND;');
+  reports(`${proc}\nCOMMIT;`, 'COMMIT', `${proc};\nCOMMIT;`);
+  const fn = 'CREATE FUNCTION f() RETURNS r INT AS\nBEGIN\n  r = 1;\nEND';
+  reports(`${fn}\nCREATE TABLE z (a INT);`, 'CREATE', `${fn};\nCREATE TABLE z (a INT);`);
+  // 6b: after other statements, a statement start on a later line
+  for (const [first, second] of [
+    ['SELECT a FROM t', 'SELECT b FROM u;'],
+    ['SELECT a FROM t', 'INSERT INTO u VALUES (1);'],
+    ['SELECT a FROM t', 'CREATE TABLE u (a INT);'],
+    ['SELECT a FROM t', 'WITH c AS (SELECT 1 AS a FROM DUMMY) SELECT a FROM c;'],
+    ['SELECT a FROM t WITH HINT (NO_INLINE)', 'SELECT b FROM u;'],
+    ['CREATE TABLE t (a INT)', 'INSERT INTO t VALUES (1);'],
+    ['CREATE TABLE t (a INT)', 'CREATE TABLE u (a INT);'],
+    ['CREATE TABLE t (a INT)', 'ALTER TABLE t ADD (b INT);'],
+    ['CREATE VIEW v AS SELECT a FROM t', 'SELECT b FROM u;'],
+    ['INSERT INTO t VALUES (1)', 'INSERT INTO t VALUES (2);'],
+    ['INSERT INTO t VALUES (1)', 'COMMIT;'],
+    ['UPDATE t SET a = 1', 'DELETE FROM u;'],
+    ['DROP TABLE t', 'DROP TABLE u;'],
+    ['CALL p()', 'CALL q();'],
+    ['GRANT SELECT ON t TO r', 'GRANT SELECT ON v TO r;'],
+    ['ALTER TABLE t ADD (b INT)', 'SELECT b FROM t;'],
+    ['ALTER TABLE t ADD (b INT)', 'ALTER TABLE t ADD (c INT);'],
+    ['ALTER TABLE t ADD (b INT)', 'DROP TABLE u;'],
+    ['ALTER TABLE t ADD (b INT)', 'MERGE INTO t USING u ON t.a = u.a WHEN MATCHED THEN DELETE;'],
+    ['ALTER USER u DISABLE PASSWORD', 'ALTER USER v DISABLE PASSWORD;'],
+    ['ALTER PSE p ADD CERTIFICATE c', 'ALTER PSE p DROP PROVIDER x;'],
+    ["ALTER SYSTEM CANCEL SESSION '4711'", 'ALTER SYSTEM RECLAIM VERSION SPACE;'],
+    ['SELECT a FROM t', 'ALTER SYSTEM RECLAIM VERSION SPACE;'],
+    ['SELECT a FROM t', 'MERGE DELTA OF t;'],
+    ['SET SCHEMA s', 'CALL p();'],
+    ['SELECT a FROM t', 'COMMENT ON TABLE t IS \'x\';'],
+  ] as const) {
+    reports(`${first}\n${second}`, second.split(/[ ;]/)[0], `${first};\n${second}`);
+  }
+  // The next statement keeps its own diagnostic
+  assert.deepEqual(
+    diags('SELECT a FROM t\nSELECT FROM u;').map(([rule, token]) => [rule, token]),
+    [
+      ['HANA-SYN-025', 'SELECT'],
+      ['HANA-SYN-025', 'SELECT'],
+    ]
+  );
+
+  // Valid look-alikes and the optional `;` after the last statement stay clean
+  for (const valid of [
+    proc,
+    `${proc};\n${proc}`,
+    'SELECT a FROM t;\nSELECT b FROM u',
+    'DO BEGIN\n  SELECT 1 FROM DUMMY;\nEND WITH HINT (NO_INLINE);',
+    `${proc}\nWITH HINT (NO_INLINE);`,
+    'INSERT INTO t\nSELECT a FROM u;',
+    'UPSERT t\nSELECT a FROM u;',
+    'REPLACE t\nSELECT a FROM u;',
+    'SELECT a FROM t UNION ALL\nSELECT b FROM u;',
+    'SELECT a FROM t\nUNION\nSELECT b FROM u;',
+    'WITH c AS (SELECT 1 AS a FROM DUMMY)\nSELECT a FROM c;',
+    'CREATE VIEW v AS\nSELECT a FROM t;',
+    'CREATE TABLE t AS (\nSELECT a FROM u\n) WITH DATA;',
+    'EXPLAIN PLAN FOR\nSELECT a FROM t;',
+    'SELECT a FROM t\nFOR UPDATE;',
+    'SELECT a FROM t WHERE a = 1\nWITH HINT (NO_INLINE);',
+    'ALTER TABLE t\nDROP (a);',
+    'ALTER TABLE t\nDROP CONSTRAINT c;',
+    'ALTER TABLE t\nMERGE PARTITIONS;',
+    'ALTER TABLE t\nRENAME CONSTRAINT a TO b;',
+    'ALTER PSE p\nDROP CERTIFICATE c;',
+    "ALTER REMOTE SOURCE s\nDROP CREDENTIAL TYPE 'PASSWORD';",
+    "ALTER ROLE r\nDROP LDAP GROUP 'g';",
+    'ALTER VIEW v\nDROP INDEX ON (a);',
+    "ALTER SYSTEM\nALTER TABLE PLACEMENT (SCHEMA_NAME => 'S') SET (LOCATION => 'idx');",
+    'ALTER SYSTEM\nCREATE RUNTIMEDUMP PROFILE p;',
+    'CREATE COLUMN TABLE t (a INT)\nNO AUTO MERGE;',
+    "ALTER SYSTEM ALTER CONFIGURATION ('indexserver.ini', 'SYSTEM')\nSET ('a', 'b') = 'c'\nWITH RECONFIGURE;",
+    'CREATE AUDIT POLICY p AUDITING SUCCESSFUL\nCREATE USER, DROP USER\nLEVEL INFO;',
+    'GRANT\nCREATE SCHEMA TO u;',
+    'GRANT SELECT ON t TO r\nWITH GRANT OPTION;',
+    'REVOKE\nDROP ON t FROM u;',
+    'MERGE INTO t USING u ON t.a = u.a\nWHEN MATCHED THEN\nUPDATE SET t.b = u.b\nWHEN NOT MATCHED THEN\nINSERT VALUES (u.a, u.b);',
+    'CREATE TRIGGER tr AFTER\nINSERT ON t FOR EACH ROW\nBEGIN\n  SELECT 1 FROM DUMMY;\nEND;',
+    'CREATE STATISTICS ON t (a) TYPE HISTOGRAM\nREFRESH TYPE AUTO;',
+    'CREATE COLUMN TABLE t (a INT)\nUNLOAD PRIORITY 5;',
+    'CREATE REMOTE SUBSCRIPTION s ON v TARGET TABLE t CHANGE TYPE COLUMN c\nUPSERT;',
+    'SELECT CASE WHEN a = 1 THEN 1\nELSE 2 END AS x\nFROM t;',
+  ]) {
+    assert.deepEqual(diags(valid), [], valid);
+  }
+  // Two statements on one line are not split (only a routine `END` ends a statement there)
+  assert.deepEqual(diags('SELECT a FROM t SELECT b FROM u;').filter(([rule, , fixed]) => rule === 'HANA-SYN-025' && fixed.includes('t;')), []);
+  // Headerless HDI artifacts report trailing statements as HANA-SYN-004
+  assert.deepEqual(diags('PROCEDURE p AS BEGIN\n  SELECT 1 FROM DUMMY;\nEND\nCREATE TABLE z (a INT);', 'hdbprocedure').map(([rule]) => rule), ['HANA-SYN-004']);
+  // A statement after an R routine body is walked
+  const r = 'CREATE PROCEDURE p (OUT o INT) LANGUAGE RLANG AS\nBEGIN\n  o <- 1\nEND';
+  reports(`${r}\nCALL q();`, 'CALL', `${r};\nCALL q();`);
 });
 
 test('HANA-SYN-020/025/029: a compound statement after a missing semicolon opens its block', () => {

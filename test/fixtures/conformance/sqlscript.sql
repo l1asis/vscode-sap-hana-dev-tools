@@ -512,3 +512,18 @@ DO (IN p_qty INT => 0) BEGIN
       SET MESSAGE_TEXT = 'quantity ' || :p_qty;
   END IF;
 END;
+
+-- @case clauses after the END of a routine or anonymous block
+CREATE FUNCTION f_open_orders () RETURNS TABLE (order_id INT) AS
+BEGIN
+  RETURN SELECT order_id FROM orders WHERE status = 'OPEN';
+END
+WITH CACHE RETENTION 30;
+DO BEGIN
+  SELECT COUNT(*) FROM orders;
+END WITH HINT (IGNORE_PLAN_CACHE);
+CREATE PROCEDURE p_touch AS
+BEGIN
+  UPDATE orders SET status = 'SEEN' WHERE status = 'NEW';
+END;
+CALL p_touch();

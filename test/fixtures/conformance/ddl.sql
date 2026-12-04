@@ -257,3 +257,13 @@ CREATE VIEW v_orders AS SELECT * FROM orders WITH EXPRESSION MACROS (SUM(amount)
 -- @case preload columns and drop a named partition
 ALTER TABLE orders PRELOAD (amount, region);
 ALTER TABLE orders DROP PARTITION WITH NAME (p_old);
+
+-- @case statement verbs that start a clause on a new line
+ALTER TABLE assignments
+DROP CONSTRAINT share_chk;
+ALTER TABLE orders
+MERGE PARTITIONS;
+CREATE COLUMN TABLE staging (a INT)
+UNLOAD PRIORITY 5;
+CREATE STATISTICS st_amount ON orders (amount) TYPE HISTOGRAM
+REFRESH TYPE MANUAL;
