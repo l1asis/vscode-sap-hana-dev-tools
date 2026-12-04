@@ -780,6 +780,139 @@ test('hanasql: SEARCH KEY of a sorted table variable or table parameter is a cla
   assert.ok(!scopesOf(t, 'SEARCH').includes(CLAUSE));
 });
 
+test('hanasql: import, export, backup and recovery options are clause phrases', () => {
+  const cases: Array<[string, string[]]> = [
+    ["IMPORT FROM CSV FILE '/stage/orders.csv' INTO app.orders WITH CREDENTIAL 'Lake' THREADS 8 ERROR LOG '/stage/orders.err';", ['CSV FILE', 'CREDENTIAL', 'THREADS', 'ERROR LOG']],
+    ["EXPORT INTO PARQUET FILE '/out/' FROM app.orders WITH TOKEN EXCHANGER tx1 TARGET 'urn:example:client' SUCCESS FILE '_DONE';", ['PARQUET FILE', 'TOKEN EXCHANGER', 'TARGET']],
+    ["IMPORT FROM CSV FILE '/a.csv' INTO t WITH CREDENTIAL TYPE 'X509' PSE app_pse FILE COLUMN LIST (1, 3);", ['PSE']],
+    ["EXPORT app.\"*\" AS CSV INTO '/out' WITH REPLACE THREADS 4;", ['THREADS']],
+    ["RECOVER DATABASE FOR HX1 UNTIL TIMESTAMP '2030-01-01 00:00:00' CLEAR LOG USING DATA PATH ('/bk/data') USING SOURCE 'HX0';", ['UNTIL', 'CLEAR LOG', 'DATA PATH', 'SOURCE']],
+    ["BACKUP CHECK ACCESS USING FILE ('/bk/data/x');", ['ACCESS', 'FILE']],
+  ];
+  for (const [src, words] of cases) keywordIn('source.hanasql', src, words);
+  // the FILE of FILE COLUMN LIST and SUCCESS FILE
+  const t = tokenize('source.hanasql', "IMPORT FROM CSV FILE '/a.csv' INTO t WITH FILE COLUMN LIST (1) SUCCESS FILE 'ok';");
+  assert.ok(scopesOf(t, 'FILE', 1).includes(CLAUSE));
+  assert.ok(scopesOf(t, 'FILE', 2).includes(CLAUSE));
+  // neighbours keep their own scopes
+  const w = tokenize('source.hanasql', "IMPORT DATA INTO STATISTICS app.sk1 FROM '/stats' WITH CREDENTIAL 'c';");
+  assert.deepEqual(scopesOf(w, 'INTO'), ['keyword.other.dml.hanasql']);
+  assert.deepEqual(scopesOf(w, 'STATISTICS'), [CLAUSE]);
+  assert.deepEqual(scopesOf(w, 'WITH'), ['keyword.other.dml.hanasql']);
+});
+
+test('hanasql: user, provider, PSE and audit policy options are clause phrases', () => {
+  const cases: Array<[string, string[]]> = [
+    ['ALTER USER app_admin DISABLE SAML;', ['DISABLE SAML']],
+    ['ALTER USER app_admin ENABLE PASSWORD LIFETIME;', ['ENABLE PASSWORD LIFETIME']],
+    ['ALTER USER app_admin FORCE PASSWORD CHANGE; ALTER USER app_admin RESET CONNECT ATTEMPTS;', ['FORCE PASSWORD CHANGE', 'RESET']],
+    ['CREATE USER u1 WITH IDENTITY ANY FOR SAML PROVIDER idp1;', ['SAML', 'PROVIDER']],
+    ["CREATE USER u2 WITH IDENTITY 'CN=u2' ISSUER 'CN=Example CA' FOR X509 VALID UNTIL '2031-06-30';", ['X509', 'VALID', 'UNTIL']],
+    ['ALTER LDAP PROVIDER dir1 ENABLE PROVIDER;', ['ENABLE PROVIDER']],
+    ['ALTER SAML PROVIDER dir1 ENABLE USER CREATION FOR LDAP USER TYPE STANDARD USERGROUP staff;', ['ENABLE USER CREATION', 'LDAP', 'USERGROUP']],
+    ["CREATE ROLE readers LDAP GROUP 'cn=readers,o=example';", ['LDAP GROUP']],
+    ['ALTER AUDIT POLICY p1 DISABLE; ALTER AUDIT POLICY p1 SET RETENTION 15; ALTER AUDIT POLICY p1 RESET RETENTION;', ['DISABLE', 'RETENTION', 'RESET']],
+    ["CREATE SCHEDULER JOB j1 CRON '* * * * * 0 0' ENABLE PROCEDURE app.p_nightly;", ['ENABLE']],
+    ['ALTER WORKLOAD CLASS wc1 ENABLE; ALTER REMOTE SUBSCRIPTION sub1 RESET;', ['ENABLE', 'RESET']],
+    ['ALTER PSE trust1 ADD CERTIFICATE ca_root; ALTER PSE trust1 DROP PROVIDER idp1;', ['CERTIFICATE', 'PROVIDER']],
+    ['ALTER PSE trust1 ADD MANAGED PSE mp1, mp2; ALTER PSE trust1 ADD TOKEN EXCHANGER tx1;', ['MANAGED PSE', 'TOKEN EXCHANGER']],
+    ['ALTER CLIENTSIDE ENCRYPTION COLUMN KEY k1 ADD KEYCOPY ENCRYPTED WITH KEYPAIR kp1;', ['ENCRYPTED', 'KEYPAIR']],
+    ["CREATE JWT PROVIDER jp1 WITH ISSUER 'https://issuer' CLAIM 'app' AS APPLICATION USER;", ['APPLICATION USER']],
+    ['GRANT INIFILE ADMIN TO ops; GRANT OPERATOR ON ROLEGROUP rg1 TO ops;', ['INIFILE ADMIN', 'ROLEGROUP']],
+    ['CREATE AUDIT POLICY ap1 AUDITING SUCCESSFUL GRANT PRIVILEGE, REVOKE PRIVILEGE LEVEL INFO;', ['PRIVILEGE']],
+  ];
+  for (const [src, words] of cases) keywordIn('source.hanasql', src, words);
+  const t = tokenize('source.hanasql', 'CREATE USER u1 WITH IDENTITY ANY FOR SAML PROVIDER idp1; ALTER PSE p DROP PROVIDER idp2;');
+  assert.deepEqual(scopesOf(t, 'FOR'), ['keyword.control.flow.hanasql']);
+  assert.deepEqual(scopesOf(t, 'DROP'), ['keyword.other.ddl.hanasql']);
+});
+
+test('hanasql: result cache, replica, tenant database and ALTER SYSTEM clauses are clause phrases', () => {
+  const cases: Array<[string, string[]]> = [
+    ["ALTER VIEW v_sales ADD STATIC CACHE RETENTION 30 AT LOCATION 'node1:30003';", ['STATIC CACHE', 'RETENTION', 'LOCATION']],
+    ['ALTER FUNCTION f_rate DROP CACHE; CREATE SEQUENCE s1 CACHE 50;', ['CACHE']],
+    ["ALTER SYSTEM REMOVE DYNAMIC RESULT CACHE ENTRY 'abc';", ['DYNAMIC RESULT CACHE ENTRY']],
+    ["ALTER SYSTEM REMOVE CACHE 'HierarchyCache' ENTRY ('x');", ['ENTRY']],
+    ['CREATE PROCEDURE p () READS SQL DATA WITH RESULT VIEW rv AS BEGIN END;', ['RESULT VIEW']],
+    ['ALTER PROCEDURE p_calc ADD VARIABLE CACHE ON a ENABLE, b DISABLE;', ['VARIABLE CACHE', 'ENABLE', 'DISABLE']],
+    ['CREATE FUNCTION f (IN x INT) RETURNS r INT VARIABLE CACHE ON x ENABLE AS BEGIN r = :x; END;', ['VARIABLE CACHE', 'ENABLE']],
+    ["ALTER TABLE app.orders ADD ASYNCHRONOUS REPLICA AT 'node2:30040'; ALTER TABLE app.orders ENABLE ASYNCHRONOUS REPLICA;", ['ASYNCHRONOUS REPLICA', 'ENABLE ASYNCHRONOUS REPLICA']],
+    ["ALTER TABLE app.orders MOVE REPLICA FROM 'a:1' TO 'b:2';", ['MOVE REPLICA']],
+    ['CREATE COLUMN TABLE r1 LIKE app.orders REPLICA (id, amount) AT ALL LOCATIONS;', ['REPLICA']],
+    ["CREATE DATABASE tdb AT LOCATION 'node1:30001' SYSTEM USER PASSWORD Initial1;", ['LOCATION', 'SYSTEM']],
+    ["ALTER DATABASE tdb REMOVE 'scriptserver' AT LOCATION 'node1:30040'; ALTER DATABASE tdb DROP FALLBACK SNAPSHOT;", ['REMOVE', 'FALLBACK SNAPSHOT']],
+    ['ALTER DATABASE tdb ENCRYPTION CONFIGURATION CONTROLLED BY SYSTEM DATABASE;', ['CONFIGURATION', 'SYSTEM']],
+    ['ALTER SYSTEM BACKUP ENCRYPTION CREATE NEW ROOT KEY WITHOUT ACTIVATE;', ['ROOT KEY']],
+    ["ALTER SYSTEM CANCEL SESSION '4711'; ALTER SYSTEM ENABLE STATEMENT HINT FOR STATEMENT HASH 'f00d';", ['SESSION', 'STATEMENT HASH']],
+    ["ALTER SYSTEM REMOVE ABSTRACT SQL PLAN FILTER 'f1'; ALTER SYSTEM START SQLSCRIPT PLAN PROFILER;", ['FILTER', 'PROFILER']],
+    ['ALTER SYSTEM RECLAIM VERSION SPACE; ALTER SYSTEM CLEAR AUDIT LOG FOR AUDIT POLICY p1 ALL;', ['VERSION SPACE', 'AUDIT POLICY']],
+    ["ALTER SYSTEM REGISTER SYSTEM REPLICATION SITE 'b' REMOTE HOST 'h1';", ['SYSTEM REPLICATION', 'REMOTE HOST']],
+  ];
+  for (const [src, words] of cases) keywordIn('source.hanasql', src, words);
+  // ON of VARIABLE CACHE ON and LIKE before a replica keep their own scopes
+  const t = tokenize('source.hanasql', 'ALTER PROCEDURE p ADD VARIABLE CACHE ON a ENABLE; CREATE COLUMN TABLE r LIKE s REPLICA AT ALL LOCATIONS;');
+  assert.deepEqual(scopesOf(t, 'ON'), ['keyword.other.dml.hanasql']);
+  assert.deepEqual(scopesOf(t, 'LIKE'), ['keyword.other.logical.hanasql']);
+});
+
+test('hanasql: table and function clauses of administration statements are clause phrases', () => {
+  const cases: Array<[string, string[]]> = [
+    ["CREATE COLUMN TABLE readings (id INT, ts TIMESTAMP) SERIES (SERIES KEY (id) PERIOD FOR SERIES (ts) EQUIDISTANT INCREMENT BY INTERVAL 1 HOUR MINVALUE '2030-01-01' MAXVALUE '2031-01-01');", ['SERIES', 'MINVALUE', 'MAXVALUE']],
+    ['CREATE COLUMN TABLE readings (id INT, ts TIMESTAMP)\nSERIES (\n  SERIES KEY (id)\n  PERIOD FOR SERIES (ts));', ['SERIES']],
+    ['SELECT id, AUTO_CORR(v, 4 SERIES (PERIOD FOR SERIES (ts) EQUIDISTANT INCREMENT BY 1)) FROM readings GROUP BY id;', ['SERIES']],
+    ['CREATE COLUMN TABLE acct (id INT, vf TIMESTAMP, vt TIMESTAMP, PERIOD FOR SYSTEM_TIME (vf, vt)) WITH SYSTEM VERSIONING HISTORY TABLE acct_hist;', ['PERIOD', 'SYSTEM_TIME', 'SYSTEM VERSIONING', 'HISTORY']],
+    ['SET HISTORY SESSION TO NOW; MERGE HISTORY DELTA OF acct;', ['HISTORY SESSION', 'HISTORY DELTA']],
+    ["CREATE TABLE cards (num VARCHAR(16)) WITH MASK (num USING '****');", ['MASK']],
+    ["ALTER TABLE cards DROP MASK (num); ALTER TABLE cards ADD SESSION USER MASK (num USING 'x');", ['MASK', 'SESSION']],
+    ['CREATE VIEW v AS SELECT * FROM t WITH STRUCTURED PRIVILEGE CHECK;', ['STRUCTURED PRIVILEGE']],
+    ['ALTER TABLE t DROP (c) ONLINE; DROP TRIGGER tr ONLINE;', ['ONLINE']],
+    ['ALTER TABLE t SET DYNAMIC RANGE CHECK INTERVAL 300; ALTER TABLE t LOB REORGANIZE;', ['DYNAMIC RANGE', 'LOB REORGANIZE']],
+    ['ALTER PROCEDURE p RECOMPILE; SET TRANSACTION DDL OFF; SELECT * FROM t TABLESAMPLE SYSTEM (5);', ['RECOMPILE', 'DDL', 'SYSTEM']],
+    ["SELECT JSON_QUERY(doc, '$.tags' WITH CONDITIONAL ARRAY WRAPPER) FROM t;", ['CONDITIONAL ARRAY WRAPPER']],
+    ["SELECT * FROM JSON_TABLE(t.doc, '$.items[*]' COLUMNS (rn FOR ORDINALITY, sku NVARCHAR(20) PATH '$.sku')) AS jt;", ['ORDINALITY', 'PATH']],
+    ['DO BEGIN DECLARE a INT ARRAY = ARRAY(1, 2); r = UNNEST(:a) WITH ORDINALITY AS ("V", "N"); END;', ['ORDINALITY']],
+  ];
+  for (const [src, words] of cases) keywordIn('source.hanasql', src, words);
+  const t = tokenize('source.hanasql', 'CREATE COLUMN TABLE acct (id INT, PERIOD FOR SYSTEM_TIME (a, b)) WITH SYSTEM VERSIONING HISTORY TABLE h;');
+  assert.deepEqual(scopesOf(t, 'FOR'), ['keyword.control.flow.hanasql']);
+  assert.deepEqual(scopesOf(t, 'TABLE', 1), ['keyword.other.ddl.hanasql']);
+});
+
+test('hanasql: administration clause words stay identifiers outside their clauses', () => {
+  bareIn('source.hanasql', 'SELECT file, path, location, result, target, session, cache, replica, mask, series, retention, threads, credential, enable, disable FROM t;', [
+    'file', 'path', 'location', 'result', 'target', 'session', 'cache', 'replica', 'mask', 'series', 'retention', 'threads', 'credential', 'enable', 'disable',
+  ]);
+  bareIn('source.hanasql', 'INSERT INTO target VALUES (1); UPDATE target SET a = 0;', ['target']);
+  bareIn('source.hanasql', 'INSERT INTO series (a, b) VALUES (1, 2);', ['series']);
+  bareIn('source.hanasql', "INSERT INTO location (city) VALUES ('x');", ['location']);
+  bareIn('source.hanasql', "ALTER SYSTEM ALTER TABLE PLACEMENT SET (LOCATION => 'worker');", ['LOCATION']);
+  // a CTE named like a clause word
+  bareIn('source.hanasql', 'WITH credential AS (SELECT 1 AS a FROM DUMMY) SELECT a FROM credential;', ['credential']);
+  bareIn('source.hanasql', 'WITH mask (a) AS (SELECT 1 FROM DUMMY) SELECT a FROM mask;', ['mask']);
+  bareIn('source.hanasql', "UPDATE t SET retention = 1 WHERE path = '/x';", ['retention', 'path']);
+  bareIn('source.hanasql', 'DO BEGIN DECLARE n INT; FOR ldap IN 1..3 DO n = :ldap; END FOR; END;', ['ldap']);
+  bareIn('source.hanasql', 'CREATE PROCEDURE split (IN source tt_rows, OUT result tt_rows) AS BEGIN result = SELECT * FROM :source; END;', ['source', 'result']);
+});
+
+test('hanasql: SEARCH and TERM of a text mining call may sit on their own lines', () => {
+  const src = [
+    'SELECT * FROM TM_GET_RELATED_TERMS (',
+    '  TERM',
+    "  'invoice'",
+    '  SEARCH "body"',
+    '  FROM "app"."docs"',
+    '  RETURN TOP 5) AS r;',
+  ].join('\n');
+  keywordIn('source.hanasql', src, ['TERM', 'SEARCH']);
+  keywordIn('source.hanasql', 'SELECT * FROM TM_GET_RELEVANT_TERMS (\n  SEARCH body\n  FROM app.docs\n  RETURN TOP 5) AS r;', ['SEARCH']);
+  keywordIn('source.hanasql', 'SELECT * FROM TM_CATEGORIZE_KNN (\n  DOCUMENT\n  \'text\'\n  SEARCH NEAREST NEIGHBORS 5 body\n  FROM app.docs\n  RETURN TOP 1 cat FROM app.cats) AS c;', ['DOCUMENT', 'SEARCH NEAREST NEIGHBORS']);
+  // a column `search` in a subquery of the call, and outside any call, keeps its scope
+  const t = tokenize('source.hanasql', 'SELECT * FROM TM_GET_RELEVANT_TERMS (\n  DOCUMENT (SELECT search FROM app.notes WHERE id = 1)\n  SEARCH body\n  FROM app.docs\n  RETURN TOP 5) AS r;');
+  assert.deepEqual(scopesOf(t, 'search'), []);
+  assert.ok(scopesOf(t, 'SEARCH').includes(CLAUSE));
+  bareIn('source.hanasql', 'SELECT search\nFROM t;', ['search']);
+});
+
 test('hanasql: user group, EXPLAIN PLAN and graph workspace clauses scope their context words', () => {
   const cases: Array<[string, string[]]> = [
     ["ALTER USERGROUP g ADD CONNECT RESTRICTION (r1 APPLICATION DENY ('a'), r2 APPLICATION ALLOW ('b'), r3 IP ('c'));", ['CONNECT RESTRICTION', 'APPLICATION DENY', 'APPLICATION ALLOW', 'IP']],

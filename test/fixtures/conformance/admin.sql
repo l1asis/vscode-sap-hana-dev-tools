@@ -62,3 +62,35 @@ GRANT shared_reader TO tenant_user_a USING GROUP;
 -- @case workload class mapped to a tenant
 CREATE WORKLOAD CLASS "tenant_small" SET 'TOTAL STATEMENT THREAD LIMIT' = '4';
 CREATE WORKLOAD MAPPING "tenant_small_map" WORKLOAD CLASS "tenant_small" SET 'TENANT NAME' = 'tenant_a';
+
+-- @case import and export options with a credential
+IMPORT FROM CSV FILE '/stage/orders.csv' INTO sales.orders WITH CREDENTIAL 'LakeFiles' THREADS 8 ERROR LOG '/stage/orders.err';
+EXPORT INTO PARQUET FILE '/stage/out/' FROM sales.orders WITH CREDENTIAL 'LakeFiles' SUCCESS FILE '_DONE';
+EXPORT sales."*" AS CSV INTO '/stage/schema' WITH REPLACE THREADS 4;
+
+-- @case user authentication and identity options
+CREATE USER sso_user WITH IDENTITY ANY FOR SAML PROVIDER corp_idp;
+ALTER USER sso_user DISABLE PASSWORD;
+ALTER USER sso_user FORCE PASSWORD CHANGE;
+ALTER USER sso_user RESET CONNECT ATTEMPTS;
+
+-- @case PSE purpose objects and audit policy modes
+ALTER PSE web_trust ADD CERTIFICATE corp_root;
+ALTER PSE web_trust DROP PROVIDER corp_idp;
+ALTER AUDIT POLICY login_watch ENABLE;
+ALTER AUDIT POLICY login_watch SET RETENTION 30;
+
+-- @case result caches of views and functions
+ALTER VIEW sales.v_daily ADD STATIC CACHE RETENTION 15;
+ALTER FUNCTION sales.f_rates DROP CACHE;
+ALTER SYSTEM REMOVE STATIC RESULT CACHE ENTRY 'c1';
+
+-- @case table replicas
+ALTER TABLE sales.orders ADD ASYNCHRONOUS REPLICA AT 'node2:30040';
+ALTER TABLE sales.orders DISABLE ASYNCHRONOUS REPLICA;
+
+-- @case alter system statements past their head words
+ALTER SYSTEM CANCEL SESSION '4711';
+ALTER SYSTEM ADD STATEMENT HINT (NO_CS_JOIN) FOR STATEMENT HASH 'a1b2';
+ALTER SYSTEM RECLAIM VERSION SPACE;
+ALTER SYSTEM PERSISTENCE ENCRYPTION CREATE NEW ROOT KEY WITHOUT ACTIVATE;

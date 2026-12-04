@@ -211,3 +211,27 @@ CREATE VIRTUAL TABLE lake.sensor_events (event_id BIGINT, read_at TIMESTAMP)
 -- @case virtual table on a remote object and a remote subscription
 CREATE VIRTUAL TABLE erp.v_orders AT "ERP_SRC"."<NULL>"."SALES"."ORDERS";
 CREATE REMOTE SUBSCRIPTION erp.sub_orders ON erp.v_orders WITH SCHEMA CHANGES TARGET TABLE erp.orders_copy;
+
+-- @case series table with value bounds
+CREATE COLUMN TABLE meter_readings (meter_id INT, read_at TIMESTAMP, kwh DOUBLE)
+SERIES (
+  SERIES KEY (meter_id)
+  PERIOD FOR SERIES (read_at)
+  EQUIDISTANT INCREMENT BY INTERVAL 1 HOUR
+  MINVALUE '2030-01-01'
+  MAXVALUE '2031-01-01');
+
+-- @case system-versioned table
+CREATE COLUMN TABLE accounts (
+  acct_id INT PRIMARY KEY,
+  valid_from TIMESTAMP NOT NULL,
+  valid_to TIMESTAMP NOT NULL,
+  PERIOD FOR SYSTEM_TIME (valid_from, valid_to))
+WITH SYSTEM VERSIONING HISTORY TABLE accounts_history;
+
+-- @case column masks
+CREATE COLUMN TABLE cards (card_no NVARCHAR(16)) WITH MASK (card_no USING '****');
+ALTER TABLE cards DROP MASK (card_no);
+
+-- @case online column drop
+ALTER TABLE cards DROP (card_no) ONLINE;
