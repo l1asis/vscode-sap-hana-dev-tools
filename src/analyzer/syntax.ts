@@ -612,7 +612,11 @@ function analyzeSqlSection(source: string, opts: SqlSectionScanOptions): Analyze
           fixes.push(makeReplaceFix(`Insert '${issue.insert.text.trim()}'`, at, at, issue.insert.text));
         }
         const edge = ([k, side, delta = 0]: TokenEdge): number => baseOffset + (side === 'start' ? codeTokens[k].start : codeTokens[k].end) + delta;
-        for (const f of issue.fixes ?? []) fixes.push({ ...makeReplaceFix(f.title, edge(f.from), edge(f.to), f.text), isPreferred: f.preferred });
+        for (const f of issue.fixes ?? []) {
+          const fix = makeReplaceFix(f.title, edge(f.from), edge(f.to), f.text);
+          const more = (f.more ?? []).map((e) => ({ start: edge(e.from), end: edge(e.to), newText: e.text }));
+          fixes.push({ ...fix, edits: [...fix.edits, ...more], isPreferred: f.preferred });
+        }
         const parserDiag: AnalyzerDiagnostic = {
           ruleId: issue.ruleId,
           category: 'syntax',
@@ -2695,7 +2699,8 @@ function checkSqlExpressionsAndClauses(
   const exprStack: ExprClauseState[] = [];
   const parenFrames: ExprParenFrame[] = [];
   const blockStack: Array<{ kind: BlockKind; isLibraryRoot: boolean; hasStmtToken: boolean }> = [];
-  const sawJoinOrMergeAtDepth = new Map<number, boolean>();
+  /** `JOIN` / `MERGE` words per depth still waiting for their `ON` (`t JOIN u JOIN v ON c1 ON c2` nests). */
+  const openJoinsAtDepth = new Map<number, number>();
   const stmtAllowsSubSelectAtDepth = new Map<number, boolean>();
 
   let parenDepth = 0;
@@ -2792,7 +2797,7 @@ function checkSqlExpressionsAndClauses(
       checkDanglingBeforeBoundary(popped, boundary);
     }
     parenFrames.length = 0;
-    sawJoinOrMergeAtDepth.clear();
+    openJoinsAtDepth.clear();
     stmtAllowsSubSelectAtDepth.clear();
     parenDepth = 0;
     bracketDepth = 0;
@@ -3130,11 +3135,11 @@ function checkSqlExpressionsAndClauses(
         }
       }
       if (up === 'JOIN' || up === 'MERGE') {
-        sawJoinOrMergeAtDepth.set(parenDepth, true);
+        openJoinsAtDepth.set(parenDepth, (openJoinsAtDepth.get(parenDepth) ?? 0) + 1);
       }
       if (up === 'WHERE') {
         popExprsAtDepth(parenDepth, 'WHERE');
-        sawJoinOrMergeAtDepth.set(parenDepth, false);
+        openJoinsAtDepth.set(parenDepth, 0);
         // Positioned `UPDATE | DELETE ... WHERE CURRENT OF <cursor>` (updatable cursor): not a condition.
         // `WHERE CURRENT <cursor>;` (missing `OF`) is left to the consuming parser, which offers `Insert 'OF'`.
         const afterCurrent = codeTokens[i + 2];
@@ -3164,8 +3169,8 @@ function checkSqlExpressionsAndClauses(
         pushExprAtDepth('having', parenDepth);
         continue;
       }
-      if (up === 'ON' && sawJoinOrMergeAtDepth.get(parenDepth)) {
-        sawJoinOrMergeAtDepth.set(parenDepth, false);
+      if (up === 'ON' && (openJoinsAtDepth.get(parenDepth) ?? 0) > 0) {
+        openJoinsAtDepth.set(parenDepth, (openJoinsAtDepth.get(parenDepth) ?? 0) - 1);
         pushExprAtDepth('on', parenDepth);
         continue;
       }

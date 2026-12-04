@@ -161,6 +161,12 @@ function functionsInCategories(model, categoryIds) {
   return [...new Set(model.functions.filter((f) => set.has(f.category)).map((f) => f.name))].sort();
 }
 
+/** Window functions (category `window`) none of whose signatures makes `OVER` optional (`[OVER (...)]`), sorted. */
+function windowOnlyFunctionNames(model) {
+  const optional = /\[\s*OVER\b/i;
+  return [...new Set(model.functions.filter((f) => f.category === 'window' && !f.signatures.some((s) => optional.test(s))).map((f) => f.name))].sort();
+}
+
 /** Categories whose functions are highlighted as global calls (have a grammar scope and no region). */
 function globalFunctionNames(model) {
   const cats = [...model.categories].filter(([, c]) => c.scope && !c.region).map(([id]) => id);
@@ -368,6 +374,11 @@ function emitAnalyzerKeywordSets(model) {
       'AGGREGATE_FUNCTIONS',
       functionsInCategories(model, ['aggregate']),
       'Aggregate functions (`builtin-functions.json` category `aggregate`): a select list of only these returns one row (HANA-LINT-003).'
+    ),
+    setDecl(
+      'WINDOW_FUNCTIONS',
+      windowOnlyFunctionNames(model),
+      'Functions that require a window specification (`builtin-functions.json` category `window`, `OVER` not optional): `OVER` after one of them starts the window, never an alias (HANA-SYN-025).'
     ),
     '/** Keywords that may start a headerless HDI design-time artifact, per language id (`artifactRoots`) `[HDI]`. */\n' +
       `export const HDI_ROOT_TARGETS: Readonly<Record<string, readonly string[]>> = {\n${roots}\n};\n`,
