@@ -22,7 +22,7 @@
  *   identifier, literal, or punctuation is reported as `HANA-SYN-042`; any other **keyword** (`KEYWORDS`
  *   catalog) silently ends validation of the statement, since it may start a clause that is not modelled.
  * - Anything the parsers do not understand (unknown operand syntax, special-syntax function arguments such as
- *   `CAST(x AS INT)` or `EXTRACT(YEAR FROM d)`, JSON object literals, ...) silently ends validation.
+ *   `EXTRACT(YEAR FROM d)`, JSON object literals, ...) silently ends validation.
  * - Nothing is reported for a statement that already carries any diagnostic.
  * - Exception: a hierarchy call's clause list **recovers** after an error (repairs the typo, or skips to the next
  *   clause keyword), so all of its errors are reported, even in a statement with other diagnostics, except at a
@@ -64,6 +64,7 @@ import {
   JSON_CLAUSE_CALL_NAMES,
   NON_ALIAS,
   OPERAND_END_WORDS,
+  PREDICATE_SLOT_PREV,
   QUERY_CLAUSES,
   RESERVED_OPERANDS,
   SELECT_STOP_CLAUSES,
@@ -78,6 +79,7 @@ import {
   USERGROUP_CLAUSES,
   VALID_DDL_MODIFIERS,
   VALID_DDL_NOUNS,
+  WINDOW_FUNCTIONS,
 } from './keyword-sets';
 
 /** A token edge `[token index, 'start' | 'end', characters after that edge]`. */
@@ -90,6 +92,8 @@ export interface IssueFix {
   readonly to: TokenEdge;
   readonly text: string;
   readonly preferred: boolean;
+  /** Further edits of the same fix (the `)` of `Enclose the IN list in parentheses`). */
+  readonly more?: ReadonlyArray<{ readonly from: TokenEdge; readonly to: TokenEdge; readonly text: string }>;
 }
 
 export interface ClauseIssue {
@@ -387,6 +391,37 @@ export function createClauseHooks(
     });
   };
 
+  /**
+   * `HANA-SYN-025`: the word (or words `[kwFrom, kwTo]`) before `i` needs an operand, a list or an item, and the token at
+   * `i` ends the operand slot (`LIMIT;`, `ORDER BY;`, `ON WHERE`, `UNION)`): `Incomplete <production>: missing <what>
+   * after '<word>'.` No QuickFix, since the missing part is unknown.
+   */
+  const needOperand = (kwFrom: number, production: string, what: string, kwTo = kwFrom): void => {
+    if (!endsOperandAt(i)) return;
+    throw new Stop({
+      ruleId: 'HANA-SYN-025',
+      tokIdx: kwFrom,
+      ...(kwTo !== kwFrom ? { endTokIdx: kwTo } : {}),
+      message: `Incomplete ${production}: missing ${what} after '${shownAt(kwTo)}'.`,
+    });
+  };
+
+  /**
+   * `HANA-SYN-024`: a modifier at `i` repeats or contradicts the one before it (`DISTINCT DISTINCT`, `ASC DESC`), with a
+   * QuickFix that removes the second (preferred for a repeat).
+   */
+  const repeatedModifier = (choices: readonly string[]): void => {
+    if (!choices.includes(up(i))) return;
+    const first = up(i - 1);
+    const second = up(i);
+    throw new Stop({
+      ruleId: 'HANA-SYN-024',
+      tokIdx: i,
+      message: `Unexpected '${second}' after '${first}'.`,
+      fixes: [removeFix(first === second ? `Remove duplicate '${second}'` : `Remove '${second}'`, [i - 1, 'end'], [i, 'end'], first === second)],
+    });
+  };
+
   /** Parenthesis depth of `k` relative to the statement start. */
   const depthAt = (k: number): number => {
     let depth = 0;
@@ -657,7 +692,7 @@ export function createClauseHooks(
       for (;;) {
         if (tx(i) === '*' && (tx(i + 1) === ')' || tx(i + 1) === ',')) i++;
         else {
-          eat('DISTINCT') || eat('ALL');
+          if ((eat('DISTINCT') || eat('ALL')) && strict) repeatedModifier(['DISTINCT', 'ALL']);
           expr(0);
           if (tx(i) === '=>') {
             i++;
@@ -693,6 +728,15 @@ export function createClauseHooks(
     const valueList = before?.type === 'word' && (before.text.toUpperCase() === 'IN' || before.text.toUpperCase() === 'VALUES');
     // The column list after `IN` inside `SCORE(...)` / `GROUP_SCORE(...)` takes search options (`IN (a FUZZY MINIMAL SCORE 0.7)`).
     const lenient = valueList && CLAUSE_SYNTAX_CALLS.has(callName) && before.text.toUpperCase() === 'IN';
+    // `SELECT () FROM t`, `IN ()`: nothing between the parentheses
+    if (tx(i + 1) === ')' && !lenient) {
+      throw new Stop({
+        ruleId: 'HANA-SYN-025',
+        tokIdx: i,
+        endTokIdx: i + 1,
+        message: valueList ? `Incomplete ${before.text.toUpperCase()} list: missing value after '('.` : "Incomplete expression: missing expression after '('.",
+      });
+    }
     const outerCmp = cmpSeen;
     i++;
     for (;;) {
@@ -756,6 +800,54 @@ export function createClauseHooks(
     return false;
   };
 
+  /** `(FROM t)`: a subquery without its `SELECT` and select list (`HANA-SYN-025`). */
+  const subqueryWithoutSelect = (open: number): void => {
+    if (isWord(open + 1, 'FROM')) {
+      throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: open, message: "Incomplete subquery: missing 'SELECT' and its select list after '('." });
+    }
+  };
+
+  /**
+   * `CAST ( <expr> AS <type> )` at `i` (the name). The expression is checked; the type is skipped. A built-in type right
+   * after the expression misses its `AS` (`CAST(a INT)`, `HANA-SYN-025`, `Insert 'AS'`). Anything else not modelled
+   * skips the group silently.
+   */
+  const castCall = (): void => {
+    const open = ++i;
+    const outerCmp = cmpSeen;
+    const outerCall = callName;
+    callName = 'CAST';
+    try {
+      i++;
+      cmpSeen = false;
+      expr(0);
+      if (eat('AS')) {
+        const from = i;
+        let depth = 1;
+        for (; i < lim; i++) {
+          if (tx(i) === '(') depth++;
+          else if (tx(i) === ')' && --depth === 0) break;
+        }
+        if (i >= lim) throw BAIL;
+        skippedFrom(from);
+        i++;
+        return;
+      }
+      if (tok(i)?.type === 'word' && TYPES.has(up(i))) {
+        throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: i - 1, message: `Incomplete CAST call: missing 'AS' after '${tx(i - 1)}'.`, insert: { afterTok: i - 1, text: ' AS' } });
+      }
+      throw BAIL;
+    } catch (e) {
+      if (e instanceof Stop) throw e;
+      if (!(e instanceof Bail)) throw e;
+      i = open;
+      skipGroup();
+    } finally {
+      cmpSeen = outerCmp;
+      callName = outerCall;
+    }
+  };
+
   const primary = (): void => {
     operandSlot();
     const t = tok(i);
@@ -789,6 +881,7 @@ export function createClauseHooks(
         throw BAIL;
       case 'punct':
         if (t.text === '(') {
+          subqueryWithoutSelect(i);
           if (isWord(i + 1, 'SELECT') || isWord(i + 1, 'WITH')) {
             const outerCmp = cmpSeen;
             i++;
@@ -831,14 +924,28 @@ export function createClauseHooks(
       cmpSeen = outerCmp;
       return;
     }
+    // `NOT` and `EXISTS` are not reserved: only in a predicate slot (`WHERE NOT;`, `AND EXISTS;`) are they surely the
+    // operators, elsewhere they may name a column (`SELECT exists FROM t`)
+    const predicateSlot = i - 1 >= stmtStart && T[i - 1]?.type === 'word' && PREDICATE_SLOT_PREV.has(T[i - 1].text.toUpperCase());
     if (w === 'NOT') {
       i++;
+      if (predicateSlot) needOperand(i - 1, 'condition', 'operand');
       expr(3);
       return;
     }
     if (w === 'EXISTS' && tx(i + 1) === '(') {
       i++;
       primary();
+      return;
+    }
+    if (w === 'EXISTS' && predicateSlot) {
+      i++;
+      needOperand(i - 1, 'EXISTS predicate', 'subquery');
+      i--;
+    }
+    if (w === 'CAST' && tx(i + 1) === '(') {
+      castCall();
+      postfix();
       return;
     }
     if (w === 'NEW' && tok(i + 1)?.type === 'word' && tx(i + 2) === '(') {
@@ -860,6 +967,12 @@ export function createClauseHooks(
       if (NON_ALIAS.has(w) && w !== 'LEFT' && w !== 'RIGHT' && w !== 'REPLACE') throw BAIL;
       i++;
       callArgs();
+      // `ROW_NUMBER() OVER FROM t`: after a window function `OVER` is never an alias
+      if (WINDOW_FUNCTIONS.has(w) && isWord(i, 'OVER') && tx(i + 1) !== '(') {
+        i++;
+        needOperand(i - 1, 'window function', 'window specification');
+        i--;
+      }
       postfix();
       return;
     }
@@ -881,6 +994,36 @@ export function createClauseHooks(
       i++;
     }
     postfix();
+  };
+
+  /**
+   * `a IN 1, 2` (`i` after `IN`): a value where the `(` of the list belongs (`HANA-SYN-024`). Not inside the arguments of
+   * a call, where `IN` may take a plain operand (`SUBSTR_REGEXPR('x' IN s)`, `SCORE('x' IN c)`), and not before a data
+   * type, where `IN <name> <type>` is the next parameter after a missing `,` (`DEFAULT '' IN p INT`). When the list ends
+   * at a clause word, `;` or the statement end, a QuickFix encloses it in parentheses.
+   */
+  const inListWithoutParens = (): void => {
+    if (!valueStartAt(i, false) || callName !== '' || TYPES.has(up(i + 1))) return;
+    let k = i;
+    let depth = 0;
+    for (; k < lim; k++) {
+      const x = tx(k);
+      if (x === '(' || x === '[') depth++;
+      else if (x === ')' || x === ']') {
+        if (depth === 0) break;
+        depth--;
+      } else if (depth === 0 && (x === ';' || (k > i && T[k].type === 'word' && OPERAND_END.has(up(k)) && tx(k + 1) !== '('))) break;
+    }
+    const endWord = k < lim && T[k].type === 'word' ? up(k) : '';
+    const fixable = depth === 0 && k > i && (k >= lim || tx(k) === ';' || (endWord !== '' && !OPERAND_END_WORDS.has(endWord)));
+    throw new Stop({
+      ruleId: 'HANA-SYN-024',
+      tokIdx: i,
+      message: `Expected '(' before '${tx(i)}': the values after 'IN' are enclosed in parentheses.`,
+      ...(fixable
+        ? { fixes: [{ title: 'Enclose the IN list in parentheses', from: [i, 'start'], to: [i, 'start'], text: '(', preferred: true, more: [{ from: [k - 1, 'end'], to: [k - 1, 'end'], text: ')' }] }] }
+        : {}),
+    });
   };
 
   /** Pratt loop: OR 1, AND 2, NOT 3, predicates / comparison 4, `||` 5, `+ -` 6, `* / %` 7, unary 8. */
@@ -948,7 +1091,10 @@ export function createClauseHooks(
       }
       if (pw === 'IN') {
         i++;
-        if (tx(i) !== '(' && tok(i)?.type !== 'var') throw BAIL;
+        if (tx(i) !== '(' && tok(i)?.type !== 'var') {
+          inListWithoutParens();
+          throw BAIL;
+        }
         primary();
         continue;
       }
@@ -1384,6 +1530,7 @@ export function createClauseHooks(
     const t = tok(i);
     if (!t) throw BAIL;
     if (t.text === '(') {
+      subqueryWithoutSelect(i);
       if (isWord(i + 1, 'SELECT') || isWord(i + 1, 'WITH') || tx(i + 1) === '(') {
         i++;
         query(true);
@@ -1415,13 +1562,36 @@ export function createClauseHooks(
     alias(fromFollow(inParens), `table reference '${t.text}'`, true);
   };
 
+  /** `HANA-SYN-025`, `Insert 'ON'`: the join whose table reference ends at `k` has no join condition. */
+  const missingOn = (k: number): never => {
+    throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: k, message: `Incomplete join: missing 'ON' after '${tx(k)}'.`, insert: { afterTok: k, text: ' ON' } });
+  };
+
+  /**
+   * A `FROM` item with its joins. A join other than `CROSS` / `NATURAL` takes `ON <condition>` or `USING (...)`. A join
+   * whose table reference is followed by another join stays open: a nested join (`t JOIN u JOIN v ON c1 ON c2`) gives it
+   * the second `ON`. A join that is still open where the joins end misses its `ON` (`joinEndsAt`).
+   */
   const fromItem = (inParens: boolean): void => {
     tableRef(inParens);
+    /** Last token of the table reference of each join still waiting for its `ON`, innermost last. */
+    const open: number[] = [];
+    const joinCondition = (): void => {
+      i++;
+      needOperand(i - 1, 'join', 'join condition');
+      condition();
+      boundary(condFollow([',', ...JOIN_STARTERS, 'WHERE', 'GROUP', 'HAVING', 'WINDOW', ...(open.length > 0 ? ['ON'] : [])], inParens), 'JOIN condition', inParens, 'cond');
+    };
     for (;;) {
       const w = up(i);
-      if (!JOIN_STARTERS.includes(w)) return;
-      eat('NATURAL');
-      if (eat('INNER') || eat('CROSS')) {
+      if (!JOIN_STARTERS.includes(w)) {
+        if (open.length > 0 && joinEndsAt(i)) missingOn(open[0]);
+        return;
+      }
+      // `NATURAL` and `CROSS` joins take no join condition
+      let conditionless = eat('NATURAL');
+      if (eat('CROSS')) conditionless = true;
+      else if (eat('INNER')) {
         /* join type */
       } else if (eat('LEFT') || eat('RIGHT') || eat('FULL')) {
         eat('OUTER');
@@ -1432,14 +1602,37 @@ export function createClauseHooks(
       if (cardinality) expect('JOIN');
       else commit(['JOIN'], 'join');
       tableRef(inParens);
-      if (eat('ON')) {
-        condition();
-        boundary(condFollow([',', ...JOIN_STARTERS, 'WHERE', 'GROUP', 'HAVING', 'WINDOW'], inParens), 'JOIN condition', inParens, 'cond');
+      if (isWord(i, 'ON')) {
+        // `t JOIN u CROSS JOIN v ON c`: the condition of the open join around the cross join
+        if (conditionless) open.pop();
+        joinCondition();
+        // `t JOIN u JOIN v ON c1 ON c2`: the conditions of the open outer joins, innermost first
+        while (open.length > 0 && isWord(i, 'ON')) {
+          open.pop();
+          joinCondition();
+        }
       } else if (eat('USING')) {
         if (tx(i) !== '(') throw BAIL;
         skipGroup();
+      } else if (!conditionless) {
+        if (joinEndsAt(i)) missingOn(open.length > 0 ? open[0] : i - 1);
+        open.push(i - 1);
       }
     }
+  };
+
+  /**
+   * The join whose table reference ends before `k` ends there too, so its `ON` is missing: the statement end, `;`, `,`,
+   * `)`, or a word that starts a later clause of the query (`WHERE`, `GROUP`, `ORDER`, a set operator, ...) or ends the
+   * block statement. Any other word may continue the table reference (`FOR SYSTEM_TIME`, `TABLESAMPLE`, `PARTITION`) or
+   * start a nested join (`t JOIN u JOIN v ON ... ON ...`): the slot stays speculative there.
+   */
+  const joinEndsAt = (k: number): boolean => {
+    const t = tok(k);
+    if (!t || t.text === ';' || t.text === ',' || t.text === ')') return true;
+    const w = up(k);
+    // `FOR SYSTEM_TIME AS OF ...` and `WITH ...` may still belong to the table reference
+    return t.type === 'word' && tx(k + 1) !== '(' && (BLOCK_STOPS.has(w) || (QUERY_CLAUSES.includes(w) && w !== 'FOR' && w !== 'WITH'));
   };
 
   /** A condition (`WHERE`, `ON`, `HAVING`, `IF`, `WHILE`): a comparison read in it makes a further operand a missing `AND` / `OR`. */
@@ -1473,7 +1666,7 @@ export function createClauseHooks(
     const selectIdx = i;
     expect('SELECT');
     if (eat('TOP')) expr(8);
-    eat('DISTINCT') || eat('ALL');
+    if (eat('DISTINCT') || eat('ALL')) repeatedModifier(['DISTINCT', 'ALL']);
     if (atEnd() || tx(i) === ')' || isWord(i, 'FROM') || isWord(i, 'INTO') || isWord(i, 'END')) incompleteClause(selectIdx, 'projection expression');
     // select list
     for (;;) {
@@ -1518,6 +1711,7 @@ export function createClauseHooks(
       i++;
       if (isWord(i, 'CLUSTER')) throw BAIL; // GROUP CLUSTER BY <column> USING <algorithm>: spatial clustering, long tail
       commit(['BY'], 'query');
+      needOperand(i - 2, 'GROUP BY clause', 'grouping expression', i - 1);
       const follow = groupByFollow(inParens);
       for (;;) {
         if (isWord(i, 'GROUPING') && isWord(i + 1, 'SETS')) {
@@ -1556,7 +1750,11 @@ export function createClauseHooks(
       for (;;) {
         if (!isNameTok(i)) throw BAIL;
         i++;
-        if (tx(i) === '(') skipGroup();
+        // `WITH c (SELECT ...)`, `WITH c (x) (SELECT ...)`: a `(` after the name or column list opens the subquery
+        if (tx(i) === '(' && !isWord(i + 1, 'SELECT') && !isWord(i + 1, 'WITH')) skipGroup();
+        if (tx(i) === '(') {
+          throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: i - 1, message: `Incomplete common table expression: missing 'AS' after '${tx(i - 1)}'.`, insert: { afterTok: i - 1, text: ' AS' } });
+        }
         expect('AS');
         if (tx(i) !== '(') throw BAIL;
         i++;
@@ -1569,6 +1767,7 @@ export function createClauseHooks(
     for (;;) {
       if (eat('UNION') || eat('INTERSECT') || eat('EXCEPT') || eat('MINUS')) {
         eat('ALL') || eat('DISTINCT');
+        needOperand(SET_OPERATORS.has(up(i - 1)) ? i - 1 : i - 2, 'set operation', 'query', i - 1);
         queryTerm(inParens);
         continue;
       }
@@ -1577,10 +1776,11 @@ export function createClauseHooks(
     if (isWord(i, 'ORDER')) {
       i++;
       commit(['BY'], 'query');
+      needOperand(i - 2, 'ORDER BY clause', 'sort expression', i - 1);
       const follow = orderByFollow(inParens);
       for (;;) {
         expr(0);
-        eat('ASC') || eat('DESC');
+        if (eat('ASC') || eat('DESC')) repeatedModifier(['ASC', 'DESC']);
         if (eat('NULLS')) commit(['FIRST', 'LAST'], 'ORDER BY item');
         boundary(follow, 'ORDER BY item', inParens);
         if (!eat(',')) break;
@@ -1588,8 +1788,12 @@ export function createClauseHooks(
       }
     }
     if (eat('LIMIT')) {
+      needOperand(i - 1, 'LIMIT clause', 'row count');
       expr(5);
-      if (eat('OFFSET')) expr(5);
+      if (eat('OFFSET')) {
+        needOperand(i - 1, 'LIMIT clause', 'row offset');
+        expr(5);
+      }
       if (eat('TOTAL')) commit(['ROWCOUNT'], 'LIMIT clause');
       boundary(['FOR', 'WITH', 'INTO', ...(inParens ? [] : [';', ...BLOCK_STOPS])], 'LIMIT clause', inParens);
     }
@@ -2919,10 +3123,11 @@ export function createClauseHooks(
       for (const clause of ['PARTITION', 'ORDER']) {
         if (!isWord(i, clause) || !isWord(i + 1, 'BY')) continue;
         i += 2;
+        needOperand(i - 2, `${clause} BY clause`, clause === 'ORDER' ? 'sort expression' : 'partition expression', i - 1);
         for (;;) {
           expr(0);
           if (clause === 'ORDER') {
-            eat('ASC') || eat('DESC');
+            if (eat('ASC') || eat('DESC')) repeatedModifier(['ASC', 'DESC']);
             if (eat('NULLS') && !eat('FIRST') && !eat('LAST')) throw BAIL;
           }
           if (eat(',')) continue;

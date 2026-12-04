@@ -406,6 +406,11 @@ export const INCOMPLETE_HAVING_FOLLOW: ReadonlySet<string> = new Set<string>([
   'END', 'EXCEPT', 'INTERSECT', 'LIMIT', 'MINUS', 'OFFSET', 'ORDER', 'UNION',
 ]);
 
+/** Word after which an operand slot holds a predicate: `NOT` and `EXISTS` there are operators, never a column name. Context: Token before `NOT` / `EXISTS` without an operand (HANA-SYN-025). Catalog role `predicate-slot-prev`. */
+export const PREDICATE_SLOT_PREV: ReadonlySet<string> = new Set<string>([
+  'AND', 'ELSEIF', 'HAVING', 'IF', 'NOT', 'ON', 'OR', 'WHERE', 'WHILE',
+]);
+
 /** Keyword after which dynamic SQL concatenates an identifier, not a value. Context: End of a dynamic SQL string before `||` (SQL injection rule). Catalog role `ident-context`. */
 export const IDENT_CONTEXT_KEYWORDS: ReadonlySet<string> = new Set<string>([
   'CALL', 'FROM', 'FUNCTION', 'INTO', 'JOIN', 'ON', 'PROCEDURE', 'TABLE', 'UPDATE', 'VIEW',
@@ -558,6 +563,13 @@ export const AGGREGATE_FUNCTIONS: ReadonlySet<string> = new Set<string>([
   'ARRAY_AGG', 'AUTO_CORR', 'AVG', 'CORR', 'CORR_SPEARMAN', 'COUNT', 'CROSS_CORR', 'DFT', 'FIRST_VALUE',
   'LAST_VALUE', 'MAX', 'MEDIAN', 'MIN', 'NTH_VALUE', 'STDDEV', 'STDDEV_POP', 'STDDEV_SAMP', 'STRING_AGG',
   'SUM', 'VAR', 'VAR_POP', 'VAR_SAMP',
+]);
+
+/** Functions that require a window specification (`builtin-functions.json` category `window`, `OVER` not optional): `OVER` after one of them starts the window, never an alias (HANA-SYN-025). */
+export const WINDOW_FUNCTIONS: ReadonlySet<string> = new Set<string>([
+  'BINNING', 'CROSS_ENCODE', 'CUME_DIST', 'DENSE_RANK', 'LAG', 'LEAD', 'LINEAR_APPROX', 'NTILE',
+  'PERCENTILE_CONT', 'PERCENTILE_DISC', 'PERCENT_RANK', 'RANDOM_PARTITION', 'RANK', 'ROW_NUMBER',
+  'SERIES_FILTER', 'WEIGHTED_AVG',
 ]);
 
 /** Keywords that may start a headerless HDI design-time artifact, per language id (`artifactRoots`) `[HDI]`. */

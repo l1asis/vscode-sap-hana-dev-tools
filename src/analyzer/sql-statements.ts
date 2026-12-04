@@ -179,15 +179,19 @@ export function collectSectionVariables(tokens: readonly Token[]): ReadonlySet<s
 
 /**
  * What a `WITH` at `tokens[i]` starts (`HANA-SYN-025` item 2a): `'statement'` for `WITH SQL STATISTICS INTO ... DO`,
- * `'query'` for a common table expression (`WITH c [(<columns>)] AS (`), which belongs to a preceding statement
- * the way a `SELECT` does, and `null` for a clause (`WITH HINT (...)`, `WITH PARAMETERS (...)`).
+ * `'query'` for a common table expression (`WITH c [(<columns>)] AS (`, or `WITH c [(<columns>)] (SELECT` without its
+ * `AS`), which belongs to a preceding statement the way a `SELECT` does, and `null` for a clause (`WITH HINT (...)`,
+ * `WITH PARAMETERS (...)`).
  */
 export function withStart(tokens: readonly Token[], i: number): 'statement' | 'query' | null {
   const up = (k: number): string => (tokens[k]?.type === 'word' ? tokens[k].text.toUpperCase() : '');
   if (up(i) !== 'WITH') return null;
   if (up(i + 1) === 'SQL' && up(i + 2) === 'STATISTICS') return 'statement';
   if (!isNameToken(tokens[i + 1])) return null;
+  // `WITH c (SELECT ...)`: a common table expression without its `AS` (HANA-SYN-025) still starts a query
+  const subqueryAt = (k: number): boolean => tokens[k]?.text === '(' && (up(k + 1) === 'SELECT' || up(k + 1) === 'WITH');
   let k = i + 2;
+  if (subqueryAt(k)) return 'query';
   if (tokens[k]?.text === '(') {
     for (let depth = 0; k < tokens.length; k++) {
       if (tokens[k].text === '(') depth++;
@@ -195,7 +199,7 @@ export function withStart(tokens: readonly Token[], i: number): 'statement' | 'q
     }
     k++;
   }
-  return up(k) === 'AS' && tokens[k + 1]?.text === '(' ? 'query' : null;
+  return (up(k) === 'AS' && tokens[k + 1]?.text === '(') || subqueryAt(k) ? 'query' : null;
 }
 
 /**
