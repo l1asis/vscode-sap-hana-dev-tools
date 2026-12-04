@@ -669,6 +669,15 @@ test('HANA-SYN-025: missing semicolon after a query, before a block keyword, aft
   reports('  DECLARE w INTEGER\n  ALTER TABLE t ADD (b INT);', 'ALTER', '  DECLARE w INTEGER;\n  ALTER TABLE t ADD (b INT);');
   reports('  DECLARE w DECIMAL(15, 2)\n  DROP TABLE t;', 'DROP', '  DECLARE w DECIMAL(15, 2);\n  DROP TABLE t;');
   reports('  DECLARE lt TABLE (a INT)\n  TRUNCATE TABLE t;', 'TRUNCATE', '  DECLARE lt TABLE (a INT);\n  TRUNCATE TABLE t;');
+  // 2a: a DDL statement after a query, DML or SQLScript statement
+  reports('  SELECT COUNT(*) INTO v FROM t\n  DROP TABLE t;', 'DROP', '  SELECT COUNT(*) INTO v FROM t;\n  DROP TABLE t;');
+  reports('  SELECT COUNT(*) INTO v FROM t WHERE a = 1\n  CREATE TABLE u (a INT);', 'CREATE', '  SELECT COUNT(*) INTO v FROM t WHERE a = 1;\n  CREATE TABLE u (a INT);');
+  reports('  v = 1\n  DROP TABLE t;', 'DROP', '  v = 1;\n  DROP TABLE t;');
+  reports('  INSERT INTO t VALUES (1)\n  ALTER TABLE t ADD (b INT);', 'ALTER', '  INSERT INTO t VALUES (1);\n  ALTER TABLE t ADD (b INT);');
+  reports('  CALL p()\n  TRUNCATE TABLE t;', 'TRUNCATE', '  CALL p();\n  TRUNCATE TABLE t;');
+  // 2a: a query after a complete DDL statement
+  reports('  CREATE COLUMN TABLE t (a INT)\n  SELECT COUNT(*) INTO v FROM t;', 'SELECT', '  CREATE COLUMN TABLE t (a INT);\n  SELECT COUNT(*) INTO v FROM t;');
+  reports('  ALTER TABLE t ADD (b INT)\n  SELECT COUNT(*) INTO v FROM t;', 'SELECT', '  ALTER TABLE t ADD (b INT);\n  SELECT COUNT(*) INTO v FROM t;');
   // 2b: a block keyword after the statement, on the same line or the next
   reports('  IF :v > 0 THEN v = 1 END IF;', 'END', '  IF :v > 0 THEN v = 1; END IF;');
   reports('  IF :v > 0 THEN v = 1 ELSE v = 2; END IF;', 'ELSE', '  IF :v > 0 THEN v = 1; ELSE v = 2; END IF;');
@@ -697,6 +706,12 @@ test('HANA-SYN-025: missing semicolon after a query, before a block keyword, aft
     '  DECLARE c CURSOR FOR SELECT a FROM t;\n  CREATE COLUMN TABLE t2 (a INT);',
     '  DECLARE w INTEGER DEFAULT 0;\n  DROP TABLE t;',
     '  DECLARE w INTEGER;\n  ALTER TABLE t\n  DROP (a);',
+    '  CREATE COLUMN TABLE t AS (\n  SELECT 1 AS a FROM DUMMY);',
+    '  CREATE VIEW vw AS\n  SELECT 1 AS a FROM DUMMY;',
+    '  CREATE VIEW vw AS SELECT a FROM t\n  UNION SELECT b FROM u;',
+    '  ALTER TABLE t ADD CONSTRAINT fk FOREIGN KEY (a) REFERENCES u (a)\n  ON DELETE CASCADE;',
+    "  EXEC 'DROP TABLE t'\n  INTO v;",
+    '  MERGE INTO t USING u ON t.a = u.a\n  WHEN MATCHED THEN DELETE;',
     '  UPDATE t SET\n  a = 1,\n  b = 2\n  WHERE c = 3;',
     '  lt = SELECT a FROM t WITH HINT (NO_INLINE);',
     '  v = CASE WHEN :v > 0 THEN 1 ELSE 2 END;',
