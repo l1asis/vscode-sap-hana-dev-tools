@@ -135,3 +135,12 @@ SELECT region, SUM(amount) AS total FROM orders GROUP BY GROUPING SETS STRUCTURE
 
 -- @case table functions with column lists
 SELECT jt.id, jt.qty FROM documents, JSON_TABLE(documents.doc, '$.lines[*]' COLUMNS (id INT PATH '$.id', NESTED PATH '$.parts[*]' COLUMNS (qty INT PATH '$.qty'))) AS jt;
+
+-- @case query clauses after a complete query on a new line
+SELECT order_id FROM orders WHERE amount > 10
+WITH HINT (NO_INLINE);
+SELECT order_id FROM orders
+FOR UPDATE;
+SELECT order_id FROM orders
+UNION ALL
+SELECT order_id FROM archived_orders;

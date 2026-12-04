@@ -10,6 +10,10 @@
  * statement (`IF`, `WHILE`, `FOR`, `LOOP`), the mutant gets exactly one syntax error: the missing `;` does not
  * also unbalance the compound blocks (`HANA-SYN-020`) or the statement contexts (`HANA-SYN-029`).
  *
+ * Operator `drop-top-semicolon`: removes a `;` between two top-level statements (`HANA-SYN-025` item 6) after a
+ * routine's `END`, or before a statement on a later line that starts with a word item 6b decides. The mutant gets
+ * exactly one syntax error: each part is still checked as its own statement.
+ *
  * Operators `drop-signal-code`, `drop-signal-set`, `drop-message-text`: remove the error code after
  * `SQL_ERROR_CODE`, the `SET` or the `MESSAGE_TEXT` of a `SIGNAL` / `RESIGNAL` statement (`HANA-SYN-042`
  * *Signals*). Each mutant gets exactly one syntax error.
@@ -21,7 +25,8 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { maskForeignBodies } from '../src/analyzer/foreign-bodies';
-import { COMPOUND_BOUNDARY_PREV_WORDS } from '../src/analyzer/keyword-sets';
+import { COMPOUND_BOUNDARY_PREV_WORDS, DDL_KEYWORDS } from '../src/analyzer/keyword-sets';
+import { isGeneratedRowEnd } from '../src/analyzer/sql-lexical';
 import { tokenize, type Token } from '../src/formatter/tokenizer';
 import { loadFixtureCases, syntaxErrors } from './helpers/conformance';
 import { REPO_ROOT, sampleLanguageId, walkSamples } from './helpers/samples';
@@ -59,6 +64,7 @@ interface Mutant {
 }
 
 interface Site {
+  readonly operator: 'drop-semicolon' | 'drop-top-semicolon';
   /** Offset of the `;`. */
   readonly at: number;
   /** Upper-case word after the `;`, or `''`. */
@@ -79,7 +85,10 @@ function sources(): Source[] {
   return out;
 }
 
-/** The `;` sites of `drop-semicolon` (§3.2). None inside an R or GraphScript routine body, which the analyzer blanks (§3.1). */
+/**
+ * The `;` sites of `drop-semicolon` and `drop-top-semicolon` (§3.2). None inside an R or GraphScript routine body, which
+ * the analyzer blanks (§3.1).
+ */
 function semicolonSites(text: string): Site[] {
   const code = tokenize(maskForeignBodies(text)).filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
   const up = (t: Token | undefined): string => (t?.type === 'word' ? t.text.toUpperCase() : '');
@@ -87,21 +96,55 @@ function semicolonSites(text: string): Site[] {
   /** Open `BEGIN` (`B`) and `CASE` (`C`) levels. */
   const levels: Array<'B' | 'C'> = [];
   let depth = 0;
+  /** Top level: the first word of the current statement, and whether it is a routine header past its `AS`. */
+  let stmtFirst = '';
+  let routine = false;
+  let inHeader = false;
   code.forEach((t, k) => {
     const w = up(t);
+    if (levels.length === 0 && depth === 0 && t.type === 'word') {
+      stmtFirst ||= w;
+      if (w === 'PROCEDURE' || w === 'FUNCTION') routine = true;
+      else if (w === 'AS' && routine) inHeader = true;
+    }
     if (t.text === '(' || t.text === '[') depth++;
     else if (t.text === ')' || t.text === ']') depth = Math.max(0, depth - 1);
     else if (w === 'BEGIN') levels.push('B');
     else if (w === 'CASE' && up(code[k - 1]) !== 'END') levels.push('C');
-    else if (w === 'END' && !UNCOUNTED_END_SUFFIXES.has(up(code[k + 1]))) levels.pop();
+    else if (w === 'END' && !UNCOUNTED_END_SUFFIXES.has(up(code[k + 1])) && !isGeneratedRowEnd(code, k)) levels.pop();
     else if (t.text === ';' && depth === 0 && levels.includes('B')) {
       const prev = code[k - 1];
       const next = code[k + 1];
       if (!prev || !next || prev.text === ';' || next.text === ';' || COMPOUND_BOUNDARY_PREV_WORDS.has(up(prev))) return;
-      sites.push({ at: t.start, next: up(next) });
+      sites.push({ operator: 'drop-semicolon', at: t.start, next: up(next) });
+    } else if (t.text === ';' && depth === 0 && levels.length === 0 && !inHeader) {
+      const prev = code[k - 1];
+      const next = code[k + 1];
+      const first = stmtFirst;
+      stmtFirst = '';
+      routine = false;
+      if (!prev || !next || prev.text === ';' || next.text === ';') return;
+      if (up(prev) === 'END' || (next.nlBefore > 0 && decidedTopStart(first, code, k + 1))) {
+        sites.push({ operator: 'drop-top-semicolon', at: t.start, next: up(next) });
+      }
     }
+    if (w === 'BEGIN') inHeader = false;
   });
   return sites;
+}
+
+/**
+ * The statement at `code[k]` starts with a word that `HANA-SYN-025` item 6b decides after a statement that starts with
+ * `first` (§3.2): a query, DML, `CALL`, `DO`, `GRANT`, `REVOKE`, `COMMENT ON`, `EXPLAIN PLAN`, `IMPORT`, `EXPORT`,
+ * `MERGE` or a DDL verb. A DDL verb or `MERGE` after an `ALTER` statement may be a clause of it and is not decided.
+ */
+function decidedTopStart(first: string, code: readonly Token[], k: number): boolean {
+  const up = (j: number): string => (code[j]?.type === 'word' ? code[j].text.toUpperCase() : '');
+  const w = up(k);
+  if (w === 'MERGE' || DDL_KEYWORDS.has(w)) return first !== 'ALTER';
+  if (w === 'COMMENT') return up(k + 1) === 'ON';
+  if (w === 'EXPLAIN') return up(k + 1) === 'PLAN';
+  return ['SELECT', 'WITH', 'INSERT', 'UPDATE', 'DELETE', 'UPSERT', 'CALL', 'DO', 'GRANT', 'REVOKE', 'IMPORT', 'EXPORT'].includes(w);
 }
 
 type SignalOperator = 'drop-signal-code' | 'drop-signal-set' | 'drop-message-text';
@@ -142,11 +185,11 @@ function mutants(src: Source): Mutant[] {
     const lineEnd = src.text.indexOf('\n', at);
     return src.text.slice(lineStart, lineEnd < 0 ? undefined : lineEnd).trim();
   };
-  const dropSemicolon = semicolonSites(src.text).map(({ at, next }) => ({
-    key: `${src.id}:${lineOf(at)}:drop-semicolon`,
+  const dropSemicolon = semicolonSites(src.text).map(({ operator, at, next }) => ({
+    key: `${src.id}:${lineOf(at)}:${operator}`,
     text: src.text.slice(0, at) + src.text.slice(at + 1),
     context: contextAt(at),
-    exactlyOne: COMPOUND_STARTERS.has(next),
+    exactlyOne: operator === 'drop-top-semicolon' || COMPOUND_STARTERS.has(next),
   }));
   const dropSignalWord = signalSites(src.text).map(({ operator, from, to }) => ({
     key: `${src.id}:${lineOf(to)}:${operator}`,
@@ -199,10 +242,21 @@ for (const { source, mutants: list } of all) {
 }
 
 test('mutation sweep: site scan', () => {
-  /** The text from the start of the site's line up to the site. */
-  const sites = (s: string): string[] => semicolonSites(s).map(({ at }) => s.slice(s.lastIndexOf('\n', at - 1) + 1, at).trim());
-  // Statements of a block; not the final `END;`, not top-level statements
-  assert.deepEqual(sites('SELECT 1 FROM dummy;\nDO BEGIN\n  x = 1;\n  y = 2;\nEND;'), ['x = 1', 'y = 2']);
+  /** The text from the start of the site's line up to the site, top-level sites marked `top:`. */
+  const sites = (s: string): string[] =>
+    semicolonSites(s).map(({ operator, at }) => `${operator === 'drop-top-semicolon' ? 'top: ' : ''}${s.slice(s.lastIndexOf('\n', at - 1) + 1, at).trim()}`);
+  // Statements of a block; not the final `END;`. A top-level statement before a statement on a later line
+  assert.deepEqual(sites('SELECT 1 FROM dummy;\nDO BEGIN\n  x = 1;\n  y = 2;\nEND;'), ['top: SELECT 1 FROM dummy', 'x = 1', 'y = 2']);
+  // Top level: after a routine `END` on the same line too; not before a statement on the same line, not before a DDL
+  // verb after `ALTER`, not between a routine header's `AS` and `BEGIN`
+  assert.deepEqual(sites('DO BEGIN x = 1; END; SELECT 1 FROM dummy; SELECT 2 FROM dummy;'), ['DO BEGIN x = 1', 'top: DO BEGIN x = 1; END']);
+  assert.deepEqual(sites('ALTER TABLE t ADD (a INT);\nDROP TABLE u;\nCREATE TABLE v (a INT);\nSET SCHEMA s;\nCALL p();'), ['top: DROP TABLE u', 'top: SET SCHEMA s']);
+  assert.deepEqual(sites('PROCEDURE p AS\n  x INT;\nBEGIN\n  x = 1;\nEND;\nCALL p();'), ['x = 1', 'top: END']);
+  // The `END` of a generated validity column closes nothing
+  assert.deepEqual(sites('DO BEGIN\n  CREATE TABLE t (a TIMESTAMP GENERATED ALWAYS AS ROW END);\n  x = 1;\nEND;'), [
+    'CREATE TABLE t (a TIMESTAMP GENERATED ALWAYS AS ROW END)',
+    'x = 1',
+  ]);
   // `END IF` closes nothing counted; a CASE expression's `END` closes its own level
   assert.deepEqual(sites('DO BEGIN\n  IF a THEN b = 1; END IF;\n  c = CASE WHEN d THEN 1 END;\nEND;'), [
     'IF a THEN b = 1',
