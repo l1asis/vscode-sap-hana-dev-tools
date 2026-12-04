@@ -11,7 +11,7 @@ import { parseJsonAstWithErrors } from './json-parser';
 import { checkSqlSelectClauseOrder, isPrivilegeSelect } from './sql-order';
 import { checkCorrelatedTopOrderBy } from './sql-order-by';
 import { checkSqlScriptOrderAndContext } from './sql-context';
-import { checkSqlLexicalIntegrity, dedupeLexicalCascade } from './sql-lexical';
+import { checkSqlLexicalIntegrity, dedupeLexicalCascade, isGeneratedRowEnd } from './sql-lexical';
 import { createClauseHooks, type ExecStatement, type StatementOutcome, type TokenEdge } from './sql-clauses';
 import { parseRoutineHeader } from './sql-header';
 import {
@@ -1452,7 +1452,8 @@ function checkSqlScriptBlocks(
       continue;
     }
 
-    if (up === 'END' && prevTextNotMember(prev)) {
+    // `GENERATED ALWAYS AS ROW END` is a column attribute, not a block closer.
+    if (up === 'END' && prevTextNotMember(prev) && !isGeneratedRowEnd(codeTokens, i)) {
       const next = codeTokens[i + 1];
       const nextUp = next?.type === 'word' ? next.text.toUpperCase() : '';
 
@@ -2777,8 +2778,9 @@ function checkSqlExpressionsAndClauses(
       }
     }
 
-    // Pop `CASE ... END` expressions at any parenDepth (e.g. `(CASE WHEN a = 1 THEN 1 ELSE 0 END)`)
-    if (tok.type === 'word' && up === 'END') {
+    // Pop `CASE ... END` expressions at any parenDepth (e.g. `(CASE WHEN a = 1 THEN 1 ELSE 0 END)`); the `END` of
+    // `GENERATED ALWAYS AS ROW END` closes nothing.
+    if (tok.type === 'word' && up === 'END' && !isGeneratedRowEnd(codeTokens, i)) {
       const topCaseExpr = exprStack[exprStack.length - 1];
       if (topCaseExpr && topCaseExpr.kind === 'case_when' && topCaseExpr.depth === parenDepth && nextUp !== 'IF' && nextUp !== 'FOR' && nextUp !== 'WHILE' && nextUp !== 'LOOP') {
         checkDanglingBeforeBoundary(exprStack.pop()!, 'END');
@@ -2809,7 +2811,7 @@ function checkSqlExpressionsAndClauses(
         }
         continue;
       }
-      if (up === 'END') {
+      if (up === 'END' && !isGeneratedRowEnd(codeTokens, i)) {
         popExprsAtDepth(0, 'END');
         stmtAllowsSubSelectAtDepth.set(0, false);
         if (blockStack.length > 0) {

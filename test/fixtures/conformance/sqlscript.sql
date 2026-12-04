@@ -451,3 +451,14 @@ BEGIN
   iv_limit = COALESCE(:iv_limit, 10);
   ev_rank = :it_orders.SEARCH((order_id), (:iv_limit));
 END;
+
+-- @case generated validity columns declared inside a block
+DO BEGIN
+  CREATE COLUMN TABLE audit_log (
+    log_id INT PRIMARY KEY,
+    seen_from TIMESTAMP NOT NULL GENERATED ALWAYS AS ROW START,
+    seen_to TIMESTAMP NOT NULL GENERATED ALWAYS AS ROW END,
+    PERIOD FOR SYSTEM_TIME (seen_from, seen_to))
+  WITH SYSTEM VERSIONING HISTORY TABLE audit_log_history;
+  SELECT COUNT(*) FROM audit_log;
+END;

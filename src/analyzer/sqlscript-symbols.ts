@@ -14,6 +14,7 @@ import { FUNCTIONS, KEYWORDS, RESERVED, TYPES } from '../formatter/keywords';
 import { tokenize, type Token } from '../formatter/tokenizer';
 import { CE_FUNCTIONS, HEADER_WORDS, TABLE_VARIABLE_METHODS } from './keyword-sets';
 import { parseRoutineHeader, type ParsedRoutineHeader } from './sql-header';
+import { isGeneratedRowEnd } from './sql-lexical';
 
 export type SqlScriptSymbolKind =
   | 'parameter'
@@ -194,7 +195,7 @@ function findBodyEnd(code: readonly Token[], beginIdx: number): number {
     const w = t.text.toUpperCase();
     if (w === 'BEGIN' || w === 'CASE') {
       open.push(w);
-    } else if (w === 'END') {
+    } else if (w === 'END' && !isGeneratedRowEnd(code, j)) {
       const n = code[j + 1];
       const nw = n?.type === 'word' ? n.text.toUpperCase() : '';
       if (/^(?:IF|FOR|WHILE|LOOP)$/.test(nw)) continue;

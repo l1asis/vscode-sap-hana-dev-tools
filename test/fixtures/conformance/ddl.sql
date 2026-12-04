@@ -229,6 +229,17 @@ CREATE COLUMN TABLE accounts (
   PERIOD FOR SYSTEM_TIME (valid_from, valid_to))
 WITH SYSTEM VERSIONING HISTORY TABLE accounts_history;
 
+-- @case system-versioned table with generated validity columns
+CREATE COLUMN TABLE ledger (
+  entry_id INT PRIMARY KEY,
+  active_from TIMESTAMP NOT NULL GENERATED ALWAYS AS ROW START,
+  active_to TIMESTAMP NOT NULL GENERATED ALWAYS AS ROW END,
+  PERIOD FOR SYSTEM_TIME (active_from, active_to))
+WITH SYSTEM VERSIONING HISTORY TABLE ledger_history;
+
+-- @case added generated validity end column
+ALTER TABLE ledger_draft ADD (active_to TIMESTAMP NOT NULL GENERATED ALWAYS AS ROW END);
+
 -- @case column masks
 CREATE COLUMN TABLE cards (card_no NVARCHAR(16)) WITH MASK (card_no USING '****');
 ALTER TABLE cards DROP MASK (card_no);

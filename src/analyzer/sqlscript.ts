@@ -22,6 +22,7 @@ import { checkReadOnlyWrites } from './sqlscript-writes';
 import { checkVariableColon } from './variable-colon';
 import { sysBicNameToHdi } from './sys-bic';
 import { checkRProcedures } from './cloud-migration';
+import { isGeneratedRowEnd } from './sql-lexical';
 
 interface IndexedStatement {
   readonly tokens: readonly Token[];
@@ -465,7 +466,7 @@ function findProcedureHeaders(codeTokens: readonly Token[], text: string): Proce
         const nxt = codeTokens[j + 1];
         if (uw === 'CASE' || uw === 'BEGIN') {
           open.push(uw);
-        } else if (uw === 'END') {
+        } else if (uw === 'END' && !isGeneratedRowEnd(codeTokens, j)) {
           if (isWord(nxt, 'IF') || isWord(nxt, 'FOR') || isWord(nxt, 'WHILE') || isWord(nxt, 'LOOP')) continue;
           if (isWord(nxt, 'CASE')) j++;
           open.pop();
@@ -997,10 +998,12 @@ function analyzeHandlerStatement(
       let matchingEndTok: Token | null = null;
       let hasSignal = false;
       for (let k = stmtIdx + 1; k < statements.length; k++) {
-        for (const t of statements[k].tokens) {
+        const stmtToks = statements[k].tokens;
+        for (let m = 0; m < stmtToks.length; m++) {
+          const t = stmtToks[m];
           if (isWord(t, 'RESIGNAL') || isWord(t, 'SIGNAL')) hasSignal = true;
           if (isWord(t, 'BEGIN')) depth++;
-          else if (isWord(t, 'END')) {
+          else if (isWord(t, 'END') && !isGeneratedRowEnd(stmtToks, m)) {
             depth--;
             if (depth === 0) {
               matchingEndTok = t;

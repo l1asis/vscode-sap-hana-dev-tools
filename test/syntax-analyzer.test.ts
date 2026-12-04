@@ -167,6 +167,62 @@ test('HANA-SYN-020: SQLScript compound blocks, CASE..END, IF EXISTS & loops', ()
   assert.ok(mismatchLoop.some((d) => d.ruleId === 'HANA-SYN-020'));
 });
 
+test('HANA-SYN-020: the END of GENERATED ALWAYS AS ROW END closes no block', () => {
+  const blamed = (src: string): string[] =>
+    syntaxDiags('hanasql', src)
+      .filter((d) => d.category === 'syntax')
+      .map((d) => `${d.ruleId}:${src.slice(d.start, d.end)}`);
+  const createTable = [
+    'CREATE COLUMN TABLE bookings (',
+    '  booking_id INT PRIMARY KEY,',
+    '  live_from TIMESTAMP NOT NULL GENERATED ALWAYS AS ROW START,',
+    '  live_to TIMESTAMP NOT NULL GENERATED ALWAYS AS ROW END,',
+    '  PERIOD FOR SYSTEM_TIME (live_from, live_to))',
+    'WITH SYSTEM VERSIONING HISTORY TABLE bookings_history;',
+  ].join('\n');
+  const alterTable = 'ALTER TABLE bookings_draft ADD (live_to TIMESTAMP NOT NULL GENERATED ALWAYS AS ROW END);';
+  const inBlock = `DO BEGIN\n  ${alterTable}\n  ${createTable.replace(/\n/g, '\n  ')}\n  SELECT 1 FROM DUMMY;\nEND;`;
+  for (const src of [createTable, alterTable, inBlock]) assert.deepEqual(blamed(src), [], src);
+
+  // A real stray END after such a column is still reported, once.
+  assert.deepEqual(blamed(`${alterTable}\nEND;`), ['HANA-SYN-020:END']);
+  assert.deepEqual(blamed(`${inBlock}\nEND;`), ['HANA-SYN-020:END']);
+  // Only `AS ROW END` is exempt: a CASE expression ending in a column named `row` still closes.
+  assert.deepEqual(blamed('SELECT CASE WHEN a = 1 THEN 0 ELSE row END AS r FROM t;'), []);
+  assert.deepEqual(blamed('DO BEGIN\n  SELECT CASE WHEN a = 1 THEN 0 ELSE row END AS r FROM t;\nEND;'), []);
+});
+
+test('GENERATED ALWAYS AS ROW END in a routine body keeps the body whole (HANA-LINT-001 / 005 / 006)', () => {
+  const lint = (src: string): string[] =>
+    analyzeDocument({ languageId: 'hanasql', text: src })
+      .filter((d) => /^HANA-(?:SYN|LINT)-/.test(d.ruleId))
+      .map((d) => `${d.ruleId}:${src.slice(d.start, d.end)}`);
+  // The symbol scan reads past the column to the uses of `v` and `a`.
+  const proc = [
+    'CREATE PROCEDURE archive_bookings (IN a INT) AS',
+    'BEGIN',
+    '  DECLARE v INT;',
+    '  CREATE COLUMN TABLE b (s TIMESTAMP NOT NULL GENERATED ALWAYS AS ROW START, e TIMESTAMP NOT NULL GENERATED ALWAYS AS ROW END, PERIOD FOR SYSTEM_TIME (s, e)) WITH SYSTEM VERSIONING HISTORY TABLE bh;',
+    '  v = :a + 1;',
+    '  SELECT :v FROM DUMMY;',
+    'END;',
+  ].join('\n');
+  assert.deepEqual(lint(proc), []);
+  // The handler body ends at its own END, so its RESIGNAL is seen.
+  const handler = [
+    'CREATE PROCEDURE widen_bookings AS',
+    'BEGIN',
+    '  DECLARE EXIT HANDLER FOR SQLEXCEPTION',
+    '  BEGIN',
+    '    ALTER TABLE b ADD (e TIMESTAMP NOT NULL GENERATED ALWAYS AS ROW END);',
+    '    RESIGNAL;',
+    '  END;',
+    '  SELECT 1 FROM DUMMY;',
+    'END;',
+  ].join('\n');
+  assert.deepEqual(lint(handler), []);
+});
+
 test('HANA-SYN-021 & HANA-SYN-022: anchored header keyword typos, QuickFixes & Classic KV', () => {
   // User's exact scenario: `CREATE FUNC` / root `FUNC` in `.hdbfunction`
   const badCreateFunc = 'CREATE FUNC "MY_FN"() RETURNS x INT AS BEGIN x = 1; END;';
