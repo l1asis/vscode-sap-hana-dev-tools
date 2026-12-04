@@ -495,3 +495,20 @@ AS
 BEGIN
   p_qty = :p_src * :p_scale;
 END;
+
+-- @case signal and resignal values and messages
+DO (IN p_qty INT => 0) BEGIN
+  DECLARE stock_low CONDITION FOR SQL_ERROR_CODE 10010;
+  DECLARE EXIT HANDLER FOR stock_low
+    RESIGNAL SQL_ERROR_CODE 10011 SET MESSAGE_TEXT = 'stock below minimum';
+  DECLARE EXIT HANDLER FOR SQL_ERROR_CODE 10012
+    RESIGNAL SET MESSAGE_TEXT = 'retry failed: ' || ::SQL_ERROR_MESSAGE;
+  IF :p_qty < 0 THEN
+    SIGNAL SQL_ERROR_CODE 10012;
+  ELSEIF :p_qty = 0 THEN
+    SIGNAL stock_low;
+  ELSE
+    SIGNAL SQL_ERROR_CODE 10013
+      SET MESSAGE_TEXT = 'quantity ' || :p_qty;
+  END IF;
+END;

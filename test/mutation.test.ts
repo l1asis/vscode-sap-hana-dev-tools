@@ -10,6 +10,10 @@
  * statement (`IF`, `WHILE`, `FOR`, `LOOP`), the mutant gets exactly one syntax error: the missing `;` does not
  * also unbalance the compound blocks (`HANA-SYN-020`) or the statement contexts (`HANA-SYN-029`).
  *
+ * Operators `drop-signal-code`, `drop-signal-set`, `drop-message-text`: remove the error code after
+ * `SQL_ERROR_CODE`, the `SET` or the `MESSAGE_TEXT` of a `SIGNAL` / `RESIGNAL` statement (`HANA-SYN-042`
+ * *Signals*). Each mutant gets exactly one syntax error.
+ *
  * Spec: docs/specs/diagnostics/conformance-harness.md §3
  */
 import test from 'node:test';
@@ -50,8 +54,8 @@ interface Mutant {
   readonly text: string;
   /** The site's line, for the failure message. */
   readonly context: string;
-  /** The next statement after the site is a compound statement. */
-  readonly beforeCompound: boolean;
+  /** The mutant must get exactly one syntax error, not just one or more. */
+  readonly exactlyOne: boolean;
 }
 
 interface Site {
@@ -100,18 +104,57 @@ function semicolonSites(text: string): Site[] {
   return sites;
 }
 
+type SignalOperator = 'drop-signal-code' | 'drop-signal-set' | 'drop-message-text';
+
+interface SignalSite {
+  readonly operator: SignalOperator;
+  /** Offsets of the removed word, with the white space before it. */
+  readonly from: number;
+  readonly to: number;
+}
+
+/**
+ * The sites of the `SIGNAL` / `RESIGNAL` operators (§3.2): the number after `SQL_ERROR_CODE`, and the `SET` and
+ * `MESSAGE_TEXT` of `SET MESSAGE_TEXT`, in the statement the word starts.
+ */
+function signalSites(text: string): SignalSite[] {
+  const code = tokenize(maskForeignBodies(text)).filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
+  const up = (t: Token | undefined): string => (t?.type === 'word' ? t.text.toUpperCase() : '');
+  const site = (operator: SignalOperator, k: number): SignalSite => ({ operator, from: code[k - 1].end, to: code[k].end });
+  const sites: SignalSite[] = [];
+  code.forEach((t, k) => {
+    if (up(t) !== 'SIGNAL' && up(t) !== 'RESIGNAL') return;
+    if (up(code[k + 1]) === 'SQL_ERROR_CODE' && code[k + 2]?.type === 'number') sites.push(site('drop-signal-code', k + 2));
+    for (let j = k + 1; j < code.length && code[j].text !== ';'; j++) {
+      if (up(code[j]) === 'SET' && up(code[j + 1]) === 'MESSAGE_TEXT') {
+        sites.push(site('drop-signal-set', j), site('drop-message-text', j + 1));
+        break;
+      }
+    }
+  });
+  return sites;
+}
+
 function mutants(src: Source): Mutant[] {
-  return semicolonSites(src.text).map(({ at, next }) => {
-    const line = src.text.slice(0, at).split('\n').length;
+  const lineOf = (at: number): number => src.text.slice(0, at).split('\n').length;
+  const contextAt = (at: number): string => {
     const lineStart = src.text.lastIndexOf('\n', at - 1) + 1;
     const lineEnd = src.text.indexOf('\n', at);
-    return {
-      key: `${src.id}:${line}:drop-semicolon`,
-      text: src.text.slice(0, at) + src.text.slice(at + 1),
-      context: src.text.slice(lineStart, lineEnd < 0 ? undefined : lineEnd).trim(),
-      beforeCompound: COMPOUND_STARTERS.has(next),
-    };
-  });
+    return src.text.slice(lineStart, lineEnd < 0 ? undefined : lineEnd).trim();
+  };
+  const dropSemicolon = semicolonSites(src.text).map(({ at, next }) => ({
+    key: `${src.id}:${lineOf(at)}:drop-semicolon`,
+    text: src.text.slice(0, at) + src.text.slice(at + 1),
+    context: contextAt(at),
+    exactlyOne: COMPOUND_STARTERS.has(next),
+  }));
+  const dropSignalWord = signalSites(src.text).map(({ operator, from, to }) => ({
+    key: `${src.id}:${lineOf(to)}:${operator}`,
+    text: src.text.slice(0, from) + src.text.slice(to),
+    context: contextAt(to),
+    exactlyOne: true,
+  }));
+  return [...dropSemicolon, ...dropSignalWord];
 }
 
 const errorsOf = (m: Mutant, languageId: string): string[] =>
@@ -126,15 +169,19 @@ const all = sources()
 
 test('mutation sweep: sources and sites are seeded', () => {
   const count = all.reduce((n, s) => n + s.mutants.length, 0);
-  assert.ok(all.length >= 10, `expected >= 10 sources with drop-semicolon sites, found ${all.length}`);
-  assert.ok(count >= 50, `expected >= 50 drop-semicolon mutants, found ${count}`);
+  assert.ok(all.length >= 10, `expected >= 10 sources with mutation sites, found ${all.length}`);
+  assert.ok(count >= 50, `expected >= 50 mutants, found ${count}`);
+  for (const operator of ['drop-signal-code', 'drop-signal-set', 'drop-message-text']) {
+    const n = all.reduce((sum, s) => sum + s.mutants.filter((m) => m.key.endsWith(`:${operator}`)).length, 0);
+    assert.ok(n >= 3, `expected >= 3 ${operator} mutants, found ${n}`);
+  }
   const keys = new Set(all.flatMap((s) => s.mutants.map((m) => m.key)));
   const stale = [...KNOWN_GAPS.keys()].filter((k) => !keys.has(k));
   assert.deepEqual(stale, [], 'KNOWN_GAPS entries that name no mutant');
 });
 
 for (const { source, mutants: list } of all) {
-  test(`mutation drop-semicolon ${source.id}`, () => {
+  test(`mutation ${source.id}`, () => {
     const missed: string[] = [];
     const fixed: string[] = [];
     const cascades: string[] = [];
@@ -143,11 +190,11 @@ for (const { source, mutants: list } of all) {
       const reported = errors.length > 0;
       if (!reported && !KNOWN_GAPS.has(m.key)) missed.push(`${m.key}  ${m.context}`);
       if (reported && KNOWN_GAPS.has(m.key)) fixed.push(m.key);
-      if (m.beforeCompound && errors.length > 1) cascades.push(`${m.key}  ${m.context}  ${errors.join(', ')}`);
+      if (m.exactlyOne && errors.length > 1) cascades.push(`${m.key}  ${m.context}  ${errors.join(', ')}`);
     }
     assert.deepEqual(missed, [], 'mutants without an error diagnostic');
     assert.deepEqual(fixed, [], 'KNOWN_GAPS entries that are reported now: remove them');
-    assert.deepEqual(cascades, [], 'mutants before a compound statement with more than one error');
+    assert.deepEqual(cascades, [], 'mutants that must get one error with more than one');
   });
 }
 
@@ -164,4 +211,19 @@ test('mutation sweep: site scan', () => {
   ]);
   // A `;` in a string or parentheses, right after a block keyword, or next to another `;` holds no site
   assert.deepEqual(sites("DO BEGIN\n  EXEC 'a;b';\n  x = f(1);\n  IF a THEN ; END IF;\n  ;\nEND;"), ["EXEC 'a;b'", 'x = f(1)']);
+});
+
+test('mutation sweep: SIGNAL site scan', () => {
+  /** Each `SIGNAL` / `RESIGNAL` mutant as `<operator>: <text>`. */
+  const dropped = (s: string): string[] => signalSites(s).map(({ operator, from, to }) => `${operator}: ${s.slice(0, from) + s.slice(to)}`);
+  assert.deepEqual(dropped("SIGNAL SQL_ERROR_CODE 10001 SET MESSAGE_TEXT = 'x';"), [
+    "drop-signal-code: SIGNAL SQL_ERROR_CODE SET MESSAGE_TEXT = 'x';",
+    "drop-signal-set: SIGNAL SQL_ERROR_CODE 10001 MESSAGE_TEXT = 'x';",
+    "drop-message-text: SIGNAL SQL_ERROR_CODE 10001 SET = 'x';",
+  ]);
+  // A condition name or a bare `RESIGNAL` has no code; a `SET` of the next statement is not the signal's
+  assert.deepEqual(dropped("RESIGNAL SET MESSAGE_TEXT = 'x';"), ["drop-signal-set: RESIGNAL MESSAGE_TEXT = 'x';", "drop-message-text: RESIGNAL SET = 'x';"]);
+  assert.deepEqual(dropped("SIGNAL c; UPDATE t SET MESSAGE_TEXT = 'x';"), []);
+  // The `SQL_ERROR_CODE` of a handler or condition declaration holds no site
+  assert.deepEqual(dropped('DECLARE c CONDITION FOR SQL_ERROR_CODE 10001;\nDECLARE EXIT HANDLER FOR SQL_ERROR_CODE 301 RESIGNAL;'), []);
 });
