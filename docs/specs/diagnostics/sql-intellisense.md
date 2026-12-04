@@ -171,6 +171,29 @@ SAP HANA routine language (<platform badges>).
 
 Sources: SAP HANA SQL Reference Guide for SAP HANA Platform, "CREATE PROCEDURE Statement (Procedural)" § Syntax Elements (`<lang>`); SAP HANA R Integration Guide; SAP HANA Cloud Migration Guide, "R INTEGRATION"; SAP HANA Automated Predictive Library Developer Guide, "Overall Workflow".
 
+### 2.9 Hints `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "HINT Details"; SAP HANA Cloud, SAP HANA Database SQL Reference Guide, "HINT Details"; the other topics a hint's `source` names
+
+The words with the role `hint` of `sql-keywords.json` (SPEC_RULES.md §C.1) are the hints. A **hint list** is the parenthesized list that directly follows the word `HINT`: `WITH HINT ( ... )`, `ALTER SYSTEM ADD | ALTER STATEMENT HINT ( ... ) FOR ...`, `ALTER SYSTEM PIN SQL PLAN CACHE ENTRY <n> WITH HINT ( ... )`. A position is in a hint list when the innermost open parenthesis before it is the one after `HINT`; inside a hint argument (`ROUTE_BY( | )`) it is not.
+
+- **Hover:** a hint name in a hint list shows the hint card. A word whose only scoped role is `hint` has no hover anywhere else: `FROM RESULT_CACHE` is the system view, `SELECT hash_join` a column. A word with another scoped role as well (`INLINE`, `NO_INLINE` are also pragmas) keeps its card everywhere, labeled `pragma and hint`.
+- **Completion:** in a hint list, completion offers the hint names and nothing else, deprecated hints last. Elsewhere it never offers a word whose only scoped role is `hint`.
+
+````text
+```sql
+<syntax lines of the hint, or its name>
+```
+
+<description>
+
+SAP HANA hint (<platform badges>) · <hintCategory>. [Deprecated.]
+
+<platform note of §11.5, when the target platforms miss the hint>
+````
+
+The description is our own text (SPEC_RULES.md §1 rule 9); the syntax lines and the category are the guide's facts.
+
 ---
 
 ## 6. Built-in SQL Function Documentation `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`

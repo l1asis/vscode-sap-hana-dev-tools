@@ -58,6 +58,7 @@ Trailing whitespace of `S` and `F` is layout and is ignored, also when an unterm
 - Words inside strings, comments and quoted identifiers carry their own scope and are never unscoped.
 - Words directly preceded by `[A-Za-z0-9_$#".:]` (tails of qualified names, variables, `::` system variables) are skipped.
 - The check cannot tell keyword position from identifier position. Fixtures must not use catalog keywords as bare identifiers (`content`, `result`, `data`).
+- A word whose only scoped role is `hint` is no catalog keyword here: it is scoped only inside a hint list (`grammars/sql-sqlscript.md` §3.4) and is a name anywhere else (`FROM RESULT_CACHE`).
 
 ### 1.3 Catalog call rule (report only)
 

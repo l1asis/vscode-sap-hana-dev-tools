@@ -142,10 +142,16 @@ A word can mean different things in different places: `LEFT` starts a join, but 
   "words": [
     { "name": "LEFT", "roles": ["dml", "reserved", "join-starter", "expr-clause-terminator", ...],
       "platforms": ["CLOUD"],            // omitted = [XSC] [XSA] [HDI] [CLOUD]
+      "description": "...",              // optional hover text, our own wording (§1 rule 9); required for a hint
+      "hintCategory": "Result Cache",    // role `hint` only, required there: the guide's category of the hint
+      "syntax": ["RESULT_LAG('<name>'[, <seconds>])"], // optional: the word's syntax lines, facts of the guide
+      "deprecated": true,                // optional: the guide marks the word deprecated
       "source": "...", "note": "..." }   // optional per-word traceability
   ]
 }
 ```
+
+A hint (role `hint`) is collected from the "HINT Details" topics and the other topics that document one; every hint carries a `description`, a `hintCategory` and a `source` (`test/keyword-catalog.test.ts`). Hover and completion of hints: `diagnostics/sql-intellisense.md` §2.9.
 
 **`builtin-functions.json`**: every built-in function and SQLScript library member.
 
@@ -165,7 +171,7 @@ A word can mean different things in different places: `LEFT` starts a join, but 
 
 Function-specific fields beyond these (`kind`, `receiverType`, `platforms`, `params`, `returnDescription`) and the hover / signature help rules built on them are specified in `docs/specs/diagnostics/sql-intellisense.md` §6. Function entries hold the facts of the guides; their texts are written by hand (§1 rule 9).
 
-**Lexical roles** (registry order): `control-flow`, `dml`, `ddl`, `word-operator`, `literal`, `system-value`, `type`, `pragma`, `annotation`, `system-variable`, `hint`, `sqlscript-keyword`, `reserved`, `alter-system-word`, `statement-noun`, `preposition` (`TO`, `AT`, `OF`: highlighted everywhere), `clause-word` (highlighted only by the context regions and phrases of `grammars/sql-sqlscript.md` §3.4), `keyword` (non-reserved, cased by the formatter everywhere), `quote-protected` (must keep its quotes under `identifierQuotes: "removeUnnecessary"`). Function roles are not repeated in `sql-keywords.json`: a function's category is its role.
+**Lexical roles** (registry order): `control-flow`, `dml`, `ddl`, `word-operator`, `literal`, `system-value`, `type`, `pragma`, `annotation`, `system-variable`, `hint` (highlighted only inside a hint list, `grammars/sql-sqlscript.md` §3.4), `sqlscript-keyword`, `reserved`, `alter-system-word`, `statement-noun`, `preposition` (`TO`, `AT`, `OF`: highlighted everywhere), `clause-word` (highlighted only by the context regions and phrases of `grammars/sql-sqlscript.md` §3.4), `keyword` (non-reserved, cased by the formatter everywhere), `quote-protected` (must keep its quotes under `identifierQuotes: "removeUnnecessary"`). Function roles are not repeated in `sql-keywords.json`: a function's category is its role.
 
 **Context roles** replace the hand-written word sets of the analyzers and the SQL formatter, one role per set (`expr-clause-terminator`, `join-starter`, `hierarchy-clause`, `column-clause-modifier`, ...). Their `context` and `source` fields name the rule (`HANA-SYN-0xx`) or production they serve. A context role without `emit` can still drive highlighting: the grammar scopes the words of `hierarchy-clause` and `hierarchy-option` as `clause-word` inside `HIERARCHY*( ... )` calls, and the words of `graphscript-type` as data types in the declarations of `LANGUAGE GRAPH` bodies.
 
