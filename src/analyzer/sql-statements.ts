@@ -21,14 +21,21 @@ import { type AnalyzerDiagnostic, type CodeFixSuggestion } from './types';
 import {
   CASE_BODY_STOPS,
   COMPOUND_BOUNDARY_PREV_WORDS,
+  DDL_KEYWORDS,
   END_SUFFIXES,
   HEADER_WORDS,
   IF_BODY_STOPS,
   LIBRARY_MEMBER_STARTERS,
+  SET_OPERATORS,
   SQLSCRIPT_STATEMENT_STARTERS,
   SQL_STATEMENT_STARTERS,
   STMT_BLOCK_END_STOP_PREV_WORDS,
+  SUBSELECT_CONTEXT_WORDS,
+  UNAMBIGUOUS_STMT_START_WORDS,
+  VALID_DDL_MODIFIERS,
+  VALID_DDL_NOUNS,
 } from './keyword-sets';
+import { isPrivilegeSelect } from './sql-order';
 export { SQL_STATEMENT_STARTERS, SQLSCRIPT_STATEMENT_STARTERS } from './keyword-sets';
 
 /** `BEGIN <modifier>` pairs (`BEGIN AUTONOMOUS TRANSACTION`): part of the block header, not a statement. */
@@ -64,6 +71,8 @@ export interface SqlStatementOptions {
   readonly isBlocked: (tok: Token) => boolean;
   readonly diagnostics: AnalyzerDiagnostic[];
   readonly hooks?: StatementWalkerHooks;
+  /** The diagnostic comes from a token heuristic, which a consuming parser may replace. */
+  readonly isHeuristic?: (d: AnalyzerDiagnostic) => boolean;
 }
 
 /** Returns `true` when `tokens[i]` starts an imperative assignment / method-call target. */
@@ -316,6 +325,71 @@ export function opensCompoundAfterMissingSemicolon(tokens: readonly Token[], i: 
 }
 
 /**
+ * `tokens[k]` starts a new top-level statement after the statement that began at `stmtStart`, whose `;` is missing
+ * (`HANA-SYN-025` item 6b). The caller checks that `tokens[k]` lies at parenthesis depth 0 outside a `CASE` expression.
+ * `tokens[k]` starts a line after a token that does not continue the statement (item 2a), and begins a SQL statement:
+ * - `SELECT` (not a privilege name) or a common table expression, unless a word of catalog role `subselect-context`
+ *   precedes it in the statement at depth 0 (a `WITH` only when it starts a common table expression, a `FOR` never),
+ *   the statement starts with `REPLACE`, or it follows `<set operator> ALL | DISTINCT`;
+ * - `INSERT INTO`, `UPDATE` / `DELETE` (not a trigger event or `FOR UPDATE`), or a SQL statement word of catalog role
+ *   `unambiguous-statement-start` (`CALL`, `UPSERT`, `MERGE`, `COMMIT`, `ROLLBACK`);
+ * - `DO BEGIN` / `DO (`, `GRANT`, `REVOKE`, `IMPORT`, `EXPORT`, `COMMENT ON`, `EXPLAIN PLAN`;
+ * - a DDL verb (catalog role `ddl-statement`) followed by an object noun (catalog role `ddl-noun`, after any words of role
+ *   `ddl-modifier`): `DROP TABLE`, `CREATE COLUMN TABLE`, `ALTER VIEW`.
+ *
+ * A verb right before `;` is a starter only when it is `COMMIT` or `ROLLBACK`. Statement verbs that are clauses or names
+ * inside a statement are no starters: a DDL verb or `MERGE` in an `ALTER` statement (`ALTER TABLE t` + newline +
+ * `DROP CONSTRAINT c`, `MERGE PARTITIONS`), a privilege before the `TO` of a `GRANT` or the `FROM` of a `REVOKE`, and an
+ * audit action before the `LEVEL` of `CREATE | ALTER AUDIT POLICY`. SQLScript statements (`DECLARE`, `RETURN`, `EXEC`,
+ * ...) do not stand at the top level and start none.
+ */
+export function startsTopLevelStatement(tokens: readonly Token[], k: number, stmtStart: number): boolean {
+  const tok = tokens[k];
+  if (tok?.type !== 'word' || k <= stmtStart || !startsLineAfterOpenStatement(tokens, k)) return false;
+  const up = (j: number): string => (tokens[j]?.type === 'word' ? tokens[j].text.toUpperCase() : '');
+  const first = up(stmtStart);
+  const w = up(k);
+  const pw = up(k - 1);
+  // A verb right before `;` closes a clause (`... CHANGE TIME COLUMN c UPSERT;`); only `COMMIT` and `ROLLBACK` stand alone.
+  if ((!tokens[k + 1] || tokens[k + 1].text === ';') && w !== 'COMMIT' && w !== 'ROLLBACK') return false;
+  // Indexes of the statement's words before `k` at depth 0.
+  const before: number[] = [];
+  for (let j = stmtStart, depth = 0; j < k; j++) {
+    const x = tokens[j].text;
+    if (x === '(' || x === '[') depth++;
+    else if (x === ')' || x === ']') depth = Math.max(0, depth - 1);
+    else if (depth === 0 && tokens[j].type === 'word' && tokens[j - 1]?.text !== '.') before.push(j);
+  }
+  // Privileges come before the `TO` of a `GRANT` / the `FROM` of a `REVOKE`, audit actions before the `LEVEL` of a policy
+  const auditPolicy = (first === 'CREATE' || first === 'ALTER') && up(stmtStart + 1) === 'AUDIT';
+  const listEnd = first === 'GRANT' ? 'TO' : first === 'REVOKE' ? 'FROM' : auditPolicy ? 'LEVEL' : '';
+  if (listEnd && !before.some((j) => up(j) === listEnd)) return false;
+  const withKind = withStart(tokens, k);
+  if (w === 'SELECT' || withKind === 'query') {
+    if (w === 'SELECT' && isPrivilegeSelect(tokens, k)) return false;
+    if ((pw === 'ALL' || pw === 'DISTINCT') && SET_OPERATORS.has(up(k - 2))) return false;
+    // The query belongs to the statement after `INSERT`, `UPSERT`, `REPLACE`, a common table expression, ...; a `WITH` or
+    // `FOR` clause (`WITH HINT (...)`, `FOR UPDATE`) takes none. A `FOR` that takes a query precedes it directly.
+    const takesQuery = (j: number): boolean =>
+      up(j) === 'WITH' ? withStart(tokens, j) === 'query' : up(j) !== 'FOR' && SUBSELECT_CONTEXT_WORDS.has(up(j));
+    return first !== 'REPLACE' && !before.some(takesQuery);
+  }
+  if (w === 'INSERT') return up(k + 1) === 'INTO' && !['AFTER', 'BEFORE', 'INSTEAD'].includes(pw);
+  if (w === 'UPDATE') return !['FOR', 'ON', 'AFTER', 'BEFORE'].includes(pw);
+  if (w === 'DELETE') return !['ON', 'AFTER', 'BEFORE'].includes(pw);
+  if (w === 'DO') return tokens[k + 1]?.text === '(' || up(k + 1) === 'BEGIN';
+  if (w === 'GRANT' || w === 'REVOKE' || w === 'IMPORT' || w === 'EXPORT') return true;
+  if (w === 'COMMENT') return up(k + 1) === 'ON';
+  if (w === 'EXPLAIN') return up(k + 1) === 'PLAN';
+  if (first === 'ALTER' && (w === 'MERGE' || DDL_KEYWORDS.has(w))) return false;
+  if (UNAMBIGUOUS_STMT_START_WORDS.has(w) && SQL_STATEMENT_STARTERS.has(w)) return true;
+  if (!DDL_KEYWORDS.has(w)) return false;
+  let j = k + 1;
+  while (VALID_DDL_MODIFIERS.has(up(j))) j++;
+  return VALID_DDL_NOUNS.has(up(j));
+}
+
+/**
  * Walks every statement of a SQL section and reports invalid statement starters (`HANA-SYN-041`, or
  * `HANA-SYN-021` with a QuickFix when the starter is a typo of a valid keyword for the scope).
  */
@@ -325,6 +399,11 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
   const up = (i: number): string => (T[i]?.type === 'word' ? T[i].text.toUpperCase() : '');
   const text = (i: number): string => T[i]?.text ?? '';
   const existingStarts = new Set(diagnostics.map((d) => d.start));
+  /** Missing `;` between top-level statements (`HANA-SYN-025` item 6) is checked where top-level starters are. */
+  const topChecks = opts.validateTopLevel;
+  /** `T[k]` is a word that starts a top-level statement (see {@link validateStarter}). */
+  const startsTopStatementWord = (k: number): boolean =>
+    T[k]?.type === 'word' && (SQL_STATEMENT_STARTERS.has(up(k)) || SQLSCRIPT_STATEMENT_STARTERS.has(up(k)) || !!opts.extraTopStarters?.has(up(k)));
 
   const report = (
     i: number,
@@ -386,9 +465,10 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
    * Scans from `i` to the end of a simple statement: the `;` (returned index) or a stop word / `BEGIN`
    * (returned index, not consumed) at parenthesis depth 0 outside `CASE ... END` expressions. In a block
    * (`inBlock`), a compound statement on a later line ends it too: its `;` is missing (`HANA-SYN-025` item 2a,
-   * reported by the token heuristic), and the compound statement is walked as the next statement.
+   * reported by the token heuristic), and the compound statement is walked as the next statement. At the top level
+   * (`atTop`), a statement that starts on a later line ends it ({@link startsTopLevelStatement}, item 6b).
    */
-  const scanToEnd = (i: number, stops: ReadonlySet<string>, inBlock: boolean): number => {
+  const scanToEnd = (i: number, stops: ReadonlySet<string>, inBlock: boolean, atTop = false): number => {
     let depth = 0;
     let caseDepth = 0;
     for (let k = i; k < n; k++) {
@@ -408,6 +488,7 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
         else if (w === 'END' && caseDepth > 0 && !END_SUFFIXES.has(up(k + 1))) caseDepth--;
         else if (caseDepth === 0 && k > i && stops.has(w)) return k;
         else if (caseDepth === 0 && k > i && inBlock && opensCompoundAfterMissingSemicolon(T, k)) return k;
+        else if (caseDepth === 0 && atTop && startsTopLevelStatement(T, k, i)) return k;
       }
     }
     return n;
@@ -446,7 +527,17 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
     if (suffix && up(i) === suffix) i++;
     else if (!suffix && END_SUFFIXES.has(up(i)) && up(i) !== 'CASE') return i - 1; // belongs to an outer block
     // `END label;` (`END` + newline + `END;` is the outer block's `END`, not a label)
-    if (T[i]?.type === 'word' && !suffix && up(i) !== 'END' && !SQLSCRIPT_STATEMENT_STARTERS.has(up(i)) && text(i + 1) === ';') i++;
+    // A statement verb is no label: `END` + newline + `COMMIT;` misses its `;` (items 2c and 6a).
+    if (
+      T[i]?.type === 'word' &&
+      !suffix &&
+      up(i) !== 'END' &&
+      !SQLSCRIPT_STATEMENT_STARTERS.has(up(i)) &&
+      !SQL_STATEMENT_STARTERS.has(up(i)) &&
+      text(i + 1) === ';'
+    ) {
+      i++;
+    }
     if (text(i) === ';') i++;
     return i;
   };
@@ -567,12 +658,23 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
       const hdr = parseRoutineHeader(T, i, { inLibrary: scope === 'library' });
       if (hdr) {
         if (hdr.beginIdx < 0) return hdr.nextIdx;
-        if (hdr.language !== null && hdr.language !== 'SQLSCRIPT') return n; // foreign body (already cut off)
-        if (hdr.kind === 'library') {
-          const j = parseList(hdr.nextIdx, 'library', BODY_STOPS);
-          return consumeEnd(j, null);
+        // A body in another language: an R or GraphScript body is blanked (`foreign-bodies.ts`), so its `END` follows
+        // `BEGIN` and the walk goes on after it. Any other body ends the walk.
+        if (hdr.language !== null && hdr.language !== 'SQLSCRIPT' && up(hdr.nextIdx) !== 'END') return n;
+        const next = hdr.kind === 'library' ? consumeEnd(parseList(hdr.nextIdx, 'library', BODY_STOPS), null) : parseBeginBlock(hdr.nextIdx);
+        // `HANA-SYN-025` item 6a: a top-level statement after the routine's `END` without `;`. The `;` after the last
+        // `END` of a file stays optional, and a `WITH` clause follows the `END` (`END WITH HINT (...)`, `END WITH CACHE ...`).
+        if (
+          scope === 'top' &&
+          topChecks &&
+          next < n &&
+          up(next - 1) === 'END' &&
+          startsTopStatementWord(next) &&
+          (up(next) !== 'WITH' || withStart(T, next) !== null)
+        ) {
+          missingSemicolonAt(next - 1, next);
         }
-        return parseBeginBlock(hdr.nextIdx);
+        return next;
       }
     }
 
@@ -620,8 +722,10 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
     }
 
     validateStarter(i, scope);
-    const end = scanToEnd(i, scope === 'top' ? NO_STOPS : stops, scope === 'block');
+    const end = scanToEnd(i, scope === 'top' ? NO_STOPS : stops, scope === 'block', scope === 'top' && topChecks);
     hooks?.checkStatement?.(i, end, scope, handlerBody);
+    // `HANA-SYN-025` item 6b: the scan ended the top-level statement where the next one starts.
+    if (scope === 'top' && topChecks && end < n && text(end) !== ';') missingSemicolonAt(end - 1, end, i, true);
     // `HANA-SYN-025` item 2b: the statement runs into the `END` / `ELSE` / `ELSEIF` / `WHEN` ending its statement
     // list. A `MERGE` inside a `CASE` statement branch is cut at its own `WHEN [NOT] MATCHED` instead.
     if (scope === 'block' && end > i && end < n && stops.has(up(end)) && !(w === 'MERGE' && up(end) === 'WHEN')) {
@@ -632,12 +736,23 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
 
   /**
    * `HANA-SYN-025` (`Insert ';'` after `last`) on `next`, the token that follows a statement without its `;`.
-   * Skipped when the tokens from `from` to `next` already have an error (a cascade).
+   * Skipped when the tokens from `from` to `next` already have an error (a cascade). With `overHeuristics`, the
+   * token heuristics' diagnostics do not count, and their missing operator or `,` at `next` gives way: it reads the
+   * next statement as an operand of this one (`UPDATE t SET a = 1` + newline + `DELETE FROM u;`).
    */
-  const missingSemicolonAt = (last: number, next: number, from = last): void => {
+  const missingSemicolonAt = (last: number, next: number, from = last, overHeuristics = false): void => {
     const lo = baseOffset + T[from].start;
     const hi = baseOffset + T[next].end;
-    if (diagnostics.some((d) => d.severity === 'error' && d.start >= lo && d.start <= hi)) return;
+    const counts = (d: AnalyzerDiagnostic): boolean => !(overHeuristics && opts.isHeuristic?.(d));
+    if (diagnostics.some((d) => d.severity === 'error' && d.start >= lo && d.start <= hi && counts(d))) return;
+    if (overHeuristics) {
+      const start = baseOffset + T[next].start;
+      for (let k = diagnostics.length - 1; k >= 0; k--) {
+        const d = diagnostics[k];
+        if (d.start === start && !counts(d) && (d.ruleId === 'HANA-SYN-023' || d.ruleId === 'HANA-SYN-024')) diagnostics.splice(k, 1);
+      }
+      existingStarts.delete(start);
+    }
     const at = baseOffset + T[last].end;
     report(next, 'HANA-SYN-025', `Missing ';' at end of preceding statement before '${T[next].text}'.`, [
       { title: "Insert ';'", kind: 'quickfix', isPreferred: true, edits: [{ start: at, end: at, newText: ';' }] },

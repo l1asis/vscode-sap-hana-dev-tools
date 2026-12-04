@@ -953,7 +953,9 @@ export function checkSqlScriptOrderAndContext(opts: SqlContextOptions): void {
           ) {
             emitDiag(tok, 'HANA-SYN-029', `Table UDF body is missing a 'RETURN <query_or_table_var>;' statement.`);
           }
-          atStmtStart = scopeStack[scopeStack.length - 1]?.kind === 'library_root';
+          // After the `END` of a top-level routine or `DO` body a statement starts, also when its `;` is missing
+          // (`HANA-SYN-025` item 6a): a `DO BEGIN` there opens its block.
+          atStmtStart = scopeStack.length === 0 || scopeStack[scopeStack.length - 1].kind === 'library_root';
           i++;
           continue;
         }

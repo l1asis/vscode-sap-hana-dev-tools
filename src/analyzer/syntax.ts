@@ -24,6 +24,7 @@ import {
   opensCompoundAfterMissingSemicolon,
   startsHandlerAction,
   startsLineAfterOpenStatement,
+  startsTopLevelStatement,
   withStart,
 } from './sql-statements';
 import { matchKeywordTypo, suggestSlotKeyword } from './typo';
@@ -508,6 +509,8 @@ function analyzeSqlSection(source: string, opts: SqlSectionScanOptions): Analyze
   const hasConditionalCompilation = codeTokens.some((t) => t.type === 'word' && t.text.startsWith('##'));
   const parserTokenCount = codeTokens.length;
   const clauseParserRuns = parserTokenCount > 0 && !structureBroken && !hasConditionalCompilation;
+  /** The section holds top-level statements: the walker checks their starters and the `;` between them. */
+  const topLevelStatements = SQLSCRIPT_BLOCK_LANGUAGES.has(languageId) && !HDI_ROOT_TARGETS[languageId];
 
   // Diagnostics of the token heuristics (steps 4 and 5). Inside the tokens the consuming parsers check (step 9),
   // the parsers report these mistakes themselves, and the heuristic diagnostics are dropped there.
@@ -554,7 +557,8 @@ function analyzeSqlSection(source: string, opts: SqlSectionScanOptions): Analyze
     brokenQidentLines,
     delimResult.unclosedStarts,
     delimResult.unmatchedCloseStarts,
-    diagnostics
+    diagnostics,
+    clauseParserRuns && topLevelStatements
   );
   markHeuristic(exprFrom);
   checkSqlSelectClauseOrder({
@@ -624,7 +628,9 @@ function analyzeSqlSection(source: string, opts: SqlSectionScanOptions): Analyze
       (start, end) => {
         const from = baseOffset + codeTokens[start].start;
         const to = baseOffset + codeTokens[Math.min(end, codeTokens.length) - 1].end;
-        return diagnostics.some((d) => !heuristic.has(d) && d.start >= from && d.start <= to);
+        // A missing `;` on the first token belongs to the statement before it (`HANA-SYN-025` items 2c and 6).
+        const before = (d: AnalyzerDiagnostic): boolean => d.start === from && d.ruleId === 'HANA-SYN-025' && d.message.startsWith("Missing ';'");
+        return diagnostics.some((d) => !heuristic.has(d) && d.start >= from && d.start <= to && !before(d));
       },
       (stmt) => execStatements.push(stmt),
       (outcome) => outcomes.push(outcome)
@@ -633,11 +639,12 @@ function analyzeSqlSection(source: string, opts: SqlSectionScanOptions): Analyze
       languageId,
       codeTokens: parserTokens,
       baseOffset,
-      validateTopLevel: SQLSCRIPT_BLOCK_LANGUAGES.has(languageId) && !HDI_ROOT_TARGETS[languageId],
+      validateTopLevel: topLevelStatements,
       extraTopStarters: opts.extraTopStarters,
       isBlocked,
       diagnostics,
       hooks,
+      isHeuristic: (d) => heuristic.has(d),
     });
     dropParserOwnedHeuristics(diagnostics, heuristic, outcomes, parserAt, codeTokens, baseOffset);
     for (const stmt of execStatements) checkDynamicSql(stmt, codeTokens, slice, baseOffset, diagnostics);
@@ -2680,7 +2687,8 @@ function checkSqlExpressionsAndClauses(
   brokenQidentLines: ReadonlySet<number>,
   unclosedStarts: ReadonlyMap<number, number | undefined>,
   unmatchedCloseStarts: ReadonlySet<number>,
-  diagnostics: AnalyzerDiagnostic[]
+  diagnostics: AnalyzerDiagnostic[],
+  topLevelStatements = false
 ): void {
   const filterSelects = structuredFilterSelects(codeTokens);
   const cursorNames = declaredCursorNames(codeTokens);
@@ -2775,6 +2783,20 @@ function checkSqlExpressionsAndClauses(
 
   /** Variables of the section (`HANA-SYN-025` item 2a), collected on first use. */
   let sectionVariables: ReadonlySet<string> | null = null;
+  /** First token of the current top-level statement (`HANA-SYN-025` item 6b). */
+  let topStmtStart = 0;
+  /** Ends the expression contexts of the statement before a `;` or a statement start. */
+  const endStatement = (boundary: string): void => {
+    while (exprStack.length > 0) {
+      const popped = exprStack.pop()!;
+      checkDanglingBeforeBoundary(popped, boundary);
+    }
+    parenFrames.length = 0;
+    sawJoinOrMergeAtDepth.clear();
+    stmtAllowsSubSelectAtDepth.clear();
+    parenDepth = 0;
+    bracketDepth = 0;
+  };
   for (let i = 0; i < codeTokens.length; i++) {
     if (skipTokensCount > 0) {
       skipTokensCount--;
@@ -2789,18 +2811,25 @@ function checkSqlExpressionsAndClauses(
     const nextUp = next?.type === 'word' ? next.text.toUpperCase() : next?.text ?? '';
 
     if (tok.text === ';') {
-      while (exprStack.length > 0) {
-        const popped = exprStack.pop()!;
-        checkDanglingBeforeBoundary(popped, ';');
-      }
-      parenFrames.length = 0;
-      sawJoinOrMergeAtDepth.clear();
-      stmtAllowsSubSelectAtDepth.clear();
-      parenDepth = 0;
-      bracketDepth = 0;
+      endStatement(';');
       const topBlk = blockStack[blockStack.length - 1];
       if (topBlk) topBlk.hasStmtToken = true;
+      else topStmtStart = i + 1;
       continue;
+    }
+
+    // A top-level statement that starts without the `;` before it (`HANA-SYN-025` item 6b, reported by the statement
+    // walker): the expressions of the statement before end here, so they do not read it as an operand.
+    if (
+      topLevelStatements &&
+      parenDepth === 0 &&
+      bracketDepth === 0 &&
+      blockStack.length === 0 &&
+      exprStack[exprStack.length - 1]?.kind !== 'case_when' &&
+      startsTopLevelStatement(codeTokens, i, topStmtStart)
+    ) {
+      endStatement(tok.text);
+      topStmtStart = i;
     }
 
     if (tok.text === '[') {
@@ -2918,6 +2947,8 @@ function checkSqlExpressionsAndClauses(
             const top = blockStack[blockStack.length - 1];
             if (top.kind === 'BEGIN' || top.kind === 'CASE') {
               blockStack.pop();
+              // The `END` of a top-level routine or `DO` body: the next top-level statement starts after it
+              if (blockStack.length === 0) topStmtStart = i + 1;
             }
           }
         }
@@ -2967,7 +2998,7 @@ function checkSqlExpressionsAndClauses(
 
     // Track whether current statement allows `SELECT` subclause without `;`
     // A method name (`:lt.INSERT(...)`) is no statement word
-    if (parenDepth === 0 && SUBSELECT_CONTEXT_WORDS.has(up) && prev?.text !== '.') {
+    if (parenDepth === 0 && SUBSELECT_CONTEXT_WORDS.has(up) && prev?.text !== '.' && (up !== 'WITH' || withStart(codeTokens, i) !== null)) {
       stmtAllowsSubSelectAtDepth.set(0, true);
     }
 
