@@ -86,16 +86,18 @@ test('usergroup and EXPLAIN PLAN: a missing header keyword is HANA-SYN-025 on th
   );
 });
 
-test('HANA-SYN-025: a top-level statement on a new line after a user group is a missing semicolon', () => {
+test('HANA-SYN-025: a statement on a new line after a user group is a missing semicolon', () => {
   // [source, text after `Insert ';'`]
   const cases: Array<[string, string]> = [
     ['CREATE USERGROUP g\nDROP USERGROUP g;', 'CREATE USERGROUP g;\nDROP USERGROUP g;'],
     ['CREATE USERGROUP g\nALTER VIEW v AS SELECT a FROM t;', 'CREATE USERGROUP g;\nALTER VIEW v AS SELECT a FROM t;'],
     ['ALTER USERGROUP g ENABLE CONNECT RESTRICTION r1\nDROP COLUMN TABLE t;', 'ALTER USERGROUP g ENABLE CONNECT RESTRICTION r1;\nDROP COLUMN TABLE t;'],
+    // a block statement: the block rule does not count a DDL verb after a DDL statement, the committed slot does
+    ['DO BEGIN\nCREATE USERGROUP g\nDROP USERGROUP g;\nEND;', 'DO BEGIN\nCREATE USERGROUP g;\nDROP USERGROUP g;\nEND;'],
   ];
   for (const [src, fixed] of cases) {
     const d = syntaxDiags(src);
-    const kw = src.split('\n')[1].split(' ')[0];
+    const kw = src.split('\n').find((line, n) => n > 0 && /^(DROP|ALTER) /.test(line))!.split(' ')[0];
     assert.deepEqual(d.map((x) => `${x.ruleId}:${src.slice(x.start, x.end)}`), [`HANA-SYN-025:${kw}`], src);
     assert.equal(d[0].message, `Missing ';' at end of preceding statement before '${kw}'.`);
     assert.equal(applyTextEdits(src, d[0].fixes[0].edits), fixed);
@@ -104,6 +106,7 @@ test('HANA-SYN-025: a top-level statement on a new line after a user group is a 
   // one statement over two lines: the clause keyword starts the line
   assert.deepEqual(blamed('ALTER USERGROUP g\nDROP CONNECT RESTRICTION ALL;'), []);
   assert.deepEqual(blamed("ALTER USERGROUP g\nALTER CONNECT RESTRICTION r1 IP '1.2.3.4';"), []);
+  assert.deepEqual(blamed('DO BEGIN\nALTER USERGROUP g\nDROP CONNECT RESTRICTION ALL;\nEND;'), []);
   // no object noun after the verb, or no new line: still the missing clause keyword
   assert.deepEqual(blamed('ALTER USERGROUP g\nDROP RESTRICTION ALL;'), ['HANA-SYN-025:DROP']);
   assert.equal(syntaxDiags('ALTER USERGROUP g\nDROP RESTRICTION ALL;')[0].message, "Incomplete user group: missing 'CONNECT' after 'DROP'.");
