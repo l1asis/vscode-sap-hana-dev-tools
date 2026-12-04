@@ -178,7 +178,8 @@ export function createClauseHooks(
   report: (issue: ClauseIssue) => void,
   hasDiagnosticIn: (start: number, end: number) => boolean,
   onExec?: (stmt: ExecStatement) => void,
-  onOutcome?: (outcome: StatementOutcome) => void
+  onOutcome?: (outcome: StatementOutcome) => void,
+  cloudOnly = false
 ): StatementWalkerHooks {
   let lim = 0;
   let i = 0;
@@ -924,12 +925,12 @@ export function createClauseHooks(
       cmpSeen = outerCmp;
       return;
     }
-    // `NOT` and `EXISTS` are not reserved: only in a predicate slot (`WHERE NOT;`, `AND EXISTS;`) are they surely the
-    // operators, elsewhere they may name a column (`SELECT exists FROM t`)
+    // `NOT` and `EXISTS` are not reserved on SAP HANA Platform: only in a predicate slot (`WHERE NOT;`, `AND EXISTS;`) are
+    // they surely the operators, elsewhere they may name a column (`SELECT exists FROM t`). SAP HANA Cloud reserves `NOT`.
     const predicateSlot = i - 1 >= stmtStart && T[i - 1]?.type === 'word' && PREDICATE_SLOT_PREV.has(T[i - 1].text.toUpperCase());
     if (w === 'NOT') {
       i++;
-      if (predicateSlot) needOperand(i - 1, 'condition', 'operand');
+      if (predicateSlot || cloudOnly) needOperand(i - 1, 'condition', 'operand');
       expr(3);
       return;
     }
@@ -967,8 +968,9 @@ export function createClauseHooks(
       if (NON_ALIAS.has(w) && w !== 'LEFT' && w !== 'RIGHT' && w !== 'REPLACE') throw BAIL;
       i++;
       callArgs();
-      // `ROW_NUMBER() OVER FROM t`: after a window function `OVER` is never an alias
-      if (WINDOW_FUNCTIONS.has(w) && isWord(i, 'OVER') && tx(i + 1) !== '(') {
+      // `ROW_NUMBER() OVER FROM t`: after a window function `OVER` is never an alias, nor after any call on SAP HANA
+      // Cloud, which reserves it
+      if ((WINDOW_FUNCTIONS.has(w) || cloudOnly) && isWord(i, 'OVER') && tx(i + 1) !== '(') {
         i++;
         needOperand(i - 1, 'window function', 'window specification');
         i--;

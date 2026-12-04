@@ -15,6 +15,7 @@ import { checkSqlLexicalIntegrity, dedupeLexicalCascade, isGeneratedRowEnd } fro
 import { createClauseHooks, type ExecStatement, type StatementOutcome, type TokenEdge } from './sql-clauses';
 import { parseRoutineHeader } from './sql-header';
 import { findReservedDeclaredNames } from './reserved-names';
+import { onlyPlatform } from './target-platforms';
 import {
   BLOCK_MODIFIERS,
   assignsSectionVariable,
@@ -225,6 +226,8 @@ interface SqlSectionScanOptions {
   readonly checkHeaderRoots: boolean;
   /** Additional valid top-level statement starters (headerless roots of `.hdbmigrationtable` sections). */
   readonly extraTopStarters?: ReadonlySet<string>;
+  /** The target platform set is SAP HANA Cloud alone (`sql-intellisense.md` §11.4 *cloud only*). */
+  readonly cloudOnly?: boolean;
 }
 
 function resolveUnclosedQidentSpan(
@@ -323,7 +326,7 @@ function mergeQuotedVariables(tokens: Token[]): Token[] {
 function analyzeSqlSection(source: string, opts: SqlSectionScanOptions): AnalyzerDiagnostic[] {
   // R and GraphScript routine bodies are blank (§1 item 6)
   const slice = maskForeignBodies(source);
-  const { baseOffset, languageId, checkBlocks, checkHeaderRoots } = opts;
+  const { baseOffset, languageId, checkBlocks, checkHeaderRoots, cloudOnly = false } = opts;
   const diagnostics: AnalyzerDiagnostic[] = [];
   // `//` is NOT a SQL/SQLScript comment (only `--` and `/* ... */` are). The tokenizer still recognizes it so a
   // stray quote inside `// it's` cannot swallow the rest of the file; every such comment is reported as an
@@ -637,7 +640,8 @@ function analyzeSqlSection(source: string, opts: SqlSectionScanOptions): Analyze
         return diagnostics.some((d) => !heuristic.has(d) && d.start >= from && d.start <= to && !before(d));
       },
       (stmt) => execStatements.push(stmt),
-      (outcome) => outcomes.push(outcome)
+      (outcome) => outcomes.push(outcome),
+      cloudOnly
     );
     checkSqlStatements({
       languageId,
@@ -651,7 +655,7 @@ function analyzeSqlSection(source: string, opts: SqlSectionScanOptions): Analyze
       isHeuristic: (d) => heuristic.has(d),
     });
     dropParserOwnedHeuristics(diagnostics, heuristic, outcomes, parserAt, codeTokens, baseOffset);
-    for (const stmt of execStatements) checkDynamicSql(stmt, codeTokens, slice, baseOffset, diagnostics);
+    for (const stmt of execStatements) checkDynamicSql(stmt, codeTokens, slice, baseOffset, diagnostics, cloudOnly);
     // 10. `TOP` / `ORDER BY` in a correlated subquery (HANA-SYN-044)
     checkCorrelatedTopOrderBy(parserTokens, baseOffset, isBlocked, diagnostics);
   }
@@ -664,7 +668,8 @@ function analyzeSqlSection(source: string, opts: SqlSectionScanOptions): Analyze
       delimResult.unclosedStarts.has(tok.start) ||
       delimResult.unmatchedCloseStarts.has(tok.start) ||
       brokenQidentLines.has(findLineNumber(lineStarts, tok.start)),
-    diagnostics
+    diagnostics,
+    cloudOnly
   );
 
   // `IN (1 2)`: one missing comma is reported once (HANA-SYN-023), not also as a missing operator (HANA-SYN-024).
@@ -750,9 +755,10 @@ function checkReservedDeclaredNames(
   codeTokens: readonly Token[],
   baseOffset: number,
   isBlocked: (tok: Token) => boolean,
-  diagnostics: AnalyzerDiagnostic[]
+  diagnostics: AnalyzerDiagnostic[],
+  cloudOnly: boolean
 ): void {
-  const slots = findReservedDeclaredNames(codeTokens, (openIdx) => isTypeListOpener(codeTokens, openIdx));
+  const slots = findReservedDeclaredNames(codeTokens, (openIdx) => isTypeListOpener(codeTokens, openIdx), cloudOnly);
   const spans: Array<readonly [number, number]> = [];
   const found: AnalyzerDiagnostic[] = [];
   for (const { tokIdx, kind, endTokIdx } of slots) {
@@ -815,7 +821,8 @@ function checkDynamicSql(
   codeTokens: readonly Token[],
   slice: string,
   baseOffset: number,
-  diagnostics: AnalyzerDiagnostic[]
+  diagnostics: AnalyzerDiagnostic[],
+  cloudOnly: boolean
 ): void {
   const push = (start: number, end: number, message: string): void => {
     diagnostics.push({ ruleId: 'HANA-SYN-043', category: 'syntax', severity: 'error', message, start: baseOffset + start, end: baseOffset + end, fixes: [] });
@@ -865,7 +872,7 @@ function checkDynamicSql(
   }
 
   // The static SQL itself: every SQL rule, mapped back into the literal
-  const sqlDiags = analyzeSqlSection(emb.sql, { baseOffset: 0, languageId: 'hanasql', checkBlocks: false, checkHeaderRoots: false });
+  const sqlDiags = analyzeSqlSection(emb.sql, { baseOffset: 0, languageId: 'hanasql', checkBlocks: false, checkHeaderRoots: false, cloudOnly });
   for (const d of mapEmbeddedDiagnostics(sqlDiags, emb)) {
     diagnostics.push({
       ...d,
@@ -4910,6 +4917,7 @@ function looksLikeKeyValueMode(languageId: string, text: string): boolean {
 export function analyzeSyntax(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
   if (ctx.options?.syntax === false) return [];
   const { languageId, text } = ctx;
+  const cloudOnly = onlyPlatform(ctx.options?.targetPlatforms, 'cloud');
 
   // Empty documents are valid placeholders except strict JSON (which `.xsapp` explicitly allows).
   if (JSON_SYNTAX_SET.has(languageId)) {
@@ -4963,6 +4971,7 @@ export function analyzeSyntax(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
           checkBlocks: true,
           checkHeaderRoots: false,
           extraTopStarters: MIGRATION_TABLE_ROOTS,
+          cloudOnly,
         })
       );
     }
@@ -5025,6 +5034,7 @@ export function analyzeSyntax(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
       languageId,
       checkBlocks: SQLSCRIPT_BLOCK_LANGUAGES.has(languageId),
       checkHeaderRoots: languageId !== 'sql' && languageId !== 'hanasql',
+      cloudOnly,
     });
     return diagnostics;
   }
