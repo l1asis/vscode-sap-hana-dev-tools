@@ -2144,6 +2144,8 @@ export function createClauseHooks(
       i += 2;
       anonymization();
     }
+    // `WITH ANONYMISATION (`: a near-miss of a clause that takes a parenthesis (`HANA-SYN-021`, not a call)
+    if (isWord(i, 'WITH') && tx(i + 2) === '(') slotTypo(i + 1, ['ASSOCIATIONS', 'ANONYMIZATION'], "after 'WITH'");
     if (isWord(i, 'WITH')) throw BAIL; // WITH READ ONLY, WITH STRUCTURED PRIVILEGE CHECK, WITH CHECK OPTION, ...
     finish('view query');
   };
@@ -2156,7 +2158,10 @@ export function createClauseHooks(
     // Of the clauses after `WITH` (`[NO] READ ONLY`, `[NO] DDL ONLY`, `ANONYMIZATION (...)`, `[NO] STRUCTURED ... CHECK`),
     // only `ANONYMIZATION` is followed by `(`: `WITH (` commits to it. Any other word is long tail.
     if (tx(i) === '(') commit(['ANONYMIZATION'], 'anonymization clause');
-    else if (!eat('ANONYMIZATION')) throw BAIL;
+    else if (!eat('ANONYMIZATION')) {
+      if (tx(i + 1) === '(') slotTypo(i, ['ANONYMIZATION'], "after 'WITH'"); // `WITH ANONYMISATION (`
+      throw BAIL;
+    }
     anonymization();
     finish('anonymization clause');
   };
@@ -3165,6 +3170,16 @@ export function createClauseHooks(
     }
   };
 
+  /** Index of the `)` that closes the `(` at `open`, or the last token before `end` when it is not closed there. */
+  const groupEnd = (open: number, end: number): number => {
+    let depth = 0;
+    for (let k = open; k < end; k++) {
+      if (T[k].text === '(') depth++;
+      else if (T[k].text === ')' && --depth === 0) return k;
+    }
+    return end - 1;
+  };
+
   const run = (start: number, end: number, scope: StatementScope | 'condition', body: () => void, handlerBody = false): void => {
     if (end <= start) return;
     // A statement with a diagnostic is still parsed for its recovered hierarchy-call issues, but its boundary
@@ -3190,6 +3205,9 @@ export function createClauseHooks(
       if (e instanceof Stop) {
         kind = 'stop';
         stopTok = Math.max(e.issue.tokIdx, e.issue.endTokIdx ?? e.issue.tokIdx);
+        // A misspelled keyword before `(` (`CONNECT RESTRICTON (r1 IP ...)`): the group belongs to the clause it
+        // misspells, so the comma and operator heuristics inside it would report a cascade.
+        if (e.issue.ruleId === 'HANA-SYN-021' && T[stopTok + 1]?.text === '(') stopTok = groupEnd(stopTok + 1, end);
         if (!prior) report(e.issue);
       } else if (e instanceof Bail) kind = 'bail';
       else throw e;
