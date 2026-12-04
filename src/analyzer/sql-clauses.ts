@@ -1811,14 +1811,22 @@ export function createClauseHooks(
         ddlEndsStatement = true;
         i++;
         missingSemicolon(); // `RESIGNAL` + newline + `CALL p();`: not a condition name
+        // `SIGNAL <cond> | SQL_ERROR_CODE <n> [SET MESSAGE_TEXT = <message>]`; only `RESIGNAL` may omit the value
+        const missingValue = (): boolean => atEnd() || (tok(i)?.type === 'word' && RESERVED.has(up(i)));
         if (isWord(i, 'SQL_ERROR_CODE')) {
           i++;
-          expr(5);
+          if (missingValue()) missing('error code', `${w} statement`);
+          if (tok(i)?.type !== 'number') {
+            throw new Stop({ ruleId: 'HANA-SYN-042', tokIdx: i, message: `Unexpected '${tx(i)}' after 'SQL_ERROR_CODE'; expected an integer error code.` });
+          }
+          i++;
         } else if (isNameTok(i)) {
           i++;
+        } else if (w === 'SIGNAL' && missingValue()) {
+          missing("a condition name or 'SQL_ERROR_CODE <n>'", 'SIGNAL statement');
         }
         if (eat('SET')) {
-          expect('MESSAGE_TEXT');
+          commit(['MESSAGE_TEXT'], `${w} statement`);
           // `SET MESSAGE_TEXT 'text'`: the `=` before the message is missing
           if (tx(i) !== '=' && valueStartAt(i, false)) {
             throw new Stop({ ruleId: 'HANA-SYN-042', tokIdx: i, message: `Expected '=' in '${w} ... SET MESSAGE_TEXT = <message>'.`, insert: { afterTok: i - 1, text: ' =' } });
