@@ -18,6 +18,7 @@ import { analyzeSqlPerformance, declaredArrays, type RoutineParam } from './sql-
 import { analyzeRowOrder } from './sql-order-by';
 import { parseRoutineHeader } from './sql-header';
 import { joinedValue, staticStringLiterals } from './string-literals';
+import { checkReadOnlyWrites } from './sqlscript-writes';
 import { checkVariableColon } from './variable-colon';
 import { sysBicNameToHdi } from './sys-bic';
 import { checkRProcedures } from './cloud-migration';
@@ -1738,6 +1739,9 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
     // HANA-LINT-008 (performance-rules.md §4)
     checkVariableColon(text, opts.variableColon ?? 'sql', diagnostics);
   }
+
+  // HANA-LINT-401 .. 403 (type-rules.md §1 item 3: with `syntax`)
+  if (opts.syntax ?? true) checkReadOnlyWrites(text, diagnostics);
 
   if (checkMig) {
     checkSysBicAndSchemaPrefixes(codeTokens, languageId, platforms, diagnostics);

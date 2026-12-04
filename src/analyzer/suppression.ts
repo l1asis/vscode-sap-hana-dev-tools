@@ -631,16 +631,25 @@ export function resolveRuleSettings(raw: unknown): Readonly<Record<string, RuleS
   return out;
 }
 
-/** Drops the rules set to `off` and re-grades the ones set to a severity. */
+/**
+ * Rules that report only when `hanasql.analyze.rules` gives them a severity (rule-suppression.md §2): what they
+ * find is valid code that may be intended.
+ */
+export const DEFAULT_OFF_RULES: ReadonlySet<string> = new Set(['HANA-LINT-403']);
+
+/**
+ * Drops the rules set to `off` and the rules off by default that `rules` does not name; re-grades the ones set to
+ * a severity.
+ */
 export function applyRuleSettings(
   diagnostics: readonly AnalyzerDiagnostic[],
   rules: Readonly<Record<string, RuleSetting>> | undefined
 ): AnalyzerDiagnostic[] {
-  if (!rules || Object.keys(rules).length === 0) return [...diagnostics];
   const out: AnalyzerDiagnostic[] = [];
   for (const d of diagnostics) {
-    const setting = rules[d.ruleId.toUpperCase()];
-    if (setting === 'off') continue;
+    const id = d.ruleId.toUpperCase();
+    const setting = rules?.[id];
+    if (setting === 'off' || (!setting && DEFAULT_OFF_RULES.has(id))) continue;
     out.push(setting && setting !== d.severity ? { ...d, severity: setting as DiagnosticSeverityLevel } : d);
   }
   return out;

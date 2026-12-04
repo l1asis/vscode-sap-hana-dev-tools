@@ -11,7 +11,10 @@
 import { TYPES } from '../formatter/keywords';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
 import {
+  calleeParameterMode,
+  routineSignatures,
   type SqlScriptOccurrence,
+  type SqlScriptRoutineSignature,
   type SqlScriptSymbol,
   type SqlScriptSymbolTable,
 } from './sqlscript-symbols';
@@ -52,19 +55,6 @@ function report(
   preferred: boolean
 ): void {
   out.push({ ruleId: RULE, category: 'lint', severity, message, start, end, fixes: [addColon(start, preferred)] });
-}
-
-/** The modes of the parameters of each routine of the file, by routine name: by position and by name. */
-function signatures(table: SqlScriptSymbolTable): Map<string, { byIndex: string[]; byName: Map<string, string> }> {
-  const out = new Map<string, { byIndex: string[]; byName: Map<string, string> }>();
-  for (const s of table.symbols) {
-    if (s.kind !== 'parameter' || !s.routine.name || !s.detail.mode || s.detail.mode === 'RETURNS') continue;
-    let sig = out.get(s.routine.name);
-    if (!sig) out.set(s.routine.name, (sig = { byIndex: [], byName: new Map() }));
-    sig.byIndex.push(s.detail.mode);
-    sig.byName.set(s.name, s.detail.mode);
-  }
-  return out;
 }
 
 /** Offsets of the `;` tokens: statement bounds (a SQL statement holds no `;`). */
@@ -133,7 +123,7 @@ function checkOccurrence(
   table: SqlScriptSymbolTable,
   o: SqlScriptOccurrence,
   mode: VariableColonMode,
-  sigs: ReturnType<typeof signatures>,
+  sigs: ReadonlyMap<string, SqlScriptRoutineSignature>,
   semis: readonly number[],
   out: AnalyzerDiagnostic[]
 ): void {
@@ -153,9 +143,7 @@ function checkOccurrence(
   } else if (o.row === 7 && o.via === 'EXEC ... USING') {
     report(out, 'information', `'${name}' in USING passes a value. Write ':${name}' to read the variable.`, o.start, o.end, true);
   } else if (o.row === 7 && o.call) {
-    const sig = sigs.get(o.call.callee);
-    const paramMode = o.call.parameter !== null ? sig?.byName.get(o.call.parameter) : sig?.byIndex[o.call.index];
-    if (paramMode !== 'IN') return; // an output, or a callee whose signature is not in this file
+    if (calleeParameterMode(sigs, o.call) !== 'IN') return; // an output, or a callee whose signature is not in this file
     report(out, 'information', `'${name}' is passed to an IN parameter. Write ':${name}' to pass its value; a bare name marks an output.`, o.start, o.end, true);
   } else if (o.row === 6 && mode === 'all') {
     report(out, 'hint', `'${name}' is read here. Write ':${name}': a ':' marks a read, a bare name a write.`, o.start, o.end, true);
@@ -167,7 +155,7 @@ export function checkVariableColon(text: string, mode: VariableColonMode, out: A
   if (mode === 'off') return;
   const table = sqlScriptSymbolsOf(text);
   if (table.routines.length === 0) return;
-  const sigs = signatures(table);
+  const sigs = routineSignatures(table);
   const semis = semicolons(table);
   for (const o of table.occurrences) {
     if (o.kind !== 'string') checkOccurrence(table, o, mode, sigs, semis, out);
