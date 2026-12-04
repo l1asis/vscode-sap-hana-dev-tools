@@ -7,7 +7,7 @@
  */
 import { RESERVED, TYPES } from '../formatter/keywords';
 import { type Token } from '../formatter/tokenizer';
-import { PARAM_MODES } from './keyword-sets';
+import { CLOUD_RESERVED, PARAM_MODES } from './keyword-sets';
 import { isForLoopHeader } from './sql-statements';
 
 export type ReservedNameKind = 'variable' | 'cursor' | 'condition' | 'parameter' | 'loop variable' | 'column';
@@ -23,11 +23,14 @@ export interface ReservedNameSlot {
 /** How `HANA-SYN-023` reads the list opened at `openIdx` (`isTypeListOpener`, `syntax.ts`). */
 export type TypeListKind = (openIdx: number) => 'params' | 'columns' | null;
 
-/** Unquoted reserved words in the declaration slots of `tokens` (the code tokens of one SQL section). */
-export function findReservedDeclaredNames(tokens: readonly Token[], listKind: TypeListKind): ReservedNameSlot[] {
+/**
+ * Unquoted reserved words in the declaration slots of `tokens` (the code tokens of one SQL section). `cloudOnly`: the
+ * target platform set is SAP HANA Cloud alone, where the words of catalog role `reserved-cloud` are reserved too.
+ */
+export function findReservedDeclaredNames(tokens: readonly Token[], listKind: TypeListKind, cloudOnly = false): ReservedNameSlot[] {
   const up = (k: number): string => (tokens[k]?.type === 'word' ? tokens[k].text.toUpperCase() : '');
   const tx = (k: number): string => tokens[k]?.text ?? '';
-  const isReserved = (k: number): boolean => tokens[k]?.type === 'word' && RESERVED.has(up(k));
+  const isReserved = (k: number): boolean => tokens[k]?.type === 'word' && (RESERVED.has(up(k)) || (cloudOnly && CLOUD_RESERVED.has(up(k))));
   const isName = (k: number): boolean => tokens[k]?.type === 'word' || tokens[k]?.type === 'qident';
   /** First token at depth 0 from `k` for which `stop` holds, or the last token. */
   const scanTo = (k: number, stop: (j: number) => boolean): number => {

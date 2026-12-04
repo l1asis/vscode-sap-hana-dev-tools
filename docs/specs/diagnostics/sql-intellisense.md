@@ -759,7 +759,7 @@ Every platform-dependent rule uses one of these predicates. Each is true for the
 | Predicate | True when | Used by |
 | :--- | :--- | :--- |
 | **available** | the entry's catalog tags meet the set (`[XSC]` → `xsc`; `[XSA]`, `[HDI]` → `hdi`; `[CLOUD]` → `cloud`) | completion filtering (§11.5); `HANA-LINT-204` (`configuration-rules.md`) |
-| **cloud only** | the set is `cloud` alone | `HANA-PERF-001` / `002` (`performance-rules.md`), `HANA-LINT-107` (`calculationview-schema.md`) and `HANA-MIG-030` (`migration-xsc-to-hdi.md` §4) as `error`; `SYSTEM` layer reported by `HANA-LINT-203`; Cloud columns and Cloud values first on the cards (§7.4, `configuration-rules.md` §3.2) |
+| **cloud only** | the set is `cloud` alone | `HANA-PERF-001` / `002` (`performance-rules.md`), `HANA-LINT-107` (`calculationview-schema.md`) and `HANA-MIG-030` (`migration-xsc-to-hdi.md` §4) as `error`; `SYSTEM` layer reported by `HANA-LINT-203`; the words reserved on SAP HANA Cloud only (catalog role `reserved-cloud`) as reserved in `HANA-SYN-045` and in the `NOT` / `OVER` operand checks of `HANA-SYN-025` item 7 (`syntax-rules.md`); Cloud columns and Cloud values first on the cards (§7.4, `configuration-rules.md` §3.2) |
 | **targets cloud** | `cloud` is in the set | the `Deprecated` tag and the deprecation note of `CE_*` operators (§2.3); `HANA-MIG-030` reported (`warning` in a mixed set); Cloud values of configuration parameters checked and offered |
 | **targets on-premise** | `xsc` or `hdi` is in the set | Platform values of configuration parameters checked and offered; the `SYSTEM` layer offered |
 | **XS Classic only** | the set is `xsc` alone | migration rules off (`migration-xsc-to-hdi.md`: `HANA-MIG-*`) |

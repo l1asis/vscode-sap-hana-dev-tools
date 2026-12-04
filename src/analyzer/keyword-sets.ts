@@ -8,6 +8,12 @@ export const SQLSCRIPT_ANNOTATIONS: ReadonlySet<string> = new Set<string>([
   'TESTTEARDOWNTEST',
 ]);
 
+/** Reserved word on SAP HANA Cloud only (role `reserved` holds the words reserved on both platforms): cannot be an unquoted identifier when the target platform set is Cloud alone. Context: Declared names (HANA-SYN-045) and operand slots (HANA-SYN-025) in Cloud-only workspaces. Catalog role `reserved-cloud`. */
+export const CLOUD_RESERVED: ReadonlySet<string> = new Set<string>([
+  'ARRAY', 'AT', 'AUTHORIZATION', 'BETWEEN', 'BY', 'COLLATE', 'EMPTY', 'FILTER', 'GROUPING', 'NO', 'NOT',
+  'OF', 'OVER', 'RECURSIVE', 'ROW', 'TABLE', 'TO', 'UNNEST', 'WINDOW', 'WITHIN',
+]);
+
 /** First word of a documented SAP HANA SQL statement (`<X> Statement` chapters of the SQL Reference). Context: Statement start (HANA-SYN-024 / 025 statement boundaries). Catalog role `sql-statement-starter`. */
 export const SQL_STATEMENT_STARTERS: ReadonlySet<string> = new Set<string>([
   'ALTER', 'ANNOTATE', 'BACKUP', 'CALL', 'CANCEL', 'COMMENT', 'COMMIT', 'CONNECT', 'CREATE', 'DELETE', 'DO',

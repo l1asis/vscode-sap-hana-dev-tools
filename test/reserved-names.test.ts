@@ -89,3 +89,38 @@ test('HANA-SYN-045: the unused-variable and unused-parameter hints skip the rese
   assert.deepEqual(lintOf(doBlock('  DECLARE a, where INT;')), ['HANA-LINT-005:a:0']);
   assert.deepEqual(lintOf('CREATE PROCEDURE p (IN where INT, OUT from INT) AS BEGIN SELECT 1 FROM DUMMY; END;'), []);
 });
+
+test('HANA-SYN-045: words reserved on SAP HANA Cloud only count in a Cloud-only workspace', () => {
+  /** `RULE:blamed-text|message|fixes` for every syntax diagnostic under `targetPlatforms`. */
+  const rows = (text: string, targetPlatforms?: Array<'xsc' | 'hdi' | 'cloud'>): string[] =>
+    analyzeDocument({
+      languageId: 'hanasql',
+      text,
+      options: { ...DEFAULT_ANALYZER_OPTIONS, security: false, performance: false, migration: false, calculationView: false, syntax: true, targetPlatforms },
+    })
+      .filter((d) => d.category === 'syntax')
+      .map((d) => `${d.ruleId}:${text.slice(d.start, d.end)}|${d.message}|${d.fixes.map((f) => f.title).join(', ')}`);
+  const cloud: Array<[string, string[]]> = [
+    [
+      'CREATE COLUMN TABLE t (no INT, row NVARCHAR(10));',
+      [
+        `HANA-SYN-045:no|'NO' is a reserved word and cannot be used as a column name without double quotes.|Quote as "NO"`,
+        `HANA-SYN-045:row|'ROW' is a reserved word and cannot be used as a column name without double quotes.|Quote as "ROW"`,
+      ],
+    ],
+    [doBlock('  DECLARE window INT;'), [`HANA-SYN-045:window|'WINDOW' is a reserved word and cannot be used as a variable name without double quotes.|Quote as "WINDOW"`]],
+    ['CREATE PROCEDURE p (IN by INT) AS BEGIN SELECT 1 FROM DUMMY; END;', [`HANA-SYN-045:by|'BY' is a reserved word and cannot be used as a parameter name without double quotes.|Quote as "BY"`]],
+    // `NOT` and `OVER` are reserved there: operators in every slot
+    ['SELECT SUM(a) over FROM t;', ["HANA-SYN-025:over|Incomplete window function: missing window specification after 'OVER'.|"]],
+    ['SELECT NOT FROM t;', ["HANA-SYN-025:NOT|Incomplete condition: missing operand after 'NOT'.|"]],
+  ];
+  for (const [src, expected] of cloud) {
+    assert.deepEqual(rows(src, ['cloud']), expected, `cloud: ${src}`);
+    // Another target accepts the names: the default set, on-premise and mixed sets keep the shared list
+    for (const set of [undefined, ['hdi'], ['xsc'], ['hdi', 'cloud']] as const) assert.deepEqual(rows(src, set ? [...set] : undefined), [], `${set ?? 'default'}: ${src}`);
+  }
+  // Quoted names and `EXISTS`, reserved on neither platform, stay valid on Cloud
+  for (const src of ['CREATE COLUMN TABLE t ("NO" INT, "ROW" NVARCHAR(10));', 'SELECT exists FROM t;', doBlock('  DECLARE a INT ARRAY;\n  DECLARE t TABLE (b INT);')]) {
+    assert.deepEqual(rows(src, ['cloud']), [], src);
+  }
+});
