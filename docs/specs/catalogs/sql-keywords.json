@@ -455,6 +455,15 @@
       "description": "Modifier that may sit between a DDL verb and its object noun.",
       "context": "After CREATE / ALTER / DROP, before the object noun."
     },
+    "alter-clause-noun": {
+      "group": "context",
+      "const": "ALTER_CLAUSE_NOUNS",
+      "emit": [
+        "analyzer"
+      ],
+      "description": "Object noun that also follows a DDL verb in a clause of an ALTER statement (`ALTER TABLE t DROP CONSTRAINT c`, `ALTER PSE p DROP CERTIFICATE c`).",
+      "context": "Line start inside a top-level ALTER statement: the DDL verb before it starts no statement (HANA-SYN-025 item 6b)."
+    },
     "ddl-typo-target": {
       "group": "context",
       "const": "DDL_TYPO_CANDIDATES",
@@ -1197,7 +1206,7 @@
     {"name": "CASE", "roles": ["control-flow", "reserved", "sqlscript-statement-starter", "general-sql-root", "block-end-stop-prev", "end-suffix", "body-statement-word", "select-prefix-op", "expr-prefix-word", "call-prefix-word", "paren-expression-prev", "fmt-non-value"]},
     {"name": "CAST", "roles": ["expr-prefix-word", "special-call", "call-prefix-word"]},
     {"name": "CELLS", "roles": ["clause-word"]},
-    {"name": "CERTIFICATE", "roles": ["statement-noun", "ddl-noun"]},
+    {"name": "CERTIFICATE", "roles": ["statement-noun", "ddl-noun", "alter-clause-noun"]},
     {"name": "CHAR", "roles": ["type", "reserved", "type-with-args", "type-length-unit"]},
     {"name": "CHARACTERS", "roles": ["type-length-unit"]},
     {"name": "CHECK", "roles": ["ddl", "alter-system-word", "table-constraint-starter", "column-list-constraint-starter", "column-clause-modifier", "special-call"]},
@@ -1225,7 +1234,7 @@
     {"name": "CONNECT_BY_ROOT", "roles": ["select-prefix-op", "expr-prefix-word"]},
     {"name": "CONSISTENCY", "roles": ["alter-system-word"]},
     {"name": "CONSTANT", "roles": ["sqlscript-keyword", "keyword"]},
-    {"name": "CONSTRAINT", "roles": ["ddl", "ddl-noun", "ddl-typo-target", "table-constraint-starter", "column-list-constraint-starter", "column-clause-modifier", "column-attribute-starter", "special-call"]},
+    {"name": "CONSTRAINT", "roles": ["ddl", "ddl-noun", "alter-clause-noun", "ddl-typo-target", "table-constraint-starter", "column-list-constraint-starter", "column-clause-modifier", "column-attribute-starter", "special-call"]},
     {"name": "CONST_VIEW_UNFOLDING", "roles": ["hint"], "description": "Prefers unfolding constant views into the query.", "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_REWRITE)", "source": "SAP HANA SQL Reference Guide for SAP HANA Platform, \"HINT Details\" § Hints for Query Rewriting and Logical Transformations; SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"HINT Details\" § Hints for Query Rewriting and Logical Transformations"},
     {"name": "CONTAINS", "roles": ["word-operator"]},
     {"name": "CONTENT", "roles": ["alter-system-word"]},
@@ -1233,7 +1242,7 @@
     {"name": "CONVERT", "roles": ["special-call"]},
     {"name": "CPBTREE", "roles": ["clause-word", "ddl-modifier"], "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"Non-Heterogeneous Create Partition Clauses\" § <unique_specification>, <rs_tree_type_index>"},
     {"name": "CREATE", "roles": ["ddl", "alter-system-word", "sql-statement-starter", "general-sql-root", "block-end-stop-prev", "ddl-statement", "procedure-ddl-statement", "routine-header-opener", "fmt-statement-verb"]},
-    {"name": "CREDENTIAL", "roles": ["statement-noun", "ddl-noun"]},
+    {"name": "CREDENTIAL", "roles": ["statement-noun", "ddl-noun", "alter-clause-noun"]},
     {"name": "CROSS", "roles": ["dml", "reserved", "block-end-stop-prev", "join-starter", "non-alias", "expr-clause-terminator", "fmt-join-starter", "fmt-join-phrase"]},
     {"name": "CS_AGGR", "roles": ["hint"], "description": "Prefers aggregating in the column engine.", "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)", "source": "SAP HANA SQL Reference Guide for SAP HANA Platform, \"HINT Details\" § Hints for Query Rewriting and Logical Transformations; SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"HINT Details\" § Hints for Query Rewriting and Logical Transformations"},
     {"name": "CS_DISTINCT", "roles": ["hint"], "description": "Prefers running DISTINCT in the column engine.", "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)", "source": "SAP HANA SQL Reference Guide for SAP HANA Platform, \"HINT Details\" § Hints for Query Rewriting and Logical Transformations; SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"HINT Details\" § Hints for Query Rewriting and Logical Transformations"},
@@ -1509,7 +1518,7 @@
     {"name": "LANGUAGE", "roles": ["ddl", "routine-clause-starter", "column-clause-modifier", "column-attribute-starter", "fmt-header-word"]},
     {"name": "LAST", "roles": ["clause-word", "keyword", "window-order-modifier", "call-infix-or-clause"]},
     {"name": "LATERAL", "roles": ["dml", "reserved", "non-alias"]},
-    {"name": "LDAP", "roles": ["statement-noun", "ddl-noun"]},
+    {"name": "LDAP", "roles": ["statement-noun", "ddl-noun", "alter-clause-noun"]},
     {"name": "LEADING", "roles": ["dml", "reserved"]},
     {"name": "LEAVES", "roles": ["clause-word", "hierarchy-option"]},
     {"name": "LEFT", "roles": ["dml", "reserved", "block-end-stop-prev", "join-starter", "non-alias", "expr-clause-terminator", "fmt-join-starter", "fmt-join-phrase"]},
