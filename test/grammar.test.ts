@@ -894,6 +894,32 @@ test('hanasql: administration clause words stay identifiers outside their clause
   bareIn('source.hanasql', 'CREATE PROCEDURE split (IN source tt_rows, OUT result tt_rows) AS BEGIN result = SELECT * FROM :source; END;', ['source', 'result']);
 });
 
+test('hanasql: grouping set options, view and table list clauses and table function clauses are keywords', () => {
+  const cases: Array<[string, string[]]> = [
+    ["SELECT a, TEXT_FILTER(a) FROM t GROUP BY GROUPING SETS BEST 3 TEXT_FILTER '*2' FILL UP SORT MATCHES TO TOP ((a), (b));", ['GROUPING SETS', 'BEST', 'FILL UP', 'SORT MATCHES']],
+    ['SELECT a FROM t GROUP BY GROUPING SETS STRUCTURED RESULT WITH OVERVIEW PREFIX #part ((a)); SELECT a FROM t GROUP BY GROUPING SETS MULTIPLE RESULTSETS ((a));', ['OVERVIEW', 'PREFIX', 'MULTIPLE RESULTSETS']],
+    ["CREATE VIEW v AS SELECT * FROM t WITH EXPRESSION MACROS (AVG(a) AS m) WITH ANNOTATIONS (SET 'k' = 'v') WITH ASSOCIATIONS (JOIN c AS x ON x.id = id);", ['EXPRESSION MACROS', 'ANNOTATIONS', 'ASSOCIATIONS']],
+    ['ALTER VIEW v ADD EXPRESSION MACROS (SUM(a) AS s); ALTER TABLE t PRELOAD (a, b); ALTER TABLE t PRELOAD NONE;', ['EXPRESSION MACROS', 'PRELOAD']],
+    ['ALTER TABLE t DROP PARTITION WITH NAME (p1);', ['NAME']],
+    ['CREATE COLUMN TABLE t (a INT) PARTITION BY RANGE (a) (USING EXTENDED STORAGE (PARTITION 1 <= VALUES < 10)) WITH PARTITIONING ON ANY COLUMNS ON;', ['EXTENDED STORAGE', 'PARTITIONING', 'COLUMNS']],
+    ["SELECT * FROM JSON_TABLE(t.doc, '$' COLUMNS (id INT PATH '$.id', NESTED PATH '$.lines[*]' COLUMNS (qty INT PATH '$.qty'))) AS jt;", ['COLUMNS', 'NESTED']],
+    ["SELECT * FROM XMLTABLE(XMLNAMESPACE('urn:a' AS 'a'), '/r' PASSING t.x COLUMNS id INT PATH 'a:id') AS x;", ['XMLNAMESPACE', 'PASSING', 'COLUMNS']],
+    ["SELECT a FROM t FOR XML ('root'='yes'); SELECT b FROM t FOR JSON;", ['XML', 'JSON']],
+    ['SELECT * FROM TM_GET_RELEVANT_TERMS (DOCUMENT (SELECT body FROM notes WHERE id = 1) SEARCH body FROM docs RETURN TOP 5) AS r;', ['DOCUMENT']],
+  ];
+  for (const [src, words] of cases) keywordIn('source.hanasql', src, words);
+  // the nested COLUMNS of JSON_TABLE, the TEXT_FILTER option and the TEXT_FILTER function
+  const j = tokenize('source.hanasql', "SELECT * FROM JSON_TABLE(d, '$' COLUMNS (NESTED PATH '$.x' COLUMNS (v INT PATH '$'))) AS jt;");
+  assert.ok(scopesOf(j, 'COLUMNS', 1).includes(CLAUSE));
+  const g = tokenize('source.hanasql', "SELECT TEXT_FILTER(a) FROM t GROUP BY GROUPING SETS TEXT_FILTER 'x' ((a));");
+  assert.deepEqual(scopesOf(g, 'TEXT_FILTER'), ['support.function.hanasql']);
+  assert.deepEqual(scopesOf(g, 'TEXT_FILTER', 1), [CLAUSE]);
+  // the same words as names
+  bareIn('source.hanasql', 'SELECT columns, nested, passing, storage, preload FROM t WHERE xml = 1;', ['columns', 'nested', 'passing', 'storage', 'preload', 'xml']);
+  bareIn('source.hanasql', 'WITH annotations AS (SELECT 1 AS a FROM DUMMY), name (b) AS (SELECT 2 FROM DUMMY) SELECT * FROM annotations, name;', ['annotations', 'name']);
+  bareIn('source.hanasql', 'DO BEGIN DECLARE n INT; FOR xml IN 1..2 DO n = :xml; END FOR; END;', ['xml']);
+});
+
 test('hanasql: hint names are keywords only at the top level of a hint list', () => {
   const HINT = 'support.constant.hint.hanasql';
   const hintIn = (src: string, words: readonly string[]): void => {

@@ -18,6 +18,7 @@ import {
   FIXTURE_DIR,
   FORMATTER_PROFILES,
   blockHash,
+  definedNames,
   evaluate,
   extractSqlBlocks,
   foreignBodies,
@@ -128,6 +129,21 @@ test('harness: unknownCalls skips catalog functions and declared object names', 
   assert.deepEqual(unknownCalls('SELECT UPPER(a), COUNT(*) FROM t;'), []);
   assert.deepEqual(unknownCalls('CREATE TABLE my_tab (a INT); INSERT INTO my_tab (a) VALUES (1);'), []);
   assert.deepEqual(unknownCalls('SELECT my_udf(a) FROM t;'), ['MY_UDF']);
+});
+
+test('harness: unknownCalls skips cursors, aliases, CTE lists, annotations and names other blocks define', () => {
+  const body = 'DO BEGIN DECLARE CURSOR c_open (p INT) FOR SELECT a FROM t WHERE a = :p; OPEN c_open(1); CLOSE c_open; END;';
+  assert.deepEqual(unknownCalls(body, 'source.hanasql', definedNames(body)), []);
+  assert.deepEqual(unknownCalls('INSERT INTO orders o_alias (o_alias.id) VALUES (1);'), []);
+  assert.deepEqual(unknownCalls('WITH q1 (c1, c2) AS (SELECT a, b FROM t) SELECT * FROM q1;'), []);
+  assert.deepEqual(unknownCalls("DO BEGIN @CustomMarker('x') SELECT 1 FROM DUMMY; END;"), []);
+  // a routine another block creates
+  const defined = definedNames('CREATE OR REPLACE FUNCTION app.f_rate (x INT) RETURNS r INT AS BEGIN r = :x; END;');
+  assert.deepEqual([...defined], ['F_RATE']);
+  assert.deepEqual(unknownCalls('SELECT f_rate(a), g_rate(b) FROM t;', 'source.hanasql', defined), ['G_RATE']);
+  // an association of WITH ASSOCIATIONS, called with its parameters
+  const view = 'CREATE VIEW v AS SELECT * FROM t WITH ASSOCIATIONS (MANY TO ONE JOIN "TEXTS" AS "TX" ON id = "TX"."ID");';
+  assert.deepEqual([...definedNames(view)].sort(), ['TX', 'V']);
 });
 
 test('harness: routine bodies in R and GraphScript must come out verbatim (F6)', () => {

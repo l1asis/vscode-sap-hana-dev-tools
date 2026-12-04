@@ -600,3 +600,17 @@ test('SQL IntelliSense: hints have hover and completion inside a hint list only'
   const arg = 'SELECT * FROM t WITH HINT (ROUTE_BY(USE_H';
   assert.ok(!getSqlCompletions(arg, arg.length).some((c) => c.label === 'USE_HEX_PLAN'), 'no hints inside a hint argument');
 });
+
+test('SQL IntelliSense: TEXT_FILTER is a function, list clause words have keyword hover', () => {
+  const sql = "SELECT TEXT_FILTER(a) FROM t GROUP BY GROUPING SETS TEXT_FILTER '*2' FILL UP ((a));";
+  const fn = getSqlHover(sql, sql.indexOf('TEXT_FILTER') + 1);
+  assert.ok(fn);
+  assert.match(fn.markdown, /TEXT_FILTER\(<grouping_column>\)/);
+  for (const word of ['SETS']) {
+    const h = getSqlHover(sql, sql.indexOf(word) + 1);
+    assert.ok(h, `hover on ${word}`);
+    assert.match(h.markdown, /keyword/);
+  }
+  const view = "CREATE VIEW v AS SELECT * FROM t WITH ANNOTATIONS (SET 'k' = 'v');";
+  assert.ok(getSqlHover(view, view.indexOf('ANNOTATIONS') + 1), 'hover on ANNOTATIONS');
+});

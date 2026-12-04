@@ -235,3 +235,10 @@ ALTER TABLE cards DROP MASK (card_no);
 
 -- @case online column drop
 ALTER TABLE cards DROP (card_no) ONLINE;
+
+-- @case view with expression macros, annotations and associations
+CREATE VIEW v_orders AS SELECT * FROM orders WITH EXPRESSION MACROS (SUM(amount) AS total_amount) WITH ASSOCIATIONS (JOIN customers AS buyer ON buyer.id = customer_id);
+
+-- @case preload columns and drop a named partition
+ALTER TABLE orders PRELOAD (amount, region);
+ALTER TABLE orders DROP PARTITION WITH NAME (p_old);
