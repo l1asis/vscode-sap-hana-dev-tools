@@ -227,3 +227,127 @@ test('remote table replica: a missing target, ON clause or virtual table is repo
     if (message) assert.equal(diags[0].message, message, src);
   }
 });
+
+// ---------------------------------------------------------------------------
+// Committed keyword slots (HANA-SYN-042, "Committed and speculative keyword slots")
+// ---------------------------------------------------------------------------
+test('sequence: a missing keyword, option value or RESET BY subquery is HANA-SYN-025 in .hdbsequence and CREATE SEQUENCE', () => {
+  const cases: Array<[string, string]> = [
+    ['START WITH 1 RESET SELECT MAX(id) + 1 FROM t', "HANA-SYN-025:RESET|Incomplete sequence: missing 'BY' after 'RESET'."],
+    ['START 1', "HANA-SYN-025:START|Incomplete sequence: missing 'WITH' after 'START'."],
+    ['RESTART 5', "HANA-SYN-025:RESTART|Incomplete sequence: missing 'WITH' after 'RESTART'."],
+    ['INCREMENT 1', "HANA-SYN-025:INCREMENT|Incomplete sequence: missing 'BY' after 'INCREMENT'."],
+    ['START WITH 1 NO', "HANA-SYN-025:NO|Incomplete sequence: missing 'MAXVALUE', 'MINVALUE', 'CYCLE' or 'CACHE' after 'NO'."],
+    ['START WITH 1 NO RESET BY SELECT 1 FROM t', 'HANA-SYN-025:NO'],
+    ['START WITH INCREMENT BY 1', "HANA-SYN-025:WITH|Incomplete sequence: missing a start value after 'WITH'."],
+    ['INCREMENT BY, MAXVALUE 10', "HANA-SYN-025:BY|Incomplete sequence: missing an increment value after 'BY'."],
+    ['MAXVALUE', "HANA-SYN-025:MAXVALUE|Incomplete sequence: missing a maximum value after 'MAXVALUE'."],
+    ['CACHE NO CYCLE', "HANA-SYN-025:CACHE|Incomplete sequence: missing a cache size after 'CACHE'."],
+    ['RESET BY', "HANA-SYN-025:BY|Incomplete sequence: missing a subquery after 'BY'."],
+    ['START WIT 1', "HANA-SYN-021:WIT|Unknown keyword 'WIT' after 'START'. Did you mean 'WITH'?"],
+    ['NO CYCEL', 'HANA-SYN-021:CYCEL'],
+    ['START WITH 1,', 'HANA-SYN-024:,'],
+    ['RESET BY SELECT MAX(id) FROM t x y', 'HANA-SYN-042:y'],
+  ];
+  for (const [options, expected] of cases) {
+    const [want, message] = expected.split('|');
+    for (const [lang, src] of [
+      ['hdbsequence', `SEQUENCE "s" ${options}`],
+      ['hanasql', `CREATE SEQUENCE s ${options}`],
+    ] as const) {
+      const diags = syntaxDiags(lang, src);
+      assert.deepEqual(diags.map((d) => `${d.ruleId}:${src.slice(d.start, d.end)}`), [want], src);
+      if (message) assert.equal(diags[0].message, message, src);
+    }
+  }
+});
+
+test('sequence: QuickFixes insert the missing keyword, one per choice after NO', () => {
+  const src = 'SEQUENCE "s" START WITH 1 RESET SELECT MAX(id) + 1 FROM t';
+  const [reset] = syntaxDiags('hdbsequence', src);
+  assert.deepEqual(reset.fixes.map((f) => [f.title, f.isPreferred]), [["Insert 'BY'", true]]);
+  assert.equal(applyTextEdits(src, reset.fixes[0].edits), 'SEQUENCE "s" START WITH 1 RESET BY SELECT MAX(id) + 1 FROM t');
+  const no = syntaxDiags('hdbsequence', 'SEQUENCE "s" NO')[0];
+  assert.deepEqual(
+    no.fixes.map((f) => [f.title, f.isPreferred]),
+    [["Insert 'MAXVALUE'", false], ["Insert 'MINVALUE'", false], ["Insert 'CYCLE'", false], ["Insert 'CACHE'", false]]
+  );
+  assert.equal(applyTextEdits('SEQUENCE "s" NO', no.fixes[2].edits), 'SEQUENCE "s" NO CYCLE');
+});
+
+test('sequence: documented option lists stay valid, with or without commas', () => {
+  const valid: Array<[string, string]> = [
+    ['hdbsequence', 'SEQUENCE "s" START WITH 1, INCREMENT BY 1, NO CYCLE'],
+    ['hdbsequence', 'SEQUENCE "s" START WITH -1 INCREMENT BY -1 MINVALUE -100 NO MAXVALUE CYCLE CACHE 20 NO CACHE'],
+    ['hdbsequence', 'SEQUENCE "app::s" RESET BY SELECT IFNULL(MAX("ID"), 0) + 1 FROM "app::t"'],
+    ['hdbsequence', 'SEQUENCE "s" START WITH 1, MAXVALUE 99 RESET BY (SELECT MAX(a) FROM t)'],
+    ['hdbsequence', 'SEQUENCE "s" RESTART WITH 10'],
+    ['hdbsequence', 'sequence "s" start with 1 increment by 2 no minvalue reset by select max(a) from t'],
+    ['hanasql', 'CREATE SEQUENCE s START WITH 1, INCREMENT BY 1;\nCREATE SEQUENCE s2 NO MAXVALUE NO CYCLE RESET BY SELECT MAX(a) + 1 FROM t;'],
+    ['hanasql', doBlock('  CREATE SEQUENCE s START WITH 1 RESET BY SELECT MAX(a) FROM t;\n  SELECT s.NEXTVAL FROM DUMMY;')],
+  ];
+  for (const [lang, src] of valid) assert.deepEqual(syntaxDiags(lang, src), [], `${lang}: ${src}`);
+});
+
+test('committed keyword slots outside sequences: a missing keyword is HANA-SYN-025 on the committing word', () => {
+  const cases: Array<[string, string, string]> = [
+    ['hanasql', 'SELECT a FROM t GROUP a;', "HANA-SYN-025:GROUP|Incomplete query: missing 'BY' after 'GROUP'."],
+    ['hanasql', 'SELECT a FROM t ORDER a;', 'HANA-SYN-025:ORDER'],
+    ['hanasql', 'SELECT a FROM t ORDER BY a NULLS;', "HANA-SYN-025:NULLS|Incomplete ORDER BY item: missing 'FIRST' or 'LAST' after 'NULLS'."],
+    ['hanasql', 'SELECT a FROM t LIMIT 10 TOTAL;', 'HANA-SYN-025:TOTAL'],
+    ['hanasql', 'SELECT a FROM t WHERE a IS NOT DISTINCT b;', 'HANA-SYN-025:DISTINCT'],
+    ['hanasql', 'SELECT a FROM t LEFT u ON t.a = u.a;', "HANA-SYN-025:LEFT|Incomplete join: missing 'JOIN' after 'LEFT'."],
+    ['hanasql', 'SELECT a FROM t LEFT OUTER u ON t.a = u.a;', 'HANA-SYN-025:OUTER'],
+    ['hanasql', 'CREATE OR VIEW v AS SELECT 1 AS a FROM DUMMY;', 'HANA-SYN-025:OR'],
+    ['hanasql', doBlock('  WITH SQL STATISTICS s DO SELECT 1 FROM DUMMY;'), 'HANA-SYN-025:STATISTICS'],
+    ['hanasql', 'UPSERT t VALUES (1) WITH PRIMARY;', 'HANA-SYN-025:PRIMARY'],
+    ['hdbtable', 'COLUMN TABLE t (a INT, PRIMARY (a))', "HANA-SYN-025:PRIMARY|Incomplete table constraint: missing 'KEY' after 'PRIMARY'."],
+    ['hdbtable', 'COLUMN TABLE t (a INT, FOREIGN (a) REFERENCES u (a))', 'HANA-SYN-025:FOREIGN'],
+    ['hdbtable', 'COLUMN TABLE t (a INT GENERATED BY AS IDENTITY)', 'HANA-SYN-025:BY'],
+    ['hdbtable', 'COLUMN TABLE t (a INT GENERATED BY DEFAULT IDENTITY)', 'HANA-SYN-025:DEFAULT'],
+    ['hdbtable', 'COLUMN TABLE t (a INT GENERATED BY DEFAULT AS)', 'HANA-SYN-025:AS'],
+    ['hdbtable', 'COLUMN TABLE t (a INT GENERATED ALWAYS IDENTITY)', 'HANA-SYN-025:ALWAYS'],
+    ['hdbtable', 'COLUMN TABLE t (a NVARCHAR(10) FUZZY SEARCH ON)', 'HANA-SYN-025:SEARCH'],
+    ['hdbtable', 'COLUMN TABLE t (a NVARCHAR(10) FUZZY SEARCH INDEX)', "HANA-SYN-025:INDEX|Incomplete column definition: missing 'ON' or 'OFF' after 'INDEX'."],
+    ['hdbtable', 'COLUMN TABLE t (a INT, b INT, FOREIGN KEY (b) REFERENCES u (a) ON DELETE SET)', 'HANA-SYN-025:SET'],
+    ['hdbtable', 'COLUMN TABLE t (a INT, b INT, FOREIGN KEY (b) REFERENCES u (a) INITIALLY)', 'HANA-SYN-025:INITIALLY'],
+    ['hdbtabletype', 'TYPE tt AS (a INT)', "HANA-SYN-025:AS|Incomplete table type: missing 'TABLE' after 'AS'."],
+    ['hanasql', 'CREATE USERGROUP g NO GRANT CREATOR;', 'HANA-SYN-025:GRANT'],
+    ['hanasql', 'ALTER USERGROUP g DROP RESTRICTION ALL;', 'HANA-SYN-025:DROP'],
+    ['hanasql', 'ALTER USERGROUP g ENABLE CLIENT;', 'HANA-SYN-025:CLIENT'],
+    ['hanasql', "EXPLAIN PLAN SET STATEMENT_NAME 'x' FOR SELECT 1 FROM DUMMY;", "HANA-SYN-025:STATEMENT_NAME|Incomplete EXPLAIN PLAN statement: missing '=' after 'STATEMENT_NAME'."],
+    ['hanasql', 'EXPLAIN PLAN FOR SQL PLAN ENTRY 1;', 'HANA-SYN-025:PLAN'],
+    ['hanasql', 'SELECT * FROM HIERARCHY (SOURCE (SELECT a AS node_id, b AS parent_id FROM t) SIBLING ORDER BY a NULLS);', 'HANA-SYN-025:NULLS'],
+    ['hanasql', 'SELECT a FROM t GROUP BI a;', "HANA-SYN-021:BI|Unknown keyword 'BI' after 'GROUP'. Did you mean 'BY'?"],
+  ];
+  for (const [lang, src, expected] of cases) {
+    const [want, message] = expected.split('|');
+    const diags = syntaxDiags(lang, src);
+    assert.deepEqual(diags.map((d) => `${d.ruleId}:${src.slice(d.start, d.end)}`), [want], src);
+    if (message) assert.equal(diags[0].message, message, src);
+  }
+});
+
+test('committed keyword slots: the complete forms stay valid, and speculative slots stay silent', () => {
+  const valid: Array<[string, string]> = [
+    ['hanasql', 'SELECT a FROM t GROUP BY a ORDER BY a NULLS FIRST LIMIT 10 TOTAL ROWCOUNT;'],
+    ['hanasql', 'SELECT a FROM t WHERE a IS NOT DISTINCT FROM b;'],
+    ['hanasql', 'SELECT a FROM t LEFT OUTER JOIN u ON t.a = u.a NATURAL JOIN w CROSS JOIN x LEFT OUTER MANY TO ONE JOIN y ON y.a = t.a;'],
+    ['hanasql', 'CREATE OR REPLACE VIEW v AS SELECT 1 AS a FROM DUMMY;'],
+    ['hanasql', 'UPSERT t VALUES (1) WITH PRIMARY KEY;'],
+    [
+      'hdbtable',
+      "COLUMN TABLE t (a INT GENERATED BY DEFAULT AS IDENTITY, b INT GENERATED ALWAYS AS (a + 1), c NVARCHAR(10) FUZZY SEARCH INDEX ON FUZZY SEARCH MODE 'alphanum', PRIMARY KEY (a), FOREIGN KEY (b) REFERENCES u (a) ON DELETE SET NULL INITIALLY DEFERRED)",
+    ],
+    ['hdbtabletype', 'TYPE tt AS TABLE (a INT)'],
+    ['hanasql', 'CREATE USERGROUP g NO GRANT TO CREATOR;'],
+    ['hanasql', "EXPLAIN PLAN SET STATEMENT_NAME = 'x' FOR SELECT 1 FROM DUMMY;"],
+    ['hanasql', 'EXPLAIN PLAN FOR SQL PLAN CACHE ENTRY 1;'],
+    // `GROUP CLUSTER BY`: spatial clustering, long tail
+    ['hanasql', 'SELECT ST_ClusterID() AS c, COUNT(*) AS n FROM points GROUP CLUSTER BY shape USING GRID X CELLS 4 Y CELLS 4;'],
+    // speculative: `JOIN` after a cardinality word, `PRIMARY` after a `WITH` that may be `WITH HINT`
+    ['hanasql', 'SELECT a FROM t LEFT OUTER MANY TO ONE u;'],
+    ['hanasql', 'UPSERT t VALUES (1) WITH HINT (NO_INLINE);'],
+  ];
+  for (const [lang, src] of valid) assert.deepEqual(syntaxDiags(lang, src), [], `${lang}: ${src}`);
+});

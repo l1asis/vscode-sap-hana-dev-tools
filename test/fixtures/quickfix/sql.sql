@@ -505,6 +505,24 @@ BEGIN
   END;
 END;
 
+-- @case missing BY after RESET in a sequence
+-- @fix HANA-SYN-025 Insert 'BY'
+CREATE SEQUENCE order_seq START WITH 1 RESET SELECT MAX(id) + 1 FROM orders;
+-- @expect
+CREATE SEQUENCE order_seq START WITH 1 RESET BY SELECT MAX(id) + 1 FROM orders;
+
+-- @case missing BY after GROUP
+-- @fix HANA-SYN-025 Insert 'BY'
+SELECT customer_id, COUNT(*) AS n FROM orders GROUP customer_id;
+-- @expect
+SELECT customer_id, COUNT(*) AS n FROM orders GROUP BY customer_id;
+
+-- @case NO without its sequence option
+-- @choice HANA-SYN-025 Insert 'CYCLE'
+CREATE SEQUENCE order_seq START WITH 1 NO;
+-- @expect
+CREATE SEQUENCE order_seq START WITH 1 NO CYCLE;
+
 -- @case missing AS before BEGIN
 -- @fix HANA-SYN-040 Insert 'AS'
 CREATE PROCEDURE list_orders
