@@ -337,6 +337,30 @@ const CLAUSE_PHRASES = [
   String.raw`\bINIFILE\s+ADMIN\b`,
   { match: String.raw`\b(ON)\s+(ROLEGROUP)\b`, captures: { 1: 'role:dml', 2: 'clause' } },
   { match: String.raw`\b(GRANT|REVOKE)\s+(PRIVILEGE)\b`, captures: { 1: 'role:ddl', 2: 'clause' } },
+  // grouping sets (§4.17): GROUP BY GROUPING SETS ((a), (b)) BEST 3 TEXT_FILTER '*2' FILL UP SORT MATCHES TO TOP,
+  // STRUCTURED RESULT WITH OVERVIEW PREFIX #t | MULTIPLE RESULTSETS; CALL p (...) WITH OVERVIEW
+  String.raw`\bGROUPING\s+SETS\b`,
+  String.raw`\bBEST\b(?=\s+-?\d)`,
+  String.raw`\bTEXT_FILTER\b(?=\s*')`,
+  { match: String.raw`\b(FILL\s+UP)(?:\s+(SORT\s+MATCHES)\s+(TO)\s+(TOP))?\b`, captures: { 1: 'clause', 2: 'clause', 3: 'role:preposition', 4: 'role:dml' } },
+  { match: String.raw`\b(WITH)\s+(OVERVIEW)\b`, captures: { 1: 'role:dml', 2: 'clause' } },
+  String.raw`\bPREFIX\b(?=\s*[#'"])`,
+  String.raw`\bMULTIPLE\s+RESULTSETS\b`,
+  // views and tables (§4.17): WITH EXPRESSION MACROS (AVG(a) AS m), ALTER VIEW v ADD | DROP EXPRESSION MACROS (...), WITH
+  // ANNOTATIONS (SET 'k' = 'v'), WITH ASSOCIATIONS (JOIN t AS a ON ...); not a CTE `WITH annotations AS (...)` or
+  // `WITH annotations (a) AS (...)`
+  { match: String.raw`\b(WITH)\s+(EXPRESSION\s+MACROS|ANNOTATIONS|ASSOCIATIONS)\b(?!\s+AS\b|\s*\([^()]*\)\s*AS\b)`, captures: { 1: 'role:dml', 2: 'clause' } },
+  { match: String.raw`\b(ADD|DROP)\s+(EXPRESSION\s+MACROS)\b`, captures: { 1: 'role:ddl', 2: 'clause' } },
+  // ALTER TABLE t PRELOAD (a, b) | PRELOAD ALL | PRELOAD NONE; ALTER TABLE t DROP PARTITION WITH NAME (p1)
+  String.raw`\bPRELOAD\b(?=\s*\(|\s+(?:ALL|NONE)\b)`,
+  { match: String.raw`\b(WITH)\s+(NAME)\b(?=\s*\()(?!\s*\([^()]*\)\s*AS\b)`, captures: { 1: 'role:dml', 2: 'clause' } },
+  // partitions on extended storage: USING EXTENDED STORAGE (...), USING DEFAULT STORAGE (...); CREATE EXTENDED STORAGE AT ...
+  String.raw`\bEXTENDED\s+STORAGE\b`,
+  // ... WITH PARTITIONING ON ANY COLUMNS ON | OFF
+  { match: String.raw`\b(PARTITIONING)\s+(ON)\s+(ANY)\s+(COLUMNS)\b`, captures: { 1: 'clause', 2: 'role:dml', 3: 'role:word-operator', 4: 'clause' } },
+  { match: String.raw`\b(DEFAULT)\s+(STORAGE)\b`, captures: { 1: 'role:ddl', 2: 'clause' } },
+  // SELECT ... FOR XML ('root'='yes') | FOR JSON; not the loop `FOR xml IN ...` / `FOR json AS c DO`
+  { match: String.raw`\b(FOR)\s+(XML|JSON)\b(?!\s+(?:IN|AS)\b)`, captures: { 1: 'role:control-flow', 2: 'clause' } },
   // AT LOCATION ('h:1', 'h:2'), SET AT LOCATION 'c' ..., ALTER SYSTEM ... SET LOCATION 'a' TO 'b'; the placement parameter
   // `SET (LOCATION => 'worker')` is a parameter name like SCHEMA_NAME, and `location (a, b)` a table
   String.raw`\bLOCATION\b(?=\s*(?:'|\(\s*'))`,
@@ -416,6 +440,12 @@ function buildHanasqlGrammar(model = lib.loadCatalog()) {
     return { match: `(?i)${p.match}`, captures };
   });
   const textMiningScope = model.categories.get('text-mining').scope;
+  // the function scope of a catalog function, as #functions gives it
+  const functionScope = (name) => {
+    const f = model.functions.find((fn) => fn.name === name);
+    if (!f) throw new lib.CatalogError(`'${name}' is not a catalog function`);
+    return model.categories.get(f.category).scope;
+  };
   // Graph workspace edge / vertex table specs (§4.4): `SOURCE | TARGET | KEY [COLUMN] <name> {, <name>}`. The rule
   // takes the unquoted name right after the clause word, so `SOURCE COLUMN source TARGET COLUMN target` keeps both
   // columns as identifiers. Quoted names are left to #quoted-identifiers.
@@ -476,6 +506,9 @@ function buildHanasqlGrammar(model = lib.loadCatalog()) {
       },
       {
         "include": "#text-mining-call"
+      },
+      {
+        "include": "#table-function-call"
       },
       {
         "include": "#variable-cache"
@@ -660,6 +693,31 @@ function buildHanasqlGrammar(model = lib.loadCatalog()) {
             match: String.raw`(?i)\bSEARCH(?:\s+NEAREST\s+NEIGHBORS)?\b(?=\s*$|\s+(?:"|[A-Za-z_]|\d))(?!\s+(?:AND|OR|IS|IN|LIKE|BETWEEN|NOT)\b)`,
           },
           { name: clauseScope, match: String.raw`(?i)\b(?:TERM|DOCUMENT)\b(?=\s*$)` },
+          // DOCUMENT (SELECT ... ): the document as a subquery
+          { name: clauseScope, match: String.raw`(?i)\bDOCUMENT\b(?=\s*\()` },
+          { include: '$self' },
+        ],
+      },
+      // JSON_TABLE (j, '$' COLUMNS (a INT PATH '$.a', NESTED PATH '$.b[*]' COLUMNS (...))) and XMLTABLE (XMLNAMESPACE (...),
+      // '/r' PASSING t.x COLUMNS a INT PATH 'a') (§4.17): COLUMNS, NESTED, PASSING and XMLNAMESPACE are keywords anywhere
+      // inside the call, nested column lists included; elsewhere `columns` or `nested` stay names. The region ends right
+      // after the call's own `)`.
+      'table-function-call': {
+        begin: String.raw`(?i)\b(?:(JSON_TABLE)|(XMLTABLE))(?=\s*\()`,
+        beginCaptures: { 1: { name: functionScope('JSON_TABLE') }, 2: { name: functionScope('XMLTABLE') } },
+        end: '(?<=\\))',
+        patterns: [{ include: '#table-function-parens' }],
+      },
+      'table-function-parens': {
+        begin: '\\(',
+        end: '\\)',
+        patterns: [
+          { include: '#comments' },
+          { include: '#strings' },
+          { include: '#quoted-identifiers' },
+          { name: clauseScope, match: String.raw`(?i)\b(?:COLUMNS|NESTED|PASSING)\b` },
+          { name: clauseScope, match: String.raw`(?i)\bXMLNAMESPACE\b(?=\s*\()` },
+          { include: '#table-function-parens' },
           { include: '$self' },
         ],
       },

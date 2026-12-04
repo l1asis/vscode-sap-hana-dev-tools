@@ -14170,6 +14170,24 @@
       "source": "SAP HANA Text Analysis Developer Guide, \"Stored Procedures for Managing Text Analysis and Text Mining Resources\" § TEXT_CONFIGURATION_DROP; SAP HANA Text Analysis Developer Guide, \"Dropping Custom Text Analysis Resources with Stored Procedures\""
     },
     {
+      "name": "TEXT_FILTER",
+      "library": "SYS",
+      "category": "misc",
+      "kind": "function",
+      "platforms": [
+        "XSC",
+        "XSA",
+        "HDI",
+        "CLOUD"
+      ],
+      "signatures": [
+        "TEXT_FILTER(<grouping_column>)"
+      ],
+      "returnType": "type of <grouping_column>",
+      "description": "Value of the grouping column in a row the TEXT_FILTER grouping option matched; NULL in a row that FILL UP added without a match.",
+      "source": "SAP HANA SQL Reference Guide for SAP HANA Platform, \"SELECT Statement (Data Manipulation)\" § TEXT_FILTER; SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"SELECT Statement (Data Manipulation)\" § TEXT_FILTER"
+    },
+    {
       "name": "TM_CATEGORIZE_KNN",
       "library": "SYS",
       "category": "text-mining",

@@ -425,6 +425,18 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     ]
   },
   {
+    "name": "ANNOTATIONS",
+    "kind": "keyword",
+    "category": "non-reserved",
+    "scope": "keyword.other.clause.hanasql",
+    "platforms": [
+      "XSC",
+      "XSA",
+      "HDI",
+      "CLOUD"
+    ]
+  },
+  {
     "name": "ANONYMIZATION",
     "kind": "keyword",
     "category": "non-reserved",
@@ -501,6 +513,18 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "kind": "keyword",
     "category": "non-reserved",
     "scope": "keyword.other.dml.hanasql",
+    "platforms": [
+      "XSC",
+      "XSA",
+      "HDI",
+      "CLOUD"
+    ]
+  },
+  {
+    "name": "ASSOCIATIONS",
+    "kind": "keyword",
+    "category": "non-reserved",
+    "scope": "keyword.other.clause.hanasql",
     "platforms": [
       "XSC",
       "XSA",
@@ -1056,6 +1080,18 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "hint": true,
     "description": "Samples large predicates (more than 200 terms) inside column views during estimation.",
     "hintCategory": "Column View Cardinality Estimation"
+  },
+  {
+    "name": "COLUMNS",
+    "kind": "keyword",
+    "category": "non-reserved",
+    "scope": "keyword.other.clause.hanasql",
+    "platforms": [
+      "XSC",
+      "XSA",
+      "HDI",
+      "CLOUD"
+    ]
   },
   {
     "name": "COMMENT",
@@ -4519,6 +4555,18 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     ]
   },
   {
+    "name": "MACROS",
+    "kind": "keyword",
+    "category": "non-reserved",
+    "scope": "keyword.other.clause.hanasql",
+    "platforms": [
+      "XSC",
+      "XSA",
+      "HDI",
+      "CLOUD"
+    ]
+  },
+  {
     "name": "MAP_MERGE_CONCURRENCY",
     "kind": "hint",
     "category": "non-reserved",
@@ -6996,6 +7044,18 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     ]
   },
   {
+    "name": "OVERVIEW",
+    "kind": "keyword",
+    "category": "non-reserved",
+    "scope": "keyword.other.clause.hanasql",
+    "platforms": [
+      "XSC",
+      "XSA",
+      "HDI",
+      "CLOUD"
+    ]
+  },
+  {
     "name": "PACKAGE",
     "kind": "keyword",
     "category": "non-reserved",
@@ -7376,6 +7436,18 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "hint": true,
     "description": "Prefers pushing LIMIT down before UNION ALL.",
     "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
+  },
+  {
+    "name": "PRELOAD",
+    "kind": "keyword",
+    "category": "non-reserved",
+    "scope": "keyword.other.clause.hanasql",
+    "platforms": [
+      "XSC",
+      "XSA",
+      "HDI",
+      "CLOUD"
+    ]
   },
   {
     "name": "PREPROCESS",
@@ -8161,6 +8233,18 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     ]
   },
   {
+    "name": "RESULTSETS",
+    "kind": "keyword",
+    "category": "non-reserved",
+    "scope": "keyword.other.clause.hanasql",
+    "platforms": [
+      "XSC",
+      "XSA",
+      "HDI",
+      "CLOUD"
+    ]
+  },
+  {
     "name": "RETAIN",
     "kind": "keyword",
     "category": "non-reserved",
@@ -8695,6 +8779,18 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     ]
   },
   {
+    "name": "SETS",
+    "kind": "keyword",
+    "category": "non-reserved",
+    "scope": "keyword.other.clause.hanasql",
+    "platforms": [
+      "XSC",
+      "XSA",
+      "HDI",
+      "CLOUD"
+    ]
+  },
+  {
     "name": "SHARED",
     "kind": "keyword",
     "category": "non-reserved",
@@ -9169,6 +9265,18 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "kind": "keyword",
     "category": "non-reserved",
     "scope": "keyword.other.statement.hanasql",
+    "platforms": [
+      "XSC",
+      "XSA",
+      "HDI",
+      "CLOUD"
+    ]
+  },
+  {
+    "name": "STORAGE",
+    "kind": "keyword",
+    "category": "non-reserved",
+    "scope": "keyword.other.clause.hanasql",
     "platforms": [
       "XSC",
       "XSA",
@@ -10308,6 +10416,18 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "HDI",
       "CLOUD"
     ]
+  },
+  {
+    "name": "XMLNAMESPACE",
+    "kind": "keyword",
+    "category": "non-reserved",
+    "scope": "keyword.other.clause.hanasql",
+    "platforms": [
+      "XSC",
+      "XSA",
+      "HDI",
+      "CLOUD"
+    ]
   }
 ];
 
@@ -10614,6 +10734,18 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ]
   },
+  "ANNOTATIONS": {
+    "name": "ANNOTATIONS",
+    "kind": "keyword",
+    "category": "non-reserved",
+    "scope": "keyword.other.clause.hanasql",
+    "platforms": [
+      "XSC",
+      "XSA",
+      "HDI",
+      "CLOUD"
+    ]
+  },
   "ANONYMIZATION": {
     "name": "ANONYMIZATION",
     "kind": "keyword",
@@ -10691,6 +10823,18 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
     "kind": "keyword",
     "category": "non-reserved",
     "scope": "keyword.other.dml.hanasql",
+    "platforms": [
+      "XSC",
+      "XSA",
+      "HDI",
+      "CLOUD"
+    ]
+  },
+  "ASSOCIATIONS": {
+    "name": "ASSOCIATIONS",
+    "kind": "keyword",
+    "category": "non-reserved",
+    "scope": "keyword.other.clause.hanasql",
     "platforms": [
       "XSC",
       "XSA",
@@ -11246,6 +11390,18 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
     "hint": true,
     "description": "Samples large predicates (more than 200 terms) inside column views during estimation.",
     "hintCategory": "Column View Cardinality Estimation"
+  },
+  "COLUMNS": {
+    "name": "COLUMNS",
+    "kind": "keyword",
+    "category": "non-reserved",
+    "scope": "keyword.other.clause.hanasql",
+    "platforms": [
+      "XSC",
+      "XSA",
+      "HDI",
+      "CLOUD"
+    ]
   },
   "COMMENT": {
     "name": "COMMENT",
@@ -14708,6 +14864,18 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ]
   },
+  "MACROS": {
+    "name": "MACROS",
+    "kind": "keyword",
+    "category": "non-reserved",
+    "scope": "keyword.other.clause.hanasql",
+    "platforms": [
+      "XSC",
+      "XSA",
+      "HDI",
+      "CLOUD"
+    ]
+  },
   "MAP_MERGE_CONCURRENCY": {
     "name": "MAP_MERGE_CONCURRENCY",
     "kind": "hint",
@@ -17185,6 +17353,18 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ]
   },
+  "OVERVIEW": {
+    "name": "OVERVIEW",
+    "kind": "keyword",
+    "category": "non-reserved",
+    "scope": "keyword.other.clause.hanasql",
+    "platforms": [
+      "XSC",
+      "XSA",
+      "HDI",
+      "CLOUD"
+    ]
+  },
   "PACKAGE": {
     "name": "PACKAGE",
     "kind": "keyword",
@@ -17566,6 +17746,18 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
     "hint": true,
     "description": "Prefers pushing LIMIT down before UNION ALL.",
     "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)"
+  },
+  "PRELOAD": {
+    "name": "PRELOAD",
+    "kind": "keyword",
+    "category": "non-reserved",
+    "scope": "keyword.other.clause.hanasql",
+    "platforms": [
+      "XSC",
+      "XSA",
+      "HDI",
+      "CLOUD"
+    ]
   },
   "PREPROCESS": {
     "name": "PREPROCESS",
@@ -18350,6 +18542,18 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "RESULT_LAG('<name>'[, <seconds>])"
     ]
   },
+  "RESULTSETS": {
+    "name": "RESULTSETS",
+    "kind": "keyword",
+    "category": "non-reserved",
+    "scope": "keyword.other.clause.hanasql",
+    "platforms": [
+      "XSC",
+      "XSA",
+      "HDI",
+      "CLOUD"
+    ]
+  },
   "RETAIN": {
     "name": "RETAIN",
     "kind": "keyword",
@@ -18884,6 +19088,18 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "CLOUD"
     ]
   },
+  "SETS": {
+    "name": "SETS",
+    "kind": "keyword",
+    "category": "non-reserved",
+    "scope": "keyword.other.clause.hanasql",
+    "platforms": [
+      "XSC",
+      "XSA",
+      "HDI",
+      "CLOUD"
+    ]
+  },
   "SHARED": {
     "name": "SHARED",
     "kind": "keyword",
@@ -19359,6 +19575,18 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
     "kind": "keyword",
     "category": "non-reserved",
     "scope": "keyword.other.statement.hanasql",
+    "platforms": [
+      "XSC",
+      "XSA",
+      "HDI",
+      "CLOUD"
+    ]
+  },
+  "STORAGE": {
+    "name": "STORAGE",
+    "kind": "keyword",
+    "category": "non-reserved",
+    "scope": "keyword.other.clause.hanasql",
     "platforms": [
       "XSC",
       "XSA",
@@ -20492,6 +20720,18 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
     "kind": "keyword",
     "category": "non-reserved",
     "scope": "keyword.other.statement.hanasql",
+    "platforms": [
+      "XSC",
+      "XSA",
+      "HDI",
+      "CLOUD"
+    ]
+  },
+  "XMLNAMESPACE": {
+    "name": "XMLNAMESPACE",
+    "kind": "keyword",
+    "category": "non-reserved",
+    "scope": "keyword.other.clause.hanasql",
     "platforms": [
       "XSC",
       "XSA",
@@ -32822,6 +33062,23 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "returnType": "VOID",
     "description": "Drops a text analysis or text mining resource."
+  },
+  {
+    "name": "TEXT_FILTER",
+    "library": "SYS",
+    "category": "misc",
+    "kind": "function",
+    "platforms": [
+      "XSC",
+      "XSA",
+      "HDI",
+      "CLOUD"
+    ],
+    "signatures": [
+      "TEXT_FILTER(<grouping_column>)"
+    ],
+    "returnType": "type of <grouping_column>",
+    "description": "Value of the grouping column in a row the TEXT_FILTER grouping option matched; NULL in a row that FILL UP added without a match."
   },
   {
     "name": "TM_CATEGORIZE_KNN",
