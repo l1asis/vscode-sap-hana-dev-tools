@@ -467,4 +467,6 @@ END;
 DO BEGIN
   DECLARE v_rows INTEGER;
   CREATE COLUMN TABLE tmp_rows (a INTEGER);
+  SELECT COUNT(*) INTO v_rows FROM tmp_rows;
+  DROP TABLE tmp_rows;
 END;

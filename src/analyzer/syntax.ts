@@ -45,6 +45,7 @@ import {
   COMPOUND_BOUNDARY_PREV_WORDS,
   CURSOR_ATTRIBUTES,
   DATETIME_FIELDS,
+  DDL_KEYWORDS,
   DDL_TYPO_CANDIDATES,
   END_COMPOUND_SUFFIXES,
   EXPR_CLAUSE_TERMINATORS,
@@ -2760,6 +2761,8 @@ function checkSqlExpressionsAndClauses(
           (up === 'UPDATE' && !['FOR', 'ON', 'AFTER', 'BEFORE'].includes(prevUp)) ||
           (up === 'DELETE' && !['ON', 'AFTER', 'BEFORE'].includes(prevUp)) ||
           opensCompoundAfterMissingSemicolon(codeTokens, i) ||
+          // `... WHERE a = 1` + newline + `DROP TABLE t`: no expression goes on with a DDL verb
+          (DDL_KEYWORDS.has(up) && exprStack.some((e) => e.depth === 0)) ||
           ((up === 'SELECT' || withStart(codeTokens, i) === 'query') && !stmtAllowsSubSelectAtDepth.get(0) && !afterSetQuantifier) ||
           withStart(codeTokens, i) === 'statement';
         const isBlockEndWithoutSemi = up === 'END' && topBlk.hasStmtToken;
