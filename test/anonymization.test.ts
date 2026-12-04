@@ -42,6 +42,9 @@ test('anonymization: valid views, ALTER VIEW and REFRESH VIEW stay free of synta
     // a plain OR REPLACE view, and other view options, are untouched
     'CREATE OR REPLACE VIEW v AS SELECT a FROM t;',
     'CREATE VIEW v AS SELECT a FROM t WITH READ ONLY;',
+    // other ALTER VIEW ... WITH clauses are long tail
+    'ALTER VIEW v WITH READ ONLY;',
+    'ALTER VIEW v WITH NO STRUCTURED FILTER CHECK;',
     'SELECT algorithm, anonymization FROM settings;',
   ];
   for (const src of valid) assert.deepEqual(blamed(src), [], src);
@@ -119,6 +122,13 @@ test('anonymization: typos, wrong algorithm names and misplaced clauses', () => 
       "Unexpected ''x'' after anonymization parameters; expected 'COLUMN'.",
     ],
     ['REFRESH VIEW v ANONYMISATION;', 'HANA-SYN-021:ANONYMISATION', "Unknown keyword 'ANONYMISATION' after 'v'. Did you mean 'ANONYMIZATION'?"],
+    // `ALTER VIEW <name> WITH (`: only ANONYMIZATION takes a parenthesis after WITH
+    [
+      "ALTER VIEW v WITH (ALGORITHM 'K-ANONYMITY');",
+      'HANA-SYN-025:WITH',
+      "Incomplete anonymization clause: missing 'ANONYMIZATION' after 'WITH'.",
+      "ALTER VIEW v WITH ANONYMIZATION (ALGORITHM 'K-ANONYMITY');",
+    ],
     ['REFRESH VIEW v;', 'HANA-SYN-025:v', "Incomplete REFRESH VIEW statement: missing 'ANONYMIZATION' after 'v'.", 'REFRESH VIEW v ANONYMIZATION;'],
     // committed slots: the word or name before the gap leaves one continuation (Insert '<keyword>')
     [
