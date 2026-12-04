@@ -76,6 +76,8 @@ import {
   TYPED_LITERAL_WORDS,
   UNAMBIGUOUS_STMT_START_WORDS,
   USERGROUP_CLAUSES,
+  VALID_DDL_MODIFIERS,
+  VALID_DDL_NOUNS,
 } from './keyword-sets';
 
 /** A token edge `[token index, 'start' | 'end', characters after that edge]`. */
@@ -219,13 +221,18 @@ export function createClauseHooks(
    * Committed keyword slot (`syntax-rules.md`, `HANA-SYN-042` *Committed and speculative keyword slots*): the word just
    * consumed, read in a keyword position, leaves only `words` as its continuation (`RESET` -> `BY`). Consumes one of
    * them. A typo of one is `HANA-SYN-021`; anything else is `HANA-SYN-025` on the committing word, with `Insert` for
-   * each choice (preferred when there is one). A slot after an expression, or after a name or value that other syntax
+   * each choice (preferred when there is one). When the committing word starts a top-level statement on a new line
+   * ({@link topLevelStatementAt}), the `;` before it is missing instead. A slot after an expression, or after a name or value that other syntax
    * may follow, uses {@link expect}: the parser may have stopped short of it. A name or value with a single
    * continuation commits like a word (`REFRESH VIEW <name>` -> `ANONYMIZATION`).
    */
   const commit = (words: readonly string[], production: string): void => {
     for (const w of words) if (eat(w)) return;
     const kw = i - 1;
+    // `CREATE USERGROUP g` + newline + `DROP USERGROUP g;`: the next statement, not a clause without its keyword
+    if (topLevelStatementAt(kw)) {
+      throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: kw, message: `Missing ';' at end of preceding statement before '${tx(kw)}'.`, insert: { afterTok: kw - 1, text: ';' } });
+    }
     const t = tok(i);
     if (t?.type === 'word' && !KEYWORDS.has(up(i))) {
       const fix = words.length === 1 ? suggestSlotKeyword(t.text, words) : suggestOptionKeyword(t.text, words);
@@ -270,6 +277,8 @@ export function createClauseHooks(
   /** First token of the current statement, and whether it is a statement of a `BEGIN ... END` block. */
   let stmtStart = 0;
   let blockScope = false;
+  /** The current statement is a statement of a top-level SQL section (no block statement list applies). */
+  let topScope = false;
   /**
    * The current statement is a query, DML or SQLScript statement, which no DDL verb continues: a DDL verb on a new line
    * starts the next statement. In a DDL statement it does not (`ALTER TABLE t` + newline + `DROP (a)`).
@@ -429,6 +438,27 @@ export function createClauseHooks(
       return true;
     }
     return false;
+  };
+
+  /**
+   * A top-level statement starts on a new line at `k`, where a clause of the current statement read its first word as
+   * a keyword (`CREATE USERGROUP g` + newline + `DROP USERGROUP g;`): the statement walker splits top-level statements
+   * only at `;`. The word is one of catalog role `unambiguous-statement-start`, or a DDL verb followed by an object noun
+   * (`DROP USERGROUP`, `CREATE COLUMN TABLE`, `ALTER VIEW`; modifiers such as `OR REPLACE` or `GLOBAL TEMPORARY` may come between).
+   * Inside a block, {@link statementStartsAt} applies instead.
+   */
+  const topLevelStatementAt = (k: number): boolean => {
+    const t = tok(k);
+    const p = T[k - 1];
+    if (!topScope || !t || !p || k <= stmtStart || t.nlBefore === 0 || t.type !== 'word') return false;
+    if (p.type === 'op' || STATEMENT_CONTINUES_AFTER.has(p.type === 'word' ? p.text.toUpperCase() : p.text)) return false;
+    if (depthAt(k) > 0) return false;
+    const w = up(k);
+    if (UNAMBIGUOUS_STMT_START_WORDS.has(w)) return true;
+    if (!DDL_KEYWORDS.has(w)) return false;
+    let j = k + 1;
+    while (VALID_DDL_MODIFIERS.has(up(j))) j++;
+    return VALID_DDL_NOUNS.has(up(j));
   };
 
   /**
@@ -3145,6 +3175,7 @@ export function createClauseHooks(
     skipped = [];
     stmtStart = start;
     blockScope = scope === 'block';
+    topScope = scope === 'top';
     cmpSeen = false;
     let kind: StatementOutcome['kind'] = 'ok';
     let stopTok = end - 1;
