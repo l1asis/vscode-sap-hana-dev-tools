@@ -164,6 +164,24 @@ test('anonymization: typos, wrong algorithm names and misplaced clauses', () => 
   assert.deepEqual(blamed('REFRESH VIEW s.v x;'), ['HANA-SYN-025:v']);
 });
 
+test('a misspelled clause word before its parenthesis is a typo, not a call with a missing comma', () => {
+  const cases: Array<[string, string, string]> = [
+    ["CREATE VIEW v AS SELECT a FROM t WITH ANONYMISATION (ALGORITHM 'K-ANONYMITY');", 'ANONYMISATION', 'ANONYMIZATION'],
+    ["ALTER VIEW v WITH ANONYMISATION (ALGORITHM 'K-ANONYMITY' COLUMN a PARAMETERS '{}');", 'ANONYMISATION', 'ANONYMIZATION'],
+    ['CREATE VIEW v AS SELECT a FROM t WITH ASSOCIATONS (JOIN u AS x ON x.id = a);', 'ASSOCIATONS', 'ASSOCIATIONS'],
+    ["CREATE USERGROUP g CONNECT RESTRICTON (r1 IP ('1.2.3.4') APPLICATION ('a'));", 'RESTRICTON', 'RESTRICTION'],
+  ];
+  for (const [src, typo, word] of cases) {
+    const d = syntaxDiags(src);
+    assert.deepEqual(d.map((x) => `${x.ruleId}:${src.slice(x.start, x.end)}`), [`HANA-SYN-021:${typo}`], src);
+    assert.match(d[0].message, new RegExp(`Did you mean '${word}'\\?$`));
+    assert.deepEqual(blamed(applyTextEdits(src, d[0].fixes[0].edits)), [], `after the QuickFix: ${src}`);
+  }
+  // a common table expression or a call with a similar name keeps its comma check
+  assert.deepEqual(blamed('WITH anonymisation (a b) AS (SELECT 1, 2 FROM DUMMY) SELECT a FROM anonymisation;'), ['HANA-SYN-023:b']);
+  assert.deepEqual(blamed('SELECT restrictions(a b) FROM t;'), ['HANA-SYN-023:b']);
+});
+
 test('anonymization: the comma heuristic leaves the clause to the parser', () => {
   // Regression: `ANONYMIZATION ( ALGORITHM '...'` was once read as a call with a missing comma (HANA-SYN-023)
   assert.ok(!blamed(KANON).some((b) => b.startsWith('HANA-SYN-023')));
