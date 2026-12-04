@@ -41,6 +41,10 @@ function allowAfterKvEscape(node) {
   return node;
 }
 
+/** An unquoted or quoted name inside a clause phrase, and the same optionally qualified by a schema. */
+const NAME = String.raw`(?:"[^"]*"|[A-Za-z_#$][\w#$]*)`;
+const QNAME = String.raw`${NAME}(?:\s*\.\s*${NAME})?`;
+
 /**
  * Clause phrases: non-reserved words that are keywords only next to a fixed neighbour (spec: sql-sqlscript.md §3.4).
  * A bare `range`, `data`, `first` or `matched` stays an identifier. Each entry is one `(?i)` regex; the whole match
@@ -81,6 +85,8 @@ const CLAUSE_PHRASES = [
   String.raw`\bCONFIGURATION\b(?=\s*')`,
   // fuzzy search option of SCORE() / CONTAINS(): EXACT SEARCH MODE 'text' PHRASE CHECK FACTOR 0.9
   String.raw`\bPHRASE\s+CHECK\s+FACTOR\b`,
+  // ... FUZZY MINIMAL SCORE 0.8 MINIMAL TOKEN SCORE 0.8
+  String.raw`\bMINIMAL\s+(?:TOKEN\s+)?SCORE\b`,
   // text mining options of a fulltext index [XSC] [XSA] (§4.15): TEXT MINING ON, TEXT MINING CONFIGURATION [OVERLAY] '...'
   String.raw`\bTEXT\s+MINING(?:\s+CONFIGURATION(?:\s+OVERLAY)?)?\b(?=\s+(?:ON|OFF)\b|\s*')`,
   // CONTAINS() search types and SCORE() / GROUP_SCORE() scoring types (§4.15): FUZZY(0.8, 'textSearch=compare'),
@@ -101,7 +107,8 @@ const CLAUSE_PHRASES = [
   // PRIMARY KEY CPBTREE (a, b)
   { match: String.raw`\b(UNIQUE|KEY)\s+((?:CP)?BTREE)\b`, captures: { 1: 'role:ddl', 2: 'clause' } },
   String.raw`\b(?:CP)?BTREE\b(?=\s+INDEX\b|\s*\()`,
-  String.raw`\bINVERTED\s+(?:HASH|VALUE|INDIVIDUAL)\b`,
+  // ALTER INDEX i UNIQUE INVERTED VALUE ONLINE
+  String.raw`\bINVERTED\s+(?:HASH|VALUE|INDIVIDUAL)(?:\s+ONLINE)?\b`,
   // referential constraints (§4.12): REFERENCES p (a) NOT ENFORCED NOT VALIDATED INITIALLY DEFERRED, ALTER CONSTRAINT fk ENFORCED;
   // a bare `validated` or `deferred` column stays an identifier
   String.raw`\bNOT\s+(?:ENFORCED|VALIDATED)\b`,
@@ -121,7 +128,8 @@ const CLAUSE_PHRASES = [
   // hints: WITH HINT (...), ALTER SYSTEM ADD STATEMENT HINT (...) FOR STATEMENT HASH '...'
   String.raw`\b(?:WITH|STATEMENT)\s+HINT\b`,
   String.raw`\bHINT\b(?=\s*\()`,
-  String.raw`\bSTATEMENT\b(?=\s+(?:HINT|HASH)\b)`,
+  String.raw`\bSTATEMENT\s+HASH\b`,
+  String.raw`\bSTATEMENT\b(?=\s+HINT\b)`,
   // MERGE INTO ... WHEN [NOT] MATCHED
   String.raw`\bWHEN\s+(?:NOT\s+)?MATCHED\b`,
   // triggers: AFTER UPDATE OF c ON t, INSTEAD OF DELETE, FOR EACH ROW, REFERENCING NEW ROW AS n
@@ -139,7 +147,8 @@ const CLAUSE_PHRASES = [
   String.raw`\b(?:HEADER|DDL)\s+ONLY\b`,
   // CREATE TABLE ... AS (...) WITH [NO] DATA, IMPORT DATA; never the CTE `WITH data AS (...)` / `WITH data (a) AS`
   String.raw`\bWITH\s+(?:NO\s+)?DATA\b(?!\s*\(|\s+AS\b)`,
-  String.raw`\b(?:IMPORT|EXPORT)\s+DATA\b`,
+  // IMPORT DATA INTO STATISTICS s FROM '...' (INTO keeps its own scope)
+  { match: String.raw`\b((?:IMPORT|EXPORT)\s+DATA)\b(?:\s+(INTO)\s+(STATISTICS)\b)?`, captures: { 1: 'clause', 2: 'role:dml', 3: 'clause' } },
   String.raw`\b(?:VALID\s+)?FOR\s+DATA\s+DEPENDENCY\b`,
   // temporary tables: ON COMMIT DELETE ROWS / PRESERVE ROWS
   String.raw`\b(?:DELETE|PRESERVE)\s+ROWS\b`,
@@ -153,7 +162,9 @@ const CLAUSE_PHRASES = [
   // remote sources, virtual tables and subscriptions (§4.16): CREATE REMOTE SOURCE s ADAPTER "hanaodbc" AT LOCATION AGENT a
   // CONFIGURATION '...' WITH CREDENTIAL TYPE 'PASSWORD' USING '...'; CREATE VIRTUAL TABLE v PROPERTY 'k' = 'v' AT s.'path'
   // AS DELTA; ... WITH REMOTE; CREATE REMOTE SUBSCRIPTION r ON v WITH SCHEMA CHANGES TARGET TABLE t
-  String.raw`\bADAPTER\b(?=\s+(?:"|[A-Za-z_]))`,
+  String.raw`\bADAPTER\b(?=\s+(?:"|'|[A-Za-z_]))`,
+  // ... CREATE REMOTE SOURCE s ADAPTER at the end of its line, the adapter name on the next
+  String.raw`(?<=[\w"]\s)ADAPTER\b(?=\s*$)`,
   String.raw`\b(?:WITH\s+)?CREDENTIAL\s+TYPE\b`,
   String.raw`\bLOCATION\s+(?:DPSERVER|AGENT(?:\s+GROUP)?)\b`,
   String.raw`\bREMOTE\s+(?:SOURCE|SUBSCRIPTION|PROPERTY)\b`,
@@ -170,6 +181,165 @@ const CLAUSE_PHRASES = [
   String.raw`\bUSING\s+GROUP\b`,
   String.raw`\b(?:SET|UNSET)\s+ROLEGROUP\b`,
   String.raw`\bWORKLOAD\s+(?:CLASS|MAPPING)\b`,
+  // Administration, security and import / export statements (§4.17). Each word is a keyword only next to the
+  // neighbour written here, so `SELECT file, path, location, result FROM t` keeps its columns.
+  // import and export `[XSA]` `[HDI]` `[CLOUD]`: IMPORT FROM CSV FILE '...' INTO t WITH CREDENTIAL 'c' THREADS 4 ERROR LOG
+  // 'e', FILE COLUMN LIST (1, 3), SUCCESS FILE '_SUCCESS', CREDENTIAL TYPE 'X509' PSE p, TOKEN EXCHANGER x TARGET 'urn:...';
+  // trace files of ALTER SYSTEM (INTO FILE 'x.trc', INTO CPU FILE 'cpu.dot'). A name is never followed by a string.
+  String.raw`\b(?:CSV|PARQUET|JSON|CONTROL)\s+FILE\b`,
+  String.raw`\bFILE\b(?=\s*'|\s+COLUMN\s+LIST\b)`,
+  String.raw`\bTHREADS\b(?=\s+\d)`,
+  // not the CTE `WITH credential AS (...)`
+  { match: String.raw`\b(WITH)\s+(CREDENTIAL)\b(?!\s*\(|\s+AS\b)`, captures: { 1: 'role:dml', 2: 'clause' } },
+  String.raw`\bCREDENTIAL\b(?=\s*')`,
+  { match: String.raw`(?<=')\s*(PSE)\b`, captures: { 1: 'clause' } },
+  String.raw`\bMANAGED\s+PSE\b`,
+  String.raw`\bERROR\s+LOG\b`,
+  // TOKEN EXCHANGER t (import / export, ALTER PSE), PURPOSE TOKEN EXCHANGE
+  String.raw`\bTOKEN\s+EXCHANGER?\b`,
+  String.raw`\bTARGET\b(?=\s*')`,
+  // backup and recovery `[XSC]` `[XSA]` `[HDI]`: RECOVER DATABASE ... UNTIL TIMESTAMP '...' CLEAR LOG USING LOG PATH ('...')
+  // USING DATA PATH ('...') USING SOURCE 'db', BACKUP CHECK ACCESS USING FILE ('...')
+  { match: String.raw`\b(ACCESS)\s+(USING)\s+(FILE)\b`, captures: { 1: 'clause', 2: 'role:dml', 3: 'clause' } },
+  String.raw`\b(?:DATA|LOG)\s+PATH\b`,
+  String.raw`\bCLEAR\s+LOG\b`,
+  String.raw`\bSOURCE\b(?=\s*')`,
+  String.raw`\bUNTIL\b(?=\s*'|\s+(?:TIMESTAMP|FOREVER)\b)`,
+  // JSON_TABLE / XMLTABLE columns: c INT PATH '$.a', NESTED PATH '...'; ALTER SYSTEM ALTER DATAVOLUME ADD PARTITION PATH '...'
+  String.raw`\bPATH\b(?=\s*')`,
+  // users and identities (§4.17): ALTER USER u DISABLE SAML, ENABLE PASSWORD LIFETIME, FORCE PASSWORD CHANGE, RESET CONNECT
+  // ATTEMPTS, WITH IDENTITY ANY FOR SAML PROVIDER p, ... ISSUER '...' FOR X509 VALID UNTIL '...'; LDAP providers: ENABLE
+  // PROVIDER, ENABLE USER CREATION FOR LDAP USER TYPE RESTRICTED USERGROUP g; CREATE ROLE r LDAP GROUP '...'
+  String.raw`\b(?:ENABLE|DISABLE)\s+(?:PASSWORD(?:\s+LIFETIME)?|SAML|X509|JWT|LDAP|KERBEROS|PROVIDER|DELTA|(?:A?SYNCHRONOUS\s+)?REPLICA|USER\s+CREATION|ROLE\s+ADMIN)\b`,
+  // CREATE SCHEDULER JOB j CRON '...' ENABLE PROCEDURE p; ALTER AUDIT POLICY p ENABLE; ALTER WORKLOAD CLASS c DISABLE;
+  String.raw`\b(?:ENABLE|DISABLE)\b(?=\s+PROCEDURE\b|\s*;)`,
+  // not the loop `FOR ldap IN ...` / `FOR x509 AS c DO`
+  { match: String.raw`\b(FOR)\s+(SAML|JWT|X509|LDAP)(?:\s+(PROVIDER))?\b(?!\s+(?:IN|AS)\b)`, captures: { 1: 'role:control-flow', 2: 'clause', 3: 'clause' } },
+  String.raw`(?<=LDAP\s|STANDARD\s|RESTRICTED\s|PRINCIPALS\s|,|,\s)USERGROUP\b(?=\s+(?:"|[A-Za-z_]))`,
+  String.raw`\bLDAP\s+GROUP\b(?=\s*')`,
+  String.raw`\bVALID\b(?=\s+(?:UNTIL|FROM\s+(?:'|NOW\b)))`,
+  String.raw`\bFORCE\s+(?:PASSWORD\s+CHANGE|REBUILD)\b`,
+  // DROP TABLE GROUP g FORCE;
+  String.raw`\bFORCE\b(?=\s*;)`,
+  // ALTER USER u RESET CONNECT ATTEMPTS, ALTER AUDIT POLICY p RESET TRAIL TYPE | RESET RETENTION, ALTER REMOTE SUBSCRIPTION s RESET;
+  String.raw`\bRESET\b(?=\s+(?:CONNECT\s+ATTEMPTS|TRAIL\s+TYPE|RETENTION)\b|\s*;)`,
+  // CREATE JWT PROVIDER ... CLAIM 'c' AS APPLICATION USER; ALTER SYSTEM START PERFTRACE ... APPLICATIONUSER u APPLICATION a
+  String.raw`\bAPPLICATION\s+USER\b`,
+  { match: String.raw`\b(APPLICATIONUSER)\s+${NAME}\s+(APPLICATION)\b`, captures: { 1: 'clause', 2: 'clause' } },
+  // PSEs, client-side encryption keys, structured column masks: ALTER PSE p ADD PROVIDER x | DROP CERTIFICATE c,
+  // ... ENCRYPTED WITH KEYPAIR k, CREATE STRUCTURED COLUMN MASK m FOR SELECT ON v COLUMN PROVIDER p
+  { match: String.raw`\b(ADD|DROP)\s+(PROVIDER|CERTIFICATE)\b`, captures: { 1: 'role:ddl', 2: 'clause' } },
+  { match: String.raw`\b(ENCRYPTED)\s+(WITH)\s+(KEYPAIR)\b`, captures: { 1: 'clause', 2: 'role:dml', 3: 'clause' } },
+  { match: String.raw`\b(COLUMN)\s+(PROVIDER)\b`, captures: { 1: 'role:ddl', 2: 'clause' } },
+  // view, function and procedure result caches (§4.17): ALTER VIEW v ADD STATIC CACHE RETENTION 10 AT LOCATION 'h:1',
+  // ALTER FUNCTION f DROP CACHE, WITH CACHE RETENTION 10, ALTER SYSTEM REMOVE DYNAMIC RESULT CACHE ENTRY '...',
+  // ALTER SYSTEM REMOVE CACHE 'c' ENTRY ('...'), sequences: CACHE 100
+  String.raw`\b(?:STATIC|DYNAMIC)\s+(?:RESULT\s+)?CACHE(?:\s+ENTRY)?\b`,
+  String.raw`\bRESULT\s+CACHE(?:\s+ENTRY)?\b`,
+  { match: String.raw`\b(ADD|ALTER|DROP)\s+(CACHE)\b`, captures: { 1: 'role:ddl', 2: 'clause' } },
+  String.raw`\bCACHE\b(?=\s+(?:RETENTION|NAME|ENTRY)\b|\s+\d)`,
+  String.raw`\bRETENTION\b(?=\s+\d)`,
+  // ALTER AUDIT POLICY p SET RETENTION 30 | RESET RETENTION; not `UPDATE t SET retention = 1`
+  String.raw`(?<=SET\s)RETENTION\b(?!\s*=)`,
+  { match: String.raw`(?<=')\s*(ENTRY)\b(?=\s*\()`, captures: { 1: 'clause' } },
+  // CREATE PROCEDURE p (...) WITH RESULT VIEW rv AS ...; GROUP BY GROUPING SETS STRUCTURED RESULT
+  { match: String.raw`\b(WITH)\s+(RESULT\s+VIEW)\b`, captures: { 1: 'role:dml', 2: 'clause' } },
+  String.raw`\bSTRUCTURED\s+RESULT\b`,
+  // replicas (§4.17): ALTER TABLE t ADD [ASYNCHRONOUS] REPLICA AT '...', DROP REPLICA AT ALL LOCATIONS, MOVE REPLICA FROM ...,
+  // CREATE TABLE r LIKE s [A]SYNCHRONOUS REPLICA (a, b) | REPLICA PARTITION BY ..., WITH REPLICA GROUP NAME g,
+  // ALTER DATABASE d FINALIZE REPLICA | CANCEL REPLICA
+  { match: String.raw`\b(ADD|DROP|ALTER)\s+(REPLICA)\b`, captures: { 1: 'role:ddl', 2: 'clause' } },
+  String.raw`\b(?:MOVE|FINALIZE|CANCEL|A?SYNCHRONOUS)\s+REPLICA\b`,
+  String.raw`\bREPLICA\b(?=\s+(?:AT|PARTITION|GROUP|NAME)\b)`,
+  { match: String.raw`\b(LIKE)\s+${QNAME}\s+(REPLICA)\b`, captures: { 1: 'role:word-operator', 2: 'clause' } },
+  // extended storage `[XSC]` `[XSA]`: ... USING EXTENDED STORAGE ENABLE DELTA, MERGE HISTORY DELTA OF t, ALTER EXTENDED
+  // STORAGE ALTER DBSPACE d ADD FILE f1 'f1.db' SIZE 10 MB, FILE f2 '...', DROP FILE f1, FILE f2, EMPTY FILE f3
+  { match: String.raw`\b(?:(ADD|DROP|ALTER)|(EMPTY))\s+(FILE)\b(?=\s+${NAME})`, captures: { 1: 'role:ddl', 2: 'clause', 3: 'clause' } },
+  String.raw`(?<=,|,\s)FILE\b(?=\s+${NAME}\s*(?:'|,|;))`,
+  // ... the next file of the list on a line of its own: `  FILE f3 'f3.db' SIZE 100 MB;`
+  String.raw`^\s*FILE\b(?=\s+${NAME}\s*')`,
+  // tenant databases and system replication `[XSC]` `[XSA]`: CREATE DATABASE d AT LOCATION 'h' SYSTEM USER PASSWORD p,
+  // ALTER DATABASE d REMOVE 'esserver', ... DROP SOURCE DATABASE, ... DROP FALLBACK SNAPSHOT, ... LOG ENCRYPTION ON,
+  // ENCRYPTION CONFIGURATION CONTROLLED BY LOCAL | SYSTEM DATABASE, GRANT LINKED DATABASE ON REMOTE SOURCE s TO u,
+  // CREATE USER u WITH REMOTE IDENTITY r AT DATABASE d, ALTER SYSTEM REGISTER SYSTEM REPLICATION SITE 's' REMOTE HOST 'h'
+  { match: String.raw`\b(?:(LOCAL)|(SOURCE|SYSTEM|LINKED))\s+(DATABASE)\b`, captures: { 1: 'role:ddl', 2: 'clause', 3: 'clause' } },
+  { match: String.raw`\b(AT)\s+(DATABASE)\b`, captures: { 1: 'role:preposition', 2: 'clause' } },
+  // CREATE VIRTUAL PROCEDURE ... CALL DATABASE PROCEDURE p
+  String.raw`\bDATABASE\b(?=\s+PROCEDURE\b)`,
+  { match: String.raw`\b(SYSTEM)\s+(USER)\b(?=\s+PASSWORD\b)`, captures: { 1: 'clause', 2: 'role:ddl' } },
+  String.raw`\bREMOVE\b(?=\s*')`,
+  String.raw`\bFALLBACK\s+SNAPSHOT\b`,
+  String.raw`\bLOG\b(?=\s+ENCRYPTION\b)`,
+  String.raw`(?<=ENCRYPTION\s|MANAGEMENT\s)CONFIGURATION\b`,
+  String.raw`\bSYSTEM\s+REPLICATION\b`,
+  String.raw`\bREMOTE\s+HOST\b`,
+  // ALTER SYSTEM statements past the words of their head (§4.17): ... LOG ENCRYPTION CREATE NEW ROOT KEY, SET ENCRYPTION
+  // ROOT KEYS BACKUP PASSWORD, CANCEL SESSION '...', FOR STATEMENT HASH '...', UPDATE ABSTRACT SQL PLAN, ADD ABSTRACT SQL
+  // PLAN FILTER 'f', START SQLSCRIPT PLAN PROFILER, START KERNEL PROFILER ... TRACEPROFILE 'p', CREATE RUNTIMEDUMP ...
+  // SECTIONS ('...'), RECLAIM VERSION SPACE, INITIALIZE SERVICE 's', CLEAR AUDIT LOG FOR AUDIT POLICY p
+  String.raw`\bROOT\s+KEYS?\b`,
+  String.raw`\bSESSION\b(?=\s*')`,
+  String.raw`\bABSTRACT\s+SQL\s+PLAN(?:\s+FILTER)?\b`,
+  // ... where the ALTER SYSTEM head already took ABSTRACT SQL PLAN
+  String.raw`(?<=PLAN\s)FILTER\b`,
+  String.raw`\bPLAN\s+PROFILER\b`,
+  String.raw`\bTRACEPROFILE\b(?=\s*')`,
+  String.raw`\bSECTIONS\b(?=\s*\()`,
+  String.raw`\bVERSION\s+SPACE\b`,
+  String.raw`\bSERVICE\b(?=\s*')`,
+  String.raw`\bAUDIT\s+(?:POLICY|LOG)\b`,
+  // ALTER TABLE t CLEAR COLUMN JOIN DATA STATISTICS, ALTER TABLE t LOB REORGANIZE
+  String.raw`\bCLEAR\b(?=\s+COLUMN\s+JOIN\b)`,
+  String.raw`\bDATA\s+STATISTICS\b`,
+  String.raw`\bLOB\s+REORGANIZE\b`,
+  // series tables `[XSA]` `[HDI]` `[CLOUD]`: CREATE TABLE t (...) SERIES (SERIES KEY (id) PERIOD FOR SERIES (ts) EQUIDISTANT
+  // INCREMENT BY ...), AUTO_CORR(v, 8 SERIES (...)), OVER (SERIES (...)); a table named `series` takes a column list
+  String.raw`\bSERIES\b(?=\s*\(\s*(?:SERIES\s+KEY|NOT\s+EQUIDISTANT|EQUIDISTANT|PERIOD\s+FOR|MINVALUE|MAXVALUE|MISSING\s+ELEMENTS|INCREMENT\s+BY)\b)`,
+  // ... or the clause opens a line of its own: `SERIES (` with SERIES KEY on the next line, also `OVER (SERIES (`
+  String.raw`^\s*SERIES\b(?=\s*\(\s*$)`,
+  String.raw`(?<=\()\s*SERIES\b(?=\s*\(\s*$)`,
+  // system- and application-time tables: PERIOD FOR SYSTEM_TIME (a, b) | APPLICATION_TIME (a, b), WITH SYSTEM VERSIONING
+  // HISTORY TABLE h, ... WITHOUT HISTORY, SET HISTORY SESSION TO NOW, DELETE HISTORY FROM t
+  { match: String.raw`\b(PERIOD)\s+(FOR)\s+(SYSTEM_TIME|APPLICATION_TIME)\b`, captures: { 1: 'clause', 2: 'role:control-flow', 3: 'clause' } },
+  { match: String.raw`\b(SYSTEM\s+VERSIONING)\b(?:\s+(HISTORY)\s+(TABLE)\b)?`, captures: { 1: 'clause', 2: 'clause', 3: 'role:ddl' } },
+  String.raw`\bWITHOUT\s+HISTORY\b`,
+  String.raw`\bHISTORY\s+(?:SESSION|DELTA)\b`,
+  { match: String.raw`\b(DELETE)\s+(HISTORY)\b`, captures: { 1: 'role:dml', 2: 'clause' } },
+  { match: String.raw`\b(TABLESAMPLE)\s+(SYSTEM|BERNOULLI)\b`, captures: { 1: 'role:dml', 2: 'clause' } },
+  // data masking: WITH MASK (c USING '****'), ADD | ALTER [DEFAULT | SESSION USER] MASK (c USING ...), DROP MASK (c);
+  // not the CTE `WITH mask (a) AS (...)`
+  String.raw`\bMASK\b(?=\s*\(\s*${NAME}\s+USING\b)`,
+  { match: String.raw`\b(DROP)\s+(MASK)\b`, captures: { 1: 'role:ddl', 2: 'clause' } },
+  { match: String.raw`\b(SESSION)\s+(USER)\s+(MASK)\b`, captures: { 1: 'clause', 2: 'role:ddl', 3: 'clause' } },
+  { match: String.raw`\b(DEFAULT)\s+(MASK|FILTER)\b`, captures: { 1: 'role:ddl', 2: 'clause' } },
+  // ... WITH STRUCTURED PRIVILEGE CHECK | STRUCTURED FILTER CHECK | STRUCTURED COLUMN MASK CHECK
+  { match: String.raw`\b(STRUCTURED\s+(?:COLUMN\s+MASK|FILTER|PRIVILEGE))\s+(CHECK)\b`, captures: { 1: 'clause', 2: 'role:ddl' } },
+  // ALTER TABLE t DROP (a) ONLINE, DROP TRIGGER tr ONLINE;, ... MOVE PARTITION 1 TO 'h' ONLINE
+  { match: String.raw`(?<=[)'])\s*(ONLINE)\b`, captures: { 1: 'clause' } },
+  String.raw`\bONLINE\b(?=\s*;)`,
+  // ALTER TABLE t SET | UNSET DYNAMIC RANGE CHECK INTERVAL 600
+  { match: String.raw`\b(DYNAMIC\s+RANGE)\s+(CHECK)\b`, captures: { 1: 'clause', 2: 'role:ddl' } },
+  // WITH SCHEMA FLEXIBILITY (DEFAULT DATA TYPE * AUTO DATA TYPE PROMOTION)
+  String.raw`(?<=DEFAULT\s|AUTO\s)DATA\b(?=\s+TYPE\b)`,
+  // ALTER PROCEDURE p RECOMPILE [WITH PLAN]; SET TRANSACTION DDL OFF
+  String.raw`\bRECOMPILE\b(?=\s*;|\s+WITH\s+PLAN\b)`,
+  String.raw`\bDDL\b(?=\s+(?:ON|OFF)\b)`,
+  // CREATE VIRTUAL FUNCTION f () RETURNS TABLE (...) PACKAGE "s"."p" CONFIGURATION '...'
+  { match: String.raw`(?<=\))\s*(PACKAGE)\s+${QNAME}\s+(CONFIGURATION)\b`, captures: { 1: 'clause', 2: 'clause' } },
+  { match: String.raw`(?<=\))\s*(PACKAGE)\b`, captures: { 1: 'clause' } },
+  // JSON_TABLE (... COLUMNS (rn FOR ORDINALITY, ...)), UNNEST(:a) WITH ORDINALITY AS (...)
+  { match: String.raw`\b(FOR)\s+(ORDINALITY)\b`, captures: { 1: 'role:control-flow', 2: 'clause' } },
+  { match: String.raw`\b(WITH)\s+(ORDINALITY)\b`, captures: { 1: 'role:dml', 2: 'clause' } },
+  // JSON_QUERY(j, '$.a' WITH [CONDITIONAL | UNCONDITIONAL] [ARRAY] WRAPPER | WITHOUT [ARRAY] WRAPPER)
+  { match: String.raw`\b(WITH)\s+((?:(?:UN)?CONDITIONAL\s+)?(?:ARRAY\s+)?WRAPPER)\b`, captures: { 1: 'role:dml', 2: 'clause' } },
+  String.raw`\bWITHOUT\s+(?:ARRAY\s+)?WRAPPER\b`,
+  // grants: GRANT INIFILE ADMIN TO u, GRANT OPERATOR ON ROLEGROUP g TO u; audit actions GRANT PRIVILEGE, REVOKE PRIVILEGE
+  String.raw`\bINIFILE\s+ADMIN\b`,
+  { match: String.raw`\b(ON)\s+(ROLEGROUP)\b`, captures: { 1: 'role:dml', 2: 'clause' } },
+  { match: String.raw`\b(GRANT|REVOKE)\s+(PRIVILEGE)\b`, captures: { 1: 'role:ddl', 2: 'clause' } },
+  // AT LOCATION ('h:1', 'h:2'), SET AT LOCATION 'c' ..., ALTER SYSTEM ... SET LOCATION 'a' TO 'b'; the placement parameter
+  // `SET (LOCATION => 'worker')` is a parameter name like SCHEMA_NAME, and `location (a, b)` a table
+  String.raw`\bLOCATION\b(?=\s*(?:'|\(\s*'))`,
   // LIKE ... ESCAPE '\'
   String.raw`\bESCAPE\b(?=\s*')`,
   // IMPORT FROM CSV FILE ... SKIP FIRST 1 ROW, COLUMN LIST IN FIRST ROW
@@ -179,7 +349,8 @@ const CLAUSE_PHRASES = [
   String.raw`\bINCREMENT\s+BY\b`,
   String.raw`\bRESET\s+BY\b`,
   String.raw`\bNO\s+(?:CYCLE|MINVALUE|MAXVALUE)\b`,
-  String.raw`\b(?:MINVALUE|MAXVALUE)\b(?=\s*-?\d)`,
+  // ... and the bounds of a series table: MINVALUE '2010-01-01' MAXVALUE '2015-01-01'
+  String.raw`\b(?:MINVALUE|MAXVALUE)\b(?=\s*(?:-?\d|'))`,
   // NO <option>: NO PRIMARY KEY, NO FORCE_FIRST_PASSWORD_CHANGE, NO DDL ONLY, but not a column `no` before FROM / AS / AND
   'NO_OPTION',
   // ALTER SYSTEM ALTER CONFIGURATION ... WITH RECONFIGURE, SERIES_GENERATE(SERIES TABLE t)
@@ -244,6 +415,7 @@ function buildHanasqlGrammar(model = lib.loadCatalog()) {
     }
     return { match: `(?i)${p.match}`, captures };
   });
+  const textMiningScope = model.categories.get('text-mining').scope;
   // Graph workspace edge / vertex table specs (§4.4): `SOURCE | TARGET | KEY [COLUMN] <name> {, <name>}`. The rule
   // takes the unquoted name right after the clause word, so `SOURCE COLUMN source TARGET COLUMN target` keeps both
   // columns as identifiers. Quoted names are left to #quoted-identifiers.
@@ -298,6 +470,12 @@ function buildHanasqlGrammar(model = lib.loadCatalog()) {
       },
       {
         "include": "#hierarchy-call"
+      },
+      {
+        "include": "#text-mining-call"
+      },
+      {
+        "include": "#variable-cache"
       },
       {
         "include": "#numbers"
@@ -439,6 +617,43 @@ function buildHanasqlGrammar(model = lib.loadCatalog()) {
           { include: '#statements' },
           { include: '#clause-phrases' },
           { include: '#hierarchy-keywords' },
+          { include: '$self' },
+        ],
+      },
+      // TM_GET_RELATED_TERMS ( TERM 'x' SEARCH c FROM t ... ) and the other text mining functions (§4.15): the call usually
+      // puts each clause on its own line, so SEARCH and TERM are keywords anywhere inside the call rather than only with
+      // their operand on the same line. Nested parentheses (a DOCUMENT subquery) are balanced by #parens and keep the
+      // plain rules, so `SELECT search FROM t` there keeps its column.
+      'text-mining-call': {
+        begin: `(?i)\\b(${alternation(lib.functionsInCategories(model, ['text-mining']))})\\s*(\\()`,
+        beginCaptures: { 1: { name: textMiningScope } },
+        end: '\\)',
+        patterns: [
+          { include: '#comments' },
+          { include: '#strings' },
+          { include: '#quoted-identifiers' },
+          { include: '#parens' },
+          { include: '#statements' },
+          { include: '#clause-phrases' },
+          // SEARCH [NEAREST NEIGHBORS] before its column or at the end of the line; not a column in a WHERE condition
+          {
+            name: clauseScope,
+            match: String.raw`(?i)\bSEARCH(?:\s+NEAREST\s+NEIGHBORS)?\b(?=\s*$|\s+(?:"|[A-Za-z_]|\d))(?!\s+(?:AND|OR|IS|IN|LIKE|BETWEEN|NOT)\b)`,
+          },
+          { name: clauseScope, match: String.raw`(?i)\b(?:TERM|DOCUMENT)\b(?=\s*$)` },
+          { include: '$self' },
+        ],
+      },
+      // ALTER PROCEDURE p ADD VARIABLE CACHE ON a ENABLE, b DISABLE; CREATE FUNCTION ... VARIABLE CACHE ON x ENABLE AS ...:
+      // the mode after each variable is a keyword up to `;`, `AS` or the end of the line (§4.17)
+      'variable-cache': {
+        begin: String.raw`(?i)\bVARIABLE\s+CACHE\b`,
+        beginCaptures: { 0: { name: clauseScope } },
+        end: String.raw`(?i)(?=;|\bAS\b)|$`,
+        patterns: [
+          { include: '#comments' },
+          { include: '#quoted-identifiers' },
+          { name: clauseScope, match: String.raw`(?i)\b(?:ENABLE|DISABLE)\b` },
           { include: '$self' },
         ],
       },
