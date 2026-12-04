@@ -464,6 +464,16 @@
       "description": "Object noun that also follows a DDL verb in a clause of an ALTER statement (`ALTER TABLE t DROP CONSTRAINT c`, `ALTER PSE p DROP CERTIFICATE c`).",
       "context": "Line start inside a top-level ALTER statement: the DDL verb before it starts no statement (HANA-SYN-025 item 6b)."
     },
+    "alter-system-clause-word": {
+      "group": "context",
+      "const": "ALTER_SYSTEM_CLAUSE_WORDS",
+      "emit": [
+        "analyzer"
+      ],
+      "description": "Word after the object noun of an `ALTER SYSTEM` action that starts with a DDL verb (`ALTER SYSTEM ALTER TABLE PLACEMENT`, `ALTER SYSTEM ALTER AUDIT LOG`).",
+      "context": "Line start inside a top-level ALTER SYSTEM statement, after `<DDL verb> <noun>`: the DDL verb starts no statement (HANA-SYN-025 item 6b).",
+      "source": "SAP HANA SQL Reference Guide for SAP HANA Platform, \"ALTER SYSTEM ALTER TABLE PLACEMENT Statement (System Management)\", \"ALTER SYSTEM ALTER AUDIT LOG Statement (System Management)\""
+    },
     "ddl-typo-target": {
       "group": "context",
       "const": "DDL_TYPO_CANDIDATES",
@@ -1536,7 +1546,7 @@
     {"name": "LOCALTOUTC", "roles": ["json-clause-function"]},
     {"name": "LOCATION", "roles": ["alter-system-word"]},
     {"name": "LOCK", "roles": ["sql-statement-starter", "general-sql-root", "fmt-statement-verb"]},
-    {"name": "LOG", "roles": ["alter-system-word"]},
+    {"name": "LOG", "roles": ["alter-system-word", "alter-system-clause-word"]},
     {"name": "LOGGING", "roles": ["ddl-modifier"]},
     {"name": "LOGIN", "roles": ["statement-noun"]},
     {"name": "LONGDATE", "roles": ["type"], "platforms": ["XSC", "XSA", "HDI"]},
@@ -1752,7 +1762,7 @@
     {"name": "PERSISTENT", "roles": ["column-clause-modifier", "column-attribute-starter"]},
     {"name": "PHRASE", "roles": ["clause-word", "column-attribute-starter"], "source": "SAP HANA SQL Reference Guide for SAP HANA Platform, \"SAP HANA SQL Reference Guide for SAP HANA Platform\" … \"Expressions\" § TEXT, <fulltext_elem>"},
     {"name": "PIECEWISE", "roles": ["clause-word"]},
-    {"name": "PLACEMENT", "roles": ["alter-system-word"]},
+    {"name": "PLACEMENT", "roles": ["alter-system-word", "alter-system-clause-word"]},
     {"name": "PLAN", "roles": ["alter-system-word"]},
     {"name": "PLAN_VARIANT", "roles": ["hint"], "platforms": ["CLOUD"], "description": "Prefers filters on the given column as the variant filters of a plan variant.", "hintCategory": "Plan Variant", "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"HINT Details\" § Hints for Plan Variant"},
     {"name": "PLAN_VARIANT_FILTER_COUNT", "roles": ["hint"], "platforms": ["CLOUD"], "description": "Sets the maximum number of variant filters, 3 by default.", "hintCategory": "Plan Variant", "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"HINT Details\" § Hints for Plan Variant"},
