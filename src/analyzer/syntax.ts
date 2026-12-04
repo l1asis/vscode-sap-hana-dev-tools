@@ -681,7 +681,8 @@ function analyzeSqlSection(source: string, opts: SqlSectionScanOptions): Analyze
  * Groups the parser skipped, statements it bailed on, and statements that already carried another diagnostic keep them.
  * The first token of a statement keeps them too: a missing `;` reported there belongs to the statement before it
  * (`END IF` + newline + `CALL p;`), except after a `DECLARE ... HANDLER FOR <condition>` header, which takes no `;`. A heuristic diagnostic at a token the parser reported is the same mistake: the
- * parser diagnostic takes its place in the list.
+ * parser diagnostic takes its place in the list. A statement the parser reported keeps one diagnostic: the missing
+ * `;` on the token that ends it (`SIGNAL` + newline + `END;`, `DECLARE x` + newline + `END;`) is dropped.
  */
 function dropParserOwnedHeuristics(
   diagnostics: AnalyzerDiagnostic[],
@@ -694,9 +695,12 @@ function dropParserOwnedHeuristics(
   if (heuristic.size === 0) return;
   const owned: Array<readonly [number, number]> = [];
   const holes: Array<readonly [number, number]> = [];
+  /** Offsets of the tokens that end a statement the parser reported (`HANA-SYN-025` item 2b). */
+  const stoppedEnds = new Set<number>();
   const span = (from: number, to: number): readonly [number, number] => [baseOffset + codeTokens[from].start, baseOffset + codeTokens[to].end];
   for (const o of outcomes) {
     if (o.kind === 'bail' || o.prior || o.end <= o.start) continue;
+    if (o.kind === 'stop' && o.end < codeTokens.length) stoppedEnds.add(baseOffset + codeTokens[o.end].start);
     const last = Math.min(o.kind === 'stop' ? o.stopTok : o.end - 1, codeTokens.length - 1);
     if (last < o.start || (last === o.start && !o.handlerBody)) continue;
     owned.push(span(o.handlerBody ? o.start : o.start + 1, last));
@@ -711,6 +715,7 @@ function dropParserOwnedHeuristics(
       kept.push(d);
       continue;
     }
+    if (d.ruleId === 'HANA-SYN-025' && stoppedEnds.has(d.start) && d.message.startsWith("Missing ';'")) continue;
     const twin = parserAt.get(d.start);
     if (twin && !moved.has(twin)) {
       kept.push(twin);

@@ -50,6 +50,67 @@ test('HANA-SYN-042: statements inside SQLScript blocks and HDI DDL', () => {
   }
 });
 
+test('HANA-SYN-025 / 042: SIGNAL without a condition, error code or MESSAGE_TEXT', () => {
+  const block = (s: string): string => doBlock(`  DECLARE c CONDITION FOR SQL_ERROR_CODE 10001;\n  DECLARE EXIT HANDLER FOR c\n    ${s}`);
+  /** `RULE:blamed-text:message` of every diagnostic, and the text after the first fix of the first one. */
+  const check = (s: string): [string[], string] => {
+    const src = block(s);
+    const ds = syntaxDiags('hanasql', src);
+    const fix = ds[0]?.fixes[0] ? applyTextEdits(src, ds[0].fixes[0].edits).slice(src.indexOf(s)) : '';
+    return [ds.map((d) => `${d.ruleId}:${src.slice(d.start, d.end)}:${d.message}`), fix.slice(0, fix.indexOf(';') + 1)];
+  };
+  const noValue = "Incomplete SIGNAL statement: missing a condition name or 'SQL_ERROR_CODE <n>' after 'SIGNAL'.";
+  const noCode = (w: string): string => `Incomplete ${w} statement: missing error code after 'SQL_ERROR_CODE'.`;
+  const cases: Array<[string, string, string]> = [
+    ['SIGNAL;', `HANA-SYN-025:SIGNAL:${noValue}`, ''],
+    ["SIGNAL SET MESSAGE_TEXT = 'x';", `HANA-SYN-025:SIGNAL:${noValue}`, ''],
+    ['SIGNAL SQL_ERROR_CODE;', `HANA-SYN-025:SQL_ERROR_CODE:${noCode('SIGNAL')}`, ''],
+    ["SIGNAL SQL_ERROR_CODE SET MESSAGE_TEXT = 'x';", `HANA-SYN-025:SQL_ERROR_CODE:${noCode('SIGNAL')}`, ''],
+    ["RESIGNAL SQL_ERROR_CODE SET MESSAGE_TEXT = 'x';", `HANA-SYN-025:SQL_ERROR_CODE:${noCode('RESIGNAL')}`, ''],
+    ['SIGNAL SQL_ERROR_CODE :n;', "HANA-SYN-042::n:Unexpected ':n' after 'SQL_ERROR_CODE'; expected an integer error code.", ''],
+    ["SIGNAL SQL_ERROR_CODE 'E1';", "HANA-SYN-042:'E1':Unexpected ''E1'' after 'SQL_ERROR_CODE'; expected an integer error code.", ''],
+    [
+      "SIGNAL SQL_ERROR_CODE 10001 SET = 'x';",
+      "HANA-SYN-025:SET:Incomplete SIGNAL statement: missing 'MESSAGE_TEXT' after 'SET'.",
+      "SIGNAL SQL_ERROR_CODE 10001 SET MESSAGE_TEXT = 'x';",
+    ],
+    ['RESIGNAL SET;', "HANA-SYN-025:SET:Incomplete RESIGNAL statement: missing 'MESSAGE_TEXT' after 'SET'.", 'RESIGNAL SET MESSAGE_TEXT;'],
+    [
+      "SIGNAL c SET MESAGE_TEXT = 'x';",
+      "HANA-SYN-021:MESAGE_TEXT:Unknown keyword 'MESAGE_TEXT' after 'SET'. Did you mean 'MESSAGE_TEXT'?",
+      "SIGNAL c SET MESSAGE_TEXT = 'x';",
+    ],
+  ];
+  for (const [s, expected, fixed] of cases) assert.deepEqual(check(s), [[expected], fixed], s);
+
+  // An incomplete statement right before `END` is reported once: its missing `;` is not reported as well
+  for (const [s, expected] of [
+    ['  SIGNAL', 'HANA-SYN-025:SIGNAL'],
+    ['  SIGNAL SQL_ERROR_CODE', 'HANA-SYN-025:SQL_ERROR_CODE'],
+    ["  SIGNAL SQL_ERROR_CODE 10001 SET = 'x'", 'HANA-SYN-025:SET'],
+    ['  DECLARE x', 'HANA-SYN-025:x'],
+    ['  IF 1 = 1 THEN\n    SIGNAL\n  END IF;', 'HANA-SYN-025:SIGNAL'],
+  ] as const) {
+    assert.deepEqual(blamed('hanasql', doBlock(s)), [expected], s);
+  }
+  // A complete statement before `END` still misses its `;`
+  assert.deepEqual(blamed('hanasql', doBlock('  SIGNAL SQL_ERROR_CODE 10001')), ['HANA-SYN-025:END']);
+
+  // Valid: a condition name or `SQL_ERROR_CODE <n>`, with or without a message; `RESIGNAL` alone in a handler
+  for (const s of [
+    'SIGNAL c;',
+    'SIGNAL SQL_ERROR_CODE 10001;',
+    "SIGNAL c SET MESSAGE_TEXT = 'x';",
+    "SIGNAL SQL_ERROR_CODE 10001\n      SET MESSAGE_TEXT = 'x' || ::SQL_ERROR_MESSAGE;",
+    'RESIGNAL;',
+    'RESIGNAL c;',
+    'RESIGNAL SET MESSAGE_TEXT = ::SQL_ERROR_MESSAGE;',
+    "RESIGNAL SQL_ERROR_CODE 10002 SET MESSAGE_TEXT = 'x';",
+  ]) {
+    assert.deepEqual(check(s)[0], [], s);
+  }
+});
+
 test('HANA-SYN-021: misspelled clause keywords with QuickFix', () => {
   const cases: Array<[string, string, string]> = [
     ['SELECT a FROM t WHEREE a = 1;', 'WHEREE', 'WHERE'],
