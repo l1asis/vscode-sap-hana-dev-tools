@@ -253,3 +253,103 @@ test('parser: complete joins, lists, casts and windows stay clean (negative)', (
     "HANA-SYN-023:IN|Expected ',' before parameter 'IN'.|Insert ','*",
   ]);
 });
+
+test('parser: incomplete UPDATE, INSERT, DELETE and MERGE statements (HANA-SYN-025 item 8)', () => {
+  const cases: Array<[string, string]> = [
+    ['UPDATE orders SET;', "HANA-SYN-025:SET|Incomplete UPDATE statement: missing an assignment after 'SET'.|"],
+    ['UPDATE orders SET WHERE id = 1;', "HANA-SYN-025:SET|Incomplete UPDATE statement: missing an assignment after 'SET'.|"],
+    ['UPDATE orders SET FROM t WHERE a = 1;', "HANA-SYN-025:SET|Incomplete UPDATE statement: missing an assignment after 'SET'.|"],
+    ['UPDATE orders SET WITH HINT (NO_CS_JOIN);', "HANA-SYN-025:SET|Incomplete UPDATE statement: missing an assignment after 'SET'.|"],
+    ['UPDATE orders SET , b = 2;', "HANA-SYN-025:SET|Incomplete UPDATE statement: missing an assignment after 'SET'.|"],
+    ['UPDATE orders;', "HANA-SYN-025:orders|Incomplete UPDATE statement: missing a SET clause after 'orders'.|"],
+    ['UPDATE orders o WHERE o.id = 1;', "HANA-SYN-025:o|Incomplete UPDATE statement: missing a SET clause after 'o'.|"],
+    ['UPDATE orders a = 1 WHERE b = 2;', "HANA-SYN-025:orders|Incomplete UPDATE statement: missing 'SET' after 'orders'.|Insert 'SET'*"],
+    ['UPDATE orders AS o o.a = 1;', "HANA-SYN-025:o|Incomplete UPDATE statement: missing 'SET' after 'o'.|Insert 'SET'*"],
+    ['INSERT INTO t VALUES 1, 2;', "HANA-SYN-025:VALUES|Incomplete INSERT statement: missing '(' after 'VALUES'.|Enclose the VALUES list in parentheses*"],
+    ['INSERT INTO t VALUES;', "HANA-SYN-025:VALUES|Incomplete INSERT statement: missing a value list after 'VALUES'.|"],
+    ['UPSERT t VALUES 1 WITH PRIMARY KEY;', "HANA-SYN-025:VALUES|Incomplete UPSERT statement: missing '(' after 'VALUES'.|Enclose the VALUES list in parentheses*"],
+    ['INSERT INTO t (a, b) (1, 2);', "HANA-SYN-025:)|Incomplete INSERT statement: missing 'VALUES' after ')'.|Insert 'VALUES'*"],
+    ['INSERT INTO t (1, 2);', "HANA-SYN-025:t|Incomplete INSERT statement: missing 'VALUES' after 't'.|Insert 'VALUES'*"],
+    ["REPLACE t (2, 'x') WHERE a = 2;", "HANA-SYN-025:t|Incomplete REPLACE statement: missing 'VALUES' after 't'.|Insert 'VALUES'*"],
+    ['INSERT INTO t (a, b);', "HANA-SYN-025:)|Incomplete INSERT statement: missing a VALUES list or a query after ')'.|"],
+    ['INSERT INTO VALUES (1);', "HANA-SYN-025:INTO|Incomplete INSERT statement: missing table name after 'INTO'.|"],
+    ['INSERT INTO (a) VALUES (1);', "HANA-SYN-025:INTO|Incomplete INSERT statement: missing table name after 'INTO'.|"],
+    ['UPSERT VALUES (1);', "HANA-SYN-025:UPSERT|Incomplete UPSERT statement: missing table name after 'UPSERT'.|"],
+    ['DELETE FROM WHERE a = 1;', "HANA-SYN-025:FROM|Incomplete DELETE statement: missing table name after 'FROM'.|"],
+    ['DELETE FROM;', "HANA-SYN-025:FROM|Incomplete DELETE statement: missing table name after 'FROM'.|"],
+    ['DELETE WHERE a = 1;', "HANA-SYN-025:DELETE|Incomplete DELETE statement: missing table name after 'DELETE'.|"],
+    ['DELETE HISTORY FROM WHERE a = 1;', "HANA-SYN-025:FROM|Incomplete DELETE statement: missing table name after 'FROM'.|"],
+    ['MERGE INTO t ON t.a = s.a WHEN MATCHED THEN UPDATE SET a = 1;', "HANA-SYN-025:ON|Incomplete MERGE statement: missing 'USING <source>' before 'ON'.|"],
+    ['MERGE INTO t AS x s ON x.a = s.a WHEN MATCHED THEN DELETE;', "HANA-SYN-025:s|Incomplete MERGE statement: missing 'USING <source>' before 's'.|"],
+    ['MERGE INTO t (SELECT a FROM u) s ON t.a = s.a WHEN MATCHED THEN DELETE;', "HANA-SYN-025:(|Incomplete MERGE statement: missing 'USING <source>' before '('.|"],
+    ['MERGE INTO USING s ON t.a = s.a WHEN MATCHED THEN DELETE;', "HANA-SYN-025:INTO|Incomplete MERGE statement: missing table name after 'INTO'.|"],
+    ['MERGE INTO t USNG s ON t.a = s.a WHEN MATCHED THEN DELETE;', "HANA-SYN-021:USNG|Unknown keyword 'USNG' after MERGE target. Did you mean 'USING'?|Replace 'USNG' with 'USING'*"],
+  ];
+  for (const [src, expected] of cases) {
+    assert.deepEqual(rows(src), [expected], src);
+    assert.deepEqual(rows(block(`  ${src}`)), [expected], `block: ${src}`);
+  }
+  // Before the END of a block: the missing assignment only, not the missing `;` as well
+  assert.deepEqual(rows('DO BEGIN\n  UPDATE orders SET\nEND;'), ["HANA-SYN-025:SET|Incomplete UPDATE statement: missing an assignment after 'SET'.|"]);
+  assert.deepEqual(rows('DO BEGIN\n  UPDATE orders\nEND;'), ["HANA-SYN-025:orders|Incomplete UPDATE statement: missing a SET clause after 'orders'.|"]);
+});
+
+test('parser: QuickFixes for a missing SET, VALUES or value list parentheses', () => {
+  const fixed = (src: string): string => {
+    const fix = syntaxDiags(src).flatMap((d) => d.fixes).find((f) => f.isPreferred);
+    assert.ok(fix, `${src}: no preferred fix`);
+    return applyTextEdits(src, fix.edits);
+  };
+  const cases: Array<[string, string]> = [
+    ['UPDATE orders a = 1 WHERE b = 2;', 'UPDATE orders SET a = 1 WHERE b = 2;'],
+    ['UPDATE orders AS o o.a = 1;', 'UPDATE orders AS o SET o.a = 1;'],
+    ['INSERT INTO t (a, b) (1, 2);', 'INSERT INTO t (a, b) VALUES (1, 2);'],
+    ['INSERT INTO t(1, 2);', 'INSERT INTO t VALUES(1, 2);'],
+    ["INSERT INTO t VALUES 1, 'x' WITH NOWAIT;", "INSERT INTO t VALUES (1, 'x') WITH NOWAIT;"],
+    ['INSERT INTO t VALUES 1, f(2, 3);', 'INSERT INTO t VALUES (1, f(2, 3));'],
+    ['UPSERT t VALUES 1 WITH PRIMARY KEY;', 'UPSERT t VALUES (1) WITH PRIMARY KEY;'],
+  ];
+  for (const [src, expected] of cases) {
+    const out = fixed(src);
+    assert.equal(out, expected, src);
+    // The deterministic fixes leave a clean statement
+    assert.deepEqual(rows(out), [], out);
+  }
+});
+
+test('parser: complete UPDATE, INSERT, DELETE and MERGE statements stay clean (negative)', () => {
+  const valid = [
+    'UPDATE t SET a = 1, b = 2 WHERE c = 1;',
+    'UPDATE t SET a = t2.b FROM t, t2 WHERE t.id = t2.id;',
+    'UPDATE t AS x SET a = 1;',
+    'UPDATE TOP 10 t SET a = 1;',
+    'UPDATE t PARTITION (1) SET a = 1;',
+    "UPDATE t FOR PORTION OF APPLICATION_TIME FROM '2020-01-01' TO '2021-01-01' SET a = 1;",
+    'UPDATE t SET (WITH c AS (SELECT 1 AS a FROM DUMMY) SELECT a FROM c);',
+    'UPDATE t FROM t, u SET a = u.a WHERE t.id = u.id;',
+    'INSERT INTO t VALUES (1, 2);',
+    'INSERT INTO t (a, b) SELECT a, b FROM u;',
+    'INSERT INTO t (a, b) (SELECT a, b FROM u);',
+    'INSERT INTO t WITH c AS (SELECT 1 AS a FROM DUMMY) SELECT a FROM c;',
+    'INSERT INTO t PARTITION 1 VALUES (1);',
+    'DELETE FROM t;',
+    'DELETE t WHERE a = 1;',
+    'DELETE HISTORY FROM t WHERE a = 1;',
+    'DELETE WHERE CURRENT OF c;',
+    'MERGE INTO t USING s ON t.a = s.a WHEN MATCHED THEN UPDATE SET a = s.a;',
+    'MERGE INTO t PARTITION (1) AS x USING s ON x.a = s.a WHEN MATCHED THEN DELETE;',
+    'MERGE DELTA OF t;',
+    'UPSERT t VALUES (1) WITH PRIMARY KEY;',
+    "REPLACE t VALUES (2, 'x') WHERE a = 2;",
+  ];
+  for (const src of valid) assert.deepEqual(rows(src), [], src);
+  const body = [
+    '  DECLARE lt TABLE (a INT);',
+    '  DECLARE ls TABLE (a INT);',
+    '  INSERT INTO :lt VALUES (1);',
+    '  :lt.INSERT((2));',
+    '  UPDATE t SET a = 1 WHERE CURRENT OF c;',
+    '  MERGE INTO :lt AS x USING :ls s ON x.a = s.a WHEN NOT MATCHED THEN INSERT VALUES (s.a);',
+  ].join('\n');
+  assert.deepEqual(rows(block(body)), [], body);
+});

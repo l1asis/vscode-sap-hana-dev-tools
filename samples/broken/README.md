@@ -165,6 +165,7 @@ When you change a rule's behavior, update the row in the same PR. Rows are group
 | [`handler-headers.sql`](syntax/handler-headers.sql) | `HANA-SYN-025` | error | `Insert 'CONTINUE'`<br>`Insert 'EXIT'` |
 | [`handler-headers.sql`](syntax/handler-headers.sql) | `HANA-SYN-042` | error | — |
 | [`incomplete-clauses.sql`](syntax/incomplete-clauses.sql) | `HANA-SYN-025` | error | — |
+| [`incomplete-dml.sql`](syntax/incomplete-dml.sql) | `HANA-SYN-025` | error | `Enclose the VALUES list in parentheses`<br>`Insert 'SET'`<br>`Insert 'VALUES'` |
 | [`invalid-characters.sql`](syntax/invalid-characters.sql) | `HANA-SYN-005` | error | `Replace '//' with '--'` |
 | [`json-config.hdblogicalschema`](syntax/json-config.hdblogicalschema) | `HANA-SYN-010` | error | — |
 | [`json-errors.hdiconfig`](syntax/json-errors.hdiconfig) | `HANA-SYN-010` | error | — |

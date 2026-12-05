@@ -44,3 +44,24 @@ CALL refresh_totals(1) ASYNC;
 
 -- @case update with several assignments and a condition
 UPDATE orders SET amount = amount * 2, region = 'EU' WHERE order_id IN (1, 2, 3) AND region IS NULL;
+
+-- @case update with an alias, the top clause or a partition
+UPDATE orders AS o SET o.amount = 0 WHERE o.order_id = 1;
+UPDATE TOP 10 orders SET region = 'EU';
+UPDATE orders PARTITION (1) SET region = 'EU' WHERE region IS NULL;
+
+-- @case insert with a parenthesized query or a common table expression
+INSERT INTO archive_orders (order_id, amount) (SELECT order_id, amount FROM orders);
+INSERT INTO archive_orders WITH big AS (SELECT order_id, amount FROM orders WHERE amount > 100) SELECT order_id, amount FROM big;
+
+-- @case delete without from and from the history
+DELETE orders WHERE region = 'EU';
+DELETE HISTORY FROM orders WHERE order_id = 1;
+
+-- @case merge into a partition without a target alias
+MERGE INTO orders PARTITION (1) USING staged_orders s ON orders.order_id = s.order_id
+WHEN MATCHED THEN DELETE;
+
+-- @case merge without target alias
+MERGE INTO orders USING staged_orders s ON orders.order_id = s.order_id
+WHEN MATCHED AND s.amount > 0 THEN UPDATE SET orders.amount = s.amount;
