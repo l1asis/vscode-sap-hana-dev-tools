@@ -674,3 +674,101 @@ DO BEGIN
   DECLARE "FROM" DATE = CURRENT_DATE;
   SELECT :"FROM" FROM DUMMY;
 END;
+
+-- @case cursor declaration without FOR
+-- @fix HANA-SYN-025 Insert 'FOR'
+DO BEGIN
+  DECLARE CURSOR c_open SELECT order_id FROM orders WHERE state = 'open';
+  OPEN c_open;
+  CLOSE c_open;
+END;
+-- @expect
+DO BEGIN
+  DECLARE CURSOR c_open FOR SELECT order_id FROM orders WHERE state = 'open';
+  OPEN c_open;
+  CLOSE c_open;
+END;
+
+-- @case FETCH without INTO
+-- @fix HANA-SYN-025 Insert 'INTO'
+DO BEGIN
+  DECLARE v_id INTEGER;
+  DECLARE CURSOR c_open FOR SELECT order_id FROM orders;
+  OPEN c_open;
+  FETCH c_open v_id;
+  CLOSE c_open;
+END;
+-- @expect
+DO BEGIN
+  DECLARE v_id INTEGER;
+  DECLARE CURSOR c_open FOR SELECT order_id FROM orders;
+  OPEN c_open;
+  FETCH c_open INTO v_id;
+  CLOSE c_open;
+END;
+
+-- @case FOR loop without IN
+-- @fix HANA-SYN-025 Insert 'IN'
+DO BEGIN
+  DECLARE v_sum INTEGER = 0;
+  FOR i 1..5 DO
+    v_sum = :v_sum + :i;
+  END FOR;
+END;
+-- @expect
+DO BEGIN
+  DECLARE v_sum INTEGER = 0;
+  FOR i IN 1..5 DO
+    v_sum = :v_sum + :i;
+  END FOR;
+END;
+
+-- @case FOR loop without AS
+-- @fix HANA-SYN-025 Insert 'AS'
+DO BEGIN
+  DECLARE v_n INTEGER = 0;
+  DECLARE CURSOR c_rows FOR SELECT order_id FROM orders;
+  FOR r c_rows DO
+    v_n = :v_n + 1;
+  END FOR;
+END;
+-- @expect
+DO BEGIN
+  DECLARE v_n INTEGER = 0;
+  DECLARE CURSOR c_rows FOR SELECT order_id FROM orders;
+  FOR r AS c_rows DO
+    v_n = :v_n + 1;
+  END FOR;
+END;
+
+-- @case end label that names another block
+-- @fix HANA-SYN-020 Replace 'outer_step' with 'inner_step'
+DO BEGIN
+  DECLARE v_n INTEGER = 0;
+  inner_step: BEGIN
+    v_n = 1;
+  END outer_step;
+END;
+-- @expect
+DO BEGIN
+  DECLARE v_n INTEGER = 0;
+  inner_step: BEGIN
+    v_n = 1;
+  END inner_step;
+END;
+
+-- @case end label on a block without a label
+-- @fix HANA-SYN-020 Remove label 'done'
+DO BEGIN
+  DECLARE v_n INTEGER = 0;
+  BEGIN
+    v_n = 1;
+  END done;
+END;
+-- @expect
+DO BEGIN
+  DECLARE v_n INTEGER = 0;
+  BEGIN
+    v_n = 1;
+  END;
+END;

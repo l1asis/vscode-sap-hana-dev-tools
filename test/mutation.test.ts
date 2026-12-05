@@ -443,6 +443,123 @@ function dmlSites(text: string): DmlSite[] {
   return sites;
 }
 
+type SqlScriptOperator =
+  | 'drop-statement-condition'
+  | 'drop-for-in'
+  | 'drop-for-range-dots'
+  | 'drop-for-as'
+  | 'drop-cursor-for'
+  | 'drop-fetch-into'
+  | 'drop-condition-code'
+  | 'drop-param-type';
+
+interface SqlScriptSite {
+  readonly operator: SqlScriptOperator;
+  /** Offsets of the removed tokens, with the white space before them. */
+  readonly from: number;
+  readonly to: number;
+  /** Text put in their place (`drop-for-range-dots` keeps the bounds apart). */
+  readonly text: string;
+}
+
+/**
+ * The sites of the SQLScript operators (§3.2), in a statement that starts with its word (after `;`, at the start, or
+ * after a word of catalog role `compound-boundary-prev`) inside `BEGIN ... END`: the condition of `IF`, `ELSEIF`,
+ * `WHILE`; the `IN`, the range `..` and the `AS` of a `FOR` loop; the `FOR` of a cursor declaration before its query;
+ * the `INTO` of `FETCH <c> INTO`; the error code of a condition declaration. And the type of each parameter of a
+ * top-level `[CREATE [OR REPLACE]] PROCEDURE | FUNCTION <name> (`.
+ */
+function sqlscriptSites(text: string): SqlScriptSite[] {
+  const code = tokenize(maskForeignBodies(text)).filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
+  const up = (k: number): string => (code[k]?.type === 'word' ? code[k].text.toUpperCase() : '');
+  const tx = (k: number): string => code[k]?.text ?? '';
+  const isName = (k: number): boolean => code[k]?.type === 'qident' || (code[k]?.type === 'word' && !RESERVED.has(up(k)));
+  /** Index of the `)` that closes the `(` at `k`. */
+  const close = (k: number): number => {
+    let depth = 0;
+    for (let j = k; j < code.length; j++) {
+      if (tx(j) === '(') depth++;
+      else if (tx(j) === ')' && --depth === 0) return j;
+    }
+    return code.length;
+  };
+  /** The first `kw` after `k` at depth 0 outside `CASE ... END`, before `;`, or -1. */
+  const scanTo = (k: number, kw: string): number => {
+    let depth = 0;
+    let cases = 0;
+    for (let j = k + 1; j < code.length && tx(j) !== ';'; j++) {
+      if (tx(j) === '(' || tx(j) === '[') depth++;
+      else if (tx(j) === ')' || tx(j) === ']') depth--;
+      else if (depth > 0) continue;
+      else if (up(j) === 'CASE') cases++;
+      else if (up(j) === 'END' && cases > 0) cases--;
+      else if (cases === 0 && (up(j) === kw || tx(j) === kw)) return j;
+    }
+    return -1;
+  };
+  const sites: SqlScriptSite[] = [];
+  const site = (operator: SqlScriptOperator, a: number, b: number, replacement = ''): void => {
+    sites.push({ operator, from: code[a - 1].end, to: code[b].end, text: replacement });
+  };
+  /** Open `BEGIN` (`B`) and `CASE` (`C`) levels, as in {@link semicolonSites}. */
+  const levels: Array<'B' | 'C'> = [];
+  code.forEach((t, k) => {
+    const w = up(k);
+    if (w === 'BEGIN') levels.push('B');
+    else if (w === 'CASE' && up(k - 1) !== 'END') levels.push('C');
+    else if (w === 'END' && !UNCOUNTED_END_SUFFIXES.has(up(k + 1)) && !isGeneratedRowEnd(code, k)) levels.pop();
+    if (levels.length === 0 && (w === 'PROCEDURE' || w === 'FUNCTION') && (k === 0 || tx(k - 1) === ';' || ['CREATE', 'REPLACE'].includes(up(k - 1)))) {
+      let j = k + 1;
+      while (isName(j) && tx(j + 1) === '.') j += 2;
+      if (!isName(j) || tx(j + 1) !== '(') return;
+      const end = close(j + 1);
+      for (let p = j + 2; p < end; ) {
+        while (tx(p) === '@' && code[p + 1]?.type === 'word' && tx(p + 2) === '(') p = close(p + 2) + 1;
+        if (['IN', 'OUT', 'INOUT'].includes(up(p)) && isName(p + 1)) p++;
+        // The type: up to `DEFAULT`, `,` or `)` at the list's depth
+        let e = p + 1;
+        for (let depth = 0; e < end; e++) {
+          if (tx(e) === '(') depth++;
+          else if (tx(e) === ')') depth--;
+          else if (depth === 0 && (tx(e) === ',' || up(e) === 'DEFAULT')) break;
+        }
+        if (isName(p) && e > p + 1) site('drop-param-type', p + 1, e - 1);
+        while (e < end && tx(e) !== ',') e++;
+        p = e + 1;
+      }
+      return;
+    }
+    if (!levels.includes('B') || (k > 0 && tx(k - 1) !== ';' && !COMPOUND_BOUNDARY_PREV_WORDS.has(up(k - 1)))) return;
+    if (w === 'IF' || w === 'ELSEIF' || w === 'WHILE') {
+      const kw = scanTo(k, w === 'WHILE' ? 'DO' : 'THEN');
+      if (kw > k + 1) site('drop-statement-condition', k + 1, kw - 1);
+    } else if (w === 'FOR' && isName(k + 1) && (up(k + 2) === 'IN' || up(k + 2) === 'AS')) {
+      const doIdx = scanTo(k, 'DO');
+      if (doIdx < 0) return;
+      if (up(k + 2) === 'AS') {
+        site('drop-for-as', k + 2, k + 2);
+        return;
+      }
+      site('drop-for-in', k + 2, k + 2);
+      const dots = scanTo(k, '..');
+      if (dots > k + 3 && dots < doIdx - 1) sites.push({ operator: 'drop-for-range-dots', from: code[dots].start, to: code[dots].end, text: ' ' });
+    } else if (w === 'FETCH' && isName(k + 1) && up(k + 2) === 'INTO') {
+      site('drop-fetch-into', k + 2, k + 2);
+    } else if (w === 'DECLARE') {
+      let j = k + 1;
+      if (up(j) === 'CURSOR' && isName(j + 1)) j += 2;
+      else if (isName(j) && up(j + 1) === 'CURSOR') j += 2;
+      else {
+        if (isName(j) && up(j + 1) === 'CONDITION' && up(j + 2) === 'FOR' && up(j + 3) === 'SQL_ERROR_CODE' && code[j + 4]?.type === 'number') site('drop-condition-code', j + 4, j + 4);
+        return;
+      }
+      if (tx(j) === '(') j = close(j) + 1;
+      if (up(j) === 'FOR' && (['SELECT', 'WITH'].includes(up(j + 1)) || tx(j + 1) === '(')) site('drop-cursor-for', j, j);
+    }
+  });
+  return sites;
+}
+
 function mutants(src: Source): Mutant[] {
   const lineOf = (at: number): number => src.text.slice(0, at).split('\n').length;
   const contextAt = (at: number): string => {
@@ -474,7 +591,13 @@ function mutants(src: Source): Mutant[] {
     const to = cuts[0][1];
     return { key: `${src.id}:${lineOf(to)}:${operator}`, text, context: contextAt(to), exactlyOne: true };
   });
-  return [...dropSemicolon, ...dropSignalWord, ...dropQueryPart, ...dropDmlPart];
+  const dropSqlScriptPart = sqlscriptSites(src.text).map(({ operator, from, to, text }) => ({
+    key: `${src.id}:${lineOf(to)}:${operator}`,
+    text: src.text.slice(0, from) + text + src.text.slice(to),
+    context: contextAt(to),
+    exactlyOne: true,
+  }));
+  return [...dropSemicolon, ...dropSignalWord, ...dropQueryPart, ...dropDmlPart, ...dropSqlScriptPart];
 }
 
 const errorsOf = (m: Mutant, languageId: string): string[] =>
@@ -511,6 +634,17 @@ test('mutation sweep: sources and sites are seeded', () => {
   for (const operator of queryOperators) assert.ok(countOf(operator) >= 2, `expected >= 2 ${operator} mutants, found ${countOf(operator)}`);
   const dmlOperators: DmlOperator[] = ['drop-update-set', 'drop-update-assignment', 'drop-insert-values', 'drop-values-parens', 'drop-dml-target', 'drop-merge-using'];
   for (const operator of dmlOperators) assert.ok(countOf(operator) >= 2, `expected >= 2 ${operator} mutants, found ${countOf(operator)}`);
+  const sqlscriptOperators: SqlScriptOperator[] = [
+    'drop-statement-condition',
+    'drop-for-in',
+    'drop-for-range-dots',
+    'drop-for-as',
+    'drop-cursor-for',
+    'drop-fetch-into',
+    'drop-condition-code',
+    'drop-param-type',
+  ];
+  for (const operator of sqlscriptOperators) assert.ok(countOf(operator) >= 2, `expected >= 2 ${operator} mutants, found ${countOf(operator)}`);
   const keys = new Set(all.flatMap((s) => s.mutants.map((m) => m.key)));
   const stale = [...KNOWN_GAPS.keys()].filter((k) => !keys.has(k));
   assert.deepEqual(stale, [], 'KNOWN_GAPS entries that name no mutant');
@@ -612,4 +746,35 @@ test('mutation sweep: DML site scan', () => {
     []
   );
   assert.deepEqual(dropped('UPSERT t VALUES(1);'), ['drop-dml-target: UPSERT VALUES(1);', 'drop-insert-values: UPSERT t(1);']);
+});
+
+test('mutation sweep: SQLScript site scan', () => {
+  /** Each SQLScript mutant as `<operator>: <text>`. */
+  const dropped = (s: string): string[] => sqlscriptSites(s).map(({ operator, from, to, text }) => `${operator}: ${s.slice(0, from) + text + s.slice(to)}`);
+  assert.deepEqual(dropped('DO BEGIN IF :a > 1 THEN a = 1; ELSEIF :a < 0 THEN a = 2; END IF; WHILE :a < 3 DO a = :a + 1; END WHILE; END;'), [
+    'drop-statement-condition: DO BEGIN IF THEN a = 1; ELSEIF :a < 0 THEN a = 2; END IF; WHILE :a < 3 DO a = :a + 1; END WHILE; END;',
+    'drop-statement-condition: DO BEGIN IF :a > 1 THEN a = 1; ELSEIF THEN a = 2; END IF; WHILE :a < 3 DO a = :a + 1; END WHILE; END;',
+    'drop-statement-condition: DO BEGIN IF :a > 1 THEN a = 1; ELSEIF :a < 0 THEN a = 2; END IF; WHILE DO a = :a + 1; END WHILE; END;',
+  ]);
+  assert.deepEqual(dropped('DO BEGIN FOR i IN 1..3 DO a = :i; END FOR; FOR r AS c(1) DO a = 1; END FOR; END;'), [
+    'drop-for-in: DO BEGIN FOR i 1..3 DO a = :i; END FOR; FOR r AS c(1) DO a = 1; END FOR; END;',
+    'drop-for-range-dots: DO BEGIN FOR i IN 1 3 DO a = :i; END FOR; FOR r AS c(1) DO a = 1; END FOR; END;',
+    'drop-for-as: DO BEGIN FOR i IN 1..3 DO a = :i; END FOR; FOR r c(1) DO a = 1; END FOR; END;',
+  ]);
+  assert.deepEqual(dropped('DO BEGIN DECLARE CURSOR c (p INT) FOR SELECT 1 FROM DUMMY; DECLARE e CONDITION FOR SQL_ERROR_CODE 10001; FETCH c INTO a; END;'), [
+    'drop-cursor-for: DO BEGIN DECLARE CURSOR c (p INT) SELECT 1 FROM DUMMY; DECLARE e CONDITION FOR SQL_ERROR_CODE 10001; FETCH c INTO a; END;',
+    'drop-condition-code: DO BEGIN DECLARE CURSOR c (p INT) FOR SELECT 1 FROM DUMMY; DECLARE e CONDITION FOR SQL_ERROR_CODE; FETCH c INTO a; END;',
+    'drop-fetch-into: DO BEGIN DECLARE CURSOR c (p INT) FOR SELECT 1 FROM DUMMY; DECLARE e CONDITION FOR SQL_ERROR_CODE 10001; FETCH c a; END;',
+  ]);
+  assert.deepEqual(dropped("CREATE PROCEDURE p (@AnalyzerSuppress('X') IN a INT DEFAULT 1, OUT o TABLE (x INT)) AS BEGIN END;"), [
+    "drop-param-type: CREATE PROCEDURE p (@AnalyzerSuppress('X') IN a DEFAULT 1, OUT o TABLE (x INT)) AS BEGIN END;",
+    "drop-param-type: CREATE PROCEDURE p (@AnalyzerSuppress('X') IN a INT DEFAULT 1, OUT o) AS BEGIN END;",
+  ]);
+  // Not a statement start (a handler's FOR, a query's FOR UPDATE), a cursor between a routine header and BEGIN, a
+  // library member's parameters, a loop without a range
+  assert.deepEqual(
+    dropped('PROCEDURE p AS CURSOR c FOR SELECT 1 FROM DUMMY; BEGIN DECLARE EXIT HANDLER FOR SQLEXCEPTION RESIGNAL; SELECT a FROM t FOR UPDATE; END;'),
+    []
+  );
+  assert.deepEqual(dropped('LIBRARY l AS BEGIN PUBLIC PROCEDURE m (IN a INT) AS BEGIN END; END;'), []);
 });
