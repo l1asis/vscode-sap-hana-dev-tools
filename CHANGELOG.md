@@ -2,6 +2,32 @@
 
 All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
 
+## [0.21.5] - 2026-12-05
+
+### Fixed
+
+- **Incomplete DML Statements Are Reported (`HANA-SYN-025`):** An `INSERT`, `UPSERT`, `REPLACE`, `UPDATE`, `DELETE` or `MERGE INTO` statement that lacks a required part no longer passes silently, at the top level or inside `BEGIN ... END`:
+  - **`UPDATE`:** `UPDATE t SET;` reports a missing assignment. `UPDATE t a = 1` reports a missing `SET`, with the QuickFix `Insert 'SET'`.
+  - **`VALUES`:** `VALUES 1, 2` gets the QuickFix `Enclose the VALUES list in parentheses`, and `VALUES` without a list is reported. A value list right after the table or its column list, as in `INSERT INTO t (a) (1)`, gets `Insert 'VALUES'`.
+  - **Missing table or source:** `DELETE FROM WHERE ...`, `INSERT INTO VALUES (...)` and `MERGE INTO t ON ...` without `USING` are reported. The data lake form `DELETE WHERE CURRENT OF c` stays valid.
+- **Incomplete SQLScript Statements and Parameters (`HANA-SYN-025`):**
+  - **Conditions and loops:** `IF`, `ELSEIF` or `WHILE` without a condition, and a `FOR` loop without its variable, range, `..`, bound or cursor. `FOR i 1..3` gets `Insert 'IN'`, and `FOR r c DO` gets `Insert 'AS'`.
+  - **Declarations and cursors:** a `DEFAULT` without a value, a condition without its error code, and a cursor declaration without `FOR` or its query. `DECLARE CURSOR c SELECT ...` gets `Insert 'FOR'`. `OPEN`, `FETCH` and `CLOSE` without a cursor are reported, and `FETCH c v` gets `Insert 'INTO'`. The data lake forms `FETCH c;` and `FETCH NEXT c INTO ...` stay valid.
+  - **Routine parameters:** a parameter without a data type (`IN a, ...`) and a table type without columns (`TABLE ()`, `RETURNS TABLE ()`).
+- **Mismatched End Labels (`HANA-SYN-020`):** `lbl: BEGIN ... END other;` gets `Replace 'other' with 'lbl'`. A block without a label that ends with `END lbl;` gets `Remove label 'lbl'`. A labeled block also no longer makes a later `IF` look like it is outside the routine.
+- **Incomplete DDL Statements Are Reported (`HANA-SYN-025`):**
+  - **Missing name:** `CREATE TABLE (a INT)`, `CREATE VIEW AS ...`, `CREATE INDEX ON t (a)`, `CREATE SEQUENCE;`, `ALTER TABLE;` and `DROP TABLE;`.
+  - **Empty lists:** `CREATE TABLE t ()`, `ALTER TABLE t ADD ()`, an empty column list of an index, key or partition, and a data type without its size, such as `VARCHAR()`.
+  - **Missing keywords, with an `Insert` QuickFix:** `PRIMARY` without `KEY`, a column's `NOT` without `NULL` (or `HIDDEN`), `FOREIGN KEY (...)` without `REFERENCES`, `CREATE VIEW v SELECT ...` without `AS`, `CREATE INDEX i t (a)` without `ON`, and `GRANT SELECT ON t r` without `TO`.
+  - **Other missing parts:** a column `DEFAULT` without a value, a view without its query, and an index without its column list.
+  - **`ALTER TABLE t ADD c INT`:** SAP HANA requires the parentheses, and the QuickFix `Enclose the column definitions in parentheses` adds them.
+  - **Misspelled data types (`HANA-SYN-021`):** a column type such as `INTEGR`, `NVARCHR` or `TIMESTAP` gets `Replace` with the built-in type. User-defined types are not affected.
+  - Table groups (`CREATE`, `ALTER` and `DROP TABLE GROUP`), `NOT HIDDEN`, `DEFAULT 0 NOT NULL` and statistics without a name stay valid.
+- **Any Table Type Parameters:** `IN it TABLE(...)` and `OUT et TABLE (...)` in a procedure, function or library member no longer report `Unexpected '...'`.
+- **`CREATE TABLE IF NOT EXISTS`:** This data lake form no longer reports a missing `,` on almost every column. A real mistake in its column list is reported once.
+- **Missing `;` Before a Table Group Statement:** After an `ALTER` statement, a `DROP`, `CREATE` or `ALTER TABLE GROUP` statement on the next line without a `;` before it is now reported, with `Insert ';'`.
+- **Highlighting:** `ON USERGROUP`, `ON PSE`, `ON JWT | SAML | X509 PROVIDER` and `STRUCTURED PRIVILEGE` in `GRANT` and `REVOKE`, and `IF NOT EXISTS` in `CREATE` statements, are now highlighted as keywords.
+
 ## [0.21.4] - 2026-12-05
 
 ### Fixed
