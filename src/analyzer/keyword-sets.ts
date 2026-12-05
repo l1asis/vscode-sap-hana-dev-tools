@@ -150,6 +150,19 @@ export const COMPOUND_BOUNDARY_PREV_WORDS: ReadonlySet<string> = new Set<string>
   'BEGIN', 'DO', 'ELSE', 'ELSEIF', 'LOOP', 'THEN',
 ]);
 
+/** Object noun that DROP follows with the name of the object (`DROP TABLE <name>`, `DROP [PUBLIC] SYNONYM <name>`). Context: Word after DROP: the statement end after it misses the object name (HANA-SYN-025 item 10). Catalog role `drop-name-noun`. */
+export const DROP_NAME_NOUNS: ReadonlySet<string> = new Set<string>([
+  'CERTIFICATE', 'COLLECTION', 'FUNCTION', 'INDEX', 'LIBRARY', 'PROCEDURE', 'PSE', 'ROLE', 'ROLEGROUP',
+  'SCHEMA', 'SEQUENCE', 'STATISTICS', 'SUBSCRIPTION', 'SYNONYM', 'TABLE', 'TRIGGER', 'TYPE', 'USER',
+  'USERGROUP', 'VIEW',
+]);
+
+/** Word of an object kind between ON and the object name of a GRANT (`ON SCHEMA s`, `ON REMOTE SOURCE rs`, `ON JWT PROVIDER p`). Context: After GRANT ... ON, before the object name: the name after these words is the object, not the grantee (HANA-SYN-025 item 10). Catalog role `grant-object-kind`. */
+export const GRANT_OBJECT_KIND_WORDS: ReadonlySet<string> = new Set<string>([
+  'ADAPTER', 'EXCHANGER', 'JWT', 'PROVIDER', 'PSE', 'REMOTE', 'ROLEGROUP', 'SAML', 'SCHEMA', 'SOURCE',
+  'TOKEN', 'USERGROUP', 'X509',
+]);
+
 /** Scroll orientation between FETCH and the cursor name in data lake Relational Engine; the FETCH statement is then not checked. Context: Word after FETCH, before a cursor name or a row count (HANA-SYN-025 item 9). Catalog role `fetch-orientation`. */
 export const FETCH_ORIENTATIONS: ReadonlySet<string> = new Set<string>([
   'ABSOLUTE', 'FIRST', 'LAST', 'NEXT', 'PRIOR', 'RELATIVE',

@@ -100,6 +100,33 @@ export function isTableVariableColumnList(tokens: readonly Token[], open: number
 }
 
 /**
+ * `tokens[i]` starts the `...` of the any table type `TABLE(...)` as the type of a routine parameter (SAP HANA SQLScript
+ * Reference for SAP HANA Platform, "Any Table Type Parameter" § Syntax): the `...` alone between the parentheses, after
+ * `<name> TABLE`, in the parameter list of a `PROCEDURE` or `FUNCTION` header (library members included). `tokens` are
+ * code tokens (no comments), where `...` is the glued run `..` `.`.
+ */
+export function isAnyTableType(tokens: readonly Token[], i: number): boolean {
+  const word = (k: number): string => (tokens[k]?.type === 'word' ? tokens[k].text.toUpperCase() : '');
+  const isName = (k: number): boolean => tokens[k]?.type === 'qident' || (tokens[k]?.type === 'word' && !RESERVED.has(word(k)));
+  const [dots, dot] = [tokens[i], tokens[i + 1]];
+  if (dots?.text !== '..' || dot?.text !== '.' || dot.wsBefore || tokens[i + 2]?.text !== ')') return false;
+  if (tokens[i - 1]?.text !== '(' || word(i - 2) !== 'TABLE' || !isName(i - 3)) return false;
+  // The enclosing `(` is the parameter list of a routine: `PROCEDURE | FUNCTION <name> (`
+  let depth = 0;
+  let open = i - 2;
+  for (; open >= 0; open--) {
+    const t = tokens[open].text;
+    if (t === ')' || t === ']') depth++;
+    else if ((t === '(' || t === '[') && depth-- === 0) break;
+  }
+  if (open < 1 || tokens[open].text !== '(') return false;
+  let k = open - 1;
+  if (!isName(k)) return false;
+  while (tokens[k - 1]?.text === '.' && isName(k - 2)) k -= 2;
+  return word(k - 1) === 'PROCEDURE' || word(k - 1) === 'FUNCTION';
+}
+
+/**
  * `tokens[i]` is the `END` of a validity column `GENERATED ALWAYS AS ROW END` (SAP HANA SQL Reference Guide for SAP
  * HANA Platform, "CREATE TABLE Statement (Data Definition)" § Syntax Elements, `<system_versioned_table_definition>`):
  * part of a column definition, it closes no `BEGIN` or `CASE` block. `tokens` are code tokens (no comments).
@@ -338,6 +365,7 @@ export function checkSqlLexicalIntegrity(opts: SqlLexicalOptions): void {
       if (prevIsDot && !tok.wsBefore) continue; // reported with the run start
       const nextIsDot = nextCode?.type === 'punct' && (nextCode.text === '.' || nextCode.text === '..') && !nextCode.wsBefore;
       if (nextIsDot) {
+        if (isAnyTableType(code, ci)) continue; // `IN it TABLE(...)`
         let last = ci + 1;
         while (code[last + 1]?.type === 'punct' && (code[last + 1].text === '.' || code[last + 1].text === '..') && !code[last + 1].wsBefore) {
           last++;
