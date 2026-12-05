@@ -225,6 +225,49 @@ test('misspelled column data types (HANA-SYN-021 item 8)', () => {
   }
   // User-defined types: a word that is no close typo, a short word, a quoted or qualified name
   assert.deepEqual(rows('hanasql', 'CREATE TABLE t (a my_type, b "INTEGR", c s.INTEGR, d DATS, e TIMS, f amount_t);'), []);
+  // A short word before `(` cannot name a user-defined type
+  assert.deepEqual(rows('hanasql', 'CREATE TABLE t (a CHR(10));'), ["HANA-SYN-021:CHR|Unknown data type 'CHR' in column definition. Did you mean 'CHAR'?|Replace 'CHR' with 'CHAR'*"]);
+});
+
+test('misspelled data types of parameters, RETURNS, DECLARE, inline table types and CAST (HANA-SYN-021 item 8)', () => {
+  const typo = (word: string, fix: string): string => `HANA-SYN-021:${word}|Unknown data type '${word}'. Did you mean '${fix}'?|Replace '${word}' with '${fix}'*`;
+  const cases: Array<[string, string[]]> = [
+    ['CREATE PROCEDURE p (IN a INTEGR, OUT b NVARCHR(10)) AS BEGIN b = :a; END;', [typo('INTEGR', 'INTEGER'), typo('NVARCHR', 'NVARCHAR')]],
+    ['CREATE PROCEDURE p (OUT o TABLE (n INTEGR)) AS BEGIN o = SELECT 1 AS n FROM DUMMY; END;', [typo('INTEGR', 'INTEGER')]],
+    ['CREATE PROCEDURE p (IN a INT) AS lv TIMESTAP; BEGIN SELECT :lv FROM DUMMY; END;', [typo('TIMESTAP', 'TIMESTAMP')]],
+    ['CREATE VIEW v (IN p INTEGR) AS SELECT a FROM t WHERE a = :p;', [typo('INTEGR', 'INTEGER')]],
+    ['CREATE FUNCTION f () RETURNS r INTEGR AS BEGIN r = 1; END;', [typo('INTEGR', 'INTEGER')]],
+    ['CREATE FUNCTION f () RETURNS DECIMEL(10, 2) LANGUAGE SQLSCRIPT AS BEGIN END;', [typo('DECIMEL', 'DECIMAL')]],
+    ['CREATE FUNCTION f () RETURNS TABLE (a INT, b smalint) AS BEGIN RETURN SELECT 1 AS a, 2 AS b FROM DUMMY; END;', [typo('smalint', 'SMALLINT')]],
+    ['DO (IN a INTEGR => 1) BEGIN SELECT :a FROM DUMMY; END;', [typo('INTEGR', 'INTEGER')]],
+    ['DO BEGIN\n  DECLARE x INTEGR = 1;\nEND;', [typo('INTEGR', 'INTEGER')]],
+    ['DO BEGIN\n  DECLARE c CONSTANT BOOLEN = TRUE;\nEND;', [typo('BOOLEN', 'BOOLEAN')]],
+    // `(` after the word: no user-defined type, so not the HANA-SYN-042 of the `(`
+    ['DO BEGIN\n  DECLARE y NVARCHR(10) = \'a\';\nEND;', [typo('NVARCHR', 'NVARCHAR')]],
+    ['DO BEGIN\n  DECLARE lt TABLE (n INTEGR);\nEND;', [typo('INTEGR', 'INTEGER')]],
+    ['DO BEGIN\n  DECLARE r ROW (id INT, d NVARCHR(20));\nEND;', [typo('NVARCHR', 'NVARCHAR')]],
+    ['DO BEGIN\n  DECLARE CURSOR c (p INTEGR) FOR SELECT a FROM t WHERE a = :p;\nEND;', [typo('INTEGR', 'INTEGER')]],
+    ['SELECT CAST(a AS INTEGR) FROM t;', [typo('INTEGR', 'INTEGER')]],
+    ['SELECT CAST(a AS NVARCHR(10)), CAST(b AS VARCHAR(5)) FROM t;', [typo('NVARCHR', 'NVARCHAR')]],
+  ];
+  for (const [src, expected] of cases) {
+    assert.deepEqual(rows('hanasql', src), expected, src);
+    let fixed = src;
+    for (const d of syntaxDiags('hanasql', src).reverse()) fixed = applyTextEdits(fixed, d.fixes.find((f) => f.isPreferred)!.edits);
+    assert.deepEqual(rows('hanasql', fixed), [], `after the QuickFixes: ${fixed}`);
+  }
+  const clean = [
+    // user-defined, quoted and qualified type names, inline table types
+    'CREATE PROCEDURE p (IN a my_tt, IN b "S"."TT", IN c s.tt, IN d TABLE (x INT, y "INTEGR"), IN e my_tt ARRAY) AS BEGIN END;',
+    'CREATE VIEW v (IN p amount_t, IN q "INTEGR") AS SELECT a FROM t WHERE a = :p AND b = :q;',
+    'CREATE FUNCTION f () RETURNS r my_type AS BEGIN END;',
+    'CREATE FUNCTION f () RETURNS TABLE (a s.tt, b INT ARRAY) AS BEGIN RETURN SELECT 1 AS a, 2 AS b FROM DUMMY; END;',
+    'DO BEGIN\n  DECLARE a ROW (x INT);\n  DECLARE b TABLE (x INT, y NVARCHAR(5));\n  DECLARE c ROW LIKE :b;\n  DECLARE d AUTO = 1;\n  DECLARE e INT ARRAY;\n  DECLARE f my_tt;\n  DECLARE g "S"."TT";\n  DECLARE k TABLE LIKE t;\n  DECLARE m CS_INT;\n  DECLARE CURSOR c (p my_type) FOR SELECT a FROM t WHERE a = :p;\nEND;',
+    'SELECT CAST(a AS my_type), CAST(b AS "INTEGR"), CAST(c AS DECIMAL(10, 2)), CAST(d AS VARCHAR) FROM t;',
+    // words under five letters without `(` may name user-defined types (and are type names of other engines)
+    'CREATE PROCEDURE p (IN a DATS, IN b TIMS, IN c BOOL) AS BEGIN DECLARE x DATS; SELECT CAST(:a AS BOOL) FROM DUMMY; END;',
+  ];
+  for (const src of clean) assert.deepEqual(rows('hanasql', src), [], src);
 });
 
 test('incomplete DDL statements: the preferred QuickFix completes the statement', () => {

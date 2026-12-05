@@ -542,14 +542,15 @@ type SqlScriptOperator =
   | 'drop-cursor-for'
   | 'drop-fetch-into'
   | 'drop-condition-code'
-  | 'drop-param-type';
+  | 'drop-param-type'
+  | 'misspell-type';
 
 interface SqlScriptSite {
   readonly operator: SqlScriptOperator;
   /** Offsets of the removed tokens, with the white space before them. */
   readonly from: number;
   readonly to: number;
-  /** Text put in their place (`drop-for-range-dots` keeps the bounds apart). */
+  /** Text put in their place (`drop-for-range-dots` keeps the bounds apart, `misspell-type` puts the typo). */
   readonly text: string;
 }
 
@@ -558,7 +559,9 @@ interface SqlScriptSite {
  * after a word of catalog role `compound-boundary-prev`) inside `BEGIN ... END`: the condition of `IF`, `ELSEIF`,
  * `WHILE`; the `THEN` / `DO` after the condition and after a `FOR` loop header; the `IN`, the range `..` and the `AS` of a `FOR` loop; the `FOR` of a cursor declaration before its query;
  * the `INTO` of `FETCH <c> INTO`; the error code of a condition declaration. And the type of each parameter of a
- * top-level `[CREATE [OR REPLACE]] PROCEDURE | FUNCTION <name> (`.
+ * top-level `[CREATE [OR REPLACE]] PROCEDURE | FUNCTION <name> (`. `misspell-type` drops the second-to-last letter of
+ * a built-in type of six letters or more (`INTEGER` -> `INTEGR`) in such a parameter, a variable declaration
+ * (`DECLARE <names> [CONSTANT] <type>`) and `CAST(<expr> AS <type>)`.
  */
 function sqlscriptSites(text: string): SqlScriptSite[] {
   const code = tokenize(maskForeignBodies(text)).filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
@@ -592,6 +595,12 @@ function sqlscriptSites(text: string): SqlScriptSite[] {
   const site = (operator: SqlScriptOperator, a: number, b: number, replacement = ''): void => {
     sites.push({ operator, from: code[a - 1].end, to: code[b].end, text: replacement });
   };
+  /** `misspell-type` at `k`: an unqualified built-in type of six letters or more. */
+  const misspell = (k: number): void => {
+    const w = code[k]?.type === 'word' ? code[k].text : '';
+    if (w.length < 6 || !TYPES.has(up(k)) || tx(k + 1) === '.') return;
+    sites.push({ operator: 'misspell-type', from: code[k].start, to: code[k].end, text: w.slice(0, -2) + w.slice(-1) });
+  };
   /** Open `BEGIN` (`B`) and `CASE` (`C`) levels, as in {@link semicolonSites}. */
   const levels: Array<'B' | 'C'> = [];
   code.forEach((t, k) => {
@@ -599,6 +608,15 @@ function sqlscriptSites(text: string): SqlScriptSite[] {
     if (w === 'BEGIN') levels.push('B');
     else if (w === 'CASE' && up(k - 1) !== 'END') levels.push('C');
     else if (w === 'END' && !UNCOUNTED_END_SUFFIXES.has(up(k + 1)) && !isGeneratedRowEnd(code, k)) levels.pop();
+    if (w === 'CAST' && tx(k + 1) === '(') {
+      // the `AS` at the call's own depth
+      const end = close(k + 1);
+      for (let j = k + 2, depth = 0; j < end; j++) {
+        if (tx(j) === '(') depth++;
+        else if (tx(j) === ')') depth--;
+        else if (depth === 0 && up(j) === 'AS') misspell(j + 1);
+      }
+    }
     if (levels.length === 0 && (w === 'PROCEDURE' || w === 'FUNCTION') && (k === 0 || tx(k - 1) === ';' || ['CREATE', 'REPLACE'].includes(up(k - 1)))) {
       let j = k + 1;
       while (isName(j) && tx(j + 1) === '.') j += 2;
@@ -614,7 +632,10 @@ function sqlscriptSites(text: string): SqlScriptSite[] {
           else if (tx(e) === ')') depth--;
           else if (depth === 0 && (tx(e) === ',' || up(e) === 'DEFAULT')) break;
         }
-        if (isName(p) && e > p + 1) site('drop-param-type', p + 1, e - 1);
+        if (isName(p) && e > p + 1) {
+          site('drop-param-type', p + 1, e - 1);
+          misspell(p + 1);
+        }
         while (e < end && tx(e) !== ',') e++;
         p = e + 1;
       }
@@ -643,6 +664,9 @@ function sqlscriptSites(text: string): SqlScriptSite[] {
       if (up(j) === 'CURSOR' && isName(j + 1)) j += 2;
       else if (isName(j) && up(j + 1) === 'CURSOR') j += 2;
       else {
+        let n = j;
+        while (isName(n) && tx(n + 1) === ',') n += 2;
+        if (isName(n) && !['CURSOR', 'CONDITION'].includes(up(n + 1))) misspell(up(n + 1) === 'CONSTANT' ? n + 2 : n + 1);
         if (isName(j) && up(j + 1) === 'CONDITION' && up(j + 2) === 'FOR' && up(j + 3) === 'SQL_ERROR_CODE' && code[j + 4]?.type === 'number') site('drop-condition-code', j + 4, j + 4);
         return;
       }
@@ -908,6 +932,7 @@ test('mutation sweep: sources and sites are seeded', () => {
     'drop-fetch-into',
     'drop-condition-code',
     'drop-param-type',
+    'misspell-type',
   ];
   for (const operator of sqlscriptOperators) assert.ok(countOf(operator) >= 2, `expected >= 2 ${operator} mutants, found ${countOf(operator)}`);
   const ddlOperators: DdlOperator[] = [
@@ -1089,6 +1114,14 @@ test('mutation sweep: SQLScript site scan', () => {
     'drop-cursor-for: DO BEGIN DECLARE CURSOR c (p INT) SELECT 1 FROM DUMMY; DECLARE e CONDITION FOR SQL_ERROR_CODE 10001; FETCH c INTO a; END;',
     'drop-condition-code: DO BEGIN DECLARE CURSOR c (p INT) FOR SELECT 1 FROM DUMMY; DECLARE e CONDITION FOR SQL_ERROR_CODE; FETCH c INTO a; END;',
     'drop-fetch-into: DO BEGIN DECLARE CURSOR c (p INT) FOR SELECT 1 FROM DUMMY; DECLARE e CONDITION FOR SQL_ERROR_CODE 10001; FETCH c a; END;',
+  ]);
+  assert.deepEqual(dropped("CREATE PROCEDURE p (IN a INTEGER, IN b s.BIGINT) AS BEGIN DECLARE x, y CONSTANT NVARCHAR(5) = CAST(:a AS VARCHAR(5)); DECLARE z DOUBLE ARRAY; END;"), [
+    "drop-param-type: CREATE PROCEDURE p (IN a, IN b s.BIGINT) AS BEGIN DECLARE x, y CONSTANT NVARCHAR(5) = CAST(:a AS VARCHAR(5)); DECLARE z DOUBLE ARRAY; END;",
+    "misspell-type: CREATE PROCEDURE p (IN a INTEGR, IN b s.BIGINT) AS BEGIN DECLARE x, y CONSTANT NVARCHAR(5) = CAST(:a AS VARCHAR(5)); DECLARE z DOUBLE ARRAY; END;",
+    "drop-param-type: CREATE PROCEDURE p (IN a INTEGER, IN b) AS BEGIN DECLARE x, y CONSTANT NVARCHAR(5) = CAST(:a AS VARCHAR(5)); DECLARE z DOUBLE ARRAY; END;",
+    "misspell-type: CREATE PROCEDURE p (IN a INTEGER, IN b s.BIGINT) AS BEGIN DECLARE x, y CONSTANT NVARCHR(5) = CAST(:a AS VARCHAR(5)); DECLARE z DOUBLE ARRAY; END;",
+    "misspell-type: CREATE PROCEDURE p (IN a INTEGER, IN b s.BIGINT) AS BEGIN DECLARE x, y CONSTANT NVARCHAR(5) = CAST(:a AS VARCHR(5)); DECLARE z DOUBLE ARRAY; END;",
+    "misspell-type: CREATE PROCEDURE p (IN a INTEGER, IN b s.BIGINT) AS BEGIN DECLARE x, y CONSTANT NVARCHAR(5) = CAST(:a AS VARCHAR(5)); DECLARE z DOUBE ARRAY; END;",
   ]);
   assert.deepEqual(dropped("CREATE PROCEDURE p (@AnalyzerSuppress('X') IN a INT DEFAULT 1, OUT o TABLE (x INT)) AS BEGIN END;"), [
     "drop-param-type: CREATE PROCEDURE p (@AnalyzerSuppress('X') IN a DEFAULT 1, OUT o TABLE (x INT)) AS BEGIN END;",

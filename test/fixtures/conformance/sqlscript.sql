@@ -652,3 +652,14 @@ BEGIN
   END IF;
   SELECT REPLACE_REGEXPR('[0-9]' IN :iv_code WITH '#' FROM :lv_pos OCCURRENCE ALL) AS masked, :lv_part AS part FROM DUMMY;
 END;
+
+-- @case user-defined type names close to built-in types in type positions
+CREATE PROCEDURE load_amounts (IN it_rows amount_tt, IN iv_unit "INTEGR", IN iv_kind s.tt, IN iv_day DATS, OUT ov_total amount_t)
+LANGUAGE SQLSCRIPT
+AS
+BEGIN
+  DECLARE lv_flag BOOL;
+  DECLARE lt_copy TABLE (amount amount_t, unit_no "INTEGR");
+  DECLARE CURSOR c_rows (p_kind s.tt) FOR SELECT amount FROM :it_rows WHERE kind = :p_kind;
+  ov_total = CAST(:iv_unit AS amount_t);
+END;
