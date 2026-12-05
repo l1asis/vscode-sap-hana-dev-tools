@@ -1,7 +1,7 @@
 # SAP HANA SQLScript Performance & Lint Diagnostics Specification
 
 > **Status:** Authoritative Specification (Phase 3)
-> **Rule Namespaces:** `HANA-PERF-001` – `HANA-PERF-022` (SQL and SQLScript), `HANA-PERF-101` – `HANA-PERF-108` (calculation views), `HANA-LINT-001` – `HANA-LINT-009` (`HANA-LINT-010`, XSJS `$.import`: `xsjs-language-service.md` §8.3)
+> **Rule Namespaces:** `HANA-PERF-001` – `HANA-PERF-023` (SQL and SQLScript), `HANA-PERF-101` – `HANA-PERF-108` (calculation views), `HANA-LINT-001` – `HANA-LINT-009` (`HANA-LINT-010`, XSJS `$.import`: `xsjs-language-service.md` §8.3)
 > **Platforms:** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 >
 > **Sources:**
@@ -11,6 +11,8 @@
 > - SAP HANA SQLScript Reference for SAP HANA Platform, "Best Practices for Using SQLScript" … "Avoid Using Dynamic SQL"
 > - SAP HANA Performance Guide for Developers, "Schema Design" … "Additional Recommendations" (2.0 SPS 08, §3)
 > - SAP HANA Performance Guide for Developers, "SQL Tuning Guidelines" … "Using ALTER SYSTEM to Pin Hints to Problematic Queries" (§5.5, §5.6)
+> - SAP HANA Performance Guide for Developers, "Case-Study Conclusions" (`HANA-PERF-023`)
+> - SAP HANA SQL Reference Guide for SAP HANA Platform and SAP HANA Cloud, SAP HANA Database SQL Reference Guide, "SELECT Statement (Data Manipulation)" § `<joined_table>` (`HANA-PERF-023`)
 > - SAP HANA Performance Guide for Developers, "SQLScript Performance Guidelines" … "Avoiding the No Data Found Exception" (§6.4)
 > - SAP HANA Performance Guide for Developers, "Optimization Features in Calculation Views" … "Avoid Long Build Times for Calculation Views" (chapter 7)
 > - SAP HANA Cloud, SAP HANA Database Performance Guide for Developers, "Schema Design" … "Avoiding Long Build Times for Calculation Views" (QRC 3/2026)
@@ -49,6 +51,7 @@
 | `HANA-PERF-020` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files, `.hdbdd`, `.hdbcds` | Yes | `ORDER BY` whose order SAP HANA does not keep: in a subquery, a view, `INSERT ... SELECT`, or a table variable that only later queries read. |
 | `HANA-PERF-021` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files | Yes | `IMPORT FROM CSV FILE` without `THREADS` or `BATCH`. |
 | `HANA-PERF-022` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` | SQL and SQLScript files | No | `ALTER SYSTEM ALTER CONFIGURATION` turns off the ESX or HEX execution engine. |
+| `HANA-PERF-023` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files | No | `FROM` items or a join whose sides no condition relates (cross product). |
 | `HANA-PERF-101` | `Information` | `checkJoinCardinalityInfo` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.calculationview`, `.hdbcalculationview` | No | Join or star join without a cardinality. |
 | `HANA-PERF-102` | `Hint` | `checkOptimizeJoinColumns` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.calculationview`, `.hdbcalculationview` | Yes | Prunable join (outer or referential, `..1` cardinality) without _Optimize Join Columns_. |
 | `HANA-PERF-103` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.calculationview`, `.hdbcalculationview` | No | Calculated attribute or measure used as a join attribute. |
@@ -95,7 +98,7 @@ A calculation view takes the directives in XML comments (`<!-- hanasql-analyze-d
 
 ---
 
-## 3. Performance Rules (`HANA-PERF-001` – `HANA-PERF-022`)
+## 3. Performance Rules (`HANA-PERF-001` – `HANA-PERF-023`)
 
 ### `HANA-PERF-001` Legacy Calculation Engine (`CE_*`) Plan Operators
 - **Severity:** `Warning` (`Error` when the target platform set is `cloud` alone, `sql-intellisense.md` §11.4, as `CE_*` functions are removed in SAP HANA Cloud SQLScript; a mixed set such as `["hdi", "cloud"]` keeps `Warning`)
@@ -596,6 +599,66 @@ The Troubleshooting Guides add the hint to measure how long a query takes to com
 
 ---
 
+### `HANA-PERF-023` Cross Product Without a Relating Condition
+
+> Source: SAP HANA Performance Guide for Developers, "Case-Study Conclusions", "Rearranging Join Predicates"
+> Source: SAP HANA Cloud, SAP HANA Database Performance Guide for Developers, "Rearranging Join Predicates"
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "SELECT Statement (Data Manipulation)" § `<joined_table>`
+> Source: SAP HANA Cloud, SAP HANA Database SQL Reference Guide, "SELECT Statement (Data Manipulation)" § `<joined_table>`
+
+- **Severity:** `Information`
+- **Facts:** a `,` between `FROM` items is a `CROSS JOIN`: each row of one side is paired with each row of the other. An inner join does not have to reduce rows, so even small inputs multiply, and in the worst case the intermediate result is the whole cross product. The case study of the Platform guide traces an out-of-memory error to such a result; its remedy is more filters and join conditions. A filter that relates two tables but cannot be evaluated on one of them runs as a filter above a `CROSS PRODUCT` operator (`HANA-PERF-012`). `CROSS JOIN` takes a table on each side (the Cloud reference also allows a joined table on the right).
+- **Definitions** (per query level: the `FROM` clause and the `WHERE` clause after one `SELECT`; each operand of a set operation and each subquery is a level of its own):
+  - A _source_ is a table expression of the `FROM` clause: a table or view name, a `:<table_variable>`, a function call, or a derived table `( <query> )`, with its alias. A source answers to its alias; without one, to its name and to its last name part.
+  - A _reference_ is `<q>.<column>`, `<q>` being one or more name parts; it refers to the source that answers to `<q>`. A qualifier that names no source of the level (a correlation name of an outer query, a cursor row) refers to nothing. An _unqualified column_ is a word or quoted identifier that is not a qualifier, function name, keyword, type, reserved operand or `:<variable>`.
+  - A _conjunct_ is an operand of a top-level `AND` of a `WHERE` or `ON` condition (the `AND` of `BETWEEN` excluded). Its references include those inside nested subqueries (`EXISTS (SELECT 1 FROM c WHERE c.k = a.k AND c.j = b.j)` relates `a` and `b`).
+  - Two sources are _related_ when one conjunct of the level refers to both, when they are the two sides of a `CROSS JOIN`, `NATURAL JOIN` or `JOIN ... USING (...)` (each side being all sources it joins), when a derived table or function call refers to the other source in its own text (a correlated derived table), or when an `ON` conjunct of the join between them has an unqualified column. Relation is transitive: `a, b, c WHERE a.k = b.k AND b.j = c.j` relates all three.
+  - A _one-row source_ is `DUMMY` (or `SYS.DUMMY`), a derived table whose query has no set operator and either has `TOP 1` or `LIMIT 1`, selects an aggregate function (not followed by `OVER`) without `GROUP BY`, or reads `DUMMY` alone. A _function source_ is a function call (a table function, `UNNEST`, a series generator): how many rows it returns is not known offline.
+- **AST / Lexical Trigger:** the sources of the level fall into groups of related sources. The group of the first source that is neither a one-row nor a function source is the main group. Each other group that holds such a source is reported once, at its first source in text order:
+  1. _Comma form:_ the source follows a `,` (or is the first source of a `,`-separated item). Span: the source with its alias.
+  2. _Join form:_ the source is the right side of `[INNER | LEFT | RIGHT | FULL [OUTER]] JOIN ... ON <condition>`: the condition refers to no column (`ON 1 = 1`), or only to sources of one side (`ON a.x = 5`, `ON b.k = 'X'`). Span: `ON` through the end of the condition.
+  
+  Not reported (stays silent when in doubt):
+  - a `CROSS JOIN`, which is written on purpose, and the sources it joins;
+  - a group of one-row and function sources only;
+  - a join with a cardinality of `ONE` or `EXACT ONE` on either side (`MANY TO ONE JOIN`): it declares at most one matching row;
+  - the whole level when a `WHERE` conjunct has an unqualified column outside its nested subqueries, which may belong to any source (`FROM t1, t2 WHERE a1 = b1`, a SQLScript variable written without `:`);
+  - the whole level when its `FROM` clause has a form the rule does not read: `LATERAL`, `CASE JOIN`, `APPLY`, a parenthesized join tree, nested joins whose `ON` conditions follow each other (`a JOIN b JOIN c ON ... ON ...`), `FOR SYSTEM_TIME` / `FOR APPLICATION_TIME`, or any other unexpected token.
+  
+  A filter on one key that leaves a single row (`FROM orders o, settings s WHERE s.key = 'X'`) is still reported: offline the rule cannot tell a key from another column.
+- **Rationale:** a missing join condition multiplies the row counts of the sides. The result is rarely what was meant, and even small inputs produce large intermediate results that cost memory and time.
+- **Diagnostic Span & Message:**
+  - Comma form: `'<source>' is not related to the other FROM items by any WHERE condition, so every row is paired with every row of the others (cross product). Add the join condition, or write CROSS JOIN if the cross product is intended.`
+  - Join form: `Join condition does not relate the joined sides, so every row is paired with every row of the other side (cross product). Compare columns of both sides, or write CROSS JOIN if the cross product is intended.`
+  
+  `<source>` is the alias, or the name as written. For a derived table, whose `CROSS JOIN` the Platform reference does not list, an intended cross product is suppressed with a directive (§2).
+- **QuickFix:** none: the missing condition is not known.
+  - **Before:**
+
+    ```sql
+    SELECT p.parcel_no, d.depot_name FROM parcels p, depots d WHERE p.weight_kg > 20;
+    SELECT p.parcel_no, r.route_code FROM parcels p INNER JOIN routes r ON p.state = 'NEW';
+    ```
+
+  - **After:**
+
+    ```sql
+    SELECT p.parcel_no, d.depot_name FROM parcels p, depots d WHERE p.depot_id = d.depot_id AND p.weight_kg > 20;
+    SELECT p.parcel_no, r.route_code FROM parcels p INNER JOIN routes r ON r.route_id = p.route_id AND p.state = 'NEW';
+    ```
+
+  - **Not reported:**
+
+    ```sql
+    SELECT p.parcel_no, w.week_no FROM parcels p CROSS JOIN calendar_weeks w;
+    SELECT p.parcel_no, t.total FROM parcels p, (SELECT SUM(weight_kg) AS total FROM parcels) t;
+    SELECT p.parcel_no, s.stop_no FROM parcels p, routes r, stops s WHERE p.route_id = r.route_id AND s.route_id = r.route_id;
+    ```
+
+- **Live connection (planned):** resolving unqualified columns and keys against the catalog decides the levels this offline rule skips, and the `CROSS PRODUCT` operator of the plan can confirm a finding.
+
+---
+
 ## 4. SQLScript Error-Handling & Reliability Rules (`HANA-LINT-001` – `HANA-LINT-009`)
 
 ### `HANA-LINT-001` Swallowed Exception in `DECLARE EXIT HANDLER`
@@ -1018,7 +1081,7 @@ Every guideline of the two Performance Guides that can be read from source text 
 | Implicit type casting | Explicit conversion of the column: `HANA-PERF-013`. Implicit casts need column types |
 | Non-equijoin or `OR` in outer joins | `HANA-PERF-011` |
 | Calculated join predicates, parameters, several tables | `HANA-PERF-012` |
-| Rearranging join predicates | `HANA-PERF-012` (filter form, qualified columns) |
+| Rearranging join predicates | `HANA-PERF-012` (filter form, qualified columns); `HANA-PERF-023` when no condition relates the tables at all |
 | Cyclic joins | Not checked: needs the join graph with key relations over all predicates |
 | Multi-table filter or constant projection in a subquery below an outer join | Not checked: needs column-to-table resolution inside derived tables |
 | Disjunctive `EXISTS` / `IN` | `HANA-PERF-009` |
@@ -1026,6 +1089,7 @@ Every guideline of the two Performance Guides that can be read from source text 
 | Set operations | `HANA-PERF-010` (`UNION` only) |
 | Multiple-column joins | Not checked: the concatenated index is a schema decision |
 | Hints | §7; `WITH HINT` reported by `HANA-PERF-006` |
+| Case studies: inner joins that multiply small inputs into a large intermediate result | `HANA-PERF-023` (no condition relates the sides). Joins that relate the sides but still multiply rows need data. Platform guide only |
 | HEX memory, read-enabled replicas | Not checked: system configuration (`[CLOUD]` only) |
 | Reduce complexity and dependencies; `NO_INLINE` | Not checked: no static threshold |
 | SQLScript optimizer: inlining and procedure flattening | `HANA-PERF-020`, `HANA-LINT-009`: an `ORDER BY` that merging turns into an inner sort |
