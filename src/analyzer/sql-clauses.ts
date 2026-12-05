@@ -39,6 +39,7 @@ import {
   type StatementScope,
   type StatementWalkerHooks,
 } from './sql-statements';
+import { builtinTypeTypo, tableTypeTypos } from './type-typos';
 import { matchKeywordTypo, suggestOptionKeyword, suggestSlotKeyword } from './typo';
 import {
   BLOCK_STOPS,
@@ -240,6 +241,20 @@ export function createClauseHooks(
     if (t?.type !== 'word' || KEYWORDS.has(t.text.toUpperCase())) return;
     const fix = suggestSlotKeyword(t.text, words);
     if (fix) throw new Stop({ ruleId: 'HANA-SYN-021', tokIdx: k, message: `Unknown keyword '${t.text}' ${context}. Did you mean '${fix}'?`, replaceWith: fix });
+  };
+  /**
+   * Throws `HANA-SYN-021` when the type that starts at `k` is a misspelled built-in type, or, for `TABLE (...)` and
+   * `ROW (...)`, has one in a column (`syntax-rules.md` `HANA-SYN-021` item 8). At a `(`, checks the types of the
+   * `<name> <type>` list it opens (cursor parameters). Returns otherwise.
+   */
+  const typeTypo = (k: number, context?: string): void => {
+    const found =
+      tx(k) === '(' ? tableTypeTypos(T, k)[0]
+      : isWord(k, 'TABLE') || isWord(k, 'ROW') ? tableTypeTypos(T, k + 1)[0]
+      : { tokIdx: k, fix: builtinTypeTypo(T, k) };
+    if (!found?.fix || found.tokIdx >= lim) return;
+    const where = context ? ` in ${context}` : '';
+    throw new Stop({ ruleId: 'HANA-SYN-021', tokIdx: found.tokIdx, message: `Unknown data type '${tx(found.tokIdx)}'${where}. Did you mean '${found.fix}'?`, replaceWith: found.fix });
   };
   /**
    * Committed keyword slot (`syntax-rules.md`, `HANA-SYN-042` *Committed and speculative keyword slots*): the word just
@@ -1049,6 +1064,7 @@ export function createClauseHooks(
       cmpSeen = false;
       expr(0);
       if (eat('AS')) {
+        typeTypo(i);
         const from = i;
         let depth = 1;
         for (; i < lim; i++) {
@@ -2787,6 +2803,7 @@ export function createClauseHooks(
     if (!typeStart) {
       throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: before, message: `Incomplete variable declaration: missing data type after '${tx(before)}'.` });
     }
+    typeTypo(i);
     if (w === 'TABLE' || w === 'ROW' || w === 'LIKE') {
       const typeFrom = i;
       while (!atEnd() && !initializerAt(i)) {
@@ -2831,7 +2848,10 @@ export function createClauseHooks(
    * (`HANA-SYN-025` item 9); before any other word it stays speculative.
    */
   const cursorTail = (): void => {
-    if (tx(i) === '(') skipGroup();
+    if (tx(i) === '(') {
+      typeTypo(i);
+      skipGroup();
+    }
     if (!eat('FOR')) {
       const last = i - 1;
       if (isWord(i, 'SELECT') || (isWord(i, 'WITH') && withStart(T, i) === 'query') || (tx(i) === '(' && queryGroupAt(i))) {
@@ -3031,6 +3051,7 @@ export function createClauseHooks(
       i++;
       const typeTok = tok(i);
       if (!typeTok || (typeTok.type !== 'word' && typeTok.type !== 'qident')) throw BAIL;
+      typeTypo(i);
       i++;
       while (tx(i) === '.' && (tok(i + 1)?.type === 'word' || tok(i + 1)?.type === 'qident')) i += 2;
       if (tx(i) === '(') skipGroup();
@@ -3416,11 +3437,8 @@ export function createClauseHooks(
     }
     // A user-defined type is any other word; `(a, b) AS <query>` and `ALTER (<c> ALTER ...)` are long tail.
     if (!typeAt(i) && !(tok(i)?.type === 'word' && !COLUMN_ATTRIBUTE_STARTERS.has(up(i)) && !RESERVED.has(up(i)))) throw BAIL;
-    // `a INTEGR`: an unqualified word of 5+ letters that is a typo of a built-in type (shorter ones may be user-defined)
-    if (!typeAt(i) && up(i).length >= 5 && !KEYWORDS.has(up(i))) {
-      const fix = matchKeywordTypo(tx(i), [...TYPES]);
-      if (fix) throw new Stop({ ruleId: 'HANA-SYN-021', tokIdx: i, message: `Unknown data type '${tx(i)}' in column definition. Did you mean '${fix}'?`, replaceWith: fix });
-    }
+    // `a INTEGR`, `a CHR(10)`: a typo of a built-in type
+    if (!typeAt(i)) typeTypo(i, 'column definition');
     const type = i++;
     while (tx(i) === '.' && (tok(i + 1)?.type === 'word' || tok(i + 1)?.type === 'qident')) i += 2;
     // `VARCHAR()`: the length, precision or dimension of a built-in type is missing
