@@ -173,6 +173,7 @@ Only the 88 reserved words (§3.1) are keywords in every position. Non-reserved 
 | Transactions, routines | `ISOLATION LEVEL`, `READ ONLY\|WRITE\|COMMITTED\|UNCOMMITTED`, `READS\|MODIFIES SQL DATA`, `HEADER\|DDL ONLY` |
 | Table data | `WITH [NO] DATA` (not before `(` or `AS`: a CTE named `data`), `IMPORT\|EXPORT DATA`, `[VALID] FOR DATA DEPENDENCY`, `DELETE\|PRESERVE ROWS` |
 | Predicates | `ESCAPE` before `'` |
+| Regular expression functions | `AFTER` before `'` or `:<name>` (`LOCATE_REGEXPR(AFTER '[0-9]+' IN s)`; `docs/specs/diagnostics/syntax-rules.md`, `HANA-SYN-023` *Clause-Syntax Function Exclusions*) |
 | Import | `SKIP FIRST`, `FIRST ROW` |
 | Sequences | `INCREMENT BY`, `RESET BY`, `NO CYCLE\|MINVALUE\|MAXVALUE`, `MINVALUE\|MAXVALUE` before a number |
 | `NO` option | `NO` before a word that is not a `non-alias` or `word-operator` word (`NO PRIMARY KEY`, `NO FORCE_FIRST_PASSWORD_CHANGE`, but not `no FROM`, `no IS NULL`) |
