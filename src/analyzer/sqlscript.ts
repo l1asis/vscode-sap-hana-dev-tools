@@ -16,6 +16,7 @@ import {
 import { RESERVED, TYPES } from '../formatter/keywords';
 import { analyzeSqlPerformance, declaredArrays, type RoutineParam } from './sql-performance';
 import { analyzeRowOrder } from './sql-order-by';
+import { analyzeCrossProducts } from './sql-cross-product';
 import { parseRoutineHeader } from './sql-header';
 import { joinedValue, staticStringLiterals } from './string-literals';
 import { checkDeclarations, checkReadOnlyWrites } from './sqlscript-writes';
@@ -1740,6 +1741,8 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
     analyzeSqlPerformance({ text, codeTokens, statements, scopes }, diagnostics);
     // HANA-PERF-020, HANA-LINT-009 (performance-rules.md §3, §4)
     analyzeRowOrder({ text, codeTokens, statements, scopes, viewQuery: ctx.embeddedQuery === 'view' }, diagnostics);
+    // HANA-PERF-023 (performance-rules.md §3)
+    analyzeCrossProducts(statements, diagnostics);
     // HANA-LINT-008 (performance-rules.md §4)
     checkVariableColon(text, opts.variableColon ?? 'sql', diagnostics);
   }
