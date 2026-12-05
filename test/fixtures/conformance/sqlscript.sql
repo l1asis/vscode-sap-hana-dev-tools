@@ -527,3 +527,14 @@ BEGIN
   UPDATE orders SET status = 'SEEN' WHERE status = 'NEW';
 END;
 CALL p_touch();
+
+-- @case data manipulation statements in a block
+DO BEGIN
+  DECLARE lt TABLE (order_id INT, amount DECIMAL(10, 2));
+  INSERT INTO :lt VALUES (1, 10.5);
+  INSERT INTO orders (order_id, amount) VALUES (2, 0);
+  UPDATE orders SET amount = 0, region = 'EU' WHERE order_id = 1;
+  DELETE FROM orders WHERE order_id = 2;
+  MERGE INTO orders USING :lt s ON orders.order_id = s.order_id
+  WHEN MATCHED THEN UPDATE SET orders.amount = s.amount;
+END;

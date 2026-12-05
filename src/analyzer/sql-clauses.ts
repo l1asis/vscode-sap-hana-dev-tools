@@ -6,7 +6,7 @@
  * statement extents, and these parsers validate the tokens of one statement `[start, end)`.
  *
  * Covered statements: queries (`SELECT`, `WITH ... SELECT`, `( query )`, set operations), `INSERT`, `UPDATE`,
- * `UPSERT` / `REPLACE`, `DELETE`, SQLScript `DECLARE` (variables / cursors), `RETURN`, assignments, `CALL`,
+ * `UPSERT` / `REPLACE`, `DELETE`, the head of `MERGE INTO` up to `USING`, SQLScript `DECLARE` (variables / cursors), `RETURN`, assignments, `CALL`,
  * `SIGNAL` / `RESIGNAL`, `IF` / `ELSEIF` / `WHILE` conditions, HDI / catalog `VIEW` and `SEQUENCE` DDL, table DDL
  * (`[<table_type>] TABLE`, `TYPE ... AS TABLE`, `ALTER TABLE ... ADD | ALTER | DROP`, index / statistics / graph workspace
  * column lists, `PARTITION BY` column lists, window specifications: `sql-sqlscript.md` §4.12), `CREATE | ALTER USERGROUP`
@@ -1889,6 +1889,69 @@ export function createClauseHooks(
     }
   };
 
+  /**
+   * `HANA-SYN-025`: the table name of a DML statement is missing after the word before `i` (`INSERT INTO`, `UPSERT`,
+   * `DELETE FROM`, `MERGE INTO`): a reserved word, `(`, `;` or the statement end stands where it belongs. No table name
+   * is reserved, and no clause comes between the word and the table. No QuickFix: the table is unknown.
+   */
+  const missingDmlTarget = (production: string): void => {
+    const t = tok(i);
+    if (t && t.text !== '(' && t.text !== ';' && !(t.type === 'word' && RESERVED.has(up(i)))) return;
+    throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: i - 1, message: `Incomplete ${production}: missing table name after '${shownAt(i - 1)}'.` });
+  };
+
+  /** The group opened at `open` holds a query: `(SELECT`, `(WITH`, or a nested `((`. */
+  const queryGroupAt = (open: number): boolean => isWord(open + 1, 'SELECT') || isWord(open + 1, 'WITH') || tx(open + 1) === '(';
+
+  /**
+   * `HANA-SYN-025`: `VALUES` (the token before `i`) is not followed by `(`. A value list that ends at `;`, the statement
+   * end or a clause word (`WITH`, `WHERE`, a block keyword) gets a QuickFix that encloses it; `VALUES` before the end
+   * misses the whole list.
+   */
+  const valuesWithoutParens = (production: string): never => {
+    const kw = i - 1;
+    if (atEnd() || tx(i) === ';' || BLOCK_STOPS.has(up(i)) || isWord(i, 'WITH') || isWord(i, 'WHERE')) {
+      throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: kw, message: `Incomplete ${production}: missing a value list after 'VALUES'.` });
+    }
+    let k = i;
+    let depth = 0;
+    for (; k < lim; k++) {
+      const x = tx(k);
+      if (x === '(' || x === '[') depth++;
+      else if (x === ')' || x === ']') {
+        if (depth === 0) break;
+        depth--;
+      } else if (depth === 0 && (x === ';' || (T[k].type === 'word' && (BLOCK_STOPS.has(up(k)) || up(k) === 'WITH' || up(k) === 'WHERE')))) break;
+    }
+    const fixable = depth === 0 && k > i && (k >= lim || tx(k) !== ')');
+    throw new Stop({
+      ruleId: 'HANA-SYN-025',
+      tokIdx: kw,
+      message: `Incomplete ${production}: missing '(' after 'VALUES'.`,
+      ...(fixable
+        ? { fixes: [{ title: 'Enclose the VALUES list in parentheses', from: [i, 'start'], to: [i, 'start'], text: '(', preferred: true, more: [{ from: [k - 1, 'end'], to: [k - 1, 'end'], text: ')' }] }] }
+        : {}),
+    });
+  };
+
+  /**
+   * `UPDATE <target> [[AS] <alias>]` followed, at `i`, by something other than `SET`: a column assignment
+   * (`<column> =`, `<alias>.<column> =`) misses the `SET` before it, with `Insert 'SET'`; the statement end or `WHERE` misses the whole set
+   * clause. Any other token returns: it may start a clause the parser does not model (`FROM`, `PARTITION`, `FOR PORTION
+   * OF`).
+   */
+  const updateWithoutSet = (): void => {
+    const last = i - 1;
+    let k = i;
+    while (isNameTok(k) && tx(k + 1) === '.') k += 2;
+    if (isNameTok(k) && tx(k + 1) === '=') {
+      throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: last, message: `Incomplete UPDATE statement: missing 'SET' after '${tx(last)}'.`, insert: { afterTok: last, text: ' SET' } });
+    }
+    if (atEnd() || tx(i) === ';' || BLOCK_STOPS.has(up(i)) || isWord(i, 'WHERE')) {
+      throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: last, message: `Incomplete UPDATE statement: missing a SET clause after '${tx(last)}'.` });
+    }
+  };
+
   const statement = (scope: StatementScope): void => {
     const w = up(i);
     ddlEndsStatement = false;
@@ -1928,13 +1991,32 @@ export function createClauseHooks(
         }
         // `INTO` is optional after UPSERT / REPLACE, so a word there may be the table (`UPSERT intro VALUES ...`)
         eat('INTO');
+        missingDmlTarget(`${w} statement`);
         targetName();
-        if (tx(i) === '(' && !isWord(i + 1, 'SELECT') && !isWord(i + 1, 'WITH')) insertColumns();
+        const target = i - 1;
+        if (tx(i) === '(' && !queryGroupAt(i)) {
+          const skippedBefore = skipped.length;
+          insertColumns();
+          // A column list holds names only and is followed by the values or the query; any other group holds values,
+          // unless the values or the query follow it (a broken column list: `t () VALUES ()`, `(a KEY) VALUES (...)`)
+          const columns = skipped.length === skippedBefore;
+          const listFollows = isWord(i, 'VALUES') || isWord(i, 'SELECT') || isWord(i, 'WITH') || tx(i) === '(';
+          if (!columns && !listFollows) {
+            throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: target, message: `Incomplete ${w} statement: missing 'VALUES' after '${tx(target)}'.`, insert: { afterTok: target, text: ' VALUES' } });
+          }
+          if (atEnd() || tx(i) === ';' || BLOCK_STOPS.has(up(i))) {
+            throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: i - 1, message: `Incomplete ${w} statement: missing a VALUES list or a query after ')'.` });
+          }
+          // `INSERT INTO t (a, b) (1, 2)`: a value list right after the column list
+          if (columns && tx(i) === '(' && !queryGroupAt(i)) {
+            throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: i - 1, message: `Incomplete ${w} statement: missing 'VALUES' after ')'.`, insert: { afterTok: i - 1, text: ' VALUES' } });
+          }
+        }
         if (!isWord(i, 'VALUES') && !isWord(i, 'SELECT') && !isWord(i, 'WITH') && tx(i) !== '(') {
           slotTypo(i, ['VALUES', 'SELECT'], `after the ${w} target`);
         }
         if (eat('VALUES')) {
-          if (tx(i) !== '(') throw BAIL;
+          if (tx(i) !== '(') valuesWithoutParens(`${w} statement`);
           primary();
           if (w !== 'INSERT') {
             if (eat('WHERE')) {
@@ -1961,14 +2043,21 @@ export function createClauseHooks(
         i++;
         targetName();
         const aliasAt = i;
+        // `UPDATE t a = 1`: the column would otherwise be read as an alias
+        updateWithoutSet();
         alias(['SET'], 'UPDATE target', false);
         if (!isWord(i, 'SET')) {
           // `UPDATE t ST a = 1`: the typo was read as an alias, or stands where SET belongs
           slotTypo(i, ['SET'], "after the UPDATE target");
           if (i === aliasAt + 1) slotTypo(aliasAt, ['SET'], "after the UPDATE target");
+          updateWithoutSet();
           throw BAIL;
         }
         expect('SET');
+        // `SET` before the end, a clause word or `,`: the first assignment is missing (`SET (<subquery>)` is the other form)
+        if (atEnd() || [';', ','].includes(tx(i)) || BLOCK_STOPS.has(up(i)) || ['WHERE', 'FROM', 'WITH'].includes(up(i))) {
+          throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: i - 1, message: "Incomplete UPDATE statement: missing an assignment after 'SET'." });
+        }
         for (;;) {
           if (tx(i) === '(') throw BAIL;
           targetName();
@@ -1992,13 +2081,39 @@ export function createClauseHooks(
       case 'DELETE': {
         ddlEndsStatement = true;
         i++;
+        // `DELETE HISTORY FROM <t>` deletes from the history of a system-versioned table
+        if (isWord(i, 'HISTORY') && isWord(i + 1, 'FROM')) i++;
+        // A positioned delete without a table (`DELETE WHERE CURRENT OF c`) is valid in data lake Relational Engine
+        if (isWord(i, 'WHERE') && isWord(i + 1, 'CURRENT') && isWord(i + 2, 'OF')) throw BAIL;
         eat('FROM');
+        missingDmlTarget('DELETE statement');
         targetName();
         alias(['WHERE', 'WITH', ';', ...BLOCK_STOPS], 'DELETE target', false);
         if (eat('WHERE')) dmlWhere();
         if (isWord(i, 'WITH')) throw BAIL;
         finish('DELETE statement');
         return;
+      }
+      case 'MERGE': {
+        // `MERGE INTO <target> [PARTITION (<n>)] [[AS] <alias>] USING ...`; `MERGE DELTA` is another statement.
+        // The source, the condition and the merge operations after `USING` are long tail.
+        if (!isWord(i + 1, 'INTO')) throw BAIL;
+        ddlEndsStatement = true;
+        i += 2;
+        missingDmlTarget('MERGE statement');
+        targetName();
+        if (isWord(i, 'PARTITION') && tx(i + 1) === '(') {
+          i++;
+          skipGroup();
+        }
+        alias(['USING'], 'MERGE target', false);
+        if (isWord(i, 'USING')) throw BAIL;
+        // `MERGE INTO t ON ...`, `MERGE INTO t x s ON ...`: no clause but `USING` follows the target and its alias
+        const t = tok(i);
+        if (t && (isWord(i, 'ON') || t.text === '(' || t.type === 'var' || isNameTok(i))) {
+          throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: i, message: `Incomplete MERGE statement: missing 'USING <source>' before '${isWord(i, 'ON') ? 'ON' : tx(i)}'.` });
+        }
+        throw BAIL;
       }
       case 'RETURN':
         ddlEndsStatement = true;

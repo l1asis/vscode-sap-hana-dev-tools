@@ -24,6 +24,11 @@
  * or `CAST`, or the operand, list or query after a word that needs one (`HANA-SYN-025` items 4 and 7). Each mutant gets
  * exactly one syntax error.
  *
+ * DML operators (`drop-update-set`, `drop-update-assignment`, `drop-insert-values`, `drop-values-parens`,
+ * `drop-dml-target`, `drop-merge-using`): remove the `SET` or the first assignment of an `UPDATE`, the `VALUES` or the
+ * parentheses of a value list, the table of a DML statement, or the `USING` of a `MERGE INTO` (`HANA-SYN-025` item 8).
+ * Each mutant gets exactly one syntax error.
+ *
  * Spec: docs/specs/diagnostics/conformance-harness.md §3
  */
 import test from 'node:test';
@@ -330,6 +335,114 @@ function querySites(text: string): QuerySite[] {
   return sites;
 }
 
+type DmlOperator = 'drop-update-set' | 'drop-update-assignment' | 'drop-insert-values' | 'drop-values-parens' | 'drop-dml-target' | 'drop-merge-using';
+
+interface DmlSite {
+  readonly operator: DmlOperator;
+  /** Offset ranges removed, each with the white space before it. */
+  readonly cuts: ReadonlyArray<readonly [number, number]>;
+}
+
+/**
+ * The sites of the DML operators (§3.2), in a statement that starts with its verb (after `;`, at the start, or after a
+ * word of catalog role `compound-boundary-prev`) outside a `MERGE` statement: the `SET` of `UPDATE <target> [[AS]
+ * <alias>] SET` and its first assignment; the `VALUES` of `INSERT INTO | UPSERT | REPLACE <target> [(<columns>)] VALUES (`
+ * and the parentheses of its list (when white space separates `VALUES` from `(`); the target of `INSERT INTO`, `UPSERT [INTO]`, `REPLACE [INTO]`, `DELETE [HISTORY]
+ * [FROM]` and `MERGE INTO` when no alias follows it; and the `USING` of `MERGE INTO`.
+ */
+function dmlSites(text: string): DmlSite[] {
+  const code = tokenize(maskForeignBodies(text)).filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
+  const up = (k: number): string => (code[k]?.type === 'word' ? code[k].text.toUpperCase() : '');
+  const tx = (k: number): string => code[k]?.text ?? '';
+  const isName = (k: number): boolean => code[k]?.type === 'qident' || (code[k]?.type === 'word' && !RESERVED.has(up(k)));
+  /** Last token of the table name at `k` (`:lt`, `s.t`, `"T"`), or -1. */
+  const targetEnd = (k: number): number => {
+    if (code[k]?.type === 'var') return k;
+    if (!isName(k)) return -1;
+    while (tx(k + 1) === '.' && isName(k + 2)) k += 2;
+    return k;
+  };
+  /** Index of the `)` that closes the `(` at `k`. */
+  const close = (k: number): number => {
+    let depth = 0;
+    for (let j = k; j < code.length; j++) {
+      if (tx(j) === '(') depth++;
+      else if (tx(j) === ')' && --depth === 0) return j;
+    }
+    return code.length;
+  };
+  /** The words removed by a cut `[a, b]`, with the white space before them. */
+  const span = (a: number, b: number): readonly [number, number] => [code[a - 1].end, code[b].end];
+  /** No alias after the target ends at `k`: a reserved word, `(`, `;` or the end follows. */
+  const bare = (k: number): boolean => !code[k + 1] || tx(k + 1) === '(' || tx(k + 1) === ';' || (code[k + 1].type === 'word' && RESERVED.has(up(k + 1)));
+  const sites: DmlSite[] = [];
+  const site = (operator: DmlOperator, ...cuts: Array<readonly [number, number]>): void => {
+    sites.push({ operator, cuts });
+  };
+  let merge = false;
+  code.forEach((t, k) => {
+    if (t.text === ';') merge = false;
+    const w = up(k);
+    if (!['UPDATE', 'INSERT', 'UPSERT', 'REPLACE', 'DELETE', 'MERGE'].includes(w)) return;
+    if (k > 0 && tx(k - 1) !== ';' && !COMPOUND_BOUNDARY_PREV_WORDS.has(up(k - 1))) return;
+    if (merge) return;
+    if (w === 'MERGE') {
+      if (up(k + 1) !== 'INTO') return;
+      merge = true;
+      const end = targetEnd(k + 2);
+      if (end < 0) return;
+      if (bare(end)) site('drop-dml-target', span(k + 2, end));
+      for (let j = end + 1; j < code.length && tx(j) !== ';'; j++) {
+        if (up(j) === 'USING') {
+          site('drop-merge-using', span(j, j));
+          break;
+        }
+        if (code[j].type !== 'word' && code[j].type !== 'qident') break;
+      }
+    } else if (w === 'UPDATE') {
+      const end = targetEnd(k + 1);
+      if (end < 0) return;
+      let j = end + 1;
+      if (up(j) === 'AS') j++;
+      if (up(j) !== 'SET' && isName(j)) j++;
+      if (up(j) !== 'SET' || tx(j + 1) === '(') return;
+      site('drop-update-set', span(j, j));
+      // The first assignment, up to its `,` or the next clause
+      let depth = 0;
+      let e = j + 1;
+      for (; e < code.length; e++) {
+        const x = tx(e);
+        if (x === '(') depth++;
+        else if (x === ')') depth--;
+        else if (depth === 0 && (x === ',' || x === ';' || ['FROM', 'WHERE', 'WITH', ...BLOCK_STOPS].includes(up(e)))) break;
+      }
+      if (e > j + 1) site('drop-update-assignment', span(j + 1, e - 1));
+    } else if (w === 'DELETE') {
+      let j = k + 1;
+      if (up(j) === 'HISTORY' && up(j + 1) === 'FROM') j++;
+      if (up(j) === 'FROM') j++;
+      const end = targetEnd(j);
+      // `DELETE WHERE CURRENT OF c` is a valid positioned delete in data lake Relational Engine
+      if (end < 0 || !bare(end) || (j === k + 1 && up(end + 1) === 'WHERE' && up(end + 2) === 'CURRENT')) return;
+      site('drop-dml-target', span(j, end));
+    } else {
+      let j = k + 1;
+      if (w === 'INSERT' && up(j) !== 'INTO') return;
+      if (up(j) === 'INTO') j++;
+      const end = targetEnd(j);
+      if (end < 0) return;
+      if (bare(end)) site('drop-dml-target', span(j, end));
+      let v = end + 1;
+      if (tx(v) === '(' && !['SELECT', 'WITH'].includes(up(v + 1))) v = close(v) + 1;
+      if (up(v) !== 'VALUES' || tx(v + 1) !== '(') return;
+      site('drop-insert-values', span(v, v));
+      // The `(` alone, so the first value stays apart from `VALUES`; the `)` with the white space before it
+      if (code[v + 1].start > code[v].end) site('drop-values-parens', [code[v + 1].start, code[v + 1].end], span(close(v + 1), close(v + 1)));
+    }
+  });
+  return sites;
+}
+
 function mutants(src: Source): Mutant[] {
   const lineOf = (at: number): number => src.text.slice(0, at).split('\n').length;
   const contextAt = (at: number): string => {
@@ -355,7 +468,13 @@ function mutants(src: Source): Mutant[] {
     context: contextAt(to),
     exactlyOne: true,
   }));
-  return [...dropSemicolon, ...dropSignalWord, ...dropQueryPart];
+  const dropDmlPart = dmlSites(src.text).map(({ operator, cuts }) => {
+    let text = src.text;
+    for (const [from, to] of [...cuts].reverse()) text = text.slice(0, from) + text.slice(to);
+    const to = cuts[0][1];
+    return { key: `${src.id}:${lineOf(to)}:${operator}`, text, context: contextAt(to), exactlyOne: true };
+  });
+  return [...dropSemicolon, ...dropSignalWord, ...dropQueryPart, ...dropDmlPart];
 }
 
 const errorsOf = (m: Mutant, languageId: string): string[] =>
@@ -390,6 +509,8 @@ test('mutation sweep: sources and sites are seeded', () => {
     'drop-over-window',
   ];
   for (const operator of queryOperators) assert.ok(countOf(operator) >= 2, `expected >= 2 ${operator} mutants, found ${countOf(operator)}`);
+  const dmlOperators: DmlOperator[] = ['drop-update-set', 'drop-update-assignment', 'drop-insert-values', 'drop-values-parens', 'drop-dml-target', 'drop-merge-using'];
+  for (const operator of dmlOperators) assert.ok(countOf(operator) >= 2, `expected >= 2 ${operator} mutants, found ${countOf(operator)}`);
   const keys = new Set(all.flatMap((s) => s.mutants.map((m) => m.key)));
   const stale = [...KNOWN_GAPS.keys()].filter((k) => !keys.has(k));
   assert.deepEqual(stale, [], 'KNOWN_GAPS entries that name no mutant');
@@ -462,4 +583,33 @@ test('mutation sweep: SIGNAL site scan', () => {
   assert.deepEqual(dropped("SIGNAL c; UPDATE t SET MESSAGE_TEXT = 'x';"), []);
   // The `SQL_ERROR_CODE` of a handler or condition declaration holds no site
   assert.deepEqual(dropped('DECLARE c CONDITION FOR SQL_ERROR_CODE 10001;\nDECLARE EXIT HANDLER FOR SQL_ERROR_CODE 301 RESIGNAL;'), []);
+});
+
+test('mutation sweep: DML site scan', () => {
+  /** Each DML mutant as `<operator>: <text>`. */
+  const dropped = (s: string): string[] =>
+    dmlSites(s).map(({ operator, cuts }) => {
+      let text = s;
+      for (const [from, to] of [...cuts].reverse()) text = text.slice(0, from) + text.slice(to);
+      return `${operator}: ${text}`;
+    });
+  assert.deepEqual(dropped('UPDATE t x SET x.a = 1, b = 2 WHERE c = 1;'), [
+    'drop-update-set: UPDATE t x x.a = 1, b = 2 WHERE c = 1;',
+    'drop-update-assignment: UPDATE t x SET, b = 2 WHERE c = 1;',
+  ]);
+  assert.deepEqual(dropped('INSERT INTO s.t (a) VALUES (f(1));'), [
+    'drop-dml-target: INSERT INTO (a) VALUES (f(1));',
+    'drop-insert-values: INSERT INTO s.t (a) (f(1));',
+    'drop-values-parens: INSERT INTO s.t (a) VALUES f(1);',
+  ]);
+  // A target followed by an alias holds no target site: the alias would become the table
+  assert.deepEqual(dropped('MERGE INTO t x USING s ON x.a = s.a WHEN MATCHED THEN UPDATE SET a = 1;'), ['drop-merge-using: MERGE INTO t x s ON x.a = s.a WHEN MATCHED THEN UPDATE SET a = 1;']);
+  assert.deepEqual(dropped('DELETE HISTORY FROM t WHERE a = 1;\nDELETE t x WHERE a = 1;'), ['drop-dml-target: DELETE HISTORY FROM WHERE a = 1;\nDELETE t x WHERE a = 1;']);
+  // Not a statement start (a trigger event, a cursor's FOR UPDATE), the operations of a MERGE, a positioned delete
+  // without FROM, glued `VALUES(`, and an UPDATE whose target the parser does not model (TOP)
+  assert.deepEqual(
+    dropped('CREATE TRIGGER tr AFTER UPDATE ON t FOR EACH ROW BEGIN END;\nDELETE t WHERE CURRENT OF c;\nUPDATE TOP 1 t SET a = 1;'),
+    []
+  );
+  assert.deepEqual(dropped('UPSERT t VALUES(1);'), ['drop-dml-target: UPSERT VALUES(1);', 'drop-insert-values: UPSERT t(1);']);
 });
