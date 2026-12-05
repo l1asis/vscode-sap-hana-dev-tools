@@ -165,6 +165,8 @@ When you change a rule's behavior, update the row in the same PR. Rows are group
 | [`handler-headers.sql`](syntax/handler-headers.sql) | `HANA-SYN-025` | error | `Insert 'CONTINUE'`<br>`Insert 'EXIT'` |
 | [`handler-headers.sql`](syntax/handler-headers.sql) | `HANA-SYN-042` | error | — |
 | [`incomplete-clauses.sql`](syntax/incomplete-clauses.sql) | `HANA-SYN-025` | error | — |
+| [`incomplete-ddl.sql`](syntax/incomplete-ddl.sql) | `HANA-SYN-021` | error | `Replace 'INTEGR' with 'INTEGER'` |
+| [`incomplete-ddl.sql`](syntax/incomplete-ddl.sql) | `HANA-SYN-025` | error | `Enclose the column definitions in parentheses`<br>`Insert 'AS'`<br>`Insert 'HIDDEN'`<br>`Insert 'KEY'`<br>`Insert 'NULL'`<br>`Insert 'ON'`<br>`Insert 'REFERENCES'`<br>`Insert 'TO'` |
 | [`incomplete-dml.sql`](syntax/incomplete-dml.sql) | `HANA-SYN-025` | error | `Enclose the VALUES list in parentheses`<br>`Insert 'SET'`<br>`Insert 'VALUES'` |
 | [`incomplete-sqlscript.sql`](syntax/incomplete-sqlscript.sql) | `HANA-LINT-005` | hint | `Remove unused variable 'v_total'` |
 | [`incomplete-sqlscript.sql`](syntax/incomplete-sqlscript.sql) | `HANA-LINT-008` | information | `Add ':' prefix` |

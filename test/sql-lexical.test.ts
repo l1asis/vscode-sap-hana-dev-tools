@@ -205,6 +205,30 @@ test('HANA-SYN-024: stray and repeated dot separators', () => {
   assert.deepEqual(syntaxDiags('hanasql', 'SELECT s.t.c, "S".t.*, :tv.c, f(x).y FROM s.t;'), []);
 });
 
+test('HANA-SYN-024: the any table type TABLE(...) of a routine parameter is no stray dot run', () => {
+  const valid: Array<[string, string]> = [
+    ['hanasql', 'CREATE PROCEDURE p_copy (IN it_rows TABLE(...), OUT et_rows TABLE (...)) AS BEGIN et_rows = SELECT * FROM :it_rows; END;'],
+    ['hanasql', 'CREATE OR REPLACE FUNCTION "S"."F_COUNT" (it_rows TABLE( ... )) RETURNS TABLE (n INT) AS BEGIN RETURN SELECT COUNT(*) AS n FROM :it_rows; END;'],
+    ['hanasql', "CREATE PROCEDURE p (@AnalyzerSuppress('HANA-LINT-005') IN it TABLE(...), IN n INT) AS BEGIN SELECT * FROM :it; END;"],
+    ['hanasql', 'CREATE LIBRARY l AS BEGIN PUBLIC PROCEDURE m (IN it TABLE(...)) AS BEGIN SELECT * FROM :it; END; END;'],
+    ['hdbprocedure', 'PROCEDURE p (IN it TABLE(...)) AS BEGIN SELECT * FROM :it; END'],
+  ];
+  for (const [lang, src] of valid) assert.deepEqual(syntaxDiags(lang, src), [], src);
+  // Any other `...` keeps its diagnostic: outside a routine parameter list, or not alone between the parentheses
+  const invalid = [
+    'SELECT ... FROM t;',
+    'CREATE PROCEDURE p (IN it TABLE(a ...)) AS BEGIN END;',
+    'CREATE PROCEDURE p (IN it TABLE(....)) AS BEGIN END;',
+    'DO BEGIN DECLARE v TABLE(...); END;',
+    'CREATE FUNCTION f (IN a INT) RETURNS TABLE(...) AS BEGIN RETURN SELECT 1 AS a FROM DUMMY; END;',
+    'CREATE PROCEDURE p (IN a INT, ...) AS BEGIN END;',
+  ];
+  for (const src of invalid) {
+    const dots = rule(syntaxDiags('hanasql', src), 'HANA-SYN-024').filter((d) => /^\.{3,}$/.test(spanText(src, d)));
+    assert.equal(dots.length, 1, src);
+  }
+});
+
 test('reproduction: corrupted routine header and FROM clause emit lexical diagnostics', () => {
   const src = [
     'FUNCTION com.mycompany.apps::get_total_price (',

@@ -158,3 +158,130 @@ test('statements before a LANGUAGE RLANG / GRAPH routine are still checked', () 
   // The routine's own parameter list stays with the heuristic, which still reports it.
   assert.ok(blamed('hanasql', 'CREATE PROCEDURE p (IN a INT b INT) LANGUAGE RLANG AS\nBEGIN\n  x <- 1\nEND;').includes('HANA-SYN-023:b'));
 });
+
+/** `RULE:span|message|fix titles (preferred marked with *)` for every syntax diagnostic. */
+const rows = (lang: string, src: string): string[] =>
+  syntaxDiags(lang, src).map((d) => `${d.ruleId}:${src.slice(d.start, d.end)}|${d.message}|${d.fixes.map((f) => f.title + (f.isPreferred ? '*' : '')).join(', ')}`);
+
+test('incomplete DDL statements: a missing name, keyword, list, size or value (HANA-SYN-025 item 10)', () => {
+  const cases: Array<[string, string]> = [
+    ['CREATE TABLE t ();', "HANA-SYN-025:(|Incomplete table definition: missing column definition after '('.|"],
+    ['CREATE TABLE (a INT);', "HANA-SYN-025:TABLE|Incomplete table definition: missing table name after 'TABLE'.|"],
+    ['CREATE COLUMN TABLE;', "HANA-SYN-025:TABLE|Incomplete table definition: missing table name after 'TABLE'.|"],
+    ['DROP TABLE;', "HANA-SYN-025:TABLE|Incomplete DROP statement: missing object name after 'TABLE'.|"],
+    ['DROP PUBLIC SYNONYM;', "HANA-SYN-025:SYNONYM|Incomplete DROP statement: missing object name after 'SYNONYM'.|"],
+    ['CREATE TABLE t (a VARCHAR());', "HANA-SYN-025:(|Incomplete data type: missing the size of 'VARCHAR' after '('.|"],
+    ['CREATE TABLE t (a INT PRIMARY);', "HANA-SYN-025:PRIMARY|Incomplete column definition: missing 'KEY' after 'PRIMARY'.|Insert 'KEY'*"],
+    ['CREATE TABLE t (a INT NOT);', "HANA-SYN-025:NOT|Incomplete column definition: missing 'NULL' or 'HIDDEN' after 'NOT'.|Insert 'NULL'*, Insert 'HIDDEN'"],
+    ['CREATE TABLE t (a INT NOT NUL);', "HANA-SYN-021:NUL|Unknown keyword 'NUL' after 'NOT'. Did you mean 'NULL'?|Replace 'NUL' with 'NULL'*"],
+    ['CREATE TABLE t (a INT DEFAULT);', "HANA-SYN-025:DEFAULT|Incomplete column definition: missing a value after 'DEFAULT'.|"],
+    ['CREATE TABLE t (a INT DEFAULT, b INT);', "HANA-SYN-025:DEFAULT|Incomplete column definition: missing a value after 'DEFAULT'.|"],
+    ['CREATE TABLE t (a INT, FOREIGN KEY (a) u (a));', "HANA-SYN-025:)|Incomplete table constraint: missing 'REFERENCES' after ')'.|Insert 'REFERENCES'*"],
+    ['CREATE TABLE t (a INT, PRIMARY KEY ());', "HANA-SYN-025:(|Incomplete column list: missing column name after '('.|"],
+    ['CREATE VIEW v SELECT a FROM t;', "HANA-SYN-025:v|Incomplete view definition: missing 'AS' after 'v'.|Insert 'AS'*"],
+    ['CREATE VIEW v (a) SELECT a FROM t;', "HANA-SYN-025:)|Incomplete view definition: missing 'AS' after ')'.|Insert 'AS'*"],
+    ['CREATE VIEW v AS;', "HANA-SYN-025:AS|Incomplete view definition: missing query after 'AS'.|"],
+    ['CREATE VIEW AS SELECT a FROM t;', "HANA-SYN-025:VIEW|Incomplete view definition: missing view name after 'VIEW'.|"],
+    ['CREATE INDEX i t (a);', "HANA-SYN-025:i|Incomplete index definition: missing 'ON' after 'i'.|Insert 'ON'*"],
+    ['CREATE INDEX i ON t;', "HANA-SYN-025:t|Incomplete index definition: missing column list after 't'.|"],
+    ['CREATE INDEX ON t (a);', "HANA-SYN-025:INDEX|Incomplete index definition: missing index name after 'INDEX'.|"],
+    ['CREATE INDEX i ON t ();', "HANA-SYN-025:(|Incomplete column list: missing index column name after '('.|"],
+    ['CREATE SEQUENCE;', "HANA-SYN-025:SEQUENCE|Incomplete sequence: missing sequence name after 'SEQUENCE'.|"],
+    ['CREATE TYPE AS TABLE (a INT);', "HANA-SYN-025:TYPE|Incomplete type definition: missing type name after 'TYPE'.|"],
+    ['CREATE TYPE tt AS TABLE ();', "HANA-SYN-025:(|Incomplete type definition: missing column definition after '('.|"],
+    ['GRANT SELECT ON t r;', "HANA-SYN-025:t|Incomplete GRANT statement: missing 'TO' after 't'.|Insert 'TO'*"],
+    ['GRANT SELECT ON SCHEMA s r WITH GRANT OPTION;', "HANA-SYN-025:s|Incomplete GRANT statement: missing 'TO' after 's'.|Insert 'TO'*"],
+    ['GRANT USAGE ON REMOTE SOURCE rs;', "HANA-SYN-025:rs|Incomplete GRANT statement: missing 'TO <grantee>' after 'rs'.|"],
+    ['GRANT SELECT ON t TOO r;', "HANA-SYN-021:TOO|Unknown keyword 'TOO' after the GRANT object. Did you mean 'TO'?|Replace 'TOO' with 'TO'*"],
+    ['ALTER TABLE t ADD c INT;', "HANA-SYN-025:ADD|Incomplete ALTER TABLE statement: missing '(' after 'ADD'.|Enclose the column definitions in parentheses*"],
+    ['ALTER TABLE t ADD c INT b INT;', "HANA-SYN-025:ADD|Incomplete ALTER TABLE statement: missing '(' after 'ADD'.|"],
+    ['ALTER TABLE t ADD ();', "HANA-SYN-025:(|Incomplete ALTER TABLE statement: missing column definition after '('.|"],
+    ['ALTER TABLE t ADD PRIMARY (a);', "HANA-SYN-025:PRIMARY|Incomplete table constraint: missing 'KEY' after 'PRIMARY'.|Insert 'KEY'*"],
+    ['ALTER TABLE t DROP ();', "HANA-SYN-025:(|Incomplete column list: missing column name after '('.|"],
+    ['ALTER TABLE;', "HANA-SYN-025:TABLE|Incomplete ALTER TABLE statement: missing table name after 'TABLE'.|"],
+    ['CREATE COLUMN TABLE t (a INT) PARTITION BY HASH () PARTITIONS 2;', "HANA-SYN-025:(|Incomplete column list: missing partitioning column name after '('.|"],
+  ];
+  for (const [src, expected] of cases) assert.deepEqual(rows('hanasql', src), [expected], src);
+  // In a block, before its END: the incomplete statement only, not also the missing `;`
+  assert.deepEqual(rows('hanasql', 'DO BEGIN\n  DROP TABLE\nEND;'), ["HANA-SYN-025:TABLE|Incomplete DROP statement: missing object name after 'TABLE'.|"]);
+  assert.deepEqual(rows('hanasql', 'DO BEGIN\n  CREATE TABLE t ();\nEND;'), ["HANA-SYN-025:(|Incomplete table definition: missing column definition after '('.|"]);
+  // Headerless HDI artifacts
+  assert.deepEqual(rows('hdbtable', 'COLUMN TABLE t (a INT NOT)'), ["HANA-SYN-025:NOT|Incomplete column definition: missing 'NULL' or 'HIDDEN' after 'NOT'.|Insert 'NULL'*, Insert 'HIDDEN'"]);
+  assert.deepEqual(rows('hdbindex', 'INDEX i t (a)'), ["HANA-SYN-025:i|Incomplete index definition: missing 'ON' after 'i'.|Insert 'ON'*"]);
+  assert.deepEqual(rows('hdbview', 'VIEW v SELECT a FROM t'), ["HANA-SYN-025:v|Incomplete view definition: missing 'AS' after 'v'.|Insert 'AS'*"]);
+});
+
+test('misspelled column data types (HANA-SYN-021 item 8)', () => {
+  const cases: Array<[string, string, string]> = [
+    ['CREATE TABLE t (a INTEGR);', 'INTEGR', 'INTEGER'],
+    ['CREATE TABLE t (a NVARCHR(10));', 'NVARCHR', 'NVARCHAR'],
+    ['CREATE TABLE t (a TIMESTAP NOT NULL);', 'TIMESTAP', 'TIMESTAMP'],
+    ['ALTER TABLE t ADD (a DECIMEL(10, 2));', 'DECIMEL', 'DECIMAL'],
+    ['TYPE tt AS TABLE (a smalint)', 'smalint', 'SMALLINT'],
+  ];
+  for (const [src, typo, fix] of cases) {
+    const lang = src.startsWith('TYPE') ? 'hdbtabletype' : 'hanasql';
+    assert.deepEqual(rows(lang, src), [`HANA-SYN-021:${typo}|Unknown data type '${typo}' in column definition. Did you mean '${fix}'?|Replace '${typo}' with '${fix}'*`], src);
+  }
+  // User-defined types: a word that is no close typo, a short word, a quoted or qualified name
+  assert.deepEqual(rows('hanasql', 'CREATE TABLE t (a my_type, b "INTEGR", c s.INTEGR, d DATS, e TIMS, f amount_t);'), []);
+});
+
+test('incomplete DDL statements: the preferred QuickFix completes the statement', () => {
+  const cases: Array<[string, string]> = [
+    ['CREATE TABLE t (a INT PRIMARY);', 'CREATE TABLE t (a INT PRIMARY KEY);'],
+    ['CREATE TABLE t (a INT NOT, b INT);', 'CREATE TABLE t (a INT NOT NULL, b INT);'],
+    ['CREATE TABLE t (a INT, FOREIGN KEY (a) u (a));', 'CREATE TABLE t (a INT, FOREIGN KEY (a) REFERENCES u (a));'],
+    ['CREATE VIEW v SELECT a FROM t;', 'CREATE VIEW v AS SELECT a FROM t;'],
+    ['CREATE INDEX i t (a);', 'CREATE INDEX i ON t (a);'],
+    ['GRANT SELECT ON s.t r WITH GRANT OPTION;', 'GRANT SELECT ON s.t TO r WITH GRANT OPTION;'],
+    ['ALTER TABLE t ADD a INT, b NVARCHAR(10) NOT NULL;', 'ALTER TABLE t ADD (a INT, b NVARCHAR(10) NOT NULL);'],
+    ['CREATE TABLE t (a INTEGR);', 'CREATE TABLE t (a INTEGER);'],
+  ];
+  for (const [src, expected] of cases) {
+    const fix = syntaxDiags('hanasql', src).flatMap((d) => d.fixes).find((f) => f.isPreferred);
+    assert.ok(fix, `${src}: no preferred fix`);
+    const out = applyTextEdits(src, fix.edits);
+    assert.equal(out, expected, src);
+    assert.deepEqual(rows('hanasql', out), [], out);
+  }
+});
+
+test('complete DDL statements stay clean (negative)', () => {
+  const valid = [
+    'CREATE TABLE t (a INT NOT NULL, b INT NOT HIDDEN, c INT DEFAULT 0 NOT NULL, d INT PRIMARY KEY, e NVARCHAR(10) DEFAULT \'x\');',
+    'CREATE TABLE t (a INT, FOREIGN KEY (a) REFERENCES u (a) ON DELETE CASCADE NOT ENFORCED);',
+    'CREATE TABLE t (a INT DEFAULT NOT NULL);',
+    'CREATE TABLE t (a REAL_VECTOR, b DECIMAL(10, 2), c VARCHAR(10), d my_type());',
+    'CREATE TABLE GROUP g ADD TABLE t1, t2;',
+    'ALTER TABLE GROUP g SET MATCH SCHEMA u;',
+    'CREATE VIEW v (a, b) AS SELECT 1, 2 FROM DUMMY;',
+    "CREATE VIEW v COMMENT 'x' AS SELECT 1 AS a FROM DUMMY;",
+    'CREATE VIEW v (IN p INT) AS SELECT :p AS a FROM DUMMY;',
+    'CREATE STATISTICS ON t (a);',
+    'CREATE STATISTICS s ON t (a) TYPE HISTOGRAM;',
+    'CREATE UNIQUE INDEX i ON t (a DESC);',
+    'CREATE FULLTEXT INDEX i ON t (c) FAST PREPROCESS OFF;',
+    'CREATE SEQUENCE s START WITH 1;',
+    'DROP TABLE t CASCADE;',
+    'DROP TABLE GROUP g;',
+    'DROP PUBLIC SYNONYM s;',
+    'DROP AUDIT POLICY p;',
+    'GRANT SELECT ON SCHEMA s TO r WITH GRANT OPTION;',
+    'GRANT USAGE ON REMOTE SOURCE rs TO r;',
+    'GRANT OPERATOR ON USERGROUP g TO u;',
+    'GRANT CREATE ANY ON SCHEMA s TO u;',
+    'GRANT r TO u;',
+    'ALTER TABLE t ADD CONSTRAINT c PRIMARY KEY (a);',
+    'ALTER TABLE t ADD PRIMARY KEY (a);',
+    'ALTER TABLE t ADD PERIOD FOR APPLICATION_TIME (a, b);',
+    'ALTER TABLE t DROP PRIMARY KEY;',
+    'ALTER TABLE t ALTER (a VARCHAR(10));',
+    'CREATE TYPE tt AS TABLE (a INT);',
+    'UPSERT t VALUES (1) WITH PRIMARY KEY;',
+  ];
+  for (const src of valid) assert.deepEqual(rows('hanasql', src), [], src);
+  // data lake Relational Engine: `DROP TABLE IF EXISTS`; variables named like statement verbs
+  assert.deepEqual(rows('hanasql', 'DROP TABLE IF EXISTS t;'), []);
+  assert.deepEqual(rows('hanasql', 'DO BEGIN\n  DECLARE drop INT;\n  drop = 1;\n  view = SELECT 1 AS a FROM DUMMY;\nEND;'), []);
+});

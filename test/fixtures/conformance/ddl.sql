@@ -267,3 +267,30 @@ CREATE COLUMN TABLE staging (a INT)
 UNLOAD PRIORITY 5;
 CREATE STATISTICS st_amount ON orders (amount) TYPE HISTOGRAM
 REFRESH TYPE MANUAL;
+
+-- @case column constraints written in full
+CREATE COLUMN TABLE shipments (
+  ship_id INTEGER NOT NULL PRIMARY KEY,
+  carrier NVARCHAR(20) DEFAULT 'none' NOT NULL,
+  internal_note NVARCHAR(200) NOT HIDDEN,
+  order_id INTEGER,
+  FOREIGN KEY (order_id) REFERENCES orders (order_id)
+);
+
+-- @case table group
+CREATE TABLE GROUP grp_sales ADD TABLE orders, order_items;
+ALTER TABLE GROUP grp_sales SET MATCH SCHEMA sales_user;
+
+-- @case unnamed statistics object and a dropped table group
+CREATE STATISTICS ON orders (amount);
+DROP TABLE GROUP grp_sales;
+
+-- @case added columns and a primary key constraint
+ALTER TABLE orders ADD (shipped_on DATE, carrier NVARCHAR(20) NOT NULL);
+ALTER TABLE orders ADD PRIMARY KEY (order_id);
+
+-- @case drop statements for named objects
+DROP PUBLIC SYNONYM syn_orders;
+DROP INDEX idx_orders_state;
+DROP SEQUENCE seq_orders;
+DROP VIEW v_open_orders CASCADE;

@@ -615,3 +615,29 @@ DO BEGIN
   open = 1;
   close = :open + 1;
 END;
+
+-- @case any table type parameters of a procedure
+CREATE PROCEDURE p_copy_rows (IN it_rows TABLE(...), OUT et_rows TABLE (...))
+AS
+BEGIN
+  et_rows = SELECT * FROM :it_rows;
+END;
+
+-- @case any table type input parameter of a table function
+CREATE FUNCTION f_count_rows (IN it_rows TABLE (...))
+RETURNS TABLE (row_count BIGINT)
+AS
+BEGIN
+  RETURN SELECT COUNT(*) AS row_count FROM :it_rows;
+END;
+
+-- @case any table type parameter of a library member
+CREATE LIBRARY lib_rows
+AS
+BEGIN
+  PUBLIC PROCEDURE copy_rows (IN it_rows TABLE(...), OUT et_rows TABLE(...))
+  AS
+  BEGIN
+    et_rows = SELECT * FROM :it_rows;
+  END;
+END;
