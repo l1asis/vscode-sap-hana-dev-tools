@@ -12,7 +12,7 @@
  */
 import { FUNCTIONS, KEYWORDS, RESERVED, TYPES } from '../formatter/keywords';
 import { tokenize, type Token } from '../formatter/tokenizer';
-import { CE_FUNCTIONS, HEADER_WORDS, TABLE_VARIABLE_METHODS } from './keyword-sets';
+import { CE_FUNCTIONS, HEADER_WORDS, TABLE_FUNCTIONS, TABLE_VARIABLE_METHODS } from './keyword-sets';
 import { parseRoutineHeader, type ParsedRoutineHeader } from './sql-header';
 import { isGeneratedRowEnd } from './sql-lexical';
 
@@ -41,6 +41,8 @@ export interface SqlScriptRoutine {
   readonly bodyStart: number;
   /** Normalized last part of the routine's name (`P_X` for `demo.p_x`); `''` for a `DO` block. */
   readonly name: string;
+  /** A member routine of a `LIBRARY` body, whose library variables are no symbols of the resolver. */
+  readonly inLibrary: boolean;
 }
 
 /** A stretch of the source text, by offsets. */
@@ -140,6 +142,30 @@ export interface SqlScriptTableName {
   readonly end: number;
 }
 
+/**
+ * A declaration of a name that the same scope already declares with a symbol of the same group: two variables
+ * (`DECLARE`), two header declarations, two parameters, or two names of a `RETURNS` list (type-rules.md `HANA-LINT-404`).
+ */
+export interface SqlScriptDuplicate {
+  /** The later declaration. */
+  readonly symbol: SqlScriptSymbol;
+  /** The first declaration of the name in the scope. */
+  readonly previous: SqlScriptSymbol;
+}
+
+/**
+ * The target of `<name> [ '[' <i> ']' ] (= | :=) <value>` that names no visible symbol, when the value cannot be a
+ * table (type-rules.md `HANA-LINT-405`): an implicit table variable is declared by its assignment, a scalar is not.
+ */
+export interface SqlScriptUndeclaredWrite {
+  /** Normalized name (§8.2). */
+  readonly name: string;
+  /** The target name token, double quotes included. */
+  readonly start: number;
+  readonly end: number;
+  readonly routine: SqlScriptRoutine;
+}
+
 /** Why a name token is never an occurrence (§8.3, §8.4): a column or row field, or a database object. */
 export type SqlScriptNameRole = 'column' | 'object';
 
@@ -155,6 +181,10 @@ export interface SqlScriptSymbolTable {
   readonly roles: ReadonlyMap<number, SqlScriptNameRole>;
   /** Table positions that name a visible symbol without `:`, in text order. */
   readonly tableNames: readonly SqlScriptTableName[];
+  /** Repeated declarations in one scope, in text order. */
+  readonly duplicates: readonly SqlScriptDuplicate[];
+  /** Assignments of a value that is no table to an undeclared name, in text order. */
+  readonly undeclaredWrites: readonly SqlScriptUndeclaredWrite[];
 }
 
 type Context = 'imperative' | 'sql';
@@ -207,6 +237,16 @@ function findBodyEnd(code: readonly Token[], beginIdx: number): number {
   return code.length;
 }
 
+/**
+ * The declarations whose repeated name in one scope SAP HANA rejects (type-rules.md `HANA-LINT-404`), by group: a
+ * variable of `DECLARE`, a declaration of the routine header, a parameter, a name of a scalar function's `RETURNS`
+ * list. `null` for the other kinds.
+ */
+function duplicateGroup(kind: SqlScriptSymbolKind, detail: SqlScriptSymbolDetail): string | null {
+  if (kind === 'parameter') return detail.mode === 'RETURNS' ? 'returns' : kind;
+  return kind === 'variable' || kind === 'header-declaration' ? kind : null;
+}
+
 class Resolver {
   private readonly scopes: MutableScope[] = [];
   private stack: MutableScope[] = [];
@@ -215,8 +255,10 @@ class Resolver {
   readonly roles = new Map<number, SqlScriptNameRole>();
   readonly routines: SqlScriptRoutine[] = [];
   readonly tableNames: SqlScriptTableName[] = [];
+  readonly duplicates: SqlScriptDuplicate[] = [];
+  readonly undeclaredWrites: SqlScriptUndeclaredWrite[] = [];
   private readonly seen = new Set<number>();
-  private routine: SqlScriptRoutine = { start: 0, end: 0, bodyStart: 0, name: '' };
+  private routine: SqlScriptRoutine = { start: 0, end: 0, bodyStart: 0, name: '', inLibrary: false };
   private root: MutableScope | null = null;
   /** Index of the routine's last token: no walk goes past it. */
   private limit = 0;
@@ -419,6 +461,12 @@ class Resolver {
       routine: this.routine,
       detail,
     };
+    const group = duplicateGroup(kind, detail);
+    const previous =
+      group && scope.names.has(symbol.name)
+        ? this.symbols.find((s) => s.scope === scope && s.name === symbol.name && duplicateGroup(s.kind, s.detail) === group)
+        : undefined;
+    if (previous) this.duplicates.push({ symbol, previous });
     this.symbols.push(symbol);
     scope.names.set(symbol.name, symbol);
     this.record(symbol, i, 1, 'definite', 'write', true);
@@ -443,7 +491,7 @@ class Resolver {
 
   // ---- routines --------------------------------------------------------------------------------------------
 
-  resolveRoutine(header: ParsedRoutineHeader, startIdx: number, endIdx: number): void {
+  resolveRoutine(header: ParsedRoutineHeader, startIdx: number, endIdx: number, inLibrary = false): void {
     // An unclosed body (still being typed) runs to the last token; `endIdx` is then one past it.
     this.limit = Math.min(endIdx, this.code.length - 1);
     let last = header.kindIdx + 1;
@@ -454,6 +502,7 @@ class Resolver {
       end: this.code[this.limit].end,
       bodyStart: this.code[header.beginIdx].start,
       name: nameTok && (nameTok.type === 'word' || nameTok.type === 'qident') ? normalizeSqlScriptName(nameTok) : '',
+      inLibrary,
     };
     this.routines.push(this.routine);
     this.stack = [];
@@ -801,7 +850,27 @@ class Resolver {
     if (!sym && table && indexes.length === 0 && fields.length === 0) {
       this.declare('table-variable', i, this.root, { definition: this.span(rhs, end - 1) });
     }
+    if (!sym && fields.length === 0 && rhs < end && !table && !this.mayBeTable(rhs, end)) {
+      const tok = this.code[i];
+      this.undeclaredWrites.push({ name: normalizeSqlScriptName(tok), start: tok.start, end: tok.end, routine: this.routine });
+    }
     return true;
+  }
+
+  /**
+   * `true` when the value `[i, end)` of an assignment may be a table, so that it declares the target implicitly
+   * (type-rules.md `HANA-LINT-405`): one name with or without `:`, or a call of a table function, a user-defined
+   * or library function, or a qualified name. Literals, operators, `CASE`, `CAST` and the other built-in
+   * functions give a scalar, an array or a row.
+   */
+  private mayBeTable(i: number, end: number): boolean {
+    if (end - i === 1) return this.isName(i) || this.t(i)?.type === 'var';
+    const t = this.t(i);
+    if (!t || (t.type !== 'word' && t.type !== 'qident')) return false;
+    if (this.text(i + 1) === '.' || t.text.includes(':')) return true;
+    if (this.text(i + 1) !== '(') return false;
+    const w = this.up(i);
+    return t.type === 'qident' || TABLE_FUNCTIONS.has(w) || !FUNCTIONS.has(w);
   }
 
   /** `true` when the statement `[i, end)` is exactly `<name> {. <name>} ( ... )`. */
@@ -1211,7 +1280,7 @@ export function resolveSqlScriptSymbols(text: string): SqlScriptSymbolTable {
     if (header.headerOnly || header.isVirtual || header.isManagementForm) continue;
     if (header.language !== null && header.language !== 'SQLSCRIPT') continue;
     const end = findBodyEnd(code, header.beginIdx);
-    resolver.resolveRoutine(header, i, end);
+    resolver.resolveRoutine(header, i, end, inLibrary);
     i = end;
   }
   const occurrences = [...resolver.occurrences].sort((a, b) => a.start - b.start);
@@ -1223,5 +1292,7 @@ export function resolveSqlScriptSymbols(text: string): SqlScriptSymbolTable {
     occurrences,
     roles: resolver.roles,
     tableNames: resolver.tableNames,
+    duplicates: resolver.duplicates,
+    undeclaredWrites: resolver.undeclaredWrites,
   };
 }

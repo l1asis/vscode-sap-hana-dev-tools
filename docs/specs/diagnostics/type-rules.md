@@ -5,13 +5,13 @@
 > **Platforms:** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 >
 > **Sources:**
-> - SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08), "Scalar Variables", "Table Variable Type Definition", "Sorted Table Variables", "Index-Based Cell Access to Table Variables", "SQLScript Pragmas", "Procedure Parameters"
+> - SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08), "Scalar Variables", "Table Variable Type Definition", "Sorted Table Variables", "Index-Based Cell Access to Table Variables", "SQLScript Pragmas", "Procedure Parameters", "Variable Scope Nesting", "Supported Error Codes"
 > - SAP HANA Cloud, SAP HANA SQLScript Reference (QRC 3/2026), the same topics
 > - SAP HANA Performance Guide for Developers (2.0 SPS 08), "Searching for Key-Value Pairs in Table Variables"
 >
-> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `403`), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8).
+> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `405`), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8).
 
-The rules of this file check that a SQLScript value or variable is used as its declaration allows.
+The rules of this file check that a SQLScript value or variable is used as its declaration allows, and that every variable a routine assigns is declared once.
 
 ## 1. Principles
 
@@ -27,6 +27,8 @@ The rules of this file check that a SQLScript value or variable is used as its d
 | `HANA-LINT-401` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A write to a `CONSTANT` variable. |
 | `HANA-LINT-402` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A write to an `IN` table parameter declared with `SEARCH KEY` (a sorted table). |
 | `HANA-LINT-403` | `Hint` | off | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A write to any other `IN` parameter. |
+| `HANA-LINT-404` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A name declared twice in one block, declaration section or parameter list. |
+| `HANA-LINT-405` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A value that is no table assigned to a name that no parameter or declaration in scope has. |
 
 ## 3. Writes
 
@@ -107,5 +109,69 @@ CREATE PROCEDURE p_total (IN iv_rate DECIMAL(5, 2), OUT ev_total DECIMAL(15, 2))
 AS BEGIN
   iv_rate = 0.19;                             -- HANA-LINT-403, when turned on
   SELECT SUM(amount) * :iv_rate INTO ev_total FROM orders;
+END;
+```
+
+## 5. Declarations
+
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "Variable Scope Nesting", "Scalar Variables", "Table Variables", "Supported Error Codes" (`ERR_SQLSCRIPT_DUP_PARAMETERS` 1284, `ERR_SQLSCRIPT_DUP_DECL` 1285, `ERR_SQLSCRIPT_ID_NOT_DECLARED` 1287, `ERR_SQLSCRIPT_DUPLICATE_VARIABLE_NAME` 2821); SAP HANA Cloud, SAP HANA SQLScript Reference, the same topics
+
+`HANA-LINT-404` and `405` read the symbols and scopes of the resolver (`sql-intellisense.md` §8.2): a `BEGIN ... END` block, each branch of an `IF`, and the body of `LOOP`, `WHILE` and `FOR` open a scope; a `FOR` loop variable has a scope of its own around the body's.
+
+### `HANA-LINT-404` — Duplicate Declaration
+
+- **Facts:** a local variable is visible in the block that declares it and in the blocks nested in it, where an inner declaration of the same name hides it. SAP HANA rejects a parameter list that names a parameter twice (`ERR_SQLSCRIPT_DUP_PARAMETERS`), a declaration section that declares a name twice (`ERR_SQLSCRIPT_DUP_DECL`), and a block that declares a variable twice (`ERR_SQLSCRIPT_DUPLICATE_VARIABLE_NAME`).
+- **Trigger:** a second declaration of a name in the same scope, by a declaration of the same group: two `DECLARE` variables of one block (also two names of one `DECLARE x, x INT`), two declarations between `AS` and `BEGIN`, two parameters of a routine or `DO` block, or two names of a scalar function's `RETURNS` list.
+- **Severity:** `error`, on the later declaration's name, once per later declaration.
+- **Message:** `Duplicate declaration of 'x': this block already declares it.` (a `DECLARE` variable), `Duplicate declaration of 'x': the declaration section already declares it.` (between `AS` and `BEGIN`), `Duplicate parameter 'a': the parameter list already has it.`, `Duplicate return value 'r': the RETURNS list already has it.`
+- **Not reported:**
+  - a declaration in a nested block, `IF` branch or loop body that hides an outer one, and a `DECLARE` in a `FOR` body with the loop variable's name;
+  - the same name in two branches of one `IF`;
+  - a name declared once by each of two groups: a `DECLARE` of the outermost block with a parameter's name or with the name of a declaration between `AS` and `BEGIN`, or a `RETURNS` name that is also a parameter's. The resolver puts them in one scope (`sql-intellisense.md` §8.2), and the reference does not say whether SAP HANA rejects them;
+  - cursors and conditions: a `DECLARE CURSOR` or `DECLARE ... CONDITION` with a name the block already has;
+  - an implicit table variable assigned again (`lt = SELECT ...;` twice).
+
+```sql
+CREATE PROCEDURE p_dup (IN iv_id INT, IN iv_id INT)  -- HANA-LINT-404 on the second iv_id
+AS BEGIN
+  DECLARE lv_total INT;
+  DECLARE lv_total DECIMAL(15, 2);           -- HANA-LINT-404
+  BEGIN
+    DECLARE lv_total INT;                    -- no finding: hides the outer variable
+  END;
+END;
+```
+
+### `HANA-LINT-405` — Assignment to an Undeclared Variable
+
+- **Facts:** a scalar, array or row variable needs a `DECLARE` (or a parameter, a declaration between `AS` and `BEGIN`, a `FOR` loop variable) before a routine assigns it; SAP HANA rejects an identifier that is not declared (`ERR_SQLSCRIPT_ID_NOT_DECLARED`). A table variable needs no declaration: its first assignment from a table declares it.
+- **Trigger:** `<name> = <value>;` or `<name> := <value>;`, also to an array element (`<name>[<i>] = ...`), where no symbol of that name is visible (`sql-intellisense.md` §8.2: parameters, declarations of the enclosing blocks, loop variables, implicit table variables declared before), and the value cannot be a table: anything but
+  - a query, a table expression (`CE_*`, `APPLY_FILTER`, `UNNEST`, `MAP_MERGE`) or a table function of the catalog (`builtin-functions.json` kind `table-function` or a `TABLE` return type, generated as `TABLE_FUNCTIONS`);
+  - a single name, with or without `:` (`lt2 = :lt1;`, which may copy a table variable);
+  - a call of a user-defined function, of a library member (`lib:f(...)`, `SQLSCRIPT_STRING:SPLIT_TO_TABLE(...)`) or of a qualified name (`s.f(...)`), whose result may be a table.
+
+  A literal, an expression with an operator, `CASE`, `CAST`, an array element, and a call of a built-in function that is no table function give a scalar, array or row value.
+- **Severity:** `error`, on the target name.
+- **Message:** `'zz' is not declared: declare it with DECLARE before assigning a value to it.`
+- **Not reported:**
+  - a table variable declared by its assignment (above), and a name that a `CALL` output binds first (`CALL p(lt_out)`);
+  - a row field target (`lr.c = 1;`): a trigger's transition row is no symbol of the resolver;
+  - assignments in a member routine of a `LIBRARY` body, whose library variables are no symbols of the resolver (`sql-intellisense.md` §8.1);
+  - a target in an `INTO` list, and a multiple assignment `(a, b) = f(...)`.
+
+```sql
+CREATE PROCEDURE p_undeclared (OUT ev_total INT)
+AS BEGIN
+  DECLARE lv_n INT;
+  lt_rows = SELECT amount FROM orders;       -- no finding: declares a table variable
+  lv_count = RECORD_COUNT(:lt_rows);         -- HANA-LINT-405
+  BEGIN
+    DECLARE lv_inner INT = 1;
+  END;
+  lv_inner = 2;                              -- HANA-LINT-405: declared in a block that has ended
+  FOR i IN 1 .. 3 DO
+    lv_n = :i;                               -- no finding: declared, and i is the loop variable
+  END FOR;
+  ev_total = :lv_n;
 END;
 ```

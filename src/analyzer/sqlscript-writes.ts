@@ -1,11 +1,12 @@
 /**
- * `HANA-LINT-401` – `403`: writes to a `CONSTANT` and to `IN` parameters `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`.
+ * `HANA-LINT-401` – `403`: writes to a `CONSTANT` and to `IN` parameters; `HANA-LINT-404` – `405`: a name declared
+ * twice in one scope, and an assignment to a name that is not declared `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`.
  *
  * Reads the classified writes of the SQLScript resolver (`sqlscript-symbols.ts`): assignments, `INTO` targets,
  * table variable operations and `CALL` outputs. A `CALL` argument counts only when the callee is a routine of the
  * same file whose parameter is `OUT` or `INOUT`; `EXEC ... USING` and a `FOR` loop over a visible name never do.
  *
- * Spec: `docs/specs/diagnostics/type-rules.md` §3, §4. `HANA-LINT-403` is off by default (`DEFAULT_OFF_RULES`).
+ * Spec: `docs/specs/diagnostics/type-rules.md` §3 – §5. `HANA-LINT-403` is off by default (`DEFAULT_OFF_RULES`).
  */
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
 import {
@@ -13,6 +14,7 @@ import {
   routineSignatures,
   type SqlScriptOccurrence,
   type SqlScriptRoutineSignature,
+  type SqlScriptSymbol,
   type SqlScriptSymbolTable,
 } from './sqlscript-symbols';
 import { type AnalyzerDiagnostic } from './types';
@@ -64,5 +66,42 @@ export function checkReadOnlyWrites(text: string, out: AnalyzerDiagnostic[]): vo
     if (!isWrite(o, sigs)) continue;
     const d = finding(table, o);
     if (d) out.push(d);
+  }
+}
+
+/** What a repeated name is, by the kind of its declaration (type-rules.md `HANA-LINT-404`). */
+const DUPLICATE_MESSAGES: Readonly<Record<string, (name: string) => string>> = {
+  variable: (name) => `Duplicate declaration of '${name}': this block already declares it.`,
+  'header-declaration': (name) => `Duplicate declaration of '${name}': the declaration section already declares it.`,
+  parameter: (name) => `Duplicate parameter '${name}': the parameter list already has it.`,
+};
+
+/** The message for the later declaration `symbol` of a repeated name. */
+function duplicateMessage(text: string, symbol: SqlScriptSymbol): string | null {
+  const name = text.slice(symbol.start, symbol.end);
+  if (symbol.kind === 'parameter' && symbol.detail.mode === 'RETURNS') return `Duplicate return value '${name}': the RETURNS list already has it.`;
+  return DUPLICATE_MESSAGES[symbol.kind]?.(name) ?? null;
+}
+
+/** Adds the `HANA-LINT-404` and `HANA-LINT-405` findings of `text` to `out` (type-rules.md §5). */
+export function checkDeclarations(text: string, out: AnalyzerDiagnostic[]): void {
+  const table = sqlScriptSymbolsOf(text);
+  if (table.routines.length === 0) return;
+  for (const { symbol } of table.duplicates) {
+    const message = duplicateMessage(text, symbol);
+    if (message) out.push({ ruleId: 'HANA-LINT-404', category: 'lint', severity: 'error', message, start: symbol.start, end: symbol.end, fixes: [] });
+  }
+  for (const w of table.undeclaredWrites) {
+    if (w.routine.inLibrary) continue;
+    const name = text.slice(w.start, w.end);
+    out.push({
+      ruleId: 'HANA-LINT-405',
+      category: 'lint',
+      severity: 'error',
+      message: `'${name}' is not declared: declare it with DECLARE before assigning a value to it.`,
+      start: w.start,
+      end: w.end,
+      fixes: [],
+    });
   }
 }

@@ -167,6 +167,11 @@ function windowOnlyFunctionNames(model) {
   return [...new Set(model.functions.filter((f) => f.category === 'window' && !f.signatures.some((s) => optional.test(s))).map((f) => f.name))].sort();
 }
 
+/** Functions of kind `table-function` or with a `TABLE` return type, sorted. */
+function tableFunctionNames(model) {
+  return [...new Set(model.functions.filter((f) => f.kind === 'table-function' || /^TABLE\b/i.test(f.returnType || '')).map((f) => f.name))].sort();
+}
+
 /**
  * The clause syntax of each `regexpr-clause-call` function, read from its first `builtin-functions.json` signature
  * (`LOCATE_REGEXPR([<regex_position_start_or_after>] <pattern> [FLAG <flag>] IN <subject> ...)`): its clause words
@@ -429,6 +434,11 @@ function emitAnalyzerKeywordSets(model) {
       'WINDOW_FUNCTIONS',
       windowOnlyFunctionNames(model),
       'Functions that require a window specification (`builtin-functions.json` category `window`, `OVER` not optional): `OVER` after one of them starts the window, never an alias (HANA-SYN-025).'
+    ),
+    setDecl(
+      'TABLE_FUNCTIONS',
+      tableFunctionNames(model),
+      'Built-in functions that return a table (`builtin-functions.json` kind `table-function`, or a `TABLE` return type): an assignment from one declares a table variable (type-rules.md `HANA-LINT-405`).'
     ),
     regexprCallSyntaxDecl(model),
     '/** Keywords that may start a headerless HDI design-time artifact, per language id (`artifactRoots`) `[HDI]`. */\n' +

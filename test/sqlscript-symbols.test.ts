@@ -718,3 +718,28 @@ test('resolver: table positions naming a visible symbol are recorded apart', () 
   assert.deepEqual(table.tableNames.map((t) => [t.keyword, t.start]), [['FROM', at(text, 'lt', 1)]]);
   expectNone(table, 'lt', 1);
 });
+
+test('resolver: repeated declarations and undeclared assignment targets (type-rules.md §5)', () => {
+  const text = [
+    'CREATE PROCEDURE p (IN a INT) AS',
+    'BEGIN',
+    '  DECLARE x INT;',
+    '  DECLARE x INT;',
+    '  DECLARE x INT;',
+    '  zz = 1;',
+    '  lt = SELECT 1 AS n FROM dummy;',
+    'END;',
+  ].join('\n');
+  const table = resolveSqlScriptSymbols(text);
+  // each later declaration points at the first one of its scope
+  assert.deepEqual(
+    table.duplicates.map((d) => [d.symbol.start, d.previous.start]),
+    [
+      [at(text, 'x', 1), at(text, 'x', 0)],
+      [at(text, 'x', 2), at(text, 'x', 0)],
+    ]
+  );
+  assert.deepEqual(table.undeclaredWrites.map((w) => [w.name, w.start, w.routine.inLibrary]), [['ZZ', at(text, 'zz'), false]]);
+  // rename still sees the last declaration as the visible one: `x` is three symbols, each its own declaration
+  assert.equal(table.symbols.filter((s) => s.name === 'X').length, 3);
+});

@@ -459,7 +459,7 @@ END;
 
 ### 8.6 Implementation
 
-- One resolver, pure TypeScript with no `vscode` import (`AGENTS.md` §3 rule 5), in `src/analyzer/sqlscript-symbols.ts`. `resolveSqlScriptSymbols(text)` returns the symbols (kind, name token, scope range, parent scope) and the classified occurrences of §8.3. It works on the `sql-lexical` tokens and the routine boundaries of `findProcedureHeaders`, and adds the block scopes of §8.2.
+- One resolver, pure TypeScript with no `vscode` import (`AGENTS.md` §3 rule 5), in `src/analyzer/sqlscript-symbols.ts`. `resolveSqlScriptSymbols(text)` returns the symbols (kind, name token, scope range, parent scope) and the classified occurrences of §8.3. It works on the `sql-lexical` tokens and the routine boundaries of `findProcedureHeaders`, and adds the block scopes of §8.2. It also lists the names declared twice in one scope (`duplicates`) and the assignment targets that name no visible symbol and get a value that is no table (`undeclaredWrites`), for `type-rules.md` `HANA-LINT-404` / `405`; the later declaration still hides the earlier one for rename.
 - The queries on top of it (`prepareSqlScriptRename`, `renameSqlScriptSymbol`, `findSqlScriptReferences`, `findSqlScriptDefinition`, `findSqlScriptHighlights`) are pure too, in `src/analyzer/sqlscript-rename.ts`, and return offsets, edits and the messages of §8.4.
 - The providers live in `src/sql/providers.ts` next to completion and hover, and only map offsets to `vscode` ranges.
 - `HANA-LINT-003` – `007` keep `countUses`: they over-count on purpose (`performance-rules.md` §4). Variable hover uses the resolver (§8.8). Variable completion (`extractSqlLocalVariables`, §2.2) still reads the text before the cursor.

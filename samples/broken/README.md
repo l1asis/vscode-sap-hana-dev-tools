@@ -218,6 +218,8 @@ When you change a rule's behavior, update the row in the same PR. Rows are group
 | File | Rule | Severity | QuickFixes |
 | :--- | :--- | :--- | :--- |
 | [`RATE_ORDERS.hdbprocedure`](types/RATE_ORDERS.hdbprocedure) | `HANA-LINT-401` | error | — |
+| [`LOAD_TOTALS.hdbprocedure`](types/LOAD_TOTALS.hdbprocedure) | `HANA-LINT-404` | error | — |
+| [`LOAD_TOTALS.hdbprocedure`](types/LOAD_TOTALS.hdbprocedure) | `HANA-LINT-405` | error | — |
 | [`RATE_ORDERS.hdbprocedure`](types/RATE_ORDERS.hdbprocedure) | `HANA-LINT-402` | error | — |
 
 ### `xsjs/`

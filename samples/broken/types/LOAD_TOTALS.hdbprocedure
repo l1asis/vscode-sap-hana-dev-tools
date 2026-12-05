@@ -1,0 +1,19 @@
+-- HANA-LINT-404: a variable declared twice in one block. HANA-LINT-405: a value assigned to a name that is not declared.
+PROCEDURE "app.sales::LOAD_TOTALS" (
+  IN iv_region NVARCHAR(10),
+  OUT ev_total DECIMAL(15, 2)
+)
+  LANGUAGE SQLSCRIPT
+  SQL SECURITY INVOKER
+  READS SQL DATA AS
+BEGIN
+  DECLARE lv_count INTEGER;
+  DECLARE lv_count BIGINT;
+
+  lt_orders = SELECT amount FROM "app.sales::ORDERS" WHERE region = :iv_region;
+  lv_count = RECORD_COUNT(:lt_orders);
+  lv_avg = 0;
+  IF :lv_count > 0 THEN
+    SELECT SUM(amount) INTO ev_total FROM :lt_orders;
+  END IF;
+END;
