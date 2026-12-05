@@ -363,6 +363,16 @@
       "description": "Word after which the next token starts a new SQLScript statement.",
       "context": "Previous token at a SQLScript statement boundary. Combined with `;` and `:` in `syntax.ts`."
     },
+    "fetch-orientation": {
+      "group": "context",
+      "const": "FETCH_ORIENTATIONS",
+      "emit": [
+        "analyzer"
+      ],
+      "description": "Scroll orientation between FETCH and the cursor name in data lake Relational Engine; the FETCH statement is then not checked.",
+      "context": "Word after FETCH, before a cursor name or a row count (HANA-SYN-025 item 9).",
+      "source": "SAP HANA Cloud, Data Lake SQL Reference for Data Lake Relational Engine, \"FETCH Statement [ESQL] [SP] for Data Lake Relational Engine\""
+    },
     "library-member-starter": {
       "group": "context",
       "const": "LIBRARY_MEMBER_STARTERS",
@@ -1165,6 +1175,7 @@
     "hdbvirtualfunction": ["VIRTUAL","FUNCTION","CREATE"]
   },
   "words": [
+    {"name": "ABSOLUTE", "roles": ["fetch-orientation"]},
     {"name": "ABSTRACT", "roles": ["alter-system-word"]},
     {"name": "ADAPTER", "roles": ["statement-noun", "ddl-noun"]},
     {"name": "ADD", "roles": ["ddl", "alter-system-word", "routine-management-action", "usergroup-clause"]},
@@ -1419,7 +1430,7 @@
     {"name": "FILTER_THRU_AGGR", "roles": ["hint"], "description": "Prefers pushing filters down below aggregations.", "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)", "source": "SAP HANA SQL Reference Guide for SAP HANA Platform, \"HINT Details\" § Hints for Query Rewriting and Logical Transformations; SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"HINT Details\" § Hints for Query Rewriting and Logical Transformations"},
     {"name": "FILTER_THRU_JOIN", "roles": ["hint"], "description": "Prefers pushing filters down below joins.", "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)", "source": "SAP HANA SQL Reference Guide for SAP HANA Platform, \"HINT Details\" § Hints for Query Rewriting and Logical Transformations; SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"HINT Details\" § Hints for Query Rewriting and Logical Transformations"},
     {"name": "FILTER_THRU_UNION", "roles": ["hint"], "description": "Prefers pushing filters down below UNION ALL.", "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_LOGICAL_ENUMERATION)", "source": "SAP HANA SQL Reference Guide for SAP HANA Platform, \"HINT Details\" § Hints for Query Rewriting and Logical Transformations; SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"HINT Details\" § Hints for Query Rewriting and Logical Transformations"},
-    {"name": "FIRST", "roles": ["clause-word", "keyword", "window-order-modifier", "call-infix-or-clause"]},
+    {"name": "FIRST", "roles": ["clause-word", "keyword", "fetch-orientation", "window-order-modifier", "call-infix-or-clause"]},
     {"name": "FLAG", "roles": ["expr-infix-direct"]},
     {"name": "FLEXIBILITY", "roles": ["clause-word"], "source": "SAP HANA SQL Reference Guide for SAP HANA Platform, \"CREATE SCHEMA Statement (Data Definition)\" … \"CREATE TABLE Statement (Data Definition)\" § CREATE TABLE Statement, <schema_flexibility>"},
     {"name": "FLOAT", "roles": ["type", "type-with-args"]},
@@ -1548,7 +1559,7 @@
     {"name": "KMEANS", "roles": ["clause-word"]},
     {"name": "LABEL", "roles": ["clause-word", "graph-workspace-clause"]},
     {"name": "LANGUAGE", "roles": ["ddl", "routine-clause-starter", "column-clause-modifier", "column-attribute-starter", "fmt-header-word"]},
-    {"name": "LAST", "roles": ["clause-word", "keyword", "window-order-modifier", "call-infix-or-clause"]},
+    {"name": "LAST", "roles": ["clause-word", "keyword", "fetch-orientation", "window-order-modifier", "call-infix-or-clause"]},
     {"name": "LATERAL", "roles": ["dml", "reserved", "non-alias"]},
     {"name": "LDAP", "roles": ["statement-noun", "ddl-noun", "alter-clause-noun"]},
     {"name": "LEADING", "roles": ["dml", "reserved"]},
@@ -1608,6 +1619,7 @@
     {"name": "NCHAR", "roles": ["type", "reserved", "type-with-args"]},
     {"name": "NCLOB", "roles": ["type"]},
     {"name": "NEW", "roles": ["select-prefix-op", "expr-prefix-word", "call-prefix-word"]},
+    {"name": "NEXT", "roles": ["fetch-orientation"]},
     {"name": "NEXTVAL", "roles": ["dml", "reserved", "reserved-after-dot"]},
     {"name": "NO", "roles": ["reserved-cloud", "clause-word", "keyword", "routine-clause-starter", "ddl-modifier", "column-clause-modifier", "graph-workspace-clause", "usergroup-clause", "hierarchy-clause"]},
     {"name": "NOT", "roles": ["word-operator", "reserved-cloud", "block-end-stop-prev", "column-end-modifier", "column-attribute-starter", "structured-filter-clause", "non-alias", "comparison-word", "select-prefix-op", "predicate-slot-prev", "expr-prefix-word", "call-infix-or-clause", "call-prefix-word", "paren-expression-prev", "fmt-non-value"]},
@@ -1805,7 +1817,7 @@
     {"name": "PREPROCESS", "roles": ["clause-word"], "source": "SAP HANA SQL Reference Guide for SAP HANA Platform, \"SAP HANA SQL Reference Guide for SAP HANA Platform\" … \"Expressions\" § TEXT, <fulltext_elem>"},
     {"name": "PRESERVE_GROUPBY", "roles": ["hint"], "description": "Keeps every GROUP BY of the statement, redundant ones included.", "hintCategory": "SQL Optimizer Plan Generation", "source": "SAP HANA SQL Reference Guide for SAP HANA Platform, \"HINT Details\" § Hints for SQL Optimizer Plan Generation; SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"HINT Details\" § Hints for SQL Optimizer Plan Generation"},
     {"name": "PRIMARY", "roles": ["ddl", "table-constraint-starter", "column-list-constraint-starter", "column-end-modifier", "column-attribute-starter", "special-call"]},
-    {"name": "PRIOR", "roles": ["dml", "reserved", "select-prefix-op", "expr-prefix-word", "call-prefix-word"]},
+    {"name": "PRIOR", "roles": ["dml", "reserved", "fetch-orientation", "select-prefix-op", "expr-prefix-word", "call-prefix-word"]},
     {"name": "PRIORITY", "roles": ["ddl"]},
     {"name": "PRIORITYQUEUE", "roles": ["graphscript-type"], "platforms": ["CLOUD"]},
     {"name": "PRIVATE", "roles": ["sqlscript-keyword", "library-member-starter", "routine-header-opener"]},
@@ -1843,6 +1855,7 @@
     {"name": "REFERENCES", "roles": ["ddl", "column-clause-modifier", "column-attribute-starter", "graph-workspace-clause", "special-call", "call-prefix-no-op"]},
     {"name": "REFRESH", "roles": ["ddl", "alter-system-word", "sql-statement-starter", "fmt-statement-verb"]},
     {"name": "REGEXP_LIKE", "roles": ["expr-infix-after-not"]},
+    {"name": "RELATIVE", "roles": ["fetch-orientation"]},
     {"name": "RELEASE", "roles": ["sql-statement-starter", "general-sql-root", "fmt-statement-verb"]},
     {"name": "REMOTE", "roles": ["statement-noun", "ddl-noun", "fmt-hdi-first"]},
     {"name": "REMOTE_AGGR", "roles": ["hint"], "description": "Aggregates at the remote source where possible, the default.", "hintCategory": "Smart Data Access/Dynamic Tiering", "source": "SAP HANA SQL Reference Guide for SAP HANA Platform, \"HINT Details\" § Hints for Smart Data Access/Dynamic Tiering; SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"HINT Details\" § Hints for Smart Data Access"},

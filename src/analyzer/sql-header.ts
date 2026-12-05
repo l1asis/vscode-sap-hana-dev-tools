@@ -36,7 +36,7 @@ export interface HeaderClause {
 }
 
 export interface HeaderIssue {
-  readonly ruleId: 'HANA-SYN-021' | 'HANA-SYN-040';
+  readonly ruleId: 'HANA-SYN-021' | 'HANA-SYN-025' | 'HANA-SYN-040';
   readonly tokIdx: number;
   readonly message: string;
   /** Replace the token at `tokIdx` with `replaceWith`, or insert `insertBefore` in front of it. */
@@ -157,6 +157,44 @@ export function parseRoutineHeader(
     return -1;
   };
 
+  /** `HANA-SYN-025`: `TABLE ()` at `open` has no column definition (`syntax-rules.md` `HANA-SYN-025` item 9). */
+  const emptyTableType = (open: number): void => {
+    if (text(open) === '(' && text(open + 1) === ')') issue('HANA-SYN-025', open, "Incomplete table type: missing column definition after '('.");
+  };
+
+  /**
+   * The parameters between `open` and its `)` at `close`, `{@<pragma>(...)} [IN | OUT | INOUT] <name> <type>`
+   * (`HANA-SYN-025` item 9): a name without a type, and `TABLE` without a column list, before `,`, `)`, `DEFAULT`
+   * or `=>`.
+   */
+  const checkParams = (open: number, close: number): void => {
+    const ends = (k: number): boolean => k >= close || text(k) === ',' || text(k) === '=>' || up(k) === 'DEFAULT';
+    let k = open + 1;
+    while (k < close) {
+      while (text(k) === '@' && tokens[k + 1]?.type === 'word' && text(k + 2) === '(') {
+        const end = matchParen(k + 2);
+        k = end < 0 ? close : end + 1;
+      }
+      const m = up(k);
+      if ((m === 'IN' || m === 'OUT' || m === 'INOUT') && (tokens[k + 1]?.type === 'word' || tokens[k + 1]?.type === 'qident')) k++;
+      const name = tokens[k];
+      const named = !!name && k < close && (name.type === 'qident' || (name.type === 'word' && !RESERVED.has(up(k))));
+      if (named && ends(k + 1)) issue('HANA-SYN-025', k, `Incomplete parameter: missing data type after '${name.text}'.`);
+      else if (named && up(k + 1) === 'TABLE') {
+        if (ends(k + 2)) issue('HANA-SYN-025', k + 1, "Incomplete parameter: missing column list after 'TABLE'.");
+        else emptyTableType(k + 2);
+      }
+      // the next parameter
+      let depth = 0;
+      for (; k < close; k++) {
+        if (text(k) === '(') depth++;
+        else if (text(k) === ')') depth--;
+        else if (depth === 0 && text(k) === ',') break;
+      }
+      k++;
+    }
+  };
+
   // ---- 1. Prefix & object kind -------------------------------------------------------------------------
   let i = startIdx;
   let isAlter = false;
@@ -227,6 +265,7 @@ export function parseRoutineHeader(
     if (text(i) === '(') {
       paramOpenIdx = i;
       paramCloseIdx = matchParen(i);
+      if (paramCloseIdx >= 0) checkParams(paramOpenIdx, paramCloseIdx);
       i = paramCloseIdx >= 0 ? paramCloseIdx + 1 : i + 1;
     }
     // A GraphScript anonymous block `[CLOUD]` (sql-sqlscript.md §4.1, `do_block`)
@@ -261,6 +300,7 @@ export function parseRoutineHeader(
   if (kind !== 'library' && text(i) === '(') {
     paramOpenIdx = i;
     paramCloseIdx = matchParen(i);
+    if (paramCloseIdx >= 0) checkParams(paramOpenIdx, paramCloseIdx);
     i = paramCloseIdx >= 0 ? paramCloseIdx + 1 : i + 1;
   }
 
@@ -341,6 +381,7 @@ export function parseRoutineHeader(
         if (up(j + 1) === 'TABLE') {
           returnKind = 'table';
           if (text(j + 2) === '(') {
+            emptyTableType(j + 2);
             const close = matchParen(j + 2);
             return close >= 0 ? close + 1 : j + 3;
           }

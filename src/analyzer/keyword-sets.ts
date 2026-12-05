@@ -150,6 +150,11 @@ export const COMPOUND_BOUNDARY_PREV_WORDS: ReadonlySet<string> = new Set<string>
   'BEGIN', 'DO', 'ELSE', 'ELSEIF', 'LOOP', 'THEN',
 ]);
 
+/** Scroll orientation between FETCH and the cursor name in data lake Relational Engine; the FETCH statement is then not checked. Context: Word after FETCH, before a cursor name or a row count (HANA-SYN-025 item 9). Catalog role `fetch-orientation`. */
+export const FETCH_ORIENTATIONS: ReadonlySet<string> = new Set<string>([
+  'ABSOLUTE', 'FIRST', 'LAST', 'NEXT', 'PRIOR', 'RELATIVE',
+]);
+
 /** Word that may start a member declaration of a SQLScript library. Context: Body of `CREATE LIBRARY` / `.hdblibrary`. Catalog role `library-member-starter`. */
 export const LIBRARY_MEMBER_STARTERS: ReadonlySet<string> = new Set<string>([
   'FUNCTION', 'PRIVATE', 'PROCEDURE', 'PUBLIC', 'USING', 'VARIABLE',

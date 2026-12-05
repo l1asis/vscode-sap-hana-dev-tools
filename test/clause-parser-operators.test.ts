@@ -353,3 +353,133 @@ test('parser: complete UPDATE, INSERT, DELETE and MERGE statements stay clean (n
   ].join('\n');
   assert.deepEqual(rows(block(body)), [], body);
 });
+
+test('parser and walker: incomplete SQLScript statements (HANA-SYN-025 item 9)', () => {
+  const inBlock: Array<[string, string]> = [
+    ['  DECLARE x INT DEFAULT;', "HANA-SYN-025:DEFAULT|Incomplete variable declaration: missing a value after 'DEFAULT'.|"],
+    ['  DECLARE e CONDITION FOR SQL_ERROR_CODE;', "HANA-SYN-025:SQL_ERROR_CODE|Incomplete condition declaration: missing error code after 'SQL_ERROR_CODE'.|"],
+    ['  DECLARE e CONDITION FOR;', "HANA-SYN-025:FOR|Incomplete condition declaration: missing 'SQL_ERROR_CODE <n>' after 'FOR'.|"],
+    ['  DECLARE e CONDITION FOR SQL_ERROR_CODE :a;', "HANA-SYN-042::a|Unexpected ':a' after 'SQL_ERROR_CODE'; expected an integer error code.|"],
+    ['  DECLARE e CONDITION FOR SQL_EROR_CODE 1;', "HANA-SYN-021:SQL_EROR_CODE|Unknown keyword 'SQL_EROR_CODE' after 'FOR'. Did you mean 'SQL_ERROR_CODE'?|Replace 'SQL_EROR_CODE' with 'SQL_ERROR_CODE'*"],
+    ['  DECLARE CURSOR d SELECT x FROM t;', "HANA-SYN-025:d|Incomplete cursor declaration: missing 'FOR' after 'd'.|Insert 'FOR'*"],
+    ['  DECLARE d CURSOR WITH w AS (SELECT 1 AS x FROM DUMMY) SELECT x FROM w;', "HANA-SYN-025:CURSOR|Incomplete cursor declaration: missing 'FOR' after 'CURSOR'.|Insert 'FOR'*"],
+    ['  DECLARE CURSOR d (p INT) SELECT :p AS x FROM DUMMY;', "HANA-SYN-025:)|Incomplete cursor declaration: missing 'FOR' after ')'.|Insert 'FOR'*"],
+    ['  DECLARE CURSOR d;', "HANA-SYN-025:d|Incomplete cursor declaration: missing 'FOR <query>' after 'd'.|"],
+    ['  DECLARE CURSOR d FOR;', "HANA-SYN-025:FOR|Incomplete cursor declaration: missing query after 'FOR'.|"],
+    ['  OPEN;', "HANA-SYN-025:OPEN|Incomplete OPEN statement: missing cursor name after 'OPEN'.|"],
+    ['  CLOSE;', "HANA-SYN-025:CLOSE|Incomplete CLOSE statement: missing cursor name after 'CLOSE'.|"],
+    ['  FETCH;', "HANA-SYN-025:FETCH|Incomplete FETCH statement: missing cursor name after 'FETCH'.|"],
+    ['  FETCH c a;', "HANA-SYN-025:c|Incomplete FETCH statement: missing 'INTO' after 'c'.|Insert 'INTO'*"],
+    ['  FETCH c INTO;', "HANA-SYN-025:INTO|Incomplete FETCH statement: missing a variable after 'INTO'.|"],
+    ['  FETCH c INTO a b;', "HANA-SYN-023:b|Expected ',' before 'b'.|Insert ','*"],
+    ['  FETCH c INOT a;', "HANA-SYN-021:INOT|Unknown keyword 'INOT' after cursor 'c'. Did you mean 'INTO'?|Replace 'INOT' with 'INTO'*"],
+    ['  IF THEN a = 1; END IF;', "HANA-SYN-025:IF|Incomplete IF statement: missing condition after 'IF'.|"],
+    ['  IF :a > 1 THEN a = 1; ELSEIF THEN a = 2; END IF;', "HANA-SYN-025:ELSEIF|Incomplete IF statement: missing condition after 'ELSEIF'.|"],
+    ['  WHILE DO a = 1; END WHILE;', "HANA-SYN-025:WHILE|Incomplete WHILE statement: missing condition after 'WHILE'.|"],
+    ['  FOR IN 1..3 DO a = 1; END FOR;', "HANA-SYN-025:FOR|Incomplete FOR loop: missing loop variable after 'FOR'.|"],
+    ['  FOR AS c DO a = 1; END FOR;', "HANA-SYN-025:FOR|Incomplete FOR loop: missing loop variable after 'FOR'.|"],
+    ['  FOR i 1..3 DO a = :i; END FOR;', "HANA-SYN-025:i|Incomplete FOR loop: missing 'IN' after 'i'.|Insert 'IN'*"],
+    ['  FOR i REVERSE :a..:b DO a = :i; END FOR;', "HANA-SYN-025:i|Incomplete FOR loop: missing 'IN' after 'i'.|Insert 'IN'*"],
+    ['  FOR r c DO a = 1; END FOR;', "HANA-SYN-025:r|Incomplete FOR loop: missing 'AS' after 'r'.|Insert 'AS'*"],
+    ['  FOR r DO a = 1; END FOR;', "HANA-SYN-025:r|Incomplete FOR loop: missing 'IN <range>' or 'AS <cursor>' after 'r'.|"],
+    ['  FOR i IN DO a = 1; END FOR;', "HANA-SYN-025:IN|Incomplete FOR loop: missing range after 'IN'.|"],
+    ['  FOR i IN REVERSE DO a = 1; END FOR;', "HANA-SYN-025:REVERSE|Incomplete FOR loop: missing range after 'REVERSE'.|"],
+    ['  FOR i IN 1 3 DO a = :i; END FOR;', "HANA-SYN-025:IN|Incomplete FOR loop: missing '..' in the range after 'IN'.|"],
+    ['  FOR i IN ..3 DO a = :i; END FOR;', "HANA-SYN-025:..|Incomplete FOR loop: missing lower bound before '..'.|"],
+    ['  FOR i IN 1.. DO a = :i; END FOR;', "HANA-SYN-025:..|Incomplete FOR loop: missing upper bound after '..'.|"],
+    ['  FOR r AS DO a = 1; END FOR;', "HANA-SYN-025:AS|Incomplete FOR loop: missing cursor name after 'AS'.|"],
+  ];
+  for (const [body, expected] of inBlock) assert.deepEqual(rows(block(body)), [expected], body);
+  // Before the END of a block: the missing value only, not the missing `;` as well
+  assert.deepEqual(rows('DO BEGIN\n  DECLARE x INT DEFAULT\nEND;'), ["HANA-SYN-025:DEFAULT|Incomplete variable declaration: missing a value after 'DEFAULT'.|"]);
+  // `FETCH c` + newline + the next statement: the missing `;`
+  assert.deepEqual(rows(block('  FETCH c\n  CLOSE c;')), ["HANA-SYN-025:CLOSE|Missing ';' at end of preceding statement before 'CLOSE'.|Insert ';'*"]);
+});
+
+test('header parser: routine parameters without a type and table types without columns (HANA-SYN-025 item 9)', () => {
+  const cases: Array<[string, string]> = [
+    ['CREATE PROCEDURE p (IN a, OUT o INT) AS BEGIN END;', "HANA-SYN-025:a|Incomplete parameter: missing data type after 'a'.|"],
+    ['CREATE PROCEDURE p (a) AS BEGIN END;', "HANA-SYN-025:a|Incomplete parameter: missing data type after 'a'.|"],
+    ['CREATE PROCEDURE p (IN a DEFAULT 1) AS BEGIN END;', "HANA-SYN-025:a|Incomplete parameter: missing data type after 'a'.|"],
+    ["CREATE PROCEDURE p (@AnalyzerSuppress('HANA-LINT-005') IN a) AS BEGIN END;", "HANA-SYN-025:a|Incomplete parameter: missing data type after 'a'.|"],
+    ['CREATE PROCEDURE p (IN a INT, OUT o TABLE) AS BEGIN END;', "HANA-SYN-025:TABLE|Incomplete parameter: missing column list after 'TABLE'.|"],
+    ['CREATE PROCEDURE p (OUT o TABLE ()) AS BEGIN END;', "HANA-SYN-025:(|Incomplete table type: missing column definition after '('.|"],
+    ['CREATE FUNCTION f () RETURNS TABLE () AS BEGIN RETURN SELECT 1 AS a FROM DUMMY; END;', "HANA-SYN-025:(|Incomplete table type: missing column definition after '('.|"],
+    ['DO (IN a => 5) BEGIN SELECT :a FROM DUMMY; END;', "HANA-SYN-025:a|Incomplete parameter: missing data type after 'a'.|"],
+    ['CREATE LIBRARY l AS BEGIN PUBLIC PROCEDURE m (IN a) AS BEGIN END; END;', "HANA-SYN-025:a|Incomplete parameter: missing data type after 'a'.|"],
+  ];
+  for (const [src, expected] of cases) assert.deepEqual(rows(src), [expected], src);
+});
+
+test('walker: an end label names the label of its block (HANA-SYN-020)', () => {
+  assert.deepEqual(rows('DO BEGIN\n  BEGIN\n  END lbl;\nEND;'), ["HANA-SYN-020:lbl|Unexpected label 'lbl' after 'END': the block has no label.|Remove label 'lbl'*"]);
+  assert.deepEqual(rows('DO BEGIN\n  lbl: BEGIN\n  END other;\nEND;'), ["HANA-SYN-020:other|Label 'other' after 'END' does not match the block label 'lbl'.|Replace 'other' with 'lbl'*"]);
+  // The block of an exception handler has no label either
+  assert.deepEqual(rows('DO BEGIN\n  DECLARE EXIT HANDLER FOR SQLEXCEPTION BEGIN\n    RESIGNAL;\n  END h;\nEND;'), [
+    "HANA-SYN-020:h|Unexpected label 'h' after 'END': the block has no label.|Remove label 'h'*",
+  ]);
+});
+
+test('parser: QuickFixes for a missing FOR, INTO, IN, AS or end label', () => {
+  const fixed = (src: string): string => {
+    const fix = syntaxDiags(src).flatMap((d) => d.fixes).find((f) => f.isPreferred);
+    assert.ok(fix, `${src}: no preferred fix`);
+    return applyTextEdits(src, fix.edits);
+  };
+  const cases: Array<[string, string]> = [
+    [block('  DECLARE CURSOR d SELECT x FROM t;'), block('  DECLARE CURSOR d FOR SELECT x FROM t;')],
+    [block('  FETCH c a;'), block('  FETCH c INTO a;')],
+    [block('  FOR i 1..3 DO a = :i; END FOR;'), block('  FOR i IN 1..3 DO a = :i; END FOR;')],
+    [block('  FOR r c DO a = 1; END FOR;'), block('  FOR r AS c DO a = 1; END FOR;')],
+    [block('  lbl: BEGIN\n    a = 1;\n  END other;'), block('  lbl: BEGIN\n    a = 1;\n  END lbl;')],
+    [block('  BEGIN\n    a = 1;\n  END lbl;'), block('  BEGIN\n    a = 1;\n  END;')],
+  ];
+  for (const [src, expected] of cases) {
+    const out = fixed(src);
+    assert.equal(out, expected, src);
+    assert.deepEqual(rows(out), [], out);
+  }
+});
+
+test('parser and walker: complete SQLScript statements and parameters stay clean (negative)', () => {
+  const valid = [
+    'CREATE PROCEDURE p (IN a INT, b INT, OUT o TABLE (x INT), OUT o2 tt_orders, INOUT d DECIMAL(10, 2) DEFAULT 1, IN arr INT ARRAY, IN e TABLE (x INT) DEFAULT EMPTY) AS BEGIN END;',
+    "CREATE PROCEDURE p (@AnalyzerSuppress('HANA-LINT-005') IN q NVARCHAR(10), IN \"Q\" INT) AS BEGIN END;",
+    'CREATE FUNCTION f (a INT) RETURNS TABLE (x INT) AS BEGIN RETURN SELECT 1 AS x FROM DUMMY; END;',
+    'DO (IN a INT => 5, OUT o TABLE (x INT) => ?) BEGIN o = SELECT :a AS x FROM DUMMY; END;',
+    'CREATE PROCEDURE p2 AS BEGIN SELECT 1 FROM DUMMY; END p2;',
+  ];
+  for (const src of valid) assert.deepEqual(rows(src), [], src);
+  const body = [
+    '  DECLARE x INT DEFAULT 0;',
+    '  DECLARE e1 CONDITION;',
+    '  DECLARE e2 CONDITION FOR SQL_ERROR_CODE 10001;',
+    '  DECLARE CURSOR d (p INT) FOR SELECT x FROM t WHERE x = :p;',
+    '  DECLARE d2 CURSOR FOR WITH w AS (SELECT 1 AS x FROM DUMMY) SELECT x FROM w;',
+    '  DECLARE CURSOR d3 FOR (SELECT 1 AS x FROM DUMMY);',
+    '  DECLARE open INT;',
+    '  OPEN d(1);',
+    '  FETCH d INTO a, b;',
+    '  CLOSE d;',
+    '  open = 1;',
+    // data lake Relational Engine: no INTO, a scroll orientation
+    '  FETCH c;',
+    '  FETCH NEXT c INTO a;',
+    '  FETCH PRIOR c INTO a;',
+    '  FOR r AS c DO a = 1; END FOR;',
+    '  FOR r AS d(1) DO a = 1; END FOR;',
+    '  FOR i IN REVERSE 1..3 DO a = :i; END FOR;',
+    '  FOR i IN :a .. :b + 1 DO a = :i; END FOR;',
+    '  lbl: BEGIN',
+    '    a = 1;',
+    '  END lbl;',
+    '  Lbl2: BEGIN',
+    '  END LBL2;',
+    '  BEGIN',
+    '    a = 2;',
+    '  END;',
+    '  IF NOT EXISTS (SELECT 1 FROM DUMMY) THEN a = 1; ELSEIF :a > 1 THEN a = 2; END IF;',
+    '  WHILE :a < 3 DO a = :a + 1; END WHILE;',
+  ].join('\n');
+  assert.deepEqual(rows(block(body)), [], body);
+});

@@ -476,7 +476,7 @@ export function checkSqlScriptOrderAndContext(opts: SqlContextOptions): void {
     for (const iss of hdr.issues) {
       const tok = codeTokens[iss.tokIdx];
       if (!tok) continue;
-      if (hasDelimiterError && iss.ruleId === 'HANA-SYN-040') continue;
+      if (hasDelimiterError && iss.ruleId !== 'HANA-SYN-021') continue;
       const fixes: CodeFixSuggestion[] = [];
       if (iss.replaceWith !== undefined) {
         fixes.push({
@@ -1243,6 +1243,12 @@ export function checkSqlScriptOrderAndContext(opts: SqlContextOptions): void {
     if (!atStmtStart && opensCompoundAfterMissingSemicolon(codeTokens, i)) atStmtStart = true;
     if (!atStmtStart || parenDepth !== topScope.parenDepth || caseDepth !== 0) {
       i++;
+      continue;
+    }
+
+    // `lbl: BEGIN ... END lbl;`: the label is a prefix of the block statement (`HANA-SYN-020` *End label*)
+    if (tok.type === 'word' && codeTokens[i + 1]?.type === 'punct' && codeTokens[i + 1].text === ':' && wordUpper(codeTokens[i + 2]) === 'BEGIN') {
+      i += 2;
       continue;
     }
 

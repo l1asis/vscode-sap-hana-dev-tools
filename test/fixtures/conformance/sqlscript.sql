@@ -538,3 +538,80 @@ DO BEGIN
   MERGE INTO orders USING :lt s ON orders.order_id = s.order_id
   WHEN MATCHED THEN UPDATE SET orders.amount = s.amount;
 END;
+
+-- @case cursor declarations and cursor statements
+DO BEGIN
+  DECLARE v_id INTEGER;
+  DECLARE v_amount DECIMAL(10, 2);
+  DECLARE v_ids INTEGER ARRAY;
+  DECLARE CURSOR c_open (p_state NVARCHAR(10)) FOR SELECT order_id, amount FROM orders WHERE state = :p_state;
+  DECLARE c_recent CURSOR FOR WITH r AS (SELECT order_id FROM orders WHERE amount > 100) SELECT order_id FROM r;
+  OPEN c_open('open');
+  FETCH c_open INTO v_id, v_amount;
+  CLOSE c_open;
+  OPEN c_recent;
+  FETCH c_recent INTO v_ids[1];
+  CLOSE c_recent;
+END;
+
+-- @case loop headers, conditions and condition declarations
+CREATE PROCEDURE p_loops (IN p_from INTEGER, IN p_to INTEGER DEFAULT 10, OUT p_sum INTEGER)
+AS
+BEGIN
+  DECLARE v_n INTEGER DEFAULT 0;
+  DECLARE too_small CONDITION;
+  DECLARE too_large CONDITION FOR SQL_ERROR_CODE 10001;
+  DECLARE CURSOR c_rows (p_min INTEGER) FOR SELECT amount FROM orders WHERE amount >= :p_min;
+  p_sum = 0;
+  FOR i IN :p_from..:p_to DO
+    p_sum = :p_sum + :i;
+  END FOR;
+  FOR i IN REVERSE 1 .. 3 DO
+    v_n = :v_n + :i;
+  END FOR;
+  FOR r AS c_rows(5) DO
+    v_n = :v_n + 1;
+  END FOR;
+  WHILE :v_n < 100 DO
+    v_n = :v_n * 2;
+  END WHILE;
+  IF :v_n > 1000 THEN
+    SIGNAL too_large;
+  ELSEIF :v_n < 0 THEN
+    SIGNAL too_small;
+  END IF;
+END;
+
+-- @case labeled and unlabeled nested blocks
+DO BEGIN
+  DECLARE v_n INTEGER = 0;
+  outer_step: BEGIN
+    v_n = 1;
+  END outer_step;
+  Inner_Step: BEGIN
+    v_n = 2;
+  END INNER_STEP;
+  BEGIN
+    v_n = 3;
+  END;
+  v_n = :v_n + 1;
+  IF :v_n > 0 THEN
+    v_n = 4;
+  END IF;
+END;
+
+-- @case parameter types and table return types
+CREATE FUNCTION f_orders (IN p_state NVARCHAR(10), IN p_rows TABLE (order_id INTEGER) DEFAULT EMPTY)
+RETURNS TABLE (order_id INTEGER, amount DECIMAL(10, 2))
+AS
+BEGIN
+  RETURN SELECT o.order_id, o.amount FROM orders AS o INNER JOIN :p_rows AS r ON r.order_id = o.order_id WHERE o.state = :p_state;
+END;
+
+-- @case cursor statement words as variable names
+DO BEGIN
+  DECLARE open INTEGER = 0;
+  DECLARE close INTEGER = 0;
+  open = 1;
+  close = :open + 1;
+END;
