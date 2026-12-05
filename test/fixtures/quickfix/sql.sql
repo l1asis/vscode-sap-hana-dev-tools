@@ -772,3 +772,59 @@ DO BEGIN
     v_n = 1;
   END;
 END;
+
+-- @case primary key column constraint without KEY
+-- @fix HANA-SYN-025 Insert 'KEY'
+CREATE COLUMN TABLE carriers (carrier_id INTEGER PRIMARY, carrier_name NVARCHAR(40));
+-- @expect
+CREATE COLUMN TABLE carriers (carrier_id INTEGER PRIMARY KEY, carrier_name NVARCHAR(40));
+
+-- @case NOT of a column definition without NULL
+-- @fix HANA-SYN-025 Insert 'NULL'
+CREATE COLUMN TABLE carriers (carrier_id INTEGER NOT, carrier_name NVARCHAR(40));
+-- @expect
+CREATE COLUMN TABLE carriers (carrier_id INTEGER NOT NULL, carrier_name NVARCHAR(40));
+
+-- @case foreign key without REFERENCES
+-- @fix HANA-SYN-025 Insert 'REFERENCES'
+CREATE COLUMN TABLE shipments (
+  ship_id INTEGER,
+  carrier_id INTEGER,
+  FOREIGN KEY (carrier_id) carriers (carrier_id)
+);
+-- @expect
+CREATE COLUMN TABLE shipments (
+  ship_id INTEGER,
+  carrier_id INTEGER,
+  FOREIGN KEY (carrier_id) REFERENCES carriers (carrier_id)
+);
+
+-- @case view without AS before its query
+-- @fix HANA-SYN-025 Insert 'AS'
+CREATE VIEW v_carriers SELECT carrier_id, carrier_name FROM carriers;
+-- @expect
+CREATE VIEW v_carriers AS SELECT carrier_id, carrier_name FROM carriers;
+
+-- @case index without ON
+-- @fix HANA-SYN-025 Insert 'ON'
+CREATE INDEX idx_carrier_name carriers (carrier_name);
+-- @expect
+CREATE INDEX idx_carrier_name ON carriers (carrier_name);
+
+-- @case grant without TO
+-- @fix HANA-SYN-025 Insert 'TO'
+GRANT SELECT ON carriers report_user;
+-- @expect
+GRANT SELECT ON carriers TO report_user;
+
+-- @case added columns without parentheses
+-- @fix HANA-SYN-025 Enclose the column definitions in parentheses
+ALTER TABLE carriers ADD phone NVARCHAR(20), email NVARCHAR(80);
+-- @expect
+ALTER TABLE carriers ADD (phone NVARCHAR(20), email NVARCHAR(80));
+
+-- @case misspelled column data type
+-- @fix HANA-SYN-021 Replace 'NVARCHR' with 'NVARCHAR'
+CREATE COLUMN TABLE carriers (carrier_id INTEGER, carrier_name NVARCHR(40));
+-- @expect
+CREATE COLUMN TABLE carriers (carrier_id INTEGER, carrier_name NVARCHAR(40));

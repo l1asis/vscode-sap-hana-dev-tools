@@ -29,6 +29,11 @@
  * parentheses of a value list, the table of a DML statement, or the `USING` of a `MERGE INTO` (`HANA-SYN-025` item 8).
  * Each mutant gets exactly one syntax error.
  *
+ * DDL operators (`drop-ddl-name`, `drop-primary-key`, `drop-not-null`, `drop-column-default`, `drop-references`,
+ * `drop-add-parens`, `drop-view-as`, `drop-index-on`, `drop-grant-to`): remove the name of a created or dropped object,
+ * a required word of a column definition, table constraint, view, index or grant, a column default value, or the
+ * parentheses of `ALTER TABLE ... ADD` (`HANA-SYN-025` item 10). Each mutant gets exactly one syntax error.
+ *
  * Spec: docs/specs/diagnostics/conformance-harness.md §3
  */
 import test from 'node:test';
@@ -40,6 +45,7 @@ import {
   BLOCK_STOPS,
   COMPOUND_BOUNDARY_PREV_WORDS,
   DDL_KEYWORDS,
+  DROP_NAME_NOUNS,
   JOIN_STARTERS,
   PREDICATE_SLOT_PREV,
   QUERY_CLAUSES,
@@ -560,6 +566,142 @@ function sqlscriptSites(text: string): SqlScriptSite[] {
   return sites;
 }
 
+type DdlOperator =
+  | 'drop-ddl-name'
+  | 'drop-primary-key'
+  | 'drop-not-null'
+  | 'drop-column-default'
+  | 'drop-references'
+  | 'drop-add-parens'
+  | 'drop-view-as'
+  | 'drop-index-on'
+  | 'drop-grant-to';
+
+interface DdlSite {
+  readonly operator: DdlOperator;
+  /** Offset ranges removed, each with the white space before it (the `(` of `drop-add-parens` alone). */
+  readonly cuts: ReadonlyArray<readonly [number, number]>;
+}
+
+/**
+ * The sites of the DDL operators (§3.2), in a statement that starts with its verb (`CREATE`, `ALTER`, `DROP`, `GRANT`;
+ * at the start, after `;` or after a word of catalog role `compound-boundary-prev`): the name of `CREATE [<kind words>]
+ * TABLE <name> (`, `CREATE ... VIEW <name>` before `AS` or `(`, `CREATE ... INDEX <name> ON` and `DROP [PUBLIC] <noun>
+ * <name>` before `;` or the end; the `AS` of a view before `SELECT`, the `ON` of an index, the `TO` of `GRANT ... ON
+ * <object> TO <grantee>`; the parentheses of `ALTER TABLE <t> ADD (<column> <built-in type>`; and in a table element
+ * list (after `TABLE <name>` of a `CREATE`, or `ADD` / `ALTER` of `ALTER TABLE <name>`), at its own depth, the `KEY` of
+ * `PRIMARY KEY`, the `NULL` of `NOT NULL`, a one-token `DEFAULT` value before `,` or `)`, and the `REFERENCES` of
+ * `FOREIGN KEY (...) REFERENCES`.
+ */
+function ddlSites(text: string): DdlSite[] {
+  const code = tokenize(maskForeignBodies(text)).filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
+  const up = (k: number): string => (code[k]?.type === 'word' ? code[k].text.toUpperCase() : '');
+  const tx = (k: number): string => code[k]?.text ?? '';
+  const isName = (k: number): boolean => code[k]?.type === 'qident' || (code[k]?.type === 'word' && !RESERVED.has(up(k)));
+  /** Last token of the (qualified) name at `k`, or -1. */
+  const nameEnd = (k: number): number => {
+    if (!isName(k)) return -1;
+    while (tx(k + 1) === '.' && isName(k + 2)) k += 2;
+    return k;
+  };
+  /** Index of the `)` that closes the `(` at `k`. */
+  const close = (k: number): number => {
+    let depth = 0;
+    for (let j = k; j < code.length; j++) {
+      if (tx(j) === '(') depth++;
+      else if (tx(j) === ')' && --depth === 0) return j;
+    }
+    return code.length;
+  };
+  const span = (a: number, b: number): readonly [number, number] => [code[a - 1].end, code[b].end];
+  const sites: DdlSite[] = [];
+  const site = (operator: DdlOperator, ...cuts: Array<readonly [number, number]>): void => {
+    sites.push({ operator, cuts });
+  };
+  /** The `(` of each table element list. */
+  const elementLists: number[] = [];
+  code.forEach((_, k) => {
+    if (k > 0 && tx(k - 1) !== ';' && !COMPOUND_BOUNDARY_PREV_WORDS.has(up(k - 1))) return;
+    const w = up(k);
+    if (w === 'CREATE') {
+      let j = k + 1;
+      if (up(j) === 'OR' && up(j + 1) === 'REPLACE') j += 2;
+      // The words before the object kind: a table type, `PROJECTION`, or an index header (not `VIRTUAL TABLE`, ...)
+      const header = ['COLUMN', 'ROW', 'HISTORY', 'GLOBAL', 'LOCAL', 'TEMPORARY', 'PROJECTION', 'UNIQUE', 'BTREE', 'CPBTREE', 'FULLTEXT'];
+      let n = j;
+      while (n < j + 3 && header.includes(up(n))) n++;
+      const kind = up(n);
+      const end = ['TABLE', 'VIEW', 'INDEX'].includes(kind) ? nameEnd(n + 1) : -1;
+      if (end < 0) return;
+      if (kind === 'TABLE' && tx(end + 1) === '(') {
+        site('drop-ddl-name', span(n + 1, end));
+        elementLists.push(end + 1);
+      } else if (kind === 'VIEW') {
+        if (up(end + 1) === 'AS' || tx(end + 1) === '(') site('drop-ddl-name', span(n + 1, end));
+        let a = end + 1;
+        for (let depth = 0; a < code.length && tx(a) !== ';'; a++) {
+          if (tx(a) === '(') depth++;
+          else if (tx(a) === ')') depth--;
+          else if (depth === 0 && up(a) === 'AS') break;
+        }
+        if (up(a) === 'AS' && up(a + 1) === 'SELECT') site('drop-view-as', span(a, a));
+      } else if (kind === 'INDEX' && up(end + 1) === 'ON') {
+        site('drop-ddl-name', span(n + 1, end));
+        site('drop-index-on', span(end + 1, end + 1));
+      }
+    } else if (w === 'ALTER' && up(k + 1) === 'TABLE') {
+      const end = nameEnd(k + 2);
+      if (end < 0) return;
+      const clause = up(end + 1);
+      if ((clause === 'ADD' || clause === 'ALTER') && tx(end + 2) === '(') {
+        elementLists.push(end + 2);
+        if (clause === 'ADD' && isName(end + 3) && TYPES.has(up(end + 4))) {
+          const c = close(end + 2);
+          site('drop-add-parens', [code[end + 2].start, code[end + 2].end], span(c, c));
+        }
+      } else if (clause === 'ADD') {
+        let j = end + 2;
+        if (up(j) === 'CONSTRAINT' && isName(j + 1)) j += 2;
+        if (up(j) === 'PRIMARY' && up(j + 1) === 'KEY') site('drop-primary-key', span(j + 1, j + 1));
+      }
+    } else if (w === 'DROP') {
+      let j = k + 1;
+      if (up(j) === 'PUBLIC') j++;
+      const end = DROP_NAME_NOUNS.has(up(j)) ? nameEnd(j + 1) : -1;
+      if (end >= 0 && (!code[end + 1] || tx(end + 1) === ';')) site('drop-ddl-name', span(j + 1, end));
+    } else if (w === 'GRANT') {
+      let on = -1;
+      let to = -1;
+      for (let j = k + 1; j < code.length && tx(j) !== ';'; j++) {
+        if (on < 0 && up(j) === 'ON') on = j;
+        else if (on >= 0 && up(j) === 'TO') {
+          to = j;
+          break;
+        }
+      }
+      // one name after `TO`, before `;`, `WITH` or the end; a name before it ends the object
+      if (to < 0 || !isName(to - 1) || !isName(to + 1) || (code[to + 2] && tx(to + 2) !== ';' && up(to + 2) !== 'WITH')) return;
+      site('drop-grant-to', span(to, to));
+    }
+  });
+  for (const open of elementLists) {
+    const end = close(open);
+    for (let j = open + 1, depth = 0; j < end; j++) {
+      if (tx(j) === '(') depth++;
+      else if (tx(j) === ')') depth--;
+      else if (depth > 0) continue;
+      else if (up(j) === 'PRIMARY' && up(j + 1) === 'KEY') site('drop-primary-key', span(j + 1, j + 1));
+      else if (up(j) === 'NOT' && up(j + 1) === 'NULL') site('drop-not-null', span(j + 1, j + 1));
+      else if (up(j) === 'DEFAULT' && ['number', 'string', 'word'].includes(code[j + 1]?.type ?? '') && (tx(j + 2) === ',' || j + 2 === end)) {
+        site('drop-column-default', span(j + 1, j + 1));
+      } else if (up(j) === 'FOREIGN' && up(j + 1) === 'KEY' && tx(j + 2) === '(' && up(close(j + 2) + 1) === 'REFERENCES') {
+        site('drop-references', span(close(j + 2) + 1, close(j + 2) + 1));
+      }
+    }
+  }
+  return sites.sort((a, b) => a.cuts[0][0] - b.cuts[0][0]);
+}
+
 function mutants(src: Source): Mutant[] {
   const lineOf = (at: number): number => src.text.slice(0, at).split('\n').length;
   const contextAt = (at: number): string => {
@@ -597,7 +739,13 @@ function mutants(src: Source): Mutant[] {
     context: contextAt(to),
     exactlyOne: true,
   }));
-  return [...dropSemicolon, ...dropSignalWord, ...dropQueryPart, ...dropDmlPart, ...dropSqlScriptPart];
+  const dropDdlPart = ddlSites(src.text).map(({ operator, cuts }) => {
+    let text = src.text;
+    for (const [from, to] of [...cuts].reverse()) text = text.slice(0, from) + text.slice(to);
+    const to = cuts[0][1];
+    return { key: `${src.id}:${lineOf(to)}:${operator}`, text, context: contextAt(to), exactlyOne: true };
+  });
+  return [...dropSemicolon, ...dropSignalWord, ...dropQueryPart, ...dropDmlPart, ...dropSqlScriptPart, ...dropDdlPart];
 }
 
 const errorsOf = (m: Mutant, languageId: string): string[] =>
@@ -645,6 +793,18 @@ test('mutation sweep: sources and sites are seeded', () => {
     'drop-param-type',
   ];
   for (const operator of sqlscriptOperators) assert.ok(countOf(operator) >= 2, `expected >= 2 ${operator} mutants, found ${countOf(operator)}`);
+  const ddlOperators: DdlOperator[] = [
+    'drop-ddl-name',
+    'drop-primary-key',
+    'drop-not-null',
+    'drop-column-default',
+    'drop-references',
+    'drop-add-parens',
+    'drop-view-as',
+    'drop-index-on',
+    'drop-grant-to',
+  ];
+  for (const operator of ddlOperators) assert.ok(countOf(operator) >= 2, `expected >= 2 ${operator} mutants, found ${countOf(operator)}`);
   const keys = new Set(all.flatMap((s) => s.mutants.map((m) => m.key)));
   const stale = [...KNOWN_GAPS.keys()].filter((k) => !keys.has(k));
   assert.deepEqual(stale, [], 'KNOWN_GAPS entries that name no mutant');
@@ -777,4 +937,44 @@ test('mutation sweep: SQLScript site scan', () => {
     []
   );
   assert.deepEqual(dropped('LIBRARY l AS BEGIN PUBLIC PROCEDURE m (IN a INT) AS BEGIN END; END;'), []);
+});
+
+test('mutation sweep: DDL site scan', () => {
+  /** Each DDL mutant as `<operator>: <text>`. */
+  const dropped = (s: string): string[] =>
+    ddlSites(s).map(({ operator, cuts }) => {
+      let text = s;
+      for (const [from, to] of [...cuts].reverse()) text = text.slice(0, from) + text.slice(to);
+      return `${operator}: ${text}`;
+    });
+  assert.deepEqual(dropped("CREATE COLUMN TABLE t (a INT NOT NULL PRIMARY KEY, b INT DEFAULT 0, FOREIGN KEY (b) REFERENCES u (b));"), [
+    "drop-ddl-name: CREATE COLUMN TABLE (a INT NOT NULL PRIMARY KEY, b INT DEFAULT 0, FOREIGN KEY (b) REFERENCES u (b));",
+    "drop-not-null: CREATE COLUMN TABLE t (a INT NOT PRIMARY KEY, b INT DEFAULT 0, FOREIGN KEY (b) REFERENCES u (b));",
+    "drop-primary-key: CREATE COLUMN TABLE t (a INT NOT NULL PRIMARY, b INT DEFAULT 0, FOREIGN KEY (b) REFERENCES u (b));",
+    "drop-column-default: CREATE COLUMN TABLE t (a INT NOT NULL PRIMARY KEY, b INT DEFAULT, FOREIGN KEY (b) REFERENCES u (b));",
+    "drop-references: CREATE COLUMN TABLE t (a INT NOT NULL PRIMARY KEY, b INT DEFAULT 0, FOREIGN KEY (b) u (b));",
+  ]);
+  assert.deepEqual(dropped('CREATE VIEW v AS SELECT a FROM t;\nCREATE UNIQUE INDEX i ON t (a);\nDROP PUBLIC SYNONYM s;'), [
+    'drop-ddl-name: CREATE VIEW AS SELECT a FROM t;\nCREATE UNIQUE INDEX i ON t (a);\nDROP PUBLIC SYNONYM s;',
+    'drop-view-as: CREATE VIEW v SELECT a FROM t;\nCREATE UNIQUE INDEX i ON t (a);\nDROP PUBLIC SYNONYM s;',
+    'drop-ddl-name: CREATE VIEW v AS SELECT a FROM t;\nCREATE UNIQUE INDEX ON t (a);\nDROP PUBLIC SYNONYM s;',
+    'drop-index-on: CREATE VIEW v AS SELECT a FROM t;\nCREATE UNIQUE INDEX i t (a);\nDROP PUBLIC SYNONYM s;',
+    'drop-ddl-name: CREATE VIEW v AS SELECT a FROM t;\nCREATE UNIQUE INDEX i ON t (a);\nDROP PUBLIC SYNONYM;',
+  ]);
+  assert.deepEqual(dropped('ALTER TABLE t ADD (a INT);\nGRANT SELECT ON SCHEMA s TO r WITH GRANT OPTION;'), [
+    'drop-add-parens: ALTER TABLE t ADD a INT;\nGRANT SELECT ON SCHEMA s TO r WITH GRANT OPTION;',
+    'drop-grant-to: ALTER TABLE t ADD (a INT);\nGRANT SELECT ON SCHEMA s r WITH GRANT OPTION;',
+  ]);
+  // Not a site: a virtual table, a table group, a table function's return type, an expression's IS NOT NULL, a
+  // default that is followed by another attribute, a grant without ON or with two grantees, a drop with options
+  const none = [
+    "CREATE VIRTUAL TABLE v (a INT) AT src.'x';",
+    'CREATE TABLE GROUP g ADD TABLE t;',
+    'CREATE FUNCTION f () RETURNS TABLE (a INT NOT NULL) AS BEGIN RETURN SELECT 1 AS a FROM DUMMY; END;',
+    "ALTER TABLE t2 ALTER (a INT CHECK (a IS NOT NULL), b INT DEFAULT 0 COMMENT 'x');",
+    'GRANT r TO u;',
+    'GRANT SELECT ON t TO r, u;',
+    'DROP TABLE t CASCADE;',
+  ];
+  for (const src of none) assert.deepEqual(dropped(src), [], src);
 });

@@ -121,3 +121,8 @@ ALTER TABLE assignments
 RENAME CONSTRAINT share_chk TO share_range;
 ALTER FUNCTION sales.f_rates DROP CACHE;
 ALTER SYSTEM RECLAIM VERSION SPACE;
+
+-- @case grants on schemas, remote sources and objects
+GRANT CREATE ANY ON SCHEMA sales_area TO sales_admin;
+GRANT LINKED DATABASE ON REMOTE SOURCE src_orders TO report_user;
+GRANT SELECT ON sales.orders TO report_user;

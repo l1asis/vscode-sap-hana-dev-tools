@@ -976,8 +976,17 @@ window_spec         ::= "OVER" "(" [ window_name ] [ "PARTITION" "BY" expression
 | `SOURCE COLUMN "A" "B"` | `HANA-SYN-023` | `"B"` | `Expected ',' before column '"B"'.` |
 | `(a INT DEFALT 1)` | `HANA-SYN-021` | `DEFALT` | `Unknown keyword 'DEFALT' in column definition. Did you mean 'DEFAULT'?` |
 | `(i INTEGER PRIMARYKEY)` | `HANA-SYN-021` | `PRIMARYKEY` | `Unknown keyword 'PRIMARYKEY' in column definition. Did you mean 'PRIMARY KEY'?` |
+| `(a INTEGR)` | `HANA-SYN-021` | `INTEGR` | `Unknown data type 'INTEGR' in column definition. Did you mean 'INTEGER'?` |
+| `CREATE TABLE (a INT)`, `DROP TABLE;` | `HANA-SYN-025` | `TABLE` | `Incomplete table definition: missing table name after 'TABLE'.`, `Incomplete DROP statement: missing object name after 'TABLE'.` |
+| `CREATE TABLE t ()`, `ALTER TABLE t ADD ()` | `HANA-SYN-025` | `(` | `Incomplete table definition: missing column definition after '('.` |
+| `(a VARCHAR())` | `HANA-SYN-025` | `(` | `Incomplete data type: missing the size of 'VARCHAR' after '('.` |
+| `(a INT PRIMARY)`, `(a INT NOT)` | `HANA-SYN-025` | `PRIMARY`, `NOT` | `Incomplete column definition: missing 'KEY' after 'PRIMARY'.`, `... missing 'NULL' or 'HIDDEN' after 'NOT'.` |
+| `(a INT DEFAULT)` | `HANA-SYN-025` | `DEFAULT` | `Incomplete column definition: missing a value after 'DEFAULT'.` |
+| `FOREIGN KEY (a) u (a)` | `HANA-SYN-025` | `)` | `Incomplete table constraint: missing 'REFERENCES' after ')'.` |
+| `ALTER TABLE t ADD c INT` | `HANA-SYN-025` | `ADD` | `Incomplete ALTER TABLE statement: missing '(' after 'ADD'.` |
+| `CREATE INDEX i t (a)`, `CREATE INDEX i ON t` | `HANA-SYN-025` | `i`, `t` | `Incomplete index definition: missing 'ON' after 'i'.`, `... missing column list after 't'.` |
 
-Every `HANA-SYN-023` has the QuickFix `Insert ','` and every `HANA-SYN-021` a `Replace` QuickFix. Any other token that the productions do not model ends validation of the statement silently (long tail): unknown attribute keywords, window frames, range partition specs, `ADJACENCY INDEX` field pairs, and `CREATE TABLE ... AS` subqueries.
+Every `HANA-SYN-023` has the QuickFix `Insert ','` and every `HANA-SYN-021` a `Replace` QuickFix. A missing required part is `HANA-SYN-025` (`docs/specs/diagnostics/syntax-rules.md` `HANA-SYN-025` item 10, with the views and `GRANT` statements that miss `AS`, a query or `TO`): a name after the object kind, the word after a committing word (`PRIMARY` -> `KEY`, `NOT` -> `NULL` | `HIDDEN`, `FOREIGN KEY (...)` -> `REFERENCES`, an index name -> `ON`), the parentheses of `ALTER TABLE ... ADD`, an element, column or type argument list, and a `DEFAULT` value. The committing words take `Insert '<keyword>'` and `ALTER TABLE ... ADD` takes `Enclose the column definitions in parentheses`; the other parts have no QuickFix. Any other token that the productions do not model is not a missing part: it ends validation of the statement silently (long tail): unknown attribute keywords, window frames, range partition specs, `ADJACENCY INDEX` field pairs, and `CREATE TABLE ... AS` subqueries.
 
 ### 4.13 User Groups & EXPLAIN PLAN `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 

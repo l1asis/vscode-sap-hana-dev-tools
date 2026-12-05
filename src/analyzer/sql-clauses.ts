@@ -49,10 +49,12 @@ import {
   COLUMN_ATTRIBUTE_STARTERS,
   CURSOR_ATTRIBUTES,
   DDL_KEYWORDS,
+  DROP_NAME_NOUNS,
   EXPR_CLAUSE_TERMINATORS,
   EXPR_INFIX_DIRECT,
   FETCH_ORIENTATIONS,
   FOLLOW_HIDDEN,
+  GRANT_OBJECT_KIND_WORDS,
   GRAPH_WORKSPACE_CLAUSES,
   HIERARCHY_CLAUSE_FUNCTIONS,
   HIERARCHY_CLAUSE_STARTERS,
@@ -112,6 +114,11 @@ export interface ClauseIssue {
   readonly insert?: { readonly afterTok: number; readonly text: string };
   /** Other QuickFixes (`Remove trailing ','`, `Remove duplicate '='`, `Replace ':' with '::'`). */
   readonly fixes?: readonly IssueFix[];
+  /**
+   * Last token the parser checked past the issue: it read on after a gap (the element list after a missing table
+   * name), so the token heuristics stay off these tokens too ({@link StatementOutcome}).
+   */
+  readonly checkedTo?: number;
 }
 
 /**
@@ -230,9 +237,10 @@ export function createClauseHooks(
    * each choice (preferred when there is one). When the committing word starts the next statement on a new line
    * ({@link nextStatementAt}), the `;` before it is missing instead. A slot after an expression, or after a name or value that other syntax
    * may follow, uses {@link expect}: the parser may have stopped short of it. A name or value with a single
-   * continuation commits like a word (`REFRESH VIEW <name>` -> `ANONYMIZATION`).
+   * continuation commits like a word (`REFRESH VIEW <name>` -> `ANONYMIZATION`). In a closed choice, `preferred` names
+   * the choice that is offered as the preferred QuickFix (`NOT` -> `NULL` before `HIDDEN`).
    */
-  const commit = (words: readonly string[], production: string): void => {
+  const commit = (words: readonly string[], production: string, preferred?: string): void => {
     for (const w of words) if (eat(w)) return;
     const kw = i - 1;
     // `CREATE USERGROUP g` + newline + `DROP USERGROUP g;`: the next statement, not a clause without its keyword
@@ -251,7 +259,7 @@ export function createClauseHooks(
     const next = T[kw + 1];
     const gap = (w: string): string => `${tx(kw) === '(' ? '' : ' '}${w}${next && !next.wsBefore && GLUED_AFTER_INSERT.has(next.type) ? ' ' : ''}`;
     if (words.length === 1) throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: kw, message, insert: { afterTok: kw, text: gap(words[0]) } });
-    const fixes = words.map((w): IssueFix => ({ title: `Insert '${w}'`, from: [kw, 'end'], to: [kw, 'end'], text: gap(w), preferred: false }));
+    const fixes = words.map((w): IssueFix => ({ title: `Insert '${w}'`, from: [kw, 'end'], to: [kw, 'end'], text: gap(w), preferred: w === preferred }));
     throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: kw, message, fixes });
   };
 
@@ -1895,10 +1903,40 @@ export function createClauseHooks(
    * `DELETE FROM`, `MERGE INTO`): a reserved word, `(`, `;` or the statement end stands where it belongs. No table name
    * is reserved, and no clause comes between the word and the table. No QuickFix: the table is unknown.
    */
-  const missingDmlTarget = (production: string): void => {
+  const missingDmlTarget = (production: string): void => missingObjectName(production, 'table name');
+
+  /**
+   * `HANA-SYN-025`: the name of an object is missing after the word before `i` (a DML verb word, or the object kind of a
+   * DDL statement: `CREATE TABLE (a INT)`, `CREATE VIEW AS ...`): a reserved word, `(`, `;` or the statement end stands
+   * where it belongs. `IF [NOT] EXISTS` there is the data lake Relational Engine form, not a gap. No QuickFix.
+   */
+  const missingObjectName = (production: string, what: string): void => {
+    const gap = objectNameGap(production, what);
+    if (gap) throw new Stop(gap);
+  };
+  /** The issue of {@link missingObjectName}, or `null` when the name is there. */
+  const objectNameGap = (production: string, what: string): ClauseIssue | null => {
     const t = tok(i);
-    if (t && t.text !== '(' && t.text !== ';' && !(t.type === 'word' && RESERVED.has(up(i)))) return;
-    throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: i - 1, message: `Incomplete ${production}: missing table name after '${shownAt(i - 1)}'.` });
+    if (t && t.text !== '(' && t.text !== ';' && !(t.type === 'word' && RESERVED.has(up(i)))) return null;
+    if (isWord(i, 'IF') && (isWord(i + 1, 'EXISTS') || (isWord(i + 1, 'NOT') && isWord(i + 2, 'EXISTS')))) return null;
+    return { ruleId: 'HANA-SYN-025', tokIdx: i - 1, message: `Incomplete ${production}: missing ${what} after '${shownAt(i - 1)}'.` };
+  };
+  /**
+   * Reports `issue`, a gap the statement can be read past (`CREATE TABLE (a INT)`), after `rest` has read on: the tokens
+   * `rest` checked are covered by the issue (`checkedTo`), so the token heuristics do not report a cascade there. An
+   * error of `rest` itself is left to the heuristics at its token.
+   */
+  const afterGap = (issue: ClauseIssue, rest: () => void): never => {
+    let reach = i - 1;
+    try {
+      rest();
+      reach = i - 1;
+    } catch (e) {
+      if (e instanceof Stop) reach = e.issue.tokIdx - 1;
+      else if (e instanceof Bail) reach = i - 1;
+      else throw e;
+    }
+    throw new Stop({ ...issue, checkedTo: Math.max(issue.tokIdx, reach) });
   };
 
   /** The group opened at `open` holds a query: `(SELECT`, `(WITH`, or a nested `((`. */
@@ -2208,6 +2246,13 @@ export function createClauseHooks(
         if (!isWord(i + 1, 'TABLE')) break;
         alterTable();
         return;
+      case 'DROP':
+      case 'GRANT':
+        // `drop = 1;`: an assignment to a variable of that name
+        if (scope === 'block' && ['=', ':=', '[', '.'].includes(tx(i + 1))) break;
+        if (w === 'DROP') dropStatement();
+        else grant();
+        return;
       case 'REFRESH':
         if (!isWord(i + 1, 'VIEW')) throw BAIL;
         refreshView();
@@ -2255,7 +2300,7 @@ export function createClauseHooks(
         } else if (k === 'SEQUENCE') sequence();
         else if (k === 'STRUCTURED' && isWord(i + 1, 'FILTER')) structuredFilter();
         else if (tableTypeAt(i) >= 0) table();
-        else if (k === 'TYPE' && isNameTok(i + 1)) tableType();
+        else if (k === 'TYPE') tableType();
         else if (indexNounAt(i) >= 0) indexOrStatistics();
         else if (k === 'GRAPH' && isWord(i + 1, 'WORKSPACE')) graphWorkspace();
         else if (k === 'USERGROUP') usergroup();
@@ -2600,6 +2645,15 @@ export function createClauseHooks(
    */
   const view = (orReplaceIdx = -1): void => {
     i++;
+    const gap = objectNameGap('view definition', 'view name');
+    // `CREATE VIEW AS SELECT ...`: the query is still checked
+    if (gap && isWord(i, 'AS')) {
+      afterGap(gap, () => {
+        i++;
+        query(false);
+      });
+    }
+    if (gap) throw new Stop(gap);
     let depth = 0;
     let headerFrom = i;
     while (!atEnd() && !(depth === 0 && isWord(i, 'AS'))) {
@@ -2609,12 +2663,19 @@ export function createClauseHooks(
         headerFrom = i;
         continue;
       }
+      // `VIEW v SELECT ...`, `VIEW v (a) SELECT ...`: the query after the name or a list lacks its `AS` (committed)
+      const p = tok(i - 1);
+      if (depth === 0 && isWord(i, 'SELECT') && p && (p.type === 'qident' || p.type === 'word' || p.type === 'string' || p.text === ')')) {
+        skippedFrom(headerFrom);
+        commit(['AS'], 'view definition');
+      }
       if (tx(i) === '(') depth++;
       else if (tx(i) === ')') depth--;
       i++;
     }
     skippedFrom(headerFrom);
     if (!eat('AS')) throw BAIL;
+    if (atEnd()) missing('query', 'view definition');
     query(false);
     if (isWord(i, 'WITH') && isWord(i + 1, 'ASSOCIATIONS') && tx(i + 2) === '(') {
       i += 2;
@@ -2781,6 +2842,10 @@ export function createClauseHooks(
   };
 
   // ---- table DDL: column definitions, constraints, indexes, statistics, partitions (sql-sqlscript.md §4.12) -----
+  /** `HANA-SYN-025` on the `(` before `i`: the list it opens is empty (`CREATE TABLE t ()`, `ON t ()`). */
+  const emptyList = (production: string, what: string): never => {
+    throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: i - 1, message: `Incomplete ${production}: missing ${what} after '('.` });
+  };
   /** `HANA-SYN-023` at `tok(i)`: a `,` is missing before it (QuickFix inserts it after the previous token). */
   const missingComma = (what: string): never => {
     const shown = isWord(i, '$') && tx(i + 1) === '.' ? `$.${tx(i + 2)}` : tx(i); // document path `$."b"`
@@ -2833,6 +2898,7 @@ export function createClauseHooks(
    */
   const columnList = (what: string, opts: { order?: boolean; partition?: boolean } = {}): void => {
     i++;
+    if (tx(i) === ')') emptyList('column list', `${what} name`);
     for (;;) {
       const item = i;
       if (isWord(i, '$') && tx(i + 1) === '.') i++;
@@ -2905,12 +2971,14 @@ export function createClauseHooks(
           i++;
           continue;
         case 'NOT':
-          if (next !== 'NULL' && next !== 'HIDDEN') return;
-          i += 2;
+          // committed: `NOT NULL` or `NOT HIDDEN` (`NOT ENFORCED` / `NOT VALIDATED` belong to `REFERENCES`)
+          i++;
+          commit(['NULL', 'HIDDEN'], 'column definition', 'NULL');
           continue;
         case 'DEFAULT':
           i++;
           if (eat('LOADABLE')) continue; // load_unit `DEFAULT LOADABLE`
+          if (atEnd() || tx(i) === ',' || tx(i) === ')') missing('a value', 'column definition');
           expr(0);
           continue;
         case 'CONSTRAINT':
@@ -2922,8 +2990,8 @@ export function createClauseHooks(
           indexTypeOpt();
           continue;
         case 'PRIMARY':
-          if (next !== 'KEY') return;
-          i += 2;
+          i++;
+          commit(['KEY'], 'column definition');
           indexTypeOpt();
           continue;
         case 'REFERENCES':
@@ -3097,8 +3165,18 @@ export function createClauseHooks(
     }
     // A user-defined type is any other word; `(a, b) AS <query>` and `ALTER (<c> ALTER ...)` are long tail.
     if (!typeAt(i) && !(tok(i)?.type === 'word' && !COLUMN_ATTRIBUTE_STARTERS.has(up(i)) && !RESERVED.has(up(i)))) throw BAIL;
-    i++;
+    // `a INTEGR`: an unqualified word of 5+ letters that is a typo of a built-in type (shorter ones may be user-defined)
+    if (!typeAt(i) && up(i).length >= 5 && !KEYWORDS.has(up(i))) {
+      const fix = matchKeywordTypo(tx(i), [...TYPES]);
+      if (fix) throw new Stop({ ruleId: 'HANA-SYN-021', tokIdx: i, message: `Unknown data type '${tx(i)}' in column definition. Did you mean '${fix}'?`, replaceWith: fix });
+    }
+    const type = i++;
     while (tx(i) === '.' && (tok(i + 1)?.type === 'word' || tok(i + 1)?.type === 'qident')) i += 2;
+    // `VARCHAR()`: the length, precision or dimension of a built-in type is missing
+    if (tx(i) === '(' && tx(i + 1) === ')' && TYPES.has(up(type))) {
+      i++;
+      emptyList('data type', `the size of '${up(type)}'`);
+    }
     if (tx(i) === '(') skipGroup();
     eat('ARRAY');
     columnAttributes();
@@ -3123,7 +3201,7 @@ export function createClauseHooks(
       commit(['KEY'], 'table constraint');
       if (tx(i) !== '(') throw BAIL;
       columnList('column');
-      expect('REFERENCES');
+      commit(['REFERENCES'], 'table constraint');
       references();
     } else if (eat('CHECK')) {
       if (tx(i) !== '(') throw BAIL;
@@ -3138,9 +3216,13 @@ export function createClauseHooks(
     }
   };
 
-  /** `( <table_element> {, <table_element>} )`, entered at `(`: column definitions and table constraints. */
-  const tableElements = (): void => {
+  /**
+   * `( <table_element> {, <table_element>} )`, entered at `(`: column definitions and table constraints. An empty list
+   * is `HANA-SYN-025` of `production`.
+   */
+  const tableElements = (production: string): void => {
     i++;
+    if (tx(i) === ')') emptyList(production, 'column definition');
     for (;;) {
       const w = up(i);
       if (TABLE_CONSTRAINT_STARTERS.has(w) && !typeAt(i + 1)) tableConstraint();
@@ -3206,17 +3288,27 @@ export function createClauseHooks(
    */
   const table = (): void => {
     i = tableTypeAt(i) + 1;
+    if (isWord(i, 'GROUP')) throw BAIL; // `CREATE TABLE GROUP <g>`: a table group, long tail
+    const gap = objectNameGap('table definition', 'table name');
+    // `CREATE TABLE (a INT)`: the element list is still checked
+    if (gap && tx(i) === '(') afterGap(gap, () => tableBody());
+    if (gap) throw new Stop(gap);
     targetName();
     if (isWord(i, 'AS') || isWord(i, 'LIKE')) throw BAIL;
     if (tx(i) !== '(') throw BAIL;
+    tableBody();
+  };
+
+  /** The contents of a table after its name, entered at `(`: an element list, or a column name list and its query. */
+  const tableBody = (): void => {
     if (isNameTok(i + 1) && (tx(i + 2) === ',' || tx(i + 2) === ')')) {
       columnList('column');
       if (!isWord(i, 'ADD') || tx(i + 1) !== '(') throw BAIL;
       i++;
-      tableElements();
+      tableElements('table definition');
       throw BAIL;
     }
-    tableElements();
+    tableElements('table definition');
     if (isWord(i, 'WITH') && isWord(i + 1, 'ASSOCIATIONS') && tx(i + 2) === '(') {
       i += 2;
       associations();
@@ -3227,11 +3319,20 @@ export function createClauseHooks(
   /** `TYPE <name> AS TABLE ( <table_element> {, ...} ) [...]` (`.hdbtabletype`, `.hdbstructure`, `CREATE TYPE`). */
   const tableType = (): void => {
     i++;
+    const gap = objectNameGap('type definition', 'type name');
+    if (gap && isWord(i, 'AS')) {
+      afterGap(gap, () => {
+        i++;
+        commit(['TABLE'], 'table type');
+        if (tx(i) === '(') tableElements('type definition');
+      });
+    }
+    if (gap) throw new Stop(gap);
     targetName();
     expect('AS');
     commit(['TABLE'], 'table type');
     if (tx(i) !== '(') throw BAIL;
-    tableElements();
+    tableElements('type definition');
   };
 
   /**
@@ -3240,18 +3341,52 @@ export function createClauseHooks(
    */
   const alterTable = (): void => {
     i += 2;
+    if (isWord(i, 'GROUP')) throw BAIL; // `ALTER TABLE GROUP <g>`: a table group, long tail
+    missingObjectName('ALTER TABLE statement', 'table name');
     targetName();
     if ((isWord(i, 'ADD') || isWord(i, 'ALTER')) && tx(i + 1) === '(') {
       i++;
-      tableElements();
+      tableElements('ALTER TABLE statement');
     } else if (isWord(i, 'DROP') && tx(i + 1) === '(') {
       i++;
       columnList('column');
-    } else if (isWord(i, 'ADD') && (isWord(i + 1, 'CONSTRAINT') || tableConstraintAt(i + 1))) {
+    } else if (isWord(i, 'ADD') && (isWord(i + 1, 'CONSTRAINT') || isWord(i + 1, 'PRIMARY') || isWord(i + 1, 'FOREIGN') || tableConstraintAt(i + 1))) {
+      // `ADD PRIMARY (a)`: the table constraint misses its `KEY`
       i++;
       tableConstraint();
+    } else if (isWord(i, 'ADD') && columnDefAt(i + 1)) {
+      addWithoutParens();
     } else if (!(isWord(i, 'PARTITION') && isWord(i + 1, 'BY'))) throw BAIL;
     tableOptions();
+  };
+
+  /**
+   * `ALTER TABLE <t> ADD <column> <type> ...`, entered at `ADD`: the column definitions are written without the
+   * parentheses that `<add_columns_clause>` requires. When the definitions, separated by `,`, reach the statement end,
+   * the QuickFix encloses them.
+   */
+  const addWithoutParens = (): never => {
+    const add = i;
+    let fixable = false;
+    try {
+      i++;
+      for (;;) {
+        columnDefinition();
+        elementEnd();
+        if (!eat(',')) break;
+      }
+      fixable = atEnd();
+    } catch (e) {
+      if (!(e instanceof Bail) && !(e instanceof Stop)) throw e;
+    }
+    throw new Stop({
+      ruleId: 'HANA-SYN-025',
+      tokIdx: add,
+      message: `Incomplete ALTER TABLE statement: missing '(' after '${tx(add)}'.`,
+      ...(fixable
+        ? { fixes: [{ title: 'Enclose the column definitions in parentheses', from: [add + 1, 'start'], to: [add + 1, 'start'], text: '(', preferred: true, more: [{ from: [lim - 1, 'end'], to: [lim - 1, 'end'], text: ')' }] }] }
+        : {}),
+    });
   };
 
   /**
@@ -3277,12 +3412,84 @@ export function createClauseHooks(
     i = indexNounAt(i);
     const statistics = isWord(i, 'STATISTICS');
     i++;
-    if (!(statistics && isWord(i, 'ON'))) targetName();
-    expect('ON');
+    if (statistics) {
+      // the name of a statistics object is optional, so the `ON` after it is speculative
+      if (!isWord(i, 'ON')) targetName();
+      expect('ON');
+    } else {
+      const gap = objectNameGap('index definition', 'index name');
+      // `CREATE INDEX ON t (a)`: the column list is still checked
+      if (gap && isWord(i, 'ON')) {
+        afterGap(gap, () => {
+          i++;
+          targetName();
+          if (tx(i) === '(') columnList('index column', { order: true });
+        });
+      }
+      if (gap) throw new Stop(gap);
+      targetName();
+      commit(['ON'], 'index definition');
+    }
     targetName();
     if (tx(i) === '(') columnList(statistics ? 'column' : 'index column', { order: !statistics });
-    else if (!statistics) throw BAIL;
+    else if (!statistics) {
+      if (atEnd()) missing('column list', 'index definition');
+      throw BAIL;
+    }
     // Index and statistics options (`ASYNC`, `FAST PREPROCESS OFF`, `TYPE HISTOGRAM`, `ONLINE`, ...) are long tail.
+  };
+
+  /**
+   * `DROP [PUBLIC] <noun> <name> ...`, entered at `DROP`: for a noun of catalog role `drop-name-noun`, the statement end
+   * right after it misses the object name. Anything after the noun is long tail (`DROP TABLE GROUP <g>`, `DROP TABLE IF
+   * EXISTS <t>` of data lake Relational Engine, drop options).
+   */
+  const dropStatement = (): void => {
+    i++;
+    eat('PUBLIC'); // `DROP PUBLIC SYNONYM <name>`
+    if (!DROP_NAME_NOUNS.has(up(i))) throw BAIL;
+    i++;
+    if (atEnd()) throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: i - 1, message: `Incomplete DROP statement: missing object name after '${shownAt(i - 1)}'.` });
+    throw BAIL;
+  };
+
+  /**
+   * `GRANT <privileges> ON <object> TO <grantee> [WITH ...]`, entered at `GRANT`. Only the `TO` is checked: when no `TO`
+   * follows the object, the statement is incomplete. The object is a (qualified) name after the words of its kind
+   * (catalog role `grant-object-kind`: `SCHEMA s`, `REMOTE SOURCE rs`), and the grantee one name. A `GRANT` without
+   * `ON` (system privileges, roles) and any other shape are long tail.
+   */
+  const grant = (): void => {
+    let on = -1;
+    let end = lim;
+    for (let k = i + 1, depth = 0; k < lim; k++) {
+      const x = tx(k);
+      if (x === '(') depth++;
+      else if (x === ')') depth--;
+      else if (depth > 0) continue;
+      else if (isWord(k, 'TO')) throw BAIL;
+      else if (on < 0 && isWord(k, 'ON')) on = k;
+      else if (on >= 0 && isWord(k, 'WITH')) {
+        end = k;
+        break;
+      }
+    }
+    if (on < 0) throw BAIL;
+    let k = on + 1;
+    while (GRANT_OBJECT_KIND_WORDS.has(up(k)) && isNameTok(k + 1)) k++;
+    if (!isNameTok(k)) throw BAIL;
+    k++;
+    while (tx(k) === '.' && isNameTok(k + 1)) k += 2;
+    const object = k - 1;
+    const ctx = 'GRANT statement';
+    if (k === end) throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: object, message: `Incomplete ${ctx}: missing 'TO <grantee>' after '${tx(object)}'.` });
+    // `ON t r`: the grantee follows the object without `TO`
+    if (isNameTok(k) && k + 1 === end) {
+      throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: object, message: `Incomplete ${ctx}: missing 'TO' after '${tx(object)}'.`, insert: { afterTok: object, text: ' TO' } });
+    }
+    // `ON t TOO r`: a typo of `TO` before the grantee
+    if (isNameTok(k + 1) && k + 2 === end) slotTypo(k, ['TO'], 'after the GRANT object');
+    throw BAIL;
   };
 
   /**
@@ -3619,6 +3826,7 @@ export function createClauseHooks(
   const sequence = (): void => {
     const ctx = 'sequence';
     expect('SEQUENCE');
+    missingObjectName(ctx, 'sequence name');
     targetName();
     const OPTIONS = ['START', 'INCREMENT', 'MAXVALUE', 'MINVALUE', 'NO', 'CYCLE', 'CACHE', 'RESET', 'RESTART', ',', ';', ...BLOCK_STOPS];
     /** An option value: the end, `,` or the next option keyword means it is missing. */
@@ -3693,7 +3901,7 @@ export function createClauseHooks(
     } catch (e) {
       if (e instanceof Stop) {
         kind = 'stop';
-        stopTok = Math.max(e.issue.tokIdx, e.issue.endTokIdx ?? e.issue.tokIdx);
+        stopTok = Math.max(e.issue.tokIdx, e.issue.endTokIdx ?? e.issue.tokIdx, e.issue.checkedTo ?? e.issue.tokIdx);
         // A misspelled keyword before `(` (`CONNECT RESTRICTON (r1 IP ...)`): the group belongs to the clause it
         // misspells, so the comma and operator heuristics inside it would report a cascade.
         if (e.issue.ruleId === 'HANA-SYN-021' && T[stopTok + 1]?.text === '(') stopTok = groupEnd(stopTok + 1, end);
