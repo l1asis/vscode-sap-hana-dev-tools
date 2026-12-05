@@ -10,12 +10,22 @@ import {
 /**
  * `SELECT` at `i` is a privilege name, not a query: it is followed by `ON <object>` (`GRANT SELECT ON t`,
  * `FOR SELECT ON v`, `AUDITING ALL SELECT ON t`), or by a `, <privilege>` list that reaches `ON` before `FROM`, `INTO`,
- * `;` or `)` (`GRANT INSERT, SELECT, UPDATE ON t`). A query's `SELECT` is never followed by `ON` or `,`.
+ * `;` or `)` (`GRANT INSERT, SELECT, UPDATE ON t`). A query's `SELECT` is never followed by `ON` or `,`. It is one also
+ * in the privilege list of a `GRANT` / `REVOKE`, which only words and `,` separate from the verb (`GRANT SELECT ANY
+ * TABLE TO u`, `GRANT SELECT METADATA, SELECT CDS METADATA ON SCHEMA s TO u`, `GRANT SELECT t TO u` without `ON`); not
+ * after the `GRANT` of `WITH GRANT OPTION`.
  */
 export function isPrivilegeSelect(codeTokens: readonly Token[], i: number): boolean {
   const upAt = (k: number): string => (codeTokens[k]?.type === 'word' ? codeTokens[k].text.toUpperCase() : '');
   const next = codeTokens[i + 1];
   if (!next) return false;
+  for (let k = i - 1; k >= 0; k--) {
+    const t = codeTokens[k];
+    if (t.type !== 'word' && t.text !== ',') break;
+    const w = upAt(k);
+    if ((w === 'GRANT' || w === 'REVOKE') && upAt(k - 1) !== 'WITH') return true;
+    if (w === 'FROM' || w === 'INTO' || w === 'ON' || w === 'TO') break;
+  }
   if (SELECT_PRIVILEGE_FOLLOW.has(upAt(i + 1))) return true;
   if (next.text !== ',') return false;
   for (let k = i + 2; k < codeTokens.length; k++) {
