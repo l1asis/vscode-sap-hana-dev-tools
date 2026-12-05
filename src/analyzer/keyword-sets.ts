@@ -364,6 +364,11 @@ export const FOLLOW_HIDDEN: ReadonlySet<string> = new Set<string>([
   'ELSE', 'ELSEIF', 'END', 'EXACT', 'MANY', 'NATURAL', 'ONE', 'WHEN',
 ]);
 
+/** Operation of a MERGE INTO branch, after WHEN [NOT] MATCHED [AND <condition>] THEN. Context: MERGE branch keyword check (HANA-SYN-025 item 8). Catalog role `merge-operation`. */
+export const MERGE_OPERATIONS: ReadonlySet<string> = new Set<string>([
+  'DELETE', 'INSERT', 'UPDATE',
+]);
+
 /** Reserved word usable as an operand (niladic system value or pseudo-column). Context: Expression operand position. Catalog role `reserved-operand`. */
 export const RESERVED_OPERANDS: ReadonlySet<string> = new Set<string>([
   'CURRENT_CONNECTION', 'CURRENT_DATE', 'CURRENT_SCHEMA', 'CURRENT_TIME', 'CURRENT_TIMESTAMP',

@@ -65,6 +65,7 @@ import {
   JOIN_STARTERS,
   JSON_CALL_CLAUSE_STARTERS,
   JSON_CLAUSE_CALL_NAMES,
+  MERGE_OPERATIONS,
   NON_ALIAS,
   OPERAND_END_WORDS,
   PREDICATE_SLOT_PREV,
@@ -382,6 +383,102 @@ export function createClauseHooks(
     return !(inCall && (CALL_INFIX_OR_CLAUSE.has(w) || CALL_PREFIX_WORDS.has(w)));
   };
 
+  /**
+   * A `THEN` follows `k` in the current `CASE` branch: at parenthesis depth 0 and outside nested `CASE ... END`, before
+   * the `WHEN`, `ELSE` or `END` that ends the branch, a `)` that closes an enclosing group, or the statement end.
+   */
+  const thenBeforeBranchEnd = (k: number): boolean => {
+    let depth = 0;
+    let caseDepth = 0;
+    for (; k < lim; k++) {
+      const x = T[k].text;
+      if (x === '(' || x === '[') depth++;
+      else if (x === ')' || x === ']') {
+        if (depth === 0) return false;
+        depth--;
+      } else if (depth === 0 && x === ';') return false;
+      else if (depth === 0 && T[k].type === 'word') {
+        const w = x.toUpperCase();
+        if (w === 'CASE') caseDepth++;
+        else if (w === 'END' && caseDepth > 0) caseDepth--;
+        else if (caseDepth === 0 && w === 'THEN') return true;
+        else if (caseDepth === 0 && (w === 'WHEN' || w === 'ELSE' || w === 'END')) return false;
+      }
+    }
+    return false;
+  };
+
+  /**
+   * `HANA-SYN-025`: the `WHEN` / `THEN` of a `CASE` expression is missing after `after`, with `Insert '<word>'`: a `THEN`
+   * after the condition, a `WHEN` before the branch it starts (on the branch's line when the branch starts a new line).
+   */
+  const missingCaseWord = (word: 'WHEN' | 'THEN', after: number): never => {
+    throw new Stop({
+      ruleId: 'HANA-SYN-025',
+      tokIdx: after,
+      message: `Incomplete CASE expression: missing '${word}' after '${tx(after)}'.`,
+      ...(word === 'THEN'
+        ? { insert: { afterTok: after, text: ' THEN' } }
+        : { fixes: [{ title: "Insert 'WHEN'", from: [after + 1, 'start'], to: [after + 1, 'start'], text: 'WHEN ', preferred: true }] }),
+      checkedTo: after + 1,
+    });
+  };
+
+  /**
+   * The branches `WHEN [NOT] MATCHED [AND <condition>] THEN <operation>` of a `MERGE` from `i` (`HANA-SYN-025` item 8):
+   * a `[NOT] MATCHED` without its `WHEN`, and an `UPDATE`, `DELETE` or `INSERT` operation without its `THEN`. A
+   * `MATCHED` counts as a branch only where `THEN`, `AND` or an operation follows it, and not after `.`; the source,
+   * the merge condition and the operations stay long tail.
+   */
+  const mergeBranchKeywords = (): void => {
+    /** Last token of the branch at `k`: before the next `WHEN` at depth 0, or the statement end. */
+    const branchEnd = (k: number): number => {
+      let d = 0;
+      for (let j = k + 1; j < lim; j++) {
+        const y = T[j].text;
+        if (y === '(' || y === '[') d++;
+        else if (y === ')' || y === ']') d--;
+        else if (d === 0 && (isWord(j, 'WHEN') || y === ';')) return j - 1;
+      }
+      return lim - 1;
+    };
+    // A branch without its `WHEN` reads as part of the previous one: its words are no cascade of operator mistakes
+    // `WHEN` goes before the branch it starts (on the branch's line), `THEN` after the branch header
+    const missing = (word: 'WHEN' | 'THEN', at: number): never => {
+      throw new Stop({
+        ruleId: 'HANA-SYN-025',
+        tokIdx: at,
+        message: `Incomplete MERGE statement: missing '${word}' before '${tx(at)}'.`,
+        ...(word === 'WHEN'
+          ? { fixes: [{ title: "Insert 'WHEN'", from: [at, 'start'], to: [at, 'start'], text: 'WHEN ', preferred: true }] }
+          : { insert: { afterTok: at - 1, text: ' THEN' } }),
+        checkedTo: word === 'WHEN' ? branchEnd(at) : at,
+      });
+    };
+    let depth = 0;
+    for (let k = i; k < lim; k++) {
+      const x = T[k].text;
+      if (x === '(' || x === '[') depth++;
+      else if (x === ')' || x === ']') depth--;
+      if (depth !== 0 || !isWord(k, 'MATCHED') || tx(k - 1) === '.') continue;
+      const next = up(k + 1);
+      if (next !== 'THEN' && next !== 'AND' && !MERGE_OPERATIONS.has(next)) continue;
+      const first = isWord(k - 1, 'NOT') ? k - 1 : k;
+      if (!isWord(first - 1, 'WHEN')) missing('WHEN', first);
+      if (MERGE_OPERATIONS.has(next)) missing('THEN', k + 1);
+      if (next !== 'AND') continue;
+      // The condition runs to `THEN`; an operation at depth 0 before it lacks the `THEN`
+      let d = 0;
+      for (let j = k + 2; j < lim; j++) {
+        const y = T[j].text;
+        if (y === '(' || y === '[') d++;
+        else if (y === ')' || y === ']') d--;
+        else if (d === 0 && (isWord(j, 'THEN') || isWord(j, 'WHEN') || y === ';')) break;
+        else if (d === 0 && MERGE_OPERATIONS.has(up(j)) && tx(j - 1) !== '.') missing('THEN', j);
+      }
+    }
+  };
+
   /** `,` at `commaIdx` is followed by the end of its list: `HANA-SYN-024` with `Remove trailing ','`. */
   const trailingComma = (commaIdx: number): never => {
     throw new Stop({
@@ -532,7 +629,8 @@ export function createClauseHooks(
     }
     // `a ANY (SELECT ...)`: the comparison operator before ANY / SOME / ALL is missing
     const quantifier = (ctx === 'cond' || ctx === 'expr') && t.type === 'word' && ['ANY', 'SOME', 'ALL'].includes(t.text.toUpperCase()) && tx(i + 1) === '(';
-    if (!quantifier && !valueStartAt(i, ctx === 'args')) return;
+    // `SELECT a CASE WHEN ...`: the reserved `CASE` can only start an operand
+    if (!quantifier && !isWord(i, 'CASE') && !valueStartAt(i, ctx === 'args')) return;
     if (ctx === 'select') {
       throw new Stop({ ruleId: 'HANA-SYN-023', tokIdx: i, message: `Expected ',' before '${t.text}' in SELECT list.`, insertCommaAfter: i - 1 });
     }
@@ -913,18 +1011,28 @@ export function createClauseHooks(
     const w = up(i);
     if (w === 'CASE') {
       const outerCmp = cmpSeen;
-      i++;
+      const caseIdx = i++;
       if (!isWord(i, 'WHEN')) {
         expr(0);
+        // `CASE a > 1 THEN ...`: the operand of a simple CASE is followed by its first `WHEN`
+        if (isWord(i, 'THEN')) missingCaseWord('WHEN', caseIdx);
         if (!isWord(i, 'WHEN')) operandAfterExpr('expr');
       }
       if (!isWord(i, 'WHEN')) throw BAIL;
       while (eat('WHEN')) {
         expr(0);
-        if (!isWord(i, 'THEN')) operandAfterExpr('expr');
+        if (!isWord(i, 'THEN')) {
+          // `WHEN a > 1 'x'`: no `THEN` before the branch ends, so the token after the condition is the result
+          if (!thenBeforeBranchEnd(i)) missingCaseWord('THEN', i - 1);
+          operandAfterExpr('expr');
+        }
         expect('THEN');
         expr(0);
-        if (!isWord(i, 'WHEN') && !isWord(i, 'ELSE') && !isWord(i, 'END')) operandAfterExpr('expr');
+        if (!isWord(i, 'WHEN') && !isWord(i, 'ELSE') && !isWord(i, 'END')) {
+          // `THEN 'x' b = 2 THEN 'y'`: the next branch lacks its `WHEN`
+          if (thenBeforeBranchEnd(i)) missingCaseWord('WHEN', i - 1);
+          operandAfterExpr('expr');
+        }
       }
       if (eat('ELSE')) {
         expr(0);
@@ -2079,6 +2187,14 @@ export function createClauseHooks(
       }
       case 'UPDATE': {
         ddlEndsStatement = true;
+        /** `SET a = 1 b = 2`: a column and its `=` right after a complete value start the next assignment (`HANA-SYN-023`). */
+        const setTargetAfterValue = (): void => {
+          if (!isNameTok(i) || KEYWORDS.has(up(i))) return;
+          let k = i + 1;
+          while (tx(k) === '.' && (tok(k + 1)?.type === 'word' || tok(k + 1)?.type === 'qident')) k += 2;
+          if (tx(k) !== '=') return;
+          throw new Stop({ ruleId: 'HANA-SYN-023', tokIdx: i, message: `Expected ',' before '${tx(i)}' in SET list.`, insertCommaAfter: i - 1 });
+        };
         i++;
         targetName();
         const aliasAt = i;
@@ -2102,6 +2218,7 @@ export function createClauseHooks(
           targetName();
           expect('=');
           expr(0);
+          setTargetAfterValue();
           boundary([',', 'FROM', 'WHERE', 'WITH', ';', ...BLOCK_STOPS], 'SET assignment', false, 'expr');
           if (!eat(',')) break;
           listComma(['FROM', 'WHERE', 'WITH', ';', ...BLOCK_STOPS]);
@@ -2146,7 +2263,10 @@ export function createClauseHooks(
           skipGroup();
         }
         alias(['USING'], 'MERGE target', false);
-        if (isWord(i, 'USING')) throw BAIL;
+        if (isWord(i, 'USING')) {
+          mergeBranchKeywords();
+          throw BAIL;
+        }
         // `MERGE INTO t ON ...`, `MERGE INTO t x s ON ...`: no clause but `USING` follows the target and its alias
         const t = tok(i);
         if (t && (isWord(i, 'ON') || t.text === '(' || t.type === 'var' || isNameTok(i))) {
@@ -3156,6 +3276,15 @@ export function createClauseHooks(
     throw BAIL;
   };
 
+  /** `DECIMAL(15 2)` (`i` at the `(` of a built-in type): two numbers without the `,` between them (`HANA-SYN-023`). */
+  const typeArguments = (): void => {
+    for (let k = i + 2; k < lim && tx(k) !== ')' && tx(k) !== '('; k++) {
+      if (tok(k)?.type === 'number' && tok(k - 1)?.type === 'number') {
+        throw new Stop({ ruleId: 'HANA-SYN-023', tokIdx: k, message: `Expected ',' before '${tx(k)}'.`, insertCommaAfter: k - 1 });
+      }
+    }
+  };
+
   /** `<column_name> <data_type> [ARRAY] { <column_attribute> }`, or `<column_name> ALTER { <column_attribute> }` (ALTER TABLE). */
   const columnDefinition = (): void => {
     nameTok();
@@ -3177,6 +3306,7 @@ export function createClauseHooks(
       i++;
       emptyList('data type', `the size of '${up(type)}'`);
     }
+    if (tx(i) === '(' && TYPES.has(up(type))) typeArguments();
     if (tx(i) === '(') skipGroup();
     eat('ARRAY');
     columnAttributes();
@@ -3917,6 +4047,23 @@ export function createClauseHooks(
 
   return {
     checkStatement: (start, end, scope, handlerBody) => run(start, end, scope, () => statement(scope), handlerBody),
+    missingKeyword: (start, end, keyword, production) => {
+      let body = -1;
+      run(start, end, 'condition', () => {
+        condition();
+        if (i === start) throw BAIL;
+        body = i;
+        const last = i - 1;
+        throw new Stop({
+          ruleId: 'HANA-SYN-025',
+          tokIdx: last,
+          message: `Incomplete ${production}: missing '${keyword}' after '${tx(last)}'.`,
+          insert: { afterTok: last, text: ` ${keyword}` },
+          checkedTo: Math.min(i, end - 1),
+        });
+      });
+      return body;
+    },
     checkCondition: (start, end, keyword) =>
       run(start, end, 'condition', () => {
         condition();

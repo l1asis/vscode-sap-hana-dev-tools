@@ -23,6 +23,7 @@ import {
   collectSectionVariables,
   hasKeywordBeforeBoundary,
   opensCompoundAfterMissingSemicolon,
+  opensCompoundWithoutKeyword,
   startsHandlerAction,
   startsLineAfterOpenStatement,
   startsTopLevelStatement,
@@ -1503,21 +1504,21 @@ function checkSqlScriptBlocks(
     if (up === 'IF' && parenDepth === 0 && prevUp !== 'END' && startsCompound) {
       // `IF [NOT] EXISTS (...) THEN` / `IF NOT <expr> THEN` are valid conditions. DDL `DROP ... IF EXISTS` /
       // `CREATE ... IF NOT EXISTS` never follows a statement boundary nor reaches a `THEN`, so no next-token guard is needed.
-      if (hasKeywordBeforeBoundary(codeTokens, i + 1, 'THEN')) {
+      if (hasKeywordBeforeBoundary(codeTokens, i + 1, 'THEN') || (isBoundaryPrev && opensCompoundWithoutKeyword(codeTokens, i))) {
         stack.push({ kind: 'IF', start: tok.start, end: tok.end });
       }
       continue;
     }
 
     if (up === 'FOR' && parenDepth === 0 && prevUp !== 'END' && prevUp !== 'HANDLER' && startsCompound) {
-      if (hasKeywordBeforeBoundary(codeTokens, i + 1, 'DO')) {
+      if (hasKeywordBeforeBoundary(codeTokens, i + 1, 'DO') || (isBoundaryPrev && opensCompoundWithoutKeyword(codeTokens, i))) {
         stack.push({ kind: 'FOR', start: tok.start, end: tok.end });
       }
       continue;
     }
 
     if (up === 'WHILE' && parenDepth === 0 && prevUp !== 'END' && startsCompound) {
-      if (hasKeywordBeforeBoundary(codeTokens, i + 1, 'DO')) {
+      if (hasKeywordBeforeBoundary(codeTokens, i + 1, 'DO') || (isBoundaryPrev && opensCompoundWithoutKeyword(codeTokens, i))) {
         stack.push({ kind: 'WHILE', start: tok.start, end: tok.end });
       }
       continue;
@@ -2982,17 +2983,18 @@ function checkSqlExpressionsAndClauses(
         startsHandlerAction(codeTokens, i) ||
         (blockStack.length > 0 && blockStack[blockStack.length - 1].kind !== 'CASE' && opensCompoundAfterMissingSemicolon(codeTokens, i));
       if (prevIsStmtBoundary) {
-        if (up === 'IF' && hasKeywordBeforeBoundary(codeTokens, i + 1, 'THEN')) {
+        const noKeyword = opensCompoundWithoutKeyword(codeTokens, i);
+        if (up === 'IF' && (noKeyword || hasKeywordBeforeBoundary(codeTokens, i + 1, 'THEN'))) {
           blockStack.push({ kind: 'IF', isLibraryRoot: false, hasStmtToken: false });
           pushExprAtDepth('if_cond', 0);
           continue;
         }
-        if (up === 'FOR' && prevUp !== 'HANDLER' && hasKeywordBeforeBoundary(codeTokens, i + 1, 'DO')) {
+        if (up === 'FOR' && prevUp !== 'HANDLER' && (noKeyword || hasKeywordBeforeBoundary(codeTokens, i + 1, 'DO'))) {
           blockStack.push({ kind: 'FOR', isLibraryRoot: false, hasStmtToken: false });
           stmtAllowsSubSelectAtDepth.set(0, true);
           continue;
         }
-        if (up === 'WHILE' && hasKeywordBeforeBoundary(codeTokens, i + 1, 'DO')) {
+        if (up === 'WHILE' && (noKeyword || hasKeywordBeforeBoundary(codeTokens, i + 1, 'DO'))) {
           blockStack.push({ kind: 'WHILE', isLibraryRoot: false, hasStmtToken: false });
           pushExprAtDepth('while_cond', 0);
           continue;

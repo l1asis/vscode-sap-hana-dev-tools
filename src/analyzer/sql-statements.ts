@@ -59,6 +59,13 @@ export interface StatementWalkerHooks {
   readonly checkStatement?: (start: number, end: number, scope: StatementScope, handlerBody: boolean) => void;
   /** Validates an `IF` / `ELSEIF` / `WHILE` condition spanning `[start, end)`; `tokens[end]` is `THEN` / `DO`. */
   readonly checkCondition?: (start: number, end: number, keyword: string) => void;
+  /**
+   * An `IF` / `ELSEIF` / `WHILE` condition or a `FOR` range bound from `start` lacks its `THEN` / `DO` (`keyword`) before
+   * `tokens[end]`, the `;`, `BEGIN` or `END` that ends the header scan: parses the expression, reports the missing
+   * `keyword` after it as `Incomplete <production>: ...` and returns the index where the body starts (`-1`: the
+   * expression has another error, or syntax the parser does not model).
+   */
+  readonly missingKeyword?: (start: number, end: number, keyword: string, production: string) => number;
 }
 
 export interface SqlStatementOptions {
@@ -268,6 +275,25 @@ function endsPragma(tokens: readonly Token[], k: number): boolean {
 export function isForLoopHeader(tokens: readonly Token[], i: number): boolean {
   const loopWord = tokens[i + 2]?.type === 'word' ? tokens[i + 2].text.toUpperCase() : '';
   return isNameToken(tokens[i + 1]) && (loopWord === 'IN' || loopWord === 'AS');
+}
+
+/**
+ * `tokens[i]` is the `IF`, `WHILE` or `FOR` loop of a compound statement whose `THEN` / `DO` is missing (`HANA-SYN-025`
+ * item 9): no `THEN` / `DO` comes before the header's `;`, `BEGIN` or `END`, but an `END IF` / `END WHILE` / `END FOR`
+ * follows. The words are reserved, so at a statement start they open the statement; the caller checks that
+ * `tokens[i]` starts a statement. The block trackers open the block, so its `END <kind>` is matched, and the statement
+ * walker reports the missing keyword after the condition.
+ */
+export function opensCompoundWithoutKeyword(tokens: readonly Token[], i: number): boolean {
+  const up = (k: number): string => (tokens[k]?.type === 'word' ? tokens[k].text.toUpperCase() : '');
+  const w = up(i);
+  const kw = w === 'IF' ? 'THEN' : w === 'WHILE' || w === 'FOR' ? 'DO' : '';
+  if (!kw || (w === 'FOR' && !isForLoopHeader(tokens, i))) return false;
+  const next = tokens[i + 1]?.text;
+  if (next === undefined || next === ';' || next === '=' || next === ':=' || next === '.' || next === '[' || next === ',') return false;
+  if (hasKeywordBeforeBoundary(tokens, i + 1, kw)) return false;
+  for (let k = i + 2; k < tokens.length; k++) if (up(k) === w && up(k - 1) === 'END') return true;
+  return false;
 }
 
 /**
@@ -547,9 +573,22 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
    */
   const condition = (i: number, kw: string): number => {
     const k = scanToKeyword(i, kw);
+    const production = `${kw === 'DO' ? 'WHILE' : 'IF'} statement`;
     if (up(k) === kw && k > i) hooks?.checkCondition?.(i, k, kw);
-    else if (up(k) === kw) incompleteAt(i - 1, `Incomplete ${kw === 'DO' ? 'WHILE' : 'IF'} statement: missing condition after '${T[i - 1].text}'.`);
+    else if (up(k) === kw) incompleteAt(i - 1, `Incomplete ${production}: missing condition after '${T[i - 1].text}'.`);
+    else return bodyAfterMissingKeyword(i, k, kw, production);
     return k;
+  };
+
+  /**
+   * The header from `i` to `k`, the token before the `;`, `BEGIN` or `END` where the scan for `kw` (`THEN` / `DO`) stopped,
+   * lacks `kw`: the body starts where the parser ends the condition or range bound (`HANA-SYN-025` item 9). Returns the
+   * index before the body, as the scan returns `kw`'s index, or `k` when the parser cannot tell.
+   */
+  const bodyAfterMissingKeyword = (i: number, k: number, kw: string, production: string): number => {
+    if (i > k || i >= n) return k;
+    const body = hooks?.missingKeyword?.(i, Math.min(k + 1, n), kw, production) ?? -1;
+    return body > i ? body - 1 : k;
   };
 
   /** A name that is not reserved, or a delimited identifier. */
@@ -596,6 +635,41 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
     if (k === d) incompleteAt(v, `Incomplete FOR loop: missing 'IN <range>' or 'AS <cursor>' after '${name}'.`);
     else if (dotsFrom(k) >= 0) incompleteAt(v, `Incomplete FOR loop: missing 'IN' after '${name}'.`, 'IN');
     else if (isName(k)) incompleteAt(v, `Incomplete FOR loop: missing 'AS' after '${name}'.`, 'AS');
+  };
+
+  /**
+   * The `FOR` loop header at `f` lacks its `DO` before the `;`, `BEGIN` or `END` after `k` (`HANA-SYN-025` item 9): the
+   * body starts after the upper bound of `FOR <v> IN [REVERSE] <a> .. <b>`, which the parser reads, or after the cursor
+   * of `FOR <r> AS <cursor> [(<args>)]`. Returns the index before the body, or `k` when the header has another form.
+   */
+  const forBodyAfterMissingDo = (f: number, k: number): number => {
+    const loop = up(f + 2);
+    if (loop === 'IN') {
+      let depth = 0;
+      for (let j = f + 3; j <= k; j++) {
+        const x = text(j);
+        if (x === '(' || x === '[') depth++;
+        else if (x === ')' || x === ']') depth--;
+        else if (depth === 0 && x === '..') return bodyAfterMissingKeyword(j + 1, k, 'DO', 'FOR loop');
+      }
+      return k;
+    }
+    if (loop !== 'AS' || !isName(f + 3)) return k;
+    let last = f + 3;
+    if (text(last + 1) === '(') last = matchClose(last + 1, '(', ')');
+    const body = last + 1;
+    if (body > k || text(body) === ';') return k;
+    // The token heuristic read the body as a statement after the header without its `;`: the same mistake
+    const bodyStart = baseOffset + T[body].start;
+    for (let d = diagnostics.length - 1; d >= 0; d--) {
+      const x = diagnostics[d];
+      if (x.start === bodyStart && x.ruleId === 'HANA-SYN-025' && x.message.startsWith("Missing ';'") && opts.isHeuristic?.(x)) diagnostics.splice(d, 1);
+    }
+    const at = baseOffset + T[last].end;
+    report(last, 'HANA-SYN-025', `Incomplete FOR loop: missing 'DO' after '${T[last].text}'.`, [
+      { title: "Insert 'DO'", kind: 'quickfix', isPreferred: true, edits: [{ start: at, end: at, newText: ' DO' }] },
+    ]);
+    return last;
   };
 
   /**
@@ -806,8 +880,9 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
         }
         case 'WHILE':
         case 'FOR': {
-          const doIdx = w === 'WHILE' ? condition(i + 1, 'DO') : scanToKeyword(i + 1, 'DO');
+          let doIdx = w === 'WHILE' ? condition(i + 1, 'DO') : scanToKeyword(i + 1, 'DO');
           if (w === 'FOR' && up(doIdx) === 'DO') forHeader(i, doIdx);
+          else if (w === 'FOR') doIdx = forBodyAfterMissingDo(i, doIdx);
           const j = parseList(doIdx + 1, 'block', BODY_STOPS);
           return consumeEnd(j, w);
         }
