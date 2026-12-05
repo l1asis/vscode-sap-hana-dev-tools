@@ -2309,6 +2309,12 @@ function checkSqlMissingCommas(
         }
 
         if (topParen.declPhase === 'sawName') {
+          // `IN a DEFAULT EMPTY`, `IN a => 5`: a parameter without its type (`HANA-SYN-025` item 9, header parser)
+          if (topParen.kind === 'params' && (up === 'DEFAULT' || tok.text === '=>')) {
+            topParen.declPhase = 'inConstraint';
+            topParen.lastItemEnd = tok.end;
+            continue;
+          }
           topParen.declPhase = 'sawType';
           topParen.lastItemEnd = tok.end;
           topParen.awaitingTypeSegment = tok.text === '.';

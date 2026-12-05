@@ -51,6 +51,7 @@ import {
   DDL_KEYWORDS,
   EXPR_CLAUSE_TERMINATORS,
   EXPR_INFIX_DIRECT,
+  FETCH_ORIENTATIONS,
   FOLLOW_HIDDEN,
   GRAPH_WORKSPACE_CLAUSES,
   HIERARCHY_CLAUSE_FUNCTIONS,
@@ -2166,6 +2167,13 @@ export function createClauseHooks(
         ddlEndsStatement = true;
         declare();
         return;
+      case 'OPEN':
+      case 'FETCH':
+      case 'CLOSE':
+        // `close = 1;`, `open[1] = 2;`: an assignment to a variable of that name
+        if (scope !== 'block' || ['=', ':=', '[', '.'].includes(tx(i + 1))) break;
+        cursorStatement(w);
+        return;
       case 'VIEW':
         view();
         return;
@@ -2410,15 +2418,43 @@ export function createClauseHooks(
       if (!isNameTok(i)) throw BAIL;
       i++;
     }
-    if (isWord(i, 'CONDITION')) throw BAIL;
+    if (eat('CONDITION')) {
+      conditionTail();
+      return;
+    }
     eat('CONSTANT');
     declaredType();
     if (isWord(i, 'NOT')) i += 2;
     if (eat('DEFAULT') || eat('=') || eat(':=')) {
+      // `DECLARE v INT DEFAULT;` (`DECLARE v INT = ;` is a dangling operator, `HANA-SYN-024`)
+      if (isWord(i - 1, 'DEFAULT') && atEnd()) missing('a value', 'variable declaration');
       const walrus = tx(i - 1) === ':=';
       const ctx = rhs();
       finish('variable initializer', walrus ? ctx : 'none');
     }
+  };
+
+  /**
+   * `<name> CONDITION [FOR SQL_ERROR_CODE <n>]`, entered after `CONDITION` (`syntax-rules.md` `HANA-SYN-025` item 9):
+   * `FOR` commits to `SQL_ERROR_CODE` and that to an error code.
+   */
+  const conditionTail = (): void => {
+    if (!eat('FOR')) {
+      finish('condition declaration');
+      return;
+    }
+    if (!isWord(i, 'SQL_ERROR_CODE')) {
+      slotTypo(i, ['SQL_ERROR_CODE'], "after 'FOR'");
+      if (atEnd() || tok(i)?.type === 'word') missing("'SQL_ERROR_CODE <n>'", 'condition declaration');
+      throw BAIL;
+    }
+    i++;
+    if (atEnd() || (tok(i)?.type === 'word' && RESERVED.has(up(i)))) missing('error code', 'condition declaration');
+    if (tok(i)?.type !== 'number') {
+      throw new Stop({ ruleId: 'HANA-SYN-042', tokIdx: i, message: `Unexpected '${tx(i)}' after 'SQL_ERROR_CODE'; expected an integer error code.` });
+    }
+    i++;
+    finish('condition declaration');
   };
 
   /**
@@ -2503,11 +2539,58 @@ export function createClauseHooks(
     throw new Stop({ ruleId: 'HANA-SYN-042', tokIdx: i, message: `Unexpected '${a.text}' after the data type of '${name}'; expected 'NOT NULL', 'DEFAULT', '=' or ';'.` });
   };
 
+  /**
+   * `[(<params>)] FOR <query>` after the cursor name. Before a query or the statement end, `FOR` is committed
+   * (`HANA-SYN-025` item 9); before any other word it stays speculative.
+   */
   const cursorTail = (): void => {
     if (tx(i) === '(') skipGroup();
-    expect('FOR');
+    if (!eat('FOR')) {
+      const last = i - 1;
+      if (isWord(i, 'SELECT') || (isWord(i, 'WITH') && withStart(T, i) === 'query') || (tx(i) === '(' && queryGroupAt(i))) {
+        throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: last, message: `Incomplete cursor declaration: missing 'FOR' after '${tx(last)}'.`, insert: { afterTok: last, text: ' FOR' } });
+      }
+      if (atEnd()) missing("'FOR <query>'", 'cursor declaration');
+      slotTypo(i, ['FOR'], `after cursor '${tx(last)}'`);
+      throw BAIL;
+    }
+    if (atEnd()) missing('query', 'cursor declaration');
     query(false);
     finish('cursor query');
+  };
+
+  /**
+   * `OPEN <c> [(<args>)]`, `FETCH <c> INTO <variables>`, `CLOSE <c>` in a block (`HANA-SYN-025` item 9), entered at
+   * the verb.
+   */
+  const cursorStatement = (w: string): void => {
+    ddlEndsStatement = true;
+    i++;
+    if (!atEnd()) missingSemicolon(); // `OPEN` + newline + `FETCH c INTO v;`: not a cursor name
+    // `FETCH NEXT c INTO ...`, `FETCH ABSOLUTE 2 c`: a scroll orientation of data lake Relational Engine, not modelled
+    if (w === 'FETCH' && FETCH_ORIENTATIONS.has(up(i)) && (isNameTok(i + 1) || tok(i + 1)?.type === 'number' || tok(i + 1)?.type === 'var')) throw BAIL;
+    if (atEnd() || (tok(i)?.type === 'word' && RESERVED.has(up(i)))) missing('cursor name', `${w} statement`);
+    if (!isNameTok(i)) throw BAIL;
+    i++;
+    if (w === 'OPEN' && tx(i) === '(') callArgs();
+    if (w === 'FETCH') {
+      const cursor = i - 1;
+      if (!eat('INTO')) {
+        const t = tok(i);
+        // `FETCH c;` without `INTO` is valid in data lake Relational Engine
+        if (!t) return;
+        missingSemicolon(); // `FETCH c` + newline + `CLOSE c;`
+        if (t!.type === 'var' || isNameTok(i)) {
+          slotTypo(i, ['INTO'], `after cursor '${tx(cursor)}'`);
+          throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: cursor, message: `Incomplete FETCH statement: missing 'INTO' after '${tx(cursor)}'.`, insert: { afterTok: cursor, text: ' INTO' } });
+        }
+        throw BAIL;
+      }
+      if (atEnd()) missing('a variable', 'FETCH statement');
+      intoTargets();
+    }
+    // `FETCH c INTO a b`: a missing `,` between two variables (`HANA-SYN-023`)
+    finish(`${w} statement`, w === 'FETCH' ? 'args' : 'none');
   };
 
   /**

@@ -530,15 +530,95 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
     return n - 1;
   };
 
-  /** Scans an `IF` / `ELSEIF` / `WHILE` condition to `kw`, hands it to the condition hook, returns `kw`'s index. */
+  /** `HANA-SYN-025` (`syntax-rules.md` item 9) on `k`, with `Insert '<insert>'` after it when given. */
+  const incompleteAt = (k: number, message: string, insert?: string): void => {
+    const at = baseOffset + T[k].end;
+    const fixes: CodeFixSuggestion[] = insert
+      ? [{ title: `Insert '${insert}'`, kind: 'quickfix', isPreferred: true, edits: [{ start: at, end: at, newText: ` ${insert}` }] }]
+      : [];
+    report(k, 'HANA-SYN-025', message, fixes);
+  };
+
+  /**
+   * Scans an `IF` / `ELSEIF` / `WHILE` condition to `kw`, hands it to the condition hook, returns `kw`'s index. A `kw`
+   * right after the word is a missing condition (`HANA-SYN-025` item 9).
+   */
   const condition = (i: number, kw: string): number => {
     const k = scanToKeyword(i, kw);
     if (up(k) === kw && k > i) hooks?.checkCondition?.(i, k, kw);
+    else if (up(k) === kw) incompleteAt(i - 1, `Incomplete ${kw === 'DO' ? 'WHILE' : 'IF'} statement: missing condition after '${T[i - 1].text}'.`);
     return k;
   };
 
-  /** Consumes `END [<suffix>] [;]` at `i` (if present) and returns the following index. */
-  const consumeEnd = (i: number, suffix: string | null): number => {
+  /** A name that is not reserved, or a delimited identifier. */
+  const isName = (k: number): boolean => T[k]?.type === 'qident' || (T[k]?.type === 'word' && !RESERVED.has(up(k)));
+
+  /**
+   * The header of the `FOR` loop at `f` up to its `DO` at `d` (`HANA-SYN-025` item 9): `FOR <v> IN [REVERSE] <a> .. <b>`
+   * or `FOR <r> AS <cursor> [(<args>)]`. Reports a missing loop variable, `IN`, `AS`, range, `..`, bound or cursor.
+   */
+  const forHeader = (f: number, d: number): void => {
+    /** The first `..` at depth 0 in `[from, d)`, or -1. */
+    const dotsFrom = (from: number): number => {
+      let depth = 0;
+      for (let j = from; j < d; j++) {
+        const x = text(j);
+        if (x === '(' || x === '[') depth++;
+        else if (x === ')' || x === ']') depth--;
+        else if (depth === 0 && x === '..') return j;
+      }
+      return -1;
+    };
+    const v = f + 1;
+    if (up(v) === 'IN' || up(v) === 'AS') {
+      incompleteAt(f, "Incomplete FOR loop: missing loop variable after 'FOR'.");
+      return;
+    }
+    if (v >= d || !isName(v)) return;
+    const k = v + 1;
+    const name = T[v].text;
+    if (up(k) === 'IN') {
+      const kw = up(k + 1) === 'REVERSE' && k + 1 < d ? k + 1 : k;
+      const from = kw + 1;
+      const dots = dotsFrom(from);
+      if (from === d) incompleteAt(kw, `Incomplete FOR loop: missing range after '${T[kw].text}'.`);
+      else if (dots < 0) incompleteAt(kw, `Incomplete FOR loop: missing '..' in the range after '${T[kw].text}'.`);
+      else if (dots === from) incompleteAt(dots, "Incomplete FOR loop: missing lower bound before '..'.");
+      else if (dots === d - 1) incompleteAt(dots, "Incomplete FOR loop: missing upper bound after '..'.");
+      return;
+    }
+    if (up(k) === 'AS') {
+      if (k + 1 === d) incompleteAt(k, "Incomplete FOR loop: missing cursor name after 'AS'.");
+      return;
+    }
+    if (k === d) incompleteAt(v, `Incomplete FOR loop: missing 'IN <range>' or 'AS <cursor>' after '${name}'.`);
+    else if (dotsFrom(k) >= 0) incompleteAt(v, `Incomplete FOR loop: missing 'IN' after '${name}'.`, 'IN');
+    else if (isName(k)) incompleteAt(v, `Incomplete FOR loop: missing 'AS' after '${name}'.`, 'AS');
+  };
+
+  /**
+   * `HANA-SYN-020`: the label `e` after the `END` of a block statement names no label of the block, whose label is the
+   * word at `open` (`-1`: none). Unquoted labels compare without regard to letter case.
+   */
+  const checkEndLabel = (e: number, open: number): void => {
+    const label = T[e].text;
+    if (open < 0) {
+      report(e, 'HANA-SYN-020', `Unexpected label '${label}' after 'END': the block has no label.`, [
+        { title: `Remove label '${label}'`, kind: 'quickfix', isPreferred: true, edits: [{ start: baseOffset + T[e - 1].end, end: baseOffset + T[e].end, newText: '' }] },
+      ]);
+    } else if (up(open) !== up(e)) {
+      const want = T[open].text;
+      report(e, 'HANA-SYN-020', `Label '${label}' after 'END' does not match the block label '${want}'.`, [
+        { title: `Replace '${label}' with '${want}'`, kind: 'quickfix', isPreferred: true, edits: [{ start: baseOffset + T[e].start, end: baseOffset + T[e].end, newText: want }] },
+      ]);
+    }
+  };
+
+  /**
+   * Consumes `END [<suffix>] [;]` at `i` (if present) and returns the following index. `label` is the label of the
+   * block statement that a bare `END` closes (`-1`: none), when its end label is checked.
+   */
+  const consumeEnd = (i: number, suffix: string | null, label?: number): number => {
     if (up(i) !== 'END') return i;
     i++;
     if (suffix && up(i) === suffix) i++;
@@ -553,6 +633,7 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
       !SQL_STATEMENT_STARTERS.has(up(i)) &&
       text(i + 1) === ';'
     ) {
+      if (label !== undefined) checkEndLabel(i, label);
       i++;
     }
     if (text(i) === ';') i++;
@@ -577,7 +658,8 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
     return n;
   };
 
-  const parseBeginBlock = (i: number): number => {
+  /** `label`: the label of a block statement whose end label is checked (`-1`: none); a body's is not checked. */
+  const parseBeginBlock = (i: number, label?: number): number => {
     // i points right after BEGIN
     for (const [a, b] of BLOCK_MODIFIERS) {
       if (up(i) === a && up(i + 1) === b) {
@@ -586,13 +668,16 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
       }
     }
     i = parseList(i, 'block', BODY_STOPS);
-    return consumeEnd(i, null);
+    return consumeEnd(i, null, label);
   };
 
   const parseStatement = (start: number, scope: StatementScope, stops: ReadonlySet<string>, handlerBody = false): number => {
     const i = skipPrefixes(start);
     if (i >= n) return n;
-    const next = parseCompoundOrSimple(i, scope, stops, handlerBody);
+    // `lbl: BEGIN`: the label among the prefixes
+    let label = -1;
+    for (let k = start; k < i; k++) if (T[k].type === 'word' && text(k + 1) === ':' && T[k + 1].type === 'punct') label = k;
+    const next = parseCompoundOrSimple(i, scope, stops, handlerBody, label);
     // `END FOR` + newline + `x = 1;`: a compound statement of a block or library ends with `;` too
     // (`HANA-SYN-025` item 2c). Its own `END` was consumed when the returned index moved past it.
     if (scope !== 'top' && next > i && next < n && up(next - 1) !== '' && text(next - 1) !== ';' && endsCompound(next)) {
@@ -667,7 +752,7 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
     return parseStatement(j, 'block', stops, true);
   };
 
-  const parseCompoundOrSimple = (i: number, scope: StatementScope, stops: ReadonlySet<string>, handlerBody: boolean): number => {
+  const parseCompoundOrSimple = (i: number, scope: StatementScope, stops: ReadonlySet<string>, handlerBody: boolean, label = -1): number => {
     const w = up(i);
 
     // Routine / library / trigger / DO headers and their bodies.
@@ -700,7 +785,8 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
     if (scope !== 'library') {
       switch (w) {
         case 'BEGIN':
-          return parseBeginBlock(i + 1);
+          // A block statement, or a labeled block; the end label of a top-level block without one is not checked
+          return parseBeginBlock(i + 1, scope === 'block' || label >= 0 ? label : undefined);
         case 'IF': {
           let j = condition(i + 1, 'THEN') + 1;
           for (;;) {
@@ -719,6 +805,7 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
         case 'WHILE':
         case 'FOR': {
           const doIdx = w === 'WHILE' ? condition(i + 1, 'DO') : scanToKeyword(i + 1, 'DO');
+          if (w === 'FOR' && up(doIdx) === 'DO') forHeader(i, doIdx);
           const j = parseList(doIdx + 1, 'block', BODY_STOPS);
           return consumeEnd(j, w);
         }
