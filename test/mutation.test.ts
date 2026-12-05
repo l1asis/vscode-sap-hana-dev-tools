@@ -39,6 +39,9 @@
  * `drop-add-parens`, `drop-view-as`, `drop-index-on`, `drop-grant-to`): remove the name of a created or dropped object,
  * a required word of a column definition, table constraint, view, index or grant, a column default value, or the
  * parentheses of `ALTER TABLE ... ADD` (`HANA-SYN-025` item 10). Each mutant gets exactly one syntax error.
+ * `drop-grant-to` covers the `FROM` of `REVOKE` too; `drop-grantee`, `drop-grant-on` and `drop-privilege-comma` remove
+ * the grantee of a `GRANT` / `REVOKE`, the `ON` before the object of an object privilege, or the `,` between two object
+ * privileges (`HANA-SYN-023` item 10). `drop-from-source` (a query operator) removes the source of a query's `FROM`.
  *
  * Spec: docs/specs/diagnostics/conformance-harness.md §3
  */
@@ -53,6 +56,7 @@ import {
   DDL_KEYWORDS,
   DROP_NAME_NOUNS,
   JOIN_STARTERS,
+  OBJECT_PRIVILEGE_WORDS,
   PREDICATE_SLOT_PREV,
   QUERY_CLAUSES,
   SET_OPERATORS,
@@ -225,7 +229,8 @@ type QueryOperator =
   | 'drop-over-window'
   | 'drop-case-then'
   | 'drop-case-when'
-  | 'drop-comma-before-case';
+  | 'drop-comma-before-case'
+  | 'drop-from-source';
 
 interface QuerySite {
   readonly operator: QueryOperator;
@@ -330,6 +335,16 @@ function querySites(text: string): QuerySite[] {
     }
     if (cases[cases.length - 1] && w === 'WHEN' && up(k - 1) !== 'CASE') {
       site('drop-case-when', k, k);
+      return;
+    }
+    // `SELECT ... FROM <name>` before `;`, `,`, `)`, the end or a clause word: the source alone
+    if (w === 'FROM' && up(k - 1) !== 'DISTINCT' && inSelectList(k)) {
+      let e = k + 1;
+      if (code[e]?.type !== 'word' && code[e]?.type !== 'qident') return;
+      if (code[e].type === 'word' && RESERVED.has(up(e))) return;
+      while (tx(e + 1) === '.' && (code[e + 2]?.type === 'word' || code[e + 2]?.type === 'qident')) e += 2;
+      const after = code[e + 1];
+      if (!after || [';', ',', ')'].includes(after.text) || (after.type === 'word' && QUERY_STOPS.has(up(e + 1)) && tx(e + 2) !== '(')) site('drop-from-source', k + 1, e);
       return;
     }
     // White space must keep the item before apart from `CASE` (`a,case` would become one word)
@@ -647,7 +662,10 @@ type DdlOperator =
   | 'drop-add-parens'
   | 'drop-view-as'
   | 'drop-index-on'
-  | 'drop-grant-to';
+  | 'drop-grant-to'
+  | 'drop-grant-on'
+  | 'drop-privilege-comma'
+  | 'drop-grantee';
 
 interface DdlSite {
   readonly operator: DdlOperator;
@@ -741,19 +759,33 @@ function ddlSites(text: string): DdlSite[] {
       if (up(j) === 'PUBLIC') j++;
       const end = DROP_NAME_NOUNS.has(up(j)) ? nameEnd(j + 1) : -1;
       if (end >= 0 && (!code[end + 1] || tx(end + 1) === ';')) site('drop-ddl-name', span(j + 1, end));
-    } else if (w === 'GRANT') {
+    } else if (w === 'GRANT' || w === 'REVOKE') {
+      const toWord = w === 'GRANT' ? 'TO' : 'FROM';
       let on = -1;
       let to = -1;
       for (let j = k + 1; j < code.length && tx(j) !== ';'; j++) {
-        if (on < 0 && up(j) === 'ON') on = j;
-        else if (on >= 0 && up(j) === 'TO') {
+        if (on < 0 && to < 0 && up(j) === 'ON') on = j;
+        else if (up(j) === toWord) {
           to = j;
           break;
         }
       }
-      // one name after `TO`, before `;`, `WITH` or the end; a name before it ends the object
-      if (to < 0 || !isName(to - 1) || !isName(to + 1) || (code[to + 2] && tx(to + 2) !== ';' && up(to + 2) !== 'WITH')) return;
-      site('drop-grant-to', span(to, to));
+      if (to < 0) return;
+      // one name after `TO` / `FROM`, before `;`, `WITH` or the end
+      const oneGrantee = isName(to + 1) && (!code[to + 2] || tx(to + 2) === ';' || up(to + 2) === 'WITH');
+      if (oneGrantee) site('drop-grantee', span(to + 1, to + 1));
+      if (on < 0) return;
+      // a name before `TO` / `FROM` ends the object
+      if (oneGrantee && isName(to - 1)) site('drop-grant-to', span(to, to));
+      // `<object privilege>, <object privilege>` in the list, with white space after the `,`
+      for (let j = k + 2; j < on; j++) {
+        if (tx(j) === ',' && OBJECT_PRIVILEGE_WORDS.has(up(j - 1)) && OBJECT_PRIVILEGE_WORDS.has(up(j + 1)) && code[j + 1].start > code[j].end) {
+          site('drop-privilege-comma', span(j, j));
+        }
+      }
+      // `<object privilege> ON <object> TO`: a plain (qualified) object, no kind words
+      const objEnd = nameEnd(on + 1);
+      if (OBJECT_PRIVILEGE_WORDS.has(up(on - 1)) && objEnd === to - 1) site('drop-grant-on', span(on, on));
     }
   });
   for (const open of elementLists) {
@@ -853,6 +885,7 @@ test('mutation sweep: sources and sites are seeded', () => {
     'drop-case-then',
     'drop-case-when',
     'drop-comma-before-case',
+    'drop-from-source',
   ];
   for (const operator of queryOperators) assert.ok(countOf(operator) >= 2, `expected >= 2 ${operator} mutants, found ${countOf(operator)}`);
   const dmlOperators: DmlOperator[] = [
@@ -887,6 +920,9 @@ test('mutation sweep: sources and sites are seeded', () => {
     'drop-view-as',
     'drop-index-on',
     'drop-grant-to',
+    'drop-grant-on',
+    'drop-privilege-comma',
+    'drop-grantee',
   ];
   for (const operator of ddlOperators) assert.ok(countOf(operator) >= 2, `expected >= 2 ${operator} mutants, found ${countOf(operator)}`);
   const keys = new Set(all.flatMap((s) => s.mutants.map((m) => m.key)));
@@ -976,6 +1012,16 @@ test('mutation sweep: CASE and select list comma site scan', () => {
     "drop-case-when: SELECT a, CASE WHEN b > 1 THEN 'x' b > 0 THEN 'y' END AS c FROM t;",
     "drop-case-then: SELECT a, CASE WHEN b > 1 THEN 'x' WHEN b > 0 'y' END AS c FROM t;",
   ]);
+  // The source of a query's FROM before a clause word, `,`, `)` or `;`; not before an alias, nor `IS DISTINCT FROM`
+  const sources = (src: string): string[] =>
+    querySites(src)
+      .filter(({ operator }) => operator === 'drop-from-source')
+      .map(({ from, to }) => src.slice(0, from) + src.slice(to));
+  assert.deepEqual(sources('SELECT a FROM s.t, u JOIN v ON 1 = 1 WHERE a IN (SELECT b FROM w);'), [
+    'SELECT a FROM, u JOIN v ON 1 = 1 WHERE a IN (SELECT b FROM w);',
+    'SELECT a FROM s.t, u JOIN v ON 1 = 1 WHERE a IN (SELECT b FROM);',
+  ]);
+  assert.deepEqual(sources('SELECT a FROM t x; SELECT a IS DISTINCT FROM b FROM DUMMY;'), []);
   // A SQLScript CASE statement holds no CASE expression site
   assert.deepEqual(dropped('DO BEGIN CASE WHEN :a > 1 THEN a = 1; END CASE; END;'), []);
   // A comma outside a select list, or glued to the CASE, holds no comma site
@@ -1082,16 +1128,27 @@ test('mutation sweep: DDL site scan', () => {
   assert.deepEqual(dropped('ALTER TABLE t ADD (a INT);\nGRANT SELECT ON SCHEMA s TO r WITH GRANT OPTION;'), [
     'drop-add-parens: ALTER TABLE t ADD a INT;\nGRANT SELECT ON SCHEMA s TO r WITH GRANT OPTION;',
     'drop-grant-to: ALTER TABLE t ADD (a INT);\nGRANT SELECT ON SCHEMA s r WITH GRANT OPTION;',
+    'drop-grantee: ALTER TABLE t ADD (a INT);\nGRANT SELECT ON SCHEMA s TO WITH GRANT OPTION;',
   ]);
+  // REVOKE takes FROM; the ON of an object privilege before a plain object, the `,` between two object privileges
+  assert.deepEqual(dropped('REVOKE INSERT, SELECT ON s.t FROM r;'), [
+    'drop-privilege-comma: REVOKE INSERT SELECT ON s.t FROM r;',
+    'drop-grant-on: REVOKE INSERT, SELECT s.t FROM r;',
+    'drop-grant-to: REVOKE INSERT, SELECT ON s.t r;',
+    'drop-grantee: REVOKE INSERT, SELECT ON s.t FROM;',
+  ]);
+  // A grant without ON holds its grantee only; a schema object or a system privilege list holds no ON or `,` site
+  assert.deepEqual(dropped('GRANT r TO u;'), ['drop-grantee: GRANT r TO;']);
+  assert.deepEqual(dropped('GRANT CATALOG READ, DATA ADMIN TO u WITH ADMIN OPTION;'), ['drop-grantee: GRANT CATALOG READ, DATA ADMIN TO WITH ADMIN OPTION;']);
+  // Two grantees hold no TO or grantee site
+  assert.deepEqual(dropped('GRANT SELECT ON t TO r, u;'), ['drop-grant-on: GRANT SELECT t TO r, u;']);
   // Not a site: a virtual table, a table group, a table function's return type, an expression's IS NOT NULL, a
-  // default that is followed by another attribute, a grant without ON or with two grantees, a drop with options
+  // default that is followed by another attribute, a drop with options
   const none = [
     "CREATE VIRTUAL TABLE v (a INT) AT src.'x';",
     'CREATE TABLE GROUP g ADD TABLE t;',
     'CREATE FUNCTION f () RETURNS TABLE (a INT NOT NULL) AS BEGIN RETURN SELECT 1 AS a FROM DUMMY; END;',
     "ALTER TABLE t2 ALTER (a INT CHECK (a IS NOT NULL), b INT DEFAULT 0 COMMENT 'x');",
-    'GRANT r TO u;',
-    'GRANT SELECT ON t TO r, u;',
     'DROP TABLE t CASCADE;',
   ];
   for (const src of none) assert.deepEqual(dropped(src), [], src);

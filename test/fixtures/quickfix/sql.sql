@@ -924,3 +924,21 @@ CREATE COLUMN TABLE prices (amount DECIMAL(15, 2));
 UPDATE orders SET status = 'closed' closed_at = CURRENT_TIMESTAMP WHERE order_id = 1;
 -- @expect
 UPDATE orders SET status = 'closed', closed_at = CURRENT_TIMESTAMP WHERE order_id = 1;
+
+-- @case missing ON before the object of a privilege
+-- @fix HANA-SYN-025 Insert 'ON'
+GRANT SELECT, INSERT sales.orders TO reporting;
+-- @expect
+GRANT SELECT, INSERT ON sales.orders TO reporting;
+
+-- @case missing comma between two privileges
+-- @fix HANA-SYN-023 Insert ','
+REVOKE UPDATE DELETE ON sales.orders FROM reporting;
+-- @expect
+REVOKE UPDATE, DELETE ON sales.orders FROM reporting;
+
+-- @case missing FROM before the grantee of a revoke
+-- @fix HANA-SYN-025 Insert 'FROM'
+REVOKE SELECT ON sales.orders reporting;
+-- @expect
+REVOKE SELECT ON sales.orders FROM reporting;

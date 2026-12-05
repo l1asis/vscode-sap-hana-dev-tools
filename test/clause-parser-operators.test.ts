@@ -570,3 +570,69 @@ test('parser: a missing comma before CASE, in type arguments and in a SET list (
     assert.deepEqual(rows(src), [], src);
   }
 });
+
+test('parser: a FROM without its source (HANA-SYN-025 item 4)', () => {
+  const cases: Array<[string, string]> = [
+    ['DO BEGIN\n  lt = SELECT a FROM\n  lt2 = SELECT 1 AS a FROM DUMMY;\nEND;', "HANA-SYN-025:FROM|Incomplete 'FROM' clause: missing table reference before 'lt2'.|"],
+    ['SELECT a FROM JOIN u ON 1 = 1;', "HANA-SYN-025:FROM|Incomplete 'FROM' clause: missing table reference before 'JOIN'.|"],
+    ['SELECT a FROM LEFT JOIN u ON 1 = 1;', "HANA-SYN-025:FROM|Incomplete 'FROM' clause: missing table reference before 'LEFT'.|"],
+    ['SELECT a FROM , u;', "HANA-SYN-025:FROM|Incomplete 'FROM' clause: missing table reference before ','.|"],
+    ['SELECT a FROM WITH HINT (NO_INLINE);', "HANA-SYN-025:FROM|Incomplete 'FROM' clause: missing table reference before 'WITH'.|"],
+    ['SELECT a FROM\nFOR UPDATE;', "HANA-SYN-025:FROM|Incomplete 'FROM' clause: missing table reference before 'FOR'.|"],
+    ['UPDATE t SET a = 1 FROM WHERE a = 1;', "HANA-SYN-025:FROM|Incomplete 'FROM' clause: missing table reference before 'WHERE'.|"],
+    ["EXPORT INTO PARQUET FILE '/out/' FROM WITH REPLACE;", "HANA-SYN-025:FROM|Incomplete EXPORT statement: missing table, view or query after 'FROM'.|"],
+  ];
+  for (const [src, expected] of cases) assert.deepEqual(rows(src), [expected], src);
+  // negative
+  for (const src of [
+    'SELECT a FROM t JOIN u ON t.a = u.a, v WHERE a = 1;',
+    'SELECT a FROM LEFT_T;',
+    'SELECT a FROM t\nWITH HINT (NO_INLINE);',
+    'UPDATE t SET a = 1 FROM t, u WHERE t.a = u.a;',
+    "EXPORT INTO '/out/x.csv' FROM s.t WITH REPLACE;",
+    "EXPORT s.\"*\" AS CSV INTO '/out' WITH REPLACE;",
+    'DO BEGIN\n  lt = SELECT a FROM t;\n  lt2 = SELECT a FROM :lt;\nEND;',
+  ]) {
+    assert.deepEqual(rows(src), [], src);
+  }
+});
+
+test('parser: GRANT and REVOKE without ON, a comma or a grantee (HANA-SYN-023, HANA-SYN-025 item 10)', () => {
+  const cases: Array<[string, string]> = [
+    ['GRANT SELECT, INSERT t TO r;', "HANA-SYN-025:t|Incomplete GRANT statement: missing 'ON' before 't'.|Insert 'ON'*"],
+    ['GRANT SELECT t TO r;', "HANA-SYN-025:t|Incomplete GRANT statement: missing 'ON' before 't'.|Insert 'ON'*"],
+    ['REVOKE INSERT s.t FROM r;', "HANA-SYN-025:s|Incomplete REVOKE statement: missing 'ON' before 's'.|Insert 'ON'*"],
+    ['GRANT SELECT TO r;', "HANA-SYN-025:SELECT|Incomplete GRANT statement: missing 'ON <object>' after 'SELECT'.|"],
+    ['GRANT INSERT SELECT ON t TO r;', "HANA-SYN-023:SELECT|Expected ',' before privilege 'SELECT'.|Insert ','*"],
+    ['REVOKE UPDATE SELECT ON t FROM r;', "HANA-SYN-023:SELECT|Expected ',' before privilege 'SELECT'.|Insert ','*"],
+    ['GRANT SELECT METADATA INSERT ON SCHEMA s TO r;', "HANA-SYN-023:INSERT|Expected ',' before privilege 'INSERT'.|Insert ','*"],
+    ['GRANT SELECT ON t TO;', "HANA-SYN-025:TO|Incomplete GRANT statement: missing grantee after 'TO'.|"],
+    ['REVOKE INSERT ON t FROM;', "HANA-SYN-025:FROM|Incomplete REVOKE statement: missing grantee after 'FROM'.|"],
+    ['GRANT r TO WITH ADMIN OPTION;', "HANA-SYN-025:TO|Incomplete GRANT statement: missing grantee after 'TO'.|"],
+    ['GRANT STRUCTURED PRIVILEGE p TO;', "HANA-SYN-025:TO|Incomplete GRANT statement: missing grantee after 'TO'.|"],
+    ['REVOKE SELECT ON t r;', "HANA-SYN-025:t|Incomplete REVOKE statement: missing 'FROM' after 't'.|Insert 'FROM'*"],
+    ['REVOKE SELECT ON t FORM r;', "HANA-SYN-021:FORM|Unknown keyword 'FORM' after the REVOKE object. Did you mean 'FROM'?|Replace 'FORM' with 'FROM'*"],
+  ];
+  for (const [src, expected] of cases) {
+    assert.deepEqual(rows(src), [expected], src);
+    const fix = syntaxDiags(src).flatMap((d) => d.fixes).find((f) => f.isPreferred);
+    if (fix) assert.deepEqual(rows(applyTextEdits(src, fix.edits)), [], src);
+  }
+  // negative: system privileges, roles, data lake system privileges, multi-word privileges, the other grant forms
+  for (const src of [
+    'GRANT CATALOG READ, DATA ADMIN TO u WITH ADMIN OPTION;',
+    'GRANT r1, s.r2 TO u;',
+    'GRANT r TO u USING GROUP;',
+    'REVOKE r FROM u GRANTED BY g;',
+    'GRANT SELECT ANY TABLE, EXECUTE ANY PROCEDURE TO u;',
+    'GRANT UPDATE PUBLIC DATABASE VARIABLE TO u;',
+    'GRANT SELECT METADATA, DEBUG MODIFY, SELECT CDS METADATA ON SCHEMA s TO u;',
+    'GRANT REMOTE EXECUTE, DROP ON REMOTE SOURCE rs TO u;',
+    'GRANT INSERT, UPDATE, DELETE ON s.t TO u WITH GRANT OPTION;',
+    'GRANT STRUCTURED PRIVILEGE p TO u;',
+    'GRANT USAGE ON CLIENTSIDE ENCRYPTION COLUMN KEY k TO u;',
+    'DO BEGIN\n  GRANT SELECT ON t TO r WITH GRANT OPTION;\n  lt = SELECT a, b FROM t;\nEND;',
+  ]) {
+    assert.deepEqual(rows(src), [], src);
+  }
+});
