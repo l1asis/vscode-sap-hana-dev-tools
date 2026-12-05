@@ -286,6 +286,8 @@ If the first such point lies inside the span, the grammar and the formatter disa
 > Source: SAP HANA Security Guide for SAP HANA Platform, "Examples: Securing Views Using SQL-Based Analytic Privileges" § Example 1: Secure a Column View Using an SQL-Based Analytic Privilege with a Fixed Filter Clause (`header_decl`, cursor)
 > Source: SAP HANA Administration Guide for SAP HANA Platform, "Retrieve Statistics from a Remote Source" § SAP HANA (`header_decl`, cursor)
 > Source: SAP HANA Developer Guide, "Custom Exits for OData Write Requests" (`header_decl` in a repository `.procedure` body)
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "CREATE PROCEDURE" § Syntax Elements (`<param_type>`, `<proc_cursor>`, `<proc_open>`, `<proc_fetch>`, `<proc_close>`); "Any Table Type Parameter"
+> Source: SAP HANA Cloud, Data Lake SQL Reference for Data Lake Relational Engine, "BEGIN … END Statement for Data Lake Relational Engine" § Syntax (`label`)
 
 Header clauses `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` are accepted in any order before `AS` by the consuming header parser (`src/analyzer/sql-header.ts`); the canonical order below is enforced only where `HANA-SYN-028` says so (`RETURNS` first on functions). Block modifiers (`SEQUENTIAL EXECUTION`, `PARALLEL EXECUTION`, `AUTONOMOUS TRANSACTION`) belong after `BEGIN`, never in the header. Every token from the header start through `AS` -> `{ using_library_decl }` -> `{ header_decl }` -> `BEGIN` (or `HEADER ONLY`) must be consumed by these productions (`HANA-SYN-040`).
 
@@ -315,8 +317,13 @@ alter_routine_mgmt ::=                                   (* option-only / manage
     | [ "NO" ] "STRUCTURED" "FILTER" "CHECK" ) ";" ;
 
 proc_param ::=
-    [ "IN" | "OUT" | "INOUT" ] identifier ( param_type | "TABLE" "(" column_def_list ")" | " TABLE (...)" )
+    { pragma } [ "IN" | "OUT" | "INOUT" ] identifier param_type
     [ "DEFAULT" ( expression | "EMPTY" ) ] ;
+param_type ::=                                           (* required: a name alone has no type *)
+    sql_type [ "ARRAY" ]
+    | table_type                                         (* a type created with CREATE TYPE ... AS TABLE *)
+    | "TABLE" "(" column_def_list ")"                    (* at least one column *)
+    | "TABLE" "(" "..." ")" ;                            (* any table type *)
 
 variable_cache_clause ::=
     "VARIABLE" "CACHE" "ON" variable_entry [ ( "ENABLE" | "DISABLE" | "AUTOMATIC" ) ]
@@ -395,16 +402,17 @@ do_block ::= "DO" [ "(" param_list ")" ] [ "LANGUAGE" "GRAPH" ] proc_block ;
 
 (* 4. SQLScript Block & Statements *)
 proc_block ::=
-    "BEGIN" [ "SEQUENTIAL" "EXECUTION" | "PARALLEL" "EXECUTION" | "AUTONOMOUS" "TRANSACTION" ]
+    [ label ":" ] "BEGIN" [ "SEQUENTIAL" "EXECUTION" | "PARALLEL" "EXECUTION" | "AUTONOMOUS" "TRANSACTION" ]
         { declare_stmt }
         { sqlscript_stmt }
         [ exception_handler ]
-    "END" [ ";" ] ;
+    "END" [ label ] [ ";" ] ;                            (* the end label names the block's label *)
 
 declare_stmt ::=
     "DECLARE"
     ( identifier [ "," identifier ] [ "CONSTANT" ] data_type [ "NOT" "NULL" ] [ ( ":=" | "=" | "DEFAULT" ) expression ]
-    | identifier "CURSOR" [ "FOR" select_stmt ]
+    | "CURSOR" identifier [ "(" param_list ")" ] "FOR" query
+    | identifier "CURSOR" [ "(" param_list ")" ] "FOR" query
     | identifier "CONDITION" [ "FOR" "SQL_ERROR_CODE" unsigned_integer ]
     | "EXIT" "HANDLER" "FOR" condition_value { "," condition_value } sqlscript_stmt
     | "CONTINUE" "HANDLER" "FOR" condition_value { "," condition_value } sqlscript_stmt
@@ -443,9 +451,16 @@ for_stmt ::=
         { sqlscript_stmt }
     "END" "FOR" ";" ;
 
+cursor_stmt ::=
+    "OPEN" identifier [ "(" expression { "," expression } ")" ]
+    | "FETCH" identifier "INTO" identifier { "," identifier }
+    | "CLOSE" identifier ;
+
 sql_statistics_stmt ::=
     "WITH" "SQL" "STATISTICS" "INTO" identifier "DO" sqlscript_stmt ;
 ```
+
+A routine parameter without a type or with a table type without columns, an `IF` / `ELSEIF` / `WHILE` without a condition, a `FOR` loop without its variable, `IN`, range or cursor, a cursor declaration without `FOR <query>`, a condition declaration without its error code, and `OPEN` / `FETCH` / `CLOSE` without a cursor or `INTO` are reported as `HANA-SYN-025` item 9 (`docs/specs/diagnostics/syntax-rules.md`). An end label that names no label of its block is `HANA-SYN-020`. The SAP HANA guides do not describe block labels; the parser accepts them as data lake Relational Engine defines them.
 
 ### 4.1b Cursor, Table Variable, Library Member & Embedded Function Forms `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 
