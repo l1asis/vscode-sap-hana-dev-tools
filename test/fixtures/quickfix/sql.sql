@@ -828,3 +828,99 @@ ALTER TABLE carriers ADD (phone NVARCHAR(20), email NVARCHAR(80));
 CREATE COLUMN TABLE carriers (carrier_id INTEGER, carrier_name NVARCHR(40));
 -- @expect
 CREATE COLUMN TABLE carriers (carrier_id INTEGER, carrier_name NVARCHAR(40));
+
+-- @case missing THEN after an IF condition
+-- @fix HANA-SYN-025 Insert 'THEN'
+DO BEGIN
+  DECLARE v_open INTEGER = 0;
+  IF :v_open > 10
+    v_open = 0;
+  END IF;
+END;
+-- @expect
+DO BEGIN
+  DECLARE v_open INTEGER = 0;
+  IF :v_open > 10 THEN
+    v_open = 0;
+  END IF;
+END;
+
+-- @case missing DO after a WHILE condition
+-- @fix HANA-SYN-025 Insert 'DO'
+DO BEGIN
+  DECLARE v_try INTEGER = 0;
+  WHILE :v_try < 3
+    v_try = :v_try + 1;
+  END WHILE;
+END;
+-- @expect
+DO BEGIN
+  DECLARE v_try INTEGER = 0;
+  WHILE :v_try < 3 DO
+    v_try = :v_try + 1;
+  END WHILE;
+END;
+
+-- @case missing DO after a cursor loop header
+-- @fix HANA-SYN-025 Insert 'DO'
+DO BEGIN
+  DECLARE v_last INTEGER = 0;
+  DECLARE CURSOR c_open FOR SELECT order_id FROM orders;
+  FOR r AS c_open
+    v_last = r.order_id;
+  END FOR;
+END;
+-- @expect
+DO BEGIN
+  DECLARE v_last INTEGER = 0;
+  DECLARE CURSOR c_open FOR SELECT order_id FROM orders;
+  FOR r AS c_open DO
+    v_last = r.order_id;
+  END FOR;
+END;
+
+-- @case missing THEN in a CASE expression
+-- @fix HANA-SYN-025 Insert 'THEN'
+SELECT CASE WHEN qty > 100 'bulk' ELSE 'single' END AS size_class FROM order_items;
+-- @expect
+SELECT CASE WHEN qty > 100 THEN 'bulk' ELSE 'single' END AS size_class FROM order_items;
+
+-- @case missing WHEN in a CASE expression
+-- @fix HANA-SYN-025 Insert 'WHEN'
+SELECT CASE qty > 100 THEN 'bulk' ELSE 'single' END AS size_class FROM order_items;
+-- @expect
+SELECT CASE WHEN qty > 100 THEN 'bulk' ELSE 'single' END AS size_class FROM order_items;
+
+-- @case missing THEN in a MERGE branch
+-- @fix HANA-SYN-025 Insert 'THEN'
+MERGE INTO stock USING arrivals ON stock.sku = arrivals.sku
+  WHEN MATCHED UPDATE SET stock.qty = stock.qty + arrivals.qty;
+-- @expect
+MERGE INTO stock USING arrivals ON stock.sku = arrivals.sku
+  WHEN MATCHED THEN UPDATE SET stock.qty = stock.qty + arrivals.qty;
+
+-- @case missing WHEN in a MERGE branch
+-- @fix HANA-SYN-025 Insert 'WHEN'
+MERGE INTO stock USING arrivals ON stock.sku = arrivals.sku
+  NOT MATCHED THEN INSERT VALUES (arrivals.sku, arrivals.qty);
+-- @expect
+MERGE INTO stock USING arrivals ON stock.sku = arrivals.sku
+  WHEN NOT MATCHED THEN INSERT VALUES (arrivals.sku, arrivals.qty);
+
+-- @case missing comma before a CASE select item
+-- @fix HANA-SYN-023 Insert ','
+SELECT order_id CASE WHEN qty > 100 THEN 'bulk' END AS size_class FROM order_items;
+-- @expect
+SELECT order_id, CASE WHEN qty > 100 THEN 'bulk' END AS size_class FROM order_items;
+
+-- @case missing comma in the arguments of a column type
+-- @fix HANA-SYN-023 Insert ','
+CREATE COLUMN TABLE prices (amount DECIMAL(15 2));
+-- @expect
+CREATE COLUMN TABLE prices (amount DECIMAL(15, 2));
+
+-- @case missing comma in a SET list
+-- @fix HANA-SYN-023 Insert ','
+UPDATE orders SET status = 'closed' closed_at = CURRENT_TIMESTAMP WHERE order_id = 1;
+-- @expect
+UPDATE orders SET status = 'closed', closed_at = CURRENT_TIMESTAMP WHERE order_id = 1;

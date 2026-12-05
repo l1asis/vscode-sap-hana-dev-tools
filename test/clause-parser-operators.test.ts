@@ -483,3 +483,90 @@ test('parser and walker: complete SQLScript statements and parameters stay clean
   ].join('\n');
   assert.deepEqual(rows(block(body)), [], body);
 });
+
+test('walker and parser: a missing THEN, DO or WHEN is named after the condition (HANA-SYN-025 items 8 and 9)', () => {
+  const inBlock: Array<[string, string]> = [
+    ['  IF :a > 1\n    a = 0;\n  END IF;', "HANA-SYN-025:1|Incomplete IF statement: missing 'THEN' after '1'.|Insert 'THEN'*"],
+    ['  IF :a > 1 THEN a = 1;\n  ELSEIF :a > 0 a = 2;\n  END IF;', "HANA-SYN-025:0|Incomplete IF statement: missing 'THEN' after '0'.|Insert 'THEN'*"],
+    ['  IF :a > 1 AND :b < 2\n    OR :a IS NULL\n    a = 0;\n  END IF;', "HANA-SYN-025:NULL|Incomplete IF statement: missing 'THEN' after 'NULL'.|Insert 'THEN'*"],
+    ['  IF EXISTS (SELECT 1 FROM DUMMY)\n    a = 1;\n  END IF;', "HANA-SYN-025:)|Incomplete IF statement: missing 'THEN' after ')'.|Insert 'THEN'*"],
+    ['  IF :a > 1\n    BEGIN a = 1; END;\n  END IF;', "HANA-SYN-025:1|Incomplete IF statement: missing 'THEN' after '1'.|Insert 'THEN'*"],
+    ['  WHILE :a < 3\n    a = :a + 1;\n  END WHILE;', "HANA-SYN-025:3|Incomplete WHILE statement: missing 'DO' after '3'.|Insert 'DO'*"],
+    ['  FOR i IN 1 .. 3\n    a = :i;\n  END FOR;', "HANA-SYN-025:3|Incomplete FOR loop: missing 'DO' after '3'.|Insert 'DO'*"],
+    ['  FOR r AS c\n    a = r.x;\n  END FOR;', "HANA-SYN-025:c|Incomplete FOR loop: missing 'DO' after 'c'.|Insert 'DO'*"],
+    ['  FOR r AS c(1)\n    a = r.x;\n  END FOR;', "HANA-SYN-025:)|Incomplete FOR loop: missing 'DO' after ')'.|Insert 'DO'*"],
+    ['  a = CASE WHEN :a > 0 1 ELSE 2 END;', "HANA-SYN-025:0|Incomplete CASE expression: missing 'THEN' after '0'.|Insert 'THEN'*"],
+    // no `END IF` follows: the IF opens no block, and only the missing THEN is reported
+    ['  IF :a > 1', "HANA-SYN-025:1|Incomplete IF statement: missing 'THEN' after '1'.|Insert 'THEN'*"],
+  ];
+  for (const [body, expected] of inBlock) assert.deepEqual(rows(block(body)), [expected], body);
+  const top: Array<[string, string]> = [
+    ["SELECT CASE WHEN a > 1 'x' ELSE 'y' END FROM t;", "HANA-SYN-025:1|Incomplete CASE expression: missing 'THEN' after '1'.|Insert 'THEN'*"],
+    ["SELECT CASE g WHEN 'A' 1 WHEN 'B' THEN 2 END FROM t;", "HANA-SYN-025:'A'|Incomplete CASE expression: missing 'THEN' after ''A''.|Insert 'THEN'*"],
+    ["SELECT CASE a > 1 THEN 'x' END FROM t;", "HANA-SYN-025:CASE|Incomplete CASE expression: missing 'WHEN' after 'CASE'.|Insert 'WHEN'*"],
+    ["SELECT CASE WHEN a = 1 THEN 'x' a = 2 THEN 'y' END FROM t;", "HANA-SYN-025:'x'|Incomplete CASE expression: missing 'WHEN' after ''x''.|Insert 'WHEN'*"],
+    // a THEN follows in the branch: the operator between the operands is missing
+    ["SELECT CASE WHEN a 1 THEN 'x' END FROM t;", "HANA-SYN-024:1|Missing operator between 'a' and '1'.|"],
+    ['MERGE INTO t USING s ON t.id = s.id\n  WHEN MATCHED UPDATE SET t.v = s.v;', "HANA-SYN-025:UPDATE|Incomplete MERGE statement: missing 'THEN' before 'UPDATE'.|Insert 'THEN'*"],
+    ['MERGE INTO t USING s ON t.id = s.id\n  WHEN MATCHED AND s.v > 0 DELETE;', "HANA-SYN-025:DELETE|Incomplete MERGE statement: missing 'THEN' before 'DELETE'.|Insert 'THEN'*"],
+    ['MERGE INTO t USING s ON t.id = s.id\n  MATCHED THEN DELETE;', "HANA-SYN-025:MATCHED|Incomplete MERGE statement: missing 'WHEN' before 'MATCHED'.|Insert 'WHEN'*"],
+    [
+      'MERGE INTO t USING s ON t.id = s.id\n  WHEN MATCHED THEN UPDATE SET t.v = s.v\n  NOT MATCHED THEN INSERT VALUES (s.id, s.v);',
+      "HANA-SYN-025:NOT|Incomplete MERGE statement: missing 'WHEN' before 'NOT'.|Insert 'WHEN'*",
+    ],
+  ];
+  for (const [src, expected] of top) assert.deepEqual(rows(src), [expected], src);
+  // The QuickFix inserts the keyword, and the result is clean
+  for (const src of [block('  IF :a > 1\n    a = 0;\n  END IF;'), block('  FOR r AS c\n    a = r.x;\n  END FOR;'), "SELECT CASE a > 1 THEN 'x' END FROM t;", 'MERGE INTO t USING s ON t.id = s.id\n  MATCHED THEN DELETE;']) {
+    const fix = syntaxDiags(src).flatMap((d) => d.fixes).find((f) => f.isPreferred);
+    assert.ok(fix, src);
+    assert.deepEqual(rows(applyTextEdits(src, fix.edits)), [], src);
+  }
+});
+
+test('walker and parser: complete IF, loops, CASE and MERGE branches stay clean (negative)', () => {
+  const body = [
+    '  IF :a > 1\n    AND :b > 1\n  THEN\n    a = 0;\n  END IF;',
+    '  IF NOT EXISTS (SELECT 1 FROM DUMMY) THEN a = 1; ELSEIF :a > 1 THEN a = 2; ELSE a = 3; END IF;',
+    '  WHILE :a < 3\n  DO\n    a = :a + 1;\n  END WHILE;',
+    '  FOR i IN REVERSE 1 .. 3 DO a = :i; END FOR;',
+    '  FOR r AS c(1) DO a = r.x; END FOR;',
+    '  a = CASE WHEN CASE WHEN :a = 1 THEN 1 END = 1 THEN 2 ELSE 3 END;',
+    '  CASE WHEN :a > 0 THEN a = 1; ELSE a = 2; END CASE;',
+  ].join('\n');
+  assert.deepEqual(rows(block(body)), [], body);
+  for (const src of [
+    "SELECT CASE WHEN a > 1 THEN 'x' WHEN a > 0 THEN 'y' ELSE 'z' END, CASE b WHEN 1 THEN 2 END FROM t;",
+    'MERGE INTO t USING s ON t.matched = s.id\n  WHEN MATCHED AND s.v > 0 THEN UPDATE SET t.v = s.v\n  WHEN MATCHED THEN DELETE\n  WHEN NOT MATCHED THEN INSERT VALUES (s.id, s.v);',
+  ]) {
+    assert.deepEqual(rows(src), [], src);
+  }
+});
+
+test('parser: a missing comma before CASE, in type arguments and in a SET list (HANA-SYN-023)', () => {
+  const cases: Array<[string, string]> = [
+    ['SELECT a CASE WHEN b = 1 THEN 1 ELSE 0 END AS c FROM t;', "HANA-SYN-023:CASE|Expected ',' before 'CASE' in SELECT list.|Insert ','*"],
+    ['SELECT a AS x\n  CASE WHEN b = 1 THEN 1 END AS c FROM t;', "HANA-SYN-023:CASE|Expected ',' before 'CASE' in SELECT list.|Insert ','*"],
+    ['SELECT COALESCE(a CASE WHEN b = 1 THEN 1 END) FROM t;', "HANA-SYN-023:CASE|Expected ',' before 'CASE'.|Insert ','*"],
+    ['CREATE COLUMN TABLE t (budget DECIMAL(15 2));', "HANA-SYN-023:2|Expected ',' before '2'.|Insert ','*"],
+    ["UPDATE t SET a = a * 2 b = 'EU' WHERE id = 1;", "HANA-SYN-023:b|Expected ',' before 'b' in SET list.|Insert ','*"],
+    ['UPDATE t SET a = 1 t.b = 2;', "HANA-SYN-023:t|Expected ',' before 't' in SET list.|Insert ','*"],
+  ];
+  for (const [src, expected] of cases) {
+    assert.deepEqual(rows(src), [expected], src);
+    const fix = syntaxDiags(src).flatMap((d) => d.fixes).find((f) => f.isPreferred);
+    assert.ok(fix, src);
+    assert.deepEqual(rows(applyTextEdits(src, fix.edits)), [], src);
+  }
+  assert.deepEqual(rows(block('  SELECT a, b CASE WHEN b = 1 THEN 1 END AS c INTO a, b FROM t;')).map((r) => r.split('|')[0]), ['HANA-SYN-023:CASE']);
+  // negative
+  for (const src of [
+    'SELECT a, CASE WHEN b = 1 THEN 1 END AS c, d FROM t;',
+    'SELECT CASE WHEN a = 1 THEN 1 END "CASE" FROM t;',
+    'UPDATE t SET a = CASE WHEN b = 1 THEN 1 END, b = 1 WHERE c = 1;',
+    'UPDATE t SET a = 1 WHERE b = 2;',
+    'CREATE COLUMN TABLE t (a DECIMAL(15, 2), b NVARCHAR(10), c ST_GEOMETRY(4326), d tt_udt);',
+  ]) {
+    assert.deepEqual(rows(src), [], src);
+  }
+});

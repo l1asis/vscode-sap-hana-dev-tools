@@ -754,6 +754,15 @@
       "description": "Follow-set word left out of the HANA-SYN-042 \"expected ...\" message.",
       "context": "Clause parser diagnostics."
     },
+    "merge-operation": {
+      "group": "context",
+      "const": "MERGE_OPERATIONS",
+      "emit": [
+        "analyzer"
+      ],
+      "description": "Operation of a MERGE INTO branch, after WHEN [NOT] MATCHED [AND <condition>] THEN.",
+      "context": "MERGE branch keyword check (HANA-SYN-025 item 8)."
+    },
     "reserved-operand": {
       "group": "context",
       "const": "RESERVED_OPERANDS",
@@ -1374,7 +1383,7 @@
     {"name": "DEFAULT", "roles": ["ddl", "routine-clause-starter", "column-clause-modifier", "column-attribute-starter", "non-alias", "json-call-clause", "json-column-trailing", "fmt-header-word"]},
     {"name": "DEFERRED", "roles": ["clause-word"], "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"Non-Heterogeneous Create Partition Clauses\" § <references_specification>, <constraint_check_time>"},
     {"name": "DEFINER", "roles": ["ddl"]},
-    {"name": "DELETE", "roles": ["dml", "sql-statement-starter", "general-sql-root", "statement-exit-word", "dml-write-statement", "table-variable-method", "procedure-dml-statement", "body-statement-word", "column-clause-modifier"]},
+    {"name": "DELETE", "roles": ["dml", "sql-statement-starter", "general-sql-root", "statement-exit-word", "dml-write-statement", "table-variable-method", "procedure-dml-statement", "body-statement-word", "column-clause-modifier", "merge-operation"]},
     {"name": "DELTA", "roles": ["statement-noun"]},
     {"name": "DENY", "roles": ["clause-word"], "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"CREATE USER Statement (Access Control)\" … \"CREATE VIRTUAL TABLE Statement (Data Definition)\" § CREATE USERGROUP Statement, <application_restriction>"},
     {"name": "DEPTH", "roles": ["hierarchy-clause"]},
@@ -1542,7 +1551,7 @@
     {"name": "INLINE", "roles": ["pragma", "hint"], "description": "Lets SQLScript inline the statement into the statements that use its result, the default.", "hintCategory": "SQLScript", "source": "SAP HANA SQLScript Reference for SAP HANA Platform, \"NO_INLINE and INLINE Hints\""},
     {"name": "INNER", "roles": ["dml", "reserved", "block-end-stop-prev", "join-starter", "non-alias", "expr-clause-terminator", "fmt-join-starter", "fmt-join-phrase"]},
     {"name": "INOUT", "roles": ["ddl", "reserved", "param-mode"]},
-    {"name": "INSERT", "roles": ["dml", "sql-statement-starter", "general-sql-root", "statement-exit-word", "dml-write-statement", "table-variable-method", "procedure-dml-statement", "subselect-context", "body-statement-word"]},
+    {"name": "INSERT", "roles": ["dml", "sql-statement-starter", "general-sql-root", "statement-exit-word", "dml-write-statement", "table-variable-method", "procedure-dml-statement", "subselect-context", "body-statement-word", "merge-operation"]},
     {"name": "INSTEAD", "roles": ["clause-word", "keyword"]},
     {"name": "INT", "roles": ["type"]},
     {"name": "INTEGER", "roles": ["type"]},
@@ -2076,7 +2085,7 @@
     {"name": "UNSET", "roles": ["dml", "sql-statement-starter", "fmt-statement-verb"], "platforms": ["XSA", "HDI", "CLOUD"]},
     {"name": "UNTIL", "roles": ["clause-word", "hierarchy-option", "paren-expression-prev"]},
     {"name": "UNUSED", "roles": ["statement-noun"]},
-    {"name": "UPDATE", "roles": ["dml", "sql-statement-starter", "general-sql-root", "statement-exit-word", "dml-write-statement", "table-variable-method", "procedure-dml-statement", "body-statement-word", "column-clause-modifier", "ident-context", "call-prefix-no-op"]},
+    {"name": "UPDATE", "roles": ["dml", "sql-statement-starter", "general-sql-root", "statement-exit-word", "dml-write-statement", "table-variable-method", "procedure-dml-statement", "body-statement-word", "column-clause-modifier", "merge-operation", "ident-context", "call-prefix-no-op"]},
     {"name": "UPSERT", "roles": ["dml", "sql-statement-starter", "general-sql-root", "unambiguous-statement-start", "statement-exit-word", "dml-write-statement", "procedure-dml-statement", "subselect-context", "body-statement-word"]},
     {"name": "USER", "roles": ["ddl", "drop-name-noun", "ddl-noun", "ddl-typo-target", "fmt-object-type"]},
     {"name": "USERGROUP", "roles": ["statement-noun", "drop-name-noun", "grant-object-kind", "ddl-noun"], "platforms": ["CLOUD"]},

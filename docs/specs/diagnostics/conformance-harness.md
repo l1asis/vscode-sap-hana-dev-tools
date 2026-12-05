@@ -161,13 +161,18 @@ Each mutant applies one operator at one site of one source. Mutants are enumerat
 | `drop-exists-subquery` | The `( <subquery> )` after `EXISTS` | exactly one `error` of category `syntax` |
 | `drop-not-operand` | The `( ... )` or `EXISTS ( ... )` after `NOT` | exactly one `error` of category `syntax` |
 | `drop-over-window` | The `( ... )` after the `OVER` of a function that requires a window specification (generated set `WINDOW_FUNCTIONS`) | exactly one `error` of category `syntax` |
+| `drop-case-then` | The `THEN` of a branch of a `CASE` expression (`syntax-rules.md` `HANA-SYN-042`, *Parser-reported comma, operator and clause mistakes*); a `CASE` that starts a SQLScript statement is no expression | exactly one `error` of category `syntax` |
+| `drop-case-when` | The `WHEN` of a branch of a `CASE` expression | exactly one `error` of category `syntax` |
+| `drop-comma-before-case` | A `,` before `CASE` in a select list (the nearest clause word before it at its depth is `SELECT`), when white space separates the `,` from `CASE` (`HANA-SYN-023`) | exactly one `error` of category `syntax` |
 | `drop-update-set` | The `SET` of `UPDATE <target> [[AS] <alias>] SET <column>` (`syntax-rules.md` `HANA-SYN-025` item 8) | exactly one `error` of category `syntax` |
 | `drop-update-assignment` | The first assignment after that `SET`, up to its `,` or the next clause | exactly one `error` of category `syntax` |
 | `drop-insert-values` | The `VALUES` of `INSERT INTO \| UPSERT \| REPLACE <target> [(<columns>)] VALUES (` | exactly one `error` of category `syntax` |
 | `drop-values-parens` | The `(` and `)` of that value list, when white space separates `VALUES` from `(` | exactly one `error` of category `syntax` |
 | `drop-dml-target` | The table of `INSERT INTO`, `UPSERT [INTO]`, `REPLACE [INTO]`, `DELETE [HISTORY] [FROM]` or `MERGE INTO` when a reserved word, `(`, `;` or the end follows it (no alias, which would become the table), not in `DELETE <t> WHERE CURRENT OF` | exactly one `error` of category `syntax` |
 | `drop-merge-using` | The `USING` of `MERGE INTO <target> [[AS] <alias>] USING` | exactly one `error` of category `syntax` |
+| `drop-merge-then` | The `THEN` of each branch `WHEN [NOT] MATCHED [AND <condition>] THEN` of a `MERGE INTO` | exactly one `error` of category `syntax` |
 | `drop-statement-condition` | The condition of `IF`, `ELSEIF` or `WHILE`, up to its `THEN` / `DO` (`syntax-rules.md` `HANA-SYN-025` item 9) | exactly one `error` of category `syntax` |
+| `drop-then-do` | The `THEN` / `DO` after the condition of `IF`, `ELSEIF` or `WHILE`, and the `DO` of a `FOR` loop header (`syntax-rules.md` `HANA-SYN-025` item 9, `HANA-SYN-020` *Missing `THEN` / `DO`*) | exactly one `error` of category `syntax` |
 | `drop-for-in` | The `IN` of `FOR <v> IN [REVERSE] <a> .. <b> DO` | exactly one `error` of category `syntax` |
 | `drop-for-range-dots` | The `..` of that range | exactly one `error` of category `syntax` |
 | `drop-for-as` | The `AS` of `FOR <r> AS <cursor> [(<args>)] DO` | exactly one `error` of category `syntax` |
