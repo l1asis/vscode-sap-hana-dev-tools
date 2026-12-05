@@ -2446,7 +2446,8 @@ test('HANA-SYN-042: HIERARCHY* clause arguments, recovery and operand readings',
 
 test('HANA-SYN-021 / 023 / 024 / 025 / 042: clause lists of the regular expression functions', () => {
   const found = (sql: string) => syntaxDiags('hanasql', sql).map((d) => [d.ruleId, sql.slice(d.start, d.end), d.message]);
-  // Valid clause lists: no missing ',' before a clause word or its value, at the top level and in a block
+  // Valid clause lists: no missing ',' before a clause word or its value, at the top level, in a block and in
+  // statements the parser does not consume (MERGE after USING, a generated column)
   for (const sql of [
     "SELECT OCCURRENCES_REGEXPR('a' FLAG 'i' IN s FROM 2) FROM t;",
     "SELECT LOCATE_REGEXPR(START 'a' FLAG 'i' IN s FROM 1 OCCURRENCE 2 GROUP 1) FROM t;",
@@ -2458,6 +2459,8 @@ test('HANA-SYN-021 / 023 / 024 / 025 / 042: clause lists of the regular expressi
     'SELECT LOCATE_REGEXPR(after IN s), LOCATE_REGEXPR(AFTER flag IN s), SUBSTR_REGEXPR(occurrence IN s) FROM t;',
     "UPDATE t SET c = REPLACE_REGEXPR('x' IN c WITH 'y') WHERE OCCURRENCES_REGEXPR('x' FLAG 'i' IN c) > 0;",
     "DO BEGIN\n  DECLARE v INT = LOCATE_REGEXPR(AFTER '-' IN :s OCCURRENCE 2);\n  IF SUBSTR_REGEXPR('[0-9]+' IN :s GROUP 0) IS NULL THEN\n    v = OCCURRENCES_REGEXPR('a' FLAG 'i' IN :s FROM :v);\n  END IF;\nEND;",
+    "MERGE INTO t USING s ON t.a = s.a WHEN MATCHED THEN UPDATE SET t.b = REPLACE_REGEXPR('x' FLAG 'i' IN s.b WITH 'y' OCCURRENCE ALL);",
+    "ALTER TABLE t ADD (c NVARCHAR(10) GENERATED ALWAYS AS SUBSTR_REGEXPR('[0-9]+' IN b GROUP 0));",
   ]) {
     assert.deepEqual(found(sql), [], sql);
   }
@@ -2465,6 +2468,7 @@ test('HANA-SYN-021 / 023 / 024 / 025 / 042: clause lists of the regular expressi
   // The expressions inside the clauses keep their checks, and an ordinary call next to the function keeps its commas
   assert.deepEqual(found("SELECT REPLACE_REGEXPR('a' IN s ||) FROM t;"), [['HANA-SYN-024', '||', "Dangling operator '||' before ')'."]]);
   assert.deepEqual(found("SELECT REPLACE_REGEXPR('a' IN s WITH 'b'), CONCAT(a b) FROM t;"), [['HANA-SYN-023', 'b', "Expected ',' before 'b'."]]);
+  assert.deepEqual(found("SELECT SUBSTR_REGEXPR('a' IN s GROUP 1,) FROM t;"), [['HANA-SYN-024', ',', "Unexpected trailing ',' before ')'."]]);
 
   // A misspelled clause word, with its QuickFix
   const typo = "SELECT SUBSTRING_REGEXPR('a' IN s OCCURENCE 2) FROM t;";
@@ -2473,17 +2477,43 @@ test('HANA-SYN-021 / 023 / 024 / 025 / 042: clause lists of the regular expressi
   assert.equal(fixed, "SELECT SUBSTRING_REGEXPR('a' IN s OCCURRENCE 2) FROM t;");
   assert.deepEqual(found(fixed), []);
 
-  // An operand or ',' after a complete clause, a call without IN, a clause word without its value
-  const expected = "expected a clause ('FLAG', 'IN', 'WITH', 'FROM', 'OCCURRENCE', 'GROUP') or ')'.";
-  assert.deepEqual(found("SELECT REPLACE_REGEXPR('a' IN s WITH 'b' 'c') FROM t;"), [['HANA-SYN-042', "'c'", `Unexpected ''c'' in REPLACE_REGEXPR call; ${expected}`]]);
-  assert.deepEqual(found("SELECT SUBSTR_REGEXPR('a', s) FROM t;"), [['HANA-SYN-042', ',', `Unexpected ',' in SUBSTR_REGEXPR call; ${expected}`]]);
-  assert.deepEqual(found("SELECT SUBSTR_REGEXPR('a' IN s GROUP 1,) FROM t;"), [['HANA-SYN-024', ',', "Unexpected trailing ',' before ')'."]]);
+  // Operands, commas, clauses out of order, repeated or of another function, and the expected continuation
+  for (const [sql, tokText, message] of [
+    ["SELECT REPLACE_REGEXPR('a' IN s WITH 'b' 'c') FROM t;", "'c'", "Unexpected ''c'' in REPLACE_REGEXPR call; expected 'FROM', 'OCCURRENCE' or ')'."],
+    ["SELECT SUBSTR_REGEXPR('a', s) FROM t;", ',', "Unexpected ',' in SUBSTR_REGEXPR call; expected 'FLAG' or 'IN'."],
+    ["SELECT SUBSTR_REGEXPR('a' FROM 1 IN s) FROM t;", 'FROM', "Unexpected 'FROM' in SUBSTR_REGEXPR call; expected 'FLAG' or 'IN'."],
+    ["SELECT SUBSTR_REGEXPR('a' IN s GROUP 1 OCCURRENCE 2) FROM t;", 'OCCURRENCE', "Unexpected 'OCCURRENCE' in SUBSTR_REGEXPR call; expected ')'."],
+    ["SELECT OCCURRENCES_REGEXPR('a' IN s FROM 1 FROM 2) FROM t;", 'FROM', "Unexpected 'FROM' in OCCURRENCES_REGEXPR call; expected ')'."],
+    ["SELECT REPLACE_REGEXPR('a' IN s GROUP 1) FROM t;", 'GROUP', "Unexpected 'GROUP' in REPLACE_REGEXPR call; expected 'WITH', 'FROM', 'OCCURRENCE' or ')'."],
+    ["SELECT SUBSTR_REGEXPR(START 'a' IN s) FROM t;", 'START', "Unexpected 'START' in SUBSTR_REGEXPR call; expected the pattern."],
+    ["SELECT SUBSTR_REGEXPR(AFTER 'a' IN s) FROM t;", 'AFTER', "Unexpected 'AFTER' in SUBSTR_REGEXPR call; expected the pattern."],
+    ["SELECT SUBSTR_REGEXPR('a' IN s OCCURRENCE ALL) FROM t;", 'ALL', "Unexpected 'ALL' after 'OCCURRENCE' in SUBSTR_REGEXPR call; expected a value."],
+  ] as const) {
+    assert.deepEqual(found(sql), [['HANA-SYN-042', tokText, message]], sql);
+  }
+
+  // A call without its pattern, a required clause or a clause value
   assert.deepEqual(found("SELECT SUBSTR_REGEXPR('a' FLAG 'i') FROM t;"), [
-    ['HANA-SYN-025', "SUBSTR_REGEXPR('a' FLAG 'i')", "Incomplete SUBSTR_REGEXPR call: missing 'IN <subject>' after the pattern."],
+    ['HANA-SYN-025', "SUBSTR_REGEXPR('a' FLAG 'i')", "Incomplete SUBSTR_REGEXPR call: missing 'IN' before ')'."],
   ]);
   assert.deepEqual(found("SELECT OCCURRENCES_REGEXPR('a' IN s FROM) FROM t;"), [
     ['HANA-SYN-025', 'FROM', "Incomplete OCCURRENCES_REGEXPR call: missing value after 'FROM'."],
   ]);
+  assert.deepEqual(found('SELECT LOCATE_REGEXPR(START IN s), SUBSTR_REGEXPR() FROM t;'), [
+    ['HANA-SYN-025', 'START', "Incomplete LOCATE_REGEXPR call: missing the pattern after 'START'."],
+    ['HANA-SYN-025', '(', "Incomplete SUBSTR_REGEXPR call: missing the pattern after '('."],
+  ]);
+
+  // Calls the statement's parse does not reach are checked too: a statement without a consumer, and a call after the
+  // statement's own issue
+  assert.deepEqual(
+    found("MERGE INTO t USING s ON t.a = s.a WHEN MATCHED THEN UPDATE SET t.b = REPLACE_REGEXPR('x' IN s.b WITH 'y' 'z');"),
+    [['HANA-SYN-042', "'z'", "Unexpected ''z'' in REPLACE_REGEXPR call; expected 'FROM', 'OCCURRENCE' or ')'."]]
+  );
+  assert.deepEqual(
+    found("SELECT a b c, SUBSTR_REGEXPR('a' IN s OCCURENCE 2) FROM t;").map(([rule, text]) => [rule, text]),
+    [['HANA-SYN-023', 'c'], ['HANA-SYN-021', 'OCCURENCE']]
+  );
 });
 
 test('valid SQLScript cursor, table variable, library and test constructs', () => {

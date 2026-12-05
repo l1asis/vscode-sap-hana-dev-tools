@@ -65,3 +65,8 @@ WHEN MATCHED THEN DELETE;
 -- @case merge without target alias
 MERGE INTO orders USING staged_orders s ON orders.order_id = s.order_id
 WHEN MATCHED AND s.amount > 0 THEN UPDATE SET orders.amount = s.amount;
+
+-- @case regular expression functions in merge branches
+MERGE INTO orders o USING staged_orders s ON o.order_id = s.order_id
+WHEN MATCHED AND OCCURRENCES_REGEXPR('[0-9]' IN s.ref FROM 2) > 0 THEN UPDATE SET o.ref = REPLACE_REGEXPR('[^0-9]' FLAG 'i' IN s.ref WITH '' OCCURRENCE ALL)
+WHEN NOT MATCHED THEN INSERT (order_id, ref) VALUES (s.order_id, SUBSTR_REGEXPR('[A-Z]+' IN s.ref GROUP 0));
