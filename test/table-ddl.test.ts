@@ -285,3 +285,20 @@ test('complete DDL statements stay clean (negative)', () => {
   assert.deepEqual(rows('hanasql', 'DROP TABLE IF EXISTS t;'), []);
   assert.deepEqual(rows('hanasql', 'DO BEGIN\n  DECLARE drop INT;\n  drop = 1;\n  view = SELECT 1 AS a FROM DUMMY;\nEND;'), []);
 });
+
+test('tables created with IF NOT EXISTS (data lake Relational Engine) are checked like other tables', () => {
+  for (const src of [
+    'CREATE TABLE IF NOT EXISTS t (a INT);',
+    'CREATE TABLE IF NOT EXISTS t (a INT, b NVARCHAR(10) DEFAULT 1 NOT NULL);',
+    'CREATE COLUMN TABLE IF NOT EXISTS s.t (a INT PRIMARY KEY, b INT, FOREIGN KEY (b) REFERENCES u (b));',
+    'DROP TABLE IF EXISTS t;',
+  ]) {
+    assert.deepEqual(rows('hanasql', src), [], src);
+  }
+  // A mistake in the element list is reported once, by the parser
+  assertMissingComma('hanasql', 'CREATE TABLE IF NOT EXISTS t (a INT b INT);', 'b');
+  assert.deepEqual(rows('hanasql', 'CREATE TABLE IF NOT EXISTS t (a INT PRIMARY);'), [
+    "HANA-SYN-025:PRIMARY|Incomplete column definition: missing 'KEY' after 'PRIMARY'.|Insert 'KEY'*",
+  ]);
+  assert.deepEqual(rows('hanasql', 'CREATE TABLE IF NOT EXISTS (a INT);'), ["HANA-SYN-025:EXISTS|Incomplete table definition: missing table name after 'EXISTS'.|"]);
+});

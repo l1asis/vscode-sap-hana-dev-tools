@@ -3289,6 +3289,8 @@ export function createClauseHooks(
   const table = (): void => {
     i = tableTypeAt(i) + 1;
     if (isWord(i, 'GROUP')) throw BAIL; // `CREATE TABLE GROUP <g>`: a table group, long tail
+    // `TABLE IF NOT EXISTS <name>`: the data lake Relational Engine form, checked like `TABLE <name>`
+    if (isWord(i, 'IF') && isWord(i + 1, 'NOT') && isWord(i + 2, 'EXISTS')) i += 3;
     const gap = objectNameGap('table definition', 'table name');
     // `CREATE TABLE (a INT)`: the element list is still checked
     if (gap && tx(i) === '(') afterGap(gap, () => tableBody());

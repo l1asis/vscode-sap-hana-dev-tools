@@ -346,7 +346,7 @@ export function opensCompoundAfterMissingSemicolon(tokens: readonly Token[], i: 
  * A verb right before `;` is a starter only when it is `COMMIT` or `ROLLBACK`. Statement verbs that are clauses or names
  * inside a statement are no starters: in an `ALTER` statement, a DDL verb whose noun has catalog role `alter-clause-noun`
  * or is followed by a reserved word (`ALTER TABLE t` + newline + `DROP CONSTRAINT c`, `ALTER VIEW v DROP INDEX ON ...`),
- * and in an `ALTER SYSTEM` statement a DDL verb whose noun is followed by a word of catalog role
+ * but not `TABLE GROUP` (`DROP TABLE GROUP g` is a statement), and in an `ALTER SYSTEM` statement a DDL verb whose noun is followed by a word of catalog role
  * `alter-system-clause-word` (`ALTER TABLE PLACEMENT`, `ALTER AUDIT LOG`); a privilege before the `TO` of a `GRANT` or the
  * `FROM` of a `REVOKE`; and an audit action before the `LEVEL` of `CREATE AUDIT POLICY`. SQLScript statements
  * (`DECLARE`, `RETURN`, `EXEC`, ...) do not stand at the top level and start none.
@@ -403,6 +403,8 @@ export function startsTopLevelStatement(tokens: readonly Token[], k: number, stm
   if (first === 'ALTER' && up(stmtStart + 1) === 'SYSTEM' && ALTER_SYSTEM_CLAUSE_WORDS.has(up(j + 1))) return false;
   // In an `ALTER` statement, a clause drops, alters or renames a part of the object (`DROP CONSTRAINT c`, `DROP INDEX ON
   // ...`): its noun has catalog role `alter-clause-noun`, or a reserved word follows it where a statement names its object.
+  // `TABLE GROUP` is the object noun of the table group statements, and no clause starts with it (`DROP TABLE GROUP g`).
+  if (up(j) === 'TABLE' && up(j + 1) === 'GROUP') return true;
   return first !== 'ALTER' || (!ALTER_CLAUSE_NOUNS.has(up(j)) && !RESERVED.has(up(j + 1)));
 }
 

@@ -1712,7 +1712,7 @@ function isValueOperandStart(tok: Token, inCall = false): boolean {
 
 /**
  * `(` at `openIdx` opens a table element list that the consuming clause parser validates (`sql-clauses.ts`,
- * `sql-sqlscript.md` §4.12): `[CREATE] [<table_type>] TABLE <name> (`, `[CREATE] TYPE <name> AS TABLE (` and
+ * `sql-sqlscript.md` §4.12): `[CREATE] [<table_type>] TABLE [IF NOT EXISTS] <name> (`, `[CREATE] TYPE <name> AS TABLE (` and
  * `ALTER TABLE <name> { ADD | ALTER } (`. The comma heuristic skips these lists.
  */
 function isParserTableElementList(codeTokens: readonly Token[], openIdx: number): boolean {
@@ -1755,6 +1755,8 @@ function isParserTableElementList(codeTokens: readonly Token[], openIdx: number)
     return t >= 0 && upAt(t) === 'TYPE';
   }
   k = beforeName(k);
+  // `TABLE IF NOT EXISTS <name> (` of data lake Relational Engine
+  if (upAt(k) === 'EXISTS' && upAt(k - 1) === 'NOT' && upAt(k - 2) === 'IF') k -= 3;
   return k >= 0 && isDdlTable(k);
 }
 

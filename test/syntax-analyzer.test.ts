@@ -776,6 +776,11 @@ test('HANA-SYN-025: missing semicolon between top-level statements', () => {
     ['ALTER TABLE t ADD (b INT)', 'ALTER TABLE t ADD (c INT);'],
     ['ALTER TABLE t ADD (b INT)', 'DROP TABLE u;'],
     ['ALTER TABLE t ADD (b INT)', 'MERGE INTO t USING u ON t.a = u.a WHEN MATCHED THEN DELETE;'],
+    // a table group statement: `GROUP` is reserved, but `TABLE GROUP` is the object noun, not a clause
+    ['ALTER TABLE t ADD (b INT)', 'DROP TABLE GROUP g;'],
+    ['ALTER TABLE t ADD (b INT)', 'CREATE TABLE GROUP g ADD TABLE t;'],
+    ['ALTER TABLE t ADD (b INT)', 'ALTER TABLE GROUP g SET MATCH SCHEMA u;'],
+    ['ALTER TABLE GROUP g SET MATCH SCHEMA u', 'DROP TABLE GROUP g;'],
     ['ALTER USER u DISABLE PASSWORD', 'ALTER USER v DISABLE PASSWORD;'],
     ['ALTER PSE p ADD CERTIFICATE c', 'ALTER PSE p DROP PROVIDER x;'],
     ["ALTER SYSTEM CANCEL SESSION '4711'", 'ALTER SYSTEM RECLAIM VERSION SPACE;'],

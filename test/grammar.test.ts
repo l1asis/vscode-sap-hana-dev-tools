@@ -819,12 +819,20 @@ test('hanasql: user, provider, PSE and audit policy options are clause phrases',
     ['ALTER CLIENTSIDE ENCRYPTION COLUMN KEY k1 ADD KEYCOPY ENCRYPTED WITH KEYPAIR kp1;', ['ENCRYPTED', 'KEYPAIR']],
     ["CREATE JWT PROVIDER jp1 WITH ISSUER 'https://issuer' CLAIM 'app' AS APPLICATION USER;", ['APPLICATION USER']],
     ['GRANT INIFILE ADMIN TO ops; GRANT OPERATOR ON ROLEGROUP rg1 TO ops;', ['INIFILE ADMIN', 'ROLEGROUP']],
+    ['GRANT OPERATOR ON USERGROUP ug1 TO ops; REVOKE OPERATOR ON USERGROUP ug1 FROM ops;', ['USERGROUP']],
+    ['GRANT USAGE ON PSE trust1 TO ops;', ['PSE']],
+    ['GRANT USAGE ON JWT PROVIDER jp1 TO ops; GRANT USAGE ON SAML PROVIDER sp1 TO ops; GRANT USAGE ON X509 PROVIDER xp1 TO ops;', ['JWT PROVIDER', 'SAML PROVIDER', 'X509 PROVIDER']],
+    ['GRANT STRUCTURED PRIVILEGE sp_region TO ops; REVOKE STRUCTURED PRIVILEGE sp_region FROM ops;', ['STRUCTURED PRIVILEGE']],
     ['CREATE AUDIT POLICY ap1 AUDITING SUCCESSFUL GRANT PRIVILEGE, REVOKE PRIVILEGE LEVEL INFO;', ['PRIVILEGE']],
   ];
   for (const [src, words] of cases) keywordIn('source.hanasql', src, words);
   const t = tokenize('source.hanasql', 'CREATE USER u1 WITH IDENTITY ANY FOR SAML PROVIDER idp1; ALTER PSE p DROP PROVIDER idp2;');
   assert.deepEqual(scopesOf(t, 'FOR'), ['keyword.control.flow.hanasql']);
   assert.deepEqual(scopesOf(t, 'DROP'), ['keyword.other.ddl.hanasql']);
+  // A table or column named like an object kind keeps the identifier scope after ON
+  const n = tokenize('source.hanasql', 'SELECT pse.a, provider FROM t JOIN pse ON pse.a = t.a;');
+  assert.ok(!scopesOf(n, 'pse', 2).includes(CLAUSE), scopesOf(n, 'pse', 2).join(' '));
+  assert.ok(!scopesOf(n, 'provider').includes(CLAUSE), scopesOf(n, 'provider').join(' '));
 });
 
 test('hanasql: result cache, replica, tenant database and ALTER SYSTEM clauses are clause phrases', () => {
@@ -1303,3 +1311,12 @@ if (process.env.DUMP && process.env.FILE) {
   const dumpFile = process.env.FILE;
   test('dump', () => console.log(dump(tokenize(dumpScope, sample(dumpFile)))));
 }
+
+test('hanasql: IF NOT EXISTS of a data lake Relational Engine CREATE statement is a clause phrase', () => {
+  const t = tokenize('source.hanasql', 'CREATE COLUMN TABLE IF NOT EXISTS s.t_archive (a INT);');
+  assert.deepEqual(scopesOf(t, 'IF NOT EXISTS'), [CLAUSE]);
+  assert.deepEqual(scopesOf(t, 's.t_archive'), ['entity.name.type.hanasql']);
+  // the SQLScript condition keeps its control-flow and logical scopes
+  const c = tokenize('source.hanasql', 'DO BEGIN IF NOT EXISTS (SELECT 1 FROM DUMMY) THEN SELECT 1 FROM DUMMY; END IF; END;');
+  assert.deepEqual(scopesOf(c, 'IF'), ['keyword.control.flow.hanasql']);
+});

@@ -333,9 +333,12 @@ const CLAUSE_PHRASES = [
   // JSON_QUERY(j, '$.a' WITH [CONDITIONAL | UNCONDITIONAL] [ARRAY] WRAPPER | WITHOUT [ARRAY] WRAPPER)
   { match: String.raw`\b(WITH)\s+((?:(?:UN)?CONDITIONAL\s+)?(?:ARRAY\s+)?WRAPPER)\b`, captures: { 1: 'role:dml', 2: 'clause' } },
   String.raw`\bWITHOUT\s+(?:ARRAY\s+)?WRAPPER\b`,
-  // grants: GRANT INIFILE ADMIN TO u, GRANT OPERATOR ON ROLEGROUP g TO u; audit actions GRANT PRIVILEGE, REVOKE PRIVILEGE
+  // grants: GRANT INIFILE ADMIN TO u, GRANT OPERATOR ON ROLEGROUP | USERGROUP g TO u, GRANT USAGE ON PSE p | ON JWT PROVIDER p
+  // TO u, GRANT | REVOKE STRUCTURED PRIVILEGE sp; audit actions GRANT PRIVILEGE, REVOKE PRIVILEGE. The object kind is
+  // followed by the object name, so a qualifier `ON pse.col = ...` keeps its identifier scope.
   String.raw`\bINIFILE\s+ADMIN\b`,
-  { match: String.raw`\b(ON)\s+(ROLEGROUP)\b`, captures: { 1: 'role:dml', 2: 'clause' } },
+  { match: String.raw`\b(ON)\s+(ROLEGROUP|USERGROUP|PSE|(?:JWT|SAML|X509)\s+PROVIDER)\b(?=\s+(?:"|[A-Za-z_]))`, captures: { 1: 'role:dml', 2: 'clause' } },
+  { match: String.raw`\b(GRANT|REVOKE)\s+(STRUCTURED\s+PRIVILEGE)\b`, captures: { 1: 'role:ddl', 2: 'clause' } },
   { match: String.raw`\b(GRANT|REVOKE)\s+(PRIVILEGE)\b`, captures: { 1: 'role:ddl', 2: 'clause' } },
   // grouping sets (§4.17): GROUP BY GROUPING SETS ((a), (b)) BEST 3 TEXT_FILTER '*2' FILL UP SORT MATCHES TO TOP,
   // STRUCTURED RESULT WITH OVERVIEW PREFIX #t | MULTIPLE RESULTSETS; CALL p (...) WITH OVERVIEW
@@ -573,8 +576,8 @@ function buildHanasqlGrammar(model = lib.loadCatalog()) {
       'entity-definitions': {
         "patterns": [
           {
-            "comment": "CREATE [OR REPLACE] <object> <name>",
-            "match": "(?i)\\b(CREATE(?:\\s+OR\\s+REPLACE)?)\\s+((?:(?:COLUMN|ROW|GLOBAL\\s+TEMPORARY|LOCAL\\s+TEMPORARY|TEMPORARY|VIRTUAL|PUBLIC|UNIQUE|HISTORY|COLLECTION)\\s+)*(?:TABLE|VIEW|PROCEDURE|FUNCTION|SCHEMA|SEQUENCE|SYNONYM|TRIGGER|TYPE|INDEX|ROLE|USER|PROJECTION\\s+VIEW|FULLTEXT\\s+INDEX))\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?(\"(?:[^\"]|\"\")+\"(?:\\.\"(?:[^\"]|\"\")+\")?|[A-Za-z_#$][\\w#$]*(?:\\.[A-Za-z_#$][\\w#$]*)?)",
+            "comment": "CREATE [OR REPLACE] <object> [IF NOT EXISTS] <name>; IF NOT EXISTS: data lake Relational Engine",
+            "match": "(?i)\\b(CREATE(?:\\s+OR\\s+REPLACE)?)\\s+((?:(?:COLUMN|ROW|GLOBAL\\s+TEMPORARY|LOCAL\\s+TEMPORARY|TEMPORARY|VIRTUAL|PUBLIC|UNIQUE|HISTORY|COLLECTION)\\s+)*(?:TABLE|VIEW|PROCEDURE|FUNCTION|SCHEMA|SEQUENCE|SYNONYM|TRIGGER|TYPE|INDEX|ROLE|USER|PROJECTION\\s+VIEW|FULLTEXT\\s+INDEX))\\s+(?:(IF\\s+NOT\\s+EXISTS)\\s+)?(\"(?:[^\"]|\"\")+\"(?:\\.\"(?:[^\"]|\"\")+\")?|[A-Za-z_#$][\\w#$]*(?:\\.[A-Za-z_#$][\\w#$]*)?)",
             "captures": {
               "1": {
                 "name": "keyword.control.ddl.hanasql"
@@ -583,6 +586,9 @@ function buildHanasqlGrammar(model = lib.loadCatalog()) {
                 "name": "keyword.control.ddl.hanasql"
               },
               "3": {
+                "name": "keyword.other.clause.hanasql"
+              },
+              "4": {
                 "name": "entity.name.type.hanasql"
               }
             }
