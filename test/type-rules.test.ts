@@ -228,3 +228,162 @@ test('HANA-LINT-403: an IN parameter that is only read, or hidden by a local var
   ].join('\n');
   assert.deepEqual(writes(text, { rules: ALL_ON }), []);
 });
+
+test('HANA-LINT-404: a name declared twice in one block, declaration section, parameter or RETURNS list', () => {
+  const text = [
+    'CREATE PROCEDURE p_dup (IN iv_id INT, OUT ev_n INT, IN "iv_id" INT, IN IV_ID INT)', // 1 the third: same normalized name
+    'AS lv_h INT; lv_h NVARCHAR(5);', // 2 header declarations
+    'BEGIN',
+    '  DECLARE lv_a INT;',
+    '  DECLARE lv_a DECIMAL(15, 2);', // 5
+    '  DECLARE lv_b, lv_b INT;', // 6 one DECLARE
+    '  DECLARE lv_c INT;',
+    '  DECLARE lv_c INT;', // 8
+    '  DECLARE lv_c INT;', // 9 each later declaration
+    '  IF :iv_id > 0 THEN',
+    '    DECLARE lv_i INT;',
+    '    DECLARE lv_i INT;', // 12 in an IF branch
+    '  END IF;',
+    'END;',
+    'DO (IN a INT => 1, IN a INT => 2) BEGIN END;', // 15
+    'CREATE FUNCTION f_dup (iv INT) RETURNS r1 INT, r1 INT AS BEGIN r1 = :iv; END;', // 16
+  ].join('\n');
+  assert.deepEqual(writes(text), ['404 IV_ID@1', '404 lv_h@2', '404 lv_a@5', '404 lv_b@6', '404 lv_c@8', '404 lv_c@9', '404 lv_i@12', '404 a@15', '404 r1@16']);
+  const messages = analyzeDocument({ languageId: 'hanasql', text, options: {} })
+    .filter((d) => d.ruleId === 'HANA-LINT-404')
+    .map((d) => `${d.severity} ${d.message}`);
+  assert.deepEqual([...new Set(messages)].sort(), [
+    "error Duplicate declaration of 'lv_a': this block already declares it.",
+    "error Duplicate declaration of 'lv_b': this block already declares it.",
+    "error Duplicate declaration of 'lv_c': this block already declares it.",
+    "error Duplicate declaration of 'lv_h': the declaration section already declares it.",
+    "error Duplicate declaration of 'lv_i': this block already declares it.",
+    "error Duplicate parameter 'IV_ID': the parameter list already has it.",
+    "error Duplicate parameter 'a': the parameter list already has it.",
+    "error Duplicate return value 'r1': the RETURNS list already has it.",
+  ]);
+});
+
+test('HANA-LINT-404: hiding in nested scopes, IF branches, loops and names of two groups are silent', () => {
+  const text = [
+    'CREATE PROCEDURE p_scopes (IN iv_n INT, OUT ev_n INT) AS lv_h INT; BEGIN',
+    '  DECLARE lv_a INT;',
+    '  DECLARE iv_n INT;', // a parameter's name: not decided by the reference
+    '  DECLARE lv_h INT;', // a header declaration's name: not decided either
+    '  DECLARE CURSOR c_rows FOR SELECT id FROM orders;',
+    '  DECLARE e_fail CONDITION FOR SQL_ERROR_CODE 10001;',
+    '  BEGIN',
+    '    DECLARE lv_a INT;', // hides the outer one
+    '  END;',
+    '  IF :iv_n > 0 THEN',
+    '    DECLARE lv_b INT;',
+    '  ELSEIF :iv_n < 0 THEN',
+    '    DECLARE lv_b INT;',
+    '  ELSE',
+    '    DECLARE lv_b INT;',
+    '  END IF;',
+    '  FOR i IN 1 .. 3 DO',
+    '    DECLARE i INT;', // hides the loop variable
+    '    DECLARE lv_a INT;',
+    '  END FOR;',
+    '  WHILE :ev_n < 3 DO',
+    '    DECLARE lv_a INT;',
+    '    ev_n = :ev_n + 1;',
+    '  END WHILE;',
+    '  lt = SELECT 1 AS n FROM dummy;',
+    '  lt = SELECT 2 AS n FROM dummy;', // an implicit table variable assigned again
+    'END;',
+    'CREATE FUNCTION f_ret (r INT) RETURNS r INT AS BEGIN END;', // a RETURNS name that is a parameter's: not decided
+  ].join('\n');
+  assert.deepEqual(writes(text), []);
+});
+
+test('HANA-LINT-405: a value that is no table assigned to an undeclared name', () => {
+  const issue = ['CREATE PROCEDURE p (OUT b INT) AS', 'BEGIN', '  DECLARE x INT;', '  DECLARE x INT;', '  zz = 1;', '  b = :x;', 'END;'].join('\n');
+  assert.deepEqual(writes(issue), ['404 x@4', '405 zz@5']);
+  const zz = analyzeDocument({ languageId: 'hanasql', text: issue, options: {} }).find((d) => d.ruleId === 'HANA-LINT-405');
+  assert.equal(zz?.severity, 'error');
+  assert.equal(zz?.message, "'zz' is not declared: declare it with DECLARE before assigning a value to it.");
+
+  const text = [
+    'DO (IN iv INT => 1) BEGIN',
+    '  DECLARE lv INT;',
+    "  lv_s = 'a';", // 3 literal
+    '  lv_m := :lv + 1;', // 4 operator, :=
+    '  lv_k = ABS(:lv);', // 5 built-in scalar function
+    '  lv_d = CURRENT_DATE;', // 6
+    '  la[1] = 5;', // 7 array element
+    '  lv_q = CASE WHEN :lv > 1 THEN 1 ELSE 0 END;', // 8
+    '  lv_c = CAST(:lv AS NVARCHAR(10));', // 9
+    '  lv_r = RECORD_COUNT(:la);', // 10
+    '  "lv_x" = NULL;', // 11 delimited
+    '  BEGIN',
+    '    DECLARE lv_inner INT;',
+    '  END;',
+    '  lv_inner = 2;', // 15 its block has ended
+    '  FOR i IN 1 .. 3 DO',
+    '    lv = :i;',
+    '  END FOR;',
+    '  i = 4;', // 19 the loop has ended
+    'END;',
+  ].join('\n');
+  assert.deepEqual(writes(text), ['405 lv_s@3', '405 lv_m@4', '405 lv_k@5', '405 lv_d@6', '405 la@7', '405 lv_q@8', '405 lv_c@9', '405 lv_r@10', '405 "lv_x"@11', '405 lv_inner@15', '405 i@19']);
+  assert.deepEqual(writes(text, { rules: { 'HANA-LINT-405': 'off' } }), []);
+  assert.deepEqual(writes(text, { syntax: false }), []);
+  // headerless HDI procedure
+  assert.deepEqual(writes('PROCEDURE p () AS BEGIN lv = 1; END;', {}, 'hdbprocedure'), ['405 lv@1']);
+});
+
+test('HANA-LINT-405: declared names, implicit table variables, fields and library members are silent', () => {
+  const text = [
+    'CREATE PROCEDURE p_ok (IN iv INT, OUT ev INT, OUT et TABLE (n INT), INOUT cv INT) AS lv_h INT; BEGIN',
+    '  DECLARE lv INT;',
+    '  DECLARE la INT ARRAY;',
+    '  DECLARE lr ROW (n INT);',
+    '  DECLARE CURSOR c_rows FOR SELECT n FROM t;',
+    '  iv = 1;',
+    '  ev = 2;',
+    '  cv = 3;',
+    '  lv_h = 4;',
+    '  la[1] = 5;',
+    '  lr.n = 6;',
+    '  new_row.n = 7;', // a row field: not a symbol of the resolver
+    '  BEGIN',
+    '    lv = 8;', // an outer declaration is visible
+    '  END;',
+    '  FOR i IN 1 .. 3 DO',
+    '    i = :i;',
+    '  END FOR;',
+    '  FOR r AS c_rows DO',
+    '    lv = r.n;',
+    '  END FOR;',
+    '  lt1 = SELECT n FROM t;',
+    '  lt2 = :lt1;',
+    '  lt3 = lt1;',
+    '  lt4 = UNNEST(:la) AS (n);',
+    '  lt5 = CE_COLUMN_TABLE("T");',
+    '  lt6 = APPLY_FILTER(t, :lv);',
+    '  lt7 = SERIES_GENERATE_INTEGER(1, 1, 10);',
+    '  lt8 = my_tf(:iv);',
+    "  lt9 = SQLSCRIPT_STRING:SPLIT_TO_TABLE('a,b', ',');",
+    '  lt10 = s.tf(:iv);',
+    '  lt11 = "my_tf"(:iv);',
+    '  CALL p_other(:iv, lt12);',
+    '  lt12 = SELECT n FROM :lt12;',
+    '  lt1 = SELECT n FROM t WHERE n > 1;',
+    '  SELECT n INTO lv FROM t;',
+    '  (lv, lv_h) = f_pair(1);',
+    '  et = SELECT n FROM :lt1;',
+    'END;',
+    'CREATE FUNCTION f_ok (a INT) RETURNS r INT AS BEGIN r = :a; END;',
+    'CREATE LIBRARY lib LANGUAGE SQLSCRIPT AS BEGIN',
+    '  PUBLIC VARIABLE cnt INT;',
+    '  PUBLIC PROCEDURE m () AS BEGIN cnt = 1; END;',
+    'END;',
+  ].join('\n');
+  assert.deepEqual(writes(text), []);
+  // a member routine of an .hdblibrary: the library variable is no symbol; a DO block with the same body is reported
+  const member = 'PUBLIC PROCEDURE m () AS BEGIN cnt = 1; END;';
+  assert.deepEqual(writes(`LIBRARY "app::LIB" LANGUAGE SQLSCRIPT AS BEGIN\n  PUBLIC VARIABLE cnt INT;\n  ${member}\nEND;`, {}, 'hdblibrary'), []);
+  assert.deepEqual(writes('DO BEGIN cnt = 1; END;'), ['405 cnt@1']);
+});
