@@ -126,3 +126,10 @@ ALTER SYSTEM RECLAIM VERSION SPACE;
 GRANT CREATE ANY ON SCHEMA sales_area TO sales_admin;
 GRANT LINKED DATABASE ON REMOTE SOURCE src_orders TO report_user;
 GRANT SELECT ON sales.orders TO report_user;
+
+-- @case grants on user groups, PSEs, providers and structured privileges
+GRANT OPERATOR ON USERGROUP grp_analysts TO team_lead WITH GRANT OPTION;
+REVOKE OPERATOR ON USERGROUP grp_analysts FROM team_lead;
+GRANT USAGE ON PSE pse_trust TO app_user;
+GRANT USAGE ON JWT PROVIDER idp_jwt TO app_user;
+GRANT STRUCTURED PRIVILEGE sp_region TO app_user;

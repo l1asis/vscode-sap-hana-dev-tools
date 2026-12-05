@@ -280,10 +280,18 @@ CREATE COLUMN TABLE shipments (
 -- @case table group
 CREATE TABLE GROUP grp_sales ADD TABLE orders, order_items;
 ALTER TABLE GROUP grp_sales SET MATCH SCHEMA sales_user;
-
--- @case unnamed statistics object and a dropped table group
-CREATE STATISTICS ON orders (amount);
 DROP TABLE GROUP grp_sales;
+
+-- @case table group statement after an ALTER TABLE statement
+ALTER TABLE orders ADD (region_id INTEGER);
+CREATE TABLE GROUP grp_regions ADD TABLE orders;
+
+-- @case unnamed statistics object
+CREATE STATISTICS ON orders (amount);
+
+-- @case table created only when it does not exist (data lake Relational Engine)
+CREATE TABLE IF NOT EXISTS order_archive (order_id INTEGER NOT NULL PRIMARY KEY, archived_on DATE DEFAULT CURRENT_DATE);
+DROP TABLE IF EXISTS order_archive;
 
 -- @case added columns and a primary key constraint
 ALTER TABLE orders ADD (shipped_on DATE, carrier NVARCHAR(20) NOT NULL);
