@@ -28,3 +28,7 @@ SELECT t.trip_id, d.shift_name FROM fleet_trips t
 
 -- HANA-PERF-013: conversion on the column side.
 SELECT trip_id FROM fleet_trips WHERE TO_NVARCHAR(started_at, 'YYYY') = '2026';
+
+-- HANA-PERF-023: no condition relates the FROM items or the joined sides.
+SELECT t.trip_id, d.depot_name FROM fleet_trips t, depots d WHERE t.km > 500;
+SELECT t.trip_id, s.shift_name FROM fleet_trips t INNER JOIN driver_shifts s ON t.km > 0;

@@ -209,6 +209,93 @@ test('HANA-PERF-013: conversion of a column compared with a value, not of a valu
   assert.equal(only('SELECT * FROM a JOIN b ON TO_DATE(a.d) = b.d;', 'HANA-PERF-013').length, 0);
 });
 
+test('HANA-PERF-023: FROM items that no WHERE condition relates (comma form)', () => {
+  const spans = (sql: string, languageId = 'sql'): string[] =>
+    only(sql, 'HANA-PERF-023', languageId).map((d) => sql.slice(d.start, d.end));
+  const sql = "SELECT p.parcel_no, d.depot_name FROM parcels p, depots d WHERE p.weight_kg > 20;";
+  const [d] = only(sql, 'HANA-PERF-023');
+  assert.equal(d?.severity, 'information');
+  assert.equal(d?.category, 'performance');
+  assert.equal(sql.slice(d.start, d.end), 'depots d');
+  assert.match(d.message, /^'d' is not related to the other FROM items by any WHERE condition/);
+  assert.match(d.message, /write CROSS JOIN if the cross product is intended/);
+
+  assert.deepEqual(spans('SELECT * FROM fleet.trucks, fleet.drivers;'), ['fleet.drivers']);
+  // one finding per unrelated group, at its first source
+  assert.deepEqual(spans('SELECT * FROM a, b, c WHERE a.k = b.k;'), ['c']);
+  assert.deepEqual(spans('SELECT * FROM a, b, c, d WHERE a.k = b.k AND c.k = d.k;'), ['c']);
+  assert.deepEqual(spans('SELECT * FROM :la, :lb, :lc;'), [':lb', ':lc']);
+  // every query level and every operand of a set operation is checked on its own
+  assert.deepEqual(spans('SELECT t.n FROM t WHERE t.k IN (SELECT a.k FROM a, b WHERE a.f = 1);'), ['b']);
+  assert.deepEqual(spans('SELECT a.n FROM a, b WHERE a.k = b.k UNION ALL SELECT c.n FROM c, d WHERE c.f = 1;'), ['d']);
+  // a derived table that groups is not a one-row source
+  assert.deepEqual(spans('SELECT * FROM a, (SELECT k, SUM(x) AS s FROM t GROUP BY k) z;'), ['(SELECT k, SUM(x) AS s FROM t GROUP BY k) z']);
+  // inside a procedure body
+  assert.deepEqual(spans(proc('  ot = SELECT i.id FROM :it i, "app::ROUTES" r WHERE i.id > 0;'), 'hdbprocedure'), ['"app::ROUTES" r']);
+});
+
+test('HANA-PERF-023: join condition that does not relate the joined sides (join form)', () => {
+  const spans = (sql: string): string[] => only(sql, 'HANA-PERF-023').map((d) => sql.slice(d.start, d.end));
+  const [d] = only('SELECT * FROM parcels p INNER JOIN routes r ON 1 = 1;', 'HANA-PERF-023');
+  assert.match(d?.message ?? '', /^Join condition does not relate the joined sides/);
+  assert.deepEqual(spans('SELECT * FROM parcels p INNER JOIN routes r ON 1 = 1;'), ['ON 1 = 1']);
+  assert.deepEqual(spans("SELECT * FROM parcels p JOIN routes r ON p.state = 'NEW';"), ["ON p.state = 'NEW'"]);
+  assert.deepEqual(spans("SELECT * FROM parcels p LEFT OUTER JOIN settings s ON s.name = 'X' WHERE p.n > 1;"), ["ON s.name = 'X'"]);
+  assert.deepEqual(spans('SELECT * FROM a JOIN b ON a.k = b.k JOIN c ON TRUE;'), ['ON TRUE']);
+  // the unrelated group starts at the source joined by the condition
+  assert.deepEqual(spans('SELECT * FROM a JOIN b ON a.f = 5 JOIN c ON c.k = b.k;'), ['ON a.f = 5']);
+});
+
+test('HANA-PERF-023: not reported for related, one-row or doubtful sources', () => {
+  const none = (sql: string, languageId = 'sql'): void =>
+    assert.deepEqual(only(sql, 'HANA-PERF-023', languageId).map((d) => d.message), [], sql);
+  // related: directly, through a third table, through a nested subquery, an OR, BETWEEN or a CASE
+  none('SELECT * FROM a, b WHERE a.k = b.k;');
+  none('SELECT * FROM parcels p, routes r, stops s WHERE p.route_id = r.route_id AND s.route_id = r.route_id;');
+  none('SELECT * FROM a, b WHERE EXISTS (SELECT 1 FROM c WHERE c.x = a.x AND c.y = b.y);');
+  none('SELECT * FROM a, b WHERE (a.x = b.x OR a.y = b.y) AND a.z = 1;');
+  none('SELECT * FROM a, b WHERE a.d BETWEEN b.lo AND b.hi;');
+  none('SELECT * FROM a, b WHERE CASE WHEN a.x = 1 AND b.y = 2 THEN 1 ELSE 0 END = 1;');
+  none('SELECT * FROM s.a, s.b WHERE a.k = s.b.k;');
+  none('DO BEGIN\n  t1 = SELECT 1 AS i FROM DUMMY;\n  t2 = SELECT 1 AS i FROM DUMMY;\n  t3 = SELECT 1 AS j FROM :t1, :t2 WHERE :t1.i = :t2.i;\nEND;');
+  // joins: related sides, conditions in WHERE or in a later ON, USING, NATURAL, a ONE cardinality
+  none('SELECT * FROM a JOIN b ON a.k = b.k JOIN c ON c.j = b.j;');
+  none('SELECT * FROM a JOIN b ON 1 = 1 WHERE a.k = b.k;');
+  none('SELECT * FROM a, b JOIN c ON c.x = a.x AND c.y = b.y;');
+  none('SELECT * FROM a JOIN b USING (k);');
+  none('SELECT * FROM a NATURAL JOIN b;');
+  none("SELECT * FROM a LEFT OUTER MANY TO ONE JOIN b ON b.k = 'X';");
+  // written on purpose
+  none('SELECT * FROM parcels p CROSS JOIN calendar_weeks w;');
+  none('SELECT * FROM a CROSS JOIN b, c CROSS JOIN d WHERE a.k = c.k;');
+  // one-row and function sources
+  none('SELECT * FROM a, DUMMY;');
+  none('SELECT * FROM a JOIN SYS.DUMMY ON 1 = 1;');
+  none('SELECT * FROM parcels p, (SELECT SUM(weight_kg) AS total FROM parcels) t;');
+  none('SELECT * FROM a, (SELECT x FROM t ORDER BY x LIMIT 1) z;');
+  none('SELECT * FROM a, (SELECT TOP 1 x FROM t ORDER BY x) z;');
+  none("SELECT * FROM a, (SELECT 'X' AS flag FROM DUMMY) z;");
+  none('SELECT * FROM a, my_function(1) f;');
+  none('SELECT * FROM a, UNNEST(:arr) AS u (v);');
+  // correlated and lateral derived tables
+  none('SELECT * FROM a, (SELECT * FROM b WHERE b.k = a.k) z;');
+  none('SELECT * FROM a, LATERAL (SELECT * FROM b WHERE b.k = a.k) z;');
+  // unqualified columns may belong to any source
+  none('SELECT * FROM ta, tb WHERE a1 - b1 = 1;');
+  none('SELECT * FROM a, b WHERE a.k = k2;');
+  none('SELECT * FROM a JOIN b ON k = 1;');
+  // forms the rule does not read
+  none('SELECT * FROM a JOIN b JOIN c ON c.k = b.k ON 1 = 1;');
+  none('SELECT * FROM (a JOIN b ON 1 = 1);');
+  none("SELECT * FROM a FOR SYSTEM_TIME AS OF '2026-01-01' x, b;");
+  // a single source, and the rule's setting
+  none('SELECT * FROM a WHERE a.k = 1;');
+  assert.equal(
+    analyzeDocument({ text: 'SELECT * FROM a, b;', languageId: 'sql', options: { performance: false } }).some((d) => d.ruleId === 'HANA-PERF-023'),
+    false
+  );
+});
+
 test('HANA-PERF-014: CREATE TABLE without COLUMN / ROW, with an insert-COLUMN QuickFix', () => {
   const sql = 'CREATE TABLE t (a INT);';
   const [d] = only(sql, 'HANA-PERF-014');
