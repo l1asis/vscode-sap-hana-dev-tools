@@ -105,8 +105,8 @@
     "entity-definitions": {
       "patterns": [
         {
-          "comment": "CREATE [OR REPLACE] <object> <name>",
-          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(CREATE(?:\\s+OR\\s+REPLACE)?)\\s+((?:(?:COLUMN|ROW|GLOBAL\\s+TEMPORARY|LOCAL\\s+TEMPORARY|TEMPORARY|VIRTUAL|PUBLIC|UNIQUE|HISTORY|COLLECTION)\\s+)*(?:TABLE|VIEW|PROCEDURE|FUNCTION|SCHEMA|SEQUENCE|SYNONYM|TRIGGER|TYPE|INDEX|ROLE|USER|PROJECTION\\s+VIEW|FULLTEXT\\s+INDEX))\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?(\"(?:[^\"]|\"\")+\"(?:\\.\"(?:[^\"]|\"\")+\")?|[A-Za-z_#$][\\w#$]*(?:\\.[A-Za-z_#$][\\w#$]*)?)",
+          "comment": "CREATE [OR REPLACE] <object> [IF NOT EXISTS] <name>; IF NOT EXISTS: data lake Relational Engine",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(CREATE(?:\\s+OR\\s+REPLACE)?)\\s+((?:(?:COLUMN|ROW|GLOBAL\\s+TEMPORARY|LOCAL\\s+TEMPORARY|TEMPORARY|VIRTUAL|PUBLIC|UNIQUE|HISTORY|COLLECTION)\\s+)*(?:TABLE|VIEW|PROCEDURE|FUNCTION|SCHEMA|SEQUENCE|SYNONYM|TRIGGER|TYPE|INDEX|ROLE|USER|PROJECTION\\s+VIEW|FULLTEXT\\s+INDEX))\\s+(?:(IF\\s+NOT\\s+EXISTS)\\s+)?(\"(?:[^\"]|\"\")+\"(?:\\.\"(?:[^\"]|\"\")+\")?|[A-Za-z_#$][\\w#$]*(?:\\.[A-Za-z_#$][\\w#$]*)?)",
           "captures": {
             "1": {
               "name": "keyword.control.ddl.hanasql"
@@ -115,6 +115,9 @@
               "name": "keyword.control.ddl.hanasql"
             },
             "3": {
+              "name": "keyword.other.clause.hanasql"
+            },
+            "4": {
               "name": "entity.name.type.hanasql"
             }
           }
@@ -1243,10 +1246,21 @@
           "match": "(?i)(?:\\b|(?<=\\\\[nrt]))INIFILE\\s+ADMIN\\b"
         },
         {
-          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(ON)\\s+(ROLEGROUP)\\b",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(ON)\\s+(ROLEGROUP|USERGROUP|PSE|(?:JWT|SAML|X509)\\s+PROVIDER)\\b(?=\\s+(?:\"|[A-Za-z_]))",
           "captures": {
             "1": {
               "name": "keyword.other.dml.hanasql"
+            },
+            "2": {
+              "name": "keyword.other.clause.hanasql"
+            }
+          }
+        },
+        {
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(GRANT|REVOKE)\\s+(STRUCTURED\\s+PRIVILEGE)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.other.ddl.hanasql"
             },
             "2": {
               "name": "keyword.other.clause.hanasql"
