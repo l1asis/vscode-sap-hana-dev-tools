@@ -22,12 +22,18 @@
  * `drop-order-by-list`, `drop-group-by-list`, `drop-set-query`, `drop-exists-subquery`, `drop-not-operand`,
  * `drop-over-window`): remove the `ON` of a join with or without its condition, the `AS` of a common table expression
  * or `CAST`, or the operand, list or query after a word that needs one (`HANA-SYN-025` items 4 and 7). Each mutant gets
- * exactly one syntax error.
+ * exactly one syntax error. `drop-case-then`, `drop-case-when` and `drop-comma-before-case` remove the `THEN` or
+ * `WHEN` of a `CASE` expression branch, or the `,` before a `CASE` select item: one syntax error that names the
+ * missing word.
  *
  * DML operators (`drop-update-set`, `drop-update-assignment`, `drop-insert-values`, `drop-values-parens`,
- * `drop-dml-target`, `drop-merge-using`): remove the `SET` or the first assignment of an `UPDATE`, the `VALUES` or the
- * parentheses of a value list, the table of a DML statement, or the `USING` of a `MERGE INTO` (`HANA-SYN-025` item 8).
- * Each mutant gets exactly one syntax error.
+ * `drop-dml-target`, `drop-merge-using`, `drop-merge-then`): remove the `SET` or the first assignment of an `UPDATE`,
+ * the `VALUES` or the parentheses of a value list, the table of a DML statement, or the `USING` or a branch `THEN` of a
+ * `MERGE INTO` (`HANA-SYN-025` item 8). Each mutant gets exactly one syntax error.
+ *
+ * Operator `drop-then-do`: removes the `THEN` / `DO` of an `IF`, `ELSEIF`, `WHILE` or `FOR` header (`HANA-SYN-025`
+ * item 9). The mutant gets exactly one syntax error, after the condition: the compound statement's `END <kind>` is
+ * still matched.
  *
  * DDL operators (`drop-ddl-name`, `drop-primary-key`, `drop-not-null`, `drop-column-default`, `drop-references`,
  * `drop-add-parens`, `drop-view-as`, `drop-index-on`, `drop-grant-to`): remove the name of a created or dropped object,
@@ -216,7 +222,10 @@ type QueryOperator =
   | 'drop-set-query'
   | 'drop-exists-subquery'
   | 'drop-not-operand'
-  | 'drop-over-window';
+  | 'drop-over-window'
+  | 'drop-case-then'
+  | 'drop-case-when'
+  | 'drop-comma-before-case';
 
 interface QuerySite {
   readonly operator: QueryOperator;
@@ -235,7 +244,9 @@ const SET_TERM_STOPS = new Set<string>([...SET_OPERATORS, 'ORDER', 'LIMIT', 'FOR
  * expression and of `CAST(<expr> AS <built-in type>)`, the value after `LIMIT` / `OFFSET`, the list of a query's or
  * window's `ORDER BY` and of a query's `GROUP BY`, the query after a set operator, the subquery after `EXISTS`, the
  * operand after `NOT` (`NOT EXISTS (...)`, `NOT (...)`), and the window of `OVER (...)` after a window function. `EXISTS`
- * and `NOT` count after a word of catalog role `predicate-slot-prev` only.
+ * and `NOT` count after a word of catalog role `predicate-slot-prev` only. In a `CASE` expression (not a SQLScript `CASE`
+ * statement, which starts a statement): the `THEN` and the `WHEN` of each branch. In a select list: a `,` before `CASE`
+ * when white space follows the `,`.
  */
 function querySites(text: string): QuerySite[] {
   const code = tokenize(maskForeignBodies(text)).filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
@@ -275,6 +286,22 @@ function querySites(text: string): QuerySite[] {
     if (a > b || a < 1 || b >= code.length) return;
     sites.push({ operator, from: code[a - 1].end, to: code[b].end });
   };
+  /** Open `CASE` levels: `true` for an expression, `false` for a SQLScript `CASE` statement. */
+  const cases: boolean[] = [];
+  /** The `,` at `k` separates select items: the nearest clause word before it at its depth is `SELECT`. */
+  const inSelectList = (k: number): boolean => {
+    let depth = 0;
+    for (let j = k - 1; j >= 0; j--) {
+      const x = tx(j);
+      if (x === ')') depth++;
+      else if (x === '(') {
+        if (depth-- === 0) return false;
+      } else if (depth === 0 && x === ';') return false;
+      else if (depth === 0 && up(j) === 'SELECT') return true;
+      else if (depth === 0 && QUERY_STOPS.has(up(j))) return false;
+    }
+    return false;
+  };
   /** The innermost `(` is a query level: none, a subquery, or a window (`OVER (`). */
   const queryLevel = (): boolean => openers.length === 0 || openers[openers.length - 1] === '(query' || openers[openers.length - 1] === 'OVER';
   code.forEach((t, k) => {
@@ -288,6 +315,28 @@ function querySites(text: string): QuerySite[] {
       return;
     }
     const inside = openers[openers.length - 1] ?? '';
+    if (w === 'CASE' && up(k - 1) !== 'END') {
+      cases.push(k > 0 && tx(k - 1) !== ';' && !COMPOUND_BOUNDARY_PREV_WORDS.has(up(k - 1)));
+      if (cases[cases.length - 1] && up(k + 1) === 'WHEN') site('drop-case-when', k + 1, k + 1);
+      return;
+    }
+    if (w === 'END' && cases.length > 0 && (up(k + 1) === 'CASE' || (cases[cases.length - 1] && !UNCOUNTED_END_SUFFIXES.has(up(k + 1))))) {
+      cases.pop();
+      return;
+    }
+    if (cases[cases.length - 1] && w === 'THEN') {
+      site('drop-case-then', k, k);
+      return;
+    }
+    if (cases[cases.length - 1] && w === 'WHEN' && up(k - 1) !== 'CASE') {
+      site('drop-case-when', k, k);
+      return;
+    }
+    // White space must keep the item before apart from `CASE` (`a,case` would become one word)
+    if (t.text === ',' && up(k + 1) === 'CASE' && code[k + 1].start > t.end && inSelectList(k)) {
+      site('drop-comma-before-case', k, k);
+      return;
+    }
     if (w === 'ON' && openers.every((o) => o === '(query')) {
       // `JOIN <name> [[AS] <alias>] ON`
       let j = k - 1;
@@ -341,7 +390,14 @@ function querySites(text: string): QuerySite[] {
   return sites;
 }
 
-type DmlOperator = 'drop-update-set' | 'drop-update-assignment' | 'drop-insert-values' | 'drop-values-parens' | 'drop-dml-target' | 'drop-merge-using';
+type DmlOperator =
+  | 'drop-update-set'
+  | 'drop-update-assignment'
+  | 'drop-insert-values'
+  | 'drop-values-parens'
+  | 'drop-dml-target'
+  | 'drop-merge-using'
+  | 'drop-merge-then';
 
 interface DmlSite {
   readonly operator: DmlOperator;
@@ -354,7 +410,8 @@ interface DmlSite {
  * word of catalog role `compound-boundary-prev`) outside a `MERGE` statement: the `SET` of `UPDATE <target> [[AS]
  * <alias>] SET` and its first assignment; the `VALUES` of `INSERT INTO | UPSERT | REPLACE <target> [(<columns>)] VALUES (`
  * and the parentheses of its list (when white space separates `VALUES` from `(`); the target of `INSERT INTO`, `UPSERT [INTO]`, `REPLACE [INTO]`, `DELETE [HISTORY]
- * [FROM]` and `MERGE INTO` when no alias follows it; and the `USING` of `MERGE INTO`.
+ * [FROM]` and `MERGE INTO` when no alias follows it; the `USING` of `MERGE INTO`, and the `THEN` of each of its branches
+ * `WHEN [NOT] MATCHED [AND <condition>] THEN`.
  */
 function dmlSites(text: string): DmlSite[] {
   const code = tokenize(maskForeignBodies(text)).filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
@@ -405,6 +462,18 @@ function dmlSites(text: string): DmlSite[] {
         }
         if (code[j].type !== 'word' && code[j].type !== 'qident') break;
       }
+      // `WHEN [NOT] MATCHED [AND <condition>] THEN <operation>`: the THEN after each branch header
+      let branch = false;
+      for (let j = end + 1, depth = 0; j < code.length && tx(j) !== ';'; j++) {
+        if (tx(j) === '(') depth++;
+        else if (tx(j) === ')') depth--;
+        else if (depth > 0) continue;
+        else if (up(j) === 'MATCHED' && (up(j - 1) === 'WHEN' || (up(j - 1) === 'NOT' && up(j - 2) === 'WHEN'))) branch = true;
+        else if (branch && up(j) === 'THEN') {
+          site('drop-merge-then', span(j, j));
+          branch = false;
+        }
+      }
     } else if (w === 'UPDATE') {
       const end = targetEnd(k + 1);
       if (end < 0) return;
@@ -451,6 +520,7 @@ function dmlSites(text: string): DmlSite[] {
 
 type SqlScriptOperator =
   | 'drop-statement-condition'
+  | 'drop-then-do'
   | 'drop-for-in'
   | 'drop-for-range-dots'
   | 'drop-for-as'
@@ -471,7 +541,7 @@ interface SqlScriptSite {
 /**
  * The sites of the SQLScript operators (§3.2), in a statement that starts with its word (after `;`, at the start, or
  * after a word of catalog role `compound-boundary-prev`) inside `BEGIN ... END`: the condition of `IF`, `ELSEIF`,
- * `WHILE`; the `IN`, the range `..` and the `AS` of a `FOR` loop; the `FOR` of a cursor declaration before its query;
+ * `WHILE`; the `THEN` / `DO` after the condition and after a `FOR` loop header; the `IN`, the range `..` and the `AS` of a `FOR` loop; the `FOR` of a cursor declaration before its query;
  * the `INTO` of `FETCH <c> INTO`; the error code of a condition declaration. And the type of each parameter of a
  * top-level `[CREATE [OR REPLACE]] PROCEDURE | FUNCTION <name> (`.
  */
@@ -539,9 +609,11 @@ function sqlscriptSites(text: string): SqlScriptSite[] {
     if (w === 'IF' || w === 'ELSEIF' || w === 'WHILE') {
       const kw = scanTo(k, w === 'WHILE' ? 'DO' : 'THEN');
       if (kw > k + 1) site('drop-statement-condition', k + 1, kw - 1);
+      if (kw > k + 1) site('drop-then-do', kw, kw);
     } else if (w === 'FOR' && isName(k + 1) && (up(k + 2) === 'IN' || up(k + 2) === 'AS')) {
       const doIdx = scanTo(k, 'DO');
       if (doIdx < 0) return;
+      site('drop-then-do', doIdx, doIdx);
       if (up(k + 2) === 'AS') {
         site('drop-for-as', k + 2, k + 2);
         return;
@@ -778,12 +850,24 @@ test('mutation sweep: sources and sites are seeded', () => {
     'drop-exists-subquery',
     'drop-not-operand',
     'drop-over-window',
+    'drop-case-then',
+    'drop-case-when',
+    'drop-comma-before-case',
   ];
   for (const operator of queryOperators) assert.ok(countOf(operator) >= 2, `expected >= 2 ${operator} mutants, found ${countOf(operator)}`);
-  const dmlOperators: DmlOperator[] = ['drop-update-set', 'drop-update-assignment', 'drop-insert-values', 'drop-values-parens', 'drop-dml-target', 'drop-merge-using'];
+  const dmlOperators: DmlOperator[] = [
+    'drop-update-set',
+    'drop-update-assignment',
+    'drop-insert-values',
+    'drop-values-parens',
+    'drop-dml-target',
+    'drop-merge-using',
+    'drop-merge-then',
+  ];
   for (const operator of dmlOperators) assert.ok(countOf(operator) >= 2, `expected >= 2 ${operator} mutants, found ${countOf(operator)}`);
   const sqlscriptOperators: SqlScriptOperator[] = [
     'drop-statement-condition',
+    'drop-then-do',
     'drop-for-in',
     'drop-for-range-dots',
     'drop-for-as',
@@ -879,6 +963,27 @@ test('mutation sweep: SIGNAL site scan', () => {
   assert.deepEqual(dropped('DECLARE c CONDITION FOR SQL_ERROR_CODE 10001;\nDECLARE EXIT HANDLER FOR SQL_ERROR_CODE 301 RESIGNAL;'), []);
 });
 
+test('mutation sweep: CASE and select list comma site scan', () => {
+  /** Each CASE / comma mutant as `<operator>: <text>`. */
+  const dropped = (s: string): string[] =>
+    querySites(s)
+      .filter(({ operator }) => ['drop-case-then', 'drop-case-when', 'drop-comma-before-case'].includes(operator))
+      .map(({ operator, from, to }) => `${operator}: ${s.slice(0, from) + s.slice(to)}`);
+  assert.deepEqual(dropped("SELECT a, CASE WHEN b > 1 THEN 'x' WHEN b > 0 THEN 'y' END AS c FROM t;"), [
+    "drop-comma-before-case: SELECT a CASE WHEN b > 1 THEN 'x' WHEN b > 0 THEN 'y' END AS c FROM t;",
+    "drop-case-when: SELECT a, CASE b > 1 THEN 'x' WHEN b > 0 THEN 'y' END AS c FROM t;",
+    "drop-case-then: SELECT a, CASE WHEN b > 1 'x' WHEN b > 0 THEN 'y' END AS c FROM t;",
+    "drop-case-when: SELECT a, CASE WHEN b > 1 THEN 'x' b > 0 THEN 'y' END AS c FROM t;",
+    "drop-case-then: SELECT a, CASE WHEN b > 1 THEN 'x' WHEN b > 0 'y' END AS c FROM t;",
+  ]);
+  // A SQLScript CASE statement holds no CASE expression site
+  assert.deepEqual(dropped('DO BEGIN CASE WHEN :a > 1 THEN a = 1; END CASE; END;'), []);
+  // A comma outside a select list, or glued to the CASE, holds no comma site
+  const commas = (src: string): string[] => dropped(src).filter((r) => r.startsWith('drop-comma-before-case'));
+  assert.deepEqual(commas('SELECT a FROM t ORDER BY a, CASE WHEN b = 1 THEN 1 END;'), []);
+  assert.deepEqual(commas('SELECT a,CASE WHEN b = 1 THEN 1 END FROM t;'), []);
+});
+
 test('mutation sweep: DML site scan', () => {
   /** Each DML mutant as `<operator>: <text>`. */
   const dropped = (s: string): string[] =>
@@ -897,7 +1002,15 @@ test('mutation sweep: DML site scan', () => {
     'drop-values-parens: INSERT INTO s.t (a) VALUES f(1);',
   ]);
   // A target followed by an alias holds no target site: the alias would become the table
-  assert.deepEqual(dropped('MERGE INTO t x USING s ON x.a = s.a WHEN MATCHED THEN UPDATE SET a = 1;'), ['drop-merge-using: MERGE INTO t x s ON x.a = s.a WHEN MATCHED THEN UPDATE SET a = 1;']);
+  assert.deepEqual(dropped('MERGE INTO t x USING s ON x.a = s.a WHEN MATCHED THEN UPDATE SET a = 1;'), [
+    'drop-merge-using: MERGE INTO t x s ON x.a = s.a WHEN MATCHED THEN UPDATE SET a = 1;',
+    'drop-merge-then: MERGE INTO t x USING s ON x.a = s.a WHEN MATCHED UPDATE SET a = 1;',
+  ]);
+  // Each branch's THEN, after a condition too; not the THEN of a CASE expression inside it
+  assert.deepEqual(
+    dropped("MERGE INTO t USING s ON t.a = s.a WHEN MATCHED AND s.b > 0 THEN UPDATE SET b = CASE WHEN s.b > 1 THEN 1 END WHEN NOT MATCHED THEN DELETE;").map((r) => r.split(':')[0]),
+    ['drop-dml-target', 'drop-merge-using', 'drop-merge-then', 'drop-merge-then']
+  );
   assert.deepEqual(dropped('DELETE HISTORY FROM t WHERE a = 1;\nDELETE t x WHERE a = 1;'), ['drop-dml-target: DELETE HISTORY FROM WHERE a = 1;\nDELETE t x WHERE a = 1;']);
   // Not a statement start (a trigger event, a cursor's FOR UPDATE), the operations of a MERGE, a positioned delete
   // without FROM, glued `VALUES(`, and an UPDATE whose target the parser does not model (TOP)
@@ -913,12 +1026,17 @@ test('mutation sweep: SQLScript site scan', () => {
   const dropped = (s: string): string[] => sqlscriptSites(s).map(({ operator, from, to, text }) => `${operator}: ${s.slice(0, from) + text + s.slice(to)}`);
   assert.deepEqual(dropped('DO BEGIN IF :a > 1 THEN a = 1; ELSEIF :a < 0 THEN a = 2; END IF; WHILE :a < 3 DO a = :a + 1; END WHILE; END;'), [
     'drop-statement-condition: DO BEGIN IF THEN a = 1; ELSEIF :a < 0 THEN a = 2; END IF; WHILE :a < 3 DO a = :a + 1; END WHILE; END;',
+    'drop-then-do: DO BEGIN IF :a > 1 a = 1; ELSEIF :a < 0 THEN a = 2; END IF; WHILE :a < 3 DO a = :a + 1; END WHILE; END;',
     'drop-statement-condition: DO BEGIN IF :a > 1 THEN a = 1; ELSEIF THEN a = 2; END IF; WHILE :a < 3 DO a = :a + 1; END WHILE; END;',
+    'drop-then-do: DO BEGIN IF :a > 1 THEN a = 1; ELSEIF :a < 0 a = 2; END IF; WHILE :a < 3 DO a = :a + 1; END WHILE; END;',
     'drop-statement-condition: DO BEGIN IF :a > 1 THEN a = 1; ELSEIF :a < 0 THEN a = 2; END IF; WHILE DO a = :a + 1; END WHILE; END;',
+    'drop-then-do: DO BEGIN IF :a > 1 THEN a = 1; ELSEIF :a < 0 THEN a = 2; END IF; WHILE :a < 3 a = :a + 1; END WHILE; END;',
   ]);
   assert.deepEqual(dropped('DO BEGIN FOR i IN 1..3 DO a = :i; END FOR; FOR r AS c(1) DO a = 1; END FOR; END;'), [
+    'drop-then-do: DO BEGIN FOR i IN 1..3 a = :i; END FOR; FOR r AS c(1) DO a = 1; END FOR; END;',
     'drop-for-in: DO BEGIN FOR i 1..3 DO a = :i; END FOR; FOR r AS c(1) DO a = 1; END FOR; END;',
     'drop-for-range-dots: DO BEGIN FOR i IN 1 3 DO a = :i; END FOR; FOR r AS c(1) DO a = 1; END FOR; END;',
+    'drop-then-do: DO BEGIN FOR i IN 1..3 DO a = :i; END FOR; FOR r AS c(1) a = 1; END FOR; END;',
     'drop-for-as: DO BEGIN FOR i IN 1..3 DO a = :i; END FOR; FOR r c(1) DO a = 1; END FOR; END;',
   ]);
   assert.deepEqual(dropped('DO BEGIN DECLARE CURSOR c (p INT) FOR SELECT 1 FROM DUMMY; DECLARE e CONDITION FOR SQL_ERROR_CODE 10001; FETCH c INTO a; END;'), [

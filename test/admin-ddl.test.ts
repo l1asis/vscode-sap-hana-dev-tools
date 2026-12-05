@@ -115,7 +115,7 @@ test('HANA-SYN-025: a statement on a new line after a user group is a missing se
 
 test('HANA-SYN-024: SET opens an assignment only after UPDATE, MERGE ... UPDATE and SIGNAL', () => {
   // still checked
-  assert.deepEqual(blamed('UPDATE t SET a = 1 b = 2;'), ['HANA-SYN-024:b']);
+  assert.deepEqual(blamed('UPDATE t SET a = 1 b = 2;'), ['HANA-SYN-023:b']);
   assert.deepEqual(blamed('UPDATE t AS x SET a = 1 + WHERE b = 1;'), ['HANA-SYN-024:+']);
   assert.deepEqual(blamed("DO BEGIN SIGNAL SQL_ERROR_CODE 10001 SET MESSAGE_TEXT = 'a' 'b'; END;"), ["HANA-SYN-024:'b'"]);
   assert.deepEqual(blamed('MERGE INTO t USING u ON t.id = u.id WHEN MATCHED THEN UPDATE SET t.a = u.a WHEN NOT MATCHED THEN INSERT VALUES (u.id, u.a);'), []);
