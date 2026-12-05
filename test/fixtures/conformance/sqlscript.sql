@@ -641,3 +641,14 @@ BEGIN
     et_rows = SELECT * FROM :it_rows;
   END;
 END;
+
+-- @case regular expression functions in assignments and conditions
+DO (IN iv_code NVARCHAR(40) => 'ab-12-cd-34')
+BEGIN
+  DECLARE lv_pos INT = LOCATE_REGEXPR(AFTER '-' IN :iv_code OCCURRENCE 2);
+  DECLARE lv_part NVARCHAR(40);
+  IF OCCURRENCES_REGEXPR('[0-9]+' IN :iv_code FROM :lv_pos) > 1 THEN
+    lv_part = SUBSTRING_REGEXPR('([a-z]+)-([0-9]+)' FLAG 'i' IN :iv_code OCCURRENCE 2 GROUP 2);
+  END IF;
+  SELECT REPLACE_REGEXPR('[0-9]' IN :iv_code WITH '#' FROM :lv_pos OCCURRENCE ALL) AS masked, :lv_part AS part FROM DUMMY;
+END;

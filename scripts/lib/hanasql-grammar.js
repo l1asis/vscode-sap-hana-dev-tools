@@ -134,6 +134,8 @@ const CLAUSE_PHRASES = [
   String.raw`\bWHEN\s+(?:NOT\s+)?MATCHED\b`,
   // triggers: AFTER UPDATE OF c ON t, INSTEAD OF DELETE, FOR EACH ROW, REFERENCING NEW ROW AS n
   String.raw`\b(?:BEFORE|AFTER)\s+(?:INSERT|UPDATE|DELETE)\b`,
+  // LOCATE_REGEXPR(AFTER 'x' IN s): before the pattern, a string or a variable; a column named `after` stays an identifier
+  String.raw`\bAFTER\b(?=\s*(?:'|:[A-Za-z_]))`,
   String.raw`\bINSTEAD\s+OF\b`,
   String.raw`\bFOR\s+EACH\s+(?:ROW|STATEMENT)\b`,
   String.raw`\bREFERENCING\s+(?:NEW|OLD)\s+(?:ROW|TABLE)\b`,

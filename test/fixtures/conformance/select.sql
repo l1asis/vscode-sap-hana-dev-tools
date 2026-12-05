@@ -95,6 +95,17 @@ SELECT SCORE('north harbor' IN addr EXACT SEARCH MODE 'text') AS s, depot_id FRO
 -- @case group score over a column list with scoring types
 SELECT GROUP_SCORE('harbor' IN (addr FUZZY MINIMAL SCORE 0.7, city EXACT)) AS s FROM depots;
 
+-- @case regular expression functions with every optional clause
+SELECT LOCATE_REGEXPR(START '[0-9]{3}' FLAG 'i' IN addr FROM 2 OCCURRENCE 1 GROUP 0) AS first_at,
+       LOCATE_REGEXPR(AFTER 'harbor' IN addr) AS after_at,
+       OCCURRENCES_REGEXPR('[aeiou]' FLAG 'i' IN city FROM 3) AS vowels,
+       REPLACE_REGEXPR('(north) (harbor)' FLAG 'x' IN addr WITH '\2 \1' FROM 1 OCCURRENCE ALL) AS swapped,
+       REPLACE_REGEXPR('-' IN zip WITH '' OCCURRENCE 2) AS zip_once,
+       SUBSTRING_REGEXPR('([a-z]+)-([0-9]+)' FLAG 'i' IN code FROM 1 OCCURRENCE 2 GROUP 1) AS prefix,
+       SUBSTR_REGEXPR('[0-9]+' IN code) AS digits
+FROM depots
+WHERE OCCURRENCES_REGEXPR('dock' IN LOWER(addr) || ' ' || city) > 0;
+
 -- @case contains with fuzzy options and column weights
 SELECT depot_id FROM depots WHERE CONTAINS((addr, city), 'harbor', FUZZY(0.8, 'textSearch=compare'), WEIGHT(0.6, 0.4));
 

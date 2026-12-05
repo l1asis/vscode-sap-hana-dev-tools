@@ -71,6 +71,8 @@ import {
   OPERAND_END_WORDS,
   PREDICATE_SLOT_PREV,
   QUERY_CLAUSES,
+  REGEXPR_CLAUSE_CALLS,
+  REGEXPR_CLAUSE_WORDS,
   RESERVED_OPERANDS,
   SELECT_STOP_CLAUSES,
   SET_OPERATORS,
@@ -800,6 +802,52 @@ export function createClauseHooks(
   };
 
   /**
+   * The clause list of a regular expression string function (catalog role `regexpr-clause-call`), `i` after its `(`:
+   * `[START | AFTER] <pattern> { FLAG | IN | WITH | FROM | OCCURRENCE | GROUP <expr> } )`, with `OCCURRENCE ALL`.
+   * Clauses are read in any order, each up to the next clause word. A typo of a clause word is `HANA-SYN-021`, a `,`
+   * before `)` a trailing comma (`HANA-SYN-024`), any other operand or `,` after a complete clause `HANA-SYN-042`, and a
+   * call that reaches `)` without `IN` or a clause word without its value `HANA-SYN-025`.
+   * Any other keyword ends validation silently.
+   */
+  const regexprClauses = (open: number): void => {
+    const name = up(open - 1);
+    const where = `in ${name} call`;
+    // `LOCATE_REGEXPR(AFTER 'a' IN s)`; `AFTER` is non-reserved, so `(after IN s)` names a column
+    if ((isWord(i, 'START') || isWord(i, 'AFTER')) && tx(i + 1) !== ')' && !(REGEXPR_CLAUSE_WORDS.has(up(i + 1)) && RESERVED.has(up(i + 1)))) i++;
+    expr(4);
+    let subject = false;
+    for (;;) {
+      const t = tok(i);
+      if (!t) throw BAIL;
+      if (t.text === ')') {
+        if (!subject) throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: open - 1, endTokIdx: i, message: `Incomplete ${name} call: missing 'IN <subject>' after the pattern.` });
+        i++;
+        return;
+      }
+      const w = up(i);
+      if (t.type === 'word' && REGEXPR_CLAUSE_WORDS.has(w)) {
+        i++;
+        if (w === 'IN') subject = true;
+        // `FROM)`, `FROM OCCURRENCE 2` is not checked: the non-reserved `FLAG` / `OCCURRENCE` may name a column
+        if (tx(i) === ')' || (REGEXPR_CLAUSE_WORDS.has(up(i)) && RESERVED.has(up(i)))) {
+          throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: i - 1, message: `Incomplete ${name} call: missing value after '${t.text}'.` });
+        }
+        if (w !== 'OCCURRENCE' || !eat('ALL')) expr(4);
+        continue;
+      }
+      if (t.type === 'word' && !KEYWORDS.has(w) && !RESERVED.has(w)) {
+        const fix = suggestSlotKeyword(t.text, [...REGEXPR_CLAUSE_WORDS]);
+        if (fix) throw new Stop({ ruleId: 'HANA-SYN-021', tokIdx: i, message: `Unknown keyword '${t.text}' ${where}. Did you mean '${fix}'?`, replaceWith: fix });
+      }
+      if (t.text === ',' && tx(i + 1) === ')') trailingComma(i);
+      if (t.text === ',' || valueStartAt(i, true)) {
+        throw new Stop({ ruleId: 'HANA-SYN-042', tokIdx: i, message: `Unexpected '${t.text}' ${where}; expected a clause ('FLAG', 'IN', 'WITH', 'FROM', 'OCCURRENCE', 'GROUP') or ')'.` });
+      }
+      throw BAIL;
+    }
+  };
+
+  /**
    * Parses a comma-separated function argument list. Two adjacent arguments are `HANA-SYN-023` and a `,` before `)` is a
    * trailing comma (`HANA-SYN-024`), except in special-syntax calls (`CAST(x AS INT)`, `TRIM(BOTH ' ' FROM s)`, catalog
    * role `special-call`). Anything not modelled skips the group silently.
@@ -818,6 +866,10 @@ export function createClauseHooks(
     callName = name;
     try {
       i++;
+      if (REGEXPR_CLAUSE_CALLS.has(name)) {
+        regexprClauses(open);
+        return;
+      }
       if (eat(')')) return;
       for (;;) {
         if (tx(i) === '*' && (tx(i + 1) === ')' || tx(i + 1) === ',')) i++;

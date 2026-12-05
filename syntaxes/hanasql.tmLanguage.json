@@ -489,6 +489,10 @@
         },
         {
           "name": "keyword.other.clause.hanasql",
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))AFTER\\b(?=\\s*(?:'|:[A-Za-z_]))"
+        },
+        {
+          "name": "keyword.other.clause.hanasql",
           "match": "(?i)(?:\\b|(?<=\\\\[nrt]))INSTEAD\\s+OF\\b"
         },
         {
