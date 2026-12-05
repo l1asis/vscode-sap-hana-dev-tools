@@ -364,6 +364,12 @@ export const FOLLOW_HIDDEN: ReadonlySet<string> = new Set<string>([
   'ELSE', 'ELSEIF', 'END', 'EXACT', 'MANY', 'NATURAL', 'ONE', 'WHEN',
 ]);
 
+/** Word that starts an object, schema or source privilege of GRANT / REVOKE and no system privilege, so it is followed by ON <object>. It continues another privilege only after REMOTE (REMOTE EXECUTE) or SPARQL (SPARQL UPDATE). Context: Privilege list of GRANT / REVOKE (HANA-SYN-023, HANA-SYN-025 item 10). Catalog role `object-privilege`. */
+export const OBJECT_PRIVILEGE_WORDS: ReadonlySet<string> = new Set<string>([
+  'DEBUG', 'DELETE', 'EXECUTE', 'INDEX', 'INSERT', 'REFERENCES', 'SELECT', 'TRIGGER', 'UNMASKED', 'UPDATE',
+  'USAGE',
+]);
+
 /** Operation of a MERGE INTO branch, after WHEN [NOT] MATCHED [AND <condition>] THEN. Context: MERGE branch keyword check (HANA-SYN-025 item 8). Catalog role `merge-operation`. */
 export const MERGE_OPERATIONS: ReadonlySet<string> = new Set<string>([
   'DELETE', 'INSERT', 'UPDATE',
@@ -422,7 +428,8 @@ export const SELECT_PREFIX_OP_WORDS: ReadonlySet<string> = new Set<string>([
 
 /** Clause keyword that cannot directly follow `FROM` (missing table reference). Context: Token after `FROM` (HANA-SYN-025). Combined with `;` and `)`. Catalog role `incomplete-from-follow`. */
 export const INCOMPLETE_FROM_FOLLOW: ReadonlySet<string> = new Set<string>([
-  'END', 'EXCEPT', 'GROUP', 'HAVING', 'INTERSECT', 'LIMIT', 'MINUS', 'OFFSET', 'ORDER', 'UNION', 'WHERE',
+  'END', 'EXCEPT', 'FOR', 'GROUP', 'HAVING', 'INTERSECT', 'LIMIT', 'MINUS', 'OFFSET', 'ORDER', 'UNION',
+  'WHERE', 'WITH',
 ]);
 
 /** Keyword that cannot directly follow `WHERE` (missing condition). Context: Token after `WHERE` (HANA-SYN-025). Combined with `;` and `)`. Catalog role `incomplete-where-follow`. */

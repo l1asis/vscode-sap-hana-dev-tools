@@ -67,6 +67,7 @@ import {
   JSON_CLAUSE_CALL_NAMES,
   MERGE_OPERATIONS,
   NON_ALIAS,
+  OBJECT_PRIVILEGE_WORDS,
   OPERAND_END_WORDS,
   PREDICATE_SLOT_PREV,
   QUERY_CLAUSES,
@@ -476,6 +477,27 @@ export function createClauseHooks(
         else if (d === 0 && (isWord(j, 'THEN') || isWord(j, 'WHEN') || y === ';')) break;
         else if (d === 0 && MERGE_OPERATIONS.has(up(j)) && tx(j - 1) !== '.') missing('THEN', j);
       }
+    }
+  };
+
+  /**
+   * `HANA-SYN-025`: the `FROM` at `fromIdx` (`i` is past it) has no source. The source is missing before the end, `)`, a
+   * `,`, a join word (catalog role `join-starter`, not a call such as `LEFT(`), a clause word of
+   * `incomplete-from-follow`, or, inside a block, a statement that starts the next line (`lt = SELECT a FROM` + newline +
+   * `lt2 = SELECT ...`): an assignment to a variable of the section, `<v> :=`, or an unambiguous statement word.
+   */
+  const missingFromSource = (fromIdx: number): void => {
+    const t = tok(i);
+    const join = t?.type === 'word' && JOIN_STARTERS.includes(up(i)) && tx(i + 1) !== '(';
+    const nextStatement =
+      blockScope &&
+      !!t &&
+      t.nlBefore > 0 &&
+      (((t.type === 'word' || t.type === 'var') && tx(i + 1) === ':=') ||
+        assignsSectionVariable(T, i, sectionVariables()) ||
+        (t.type === 'word' && UNAMBIGUOUS_STMT_START_WORDS.has(up(i))));
+    if (atEnd() || tx(i) === ')' || tx(i) === ',' || join || INCOMPLETE_FROM_FOLLOW.has(up(i)) || nextStatement) {
+      incompleteClause(fromIdx, 'table reference');
     }
   };
 
@@ -1812,8 +1834,7 @@ export function createClauseHooks(
       boundary(['FROM', ...QUERY_CLAUSES.slice(2), ...queryFollow(inParens)], 'INTO target list', inParens);
     }
     if (isWord(i, 'FROM')) {
-      const fromIdx = i++;
-      if (atEnd() || tx(i) === ')' || INCOMPLETE_FROM_FOLLOW.has(up(i))) incompleteClause(fromIdx, 'table reference');
+      missingFromSource(i++);
       for (;;) {
         fromItem(inParens);
         boundary(fromFollow(inParens), 'FROM item', inParens);
@@ -2223,7 +2244,8 @@ export function createClauseHooks(
           if (!eat(',')) break;
           listComma(['FROM', 'WHERE', 'WITH', ';', ...BLOCK_STOPS]);
         }
-        if (eat('FROM')) {
+        if (isWord(i, 'FROM')) {
+          missingFromSource(i++);
           for (;;) {
             fromItem(false);
             if (!eat(',')) break;
@@ -2368,10 +2390,13 @@ export function createClauseHooks(
         return;
       case 'DROP':
       case 'GRANT':
+      case 'REVOKE':
+      case 'EXPORT':
         // `drop = 1;`: an assignment to a variable of that name
         if (scope === 'block' && ['=', ':=', '[', '.'].includes(tx(i + 1))) break;
         if (w === 'DROP') dropStatement();
-        else grant();
+        else if (w === 'EXPORT') exportInto();
+        else grantOrRevoke(w);
         return;
       case 'REFRESH':
         if (!isWord(i + 1, 'VIEW')) throw BAIL;
@@ -3586,41 +3611,134 @@ export function createClauseHooks(
   };
 
   /**
-   * `GRANT <privileges> ON <object> TO <grantee> [WITH ...]`, entered at `GRANT`. Only the `TO` is checked: when no `TO`
-   * follows the object, the statement is incomplete. The object is a (qualified) name after the words of its kind
-   * (catalog role `grant-object-kind`: `SCHEMA s`, `REMOTE SOURCE rs`), and the grantee one name. A `GRANT` without
-   * `ON` (system privileges, roles) and any other shape are long tail.
+   * `EXPORT INTO [<format>] <path> FROM <table, view or query> [WITH <options>]`, entered at `EXPORT` (`HANA-SYN-025` item
+   * 10): `FROM` before the end, `;` or `WITH` lacks its source. The path, the format and the options are long tail, and so
+   * is the binary `EXPORT <objects> AS ... INTO <path>`, which takes no `FROM`.
    */
-  const grant = (): void => {
+  const exportInto = (): void => {
+    if (!isWord(i + 1, 'INTO')) throw BAIL;
+    for (let k = i + 2, depth = 0; k < lim; k++) {
+      const x = tx(k);
+      if (x === '(') depth++;
+      else if (x === ')') depth--;
+      else if (depth === 0 && isWord(k, 'FROM')) {
+        if (k + 1 >= lim || tx(k + 1) === ';' || isWord(k + 1, 'WITH')) {
+          throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: k, message: "Incomplete EXPORT statement: missing table, view or query after 'FROM'." });
+        }
+        break;
+      }
+    }
+    throw BAIL;
+  };
+
+  /**
+   * `GRANT | REVOKE <privileges> [ON <object>] TO | FROM <grantee> [...]`, entered at the verb (`HANA-SYN-023`,
+   * `HANA-SYN-025` item 10). Checked:
+   * - the privilege list before `ON` / `TO` / `FROM`: a privilege word that starts an object privilege (catalog role
+   *   `object-privilege`) or `ALTER` / `DROP` / `CREATE` right after a complete object privilege, without `,`;
+   * - an object privilege without `ON` before its object (`GRANT SELECT t TO r`); not `<privilege> ANY | PUBLIC ...`,
+   *   the system privileges of data lake Relational Engine (`SELECT ANY TABLE`);
+   * - `ON <object>` without `TO` / `FROM` (`ON t r`, a typo `TOO`); the object is a (qualified) name after the words of its
+   *   kind (catalog role `grant-object-kind`: `SCHEMA s`, `REMOTE SOURCE rs`);
+   * - `TO` / `FROM` without a grantee before the end, `WITH`, `GRANTED BY` or `USING`.
+   * Roles and system privileges are names and phrases the parser does not check, nor `STRUCTURED PRIVILEGE` and
+   * `USERGROUP OPERATOR`.
+   */
+  const grantOrRevoke = (verb: 'GRANT' | 'REVOKE'): void => {
+    const to = verb === 'GRANT' ? 'TO' : 'FROM';
+    const ctx = `${verb} statement`;
     let on = -1;
+    let toIdx = -1;
     let end = lim;
     for (let k = i + 1, depth = 0; k < lim; k++) {
       const x = tx(k);
       if (x === '(') depth++;
       else if (x === ')') depth--;
       else if (depth > 0) continue;
-      else if (isWord(k, 'TO')) throw BAIL;
-      else if (on < 0 && isWord(k, 'ON')) on = k;
-      else if (on >= 0 && isWord(k, 'WITH')) {
+      else if (toIdx < 0 && on < 0 && isWord(k, 'ON')) on = k;
+      else if (toIdx < 0 && isWord(k, to)) toIdx = k;
+      else if (isWord(k, 'WITH') || isWord(k, 'USING') || (isWord(k, 'GRANTED') && isWord(k + 1, 'BY'))) {
         end = k;
         break;
       }
     }
-    if (on < 0) throw BAIL;
+    const listEnd = on >= 0 ? on : toIdx >= 0 ? toIdx : end;
+    const special = isWord(i + 1, 'STRUCTURED') || isWord(i + 1, 'USERGROUP');
+    /** `k` is a word that starts an object privilege, or a privilege that `ALTER` / `DROP` / `CREATE` starts. */
+    const privilegeStart = (k: number): boolean => OBJECT_PRIVILEGE_WORDS.has(up(k)) || isWord(k, 'ALTER') || isWord(k, 'DROP') || isWord(k, 'CREATE');
+    /** `k` ends a complete object privilege (`SELECT`, `SELECT METADATA`, `DEBUG MODIFY`, `ALTER`, `DROP`). */
+    const privilegeEnd = (k: number): boolean => OBJECT_PRIVILEGE_WORDS.has(up(k)) || isWord(k, 'ALTER') || isWord(k, 'DROP') || isWord(k, 'METADATA') || isWord(k, 'MODIFY');
+    if (!special) {
+      for (let k = i + 2, depth = 0; k < listEnd; k++) {
+        const x = tx(k);
+        if (x === '(') depth++;
+        else if (x === ')') depth--;
+        else if (depth === 0 && privilegeStart(k) && privilegeEnd(k - 1)) {
+          throw new Stop({ ruleId: 'HANA-SYN-023', tokIdx: k, message: `Expected ',' before privilege '${tx(k)}'.`, insertCommaAfter: k - 1 });
+        }
+      }
+    }
+    // The grantee after `TO` / `FROM`
+    const grantee = (): void => {
+      if (toIdx >= 0 && toIdx + 1 >= end) {
+        throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: toIdx, message: `Incomplete ${ctx}: missing grantee after '${tx(toIdx)}'.` });
+      }
+    };
+    if (on < 0) {
+      if (toIdx < 0) throw BAIL;
+      if (special) {
+        grantee();
+        throw BAIL;
+      }
+      // The last item of the list: an object privilege and the object after it, without `ON`
+      let first = toIdx - 1;
+      for (let depth = 0; first > i + 1; first--) {
+        const x = tx(first - 1);
+        if (x === ')') depth++;
+        else if (x === '(') depth--;
+        else if (depth === 0 && x === ',') break;
+      }
+      if (OBJECT_PRIVILEGE_WORDS.has(up(first)) && !isWord(first + 1, 'ANY') && !isWord(first + 1, 'PUBLIC') && tx(first + 1) !== '(') {
+        let obj = first + 1;
+        while (isWord(obj, 'METADATA') || isWord(obj, 'CDS') || isWord(obj, 'MODIFY')) obj++;
+        if (obj === toIdx) {
+          throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: obj - 1, message: `Incomplete ${ctx}: missing 'ON <object>' after '${tx(obj - 1)}'.`, checkedTo: end - 1 });
+        }
+        let k = obj;
+        if (isNameTok(k)) {
+          k++;
+          while (tx(k) === '.' && isNameTok(k + 1)) k += 2;
+        }
+        if (k === toIdx) {
+          throw new Stop({
+            ruleId: 'HANA-SYN-025',
+            tokIdx: obj,
+            message: `Incomplete ${ctx}: missing 'ON' before '${tx(obj)}'.`,
+            fixes: [{ title: "Insert 'ON'", from: [obj, 'start'], to: [obj, 'start'], text: 'ON ', preferred: true }],
+            checkedTo: end - 1,
+          });
+        }
+      }
+      grantee();
+      throw BAIL;
+    }
+    if (toIdx >= 0) {
+      grantee();
+      throw BAIL;
+    }
     let k = on + 1;
     while (GRANT_OBJECT_KIND_WORDS.has(up(k)) && isNameTok(k + 1)) k++;
     if (!isNameTok(k)) throw BAIL;
     k++;
     while (tx(k) === '.' && isNameTok(k + 1)) k += 2;
     const object = k - 1;
-    const ctx = 'GRANT statement';
-    if (k === end) throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: object, message: `Incomplete ${ctx}: missing 'TO <grantee>' after '${tx(object)}'.` });
-    // `ON t r`: the grantee follows the object without `TO`
+    if (k === end) throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: object, message: `Incomplete ${ctx}: missing '${to} <grantee>' after '${tx(object)}'.` });
+    // `ON t r`: the grantee follows the object without `TO` / `FROM`
     if (isNameTok(k) && k + 1 === end) {
-      throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: object, message: `Incomplete ${ctx}: missing 'TO' after '${tx(object)}'.`, insert: { afterTok: object, text: ' TO' } });
+      throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: object, message: `Incomplete ${ctx}: missing '${to}' after '${tx(object)}'.`, insert: { afterTok: object, text: ` ${to}` } });
     }
-    // `ON t TOO r`: a typo of `TO` before the grantee
-    if (isNameTok(k + 1) && k + 2 === end) slotTypo(k, ['TO'], 'after the GRANT object');
+    // `ON t TOO r`: a typo of `TO` / `FROM` before the grantee
+    if (isNameTok(k + 1) && k + 2 === end) slotTypo(k, [to], `after the ${verb} object`);
     throw BAIL;
   };
 
