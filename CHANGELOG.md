@@ -2,6 +2,26 @@
 
 All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
 
+## [0.22.0] - 2026-12-05
+
+### Added
+
+- **Cross Products Without a Relating Condition (`HANA-PERF-023`):** A query that multiplies two row sources because nothing relates them is now reported as information, with `hanasql.analyze.performance`:
+  - **`FROM` lists:** `FROM parcels p, depots d WHERE p.weight_kg > 20` is reported on `depots d`, and `FROM a, b, c WHERE a.k = b.k` on `c`.
+  - **Joins:** a join condition that does not relate the joined sides, such as `ON 1 = 1`, `ON p.state = 'NEW'` or `LEFT JOIN s ON s.name = 'X'`, is reported on the condition.
+  - Sources related through another table, an `EXISTS` subquery or the `WHERE` clause stay silent, and so do `CROSS JOIN`, `NATURAL`, `USING`, `DUMMY`, one-row sources such as `TOP 1` or an aggregate without `GROUP BY`, table functions, `LATERAL` and correlated derived tables, and a `ONE` join cardinality. A condition with an unqualified column may belong to either table, so it silences the query.
+- **Duplicate Declarations (`HANA-LINT-404`):** A name declared twice in one block (`DECLARE x INT;` twice, or `DECLARE v, v INT`), a repeated routine or `DO` parameter, a repeated declaration between `AS` and `BEGIN`, and a repeated `RETURNS` name are now errors. Inner blocks that hide an outer name stay valid.
+- **Assignments to Undeclared Variables (`HANA-LINT-405`):** `zz = 1;` or `arr[1] = 5;` without a declaration, or an assignment to a variable after its block or `FOR` loop has ended, is now an error. Assignments that may declare a table variable, such as `lt = SELECT ...`, `lt2 = :lt1` or a table function call, stay valid, and so do row fields, `INTO` targets and `LIBRARY` members.
+- **Misspelled Data Types Everywhere (`HANA-SYN-021`):** A misspelled built-in type is now reported in routine parameters, `RETURNS`, `DECLARE` (also `TABLE (...)`, `ROW (...)` and cursor parameters), the declarations between `AS` and `BEGIN`, view and `DO` parameters and `CAST`, not only in column definitions, with the same `Replace` QuickFix. A short name such as `CHR(10)` counts as a typo when `(` follows. User-defined, quoted and qualified type names stay valid.
+
+### Fixed
+
+- **Missing `THEN`, `DO` or `WHEN` (`HANA-SYN-020`, `HANA-SYN-025`):** `IF :n > 10` without `THEN` is now reported where `THEN` is missing, instead of an unexpected `END IF` further down or a missing `;`. The same holds for `ELSEIF`, `WHILE` and `FOR` without `DO`, `CASE WHEN a > 1 'x'` without `THEN`, `CASE a > 1 THEN ...` without `WHEN`, and a `MERGE` branch without `WHEN` or `THEN`. Each gets an `Insert` QuickFix.
+- **Missing `,` (`HANA-SYN-023`):** A missing `,` before `CASE` in a select list or a function call, between the precision and scale of `DECIMAL(15 2)`, and between two `SET` assignments of an `UPDATE` is now reported.
+- **`FROM` Without Its Source (`HANA-SYN-025`):** `FROM` followed by `JOIN`, `,`, `WHERE`, `WITH HINT`, `FOR UPDATE` or the next statement in a block is reported as a missing table reference. The same holds for `EXPORT ... FROM` without a table, view or query.
+- **`GRANT` and `REVOKE`:** A missing `ON` (`GRANT SELECT, INSERT t TO r`), a missing `,` between privileges, a missing grantee after `TO` or `FROM`, and `REVOKE ... ON t r` without `FROM` are now reported, with `Insert` QuickFixes. Valid privileges such as `SELECT ANY TABLE`, `SELECT CDS METADATA` and `SELECT (c1) ON t` no longer report a missing `,` in a select list.
+- **Regular Expression Functions:** Valid calls of `LOCATE_REGEXPR`, `OCCURRENCES_REGEXPR`, `REPLACE_REGEXPR`, `SUBSTRING_REGEXPR` and `SUBSTR_REGEXPR` with `FLAG`, `IN`, `WITH`, `FROM`, `OCCURRENCE` and `GROUP` no longer report a missing `,` for each clause. Mistakes in their clause list are now reported: a misspelled clause word with a `Replace` QuickFix, a clause out of order, repeated or not valid for the function, a missing pattern, `IN` or value, and a stray operand. `AFTER` before the pattern of `LOCATE_REGEXPR` is highlighted as a keyword.
+
 ## [0.21.5] - 2026-12-05
 
 ### Fixed
