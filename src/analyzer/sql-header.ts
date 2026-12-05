@@ -14,6 +14,7 @@
  */
 import { RESERVED, TYPES } from '../formatter/keywords';
 import { type Token } from '../formatter/tokenizer';
+import { builtinTypeTypo, tableTypeTypos } from './type-typos';
 import { suggestSlotKeyword } from './typo';
 import {
   CLAUSE_STARTERS,
@@ -162,6 +163,14 @@ export function parseRoutineHeader(
     if (text(open) === '(' && text(open + 1) === ')') issue('HANA-SYN-025', open, "Incomplete table type: missing column definition after '('.");
   };
 
+  /** `HANA-SYN-021`: a misspelled built-in type at `k`, or in the column types of `TABLE (...)` when `k` is `TABLE`. */
+  const typeTypos = (k: number): void => {
+    const found = up(k) === 'TABLE' ? tableTypeTypos(tokens, k + 1) : [{ tokIdx: k, fix: builtinTypeTypo(tokens, k) }];
+    for (const { tokIdx, fix } of found) {
+      if (fix) issue('HANA-SYN-021', tokIdx, `Unknown data type '${text(tokIdx)}'. Did you mean '${fix}'?`, { replaceWith: fix });
+    }
+  };
+
   /**
    * The parameters between `open` and its `)` at `close`, `{@<pragma>(...)} [IN | OUT | INOUT] <name> <type>`
    * (`HANA-SYN-025` item 9): a name without a type, and `TABLE` without a column list, before `,`, `)`, `DEFAULT`
@@ -183,7 +192,8 @@ export function parseRoutineHeader(
       else if (named && up(k + 1) === 'TABLE') {
         if (ends(k + 2)) issue('HANA-SYN-025', k + 1, "Incomplete parameter: missing column list after 'TABLE'.");
         else emptyTableType(k + 2);
-      }
+        typeTypos(k + 1);
+      } else if (named) typeTypos(k + 1);
       // the next parameter
       let depth = 0;
       for (; k < close; k++) {
@@ -341,6 +351,7 @@ export function parseRoutineHeader(
         returnVarNames.add(t.type === 'qident' ? t.text : t.text.toUpperCase());
         j++;
       }
+      typeTypos(j);
       const typeEnd = parseName(j);
       j = typeEnd < 0 ? j + 1 : typeEnd;
       if (text(j) === '(') {
@@ -382,6 +393,7 @@ export function parseRoutineHeader(
           returnKind = 'table';
           if (text(j + 2) === '(') {
             emptyTableType(j + 2);
+            typeTypos(j + 1);
             const close = matchParen(j + 2);
             return close >= 0 ? close + 1 : j + 3;
           }
@@ -582,6 +594,7 @@ export function parseRoutineHeader(
     if (!hasDeclare && k === nameIdx + 1 && !TYPES.has(up(k)) && suggestSlotKeyword(text(nameIdx), firstWords(expectedPost))) return -1;
     const end = declEnd(k);
     if (end < 0) return -1;
+    typeTypos(up(k) === 'CONSTANT' ? k + 1 : k);
     declarations.push({ kind: 'variable', startIdx: start, nameIdx, endIdx: end });
     return end + 1;
   };
