@@ -718,6 +718,7 @@ test('hanasql: clause phrases scope context-only keywords', () => {
     ['CREATE SEQUENCE s INCREMENT BY 1 MAXVALUE 100 NO CYCLE;', ['INCREMENT BY', 'MAXVALUE', 'NO CYCLE']],
     ['CREATE USER u PASSWORD Initial1 NO FORCE_FIRST_PASSWORD_CHANGE;', ['NO']],
     ["SELECT a FROM t WHERE b LIKE 'x!%' ESCAPE '!';", ['ESCAPE']],
+    ["SELECT LOCATE_REGEXPR(AFTER '[0-9]+' IN s), LOCATE_REGEXPR(AFTER :pat IN s) FROM t;", ['AFTER']],
     ['CREATE GLOBAL TEMPORARY TABLE g (a INT) ON COMMIT PRESERVE ROWS;', ['PRESERVE ROWS']],
     ['CREATE STRUCTURED FILTER f FOR SELECT ON v CONDITION PROVIDER p;', ['CONDITION PROVIDER']],
   ];
@@ -736,6 +737,8 @@ test('hanasql: context-only keywords stay identifiers outside their clause', () 
   bareIn('source.hanasql', 'WITH data AS (SELECT 1 AS a FROM DUMMY) SELECT a FROM data;', ['data']);
   bareIn('source.hanasql', 'WITH data (a) AS (SELECT 1 FROM DUMMY) SELECT a FROM data;', ['data']);
   bareIn('source.hanasql', 'SELECT FIRST_VALUE(a ORDER BY b) AS first FROM t;', ['first']);
+  // a column named `after`, also as the pattern of LOCATE_REGEXPR
+  bareIn('source.hanasql', 'SELECT after, LOCATE_REGEXPR(after IN s) FROM t WHERE after = 1;', ['after']);
 });
 
 test('hanasql: column attributes, index types and partitions scope their context words', () => {

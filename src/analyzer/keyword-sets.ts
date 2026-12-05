@@ -324,6 +324,16 @@ export const CLAUSE_SYNTAX_CALLS: ReadonlySet<string> = new Set<string>([
   'TM_GET_RELEVANT_DOCUMENTS', 'TM_GET_RELEVANT_TERMS', 'TM_GET_SUGGESTED_TERMS',
 ]);
 
+/** Regular expression string function whose argument list is space-separated clauses (`[START | AFTER] <pattern> [FLAG <flag>] IN <subject> [WITH <replacement>] [FROM <n>] [OCCURRENCE <n> | ALL] [GROUP <n>]`). The consuming parser validates the clause list; the comma heuristics skip it (with role `special-call`). Context: Name before `(` (HANA-SYN-023 / 024 / 042). Catalog role `regexpr-clause-call`. */
+export const REGEXPR_CLAUSE_CALLS: ReadonlySet<string> = new Set<string>([
+  'LOCATE_REGEXPR', 'OCCURRENCES_REGEXPR', 'REPLACE_REGEXPR', 'SUBSTRING_REGEXPR', 'SUBSTR_REGEXPR',
+]);
+
+/** Word that starts a clause of a regular expression string function (`FLAG`, `IN`, `WITH`, `FROM`, `OCCURRENCE`, `GROUP`). The consuming parser ends an argument expression there and suggests these words for typos. Context: Only inside the argument list of a `regexpr-clause-call` function. Catalog role `regexpr-clause`. */
+export const REGEXPR_CLAUSE_WORDS: ReadonlySet<string> = new Set<string>([
+  'FLAG', 'FROM', 'GROUP', 'IN', 'OCCURRENCE', 'WITH',
+]);
+
 /** Word that names the object of a privilege list, so a `SELECT` followed by it (directly or after `, <privilege> ...`) is a privilege name, not a query: `GRANT SELECT ON t`, `GRANT INSERT, SELECT ON t`, `AUDITING ALL SELECT ON t`, `FOR SELECT ON v`. Context: After `SELECT` (isPrivilegeSelect: clause order, incomplete-clause and SELECT-list heuristics). Catalog role `select-privilege-follow`. */
 export const SELECT_PRIVILEGE_FOLLOW: ReadonlySet<string> = new Set<string>([
   'ON',
@@ -515,12 +525,13 @@ export const SPECIAL_CALL_NAMES: ReadonlySet<string> = new Set<string>([
   'AS', 'ASSOCIATIONS', 'CAST', 'CHECK', 'CONSTRAINT', 'CONVERT', 'EXISTS', 'EXTRACT', 'FILTER', 'FOREIGN',
   'GENERATED', 'GROUP_SCORE', 'HASH', 'HIERARCHY', 'HIERARCHY_ANCESTORS', 'HIERARCHY_ANCESTORS_AGGREGATE',
   'HIERARCHY_DESCENDANTS', 'HIERARCHY_DESCENDANTS_AGGREGATE', 'HIERARCHY_LEVELED', 'HIERARCHY_SIBLINGS',
-  'HIERARCHY_SPANTREE', 'HIERARCHY_TEMPORAL', 'JSON_ARRAY', 'JSON_OBJECT', 'JSON_TABLE', 'OPENCYPHER_TABLE',
-  'OPENJSON', 'OVER', 'OVERLAY', 'PARTITION', 'POSITION', 'PRIMARY', 'RANGE', 'REFERENCES', 'ROUNDROBIN',
-  'SCORE', 'SERIES', 'SET', 'SUBPARTITION', 'SUBSTRING', 'TM_CATEGORIZE_KNN', 'TM_GET_RELATED_DOCUMENTS',
-  'TM_GET_RELATED_TERMS', 'TM_GET_RELEVANT_DOCUMENTS', 'TM_GET_RELEVANT_TERMS', 'TM_GET_SUGGESTED_TERMS',
-  'TREAT', 'TRIM', 'UNIQUE', 'USING', 'WITHIN', 'XMLAGG', 'XMLATTRIBUTES', 'XMLELEMENT', 'XMLFOREST',
-  'XMLPARSE', 'XMLSERIALIZE', 'XMLTABLE',
+  'HIERARCHY_SPANTREE', 'HIERARCHY_TEMPORAL', 'JSON_ARRAY', 'JSON_OBJECT', 'JSON_TABLE', 'LOCATE_REGEXPR',
+  'OCCURRENCES_REGEXPR', 'OPENCYPHER_TABLE', 'OPENJSON', 'OVER', 'OVERLAY', 'PARTITION', 'POSITION',
+  'PRIMARY', 'RANGE', 'REFERENCES', 'REPLACE_REGEXPR', 'ROUNDROBIN', 'SCORE', 'SERIES', 'SET',
+  'SUBPARTITION', 'SUBSTRING', 'SUBSTRING_REGEXPR', 'SUBSTR_REGEXPR', 'TM_CATEGORIZE_KNN',
+  'TM_GET_RELATED_DOCUMENTS', 'TM_GET_RELATED_TERMS', 'TM_GET_RELEVANT_DOCUMENTS', 'TM_GET_RELEVANT_TERMS',
+  'TM_GET_SUGGESTED_TERMS', 'TREAT', 'TRIM', 'UNIQUE', 'USING', 'WITHIN', 'XMLAGG', 'XMLATTRIBUTES',
+  'XMLELEMENT', 'XMLFOREST', 'XMLPARSE', 'XMLSERIALIZE', 'XMLTABLE',
 ]);
 
 /** Hierarchy generator or navigation function with clause syntax (`SOURCE ... START WHERE ... DEPTH ...`). Context: Name before `(`. Catalog role `hierarchy-clause-function`. */
@@ -607,6 +618,68 @@ export const WINDOW_FUNCTIONS: ReadonlySet<string> = new Set<string>([
   'PERCENTILE_CONT', 'PERCENTILE_DISC', 'PERCENT_RANK', 'RANDOM_PARTITION', 'RANK', 'ROW_NUMBER',
   'SERIES_FILTER', 'WEIGHTED_AVG',
 ]);
+
+/** One clause of a regular expression function: its word, whether it is required, and its keyword values (`OCCURRENCE ALL`). */
+export interface RegexprClause {
+  readonly word: string;
+  readonly required: boolean;
+  readonly values: readonly string[];
+}
+
+/**
+ * Clause syntax of each `regexpr-clause-call` function, from its `builtin-functions.json` signature: the keywords that may
+ * precede the pattern (`START | AFTER`) and its clauses in order (HANA-SYN-021 / 025 / 042).
+ */
+export const REGEXPR_CALL_SYNTAX: Readonly<Record<string, { readonly prefix: readonly string[]; readonly clauses: readonly RegexprClause[] }>> = {
+  LOCATE_REGEXPR: {
+    prefix: ['START', 'AFTER'],
+    clauses: [
+      { word: 'FLAG', required: false, values: [] },
+      { word: 'IN', required: true, values: [] },
+      { word: 'FROM', required: false, values: [] },
+      { word: 'OCCURRENCE', required: false, values: [] },
+      { word: 'GROUP', required: false, values: [] },
+    ],
+  },
+  OCCURRENCES_REGEXPR: {
+    prefix: [],
+    clauses: [
+      { word: 'FLAG', required: false, values: [] },
+      { word: 'IN', required: true, values: [] },
+      { word: 'FROM', required: false, values: [] },
+    ],
+  },
+  REPLACE_REGEXPR: {
+    prefix: [],
+    clauses: [
+      { word: 'FLAG', required: false, values: [] },
+      { word: 'IN', required: true, values: [] },
+      { word: 'WITH', required: false, values: [] },
+      { word: 'FROM', required: false, values: [] },
+      { word: 'OCCURRENCE', required: false, values: ['ALL'] },
+    ],
+  },
+  SUBSTRING_REGEXPR: {
+    prefix: [],
+    clauses: [
+      { word: 'FLAG', required: false, values: [] },
+      { word: 'IN', required: true, values: [] },
+      { word: 'FROM', required: false, values: [] },
+      { word: 'OCCURRENCE', required: false, values: [] },
+      { word: 'GROUP', required: false, values: [] },
+    ],
+  },
+  SUBSTR_REGEXPR: {
+    prefix: [],
+    clauses: [
+      { word: 'FLAG', required: false, values: [] },
+      { word: 'IN', required: true, values: [] },
+      { word: 'FROM', required: false, values: [] },
+      { word: 'OCCURRENCE', required: false, values: [] },
+      { word: 'GROUP', required: false, values: [] },
+    ],
+  },
+};
 
 /** Keywords that may start a headerless HDI design-time artifact, per language id (`artifactRoots`) `[HDI]`. */
 export const HDI_ROOT_TARGETS: Readonly<Record<string, readonly string[]>> = {
