@@ -619,6 +619,68 @@ export const WINDOW_FUNCTIONS: ReadonlySet<string> = new Set<string>([
   'SERIES_FILTER', 'WEIGHTED_AVG',
 ]);
 
+/** One clause of a regular expression function: its word, whether it is required, and its keyword values (`OCCURRENCE ALL`). */
+export interface RegexprClause {
+  readonly word: string;
+  readonly required: boolean;
+  readonly values: readonly string[];
+}
+
+/**
+ * Clause syntax of each `regexpr-clause-call` function, from its `builtin-functions.json` signature: the keywords that may
+ * precede the pattern (`START | AFTER`) and its clauses in order (HANA-SYN-021 / 025 / 042).
+ */
+export const REGEXPR_CALL_SYNTAX: Readonly<Record<string, { readonly prefix: readonly string[]; readonly clauses: readonly RegexprClause[] }>> = {
+  LOCATE_REGEXPR: {
+    prefix: ['START', 'AFTER'],
+    clauses: [
+      { word: 'FLAG', required: false, values: [] },
+      { word: 'IN', required: true, values: [] },
+      { word: 'FROM', required: false, values: [] },
+      { word: 'OCCURRENCE', required: false, values: [] },
+      { word: 'GROUP', required: false, values: [] },
+    ],
+  },
+  OCCURRENCES_REGEXPR: {
+    prefix: [],
+    clauses: [
+      { word: 'FLAG', required: false, values: [] },
+      { word: 'IN', required: true, values: [] },
+      { word: 'FROM', required: false, values: [] },
+    ],
+  },
+  REPLACE_REGEXPR: {
+    prefix: [],
+    clauses: [
+      { word: 'FLAG', required: false, values: [] },
+      { word: 'IN', required: true, values: [] },
+      { word: 'WITH', required: false, values: [] },
+      { word: 'FROM', required: false, values: [] },
+      { word: 'OCCURRENCE', required: false, values: ['ALL'] },
+    ],
+  },
+  SUBSTRING_REGEXPR: {
+    prefix: [],
+    clauses: [
+      { word: 'FLAG', required: false, values: [] },
+      { word: 'IN', required: true, values: [] },
+      { word: 'FROM', required: false, values: [] },
+      { word: 'OCCURRENCE', required: false, values: [] },
+      { word: 'GROUP', required: false, values: [] },
+    ],
+  },
+  SUBSTR_REGEXPR: {
+    prefix: [],
+    clauses: [
+      { word: 'FLAG', required: false, values: [] },
+      { word: 'IN', required: true, values: [] },
+      { word: 'FROM', required: false, values: [] },
+      { word: 'OCCURRENCE', required: false, values: [] },
+      { word: 'GROUP', required: false, values: [] },
+    ],
+  },
+};
+
 /** Keywords that may start a headerless HDI design-time artifact, per language id (`artifactRoots`) `[HDI]`. */
 export const HDI_ROOT_TARGETS: Readonly<Record<string, readonly string[]>> = {
   hdbprocedure: ['PROCEDURE', 'CREATE'],

@@ -167,6 +167,56 @@ function windowOnlyFunctionNames(model) {
   return [...new Set(model.functions.filter((f) => f.category === 'window' && !f.signatures.some((s) => optional.test(s))).map((f) => f.name))].sort();
 }
 
+/**
+ * The clause syntax of each `regexpr-clause-call` function, read from its first `builtin-functions.json` signature
+ * (`LOCATE_REGEXPR([<regex_position_start_or_after>] <pattern> [FLAG <flag>] IN <subject> ...)`): its clause words
+ * (role `regexpr-clause`) in order, each required when it is outside `[ ... ]`, and the keyword values of the
+ * placeholders (`values` of a param: `START | AFTER` before the first clause word is the prefix of the pattern,
+ * `<numeric_literal> | ALL` after `OCCURRENCE` a keyword value of that clause).
+ */
+function regexprCallSyntax(model) {
+  const clauseWords = new Set(wordsWithRole(model, 'regexpr-clause'));
+  const out = [];
+  for (const name of wordsWithRole(model, 'regexpr-clause-call')) {
+    const f = model.functions.find((x) => x.name === name);
+    if (!f) throw new CatalogError(`regexpr-clause-call '${name}' has no builtin-functions.json entry`);
+    const sig = f.signatures[0];
+    const body = sig.slice(sig.indexOf('(') + 1, sig.lastIndexOf(')'));
+    const keywordValues = (param) => {
+      const values = (f.params || []).find((p) => p.name === param)?.values ?? '';
+      return values.replace(/<[^>]*>|'[^']*'/g, '').match(/\b[A-Z][A-Z_]+\b/g) ?? [];
+    };
+    const prefix = [];
+    const clauses = [];
+    let depth = 0;
+    for (const m of body.matchAll(/\[|\]|<([^>]*)>|[A-Z][A-Z_]*/g)) {
+      if (m[0] === '[') depth++;
+      else if (m[0] === ']') depth--;
+      else if (m[1] !== undefined) (clauses.length ? clauses[clauses.length - 1].values : prefix).push(...keywordValues(m[1]));
+      else if (clauseWords.has(m[0])) clauses.push({ word: m[0], required: depth === 0, values: [] });
+    }
+    if (!clauses.length) throw new CatalogError(`regexpr-clause-call '${name}': no clause word in its signature`);
+    out.push({ name, prefix, clauses });
+  }
+  return out;
+}
+
+function regexprCallSyntaxDecl(model) {
+  const q = (w) => `'${w}'`;
+  const rows = regexprCallSyntax(model).map(({ name, prefix, clauses }) => {
+    const cs = clauses.map((c) => `      { word: ${q(c.word)}, required: ${c.required}, values: [${c.values.map(q).join(', ')}] },`).join('\n');
+    return `  ${name}: {\n    prefix: [${prefix.map(q).join(', ')}],\n    clauses: [\n${cs}\n    ],\n  },`;
+  });
+  return (
+    '/** One clause of a regular expression function: its word, whether it is required, and its keyword values (`OCCURRENCE ALL`). */\n' +
+    'export interface RegexprClause {\n  readonly word: string;\n  readonly required: boolean;\n  readonly values: readonly string[];\n}\n\n' +
+    '/**\n * Clause syntax of each `regexpr-clause-call` function, from its `builtin-functions.json` signature: the keywords that may\n' +
+    ' * precede the pattern (`START | AFTER`) and its clauses in order (HANA-SYN-021 / 025 / 042).\n */\n' +
+    'export const REGEXPR_CALL_SYNTAX: Readonly<Record<string, { readonly prefix: readonly string[]; readonly clauses: readonly RegexprClause[] }>> = {\n' +
+    `${rows.join('\n')}\n};\n`
+  );
+}
+
 /** Categories whose functions are highlighted as global calls (have a grammar scope and no region). */
 function globalFunctionNames(model) {
   const cats = [...model.categories].filter(([, c]) => c.scope && !c.region).map(([id]) => id);
@@ -380,6 +430,7 @@ function emitAnalyzerKeywordSets(model) {
       windowOnlyFunctionNames(model),
       'Functions that require a window specification (`builtin-functions.json` category `window`, `OVER` not optional): `OVER` after one of them starts the window, never an alias (HANA-SYN-025).'
     ),
+    regexprCallSyntaxDecl(model),
     '/** Keywords that may start a headerless HDI design-time artifact, per language id (`artifactRoots`) `[HDI]`. */\n' +
       `export const HDI_ROOT_TARGETS: Readonly<Record<string, readonly string[]>> = {\n${roots}\n};\n`,
   ];

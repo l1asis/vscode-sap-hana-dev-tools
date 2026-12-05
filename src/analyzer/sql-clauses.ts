@@ -71,6 +71,7 @@ import {
   OPERAND_END_WORDS,
   PREDICATE_SLOT_PREV,
   QUERY_CLAUSES,
+  REGEXPR_CALL_SYNTAX,
   REGEXPR_CLAUSE_CALLS,
   REGEXPR_CLAUSE_WORDS,
   RESERVED_OPERANDS,
@@ -180,6 +181,10 @@ const STATEMENT_CONTINUES_AFTER = new Set<string>([';', ',', '(', '[', '.', '::'
 const GLUED_AFTER_INSERT = new Set<Token['type']>(['word', 'number', 'string', 'qident', 'var', 'sysvar', 'param']);
 /** Words that end an expression: an operator right before one of them lacks its right operand. */
 const OPERAND_END = new Set<string>([...SELECT_STOP_CLAUSES, ...EXPR_CLAUSE_TERMINATORS, ...OPERAND_END_WORDS]);
+/** Words before the pattern of any regular expression function (`START`, `AFTER`). */
+const REGEXPR_PREFIX_WORDS = new Set<string>(Object.values(REGEXPR_CALL_SYNTAX).flatMap((s) => s.prefix));
+/** Keyword values of any regular expression function clause (`OCCURRENCE ALL`). */
+const REGEXPR_VALUE_WORDS = new Set<string>(Object.values(REGEXPR_CALL_SYNTAX).flatMap((s) => s.clauses.flatMap((c) => c.values)));
 
 /**
  * Creates the walker hooks that run the clause parsers. `report` receives one issue per statement;
@@ -199,6 +204,8 @@ export function createClauseHooks(
   let soft: ClauseIssue[] = [];
   /** Token ranges of the current statement that were skipped without being checked. */
   let skipped: Array<readonly [number, number]> = [];
+  /** The `(` of each regular expression call of the current statement whose clause list was checked. */
+  let regexprChecked = new Set<number>();
   /** Records `[from, i)` as skipped (after a lenient scan that started at `from`). */
   const skippedFrom = (from: number): void => {
     if (i > from) skipped.push([from, i]);
@@ -801,50 +808,88 @@ export function createClauseHooks(
     }
   };
 
+  /** `'A', 'B' or 'C'`. */
+  const orList = (items: readonly string[]): string =>
+    items.length === 1 ? items[0] : `${items.slice(0, -1).join(', ')} or ${items[items.length - 1]}`;
+  /** A reserved clause word (`IN`, `WITH`, `FROM`, `GROUP`) at `k`: it can never be a value. */
+  const reservedRegexprClauseAt = (k: number): boolean => REGEXPR_CLAUSE_WORDS.has(up(k)) && RESERVED.has(up(k));
+
   /**
    * The clause list of a regular expression string function (catalog role `regexpr-clause-call`), `i` after its `(`:
-   * `[START | AFTER] <pattern> { FLAG | IN | WITH | FROM | OCCURRENCE | GROUP <expr> } )`, with `OCCURRENCE ALL`.
-   * Clauses are read in any order, each up to the next clause word. A typo of a clause word is `HANA-SYN-021`, a `,`
-   * before `)` a trailing comma (`HANA-SYN-024`), any other operand or `,` after a complete clause `HANA-SYN-042`, and a
-   * call that reaches `)` without `IN` or a clause word without its value `HANA-SYN-025`.
-   * Any other keyword ends validation silently.
+   * `[<prefix>] <pattern> { <clause word> <value> } )`, with the prefix words (`START | AFTER`), clauses and keyword
+   * values (`OCCURRENCE ALL`) of the function (`REGEXPR_CALL_SYNTAX`, from its catalog signature). The clauses follow
+   * the order of the signature, each at most once, and each value is an expression up to the next clause word.
+   * A typo of a clause word that may follow is `HANA-SYN-021`; a `,` before `)` a trailing comma (`HANA-SYN-024`);
+   * a clause word out of order, repeated or of another function, a prefix word of another function, a keyword value
+   * the clause does not take, and any other operand or `,` after a complete part `HANA-SYN-042`; a call without its
+   * pattern, a required clause (`IN`) or a clause value `HANA-SYN-025`. Any other keyword ends validation silently.
    */
   const regexprClauses = (open: number): void => {
     const name = up(open - 1);
+    const syntax = REGEXPR_CALL_SYNTAX[name];
+    if (!syntax) throw BAIL;
+    const { prefix, clauses } = syntax;
     const where = `in ${name} call`;
-    // `LOCATE_REGEXPR(AFTER 'a' IN s)`; `AFTER` is non-reserved, so `(after IN s)` names a column
-    if ((isWord(i, 'START') || isWord(i, 'AFTER')) && tx(i + 1) !== ')' && !(REGEXPR_CLAUSE_WORDS.has(up(i + 1)) && RESERVED.has(up(i + 1)))) i++;
-    expr(4);
-    let subject = false;
-    for (;;) {
-      const t = tok(i);
-      if (!t) throw BAIL;
-      if (t.text === ')') {
-        if (!subject) throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: open - 1, endTokIdx: i, message: `Incomplete ${name} call: missing 'IN <subject>' after the pattern.` });
+    try {
+      // `LOCATE_REGEXPR(AFTER 'a' IN s)`: the reserved `START` is always the prefix, the non-reserved `AFTER` only when
+      // a pattern follows it (`(after IN s)` names a column)
+      const w0 = up(i);
+      if (REGEXPR_PREFIX_WORDS.has(w0) && (RESERVED.has(w0) || (tx(i + 1) !== ')' && !reservedRegexprClauseAt(i + 1)))) {
+        if (!prefix.includes(w0)) throw new Stop({ ruleId: 'HANA-SYN-042', tokIdx: i, message: `Unexpected '${tx(i)}' ${where}; expected the pattern.` });
         i++;
-        return;
       }
-      const w = up(i);
-      if (t.type === 'word' && REGEXPR_CLAUSE_WORDS.has(w)) {
-        i++;
-        if (w === 'IN') subject = true;
-        // `FROM)`, `FROM OCCURRENCE 2` is not checked: the non-reserved `FLAG` / `OCCURRENCE` may name a column
-        if (tx(i) === ')' || (REGEXPR_CLAUSE_WORDS.has(up(i)) && RESERVED.has(up(i)))) {
-          throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: i - 1, message: `Incomplete ${name} call: missing value after '${t.text}'.` });
+      if (tx(i) === ')' || reservedRegexprClauseAt(i)) {
+        throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: i - 1, message: `Incomplete ${name} call: missing the pattern after '${tx(i - 1)}'.` });
+      }
+      expr(4);
+      let next = 0; // the first clause that may still follow
+      for (;;) {
+        const t = tok(i);
+        if (!t) throw BAIL;
+        const required = clauses.findIndex((c, k) => k >= next && c.required);
+        const allowed = clauses.slice(next, required < 0 ? undefined : required + 1).map((c) => c.word);
+        const expected = orList([...allowed.map((w) => `'${w}'`), ...(required < 0 ? ["')'"] : [])]);
+        if (t.text === ')') {
+          if (required >= 0) {
+            throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: open - 1, endTokIdx: i, message: `Incomplete ${name} call: missing '${clauses[required].word}' before ')'.` });
+          }
+          i++;
+          break;
         }
-        if (w !== 'OCCURRENCE' || !eat('ALL')) expr(4);
-        continue;
+        const w = up(i);
+        if (t.type === 'word' && REGEXPR_CLAUSE_WORDS.has(w)) {
+          const k = allowed.indexOf(w);
+          if (k < 0) throw new Stop({ ruleId: 'HANA-SYN-042', tokIdx: i, message: `Unexpected '${t.text}' ${where}; expected ${expected}.` });
+          const clause = clauses[next + k];
+          next += k + 1;
+          i++;
+          // `FROM)`, `FROM GROUP 2`; `FROM OCCURRENCE 2` is not checked: the non-reserved `FLAG` / `OCCURRENCE` may name a column
+          if (tx(i) === ')' || reservedRegexprClauseAt(i)) {
+            throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: i - 1, message: `Incomplete ${name} call: missing value after '${t.text}'.` });
+          }
+          if (REGEXPR_VALUE_WORDS.has(up(i))) {
+            if (!clause.values.includes(up(i))) {
+              throw new Stop({ ruleId: 'HANA-SYN-042', tokIdx: i, message: `Unexpected '${tx(i)}' after '${t.text}' ${where}; expected a value.` });
+            }
+            i++;
+          } else expr(4);
+          continue;
+        }
+        if (t.type === 'word' && !KEYWORDS.has(w) && !RESERVED.has(w)) {
+          const fix = suggestSlotKeyword(t.text, allowed);
+          if (fix) throw new Stop({ ruleId: 'HANA-SYN-021', tokIdx: i, message: `Unknown keyword '${t.text}' ${where}. Did you mean '${fix}'?`, replaceWith: fix });
+        }
+        if (t.text === ',' && tx(i + 1) === ')' && required < 0) trailingComma(i);
+        if (t.text === ',' || valueStartAt(i, true)) {
+          throw new Stop({ ruleId: 'HANA-SYN-042', tokIdx: i, message: `Unexpected '${t.text}' ${where}; expected ${expected}.` });
+        }
+        throw BAIL;
       }
-      if (t.type === 'word' && !KEYWORDS.has(w) && !RESERVED.has(w)) {
-        const fix = suggestSlotKeyword(t.text, [...REGEXPR_CLAUSE_WORDS]);
-        if (fix) throw new Stop({ ruleId: 'HANA-SYN-021', tokIdx: i, message: `Unknown keyword '${t.text}' ${where}. Did you mean '${fix}'?`, replaceWith: fix });
-      }
-      if (t.text === ',' && tx(i + 1) === ')') trailingComma(i);
-      if (t.text === ',' || valueStartAt(i, true)) {
-        throw new Stop({ ruleId: 'HANA-SYN-042', tokIdx: i, message: `Unexpected '${t.text}' ${where}; expected a clause ('FLAG', 'IN', 'WITH', 'FROM', 'OCCURRENCE', 'GROUP') or ')'.` });
-      }
-      throw BAIL;
+    } catch (e) {
+      if (e instanceof Stop) regexprChecked.add(open);
+      throw e;
     }
+    regexprChecked.add(open);
   };
 
   /**
@@ -4179,6 +4224,31 @@ export function createClauseHooks(
     return end - 1;
   };
 
+  /**
+   * Checks the clause list of every regular expression call in `[start, end)` that the statement's parse did not
+   * reach: in a statement without a consumer, after a bail, in a group skipped without checking, or after the issue
+   * the statement reported (its last token `stopTok`, else -1). The call's parentheses hold its own syntax, so its
+   * issue is no cascade: it is recorded like a recovered issue (`soft`).
+   */
+  const regexprSweep = (start: number, end: number, stopTok: number): void => {
+    const keep = skipped;
+    for (let k = start; k + 1 < end; k++) {
+      if (T[k].type !== 'word' || T[k + 1].text !== '(' || !REGEXPR_CLAUSE_CALLS.has(T[k].text.toUpperCase()) || regexprChecked.has(k + 1)) continue;
+      lim = end;
+      i = k + 1;
+      callName = '';
+      cmpSeen = false;
+      try {
+        callArgs();
+      } catch (e) {
+        if (e instanceof Stop) {
+          if (e.issue.tokIdx !== stopTok) soft.push(e.issue);
+        } else if (!(e instanceof Bail)) throw e;
+      }
+    }
+    skipped = keep;
+  };
+
   const run = (start: number, end: number, scope: StatementScope | 'condition', body: () => void, handlerBody = false): void => {
     if (end <= start) return;
     // A statement with a diagnostic is still parsed for its recovered hierarchy-call issues, but its boundary
@@ -4188,6 +4258,7 @@ export function createClauseHooks(
     i = start;
     soft = [];
     skipped = [];
+    regexprChecked = new Set();
     stmtStart = start;
     blockScope = scope === 'block';
     topScope = scope === 'top';
@@ -4211,6 +4282,7 @@ export function createClauseHooks(
       } else if (e instanceof Bail) kind = 'bail';
       else throw e;
     }
+    regexprSweep(start, end, kind === 'stop' ? stopTok : -1);
     for (const issue of soft) if (!hasDiagnosticIn(issue.tokIdx, issue.tokIdx + 1)) report(issue);
     onOutcome?.({ start, end, kind, stopTok, prior, handlerBody, skipped });
   };
