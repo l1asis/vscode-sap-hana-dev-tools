@@ -19,7 +19,7 @@ const isIdent = (t: Token | undefined): boolean => !!t && (t.type === 'word' || 
 const JOIN_WORDS: ReadonlySet<string> = new Set(JOIN_STARTERS);
 
 /** A name as SAP HANA compares it: unquoted upper-cased, quoted exactly. `:x` / `:"x"` give the variable's name. */
-function nameKey(t: Token): string {
+export function nameKey(t: Token): string {
   let text = t.text;
   if (t.type === 'var') text = text.slice(1);
   if (text.startsWith('"') && text.endsWith('"') && text.length >= 2) return text.slice(1, -1).replace(/""/g, '"');
@@ -49,7 +49,7 @@ export interface Level {
   setOp: boolean;
 }
 
-interface LevelTree {
+export interface LevelTree {
   readonly root: Level;
   /** The level that holds each token directly; a `(` / `)` belongs to the level around it. */
   readonly levelOf: readonly Level[];
@@ -62,7 +62,7 @@ function newLevel(open: number, parent: Level | null): Level {
   return { open, close: -1, parent, children: [], direct: [], isQuery: false, orderIdx: -1, byIdx: -1, topIdx: -1, limitIdx: -1, setOp: false };
 }
 
-function buildLevels(toks: readonly Token[]): LevelTree {
+export function buildLevels(toks: readonly Token[]): LevelTree {
   const root = newLevel(-1, null);
   root.close = toks.length;
   const levelOf: Level[] = new Array<Level>(toks.length);
