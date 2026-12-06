@@ -12,11 +12,12 @@
 > - SAP HANA Cloud, SAP HANA Database SQL Reference Guide (QRC 3/2026), the same topics, and "Vector Data Types", "JSON as a SQL Data Type"
 > - SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA SQLScript Reference (QRC 3/2026), "Scalar Data Types", "Row-Type Variable", "Declare a Variable of Type ARRAY", "Concatenate Two Arrays", "Auto Type Derivation" (Cloud)
 >
-> - SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA SQLScript Reference (QRC 3/2026), "Referencing Variables", "SQL in Scalar Expressions", "Modifying the Content of Table Variables", "UNNEST Function", "Emptiness Check for Tables and Table Variables", "Get Number of Records for Tables and Table Variables", "Set an Element of an Array", "Return an Element of an Array", "TRIM_ARRAY Function", "CARDINALITY Function", "Array Parameters for Procedures and Functions", "Open Cursor", "Close Cursor", "Fetch Query Results of a Cursor", "Attributes of a Cursor", "Looping Over Result Sets", "Updatable Cursor"
+> - SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA SQLScript Reference (QRC 3/2026), "Referencing Variables", "SQL in Scalar Expressions", "Modifying the Content of Table Variables", "UNNEST Function", "Emptiness Check for Tables and Table Variables", "Get Number of Records for Tables and Table Variables", "Set an Element of an Array", "Return an Element of an Array", "TRIM_ARRAY Function", "CARDINALITY Function", "Array Parameters for Procedures and Functions", "Open Cursor", "Close Cursor", "Fetch Query Results of a Cursor", "Attributes of a Cursor", "Looping Over Result Sets", "Updatable Cursor", "Anonymous Block"
+> - SAP HANA SQL Reference Guide for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA Database SQL Reference Guide (QRC 3/2026), "TO_BOOLEAN Function (Data Type Conversion)"
 >
-> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `406`) and `src/analyzer/sqlscript-kinds.ts` (`HANA-LINT-407`), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8). Type model and expression typer: `src/analyzer/sqlscript-types.ts` (§6 – §8), on the catalog `docs/specs/catalogs/type-conversions.json` (generated `src/analyzer/type-catalog.ts`, `npm run build:reference-catalogs`).
+> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `406`) and `src/analyzer/sqlscript-kinds.ts` (`HANA-LINT-407`), `src/analyzer/sqlscript-literals.ts` (`HANA-LINT-408`, `409`), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8). Type model and expression typer: `src/analyzer/sqlscript-types.ts` (§6 – §8), on the catalog `docs/specs/catalogs/type-conversions.json` (generated `src/analyzer/type-catalog.ts`, `npm run build:reference-catalogs`).
 
-The rules of this file check that a SQLScript value or variable is used as its declaration allows, that every variable a routine assigns is declared once, and that every condition it signals or handles is declared. §6 – §8 define the types that the type checks compare: they report nothing by themselves. §9 checks the kind of a value (scalar, table, array, cursor) against its position.
+The rules of this file check that a SQLScript value or variable is used as its declaration allows, that every variable a routine assigns is declared once, and that every condition it signals or handles is declared. §6 – §8 define the types that the type checks compare: they report nothing by themselves. §9 checks the kind of a value (scalar, table, array, cursor) against its position, §10 a literal against the type of its target.
 
 ## 1. Principles
 
@@ -37,6 +38,8 @@ The rules of this file check that a SQLScript value or variable is used as its d
 | `HANA-LINT-405` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A value that is no table assigned to a name that no parameter or declaration in scope has. |
 | `HANA-LINT-406` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A condition name in `SIGNAL`, `RESIGNAL` or a handler's condition list that no declaration in scope has. |
 | `HANA-LINT-407` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A value of the wrong kind for its position: a table variable, array or cursor where a scalar is expected, a scalar where a table is expected, or an index on a value that takes none. |
+| `HANA-LINT-408` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A literal default or assigned literal that the declared type cannot hold: no number, no valid date or time, outside the range, too long, or of a type that does not convert. |
+| `HANA-LINT-409` | `Hint` | off | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A literal that fits only through an implicit conversion: a quoted number for a numeric target, a number for a string target. |
 
 ## 3. Writes
 
@@ -603,5 +606,106 @@ AS BEGIN
   lv_count = RECORD_COUNT(:lt_orders) + CARDINALITY(:la_ids) + :la_ids[1];  -- no finding
   lv_count = (SELECT COUNT(*) FROM :lt_orders) + 1;                         -- no finding: a scalar subquery
   SELECT COUNT(*) INTO ev_count FROM :it_types;                             -- no finding: a named type is unknown
+END;
+```
+
+## 10. Literal Values
+
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "Data Types" § Typed Constants, "Numeric Data Types", "Character String Data Types", "Binary Data Types", "Datetime Data Types" § Datetime Session Variables, Date Formats, Time Formats, Timestamp Formats, "Data Type Conversion" § Example, "Boolean Data Type", "TO_BOOLEAN Function (Data Type Conversion)"; SAP HANA Cloud, SAP HANA Database SQL Reference Guide, the same topics; SAP HANA SQLScript Reference for SAP HANA Platform, "Scalar Variables", "Procedure Parameters", "Anonymous Block", "Supported Error Codes" (`ERR_SQL_INS_LARGE_VALUE` 274, `ERR_SQL_INV_DATETIME_VAL` 303, `ERR_SQL_NUM_OUT_OF_RANGE` 307, `ERR_SQL_OVERFLOW_NUMERIC` 314, `ERR_SQL_INV_NUMBER` 339)
+
+A literal that its target type cannot hold fails when the routine runs, often only on the path that reads the variable. `HANA-LINT-408` reports a literal that does not fit its target; `HANA-LINT-409` a literal that fits only through an implicit conversion nobody asked for.
+
+### 10.1 Targets
+
+A literal is the whole value: a literal of §6.3, also with a sign or in parentheses. Any operation, variable or function result is no literal and is not checked. The target is a `scalar` of a built-in type (§6.2):
+
+| Value | Target type |
+| :--- | :--- |
+| The default of a `DECLARE` variable or of a header declaration, also `CONSTANT` (`DEFAULT`, `=`, `:=`) | the declared type; one finding for `DECLARE a, b <type> = <literal>` |
+| The default of a routine parameter (`DEFAULT`), and the value bound to a parameter of an anonymous block (`=>`) | the parameter's type |
+| The value of `<name> = <literal>;` or `<name> := <literal>;` | the type of the variable or parameter |
+| The value of `<array>[<index>] = <literal>;` | the element type |
+| The value of `<row>.<field> = <literal>;` and `<table>.<column>[<index>] = <literal>;` | the type of the field or column of an inline `ROW (...)` / `TABLE (...)` |
+
+Not a target: an array, table or row as a whole, a named type, `LIKE`, `AUTO`, an `INTO` list, an argument of `CALL`, a name that two symbols of one scope share, and every symbol of a routine with `##IF` / `##ifdef` conditional compilation (§9.2).
+
+### 10.2 Facts
+
+<!-- wording: facts -->
+| Conversion | What the guides state | Topic |
+| :--- | :--- | :--- |
+| a number to an integer type, `REAL` or `DOUBLE` | digits after the decimal point are cut off toward 0; a value below the smallest or above the largest value of the type is a numeric overflow | "Data Type Conversion" § Example, "Numeric Data Types" |
+| a number to `DECIMAL(p, s)` | digits after the decimal point beyond `s` are rounded; the digits before it cannot be cut | "Data Type Conversion" § Example, "Numeric Data Types" |
+| a string to a numeric type | nothing is cut: a string that is no number, and one with decimal places for an integer type, is an invalid number; a number outside the range is an overflow | "Data Type Conversion" § Example |
+| a string to a datetime type | parts the target has not are dropped; a value that is no date or time is an invalid `DATE`, `TIME` or `TIMESTAMP` value | "Data Type Conversion" § Example |
+| `VARCHAR(n)`, `NVARCHAR(n)`, `ALPHANUM(n)` | `n` is the maximum length: bytes for `VARCHAR` in a declaration, characters for `NVARCHAR` | "Character String Data Types" |
+| `VARBINARY(n)`, `BINARY(n)` `[CLOUD]` | `n` is the maximum length in bytes | "Binary Data Types" |
+| date strings | `YYYY-MM-DD`, `YYYY/MM/DD`, `YYYY/MM-DD`, `YYYY-MM/DD`, `YYYYMMDD`; year 0001 to 9999, month 1 to 12, day 1 to 31; shorter parts are padded with zeros; `''`, `0000-00-00` and `00000000` are the empty date | "Datetime Data Types" § Date Formats |
+| time strings | `HH24:MI:SS`, `HH:MI[:SS][AM\|PM]`, `HH24:MI[:SS]`; minute and second 0 to 59 | "Datetime Data Types" § Time Formats |
+| timestamp strings | a date and a time, with up to seven digits of a second's fraction | "Datetime Data Types" § Timestamp Formats |
+| session formats | `DATE_FORMAT`, `TIME_FORMAT`, `SECONDDATE_FORMAT` and `TIMESTAMP_FORMAT` replace the default format of a session | "Datetime Data Types" § Datetime Session Variables |
+
+**Read with care**, each in favour of no finding (§1 rule 2):
+
+- **Hour 24.** The `TIME` text allows hours 0 to 24, the table of time formats 0 to 23. Hour 24 is not reported.
+- **Session formats.** A session may put day and month, or the parts of a time, in another order. A date is reported only when it is none with its second and third part read either way (`'2024-13-45'`, `'2024-02-30'`), a time only when a part is above 59 or no part can be the hour. `'2024-13-12'` (13 December with the parts swapped) is not reported.
+- **Length.** The guides give `n` as the maximum length of a string or binary type, and the error code for a value that is too large, but no statement on a SQLScript variable that gets a longer value. `HANA-LINT-408` reports it: the value cannot be what the declaration says. Only a string with more characters than `n` is reported, which is more bytes than `n` in every encoding.
+- **Scale.** A number with more decimal places than a `DECIMAL(p, s)` target is rounded, so it is not reported. For a string with too many decimal places the guides give one example, with an integer target; a `DECIMAL(p, s)` target is not reported.
+- **Rounding up.** `999.995` for `DECIMAL(5, 2)` may round to a value with one digit more. Only the digits as written are counted.
+- **`BOOLEAN`.** "Boolean Data Type" names the values `TRUE`, `FALSE` and `UNKNOWN`, and says that a client without a boolean type gets 1 and 0. `TO_BOOLEAN` converts `0`, `1` and five strings. Neither SQL Reference says whether a number or a string becomes a `BOOLEAN` without that function, and no conversion table has the type (§7.1). No rule reports a literal for a `BOOLEAN` target, or a boolean literal for another target, until a live SAP HANA database settles it.
+- **Other strings.** A string with digits that has none of the default shapes (`'31.01.2024'`, `'Jan 31, 2024'`) may fit a session format and is not reported. A string with spaces around its value, an empty string for a numeric target, and a string that starts with `0x` are not reported either.
+
+### 10.3 `HANA-LINT-408` — Literal Does Not Fit the Declared Type
+
+- **Trigger:** a literal for a target of §10.1 in one of the rows below.
+- **Severity:** `error`.
+- **Span:** the literal.
+
+| # | Target | Literal | Reported when | Message |
+| :--- | :--- | :--- | :--- | :--- |
+| 1 | any | a string, binary string, typed date, time or timestamp | the conversion catalog (§7.3) gives `none` or `explicit` for the literal's type and the target on every target platform | `Cannot assign TIME'10:30:00' to a DATE target: SAP HANA does not convert TIME to DATE.` / `...: SAP HANA converts TIME to TIMESTAMP only with CAST or a conversion function.` |
+| 2 | numeric | a string | it is no number: not `[+-] <digits> [. <digits>] [E [+-] <digits>]` | `'many' is no number and cannot become INTEGER.` |
+| 3 | `TINYINT`, `SMALLINT`, `INTEGER`, `BIGINT` | a string | it is a number with decimal places | `'12.5' has decimal places and cannot become INTEGER: a string converts to an integer type only as a whole number.` |
+| 4 | `TINYINT`, `SMALLINT`, `INTEGER`, `BIGINT`, `DOUBLE` | a number, or a string that is one | its value without the decimal places is outside the limits of the type (§7.1) | `300 is outside the range of TINYINT (0 to 255).` |
+| 5 | `DECIMAL(p, s)` | a number, or a string that is one | it has more than `p - s` digits before the decimal point | `12345.6 has 5 digits before the decimal point, and DECIMAL(5, 2) holds 3.` |
+| 6 | a character type with a length | a string | it has more characters than the length | `'ABCD' has 4 characters, and VARCHAR(3) holds 3.` |
+| 7 | a binary type with a length | a binary string | it has more bytes than the length | `X'0011223344' has 5 bytes, and VARBINARY(4) holds 4.` |
+| 8 | `DATE`, `SECONDDATE`, `TIMESTAMP`; any target for `DATE'...'` and `TIMESTAMP'...'` | a string or typed literal in a date shape, alone or before a time | the date is none (§10.2) | `'2024-13-45' is no valid date and cannot become DATE.` / `DATE'2024-13-45' is no valid date.` |
+| 9 | `TIME`, `SECONDDATE`, `TIMESTAMP`; any target for `TIME'...'` and `TIMESTAMP'...'` | a string or typed literal in a time shape, alone or after a date | the time is none (§10.2) | `'10:75:00' is no valid time and cannot become TIME.` |
+| 10 | a datetime type | a string without a digit that is not empty | always | `'tomorrow' holds no date or time and cannot become DATE.` |
+
+- A number is read exactly, without floating-point arithmetic: `9223372036854775808` is one above the largest `BIGINT`. A hexadecimal number (`0x1F`) is a whole number.
+- Shapes of rows 8 and 9: a date is `<y>-<m>-<d>` with `-` or `/` and one to four, one to two and one to two digits, or eight digits; a time is `<h>:<m>[:<s>[.<fraction>]]` with an optional `AM` / `PM`; a timestamp is a date, a space or `T`, and a time.
+- **Not reported:** the cases of §10.2; a literal of the target's own family that fits; `NULL`; a number for a floating-point `DECIMAL`, `SMALLDECIMAL` or `REAL` target, whose limits the guides do not give as values; a string for a `VARCHAR` or `NVARCHAR` target without a length; a pair of types the catalog does not hold (`undefined`, §7.3).
+
+### 10.4 `HANA-LINT-409` — Implicit Conversion of a Literal
+
+- **Facts:** the conversion tables convert a character string to every numeric type when the value is valid, and every numeric type to a character string (§7.2). The conversion happens when the routine runs.
+- **Trigger:** a literal for a target of §10.1 that `HANA-LINT-408` does not report, and that is
+  1. a string that is a number, without spaces around it, for a numeric target; or
+  2. a number for a character string target.
+- **Severity:** `hint`. **Default:** off: the code is valid, and a quoted number or a bare number is sometimes written on purpose. `"hanasql.analyze.rules": { "HANA-LINT-409": "hint" }` (or any severity) turns it on.
+- **Span:** the literal.
+- **Message:** `'12' is a string: SAP HANA converts it to INTEGER when the routine runs. Write the number without quotes.` (1); `12 is a number: SAP HANA converts it to a string for NVARCHAR(10). Write it in quotes if a string is meant.` (2)
+- **QuickFix:** `Remove the quotes: 12` (preferred), for case 1 when the value is one string token: the token, with an `N` prefix, is replaced by its number. Case 2 has no QuickFix: whether the string should read `12` or `12.0` is not certain.
+- **Not reported:** a string for a datetime target, which is the usual way to write a date; a string that `HANA-LINT-408` reports.
+
+```sql
+CREATE PROCEDURE p_defaults (IN iv_limit TINYINT DEFAULT 300)  -- HANA-LINT-408: outside 0 to 255
+AS BEGIN
+  DECLARE lv_qty INTEGER DEFAULT 'many';            -- HANA-LINT-408: no number
+  DECLARE lv_day DATE DEFAULT '2024-13-45';         -- HANA-LINT-408: no valid date
+  DECLARE lv_rate DECIMAL(5, 2) DEFAULT 12345.6;    -- HANA-LINT-408: 5 digits before the decimal point
+  DECLARE lv_code VARCHAR(3) DEFAULT 'ABCD';        -- HANA-LINT-408: 4 characters
+  DECLARE lc_noon CONSTANT DATE = TIME'12:00:00';   -- HANA-LINT-408: TIME does not convert to DATE
+  DECLARE lv_step INTEGER = '10';                   -- HANA-LINT-409, when turned on. QuickFix: Remove the quotes: 10
+  DECLARE lv_label NVARCHAR(10) = 42;               -- HANA-LINT-409, when turned on
+  DECLARE la_codes NVARCHAR(2) ARRAY;
+
+  la_codes[1] = 'ABC';                              -- HANA-LINT-408: 3 characters for NVARCHAR(2)
+  lv_qty = -2147483649;                             -- HANA-LINT-408: below the smallest INTEGER
+  lv_rate = 999.994;                                -- no finding: the decimal places are rounded
+  lv_day = '2024-02-29';                            -- no finding
+  lv_day = DATE'2024-01-31';                        -- no finding
 END;
 ```

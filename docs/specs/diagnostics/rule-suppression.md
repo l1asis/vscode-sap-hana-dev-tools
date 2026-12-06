@@ -28,7 +28,7 @@ Each analyzer returns its diagnostics unfiltered. Embedded SQL is the one except
 | Value | `off` drops every diagnostic of the rule. A severity replaces the rule's own severity, including a severity the rule picks per finding (`HANA-PERF-001` on `cloud`, `HANA-LINT-008`). Any other value is ignored. |
 | `AnalyzerOptions` | `rules: Readonly<Record<string, RuleSetting>>` |
 
-**Rules that are off by default:** `HANA-LINT-403` (`type-rules.md`). Such a rule is reported only when the setting gives it a severity, and then with that severity; without an entry, or with `off`, it is dropped. The list is `DEFAULT_OFF_RULES` in `src/analyzer/suppression.ts`.
+**Rules that are off by default:** `HANA-LINT-403` and `HANA-LINT-409` (`type-rules.md`). Such a rule is reported only when the setting gives it a severity, and then with that severity; without an entry, or with `off`, it is dropped. The list is `DEFAULT_OFF_RULES` in `src/analyzer/suppression.ts`.
 
 The setting is the only way to silence a rule in a file that cannot hold comments: HDI JSON artifacts (§3.3) and the files of the "Other" family. It also changes severities, which no comment can.
 

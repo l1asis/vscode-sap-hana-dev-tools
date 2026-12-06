@@ -1,0 +1,20 @@
+-- HANA-LINT-408: literals that their declared types cannot hold.
+-- HANA-LINT-409 (off by default) would also report the quoted number of lv_step.
+PROCEDURE "app.sales::SET_DEFAULTS" (
+  IN iv_batch TINYINT DEFAULT 500,
+  OUT ev_code VARCHAR(3)
+)
+  LANGUAGE SQLSCRIPT
+  SQL SECURITY INVOKER
+  READS SQL DATA AS
+BEGIN
+  DECLARE lv_qty INTEGER DEFAULT 'many';
+  DECLARE lv_due DATE DEFAULT '2024-13-45';
+  DECLARE lv_rate DECIMAL(5, 2) DEFAULT 12345.6;
+  DECLARE lv_step INTEGER = '10';
+  DECLARE lc_noon CONSTANT DATE = TIME'12:00:00';
+
+  SELECT COUNT(order_id) INTO lv_qty FROM "app.sales::ORDERS"
+    WHERE due_date BETWEEN :lc_noon AND :lv_due AND tax_rate < :lv_rate AND batch_no = :iv_batch + :lv_step;
+  ev_code = 'ABCD';
+END;
