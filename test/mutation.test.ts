@@ -90,10 +90,6 @@ const COMPOUND_STARTERS = new Set(['IF', 'WHILE', 'FOR', 'LOOP']);
  */
 const KNOWN_GAPS: ReadonlyMap<string, string> = new Map<string, string>([
   [
-    'sqlscript.sql#variable and cursor declarations between AS and BEGIN:7:drop-order-by-list',
-    'the query of a cursor declared between a routine header and BEGIN is not parsed by the consuming parser',
-  ],
-  [
     'formatting.sql#R routine written on one line:1:drop-top-semicolon',
     'an R body that ends on its own line ends at an END followed by `;`: without it, the body runs to the end of the text',
   ],

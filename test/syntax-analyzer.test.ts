@@ -2662,3 +2662,17 @@ test('HANA-SYN-023: a pragma in front of a routine parameter is no parameter', (
   const scoped = syn("CREATE PROCEDURE p (@pushscope(@AnalyzerSuppress('X')) IN a INT) AS BEGIN SELECT :a FROM DUMMY; END;");
   assert.ok(scoped.some((d) => d.ruleId === 'HANA-SYN-023'), scoped.map((d) => d.message).join('\n'));
 });
+
+test('the query of a cursor declared between a routine header and BEGIN is checked like one in a block', () => {
+  const shown = (text: string): string[] => syntaxDiags('hanasql', text).filter((d) => d.category === 'syntax').map((d) => `${d.ruleId} '${text.slice(d.start, d.end)}': ${d.message}`);
+  const proc = (cursor: string): string => `CREATE PROCEDURE p (OUT o NVARCHAR(10)) AS\n  ${cursor}\n  lv INT;\nBEGIN\n  OPEN c(1);\n  FETCH c INTO o;\n  CLOSE c;\nEND;`;
+  assert.deepEqual(shown(proc('CURSOR c (k INT) FOR SELECT code FROM regions WHERE id = :k ORDER BY;')), [
+    "HANA-SYN-025 'ORDER BY': Incomplete ORDER BY clause: missing sort expression after 'BY'.",
+  ]);
+  assert.deepEqual(shown(proc('DECLARE CURSOR c (k INT) FOR SELECT code FROM regions JOIN areas WHERE id = :k;')), [
+    "HANA-SYN-025 'areas': Incomplete join: missing 'ON' after 'areas'.",
+  ]);
+  // Negative: valid header cursors, with and without DECLARE and parameters, stay clean
+  assert.deepEqual(shown(proc('DECLARE CURSOR c (k INT) FOR SELECT code FROM regions WHERE id = :k ORDER BY code;')), []);
+  assert.deepEqual(shown('CREATE PROCEDURE p AS\n  CURSOR c FOR SELECT a FROM t;\nBEGIN\n  OPEN c;\n  CLOSE c;\nEND;'), []);
+});
