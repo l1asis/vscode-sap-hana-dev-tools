@@ -409,7 +409,8 @@ export function checkSqlScriptOrderAndContext(opts: SqlContextOptions): void {
     message: string,
     severity: DiagnosticSeverityLevel = 'error',
     tags?: readonly DiagnosticTagKind[],
-    fixes: readonly CodeFixSuggestion[] = []
+    fixes: readonly CodeFixSuggestion[] = [],
+    endTok: Token = tok
   ): void => {
     if (unclosedStarts.has(tok.start) || unmatchedCloseStarts.has(tok.start)) return;
     const line = findLineNumber(lineStarts, baseOffset + tok.start);
@@ -421,7 +422,7 @@ export function checkSqlScriptOrderAndContext(opts: SqlContextOptions): void {
       ...(tags ? { tags } : {}),
       message,
       start: baseOffset + tok.start,
-      end: baseOffset + tok.end,
+      end: baseOffset + endTok.end,
       fixes,
     });
   };
@@ -457,7 +458,7 @@ export function checkSqlScriptOrderAndContext(opts: SqlContextOptions): void {
 
   /**
    * Parses a routine/library/trigger/`DO` header at statement start with the consuming header parser
-   * (`parseRoutineHeader`), reports its syntax issues (`HANA-SYN-021` / `HANA-SYN-040`), and validates
+   * (`parseRoutineHeader`), reports its syntax issues (`HANA-SYN-005` / `HANA-SYN-021` / `HANA-SYN-025` / `HANA-SYN-040`), and validates
    * clause placement and compatibility (`HANA-SYN-028`).
    * Returns `nextIdx` pointing immediately after `BEGIN` if a block was opened, or after `;`/EOF otherwise.
    */
@@ -502,7 +503,16 @@ export function checkSqlScriptOrderAndContext(opts: SqlContextOptions): void {
           });
         }
       }
-      emitDiag(tok, iss.ruleId, iss.message, 'error', undefined, fixes);
+      if (iss.ruleId === 'HANA-SYN-005') {
+        // A misplaced pragma scope: its place in the header replaces the lexical "after a single pragma" report of the
+        // same scope (syntax-rules.md `HANA-SYN-005` item 5).
+        const at = baseOffset + tok.start;
+        for (let k = diagnostics.length - 1; k >= 0; k--) {
+          if (diagnostics[k].ruleId === 'HANA-SYN-005' && diagnostics[k].start === at) diagnostics.splice(k, 1);
+        }
+      }
+      const endTok = iss.endTokIdx !== undefined ? codeTokens[iss.endTokIdx] : undefined;
+      emitDiag(tok, iss.ruleId, iss.message, 'error', undefined, fixes, endTok ?? tok);
     }
 
     const kindTok = codeTokens[hdr.kindIdx];

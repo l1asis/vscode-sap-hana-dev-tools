@@ -37,8 +37,10 @@ export interface HeaderClause {
 }
 
 export interface HeaderIssue {
-  readonly ruleId: 'HANA-SYN-021' | 'HANA-SYN-025' | 'HANA-SYN-040';
+  readonly ruleId: 'HANA-SYN-005' | 'HANA-SYN-021' | 'HANA-SYN-025' | 'HANA-SYN-040';
   readonly tokIdx: number;
+  /** The last token of the span, when it is longer than the token at `tokIdx`. */
+  readonly endTokIdx?: number;
   readonly message: string;
   /** Replace the token at `tokIdx` with `replaceWith`, or insert `insertBefore` in front of it. */
   readonly replaceWith?: string;
@@ -158,6 +160,21 @@ export function parseRoutineHeader(
     return -1;
   };
 
+  /** `true` at the `@` of a pragma `@<name>` (`syntax-rules.md` `HANA-SYN-005`). */
+  const isPragma = (k: number): boolean => text(k) === '@' && tokens[k]?.type === 'other' && tokens[k + 1]?.type === 'word' && !tokens[k + 1].wsBefore;
+  /** `true` at the `@` of a pragma scope, `@pushscope(...)` or `@popscope()`. */
+  const isPragmaScope = (k: number): boolean => isPragma(k) && /^(?:PUSHSCOPE|POPSCOPE)$/.test(up(k + 1));
+  /** The index after the pragma at `k` and its `(...)`, or `-1` when its `(` is not closed. */
+  const pragmaEnd = (k: number): number => {
+    if (text(k + 2) !== '(') return k + 2;
+    const close = matchParen(k + 2);
+    return close < 0 ? -1 : close + 1;
+  };
+  /** `HANA-SYN-005` item 5: the pragma scope at `k` is not allowed `where`. */
+  const misplacedScope = (k: number, where: string, instead: string): void => {
+    issue('HANA-SYN-005', k, `Pragma scope '@${text(k + 1)}' is not allowed ${where}; use single pragmas before ${instead}.`, { endTokIdx: k + 1 });
+  };
+
   /** `HANA-SYN-025`: `TABLE ()` at `open` has no column definition (`syntax-rules.md` `HANA-SYN-025` item 9). */
   const emptyTableType = (open: number): void => {
     if (text(open) === '(' && text(open + 1) === ')') issue('HANA-SYN-025', open, "Incomplete table type: missing column definition after '('.");
@@ -177,6 +194,17 @@ export function parseRoutineHeader(
    * or `=>`.
    */
   const checkParams = (open: number, close: number): void => {
+    // `HANA-SYN-005` item 5: a pragma scope anywhere in the list, before or after a parameter.
+    for (let j = open + 1, depth = 0; j < close; j++) {
+      if (text(j) === '(') depth++;
+      else if (text(j) === ')') depth--;
+      else if (depth === 0 && isPragmaScope(j)) {
+        misplacedScope(j, 'in a parameter list', 'a parameter');
+        const end = pragmaEnd(j);
+        if (end < 0) break;
+        j = end - 1;
+      }
+    }
     const ends = (k: number): boolean => k >= close || text(k) === ',' || text(k) === '=>' || up(k) === 'DEFAULT';
     let k = open + 1;
     while (k < close) {
@@ -602,6 +630,31 @@ export function parseRoutineHeader(
   while (i < tokens.length) {
     const t = tokens[i];
     const w = up(i);
+
+    if (asIdx >= 0 && (kind === 'procedure' || kind === 'function') && !builtin && !isVirtual && isPragma(i)) {
+      // The declaration section takes single pragmas before a declaration, but no pragma scope (`HANA-SYN-005` item 5).
+      if (isPragmaScope(i)) {
+        misplacedScope(i, "between 'AS' and 'BEGIN'", 'a declaration');
+        const end = pragmaEnd(i);
+        inJunk = false;
+        i = end < 0 ? i + 2 : end;
+        continue;
+      }
+      let r = i;
+      while (isPragma(r) && !isPragmaScope(r) && pragmaEnd(r) > 0) r = pragmaEnd(r);
+      const afterDecl = r > i && !isPragma(r) ? parseDeclaration(r) : -1;
+      if (afterDecl >= 0) {
+        inJunk = false;
+        i = afterDecl;
+        continue;
+      }
+      if (r > i && isPragmaScope(r)) {
+        // single pragmas, then a scope: the scope is reported at the next step, and the declaration after it is read
+        inJunk = false;
+        i = r;
+        continue;
+      }
+    }
 
     if (asIdx >= 0 && (kind === 'procedure' || kind === 'function') && !builtin && !isVirtual && text(i) !== ';') {
       // A header clause word after `AS` (`AS READS SQL DATA BEGIN`, HANA-SYN-028) is a misplaced clause unless a
