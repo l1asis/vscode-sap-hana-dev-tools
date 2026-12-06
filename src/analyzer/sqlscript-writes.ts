@@ -1,6 +1,7 @@
 /**
- * `HANA-LINT-401` – `403`: writes to a `CONSTANT` and to `IN` parameters; `HANA-LINT-404` – `405`: a name declared
- * twice in one scope, and an assignment to a name that is not declared `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`.
+ * `HANA-LINT-401` – `403`: writes to a `CONSTANT` and to `IN` parameters; `HANA-LINT-404` – `406`: a name declared
+ * twice in one scope, an assignment to a name that is not declared, and a condition name that is not declared
+ * `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`.
  *
  * Reads the classified writes of the SQLScript resolver (`sqlscript-symbols.ts`): assignments, `INTO` targets,
  * table variable operations and `CALL` outputs. A `CALL` argument counts only when the callee is a routine of the
@@ -15,9 +16,12 @@ import {
   type SqlScriptOccurrence,
   type SqlScriptRoutineSignature,
   type SqlScriptSymbol,
+  type SqlScriptRoutine,
   type SqlScriptSymbolTable,
+  type SqlScriptUndeclaredCondition,
 } from './sqlscript-symbols';
-import { type AnalyzerDiagnostic } from './types';
+import { damerauLevenshtein } from './typo';
+import { type AnalyzerDiagnostic, type CodeFixSuggestion } from './types';
 
 /** `true` when the occurrence writes its symbol (type-rules.md §3). */
 function isWrite(o: SqlScriptOccurrence, sigs: ReadonlyMap<string, SqlScriptRoutineSignature>): boolean {
@@ -83,7 +87,7 @@ function duplicateMessage(text: string, symbol: SqlScriptSymbol): string | null 
   return DUPLICATE_MESSAGES[symbol.kind]?.(name) ?? null;
 }
 
-/** Adds the `HANA-LINT-404` and `HANA-LINT-405` findings of `text` to `out` (type-rules.md §5). */
+/** Adds the `HANA-LINT-404` – `HANA-LINT-406` findings of `text` to `out` (type-rules.md §5). */
 export function checkDeclarations(text: string, out: AnalyzerDiagnostic[]): void {
   const table = sqlScriptSymbolsOf(text);
   if (table.routines.length === 0) return;
@@ -104,4 +108,55 @@ export function checkDeclarations(text: string, out: AnalyzerDiagnostic[]): void
       fixes: [],
     });
   }
+  const conditional = new Map<SqlScriptRoutine, boolean>();
+  for (const c of table.undeclaredConditions) {
+    if (c.routine.inLibrary) continue;
+    let skip = conditional.get(c.routine);
+    if (skip === undefined) conditional.set(c.routine, (skip = hasConditionalCompilation(table, c.routine)));
+    if (skip) continue;
+    const name = text.slice(c.start, c.end);
+    out.push({
+      ruleId: 'HANA-LINT-406',
+      category: 'lint',
+      severity: 'error',
+      message: `Condition '${name}' is not declared: declare it with DECLARE ${name} CONDITION before signaling or handling it.`,
+      start: c.start,
+      end: c.end,
+      fixes: conditionTypoFixes(text, c),
+    });
+  }
+}
+
+/** `true` when the routine has `##IF` / `##ifdef` conditional compilation (type-rules.md `HANA-LINT-406`). */
+function hasConditionalCompilation(table: SqlScriptSymbolTable, routine: SqlScriptRoutine): boolean {
+  return table.tokens.some((t) => t.type === 'word' && t.text.startsWith('##') && t.start >= routine.start && t.start < routine.end);
+}
+
+/**
+ * The `HANA-LINT-406` typo fix: the one visible condition of the same first letter that is closest to the name, at
+ * most one edit away (names of up to five characters) or two, for names of four or more characters.
+ */
+function conditionTypoFixes(text: string, c: SqlScriptUndeclaredCondition): CodeFixSuggestion[] {
+  const typo = c.name.toUpperCase();
+  if (typo.length < 4) return [];
+  let best: SqlScriptSymbol | null = null;
+  let bestDist = Infinity;
+  let tied = false;
+  for (const v of c.visible) {
+    const cand = v.name.toUpperCase();
+    if (cand[0] !== typo[0]) continue;
+    const d = damerauLevenshtein(typo, cand);
+    if (d > (Math.min(typo.length, cand.length) <= 5 ? 1 : 2)) continue;
+    if (d < bestDist) {
+      best = v;
+      bestDist = d;
+      tied = false;
+    } else if (d === bestDist) {
+      tied = true;
+    }
+  }
+  if (!best || tied) return [];
+  const written = text.slice(c.start, c.end);
+  const want = text.slice(best.start, best.end);
+  return [{ title: `Replace '${written}' with '${want}'`, kind: 'quickfix', isPreferred: true, edits: [{ start: c.start, end: c.end, newText: want }] }];
 }
