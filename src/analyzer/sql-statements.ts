@@ -58,6 +58,11 @@ export interface StatementWalkerHooks {
    * `DECLARE EXIT | CONTINUE HANDLER FOR <condition>` header, which no `;` separates from it.
    */
   readonly checkStatement?: (start: number, end: number, scope: StatementScope, handlerBody: boolean) => void;
+  /**
+   * Validates a cursor declaration between a routine header's `AS` and `BEGIN` (`[DECLARE] CURSOR <c> [(<params>)] FOR
+   * <query>`): `start` is its `DECLARE` or `CURSOR`, `end` the index of its `;`.
+   */
+  readonly checkHeaderCursor?: (start: number, end: number) => void;
   /** Validates an `IF` / `ELSEIF` / `WHILE` condition spanning `[start, end)`; `tokens[end]` is `THEN` / `DO`. */
   readonly checkCondition?: (start: number, end: number, keyword: string) => void;
   /**
@@ -842,6 +847,7 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
       // A management form (`ALTER FUNCTION f DROP CACHE`) has no body: at the top level it is scanned as a simple
       // statement, which the next statement may end (`HANA-SYN-025` item 6b).
       if (hdr && !(hdr.isManagementForm && scope === 'top' && topChecks)) {
+        for (const d of hdr.declarations) if (d.kind === 'cursor') hooks?.checkHeaderCursor?.(d.startIdx, d.endIdx);
         if (hdr.beginIdx < 0) return hdr.nextIdx;
         // A body in another language: an R or GraphScript body is blanked (`foreign-bodies.ts`), so its `END` follows
         // `BEGIN` and the walk goes on after it. Any other body ends the walk.

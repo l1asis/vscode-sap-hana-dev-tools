@@ -4316,6 +4316,14 @@ export function createClauseHooks(
 
   return {
     checkStatement: (start, end, scope, handlerBody) => run(start, end, scope, () => statement(scope), handlerBody),
+    // `[DECLARE] CURSOR <c> [(<params>)] FOR <query>` between a routine header's `AS` and `BEGIN`
+    checkHeaderCursor: (start, end) =>
+      run(start, end, 'block', () => {
+        eat('DECLARE');
+        if (!eat('CURSOR') || !isNameTok(i)) throw BAIL;
+        i++;
+        cursorTail();
+      }),
     missingKeyword: (start, end, keyword, production) => {
       let body = -1;
       run(start, end, 'condition', () => {
