@@ -26268,7 +26268,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "signatures": [
       "NULLIF(<expression1>, <expression2>)"
     ],
-    "returnType": "INTEGER",
+    "returnType": "type of <expression1>, or INTEGER for TINYINT and SMALLINT",
     "description": "NULL when both expressions are equal, else <expression1>."
   },
   {
