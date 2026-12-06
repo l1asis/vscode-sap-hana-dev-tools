@@ -228,7 +228,7 @@
     { "from": ["TEXT", "BINTEXT"], "to": ["VARCHAR", "NVARCHAR"], "mode": "explicit", "platforms": ["XSC", "XSA", "HDI"],
       "source": "SAP HANA SQL Reference Guide for SAP HANA Platform, \"Large Object (LOB) Data Types\"" },
     { "from": ["VARBINARY"], "to": ["VARCHAR", "NVARCHAR"], "mode": "check", "platforms": ["XSC", "XSA", "HDI", "CLOUD"],
-      "source": "SAP HANA SQL Reference Guide for SAP HANA Platform, \"Binary Data Types\"; SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"Binary Data Types\"",
+      "source": "SAP HANA SQL Reference Guide for SAP HANA Platform, \"Binary Data Types\", \"TO_NVARCHAR Function (Data Type Conversion)\"; SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"Binary Data Types\"",
       "note": "Up to 8192 bytes. Replaces the '-' of the Character String Data Type Conversion Table, which contradicts the Binary Data Types topic." },
     { "from": ["ST_GEOMETRY", "ST_POINT", "ST_CIRCULARSTRING", "ST_GEOMETRYCOLLECTION", "ST_LINESTRING", "ST_MULTILINESTRING", "ST_MULTIPOINT", "ST_MULTIPOLYGON", "ST_POLYGON"],
       "to": ["VARCHAR", "NVARCHAR", "CHAR", "NCHAR", "CLOB", "NCLOB", "VARBINARY"], "mode": "explicit", "platforms": ["XSC", "XSA", "HDI"],

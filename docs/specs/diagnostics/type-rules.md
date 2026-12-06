@@ -291,7 +291,7 @@ A literal is a `scalar` whose `literal` records its form and value, so that a ru
 | `TRUE`, `FALSE`, `UNKNOWN` | `boolean` | `BOOLEAN` |
 | `NULL` | — | `null` |
 
-- The guides give no type to a number constant, so a number literal has the family only.
+- The guides give no type to a number constant (the "Data Types" example only names its columns `integer`, `decimal1`, `decimal2`, `hexadecimal`), so a number literal has the family only.
 - The value of a string is its characters with `''` read as one quote; its length counts characters. A binary string's value is its hexadecimal digits; its length is the number of bytes, rounded up.
 - A sign before a number literal is part of its value (`-42`); parentheses keep the literal. Any operation, a variable and a function result drop it.
 
@@ -318,6 +318,8 @@ A literal is a `scalar` whose `literal` records its form and value, so that a ru
 | array | cardinality 1 to 2147483646; element types: the numeric, character (`VARCHAR`, `NVARCHAR`), datetime, `VARBINARY` and LOB types (`CLOB`, `NCLOB`, `BLOB`) | — |
 
 `TIME` has no range in the catalog: the TIME topic allows hour 24, the table of TIME formats in the same topic hours 0 to 23. `REAL` has no limits in the guides.
+
+`BOOLEAN` is in no conversion table. "TO_BOOLEAN Function (Data Type Conversion)" converts `0`, `1`, `'0'`, `'1'`, `'true'`, `'false'` and `'unknown'` (any case) and rejects every other value; whether SAP HANA converts a number or string to `BOOLEAN` implicitly is not stated, so the catalog holds no `BOOLEAN` pair.
 
 ### 7.2 Conversion Tables
 
@@ -349,9 +351,10 @@ The "Data Type Conversion" topic prints one table per group of types (numeric, d
 
 **Conflicts**, recorded here and resolved in favour of no finding (§1 rule 2):
 
-- `VARBINARY` → `VARCHAR` / `NVARCHAR`: `-` in the character string table, convertible up to 8192 bytes in "Binary Data Types" (both guides). The catalog says `check`.
+- `VARBINARY` → `VARCHAR` / `NVARCHAR`: `-` in the character string table, convertible up to 8192 bytes in "Binary Data Types" (both guides); "TO_NVARCHAR Function (Data Type Conversion)" lists `VARBINARY` among its input types. The catalog says `check`. Read with rows as targets (the Platform label), the table's `VARBINARY` row and column would agree with "Binary Data Types", and `NVARCHAR` → `VARBINARY` would be `-`; the Cloud table, labelled rows = sources, prints the same cells. The catalog keeps `NVARCHAR` → `VARBINARY` `ok` as printed: no rule reports an `ok` pair.
 - `JSON` [CLOUD]: the topic allows conversions from `JSON` to four types only and says nothing converts to `JSON` but `PARSE_JSON`, and then that only implicit conversion to `JSON` is supported. The catalog holds the four conversions from `JSON` and nothing to `JSON`; every other pair with `JSON` is unknown.
 - Spatial types: implicit conversion is not supported, and the listed conversion functions are the only way to a string or binary type. The catalog holds those as `explicit`; a pair between two spatial types, and a conversion to a spatial type, are unknown. The Cloud guide has no such section, so the entries are Platform only.
+- **Searched without a hit** (`EXTERNAL_SOURCES.md` §2 S12): the SAP Help Portal and the SQL Reference PDFs of SAP HANA 2.0 SPS 03 and SPS 05 print the same tables and labels; web searches found no other SAP source for these three conflicts, the type of a number literal (§6.3), arithmetic result types beyond `DECIMAL(p, s)` (§8.3) or the type of a `CASE` with differing results (§8.5). Each stays as recorded until a live SAP HANA database confirms it.
 
 ### 7.3 Conversion Lookup
 
