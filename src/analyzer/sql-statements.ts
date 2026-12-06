@@ -32,6 +32,7 @@ import {
   SQLSCRIPT_STATEMENT_STARTERS,
   SQL_STATEMENT_STARTERS,
   STMT_BLOCK_END_STOP_PREV_WORDS,
+  END_COMPOUND_SUFFIXES,
   SUBSELECT_CONTEXT_WORDS,
   UNAMBIGUOUS_STMT_START_WORDS,
   VALID_DDL_MODIFIERS,
@@ -319,15 +320,17 @@ const CONTINUES_ON_NEXT_LINE = new Set<string>([';', ',', '(', '[', '.', '::', '
 
 /**
  * `tokens[i]` starts a line, and the token before it is no operator, punctuation, word of catalog role
- * `block-end-stop-prev`, pragma or handler header: the statement on the previous line is not continued. A statement
- * starter here begins a new statement, and the `;` before it is missing (`HANA-SYN-025` item 2a).
+ * `block-end-stop-prev`, pragma or handler header: the statement on the previous line is not continued. The kind word
+ * of `END FOR | IF | LOOP | WHILE` (catalog role `end-compound-suffix`) ends its statement. A statement starter here
+ * begins a new statement, and the `;` before it is missing (`HANA-SYN-025` item 2a).
  */
 export function startsLineAfterOpenStatement(tokens: readonly Token[], i: number): boolean {
   const tok = tokens[i];
   const prev = tokens[i - 1];
   if (!tok || !prev || tok.nlBefore === 0 || prev.type === 'op') return false;
   const prevUp = prev.type === 'word' ? prev.text.toUpperCase() : prev.text;
-  return !CONTINUES_ON_NEXT_LINE.has(prevUp) && !endsPragma(tokens, i - 1) && !startsHandlerAction(tokens, i);
+  const endsCompound = END_COMPOUND_SUFFIXES.has(prevUp) && tokens[i - 2]?.type === 'word' && tokens[i - 2].text.toUpperCase() === 'END';
+  return (endsCompound || !CONTINUES_ON_NEXT_LINE.has(prevUp)) && !endsPragma(tokens, i - 1) && !startsHandlerAction(tokens, i);
 }
 
 /**
@@ -402,6 +405,8 @@ export function startsTopLevelStatement(tokens: readonly Token[], k: number, stm
   if (w === 'SELECT' || withKind === 'query') {
     if (w === 'SELECT' && isPrivilegeSelect(tokens, k)) return false;
     if ((pw === 'ALL' || pw === 'DISTINCT') && SET_OPERATORS.has(up(k - 2))) return false;
+    // `CREATE VIEW v` + newline + `SELECT`: the view's query without its `AS`, which the view parser reports
+    if (before.length >= 2 && up(before[before.length - 2]) === 'VIEW' && (first === 'CREATE' || first === 'VIEW')) return false;
     // The query belongs to the statement after `INSERT`, `UPSERT`, `REPLACE`, a common table expression, ...; a `WITH` or
     // `FOR` clause (`WITH HINT (...)`, `FOR UPDATE`) takes none. A `FOR` that takes a query precedes it directly.
     const takesQuery = (j: number): boolean =>
