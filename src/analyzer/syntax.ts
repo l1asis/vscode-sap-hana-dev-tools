@@ -61,10 +61,12 @@ import {
   GENERAL_SQL_VALID_ROOTS,
   HDI_ROOT_TARGETS,
   HIERARCHY_CLAUSE_FUNCTIONS,
+  HIERARCHY_CLAUSE_STARTERS,
   INCOMPLETE_FROM_FOLLOW,
   INCOMPLETE_HAVING_FOLLOW,
   INCOMPLETE_WHERE_FOLLOW,
   INTERVAL_UNITS,
+  JOIN_STARTERS,
   JSON_CALL_CLAUSE_STARTERS,
   JSON_CLAUSE_CALL_NAMES,
   JSON_COLUMN_TRAILING_WORDS,
@@ -74,6 +76,7 @@ import {
   PARSER_OWNED_PARENS,
   CLAUSE_SYNTAX_CALLS,
   PAREN_EXPRESSION_PREV,
+  QUERY_CLAUSES,
   QUERY_START_PREV_WORDS,
   REGEXPR_CLAUSE_CALLS,
   REGEXPR_CLAUSE_WORDS,
@@ -84,6 +87,7 @@ import {
   SQL_TYPE_ARG_NAMES,
   SQL_TYPE_ARG_UNITS,
   SUBSELECT_CONTEXT_WORDS,
+  TABLE_OPTION_STARTERS,
   TYPED_LITERAL_WORDS,
   UNAMBIGUOUS_STMT_START_WORDS,
   VALID_DDL_MODIFIERS,
@@ -332,26 +336,58 @@ function mergeQuotedVariables(tokens: Token[]): Token[] {
 
 /**
  * The words that end the group the `(` at `open` starts, by what the group is (`syntax-rules.md` `HANA-SYN-003`,
- * *Missing `)`*). Tested at the group's depth outside a `CASE ... END` it holds, never on a word before `(`.
- * - Every group: a word of catalog role `block-stop` (not the `END` of `AS ROW END`), `THEN`, `DO`.
- * - A subquery (`(SELECT`, `(WITH`): a `SELECT` after a token other than `(`, `)` or a set operator [`ALL` | `DISTINCT`].
+ * *Missing `)`*). Tested at the group's depth outside a `CASE ... END` it holds.
+ * - Every group: a word of catalog role `block-stop` (not the `END` of `AS ROW END`), `THEN`, `DO`, and an `AND` / `OR`
+ *   that starts a line left of the `(` (`columnOf` gives the column of an offset).
+ * - The arguments of the lower bound of `BETWEEN` (`BETWEEN <name> (`): an `AND`, unless the group has its own `BETWEEN`.
+ * - A subquery (`(SELECT`, `(WITH`): a `SELECT` after a token other than `(`, `)` or a set operator [`ALL` | `DISTINCT`];
+ *   after `SOURCE` of a hierarchy function, a hierarchy clause word that no query takes, not after `,`, `(` or `.`.
  * - A routine's parameter list (`PROCEDURE | FUNCTION <name> (`, `DO (`) and `RETURNS TABLE (`: a routine header word
  *   (catalog role `routine-clause-starter`; `DEFAULT` only as `DEFAULT SCHEMA`).
  * - A table type's column list (`TABLE (`): a `,` before a parameter mode (`IN`, `OUT`, `INOUT`) too.
+ * - A table element list (`CREATE [<table type words>] TABLE <name> (`): a table option word (catalog role
+ *   `table-option-starter`) after a token other than `,` or `(`.
  * - The arguments of a built-in type (`NVARCHAR(10`): any token but a number, `,` or a length unit.
  * - The arguments of a built-in function without clause syntax: an expression terminator that is no call clause word
  *   (catalog roles `expr-clause-terminator` and not `call-infix-or-clause`), `AS`, `FROM`; for a regular expression
- *   function, not its clause words (`FROM`, `WITH`); never the first token. `CAST(`: its second `AS`.
+ *   function, not its clause words (`FROM`, `WITH`); never the first token, nor a word before `(` (a call:
+ *   `LEFT(`). `CAST(`: its second `AS`.
  */
-function groupEndTest(T: readonly Token[], open: number): (k: number) => boolean {
+function groupEndTest(T: readonly Token[], open: number, columnOf: (offset: number) => number): (k: number) => boolean {
+  const up = (k: number): string => (T[k]?.type === 'word' ? T[k].text.toUpperCase() : '');
+  const byKind = groupEndByKind(T, open, columnOf);
+  // `x BETWEEN ADD_DAYS(d, -30 AND y`: the `AND` of the BETWEEN, unless the group holds a BETWEEN of its own
+  if (T[open - 1]?.type !== 'word' || up(open - 2) !== 'BETWEEN') return byKind;
+  const ownBetween = (k: number): boolean => {
+    for (let j = open + 1, depth = 0; j < k; j++) {
+      if (T[j].text === '(') depth++;
+      else if (T[j].text === ')') depth--;
+      else if (depth === 0 && up(j) === 'BETWEEN') return true;
+    }
+    return false;
+  };
+  return (k) => byKind(k) || (up(k) === 'AND' && !ownBetween(k));
+}
+
+/** {@link groupEndTest} by what the group is. */
+function groupEndByKind(T: readonly Token[], open: number, columnOf: (offset: number) => number): (k: number) => boolean {
   const up = (k: number): string => (T[k]?.type === 'word' ? T[k].text.toUpperCase() : '');
   const isName = (k: number): boolean => T[k]?.type === 'qident' || (T[k]?.type === 'word' && !FMT_RESERVED.has(up(k)));
-  const always = (k: number): boolean => (BLOCK_STOPS.has(up(k)) && !isGeneratedRowEnd(T, k)) || up(k) === 'THEN' || up(k) === 'DO';
+  /** `AND` / `OR` that starts a line left of the `(`: the condition the group is part of goes on. */
+  const outerCondition = (k: number): boolean =>
+    (up(k) === 'AND' || up(k) === 'OR') && T[k].nlBefore > 0 && columnOf(T[k].start) < columnOf(T[open].start);
+  const always = (k: number): boolean =>
+    (BLOCK_STOPS.has(up(k)) && !isGeneratedRowEnd(T, k)) || up(k) === 'THEN' || up(k) === 'DO' || outerCondition(k);
   const prev = up(open - 1);
   if (up(open + 1) === 'SELECT' || up(open + 1) === 'WITH') {
     // A `SELECT` that no set operator joins to the query before it starts the next statement
     const joined = (k: number): boolean => SET_OPERATORS.has(up(k)) || ((up(k) === 'ALL' || up(k) === 'DISTINCT') && SET_OPERATORS.has(up(k - 1)));
-    return (k) => always(k) || (up(k) === 'SELECT' && T[k - 1].text !== '(' && T[k - 1].text !== ')' && !joined(k - 1));
+    // The source query of a hierarchy function (`SOURCE (SELECT ...`): a clause word of the function that no query takes,
+    // where no column name stands
+    const source = prev === 'SOURCE';
+    const hierarchyClause = (k: number): boolean =>
+      HIERARCHY_CLAUSE_STARTERS.has(up(k)) && !QUERY_CLAUSES.includes(up(k)) && !JOIN_STARTERS.includes(up(k)) && ![',', '(', '.'].includes(T[k - 1].text);
+    return (k) => always(k) || (up(k) === 'SELECT' && T[k - 1].text !== '(' && T[k - 1].text !== ')' && !joined(k - 1)) || (source && hierarchyClause(k));
   }
   let name = open - 1;
   while (isName(name) && T[name - 1]?.text === '.' && isName(name - 2)) name -= 2;
@@ -359,6 +395,12 @@ function groupEndTest(T: readonly Token[], open: number): (k: number) => boolean
   const headerWord = (k: number): boolean => CLAUSE_STARTERS.has(up(k)) && (up(k) !== 'DEFAULT' || up(k + 1) === 'SCHEMA');
   if (routine || prev === 'DO' || (prev === 'TABLE' && up(open - 2) === 'RETURNS')) return (k) => always(k) || headerWord(k);
   if (prev === 'TABLE') return (k) => always(k) || headerWord(k) || (T[k].text === ',' && PARAM_MODES.has(up(k + 1)));
+  // `CREATE [<table type words>] TABLE <name> (`: a table option after a complete element
+  let create = name - 2;
+  while (create >= 0 && create > name - 6 && T[create].type === 'word' && up(create) !== 'CREATE') create--;
+  if (isName(open - 1) && up(name - 1) === 'TABLE' && up(create) === 'CREATE') {
+    return (k) => always(k) || (TABLE_OPTION_STARTERS.has(up(k)) && T[k - 1].text !== ',' && T[k - 1].text !== '(');
+  }
   if (SQL_TYPE_ARG_NAMES.has(prev)) return (k) => T[k].type !== 'number' && T[k].text !== ',' && !SQL_TYPE_ARG_UNITS.has(up(k));
   if (prev === 'CAST') {
     // The `AS` at `k` follows another `AS` at the call's depth
@@ -378,7 +420,7 @@ function groupEndTest(T: readonly Token[], open: number): (k: number) => boolean
   return (k) => {
     const w = up(k);
     // `LOCATE_REGEXPR(START ...`: the first token is a prefix word
-    if (k === open + 1 || (regexpr && REGEXPR_CLAUSE_WORDS.has(w))) return false;
+    if (k === open + 1 || T[k + 1]?.text === '(' || (regexpr && REGEXPR_CLAUSE_WORDS.has(w))) return false;
     return always(k) || w === 'AS' || w === 'FROM' || (EXPR_CLAUSE_TERMINATORS.has(w) && !CALL_INFIX_OR_CLAUSE.has(w));
   };
 }
@@ -386,8 +428,8 @@ function groupEndTest(T: readonly Token[], open: number): (k: number) => boolean
 /**
  * Index of the first token after the `(` at `open`, before `limit`, that ends its group: a token at offset `stopBefore`
  * or later, a `)` at the group's depth (unless `pairing`: the span a `(` may pair over is being checked), and at the
- * group's depth a `;`, `BEGIN` or a token `endsGroup` accepts (outside a `CASE ... END` the group holds, never a word
- * before `(`). `limit` when there is none.
+ * group's depth a `;`, `BEGIN` or a token `endsGroup` accepts (outside a `CASE ... END` the group holds). `limit` when
+ * there is none.
  */
 function firstGroupEnd(
   T: readonly Token[],
@@ -408,7 +450,7 @@ function firstGroupEnd(
     else if (t.text === ';' || w === 'BEGIN') return k;
     else if (w === 'CASE') cases++;
     else if (w === 'END' && cases > 0) cases--;
-    else if (cases === 0 && T[k + 1]?.text !== '(' && endsGroup(k)) return k;
+    else if (cases === 0 && endsGroup(k)) return k;
   }
   return limit;
 }
@@ -429,7 +471,9 @@ function locateMissingCloseParen(
 ): AnalyzerDiagnostic[] | null {
   const open = codeTokens.findIndex((t) => t.start === unclosed.start);
   if (open < 0) return null;
-  let fence = firstGroupEnd(codeTokens, open, codeTokens.length, groupEndTest(codeTokens, open), { stopBefore: unclosed.stopBeforeOffset });
+  const lineStarts = getLineStartOffsets(slice);
+  const columnOf = (offset: number): number => offset - lineStarts[findLineNumber(lineStarts, offset)];
+  let fence = firstGroupEnd(codeTokens, open, codeTokens.length, groupEndTest(codeTokens, open, columnOf), { stopBefore: unclosed.stopBeforeOffset });
   // A group never ends in a `,`: the `)` is missing before it
   if (fence > open + 1 && codeTokens[fence - 1].text === ',') fence--;
   const fenceTok = codeTokens[fence] as Token | undefined;
@@ -576,6 +620,7 @@ function analyzeSqlSection(source: string, opts: SqlSectionScanOptions): Analyze
   /** Index in `codeTokens` of each code token of `tokens`. */
   const codeIndex = new Map<Token, number>(codeTokens.map((t, k) => [t, k]));
   const groupEnds = new Map<number, (k: number) => boolean>();
+  const columnOf = (offset: number): number => offset - lineStarts[findLineNumber(lineStarts, offset)];
   const delimResult = analyzeDelimiters(slice, delimInputs, {
     fenceSemicolon: 'all',
     lineStarts,
@@ -586,7 +631,7 @@ function analyzeSqlSection(source: string, opts: SqlSectionScanOptions): Analyze
       const to = codeIndex.get(tokens[close.tokenIdx]);
       if (from === undefined || to === undefined) return 0;
       let endsGroup = groupEnds.get(from);
-      if (!endsGroup) groupEnds.set(from, (endsGroup = groupEndTest(codeTokens, from)));
+      if (!endsGroup) groupEnds.set(from, (endsGroup = groupEndTest(codeTokens, from, columnOf)));
       return firstGroupEnd(codeTokens, from, to, endsGroup, { pairing: true }) < to ? 500 : 0;
     },
   });

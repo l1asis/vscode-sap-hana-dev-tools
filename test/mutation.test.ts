@@ -90,23 +90,13 @@ const COMPOUND_STARTERS = new Set(['IF', 'WHILE', 'FOR', 'LOOP']);
  */
 const KNOWN_GAPS: ReadonlyMap<string, string> = new Map<string, string>([
   [
-    'sqlscript.sql#variable and cursor declarations between AS and BEGIN:7:drop-order-by-list',
-    'the query of a cursor declared between a routine header and BEGIN is not parsed by the consuming parser',
-  ],
-  [
     'formatting.sql#R routine written on one line:1:drop-top-semicolon',
     'an R body that ends on its own line ends at an END followed by `;`: without it, the body runs to the end of the text',
   ],
-  // drop-close-paren: what follows the missing `)` can continue the group, so the `)` is reported where the group must end
-  ['samples/format-demo.sql:6:drop-close-paren', 'the AND of BETWEEN after the last argument of a call continues the argument'],
-  ['samples/format-demos/query-and-proc.sql:7:drop-close-paren', 'the AND of BETWEEN after the last argument of a call continues the argument'],
-  ['select.sql#string, date and conversion functions:1:drop-close-paren', 'a `,` and a call after the last argument of a call continue the argument list'],
-  ['select.sql#casts, exists predicates and window functions:3:drop-close-paren', 'an AND condition after a subquery continues its WHERE clause'],
-  ['select.sql#casts, exists predicates and window functions:4:drop-close-paren', 'an AND condition after a subquery continues its WHERE clause'],
-  ['ddl.sql#series table with value bounds:1:drop-close-paren', 'a table option after the element list (SERIES) does not end the list'],
-  ['hierarchy.sql#hierarchy generator over parent-child source:2:drop-close-paren', 'a hierarchy clause word after a subquery (SIBLING) can be its alias'],
-  ['hierarchy.sql#hierarchy generator with every generator clause:3:drop-close-paren', 'a hierarchy clause word after a subquery (SIBLING) can be its alias'],
-  ['hierarchy.sql#product and composite node ids:3:drop-close-paren', 'a hierarchy clause word after a subquery (SIBLING) can be its alias'],
+  [
+    'select.sql#string, date and conversion functions:1:drop-close-paren',
+    'drop-close-paren: on one line, a `,` and a call after the last argument of a call continue its argument list (`TO_VARCHAR(a, COALESCE(b, 0)` takes a format)',
+  ],
 ]);
 
 interface Source {

@@ -523,6 +523,23 @@ test("HANA-SYN-003: a missing ')' is reported before the token where its group e
   // A type's arguments end at anything but a number, `,` or unit; never after a `,`
   assert.deepEqual(shown('CREATE TABLE t (a NVARCHAR(10, b INT);'), missingBefore(','));
   assert.deepEqual(shown("DO (IN a NVARCHAR(40 => 'x') BEGIN SELECT :a FROM DUMMY; END;"), missingBefore('=>'));
+  // A table element list ends at a table option after a complete element
+  assert.deepEqual(shown('CREATE COLUMN TABLE t (a INT, b DOUBLE\nSERIES (SERIES KEY (a) EQUIDISTANT INCREMENT BY 1 PERIOD FOR SERIES (b));'), missingBefore('SERIES'));
+  assert.deepEqual(shown('CREATE COLUMN TABLE t (a INT, b INT\nPARTITION BY HASH (a) PARTITIONS 4;'), missingBefore('PARTITION'));
+  assert.deepEqual(shown('CREATE TABLE t (a INT, b INT\nUNLOAD PRIORITY 5;'), missingBefore('UNLOAD'));
+  // Negative: an option word that names a column, at the start of an element, is no option
+  assert.deepEqual(shown('CREATE TABLE t (series INT, unused INT, logging INT) UNLOAD PRIORITY 5;'), []);
+  assert.deepEqual(shown('CREATE TABLE t (a INT, series INT;'), missingBefore(';'));
+  // The lower bound of BETWEEN ends at its AND; a group ends at an AND / OR that starts a line left of its `(`
+  assert.deepEqual(shown('SELECT a FROM t WHERE c BETWEEN ADD_DAYS(CURRENT_DATE, -30 AND CURRENT_DATE\nGROUP BY a;'), missingBefore('AND'));
+  assert.deepEqual(shown('SELECT a FROM t\nWHERE NOT EXISTS (SELECT 1 FROM u WHERE u.a = t.a\n  AND t.b > 1;'), missingBefore('AND'));
+  // Negative: an AND indented under the subquery stays in it; a group's own BETWEEN keeps its AND
+  assert.deepEqual(shown('SELECT a FROM t\nWHERE EXISTS (SELECT 1 FROM u\n                WHERE u.a = t.a\n                AND u.b = 1\n  ORDER BY a;'), missingBefore('ORDER'));
+  assert.deepEqual(shown('SELECT a FROM t WHERE c BETWEEN COALESCE(d, e) AND f AND g IN (1, 2;'), missingBefore(';'));
+  // The source query of a hierarchy function ends at a hierarchy clause, also where the word could be an alias
+  assert.deepEqual(shown('SELECT node_id FROM HIERARCHY (SOURCE (SELECT node_id, parent_id FROM edges SIBLING ORDER BY node_id);'), missingBefore('SIBLING'));
+  assert.deepEqual(shown('SELECT node_id FROM HIERARCHY (\n  SOURCE (SELECT node_id, parent_id FROM edges\n  START WHERE parent_id IS NULL);'), missingBefore('START'));
+  assert.deepEqual(shown('SELECT node_id FROM HIERARCHY (SOURCE (SELECT node_id, parent_id, depth FROM edges) SIBLING ORDER BY node_id);'), []);
   // A subquery ends at a SELECT no set operator joins, or at THEN; a value list at the statement end
   assert.deepEqual(shown('WITH c AS (SELECT a FROM t\nSELECT a FROM c;'), missingBefore('SELECT'));
   assert.deepEqual(shown('DO BEGIN DECLARE x INT; IF EXISTS (SELECT 1 FROM t THEN x = 1; END IF; END;'), missingBefore('THEN'));
@@ -2661,4 +2678,18 @@ test('HANA-SYN-023: a pragma in front of a routine parameter is no parameter', (
   // Negative: a pragma scope is not allowed in a parameter list and stays reported.
   const scoped = syn("CREATE PROCEDURE p (@pushscope(@AnalyzerSuppress('X')) IN a INT) AS BEGIN SELECT :a FROM DUMMY; END;");
   assert.ok(scoped.some((d) => d.ruleId === 'HANA-SYN-023'), scoped.map((d) => d.message).join('\n'));
+});
+
+test('the query of a cursor declared between a routine header and BEGIN is checked like one in a block', () => {
+  const shown = (text: string): string[] => syntaxDiags('hanasql', text).filter((d) => d.category === 'syntax').map((d) => `${d.ruleId} '${text.slice(d.start, d.end)}': ${d.message}`);
+  const proc = (cursor: string): string => `CREATE PROCEDURE p (OUT o NVARCHAR(10)) AS\n  ${cursor}\n  lv INT;\nBEGIN\n  OPEN c(1);\n  FETCH c INTO o;\n  CLOSE c;\nEND;`;
+  assert.deepEqual(shown(proc('CURSOR c (k INT) FOR SELECT code FROM regions WHERE id = :k ORDER BY;')), [
+    "HANA-SYN-025 'ORDER BY': Incomplete ORDER BY clause: missing sort expression after 'BY'.",
+  ]);
+  assert.deepEqual(shown(proc('DECLARE CURSOR c (k INT) FOR SELECT code FROM regions JOIN areas WHERE id = :k;')), [
+    "HANA-SYN-025 'areas': Incomplete join: missing 'ON' after 'areas'.",
+  ]);
+  // Negative: valid header cursors, with and without DECLARE and parameters, stay clean
+  assert.deepEqual(shown(proc('DECLARE CURSOR c (k INT) FOR SELECT code FROM regions WHERE id = :k ORDER BY code;')), []);
+  assert.deepEqual(shown('CREATE PROCEDURE p AS\n  CURSOR c FOR SELECT a FROM t;\nBEGIN\n  OPEN c;\n  CLOSE c;\nEND;'), []);
 });
