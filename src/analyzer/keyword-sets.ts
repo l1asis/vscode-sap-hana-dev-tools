@@ -263,6 +263,11 @@ export const TABLE_CONSTRAINT_STARTERS: ReadonlySet<string> = new Set<string>([
   'CHECK', 'CONSTRAINT', 'FOREIGN', 'INDEX', 'PERIOD', 'PRIMARY', 'UNIQUE',
 ]);
 
+/** First word of a table option after the element list of CREATE TABLE (`PARTITION BY`, `UNLOAD PRIORITY`, `SERIES (...)`, ...) that starts no column attribute or table constraint inside the list. Context: After a complete element of a CREATE TABLE element list whose `)` is missing (HANA-SYN-003 *Missing `)`*). Catalog role `table-option-starter`. */
+export const TABLE_OPTION_STARTERS: ReadonlySet<string> = new Set<string>([
+  'AT', 'AUTO', 'GROUP', 'LOGGING', 'PARTITION', 'REPLICA', 'SERIES', 'UNLOAD', 'UNUSED',
+]);
+
 /** Word that starts a table constraint (or `LIKE`) instead of a column definition. Context: Start of an element of a column definition list (HANA-SYN-023). Catalog role `column-list-constraint-starter`. */
 export const COLUMN_LIST_CONSTRAINT_STARTERS: ReadonlySet<string> = new Set<string>([
   'CHECK', 'CONSTRAINT', 'FOREIGN', 'LIKE', 'PERIOD', 'PRIMARY', 'UNIQUE',
