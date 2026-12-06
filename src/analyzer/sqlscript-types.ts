@@ -1,0 +1,792 @@
+/**
+ * The SQLScript type model and expression typer `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`: the type of a declaration, of a
+ * literal and of an expression where it can be known offline, and the conversions between types.
+ *
+ * Spec: `docs/specs/diagnostics/type-rules.md` §6 (type model), §7 (conversion catalog), §8 (expression typing). The
+ * facts come from `docs/specs/catalogs/type-conversions.json` (generated `type-catalog.ts`) and the return types of
+ * `builtin-functions.json`. Anything the typer cannot know is `unknown`, and a rule built on it stays silent (§1 rule 1).
+ * Pure TypeScript on the token stream, no `vscode` import.
+ */
+import { tokenize, type Token } from '../formatter/tokenizer';
+import { SQL_FUNCTIONS, type SqlFunctionEntry } from '../sql/sql-catalog';
+import type { SqlScriptOccurrence, SqlScriptSymbol, SqlScriptSymbolTable } from './sqlscript-symbols';
+import { WORD_OPERATORS } from './keyword-sets';
+import { normalizeSqlScriptName } from './sqlscript-symbols';
+import { ALL_PLATFORMS, type PlatformId } from './target-platforms';
+import {
+  SQL_DATA_TYPES,
+  TYPE_ALIASES,
+  TYPE_CONVERSIONS,
+  TYPE_PRECEDENCE,
+  type DataTypeEntry,
+  type DataTypeLimits,
+  type TypeConversionMode,
+  type TypeFamily,
+  type TypePlatform,
+} from './type-catalog';
+
+// ---- type model (§6) ---------------------------------------------------------------------------------------------
+
+/** How a literal is written (§6.3). */
+export type SqlLiteralForm =
+  | 'integer'
+  | 'decimal'
+  | 'float'
+  | 'hex'
+  | 'string'
+  | 'unicode'
+  | 'binary'
+  | 'date'
+  | 'time'
+  | 'timestamp'
+  | 'boolean';
+
+export interface SqlLiteral {
+  readonly form: SqlLiteralForm;
+  /**
+   * The value: a number as written with its sign (`-12.5`, `1.5E3`, `0x1F`), the characters of a string with `''`
+   * read as `'`, the hexadecimal digits of a binary string, `TRUE`, `FALSE` or `UNKNOWN`.
+   */
+  readonly value: string;
+}
+
+/** A value of a built-in SQL type. Only `family` is certain; the rest is set where it is known. */
+export interface SqlScalarType {
+  readonly kind: 'scalar';
+  readonly family: TypeFamily;
+  /** Catalog type name, synonyms read (`INT` is `INTEGER`); absent when only the family is known. */
+  readonly name?: string;
+  /** Characters or bytes of a string or binary type. */
+  readonly length?: number;
+  /** Set for a fixed-point `DECIMAL(<p>, <s>)` only. */
+  readonly precision?: number;
+  readonly scale?: number;
+  /** Dimension of a vector type. */
+  readonly dimension?: number;
+  /** Set when the value is a literal, also after a sign or parentheses. */
+  readonly literal?: SqlLiteral;
+}
+
+export interface SqlColumnType {
+  /** Normalized name (sql-intellisense.md §8.2). */
+  readonly name: string;
+  readonly type: SqlType;
+}
+
+export interface SqlTableType {
+  readonly kind: 'table';
+  /** The columns of an inline definition; absent when not known (`TABLE LIKE`, a query). */
+  readonly columns?: readonly SqlColumnType[];
+}
+
+export interface SqlRowType {
+  readonly kind: 'row';
+  readonly columns?: readonly SqlColumnType[];
+}
+
+export interface SqlArrayType {
+  readonly kind: 'array';
+  readonly element: SqlType;
+}
+
+export interface SqlCursorType {
+  readonly kind: 'cursor';
+}
+
+/** `NULL`: a value of every type. */
+export interface SqlNullType {
+  readonly kind: 'null';
+}
+
+export interface SqlUnknownType {
+  readonly kind: 'unknown';
+  /** A type name that is no built-in type: a table type, or a type of another file or schema. */
+  readonly typeName?: string;
+}
+
+export type SqlType =
+  | SqlScalarType
+  | SqlTableType
+  | SqlRowType
+  | SqlArrayType
+  | SqlCursorType
+  | SqlNullType
+  | SqlUnknownType;
+
+export const UNKNOWN_TYPE: SqlUnknownType = { kind: 'unknown' };
+const NULL_TYPE: SqlNullType = { kind: 'null' };
+
+/** The conversion key of the fixed-point decimal, as the catalog writes it. */
+const FIXED_DECIMAL = 'DECIMAL(p,s)';
+
+const TAGS: Readonly<Record<PlatformId, TypePlatform>> = { xsc: 'XSC', hdi: 'HDI', cloud: 'CLOUD' };
+const EVERY_TAG: readonly TypePlatform[] = ['XSC', 'XSA', 'HDI', 'CLOUD'];
+
+const TYPES_BY_NAME: ReadonlyMap<string, DataTypeEntry> = new Map(SQL_DATA_TYPES.map((t) => [t.name, t]));
+
+/** Synonyms that hold on every platform (`INT`, `DEC`, `FLOAT`, `DAYDATE`, `LONGDATE`); the others only in lookups. */
+const COMMON_ALIASES = TYPE_ALIASES.filter((a) => EVERY_TAG.every((p) => a.platforms.includes(p)));
+
+const withoutLiteral = <T extends SqlType>(t: T): T => {
+  if (t.kind !== 'scalar' || !t.literal) return t;
+  const { literal, ...rest } = t;
+  return rest as T;
+};
+
+/** The catalog entry of a type name or common synonym (`int` gives `INTEGER`). */
+export function dataType(name: string): DataTypeEntry | undefined {
+  const upper = name.toUpperCase();
+  const alias = COMMON_ALIASES.find((a) => a.name === upper && !a.argument);
+  return TYPES_BY_NAME.get(alias ? alias.type : upper);
+}
+
+/** The value limits of a scalar type on `platform`: the type's own, with the Cloud values where they differ. */
+export function typeLimits(t: SqlScalarType, platform: PlatformId): DataTypeLimits | undefined {
+  const entry = t.name ? TYPES_BY_NAME.get(t.name) : undefined;
+  if (!entry || !entry.platforms.includes(TAGS[platform])) return undefined;
+  return platform === 'cloud' && entry.cloud ? { ...entry, ...entry.cloud } : entry;
+}
+
+/** A built-in scalar type from its name and arguments; `undefined` for a name that is none. */
+function scalarType(name: string, args: readonly number[]): SqlScalarType | undefined {
+  const upper = name.toUpperCase();
+  const n = args[0];
+  // A synonym with argument bounds (`FLOAT(<n>)`) applies to an argument in them; one without, to the other uses.
+  const named = COMMON_ALIASES.filter((a) => a.name === upper);
+  const ranged = named.filter((a) => a.argument);
+  const alias =
+    ranged.length && n !== undefined
+      ? ranged.find((a) => n >= a.argument!.min && n <= a.argument!.max)
+      : named.find((a) => !a.argument);
+  if (!alias && named.length) return undefined;
+  const entry = TYPES_BY_NAME.get(alias ? alias.type : upper);
+  if (!entry) return undefined;
+  const t: { -readonly [K in keyof SqlScalarType]: SqlScalarType[K] } = { kind: 'scalar', family: entry.family, name: entry.name };
+  if (alias?.argument) return t;
+  if (entry.length && n !== undefined) t.length = n;
+  else if (entry.dimension && n !== undefined) t.dimension = n;
+  else if (entry.precision && n !== undefined) {
+    t.precision = n;
+    t.scale = args[1] ?? entry.scale?.default ?? 0;
+  }
+  return t;
+}
+
+// ---- declared types (§6.2) ---------------------------------------------------------------------------------------
+
+const isCode = (t: Token): boolean => t.type !== 'lineComment' && t.type !== 'blockComment';
+const up = (t: Token | undefined): string => (t && t.type === 'word' ? t.text.toUpperCase() : '');
+
+/** Index of the `)` that closes the `(` at `open`, or `-1`. */
+function closeParen(code: readonly Token[], open: number, end: number): number {
+  let depth = 0;
+  for (let k = open; k < end; k++) {
+    const x = code[k].text;
+    if (x === '(' || x === '[') depth++;
+    else if (x === ')' || x === ']') {
+      depth--;
+      if (depth === 0) return k;
+    }
+  }
+  return -1;
+}
+
+/** Top-level `,`-separated parts of `[start, end)` as `[start, end)` pairs. */
+function splitTopLevel(code: readonly Token[], start: number, end: number): Array<[number, number]> {
+  const parts: Array<[number, number]> = [];
+  let depth = 0;
+  let from = start;
+  for (let k = start; k < end; k++) {
+    const x = code[k].text;
+    if (x === '(' || x === '[') depth++;
+    else if (x === ')' || x === ']') depth--;
+    else if (x === ',' && depth === 0 && code[k].type === 'punct') {
+      parts.push([from, k]);
+      from = k + 1;
+    }
+  }
+  if (from < end || parts.length) parts.push([from, end]);
+  return parts;
+}
+
+const unsignedInt = (t: Token | undefined): number | undefined =>
+  t && t.type === 'number' && /^\d+$/.test(t.text) ? Number(t.text) : undefined;
+
+/** `<name> <type> [NOT NULL] {, ...}` of `ROW (...)` / `TABLE (...)`; `undefined` when a part does not read. */
+function columnList(code: readonly Token[], start: number, end: number): SqlColumnType[] | undefined {
+  const columns: SqlColumnType[] = [];
+  for (const [s, e] of splitTopLevel(code, start, end)) {
+    const nameTok = code[s];
+    if (!nameTok || (nameTok.type !== 'word' && nameTok.type !== 'qident') || s + 1 >= e) return undefined;
+    columns.push({ name: normalizeSqlScriptName(nameTok), type: declaredType(code, s + 1, e) });
+  }
+  return columns;
+}
+
+/**
+ * The type of the declaration tokens `[start, end)` (§6.2): a built-in type with its arguments and `ARRAY`,
+ * `TABLE (...)` (`SEARCH KEY` allowed), `ROW (...)`, `[TABLE | ROW] LIKE ...`, a table type name; `NOT NULL` may
+ * follow. `AUTO` and anything that does not read to `end` are `unknown`.
+ */
+function declaredType(code: readonly Token[], start: number, end: number): SqlType {
+  let stop = end;
+  if (stop - start >= 3 && up(code[stop - 2]) === 'NOT' && up(code[stop - 1]) === 'NULL') stop -= 2;
+  const first = code[start];
+  if (!first || start >= stop) return UNKNOWN_TYPE;
+  const w = up(first);
+  if (w === 'TABLE' || w === 'ROW') {
+    if (up(code[start + 1]) === 'LIKE') return w === 'TABLE' ? { kind: 'table' } : { kind: 'row' };
+    if (code[start + 1]?.text !== '(') return UNKNOWN_TYPE;
+    const close = closeParen(code, start + 1, stop);
+    if (close < 0) return UNKNOWN_TYPE;
+    let next = close + 1;
+    if (w === 'TABLE' && up(code[next]) === 'SEARCH' && up(code[next + 1]) === 'KEY' && code[next + 2]?.text === '(') {
+      next = closeParen(code, next + 2, stop) + 1;
+    }
+    if (next !== stop) return UNKNOWN_TYPE;
+    const columns = columnList(code, start + 2, close);
+    return columns ? { kind: w === 'TABLE' ? 'table' : 'row', columns } : UNKNOWN_TYPE;
+  }
+  if (w === 'LIKE' || w === 'AUTO') return UNKNOWN_TYPE;
+  if (w === 'ARRAY' && stop === start + 1) return { kind: 'array', element: UNKNOWN_TYPE };
+  if (first.type !== 'word' && first.type !== 'qident') return UNKNOWN_TYPE;
+  // A built-in type: <name> [( <n> [, <m>] )] [ARRAY]
+  let k = start + 1;
+  const args: number[] = [];
+  if (first.type === 'word' && code[k]?.text === '(') {
+    const close = closeParen(code, k, stop);
+    if (close < 0) return UNKNOWN_TYPE;
+    for (const [s, e] of splitTopLevel(code, k + 1, close)) {
+      const n = e === s + 1 ? unsignedInt(code[s]) : undefined;
+      if (n === undefined) return UNKNOWN_TYPE;
+      args.push(n);
+    }
+    k = close + 1;
+  }
+  const isArray = up(code[k]) === 'ARRAY' && k + 1 === stop;
+  if (k === stop || isArray) {
+    const scalar = first.type === 'word' ? scalarType(first.text, args) : undefined;
+    if (scalar) return isArray ? { kind: 'array', element: scalar } : scalar;
+    if (first.type === 'word' && TYPES_BY_NAME.has(first.text.toUpperCase())) return UNKNOWN_TYPE;
+    if (!isArray && args.length === 0) return { kind: 'unknown', typeName: normalizeSqlScriptName(first) };
+    return UNKNOWN_TYPE;
+  }
+  // <schema>.<type>: a table type of another schema.
+  if (args.length === 0 && stop === start + 3 && code[start + 1].text === '.' && (code[start + 2].type === 'word' || code[start + 2].type === 'qident')) {
+    return { kind: 'unknown', typeName: `${normalizeSqlScriptName(first)}.${normalizeSqlScriptName(code[start + 2])}` };
+  }
+  return UNKNOWN_TYPE;
+}
+
+/** The type that the declaration text `text` names (`DECIMAL(5, 2)`, `NVARCHAR(20) ARRAY`, `TABLE (id INT)`). */
+export function parseSqlType(text: string): SqlType {
+  const code = tokenize(text, { collapseFormatOff: false }).filter(isCode);
+  return declaredType(code, 0, code.length);
+}
+
+/**
+ * The return type of a catalog function (§8.4) as `parseSqlType` reads it, or `undefined` when it is a text that names
+ * no type (`type of <x>`, `numeric (by input type)`, `VOID`). A name that is no built-in type is no type either.
+ */
+function catalogReturnType(text: string): SqlType | undefined {
+  if (text === 'TABLE') return { kind: 'table' };
+  const t = parseSqlType(text);
+  return t.kind === 'unknown' ? undefined : t;
+}
+
+// ---- conversions (§7) ----------------------------------------------------------------------------------------------
+
+/** `same`: one type, no conversion. The other modes: the catalog's (`TypeConversionMode`). */
+export type SqlConversionMode = TypeConversionMode | 'same';
+
+const CONVERSIONS: ReadonlyMap<TypePlatform, ReadonlyMap<string, TypeConversionMode>> = (() => {
+  const out = new Map<TypePlatform, Map<string, TypeConversionMode>>(EVERY_TAG.map((p) => [p, new Map()]));
+  for (const c of TYPE_CONVERSIONS) for (const p of c.platforms) out.get(p)!.set(`${c.from}>${c.to}`, c.mode);
+  return out;
+})();
+
+/** Synonyms of one platform without an argument (`VARCHAR` is `NVARCHAR` in SAP HANA Cloud). */
+const PLATFORM_ALIASES: ReadonlyMap<TypePlatform, ReadonlyMap<string, string>> = new Map(
+  EVERY_TAG.map((p) => [p, new Map(TYPE_ALIASES.filter((a) => a.platforms.includes(p) && !a.argument).map((a) => [a.name, a.type]))])
+);
+
+/** The catalog key of a type on a platform: its name read through the platform's synonyms, `DECIMAL(p,s)`, `ARRAY`. */
+function conversionKey(t: SqlType, tag: TypePlatform): string | undefined {
+  if (t.kind === 'array') return 'ARRAY';
+  if (t.kind !== 'scalar' || !t.name) return undefined;
+  if (t.name === 'DECIMAL' && t.precision !== undefined) return FIXED_DECIMAL;
+  return PLATFORM_ALIASES.get(tag)!.get(t.name) ?? t.name;
+}
+
+/**
+ * How a value of type `from` becomes type `to` on `platform` (§7.3), or `undefined` when either type or the pair is
+ * not known: then a rule must not report.
+ */
+export function conversionMode(from: SqlType, to: SqlType, platform: PlatformId): SqlConversionMode | undefined {
+  if (from.kind === 'null') return to.kind === 'unknown' ? undefined : 'ok';
+  const tag = TAGS[platform];
+  const a = conversionKey(from, tag);
+  const b = conversionKey(to, tag);
+  if (!a || !b) return undefined;
+  if (a === b && a !== FIXED_DECIMAL) return 'same';
+  return CONVERSIONS.get(tag)!.get(`${a}>${b}`);
+}
+
+/** The type of higher precedence (§7.4) when every platform of `platforms` agrees, else `undefined`. */
+function higherPrecedence(a: SqlScalarType, b: SqlScalarType, platforms: readonly PlatformId[]): SqlScalarType | undefined {
+  const winners = new Set<SqlScalarType>();
+  for (const p of platforms) {
+    const tag = TAGS[p];
+    const order = TYPE_PRECEDENCE.find((x) => x.platforms.includes(tag))?.order ?? [];
+    const ia = order.indexOf(conversionKey(a, tag) ?? '');
+    const ib = order.indexOf(conversionKey(b, tag) ?? '');
+    if (ia < 0 || ib < 0) return undefined;
+    winners.add(ia <= ib ? a : b);
+  }
+  return winners.size === 1 ? [...winners][0] : undefined;
+}
+
+// ---- expression typing (§8) --------------------------------------------------------------------------------------
+
+/** What the typer needs from its surroundings. */
+export interface SqlTypeScope {
+  /** The type of the variable that a `var`, `word` or `qident` token names; `undefined` when it names none. */
+  readonly variable?: (tok: Token) => SqlType | undefined;
+  /** Platforms whose data type precedence must agree for an arithmetic result to get a name (§8.3); default all. */
+  readonly platforms?: readonly PlatformId[];
+}
+
+const GLOBAL_FUNCTIONS: ReadonlyMap<string, SqlFunctionEntry> = new Map(
+  SQL_FUNCTIONS.filter((f) => f.library === 'SYS').map((f) => [f.name.toUpperCase(), f])
+);
+
+/** A word that makes an expression a predicate or condition, whose type the typer does not give (§8.2). */
+const isConditionWord = (w: string): boolean => WORD_OPERATORS.has(w) || w === 'MEMBER';
+const COMPARISON_OPS = new Set(['=', '<>', '!=', '<', '>', '<=', '>=', '~=', '^=']);
+const OPERATOR_PRECEDENCE: Readonly<Record<string, number>> = { '||': 5, '+': 6, '-': 6, '*': 7, '/': 7, '%': 7 };
+
+/** A token after which `+` / `-` is a binary operator: the end of an operand. */
+function endsOperand(t: Token | undefined): boolean {
+  if (!t) return false;
+  if (t.type === 'word') return !isConditionWord(up(t)) && !['THEN', 'ELSE', 'WHEN', 'CASE', 'AS'].includes(up(t));
+  if (t.type === 'punct' || t.type === 'op') return t.text === ')' || t.text === ']';
+  return t.type !== 'lineComment' && t.type !== 'blockComment';
+}
+
+const LITERAL_STRING = /^(N|X)?'([\s\S]*)'$/i;
+
+function numberLiteral(text: string): SqlScalarType {
+  const form: SqlLiteralForm = /^0x/i.test(text) ? 'hex' : /e/i.test(text) ? 'float' : text.includes('.') ? 'decimal' : 'integer';
+  return { kind: 'scalar', family: 'numeric', literal: { form, value: text } };
+}
+
+function stringLiteral(text: string): SqlScalarType | undefined {
+  const m = LITERAL_STRING.exec(text);
+  if (!m) return undefined;
+  const prefix = (m[1] ?? '').toUpperCase();
+  if (prefix === 'X') {
+    return { kind: 'scalar', family: 'binary', name: 'VARBINARY', length: Math.ceil(m[2].length / 2), literal: { form: 'binary', value: m[2] } };
+  }
+  const value = m[2].replace(/''/g, "'");
+  const name = prefix === 'N' ? 'NVARCHAR' : 'VARCHAR';
+  return { kind: 'scalar', family: 'character', name, length: [...value].length, literal: { form: prefix === 'N' ? 'unicode' : 'string', value } };
+}
+
+/** `true` when two scalar types are one type with the same arguments. */
+function sameScalar(a: SqlScalarType, b: SqlScalarType): boolean {
+  return a.name === b.name && a.family === b.family && a.length === b.length && a.precision === b.precision && a.scale === b.scale && a.dimension === b.dimension;
+}
+
+/**
+ * The one type of several values (`CASE` results, `ARRAY(...)` elements, §8.5): `NULL`s left out, one type with the
+ * same arguments, else one name, else one family; anything else, or an unknown part, is `unknown`.
+ */
+function commonType(types: readonly SqlType[]): SqlType {
+  const values = types.filter((t) => t.kind !== 'null').map(withoutLiteral);
+  if (values.length === 0) return types.length ? NULL_TYPE : UNKNOWN_TYPE;
+  if (values.some((t) => t.kind !== 'scalar')) return UNKNOWN_TYPE;
+  const scalars = values as SqlScalarType[];
+  const [first] = scalars;
+  if (scalars.every((t) => sameScalar(t, first))) return first;
+  if (first.name && scalars.every((t) => t.name === first.name)) return { kind: 'scalar', family: first.family, name: first.name };
+  if (scalars.every((t) => t.family === first.family)) return { kind: 'scalar', family: first.family };
+  return UNKNOWN_TYPE;
+}
+
+class Typer {
+  constructor(
+    private readonly code: readonly Token[],
+    private readonly scope: SqlTypeScope
+  ) {}
+
+  private get platforms(): readonly PlatformId[] {
+    return this.scope.platforms?.length ? this.scope.platforms : ALL_PLATFORMS;
+  }
+
+  /** The type of the expression `[s, e)`. */
+  type(s: number, e: number): SqlType {
+    const { code } = this;
+    if (s >= e) return UNKNOWN_TYPE;
+    // ( <expr> ) and ( <subquery> )
+    if (code[s].text === '(' && closeParen(code, s, e) === e - 1) {
+      const w = up(code[s + 1]);
+      return w === 'SELECT' || w === 'WITH' ? UNKNOWN_TYPE : this.type(s + 1, e - 1);
+    }
+    // The binary operator of lowest precedence at the top level, the rightmost of equal ones.
+    let depth = 0;
+    let caseDepth = 0;
+    let split = -1;
+    let splitPrec = Infinity;
+    for (let k = s; k < e; k++) {
+      const t = code[k];
+      const x = t.text;
+      if (x === '(' || x === '[') depth++;
+      else if (x === ')' || x === ']') depth--;
+      if (depth > 0) continue;
+      const w = up(t);
+      if (w === 'CASE') caseDepth++;
+      else if (w === 'END' && caseDepth > 0) caseDepth--;
+      if (caseDepth > 0) continue;
+      if (isConditionWord(w) || (t.type === 'op' && COMPARISON_OPS.has(x))) return UNKNOWN_TYPE;
+      const prec = t.type === 'op' ? OPERATOR_PRECEDENCE[x] : undefined;
+      if (prec === undefined || k === s || !endsOperand(code[k - 1])) continue;
+      if (prec <= splitPrec) {
+        split = k;
+        splitPrec = prec;
+      }
+    }
+    if (split > 0) return this.binary(code[split].text, this.type(s, split), this.type(split + 1, e));
+    // Unary sign: a number keeps its literal with the sign.
+    if (code[s].type === 'op' && (code[s].text === '-' || code[s].text === '+')) {
+      const t = this.type(s + 1, e);
+      if (t.kind !== 'scalar' || t.family !== 'numeric') return UNKNOWN_TYPE;
+      if (!t.literal || code[s].text === '+') return t;
+      const v = t.literal.value;
+      return { ...t, literal: { ...t.literal, value: v.startsWith('-') ? v.slice(1) : `-${v}` } };
+    }
+    return this.primary(s, e);
+  }
+
+  private binary(op: string, left: SqlType, right: SqlType): SqlType {
+    if (op === '||') return this.concat(withoutLiteral(left), withoutLiteral(right));
+    if (op === '%' || left.kind !== 'scalar' || right.kind !== 'scalar' || left.family !== 'numeric' || right.family !== 'numeric') {
+      return UNKNOWN_TYPE;
+    }
+    const numeric: SqlScalarType = { kind: 'scalar', family: 'numeric' };
+    // DECIMAL(p1, s1) <op> DECIMAL(p2, s2): the precision and scale table of "Operators" § Arithmetic Operators.
+    if (left.precision !== undefined && right.precision !== undefined) {
+      const [p1, s1, p2, s2] = [left.precision, left.scale ?? 0, right.precision, right.scale ?? 0];
+      let p: number;
+      let sc: number;
+      if (op === '+' || op === '-') {
+        sc = Math.max(s1, s2);
+        p = sc + Math.max(p1 - s1, p2 - s2) + 1;
+      } else if (op === '*') {
+        p = p1 + p2;
+        sc = s1 + s2;
+      } else {
+        sc = Math.max(6, s1 + p2 + 1);
+        p = p1 - s1 + s2 + sc;
+      }
+      return p > 38 ? { ...numeric, name: 'DECIMAL' } : { ...numeric, name: 'DECIMAL', precision: p, scale: sc };
+    }
+    if (!left.name || !right.name) return numeric;
+    const winner = higherPrecedence(left, right, this.platforms);
+    // A fixed-point DECIMAL that wins over another type takes a precision the guides do not give.
+    if (!winner || winner.precision !== undefined) return numeric;
+    return { ...numeric, name: winner.name };
+  }
+
+  private concat(left: SqlType, right: SqlType): SqlType {
+    if (left.kind === 'array' && right.kind === 'array') {
+      const element = commonType([left.element, right.element]);
+      return { kind: 'array', element: element.kind === 'null' ? UNKNOWN_TYPE : element };
+    }
+    if (left.kind !== 'scalar' || right.kind !== 'scalar' || left.family !== 'character' || right.family !== 'character') return UNKNOWN_TYPE;
+    if (left.name === 'NVARCHAR' || right.name === 'NVARCHAR') return { kind: 'scalar', family: 'character', name: 'NVARCHAR' };
+    if (left.name === 'VARCHAR' && right.name === 'VARCHAR') return { kind: 'scalar', family: 'character', name: 'VARCHAR' };
+    return { kind: 'scalar', family: 'character' };
+  }
+
+  /** The variable a token names, without a literal. */
+  private variable(tok: Token): SqlType {
+    const t = this.scope.variable?.(tok);
+    return t ? withoutLiteral(t) : UNKNOWN_TYPE;
+  }
+
+  private primary(s: number, e: number): SqlType {
+    const { code } = this;
+    const t = code[s];
+    const w = up(t);
+    if (e === s + 1) {
+      if (t.type === 'number') return numberLiteral(t.text);
+      if (t.type === 'string') return stringLiteral(t.text) ?? UNKNOWN_TYPE;
+      if (t.type === 'var') return this.variable(t);
+      if (w === 'NULL') return NULL_TYPE;
+      if (w === 'TRUE' || w === 'FALSE' || w === 'UNKNOWN') return { kind: 'scalar', family: 'boolean', name: 'BOOLEAN', literal: { form: 'boolean', value: w } };
+      if (t.type === 'word' || t.type === 'qident') {
+        const v = this.scope.variable?.(t);
+        if (v) return withoutLiteral(v);
+        // A function called without parentheses: `CURRENT_DATE`, `CURRENT_TIMESTAMP[(<precision>)]`.
+        const fn = t.type === 'word' ? GLOBAL_FUNCTIONS.get(w) : undefined;
+        const sig = fn?.signatures[0] ?? '';
+        if (fn && (fn.kind === 'niladic' || sig === fn.name || sig.startsWith(`${fn.name}[(`))) return catalogReturnType(fn.returnType) ?? UNKNOWN_TYPE;
+      }
+      return UNKNOWN_TYPE;
+    }
+    // DATE'...', TIME'...', TIMESTAMP'...'
+    if (e === s + 2 && code[s + 1].type === 'string' && (w === 'DATE' || w === 'TIME' || w === 'TIMESTAMP')) {
+      const lit = stringLiteral(code[s + 1].text);
+      if (!lit || lit.literal?.form !== 'string') return UNKNOWN_TYPE;
+      const form = w.toLowerCase() as 'date' | 'time' | 'timestamp';
+      return { kind: 'scalar', family: 'datetime', name: w, literal: { form, value: lit.literal.value } };
+    }
+    // :var[<i>], :var.<field>, :var.<column>[<i>]
+    if (t.type === 'var') return this.access(s, e);
+    if (w === 'CASE') return this.caseType(s, e);
+    if (w === 'NEW' && e > s + 2 && code[s + 2].text === '(' && closeParen(code, s + 2, e) === e - 1) {
+      const st = scalarType(code[s + 1].text, []);
+      return st?.family === 'spatial' ? st : UNKNOWN_TYPE;
+    }
+    if (t.type === 'word' && code[s + 1]?.text === '(') return this.call(s, e);
+    return UNKNOWN_TYPE;
+  }
+
+  /** `:var[<i>]`, `:var.<field>`, `:var.<column>[<i>]` (§8.2). */
+  private access(s: number, e: number): SqlType {
+    const { code } = this;
+    let base = this.variable(code[s]);
+    let k = s + 1;
+    if (code[k]?.text === '.' && (code[k + 1]?.type === 'word' || code[k + 1]?.type === 'qident')) {
+      const name = normalizeSqlScriptName(code[k + 1]);
+      k += 2;
+      const column = base.kind === 'row' || base.kind === 'table' ? base.columns?.find((c) => c.name === name) : undefined;
+      if (!column) return UNKNOWN_TYPE;
+      // A table column is a value only with an index (`:lt.c[1]`); a row field is one.
+      if (base.kind === 'table') {
+        if (code[k]?.text !== '[' || closeParen(code, k, e) !== e - 1) return UNKNOWN_TYPE;
+        return column.type;
+      }
+      base = column.type;
+    }
+    if (k === e) return base;
+    if (code[k].text === '[' && closeParen(code, k, e) === e - 1 && base.kind === 'array') return base.element;
+    return UNKNOWN_TYPE;
+  }
+
+  /** `CASE [<expr>] WHEN ... THEN <r> {WHEN ... THEN <r>} [ELSE <r>] END`: the common type of the results (§8.5). */
+  private caseType(s: number, e: number): SqlType {
+    const { code } = this;
+    if (up(code[e - 1]) !== 'END') return UNKNOWN_TYPE;
+    const results: SqlType[] = [];
+    let depth = 0;
+    let nested = 0;
+    let from = -1;
+    for (let k = s + 1; k < e; k++) {
+      const x = code[k].text;
+      if (x === '(' || x === '[') depth++;
+      else if (x === ')' || x === ']') depth--;
+      if (depth > 0) continue;
+      const w = up(code[k]);
+      if (w === 'CASE') nested++;
+      else if (w === 'END' && nested > 0) {
+        nested--;
+        continue;
+      }
+      if (nested > 0) continue;
+      if (w === 'WHEN' || w === 'ELSE' || (w === 'END' && k === e - 1)) {
+        if (from >= 0) results.push(this.type(from, k));
+        from = w === 'ELSE' ? k + 1 : -1;
+      } else if (w === 'THEN') from = k + 1;
+    }
+    // Without ELSE, a CASE that matches no branch is NULL, which every type holds.
+    return results.length ? commonType(results) : UNKNOWN_TYPE;
+  }
+
+  /** `<function>(<args>) [OVER (...)]`, `CAST(<expr> AS <type>)`, `ARRAY(<values>)` (§8.4). */
+  private call(s: number, e: number): SqlType {
+    const { code } = this;
+    const close = closeParen(code, s + 1, e);
+    if (close < 0) return UNKNOWN_TYPE;
+    if (close !== e - 1) {
+      const over = close + 1;
+      if (!(up(code[over]) === 'OVER' && code[over + 1]?.text === '(' && closeParen(code, over + 1, e) === e - 1)) return UNKNOWN_TYPE;
+    }
+    const name = up(code[s]);
+    const args = close === s + 2 ? [] : splitTopLevel(code, s + 2, close);
+    if (name === 'CAST') {
+      let as = -1;
+      let depth = 0;
+      for (let k = s + 2; k < close; k++) {
+        const x = code[k].text;
+        if (x === '(') depth++;
+        else if (x === ')') depth--;
+        else if (depth === 0 && up(code[k]) === 'AS') as = k;
+      }
+      return as < 0 ? UNKNOWN_TYPE : declaredType(code, as + 1, close);
+    }
+    if (name === 'ARRAY') {
+      if (args.length === 0 || ['SELECT', 'WITH'].includes(up(code[s + 2]))) return { kind: 'array', element: UNKNOWN_TYPE };
+      const element = commonType(args.map(([a, b]) => this.type(a, b)));
+      return { kind: 'array', element: element.kind === 'null' ? UNKNOWN_TYPE : element };
+    }
+    const fn = GLOBAL_FUNCTIONS.get(name);
+    if (!fn) return UNKNOWN_TYPE;
+    const fixed = catalogReturnType(fn.returnType);
+    if (fixed) return fixed;
+    // `type of <x>` / `element type of <x>`: the type of the argument in the place of <x>.
+    const m = /^(element )?type of <([a-z0-9_]+)>$/.exec(fn.returnType);
+    if (!m) return UNKNOWN_TYPE;
+    const index = argumentIndex(fn.signatures, m[2]);
+    if (index === undefined || index >= args.length) return UNKNOWN_TYPE;
+    const arg = withoutLiteral(this.type(args[index][0], args[index][1]));
+    if (m[1]) return arg.kind === 'array' ? arg.element : UNKNOWN_TYPE;
+    return arg.kind === 'null' ? UNKNOWN_TYPE : arg;
+  }
+}
+
+/**
+ * The argument position of `<param>` in every signature that names it, when they agree and nothing before it is an
+ * alternative (`|`, `{`); `undefined` otherwise.
+ */
+function argumentIndex(signatures: readonly string[], param: string): number | undefined {
+  let index: number | undefined;
+  for (const sig of signatures) {
+    const open = sig.indexOf('(');
+    const at = sig.indexOf(`<${param}>`, open);
+    if (open < 0 || at < 0) continue;
+    const before = sig.slice(open + 1, at);
+    if (/[|{]/.test(before)) return undefined;
+    let depth = 0;
+    let commas = 0;
+    for (const ch of before) {
+      if (ch === '(') depth++;
+      else if (ch === ')') depth--;
+      else if (ch === ',' && depth === 0) commas++;
+    }
+    if (index !== undefined && index !== commas) return undefined;
+    index = commas;
+  }
+  return index;
+}
+
+/**
+ * The type of the expression in the code tokens `[start, end)` (comments removed), or `unknown` (§8). A condition
+ * (comparison, `AND`, `IS NULL`, ...) is `unknown` too: SAP HANA keeps predicates apart from `BOOLEAN` values.
+ */
+export function typeOfExpression(code: readonly Token[], start: number, end: number, scope: SqlTypeScope = {}): SqlType {
+  return new Typer(code, scope).type(start, end);
+}
+
+/** The type of the expression text `text`, without variables. */
+export function typeOfExpressionText(text: string, scope: SqlTypeScope = {}): SqlType {
+  const code = tokenize(text, { collapseFormatOff: false }).filter(isCode);
+  return typeOfExpression(code, 0, code.length, scope);
+}
+
+// ---- symbols ------------------------------------------------------------------------------------------------------
+
+/** Types of the symbols of one file and of the expressions between them. */
+export interface SqlScriptTyper {
+  /** The declared type of a symbol (§6.4); `AUTO` takes its default's type. */
+  typeOfSymbol(symbol: SqlScriptSymbol): SqlType;
+  /** The type of the expression at the offsets `[start, end)` of the file. */
+  typeOfRange(start: number, end: number): SqlType;
+}
+
+/** A typer over the symbols of `table` (sql-intellisense.md §8), for the platforms of the workspace. */
+export function createSqlScriptTyper(table: SqlScriptSymbolTable, platforms: readonly PlatformId[] = ALL_PLATFORMS): SqlScriptTyper {
+  const code = table.tokens.filter(isCode);
+  const occurrences = new Map<number, SqlScriptOccurrence>();
+  for (const o of table.occurrences) if (o.kind === 'definite' && !o.declaration) occurrences.set(o.tokenStart, o);
+  const cache = new Map<number, SqlType>();
+  const pending = new Set<number>();
+
+  /** Token indices `[first, last)` of the code tokens inside the offsets `[start, end)`. */
+  const tokenRange = (start: number, end: number): [number, number] => {
+    let lo = 0;
+    let hi = code.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (code[mid].start < start) lo = mid + 1;
+      else hi = mid;
+    }
+    let last = lo;
+    while (last < code.length && code[last].end <= end) last++;
+    return [lo, last];
+  };
+
+  const scope: SqlTypeScope = {
+    platforms,
+    variable: (tok) => {
+      const o = occurrences.get(tok.start);
+      return o ? typeOfSymbol(o.symbol) : undefined;
+    },
+  };
+
+  const typeOfRange = (start: number, end: number): SqlType => {
+    const [a, b] = tokenRange(start, end);
+    return typeOfExpression(code, a, b, scope);
+  };
+
+  const declared = (symbol: SqlScriptSymbol): SqlType => {
+    const { detail } = symbol;
+    switch (symbol.kind) {
+      case 'cursor':
+        return { kind: 'cursor' };
+      case 'table-variable':
+        return { kind: 'table' };
+      case 'condition':
+      case 'loop-variable':
+        return UNKNOWN_TYPE;
+      default:
+        break;
+    }
+    if (!detail.type) return UNKNOWN_TYPE;
+    const [a, b] = tokenRange(detail.type.start, detail.type.end);
+    if (b === a + 1 && up(code[a]) === 'AUTO') {
+      return detail.initializer ? withoutLiteral(typeOfRange(detail.initializer.value.start, detail.initializer.value.end)) : UNKNOWN_TYPE;
+    }
+    return declaredType(code, a, b);
+  };
+
+  function typeOfSymbol(symbol: SqlScriptSymbol): SqlType {
+    const hit = cache.get(symbol.id);
+    if (hit) return hit;
+    if (pending.has(symbol.id)) return UNKNOWN_TYPE;
+    pending.add(symbol.id);
+    const t = declared(symbol);
+    pending.delete(symbol.id);
+    cache.set(symbol.id, t);
+    return t;
+  }
+
+  return { typeOfSymbol, typeOfRange };
+}
+
+// ---- display ------------------------------------------------------------------------------------------------------
+
+/** A type as SQL writes it (`DECIMAL(5, 2)`, `NVARCHAR(20) ARRAY`); a type of which only the family is known by the family. */
+export function formatSqlType(t: SqlType): string {
+  switch (t.kind) {
+    case 'scalar': {
+      if (!t.name) return t.family;
+      if (t.precision !== undefined) return `${t.name}(${t.precision}, ${t.scale ?? 0})`;
+      const arg = t.length ?? t.dimension;
+      return arg !== undefined ? `${t.name}(${arg})` : t.name;
+    }
+    case 'array':
+      return `${formatSqlType(t.element)} ARRAY`;
+    case 'table':
+    case 'row': {
+      const head = t.kind.toUpperCase();
+      return t.columns ? `${head} (${t.columns.map((c) => `${c.name} ${formatSqlType(c.type)}`).join(', ')})` : head;
+    }
+    case 'cursor':
+      return 'CURSOR';
+    case 'null':
+      return 'NULL';
+    default:
+      return t.typeName ?? 'unknown';
+  }
+}
