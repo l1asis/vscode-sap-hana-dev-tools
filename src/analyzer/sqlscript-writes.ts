@@ -8,6 +8,7 @@
  * same file whose parameter is `OUT` or `INOUT`; `EXEC ... USING` and a `FOR` loop over a visible name never do.
  *
  * Spec: `docs/specs/diagnostics/type-rules.md` §3 – §5. `HANA-LINT-403` is off by default (`DEFAULT_OFF_RULES`).
+ * `HANA-LINT-407` (value kinds, §9) is in `sqlscript-kinds.ts`.
  */
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
 import {

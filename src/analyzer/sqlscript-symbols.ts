@@ -167,6 +167,26 @@ export interface SqlScriptUndeclaredWrite {
 }
 
 /**
+ * An assignment statement `<name> [ '[' <i> ']' ] { .<field> } (= | :=) <value>` (§8.3 row 4), for the kind check of
+ * type-rules.md §9. A multiple assignment `(a, b) = f(...)` is none.
+ */
+export interface SqlScriptAssignment {
+  /** The symbol the target names at the assignment; absent for a name that no visible symbol has. */
+  readonly symbol?: SqlScriptSymbol;
+  /** The target name token, double quotes included. */
+  readonly start: number;
+  readonly end: number;
+  /** The target has an index: an array element, a table row or a table cell. */
+  readonly indexed: boolean;
+  /** Normalized names of the fields after the target name (`lr.c`, `lt.c[2]`). */
+  readonly fields: readonly string[];
+  /** The `=` or `:=`. */
+  readonly operator: SqlScriptSpan;
+  readonly value: SqlScriptSpan;
+  readonly routine: SqlScriptRoutine;
+}
+
+/**
  * The condition name of `SIGNAL`, `RESIGNAL` or a handler's condition list that names no visible symbol
  * (type-rules.md `HANA-LINT-406`).
  */
@@ -202,6 +222,8 @@ export interface SqlScriptSymbolTable {
   readonly undeclaredWrites: readonly SqlScriptUndeclaredWrite[];
   /** Condition names that name no visible symbol, in text order. */
   readonly undeclaredConditions: readonly SqlScriptUndeclaredCondition[];
+  /** Assignment statements, in text order. */
+  readonly assignments: readonly SqlScriptAssignment[];
 }
 
 type Context = 'imperative' | 'sql';
@@ -275,6 +297,7 @@ class Resolver {
   readonly duplicates: SqlScriptDuplicate[] = [];
   readonly undeclaredWrites: SqlScriptUndeclaredWrite[] = [];
   readonly undeclaredConditions: SqlScriptUndeclaredCondition[] = [];
+  readonly assignments: SqlScriptAssignment[] = [];
   private readonly seen = new Set<number>();
   private routine: SqlScriptRoutine = { start: 0, end: 0, bodyStart: 0, name: '', inLibrary: false };
   private root: MutableScope | null = null;
@@ -883,6 +906,20 @@ class Resolver {
     const sym = this.lookup(normalizeSqlScriptName(this.code[i]));
     const statement = this.span(i, end - 1);
     if (sym) this.record(sym, i, 4, 'definite', 'write', false, { statement, effectiveAt: statement?.end });
+    const value = this.span(rhs, end - 1);
+    const tok = this.code[i];
+    if (value) {
+      this.assignments.push({
+        ...(sym ? { symbol: sym } : {}),
+        start: tok.start,
+        end: tok.end,
+        indexed: indexes.length > 0,
+        fields: fields.map((f) => normalizeSqlScriptName(this.code[f])),
+        operator: { start: this.code[j].start, end: this.code[j].end },
+        value,
+        routine: this.routine,
+      });
+    }
     for (const f of fields) this.role(f, 'column');
     for (const [a, b] of indexes) this.walk(a, b, 'imperative');
     this.walk(rhs, end, table ? 'sql' : 'imperative');
@@ -891,7 +928,6 @@ class Resolver {
       this.declare('table-variable', i, this.root, { definition: this.span(rhs, end - 1) });
     }
     if (!sym && fields.length === 0 && rhs < end && !table && !this.mayBeTable(rhs, end)) {
-      const tok = this.code[i];
       this.undeclaredWrites.push({ name: normalizeSqlScriptName(tok), start: tok.start, end: tok.end, routine: this.routine });
     }
     return true;
@@ -1335,5 +1371,6 @@ export function resolveSqlScriptSymbols(text: string): SqlScriptSymbolTable {
     duplicates: resolver.duplicates,
     undeclaredWrites: resolver.undeclaredWrites,
     undeclaredConditions: resolver.undeclaredConditions,
+    assignments: resolver.assignments,
   };
 }
