@@ -635,7 +635,7 @@ export function resolveRuleSettings(raw: unknown): Readonly<Record<string, RuleS
  * Rules that report only when `hanasql.analyze.rules` gives them a severity (rule-suppression.md §2): what they
  * find is valid code that may be intended.
  */
-export const DEFAULT_OFF_RULES: ReadonlySet<string> = new Set(['HANA-LINT-403']);
+export const DEFAULT_OFF_RULES: ReadonlySet<string> = new Set(['HANA-LINT-403', 'HANA-LINT-409']);
 
 /**
  * Drops the rules set to `off` and the rules off by default that `rules` does not name; re-grades the ones set to

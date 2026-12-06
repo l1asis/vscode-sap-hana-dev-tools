@@ -139,6 +139,31 @@ const VALUE_CONTEXT = /^(?:SET|SELECT|VALUES|INTO|THEN|ELSE|BEGIN|DO|RETURN|DEFA
 /** Scalar families that certainly take no index (§9.2). */
 const NO_INDEX_FAMILIES = /^(?:numeric|character|binary|datetime|boolean)$/;
 
+/**
+ * Tells whether the resolver's view of a symbol is certain (§9.2): `false` for a name that two symbols of one scope
+ * share, and for every symbol of a routine with `##IF` / `##ifdef` conditional compilation, whose scopes may be shifted.
+ */
+export function symbolGuard(table: SqlScriptSymbolTable): (symbol: SqlScriptSymbol) => boolean {
+  const ambiguous = new Set<number>();
+  const byName = new Map<string, SqlScriptSymbol>();
+  for (const s of table.symbols) {
+    const key = `${s.scope.id}\u0000${s.name}`;
+    const first = byName.get(key);
+    if (first) ambiguous.add(first.id).add(s.id);
+    else byName.set(key, s);
+  }
+  const conditional = new Map<SqlScriptRoutine, boolean>();
+  const isConditional = (routine: SqlScriptRoutine): boolean => {
+    let hit = conditional.get(routine);
+    if (hit === undefined) {
+      hit = table.tokens.some((t) => t.type === 'word' && t.text.startsWith('##') && t.start >= routine.start && t.start < routine.end);
+      conditional.set(routine, hit);
+    }
+    return hit;
+  };
+  return (symbol) => !ambiguous.has(symbol.id) && !isConditional(symbol.routine);
+}
+
 class KindChecker {
   private readonly code: readonly Token[];
   private readonly indexOf = new Map<number, number>();
@@ -147,9 +172,7 @@ class KindChecker {
   /** The symbol a reference token names, by token start. */
   private readonly references = new Map<number, SqlScriptSymbol>();
   private readonly cache = new Map<number, Known | null>();
-  /** Symbols that share their name with another symbol of the same scope. */
-  private readonly ambiguous = new Set<number>();
-  private readonly conditional = new Map<SqlScriptRoutine, boolean>();
+  private readonly certain: (symbol: SqlScriptSymbol) => boolean;
   /** Starts of the `=` / `:=` tokens that assign: of an assignment statement or a `DECLARE` default. */
   private readonly assignOps = new Set<number>();
   private readonly reported = new Set<string>();
@@ -166,13 +189,7 @@ class KindChecker {
     this.platforms = platformSet(platforms);
     this.typer = createSqlScriptTyper(table, this.platforms);
     for (const o of table.occurrences) if (o.kind === 'definite' && !o.declaration) this.references.set(o.tokenStart, o.symbol);
-    const byName = new Map<string, SqlScriptSymbol>();
-    for (const s of table.symbols) {
-      const key = `${s.scope.id}\u0000${s.name}`;
-      const first = byName.get(key);
-      if (first) this.ambiguous.add(first.id).add(s.id);
-      else byName.set(key, s);
-    }
+    this.certain = symbolGuard(table);
     for (const a of table.assignments) this.assignOps.add(a.operator.start);
     for (const s of table.symbols) {
       const value = s.detail.initializer?.value;
@@ -183,16 +200,6 @@ class KindChecker {
 
   // ---- kinds (§9.2) ----------------------------------------------------------------------------------------------
 
-  /** `true` for a routine with `##IF` / `##ifdef` conditional compilation, whose scopes may be shifted. */
-  private isConditional(routine: SqlScriptRoutine): boolean {
-    let hit = this.conditional.get(routine);
-    if (hit === undefined) {
-      hit = this.code.some((t) => t.type === 'word' && t.text.startsWith('##') && t.start >= routine.start && t.start < routine.end);
-      this.conditional.set(routine, hit);
-    }
-    return hit;
-  }
-
   private known(symbol: SqlScriptSymbol, pending: ReadonlySet<number> = new Set()): Known | undefined {
     const hit = this.cache.get(symbol.id);
     if (hit !== undefined) return hit ?? undefined;
@@ -202,7 +209,7 @@ class KindChecker {
   }
 
   private kindOf(symbol: SqlScriptSymbol, pending: ReadonlySet<number>): Known | undefined {
-    if (this.ambiguous.has(symbol.id) || this.isConditional(symbol.routine)) return undefined;
+    if (!this.certain(symbol)) return undefined;
     switch (symbol.kind) {
       case 'cursor':
         return CURSOR;
