@@ -523,12 +523,12 @@ A parameter belongs to the argument position where its `<name>` stands in a sign
 <!-- wording: facts -->
 | Takes | Functions |
 | :--- | :--- |
-| `TABLE` | `RECORD_COUNT`, `IS_EMPTY`, `TRACE`; `APPLY_FILTER`, `MAP_MERGE`, `MAP_REDUCE` (first argument) |
+| `TABLE` | `RECORD_COUNT`, `IS_EMPTY`, `TRACE`, `RECORD_ID`; `APPLY_FILTER`, `MAP_MERGE`, `MAP_REDUCE` (first argument) |
 | `ARRAY` | `TRIM_ARRAY`, `SUBARRAY` (first argument); `CONCAT` (both arguments, next to strings) |
-| `ARRAY` or a vector | `CARDINALITY`, `MEMBER_AT` (first argument) `[CLOUD]` for vectors; `TO_REAL_VECTOR`, `TO_HALF_VECTOR` `[CLOUD]` |
+| `ARRAY` or a scalar | `CARDINALITY`, `MEMBER_AT` (first argument: an array, or a vector `[CLOUD]`); `TO_REAL_VECTOR`, `TO_HALF_VECTOR` `[CLOUD]` (an array, a string, a binary string or the other vector type) |
 | `ARRAY` or `TABLE` | `UNNEST` (every argument) |
 
-Only a call of a `SYS` function written without a qualifier is checked. A user-defined function, a library member (`lib:f(...)`), a qualified name (`s.f(...)`), a method (`:lt.SEARCH(...)`), a constructor (`ARRAY(...)`) and a procedure after `CALL` are unknown: their arguments are silent. The calculation engine operators (`CE_*`) carry no parameter types, so a scalar passed to one is not reported.
+Only a call of a `SYS` function written without a qualifier is checked. A user-defined function, a library member (`lib:f(...)`), a qualified name (`s.f(...)`), a method (`:lt.SEARCH(...)`), a constructor after `NEW` and a procedure after `CALL` are unknown: their arguments are silent. Row 3 of §9.4 reads only entries of the kinds `function`, `aggregate` and `window`. The calculation engine operators (`CE_*`) carry no parameter types, so a scalar passed to one is not reported.
 
 ### 9.4 `HANA-LINT-407` — Value of the Wrong Kind
 
@@ -564,6 +564,7 @@ Only a call of a `SYS` function written without a qualifier is checked. A user-d
 | 5 | `RECORD_COUNT takes a table here: 'lv_count' is declared as INTEGER.` (`an array`, `an array or a table`) |
 | 6 | `Cannot assign table variable 'lt_orders' to 'lv_count', which is declared as INTEGER. Read a cell with :lt_orders.<column>[<index>], or select one value INTO lv_count.` |
 | 6 | `Cannot assign a query to 'lv_count', which is declared as INTEGER: such an assignment binds a table variable. Use SELECT ... INTO lv_count.` |
+| 6 | `Cannot assign a table to 'lv_count', which is declared as INTEGER. Select one value INTO lv_count.` (a value that is no single name) |
 | 6 | `Cannot assign an array to 'lv_count', which is declared as INTEGER. Read one element with an index.` |
 | 6 | `Cannot assign a scalar value to table variable 'lt_orders': it takes a query, a table variable or a table function.` / `Cannot assign an array to table variable 'lt_orders': UNNEST turns an array into a table.` |
 | 6 | `Cannot assign a scalar value to array 'la_ids': set one element with la_ids[<index>] = <value>, or build the array with ARRAY(...).` / `Cannot assign a table to array 'la_ids': ARRAY_AGG(:<table>.<column>) turns a column into an array.` |
