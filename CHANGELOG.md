@@ -2,6 +2,22 @@
 
 All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
 
+## [0.23.0] - 2026-12-06
+
+### Added
+
+- **Undeclared Condition Names (`HANA-LINT-406`):** A condition name in `SIGNAL`, `RESIGNAL` or a handler's condition list that no declaration in scope has is now an error, such as `SIGNAL no_dat;` or `DECLARE EXIT HANDLER FOR no_data RESIGNAL;` without `DECLARE no_data CONDITION`. When one declared condition is a likely typo, the QuickFix `Replace 'no_dat' with 'no_data'` is offered. Conditions declared in an outer block or between `AS` and `BEGIN` count. `SQLEXCEPTION`, `SQLWARNING`, `SQL_ERROR_CODE <n>`, a bare `RESIGNAL`, routines with `##IF` conditional compilation and `LIBRARY` members stay silent.
+- **Misplaced Pragma Scopes (`HANA-SYN-005`):** `@pushscope(...)` and `@popscope()` are now reported where SAP HANA does not allow them, with one diagnostic each instead of follow-on errors:
+  - **In a parameter list**, including `DO (...)`, and **between `AS` and `BEGIN`:** use single pragmas there instead.
+  - **After a single pragma of the same run:** the QuickFix `Move single pragmas after the pragma scopes` puts the scopes first.
+
+### Fixed
+
+- **Missing `)` (`HANA-SYN-003`):** One unclosed `(` is now reported where the group must end, such as `Missing ')' before 'LANGUAGE' to close '('.`, instead of a missing `,` on every following line. The rest of the statement is still checked. The group end follows what the group is: a parameter list ends at the routine header words, a call at `AS`, `FROM` or a clause word, a subquery at a second `SELECT`, a table element list at a table option such as `PARTITION BY`, the lower bound of `BETWEEN` at its `AND`, a hierarchy source query at a hierarchy clause word, and any group at an `AND` or `OR` that starts a line left of its `(`. `SUM(a AS total FROM t GROUP BY b)` now blames `SUM(`.
+- **Missing Words Named:** `SIGNAL ... MESSAGE_TEXT = '...'` without `SET` and a simple `CASE grade 'A' THEN ...` without its first `WHEN` now report the missing word. `END FOR` or `END LOOP` without `;` before the next statement reports a missing `;`, as `END IF` does, and `CREATE VIEW v` followed by `SELECT` on the next line reports a missing `AS`.
+- **Cursors Declared Between `AS` and `BEGIN`:** The query of such a cursor is now checked like a cursor in a block, so `ORDER BY;` there is reported.
+- **Statements After a Pragma:** A pragma such as `@AnalyzerSuppress('X')` before `IF`, `WHILE` or `BEGIN` no longer reports their `END` as unexpected, and one before `DECLARE` no longer makes the next declaration misplaced. A pragma right before `END` or `ELSE` no longer derails the rest of the file. Single pragmas before a declaration between `AS` and `BEGIN` are now valid. A statement without its `;` before a line starting with a pragma is reported as a missing `;`.
+
 ## [0.22.0] - 2026-12-05
 
 ### Added
