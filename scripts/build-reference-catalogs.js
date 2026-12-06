@@ -4,10 +4,12 @@
  * Generates the runtime modules of the reference catalogs (facts from the SAP reference guides):
  *   - docs/specs/catalogs/configuration-parameters.json -> src/sql/config-parameters.ts
  *   - docs/specs/catalogs/system-views.json + afl-procedures.json -> src/sql/schema-objects.ts
+ *   - docs/specs/catalogs/type-conversions.json -> src/analyzer/type-catalog.ts
  *
  * Keeps configuration parameter and schema object IntelliSense and lint rules dependency-free (pure TypeScript).
  * Spec: docs/specs/SPEC_RULES.md §2.C.2 – §2.C.4, docs/specs/diagnostics/configuration-rules.md,
  * docs/specs/diagnostics/sql-intellisense.md §7.
+ * Type catalog: SPEC_RULES.md §2.C.5, docs/specs/diagnostics/type-rules.md §6, §7.
  *
  *   node scripts/build-reference-catalogs.js [--check]
  */
@@ -208,10 +210,254 @@ function buildSchemaObjectsTs(
   );
 }
 
+const TYPE_FAMILIES = new Set(['numeric', 'character', 'binary', 'datetime', 'boolean', 'lob', 'spatial', 'vector', 'json']);
+const TYPE_TOP_FIELDS = new Set(['description', 'spec', 'types', 'aliases', 'array', 'precedence', 'conversionTables', 'conversions']);
+const TYPE_LIMIT_FIELDS = ['min', 'max', 'length', 'precision', 'scale', 'floating', 'range', 'dimension'];
+const TYPE_FIELDS = new Set(['name', 'family', 'platforms', ...TYPE_LIMIT_FIELDS, 'legacy', 'cloud', 'source', 'note']);
+const ALIAS_FIELDS = new Set(['name', 'type', 'platforms', 'argument', 'source', 'note']);
+const TABLE_FIELDS = new Set(['id', 'platforms', 'source', 'targets', 'rows', 'note']);
+const CONVERSION_FIELDS = new Set(['from', 'to', 'mode', 'platforms', 'source', 'note']);
+const TYPE_PLATFORM_ORDER = ['XSC', 'XSA', 'HDI', 'CLOUD'];
+/** Cells of a conversion table (type-rules.md §7.2): a type name in a cell is the column's own target type. */
+const CELL_MODES = { OK: 'ok', CHK: 'check' };
+const RULE_MODES = new Set(['check', 'explicit', 'none']);
+/** Keys of the conversion tables that are no type name: fixed-point DECIMAL and any array. */
+const FIXED_DECIMAL = 'DECIMAL(p,s)';
+const TYPE_KEYS_EXTRA = new Set([FIXED_DECIMAL, 'ARRAY']);
+
+/** The type names (and, with `aliases`, synonyms) known on every platform of `platforms`, each by a type or a synonym. */
+function typeNamesOn(catalog, platforms, aliases) {
+  const entries = [...catalog.types, ...(aliases ? catalog.aliases : [])];
+  const namesOn = (p) => new Set(entries.filter((e) => e.platforms.includes(p)).map((e) => e.name));
+  const [first, ...rest] = platforms.map(namesOn);
+  return new Set([...first].filter((n) => rest.every((s) => s.has(n))));
+}
+
+const isLimit = (o, scale) =>
+  o && typeof o === 'object' && Number.isInteger(o.min) && (Number.isInteger(o.max) || (scale && o.max === 'precision'));
+
+/** Validates type-conversions.json (build fails on the first error). */
+function validateTypeConversions(catalog) {
+  const errors = [];
+  for (const k of Object.keys(catalog)) if (!TYPE_TOP_FIELDS.has(k)) errors.push(`unknown top-level field ${k}`);
+  const seen = new Set();
+  for (const t of catalog.types) {
+    const id = `type ${t.name}`;
+    for (const k of Object.keys(t)) if (!TYPE_FIELDS.has(k)) errors.push(`${id}: unknown field ${k}`);
+    if (!/^[A-Z][A-Z0-9_]*$/.test(t.name)) errors.push(`${id}: name must be an upper-case identifier`);
+    if (!TYPE_FAMILIES.has(t.family)) errors.push(`${id}: unknown family ${t.family}`);
+    if (badPlatforms(t.platforms)) errors.push(`${id}: platforms must use the four tags`);
+    if (!t.source) errors.push(`${id}: source is required`);
+    for (const k of ['min', 'max']) if (k in t && !/^-?\d+(\.\d+)?(E-?\d+)?$/.test(t[k])) errors.push(`${id}: ${k} must be a number in a string`);
+    for (const k of ['length', 'precision', 'dimension']) if (k in t && !isLimit(t[k])) errors.push(`${id}: bad ${k}`);
+    if ('scale' in t && !isLimit(t.scale, true)) errors.push(`${id}: bad scale`);
+    if ('floating' in t && !(isLimit(t.floating.precision) && isLimit(t.floating.scale))) errors.push(`${id}: bad floating`);
+    for (const r of [t.range, t.cloud && t.cloud.range]) if (r && !(typeof r.min === 'string' && typeof r.max === 'string')) errors.push(`${id}: bad range`);
+    if (t.cloud) {
+      if (!t.platforms.includes('CLOUD')) errors.push(`${id}: cloud values without the CLOUD tag`);
+      for (const k of Object.keys(t.cloud)) if (!TYPE_LIMIT_FIELDS.includes(k)) errors.push(`${id}: unknown cloud field ${k}`);
+    }
+    if (seen.has(t.name)) errors.push(`${id}: listed twice`);
+    seen.add(t.name);
+  }
+  for (const a of catalog.aliases) {
+    const id = `alias ${a.name}`;
+    for (const k of Object.keys(a)) if (!ALIAS_FIELDS.has(k)) errors.push(`${id}: unknown field ${k}`);
+    if (badPlatforms(a.platforms)) errors.push(`${id}: platforms must use the four tags`);
+    else {
+      if (!typeNamesOn(catalog, a.platforms).has(a.type)) errors.push(`${id}: ${a.type} is no type on ${a.platforms.join(', ')}`);
+      if (catalog.types.some((t) => t.name === a.name && t.platforms.some((p) => a.platforms.includes(p)))) {
+        errors.push(`${id}: also a type on the same platform`);
+      }
+    }
+    if ('argument' in a && !isLimit(a.argument)) errors.push(`${id}: bad argument`);
+    if (!a.source) errors.push(`${id}: source is required`);
+  }
+  const arr = catalog.array;
+  if (!arr || badPlatforms(arr.platforms) || !isLimit(arr.cardinality) || !arr.source) errors.push('array: platforms, cardinality and source are required');
+  else {
+    const names = typeNamesOn(catalog, arr.platforms, true);
+    for (const e of arr.elementTypes) if (!names.has(e)) errors.push(`array: unknown element type ${e}`);
+  }
+  const covered = [];
+  for (const p of catalog.precedence) {
+    if (badPlatforms(p.platforms) || !p.source) errors.push('precedence: platforms and source are required');
+    else {
+      const names = typeNamesOn(catalog, p.platforms);
+      for (const n of p.order) if (!names.has(n) && n !== FIXED_DECIMAL) errors.push(`precedence: unknown type ${n}`);
+      if (new Set(p.order).size !== p.order.length) errors.push('precedence: a type listed twice');
+      covered.push(...p.platforms);
+    }
+  }
+  if (covered.length !== new Set(covered).size) errors.push('precedence: a platform has two lists');
+  const tableIds = new Set();
+  for (const t of catalog.conversionTables) {
+    const id = `table ${t.id}`;
+    for (const k of Object.keys(t)) if (!TABLE_FIELDS.has(k)) errors.push(`${id}: unknown field ${k}`);
+    if (badPlatforms(t.platforms) || !t.source) {
+      errors.push(`${id}: platforms and source are required`);
+      continue;
+    }
+    for (const p of t.platforms) {
+      if (tableIds.has(`${t.id}/${p}`)) errors.push(`${id}: listed twice for ${p}`);
+      tableIds.add(`${t.id}/${p}`);
+    }
+    const names = typeNamesOn(catalog, t.platforms);
+    const known = (n) => names.has(n) || TYPE_KEYS_EXTRA.has(n);
+    for (const n of t.targets) if (!known(n)) errors.push(`${id}: unknown target ${n}`);
+    for (const [row, cells] of Object.entries(t.rows)) {
+      if (!known(row)) errors.push(`${id}: unknown source ${row}`);
+      if (cells.length !== t.targets.length) errors.push(`${id}: row ${row} has ${cells.length} cells for ${t.targets.length} targets`);
+      cells.forEach((c, i) => {
+        if (!(c in CELL_MODES) && c !== '-' && c !== t.targets[i]) errors.push(`${id}: row ${row}: bad cell ${c}`);
+      });
+    }
+  }
+  for (const c of catalog.conversions) {
+    const id = `conversion ${c.from.join(',')} -> ${c.to.join(',')}`;
+    for (const k of Object.keys(c)) if (!CONVERSION_FIELDS.has(k)) errors.push(`${id}: unknown field ${k}`);
+    if (!RULE_MODES.has(c.mode)) errors.push(`${id}: unknown mode ${c.mode}`);
+    if (badPlatforms(c.platforms) || !c.source) {
+      errors.push(`${id}: platforms and source are required`);
+      continue;
+    }
+    const names = typeNamesOn(catalog, c.platforms, true);
+    for (const n of [...c.from, ...c.to]) if (!names.has(n)) errors.push(`${id}: unknown type ${n} on ${c.platforms.join(', ')}`);
+  }
+  if (errors.length) throw new Error(`type-conversions.json:\n  ${errors.join('\n  ')}`);
+}
+
+/**
+ * The conversions of every platform, from the tables and then the conversion entries (which replace a table's cell),
+ * with the names read through the platform's synonyms; a pair of one type with itself is left out (§7.2).
+ */
+function resolveTypeConversions(catalog) {
+  const byPair = new Map();
+  for (const platform of TYPE_PLATFORM_ORDER) {
+    const canon = new Map(catalog.aliases.filter((a) => a.platforms.includes(platform) && !a.argument).map((a) => [a.name, a.type]));
+    const key = (n) => canon.get(n) || n;
+    const modes = new Map();
+    const put = (from, to, mode) => {
+      if (from !== to || from === FIXED_DECIMAL) modes.set(`${key(from)}>${key(to)}`, mode);
+    };
+    for (const t of catalog.conversionTables.filter((x) => x.platforms.includes(platform))) {
+      for (const [row, cells] of Object.entries(t.rows)) {
+        cells.forEach((c, i) => {
+          if (c === '-' && row === t.targets[i]) return;
+          put(row, t.targets[i], c === '-' ? 'none' : CELL_MODES[c] || 'truncate');
+        });
+      }
+    }
+    for (const c of catalog.conversions.filter((x) => x.platforms.includes(platform))) {
+      for (const from of c.from) for (const to of c.to) if (key(from) !== key(to)) put(from, to, c.mode);
+    }
+    for (const [pair, mode] of modes) {
+      const k = `${pair}>${mode}`;
+      if (!byPair.has(k)) byPair.set(k, []);
+      byPair.get(k).push(platform);
+    }
+  }
+  return [...byPair].map(([k, platforms]) => {
+    const [from, to, mode] = k.split('>');
+    return { from, to, mode, platforms };
+  });
+}
+
+const TYPE_CATALOG_HEADER = `// Generated by scripts/build-reference-catalogs.js from docs/specs/catalogs/type-conversions.json.
+// Do not hand-edit; run: npm run build:reference-catalogs
+// Spec: docs/specs/diagnostics/type-rules.md §6, §7
+
+export type TypePlatform = 'XSC' | 'XSA' | 'HDI' | 'CLOUD';
+export type TypeFamily = 'numeric' | 'character' | 'binary' | 'datetime' | 'boolean' | 'lob' | 'spatial' | 'vector' | 'json';
+
+/** Bounds of a length, precision, dimension or argument. */
+export interface TypeLimit {
+  readonly min: number;
+  readonly max: number;
+  /** Without a value in DDL. */
+  readonly default?: number;
+  /** Without a value in DML (\`CAST(x AS VARCHAR)\`). */
+  readonly dmlDefault?: number;
+  /** The largest length of a SQLScript variable. */
+  readonly sqlscriptMax?: number;
+}
+
+export interface ScaleLimit {
+  readonly min: number;
+  /** \`precision\`: the scale is at most the precision. */
+  readonly max: number | 'precision';
+  readonly default?: number;
+}
+
+export interface DataTypeLimits {
+  /** Smallest and largest value of a numeric type, as decimal text. */
+  readonly min?: string;
+  readonly max?: string;
+  readonly length?: TypeLimit;
+  readonly precision?: TypeLimit;
+  readonly scale?: ScaleLimit;
+  /** Precision and scale of the floating-point form (\`DECIMAL\` without arguments, \`SMALLDECIMAL\`). */
+  readonly floating?: { readonly precision: TypeLimit; readonly scale: ScaleLimit };
+  /** First and last value of a datetime type. */
+  readonly range?: { readonly min: string; readonly max: string };
+  readonly dimension?: TypeLimit;
+}
+
+export interface DataTypeEntry extends DataTypeLimits {
+  readonly name: string;
+  readonly family: TypeFamily;
+  readonly platforms: readonly TypePlatform[];
+  /** Available for old code only. */
+  readonly legacy?: boolean;
+  /** Limits of SAP HANA Cloud that differ. */
+  readonly cloud?: DataTypeLimits;
+}
+
+/** A synonym of a type; with \`argument\`, only for an argument in those bounds (\`FLOAT(<n>)\`). */
+export interface TypeAliasEntry {
+  readonly name: string;
+  readonly type: string;
+  readonly platforms: readonly TypePlatform[];
+  readonly argument?: TypeLimit;
+}
+
+/** \`ok\`: converts. \`check\`: converts when the value fits the target. \`truncate\`: converts and drops the parts the target has not. */
+export type TypeConversionMode = 'ok' | 'check' | 'truncate' | 'explicit' | 'none';
+
+/** A conversion between two types (\`DECIMAL(p,s)\`: fixed-point, \`ARRAY\`: any array), on the platforms listed. */
+export interface TypeConversionEntry {
+  readonly from: string;
+  readonly to: string;
+  readonly mode: TypeConversionMode;
+  readonly platforms: readonly TypePlatform[];
+}
+`;
+
+function buildTypeCatalogTs(catalog = readJson('docs/specs/catalogs/type-conversions.json')) {
+  validateTypeConversions(catalog);
+  // eslint-disable-next-line no-unused-vars
+  const strip = ({ source, note, ...rest }) => rest;
+  const rows = (list) => list.map((x) => `  ${JSON.stringify(strip(x))},`).join('\n');
+  const conversions = resolveTypeConversions(catalog);
+  return (
+    `${TYPE_CATALOG_HEADER}\n` +
+    `export const SQL_DATA_TYPES: readonly DataTypeEntry[] = [\n${rows(catalog.types)}\n];\n\n` +
+    `export const TYPE_ALIASES: readonly TypeAliasEntry[] = [\n${rows(catalog.aliases)}\n];\n\n` +
+    '/** Element types and cardinality of a SQLScript array. */\n' +
+    'export const ARRAY_TYPE: { readonly platforms: readonly TypePlatform[]; readonly cardinality: TypeLimit; readonly elementTypes: readonly string[] } =\n' +
+    `  ${JSON.stringify(strip(catalog.array))};\n\n` +
+    '/** Data type precedence, highest first: in a mixed operation the lower type converts to the higher. */\n' +
+    'export const TYPE_PRECEDENCE: readonly { readonly platforms: readonly TypePlatform[]; readonly order: readonly string[] }[] = [\n' +
+    `${rows(catalog.precedence)}\n];\n\n` +
+    `export const TYPE_CONVERSIONS: readonly TypeConversionEntry[] = [\n${rows(conversions)}\n];\n`
+  );
+}
+
 function buildReferenceCatalogOutputs() {
   return {
     'src/sql/config-parameters.ts': buildConfigParametersTs(),
     'src/sql/schema-objects.ts': buildSchemaObjectsTs(),
+    'src/analyzer/type-catalog.ts': buildTypeCatalogTs(),
   };
 }
 
@@ -234,4 +480,11 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { buildReferenceCatalogOutputs, validateConfigParameters, validateSystemViews, validateAflProcedures };
+module.exports = {
+  buildReferenceCatalogOutputs,
+  validateConfigParameters,
+  validateSystemViews,
+  validateAflProcedures,
+  validateTypeConversions,
+  resolveTypeConversions,
+};

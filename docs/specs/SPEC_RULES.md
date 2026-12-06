@@ -115,6 +115,7 @@ Catalogs MUST be valid, minifiable JSON arrays/objects so build scripts in `scri
 - `system-views.json`: views, tables and procedures of system schemas, facts only (schema §C.3; `_SYS_STATISTICS` now, more schemas with the Phase 4 live catalog).
 - `afl-procedures.json`: PAL, APL and BFL procedures with their ordered parameters (schema §C.4).
 - `configuration-parameters.json`: public configuration parameters of the Configuration Parameter References (schema §C.2).
+- `type-conversions.json`: SQL data types, synonyms, value limits, data type precedence and conversions, facts only (schema §C.5).
 - `xsjs-api.json`: Structured namespace tree (`$.db`, `$.hdb`, `$.net`, `$.session`, `$.security`, `$.util`, `$.jobs`, plus `sap.hana.xs.libs.dbutils.*`, `sap.hana.testtools.*`, and `jasmine.*` / XSUnit globals) with methods, parameter types, return types, and JSDoc descriptions for generating `resources/xsjs.d.ts`. An entry, member or method may carry `xsa: { "support": "none" | "partial", "note": "..." }`: its `@sap/xsjs` support in XS Advanced (`diagnostics/sql-intellisense.md` §2.6).
 
 #### C.1 SQL word catalog
@@ -250,6 +251,44 @@ Generated: `src/sql/config-parameters.ts` (`npm run build:reference-catalogs`, `
 ```
 
 Both generate `src/sql/schema-objects.ts` (`npm run build:reference-catalogs`). **Validation** (build fails): known fields only; upper-case identifiers for system schema and object names; kind `view` / `table` / `procedure`; views and tables have columns with an SQL type; platforms from the four tags; `cloudColumns` only with the `CLOUD` tag; AFL library and schema from the lists above; parameter names are identifiers, directions `IN` / `OUT` / `INOUT`, kinds `table` / `scalar`; a source per entry; no object listed twice. Consumers: `diagnostics/sql-intellisense.md` §7.
+
+#### C.5 Type conversion catalog
+
+**`type-conversions.json`**: the data types of the SQL References and the conversions between them. Facts only: `note` fields record a reading of the guide (§1 rule 9) and are not generated.
+
+```jsonc
+{
+  "description": "...", "spec": "...",
+  "types": [
+    { "name": "DECIMAL", "family": "numeric",       // numeric | character | binary | datetime | boolean | lob | spatial | vector | json
+      "platforms": ["XSC", "XSA", "HDI", "CLOUD"],  // Platform guide -> XSC/XSA/HDI, Cloud guide -> CLOUD
+      "min": "-32768", "max": "32767",              // integer and DOUBLE bounds as decimal text
+      "length": { "min": 1, "max": 5000, "default": 1, "dmlDefault": 5000, "sqlscriptMax": 8388607 },
+      "precision": { "min": 1, "max": 38 }, "scale": { "min": 0, "max": "precision", "default": 0 },
+      "floating": { "precision": { ... }, "scale": { ... } },  // the form without precision and scale
+      "range": { "min": "0001-01-01", "max": "9999-12-31" },   // datetime types
+      "dimension": { "min": 1, "max": 65000 },      // vector types
+      "legacy": true,                               // available for old code only (CHAR, NCHAR)
+      "cloud": { "range": { ... } },                // Cloud limits that differ
+      "source": "<guide>, \"<topic>\"", "note": "..." }
+  ],
+  "aliases": [                                      // synonyms; with "argument" only for an argument in its bounds
+    { "name": "FLOAT", "type": "REAL", "platforms": [...], "argument": { "min": 1, "max": 24 }, "source": "..." }
+  ],
+  "array": { "platforms": [...], "cardinality": { "min": 1, "max": 2147483646 }, "elementTypes": ["DATE", ...], "source": "..." },
+  "precedence": [{ "platforms": [...], "order": ["TIMESTAMP", ...], "source": "..." }],  // highest first, one list per platform
+  "conversionTables": [                             // one per table of a guide, cells as printed
+    { "id": "numeric", "platforms": [...], "source": "<guide>, \"Data Type Conversion\" § <table>",
+      "targets": ["TINYINT", ..., "DECIMAL(p,s)"],  // columns; DECIMAL(p,s) = fixed-point, ARRAY = any array
+      "rows": { "TINYINT": ["-", "OK", "CHK", ...] } }  // rows = source types; cell OK | CHK | - | the column's type name
+  ],
+  "conversions": [                                  // facts outside the tables; they replace a table cell of the same pair
+    { "from": ["TIME"], "to": ["TIMESTAMP"], "mode": "explicit", "platforms": [...], "source": "..." }  // check | explicit | none
+  ]
+}
+```
+
+Generated: `src/analyzer/type-catalog.ts` (`npm run build:reference-catalogs`), with the conversions resolved per platform: table cells first, then `conversions`, names read through the platform's synonyms, a type with itself left out. **Validation** (build fails): known fields only; upper-case type names, each listed once; families from the list above; platforms from the four tags; limits are integer bounds (`scale.max` may be `"precision"`); `cloud` only with the `CLOUD` tag; a synonym points to a type of its platforms and is no type name there; every name in `array`, `precedence`, the tables and `conversions` is a type (or synonym) on every platform of its entry; one precedence list per platform; a table row has one cell per target, and a cell is `OK`, `CHK`, `-` or its column's type name; a table id once per platform; a source per entry. Consumers and the reading of the tables: `diagnostics/type-rules.md` §6 – §8.
 
 ### D. `docs/specs/diagnostics/<domain>-rules.md` (Linter, Syntax, Security, Migrator & IntelliSense)
 

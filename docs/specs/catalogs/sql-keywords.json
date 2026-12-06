@@ -24,9 +24,14 @@
     },
     "word-operator": {
       "group": "lexical",
+      "const": "WORD_OPERATORS",
+      "emit": [
+        "analyzer"
+      ],
       "scope": "keyword.other.logical.hanasql",
       "format": "keyword",
       "description": "Logical operator or predicate written as a word (AND, IN, LIKE, BETWEEN, ...).",
+      "context": "Also: a word that makes an expression a condition, which the expression typer gives no type (type-rules.md §8.2).",
       "source": "SAP HANA SQL Reference Guide for SAP HANA Platform, \"Predicates\""
     },
     "literal": {
