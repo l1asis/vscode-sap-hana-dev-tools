@@ -21432,6 +21432,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "table_or_table_variable",
+        "type": "TABLE",
         "description": "Persistent table (`<table_name>`) or table variable (`:<identifier>`) to filter."
       },
       {
@@ -21991,7 +21992,8 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "params": [
       {
-        "name": "vector",
+        "name": "array_or_vector",
+        "type": "ARRAY, REAL_VECTOR or HALF_VECTOR",
         "description": ""
       }
     ],
@@ -22394,7 +22396,8 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       "CLOUD"
     ],
     "signatures": [
-      "CONCAT(<string1>, <string2>)"
+      "CONCAT(<string1>, <string2>)",
+      "CONCAT(<array1>, <array2>)"
     ],
     "params": [
       {
@@ -22404,10 +22407,20 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       {
         "name": "string2",
         "description": ""
+      },
+      {
+        "name": "array1",
+        "type": "ARRAY",
+        "description": "Array whose elements come first."
+      },
+      {
+        "name": "array2",
+        "type": "ARRAY",
+        "description": "Array whose elements follow."
       }
     ],
-    "returnType": "NVARCHAR",
-    "description": "Joins two strings."
+    "returnType": "NVARCHAR, or the array type for two arrays",
+    "description": "Joins two strings, or two arrays of a SQLScript routine into one array."
   },
   {
     "name": "CONCAT_NAZ",
@@ -22578,10 +22591,12 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "vector1",
+        "type": "REAL_VECTOR or HALF_VECTOR",
         "description": "Specifies the first vector."
       },
       {
         "name": "vector2",
+        "type": "REAL_VECTOR or HALF_VECTOR",
         "description": "Specifies the second vector."
       }
     ],
@@ -24972,10 +24987,12 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "table_name",
+        "type": "TABLE",
         "description": "Table to check."
       },
       {
         "name": "table_variable",
+        "type": "TABLE",
         "description": "Table variable to check (`:<identifier>`)."
       }
     ],
@@ -25188,10 +25205,12 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "vector1",
+        "type": "REAL_VECTOR or HALF_VECTOR",
         "description": "Specifies the first vector."
       },
       {
         "name": "vector2",
+        "type": "REAL_VECTOR or HALF_VECTOR",
         "description": "Specifies the second vector."
       }
     ],
@@ -25212,6 +25231,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "vector",
+        "type": "REAL_VECTOR or HALF_VECTOR",
         "description": "Specifies the vector."
       }
     ],
@@ -25232,6 +25252,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "vector",
+        "type": "REAL_VECTOR or HALF_VECTOR",
         "description": "Specifies the vector."
       }
     ],
@@ -25731,6 +25752,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "table_or_table_variable",
+        "type": "TABLE",
         "description": "Mapper table: the table or table variable to iterate over by rows."
       },
       {
@@ -25768,6 +25790,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "input_table",
+        "type": "TABLE",
         "description": "Table or table variable whose rows are passed to the mapper."
       },
       {
@@ -25880,7 +25903,8 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "params": [
       {
-        "name": "vector",
+        "name": "array_or_vector",
+        "type": "ARRAY, REAL_VECTOR or HALF_VECTOR",
         "description": "ARRAY or vector to read from."
       },
       {
@@ -26862,10 +26886,12 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "table_name",
+        "type": "TABLE",
         "description": "Table to count."
       },
       {
         "name": "table_variable",
+        "type": "TABLE",
         "description": "Table variable to count (`:<identifier>`)."
       }
     ],
@@ -26889,6 +26915,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "table",
+        "type": "TABLE",
         "description": "Column or row table."
       }
     ],
@@ -32577,6 +32604,21 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "signatures": [
       "SUBARRAY(<array_value_expression>, <start_position>, <length>)"
     ],
+    "params": [
+      {
+        "name": "array_value_expression",
+        "type": "ARRAY",
+        "description": ""
+      },
+      {
+        "name": "start_position",
+        "description": "1-based position of the first element to return."
+      },
+      {
+        "name": "length",
+        "description": "Number of elements to return."
+      }
+    ],
     "returnType": "type of <array_value_expression>",
     "description": "<length> elements of an array from <start_position> on."
   },
@@ -32781,6 +32823,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "vector",
+        "type": "REAL_VECTOR or HALF_VECTOR",
         "description": "Specifies the vector."
       },
       {
@@ -33314,6 +33357,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "vector",
+        "type": "REAL_VECTOR or HALF_VECTOR",
         "description": "Specifies the vector to convert."
       }
     ],
@@ -33546,6 +33590,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "vector_representation",
+        "type": "NVARCHAR, VARBINARY, ARRAY or REAL_VECTOR",
         "description": "Vector as text, binary or a numeric ARRAY."
       }
     ],
@@ -33712,6 +33757,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "vector_representation",
+        "type": "NVARCHAR, VARBINARY, ARRAY or HALF_VECTOR",
         "description": "Vector as text, binary or a numeric ARRAY."
       }
     ],
@@ -33878,6 +33924,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "table_variable",
+        "type": "TABLE",
         "description": "SQLScript table variable to trace."
       }
     ],
@@ -33931,6 +33978,7 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "array_value_expression",
+        "type": "ARRAY",
         "description": ""
       },
       {
@@ -34005,6 +34053,18 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "signatures": [
       "UNNEST(<unnest_param> [{, <unnest_param>}...]) [WITH ORDINALITY] [AS (<column_specifier> [{, <column_specifier>}...])]"
+    ],
+    "params": [
+      {
+        "name": "unnest_param",
+        "type": "ARRAY or TABLE",
+        "description": "Array or table variable whose values become columns of the result."
+      },
+      {
+        "name": "column_specifier",
+        "optional": true,
+        "description": "Result column name for an array; `*` or a list of columns with optional aliases for a table variable."
+      }
     ],
     "returnType": "TABLE",
     "returnDescription": "One row per array element (and per table variable row); `WITH ORDINALITY` adds the element position.",

@@ -2379,6 +2379,7 @@
       "params": [
         {
           "name": "table_or_table_variable",
+          "type": "TABLE",
           "description": "Persistent table (`<table_name>`) or table variable (`:<identifier>`) to filter."
         },
         {
@@ -2969,7 +2970,8 @@
       ],
       "params": [
         {
-          "name": "vector",
+          "name": "array_or_vector",
+          "type": "ARRAY, REAL_VECTOR or HALF_VECTOR",
           "description": ""
         }
       ],
@@ -3369,7 +3371,8 @@
         "CLOUD"
       ],
       "signatures": [
-        "CONCAT(<string1>, <string2>)"
+        "CONCAT(<string1>, <string2>)",
+        "CONCAT(<array1>, <array2>)"
       ],
       "params": [
         {
@@ -3379,11 +3382,21 @@
         {
           "name": "string2",
           "description": ""
+        },
+        {
+          "name": "array1",
+          "type": "ARRAY",
+          "description": "Array whose elements come first."
+        },
+        {
+          "name": "array2",
+          "type": "ARRAY",
+          "description": "Array whose elements follow."
         }
       ],
-      "returnType": "NVARCHAR",
-      "description": "Joins two strings.",
-      "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"CONCAT Function (String)\""
+      "returnType": "NVARCHAR, or the array type for two arrays",
+      "description": "Joins two strings, or two arrays of a SQLScript routine into one array.",
+      "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"CONCAT Function (String)\"; SAP HANA SQLScript Reference for SAP HANA Platform, \"Concatenate Two Arrays\""
     },
     {
       "name": "CONCAT_NAZ",
@@ -3562,10 +3575,12 @@
       "params": [
         {
           "name": "vector1",
+          "type": "REAL_VECTOR or HALF_VECTOR",
           "description": "Specifies the first vector."
         },
         {
           "name": "vector2",
+          "type": "REAL_VECTOR or HALF_VECTOR",
           "description": "Specifies the second vector."
         }
       ],
@@ -5922,10 +5937,12 @@
       "params": [
         {
           "name": "table_name",
+          "type": "TABLE",
           "description": "Table to check."
         },
         {
           "name": "table_variable",
+          "type": "TABLE",
           "description": "Table variable to check (`:<identifier>`)."
         }
       ],
@@ -6118,10 +6135,12 @@
       "params": [
         {
           "name": "vector1",
+          "type": "REAL_VECTOR or HALF_VECTOR",
           "description": "Specifies the first vector."
         },
         {
           "name": "vector2",
+          "type": "REAL_VECTOR or HALF_VECTOR",
           "description": "Specifies the second vector."
         }
       ],
@@ -6143,6 +6162,7 @@
       "params": [
         {
           "name": "vector",
+          "type": "REAL_VECTOR or HALF_VECTOR",
           "description": "Specifies the vector."
         }
       ],
@@ -6164,6 +6184,7 @@
       "params": [
         {
           "name": "vector",
+          "type": "REAL_VECTOR or HALF_VECTOR",
           "description": "Specifies the vector."
         }
       ],
@@ -6682,6 +6703,7 @@
       "params": [
         {
           "name": "table_or_table_variable",
+          "type": "TABLE",
           "description": "Mapper table: the table or table variable to iterate over by rows."
         },
         {
@@ -6720,6 +6742,7 @@
       "params": [
         {
           "name": "input_table",
+          "type": "TABLE",
           "description": "Table or table variable whose rows are passed to the mapper."
         },
         {
@@ -6814,7 +6837,8 @@
       ],
       "params": [
         {
-          "name": "vector",
+          "name": "array_or_vector",
+          "type": "ARRAY, REAL_VECTOR or HALF_VECTOR",
           "description": "ARRAY or vector to read from."
         },
         {
@@ -7762,10 +7786,12 @@
       "params": [
         {
           "name": "table_name",
+          "type": "TABLE",
           "description": "Table to count."
         },
         {
           "name": "table_variable",
+          "type": "TABLE",
           "description": "Table variable to count (`:<identifier>`)."
         }
       ],
@@ -7790,6 +7816,7 @@
       "params": [
         {
           "name": "table",
+          "type": "TABLE",
           "description": "Column or row table."
         }
       ],
@@ -13680,6 +13707,21 @@
       "signatures": [
         "SUBARRAY(<array_value_expression>, <start_position>, <length>)"
       ],
+      "params": [
+        {
+          "name": "array_value_expression",
+          "type": "ARRAY",
+          "description": ""
+        },
+        {
+          "name": "start_position",
+          "description": "1-based position of the first element to return."
+        },
+        {
+          "name": "length",
+          "description": "Number of elements to return."
+        }
+      ],
       "returnType": "type of <array_value_expression>",
       "description": "<length> elements of an array from <start_position> on.",
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"SUBARRAY Function (Array)\""
@@ -13876,6 +13918,7 @@
       "params": [
         {
           "name": "vector",
+          "type": "REAL_VECTOR or HALF_VECTOR",
           "description": "Specifies the vector."
         },
         {
@@ -14428,6 +14471,7 @@
       "params": [
         {
           "name": "vector",
+          "type": "REAL_VECTOR or HALF_VECTOR",
           "description": "Specifies the vector to convert."
         }
       ],
@@ -14672,6 +14716,7 @@
       "params": [
         {
           "name": "vector_representation",
+          "type": "NVARCHAR, VARBINARY, ARRAY or REAL_VECTOR",
           "description": "Vector as text, binary or a numeric ARRAY."
         }
       ],
@@ -14846,6 +14891,7 @@
       "params": [
         {
           "name": "vector_representation",
+          "type": "NVARCHAR, VARBINARY, ARRAY or HALF_VECTOR",
           "description": "Vector as text, binary or a numeric ARRAY."
         }
       ],
@@ -15021,6 +15067,7 @@
       "params": [
         {
           "name": "table_variable",
+          "type": "TABLE",
           "description": "SQLScript table variable to trace."
         }
       ],
@@ -15076,6 +15123,7 @@
       "params": [
         {
           "name": "array_value_expression",
+          "type": "ARRAY",
           "description": ""
         },
         {
@@ -15154,6 +15202,18 @@
       ],
       "signatures": [
         "UNNEST(<unnest_param> [{, <unnest_param>}...]) [WITH ORDINALITY] [AS (<column_specifier> [{, <column_specifier>}...])]"
+      ],
+      "params": [
+        {
+          "name": "unnest_param",
+          "type": "ARRAY or TABLE",
+          "description": "Array or table variable whose values become columns of the result."
+        },
+        {
+          "name": "column_specifier",
+          "optional": true,
+          "description": "Result column name for an array; `*` or a list of columns with optional aliases for a table variable."
+        }
       ],
       "returnType": "TABLE",
       "returnDescription": "One row per array element (and per table variable row); `WITH ORDINALITY` adds the element position.",

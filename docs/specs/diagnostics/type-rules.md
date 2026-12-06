@@ -12,9 +12,11 @@
 > - SAP HANA Cloud, SAP HANA Database SQL Reference Guide (QRC 3/2026), the same topics, and "Vector Data Types", "JSON as a SQL Data Type"
 > - SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA SQLScript Reference (QRC 3/2026), "Scalar Data Types", "Row-Type Variable", "Declare a Variable of Type ARRAY", "Concatenate Two Arrays", "Auto Type Derivation" (Cloud)
 >
-> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `406`), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8). Type model and expression typer: `src/analyzer/sqlscript-types.ts` (§6 – §8), on the catalog `docs/specs/catalogs/type-conversions.json` (generated `src/analyzer/type-catalog.ts`, `npm run build:reference-catalogs`).
+> - SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA SQLScript Reference (QRC 3/2026), "Referencing Variables", "SQL in Scalar Expressions", "Modifying the Content of Table Variables", "UNNEST Function", "Emptiness Check for Tables and Table Variables", "Get Number of Records for Tables and Table Variables", "Set an Element of an Array", "Return an Element of an Array", "TRIM_ARRAY Function", "CARDINALITY Function", "Array Parameters for Procedures and Functions", "Open Cursor", "Close Cursor", "Fetch Query Results of a Cursor", "Attributes of a Cursor", "Looping Over Result Sets", "Updatable Cursor"
+>
+> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `406`) and `src/analyzer/sqlscript-kinds.ts` (`HANA-LINT-407`), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8). Type model and expression typer: `src/analyzer/sqlscript-types.ts` (§6 – §8), on the catalog `docs/specs/catalogs/type-conversions.json` (generated `src/analyzer/type-catalog.ts`, `npm run build:reference-catalogs`).
 
-The rules of this file check that a SQLScript value or variable is used as its declaration allows, that every variable a routine assigns is declared once, and that every condition it signals or handles is declared. §6 – §8 define the types that the type checks compare: they report nothing by themselves.
+The rules of this file check that a SQLScript value or variable is used as its declaration allows, that every variable a routine assigns is declared once, and that every condition it signals or handles is declared. §6 – §8 define the types that the type checks compare: they report nothing by themselves. §9 checks the kind of a value (scalar, table, array, cursor) against its position.
 
 ## 1. Principles
 
@@ -34,6 +36,7 @@ The rules of this file check that a SQLScript value or variable is used as its d
 | `HANA-LINT-404` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A name declared twice in one block, declaration section or parameter list. |
 | `HANA-LINT-405` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A value that is no table assigned to a name that no parameter or declaration in scope has. |
 | `HANA-LINT-406` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A condition name in `SIGNAL`, `RESIGNAL` or a handler's condition list that no declaration in scope has. |
+| `HANA-LINT-407` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A value of the wrong kind for its position: a table variable, array or cursor where a scalar is expected, a scalar where a table is expected, or an index on a value that takes none. |
 
 ## 3. Writes
 
@@ -460,5 +463,145 @@ DO BEGIN
   DECLARE lv_flag VARCHAR(1) = CASE WHEN :lv_qty > 3 THEN 'Y' ELSE 'N' END;  -- VARCHAR(1)
   DECLARE lv_day DATE = ADD_DAYS(CURRENT_DATE, :lv_qty);    -- DATE: type of <date>
   DECLARE lv_sum BIGINT = :lv_qty + 1;           -- numeric: the literal has no type name
+END;
+```
+
+## 9. Value Kinds
+
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "Referencing Variables", "SQL in Scalar Expressions", "Index-Based Cell Access to Table Variables", "Modifying the Content of Table Variables", "UNNEST Function", "Emptiness Check for Tables and Table Variables", "Get Number of Records for Tables and Table Variables", "Set an Element of an Array", "Return an Element of an Array", "TRIM_ARRAY Function", "CARDINALITY Function", "Concatenate Two Arrays", "Array Parameters for Procedures and Functions", "Open Cursor", "Close Cursor", "Fetch Query Results of a Cursor", "Attributes of a Cursor", "Looping Over Result Sets", "Updatable Cursor", "Row-Type Variable", "Supported Error Codes" (`ERR_SQLSCRIPT_EXPR_WRONG_TYPE` 1291, `ERR_SQLSCRIPT_NOT_CURSOR` 1296, `ERR_SQLSCRIPT_INVALID_USE_OF_TABLE_VARIABLE` 1309, `ERR_SQLSCRIPT_NOT_ALLOWED_SCALAR_TYPE` 1310); SAP HANA Cloud, SAP HANA SQLScript Reference, the same topics; SAP HANA SQL Reference Guide for SAP HANA Platform and SAP HANA Cloud, SAP HANA Database SQL Reference Guide, "Multi-valued Data Types" § Supported functions and expressions for the ARRAY type
+
+A table variable, an array and a scalar are all read as `:<name>`, so a mix-up shows only when SAP HANA creates or runs the routine. `HANA-LINT-407` reports a name whose kind (§6.1) does not fit the place it stands in.
+
+### 9.1 Where Each Kind Stands
+
+| Kind | Positions the guides give it |
+| :--- | :--- |
+| table variable | a table of a query or DML statement (`FROM :lt`, `JOIN :lt`, `UPDATE :lt`, `DELETE FROM :lt`, `INSERT INTO :lt`); the value of a table assignment (`lt2 = :lt;`); an argument of a function that takes a table (§9.3), of a user-defined routine or of a library member; a cell (`:lt.<column>[<index>]`); a column for `ARRAY_AGG` (`:lt.<column>`); a table variable operation (`:lt.INSERT(...)`); a row written by position (`lt[<index>] = (<values>);`) |
+| array | an element (`:la[<index>]`, `la[<index>] = <value>;`); the value of an array assignment; `\|\|` and `CONCAT` with another array; `CARDINALITY`, `MEMBER_AT`, `SUBARRAY`, `TRIM_ARRAY`, `UNNEST`, `[NOT] MEMBER OF`; an argument of a user-defined routine; a value of a query or DML statement (`SELECT :la FROM dummy`, `INSERT INTO t VALUES (1, :la)`) |
+| cursor | `OPEN`, `FETCH`, `CLOSE`, `FOR <row> AS <cursor>`, its attributes (`<cursor>::ISCLOSED`, `::NOTFOUND`, `::ROWCOUNT`), `WHERE CURRENT OF <cursor>`, the row type of its query (`DECLARE <row> ROW LIKE :<cursor>`) |
+| scalar | an operand of an expression or predicate, a condition, the value of a scalar assignment, an argument |
+
+- The array row is a closed list: "Multi-valued Data Types" names every function and expression an array supports, and the array topics of the SQLScript Reference add `CONCAT`, routine arguments and values in queries. Arithmetic and comparison operators are not among them.
+- An assignment whose whole value is a query binds a table variable, also when the query stands in parentheses. With a declared scalar as its target SAP HANA rejects it (`ERR_SQLSCRIPT_NOT_ALLOWED_SCALAR_TYPE`). A query that is one operand of a larger expression is a scalar subquery and valid.
+- A table variable is read by position only with a column (`:lt.<column>[<index>]`). The guides give no read of a whole row by position.
+
+### 9.2 Known Kinds
+
+The rule takes the kind of a symbol from its type (§6.2) and reports only a kind it is sure of:
+
+| Symbol | Kind |
+| :--- | :--- |
+| A parameter, header declaration or `DECLARE` variable of a built-in type | `scalar` |
+| The same with `<type> ARRAY` | `array` |
+| The same with `TABLE (...)` or `TABLE LIKE ...` | `table` |
+| An implicit table variable bound to a query, a table expression (`UNNEST`, `APPLY_FILTER`, `CE_*`, `MAP_MERGE`) or a `CALL` output | `table` |
+| An implicit table variable bound to one name (`lt2 = :x;`) | `table` when `x` is one; else unknown |
+| A cursor | `cursor` |
+| A named type (`tt_orders`, `app.tt_orders`), `ROW (...)`, `LIKE ...`, `AUTO` without a typed default, a `FOR` loop variable, a condition | unknown |
+
+Unknown and never reported, too:
+
+- an implicit table variable in a member routine of a `LIBRARY` body: the name may be a library variable, which is no symbol of the resolver (`sql-intellisense.md` §8.1);
+- a name that two symbols of one scope share, such as a cursor and a variable;
+- every symbol of a routine with `##IF` / `##ifdef` conditional compilation, where the scopes the resolver sees may be shifted (as for `HANA-LINT-406`).
+
+A scalar of the families `vector`, `json`, `lob` and `spatial` is a scalar everywhere but in row 7 of §9.4: the guides do not say whether such a value takes an index.
+
+### 9.3 Function Parameters
+
+Which built-in function takes a table or an array is a fact of `builtin-functions.json`, not of the code. The `type` of a parameter (`sql-intellisense.md` §6) lists what its argument may be, the alternatives separated by `,` or `or`:
+
+| `type` alternative | The argument may be |
+| :--- | :--- |
+| `TABLE` | a table variable |
+| `ARRAY` | an array |
+| any other type (`INTEGER`, `REAL_VECTOR`) | a scalar; an array as well, when the conversion catalog (§7.3) converts `ARRAY` to that type on a target platform (`ARRAY` to `REAL_VECTOR` `[CLOUD]`) |
+| no `type` | a scalar |
+
+A parameter belongs to the argument position where its `<name>` stands in a signature. Several names at one position (`RECORD_COUNT(<table_name> | <table_variable>)`) are alternatives, and a repeated argument (`[{, <unnest_param>}...]`) covers every later position. An argument beyond the positions of every signature, and a function without typed parameters at a position, take a scalar. All entries of one function name in library `SYS` count together.
+
+<!-- wording: facts -->
+| Takes | Functions |
+| :--- | :--- |
+| `TABLE` | `RECORD_COUNT`, `IS_EMPTY`, `TRACE`, `RECORD_ID`; `APPLY_FILTER`, `MAP_MERGE`, `MAP_REDUCE` (first argument) |
+| `ARRAY` | `TRIM_ARRAY`, `SUBARRAY` (first argument); `CONCAT` (both arguments, next to strings) |
+| `ARRAY` or a scalar | `CARDINALITY`, `MEMBER_AT` (first argument: an array, or a vector `[CLOUD]`); `TO_REAL_VECTOR`, `TO_HALF_VECTOR` `[CLOUD]` (an array, a string, a binary string or the other vector type) |
+| `ARRAY` or `TABLE` | `UNNEST` (every argument) |
+
+Only a call of a `SYS` function written without a qualifier is checked. A user-defined function, a library member (`lib:f(...)`), a qualified name (`s.f(...)`), a method (`:lt.SEARCH(...)`), a constructor after `NEW` and a procedure after `CALL` are unknown: their arguments are silent. Row 3 of §9.4 reads only entries of the kinds `function`, `aggregate` and `window`. The calculation engine operators (`CE_*`) carry no parameter types, so a scalar passed to one is not reported.
+
+### 9.4 `HANA-LINT-407` — Value of the Wrong Kind
+
+- **Trigger:** one of the rows below, for a symbol of a known kind (§9.2) read as `:<name>` or as a bare name outside a SQL statement (`sql-intellisense.md` §8.3 rows 2 and 6), for the target and value of an assignment, or for the default of a `DECLARE`. A *whole* reference has neither `.` nor `[` after the name.
+- **Severity:** `error`.
+- **Span:** the name without `:`. In row 6, the value: its name when it is one name, the first word of a query, else the whole expression.
+
+| # | Position | Reported |
+| :--- | :--- | :--- |
+| 1 | A whole reference next to an arithmetic operator (`+ - * / %`), `\|\|` or a comparison operator (`= <> != < > <= >=`) | a table variable; an array, but not next to `\|\|`, and next to `=` only in a condition (below) |
+| 2 | A whole reference that is a condition by itself: after `IF`, `ELSEIF`, `WHILE`, `AND`, `OR` or `NOT`, and before `THEN`, `DO`, `AND` or `OR` | a table variable, an array |
+| 3 | A whole argument of a built-in function whose parameter there takes no table, or no array (§9.3) | a table variable, an array |
+| 4 | The name after `FROM` or `JOIN` of a query, or after `DELETE FROM` | a scalar, an array |
+| 5 | A whole argument of a built-in function whose parameter there takes only a table or an array (§9.3) | a scalar |
+| 6 | An assignment `<name> = <value>;` or a `DECLARE <name> <type> = <value>;` whose target and value have two different kinds of `scalar`, `table` and `array`; an assignment of a query to a scalar | the value |
+| 7 | An index right after the name: `:<name>[<index>]`, or `<name>[<index>] = <value>;` | a scalar; a table variable that is read |
+| 8 | A cursor read as `:<name>`, or as a bare name in an expression outside a SQL statement, but not after `LIKE` | a cursor |
+
+**Row 1, `=`.** The `=` or `:=` of an assignment or of a `DECLARE` default is no comparison: row 6 checks the value. `=>` binds a named argument. For an array, `=` is also how `UPDATE ... SET <column> = :la` passes a value, so an array next to `=` is reported only when the comparison follows `IF`, `ELSEIF`, `WHILE`, `WHEN`, `WHERE`, `ON`, `HAVING`, `AND`, `OR` or `NOT` with nothing but its left operand in between.
+
+**Row 4, `FROM`.** `FROM` is a table position when the word before it at the same parenthesis level is reached from `SELECT` without another `FROM`, or is `DELETE`. `EXTRACT(YEAR FROM :lv)`, `TRIM(... FROM :lv)`, `SUBSTRING(:lv FROM 2)` and `IS [NOT] DISTINCT FROM :lv` are not. A name after a comma of the `FROM` list is not checked.
+
+**Row 6.** The kind of a value is that of the one symbol it names (§9.2), `table` for a query, else the kind of its type (§8); `NULL` and an unknown type are silent. A scalar and an array are no mismatch when the conversion catalog converts one to the other on a target platform (`ARRAY` and the vector types `[CLOUD]`). A query is reported only as the value of an assignment statement, not as a `DECLARE` default, which the guides do not show. A value that already holds a finding of rows 1 – 5, 7 or 8 gets no second one (`lv_count = ABS(:lt_orders);` reports the argument only).
+
+**Messages:**
+
+| Row | Message |
+| :--- | :--- |
+| 1, 2 | `'lt_orders' is a table variable and cannot be used as a scalar value. Read a cell with :lt_orders.<column>[<index>], or use RECORD_COUNT(:lt_orders) or IS_EMPTY(:lt_orders).` |
+| 1, 2 | `'la_ids' is an array and cannot be used as a scalar value. Read an element with :la_ids[<index>], or use CARDINALITY(:la_ids).` |
+| 3 | `ABS takes no table: 'lt_orders' is a table variable.` / `ABS takes no array: 'la_ids' is an array.` |
+| 4 | `'lv_count' is declared as INTEGER and cannot be read as a table after FROM.` / `'la_ids' is an array and cannot be read as a table after FROM. UNNEST(:la_ids) turns it into a table.` |
+| 5 | `RECORD_COUNT takes a table here: 'lv_count' is declared as INTEGER.` (`an array`, `an array or a table`) |
+| 6 | `Cannot assign table variable 'lt_orders' to 'lv_count', which is declared as INTEGER. Read a cell with :lt_orders.<column>[<index>], or select one value INTO lv_count.` |
+| 6 | `Cannot assign a query to 'lv_count', which is declared as INTEGER: such an assignment binds a table variable. Use SELECT ... INTO lv_count.` |
+| 6 | `Cannot assign a table to 'lv_count', which is declared as INTEGER. Select one value INTO lv_count.` (a value that is no single name) |
+| 6 | `Cannot assign an array to 'lv_count', which is declared as INTEGER. Read one element with an index.` |
+| 6 | `Cannot assign a scalar value to table variable 'lt_orders': it takes a query, a table variable or a table function.` / `Cannot assign an array to table variable 'lt_orders': UNNEST turns an array into a table.` |
+| 6 | `Cannot assign a scalar value to array 'la_ids': set one element with la_ids[<index>] = <value>, or build the array with ARRAY(...).` / `Cannot assign a table to array 'la_ids': ARRAY_AGG(:<table>.<column>) turns a column into an array.` |
+| 7 | `'lv_count' is declared as INTEGER and takes no index: only an array element or a table cell is read by position.` |
+| 7 | `Table variable 'lt_orders' takes no index without a column: read a cell with :lt_orders.<column>[<index>].` |
+| 8 | `'c_orders' is a cursor and cannot be used as a value: use it in OPEN, FETCH, CLOSE or FOR ... AS c_orders, or read an attribute such as c_orders::NOTFOUND.` |
+
+- **Not reported:**
+  - a symbol of an unknown kind (§9.2), and a call the catalog does not know (§9.3);
+  - a table variable or array with a member after it (`:lt.amount[1]`, `:lt.amount`, `:lt.INSERT(...)`, `:la[2]`), which is a cell, a column, an operation or an element;
+  - an operand of a predicate that is no comparison operator (`:la IS NULL`, `:lv MEMBER OF :la`, `IN`, `BETWEEN`, `LIKE`), and an array next to `\|\|`: the other operand may be an array;
+  - an array as a value of a query or DML statement (`SELECT :la FROM dummy`, `VALUES (1, :la)`, `SET ids = :la`), which the guides allow;
+  - a row written by position (`lt[2] = (1, 'a');`), a row field or table cell as an assignment target, a multiple assignment `(a, b) = f(...)`, and a `ROW` variable anywhere;
+  - a cursor as an argument of `CALL`, as an assignment target, and before `.`; a bare name inside a SQL statement, where a column of that name takes precedence (`sql-intellisense.md` §8.3 row 10);
+  - parameter defaults.
+
+```sql
+CREATE PROCEDURE p_kinds (IN it_types tt_order_type, OUT ev_count INTEGER)
+AS BEGIN
+  DECLARE lt_orders TABLE (id INTEGER, amount DECIMAL(15, 2));
+  DECLARE la_ids INTEGER ARRAY;
+  DECLARE lv_count INTEGER;
+  DECLARE CURSOR c_orders FOR SELECT id FROM orders;
+
+  IF :lt_orders > 0 THEN                      -- HANA-LINT-407: a table variable in a comparison
+    lv_count = :lt_orders;                    -- HANA-LINT-407: a table variable assigned to a scalar
+  END IF;
+  lv_count = :la_ids;                         -- HANA-LINT-407: an array without an index
+  lv_count = ABS(:la_ids) + :lv_count[1];     -- HANA-LINT-407 twice: ABS takes no array, a scalar takes no index
+  lv_count = (SELECT COUNT(*) FROM orders);   -- HANA-LINT-407: a query assigned to a scalar
+  lt_orders = :lv_count;                      -- HANA-LINT-407: a scalar assigned to a table variable
+  lt_ids = UNNEST(:lv_count);                 -- HANA-LINT-407: UNNEST takes an array or a table
+  lt_copy = SELECT * FROM :lv_count;          -- HANA-LINT-407: a scalar after FROM
+  lv_count = :c_orders;                       -- HANA-LINT-407: a cursor read as a value
+
+  lv_count = RECORD_COUNT(:lt_orders) + CARDINALITY(:la_ids) + :la_ids[1];  -- no finding
+  lv_count = (SELECT COUNT(*) FROM :lt_orders) + 1;                         -- no finding: a scalar subquery
+  SELECT COUNT(*) INTO ev_count FROM :it_types;                             -- no finding: a named type is unknown
 END;
 ```
