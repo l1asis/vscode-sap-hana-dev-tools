@@ -705,3 +705,29 @@ BEGIN
   DECLARE CURSOR c_rows (p_kind s.tt) FOR SELECT amount FROM :it_rows WHERE kind = :p_kind;
   ov_total = CAST(:iv_unit AS amount_t);
 END;
+
+-- @case typed, signed and scientific literals as defaults and assigned values
+DO BEGIN
+  DECLARE v_day DATE = DATE'2024-02-29';
+  DECLARE v_noon TIME DEFAULT TIME'12:00:00';
+  DECLARE v_stamp TIMESTAMP = TIMESTAMP'2024-01-31 10:30:00';
+  DECLARE v_rate DOUBLE = 1.5E-3;
+  DECLARE v_low SMALLINT = -32768;
+  DECLARE v_fee DECIMAL(5, 2) := -999.99;
+  DECLARE v_mask VARBINARY(2) = X'00FF';
+  DECLARE v_tag NVARCHAR(3) = N'abc';
+  DECLARE c_top CONSTANT TINYINT = 0xFF;
+  v_rate = +2.5e2;
+  v_low = (-1);
+  v_day = '2024/2/9';
+END;
+
+-- @case literal defaults of parameters
+CREATE PROCEDURE set_limits (IN p_limit TINYINT DEFAULT 255, IN p_code VARCHAR(3) DEFAULT 'A01', IN p_from DATE DEFAULT '2024-01-31')
+LANGUAGE SQLSCRIPT
+SQL SECURITY INVOKER
+AS
+BEGIN
+  DECLARE v_count BIGINT = 9223372036854775807;
+  v_count = -9223372036854775808;
+END;
