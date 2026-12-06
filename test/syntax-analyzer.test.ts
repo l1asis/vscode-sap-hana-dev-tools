@@ -2675,9 +2675,109 @@ test('HANA-SYN-023: a pragma in front of a routine parameter is no parameter', (
   const fixed = applyTextEdits(src, diags[0].fixes[0].edits);
   assert.ok(fixed.includes("IN a INT, @AnalyzerSuppress('Y')"), fixed);
   assert.deepEqual(syn(fixed).map((d) => d.ruleId), [], fixed);
-  // Negative: a pragma scope is not allowed in a parameter list and stays reported.
+  // Negative: a pragma scope is not allowed in a parameter list: HANA-SYN-005, and no missing ','.
   const scoped = syn("CREATE PROCEDURE p (@pushscope(@AnalyzerSuppress('X')) IN a INT) AS BEGIN SELECT :a FROM DUMMY; END;");
-  assert.ok(scoped.some((d) => d.ruleId === 'HANA-SYN-023'), scoped.map((d) => d.message).join('\n'));
+  assert.deepEqual(scoped.map((d) => d.ruleId), ['HANA-SYN-005'], scoped.map((d) => d.message).join('\n'));
+});
+
+test('a statement after a pragma prefix starts a statement', () => {
+  const shown = (text: string): string[] =>
+    syntaxDiags('hanasql', text)
+      .filter((d) => d.category === 'syntax')
+      .map((d) => `${d.ruleId} '${text.slice(d.start, d.end)}': ${d.message}`);
+  // a compound statement after a pragma opens its block (HANA-SYN-020), a DECLARE after it is a declaration (HANA-SYN-028)
+  for (const ok of [
+    "DO BEGIN\n  DECLARE a INT = 1;\n  @AnalyzerSuppress('X')\n  IF :a > 1 THEN\n    a = 0;\n  END IF;\nEND;",
+    "DO BEGIN\n  DECLARE a INT = 1;\n  @pushscope(@AnalyzerSuppress('X'))\n  WHILE :a < 3 DO\n    a = :a + 1;\n    @popscope()\n  END WHILE;\nEND;",
+    "DO BEGIN\n  @AnalyzerSuppress('X')\n  BEGIN\n    DECLARE a INT;\n  END;\nEND;",
+    "DO BEGIN\n  @pushscope(@AnalyzerSuppress('X'))\n  DECLARE a INT;\n  DECLARE b INT;\n  @popscope()\n  SELECT :a, :b FROM DUMMY;\nEND;",
+  ]) {
+    assert.deepEqual(shown(ok), [], ok);
+  }
+  // a pragma right before the END / ELSE that ends a statement list prefixes nothing: the blocks and the routine still
+  // end there, and the clause after the next routine's END is read as one
+  const beforeEnd = [
+    'CREATE PROCEDURE p (IN a INT) AS',
+    'BEGIN',
+    '  IF :a > 10 THEN',
+    '    SELECT 1 FROM DUMMY;',
+    '    @popscope()',
+    '  ELSE',
+    '    SELECT 2 FROM DUMMY;',
+    '    @popscope()',
+    '  END IF;',
+    '  @popscope()',
+    'END;',
+    'CREATE FUNCTION f () RETURNS TABLE (n INT) AS',
+    'BEGIN',
+    '  RETURN SELECT 1 AS n FROM DUMMY;',
+    'END',
+    'WITH CACHE RETENTION 30;',
+  ].join('\n');
+  assert.deepEqual(shown(beforeEnd), []);
+  // Negative: a DECLARE after an executable statement is still reported, also behind a pragma
+  assert.deepEqual(shown("DO BEGIN\n  SELECT 1 FROM DUMMY;\n  @AnalyzerSuppress('X')\n  DECLARE b INT;\nEND;"), [
+    "HANA-SYN-028 'DECLARE': 'DECLARE' must appear before executable statements in this block.",
+  ]);
+  // A statement without its `;` before a pragma line: no statement goes on with a pragma
+  const missing = "DO BEGIN\n  DECLARE a INT = 1\n  @AnalyzerSuppress('X')\n  DECLARE b INT;\n  SELECT :a, :b FROM DUMMY;\nEND;";
+  const found = syntaxDiags('hanasql', missing).filter((d) => d.category === 'syntax');
+  assert.deepEqual(shown(missing), ["HANA-SYN-025 '@': Missing ';' at end of preceding statement before '@AnalyzerSuppress'."]);
+  assert.deepEqual(shown(applyTextEdits(missing, found[0].fixes[0].edits)), []);
+});
+
+test('HANA-SYN-005: a pragma scope where it is not allowed', () => {
+  const shown = (text: string): string[] =>
+    syntaxDiags('hanasql', text)
+      .filter((d) => d.category === 'syntax')
+      .map((d) => `${d.ruleId} '${text.slice(d.start, d.end)}': ${d.message}`);
+
+  // In a parameter list: before and after a parameter, also behind a single pragma and in DO (...)
+  assert.deepEqual(shown("CREATE PROCEDURE p (@pushscope(@AnalyzerSuppress('X')) IN a INT, IN b INT @popscope()) AS BEGIN SELECT :a, :b FROM DUMMY; END;"), [
+    "HANA-SYN-005 '@pushscope': Pragma scope '@pushscope' is not allowed in a parameter list; use single pragmas before a parameter.",
+    "HANA-SYN-005 '@popscope': Pragma scope '@popscope' is not allowed in a parameter list; use single pragmas before a parameter.",
+  ]);
+  assert.deepEqual(shown("CREATE PROCEDURE p (@AnalyzerSuppress('X') @PushScope(@AnalyzerSuppress('Y')) IN a INT) AS BEGIN SELECT :a FROM DUMMY; END;"), [
+    "HANA-SYN-005 '@PushScope': Pragma scope '@PushScope' is not allowed in a parameter list; use single pragmas before a parameter.",
+  ]);
+  assert.deepEqual(shown('DO (IN a INT => 1 @popscope()) BEGIN SELECT :a FROM DUMMY; END;'), [
+    "HANA-SYN-005 '@popscope': Pragma scope '@popscope' is not allowed in a parameter list; use single pragmas before a parameter.",
+  ]);
+
+  // Between AS and BEGIN: each scope once, no HANA-SYN-040; a single pragma before a declaration is fine there
+  const header = (decls: string): string => `CREATE PROCEDURE p AS\n${decls}\nBEGIN\n  SELECT :v FROM DUMMY;\nEND;`;
+  assert.deepEqual(shown(header("  @pushscope(@AnalyzerSuppress('X'))\n  v INT;\n  @popscope()")), [
+    "HANA-SYN-005 '@pushscope': Pragma scope '@pushscope' is not allowed between 'AS' and 'BEGIN'; use single pragmas before a declaration.",
+    "HANA-SYN-005 '@popscope': Pragma scope '@popscope' is not allowed between 'AS' and 'BEGIN'; use single pragmas before a declaration.",
+  ]);
+  assert.deepEqual(shown(header("  @AnalyzerSuppress('X')\n  @pushscope(@AnalyzerSuppress('Y'))\n  v INT;")), [
+    "HANA-SYN-005 '@pushscope': Pragma scope '@pushscope' is not allowed between 'AS' and 'BEGIN'; use single pragmas before a declaration.",
+  ]);
+  assert.deepEqual(shown(header("  @AnalyzerSuppress('X') @AnalyzerSuppress('Y')\n  v INT;\n  @AnalyzerSuppress('Z')\n  CURSOR c FOR SELECT 1 AS n FROM DUMMY;")), []);
+
+  // After a single pragma: one finding per scope after the run's first single pragma, with a QuickFix that reorders the run
+  const run = "DO BEGIN\n  @AnalyzerSuppress('X')\n  @pushscope(@AnalyzerSuppress('Y'))\n  DECLARE v INT;\n  @popscope()\n  SELECT :v FROM DUMMY;\nEND;";
+  assert.deepEqual(shown(run), ["HANA-SYN-005 '@pushscope': Pragma scope '@pushscope' must come before the single pragma '@AnalyzerSuppress'."]);
+  const mixed = "DO BEGIN\n  @AnalyzerSuppress('X') /* why */\n  @pushScope(@AnalyzerSuppress('Y'))\n  @AnalyzerSuppress('Z')\n  @popscope()\n  DECLARE v INT;\nEND;";
+  const found = syntaxDiags('hanasql', mixed).filter((d) => d.category === 'syntax');
+  assert.deepEqual(
+    found.map((d) => `${mixed.slice(d.start, d.end)} ${d.fixes.map((f) => `${f.title} ${f.isPreferred}`).join()}`),
+    ['@pushScope Move single pragmas after the pragma scopes true', '@popscope Move single pragmas after the pragma scopes true']
+  );
+  const fixed = applyTextEdits(mixed, found[0].fixes[0].edits);
+  assert.equal(fixed, "DO BEGIN\n  @pushScope(@AnalyzerSuppress('Y')) /* why */\n  @popscope()\n  @AnalyzerSuppress('X')\n  @AnalyzerSuppress('Z')\n  DECLARE v INT;\nEND;");
+  assert.deepEqual(shown(fixed), []);
+
+  // Negative: scopes in a block body, scopes before single pragmas, single pragmas before parameters
+  for (const ok of [
+    "DO BEGIN\n  @pushscope(@AnalyzerSuppress('X'))\n  DECLARE a INT;\n  @popscope()\n  SELECT :a FROM DUMMY;\nEND;",
+    "DO BEGIN\n  @pushscope(@AnalyzerSuppress('X'))\n  @AnalyzerSuppress('Y')\n  DECLARE a INT = 5;\n  @popscope()\nEND;",
+    "DO BEGIN\n  @pushscope(@AnalyzerSuppress('X'))\n  DECLARE a INT;\n  @AnalyzerSuppress('Y')\n  DECLARE b INT = 5;\n  @popscope()\nEND;",
+    "CREATE PROCEDURE p (IN a INT) AS\nBEGIN\n  @pushscope(@AnalyzerSuppress('X'))\n  IF :a > 1 THEN\n    SELECT :a FROM DUMMY;\n    @popscope()\n  END IF;\nEND;",
+    "CREATE PROCEDURE p (@AnalyzerSuppress('X') IN a INT, @AnalyzerSuppress('Y') @AnalyzerSuppress('Z') IN b INT) AS BEGIN SELECT :a, :b FROM DUMMY; END;",
+  ]) {
+    assert.deepEqual(shown(ok), [], ok);
+  }
 });
 
 test('the query of a cursor declared between a routine header and BEGIN is checked like one in a block', () => {

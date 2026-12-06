@@ -85,8 +85,8 @@ test('HANA-SYN-005: characters outside the SQL lexical grammar', () => {
 test('HANA-SYN-005: SQLScript pragmas and SQLSCRIPT_TEST annotations', () => {
   const ok = [
     'DO BEGIN',
-    "  @AnalyzerSuppress('SAP.UNNECESSARY_VARIABLE.CONSISTENCY')",
     "  @pushScope(@AnalyzerSuppress('SAP.UNUSED_VARIABLE_VALUE.CONSISTENCY'))",
+    "  @AnalyzerSuppress('SAP.UNNECESSARY_VARIABLE.CONSISTENCY')",
     '  DECLARE a INT = 5;',
     '  @popscope()',
     'END;',

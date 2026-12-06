@@ -51,6 +51,24 @@ DO BEGIN
   SELECT 1 FROM DUMMY;
 END;
 
+-- @case pragma scope after a single pragma
+-- @fix HANA-SYN-005 Move single pragmas after the pragma scopes
+DO BEGIN
+  @AnalyzerSuppress('SAP.UNNECESSARY_VARIABLE.CONSISTENCY')
+  @pushscope(@AnalyzerSuppress('SAP.UNUSED_VARIABLE_VALUE.CONSISTENCY'))
+  DECLARE v_count INTEGER = 0;
+  @popscope()
+  SELECT :v_count FROM DUMMY;
+END;
+-- @expect
+DO BEGIN
+  @pushscope(@AnalyzerSuppress('SAP.UNUSED_VARIABLE_VALUE.CONSISTENCY'))
+  @AnalyzerSuppress('SAP.UNNECESSARY_VARIABLE.CONSISTENCY')
+  DECLARE v_count INTEGER = 0;
+  @popscope()
+  SELECT :v_count FROM DUMMY;
+END;
+
 -- @case number glued to a word
 -- @fix HANA-SYN-006 Insert space
 SELECT 42total FROM DUMMY;
