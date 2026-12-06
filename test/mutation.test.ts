@@ -43,6 +43,13 @@
  * the grantee of a `GRANT` / `REVOKE`, the `ON` before the object of an object privilege, or the `,` between two object
  * privileges (`HANA-SYN-023` item 10). `drop-from-source` (a query operator) removes the source of a query's `FROM`.
  *
+ * Operator `drop-close-paren`: removes the `)` of a routine parameter list, a built-in function's or type's arguments, a
+ * subquery, a table element list, a value list or an `IN` list (`HANA-SYN-003` *Missing `)`*). The mutant gets exactly
+ * one syntax error.
+ *
+ * Message check: an operator that removes one required token (`MESSAGE_OPERATORS`) also needs an error that names the
+ * token, on a line from the cut to the next token after it.
+ *
  * Spec: docs/specs/diagnostics/conformance-harness.md §3
  */
 import test from 'node:test';
@@ -62,7 +69,7 @@ import {
   SET_OPERATORS,
   WINDOW_FUNCTIONS,
 } from '../src/analyzer/keyword-sets';
-import { RESERVED, TYPES } from '../src/formatter/keywords';
+import { FUNCTIONS, RESERVED, TYPES } from '../src/formatter/keywords';
 import { isGeneratedRowEnd } from '../src/analyzer/sql-lexical';
 import { tokenize, type Token } from '../src/formatter/tokenizer';
 import { loadFixtureCases, syntaxErrors } from './helpers/conformance';
@@ -78,14 +85,28 @@ const UNCOUNTED_END_SUFFIXES = new Set(['IF', 'WHILE', 'FOR', 'LOOP']);
 const COMPOUND_STARTERS = new Set(['IF', 'WHILE', 'FOR', 'LOOP']);
 
 /**
- * Mutants the analyzer does not report yet, as `<source>:<line>:<operator>` -> reason (§3.3). A listed mutant
- * that is reported fails the suite until its entry is removed.
+ * Mutants the analyzer does not report as §3.2 expects yet, as `<source>:<line>:<operator>` -> reason (§3.3). A listed
+ * key whose mutants all pass fails the suite until its entry is removed.
  */
 const KNOWN_GAPS: ReadonlyMap<string, string> = new Map<string, string>([
   [
     'sqlscript.sql#variable and cursor declarations between AS and BEGIN:7:drop-order-by-list',
     'the query of a cursor declared between a routine header and BEGIN is not parsed by the consuming parser',
   ],
+  [
+    'formatting.sql#R routine written on one line:1:drop-top-semicolon',
+    'an R body that ends on its own line ends at an END followed by `;`: without it, the body runs to the end of the text',
+  ],
+  // drop-close-paren: what follows the missing `)` can continue the group, so the `)` is reported where the group must end
+  ['samples/format-demo.sql:6:drop-close-paren', 'the AND of BETWEEN after the last argument of a call continues the argument'],
+  ['samples/format-demos/query-and-proc.sql:7:drop-close-paren', 'the AND of BETWEEN after the last argument of a call continues the argument'],
+  ['select.sql#string, date and conversion functions:1:drop-close-paren', 'a `,` and a call after the last argument of a call continue the argument list'],
+  ['select.sql#casts, exists predicates and window functions:3:drop-close-paren', 'an AND condition after a subquery continues its WHERE clause'],
+  ['select.sql#casts, exists predicates and window functions:4:drop-close-paren', 'an AND condition after a subquery continues its WHERE clause'],
+  ['ddl.sql#series table with value bounds:1:drop-close-paren', 'a table option after the element list (SERIES) does not end the list'],
+  ['hierarchy.sql#hierarchy generator over parent-child source:2:drop-close-paren', 'a hierarchy clause word after a subquery (SIBLING) can be its alias'],
+  ['hierarchy.sql#hierarchy generator with every generator clause:3:drop-close-paren', 'a hierarchy clause word after a subquery (SIBLING) can be its alias'],
+  ['hierarchy.sql#product and composite node ids:3:drop-close-paren', 'a hierarchy clause word after a subquery (SIBLING) can be its alias'],
 ]);
 
 interface Source {
@@ -103,6 +124,8 @@ interface Mutant {
   readonly context: string;
   /** The mutant must get exactly one syntax error, not just one or more. */
   readonly exactlyOne: boolean;
+  /** The error must name this token, quoted, and start on a line of this range, 1-based in the mutant text (§3.2). */
+  readonly expect?: { readonly token: string; readonly lines: readonly [number, number] };
 }
 
 interface Site {
@@ -830,56 +853,184 @@ function ddlSites(text: string): DdlSite[] {
   return sites.sort((a, b) => a.cuts[0][0] - b.cuts[0][0]);
 }
 
+/** The groups whose `)` `drop-close-paren` removes (§3.2). */
+type ParenGroup = 'parameters' | 'call' | 'type-args' | 'subquery' | 'elements' | 'values' | 'in-list';
+
+interface CloseParenSite {
+  readonly group: ParenGroup;
+  /** Offsets of the `)`. */
+  readonly from: number;
+  readonly to: number;
+  /** Text put in its place: a space when the `)` alone keeps two words apart. */
+  readonly text: string;
+}
+
+/**
+ * The sites of `drop-close-paren` (§3.2): the `)` of a group with a known meaning. A routine's parameter list
+ * (`[CREATE [OR REPLACE]] PROCEDURE | FUNCTION <name> (` at the start of a statement), the arguments of a built-in type
+ * (catalog role `type`) or of a built-in function of `builtin-functions.json` that is no reserved word, with the `(`
+ * right after an unqualified name (`VARCHAR(10)`, `ROUND(x, 2)`), a subquery (`(` before `SELECT` or `WITH`), a table
+ * element list (`CREATE ... TABLE <name> (`, `ALTER TABLE <name> ADD | ALTER (`), a value list (`VALUES (`) and the list
+ * of `IN (` (not `FOR <v> IN (`).
+ */
+function closeParenSites(text: string): CloseParenSite[] {
+  const code = tokenize(maskForeignBodies(text)).filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
+  const up = (k: number): string => (code[k]?.type === 'word' ? code[k].text.toUpperCase() : '');
+  const tx = (k: number): string => code[k]?.text ?? '';
+  const isName = (k: number): boolean => code[k]?.type === 'qident' || (code[k]?.type === 'word' && !RESERVED.has(up(k)));
+  /** Index of the first token of the (qualified) name that ends at `k`, or -1. */
+  const nameStart = (k: number): number => {
+    if (!isName(k)) return -1;
+    while (tx(k - 1) === '.' && isName(k - 2)) k -= 2;
+    return k;
+  };
+  /** The statement around `k` starts at `s`: at the start, after `;` or after a word of catalog role `compound-boundary-prev`. */
+  const startsStatement = (s: number): boolean => s === 0 || tx(s - 1) === ';' || COMPOUND_BOUNDARY_PREV_WORDS.has(up(s - 1));
+  const groupOf = (k: number): ParenGroup | undefined => {
+    const prev = up(k - 1);
+    if (['SELECT', 'WITH'].includes(up(k + 1))) return 'subquery';
+    if (prev === 'IN' && up(k - 3) !== 'FOR') return 'in-list';
+    if (prev === 'VALUES') return 'values';
+    const glued = code[k - 1]?.end === code[k].start;
+    if (glued && code[k - 1].type === 'word' && TYPES.has(prev) && tx(k - 2) !== '.') return 'type-args';
+    if (glued && code[k - 1].type === 'word' && FUNCTIONS.has(prev) && tx(k - 2) !== '.' && !RESERVED.has(prev)) return 'call';
+    if ((prev === 'ADD' || prev === 'ALTER') && up(k - 2) !== 'TABLE') {
+      const s = nameStart(k - 2);
+      if (s > 0 && up(s - 1) === 'TABLE' && up(s - 2) === 'ALTER' && startsStatement(s - 2)) return 'elements';
+    }
+    const s = nameStart(k - 1);
+    if (s < 1) return undefined;
+    const before = up(s - 1);
+    if (before === 'PROCEDURE' || before === 'FUNCTION') {
+      let v = s - 2;
+      if (up(v) === 'REPLACE' && up(v - 1) === 'OR') v -= 2;
+      if (up(v) === 'CREATE') return startsStatement(v) ? 'parameters' : undefined;
+      return startsStatement(s - 1) ? 'parameters' : undefined;
+    }
+    if (before === 'TABLE') {
+      // `CREATE [OR REPLACE] [<table type words>] TABLE <name> (`
+      let v = s - 2;
+      while (v > 0 && ['COLUMN', 'ROW', 'HISTORY', 'GLOBAL', 'LOCAL', 'TEMPORARY'].includes(up(v))) v--;
+      if (up(v) === 'REPLACE' && up(v - 1) === 'OR') v -= 2;
+      return up(v) === 'CREATE' && startsStatement(v) ? 'elements' : undefined;
+    }
+    return undefined;
+  };
+  const sites: CloseParenSite[] = [];
+  const open: Array<ParenGroup | undefined> = [];
+  code.forEach((t, k) => {
+    if (t.text === '(') open.push(groupOf(k));
+    else if (t.text === ')' && open.length > 0) {
+      const group = open.pop();
+      if (!group) return;
+      const word = (j: number): boolean => ['word', 'number', 'qident'].includes(code[j]?.type ?? '');
+      const apart = word(k - 1) && word(k + 1) && code[k - 1].end === t.start && code[k + 1].start === t.end;
+      sites.push({ group, from: t.start, to: t.end, text: apart ? ' ' : '' });
+    }
+  });
+  return sites;
+}
+
+/**
+ * Operators that remove one required token whose name the error must give (§3.2): the first removed token. Operators
+ * that remove a name, a value, a list or a pair of parentheses are checked by count only.
+ */
+const MESSAGE_OPERATORS: ReadonlySet<string> = new Set([
+  'drop-semicolon',
+  'drop-top-semicolon',
+  'drop-signal-set',
+  'drop-message-text',
+  'drop-join-on',
+  'drop-cte-as',
+  'drop-cast-as',
+  'drop-case-then',
+  'drop-case-when',
+  'drop-comma-before-case',
+  'drop-update-set',
+  'drop-insert-values',
+  'drop-merge-using',
+  'drop-merge-then',
+  'drop-then-do',
+  'drop-for-in',
+  'drop-for-range-dots',
+  'drop-for-as',
+  'drop-cursor-for',
+  'drop-fetch-into',
+  'drop-primary-key',
+  'drop-not-null',
+  'drop-references',
+  'drop-view-as',
+  'drop-index-on',
+  'drop-grant-to',
+  'drop-grant-on',
+  'drop-privilege-comma',
+  'drop-close-paren',
+]);
+
+/** One site: the operator, the cuts `[from, to, text]` in source order, and the token the first cut removes. */
+interface Cut {
+  readonly operator: string;
+  readonly cuts: ReadonlyArray<readonly [number, number, string]>;
+}
+
 function mutants(src: Source): Mutant[] {
-  const lineOf = (at: number): number => src.text.slice(0, at).split('\n').length;
+  const lineIn = (text: string, at: number): number => text.slice(0, at).split('\n').length;
   const contextAt = (at: number): string => {
     const lineStart = src.text.lastIndexOf('\n', at - 1) + 1;
     const lineEnd = src.text.indexOf('\n', at);
     return src.text.slice(lineStart, lineEnd < 0 ? undefined : lineEnd).trim();
   };
-  const dropSemicolon = semicolonSites(src.text).map(({ operator, at, next }) => ({
-    key: `${src.id}:${lineOf(at)}:${operator}`,
-    text: src.text.slice(0, at) + src.text.slice(at + 1),
-    context: contextAt(at),
-    exactlyOne: operator === 'drop-top-semicolon' || COMPOUND_STARTERS.has(next),
-  }));
-  const dropSignalWord = signalSites(src.text).map(({ operator, from, to }) => ({
-    key: `${src.id}:${lineOf(to)}:${operator}`,
-    text: src.text.slice(0, from) + src.text.slice(to),
-    context: contextAt(to),
-    exactlyOne: true,
-  }));
-  const dropQueryPart = querySites(src.text).map(({ operator, from, to }) => ({
-    key: `${src.id}:${lineOf(to)}:${operator}`,
-    text: src.text.slice(0, from) + src.text.slice(to),
-    context: contextAt(to),
-    exactlyOne: true,
-  }));
-  const dropDmlPart = dmlSites(src.text).map(({ operator, cuts }) => {
+  const make = ({ operator, cuts }: Cut, exactlyOne: boolean, keyAt: number): Mutant => {
     let text = src.text;
-    for (const [from, to] of [...cuts].reverse()) text = text.slice(0, from) + text.slice(to);
-    const to = cuts[0][1];
-    return { key: `${src.id}:${lineOf(to)}:${operator}`, text, context: contextAt(to), exactlyOne: true };
-  });
-  const dropSqlScriptPart = sqlscriptSites(src.text).map(({ operator, from, to, text }) => ({
-    key: `${src.id}:${lineOf(to)}:${operator}`,
-    text: src.text.slice(0, from) + text + src.text.slice(to),
-    context: contextAt(to),
-    exactlyOne: true,
-  }));
-  const dropDdlPart = ddlSites(src.text).map(({ operator, cuts }) => {
-    let text = src.text;
-    for (const [from, to] of [...cuts].reverse()) text = text.slice(0, from) + text.slice(to);
-    const to = cuts[0][1];
-    return { key: `${src.id}:${lineOf(to)}:${operator}`, text, context: contextAt(to), exactlyOne: true };
-  });
-  return [...dropSemicolon, ...dropSignalWord, ...dropQueryPart, ...dropDmlPart, ...dropSqlScriptPart, ...dropDdlPart];
+    for (const [from, to, by] of [...cuts].reverse()) text = text.slice(0, from) + by + text.slice(to);
+    const [from, to, by] = cuts[0];
+    let expect: Mutant['expect'];
+    if (MESSAGE_OPERATORS.has(operator)) {
+      // The first removed token, and the window from the cut to the next token after it, comments skipped. Removing
+      // one `)` of `))` gives the same text as removing the other: the window runs past the `)` run.
+      const token = tokenize(src.text.slice(from, to)).find((t) => !/^\s/.test(t.text))?.text.toUpperCase() ?? '';
+      const next = tokenize(text.slice(from + by.length), { collapseFormatOff: false }).find(
+        (t) => t.type !== 'lineComment' && t.type !== 'blockComment' && !/^\s/.test(t.text) && !(token === ')' && t.text === ')')
+      );
+      const nextAt = next ? from + by.length + next.start : text.length;
+      expect = { token, lines: [lineIn(text, from), lineIn(text, nextAt)] };
+    }
+    return { key: `${src.id}:${lineIn(src.text, keyAt)}:${operator}`, text, context: contextAt(keyAt), exactlyOne, expect };
+  };
+  const dropSemicolon = semicolonSites(src.text).map(({ operator, at, next }) =>
+    make({ operator, cuts: [[at, at + 1, '']] }, operator === 'drop-top-semicolon' || COMPOUND_STARTERS.has(next), at)
+  );
+  const dropSignalWord = signalSites(src.text).map(({ operator, from, to }) => make({ operator, cuts: [[from, to, '']] }, true, to));
+  const dropQueryPart = querySites(src.text).map(({ operator, from, to }) => make({ operator, cuts: [[from, to, '']] }, true, to));
+  const dropDmlPart = dmlSites(src.text).map(({ operator, cuts }) => make({ operator, cuts: cuts.map(([a, b]) => [a, b, ''] as const) }, true, cuts[0][1]));
+  const dropSqlScriptPart = sqlscriptSites(src.text).map(({ operator, from, to, text }) => make({ operator, cuts: [[from, to, text]] }, true, to));
+  const dropDdlPart = ddlSites(src.text).map(({ operator, cuts }) => make({ operator, cuts: cuts.map(([a, b]) => [a, b, ''] as const) }, true, cuts[0][1]));
+  const dropCloseParen = closeParenSites(src.text).map(({ from, to, text }) => make({ operator: 'drop-close-paren', cuts: [[from, to, text]] }, true, to));
+  return [...dropSemicolon, ...dropSignalWord, ...dropQueryPart, ...dropDmlPart, ...dropSqlScriptPart, ...dropDdlPart, ...dropCloseParen];
 }
 
-const errorsOf = (m: Mutant, languageId: string): string[] =>
+interface Reported {
+  readonly ruleId: string;
+  /** The text the diagnostic covers. */
+  readonly at: string;
+  readonly line: number;
+  readonly message: string;
+}
+
+const errorsOf = (m: Mutant, languageId: string): Reported[] =>
   syntaxErrors(m.text, languageId)
     .filter((d) => d.severity === 'error')
-    .map((d) => `${d.ruleId} '${m.text.slice(d.start, d.end)}'`);
+    .map((d) => ({ ruleId: d.ruleId, at: m.text.slice(d.start, d.end), line: m.text.slice(0, d.start).split('\n').length, message: d.message }));
+
+/**
+ * The error names the removed token, quoted alone or at the start of a quoted phrase (`'USING <source>'`), and starts in
+ * the mutant's line window (§3.2).
+ */
+const namesToken = (e: Reported, expect: NonNullable<Mutant['expect']>): boolean => {
+  const message = e.message.toUpperCase();
+  const named = message.includes(`'${expect.token}'`) || message.includes(`'${expect.token} `);
+  return named && e.line >= expect.lines[0] && e.line <= expect.lines[1];
+};
 
 const all = sources()
   .filter((s) => syntaxErrors(s.text, s.languageId).length === 0)
@@ -950,6 +1101,7 @@ test('mutation sweep: sources and sites are seeded', () => {
     'drop-grantee',
   ];
   for (const operator of ddlOperators) assert.ok(countOf(operator) >= 2, `expected >= 2 ${operator} mutants, found ${countOf(operator)}`);
+  assert.ok(countOf('drop-close-paren') >= 100, `expected >= 100 drop-close-paren mutants, found ${countOf('drop-close-paren')}`);
   const keys = new Set(all.flatMap((s) => s.mutants.map((m) => m.key)));
   const stale = [...KNOWN_GAPS.keys()].filter((k) => !keys.has(k));
   assert.deepEqual(stale, [], 'KNOWN_GAPS entries that name no mutant');
@@ -957,19 +1109,28 @@ test('mutation sweep: sources and sites are seeded', () => {
 
 for (const { source, mutants: list } of all) {
   test(`mutation ${source.id}`, () => {
-    const missed: string[] = [];
-    const fixed: string[] = [];
-    const cascades: string[] = [];
+    const shown = (errors: readonly Reported[]): string => errors.map((e) => `${e.ruleId} line ${e.line} '${e.at}': ${e.message}`).join(' | ');
+    /** Failures by kind; a mutant fails one check at most. */
+    const failures = { missed: [] as string[], cascades: [] as string[], unnamed: [] as string[] };
+    /** `KNOWN_GAPS` keys of this source with a failing mutant (several mutants may share a key). */
+    const failingGaps = new Set<string>();
     for (const m of list) {
       const errors = errorsOf(m, source.languageId);
-      const reported = errors.length > 0;
-      if (!reported && !KNOWN_GAPS.has(m.key)) missed.push(`${m.key}  ${m.context}`);
-      if (reported && KNOWN_GAPS.has(m.key)) fixed.push(m.key);
-      if (m.exactlyOne && errors.length > 1) cascades.push(`${m.key}  ${m.context}  ${errors.join(', ')}`);
+      let failure: [keyof typeof failures, string] | null = null;
+      if (errors.length === 0) failure = ['missed', `${m.key}  ${m.context}`];
+      else if (m.exactlyOne && errors.length > 1) failure = ['cascades', `${m.key}  ${m.context}  ${shown(errors)}`];
+      else if (m.expect && !errors.some((e) => namesToken(e, m.expect!))) {
+        failure = ['unnamed', `${m.key}  ${m.context}  expected '${m.expect.token}' on lines ${m.expect.lines.join('-')}: ${shown(errors)}`];
+      }
+      if (!failure) continue;
+      if (KNOWN_GAPS.has(m.key)) failingGaps.add(m.key);
+      else failures[failure[0]].push(failure[1]);
     }
-    assert.deepEqual(missed, [], 'mutants without an error diagnostic');
-    assert.deepEqual(fixed, [], 'KNOWN_GAPS entries that are reported now: remove them');
-    assert.deepEqual(cascades, [], 'mutants that must get one error with more than one');
+    const fixed = [...new Set(list.map((m) => m.key))].filter((k) => KNOWN_GAPS.has(k) && !failingGaps.has(k));
+    assert.deepEqual(failures.missed, [], 'mutants without an error diagnostic');
+    assert.deepEqual(fixed, [], 'KNOWN_GAPS entries that pass now: remove them');
+    assert.deepEqual(failures.cascades, [], 'mutants that must get one error with more than one');
+    assert.deepEqual(failures.unnamed, [], 'mutants whose error does not name the removed token on its line');
   });
 }
 
@@ -1185,4 +1346,29 @@ test('mutation sweep: DDL site scan', () => {
     'DROP TABLE t CASCADE;',
   ];
   for (const src of none) assert.deepEqual(dropped(src), [], src);
+});
+
+test('mutation sweep: closing parenthesis site scan', () => {
+  /** Each `drop-close-paren` mutant as `<group>: <text>`. */
+  const dropped = (s: string): string[] => closeParenSites(s).map(({ group, from, to, text }) => `${group}: ${s.slice(0, from) + text + s.slice(to)}`);
+  const proc = 'CREATE PROCEDURE p (IN a NVARCHAR(10)) AS BEGIN SELECT ROUND(x, 2) FROM t WHERE b IN (1, 2) AND c IN (SELECT c FROM u); END;';
+  assert.deepEqual(dropped(proc), [
+    'type-args: CREATE PROCEDURE p (IN a NVARCHAR(10) AS BEGIN SELECT ROUND(x, 2) FROM t WHERE b IN (1, 2) AND c IN (SELECT c FROM u); END;',
+    'parameters: CREATE PROCEDURE p (IN a NVARCHAR(10) AS BEGIN SELECT ROUND(x, 2) FROM t WHERE b IN (1, 2) AND c IN (SELECT c FROM u); END;',
+    'call: CREATE PROCEDURE p (IN a NVARCHAR(10)) AS BEGIN SELECT ROUND(x, 2 FROM t WHERE b IN (1, 2) AND c IN (SELECT c FROM u); END;',
+    'in-list: CREATE PROCEDURE p (IN a NVARCHAR(10)) AS BEGIN SELECT ROUND(x, 2) FROM t WHERE b IN (1, 2 AND c IN (SELECT c FROM u); END;',
+    'subquery: CREATE PROCEDURE p (IN a NVARCHAR(10)) AS BEGIN SELECT ROUND(x, 2) FROM t WHERE b IN (1, 2) AND c IN (SELECT c FROM u; END;',
+  ]);
+  // Table element lists and value lists; a space keeps `x` and `AS` apart when the `)` between them goes
+  assert.deepEqual(dropped('CREATE COLUMN TABLE t (a INT);\nALTER TABLE t ADD (b INT);\nINSERT INTO t VALUES (1);\nSELECT ROUND(x)AS r FROM t;'), [
+    'elements: CREATE COLUMN TABLE t (a INT;\nALTER TABLE t ADD (b INT);\nINSERT INTO t VALUES (1);\nSELECT ROUND(x)AS r FROM t;',
+    'elements: CREATE COLUMN TABLE t (a INT);\nALTER TABLE t ADD (b INT;\nINSERT INTO t VALUES (1);\nSELECT ROUND(x)AS r FROM t;',
+    'values: CREATE COLUMN TABLE t (a INT);\nALTER TABLE t ADD (b INT);\nINSERT INTO t VALUES (1;\nSELECT ROUND(x)AS r FROM t;',
+    'call: CREATE COLUMN TABLE t (a INT);\nALTER TABLE t ADD (b INT);\nINSERT INTO t VALUES (1);\nSELECT ROUND(x AS r FROM t;',
+  ]);
+  // Not a site: a user function, a qualified name, a name apart from its `(`, a string, a comment. The `(` of a FOR
+  // loop over a query is a subquery, not an IN list
+  assert.deepEqual(dropped("SELECT my_fn(1), s.round(2), ROUND (3), 'a)' FROM t; -- )\nDO BEGIN FOR i IN (SELECT 1 AS a FROM DUMMY) DO x = 1; END FOR; END;"), [
+    "subquery: SELECT my_fn(1), s.round(2), ROUND (3), 'a)' FROM t; -- )\nDO BEGIN FOR i IN (SELECT 1 AS a FROM DUMMY DO x = 1; END FOR; END;",
+  ]);
 });

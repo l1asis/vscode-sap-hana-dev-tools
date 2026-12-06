@@ -1151,6 +1151,8 @@ export function createClauseHooks(
         expr(0);
         // `CASE a > 1 THEN ...`: the operand of a simple CASE is followed by its first `WHEN`
         if (isWord(i, 'THEN')) missingCaseWord('WHEN', caseIdx);
+        // `CASE grade 'A' THEN ...`: what follows the operand starts a branch without its `WHEN`
+        if (!isWord(i, 'WHEN') && thenBeforeBranchEnd(i)) missingCaseWord('WHEN', i - 1);
         if (!isWord(i, 'WHEN')) operandAfterExpr('expr');
       }
       if (!isWord(i, 'WHEN')) throw BAIL;
@@ -2431,6 +2433,12 @@ export function createClauseHooks(
         missingSemicolon(); // `RESIGNAL` + newline + `CALL p();`: not a condition name
         // `SIGNAL <cond> | SQL_ERROR_CODE <n> [SET MESSAGE_TEXT = <message>]`; only `RESIGNAL` may omit the value
         const missingValue = (): boolean => atEnd() || (tok(i)?.type === 'word' && RESERVED.has(up(i)));
+        // `MESSAGE_TEXT = <message>` without its `SET`: not a condition name
+        const missingSet = (): void => {
+          if (!isWord(i, 'MESSAGE_TEXT') || tx(i + 1) !== '=') return;
+          throw new Stop({ ruleId: 'HANA-SYN-025', tokIdx: i, message: `Incomplete ${w} statement: missing 'SET' before 'MESSAGE_TEXT'.` });
+        };
+        missingSet();
         if (isWord(i, 'SQL_ERROR_CODE')) {
           i++;
           if (missingValue()) missing('error code', `${w} statement`);
@@ -2443,6 +2451,7 @@ export function createClauseHooks(
         } else if (w === 'SIGNAL' && missingValue()) {
           missing("a condition name or 'SQL_ERROR_CODE <n>'", 'SIGNAL statement');
         }
+        missingSet();
         if (eat('SET')) {
           commit(['MESSAGE_TEXT'], `${w} statement`);
           // `SET MESSAGE_TEXT 'text'`: the `=` before the message is missing

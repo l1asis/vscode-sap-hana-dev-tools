@@ -452,11 +452,13 @@ test('HANA-SYN-003 / 010 / 031: nested delimiter blame localization & non-cascad
   assert.equal(syn3d[0].ruleId, 'HANA-SYN-003');
   assert.equal(lineOfOffset(missingTblOpen, syn3d[0].start), lineOfSnippet(missingTblOpen, 'NVARCHAR100)'));
 
-  // 4. Single-line type precision opener (`DECIMAL(3, 2, IN b`) does not blame outer signature '('
+  // 4. Single-line type precision opener (`DECIMAL(3, 2, IN b`) does not blame outer signature '(': the `)` is
+  //    missing before the `,` after the last type argument
   const singleLineTypeErr = 'FUNCTION "f" (IN a DECIMAL(3, 2, IN b DECIMAL(15, 2)) RETURNS INT AS BEGIN RETURN 1; END';
   const syn3e = syntaxDiags('hdbfunction', singleLineTypeErr).filter((d) => d.ruleId === 'HANA-SYN-003');
   assert.equal(syn3e.length, 1);
-  assert.equal(syn3e[0].start, singleLineTypeErr.indexOf('DECIMAL(3') + 'DECIMAL'.length);
+  assert.equal(syn3e[0].start, singleLineTypeErr.indexOf('DECIMAL(3, 2') + 'DECIMAL(3, 2'.length);
+  assert.equal(syn3e[0].message, "Missing ')' before ',' to close '('.");
 
   // 5. SQL semicolon fences unclosed '(' in stmt 1 from unmatched ')' in stmt 2
   const fencedSql = syntaxDiags('hanasql', 'SELECT (1 + 2 FROM DUMMY;\nSELECT 3 + 4) FROM DUMMY;').filter(
@@ -505,6 +507,61 @@ test('HANA-SYN-003 / 010 / 031: nested delimiter blame localization & non-cascad
   const jsonArrExtra = syntaxDiags('hdiconfig', jsonExtraArrClose).filter((d) => d.ruleId === 'HANA-SYN-010');
   assert.equal(jsonArrExtra.length, 1);
   assert.equal(lineOfOffset(jsonExtraArrClose, jsonArrExtra[0].start), 3);
+});
+
+test("HANA-SYN-003: a missing ')' is reported before the token where its group ends, and nothing else", () => {
+  /** Every syntax diagnostic as `<rule> '<covered text>': <message>`. */
+  const shown = (text: string): string[] => syntaxDiags('hanasql', text).filter((d) => d.category === 'syntax').map((d) => `${d.ruleId} '${text.slice(d.start, d.end)}': ${d.message}`);
+  const missingBefore = (token: string): string[] => [`HANA-SYN-003 '${token}': Missing ')' before '${token}' to close '('.`];
+  // A routine's parameter list ends at a header word; a table type's column list at the next parameter
+  assert.deepEqual(shown('CREATE PROCEDURE p (IN a INT\n  LANGUAGE SQLSCRIPT AS BEGIN SELECT :a FROM DUMMY; END;'), missingBefore('LANGUAGE'));
+  assert.deepEqual(shown('CREATE FUNCTION f (a INT\nRETURNS r INT AS BEGIN r = :a; END;'), missingBefore('RETURNS'));
+  assert.deepEqual(shown('CREATE PROCEDURE p (OUT o TABLE (a INT, IN b INT) AS BEGIN o = SELECT 1 AS a FROM DUMMY; END;'), missingBefore(','));
+  // A built-in function's arguments end at AS or a clause word: the bracket alignment leaves the call open, not the query
+  assert.deepEqual(shown('SELECT SUM(a AS total FROM t GROUP BY b;'), missingBefore('AS'));
+  assert.deepEqual(shown('WITH c AS (SELECT a, SUM(b AS s FROM t GROUP BY a)\nSELECT a FROM c;'), missingBefore('AS'));
+  // A type's arguments end at anything but a number, `,` or unit; never after a `,`
+  assert.deepEqual(shown('CREATE TABLE t (a NVARCHAR(10, b INT);'), missingBefore(','));
+  assert.deepEqual(shown("DO (IN a NVARCHAR(40 => 'x') BEGIN SELECT :a FROM DUMMY; END;"), missingBefore('=>'));
+  // A subquery ends at a SELECT no set operator joins, or at THEN; a value list at the statement end
+  assert.deepEqual(shown('WITH c AS (SELECT a FROM t\nSELECT a FROM c;'), missingBefore('SELECT'));
+  assert.deepEqual(shown('DO BEGIN DECLARE x INT; IF EXISTS (SELECT 1 FROM t THEN x = 1; END IF; END;'), missingBefore('THEN'));
+  assert.deepEqual(shown('SELECT a FROM t WHERE b IN (1, 2;'), missingBefore(';'));
+  // The analysis of the repaired text still reports the other mistakes of the section
+  assert.deepEqual(shown('SELECT a FROM t WHERE b IN (1, 2;\nSELECT FROM u;'), [
+    ...missingBefore(';'),
+    "HANA-SYN-025 'SELECT': Incomplete 'SELECT' clause: missing projection expression before 'FROM'.",
+  ]);
+  // At the end of the text, on the `(`
+  assert.deepEqual(shown('SELECT ROUND(1'), ["HANA-SYN-003 '(': Missing ')' at the end of the text to close '('."]);
+  // Negative: two unclosed `(`, and a `)` too many, keep the delimiter messages
+  assert.deepEqual(shown('SELECT ROUND((1 FROM DUMMY;'), [
+    "HANA-SYN-003 '(': Unclosed delimiter '('.",
+    "HANA-SYN-003 '(': Unclosed delimiter '('.",
+  ]);
+  assert.deepEqual(shown('SELECT ROUND(1)) FROM DUMMY;'), ["HANA-SYN-003 ')': Unmatched closing delimiter ')'."]);
+});
+
+test('HANA-SYN-025: a missing word named after a simple CASE operand, a SIGNAL value, END FOR and a view header', () => {
+  const shown = (text: string): string[] => syntaxDiags('hanasql', text).filter((d) => d.category === 'syntax').map((d) => `${d.ruleId} '${text.slice(d.start, d.end)}': ${d.message}`);
+  // A value after the operand of a simple CASE, with a THEN later in the branch, starts the branch without its WHEN
+  assert.deepEqual(shown("SELECT CASE grade 'A' THEN 1 WHEN 'B' THEN 2 END AS g FROM t;"), ["HANA-SYN-025 'grade': Incomplete CASE expression: missing 'WHEN' after 'grade'."]);
+  assert.deepEqual(shown('SELECT CASE a b END FROM t;'), ["HANA-SYN-024 'b': Missing operator between 'a' and 'b'."]);
+  // MESSAGE_TEXT without its SET is no condition name
+  assert.deepEqual(shown("DO BEGIN SIGNAL SQL_ERROR_CODE 10001 MESSAGE_TEXT = 'x'; END;"), [
+    "HANA-SYN-025 'MESSAGE_TEXT': Incomplete SIGNAL statement: missing 'SET' before 'MESSAGE_TEXT'.",
+  ]);
+  assert.deepEqual(shown("DO BEGIN DECLARE EXIT HANDLER FOR SQLEXCEPTION RESIGNAL MESSAGE_TEXT = 'x'; END;"), [
+    "HANA-SYN-025 'MESSAGE_TEXT': Incomplete RESIGNAL statement: missing 'SET' before 'MESSAGE_TEXT'.",
+  ]);
+  assert.deepEqual(shown('DO BEGIN DECLARE message_text CONDITION; SIGNAL message_text; END;'), []);
+  // `END FOR` ends its statement: a loop on the next line misses the `;` between them
+  assert.deepEqual(shown('DO BEGIN\n  FOR i IN 1..2 DO\n    SELECT :i FROM DUMMY;\n  END FOR\n  FOR j IN 1..2 DO\n    SELECT :j FROM DUMMY;\n  END FOR;\nEND;'), [
+    "HANA-SYN-025 'FOR': Missing ';' at end of preceding statement before 'FOR'.",
+  ]);
+  // A query on the line after a bare view header is the view's query without its AS
+  assert.deepEqual(shown('CREATE VIEW v (a)\nSELECT a FROM t;'), ["HANA-SYN-025 ')': Incomplete view definition: missing 'AS' after ')'."]);
+  assert.deepEqual(shown('CREATE VIEW v AS SELECT a FROM t\nSELECT b FROM u;'), ["HANA-SYN-025 'SELECT': Missing ';' at end of preceding statement before 'SELECT'."]);
 });
 
 test('HANA-SYN-024: SQL missing, dangling, duplicate operators, trailing commas & negative checks', () => {

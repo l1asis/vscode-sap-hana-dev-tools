@@ -3,7 +3,7 @@ import { DEDICATED_ARTIFACT_LANGUAGES, JSON_ARTIFACT_LANGUAGES, SQL_LANGUAGES } 
 import { maskForeignBodies } from './foreign-bodies';
 import { tokenize, type Token } from '../formatter/tokenizer';
 import { analyzeCgulSyntax, analyzeXmlSyntax, CGUL_SYNTAX_LANGUAGES, XML_SYNTAX_LANGUAGES } from './artifact-syntax';
-import { KEYWORDS as FMT_KEYWORDS, RESERVED as FMT_RESERVED } from '../formatter/keywords';
+import { FUNCTIONS as FMT_FUNCTIONS, KEYWORDS as FMT_KEYWORDS, RESERVED as FMT_RESERVED } from '../formatter/keywords';
 import { analyzeDelimiters, type DelimTokenInput } from './delimiters';
 import { embeddedOffset, type EmbeddedSql, mapEmbeddedDiagnostics, unescapeKvString, unescapeSqlLiterals } from './embedded-sql';
 import { staticStringLiterals } from './string-literals';
@@ -37,11 +37,13 @@ import {
   type CodeFixSuggestion,
 } from './types';
 import {
+  BLOCK_STOPS,
   BODY_STATEMENT_WORDS,
   BODY_TYPO_TARGETS,
   CALL_INFIX_OR_CLAUSE,
   CALL_PREFIX_KEYWORDS_NO_OP,
   CALL_PREFIX_WORDS,
+  CLAUSE_STARTERS,
   COLUMN_CLAUSE_MODIFIERS,
   COLUMN_END_MODIFIERS,
   COLUMN_LIST_CONSTRAINT_STARTERS,
@@ -73,6 +75,8 @@ import {
   CLAUSE_SYNTAX_CALLS,
   PAREN_EXPRESSION_PREV,
   QUERY_START_PREV_WORDS,
+  REGEXPR_CLAUSE_CALLS,
+  REGEXPR_CLAUSE_WORDS,
   SELECT_PREFIX_OP_WORDS,
   SELECT_STOP_CLAUSES,
   SET_OPERATORS,
@@ -229,6 +233,8 @@ interface SqlSectionScanOptions {
   readonly extraTopStarters?: ReadonlySet<string>;
   /** The target platform set is SAP HANA Cloud alone (`sql-intellisense.md` §11.4 *cloud only*). */
   readonly cloudOnly?: boolean;
+  /** The text is a repair of an unclosed `(` ({@link locateMissingCloseParen}): it is not repaired again. */
+  readonly repairing?: boolean;
 }
 
 function resolveUnclosedQidentSpan(
@@ -324,6 +330,160 @@ function mergeQuotedVariables(tokens: Token[]): Token[] {
   return out;
 }
 
+/**
+ * The words that end the group the `(` at `open` starts, by what the group is (`syntax-rules.md` `HANA-SYN-003`,
+ * *Missing `)`*). Tested at the group's depth outside a `CASE ... END` it holds, never on a word before `(`.
+ * - Every group: a word of catalog role `block-stop` (not the `END` of `AS ROW END`), `THEN`, `DO`.
+ * - A subquery (`(SELECT`, `(WITH`): a `SELECT` after a token other than `(`, `)` or a set operator [`ALL` | `DISTINCT`].
+ * - A routine's parameter list (`PROCEDURE | FUNCTION <name> (`, `DO (`) and `RETURNS TABLE (`: a routine header word
+ *   (catalog role `routine-clause-starter`; `DEFAULT` only as `DEFAULT SCHEMA`).
+ * - A table type's column list (`TABLE (`): a `,` before a parameter mode (`IN`, `OUT`, `INOUT`) too.
+ * - The arguments of a built-in type (`NVARCHAR(10`): any token but a number, `,` or a length unit.
+ * - The arguments of a built-in function without clause syntax: an expression terminator that is no call clause word
+ *   (catalog roles `expr-clause-terminator` and not `call-infix-or-clause`), `AS`, `FROM`; for a regular expression
+ *   function, not its clause words (`FROM`, `WITH`); never the first token. `CAST(`: its second `AS`.
+ */
+function groupEndTest(T: readonly Token[], open: number): (k: number) => boolean {
+  const up = (k: number): string => (T[k]?.type === 'word' ? T[k].text.toUpperCase() : '');
+  const isName = (k: number): boolean => T[k]?.type === 'qident' || (T[k]?.type === 'word' && !FMT_RESERVED.has(up(k)));
+  const always = (k: number): boolean => (BLOCK_STOPS.has(up(k)) && !isGeneratedRowEnd(T, k)) || up(k) === 'THEN' || up(k) === 'DO';
+  const prev = up(open - 1);
+  if (up(open + 1) === 'SELECT' || up(open + 1) === 'WITH') {
+    // A `SELECT` that no set operator joins to the query before it starts the next statement
+    const joined = (k: number): boolean => SET_OPERATORS.has(up(k)) || ((up(k) === 'ALL' || up(k) === 'DISTINCT') && SET_OPERATORS.has(up(k - 1)));
+    return (k) => always(k) || (up(k) === 'SELECT' && T[k - 1].text !== '(' && T[k - 1].text !== ')' && !joined(k - 1));
+  }
+  let name = open - 1;
+  while (isName(name) && T[name - 1]?.text === '.' && isName(name - 2)) name -= 2;
+  const routine = isName(open - 1) && (up(name - 1) === 'PROCEDURE' || up(name - 1) === 'FUNCTION');
+  const headerWord = (k: number): boolean => CLAUSE_STARTERS.has(up(k)) && (up(k) !== 'DEFAULT' || up(k + 1) === 'SCHEMA');
+  if (routine || prev === 'DO' || (prev === 'TABLE' && up(open - 2) === 'RETURNS')) return (k) => always(k) || headerWord(k);
+  if (prev === 'TABLE') return (k) => always(k) || headerWord(k) || (T[k].text === ',' && PARAM_MODES.has(up(k + 1)));
+  if (SQL_TYPE_ARG_NAMES.has(prev)) return (k) => T[k].type !== 'number' && T[k].text !== ',' && !SQL_TYPE_ARG_UNITS.has(up(k));
+  if (prev === 'CAST') {
+    // The `AS` at `k` follows another `AS` at the call's depth
+    const secondAs = (k: number): boolean => {
+      for (let j = open + 1, depth = 0; j < k; j++) {
+        if (T[j].text === '(') depth++;
+        else if (T[j].text === ')') depth--;
+        else if (depth === 0 && up(j) === 'AS') return true;
+      }
+      return false;
+    };
+    return (k) => always(k) || (up(k) === 'AS' && secondAs(k));
+  }
+  const regexpr = REGEXPR_CLAUSE_CALLS.has(prev);
+  const strict = FMT_FUNCTIONS.has(prev) && !SPECIAL_CALL_NAMES.has(prev) && !CLAUSE_SYNTAX_CALLS.has(prev) && !JSON_CLAUSE_CALL_NAMES.has(prev);
+  if (!regexpr && !strict) return always;
+  return (k) => {
+    const w = up(k);
+    // `LOCATE_REGEXPR(START ...`: the first token is a prefix word
+    if (k === open + 1 || (regexpr && REGEXPR_CLAUSE_WORDS.has(w))) return false;
+    return always(k) || w === 'AS' || w === 'FROM' || (EXPR_CLAUSE_TERMINATORS.has(w) && !CALL_INFIX_OR_CLAUSE.has(w));
+  };
+}
+
+/**
+ * Index of the first token after the `(` at `open`, before `limit`, that ends its group: a token at offset `stopBefore`
+ * or later, a `)` at the group's depth (unless `pairing`: the span a `(` may pair over is being checked), and at the
+ * group's depth a `;`, `BEGIN` or a token `endsGroup` accepts (outside a `CASE ... END` the group holds, never a word
+ * before `(`). `limit` when there is none.
+ */
+function firstGroupEnd(
+  T: readonly Token[],
+  open: number,
+  limit: number,
+  endsGroup: (k: number) => boolean,
+  options: { readonly stopBefore?: number; readonly pairing?: boolean } = {}
+): number {
+  for (let k = open + 1, depth = 0, cases = 0; k < limit; k++) {
+    const t = T[k];
+    const w = t.type === 'word' ? t.text.toUpperCase() : '';
+    if (options.stopBefore !== undefined && t.start >= options.stopBefore) return k;
+    if (t.text === '(') depth++;
+    else if (t.text === ')') {
+      if (depth > 0) depth--;
+      else if (!options.pairing) return k;
+    } else if (depth > 0) continue;
+    else if (t.text === ';' || w === 'BEGIN') return k;
+    else if (w === 'CASE') cases++;
+    else if (w === 'END' && cases > 0) cases--;
+    else if (cases === 0 && T[k + 1]?.text !== '(' && endsGroup(k)) return k;
+  }
+  return limit;
+}
+
+/**
+ * `HANA-SYN-003`, missing `)`: the one unclosed `(` of a section whose text has no other lexical error. Its group ends
+ * at the {@link firstGroupEnd} after it, or before the `,` in front of that token. The text with a `)` put there is
+ * analyzed again: the first diagnostic after the `(` up to the group end starts at the token the `)` is missing before,
+ * or the group end does when there is none. That diagnostic and every later one up to the group end are dropped (they
+ * read the tokens after the missing `)` as part of the group), and `Missing ')' before '<token>' to close '('.` takes
+ * their place, on that token. Returns `null` when the repaired text still has a `HANA-SYN-001` / `002` / `003` error.
+ */
+function locateMissingCloseParen(
+  slice: string,
+  codeTokens: readonly Token[],
+  unclosed: { readonly start: number; readonly stopBeforeOffset?: number },
+  opts: SqlSectionScanOptions
+): AnalyzerDiagnostic[] | null {
+  const open = codeTokens.findIndex((t) => t.start === unclosed.start);
+  if (open < 0) return null;
+  let fence = firstGroupEnd(codeTokens, open, codeTokens.length, groupEndTest(codeTokens, open), { stopBefore: unclosed.stopBeforeOffset });
+  // A group never ends in a `,`: the `)` is missing before it
+  if (fence > open + 1 && codeTokens[fence - 1].text === ',') fence--;
+  const fenceTok = codeTokens[fence] as Token | undefined;
+  const at = fenceTok ? fenceTok.start : codeTokens[codeTokens.length - 1].end;
+  // A space keeps the `)` apart from a word or literal after it
+  const inserted = fenceTok && /[\w"'$#:]/.test(slice[at] ?? '') ? ') ' : ')';
+  const repaired = analyzeSqlSection(slice.slice(0, at) + inserted + slice.slice(at), { ...opts, baseOffset: 0, repairing: true });
+  if (repaired.some((d) => d.ruleId === 'HANA-SYN-001' || d.ruleId === 'HANA-SYN-002' || d.ruleId === 'HANA-SYN-003')) return null;
+  /** Repaired text offset -> original offset; the `)` itself maps to the fence. */
+  const back = (pos: number): number => (pos < at ? pos : pos < at + inserted.length ? at : pos - inserted.length);
+  const inGroup = (pos: number): boolean => pos > unclosed.start && pos <= at;
+  const mapped = repaired.map((d) => ({
+    ...d,
+    start: back(d.start),
+    end: Math.max(back(d.start), back(d.end)),
+    // A fix that edits the restored `)` makes no sense in the original text
+    fixes: d.fixes
+      .filter((f) => f.edits.every((e) => e.end <= at || e.start >= at + inserted.length))
+      .map((f) => ({ ...f, edits: f.edits.map((e) => ({ ...e, start: back(e.start), end: back(e.end) })) })),
+  }));
+  const first = mapped.filter((d) => inGroup(d.start)).reduce<number | null>((m, d) => (m === null || d.start < m ? d.start : m), null);
+  const missingAt = first ?? at;
+  const before = codeTokens.find((t) => t.end > missingAt) ?? fenceTok;
+  const { baseOffset } = opts;
+  const diagnostic: AnalyzerDiagnostic = before
+    ? {
+        ruleId: 'HANA-SYN-003',
+        category: 'syntax',
+        severity: 'error',
+        message: `Missing ')' before '${before.text}' to close '('.`,
+        start: baseOffset + before.start,
+        end: baseOffset + before.end,
+        fixes: [],
+      }
+    : {
+        ruleId: 'HANA-SYN-003',
+        category: 'syntax',
+        severity: 'error',
+        message: "Missing ')' at the end of the text to close '('.",
+        start: baseOffset + unclosed.start,
+        end: baseOffset + unclosed.start + 1,
+        fixes: [],
+      };
+  const kept = mapped
+    .filter((d) => !(d.start >= missingAt && d.start <= at))
+    .map((d) => ({
+      ...d,
+      start: d.start + baseOffset,
+      end: d.end + baseOffset,
+      fixes: d.fixes.map((f) => ({ ...f, edits: f.edits.map((e) => ({ ...e, start: e.start + baseOffset, end: e.end + baseOffset })) })),
+    }));
+  return [...kept, diagnostic].sort((a, b) => a.start - b.start);
+}
+
 function analyzeSqlSection(source: string, opts: SqlSectionScanOptions): AnalyzerDiagnostic[] {
   // R and GraphScript routine bodies are blank (§1 item 6)
   const slice = maskForeignBodies(source);
@@ -345,7 +505,6 @@ function analyzeSqlSection(source: string, opts: SqlSectionScanOptions): Analyze
   const delimInputs: DelimTokenInput[] = [];
   const lineStarts = getLineStartOffsets(slice);
   const brokenQidentLines = new Set<number>();
-  let prevNonCommentTok: Token | null = null;
   let hasEofSwallow = false;
 
   for (let idx = 0; idx < tokens.length; idx++) {
@@ -384,7 +543,6 @@ function analyzeSqlSection(source: string, opts: SqlSectionScanOptions): Analyze
           fixes: [],
         });
       }
-      prevNonCommentTok = tok;
       continue;
     }
 
@@ -403,55 +561,43 @@ function analyzeSqlSection(source: string, opts: SqlSectionScanOptions): Analyze
           fixes: [],
         });
       }
-      prevNonCommentTok = tok;
       continue;
     }
 
     if (tok.type === 'punct') {
       const ch = tok.text;
       if (ch === '(' || ch === '[' || ch === '{' || ch === ')' || ch === ']' || ch === '}' || ch === ';') {
-        const isTypeArgOpener =
-          ch === '(' &&
-          prevNonCommentTok?.type === 'word' &&
-          SQL_TYPE_ARG_NAMES.has(prevNonCommentTok.text.toUpperCase());
-        delimInputs.push({
-          ch,
-          start: tok.start,
-          end: tok.end,
-          tokenIdx: idx,
-          isTypeArgOpener,
-        });
+        delimInputs.push({ ch, start: tok.start, end: tok.end, tokenIdx: idx });
       }
     }
-    prevNonCommentTok = tok;
   }
 
+  const codeTokens = tokens.filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
+  /** Index in `codeTokens` of each code token of `tokens`. */
+  const codeIndex = new Map<Token, number>(codeTokens.map((t, k) => [t, k]));
+  const groupEnds = new Map<number, (k: number) => boolean>();
   const delimResult = analyzeDelimiters(slice, delimInputs, {
     fenceSemicolon: 'all',
     lineStarts,
+    // A `(` does not pair with a `)` past a token that ends its group (`HANA-SYN-003`, *Missing `)`*)
     spanPenalty: (open, close) => {
-      if (!open.isTypeArgOpener || open.tokenIdx === undefined || close.tokenIdx === undefined) return 0;
-      let innerDepth = 0;
-      for (let t = open.tokenIdx + 1; t < close.tokenIdx; t++) {
-        const inner = tokens[t];
-        if (inner.type === 'lineComment' || inner.type === 'blockComment') continue;
-        if (inner.text === '(') {
-          innerDepth++;
-          continue;
-        }
-        if (inner.text === ')') {
-          if (innerDepth > 0) innerDepth--;
-          continue;
-        }
-        if (innerDepth > 0) continue;
-        if (inner.type === 'qident' || inner.text === ';') return 500;
-        if (inner.type === 'word' && !SQL_TYPE_ARG_UNITS.has(inner.text.toUpperCase())) {
-          return 500;
-        }
-      }
-      return 0;
+      if (open.ch !== '(' || open.tokenIdx === undefined || close.tokenIdx === undefined) return 0;
+      const from = codeIndex.get(tokens[open.tokenIdx]);
+      const to = codeIndex.get(tokens[close.tokenIdx]);
+      if (from === undefined || to === undefined) return 0;
+      let endsGroup = groupEnds.get(from);
+      if (!endsGroup) groupEnds.set(from, (endsGroup = groupEndTest(codeTokens, from)));
+      return firstGroupEnd(codeTokens, from, to, endsGroup, { pairing: true }) < to ? 500 : 0;
     },
   });
+
+  // One unclosed `(` and no other lexical error: the analysis of the text with the `)` restored names the place
+  const onlyUnclosedParen =
+    !opts.repairing && !hasEofSwallow && diagnostics.length === 0 && delimResult.diagnostics.length === 1 && delimResult.diagnostics[0].kind === 'unclosed-open';
+  if (onlyUnclosedParen && slice[delimResult.diagnostics[0].start] === '(') {
+    const located = locateMissingCloseParen(slice, codeTokens, delimResult.diagnostics[0], opts);
+    if (located) return located;
+  }
 
   for (const d of delimResult.diagnostics) {
     diagnostics.push({
@@ -467,7 +613,6 @@ function analyzeSqlSection(source: string, opts: SqlSectionScanOptions): Analyze
 
   // Only suppress code-level checks if an unclosed literal/comment swallowed through EOF.
   // Line-contained unclosed quoted identifiers still allow downstream lines to be checked.
-  const codeTokens = tokens.filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
   if (codeTokens.length === 0 || hasEofSwallow) {
     return diagnostics;
   }

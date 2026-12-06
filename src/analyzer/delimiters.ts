@@ -10,8 +10,6 @@ export interface DelimTokenInput {
   readonly tokenIdx?: number;
   /** JS `for (` header where semicolons inside `(...)` are expected. */
   readonly forHeader?: boolean;
-  /** SQL inline precision/length datatype opener like `DECIMAL(` or `NVARCHAR(`. */
-  readonly isTypeArgOpener?: boolean;
 }
 
 export interface DelimDiagnostic {
