@@ -743,3 +743,29 @@ test('resolver: repeated declarations and undeclared assignment targets (type-ru
   // rename still sees the last declaration as the visible one: `x` is three symbols, each its own declaration
   assert.equal(table.symbols.filter((s) => s.name === 'X').length, 3);
 });
+
+test('undeclared conditions: a condition name that names no visible symbol, with the conditions visible there', () => {
+  const text = [
+    'DO BEGIN',
+    '  DECLARE c_outer CONDITION;',
+    '  DECLARE c_hidden CONDITION;',
+    '  BEGIN',
+    '    DECLARE c_hidden INT;',
+    '    DECLARE c_inner CONDITION;',
+    '    SIGNAL c_mising;',
+    '  END;',
+    '  DECLARE EXIT HANDLER FOR c_outer, c_gone RESIGNAL;',
+    'END;',
+  ].join('\n');
+  const table = resolveSqlScriptSymbols(text);
+  assert.deepEqual(
+    table.undeclaredConditions.map((c) => [c.name, c.start, c.visible.map((v) => v.name)]),
+    [
+      // the inner variable hides the outer condition of its name
+      ['C_MISING', at(text, 'c_mising'), ['C_INNER', 'C_OUTER']],
+      ['C_GONE', at(text, 'c_gone'), ['C_OUTER', 'C_HIDDEN']],
+    ]
+  );
+  // a resolved condition name is a row 9 occurrence
+  assert.equal(occ(table, 'c_outer', 1)?.row, 9);
+});

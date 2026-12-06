@@ -1,9 +1,11 @@
 /**
- * `HANA-LINT-401` – `403`: writes to constants and `IN` parameters (`docs/specs/diagnostics/type-rules.md`).
+ * `HANA-LINT-401` – `406`: writes to constants and `IN` parameters, declarations and conditions
+ * (`docs/specs/diagnostics/type-rules.md`).
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { analyzeDocument } from '../src/analyzer/dispatch';
+import { resolveSqlScriptSymbols } from '../src/analyzer/sqlscript-symbols';
 import { type AnalyzerOptions, type RuleSetting } from '../src/analyzer/types';
 
 /** `<rule> <name>@<line>` for every HANA-LINT-40x finding, in text order. */
@@ -386,4 +388,98 @@ test('HANA-LINT-405: declared names, implicit table variables, fields and librar
   const member = 'PUBLIC PROCEDURE m () AS BEGIN cnt = 1; END;';
   assert.deepEqual(writes(`LIBRARY "app::LIB" LANGUAGE SQLSCRIPT AS BEGIN\n  PUBLIC VARIABLE cnt INT;\n  ${member}\nEND;`, {}, 'hdblibrary'), []);
   assert.deepEqual(writes('DO BEGIN cnt = 1; END;'), ['405 cnt@1']);
+});
+
+test('HANA-LINT-406: a condition name that no declaration in scope has', () => {
+  const issue = ['PROCEDURE p () AS BEGIN', '  DECLARE EXIT HANDLER FOR no_data RESIGNAL;', '  SIGNAL no_dat;', 'END;'].join('\n');
+  assert.deepEqual(writes(issue, {}, 'hdbprocedure'), ['406 no_data@2', '406 no_dat@3']);
+  const d = analyzeDocument({ languageId: 'hdbprocedure', text: issue, options: {} }).find((x) => x.ruleId === 'HANA-LINT-406');
+  assert.equal(d?.severity, 'error');
+  assert.equal(d?.message, "Condition 'no_data' is not declared: declare it with DECLARE no_data CONDITION before signaling or handling it.");
+  assert.deepEqual(d?.fixes, []);
+
+  const text = [
+    'CREATE PROCEDURE p_signal (IN iv INT) AS c_head CONDITION; BEGIN',
+    '  DECLARE no_data CONDITION FOR SQL_ERROR_CODE 10001;',
+    '  DECLARE EXIT HANDLER FOR no_data, c_hed RESIGNAL;', // 3 typo of the declaration section's condition
+    '  BEGIN',
+    '    DECLARE too_large CONDITION;',
+    '    SIGNAL too_large;',
+    '  END;',
+    "  SIGNAL no_dat SET MESSAGE_TEXT = 'x';", // 8 typo
+    '  RESIGNAL too_large;', // 9 its block has ended
+    '  SIGNAL "no_Data";', // 10 delimited: the case differs
+    '  SIGNAL x_y;', // 11 short: no fix
+    'END;',
+  ].join('\n');
+  assert.deepEqual(writes(text), ['406 c_hed@3', '406 no_dat@8', '406 too_large@9', '406 "no_Data"@10', '406 x_y@11']);
+  const fixes = analyzeDocument({ languageId: 'hanasql', text, options: {} })
+    .filter((x) => x.ruleId === 'HANA-LINT-406')
+    .map((x) => x.fixes.map((f) => `${f.title} ${f.isPreferred} ${f.edits.map((e) => `${text.slice(e.start, e.end)}->${e.newText}`).join()}`));
+  assert.deepEqual(fixes, [
+    ["Replace 'c_hed' with 'c_head' true c_hed->c_head"],
+    ["Replace 'no_dat' with 'no_data' true no_dat->no_data"],
+    [],
+    ["Replace '\"no_Data\"' with 'no_data' true \"no_Data\"->no_data"],
+    [],
+  ]);
+  assert.deepEqual(writes(text, { rules: { 'HANA-LINT-406': 'off' } }), []);
+  assert.deepEqual(writes(text, { syntax: false }), []);
+  // two conditions equally close: no fix
+  const tie = 'DO BEGIN DECLARE err_a CONDITION; DECLARE err_b CONDITION; SIGNAL err_c; END;';
+  assert.deepEqual(analyzeDocument({ languageId: 'hanasql', text: tie, options: {} }).find((x) => x.ruleId === 'HANA-LINT-406')?.fixes, []);
+});
+
+// Each section of the ##IF closes the inner block itself.
+const COMPILED = [
+  'DO BEGIN',
+  '  BEGIN',
+  '    DECLARE c_v CONDITION;',
+  '##IF ::CURRENT_VERSION >= 2',
+  '    SIGNAL c_v;',
+  '  END;',
+  '##ELSE',
+  '    SELECT 1 FROM dummy;',
+  '    SIGNAL c_v;',
+  '  END;',
+  '##ENDIF',
+  'END;',
+].join('\n');
+
+test('HANA-LINT-406: declared conditions, error codes and unknown scopes are silent', () => {
+  const text = [
+    'CREATE PROCEDURE p_ok (IN iv INT) AS c_head CONDITION FOR SQL_ERROR_CODE 10002; BEGIN',
+    '  DECLARE lv INT;',
+    '  DECLARE c_outer CONDITION;',
+    '  DECLARE EXIT HANDLER FOR c_head, c_outer, SQLEXCEPTION, SQL_ERROR_CODE 301 RESIGNAL;',
+    '  BEGIN',
+    '    DECLARE CONTINUE HANDLER FOR SQLEXCEPTION RESIGNAL;',
+    '    SIGNAL c_outer;', // declared in an outer block
+    '  END;',
+    "  SIGNAL SQL_ERROR_CODE 10001 SET MESSAGE_TEXT = 'x';",
+    '  SIGNAL "C_OUTER";', // the same name, delimited
+    '  SIGNAL lv;', // a variable of that name: not decided
+    'END;',
+    'DO BEGIN',
+    '  DECLARE EXIT HANDLER FOR SQLEXCEPTION RESIGNAL;',
+    "  RESIGNAL SET MESSAGE_TEXT = 'y';",
+    'END;',
+    COMPILED,
+    'CREATE LIBRARY lib LANGUAGE SQLSCRIPT AS BEGIN',
+    '  PUBLIC PROCEDURE m () AS BEGIN SIGNAL c_lib; END;',
+    'END;',
+  ].join('\n');
+  assert.deepEqual(writes(text), []);
+  // the resolver reads both sections of the ##IF one after the other: the second SIGNAL looks outside its block
+  assert.deepEqual(
+    resolveSqlScriptSymbols(COMPILED).undeclaredConditions.map((c) => c.name),
+    ['C_V']
+  );
+  // a missing `;` after RESIGNAL / SIGNAL <name>: the next statement's first word is no condition name
+  assert.deepEqual(writes('DO BEGIN\n  DECLARE EXIT HANDLER FOR SQLEXCEPTION\n    RESIGNAL\n  CALL p();\nEND;'), []);
+  assert.deepEqual(writes('DO BEGIN\n  DECLARE c_e CONDITION;\n  SIGNAL c_e\n  CALL p();\nEND;'), []);
+  assert.deepEqual(writes('DO BEGIN\n  SIGNAL c_x\n  CALL p();\nEND;'), []);
+  // outside any routine body, no scope is known
+  assert.deepEqual(writes('SIGNAL c_none;'), []);
+  assert.deepEqual(writes('DO BEGIN SIGNAL c_lib; END;'), ['406 c_lib@1']);
 });
