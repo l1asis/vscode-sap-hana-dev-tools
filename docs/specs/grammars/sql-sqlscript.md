@@ -289,6 +289,7 @@ If the first such point lies inside the span, the grammar and the formatter disa
 > Source: SAP HANA Developer Guide, "Custom Exits for OData Write Requests" (`header_decl` in a repository `.procedure` body)
 > Source: SAP HANA SQLScript Reference for SAP HANA Platform, "CREATE PROCEDURE" § Syntax Elements (`<param_type>`, `<proc_cursor>`, `<proc_open>`, `<proc_fetch>`, `<proc_close>`); "Any Table Type Parameter"
 > Source: SAP HANA Cloud, Data Lake SQL Reference for Data Lake Relational Engine, "BEGIN … END Statement for Data Lake Relational Engine" § Syntax (`label`)
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "SQLScript Pragmas" § Syntax, § Limitations (`single_pragma`)
 
 Header clauses `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` are accepted in any order before `AS` by the consuming header parser (`src/analyzer/sql-header.ts`); the canonical order below is enforced only where `HANA-SYN-028` says so (`RETURNS` first on functions). Block modifiers (`SEQUENTIAL EXECUTION`, `PARALLEL EXECUTION`, `AUTONOMOUS TRANSACTION`) belong after `BEGIN`, never in the header. Every token from the header start through `AS` -> `{ using_library_decl }` -> `{ header_decl }` -> `BEGIN` (or `HEADER ONLY`) must be consumed by these productions (`HANA-SYN-040`).
 
@@ -318,7 +319,7 @@ alter_routine_mgmt ::=                                   (* option-only / manage
     | [ "NO" ] "STRUCTURED" "FILTER" "CHECK" ) ";" ;
 
 proc_param ::=
-    { pragma } [ "IN" | "OUT" | "INOUT" ] identifier param_type
+    { single_pragma } [ "IN" | "OUT" | "INOUT" ] identifier param_type
     [ "DEFAULT" ( expression | "EMPTY" ) ] ;
 param_type ::=                                           (* required: a name alone has no type *)
     sql_type [ "ARRAY" ]
@@ -334,8 +335,11 @@ variable_entry ::= identifier | "(" identifier { "," identifier } ")" ;
 using_library_decl ::=
     "USING" [ "SYS" "." ] identifier "AS" identifier ";" ;
 
+single_pragma ::=                                        (* not @pushscope / @popscope: HANA-SYN-005 *)
+    "@" identifier "(" [ string_literal { "," string_literal } ] ")" ;
+
 header_decl ::=                                          (* AS lv_n INTEGER; CURSOR c FOR SELECT ...; BEGIN *)
-    [ "DECLARE" ]
+    { single_pragma } [ "DECLARE" ]
     ( identifier { "," identifier } [ "CONSTANT" ] ( sql_type [ "ARRAY" ] | "TABLE" "(" column_def_list ")" | table_type )
         [ "NOT" "NULL" ] [ ( "DEFAULT" | ":=" | "=" ) expression ]
     | identifier "CONDITION" [ "FOR" "SQL_ERROR_CODE" unsigned_integer ]

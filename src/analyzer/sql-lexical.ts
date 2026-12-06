@@ -147,6 +147,71 @@ function isDotOperandRight(t: Token | undefined): boolean {
   return t.text === '*';
 }
 
+interface PragmaInRun {
+  /** Code token indexes of the `@` and of the pragma's last token (its name, or its `)`). */
+  readonly at: number;
+  readonly last: number;
+  readonly scope: boolean;
+}
+
+/**
+ * `HANA-SYN-005` item 5: in a run of pragmas before one declaration or statement, every pragma scope (`@pushscope`,
+ * `@popscope`) comes before the first single pragma (SAP HANA SQLScript Reference for SAP HANA Platform, "SQLScript
+ * Pragmas" § Limitations). A scope after a single pragma of its run is reported, with a QuickFix that moves the run's
+ * single pragmas after its scopes. A scope in a parameter list or between `AS` and `BEGIN` gets the header parser's
+ * message instead (`sql-context.ts`).
+ */
+function checkPragmaRuns(
+  code: readonly Token[],
+  text: string,
+  baseOffset: number,
+  blocked: (tok: Token) => boolean,
+  push: (ruleId: string, severity: 'error', message: string, start: number, end: number, fixes: readonly CodeFixSuggestion[]) => void
+): void {
+  const isPragma = (k: number): boolean =>
+    code[k]?.type === 'other' && code[k].text === '@' && code[k + 1]?.type === 'word' && !code[k + 1].wsBefore;
+  /** The pragma at `k`, or `null` when its `(` is not closed. */
+  const pragmaAt = (k: number): PragmaInRun | null => {
+    const scope = /^(?:PUSHSCOPE|POPSCOPE)$/i.test(code[k + 1].text);
+    if (code[k + 2]?.text !== '(') return { at: k, last: k + 1, scope };
+    for (let j = k + 2, depth = 0; j < code.length; j++) {
+      if (code[j].text === '(') depth++;
+      else if (code[j].text === ')' && --depth === 0) return { at: k, last: j, scope };
+      else if (code[j].text === ';') return null;
+    }
+    return null;
+  };
+
+  for (let k = 0; k < code.length; k++) {
+    if (!isPragma(k)) continue;
+    const run: PragmaInRun[] = [];
+    let j = k;
+    while (isPragma(j)) {
+      const p = pragmaAt(j);
+      if (!p) break;
+      run.push(p);
+      j = p.last + 1;
+    }
+    k = Math.max(k, j - 1);
+    const firstSingle = run.findIndex((p) => !p.scope);
+    if (firstSingle < 0 || !run.slice(firstSingle).some((p) => p.scope)) continue;
+    if (run.some((p) => blocked(code[p.at]))) continue;
+
+    const piece = (p: PragmaInRun): string => text.slice(code[p.at].start, code[p.last].end);
+    const ordered = [...run.filter((p) => p.scope), ...run.filter((p) => !p.scope)];
+    let reordered = piece(ordered[0]);
+    for (let n = 1; n < run.length; n++) reordered += text.slice(code[run[n - 1].last].end, code[run[n].at].start) + piece(ordered[n]);
+    const from = code[run[0].at].start;
+    const to = code[run[run.length - 1].last].end;
+    const fix = replaceFix('Move single pragmas after the pragma scopes', baseOffset + from, baseOffset + to, reordered);
+    const single = `@${code[run[firstSingle].at + 1].text}`;
+    for (const p of run.slice(firstSingle + 1)) {
+      if (!p.scope) continue;
+      push('HANA-SYN-005', 'error', `Pragma scope '@${code[p.at + 1].text}' must come before the single pragma '${single}'.`, code[p.at].start, code[p.at + 1].end, [fix]);
+    }
+  }
+}
+
 /**
  * Lexical integrity checks:
  * - `HANA-SYN-005`: `//` line comments (SQL only supports `--` and `/* ... *\/`) and characters outside the
@@ -226,6 +291,8 @@ export function checkSqlLexicalIntegrity(opts: SqlLexicalOptions): void {
     codeIndexOf.set(t, code.length);
     code.push(t);
   }
+
+  checkPragmaRuns(code, text, baseOffset, blocked, push);
 
   for (let i = 0; i < tokens.length; i++) {
     const tok = tokens[i];

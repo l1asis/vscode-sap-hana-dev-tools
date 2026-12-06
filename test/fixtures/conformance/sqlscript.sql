@@ -496,6 +496,48 @@ BEGIN
   p_qty = :p_src * :p_scale;
 END;
 
+-- @case single pragmas before declarations between AS and BEGIN
+CREATE PROCEDURE count_rows (OUT p_rows INT)
+AS
+  @AnalyzerSuppress('SAP.UNNECESSARY_VARIABLE.CONSISTENCY')
+  lv_unused INT;
+  @AnalyzerSuppress('X') @AnalyzerSuppress('Y')
+  CURSOR c_rows FOR SELECT id FROM orders;
+BEGIN
+  SELECT COUNT(*) INTO p_rows FROM orders;
+END;
+
+-- @case pragma scopes and single pragmas in a block body
+DO BEGIN
+  @pushscope(@AnalyzerSuppress('SAP.UNUSED_VARIABLE_VALUE.CONSISTENCY'))
+  @AnalyzerSuppress('SAP.UNNECESSARY_VARIABLE.CONSISTENCY')
+  DECLARE lv_a INT = 1;
+  DECLARE lv_b INT = 2;
+  @popscope()
+  SELECT :lv_a + :lv_b AS total FROM DUMMY;
+END;
+
+-- @case compound statements after pragmas
+CREATE PROCEDURE scale_qty (IN p_limit INT, OUT p_qty INT)
+AS
+BEGIN
+  p_qty = 0;
+  @pushscope(@AnalyzerSuppress('SAP.USE_OF_UNASSIGNED_SCALAR_VARIABLE.CONSISTENCY'))
+  IF :p_limit > 10 THEN
+    p_qty = :p_limit;
+    @popscope()
+  END IF;
+  @AnalyzerSuppress('X')
+  WHILE :p_qty < :p_limit DO
+    p_qty = :p_qty + 1;
+  END WHILE;
+  @AnalyzerSuppress('Y')
+  BEGIN
+    DECLARE lv_step INT = 2;
+    p_qty = :p_qty * :lv_step;
+  END;
+END;
+
 -- @case signal and resignal values and messages
 DO (IN p_qty INT => 0) BEGIN
   DECLARE stock_low CONDITION FOR SQL_ERROR_CODE 10010;
