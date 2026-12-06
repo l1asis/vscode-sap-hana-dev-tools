@@ -99,7 +99,6 @@ const KNOWN_GAPS: ReadonlyMap<string, string> = new Map<string, string>([
   ['select.sql#string, date and conversion functions:1:drop-close-paren', 'a `,` and a call after the last argument of a call continue the argument list'],
   ['select.sql#casts, exists predicates and window functions:3:drop-close-paren', 'an AND condition after a subquery continues its WHERE clause'],
   ['select.sql#casts, exists predicates and window functions:4:drop-close-paren', 'an AND condition after a subquery continues its WHERE clause'],
-  ['ddl.sql#series table with value bounds:1:drop-close-paren', 'a table option after the element list (SERIES) does not end the list'],
   ['hierarchy.sql#hierarchy generator over parent-child source:2:drop-close-paren', 'a hierarchy clause word after a subquery (SIBLING) can be its alias'],
   ['hierarchy.sql#hierarchy generator with every generator clause:3:drop-close-paren', 'a hierarchy clause word after a subquery (SIBLING) can be its alias'],
   ['hierarchy.sql#product and composite node ids:3:drop-close-paren', 'a hierarchy clause word after a subquery (SIBLING) can be its alias'],

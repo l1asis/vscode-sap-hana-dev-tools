@@ -523,6 +523,13 @@ test("HANA-SYN-003: a missing ')' is reported before the token where its group e
   // A type's arguments end at anything but a number, `,` or unit; never after a `,`
   assert.deepEqual(shown('CREATE TABLE t (a NVARCHAR(10, b INT);'), missingBefore(','));
   assert.deepEqual(shown("DO (IN a NVARCHAR(40 => 'x') BEGIN SELECT :a FROM DUMMY; END;"), missingBefore('=>'));
+  // A table element list ends at a table option after a complete element
+  assert.deepEqual(shown('CREATE COLUMN TABLE t (a INT, b DOUBLE\nSERIES (SERIES KEY (a) EQUIDISTANT INCREMENT BY 1 PERIOD FOR SERIES (b));'), missingBefore('SERIES'));
+  assert.deepEqual(shown('CREATE COLUMN TABLE t (a INT, b INT\nPARTITION BY HASH (a) PARTITIONS 4;'), missingBefore('PARTITION'));
+  assert.deepEqual(shown('CREATE TABLE t (a INT, b INT\nUNLOAD PRIORITY 5;'), missingBefore('UNLOAD'));
+  // Negative: an option word that names a column, at the start of an element, is no option
+  assert.deepEqual(shown('CREATE TABLE t (series INT, unused INT, logging INT) UNLOAD PRIORITY 5;'), []);
+  assert.deepEqual(shown('CREATE TABLE t (a INT, series INT;'), missingBefore(';'));
   // A subquery ends at a SELECT no set operator joins, or at THEN; a value list at the statement end
   assert.deepEqual(shown('WITH c AS (SELECT a FROM t\nSELECT a FROM c;'), missingBefore('SELECT'));
   assert.deepEqual(shown('DO BEGIN DECLARE x INT; IF EXISTS (SELECT 1 FROM t THEN x = 1; END IF; END;'), missingBefore('THEN'));
