@@ -530,6 +530,16 @@ test("HANA-SYN-003: a missing ')' is reported before the token where its group e
   // Negative: an option word that names a column, at the start of an element, is no option
   assert.deepEqual(shown('CREATE TABLE t (series INT, unused INT, logging INT) UNLOAD PRIORITY 5;'), []);
   assert.deepEqual(shown('CREATE TABLE t (a INT, series INT;'), missingBefore(';'));
+  // The lower bound of BETWEEN ends at its AND; a group ends at an AND / OR that starts a line left of its `(`
+  assert.deepEqual(shown('SELECT a FROM t WHERE c BETWEEN ADD_DAYS(CURRENT_DATE, -30 AND CURRENT_DATE\nGROUP BY a;'), missingBefore('AND'));
+  assert.deepEqual(shown('SELECT a FROM t\nWHERE NOT EXISTS (SELECT 1 FROM u WHERE u.a = t.a\n  AND t.b > 1;'), missingBefore('AND'));
+  // Negative: an AND indented under the subquery stays in it; a group's own BETWEEN keeps its AND
+  assert.deepEqual(shown('SELECT a FROM t\nWHERE EXISTS (SELECT 1 FROM u\n                WHERE u.a = t.a\n                AND u.b = 1\n  ORDER BY a;'), missingBefore('ORDER'));
+  assert.deepEqual(shown('SELECT a FROM t WHERE c BETWEEN COALESCE(d, e) AND f AND g IN (1, 2;'), missingBefore(';'));
+  // The source query of a hierarchy function ends at a hierarchy clause, also where the word could be an alias
+  assert.deepEqual(shown('SELECT node_id FROM HIERARCHY (SOURCE (SELECT node_id, parent_id FROM edges SIBLING ORDER BY node_id);'), missingBefore('SIBLING'));
+  assert.deepEqual(shown('SELECT node_id FROM HIERARCHY (\n  SOURCE (SELECT node_id, parent_id FROM edges\n  START WHERE parent_id IS NULL);'), missingBefore('START'));
+  assert.deepEqual(shown('SELECT node_id FROM HIERARCHY (SOURCE (SELECT node_id, parent_id, depth FROM edges) SIBLING ORDER BY node_id);'), []);
   // A subquery ends at a SELECT no set operator joins, or at THEN; a value list at the statement end
   assert.deepEqual(shown('WITH c AS (SELECT a FROM t\nSELECT a FROM c;'), missingBefore('SELECT'));
   assert.deepEqual(shown('DO BEGIN DECLARE x INT; IF EXISTS (SELECT 1 FROM t THEN x = 1; END IF; END;'), missingBefore('THEN'));
