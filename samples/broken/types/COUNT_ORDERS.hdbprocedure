@@ -1,0 +1,22 @@
+-- HANA-LINT-407: a table variable and an array read as scalar values, a query assigned to a scalar,
+-- and a scalar read as a table.
+PROCEDURE "app.sales::COUNT_ORDERS" (
+  IN iv_region NVARCHAR(10),
+  IN it_orders TABLE (order_id INTEGER, amount DECIMAL(15, 2)),
+  OUT ev_count INTEGER
+)
+  LANGUAGE SQLSCRIPT
+  SQL SECURITY INVOKER
+  READS SQL DATA AS
+BEGIN
+  DECLARE la_ids INTEGER ARRAY = ARRAY(10, 20, 30);
+  DECLARE lv_limit INTEGER = 100;
+
+  IF :it_orders > 0 THEN
+    ev_count = :it_orders;
+  END IF;
+  ev_count = :la_ids + :lv_limit[1];
+  ev_count = (SELECT COUNT(order_id) FROM "app.sales::ORDERS" WHERE region = :iv_region);
+  lt_top = SELECT order_id, amount FROM :lv_limit;
+  ev_count = ABS(:lt_top);
+END;

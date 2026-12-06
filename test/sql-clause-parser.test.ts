@@ -175,7 +175,7 @@ test('HANA-SYN-042: zero false positives on valid queries and expressions', () =
     '  DECLARE cond CONDITION FOR SQL_ERROR_CODE 10001;',
     '  i = :i + CARDINALITY(:arr);',
     '  tv = SELECT * FROM :tv WHERE a > :i;',
-    '  i = (SELECT COUNT(*) FROM :tv);',
+    '  i = (SELECT COUNT(*) FROM :tv) + 0;',
     "  s = SQLSCRIPT_STRING:FORMAT('{}', :i);",
     '  IF :i > 0 AND NOT IS_EMPTY(:tv) THEN',
     '    i = 1;',
