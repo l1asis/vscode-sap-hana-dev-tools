@@ -257,7 +257,7 @@ export function hasKeywordBeforeBoundary(tokens: readonly Token[], startIdx: num
  * `tokens[k]` ends a SQLScript pragma `@name` or `@name(...)`, which prefixes the next statement and is not
  * itself a statement: no `;` follows it (`HANA-SYN-025`).
  */
-function endsPragma(tokens: readonly Token[], k: number): boolean {
+export function endsPragma(tokens: readonly Token[], k: number): boolean {
   let nameIdx = k;
   if (tokens[k]?.text === ')') {
     let depth = 0;
@@ -760,6 +760,8 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
   const parseStatement = (start: number, scope: StatementScope, stops: ReadonlySet<string>, handlerBody = false): number => {
     const i = skipPrefixes(start);
     if (i >= n) return n;
+    // A pragma before the `END` / `ELSE` that ends the list (`@popscope()` + newline + `END IF;`) prefixes nothing.
+    if (i > start && stops.has(up(i))) return i;
     // `lbl: BEGIN`: the label among the prefixes
     let label = -1;
     for (let k = start; k < i; k++) if (T[k].type === 'word' && text(k + 1) === ':' && T[k + 1].type === 'punct') label = k;

@@ -867,6 +867,24 @@ export function checkSqlScriptOrderAndContext(opts: SqlContextOptions): void {
     const nextUp = wordUpper(nextTok);
     const topScope = scopeStack.length > 0 ? scopeStack[scopeStack.length - 1] : undefined;
 
+    // A pragma `@name[(...)]` prefixes the next statement of a block body and is no statement itself
+    // (syntax-rules.md, Statement Prefixes): the statement after it still starts a statement.
+    if (
+      atStmtStart &&
+      topScope &&
+      topScope.kind !== 'library_root' &&
+      tok.text === '@' &&
+      tok.type === 'other' &&
+      nextTok?.type === 'word' &&
+      !nextTok.wsBefore
+    ) {
+      const close = codeTokens[i + 2]?.text === '(' ? findMatchingParen(codeTokens, i + 2) : i + 1;
+      if (close > i) {
+        i = close + 1;
+        continue;
+      }
+    }
+
     // 1. Track expression delimiters cleanly even inside statements
     if (tok.text === '(') {
       parenDepth++;
