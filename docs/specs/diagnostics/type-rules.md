@@ -5,13 +5,13 @@
 > **Platforms:** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 >
 > **Sources:**
-> - SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08), "Scalar Variables", "Table Variable Type Definition", "Sorted Table Variables", "Index-Based Cell Access to Table Variables", "SQLScript Pragmas", "Procedure Parameters", "Variable Scope Nesting", "Supported Error Codes"
+> - SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08), "Scalar Variables", "Table Variable Type Definition", "Sorted Table Variables", "Index-Based Cell Access to Table Variables", "SQLScript Pragmas", "Procedure Parameters", "Variable Scope Nesting", "DECLARE EXIT HANDLER", "DECLARE CONTINUE HANDLER", "DECLARE CONDITION", "SIGNAL and RESIGNAL", "Supported Error Codes"
 > - SAP HANA Cloud, SAP HANA SQLScript Reference (QRC 3/2026), the same topics
 > - SAP HANA Performance Guide for Developers (2.0 SPS 08), "Searching for Key-Value Pairs in Table Variables"
 >
-> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `405`), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8).
+> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `406`), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8).
 
-The rules of this file check that a SQLScript value or variable is used as its declaration allows, and that every variable a routine assigns is declared once.
+The rules of this file check that a SQLScript value or variable is used as its declaration allows, that every variable a routine assigns is declared once, and that every condition it signals or handles is declared.
 
 ## 1. Principles
 
@@ -29,6 +29,7 @@ The rules of this file check that a SQLScript value or variable is used as its d
 | `HANA-LINT-403` | `Hint` | off | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A write to any other `IN` parameter. |
 | `HANA-LINT-404` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A name declared twice in one block, declaration section or parameter list. |
 | `HANA-LINT-405` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A value that is no table assigned to a name that no parameter or declaration in scope has. |
+| `HANA-LINT-406` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A condition name in `SIGNAL`, `RESIGNAL` or a handler's condition list that no declaration in scope has. |
 
 ## 3. Writes
 
@@ -116,7 +117,7 @@ END;
 
 > Source: SAP HANA SQLScript Reference for SAP HANA Platform, "Variable Scope Nesting", "Scalar Variables", "Table Variables", "Supported Error Codes" (`ERR_SQLSCRIPT_DUP_PARAMETERS` 1284, `ERR_SQLSCRIPT_DUP_DECL` 1285, `ERR_SQLSCRIPT_ID_NOT_DECLARED` 1287, `ERR_SQLSCRIPT_DUPLICATE_VARIABLE_NAME` 2821); SAP HANA Cloud, SAP HANA SQLScript Reference, the same topics
 
-`HANA-LINT-404` and `405` read the symbols and scopes of the resolver (`sql-intellisense.md` §8.2): a `BEGIN ... END` block, each branch of an `IF`, and the body of `LOOP`, `WHILE` and `FOR` open a scope; a `FOR` loop variable has a scope of its own around the body's.
+`HANA-LINT-404` – `406` read the symbols and scopes of the resolver (`sql-intellisense.md` §8.2): a `BEGIN ... END` block, each branch of an `IF`, and the body of `LOOP`, `WHILE` and `FOR` open a scope; a `FOR` loop variable has a scope of its own around the body's.
 
 ### `HANA-LINT-404` — Duplicate Declaration
 
@@ -173,5 +174,41 @@ AS BEGIN
     lv_n = :i;                               -- no finding: declared, and i is the loop variable
   END FOR;
   ev_total = :lv_n;
+END;
+```
+
+### `HANA-LINT-406` — Undeclared Condition
+
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "DECLARE CONDITION", "SIGNAL and RESIGNAL" § Syntax, "DECLARE EXIT HANDLER" § Syntax, "DECLARE CONTINUE HANDLER" § Syntax; SAP HANA Cloud, SAP HANA SQLScript Reference, the same topics
+
+- **Facts:** `DECLARE <name> CONDITION [FOR SQL_ERROR_CODE <n>]` declares a condition. A handler's condition list (`DECLARE EXIT | CONTINUE HANDLER FOR <value> [, <value>]...`) takes `SQLEXCEPTION`, `SQL_ERROR_CODE <n>` or a condition name; `SIGNAL` takes a user-defined condition or `SQL_ERROR_CODE <n>`, and `RESIGNAL` the same or nothing. A condition name must be declared before it is used, like any other identifier (`ERR_SQLSCRIPT_ID_NOT_DECLARED`); a condition is visible in its block and the blocks nested in it.
+- **Trigger:** the condition name of `SIGNAL <name>`, `RESIGNAL <name>`, or a handler's condition list, where no symbol of that name is visible at the name (`sql-intellisense.md` §8.2: declarations of the enclosing blocks and of the declaration section, made before the name).
+- **Severity:** `error`, on the name, once per name.
+- **Message:** `Condition 'no_dat' is not declared: declare it with DECLARE no_dat CONDITION before signaling or handling it.`
+- **QuickFix:** `Replace 'no_dat' with 'no_data'` (preferred), when one condition visible at the name is a likely typo of it: a name of four or more characters with the same first letter, at most one edit away (names of up to five characters) or two (longer names), and no other visible condition as close. The replacement is the condition's name as its declaration spells it.
+- **Not reported:**
+  - `SQLEXCEPTION`, `SQLWARNING`, `SQL_ERROR_CODE <n>`, and `RESIGNAL` without a name;
+  - a word after `SIGNAL` or `RESIGNAL` that neither ends the statement nor comes before `SET`, and names no condition: it starts the next statement after a missing `;` (`RESIGNAL` / `CALL p();`, `HANA-SYN-025`);
+  - a name that a variable, parameter or cursor in scope has: the resolver finds that symbol, and the reference does not say how SAP HANA reads it there;
+  - a statement outside a routine body, where no scope is known;
+  - a routine with `##IF` / `##ifdef` conditional compilation: the resolver reads the sections one after the other, so a section that closes a block of its own shifts the scopes it sees;
+  - a member routine of a `LIBRARY` body, whose library variables are no symbols of the resolver (`sql-intellisense.md` §8.1).
+
+```sql
+CREATE PROCEDURE p_signal (IN iv_qty INT)
+AS BEGIN
+  DECLARE no_data CONDITION FOR SQL_ERROR_CODE 10001;
+  DECLARE EXIT HANDLER FOR no_data, SQLEXCEPTION RESIGNAL;  -- no finding
+  DECLARE EXIT HANDLER FOR bad_qty RESIGNAL;                -- HANA-LINT-406
+  BEGIN
+    DECLARE too_large CONDITION;
+    IF :iv_qty > 100 THEN
+      SIGNAL too_large;                                     -- no finding
+    END IF;
+  END;
+  IF :iv_qty IS NULL THEN
+    SIGNAL no_dat;                                          -- HANA-LINT-406, QuickFix: Replace 'no_dat' with 'no_data'
+  END IF;
+  SIGNAL too_large;                                         -- HANA-LINT-406: declared in a block that has ended
 END;
 ```

@@ -166,6 +166,21 @@ export interface SqlScriptUndeclaredWrite {
   readonly routine: SqlScriptRoutine;
 }
 
+/**
+ * The condition name of `SIGNAL`, `RESIGNAL` or a handler's condition list that names no visible symbol
+ * (type-rules.md `HANA-LINT-406`).
+ */
+export interface SqlScriptUndeclaredCondition {
+  /** Normalized name (§8.2). */
+  readonly name: string;
+  /** The name token, double quotes included. */
+  readonly start: number;
+  readonly end: number;
+  readonly routine: SqlScriptRoutine;
+  /** The conditions visible at the name, innermost scope first: the candidates of a typo fix. */
+  readonly visible: readonly SqlScriptSymbol[];
+}
+
 /** Why a name token is never an occurrence (§8.3, §8.4): a column or row field, or a database object. */
 export type SqlScriptNameRole = 'column' | 'object';
 
@@ -185,6 +200,8 @@ export interface SqlScriptSymbolTable {
   readonly duplicates: readonly SqlScriptDuplicate[];
   /** Assignments of a value that is no table to an undeclared name, in text order. */
   readonly undeclaredWrites: readonly SqlScriptUndeclaredWrite[];
+  /** Condition names that name no visible symbol, in text order. */
+  readonly undeclaredConditions: readonly SqlScriptUndeclaredCondition[];
 }
 
 type Context = 'imperative' | 'sql';
@@ -257,6 +274,7 @@ class Resolver {
   readonly tableNames: SqlScriptTableName[] = [];
   readonly duplicates: SqlScriptDuplicate[] = [];
   readonly undeclaredWrites: SqlScriptUndeclaredWrite[] = [];
+  readonly undeclaredConditions: SqlScriptUndeclaredCondition[] = [];
   private readonly seen = new Set<number>();
   private routine: SqlScriptRoutine = { start: 0, end: 0, bodyStart: 0, name: '', inLibrary: false };
   private root: MutableScope | null = null;
@@ -763,9 +781,25 @@ class Resolver {
     return end;
   }
 
+  /** A condition name at `k` (§8.3 row 9); one that names no visible symbol is undeclared (`HANA-LINT-406`). */
   private condition(k: number): void {
-    const sym = this.lookup(normalizeSqlScriptName(this.code[k]));
-    if (sym) this.record(sym, k, 9, 'definite', 'read');
+    const tok = this.code[k];
+    const name = normalizeSqlScriptName(tok);
+    const sym = this.lookup(name);
+    if (sym) {
+      this.record(sym, k, 9, 'definite', 'read');
+      return;
+    }
+    const visible: SqlScriptSymbol[] = [];
+    const names = new Set<string>();
+    for (let s = this.stack.length - 1; s >= 0; s--) {
+      for (const v of this.stack[s].names.values()) {
+        if (names.has(v.name)) continue;
+        names.add(v.name);
+        if (v.kind === 'condition') visible.push(v);
+      }
+    }
+    this.undeclaredConditions.push({ name, start: tok.start, end: tok.end, routine: this.routine, visible });
   }
 
   /** One simple statement starting at `i`; returns the index of its `;` (or of the token that ends it). */
@@ -792,7 +826,13 @@ class Resolver {
       this.walk(k, end, 'imperative');
     } else if (w === 'SIGNAL' || w === 'RESIGNAL') {
       let k = i + 1;
-      if (this.isName(k) && !this.is(k, /^(?:SQL_ERROR_CODE|SET)$/)) this.condition(k++);
+      // The name ends the statement or comes before `SET`; anything else is the next statement after a missing `;`
+      // (`RESIGNAL` / `CALL p();`), unless it names a declared condition.
+      const named =
+        this.isName(k) &&
+        !this.is(k, /^(?:SQL_ERROR_CODE|SET)$/) &&
+        (k + 1 >= end || this.up(k + 1) === 'SET' || this.lookup(normalizeSqlScriptName(this.code[k]))?.kind === 'condition');
+      if (named) this.condition(k++);
       this.walk(k, end, 'imperative');
     } else if (w === 'RETURN') {
       this.walk(i + 1, end, this.isQueryStart(i + 1) ? 'sql' : 'imperative');
@@ -1294,5 +1334,6 @@ export function resolveSqlScriptSymbols(text: string): SqlScriptSymbolTable {
     tableNames: resolver.tableNames,
     duplicates: resolver.duplicates,
     undeclaredWrites: resolver.undeclaredWrites,
+    undeclaredConditions: resolver.undeclaredConditions,
   };
 }

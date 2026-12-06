@@ -1,0 +1,17 @@
+-- HANA-LINT-406: a condition name that is not declared (a typo of a declared one, and one that is never declared).
+PROCEDURE "app.sales::CHECK_STOCK" (
+  IN iv_item NVARCHAR(20),
+  OUT ev_stock INTEGER
+)
+  LANGUAGE SQLSCRIPT
+  SQL SECURITY INVOKER
+  READS SQL DATA AS
+BEGIN
+  DECLARE out_of_stock CONDITION FOR SQL_ERROR_CODE 10010;
+  DECLARE EXIT HANDLER FOR unknown_item RESIGNAL;
+
+  SELECT SUM(quantity) INTO ev_stock DEFAULT 0 FROM "app.sales::STOCK" WHERE item = :iv_item;
+  IF :ev_stock = 0 THEN
+    SIGNAL out_of_stok SET MESSAGE_TEXT = 'No stock left';
+  END IF;
+END;
