@@ -10,7 +10,8 @@
  * Spec: `docs/specs/diagnostics/type-rules.md` §9.
  */
 import type { Token } from '../formatter/tokenizer';
-import { SQL_FUNCTIONS, type SqlFunctionEntry } from '../sql/sql-catalog';
+import type { SqlFunctionEntry, SqlFunctionParamDoc } from '../sql/sql-catalog';
+import { paramsAt, SYS_FUNCTIONS } from './function-signatures';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
 import type { SqlScriptRoutine, SqlScriptSpan, SqlScriptSymbol, SqlScriptSymbolTable } from './sqlscript-symbols';
 import {
@@ -47,76 +48,29 @@ interface Alternative {
   readonly type?: SqlType;
 }
 
-function alternativesOf(type: string | undefined): Alternative[] {
-  if (!type) return [{ kind: 'scalar' }];
-  return type
+/**
+ * What one parameter takes (§9.3): its `accepts` (§12.1) when the catalog has it, else the alternatives of its free-text
+ * `type`. `any` and a family take a scalar.
+ */
+function alternativesOf(param: SqlFunctionParamDoc | undefined): Alternative[] {
+  const named = (alt: string): Alternative => {
+    const u = alt.toUpperCase();
+    if (u === 'TABLE') return { kind: 'table' };
+    if (u === 'ARRAY' || u.endsWith(' ARRAY')) return { kind: 'array' };
+    return { kind: 'scalar', type: parseSqlType(alt) };
+  };
+  if (param?.accepts) return param.accepts.map((a) => (/^[a-z]+$/.test(a) ? { kind: 'scalar' } : named(a)));
+  if (!param?.type) return [{ kind: 'scalar' }];
+  return param.type
     .split(/\s*,\s*|\s+or\s+/i)
     .map((alt) => alt.trim())
     .filter(Boolean)
-    .map((alt): Alternative => {
-      const u = alt.toUpperCase();
-      if (u === 'TABLE') return { kind: 'table' };
-      if (u === 'ARRAY' || u.endsWith(' ARRAY')) return { kind: 'array' };
-      return { kind: 'scalar', type: parseSqlType(alt) };
-    });
+    .map(named);
 }
-
-/** The parameter names at each argument position of a signature, and whether its last argument repeats (`...`). */
-function signaturePositions(signature: string): { names: string[][]; repeats: boolean } | undefined {
-  const open = signature.indexOf('(');
-  if (open < 0) return undefined;
-  let depth = 0;
-  let close = -1;
-  for (let k = open; k < signature.length && close < 0; k++) {
-    if (signature[k] === '(') depth++;
-    else if (signature[k] === ')' && --depth === 0) close = k;
-  }
-  if (close < 0) return undefined;
-  const inner = signature.slice(open + 1, close);
-  const names: string[][] = [];
-  const push = (segment: string): void => {
-    names.push([...segment.matchAll(/<([A-Za-z0-9_]+)>/g)].map((m) => m[1]));
-  };
-  let from = 0;
-  depth = 0;
-  for (let k = 0; k < inner.length; k++) {
-    const ch = inner[k];
-    if (ch === '(') depth++;
-    else if (ch === ')') depth--;
-    else if (ch === ',' && depth === 0) {
-      push(inner.slice(from, k));
-      from = k + 1;
-    }
-  }
-  push(inner.slice(from));
-  return { names, repeats: inner.includes('...') };
-}
-
-/** The entries of library `SYS` by upper-case name: one name may have several (`CARDINALITY` of arrays and vectors). */
-const SYS_FUNCTIONS: ReadonlyMap<string, readonly SqlFunctionEntry[]> = (() => {
-  const out = new Map<string, SqlFunctionEntry[]>();
-  for (const f of SQL_FUNCTIONS) {
-    if (f.library !== 'SYS') continue;
-    const key = f.name.toUpperCase();
-    const list = out.get(key);
-    if (list) list.push(f);
-    else out.set(key, [f]);
-  }
-  return out;
-})();
 
 /** What the argument at `index` of a function may be: the alternatives of every parameter at that position. */
 function alternativesAt(entries: readonly SqlFunctionEntry[], index: number): Alternative[] {
-  const out: Alternative[] = [];
-  for (const entry of entries) {
-    for (const signature of entry.signatures) {
-      const positions = signaturePositions(signature);
-      if (!positions) continue;
-      const { names, repeats } = positions;
-      const at = index < names.length ? names[index] : repeats ? names[names.length - 1] : undefined;
-      for (const name of at ?? []) out.push(...alternativesOf(entry.params?.find((p) => p.name === name)?.type));
-    }
-  }
+  const out = (paramsAt(entries, index) ?? []).flatMap((p) => alternativesOf(p));
   return out.length ? out : [{ kind: 'scalar' }];
 }
 
