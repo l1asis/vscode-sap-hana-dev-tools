@@ -81,6 +81,9 @@ Our goal is to provide a complete, modern replacement for SAP HANA Studio (Eclip
 
 * [ ] **Connectivity & System View Specs:** Specify the `_SYS_REPO` / `SYS.REPOSITORY_REST` (`SapBackPack`), `_SYS_DI`, and `@sap/hana-client` wire/SQL contracts in `docs/specs/connectivity/` and `docs/specs/catalogs/system-views.json`.
 * [x] **Offline Workspace Schema Index:** Per-document parse cache and a cross-file index of tables, views, table types, routines, libraries, CDS entities and synonyms, for table and column completion, hover, signature help, Go to Definition and the outline in SQL and SQLScript (`docs/specs/diagnostics/workspace-index.md`).
+* [ ] **Cross-File Checks:** CALL argument, write and type checks against procedures, table types and tables of other files, read from the workspace index.
+* [ ] **Database Object References & Rename:** Find All References and Rename for tables, views, routines and synonyms across the workspace, including grants, roles and named-argument callers.
+* [ ] **Column Completion Without a Qualifier:** Columns of the statement's tables in select lists and conditions, and typed view columns.
 * [ ] **Workspace Index Relations:** Foreign keys, CDS associations and view sources in the index, and a database diagram built from it.
 * [ ] **XSDS Object Completion:** Database objects of the workspace index in XSDS (`$.import("sap.hana.xs.libs.dbutils", "xsds")`) entity imports.
 * [ ] **Cross-File Row Order Check:** Report callers that depend on the sort of a table function, view or called procedure, using the workspace index (needs the workspace index).
