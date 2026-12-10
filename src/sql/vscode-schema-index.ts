@@ -1,0 +1,297 @@
+/**
+ * VS Code side of the workspace schema index (docs/specs/diagnostics/workspace-index.md §4, §5): discovery, the file
+ * watcher, open-document updates through the per-document cache, and the rebuild command. Extraction, the store and
+ * the features are pure (`schema-extract.ts`, `schema-index.ts`, `workspace-intellisense.ts`).
+ */
+import * as vscode from 'vscode';
+import { DocumentCache, defineSlot } from '../analyzer/document-cache';
+import { extractSchemaContent, INDEX_LANGUAGES } from '../analyzer/schema-extract';
+import { SchemaIndex, type FileSchemaContent, type IndexedObject } from '../analyzer/schema-index';
+import { directoryReader, relativeTo } from '../analyzer/vscode-workspace';
+import {
+  createExcludeMatcher,
+  createLanguageIndex,
+  decodeFileText,
+  DEFAULT_WORKSPACE_EXCLUDE,
+  discoverFiles,
+  type ExcludeMatcher,
+  type LanguageContribution,
+  type LanguageIndex,
+} from '../analyzer/workspace-files';
+
+export const REBUILD_INDEX_COMMAND = 'hanasql.rebuildWorkspaceIndex';
+const ENABLE_SETTING = 'sql.workspaceIndex';
+/** The most files one build reads (§4.1). */
+const MAX_INDEX_FILES = 20000;
+const UPDATE_DELAY_MS = 300;
+
+const INDEX_LANGUAGE_SET: ReadonlySet<string> = new Set(INDEX_LANGUAGES);
+
+export interface WorkspaceSchemaIndex {
+  /** The current index; replaced as a whole when a build ends. */
+  readonly index: SchemaIndex;
+  readonly cache: DocumentCache;
+  isEnabled(): boolean;
+  /** The objects of an open document, from the cache (§5). */
+  objectsOf(doc: vscode.TextDocument): readonly IndexedObject[];
+  readonly disposables: vscode.Disposable[];
+}
+
+const yieldToEventLoop = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
+function isEnabled(): boolean {
+  return vscode.workspace.getConfiguration('hanasql').get<boolean>(ENABLE_SETTING, true);
+}
+
+/** The workspace folder key and the relative path of a URI (§1.1 `root`, `path`). */
+function locate(uri: vscode.Uri): { root: string; path: string } {
+  const folder = vscode.workspace.getWorkspaceFolder(uri);
+  const rel = folder ? relativeTo(folder, uri) : undefined;
+  if (folder && rel) return { root: folder.uri.toString(), path: rel };
+  return { root: '', path: uri.path.split('/').pop() ?? uri.path };
+}
+
+function contentOf(text: string, languageId: string, uri: vscode.Uri): FileSchemaContent {
+  return extractSchemaContent({ text, languageId, file: uri.toString(), ...locate(uri) });
+}
+
+const CONTENT_SLOT = defineSlot('schema-content', (text, languageId, key) => contentOf(text, languageId, vscode.Uri.parse(key)));
+
+interface FolderRules {
+  readonly languageOf: LanguageIndex;
+  readonly exclude: ExcludeMatcher;
+}
+
+export function registerWorkspaceSchemaIndex(languages: readonly LanguageContribution[]): WorkspaceSchemaIndex {
+  let current = new SchemaIndex();
+  /** The index a running build fills; updates go to both. */
+  let building: SchemaIndex | undefined;
+  let run: vscode.CancellationTokenSource | undefined;
+  let watcher: vscode.FileSystemWatcher | undefined;
+  /** Files of the workspace found by the last build or the watcher. */
+  let diskFiles = new Set<string>();
+  const cache = new DocumentCache();
+  const timers = new Map<string, ReturnType<typeof setTimeout>>();
+  const rulesByFolder = new Map<string, FolderRules>();
+
+  const rulesOf = (folder: vscode.WorkspaceFolder): FolderRules => {
+    const key = folder.uri.toString();
+    let rules = rulesByFolder.get(key);
+    if (!rules) {
+      const cfg = vscode.workspace.getConfiguration(undefined, folder.uri);
+      rules = {
+        languageOf: createLanguageIndex(languages, { analyzerLanguages: INDEX_LANGUAGES, associations: cfg.get('files.associations') }),
+        exclude: createExcludeMatcher([
+          cfg.get('files.exclude'),
+          cfg.get('search.exclude'),
+          cfg.get('hanasql.analyze.workspace.exclude') ?? DEFAULT_WORKSPACE_EXCLUDE,
+        ]),
+      };
+      rulesByFolder.set(key, rules);
+    }
+    return rules;
+  };
+
+  /** The indexed language of a workspace file, or `undefined` when discovery would skip it. */
+  const languageOfFile = (uri: vscode.Uri): string | undefined => {
+    const folder = vscode.workspace.getWorkspaceFolder(uri);
+    const rel = folder ? relativeTo(folder, uri) : undefined;
+    if (!folder || !rel) return undefined;
+    const rules = rulesOf(folder);
+    const parts = rel.split('/');
+    for (let i = 1; i < parts.length; i++) if (rules.exclude.excludesFolder(parts.slice(0, i).join('/'))) return undefined;
+    if (rules.exclude.excludesFile(rel, new Set())) return undefined;
+    return rules.languageOf(rel);
+  };
+
+  const setFile = (key: string, content: FileSchemaContent): void => {
+    current.set(key, content);
+    building?.set(key, content);
+  };
+  const deleteFile = (key: string): void => {
+    current.delete(key);
+    building?.delete(key);
+  };
+
+  const openDocument = (key: string): vscode.TextDocument | undefined =>
+    vscode.workspace.textDocuments.find((d) => d.uri.toString() === key);
+
+  const indexDocument = (doc: vscode.TextDocument): void => {
+    if (!isEnabled() || !INDEX_LANGUAGE_SET.has(doc.languageId)) return;
+    setFile(doc.uri.toString(), cache.get(doc, CONTENT_SLOT));
+  };
+
+  const readContent = async (uri: vscode.Uri, languageId: string): Promise<FileSchemaContent | undefined> => {
+    try {
+      const decoded = decodeFileText(await vscode.workspace.fs.readFile(uri));
+      return 'text' in decoded ? contentOf(decoded.text, languageId, uri) : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+
+  /** Reads a closed workspace file again (§4.2). */
+  const readFromDisk = async (uri: vscode.Uri): Promise<void> => {
+    const key = uri.toString();
+    if (!isEnabled() || openDocument(key)) return;
+    const languageId = languageOfFile(uri);
+    if (!languageId) {
+      deleteFile(key);
+      diskFiles.delete(key);
+      return;
+    }
+    const content = await readContent(uri, languageId);
+    if (openDocument(key)) return;
+    if (content) {
+      setFile(key, content);
+      diskFiles.add(key);
+    } else deleteFile(key);
+  };
+
+  const schedule = (key: string, action: () => void): void => {
+    const prev = timers.get(key);
+    if (prev) clearTimeout(prev);
+    timers.set(
+      key,
+      setTimeout(() => {
+        timers.delete(key);
+        action();
+      }, UPDATE_DELAY_MS)
+    );
+  };
+
+  const stopWatcher = (): void => {
+    watcher?.dispose();
+    watcher = undefined;
+  };
+
+  const startWatcher = (): void => {
+    if (watcher) return;
+    watcher = vscode.workspace.createFileSystemWatcher('**/*');
+    const changed = (uri: vscode.Uri): void => {
+      const key = uri.toString();
+      if (openDocument(key) || !languageOfFile(uri)) return;
+      schedule(key, () => void readFromDisk(uri));
+    };
+    watcher.onDidCreate(changed);
+    watcher.onDidChange(changed);
+    watcher.onDidDelete((uri) => {
+      const key = uri.toString();
+      deleteFile(key);
+      diskFiles.delete(key);
+      current.deleteUnder(key);
+      building?.deleteUnder(key);
+      for (const f of [...diskFiles]) if (f.startsWith(`${key}/`)) diskFiles.delete(f);
+    });
+  };
+
+  /** Builds the index of every workspace folder and replaces the current one when it ends (§4.1). */
+  const rebuild = async (): Promise<void> => {
+    run?.cancel();
+    run?.dispose();
+    run = undefined;
+    building = undefined;
+    rulesByFolder.clear();
+    if (!isEnabled()) {
+      current = new SchemaIndex();
+      diskFiles = new Set();
+      stopWatcher();
+      return;
+    }
+    const source = new vscode.CancellationTokenSource();
+    run = source;
+    const token = source.token;
+    const next = new SchemaIndex();
+    building = next;
+    const found = new Set<string>();
+    startWatcher();
+
+    for (const folder of vscode.workspace.workspaceFolders ?? []) {
+      const rules = rulesOf(folder);
+      const discovery = await discoverFiles(directoryReader(folder), {
+        languageOf: rules.languageOf,
+        exclude: rules.exclude,
+        maxFiles: MAX_INDEX_FILES - found.size,
+        isCancelled: () => token.isCancellationRequested,
+      });
+      if (token.isCancellationRequested) return;
+      for (const file of discovery.files) {
+        const uri = vscode.Uri.joinPath(folder.uri, ...file.path.split('/'));
+        const key = uri.toString();
+        found.add(key);
+        if (!openDocument(key)) {
+          const content = await readContent(uri, file.languageId);
+          if (token.isCancellationRequested) return;
+          if (content && !openDocument(key)) next.set(key, content);
+        }
+        await yieldToEventLoop();
+        if (token.isCancellationRequested) return;
+      }
+      if (discovery.limitReached) break;
+    }
+    for (const doc of vscode.workspace.textDocuments) {
+      if (INDEX_LANGUAGE_SET.has(doc.languageId)) next.set(doc.uri.toString(), cache.get(doc, CONTENT_SLOT));
+    }
+    current = next;
+    building = undefined;
+    diskFiles = found;
+    if (run === source) run = undefined;
+    source.dispose();
+  };
+
+  const rebuildSoon = (): void => {
+    void rebuild();
+  };
+
+  const disposables: vscode.Disposable[] = [
+    vscode.commands.registerCommand(REBUILD_INDEX_COMMAND, () => rebuild()),
+    vscode.workspace.onDidOpenTextDocument((doc) => indexDocument(doc)),
+    vscode.workspace.onDidChangeTextDocument((e) => {
+      if (INDEX_LANGUAGE_SET.has(e.document.languageId)) schedule(e.document.uri.toString(), () => indexDocument(e.document));
+    }),
+    vscode.workspace.onDidCloseTextDocument((doc) => {
+      const key = doc.uri.toString();
+      cache.delete(doc.uri);
+      const timer = timers.get(key);
+      if (timer) clearTimeout(timer);
+      timers.delete(key);
+      if (!INDEX_LANGUAGE_SET.has(doc.languageId)) return;
+      if (diskFiles.has(key)) void readFromDisk(doc.uri);
+      else deleteFile(key);
+    }),
+    vscode.workspace.onDidChangeWorkspaceFolders(rebuildSoon),
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (
+        e.affectsConfiguration(`hanasql.${ENABLE_SETTING}`) ||
+        e.affectsConfiguration('files.associations') ||
+        e.affectsConfiguration('files.exclude') ||
+        e.affectsConfiguration('search.exclude') ||
+        e.affectsConfiguration('hanasql.analyze.workspace.exclude')
+      ) {
+        rebuildSoon();
+      }
+    }),
+    {
+      dispose: () => {
+        run?.cancel();
+        run?.dispose();
+        stopWatcher();
+        for (const t of timers.values()) clearTimeout(t);
+        timers.clear();
+      },
+    },
+  ];
+
+  for (const doc of vscode.workspace.textDocuments) indexDocument(doc);
+  rebuildSoon();
+
+  return {
+    get index() {
+      return current;
+    },
+    cache,
+    isEnabled,
+    objectsOf: (doc) => cache.get(doc, CONTENT_SLOT).objects,
+    disposables,
+  };
+}

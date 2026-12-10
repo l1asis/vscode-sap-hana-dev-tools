@@ -16,6 +16,14 @@ import { KNOWN_LANGUAGES } from '../analyzer/keyword-sets';
 import { type CaseMode } from '../formatter/options';
 import { getConfigCompletions, getConfigHover } from './config-intellisense';
 import { getObjectCompletions, getObjectHover, getObjectSignatures } from './object-intellisense';
+import type { SchemaIndex } from '../analyzer/schema-index';
+import {
+  activeWorkspaceParameter,
+  getWorkspaceCompletions,
+  getWorkspaceHover,
+  getWorkspaceSignatures,
+  type WorkspaceCompletion,
+} from './workspace-intellisense';
 import { getSqlScriptSymbolHover, isInSqlScriptRoutine } from '../analyzer/sqlscript-hover';
 import { SQL_LANGUAGES } from '../formatter/dispatch';
 import {
@@ -54,6 +62,8 @@ export interface SqlIntelliSenseOptions {
   readonly blockSnippets?: boolean;
   /** The file is a SQL script whose top level takes any statement (`hanasql`, `sql`), not an artifact (§9.2). Default `true`. */
   readonly topLevelStatements?: boolean;
+  /** The workspace schema index (workspace-index.md §6); absent when the index is off. */
+  readonly schemaIndex?: SchemaIndex;
 }
 
 export type SqlCompletionKind =
@@ -66,7 +76,8 @@ export type SqlCompletionKind =
   | 'module'
   | 'file'
   | 'property'
-  | 'view';
+  | 'view'
+  | 'field';
 
 export interface SqlCompletionCandidate {
   readonly label: string;
@@ -597,6 +608,21 @@ function mapKeywordKind(entry: SqlKeywordEntry): SqlCompletionKind {
 /**
  * Computes offline SAP HANA SQL / SQLScript completions at `offset`.
  */
+/** A workspace object or column as a completion candidate, before the keywords (workspace-index.md §6.2). */
+function fromWorkspaceCompletion(c: WorkspaceCompletion): SqlCompletionCandidate {
+  return {
+    label: c.label,
+    insertText: c.insertText,
+    filterText: c.filterText,
+    kind: c.kind,
+    detail: c.detail,
+    documentation: c.documentation,
+    sortPrefix: '0',
+    replaceStart: c.replaceStart,
+    replaceEnd: c.replaceEnd,
+  };
+}
+
 export function getSqlCompletions(
   text: string,
   offset: number,
@@ -639,7 +665,11 @@ export function getSqlCompletions(
       replaceEnd: o.replaceEnd,
     }));
   }
-  if (state.inDoubleQuote) return [];
+  // Objects and columns of the workspace schema index (workspace-index.md §6.2)
+  const workspace = options.schemaIndex
+    ? getWorkspaceCompletions(text, offset, options.schemaIndex, state.inDoubleQuote)
+    : null;
+  if (state.inDoubleQuote) return (workspace ?? []).map(fromWorkspaceCompletion);
 
   const { masked } = state;
   const { start: wordStart, prefix } = getWordSpanBefore(masked, offset);
@@ -728,6 +758,7 @@ export function getSqlCompletions(
         };
       });
 
+    if (isUsingContext) libCandidates.unshift(...(workspace ?? []).map(fromWorkspaceCompletion));
     if (isSysDotContext) {
       for (const fn of SQL_FUNCTIONS) {
         if (fn.library !== 'SYS' || !availableOn(fn.platforms, platforms)) continue;
@@ -738,9 +769,9 @@ export function getSqlCompletions(
     return libCandidates;
   }
 
-  // Suppress SQL keyword noise after arbitrary `<table_or_alias>.`
+  // Suppress SQL keyword noise after arbitrary `<table_or_alias>.`; workspace columns and schema objects only
   if (wordStart >= 1 && masked[wordStart - 1] === '.') {
-    return [];
+    return (workspace ?? []).map(fromWorkspaceCompletion);
   }
 
   // 4. Hint list (§2.9): `WITH HINT ( | )` offers the hint names, and nothing else
@@ -758,8 +789,9 @@ export function getSqlCompletions(
       }));
   }
 
-  // 5. General identifier context: keywords, types, constants, and built-in functions
-  const candidates: SqlCompletionCandidate[] = [];
+  // 5. General identifier context: workspace objects in an object position, keywords, types, constants, and
+  // built-in functions
+  const candidates: SqlCompletionCandidate[] = (workspace ?? []).map(fromWorkspaceCompletion);
   const emittedUpper = new Set<string>();
 
   for (const fn of SQL_FUNCTIONS) {
@@ -855,6 +887,9 @@ export function getSqlHover(
   if (symbolHover) return symbolHover;
   const objectHover = getObjectHover(text, offset, platforms);
   if (objectHover) return objectHover;
+  // Objects and columns of the workspace schema index (workspace-index.md §6.4)
+  const workspaceHover = options.schemaIndex ? getWorkspaceHover(text, offset, options.schemaIndex) : null;
+  if (workspaceHover) return workspaceHover;
   if (state.inDoubleQuote) return null;
 
   const { masked } = state;
@@ -1112,6 +1147,7 @@ export function getSqlSignatureHelp(
   const { masked } = state;
   let depth = 0;
   let commaCount = 0;
+  let lastComma = -1;
   let openParen = -1;
   for (let i = offset - 1; i >= 0; i--) {
     const c = masked[i];
@@ -1124,6 +1160,7 @@ export function getSqlSignatureHelp(
       }
       depth--;
     } else if (c === ',' && depth === 0) {
+      if (commaCount === 0) lastComma = i;
       commaCount++;
     } else if (c === ';' && depth === 0) {
       return null;
@@ -1139,11 +1176,26 @@ export function getSqlSignatureHelp(
     return { signatures, activeSignature, activeParameter: commaCount };
   }
 
+  // Procedures, functions and library members of the workspace schema index (workspace-index.md §6.5). A plain
+  // name yields to a built-in function of the same name.
+  const workspace = options.schemaIndex ? getWorkspaceSignatures(text, text.slice(0, openParen), options.schemaIndex) : null;
+  const workspaceHelp = (): SqlSignatureHelpResult | null => {
+    if (!workspace) return null;
+    const { signature } = workspace;
+    const currentArgument = text.slice((lastComma >= 0 ? lastComma : openParen) + 1, offset);
+    return {
+      signatures: [{ label: signature.label, documentation: signature.documentation, parameters: signature.parameters }],
+      activeSignature: 0,
+      activeParameter: activeWorkspaceParameter(signature, currentArgument, commaCount),
+    };
+  };
+  if (workspace?.strong) return workspaceHelp();
+
   let end = openParen;
   while (end > 0 && /\s/.test(masked[end - 1])) end--;
   let start = end;
   while (start > 0 && SQL_IDENT_RE.test(masked[start - 1])) start--;
-  if (start === end) return null;
+  if (start === end) return workspaceHelp();
 
   const fnName = masked.slice(start, end);
   const fnUpper = fnName.toUpperCase();
@@ -1168,7 +1220,7 @@ export function getSqlSignatureHelp(
     fnEntry = (graphFn && isInGraphBody(masked, start) ? graphFn : undefined) ?? FUNCTIONS_BY_NAME.get(fnUpper);
   }
 
-  if (!fnEntry || fnEntry.isConstant || fnEntry.kind === 'niladic') return null;
+  if (!fnEntry || fnEntry.isConstant || fnEntry.kind === 'niladic') return workspaceHelp();
   const fn = fnEntry;
 
   const deprecated =

@@ -25,6 +25,10 @@ import {
   prepareSqlScriptRename,
   renameSqlScriptSymbol,
 } from '../analyzer/sqlscript-rename';
+import type { LanguageContribution } from '../analyzer/workspace-files';
+import { INDEX_LANGUAGES } from '../analyzer/schema-extract';
+import { findWorkspaceDefinitions, workspaceDocumentSymbols, type WorkspaceSymbol } from './workspace-intellisense';
+import { registerWorkspaceSchemaIndex, type WorkspaceSchemaIndex } from './vscode-schema-index';
 
 const SQL_LANGUAGE_SET = new Set<string>(SQL_INTELLISENSE_LANGUAGES);
 const SQL_TEMPLATE_LANGUAGE_SET = new Set<string>(SQL_TEMPLATE_LANGUAGES);
@@ -48,9 +52,13 @@ function isSqlIntelliSenseEnabled(): boolean {
   return vscode.workspace.getConfiguration('hanasql').get<boolean>('sql.enableIntelliSense', true);
 }
 
+/** The workspace schema index of the session (workspace-index.md §4); set by `registerSqlIntelliSense`. */
+let schemaIndex: WorkspaceSchemaIndex | undefined;
+
 function readSqlOptions(languageId: string): SqlIntelliSenseOptions {
   const cfg = vscode.workspace.getConfiguration('hanasql');
   return {
+    schemaIndex: schemaIndex?.isEnabled() ? schemaIndex.index : undefined,
     keywordCase: cfg.get<CaseMode>('format.keywordCase', 'upper'),
     functionCase: cfg.get<CaseMode>('format.functionCase', 'upper'),
     dataTypeCase: cfg.get<CaseMode>('format.dataTypeCase', 'upper'),
@@ -86,6 +94,8 @@ function toVsCodeCompletionKind(kind: SqlCompletionKind): vscode.CompletionItemK
       return vscode.CompletionItemKind.Property;
     case 'view':
       return vscode.CompletionItemKind.Struct;
+    case 'field':
+      return vscode.CompletionItemKind.Field;
   }
 }
 
@@ -121,7 +131,8 @@ function toCompletionItem(
  * Registers zero-config Completion, Hover, and SignatureHelp providers for
  * SAP HANA SQL, SQLScript, HDI DDL, Design-Time JSON config, and Classic KV artifacts.
  */
-export function registerSqlIntelliSense(): vscode.Disposable[] {
+export function registerSqlIntelliSense(languages: readonly LanguageContribution[] = []): vscode.Disposable[] {
+  schemaIndex = registerWorkspaceSchemaIndex(languages);
   const allSelector: vscode.DocumentSelector = ALL_INTELLISENSE_LANGUAGES.map((language) => ({
     language,
   }));
@@ -130,8 +141,8 @@ export function registerSqlIntelliSense(): vscode.Disposable[] {
   }));
 
   const completionProvider: vscode.CompletionItemProvider = {
-    provideCompletionItems(document, position) {
-      if (!isSqlIntelliSenseEnabled()) return undefined;
+    provideCompletionItems(document, position, token) {
+      if (!isSqlIntelliSenseEnabled() || token.isCancellationRequested) return undefined;
       const text = document.getText();
       const offset = document.offsetAt(position);
       const candidates = isDesignTimeConfigOrKvMode(document.languageId, text)
@@ -145,8 +156,8 @@ export function registerSqlIntelliSense(): vscode.Disposable[] {
   };
 
   const hoverProvider: vscode.HoverProvider = {
-    provideHover(document, position) {
-      if (!isSqlIntelliSenseEnabled()) return undefined;
+    provideHover(document, position, token) {
+      if (!isSqlIntelliSenseEnabled() || token.isCancellationRequested) return undefined;
       const text = document.getText();
       const offset = document.offsetAt(position);
       const hover = isDesignTimeConfigOrKvMode(document.languageId, text)
@@ -164,8 +175,8 @@ export function registerSqlIntelliSense(): vscode.Disposable[] {
   };
 
   const signatureProvider: vscode.SignatureHelpProvider = {
-    provideSignatureHelp(document, position) {
-      if (!isSqlIntelliSenseEnabled()) return undefined;
+    provideSignatureHelp(document, position, token) {
+      if (!isSqlIntelliSenseEnabled() || token.isCancellationRequested) return undefined;
       const text = document.getText();
       if (isDesignTimeConfigOrKvMode(document.languageId, text)) return undefined;
       const offset = document.offsetAt(position);
@@ -199,6 +210,8 @@ export function registerSqlIntelliSense(): vscode.Disposable[] {
     vscode.languages.registerSignatureHelpProvider(signatureSelector, signatureProvider, '(', ','),
     ...registerSqlScriptSymbolProviders(),
     registerStringLiteralRefactors(signatureSelector),
+    ...registerWorkspaceIndexProviders(signatureSelector),
+    ...schemaIndex.disposables,
   ];
 }
 
@@ -321,5 +334,76 @@ function registerSqlScriptSymbolProviders(): vscode.Disposable[] {
     vscode.languages.registerReferenceProvider(selector, referenceProvider),
     vscode.languages.registerDefinitionProvider(selector, definitionProvider),
     vscode.languages.registerDocumentHighlightProvider(selector, highlightProvider),
+  ];
+}
+
+/** The workspace schema index of the session, when it is on (workspace-index.md §4.3). */
+function activeSchemaIndex(): WorkspaceSchemaIndex | undefined {
+  return isSqlIntelliSenseEnabled() && schemaIndex?.isEnabled() ? schemaIndex : undefined;
+}
+
+const SYMBOL_KINDS: Readonly<Record<WorkspaceSymbol['kind'], vscode.SymbolKind>> = {
+  class: vscode.SymbolKind.Class,
+  struct: vscode.SymbolKind.Struct,
+  function: vscode.SymbolKind.Function,
+  module: vscode.SymbolKind.Module,
+  interface: vscode.SymbolKind.Interface,
+  field: vscode.SymbolKind.Field,
+  variable: vscode.SymbolKind.Variable,
+  method: vscode.SymbolKind.Method,
+};
+
+/**
+ * Go to Definition for database objects and columns, and the document symbols of indexed files
+ * (`workspace-index.md` §6.6, §6.7). Local SQLScript symbols keep their own definition provider (§8 there).
+ */
+function registerWorkspaceIndexProviders(sqlSelector: vscode.DocumentSelector): vscode.Disposable[] {
+  const definitionProvider: vscode.DefinitionProvider = {
+    async provideDefinition(document, position, token) {
+      const host = activeSchemaIndex();
+      if (!host || token.isCancellationRequested) return undefined;
+      const text = document.getText();
+      const offset = document.offsetAt(position);
+      if (isDesignTimeConfigOrKvMode(document.languageId, text)) return undefined;
+      if (SQLSCRIPT_SYMBOL_LANGUAGES.includes(document.languageId) && findSqlScriptDefinition(text, offset)) return undefined;
+      const found = findWorkspaceDefinitions(text, offset, host.index);
+      const out: vscode.Location[] = [];
+      for (const loc of found) {
+        if (token.isCancellationRequested) return undefined;
+        const uri = vscode.Uri.parse(loc.file);
+        try {
+          const target = uri.toString() === document.uri.toString() ? document : await vscode.workspace.openTextDocument(uri);
+          out.push(new vscode.Location(uri, new vscode.Range(target.positionAt(loc.start), target.positionAt(loc.end))));
+        } catch {
+          // the file is gone; the watcher removes its objects
+        }
+      }
+      return out;
+    },
+  };
+
+  const toSymbol = (document: vscode.TextDocument, s: WorkspaceSymbol): vscode.DocumentSymbol => {
+    const range = new vscode.Range(document.positionAt(s.start), document.positionAt(Math.max(s.end, s.selectionEnd)));
+    const selection = new vscode.Range(document.positionAt(s.selectionStart), document.positionAt(s.selectionEnd));
+    const symbol = new vscode.DocumentSymbol(s.name, s.detail, SYMBOL_KINDS[s.kind], range, range.contains(selection) ? selection : range);
+    symbol.children = s.children.map((c) => toSymbol(document, c));
+    return symbol;
+  };
+
+  const symbolProvider: vscode.DocumentSymbolProvider = {
+    provideDocumentSymbols(document, token) {
+      const host = activeSchemaIndex();
+      if (!host || token.isCancellationRequested) return undefined;
+      return workspaceDocumentSymbols(host.objectsOf(document)).map((s) => toSymbol(document, s));
+    },
+  };
+
+  return [
+    vscode.languages.registerDefinitionProvider(sqlSelector, definitionProvider),
+    vscode.languages.registerDocumentSymbolProvider(
+      INDEX_LANGUAGES.map((language) => ({ language })),
+      symbolProvider,
+      { label: 'SAP HANA objects' }
+    ),
   ];
 }

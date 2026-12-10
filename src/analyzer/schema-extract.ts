@@ -1,0 +1,865 @@
+/**
+ * The database objects one design-time file defines, for the workspace schema index
+ * (docs/specs/diagnostics/workspace-index.md §2). Pure TypeScript, no VS Code dependency; never throws.
+ */
+import { cdsTokenize, type CdsToken } from '../formatter/cds';
+import { parseClassicKv, type KvValueNode } from '../formatter/classic-kv';
+import { isKeyValueArtifact } from '../formatter/detect';
+import { RESERVED } from '../formatter/keywords';
+import { tokenize, type Token } from '../formatter/tokenizer';
+import { findObjectProp, parseJsonAst, type JsonAstNode, type JsonObjectNode } from './json-parser';
+import {
+  LIBRARY_MEMBER_STARTERS,
+  NON_ALIAS,
+  PARAM_MODES,
+  SELECT_STOP_CLAUSES,
+  TABLE_CONSTRAINT_STARTERS,
+} from './keyword-sets';
+import { parseRoutineHeader } from './sql-header';
+import { findBodyEnd } from './sqlscript-symbols';
+import {
+  baseNameOf,
+  normalizeNamePart,
+  splitFullName,
+  type FileSchemaContent,
+  type IndexedColumn,
+  type IndexedMember,
+  type IndexedObject,
+  type IndexedParameter,
+  type ParameterMode,
+  type SynonymConfiguration,
+  type SynonymTarget,
+} from './schema-index';
+
+/** The languages whose files the index reads (§2). */
+export const INDEX_LANGUAGES: readonly string[] = [
+  'hdbtable',
+  'hdbview',
+  'hdbtabletype',
+  'hdbstructure',
+  'hdbprocedure',
+  'hdbfunction',
+  'hdbtablefunction',
+  'hdbscalarfunction',
+  'hdblibrary',
+  'hdbcds',
+  'hdbdd',
+  'hdbsynonym',
+  'hdbsynonymconfig',
+];
+
+export interface ExtractInput {
+  readonly text: string;
+  readonly languageId: string;
+  /** The file's URI or another key. */
+  readonly file: string;
+  /** The workspace folder's URI; `''` outside the workspace. */
+  readonly root?: string;
+  /** Relative to the workspace folder, `/` separated. */
+  readonly path: string;
+}
+
+type Base = Pick<IndexedObject, 'file' | 'root' | 'path' | 'language'>;
+
+const EMPTY: FileSchemaContent = { objects: [] };
+
+/** What the file contributes to the index (§2); empty for a file it cannot read. */
+export function extractSchemaContent(input: ExtractInput): FileSchemaContent {
+  const base: Base = { file: input.file, root: input.root ?? '', path: input.path, language: input.languageId };
+  try {
+    switch (input.languageId) {
+      case 'hdbtable':
+        return isKeyValueArtifact(input.text) ? classicTable(input.text, base, 'table') : ddlObject(input.text, base, 'table');
+      case 'hdbstructure':
+        return classicTable(input.text, base, 'tableType');
+      case 'hdbview':
+        return isKeyValueArtifact(input.text) ? classicView(input.text, base) : ddlObject(input.text, base, 'view');
+      case 'hdbtabletype':
+        return ddlObject(input.text, base, 'tableType');
+      case 'hdbprocedure':
+      case 'hdbfunction':
+      case 'hdbtablefunction':
+      case 'hdbscalarfunction':
+      case 'hdblibrary':
+        return routine(input.text, base);
+      case 'hdbcds':
+      case 'hdbdd':
+        return cds(input.text, base);
+      case 'hdbsynonym':
+        return synonyms(input.text, base);
+      case 'hdbsynonymconfig':
+        return synonymConfigurations(input.text, base);
+      default:
+        return EMPTY;
+    }
+  } catch {
+    return EMPTY;
+  }
+}
+
+/** The objects alone. */
+export function extractSchemaObjects(input: ExtractInput): readonly IndexedObject[] {
+  return extractSchemaContent(input).objects;
+}
+
+// ---- SQL tokens ----------------------------------------------------------------------------------------------------
+
+const isName = (t: Token | undefined): t is Token => t?.type === 'word' || t?.type === 'qident';
+const up = (t: Token | undefined): string => (t?.type === 'word' ? t.text.toUpperCase() : '');
+
+function codeTokens(text: string): Token[] {
+  return tokenize(text, { collapseFormatOff: false }).filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
+}
+
+/** The tokens `[a, b)` as one line: one space where the source has white space (or a comment) between tokens. */
+function tokText(code: readonly Token[], a: number, b: number): string {
+  let out = '';
+  for (let i = a; i < b; i++) out += (i > a && code[i].start > code[i - 1].end ? ' ' : '') + code[i].text;
+  return out;
+}
+
+/** The index of the `)` that closes the `(` at `open`, or `code.length`. */
+function closeOf(code: readonly Token[], open: number): number {
+  let depth = 0;
+  for (let i = open; i < code.length; i++) {
+    if (code[i].text === '(') depth++;
+    else if (code[i].text === ')' && --depth === 0) return i;
+  }
+  return code.length;
+}
+
+/** The comma-separated items of `[a, b)` at parenthesis depth 0. */
+function splitTop(code: readonly Token[], a: number, b: number): [number, number][] {
+  const out: [number, number][] = [];
+  let depth = 0;
+  let start = a;
+  for (let i = a; i < b; i++) {
+    const t = code[i].text;
+    if (t === '(') depth++;
+    else if (t === ')') depth--;
+    else if (t === ',' && depth === 0) {
+      out.push([start, i]);
+      start = i + 1;
+    }
+  }
+  if (b > start) out.push([start, b]);
+  return out;
+}
+
+interface NameRead {
+  readonly schema?: string;
+  /** The last part, normalized: `<namespace>::<name>` or `<name>`. */
+  readonly full: string;
+  /** The last part as written (or the unquoted `a.b::c` as a whole). */
+  readonly start: number;
+  readonly end: number;
+  readonly next: number;
+}
+
+/** `[<database>.][<schema>.]<name>` at `i`, with an unquoted `a.b::c` read as one name. */
+function readName(code: readonly Token[], i: number): NameRead | null {
+  if (!isName(code[i])) return null;
+  const parts: Token[] = [code[i]];
+  let j = i + 1;
+  while (code[j]?.text === '.' && isName(code[j + 1]) && parts.length < 3) {
+    parts.push(code[j + 1]);
+    j += 2;
+  }
+  const last = parts[parts.length - 1];
+  const glued = code[j];
+  if (glued?.type === 'sysvar' && glued.text.startsWith('::') && glued.start === last.end) {
+    const ns = parts.map((p) => normalizeNamePart(p.text)).join('.');
+    return { full: `${ns}::${normalizeNamePart(glued.text.slice(2))}`, start: parts[0].start, end: glued.end, next: j + 1 };
+  }
+  const norm = parts.map((p) => normalizeNamePart(p.text));
+  return {
+    schema: norm.length >= 2 ? norm[norm.length - 2] : undefined,
+    full: norm[norm.length - 1],
+    start: last.start,
+    end: last.end,
+    next: j,
+  };
+}
+
+/** A data type at `i` (`NVARCHAR(10)`, `"ns::TT"`, `s.t`, `INT ARRAY`); returns the index after it. */
+function typeEnd(code: readonly Token[], i: number, end: number): number {
+  if (!isName(code[i]) || i >= end) return i;
+  let j = i + 1;
+  while (j + 1 < end && code[j].text === '.' && isName(code[j + 1])) j += 2;
+  if (j < end && code[j].text === '(') j = closeOf(code, j) + 1;
+  if (j < end && up(code[j]) === 'ARRAY') j++;
+  return Math.min(j, end);
+}
+
+/** Index of the word `word` at parenthesis depth 0 in `[a, b)`, or `-1`. */
+function findTop(code: readonly Token[], a: number, b: number, word: string): number {
+  let depth = 0;
+  for (let i = a; i < b; i++) {
+    const t = code[i].text;
+    if (t === '(') depth++;
+    else if (t === ')') depth--;
+    else if (depth === 0 && up(code[i]) === word) return i;
+  }
+  return -1;
+}
+
+/** `PRIMARY KEY` (and `NOT NULL`) at depth 0 in `[a, b)`. */
+function constraintFlags(code: readonly Token[], a: number, b: number): { key: boolean; notNull: boolean } {
+  const pk = findTop(code, a, b, 'PRIMARY');
+  const key = pk >= 0 && up(code[pk + 1]) === 'KEY';
+  const not = findTop(code, a, b, 'NOT');
+  return { key, notNull: key || (not >= 0 && up(code[not + 1]) === 'NULL') };
+}
+
+/** The columns of a table element list `( ... )` (§2.1). */
+function elementColumns(code: readonly Token[], open: number, close: number): IndexedColumn[] {
+  const columns: { col: IndexedColumn; key: boolean; notNull: boolean }[] = [];
+  const keys = new Set<string>();
+  for (const [s, e] of splitTop(code, open + 1, close)) {
+    if (s >= e) continue;
+    if (code[s].type === 'word' && TABLE_CONSTRAINT_STARTERS.has(up(code[s]))) {
+      const pk = findTop(code, s, e, 'PRIMARY');
+      if (pk >= 0 && up(code[pk + 1]) === 'KEY') {
+        const listOpen = code.findIndex((t, k) => k > pk + 1 && k < e && t.text === '(');
+        if (listOpen > 0) {
+          for (const [a, b] of splitTop(code, listOpen + 1, closeOf(code, listOpen))) {
+            if (isName(code[a]) && b > a) keys.add(normalizeNamePart(code[a].text));
+          }
+        }
+      }
+      continue;
+    }
+    if (!isName(code[s])) continue;
+    const te = typeEnd(code, s + 1, e);
+    const flags = constraintFlags(code, te, e);
+    columns.push({
+      col: {
+        name: normalizeNamePart(code[s].text),
+        type: tokText(code, s + 1, te),
+        key: false,
+        notNull: false,
+        nameStart: code[s].start,
+        nameEnd: code[s].end,
+      },
+      ...flags,
+    });
+  }
+  return columns.map(({ col, key, notNull }) => {
+    const isKey = key || keys.has(col.name);
+    return { ...col, key: isKey, notNull: notNull || isKey };
+  });
+}
+
+interface QueryColumns {
+  readonly columns: IndexedColumn[];
+  readonly complete: boolean;
+}
+
+/** The named columns of the select list of the query at `i` (§2.1 view columns); `null` when no query starts there. */
+function queryColumns(code: readonly Token[], i: number, withOffsets: boolean): QueryColumns | null {
+  let j = i;
+  if (up(code[j]) === 'WITH') {
+    j++;
+    while (isName(code[j])) {
+      j++;
+      if (code[j]?.text === '(') j = closeOf(code, j) + 1;
+      if (up(code[j]) !== 'AS' || code[j + 1]?.text !== '(') return null;
+      j = closeOf(code, j + 1) + 1;
+      if (code[j]?.text !== ',') break;
+      j++;
+    }
+  }
+  while (code[j]?.text === '(') j++;
+  if (up(code[j]) !== 'SELECT') return null;
+  j++;
+  if (up(code[j]) === 'DISTINCT' || up(code[j]) === 'ALL') j++;
+  if (up(code[j]) === 'TOP') j += 2;
+  let k = j;
+  let depth = 0;
+  /** Open `CASE` expressions at depth 0: their `WHEN`, `THEN`, `ELSE` do not end the list. */
+  let cases = 0;
+  for (; k < code.length; k++) {
+    const t = code[k].text;
+    const w = up(code[k]);
+    if (t === '(') depth++;
+    else if (t === ')') {
+      if (depth === 0) break;
+      depth--;
+    } else if (depth > 0) continue;
+    else if (w === 'CASE') cases++;
+    else if (w === 'END' && cases > 0) cases--;
+    else if (cases === 0 && (t === ';' || SELECT_STOP_CLAUSES.has(w))) break;
+  }
+  const columns: IndexedColumn[] = [];
+  let complete = true;
+  const add = (tok: Token): void => {
+    columns.push({
+      name: normalizeNamePart(tok.text),
+      type: '',
+      key: false,
+      notNull: false,
+      ...(withOffsets ? { nameStart: tok.start, nameEnd: tok.end } : {}),
+    });
+  };
+  for (const [s, e] of splitTop(code, j, k)) {
+    const last = code[e - 1];
+    if (!last || last.text === '*') {
+      complete = false;
+      continue;
+    }
+    const plain = (e - s) % 2 === 1 && code.slice(s, e).every((t, n) => (n % 2 === 0 ? isName(t) : t.text === '.'));
+    if (e - s >= 2 && up(code[e - 2]) === 'AS' && isName(last)) add(last);
+    else if (plain) add(last);
+    else if (
+      e - s >= 2 &&
+      isName(last) &&
+      code[e - 2].text !== '.' &&
+      !(last.type === 'word' && (RESERVED.has(up(last)) || NON_ALIAS.has(up(last))))
+    ) {
+      add(last);
+    } else complete = false;
+  }
+  return { columns, complete };
+}
+
+/** The object of a DDL `.hdbtable`, `.hdbview` or `.hdbtabletype` (§2.1). */
+function ddlObject(text: string, base: Base, kind: 'table' | 'view' | 'tableType'): FileSchemaContent {
+  const code = codeTokens(text);
+  if (code.length === 0) return EMPTY;
+  const noun = kind === 'table' ? 'TABLE' : kind === 'view' ? 'VIEW' : 'TYPE';
+  let nounIdx = -1;
+  for (let k = 0; k < Math.min(code.length, 8); k++) {
+    if (code[k].type !== 'word') break;
+    if (up(code[k]) === noun) {
+      nounIdx = k;
+      break;
+    }
+  }
+  if (nounIdx < 0) return EMPTY;
+  const name = readName(code, nounIdx + 1);
+  if (!name) return EMPTY;
+  const semi = code.findIndex((t, k) => k > name.next && t.text === ';');
+  const last = semi >= 0 ? code[semi] : code[code.length - 1];
+  const { namespace, name: object } = splitFullName(name.full);
+  const head = {
+    ...base,
+    kind,
+    namespace,
+    name: object,
+    schema: name.schema ?? null,
+    start: code[0].start,
+    end: last.end,
+    nameStart: name.start,
+    nameEnd: name.end,
+  };
+  let j = name.next;
+  if (kind === 'table') {
+    if (code[j]?.text !== '(') return { objects: [head] };
+    return { objects: [{ ...head, columns: elementColumns(code, j, closeOf(code, j)), columnsComplete: true }] };
+  }
+  if (kind === 'tableType') {
+    if (up(code[j]) !== 'AS' || up(code[j + 1]) !== 'TABLE' || code[j + 2]?.text !== '(') return { objects: [head] };
+    return { objects: [{ ...head, columns: elementColumns(code, j + 2, closeOf(code, j + 2)), columnsComplete: true }] };
+  }
+  // view: an explicit column list, or the select list
+  let listed: IndexedColumn[] | undefined;
+  if (code[j]?.text === '(') {
+    const close = closeOf(code, j);
+    const items = splitTop(code, j + 1, close);
+    if (items.every(([s, e]) => e - s === 1 && isName(code[s]))) {
+      listed = items.map(([s]) => ({
+        name: normalizeNamePart(code[s].text),
+        type: '',
+        key: false,
+        notNull: false,
+        nameStart: code[s].start,
+        nameEnd: code[s].end,
+      }));
+    }
+    j = close + 1;
+  }
+  if (listed) return { objects: [{ ...head, columns: listed, columnsComplete: true }] };
+  const as = findTop(code, j, semi >= 0 ? semi : code.length, 'AS');
+  const query = as >= 0 ? queryColumns(code, as + 1, true) : null;
+  return { objects: [query ? { ...head, columns: query.columns, columnsComplete: query.complete } : head] };
+}
+
+// ---- Classic key-value artifacts (§2.2) ----------------------------------------------------------------------------
+
+function kvString(v: KvValueNode | undefined): string | undefined {
+  if (!v) return undefined;
+  if (v.kind === 'string') {
+    try {
+      return JSON.parse(v.raw) as string;
+    } catch {
+      return v.raw.slice(1, -1).replace(/\\(.)/g, '$1');
+    }
+  }
+  if (v.kind === 'ident') return v.text;
+  if (v.kind === 'number') return v.raw;
+  return undefined;
+}
+
+function kvAssignments(text: string): Map<string, KvValueNode> {
+  const out = new Map<string, KvValueNode>();
+  for (const item of parseClassicKv(text).items) {
+    if (item.kind === 'assignment' && item.value) out.set(item.keyPath.join('.').toLowerCase(), item.value);
+  }
+  return out;
+}
+
+function kvFields(v: KvValueNode): Map<string, KvValueNode> {
+  const out = new Map<string, KvValueNode>();
+  if (v.kind !== 'struct') return out;
+  for (const m of v.members) if (m.kind === 'field' && m.value) out.set(m.keyPath.join('.').toLowerCase(), m.value);
+  return out;
+}
+
+/** A Classic `.hdbtable` or `.hdbstructure`, named by its file (§2.2, §2.5). */
+function classicTable(text: string, base: Base, kind: 'table' | 'tableType'): FileSchemaContent {
+  const a = kvAssignments(text);
+  const cols = a.get('table.columns');
+  const pk = a.get('table.primarykey.pkcolumns');
+  const keys = new Set(pk?.kind === 'array' ? pk.items.map((i) => kvString(i.value)).filter((s): s is string => !!s) : []);
+  const columns: IndexedColumn[] = [];
+  if (cols?.kind === 'array') {
+    for (const item of cols.items) {
+      const f = kvFields(item.value);
+      const name = kvString(f.get('name'));
+      if (!name) continue;
+      const sqlType = kvString(f.get('sqltype')) ?? '';
+      const length = kvString(f.get('length'));
+      const precision = kvString(f.get('precision'));
+      const scale = kvString(f.get('scale'));
+      const args = length ? `(${length})` : precision ? `(${precision}${scale ? `, ${scale}` : ''})` : '';
+      const key = keys.has(name);
+      columns.push({ name, type: `${sqlType}${args}`, key, notNull: key || kvString(f.get('nullable')) === 'false' });
+    }
+  }
+  if (!cols && a.size === 0) return EMPTY;
+  return {
+    objects: [
+      {
+        ...base,
+        kind,
+        namespace: null,
+        name: baseNameOf(base.path),
+        schema: kvString(a.get('table.schemaname')) ?? null,
+        ...(cols ? { columns, columnsComplete: true } : {}),
+        start: 0,
+        end: text.length,
+        nameStart: 0,
+        nameEnd: 0,
+      },
+    ],
+  };
+}
+
+/** A Classic `.hdbview` (§2.2): `schema` and the columns of `query`. */
+function classicView(text: string, base: Base): FileSchemaContent {
+  const a = kvAssignments(text);
+  if (a.size === 0) return EMPTY;
+  const query = kvString(a.get('query'));
+  const columns = query ? queryColumns(codeTokens(query), 0, false) : null;
+  return {
+    objects: [
+      {
+        ...base,
+        kind: 'view',
+        namespace: null,
+        name: baseNameOf(base.path),
+        schema: kvString(a.get('schema')) ?? null,
+        ...(columns ? { columns: columns.columns, columnsComplete: columns.complete } : {}),
+        start: 0,
+        end: text.length,
+        nameStart: 0,
+        nameEnd: 0,
+      },
+    ],
+  };
+}
+
+// ---- routines and libraries (§2.3) ---------------------------------------------------------------------------------
+
+function parameters(code: readonly Token[], open: number, close: number): IndexedParameter[] {
+  const out: IndexedParameter[] = [];
+  if (open < 0 || close <= open) return out;
+  for (const [s, e] of splitTop(code, open + 1, close)) {
+    let k = s;
+    let mode: ParameterMode = 'IN';
+    if (PARAM_MODES.has(up(code[k]))) {
+      mode = up(code[k]) as ParameterMode;
+      k++;
+    }
+    if (!isName(code[k]) || k + 1 >= e) continue;
+    const def = findTop(code, k + 1, e, 'DEFAULT');
+    out.push({
+      name: normalizeNamePart(code[k].text),
+      mode,
+      type: tokText(code, k + 1, def >= 0 ? def : e),
+      hasDefault: def >= 0,
+      nameStart: code[k].start,
+      nameEnd: code[k].end,
+    });
+  }
+  return out;
+}
+
+interface RoutineRead {
+  readonly kind: 'procedure' | 'function' | 'library';
+  readonly name: NameRead;
+  readonly parameters: IndexedParameter[];
+  readonly returns?: string;
+  readonly columns?: IndexedColumn[];
+  readonly beginIdx: number;
+}
+
+function readRoutine(code: readonly Token[], i: number, inLibrary: boolean): RoutineRead | null {
+  const h = parseRoutineHeader(code, i, { inLibrary });
+  if (!h || h.isAlter || h.isManagementForm || (h.kind !== 'procedure' && h.kind !== 'function' && h.kind !== 'library')) return null;
+  const name = readName(code, h.kindIdx + 1);
+  if (!name) return null;
+  const params = h.paramOpenIdx >= 0 ? parameters(code, h.paramOpenIdx, h.paramCloseIdx) : [];
+  if (h.kind !== 'function' || h.returnsIdx < 0) return { kind: h.kind, name, parameters: params, beginIdx: h.beginIdx };
+  if (h.returnKind === 'table') {
+    const open = code.findIndex((t, k) => k > h.returnsIdx && t.text === '(');
+    const columns = open > 0 && open <= h.returnsIdx + 2 ? elementColumns(code, open, closeOf(code, open)) : undefined;
+    return { kind: h.kind, name, parameters: params, returns: 'TABLE', columns, beginIdx: h.beginIdx };
+  }
+  const stops = [...h.clauses.map((c) => c.tokIdx), h.asIdx, h.beginIdx].filter((k) => k > h.returnsIdx);
+  const stop = stops.length ? Math.min(...stops) : code.length;
+  return { kind: h.kind, name, parameters: params, returns: tokText(code, h.returnsIdx + 1, stop), beginIdx: h.beginIdx };
+}
+
+function routine(text: string, base: Base): FileSchemaContent {
+  const code = codeTokens(text);
+  if (code.length === 0) return EMPTY;
+  const r = readRoutine(code, 0, false);
+  if (!r) return EMPTY;
+  const { namespace, name } = splitFullName(r.name.full);
+  const bodyEnd = r.beginIdx >= 0 ? findBodyEnd(code, r.beginIdx) : code.length - 1;
+  const endTok = code[Math.min(bodyEnd, code.length - 1)];
+  const obj: IndexedObject = {
+    ...base,
+    kind: r.kind,
+    namespace,
+    name,
+    schema: r.name.schema ?? null,
+    parameters: r.parameters,
+    ...(r.returns !== undefined ? { returns: r.returns } : {}),
+    ...(r.columns ? { columns: r.columns, columnsComplete: true } : {}),
+    ...(r.kind === 'library' ? { members: libraryMembers(code, r.beginIdx, bodyEnd) } : {}),
+    start: code[0].start,
+    end: endTok.end,
+    nameStart: r.name.start,
+    nameEnd: r.name.end,
+  };
+  return { objects: [obj], declaredNamespace: namespace || undefined };
+}
+
+function libraryMembers(code: readonly Token[], beginIdx: number, end: number): IndexedMember[] {
+  const out: IndexedMember[] = [];
+  if (beginIdx < 0) return out;
+  for (let j = beginIdx + 1; j < end; j++) {
+    const prev = code[j - 1];
+    if (!LIBRARY_MEMBER_STARTERS.has(up(code[j])) || !(j === beginIdx + 1 || prev.text === ';' || prev.text === ')')) continue;
+    const r = readRoutine(code, j, true);
+    if (!r || r.kind === 'library') continue;
+    const access = up(code[j]) === 'PUBLIC' ? 'PUBLIC' : up(code[j]) === 'PRIVATE' ? 'PRIVATE' : null;
+    const memberEnd = r.beginIdx >= 0 ? findBodyEnd(code, r.beginIdx) : j;
+    out.push({
+      kind: r.kind,
+      name: splitFullName(r.name.full).name,
+      access,
+      parameters: r.parameters,
+      ...(r.returns !== undefined ? { returns: r.returns } : {}),
+      start: code[j].start,
+      end: code[Math.min(memberEnd, code.length - 1)].end,
+      nameStart: r.name.start,
+      nameEnd: r.name.end,
+    });
+    j = Math.max(j, memberEnd);
+  }
+  return out;
+}
+
+// ---- CDS (§2.4) ----------------------------------------------------------------------------------------------------
+
+const lower = (t: CdsToken | undefined): string => (t && t.type === 'word' ? t.text.toLowerCase() : '');
+const isCdsName = (t: CdsToken | undefined): t is CdsToken => t?.type === 'word' || t?.type === 'qident' || t?.type === 'bident';
+
+/** A CDS identifier as written: `"x"` and `![x]` without their delimiters. */
+function cdsName(t: CdsToken): string {
+  if (t.type === 'qident') return t.text.slice(1, -1).replace(/""/g, '"');
+  if (t.type === 'bident') return t.text.slice(2, -1).replace(/]]/g, ']');
+  return t.text;
+}
+
+/** The index of the bracket that closes the one at `open` (`{`, `(` or `[`), or `toks.length`. */
+function cdsClose(toks: readonly CdsToken[], open: number): number {
+  let depth = 0;
+  for (let i = open; i < toks.length; i++) {
+    const t = toks[i].text;
+    if (t === '{' || t === '(' || t === '[') depth++;
+    else if ((t === '}' || t === ')' || t === ']') && --depth === 0) return i;
+  }
+  return toks.length;
+}
+
+/** The index after the `;` that ends the definition at `i` (brackets skipped), or the index of an unmatched `}`. */
+function cdsSkipDefinition(toks: readonly CdsToken[], i: number): number {
+  for (let j = i; j < toks.length; j++) {
+    const t = toks[j].text;
+    if (t === '{' || t === '(' || t === '[') {
+      j = cdsClose(toks, j);
+      continue;
+    }
+    if (t === ';') return j + 1;
+    if (t === '}') return j;
+  }
+  return toks.length;
+}
+
+/** Skips one annotation at `i` (`@A`, `@A: <value>`, `@A(...)`); returns the index after it. */
+function cdsSkipAnnotation(toks: readonly CdsToken[], i: number): number {
+  let j = i + 1;
+  if (toks[j]?.text === '(') return cdsClose(toks, j) + 1;
+  if (toks[j]?.text !== ':') return j;
+  j++;
+  const v = toks[j];
+  if (!v) return j;
+  if (v.text === '{' || v.text === '[' || v.text === '(') return cdsClose(toks, j) + 1;
+  j++;
+  while (toks[j]?.text === '.' && toks[j + 1]) j += 2;
+  return j;
+}
+
+/** The elements of an entity body `{ ... }` (§2.4 columns). */
+function cdsElements(toks: readonly CdsToken[], open: number, close: number): IndexedColumn[] {
+  const out: IndexedColumn[] = [];
+  let i = open + 1;
+  while (i < close) {
+    while (i < close && toks[i].type === 'annot') i = cdsSkipAnnotation(toks, i);
+    let end = i;
+    while (end < close && toks[end].text !== ';') {
+      if (toks[end].text === '{' || toks[end].text === '(' || toks[end].text === '[') end = cdsClose(toks, end);
+      end++;
+    }
+    let k = i;
+    let key = false;
+    let skip = false;
+    for (;;) {
+      const w = lower(toks[k]);
+      if (w === 'key') key = true;
+      else if (w === 'virtual') skip = true;
+      else if (w !== 'masked' && w !== 'element') break;
+      k++;
+    }
+    const nameTok = toks[k];
+    if (!skip && isCdsName(nameTok) && toks[k + 1]?.text === ':' && k + 2 < end) {
+      const typeStart = k + 2;
+      const first = lower(toks[typeStart]);
+      if (first !== 'association' && first !== 'composition') {
+        let t = typeStart;
+        let notNull = false;
+        for (; t < end; t++) {
+          const w = lower(toks[t]);
+          if (toks[t].text === '(' || toks[t].text === '[') {
+            t = cdsClose(toks, t);
+            continue;
+          }
+          if (w === 'not' || w === 'null' || w === 'default' || w === 'generated' || toks[t].text === '=') break;
+        }
+        for (let n = t; n < end; n++) if (lower(toks[n]) === 'not' && lower(toks[n + 1]) === 'null') notNull = true;
+        let type = '';
+        for (let n = typeStart; n < t; n++) type += (n > typeStart && toks[n].wsBefore ? ' ' : '') + toks[n].text;
+        out.push({ name: cdsName(nameTok), type, key, notNull: notNull || key, nameStart: nameTok.start, nameEnd: nameTok.end });
+      }
+    }
+    i = end + 1;
+  }
+  return out;
+}
+
+/** The projection list of a CDS view: `as <alias>`, else the last path step (§2.4 view columns). */
+function cdsViewColumns(toks: readonly CdsToken[], open: number, close: number): QueryColumns {
+  const columns: IndexedColumn[] = [];
+  let complete = true;
+  let depth = 0;
+  let start = open + 1;
+  const item = (s: number, e: number): void => {
+    while (s < e && toks[s].type === 'annot') s = cdsSkipAnnotation(toks, s);
+    if (lower(toks[s]) === 'key') s++;
+    if (s >= e) return;
+    const last = toks[e - 1];
+    if (last.text === '*') {
+      complete = false;
+      return;
+    }
+    const pick = e - s >= 2 && lower(toks[e - 2]) === 'as' && isCdsName(last) ? last : isCdsName(last) && (e - s === 1 || toks[e - 2].text === '.') ? last : null;
+    if (!pick) {
+      complete = false;
+      return;
+    }
+    columns.push({ name: cdsName(pick), type: '', key: false, notNull: false, nameStart: pick.start, nameEnd: pick.end });
+  };
+  for (let i = open + 1; i < close; i++) {
+    const t = toks[i].text;
+    if (t === '{' || t === '(' || t === '[') depth++;
+    else if (t === '}' || t === ')' || t === ']') depth--;
+    else if (t === ',' && depth === 0) {
+      item(start, i);
+      start = i + 1;
+    }
+  }
+  item(start, close);
+  return { columns, complete };
+}
+
+function cds(text: string, base: Base): FileSchemaContent {
+  const toks = cdsTokenize(text).filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
+  const objects: IndexedObject[] = [];
+  let i = 0;
+  let namespace = '';
+  if (lower(toks[0]) === 'namespace') {
+    let j = 1;
+    const parts: string[] = [];
+    while (j < toks.length && toks[j].text !== ';') {
+      if (toks[j].text !== '.') parts.push(cdsName(toks[j]));
+      j++;
+    }
+    namespace = parts.join('.');
+    i = j + 1;
+  }
+  const found: { schema: string | null } = { schema: null };
+
+  const walk = (from: number, to: number, prefix: readonly string[], depth: number): void => {
+    let j = from;
+    while (j < to) {
+      const t = toks[j];
+      if (t.type === 'annot') {
+        if (depth === 0 && t.text === '@Schema' && toks[j + 1]?.text === ':' && toks[j + 2]?.type === 'string') {
+          found.schema = toks[j + 2].text.slice(1, -1);
+        }
+        j = cdsSkipAnnotation(toks, j);
+        continue;
+      }
+      const w = lower(t);
+      if (w === 'using') {
+        j = cdsSkipDefinition(toks, j);
+        continue;
+      }
+      if (t.text === ';') {
+        j++;
+        continue;
+      }
+      const nameTok = toks[j + 1];
+      if (w === 'context' && isCdsName(nameTok)) {
+        const open = toks.findIndex((x, k) => k > j && x.text === '{');
+        if (open < 0) return;
+        const close = cdsClose(toks, open);
+        walk(open + 1, close, [...prefix, cdsName(nameTok)], depth + 1);
+        j = close + 1;
+        continue;
+      }
+      if ((w === 'entity' || w === 'view') && isCdsName(nameTok)) {
+        const open = toks.findIndex((x, k) => k > j && (x.text === '{' || x.text === ';'));
+        if (open < 0 || toks[open].text === ';') {
+          j = cdsSkipDefinition(toks, j);
+          continue;
+        }
+        const close = cdsClose(toks, open);
+        const full = [...prefix, cdsName(nameTok)].join('.');
+        const view = w === 'view';
+        const cols = view ? cdsViewColumns(toks, open, close) : { columns: cdsElements(toks, open, close), complete: true };
+        let next = close + 1;
+        if (lower(toks[next]) === 'technical') {
+          const tcOpen = toks.findIndex((x, k) => k > next && x.text === '{');
+          if (tcOpen >= 0) next = cdsClose(toks, tcOpen) + 1;
+        }
+        next = view ? cdsSkipDefinition(toks, next) : toks[next]?.text === ';' ? next + 1 : next;
+        objects.push({
+          ...base,
+          kind: view ? 'view' : 'table',
+          namespace,
+          name: full,
+          schema: null,
+          columns: cols.columns,
+          columnsComplete: cols.complete,
+          start: t.start,
+          end: toks[Math.min(next, toks.length) - 1]?.end ?? t.end,
+          nameStart: nameTok.start,
+          nameEnd: nameTok.end,
+        });
+        j = next;
+        continue;
+      }
+      j = cdsSkipDefinition(toks, j);
+      if (toks[j]?.text === '}') j++;
+    }
+  };
+  walk(i, toks.length, [], 0);
+  const { schema } = found;
+  const withSchema = schema === null ? objects : objects.map((o) => ({ ...o, schema }));
+  return { objects: withSchema, declaredNamespace: namespace || undefined };
+}
+
+// ---- synonyms (§2.6) -----------------------------------------------------------------------------------------------
+
+function jsonString(obj: JsonObjectNode, key: string): string | undefined {
+  const v = findObjectProp(obj, key)?.value;
+  return v?.kind === 'string' && typeof v.value === 'string' ? v.value : undefined;
+}
+
+function readTarget(node: JsonAstNode | undefined): SynonymTarget | undefined {
+  if (node?.kind !== 'object') return undefined;
+  const object = jsonString(node, 'object');
+  if (!object) return undefined;
+  const schema = jsonString(node, 'schema');
+  const database = jsonString(node, 'database');
+  const logicalSchema = jsonString(node, 'logical_schema');
+  return {
+    object,
+    ...(schema !== undefined ? { schema } : {}),
+    ...(database !== undefined ? { database } : {}),
+    ...(logicalSchema !== undefined ? { logicalSchema } : {}),
+  };
+}
+
+function synonyms(text: string, base: Base): FileSchemaContent {
+  const ast = parseJsonAst(text);
+  if (ast?.kind !== 'object') return EMPTY;
+  const objects: IndexedObject[] = [];
+  for (const p of ast.properties) {
+    if (!p.key) continue;
+    const { namespace, name } = splitFullName(p.key);
+    const target = p.value.kind === 'object' ? readTarget(findObjectProp(p.value, 'target')?.value) : undefined;
+    const schema = p.value.kind === 'object' ? jsonString(p.value, 'schema') : undefined;
+    objects.push({
+      ...base,
+      kind: 'synonym',
+      namespace,
+      name,
+      schema: schema ?? null,
+      ...(target ? { target } : {}),
+      start: p.entryStart,
+      end: p.entryEnd,
+      nameStart: p.keyStart,
+      nameEnd: p.keyEnd,
+    });
+  }
+  const declared = objects.find((o) => o.namespace)?.namespace ?? undefined;
+  return { objects, declaredNamespace: declared || undefined };
+}
+
+function synonymConfigurations(text: string, base: Base): FileSchemaContent {
+  const ast = parseJsonAst(text);
+  if (ast?.kind !== 'object') return EMPTY;
+  const configurations: SynonymConfiguration[] = [];
+  for (const p of ast.properties) {
+    if (!p.key || p.value.kind !== 'object') continue;
+    const target = readTarget(findObjectProp(p.value, 'target')?.value);
+    if (target) configurations.push({ fullName: p.key, target, file: base.file });
+  }
+  return { objects: [], configurations };
+}

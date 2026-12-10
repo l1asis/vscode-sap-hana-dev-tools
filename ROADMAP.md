@@ -80,7 +80,9 @@ Our goal is to provide a complete, modern replacement for SAP HANA Studio (Eclip
 ### Phase 4: Workspace Schema Index, Live HANA Connectivity, `_SYS_REPO` & Git Integration
 
 * [ ] **Connectivity & System View Specs:** Specify the `_SYS_REPO` / `SYS.REPOSITORY_REST` (`SapBackPack`), `_SYS_DI`, and `@sap/hana-client` wire/SQL contracts in `docs/specs/connectivity/` and `docs/specs/catalogs/system-views.json`.
-* [ ] **Offline Workspace Schema Index:** Incremental AST cache and cross-file table/view/CDS entity symbol indexing for table & column suggestions in SQL/SQLScript/XSDS.
+* [x] **Offline Workspace Schema Index:** Per-document parse cache and a cross-file index of tables, views, table types, routines, libraries, CDS entities and synonyms, for table and column completion, hover, signature help, Go to Definition and the outline in SQL and SQLScript (`docs/specs/diagnostics/workspace-index.md`).
+* [ ] **Workspace Index Relations:** Foreign keys, CDS associations and view sources in the index, and a database diagram built from it.
+* [ ] **XSDS Object Completion:** Database objects of the workspace index in XSDS (`$.import("sap.hana.xs.libs.dbutils", "xsds")`) entity imports.
 * [ ] **Cross-File Row Order Check:** Report callers that depend on the sort of a table function, view or called procedure, using the workspace index (needs the workspace index).
 * [ ] Secure connection manager powered by `@sap/hana-client` and VS Code `SecretStorage`.
 * [ ] Live catalog explorer and schema-aware SQL autocomplete (`SYS.TABLES`, `SYS.VIEWS`, `SYS.PROCEDURES`).
