@@ -43,12 +43,16 @@ export function extractSqlBlocks(markdown: string): string[] {
 }
 
 /**
- * Syntax templates are not runnable SQL: they contain `<placeholder>` non-terminals or `...`
- * ellipses. Operators such as `<>`, `<=` and `a < b AND c > d` are not placeholders because a
- * placeholder is a single identifier-like run directly inside the angle brackets.
+ * Syntax templates are not runnable SQL: they contain `<placeholder>` non-terminals (`<table_name>`,
+ * `<cache-ID>`), `{ A | B }` choices or `...` ellipses. Operators such as `<>`, `<=` and `a < b AND c > d`
+ * are not placeholders because a placeholder is a single identifier-like run directly inside the angle
+ * brackets. A choice needs a single `|` inside braces, so `||` concatenation is no choice.
  */
 export function isTemplate(block: string): boolean {
-  return /<[A-Za-z_][A-Za-z0-9_ ]*>/.test(stripLiterals(block)) || /\.\.\.|…/.test(block);
+  const code = stripLiterals(block);
+  return (
+    /<[A-Za-z_][A-Za-z0-9_ -]*>/.test(code) || /\{[^{}]*(?<!\|)\|(?!\|)[^{}]*\}/.test(code) || /\.\.\.|…/.test(block)
+  );
 }
 
 /** Replace string literal and quoted identifier bodies with spaces (keeps offsets stable). */
