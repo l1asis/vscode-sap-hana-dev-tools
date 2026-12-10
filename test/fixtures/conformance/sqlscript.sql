@@ -731,3 +731,28 @@ BEGIN
   DECLARE v_count BIGINT = 9223372036854775807;
   v_count = -9223372036854775808;
 END;
+
+-- @case procedure calls by position and by name, with defaults and DEFAULT EMPTY left out
+CREATE PROCEDURE load_rows (IN p_id INTEGER, IN p_from DATE DEFAULT CURRENT_DATE, IN p_keys TABLE (id INTEGER) DEFAULT EMPTY,
+  OUT p_rows TABLE (id INTEGER), OUT p_more TABLE (id INTEGER) DEFAULT EMPTY, INOUT p_count INTEGER)
+LANGUAGE SQLSCRIPT
+SQL SECURITY INVOKER
+AS
+BEGIN
+  p_rows = SELECT id FROM :p_keys WHERE id = :p_id;
+  p_count = :p_count + 1;
+END;
+
+-- @case calls of a procedure of the same file
+CREATE PROCEDURE run_rows (IN p_any TABLE (...))
+LANGUAGE SQLSCRIPT
+SQL SECURITY INVOKER
+AS
+BEGIN
+  DECLARE v_count INTEGER = 0;
+  DECLARE v_day DATE = CURRENT_DATE;
+  t_keys = SELECT 1 AS id FROM DUMMY;
+  CALL load_rows(1, :v_day, :t_keys, t_rows, t_more, v_count);
+  CALL load_rows(p_count => v_count, p_rows => t_rows, p_id => :v_count + 1);
+  CALL load_rows(p_id => 1, p_from => '2024-01-31', p_keys => :p_any, p_rows => :t_rows, p_count => v_count);
+END;

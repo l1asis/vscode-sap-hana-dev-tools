@@ -19,6 +19,7 @@ import { analyzeRowOrder } from './sql-order-by';
 import { analyzeCrossProducts } from './sql-cross-product';
 import { parseRoutineHeader } from './sql-header';
 import { joinedValue, staticStringLiterals } from './string-literals';
+import { checkCallArguments } from './sqlscript-calls';
 import { checkValueKinds } from './sqlscript-kinds';
 import { checkLiteralValues } from './sqlscript-literals';
 import { checkDeclarations, checkReadOnlyWrites } from './sqlscript-writes';
@@ -1749,12 +1750,13 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
     checkVariableColon(text, opts.variableColon ?? 'sql', diagnostics);
   }
 
-  // HANA-LINT-401 .. 409 (type-rules.md §1 item 3: with `syntax`)
+  // HANA-LINT-401 .. 410 (type-rules.md §1 item 3: with `syntax`)
   if (opts.syntax ?? true) {
     checkReadOnlyWrites(text, diagnostics);
     checkDeclarations(text, diagnostics);
     checkValueKinds(text, platforms, diagnostics);
     checkLiteralValues(text, platforms, diagnostics);
+    checkCallArguments(text, platforms, diagnostics);
   }
 
   if (checkMig) {

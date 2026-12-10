@@ -14,10 +14,11 @@
 >
 > - SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA SQLScript Reference (QRC 3/2026), "Referencing Variables", "SQL in Scalar Expressions", "Modifying the Content of Table Variables", "UNNEST Function", "Emptiness Check for Tables and Table Variables", "Get Number of Records for Tables and Table Variables", "Set an Element of an Array", "Return an Element of an Array", "TRIM_ARRAY Function", "CARDINALITY Function", "Array Parameters for Procedures and Functions", "Open Cursor", "Close Cursor", "Fetch Query Results of a Cursor", "Attributes of a Cursor", "Looping Over Result Sets", "Updatable Cursor", "Anonymous Block"
 > - SAP HANA SQL Reference Guide for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA Database SQL Reference Guide (QRC 3/2026), "TO_BOOLEAN Function (Data Type Conversion)"
+> - SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA SQLScript Reference (QRC 3/2026), "CALL", "CALL: Internal Procedure Call", "CALL with Named Parameters", "Default Values for Parameters", "DEFAULT EMPTY for Tabular Parameters", "Any Table Type Parameter"
 >
-> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `406`) and `src/analyzer/sqlscript-kinds.ts` (`HANA-LINT-407`), `src/analyzer/sqlscript-literals.ts` (`HANA-LINT-408`, `409`), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8). Type model and expression typer: `src/analyzer/sqlscript-types.ts` (§6 – §8), on the catalog `docs/specs/catalogs/type-conversions.json` (generated `src/analyzer/type-catalog.ts`, `npm run build:reference-catalogs`).
+> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `406`) and `src/analyzer/sqlscript-kinds.ts` (`HANA-LINT-407`), `src/analyzer/sqlscript-literals.ts` (`HANA-LINT-408`, `409`), `src/analyzer/sqlscript-calls.ts` (`HANA-LINT-410`), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8). Type model and expression typer: `src/analyzer/sqlscript-types.ts` (§6 – §8), on the catalog `docs/specs/catalogs/type-conversions.json` (generated `src/analyzer/type-catalog.ts`, `npm run build:reference-catalogs`).
 
-The rules of this file check that a SQLScript value or variable is used as its declaration allows, that every variable a routine assigns is declared once, and that every condition it signals or handles is declared. §6 – §8 define the types that the type checks compare: they report nothing by themselves. §9 checks the kind of a value (scalar, table, array, cursor) against its position, §10 a literal against the type of its target.
+The rules of this file check that a SQLScript value or variable is used as its declaration allows, that every variable a routine assigns is declared once, and that every condition it signals or handles is declared. §6 – §8 define the types that the type checks compare: they report nothing by themselves. §9 checks the kind of a value (scalar, table, array, cursor) against its position, §10 a literal against the type of its target, §11 the arguments of a `CALL` against the parameters of the called procedure.
 
 ## 1. Principles
 
@@ -40,6 +41,7 @@ The rules of this file check that a SQLScript value or variable is used as its d
 | `HANA-LINT-407` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A value of the wrong kind for its position: a table variable, array or cursor where a scalar is expected, a scalar where a table is expected, or an index on a value that takes none. |
 | `HANA-LINT-408` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A literal default or assigned literal that the declared type cannot hold: no number, no valid date or time, outside the range, too long, or of a type that does not convert. |
 | `HANA-LINT-409` | `Hint` | off | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A literal that fits only through an implicit conversion: a quoted number for a numeric target, a number for a string target. |
+| `HANA-LINT-410` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A `CALL` of a procedure of the same file whose arguments do not fit its parameters: too many or too few, a named argument the procedure does not have or that is given twice, a value that is no variable for an `OUT` or `INOUT` parameter, a table for a scalar parameter or the reverse, a scalar type that does not convert. |
 
 ## 3. Writes
 
@@ -271,7 +273,7 @@ The typer reads the type text of a declaration (`SqlScriptSymbolDetail.type`, `s
 | `<type> [( <n> [, <m>] )] ARRAY` | `array` of that `scalar` |
 | `TABLE ( <column> <type> {, ...} ) [SEARCH KEY ( ... )]` | `table` with the columns |
 | `ROW ( <column> <type> {, ...} )` | `row` with the columns |
-| `TABLE LIKE ...`, `ROW LIKE ...` | `table` / `row`, columns not known |
+| `TABLE LIKE ...`, `ROW LIKE ...`; `TABLE (...)`, the any table type of "Any Table Type Parameter" | `table` / `row`, columns not known |
 | `LIKE ...` (the type of a column) | `unknown` |
 | `<name>`, `<schema>.<name>` that is no built-in type | `unknown` with the type name: a table type, read by no rule until a rule resolves `CREATE TYPE` |
 | `AUTO` | the type of the default value (§8), without its literal |
@@ -627,7 +629,7 @@ A literal is the whole value: a literal of §6.3, also with a sign or in parenth
 | The value of `<array>[<index>] = <literal>;` | the element type |
 | The value of `<row>.<field> = <literal>;` and `<table>.<column>[<index>] = <literal>;` | the type of the field or column of an inline `ROW (...)` / `TABLE (...)` |
 
-Not a target: an array, table or row as a whole, a named type, `LIKE`, `AUTO`, an `INTO` list, an argument of `CALL`, a name that two symbols of one scope share, and every symbol of a routine with `##IF` / `##ifdef` conditional compilation (§9.2).
+Not a target: an array, table or row as a whole, a named type, `LIKE`, `AUTO`, an `INTO` list, an argument of `CALL` (§11 checks its kind and type, not its value), a name that two symbols of one scope share, and every symbol of a routine with `##IF` / `##ifdef` conditional compilation (§9.2).
 
 ### 10.2 Facts
 
@@ -707,5 +709,95 @@ AS BEGIN
   lv_rate = 999.994;                                -- no finding: the decimal places are rounded
   lv_day = '2024-02-29';                            -- no finding
   lv_day = DATE'2024-01-31';                        -- no finding
+END;
+```
+
+## 11. CALL Arguments
+
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "CALL" § Syntax Elements, "CALL: Internal Procedure Call", "CALL with Named Parameters", "Procedure Parameters", "Default Values for Parameters", "DEFAULT EMPTY for Tabular Parameters", "Any Table Type Parameter", "Supported Error Codes" (`ERR_SQLSCRIPT_WRONG_PARAMS` 1281, `ERR_SQLSCRIPT_OUT_PARAM_VAR` 1282); SAP HANA Cloud, SAP HANA SQLScript Reference, the same topics
+
+A procedure that calls another one with arguments that do not fit fails when SAP HANA creates the caller. `HANA-LINT-410` compares a `CALL` with the parameter list of the called procedure when the same file declares it.
+
+### 11.1 Facts
+
+<!-- wording: facts -->
+| Fact | Topic |
+| :--- | :--- |
+| An argument binds to the parameter at its position, or to the parameter it names with `<parameter> => <value>`; named arguments may come in any order | "CALL with Named Parameters" |
+| An `IN` parameter takes a variable of the caller, a literal or an expression; an `IN` table parameter also a table or view name | "CALL", "CALL: Internal Procedure Call" |
+| An `OUT` or `INOUT` parameter takes a variable of the caller, which the call binds (a new name binds a new table variable); a client call passes `?` | "CALL: Internal Procedure Call", "CALL" |
+| `INOUT` takes scalar values only | "Procedure Parameters" |
+| A default (`DEFAULT <value>`) is allowed for `IN` parameters only; `DEFAULT EMPTY` for table `IN` and `OUT` parameters. A parameter with a default may be left out | "Default Values for Parameters", "DEFAULT EMPTY for Tabular Parameters" |
+| SAP HANA rejects a call with the wrong number or types of parameters (`ERR_SQLSCRIPT_WRONG_PARAMS`) and an output that is no variable (`ERR_SQLSCRIPT_OUT_PARAM_VAR`) | "Supported Error Codes" |
+
+**Read with care**, each in favour of no finding (§1 rule 2):
+
+- **Left out by position.** "Default Values for Parameters" uses the defaults through named arguments only. A positional call that leaves out trailing parameters which all have a default is not reported.
+- **Positional and named in one call.** The guides show either form, never both. In a call that mixes them only the named arguments are bound (§11.2), and only rows 1, 3 and 4 of §11.4 apply.
+- **`:<name>` for an output.** "Any Table Type Parameter" passes `:ott` to an `OUT` table parameter. A `:<name>` is no finding of row 5 for any mode.
+
+### 11.2 The Called Procedure
+
+A `CALL <name>(...)`, and a call written without `CALL` (`app.p_load(:a, lt_out);`), in a routine body is checked when exactly one routine of the file matches it:
+
+- a `CREATE PROCEDURE` or headerless HDI `PROCEDURE` with SQLScript body, not a member of a `LIBRARY`;
+- with the same last name part (`p_load` matches `"P_LOAD"`, not `"p_load"`), and the same schema when both the call and the declaration name one; a call with a schema of a procedure declared without one, or the reverse, is unknown;
+- whose parameter list the resolver reads in full, without a name given twice (`HANA-LINT-404`).
+
+Not checked: a library member call (`lib:member(...)`), a call of a function, a procedure of another file, a call outside a routine body (a script's top-level `CALL`, which a client sends), and a call in a routine with `##IF` / `##ifdef` conditional compilation, or of such a routine (§9.2). A call with an empty argument (`p(1, , 2)`) is left to the syntax check.
+
+A parameter's kind and type are those of its declaration (§6.2, §9.2): a built-in scalar type, `<type> ARRAY`, `TABLE (...)`, `TABLE LIKE ...`, `TABLE (...)` with `...` (any table type). A named type is unknown.
+
+### 11.3 Arguments
+
+| Argument | Form | Kind and type |
+| :--- | :--- | :--- |
+| `?` | a parameter marker | not checked |
+| `lv_x`, `"lv_x"` | a bare name | the symbol the resolver links (§9.2); for an `IN` parameter not checked: the name may be a table or view |
+| `:lv_x` | a reference | the symbol it names (§9.2) |
+| anything else: a literal, an expression, a function call | a value | its kind and type by §8 |
+
+### 11.4 `HANA-LINT-410` — Argument Does Not Fit the Parameter
+
+- **Trigger:** a call of §11.2 in one of the rows below.
+- **Severity:** `error`.
+
+| # | Finding | Span | Message |
+| :--- | :--- | :--- | :--- |
+| 1 | More arguments than parameters | from the first argument too many (its name, for a named one) to the last argument | `p_load has 2 parameters, and this call passes 3 arguments.` |
+| 2 | A parameter without a default that no argument binds: by position, one after the last argument; by name, one that no argument names | the procedure name | `p_load needs a value for 'ev_total': the parameter has no default.` / `... for 'iv_to' and 'ev_total': the parameters have no default.` |
+| 3 | A named argument the procedure does not have | the name before `=>` | `p_load has no parameter 'iv_from'.` |
+| 4 | A named argument given twice | the second name | `'iv_id' is given twice in this call of p_load.` |
+| 5 | A value (§11.3) for an `OUT` or `INOUT` parameter | the value | `OUT parameter 'ev_total' of p_load needs a variable that receives its value, not 42.` |
+| 6 | A kind that does not fit: a table variable or table value for a scalar or array parameter, a scalar or array for a table parameter, an array for a scalar parameter or the reverse (unless the conversion catalog converts one to the other on a target platform, §9.4 row 6) | the argument without `:` | `'lt_orders' is a table variable, and parameter 'iv_customer' of p_load takes a scalar value (INTEGER).` / `'lv_count' is declared as INTEGER, and parameter 'et_orders' of p_load takes a table.` / `This argument is a scalar value (DATE), and parameter 'it_dates' of p_load takes an array.` |
+| 7 | A scalar type that does not convert: for an `IN` parameter from the argument's type to the parameter's, for an `OUT` parameter from the parameter's type to the variable's, for `INOUT` either way; the conversion catalog (§7.3) gives `none` or `explicit` on every target platform | the argument without `:` | `Cannot pass a TIME value to parameter 'iv_from' of p_load, which is declared as DATE: SAP HANA does not convert TIME to DATE.` / `OUT parameter 'ev_time' of p_load is declared as TIME, and 'lv_start' is declared as TIMESTAMP: SAP HANA converts TIME to TIMESTAMP only with CAST or a conversion function.` |
+
+The procedure name and an argument are shown as the call writes them (an argument cut after 40 characters), a parameter name as its declaration writes it. One argument gets at most one finding, the first of rows 5, 6 and 7. Row 5 for an `INOUT` parameter names `INOUT`.
+
+- **Not reported:** a call that §11.2 does not check; the cases of §11.1 *Read with care*; a symbol or value of an unknown kind or type, and a pair the conversion catalog does not hold (`undefined`, §7.3); a literal's value (a number outside the range of an `IN` parameter's type is not checked); a cursor as an argument; an array parameter's element type.
+
+```sql
+CREATE PROCEDURE p_load (IN iv_customer INTEGER, IN iv_from DATE DEFAULT CURRENT_DATE,
+                         OUT et_orders TABLE (id INTEGER, amount DECIMAL(15, 2)), OUT ev_total DECIMAL(15, 2))
+AS BEGIN
+  et_orders = SELECT id, amount FROM orders WHERE customer = :iv_customer AND created >= :iv_from;
+  SELECT SUM(amount) INTO ev_total FROM :et_orders;
+END;
+
+CREATE PROCEDURE p_main (IN iv_customer INTEGER)
+AS BEGIN
+  DECLARE lv_count INTEGER;
+  DECLARE lv_total DECIMAL(15, 2);
+  DECLARE lv_day DATE = CURRENT_DATE;
+  DECLARE lv_time TIME = CURRENT_TIME;
+  CALL p_load(:iv_customer, :lv_day, lt_orders);                   -- HANA-LINT-410: ev_total needs a value
+  CALL p_load(:iv_customer, :lv_day, lt_orders, lv_total, 1);      -- HANA-LINT-410: 5 arguments for 4 parameters
+  CALL p_load(iv_customer => 1, iv_from => :lv_time, et_orders => lt_orders, ev_total => lv_total);  -- HANA-LINT-410: TIME to DATE
+  CALL p_load(iv_customer => 1, iv_customer => 2, et_orders => lt_orders, ev_total => lv_total);  -- HANA-LINT-410: given twice
+  CALL p_load(:iv_customer, :lv_day, lv_count, 0);                 -- HANA-LINT-410 twice: a scalar for et_orders, 0 for ev_total
+
+  CALL p_load(iv_customer => :iv_customer, et_orders => lt_orders, ev_total => lv_total);  -- no finding: iv_from has a default
+  CALL p_load(:iv_customer, '2024-01-31', lt_orders, lv_total);    -- no finding: a string converts to DATE
+  CALL p_other(lv_count, 1);                                       -- no finding: declared in another file
 END;
 ```

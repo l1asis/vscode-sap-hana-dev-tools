@@ -27,10 +27,10 @@ import type { AnalyzerDiagnostic } from './types';
 
 const RULE = 'HANA-LINT-407';
 
-type ValueKind = 'scalar' | 'table' | 'array';
+export type ValueKind = 'scalar' | 'table' | 'array';
 
 /** A symbol whose kind is certain (§9.2). */
-interface Known {
+export interface Known {
   readonly kind: ValueKind | 'cursor';
   readonly type: SqlType;
 }
@@ -164,25 +164,23 @@ export function symbolGuard(table: SqlScriptSymbolTable): (symbol: SqlScriptSymb
   return (symbol) => !ambiguous.has(symbol.id) && !isConditional(symbol.routine);
 }
 
-class KindChecker {
-  private readonly code: readonly Token[];
-  private readonly indexOf = new Map<number, number>();
-  private readonly typer: SqlScriptTyper;
-  private readonly platforms: TargetPlatforms;
+/**
+ * The kinds of the symbols of one file (§9.2) and of the values between them, over the typer of `sqlscript-types.ts`.
+ * `HANA-LINT-407` and `HANA-LINT-410` (§11) build on it.
+ */
+export class SymbolKinds {
+  readonly code: readonly Token[];
+  readonly indexOf = new Map<number, number>();
+  readonly typer: SqlScriptTyper;
+  readonly platforms: TargetPlatforms;
   /** The symbol a reference token names, by token start. */
   private readonly references = new Map<number, SqlScriptSymbol>();
   private readonly cache = new Map<number, Known | null>();
-  private readonly certain: (symbol: SqlScriptSymbol) => boolean;
-  /** Starts of the `=` / `:=` tokens that assign: of an assignment statement or a `DECLARE` default. */
-  private readonly assignOps = new Set<number>();
-  private readonly reported = new Set<string>();
-  /** Starts of the findings so far. */
-  private readonly starts: number[] = [];
+  readonly certain: (symbol: SqlScriptSymbol) => boolean;
 
   constructor(
-    private readonly table: SqlScriptSymbolTable,
-    platforms: TargetPlatforms | undefined,
-    private readonly out: AnalyzerDiagnostic[]
+    readonly table: SqlScriptSymbolTable,
+    platforms: TargetPlatforms | undefined
   ) {
     this.code = table.tokens.filter(isCode);
     this.code.forEach((t, i) => this.indexOf.set(t.start, i));
@@ -190,17 +188,12 @@ class KindChecker {
     this.typer = createSqlScriptTyper(table, this.platforms);
     for (const o of table.occurrences) if (o.kind === 'definite' && !o.declaration) this.references.set(o.tokenStart, o.symbol);
     this.certain = symbolGuard(table);
-    for (const a of table.assignments) this.assignOps.add(a.operator.start);
-    for (const s of table.symbols) {
-      const value = s.detail.initializer?.value;
-      const before = value ? this.code[(this.indexOf.get(value.start) ?? 0) - 1] : undefined;
-      if (before && /^:?=$/.test(op(before))) this.assignOps.add(before.start);
-    }
   }
 
   // ---- kinds (§9.2) ----------------------------------------------------------------------------------------------
 
-  private known(symbol: SqlScriptSymbol, pending: ReadonlySet<number> = new Set()): Known | undefined {
+  /** The kind of a symbol when it is certain (§9.2). */
+  known(symbol: SqlScriptSymbol, pending: ReadonlySet<number> = new Set()): Known | undefined {
     const hit = this.cache.get(symbol.id);
     if (hit !== undefined) return hit ?? undefined;
     const k = this.kindOf(symbol, pending);
@@ -238,7 +231,7 @@ class KindChecker {
   // ---- token ranges ----------------------------------------------------------------------------------------------
 
   /** Code token indices `[first, last)` of the offsets `[start, end)`, outer parentheses removed. */
-  private range(span: SqlScriptSpan): [number, number] {
+  range(span: SqlScriptSpan): [number, number] {
     let a = this.indexOf.get(span.start) ?? this.code.length;
     let b = a;
     while (b < this.code.length && this.code[b].end <= span.end) b++;
@@ -250,7 +243,7 @@ class KindChecker {
   }
 
   /** Index of the `)` that closes the `(` at `open`, or `-1`. */
-  private closes(open: number): number {
+  closes(open: number): number {
     let depth = 0;
     for (let k = open; k < this.code.length; k++) {
       const x = punct(this.code[k]);
@@ -264,13 +257,62 @@ class KindChecker {
    * The symbol that the tokens `[a, b)` name when they are one reference (`:x`, `:"X"`, a bare name the resolver
    * links); `undefined` for a `:name` that names no symbol; `null` when the tokens are no single reference.
    */
-  private singleReference(a: number, b: number): SqlScriptSymbol | undefined | null {
+  singleReference(a: number, b: number): SqlScriptSymbol | undefined | null {
     const t = this.code[a];
     if (!t) return null;
     if (b - a === 2 && punct(t) === ':' && this.code[a + 1].type === 'qident') return this.references.get(t.start);
     if (b - a !== 1) return null;
     if (t.type === 'var') return this.references.get(t.start);
     return (t.type === 'word' || t.type === 'qident') && this.references.has(t.start) ? this.references.get(t.start) : null;
+  }
+
+  /**
+   * The kind and type of the value `span` (§9.4 row 6): of the one symbol it names, else of its type (§8); `undefined`
+   * for a query, a cursor, and a value of an unknown kind.
+   */
+  valueOf(span: SqlScriptSpan): { kind: ValueKind; type: SqlType; symbol?: SqlScriptSymbol; start: number; end: number } | undefined {
+    const [a, b] = this.range(span);
+    if (a >= b) return undefined;
+    const symbol = this.singleReference(a, b);
+    if (symbol === null) {
+      if (/^(?:SELECT|WITH)$/.test(up(this.code[a]))) return undefined;
+      const type = this.typer.typeOfRange(span.start, span.end);
+      return type.kind === 'scalar' || type.kind === 'table' || type.kind === 'array' ? { kind: type.kind, type, start: span.start, end: span.end } : undefined;
+    }
+    const known = symbol ? this.known(symbol) : undefined;
+    if (!known || known.kind === 'cursor') return undefined;
+    const tok = this.code[b - 1];
+    return { kind: known.kind, type: known.type, symbol, start: tok.type === 'var' ? tok.start + 1 : tok.start, end: tok.end };
+  }
+
+  /** `true` when the conversion catalog converts `from` to `to` on a target platform (§7.3). */
+  converts(from: SqlType, to: SqlType): boolean {
+    return this.platforms.some((p) => {
+      const mode = conversionMode(from, to, p);
+      return mode !== undefined && mode !== 'none';
+    });
+  }
+}
+
+class KindChecker extends SymbolKinds {
+  /** Starts of the `=` / `:=` tokens that assign: of an assignment statement or a `DECLARE` default. */
+  private readonly assignOps = new Set<number>();
+  private readonly reported = new Set<string>();
+  /** Starts of the findings so far. */
+  private readonly starts: number[] = [];
+
+  constructor(
+    table: SqlScriptSymbolTable,
+    platforms: TargetPlatforms | undefined,
+    private readonly out: AnalyzerDiagnostic[]
+  ) {
+    super(table, platforms);
+    for (const a of table.assignments) this.assignOps.add(a.operator.start);
+    for (const s of table.symbols) {
+      const value = s.detail.initializer?.value;
+      const before = value ? this.code[(this.indexOf.get(value.start) ?? 0) - 1] : undefined;
+      if (before && /^:?=$/.test(op(before))) this.assignOps.add(before.start);
+    }
   }
 
   // ---- positions -------------------------------------------------------------------------------------------------
@@ -462,30 +504,6 @@ class KindChecker {
       if (a.kind === kind) return true;
       return kind === 'array' && a.kind === 'scalar' && a.type !== undefined && this.converts(ANY_ARRAY, a.type);
     });
-  }
-
-  /** `true` when the conversion catalog converts `from` to `to` on a target platform (§7.3). */
-  private converts(from: SqlType, to: SqlType): boolean {
-    return this.platforms.some((p) => {
-      const mode = conversionMode(from, to, p);
-      return mode !== undefined && mode !== 'none';
-    });
-  }
-
-  /** The kind of the value `span` (§9.4 row 6). */
-  private valueOf(span: SqlScriptSpan): { kind: ValueKind; type: SqlType; symbol?: SqlScriptSymbol; start: number; end: number } | undefined {
-    const [a, b] = this.range(span);
-    if (a >= b) return undefined;
-    const symbol = this.singleReference(a, b);
-    if (symbol === null) {
-      if (/^(?:SELECT|WITH)$/.test(up(this.code[a]))) return undefined;
-      const type = this.typer.typeOfRange(span.start, span.end);
-      return type.kind === 'scalar' || type.kind === 'table' || type.kind === 'array' ? { kind: type.kind, type, start: span.start, end: span.end } : undefined;
-    }
-    const known = symbol ? this.known(symbol) : undefined;
-    if (!known || known.kind === 'cursor') return undefined;
-    const tok = this.code[b - 1];
-    return { kind: known.kind, type: known.type, symbol, start: tok.type === 'var' ? tok.start + 1 : tok.start, end: tok.end };
   }
 
   /** Row 6 of §9.4 for one target and its value. */

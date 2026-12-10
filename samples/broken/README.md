@@ -226,6 +226,7 @@ When you change a rule's behavior, update the row in the same PR. Rows are group
 | [`CHECK_STOCK.hdbprocedure`](types/CHECK_STOCK.hdbprocedure) | `HANA-LINT-406` | error | `Replace 'out_of_stok' with 'out_of_stock'` |
 | [`COUNT_ORDERS.hdbprocedure`](types/COUNT_ORDERS.hdbprocedure) | `HANA-LINT-407` | error | — |
 | [`SET_DEFAULTS.hdbprocedure`](types/SET_DEFAULTS.hdbprocedure) | `HANA-LINT-408` | error | — |
+| [`call-arguments.sql`](types/call-arguments.sql) | `HANA-LINT-410` | error | — |
 
 ### `xsjs/`
 
