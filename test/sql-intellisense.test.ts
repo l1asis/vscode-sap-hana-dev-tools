@@ -163,11 +163,11 @@ test('SQL IntelliSense: hover and signature help', () => {
 
 test('SQL IntelliSense: hover for TO_CHAR, RECORD_COUNT and IS_EMPTY', () => {
   const code = "DO BEGIN\n  n = RECORD_COUNT(:t);\n  IF IS_EMPTY(:t) THEN s = TO_CHAR(:g); END IF;\nEND;";
-  // signatures as printed by the SQLScript Reference; TO_CHAR has no documented format argument
+  // signatures as printed by the SQLScript Reference; the format argument of TO_CHAR is shown by one monitoring query
   const cases: ReadonlyArray<readonly [string, RegExp]> = [
     ['RECORD_COUNT', /RECORD_COUNT\(<table_name> \| <table_variable>\) -> BIGINT/],
     ['IS_EMPTY', /IS_EMPTY\(<table_name> \| <table_variable>\) -> BOOLEAN/],
-    ['TO_CHAR', /TO_CHAR\(<value>\) -> string \(type not documented\)/],
+    ['TO_CHAR', /TO_CHAR\(<value> \[, <format>\]\) -> string \(type not documented\)/],
   ];
   for (const [name, sig] of cases) {
     const hover = getSqlHover(code, code.indexOf(name) + 2);

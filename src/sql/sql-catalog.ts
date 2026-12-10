@@ -36,6 +36,11 @@ export interface SqlFunctionParamDoc {
   readonly optional?: boolean;
   /** Clause keyword that introduces the argument (`SOURCE`, `AS`, `FROM`, `RETURNING`); absent for positional arguments. */
   readonly keyword?: string;
+  /**
+   * What the argument may be (type-rules.md §12): SQL type names, type families (`numeric`, `datetime`, ...), `TABLE`,
+   * `ARRAY`, or `any`.
+   */
+  readonly accepts?: readonly string[];
   readonly description: string;
 }
 
@@ -20834,10 +20839,16 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "string",
+        "accepts": [
+          "character"
+        ],
         "description": ""
       },
       {
         "name": "chars",
+        "accepts": [
+          "numeric"
+        ],
         "description": "Target length; a numeric <string> is padded on the left with zeros up to it."
       }
     ],
@@ -20861,6 +20872,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "binary_data_in_df16raw_format",
+        "accepts": [
+          "any"
+        ],
         "description": "DF16_RAW bytes (ABAP 16-digit decimal float)."
       }
     ],
@@ -20884,6 +20898,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "binary_data_in_df34raw_format",
+        "accepts": [
+          "any"
+        ],
         "description": "DF34_RAW bytes (ABAP 34-digit decimal float)."
       }
     ],
@@ -20907,6 +20924,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "string",
+        "accepts": [
+          "character"
+        ],
         "description": ""
       }
     ],
@@ -20930,10 +20950,16 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "string",
+        "accepts": [
+          "character"
+        ],
         "description": ""
       },
       {
         "name": "chars",
+        "accepts": [
+          "numeric"
+        ],
         "description": "Length of the result."
       }
     ],
@@ -20957,6 +20983,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "string",
+        "accepts": [
+          "character"
+        ],
         "description": ""
       }
     ],
@@ -20980,6 +21009,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "num",
+        "accepts": [
+          "numeric"
+        ],
         "description": "Specifies the numeric argument."
       }
     ],
@@ -21003,6 +21035,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "num",
+        "accepts": [
+          "numeric"
+        ],
         "description": "Value in the range -1 to 1."
       }
     ],
@@ -21026,10 +21061,16 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "date",
+        "accepts": [
+          "datetime"
+        ],
         "description": "Specifies the date to increment."
       },
       {
         "name": "num_days",
+        "accepts": [
+          "numeric"
+        ],
         "description": "Days to add; negative values go back."
       }
     ],
@@ -21053,10 +21094,16 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "date",
+        "accepts": [
+          "datetime"
+        ],
         "description": "The date that is incremented."
       },
       {
         "name": "num_months",
+        "accepts": [
+          "numeric"
+        ],
         "description": "Months to add; negative values go back."
       }
     ],
@@ -21080,10 +21127,16 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "date",
+        "accepts": [
+          "datetime"
+        ],
         "description": "The date that is incremented."
       },
       {
         "name": "num_months",
+        "accepts": [
+          "numeric"
+        ],
         "description": "Months to add; negative values go back."
       }
     ],
@@ -21107,10 +21160,16 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "time",
+        "accepts": [
+          "TIMESTAMP"
+        ],
         "description": ""
       },
       {
         "name": "num",
+        "accepts": [
+          "numeric"
+        ],
         "description": "Count of 100-nanosecond units to add."
       }
     ],
@@ -21134,10 +21193,16 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "time",
+        "accepts": [
+          "datetime"
+        ],
         "description": "The time that is incremented."
       },
       {
         "name": "num_seconds",
+        "accepts": [
+          "numeric"
+        ],
         "description": "Seconds to add; may be fractional or negative."
       }
     ],
@@ -21161,26 +21226,45 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "factory_calendar_id",
+        "accepts": [
+          "character"
+        ],
         "description": "Factory calendar ID."
       },
       {
         "name": "start_date",
+        "accepts": [
+          "DATE",
+          "character"
+        ],
         "description": "Date to count from."
       },
       {
         "name": "workdays",
+        "accepts": [
+          "numeric"
+        ],
         "description": "Workdays to add; negative values count back."
       },
       {
         "name": "source_schema",
+        "accepts": [
+          "character"
+        ],
         "description": "Schema that holds the factory calendar tables (TFACS, or FHC_C_FCAL and related tables)."
       },
       {
         "name": "table_name_suffix",
+        "accepts": [
+          "any"
+        ],
         "description": "Suffix of an alternative set of calendar table names."
       },
       {
         "name": "client",
+        "accepts": [
+          "character"
+        ],
         "description": "Client of the client-dependent calendar tables."
       }
     ],
@@ -21204,10 +21288,16 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "date",
+        "accepts": [
+          "datetime"
+        ],
         "description": "The date that is incremented."
       },
       {
         "name": "num_years",
+        "accepts": [
+          "numeric"
+        ],
         "description": "Years to add; negative values go back."
       }
     ],
@@ -21228,18 +21318,30 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "remote_source_schema_name",
+        "accepts": [
+          "character"
+        ],
         "description": "Schema of the SAP AI Core remote source; NULL or empty for none."
       },
       {
         "name": "remote_source_name",
+        "accepts": [
+          "character"
+        ],
         "description": "SAP AI Core remote source."
       },
       {
         "name": "endpoint",
+        "accepts": [
+          "character"
+        ],
         "description": "API path to post to, such as `/v2/completion` or `/v2/embeddings`."
       },
       {
         "name": "input_json",
+        "accepts": [
+          "character"
+        ],
         "description": "Request body; only checked to be valid JSON."
       }
     ],
@@ -21312,18 +21414,30 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "prompt",
+        "accepts": [
+          "character"
+        ],
         "description": "Prompt text."
       },
       {
         "name": "model_and_version",
+        "accepts": [
+          "character"
+        ],
         "description": "LLM name and version."
       },
       {
         "name": "remote_source_schema_name",
+        "accepts": [
+          "character"
+        ],
         "description": "Schema of the remote source for the LLM service."
       },
       {
         "name": "remote_source_name",
+        "accepts": [
+          "character"
+        ],
         "description": "Remote source for the LLM service."
       }
     ],
@@ -21347,6 +21461,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "aggregate_expression",
+        "accepts": [
+          "any"
+        ],
         "description": ""
       }
     ],
@@ -21481,6 +21598,29 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "signatures": [
       "ARRAY_AGG(:<table_variable>.<column_name> [ORDER BY <expression> [ASC | DESC] [NULLS FIRST | NULLS LAST] [, ...]])"
     ],
+    "params": [
+      {
+        "name": "table_variable",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      },
+      {
+        "name": "column_name",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      },
+      {
+        "name": "expression",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      }
+    ],
     "returnType": "ARRAY",
     "returnDescription": "An array whose element type is the column type.",
     "description": "Converts a column of a SQLScript table variable into an array, optionally ordered."
@@ -21502,6 +21642,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "string",
+        "accepts": [
+          "character"
+        ],
         "description": ""
       }
     ],
@@ -21525,6 +21668,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "number",
+        "accepts": [
+          "numeric"
+        ],
         "description": "Value in the range -1 to 1."
       }
     ],
@@ -21548,6 +21694,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "number",
+        "accepts": [
+          "numeric"
+        ],
         "description": "Specifies a numeric argument."
       }
     ],
@@ -21571,10 +21720,16 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "number1",
+        "accepts": [
+          "numeric"
+        ],
         "description": "Specifies the first numeric argument."
       },
       {
         "name": "number2",
+        "accepts": [
+          "numeric"
+        ],
         "description": "Specifies the second numeric argument."
       }
     ],
@@ -21598,19 +21753,35 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "expression",
+        "accepts": [
+          "numeric"
+        ],
         "description": "Specifies the input expression."
       },
       {
         "name": "maxTimeLag",
+        "accepts": [
+          "numeric"
+        ],
         "description": "Largest lag to compute a coefficient for."
+      },
+      {
+        "name": "series_order_by_clause",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      },
+      {
+        "name": "order_by_clause",
+        "accepts": [
+          "any"
+        ],
+        "description": "Row order."
       },
       {
         "name": "series_orderby",
         "description": "Allowed only for an equidistant series."
-      },
-      {
-        "name": "order_by_clause",
-        "description": "Row order."
       }
     ],
     "returnType": "DOUBLE ARRAY",
@@ -21634,10 +21805,16 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "expression",
+        "accepts": [
+          "any"
+        ],
         "description": ""
       },
       {
         "name": "window_specification",
+        "accepts": [
+          "any"
+        ],
         "description": "OVER clause."
       }
     ],
@@ -21662,6 +21839,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "scalar_variable",
+        "accepts": [
+          "any"
+        ],
         "description": "Scalar variable that is always represented by a query parameter during query preparation."
       }
     ],
@@ -21685,6 +21865,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "scalar_variable",
+        "accepts": [
+          "any"
+        ],
         "description": "Scalar variable that is always represented by its value during query preparation."
       }
     ],
@@ -21708,7 +21891,24 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "binning_param",
+        "accepts": [
+          "any"
+        ],
         "description": "VALUE is always required."
+      },
+      {
+        "name": "expression",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      },
+      {
+        "name": "binning_parameter",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
       },
       {
         "name": "window_specification",
@@ -21735,6 +21935,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "expression",
+        "accepts": [
+          "any"
+        ],
         "description": ""
       }
     ],
@@ -21758,6 +21961,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "expression",
+        "accepts": [
+          "any"
+        ],
         "description": ""
       }
     ],
@@ -21781,6 +21987,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "varbinary_string",
+        "accepts": [
+          "VARBINARY"
+        ],
         "description": ""
       }
     ],
@@ -21804,10 +22013,18 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "value1",
+        "accepts": [
+          "INTEGER",
+          "VARBINARY"
+        ],
         "description": "INTEGER or VARBINARY."
       },
       {
         "name": "value2",
+        "accepts": [
+          "INTEGER",
+          "VARBINARY"
+        ],
         "description": "INTEGER or VARBINARY."
       }
     ],
@@ -21831,6 +22048,10 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "expression",
+        "accepts": [
+          "INTEGER",
+          "VARBINARY"
+        ],
         "description": ""
       }
     ],
@@ -21854,6 +22075,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "expression",
+        "accepts": [
+          "INTEGER"
+        ],
         "description": ""
       }
     ],
@@ -21877,10 +22101,18 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "expression1",
+        "accepts": [
+          "INTEGER",
+          "VARBINARY"
+        ],
         "description": "Non-negative INTEGER or VARBINARY."
       },
       {
         "name": "expression2",
+        "accepts": [
+          "INTEGER",
+          "VARBINARY"
+        ],
         "description": "Non-negative INTEGER or VARBINARY."
       }
     ],
@@ -21904,14 +22136,23 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "target_num",
+        "accepts": [
+          "VARBINARY"
+        ],
         "description": "VARBINARY value to modify."
       },
       {
         "name": "start_bit",
+        "accepts": [
+          "numeric"
+        ],
         "description": "First bit to set, counted from 1."
       },
       {
         "name": "num_to_set",
+        "accepts": [
+          "numeric"
+        ],
         "description": "How many bits to set."
       }
     ],
@@ -21935,11 +22176,24 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "target_num",
+        "accepts": [
+          "VARBINARY"
+        ],
         "description": "VARBINARY value to modify."
       },
       {
         "name": "start_bit",
+        "accepts": [
+          "numeric"
+        ],
         "description": "First bit to clear, counted from 1."
+      },
+      {
+        "name": "num_to_unset",
+        "accepts": [
+          "numeric"
+        ],
+        "description": ""
       },
       {
         "name": "num_to_set",
@@ -21966,10 +22220,18 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "expression1",
+        "accepts": [
+          "INTEGER",
+          "VARBINARY"
+        ],
         "description": "INTEGER or VARBINARY."
       },
       {
         "name": "expression2",
+        "accepts": [
+          "INTEGER",
+          "VARBINARY"
+        ],
         "description": "INTEGER or VARBINARY."
       }
     ],
@@ -21994,6 +22256,11 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       {
         "name": "array_or_vector",
         "type": "ARRAY, REAL_VECTOR or HALF_VECTOR",
+        "accepts": [
+          "ARRAY",
+          "REAL_VECTOR",
+          "HALF_VECTOR"
+        ],
         "description": ""
       }
     ],
@@ -22017,15 +22284,24 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "expression",
+        "accepts": [
+          "any"
+        ],
         "description": ""
       },
       {
         "name": "data_type",
         "keyword": "AS",
+        "accepts": [
+          "any"
+        ],
         "description": "Specifies the target data type."
       },
       {
         "name": "length",
+        "accepts": [
+          "numeric"
+        ],
         "description": "Maximum length in characters when the target is a string type."
       }
     ],
@@ -22061,6 +22337,22 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "signatures": [
       "CE_CALC('<expr>', <data_type>)"
+    ],
+    "params": [
+      {
+        "name": "expr",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      },
+      {
+        "name": "data_type",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      }
     ],
     "returnType": "<data_type>",
     "description": "Calculation Engine computed column evaluator inside CE_PROJECTION / CE_AGGREGATION.",
@@ -22266,6 +22558,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "number",
+        "accepts": [
+          "numeric"
+        ],
         "description": ""
       }
     ],
@@ -22289,6 +22584,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "number",
+        "accepts": [
+          "numeric"
+        ],
         "description": "ASCII code."
       }
     ],
@@ -22355,6 +22653,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "code",
+        "accepts": [
+          "character"
+        ],
         "description": "Character code."
       }
     ],
@@ -22378,6 +22679,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "expression_list",
+        "accepts": [
+          "any"
+        ],
         "description": "Two or more expressions."
       }
     ],
@@ -22402,20 +22706,32 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "string1",
+        "accepts": [
+          "character"
+        ],
         "description": ""
       },
       {
         "name": "string2",
+        "accepts": [
+          "character"
+        ],
         "description": ""
       },
       {
         "name": "array1",
         "type": "ARRAY",
+        "accepts": [
+          "ARRAY"
+        ],
         "description": "Array whose elements come first."
       },
       {
         "name": "array2",
         "type": "ARRAY",
+        "accepts": [
+          "ARRAY"
+        ],
         "description": "Array whose elements follow."
       }
     ],
@@ -22439,10 +22755,16 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "string1",
+        "accepts": [
+          "character"
+        ],
         "description": ""
       },
       {
         "name": "string2",
+        "accepts": [
+          "character"
+        ],
         "description": ""
       }
     ],
@@ -22466,6 +22788,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "named_parameter_value",
+        "accepts": [
+          "any"
+        ],
         "description": "Named arguments such as AMOUNT, SOURCE_UNIT, TARGET_UNIT, REFERENCE_DATE and CLIENT."
       }
     ],
@@ -22489,6 +22814,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "named_parameter_value",
+        "accepts": [
+          "any"
+        ],
         "description": "Named arguments such as QUANTITY, SOURCE_UNIT, TARGET_UNIT and CLIENT."
       }
     ],
@@ -22512,7 +22840,24 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "params": [
       {
+        "name": "column1",
+        "accepts": [
+          "numeric"
+        ],
+        "description": ""
+      },
+      {
+        "name": "column2",
+        "accepts": [
+          "numeric"
+        ],
+        "description": ""
+      },
+      {
         "name": "window_specification",
+        "accepts": [
+          "any"
+        ],
         "description": "OVER clause."
       }
     ],
@@ -22536,7 +22881,24 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "params": [
       {
+        "name": "column1",
+        "accepts": [
+          "numeric"
+        ],
+        "description": ""
+      },
+      {
+        "name": "column2",
+        "accepts": [
+          "numeric"
+        ],
+        "description": ""
+      },
+      {
         "name": "window_specification",
+        "accepts": [
+          "any"
+        ],
         "description": "OVER clause."
       }
     ],
@@ -22557,6 +22919,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "signatures": [
       "COS(<number>)"
     ],
+    "params": [
+      {
+        "name": "number",
+        "accepts": [
+          "numeric"
+        ],
+        "description": ""
+      }
+    ],
     "returnType": "DOUBLE",
     "description": "Cosine of an angle in radians."
   },
@@ -22573,6 +22944,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "signatures": [
       "COSH(<number>)"
+    ],
+    "params": [
+      {
+        "name": "number",
+        "accepts": [
+          "numeric"
+        ],
+        "description": ""
+      }
     ],
     "returnType": "DOUBLE",
     "description": "Hyperbolic cosine."
@@ -22592,11 +22972,19 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       {
         "name": "vector1",
         "type": "REAL_VECTOR or HALF_VECTOR",
+        "accepts": [
+          "REAL_VECTOR",
+          "HALF_VECTOR"
+        ],
         "description": "Specifies the first vector."
       },
       {
         "name": "vector2",
         "type": "REAL_VECTOR or HALF_VECTOR",
+        "accepts": [
+          "REAL_VECTOR",
+          "HALF_VECTOR"
+        ],
         "description": "Specifies the second vector."
       }
     ],
@@ -22616,6 +23004,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "signatures": [
       "COT(<number>)"
+    ],
+    "params": [
+      {
+        "name": "number",
+        "accepts": [
+          "numeric"
+        ],
+        "description": ""
+      }
     ],
     "returnType": "DOUBLE",
     "description": "Cotangent of an angle in radians."
@@ -22638,16 +23035,25 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "params": [
       {
+        "name": "window_specification",
+        "accepts": [
+          "any"
+        ],
+        "description": "OVER clause."
+      },
+      {
         "name": "expression",
+        "accepts": [
+          "any"
+        ],
         "description": ""
       },
       {
         "name": "expression_list",
+        "accepts": [
+          "any"
+        ],
         "description": "Comma-separated expressions whose distinct combinations are counted."
-      },
-      {
-        "name": "window_specification",
-        "description": "OVER clause."
       }
     ],
     "returnType": "BIGINT",
@@ -22731,11 +23137,38 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "params": [
       {
+        "name": "expression1",
+        "accepts": [
+          "numeric"
+        ],
+        "description": ""
+      },
+      {
+        "name": "expression2",
+        "accepts": [
+          "numeric"
+        ],
+        "description": ""
+      },
+      {
         "name": "maxLag",
+        "accepts": [
+          "numeric"
+        ],
         "description": "Positive integer: how many coefficients to return."
       },
       {
+        "name": "series_orderby",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      },
+      {
         "name": "order_by_clause",
+        "accepts": [
+          "any"
+        ],
         "description": "Row order."
       }
     ],
@@ -22756,23 +23189,38 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "text_value_a",
+        "accepts": [
+          "character"
+        ],
         "description": "Query, question or the shorter of the two texts."
       },
       {
         "name": "text_value_b",
+        "accepts": [
+          "character"
+        ],
         "description": "Text value B: the passage, answer or longer text."
       },
       {
         "name": "model_and_version",
+        "accepts": [
+          "character"
+        ],
         "description": "Model name and version joined by a period (`'SAP_CER.20250701'`)."
       },
       {
         "name": "options",
         "optional": true,
+        "accepts": [
+          "any"
+        ],
         "description": "JSON with `execution_params` and `provider_params`."
       },
       {
         "name": "window_specification",
+        "accepts": [
+          "any"
+        ],
         "description": "`OVER (...)` window the function operates on."
       }
     ],
@@ -22797,15 +23245,52 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "expression",
+        "accepts": [
+          "any"
+        ],
         "description": "Specifies the input data expression"
       },
       {
         "name": "BoundaryConditionArgument",
+        "accepts": [
+          "any"
+        ],
         "description": "Boundary condition of the spline."
       },
       {
         "name": "ExtrapolationModeArgument",
+        "accepts": [
+          "any"
+        ],
         "description": "Defines the applied extrapolation mode."
+      },
+      {
+        "name": "Value1Argument",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      },
+      {
+        "name": "Value2Argument",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      },
+      {
+        "name": "series_table",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      },
+      {
+        "name": "window_specification",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
       },
       {
         "name": "window_order_by_clause",
@@ -22832,6 +23317,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "window_specification",
+        "accepts": [
+          "any"
+        ],
         "description": "OVER clause."
       }
     ],
@@ -23026,6 +23514,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "precision",
+        "accepts": [
+          "numeric"
+        ],
         "description": "Fractional-second digits."
       }
     ],
@@ -23186,6 +23677,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "precision",
+        "accepts": [
+          "numeric"
+        ],
         "description": "Fractional-second digits."
       }
     ],
@@ -23206,6 +23700,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "signatures": [
       "DAYNAME(<date>)"
     ],
+    "params": [
+      {
+        "name": "date",
+        "accepts": [
+          "datetime"
+        ],
+        "description": ""
+      }
+    ],
     "returnType": "NVARCHAR",
     "description": "Weekday name, such as MONDAY."
   },
@@ -23223,6 +23726,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "signatures": [
       "DAYOFMONTH(<date>)"
     ],
+    "params": [
+      {
+        "name": "date",
+        "accepts": [
+          "datetime"
+        ],
+        "description": ""
+      }
+    ],
     "returnType": "INTEGER",
     "description": "Day of the month, 1 to 31."
   },
@@ -23239,6 +23751,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "signatures": [
       "DAYOFYEAR(<date>)"
+    ],
+    "params": [
+      {
+        "name": "date",
+        "accepts": [
+          "datetime"
+        ],
+        "description": ""
+      }
     ],
     "returnType": "INTEGER",
     "description": "Day of the year, 1 to 366."
@@ -23260,10 +23781,16 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "date_1",
+        "accepts": [
+          "TIMESTAMP"
+        ],
         "description": "Start date or timestamp."
       },
       {
         "name": "date_2",
+        "accepts": [
+          "TIMESTAMP"
+        ],
         "description": "End date or timestamp."
       }
     ],
@@ -23374,6 +23901,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "window_specification",
+        "accepts": [
+          "any"
+        ],
         "description": "OVER clause."
       }
     ],
@@ -23397,18 +23927,30 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "expression",
+        "accepts": [
+          "any"
+        ],
         "description": "Samples taken at a constant interval."
       },
       {
         "name": "N",
+        "accepts": [
+          "numeric"
+        ],
         "description": "Power of 2."
       },
       {
         "name": "series_orderby",
+        "accepts": [
+          "any"
+        ],
         "description": "Allowed only for an equidistant series."
       },
       {
         "name": "order_by_clause",
+        "accepts": [
+          "any"
+        ],
         "description": "Row order."
       }
     ],
@@ -23488,6 +24030,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "database_name",
+        "accepts": [
+          "character"
+        ],
         "description": ""
       }
     ],
@@ -23510,6 +24055,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "root_keytype_list",
+        "accepts": [
+          "any"
+        ],
         "description": "Root key types to export; all types when omitted."
       }
     ],
@@ -23568,6 +24116,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "signatures": [
       "ESCAPE_DOUBLE_QUOTES(<value>)"
     ],
+    "params": [
+      {
+        "name": "value",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      }
+    ],
     "returnType": "NVARCHAR",
     "description": "Doubles every double quote, for safe use inside a quoted identifier."
   },
@@ -23584,6 +24141,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "signatures": [
       "ESCAPE_SINGLE_QUOTES(<value>)"
+    ],
+    "params": [
+      {
+        "name": "value",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      }
     ],
     "returnType": "NVARCHAR",
     "description": "Doubles every single quote, for safe use inside a string literal."
@@ -23662,6 +24228,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "signatures": [
       "EXP(<number>)"
     ],
+    "params": [
+      {
+        "name": "number",
+        "accepts": [
+          "numeric"
+        ],
+        "description": ""
+      }
+    ],
     "returnType": "DOUBLE",
     "description": "e raised to the given power."
   },
@@ -23682,6 +24257,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "expression_macro_alias",
+        "accepts": [
+          "any"
+        ],
         "description": "Name of an expression macro defined on the view."
       }
     ],
@@ -23706,6 +24284,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       {
         "name": "date",
         "keyword": "FROM",
+        "accepts": [
+          "datetime"
+        ],
         "description": "Date, time or timestamp value."
       }
     ],
@@ -23730,14 +24311,23 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "expression",
+        "accepts": [
+          "any"
+        ],
         "description": ""
       },
       {
         "name": "order_by_clause",
+        "accepts": [
+          "any"
+        ],
         "description": "Row order."
       },
       {
         "name": "window_specification",
+        "accepts": [
+          "any"
+        ],
         "description": "OVER clause."
       }
     ],
@@ -23757,6 +24347,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "signatures": [
       "FLOOR(<number>)"
+    ],
+    "params": [
+      {
+        "name": "number",
+        "accepts": [
+          "numeric"
+        ],
+        "description": ""
+      }
     ],
     "returnType": "DECIMAL",
     "description": "Rounds down to the nearest integer."
@@ -23778,10 +24377,16 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "password_length",
+        "accepts": [
+          "numeric"
+        ],
         "description": "Password length."
       },
       {
         "name": "usergroup_name",
+        "accepts": [
+          "character"
+        ],
         "description": "Specifies a usergroup name."
       }
     ],
@@ -23870,6 +24475,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "table_ref",
+        "accepts": [
+          "any"
+        ],
         "description": "Virtual table, synonym or projection view on a Delta Lake table."
       }
     ],
@@ -24050,6 +24658,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "signatures": [
       "GREATEST(<argument> [{, <argument>}...])"
     ],
+    "params": [
+      {
+        "name": "argument",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      }
+    ],
     "returnType": "type of the arguments",
     "description": "Largest argument."
   },
@@ -24069,7 +24686,17 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "params": [
       {
+        "name": "search_string",
+        "accepts": [
+          "character"
+        ],
+        "description": ""
+      },
+      {
         "name": "score_columns",
+        "accepts": [
+          "any"
+        ],
         "description": "{ <single_column>"
       },
       {
@@ -24162,6 +24789,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "signatures": [
       "GROUPING(<column_name>)"
     ],
+    "params": [
+      {
+        "name": "column_name",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      }
+    ],
     "returnType": "INTEGER",
     "description": "1 when the column is aggregated away in the current grouping set, otherwise 0."
   },
@@ -24178,6 +24814,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "signatures": [
       "GROUPING_ID(<column_name_list>)"
+    ],
+    "params": [
+      {
+        "name": "column_name_list",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      }
     ],
     "returnType": "INTEGER",
     "description": "Bit mask that tells which grouping set a row comes from."
@@ -24199,10 +24844,16 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "left_hand_side",
+        "accepts": [
+          "character"
+        ],
         "description": ""
       },
       {
         "name": "right_hand_side",
+        "accepts": [
+          "character"
+        ],
         "description": ""
       }
     ],
@@ -24226,6 +24877,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "argument",
+        "accepts": [
+          "binary"
+        ],
         "description": "Specifies a VARBINARY value."
       }
     ],
@@ -24249,6 +24903,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "argument",
+        "accepts": [
+          "binary"
+        ],
         "description": "VARBINARY value."
       }
     ],
@@ -24268,6 +24925,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "signatures": [
       "HEXTOBIN(<hexadecimal_string>)"
+    ],
+    "params": [
+      {
+        "name": "hexadecimal_string",
+        "accepts": [
+          "character"
+        ],
+        "description": ""
+      }
     ],
     "returnType": "VARBINARY",
     "description": "Hex string to VARBINARY."
@@ -24289,6 +24955,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "string",
+        "accepts": [
+          "character"
+        ],
         "description": "Hexadecimal string."
       }
     ],
@@ -24457,6 +25126,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "expression",
+        "accepts": [
+          "any"
+        ],
         "description": "Key component; any type that can be cast to NVARCHAR."
       }
     ],
@@ -24781,6 +25453,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "text_column",
+        "accepts": [
+          "any"
+        ],
         "description": "Column of type TEXT or with a fulltext index, searched with CONTAINS."
       }
     ],
@@ -24801,6 +25476,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "signatures": [
       "HOUR(<time>)"
     ],
+    "params": [
+      {
+        "name": "time",
+        "accepts": [
+          "datetime"
+        ],
+        "description": ""
+      }
+    ],
     "returnType": "INTEGER",
     "description": "Hour, 0 to 23."
   },
@@ -24817,6 +25501,22 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "signatures": [
       "IFNULL(<expression1>, <expression2>)"
+    ],
+    "params": [
+      {
+        "name": "expression1",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      },
+      {
+        "name": "expression2",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      }
     ],
     "returnType": "type of <expression1>",
     "description": "<expression1> unless it is NULL, else <expression2>."
@@ -24869,6 +25569,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "column_name",
+        "accepts": [
+          "any"
+        ],
         "description": "Column with a full-text index."
       }
     ],
@@ -24891,6 +25594,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "column_name",
+        "accepts": [
+          "any"
+        ],
         "description": "Column with a full-text index."
       }
     ],
@@ -24909,6 +25615,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "signatures": [
       "INDEXING_STATUS(<column_name>)"
+    ],
+    "params": [
+      {
+        "name": "column_name",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      }
     ],
     "returnType": "VARCHAR",
     "description": "Full-text indexing state of each value in the column."
@@ -24947,6 +25662,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "inputString",
+        "accepts": [
+          "NVARCHAR"
+        ],
         "description": ""
       }
     ],
@@ -24988,11 +25706,17 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       {
         "name": "table_name",
         "type": "TABLE",
+        "accepts": [
+          "TABLE"
+        ],
         "description": "Table to check."
       },
       {
         "name": "table_variable",
         "type": "TABLE",
+        "accepts": [
+          "TABLE"
+        ],
         "description": "Table variable to check (`:<identifier>`)."
       }
     ],
@@ -25032,10 +25756,16 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "value",
+        "accepts": [
+          "character"
+        ],
         "description": "String to check."
       },
       {
         "name": "max_tokens",
+        "accepts": [
+          "numeric"
+        ],
         "description": "Most tokens allowed in <value>; default 1."
       }
     ],
@@ -25056,6 +25786,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "signatures": [
       "ISOWEEK(<date>)"
     ],
+    "params": [
+      {
+        "name": "date",
+        "accepts": [
+          "datetime"
+        ],
+        "description": ""
+      }
+    ],
     "returnType": "NVARCHAR",
     "description": "ISO year and week, such as `2026-W47`."
   },
@@ -25074,6 +25813,27 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       "JSON_QUERY(<json_doc>, '<json_path>' [RETURNING {NVARCHAR(<n>) | JSON}] [WRAPPER] [ON EMPTY] [ON ERROR])"
     ],
     "params": [
+      {
+        "name": "json_doc",
+        "accepts": [
+          "character"
+        ],
+        "description": ""
+      },
+      {
+        "name": "json_path",
+        "accepts": [
+          "character"
+        ],
+        "description": ""
+      },
+      {
+        "name": "n",
+        "accepts": [
+          "numeric"
+        ],
+        "description": ""
+      },
       {
         "name": "JSON_API_common_syntax",
         "description": "JSON document and path."
@@ -25146,11 +25906,31 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "json_doc",
+        "accepts": [
+          "character"
+        ],
         "description": "JSON document (string or JSON column)."
       },
       {
         "name": "json_path",
+        "accepts": [
+          "character"
+        ],
         "description": "SQL/JSON path expression, as a string literal."
+      },
+      {
+        "name": "data_type",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      },
+      {
+        "name": "val",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
       },
       {
         "name": "RETURNING",
@@ -25206,11 +25986,19 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       {
         "name": "vector1",
         "type": "REAL_VECTOR or HALF_VECTOR",
+        "accepts": [
+          "REAL_VECTOR",
+          "HALF_VECTOR"
+        ],
         "description": "Specifies the first vector."
       },
       {
         "name": "vector2",
         "type": "REAL_VECTOR or HALF_VECTOR",
+        "accepts": [
+          "REAL_VECTOR",
+          "HALF_VECTOR"
+        ],
         "description": "Specifies the second vector."
       }
     ],
@@ -25232,6 +26020,10 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       {
         "name": "vector",
         "type": "REAL_VECTOR or HALF_VECTOR",
+        "accepts": [
+          "REAL_VECTOR",
+          "HALF_VECTOR"
+        ],
         "description": "Specifies the vector."
       }
     ],
@@ -25253,6 +26045,10 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       {
         "name": "vector",
         "type": "REAL_VECTOR or HALF_VECTOR",
+        "accepts": [
+          "REAL_VECTOR",
+          "HALF_VECTOR"
+        ],
         "description": "Specifies the vector."
       }
     ],
@@ -25290,11 +26086,31 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "params": [
       {
+        "name": "expression",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      },
+      {
         "name": "offset",
+        "accepts": [
+          "numeric"
+        ],
         "description": "Rows back from the current one; non-negative, default 1."
       },
       {
+        "name": "default_expr",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      },
+      {
         "name": "window_specification",
+        "accepts": [
+          "any"
+        ],
         "description": "OVER clause."
       }
     ],
@@ -25314,6 +26130,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "signatures": [
       "LANGUAGE(<column_name>)"
     ],
+    "params": [
+      {
+        "name": "column_name",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      }
+    ],
     "returnType": "NVARCHAR",
     "description": "Language detected for each value of a full-text indexed column."
   },
@@ -25330,6 +26155,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "signatures": [
       "LAST_DAY(<date>)"
+    ],
+    "params": [
+      {
+        "name": "date",
+        "accepts": [
+          "datetime"
+        ],
+        "description": ""
+      }
     ],
     "returnType": "DATE",
     "description": "Last day of the date's month."
@@ -25352,14 +26186,23 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "expression",
+        "accepts": [
+          "any"
+        ],
         "description": ""
       },
       {
         "name": "order_by_clause",
+        "accepts": [
+          "any"
+        ],
         "description": "Row order."
       },
       {
         "name": "window_specification",
+        "accepts": [
+          "any"
+        ],
         "description": "OVER clause."
       }
     ],
@@ -25380,6 +26223,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "signatures": [
       "LCASE(<string>)"
     ],
+    "params": [
+      {
+        "name": "string",
+        "accepts": [
+          "character"
+        ],
+        "description": ""
+      }
+    ],
     "returnType": "type of <string>",
     "description": "Lower-case copy of the string."
   },
@@ -25399,11 +26251,31 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "params": [
       {
+        "name": "expression",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      },
+      {
         "name": "offset",
+        "accepts": [
+          "numeric"
+        ],
         "description": "Rows ahead of the current one; <default_expr> is used past the partition end."
       },
       {
+        "name": "default_expr",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      },
+      {
         "name": "window_specification",
+        "accepts": [
+          "any"
+        ],
         "description": "OVER clause."
       }
     ],
@@ -25423,6 +26295,22 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "signatures": [
       "LEAST(<argument_1> [, <argument_2>]...)"
+    ],
+    "params": [
+      {
+        "name": "argument_1",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      },
+      {
+        "name": "argument_2",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      }
     ],
     "returnType": "type of the arguments",
     "description": "Smallest argument."
@@ -25444,10 +26332,16 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "string",
+        "accepts": [
+          "character"
+        ],
         "description": ""
       },
       {
         "name": "number",
+        "accepts": [
+          "numeric"
+        ],
         "description": "Number of characters to keep."
       }
     ],
@@ -25467,6 +26361,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "signatures": [
       "LENGTH(<string>)"
+    ],
+    "params": [
+      {
+        "name": "string",
+        "accepts": [
+          "character"
+        ],
+        "description": ""
+      }
     ],
     "returnType": "INTEGER",
     "description": "Character count."
@@ -25488,19 +26391,49 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "expression",
+        "accepts": [
+          "any"
+        ],
         "description": "Input column."
       },
       {
         "name": "ModeArgument",
+        "accepts": [
+          "any"
+        ],
         "description": "Extrapolation mode for leading and trailing NULLs."
+      },
+      {
+        "name": "Value1Argument",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      },
+      {
+        "name": "Value2Argument",
+        "accepts": [
+          "numeric"
+        ],
+        "description": ""
+      },
+      {
+        "name": "window_partition_by_clause",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      },
+      {
+        "name": "window_order_by_clause",
+        "accepts": [
+          "any"
+        ],
+        "description": "Determines the sort order."
       },
       {
         "name": "table_schema",
         "description": "Base table name, not a correlation name."
-      },
-      {
-        "name": "window_order_by_clause",
-        "description": "Determines the sort order."
       }
     ],
     "returnType": "DOUBLE",
@@ -25519,6 +26452,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "signatures": [
       "LN(<number>)"
+    ],
+    "params": [
+      {
+        "name": "number",
+        "accepts": [
+          "numeric"
+        ],
+        "description": ""
+      }
     ],
     "returnType": "DOUBLE",
     "description": "Natural logarithm."
@@ -25540,22 +26482,37 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "time",
+        "accepts": [
+          "TIMESTAMP"
+        ],
         "description": "Local timestamp."
       },
       {
         "name": "timezone",
+        "accepts": [
+          "character"
+        ],
         "description": "Time zone of <time>; the session time zone when omitted."
       },
       {
         "name": "timezone_dataset",
+        "accepts": [
+          "character"
+        ],
         "description": "Time zone dataset, such as `'platform'` or `'sap'`."
       },
       {
         "name": "source_schema",
+        "accepts": [
+          "character"
+        ],
         "description": "Schema that holds the time zone tables."
       },
       {
         "name": "error_clause",
+        "accepts": [
+          "any"
+        ],
         "description": "Error handling for invalid input."
       }
     ],
@@ -25575,6 +26532,36 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "signatures": [
       "LOCATE(<haystack>, <needle>, [<start_position>], [<occurrences>])"
+    ],
+    "params": [
+      {
+        "name": "haystack",
+        "accepts": [
+          "character"
+        ],
+        "description": ""
+      },
+      {
+        "name": "needle",
+        "accepts": [
+          "character"
+        ],
+        "description": ""
+      },
+      {
+        "name": "start_position",
+        "accepts": [
+          "numeric"
+        ],
+        "description": ""
+      },
+      {
+        "name": "occurrences",
+        "accepts": [
+          "numeric"
+        ],
+        "description": ""
+      }
     ],
     "returnType": "INTEGER",
     "description": "1-based position of <needle> in <haystack>, or 0 when absent."
@@ -25596,30 +26583,51 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "regex_position_start_or_after",
+        "accepts": [
+          "numeric"
+        ],
         "description": "START returns the first matched character; AFTER returns the position after the match."
       },
       {
         "name": "pattern",
+        "accepts": [
+          "character"
+        ],
         "description": "PCRE pattern."
       },
       {
         "name": "flag",
+        "accepts": [
+          "any"
+        ],
         "description": "Match flags, such as `'i'` for case-insensitive."
       },
       {
         "name": "regex_subject_string",
+        "accepts": [
+          "character"
+        ],
         "description": "String to search."
       },
       {
         "name": "start_position",
+        "accepts": [
+          "numeric"
+        ],
         "description": "1-based character position to start at."
       },
       {
         "name": "regex_occurrence",
+        "accepts": [
+          "numeric"
+        ],
         "description": "Which match to report, counted from 1."
       },
       {
         "name": "regex_capture_group",
+        "accepts": [
+          "numeric"
+        ],
         "description": "Capture group number; 0 is the whole match."
       }
     ],
@@ -25640,6 +26648,22 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "signatures": [
       "LOG(<base>, <number>)"
     ],
+    "params": [
+      {
+        "name": "base",
+        "accepts": [
+          "numeric"
+        ],
+        "description": ""
+      },
+      {
+        "name": "number",
+        "accepts": [
+          "numeric"
+        ],
+        "description": ""
+      }
+    ],
     "returnType": "DOUBLE",
     "description": "Logarithm of <number> to base <base>."
   },
@@ -25656,6 +26680,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "signatures": [
       "LOWER(<string>)"
+    ],
+    "params": [
+      {
+        "name": "string",
+        "accepts": [
+          "character"
+        ],
+        "description": ""
+      }
     ],
     "returnType": "type of <string>",
     "description": "Lower-case copy of the string."
@@ -25677,14 +26710,23 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "string",
+        "accepts": [
+          "character"
+        ],
         "description": ""
       },
       {
         "name": "number",
+        "accepts": [
+          "numeric"
+        ],
         "description": "Target length."
       },
       {
         "name": "pattern",
+        "accepts": [
+          "character"
+        ],
         "description": "Fill characters; spaces when omitted."
       }
     ],
@@ -25704,6 +26746,22 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "signatures": [
       "LTRIM(<string> [, <remove_set>])"
+    ],
+    "params": [
+      {
+        "name": "string",
+        "accepts": [
+          "character"
+        ],
+        "description": ""
+      },
+      {
+        "name": "remove_set",
+        "accepts": [
+          "character"
+        ],
+        "description": ""
+      }
     ],
     "returnType": "type of <string>",
     "description": "Removes leading spaces, or the characters in <remove_set>."
@@ -25725,11 +26783,31 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "expression",
+        "accepts": [
+          "any"
+        ],
         "description": "Value compared with each <search_value>."
       },
       {
         "name": "search_value",
+        "accepts": [
+          "any"
+        ],
         "description": "Candidate value; its <result> is returned on a match."
+      },
+      {
+        "name": "result",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      },
+      {
+        "name": "default_result",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
       }
     ],
     "returnType": "type of <result>",
@@ -25828,10 +26906,16 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "expression",
+        "accepts": [
+          "any"
+        ],
         "description": ""
       },
       {
         "name": "window_specification",
+        "accepts": [
+          "any"
+        ],
         "description": "OVER clause."
       }
     ],
@@ -25877,10 +26961,16 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "expression",
+        "accepts": [
+          "any"
+        ],
         "description": "Numeric input."
       },
       {
         "name": "window_specification",
+        "accepts": [
+          "any"
+        ],
         "description": "OVER clause."
       }
     ],
@@ -25905,14 +26995,25 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       {
         "name": "array_or_vector",
         "type": "ARRAY, REAL_VECTOR or HALF_VECTOR",
+        "accepts": [
+          "ARRAY",
+          "REAL_VECTOR",
+          "HALF_VECTOR"
+        ],
         "description": "ARRAY or vector to read from."
       },
       {
         "name": "position",
+        "accepts": [
+          "numeric"
+        ],
         "description": "1-based element position."
       },
       {
         "name": "default_value",
+        "accepts": [
+          "any"
+        ],
         "description": "Value returned when <position> is past the end."
       }
     ],
@@ -25935,6 +27036,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "column_name",
+        "accepts": [
+          "any"
+        ],
         "description": "Column with a full-text index."
       }
     ],
@@ -25959,10 +27063,16 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "expression",
+        "accepts": [
+          "any"
+        ],
         "description": ""
       },
       {
         "name": "window_specification",
+        "accepts": [
+          "any"
+        ],
         "description": "OVER clause."
       }
     ],
@@ -25983,6 +27093,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "signatures": [
       "MINUTE(<time>)"
     ],
+    "params": [
+      {
+        "name": "time",
+        "accepts": [
+          "datetime"
+        ],
+        "description": ""
+      }
+    ],
     "returnType": "INTEGER",
     "description": "Minute, 0 to 59."
   },
@@ -25999,6 +27118,22 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "signatures": [
       "MOD(<number>, <divisor>)"
+    ],
+    "params": [
+      {
+        "name": "number",
+        "accepts": [
+          "numeric"
+        ],
+        "description": ""
+      },
+      {
+        "name": "divisor",
+        "accepts": [
+          "numeric"
+        ],
+        "description": ""
+      }
     ],
     "returnType": "type of <number>",
     "description": "Remainder of <number> divided by <divisor>."
@@ -26017,6 +27152,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "signatures": [
       "MONTH(<date>)"
     ],
+    "params": [
+      {
+        "name": "date",
+        "accepts": [
+          "datetime"
+        ],
+        "description": ""
+      }
+    ],
     "returnType": "INTEGER",
     "description": "Month number, 1 to 12."
   },
@@ -26033,6 +27177,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "signatures": [
       "MONTHNAME(<date>)"
+    ],
+    "params": [
+      {
+        "name": "date",
+        "accepts": [
+          "datetime"
+        ],
+        "description": ""
+      }
     ],
     "returnType": "NVARCHAR",
     "description": "Month name, such as JANUARY."
@@ -26051,6 +27204,22 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "signatures": [
       "MONTHS_BETWEEN(<date_1>, <date_2>)"
     ],
+    "params": [
+      {
+        "name": "date_1",
+        "accepts": [
+          "datetime"
+        ],
+        "description": ""
+      },
+      {
+        "name": "date_2",
+        "accepts": [
+          "datetime"
+        ],
+        "description": ""
+      }
+    ],
     "returnType": "INTEGER",
     "description": "Months from <date_1> to <date_2>."
   },
@@ -26067,6 +27236,22 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "signatures": [
       "NANO100_BETWEEN(<timestamp_1>, <timestamp_2>)"
+    ],
+    "params": [
+      {
+        "name": "timestamp_1",
+        "accepts": [
+          "datetime"
+        ],
+        "description": ""
+      },
+      {
+        "name": "timestamp_2",
+        "accepts": [
+          "datetime"
+        ],
+        "description": ""
+      }
     ],
     "returnType": "BIGINT",
     "description": "Difference between two timestamps in 100-nanosecond units."
@@ -26100,6 +27285,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "signatures": [
       "NCHAR(<number>)"
     ],
+    "params": [
+      {
+        "name": "number",
+        "accepts": [
+          "numeric"
+        ],
+        "description": ""
+      }
+    ],
     "returnType": "NVARCHAR",
     "description": "Unicode character for a code point."
   },
@@ -26116,6 +27310,22 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "signatures": [
       "NDIV0(<numerator>, <denominator>)"
+    ],
+    "params": [
+      {
+        "name": "numerator",
+        "accepts": [
+          "numeric"
+        ],
+        "description": ""
+      },
+      {
+        "name": "denominator",
+        "accepts": [
+          "numeric"
+        ],
+        "description": ""
+      }
     ],
     "returnType": "numeric (type of the division)",
     "description": "Division that yields 0 instead of an error when <denominator> is 0."
@@ -26168,6 +27378,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "signatures": [
       "NEXT_DAY(<date>)"
     ],
+    "params": [
+      {
+        "name": "date",
+        "accepts": [
+          "datetime"
+        ],
+        "description": ""
+      }
+    ],
     "returnType": "DATE",
     "description": "Date one day later."
   },
@@ -26188,10 +27407,16 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "character_value_expression",
+        "accepts": [
+          "character"
+        ],
         "description": "NVARCHAR string."
       },
       {
         "name": "normalized_format",
+        "accepts": [
+          "any"
+        ],
         "description": "Unicode normalization form: NFC, NFD, NFKC or NFKD."
       }
     ],
@@ -26233,18 +27458,30 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "expression",
+        "accepts": [
+          "any"
+        ],
         "description": ""
       },
       {
         "name": "position",
+        "accepts": [
+          "numeric"
+        ],
         "description": "1-based row position."
       },
       {
         "name": "order_by_clause",
+        "accepts": [
+          "any"
+        ],
         "description": "Row order."
       },
       {
         "name": "window_specification",
+        "accepts": [
+          "any"
+        ],
         "description": "OVER clause."
       }
     ],
@@ -26268,10 +27505,16 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "number_of_buckets",
+        "accepts": [
+          "numeric"
+        ],
         "description": "Bucket count."
       },
       {
         "name": "window_specification",
+        "accepts": [
+          "any"
+        ],
         "description": "OVER clause."
       }
     ],
@@ -26291,6 +27534,22 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "signatures": [
       "NULLIF(<expression1>, <expression2>)"
+    ],
+    "params": [
+      {
+        "name": "expression1",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      },
+      {
+        "name": "expression2",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      }
     ],
     "returnType": "type of <expression1>, or INTEGER for TINYINT and SMALLINT",
     "description": "NULL when both expressions are equal, else <expression1>."
@@ -26312,6 +27571,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "integer",
+        "accepts": [
+          "numeric"
+        ],
         "description": "Integer value."
       }
     ],
@@ -26335,18 +27597,30 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "pattern",
+        "accepts": [
+          "character"
+        ],
         "description": "PCRE pattern."
       },
       {
         "name": "flag",
+        "accepts": [
+          "any"
+        ],
         "description": "Match flags, such as `'i'` for case-insensitive."
       },
       {
         "name": "regex_subject_string",
+        "accepts": [
+          "character"
+        ],
         "description": "String to search."
       },
       {
         "name": "start_position",
+        "accepts": [
+          "numeric"
+        ],
         "description": "1-based character position to start at."
       }
     ],
@@ -26451,6 +27725,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "signatures": [
       "PARSE_JSON(<json_string>)"
     ],
+    "params": [
+      {
+        "name": "json_string",
+        "accepts": [
+          "character"
+        ],
+        "description": ""
+      }
+    ],
     "returnType": "JSON",
     "description": "Parses a string into a native SAP HANA Cloud JSON document value."
   },
@@ -26496,6 +27779,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "value",
+        "accepts": [
+          "any"
+        ],
         "description": "Candidate value for a HASH-partitioning column."
       }
     ],
@@ -26519,6 +27805,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "window_specification",
+        "accepts": [
+          "any"
+        ],
         "description": "OVER clause."
       }
     ],
@@ -26541,7 +27830,24 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "params": [
       {
+        "name": "constant_literal",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      },
+      {
+        "name": "expression",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      },
+      {
         "name": "window_specification",
+        "accepts": [
+          "any"
+        ],
         "description": "OVER clause."
       }
     ],
@@ -26564,7 +27870,24 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "params": [
       {
+        "name": "constant_literal",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      },
+      {
+        "name": "expression",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      },
+      {
         "name": "window_specification",
+        "accepts": [
+          "any"
+        ],
         "description": "OVER clause."
       }
     ],
@@ -26587,6 +27910,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "column_name",
+        "accepts": [
+          "any"
+        ],
         "description": "Column with a full-text index."
       }
     ],
@@ -26607,6 +27933,22 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "signatures": [
       "POWER(<base>, <exponent>)"
     ],
+    "params": [
+      {
+        "name": "base",
+        "accepts": [
+          "numeric"
+        ],
+        "description": ""
+      },
+      {
+        "name": "exponent",
+        "accepts": [
+          "numeric"
+        ],
+        "description": ""
+      }
+    ],
     "returnType": "DOUBLE",
     "description": "<base> to the power <exponent>."
   },
@@ -26623,6 +27965,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "signatures": [
       "PRODUCT([DISTINCT | ALL] <expression>)"
+    ],
+    "params": [
+      {
+        "name": "expression",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      }
     ],
     "returnType": "NUMERIC",
     "returnDescription": "The guides name no result type.",
@@ -26641,6 +27992,22 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "signatures": [
       "QUARTER(<date>, [, <start_month>])"
+    ],
+    "params": [
+      {
+        "name": "date",
+        "accepts": [
+          "datetime"
+        ],
+        "description": ""
+      },
+      {
+        "name": "start_month",
+        "accepts": [
+          "numeric"
+        ],
+        "description": ""
+      }
     ],
     "returnType": "NVARCHAR",
     "description": "Quarter as `YYYY-Qn`; <start_month> shifts the fiscal year start."
@@ -26695,6 +28062,34 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "params": [
       {
+        "name": "training_set_size",
+        "accepts": [
+          "numeric"
+        ],
+        "description": ""
+      },
+      {
+        "name": "validation_set_size",
+        "accepts": [
+          "numeric"
+        ],
+        "description": ""
+      },
+      {
+        "name": "test_set_size",
+        "accepts": [
+          "numeric"
+        ],
+        "description": ""
+      },
+      {
+        "name": "seed",
+        "accepts": [
+          "numeric"
+        ],
+        "description": ""
+      },
+      {
         "name": "window_specification",
         "description": "OVER clause."
       }
@@ -26719,6 +28114,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "window_specification",
+        "accepts": [
+          "any"
+        ],
         "description": "OVER clause."
       }
     ],
@@ -26866,6 +28264,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "signatures": [
       "RECORD_COMMIT_TIMESTAMP(<table_name_or_alias>)"
     ],
+    "params": [
+      {
+        "name": "table_name_or_alias",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      }
+    ],
     "returnType": "BIGINT",
     "description": "Commit timestamp of each row's last change."
   },
@@ -26887,11 +28294,17 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       {
         "name": "table_name",
         "type": "TABLE",
+        "accepts": [
+          "TABLE"
+        ],
         "description": "Table to count."
       },
       {
         "name": "table_variable",
         "type": "TABLE",
+        "accepts": [
+          "TABLE"
+        ],
         "description": "Table variable to count (`:<identifier>`)."
       }
     ],
@@ -26916,6 +28329,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       {
         "name": "table",
         "type": "TABLE",
+        "accepts": [
+          "TABLE"
+        ],
         "description": "Column or row table."
       }
     ],
@@ -26964,14 +28380,23 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "original_string",
+        "accepts": [
+          "character"
+        ],
         "description": ""
       },
       {
         "name": "search_string",
+        "accepts": [
+          "character"
+        ],
         "description": "Text to find."
       },
       {
         "name": "replace_string",
+        "accepts": [
+          "character"
+        ],
         "description": "Text to put in its place."
       }
     ],
@@ -26995,26 +28420,44 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "pattern",
+        "accepts": [
+          "character"
+        ],
         "description": "PCRE pattern."
       },
       {
         "name": "flag",
+        "accepts": [
+          "any"
+        ],
         "description": "Match flags, such as `'i'` for case-insensitive."
       },
       {
         "name": "regex_subject_string",
+        "accepts": [
+          "character"
+        ],
         "description": "String to search."
       },
       {
         "name": "replacement_string",
+        "accepts": [
+          "character"
+        ],
         "description": "Text for each match; empty when omitted."
       },
       {
         "name": "start_position",
+        "accepts": [
+          "numeric"
+        ],
         "description": "1-based character position to start at."
       },
       {
         "name": "regex_replace_occurrence",
+        "accepts": [
+          "numeric"
+        ],
         "description": "Which match to replace, or ALL (default)."
       }
     ],
@@ -27072,10 +28515,16 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "string",
+        "accepts": [
+          "character"
+        ],
         "description": ""
       },
       {
         "name": "number",
+        "accepts": [
+          "numeric"
+        ],
         "description": "Number of characters (bytes for binary input) to keep."
       }
     ],
@@ -27099,14 +28548,23 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "number",
+        "accepts": [
+          "numeric"
+        ],
         "description": ""
       },
       {
         "name": "position",
+        "accepts": [
+          "numeric"
+        ],
         "description": "Digits after the decimal point; negative values round to the left of it."
       },
       {
         "name": "rounding_mode",
+        "accepts": [
+          "any"
+        ],
         "description": "Rounding mode, such as ROUND_HALF_UP (default), ROUND_HALF_EVEN or ROUND_DOWN."
       }
     ],
@@ -27130,6 +28588,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "window_specification",
+        "accepts": [
+          "any"
+        ],
         "description": "OVER clause."
       }
     ],
@@ -27153,14 +28614,23 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "string",
+        "accepts": [
+          "character"
+        ],
         "description": ""
       },
       {
         "name": "number",
+        "accepts": [
+          "numeric"
+        ],
         "description": "Target length."
       },
       {
         "name": "pattern",
+        "accepts": [
+          "character"
+        ],
         "description": "Fill characters; spaces when omitted."
       }
     ],
@@ -27180,6 +28650,22 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "signatures": [
       "RTRIM(<string> [,<remove_set>])"
+    ],
+    "params": [
+      {
+        "name": "string",
+        "accepts": [
+          "character"
+        ],
+        "description": ""
+      },
+      {
+        "name": "remove_set",
+        "accepts": [
+          "character"
+        ],
+        "description": ""
+      }
     ],
     "returnType": "type of <string>",
     "description": "Removes trailing spaces, or the characters in <remove_set>."
@@ -27201,7 +28687,17 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "params": [
       {
+        "name": "search_string",
+        "accepts": [
+          "character"
+        ],
+        "description": ""
+      },
+      {
         "name": "score_columns",
+        "accepts": [
+          "any"
+        ],
         "description": "{ <single_column>"
       },
       {
@@ -27314,6 +28810,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "signatures": [
       "SECOND(<time>)"
     ],
+    "params": [
+      {
+        "name": "time",
+        "accepts": [
+          "datetime"
+        ],
+        "description": ""
+      }
+    ],
     "returnType": "DECIMAL",
     "description": "Seconds, with fractions."
   },
@@ -27330,6 +28835,22 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "signatures": [
       "SECONDS_BETWEEN(<date_1>, <date_2>)"
+    ],
+    "params": [
+      {
+        "name": "date_1",
+        "accepts": [
+          "datetime"
+        ],
+        "description": ""
+      },
+      {
+        "name": "date_2",
+        "accepts": [
+          "datetime"
+        ],
+        "description": ""
+      }
     ],
     "returnType": "BIGINT",
     "description": "Seconds from <date_1> to <date_2>."
@@ -27767,18 +29288,32 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "element_number",
+        "accepts": [
+          "numeric"
+        ],
         "description": "Specifies the element number."
       },
       {
         "name": "increment_by",
+        "accepts": [
+          "any"
+        ],
         "description": "Period size: an integer or interval constant, or an element count over the min-max range."
       },
       {
         "name": "min_value",
+        "accepts": [
+          "numeric",
+          "datetime"
+        ],
         "description": "Specifies the minimum value."
       },
       {
         "name": "max_value",
+        "accepts": [
+          "numeric",
+          "datetime"
+        ],
         "description": "Specifies the maximum value."
       }
     ],
@@ -27802,18 +29337,51 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "filter_parameter",
+        "accepts": [
+          "any"
+        ],
         "description": "Filter settings as named arguments; VALUE (the input column) is required."
       },
       {
+        "name": "expression",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      },
+      {
+        "name": "series_definition",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      },
+      {
+        "name": "series_reference",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      },
+      {
         "name": "window_partition_by_clause",
+        "accepts": [
+          "any"
+        ],
         "description": "PARTITION BY clause."
       },
       {
         "name": "window_order_by_expression",
+        "accepts": [
+          "any"
+        ],
         "description": "Input order."
       },
       {
         "name": "window_frame_clause",
+        "accepts": [
+          "any"
+        ],
         "description": "ROWS frame around the current row."
       }
     ],
@@ -28209,22 +29777,38 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "value",
+        "accepts": [
+          "numeric",
+          "datetime"
+        ],
         "description": "Numeric or datetime value."
       },
       {
         "name": "increment_by",
+        "accepts": [
+          "any"
+        ],
         "description": "Sets the increment value."
       },
       {
         "name": "min_value",
+        "accepts": [
+          "any"
+        ],
         "description": "Sets the minimum period value."
       },
       {
         "name": "max_value",
+        "accepts": [
+          "any"
+        ],
         "description": "Sets the maximum period value."
       },
       {
         "name": "rounding_mode",
+        "accepts": [
+          "any"
+        ],
         "description": "How a value between period boundaries maps to an element: ROUND_HALF_UP, ROUND_HALF_DOWN, ROUND_DOWN or ROUND_UP."
       },
       {
@@ -28252,18 +29836,31 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "value",
+        "accepts": [
+          "numeric",
+          "datetime"
+        ],
         "description": "Numeric or datetime value."
       },
       {
         "name": "increment_by",
+        "accepts": [
+          "any"
+        ],
         "description": "Period length: a number for numeric input, an INTERVAL for datetime input."
       },
       {
         "name": "rounding_mode",
+        "accepts": [
+          "any"
+        ],
         "description": "Rounding direction, such as ROUND_HALF_UP or ROUND_DOWN."
       },
       {
         "name": "alignment_expression",
+        "accepts": [
+          "any"
+        ],
         "description": "Anchor of the period grid; must convert to the type of <value>."
       }
     ],
@@ -28283,6 +29880,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "signatures": [
       "SESSION_CONTEXT(<session_variable>)"
+    ],
+    "params": [
+      {
+        "name": "session_variable",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      }
     ],
     "returnType": "NVARCHAR",
     "description": "Value of a session variable."
@@ -28353,6 +29959,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "signatures": [
       "SIGN(<number>)"
     ],
+    "params": [
+      {
+        "name": "number",
+        "accepts": [
+          "numeric"
+        ],
+        "description": ""
+      }
+    ],
     "returnType": "INTEGER",
     "description": "-1, 0 or 1."
   },
@@ -28370,6 +29985,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "signatures": [
       "SIN(<number>)"
     ],
+    "params": [
+      {
+        "name": "number",
+        "accepts": [
+          "numeric"
+        ],
+        "description": ""
+      }
+    ],
     "returnType": "DOUBLE",
     "description": "Sine of an angle in radians."
   },
@@ -28386,6 +30010,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "signatures": [
       "SINH(<number>)"
+    ],
+    "params": [
+      {
+        "name": "number",
+        "accepts": [
+          "numeric"
+        ],
+        "description": ""
+      }
     ],
     "returnType": "DOUBLE",
     "description": "Hyperbolic sine."
@@ -28406,6 +30039,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "text_column",
+        "accepts": [
+          "any"
+        ],
         "description": "Column of type TEXT or with a fulltext index, searched with CONTAINS."
       }
     ],
@@ -28429,6 +30065,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "string",
+        "accepts": [
+          "character"
+        ],
         "description": ""
       }
     ],
@@ -28551,6 +30190,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "signatures": [
       "SQRT(<number>)"
+    ],
+    "params": [
+      {
+        "name": "number",
+        "accepts": [
+          "numeric"
+        ],
+        "description": ""
+      }
     ],
     "returnType": "DOUBLE",
     "description": "Square root."
@@ -28701,16 +30349,25 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       {
         "name": "geometry_column",
         "type": "ST_GEOMETRY",
+        "accepts": [
+          "ST_GEOMETRY"
+        ],
         "description": "Column of POINT or MULTIPOINT values."
       },
       {
         "name": "radius",
         "type": "DOUBLE",
+        "accepts": [
+          "DOUBLE"
+        ],
         "description": "Alpha radius."
       },
       {
         "name": "unit_of_measure",
         "type": "VARCHAR(128)",
+        "accepts": [
+          "VARCHAR"
+        ],
         "description": "Unit of <radius>."
       }
     ],
@@ -28765,11 +30422,17 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       {
         "name": "geometry_column",
         "type": "ST_GEOMETRY",
+        "accepts": [
+          "ST_GEOMETRY"
+        ],
         "description": "Column of POINT or MULTIPOINT values."
       },
       {
         "name": "fraction",
         "type": "DOUBLE",
+        "accepts": [
+          "DOUBLE"
+        ],
         "description": "A fraction in [0, 1]"
       }
     ],
@@ -28824,11 +30487,17 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       {
         "name": "geometry_column",
         "type": "ST_GEOMETRY",
+        "accepts": [
+          "ST_GEOMETRY"
+        ],
         "description": "Column of POINT or MULTIPOINT values."
       },
       {
         "name": "fraction",
         "type": "DOUBLE",
+        "accepts": [
+          "DOUBLE"
+        ],
         "description": "A fraction in [0, 1]"
       }
     ],
@@ -29111,6 +30780,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       {
         "name": "geometry_column",
         "type": "ST_Geometry",
+        "accepts": [
+          "ST_GEOMETRY"
+        ],
         "description": ""
       }
     ],
@@ -29453,6 +31125,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       {
         "name": "geometry_column",
         "type": "ST_GEOMETRY",
+        "accepts": [
+          "ST_GEOMETRY"
+        ],
         "description": ""
       }
     ],
@@ -29503,6 +31178,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       {
         "name": "geometry_column",
         "type": "ST_Geometry",
+        "accepts": [
+          "ST_GEOMETRY"
+        ],
         "description": "Column of POINT or MULTIPOINT values."
       }
     ],
@@ -29572,6 +31250,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       {
         "name": "geometry_column",
         "type": "ST_Geometry",
+        "accepts": [
+          "ST_GEOMETRY"
+        ],
         "description": ""
       }
     ],
@@ -29831,6 +31512,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       {
         "name": "geometry_column",
         "type": "ST_Geometry",
+        "accepts": [
+          "ST_GEOMETRY"
+        ],
         "description": ""
       }
     ],
@@ -30353,16 +32037,25 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       {
         "name": "size",
         "type": "DOUBLE",
+        "accepts": [
+          "DOUBLE"
+        ],
         "description": "Hexagon edge length."
       },
       {
         "name": "alignment",
         "type": "NVARCHAR",
+        "accepts": [
+          "NVARCHAR"
+        ],
         "description": "'HORIZONTAL', 'VERTICAL'."
       },
       {
         "name": "geometry",
         "type": "ST_Geometry",
+        "accepts": [
+          "ST_GEOMETRY"
+        ],
         "description": "Area the grid must cover."
       }
     ],
@@ -30388,16 +32081,25 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       {
         "name": "cells",
         "type": "INTEGER",
+        "accepts": [
+          "INTEGER"
+        ],
         "description": "Cell count along x or y, depending on whether <alignment> is 'HORIZONTAL' or 'VERTICAL'."
       },
       {
         "name": "alignment",
         "type": "NVARCHAR",
+        "accepts": [
+          "NVARCHAR"
+        ],
         "description": "'HORIZONTAL', 'VERTICAL'."
       },
       {
         "name": "geometry",
         "type": "ST_Geometry",
+        "accepts": [
+          "ST_GEOMETRY"
+        ],
         "description": "Area the grid must cover."
       }
     ],
@@ -30473,6 +32175,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       {
         "name": "geometry_column",
         "type": "ST_Geometry",
+        "accepts": [
+          "ST_GEOMETRY"
+        ],
         "description": ""
       }
     ],
@@ -31035,11 +32740,17 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       {
         "name": "expression",
         "type": "ST_Point",
+        "accepts": [
+          "ST_POINT"
+        ],
         "description": "Point values."
       },
       {
         "name": "order_by_clause",
         "type": "SQL syntax",
+        "accepts": [
+          "any"
+        ],
         "description": "Order in which the points are joined."
       },
       {
@@ -31661,16 +33372,25 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       {
         "name": "sizeX",
         "type": "DOUBLE",
+        "accepts": [
+          "DOUBLE"
+        ],
         "description": "Cell width."
       },
       {
         "name": "sizeY",
         "type": "DOUBLE",
+        "accepts": [
+          "DOUBLE"
+        ],
         "description": "Cell height."
       },
       {
         "name": "geometry",
         "type": "ST_Geometry",
+        "accepts": [
+          "ST_GEOMETRY"
+        ],
         "description": "Area the grid must cover."
       }
     ],
@@ -31696,16 +33416,25 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       {
         "name": "cellsX",
         "type": "INTEGER",
+        "accepts": [
+          "INTEGER"
+        ],
         "description": "Positive cell count along x."
       },
       {
         "name": "cellsY",
         "type": "INTEGER",
+        "accepts": [
+          "INTEGER"
+        ],
         "description": "Positive cell count along y."
       },
       {
         "name": "geometry",
         "type": "ST_Geometry",
+        "accepts": [
+          "ST_GEOMETRY"
+        ],
         "description": "Area the grid must cover."
       }
     ],
@@ -31917,11 +33646,17 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       {
         "name": "size",
         "type": "DOUBLE",
+        "accepts": [
+          "DOUBLE"
+        ],
         "description": "Square cell side length"
       },
       {
         "name": "geometry",
         "type": "ST_Geometry",
+        "accepts": [
+          "ST_GEOMETRY"
+        ],
         "description": "Area the grid must cover."
       }
     ],
@@ -32156,6 +33891,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       {
         "name": "geometry_column",
         "type": "ST_Geometry",
+        "accepts": [
+          "ST_GEOMETRY"
+        ],
         "description": ""
       }
     ],
@@ -32478,10 +34216,16 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "expression",
+        "accepts": [
+          "any"
+        ],
         "description": ""
       },
       {
         "name": "window_specification",
+        "accepts": [
+          "any"
+        ],
         "description": "OVER clause."
       }
     ],
@@ -32503,6 +34247,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "signatures": [
       "STDDEV_POP(<expression>)"
     ],
+    "params": [
+      {
+        "name": "expression",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      }
+    ],
     "returnType": "numeric (by input type)",
     "returnDescription": "By input type: TINYINT -> DECIMAL(9,6), SMALLINT -> DECIMAL(11,6), INTEGER -> DECIMAL(16,6), BIGINT -> DECIMAL(25,6), DECIMAL(p,s) -> DECIMAL(p',s), DECIMAL -> DECIMAL.",
     "description": "Population standard deviation: the square root of VAR_POP."
@@ -32520,6 +34273,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "signatures": [
       "STDDEV_SAMP(<expression>)"
+    ],
+    "params": [
+      {
+        "name": "expression",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      }
     ],
     "returnType": "numeric (by input type)",
     "returnDescription": "By input type: TINYINT -> DECIMAL(9,6), SMALLINT -> DECIMAL(11,6), INTEGER -> DECIMAL(16,6), BIGINT -> DECIMAL(25,6), DECIMAL(p,s) -> DECIMAL(p',s), DECIMAL -> DECIMAL.",
@@ -32542,14 +34304,23 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "expression",
+        "accepts": [
+          "any"
+        ],
         "description": "NVARCHAR or VARBINARY values to join."
       },
       {
         "name": "delimiter",
+        "accepts": [
+          "character"
+        ],
         "description": "Separator between values."
       },
       {
         "name": "order_by_clause",
+        "accepts": [
+          "any"
+        ],
         "description": "Order of the joined values."
       }
     ],
@@ -32587,6 +34358,22 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "signatures": [
       "STRTOBIN(<string>, <codepage>)"
     ],
+    "params": [
+      {
+        "name": "string",
+        "accepts": [
+          "character"
+        ],
+        "description": ""
+      },
+      {
+        "name": "codepage",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      }
+    ],
     "returnType": "VARBINARY",
     "description": "Encodes a string as VARBINARY in the given code page."
   },
@@ -32608,14 +34395,23 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       {
         "name": "array_value_expression",
         "type": "ARRAY",
+        "accepts": [
+          "ARRAY"
+        ],
         "description": ""
       },
       {
         "name": "start_position",
+        "accepts": [
+          "numeric"
+        ],
         "description": "1-based position of the first element to return."
       },
       {
         "name": "length",
+        "accepts": [
+          "numeric"
+        ],
         "description": "Number of elements to return."
       }
     ],
@@ -32656,14 +34452,25 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "string",
+        "accepts": [
+          "character",
+          "binary",
+          "lob"
+        ],
         "description": ""
       },
       {
         "name": "start_position",
+        "accepts": [
+          "numeric"
+        ],
         "description": "1-based start position."
       },
       {
         "name": "string_length",
+        "accepts": [
+          "numeric"
+        ],
         "description": "Specifies the substring length."
       }
     ],
@@ -32687,10 +34494,16 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "string",
+        "accepts": [
+          "character"
+        ],
         "description": ""
       },
       {
         "name": "pattern",
+        "accepts": [
+          "character"
+        ],
         "description": "Separator; the result starts right after its first match."
       }
     ],
@@ -32714,10 +34527,16 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "string",
+        "accepts": [
+          "character"
+        ],
         "description": ""
       },
       {
         "name": "pattern",
+        "accepts": [
+          "character"
+        ],
         "description": "Separator; the result ends right before its first match."
       }
     ],
@@ -32741,11 +34560,45 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "pattern",
+        "accepts": [
+          "character"
+        ],
         "description": "PCRE pattern."
       },
       {
         "name": "flag",
+        "accepts": [
+          "any"
+        ],
         "description": "Match flags, such as `'i'` for case-insensitive."
+      },
+      {
+        "name": "regex_subject_string",
+        "accepts": [
+          "character"
+        ],
+        "description": ""
+      },
+      {
+        "name": "start_position",
+        "accepts": [
+          "numeric"
+        ],
+        "description": ""
+      },
+      {
+        "name": "regex_occurrence",
+        "accepts": [
+          "numeric"
+        ],
+        "description": ""
+      },
+      {
+        "name": "regex_capture_group",
+        "accepts": [
+          "numeric"
+        ],
+        "description": ""
       }
     ],
     "returnType": "NVARCHAR",
@@ -32768,14 +34621,25 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "string",
+        "accepts": [
+          "character",
+          "binary",
+          "lob"
+        ],
         "description": ""
       },
       {
         "name": "start_position",
+        "accepts": [
+          "numeric"
+        ],
         "description": "1-based start position."
       },
       {
         "name": "string_length",
+        "accepts": [
+          "numeric"
+        ],
         "description": "Specifies the substring length."
       }
     ],
@@ -32799,11 +34663,45 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "pattern",
+        "accepts": [
+          "character"
+        ],
         "description": "PCRE pattern."
       },
       {
         "name": "flag",
+        "accepts": [
+          "any"
+        ],
         "description": "Match flags, such as `'i'` for case-insensitive."
+      },
+      {
+        "name": "regex_subject_string",
+        "accepts": [
+          "character"
+        ],
+        "description": ""
+      },
+      {
+        "name": "start_position",
+        "accepts": [
+          "numeric"
+        ],
+        "description": ""
+      },
+      {
+        "name": "regex_occurrence",
+        "accepts": [
+          "numeric"
+        ],
+        "description": ""
+      },
+      {
+        "name": "regex_capture_group",
+        "accepts": [
+          "numeric"
+        ],
+        "description": ""
       }
     ],
     "returnType": "NVARCHAR",
@@ -32824,11 +34722,25 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       {
         "name": "vector",
         "type": "REAL_VECTOR or HALF_VECTOR",
+        "accepts": [
+          "REAL_VECTOR",
+          "HALF_VECTOR"
+        ],
         "description": "Specifies the vector."
       },
       {
         "name": "start_position",
+        "accepts": [
+          "numeric"
+        ],
         "description": "1-based start position."
+      },
+      {
+        "name": "dimension",
+        "accepts": [
+          "numeric"
+        ],
+        "description": ""
       },
       {
         "name": "vector_dimension",
@@ -32856,10 +34768,16 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "expression",
+        "accepts": [
+          "any"
+        ],
         "description": ""
       },
       {
         "name": "window_specification",
+        "accepts": [
+          "any"
+        ],
         "description": "OVER clause."
       }
     ],
@@ -32980,6 +34898,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "signatures": [
       "TAN(<number>)"
     ],
+    "params": [
+      {
+        "name": "number",
+        "accepts": [
+          "numeric"
+        ],
+        "description": ""
+      }
+    ],
     "returnType": "DOUBLE",
     "description": "Tangent of an angle in radians."
   },
@@ -32996,6 +34923,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "signatures": [
       "TANH(<number>)"
+    ],
+    "params": [
+      {
+        "name": "number",
+        "accepts": [
+          "numeric"
+        ],
+        "description": ""
+      }
     ],
     "returnType": "DOUBLE",
     "description": "Hyperbolic tangent."
@@ -33119,6 +35055,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "signatures": [
       "TEXT_FILTER(<grouping_column>)"
+    ],
+    "params": [
+      {
+        "name": "grouping_column",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      }
     ],
     "returnType": "type of <grouping_column>",
     "description": "Value of the grouping column in a row the TEXT_FILTER grouping option matched; NULL in a row that FILL UP added without a match."
@@ -33340,6 +35285,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "signatures": [
       "TO_ALPHANUM(<value>)"
     ],
+    "params": [
+      {
+        "name": "value",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      }
+    ],
     "returnType": "ALPHANUM",
     "description": "Converts a value to ALPHANUM."
   },
@@ -33358,6 +35312,10 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       {
         "name": "vector",
         "type": "REAL_VECTOR or HALF_VECTOR",
+        "accepts": [
+          "REAL_VECTOR",
+          "HALF_VECTOR"
+        ],
         "description": "Specifies the vector to convert."
       }
     ],
@@ -33378,6 +35336,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "signatures": [
       "TO_BIGINT(<value>)"
     ],
+    "params": [
+      {
+        "name": "value",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      }
+    ],
     "returnType": "BIGINT",
     "description": "Converts a value to BIGINT."
   },
@@ -33395,6 +35362,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "signatures": [
       "TO_BINARY(<value>)"
     ],
+    "params": [
+      {
+        "name": "value",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      }
+    ],
     "returnType": "BINARY",
     "description": "Converts a value to BINARY."
   },
@@ -33411,6 +35387,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "signatures": [
       "TO_BLOB(<value>)"
+    ],
+    "params": [
+      {
+        "name": "value",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      }
     ],
     "returnType": "BLOB",
     "description": "Converts a binary string, NCLOB, CLOB or vector to BLOB."
@@ -33432,6 +35417,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "value",
+        "accepts": [
+          "any"
+        ],
         "description": "1, `'true'` and `true` give true; 0, `'false'` and `false` give false."
       }
     ],
@@ -33450,12 +35438,22 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       "CLOUD"
     ],
     "signatures": [
-      "TO_CHAR(<value>)"
+      "TO_CHAR(<value> [, <format>])"
     ],
     "params": [
       {
         "name": "value",
+        "accepts": [
+          "any"
+        ],
         "description": "Value to convert, for example character data or a spatial value."
+      },
+      {
+        "name": "format",
+        "accepts": [
+          "character"
+        ],
+        "description": "Pattern for a datetime value, such as 'yyyy.mm.dd'. Shown only in an SAP HANA monitoring query."
       }
     ],
     "returnType": "string (type not documented)",
@@ -33475,6 +35473,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "signatures": [
       "TO_CLOB(<value>)"
     ],
+    "params": [
+      {
+        "name": "value",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      }
+    ],
     "returnType": "CLOB",
     "description": "Converts a value to NCLOB (CLOB is an alias)."
   },
@@ -33492,6 +35499,22 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "signatures": [
       "TO_DATE(<date> [, <format>])"
     ],
+    "params": [
+      {
+        "name": "date",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      },
+      {
+        "name": "format",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      }
+    ],
     "returnType": "DATE",
     "description": "Parses a date string, optionally with a format, into a DATE."
   },
@@ -33508,6 +35531,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "signatures": [
       "TO_DATS(<date>)"
+    ],
+    "params": [
+      {
+        "name": "date",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      }
     ],
     "returnType": "DATS",
     "description": "Converts a date to an ABAP DATS string (YYYYMMDD)."
@@ -33529,14 +35561,23 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "value",
+        "accepts": [
+          "any"
+        ],
         "description": ""
       },
       {
         "name": "precision",
+        "accepts": [
+          "numeric"
+        ],
         "description": "Total digits."
       },
       {
         "name": "scale",
+        "accepts": [
+          "numeric"
+        ],
         "description": "Digits after the decimal point."
       }
     ],
@@ -33557,6 +35598,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "signatures": [
       "TO_DOUBLE(<value>)"
     ],
+    "params": [
+      {
+        "name": "value",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      }
+    ],
     "returnType": "DOUBLE",
     "description": "Converts a value to DOUBLE."
   },
@@ -33572,6 +35622,22 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "signatures": [
       "TO_FIXEDCHAR(<string>, <size>)"
+    ],
+    "params": [
+      {
+        "name": "string",
+        "accepts": [
+          "character"
+        ],
+        "description": ""
+      },
+      {
+        "name": "size",
+        "accepts": [
+          "numeric"
+        ],
+        "description": ""
+      }
     ],
     "returnType": "FIXEDCHAR",
     "description": "First <size> characters of a string as FIXEDCHAR."
@@ -33591,6 +35657,12 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       {
         "name": "vector_representation",
         "type": "NVARCHAR, VARBINARY, ARRAY or REAL_VECTOR",
+        "accepts": [
+          "NVARCHAR",
+          "VARBINARY",
+          "ARRAY",
+          "REAL_VECTOR"
+        ],
         "description": "Vector as text, binary or a numeric ARRAY."
       }
     ],
@@ -33611,6 +35683,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "signatures": [
       "TO_INT(<value>)"
     ],
+    "params": [
+      {
+        "name": "value",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      }
+    ],
     "returnType": "INT",
     "description": "Converts a value to INT."
   },
@@ -33627,6 +35708,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "signatures": [
       "TO_INTEGER(<value>)"
+    ],
+    "params": [
+      {
+        "name": "value",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      }
     ],
     "returnType": "INTEGER",
     "description": "Converts a value to INTEGER."
@@ -33648,6 +35738,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "value",
+        "accepts": [
+          "any"
+        ],
         "description": "Value to convert; it must map to a JSON boolean."
       }
     ],
@@ -33671,11 +35764,17 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "string_expression",
+        "accepts": [
+          "any"
+        ],
         "description": "Value to convert, for example character data or a spatial value."
       },
       {
         "name": "source_charset_name",
         "optional": true,
+        "accepts": [
+          "character"
+        ],
         "description": "Character set of the string. Printed by the Modeling Guide only, in syntax copied from SAP SQL Anywhere; no SAP HANA example uses it."
       }
     ],
@@ -33695,6 +35794,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "signatures": [
       "TO_NCLOB(<value>)"
+    ],
+    "params": [
+      {
+        "name": "value",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      }
     ],
     "returnType": "NCLOB",
     "description": "Converts a value to NCLOB."
@@ -33716,10 +35824,16 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "value",
+        "accepts": [
+          "any"
+        ],
         "description": ""
       },
       {
         "name": "format",
+        "accepts": [
+          "any"
+        ],
         "description": "Format pattern, such as `'YYYY-MM-DD'`."
       }
     ],
@@ -33740,6 +35854,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "signatures": [
       "TO_REAL(<value>)"
     ],
+    "params": [
+      {
+        "name": "value",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      }
+    ],
     "returnType": "REAL",
     "description": "Converts a value to REAL."
   },
@@ -33758,6 +35881,12 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       {
         "name": "vector_representation",
         "type": "NVARCHAR, VARBINARY, ARRAY or HALF_VECTOR",
+        "accepts": [
+          "NVARCHAR",
+          "VARBINARY",
+          "ARRAY",
+          "HALF_VECTOR"
+        ],
         "description": "Vector as text, binary or a numeric ARRAY."
       }
     ],
@@ -33778,6 +35907,22 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "signatures": [
       "TO_SECONDDATE(<date> [, <format>])"
     ],
+    "params": [
+      {
+        "name": "date",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      },
+      {
+        "name": "format",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      }
+    ],
     "returnType": "SECONDDATE",
     "description": "Parses a date string, optionally with a format, into a SECONDDATE."
   },
@@ -33794,6 +35939,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "signatures": [
       "TO_SMALLDECIMAL(<value>)"
+    ],
+    "params": [
+      {
+        "name": "value",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      }
     ],
     "returnType": "SMALLDECIMAL",
     "description": "Converts a value to SMALLDECIMAL."
@@ -33812,6 +35966,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "signatures": [
       "TO_SMALLINT(<value>)"
     ],
+    "params": [
+      {
+        "name": "value",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      }
+    ],
     "returnType": "SMALLINT",
     "description": "Converts a value to SMALLINT."
   },
@@ -33828,6 +35991,22 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "signatures": [
       "TO_TIME(<time> [, <format>])"
+    ],
+    "params": [
+      {
+        "name": "time",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      },
+      {
+        "name": "format",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      }
     ],
     "returnType": "TIME",
     "description": "Parses a time string, optionally with a format, into a TIME."
@@ -33846,6 +36025,22 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "signatures": [
       "TO_TIMESTAMP(<date> [, <format>])"
     ],
+    "params": [
+      {
+        "name": "date",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      },
+      {
+        "name": "format",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      }
+    ],
     "returnType": "TIMESTAMP",
     "description": "Parses a date string, optionally with a format, into a TIMESTAMP."
   },
@@ -33863,6 +36058,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "signatures": [
       "TO_TINYINT(<value>)"
     ],
+    "params": [
+      {
+        "name": "value",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      }
+    ],
     "returnType": "TINYINT",
     "description": "Converts a value to TINYINT."
   },
@@ -33876,6 +36080,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "signatures": [
       "TO_VARBINARY(<value>)"
+    ],
+    "params": [
+      {
+        "name": "value",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      }
     ],
     "returnType": "VARBINARY",
     "description": "Converts a value to VARBINARY."
@@ -33897,10 +36110,16 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "value",
+        "accepts": [
+          "any"
+        ],
         "description": ""
       },
       {
         "name": "format",
+        "accepts": [
+          "any"
+        ],
         "description": "Format pattern, such as `'YYYY-MM-DD'`."
       }
     ],
@@ -33925,6 +36144,9 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       {
         "name": "table_variable",
         "type": "TABLE",
+        "accepts": [
+          "TABLE"
+        ],
         "description": "SQLScript table variable to trace."
       }
     ],
@@ -33950,11 +36172,17 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       {
         "name": "trim_char",
         "optional": true,
+        "accepts": [
+          "character"
+        ],
         "description": "Characters to remove (default: a single blank), after LEADING, TRAILING or BOTH (default)."
       },
       {
         "name": "string",
         "keyword": "FROM",
+        "accepts": [
+          "character"
+        ],
         "description": "String to trim; without `FROM`, the only argument."
       }
     ],
@@ -33979,10 +36207,16 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       {
         "name": "array_value_expression",
         "type": "ARRAY",
+        "accepts": [
+          "ARRAY"
+        ],
         "description": ""
       },
       {
         "name": "truncate_length",
+        "accepts": [
+          "numeric"
+        ],
         "description": "Elements to drop from the end."
       }
     ],
@@ -34003,6 +36237,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "signatures": [
       "UCASE(<string>)"
     ],
+    "params": [
+      {
+        "name": "string",
+        "accepts": [
+          "character"
+        ],
+        "description": ""
+      }
+    ],
     "returnType": "type of <string>",
     "description": "Upper-case copy of the string."
   },
@@ -34020,6 +36263,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "signatures": [
       "UMINUS(<number>)"
     ],
+    "params": [
+      {
+        "name": "number",
+        "accepts": [
+          "numeric"
+        ],
+        "description": ""
+      }
+    ],
     "returnType": "type of <number>",
     "description": "Negated value."
   },
@@ -34036,6 +36288,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "signatures": [
       "UNICODE(<character>)"
+    ],
+    "params": [
+      {
+        "name": "character",
+        "accepts": [
+          "character"
+        ],
+        "description": ""
+      }
     ],
     "returnType": "INTEGER",
     "description": "Code point of the first character, as an integer."
@@ -34084,6 +36345,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "signatures": [
       "UPPER(<string>)"
     ],
+    "params": [
+      {
+        "name": "string",
+        "accepts": [
+          "character"
+        ],
+        "description": ""
+      }
+    ],
     "returnType": "type of <string>",
     "description": "Upper-case copy of the string."
   },
@@ -34104,22 +36374,37 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "timestamp",
+        "accepts": [
+          "TIMESTAMP"
+        ],
         "description": "UTC timestamp."
       },
       {
         "name": "timezone",
+        "accepts": [
+          "character"
+        ],
         "description": "Target time zone; the session time zone when omitted."
       },
       {
         "name": "timezone_dataset",
+        "accepts": [
+          "character"
+        ],
         "description": "Time zone dataset, such as `'platform'` or `'sap'`."
       },
       {
         "name": "source_schema",
+        "accepts": [
+          "character"
+        ],
         "description": "Schema that holds the time zone tables."
       },
       {
         "name": "error_clause",
+        "accepts": [
+          "any"
+        ],
         "description": "Error handling for invalid input."
       }
     ],
@@ -34222,10 +36507,16 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "expression",
+        "accepts": [
+          "any"
+        ],
         "description": ""
       },
       {
         "name": "window_specification",
+        "accepts": [
+          "any"
+        ],
         "description": "OVER clause."
       }
     ],
@@ -34247,6 +36538,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "signatures": [
       "VAR_POP(<expression>)"
     ],
+    "params": [
+      {
+        "name": "expression",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      }
+    ],
     "returnType": "numeric (by input type)",
     "returnDescription": "By input type: TINYINT -> DECIMAL(9,6), SMALLINT -> DECIMAL(11,6), INTEGER -> DECIMAL(16,6), BIGINT -> DECIMAL(25,6), DECIMAL(p,s) -> DECIMAL(p',s), DECIMAL -> DECIMAL.",
     "description": "Population variance."
@@ -34264,6 +36564,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "signatures": [
       "VAR_SAMP(<expression>)"
+    ],
+    "params": [
+      {
+        "name": "expression",
+        "accepts": [
+          "any"
+        ],
+        "description": ""
+      }
     ],
     "returnType": "numeric (by input type)",
     "returnDescription": "By input type: TINYINT -> DECIMAL(9,6), SMALLINT -> DECIMAL(11,6), INTEGER -> DECIMAL(16,6), BIGINT -> DECIMAL(25,6), DECIMAL(p,s) -> DECIMAL(p',s), DECIMAL -> DECIMAL.",
@@ -34283,15 +36592,42 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "text",
+        "accepts": [
+          "character"
+        ],
         "description": "Text to embed."
+      },
+      {
+        "name": "model_and_version",
+        "accepts": [
+          "character"
+        ],
+        "description": "Model name and version."
+      },
+      {
+        "name": "remote_source_schema",
+        "accepts": [
+          "character"
+        ],
+        "description": ""
+      },
+      {
+        "name": "remote_source",
+        "accepts": [
+          "character"
+        ],
+        "description": ""
+      },
+      {
+        "name": "options",
+        "accepts": [
+          "any"
+        ],
+        "description": "Options as a JSON string."
       },
       {
         "name": "text_type",
         "description": "The type of the text."
-      },
-      {
-        "name": "model_and_version",
-        "description": "Model name and version."
       },
       {
         "name": "remote_source_schema_name",
@@ -34300,10 +36636,6 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
       {
         "name": "remote_source_name",
         "description": "Remote source for the embedding service."
-      },
-      {
-        "name": "options",
-        "description": "Options as a JSON string."
       }
     ],
     "returnType": "REAL_VECTOR",
@@ -34381,6 +36713,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "signatures": [
       "WEEK(<date>)"
     ],
+    "params": [
+      {
+        "name": "date",
+        "accepts": [
+          "datetime"
+        ],
+        "description": ""
+      }
+    ],
     "returnType": "INTEGER",
     "description": "Week of the year, 1 to 54."
   },
@@ -34397,6 +36738,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "signatures": [
       "WEEKDAY(<date>)"
+    ],
+    "params": [
+      {
+        "name": "date",
+        "accepts": [
+          "datetime"
+        ],
+        "description": ""
+      }
     ],
     "returnType": "INTEGER",
     "description": "Weekday number: 0 for Monday up to 6 for Sunday."
@@ -34436,10 +36786,16 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "expression",
+        "accepts": [
+          "numeric"
+        ],
         "description": "Numeric column."
       },
       {
         "name": "window_specification",
+        "accepts": [
+          "any"
+        ],
         "description": "OVER clause."
       }
     ],
@@ -34463,18 +36819,30 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "expression",
+        "accepts": [
+          "numeric"
+        ],
         "description": "Value to place in a bucket."
       },
       {
         "name": "min_value",
+        "accepts": [
+          "numeric"
+        ],
         "description": "Lower bound of the range."
       },
       {
         "name": "max_value",
+        "accepts": [
+          "numeric"
+        ],
         "description": "Upper bound of the range."
       },
       {
         "name": "num_buckets",
+        "accepts": [
+          "numeric"
+        ],
         "description": "Bucket count."
       }
     ],
@@ -34498,26 +36866,46 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "factory_calendar_id",
+        "accepts": [
+          "character"
+        ],
         "description": "Factory calendar ID."
       },
       {
         "name": "start_date",
+        "accepts": [
+          "DATE",
+          "character"
+        ],
         "description": "Specifies the start date."
       },
       {
         "name": "end_date",
+        "accepts": [
+          "DATE",
+          "character"
+        ],
         "description": "Specifies the end date."
       },
       {
         "name": "source_schema",
+        "accepts": [
+          "character"
+        ],
         "description": "Schema that holds the factory calendar tables (TFACS, or FHC_C_FCAL and related tables)."
       },
       {
         "name": "table_name_suffix",
+        "accepts": [
+          "any"
+        ],
         "description": "Suffix of an alternative set of calendar table names."
       },
       {
         "name": "client",
+        "accepts": [
+          "character"
+        ],
         "description": "Client of the client-dependent calendar tables."
       }
     ],
@@ -34541,14 +36929,25 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "XML_document",
+        "accepts": [
+          "CLOB",
+          "NCLOB",
+          "NVARCHAR"
+        ],
         "description": "XML as CLOB, NCLOB or NVARCHAR."
       },
       {
         "name": "XPath_query",
+        "accepts": [
+          "NVARCHAR"
+        ],
         "description": "XPath expression."
       },
       {
         "name": "NamespaceDeclarations",
+        "accepts": [
+          "NVARCHAR"
+        ],
         "description": "Namespace declarations."
       }
     ],
@@ -34572,14 +36971,25 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "params": [
       {
         "name": "XML_document",
+        "accepts": [
+          "NVARCHAR",
+          "NCLOB",
+          "CLOB"
+        ],
         "description": "XML as NVARCHAR, NCLOB or CLOB."
       },
       {
         "name": "XPath_query",
+        "accepts": [
+          "NVARCHAR"
+        ],
         "description": "XPath expression."
       },
       {
         "name": "NamespaceDeclarations",
+        "accepts": [
+          "NVARCHAR"
+        ],
         "description": "Namespace declarations."
       }
     ],
@@ -34679,6 +37089,15 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     "signatures": [
       "YEAR(<date>)"
     ],
+    "params": [
+      {
+        "name": "date",
+        "accepts": [
+          "datetime"
+        ],
+        "description": ""
+      }
+    ],
     "returnType": "INTEGER",
     "description": "Year number."
   },
@@ -34695,6 +37114,22 @@ export const SQL_FUNCTIONS: readonly SqlFunctionEntry[] = [
     ],
     "signatures": [
       "YEARS_BETWEEN(<date_1>, <date_2>)"
+    ],
+    "params": [
+      {
+        "name": "date_1",
+        "accepts": [
+          "datetime"
+        ],
+        "description": ""
+      },
+      {
+        "name": "date_2",
+        "accepts": [
+          "datetime"
+        ],
+        "description": ""
+      }
     ],
     "returnType": "INTEGER",
     "description": "Whole years from <date_1> to <date_2>."

@@ -1,0 +1,11 @@
+PROCEDURE "SHIFT_PICKUP" (IN iv_pickup TIME, IN iv_rate DECIMAL(10, 4), OUT ev_slot TIMESTAMP, OUT ev_rate DECIMAL(10, 2))
+  LANGUAGE SQLSCRIPT
+  SQL SECURITY INVOKER
+  READS SQL DATA
+AS
+BEGIN
+  -- A TIME converts to TIMESTAMP only with CAST or TO_TIMESTAMP.
+  ev_slot = ADD_NANO100(:iv_pickup, 600000000);
+  -- ROUND takes the number, the decimal places and a rounding mode.
+  ev_rate = ROUND(:iv_rate, 2, ROUND_HALF_UP, 0);
+END

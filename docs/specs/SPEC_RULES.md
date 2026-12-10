@@ -165,12 +165,14 @@ A hint (role `hint`) is collected from the "HINT Details" topics and the other t
   },
   "functions": [
     { "name": "LEFT", "library": "SYS", "category": "string",
-      "signatures": ["LEFT(<str>, <n>)"], "returnType": "NVARCHAR", "description": "...", "source": "..." }
+      "signatures": ["LEFT(<str>, <n>)"], "returnType": "NVARCHAR", "description": "...", "source": "...",
+      "params": [{ "name": "str", "accepts": ["character"], "description": "" },   // accepts: type names, families,
+                 { "name": "n", "accepts": ["numeric"], "description": "" }] }       // TABLE, ARRAY, or "any" alone
   ]
 }
 ```
 
-Function-specific fields beyond these (`kind`, `receiverType`, `platforms`, `params`, `returnDescription`) and the hover / signature help rules built on them are specified in `docs/specs/diagnostics/sql-intellisense.md` §6. Function entries hold the facts of the guides; their texts are written by hand (§1 rule 9).
+Function-specific fields beyond these (`kind`, `receiverType`, `platforms`, `params`, `returnDescription`) and the hover / signature help rules built on them are specified in `docs/specs/diagnostics/sql-intellisense.md` §6. A parameter's `accepts` is the structured form of its free-text `type`: a list of SQL type names and synonyms of `type-conversions.json` (§C.5), type families (`numeric`, `character`, `binary`, `datetime`, `boolean`, `lob`, `spatial`, `vector`, `json`), `TABLE`, `ARRAY`, or `any` alone. Every argument of a signature of a `SYS` entry of kind `function`, `aggregate` or `window` has one (`test/function-rules.test.ts`); the type checks read it (`diagnostics/type-rules.md` §9.3, §12). Function entries hold the facts of the guides; their texts are written by hand (§1 rule 9).
 
 **Lexical roles** (registry order): `control-flow`, `dml`, `ddl`, `word-operator`, `literal`, `system-value`, `type`, `pragma`, `annotation`, `system-variable`, `hint` (highlighted only inside a hint list, `grammars/sql-sqlscript.md` §3.4), `sqlscript-keyword`, `reserved`, `alter-system-word`, `statement-noun`, `preposition` (`TO`, `AT`, `OF`: highlighted everywhere), `clause-word` (highlighted only by the context regions and phrases of `grammars/sql-sqlscript.md` §3.4), `keyword` (non-reserved, cased by the formatter everywhere), `quote-protected` (must keep its quotes under `identifierQuotes: "removeUnnecessary"`). Function roles are not repeated in `sql-keywords.json`: a function's category is its role.
 
@@ -185,7 +187,7 @@ Function-specific fields beyond these (`kind`, `receiverType`, `platforms`, `par
 | `src/analyzer/keyword-sets.ts` | Roles emitted to `analyzer`, `CE_FUNCTIONS` (category `calculation-engine`), `HDI_ROOT_TARGETS` (`artifactRoots`). |
 | `src/sql/sql-catalog.ts` | Hover / completion entries: words with a scoped role (kind and scope from the first scoped role), functions, library members, and the functions of `graph-body` categories (`SQL_GRAPH_BODY_FUNCTIONS`). |
 
-**Validation** (build fails): role ids kebab-case with a description; every word role exists; no word listed twice; names match `^[A-Z_][A-Z0-9_]*$`; platforms from the four tags; every role has at least one word; an `order` lists exactly the role's words; two roles never emit the same constant into the same module; `artifactRoots` use catalog words; every function has a known category and at least one signature; a category `region` is `graph-body` and comes with a `scope`; `library:name` is unique.
+**Validation** (build fails): role ids kebab-case with a description; every word role exists; no word listed twice; names match `^[A-Z_][A-Z0-9_]*$`; platforms from the four tags; every role has at least one word; an `order` lists exactly the role's words; two roles never emit the same constant into the same module; `artifactRoots` use catalog words; every function has a known category and at least one signature; a parameter's `accepts` is a non-empty list of names, `any` only alone; a category `region` is `graph-body` and comes with a `scope`; `library:name` is unique.
 
 **Ordering**: generated sets are alphabetical. Grammar alternations put a word before any word it is a prefix of (`PROFILER` before `PROFILE`), so an alternation is correct even without a trailing `\b`.
 

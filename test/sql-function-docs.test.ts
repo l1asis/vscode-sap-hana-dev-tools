@@ -127,8 +127,8 @@ test('functions: signatures and return types verified against the references', (
     assert.match(fn(name).source!, /^SAP HANA Cloud, SAP HANA Database [^,]+ Guide, "[^"]+" § Syntax/, name);
     assert.doesNotMatch(fn(name).source!, /help\.sap\.com/, name);
   }
-  // Modeling Guide § Using SQL Functions (text copied from SAP SQL Anywhere); no documented format argument
-  assert.deepEqual(fn('TO_CHAR').signatures, ['TO_CHAR(<value>)']);
+  // Modeling Guide § Using SQL Functions (text copied from SAP SQL Anywhere); the format argument from a monitoring query
+  assert.deepEqual(fn('TO_CHAR').signatures, ['TO_CHAR(<value> [, <format>])']);
   assert.deepEqual(fn('TO_NCHAR').signatures, ['TO_NCHAR(<string_expression> [, <source_charset_name>])']);
   assert.match(fn('TO_NCHAR').source!, /^SAP HANA Modeling Guide for SAP Web IDE for SAP HANA, /);
   // every Help Portal citation names its product release

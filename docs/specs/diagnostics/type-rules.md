@@ -14,11 +14,12 @@
 >
 > - SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA SQLScript Reference (QRC 3/2026), "Referencing Variables", "SQL in Scalar Expressions", "Modifying the Content of Table Variables", "UNNEST Function", "Emptiness Check for Tables and Table Variables", "Get Number of Records for Tables and Table Variables", "Set an Element of an Array", "Return an Element of an Array", "TRIM_ARRAY Function", "CARDINALITY Function", "Array Parameters for Procedures and Functions", "Open Cursor", "Close Cursor", "Fetch Query Results of a Cursor", "Attributes of a Cursor", "Looping Over Result Sets", "Updatable Cursor", "Anonymous Block"
 > - SAP HANA SQL Reference Guide for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA Database SQL Reference Guide (QRC 3/2026), "TO_BOOLEAN Function (Data Type Conversion)"
+> - SAP HANA SQL Reference Guide for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA Database SQL Reference Guide (QRC 3/2026), the function topics ("<NAME> Function (<category>)") § Syntax, § Syntax Elements; "Supported Error Codes" of the SQLScript References (`ERR_SQL_FEW_ARGUMENT` 292, `ERR_SQL_INV_ARGUMENT` 293, `ERR_SQL_INV_NUM_ARG_FUNC` 316)
 > - SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA SQLScript Reference (QRC 3/2026), "CALL", "CALL: Internal Procedure Call", "CALL with Named Parameters", "Default Values for Parameters", "DEFAULT EMPTY for Tabular Parameters", "Any Table Type Parameter"
 >
-> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `406`) and `src/analyzer/sqlscript-kinds.ts` (`HANA-LINT-407`), `src/analyzer/sqlscript-literals.ts` (`HANA-LINT-408`, `409`), `src/analyzer/sqlscript-calls.ts` (`HANA-LINT-410`), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8). Type model and expression typer: `src/analyzer/sqlscript-types.ts` (§6 – §8), on the catalog `docs/specs/catalogs/type-conversions.json` (generated `src/analyzer/type-catalog.ts`, `npm run build:reference-catalogs`).
+> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `406`) and `src/analyzer/sqlscript-kinds.ts` (`HANA-LINT-407`), `src/analyzer/sqlscript-literals.ts` (`HANA-LINT-408`, `409`), `src/analyzer/sqlscript-calls.ts` (`HANA-LINT-410`), `src/analyzer/sqlscript-functions.ts` (`HANA-LINT-411`), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8). Type model and expression typer: `src/analyzer/sqlscript-types.ts` (§6 – §8), on the catalog `docs/specs/catalogs/type-conversions.json` (generated `src/analyzer/type-catalog.ts`, `npm run build:reference-catalogs`).
 
-The rules of this file check that a SQLScript value or variable is used as its declaration allows, that every variable a routine assigns is declared once, and that every condition it signals or handles is declared. §6 – §8 define the types that the type checks compare: they report nothing by themselves. §9 checks the kind of a value (scalar, table, array, cursor) against its position, §10 a literal against the type of its target, §11 the arguments of a `CALL` against the parameters of the called procedure.
+The rules of this file check that a SQLScript value or variable is used as its declaration allows, that every variable a routine assigns is declared once, and that every condition it signals or handles is declared. §6 – §8 define the types that the type checks compare: they report nothing by themselves. §9 checks the kind of a value (scalar, table, array, cursor) against its position, §10 a literal against the type of its target, §11 the arguments of a `CALL` against the parameters of the called procedure, §12 the arguments of a built-in function against its signatures and parameter types.
 
 ## 1. Principles
 
@@ -42,6 +43,7 @@ The rules of this file check that a SQLScript value or variable is used as its d
 | `HANA-LINT-408` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A literal default or assigned literal that the declared type cannot hold: no number, no valid date or time, outside the range, too long, or of a type that does not convert. |
 | `HANA-LINT-409` | `Hint` | off | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A literal that fits only through an implicit conversion: a quoted number for a numeric target, a number for a string target. |
 | `HANA-LINT-410` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A `CALL` of a procedure of the same file whose arguments do not fit its parameters: too many or too few, a named argument the procedure does not have or that is given twice, a value that is no variable for an `OUT` or `INOUT` parameter, a table for a scalar parameter or the reverse, a scalar type that does not convert. |
+| `HANA-LINT-411` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A call of a built-in function with a number of arguments that no signature takes, or with an argument whose type converts to none of the types its parameter accepts. |
 
 ## 3. Writes
 
@@ -514,7 +516,7 @@ A scalar of the families `vector`, `json`, `lob` and `spatial` is a scalar every
 
 ### 9.3 Function Parameters
 
-Which built-in function takes a table or an array is a fact of `builtin-functions.json`, not of the code. The `type` of a parameter (`sql-intellisense.md` §6) lists what its argument may be, the alternatives separated by `,` or `or`:
+Which built-in function takes a table or an array is a fact of `builtin-functions.json`, not of the code. The `accepts` of a parameter (§12.1) lists what its argument may be; a parameter without `accepts` is read from its free-text `type` (`sql-intellisense.md` §6), the alternatives separated by `,` or `or`:
 
 | `type` alternative | The argument may be |
 | :--- | :--- |
@@ -799,5 +801,61 @@ AS BEGIN
   CALL p_load(iv_customer => :iv_customer, et_orders => lt_orders, ev_total => lv_total);  -- no finding: iv_from has a default
   CALL p_load(:iv_customer, '2024-01-31', lt_orders, lv_total);    -- no finding: a string converts to DATE
   CALL p_other(lv_count, 1);                                       -- no finding: declared in another file
+END;
+```
+
+## 12. Function Arguments
+
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform and SAP HANA Cloud, SAP HANA Database SQL Reference Guide, the topic of each function (§ Syntax, § Syntax Elements), "Data Type Conversion" § Implicit type conversion; SAP HANA SQLScript Reference for SAP HANA Platform, "Supported Error Codes" (`ERR_SQL_FEW_ARGUMENT` 292, `ERR_SQL_INV_ARGUMENT` 293, `ERR_SQL_INV_NUM_ARG_FUNC` 316); SAP HANA Cloud, the same topics
+
+SAP HANA converts an argument to the type a function expects when a conversion exists, and rejects a call when none does or when the number of arguments is wrong. `HANA-LINT-411` compares a call of a built-in function with the signatures and parameter types of `builtin-functions.json`.
+
+### 12.1 Parameter Types in the Catalog
+
+Every argument `<name>` of a signature of a `SYS` entry of kind `function`, `aggregate` or `window` has a `params` entry with `accepts` (`SPEC_RULES.md` §C.1), a list of:
+
+| Element | The argument may be |
+| :--- | :--- |
+| a type name or synonym of the conversion catalog (`INTEGER`, `TIMESTAMP`, `VARBINARY`, `ST_GEOMETRY`) | a value of that type |
+| a family of §6.1 (`numeric`, `character`, `binary`, `datetime`, `lob`, `spatial`, `vector`, ...) | a value of any type of the family |
+| `TABLE`, `ARRAY` | a table variable, an array (§9.3) |
+| `any`, alone | a value of any type: the guide allows any type or does not say, or the argument is a clause (`<window_specification>`, `<order_by_clause>`). A table or an array is named as `TABLE` or `ARRAY` where a parameter takes one (§9.3) |
+
+The list is taken from the function's topic: the types it names (`ADD_NANO100`: a `TIMESTAMP`; `BITAND`: an `INTEGER` or a `VARBINARY`), else the kind of value it names (a number, a string, a date), else `any`. A conversion function (`TO_DATE`, `TO_TIMESTAMP`, ...) takes `any` for the value it converts: `TO_TIMESTAMP(<time>)` is the guides' way to turn a `TIME` into a `TIMESTAMP`. The free-text `type` stays for hover and signature help; `HANA-LINT-407` reads `TABLE` and `ARRAY` from `accepts`, and from `type` where a parameter has no `accepts`. `test/function-rules.test.ts` fails when an argument has no `accepts`, or when an element is no type, synonym or family of `type-conversions.json`, `TABLE`, `ARRAY` or `any` (alone).
+
+### 12.2 Signatures
+
+A signature is **countable** when the text between its parentheses has only argument placeholders (`<name>`, `'<name>'`), `,`, optional brackets `[ ... ]`, and a repeat (`...`, `{, <name>}...`), with a `,` between any two placeholders. Its smallest number of arguments counts the placeholders outside brackets; its largest is unbounded with a repeat or a placeholder whose name ends in `_list` (`COALESCE(<expression_list>)`, one or more arguments), else all placeholders. Anything else (a keyword such as `FROM`, `AS`, `DISTINCT`, `ORDER BY`; `|`; `*`; two placeholders without a `,`) makes the signature not countable, and every signature of the name must be countable for a count or a position to be certain. Text after the closing parenthesis (`<window_specification>`) does not count.
+
+### 12.3 Calls
+
+A call `<NAME>(<args>)` in a routine body is checked when `<NAME>` is written without a qualifier, is the name of `SYS` entries of the kinds `function`, `aggregate` and `window` only, and no routine of the file has that name. Not a call: a name after `.`, `:`, `NEW`, `CALL` or `AS`, a table position (`INSERT INTO log (...)`, `sql-intellisense.md` §8.3), and a declared type (`DECLARE lv NCHAR(10)`). A call with an empty argument, or with a top-level word of the catalog's `reserved` role between its parentheses (`COUNT(DISTINCT x)`), is not counted. Arguments are split at top-level commas.
+
+### 12.4 `HANA-LINT-411` — Function Argument Does Not Fit
+
+- **Trigger:** a call of §12.3 in one of the rows below.
+- **Severity:** `error`.
+
+| # | Finding | Span | Message |
+| :--- | :--- | :--- | :--- |
+| 1 | A number of arguments that no signature of the name takes | the function name | `ROUND takes 1 to 3 arguments, and this call passes 4.` / `ADD_DAYS takes 2 arguments, ...` / `GREATEST takes at least 1 argument, ...` / `RANK takes no arguments, ...` |
+| 2 | A scalar argument of a known type (§8) that converts to none of the types its parameter accepts: the conversion catalog (§7.3) gives `none` or `explicit` for every accepted type, on every target platform | the argument | `ADD_NANO100 takes TIMESTAMP as <time>, and this value is TIME: SAP HANA converts TIME to TIMESTAMP only with CAST or a conversion function.` / `... SAP HANA does not convert DATE to TIME.` |
+
+Row 2 reads the parameter at the argument's position in every signature (§9.3: alternatives at one position, a repeat covers every later position), and only when every signature is countable. A family stands for each of its types; a value with only a family (a number literal) is checked against each type of its family and reported only when every pair fails. Tables, arrays and cursors are `HANA-LINT-407`'s.
+
+- **Not reported:** a parameter with `any`, `TABLE` or `ARRAY`; a pair the conversion catalog does not hold (`undefined`, such as `DATE` to `INTEGER`: the guides print no table across the numeric, datetime and character groups); `NULL`; an argument of unknown type (a column, a subquery, a parameter marker); a call of §12.3 that is not checked; a literal's value (a string for a `DATE` parameter is not read as a date).
+
+```sql
+DO BEGIN
+  DECLARE lv_time TIME = CURRENT_TIME;
+  DECLARE lv_day DATE = CURRENT_DATE;
+  DECLARE lv_n DECIMAL(10, 2) = 12.345;
+  DECLARE lv_stamp TIMESTAMP;
+  lv_n = ROUND(:lv_n, 2, ROUND_HALF_UP, 1);        -- HANA-LINT-411: 4 arguments, ROUND takes 1 to 3
+  lv_stamp = ADD_NANO100(:lv_time, 10);            -- HANA-LINT-411: TIME converts to TIMESTAMP only with CAST
+  lv_n = LENGTH('abc', 2);                         -- HANA-LINT-411: LENGTH takes 1 argument
+  lv_stamp = ADD_NANO100(:lv_day, 10);             -- no finding: DATE converts to TIMESTAMP
+  lv_n = ABS(:lv_day);                             -- no finding: DATE to a numeric type is not in the catalog
+  lv_stamp = TO_TIMESTAMP(:lv_time);               -- no finding: a conversion function takes any value
 END;
 ```
