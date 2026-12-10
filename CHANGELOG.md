@@ -2,6 +2,26 @@
 
 All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
 
+## [0.24.0] - 2026-12-10
+
+### Added
+
+- **Values of the Wrong Kind (`HANA-LINT-407`):** A table variable, an array or a scalar used where SQLScript expects another kind of value is now an error. All three are read as `:<name>`, so the mix-up otherwise shows only when SAP HANA creates or runs the routine:
+  - **Tables and arrays as scalars:** next to an arithmetic or comparison operator (`IF :lt_orders > 0 THEN`), as a condition by itself, as an argument of a built-in function that takes neither (`ABS(:lt_orders)`), or assigned to a scalar (`lv_count = :lt_orders;`).
+  - **Scalars as tables or arrays:** after `FROM`, `JOIN` or `DELETE FROM` (`SELECT * FROM :lv_count`), as the argument of a function that takes only a table or an array (`UNNEST(:lv_count)`, `RECORD_COUNT(:lv_name)`), or assigned to a table variable.
+  - **Other mix-ups:** a query assigned to a declared scalar (`lv_count = (SELECT COUNT(*) FROM orders);`), an index on a scalar or on a table variable that is read (`:lv_count[1]`), and a cursor read as a value.
+  - What arrays support stays valid, such as `:la || :lb`, `SELECT :la FROM dummy` and `lt[2] = (1, 'a');`. A variable whose kind is not certain, such as a parameter of a named table type, a `ROW` variable or a loop variable, is never reported.
+- **Literals That Do Not Fit the Declared Type (`HANA-LINT-408`, `HANA-LINT-409`):** A literal given as a `DECLARE` or parameter default, bound with `=>` to a `DO` parameter, or assigned to a variable, array element, row field or table cell is now checked against the declared type:
+  - **Errors (`HANA-LINT-408`):** a string that is no number for a numeric type (`INTEGER DEFAULT 'many'`), decimal places for an integer type, a value outside the range of an integer type or `DOUBLE` (`TINYINT DEFAULT 300`), more digits before the decimal point than `DECIMAL(p, s)` holds, a string or binary string longer than the declared length (`VARCHAR(3) DEFAULT 'ABCD'`), a date or time that does not exist (`DATE DEFAULT '2024-13-45'`, `TIME'10:30:99'`), and a typed literal that does not convert to the target (`DATE = TIME'12:00:00'`).
+  - **Hints (`HANA-LINT-409`, off by default):** a quoted number for a numeric type (`INTEGER = '10'`), with the QuickFix `Remove the quotes: 10`, and a number for a string type (`NVARCHAR(10) = 42`). Turn it on with `hanasql.analyze.rules`.
+  - Extra decimal places are rounded, not reported, and dates written in another session date format stay valid. `BOOLEAN` targets are not checked.
+- **`CALL` Arguments That Do Not Fit (`HANA-LINT-410`):** A `CALL` of a procedure created in the same file is now checked against its parameters: too many arguments, a parameter without a default that no argument binds, a named argument the procedure does not have or that is given twice, a literal or expression for an `OUT` or `INOUT` parameter, a table, array or scalar for a parameter of another kind, and a type that does not convert, such as a `TIME` variable for an `IN` parameter of type `DATE`. Procedures of other files, library members, functions and calls that mix positional and named arguments are not checked beyond their named arguments.
+- **Built-in Function Arguments That Do Not Fit (`HANA-LINT-411`):** In a routine body, a built-in function call is now an error when no signature of the function takes its number of arguments, such as `ROUND takes 1 to 3 arguments, and this call passes 4.`, or when an argument of known type does not convert to any type the function accepts, such as a `TIME` variable for `ADD_NANO100`. Functions with keyword forms, such as `TRIM`, `EXTRACT`, `CAST` and `COUNT(DISTINCT ...)`, are not counted, and conversion functions such as `TO_TIMESTAMP` accept any input.
+
+### Fixed
+
+- **Function Hover and Signature Help:** `NULLIF` now shows the type of its first argument as its result instead of `INTEGER`. `TO_CHAR` shows its optional format argument again, and `CONCAT` shows its form for two arrays.
+
 ## [0.23.0] - 2026-12-06
 
 ### Added
