@@ -1,6 +1,6 @@
 # Workspace Schema Index (`workspace-index.md`)
 
-> **Status:** Authoritative Specification (Phase 4)
+> **Status:** Authoritative Specification (Phase 3)
 > **Applies to:** the SQL IntelliSense languages of `sql-intellisense.md` §1.1 (completion, hover, signature help, definition) and the indexed languages of §2 (document symbols)
 > **Platforms:** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 > **Code:** `src/analyzer/schema-extract.ts` (objects of one file), `src/analyzer/schema-index.ts` (store, name lookup, synonyms), `src/analyzer/document-cache.ts` (per-document cache), `src/sql/workspace-intellisense.ts` (features), `src/sql/vscode-schema-index.ts` (discovery, watcher, open documents)
