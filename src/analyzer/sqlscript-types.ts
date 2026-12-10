@@ -244,6 +244,8 @@ function declaredType(code: readonly Token[], start: number, end: number): SqlTy
       next = closeParen(code, next + 2, stop) + 1;
     }
     if (next !== stop) return UNKNOWN_TYPE;
+    // `TABLE (...)`: the any table type, whose columns are known only when the routine is compiled.
+    if (w === 'TABLE' && code.slice(start + 2, close).map((t) => t.text).join('') === '...') return { kind: 'table' };
     const columns = columnList(code, start + 2, close);
     return columns ? { kind: w === 'TABLE' ? 'table' : 'row', columns } : UNKNOWN_TYPE;
   }

@@ -41,8 +41,41 @@ export interface SqlScriptRoutine {
   readonly bodyStart: number;
   /** Normalized last part of the routine's name (`P_X` for `demo.p_x`); `''` for a `DO` block. */
   readonly name: string;
+  /** The normalized name parts before the last, joined with `.` (`DEMO` for `demo.p_x`); `''` when there are none. */
+  readonly qualifier: string;
+  /** What the header creates. */
+  readonly kind: 'procedure' | 'function' | 'trigger' | 'do';
+  /** `false` when a parameter of the header could not be read as `[IN | OUT | INOUT] <name> <type> ...`. */
+  readonly parametersRead: boolean;
   /** A member routine of a `LIBRARY` body, whose library variables are no symbols of the resolver. */
   readonly inLibrary: boolean;
+}
+
+/**
+ * A `CALL <name>(<args>)`, or a call written without `CALL`, in a routine body (type-rules.md §11): the callee's name
+ * and the arguments as written.
+ */
+export interface SqlScriptCall {
+  /** Normalized last part of the callee's name; for a library member call (`lib:member`) the member. */
+  readonly callee: string;
+  /** The normalized name parts before the last, joined with `.`; `''` when there are none. */
+  readonly qualifier: string;
+  /** `lib:member(...)`: a SQLScript library member. */
+  readonly libraryMember: boolean;
+  /** The callee's last name part as written. */
+  readonly nameStart: number;
+  readonly nameEnd: number;
+  readonly args: readonly SqlScriptCallArg[];
+  /** The routine whose body holds the call. */
+  readonly routine: SqlScriptRoutine;
+}
+
+export interface SqlScriptCallArg {
+  readonly index: number;
+  /** The `<parameter>` of `<parameter> => <value>`, normalized, with the offsets of its token; `null` by position. */
+  readonly parameter: { readonly name: string; readonly start: number; readonly end: number } | null;
+  /** The value's offsets; `start === end` for an empty argument (`p(1, , 2)`). */
+  readonly value: SqlScriptSpan;
 }
 
 /** A stretch of the source text, by offsets. */
@@ -224,6 +257,8 @@ export interface SqlScriptSymbolTable {
   readonly undeclaredConditions: readonly SqlScriptUndeclaredCondition[];
   /** Assignment statements, in text order. */
   readonly assignments: readonly SqlScriptAssignment[];
+  /** Procedure calls in routine bodies, in text order. */
+  readonly calls: readonly SqlScriptCall[];
 }
 
 type Context = 'imperative' | 'sql';
@@ -298,8 +333,9 @@ class Resolver {
   readonly undeclaredWrites: SqlScriptUndeclaredWrite[] = [];
   readonly undeclaredConditions: SqlScriptUndeclaredCondition[] = [];
   readonly assignments: SqlScriptAssignment[] = [];
+  readonly calls: SqlScriptCall[] = [];
   private readonly seen = new Set<number>();
-  private routine: SqlScriptRoutine = { start: 0, end: 0, bodyStart: 0, name: '', inLibrary: false };
+  private routine: SqlScriptRoutine = { start: 0, end: 0, bodyStart: 0, name: '', qualifier: '', kind: 'do', parametersRead: true, inLibrary: false };
   private root: MutableScope | null = null;
   /** Index of the routine's last token: no walk goes past it. */
   private limit = 0;
@@ -538,11 +574,15 @@ class Resolver {
     let last = header.kindIdx + 1;
     while (this.text(last + 1) === '.' && (this.t(last + 2)?.type === 'word' || this.t(last + 2)?.type === 'qident')) last += 2;
     const nameTok = header.kind === 'do' ? undefined : this.t(last);
+    const close = header.paramCloseIdx >= 0 ? header.paramCloseIdx : header.beginIdx;
     this.routine = {
       start: this.code[startIdx].start,
       end: this.code[this.limit].end,
       bodyStart: this.code[header.beginIdx].start,
       name: nameTok && (nameTok.type === 'word' || nameTok.type === 'qident') ? normalizeSqlScriptName(nameTok) : '',
+      qualifier: nameTok ? this.qualifierOf(header.kindIdx + 1, last) : '',
+      kind: header.kind === 'library' ? 'procedure' : header.kind,
+      parametersRead: header.paramOpenIdx < 0 || (header.paramCloseIdx >= 0 && this.segments(header.paramOpenIdx + 1, close).every(([a, b]) => this.parameterName(a, b) >= 0)),
       inLibrary,
     };
     this.routines.push(this.routine);
@@ -563,14 +603,27 @@ class Resolver {
     this.stack = [];
   }
 
+  /** The normalized name parts of the tokens `[first, last)` (`<part> . <part> ...`), joined with `.`. */
+  private qualifierOf(first: number, last: number): string {
+    const parts: string[] = [];
+    for (let k = first; k < last; k += 2) parts.push(normalizeSqlScriptName(this.code[k]));
+    return parts.join('.');
+  }
+
+  /** Index of the name of the parameter `[a, b)` after its annotations and mode, or `-1` when it has none. */
+  private parameterName(a: number, b: number): number {
+    let k = a;
+    while (this.text(k) === '@' && this.t(k + 1)?.type === 'word' && this.text(k + 2) === '(') k = this.matchClose(k + 2, b) + 1;
+    if (this.is(k, /^(?:IN|OUT|INOUT)$/) && this.isName(k + 1)) k++;
+    return k < b && this.isName(k) ? k : -1;
+  }
+
   /** `[IN | OUT | INOUT] <name> <type> [DEFAULT <v> | => <v>]` at each top-level comma (§8.2 parameters). */
   private parameters(from: number, to: number): void {
     for (const [a, b] of this.segments(from, to)) {
-      let k = a;
-      while (this.text(k) === '@' && this.t(k + 1)?.type === 'word' && this.text(k + 2) === '(') k = this.matchClose(k + 2, b) + 1;
-      let mode: SqlScriptSymbolDetail['mode'] = 'IN';
-      if (this.is(k, /^(?:IN|OUT|INOUT)$/) && this.isName(k + 1)) mode = this.up(k++) as 'IN' | 'OUT' | 'INOUT';
-      if (!this.isName(k)) continue;
+      const k = this.parameterName(a, b);
+      if (k < 0) continue;
+      const mode: SqlScriptSymbolDetail['mode'] = this.is(k - 1, /^(?:IN|OUT|INOUT)$/) && k - 1 >= a ? (this.up(k - 1) as 'IN' | 'OUT' | 'INOUT') : 'IN';
       const typeEnd = this.findStop(k + 1, (j) => this.up(j) === 'DEFAULT' || this.text(j) === '=>', b);
       const value = typeEnd < b ? this.span(typeEnd + 1, b - 1) : undefined;
       this.declare('parameter', k, this.root, {
@@ -982,17 +1035,34 @@ class Resolver {
     const calleeTok = this.t(k - 1);
     const calleeText = calleeTok && (calleeTok.type === 'word' || calleeTok.type === 'qident') ? normalizeSqlScriptName(calleeTok) : '';
     // A library member call `lib:member(...)` is one word: its callee is the member.
+    const libraryMember = calleeTok?.type === 'word' && calleeText.includes(':');
     const callee = calleeTok?.type === 'word' ? calleeText.slice(calleeText.lastIndexOf(':') + 1) : calleeText;
+    const args: SqlScriptCallArg[] = [];
     this.segments(k + 1, close).forEach(([a0, b], index) => {
       let a = a0;
       let parameter: string | null = null;
+      let label: SqlScriptCallArg['parameter'] = null;
       if (this.isName(a) && this.text(a + 1) === '=>') {
         this.role(a, 'object');
         parameter = normalizeSqlScriptName(this.code[a]);
+        label = { name: parameter, start: this.code[a].start, end: this.code[a].end };
         a += 2;
       }
+      const value = a < b ? { start: this.code[a].start, end: this.code[b - 1].end } : { start: this.code[b - 1]?.end ?? 0, end: this.code[b - 1]?.end ?? 0 };
+      args.push({ index, parameter: label, value });
       this.argument(a, b, 'CALL', statement, statement?.end, { callee, index, parameter });
     });
+    if (calleeTok && callee && this.text(close) === ')') {
+      this.calls.push({
+        callee,
+        qualifier: this.qualifierOf(i, k - 1),
+        libraryMember,
+        nameStart: calleeTok.start,
+        nameEnd: calleeTok.end,
+        args,
+        routine: this.routine,
+      });
+    }
   }
 
   /** One argument of `CALL` or `EXEC ... USING`; returns the symbol it names when it is a whole name. */
@@ -1372,5 +1442,6 @@ export function resolveSqlScriptSymbols(text: string): SqlScriptSymbolTable {
     undeclaredWrites: resolver.undeclaredWrites,
     undeclaredConditions: resolver.undeclaredConditions,
     assignments: resolver.assignments,
+    calls: resolver.calls,
   };
 }
