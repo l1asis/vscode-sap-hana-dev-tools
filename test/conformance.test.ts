@@ -83,9 +83,13 @@ test('harness: extractSqlBlocks takes only ```sql fences, trimmed, CRLF-normaliz
   assert.deepEqual(extractSqlBlocks(md), ['SELECT 1 FROM DUMMY;', 'SELECT 2 FROM DUMMY;']);
 });
 
-test('harness: isTemplate flags placeholders and ellipses, not comparison operators', () => {
+test('harness: isTemplate flags placeholders, choices and ellipses, not comparison operators', () => {
   assert.equal(isTemplate('CREATE TABLE <table_name> (<column_list>);'), true);
+  assert.equal(isTemplate('ALTER SYSTEM REMOVE STATIC RESULT CACHE ENTRY <cache-ID>;'), true);
+  assert.equal(isTemplate('ALTER SYSTEM { ENABLE | DISABLE } ALL TABLE REPLICAS;'), true);
   assert.equal(isTemplate('SELECT a, b, ... FROM t;'), true);
+  assert.equal(isTemplate("SELECT '{ A | B }', a || b FROM t;"), false);
+  assert.equal(isTemplate('SELECT a - b FROM t WHERE a<b-c;'), false);
   assert.equal(isTemplate('SELECT * FROM t WHERE a <> b AND c <= d AND e < f AND g > h;'), false);
   assert.equal(isTemplate("SELECT '<not a placeholder>' FROM DUMMY;"), false);
   assert.equal(isTemplate('FOR i IN 1..10 DO x = :i; END FOR;'), false);
