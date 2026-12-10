@@ -105,6 +105,7 @@ function buildSqlCatalogTs(model = lib.loadCatalog()) {
               ...(p.type ? { type: p.type } : {}),
               ...(p.optional ? { optional: true } : {}),
               ...(p.keyword ? { keyword: p.keyword } : {}),
+              ...(p.accepts ? { accepts: [...p.accepts] } : {}),
               description: p.description || '',
             })),
           }
@@ -164,6 +165,11 @@ function buildSqlCatalogTs(model = lib.loadCatalog()) {
     '  readonly optional?: boolean;\n' +
     '  /** Clause keyword that introduces the argument (`SOURCE`, `AS`, `FROM`, `RETURNING`); absent for positional arguments. */\n' +
     '  readonly keyword?: string;\n' +
+    '  /**\n' +
+    '   * What the argument may be (type-rules.md §12): SQL type names, type families (`numeric`, `datetime`, ...), `TABLE`,\n' +
+    '   * `ARRAY`, or `any`.\n' +
+    '   */\n' +
+    '  readonly accepts?: readonly string[];\n' +
     '  readonly description: string;\n' +
     '}\n\n' +
     'export interface SqlFunctionEntry {\n' +

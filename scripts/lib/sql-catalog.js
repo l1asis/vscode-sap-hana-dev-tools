@@ -139,6 +139,12 @@ function loadCatalog(raw = { keywords: readJson(KEYWORDS_PATH), functions: readJ
     if (!categories.has(f.category)) fail(`function ${key}: unknown category '${f.category}'`);
     if (!Array.isArray(f.signatures) || f.signatures.length === 0) fail(`function ${key}: needs at least one signature`);
     for (const p of f.platforms || []) if (!PLATFORMS.includes(p)) fail(`function ${key}: unknown platform '${p}'`);
+    for (const p of f.params || []) {
+      if (p.accepts === undefined) continue;
+      const ok = Array.isArray(p.accepts) && p.accepts.length > 0 && p.accepts.every((a) => typeof a === 'string' && a);
+      if (!ok) fail(`function ${key}: params '${p.name}': accepts must be a non-empty list of names`);
+      else if (p.accepts.includes('any') && p.accepts.length > 1) fail(`function ${key}: params '${p.name}': 'any' stands alone in accepts`);
+    }
     functions.push(f);
   }
 
