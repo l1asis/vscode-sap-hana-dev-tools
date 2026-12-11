@@ -1494,6 +1494,36 @@ test('HANA-SYN-029: context-sensitive SQLScript statement legality & DETERMINIST
       /'RETURN <expr>' is only allowed in a Table UDF/i.test(d.message)
     )
   );
+  // A named table type after RETURNS makes a table UDF too (sql-sqlscript.md §4.1b)
+  const namedType = [
+    'FUNCTION "SALES"."acme.sales::tf_open" (IN since DATE) RETURNS "SALES"."acme.sales::tt_order" LANGUAGE SQLSCRIPT AS BEGIN RETURN SELECT 1 AS id FROM dummy; END',
+    'FUNCTION tf_open () RETURNS tt_order AS BEGIN RETURN SELECT 1 AS id FROM dummy; END',
+    'FUNCTION tf_open () RETURNS s.tt_order READS SQL DATA AS BEGIN RETURN SELECT 1 AS id FROM dummy; END',
+    'FUNCTION tf_open () RETURNS "acme.sales::tt_order" LANUAGE SQLSCRIPT AS BEGIN RETURN SELECT 1 AS id FROM dummy; END',
+  ];
+  for (const src of namedType) {
+    assert.deepEqual(syn29('hdbtablefunction', src), [], src);
+    assert.deepEqual(syn29('hdbfunction', src), [], src);
+  }
+  assert.deepEqual(syn29('sql', `CREATE ${namedType[1]};`), []);
+  assert.ok(
+    syn29('hdbtablefunction', 'FUNCTION tf_open () RETURNS "acme.sales::tt_order" AS BEGIN lt = SELECT 1 AS id FROM dummy; END').some((d) =>
+      /Table UDF body is missing a 'RETURN/i.test(d.message)
+    )
+  );
+  assert.ok(
+    syn29('hdbtablefunction', 'FUNCTION tf_open () RETURNS tt_order AS BEGIN RETURN; END').some((d) => /Table UDF cannot use bare 'RETURN;'/i.test(d.message))
+  );
+  // A built-in type, with or without a name, and a misspelled one stay scalar returns
+  for (const ret of ['INT', 'r INT', 'r NVARCHAR(10)', 'INTEGR']) {
+    assert.ok(
+      syn29('hdbfunction', `FUNCTION f() RETURNS ${ret} AS BEGIN RETURN 1; END`).some((d) => /'RETURN <expr>' is only allowed in a Table UDF/i.test(d.message)),
+      ret
+    );
+  }
+  assert.ok(
+    syntaxDiags('hdbfunction', 'FUNCTION f() RETURNS INTEGR AS BEGIN END').some((d) => d.ruleId === 'HANA-SYN-021' && /INTEGER/.test(d.message))
+  );
   assert.ok(
     syn29('hdbprocedure', 'PROCEDURE p() AS BEGIN RETURN 1; END').some((d) =>
       /'RETURN <expr>' is only allowed in a Table UDF/i.test(d.message)

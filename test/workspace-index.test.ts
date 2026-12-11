@@ -447,6 +447,46 @@ test('definition: objects, synonyms with their target, columns', () => {
   assert.deepEqual(defs('SELECT nothing|_here FROM t'), []);
 });
 
+test('table function returning a named table type: extraction, relation completion, columns, hover, definition', () => {
+  const tf = one(
+    'hdbtablefunction',
+    'FUNCTION "SALES"."acme.sales::tf_open" (IN since DATE) RETURNS "SALES"."acme.sales::tt_order" LANGUAGE SQLSCRIPT AS BEGIN RETURN SELECT 1 AS order_id FROM dummy; END'
+  );
+  assert.equal(tf.returns, 'TABLE');
+  assert.deepEqual(tf.returnTableType, { schema: 'SALES', name: 'acme.sales::tt_order' });
+  assert.equal(tf.columns, undefined);
+  assert.deepEqual(
+    one('hdbfunction', 'FUNCTION tf_plain () RETURNS tt_plain AS BEGIN RETURN SELECT 1 AS a FROM dummy; END').returnTableType,
+    { name: 'TT_PLAIN' }
+  );
+  // a scalar function keeps its return as written and has no table type
+  const sf = one('hdbfunction', 'FUNCTION f_plain () RETURNS INT AS BEGIN END');
+  assert.equal(sf.returns, 'INT');
+  assert.equal(sf.returnTableType, undefined);
+
+  const ws = indexOf({
+    'db/src/tt_order.hdbtabletype': ['hdbtabletype', 'TYPE "acme.sales::tt_order" AS TABLE (ORDER_ID INTEGER, AMOUNT DECIMAL(15, 2))'],
+    'db/src/tf_open.hdbtablefunction': [
+      'hdbtablefunction',
+      'FUNCTION "acme.sales::tf_open" (IN since DATE) RETURNS "acme.sales::tt_order" LANGUAGE SQLSCRIPT AS BEGIN RETURN SELECT 1 AS order_id, 2 AS amount FROM dummy; END',
+    ],
+    'db/src/tf_lost.hdbtablefunction': [
+      'hdbtablefunction',
+      'FUNCTION "acme.sales::tf_lost" () RETURNS "acme.sales::tt_missing" LANGUAGE SQLSCRIPT AS BEGIN RETURN SELECT 1 AS a FROM dummy; END',
+    ],
+  });
+  // a table function in a relation position
+  assert.deepEqual(labels('SELECT * FROM "acme.sales::tf_|', ws), ['acme.sales::tf_open', 'acme.sales::tf_lost']);
+  // its columns are the table type's
+  assert.deepEqual(labels('SELECT o.| FROM "acme.sales::tf_open"(CURRENT_DATE) AS o', ws), ['ORDER_ID', 'AMOUNT']);
+  assert.deepEqual(labels('SELECT x.| FROM "acme.sales::tf_lost"() AS x', ws), []);
+  const hover = (code: string): string | undefined => getSqlHover(...at(code), { schemaIndex: ws })?.markdown;
+  assert.match(hover('SELECT * FROM "acme.sales::tf_o|pen"(CURRENT_DATE)') ?? '', /FUNCTION "acme.sales::tf_open"\(IN SINCE DATE\) RETURNS "acme.sales::tt_order"/);
+  assert.match(hover('SELECT o.AMO|UNT FROM "acme.sales::tf_open"(CURRENT_DATE) o') ?? '', /AMOUNT DECIMAL\(15, 2\)\n```\n\n_Column of "acme.sales::tt_order"_/);
+  const defs = findWorkspaceDefinitions(...at('SELECT o.ORDER|_ID FROM "acme.sales::tf_open"(CURRENT_DATE) o'), ws);
+  assert.deepEqual(defs.map((d) => d.file.slice(ROOT.length + 1)), ['db/src/tt_order.hdbtabletype']);
+});
+
 test('document symbols: objects with columns, parameters and library members', () => {
   const symbols = workspaceDocumentSymbols(WS.objectsOf(`${ROOT}/db/src/book.hdbprocedure`));
   assert.deepEqual(

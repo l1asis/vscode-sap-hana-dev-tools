@@ -38,6 +38,27 @@ BEGIN
   RETURN SELECT emp_id, salary FROM employees ORDER BY salary DESC LIMIT :p_limit;
 END;
 
+-- @case table function returning a named table type
+CREATE FUNCTION open_orders (p_since DATE)
+RETURNS tt_order
+LANGUAGE SQLSCRIPT
+READS SQL DATA
+AS
+BEGIN
+  RETURN SELECT order_id, amount FROM orders WHERE created_at >= :p_since;
+END;
+
+-- @case table function returning a schema-qualified table type with a namespace
+CREATE FUNCTION "SALES"."acme.sales::tf_late_orders" ()
+RETURNS "SALES"."acme.sales::tt_order"
+LANGUAGE SQLSCRIPT
+SQL SECURITY INVOKER
+AS
+BEGIN
+  lt_late = SELECT order_id, amount FROM orders WHERE due_date < CURRENT_DATE;
+  RETURN :lt_late;
+END;
+
 -- @case if elseif else
 DO BEGIN
   DECLARE v_n INTEGER = 5;

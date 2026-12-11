@@ -26,6 +26,7 @@ import {
   type IndexedMember,
   type IndexedObject,
   type IndexedParameter,
+  type ObjectReference,
   type ParameterMode,
   type SynonymConfiguration,
   type SynonymTarget,
@@ -510,6 +511,7 @@ interface RoutineRead {
   readonly name: NameRead;
   readonly parameters: IndexedParameter[];
   readonly returns?: string;
+  readonly returnTableType?: ObjectReference;
   readonly columns?: IndexedColumn[];
   readonly beginIdx: number;
 }
@@ -521,6 +523,12 @@ function readRoutine(code: readonly Token[], i: number, inLibrary: boolean): Rou
   if (!name) return null;
   const params = h.paramOpenIdx >= 0 ? parameters(code, h.paramOpenIdx, h.paramCloseIdx) : [];
   if (h.kind !== 'function' || h.returnsIdx < 0) return { kind: h.kind, name, parameters: params, beginIdx: h.beginIdx };
+  if (h.returnKind === 'table' && up(code[h.returnsIdx + 1]) !== 'TABLE') {
+    // `RETURNS <table type>` (§2.3): the columns are the table type's
+    const type = readName(code, h.returnsIdx + 1);
+    const returnTableType = type ? { ...(type.schema !== undefined ? { schema: type.schema } : {}), name: type.full } : undefined;
+    return { kind: h.kind, name, parameters: params, returns: 'TABLE', ...(returnTableType ? { returnTableType } : {}), beginIdx: h.beginIdx };
+  }
   if (h.returnKind === 'table') {
     const open = code.findIndex((t, k) => k > h.returnsIdx && t.text === '(');
     const columns = open > 0 && open <= h.returnsIdx + 2 ? elementColumns(code, open, closeOf(code, open)) : undefined;
@@ -547,6 +555,7 @@ function routine(text: string, base: Base): FileSchemaContent {
     schema: r.name.schema ?? null,
     parameters: r.parameters,
     ...(r.returns !== undefined ? { returns: r.returns } : {}),
+    ...(r.returnTableType ? { returnTableType: r.returnTableType } : {}),
     ...(r.columns ? { columns: r.columns, columnsComplete: true } : {}),
     ...(r.kind === 'library' ? { members: libraryMembers(code, r.beginIdx, bodyEnd) } : {}),
     start: code[0].start,
@@ -573,6 +582,7 @@ function libraryMembers(code: readonly Token[], beginIdx: number, end: number): 
       access,
       parameters: r.parameters,
       ...(r.returns !== undefined ? { returns: r.returns } : {}),
+      ...(r.returnTableType ? { returnTableType: r.returnTableType } : {}),
       start: code[j].start,
       end: code[Math.min(memberEnd, code.length - 1)].end,
       nameStart: r.name.start,

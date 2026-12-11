@@ -35,6 +35,8 @@ export interface IndexedMember {
   readonly access: 'PUBLIC' | 'PRIVATE' | null;
   readonly parameters: readonly IndexedParameter[];
   readonly returns?: string;
+  /** The table type a table function names after `RETURNS` (`RETURNS "S"."p::tt"`). */
+  readonly returnTableType?: ObjectReference;
   readonly start: number;
   readonly end: number;
   readonly nameStart: number;
@@ -61,6 +63,8 @@ export interface IndexedObject {
   readonly parameters?: readonly IndexedParameter[];
   /** A scalar function's return type as written; `TABLE` for a table function. */
   readonly returns?: string;
+  /** The table type a table function names after `RETURNS` (`RETURNS "S"."p::tt"`); its columns are the function's. */
+  readonly returnTableType?: ObjectReference;
   readonly members?: readonly IndexedMember[];
   readonly target?: SynonymTarget;
   /** The file's URI (or another key that identifies it). */

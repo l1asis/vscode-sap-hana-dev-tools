@@ -23,6 +23,7 @@ The index holds the database objects that the files of the workspace define: tab
 | `columnsComplete` | `Boolean` | `false` when the list misses columns: a `*` in a select list, a select item without a name. |
 | `parameters` | `Parameter[]` | Procedures and functions, in declaration order. |
 | `returns` | `String` | A scalar function's return type as written; `TABLE` for a table function. |
+| `returnTableType` | `{ schema?, name }` | The table type a table function names after `RETURNS` (§2.3), as a reference (§3.2); also on library members. |
 | `members` | `Member[]` | The procedures and functions of a library, with their access mode. |
 | `target` | `{ schema?, object, database?, logicalSchema? }` | The target of a synonym (§2.6). |
 | `file`, `root`, `path` | `String` | The file's URI, its workspace folder's URI (`''` outside the workspace), and its path relative to the workspace folder, `/` separated (the file name alone outside the workspace). |
@@ -102,7 +103,7 @@ The type is `sqlType`, followed by `(<length>)` or `(<precision>, <scale>)` / `(
 
 - The header is read by `parseRoutineHeader` (`sql-header.ts`). The name is the object reference after the kind word; a schema part sets `schema`. `DEFAULT SCHEMA` does not set `schema`.
 - **Parameters:** each top-level comma-separated item of the parameter list is `[IN | OUT | INOUT] <name> <type> [DEFAULT <value>]`.
-- **Functions:** `RETURNS TABLE (<columns>)` gives `returns: 'TABLE'` and `columns`; `RETURNS <name> <type> {, ...}` or `RETURNS <type>` gives `returns` as written.
+- **Functions:** `RETURNS TABLE (<columns>)` gives `returns: 'TABLE'` and `columns`; `RETURNS <table type>` (`sql-sqlscript.md` §4.1b) gives `returns: 'TABLE'` and `returnTableType`, without `columns`; `RETURNS <name> <type> {, ...}` or `RETURNS <type>` gives `returns` as written.
 - **Libraries:** each member header in the body (`[PUBLIC | PRIVATE] PROCEDURE | FUNCTION <name> (...)`) gives a member with its parameters and access mode (`PUBLIC`, `PRIVATE`, or `null` when not written). Member variables are not recorded.
 
 ### 2.4 CDS `[XSC]` `[XSA]` `[HDI]`
@@ -168,6 +169,8 @@ A reference can match several objects (the same name in two folders of an HDI pr
 ### 3.3 Synonyms
 
 A reference that matches a synonym resolves to the synonym's target when it is in the index: `target.object` as a name, `target.schema` as a schema (absent: no schema). A synonym with `database` or `logicalSchema`, or a target the index does not hold, stays unresolved: features show the synonym itself and its target as written. A chain stops after 4 synonyms or at a synonym seen before.
+
+Where the columns of a qualifier are read (§6.2 `<qualifier>.`, §6.4 column hover, §6.6 column definition), a table function with `returnTableType` and no `columns` stands for that table type when the reference resolves (through synonyms as above): its columns, column cards and column definitions are the table type's.
 
 ---
 
@@ -273,7 +276,7 @@ _Workspace table_ · `src/Orders.hdbtable`
 ````
 
 - Views and table types use `VIEW` / `TYPE ... AS TABLE`; `-- more columns not listed` closes a list with `columnsComplete` `false`; a view column without type has no type.
-- Routines: `PROCEDURE <name>(<mode> <param> <type>, ...)`, functions with `RETURNS <returns>` or the `TABLE (...)` columns.
+- Routines: `PROCEDURE <name>(<mode> <param> <type>, ...)`, functions with `RETURNS <returns>`, the `TABLE (...)` columns or the name of the returned table type.
 - Libraries: `LIBRARY <name>` and one line per member that is not `PRIVATE`.
 - Synonyms: `SYNONYM <name> FOR [<schema>.]<object>`, then the card of the target when it resolves.
 - Columns: `<column> <type>` with `key` / `not null`, and `_Column of <reference>_`.
