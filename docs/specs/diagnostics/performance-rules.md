@@ -48,7 +48,7 @@
 | `HANA-PERF-017` | `Warning` | — | `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdblibrary` | No | Busy waiting: `WHILE` condition polls the clock. |
 | `HANA-PERF-018` | `Hint` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary` | No | `CALL` with two or more positional arguments inside a body. |
 | `HANA-PERF-019` | `Information` | `USE_OF_SELECT_IN_SCALAR_UDF` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbfunction`, `.hdbscalarfunction` | No | `SELECT` inside a scalar user-defined function. |
-| `HANA-PERF-020` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files, `.hdbdd`, `.hdbcds` | Yes | `ORDER BY` whose order SAP HANA does not keep: in a subquery, a view, `INSERT ... SELECT`, or a table variable that only later queries read. |
+| `HANA-PERF-020` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files, `.hdbdd`, `.hdbcds` | Yes | `ORDER BY` whose order SAP HANA does not keep: in a subquery, a view, `INSERT ... SELECT`, or a table variable that only later queries read; the sorted output of a called procedure (of another file with the workspace index) that only later queries read. |
 | `HANA-PERF-021` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files | Yes | `IMPORT FROM CSV FILE` without `THREADS` or `BATCH`. |
 | `HANA-PERF-022` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` | SQL and SQLScript files | No | `ALTER SYSTEM ALTER CONFIGURATION` turns off the ESX or HEX execution engine. |
 | `HANA-PERF-023` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files | No | `FROM` items or a join whose sides no condition relates (cross product). |
@@ -68,7 +68,7 @@
 | `HANA-LINT-006` | `Hint` | `UNNECESSARY_VARIABLE` (subset) | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary` | No | `IN` / `INOUT` parameter never referenced in the body. |
 | `HANA-LINT-007` | `Warning` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdblibrary` | No | `OUT` parameter never assigned in the body. |
 | `HANA-LINT-008` | `Information` / `Warning` / `Hint` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdbtrigger`, `.hdblibrary` | Yes | Variable read without `:`: in SQL a bare name may read a column, after `FROM` a table (`hanasql.analyze.variableColon`). |
-| `HANA-LINT-009` | `Warning` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files | Yes | Code that depends on an order SAP HANA does not keep: a sorted table function result, or `TOP`, `LIMIT`, `STRING_AGG`, `ROW_NUMBER` over a sorted source without an `ORDER BY` of their own. |
+| `HANA-LINT-009` | `Warning` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files | Yes | Code that depends on an order SAP HANA does not keep: a sorted table function result, or `TOP`, `LIMIT`, `STRING_AGG`, `ROW_NUMBER` over a sorted source without an `ORDER BY` of their own. The source may also be a called procedure's output, and with the workspace index a view or table function of another file. |
 
 **Target extensions.** "SQL and SQLScript files" are the languages `analyzeSqlScript` runs on: `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdbtablefunction`, `.hdbscalarfunction`, `.hdblibrary`, `.hdbtrigger`, DDL-style `.hdbview`, and the embedded SQL of a Classic `.hdbview` / `.hdbsequence` `[XSC]`. `HANA-PERF-020` also checks the views of CDS sources (`.hdbdd` `[XSC]`, `.hdbcds` `[XSA]` `[HDI]`).
 
@@ -533,16 +533,18 @@ The Troubleshooting Guides add the hint to measure how long a query takes to com
      - `<t>` is not an `OUT` or `INOUT` parameter of the routine;
      - `<t>` is not written bare anywhere else, so it is not assigned again, used as an `INTO` target or `CALL` output, or written cell by cell;
      - every read `:<t>` outside the assignment is a SQL read, and there is at least one. A read is positional when `:<t>` is followed by `.` or `[` (cell access, `SEARCH`, table variable operators, `:<t>.<column>` arguments) or is a whole `CALL` argument. One positional read means the rule does not report `<t>`. Reads as the only argument of `RECORD_COUNT`, `IS_EMPTY` or `CARDINALITY` are ignored. `RETURN :<t>` in a table function is `HANA-LINT-009`.
-- **Not reported:** the outermost `ORDER BY` of a plain query, a `SELECT ... INTO`, a cursor declaration, a `RETURN` (that is `HANA-LINT-009`), and an assignment to an `OUT` or `INOUT` parameter. For an outermost call that order is kept. The order of a nested `CALL`'s output is a cross-file check.
+  5. **Output of a called procedure:** a whole-name argument `<t>` of a `CALL` inside a procedure, function or `DO` body, bound by position or by `<param> =>` to a sorted `OUT` or `INOUT` parameter of the callee (`type-rules.md` §11.2), and `<t>` meets the conditions of trigger 4 with the `CALL` in place of the assignment. The parameter is sorted when the callee is a procedure or library member procedure of the same file whose body assigns it as `workspace-index.md` §2.7 describes, or, with the workspace index (`workspace-index.md` §4.4), one of another file whose parameter has `order` there. Procedure flattening unfolds the callee into this body, so the callee's sort becomes an inner sort. Not reported when `HANA-LINT-009` reports a construct that reads `<t>`, or when the outermost query of every statement that reads `<t>` has an `ORDER BY` of its own: the caller sorts the rows itself. The callee does not report its own `ORDER BY`: there it is an assignment to an `OUT` parameter.
+- **Not reported:** the outermost `ORDER BY` of a plain query, a `SELECT ... INTO`, a cursor declaration, a `RETURN` (that is `HANA-LINT-009`), and an assignment to an `OUT` or `INOUT` parameter. For an outermost call that order is kept. A caller that only queries the output is trigger 5.
 - **Hierarchy sources:** a query level written as `SOURCE (<query>)` in a hierarchy function is never reported. Its `ORDER BY` orders the sibling and root nodes, like `SIBLING ORDER BY`, and SAP HANA warns (654) when both are missing.
 
   > Source: SAP HANA Cloud, SAP HANA Database Hierarchy Developer Guide, "Separating Hierarchy Model From Navigation" (warning 654), "HIERARCHY Generator Function" § `<hierarchy_genfunc_source_spec>`
-- **Diagnostic Span & Message:** `ORDER BY`.
+- **Diagnostic Span & Message:** `ORDER BY`; for trigger 5, the argument `<t>`.
   1. `ORDER BY in a subquery does not sort the outer result, and SAP HANA may skip it. Sort in the outermost query.`
   2. `ORDER BY in a view definition does not sort the queries that read the view. Sort in those queries.`
   3. `ORDER BY does not order the stored rows: a table keeps no row order. Sort when you read the table.`
   4. `'<t>' is only read by later queries, which SAP HANA merges into one statement, so this ORDER BY is not kept. Sort in the query that returns the rows.`
-- **QuickFix:** `Remove ORDER BY`: deletes the clause, from the end of the token before `ORDER` to the clause's last token. The clause ends before `LIMIT`, `OFFSET`, `FOR`, `WITH`, `INTO`, the level's closing `)`, `;` or the end of the text. Not preferred: code that happens to depend on the order changes its observed result.
+  5. `'<t>' receives the sorted output '<param>' of <callee>, but only later queries read it. SAP HANA merges the called procedure into this one, so that order is not kept. Sort in the query that returns the rows.` `<param>` is the parameter's name as its declaration writes it, `<callee>` the procedure's name as the `CALL` writes it.
+- **QuickFix** (triggers 1 – 4; trigger 5 has none, since the clause is in the callee): `Remove ORDER BY`: deletes the clause, from the end of the token before `ORDER` to the clause's last token. The clause ends before `LIMIT`, `OFFSET`, `FOR`, `WITH`, `INTO`, the level's closing `)`, `;` or the end of the text. Not preferred: code that happens to depend on the order changes its observed result.
   - **Before:**
 
     ```sql
@@ -828,28 +830,34 @@ The Troubleshooting Guides add the hint to measure how long a query takes to com
 > Source: SAP HANA SQLScript Reference for SAP HANA Platform, "Sorted Table Variables" (a table function output cannot be a sorted table type)
 > Source: SAP HANA Performance Guide for Developers, "SQLScript Inlining Feature", "Inlining Process"
 > Source: SAP HANA Cloud, SAP HANA Database SQL Reference Guide, "SELECT Statement (Data Manipulation)" § `TOP`, § `LIMIT` (without `ORDER BY` the returned rows can change)
+> Source: SAP HANA Performance Guide for Developers, "SQLScript Optimizer" § Procedure flattening (a called procedure unfolds into the caller)
 
 - **Severity:** `Warning`
 - **Definitions:** query level, outermost query, row-limiting level and statement prefix as in `HANA-PERF-020`. An **ordered source** of a query level `P` is one of these, read in `P`'s `FROM` clause:
   - a derived table `(<query>)` after `FROM`, a join word, `,` or `LATERAL`, whose query level has an `ORDER BY`;
   - a CTE of `P`'s `WITH` clause whose query level has an `ORDER BY`, read by name;
   - `:<t>`, where `<t>` is a table variable that `HANA-PERF-020` trigger 4 accepts (assigned once, in the same scope, from a query with an `ORDER BY`, with no positional read). Unlike that trigger, `TOP` / `LIMIT` in the assignment is allowed here.
+  - with the workspace index (`workspace-index.md` §4.4): a name `[<schema> .] <name>`, with or without an argument list, after `FROM`, a join word or a `,` of `P`'s `FROM` clause, that names no CTE of the statement, when the objects of other files that it matches (`workspace-index.md` §3.2) all resolve, through synonyms (`workspace-index.md` §3.3), to views or table functions, and all record the same `order` (`workspace-index.md` §2.7). A name that matches nothing, a synonym that stays unresolved, or an object of another kind or without `order` among the matches makes it no ordered source;
+  - `:<t>`, where `<t>` is the output of a called procedure as in `HANA-PERF-020` trigger 5.
 - **AST / Lexical Trigger:**
   1. **Sorted table function result:** in a `FUNCTION` that is not scalar (`RETURNS TABLE (...)` or `RETURNS <table_type>`, as in `HANA-PERF-019`), either of these, when the query does not limit rows:
      - `RETURN <query>` whose outermost query has an `ORDER BY`;
-     - `RETURN :<t>` whose `<t>` is a table variable as in `HANA-PERF-020` trigger 4, apart from the `RETURN` read itself.
+     - `RETURN :<t>` whose `<t>` is a table variable as in `HANA-PERF-020` trigger 4, apart from the `RETURN` read itself;
+     - `RETURN :<t>` whose `<t>` is the output of a called procedure as in `HANA-PERF-020` trigger 5, apart from the `RETURN` read itself.
      Table function calls are merged into the calling statement, and the result cannot be declared sorted, so the caller never sees this order.
   2. **Order-dependent read:** a query level `P` without an `ORDER BY` of its own that reads an ordered source and has one of these, at `P`'s own level:
      - `TOP <n>` or `LIMIT`: which rows come back is arbitrary;
      - a call of catalog role `order-sensitive-call` without an order of its own: `STRING_AGG(...)` without `ORDER BY` inside its parentheses, or `ROW_NUMBER() OVER (...)` without `ORDER BY` in the window. `OVER <window_name>` is not checked.
      The source's `ORDER BY` is then not reported by `HANA-PERF-020`.
 - **Diagnostic Span & Message:**
-  1. `ORDER BY`. `A table function's rows reach the caller in no order, so this ORDER BY is lost. Sort in the query that reads the function.`
-  2. `TOP`, `LIMIT`, or the function name. `<construct> depends on row order, but the ORDER BY of <source> is not kept here. Add ORDER BY to this query.` `<construct>` is `TOP`, `LIMIT`, `STRING_AGG` or `ROW_NUMBER`. `<source>` is `the subquery`, or the CTE or table variable name in quotes.
+  1. `ORDER BY`. `A table function's rows reach the caller in no order, so this ORDER BY is lost. Sort in the query that reads the function.` For the output of a called procedure, the `CALL` argument `<t>`: `A table function's rows reach the caller in no order, so the order that '<t>' receives from <callee> is lost. Sort in the query that reads the function.` (`<callee>` as in `HANA-PERF-020` message 5).
+  2. `TOP`, `LIMIT`, or the function name. `<construct> depends on row order, but the ORDER BY of <source> is not kept here. Add ORDER BY to this query.` `<construct>` is `TOP`, `LIMIT`, `STRING_AGG` or `ROW_NUMBER`. `<source>` is `the subquery`, the CTE or table variable name in quotes, or for an object of another file `the view <name>` or `the function <name>`, with `<name>` as the query writes it.
 - **QuickFix** (trigger 2): `Add 'ORDER BY <items>'`, when all of the following hold:
   - `P` reads exactly one `FROM` item and has no set operator;
   - each `ORDER BY` item of the source is a column name, optionally qualified (the qualifier is dropped), optionally followed by `ASC` / `DESC` and `NULLS FIRST` / `NULLS LAST`;
   - the source's select list returns that column: `*`, the bare or qualified column, or an alias of that name.
+
+  For a view or table function of another file and a called procedure's output, the `order` of `workspace-index.md` §2.7 takes the place of the last two conditions: its `items`, or its `positions` named by the columns of their table type. A procedure of the same file gets its `order` the same way, from the body. Without either there is no fix.
 
   The fix inserts a space and `ORDER BY <items>` in one of these places:
   - for `TOP` or `LIMIT`: before `P`'s `LIMIT`; without `LIMIT`, before `P`'s first `FOR`, `WITH` or `INTO` after `FROM`; otherwise at the end of `P`;
@@ -859,7 +867,15 @@ The Troubleshooting Guides add the hint to measure how long a query takes to com
   Not preferred: the source's order may not be the one the author wanted.
   - **Before:** `SELECT TOP 1 order_id FROM (SELECT order_id, placed_at FROM orders ORDER BY placed_at DESC) AS o;`
   - **After:** `SELECT TOP 1 order_id FROM (SELECT order_id, placed_at FROM orders ORDER BY placed_at DESC) AS o ORDER BY placed_at DESC;` (`HANA-PERF-020` then reports the inner `ORDER BY`).
-- **Not reported:** a `RETURN` query that limits rows; a source without `ORDER BY`; a level `P` with its own `ORDER BY`.
+- **Not reported:** a `RETURN` query that limits rows; a source without `ORDER BY`; a level `P` with its own `ORDER BY`. Without the workspace index, a view, table function or procedure of another file is never an ordered source; with it, an object of the analyzed file itself is read from the file, not from the index.
+- **Example** (two files):
+
+  ```sql
+  -- File 1: VIEW "app::v_recent" AS SELECT order_id, placed_at FROM orders ORDER BY placed_at DESC
+  -- File 2:
+  SELECT TOP 1 order_id FROM "app::v_recent";
+  -- HANA-LINT-009 at TOP; QuickFix: Add 'ORDER BY placed_at DESC'
+  ```
 
 ---
 

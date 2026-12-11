@@ -14,8 +14,8 @@ import {
   PROCEDURE_DDL_KEYWORDS,
 } from './keyword-sets';
 import { RESERVED, TYPES } from '../formatter/keywords';
-import { analyzeSqlPerformance, declaredArrays, type RoutineParam } from './sql-performance';
-import { analyzeRowOrder } from './sql-order-by';
+import { analyzeSqlPerformance, declaredArrays, type RoutineParam, type RoutineScope } from './sql-performance';
+import { analyzeRowOrder, findSortedResults, type SortedResults } from './sql-order-by';
 import { analyzeCrossProducts } from './sql-cross-product';
 import { namedReturnTableTypeEnd, parseRoutineHeader } from './sql-header';
 import { joinedValue, staticStringLiterals } from './string-literals';
@@ -1316,6 +1316,31 @@ function checkSysBicAndSchemaPrefixes(
   }
 }
 
+/** The variable scopes of the routines of a text: their bodies, with the declaration section (the LINT rules). */
+function routineScopes(headers: readonly ProcedureHeaderInfo[], codeTokens: readonly Token[], text: string): RoutineScope[] {
+  return headers.map((h) => ({
+    start: codeTokens[h.scopeStartTokenIdx]?.start ?? 0,
+    end: codeTokens[h.bodyEndTokenIdx]?.end ?? text.length,
+    returnsScalar: h.kind === 'FUNCTION' && h.returnsScalar,
+    tableFunction: h.kind === 'FUNCTION' && !h.returnsScalar,
+    params: h.params,
+  }));
+}
+
+/**
+ * The sorted results of a SQL / SQLScript text, for the workspace index (workspace-index.md §2.7): views, table
+ * function returns and procedure outputs that come from a query with an `ORDER BY`. `viewQuery`: the text is the
+ * `query` of a Classic `.hdbview` `[XSC]`. Offsets are those of `text`.
+ */
+export function sortedResultsOf(text: string, viewQuery = false): SortedResults {
+  const codeTokens = tokenize(text).filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment' && t.type !== 'raw');
+  if (codeTokens.length === 0) return { views: [], returns: [], outputs: [] };
+  const headers = findProcedureHeaders(codeTokens, text);
+  const statements = extractStatements(codeTokens, new Set(headers.flatMap((h) => h.declarationStarts)));
+  const scopes = routineScopes(headers, codeTokens, text);
+  return findSortedResults({ text, codeTokens, statements, scopes, viewQuery });
+}
+
 /**
  * Analyzes SQL / SQLScript files (`.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdbtablefunction`, `.hdblibrary`, `.hdbview`).
  */
@@ -1743,16 +1768,13 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
 
   // HANA-PERF-007 .. 019, HANA-LINT-003 .. 007 (performance-rules.md §3, §4)
   if (checkPerf) {
-    const scopes = headers.map((h) => ({
-      start: codeTokens[h.scopeStartTokenIdx]?.start ?? 0,
-      end: codeTokens[h.bodyEndTokenIdx]?.end ?? text.length,
-      returnsScalar: h.kind === 'FUNCTION' && h.returnsScalar,
-      tableFunction: h.kind === 'FUNCTION' && !h.returnsScalar,
-      params: h.params,
-    }));
+    const scopes = routineScopes(headers, codeTokens, text);
     analyzeSqlPerformance({ text, codeTokens, statements, scopes }, diagnostics);
-    // HANA-PERF-020, HANA-LINT-009 (performance-rules.md §3, §4)
-    analyzeRowOrder({ text, codeTokens, statements, scopes, viewQuery: ctx.embeddedQuery === 'view' }, diagnostics);
+    // HANA-PERF-020, HANA-LINT-009 (performance-rules.md §3, §4), with the sorted sources of other files
+    analyzeRowOrder(
+      { text, codeTokens, statements, scopes, viewQuery: ctx.embeddedQuery === 'view', ...(callees ? { source: callees } : {}) },
+      diagnostics
+    );
     // HANA-PERF-023 (performance-rules.md §3)
     analyzeCrossProducts(statements, diagnostics);
     // HANA-LINT-008 (performance-rules.md §4)

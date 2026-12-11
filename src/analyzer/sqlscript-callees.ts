@@ -10,7 +10,7 @@
  */
 import type { Token } from '../formatter/tokenizer';
 import { IndexTypes } from './sqlscript-index-types';
-import type { IndexedObject, IndexedParameter, ObjectReference, SchemaIndex } from './schema-index';
+import type { IndexedObject, IndexedParameter, ObjectReference, ResultOrder, SchemaIndex } from './schema-index';
 import type { SqlScriptCall, SqlScriptCallArgument, SqlScriptRoutine, SqlScriptSymbol, SqlScriptSymbolTable } from './sqlscript-symbols';
 
 /** The workspace schema index and the key of the analyzed document in it, whose own objects are not read. */
@@ -33,6 +33,8 @@ export interface CalleeParameter {
   readonly symbol?: SqlScriptSymbol;
   /** A parameter of the index: its declared type as written. */
   readonly type?: string;
+  /** A parameter of the index that the callee assigns from a sorting query (workspace-index.md §2.7). */
+  readonly order?: ResultOrder;
 }
 
 export interface Callee {
@@ -54,9 +56,14 @@ function signatureKey(params: readonly IndexedParameter[]): string {
   return JSON.stringify(params.map((p) => [p.name, p.mode, p.type, p.hasDefault]));
 }
 
-function fromIndex(params: readonly IndexedParameter[]): Callee {
+/** The parameters of `lists[0]`; a parameter keeps its `order` only when every list records the same one. */
+function fromIndex(lists: readonly (readonly IndexedParameter[])[]): Callee {
+  const orderKey = (p: IndexedParameter | undefined): string => JSON.stringify(p?.order ?? null);
   return {
-    parameters: params.map((p) => ({ name: p.name, label: p.written, mode: p.mode, hasDefault: p.hasDefault, type: p.type })),
+    parameters: lists[0].map((p, i) => {
+      const order = p.order && lists.every((l) => orderKey(l[i]) === orderKey(p)) ? { order: p.order } : {};
+      return { name: p.name, label: p.written, mode: p.mode, hasDefault: p.hasDefault, type: p.type, ...order };
+    }),
   };
 }
 
@@ -229,7 +236,7 @@ export class Callees {
 function sameSignature(lists: readonly (readonly IndexedParameter[])[]): Callee | undefined {
   if (lists.length === 0) return undefined;
   const key = signatureKey(lists[0]);
-  return lists.every((l) => signatureKey(l) === key) ? fromIndex(lists[0]) : undefined;
+  return lists.every((l) => signatureKey(l) === key) ? fromIndex(lists) : undefined;
 }
 
 const MEMO = new WeakMap<SqlScriptSymbolTable, { source?: CalleeSource; version: number; callees: Callees }>();
