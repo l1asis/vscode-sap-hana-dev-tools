@@ -46,6 +46,22 @@ const NAME = String.raw`(?:"[^"]*"|[A-Za-z_#$][\w#$]*)`;
 const QNAME = String.raw`${NAME}(?:\s*\.\s*${NAME})?`;
 
 /**
+ * Object references (spec: sql-sqlscript.md §3.4.4): a part of an object name, unquoted or quoted, and the whole name
+ * with its schema and `::` parts (`s.t`, `"S"."app::t"`, `app.pkg::t`). `OBJECT_END` keeps a match from stopping
+ * inside a name, before the `:` of a library member (`lib:proc`) or before a further `.` part.
+ */
+const OBJECT_PART = String.raw`(?:"(?:[^"]|"")+"|[A-Za-z_#$][\w#$]*)`;
+const OBJECT_NAME = String.raw`${OBJECT_PART}(?:\.${OBJECT_PART})*(?:::${OBJECT_PART})?`;
+const OBJECT_END = String.raw`(?![\w#$":.])`;
+/** Scopes of a referenced relation or table type, and of a called procedure or table function. */
+const RELATION_SCOPE = 'entity.name.type.object.hanasql';
+const ROUTINE_SCOPE = 'entity.name.function.object.hanasql';
+/** Roles whose words the grammar scopes everywhere: such a word is never taken as an unquoted object name. */
+const KEYWORD_ROLES = ['reserved', 'control-flow', 'dml', 'ddl', 'preposition', 'word-operator', 'literal', 'system-value', 'type', 'system-variable', 'sqlscript-keyword'];
+/** Clauses that end a `FROM` list. */
+const FROM_LIST_END = ['WHERE', 'GROUP', 'HAVING', 'ORDER', 'UNION', 'EXCEPT', 'INTERSECT', 'MINUS', 'LIMIT', 'OFFSET', 'FOR', 'WITH', 'INTO', 'WHEN', 'THEN', 'SET', 'VALUES', 'SELECT', 'DO'];
+
+/**
  * Clause phrases: non-reserved words that are keywords only next to a fixed neighbour (spec: sql-sqlscript.md §3.4).
  * A bare `range`, `data`, `first` or `matched` stays an identifier. Each entry is one `(?i)` regex; the whole match
  * gets the `clause-word` scope unless the entry gives `captures`. A capture is `clause`, `role:<id>` (the scope of a
@@ -471,6 +487,43 @@ function buildHanasqlGrammar(model = lib.loadCatalog()) {
   const hierarchyFunctions = words('hierarchy-clause-function');
   const hierarchyScope = byScopeOf(model, hierarchyFunctions);
 
+  // Object references (§3.4.4). A keyword keeps the scope the plain rules give it: its capture is tokenized again with
+  // the keyword rules, in the order of the top-level patterns.
+  const keep = { patterns: ['#statements', '#sqlscript-builtins', '#types', '#constants', '#logical-operators', '#keywords'].map((include) => ({ include })) };
+  const keywordWords = alternation(KEYWORD_ROLES.flatMap((id) => words(id)));
+  // An unquoted keyword is no object name, unless a `.` follows it (`PUBLIC.DUMMY`), and neither is a built-in SQLScript
+  // library, type or view (`SQLSCRIPT_ANALYZER_RULES`, `SYS.SQLSCRIPT_LOGGING_TABLE_TYPE`): #sqlscript-builtins scopes it.
+  const sysPrefix = '(?:(?:SYS|"SYS")\\.)?';
+  const notKeyword = `(?!(?:${keywordWords})\\b(?!\\.))(?!${sysPrefix}SQLSCRIPT_[\\w#$]*(?![\\w#$.]))`;
+  // a built-in function keeps its own scope and regions (`FROM HIERARCHY(...)`, `FROM SYS.VALIDATE_USERGROUP_...(...)`,
+  // `CALL SYS.ANALYZE_SQLSCRIPT_DEFINITION(...)`)
+  const builtinName = `${sysPrefix}(?:${alternation(model.functions.map((f) => f.name))})`;
+  // (also at the end of a line: the `(` may follow on the next one)
+  const notBuiltinCall = `(?!${builtinName}\\s*(?:\\(|$))`;
+  const notBuiltin = `(?!${builtinName}(?![\\w#$.]))`;
+  const relation = `${notKeyword}(${OBJECT_NAME})${OBJECT_END}`;
+  // CREATE TABLE t LIKE s [[A]SYNCHRONOUS] REPLICA: the tail of a definition (three captures from `first`)
+  const likeTail = `(?:\\s+(LIKE)\\s+${relation}(?:\\s+(REPLICA)\\b)?)?`;
+  const likeCaptures = (first) => ({ [first]: keep, [first + 1]: { name: RELATION_SCOPE }, [first + 2]: { name: clauseScope } });
+  // a relation item of FROM or JOIN: a table function before `(`, otherwise a table or view (two captures)
+  const relationItem = `${notKeyword}${notBuiltinCall}(?:(${OBJECT_NAME})${OBJECT_END}(?=\\s*\\()|(${OBJECT_NAME})${OBJECT_END})`;
+  // a named table type: never followed by `(` (`DECLARE m MAP(...)` is no table type)
+  const tableType = `${relation}(?!\\s*\\()`;
+  const quotedNames = { patterns: [{ include: '#quoted-identifiers' }] };
+  const fromKeyword = { match: '(?i)\\bFROM\\b', captures: { 0: keep } };
+  // built-in calls with FROM before an operand, not a relation: EXTRACT(YEAR FROM d), TRIM(BOTH ' ' FROM s),
+  // SUBSTR_REGEXPR('x' IN s FROM 2); the hierarchy and text mining functions have regions of their own
+  const fromOperandCalls = model.functions
+    .filter((f) => !['hierarchy', 'text-mining'].includes(f.category) && f.signatures.some((s) => /\(.*\bFROM\b/i.test(s)))
+    .map((f) => f.name);
+  // ... grouped by the function scope #functions gives them, one capture per scope
+  const fromOperandScopes = [];
+  for (const name of fromOperandCalls) {
+    const entry = fromOperandScopes.find(([s]) => s === functionScope(name));
+    if (entry) entry[1].push(name);
+    else fromOperandScopes.push([functionScope(name), [name]]);
+  }
+
   return allowAfterKvEscape({
     $schema: 'https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json',
     name: 'SAP HANA SQL',
@@ -487,6 +540,9 @@ function buildHanasqlGrammar(model = lib.loadCatalog()) {
       },
       {
         "include": "#entity-definitions"
+      },
+      {
+        "include": "#object-references"
       },
       {
         "include": "#graph-workspace-tables"
@@ -579,7 +635,7 @@ function buildHanasqlGrammar(model = lib.loadCatalog()) {
         "patterns": [
           {
             "comment": "CREATE [OR REPLACE] <object> [IF NOT EXISTS] <name>; IF NOT EXISTS: data lake Relational Engine",
-            "match": "(?i)\\b(CREATE(?:\\s+OR\\s+REPLACE)?)\\s+((?:(?:COLUMN|ROW|GLOBAL\\s+TEMPORARY|LOCAL\\s+TEMPORARY|TEMPORARY|VIRTUAL|PUBLIC|UNIQUE|HISTORY|COLLECTION)\\s+)*(?:TABLE|VIEW|PROCEDURE|FUNCTION|SCHEMA|SEQUENCE|SYNONYM|TRIGGER|TYPE|INDEX|ROLE|USER|PROJECTION\\s+VIEW|FULLTEXT\\s+INDEX))\\s+(?:(IF\\s+NOT\\s+EXISTS)\\s+)?(\"(?:[^\"]|\"\")+\"(?:\\.\"(?:[^\"]|\"\")+\")?|[A-Za-z_#$][\\w#$]*(?:\\.[A-Za-z_#$][\\w#$]*)?)",
+            "match": "(?i)\\b(CREATE(?:\\s+OR\\s+REPLACE)?)\\s+((?:(?:COLUMN|ROW|GLOBAL\\s+TEMPORARY|LOCAL\\s+TEMPORARY|TEMPORARY|VIRTUAL|PUBLIC|UNIQUE|HISTORY|COLLECTION)\\s+)*(?:TABLE|VIEW|PROCEDURE|FUNCTION|SCHEMA|SEQUENCE|SYNONYM|TRIGGER|TYPE|INDEX|ROLE|USER|PROJECTION\\s+VIEW|FULLTEXT\\s+INDEX))\\s+(?:(IF\\s+NOT\\s+EXISTS)\\s+)?(\"(?:[^\"]|\"\")+\"(?:\\.\"(?:[^\"]|\"\")+\")?|[A-Za-z_#$][\\w#$]*(?:\\.[A-Za-z_#$][\\w#$]*)?)" + likeTail,
             "captures": {
               "1": {
                 "name": "keyword.control.ddl.hanasql"
@@ -592,19 +648,21 @@ function buildHanasqlGrammar(model = lib.loadCatalog()) {
               },
               "4": {
                 "name": "entity.name.type.hanasql"
-              }
+              },
+              ...likeCaptures(5)
             }
           },
           {
             "comment": "HDI design-time artifacts (no CREATE): PROCEDURE \"name\", COLUMN TABLE \"name\", STRUCTURED PRIVILEGE \"name\", RESULT CACHE \"name\", ...",
-            "match": "(?i)^\\s*((?:COLUMN|ROW)\\s+TABLE|TABLE\\s+TYPE|VIRTUAL\\s+(?:TABLE|FUNCTION|PROCEDURE)|APPLICATION\\s+TIME|GRAPH\\s+WORKSPACE|PROJECTION\\s+VIEW|STRUCTURED\\s+(?:PRIVILEGE|FILTER)|RESULT\\s+CACHE|SYSTEM\\s+VERSIONING|SCHEDULER\\s+JOB|REMOTE\\s+TABLE\\s+REPLICA|(?:FUZZY\\s+SEARCH|FULLTEXT|UNIQUE|HASH|BLOCK\\s+RANGE|ADJACENCY|INVERTED\\s+(?:HASH|VALUE))\\s+INDEX|INDEX|COLLECTION|LIBRARY|STATISTICS|SEQUENCE|TRIGGER|PROCEDURE|FUNCTION|VIEW|TABLE)\\s+(\\\"(?:[^\\\"]|\\\"\\\")+\\\"(?:\\.\\\"(?:[^\\\"]|\\\"\\\")+\\\")?|[A-Za-z_#$][\\w#$]*(?:\\.[A-Za-z_#$][\\w#$]*)?)",
+            "match": "(?i)^\\s*((?:COLUMN|ROW)\\s+TABLE|TABLE\\s+TYPE|VIRTUAL\\s+(?:TABLE|FUNCTION|PROCEDURE)|APPLICATION\\s+TIME|GRAPH\\s+WORKSPACE|PROJECTION\\s+VIEW|STRUCTURED\\s+(?:PRIVILEGE|FILTER)|RESULT\\s+CACHE|SYSTEM\\s+VERSIONING|SCHEDULER\\s+JOB|REMOTE\\s+TABLE\\s+REPLICA|(?:FUZZY\\s+SEARCH|FULLTEXT|UNIQUE|HASH|BLOCK\\s+RANGE|ADJACENCY|INVERTED\\s+(?:HASH|VALUE))\\s+INDEX|INDEX|COLLECTION|LIBRARY|STATISTICS|SEQUENCE|TRIGGER|PROCEDURE|FUNCTION|VIEW|TABLE)\\s+(\\\"(?:[^\\\"]|\\\"\\\")+\\\"(?:\\.\\\"(?:[^\\\"]|\\\"\\\")+\\\")?|[A-Za-z_#$][\\w#$]*(?:\\.[A-Za-z_#$][\\w#$]*)?)" + likeTail,
             "captures": {
               "1": {
                 "name": "keyword.control.ddl.hanasql"
               },
               "2": {
                 "name": "entity.name.type.hanasql"
-              }
+              },
+              ...likeCaptures(3)
             }
           },
           {
@@ -660,9 +718,111 @@ function buildHanasqlGrammar(model = lib.loadCatalog()) {
           { include: '#parens' },
           { include: '#statements' },
           { include: '#clause-phrases' },
+          // HIERARCHY_DESCENDANTS_AGGREGATE(SOURCE ... JOIN t ON ...): JOIN keeps its clause scope, `t` is a relation
+          { match: `(?i)\\b(JOIN)\\s+${relation}`, captures: { 1: { name: clauseScope }, 2: { name: RELATION_SCOPE } } },
           { include: '#hierarchy-keywords' },
+          // DISTANCE FROM 1, VALID FROM d: an operand, not a relation
+          fromKeyword,
           { include: '$self' },
         ],
+      },
+      // Object references (§3.4.4): the names after FROM, JOIN, INTO, UPDATE, TRUNCATE TABLE, USING of MERGE INTO,
+      // REFERENCES and CALL, and named table types after RETURNS, DECLARE <var> and [IN | OUT | INOUT] <param>. One line
+      // at a time, like the clause phrases. The LIKE of CREATE TABLE is a tail of #entity-definitions.
+      'object-references': {
+        patterns: [
+          { include: '#from-operand-call' },
+          { include: '#revoke-statement' },
+          { include: '#from-list' },
+          // every JOIN form: [INNER | LEFT [OUTER] | ... | MANY TO ONE] JOIN <relation>; not CLEAR COLUMN JOIN DATA STATISTICS
+          {
+            match: `(?i)(?<!\\bCOLUMN\\s)\\b(JOIN)\\s+${relationItem}`,
+            captures: { 1: keep, 2: { name: ROUTINE_SCOPE }, 3: { name: RELATION_SCOPE } },
+          },
+          // INSERT INTO t, UPSERT t
+          {
+            match: `(?i)\\b(INSERT\\s+INTO|UPSERT)\\s+${relation}`,
+            captures: { 1: keep, 2: { name: RELATION_SCOPE } },
+          },
+          // REPLACE t, only where a statement starts: not CREATE OR REPLACE <kind>, the import option [WITH] REPLACE or the
+          // function REPLACE(...); a name is never followed by a number (an import option line `REPLACE THREADS 10`)
+          {
+            match: `(?i)(?:^\\s*|(?<=;|;\\s|\\bBEGIN\\s|\\bTHEN\\s|\\bELSE\\s|\\bDO\\s))\\b(REPLACE)\\s+${relation}(?!\\s+\\d)`,
+            captures: { 1: keep, 2: { name: RELATION_SCOPE } },
+          },
+          // MERGE INTO t [[AS] a] USING s
+          {
+            match:
+              `(?i)\\b(MERGE\\s+INTO)\\s+${relation}` +
+              `(?:(?:\\s+(AS))?(?:\\s+(?!USING\\b)${OBJECT_PART})?\\s+(USING)\\s+${relation})?`,
+            captures: { 1: keep, 2: { name: RELATION_SCOPE }, 3: keep, 4: keep, 5: { name: RELATION_SCOPE } },
+          },
+          // UPDATE t SET ...; not FOR UPDATE [OF | NOWAIT], ON UPDATE CASCADE, GRANT SELECT, UPDATE ON, the trigger events,
+          // ALTER SYSTEM UPDATE ABSTRACT SQL PLAN
+          {
+            match: `(?i)(?<!\\bFOR\\s|\\bON\\s|\\bOF\\s|\\bTHEN\\s|\\bBEFORE\\s|\\bAFTER\\s|\\bSYSTEM\\s|,\\s|,)\\b(UPDATE)\\s+${relation}`,
+            captures: { 1: keep, 2: { name: RELATION_SCOPE } },
+          },
+          { match: `(?i)\\b(TRUNCATE\\s+TABLE)\\s+${relation}`, captures: { 1: keep, 2: { name: RELATION_SCOPE } } },
+          // FOREIGN KEY (a) REFERENCES p (a), graph workspaces: SOURCE COLUMN s REFERENCES v
+          { match: `(?i)\\b(REFERENCES)\\s+${relation}`, captures: { 1: keep, 2: { name: RELATION_SCOPE } } },
+          // CALL p (...), CALL s."app::p"; not a library member (CALL lib:p) or CALL DATABASE PROCEDURE of a virtual procedure
+          {
+            match: `(?i)\\b(CALL)\\s+(?!DATABASE\\s+PROCEDURE\\b)${notBuiltin}${relation}`,
+            captures: { 1: keep, 2: { name: ROUTINE_SCOPE } },
+          },
+          // RETURNS tt_order: a named table type; not the return parameters of a scalar function (RETURNS r INT, s INT)
+          {
+            match: `(?i)\\b(RETURNS)\\s+${tableType}(?!\\s*,|\\s+(?:${alternation(words('type'))})\\b|\\s+(?!(?:${keywordWords})\\b)["A-Za-z_#$])`,
+            captures: { 1: keep, 2: { name: RELATION_SCOPE } },
+          },
+          // DECLARE lt [, lt2] [CONSTANT] "app::tt_order"; scalar types, TABLE (...), CURSOR, CONDITION and handlers are keywords
+          {
+            match: `(?i)\\b(DECLARE)\\s+(${notKeyword}${OBJECT_PART}(?:\\s*,\\s*${OBJECT_PART})*)\\s+(?:(CONSTANT)\\s+)?${tableType}`,
+            captures: { 1: keep, 2: quotedNames, 3: keep, 4: { name: RELATION_SCOPE } },
+          },
+          // a parameter with its mode, first on its line or after `(` / `,`: (IN it tt_orders, OUT et s.tt_lines)
+          {
+            match: `(?i)(?:^|(?<=[(,]))\\s*\\b(IN|OUT|INOUT)\\s+(${notKeyword}${OBJECT_PART})\\s+${tableType}`,
+            captures: { 1: keep, 2: quotedNames, 3: { name: RELATION_SCOPE } },
+          },
+        ],
+      },
+      // FROM <relation> [, <relation> ...] up to the next clause, `;`, `)` or the end of the line. Not after IMPORT
+      // (IMPORT FROM CSV FILE), DISTINCT (IS DISTINCT FROM) or VALID (VALID FROM NOW).
+      'from-list': {
+        begin: `(?i)(?<!\\bIMPORT\\s|\\bDISTINCT\\s|\\bVALID\\s)\\b(FROM)\\b`,
+        beginCaptures: { 1: keep },
+        end: `(?i)(?=[;)]|\\b(?:${alternation(FROM_LIST_END)})\\b)|$`,
+        patterns: [
+          { match: `(?i)\\G\\s+${relationItem}`, captures: { 1: { name: ROUTINE_SCOPE }, 2: { name: RELATION_SCOPE } } },
+          { include: '#hint-list' },
+          { include: '#parens' },
+          { match: `(?i),\\s*${relationItem}`, captures: { 1: { name: ROUTINE_SCOPE }, 2: { name: RELATION_SCOPE } } },
+          { include: '$self' },
+        ],
+      },
+      // EXTRACT(YEAR FROM d), TRIM(BOTH ' ' FROM s), SUBSTR_REGEXPR('x' IN s FROM 2): FROM before an operand
+      'from-operand-call': {
+        begin: `(?i)\\b(?:${fromOperandScopes.map(([, names]) => `(${alternation(names)})`).join('|')})\\s*(\\()`,
+        beginCaptures: Object.fromEntries(fromOperandScopes.map(([name], i) => [i + 1, { name }])),
+        end: '\\)',
+        patterns: [
+          { include: '#comments' },
+          { include: '#strings' },
+          { include: '#quoted-identifiers' },
+          { include: '#parens' },
+          fromKeyword,
+          { include: '$self' },
+        ],
+      },
+      // REVOKE ... FROM <grantee>: a user or role, not a relation. The begin takes the clause phrases that start with
+      // REVOKE (REVOKE [STRUCTURED] PRIVILEGE, also as an audit action).
+      'revoke-statement': {
+        begin: '(?i)\\b(REVOKE)\\b(?:\\s+((?:STRUCTURED\\s+)?PRIVILEGE)\\b)?',
+        beginCaptures: { 1: keep, 2: { name: clauseScope } },
+        end: '(?=;)|$',
+        patterns: [{ include: '#comments' }, { include: '#strings' }, { include: '#quoted-identifiers' }, fromKeyword, { include: '$self' }],
       },
       // WITH HINT ( NO_INLINE, ROUTE_TO('indexserver') ), ALTER SYSTEM ADD STATEMENT HINT ( ... ) FOR ..., PIN ... WITH HINT
       // ( ... ): hint names (role `hint`) are keywords only at the top level of the list that follows HINT (§3.4). The
@@ -809,6 +969,11 @@ function buildHanasqlGrammar(model = lib.loadCatalog()) {
           // BIGINT literals: 123L
           { name: 'constant.numeric.hanasql', match: String.raw`\b\d+L\b` },
           ...graphBodyRules,
+          // GraphScript names no SQL objects: the words of #object-references keep their plain scopes (§3.4.4)
+          {
+            match: '(?i)\\b(?:FROM|JOIN|INSERT|UPSERT|REPLACE|MERGE|UPDATE|TRUNCATE|REFERENCES|CALL|RETURNS|DECLARE|IN|OUT|INOUT|REVOKE)\\b',
+            captures: { 0: keep },
+          },
           { include: '$self' },
         ],
       },
@@ -816,10 +981,11 @@ function buildHanasqlGrammar(model = lib.loadCatalog()) {
         name: clauseScope,
         match: wordMatch([...words('hierarchy-clause'), ...words('hierarchy-option')]),
       },
+      // balanced parentheses; the hint list of `WITH HINT(` starts at the same `(` and takes it
       parens: {
         begin: '\\(',
         end: '\\)',
-        patterns: [{ include: '#parens' }, { include: '$self' }],
+        patterns: [{ include: '#hint-list' }, { include: '#parens' }, { include: '$self' }],
       },
       operators: {
         "name": "keyword.operator.hanasql",
