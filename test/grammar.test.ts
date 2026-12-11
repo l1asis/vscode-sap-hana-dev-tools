@@ -698,6 +698,14 @@ const bareIn = (scope: string, src: string, words: readonly string[]): void => {
   const t = tokenize(scope, src);
   for (const w of words) assert.deepEqual(scopesOf(t, w), [], `${w} must stay an identifier in ${JSON.stringify(src)}`);
 };
+/** Scopes of a referenced relation or table type, and of a called procedure or table function (sql-sqlscript.md §3.4.4). */
+const RELATION = 'entity.name.type.object.hanasql';
+const ROUTINE = 'entity.name.function.object.hanasql';
+/** Each word of `words` is a relation reference (no keyword scope) in `src`. */
+const relationIn = (src: string, words: readonly string[], scope = RELATION): void => {
+  const t = tokenize('source.hanasql', src);
+  for (const w of words) assert.deepEqual(scopesOf(t, w), [scope], `${w} in ${JSON.stringify(src)}`);
+};
 
 test('hanasql: clause phrases scope context-only keywords', () => {
   const cases: Array<[string, string[]]> = [
@@ -893,9 +901,11 @@ test('hanasql: administration clause words stay identifiers outside their clause
   bareIn('source.hanasql', 'SELECT file, path, location, result, target, session, cache, replica, mask, series, retention, threads, credential, enable, disable FROM t;', [
     'file', 'path', 'location', 'result', 'target', 'session', 'cache', 'replica', 'mask', 'series', 'retention', 'threads', 'credential', 'enable', 'disable',
   ]);
-  bareIn('source.hanasql', 'INSERT INTO target VALUES (1); UPDATE target SET a = 0;', ['target']);
-  bareIn('source.hanasql', 'INSERT INTO series (a, b) VALUES (1, 2);', ['series']);
-  bareIn('source.hanasql', "INSERT INTO location (city) VALUES ('x');", ['location']);
+  // ... and table names: relation references, not keywords
+  relationIn('INSERT INTO target VALUES (1); UPDATE target SET a = 0;', ['target']);
+  relationIn('UPDATE target SET a = 0;', ['target']);
+  relationIn('INSERT INTO series (a, b) VALUES (1, 2);', ['series']);
+  relationIn("INSERT INTO location (city) VALUES ('x');", ['location']);
   bareIn('source.hanasql', "ALTER SYSTEM ALTER TABLE PLACEMENT SET (LOCATION => 'worker');", ['LOCATION']);
   // a CTE named like a clause word
   bareIn('source.hanasql', 'WITH credential AS (SELECT 1 AS a FROM DUMMY) SELECT a FROM credential;', ['credential']);
@@ -942,7 +952,8 @@ test('hanasql: hint names are keywords only at the top level of a hint list', ()
   hintIn('ALTER SYSTEM ADD STATEMENT HINT (IGNORE_PLAN_CACHE) FOR SELECT * FROM orders;', ['IGNORE_PLAN_CACHE']);
   hintIn('DO BEGIN lt = MAP_REDUCE(:t, mapper(:t.id) GROUP BY id AS x, reducer(x.id, x)) WITH HINT (MAP_REDUCE_CONCURRENCY(4)); END;', ['MAP_REDUCE_CONCURRENCY']);
   // the same names as tables, columns and hint arguments stay identifiers
-  bareIn('source.hanasql', 'SELECT hash_join, index_join FROM result_cache;', ['hash_join', 'index_join', 'result_cache']);
+  bareIn('source.hanasql', 'SELECT hash_join, index_join FROM result_cache;', ['hash_join', 'index_join']);
+  relationIn('SELECT hash_join, index_join FROM result_cache;', ['result_cache']);
   bareIn('source.hanasql', 'SELECT * FROM t WITH HINT (ROUTE_BY(result_cache));', ['result_cache']);
   // REMOTE after a hint keeps its phrase scope
   const t = tokenize('source.hanasql', 'SELECT * FROM t WITH HINT (USE_OLAP_PLAN REMOTE);');
@@ -1322,4 +1333,155 @@ test('hanasql: IF NOT EXISTS of a data lake Relational Engine CREATE statement i
   // the SQLScript condition keeps its control-flow and logical scopes
   const c = tokenize('source.hanasql', 'DO BEGIN IF NOT EXISTS (SELECT 1 FROM DUMMY) THEN SELECT 1 FROM DUMMY; END IF; END;');
   assert.deepEqual(scopesOf(c, 'IF'), ['keyword.control.flow.hanasql']);
+});
+
+// ---------------------------------------------------------------------------
+// Object references (sql-sqlscript.md §3.4.4)
+// ---------------------------------------------------------------------------
+
+test('hanasql: relations after FROM, JOIN, INTO, UPDATE, TRUNCATE TABLE, USING, REFERENCES and LIKE', () => {
+  const cases: Array<[string, string[]]> = [
+    ['SELECT o.id FROM orders AS o;', ['orders']],
+    ['SELECT * FROM sales.orders o JOIN sales.customers c ON c.id = o.cid;', ['sales.orders', 'sales.customers']],
+    ['SELECT * FROM "SALES"."acme.sales::orders" AS o;', ['"SALES"."acme.sales::orders"']],
+    ['SELECT * FROM acme.sales::orders;', ['acme.sales::orders']],
+    ['SELECT * FROM PUBLIC.DUMMY;', ['PUBLIC.DUMMY']],
+    // every JOIN form, a FROM list on the same line, a relation after a subquery in the list
+    ['SELECT * FROM a LEFT OUTER JOIN b ON a.x = b.x INNER JOIN "B2" ON 1 = 1 CROSS JOIN c, d x, "E" WHERE 1 = 1;', ['a', 'b', '"B2"', 'c', 'd', '"E"']],
+    ['SELECT * FROM (SELECT * FROM inner_t) s, outer_t WHERE 1 = 1;', ['inner_t', 'outer_t']],
+    ['SELECT * FROM m1 MANY TO ONE JOIN m2 ON m1.a = m2.a;', ['m2']],
+    ['SELECT * FROM #temp_orders;', ['#temp_orders']],
+    ['INSERT INTO s.t (a, b) VALUES (1, 2);', ['s.t']],
+    ['INSERT INTO "app::orders" SELECT * FROM "app::staging";', ['"app::orders"', '"app::staging"']],
+    ['UPSERT s.t VALUES (1) WITH PRIMARY KEY;', ['s.t']],
+    ['REPLACE "T" VALUES (1);', ['"T"']],
+    ['DO BEGIN REPLACE t1 VALUES (1); END;', ['t1']],
+    ['MERGE INTO s.target AS t USING "S"."source" s ON t.id = s.id WHEN MATCHED THEN UPDATE SET t.a = s.a;', ['s.target', '"S"."source"']],
+    ['MERGE INTO tgt USING src ON tgt.id = src.id WHEN NOT MATCHED THEN INSERT VALUES (src.id);', ['tgt', 'src']],
+    ['UPDATE "S"."T" SET a = 1;', ['"S"."T"']],
+    ['UPDATE s.t AS x SET a = 1;', ['s.t']],
+    ['DELETE FROM s.t WHERE a = 1;', ['s.t']],
+    ['DELETE HISTORY FROM s.t;', ['s.t']],
+    ['TRUNCATE TABLE s.t;', ['s.t']],
+    ['CREATE COLUMN TABLE c (id INT, pid INT REFERENCES s.p (id) ON DELETE CASCADE);', ['s.p']],
+    ['ALTER TABLE c ADD CONSTRAINT fk FOREIGN KEY (pid) REFERENCES "P"(id);', ['"P"']],
+    ['CREATE COLUMN TABLE c2 LIKE s.c WITH DATA;', ['s.c']],
+    ['CREATE ROW TABLE r LIKE "S"."C" ASYNCHRONOUS REPLICA;', ['"S"."C"']],
+    ['COLUMN TABLE "app::copy" LIKE "app::orders"', ['"app::orders"']],
+    // FROM ... JOIN inside the SOURCE of a hierarchy function
+    ['SELECT * FROM HIERARCHY(SOURCE (SELECT id AS node_id, pid AS parent_id FROM s.h));', ['s.h']],
+  ];
+  for (const [src, names] of cases) relationIn(src, names);
+
+  // the keywords keep their own scopes
+  const t = tokenize('source.hanasql', 'MERGE INTO t USING s ON 1 = 1; TRUNCATE TABLE t; CREATE TABLE c LIKE t SYNCHRONOUS REPLICA (a);');
+  for (const w of ['MERGE', 'INTO', 'USING']) assert.deepEqual(scopesOf(t, w), ['keyword.other.dml.hanasql'], w);
+  assert.deepEqual(scopesOf(t, 'TRUNCATE'), ['keyword.other.dml.hanasql']);
+  assert.deepEqual(scopesOf(t, 'TABLE'), ['keyword.other.ddl.hanasql']);
+  assert.deepEqual(scopesOf(t, 'LIKE'), ['keyword.other.logical.hanasql']);
+  assert.deepEqual(scopesOf(t, 'REPLICA'), [CLAUSE]);
+  // a definition keeps its own scope
+  assert.deepEqual(scopesOf(t, 'c'), ['entity.name.type.hanasql']);
+  // JOIN inside a hierarchy function keeps its clause scope, its table is a relation
+  const hj = tokenize('source.hanasql', 'SELECT * FROM HIERARCHY_DESCENDANTS_AGGREGATE(SOURCE h JOIN s.facts f ON f.node_id = h.node_id MEASURES (SUM(f.v) AS v));');
+  assert.deepEqual(scopesOf(hj, 'JOIN'), [CLAUSE]);
+  assert.deepEqual(scopesOf(hj, 's.facts'), [RELATION]);
+});
+
+test('hanasql: CALL targets and table functions are routine references', () => {
+  const cases: Array<[string, string[]]> = [
+    ['CALL app.book(1);', ['app.book']],
+    ['CALL "app::book"(:x);', ['"app::book"']],
+    ['CALL "S"."app.pkg::book" (in_id => 1);', ['"S"."app.pkg::book"']],
+    ['CALL p;', ['p']],
+    ['SELECT * FROM tf_open(:d) x, s.tf_closed(1) y JOIN "app::tf"(2) z ON 1 = 1;', ['tf_open', 's.tf_closed', '"app::tf"']],
+  ];
+  for (const [src, names] of cases) relationIn(src, names, ROUTINE);
+  const t = tokenize('source.hanasql', 'CALL p;');
+  assert.deepEqual(scopesOf(t, 'CALL'), ['keyword.control.flow.hanasql']);
+});
+
+test('hanasql: named table types after RETURNS, DECLARE and parameter modes', () => {
+  const cases: Array<[string, string[]]> = [
+    ['CREATE FUNCTION tf (IN d DATE) RETURNS tt_order LANGUAGE SQLSCRIPT AS BEGIN RETURN SELECT * FROM t; END;', ['tt_order']],
+    ['CREATE FUNCTION tf2 () RETURNS "app::tt_order" AS BEGIN END;', ['"app::tt_order"']],
+    ['CREATE FUNCTION tf3 ()\nRETURNS s.tt_order\nAS BEGIN END;', ['s.tt_order']],
+    ['DO BEGIN DECLARE lt "app::tt_order"; END;', ['"app::tt_order"']],
+    ['DO BEGIN DECLARE la, lb s.tt_lines; END;', ['s.tt_lines']],
+    ['DO BEGIN DECLARE lc CONSTANT tt_conf = SELECT * FROM conf; END;', ['tt_conf', 'conf']],
+    ['CREATE PROCEDURE p (IN it "app::tt_order", OUT et s.tt_lines, INOUT io tt_io) AS BEGIN END;', ['"app::tt_order"', 's.tt_lines', 'tt_io']],
+    ['PROCEDURE "app::p" (\n  IN it tt_in,\n  OUT et tt_out\n) AS BEGIN END', ['tt_in', 'tt_out']],
+    ['CREATE PROCEDURE p2 (IN it tt_orders SEARCH KEY (id)) AS BEGIN END;', ['tt_orders']],
+  ];
+  for (const [src, names] of cases) relationIn(src, names);
+  // the variable and parameter names keep their scopes: unquoted names none, quoted names the quoted identifier scope
+  bareIn('source.hanasql', 'DO BEGIN DECLARE lt tt_order; END;', ['lt']);
+  bareIn('source.hanasql', 'CREATE PROCEDURE p (IN it tt_order) AS BEGIN END;', ['it']);
+  const q = tokenize('source.hanasql', 'DO BEGIN DECLARE "lt" tt_order; END;');
+  assert.deepEqual(scopesOf(q, '"lt"'), ['variable.other.quoted-identifier.hanasql']);
+});
+
+test('hanasql: names outside object positions keep their scopes', () => {
+  // quoted columns and aliases, scalar types, table variables, subqueries
+  const t = tokenize('source.hanasql', 'SELECT "Col" FROM t AS "o" WHERE "Col" = 1 ORDER BY "Col";');
+  assert.deepEqual(scopesOf(t, '"Col"'), ['variable.other.quoted-identifier.hanasql']);
+  assert.deepEqual(scopesOf(t, '"o"'), ['variable.other.quoted-identifier.hanasql']);
+  bareIn('source.hanasql', 'SELECT o.id FROM orders AS o JOIN items i ON i.oid = o.id;', ['o', 'i']);
+  const v = tokenize('source.hanasql', 'DO BEGIN lt2 = SELECT * FROM :lt; DECLARE lv INT; DECLARE lt3 TABLE (a INT); DECLARE m MAP(INT, INT); END;');
+  assert.deepEqual(scopesOf(v, ':lt'), ['variable.other.readwrite.hanasql']);
+  assert.deepEqual(scopesOf(v, 'INT'), ['storage.type.hanasql']);
+  assert.deepEqual(scopesOf(v, 'TABLE'), ['keyword.other.ddl.hanasql']);
+  bareIn('source.hanasql', 'DO BEGIN DECLARE m MAP(INT, INT); END;', ['m']);
+  assert.ok(!scopesOf(v, 'MAP').includes(RELATION));
+  // a subquery and LATERAL are no names
+  const s = tokenize('source.hanasql', 'SELECT * FROM (SELECT 1 AS a FROM DUMMY) x, LATERAL (SELECT 2 FROM DUMMY) y;');
+  assert.deepEqual(scopesOf(s, 'LATERAL'), ['keyword.other.dml.hanasql']);
+  bareIn('source.hanasql', 'SELECT * FROM (SELECT 1 AS a FROM DUMMY) x;', ['x']);
+  // built-in table functions keep their function scope, also qualified by SYS and with `(` on the next line
+  const b = tokenize('source.hanasql', "SELECT * FROM SERIES_GENERATE_INTEGER(1, 0, 10) g, JSON_TABLE(j, '$' COLUMNS (a INT PATH '$.a')) jt;");
+  assert.ok(!scopesOf(b, 'SERIES_GENERATE_INTEGER').includes(ROUTINE));
+  assert.ok(scopesOf(b, 'SERIES_GENERATE_INTEGER')[0].startsWith('support.function'));
+  assert.ok(scopesOf(b, 'JSON_TABLE')[0].startsWith('support.function'));
+  const sys = tokenize('source.hanasql', "SELECT * FROM SYS.VALIDATE_USERGROUP_CONNECT_RESTRICTION('G', '1.2.3.4', CURRENT_TIMESTAMP, 'c');");
+  assert.ok(scopesOf(sys, 'VALIDATE_USERGROUP_CONNECT_RESTRICTION')[0].startsWith('support.function'));
+  const nl = tokenize('source.hanasql', 'SELECT * FROM SERIES_GENERATE_INTEGER\n(1, 0, 10);');
+  assert.ok(!scopesOf(nl, 'SERIES_GENERATE_INTEGER').includes(RELATION));
+  // built-in SQLScript procedures, views and types keep their scopes
+  const call = tokenize('source.hanasql', "CALL SYS.SQLSCRIPT_RUN_TESTS_ON_ORIGINAL_DATA('{}', ?, ?, ?); SELECT * FROM SQLSCRIPT_ANALYZER_RULES;");
+  assert.ok(!scopesOf(call, 'SQLSCRIPT_RUN_TESTS_ON_ORIGINAL_DATA').includes(ROUTINE));
+  assert.ok(!scopesOf(call, 'SQLSCRIPT_ANALYZER_RULES').includes(RELATION));
+  // a library member call keeps its scopes
+  const lib = tokenize('source.hanasql', 'DO BEGIN USING app.lib AS lib; CALL lib:book(1); END;');
+  assert.deepEqual(scopesOf(lib, 'book'), ['support.function.library-member.hanasql']);
+  // a keyword and its name on different lines: the name stays unscoped
+  bareIn('source.hanasql', 'SELECT *\nFROM\n  orders;', ['orders']);
+});
+
+test('hanasql: FROM before an operand and the other non-object positions', () => {
+  // FROM inside a built-in call, REVOKE ... FROM a grantee, IS DISTINCT FROM, VALID FROM, IMPORT FROM
+  bareIn('source.hanasql', 'SELECT EXTRACT(YEAR FROM d), TRIM(BOTH c FROM s), SUBSTR_REGEXPR(p IN s FROM pos) FROM t;', ['d', 's', 'pos']);
+  bareIn('source.hanasql', 'SELECT * FROM HIERARCHY_DESCENDANTS(SOURCE h START WHERE id = 1 DISTANCE FROM lo TO hi);', ['lo']);
+  bareIn('source.hanasql', 'REVOKE SELECT ON s.t FROM u1, u2;', ['u1', 'u2']);
+  keywordIn('source.hanasql', 'REVOKE STRUCTURED PRIVILEGE sp FROM u; CREATE AUDIT POLICY a AUDITING SUCCESSFUL GRANT PRIVILEGE, REVOKE PRIVILEGE LEVEL INFO;', ['STRUCTURED PRIVILEGE', 'PRIVILEGE']);
+  bareIn('source.hanasql', 'SELECT a IS DISTINCT FROM b FROM t;', ['b']);
+  bareIn('source.hanasql', 'ALTER USER u VALID FROM NOW;', ['NOW']);
+  keywordIn('source.hanasql', "IMPORT FROM CSV FILE '/x.csv' INTO t WITH THREADS 4;", ['CSV FILE']);
+  // UPDATE and REPLACE that start no statement, JOIN of a column store maintenance clause
+  const u = tokenize('source.hanasql', 'SELECT * FROM t FOR UPDATE NOWAIT; ALTER SYSTEM UPDATE ABSTRACT SQL PLAN SET x;');
+  assert.deepEqual(scopesOf(u, 'NOWAIT'), ['keyword.other.ddl.hanasql']);
+  assert.deepEqual(scopesOf(u, 'ABSTRACT SQL PLAN'), [CLAUSE]);
+  bareIn('source.hanasql', 'CREATE COLUMN TABLE c (a INT, b INT REFERENCES p (a) ON UPDATE CASCADE);', ['a']);
+  keywordIn('source.hanasql', "IMPORT s.\"*\" AS CSV FROM '/tmp' WITH REPLACE THREADS 10;", ['THREADS']);
+  keywordIn('source.hanasql', "IMPORT s.t FROM '/tmp' WITH CREDENTIAL 'c' REPLACE THREADS 10;", ['THREADS']);
+  keywordIn('source.hanasql', 'ALTER TABLE t CLEAR COLUMN JOIN DATA STATISTICS;', ['DATA STATISTICS']);
+  bareIn('source.hanasql', "SELECT REPLACE(a, 'x', 'y') FROM t;", ['a']);
+  // a scalar function names its return parameters, not a table type
+  bareIn('source.hanasql', 'CREATE FUNCTION sf (a INT) RETURNS r INT, q NVARCHAR(10) AS BEGIN END;', ['r', 'q']);
+  // a hint in a subquery of a FROM list keeps its scope
+  const h = tokenize('source.hanasql', 'SELECT * FROM (SELECT MAX(c) FROM t GROUP BY c WITH HINT(NO_USE_OLAP_PLAN)) x;');
+  assert.deepEqual(scopesOf(h, 'NO_USE_OLAP_PLAN'), ['support.constant.hint.hanasql']);
+  // a GraphScript body names no SQL objects
+  const g = tokenize('source.hanasql', 'CREATE PROCEDURE gp (OUT o BIGINT) LANGUAGE GRAPH READS SQL DATA AS BEGIN\n  GRAPH g = Graph("S", "W");\n  FOREACH e IN Edges(:g) { o = :o + 1L; }\nEND;');
+  assert.ok(!scopesOf(g, 'Edges').includes(RELATION));
+  assert.ok(!scopesOf(g, 'Edges').includes(ROUTINE));
 });

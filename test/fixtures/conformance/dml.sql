@@ -70,3 +70,8 @@ WHEN MATCHED AND s.amount > 0 THEN UPDATE SET orders.amount = s.amount;
 MERGE INTO orders o USING staged_orders s ON o.order_id = s.order_id
 WHEN MATCHED AND OCCURRENCES_REGEXPR('[0-9]' IN s.ref FROM 2) > 0 THEN UPDATE SET o.ref = REPLACE_REGEXPR('[^0-9]' FLAG 'i' IN s.ref WITH '' OCCURRENCE ALL)
 WHEN NOT MATCHED THEN INSERT (order_id, ref) VALUES (s.order_id, SUBSTR_REGEXPR('[A-Z]+' IN s.ref GROUP 0));
+
+-- @case tables and schemas named like non-reserved keywords in object positions
+INSERT INTO target SELECT id, amount FROM result;
+UPDATE target SET amount = 0 WHERE id = 1;
+DELETE FROM system.data WHERE id = 1;
