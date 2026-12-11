@@ -16,7 +16,7 @@ import {
   TABLE_CONSTRAINT_STARTERS,
 } from './keyword-sets';
 import { parseRoutineHeader } from './sql-header';
-import { sortedItemsText, type SortedQuery, type SortedResults } from './sql-order-by';
+import { declaredResult, resultOrderOf, type ResultColumns, type SortedResults } from './sql-order-by';
 import { sortedResultsOf } from './sqlscript';
 import { findBodyEnd } from './sqlscript-symbols';
 import {
@@ -120,37 +120,21 @@ function codeTokens(text: string): Token[] {
 
 const HAS_ORDER_BY = /\border\s+by\b/i;
 
-/**
- * The `order` of a sorted query. `columns`: the result's column list as written; `undefined` when the select list
- * names the columns, `null` when the file does not know them (a table type).
- */
-function resultOrder(query: SortedQuery, columns: readonly string[] | null | undefined): ResultOrder {
-  const items = columns === null ? undefined : sortedItemsText(query, columns);
-  return items !== undefined ? { items } : {};
-}
-
 /** The `order` of the view of a DDL `.hdbview` or a Classic `query`, or `undefined` when it does not sort. */
-function viewOrder(text: string, viewQuery: boolean, columns: readonly string[] | null | undefined): ResultOrder | undefined {
+function viewOrder(text: string, viewQuery: boolean, result: ResultColumns): ResultOrder | undefined {
   if (!HAS_ORDER_BY.test(text)) return undefined;
   const query = sortedResultsOf(text, viewQuery).views[0];
-  return query ? resultOrder(query, columns) : undefined;
+  return query ? resultOrderOf(query, result) : undefined;
 }
 
-/** The written names of a `TABLE (<columns>)` type, or `null` for another type. */
-function tableTypeColumns(type: string): string[] | null {
-  const code = codeTokens(type);
-  if (up(code[0]) !== 'TABLE' || code[1]?.text !== '(') return null;
-  return elementColumns(code, 1, closeOf(code, 1)).map((c) => type.slice(c.nameStart, c.nameEnd));
-}
-
-/** The written text of each column that the file names. */
-function writtenNames(text: string, columns: readonly IndexedColumn[]): string[] | null {
+/** A column list that the file writes, by the written text of each column. */
+function writtenList(text: string, columns: readonly IndexedColumn[]): ResultColumns {
   const out: string[] = [];
   for (const c of columns) {
-    if (c.nameStart === undefined || c.nameEnd === undefined) return null;
+    if (c.nameStart === undefined || c.nameEnd === undefined) return { kind: 'unknown' };
     out.push(text.slice(c.nameStart, c.nameEnd));
   }
-  return out;
+  return { kind: 'list', columns: out };
 }
 
 /** The tokens `[a, b)` as one line: one space where the source has white space (or a comment) between tokens. */
@@ -421,7 +405,7 @@ function ddlObject(text: string, base: Base, kind: 'table' | 'view' | 'tableType
     }
     j = close + 1;
   }
-  const order = viewOrder(text, false, listed ? writtenNames(text, listed) : hasList ? null : undefined);
+  const order = viewOrder(text, false, listed ? writtenList(text, listed) : hasList ? { kind: 'unknown' } : { kind: 'select' });
   const sorted = order ? { order } : {};
   if (listed) return { objects: [{ ...head, columns: listed, columnsComplete: true, ...sorted }] };
   const as = findTop(code, j, semi >= 0 ? semi : code.length, 'AS');
@@ -506,7 +490,7 @@ function classicView(text: string, base: Base): FileSchemaContent {
   if (a.size === 0) return EMPTY;
   const query = kvString(a.get('query'));
   const columns = query ? queryColumns(codeTokens(query), 0, false) : null;
-  const order = query ? viewOrder(query, true, undefined) : undefined;
+  const order = query ? viewOrder(query, true, { kind: 'select' }) : undefined;
   return {
     objects: [
       {
@@ -617,11 +601,16 @@ function routineOrders(
   const parameters = r.parameters.map((p) => {
     if (r.kind !== 'procedure' || p.mode === 'IN') return p;
     const out = facts.outputs.find((o) => inRoutine(o) && o.param === p.name);
-    return out ? { ...p, order: resultOrder(out.query, tableTypeColumns(p.type)) } : p;
+    return out ? { ...p, order: resultOrderOf(out.query, declaredResult(p.type)) } : p;
   });
   const ret = r.kind === 'function' && r.returns === 'TABLE' ? facts.returns.find(inRoutine) : undefined;
   if (!ret) return { parameters };
-  return { parameters, order: resultOrder(ret.query, r.columns ? writtenNames(text, r.columns) : null) };
+  const result: ResultColumns = r.columns
+    ? writtenList(text, r.columns)
+    : r.returnTableType
+      ? { kind: 'type', type: r.returnTableType }
+      : { kind: 'unknown' };
+  return { parameters, order: resultOrderOf(ret.query, result) };
 }
 
 function routine(text: string, base: Base): FileSchemaContent {

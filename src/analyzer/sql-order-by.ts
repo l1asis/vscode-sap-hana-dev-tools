@@ -11,11 +11,12 @@
  */
 import { tokenize, type Token } from '../formatter/tokenizer';
 import { RESERVED } from '../formatter/keywords';
-import { JOIN_STARTERS, NON_ALIAS, ORDER_SENSITIVE_CALLS, SET_OPERATORS } from './keyword-sets';
-import type { ObjectReference, ResultOrder } from './schema-index';
+import { JOIN_STARTERS, NON_ALIAS, ORDER_SENSITIVE_CALLS, SET_OPERATORS, TABLE_CONSTRAINT_STARTERS } from './keyword-sets';
+import { quoteNamePart, type ObjectReference, type ResultOrder } from './schema-index';
 import { isCallArgument, type PerfStatement, type RoutineScope } from './sql-performance';
-import { calleesOf, type CalleeSource } from './sqlscript-callees';
+import { calleesOf, type CalleeParameter, type CalleeSource } from './sqlscript-callees';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
+import type { SqlScriptRoutine } from './sqlscript-symbols';
 import type { AnalyzerDiagnostic, CodeFixSuggestion } from './types';
 
 const upper = (t: Token | undefined): string => (t ? t.text.toUpperCase() : '');
@@ -534,29 +535,96 @@ function sortedQuery(toks: readonly Token[], l: Level): SortedQuery {
   return { outputs, items: items.length > 0 ? items : null };
 }
 
+/** The `ORDER BY` items of a sorted query by the position of their select item (`ResultOrder.positions`). */
+type SortPositions = Omit<NonNullable<ResultOrder['positions']>, 'type'>;
+
+/** Each item's select position, when the select list has no `*` and each item is the output name of one select item. */
+function sortPositions(q: SortedQuery): SortPositions | undefined {
+  const { outputs, items } = q;
+  if (!outputs || !items || outputs.includes('*')) return undefined;
+  const out: { column: number; mods: string }[] = [];
+  for (const item of items) {
+    const at = outputs.flatMap((o, k) => (o === item.name ? [k] : []));
+    if (at.length !== 1) return undefined;
+    out.push({ column: at[0], mods: item.mods });
+  }
+  return { width: outputs.length, items: out };
+}
+
+/** The positions named by `columns`, the result's columns as a reader writes them; `undefined` for another width. */
+function positionsText(p: SortPositions, columns: readonly string[]): string | undefined {
+  if (columns.length !== p.width) return undefined;
+  return p.items.map((i) => (i.mods ? `${columns[i.column]} ${i.mods}` : columns[i.column])).join(', ');
+}
+
 /**
  * The text after `ORDER BY` that gives a reader of a sorted result the same order (workspace-index.md §2.7), or
  * `undefined`. `columns`: the result's column list as written, matched by the position of the select item; without
  * it, the select list names the result's columns.
  */
 export function sortedItemsText(q: SortedQuery, columns?: readonly string[]): string | undefined {
+  if (columns) {
+    const p = sortPositions(q);
+    return p && positionsText(p, columns);
+  }
   const { outputs, items } = q;
   if (!outputs || !items) return undefined;
   const star = outputs.includes('*');
-  if (columns && (star || outputs.length !== columns.length)) return undefined;
   const parts: string[] = [];
   for (const item of items) {
-    let col = item.text;
-    if (columns) {
-      const at = outputs.flatMap((o, k) => (o === item.name ? [k] : []));
-      if (at.length !== 1) return undefined;
-      col = columns[at[0]];
-    } else if (!star && !outputs.includes(item.name)) {
-      return undefined;
-    }
-    parts.push(item.mods ? `${col} ${item.mods}` : col);
+    if (!star && !outputs.includes(item.name)) return undefined;
+    parts.push(item.mods ? `${item.text} ${item.mods}` : item.text);
   }
   return parts.join(', ');
+}
+
+/** What names the columns of a sorted result (workspace-index.md §2.7). */
+export type ResultColumns =
+  /** The select list: a view without a column list, a Classic `query`. */
+  | { readonly kind: 'select' }
+  /** A column list as written: a view's `(<columns>)`, `RETURNS TABLE (...)`, a `TABLE (...)` type. */
+  | { readonly kind: 'list'; readonly columns: readonly string[] }
+  /** A table type, which a reader resolves through the index. */
+  | { readonly kind: 'type'; readonly type: ObjectReference }
+  | { readonly kind: 'unknown' };
+
+/** The `order` of a sorted query whose result `result` names (workspace-index.md §2.7). */
+export function resultOrderOf(q: SortedQuery, result: ResultColumns): ResultOrder {
+  if (result.kind === 'select' || result.kind === 'list') {
+    const items = sortedItemsText(q, result.kind === 'list' ? result.columns : undefined);
+    return items !== undefined ? { items } : {};
+  }
+  if (result.kind === 'type') {
+    const p = sortPositions(q);
+    return p ? { positions: { type: result.type, ...p } } : {};
+  }
+  return {};
+}
+
+/** The columns a declared table parameter type gives: `TABLE (<columns>)` as written, a table type by reference. */
+export function declaredResult(type: string): ResultColumns {
+  const toks = tokenize(type).filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
+  if (isWord(toks[0], 'TABLE') && toks[1]?.text === '(') {
+    const columns: string[] = [];
+    let depth = 0;
+    let first = true;
+    for (let i = 2; i < toks.length; i++) {
+      const t = toks[i];
+      if (t.text === ')' && depth === 0) break;
+      if (first) {
+        // A table constraint is no column.
+        if (!isIdent(t) || (t.type === 'word' && TABLE_CONSTRAINT_STARTERS.has(upper(t)))) return { kind: 'unknown' };
+        columns.push(t.text);
+        first = false;
+      }
+      if (t.text === '(') depth++;
+      else if (t.text === ')') depth--;
+      else if (t.text === ',' && depth === 0) first = true;
+    }
+    return { kind: 'list', columns };
+  }
+  const read = isIdent(toks[0]) ? readReference(toks, 0) : null;
+  return read && read.last === toks.length - 1 ? { kind: 'type', type: read.ref } : { kind: 'unknown' };
 }
 
 /** `<col> [ASC | DESC] [NULLS FIRST | LAST]` items of a level's `ORDER BY`, as text, when each names a returned column. */
@@ -707,6 +775,34 @@ function indexedOrder(source: CalleeSource, ref: ObjectReference): { kind: 'view
   return out;
 }
 
+/**
+ * The column names of the table type of other files that a reference names: every match resolves through synonyms to
+ * a table type whose columns are read in full, all with the same names; otherwise `undefined`.
+ */
+function tableTypeColumns(source: CalleeSource, ref: ObjectReference): string[] | undefined {
+  const found = source.index.lookup(ref).filter((o) => o.file !== source.file);
+  let names: string[] | undefined;
+  for (const o of found) {
+    const { object, complete } = source.index.follow(o);
+    if (!complete || object.kind !== 'tableType' || !object.columns || object.columnsComplete === false) return undefined;
+    const these = object.columns.map((c) => c.name);
+    if (names && JSON.stringify(names) !== JSON.stringify(these)) return undefined;
+    names ??= these;
+  }
+  return names;
+}
+
+/**
+ * The text after `ORDER BY` that a reader of a sorted result writes (workspace-index.md §2.7): `items`, or `positions`
+ * named by the columns of their table type; `undefined` when neither gives it.
+ */
+function orderText(order: ResultOrder, source: CalleeSource | undefined): string | undefined {
+  if (order.items !== undefined) return order.items;
+  const p = order.positions;
+  const columns = p && source ? tableTypeColumns(source, p.type) : undefined;
+  return p && columns ? positionsText(p, columns.map(quoteNamePart)) : undefined;
+}
+
 // ---- shared preparation --------------------------------------------------------------------------------------------
 
 interface Prepared {
@@ -753,19 +849,33 @@ function scanReads(ctx: RowOrderContext, headerDeclStarts: ReadonlySet<number>, 
 }
 
 /**
- * Whole-name `CALL` arguments bound to a sorted `OUT` / `INOUT` parameter of a procedure of another file
- * (`HANA-PERF-020` trigger 5), as variables of the routine that calls it.
+ * Whole-name `CALL` arguments bound to a sorted `OUT` / `INOUT` parameter of the callee (`HANA-PERF-020` trigger 5),
+ * as variables of the routine that calls it. A procedure of another file is sorted by its `order` in the index; one of
+ * this file by `sorted`, the outputs of this file that its body assigns from a sorted query.
  */
-function calledOutputs(ctx: RowOrderContext, scopeOf: (offset: number) => Scope, scan: (v: OrderedVariable) => void): OrderedVariable[] {
+function calledOutputs(
+  ctx: RowOrderContext,
+  scopeOf: (offset: number) => Scope,
+  scan: (v: OrderedVariable) => void,
+  sorted: readonly OrderedVariable[]
+): OrderedVariable[] {
   const { source, statements, scopes, codeTokens, text } = ctx;
-  if (!source || !/\bcall\b/i.test(text)) return [];
+  if (!/\bcall\b/i.test(text)) return [];
   const table = sqlScriptSymbolsOf(text);
   if (table.calls.length === 0) return [];
   const callees = calleesOf(table, source);
+  /** The order of an output of a procedure of this file, as the index records one of another file. */
+  const localOrder = (routine: SqlScriptRoutine, p: CalleeParameter): ResultOrder | undefined => {
+    const v = sorted.find((x) => x.eligible && x.local && x.key === p.name && x.scope.start >= routine.start && x.scope.start <= routine.end);
+    if (!v?.local) return undefined;
+    const type = p.symbol?.detail.type;
+    const result: ResultColumns = type ? declaredResult(text.slice(type.start, type.end)) : { kind: 'unknown' };
+    return resultOrderOf(sortedQuery(v.local.info.toks, v.local.level), result);
+  };
   const out: OrderedVariable[] = [];
   for (const call of table.calls) {
     const callee = callees.of(call);
-    if (!callee || callee.routine) continue;
+    if (!callee) continue;
     const stmt = statements.find((s) => call.nameStart >= s.start && call.nameStart < s.end);
     if (!stmt || !stmt.inProcedureBody) continue;
     const routine = scopes.find((x) => stmt.start >= x.start && stmt.start <= x.end);
@@ -773,12 +883,15 @@ function calledOutputs(ctx: RowOrderContext, scopeOf: (offset: number) => Scope,
     for (const arg of call.args) {
       const named = arg.parameter;
       const p = named !== null ? callee.parameters.find((x) => x.name === named.name) : callee.parameters[arg.index];
-      if (!p || p.mode === 'IN' || !p.order) continue;
+      if (!p || p.mode === 'IN') continue;
+      const order = callee.routine ? localOrder(callee.routine, p) : p.order;
+      if (!order) continue;
       const value = codeTokens.filter((t) => t.start >= arg.value.start && t.end <= arg.value.end);
       if (value.length !== 1 || !isIdent(value[0])) continue;
       const key = nameKey(value[0]);
       // The caller's own output: an outermost call keeps the order.
       if (routine?.params?.some((x) => x.mode !== 'IN' && nameKey(x.name) === key)) continue;
+      const items = orderText(order, source);
       found.push({
         key,
         display: value[0].text,
@@ -789,7 +902,7 @@ function calledOutputs(ctx: RowOrderContext, scopeOf: (offset: number) => Scope,
           arg: value[0],
           callee: text.slice(call.nameStart, call.nameEnd),
           param: p.label,
-          ...(p.order.items !== undefined ? { items: p.order.items } : {}),
+          ...(items !== undefined ? { items } : {}),
         },
         eligible: true,
         sqlReads: 0,
@@ -808,7 +921,8 @@ function calledOutputs(ctx: RowOrderContext, scopeOf: (offset: number) => Scope,
   return out;
 }
 
-function prepare(ctx: RowOrderContext): Prepared & { readonly scopeOf: (offset: number) => Scope } {
+/** `withCalls`: also the outputs of called procedures (`HANA-PERF-020` trigger 5). */
+function prepare(ctx: RowOrderContext, withCalls = true): Prepared & { readonly scopeOf: (offset: number) => Scope } {
   const { statements, scopes } = ctx;
   const infos: StatementInfo[] = [];
   for (const stmt of statements) {
@@ -861,7 +975,7 @@ function prepare(ctx: RowOrderContext): Prepared & { readonly scopeOf: (offset: 
     scan(v);
     (output ? outputs : variables).push(v);
   }
-  variables.push(...calledOutputs(ctx, scopeOf, scan));
+  if (withCalls) variables.push(...calledOutputs(ctx, scopeOf, scan, outputs));
   return { infos, variables, outputs, scopeOf };
 }
 
@@ -913,7 +1027,8 @@ export function analyzeRowOrder(ctx: RowOrderContext, out: AnalyzerDiagnostic[])
           const sorted = indexedOrder(source, read.ref);
           if (!sorted) continue;
           const written = ctx.text.slice(t.start, toks[read.last].end);
-          sources.push({ label: `the ${sorted.kind} ${written}`, ...(sorted.order.items !== undefined ? { items: sorted.order.items } : {}) });
+          const items = orderText(sorted.order, source);
+          sources.push({ label: `the ${sorted.kind} ${written}`, ...(items !== undefined ? { items } : {}) });
         }
       }
       if (sources.length === 0) continue;
@@ -1014,7 +1129,7 @@ function returnIndex(toks: readonly Token[]): number {
 
 /** The sorted results of the statements of one text (workspace-index.md §2.7). Reads no index. */
 export function findSortedResults(ctx: RowOrderContext): SortedResults {
-  const { infos, variables, outputs } = prepare({ ...ctx, source: undefined });
+  const { infos, variables, outputs } = prepare({ ...ctx, source: undefined }, false);
   const views: SortedQuery[] = [];
   for (const info of infos) if (info.kind === 'view' && info.outer && info.outer.orderIdx >= 0) views.push(sortedQuery(info.toks, info.outer));
 

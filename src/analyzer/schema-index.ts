@@ -24,6 +24,16 @@ export type ParameterMode = 'IN' | 'OUT' | 'INOUT';
 export interface ResultOrder {
   /** What a query reading the result writes after `ORDER BY` for the same order; absent when the items are no result columns. */
   readonly items?: string;
+  /**
+   * A result of a table type, which the file does not name the columns of: the table type, the number of select items,
+   * and each `ORDER BY` item's select position with its `ASC` / `DESC` and `NULLS` text. A reader names the positions by
+   * the columns of the table type.
+   */
+  readonly positions?: {
+    readonly type: ObjectReference;
+    readonly width: number;
+    readonly items: readonly { readonly column: number; readonly mods: string }[];
+  };
 }
 
 export interface IndexedParameter {
