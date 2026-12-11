@@ -84,7 +84,7 @@ function entryKind(type: vscode.FileType): EntryKind {
   return 'other';
 }
 
-function directoryReader(folder: vscode.WorkspaceFolder): DirectoryReader {
+export function directoryReader(folder: vscode.WorkspaceFolder): DirectoryReader {
   return {
     async readDirectory(rel) {
       const uri = rel ? vscode.Uri.joinPath(folder.uri, ...rel.split('/')) : folder.uri;
@@ -95,7 +95,7 @@ function directoryReader(folder: vscode.WorkspaceFolder): DirectoryReader {
 }
 
 /** `folder`-relative path of `uri`, `''` for the folder itself, `undefined` outside it. */
-function relativeTo(folder: vscode.WorkspaceFolder, uri: vscode.Uri): string | undefined {
+export function relativeTo(folder: vscode.WorkspaceFolder, uri: vscode.Uri): string | undefined {
   const base = folder.uri.path.replace(/\/+$/, '');
   if (uri.scheme !== folder.uri.scheme || uri.authority !== folder.uri.authority) return undefined;
   if (uri.path === base) return '';

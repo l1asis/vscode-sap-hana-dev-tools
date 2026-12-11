@@ -291,7 +291,7 @@ export function normalizeSqlScriptName(tok: Token): string {
 }
 
 /** Index of the `END` that closes the `BEGIN` at `beginIdx`, or `code.length` when the body is not closed. */
-function findBodyEnd(code: readonly Token[], beginIdx: number): number {
+export function findBodyEnd(code: readonly Token[], beginIdx: number): number {
   const open: string[] = [];
   for (let j = beginIdx; j < code.length; j++) {
     const t = code[j];

@@ -57,12 +57,17 @@ const LABELS = {
   parameter: (old: string): string => `Changes the routine signature: callers that pass '${old} =>' are not updated`,
 } as const;
 
-let cache: SqlScriptSymbolTable | null = null;
+/** The tables of the last texts, the last used at the end (workspace-index.md §5). */
+const cache: SqlScriptSymbolTable[] = [];
+const CACHE_SIZE = 4;
 
-/** The symbol table of `text`, reusing the last one while the text is unchanged. */
+/** The symbol table of `text`, reused while one of the last four texts is unchanged. */
 export function sqlScriptSymbolsOf(text: string): SqlScriptSymbolTable {
-  if (cache?.text !== text) cache = resolveSqlScriptSymbols(text);
-  return cache;
+  const at = cache.findIndex((t) => t.text === text);
+  const table = at >= 0 ? cache.splice(at, 1)[0] : resolveSqlScriptSymbols(text);
+  cache.push(table);
+  if (cache.length > CACHE_SIZE) cache.shift();
+  return table;
 }
 
 function inRoutine(table: SqlScriptSymbolTable, offset: number): boolean {

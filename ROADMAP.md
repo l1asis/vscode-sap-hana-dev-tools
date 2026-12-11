@@ -76,12 +76,17 @@ Our goal is to provide a complete, modern replacement for SAP HANA Studio (Eclip
 * [x] **Optional Style Diagnostics:** Off-by-default style rules that use the same per-rule settings: mixed operators, letter case and comma positions against the file's dominant form or the formatter settings (`hanasql.analyze.styleConsistency`), and the prefixes of SQLScript parameters, locals, cursors and table types (`hanasql.analyze.namingConventions`, an `importExport` preset or your own prefixes per kind).
 * [ ] **Visual Performance Rules:** Turn the PlanViz `Before` -> `After` optimizer and execution-engine diagrams of the SAP HANA Performance & Troubleshooting guides into additional `HANA-PERF-*` diagnostics and QuickFixes.
 * [ ] **Command-Line Analyzer for CI:** Run the offline analyzer over files and folders from the command line, with a severity threshold for the exit code and text or JSON output, so CI can check HANA artifacts without VS Code. A standalone language server for other editors is not planned.
+* [x] **Offline Workspace Schema Index:** Per-document parse cache and a cross-file index of tables, views, table types, routines, libraries, CDS entities and synonyms, for table and column completion, hover, signature help, Go to Definition and the outline in SQL and SQLScript (`docs/specs/diagnostics/workspace-index.md`).
+* [ ] **Cross-File Checks:** CALL argument, write and type checks against procedures, table types and tables of other files, read from the workspace index.
+* [ ] **Database Object References & Rename:** Find All References and Rename for tables, views, routines and synonyms across the workspace, including grants, roles and named-argument callers.
+* [ ] **Column Completion Without a Qualifier:** Columns of the statement's tables in select lists and conditions, and typed view columns.
+* [ ] **Workspace Index Relations:** Foreign keys, CDS associations and view sources in the index, and a database diagram built from it.
+* [ ] **XSDS Object Completion:** Database objects of the workspace index in XSDS (`$.import("sap.hana.xs.libs.dbutils", "xsds")`) entity imports.
+* [ ] **Cross-File Row Order Check:** Report callers that depend on the sort of a table function, view or called procedure, using the workspace index.
 
-### Phase 4: Workspace Schema Index, Live HANA Connectivity, `_SYS_REPO` & Git Integration
+### Phase 4: Live HANA Connectivity, `_SYS_REPO` & Git Integration
 
 * [ ] **Connectivity & System View Specs:** Specify the `_SYS_REPO` / `SYS.REPOSITORY_REST` (`SapBackPack`), `_SYS_DI`, and `@sap/hana-client` wire/SQL contracts in `docs/specs/connectivity/` and `docs/specs/catalogs/system-views.json`.
-* [ ] **Offline Workspace Schema Index:** Incremental AST cache and cross-file table/view/CDS entity symbol indexing for table & column suggestions in SQL/SQLScript/XSDS.
-* [ ] **Cross-File Row Order Check:** Report callers that depend on the sort of a table function, view or called procedure, using the workspace index (needs the workspace index).
 * [ ] Secure connection manager powered by `@sap/hana-client` and VS Code `SecretStorage`.
 * [ ] Live catalog explorer and schema-aware SQL autocomplete (`SYS.TABLES`, `SYS.VIEWS`, `SYS.PROCEDURES`).
 * [ ] **XS Classic Repository Engine:** Check, Save Inactive, and Activate directly against `_SYS_REPO` / `SYS.REPOSITORY_REST` with line-level error diagnostics.

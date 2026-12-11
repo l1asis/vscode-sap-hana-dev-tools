@@ -253,7 +253,9 @@ export function activate(context: vscode.ExtensionContext): void {
     registerXsjsImportFeatures(xsjsSelector),
     registerXsjsTypeScriptPlugin(),
     registerXsjsContentMapper(context),
-    ...registerSqlIntelliSense(),
+    ...registerSqlIntelliSense(
+      (context.extension.packageJSON as { contributes?: { languages?: LanguageContribution[] } }).contributes?.languages ?? []
+    ),
     registerRBodySemanticTokens(),
     ...registerAnalyzerFeatures(
       (context.extension.packageJSON as { contributes?: { languages?: LanguageContribution[] } }).contributes?.languages ?? []

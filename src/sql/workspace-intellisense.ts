@@ -1,0 +1,657 @@
+/**
+ * Completion, hover, signature help, definition and document symbols for the database objects of the workspace
+ * schema index (docs/specs/diagnostics/workspace-index.md §6). Pure TypeScript, no VS Code dependency.
+ */
+import { RESERVED } from '../formatter/keywords';
+import { tokenize, type Token } from '../formatter/tokenizer';
+import { NON_ALIAS } from '../analyzer/keyword-sets';
+import {
+  fullNameOf,
+  normalizeNamePart,
+  quoteNamePart,
+  referenceText,
+  type IndexedColumn,
+  type IndexedObject,
+  type IndexedObjectKind,
+  type IndexedParameter,
+  type ObjectReference,
+  type SchemaIndex,
+} from '../analyzer/schema-index';
+
+// ---- tokens --------------------------------------------------------------------------------------------------------
+
+const isCode = (t: Token): boolean => t.type !== 'lineComment' && t.type !== 'blockComment';
+const isName = (t: Token | undefined): t is Token => t?.type === 'word' || t?.type === 'qident';
+const up = (t: Token | undefined): string => (t?.type === 'word' ? t.text.toUpperCase() : '');
+
+function codeOf(text: string): Token[] {
+  return tokenize(text, { collapseFormatOff: false }).filter(isCode);
+}
+
+/** What a position takes (§6.1). */
+export type ObjectPosition = 'relation' | 'procedure' | 'library' | 'type';
+
+const RELATION_KINDS: ReadonlySet<IndexedObjectKind> = new Set(['table', 'view', 'synonym', 'function']);
+const KINDS: Readonly<Record<ObjectPosition, ReadonlySet<IndexedObjectKind>>> = {
+  relation: RELATION_KINDS,
+  procedure: new Set(['procedure', 'synonym']),
+  library: new Set(['library']),
+  type: new Set(['tableType', 'table']),
+};
+
+/** `true` for an object of a kind the position takes; table functions only where a relation is read. */
+function fits(o: IndexedObject, position: ObjectPosition | null): boolean {
+  if (position === null) return true;
+  if (!KINDS[position].has(o.kind)) return false;
+  return !(position === 'relation' && o.kind === 'function' && o.returns !== 'TABLE');
+}
+
+/**
+ * The innermost unclosed `(` before `k` is a function call's (`EXTRACT(YEAR FROM d)`): a word before it, and no
+ * `SELECT` / `WITH` after it.
+ */
+function inFunctionCall(code: readonly Token[], k: number): boolean {
+  let depth = 0;
+  for (let i = k - 1; i >= 0; i--) {
+    const t = code[i].text;
+    if (t === ')') depth++;
+    else if (t === '(') {
+      if (depth === 0) {
+        const before = code[i - 1];
+        const after = up(code[i + 1]);
+        if (after === 'SELECT' || after === 'WITH') return false;
+        return before?.type === 'word' && up(before) !== 'FROM' && up(before) !== 'JOIN';
+      }
+      depth--;
+    } else if (t === ';') return false;
+  }
+  return false;
+}
+
+/** `,` at `k` separates items of a `FROM` list of the same query level. */
+function isFromListComma(code: readonly Token[], k: number): boolean {
+  let depth = 0;
+  for (let i = k - 1; i >= 0; i--) {
+    const t = code[i];
+    if (t.text === ')') depth++;
+    else if (t.text === '(') {
+      if (depth === 0) return false;
+      depth--;
+    } else if (depth > 0) continue;
+    else if (t.text === ';') return false;
+    else if (t.type === 'word') {
+      const w = up(t);
+      if (w === 'FROM') return true;
+      if (
+        w === 'SELECT' || w === 'WHERE' || w === 'GROUP' || w === 'ORDER' || w === 'HAVING' || w === 'SET' ||
+        w === 'VALUES' || w === 'BEGIN' || w === 'BY' || w === 'INTO' || w === 'LIMIT' || w === 'RETURNS'
+      ) {
+        return false;
+      }
+    }
+  }
+  return false;
+}
+
+/** The position a reference starting at code index `k` is in (§6.1), or `null`. */
+export function objectPositionAt(code: readonly Token[], k: number): ObjectPosition | null {
+  const prev = code[k - 1];
+  if (!prev) return null;
+  if (prev.text === ',') return isFromListComma(code, k - 1) && !inFunctionCall(code, k - 1) ? 'relation' : null;
+  const w = up(prev);
+  switch (w) {
+    case 'FROM':
+    case 'JOIN':
+      return inFunctionCall(code, k - 1) ? null : 'relation';
+    case 'UPDATE':
+    case 'INTO':
+    case 'UPSERT':
+    case 'TABLE':
+      return 'relation';
+    case 'CALL':
+      return 'procedure';
+    case 'USING': {
+      const before = code[k - 2];
+      return !before || before.text === ';' || up(before) === 'BEGIN' ? 'library' : 'relation';
+    }
+    case 'LIKE':
+      return inFunctionCall(code, k - 1) ? null : 'type';
+    default:
+      return null;
+  }
+}
+
+// ---- references ----------------------------------------------------------------------------------------------------
+
+interface RefTokens {
+  /** Code index of the first part. */
+  readonly first: number;
+  readonly parts: readonly Token[];
+}
+
+/** The `a.b.c` around the name token at code index `k`. */
+function refAround(code: readonly Token[], k: number): RefTokens {
+  let first = k;
+  while (first >= 2 && code[first - 1].text === '.' && isName(code[first - 2]) && code[first - 1].start === code[first - 2].end) first -= 2;
+  let last = k;
+  while (isName(code[last + 2]) && code[last + 1]?.text === '.' && code[last + 1].start === code[last].end) last += 2;
+  const parts: Token[] = [];
+  for (let i = first; i <= last; i += 2) parts.push(code[i]);
+  return { first, parts };
+}
+
+function refOf(parts: readonly Token[]): ObjectReference {
+  const norm = parts.map((p) => normalizeNamePart(p.text));
+  return { schema: norm.length >= 2 ? norm[norm.length - 2] : undefined, name: norm[norm.length - 1] };
+}
+
+/** The statement around `offset`: code tokens between the `;` before and after it. */
+function statementAt(code: readonly Token[], offset: number): readonly Token[] {
+  let s = 0;
+  let e = code.length;
+  for (let i = 0; i < code.length; i++) {
+    if (code[i].text !== ';') continue;
+    if (code[i].end <= offset) s = i + 1;
+    else {
+      e = i;
+      break;
+    }
+  }
+  return code.slice(s, e);
+}
+
+/** Aliases and names of the table references of a statement (§6.3), normalized -> reference. */
+function relationsOf(stmt: readonly Token[]): { aliases: Map<string, ObjectReference>; names: Map<string, ObjectReference> } {
+  const aliases = new Map<string, ObjectReference>();
+  const names = new Map<string, ObjectReference>();
+  for (let k = 0; k < stmt.length; k++) {
+    if (!isName(stmt[k]) || objectPositionAt(stmt, k) !== 'relation' || stmt[k - 1]?.text === '.') continue;
+    const { parts } = refAround(stmt, k);
+    const ref = refOf(parts);
+    let j = k + parts.length * 2 - 1;
+    if (stmt[j]?.text === '(') {
+      let depth = 0;
+      for (; j < stmt.length; j++) {
+        if (stmt[j].text === '(') depth++;
+        else if (stmt[j].text === ')' && --depth === 0) break;
+      }
+      j++;
+    }
+    if (up(stmt[j]) === 'AS') j++;
+    const alias = stmt[j];
+    if (isName(alias) && !(alias.type === 'word' && (RESERVED.has(up(alias)) || NON_ALIAS.has(up(alias))))) {
+      aliases.set(normalizeNamePart(alias.text), ref);
+    }
+    if (!names.has(ref.name)) names.set(ref.name, ref);
+    const { name } = splitLast(ref.name);
+    if (!names.has(name)) names.set(name, ref);
+    k = j;
+  }
+  return { aliases, names };
+}
+
+const splitLast = (full: string): { name: string } => {
+  const sep = full.lastIndexOf('::');
+  return { name: sep < 0 ? full : full.slice(sep + 2) };
+};
+
+/** The object a qualifier stands for in the statement (§6.3), after synonyms. */
+function qualifierObject(index: SchemaIndex, stmt: readonly Token[], qualifier: string): IndexedObject | undefined {
+  const { aliases, names } = relationsOf(stmt);
+  const ref = aliases.get(qualifier) ?? names.get(qualifier);
+  return ref ? index.resolve(ref)?.object : undefined;
+}
+
+// ---- cards (§6.4) --------------------------------------------------------------------------------------------------
+
+const KIND_LABELS: Readonly<Record<IndexedObjectKind, string>> = {
+  table: 'table',
+  view: 'view',
+  tableType: 'table type',
+  procedure: 'procedure',
+  function: 'function',
+  library: 'library',
+  synonym: 'synonym',
+};
+
+function columnLine(c: IndexedColumn, last: boolean): string {
+  const flags = [c.key ? 'key' : '', !c.key && c.notNull ? 'not null' : ''].filter(Boolean);
+  const type = c.type ? ` ${c.type}` : '';
+  const notNull = c.notNull ? ' NOT NULL' : '';
+  return `  ${quoteNamePart(c.name)}${type}${notNull}${last ? '' : ','}${flags.includes('key') ? '  -- key' : ''}`;
+}
+
+function columnBlock(o: IndexedObject): string {
+  const cols = o.columns ?? [];
+  const lines = cols.map((c, i) => columnLine(c, i === cols.length - 1 && o.columnsComplete !== false));
+  if (o.columnsComplete === false) lines.push('  -- more columns not listed');
+  return lines.join('\n');
+}
+
+const paramText = (p: IndexedParameter): string => `${p.mode} ${quoteNamePart(p.name)} ${p.type}`.trimEnd();
+
+function routineSignature(name: string, params: readonly IndexedParameter[]): string {
+  return `${name}(${params.map(paramText).join(', ')})`;
+}
+
+function returnsText(o: { returns?: string; columns?: readonly IndexedColumn[] }): string {
+  if (o.returns === 'TABLE' && o.columns) return `\nRETURNS TABLE (\n${o.columns.map((c, i) => columnLine(c, i === o.columns!.length - 1)).join('\n')}\n)`;
+  return o.returns ? ` RETURNS ${o.returns}` : '';
+}
+
+function codeOfObject(index: SchemaIndex, o: IndexedObject): string {
+  const ref = referenceText(index, o);
+  switch (o.kind) {
+    case 'table':
+      return o.columns ? `TABLE ${ref} (\n${columnBlock(o)}\n)` : `TABLE ${ref}`;
+    case 'view':
+      return o.columns ? `VIEW ${ref} (\n${columnBlock(o)}\n)` : `VIEW ${ref}`;
+    case 'tableType':
+      return o.columns ? `TYPE ${ref} AS TABLE (\n${columnBlock(o)}\n)` : `TYPE ${ref}`;
+    case 'procedure':
+      return `PROCEDURE ${routineSignature(ref, o.parameters ?? [])}`;
+    case 'function':
+      return `FUNCTION ${routineSignature(ref, o.parameters ?? [])}${returnsText(o)}`;
+    case 'library':
+      return [
+        `LIBRARY ${ref}`,
+        ...(o.members ?? [])
+          .filter((m) => m.access !== 'PRIVATE')
+          .map((m) => `  ${m.access ? `${m.access} ` : ''}${m.kind.toUpperCase()} ${routineSignature(quoteNamePart(m.name), m.parameters)}${returnsText(m)}`),
+      ].join('\n');
+    case 'synonym': {
+      const t = index.synonymTarget(o);
+      const target = t ? `${t.schema ? `${quoteNamePart(t.schema)}.` : ''}${quoteNamePart(t.object)}` : '<target not configured>';
+      return `SYNONYM ${ref} FOR ${target}`;
+    }
+  }
+}
+
+/** The hover card of an object (§6.4). */
+export function objectCard(index: SchemaIndex, o: IndexedObject): string {
+  const parts = [`\`\`\`sql\n${codeOfObject(index, o)}\n\`\`\``, `_Workspace ${KIND_LABELS[o.kind]}_ · \`${o.path}\``];
+  if (o.kind === 'synonym') {
+    const resolved = index.resolve({ schema: o.schema ?? undefined, name: fullNameOf(o) });
+    if (resolved && resolved.object !== o) parts.push(objectCard(index, resolved.object));
+  }
+  return parts.join('\n\n');
+}
+
+function columnCard(index: SchemaIndex, o: IndexedObject, c: IndexedColumn): string {
+  const flags = [c.key ? 'key' : '', c.notNull ? 'not null' : ''].filter(Boolean).join(', ');
+  return [
+    `\`\`\`sql\n${quoteNamePart(c.name)}${c.type ? ` ${c.type}` : ''}\n\`\`\``,
+    `${flags ? `${flags} · ` : ''}_Column of ${referenceText(index, o)}_ · \`${o.path}\``,
+  ].join('\n\n');
+}
+
+// ---- completion (§6.2) ---------------------------------------------------------------------------------------------
+
+export interface WorkspaceCompletion {
+  readonly label: string;
+  readonly insertText: string;
+  readonly filterText: string;
+  readonly kind: 'view' | 'function' | 'module' | 'field';
+  readonly detail: string;
+  readonly documentation: string;
+  readonly replaceStart: number;
+  readonly replaceEnd: number;
+}
+
+function kindOf(o: IndexedObject): WorkspaceCompletion['kind'] {
+  if (o.kind === 'procedure' || o.kind === 'function') return 'function';
+  if (o.kind === 'library') return 'module';
+  return 'view';
+}
+
+function detailOf(o: IndexedObject): string {
+  const count = o.parameters && (o.kind === 'procedure' || o.kind === 'function')
+    ? ` · ${o.parameters.length} parameters`
+    : o.columns
+      ? ` · ${o.columns.length}${o.columnsComplete === false ? '+' : ''} columns`
+      : '';
+  return `${KIND_LABELS[o.kind]}${count} · ${o.path}`;
+}
+
+interface Fragment {
+  /** Start of the replaced text: the word, or the opening `"`. */
+  readonly start: number;
+  readonly typed: string;
+  readonly quoted: boolean;
+}
+
+/** The name typed before `offset`: an open `"..."` when `inQuote`, else a word. */
+function fragmentAt(text: string, offset: number, inQuote: boolean): Fragment {
+  if (inQuote) {
+    const q = text.lastIndexOf('"', offset - 1);
+    return { start: q, typed: text.slice(q + 1, offset), quoted: true };
+  }
+  let s = offset;
+  while (s > 0 && /[A-Za-z0-9_$#]/.test(text[s - 1])) s--;
+  return { start: s, typed: text.slice(s, offset), quoted: false };
+}
+
+/**
+ * Workspace completions at `offset` (§6.2), or `null` when the position is none of the index. `inQuote`: the cursor is
+ * inside an open double-quoted name. Comments and strings are excluded by the caller.
+ */
+export function getWorkspaceCompletions(
+  text: string,
+  offset: number,
+  index: SchemaIndex,
+  inQuote: boolean
+): WorkspaceCompletion[] | null {
+  const frag = fragmentAt(text, offset, inQuote);
+  if (frag.start < 0) return null;
+  const before = codeOf(text.slice(0, frag.start));
+  const replaceEnd = frag.quoted && text[offset] === '"' ? offset + 1 : offset;
+  const last = before[before.length - 1];
+
+  // `<qualifier>.`: columns of an alias or object of the statement, or the objects of a schema
+  if (last?.text === '.' && last.end === frag.start && isName(before[before.length - 2])) {
+    const qualTok = before[before.length - 2];
+    const qualifier = normalizeNamePart(qualTok.text);
+    const twoParts = before[before.length - 3]?.text === '.' && isName(before[before.length - 4]);
+    const stmt = statementAt(codeOf(text), frag.start);
+    const owner = twoParts
+      ? index.resolve({ schema: normalizeNamePart(before[before.length - 4].text), name: qualifier })?.object
+      : qualifierObject(index, stmt, qualifier);
+    if (owner?.columns) {
+      return owner.columns
+        .filter((c) => (frag.quoted ? c.name.startsWith(frag.typed) : c.name.toUpperCase().startsWith(frag.typed.toUpperCase())))
+        .map((c) => {
+          const insert = frag.quoted ? `"${c.name.replace(/"/g, '""')}"` : quoteNamePart(c.name);
+          return {
+            label: c.name,
+            insertText: insert,
+            filterText: frag.quoted ? `"${c.name}` : c.name,
+            kind: 'field' as const,
+            detail: `${c.type ? `${c.type} · ` : ''}${referenceText(index, owner)}`,
+            documentation: columnCard(index, owner, c),
+            replaceStart: frag.start,
+            replaceEnd,
+          };
+        });
+    }
+    if (twoParts || !index.schemas().includes(qualifier)) return null;
+    const position = objectPositionAt(before, before.length - 2);
+    return objectCandidates(index, frag, replaceEnd, position, qualifier);
+  }
+
+  const position = objectPositionAt(before, before.length);
+  if (!position) return null;
+  return objectCandidates(index, frag, replaceEnd, position, undefined);
+}
+
+function objectCandidates(
+  index: SchemaIndex,
+  frag: Fragment,
+  replaceEnd: number,
+  position: ObjectPosition | null,
+  schema: string | undefined
+): WorkspaceCompletion[] {
+  const out: WorkspaceCompletion[] = [];
+  const seen = new Set<string>();
+  const typedUpper = frag.typed.toUpperCase();
+  for (const o of index.objects()) {
+    if (!fits(o, position) || (schema !== undefined && o.schema !== schema)) continue;
+    const full = fullNameOf(o, index.namespaceOf(o));
+    const insertText = quoteNamePart(full);
+    if (seen.has(insertText)) continue;
+    const matches = frag.quoted
+      ? full.startsWith(frag.typed)
+      : !frag.typed || full.toUpperCase().startsWith(typedUpper) || o.name.toUpperCase().startsWith(typedUpper);
+    if (!matches) continue;
+    seen.add(insertText);
+    out.push({
+      label: full,
+      insertText,
+      filterText: frag.quoted ? `"${full}` : `${o.name} ${full}`,
+      kind: kindOf(o),
+      detail: detailOf(o),
+      documentation: objectCard(index, o),
+      replaceStart: frag.start,
+      replaceEnd,
+    });
+  }
+  return out;
+}
+
+// ---- hover and definition (§6.4, §6.6) -----------------------------------------------------------------------------
+
+export type WorkspaceTarget =
+  | {
+      readonly type: 'object';
+      readonly object: IndexedObject;
+      /** The reference as written up to the name under the cursor. */
+      readonly ref: ObjectReference;
+      readonly start: number;
+      readonly end: number;
+    }
+  | {
+      readonly type: 'column';
+      readonly object: IndexedObject;
+      readonly column: IndexedColumn;
+      readonly start: number;
+      readonly end: number;
+    };
+
+/** The workspace object or column under `offset` (§6.4 positions), or `null`. */
+export function workspaceTargetAt(text: string, offset: number, index: SchemaIndex): WorkspaceTarget | null {
+  const code = codeOf(text);
+  const k = code.findIndex((t) => isName(t) && offset >= t.start && offset <= t.end);
+  if (k < 0) return null;
+  const { first, parts } = refAround(code, k);
+  const at = (k - first) / 2;
+  const tok = code[k];
+
+  // `<qualifier>.<column>`
+  if (parts.length >= 2 && at === parts.length - 1) {
+    const qualifier = normalizeNamePart(parts[parts.length - 2].text);
+    const owner =
+      parts.length === 3
+        ? index.resolve({ schema: normalizeNamePart(parts[0].text), name: qualifier })?.object
+        : qualifierObject(index, statementAt(code, tok.start), qualifier);
+    const name = normalizeNamePart(tok.text);
+    const column = owner?.columns?.find((c) => c.name === name);
+    if (owner && column) return { type: 'column', object: owner, column, start: tok.start, end: tok.end };
+  }
+
+  if (at !== parts.length - 1) return null;
+  const ref = refOf(parts.slice(0, at + 1));
+  if (objectPositionAt(code, first) === null && !ref.name.includes('::')) return null;
+  const object = index.lookup(ref)[0];
+  return object ? { type: 'object', object, ref, start: tok.start, end: tok.end } : null;
+}
+
+export interface WorkspaceHover {
+  readonly markdown: string;
+  readonly start: number;
+  readonly end: number;
+}
+
+export function getWorkspaceHover(text: string, offset: number, index: SchemaIndex): WorkspaceHover | null {
+  const target = workspaceTargetAt(text, offset, index);
+  if (!target) return null;
+  const markdown = target.type === 'column' ? columnCard(index, target.object, target.column) : objectCard(index, target.object);
+  return { markdown, start: target.start, end: target.end };
+}
+
+export interface WorkspaceLocation {
+  readonly file: string;
+  readonly start: number;
+  readonly end: number;
+}
+
+const nameLocation = (o: IndexedObject): WorkspaceLocation => ({ file: o.file, start: o.nameStart, end: o.nameEnd });
+
+/** Where the object or column under `offset` is defined (§6.6). */
+export function findWorkspaceDefinitions(text: string, offset: number, index: SchemaIndex): WorkspaceLocation[] {
+  const target = workspaceTargetAt(text, offset, index);
+  if (!target) return [];
+  if (target.type === 'column') {
+    const c = target.column;
+    return [c.nameStart !== undefined && c.nameEnd !== undefined ? { file: target.object.file, start: c.nameStart, end: c.nameEnd } : nameLocation(target.object)];
+  }
+  const { ref } = target;
+  const out = index.lookup(ref).map(nameLocation);
+  const resolved = index.resolve(ref);
+  if (resolved && resolved.object !== target.object) out.push(nameLocation(resolved.object));
+  return out;
+}
+
+// ---- signature help (§6.5) -----------------------------------------------------------------------------------------
+
+export interface WorkspaceSignature {
+  readonly label: string;
+  readonly documentation: string;
+  readonly parameters: readonly { readonly label: string; readonly documentation: string }[];
+  /** Normalized parameter names, for `<name> =>`. */
+  readonly names: readonly string[];
+}
+
+/** `USING <library> AS <alias>;` of the text: alias -> library reference. */
+function libraryAliases(code: readonly Token[]): Map<string, ObjectReference> {
+  const out = new Map<string, ObjectReference>();
+  for (let k = 0; k < code.length; k++) {
+    if (up(code[k]) !== 'USING' || !isName(code[k + 1])) continue;
+    const { parts } = refAround(code, k + 1);
+    const asIdx = k + parts.length * 2;
+    if (up(code[asIdx]) === 'AS' && isName(code[asIdx + 1])) out.set(normalizeNamePart(code[asIdx + 1].text), refOf(parts));
+  }
+  return out;
+}
+
+/**
+ * The routine of the index called by the `(` at the end of `beforeParen` (§6.5): `<reference>(`, or
+ * `<library | alias>:<member>(`. `strong`: the call is certainly not a built-in function (`CALL`, a quoted or
+ * qualified name, `::`, a library member).
+ */
+export function getWorkspaceSignatures(
+  text: string,
+  beforeParen: string,
+  index: SchemaIndex
+): { signature: WorkspaceSignature; strong: boolean } | null {
+  const code = codeOf(beforeParen);
+  const last = code[code.length - 1];
+  if (!last) return null;
+
+  // `<lib>:<member>` is one word, or a word and a glued `:<member>` variable after `USING`
+  const prevTok = code[code.length - 2];
+  const memberCall =
+    last.type === 'word' && /^[^:]+:[^:]+$/.test(last.text)
+      ? { lib: last.text.split(':')[0], member: last.text.split(':')[1], before: code.length - 2 }
+      : last.type === 'var' && last.text.startsWith(':') && isName(prevTok) && prevTok.end === last.start
+        ? { lib: prevTok.text, member: last.text.slice(1), before: code.length - 3 }
+        : null;
+  if (memberCall) {
+    const { member } = memberCall;
+    const libName = normalizeNamePart(memberCall.lib);
+    let libRef: ObjectReference = { name: libName };
+    const alias = libraryAliases(codeOf(text)).get(libName);
+    if (alias) libRef = alias;
+    else if (code[memberCall.before]?.text === '.' && isName(code[memberCall.before - 1])) {
+      libRef = { schema: normalizeNamePart(code[memberCall.before - 1].text), name: libName };
+    }
+    const library = index.resolve(libRef)?.object;
+    const m = library?.kind === 'library' ? library.members?.find((x) => x.name === normalizeNamePart(member) && x.access !== 'PRIVATE') : undefined;
+    if (!library || !m) return null;
+    const label = routineSignature(`${quoteNamePart(fullNameOf(library, index.namespaceOf(library)))}:${quoteNamePart(m.name)}`, m.parameters);
+    return { signature: signatureOf(label, `_Member of workspace library_ · \`${library.path}\``, m.parameters), strong: true };
+  }
+
+  if (!isName(last)) return null;
+  const { first, parts } = refAround(code, code.length - 1);
+  const ref = refOf(parts);
+  const resolved = index.resolve(ref);
+  const o = resolved?.object;
+  if (!o || (o.kind !== 'procedure' && o.kind !== 'function')) return null;
+  const params = o.parameters ?? [];
+  const label = routineSignature(referenceText(index, o), params);
+  const strong = up(code[first - 1]) === 'CALL' || parts.length > 1 || parts.some((p) => p.type === 'qident') || ref.name.includes('::');
+  return { signature: signatureOf(label, `_Workspace ${KIND_LABELS[o.kind]}_ · \`${o.path}\``, params), strong };
+}
+
+function signatureOf(label: string, documentation: string, params: readonly IndexedParameter[]): WorkspaceSignature {
+  return {
+    label,
+    documentation,
+    parameters: params.map((p) => ({ label: paramText(p), documentation: p.hasDefault ? 'Has a default value' : '' })),
+    names: params.map((p) => p.name),
+  };
+}
+
+/** The active parameter: the one named by `<name> =>` at the start of the current argument, else `commaCount`. */
+export function activeWorkspaceParameter(signature: WorkspaceSignature, currentArgument: string, commaCount: number): number {
+  const m = /^\s*("(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$#]*)\s*=>/.exec(currentArgument);
+  if (m) {
+    const at = signature.names.indexOf(normalizeNamePart(m[1]));
+    if (at >= 0) return at;
+  }
+  return commaCount;
+}
+
+// ---- document symbols (§6.7) ---------------------------------------------------------------------------------------
+
+export type WorkspaceSymbolKind = 'class' | 'struct' | 'function' | 'module' | 'interface' | 'field' | 'variable' | 'method';
+
+export interface WorkspaceSymbol {
+  readonly name: string;
+  readonly detail: string;
+  readonly kind: WorkspaceSymbolKind;
+  readonly start: number;
+  readonly end: number;
+  readonly selectionStart: number;
+  readonly selectionEnd: number;
+  readonly children: readonly WorkspaceSymbol[];
+}
+
+const SYMBOL_KINDS: Readonly<Record<IndexedObjectKind, WorkspaceSymbolKind>> = {
+  table: 'class',
+  view: 'class',
+  tableType: 'struct',
+  procedure: 'function',
+  function: 'function',
+  library: 'module',
+  synonym: 'interface',
+};
+
+/** The outline of one file's objects (§6.7). */
+export function workspaceDocumentSymbols(objects: readonly IndexedObject[]): WorkspaceSymbol[] {
+  return objects.map((o) => {
+    const sel = { selectionStart: o.nameStart, selectionEnd: o.nameEnd };
+    const span = (s: number | undefined, e: number | undefined): { start: number; end: number; selectionStart: number; selectionEnd: number } =>
+      s !== undefined && e !== undefined ? { start: s, end: e, selectionStart: s, selectionEnd: e } : { start: o.start, end: o.start, selectionStart: o.start, selectionEnd: o.start };
+    const children: WorkspaceSymbol[] = [
+      ...(o.kind === 'library'
+        ? (o.members ?? []).map((m) => ({
+            name: m.name,
+            detail: `${m.access ? `${m.access.toLowerCase()} ` : ''}${m.kind}`,
+            kind: 'method' as const,
+            start: m.start,
+            end: m.end,
+            selectionStart: m.nameStart,
+            selectionEnd: m.nameEnd,
+            children: [],
+          }))
+        : []),
+      ...(o.parameters ?? []).map((p) => ({
+        name: p.name,
+        detail: `${p.mode} ${p.type}`,
+        kind: 'variable' as const,
+        ...span(p.nameStart, p.nameEnd),
+        children: [],
+      })),
+      ...(o.columns ?? []).map((c) => ({ name: c.name, detail: c.type, kind: 'field' as const, ...span(c.nameStart, c.nameEnd), children: [] })),
+    ];
+    return {
+      name: fullNameOf(o),
+      detail: KIND_LABELS[o.kind],
+      kind: SYMBOL_KINDS[o.kind],
+      start: o.start,
+      end: Math.max(o.end, o.nameEnd),
+      ...sel,
+      children,
+    };
+  });
+}

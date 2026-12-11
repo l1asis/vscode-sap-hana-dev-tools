@@ -2179,6 +2179,10 @@
       {
         "command": "hanasql.clearWorkspaceDiagnostics",
         "title": "SAP HANA: Clear Workspace Diagnostics"
+      },
+      {
+        "command": "hanasql.rebuildWorkspaceIndex",
+        "title": "SAP HANA: Rebuild Workspace Index"
       }
     ],
     "menus": {
@@ -2919,6 +2923,11 @@
           "type": "boolean",
           "default": true,
           "markdownDescription": "Enable offline Completion, Hover, and SignatureHelp IntelliSense for SAP HANA SQL, SQLScript (`SYS.SQLSCRIPT_*`, `::` variables, local `:var`), Design-Time JSON configs, and Classic KV artifacts."
+        },
+        "hanasql.sql.workspaceIndex": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Index the tables, views, table types, procedures, functions, libraries, CDS entities and synonyms defined in the workspace files, and use them in SQL completion (after `FROM`, `JOIN`, `CALL` and `<alias>.`), hover, signature help, Go to Definition and the outline. Built offline from the files; the exclusions of `#hanasql.analyze.workspace.exclude#` apply."
         },
         "hanasql.sql.blockSnippets": {
           "type": "boolean",
