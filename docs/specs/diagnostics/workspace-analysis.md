@@ -31,7 +31,7 @@ The analyzer normally runs on open documents only (`rule-suppression.md` §1). W
 | Aspect | Rule |
 | :--- | :--- |
 | Order | Depth-first from each root, entries of one folder sorted by name (code point order) with files and folders interleaved. The order is the same on every platform, so the file limit (§2.4) keeps the same files. |
-| Paths | Relative to the workspace folder, `/` separated, no leading `/`. |
+| Paths | Relative to the workspace folder, `/` separated, no leading `/`. The relative path of a URI (an Explorer folder, a watcher event, an open document) is found by comparing URI paths, with a Windows drive letter matching in either case: a folder opened as `C:\proj` has the URI path `/C:/proj`, while VS Code reports the files in it as `/c:/proj/...`. |
 | Symbolic links | A link to a file is analyzed like a file. A link to a folder is not followed (no cycles, no files outside the folder). |
 | Unreadable folder | Skipped without a message. |
 | Cancellation | Checked before each folder is read. |
@@ -196,7 +196,7 @@ A change of either setting does not touch existing workspace results (§4); it a
 
 | Module | Imports | Exports |
 | :--- | :--- | :--- |
-| `workspace-files.ts` | none (pure) | `createLanguageIndex`, `compileGlob`, `createExcludeMatcher`, `DEFAULT_WORKSPACE_EXCLUDE`, `discoverFiles` (takes a `DirectoryReader`), `WORKSPACE_MAX_FILE_BYTES`, `decodeFileText` (returns the text or a skip reason) |
+| `workspace-files.ts` | none (pure) | `createLanguageIndex`, `compileGlob`, `createExcludeMatcher`, `DEFAULT_WORKSPACE_EXCLUDE`, `discoverFiles` (takes a `DirectoryReader`), `relativeUriPath` (§2.1 paths), `WORKSPACE_MAX_FILE_BYTES`, `decodeFileText` (returns the text or a skip reason) |
 | `workspace-summary.ts` | none (pure) | `createPositionMapper` (offset -> line and character, `\r\n`, `\r` and `\n` as line breaks, as VS Code counts them), `formatWorkspaceSummary` |
 | `workspace-node-fs.ts` | `node:fs` | `nodeDirectoryReader(root)`: a `DirectoryReader` over a local folder |
 | `vscode-workspace.ts` | `vscode` | The commands, progress, watcher, collection handling and summary channel of §1, §4, §5, §6; a `DirectoryReader` over `vscode.workspace.fs`, so remote and virtual folders work |
@@ -220,6 +220,7 @@ A change of either setting does not touch existing workspace results (§4); it a
 - Language mapping: contributed extensions and file names, case, the longest extension, `files.associations` by base name and by path, an association to a non-analyzer language.
 - Globs: `**`, `*`, `?`, classes, groups, trailing `/` and `/**`, absolute patterns ignored, `when` siblings, the merge order with `false`.
 - Discovery: sort order, folder pruning, folder links not followed, the file limit, cancellation.
+- Relative URI paths: the folder itself, a file below it, a sibling folder whose name starts with the folder's name, a trailing `/`, a Windows drive letter in either case on either side, other letters still case-sensitive.
 - Decoding: byte order mark, binary, size limit. Positions: the three line breaks.
 - Summary: totals, sort orders, column alignment, status lines, `(none)`, skipped rows.
 - `samples/` without `samples/broken/` through `discoverFiles` and `nodeDirectoryReader`: every analyzable sample is found, and no file reports a `HANA-SYN-*` diagnostic (the sample contract of `AGENTS.md` §4). `samples/broken/` through the same path: each file reports exactly the rules of `samples/broken/README.md`.
