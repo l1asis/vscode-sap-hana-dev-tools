@@ -205,16 +205,15 @@ The SQLScript rules that read the procedure a `CALL` calls (`HANA-LINT-401` – 
 | Event | Effect |
 | :--- | :--- |
 | An open document of a SQLScript language is analyzed | The analysis reads the current index while `hanasql.sql.workspaceIndex` is `true`. |
+| Workspace analysis analyzes a closed file (`workspace-analysis.md` §3) | The same, with the file's URI as `schemaIndexFile`. Analyze Workspace first waits for a running build to end. |
 | The index changes: a file read again, a file or folder deleted, an open document's objects replaced, a build ending, the index emptied | The names whose signature changed are announced: a procedure or function whose kind, namespace, schema or parameters (name, mode, type, default, read in full) differ; a library whose members differ, with the names of those members; a synonym or synonym configuration whose target differs; and the synonyms, also through a chain, that lead to one of these names. Offsets do not count: an edit that moves a declaration is no change. |
-| Names are announced | Every open document of a SQLScript language that holds a call of one of the names (its last name part; the member of a library member call) is analyzed again, 200 ms later as after typing. |
-
-Workspace analysis of closed files (`workspace-analysis.md`) does not read the index.
+| Names are announced | Every open document of a SQLScript language that holds a call of one of the names (its last name part; the member of a library member call) is analyzed again, 200 ms later as after typing. Every workspace result of a closed file that calls one of the names is analyzed again from disk, in the background (`workspace-analysis.md` §4). |
 
 ### 4.3 Settings
 
 | Setting | Type | Default | Meaning |
 | :--- | :--- | :--- | :--- |
-| `hanasql.sql.workspaceIndex` | `Boolean` | `true` | Build the workspace schema index and use it in completion, hover, signature help, definition, document symbols and the `CALL` checks of open documents (§4.4). |
+| `hanasql.sql.workspaceIndex` | `Boolean` | `true` | Build the workspace schema index and use it in completion, hover, signature help, definition, document symbols and the `CALL` checks of open documents and of workspace analysis (§4.4). |
 
 `hanasql.sql.enableIntelliSense` `false` turns the features off but keeps the index and its use in diagnostics.
 
@@ -322,9 +321,9 @@ The outline of a file of an indexed language lists its objects (§2): the object
 | `schema-index.ts` | none (pure) | the model types, `SchemaIndex` (`set`, `delete`, `deleteUnder`, `keys`, `keysUnder`, `contentOf`, `version`, `objects`, `lookup`, `resolve`, `follow`, `synonymTarget`, `namespaceOf`, `withSynonymsOf`), `changedCallableNames`, `normalizeNamePart`, `quoteNamePart`, `referenceText` |
 | `document-cache.ts` | none (pure) | `DocumentCache`, `defineSlot` |
 | `workspace-intellisense.ts` | the index, the SQL tokenizer, the keyword sets (pure) | `getWorkspaceCompletions`, `getWorkspaceHover`, `getWorkspaceSignatures`, `activeWorkspaceParameter`, `findWorkspaceDefinitions`, `workspaceDocumentSymbols` |
-| `vscode-schema-index.ts` | `vscode` | discovery, watcher, open-document updates, the rebuild command, the providers' access to the index, `onDidChangeSignatures` (§4.4) |
+| `vscode-schema-index.ts` | `vscode` | discovery, watcher, open-document updates, the rebuild command, the providers' access to the index, `onDidChangeSignatures` (§4.4), `whenBuilt` (resolves once no build runs) |
 | `sqlscript-callees.ts` | the index types, the SQLScript symbol table (pure) | `Callees`, `calleesOf`: the procedure a call calls (`type-rules.md` §11.2) |
-| `vscode-provider.ts` | `vscode` | passes the index to the analysis of open documents and analyzes them again on `onDidChangeSignatures` (§4.4) |
+| `vscode-provider.ts` | `vscode` | passes the index to the analysis of open documents and analyzes them again on `onDidChangeSignatures` (§4.4); lends the index, `whenBuilt` and `onDidChangeSignatures` to workspace analysis (`vscode-workspace.ts`) |
 | `intellisense-core.ts`, `providers.ts` | — | `SqlIntelliSenseOptions.schemaIndex` carries the index into completion, hover and signature help; `providers.ts` registers the definition and document symbol providers |
 
 ---
@@ -334,7 +333,7 @@ The outline of a file of an indexed language lists its objects (§2): the object
 - Relations (foreign keys, associations, view sources); a separate addition to this spec.
 - Objects of `.sql` scripts (`CREATE TABLE` in a script), `.hdbmigrationtable`, `.hdbdropcreatetable`, calculation views, virtual tables, projection views, CDS `type` definitions and expanded structured CDS types.
 - Columns without a qualifier (`SELECT | FROM t`), and column types of view columns.
-- Cross-file diagnostics beyond the procedure a `CALL` calls (§4.4); the index in workspace analysis of closed files.
+- Cross-file diagnostics beyond the procedure a `CALL` calls (§4.4).
 - Rename of database objects (`sql-intellisense.md` §8.4 keeps its message).
 - XSJS and XSDS completion of database objects.
 
@@ -360,6 +359,7 @@ The outline of a file of an indexed language lists its objects (§2): the object
 - Editing an open document replaces its objects without saving; reverting and closing it restores the objects of the file on disk.
 - A closed file changed, created or deleted on disk updates completion through the watcher; so do a folder created with files in it, a renamed folder, and a deleted folder.
 - An open caller gets `HANA-LINT-410` for a procedure of a file it never opened, and is analyzed again when that file changes on disk, is edited without saving, and is reverted and closed.
-- `hanasql.sql.workspaceIndex` `false` empties the index; `true` builds it again.
+- Analyze Workspace reports `HANA-LINT-410` for a closed caller; a change of its callee on disk updates the closed caller's result; a caller edited and closed keeps the finding of its file on disk (`workspace-analysis.md` §4).
+- `hanasql.sql.workspaceIndex` `false` empties the index and removes the closed caller's finding; `true` builds the index again and brings the finding back.
 
 The test changes files and settings of its copy only. It is a separate run from `npm test` because it starts VS Code; CI runs it in its own job under a virtual display.
