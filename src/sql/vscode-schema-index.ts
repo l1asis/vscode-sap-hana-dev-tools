@@ -39,6 +39,8 @@ export interface WorkspaceSchemaIndex {
    * current index, the synonyms that lead to them included (§4.4): a call by one of these names may read another one.
    */
   readonly onDidChangeSignatures: vscode.Event<ReadonlySet<string>>;
+  /** Resolves once no build runs (§4.1), so that a reader of the index does not read one a build has not finished. */
+  whenBuilt(): Promise<void>;
   readonly disposables: vscode.Disposable[];
 }
 
@@ -72,6 +74,8 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
   /** The index a running build fills; updates go to both. */
   let building: SchemaIndex | undefined;
   let run: vscode.CancellationTokenSource | undefined;
+  /** The last build started, until it ends. */
+  let buildRun: Promise<void> | undefined;
   let watcher: vscode.FileSystemWatcher | undefined;
   /** Files of the workspace found by the last build or the watcher. */
   let diskFiles = new Set<string>();
@@ -303,13 +307,30 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
     source.dispose();
   };
 
+  const startBuild = (): Promise<void> => {
+    const started = rebuild();
+    buildRun = started;
+    const ended = (): void => {
+      if (buildRun === started) buildRun = undefined;
+    };
+    started.then(ended, ended);
+    return started;
+  };
+
   const rebuildSoon = (): void => {
-    void rebuild();
+    void startBuild();
+  };
+
+  /** Waits for the build that runs, and for any build that starts before it ends. */
+  const whenBuilt = async (): Promise<void> => {
+    for (let waited = buildRun; waited; waited = buildRun === waited ? undefined : buildRun) {
+      await waited.catch(() => undefined);
+    }
   };
 
   const disposables: vscode.Disposable[] = [
     signaturesChanged,
-    vscode.commands.registerCommand(REBUILD_INDEX_COMMAND, () => rebuild()),
+    vscode.commands.registerCommand(REBUILD_INDEX_COMMAND, () => startBuild()),
     vscode.workspace.onDidOpenTextDocument((doc) => indexDocument(doc)),
     vscode.workspace.onDidChangeTextDocument((e) => {
       if (INDEX_LANGUAGE_SET.has(e.document.languageId)) schedule(e.document.uri.toString(), () => indexDocument(e.document));
@@ -358,6 +379,7 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
     isEnabled,
     objectsOf: (doc) => cache.get(doc, CONTENT_SLOT).objects,
     onDidChangeSignatures: signaturesChanged.event,
+    whenBuilt,
     disposables,
   };
 }

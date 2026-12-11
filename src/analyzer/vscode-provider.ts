@@ -1,7 +1,6 @@
 import * as vscode from 'vscode';
-import { ANALYZER_LANGUAGES, analyzeDocument, SQLSCRIPT_ANALYZER_LANGUAGES } from './dispatch';
+import { ANALYZER_LANGUAGES, analyzeDocument } from './dispatch';
 import type { WorkspaceSchemaIndex } from '../sql/vscode-schema-index';
-import { sqlScriptSymbolsOf } from './sqlscript-rename';
 import { convertArtifactDirection } from './migrator';
 import { clearDialectCache, readDialectSetting, resolveDialect } from '../ts-plugin/dialect';
 import { currentXsjsMode, onDidChangeXsjsMode } from '../xsjs/mode';
@@ -24,6 +23,7 @@ import {
 import { currentTargetPlatforms, onDidChangeTargetPlatforms } from './platform-tracker';
 import { resolveOptions } from '../formatter/options';
 import { registerWorkspaceAnalysis } from './vscode-workspace';
+import { calledNames, callsAny } from './workspace-analysis';
 import type { LanguageContribution } from './workspace-files';
 
 const DIAGNOSTIC_SOURCE = 'SAP HANA';
@@ -196,6 +196,8 @@ export function registerAnalyzerFeatures(languages: readonly LanguageContributio
       },
       optionsFor: analyzerOptionsFor,
       openResult: (uri) => resultsByUri.get(uri.toString()),
+      schemaIndex: () => (schemaIndex?.isEnabled() ? schemaIndex.index : undefined),
+      indexBuilt: () => schemaIndex?.whenBuilt() ?? Promise.resolve(),
       toVsDiagnostics,
     },
     languages,
@@ -321,12 +323,16 @@ export function registerAnalyzerFeatures(languages: readonly LanguageContributio
 
   const selector: vscode.DocumentFilter[] = ANALYZER_LANGUAGES.map((language) => ({ language }));
 
-  /** Open documents that call a routine by one of `names` are analyzed again (workspace-index.md §4.4). */
+  /**
+   * Open documents that call a routine by one of `names` are analyzed again, and so are the workspace results of
+   * closed files that call one (workspace-index.md §4.4).
+   */
   const signaturesChanged = (names: ReadonlySet<string>): void => {
     for (const doc of vscode.workspace.textDocuments) {
-      if (!SQLSCRIPT_ANALYZER_LANGUAGES.has(doc.languageId) || !resultsByUri.has(doc.uri.toString())) continue;
-      if (sqlScriptSymbolsOf(doc.getText()).calls.some((c) => names.has(c.callee))) scheduleRefresh(doc);
+      if (!resultsByUri.has(doc.uri.toString())) continue;
+      if (callsAny(calledNames(doc.getText(), doc.languageId), names)) scheduleRefresh(doc);
     }
+    workspace.signaturesChanged(names);
   };
 
   refreshAllOpen();
@@ -356,6 +362,9 @@ export function registerAnalyzerFeatures(languages: readonly LanguageContributio
       } else if (e.affectsConfiguration('hanasql.format') && readAnalyzerOptions().options.styleConsistency === 'formatter') {
         // the style rules compare with the formatter settings (style-rules.md §2)
         refreshAllOpen();
+      } else if (e.affectsConfiguration('hanasql.sql.workspaceIndex')) {
+        // open callers follow the names the index announces; closed ones read it again (workspace-analysis.md §4)
+        workspace.inputsChanged();
       }
     }),
     // a setting or a workspace marker changed the target platform set (sql-intellisense.md §11.2)

@@ -1,7 +1,7 @@
 /**
  * The VS Code side of the workspace schema index (docs/specs/diagnostics/workspace-index.md §4, §6.6, §6.7, §9) in a
  * running extension host: discovery through `vscode.workspace.fs`, open-document updates, the file watcher, the
- * setting, and the definition and document symbol providers. The workspace is a temporary copy of
+ * setting, the definition and document symbol providers, and the index in the workspace analysis of closed files. The workspace is a temporary copy of
  * `test/fixtures/host-workspace/` (`run.ts`).
  *
  * A file that a case opens stays among `workspace.textDocuments`, and the index ignores disk events for open
@@ -202,13 +202,78 @@ test('an open caller is analyzed again when its callee changes on disk or in an 
   await eventually(() => assert.equal(callFindings(doc).length, 1));
 });
 
+// Workspace analysis of a closed caller (workspace-analysis.md §3, §4): the caller is a file on disk that no case
+// opens before the last of these cases.
+const CALLER = 'db/src/P_BATCH.hdbprocedure';
+const MISSING_STATUS = "P_LOAD needs a value for 'EV_STATUS': the parameter has no default.";
+
+const isOpenFile = (relative: string): boolean => {
+  const key = fileUri(relative).toString();
+  return vscode.workspace.textDocuments.some((d) => d.uri.toString() === key);
+};
+
+/** The `HANA-LINT-410` messages of the file at `relative`, open or not. */
+const callFindingsAt = (relative: string): string[] =>
+  vscode.languages
+    .getDiagnostics(fileUri(relative))
+    .filter((d) => String(d.code).startsWith('HANA-LINT-410'))
+    .map((d) => d.message)
+    .sort();
+
+test('Analyze Workspace reports HANA-LINT-410 for a closed caller of a procedure of another file', async () => {
+  writeFile(CALLER, 'PROCEDURE P_BATCH (OUT EV_STATUS NVARCHAR(10))\nLANGUAGE SQLSCRIPT AS BEGIN\n  CALL P_LOAD(1);\nEND\n');
+  await vscode.commands.executeCommand('hanasql.analyzeWorkspace');
+  assert.equal(isOpenFile(CALLER), false);
+  assert.deepEqual(callFindingsAt(CALLER), [MISSING_STATUS]);
+});
+
+test('a change of the callee on disk updates the workspace result of the closed caller', async () => {
+  const original = fs.readFileSync(fileUri(CALLEE).fsPath, 'utf8');
+  writeFile(CALLEE, original.replace('OUT EV_STATUS NVARCHAR(10)', 'OUT EV_STATUS NVARCHAR(10), IN IV_MODE INTEGER'));
+  await eventually(() =>
+    assert.deepEqual(callFindingsAt(CALLER), ["P_LOAD needs a value for 'EV_STATUS' and 'IV_MODE': the parameters have no default."])
+  );
+  writeFile(CALLEE, original);
+  await eventually(() => assert.deepEqual(callFindingsAt(CALLER), [MISSING_STATUS]));
+  assert.equal(isOpenFile(CALLER), false);
+});
+
+test('a caller edited and closed keeps the HANA-LINT-410 finding of its file on disk', async () => {
+  // opened by the workbench, not through the API, so that closing the editor closes the document
+  await vscode.commands.executeCommand('vscode.open', fileUri(CALLER));
+  const editor = vscode.window.activeTextEditor;
+  assert.ok(editor);
+  assert.equal(editor.document.uri.toString(), fileUri(CALLER).toString());
+  const at = editor.document.getText().indexOf('CALL P_LOAD(1);');
+  assert.ok(await editor.edit((edit) => edit.insert(editor.document.positionAt(at), 'CALL P_LOAD();\n  ')));
+  await eventually(() => assert.equal(callFindingsAt(CALLER).length, 2));
+
+  // the result the closed file gets from disk, not the last one of the editor
+  let analyzedClosed = false;
+  const key = fileUri(CALLER).toString();
+  const sub = vscode.languages.onDidChangeDiagnostics((e) => {
+    if (e.uris.some((u) => u.toString() === key) && !isOpenFile(CALLER)) analyzedClosed = true;
+  });
+  try {
+    await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+    await eventually(() => assert.ok(analyzedClosed, 'the closed caller is analyzed again from disk'));
+  } finally {
+    sub.dispose();
+  }
+  assert.deepEqual(callFindingsAt(CALLER), [MISSING_STATUS]);
+});
+
 test('hanasql.sql.workspaceIndex false empties the index, and true builds it again', async () => {
   const config = vscode.workspace.getConfiguration('hanasql');
   await config.update('sql.workspaceIndex', false, vscode.ConfigurationTarget.Workspace);
   try {
     await eventually(async () => assert.deepEqual(await offeredNames(), []));
+    // without the index the closed caller's callee is unknown
+    await eventually(() => assert.deepEqual(callFindingsAt(CALLER), []));
   } finally {
     await config.update('sql.workspaceIndex', undefined, vscode.ConfigurationTarget.Workspace);
   }
   await awaitOffered(['BILLS', 'CUSTOMERS', 'OPEN_ORDERS', 'ORDERS'], ['INVOICES']);
+  assert.equal(isOpenFile(CALLER), false);
+  await eventually(() => assert.deepEqual(callFindingsAt(CALLER), [MISSING_STATUS]));
 });

@@ -1,12 +1,14 @@
 /**
  * VS Code side of workspace analysis (docs/specs/diagnostics/workspace-analysis.md §1, §4, §5, §6): the commands,
  * the progress notification, the workspace results in the shared diagnostic collection, the file watcher and the
- * summary channel. Discovery and the summary text come from the pure `workspace-files.ts` / `workspace-summary.ts`.
+ * summary channel. Discovery, one file's analysis and the summary text come from the pure `workspace-files.ts`,
+ * `workspace-analysis.ts` and `workspace-summary.ts`.
  */
 import * as vscode from 'vscode';
-import { analyzeDocument } from './dispatch';
 import { currentTargetPlatforms } from './platform-tracker';
+import type { SchemaIndex } from './schema-index';
 import type { AnalyzerDiagnostic, AnalyzerOptions } from './types';
+import { analysisKey, analyzeWorkspaceFile, callsAny } from './workspace-analysis';
 import {
   createExcludeMatcher,
   createLanguageIndex,
@@ -46,6 +48,10 @@ export interface WorkspaceAnalysisHost {
   optionsFor(uri: vscode.Uri, languageId: string): AnalyzerOptions | undefined;
   /** The diagnostics of the open document at `uri`, or `undefined` when it is not open. */
   openResult(uri: vscode.Uri): readonly AnalyzerDiagnostic[] | undefined;
+  /** The workspace schema index while `hanasql.sql.workspaceIndex` is `true`, else `undefined` (§3). */
+  schemaIndex(): SchemaIndex | undefined;
+  /** Resolves once no index build runs. */
+  indexBuilt(): Promise<void>;
   toVsDiagnostics(
     diagnostics: readonly AnalyzerDiagnostic[],
     positionAt: (offset: number) => vscode.Position
@@ -56,8 +62,10 @@ export interface WorkspaceAnalysis {
   readonly disposables: vscode.Disposable[];
   /** A document closed; `true` when it keeps a workspace result, so its diagnostics stay (§4). */
   handleClose(doc: vscode.TextDocument): boolean;
-  /** Settings, target platforms, XSJS mode or dialect changed (§4). */
+  /** Settings, target platforms, XSJS mode or dialect, or `hanasql.sql.workspaceIndex` changed (§4). */
   inputsChanged(): void;
+  /** The index announced names whose signature changed (§4, workspace-index.md §4.4). */
+  signaturesChanged(names: ReadonlySet<string>): void;
 }
 
 interface Entry {
@@ -66,11 +74,19 @@ interface Entry {
   readonly path: string;
   readonly languageId: string;
   diagnostics: readonly SummaryDiagnostic[];
-  /** The options of the last analysis from disk, as JSON. */
+  /** The options key of the last analysis from disk (§3). */
   optionsKey?: string;
+  /** The names the file called at its last analysis from disk (§3). */
+  calls?: ReadonlySet<string>;
 }
 
-type AnalyzeOutcome = { readonly diagnostics: readonly SummaryDiagnostic[] } | { readonly skip: SkipReason };
+interface Analyzed {
+  readonly diagnostics: readonly SummaryDiagnostic[];
+  readonly optionsKey: string;
+  readonly calls: ReadonlySet<string> | undefined;
+}
+
+type AnalyzeOutcome = Analyzed | { readonly skip: SkipReason };
 
 const summaryOf = (diags: readonly AnalyzerDiagnostic[]): SummaryDiagnostic[] =>
   diags.map((d) => ({ ruleId: d.ruleId, severity: d.severity }));
@@ -108,12 +124,30 @@ function maxFiles(): number {
 
 const yieldToEventLoop = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
+/** Waits for `promise`, or less when `token` is cancelled first. */
+async function unlessCancelled(promise: Promise<void>, token: vscode.CancellationToken): Promise<void> {
+  let sub: vscode.Disposable | undefined;
+  try {
+    await Promise.race([promise, new Promise<void>((resolve) => (sub = token.onCancellationRequested(() => resolve())))]);
+  } finally {
+    sub?.dispose();
+  }
+}
+
+const recordAnalysis = (entry: Entry, analyzed: Analyzed): void => {
+  entry.diagnostics = analyzed.diagnostics;
+  entry.optionsKey = analyzed.optionsKey;
+  entry.calls = analyzed.calls;
+};
+
 export function registerWorkspaceAnalysis(
   host: WorkspaceAnalysisHost,
   languages: readonly LanguageContribution[],
   analyzerLanguages: readonly string[]
 ): WorkspaceAnalysis {
   const results = new Map<string, Entry>();
+  /** Keys of results whose callee changed since their last analysis (§4). */
+  const outdated = new Set<string>();
   const diskTimers = new Map<string, ReturnType<typeof setTimeout>>();
   let run: vscode.CancellationTokenSource | undefined;
   let refreshGeneration = 0;
@@ -127,6 +161,7 @@ export function registerWorkspaceAnalysis(
     const entry = results.get(key);
     if (!entry) return;
     results.delete(key);
+    outdated.delete(key);
     const timer = diskTimers.get(key);
     if (timer) clearTimeout(timer);
     diskTimers.delete(key);
@@ -135,6 +170,9 @@ export function registerWorkspaceAnalysis(
 
   /** Reads and analyzes one closed file, and publishes its diagnostics unless it opened meanwhile. */
   const analyzeFromDisk = async (entry: Entry, options: AnalyzerOptions): Promise<AnalyzeOutcome> => {
+    const key = entry.uri.toString();
+    // a callee that changes while the file is read marks it again
+    outdated.delete(key);
     let bytes: Uint8Array;
     try {
       bytes = await vscode.workspace.fs.readFile(entry.uri);
@@ -143,9 +181,18 @@ export function registerWorkspaceAnalysis(
     }
     const decoded = decodeFileText(bytes);
     if ('skip' in decoded) return decoded;
+    const index = host.schemaIndex();
     let diags: AnalyzerDiagnostic[];
+    let calls: ReadonlySet<string> | undefined;
     try {
-      diags = analyzeDocument({ text: decoded.text, languageId: entry.languageId, filePath: entry.uri.fsPath, options });
+      ({ diagnostics: diags, calls } = analyzeWorkspaceFile({
+        text: decoded.text,
+        languageId: entry.languageId,
+        filePath: entry.uri.fsPath,
+        options,
+        index,
+        file: key,
+      }));
     } catch {
       return { skip: 'analyzer error' };
     }
@@ -159,7 +206,7 @@ export function registerWorkspaceAnalysis(
         })
       );
     }
-    return { diagnostics: summaryOf(diags) };
+    return { diagnostics: summaryOf(diags), optionsKey: analysisKey(options, index !== undefined), calls };
   };
 
   /** Analyzes a closed entry again; a skipped file loses its result. */
@@ -173,8 +220,7 @@ export function registerWorkspaceAnalysis(
       dropEntry(key);
       return;
     }
-    entry.diagnostics = outcome.diagnostics;
-    entry.optionsKey = JSON.stringify(options);
+    recordAnalysis(entry, outcome);
   };
 
   const stopWatcher = (): void => {
@@ -245,7 +291,8 @@ export function registerWorkspaceAnalysis(
           cts.dispose();
           if (run === cts) {
             run = undefined;
-            if (inputsChangedDuringRun) {
+            // a cancelled run leaves the callers it did not reach out of date
+            if (inputsChangedDuringRun || outdated.size > 0) {
               inputsChangedDuringRun = false;
               inputsChanged();
             }
@@ -293,6 +340,13 @@ export function registerWorkspaceAnalysis(
       return;
     }
 
+    // the CALL checks read the index: a build that runs has not read every file yet (§3)
+    if (host.schemaIndex()) {
+      progress.report({ message: 'Waiting for the workspace index…' });
+      await unlessCancelled(host.indexBuilt(), token);
+      if (token.isCancellationRequested) return;
+    }
+
     const seen = new Set<string>();
     const analyzed: { root: string; path: string; entry: Entry }[] = [];
     const skipped: SummarySkipped[] = [];
@@ -316,8 +370,7 @@ export function registerWorkspaceAnalysis(
           dropEntry(key);
           continue;
         }
-        entry.diagnostics = outcome.diagnostics;
-        entry.optionsKey = JSON.stringify(options);
+        recordAnalysis(entry, outcome);
         await yieldToEventLoop();
       }
       results.set(key, entry);
@@ -387,7 +440,10 @@ export function registerWorkspaceAnalysis(
     await analyze([{ folder, start }]);
   };
 
-  /** Background pass of §4: closed entries whose options changed are analyzed again. */
+  /**
+   * Background pass of §4: closed entries whose options key changed, or whose callee changed, are analyzed again. A
+   * newer pass checks every entry, so it takes over what an older one did not reach.
+   */
   const inputsChanged = (): void => {
     if (results.size === 0) return;
     if (vscode.workspace.getConfiguration('hanasql.analyze').get('enable') === false) {
@@ -401,16 +457,31 @@ export function registerWorkspaceAnalysis(
     }
     const mine = ++refreshGeneration;
     void (async () => {
+      // a listener of the same settings event may start an index build only after this one ran
+      await yieldToEventLoop();
+      if (host.schemaIndex()) await host.indexBuilt();
       for (const entry of [...results.values()]) {
         if (mine !== refreshGeneration) return;
         if (isOpen(entry.uri)) continue;
         const options = host.optionsFor(entry.uri, entry.languageId);
         if (!options) return;
-        if (JSON.stringify(options) === entry.optionsKey) continue;
+        const current = analysisKey(options, host.schemaIndex() !== undefined) === entry.optionsKey;
+        if (current && !outdated.has(entry.uri.toString())) continue;
         await reanalyze(entry);
         await yieldToEventLoop();
       }
     })();
+  };
+
+  const signaturesChanged = (names: ReadonlySet<string>): void => {
+    let marked = false;
+    for (const [key, entry] of results) {
+      // an open document is analyzed again by vscode-provider.ts, and from disk when it closes
+      if (isOpen(entry.uri) || !callsAny(entry.calls, names)) continue;
+      outdated.add(key);
+      marked = true;
+    }
+    if (marked) inputsChanged();
   };
 
   const handleClose = (doc: vscode.TextDocument): boolean => {
@@ -444,5 +515,6 @@ export function registerWorkspaceAnalysis(
     ],
     handleClose,
     inputsChanged,
+    signaturesChanged,
   };
 }
