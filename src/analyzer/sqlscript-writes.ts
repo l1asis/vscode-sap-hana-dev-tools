@@ -4,18 +4,17 @@
  * `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`.
  *
  * Reads the classified writes of the SQLScript resolver (`sqlscript-symbols.ts`): assignments, `INTO` targets,
- * table variable operations and `CALL` outputs. A `CALL` argument counts only when the callee is a routine of the
- * same file whose parameter is `OUT` or `INOUT`; `EXEC ... USING` and a `FOR` loop over a visible name never do.
+ * table variable operations and `CALL` outputs. A `CALL` argument counts only when the callee is known (a procedure
+ * of the file or of the workspace schema index, `sqlscript-callees.ts`) and its parameter is `OUT` or `INOUT`;
+ * `EXEC ... USING` and a `FOR` loop over a visible name never do.
  *
  * Spec: `docs/specs/diagnostics/type-rules.md` §3 – §5. `HANA-LINT-403` is off by default (`DEFAULT_OFF_RULES`).
  * `HANA-LINT-407` (value kinds, §9) is in `sqlscript-kinds.ts`, `HANA-LINT-408` and `409` (literals, §10) in `sqlscript-literals.ts`.
  */
+import { calleesOf, type Callees, type CalleeSource } from './sqlscript-callees';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
 import {
-  calleeParameterMode,
-  routineSignatures,
   type SqlScriptOccurrence,
-  type SqlScriptRoutineSignature,
   type SqlScriptSymbol,
   type SqlScriptRoutine,
   type SqlScriptSymbolTable,
@@ -25,12 +24,12 @@ import { damerauLevenshtein } from './typo';
 import { type AnalyzerDiagnostic, type CodeFixSuggestion } from './types';
 
 /** `true` when the occurrence writes its symbol (type-rules.md §3). */
-function isWrite(o: SqlScriptOccurrence, sigs: ReadonlyMap<string, SqlScriptRoutineSignature>): boolean {
+function isWrite(o: SqlScriptOccurrence, callees: Callees): boolean {
   if (o.access !== 'write' || o.declaration) return false;
   if (o.via === 'FOR' || o.via === 'EXEC ... USING') return false;
   if (o.row === 7) {
     if (!o.call) return false;
-    const mode = calleeParameterMode(sigs, o.call);
+    const mode = callees.parameterOf(o.call)?.mode;
     return mode === 'OUT' || mode === 'INOUT';
   }
   return true;
@@ -62,13 +61,16 @@ function finding(table: SqlScriptSymbolTable, o: SqlScriptOccurrence): AnalyzerD
   };
 }
 
-/** Adds the `HANA-LINT-401` – `403` findings of `text` to `out` (type-rules.md §4). */
-export function checkReadOnlyWrites(text: string, out: AnalyzerDiagnostic[]): void {
+/**
+ * Adds the `HANA-LINT-401` – `403` findings of `text` to `out` (type-rules.md §4). `source`: the workspace schema
+ * index, for the parameter modes of procedures of other files (§3).
+ */
+export function checkReadOnlyWrites(text: string, out: AnalyzerDiagnostic[], source?: CalleeSource): void {
   const table = sqlScriptSymbolsOf(text);
   if (table.routines.length === 0) return;
-  const sigs = routineSignatures(table);
+  const callees = calleesOf(table, source);
   for (const o of table.occurrences) {
-    if (!isWrite(o, sigs)) continue;
+    if (!isWrite(o, callees)) continue;
     const d = finding(table, o);
     if (d) out.push(d);
   }

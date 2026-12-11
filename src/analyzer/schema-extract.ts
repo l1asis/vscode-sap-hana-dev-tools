@@ -482,9 +482,17 @@ function classicView(text: string, base: Base): FileSchemaContent {
 
 // ---- routines and libraries (§2.3) ---------------------------------------------------------------------------------
 
-function parameters(code: readonly Token[], open: number, close: number): IndexedParameter[] {
+/**
+ * The parameters of the list `(` `open` ... `)` `close`. `complete` is `false` when an item does not read as
+ * `[IN | OUT | INOUT] <name> <type> [DEFAULT <value>]`, a name is given twice, the list has `##` conditional
+ * compilation, or the list is not closed.
+ */
+function parameters(code: readonly Token[], open: number, close: number): { list: IndexedParameter[]; complete: boolean } {
   const out: IndexedParameter[] = [];
-  if (open < 0 || close <= open) return out;
+  if (open < 0) return { list: out, complete: true };
+  if (close <= open || close >= code.length) return { list: out, complete: false };
+  let complete = true;
+  for (let i = open + 1; i < close; i++) if (code[i].text.startsWith('##')) complete = false;
   for (const [s, e] of splitTop(code, open + 1, close)) {
     let k = s;
     let mode: ParameterMode = 'IN';
@@ -492,10 +500,16 @@ function parameters(code: readonly Token[], open: number, close: number): Indexe
       mode = up(code[k]) as ParameterMode;
       k++;
     }
-    if (!isName(code[k]) || k + 1 >= e) continue;
+    if (!isName(code[k]) || k + 1 >= e) {
+      complete = false;
+      continue;
+    }
     const def = findTop(code, k + 1, e, 'DEFAULT');
+    const name = normalizeNamePart(code[k].text);
+    if (out.some((p) => p.name === name)) complete = false;
     out.push({
-      name: normalizeNamePart(code[k].text),
+      name,
+      written: code[k].type === 'qident' ? code[k].text.slice(1, -1) : code[k].text,
       mode,
       type: tokText(code, k + 1, def >= 0 ? def : e),
       hasDefault: def >= 0,
@@ -503,13 +517,14 @@ function parameters(code: readonly Token[], open: number, close: number): Indexe
       nameEnd: code[k].end,
     });
   }
-  return out;
+  return { list: out, complete };
 }
 
 interface RoutineRead {
   readonly kind: 'procedure' | 'function' | 'library';
   readonly name: NameRead;
   readonly parameters: IndexedParameter[];
+  readonly parametersComplete: boolean;
   readonly returns?: string;
   readonly returnTableType?: ObjectReference;
   readonly columns?: IndexedColumn[];
@@ -521,22 +536,23 @@ function readRoutine(code: readonly Token[], i: number, inLibrary: boolean): Rou
   if (!h || h.isAlter || h.isManagementForm || (h.kind !== 'procedure' && h.kind !== 'function' && h.kind !== 'library')) return null;
   const name = readName(code, h.kindIdx + 1);
   if (!name) return null;
-  const params = h.paramOpenIdx >= 0 ? parameters(code, h.paramOpenIdx, h.paramCloseIdx) : [];
-  if (h.kind !== 'function' || h.returnsIdx < 0) return { kind: h.kind, name, parameters: params, beginIdx: h.beginIdx };
+  const params = parameters(code, h.paramOpenIdx, h.paramCloseIdx);
+  const base = { kind: h.kind, name, parameters: params.list, parametersComplete: params.complete, beginIdx: h.beginIdx };
+  if (h.kind !== 'function' || h.returnsIdx < 0) return base;
   if (h.returnKind === 'table' && up(code[h.returnsIdx + 1]) !== 'TABLE') {
     // `RETURNS <table type>` (§2.3): the columns are the table type's
     const type = readName(code, h.returnsIdx + 1);
     const returnTableType = type ? { ...(type.schema !== undefined ? { schema: type.schema } : {}), name: type.full } : undefined;
-    return { kind: h.kind, name, parameters: params, returns: 'TABLE', ...(returnTableType ? { returnTableType } : {}), beginIdx: h.beginIdx };
+    return { ...base, returns: 'TABLE', ...(returnTableType ? { returnTableType } : {}) };
   }
   if (h.returnKind === 'table') {
     const open = code.findIndex((t, k) => k > h.returnsIdx && t.text === '(');
     const columns = open > 0 && open <= h.returnsIdx + 2 ? elementColumns(code, open, closeOf(code, open)) : undefined;
-    return { kind: h.kind, name, parameters: params, returns: 'TABLE', columns, beginIdx: h.beginIdx };
+    return { ...base, returns: 'TABLE', columns };
   }
   const stops = [...h.clauses.map((c) => c.tokIdx), h.asIdx, h.beginIdx].filter((k) => k > h.returnsIdx);
   const stop = stops.length ? Math.min(...stops) : code.length;
-  return { kind: h.kind, name, parameters: params, returns: tokText(code, h.returnsIdx + 1, stop), beginIdx: h.beginIdx };
+  return { ...base, returns: tokText(code, h.returnsIdx + 1, stop) };
 }
 
 function routine(text: string, base: Base): FileSchemaContent {
@@ -554,6 +570,7 @@ function routine(text: string, base: Base): FileSchemaContent {
     name,
     schema: r.name.schema ?? null,
     parameters: r.parameters,
+    ...(r.parametersComplete ? {} : { parametersComplete: false }),
     ...(r.returns !== undefined ? { returns: r.returns } : {}),
     ...(r.returnTableType ? { returnTableType: r.returnTableType } : {}),
     ...(r.columns ? { columns: r.columns, columnsComplete: true } : {}),
@@ -581,6 +598,7 @@ function libraryMembers(code: readonly Token[], beginIdx: number, end: number): 
       name: splitFullName(r.name.full).name,
       access,
       parameters: r.parameters,
+      ...(r.parametersComplete ? {} : { parametersComplete: false }),
       ...(r.returns !== undefined ? { returns: r.returns } : {}),
       ...(r.returnTableType ? { returnTableType: r.returnTableType } : {}),
       start: code[j].start,

@@ -12,6 +12,7 @@
 import type { Token } from '../formatter/tokenizer';
 import type { SqlFunctionEntry, SqlFunctionParamDoc } from '../sql/sql-catalog';
 import { paramsAt, SYS_FUNCTIONS } from './function-signatures';
+import { calleesOf, type CalleeParameter, type Callees, type CalleeSource } from './sqlscript-callees';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
 import type { SqlScriptRoutine, SqlScriptSpan, SqlScriptSymbol, SqlScriptSymbolTable } from './sqlscript-symbols';
 import {
@@ -134,7 +135,9 @@ export class SymbolKinds {
 
   constructor(
     readonly table: SqlScriptSymbolTable,
-    platforms: TargetPlatforms | undefined
+    platforms: TargetPlatforms | undefined,
+    /** The called procedures (type-rules.md §11.2); without them a table variable bound by `CALL` is a table. */
+    readonly callees?: Callees
   ) {
     this.code = table.tokens.filter(isCode);
     this.code.forEach((t, i) => this.indexOf.set(t.start, i));
@@ -165,7 +168,7 @@ export class SymbolKinds {
         return undefined;
       case 'table-variable': {
         if (symbol.routine.inLibrary) return undefined;
-        if (symbol.detail.boundByCall) return TABLE;
+        if (symbol.detail.boundByCall) return this.boundByCall(symbol);
         const definition = symbol.detail.definition;
         if (!definition) return undefined;
         const source = this.singleReference(...this.range(definition));
@@ -180,6 +183,27 @@ export class SymbolKinds {
         return type.kind === 'scalar' && type.name ? { kind: 'scalar', type } : undefined;
       }
     }
+  }
+
+  /**
+   * A name that a `CALL` argument binds first (§9.2): a table, unless the callee is known and the parameter is no
+   * `OUT` table parameter. For an `IN` parameter the name is a table or view of the database.
+   */
+  private boundByCall(symbol: SqlScriptSymbol): Known | undefined {
+    const arg = symbol.detail.boundBy;
+    const callee = arg?.site ? this.callees?.of(arg.site) : undefined;
+    if (!arg || !callee) return TABLE;
+    const param = this.callees!.parameterOf(arg);
+    return param && param.mode !== 'IN' && this.parameterKind(param)?.kind === 'table' ? TABLE : undefined;
+  }
+
+  /** The kind of a parameter of a called procedure (§11.2): of its symbol in the file, else of its declared type. */
+  parameterKind(param: CalleeParameter): Known | undefined {
+    if (param.symbol) return this.known(param.symbol);
+    if (param.type === undefined) return undefined;
+    const type = parseSqlType(param.type);
+    if (type.kind === 'table' || type.kind === 'array') return { kind: type.kind, type };
+    return type.kind === 'scalar' && type.name ? { kind: 'scalar', type } : undefined;
   }
 
   // ---- token ranges ----------------------------------------------------------------------------------------------
@@ -258,9 +282,10 @@ class KindChecker extends SymbolKinds {
   constructor(
     table: SqlScriptSymbolTable,
     platforms: TargetPlatforms | undefined,
+    callees: Callees,
     private readonly out: AnalyzerDiagnostic[]
   ) {
-    super(table, platforms);
+    super(table, platforms, callees);
     for (const a of table.assignments) this.assignOps.add(a.operator.start);
     for (const s of table.symbols) {
       const value = s.detail.initializer?.value;
@@ -527,9 +552,17 @@ class KindChecker extends SymbolKinds {
   }
 }
 
-/** Adds the `HANA-LINT-407` findings of `text` to `out` (type-rules.md §9). */
-export function checkValueKinds(text: string, platforms: TargetPlatforms | undefined, out: AnalyzerDiagnostic[]): void {
+/**
+ * Adds the `HANA-LINT-407` findings of `text` to `out` (type-rules.md §9). `source`: the workspace schema index,
+ * for the procedures of other files that a `CALL` binds a table variable to (§9.2).
+ */
+export function checkValueKinds(
+  text: string,
+  platforms: TargetPlatforms | undefined,
+  out: AnalyzerDiagnostic[],
+  source?: CalleeSource
+): void {
   const table = sqlScriptSymbolsOf(text);
   if (table.routines.length === 0) return;
-  new KindChecker(table, platforms, out).run();
+  new KindChecker(table, platforms, calleesOf(table, source), out).run();
 }

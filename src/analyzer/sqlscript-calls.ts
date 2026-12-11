@@ -1,18 +1,20 @@
 /**
- * `HANA-LINT-410`: a `CALL` of a procedure of the same file whose arguments do not fit its parameters
+ * `HANA-LINT-410`: a `CALL` whose arguments do not fit the parameters of the called procedure
  * `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`: too many or too few, a named argument the procedure does not have or that is
  * given twice, a value that is no variable for an `OUT` or `INOUT` parameter, a table for a scalar parameter or the
  * reverse, and a scalar type that does not convert.
  *
- * Reads the calls and symbols of the SQLScript resolver (`sqlscript-symbols.ts`), the kinds of `sqlscript-kinds.ts`
- * and the conversion catalog of `sqlscript-types.ts`. A procedure of another file, a library member and anything
- * whose kind or type is not certain stay silent.
+ * Reads the calls and symbols of the SQLScript resolver (`sqlscript-symbols.ts`), the callee of
+ * `sqlscript-callees.ts` (a procedure of the file, else of the workspace schema index), the kinds of
+ * `sqlscript-kinds.ts` and the conversion catalog of `sqlscript-types.ts`. Anything whose callee, kind or type is
+ * not certain stays silent.
  *
  * Spec: `docs/specs/diagnostics/type-rules.md` §11.
  */
+import { calleesOf, type CalleeParameter, type Callees, type CalleeSource } from './sqlscript-callees';
 import { SymbolKinds, type Known } from './sqlscript-kinds';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
-import type { SqlScriptCall, SqlScriptCallArg, SqlScriptRoutine, SqlScriptSymbol, SqlScriptSymbolTable } from './sqlscript-symbols';
+import type { SqlScriptCall, SqlScriptCallArg, SqlScriptSymbol, SqlScriptSymbolTable } from './sqlscript-symbols';
 import { conversionMode, formatSqlType, type SqlType } from './sqlscript-types';
 import type { TargetPlatforms } from './target-platforms';
 import type { AnalyzerDiagnostic } from './types';
@@ -29,28 +31,17 @@ function nameList(names: readonly string[]): string {
 }
 
 class CallChecker extends SymbolKinds {
-  private readonly conditional = new Map<SqlScriptRoutine, boolean>();
-
   constructor(
     table: SqlScriptSymbolTable,
     platforms: TargetPlatforms | undefined,
+    callees: Callees,
     private readonly out: AnalyzerDiagnostic[]
   ) {
-    super(table, platforms);
+    super(table, platforms, callees);
   }
 
   private report(start: number, end: number, message: string): void {
     this.out.push({ ruleId: RULE, category: 'lint', severity: 'error', message, start, end, fixes: [] });
-  }
-
-  /** `true` when the routine has `##IF` / `##ifdef` conditional compilation (§9.2). */
-  private isConditional(routine: SqlScriptRoutine): boolean {
-    let hit = this.conditional.get(routine);
-    if (hit === undefined) {
-      hit = this.table.tokens.some((t) => t.type === 'word' && t.text.startsWith('##') && t.start >= routine.start && t.start < routine.end);
-      this.conditional.set(routine, hit);
-    }
-    return hit;
   }
 
   private nameOf(symbol: SqlScriptSymbol): string {
@@ -58,36 +49,18 @@ class CallChecker extends SymbolKinds {
   }
 
   run(): void {
-    const procedures = new Map<string, SqlScriptRoutine[]>();
-    for (const r of this.table.routines) {
-      if (r.kind !== 'procedure' || r.inLibrary || !r.name) continue;
-      const list = procedures.get(r.name);
-      if (list) list.push(r);
-      else procedures.set(r.name, [r]);
-    }
-    const parameters = new Map<SqlScriptRoutine, SqlScriptSymbol[]>();
-    for (const s of this.table.symbols) {
-      if (s.kind !== 'parameter' || s.detail.mode === 'RETURNS') continue;
-      const list = parameters.get(s.routine);
-      if (list) list.push(s);
-      else parameters.set(s.routine, [s]);
-    }
-    const repeated = new Set<SqlScriptRoutine>();
-    for (const d of this.table.duplicates) if (d.symbol.kind === 'parameter') repeated.add(d.symbol.routine);
-
+    const { callees } = this;
+    if (!callees) return;
     for (const call of this.table.calls) {
-      if (call.libraryMember || call.routine.inLibrary || this.isConditional(call.routine)) continue;
+      if (call.routine.inLibrary || callees.isConditional(call.routine)) continue;
       if (call.args.some((a) => a.value.start === a.value.end)) continue;
-      const matches = (procedures.get(call.callee) ?? []).filter((r) => r.qualifier === call.qualifier);
-      if (matches.length !== 1) continue;
-      const callee = matches[0];
-      if (!callee.parametersRead || repeated.has(callee) || this.isConditional(callee)) continue;
-      this.check(call, parameters.get(callee) ?? []);
+      const callee = callees.of(call);
+      if (callee) this.check(call, callee.parameters);
     }
   }
 
   /** Rows 1 – 4 of §11.4, then rows 5 – 7 for every bound argument. */
-  private check(call: SqlScriptCall, params: readonly SqlScriptSymbol[]): void {
+  private check(call: SqlScriptCall, params: readonly CalleeParameter[]): void {
     const proc = this.table.text.slice(call.nameStart, call.nameEnd);
     const { args } = call;
     const named = args.filter((a) => a.parameter);
@@ -105,7 +78,7 @@ class CallChecker extends SymbolKinds {
     }
 
     // Rows 3 and 4: named arguments.
-    const bound: Array<[SqlScriptCallArg, SqlScriptSymbol]> = [];
+    const bound: Array<[SqlScriptCallArg, CalleeParameter]> = [];
     const byName = new Map<string, SqlScriptCallArg>();
     for (const a of named) {
       const label = a.parameter!;
@@ -125,7 +98,7 @@ class CallChecker extends SymbolKinds {
     if (!mixed) {
       if (named.length === 0) args.slice(0, params.length).forEach((a, i) => bound.push([a, params[i]]));
       const left = named.length === 0 ? params.slice(args.length) : params.filter((p) => !byName.has(p.name));
-      const missing = left.filter((p) => !p.detail.initializer).map((p) => this.nameOf(p));
+      const missing = left.filter((p) => !p.hasDefault).map((p) => p.label);
       if (missing.length > 0) {
         this.report(
           call.nameStart,
@@ -158,9 +131,9 @@ class CallChecker extends SymbolKinds {
   }
 
   /** Rows 5 – 7 of §11.4 for one argument and the parameter it binds. */
-  private argument(proc: string, arg: SqlScriptCallArg, param: SqlScriptSymbol): void {
-    const mode = param.detail.mode ?? 'IN';
-    const pname = this.nameOf(param);
+  private argument(proc: string, arg: SqlScriptCallArg, param: CalleeParameter): void {
+    const { mode } = param;
+    const pname = param.label;
     const form = this.formOf(arg);
     if (form === 'marker' || (form === 'name' && mode === 'IN')) return;
 
@@ -172,7 +145,7 @@ class CallChecker extends SymbolKinds {
       return;
     }
 
-    const p = this.known(param);
+    const p = this.parameterKind(param);
     const v = this.valueOf(arg.value);
     if (!p || p.kind === 'cursor' || !v) return;
     if (v.symbol && this.known(v.symbol)?.kind === 'cursor') return;
@@ -229,9 +202,17 @@ class CallChecker extends SymbolKinds {
   }
 }
 
-/** Adds the `HANA-LINT-410` findings of `text` to `out` (type-rules.md §11). */
-export function checkCallArguments(text: string, platforms: TargetPlatforms | undefined, out: AnalyzerDiagnostic[]): void {
+/**
+ * Adds the `HANA-LINT-410` findings of `text` to `out` (type-rules.md §11). `source`: the workspace schema index,
+ * for procedures of other files (§11.2).
+ */
+export function checkCallArguments(
+  text: string,
+  platforms: TargetPlatforms | undefined,
+  out: AnalyzerDiagnostic[],
+  source?: CalleeSource
+): void {
   const table = sqlScriptSymbolsOf(text);
   if (table.calls.length === 0) return;
-  new CallChecker(table, platforms, out).run();
+  new CallChecker(table, platforms, calleesOf(table, source), out).run();
 }

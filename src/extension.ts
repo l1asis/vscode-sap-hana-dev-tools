@@ -15,7 +15,7 @@ import { registerXsjsTypeScriptPlugin } from './xsjs/ts-plugin-host';
 import { registerXsjsContentMapper } from './xsjs/ts7-mapper-host';
 import { registerXsjsModeTracker } from './xsjs/mode';
 import { registerXsjsImportFeatures } from './xsjs/import-providers';
-import { registerSqlIntelliSense } from './sql/providers';
+import { registerSqlIntelliSense, sessionSchemaIndex } from './sql/providers';
 import { registerRBodySemanticTokens } from './sql/semantic-tokens';
 import { format } from './formatter/formatter';
 import {
@@ -258,7 +258,8 @@ export function activate(context: vscode.ExtensionContext): void {
     ),
     registerRBodySemanticTokens(),
     ...registerAnalyzerFeatures(
-      (context.extension.packageJSON as { contributes?: { languages?: LanguageContribution[] } }).contributes?.languages ?? []
+      (context.extension.packageJSON as { contributes?: { languages?: LanguageContribution[] } }).contributes?.languages ?? [],
+      sessionSchemaIndex()
     ),
     vscode.commands.registerCommand('hanasql.openFormatterSettings', () =>
       vscode.commands.executeCommand('workbench.action.openSettings', '@ext:l1asis.sap-hana-dev-tools hanasql')

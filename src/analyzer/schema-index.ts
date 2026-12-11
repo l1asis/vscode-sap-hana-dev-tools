@@ -22,6 +22,8 @@ export type ParameterMode = 'IN' | 'OUT' | 'INOUT';
 
 export interface IndexedParameter {
   readonly name: string;
+  /** The name as written, without the double quotes of a delimited name. */
+  readonly written: string;
   readonly mode: ParameterMode;
   readonly type: string;
   readonly hasDefault: boolean;
@@ -34,6 +36,8 @@ export interface IndexedMember {
   readonly name: string;
   readonly access: 'PUBLIC' | 'PRIVATE' | null;
   readonly parameters: readonly IndexedParameter[];
+  /** `false` when the parameter list could not be read in full (§2.3); absent when it was. */
+  readonly parametersComplete?: boolean;
   readonly returns?: string;
   /** The table type a table function names after `RETURNS` (`RETURNS "S"."p::tt"`). */
   readonly returnTableType?: ObjectReference;
@@ -61,6 +65,8 @@ export interface IndexedObject {
   /** `false` when the column list misses columns (`*`, an unnamed select item). */
   readonly columnsComplete?: boolean;
   readonly parameters?: readonly IndexedParameter[];
+  /** `false` when the parameter list could not be read in full (§2.3); absent when it was. */
+  readonly parametersComplete?: boolean;
   /** A scalar function's return type as written; `TABLE` for a table function. */
   readonly returns?: string;
   /** The table type a table function names after `RETURNS` (`RETURNS "S"."p::tt"`); its columns are the function's. */
@@ -156,6 +162,7 @@ interface FileEntry {
 export class SchemaIndex {
   private readonly files = new Map<string, FileEntry>();
   private counter = 0;
+  private generation = 0;
   private cache: {
     objects: IndexedObject[];
     byName: Map<string, IndexedObject[]>;
@@ -168,23 +175,48 @@ export class SchemaIndex {
     const prev = this.files.get(file);
     this.files.set(file, { content, order: prev?.order ?? this.counter++ });
     this.cache = null;
+    this.generation++;
   }
 
   delete(file: string): boolean {
     const had = this.files.delete(file);
-    if (had) this.cache = null;
+    if (had) {
+      this.cache = null;
+      this.generation++;
+    }
     return had;
   }
 
   /** Removes every file whose key starts with `prefix` followed by `/` (or equals it). */
   deleteUnder(prefix: string): void {
+    for (const key of this.keysUnder(prefix)) this.delete(key);
+  }
+
+  /** The keys of the files the index holds. */
+  keys(): string[] {
+    return [...this.files.keys()];
+  }
+
+  /** The keys that start with `prefix` followed by `/`, or equal it. */
+  keysUnder(prefix: string): string[] {
     const base = prefix.endsWith('/') ? prefix : `${prefix}/`;
-    for (const key of [...this.files.keys()]) if (key === prefix || key.startsWith(base)) this.delete(key);
+    return this.keys().filter((key) => key === prefix || key.startsWith(base));
   }
 
   clear(): void {
     this.files.clear();
     this.cache = null;
+    this.generation++;
+  }
+
+  /** Changes with every `set`, `delete` and `clear`: a value derived from the index is current while it stays. */
+  get version(): number {
+    return this.generation;
+  }
+
+  /** What `file` contributes, or `undefined` when the index does not hold it. */
+  contentOf(file: string): FileSchemaContent | undefined {
+    return this.files.get(file)?.content;
   }
 
   has(file: string): boolean {
@@ -271,7 +303,14 @@ export class SchemaIndex {
    */
   resolve(ref: ObjectReference): { object: IndexedObject; via: IndexedObject[] } | undefined {
     const first = this.lookup(ref)[0];
-    if (!first) return undefined;
+    return first ? this.follow(first) : undefined;
+  }
+
+  /**
+   * `first` followed through resolvable synonyms (§3.3). `complete` is `false` when a synonym on the way stays
+   * unresolved: `object` is then that synonym.
+   */
+  follow(first: IndexedObject): { object: IndexedObject; via: IndexedObject[]; complete: boolean } {
     const via: IndexedObject[] = [];
     let current = first;
     while (current.kind === 'synonym' && via.length < 4) {
@@ -282,8 +321,68 @@ export class SchemaIndex {
       via.push(current);
       current = next;
     }
-    return { object: current, via };
+    return { object: current, via, complete: current.kind !== 'synonym' };
   }
+
+  /**
+   * `names` and the names of the synonyms whose target is one of them, also through a chain of synonyms (§3.3): the
+   * names a reference may call a changed routine by.
+   */
+  withSynonymsOf(names: ReadonlySet<string>): Set<string> {
+    const out = new Set(names);
+    const synonyms = this.objects().filter((o) => o.kind === 'synonym');
+    for (let round = 0; round < 4; round++) {
+      let grew = false;
+      for (const s of synonyms) {
+        const target = this.synonymTarget(s);
+        if (!out.has(s.name) && target && out.has(splitFullName(target.object).name)) {
+          out.add(s.name);
+          grew = true;
+        }
+      }
+      if (!grew) break;
+    }
+    return out;
+  }
+}
+
+/** A parameter list without offsets: what a call reads of it. */
+function parameterKey(params: readonly IndexedParameter[] | undefined, complete: boolean | undefined): unknown[] {
+  return [(params ?? []).map((p) => [p.name, p.written, p.mode, p.type, p.hasDefault]), complete !== false];
+}
+
+/** What a call of another file reads of the content of a file (type-rules.md §11.2), by name. */
+function callables(content: FileSchemaContent | undefined): Map<string, string> {
+  const out = new Map<string, string>();
+  const add = (name: string, value: unknown): void => {
+    out.set(name, `${out.get(name) ?? ''}${JSON.stringify(value)}`);
+  };
+  for (const o of content?.objects ?? []) {
+    if (o.kind === 'procedure' || o.kind === 'function') {
+      add(o.name, [o.kind, o.namespace, o.schema, ...parameterKey(o.parameters, o.parametersComplete)]);
+    } else if (o.kind === 'library') {
+      const members = (o.members ?? []).map((m) => [m.kind, m.name, m.access, ...parameterKey(m.parameters, m.parametersComplete)]);
+      add(o.name, [o.kind, o.namespace, o.schema, members]);
+      for (const m of members) add(m[1] as string, [o.name, o.namespace, o.schema, m]);
+    } else if (o.kind === 'synonym') {
+      add(o.name, [o.kind, o.namespace, o.schema, o.target]);
+    }
+  }
+  for (const c of content?.configurations ?? []) add(splitFullName(c.fullName).name, ['config', c.fullName, c.target]);
+  return out;
+}
+
+/**
+ * The names (§1.1 `name`, and library member names) whose routine, library or synonym differs between two contents of
+ * one file: a call by one of these names may now resolve to another signature.
+ */
+export function changedCallableNames(before: FileSchemaContent | undefined, after: FileSchemaContent | undefined): Set<string> {
+  const a = callables(before);
+  const b = callables(after);
+  const out = new Set<string>();
+  for (const [name, value] of a) if (b.get(name) !== value) out.add(name);
+  for (const name of b.keys()) if (!a.has(name)) out.add(name);
+  return out;
 }
 
 /** `<namespace>::<name>` as the catalog writes it, `<name>` without a namespace (normalized, unquoted). */

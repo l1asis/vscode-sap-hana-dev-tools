@@ -1,5 +1,7 @@
 import * as vscode from 'vscode';
-import { ANALYZER_LANGUAGES, analyzeDocument } from './dispatch';
+import { ANALYZER_LANGUAGES, analyzeDocument, SQLSCRIPT_ANALYZER_LANGUAGES } from './dispatch';
+import type { WorkspaceSchemaIndex } from '../sql/vscode-schema-index';
+import { sqlScriptSymbolsOf } from './sqlscript-rename';
 import { convertArtifactDirection } from './migrator';
 import { clearDialectCache, readDialectSetting, resolveDialect } from '../ts-plugin/dialect';
 import { currentXsjsMode, onDidChangeXsjsMode } from '../xsjs/mode';
@@ -176,9 +178,10 @@ function toVsDiagnostics(
 
 /**
  * Registers the Phase 3 offline diagnostic engine, CodeAction QuickFix provider,
- * and interactive XSC <-> HDI migration commands.
+ * and interactive XSC <-> HDI migration commands. `schemaIndex`: the workspace schema index, for the procedures of
+ * other files that open documents call (type-rules.md §11.2, workspace-index.md §4.4).
  */
-export function registerAnalyzerFeatures(languages: readonly LanguageContribution[]): vscode.Disposable[] {
+export function registerAnalyzerFeatures(languages: readonly LanguageContribution[], schemaIndex?: WorkspaceSchemaIndex): vscode.Disposable[] {
   const languageSet = new Set(ANALYZER_LANGUAGES);
   const collection = vscode.languages.createDiagnosticCollection('hanasql');
   const resultsByUri = new Map<string, AnalyzerDiagnostic[]>();
@@ -214,11 +217,12 @@ export function registerAnalyzerFeatures(languages: readonly LanguageContributio
       return;
     }
 
+    const index = schemaIndex?.isEnabled() ? schemaIndex.index : undefined;
     const analyzerDiagnostics = analyzeDocument({
       text: doc.getText(),
       languageId: doc.languageId,
       filePath: doc.uri.fsPath,
-      options,
+      options: index ? { ...options, schemaIndex: index, schemaIndexFile: key } : options,
     });
     resultsByUri.set(key, analyzerDiagnostics);
     collection.set(doc.uri, toVsDiagnostics(analyzerDiagnostics, (offset) => doc.positionAt(offset)));
@@ -317,6 +321,14 @@ export function registerAnalyzerFeatures(languages: readonly LanguageContributio
 
   const selector: vscode.DocumentFilter[] = ANALYZER_LANGUAGES.map((language) => ({ language }));
 
+  /** Open documents that call a routine by one of `names` are analyzed again (workspace-index.md §4.4). */
+  const signaturesChanged = (names: ReadonlySet<string>): void => {
+    for (const doc of vscode.workspace.textDocuments) {
+      if (!SQLSCRIPT_ANALYZER_LANGUAGES.has(doc.languageId) || !resultsByUri.has(doc.uri.toString())) continue;
+      if (sqlScriptSymbolsOf(doc.getText()).calls.some((c) => names.has(c.callee))) scheduleRefresh(doc);
+    }
+  };
+
   refreshAllOpen();
 
   return [
@@ -326,6 +338,7 @@ export function registerAnalyzerFeatures(languages: readonly LanguageContributio
       providedCodeActionKinds: [vscode.CodeActionKind.QuickFix, vscode.CodeActionKind.RefactorRewrite],
     }),
     vscode.commands.registerCommand(TURN_OFF_RULE_COMMAND, turnOffRule),
+    ...(schemaIndex ? [schemaIndex.onDidChangeSignatures(signaturesChanged)] : []),
     vscode.workspace.onDidOpenTextDocument(refreshDocument),
     vscode.workspace.onDidChangeTextDocument((e) => scheduleRefresh(e.document)),
     vscode.workspace.onDidCloseTextDocument((doc) => {

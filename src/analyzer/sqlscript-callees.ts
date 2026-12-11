@@ -1,0 +1,240 @@
+/**
+ * The procedure a SQLScript `CALL` calls, for the rules that read its parameters `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`:
+ * `HANA-LINT-410` (the arguments), `HANA-LINT-401` – `403` and `HANA-LINT-008` (the mode of the parameter that an
+ * argument binds), `HANA-LINT-407` (the kind of a table variable that a call binds).
+ *
+ * One lookup for every rule: a procedure of the same file first, then the workspace schema index (`schema-index.ts`),
+ * through synonyms. A callee that is not certain is `undefined`, and the rules stay silent on it.
+ *
+ * Spec: `docs/specs/diagnostics/type-rules.md` §11.2.
+ */
+import type { Token } from '../formatter/tokenizer';
+import type { IndexedObject, IndexedParameter, ObjectReference, SchemaIndex } from './schema-index';
+import type { SqlScriptCall, SqlScriptCallArgument, SqlScriptRoutine, SqlScriptSymbol, SqlScriptSymbolTable } from './sqlscript-symbols';
+
+/** The workspace schema index and the key of the analyzed document in it, whose own objects are not read. */
+export interface CalleeSource {
+  readonly index: SchemaIndex;
+  readonly file?: string;
+}
+
+export type CalleeParameterMode = 'IN' | 'OUT' | 'INOUT';
+
+export interface CalleeParameter {
+  /** Normalized name. */
+  readonly name: string;
+  /** The name as its declaration writes it, without double quotes. */
+  readonly label: string;
+  readonly mode: CalleeParameterMode;
+  /** `DEFAULT <value>` or `DEFAULT EMPTY`: the parameter may be left out. */
+  readonly hasDefault: boolean;
+  /** A parameter of a procedure of the file. */
+  readonly symbol?: SqlScriptSymbol;
+  /** A parameter of the index: its declared type as written. */
+  readonly type?: string;
+}
+
+export interface Callee {
+  readonly parameters: readonly CalleeParameter[];
+  /** The procedure of the file; absent for one of the index. */
+  readonly routine?: SqlScriptRoutine;
+}
+
+const isCode = (t: Token): boolean => t.type !== 'lineComment' && t.type !== 'blockComment';
+const isName = (t: Token | undefined): t is Token => t?.type === 'word' || t?.type === 'qident';
+const up = (t: Token | undefined): string => (t?.type === 'word' ? t.text.toUpperCase() : '');
+
+function normalize(t: Token): string {
+  return t.type === 'qident' ? t.text.slice(1, -1).replace(/""/g, '"') : t.text.toUpperCase();
+}
+
+/** The signature of index parameters as one string, for comparing two declarations. */
+function signatureKey(params: readonly IndexedParameter[]): string {
+  return JSON.stringify(params.map((p) => [p.name, p.mode, p.type, p.hasDefault]));
+}
+
+function fromIndex(params: readonly IndexedParameter[]): Callee {
+  return {
+    parameters: params.map((p) => ({ name: p.name, label: p.written, mode: p.mode, hasDefault: p.hasDefault, type: p.type })),
+  };
+}
+
+/** The callees of the calls of one symbol table (type-rules.md §11.2). */
+export class Callees {
+  private readonly memo = new Map<SqlScriptCall, Callee | undefined>();
+  private readonly parameters = new Map<SqlScriptRoutine, SqlScriptSymbol[]>();
+  private readonly repeated = new Set<SqlScriptRoutine>();
+  private readonly conditional = new Map<SqlScriptRoutine, boolean>();
+  private readonly aliases = new Map<SqlScriptRoutine, Map<string, ObjectReference>>();
+  private code: readonly Token[] | undefined;
+
+  constructor(
+    readonly table: SqlScriptSymbolTable,
+    private readonly source?: CalleeSource
+  ) {
+    for (const s of table.symbols) {
+      if (s.kind !== 'parameter' || s.detail.mode === 'RETURNS') continue;
+      const list = this.parameters.get(s.routine);
+      if (list) list.push(s);
+      else this.parameters.set(s.routine, [s]);
+    }
+    for (const d of table.duplicates) if (d.symbol.kind === 'parameter') this.repeated.add(d.symbol.routine);
+  }
+
+  /** The procedure `call` calls, when it is certain. */
+  of(call: SqlScriptCall): Callee | undefined {
+    if (this.memo.has(call)) return this.memo.get(call);
+    const callee = call.libraryMember ? this.member(call) : this.procedure(call);
+    this.memo.set(call, callee);
+    return callee;
+  }
+
+  /** The parameter a `CALL` argument binds, by its `<name> =>` or its position. */
+  parameterOf(arg: SqlScriptCallArgument): CalleeParameter | undefined {
+    const callee = arg.site ? this.of(arg.site) : undefined;
+    if (!callee) return undefined;
+    return arg.parameter !== null ? callee.parameters.find((p) => p.name === arg.parameter) : callee.parameters[arg.index];
+  }
+
+  /** `true` when the routine has `##IF` / `##ifdef` conditional compilation (§9.2). */
+  isConditional(routine: SqlScriptRoutine): boolean {
+    let hit = this.conditional.get(routine);
+    if (hit === undefined) {
+      hit = this.table.tokens.some((t) => t.type === 'word' && t.text.startsWith('##') && t.start >= routine.start && t.start < routine.end);
+      this.conditional.set(routine, hit);
+    }
+    return hit;
+  }
+
+  // ---- procedures ------------------------------------------------------------------------------------------------
+
+  private procedure(call: SqlScriptCall): Callee | undefined {
+    const named = this.table.routines.filter((r) => r.kind === 'procedure' && r.name === call.callee);
+    // In a library, a member of the library comes before a procedure of the schema.
+    const members = call.routine.inLibrary ? named.filter((r) => r.inLibrary) : [];
+    const pool = members.length > 0 ? members : named.filter((r) => !r.inLibrary);
+    if (pool.length > 0) return this.inFile(call, pool);
+    return this.inIndex({ ...(call.schema !== null ? { schema: call.schema } : {}), name: call.callee }, 'procedure');
+  }
+
+  /** A procedure of the file decides when the file has one of that name: exactly one, of the same schema. */
+  private inFile(call: SqlScriptCall, pool: readonly SqlScriptRoutine[]): Callee | undefined {
+    const matches = pool.filter((r) => r.qualifier === call.qualifier);
+    if (matches.length !== 1) return undefined;
+    const routine = matches[0];
+    if (!routine.parametersRead || this.repeated.has(routine) || this.isConditional(routine)) return undefined;
+    const text = this.table.text;
+    return {
+      routine,
+      parameters: (this.parameters.get(routine) ?? []).map((s) => ({
+        name: s.name,
+        label: text.slice(s.nameStart, s.nameEnd),
+        mode: (s.detail.mode ?? 'IN') as CalleeParameterMode,
+        hasDefault: s.detail.initializer !== undefined,
+        symbol: s,
+      })),
+    };
+  }
+
+  /**
+   * The objects of the index that `ref` names, followed through synonyms: `undefined` when there is none, when one is
+   * a synonym that stays unresolved or an object of another kind.
+   */
+  private targets(ref: ObjectReference, kind: IndexedObject['kind']): IndexedObject[] | undefined {
+    const source = this.source;
+    if (!source) return undefined;
+    const found = source.index.lookup(ref).filter((o) => o.file !== source.file);
+    if (found.length === 0) return undefined;
+    const out: IndexedObject[] = [];
+    for (const o of found) {
+      const { object, complete } = source.index.follow(o);
+      if (!complete || object.kind !== kind) return undefined;
+      if (!out.includes(object)) out.push(object);
+    }
+    return out;
+  }
+
+  /** A procedure of the index: every object the reference matches has the same parameter list, read in full. */
+  private inIndex(ref: ObjectReference, kind: 'procedure'): Callee | undefined {
+    const objects = this.targets(ref, kind);
+    if (!objects) return undefined;
+    const lists: (readonly IndexedParameter[])[] = [];
+    for (const o of objects) {
+      if (o.parametersComplete === false) return undefined;
+      lists.push(o.parameters ?? []);
+    }
+    return sameSignature(lists);
+  }
+
+  // ---- library members -------------------------------------------------------------------------------------------
+
+  /** `<library | alias>:<member>(...)`: a `PUBLIC` member procedure of a library of the index. */
+  private member(call: SqlScriptCall): Callee | undefined {
+    if (call.library === null || call.routine.inLibrary) return undefined;
+    const alias = call.schema === null ? this.aliasesOf(call.routine).get(call.library) : undefined;
+    const ref: ObjectReference = alias ?? { ...(call.schema !== null ? { schema: call.schema } : {}), name: call.library };
+    // A library of the file itself is not in the index.
+    if (this.table.libraries.includes(ref.name)) return undefined;
+    const libraries = this.targets(ref, 'library');
+    if (!libraries) return undefined;
+    const lists: (readonly IndexedParameter[])[] = [];
+    for (const lib of libraries) {
+      const found = (lib.members ?? []).filter((m) => m.name === call.callee);
+      if (found.length !== 1) return undefined;
+      const m = found[0];
+      if (m.kind !== 'procedure' || m.access === 'PRIVATE' || m.parametersComplete === false) return undefined;
+      lists.push(m.parameters);
+    }
+    return sameSignature(lists);
+  }
+
+  /** `USING <library> AS <alias>;` statements of a routine: alias -> library reference. */
+  private aliasesOf(routine: SqlScriptRoutine): Map<string, ObjectReference> {
+    let out = this.aliases.get(routine);
+    if (out) return out;
+    out = new Map();
+    this.aliases.set(routine, out);
+    const code = (this.code ??= this.table.tokens.filter(isCode));
+    for (let k = 1; k < code.length; k++) {
+      const t = code[k];
+      if (t.start < routine.bodyStart || t.start >= routine.end) continue;
+      const prev = code[k - 1];
+      if (up(t) !== 'USING' || !(prev.text === ';' || up(prev) === 'BEGIN')) continue;
+      const parts: Token[] = [];
+      let j = k + 1;
+      while (isName(code[j])) {
+        parts.push(code[j]);
+        if (code[j + 1]?.text !== '.') break;
+        j += 2;
+      }
+      const asIdx = k + 1 + parts.length * 2 - 1;
+      if (parts.length === 0 || up(code[asIdx]) !== 'AS' || !isName(code[asIdx + 1]) || code[asIdx + 2]?.text !== ';') continue;
+      const name = normalize(parts[parts.length - 1]);
+      const schema = parts.length > 1 ? normalize(parts[parts.length - 2]) : undefined;
+      out.set(normalize(code[asIdx + 1]), { ...(schema !== undefined ? { schema } : {}), name });
+    }
+    return out;
+  }
+}
+
+/** The one parameter list of `lists`, or `undefined` when they differ. */
+function sameSignature(lists: readonly (readonly IndexedParameter[])[]): Callee | undefined {
+  if (lists.length === 0) return undefined;
+  const key = signatureKey(lists[0]);
+  return lists.every((l) => signatureKey(l) === key) ? fromIndex(lists[0]) : undefined;
+}
+
+const MEMO = new WeakMap<SqlScriptSymbolTable, { source?: CalleeSource; version: number; callees: Callees }>();
+
+/**
+ * The callees of `table`, shared by the rules of one analysis: kept while the table, the index, its version and the
+ * analyzed document stay the same.
+ */
+export function calleesOf(table: SqlScriptSymbolTable, source?: CalleeSource): Callees {
+  const version = source?.index.version ?? -1;
+  const hit = MEMO.get(table);
+  if (hit && hit.source?.index === source?.index && hit.source?.file === source?.file && hit.version === version) return hit.callees;
+  const callees = new Callees(table, source);
+  MEMO.set(table, { ...(source ? { source } : {}), version, callees });
+  return callees;
+}

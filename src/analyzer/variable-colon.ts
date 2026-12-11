@@ -9,15 +9,9 @@
  * Spec: `docs/specs/diagnostics/performance-rules.md` `HANA-LINT-008`. Setting: `hanasql.analyze.variableColon`.
  */
 import { TYPES } from '../formatter/keywords';
+import { calleesOf, type Callees, type CalleeSource } from './sqlscript-callees';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
-import {
-  calleeParameterMode,
-  routineSignatures,
-  type SqlScriptOccurrence,
-  type SqlScriptRoutineSignature,
-  type SqlScriptSymbol,
-  type SqlScriptSymbolTable,
-} from './sqlscript-symbols';
+import { type SqlScriptOccurrence, type SqlScriptSymbol, type SqlScriptSymbolTable } from './sqlscript-symbols';
 import {
   type AnalyzerDiagnostic,
   type CodeFixSuggestion,
@@ -123,7 +117,7 @@ function checkOccurrence(
   table: SqlScriptSymbolTable,
   o: SqlScriptOccurrence,
   mode: VariableColonMode,
-  sigs: ReadonlyMap<string, SqlScriptRoutineSignature>,
+  callees: Callees,
   semis: readonly number[],
   out: AnalyzerDiagnostic[]
 ): void {
@@ -143,22 +137,25 @@ function checkOccurrence(
   } else if (o.row === 7 && o.via === 'EXEC ... USING') {
     report(out, 'information', `'${name}' in USING passes a value. Write ':${name}' to read the variable.`, o.start, o.end, true);
   } else if (o.row === 7 && o.call) {
-    if (calleeParameterMode(sigs, o.call) !== 'IN') return; // an output, or a callee whose signature is not in this file
+    if (callees.parameterOf(o.call)?.mode !== 'IN') return; // an output, or a callee that is not known
     report(out, 'information', `'${name}' is passed to an IN parameter. Write ':${name}' to pass its value; a bare name marks an output.`, o.start, o.end, true);
   } else if (o.row === 6 && mode === 'all') {
     report(out, 'hint', `'${name}' is read here. Write ':${name}': a ':' marks a read, a bare name a write.`, o.start, o.end, true);
   }
 }
 
-/** Adds the `HANA-LINT-008` findings of `text` to `out` (performance-rules.md). */
-export function checkVariableColon(text: string, mode: VariableColonMode, out: AnalyzerDiagnostic[]): void {
+/**
+ * Adds the `HANA-LINT-008` findings of `text` to `out` (performance-rules.md). `source`: the workspace schema index,
+ * for the parameter modes of procedures of other files (type-rules.md §11.2).
+ */
+export function checkVariableColon(text: string, mode: VariableColonMode, out: AnalyzerDiagnostic[], source?: CalleeSource): void {
   if (mode === 'off') return;
   const table = sqlScriptSymbolsOf(text);
   if (table.routines.length === 0) return;
-  const sigs = routineSignatures(table);
+  const callees = calleesOf(table, source);
   const semis = semicolons(table);
   for (const o of table.occurrences) {
-    if (o.kind !== 'string') checkOccurrence(table, o, mode, sigs, semis, out);
+    if (o.kind !== 'string') checkOccurrence(table, o, mode, callees, semis, out);
   }
   for (const t of table.tableNames) {
     if (!isTableLike(table, t.symbol)) continue;
