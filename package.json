@@ -2929,6 +2929,19 @@
           "default": true,
           "markdownDescription": "Index the tables, views, table types, procedures, functions, libraries, CDS entities and synonyms defined in the workspace files, and use them in SQL completion (after `FROM`, `JOIN`, `CALL` and `<alias>.`), hover, signature help, Go to Definition and the outline. Built offline from the files; the exclusions of `#hanasql.analyze.workspace.exclude#` apply."
         },
+        "hanasql.sql.systemObjects": {
+          "type": "string",
+          "enum": [
+            "all",
+            "qualified"
+          ],
+          "enumDescriptions": [
+            "Hover and completion for system views written with or without a schema: `FROM M_TABLES`, `FROM SYS.M_TABLES`, `FROM PUBLIC.DUMMY`.",
+            "Hover and completion for system views only after `SYS.` or `PUBLIC.`. Use it when the project's own tables share names with system views."
+          ],
+          "default": "all",
+          "markdownDescription": "Where SQL hover and completion know the `SYS` system views, monitoring views and `DUMMY`. A name without a schema is read through its public synonym, so its card says that an object of the same name in the current schema comes first. Objects of the workspace index (`#hanasql.sql.workspaceIndex#`) always take precedence over a name without a schema."
+        },
         "hanasql.sql.blockSnippets": {
           "type": "boolean",
           "default": true,

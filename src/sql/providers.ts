@@ -28,6 +28,7 @@ import {
 import type { LanguageContribution } from '../analyzer/workspace-files';
 import { INDEX_LANGUAGES } from '../analyzer/schema-extract';
 import { findWorkspaceDefinitions, workspaceDocumentSymbols, type WorkspaceSymbol } from './workspace-intellisense';
+import type { SystemObjectsMode } from './object-intellisense';
 import { registerWorkspaceSchemaIndex, type WorkspaceSchemaIndex } from './vscode-schema-index';
 
 const SQL_LANGUAGE_SET = new Set<string>(SQL_INTELLISENSE_LANGUAGES);
@@ -65,6 +66,7 @@ function readSqlOptions(languageId: string): SqlIntelliSenseOptions {
     targetPlatforms: currentTargetPlatforms(),
     templatePlaceholders: SQL_TEMPLATE_LANGUAGE_SET.has(languageId),
     blockSnippets: cfg.get<boolean>('sql.blockSnippets', true),
+    systemObjects: cfg.get<SystemObjectsMode>('sql.systemObjects', 'all') === 'qualified' ? 'qualified' : 'all',
     topLevelStatements: SQL_SCRIPT_LANGUAGE_SET.has(languageId),
   };
 }
