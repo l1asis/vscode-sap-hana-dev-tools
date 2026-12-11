@@ -2,6 +2,28 @@
 
 All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
 
+## [0.26.0] - 2026-12-11
+
+### Added
+
+- **Checks Across Files:** The analyzer now reads the workspace index, so code that uses procedures, functions, table types, tables and views of other files is checked as if they were in the same file. Without the index, every rule reads the file alone, as before.
+  - **`CALL` arguments (`HANA-LINT-410`):** calls of procedures of other files and of library members (`lib:member(...)`, `alias:member(...)` after `USING ... AS alias;`, `"app::lib":member(...)`) are now checked against their parameters, also through synonyms.
+  - **Writes and reads through `CALL` (`HANA-LINT-401` – `403`, `HANA-LINT-008`, `HANA-LINT-407`):** an argument bound to an `OUT` or `INOUT` parameter of a procedure of another file counts as a write, and a bare name passed to an `IN` parameter is read as a database table.
+  - **Types of other files:** a variable or parameter of a table type of another file (`IN it "app::tt_orders"`), `TABLE LIKE` and `ROW LIKE` a table or view, `LIKE <table>.<column>`, a table variable bound to an `OUT` table parameter of a called procedure, a scalar function of another file, and a column in a query now have known types and columns. `HANA-LINT-407`, `408`, `410` and `411` report on them as on types declared in the file.
+  - **Callers analyzed again:** when a procedure, function or synonym changes its signature, the open documents that call it are analyzed again, as are closed files with results from **Analyze Workspace**.
+- **Analyze Workspace With the Index:** Closed files are now analyzed with the workspace index, so they get the same findings as when they are open in an editor. A caller that is closed keeps its `CALL` findings. When `hanasql.sql.workspaceIndex` is turned on or off, the results are analyzed again, after a running index build ends.
+- **Inserts Into Table Variables (`HANA-LINT-412`):** `INSERT INTO :lt [(<columns>)] VALUES (...)`, `:lt.INSERT((...))` and `:lt.(<columns>).INSERT((...))` are now checked against the columns of the table variable: too many or too few values, a column it does not have or that is named twice, and a value of known type that does not convert to its column. A literal that does not fit its column is reported by `HANA-LINT-408` and `409`, as for a variable. `INSERT ... SELECT`, `UPSERT`, `REPLACE`, `MERGE` and table variables whose columns are not known are not checked.
+- **Misspelled Table Type Names (`HANA-LINT-413`):** A parameter, variable or `RETURNS` type that names no object of the workspace index is now a warning when the index holds a name close to it, such as `IN it_orders "app::tt_ordrs"`, with the QuickFix `Did you mean "app::tt_orders"?`. A name that differs only in letter case is reported too. After `TABLE LIKE` and `ROW LIKE`, tables and views are suggested.
+- **Row Order of Sources in Other Files (`HANA-LINT-009`, `HANA-PERF-020`):** The workspace index now records which views, table functions and procedure outputs return sorted rows.
+  - **`HANA-LINT-009`:** `TOP`, `LIMIT`, `STRING_AGG` and `ROW_NUMBER` over a sorted view or table function of another file, or over a table variable bound to a sorted output of a called procedure, are reported, with a QuickFix that adds the matching `ORDER BY`.
+  - **`HANA-PERF-020`:** a sorted output of a called procedure that only later queries read is reported, since its sort is lost. It is not reported when the output is read by position, passed whole to another `CALL`, bound to the caller's own `OUT` parameter, or when every query that reads it has its own `ORDER BY`.
+
+### Fixed
+
+- **Scalar Function Calls Assigned to Undeclared Names (`HANA-LINT-405`):** `zz = "app::f_rate"(:x);` is now reported when the index resolves the call to a scalar function of another file. A call followed by an operator, such as `zz = f(:x) + 1;` or `zz = s.c - 1;`, is now reported with or without the index, since its value cannot be a table.
+- **Workspace Index on Windows:** A workspace opened with an upper-case drive letter, such as `C:\proj`, now gets index updates from disk, keeps the folder path in completion details, and lets **Analyze Folder** run on its folders.
+- **Folders Created or Renamed on Disk:** The files of a folder created, copied in or renamed on disk are now indexed. Before, the objects of a renamed folder disappeared until the index was rebuilt.
+
 ## [0.25.0] - 2026-12-11
 
 ### Added
