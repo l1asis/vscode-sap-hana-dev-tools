@@ -41,7 +41,7 @@ Not SQL: `.hdbvirtualtableconfig` and `.hdbafllangprocedure` are JSON artifacts 
 | Single-Quoted String | `[nN]?'(?:[^']\|'')*'` | `string.quoted.single.hanasql` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL string literal (`'...'` or Unicode `N'...'`) |
 | Binary String Literal | `[xX]'[0-9A-Fa-f]*'` | `string.quoted.single.binary.hanasql` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Hexadecimal binary literal (`X'01AF'`) |
 | Typed Date/Time Literal | `(?i)\b(?:DATE\|TIME\|TIMESTAMP)\s*'(?:[^']\|'')*'` | `string.quoted.single.datetime.hanasql` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | ANSI date/time/timestamp literal |
-| Double-Quoted Identifier | `"(?:[^"]\|"")*"` | `variable.other.quoted-identifier.hanasql` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Case-sensitive delimited identifier (`"ns::Table"`, `"Col"`) |
+| Double-Quoted Identifier | `"(?:[^"]\|"")*"` | `variable.other.quoted-identifier.hanasql` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Case-sensitive delimited identifier (`"ns::Table"`, `"Col"`). In a defining or object position the name gets the entity scope of §3.4.4 instead |
 | JSON Root Path Identifier | `\$"(?:[^"]\|"")*"` or `\$(\.[A-Za-z_]\w*)+` | `variable.other.json-path.hanasql` | `[XSA]` `[HDI]` `[CLOUD]` | JSON Document Store root specifier (`$"address"."city"`) |
 | SQLScript System Variable | `::(?i:ROWCOUNT\|SQL_ERROR_CODE\|SQL_ERROR_MESSAGE\|CURRENT_LINE_NUMBER\|CURRENT_OBJECT_NAME\|CURRENT_OBJECT_SCHEMA)\b` | `variable.language.system.hanasql` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Built-in SQLScript `::` system variables |
 | SQLScript Variable Reference | `:[A-Za-z_][A-Za-z0-9_$#]*` | `variable.other.sqlscript.hanasql` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Bound scalar, table, or array variable (`:lt_data`, `:lv_id`) |
@@ -155,6 +155,7 @@ Only the 88 reserved words (§3.1) are keywords in every position. Non-reserved 
 | Region | `#graph-workspace-tables` | `keyword.other.clause.hanasql` | From the first `EDGE TABLE` / `VERTEX TABLE` of a graph workspace (§4.4) up to `;`, `)` or the end of a headerless `.hdbgraphworkspace`: `SOURCE`, `TARGET`, `KEY` (with `COLUMN` keeping `keyword.other.ddl`) and `LABEL` before `'`. The rule also takes the unquoted column name after the clause word and after each `,`, so `SOURCE COLUMN source TARGET COLUMN target` keeps both columns as identifiers. Words may sit on different lines |
 | Region | `#graph-body` | `support.function.sqlscript.hanasql`, `storage.type.hanasql`, `constant.numeric.hanasql` | GraphScript built-ins named like SQL words (catalog category `graphscript-body`: `SOURCE`, `TARGET`, `GRAPH`, the type casts and `DATE` / `TIMESTAMP`, see §3.4.1) before `(`, GraphScript type names (role `graphscript-type`) in type position, and `BIGINT` literals (`10L`), from `LANGUAGE GRAPH` to the first `END` that is not `END TRAVERSE [ALL]`. `LANGUAGE` keeps `keyword.other.ddl`, `GRAPH` gets `support.constant.hanasql` as `SQLSCRIPT` does after `LANGUAGE`, and the closing `END` keeps `keyword.control.flow`. Outside the region the words keep their own scopes |
 | Region | `#r-body` | `meta.embedded.block.r source.r` | From `LANGUAGE R` / `LANGUAGE RLANG` to the closing `END` (§3.4.2): the lines between `BEGIN` and that `END` are R and include `source.r`. `LANGUAGE`, `BEGIN` and `END` keep their scopes, `R` / `RLANG` get `support.constant.hanasql` as `SQLSCRIPT` does after `LANGUAGE` |
+| Region and phrase | `#object-references`, `#from-list` | `entity.name.type.object.hanasql`, `entity.name.function.object.hanasql` | The name after `FROM`, `JOIN`, `INTO`, `UPDATE`, `CALL`, `RETURNS`, ... and a named table type in a declaration (§3.4.4). `#from-list` runs from `FROM` to the next clause on the same line |
 | Phrase | `#clause-phrases` | `keyword.other.clause.hanasql` | A word next to a fixed neighbour, one regex on one line (table below). A phrase scopes its whole match unless it names captures: a neighbour that has its own scope keeps it (`UNIQUE BTREE`: `UNIQUE` stays `keyword.other.ddl`), and numbers keep `constant.numeric` |
 
 **Word operators** use `keyword.other.logical.hanasql`, not `keyword.operator.logical.hanasql`. The default VS Code themes give `keyword.operator.*` the plain operator colour (the same as `=`), so stacked `WHERE ... AND ... AND ...` conditions looked unhighlighted. `keyword.operator.wordlike` is coloured by Dark+ and Light+ but not by High Contrast Dark. `keyword.other.*` gets the keyword colour in all ten default themes (Dark / Light Modern, Dark+ / Light+, Dark / Light VS, High Contrast Dark / Light, 2026 Dark / Light).
@@ -271,6 +272,48 @@ If the first such point lies inside the span, the grammar and the formatter disa
 - The grammar keeps the SQL scopes of the text after the span. A `'` in the R code after the point where the grammar ends the region opens a SQL string in the grammar. Inside the span the tokens hide it, but when the string is still open at the span's end, the `END` and the statements after it keep the string scope.
 - A theme without a rule for `meta.embedded` keeps the SQL colour of an `rCode` token: the token has no style of its own then.
 - The opposite case, an R region that runs past the formatter's `END`, needs a `;` inside an open bracket (`c(1,` then `2; END;`). That is not valid R, so the provider ignores it.
+
+#### 3.4.4 Object References `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "SELECT Statement (Data Manipulation)" § Syntax Elements; "INSERT Statement (Data Manipulation)"; "UPSERT Statement (Data Manipulation)"; "REPLACE Statement (Data Manipulation)"; "MERGE INTO Statement (Data Manipulation)"; "UPDATE Statement (Data Manipulation)"; "DELETE Statement (Data Manipulation)"; "TRUNCATE TABLE Statement (Data Manipulation)"; "CREATE TABLE Statement (Data Definition)" § Syntax Elements; "CALL Statement (Procedural)"; "REVOKE Statement (Access Control)"; "IMPORT FROM Statement (Data Import Export)" § Syntax Elements
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "CREATE FUNCTION" § Syntax Elements; "Procedure Parameters"; "Table Variable Type Definition" § Signature; "Table Types"
+
+`#entity-definitions` gives the name a statement defines the scope `entity.name.type.hanasql`: `CREATE [OR REPLACE] [COLUMN | ROW | ...] TABLE | VIEW | PROCEDURE | FUNCTION | ... <name>`, and the HDI artifact headers without `CREATE` (`COLUMN TABLE "app::orders"`, `PROCEDURE "app::book"`). `#object-references` scopes the names that a statement refers to, so a table looks the same whether it is written `orders`, `s.orders` or `"S"."app::orders"`:
+
+| Position | Example | Scope |
+| :--- | :--- | :--- |
+| After `FROM`, and after each `,` of a `FROM` list on the same line | `FROM s.orders o, "S"."app::items" i` | `entity.name.type.object.hanasql` |
+| After `JOIN` (every join form: `[INNER \| LEFT [OUTER] \| RIGHT \| FULL \| CROSS \| NATURAL] JOIN`, `MANY TO ONE JOIN`, ...) | `LEFT OUTER JOIN sales.customers c` | `entity.name.type.object.hanasql` |
+| After `INSERT INTO`, `UPSERT`, `MERGE INTO` and the `USING` of `MERGE INTO`; after `REPLACE` where a statement starts (start of the line, after `;`, `BEGIN`, `THEN`, `ELSE` or `DO`) | `MERGE INTO t AS a USING s.src b` | `entity.name.type.object.hanasql` |
+| After `UPDATE` (not after `FOR`, `ON`, `OF`, `THEN`, `BEFORE`, `AFTER`, `SYSTEM` or `,`) | `UPDATE "S"."T" SET a = 1` | `entity.name.type.object.hanasql` |
+| After `TRUNCATE TABLE`, `REFERENCES`, and the `LIKE` of a table definition | `CREATE TABLE c2 LIKE s.c WITH DATA` | `entity.name.type.object.hanasql` |
+| A table function: a name before `(` after `FROM`, a `FROM` list `,` or `JOIN` | `FROM tf_open(:d) x` | `entity.name.function.object.hanasql` |
+| After `CALL` | `CALL "app::book"(1)` | `entity.name.function.object.hanasql` |
+| A named table type (§4.1b): after `RETURNS`; after `DECLARE <var> [, <var> ...] [CONSTANT]`; after `IN`, `OUT` or `INOUT <param>`, when the mode starts the line or follows `(` or `,` | `RETURNS tt_order`, `DECLARE lt "app::tt_order";`, `OUT et s.tt_lines` | `entity.name.type.object.hanasql` |
+
+The name is a sequence of parts, unquoted (`[A-Za-z_#$][\w#$]*`) or quoted (`"..."`), joined by `.` and an optional `::` (`s.t`, `"S"."app::t"`, `app.pkg::t`). The whole name gets one scope, like the defined name of `#entity-definitions`. The `.object` suffix lets a theme colour references apart from definitions; without a rule for it, a reference takes the colour of `entity.name.type` or `entity.name.function`. The keyword before the name keeps the scope the plain rules give it: its capture is tokenized again with the keyword rules.
+
+**What keeps its scope.**
+
+- A name in any other position: a column, an alias (`AS o`, `o`), a parameter or variable name. A quoted one keeps `variable.other.quoted-identifier.hanasql`.
+- A word of the catalog roles that the grammar scopes everywhere (`reserved`, `control-flow`, `dml`, `ddl`, `preposition`, `word-operator`, `literal`, `system-value`, `type`, `system-variable`, `sqlscript-keyword`), unquoted and not followed by `.`: `FROM LATERAL (...)`, `DECLARE lv INT`, `DECLARE lt TABLE (...)`, `DECLARE c CURSOR`, `DECLARE EXIT HANDLER`, `RETURNS NVARCHAR(10)`, `FOR UPDATE NOWAIT`, `ON UPDATE CASCADE`. `PUBLIC.DUMMY` is a name.
+- A built-in SQLScript object named `SQLSCRIPT_*`, optionally qualified by `SYS` (`FROM SQLSCRIPT_ANALYZER_RULES`, `DECLARE lt SYS.SQLSCRIPT_LOGGING_TABLE_TYPE`), which keeps `support.class.library.hanasql`.
+- A built-in function of the catalog (`builtin-functions.json`), optionally qualified by `SYS`, before `(` or at the end of the line: `FROM HIERARCHY(...)`, `FROM SERIES_GENERATE_INTEGER(...)`, `FROM JSON_TABLE(...)`, `FROM SYS.VALIDATE_USERGROUP_CONNECT_RESTRICTION(...)`. After `CALL` a catalog procedure keeps its function scope with or without `(` (`CALL SYS.ANALYZE_SQLSCRIPT_DEFINITION(...)`).
+- A table variable (`FROM :lt`), a subquery (`FROM (SELECT ...)`), a library member (`CALL lib:book(1)`) and `CALL DATABASE PROCEDURE` of a virtual procedure.
+- A named table type is never followed by `(`: `DECLARE m MAP(INT, INT)` keeps the plain scopes. `RETURNS <name>` followed by `,`, a data type or a further name lists the return parameters of a scalar function (`RETURNS r INT, q NVARCHAR(10)`), not a table type.
+- `FROM` before an operand: inside `EXTRACT(...)`, `TRIM(...)` and the `*_REGEXPR(...)` functions (`#from-operand-call`: the catalog functions with `FROM` in their argument syntax, except the hierarchy and text mining functions), at the top level of a hierarchy function (`DISTANCE FROM`, `VALID FROM`), in a `REVOKE` statement up to `;` or the end of the line (`REVOKE SELECT ON t FROM u1, u2`: grantees), and after `IMPORT`, `DISTINCT` (`IS DISTINCT FROM`) or `VALID` (`VALID FROM NOW`). Inside a hierarchy function `JOIN <name>` is a relation and `JOIN` keeps its clause scope; `SEARCH <column> FROM <table>` of a text mining function is a relation.
+- `REPLACE` of an import option (`WITH REPLACE`, `... 'c' REPLACE THREADS 10`), `CREATE OR REPLACE`, the function `REPLACE(...)`, and a name followed by a number. `UPDATE` of `ALTER SYSTEM UPDATE ...` and `JOIN` of `CLEAR COLUMN JOIN DATA STATISTICS`.
+- GraphScript bodies (§3.4.1) name no SQL objects: inside `#graph-body` the words above keep their plain scopes. R bodies (§3.4.2) are R.
+- The embedded SQL of XS Classic key-value strings (`.hdbview`, `.hdbsequence`) includes only the keyword rules, so its names keep their scopes.
+
+**`FROM` list.** `#from-list` runs from `FROM` to the next `;` or `)`, the next clause word (`WHERE`, `GROUP`, `HAVING`, `ORDER`, `UNION`, `EXCEPT`, `INTERSECT`, `MINUS`, `LIMIT`, `OFFSET`, `FOR`, `WITH`, `INTO`, `WHEN`, `THEN`, `SET`, `VALUES`, `SELECT`, `DO`) or the end of the line. It scopes the name right after `FROM` and the first name after each `,` at its own parenthesis level: the arguments of a table function and a subquery are balanced by `#parens`, so their commas start no item.
+
+**Limits.** A rule sees one line, like the clause phrases:
+
+- A name on the line after its keyword (`FROM`, then `orders` on the next line) stays unscoped, and so does a `FROM` list item after a line break.
+- A parameter without a mode (`CREATE FUNCTION f (it tt_orders)`) stays unscoped: `(<name> <name>` also opens a select list with an alias.
+- A `REPLACE` statement that does not start where the table above says, and a `REVOKE` whose `FROM` is on a later line, are not recognized.
+- The object kind (table, view, synonym, table type) and whether the object exists are not known to the grammar.
 
 ---
 
