@@ -284,12 +284,19 @@ Category `graphscript-body` (`region: "graph-body"`) holds the GraphScript built
 > Source: SAP HANA Predictive Analysis Library (PAL), "PAL Procedures" (procedure list) and the algorithm topics "Clustering Algorithms" … "Text Tokenize" § Overview of all tables
 > Source: SAP HANA Automated Predictive Library Developer Guide _Function Reference_ topics (51 functions) § Syntax, and their _Input/Output Tables_ children
 > Source: SAP HANA Business Function Library (BFL), "Diminishing Balance Depreciation" … "Year-to-Date Statistical" § Signature, § Example (the `CALL` names the procedure)
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "System Views Reference" › "System Views", "Monitoring Views": "ABSTRACT_SQL_PLANS System View" … "XSA_AUDIT_LOG System View" § Structure (2.0 SPS 08)
+> Source: SAP HANA Cloud, SAP HANA Database SQL Reference Guide, "System Views Reference" › "System Views", "Monitoring Views" § Structure (QRC 3/2026)
+> Source: SAP HANA Administration Guide for SAP HANA Platform, "System and Statistics Views" (public synonyms of the system views)
+> Source: SAP HANA Developer Quick Start Guide, "Tutorial: Retrieve Data from SAP HANA" (`DUMMY`: one row, column `DUMMY`, value `X`)
+> Source: SAP HANA Deployment Infrastructure (HDI) Reference for SAP HANA Platform, "Synonyms (.hdbsynonym and .hdbsynonymconfig)" (`SYS.DUMMY` table, its public synonym, synonyms for `SYS.` and `PUBLIC.` names); "Predefined Database Roles for SAP HDI" (`SELECT` on `SYS.DUMMY`)
 
 ### 7.1 Decisions
 
 | Guide | Decision | Reason |
 | :--- | :--- | :--- |
 | Embedded Statistics Service Catalog (`_SYS_STATISTICS`), Platform and Cloud | Catalog: `system-views.json` (`SPEC_RULES.md` §C.3) | Monitoring SQL names these views schema-qualified; the topics are one table each (column, type, unit), so the facts carry over exactly. A live catalog (Phase 4, `SYS.VIEW_COLUMNS`) can replace the offline list later without changing the IntelliSense rules below. |
+| SQL Reference Guides, _System Views Reference_ (`SYS`), Platform and Cloud | Catalog: `system-views.json`, schema `SYS` (`SPEC_RULES.md` §C.3) | Catalog and monitoring queries read these views every day, mostly without a schema, through their public synonyms. Each topic prints one column table, as the `_SYS_STATISTICS` topics do. The views of _System Views Reference for Additional SAP HANA Contexts_ (dynamic tiering, streaming analytics) need an optional component and are not cataloged. |
+| `SYS.DUMMY` (no system view topic) | One hand-made entry in `system-views.json` | It is the most common source of a query, and the guides state its facts in several places: a table in `SYS` with a public synonym, one row with column `DUMMY` and value `X`, readable in HDI containers. No guide prints its data type, so the entry has none. |
 | PAL, APL, BFL | Catalog: `afl-procedures.json` (`SPEC_RULES.md` §C.4) | They are procedures, not built-in functions: their arguments are tables in a fixed order, which a signature card shows well and which is easy to get wrong. They stay out of `builtin-functions.json` because they are not called without a schema, are not keywords, and need no highlighting. |
 
 Both catalogs keep facts only (`SPEC_RULES.md` §1 rule 9): names, kinds, column types and units, parameter order, direction and table or scalar kind. The view summaries, column descriptions, parameter tables and examples are not copied, and no entry has a description.
@@ -297,6 +304,15 @@ Both catalogs keep facts only (`SPEC_RULES.md` §1 rule 9): names, kinds, column
 ### 7.2 Catalog contents
 
 - **`_SYS_STATISTICS`**: 93 objects (83 views, 8 tables, 2 procedures); 91 in the Platform reference, 71 in the Cloud one. 43 shared views list other columns in the Cloud reference (mostly an added `SITE_ID`; `HOST_SQL_PLAN_CACHE` adds the execution memory and buffer cache counters) and keep them in `cloudColumns`. The Platform reference prints `HOST_SAVEPOINTS.STATE` and `HOST_DATA_VOLUME_PAGE_STATISTICS.PORT` twice, with two types for `STATE`; the catalog keeps the first row. The editions name one view differently: Platform `HOST_PERSISTENT_MEMORY_VOLUME_STATISTICS`, Cloud `HOST_PERSISTENT_MEMORY_VOLUMES_STATISTICS`; both are cataloged as printed.
+- **`SYS`**: 632 objects: 631 views (408 monitoring views `M_*`, 223 system views) and the table `DUMMY`. 583 views are in the Platform reference, 542 in the Cloud one; 89 are Platform only, 48 Cloud only.
+  - **Columns:** 9377 in all. A table whose header names the column and the data type is read wherever it stands in the topic. Some topics have no _Structure_ heading, a header such as `Name | Type`, or an empty header row; their table is read as name, type, description when its first row has a data type in the second cell. `M_HOST_INFORMATION` (Cloud) prints a second table of keys after the columns; only the first table counts. A column printed twice (`M_SCHEDULER_JOBS.SCHEMA_NAME`) is kept once.
+  - **Printed forms:** names and types are read without markup (backticks, a trailing period) and with the line-break artefacts of the HTML undone (`ABSTRACT_ SQL_PLAN` -> `ABSTRACT_SQL_PLAN`, `URL TYPE` -> `URL_TYPE`). Types are upper case, without a space before `(` (`NVARCHAR (64)`), without `NOT NULL` and without a remark in parentheses (`NCLOB (JSON)` -> `NCLOB`, `NVARCHAR(<variable>)` -> `NVARCHAR`). `VARCHAR(1.024)` is `VARCHAR(1024)`. Three misspelled types are corrected (`NLCOB`, `NVARHAR(256)`, `NVARFCHAR(5)`). Two columns print no type (`M_KERNEL_PROFILER.STATUS`, `M_LANDSCAPE_HOST_CONFIGURATION.STORAGE_PARTITION`) and keep none. Three Cloud rows whose name cell holds editing remarks instead of a name are left out.
+  - **`*_RESET` views (47 names):** every Platform topic and 14 Cloud topics print no table. Such a topic names the base view and the added `RESET_TIME` timestamp, so the entry has the base view's columns of the same edition followed by `RESET_TIME TIMESTAMP`. The other Cloud topics print their own table. One topic writes the base view `M__ASYNCHRONOUS_TABLE_REPLICAS`, which is read as `M_ASYNCHRONOUS_TABLE_REPLICAS`.
+  - **Deprecated (8):** a topic titled `<NAME> System View - Deprecated` sets `deprecated`. Three of them (`COLUMNS`, `M_CS_PARTITIONS`, `M_CS_RECORD_LOCK_STATISTICS`) print no table and have no columns.
+  - **Not cataloged:** views documented for internal use only, without a table (3 in the Platform reference, 8 in the Cloud one, such as `HAS_NEEDED_SYSTEM_PRIV`).
+  - **Editions:** 185 views keep `cloudColumns`: other names, units or types. A Cloud list that differs only by `VARCHAR(n)` printed `NVARCHAR(n)` is not stored (`SPEC_RULES.md` §C.3); the card shows it as §7.4 says.
+  - **`DUMMY`:** kind `table`, all four platforms, one column `DUMMY` without a type, and a `note` in our words.
+  - **Loading:** the generated module (`src/sql/schema-objects.ts`, about 1 MB) is loaded at the first catalog lookup, not when the extension activates.
 - **PAL** (`_SYS_AFL`): the 279 names of the procedure list (_PAL Procedures_). 238 have their parameters, read from the _Overview of all tables_ table under the procedure's heading. The headings are written in four ways (`_SYS_AFL.PAL_X`, `_SYS_AFL. PAL_X`, `_AFL_SYS.PAL_X`, `PAL_X`) and the table header in three; all are read. 41 procedures (31 of them `PAL_MASSIVE_*` batch variants, which the _Massive Execution_ topic describes generically) have no table and get name completion only. Parameter names are the printed table labels in upper snake case (`<TRAINING DATA table>` → `TRAINING_DATA`). Tagged `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`: the SAP HANA Cloud product page links this deliverable (`CHECKLIST.md`: the Cloud PAL copy is a duplicate).
 - **APL**: 102 procedures of the two call forms that have a fixed name: `"SAP_PA_APL"."sap.pa.apl.base::<FUNCTION>"` (PROCEDURE technique, 46 names) and `"_SYS_AFL"."APL_<FUNCTION>[__OVERLOAD_<n>_<m>]"` (ANY PROCEDURE technique, 56 names). The DIRECT technique calls a wrapper the user generates, so it has no catalog name. Directions come from the _Input/Output Tables_ child, matched in order, so the `DATASET` input and the `DATASET` output of `APPLY_MODEL` keep their own direction. The `*_SCHEMA` / `*_NAME` arguments of the PROCEDURE technique are scalar strings. Tagged with all four platforms: APL 2624 documents SAP HANA Cloud as well (_Configuration Settings in the SAP HANA Cloud, SAP HANA Database_).
 - **BFL** (`_SYS_AFL`): 49 `AFLBFL_<FUNCTION>_PROC` procedures, parameters in the order of the _Signature_ tables (input tables, input values, output tables, as each topic prints them). Two procedures serve two topics each (`AFLBFL_CUMULATE_DECUMULATE_PROC`, `AFLBFL_MAX_MIN_VALUE_PROC`, selected by a flag value). The six functions that need `SYS.AFLLANG_WRAPPER_PROCEDURE_CREATE` (Delay, Driver, Forecast Driver, Forecast Dual Driver, Moving Average & Moving Sum, Time Sum) have a user-chosen procedure name and are not cataloged. Tagged `[XSC]` `[XSA]` `[HDI]`: the guide is a Platform deliverable only.
@@ -308,9 +324,12 @@ Both catalogs keep facts only (`SPEC_RULES.md` §1 rule 9): names, kinds, column
 | `_SYS_STATISTICS.` | views, tables and procedures of the schema | the name |
 | `_SYS_AFL.` | PAL, ANY PROCEDURE APL and BFL procedures | the name |
 | `SAP_PA_APL.` (empty prefix) | the PROCEDURE technique names | the name in double quotes |
+| `SYS.` | the `SYS` views and `DUMMY`, in one list with the built-in libraries and `SYS` functions that `SYS.` already offers (views and libraries by name, then the functions) | the name |
+| `PUBLIC.` | the `SYS` views and `DUMMY` (their public synonyms) | the name |
 | `<schema>."` (inside a quoted name) | the same objects, compared case-sensitively | the name |
+| A bare name in a read position (the relation positions of `workspace-index.md` §6.1 after `FROM`, `JOIN` or a `FROM` list `,`) with 2 or more characters typed, and `hanasql.sql.systemObjects` = `all` (§7.6) | the `SYS` views and `DUMMY` whose name starts with the typed text, except a name that a workspace object of the list already has; they sort after the workspace objects and before the keywords | the name |
 
-The schema may be quoted (`"_SYS_AFL".`) and is compared upper-case when it is not. Candidates are the objects available for the target platform set (§11.5): with `cloud` alone, Cloud-tagged objects; with `xsc` or `hdi`, the Platform-tagged ones as well. Comments and strings suppress the trigger as in §2.1. Column names after a table alias are not offered: that needs the alias resolution of the live catalog.
+The schema may be quoted (`"_SYS_AFL".`) and is compared upper-case when it is not. A bare name needs two characters, so completion right after `FROM` lists the workspace objects and keywords, not some 600 system views. `M_` lists the monitoring views. A deprecated view is marked deprecated in the list. The other relation positions write a table or define a name (`INSERT INTO`, `UPDATE`, `CREATE TABLE <name>`, `SELECT ... INTO <variable>`), which a system view never is, so they offer no `SYS` object. Candidates are the objects available for the target platform set (§11.5): with `cloud` alone, Cloud-tagged objects; with `xsc` or `hdi`, the Platform-tagged ones as well. Comments and strings suppress the trigger as in §2.1. Column names after a table alias are not offered: that needs the alias resolution of the live catalog.
 
 ### 7.4 Hover
 
@@ -331,9 +350,41 @@ _Embedded statistics service view | table | procedure_ · `[XSC]` `[XSA]` `[HDI]
 
 When the target platform set is `cloud` alone (§11.4), the card lists the Cloud columns and names the Platform differences. A procedure card is `CALL <schema>.<name>(<DIRECTION> <PARAM>, ...);` per documented call form, then `_<Library> procedure_` and the platform badges. A procedure without a parameter table says so.
 
+**`SYS` objects.** The same card, with `SYS.<NAME>` in the code block and the kind line `_Monitoring view_` (a name starting with `M_`), `_System view_` or `_System table_` (`DUMMY`). A column without a type is listed by its name alone. More lines follow the platform badges:
+
+- `**Deprecated.**` for a deprecated view, and `The guide lists no columns.` for one without columns;
+- the entry's `note` (`DUMMY`);
+- for a bare name, one line: `Public synonym of SYS.<NAME>; an object of this name in the current schema comes first.`;
+- for `PUBLIC.<NAME>`, `Public synonym of SYS.<NAME>.`
+
+With `cloud` alone, a `SYS` view without `cloudColumns` lists its columns with `VARCHAR(n)` shown as `NVARCHAR(n)`, the type SAP HANA Cloud gives that synonym (`SPEC_RULES.md` §C.3).
+
+**Where the card shows.**
+
+| Written | Card | Condition |
+| :--- | :--- | :--- |
+| `SYS.<name>`, `"SYS"."<name>"` | on the name part | always, like the other schemas; a built-in function or library of the same name keeps its own card (`SYS.` is followed by a call or `:`) |
+| `PUBLIC.<name>` | on the name part | always |
+| `<name>`, `"<name>"` alone | on the name | in a read position (§7.3), not before `(`, not a common table expression of the statement (`WITH <name> AS (...)`), no workspace object for the reference (`workspace-index.md` §3.2), and `hanasql.sql.systemObjects` = `all` |
+
+The database reads a bare name in the current schema first and uses the public synonym only when that schema has no such object (the HDI Reference's _Synonyms_ topic warns against a local `DUMMY` synonym for this reason). The editor knows neither the current schema nor objects outside the workspace index, such as tables created by `.sql` scripts (`workspace-index.md` §8). So a card for a bare name is a guess, and says so in its last line. `SYS.` and `PUBLIC.` names are certain.
+
 ### 7.5 Signature help
 
 Inside the parentheses of `<schema>.<name>(` for a cataloged procedure with parameters: one signature per call form, labelled `<schema>.<name>(IN DATA, IN PARAMETER, OUT RESULT, ...)`. Each parameter is `<DIRECTION> <NAME>` with the documentation `Input table`, `Output table`, `Input value`, .... The active parameter is the top-level comma count; the active signature is the first with enough parameters.
+
+### 7.6 Setting `hanasql.sql.systemObjects`
+
+| Value | Bare names (`FROM M_TABLES`) | `SYS.<name>`, `PUBLIC.<name>` |
+| :--- | :--- | :--- |
+| `all` (default) | card and completion as §7.3, §7.4 | card and completion |
+| `qualified` | nothing from the `SYS` catalog | card and completion |
+
+`qualified` is for projects whose own names collide with system views (`USERS`, `SCHEMAS`, `TABLES`). No value turns the qualified forms off: they name the system object for certain. `DUMMY` follows the same rule as every other view. The setting is read on every request, so a change applies at once. `hanasql.sql.enableIntelliSense` = `false` turns off everything, as before.
+
+### 7.7 Tests
+
+`test/schema-objects.test.ts`: catalog counts per edition and schema, the `*_RESET` columns, deprecated entries, `DUMMY`, and the validator (typeless columns, a deprecated view without columns, `note`, unknown schemas). Completion after `SYS.` (merged with the libraries and functions), `PUBLIC.` and a bare prefix, the two-character threshold, the platform filter, deprecated items, and workspace objects that hide a system view. Hover on `SYS.`, `"SYS".`, `PUBLIC.` and bare names, the bare-name line, the `DUMMY` card, the Cloud `NVARCHAR` view, and the negative cases: column, alias and select-list positions, a table function call, a common table expression, comments and strings, a shadowing workspace object, and `qualified`.
 
 ## 8. SQLScript Local Symbols: Rename, References, Definition, Highlight `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 

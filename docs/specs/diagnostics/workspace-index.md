@@ -220,7 +220,7 @@ The SQLScript symbol table (`sqlscript-symbols.ts`) is kept by a memo of the las
 
 ## 6. Features
 
-All features are gated by `hanasql.sql.enableIntelliSense` and `hanasql.sql.workspaceIndex`. Comments and strings suppress them as `sql-intellisense.md` §2.1. Local SQLScript symbols (`sql-intellisense.md` §8) and the reference catalogs (§7 there) come first: a name that is a local symbol or a catalog object is not looked up in the index.
+All features are gated by `hanasql.sql.enableIntelliSense` and `hanasql.sql.workspaceIndex`. Comments and strings suppress them as `sql-intellisense.md` §2.1. Local SQLScript symbols (`sql-intellisense.md` §8) and the schema-qualified names of the reference catalogs (§7 there: `_SYS_STATISTICS.`, `_SYS_AFL.`, `SAP_PA_APL.`, `SYS.`, `PUBLIC.`) come first: such a name is not looked up in the index. A bare name works the other way round: an index object hides the `SYS` view of the same name (§7.3, §7.4 there).
 
 ### 6.1 Object positions
 
