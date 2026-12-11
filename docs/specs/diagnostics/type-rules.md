@@ -39,7 +39,7 @@ The rules of this file check that a SQLScript value or variable is used as its d
 | `HANA-LINT-402` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A write to an `IN` table parameter declared with `SEARCH KEY` (a sorted table). |
 | `HANA-LINT-403` | `Hint` | off | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A write to any other `IN` parameter. |
 | `HANA-LINT-404` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A name declared twice in one block, declaration section or parameter list. |
-| `HANA-LINT-405` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A value that is no table assigned to a name that no parameter or declaration in scope has. |
+| `HANA-LINT-405` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A value that is no table, a call of a scalar function of the workspace schema index included, assigned to a name that no parameter or declaration in scope has. |
 | `HANA-LINT-406` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A condition name in `SIGNAL`, `RESIGNAL` or a handler's condition list that no declaration in scope has. |
 | `HANA-LINT-407` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A value of the wrong kind for its position: a table variable, array or cursor where a scalar is expected, a scalar where a table is expected, or an index on a value that takes none. |
 | `HANA-LINT-408` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A literal default or assigned literal that the declared type cannot hold: no number, no valid date or time, outside the range, too long, or of a type that does not convert. |
@@ -164,14 +164,15 @@ END;
 - **Facts:** a scalar, array or row variable needs a `DECLARE` (or a parameter, a declaration between `AS` and `BEGIN`, a `FOR` loop variable) before a routine assigns it; SAP HANA rejects an identifier that is not declared (`ERR_SQLSCRIPT_ID_NOT_DECLARED`). A table variable needs no declaration: its first assignment from a table declares it.
 - **Trigger:** `<name> = <value>;` or `<name> := <value>;`, also to an array element (`<name>[<i>] = ...`), where no symbol of that name is visible (`sql-intellisense.md` §8.2: parameters, declarations of the enclosing blocks, loop variables, implicit table variables declared before), and the value cannot be a table: anything but
   - a query, a table expression (`CE_*`, `APPLY_FILTER`, `UNNEST`, `MAP_MERGE`) or a table function of the catalog (`builtin-functions.json` kind `table-function` or a `TABLE` return type, generated as `TABLE_FUNCTIONS`);
-  - a single name, with or without `:` (`lt2 = :lt1;`, which may copy a table variable);
-  - a call of a user-defined function, of a library member (`lib:f(...)`, `SQLSCRIPT_STRING:SPLIT_TO_TABLE(...)`) or of a qualified name (`s.f(...)`), whose result may be a table.
+  - a single name, with or without `:` (`lt2 = :lt1;`, which may copy a table variable), and a qualified name alone (`s.x`);
+  - a call alone of a user-defined function, of a library member (`lib:f(...)`, `SQLSCRIPT_STRING:SPLIT_TO_TABLE(...)`) or of a qualified name (`s.f(...)`), whose result may be a table; except a call of a function of another file that the workspace schema index resolves to a scalar function with one return value of a built-in scalar or array type (§6.4, §8.4): `"app::f_rate"(:x)`, `s.f_rate(:x)`, also through a synonym.
 
-  A literal, an expression with an operator, `CASE`, `CAST`, an array element, and a call of a built-in function that is no table function give a scalar, array or row value.
+  A literal, an expression with an operator (also around a call: `f(:x) + 1`), `CASE`, `CAST`, an array element, and a call of a built-in function that is no table function give a scalar, array or row value.
 - **Severity:** `error`, on the target name.
 - **Message:** `'zz' is not declared: declare it with DECLARE before assigning a value to it.`
 - **Not reported:**
   - a table variable declared by its assignment (above), and a name that a `CALL` output binds first (`CALL p(lt_out)`);
+  - a call alone of a user-defined function that the index does not settle (§6.4): a table function, a function with several return values, a function of the analyzed file (§8.4), a library member, a reference with no match or several, and every call without the index. A function's return type that changes in another file re-analyzes the callers (`workspace-index.md` §4.4);
   - a row field target (`lr.c = 1;`): a trigger's transition row is no symbol of the resolver;
   - assignments in a member routine of a `LIBRARY` body, whose library variables are no symbols of the resolver (`sql-intellisense.md` §8.1);
   - a target in an `INTO` list, and a multiple assignment `(a, b) = f(...)`.
@@ -182,6 +183,9 @@ AS BEGIN
   DECLARE lv_n INT;
   lt_rows = SELECT amount FROM orders;       -- no finding: declares a table variable
   lv_count = RECORD_COUNT(:lt_rows);         -- HANA-LINT-405
+  lv_rate = "app::f_rate"(:lv_n);            -- HANA-LINT-405 when the index holds the scalar function "app::f_rate" of another file
+  lv_more = f_other(:lv_n) + 1;              -- HANA-LINT-405: an operator gives a scalar
+  lt_more = f_other(:lv_n);                  -- no finding: the function is not known, and may return a table
   BEGIN
     DECLARE lv_inner INT = 1;
   END;
@@ -329,7 +333,7 @@ The workspace schema index (`workspace-index.md`) holds the table types, tables,
 | `<name>` as a declared type (§6.2) | `tableType` | `table` with its columns |
 | `TABLE LIKE <name>`, `ROW LIKE <name>` | `table`, `view` | `table` / `row` with its columns |
 | `LIKE <name>.<column>` | `table`, `view` | the column's type |
-| a call `<name>(...)` (§8.4) | `function` | its one return value |
+| a call `<name>(...)` (§8.4, `HANA-LINT-405`) | `function` | its one return value |
 | a table of a query (§8.2) | `table`, `view` | its columns |
 
 - A column's type is its type text read by §6.2 when that gives a built-in scalar or array type; else the column is `unknown`. The columns are known only when the index read them in full (`columnsComplete`); a view column without a type is `unknown`.
