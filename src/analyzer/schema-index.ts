@@ -20,6 +20,12 @@ export interface IndexedColumn {
 
 export type ParameterMode = 'IN' | 'OUT' | 'INOUT';
 
+/** A result that comes from a query with an `ORDER BY` at its own level (§2.7). */
+export interface ResultOrder {
+  /** What a query reading the result writes after `ORDER BY` for the same order; absent when the items are no result columns. */
+  readonly items?: string;
+}
+
 export interface IndexedParameter {
   readonly name: string;
   /** The name as written, without the double quotes of a delimited name. */
@@ -27,6 +33,8 @@ export interface IndexedParameter {
   readonly mode: ParameterMode;
   readonly type: string;
   readonly hasDefault: boolean;
+  /** An `OUT` / `INOUT` parameter of a procedure that the body assigns once from a sorting query (§2.7). */
+  readonly order?: ResultOrder;
   readonly nameStart: number;
   readonly nameEnd: number;
 }
@@ -71,6 +79,8 @@ export interface IndexedObject {
   readonly returns?: string;
   /** The table type a table function names after `RETURNS` (`RETURNS "S"."p::tt"`); its columns are the function's. */
   readonly returnTableType?: ObjectReference;
+  /** A view or table function whose result comes from a sorting query (§2.7). */
+  readonly order?: ResultOrder;
   readonly members?: readonly IndexedMember[];
   readonly target?: SynonymTarget;
   /** The file's URI (or another key that identifies it). */
@@ -348,7 +358,7 @@ export class SchemaIndex {
 
 /** A parameter list without offsets: what a call reads of it. */
 function parameterKey(params: readonly IndexedParameter[] | undefined, complete: boolean | undefined): unknown[] {
-  return [(params ?? []).map((p) => [p.name, p.written, p.mode, p.type, p.hasDefault]), complete !== false];
+  return [(params ?? []).map((p) => [p.name, p.written, p.mode, p.type, p.hasDefault, p.order ?? null]), complete !== false];
 }
 
 /** CDS element types are not read as SQL types (type-rules.md §6.4). */
@@ -356,7 +366,8 @@ const CDS_LANGUAGES = new Set(['hdbcds', 'hdbdd']);
 
 /**
  * What the analysis of another file reads of the content of a file, by name: the parameters of routines and library
- * members (type-rules.md §11.2), the return type of functions, the columns of tables, views and table types (§6.4).
+ * members (type-rules.md §11.2), the return type of functions, the columns of tables, views and table types (§6.4),
+ * and the order of sorted results (§2.7).
  */
 function signatures(content: FileSchemaContent | undefined): Map<string, string> {
   const out = new Map<string, string>();
@@ -365,10 +376,10 @@ function signatures(content: FileSchemaContent | undefined): Map<string, string>
   };
   for (const o of content?.objects ?? []) {
     if (o.kind === 'procedure' || o.kind === 'function') {
-      add(o.name, [o.kind, o.namespace, o.schema, ...parameterKey(o.parameters, o.parametersComplete), o.returns ?? null]);
+      add(o.name, [o.kind, o.namespace, o.schema, ...parameterKey(o.parameters, o.parametersComplete), o.returns ?? null, o.order ?? null]);
     } else if (o.kind === 'table' || o.kind === 'view' || o.kind === 'tableType') {
       const columns = o.columns?.map((c) => [c.name, c.type]) ?? null;
-      add(o.name, [o.kind, o.namespace, o.schema, CDS_LANGUAGES.has(o.language), columns, o.columnsComplete !== false]);
+      add(o.name, [o.kind, o.namespace, o.schema, CDS_LANGUAGES.has(o.language), columns, o.columnsComplete !== false, o.order ?? null]);
     } else if (o.kind === 'library') {
       const members = (o.members ?? []).map((m) => [m.kind, m.name, m.access, ...parameterKey(m.parameters, m.parametersComplete)]);
       add(o.name, [o.kind, o.namespace, o.schema, members]);

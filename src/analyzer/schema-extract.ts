@@ -16,10 +16,13 @@ import {
   TABLE_CONSTRAINT_STARTERS,
 } from './keyword-sets';
 import { parseRoutineHeader } from './sql-header';
+import { sortedItemsText, type SortedQuery, type SortedResults } from './sql-order-by';
+import { sortedResultsOf } from './sqlscript';
 import { findBodyEnd } from './sqlscript-symbols';
 import {
   baseNameOf,
   normalizeNamePart,
+  quoteNamePart,
   splitFullName,
   type FileSchemaContent,
   type IndexedColumn,
@@ -28,6 +31,7 @@ import {
   type IndexedParameter,
   type ObjectReference,
   type ParameterMode,
+  type ResultOrder,
   type SynonymConfiguration,
   type SynonymTarget,
 } from './schema-index';
@@ -110,6 +114,43 @@ const up = (t: Token | undefined): string => (t?.type === 'word' ? t.text.toUppe
 
 function codeTokens(text: string): Token[] {
   return tokenize(text, { collapseFormatOff: false }).filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
+}
+
+// ---- sorted results (§2.7) ------------------------------------------------------------------------------------------
+
+const HAS_ORDER_BY = /\border\s+by\b/i;
+
+/**
+ * The `order` of a sorted query. `columns`: the result's column list as written; `undefined` when the select list
+ * names the columns, `null` when the file does not know them (a table type).
+ */
+function resultOrder(query: SortedQuery, columns: readonly string[] | null | undefined): ResultOrder {
+  const items = columns === null ? undefined : sortedItemsText(query, columns);
+  return items !== undefined ? { items } : {};
+}
+
+/** The `order` of the view of a DDL `.hdbview` or a Classic `query`, or `undefined` when it does not sort. */
+function viewOrder(text: string, viewQuery: boolean, columns: readonly string[] | null | undefined): ResultOrder | undefined {
+  if (!HAS_ORDER_BY.test(text)) return undefined;
+  const query = sortedResultsOf(text, viewQuery).views[0];
+  return query ? resultOrder(query, columns) : undefined;
+}
+
+/** The written names of a `TABLE (<columns>)` type, or `null` for another type. */
+function tableTypeColumns(type: string): string[] | null {
+  const code = codeTokens(type);
+  if (up(code[0]) !== 'TABLE' || code[1]?.text !== '(') return null;
+  return elementColumns(code, 1, closeOf(code, 1)).map((c) => type.slice(c.nameStart, c.nameEnd));
+}
+
+/** The written text of each column that the file names. */
+function writtenNames(text: string, columns: readonly IndexedColumn[]): string[] | null {
+  const out: string[] = [];
+  for (const c of columns) {
+    if (c.nameStart === undefined || c.nameEnd === undefined) return null;
+    out.push(text.slice(c.nameStart, c.nameEnd));
+  }
+  return out;
 }
 
 /** The tokens `[a, b)` as one line: one space where the source has white space (or a comment) between tokens. */
@@ -364,7 +405,8 @@ function ddlObject(text: string, base: Base, kind: 'table' | 'view' | 'tableType
   }
   // view: an explicit column list, or the select list
   let listed: IndexedColumn[] | undefined;
-  if (code[j]?.text === '(') {
+  const hasList = code[j]?.text === '(';
+  if (hasList) {
     const close = closeOf(code, j);
     const items = splitTop(code, j + 1, close);
     if (items.every(([s, e]) => e - s === 1 && isName(code[s]))) {
@@ -379,10 +421,12 @@ function ddlObject(text: string, base: Base, kind: 'table' | 'view' | 'tableType
     }
     j = close + 1;
   }
-  if (listed) return { objects: [{ ...head, columns: listed, columnsComplete: true }] };
+  const order = viewOrder(text, false, listed ? writtenNames(text, listed) : hasList ? null : undefined);
+  const sorted = order ? { order } : {};
+  if (listed) return { objects: [{ ...head, columns: listed, columnsComplete: true, ...sorted }] };
   const as = findTop(code, j, semi >= 0 ? semi : code.length, 'AS');
   const query = as >= 0 ? queryColumns(code, as + 1, true) : null;
-  return { objects: [query ? { ...head, columns: query.columns, columnsComplete: query.complete } : head] };
+  return { objects: [query ? { ...head, columns: query.columns, columnsComplete: query.complete, ...sorted } : { ...head, ...sorted }] };
 }
 
 // ---- Classic key-value artifacts (§2.2) ----------------------------------------------------------------------------
@@ -462,6 +506,7 @@ function classicView(text: string, base: Base): FileSchemaContent {
   if (a.size === 0) return EMPTY;
   const query = kvString(a.get('query'));
   const columns = query ? queryColumns(codeTokens(query), 0, false) : null;
+  const order = query ? viewOrder(query, true, undefined) : undefined;
   return {
     objects: [
       {
@@ -471,6 +516,7 @@ function classicView(text: string, base: Base): FileSchemaContent {
         name: baseNameOf(base.path),
         schema: kvString(a.get('schema')) ?? null,
         ...(columns ? { columns: columns.columns, columnsComplete: columns.complete } : {}),
+        ...(order ? { order } : {}),
         start: 0,
         end: text.length,
         nameStart: 0,
@@ -555,6 +601,29 @@ function readRoutine(code: readonly Token[], i: number, inLibrary: boolean): Rou
   return { ...base, returns: tokText(code, h.returnsIdx + 1, stop) };
 }
 
+/**
+ * The sorted results of a routine whose header ends at `from` and body at `to` (§2.7): the `order` of its `OUT` /
+ * `INOUT` parameters and of a table function's result.
+ */
+function routineOrders(
+  r: RoutineRead,
+  text: string,
+  facts: SortedResults | undefined,
+  from: number,
+  to: number
+): { parameters: IndexedParameter[]; order?: ResultOrder } {
+  if (!facts) return { parameters: r.parameters };
+  const inRoutine = (s: { start: number }): boolean => s.start >= from && s.start <= to;
+  const parameters = r.parameters.map((p) => {
+    if (r.kind !== 'procedure' || p.mode === 'IN') return p;
+    const out = facts.outputs.find((o) => inRoutine(o) && o.param === p.name);
+    return out ? { ...p, order: resultOrder(out.query, tableTypeColumns(p.type)) } : p;
+  });
+  const ret = r.kind === 'function' && r.returns === 'TABLE' ? facts.returns.find(inRoutine) : undefined;
+  if (!ret) return { parameters };
+  return { parameters, order: resultOrder(ret.query, r.columns ? writtenNames(text, r.columns) : null) };
+}
+
 function routine(text: string, base: Base): FileSchemaContent {
   const code = codeTokens(text);
   if (code.length === 0) return EMPTY;
@@ -563,18 +632,21 @@ function routine(text: string, base: Base): FileSchemaContent {
   const { namespace, name } = splitFullName(r.name.full);
   const bodyEnd = r.beginIdx >= 0 ? findBodyEnd(code, r.beginIdx) : code.length - 1;
   const endTok = code[Math.min(bodyEnd, code.length - 1)];
+  const facts = HAS_ORDER_BY.test(text) ? sortedResultsOf(text) : undefined;
+  const { parameters, order } = r.kind === 'library' ? { parameters: r.parameters, order: undefined } : routineOrders(r, text, facts, r.name.end, endTok.end);
   const obj: IndexedObject = {
     ...base,
     kind: r.kind,
     namespace,
     name,
     schema: r.name.schema ?? null,
-    parameters: r.parameters,
+    parameters,
     ...(r.parametersComplete ? {} : { parametersComplete: false }),
     ...(r.returns !== undefined ? { returns: r.returns } : {}),
     ...(r.returnTableType ? { returnTableType: r.returnTableType } : {}),
     ...(r.columns ? { columns: r.columns, columnsComplete: true } : {}),
-    ...(r.kind === 'library' ? { members: libraryMembers(code, r.beginIdx, bodyEnd) } : {}),
+    ...(order ? { order } : {}),
+    ...(r.kind === 'library' ? { members: libraryMembers(code, r.beginIdx, bodyEnd, text, facts) } : {}),
     start: code[0].start,
     end: endTok.end,
     nameStart: r.name.start,
@@ -583,7 +655,7 @@ function routine(text: string, base: Base): FileSchemaContent {
   return { objects: [obj], declaredNamespace: namespace || undefined };
 }
 
-function libraryMembers(code: readonly Token[], beginIdx: number, end: number): IndexedMember[] {
+function libraryMembers(code: readonly Token[], beginIdx: number, end: number, text: string, facts: SortedResults | undefined): IndexedMember[] {
   const out: IndexedMember[] = [];
   if (beginIdx < 0) return out;
   for (let j = beginIdx + 1; j < end; j++) {
@@ -593,16 +665,17 @@ function libraryMembers(code: readonly Token[], beginIdx: number, end: number): 
     if (!r || r.kind === 'library') continue;
     const access = up(code[j]) === 'PUBLIC' ? 'PUBLIC' : up(code[j]) === 'PRIVATE' ? 'PRIVATE' : null;
     const memberEnd = r.beginIdx >= 0 ? findBodyEnd(code, r.beginIdx) : j;
+    const endTok = code[Math.min(memberEnd, code.length - 1)];
     out.push({
       kind: r.kind,
       name: splitFullName(r.name.full).name,
       access,
-      parameters: r.parameters,
+      parameters: routineOrders(r, text, facts, r.name.end, endTok.end).parameters,
       ...(r.parametersComplete ? {} : { parametersComplete: false }),
       ...(r.returns !== undefined ? { returns: r.returns } : {}),
       ...(r.returnTableType ? { returnTableType: r.returnTableType } : {}),
       start: code[j].start,
-      end: code[Math.min(memberEnd, code.length - 1)].end,
+      end: endTok.end,
       nameStart: r.name.start,
       nameEnd: r.name.end,
     });
@@ -744,6 +817,51 @@ function cdsViewColumns(toks: readonly CdsToken[], open: number, close: number):
   return { columns, complete };
 }
 
+/**
+ * The `order` of a CDS view (§2.7): an `order by` in `[from, to)`, after the projection list, at the view's own
+ * bracket depth; `undefined` without one. `items` when each item is a path whose last step names a column of the
+ * projection, with optional `asc` / `desc` and `nulls first` / `nulls last`.
+ */
+function cdsViewOrder(toks: readonly CdsToken[], from: number, to: number, columns: readonly IndexedColumn[]): ResultOrder | undefined {
+  let at = -1;
+  for (let i = from; i < to; i++) {
+    const t = toks[i].text;
+    if (t === '{' || t === '(' || t === '[') {
+      i = cdsClose(toks, i);
+      continue;
+    }
+    if (lower(toks[i]) === 'order' && lower(toks[i + 1]) === 'by') {
+      at = i + 2;
+      break;
+    }
+  }
+  if (at < 0) return undefined;
+  const groups: CdsToken[][] = [[]];
+  for (let i = at; i < to; i++) {
+    const t = toks[i];
+    const w = lower(t);
+    if (t.text === ';' || t.text === '}' || w === 'limit' || w === 'offset') break;
+    if (t.text === ',') groups.push([]);
+    else groups[groups.length - 1].push(t);
+  }
+  const parts: string[] = [];
+  for (const item of groups) {
+    let n = 0;
+    while (isCdsName(item[n]) && item[n + 1]?.text === '.' && isCdsName(item[n + 2])) n += 2;
+    if (!isCdsName(item[n])) return {};
+    const col = cdsName(item[n]);
+    if (!columns.some((c) => c.name === col)) return {};
+    const mods = item.slice(n + 1);
+    const m = mods.map((t) => lower(t));
+    let k = 0;
+    if (m[k] === 'asc' || m[k] === 'desc') k++;
+    if (m[k] === 'nulls' && (m[k + 1] === 'first' || m[k + 1] === 'last')) k += 2;
+    if (k !== m.length) return {};
+    parts.push([quoteNamePart(col), ...mods.map((t) => t.text)].join(' '));
+  }
+  return parts.length > 0 ? { items: parts.join(', ') } : {};
+}
+
 function cds(text: string, base: Base): FileSchemaContent {
   const toks = cdsTokenize(text).filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
   const objects: IndexedObject[] = [];
@@ -805,7 +923,9 @@ function cds(text: string, base: Base): FileSchemaContent {
           const tcOpen = toks.findIndex((x, k) => k > next && x.text === '{');
           if (tcOpen >= 0) next = cdsClose(toks, tcOpen) + 1;
         }
+        const tail = next;
         next = view ? cdsSkipDefinition(toks, next) : toks[next]?.text === ';' ? next + 1 : next;
+        const order = view ? cdsViewOrder(toks, tail, next, cols.columns) : undefined;
         objects.push({
           ...base,
           kind: view ? 'view' : 'table',
@@ -814,6 +934,7 @@ function cds(text: string, base: Base): FileSchemaContent {
           schema: null,
           columns: cols.columns,
           columnsComplete: cols.complete,
+          ...(order ? { order } : {}),
           start: t.start,
           end: toks[Math.min(next, toks.length) - 1]?.end ?? t.end,
           nameStart: nameTok.start,
