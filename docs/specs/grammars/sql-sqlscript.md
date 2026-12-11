@@ -350,7 +350,7 @@ header_decl ::=                                          (* AS lv_n INTEGER; CUR
 function_stmt ::=
     [ "CREATE" [ "OR" "REPLACE" ] | "ALTER" ] "FUNCTION" object_name
     [ "(" [ func_param { "," func_param } ] ")" ]
-    "RETURNS" ( "TABLE" "(" column_def_list ")" | return_scalar_list )   (* optional on ALTER *)
+    "RETURNS" ( "TABLE" "(" column_def_list ")" | table_type_name | return_scalar_list )   (* optional on ALTER *)
     [ "LANGUAGE" ( "SQLSCRIPT" | "GRAPH" ) ]
     [ "SQL" "SECURITY" ( "DEFINER" | "INVOKER" ) ]
     [ "DEFAULT" "SCHEMA" schema_name ]
@@ -365,6 +365,7 @@ function_stmt ::=
     ( [ "HEADER" "ONLY" "ON" "INVALID" ] proc_block [ cache_clause ] | "HEADER" "ONLY" ) ;
 
 return_scalar_list ::= [ identifier ] sql_type [ "ARRAY" ] { "," [ identifier ] sql_type [ "ARRAY" ] } ;
+table_type_name    ::= object_name ;   (* a table type: .hdbtabletype, .hdbstructure, a CDS type, CREATE TYPE ... AS TABLE *)
 cache_clause ::= "WITH" [ "STATIC" ] "CACHE" [ "NAME" identifier ] [ "RETENTION" unsigned_integer ]
                  [ "OF" projection_list ] [ "FILTER" condition ] ;     (* after END, table UDFs only *)
 
@@ -511,6 +512,7 @@ test_annotation   ::= "@" ( "Test" | "TestClassification" | "TestSetUp" | "TestT
 
 - `c:ISCLOSED` (one `:`) on a declared cursor is a cursor attribute written wrong, not a library member (`HANA-SYN-024`, QuickFix `Replace ':' with '::'`).
 - Test annotations belong only to `LANGUAGE SQLSCRIPT TEST` libraries, and only to member procedures without parameters (`HANA-SYN-029`). A test library may also hold members without annotations (helpers), and those may take parameters.
+- A table function names its return type after `RETURNS` in one of two ways: `TABLE (<columns>)`, or the name of a table type (`RETURNS "SALES"."acme.sales::tt_order"`, `RETURNS tt_order`): a `.hdbtabletype`, a `.hdbstructure`, a CDS type or a `CREATE TYPE ... AS TABLE`. The EBNF of `<return_table_type>` lists only `TABLE (...)` (SAP HANA SQL Reference Guide for SAP HANA Platform, "CREATE FUNCTION Statement (Procedural)" § Syntax), but the guides' own table functions name a table type there (SAP HANA SQLScript Reference for SAP HANA Platform and SAP HANA Cloud, SAP HANA SQLScript Reference, "CREATE OR REPLACE" § Example; SAP HANA Predictive Analysis Library (PAL), "Calling PAL Procedures in Parallel with Operator MAP_MERGE"), and the SQL embedded function writes it as `RETURNS <table_ref>` (SAP HANA SQLScript Reference for SAP HANA Platform, "SQL Embedded Function"). A name is the table type when it is one name (`[<schema>.]<name>`), not a built-in type and not a misspelling of one (`INTEGR`, `HANA-SYN-021`), and the next header clause, `AS`, `BEGIN` or the end of the header follows it. A scalar return always has a built-in type: `RETURNS INT`, or `RETURNS <name> <type>`. `parseRoutineHeader` (`src/analyzer/sql-header.ts`) gives both table forms `returnKind = 'table'`.
 - A function may `CALL` procedures and library procedures, provided they are read-only (a catalog fact, not checked offline). `SQLSCRIPT_LOGGING`'s `LOG` is the exception: it is not available in scalar UDFs (`HANA-SYN-029`).
 
 ### 4.2 Vector Engine DDL & Query Clauses `[CLOUD]`

@@ -770,7 +770,7 @@ header_decl      ::= [ "DECLARE" ] ( <proc_variable> | <proc_table_variable> | <
   2. **`DETERMINISTIC` Routine Side-Effect / Nondeterminism Check (`warning`):**
      - Inside `DETERMINISTIC` procedures or functions, warn on non-deterministic functions/values (`RAND`, `RAND_SECURE`, `SYSUUID`, `SESSION_CONTEXT`, `SESSION_USER`, `CURRENT_TIMESTAMP`, `CURRENT_UTCTIMESTAMP`, `CURRENT_DATE`, `CURRENT_TIME`, `CURRENT_UTCDATE`, `CURRENT_UTCTIME`, `CURRENT_MVCC_SNAPSHOT_TIMESTAMP`, `CURRENT_TRANSACTION_ISOLATION_LEVEL`, `NOW`) and sequence access (`.NEXTVAL`, `.CURRVAL`).
   3. **`RETURN` Statement Semantics by Routine Kind (`error`):**
-     - **Table UDF (`RETURNS TABLE (...)`):** A concrete SQLScript `BEGIN ... END` body (excluding `VIRTUAL`, `HEADER ONLY`, foreign language, and `ALTER FUNCTION` without `RETURNS`) MUST execute at least one `RETURN <table_expr_or_select>;` and MUST NOT use bare `RETURN;`.
+     - **Table UDF (`RETURNS TABLE (...)`, or `RETURNS <table type name>`: `sql-sqlscript.md` §4.1b):** A concrete SQLScript `BEGIN ... END` body (excluding `VIRTUAL`, `HEADER ONLY`, foreign language, and `ALTER FUNCTION` without `RETURNS`) MUST execute at least one `RETURN <table_expr_or_select>;` and MUST NOT use bare `RETURN;`.
      - **Scalar UDF / `PROCEDURE` / `TRIGGER` / `DO`:** `RETURN <expr>;` returning an expression is rejected; Scalar UDFs assign return variables directly and optionally exit with bare `RETURN;`, and `PROCEDURE`/`TRIGGER`/`DO` only allow bare `RETURN;`.
   4. **Loop Control (`BREAK` / `CONTINUE`) (`error`):**
      - `BREAK` and `CONTINUE` are rejected outside `LOOP`, `WHILE`, and `FOR` loop bodies (and inside exception handlers unless nested inside a handler-local loop).
