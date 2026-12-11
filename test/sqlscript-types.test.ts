@@ -164,6 +164,9 @@ test('declared types: arrays, tables, rows, named and unknown types', () => {
   assert.equal(declared('NVARCHAR(20) ARRAY'), 'NVARCHAR(20) ARRAY');
   assert.equal(declared('TABLE (id INT, "Name" NVARCHAR(10) NOT NULL)'), 'TABLE (ID INTEGER, Name NVARCHAR(10))');
   assert.equal(declared('TABLE (id INT) SEARCH KEY (id)'), 'TABLE (ID INTEGER)');
+  // Constraints of the declaration: no column, and no part of a column's type.
+  assert.equal(declared('TABLE (a INT PRIMARY KEY, b INT NOT NULL PRIMARY KEY, c DATE)'), 'TABLE (A INTEGER, B INTEGER, C DATE)');
+  assert.equal(declared('TABLE (a INT, b INT, c INT NOT NULL, PRIMARY KEY (a, b))'), 'TABLE (A INTEGER, B INTEGER, C INTEGER)');
   assert.equal(declared('ROW (a INT, b DATE)'), 'ROW (A INTEGER, B DATE)');
   assert.equal(declared('TABLE LIKE :lt_src'), 'TABLE');
   assert.equal(declared('ROW LIKE :cur'), 'ROW');

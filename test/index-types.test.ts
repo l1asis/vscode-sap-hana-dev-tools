@@ -240,6 +240,31 @@ test('HANA-LINT-405: a call of a scalar function of the index assigned to an und
   assert.deepEqual(analyzeDocument({ languageId: 'hanasql', text: sql, options: withIndex() }).filter((d) => d.ruleId === 'HANA-LINT-405'), []);
 });
 
+test('HANA-LINT-412: inserts into table variables typed by a table type, TABLE LIKE and a CALL of another file', () => {
+  const text = caller(
+    'DECLARE lt_like TABLE LIKE "app::orders";',
+    'DECLARE lt_cds TABLE LIKE "app::model.Item";',
+    'DECLARE lv_time TIME = CURRENT_TIME;',
+    'CALL "app::p_rows"(1, lt_bound, lt_times);',
+    ':it_orders.INSERT((1, 2.5));',
+    'INSERT INTO :lt_like (id, amt) VALUES (1, 2);',
+    'INSERT INTO :lt_like VALUES (1, 2.5, :lv_time, \'a label\');',
+    'INSERT INTO :lt_like VALUES (1, 2.5, :lv_time);',
+    ':lt_bound.INSERT((1, 2.5, \'10:75:00\'));',
+    ':lt_times.(id).INSERT((1, 2));',
+    'INSERT INTO :lt_cds VALUES (1);'
+  );
+  assert.deepEqual(findings(text, 'HANA-LINT-412', withIndex()), [
+    "(1, 2.5): Table variable 'it_orders' has 3 columns, and this insert gives 2 values.",
+    "amt: Table variable 'lt_like' has no column amt.",
+    "(1, 2.5, :lv_time): Table variable 'lt_like' has 4 columns, and this insert gives 3 values.",
+    '2: The column list names 1 column, and this insert gives 2 values.',
+  ]);
+  assert.deepEqual(findings(text, 'HANA-LINT-408', withIndex()), ["'10:75:00': '10:75:00' is no valid time and cannot become TIME."]);
+  // Without the index the columns are not known: silent.
+  for (const rule of ['HANA-LINT-408', 'HANA-LINT-412']) assert.deepEqual(findings(text, rule), [], rule);
+});
+
 // ---------------------------------------------------------------------------
 // Columns of a query
 // ---------------------------------------------------------------------------

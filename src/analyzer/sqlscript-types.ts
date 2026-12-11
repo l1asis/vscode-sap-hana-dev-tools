@@ -257,7 +257,16 @@ function columnList(code: readonly Token[], start: number, end: number, source: 
   for (const [s, e] of splitTopLevel(code, start, end)) {
     const nameTok = code[s];
     if (!nameTok || (nameTok.type !== 'word' && nameTok.type !== 'qident') || s + 1 >= e) return undefined;
-    columns.push({ name: normalizeSqlScriptName(nameTok), type: declaredType(code, s + 1, e, source) });
+    // A table constraint (`PRIMARY KEY (a, b)`) is no column.
+    if (nameTok.type === 'word' && up(nameTok) === 'PRIMARY' && up(code[s + 1]) === 'KEY') continue;
+    // Column constraints after the type: `PRIMARY KEY`, `NOT NULL` (§6.2).
+    let stop = e;
+    for (;;) {
+      if (stop - s > 3 && up(code[stop - 2]) === 'PRIMARY' && up(code[stop - 1]) === 'KEY') stop -= 2;
+      else if (stop - s > 3 && up(code[stop - 2]) === 'NOT' && up(code[stop - 1]) === 'NULL') stop -= 2;
+      else break;
+    }
+    columns.push({ name: normalizeSqlScriptName(nameTok), type: declaredType(code, s + 1, stop, source) });
   }
   return columns;
 }

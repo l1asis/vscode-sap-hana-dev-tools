@@ -1,0 +1,14 @@
+PROCEDURE "STAGE_ORDERS" (IN iv_order INTEGER, OUT ev_count INTEGER)
+  LANGUAGE SQLSCRIPT
+  SQL SECURITY INVOKER
+  READS SQL DATA
+AS
+BEGIN
+  DECLARE lt_stage TABLE (order_id INTEGER, picked_on DATE);
+  DECLARE lv_pickup TIME = CURRENT_TIME;
+  -- The table variable has two columns, and the row gives three values.
+  :lt_stage.INSERT((:iv_order, CURRENT_DATE, 1));
+  -- A TIME does not convert to DATE.
+  :lt_stage.INSERT((:iv_order, :lv_pickup));
+  ev_count = RECORD_COUNT(:lt_stage);
+END

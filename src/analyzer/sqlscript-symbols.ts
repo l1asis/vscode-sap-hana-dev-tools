@@ -207,6 +207,36 @@ export interface SqlScriptUndeclaredWrite {
   readonly routine: SqlScriptRoutine;
 }
 
+/** A name of the column list of an insert into a table variable. */
+export interface SqlScriptInsertColumn {
+  /** Normalized name (§8.2). */
+  readonly name: string;
+  /** The name token, double quotes included. */
+  readonly start: number;
+  readonly end: number;
+}
+
+/**
+ * An insert of one row of values into a table variable (type-rules.md §13): `INSERT INTO :<name> [(<columns>)]
+ * VALUES (<values>)`, or the table variable operator `:<name>[.(<columns>)].INSERT((<values>) [, <index>])`.
+ */
+export interface SqlScriptTableInsert {
+  readonly symbol: SqlScriptSymbol;
+  readonly form: 'INSERT INTO' | 'INSERT operator';
+  /** The table variable name token (without `:`). */
+  readonly start: number;
+  readonly end: number;
+  /** The column list; absent without one, and when an item is no single name. */
+  readonly columns?: readonly SqlScriptInsertColumn[];
+  /** `true` when the statement has a column list (also one that is not read). */
+  readonly hasColumnList: boolean;
+  /** The values, one span each. */
+  readonly values: readonly SqlScriptSpan[];
+  /** The parenthesized value list, parentheses included. */
+  readonly list: SqlScriptSpan;
+  readonly routine: SqlScriptRoutine;
+}
+
 /**
  * The target of `<name> [ '[' <i> ']' ] (= | :=) <call>` that names no visible symbol, where the value is a call
  * alone of a user-defined function, `[<schema> .] <name> ( <args> )`, that may return a table (type-rules.md
@@ -277,6 +307,8 @@ export interface SqlScriptSymbolTable {
   readonly undeclaredConditions: readonly SqlScriptUndeclaredCondition[];
   /** Assignment statements, in text order. */
   readonly assignments: readonly SqlScriptAssignment[];
+  /** Inserts of a row of values into a table variable, in text order. */
+  readonly tableInserts: readonly SqlScriptTableInsert[];
   /** Procedure calls in routine bodies, in text order. */
   readonly calls: readonly SqlScriptCall[];
   /** The normalized last name parts of the `LIBRARY` definitions of the text. */
@@ -356,6 +388,7 @@ class Resolver {
   readonly undeclaredCalls: SqlScriptUndeclaredCall[] = [];
   readonly undeclaredConditions: SqlScriptUndeclaredCondition[] = [];
   readonly assignments: SqlScriptAssignment[] = [];
+  readonly tableInserts: SqlScriptTableInsert[] = [];
   readonly calls: SqlScriptCall[] = [];
   private readonly seen = new Set<number>();
   private routine: SqlScriptRoutine = { start: 0, end: 0, bodyStart: 0, name: '', qualifier: '', kind: 'do', parametersRead: true, inLibrary: false };
@@ -1278,7 +1311,7 @@ class Resolver {
       }
       if (ctx === 'sql' && this.up(k) === 'INTO') {
         if (this.is(k - 1, /^(?:INSERT|UPSERT|REPLACE|MERGE)$/)) {
-          k = this.insertTarget(k + 1, to) - 1;
+          k = this.insertTarget(k + 1, to, this.is(k - 1, /^INSERT$/)) - 1;
         } else {
           k = this.targets(k + 1, to, 'SELECT ... INTO', this.code[to - 1]?.end) - 1;
         }
@@ -1301,23 +1334,66 @@ class Resolver {
     }
   }
 
-  /** The table of `INSERT | UPSERT | REPLACE | MERGE INTO` and its column list; returns the next index. */
-  private insertTarget(k: number, to: number): number {
+  /**
+   * The table of `INSERT | UPSERT | REPLACE | MERGE INTO` and its column list; returns the next index. `insert`: the
+   * statement is `INSERT`, whose `VALUES` into a table variable are recorded (type-rules.md §13).
+   */
+  private insertTarget(k: number, to: number, insert = false): number {
     let next: number;
+    let sym: SqlScriptSymbol | undefined;
+    const nameIdx = this.isColonQident(k) ? k + 1 : k;
     if (this.t(k)?.type === 'var' || this.isColonQident(k)) {
-      const sym = this.lookup(normalizeSqlScriptName(this.code[this.isColonQident(k) ? k + 1 : k]));
+      sym = this.lookup(normalizeSqlScriptName(this.code[nameIdx]));
       if (sym) this.record(sym, k, 3, 'definite', 'write', false, { effectiveAt: this.code[to - 1]?.end });
       next = k + (this.isColonQident(k) ? 2 : 1);
     } else {
       this.tableName(k, 'INTO');
       next = this.objectName(k);
     }
+    let columns: [number, number] | undefined;
     if (this.text(next) === '(' && !this.isQueryStart(next)) {
       const close = this.matchClose(next, to);
       for (const [a] of this.segments(next + 1, close)) this.role(a, 'column');
+      columns = [next + 1, close];
       next = close + 1;
     }
+    if (insert && sym && this.up(next) === 'VALUES' && this.text(next + 1) === '(') {
+      this.tableInsert(sym, 'INSERT INTO', nameIdx, columns, next + 1, to);
+    }
     return next;
+  }
+
+  /** Records an insert of the value list that opens at `open` into the table variable `sym` (type-rules.md §13). */
+  private tableInsert(sym: SqlScriptSymbol, form: SqlScriptTableInsert['form'], nameIdx: number, columns: [number, number] | undefined, open: number, to: number): void {
+    const close = this.matchClose(open, to);
+    if (this.text(close) !== ')' || close === open + 1 || this.isQueryStart(open)) return;
+    const values = this.segments(open + 1, close).map(([a, b]) => this.span(a, b - 1));
+    if (values.some((v) => !v)) return;
+    let names: SqlScriptInsertColumn[] | undefined;
+    if (columns) {
+      names = [];
+      for (const [a, b] of this.segments(columns[0], columns[1])) {
+        if (b !== a + 1 || !this.isName(a)) {
+          names = undefined;
+          break;
+        }
+        const t = this.code[a];
+        names.push({ name: normalizeSqlScriptName(t), start: t.start, end: t.end });
+      }
+    }
+    const name = this.code[nameIdx];
+    this.tableInserts.push({
+      symbol: sym,
+      form,
+      // `:lt` is one token: the name starts after the colon.
+      start: name.type === 'var' ? name.start + 1 : name.start,
+      end: name.end,
+      ...(names ? { columns: names } : {}),
+      hasColumnList: columns !== undefined,
+      values: values as SqlScriptSpan[],
+      list: { start: this.code[open].start, end: this.code[close].end },
+      routine: this.routine,
+    });
   }
 
   /**
@@ -1331,13 +1407,21 @@ class Resolver {
     const prev = this.up(k - 1);
     let write = prev === 'UPDATE' || (prev === 'FROM' && this.up(k - 2) === 'DELETE');
     let j = nameIdx + 1;
+    let columns: [number, number] | undefined;
     if (this.text(j) === '.') {
       j++;
       if (this.text(j) === '(') {
         const close = this.matchClose(j);
+        columns = [j + 1, close];
         j = this.text(close + 1) === '.' ? close + 2 : -1;
       }
       if (j > 0 && TABLE_VARIABLE_METHODS.has(this.up(j)) && this.text(j + 1) === '(') write = true;
+      // `:t.INSERT((<values>) [, <index>])`: the first argument is the row.
+      if (write && this.up(j) === 'INSERT' && this.text(j + 2) === '(') {
+        const args = this.segments(j + 2, this.matchClose(j + 1));
+        const [a, b] = args[0] ?? [0, 0];
+        if (b > a && this.text(a) === '(' && this.matchClose(a, b) === b - 1) this.tableInsert(sym, 'INSERT operator', nameIdx, columns, a, b);
+      }
     }
     this.record(sym, k, write ? 3 : 2, 'definite', write ? 'write' : 'read');
     return sym;
@@ -1491,6 +1575,7 @@ export function resolveSqlScriptSymbols(text: string): SqlScriptSymbolTable {
     undeclaredCalls: resolver.undeclaredCalls,
     undeclaredConditions: resolver.undeclaredConditions,
     assignments: resolver.assignments,
+    tableInserts: resolver.tableInserts,
     calls: resolver.calls,
     libraries,
   };

@@ -18,10 +18,11 @@
 > - SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA SQLScript Reference (QRC 3/2026), "CALL", "CALL: Internal Procedure Call", "CALL with Named Parameters", "Default Values for Parameters", "DEFAULT EMPTY for Tabular Parameters", "Any Table Type Parameter", "Library Members"
 > - SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA SQLScript Reference (QRC 3/2026), "CREATE PROCEDURE" § Syntax Elements, "CREATE FUNCTION" § Syntax Elements, "CREATE TYPE", "Table Variable Type Definition", "Row-Type Variable"
 > - SAP HANA Core Data Services (CDS) Reference for SAP HANA Platform (2.0 SPS 08), "CDS Primitive Data Types"
+> - SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA SQLScript Reference (QRC 3/2026), "SQL DML Statements on Table Variables", "Modifying the Content of Table Variables", "Supported Error Codes" (`ERR_SQL_INV_COLUMN` 260, `ERR_SQL_MANY_VALUES` 269, `ERR_SQL_FEW_VALUES` 270, `ERR_SQL_DPLC_COLUMN` 272); SAP HANA SQL Reference Guide for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA Database SQL Reference Guide (QRC 3/2026), "INSERT Statement (Data Manipulation)"
 >
-> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `406`) and `src/analyzer/sqlscript-kinds.ts` (`HANA-LINT-407`), `src/analyzer/sqlscript-literals.ts` (`HANA-LINT-408`, `409`), `src/analyzer/sqlscript-calls.ts` (`HANA-LINT-410`), `src/analyzer/sqlscript-functions.ts` (`HANA-LINT-411`), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8). The called procedure of a `CALL` (§11.2), for `HANA-LINT-401` – `403`, `407`, `410` and `HANA-LINT-008`: `src/analyzer/sqlscript-callees.ts`, on the workspace schema index (`workspace-index.md`). Type model and expression typer: `src/analyzer/sqlscript-types.ts` (§6 – §8), on the catalog `docs/specs/catalogs/type-conversions.json` (generated `src/analyzer/type-catalog.ts`, `npm run build:reference-catalogs`); the types of other files from the workspace schema index: `src/analyzer/sqlscript-index-types.ts` (§6.4).
+> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `406`) and `src/analyzer/sqlscript-kinds.ts` (`HANA-LINT-407`), `src/analyzer/sqlscript-literals.ts` (`HANA-LINT-408`, `409`), `src/analyzer/sqlscript-calls.ts` (`HANA-LINT-410`), `src/analyzer/sqlscript-functions.ts` (`HANA-LINT-411`), `src/analyzer/sqlscript-inserts.ts` (`HANA-LINT-412`), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8). The called procedure of a `CALL` (§11.2), for `HANA-LINT-401` – `403`, `407`, `410` and `HANA-LINT-008`: `src/analyzer/sqlscript-callees.ts`, on the workspace schema index (`workspace-index.md`). Type model and expression typer: `src/analyzer/sqlscript-types.ts` (§6 – §8), on the catalog `docs/specs/catalogs/type-conversions.json` (generated `src/analyzer/type-catalog.ts`, `npm run build:reference-catalogs`); the types of other files from the workspace schema index: `src/analyzer/sqlscript-index-types.ts` (§6.4).
 
-The rules of this file check that a SQLScript value or variable is used as its declaration allows, that every variable a routine assigns is declared once, and that every condition it signals or handles is declared. §6 – §8 define the types that the type checks compare: they report nothing by themselves. §9 checks the kind of a value (scalar, table, array, cursor) against its position, §10 a literal against the type of its target, §11 the arguments of a `CALL` against the parameters of the called procedure, §12 the arguments of a built-in function against its signatures and parameter types.
+The rules of this file check that a SQLScript value or variable is used as its declaration allows, that every variable a routine assigns is declared once, and that every condition it signals or handles is declared. §6 – §8 define the types that the type checks compare: they report nothing by themselves. §9 checks the kind of a value (scalar, table, array, cursor) against its position, §10 a literal against the type of its target, §11 the arguments of a `CALL` against the parameters of the called procedure, §12 the arguments of a built-in function against its signatures and parameter types, §13 the values of an insert into a table variable against its columns.
 
 ## 1. Principles
 
@@ -46,6 +47,7 @@ The rules of this file check that a SQLScript value or variable is used as its d
 | `HANA-LINT-409` | `Hint` | off | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A literal that fits only through an implicit conversion: a quoted number for a numeric target, a number for a string target. |
 | `HANA-LINT-410` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A `CALL` of a procedure of the same file or of the workspace schema index, a library member included, whose arguments do not fit its parameters: too many or too few, a named argument the procedure does not have or that is given twice, a value that is no variable for an `OUT` or `INOUT` parameter, a table for a scalar parameter or the reverse, a scalar type that does not convert. |
 | `HANA-LINT-411` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A call of a built-in function with a number of arguments that no signature takes, or with an argument whose type converts to none of the types its parameter accepts. |
+| `HANA-LINT-412` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | An insert of a row of values into a table variable whose columns are known: more or fewer values than columns, a column list that names a column the table variable does not have or names one twice, a value whose type does not convert to its column's. |
 
 ## 3. Writes
 
@@ -279,7 +281,7 @@ The typer reads the type text of a declaration (`SqlScriptSymbolDetail.type`, `s
 | :--- | :--- |
 | `<type> [( <n> [, <m>] )]`, a built-in type or synonym of §6.1 | `scalar`; for a spatial type the argument (an SRID) is ignored |
 | `<type> [( <n> [, <m>] )] ARRAY` | `array` of that `scalar` |
-| `TABLE ( <column> <type> {, ...} ) [SEARCH KEY ( ... )]` | `table` with the columns |
+| `TABLE ( <column> <type> {, ...} ) [SEARCH KEY ( ... )]` | `table` with the columns; a column's `NOT NULL` and `PRIMARY KEY` after its type are ignored, and a `PRIMARY KEY ( ... )` item is no column ("SQL DML Statements on Table Variables" § Constraints) |
 | `ROW ( <column> <type> {, ...} )` | `row` with the columns |
 | `TABLE LIKE ...`, `ROW LIKE ...`; `TABLE (...)`, the any table type of "Any Table Type Parameter" | `table` / `row`, columns not known; with the columns of a table or view of the index (§6.4) |
 | `LIKE <table>.<column>` (the type of a column) | the column's type, for a table or view of the index (§6.4); else `unknown` |
@@ -337,7 +339,7 @@ The workspace schema index (`workspace-index.md`) holds the table types, tables,
 | a table of a query (§8.2) | `table`, `view` | its columns |
 
 - A column's type is its type text read by §6.2 when that gives a built-in scalar or array type; else the column is `unknown`. The columns are known only when the index read them in full (`columnsComplete`); a view column without a type is `unknown`.
-- **CDS** `[XSC]` `[XSA]` `[HDI]`: the columns of `.hdbcds` and `.hdbdd` entities and views are `unknown`. A CDS type name such as `Integer` would read as a SQL type by §6.2, and `Binary(n)` as the wrong one (`VARBINARY(n)` in SQL); the mapping of "CDS Primitive Data Types" is not applied yet.
+- **CDS** `[XSC]` `[XSA]` `[HDI]`: the columns of `.hdbcds` and `.hdbdd` entities and views are `unknown`, their list included (`TABLE LIKE` gives a `table` without columns). A CDS type name such as `Integer` would read as a SQL type by §6.2, and `Binary(n)` as the wrong one (`VARBINARY(n)` in SQL); the mapping of "CDS Primitive Data Types" is not applied yet. An association or a structured element may stand for several SQL columns, so the element list is no column list either.
 - **Functions:** `RETURNS <type>` or `RETURNS <name> <type>`, one value of a built-in scalar or array type. Several return values, a table function (`RETURNS TABLE`, a returned table type) and any other text are `unknown`.
 - Unknown, and silent: every reference without the index (the command line and the tests, or `hanasql.sql.workspaceIndex` `false`); no match; two matches that end at different objects (one table type in two files); a match of another kind (a table named as a table type, a procedure called as a function); a synonym the index does not resolve; an object of the analyzed document itself.
 
@@ -693,6 +695,7 @@ A literal is the whole value: a literal of §6.3, also with a sign or in parenth
 | The value of `<name> = <literal>;` or `<name> := <literal>;` | the type of the variable or parameter |
 | The value of `<array>[<index>] = <literal>;` | the element type |
 | The value of `<row>.<field> = <literal>;` and `<table>.<column>[<index>] = <literal>;` | the type of the field or column of an inline `ROW (...)` / `TABLE (...)`, or of a table type, table or view of the index (§6.4) |
+| A value of an insert into a table variable (§13.2), when every value has its column | the column's type |
 
 Not a target: an array, table or row as a whole, a named type, `LIKE` (unless the index gives the column's type, §6.4), `AUTO`, an `INTO` list, an argument of `CALL` (§11 checks its kind and type, not its value), a name that two symbols of one scope share, and every symbol of a routine with `##IF` / `##ifdef` conditional compilation (§9.2).
 
@@ -934,4 +937,79 @@ DO BEGIN
   lv_n = ABS(:lv_day);                             -- no finding: DATE to a numeric type is not in the catalog
   lv_stamp = TO_TIMESTAMP(:lv_time);               -- no finding: a conversion function takes any value
 END;
+```
+
+## 13. Inserts into Table Variables
+
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "SQL DML Statements on Table Variables", "Modifying the Content of Table Variables" § Inserting Data Records into Table Variables, "Supported Error Codes" (`ERR_SQL_INV_COLUMN` 260, `ERR_SQL_MANY_VALUES` 269, `ERR_SQL_FEW_VALUES` 270, `ERR_SQL_DPLC_COLUMN` 272, `ERR_SQL_INS_LARGE_VALUE` 274); SAP HANA SQL Reference Guide for SAP HANA Platform, "INSERT Statement (Data Manipulation)" § Syntax Elements; SAP HANA Cloud, the same topics
+
+A row added to a table variable must match its columns, like a row added to a table. `HANA-LINT-412` compares the values of an insert with the columns of the table variable when the typer knows them (§6.2, §6.4): a `TABLE (...)` declaration, a table type, `TABLE LIKE`, or a `CALL` that binds the variable to an `OUT` table parameter. A literal that the column's type cannot hold is `HANA-LINT-408`'s, a literal that needs an implicit conversion `HANA-LINT-409`'s (§10.1).
+
+### 13.1 Facts
+
+<!-- wording: facts -->
+| Fact | Topic |
+| :--- | :--- |
+| `INSERT`, `UPDATE` and `DELETE` take a table variable as their table, written with `:`; the statements have the syntax of the statements on tables | "SQL DML Statements on Table Variables" |
+| `INSERT INTO <table> [( <column_list> )] VALUES ( <expression> [, ...] )` adds one row; a column list gives the columns in the order of the values, and without one the row has a value for every column in the table's order | "INSERT Statement (Data Manipulation)" |
+| `:<table_variable>.INSERT(( <value> [, ...] ) [, <index>])` adds one row, at `<index>` or at the end | "Modifying the Content of Table Variables" |
+| `:<table_variable>.( <column> [, ...] ).INSERT(( <value> [, ...] ) [, <index>])` gives values for the listed columns only; the other columns are `NULL` | "Modifying the Content of Table Variables" |
+| SAP HANA rejects an invalid column name (`ERR_SQL_INV_COLUMN`), too many values (`ERR_SQL_MANY_VALUES`), not enough values (`ERR_SQL_FEW_VALUES`), a column named twice (`ERR_SQL_DPLC_COLUMN`) and a value too large for its column (`ERR_SQL_INS_LARGE_VALUE`) | "Supported Error Codes" |
+| A table variable's declaration may carry `NOT NULL` and `PRIMARY KEY` constraints, which the DML statements check | "SQL DML Statements on Table Variables" § Constraints |
+
+**Read with care**, in favour of no finding where the guides leave it open (§1 rule 2):
+
+- **Operator without a column list.** The topic gives `:<table_variable>.INSERT((...))` one value per column, and leaves columns out only through a column list. A row with fewer values is reported as for `INSERT`.
+- **Constraints.** A `NULL` for a `NOT NULL` column and a repeated primary key fail only when the routine runs, with the data; they are not checked.
+
+### 13.2 Inserts
+
+The resolver records an insert into a table variable (`SqlScriptTableInsert`) for:
+
+| Written | Columns of the row |
+| :--- | :--- |
+| `INSERT INTO :<name> VALUES ( <values> )` | every column of the table variable, in its order |
+| `INSERT INTO :<name> ( <columns> ) VALUES ( <values> )` | the listed columns |
+| `:<name>.INSERT(( <values> ) [, <index>])` | every column |
+| `:<name>.( <columns> ).INSERT(( <values> ) [, <index>])` | the listed columns |
+
+The values are split at top-level commas. Each value goes into the column at its position, when the numbers agree and the column list names only columns of the table variable, each once.
+
+Not an insert of values, and not checked: `INSERT INTO :<name> <subquery>`, `:<name>.INSERT(:<other>)` (a table variable), `UPSERT`, `REPLACE` and `MERGE`, an insert into a table, and a column list with an item that is no single name.
+
+### 13.3 `HANA-LINT-412` — Insert Does Not Fit the Table Variable
+
+- **Trigger:** an insert of §13.2 into a table variable whose columns are known (§6.2, §6.4), in one of the rows below.
+- **Severity:** `error`.
+
+| # | Finding | Span | Message |
+| :--- | :--- | :--- | :--- |
+| 1 | A column of the column list that the table variable does not have | the column | `Table variable 'lt_orders' has no column amt.` |
+| 2 | A column the column list names twice | the second name | `Column id is named twice in this insert into 'lt_orders'.` |
+| 3 | More values than the table variable has columns, or than the column list names | from the first value too many to the last | `Table variable 'lt_orders' has 2 columns, and this insert gives 3 values.` / `The column list names 1 column, and this insert gives 2 values.` |
+| 4 | Fewer values | the value list | the same |
+| 5 | A value of a known scalar type (§8) that is no literal, where the conversion catalog (§7.3) gives `none` or `explicit` from its type to the column's on every target platform | the value | `Cannot insert a TIME value into column CREATED of 'lt_orders', which is declared as DATE: SAP HANA does not convert TIME to DATE.` / `...: SAP HANA converts TIME to TIMESTAMP only with CAST or a conversion function.` |
+
+A column is shown as the column list writes it, else by its normalized name (§6.4). An insert with a finding of row 1 or 2 gets none of rows 3 and 4, and an insert with a finding of rows 1 – 4 gets none of row 5, nor of `HANA-LINT-408` / `409`: its values have no certain columns.
+
+- **Not reported:** the cases of §13.2; a table variable whose columns are not known: an implicit table variable bound to a query, a named type that the index does not resolve, `TABLE LIKE` without the index or of a CDS entity (§6.4), the any table type `TABLE (...)`; a symbol that two symbols of one scope share, a routine with `##IF` / `##ifdef` conditional compilation (§9.2), a member routine of a `LIBRARY` body; a value of unknown type, `NULL`, a pair the conversion catalog does not hold (`undefined`); a column of unknown type (a view column without a type, §6.4); the constraints of §13.1.
+
+```sql
+-- Another file: TYPE "app::tt_orders" AS TABLE (id INTEGER, created TIME)
+PROCEDURE "app::p_stage" (IN iv_id INTEGER)
+AS BEGIN
+  DECLARE lt_orders TABLE (id INTEGER, created_on DATE);
+  DECLARE lt_typed "app::tt_orders";
+  DECLARE lv_time TIME = CURRENT_TIME;
+  INSERT INTO :lt_orders VALUES (:iv_id, CURRENT_DATE, 1);          -- HANA-LINT-412: 3 values for 2 columns
+  INSERT INTO :lt_orders (id, amt) VALUES (:iv_id, 1);             -- HANA-LINT-412: no column amt
+  INSERT INTO :lt_orders (id, id) VALUES (:iv_id, 1);              -- HANA-LINT-412: id named twice
+  :lt_orders.INSERT((:iv_id, :lv_time));                           -- HANA-LINT-412: TIME does not convert to DATE
+  :lt_orders.INSERT((:iv_id));                                     -- HANA-LINT-412: 1 value for 2 columns
+  :lt_typed.INSERT((:iv_id, '10:75:00'));                          -- HANA-LINT-408 with the index: no valid time
+
+  INSERT INTO :lt_orders VALUES (:iv_id, '2024-01-31');            -- no finding: a string converts to DATE
+  :lt_orders.(id).INSERT((:iv_id), 1);                             -- no finding: created_on is NULL
+  INSERT INTO :lt_orders SELECT id, CURRENT_DATE FROM orders;      -- no finding: a subquery is not checked
+END
 ```
