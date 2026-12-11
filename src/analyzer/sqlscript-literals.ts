@@ -2,14 +2,15 @@
  * `HANA-LINT-408`: a literal that the type of its target cannot hold; `HANA-LINT-409`: a literal that fits only
  * through an implicit conversion `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`.
  *
- * Checks the literal defaults of declarations and parameters and the literal values of assignments against the
- * declared type: the conversion catalog, the value limits of `type-conversions.json`, the length of a string and the
+ * Checks the literal defaults of declarations and parameters, the literal values of assignments and the literal values
+ * of an insert into a table variable (`sqlscript-inserts.ts`) against the declared type: the conversion catalog, the value limits of `type-conversions.json`, the length of a string and the
  * parts of a date or time. Numbers are compared as exact integers, never as floating-point values.
  *
  * Spec: `docs/specs/diagnostics/type-rules.md` §10. `HANA-LINT-409` is off by default (`DEFAULT_OFF_RULES`).
  */
 import type { Token } from '../formatter/tokenizer';
 import { calleesOf, type Callees, type CalleeSource } from './sqlscript-callees';
+import { insertTargets } from './sqlscript-inserts';
 import { symbolGuard } from './sqlscript-kinds';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
 import type { SqlScriptAssignment, SqlScriptSpan, SqlScriptSymbol, SqlScriptSymbolTable } from './sqlscript-symbols';
@@ -143,6 +144,11 @@ class LiteralChecker {
     }
     for (const a of this.table.assignments) {
       if (a.symbol && this.isTarget(a.symbol)) this.check(this.targetType(a.symbol, a), a.value);
+    }
+    // The values of an insert into a table variable, for their columns (§10.1).
+    for (const insert of this.table.tableInserts) {
+      if (!this.certain(insert.symbol) || insert.routine.inLibrary) continue;
+      for (const t of insertTargets(this.table.text, this.typer, insert) ?? []) this.check(t.column.type, t.value);
     }
   }
 

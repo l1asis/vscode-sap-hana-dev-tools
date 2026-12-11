@@ -15,7 +15,10 @@ import type { SqlScriptSymbolTable } from './sqlscript-symbols';
 import { normalizeSqlScriptName } from './sqlscript-symbols';
 import { objectReference, parseSqlType, UNKNOWN_TYPE, type SqlColumnType, type SqlTableType, type SqlType, type SqlTypeSource } from './sqlscript-types';
 
-/** CDS element types (`String(100)`, `Integer`) are no SQL types: their columns stay unknown (type-rules.md §6.4). */
+/**
+ * CDS element types (`String(100)`, `Integer`) are no SQL types, and an association or a structured element may stand
+ * for several columns: the columns of a CDS entity or view stay unknown (type-rules.md §6.4).
+ */
 const CDS_LANGUAGES = new Set(['hdbcds', 'hdbdd']);
 
 const isCode = (t: Token): boolean => t.type !== 'lineComment' && t.type !== 'blockComment';
@@ -99,10 +102,9 @@ export class IndexTypes implements SqlTypeSource {
   private columnsOf(o: IndexedObject): readonly SqlColumnType[] | undefined {
     if (this.columns.has(o)) return this.columns.get(o);
     let out: SqlColumnType[] | undefined;
-    if (o.columns && o.columnsComplete !== false) {
-      const cds = CDS_LANGUAGES.has(o.language);
+    if (o.columns && o.columnsComplete !== false && !CDS_LANGUAGES.has(o.language)) {
       out = o.columns.map((c) => {
-        const t = cds || !c.type ? UNKNOWN_TYPE : parseSqlType(c.type);
+        const t = !c.type ? UNKNOWN_TYPE : parseSqlType(c.type);
         return { name: c.name, type: (t.kind === 'scalar' && t.name) || t.kind === 'array' ? t : UNKNOWN_TYPE };
       });
     }

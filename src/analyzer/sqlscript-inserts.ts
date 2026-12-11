@@ -1,0 +1,147 @@
+/**
+ * `HANA-LINT-412`: an insert of a row of values into a table variable that does not fit its columns `[XSC]` `[XSA]`
+ * `[HDI]` `[CLOUD]`: more or fewer values than columns, a column list that names a column the table variable does not
+ * have or names one twice, and a value of known type that does not convert to its column's type.
+ *
+ * Reads `INSERT INTO :lt [(<columns>)] VALUES (...)` and `:lt[.(<columns>)].INSERT((...) [, <index>])` from the
+ * SQLScript resolver, and checks only a table variable whose columns the typer knows (§6.2, §6.4). A literal value is
+ * `HANA-LINT-408` / `409`'s (`sqlscript-literals.ts`), which take their target column from `insertTargets`.
+ *
+ * Spec: `docs/specs/diagnostics/type-rules.md` §13.
+ */
+import { calleesOf, type CalleeSource } from './sqlscript-callees';
+import { symbolGuard } from './sqlscript-kinds';
+import { sqlScriptSymbolsOf } from './sqlscript-rename';
+import type { SqlScriptSpan, SqlScriptSymbolTable, SqlScriptTableInsert } from './sqlscript-symbols';
+import { conversionMode, createSqlScriptTyper, formatSqlType, type SqlColumnType, type SqlScriptTyper, type SqlType } from './sqlscript-types';
+import { platformSet, type TargetPlatforms } from './target-platforms';
+import type { AnalyzerDiagnostic } from './types';
+
+const RULE = 'HANA-LINT-412';
+
+/** A value of an insert and the column it goes into. */
+export interface InsertTarget {
+  readonly value: SqlScriptSpan;
+  readonly column: SqlColumnType;
+  /** The column as the statement or the declaration names it. */
+  readonly shown: string;
+}
+
+const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** The columns of the table variable an insert writes, when the typer knows them all. */
+function columnsOf(typer: SqlScriptTyper, insert: SqlScriptTableInsert): readonly SqlColumnType[] | undefined {
+  const t: SqlType = typer.typeOfSymbol(insert.symbol);
+  return t.kind === 'table' && t.columns && t.columns.length > 0 ? t.columns : undefined;
+}
+
+/**
+ * The column of every value of `insert` (type-rules.md §13.2), or `undefined` when they are not certain: the columns
+ * of the table variable are not known, the column list is not read or names a column twice or one the table variable
+ * does not have, or the number of values differs from the number of columns.
+ */
+export function insertTargets(text: string, typer: SqlScriptTyper, insert: SqlScriptTableInsert): InsertTarget[] | undefined {
+  const columns = columnsOf(typer, insert);
+  if (!columns || (insert.hasColumnList && !insert.columns)) return undefined;
+  const targets: Array<{ column: SqlColumnType; shown: string }> = [];
+  if (insert.columns) {
+    const seen = new Set<string>();
+    for (const c of insert.columns) {
+      const column = columns.find((k) => k.name === c.name);
+      if (!column || seen.has(c.name)) return undefined;
+      seen.add(c.name);
+      targets.push({ column, shown: text.slice(c.start, c.end) });
+    }
+  } else {
+    for (const column of columns) targets.push({ column, shown: column.name });
+  }
+  if (targets.length !== insert.values.length) return undefined;
+  return targets.map((t, i) => ({ value: insert.values[i], ...t }));
+}
+
+class InsertChecker {
+  private readonly typer: SqlScriptTyper;
+  private readonly platforms: TargetPlatforms;
+
+  constructor(
+    private readonly table: SqlScriptSymbolTable,
+    platforms: TargetPlatforms | undefined,
+    typerSource: CalleeSource | undefined,
+    private readonly out: AnalyzerDiagnostic[]
+  ) {
+    this.platforms = platformSet(platforms);
+    this.typer = createSqlScriptTyper(table, this.platforms, calleesOf(table, typerSource));
+  }
+
+  run(): void {
+    const certain = symbolGuard(this.table);
+    for (const insert of this.table.tableInserts) {
+      if (!certain(insert.symbol) || insert.routine.inLibrary) continue;
+      const columns = columnsOf(this.typer, insert);
+      if (!columns || (insert.hasColumnList && !insert.columns)) continue;
+      const name = this.table.text.slice(insert.start, insert.end);
+      if (this.columnList(insert, columns, name)) continue;
+      if (this.count(insert, columns, name)) continue;
+      for (const t of insertTargets(this.table.text, this.typer, insert) ?? []) this.value(t, name);
+    }
+  }
+
+  private push(start: number, end: number, message: string): void {
+    this.out.push({ ruleId: RULE, category: 'lint', severity: 'error', message, start, end, fixes: [] });
+  }
+
+  /** Rows 1 and 2 of §13.3: a column the table variable does not have, a column named twice. `true` on a finding. */
+  private columnList(insert: SqlScriptTableInsert, columns: readonly SqlColumnType[], name: string): boolean {
+    let found = false;
+    const seen = new Set<string>();
+    for (const c of insert.columns ?? []) {
+      const written = this.table.text.slice(c.start, c.end);
+      if (!columns.some((k) => k.name === c.name)) {
+        this.push(c.start, c.end, `Table variable '${name}' has no column ${written}.`);
+        found = true;
+      } else if (seen.has(c.name)) {
+        this.push(c.start, c.end, `Column ${written} is named twice in this insert into '${name}'.`);
+        found = true;
+      }
+      seen.add(c.name);
+    }
+    return found;
+  }
+
+  /** Rows 3 and 4 of §13.3: more or fewer values than columns. `true` on a finding. */
+  private count(insert: SqlScriptTableInsert, columns: readonly SqlColumnType[], name: string): boolean {
+    const want = insert.columns?.length ?? columns.length;
+    const got = insert.values.length;
+    if (got === want) return false;
+    const has = insert.columns ? `The column list names ${plural(want, 'column')}` : `Table variable '${name}' has ${plural(want, 'column')}`;
+    const message = `${has}, and this insert gives ${plural(got, 'value')}.`;
+    if (got > want) this.push(insert.values[want].start, insert.values[got - 1].end, message);
+    else this.push(insert.list.start, insert.list.end, message);
+    return true;
+  }
+
+  /** Row 5 of §13.3: a value of known type that converts to the column's type on no target platform. */
+  private value(t: InsertTarget, name: string): void {
+    const target = t.column.type;
+    if (target.kind !== 'scalar' || !target.name) return;
+    const value = this.typer.typeOfRange(t.value.start, t.value.end);
+    // A literal is HANA-LINT-408's (§10.1).
+    if (value.kind !== 'scalar' || !value.name || value.literal) return;
+    const modes = this.platforms.map((p) => conversionMode(value, target, p));
+    if (!modes.every((m) => m === 'none' || m === 'explicit')) return;
+    const why = modes.includes('none')
+      ? `SAP HANA does not convert ${value.name} to ${target.name}.`
+      : `SAP HANA converts ${value.name} to ${target.name} only with CAST or a conversion function.`;
+    this.push(t.value.start, t.value.end, `Cannot insert a ${value.name} value into column ${t.shown} of '${name}', which is declared as ${formatSqlType(target)}: ${why}`);
+  }
+}
+
+/**
+ * Adds the `HANA-LINT-412` findings of `text` to `out` (type-rules.md §13). `source`: the workspace schema index, for
+ * the columns of table types, tables and views of other files (§6.4).
+ */
+export function checkTableInserts(text: string, platforms: TargetPlatforms | undefined, out: AnalyzerDiagnostic[], source?: CalleeSource): void {
+  const table = sqlScriptSymbolsOf(text);
+  if (table.routines.length === 0 || table.tableInserts.length === 0) return;
+  new InsertChecker(table, platforms, source, out).run();
+}
