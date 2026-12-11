@@ -1074,6 +1074,15 @@ test('hanasql: SOURCE, TARGET and the cast names keep their SQL scopes outside g
   assert.deepEqual(scopesOf(t, 'TARGET'), [], 'SQLScript body');
 });
 
+/**
+ * The `nth` `word` is R code and no SQL token. VS Code's R grammar may give a name its own scope (a named argument
+ * `data = x` is `variable.parameter.function-call.r`), so only `source.r` and the absence of SQL scopes are checked.
+ */
+const rCode = (tokens: readonly TmToken[], word: string, nth = 0): void => {
+  const s = scopesOf(tokens, word, nth);
+  assert.ok(s.includes('source.r') && !s.some((x) => x.endsWith('.hanasql')), `${word} #${nth}: ${s.join(' ') || '(none)'}`);
+};
+
 test('hanasql: the body of a LANGUAGE R / RLANG routine is R, the header and the code after it SQL', () => {
   const src = [
     'CREATE PROCEDURE score (IN input1 t_in, OUT result t_out)',
@@ -1095,8 +1104,8 @@ test('hanasql: the body of a LANGUAGE R / RLANG routine is R, the header and the
   assert.deepEqual(scopesOf(t, 'rows'), ['source.r', 'comment.line.number-sign.r']);
   assert.deepEqual(scopesOf(t, 'END', 0), ['source.r', 'string.quoted.double.r']);
   // R names are never SQL keywords
-  assert.deepEqual(scopesOf(t, 'data', 0), ['source.r']);
-  assert.deepEqual(scopesOf(t, 'result', 1), ['source.r']);
+  rCode(t, 'data', 0);
+  rCode(t, 'result', 1);
   // the closing END and the statement after the routine are SQL again
   assert.deepEqual(scopesOf(t, 'END', 1), ['keyword.control.flow.hanasql']);
   assert.deepEqual(scopesOf(t, 'SELECT'), ['keyword.other.dml.hanasql']);
@@ -1105,7 +1114,7 @@ test('hanasql: the body of a LANGUAGE R / RLANG routine is R, the header and the
 
 test('hanasql: a one-line LANGUAGE R routine ends at its inline END; the statement after it is SQL', () => {
   const one = tokenize('source.hanasql', 'CREATE PROCEDURE p (IN t "T") LANGUAGE RLANG AS BEGIN r <- t; END;\nSELECT data FROM rows_t;');
-  assert.deepEqual(scopesOf(one, 'r'), ['source.r']);
+  rCode(one, 'r');
   assert.deepEqual(scopesOf(one, 'END'), ['keyword.control.flow.hanasql']);
   assert.deepEqual(scopesOf(one, 'SELECT'), ['keyword.other.dml.hanasql']);
   assert.ok(!scopesOf(one, 'data').includes('source.r'));
@@ -1125,11 +1134,11 @@ test('hanasql: a one-line LANGUAGE R routine ends at its inline END; the stateme
   const closed = tokenize('source.hanasql', 'CREATE PROCEDURE p LANGUAGE R AS\nBEGIN\n  y <- c(1,\n  2); END;\nSELECT 1 FROM dummy;');
   assert.deepEqual(scopesOf(closed, 'SELECT'), ['keyword.other.dml.hanasql']);
   const open = tokenize('source.hanasql', 'CREATE PROCEDURE p LANGUAGE R AS\nBEGIN\n  y <- c(1,\n  2; END;\n  3)\nEND;');
-  assert.deepEqual(scopesOf(open, 'END', 0), ['source.r']);
+  rCode(open, 'END', 0);
   assert.deepEqual(scopesOf(open, 'END', 1), ['keyword.control.flow.hanasql']);
   // Negative: more R code after `end;`, and `; END;` inside an R string, stay R
   const more = tokenize('source.hanasql', 'CREATE PROCEDURE p LANGUAGE R AS BEGIN x <- end; y <- 1\n  s <- "a; END;"\nEND;');
-  assert.deepEqual(scopesOf(more, 'end'), ['source.r']);
+  rCode(more, 'end');
   assert.deepEqual(scopesOf(more, 'END', 0), ['source.r', 'string.quoted.double.r']);
   assert.deepEqual(scopesOf(more, 'END', 1), ['keyword.control.flow.hanasql']);
 });
