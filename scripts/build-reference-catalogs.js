@@ -101,7 +101,10 @@ ${rows}
 const OBJECT_KINDS = new Set(['view', 'table', 'procedure']);
 const NAME_RE = /^[A-Z_][A-Z0-9_]*$/;
 const SQL_TYPE_RE = /^[A-Z][A-Z0-9_ ]*(\(\d+(,\s*\d+)?\))?$/;
-const VIEW_FIELDS = new Set(['schema', 'name', 'kind', 'platforms', 'columns', 'cloudColumns', 'source', 'cloudSource']);
+const VIEW_FIELDS = new Set([
+  'schema', 'name', 'kind', 'platforms', 'columns', 'cloudColumns', 'deprecated', 'note', 'source', 'cloudSource',
+]);
+const VIEW_SCHEMAS = new Set(['_SYS_STATISTICS', 'SYS']);
 const AFL_FIELDS = new Set(['library', 'schema', 'name', 'platforms', 'signatures', 'source']);
 const badPlatforms = (list) => !Array.isArray(list) || list.length === 0 || list.some((x) => !PLATFORMS.has(x));
 
@@ -113,11 +116,18 @@ function validateSystemViews(catalog) {
     const id = `${o.schema}.${o.name}`;
     for (const k of Object.keys(o)) if (!VIEW_FIELDS.has(k)) errors.push(`${id}: unknown field ${k}`);
     if (!NAME_RE.test(o.schema) || !NAME_RE.test(o.name)) errors.push(`${id}: schema and name must be upper-case identifiers`);
+    if (!VIEW_SCHEMAS.has(o.schema)) errors.push(`${id}: unknown schema`);
     if (!OBJECT_KINDS.has(o.kind)) errors.push(`${id}: unknown kind ${o.kind}`);
     if (badPlatforms(o.platforms)) errors.push(`${id}: platforms must use the four tags`);
-    if (o.kind !== 'procedure' && !(o.columns && o.columns.length)) errors.push(`${id}: a ${o.kind} needs columns`);
+    // A deprecated view whose topic only names its replacement has no columns.
+    if (o.kind !== 'procedure' && !o.deprecated && !(o.columns && o.columns.length)) errors.push(`${id}: a ${o.kind} needs columns`);
+    if (o.deprecated !== undefined && o.deprecated !== true) errors.push(`${id}: deprecated is true or absent`);
+    if (o.note !== undefined && (typeof o.note !== 'string' || !o.note.trim())) errors.push(`${id}: note must be a non-empty string`);
     for (const c of [...(o.columns || []), ...(o.cloudColumns || [])]) {
-      if (!/^[A-Z_][A-Z0-9_$#]*$/.test(c.name) || !SQL_TYPE_RE.test(c.type)) errors.push(`${id}: bad column ${c.name} ${c.type}`);
+      // The type is absent where the guide prints none (`SYS.DUMMY`, `M_KERNEL_PROFILER.STATUS`).
+      if (!/^[A-Z_][A-Z0-9_$#]*$/.test(c.name) || (c.type !== undefined && !SQL_TYPE_RE.test(c.type))) {
+        errors.push(`${id}: bad column ${c.name} ${c.type}`);
+      }
     }
     if (o.cloudColumns && !o.platforms.includes('CLOUD')) errors.push(`${id}: cloudColumns without the CLOUD tag`);
     if (!o.source) errors.push(`${id}: source is required`);
@@ -161,19 +171,23 @@ export type SchemaObjectPlatform = 'XSC' | 'XSA' | 'HDI' | 'CLOUD';
 
 export interface SystemViewColumn {
   readonly name: string;
-  readonly type: string;
+  /** Absent where the guide prints no data type. */
+  readonly type?: string;
   readonly unit?: string;
 }
 
-/** A view, table or procedure of a system schema (\`_SYS_STATISTICS\`). */
+/** A view, table or procedure of a system schema (\`_SYS_STATISTICS\`, \`SYS\`). */
 export interface SystemViewEntry {
-  readonly schema: string;
+  readonly schema: '_SYS_STATISTICS' | 'SYS';
   readonly name: string;
   readonly kind: 'view' | 'table' | 'procedure';
   readonly platforms: readonly SchemaObjectPlatform[];
   readonly columns?: readonly SystemViewColumn[];
-  /** Columns of the Cloud reference when they differ. */
+  /** Columns of the Cloud reference when they differ beyond \`VARCHAR\` -> \`NVARCHAR\`. */
   readonly cloudColumns?: readonly SystemViewColumn[];
+  readonly deprecated?: true;
+  /** A short fact for the card (\`SYS.DUMMY\`). */
+  readonly note?: string;
 }
 
 export interface AflProcedureParam {

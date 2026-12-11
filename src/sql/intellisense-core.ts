@@ -15,7 +15,15 @@ import {
 import { KNOWN_LANGUAGES } from '../analyzer/keyword-sets';
 import { type CaseMode } from '../formatter/options';
 import { getConfigCompletions, getConfigHover } from './config-intellisense';
-import { getObjectCompletions, getObjectHover, getObjectSignatures } from './object-intellisense';
+import {
+  getBareSystemObjectCompletions,
+  getBareSystemObjectHover,
+  getObjectCompletions,
+  getObjectHover,
+  getObjectSignatures,
+  type ObjectCompletion,
+  type SystemObjectsMode,
+} from './object-intellisense';
 import type { SchemaIndex } from '../analyzer/schema-index';
 import {
   activeWorkspaceParameter,
@@ -64,6 +72,8 @@ export interface SqlIntelliSenseOptions {
   readonly topLevelStatements?: boolean;
   /** The workspace schema index (workspace-index.md §6); absent when the index is off. */
   readonly schemaIndex?: SchemaIndex;
+  /** `SYS` objects for bare names too (`all`, default) or only after `SYS.` / `PUBLIC.` (§7.6). */
+  readonly systemObjects?: SystemObjectsMode;
 }
 
 export type SqlCompletionKind =
@@ -608,6 +618,22 @@ function mapKeywordKind(entry: SqlKeywordEntry): SqlCompletionKind {
 /**
  * Computes offline SAP HANA SQL / SQLScript completions at `offset`.
  */
+/** A catalog object as a completion candidate (§7.3). */
+function fromObjectCompletion(o: ObjectCompletion, sortPrefix: string): SqlCompletionCandidate {
+  return {
+    label: o.label,
+    insertText: o.insertText,
+    filterText: o.insertText,
+    kind: o.kind === 'view' ? 'view' : 'function',
+    detail: o.detail,
+    documentation: o.documentation,
+    ...(o.deprecated ? { deprecated: 'Deprecated system view.' } : {}),
+    sortPrefix,
+    replaceStart: o.replaceStart,
+    replaceEnd: o.replaceEnd,
+  };
+}
+
 /** A workspace object or column as a completion candidate, before the keywords (workspace-index.md §6.2). */
 function fromWorkspaceCompletion(c: WorkspaceCompletion): SqlCompletionCandidate {
   return {
@@ -650,21 +676,14 @@ export function getSqlCompletions(
   if (state.inString) return [];
   if (options.templatePlaceholders && isTypingTemplatePlaceholder(text, offset)) return [];
 
-  // 0b. Objects of a cataloged schema after `_SYS_STATISTICS.`, `_SYS_AFL.`, `"SAP_PA_APL"."` (sql-intellisense.md §7)
+  // 0b. Objects of a cataloged schema after `_SYS_STATISTICS.`, `_SYS_AFL.`, `"SAP_PA_APL"."`, `SYS.`, `PUBLIC.`
+  // (sql-intellisense.md §7.3). A bare `SYS.` also offers the built-in libraries and functions (step 3).
   const objects = getObjectCompletions(text.slice(0, offset), platforms);
-  if (objects) {
-    return objects.map((o) => ({
-      label: o.label,
-      insertText: o.insertText,
-      filterText: o.insertText,
-      kind: o.kind === 'view' ? 'view' : 'function',
-      detail: o.detail,
-      documentation: o.documentation,
-      sortPrefix: '0',
-      replaceStart: o.replaceStart,
-      replaceEnd: o.replaceEnd,
-    }));
-  }
+  const sysObjects =
+    objects && objects.schema === 'SYS' && !objects.schemaQuoted && !state.inDoubleQuote
+      ? objects.items.map((o) => fromObjectCompletion(o, '0'))
+      : null;
+  if (objects && !sysObjects) return objects.items.map((o) => fromObjectCompletion(o, '0'));
   // Objects and columns of the workspace schema index (workspace-index.md §6.2)
   const workspace = options.schemaIndex
     ? getWorkspaceCompletions(text, offset, options.schemaIndex, state.inDoubleQuote)
@@ -765,9 +784,11 @@ export function getSqlCompletions(
         if (lowerPrefix && !fn.name.toLowerCase().startsWith(lowerPrefix)) continue;
         libCandidates.push(toFunctionCompletion(fn, text, offset, options, '2'));
       }
+      if (sysObjects) libCandidates.unshift(...sysObjects);
     }
     return libCandidates;
   }
+  if (sysObjects) return sysObjects;
 
   // Suppress SQL keyword noise after arbitrary `<table_or_alias>.`; workspace columns and schema objects only
   if (wordStart >= 1 && masked[wordStart - 1] === '.') {
@@ -789,9 +810,13 @@ export function getSqlCompletions(
       }));
   }
 
-  // 5. General identifier context: workspace objects in an object position, keywords, types, constants, and
-  // built-in functions
+  // 5. General identifier context: workspace objects in an object position, then `SYS` objects for a bare name of
+  // two or more characters (§7.3), keywords, types, constants, and built-in functions
   const candidates: SqlCompletionCandidate[] = (workspace ?? []).map(fromWorkspaceCompletion);
+  if ((options.systemObjects ?? 'all') === 'all') {
+    const hidden = new Set((workspace ?? []).map((c) => c.label.toUpperCase()));
+    for (const o of getBareSystemObjectCompletions(text, offset, platforms, hidden)) candidates.push(fromObjectCompletion(o, '0~'));
+  }
   const emittedUpper = new Set<string>();
 
   for (const fn of SQL_FUNCTIONS) {
@@ -890,6 +915,11 @@ export function getSqlHover(
   // Objects and columns of the workspace schema index (workspace-index.md §6.4)
   const workspaceHover = options.schemaIndex ? getWorkspaceHover(text, offset, options.schemaIndex) : null;
   if (workspaceHover) return workspaceHover;
+  // A bare name of a `SYS` object through its public synonym, after the workspace index (§7.4)
+  if ((options.systemObjects ?? 'all') === 'all') {
+    const bare = getBareSystemObjectHover(text, offset, platforms);
+    if (bare) return bare;
+  }
   if (state.inDoubleQuote) return null;
 
   const { masked } = state;

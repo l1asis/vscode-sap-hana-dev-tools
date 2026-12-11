@@ -112,7 +112,7 @@ Every artifact specification MUST contain:
 Catalogs MUST be valid, minifiable JSON arrays/objects so build scripts in `scripts/` can generate TextMate regexes, hover docs, and `.d.ts` files:
 
 - `sql-keywords.json` + `builtin-functions.json`: the **SQL word catalog** (schema below). The single source of every SQL / SQLScript word list.
-- `system-views.json`: views, tables and procedures of system schemas, facts only (schema §C.3; `_SYS_STATISTICS` now, more schemas with the Phase 4 live catalog).
+- `system-views.json`: views, tables and procedures of system schemas, facts only (schema §C.3; `_SYS_STATISTICS` and `SYS` now, more schemas with the Phase 4 live catalog).
 - `afl-procedures.json`: PAL, APL and BFL procedures with their ordered parameters (schema §C.4).
 - `configuration-parameters.json`: public configuration parameters of the Configuration Parameter References (schema §C.2).
 - `type-conversions.json`: SQL data types, synonyms, value limits, data type precedence and conversions, facts only (schema §C.5).
@@ -224,15 +224,20 @@ Generated: `src/sql/config-parameters.ts` (`npm run build:reference-catalogs`, `
 {
   "description": "...", "spec": "...",
   "objects": [
-    { "schema": "_SYS_STATISTICS", "name": "HOST_CS_UNLOADS",
+    { "schema": "_SYS_STATISTICS", "name": "HOST_CS_UNLOADS", // _SYS_STATISTICS | SYS
       "kind": "view",                              // view | table | procedure
       "platforms": ["XSC", "XSA", "HDI", "CLOUD"], // Platform reference -> XSC/XSA/HDI, Cloud reference -> CLOUD
       "columns": [{ "name": "SNAPSHOT_ID", "type": "TIMESTAMP", "unit": "Datetime" }],  // none for a procedure
       "cloudColumns": [],                          // only when the Cloud reference lists other columns
+      "deprecated": true,                          // only when the topic title marks the view deprecated
+      "note": "...",                               // own words, only where no topic gives columns (SYS.DUMMY)
       "source": "<guide>, \"<topic>\"", "cloudSource": "..." }
   ]
 }
 ```
+
+- A column's `type` is left out where the guide prints none. A view without `columns` is allowed only when `deprecated` is set, for a topic that names its replacement and nothing else.
+- `SYS`: `cloudColumns` is left out when the Cloud list equals the Platform list with `VARCHAR(n)` written `NVARCHAR(n)`. `VARCHAR` is a Cloud synonym of `NVARCHAR` (`type-conversions.json`, `aliases`), and the Cloud SQL Reference prints the target type. `_SYS_STATISTICS` keeps every Cloud list that differs.
 
 #### C.4 AFL procedure catalog
 
