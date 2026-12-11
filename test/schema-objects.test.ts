@@ -11,6 +11,8 @@ import { REPO_ROOT } from './helpers/conformance';
 import { analyzeDocument } from '../src/analyzer/dispatch';
 import { getSqlCompletions, getSqlHover, getSqlSignatureHelp } from '../src/sql/intellisense-core';
 import { AFL_PROCEDURES, SYSTEM_VIEWS } from '../src/sql/schema-objects';
+import { extractSchemaContent } from '../src/analyzer/schema-extract';
+import { SchemaIndex } from '../src/analyzer/schema-index';
 import { getXsjsCompletions, getXsjsHover } from '../src/xsjs/intellisense-core';
 import { XSJS_CATALOG } from '../src/xsjs/xsjs-catalog';
 import type { PlatformId } from '../src/analyzer/types';
@@ -42,9 +44,10 @@ test('catalogs: src/sql/schema-objects.ts is in sync (npm run build:reference-ca
 });
 
 test('catalogs: _SYS_STATISTICS views per edition, facts only', () => {
-  assert.equal(SYSTEM_VIEWS.length, 93);
-  assert.equal(SYSTEM_VIEWS.filter((v) => v.platforms.includes('XSC')).length, 91);
-  assert.equal(SYSTEM_VIEWS.filter((v) => v.platforms.includes('CLOUD')).length, 71);
+  const stats = SYSTEM_VIEWS.filter((v) => v.schema === '_SYS_STATISTICS');
+  assert.equal(stats.length, 93);
+  assert.equal(stats.filter((v) => v.platforms.includes('XSC')).length, 91);
+  assert.equal(stats.filter((v) => v.platforms.includes('CLOUD')).length, 71);
   const unloads = SYSTEM_VIEWS.find((v) => v.name === 'HOST_CS_UNLOADS');
   assert.ok(unloads?.columns?.some((c) => c.name === 'TABLE_NAME'));
   assert.ok(unloads?.cloudColumns?.some((c) => c.name === 'SITE_ID'), 'the Cloud reference adds SITE_ID');
@@ -59,6 +62,47 @@ test('catalogs: _SYS_STATISTICS views per edition, facts only', () => {
     assert.ok(!('description' in o));
     for (const c of o.columns ?? []) assert.ok(!('description' in c));
   }
+});
+
+const sysView = (name: string) => SYSTEM_VIEWS.find((v) => v.schema === 'SYS' && v.name === name);
+
+test('catalogs: SYS system and monitoring views per edition (sql-intellisense.md §7.2)', () => {
+  const sys = SYSTEM_VIEWS.filter((v) => v.schema === 'SYS');
+  const views = sys.filter((v) => v.kind === 'view');
+  assert.equal(sys.length, 632);
+  assert.equal(views.length, 631);
+  assert.equal(views.filter((v) => v.name.startsWith('M_')).length, 408);
+  assert.equal(views.filter((v) => v.platforms.includes('XSC')).length, 583);
+  assert.equal(views.filter((v) => v.platforms.includes('CLOUD')).length, 542);
+  assert.equal(views.filter((v) => v.cloudColumns).length, 185);
+  assert.deepEqual(sysView('M_TABLES')?.columns?.find((c) => c.name === 'RECORD_COUNT'), { name: 'RECORD_COUNT', type: 'BIGINT' });
+  assert.deepEqual(sysView('CDS_ENTITIES')?.platforms, ['XSC', 'XSA', 'HDI'], 'Platform only');
+  assert.deepEqual(sysView('ANALYTIC_MODELS')?.platforms, ['CLOUD'], 'Cloud only');
+  // Line-break artefacts of the HTML are undone: `ABSTRACT_ SQL_PLAN`, `URL TYPE`.
+  assert.ok(sysView('LDAP_PROVIDER_URLS')?.columns?.some((c) => c.name === 'URL_TYPE'));
+  // A column the guide prints without a type keeps none.
+  assert.deepEqual(sysView('M_KERNEL_PROFILER')?.columns?.find((c) => c.name === 'STATUS'), { name: 'STATUS' });
+  // Views of the additional contexts and views for internal use only are not cataloged.
+  assert.equal(sysView('CONVERT_INTERNAL_TYPE_INTO_NAME')?.platforms.includes('XSC'), false);
+  assert.equal(sysView('REMOTE_PUBLICATIONS'), undefined);
+});
+
+test('catalogs: SYS _RESET views, deprecated views and DUMMY', () => {
+  const base = sysView('M_BUFFER_CACHE_POOL_STATISTICS')!;
+  const reset = sysView('M_BUFFER_CACHE_POOL_STATISTICS_RESET')!;
+  assert.deepEqual(reset.columns, [...base.columns!, { name: 'RESET_TIME', type: 'TIMESTAMP' }]);
+  // One topic writes its base view `M__ASYNCHRONOUS_TABLE_REPLICAS`.
+  assert.deepEqual(sysView('M_ASYNCHRONOUS_TABLE_REPLICAS_RESET')?.columns?.at(-1), { name: 'RESET_TIME', type: 'TIMESTAMP' });
+  const columns = sysView('COLUMNS')!;
+  assert.equal(columns.deprecated, true);
+  assert.equal(columns.columns, undefined, 'the topic only names the replacements');
+  assert.equal(sysView('M_VOLUME_IO_STATISTICS')?.deprecated, true);
+  assert.equal(sysView('TABLES')?.deprecated, undefined);
+  const dummy = sysView('DUMMY')!;
+  assert.equal(dummy.kind, 'table');
+  assert.deepEqual(dummy.platforms, ['XSC', 'XSA', 'HDI', 'CLOUD']);
+  assert.deepEqual(dummy.columns, [{ name: 'DUMMY' }], 'no guide prints its data type');
+  assert.match(dummy.note ?? '', /One row/);
 });
 
 test('catalogs: PAL, APL and BFL procedures with ordered parameters', () => {
@@ -95,6 +139,15 @@ test('catalogs: the build rejects invalid entries', () => {
   assert.throws(() => validateSystemViews({ objects: [{ ...view, columns: [] }] }), /needs columns/);
   assert.throws(() => validateSystemViews({ objects: [{ ...view, kind: 'synonym' }] }), /unknown kind/);
   assert.throws(() => validateSystemViews({ objects: [{ ...view, description: 'x' }] }), /unknown field/);
+  assert.throws(() => validateSystemViews({ objects: [{ ...view, schema: 'SYS_DATABASES' }] }), /unknown schema/);
+  const sys = { ...view, schema: 'SYS' };
+  assert.doesNotThrow(() => validateSystemViews({ objects: [{ ...sys, columns: [{ name: 'C' }] }] }), 'a column without a type');
+  assert.throws(() => validateSystemViews({ objects: [{ ...sys, columns: [{ name: 'C', type: 'nvarchar' }] }] }), /bad column/);
+  assert.doesNotThrow(() => validateSystemViews({ objects: [{ ...sys, columns: undefined, deprecated: true }] }));
+  assert.throws(() => validateSystemViews({ objects: [{ ...sys, columns: undefined }] }), /needs columns/);
+  assert.throws(() => validateSystemViews({ objects: [{ ...sys, deprecated: false }] }), /deprecated is true or absent/);
+  assert.doesNotThrow(() => validateSystemViews({ objects: [{ ...sys, note: 'One row.' }] }));
+  assert.throws(() => validateSystemViews({ objects: [{ ...sys, note: ' ' }] }), /note must be a non-empty string/);
   const proc = { library: 'PAL', schema: '_SYS_AFL', name: 'PAL_X', platforms: ['CLOUD'], signatures: [[{ name: 'DATA', direction: 'IN', kind: 'table' }]], source: 's' };
   assert.doesNotThrow(() => validateAflProcedures({ procedures: [proc] }));
   assert.throws(() => validateAflProcedures({ procedures: [{ ...proc, library: 'R' }] }), /unknown library/);
@@ -132,9 +185,118 @@ test('completion: platform filter, case of quoted names, and unrelated qualifier
   assert.deepEqual(labels('SELECT "my col|" FROM t'), [], 'other quoted identifiers stay suppressed');
 });
 
+/** An index with one `.hdbtable` named `name` (workspace-index.md §2). */
+function indexWith(name: string): SchemaIndex {
+  const index = new SchemaIndex();
+  const file = `mem://ws/db/${name}.hdbtable`;
+  const text = `COLUMN TABLE ${name} (ID INTEGER)`;
+  index.set(file, extractSchemaContent({ text, languageId: 'hdbtable', file, root: 'mem://ws', path: `db/${name}.hdbtable` }));
+  return index;
+}
+
+test('completion: SYS objects after SYS. and PUBLIC., merged with the built-in libraries and functions', () => {
+  const sys = labels('SELECT * FROM SYS.|');
+  assert.ok(sys.includes('M_TABLES') && sys.includes('DUMMY') && sys.includes('TABLE_COLUMNS'));
+  assert.ok(sys.includes('SQLSCRIPT_STRING'), 'the built-in libraries stay');
+  const sqlscript = labels('SELECT * FROM SYS.SQLSCRIPT_|');
+  assert.ok(sqlscript.includes('SQLSCRIPT_ANALYZER_RULES') && sqlscript.includes('SQLSCRIPT_LOGGING'));
+  assert.deepEqual(labels('SELECT * FROM sys.m_tables|'), ['M_TABLES']);
+  assert.deepEqual(labels('SELECT * FROM "SYS".M_TABLES|'), ['M_TABLES'], 'a quoted schema offers the objects alone');
+  assert.deepEqual(labels('SELECT * FROM PUBLIC.DU|'), ['DUMMY']);
+  assert.match(complete('SELECT * FROM PUBLIC.DU|')[0].documentation, /Public synonym of `SYS\.DUMMY`\.$/);
+  assert.ok(!labels('SELECT * FROM SYS.CDS_|', 'cloud').includes('CDS_ENTITIES'), 'Platform only');
+  assert.ok(labels('SELECT * FROM SYS.CDS_|', 'hdi').includes('CDS_ENTITIES'));
+  assert.equal(complete('SELECT * FROM SYS.COLUMNS|').find((c) => c.label === 'COLUMNS')?.deprecated, 'Deprecated system view.');
+});
+
+test('completion: bare SYS names after FROM, JOIN and a FROM list comma, from two characters', () => {
+  const mt = complete('SELECT * FROM M_TAB|');
+  assert.ok(mt.some((c) => c.label === 'M_TABLES' && c.sortPrefix === '0~'), 'after the workspace objects, before the keywords');
+  assert.ok(labels('SELECT * FROM t JOIN M_TAB|').includes('M_TABLES'));
+  assert.ok(labels('SELECT * FROM t, DU|').includes('DUMMY'));
+  assert.ok(labels('select 1 from du|').includes('DUMMY'));
+  assert.ok(!labels('SELECT * FROM M|').includes('M_TABLES'), 'one character is not enough');
+  assert.ok(!labels('SELECT * FROM |').includes('M_TABLES'));
+  assert.ok(!labels('SELECT M_TAB| FROM t').includes('M_TABLES'), 'a select list is no relation');
+  assert.ok(!labels('INSERT INTO M_TAB|').includes('M_TABLES'), 'writing positions offer no system view');
+  assert.ok(!labels('CREATE TABLE M_TAB|').includes('M_TABLES'));
+  assert.ok(!labels('SELECT * FROM ANALYTIC_MOD|', 'xsc').includes('ANALYTIC_MODELS'), 'Cloud only');
+  assert.ok(!labels('-- SELECT * FROM M_TAB|').includes('M_TABLES'));
+  const qualified = getSqlCompletions(...at('SELECT * FROM M_TAB|'), { systemObjects: 'qualified' }).map((c) => c.label);
+  assert.ok(!qualified.includes('M_TABLES'));
+  const viaSys = getSqlCompletions(...at('SELECT * FROM SYS.M_TAB|'), { systemObjects: 'qualified' }).map((c) => c.label);
+  assert.ok(viaSys.includes('M_TABLES'), '`qualified` keeps SYS.');
+  // A workspace table named like a system view hides it.
+  const ws = getSqlCompletions(...at('SELECT * FROM USER|'), { schemaIndex: indexWith('USERS') });
+  assert.equal(ws.filter((c) => c.label.toUpperCase() === 'USERS').length, 1);
+  assert.equal(ws.find((c) => c.label.toUpperCase() === 'USERS')?.sortPrefix, '0');
+});
+
 // ---------------------------------------------------------------------------
 // hover
 // ---------------------------------------------------------------------------
+
+test('hover: SYS views with SYS., "SYS"., PUBLIC. and bare names', () => {
+  const card = hover('SELECT * FROM SYS.M_TAB|LES;')!;
+  assert.match(card, /^```sql\nSYS\.M_TABLES \(\n {2}SCHEMA_NAME NVARCHAR\(256\),/);
+  assert.match(card, /_Monitoring view_ · `\[XSC\]` `\[XSA\]` `\[HDI\]` `\[CLOUD\]`/);
+  assert.doesNotMatch(card, /Public synonym/);
+  assert.match(hover('SELECT * FROM "SYS"."TABLE_COL|UMNS";')!, /_System view_/);
+  assert.match(hover('SELECT * FROM PUBLIC.M_TAB|LES;')!, /Public synonym of `SYS\.M_TABLES`\.$/);
+  const bare = hover('SELECT * FROM m_tab|les t;')!;
+  assert.match(bare, /^```sql\nSYS\.M_TABLES \(/);
+  assert.match(bare, /Public synonym of `SYS\.M_TABLES`; an object of this name in the current schema comes first\.$/);
+  assert.match(hover('SELECT * FROM a JOIN "M_TAB|LES" b ON 1 = 1;')!, /SYS\.M_TABLES/);
+  assert.match(hover('SELECT * FROM a, M_TAB|LES;')!, /SYS\.M_TABLES/);
+  assert.match(hover('SELECT * FROM RESULT_CA|CHE;')!, /SYS\.RESULT_CACHE/, 'a hint word in FROM names the view');
+});
+
+test('hover: the DUMMY card, deprecated views and the Cloud column types', () => {
+  const dummy = hover('SELECT 1 AS one FROM DU|MMY;')!;
+  assert.match(dummy, /^```sql\nSYS\.DUMMY \(\n {2}DUMMY\n\)\n```/);
+  assert.match(dummy, /_System table_ · `\[XSC\]` `\[XSA\]` `\[HDI\]` `\[CLOUD\]`/);
+  assert.match(dummy, /One row whose column `DUMMY` holds `'X'`/);
+  assert.match(dummy, /`SYS\.DUMMY` and `PUBLIC\.DUMMY` need a synonym/);
+  assert.match(dummy, /Public synonym of `SYS\.DUMMY`; an object of this name/);
+  assert.match(hover('SELECT * FROM SYS.COLU|MNS;')!, /^```sql\nSYS\.COLUMNS\n```[\s\S]*\*\*Deprecated\.\*\* The guide lists no columns\./);
+  assert.match(hover('SELECT * FROM SYS.M_VOLUME_IO_STATIS|TICS;')!, /\*\*Deprecated\.\*\*$/m);
+  assert.match(hover('SELECT * FROM M_KERNEL_PROF|ILER;')!, /\n {2}STATUS\n\)/, 'a column without a type');
+  // VARCHAR is NVARCHAR in SAP HANA Cloud: a view without a Cloud list shows it so for `cloud` alone.
+  assert.match(hover('SELECT * FROM M_TAB|LES;')!, /IS_COLUMN_TABLE VARCHAR\(5\)/);
+  assert.match(hover('SELECT * FROM M_TAB|LES;', 'cloud')!, /IS_COLUMN_TABLE NVARCHAR\(5\)/);
+  const adapters = hover('SELECT * FROM SYS.ADAPT|ERS;')!;
+  assert.match(adapters, /\*\*SAP HANA Cloud:\*\* adds `OWNER_NAME`, `HAS_OBJECT_PRIVILEGE`\./);
+  assert.match(hover('SELECT * FROM SYS.CDS_ENTIT|IES;', 'cloud')!, /Not documented for the target platforms/);
+});
+
+test('hover: no SYS card for bare names outside a read position', () => {
+  assert.equal(hover('SELECT tab|les FROM t;'), null, 'a column');
+  assert.equal(hover('SELECT t.m_tab|les FROM t;'), null, 'a qualified column');
+  assert.equal(hover('SELECT * FROM s.m_tab|les;'), null, 'another schema');
+  assert.equal(hover('SELECT * FROM m_tab|les.x;'), null, 'a qualifier');
+  assert.equal(hover('CREATE COLUMN TABLE us|ers (a INT);'), null, 'a defined name');
+  assert.equal(hover('INSERT INTO us|ers VALUES (1);'), null, 'a written table');
+  assert.equal(hover('SELECT * FROM m_tab|les(1);'), null, 'a table function');
+  assert.equal(hover('WITH tables AS (SELECT 1 AS a FROM DUMMY) SELECT * FROM tab|les;'), null, 'a common table expression');
+  assert.equal(hover('WITH x (a) AS (SELECT 1 FROM DUMMY), users AS (SELECT 2 FROM DUMMY) SELECT * FROM x JOIN us|ers ON 1 = 1;'), null);
+  assert.equal(hover("SELECT 'FROM m_tab|les' FROM t;"), null, 'a string');
+  assert.equal(hover('-- SELECT * FROM m_tab|les'), null, 'a comment');
+  assert.equal(hover('SELECT * FROM no_such_vi|ew;'), null);
+  // `qualified` turns bare names off and keeps SYS. and PUBLIC.
+  const opts = { systemObjects: 'qualified' as const };
+  assert.equal(getSqlHover(...at('SELECT * FROM DU|MMY;'), opts), null);
+  assert.ok(getSqlHover(...at('SELECT * FROM SYS.DU|MMY;'), opts));
+  assert.ok(getSqlHover(...at('SELECT * FROM PUBLIC.DU|MMY;'), opts));
+  // A workspace object of the same name comes first.
+  const ws = getSqlHover(...at('SELECT * FROM US|ERS;'), { schemaIndex: indexWith('USERS') })!.markdown;
+  assert.doesNotMatch(ws, /SYS\.USERS/);
+  assert.match(ws, /ID INTEGER/);
+});
+
+test('hover: SYS.<name>( is a call, not a view', () => {
+  assert.equal(hover('SELECT * FROM SYS.M_TAB|LES(1);'), null);
+  assert.match(hover('SELECT * FROM SYS.VALIDATE_USERGROUP_CONNECT_RESTRI|CTION(a);') ?? '', /VALIDATE_USERGROUP_CONNECT_RESTRICTION/);
+});
 
 test('hover: view card with columns, units and edition differences', () => {
   const card = hover('SELECT * FROM _SYS_STATISTICS.HOST_CS_UNLO|ADS;')!;

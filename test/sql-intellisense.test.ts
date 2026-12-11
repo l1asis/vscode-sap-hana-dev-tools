@@ -580,8 +580,10 @@ test('SQL IntelliSense: hints have hover and completion inside a hint list only'
   assert.match(lag.markdown, /SAP HANA hint \(.*\) · Result Cache\./);
   assert.match(lag.markdown, /hana_sr/);
   assert.ok(getSqlHover(sql, at(sql, 'RESULT_CACHE')), 'hover on the hint RESULT_CACHE');
-  // the system view and a hint argument are names
-  assert.equal(getSqlHover(sql, at(sql, 'result_cache')), null);
+  // the system view and a hint argument are names: the view gets its own card (§7.4), not the hint's
+  const view = getSqlHover(sql, at(sql, 'result_cache'))?.markdown ?? '';
+  assert.match(view, /^```sql\nSYS\.RESULT_CACHE \(/);
+  assert.doesNotMatch(view, /SAP HANA hint/);
   assert.equal(getSqlHover('SELECT hash_join FROM t;', 8), null);
   // a pragma that is also a hint keeps its hover everywhere
   const pragma = getSqlHover('DO BEGIN #[NO_INLINE] SELECT 1 FROM DUMMY; END;', 12);
