@@ -9,6 +9,8 @@
  */
 import { tokenize, type Token } from '../formatter/tokenizer';
 import { SQL_FUNCTIONS, type SqlFunctionEntry } from '../sql/sql-catalog';
+import type { ObjectReference } from './schema-index';
+import type { Callees } from './sqlscript-callees';
 import type { SqlScriptOccurrence, SqlScriptSymbol, SqlScriptSymbolTable } from './sqlscript-symbols';
 import { WORD_OPERATORS } from './keyword-sets';
 import { normalizeSqlScriptName } from './sqlscript-symbols';
@@ -172,10 +174,47 @@ function scalarType(name: string, args: readonly number[]): SqlScalarType | unde
   return t;
 }
 
+// ---- the workspace schema index (§6.4) ---------------------------------------------------------------------------
+
+/**
+ * The database objects of other files that a declaration or an expression names (§6.4): the workspace schema index.
+ * Each answer is `undefined` unless the reference names exactly one object of the kind asked for.
+ */
+export interface SqlTypeSource {
+  /** `<table_type>`: the table type that `ref` names, with its columns. */
+  tableType(ref: ObjectReference): SqlTableType | undefined;
+  /** The columns of the table or view that `ref` names (`TABLE LIKE`, `ROW LIKE`, `LIKE <table>.<column>`). */
+  tableColumns(ref: ObjectReference): readonly SqlColumnType[] | undefined;
+  /** The type of a call of the scalar function that `ref` names: its one return value. */
+  functionType(ref: ObjectReference): SqlType | undefined;
+  /** The type of the column that a name token in a query names (§8.2). */
+  columnType(tok: Token): SqlType | undefined;
+}
+
 // ---- declared types (§6.2) ---------------------------------------------------------------------------------------
 
 const isCode = (t: Token): boolean => t.type !== 'lineComment' && t.type !== 'blockComment';
 const up = (t: Token | undefined): string => (t && t.type === 'word' ? t.text.toUpperCase() : '');
+const isName = (t: Token | undefined): t is Token => t?.type === 'word' || t?.type === 'qident';
+
+/** The name parts `<a> [. <b>]...` that fill `[start, stop)` exactly; `undefined` for anything else. */
+function namePartsIn(code: readonly Token[], start: number, stop: number): Token[] | undefined {
+  const parts: Token[] = [];
+  for (let k = start; k < stop; k += 2) {
+    const t = code[k];
+    if (!isName(t) || (t.type === 'word' && t.text.includes(':'))) return undefined;
+    parts.push(t);
+    if (k + 1 < stop && code[k + 1].text !== '.') return undefined;
+  }
+  return parts.length > 0 && code[stop - 1] && isName(code[stop - 1]) ? parts : undefined;
+}
+
+/** `[<database> .] [<schema> .] <name>` as a reference of the index (workspace-index.md §3.2); the database is ignored. */
+export function objectReference(parts: readonly Token[]): ObjectReference | undefined {
+  if (parts.length === 0 || parts.length > 3) return undefined;
+  const name = normalizeSqlScriptName(parts[parts.length - 1]);
+  return parts.length > 1 ? { schema: normalizeSqlScriptName(parts[parts.length - 2]), name } : { name };
+}
 
 /** Index of the `)` that closes the `(` at `open`, or `-1`. */
 function closeParen(code: readonly Token[], open: number, end: number): number {
@@ -213,29 +252,44 @@ const unsignedInt = (t: Token | undefined): number | undefined =>
   t && t.type === 'number' && /^\d+$/.test(t.text) ? Number(t.text) : undefined;
 
 /** `<name> <type> [NOT NULL] {, ...}` of `ROW (...)` / `TABLE (...)`; `undefined` when a part does not read. */
-function columnList(code: readonly Token[], start: number, end: number): SqlColumnType[] | undefined {
+function columnList(code: readonly Token[], start: number, end: number, source: SqlTypeSource | undefined): SqlColumnType[] | undefined {
   const columns: SqlColumnType[] = [];
   for (const [s, e] of splitTopLevel(code, start, end)) {
     const nameTok = code[s];
     if (!nameTok || (nameTok.type !== 'word' && nameTok.type !== 'qident') || s + 1 >= e) return undefined;
-    columns.push({ name: normalizeSqlScriptName(nameTok), type: declaredType(code, s + 1, e) });
+    columns.push({ name: normalizeSqlScriptName(nameTok), type: declaredType(code, s + 1, e, source) });
   }
   return columns;
+}
+
+/** `<name> SEARCH KEY (<columns>)` ends at `stop`: the index of `SEARCH`, else `stop`. */
+function beforeSearchKey(code: readonly Token[], start: number, stop: number): number {
+  for (let k = start + 1; k + 2 < stop; k++) {
+    if (up(code[k]) === 'SEARCH' && up(code[k + 1]) === 'KEY' && code[k + 2].text === '(' && closeParen(code, k + 2, stop) === stop - 1) return k;
+  }
+  return stop;
 }
 
 /**
  * The type of the declaration tokens `[start, end)` (§6.2): a built-in type with its arguments and `ARRAY`,
  * `TABLE (...)` (`SEARCH KEY` allowed), `ROW (...)`, `[TABLE | ROW] LIKE ...`, a table type name; `NOT NULL` may
- * follow. `AUTO` and anything that does not read to `end` are `unknown`.
+ * follow. `AUTO` and anything that does not read to `end` are `unknown`. `source`: the index, for the table types,
+ * tables and views of other files (§6.4).
  */
-function declaredType(code: readonly Token[], start: number, end: number): SqlType {
+function declaredType(code: readonly Token[], start: number, end: number, source?: SqlTypeSource): SqlType {
   let stop = end;
   if (stop - start >= 3 && up(code[stop - 2]) === 'NOT' && up(code[stop - 1]) === 'NULL') stop -= 2;
   const first = code[start];
   if (!first || start >= stop) return UNKNOWN_TYPE;
   const w = up(first);
   if (w === 'TABLE' || w === 'ROW') {
-    if (up(code[start + 1]) === 'LIKE') return w === 'TABLE' ? { kind: 'table' } : { kind: 'row' };
+    if (up(code[start + 1]) === 'LIKE') {
+      const kind = w === 'TABLE' ? 'table' : 'row';
+      const parts = source ? namePartsIn(code, start + 2, stop) : undefined;
+      const ref = parts ? objectReference(parts) : undefined;
+      const columns = ref ? source!.tableColumns(ref) : undefined;
+      return columns ? { kind, columns } : { kind };
+    }
     if (code[start + 1]?.text !== '(') return UNKNOWN_TYPE;
     const close = closeParen(code, start + 1, stop);
     if (close < 0) return UNKNOWN_TYPE;
@@ -246,10 +300,18 @@ function declaredType(code: readonly Token[], start: number, end: number): SqlTy
     if (next !== stop) return UNKNOWN_TYPE;
     // `TABLE (...)`: the any table type, whose columns are known only when the routine is compiled.
     if (w === 'TABLE' && code.slice(start + 2, close).map((t) => t.text).join('') === '...') return { kind: 'table' };
-    const columns = columnList(code, start + 2, close);
+    const columns = columnList(code, start + 2, close, source);
     return columns ? { kind: w === 'TABLE' ? 'table' : 'row', columns } : UNKNOWN_TYPE;
   }
-  if (w === 'LIKE' || w === 'AUTO') return UNKNOWN_TYPE;
+  if (w === 'LIKE') {
+    // LIKE <table>.<column>: the column's type, for a table or view of the index.
+    const parts = source ? namePartsIn(code, start + 1, stop) : undefined;
+    const ref = parts && parts.length >= 2 && parts.length <= 3 ? objectReference(parts.slice(0, -1)) : undefined;
+    if (!ref) return UNKNOWN_TYPE;
+    const column = normalizeSqlScriptName(parts![parts!.length - 1]);
+    return source!.tableColumns(ref)?.find((c) => c.name === column)?.type ?? UNKNOWN_TYPE;
+  }
+  if (w === 'AUTO') return UNKNOWN_TYPE;
   if (w === 'ARRAY' && stop === start + 1) return { kind: 'array', element: UNKNOWN_TYPE };
   if (first.type !== 'word' && first.type !== 'qident') return UNKNOWN_TYPE;
   // A built-in type: <name> [( <n> [, <m>] )] [ARRAY]
@@ -270,20 +332,36 @@ function declaredType(code: readonly Token[], start: number, end: number): SqlTy
     const scalar = first.type === 'word' ? scalarType(first.text, args) : undefined;
     if (scalar) return isArray ? { kind: 'array', element: scalar } : scalar;
     if (first.type === 'word' && TYPES_BY_NAME.has(first.text.toUpperCase())) return UNKNOWN_TYPE;
-    if (!isArray && args.length === 0) return { kind: 'unknown', typeName: normalizeSqlScriptName(first) };
+    if (!isArray && args.length === 0) return tableTypeNamed(code, start, stop, source);
     return UNKNOWN_TYPE;
   }
-  // <schema>.<type>: a table type of another schema.
-  if (args.length === 0 && stop === start + 3 && code[start + 1].text === '.' && (code[start + 2].type === 'word' || code[start + 2].type === 'qident')) {
-    return { kind: 'unknown', typeName: `${normalizeSqlScriptName(first)}.${normalizeSqlScriptName(code[start + 2])}` };
+  // <schema>.<type>: a table type of another schema; `SEARCH KEY (...)` may follow a table type.
+  if (args.length === 0) {
+    const named = beforeSearchKey(code, start, stop);
+    if (named === start + 1 || (named === start + 3 && code[start + 1].text === '.' && isName(code[start + 2]))) return tableTypeNamed(code, start, named, source);
   }
   return UNKNOWN_TYPE;
 }
 
-/** The type that the declaration text `text` names (`DECIMAL(5, 2)`, `NVARCHAR(20) ARRAY`, `TABLE (id INT)`). */
-export function parseSqlType(text: string): SqlType {
+/**
+ * `<name>` or `<schema>.<name>` at `[start, stop)`, no built-in type: the table type of the index it names, else
+ * `unknown` with the type name.
+ */
+function tableTypeNamed(code: readonly Token[], start: number, stop: number, source: SqlTypeSource | undefined): SqlType {
+  const parts = namePartsIn(code, start, stop);
+  if (!parts) return UNKNOWN_TYPE;
+  const ref = objectReference(parts);
+  const resolved = ref ? source?.tableType(ref) : undefined;
+  return resolved ?? { kind: 'unknown', typeName: parts.map(normalizeSqlScriptName).join('.') };
+}
+
+/**
+ * The type that the declaration text `text` names (`DECIMAL(5, 2)`, `NVARCHAR(20) ARRAY`, `TABLE (id INT)`); with
+ * `source`, also a table type, `TABLE LIKE` and `LIKE <table>.<column>` of the index (§6.4).
+ */
+export function parseSqlType(text: string, source?: SqlTypeSource): SqlType {
   const code = tokenize(text, { collapseFormatOff: false }).filter(isCode);
-  return declaredType(code, 0, code.length);
+  return declaredType(code, 0, code.length, source);
 }
 
 /**
@@ -356,6 +434,10 @@ export interface SqlTypeScope {
   readonly variable?: (tok: Token) => SqlType | undefined;
   /** Platforms whose data type precedence must agree for an arithmetic result to get a name (§8.3); default all. */
   readonly platforms?: readonly PlatformId[];
+  /** The type of a call of the user-defined function `ref` (§8.4); `undefined` when it is not known. */
+  readonly routine?: (ref: ObjectReference) => SqlType | undefined;
+  /** The type of the column that a name token in a query names (§8.2); `undefined` when it is not known. */
+  readonly column?: (tok: Token) => SqlType | undefined;
 }
 
 const GLOBAL_FUNCTIONS: ReadonlyMap<string, SqlFunctionEntry> = new Map(
@@ -533,9 +615,12 @@ class Typer {
         const fn = t.type === 'word' ? GLOBAL_FUNCTIONS.get(w) : undefined;
         const sig = fn?.signatures[0] ?? '';
         if (fn && (fn.kind === 'niladic' || sig === fn.name || sig.startsWith(`${fn.name}[(`))) return catalogReturnType(fn.returnType) ?? UNKNOWN_TYPE;
+        return this.column(t);
       }
       return UNKNOWN_TYPE;
     }
+    // <qualifier>.<column> in a query
+    if (e === s + 3 && isName(t) && code[s + 1].text === '.' && isName(code[s + 2])) return this.column(code[s + 2]);
     // DATE'...', TIME'...', TIMESTAMP'...'
     if (e === s + 2 && code[s + 1].type === 'string' && (w === 'DATE' || w === 'TIME' || w === 'TIMESTAMP')) {
       const lit = stringLiteral(code[s + 1].text);
@@ -550,8 +635,36 @@ class Typer {
       const st = scalarType(code[s + 1].text, []);
       return st?.family === 'spatial' ? st : UNKNOWN_TYPE;
     }
+    const user = this.userCall(s, e);
+    if (user) return user;
     if (t.type === 'word' && code[s + 1]?.text === '(') return this.call(s, e);
     return UNKNOWN_TYPE;
+  }
+
+  /** The column a name token names in a query (§8.2), without a literal. */
+  private column(tok: Token): SqlType {
+    const t = this.scope.column?.(tok);
+    return t ? withoutLiteral(t) : UNKNOWN_TYPE;
+  }
+
+  /**
+   * `[<schema> .] <name> ( <args> )`, a call of a user-defined function (§8.4): its type when the scope knows it. A
+   * built-in function of `SYS`, `CAST`, `ARRAY` and a library member (`lib:f`) are no such call.
+   */
+  private userCall(s: number, e: number): SqlType | undefined {
+    const { code } = this;
+    let open = s;
+    while (isName(code[open]) && code[open + 1]?.text === '.') open += 2;
+    if (!isName(code[open]) || code[open + 1]?.text !== '(' || closeParen(code, open + 1, e) !== e - 1) return undefined;
+    const parts = namePartsIn(code, s, open + 1);
+    if (!parts) return undefined;
+    if (parts.length === 1 && parts[0].type === 'word') {
+      const w = up(parts[0]);
+      if (w === 'CAST' || w === 'ARRAY' || GLOBAL_FUNCTIONS.has(w)) return undefined;
+    }
+    const ref = objectReference(parts);
+    const t = ref ? this.scope.routine?.(ref) : undefined;
+    return t ? withoutLiteral(t) : undefined;
   }
 
   /** `:var[<i>]`, `:var.<field>`, `:var.<column>[<i>]` (§8.2). */
@@ -690,14 +803,25 @@ export function typeOfExpressionText(text: string, scope: SqlTypeScope = {}): Sq
 
 /** Types of the symbols of one file and of the expressions between them. */
 export interface SqlScriptTyper {
-  /** The declared type of a symbol (§6.4); `AUTO` takes its default's type. */
+  /** The declared type of a symbol (§6.2); `AUTO` takes its default's type. */
   typeOfSymbol(symbol: SqlScriptSymbol): SqlType;
   /** The type of the expression at the offsets `[start, end)` of the file. */
   typeOfRange(start: number, end: number): SqlType;
+  /** The type that a declaration text of another routine names (a parameter of the index, §6.2, §6.4). */
+  typeOfDeclaration(text: string): SqlType;
 }
 
-/** A typer over the symbols of `table` (sql-intellisense.md §8), for the platforms of the workspace. */
-export function createSqlScriptTyper(table: SqlScriptSymbolTable, platforms: readonly PlatformId[] = ALL_PLATFORMS): SqlScriptTyper {
+/**
+ * A typer over the symbols of `table` (sql-intellisense.md §8), for the platforms of the workspace. `callees`: the
+ * called procedures and the workspace schema index (§6.4); without them, only the file is read.
+ */
+export function createSqlScriptTyper(
+  table: SqlScriptSymbolTable,
+  platforms: readonly PlatformId[] = ALL_PLATFORMS,
+  callees?: Callees
+): SqlScriptTyper {
+  const source = callees?.types;
+  const routineNames = new Set(table.routines.map((r) => r.name));
   const code = table.tokens.filter(isCode);
   const occurrences = new Map<number, SqlScriptOccurrence>();
   for (const o of table.occurrences) if (o.kind === 'definite' && !o.declaration) occurrences.set(o.tokenStart, o);
@@ -724,6 +848,22 @@ export function createSqlScriptTyper(table: SqlScriptSymbolTable, platforms: rea
       const o = occurrences.get(tok.start);
       return o ? typeOfSymbol(o.symbol) : undefined;
     },
+    ...(source
+      ? {
+          // A routine of the file comes first (§11.2): a function of the index with its name is not read.
+          routine: (ref: ObjectReference) => (routineNames.has(ref.name) ? undefined : source.functionType(ref)),
+          column: (tok: Token) => source.columnType(tok),
+        }
+      : {}),
+  };
+
+  /** A table variable that a `CALL` binds: the type of the `OUT` table parameter it is bound to (§6.2). */
+  const boundByCall = (symbol: SqlScriptSymbol): SqlType => {
+    const arg = symbol.detail.boundBy;
+    const param = arg && callees ? callees.parameterOf(arg) : undefined;
+    if (!param || param.mode === 'IN') return { kind: 'table' };
+    const t = param.symbol ? typeOfSymbol(param.symbol) : param.type !== undefined ? parseSqlType(param.type, source) : UNKNOWN_TYPE;
+    return t.kind === 'table' ? t : { kind: 'table' };
   };
 
   const typeOfRange = (start: number, end: number): SqlType => {
@@ -737,7 +877,7 @@ export function createSqlScriptTyper(table: SqlScriptSymbolTable, platforms: rea
       case 'cursor':
         return { kind: 'cursor' };
       case 'table-variable':
-        return { kind: 'table' };
+        return symbol.detail.boundByCall ? boundByCall(symbol) : { kind: 'table' };
       case 'condition':
       case 'loop-variable':
         return UNKNOWN_TYPE;
@@ -749,7 +889,7 @@ export function createSqlScriptTyper(table: SqlScriptSymbolTable, platforms: rea
     if (b === a + 1 && up(code[a]) === 'AUTO') {
       return detail.initializer ? withoutLiteral(typeOfRange(detail.initializer.value.start, detail.initializer.value.end)) : UNKNOWN_TYPE;
     }
-    return declaredType(code, a, b);
+    return declaredType(code, a, b, source);
   };
 
   function typeOfSymbol(symbol: SqlScriptSymbol): SqlType {
@@ -763,7 +903,7 @@ export function createSqlScriptTyper(table: SqlScriptSymbolTable, platforms: rea
     return t;
   }
 
-  return { typeOfSymbol, typeOfRange };
+  return { typeOfSymbol, typeOfRange, typeOfDeclaration: (text) => parseSqlType(text, source) };
 }
 
 // ---- display ------------------------------------------------------------------------------------------------------

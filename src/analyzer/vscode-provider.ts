@@ -23,7 +23,7 @@ import {
 import { currentTargetPlatforms, onDidChangeTargetPlatforms } from './platform-tracker';
 import { resolveOptions } from '../formatter/options';
 import { registerWorkspaceAnalysis } from './vscode-workspace';
-import { calledNames, callsAny } from './workspace-analysis';
+import { indexNames, readsAny } from './workspace-analysis';
 import type { LanguageContribution } from './workspace-files';
 
 const DIAGNOSTIC_SOURCE = 'SAP HANA';
@@ -324,13 +324,13 @@ export function registerAnalyzerFeatures(languages: readonly LanguageContributio
   const selector: vscode.DocumentFilter[] = ANALYZER_LANGUAGES.map((language) => ({ language }));
 
   /**
-   * Open documents that call a routine by one of `names` are analyzed again, and so are the workspace results of
-   * closed files that call one (workspace-index.md §4.4).
+   * Open documents that name one of `names` are analyzed again, and so are the workspace results of closed files that
+   * name one (workspace-index.md §4.4).
    */
   const signaturesChanged = (names: ReadonlySet<string>): void => {
     for (const doc of vscode.workspace.textDocuments) {
       if (!resultsByUri.has(doc.uri.toString())) continue;
-      if (callsAny(calledNames(doc.getText(), doc.languageId), names)) scheduleRefresh(doc);
+      if (readsAny(indexNames(doc.getText(), doc.languageId), names)) scheduleRefresh(doc);
     }
     workspace.signaturesChanged(names);
   };

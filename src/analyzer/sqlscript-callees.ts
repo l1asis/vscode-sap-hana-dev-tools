@@ -9,6 +9,7 @@
  * Spec: `docs/specs/diagnostics/type-rules.md` §11.2.
  */
 import type { Token } from '../formatter/tokenizer';
+import { IndexTypes } from './sqlscript-index-types';
 import type { IndexedObject, IndexedParameter, ObjectReference, SchemaIndex } from './schema-index';
 import type { SqlScriptCall, SqlScriptCallArgument, SqlScriptRoutine, SqlScriptSymbol, SqlScriptSymbolTable } from './sqlscript-symbols';
 
@@ -67,6 +68,7 @@ export class Callees {
   private readonly conditional = new Map<SqlScriptRoutine, boolean>();
   private readonly aliases = new Map<SqlScriptRoutine, Map<string, ObjectReference>>();
   private code: readonly Token[] | undefined;
+  private indexTypes: IndexTypes | undefined;
 
   constructor(
     readonly table: SqlScriptSymbolTable,
@@ -79,6 +81,12 @@ export class Callees {
       else this.parameters.set(s.routine, [s]);
     }
     for (const d of table.duplicates) if (d.symbol.kind === 'parameter') this.repeated.add(d.symbol.routine);
+  }
+
+  /** The types of the index for this table (type-rules.md §6.4); `undefined` without the index. */
+  get types(): IndexTypes | undefined {
+    if (!this.source) return undefined;
+    return (this.indexTypes ??= new IndexTypes(this.source, this.table));
   }
 
   /** The procedure `call` calls, when it is certain. */

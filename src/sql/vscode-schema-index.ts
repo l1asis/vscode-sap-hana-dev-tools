@@ -6,7 +6,7 @@
 import * as vscode from 'vscode';
 import { DocumentCache, defineSlot } from '../analyzer/document-cache';
 import { extractSchemaContent, INDEX_LANGUAGES } from '../analyzer/schema-extract';
-import { changedCallableNames, SchemaIndex, type FileSchemaContent, type IndexedObject } from '../analyzer/schema-index';
+import { changedSignatureNames, SchemaIndex, type FileSchemaContent, type IndexedObject } from '../analyzer/schema-index';
 import { directoryReader, relativeTo } from '../analyzer/vscode-workspace';
 import {
   createExcludeMatcher,
@@ -94,7 +94,7 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
     current = next;
     const names = new Set<string>();
     for (const key of new Set([...before.keys(), ...next.keys()])) {
-      for (const n of changedCallableNames(before.contentOf(key), next.contentOf(key))) names.add(n);
+      for (const n of changedSignatureNames(before.contentOf(key), next.contentOf(key))) names.add(n);
     }
     // a synonym of the index before leads to a changed name too
     for (const n of before.withSynonymsOf(names)) names.add(n);
@@ -141,13 +141,13 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
     const before = current.contentOf(key);
     current.set(key, content);
     building?.set(key, content);
-    announce(changedCallableNames(before, content));
+    announce(changedSignatureNames(before, content));
   };
   const deleteFile = (key: string): void => {
     const before = current.contentOf(key);
     current.delete(key);
     building?.delete(key);
-    if (before) announce(changedCallableNames(before, undefined));
+    if (before) announce(changedSignatureNames(before, undefined));
   };
 
   const openDocument = (key: string): vscode.TextDocument | undefined =>

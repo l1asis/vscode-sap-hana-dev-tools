@@ -3,7 +3,7 @@
 > **Status:** Authoritative Specification (Phase 3)
 > **Applies to:** every analyzer language of `src/analyzer/dispatch.ts` (`ANALYZER_LANGUAGES`)
 > **Platforms:** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
-> **Code:** `src/analyzer/workspace-files.ts` (language mapping, exclusion globs, file discovery), `src/analyzer/workspace-analysis.ts` (one file, the options key, the names a file calls), `src/analyzer/workspace-summary.ts` (positions, summary text), `src/analyzer/workspace-node-fs.ts` (Node.js directory reader), `src/analyzer/vscode-workspace.ts` (commands, workspace results, watcher, summary channel), `src/analyzer/vscode-provider.ts` (shared options and diagnostic collection)
+> **Code:** `src/analyzer/workspace-files.ts` (language mapping, exclusion globs, file discovery), `src/analyzer/workspace-analysis.ts` (one file, the options key, the names a file reads from the index), `src/analyzer/workspace-summary.ts` (positions, summary text), `src/analyzer/workspace-node-fs.ts` (Node.js directory reader), `src/analyzer/vscode-workspace.ts` (commands, workspace results, watcher, summary channel), `src/analyzer/vscode-provider.ts` (shared options and diagnostic collection)
 
 The analyzer normally runs on open documents only (`rule-suppression.md` §1). Workspace analysis runs the same `analyzeDocument` over the files of the open folders and keeps the results in the Problems panel. The pure modules import no `vscode` API, so a command-line analyzer can reuse them.
 
@@ -94,11 +94,11 @@ group     ::= "{" glob { "," glob } "}" ;
 | `options` | The options of an open file: the `hanasql.analyze.*` categories, `rules`, `variableColon`, `fileNameConvention`, `styleConsistency`; the target platform set of `sql-intellisense.md` §11 (settings, then workspace markers); `hanasql.format.*` of the file's folder as `stylePreferences` (`style-rules.md` §2); the XSJS dialect of `xsjs-language-service.md` §7; `xsjsLexicalSyntax` from the current XSJS mode (§6.2 there). |
 | `schemaIndex` | The workspace schema index, as an open file reads it, while `hanasql.sql.workspaceIndex` is `true` (`workspace-index.md` §4.4); `schemaIndexFile` is the file's URI. The `CALL` checks of `type-rules.md` §11.2 read the procedures of other files through it. A run waits for a running index build to end before it analyzes the first file (§5), so it never reads an index that a build has not finished. |
 
-Because the options and the index are the same, opening an analyzed file gives the same diagnostics as its workspace result, as long as the text did not change and no procedure it calls changed meanwhile.
+Because the options and the index are the same, opening an analyzed file gives the same diagnostics as its workspace result, as long as the text did not change and no procedure it calls, or other object of the index it reads, changed meanwhile.
 
 The **options key** of a result is the options above as JSON, without the index, and with whether the index was read. The index is large and changes without any setting changing, so it is not compared; its changes reach the results through the signature changes of §4 instead.
 
-The **calls** of a result are the names that a file of a SQLScript language (`SQLSCRIPT_ANALYZER_LANGUAGES`) calls, as at its last analysis: the last name part of each call, the member of a library member call (`workspace-index.md` §4.4). Other languages have none. TypeScript diagnostics of XSJS files (`xsjs-language-service.md` §4, §5) are not part of a workspace result: the TypeScript service reports open files only.
+The **reads** of a result are the names that a file of a SQLScript language (`SQLSCRIPT_ANALYZER_LANGUAGES`) may read from the index, as at its last analysis: every name of its text after the last `::`, normalized, and both parts of a library member call (`workspace-index.md` §4.4). Other languages have none. TypeScript diagnostics of XSJS files (`xsjs-language-service.md` §4, §5) are not part of a workspace result: the TypeScript service reports open files only.
 
 Files are analyzed one after another, and the analysis yields to the event loop between files. An exception thrown by the analyzer for one file is caught; the file is listed as skipped with the reason `analyzer error`.
 
@@ -120,7 +120,7 @@ A **workspace result** is the diagnostic list of one file that the last run of �
 | A new file is created | Nothing; the next run finds it. |
 | `hanasql.analyze.*`, `hanasql.format.*`, the target platform set, the XSJS mode or the XSJS dialect change | Every workspace result of a closed file whose options key (§3) differs from that of its last analysis is analyzed again from disk, in the background and without a notification, after the open documents. |
 | `hanasql.sql.workspaceIndex` changes | The same: the options key holds whether the index is read. While the index is turned on, the pass waits for its build to end. |
-| The index announces names whose signature changed (`workspace-index.md` §4.4) | Every workspace result of a closed file whose calls (§3) hold one of the names is marked out of date, and a background pass as above analyzes it again from disk. |
+| The index announces names whose signature changed (`workspace-index.md` §4.4) | Every workspace result of a closed file whose reads (§3) hold one of the names is marked out of date, and a background pass as above analyzes it again from disk. |
 | `hanasql.analyze.enable` becomes `false` | Every workspace result is removed, as by Clear Workspace Diagnostics. |
 | A workspace folder is removed | The results of its files are removed. |
 | Clear Workspace Diagnostics | Every workspace result of a closed file is removed; open documents keep their diagnostics. The file watcher stops. |
@@ -205,7 +205,7 @@ A change of either setting does not touch existing workspace results (§4); it a
 
 | Module | Imports | Exports |
 | :--- | :--- | :--- |
-| `workspace-analysis.ts` | the analyzer, the SQLScript symbol table (pure) | `analyzeWorkspaceFile` (§3: the diagnostics of one text, with the index when given, and its calls), `analysisKey` (the options key of §3), `calledNames`, `callsAny` (the signature changes of §4) |
+| `workspace-analysis.ts` | the analyzer, the SQLScript symbol table (pure) | `analyzeWorkspaceFile` (§3: the diagnostics of one text, with the index when given, and its reads), `analysisKey` (the options key of §3), `indexNames`, `readsAny` (the signature changes of §4) |
 | `workspace-files.ts` | none (pure) | `createLanguageIndex`, `compileGlob`, `createExcludeMatcher`, `DEFAULT_WORKSPACE_EXCLUDE`, `discoverFiles` (takes a `DirectoryReader`), `relativeUriPath` (§2.1 paths), `WORKSPACE_MAX_FILE_BYTES`, `decodeFileText` (returns the text or a skip reason) |
 | `workspace-summary.ts` | none (pure) | `createPositionMapper` (offset -> line and character, `\r\n`, `\r` and `\n` as line breaks, as VS Code counts them), `formatWorkspaceSummary` |
 | `workspace-node-fs.ts` | `node:fs` | `nodeDirectoryReader(root)`: a `DirectoryReader` over a local folder |
@@ -233,7 +233,7 @@ A change of either setting does not touch existing workspace results (§4); it a
 - Relative URI paths: the folder itself, a file below it, a sibling folder whose name starts with the folder's name, a trailing `/`, a Windows drive letter in either case on either side, other letters still case-sensitive.
 - Decoding: byte order mark, binary, size limit. Positions: the three line breaks.
 - Summary: totals, sort orders, column alignment, status lines, `(none)`, skipped rows.
-- One file with the index (`analyzeWorkspaceFile`): a closed caller reports `HANA-LINT-410` against a procedure of another file only with the index; a signature change of the callee announces a name the caller calls, and the caller analyzed again reports the new signature; a change of the callee's body announces nothing. The options key is the same for two different indexes and differs between with and without the index.
+- One file with the index (`analyzeWorkspaceFile`): a closed caller reports `HANA-LINT-410` against a procedure of another file only with the index; a signature change of the callee announces a name the caller reads, and the caller analyzed again reports the new signature; a change of the callee's body announces nothing. The options key is the same for two different indexes and differs between with and without the index.
 - `samples/` without `samples/broken/` through `discoverFiles` and `nodeDirectoryReader`: every analyzable sample is found, and no file reports a `HANA-SYN-*` diagnostic (the sample contract of `AGENTS.md` §4). `samples/broken/` through the same path: each file reports exactly the rules of `samples/broken/README.md`.
 
 `test/host/workspace-index.test.ts`, in a VS Code extension host (`workspace-index.md` §9): Analyze Workspace reports `HANA-LINT-410` for a closed caller of a procedure of another file; a change of that procedure on disk updates the closed caller's result; a caller edited and closed keeps the finding of its file on disk; `hanasql.sql.workspaceIndex` `false` removes the finding and `true` brings it back.

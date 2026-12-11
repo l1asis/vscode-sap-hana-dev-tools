@@ -1,12 +1,13 @@
 /**
  * One file of workspace analysis (docs/specs/diagnostics/workspace-analysis.md §3, §4): its diagnostics, with the
- * workspace schema index when there is one, the options key its result is compared by, and the names it calls, which
- * decide whether a signature change of the index (workspace-index.md §4.4) concerns it. No `vscode` import, so a
+ * workspace schema index when there is one, the options key its result is compared by, and the names it may read from
+ * the index, which decide whether a signature change of the index (workspace-index.md §4.4) concerns it. No `vscode` import, so a
  * command-line analyzer can reuse it.
  */
 import { analyzeDocument, SQLSCRIPT_ANALYZER_LANGUAGES } from './dispatch';
 import type { SchemaIndex } from './schema-index';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
+import { normalizeSqlScriptName } from './sqlscript-symbols';
 import type { AnalyzerDiagnostic, AnalyzerOptions } from './types';
 
 export interface WorkspaceFileInput {
@@ -23,23 +24,35 @@ export interface WorkspaceFileInput {
 
 export interface WorkspaceFileAnalysis {
   readonly diagnostics: AnalyzerDiagnostic[];
-  /** The names the file calls (§3 calls); `undefined` for a language that calls none. */
-  readonly calls: ReadonlySet<string> | undefined;
+  /** The names the file may read from the index (`indexNames`); `undefined` for a language that reads none. */
+  readonly reads: ReadonlySet<string> | undefined;
 }
 
 /**
- * The names a text calls: the last name part of each call, the member of a library member call. `undefined` for a
- * language outside `SQLSCRIPT_ANALYZER_LANGUAGES`.
+ * The names a text may read from the index (workspace-index.md §4.4): the last name part of every name it writes, after
+ * the last `::` and normalized (§3.1), and both parts of a library member call (`lib:member`). A call, a table type, a
+ * table or view of a query and a function are all among them. `undefined` for a language outside
+ * `SQLSCRIPT_ANALYZER_LANGUAGES`.
  */
-export function calledNames(text: string, languageId: string): ReadonlySet<string> | undefined {
+export function indexNames(text: string, languageId: string): ReadonlySet<string> | undefined {
   if (!SQLSCRIPT_ANALYZER_LANGUAGES.has(languageId)) return undefined;
-  return new Set(sqlScriptSymbolsOf(text).calls.map((c) => c.callee));
+  const out = new Set<string>();
+  for (const t of sqlScriptSymbolsOf(text).tokens) {
+    if (t.type === 'qident') {
+      const name = normalizeSqlScriptName(t);
+      const at = name.lastIndexOf('::');
+      out.add(at < 0 ? name : name.slice(at + 2));
+    } else if (t.type === 'word' || t.type === 'var') {
+      for (const part of t.text.split(':')) if (part) out.add(part.toUpperCase());
+    }
+  }
+  return out;
 }
 
-/** Whether a file that calls `calls` calls one of `names`. */
-export function callsAny(calls: ReadonlySet<string> | undefined, names: ReadonlySet<string>): boolean {
-  if (!calls) return false;
-  for (const name of names) if (calls.has(name)) return true;
+/** Whether a file that reads `reads` reads one of `names`. */
+export function readsAny(reads: ReadonlySet<string> | undefined, names: ReadonlySet<string>): boolean {
+  if (!reads) return false;
+  for (const name of names) if (reads.has(name)) return true;
   return false;
 }
 
@@ -61,5 +74,5 @@ export function analyzeWorkspaceFile(input: WorkspaceFileInput): WorkspaceFileAn
     filePath,
     options: index ? { ...options, schemaIndex: index, schemaIndexFile: file } : options,
   });
-  return { diagnostics, calls: calledNames(text, languageId) };
+  return { diagnostics, reads: indexNames(text, languageId) };
 }

@@ -8,7 +8,7 @@ import * as vscode from 'vscode';
 import { currentTargetPlatforms } from './platform-tracker';
 import type { SchemaIndex } from './schema-index';
 import type { AnalyzerDiagnostic, AnalyzerOptions } from './types';
-import { analysisKey, analyzeWorkspaceFile, callsAny } from './workspace-analysis';
+import { analysisKey, analyzeWorkspaceFile, readsAny } from './workspace-analysis';
 import {
   createExcludeMatcher,
   createLanguageIndex,
@@ -77,13 +77,13 @@ interface Entry {
   /** The options key of the last analysis from disk (§3). */
   optionsKey?: string;
   /** The names the file called at its last analysis from disk (§3). */
-  calls?: ReadonlySet<string>;
+  reads?: ReadonlySet<string>;
 }
 
 interface Analyzed {
   readonly diagnostics: readonly SummaryDiagnostic[];
   readonly optionsKey: string;
-  readonly calls: ReadonlySet<string> | undefined;
+  readonly reads: ReadonlySet<string> | undefined;
 }
 
 type AnalyzeOutcome = Analyzed | { readonly skip: SkipReason };
@@ -137,7 +137,7 @@ async function unlessCancelled(promise: Promise<void>, token: vscode.Cancellatio
 const recordAnalysis = (entry: Entry, analyzed: Analyzed): void => {
   entry.diagnostics = analyzed.diagnostics;
   entry.optionsKey = analyzed.optionsKey;
-  entry.calls = analyzed.calls;
+  entry.reads = analyzed.reads;
 };
 
 export function registerWorkspaceAnalysis(
@@ -183,9 +183,9 @@ export function registerWorkspaceAnalysis(
     if ('skip' in decoded) return decoded;
     const index = host.schemaIndex();
     let diags: AnalyzerDiagnostic[];
-    let calls: ReadonlySet<string> | undefined;
+    let reads: ReadonlySet<string> | undefined;
     try {
-      ({ diagnostics: diags, calls } = analyzeWorkspaceFile({
+      ({ diagnostics: diags, reads } = analyzeWorkspaceFile({
         text: decoded.text,
         languageId: entry.languageId,
         filePath: entry.uri.fsPath,
@@ -206,7 +206,7 @@ export function registerWorkspaceAnalysis(
         })
       );
     }
-    return { diagnostics: summaryOf(diags), optionsKey: analysisKey(options, index !== undefined), calls };
+    return { diagnostics: summaryOf(diags), optionsKey: analysisKey(options, index !== undefined), reads };
   };
 
   /** Analyzes a closed entry again; a skipped file loses its result. */
@@ -477,7 +477,7 @@ export function registerWorkspaceAnalysis(
     let marked = false;
     for (const [key, entry] of results) {
       // an open document is analyzed again by vscode-provider.ts, and from disk when it closes
-      if (isOpen(entry.uri) || !callsAny(entry.calls, names)) continue;
+      if (isOpen(entry.uri) || !readsAny(entry.reads, names)) continue;
       outdated.add(key);
       marked = true;
     }

@@ -9,6 +9,7 @@
  * Spec: `docs/specs/diagnostics/type-rules.md` §10. `HANA-LINT-409` is off by default (`DEFAULT_OFF_RULES`).
  */
 import type { Token } from '../formatter/tokenizer';
+import { calleesOf, type Callees, type CalleeSource } from './sqlscript-callees';
 import { symbolGuard } from './sqlscript-kinds';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
 import type { SqlScriptAssignment, SqlScriptSpan, SqlScriptSymbol, SqlScriptSymbolTable } from './sqlscript-symbols';
@@ -123,11 +124,12 @@ class LiteralChecker {
   constructor(
     private readonly table: SqlScriptSymbolTable,
     platforms: TargetPlatforms | undefined,
+    callees: Callees,
     private readonly out: AnalyzerDiagnostic[]
   ) {
     this.code = table.tokens.filter(isCode);
     this.platforms = platformSet(platforms);
-    this.typer = createSqlScriptTyper(table, this.platforms);
+    this.typer = createSqlScriptTyper(table, this.platforms, callees);
     this.certain = symbolGuard(table);
   }
 
@@ -289,9 +291,17 @@ class LiteralChecker {
   }
 }
 
-/** Adds the `HANA-LINT-408` and `HANA-LINT-409` findings of `text` to `out` (type-rules.md §10). */
-export function checkLiteralValues(text: string, platforms: TargetPlatforms | undefined, out: AnalyzerDiagnostic[]): void {
+/**
+ * Adds the `HANA-LINT-408` and `HANA-LINT-409` findings of `text` to `out` (type-rules.md §10). `source`: the workspace
+ * schema index, for the columns of table types of other files (§6.4).
+ */
+export function checkLiteralValues(
+  text: string,
+  platforms: TargetPlatforms | undefined,
+  out: AnalyzerDiagnostic[],
+  source?: CalleeSource
+): void {
   const table = sqlScriptSymbolsOf(text);
   if (table.routines.length === 0) return;
-  new LiteralChecker(table, platforms, out).run();
+  new LiteralChecker(table, platforms, calleesOf(table, source), out).run();
 }
