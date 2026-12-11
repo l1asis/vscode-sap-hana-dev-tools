@@ -142,7 +142,7 @@ export class SymbolKinds {
     this.code = table.tokens.filter(isCode);
     this.code.forEach((t, i) => this.indexOf.set(t.start, i));
     this.platforms = platformSet(platforms);
-    this.typer = createSqlScriptTyper(table, this.platforms);
+    this.typer = createSqlScriptTyper(table, this.platforms, callees);
     for (const o of table.occurrences) if (o.kind === 'definite' && !o.declaration) this.references.set(o.tokenStart, o.symbol);
     this.certain = symbolGuard(table);
   }
@@ -201,7 +201,7 @@ export class SymbolKinds {
   parameterKind(param: CalleeParameter): Known | undefined {
     if (param.symbol) return this.known(param.symbol);
     if (param.type === undefined) return undefined;
-    const type = parseSqlType(param.type);
+    const type = this.typer.typeOfDeclaration(param.type);
     if (type.kind === 'table' || type.kind === 'array') return { kind: type.kind, type };
     return type.kind === 'scalar' && type.name ? { kind: 'scalar', type } : undefined;
   }

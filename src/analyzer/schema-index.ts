@@ -351,15 +351,24 @@ function parameterKey(params: readonly IndexedParameter[] | undefined, complete:
   return [(params ?? []).map((p) => [p.name, p.written, p.mode, p.type, p.hasDefault]), complete !== false];
 }
 
-/** What a call of another file reads of the content of a file (type-rules.md §11.2), by name. */
-function callables(content: FileSchemaContent | undefined): Map<string, string> {
+/** CDS element types are not read as SQL types (type-rules.md §6.4). */
+const CDS_LANGUAGES = new Set(['hdbcds', 'hdbdd']);
+
+/**
+ * What the analysis of another file reads of the content of a file, by name: the parameters of routines and library
+ * members (type-rules.md §11.2), the return type of functions, the columns of tables, views and table types (§6.4).
+ */
+function signatures(content: FileSchemaContent | undefined): Map<string, string> {
   const out = new Map<string, string>();
   const add = (name: string, value: unknown): void => {
     out.set(name, `${out.get(name) ?? ''}${JSON.stringify(value)}`);
   };
   for (const o of content?.objects ?? []) {
     if (o.kind === 'procedure' || o.kind === 'function') {
-      add(o.name, [o.kind, o.namespace, o.schema, ...parameterKey(o.parameters, o.parametersComplete)]);
+      add(o.name, [o.kind, o.namespace, o.schema, ...parameterKey(o.parameters, o.parametersComplete), o.returns ?? null]);
+    } else if (o.kind === 'table' || o.kind === 'view' || o.kind === 'tableType') {
+      const columns = o.columns?.map((c) => [c.name, c.type]) ?? null;
+      add(o.name, [o.kind, o.namespace, o.schema, CDS_LANGUAGES.has(o.language), columns, o.columnsComplete !== false]);
     } else if (o.kind === 'library') {
       const members = (o.members ?? []).map((m) => [m.kind, m.name, m.access, ...parameterKey(m.parameters, m.parametersComplete)]);
       add(o.name, [o.kind, o.namespace, o.schema, members]);
@@ -373,12 +382,13 @@ function callables(content: FileSchemaContent | undefined): Map<string, string> 
 }
 
 /**
- * The names (§1.1 `name`, and library member names) whose routine, library or synonym differs between two contents of
- * one file: a call by one of these names may now resolve to another signature.
+ * The names (§1.1 `name`, and library member names) whose signature differs between two contents of one file: a
+ * routine's parameters or return type, a library's members, a synonym's target, the columns of a table, view or table
+ * type. A reference by one of these names may now resolve to another signature.
  */
-export function changedCallableNames(before: FileSchemaContent | undefined, after: FileSchemaContent | undefined): Set<string> {
-  const a = callables(before);
-  const b = callables(after);
+export function changedSignatureNames(before: FileSchemaContent | undefined, after: FileSchemaContent | undefined): Set<string> {
+  const a = signatures(before);
+  const b = signatures(after);
   const out = new Set<string>();
   for (const [name, value] of a) if (b.get(name) !== value) out.add(name);
   for (const name of b.keys()) if (!a.has(name)) out.add(name);

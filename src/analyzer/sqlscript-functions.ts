@@ -11,6 +11,7 @@
 import { RESERVED } from '../formatter/keywords';
 import type { SqlFunctionEntry, SqlFunctionParamDoc } from '../sql/sql-catalog';
 import { paramsAt, signatureCount, SYS_FUNCTIONS, type ArgumentCount } from './function-signatures';
+import { calleesOf, type Callees, type CalleeSource } from './sqlscript-callees';
 import { SymbolKinds } from './sqlscript-kinds';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
 import type { SqlScriptRoutine, SqlScriptSpan, SqlScriptSymbolTable } from './sqlscript-symbols';
@@ -59,9 +60,10 @@ class FunctionChecker extends SymbolKinds {
   constructor(
     table: SqlScriptSymbolTable,
     platforms: TargetPlatforms | undefined,
+    callees: Callees,
     private readonly out: AnalyzerDiagnostic[]
   ) {
-    super(table, platforms);
+    super(table, platforms, callees);
     this.typeSpans = table.symbols.flatMap((s) => (s.detail.type ? [s.detail.type] : []));
     this.routineNames = new Set(table.routines.map((r) => r.name).filter(Boolean));
   }
@@ -162,9 +164,17 @@ class FunctionChecker extends SymbolKinds {
   }
 }
 
-/** Adds the `HANA-LINT-411` findings of `text` to `out` (type-rules.md §12). */
-export function checkFunctionArguments(text: string, platforms: TargetPlatforms | undefined, out: AnalyzerDiagnostic[]): void {
+/**
+ * Adds the `HANA-LINT-411` findings of `text` to `out` (type-rules.md §12). `source`: the workspace schema index, for
+ * the types of other files (§6.4).
+ */
+export function checkFunctionArguments(
+  text: string,
+  platforms: TargetPlatforms | undefined,
+  out: AnalyzerDiagnostic[],
+  source?: CalleeSource
+): void {
   const table = sqlScriptSymbolsOf(text);
   if (table.routines.length === 0) return;
-  new FunctionChecker(table, platforms, out).run();
+  new FunctionChecker(table, platforms, calleesOf(table, source), out).run();
 }

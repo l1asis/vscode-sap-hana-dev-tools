@@ -1324,7 +1324,8 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
   const checkPerf = opts.performance ?? true;
   const checkMig = (opts.migration ?? true) && !onlyPlatform(opts.targetPlatforms, 'xsc');
   const platforms = opts.targetPlatforms;
-  // The workspace schema index, for procedures of other files that a `CALL` calls (type-rules.md §11.2)
+  // The workspace schema index, for procedures of other files that a `CALL` calls and the types of other files
+  // (type-rules.md §6.4, §11.2)
   const callees: CalleeSource | undefined = opts.schemaIndex
     ? { index: opts.schemaIndex, ...(opts.schemaIndexFile !== undefined ? { file: opts.schemaIndexFile } : {}) }
     : undefined;
@@ -1761,9 +1762,9 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
     checkReadOnlyWrites(text, diagnostics, callees);
     checkDeclarations(text, diagnostics);
     checkValueKinds(text, platforms, diagnostics, callees);
-    checkLiteralValues(text, platforms, diagnostics);
+    checkLiteralValues(text, platforms, diagnostics, callees);
     checkCallArguments(text, platforms, diagnostics, callees);
-    checkFunctionArguments(text, platforms, diagnostics);
+    checkFunctionArguments(text, platforms, diagnostics, callees);
   }
 
   if (checkMig) {

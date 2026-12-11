@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { analyzeDocument } from '../src/analyzer/dispatch';
 import { extractSchemaContent, extractSchemaObjects } from '../src/analyzer/schema-extract';
-import { changedCallableNames, SchemaIndex } from '../src/analyzer/schema-index';
+import { changedSignatureNames, SchemaIndex } from '../src/analyzer/schema-index';
 import type { AnalyzerOptions } from '../src/analyzer/types';
 
 const ROOT = 'mem://ws';
@@ -265,7 +265,7 @@ test('index: parameter names as written, and lists that do not read in full', ()
 
 test('index: the names whose signatures change, and the synonyms that lead to them', () => {
   const content = (text: string, languageId = 'hdbprocedure') => extractSchemaContent({ text, languageId, file: 'f', root: '', path: 'f' });
-  const names = (a: ReturnType<typeof content> | undefined, b: ReturnType<typeof content> | undefined) => [...changedCallableNames(a, b)].sort();
+  const names = (a: ReturnType<typeof content> | undefined, b: ReturnType<typeof content> | undefined) => [...changedSignatureNames(a, b)].sort();
   const load = content(LOAD);
   assert.deepEqual(names(undefined, load), ['p_load']);
   assert.deepEqual(names(load, undefined), ['p_load']);

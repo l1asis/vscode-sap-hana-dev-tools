@@ -1,0 +1,367 @@
+/**
+ * Types from the workspace schema index for the SQLScript typer `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`: the table types,
+ * tables, views and scalar functions of other files that a routine names, and the columns a query reads from them.
+ *
+ * A reference is used only when it names exactly one object of the kind asked for (through synonyms, the analyzed
+ * document's own objects not counted) and the type text reads as a type; anything else stays `unknown`, and the rules
+ * built on the typer stay silent (type-rules.md §1 rule 1).
+ *
+ * Spec: `docs/specs/diagnostics/type-rules.md` §6.4, §8.2, §8.4. Pure TypeScript, no `vscode` import.
+ */
+import type { Token } from '../formatter/tokenizer';
+import type { IndexedObject, IndexedObjectKind, ObjectReference } from './schema-index';
+import type { CalleeSource } from './sqlscript-callees';
+import type { SqlScriptSymbolTable } from './sqlscript-symbols';
+import { normalizeSqlScriptName } from './sqlscript-symbols';
+import { objectReference, parseSqlType, UNKNOWN_TYPE, type SqlColumnType, type SqlTableType, type SqlType, type SqlTypeSource } from './sqlscript-types';
+
+/** CDS element types (`String(100)`, `Integer`) are no SQL types: their columns stay unknown (type-rules.md §6.4). */
+const CDS_LANGUAGES = new Set(['hdbcds', 'hdbdd']);
+
+const isCode = (t: Token): boolean => t.type !== 'lineComment' && t.type !== 'blockComment';
+const isName = (t: Token | undefined): boolean => t?.type === 'qident' || (t?.type === 'word' && !t.text.includes(':'));
+const up = (t: Token | undefined): string => (t?.type === 'word' ? t.text.toUpperCase() : '');
+const punct = (t: Token | undefined): string => (t?.type === 'punct' ? t.text : '');
+
+/** Words that end the `FROM` clause of a query block. */
+const FROM_END = /^(?:WHERE|GROUP|HAVING|ORDER|LIMIT|OFFSET|FOR|WITH|INTO|UNION|INTERSECT|EXCEPT|MINUS)$/;
+const SET_OPERATORS = /^(?:UNION|INTERSECT|EXCEPT|MINUS)$/;
+/** Words of a join before `JOIN`, left at the end of the item before it. */
+const JOIN_WORDS = /^(?:INNER|LEFT|RIGHT|FULL|OUTER|CROSS)$/;
+
+/** One table reference of a `FROM` clause. */
+interface FromItem {
+  /** `[<schema> .] <name>` alone, with an optional alias: the only form whose columns are read. */
+  readonly ref?: ObjectReference;
+  /** The normalized last name part, for a plain reference. */
+  readonly name?: string;
+  readonly alias?: string;
+  /** The name token, for a plain reference. */
+  readonly nameToken?: Token;
+}
+
+/** A query block: `SELECT` up to its end, with its `FROM` clause. */
+interface QueryBlock {
+  readonly from: number;
+  readonly fromEnd: number;
+  readonly items: readonly FromItem[];
+  /** Normalized aliases of the select list. */
+  readonly aliases: ReadonlySet<string>;
+  /** `ORDER` or `LIMIT` of a block after a set operator, which apply to the whole result: from here on unknown. */
+  readonly unionTail: number;
+}
+
+/** The types of the index for one symbol table (type-rules.md §6.4). */
+export class IndexTypes implements SqlTypeSource {
+  private readonly objects = new Map<string, IndexedObject | null>();
+  private readonly columns = new Map<IndexedObject, readonly SqlColumnType[] | undefined>();
+  private code: readonly Token[] | undefined;
+  private readonly indexOf = new Map<number, number>();
+  /** Starts of the tokens the resolver links to a symbol, and the names of the symbols. */
+  private bound: Set<number> | undefined;
+  private symbolNames: Set<string> | undefined;
+  /** Names that a `WITH` clause defines. */
+  private ctes: Set<string> | undefined;
+  private readonly blocks = new Map<number, QueryBlock | null>();
+
+  constructor(
+    private readonly source: CalleeSource,
+    private readonly table: SqlScriptSymbolTable
+  ) {}
+
+  // ---- objects -----------------------------------------------------------------------------------------------------
+
+  /**
+   * The one object `ref` names, followed through synonyms, when it is of one of `kinds`: `undefined` when there is
+   * none, when one match is a synonym that stays unresolved, and when the matches end at different objects.
+   */
+  private one(ref: ObjectReference, kinds: readonly IndexedObjectKind[]): IndexedObject | undefined {
+    const key = `${ref.schema ?? ''}\u0000${ref.name}`;
+    let hit = this.objects.get(key);
+    if (hit === undefined) {
+      hit = null;
+      const { index, file } = this.source;
+      for (const o of index.lookup(ref)) {
+        if (o.file === file) continue;
+        const { object, complete } = index.follow(o);
+        if (!complete || (hit && hit !== object)) {
+          hit = null;
+          break;
+        }
+        hit = object;
+      }
+      this.objects.set(key, hit);
+    }
+    return hit && kinds.includes(hit.kind) ? hit : undefined;
+  }
+
+  /** The typed columns of an object, when its column list is known in full. */
+  private columnsOf(o: IndexedObject): readonly SqlColumnType[] | undefined {
+    if (this.columns.has(o)) return this.columns.get(o);
+    let out: SqlColumnType[] | undefined;
+    if (o.columns && o.columnsComplete !== false) {
+      const cds = CDS_LANGUAGES.has(o.language);
+      out = o.columns.map((c) => {
+        const t = cds || !c.type ? UNKNOWN_TYPE : parseSqlType(c.type);
+        return { name: c.name, type: (t.kind === 'scalar' && t.name) || t.kind === 'array' ? t : UNKNOWN_TYPE };
+      });
+    }
+    this.columns.set(o, out);
+    return out;
+  }
+
+  tableType(ref: ObjectReference): SqlTableType | undefined {
+    const o = this.one(ref, ['tableType']);
+    if (!o) return undefined;
+    const columns = this.columnsOf(o);
+    return columns ? { kind: 'table', columns } : { kind: 'table' };
+  }
+
+  tableColumns(ref: ObjectReference): readonly SqlColumnType[] | undefined {
+    const o = this.one(ref, ['table', 'view']);
+    return o ? this.columnsOf(o) : undefined;
+  }
+
+  functionType(ref: ObjectReference): SqlType | undefined {
+    const o = this.one(ref, ['function']);
+    return o?.returns ? returnType(o.returns) : undefined;
+  }
+
+  // ---- columns of a query (§8.2) -----------------------------------------------------------------------------------
+
+  columnType(tok: Token): SqlType | undefined {
+    const code = this.tokens();
+    const k = this.indexOf.get(tok.start);
+    if (k === undefined || !isName(tok) || this.isBound(tok)) return undefined;
+    const next = punct(code[k + 1]);
+    if (next === '(' || next === '.' || up(code[k - 1]) === 'AS') return undefined;
+    let qualifier: string | undefined;
+    let first = k;
+    if (punct(code[k - 1]) === '.') {
+      const q = code[k - 2];
+      if (!isName(q) || punct(code[k - 3]) === '.' || this.isBound(q)) return undefined;
+      qualifier = normalizeSqlScriptName(q);
+      first = k - 2;
+    }
+    const block = this.blockAt(first);
+    if (!block || (first >= block.from && first < block.fromEnd) || first >= block.unionTail) return undefined;
+    const name = normalizeSqlScriptName(tok);
+    let item: FromItem | undefined;
+    if (qualifier === undefined) {
+      if (block.items.length !== 1 || block.aliases.has(name)) return undefined;
+      item = block.items[0];
+    } else {
+      const matches = block.items.filter((i) => (i.alias !== undefined ? i.alias === qualifier : i.name === qualifier));
+      if (matches.length !== 1) return undefined;
+      item = matches[0];
+    }
+    if (!item.ref || !item.nameToken || !this.isTable(item)) return undefined;
+    const type = this.tableColumns(item.ref)?.find((c) => c.name === name)?.type;
+    return type && type.kind !== 'unknown' ? type : undefined;
+  }
+
+  private tokens(): readonly Token[] {
+    if (!this.code) {
+      this.code = this.table.tokens.filter(isCode);
+      this.code.forEach((t, i) => this.indexOf.set(t.start, i));
+    }
+    return this.code;
+  }
+
+  /** `true` for a token the resolver links to a symbol: a variable, not a column or table. */
+  private isBound(tok: Token): boolean {
+    if (!this.bound) {
+      this.bound = new Set(this.table.occurrences.map((o) => o.tokenStart));
+      this.symbolNames = new Set(this.table.symbols.map((s) => s.name));
+    }
+    return this.bound.has(tok.start);
+  }
+
+  /** `true` when a plain `FROM` reference names a database object: no symbol of the file and no `WITH` name has its name. */
+  private isTable(item: FromItem): boolean {
+    if (this.isBound(item.nameToken!) || this.symbolNames!.has(item.name!)) return false;
+    if (item.ref!.schema !== undefined) return true;
+    if (!this.ctes) {
+      this.ctes = new Set();
+      const code = this.tokens();
+      for (let k = 1; k < code.length; k++) {
+        if (!isName(code[k]) || !/^(?:WITH|,)$/.test(up(code[k - 1]) || punct(code[k - 1]))) continue;
+        let j = k + 1;
+        if (punct(code[j]) === '(') j = closeParen(code, j) + 1;
+        if (j > 0 && up(code[j]) === 'AS' && punct(code[j + 1]) === '(') this.ctes.add(normalizeSqlScriptName(code[k]));
+      }
+    }
+    return !this.ctes.has(item.name!);
+  }
+
+  /** The query block whose `SELECT` the token at `k` belongs to: the nearest `SELECT` of its level or a level outside. */
+  private blockAt(k: number): QueryBlock | undefined {
+    const code = this.tokens();
+    let depth = 0;
+    for (let j = k - 1; j >= 0; j--) {
+      const x = punct(code[j]);
+      if (x === ')' || x === ']') depth++;
+      else if (x === '(' || x === '[') {
+        if (depth > 0) depth--;
+      } else if (depth === 0) {
+        if (x === ';') return undefined;
+        const w = up(code[j]);
+        if (w === 'BEGIN') return undefined;
+        if (w === 'SELECT') return this.block(j);
+      }
+    }
+    return undefined;
+  }
+
+  private block(select: number): QueryBlock | undefined {
+    let hit = this.blocks.get(select);
+    if (hit === undefined) {
+      hit = this.readBlock(select) ?? null;
+      this.blocks.set(select, hit);
+    }
+    return hit ?? undefined;
+  }
+
+  private readBlock(select: number): QueryBlock | undefined {
+    const code = this.tokens();
+    let from = -1;
+    let fromEnd = -1;
+    let into = -1;
+    let end = code.length;
+    let unionTail = Infinity;
+    const afterSetOperator = SET_OPERATORS.test(up(code[select - 1])) || (/^(?:ALL|DISTINCT)$/.test(up(code[select - 1])) && SET_OPERATORS.test(up(code[select - 2])));
+    const itemEnds: number[] = [];
+    let depth = 0;
+    for (let j = select + 1; j < code.length; j++) {
+      const x = punct(code[j]);
+      if (x === '(' || x === '[') depth++;
+      else if (x === ')' || x === ']') {
+        if (depth === 0) {
+          end = j;
+          break;
+        }
+        depth--;
+      } else if (depth === 0) {
+        if (x === ';') {
+          end = j;
+          break;
+        }
+        const w = up(code[j]);
+        if (SET_OPERATORS.test(w)) {
+          end = j;
+          break;
+        }
+        if (from < 0) {
+          if (w === 'FROM') {
+            from = j;
+            if (into < 0) itemEnds.push(j);
+          } else if (w === 'INTO' && into < 0) {
+            into = j;
+            itemEnds.push(j);
+          } else if (x === ',' && into < 0) itemEnds.push(j);
+        } else if (fromEnd < 0 && FROM_END.test(w)) fromEnd = j;
+        if (afterSetOperator && (w === 'ORDER' || w === 'LIMIT') && unionTail === Infinity) unionTail = j;
+      }
+    }
+    if (from < 0) return undefined;
+    if (fromEnd < 0 || fromEnd > end) fromEnd = end;
+    // Select list aliases: `<expr> [AS] <alias>`, a name after `AS` or after the end of an operand.
+    const aliases = new Set<string>();
+    let start = select + 1;
+    if (/^(?:DISTINCT|ALL)$/.test(up(code[start]))) start++;
+    if (up(code[start]) === 'TOP') start += 2;
+    for (const stop of itemEnds) {
+      const last = code[stop - 1];
+      const prev = code[stop - 2];
+      const afterOperand = up(prev) === 'AS' || isName(prev) || prev?.type === 'number' || prev?.type === 'string' || punct(prev) === ')';
+      if (stop - start >= 2 && isName(last) && afterOperand) aliases.add(normalizeSqlScriptName(last));
+      start = stop + 1;
+    }
+    return { from, fromEnd, items: this.fromItems(from + 1, fromEnd), aliases, unionTail };
+  }
+
+  /** The items of the `FROM` clause `[start, end)`, split at top-level `,` and `JOIN`; a join's `ON` condition skipped. */
+  private fromItems(start: number, end: number): FromItem[] {
+    const code = this.tokens();
+    const items: FromItem[] = [];
+    let current: Token[] = [];
+    let inOn = false;
+    let depth = 0;
+    const flush = (): void => {
+      while (current.length > 0 && JOIN_WORDS.test(up(current[current.length - 1]))) current.pop();
+      if (current.length > 0) items.push(fromItem(current));
+      current = [];
+      inOn = false;
+    };
+    for (let j = start; j < end; j++) {
+      const t = code[j];
+      const x = punct(t);
+      if (depth === 0 && (x === ',' || up(t) === 'JOIN')) {
+        flush();
+        continue;
+      }
+      if (x === '(' || x === '[') depth++;
+      else if (x === ')' || x === ']') depth--;
+      if (depth === 0 && up(t) === 'ON') inOn = true;
+      if (!inOn) current.push(t);
+    }
+    flush();
+    return items;
+  }
+}
+
+/** One `FROM` item: `[<schema> .] <name> [[AS] <alias>]`, or anything else with only its alias. */
+function fromItem(tokens: readonly Token[]): FromItem {
+  let k = 0;
+  let dangling = false;
+  const parts: Token[] = [];
+  while (isName(tokens[k])) {
+    parts.push(tokens[k]);
+    dangling = punct(tokens[k + 1]) === '.';
+    k += dangling ? 2 : 1;
+    if (!dangling) break;
+  }
+  let alias: string | undefined;
+  let rest = tokens.slice(k);
+  if (up(rest[0]) === 'AS') rest = rest.slice(1);
+  if (rest.length === 1 && isName(rest[0])) alias = normalizeSqlScriptName(rest[0]);
+  const plain = parts.length > 0 && !dangling && (rest.length === 0 || alias !== undefined);
+  const ref = plain ? objectReference(parts) : undefined;
+  if (ref) return { ref, name: ref.name, nameToken: parts[parts.length - 1], ...(alias !== undefined ? { alias } : {}) };
+  // A table variable, a subquery or a table function: its alias still names it.
+  const last = tokens[tokens.length - 1];
+  const before = tokens[tokens.length - 2];
+  const named = tokens.length >= 2 && isName(last) && (up(before) === 'AS' || punct(before) === ')' || before.type === 'var');
+  return named ? { alias: normalizeSqlScriptName(last) } : {};
+}
+
+/** Index of the `)` that closes the `(` at `open`, or `-1`. */
+function closeParen(code: readonly Token[], open: number): number {
+  let depth = 0;
+  for (let k = open; k < code.length; k++) {
+    const x = punct(code[k]);
+    if (x === '(' || x === '[') depth++;
+    else if ((x === ')' || x === ']') && --depth === 0) return k;
+  }
+  return -1;
+}
+
+/**
+ * The type of a call of a scalar function from its `returns` text (workspace-index.md §2.3): `<type>` or
+ * `<name> <type>`, one return value of a built-in scalar or array type. A table function and several return values
+ * are `undefined`.
+ */
+function returnType(returns: string): SqlType | undefined {
+  if (/^TABLE$/i.test(returns)) return undefined;
+  const scalar = (t: SqlType): SqlType | undefined => ((t.kind === 'scalar' && t.name) || t.kind === 'array' ? t : undefined);
+  const direct = scalar(parseSqlType(returns));
+  if (direct) return direct;
+  let depth = 0;
+  for (const ch of returns) {
+    if (ch === '(') depth++;
+    else if (ch === ')') depth--;
+    else if (ch === ',' && depth === 0) return undefined;
+  }
+  const m = /^\s*("(?:[^"]|"")*"|[^\s"]+)\s+([\s\S]+)$/.exec(returns);
+  return m ? scalar(parseSqlType(m[2])) : undefined;
+}

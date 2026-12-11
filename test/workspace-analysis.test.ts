@@ -23,9 +23,9 @@ import {
 } from '../src/analyzer/workspace-files';
 import { nodeDirectoryReader } from '../src/analyzer/workspace-node-fs';
 import { extractSchemaContent } from '../src/analyzer/schema-extract';
-import { changedCallableNames, SchemaIndex } from '../src/analyzer/schema-index';
+import { changedSignatureNames, SchemaIndex } from '../src/analyzer/schema-index';
 import { DEFAULT_ANALYZER_OPTIONS } from '../src/analyzer/types';
-import { analysisKey, analyzeWorkspaceFile, calledNames, callsAny } from '../src/analyzer/workspace-analysis';
+import { analysisKey, analyzeWorkspaceFile, indexNames, readsAny } from '../src/analyzer/workspace-analysis';
 import { createPositionMapper, formatWorkspaceSummary, type SummaryInput } from '../src/analyzer/workspace-summary';
 import { REPO_ROOT, sampleLanguageId, walkSamples, BROKEN_SAMPLES_DIR } from './helpers/samples';
 
@@ -402,28 +402,28 @@ test('one file: a closed caller reports HANA-LINT-410 against a procedure of ano
   assert.deepEqual(callFindingsOf(workspaceIndex()), ["P_SHIP needs a value for 'EV_STATE': the parameter has no default."]);
   assert.deepEqual(callFindingsOf(), []);
   const analysis = analyzeWorkspaceFile({ text: CALLER, languageId: 'hdbprocedure', options: DEFAULT_ANALYZER_OPTIONS, file: `${WS}/${CALLER_PATH}` });
-  assert.deepEqual([...(analysis.calls ?? [])], ['P_SHIP']);
+  assert.equal(analysis.reads?.has('P_SHIP'), true);
 });
 
 test('one file: a signature change of the callee concerns the caller, and its analysis reads the new signature', () => {
   const before = workspaceIndex();
-  const { calls } = analyzeWorkspaceFile({ text: CALLER, languageId: 'hdbprocedure', options: DEFAULT_ANALYZER_OPTIONS, index: before, file: `${WS}/${CALLER_PATH}` });
+  const { reads: calls } = analyzeWorkspaceFile({ text: CALLER, languageId: 'hdbprocedure', options: DEFAULT_ANALYZER_OPTIONS, index: before, file: `${WS}/${CALLER_PATH}` });
 
   // a parameter added: the name is announced, the caller calls it, and analyzed again it misses the new parameter
   const added = CALLEE.replace('OUT EV_STATE NVARCHAR(10)', 'OUT EV_STATE NVARCHAR(10), IN IV_MODE INTEGER');
-  const names = changedCallableNames(before.contentOf(`${WS}/${CALLEE_PATH}`), contentOfFile(CALLEE_PATH, added));
-  assert.equal(callsAny(calls, names), true);
+  const names = changedSignatureNames(before.contentOf(`${WS}/${CALLEE_PATH}`), contentOfFile(CALLEE_PATH, added));
+  assert.equal(readsAny(calls, names), true);
   assert.deepEqual(callFindingsOf(workspaceIndex(added)), [
     "P_SHIP needs a value for 'EV_STATE' and 'IV_MODE': the parameters have no default.",
   ]);
 
   // a change of the body announces nothing, so the caller is not analyzed again
   const body = CALLEE.replace("'NEW'", "'OPEN'");
-  assert.equal(callsAny(calls, changedCallableNames(before.contentOf(`${WS}/${CALLEE_PATH}`), contentOfFile(CALLEE_PATH, body))), false);
+  assert.equal(readsAny(calls, changedSignatureNames(before.contentOf(`${WS}/${CALLEE_PATH}`), contentOfFile(CALLEE_PATH, body))), false);
   // another procedure's name does not concern it either; a language that calls nothing never does
-  assert.equal(callsAny(calls, new Set(['P_OTHER'])), false);
-  assert.equal(calledNames('COLUMN TABLE T (A INTEGER)', 'hdbtable'), undefined);
-  assert.equal(callsAny(undefined, new Set(['P_SHIP'])), false);
+  assert.equal(readsAny(calls, new Set(['P_OTHER'])), false);
+  assert.equal(indexNames('COLUMN TABLE T (A INTEGER)', 'hdbtable'), undefined);
+  assert.equal(readsAny(undefined, new Set(['P_SHIP'])), false);
 });
 
 test('one file: the options key leaves the index out and holds whether it was read', () => {
