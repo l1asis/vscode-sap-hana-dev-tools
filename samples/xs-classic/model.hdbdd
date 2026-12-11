@@ -17,6 +17,7 @@ context Model {
         address  : Address;
         manager  : Association[0..1] to Employee on manager.id = id;
         virtual score : Integer;
+        "COST CENTER" : String(10);
     } technical configuration {
         column store;
         partition by hash(id) partitions 2;

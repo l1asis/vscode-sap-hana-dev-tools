@@ -1050,6 +1050,57 @@ test('HANA-SYN-026: CDS (.hdbdd / .hdbcds) missing colon, type, and semicolons',
   assert.deepEqual(syntaxDiags('hdbcds', validCds), []);
 });
 
+test('HANA-SYN-026: double-quoted CDS element names are element names', () => {
+  // Valid: quoted names with and without a blank before `:`, after `key` / `virtual`, in entities and types
+  const validQuoted = [
+    'namespace demo.shop;',
+    'context Shop {',
+    '  type Money { "AMOUNT": Decimal(15, 2); "currency code" : String(3); };',
+    '  entity Item {',
+    '    key "ITEM_ID": Integer;',
+    '    key "part no" : String(20);',
+    '    "LABEL": String(255);',
+    '    @Comment: \'net\'',
+    '    "unit price" : Decimal(15, 2);',
+    '    "PARENT": Association to Item;',
+    '    virtual "SCORE": Integer;',
+    '    plain : Integer;',
+    '  };',
+    '};',
+  ].join('\n');
+  assert.deepEqual(syntaxDiags('hdbdd', validQuoted), []);
+  assert.deepEqual(syntaxDiags('hdbcds', validQuoted), []);
+
+  // Invalid: missing `:` and type after a quoted name, missing `;` before a quoted name on the next line
+  const brokenQuoted = [
+    'namespace demo.shop;',
+    'entity Item {',
+    '    key "ITEM_ID" Integer;',
+    '    "QTY" Integer;',
+    '    "LABEL": ;',
+    '    "A" : Integer',
+    '    "B" : Integer;',
+    '    plain : Integer',
+    '    key "C" : Integer;',
+    '};',
+  ].join('\n');
+  const diags = syntaxDiags('hdbdd', brokenQuoted).filter((d) => d.ruleId === 'HANA-SYN-026');
+  assert.deepEqual(
+    diags.map((d) => [lineOfOffset(brokenQuoted, d.start), d.message]),
+    [
+      [3, `Expected ':' after CDS field '"ITEM_ID"' before 'Integer'.`],
+      [4, `Expected ':' after CDS field '"QTY"' before 'Integer'.`],
+      [5, `Expected type specification after ':' for CDS field '"LABEL"'.`],
+      [7, `Missing ';' at end of CDS member '"A"' before '"B"'.`],
+      [9, `Missing ';' at end of CDS member 'plain' before 'key'.`],
+    ]
+  );
+  // `Insert ':'` lands after the quoted name
+  const insertColon = diags[0].fixes?.find((f) => f.title === "Insert ':'");
+  assert.ok(insertColon);
+  assert.equal(applyTextEdits(brokenQuoted, insertColon.edits).split('\n')[2], '    key "ITEM_ID" : Integer;');
+});
+
 test('HANA-SYN-034: XSJS missing, dangling, and consecutive operators & negative checks', () => {
   const xsMissingMul = 'var total = price tax;';
   assert.ok(syntaxDiags('xsjs', xsMissingMul).some((d) => d.ruleId === 'HANA-SYN-034'));
