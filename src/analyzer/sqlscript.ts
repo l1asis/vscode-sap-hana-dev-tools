@@ -17,7 +17,7 @@ import { RESERVED, TYPES } from '../formatter/keywords';
 import { analyzeSqlPerformance, declaredArrays, type RoutineParam } from './sql-performance';
 import { analyzeRowOrder } from './sql-order-by';
 import { analyzeCrossProducts } from './sql-cross-product';
-import { parseRoutineHeader } from './sql-header';
+import { namedReturnTableTypeEnd, parseRoutineHeader } from './sql-header';
 import { joinedValue, staticStringLiterals } from './string-literals';
 import { checkCallArguments } from './sqlscript-calls';
 import { checkFunctionArguments } from './sqlscript-functions';
@@ -395,7 +395,7 @@ function findProcedureHeaders(codeTokens: readonly Token[], text: string): Proce
       if (depth > 0) continue;
 
       const u = upper(cur);
-      if (u === 'RETURNS' && isWord(codeTokens[j + 1], 'TABLE')) {
+      if (u === 'RETURNS' && (isWord(codeTokens[j + 1], 'TABLE') || namedReturnTableTypeEnd(codeTokens, j + 1) >= 0)) {
         isTableUdf = true;
       } else if (
         u === 'RETURNS' &&

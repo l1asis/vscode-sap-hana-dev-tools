@@ -199,7 +199,13 @@ const splitLast = (full: string): { name: string } => {
 function qualifierObject(index: SchemaIndex, stmt: readonly Token[], qualifier: string): IndexedObject | undefined {
   const { aliases, names } = relationsOf(stmt);
   const ref = aliases.get(qualifier) ?? names.get(qualifier);
-  return ref ? index.resolve(ref)?.object : undefined;
+  return columnOwner(index, ref ? index.resolve(ref)?.object : undefined);
+}
+
+/** The object whose columns a qualifier reads: a table function that returns a named table type stands for it (§3.3). */
+function columnOwner(index: SchemaIndex, o: IndexedObject | undefined): IndexedObject | undefined {
+  if (o?.kind !== 'function' || o.columns || !o.returnTableType) return o;
+  return index.resolve(o.returnTableType)?.object ?? o;
 }
 
 // ---- cards (§6.4) --------------------------------------------------------------------------------------------------
@@ -234,7 +240,11 @@ function routineSignature(name: string, params: readonly IndexedParameter[]): st
   return `${name}(${params.map(paramText).join(', ')})`;
 }
 
-function returnsText(o: { returns?: string; columns?: readonly IndexedColumn[] }): string {
+function returnsText(o: { returns?: string; returnTableType?: ObjectReference; columns?: readonly IndexedColumn[] }): string {
+  if (o.returnTableType) {
+    const { schema, name } = o.returnTableType;
+    return ` RETURNS ${schema !== undefined ? `${quoteNamePart(schema)}.` : ''}${quoteNamePart(name)}`;
+  }
   if (o.returns === 'TABLE' && o.columns) return `\nRETURNS TABLE (\n${o.columns.map((c, i) => columnLine(c, i === o.columns!.length - 1)).join('\n')}\n)`;
   return o.returns ? ` RETURNS ${o.returns}` : '';
 }
@@ -354,7 +364,7 @@ export function getWorkspaceCompletions(
     const twoParts = before[before.length - 3]?.text === '.' && isName(before[before.length - 4]);
     const stmt = statementAt(codeOf(text), frag.start);
     const owner = twoParts
-      ? index.resolve({ schema: normalizeNamePart(before[before.length - 4].text), name: qualifier })?.object
+      ? columnOwner(index, index.resolve({ schema: normalizeNamePart(before[before.length - 4].text), name: qualifier })?.object)
       : qualifierObject(index, stmt, qualifier);
     if (owner?.columns) {
       return owner.columns
@@ -450,7 +460,7 @@ export function workspaceTargetAt(text: string, offset: number, index: SchemaInd
     const qualifier = normalizeNamePart(parts[parts.length - 2].text);
     const owner =
       parts.length === 3
-        ? index.resolve({ schema: normalizeNamePart(parts[0].text), name: qualifier })?.object
+        ? columnOwner(index, index.resolve({ schema: normalizeNamePart(parts[0].text), name: qualifier })?.object)
         : qualifierObject(index, statementAt(code, tok.start), qualifier);
     const name = normalizeNamePart(tok.text);
     const column = owner?.columns?.find((c) => c.name === name);

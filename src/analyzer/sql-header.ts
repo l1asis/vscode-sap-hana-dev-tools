@@ -100,6 +100,34 @@ function expectedBeforeAs(kind: HeaderKind, isVirtual: boolean): string[] {
   return [...common, 'AUTOCOMMIT DDL', ...virtual, 'AS'];
 }
 
+/**
+ * The named table type of a table function, `RETURNS [<schema>.]<table type>`, starting at `k` (the token after
+ * `RETURNS`; `sql-sqlscript.md` §4.1b): one name that is not a built-in type or a misspelling of one, followed by the
+ * next header clause (or a misspelling of one), `AS`, `BEGIN`, `;` or the end. A scalar return always has a built-in
+ * type (`RETURNS INT`, `RETURNS r INT`). Returns the index after the name, or `-1`.
+ */
+export function namedReturnTableTypeEnd(tokens: readonly Token[], k: number): number {
+  const isName = (t: Token | undefined): boolean => t?.type === 'word' || t?.type === 'qident';
+  const first = tokens[k];
+  if (!isName(first)) return -1;
+  const w = first.type === 'word' ? first.text.toUpperCase() : '';
+  if (w === 'TABLE' || TYPES.has(w) || CLAUSE_STARTERS.has(w)) return -1;
+  let j = k + 1;
+  for (;;) {
+    const n = tokens[j];
+    if (n?.text === '.' && isName(tokens[j + 1])) j += 2;
+    else if (n?.type === 'sysvar' && !n.wsBefore) j++; // undelimited `a.b::c` (HANA-SYN-006)
+    else break;
+  }
+  if (j === k + 1 && builtinTypeTypo(tokens, k) !== null) return -1;
+  const next = tokens[j];
+  if (!next || next.text === ';') return j;
+  if (next.type !== 'word') return -1;
+  const nUp = next.text.toUpperCase();
+  if (TYPES.has(nUp)) return -1;
+  return CLAUSE_STARTERS.has(nUp) || suggestSlotKeyword(next.text, [...CLAUSE_STARTERS]) !== null ? j : -1;
+}
+
 function firstWords(expected: readonly string[]): string[] {
   return [...new Set(expected.map((e) => e.split(' ')[0]))];
 }
@@ -427,6 +455,12 @@ export function parseRoutineHeader(
           }
           issue('HANA-SYN-040', Math.min(j + 2, tokens.length - 1), `Expected '(' column list after 'RETURNS TABLE'.`);
           return j + 2;
+        }
+        // `RETURNS "SALES"."acme.sales::tt_order"`: a named table type (`sql-sqlscript.md` §4.1b)
+        const tableTypeEnd = namedReturnTableTypeEnd(tokens, j + 1);
+        if (tableTypeEnd >= 0) {
+          returnKind = 'table';
+          return tableTypeEnd;
         }
         if (returnKind !== 'table') returnKind = 'scalar';
         return parseScalarReturns(j + 1);
