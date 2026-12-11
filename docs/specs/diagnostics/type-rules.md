@@ -16,14 +16,16 @@
 > - SAP HANA SQL Reference Guide for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA Database SQL Reference Guide (QRC 3/2026), "TO_BOOLEAN Function (Data Type Conversion)"
 > - SAP HANA SQL Reference Guide for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA Database SQL Reference Guide (QRC 3/2026), the function topics ("<NAME> Function (<category>)") § Syntax, § Syntax Elements; "Supported Error Codes" of the SQLScript References (`ERR_SQL_FEW_ARGUMENT` 292, `ERR_SQL_INV_ARGUMENT` 293, `ERR_SQL_INV_NUM_ARG_FUNC` 316)
 > - SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA SQLScript Reference (QRC 3/2026), "CALL", "CALL: Internal Procedure Call", "CALL with Named Parameters", "Default Values for Parameters", "DEFAULT EMPTY for Tabular Parameters", "Any Table Type Parameter", "Library Members"
+> - SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA SQLScript Reference (QRC 3/2026), "CREATE PROCEDURE" § Syntax Elements, "CREATE FUNCTION" § Syntax Elements, "CREATE TYPE", "Table Variable Type Definition", "Row-Type Variable"
+> - SAP HANA Core Data Services (CDS) Reference for SAP HANA Platform (2.0 SPS 08), "CDS Primitive Data Types"
 >
-> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `406`) and `src/analyzer/sqlscript-kinds.ts` (`HANA-LINT-407`), `src/analyzer/sqlscript-literals.ts` (`HANA-LINT-408`, `409`), `src/analyzer/sqlscript-calls.ts` (`HANA-LINT-410`), `src/analyzer/sqlscript-functions.ts` (`HANA-LINT-411`), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8). The called procedure of a `CALL` (§11.2), for `HANA-LINT-401` – `403`, `407`, `410` and `HANA-LINT-008`: `src/analyzer/sqlscript-callees.ts`, on the workspace schema index (`workspace-index.md`). Type model and expression typer: `src/analyzer/sqlscript-types.ts` (§6 – §8), on the catalog `docs/specs/catalogs/type-conversions.json` (generated `src/analyzer/type-catalog.ts`, `npm run build:reference-catalogs`).
+> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `406`) and `src/analyzer/sqlscript-kinds.ts` (`HANA-LINT-407`), `src/analyzer/sqlscript-literals.ts` (`HANA-LINT-408`, `409`), `src/analyzer/sqlscript-calls.ts` (`HANA-LINT-410`), `src/analyzer/sqlscript-functions.ts` (`HANA-LINT-411`), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8). The called procedure of a `CALL` (§11.2), for `HANA-LINT-401` – `403`, `407`, `410` and `HANA-LINT-008`: `src/analyzer/sqlscript-callees.ts`, on the workspace schema index (`workspace-index.md`). Type model and expression typer: `src/analyzer/sqlscript-types.ts` (§6 – §8), on the catalog `docs/specs/catalogs/type-conversions.json` (generated `src/analyzer/type-catalog.ts`, `npm run build:reference-catalogs`); the types of other files from the workspace schema index: `src/analyzer/sqlscript-index-types.ts` (§6.4).
 
 The rules of this file check that a SQLScript value or variable is used as its declaration allows, that every variable a routine assigns is declared once, and that every condition it signals or handles is declared. §6 – §8 define the types that the type checks compare: they report nothing by themselves. §9 checks the kind of a value (scalar, table, array, cursor) against its position, §10 a literal against the type of its target, §11 the arguments of a `CALL` against the parameters of the called procedure, §12 the arguments of a built-in function against its signatures and parameter types.
 
 ## 1. Principles
 
-1. **Unknown is silent.** A rule reports only when everything it compares is known: a declaration, a parameter mode, the signature of a procedure of the same file or of the workspace schema index (§11.2). Column types and dynamic SQL are unknown offline; a routine of another file is unknown without the index, and when the index cannot settle it.
+1. **Unknown is silent.** A rule reports only when everything it compares is known: a declaration, a parameter mode, the signature of a procedure of the same file or of the workspace schema index (§11.2), a type the index gives (§6.4). Dynamic SQL is unknown offline; a routine, table type, table or column of another file is unknown without the index, and when the index cannot settle it.
 2. **Errors are certain.** A finding is an `error` only when SAP HANA rejects the code. Code that SAP HANA accepts but that looks unintended is at most a `Hint`, and off by default (rule-suppression.md §2).
 3. **Category and switch.** Every rule is category `lint` and runs with `hanasql.analyze.syntax`: the errors are ones SAP HANA reports when it creates the routine. `hanasql.analyze.rules` re-grades or turns off a single rule, and turns on a rule that is off by default; `hanasql-analyze-disable[-next-line|-file] HANA-LINT-40x` comments suppress it locally (rule-suppression.md).
 4. **Rule IDs.** Every rule of this file takes the next free ID of `HANA-LINT-401` – `HANA-LINT-499`, type checks on §6 – §8 included.
@@ -243,7 +245,7 @@ Every value has one type of the kinds below (`SqlType` in `src/analyzer/sqlscrip
 | `array` | the element type | `NVARCHAR(10) ARRAY` |
 | `cursor` | nothing | `DECLARE CURSOR c FOR ...` |
 | `null` | nothing: `NULL`, a value of every type | `NULL` |
-| `unknown` | the type name, for a name that is no built-in type (a table type, or one of another file) | `my_order_type`, `app.order_type` |
+| `unknown` | the type name, for a name that is no built-in type and that the index does not resolve to a table type (§6.4) | `my_order_type`, `app.order_type` |
 
 **Families** of `scalar`, with their types (`types` of the catalog, §7):
 
@@ -275,13 +277,13 @@ The typer reads the type text of a declaration (`SqlScriptSymbolDetail.type`, `s
 | `<type> [( <n> [, <m>] )] ARRAY` | `array` of that `scalar` |
 | `TABLE ( <column> <type> {, ...} ) [SEARCH KEY ( ... )]` | `table` with the columns |
 | `ROW ( <column> <type> {, ...} )` | `row` with the columns |
-| `TABLE LIKE ...`, `ROW LIKE ...`; `TABLE (...)`, the any table type of "Any Table Type Parameter" | `table` / `row`, columns not known |
-| `LIKE ...` (the type of a column) | `unknown` |
-| `<name>`, `<schema>.<name>` that is no built-in type | `unknown` with the type name: a table type, read by no rule until a rule resolves `CREATE TYPE` |
+| `TABLE LIKE ...`, `ROW LIKE ...`; `TABLE (...)`, the any table type of "Any Table Type Parameter" | `table` / `row`, columns not known; with the columns of a table or view of the index (§6.4) |
+| `LIKE <table>.<column>` (the type of a column) | the column's type, for a table or view of the index (§6.4); else `unknown` |
+| `<name>`, `<schema>.<name>` that is no built-in type, `SEARCH KEY (...)` allowed after it | the table type of the index it names, a `table` with its columns (§6.4); else `unknown` with the type name |
 | `AUTO` | the type of the default value (§8), without its literal |
 | a trailing `NOT NULL` | ignored |
 
-A symbol's type by its kind (`sql-intellisense.md` §8.1): a parameter, header declaration, `DECLARE` variable and cursor parameter take their declared type; a cursor is `cursor`; an implicit table variable is `table` without columns; a condition and a `FOR` loop variable are `unknown` (the guides give the loop variable no type).
+A symbol's type by its kind (`sql-intellisense.md` §8.1): a parameter, header declaration, `DECLARE` variable and cursor parameter take their declared type; a cursor is `cursor`; an implicit table variable is `table` without columns, and one that a `CALL` binds to an `OUT` table parameter of a known procedure (§11.2) takes that parameter's type, columns included; a condition and a `FOR` loop variable are `unknown` (the guides give the loop variable no type).
 
 ### 6.3 Literals
 
@@ -304,6 +306,51 @@ A literal is a `scalar` whose `literal` records its form and value, so that a ru
 - The guides give no type to a number constant (the "Data Types" example only names its columns `integer`, `decimal1`, `decimal2`, `hexadecimal`), so a number literal has the family only.
 - The value of a string is its characters with `''` read as one quote; its length counts characters. A binary string's value is its hexadecimal digits; its length is the number of bytes, rounded up.
 - A sign before a number literal is part of its value (`-42`); parentheses keep the literal. Any operation, a variable and a function result drop it.
+
+### 6.4 Types of Other Files
+
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "CREATE PROCEDURE" § Syntax Elements, "CREATE FUNCTION" § Syntax Elements, "CREATE TYPE", "Table Variable Type Definition", "Row-Type Variable"; SAP HANA Cloud, SAP HANA SQLScript Reference, the same topics; SAP HANA Core Data Services (CDS) Reference, "CDS Primitive Data Types"
+
+The workspace schema index (`workspace-index.md`) holds the table types, tables, views and routines that other files declare, with their columns and parameters. When the analysis has it (`workspace-index.md` §4.4), the typer reads these facts:
+
+<!-- wording: facts -->
+| Fact | Topic |
+| :--- | :--- |
+| A parameter or table variable takes a table type by its name (`<table_type> ::= <identifier>`), a type that `CREATE TYPE` declares | "CREATE PROCEDURE", "CREATE FUNCTION", "Table Variable Type Definition" |
+| `TABLE LIKE <table_name>` declares a table variable with the columns of a persistent table, a view or another table variable; `LIKE <table_name>.<column_name>` a variable of the column's type | "Table Variable Type Definition" |
+| `ROW LIKE <table_name>` declares a row with the columns of a table | "Row-Type Variable" |
+| A scalar function returns the values of its `<return_parameter_list>` (`<name> <sql_type> [ARRAY]`, one or more); a table function a table | "CREATE FUNCTION" |
+| CDS names its element types apart from SQL (`String(n)`, `Integer`, `LocalDate`), and maps each to a SQL type | "CDS Primitive Data Types" |
+
+**Resolution.** A reference (`workspace-index.md` §3.2: `[<schema>.]<name>`, `<database>.` ignored) is used only when it names exactly one object, followed through synonyms (§3.3), the analyzed document's own objects not counted, and that object is of the kind asked for:
+
+| Written | Kind asked for | Type |
+| :--- | :--- | :--- |
+| `<name>` as a declared type (§6.2) | `tableType` | `table` with its columns |
+| `TABLE LIKE <name>`, `ROW LIKE <name>` | `table`, `view` | `table` / `row` with its columns |
+| `LIKE <name>.<column>` | `table`, `view` | the column's type |
+| a call `<name>(...)` (§8.4) | `function` | its one return value |
+| a table of a query (§8.2) | `table`, `view` | its columns |
+
+- A column's type is its type text read by §6.2 when that gives a built-in scalar or array type; else the column is `unknown`. The columns are known only when the index read them in full (`columnsComplete`); a view column without a type is `unknown`.
+- **CDS** `[XSC]` `[XSA]` `[HDI]`: the columns of `.hdbcds` and `.hdbdd` entities and views are `unknown`. A CDS type name such as `Integer` would read as a SQL type by §6.2, and `Binary(n)` as the wrong one (`VARBINARY(n)` in SQL); the mapping of "CDS Primitive Data Types" is not applied yet.
+- **Functions:** `RETURNS <type>` or `RETURNS <name> <type>`, one value of a built-in scalar or array type. Several return values, a table function (`RETURNS TABLE`, a returned table type) and any other text are `unknown`.
+- Unknown, and silent: every reference without the index (the command line and the tests, or `hanasql.sql.workspaceIndex` `false`); no match; two matches that end at different objects (one table type in two files); a match of another kind (a table named as a table type, a procedure called as a function); a synonym the index does not resolve; an object of the analyzed document itself.
+
+```sql
+-- Another file: TYPE "app::tt_orders" AS TABLE (id INTEGER, created TIME)
+-- Another file: COLUMN TABLE "app::orders" (id INTEGER, created_at TIME)
+-- Another file: FUNCTION "app::f_time" (IN iv_n INTEGER) RETURNS rv TIME AS BEGIN ... END
+PROCEDURE "app::p_types" (IN it_orders "app::tt_orders", OUT ev_stamp TIMESTAMP)
+AS BEGIN
+  DECLARE lt_like TABLE LIKE "app::orders";                 -- TABLE (ID INTEGER, CREATED_AT TIME)
+  DECLARE lv_time LIKE "app::orders".created_at;            -- TIME
+  DECLARE lv_n INTEGER = :it_orders;                        -- HANA-LINT-407: a table variable assigned to a scalar
+  ev_stamp = ADD_NANO100(:it_orders.created[1], 1);         -- HANA-LINT-411: TIME to TIMESTAMP only with CAST
+  ev_stamp = ADD_NANO100("app::f_time"(1), 1);              -- HANA-LINT-411: the function returns TIME
+  SELECT ADD_NANO100(created_at, 1) INTO ev_stamp FROM "app::orders";  -- HANA-LINT-411: the column is TIME
+END
+```
 
 ## 7. Conversion Catalog
 
@@ -407,7 +454,8 @@ Operators bind as in "Operators" § Operator Precedence: unary `+` / `-`, then `
 | :--- | :--- |
 | A literal | §6.3 |
 | `:<name>`, or a bare name that the resolver links to a symbol (an occurrence of kind `definite`, `sql-intellisense.md` §8.3) | the symbol's type (§6.2) without a literal |
-| A bare name that is no symbol (a column) | `unknown` |
+| A bare name that is no symbol (a column) | the column's type in a query, below; else `unknown` |
+| `<qualifier>.<column>` | the same |
 | `:<array>[<i>]` | the element type of an `array`; otherwise `unknown` |
 | `:<row>.<field>` | the field's type of a `row` with known columns |
 | `:<table>.<column>[<i>]` | the column's type of a `table` with known columns; without the index, `unknown` |
@@ -415,6 +463,13 @@ Operators bind as in "Operators" § Operator Precedence: unary `+` / `-`, then `
 | `( <subquery> )` | `unknown` (column types are not known offline) |
 | A system variable (`::ROWCOUNT`), a parameter marker `?` | `unknown`: the guides give no type |
 | A comparison, a predicate (`IS NULL`, `BETWEEN`, `IN`, `LIKE`, `EXISTS`, `MEMBER OF`, ...), `NOT`, `AND`, `OR` | `unknown`: predicates are no `BOOLEAN` values ("Boolean Data Type") |
+
+**Columns of a query.** A name in a query block (`SELECT` to the end of its level, a set operator or `;`) outside its `FROM` clause takes the type of a column of a table or view of the index (§6.4) when the column is certain:
+
+- a bare name: the `FROM` clause has one item, `[<schema>.]<name> [[AS] <alias>]`, and no select list alias has the name;
+- `<qualifier>.<column>`: exactly one item of the `FROM` clause has the qualifier as its alias, or as its name when it has no alias (items split at `,` and `JOIN`, a join's `ON` condition skipped).
+
+The block is the one of the nearest `SELECT` of the name's level or a level outside it, so a name of a subquery reads only the subquery's `FROM` (a correlated name is `unknown`). Unknown, too: a name that the resolver links to a symbol, also as `ambiguous` (`sql-intellisense.md` §8.3 row 10); a table name that a symbol of the file or a `WITH` clause of the file also has; a table variable, subquery or table function as the item; a name in `ORDER BY` or `LIMIT` of a block after `UNION`, `INTERSECT`, `EXCEPT` or `MINUS`, which apply to the whole result.
 
 ### 8.3 Operators
 
@@ -441,7 +496,8 @@ Operators bind as in "Operators" § Operator Precedence: unary `+` / `-`, then `
 | the same, with `returnType` `type of <x>` | the type of the argument in the place of `<x>`, when every signature that names `<x>` puts it at the same position with no alternative (`\|`, `{`) before it; without a literal |
 | the same, with `returnType` `element type of <x>` | the element type of that argument, when it is an `array` |
 | `CURRENT_DATE`, `CURRENT_TIMESTAMP` and the other functions called without parentheses | their `returnType` |
-| any other `returnType` (`numeric (by input type)`, `type of the arguments`, `VOID`, a name that is no SQL type), a user-defined function, a library member (`lib:f(...)`), a qualified call (`s.f(...)`) | `unknown` |
+| `[<schema>.]<name>( <args> )`, `<name>` no function of library `SYS`, and no routine of the file has that name | the return type of the scalar function of the index (§6.4) |
+| any other `returnType` (`numeric (by input type)`, `type of the arguments`, `VOID`, a name that is no SQL type), any other user-defined function, a library member (`lib:f(...)`) | `unknown` |
 
 Aggregate result types ("Expressions" § Aggregate Expressions) are not modelled yet: their catalog return types are texts (`numeric (by input type)`), so `SUM(...)` and the like are `unknown`.
 
@@ -501,11 +557,13 @@ The rule takes the kind of a symbol from its type (§6.2) and reports only a kin
 | A parameter, header declaration or `DECLARE` variable of a built-in type | `scalar` |
 | The same with `<type> ARRAY` | `array` |
 | The same with `TABLE (...)` or `TABLE LIKE ...` | `table` |
+| The same with a named type that the index resolves to a table type (§6.4) | `table` |
+| The same with `LIKE <table>.<column>` that the index resolves to a built-in type (§6.4) | `scalar` or `array` |
 | An implicit table variable bound to a query or a table expression (`UNNEST`, `APPLY_FILTER`, `CE_*`, `MAP_MERGE`) | `table` |
 | A name that a `CALL` argument binds first (`CALL p(lt_out)`) | `table` when the procedure is not known (§11.2) or its parameter there is an `OUT` table parameter; else unknown: for an `IN` parameter the name is a table or view of the database, and a scalar output needs a declared variable |
 | An implicit table variable bound to one name (`lt2 = :x;`) | `table` when `x` is one; else unknown |
 | A cursor | `cursor` |
-| A named type (`tt_orders`, `app.tt_orders`), `ROW (...)`, `LIKE ...`, `AUTO` without a typed default, a `FOR` loop variable, a condition | unknown |
+| A named type the index does not resolve (`tt_orders`, `app.tt_orders`), `ROW (...)`, `LIKE ...`, `AUTO` without a typed default, a `FOR` loop variable, a condition | unknown |
 
 Unknown and never reported, too:
 
@@ -610,7 +668,7 @@ AS BEGIN
 
   lv_count = RECORD_COUNT(:lt_orders) + CARDINALITY(:la_ids) + :la_ids[1];  -- no finding
   lv_count = (SELECT COUNT(*) FROM :lt_orders) + 1;                         -- no finding: a scalar subquery
-  SELECT COUNT(*) INTO ev_count FROM :it_types;                             -- no finding: a named type is unknown
+  SELECT COUNT(*) INTO ev_count FROM :it_types;                             -- no finding: a named type is unknown without the index
 END;
 ```
 
@@ -630,9 +688,9 @@ A literal is the whole value: a literal of §6.3, also with a sign or in parenth
 | The default of a routine parameter (`DEFAULT`), and the value bound to a parameter of an anonymous block (`=>`) | the parameter's type |
 | The value of `<name> = <literal>;` or `<name> := <literal>;` | the type of the variable or parameter |
 | The value of `<array>[<index>] = <literal>;` | the element type |
-| The value of `<row>.<field> = <literal>;` and `<table>.<column>[<index>] = <literal>;` | the type of the field or column of an inline `ROW (...)` / `TABLE (...)` |
+| The value of `<row>.<field> = <literal>;` and `<table>.<column>[<index>] = <literal>;` | the type of the field or column of an inline `ROW (...)` / `TABLE (...)`, or of a table type, table or view of the index (§6.4) |
 
-Not a target: an array, table or row as a whole, a named type, `LIKE`, `AUTO`, an `INTO` list, an argument of `CALL` (§11 checks its kind and type, not its value), a name that two symbols of one scope share, and every symbol of a routine with `##IF` / `##ifdef` conditional compilation (§9.2).
+Not a target: an array, table or row as a whole, a named type, `LIKE` (unless the index gives the column's type, §6.4), `AUTO`, an `INTO` list, an argument of `CALL` (§11 checks its kind and type, not its value), a name that two symbols of one scope share, and every symbol of a routine with `##IF` / `##ifdef` conditional compilation (§9.2).
 
 ### 10.2 Facts
 
@@ -760,7 +818,7 @@ A `CALL <name>(...)`, and a call written without `CALL` (`app.p_load(:a, lt_out)
 
 Unknown, and silent: a match that is a synonym the index does not resolve, a table, a function or another kind; two matches with different parameter lists; a `PRIVATE` member; a member of a library that the analyzed file declares itself (a `LIBRARY` of a script is not in the index); a library member call inside a library; and every call without the index (the command line and tests, or `hanasql.sql.workspaceIndex` `false`).
 
-A parameter's kind and type are those of its declaration (§6.2, §9.2): a built-in scalar type, `<type> ARRAY`, `TABLE (...)`, `TABLE LIKE ...`, `TABLE (...)` with `...` (any table type). A named type is unknown. A parameter of the index is typed from its type text by the same rules.
+A parameter's kind and type are those of its declaration (§6.2, §9.2): a built-in scalar type, `<type> ARRAY`, `TABLE (...)`, `TABLE LIKE ...`, `TABLE (...)` with `...` (any table type), a named type that the index resolves to a table type (§6.4). Any other named type is unknown. A parameter of the index is typed from its type text by the same rules. A table variable that the call binds to an `OUT` table parameter takes the parameter's columns (§6.2).
 
 `HANA-LINT-410` checks a call of a known procedure, except a call outside a routine body (a script's top-level `CALL`, which a client sends), a call in a member routine of a `LIBRARY` body, and a call in a routine with `##IF` / `##ifdef` conditional compilation (§9.2). A call with an empty argument (`p(1, , 2)`) is left to the syntax check. A call of a function is not a `CALL`.
 
@@ -857,7 +915,7 @@ A call `<NAME>(<args>)` in a routine body is checked when `<NAME>` is written wi
 
 Row 2 reads the parameter at the argument's position in every signature (§9.3: alternatives at one position, a repeat covers every later position), and only when every signature is countable. A family stands for each of its types; a value with only a family (a number literal) is checked against each type of its family and reported only when every pair fails. Tables, arrays and cursors are `HANA-LINT-407`'s.
 
-- **Not reported:** a parameter with `any`, `TABLE` or `ARRAY`; a pair the conversion catalog does not hold (`undefined`, such as `DATE` to `INTEGER`: the guides print no table across the numeric, datetime and character groups); `NULL`; an argument of unknown type (a column, a subquery, a parameter marker); a call of §12.3 that is not checked; a literal's value (a string for a `DATE` parameter is not read as a date).
+- **Not reported:** a parameter with `any`, `TABLE` or `ARRAY`; a pair the conversion catalog does not hold (`undefined`, such as `DATE` to `INTEGER`: the guides print no table across the numeric, datetime and character groups); `NULL`; an argument of unknown type (a column the index does not settle, §8.2; a subquery; a parameter marker); a call of §12.3 that is not checked; a literal's value (a string for a `DATE` parameter is not read as a date).
 
 ```sql
 DO BEGIN
