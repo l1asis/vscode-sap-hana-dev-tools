@@ -14,7 +14,7 @@ import { sqlScriptSymbolsOf } from './sqlscript-rename';
 import type { SqlScriptRoutine, SqlScriptSpan, SqlScriptSymbolTable } from './sqlscript-symbols';
 import { objectReference } from './sqlscript-types';
 import { builtinTypeTypo } from './type-typos';
-import { damerauLevenshtein, matchTypoCase } from './typo';
+import { matchTypoCase, namePartDistance } from './typo';
 import type { AnalyzerDiagnostic } from './types';
 
 const RULE = 'HANA-LINT-413';
@@ -44,23 +44,6 @@ interface Suggestion {
   readonly distance: number;
 }
 
-/**
- * Two parts, case ignored, by the rule of `HANA-SYN-021` item 8: the written part has five characters or more, the same
- * first character as the candidate's (or its first two swapped), and is at most 1 edit away (up to five characters) or
- * 2 (longer). The distance, or `undefined` when the parts are not close.
- */
-function partDistance(written: string, candidate: string): number | undefined {
-  const w = written.toUpperCase();
-  const c = candidate.toUpperCase();
-  if (w.length < 5) return undefined;
-  const max = Math.min(w.length, c.length) <= 5 ? 1 : 2;
-  if (Math.abs(w.length - c.length) > max) return undefined;
-  const sameHead = w[0] === c[0] || (c.length >= 2 && w[0] === c[1] && w[1] === c[0]);
-  if (!sameHead) return undefined;
-  const d = damerauLevenshtein(w, c);
-  return d <= max ? d : undefined;
-}
-
 /** The distance of a written name to a candidate's name, part by part (§14.3 table), or `undefined`. */
 function nameDistance(written: string, candidate: string): number | undefined {
   const w = splitFullName(written);
@@ -68,8 +51,8 @@ function nameDistance(written: string, candidate: string): number | undefined {
   const sameNamespace = w.namespace.toUpperCase() === c.namespace.toUpperCase();
   const sameName = w.name.toUpperCase() === c.name.toUpperCase();
   if (sameNamespace && sameName) return 0;
-  if (sameNamespace) return partDistance(w.name, c.name);
-  if (sameName) return partDistance(w.namespace, c.namespace);
+  if (sameNamespace) return namePartDistance(w.name, c.name);
+  if (sameName) return namePartDistance(w.namespace, c.namespace);
   return undefined;
 }
 

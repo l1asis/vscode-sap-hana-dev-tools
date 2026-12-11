@@ -45,6 +45,23 @@ export function damerauLevenshtein(a: string, b: string): number {
   return dp[m][n];
 }
 
+/**
+ * Two parts of an object name, case ignored, by the rule of `HANA-SYN-021` item 8 (type-rules.md §14.3): the written
+ * part has five characters or more, the same first character as the candidate's (or its first two swapped), and is at
+ * most 1 edit away (up to five characters) or 2 (longer). The distance, or `undefined` when the parts are not close.
+ */
+export function namePartDistance(written: string, candidate: string): number | undefined {
+  const w = written.toUpperCase();
+  const c = candidate.toUpperCase();
+  if (w.length < 5) return undefined;
+  const max = Math.min(w.length, c.length) <= 5 ? 1 : 2;
+  if (Math.abs(w.length - c.length) > max) return undefined;
+  const sameHead = w[0] === c[0] || (c.length >= 2 && w[0] === c[1] && w[1] === c[0]);
+  if (!sameHead) return undefined;
+  const d = damerauLevenshtein(w, c);
+  return d <= max ? d : undefined;
+}
+
 export interface TypoMatchOptions {
   readonly allowShort?: boolean;
   readonly lowercase?: boolean;

@@ -9,6 +9,7 @@ import type { SchemaIndex } from './schema-index';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
 import { normalizeSqlScriptName } from './sqlscript-symbols';
 import type { AnalyzerDiagnostic, AnalyzerOptions } from './types';
+import { namePartDistance } from './typo';
 
 export interface WorkspaceFileInput {
   readonly text: string;
@@ -49,10 +50,33 @@ export function indexNames(text: string, languageId: string): ReadonlySet<string
   return out;
 }
 
-/** Whether a file that reads `reads` reads one of `names`. */
+/**
+ * Whether a file that reads `reads` reads one of `names` (workspace-index.md §4.4), or a name close to one by the rule of
+ * `HANA-LINT-413` (type-rules.md §14.3), the same letters in another case included: an object of a close name may give,
+ * change or take away a suggestion of that rule.
+ */
 export function readsAny(reads: ReadonlySet<string> | undefined, names: ReadonlySet<string>): boolean {
   if (!reads) return false;
   for (const name of names) if (reads.has(name)) return true;
+  const upper = new Set<string>();
+  const byHead = new Map<string, string[]>();
+  for (const name of names) {
+    const u = name.toUpperCase();
+    if (!u) continue;
+    upper.add(u);
+    const list = byHead.get(u[0]);
+    if (list) list.push(u);
+    else byHead.set(u[0], [u]);
+  }
+  for (const read of reads) {
+    const u = read.toUpperCase();
+    if (upper.has(u)) return true;
+    if (u.length < 5) continue;
+    // A close name starts with the same character, or with the first two swapped.
+    for (const head of new Set([u[0], u[1]])) {
+      for (const name of byHead.get(head) ?? []) if (namePartDistance(u, name) !== undefined) return true;
+    }
+  }
   return false;
 }
 
