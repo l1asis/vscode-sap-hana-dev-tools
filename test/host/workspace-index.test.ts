@@ -143,12 +143,22 @@ test('a file created on disk is indexed, and deleting it removes its objects', a
   await awaitOffered([], ['PRODUCTS']);
 });
 
-test('deleting a folder removes the objects of every file below it', async () => {
+test('a folder created with files in it, renamed and deleted updates the index', async () => {
+  // written right after the folder is made: on Linux these files may report no event of their own
   fs.mkdirSync(fileUri('db/archive/2020').fsPath, { recursive: true });
   writeFile('db/archive/ARCHIVED_ORDERS.hdbtable', 'COLUMN TABLE ARCHIVED_ORDERS (\n  ORDER_ID INTEGER NOT NULL\n)\n');
   writeFile('db/archive/2020/ARCHIVED_ITEMS.hdbtable', 'COLUMN TABLE ARCHIVED_ITEMS (\n  ITEM_ID INTEGER NOT NULL\n)\n');
   await awaitOffered(['ARCHIVED_ORDERS', 'ARCHIVED_ITEMS']);
-  fs.rmSync(fileUri('db/archive').fsPath, { recursive: true });
+
+  // a renamed folder reports itself, not the files in it
+  fs.renameSync(fileUri('db/archive').fsPath, fileUri('db/history').fsPath);
+  await eventually(async () => {
+    const items = await offered();
+    assert.equal(items.get('ARCHIVED_ORDERS')?.detail, 'table · 1 columns · db/history/ARCHIVED_ORDERS.hdbtable');
+    assert.equal(items.get('ARCHIVED_ITEMS')?.detail, 'table · 1 columns · db/history/2020/ARCHIVED_ITEMS.hdbtable');
+  });
+
+  fs.rmSync(fileUri('db/history').fsPath, { recursive: true });
   await awaitOffered(['ORDERS'], ['ARCHIVED_ORDERS', 'ARCHIVED_ITEMS']);
 });
 
