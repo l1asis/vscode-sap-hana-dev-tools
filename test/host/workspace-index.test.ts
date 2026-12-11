@@ -162,6 +162,46 @@ test('a folder created with files in it, renamed and deleted updates the index',
   await awaitOffered(['ORDERS'], ['ARCHIVED_ORDERS', 'ARCHIVED_ITEMS']);
 });
 
+/** The `HANA-LINT-410` messages of a document. */
+const callFindings = (doc: vscode.TextDocument): string[] =>
+  vscode.languages
+    .getDiagnostics(doc.uri)
+    .filter((d) => String(d.code).startsWith('HANA-LINT-410'))
+    .map((d) => d.message)
+    .sort();
+
+const CALLEE = 'db/src/P_LOAD.hdbprocedure';
+
+test('a CALL of a procedure of another file is checked through the index', async () => {
+  const doc = await sqlDocument('DO BEGIN\n  DECLARE lv_status NVARCHAR(10);\n  CALL P_LOAD(1);\n  CALL P_LOAD(1, lv_status);\nEND;\n');
+  await eventually(() => assert.deepEqual(callFindings(doc), ["P_LOAD needs a value for 'EV_STATUS': the parameter has no default."]));
+});
+
+test('an open caller is analyzed again when its callee changes on disk or in an editor', async () => {
+  const original = fs.readFileSync(fileUri(CALLEE).fsPath, 'utf8');
+  const doc = await sqlDocument('DO BEGIN\n  DECLARE lv_status NVARCHAR(10);\n  CALL P_LOAD(1, lv_status);\n  CALL P_LOAD();\nEND;\n');
+  await eventually(() => assert.deepEqual(callFindings(doc), ["P_LOAD needs a value for 'IV_ORDER' and 'EV_STATUS': the parameters have no default."]));
+
+  // a parameter added on disk: the call misses it
+  writeFile(CALLEE, original.replace('OUT EV_STATUS NVARCHAR(10)', 'OUT EV_STATUS NVARCHAR(10), IN IV_MODE INTEGER'));
+  await eventually(() => assert.deepEqual(callFindings(doc), [
+    "P_LOAD needs a value for 'IV_MODE': the parameter has no default.",
+    "P_LOAD needs a value for 'IV_ORDER', 'EV_STATUS' and 'IV_MODE': the parameters have no default.",
+  ]));
+
+  // the callee opened and edited without saving: a default makes the call fit again
+  const editor = await vscode.window.showTextDocument(fileUri(CALLEE));
+  const at = editor.document.getText().indexOf('IN IV_MODE INTEGER') + 'IN IV_MODE INTEGER'.length;
+  assert.ok(await editor.edit((edit) => edit.insert(editor.document.positionAt(at), ' DEFAULT 0')));
+  await eventually(() => assert.deepEqual(callFindings(doc), ["P_LOAD needs a value for 'IV_ORDER' and 'EV_STATUS': the parameters have no default."]));
+
+  // reverting and closing it restores the file on disk
+  await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+  await eventually(() => assert.equal(callFindings(doc).length, 2));
+  writeFile(CALLEE, original);
+  await eventually(() => assert.equal(callFindings(doc).length, 1));
+});
+
 test('hanasql.sql.workspaceIndex false empties the index, and true builds it again', async () => {
   const config = vscode.workspace.getConfiguration('hanasql');
   await config.update('sql.workspaceIndex', false, vscode.ConfigurationTarget.Workspace);
