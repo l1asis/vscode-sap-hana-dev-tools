@@ -44,6 +44,17 @@ Thank you for helping improve SAP HANA language support in VS Code! This documen
    npm test
    ```
 
+   **Extension host tests** run inside a real VS Code instance and cover what the unit tests cannot reach: the workspace schema index's discovery through `vscode.workspace.fs`, the file watcher, open-document updates, the `hanasql.sql.workspaceIndex` setting, and the completion, definition and document symbol providers. Run them separately:
+
+   ```bash
+   npm run test:host
+   ```
+
+   * The first run downloads VS Code into `.vscode-test/` (git-ignored). `VSCODE_TEST_VERSION` picks another build (`insiders`, or a version such as `1.75.0`).
+   * `test/host/run.ts` copies the fixture workspace `test/fixtures/host-workspace/` to a temporary folder and opens VS Code on the copy, with other extensions disabled and a fresh user data folder, so it runs next to an open VS Code window. The tests change files and settings of the copy only.
+   * Tests live in `test/host/*.test.ts` and use the small sequential harness in `test/host/harness.ts` (`test`, `eventually`): cases share one window and run in order. Wait for index updates with `eventually`, never with fixed sleeps.
+   * CI runs them in the `Extension Host Tests` job on Linux under `xvfb-run`. A headless Linux machine needs the same: `xvfb-run -a npm run test:host`.
+
 4. **Add conformance fixtures for grammar, formatter, or analyzer changes:**
    * `npm test` runs the committed fixture suite in `test/fixtures/conformance/`. Each case is valid SQL / SQLScript and must produce no syntax diagnostics, survive formatting unchanged in meaning, and leave no keyword unscoped. Known gaps are marked `-- @todo <syntax|formatter|grammar> <reason>`. A marked case that starts passing fails the suite, so remove the marker in the PR that fixes it. The format and invariants are specified in `docs/specs/diagnostics/conformance-harness.md`.
 
