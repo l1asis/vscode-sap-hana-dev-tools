@@ -1,7 +1,7 @@
 # Workspace Schema Index (`workspace-index.md`)
 
 > **Status:** Authoritative Specification (Phase 3)
-> **Applies to:** the SQL IntelliSense languages of `sql-intellisense.md` §1.1 (completion, hover, signature help, definition), the indexed languages of §2 (document symbols), and the SQLScript diagnostics that read a called procedure (`type-rules.md` §11.2) or a type of another file (`type-rules.md` §6.4)
+> **Applies to:** the SQL IntelliSense languages of `sql-intellisense.md` §1.1 (completion, hover, signature help, definition), the indexed languages of §2 (document symbols), and the SQLScript diagnostics that read a called procedure (`type-rules.md` §11.2) or a type of another file (`type-rules.md` §6.4, §14)
 > **Platforms:** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 > **Code:** `src/analyzer/schema-extract.ts` (objects of one file), `src/analyzer/schema-index.ts` (store, name lookup, synonyms, signature changes), `src/analyzer/document-cache.ts` (per-document cache), `src/sql/workspace-intellisense.ts` (features), `src/sql/vscode-schema-index.ts` (discovery, watcher, open documents), `src/analyzer/sqlscript-callees.ts`, `src/analyzer/sqlscript-index-types.ts` and `src/analyzer/vscode-provider.ts` (diagnostics, §4.4)
 
@@ -200,7 +200,7 @@ The watcher exists while the index is on, and ignores events for paths that disc
 
 ### 4.4 Diagnostics
 
-The SQLScript rules that read the procedure a `CALL` calls (`HANA-LINT-401` – `403`, `407`, `410`, `HANA-LINT-008`; `type-rules.md` §11.2), and the type model with the rules built on it (`HANA-LINT-407`, `408`, `410`, `411`): table types, `TABLE LIKE`, `ROW LIKE`, `LIKE <table>.<column>`, scalar functions and the columns of a query (`type-rules.md` §6.4, §8.2, §8.4), take the index as an optional input of the analyzer (`AnalyzerOptions.schemaIndex`, with `schemaIndexFile`, the key of the analyzed document, whose own objects the rules skip). Without it they read the file alone: the command line and the tests stay usable without VS Code.
+The SQLScript rules that read the procedure a `CALL` calls (`HANA-LINT-401` – `403`, `407`, `410`, `HANA-LINT-008`; `type-rules.md` §11.2), and the type model with the rules built on it (`HANA-LINT-407`, `408`, `410`, `411`): table types, `TABLE LIKE`, `ROW LIKE`, `LIKE <table>.<column>`, scalar functions and the columns of a query (`type-rules.md` §6.4, §8.2, §8.4), and `HANA-LINT-413`, which compares a table type name that the index does not hold with the names it holds (`type-rules.md` §14), take the index as an optional input of the analyzer (`AnalyzerOptions.schemaIndex`, with `schemaIndexFile`, the key of the analyzed document, whose own objects the rules skip). Without it they read the file alone: the command line and the tests stay usable without VS Code.
 
 | Event | Effect |
 | :--- | :--- |
@@ -354,6 +354,8 @@ The outline of a file of an indexed language lists its objects (§2): the object
 `test/call-index.test.ts`, without VS Code: the rules of §4.4 with the caller and the callee in separate files (procedures, synonyms, library members by alias and by name, `PRIVATE` members, functions, matches with one and with different signatures, lists not read in full, a procedure of the file first, the analyzed file's own objects skipped, no index); `parametersComplete` and `written`; the names `changedSignatureNames` and `withSynonymsOf` announce.
 
 `test/index-types.test.ts`, without VS Code: the types of `type-rules.md` §6.4 with the declaring artifact in another file, positive and negative: a parameter and a variable of a table type (also through a synonym and with `SEARCH KEY`), a table type of two files, a table named as a type; `TABLE LIKE`, `ROW LIKE` and `LIKE <table>.<column>` of a table, a view without column types and a CDS entity; a table variable bound to an `OUT` table parameter of another file and of the same file; scalar functions with one return value, with several, a table function and a routine of the file of the same name; columns of a query, bare and qualified, and the uncertain ones of §8.2; the analyzed file's own objects; without the index. The `HANA-LINT-407`, `408`, `410` and `411` findings these types make possible. The names `changedSignatureNames` announces for column and return type changes, and the names a file reads (`indexNames`).
+
+`test/type-name-rules.test.ts`, without VS Code: `HANA-LINT-413` (`type-rules.md` §14) in each position, positive and negative: a close name, an exact match, a name with nothing close, a name of another schema, namespaced, quoted and case-only names, a close namespace, a tie, a synonym and an object of another kind of the written name, a name the text creates, a table variable after `LIKE`, a candidate only in the analyzed file; the QuickFix text; without the index.
 
 `test/host/workspace-index.test.ts`, in a VS Code extension host (`npm run test:host`), on a copy of the fixture workspace `test/fixtures/host-workspace/`. It covers the VS Code side of §4 through the registered providers:
 
