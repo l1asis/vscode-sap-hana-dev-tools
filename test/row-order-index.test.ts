@@ -136,8 +136,13 @@ test('order: a table function with one RETURN of a sorted result', () => {
     'END',
   ].join('\n');
   assert.deepEqual(only('hdbfunction', viaVariable).order, { items: 'id' });
-  // A table type names the columns elsewhere: the order without items.
-  assert.deepEqual(only('hdbfunction', 'FUNCTION f () RETURNS "app::tt" LANGUAGE SQLSCRIPT AS BEGIN\n  RETURN SELECT id FROM t ORDER BY id;\nEND').order, {});
+  // A table type names the columns elsewhere: the select positions instead of items.
+  const typed = 'FUNCTION f () RETURNS "app::tt" LANGUAGE SQLSCRIPT AS BEGIN\n  RETURN SELECT id, ts FROM t ORDER BY ts DESC, id;\nEND';
+  assert.deepEqual(only('hdbfunction', typed).order, {
+    positions: { type: { name: 'app::tt' }, width: 2, items: [{ column: 1, mods: 'DESC' }, { column: 0, mods: '' }] },
+  });
+  // A `*` leaves the positions unknown.
+  assert.deepEqual(only('hdbfunction', typed.replace('id, ts', '*')).order, {});
 });
 
 test('order: not for a second RETURN, a variable read by position, or a scalar function', () => {
@@ -166,8 +171,13 @@ test('order: an OUT parameter assigned once from a sorted query', () => {
     ['IV_REGION', undefined],
     ['ET_ROWS', { items: 'placed DESC' }],
   ]);
-  const typed = 'PROCEDURE p (OUT et "app::tt_rows") AS BEGIN\n  et = SELECT id FROM t ORDER BY id;\nEND';
-  assert.deepEqual(only('hdbprocedure', typed).parameters?.[0].order, {});
+  const typed = 'PROCEDURE p (OUT et s."app::tt_rows") AS BEGIN\n  et = SELECT id FROM t ORDER BY id;\nEND';
+  assert.deepEqual(only('hdbprocedure', typed).parameters?.[0].order, {
+    positions: { type: { schema: 'S', name: 'app::tt_rows' }, width: 1, items: [{ column: 0, mods: '' }] },
+  });
+  // A constraint in the column list: positions unknown, no items.
+  const constrained = 'PROCEDURE p (OUT et TABLE (id INTEGER, PRIMARY KEY (id))) AS BEGIN\n  et = SELECT id FROM t ORDER BY id;\nEND';
+  assert.deepEqual(only('hdbprocedure', constrained).parameters?.[0].order, {});
 });
 
 test('order: not for an OUT parameter written twice, read by position, or assigned without ORDER BY', () => {
@@ -376,4 +386,98 @@ test('called procedures: two definitions of one procedure with different orders'
   });
   const text = caller("CALL \"app::p_sorted\"('EU', lt_rows);", 'et_out = SELECT * FROM :lt_rows;');
   assert.deepEqual(summary(text, index, 'hdbprocedure'), []);
+});
+
+// ---- results of a table type: positions named by the type's columns ------------------------------------------------
+
+const TYPED: Record<string, [string, string]> = {
+  ...FILES,
+  'src/tt_rows.hdbtabletype': ['hdbtabletype', 'TYPE "app::tt_rows" AS TABLE (id INTEGER, "placedAt" DATE)'],
+  'src/p_typed.hdbprocedure': [
+    'hdbprocedure',
+    'PROCEDURE "app::p_typed" (OUT et_rows "app::tt_rows") LANGUAGE SQLSCRIPT READS SQL DATA AS BEGIN\n  et_rows = SELECT order_id, placed_at FROM orders ORDER BY placed_at DESC;\nEND',
+  ],
+  'src/tf_typed.hdbtablefunction': [
+    'hdbtablefunction',
+    'FUNCTION "app::tf_typed" () RETURNS "app::tt_rows" LANGUAGE SQLSCRIPT AS BEGIN\n  RETURN SELECT order_id, placed_at FROM orders ORDER BY placed_at;\nEND',
+  ],
+};
+
+test('HANA-LINT-009: the QuickFix names the columns of a table type by position', () => {
+  const index = indexOf(TYPED);
+  const called = caller('CALL "app::p_typed"(lt_rows);', 'et_out = SELECT TOP 5 * FROM :lt_rows;');
+  const [d] = findings(called, index, 'hdbprocedure');
+  assert.equal(d.ruleId, 'HANA-LINT-009');
+  assert.equal(d.fixes[0].title, `Add 'ORDER BY "placedAt" DESC'`);
+
+  const tf = 'SELECT TOP 1 id FROM "app::tf_typed"();';
+  const [f] = findings(tf, index);
+  assert.equal(applyTextEdits(tf, f.fixes[0].edits), 'SELECT TOP 1 id FROM "app::tf_typed"() ORDER BY "placedAt";');
+});
+
+test('HANA-LINT-009: no QuickFix when the table type is unknown or of another width', () => {
+  const tf = 'SELECT TOP 1 id FROM "app::tf_typed"();';
+  const without = { ...TYPED };
+  delete without['src/tt_rows.hdbtabletype'];
+  const wider = { ...TYPED, 'src/tt_rows.hdbtabletype': ['hdbtabletype', 'TYPE "app::tt_rows" AS TABLE (id INTEGER, at DATE, n INTEGER)'] as [string, string] };
+  for (const files of [without, wider]) {
+    const [d, ...rest] = findings(tf, indexOf(files));
+    assert.equal(rest.length, 0);
+    assert.equal(d.ruleId, 'HANA-LINT-009');
+    assert.deepEqual(d.fixes, []);
+  }
+});
+
+// ---- procedures of the same file (no index needed) -----------------------------------------------------------------
+
+/** Two procedures of one `.sql` file: a sorting callee (or `callee`) and a caller with `body`. */
+function sameFile(callee: string, ...body: string[]): string {
+  return [
+    'CREATE PROCEDURE p_sorted (IN iv_region NVARCHAR(10), OUT et_rows TABLE (id INTEGER, placed DATE)) LANGUAGE SQLSCRIPT READS SQL DATA AS BEGIN',
+    `  ${callee}`,
+    'END;',
+    'CREATE PROCEDURE p_main (OUT et_out TABLE (id INTEGER, placed DATE), OUT ev_n INTEGER) LANGUAGE SQLSCRIPT READS SQL DATA AS BEGIN',
+    ...body.map((line) => `  ${line}`),
+    'END;',
+  ].join('\n');
+}
+
+const SORTING = 'et_rows = SELECT order_id AS id, placed_at AS placed FROM orders WHERE region = :iv_region ORDER BY placed DESC;';
+
+test('HANA-PERF-020 trigger 5 and HANA-LINT-009: the sorted output of a procedure of the same file', () => {
+  const reads = sameFile(SORTING, "CALL p_sorted('EU', lt_rows);", 'et_out = SELECT id, placed FROM :lt_rows;');
+  const [d, ...rest] = findings(reads, null);
+  assert.equal(rest.length, 0);
+  assert.equal(d.ruleId, 'HANA-PERF-020');
+  assert.equal(reads.slice(d.start, d.end), 'lt_rows');
+  assert.match(d.message, /^'lt_rows' receives the sorted output 'et_rows' of p_sorted, /);
+
+  const top = sameFile(SORTING, "CALL p_sorted('EU', lt_rows);", 'et_out = SELECT TOP 5 id, placed FROM :lt_rows;');
+  const [t, ...others] = findings(top, null);
+  assert.equal(others.length, 0);
+  assert.equal(t.ruleId, 'HANA-LINT-009');
+  assert.equal(t.fixes[0].title, `Add 'ORDER BY placed DESC'`);
+  // The same with the index: the file's own procedure decides.
+  assert.deepEqual(summary(top, new SchemaIndex()), ['HANA-LINT-009@TOP']);
+});
+
+test('procedures of the same file: silent when the callee does not sort or the caller keeps the order', () => {
+  const silent = [
+    sameFile(SORTING.replace(' ORDER BY placed DESC', ''), "CALL p_sorted('EU', lt_rows);", 'et_out = SELECT TOP 5 id, placed FROM :lt_rows;'),
+    sameFile(`${SORTING}\n  et_rows = SELECT * FROM :et_rows;`, "CALL p_sorted('EU', lt_rows);", 'et_out = SELECT id, placed FROM :lt_rows;'),
+    sameFile(SORTING, "CALL p_sorted('EU', lt_rows);", 'ev_n = :lt_rows.id[1];', 'et_out = SELECT id, placed FROM :lt_rows;'),
+    sameFile(SORTING, "CALL p_sorted('EU', et_out);"),
+  ];
+  for (const text of silent) assert.deepEqual(findings(text, null), [], text);
+});
+
+test('procedures of the same file: a table type of the index names the QuickFix columns', () => {
+  const text = sameFile(SORTING, "CALL p_sorted('EU', lt_rows);", 'et_out = SELECT TOP 5 * FROM :lt_rows;')
+    .replace('OUT et_rows TABLE (id INTEGER, placed DATE)', 'OUT et_rows "app::tt_rows"')
+    .replace('order_id AS id, placed_at AS placed', 'order_id, placed_at')
+    .replace('ORDER BY placed DESC', 'ORDER BY placed_at DESC');
+  const [d] = findings(text, indexOf(TYPED));
+  assert.equal(d.fixes[0].title, `Add 'ORDER BY "placedAt" DESC'`);
+  const [n] = findings(text, null);
+  assert.deepEqual(n.fixes, []);
 });
