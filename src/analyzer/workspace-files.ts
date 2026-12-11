@@ -207,6 +207,21 @@ export function createLanguageIndex(
 // walk (§2.1, §2.4)
 // ---------------------------------------------------------------------------
 
+/** A URI path with its Windows drive letter in lower case (`/C:/x` -> `/c:/x`), the form VS Code reports. */
+const lowerDriveLetter = (path: string): string =>
+  path.replace(/^\/([A-Za-z]):/, (_, drive: string) => `/${drive.toLowerCase()}:`);
+
+/**
+ * The path of URI path `path` relative to the folder at URI path `folder`, `/` separated (§2.1): `''` for the folder
+ * itself, `undefined` outside it. A Windows drive letter matches in either case.
+ */
+export function relativeUriPath(folder: string, path: string): string | undefined {
+  const base = lowerDriveLetter(folder).replace(/\/+$/, '');
+  const target = lowerDriveLetter(path);
+  if (target === base) return '';
+  return target.startsWith(`${base}/`) ? target.slice(base.length + 1) : undefined;
+}
+
 /** `other` covers links to folders, which the walk does not follow, and everything that is neither file nor folder. */
 export type EntryKind = 'file' | 'directory' | 'other';
 

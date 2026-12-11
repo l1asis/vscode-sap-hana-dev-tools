@@ -14,6 +14,7 @@ import {
   decodeFileText,
   DEFAULT_WORKSPACE_EXCLUDE,
   discoverFiles,
+  relativeUriPath,
   WORKSPACE_MAX_FILE_BYTES,
   type DirectoryReader,
   type EntryKind,
@@ -237,6 +238,21 @@ test('discovery: cancellation stops before the next folder', async () => {
   const r = await discover({ isCancelled: () => ++calls > 2 });
   assert.equal(r.cancelled, true);
   assert.ok(r.files.length < 5);
+});
+
+test('relative URI paths: below the folder only, a Windows drive letter in either case', () => {
+  assert.equal(relativeUriPath('/srv/proj', '/srv/proj'), '');
+  assert.equal(relativeUriPath('/srv/proj/', '/srv/proj/db/src/T.hdbtable'), 'db/src/T.hdbtable');
+  assert.equal(relativeUriPath('/srv/proj', '/srv/project/T.hdbtable'), undefined);
+  assert.equal(relativeUriPath('/srv/proj', '/srv/T.hdbtable'), undefined);
+  // a folder opened as C:\proj keeps the upper-case letter; VS Code reports its files with a lower-case one
+  assert.equal(relativeUriPath('/C:/proj', '/c:/proj/db/T.hdbtable'), 'db/T.hdbtable');
+  assert.equal(relativeUriPath('/c:/proj', '/C:/proj/db/T.hdbtable'), 'db/T.hdbtable');
+  assert.equal(relativeUriPath('/C:/proj', '/c:/proj'), '');
+  assert.equal(relativeUriPath('/C:/proj', '/d:/proj/T.hdbtable'), undefined);
+  // only the drive letter: the rest of the path keeps its case
+  assert.equal(relativeUriPath('/c:/Proj', '/c:/proj/T.hdbtable'), undefined);
+  assert.equal(relativeUriPath('/srv/C:/x', '/srv/c:/x/T.hdbtable'), undefined);
 });
 
 // ---------------------------------------------------------------------------
