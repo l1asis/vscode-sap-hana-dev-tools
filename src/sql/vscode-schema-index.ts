@@ -6,7 +6,7 @@
 import * as vscode from 'vscode';
 import { DocumentCache, defineSlot } from '../analyzer/document-cache';
 import { extractSchemaContent, INDEX_LANGUAGES } from '../analyzer/schema-extract';
-import { SchemaIndex, type FileSchemaContent, type IndexedObject } from '../analyzer/schema-index';
+import { changedCallableNames, SchemaIndex, type FileSchemaContent, type IndexedObject } from '../analyzer/schema-index';
 import { directoryReader, relativeTo } from '../analyzer/vscode-workspace';
 import {
   createExcludeMatcher,
@@ -34,6 +34,11 @@ export interface WorkspaceSchemaIndex {
   isEnabled(): boolean;
   /** The objects of an open document, from the cache (§5). */
   objectsOf(doc: vscode.TextDocument): readonly IndexedObject[];
+  /**
+   * Fires with the names of the routines, libraries, library members and synonyms whose signature changed in the
+   * current index, the synonyms that lead to them included (§4.4): a call by one of these names may read another one.
+   */
+  readonly onDidChangeSignatures: vscode.Event<ReadonlySet<string>>;
   readonly disposables: vscode.Disposable[];
 }
 
@@ -73,6 +78,24 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
   const cache = new DocumentCache();
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   const rulesByFolder = new Map<string, FolderRules>();
+  const signaturesChanged = new vscode.EventEmitter<ReadonlySet<string>>();
+
+  /** Fires `onDidChangeSignatures` for `names` of the current index. */
+  const announce = (names: ReadonlySet<string>): void => {
+    if (names.size > 0) signaturesChanged.fire(current.withSynonymsOf(names));
+  };
+  /** Replaces the current index with `next` and announces the names that differ (§4.4). */
+  const replaceCurrent = (next: SchemaIndex): void => {
+    const before = current;
+    current = next;
+    const names = new Set<string>();
+    for (const key of new Set([...before.keys(), ...next.keys()])) {
+      for (const n of changedCallableNames(before.contentOf(key), next.contentOf(key))) names.add(n);
+    }
+    // a synonym of the index before leads to a changed name too
+    for (const n of before.withSynonymsOf(names)) names.add(n);
+    announce(names);
+  };
 
   const rulesOf = (folder: vscode.WorkspaceFolder): FolderRules => {
     const key = folder.uri.toString();
@@ -111,12 +134,16 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
   };
 
   const setFile = (key: string, content: FileSchemaContent): void => {
+    const before = current.contentOf(key);
     current.set(key, content);
     building?.set(key, content);
+    announce(changedCallableNames(before, content));
   };
   const deleteFile = (key: string): void => {
+    const before = current.contentOf(key);
     current.delete(key);
     building?.delete(key);
+    if (before) announce(changedCallableNames(before, undefined));
   };
 
   const openDocument = (key: string): vscode.TextDocument | undefined =>
@@ -216,7 +243,7 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
       const key = uri.toString();
       deleteFile(key);
       diskFiles.delete(key);
-      current.deleteUnder(key);
+      for (const below of current.keysUnder(key)) deleteFile(below);
       building?.deleteUnder(key);
       for (const f of [...diskFiles]) if (f.startsWith(`${key}/`)) diskFiles.delete(f);
     });
@@ -230,7 +257,7 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
     building = undefined;
     rulesByFolder.clear();
     if (!isEnabled()) {
-      current = new SchemaIndex();
+      replaceCurrent(new SchemaIndex());
       diskFiles = new Set();
       stopWatcher();
       return;
@@ -269,8 +296,8 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
     for (const doc of vscode.workspace.textDocuments) {
       if (INDEX_LANGUAGE_SET.has(doc.languageId)) next.set(doc.uri.toString(), cache.get(doc, CONTENT_SLOT));
     }
-    current = next;
     building = undefined;
+    replaceCurrent(next);
     diskFiles = found;
     if (run === source) run = undefined;
     source.dispose();
@@ -281,6 +308,7 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
   };
 
   const disposables: vscode.Disposable[] = [
+    signaturesChanged,
     vscode.commands.registerCommand(REBUILD_INDEX_COMMAND, () => rebuild()),
     vscode.workspace.onDidOpenTextDocument((doc) => indexDocument(doc)),
     vscode.workspace.onDidChangeTextDocument((e) => {
@@ -329,6 +357,7 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
     cache,
     isEnabled,
     objectsOf: (doc) => cache.get(doc, CONTENT_SLOT).objects,
+    onDidChangeSignatures: signaturesChanged.event,
     disposables,
   };
 }

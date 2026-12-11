@@ -23,7 +23,8 @@ import { type AnalyzerContext, type AnalyzerDiagnostic } from './types';
 import { analyzeXsaccess } from './xsaccess';
 import { analyzeXsjs } from './xsjs';
 
-const SQLSCRIPT_ANALYZER_LANGUAGES = new Set([
+/** Languages the SQLScript analyzer reads (`sqlscript.ts`). */
+export const SQLSCRIPT_ANALYZER_LANGUAGES: ReadonlySet<string> = new Set([
   'hanasql',
   'sql',
   'hdbprocedure',

@@ -60,9 +60,13 @@ export interface SqlScriptCall {
   readonly callee: string;
   /** The normalized name parts before the last, joined with `.`; `''` when there are none. */
   readonly qualifier: string;
-  /** `lib:member(...)`: a SQLScript library member. */
+  /** The normalized name part right before the last (`S` of `s.p`, `db.s.p` and `s.lib:m`); `null` when there is none. */
+  readonly schema: string | null;
+  /** `lib:member(...)`, `"lib":member(...)`: a SQLScript library member. */
   readonly libraryMember: boolean;
-  /** The callee's last name part as written. */
+  /** For a library member call: the library name or alias before `:`, normalized; `null` otherwise. */
+  readonly library: string | null;
+  /** The callee's last name part as written; for a library member call, the library and the member (`lib:member`, `"lib":member`). */
   readonly nameStart: number;
   readonly nameEnd: number;
   readonly args: readonly SqlScriptCallArg[];
@@ -100,6 +104,8 @@ export interface SqlScriptSymbolDetail {
   readonly definition?: SqlScriptSpan;
   /** An implicit table variable bound as an output argument of `CALL`. */
   readonly boundByCall?: boolean;
+  /** For `boundByCall`: the argument that binds it. */
+  readonly boundBy?: SqlScriptCallArgument;
 }
 
 /** The statement behind a write (§8.8 last write). */
@@ -162,6 +168,8 @@ export interface SqlScriptCallArgument {
   readonly index: number;
   /** Normalized parameter name of a named argument (`x => lv`), or `null` for a positional one. */
   readonly parameter: string | null;
+  /** The call the argument belongs to, when it is one of `calls`. */
+  readonly site?: SqlScriptCall;
 }
 
 /**
@@ -259,6 +267,8 @@ export interface SqlScriptSymbolTable {
   readonly assignments: readonly SqlScriptAssignment[];
   /** Procedure calls in routine bodies, in text order. */
   readonly calls: readonly SqlScriptCall[];
+  /** The normalized last name parts of the `LIBRARY` definitions of the text. */
+  readonly libraries: readonly string[];
 }
 
 type Context = 'imperative' | 'sql';
@@ -605,9 +615,14 @@ class Resolver {
 
   /** The normalized name parts of the tokens `[first, last)` (`<part> . <part> ...`), joined with `.`. */
   private qualifierOf(first: number, last: number): string {
+    return this.partsOf(first, last).join('.');
+  }
+
+  /** The normalized name parts of the tokens `[first, last)` (`<part> . <part> ...`). */
+  private partsOf(first: number, last: number): string[] {
     const parts: string[] = [];
     for (let k = first; k < last; k += 2) parts.push(normalizeSqlScriptName(this.code[k]));
-    return parts.join('.');
+    return parts;
   }
 
   /** Index of the name of the parameter `[a, b)` after its annotations and mode, or `-1` when it has none. */
@@ -1026,18 +1041,51 @@ class Resolver {
   /** `CALL <name>(<args>)`: a bare whole argument is a write (§8.3 row 7), `x =>` names the callee's parameter. */
   private call(i: number, end: number): void {
     const statement = this.span(i - 1, end - 1);
-    const k = this.objectName(i);
+    let k = this.objectName(i);
+    // `"lib":member(...)`: a quoted library and the member glued to it.
+    const quotedLibrary = k > i && this.t(k - 1)?.type === 'qident' && this.t(k)?.type === 'var' && this.t(k)!.start === this.t(k - 1)!.end && this.text(k + 1) === '(';
+    if (quotedLibrary) k++;
     if (this.text(k) !== '(') {
       this.walk(k, end, 'imperative');
       return;
     }
     const close = this.matchClose(k, end);
     const calleeTok = this.t(k - 1);
-    const calleeText = calleeTok && (calleeTok.type === 'word' || calleeTok.type === 'qident') ? normalizeSqlScriptName(calleeTok) : '';
-    // A library member call `lib:member(...)` is one word: its callee is the member.
-    const libraryMember = calleeTok?.type === 'word' && calleeText.includes(':');
-    const callee = calleeTok?.type === 'word' ? calleeText.slice(calleeText.lastIndexOf(':') + 1) : calleeText;
+    let callee = '';
+    let library: string | null = null;
+    let nameEnd = quotedLibrary ? k - 2 : k - 1;
+    if (quotedLibrary && calleeTok) {
+      library = normalizeSqlScriptName(this.code[k - 2]);
+      callee = calleeTok.text.slice(1).toUpperCase();
+    } else if (calleeTok && (calleeTok.type === 'word' || calleeTok.type === 'qident')) {
+      const calleeText = normalizeSqlScriptName(calleeTok);
+      // A library member call `lib:member(...)` is one word: its callee is the member.
+      if (calleeTok.type === 'word' && calleeText.includes(':')) {
+        library = calleeText.slice(0, calleeText.lastIndexOf(':'));
+        callee = calleeText.slice(calleeText.lastIndexOf(':') + 1);
+      } else {
+        callee = calleeText;
+      }
+      nameEnd = k - 1;
+    }
+    const libraryMember = library !== null;
+    const qualifier = this.qualifierOf(i, nameEnd);
+    const parts = qualifier ? this.partsOf(i, nameEnd) : [];
     const args: SqlScriptCallArg[] = [];
+    const site: SqlScriptCall | undefined =
+      calleeTok && callee && this.text(close) === ')'
+        ? {
+            callee,
+            qualifier,
+            schema: parts.length > 0 ? parts[parts.length - 1] : null,
+            libraryMember,
+            library,
+            nameStart: quotedLibrary ? this.code[k - 2].start : calleeTok.start,
+            nameEnd: calleeTok.end,
+            args,
+            routine: this.routine,
+          }
+        : undefined;
     this.segments(k + 1, close).forEach(([a0, b], index) => {
       let a = a0;
       let parameter: string | null = null;
@@ -1050,19 +1098,9 @@ class Resolver {
       }
       const value = a < b ? { start: this.code[a].start, end: this.code[b - 1].end } : { start: this.code[b - 1]?.end ?? 0, end: this.code[b - 1]?.end ?? 0 };
       args.push({ index, parameter: label, value });
-      this.argument(a, b, 'CALL', statement, statement?.end, { callee, index, parameter });
+      this.argument(a, b, 'CALL', statement, statement?.end, { callee, index, parameter, ...(site ? { site } : {}) });
     });
-    if (calleeTok && callee && this.text(close) === ')') {
-      this.calls.push({
-        callee,
-        qualifier: this.qualifierOf(i, k - 1),
-        libraryMember,
-        nameStart: calleeTok.start,
-        nameEnd: calleeTok.end,
-        args,
-        routine: this.routine,
-      });
-    }
+    if (site) this.calls.push(site);
   }
 
   /** One argument of `CALL` or `EXEC ... USING`; returns the symbol it names when it is a whole name. */
@@ -1082,7 +1120,9 @@ class Resolver {
         this.record(sym, a, 7, 'definite', 'write', false, { via, effectiveAt, ...(call ? { call } : {}) });
         return sym;
       }
-      return via === 'CALL' ? this.declare('table-variable', a, this.root, { definition: callStatement, boundByCall: true }) : undefined;
+      return via === 'CALL'
+        ? this.declare('table-variable', a, this.root, { definition: callStatement, boundByCall: true, ...(call ? { boundBy: call } : {}) })
+        : undefined;
     }
     if ((b - a === 1 && tok?.type === 'var') || (b - a === 2 && this.isColonQident(a))) {
       return this.reference(a);
@@ -1372,35 +1412,6 @@ class Resolver {
   }
 }
 
-/** The parameter modes of a routine of the file: by position and by normalized name. */
-export interface SqlScriptRoutineSignature {
-  readonly byIndex: readonly string[];
-  readonly byName: ReadonlyMap<string, string>;
-}
-
-/** The signatures of the named routines of the file, by normalized routine name (the first routine of a name). */
-export function routineSignatures(table: SqlScriptSymbolTable): Map<string, SqlScriptRoutineSignature> {
-  const out = new Map<string, { byIndex: string[]; byName: Map<string, string>; routine: SqlScriptRoutine }>();
-  for (const s of table.symbols) {
-    if (s.kind !== 'parameter' || !s.routine.name || !s.detail.mode || s.detail.mode === 'RETURNS') continue;
-    let sig = out.get(s.routine.name);
-    if (!sig) out.set(s.routine.name, (sig = { byIndex: [], byName: new Map(), routine: s.routine }));
-    if (sig.routine !== s.routine) continue;
-    sig.byIndex.push(s.detail.mode);
-    sig.byName.set(s.name, s.detail.mode);
-  }
-  return out;
-}
-
-/** The mode of the callee's parameter that a `CALL` argument binds to, when the callee is a routine of the file. */
-export function calleeParameterMode(
-  sigs: ReadonlyMap<string, SqlScriptRoutineSignature>,
-  call: SqlScriptCallArgument
-): string | undefined {
-  const sig = sigs.get(call.callee);
-  return call.parameter !== null ? sig?.byName.get(call.parameter) : sig?.byIndex[call.index];
-}
-
 /**
  * Resolves the local symbols of every SQLScript routine in `text`: `CREATE PROCEDURE | FUNCTION | TRIGGER`,
  * headerless HDI routines, `.hdblibrary` member routines and `DO [(...)] BEGIN ... END` blocks (§8.1).
@@ -1410,6 +1421,7 @@ export function resolveSqlScriptSymbols(text: string): SqlScriptSymbolTable {
   const code = tokens.filter((t) => !isComment(t));
   const resolver = new Resolver(code);
   let libraryEnd = -1;
+  const libraries: string[] = [];
   for (let i = 0; i < code.length; i++) {
     const t = code[i];
     if (t.type !== 'word' || !HEADER_WORDS.has(t.text.toUpperCase())) continue;
@@ -1419,6 +1431,10 @@ export function resolveSqlScriptSymbols(text: string): SqlScriptSymbolTable {
     const header = parseRoutineHeader(code, i, { inLibrary });
     if (!header || header.beginIdx < 0) continue;
     if (header.kind === 'library') {
+      let last = header.kindIdx + 1;
+      while (code[last + 1]?.text === '.' && (code[last + 2]?.type === 'word' || code[last + 2]?.type === 'qident')) last += 2;
+      const nameTok = code[last];
+      if (nameTok && (nameTok.type === 'word' || nameTok.type === 'qident')) libraries.push(normalizeSqlScriptName(nameTok));
       libraryEnd = findBodyEnd(code, header.beginIdx);
       i = header.beginIdx;
       continue;
@@ -1443,5 +1459,6 @@ export function resolveSqlScriptSymbols(text: string): SqlScriptSymbolTable {
     undeclaredConditions: resolver.undeclaredConditions,
     assignments: resolver.assignments,
     calls: resolver.calls,
+    libraries,
   };
 }

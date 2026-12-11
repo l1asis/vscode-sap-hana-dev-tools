@@ -339,6 +339,11 @@ function registerSqlScriptSymbolProviders(): vscode.Disposable[] {
   ];
 }
 
+/** The workspace schema index of the session (workspace-index.md §4); `undefined` before `registerSqlIntelliSense`. */
+export function sessionSchemaIndex(): WorkspaceSchemaIndex | undefined {
+  return schemaIndex;
+}
+
 /** The workspace schema index of the session, when it is on (workspace-index.md §4.3). */
 function activeSchemaIndex(): WorkspaceSchemaIndex | undefined {
   return isSqlIntelliSenseEnabled() && schemaIndex?.isEnabled() ? schemaIndex : undefined;

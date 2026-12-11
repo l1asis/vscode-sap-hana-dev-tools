@@ -1,4 +1,5 @@
 import { DEFAULTS as FORMAT_DEFAULTS, type CaseMode, type CommaPosition, type NotEqualOperatorMode } from '../formatter/options';
+import type { SchemaIndex } from './schema-index';
 import { ALL_PLATFORMS, type TargetPlatforms } from './target-platforms';
 
 export type DiagnosticSeverityLevel = 'error' | 'warning' | 'information' | 'hint';
@@ -113,6 +114,13 @@ export interface AnalyzerOptions {
   readonly namingPrefixes: NamingPrefixes;
   /** `hanasql.analyze.rules`: upper-case rule ID -> `off` or a severity (`rule-suppression.md` §2). */
   readonly rules: Readonly<Record<string, RuleSetting>>;
+  /**
+   * The workspace schema index: the procedures of other files that a `CALL` may call (type-rules.md §11.2). Absent
+   * without the index (command line, tests); the rules then read the file alone.
+   */
+  readonly schemaIndex?: SchemaIndex;
+  /** The key of the analyzed document in `schemaIndex` (its URI): its own objects there are not read. */
+  readonly schemaIndexFile?: string;
 }
 
 /** A `hanasql.analyze.rules` value: turn the rule off or give it another severity. */

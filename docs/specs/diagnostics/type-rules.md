@@ -15,15 +15,15 @@
 > - SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA SQLScript Reference (QRC 3/2026), "Referencing Variables", "SQL in Scalar Expressions", "Modifying the Content of Table Variables", "UNNEST Function", "Emptiness Check for Tables and Table Variables", "Get Number of Records for Tables and Table Variables", "Set an Element of an Array", "Return an Element of an Array", "TRIM_ARRAY Function", "CARDINALITY Function", "Array Parameters for Procedures and Functions", "Open Cursor", "Close Cursor", "Fetch Query Results of a Cursor", "Attributes of a Cursor", "Looping Over Result Sets", "Updatable Cursor", "Anonymous Block"
 > - SAP HANA SQL Reference Guide for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA Database SQL Reference Guide (QRC 3/2026), "TO_BOOLEAN Function (Data Type Conversion)"
 > - SAP HANA SQL Reference Guide for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA Database SQL Reference Guide (QRC 3/2026), the function topics ("<NAME> Function (<category>)") § Syntax, § Syntax Elements; "Supported Error Codes" of the SQLScript References (`ERR_SQL_FEW_ARGUMENT` 292, `ERR_SQL_INV_ARGUMENT` 293, `ERR_SQL_INV_NUM_ARG_FUNC` 316)
-> - SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA SQLScript Reference (QRC 3/2026), "CALL", "CALL: Internal Procedure Call", "CALL with Named Parameters", "Default Values for Parameters", "DEFAULT EMPTY for Tabular Parameters", "Any Table Type Parameter"
+> - SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA SQLScript Reference (QRC 3/2026), "CALL", "CALL: Internal Procedure Call", "CALL with Named Parameters", "Default Values for Parameters", "DEFAULT EMPTY for Tabular Parameters", "Any Table Type Parameter", "Library Members"
 >
-> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `406`) and `src/analyzer/sqlscript-kinds.ts` (`HANA-LINT-407`), `src/analyzer/sqlscript-literals.ts` (`HANA-LINT-408`, `409`), `src/analyzer/sqlscript-calls.ts` (`HANA-LINT-410`), `src/analyzer/sqlscript-functions.ts` (`HANA-LINT-411`), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8). Type model and expression typer: `src/analyzer/sqlscript-types.ts` (§6 – §8), on the catalog `docs/specs/catalogs/type-conversions.json` (generated `src/analyzer/type-catalog.ts`, `npm run build:reference-catalogs`).
+> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `406`) and `src/analyzer/sqlscript-kinds.ts` (`HANA-LINT-407`), `src/analyzer/sqlscript-literals.ts` (`HANA-LINT-408`, `409`), `src/analyzer/sqlscript-calls.ts` (`HANA-LINT-410`), `src/analyzer/sqlscript-functions.ts` (`HANA-LINT-411`), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8). The called procedure of a `CALL` (§11.2), for `HANA-LINT-401` – `403`, `407`, `410` and `HANA-LINT-008`: `src/analyzer/sqlscript-callees.ts`, on the workspace schema index (`workspace-index.md`). Type model and expression typer: `src/analyzer/sqlscript-types.ts` (§6 – §8), on the catalog `docs/specs/catalogs/type-conversions.json` (generated `src/analyzer/type-catalog.ts`, `npm run build:reference-catalogs`).
 
 The rules of this file check that a SQLScript value or variable is used as its declaration allows, that every variable a routine assigns is declared once, and that every condition it signals or handles is declared. §6 – §8 define the types that the type checks compare: they report nothing by themselves. §9 checks the kind of a value (scalar, table, array, cursor) against its position, §10 a literal against the type of its target, §11 the arguments of a `CALL` against the parameters of the called procedure, §12 the arguments of a built-in function against its signatures and parameter types.
 
 ## 1. Principles
 
-1. **Unknown is silent.** A rule reports only when everything it compares is known in the file: a declaration, a parameter mode, the signature of a routine of the same file. Column types, routines of other files and dynamic SQL are unknown offline.
+1. **Unknown is silent.** A rule reports only when everything it compares is known: a declaration, a parameter mode, the signature of a procedure of the same file or of the workspace schema index (§11.2). Column types and dynamic SQL are unknown offline; a routine of another file is unknown without the index, and when the index cannot settle it.
 2. **Errors are certain.** A finding is an `error` only when SAP HANA rejects the code. Code that SAP HANA accepts but that looks unintended is at most a `Hint`, and off by default (rule-suppression.md §2).
 3. **Category and switch.** Every rule is category `lint` and runs with `hanasql.analyze.syntax`: the errors are ones SAP HANA reports when it creates the routine. `hanasql.analyze.rules` re-grades or turns off a single rule, and turns on a rule that is off by default; `hanasql-analyze-disable[-next-line|-file] HANA-LINT-40x` comments suppress it locally (rule-suppression.md).
 4. **Rule IDs.** Every rule of this file takes the next free ID of `HANA-LINT-401` – `HANA-LINT-499`, type checks on §6 – §8 included.
@@ -42,7 +42,7 @@ The rules of this file check that a SQLScript value or variable is used as its d
 | `HANA-LINT-407` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A value of the wrong kind for its position: a table variable, array or cursor where a scalar is expected, a scalar where a table is expected, or an index on a value that takes none. |
 | `HANA-LINT-408` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A literal default or assigned literal that the declared type cannot hold: no number, no valid date or time, outside the range, too long, or of a type that does not convert. |
 | `HANA-LINT-409` | `Hint` | off | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A literal that fits only through an implicit conversion: a quoted number for a numeric target, a number for a string target. |
-| `HANA-LINT-410` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A `CALL` of a procedure of the same file whose arguments do not fit its parameters: too many or too few, a named argument the procedure does not have or that is given twice, a value that is no variable for an `OUT` or `INOUT` parameter, a table for a scalar parameter or the reverse, a scalar type that does not convert. |
+| `HANA-LINT-410` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A `CALL` of a procedure of the same file or of the workspace schema index, a library member included, whose arguments do not fit its parameters: too many or too few, a named argument the procedure does not have or that is given twice, a value that is no variable for an `OUT` or `INOUT` parameter, a table for a scalar parameter or the reverse, a scalar type that does not convert. |
 | `HANA-LINT-411` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A call of a built-in function with a number of arguments that no signature takes, or with an argument whose type converts to none of the types its parameter accepts. |
 
 ## 3. Writes
@@ -57,8 +57,8 @@ The rules of this file check that a SQLScript value or variable is used as its d
 | Multiple assignment from a function | `(lv_a, lv_b) = f(:x);` | row 4 | yes |
 | `INTO` target of `SELECT`, `FETCH` and `EXEC` / `EXECUTE IMMEDIATE` | `SELECT c INTO lv FROM t;` | row 5 | yes |
 | Table variable operation | `:lt.INSERT((1, 'a'));` `:lt.DELETE(2);` `UPDATE :lt SET ...;` `DELETE FROM :lt;` `INSERT INTO :lt VALUES (...);` | row 3 | yes |
-| Whole-name argument of `CALL` bound to an `OUT` or `INOUT` parameter of a routine of the same file, by position or by `<param> =>` | `CALL p_load(:x, lv);` | row 7 | yes |
-| Whole-name argument of `CALL` bound to an `IN` parameter, or to a routine the file does not declare | `CALL p_other(lv);` | row 7 | no: not a write, or unknown |
+| Whole-name argument of `CALL` bound to an `OUT` or `INOUT` parameter of a known procedure (§11.2), by position or by `<param> =>` | `CALL p_load(:x, lv);` | row 7 | yes |
+| Whole-name argument of `CALL` bound to an `IN` parameter, or of a call whose procedure is not known (§11.2) | `CALL p_other(lv);` | row 7 | no: not a write, or unknown |
 | Argument of `EXEC ... USING` | `EXEC 'SELECT ...' USING lv;` | row 7 | no: `USING` passes a value |
 | `FOR` loop variable with the name of a visible symbol | `FOR lv IN 1 .. 3 DO` | row 4, `FOR` | no: the resolver links the two names without knowing that the loop writes the outer symbol (§8.2) |
 
@@ -501,7 +501,8 @@ The rule takes the kind of a symbol from its type (§6.2) and reports only a kin
 | A parameter, header declaration or `DECLARE` variable of a built-in type | `scalar` |
 | The same with `<type> ARRAY` | `array` |
 | The same with `TABLE (...)` or `TABLE LIKE ...` | `table` |
-| An implicit table variable bound to a query, a table expression (`UNNEST`, `APPLY_FILTER`, `CE_*`, `MAP_MERGE`) or a `CALL` output | `table` |
+| An implicit table variable bound to a query or a table expression (`UNNEST`, `APPLY_FILTER`, `CE_*`, `MAP_MERGE`) | `table` |
+| A name that a `CALL` argument binds first (`CALL p(lt_out)`) | `table` when the procedure is not known (§11.2) or its parameter there is an `OUT` table parameter; else unknown: for an `IN` parameter the name is a table or view of the database, and a scalar output needs a declared variable |
 | An implicit table variable bound to one name (`lt2 = :x;`) | `table` when `x` is one; else unknown |
 | A cursor | `cursor` |
 | A named type (`tt_orders`, `app.tt_orders`), `ROW (...)`, `LIKE ...`, `AUTO` without a typed default, a `FOR` loop variable, a condition | unknown |
@@ -716,9 +717,9 @@ END;
 
 ## 11. CALL Arguments
 
-> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "CALL" § Syntax Elements, "CALL: Internal Procedure Call", "CALL with Named Parameters", "Procedure Parameters", "Default Values for Parameters", "DEFAULT EMPTY for Tabular Parameters", "Any Table Type Parameter", "Supported Error Codes" (`ERR_SQLSCRIPT_WRONG_PARAMS` 1281, `ERR_SQLSCRIPT_OUT_PARAM_VAR` 1282); SAP HANA Cloud, SAP HANA SQLScript Reference, the same topics
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "CALL" § Syntax Elements, "CALL: Internal Procedure Call", "CALL with Named Parameters", "Procedure Parameters", "Default Values for Parameters", "DEFAULT EMPTY for Tabular Parameters", "Any Table Type Parameter", "Library Members" § Syntax, § Access Mode, § Resolving Unqualified Names, "Supported Error Codes" (`ERR_SQLSCRIPT_WRONG_PARAMS` 1281, `ERR_SQLSCRIPT_OUT_PARAM_VAR` 1282); SAP HANA Cloud, SAP HANA SQLScript Reference, the same topics
 
-A procedure that calls another one with arguments that do not fit fails when SAP HANA creates the caller. `HANA-LINT-410` compares a `CALL` with the parameter list of the called procedure when the same file declares it.
+A procedure that calls another one with arguments that do not fit fails when SAP HANA creates the caller. `HANA-LINT-410` compares a `CALL` with the parameter list of the called procedure when the same file declares it, or when the workspace schema index (`workspace-index.md`) holds it.
 
 ### 11.1 Facts
 
@@ -731,6 +732,9 @@ A procedure that calls another one with arguments that do not fit fails when SAP
 | `INOUT` takes scalar values only | "Procedure Parameters" |
 | A default (`DEFAULT <value>`) is allowed for `IN` parameters only; `DEFAULT EMPTY` for table `IN` and `OUT` parameters. A parameter with a default may be left out | "Default Values for Parameters", "DEFAULT EMPTY for Tabular Parameters" |
 | SAP HANA rejects a call with the wrong number or types of parameters (`ERR_SQLSCRIPT_WRONG_PARAMS`) and an output that is no variable (`ERR_SQLSCRIPT_OUT_PARAM_VAR`) | "Supported Error Codes" |
+| A library member is called as `[<schema>.]<library>:<member>(...)`, where `<library>` is the library or the alias of a `USING <library> AS <alias>;` at the start of the body; `CALL` calls a member procedure | "Library Members" § Syntax |
+| A `PRIVATE` member cannot be called from outside its library | "Library Members" § Access Mode |
+| An unqualified name in a library resolves to a member of the library first, then to an object of the library's schema | "Library Members" § Resolving Unqualified Names |
 
 **Read with care**, each in favour of no finding (§1 rule 2):
 
@@ -740,15 +744,25 @@ A procedure that calls another one with arguments that do not fit fails when SAP
 
 ### 11.2 The Called Procedure
 
-A `CALL <name>(...)`, and a call written without `CALL` (`app.p_load(:a, lt_out);`), in a routine body is checked when exactly one routine of the file matches it:
+A `CALL <name>(...)`, and a call written without `CALL` (`app.p_load(:a, lt_out);`), in a routine body names its procedure by a reference (`workspace-index.md` §3.2) or as a library member (§11.1). One lookup serves every rule that reads the callee: `HANA-LINT-410`, the writes of `HANA-LINT-401` – `403` (§3), the kinds of `HANA-LINT-407` (§9.2) and row 7 of `HANA-LINT-008` (`performance-rules.md`).
 
-- a `CREATE PROCEDURE` or headerless HDI `PROCEDURE` with SQLScript body, not a member of a `LIBRARY`;
-- with the same last name part (`p_load` matches `"P_LOAD"`, not `"p_load"`), and the same schema when both the call and the declaration name one; a call with a schema of a procedure declared without one, or the reverse, is unknown;
-- whose parameter list the resolver reads in full, without a name given twice (`HANA-LINT-404`).
+**A procedure of the file comes first.** For a call that is no library member call: when a procedure of the file has the call's last name part (`p_load` matches `"P_LOAD"`, not `"p_load"`), the file decides, and the index is not read. In a library member, the member procedures of the file come before its other procedures. The callee is known when exactly one of them matches:
 
-Not checked: a library member call (`lib:member(...)`), a call of a function, a procedure of another file, a call outside a routine body (a script's top-level `CALL`, which a client sends), and a call in a routine with `##IF` / `##ifdef` conditional compilation, or of such a routine (§9.2). A call with an empty argument (`p(1, , 2)`) is left to the syntax check.
+- a `CREATE PROCEDURE` or headerless HDI `PROCEDURE` with SQLScript body;
+- with the same schema when both the call and the declaration name one; a call with a schema of a procedure declared without one, or the reverse, is unknown;
+- whose parameter list the resolver reads in full, without a name given twice (`HANA-LINT-404`), and without `##IF` / `##ifdef` conditional compilation in the routine.
 
-A parameter's kind and type are those of its declaration (§6.2, §9.2): a built-in scalar type, `<type> ARRAY`, `TABLE (...)`, `TABLE LIKE ...`, `TABLE (...)` with `...` (any table type). A named type is unknown.
+**Then the workspace schema index** (`workspace-index.md` §4.4), when the analysis has it. The reference is the call's last name part with the part before it as schema (`<database>.` ignored); a library member call names its library by the alias of a `USING` statement of the calling routine, else by the name before `:` with the schema written before it. The callee is known when:
+
+- the reference matches at least one object of the index, the analyzed document's own objects not counted (the text itself is read first);
+- every match, followed through synonyms (`workspace-index.md` §3.3), ends at a `procedure`; for a library member call, at a `library` with exactly one member of that name, a `PUBLIC` procedure or one without access mode;
+- every such procedure has the same parameter list (names, modes, types as written, defaults), read in full (`workspace-index.md` §2.3, `parametersComplete`).
+
+Unknown, and silent: a match that is a synonym the index does not resolve, a table, a function or another kind; two matches with different parameter lists; a `PRIVATE` member; a member of a library that the analyzed file declares itself (a `LIBRARY` of a script is not in the index); a library member call inside a library; and every call without the index (the command line and tests, or `hanasql.sql.workspaceIndex` `false`).
+
+A parameter's kind and type are those of its declaration (§6.2, §9.2): a built-in scalar type, `<type> ARRAY`, `TABLE (...)`, `TABLE LIKE ...`, `TABLE (...)` with `...` (any table type). A named type is unknown. A parameter of the index is typed from its type text by the same rules.
+
+`HANA-LINT-410` checks a call of a known procedure, except a call outside a routine body (a script's top-level `CALL`, which a client sends), a call in a member routine of a `LIBRARY` body, and a call in a routine with `##IF` / `##ifdef` conditional compilation (§9.2). A call with an empty argument (`p(1, , 2)`) is left to the syntax check. A call of a function is not a `CALL`.
 
 ### 11.3 Arguments
 
@@ -800,7 +814,7 @@ AS BEGIN
 
   CALL p_load(iv_customer => :iv_customer, et_orders => lt_orders, ev_total => lv_total);  -- no finding: iv_from has a default
   CALL p_load(:iv_customer, '2024-01-31', lt_orders, lv_total);    -- no finding: a string converts to DATE
-  CALL p_other(lv_count, 1);                                       -- no finding: declared in another file
+  CALL p_other(lv_count, 1);                                       -- no finding: no file of the workspace declares it
 END;
 ```
 

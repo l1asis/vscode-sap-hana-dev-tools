@@ -2927,7 +2927,7 @@
         "hanasql.sql.workspaceIndex": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Index the tables, views, table types, procedures, functions, libraries, CDS entities and synonyms defined in the workspace files, and use them in SQL completion (after `FROM`, `JOIN`, `CALL` and `<alias>.`), hover, signature help, Go to Definition and the outline. Built offline from the files; the exclusions of `#hanasql.analyze.workspace.exclude#` apply."
+          "markdownDescription": "Index the tables, views, table types, procedures, functions, libraries, CDS entities and synonyms defined in the workspace files, and use them in SQL completion (after `FROM`, `JOIN`, `CALL` and `<alias>.`), hover, signature help, Go to Definition, the outline, and the checks of `CALL` arguments in open files (`HANA-LINT-410`). Built offline from the files; the exclusions of `#hanasql.analyze.workspace.exclude#` apply."
         },
         "hanasql.sql.systemObjects": {
           "type": "string",

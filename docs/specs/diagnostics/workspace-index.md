@@ -1,9 +1,9 @@
 # Workspace Schema Index (`workspace-index.md`)
 
 > **Status:** Authoritative Specification (Phase 3)
-> **Applies to:** the SQL IntelliSense languages of `sql-intellisense.md` §1.1 (completion, hover, signature help, definition) and the indexed languages of §2 (document symbols)
+> **Applies to:** the SQL IntelliSense languages of `sql-intellisense.md` §1.1 (completion, hover, signature help, definition), the indexed languages of §2 (document symbols), and the SQLScript diagnostics that read a called procedure (`type-rules.md` §11.2)
 > **Platforms:** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
-> **Code:** `src/analyzer/schema-extract.ts` (objects of one file), `src/analyzer/schema-index.ts` (store, name lookup, synonyms), `src/analyzer/document-cache.ts` (per-document cache), `src/sql/workspace-intellisense.ts` (features), `src/sql/vscode-schema-index.ts` (discovery, watcher, open documents)
+> **Code:** `src/analyzer/schema-extract.ts` (objects of one file), `src/analyzer/schema-index.ts` (store, name lookup, synonyms, signature changes), `src/analyzer/document-cache.ts` (per-document cache), `src/sql/workspace-intellisense.ts` (features), `src/sql/vscode-schema-index.ts` (discovery, watcher, open documents), `src/analyzer/sqlscript-callees.ts` and `src/analyzer/vscode-provider.ts` (diagnostics, §4.4)
 
 The index holds the database objects that the files of the workspace define: tables, views, table types, routines, libraries and synonyms, with their columns and parameters. It is built offline from the design-time files, without a database connection. The pure modules import no `vscode` API, so a command-line analyzer can reuse them.
 
@@ -22,6 +22,7 @@ The index holds the database objects that the files of the workspace define: tab
 | `columns` | `Column[]` | Tables, views, table types and table functions. Absent when the columns are not known (`AS SELECT`, `LIKE`). |
 | `columnsComplete` | `Boolean` | `false` when the list misses columns: a `*` in a select list, a select item without a name. |
 | `parameters` | `Parameter[]` | Procedures and functions, in declaration order. |
+| `parametersComplete` | `Boolean` | `false` when the parameter list could not be read in full (§2.3); absent when it was. Also on library members. |
 | `returns` | `String` | A scalar function's return type as written; `TABLE` for a table function. |
 | `returnTableType` | `{ schema?, name }` | The table type a table function names after `RETURNS` (§2.3), as a reference (§3.2); also on library members. |
 | `members` | `Member[]` | The procedures and functions of a library, with their access mode. |
@@ -42,6 +43,7 @@ The index holds the database objects that the files of the workspace define: tab
 | `Parameter` field | Meaning |
 | :--- | :--- |
 | `name` | Normalized name. |
+| `written` | The name as written, without the double quotes of a delimited name (for messages). |
 | `mode` | `IN` (also when not written), `OUT`, `INOUT`. |
 | `type` | As written, collapsed like `Column.type`; `TABLE (...)` keeps its column list. |
 | `hasDefault` | The parameter has a `DEFAULT` value (it may be left out of a call). |
@@ -102,7 +104,7 @@ The type is `sqlType`, followed by `(<length>)` or `(<precision>, <scale>)` / `(
 ### 2.3 Routines and libraries
 
 - The header is read by `parseRoutineHeader` (`sql-header.ts`). The name is the object reference after the kind word; a schema part sets `schema`. `DEFAULT SCHEMA` does not set `schema`.
-- **Parameters:** each top-level comma-separated item of the parameter list is `[IN | OUT | INOUT] <name> <type> [DEFAULT <value>]`.
+- **Parameters:** each top-level comma-separated item of the parameter list is `[IN | OUT | INOUT] <name> <type> [DEFAULT <value>]`. An item that does not read so is left out, and `parametersComplete` is `false`; so it is for a name given twice, a list with `##` conditional compilation, and a list without its `)`.
 - **Functions:** `RETURNS TABLE (<columns>)` gives `returns: 'TABLE'` and `columns`; `RETURNS <table type>` (`sql-sqlscript.md` §4.1b) gives `returns: 'TABLE'` and `returnTableType`, without `columns`; `RETURNS <name> <type> {, ...}` or `RETURNS <type>` gives `returns` as written.
 - **Libraries:** each member header in the body (`[PUBLIC | PRIVATE] PROCEDURE | FUNCTION <name> (...)`) gives a member with its parameters and access mode (`PUBLIC`, `PRIVATE`, or `null` when not written). Member variables are not recorded.
 
@@ -196,13 +198,25 @@ Where the columns of a qualifier are read (§6.2 `<qualifier>.`, §6.4 column ho
 
 The watcher exists while the index is on, and ignores events for paths that discovery excludes, and for files that discovery maps to no indexed language.
 
+### 4.4 Diagnostics
+
+The SQLScript rules that read the procedure a `CALL` calls (`HANA-LINT-401` – `403`, `407`, `410`, `HANA-LINT-008`; `type-rules.md` §11.2) take the index as an optional input of the analyzer (`AnalyzerOptions.schemaIndex`, with `schemaIndexFile`, the key of the analyzed document, whose own objects the rules skip). Without it they read the file alone: the command line and the tests stay usable without VS Code.
+
+| Event | Effect |
+| :--- | :--- |
+| An open document of a SQLScript language is analyzed | The analysis reads the current index while `hanasql.sql.workspaceIndex` is `true`. |
+| The index changes: a file read again, a file or folder deleted, an open document's objects replaced, a build ending, the index emptied | The names whose signature changed are announced: a procedure or function whose kind, namespace, schema or parameters (name, mode, type, default, read in full) differ; a library whose members differ, with the names of those members; a synonym or synonym configuration whose target differs; and the synonyms, also through a chain, that lead to one of these names. Offsets do not count: an edit that moves a declaration is no change. |
+| Names are announced | Every open document of a SQLScript language that holds a call of one of the names (its last name part; the member of a library member call) is analyzed again, 200 ms later as after typing. |
+
+Workspace analysis of closed files (`workspace-analysis.md`) does not read the index.
+
 ### 4.3 Settings
 
 | Setting | Type | Default | Meaning |
 | :--- | :--- | :--- | :--- |
-| `hanasql.sql.workspaceIndex` | `Boolean` | `true` | Build the workspace schema index and use it in completion, hover, signature help, definition and document symbols. |
+| `hanasql.sql.workspaceIndex` | `Boolean` | `true` | Build the workspace schema index and use it in completion, hover, signature help, definition, document symbols and the `CALL` checks of open documents (§4.4). |
 
-`hanasql.sql.enableIntelliSense` `false` turns the features off but keeps the index.
+`hanasql.sql.enableIntelliSense` `false` turns the features off but keeps the index and its use in diagnostics.
 
 ---
 
@@ -305,10 +319,12 @@ The outline of a file of an indexed language lists its objects (§2): the object
 | Module | Imports | Exports |
 | :--- | :--- | :--- |
 | `schema-extract.ts` | analyzer and formatter parsers (pure) | `INDEX_LANGUAGES`, `extractSchemaContent({ text, languageId, file, root, path })` (objects, synonym configurations, the declared namespace), `extractSchemaObjects` |
-| `schema-index.ts` | none (pure) | the model types, `SchemaIndex` (`set`, `delete`, `deleteUnder`, `objects`, `lookup`, `resolve`, `synonymTarget`, `namespaceOf`), `normalizeNamePart`, `quoteNamePart`, `referenceText` |
+| `schema-index.ts` | none (pure) | the model types, `SchemaIndex` (`set`, `delete`, `deleteUnder`, `keys`, `keysUnder`, `contentOf`, `version`, `objects`, `lookup`, `resolve`, `follow`, `synonymTarget`, `namespaceOf`, `withSynonymsOf`), `changedCallableNames`, `normalizeNamePart`, `quoteNamePart`, `referenceText` |
 | `document-cache.ts` | none (pure) | `DocumentCache`, `defineSlot` |
 | `workspace-intellisense.ts` | the index, the SQL tokenizer, the keyword sets (pure) | `getWorkspaceCompletions`, `getWorkspaceHover`, `getWorkspaceSignatures`, `activeWorkspaceParameter`, `findWorkspaceDefinitions`, `workspaceDocumentSymbols` |
-| `vscode-schema-index.ts` | `vscode` | discovery, watcher, open-document updates, the rebuild command, the providers' access to the index |
+| `vscode-schema-index.ts` | `vscode` | discovery, watcher, open-document updates, the rebuild command, the providers' access to the index, `onDidChangeSignatures` (§4.4) |
+| `sqlscript-callees.ts` | the index types, the SQLScript symbol table (pure) | `Callees`, `calleesOf`: the procedure a call calls (`type-rules.md` §11.2) |
+| `vscode-provider.ts` | `vscode` | passes the index to the analysis of open documents and analyzes them again on `onDidChangeSignatures` (§4.4) |
 | `intellisense-core.ts`, `providers.ts` | — | `SqlIntelliSenseOptions.schemaIndex` carries the index into completion, hover and signature help; `providers.ts` registers the definition and document symbol providers |
 
 ---
@@ -318,7 +334,7 @@ The outline of a file of an indexed language lists its objects (§2): the object
 - Relations (foreign keys, associations, view sources); a separate addition to this spec.
 - Objects of `.sql` scripts (`CREATE TABLE` in a script), `.hdbmigrationtable`, `.hdbdropcreatetable`, calculation views, virtual tables, projection views, CDS `type` definitions and expanded structured CDS types.
 - Columns without a qualifier (`SELECT | FROM t`), and column types of view columns.
-- Cross-file diagnostics (rules that read the index).
+- Cross-file diagnostics beyond the procedure a `CALL` calls (§4.4); the index in workspace analysis of closed files.
 - Rename of database objects (`sql-intellisense.md` §8.4 keeps its message).
 - XSJS and XSDS completion of database objects.
 
@@ -335,12 +351,15 @@ The outline of a file of an indexed language lists its objects (§2): the object
 - Features: completion after each trigger of §6.1 and §6.2 (bare prefix, open quote with closing quote, schema, alias and table qualifiers, columns through a synonym), nothing in comments and strings, no workspace object outside object positions; hover cards; signature help with positional and named arguments and library members; definitions for objects, synonyms and columns; document symbols.
 - The objects of `samples/` (without `samples/broken/`) are read without exceptions, and the samples' tables, views and CDS entities are found.
 
+`test/call-index.test.ts`, without VS Code: the rules of §4.4 with the caller and the callee in separate files (procedures, synonyms, library members by alias and by name, `PRIVATE` members, functions, matches with one and with different signatures, lists not read in full, a procedure of the file first, the analyzed file's own objects skipped, no index); `parametersComplete` and `written`; the names `changedCallableNames` and `withSynonymsOf` announce.
+
 `test/host/workspace-index.test.ts`, in a VS Code extension host (`npm run test:host`), on a copy of the fixture workspace `test/fixtures/host-workspace/`. It covers the VS Code side of §4 through the registered providers:
 
 - After activation the build fills the index: completion after `FROM` lists the tables and views of files that were never opened, read through `vscode.workspace.fs`.
 - Go to Definition on a reference opens the defining file at the object's name; the outline of a `.hdbtable` lists the table and its columns.
 - Editing an open document replaces its objects without saving; reverting and closing it restores the objects of the file on disk.
 - A closed file changed, created or deleted on disk updates completion through the watcher; so do a folder created with files in it, a renamed folder, and a deleted folder.
+- An open caller gets `HANA-LINT-410` for a procedure of a file it never opened, and is analyzed again when that file changes on disk, is edited without saving, and is reverted and closed.
 - `hanasql.sql.workspaceIndex` `false` empties the index; `true` builds it again.
 
 The test changes files and settings of its copy only. It is a separate run from `npm test` because it starts VS Code; CI runs it in its own job under a virtual display.

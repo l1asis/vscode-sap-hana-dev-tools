@@ -803,7 +803,7 @@ The Troubleshooting Guides add the hint to measure how long a query takes to com
 | :--- | :--- | :--- | :---: | :--- |
 | `sql` | a bare name inside a SQL statement (§8.3 row 10) | `Information` | no | `'<name>' in a SQL statement is read as a column when a column has that name. Write ':<name>' to read the variable.` |
 | `sql` | a whole argument of `EXEC ... USING` (row 7) | `Information` | yes | `'<name>' in USING passes a value. Write ':<name>' to read the variable.` |
-| `sql` | a whole argument of `CALL` for an `IN` parameter (row 7), when the callee is a routine of the same file and the parameter is found by position or by `<param> =>` | `Information` | yes | `'<name>' is passed to an IN parameter. Write ':<name>' to pass its value; a bare name marks an output.` |
+| `sql` | a whole argument of `CALL` for an `IN` parameter (row 7), when the callee is known (a procedure of the same file or of the workspace schema index, `type-rules.md` §11.2) and the parameter is found by position or by `<param> =>` | `Information` | yes | `'<name>' is passed to an IN parameter. Write ':<name>' to pass its value; a bare name marks an output.` |
 | `sql` | a table variable, or a parameter or variable of a `TABLE (...)`, `LIKE ...` or user-defined type, named after `FROM`, `JOIN`, `UPDATE`, `UPSERT` or `INSERT INTO` | `Warning` | no | `'<name>' after <keyword> names a database table, not the table variable. Write ':<name>' to use the variable.` |
 | `all` | a bare read in an imperative expression (row 6): `IF` / `ELSEIF` / `WHILE` conditions, right-hand sides, `FOR` bounds, array indexes, `RETURN`, `SIGNAL ... SET` values | `Hint` | yes | `'<name>' is read here. Write ':<name>': a ':' marks a read, a bare name a write.` |
 
