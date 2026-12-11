@@ -1041,7 +1041,7 @@ A table function may also name its result type after `RETURNS` (`sql-sqlscript.m
 | `RETURNS <name>` of a table function | `<name>` or `<schema>.<name>` | `tableType` |
 | `TABLE LIKE <name>`, `ROW LIKE <name>` of a parameter or declaration | `<name>` or `<schema>.<name>` | `table`, `view` |
 
-A name is a reference of the index (`workspace-index.md` §3.2): a quoted or unquoted last part (`<namespace>::<name>` or `<name>`) and an optional schema. Not checked: a single unquoted word that is a built-in type or `HANA-SYN-021` reports as a misspelled one, a name of three parts, `LIKE <table>.<column>`, `LIKE :<table variable>`, the column types of an inline `TABLE (...)` / `ROW (...)`, cursor parameters, `CAST ... AS` and table DDL.
+A name is a reference of the index (`workspace-index.md` §3.2): a quoted or unquoted last part (`<namespace>::<name>` or `<name>`) and an optional schema. Not checked: a name whose unquoted first word is a built-in type, a keyword of the catalog (`TABLE`, `ROW`, `LIKE`, `AUTO`, ...) or a word that `HANA-SYN-021` reports as a misspelled built-in type, a name of three parts, `LIKE <table>.<column>`, `LIKE :<table variable>`, the column types of an inline `TABLE (...)` / `ROW (...)`, cursor parameters, `CAST ... AS` and table DDL.
 
 ### 14.3 Close Names
 
