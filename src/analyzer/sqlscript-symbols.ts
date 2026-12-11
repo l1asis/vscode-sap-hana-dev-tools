@@ -208,6 +208,16 @@ export interface SqlScriptUndeclaredWrite {
 }
 
 /**
+ * The target of `<name> [ '[' <i> ']' ] (= | :=) <call>` that names no visible symbol, where the value is a call
+ * alone of a user-defined function, `[<schema> .] <name> ( <args> )`, that may return a table (type-rules.md
+ * `HANA-LINT-405`): reported only when the workspace schema index gives the function one scalar or array return value.
+ */
+export interface SqlScriptUndeclaredCall extends SqlScriptUndeclaredWrite {
+  /** The call. */
+  readonly value: SqlScriptSpan;
+}
+
+/**
  * An assignment statement `<name> [ '[' <i> ']' ] { .<field> } (= | :=) <value>` (§8.3 row 4), for the kind check of
  * type-rules.md §9. A multiple assignment `(a, b) = f(...)` is none.
  */
@@ -261,6 +271,8 @@ export interface SqlScriptSymbolTable {
   readonly duplicates: readonly SqlScriptDuplicate[];
   /** Assignments of a value that is no table to an undeclared name, in text order. */
   readonly undeclaredWrites: readonly SqlScriptUndeclaredWrite[];
+  /** Assignments of a call of a user-defined function to an undeclared name, in text order. */
+  readonly undeclaredCalls: readonly SqlScriptUndeclaredCall[];
   /** Condition names that name no visible symbol, in text order. */
   readonly undeclaredConditions: readonly SqlScriptUndeclaredCondition[];
   /** Assignment statements, in text order. */
@@ -341,6 +353,7 @@ class Resolver {
   readonly tableNames: SqlScriptTableName[] = [];
   readonly duplicates: SqlScriptDuplicate[] = [];
   readonly undeclaredWrites: SqlScriptUndeclaredWrite[] = [];
+  readonly undeclaredCalls: SqlScriptUndeclaredCall[] = [];
   readonly undeclaredConditions: SqlScriptUndeclaredCondition[] = [];
   readonly assignments: SqlScriptAssignment[] = [];
   readonly calls: SqlScriptCall[] = [];
@@ -995,26 +1008,45 @@ class Resolver {
     if (!sym && table && indexes.length === 0 && fields.length === 0) {
       this.declare('table-variable', i, this.root, { definition: this.span(rhs, end - 1) });
     }
-    if (!sym && fields.length === 0 && rhs < end && !table && !this.mayBeTable(rhs, end)) {
-      this.undeclaredWrites.push({ name: normalizeSqlScriptName(tok), start: tok.start, end: tok.end, routine: this.routine });
+    if (!sym && fields.length === 0 && rhs < end && !table) {
+      const write = { name: normalizeSqlScriptName(tok), start: tok.start, end: tok.end, routine: this.routine };
+      if (!this.mayBeTable(rhs, end)) this.undeclaredWrites.push(write);
+      else if (this.isUserCall(rhs, end)) this.undeclaredCalls.push({ ...write, value: this.span(rhs, end - 1)! });
     }
     return true;
   }
 
   /**
    * `true` when the value `[i, end)` of an assignment may be a table, so that it declares the target implicitly
-   * (type-rules.md `HANA-LINT-405`): one name with or without `:`, or a call of a table function, a user-defined
-   * or library function, or a qualified name. Literals, operators, `CASE`, `CAST` and the other built-in
-   * functions give a scalar, an array or a row.
+   * (type-rules.md `HANA-LINT-405`): one name with or without `:`, a qualified name, or a call alone of a table
+   * function, a user-defined or library function, or a qualified name. Literals, operators, `CASE`, `CAST` and the
+   * other built-in functions give a scalar, an array or a row.
    */
   private mayBeTable(i: number, end: number): boolean {
     if (end - i === 1) return this.isName(i) || this.t(i)?.type === 'var';
     const t = this.t(i);
     if (!t || (t.type !== 'word' && t.type !== 'qident')) return false;
-    if (this.text(i + 1) === '.' || t.text.includes(':')) return true;
-    if (this.text(i + 1) !== '(') return false;
+    let k = i;
+    while (this.text(k + 1) === '.' && (this.t(k + 2)?.type === 'word' || this.t(k + 2)?.type === 'qident')) k += 2;
+    if (k > i && k + 1 === end) return true;
+    if (this.text(k + 1) !== '(') return false;
+    let close = this.matchClose(k + 1, end);
+    // `MAP_REDUCE(...) WITH HINT (...)`: a hint after the call keeps it the whole value.
+    if (this.is(close + 1, /^WITH$/) && this.is(close + 2, /^HINT$/) && this.text(close + 3) === '(') close = this.matchClose(close + 3, end);
+    if (close + 1 !== end) return false;
+    if (k > i || t.text.includes(':')) return true;
     const w = this.up(i);
     return t.type === 'qident' || TABLE_FUNCTIONS.has(w) || !FUNCTIONS.has(w);
+  }
+
+  /**
+   * `true` when the value `[i, end)`, which may be a table, is a call alone of a user-defined function
+   * `[<schema> .] <name> ( <args> )`: no library member, and no built-in function written without a qualifier.
+   */
+  private isUserCall(i: number, end: number): boolean {
+    if (!this.isBareCall(i, end)) return false;
+    for (let k = i; this.text(k) !== '('; k++) if (this.t(k)?.type === 'word' && this.t(k)!.text.includes(':')) return false;
+    return this.text(i + 1) === '.' || this.t(i)?.type === 'qident' || !FUNCTIONS.has(this.up(i));
   }
 
   /** `true` when the statement `[i, end)` is exactly `<name> {. <name>} ( ... )`. */
@@ -1456,6 +1488,7 @@ export function resolveSqlScriptSymbols(text: string): SqlScriptSymbolTable {
     tableNames: resolver.tableNames,
     duplicates: resolver.duplicates,
     undeclaredWrites: resolver.undeclaredWrites,
+    undeclaredCalls: resolver.undeclaredCalls,
     undeclaredConditions: resolver.undeclaredConditions,
     assignments: resolver.assignments,
     calls: resolver.calls,

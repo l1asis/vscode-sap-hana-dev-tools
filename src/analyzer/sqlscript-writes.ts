@@ -19,7 +19,9 @@ import {
   type SqlScriptRoutine,
   type SqlScriptSymbolTable,
   type SqlScriptUndeclaredCondition,
+  type SqlScriptUndeclaredWrite,
 } from './sqlscript-symbols';
+import { createSqlScriptTyper } from './sqlscript-types';
 import { damerauLevenshtein } from './typo';
 import { type AnalyzerDiagnostic, type CodeFixSuggestion } from './types';
 
@@ -90,16 +92,18 @@ function duplicateMessage(text: string, symbol: SqlScriptSymbol): string | null 
   return DUPLICATE_MESSAGES[symbol.kind]?.(name) ?? null;
 }
 
-/** Adds the `HANA-LINT-404` – `HANA-LINT-406` findings of `text` to `out` (type-rules.md §5). */
-export function checkDeclarations(text: string, out: AnalyzerDiagnostic[]): void {
+/**
+ * Adds the `HANA-LINT-404` – `HANA-LINT-406` findings of `text` to `out` (type-rules.md §5). `source`: the workspace
+ * schema index, for the return type of a function of another file assigned to an undeclared name (`HANA-LINT-405`).
+ */
+export function checkDeclarations(text: string, out: AnalyzerDiagnostic[], source?: CalleeSource): void {
   const table = sqlScriptSymbolsOf(text);
   if (table.routines.length === 0) return;
   for (const { symbol } of table.duplicates) {
     const message = duplicateMessage(text, symbol);
     if (message) out.push({ ruleId: 'HANA-LINT-404', category: 'lint', severity: 'error', message, start: symbol.start, end: symbol.end, fixes: [] });
   }
-  for (const w of table.undeclaredWrites) {
-    if (w.routine.inLibrary) continue;
+  const undeclared = (w: SqlScriptUndeclaredWrite): void => {
     const name = text.slice(w.start, w.end);
     out.push({
       ruleId: 'HANA-LINT-405',
@@ -110,6 +114,16 @@ export function checkDeclarations(text: string, out: AnalyzerDiagnostic[]): void
       end: w.end,
       fixes: [],
     });
+  };
+  for (const w of table.undeclaredWrites) if (!w.routine.inLibrary) undeclared(w);
+  // A call of a scalar function of another file cannot declare a table variable (type-rules.md `HANA-LINT-405`).
+  const calls = source ? table.undeclaredCalls.filter((w) => !w.routine.inLibrary) : [];
+  if (calls.length > 0) {
+    const typer = createSqlScriptTyper(table, undefined, calleesOf(table, source));
+    for (const w of calls) {
+      const kind = typer.typeOfRange(w.value.start, w.value.end).kind;
+      if (kind === 'scalar' || kind === 'array') undeclared(w);
+    }
   }
   const conditional = new Map<SqlScriptRoutine, boolean>();
   for (const c of table.undeclaredConditions) {
