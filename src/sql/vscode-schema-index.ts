@@ -92,16 +92,22 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
     return rules;
   };
 
-  /** The indexed language of a workspace file, or `undefined` when discovery would skip it. */
-  const languageOfFile = (uri: vscode.Uri): string | undefined => {
+  /** The workspace folder, its rules and the relative path of a URI below it whose parent folders discovery reads. */
+  const placeOf = (uri: vscode.Uri): { folder: vscode.WorkspaceFolder; rules: FolderRules; rel: string } | undefined => {
     const folder = vscode.workspace.getWorkspaceFolder(uri);
     const rel = folder ? relativeTo(folder, uri) : undefined;
     if (!folder || !rel) return undefined;
     const rules = rulesOf(folder);
     const parts = rel.split('/');
     for (let i = 1; i < parts.length; i++) if (rules.exclude.excludesFolder(parts.slice(0, i).join('/'))) return undefined;
-    if (rules.exclude.excludesFile(rel, new Set())) return undefined;
-    return rules.languageOf(rel);
+    return { folder, rules, rel };
+  };
+
+  /** The indexed language of a workspace file, or `undefined` when discovery would skip it. */
+  const languageOfFile = (uri: vscode.Uri): string | undefined => {
+    const place = placeOf(uri);
+    if (!place || place.rules.exclude.excludesFile(place.rel, new Set())) return undefined;
+    return place.rules.languageOf(place.rel);
   };
 
   const setFile = (key: string, content: FileSchemaContent): void => {
@@ -148,6 +154,32 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
     } else deleteFile(key);
   };
 
+  /**
+   * Reads the indexed files below a folder created on disk (§4.2). A folder that arrives whole (renamed, or written
+   * before its watch exists on Linux) may report no event for the files in it.
+   */
+  const readFolder = async (uri: vscode.Uri): Promise<void> => {
+    if (!isEnabled()) return;
+    const place = placeOf(uri);
+    if (!place || place.rules.exclude.excludesFolder(place.rel)) return;
+    try {
+      // a link to a folder is not followed (workspace-analysis.md §2.1)
+      if ((await vscode.workspace.fs.stat(uri)).type !== vscode.FileType.Directory) return;
+    } catch {
+      return;
+    }
+    const discovery = await discoverFiles(directoryReader(place.folder), {
+      languageOf: place.rules.languageOf,
+      exclude: place.rules.exclude,
+      maxFiles: Math.max(0, MAX_INDEX_FILES - diskFiles.size),
+      start: place.rel,
+    });
+    for (const file of discovery.files) {
+      await readFromDisk(vscode.Uri.joinPath(place.folder.uri, ...file.path.split('/')));
+      await yieldToEventLoop();
+    }
+  };
+
   const schedule = (key: string, action: () => void): void => {
     const prev = timers.get(key);
     if (prev) clearTimeout(prev);
@@ -173,7 +205,12 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
       if (openDocument(key) || !languageOfFile(uri)) return;
       schedule(key, () => void readFromDisk(uri));
     };
-    watcher.onDidCreate(changed);
+    watcher.onDidCreate((uri) => {
+      const key = uri.toString();
+      if (openDocument(key)) return;
+      if (languageOfFile(uri)) schedule(key, () => void readFromDisk(uri));
+      else if (placeOf(uri)) schedule(key, () => void readFolder(uri));
+    });
     watcher.onDidChange(changed);
     watcher.onDidDelete((uri) => {
       const key = uri.toString();
