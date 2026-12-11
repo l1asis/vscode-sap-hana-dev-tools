@@ -333,3 +333,13 @@ The outline of a file of an indexed language lists its objects (§2): the object
 - Cache: one computation per version, recomputed on a new version, the size limit, `delete`.
 - Features: completion after each trigger of §6.1 and §6.2 (bare prefix, open quote with closing quote, schema, alias and table qualifiers, columns through a synonym), nothing in comments and strings, no workspace object outside object positions; hover cards; signature help with positional and named arguments and library members; definitions for objects, synonyms and columns; document symbols.
 - The objects of `samples/` (without `samples/broken/`) are read without exceptions, and the samples' tables, views and CDS entities are found.
+
+`test/host/workspace-index.test.ts`, in a VS Code extension host (`npm run test:host`), on a copy of the fixture workspace `test/fixtures/host-workspace/`. It covers the VS Code side of §4 through the registered providers:
+
+- After activation the build fills the index: completion after `FROM` lists the tables and views of files that were never opened, read through `vscode.workspace.fs`.
+- Go to Definition on a reference opens the defining file at the object's name; the outline of a `.hdbtable` lists the table and its columns.
+- Editing an open document replaces its objects without saving; reverting and closing it restores the objects of the file on disk.
+- A closed file changed, created or deleted on disk updates completion through the watcher.
+- `hanasql.sql.workspaceIndex` `false` empties the index; `true` builds it again.
+
+The test changes files and settings of its copy only. It is a separate run from `npm test` because it starts VS Code; CI runs it in its own job under a virtual display.
