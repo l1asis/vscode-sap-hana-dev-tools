@@ -49,3 +49,23 @@ jobs:
 
       - name: Dry-run VSIX package check
         run: npx @vscode/vsce package -o hana-tools-ci.vsix
+
+  extension-host:
+    name: Extension Host Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 'lts/*'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run extension host tests
+        run: xvfb-run -a npm run test:host

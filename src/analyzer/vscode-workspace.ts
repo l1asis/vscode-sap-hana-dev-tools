@@ -13,6 +13,7 @@ import {
   decodeFileText,
   DEFAULT_WORKSPACE_EXCLUDE,
   discoverFiles,
+  relativeUriPath,
   type DirectoryReader,
   type DiscoveredFile,
   type EntryKind,
@@ -96,10 +97,8 @@ export function directoryReader(folder: vscode.WorkspaceFolder): DirectoryReader
 
 /** `folder`-relative path of `uri`, `''` for the folder itself, `undefined` outside it. */
 export function relativeTo(folder: vscode.WorkspaceFolder, uri: vscode.Uri): string | undefined {
-  const base = folder.uri.path.replace(/\/+$/, '');
   if (uri.scheme !== folder.uri.scheme || uri.authority !== folder.uri.authority) return undefined;
-  if (uri.path === base) return '';
-  return uri.path.startsWith(`${base}/`) ? uri.path.slice(base.length + 1) : undefined;
+  return relativeUriPath(folder.uri.path, uri.path);
 }
 
 function maxFiles(): number {

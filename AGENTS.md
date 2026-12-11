@@ -10,6 +10,7 @@ VS Code language support, formatters, static analyzers, and tooling for **SAP HA
 - `scripts/` — Code/grammar generators (`build-grammars.js`, `build-keywords.js`, ...).
 - `src/` — Extension source, AST formatters, offline analyzers, and DB connectivity.
 - `test/` — Headless unit and integration tests (`*.test.ts`, run via `npm test`).
+- `test/host/` — Extension host tests in a real VS Code instance (`npm run test:host`), on a copy of `test/fixtures/host-workspace/`.
 - `samples/` — Sample SAP HANA artifacts for manual and automated testing.
 - `docs/specs/` — Technical specifications, governed by `docs/specs/SPEC_RULES.md`.
 - `docs/specs/EXTERNAL_SOURCES.md` — Manifest of every source outside the SAP HANA guides that the specs cite (`SPEC_RULES.md` §1 rule 8).
