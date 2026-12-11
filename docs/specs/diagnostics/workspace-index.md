@@ -188,12 +188,13 @@ Where the columns of a qualifier are read (§6.2 `<qualifier>.`, §6.4 column ho
 | Event | Effect |
 | :--- | :--- |
 | An indexed file is created or changed on disk, and is not open | Read again 300 ms after its last event. |
+| A folder is created on disk (made, moved or renamed into the workspace) | 300 ms after its last event, the folder is walked as §4.1 and its indexed files that are not open are read. A folder that arrives whole may report no event for the files in it: a renamed folder reports only itself, and on Linux the files written right after the folder is made can precede the folder's watch. |
 | An indexed file is deleted | Its objects are removed. A deleted folder removes the objects of every file below it. |
 | A document of an indexed language opens or changes | Its text replaces the objects of its URI 300 ms after the last change, read through the per-document cache (§5). Documents outside the workspace folders and untitled documents are indexed while they are open. |
 | Such a document closes | A file of the workspace is read again from disk; any other document's objects are removed. |
 | `hanasql.sql.workspaceIndex` becomes `false` | The index is emptied and the watcher stops. |
 
-The watcher exists while the index is on, and ignores events for paths that discovery excludes or maps to no indexed language.
+The watcher exists while the index is on, and ignores events for paths that discovery excludes, and for files that discovery maps to no indexed language.
 
 ### 4.3 Settings
 
@@ -339,7 +340,7 @@ The outline of a file of an indexed language lists its objects (§2): the object
 - After activation the build fills the index: completion after `FROM` lists the tables and views of files that were never opened, read through `vscode.workspace.fs`.
 - Go to Definition on a reference opens the defining file at the object's name; the outline of a `.hdbtable` lists the table and its columns.
 - Editing an open document replaces its objects without saving; reverting and closing it restores the objects of the file on disk.
-- A closed file changed, created or deleted on disk updates completion through the watcher.
+- A closed file changed, created or deleted on disk updates completion through the watcher; so do a folder created with files in it, a renamed folder, and a deleted folder.
 - `hanasql.sql.workspaceIndex` `false` empties the index; `true` builds it again.
 
 The test changes files and settings of its copy only. It is a separate run from `npm test` because it starts VS Code; CI runs it in its own job under a virtual display.
