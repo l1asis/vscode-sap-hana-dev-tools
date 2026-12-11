@@ -7,8 +7,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { analyzeDocument } from '../src/analyzer/dispatch';
 import { extractSchemaContent } from '../src/analyzer/schema-extract';
-import { SchemaIndex } from '../src/analyzer/schema-index';
+import { changedSignatureNames, SchemaIndex } from '../src/analyzer/schema-index';
 import type { AnalyzerOptions } from '../src/analyzer/types';
+import { indexNames, readsAny } from '../src/analyzer/workspace-analysis';
 
 const RULE = 'HANA-LINT-413';
 const ROOT = 'mem://ws';
@@ -215,4 +216,47 @@ test('a candidate only in the analyzed file is no suggestion', () => {
 test('without the index the rule is silent', () => {
   const text = procedure(['IN it_orders "app::tt_ordrs"'], 'DECLARE lt_t TABLE LIKE "app::ordrs";');
   assert.deepEqual(findings(text, {}), []);
+});
+
+// ---------------------------------------------------------------------------
+// Updates (workspace-index.md §4.4): a close name announced elsewhere concerns the document
+// ---------------------------------------------------------------------------
+
+/**
+ * Sets (or with `text` undefined, deletes) `path` in `index`, as the index does on a change, and tells whether the
+ * names it announces concern `doc`.
+ */
+function change(index: SchemaIndex, doc: string, path: string, languageId: string, text: string | undefined): boolean {
+  const key = `${ROOT}/${path}`;
+  const before = index.contentOf(key);
+  const after = text === undefined ? undefined : extractSchemaContent({ text, languageId, file: key, root: ROOT, path });
+  if (after) index.set(key, after);
+  else index.delete(key);
+  return readsAny(indexNames(doc, 'hdbprocedure'), changedSignatureNames(before, after));
+}
+
+test('updates: a close object removed, added, or joined by an equally close one concerns the document', () => {
+  const doc = procedure(['IN it_orders "app::tt_ordrs"']);
+  const index = new SchemaIndex();
+  const opts = { schemaIndex: index, schemaIndexFile: CALLER };
+  const orders = 'TYPE "app::tt_orders" AS TABLE (id INTEGER)';
+  assert.equal(change(index, doc, 'src/tt_orders.hdbtabletype', 'hdbtabletype', orders), true);
+  assert.deepEqual(findings(doc, opts).map((f) => f.at), ['"app::tt_ordrs"']);
+  // A second name as close: a tie, and no suggestion.
+  assert.equal(change(index, doc, 'src/tt_ordrz.hdbtabletype', 'hdbtabletype', 'TYPE "app::tt_ordrz" AS TABLE (id INTEGER)'), true);
+  assert.deepEqual(findings(doc, opts), []);
+  assert.equal(change(index, doc, 'src/tt_ordrz.hdbtabletype', 'hdbtabletype', undefined), true);
+  assert.equal(findings(doc, opts).length, 1);
+  // The suggested object removed.
+  assert.equal(change(index, doc, 'src/tt_orders.hdbtabletype', 'hdbtabletype', undefined), true);
+  assert.deepEqual(findings(doc, opts), []);
+});
+
+test('updates: the same letters in another case concern the document; an unrelated or short name does not', () => {
+  const doc = procedure(['IN it_lines tt_lines', 'IN it_x "app::tt"']);
+  const index = new SchemaIndex();
+  assert.equal(change(index, doc, 'src/tt_lines.hdbtabletype', 'hdbtabletype', 'TYPE "tt_lines" AS TABLE (id INTEGER)'), true);
+  assert.equal(change(index, doc, 'src/tt_customers.hdbtabletype', 'hdbtabletype', 'TYPE "app::tt_customers" AS TABLE (id INTEGER)'), false);
+  // "app::tt" has fewer than five characters: a name one edit away is not close.
+  assert.equal(change(index, doc, 'src/tt_x.hdbtabletype', 'hdbtabletype', 'TYPE "app::tx" AS TABLE (id INTEGER)'), false);
 });
