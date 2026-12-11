@@ -2,6 +2,24 @@
 
 All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
 
+## [0.25.0] - 2026-12-11
+
+### Added
+
+- **Workspace Objects in IntelliSense:** The tables, views, table types, procedures, functions, libraries, CDS entities and views, and synonyms defined in the workspace files are now indexed in the background, without a database connection. HDI DDL, classic `.hdbtable`, `.hdbview` and `.hdbstructure`, `.hdbcds`, `.hdbdd`, and `.hdbsynonym` with `.hdbsynonymconfig` are read.
+  - **Completion:** objects after `FROM`, `JOIN`, `UPDATE`, `INTO`, `CALL` and `USING`, also inside a started `"...` name, and their columns after an alias or a table name (`o.`), also through a synonym.
+  - **Hover and Signature Help:** hover shows an object's columns or parameters, and signature help shows the parameters of a called procedure, function or library member.
+  - **Go to Definition (F12):** opens the file that defines an object or a column.
+  - **Outline:** an artifact lists its objects with their columns and parameters.
+  - Turn it off with `hanasql.sql.workspaceIndex`. **SAP HANA: Rebuild Workspace Index** reads the files again. The exclusions of `hanasql.analyze.workspace.exclude` apply.
+- **`SYS` System Views and `DUMMY`:** Hover and completion now know the 631 system and monitoring views of `SYS` and the `DUMMY` table, with their columns for SAP HANA Platform and SAP HANA Cloud. They work after `SYS.` or `PUBLIC.` and also without a schema after `FROM`, `JOIN` or a `FROM` list `,` (`FROM M_TABLES`), where a workspace object of the same name comes first. Set `hanasql.sql.systemObjects` to `qualified` to keep them to `SYS.` and `PUBLIC.` when your own tables share names with system views.
+- **Highlighted Object References:** The name a statement refers to is now highlighted like the name a `CREATE` statement defines, whether it is written `orders`, `s.orders` or `"S"."app::orders"`. This covers names after `FROM` and each `,` of a `FROM` list, `JOIN`, `INSERT INTO`, `UPSERT`, `REPLACE`, `MERGE INTO ... USING`, `UPDATE`, `TRUNCATE TABLE`, `REFERENCES` and `CALL`, table functions, and named table types after `RETURNS`, `DECLARE` and `IN`, `OUT` or `INOUT` parameters. References get the scopes `entity.name.type.object` and `entity.name.function.object`, so a theme can colour them apart from definitions. Keywords, built-in functions, `SQLSCRIPT_*` objects, table variables and the `FROM` of `EXTRACT`, `TRIM` or `REVOKE` keep their own colours.
+
+### Fixed
+
+- **Table Functions That Return a Named Table Type (`HANA-SYN-029`):** A function with `RETURNS tt_order` or `RETURNS "SALES"."acme.sales::tt_order"` is now a table function, so `RETURN SELECT ...` in its body is no longer reported as only allowed in a table function. A missing `RETURN` or a bare `RETURN;` in such a body is reported as in a `RETURNS TABLE (...)` function.
+- **Quoted CDS Element Names (`HANA-SYN-026`):** Double-quoted element names in `.hdbdd` and `.hdbcds` entities and types, such as `"COST CENTER" : String(10);` or `key "ID" : Integer;`, are now read as element names. A missing `:`, type or `;` next to a quoted name is now reported, with the name quoted as written.
+
 ## [0.24.0] - 2026-12-10
 
 ### Added
