@@ -777,3 +777,21 @@ BEGIN
   CALL load_rows(p_count => v_count, p_rows => t_rows, p_id => :v_count + 1);
   CALL load_rows(p_id => 1, p_from => '2024-01-31', p_keys => :p_any, p_rows => :t_rows, p_count => v_count);
 END;
+
+-- @case rows added to typed table variables: all columns, a column list, the operator with an index, constraints
+CREATE PROCEDURE stage_rows (IN p_id INTEGER)
+LANGUAGE SQLSCRIPT
+SQL SECURITY INVOKER
+AS
+BEGIN
+  DECLARE t_rows TABLE (id INTEGER PRIMARY KEY, descr NVARCHAR(10) NOT NULL, due DATE);
+  DECLARE t_keys TABLE (a INTEGER, b INTEGER, c INTEGER NOT NULL, PRIMARY KEY (a, b));
+  DECLARE t_copy TABLE (id INTEGER, due TIMESTAMP);
+  INSERT INTO :t_rows VALUES (:p_id, 'first', CURRENT_DATE);
+  INSERT INTO :t_rows (descr, id) VALUES (N'second', :p_id + 1);
+  INSERT INTO :t_keys VALUES (1, 2, 3);
+  :t_rows.INSERT((3, 'third', '2024-01-31'), 1);
+  :t_rows.(id, descr).INSERT((4, 'fourth'));
+  :t_copy.INSERT((:p_id, CURRENT_DATE));
+  INSERT INTO :t_copy SELECT id, due FROM :t_rows;
+END;
