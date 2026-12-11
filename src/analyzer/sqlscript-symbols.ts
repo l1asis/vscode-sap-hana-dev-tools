@@ -49,6 +49,8 @@ export interface SqlScriptRoutine {
   readonly parametersRead: boolean;
   /** A member routine of a `LIBRARY` body, whose library variables are no symbols of the resolver. */
   readonly inLibrary: boolean;
+  /** A function's text after `RETURNS`, up to the next header clause, `AS` or `BEGIN`. */
+  readonly returns?: SqlScriptSpan;
 }
 
 /**
@@ -641,6 +643,8 @@ class Resolver {
       parametersRead: header.paramOpenIdx < 0 || (header.paramCloseIdx >= 0 && this.segments(header.paramOpenIdx + 1, close).every(([a, b]) => this.parameterName(a, b) >= 0)),
       inLibrary,
     };
+    const returns = header.returnsIdx >= 0 ? this.span(header.returnsIdx + 1, this.returnsEnd(header) - 1) : undefined;
+    if (returns) this.routine = { ...this.routine, returns };
     this.routines.push(this.routine);
     this.stack = [];
     this.root = this.pushScope(startIdx);
@@ -699,8 +703,7 @@ class Resolver {
   /** `RETURNS <name> <type> {, ...}` of a scalar function declares parameters; `RETURNS TABLE (...)` columns. */
   private returns(header: ParsedRoutineHeader): void {
     if (header.returnsIdx < 0) return;
-    const next = header.clauses.map((c) => c.tokIdx).filter((idx) => idx > header.returnsIdx);
-    const end = Math.min(...next, header.asIdx >= 0 ? header.asIdx : header.beginIdx);
+    const end = this.returnsEnd(header);
     if (header.returnKind === 'table') {
       this.typeRegion(header.returnsIdx + 1, end);
       return;
@@ -714,6 +717,12 @@ class Resolver {
         this.typeRegion(a, b);
       }
     }
+  }
+
+  /** Index of the token that ends the text after `RETURNS`: the next header clause, `AS` or `BEGIN`. */
+  private returnsEnd(header: ParsedRoutineHeader): number {
+    const next = header.clauses.map((c) => c.tokIdx).filter((idx) => idx > header.returnsIdx);
+    return Math.min(...next, header.asIdx >= 0 ? header.asIdx : header.beginIdx);
   }
 
   /**

@@ -20,14 +20,14 @@
 > - SAP HANA Core Data Services (CDS) Reference for SAP HANA Platform (2.0 SPS 08), "CDS Primitive Data Types"
 > - SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA SQLScript Reference (QRC 3/2026), "SQL DML Statements on Table Variables", "Modifying the Content of Table Variables", "Supported Error Codes" (`ERR_SQL_INV_COLUMN` 260, `ERR_SQL_MANY_VALUES` 269, `ERR_SQL_FEW_VALUES` 270, `ERR_SQL_DPLC_COLUMN` 272); SAP HANA SQL Reference Guide for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA Database SQL Reference Guide (QRC 3/2026), "INSERT Statement (Data Manipulation)"
 >
-> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `406`) and `src/analyzer/sqlscript-kinds.ts` (`HANA-LINT-407`), `src/analyzer/sqlscript-literals.ts` (`HANA-LINT-408`, `409`), `src/analyzer/sqlscript-calls.ts` (`HANA-LINT-410`), `src/analyzer/sqlscript-functions.ts` (`HANA-LINT-411`), `src/analyzer/sqlscript-inserts.ts` (`HANA-LINT-412`), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8). The called procedure of a `CALL` (§11.2), for `HANA-LINT-401` – `403`, `407`, `410` and `HANA-LINT-008`: `src/analyzer/sqlscript-callees.ts`, on the workspace schema index (`workspace-index.md`). Type model and expression typer: `src/analyzer/sqlscript-types.ts` (§6 – §8), on the catalog `docs/specs/catalogs/type-conversions.json` (generated `src/analyzer/type-catalog.ts`, `npm run build:reference-catalogs`); the types of other files from the workspace schema index: `src/analyzer/sqlscript-index-types.ts` (§6.4).
+> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `406`) and `src/analyzer/sqlscript-kinds.ts` (`HANA-LINT-407`), `src/analyzer/sqlscript-literals.ts` (`HANA-LINT-408`, `409`), `src/analyzer/sqlscript-calls.ts` (`HANA-LINT-410`), `src/analyzer/sqlscript-functions.ts` (`HANA-LINT-411`), `src/analyzer/sqlscript-inserts.ts` (`HANA-LINT-412`), `src/analyzer/sqlscript-type-names.ts` (`HANA-LINT-413`), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8). The called procedure of a `CALL` (§11.2), for `HANA-LINT-401` – `403`, `407`, `410` and `HANA-LINT-008`: `src/analyzer/sqlscript-callees.ts`, on the workspace schema index (`workspace-index.md`). Type model and expression typer: `src/analyzer/sqlscript-types.ts` (§6 – §8), on the catalog `docs/specs/catalogs/type-conversions.json` (generated `src/analyzer/type-catalog.ts`, `npm run build:reference-catalogs`); the types of other files from the workspace schema index: `src/analyzer/sqlscript-index-types.ts` (§6.4).
 
-The rules of this file check that a SQLScript value or variable is used as its declaration allows, that every variable a routine assigns is declared once, and that every condition it signals or handles is declared. §6 – §8 define the types that the type checks compare: they report nothing by themselves. §9 checks the kind of a value (scalar, table, array, cursor) against its position, §10 a literal against the type of its target, §11 the arguments of a `CALL` against the parameters of the called procedure, §12 the arguments of a built-in function against its signatures and parameter types, §13 the values of an insert into a table variable against its columns.
+The rules of this file check that a SQLScript value or variable is used as its declaration allows, that every variable a routine assigns is declared once, and that every condition it signals or handles is declared. §6 – §8 define the types that the type checks compare: they report nothing by themselves. §9 checks the kind of a value (scalar, table, array, cursor) against its position, §10 a literal against the type of its target, §11 the arguments of a `CALL` against the parameters of the called procedure, §12 the arguments of a built-in function against its signatures and parameter types, §13 the values of an insert into a table variable against its columns, §14 a table type name that the workspace schema index does not hold against the names it does.
 
 ## 1. Principles
 
-1. **Unknown is silent.** A rule reports only when everything it compares is known: a declaration, a parameter mode, the signature of a procedure of the same file or of the workspace schema index (§11.2), a type the index gives (§6.4). Dynamic SQL is unknown offline; a routine, table type, table or column of another file is unknown without the index, and when the index cannot settle it.
-2. **Errors are certain.** A finding is an `error` only when SAP HANA rejects the code. Code that SAP HANA accepts but that looks unintended is at most a `Hint`, and off by default (rule-suppression.md §2).
+1. **Unknown is silent.** A rule reports only when everything it compares is known: a declaration, a parameter mode, the signature of a procedure of the same file or of the workspace schema index (§11.2), a type the index gives (§6.4). Dynamic SQL is unknown offline; a routine, table type, table or column of another file is unknown without the index, and when the index cannot settle it. `HANA-LINT-413` alone reports a name the index does not hold, and only when the index holds a name close to it (§14).
+2. **Errors are certain.** A finding is an `error` only when SAP HANA rejects the code. Code that SAP HANA accepts but that looks unintended is at most a `Hint`, and off by default (rule-suppression.md §2). A finding that rests on what the workspace lacks is a `warning`: the database may hold the object (`HANA-LINT-413`).
 3. **Category and switch.** Every rule is category `lint` and runs with `hanasql.analyze.syntax`: the errors are ones SAP HANA reports when it creates the routine. `hanasql.analyze.rules` re-grades or turns off a single rule, and turns on a rule that is off by default; `hanasql-analyze-disable[-next-line|-file] HANA-LINT-40x` comments suppress it locally (rule-suppression.md).
 4. **Rule IDs.** Every rule of this file takes the next free ID of `HANA-LINT-401` – `HANA-LINT-499`, type checks on §6 – §8 included.
 5. **Targets.** SQL and SQLScript files: `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdbtablefunction`, `.hdbscalarfunction`, `.hdblibrary` (member routines), `.hdbtrigger`. Every routine the resolver reads: `CREATE PROCEDURE | FUNCTION | TRIGGER`, headerless HDI routines, library members and `DO` blocks (`sql-intellisense.md` §8.1).
@@ -48,6 +48,7 @@ The rules of this file check that a SQLScript value or variable is used as its d
 | `HANA-LINT-410` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A `CALL` of a procedure of the same file or of the workspace schema index, a library member included, whose arguments do not fit its parameters: too many or too few, a named argument the procedure does not have or that is given twice, a value that is no variable for an `OUT` or `INOUT` parameter, a table for a scalar parameter or the reverse, a scalar type that does not convert. |
 | `HANA-LINT-411` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A call of a built-in function with a number of arguments that no signature takes, or with an argument whose type converts to none of the types its parameter accepts. |
 | `HANA-LINT-412` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | An insert of a row of values into a table variable whose columns are known: more or fewer values than columns, a column list that names a column the table variable does not have or names one twice, a value whose type does not convert to its column's. |
+| `HANA-LINT-413` | `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A table type name of a parameter, variable or `RETURNS`, or the name after `TABLE LIKE` / `ROW LIKE`, that names no object of the workspace schema index, close to the name of a table type (or table or view) the index holds. |
 
 ## 3. Writes
 
@@ -1011,5 +1012,80 @@ AS BEGIN
   INSERT INTO :lt_orders VALUES (:iv_id, '2024-01-31');            -- no finding: a string converts to DATE
   :lt_orders.(id).INSERT((:iv_id), 1);                             -- no finding: created_on is NULL
   INSERT INTO :lt_orders SELECT id, CURRENT_DATE FROM orders;      -- no finding: a subquery is not checked
+END
+```
+
+## 14. Table Type Names
+
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "CREATE PROCEDURE" § Syntax Elements, "CREATE FUNCTION" § Syntax Elements, "Table Variable Type Definition", "Row-Type Variable"; SAP HANA SQL Reference Guide for SAP HANA Platform, "Introduction to SQL" § Identifiers and case sensitivity; SAP HANA Cloud, the same topics
+
+A parameter, variable or table function result whose type is no built-in type names a table type (§6.4), and `TABLE LIKE` / `ROW LIKE` name a table or view. A misspelled name fails when SAP HANA creates the routine, but offline an unknown name is no error by itself: the object may be defined in another container or schema, or in a file outside the workspace. The misspelled built-in types are `HANA-SYN-021`'s (`syntax-rules.md` `HANA-SYN-021` item 8), which leaves these names alone. With the workspace schema index (`workspace-index.md`), `HANA-LINT-413` reports a name that the index does not hold when the index holds one close to it.
+
+### 14.1 Facts
+
+<!-- wording: facts -->
+| Fact | Topic |
+| :--- | :--- |
+| A parameter's type may be a table type, written as an identifier (`<table_type> ::= <identifier>`) | "CREATE PROCEDURE", "CREATE FUNCTION" |
+| `TABLE LIKE <table_name>` and `ROW LIKE <table_name>` take the columns of a table or view | "Table Variable Type Definition", "Row-Type Variable" |
+| An identifier without double quotes is upper-cased; a delimited identifier keeps its letter case, so `MyTab` and `"MyTab"` name different objects | "Introduction to SQL" § Identifiers and case sensitivity |
+
+A table function may also name its result type after `RETURNS` (`sql-sqlscript.md` §4.1b).
+
+### 14.2 Positions
+
+| Position | Written | Kinds of the index |
+| :--- | :--- | :--- |
+| the type of a parameter (`IN`, `OUT`, `INOUT`) of a procedure, function, library member or `DO` block | `<name>` or `<schema>.<name>`, `SEARCH KEY (...)` allowed after it, `NOT NULL` ignored | `tableType` |
+| the type of a variable of `DECLARE`, or of a declaration between `AS` and `BEGIN` | the same | `tableType` |
+| `RETURNS <name>` of a table function | `<name>` or `<schema>.<name>` | `tableType` |
+| `TABLE LIKE <name>`, `ROW LIKE <name>` of a parameter or declaration | `<name>` or `<schema>.<name>` | `table`, `view` |
+
+A name is a reference of the index (`workspace-index.md` §3.2): a quoted or unquoted last part (`<namespace>::<name>` or `<name>`) and an optional schema. Not checked: a name whose unquoted first word is a built-in type, a keyword of the catalog (`TABLE`, `ROW`, `LIKE`, `AUTO`, ...) or a word that `HANA-SYN-021` reports as a misspelled built-in type, a name of three parts, `LIKE <table>.<column>`, `LIKE :<table variable>`, the column types of an inline `TABLE (...)` / `ROW (...)`, cursor parameters, `CAST ... AS` and table DDL.
+
+### 14.3 Close Names
+
+A written name is checked when:
+
+1. it matches no object of the index, of any kind, through `workspace-index.md` §3.2 (a synonym and the analyzed document's own objects count as a match);
+2. the analyzed text does not create an object of that name: no `TYPE`, `TABLE` or `VIEW` of the text is followed by it (a `.sql` script that creates the type before the routine that uses it; scripts are not indexed);
+3. for `TABLE LIKE` / `ROW LIKE` with a name of one part: no symbol of the routine has that name.
+
+The **candidates** are the objects of the position's kinds (§14.2) in the other files of the index whose schema agrees: when the name has a schema, the objects of that schema; else every object. A synonym is no candidate. A candidate's name is `<namespace>::<name>`, or `<name>` without a namespace; for an object named by its file, the namespace is its package (`workspace-index.md` §3.2 package of a file).
+
+The written name and the candidate's name are compared part by part, the namespace (`''` when there is none) and the name after the last `::`, letter case ignored. The candidate is **close** when:
+
+| # | Namespaces | Names | Distance |
+| :--- | :--- | :--- | :--- |
+| 1 | equal | equal | 0: only the letter case differs (an unquoted `tt_orders` for a type created as `"tt_orders"`) |
+| 2 | equal | close | the distance of the names |
+| 3 | close | equal | the distance of the namespaces |
+
+Two parts are close by the rule of `HANA-SYN-021` item 8: the written part has five characters or more; its first character is the candidate's, or its first two are the candidate's swapped; and the optimal string alignment distance (one edit: a character added, removed or replaced, or two neighbouring characters swapped) is at most 1 when the shorter part has up to five characters, else at most 2. A name that differs in both parts, or that has no namespace where the candidate has one (`tt_orders` for `"app::tt_orders"`), is not close.
+
+The closest candidate is the suggestion. When two candidates with different names are equally close, there is none. Several objects of one name (one table type in two files) are one candidate.
+
+### 14.4 `HANA-LINT-413` — Table Type Name Close to an Indexed One
+
+- **Trigger:** a name of §14.2, checked by §14.3, with a suggestion.
+- **Severity:** `warning`, on by default: the name may still exist in the database (§1 rule 2).
+- **Span:** the last part of the name (the schema is not part of it).
+- **Message:** `No table type of the workspace is named "app::tt_ordrs". Did you mean "app::tt_orders"?`; for `TABLE LIKE` / `ROW LIKE` `No table or view of the workspace is named "app::ordrs". Did you mean "app::orders"?`. The name is shown as written, schema included; the suggestion as the QuickFix writes it.
+- **QuickFix:** `Replace '"app::tt_ordrs"' with '"app::tt_orders"'` (preferred), on the last part. The replacement is the candidate's name as a reference part: unquoted when the written part is unquoted and the name reads as an undelimited identifier (upper-case letters, digits, `_`, `#`, `$`, not starting with a digit, no reserved word), in the written part's letter case (`tt_ordrs` -> `tt_orders` for `TT_ORDERS`); otherwise quoted (`"tt_orders"`).
+- **Not reported:** without the index (the command line and the tests, or `hanasql.sql.workspaceIndex` `false`); a name of §14.2's exclusions; a name that matches an object (§14.3 rule 1), that the text creates (rule 2) or that a symbol has (rule 3); a name with no close candidate (another container, another schema, a file outside the workspace); a tie; a candidate only in the analyzed document.
+- **Updates:** an object added, changed or removed elsewhere announces its name (`workspace-index.md` §4.4). A document that writes that name, or a name close to it by §14.3 (letter case ignored), is analyzed again, so a finding appears, changes or goes away with the object it suggests, with a second candidate as close (a tie), and with an object created under the written name.
+
+```sql
+-- Another file: TYPE "app::tt_orders" AS TABLE (id INTEGER, amount DECIMAL(15, 2))
+-- Another file: COLUMN TABLE "app::orders" (id INTEGER, amount DECIMAL(15, 2))
+-- Another file: TYPE "tt_lines" AS TABLE (id INTEGER)
+PROCEDURE "app::p_names" (
+  IN it_orders "app::tt_ordrs",                   -- HANA-LINT-413: Did you mean "app::tt_orders"?
+  IN it_other "app::tt_items",                    -- no finding: nothing close in the index
+  IN it_remote other_schema."app::tt_ordrs",      -- no finding: no table type of OTHER_SCHEMA in the index
+  OUT et_lines tt_lines)                          -- HANA-LINT-413: Did you mean "tt_lines"?
+AS BEGIN
+  DECLARE lt_copy TABLE LIKE "app::ordrs";        -- HANA-LINT-413: Did you mean "app::orders"?
+  DECLARE lt_same "app::tt_orders";               -- no finding: the index holds it
 END
 ```
