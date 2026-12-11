@@ -4214,6 +4214,16 @@ interface CdsBraceFrame {
 }
 
 /**
+ * A CDS element name: an unquoted identifier or a double-quoted one (`"ORDER ID"`, `cds.md` §1). The CDS tokens
+ * give a quoted identifier the kind `string`; a `'...'` string literal never names an element.
+ */
+function isCdsElementName(tok: NonSqlToken | null | undefined): boolean {
+  if (!tok) return false;
+  if (tok.kind === 'word') return !tok.text.startsWith('@');
+  return tok.kind === 'string' && tok.text.startsWith('"');
+}
+
+/**
  * Validates CDS (`.hdbdd`, `.hdbcds`) structural syntax (`HANA-SYN-026`):
  * - missing `;` on top-level `namespace` / `using` directives;
  * - missing `:`, missing type after `:`, or missing `;` between `entity`/`type` members.
@@ -4427,8 +4437,8 @@ function checkCdsStructuralSyntax(
     }
 
     if (topBrace.memberState === 'start') {
-      if (tok.kind === 'word') {
-        if ((low === 'key' || low === 'virtual' || low === 'element') && next && next.kind === 'word') {
+      if (isCdsElementName(tok)) {
+        if ((low === 'key' || low === 'virtual' || low === 'element') && isCdsElementName(next)) {
           continue;
         }
         if (low === 'type' || low === 'entity') {
@@ -4481,11 +4491,11 @@ function checkCdsStructuralSyntax(
     }
 
     // topBrace.memberState === 'inType'
-    if (prev && text.slice(prev.end, tok.start).includes('\n') && tok.kind === 'word') {
+    if (prev && text.slice(prev.end, tok.start).includes('\n') && isCdsElementName(tok)) {
       const nextIsColon = next?.text === ':';
       const nextModAndColon =
         (low === 'key' || low === 'virtual' || low === 'element') &&
-        next?.kind === 'word' &&
+        isCdsElementName(next) &&
         tokens[i + 2]?.text === ':';
       if (nextIsColon || nextModAndColon) {
         const ins = prev.end;
