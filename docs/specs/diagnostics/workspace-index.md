@@ -1,9 +1,9 @@
 # Workspace Schema Index (`workspace-index.md`)
 
 > **Status:** Authoritative Specification (Phase 3)
-> **Applies to:** the SQL IntelliSense languages of `sql-intellisense.md` §1.1 (completion, hover, signature help, definition), the indexed languages of §2 (document symbols), and the SQLScript diagnostics that read a called procedure (`type-rules.md` §11.2) or a type of another file (`type-rules.md` §6.4, §14)
+> **Applies to:** the SQL IntelliSense languages of `sql-intellisense.md` §1.1 (completion, hover, signature help, definition), the indexed languages of §2 (document symbols), the SQLScript diagnostics that read a called procedure (`type-rules.md` §11.2) or a type of another file (`type-rules.md` §6.4, §14), and the row order rules that read the order of a source in another file (`performance-rules.md` `HANA-PERF-020`, `HANA-LINT-009`)
 > **Platforms:** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
-> **Code:** `src/analyzer/schema-extract.ts` (objects of one file), `src/analyzer/schema-index.ts` (store, name lookup, synonyms, signature changes), `src/analyzer/document-cache.ts` (per-document cache), `src/sql/workspace-intellisense.ts` (features), `src/sql/vscode-schema-index.ts` (discovery, watcher, open documents), `src/analyzer/sqlscript-callees.ts`, `src/analyzer/sqlscript-index-types.ts` and `src/analyzer/vscode-provider.ts` (diagnostics, §4.4)
+> **Code:** `src/analyzer/schema-extract.ts` (objects of one file), `src/analyzer/schema-index.ts` (store, name lookup, synonyms, signature changes), `src/analyzer/document-cache.ts` (per-document cache), `src/sql/workspace-intellisense.ts` (features), `src/sql/vscode-schema-index.ts` (discovery, watcher, open documents), `src/analyzer/sqlscript-callees.ts`, `src/analyzer/sqlscript-index-types.ts`, `src/analyzer/sql-order-by.ts` and `src/analyzer/vscode-provider.ts` (diagnostics, §4.4)
 
 The index holds the database objects that the files of the workspace define: tables, views, table types, routines, libraries and synonyms, with their columns and parameters. It is built offline from the design-time files, without a database connection. The pure modules import no `vscode` API, so a command-line analyzer can reuse them.
 
@@ -25,6 +25,7 @@ The index holds the database objects that the files of the workspace define: tab
 | `parametersComplete` | `Boolean` | `false` when the parameter list could not be read in full (§2.3); absent when it was. Also on library members. |
 | `returns` | `String` | A scalar function's return type as written; `TABLE` for a table function. |
 | `returnTableType` | `{ schema?, name }` | The table type a table function names after `RETURNS` (§2.3), as a reference (§3.2); also on library members. |
+| `order` | `{ items? }` | Views and table functions whose result comes from a sorting query (§2.7). |
 | `members` | `Member[]` | The procedures and functions of a library, with their access mode. |
 | `target` | `{ schema?, object, database?, logicalSchema? }` | The target of a synonym (§2.6). |
 | `file`, `root`, `path` | `String` | The file's URI, its workspace folder's URI (`''` outside the workspace), and its path relative to the workspace folder, `/` separated (the file name alone outside the workspace). |
@@ -47,6 +48,7 @@ The index holds the database objects that the files of the workspace define: tab
 | `mode` | `IN` (also when not written), `OUT`, `INOUT`. |
 | `type` | As written, collapsed like `Column.type`; `TABLE (...)` keeps its column list. |
 | `hasDefault` | The parameter has a `DEFAULT` value (it may be left out of a call). |
+| `order` | `{ items? }`: an `OUT` or `INOUT` parameter of a procedure that its body assigns once from a sorting query (§2.7). |
 
 ### 1.2 Store
 
@@ -144,6 +146,27 @@ A Classic key-value table, structure or view does not write its name: the catalo
 
 A target in a `.hdbsynonymconfig` replaces the target that the `.hdbsynonym` declares for the same name. The first configuration in file order wins when several configure one name.
 
+### 2.7 Sorted results
+
+> Source: SAP HANA Performance Guide for Developers, "SQLScript Optimizer" § Procedure flattening, "SQLScript Inlining Feature"
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "Sorted Table Variables"
+
+`order` records that an object's result comes from a query with an `ORDER BY` at its own level. SAP HANA does not keep that order for a query that reads the object (`performance-rules.md` `HANA-PERF-020`), so the row order rules of another file read it (`HANA-LINT-009` ordered sources, `HANA-PERF-020` trigger 5). Query level, outermost query, statement prefix and the table variable conditions are those of `HANA-PERF-020`. A `TOP` or `LIMIT` in the sorting query does not matter here.
+
+| Object | `order` is set when |
+| :--- | :--- |
+| `view` (DDL, Classic `query`) | the outermost query of the view has an `ORDER BY`. |
+| `view` (CDS) | the view has an `order by` at its own bracket depth, after the projection list. |
+| `function` with `returns: 'TABLE'` | the body has exactly one `RETURN`, and it is `RETURN <query>` whose outermost query has an `ORDER BY`, or `RETURN :<t>` where `<t>` is a table variable as in `HANA-PERF-020` trigger 4: assigned once, in the routine's scope, from such a query, with no positional read. |
+| `OUT` or `INOUT` parameter of a procedure or a library member procedure | the body assigns it with `<p> = <query>` whose outermost query has an `ORDER BY`, and does not write it anywhere else (another assignment, an `INTO` target, a `CALL` output, a cell) or read it positionally. |
+
+`items` is the text that a query reading the object writes after `ORDER BY` to get the same order: the source's `ORDER BY` items, separated by a comma and a space. It is set only when every item is a column name (a qualifier is dropped), optionally followed by `ASC` / `DESC` and `NULLS FIRST` / `NULLS LAST`, and the column is a result column of the object:
+
+- **Without a column list** (a view without `(<columns>)`, a Classic `query`, a CDS view): the select list returns the column, as an output name (`[AS] <alias>`, or the last part of a plain name) or through a `*`. The item keeps its written text. In a CDS view the column must be a name of the projection list; it is written as an SQL name of the same letters (`"orderId"` for `orderId`, §3.1).
+- **With a column list** (a view's `(<columns>)`, `RETURNS TABLE (...)`, a `TABLE (...)` parameter type): the select list has no `*` and as many items as the list, and exactly one select item has the column as its output name. The list's column at that position is written, as the list writes it.
+
+A table function that returns a table type and an `OUT` parameter of a table type have no column list in the file: `items` is absent. The extractor reads a body for `order` only when the file's text has `ORDER BY`.
+
 ---
 
 ## 3. Names
@@ -200,13 +223,13 @@ The watcher exists while the index is on, and ignores events for paths that disc
 
 ### 4.4 Diagnostics
 
-The SQLScript rules that read the procedure a `CALL` calls (`HANA-LINT-401` – `403`, `407`, `410`, `HANA-LINT-008`; `type-rules.md` §11.2), and the type model with the rules built on it (`HANA-LINT-407`, `408`, `410`, `411`): table types, `TABLE LIKE`, `ROW LIKE`, `LIKE <table>.<column>`, scalar functions and the columns of a query (`type-rules.md` §6.4, §8.2, §8.4), and `HANA-LINT-413`, which compares a table type name that the index does not hold with the names it holds (`type-rules.md` §14), take the index as an optional input of the analyzer (`AnalyzerOptions.schemaIndex`, with `schemaIndexFile`, the key of the analyzed document, whose own objects the rules skip). Without it they read the file alone: the command line and the tests stay usable without VS Code.
+The SQLScript rules that read the procedure a `CALL` calls (`HANA-LINT-401` – `403`, `407`, `410`, `HANA-LINT-008`; `type-rules.md` §11.2), and the type model with the rules built on it (`HANA-LINT-407`, `408`, `410`, `411`): table types, `TABLE LIKE`, `ROW LIKE`, `LIKE <table>.<column>`, scalar functions and the columns of a query (`type-rules.md` §6.4, §8.2, §8.4), `HANA-LINT-413`, which compares a table type name that the index does not hold with the names it holds (`type-rules.md` §14), and the row order rules that read a sorted view, table function or called procedure output of another file (`performance-rules.md` `HANA-LINT-009` ordered sources, `HANA-PERF-020` trigger 5; §2.7), take the index as an optional input of the analyzer (`AnalyzerOptions.schemaIndex`, with `schemaIndexFile`, the key of the analyzed document, whose own objects the rules skip). Without it they read the file alone: the command line and the tests stay usable without VS Code.
 
 | Event | Effect |
 | :--- | :--- |
 | An open document of a SQLScript language is analyzed | The analysis reads the current index while `hanasql.sql.workspaceIndex` is `true`. |
 | Workspace analysis analyzes a closed file (`workspace-analysis.md` §3) | The same, with the file's URI as `schemaIndexFile`. Analyze Workspace first waits for a running build to end. |
-| The index changes: a file read again, a file or folder deleted, an open document's objects replaced, a build ending, the index emptied | The names whose signature changed are announced: a procedure or function whose kind, namespace, schema, parameters (name, mode, type, default, read in full) or return type (`returns`) differ; a library whose members differ, with the names of those members; a table, view or table type whose kind, namespace, schema or columns (names and types, read in full) differ, or that moves between a CDS and a SQL file; a synonym or synonym configuration whose target differs; and the synonyms, also through a chain, that lead to one of these names. Offsets, keys and `NOT NULL` do not count: an edit that moves a declaration is no change. |
+| The index changes: a file read again, a file or folder deleted, an open document's objects replaced, a build ending, the index emptied | The names whose signature changed are announced: a procedure or function whose kind, namespace, schema, parameters (name, mode, type, default, `order`, read in full), return type (`returns`) or `order` differ; a library whose members differ, with the names of those members; a table, view or table type whose kind, namespace, schema, columns (names and types, read in full) or `order` differ, or that moves between a CDS and a SQL file; a synonym or synonym configuration whose target differs; and the synonyms, also through a chain, that lead to one of these names. Offsets, keys and `NOT NULL` do not count: an edit that moves a declaration is no change. |
 | Names are announced | Every open document of a SQLScript language that names one of them is analyzed again, 200 ms later as after typing: a name of its text, after the last `::` and normalized (§3.1), or either part of a library member call (`lib:member`); or a name of its text that is close to one of them by the rule of `type-rules.md` §14.3, the same letters in another case included, since an object of a close name may give, change or take away a `HANA-LINT-413` suggestion. Every workspace result of a closed file that names one, or a close one, is analyzed again from disk, in the background (`workspace-analysis.md` §4). A name the text uses for something else (a variable, a column) only costs one more analysis. |
 
 ### 4.3 Settings
@@ -323,6 +346,7 @@ The outline of a file of an indexed language lists its objects (§2): the object
 | `workspace-intellisense.ts` | the index, the SQL tokenizer, the keyword sets (pure) | `getWorkspaceCompletions`, `getWorkspaceHover`, `getWorkspaceSignatures`, `activeWorkspaceParameter`, `findWorkspaceDefinitions`, `workspaceDocumentSymbols` |
 | `vscode-schema-index.ts` | `vscode` | discovery, watcher, open-document updates, the rebuild command, the providers' access to the index, `onDidChangeSignatures` (§4.4), `whenBuilt` (resolves once no build runs) |
 | `sqlscript-callees.ts` | the index types, the SQLScript symbol table (pure) | `Callees`, `calleesOf`: the procedure a call calls (`type-rules.md` §11.2), and the index types of the table (`Callees.types`) |
+| `sql-order-by.ts` | the index, the SQLScript symbol table and callees (pure) | `findSortedResults`, `sortedItemsText`: the facts of §2.7 for the extractor; `analyzeRowOrder` reads `order` of the sources of a query and of called procedures |
 | `sqlscript-index-types.ts` | the index types, the SQLScript symbol table and typer (pure) | `IndexTypes`: table types, tables, views, scalar functions and the columns of a query for the typer (`type-rules.md` §6.4, §8.2) |
 | `vscode-provider.ts` | `vscode` | passes the index to the analysis of open documents and analyzes them again on `onDidChangeSignatures` (§4.4); lends the index, `whenBuilt` and `onDidChangeSignatures` to workspace analysis (`vscode-workspace.ts`) |
 | `intellisense-core.ts`, `providers.ts` | — | `SqlIntelliSenseOptions.schemaIndex` carries the index into completion, hover and signature help; `providers.ts` registers the definition and document symbol providers |
@@ -334,7 +358,7 @@ The outline of a file of an indexed language lists its objects (§2): the object
 - Relations (foreign keys, associations, view sources); a separate addition to this spec.
 - Objects of `.sql` scripts (`CREATE TABLE` in a script), `.hdbmigrationtable`, `.hdbdropcreatetable`, calculation views, virtual tables, projection views, CDS `type` definitions and expanded structured CDS types.
 - Columns without a qualifier (`SELECT | FROM t`), and column types of view columns.
-- Cross-file diagnostics beyond the procedure a `CALL` calls and the types of `type-rules.md` §6.4 (§4.4).
+- Cross-file diagnostics beyond the procedure a `CALL` calls, the types of `type-rules.md` §6.4 and the sorted results of §2.7 (§4.4).
 - Rename of database objects (`sql-intellisense.md` §8.4 keeps its message).
 - XSJS and XSDS completion of database objects.
 
@@ -356,6 +380,8 @@ The outline of a file of an indexed language lists its objects (§2): the object
 `test/index-types.test.ts`, without VS Code: the types of `type-rules.md` §6.4 with the declaring artifact in another file, positive and negative: a parameter and a variable of a table type (also through a synonym and with `SEARCH KEY`), a table type of two files, a table named as a type; `TABLE LIKE`, `ROW LIKE` and `LIKE <table>.<column>` of a table, a view without column types and a CDS entity; a table variable bound to an `OUT` table parameter of another file and of the same file; scalar functions with one return value, with several, a table function and a routine of the file of the same name; columns of a query, bare and qualified, and the uncertain ones of §8.2; the analyzed file's own objects; without the index. The `HANA-LINT-407`, `408`, `410` and `411` findings these types make possible. The names `changedSignatureNames` announces for column and return type changes, and the names a file reads (`indexNames`).
 
 `test/type-name-rules.test.ts`, without VS Code: `HANA-LINT-413` (`type-rules.md` §14) in each position, positive and negative: a close name, an exact match, a name with nothing close, a name of another schema, namespaced, quoted and case-only names, a close namespace, a tie, a synonym and an object of another kind of the written name, a name the text creates, a table variable after `LIKE`, a candidate only in the analyzed file; the QuickFix text; without the index. The names a close object announces when it is added, removed or joined by a second as close, a name in another letter case, and an unrelated or short name, against the names the document reads (`readsAny`).
+
+`test/row-order-index.test.ts`, without VS Code: `order` and `items` of §2.7 for each object kind, positive and negative: a `TOP` source, a second `RETURN`, a second write or a positional read of an `OUT` parameter, a column list, an item that is no result column, a table type. `HANA-LINT-009` and `HANA-PERF-020` trigger 5 with the consumer and the source in separate files: a view, a CDS view, a table function and a synonym read under `TOP`, `LIMIT`, `STRING_AGG` and `ROW_NUMBER`, with the QuickFix text; a called procedure's output read by queries, by an order-dependent query, returned by a table function, read positionally and passed whole to another `CALL`. Silent with an `ORDER BY` of the consumer, a CTE of the same name, two sources of different order, a source in the analyzed file, and without the index. The names `changedSignatureNames` announces when `order` changes.
 
 `test/host/workspace-index.test.ts`, in a VS Code extension host (`npm run test:host`), on a copy of the fixture workspace `test/fixtures/host-workspace/`. It covers the VS Code side of §4 through the registered providers:
 
