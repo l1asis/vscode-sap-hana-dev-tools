@@ -206,6 +206,40 @@ test('function: several return values, a table function, an unknown function and
   assert.deepEqual(own, []);
 });
 
+test('HANA-LINT-405: a call of a scalar function of the index assigned to an undeclared name', () => {
+  const text = caller(
+    'zz_a = "app::f_time"(1);',
+    'zz_b = "app::f_bare"(1);',
+    'zz_c = "app::f_alias"(1);',
+    'zz_d = app."f_rate"(:lv_n);',
+    'lt_a = "app::f_rows"(1);',
+    'lt_b = "app::f_two"(1);',
+    'lt_c = "app::f_none"(1);',
+    'lt_d = "app::tt_orders"(1);',
+    'lt_e = lib:f_time(1);',
+    'lv_n = "app::f_time"(1);'
+  );
+  const index = indexOf({
+    ...FILES,
+    'src/f_rate.hdbfunction': ['hdbfunction', 'FUNCTION app."f_rate" (IN iv_n INTEGER) RETURNS DECIMAL(5, 2) ARRAY AS BEGIN\nEND'],
+    'src/f_syn.hdbsynonym': ['hdbsynonym', JSON.stringify({ 'app::f_alias': { target: { object: 'app::f_time' } } })],
+  });
+  const message = (name: string) => `${name}: '${name}' is not declared: declare it with DECLARE before assigning a value to it.`;
+  assert.deepEqual(findings(text, 'HANA-LINT-405', withIndex(index)), ['zz_a', 'zz_b', 'zz_c', 'zz_d'].map(message));
+  // Without the index every call may be a table function: silent.
+  assert.deepEqual(findings(text, 'HANA-LINT-405'), []);
+  // A function of the analyzed file is not read from the index.
+  const sql = [
+    'CREATE FUNCTION "app::f_time" (IN iv_n INTEGER) RETURNS TABLE (n INTEGER) AS BEGIN',
+    '  RETURN SELECT 1 AS n FROM dummy;',
+    'END;',
+    'DO BEGIN',
+    '  lt_own = "app::f_time"(1);',
+    'END;',
+  ].join('\n');
+  assert.deepEqual(analyzeDocument({ languageId: 'hanasql', text: sql, options: withIndex() }).filter((d) => d.ruleId === 'HANA-LINT-405'), []);
+});
+
 // ---------------------------------------------------------------------------
 // Columns of a query
 // ---------------------------------------------------------------------------

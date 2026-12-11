@@ -334,6 +334,20 @@ test('HANA-LINT-405: a value that is no table assigned to an undeclared name', (
   assert.deepEqual(writes(text, { syntax: false }), []);
   // headerless HDI procedure
   assert.deepEqual(writes('PROCEDURE p () AS BEGIN lv = 1; END;', {}, 'hdbprocedure'), ['405 lv@1']);
+  // an operator around a call, a qualified name or a library member call gives a scalar
+  const around = [
+    'DO BEGIN',
+    '  lv_a = my_f(1) + 1;',
+    '  lv_b = s.my_f(1) * 2;',
+    "  lv_c = lib:f(1) || 'x';",
+    '  lv_d = s.c - 1;',
+    '  lv_e = "my_f"(1) / 2;',
+    '  lt_a = my_f(1);',
+    '  lt_b = s.c;',
+    '  lt_c = my_f(1) WITH HINT (NO_INLINE);',
+    'END;',
+  ].join('\n');
+  assert.deepEqual(writes(around), ['405 lv_a@2', '405 lv_b@3', '405 lv_c@4', '405 lv_d@5', '405 lv_e@6']);
 });
 
 test('HANA-LINT-405: declared names, implicit table variables, fields and library members are silent', () => {
