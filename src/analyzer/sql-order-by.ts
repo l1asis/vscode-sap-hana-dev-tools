@@ -399,6 +399,8 @@ interface OrderedVariable {
   /** Usable as an ordered source: written once, no positional read. */
   eligible: boolean;
   sqlReads: number;
+  /** Offsets of the SQL reads. */
+  readonly readAt: number[];
   returnRead: boolean;
   explained: boolean;
 }
@@ -743,7 +745,10 @@ function scanReads(ctx: RowOrderContext, headerDeclStarts: ReadonlySet<number>, 
     const fn = upper(scopeToks[first - 2]);
     if (before?.text === '(' && next?.text === ')' && (fn === 'RECORD_COUNT' || fn === 'IS_EMPTY' || fn === 'CARDINALITY')) continue;
     if (isWord(before, 'RETURN')) v.returnRead = true;
-    else v.sqlReads++;
+    else {
+      v.sqlReads++;
+      v.readAt.push(t.start);
+    }
   }
 }
 
@@ -788,6 +793,7 @@ function calledOutputs(ctx: RowOrderContext, scopeOf: (offset: number) => Scope,
         },
         eligible: true,
         sqlReads: 0,
+        readAt: [],
         returnRead: false,
         explained: false,
       });
@@ -848,6 +854,7 @@ function prepare(ctx: RowOrderContext): Prepared & { readonly scopeOf: (offset: 
       local: { info, level: outer },
       eligible: true,
       sqlReads: 0,
+      readAt: [],
       returnRead: false,
       explained: false,
     };
@@ -958,13 +965,18 @@ export function analyzeRowOrder(ctx: RowOrderContext, out: AnalyzerDiagnostic[])
   }
 
   // HANA-PERF-020 triggers 4 and 5, HANA-LINT-009 trigger 1 (RETURN :<t>).
+  /** A read in a statement whose outermost query has an `ORDER BY` of its own: the caller sorts the rows itself. */
+  const sortsItself = (offset: number): boolean => {
+    const info = infos.find((i) => offset >= i.stmt.start && offset < i.stmt.end);
+    return !!info?.outer && info.outer.orderIdx >= 0;
+  };
   for (const v of variables) {
     if (!v.eligible) continue;
     if (v.called) {
       const { arg } = v.called;
       if (v.returnRead && v.scope.tableFunction) {
         out.push({ ruleId: 'HANA-LINT-009', category: 'lint', severity: 'warning', message: msgCalledTableFunction(v.display, v.called), start: arg.start, end: arg.end, fixes: [] });
-      } else if (!v.explained && !v.returnRead && v.sqlReads > 0) {
+      } else if (!v.explained && !v.returnRead && v.sqlReads > 0 && !v.readAt.every(sortsItself)) {
         out.push({ ruleId: 'HANA-PERF-020', category: 'performance', severity: 'information', message: msgCalled(v.display, v.called), start: arg.start, end: arg.end, fixes: [] });
       }
       continue;
