@@ -517,7 +517,7 @@ export function cdsViewSources(toks: readonly CdsToken[], a: number, b: number):
 export interface CdsNames {
   readonly namespace: string;
   readonly schema: string | null;
-  /** The contexts, entities and views of the file, as `<context>.<entity>`. */
+  /** The contexts, entities, views and types of the file, as `<context>.<entity>`. */
   readonly definitions: ReadonlySet<string>;
   /** The entities and views among them. */
   readonly objects: ReadonlySet<string>;
@@ -525,22 +525,32 @@ export interface CdsNames {
   readonly usings: ReadonlyMap<string, string>;
 }
 
-/** The catalog name that `path` refers to inside the contexts `scope`. */
-export function cdsReference(path: CdsPath, scope: readonly string[], names: CdsNames): ObjectReference {
-  const qualify = (name: string): string => (names.namespace ? `${names.namespace}::${name}` : name);
-  if (path.namespace !== undefined) return { name: `${path.namespace}::${path.steps.join('.')}` };
+/**
+ * The definition that the first step of `path` names inside the contexts `scope`, with the other steps after it:
+ * `<namespace>::<path>`. `undefined` when neither the file nor a `using` has such a name.
+ */
+export function cdsDefinitionName(path: Pick<CdsPath, 'namespace' | 'steps'>, scope: readonly string[], names: CdsNames): string | undefined {
+  if (path.namespace !== undefined) return `${path.namespace}::${path.steps.join('.')}`;
   for (let d = scope.length; d >= 0; d--) {
-    const outer = scope.slice(0, d);
-    if (!names.definitions.has([...outer, path.steps[0]].join('.'))) continue;
-    const full = [...outer, ...path.steps];
-    // `select from Employee.companyCar`: the entity before the association
-    for (let n = full.length; n > d; n--) {
-      const name = full.slice(0, n).join('.');
-      if (names.objects.has(name)) return { name: qualify(name) };
-    }
-    return { name: qualify(full.join('.')) };
+    const full = [...scope.slice(0, d), ...path.steps];
+    if (names.definitions.has(full.slice(0, d + 1).join('.'))) return (names.namespace ? `${names.namespace}::` : '') + full.join('.');
   }
   const used = names.usings.get(path.steps[0]);
-  if (used !== undefined) return { name: [used, ...path.steps.slice(1)].join('.') };
-  return { ...(names.schema !== null ? { schema: names.schema } : {}), name: path.steps.join('.') };
+  return used !== undefined ? [used, ...path.steps.slice(1)].join('.') : undefined;
+}
+
+/** The catalog name that `path` refers to inside the contexts `scope`. */
+export function cdsReference(path: CdsPath, scope: readonly string[], names: CdsNames): ObjectReference {
+  const name = cdsDefinitionName(path, scope, names);
+  if (name === undefined) return { ...(names.schema !== null ? { schema: names.schema } : {}), name: path.steps.join('.') };
+  const own = names.namespace ? `${names.namespace}::` : '';
+  if (path.namespace === undefined && name.startsWith(own)) {
+    // `select from Employee.companyCar`: the entity before the association
+    const steps = name.slice(own.length).split('.');
+    for (let n = steps.length; n > 0; n--) {
+      const object = steps.slice(0, n).join('.');
+      if (names.objects.has(object)) return { name: own + object };
+    }
+  }
+  return { name };
 }
