@@ -33,7 +33,7 @@
 | `HANA-PERF-002` | `Warning` | `USE_OF_CE_FUNCTIONS` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction` | Yes | Mixing `CE_*` operators and plain SQL queries in the same procedure/block. |
 | `HANA-PERF-003` | `Warning` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary` | No | Imperative cursor iteration (`FOR ... AS <cursor>` / `OPEN` / `FETCH`) instead of set-based SQL. |
 | `HANA-PERF-004` | `Warning` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdbview` | No | `SELECT *` inside stored logic disables column-store projection pushdown and risks schema drift. |
-| `HANA-PERF-005` | `Warning` | `DML_STATEMENTS_IN_LOOPS` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdblibrary` | No | DML (`INSERT`/`UPDATE`/`UPSERT`/`DELETE`/`MERGE`) inside `FOR` or `WHILE` loop. |
+| `HANA-PERF-005` | `Warning` | `DML_STATEMENTS_IN_LOOPS` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdblibrary` | No | DML (`INSERT`/`UPDATE`/`UPSERT`/`DELETE`/`MERGE`) on a table inside `FOR` or `WHILE` loop. |
 | `HANA-PERF-006` | `Information` | `USE_OF_DYNAMIC_SQL` / `USE_OF_DDL_STATEMENT` / `USE_OF_WITH_HINT_CLAUSE` / `COMMIT_OR_ROLLBACK_IN_DYNAMIC_SQL` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary` | Yes | Dynamic SQL, DDL or a `WITH HINT` clause disables static plan compilation and parallel optimization; `COMMIT` / `ROLLBACK` in dynamic SQL. |
 | `HANA-PERF-007` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction` | Yes | Inefficient `SELECT COUNT(*)` / `CARDINALITY(:tab)` / `CARDINALITY(ARRAY_AGG(:tab.col))` or debug `TRACE(:tab)` in production logic. |
 | `HANA-PERF-008` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files (§3) | No | `NOT IN (<subquery>)` instead of `NOT EXISTS`. |
@@ -61,7 +61,7 @@
 | `HANA-PERF-107` | `Information` | — | `[XSA]` `[HDI]` `[CLOUD]` | `.hdbcalculationview` | No | Node with several consumers below a filter without _Ignore Multiple Outputs for Filter_. |
 | `HANA-PERF-108` | `Information` | `checkExpressions` | `[XSA]` `[HDI]` `[CLOUD]` | `.hdbcalculationview` | No | Calculated column written in the column engine expression language. |
 | `HANA-LINT-001` | `Warning` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdblibrary` | Yes | Empty or non-rethrowing `DECLARE EXIT HANDLER FOR SQLEXCEPTION` silently swallows database errors. |
-| `HANA-LINT-002` | `Information` | `ROW_COUNT_AFTER_SELECT` / `ROW_COUNT_AFTER_DYNAMIC_SQL` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure` | No | Unhandled DML error path (`DECLARE EXIT HANDLER` missing) or unreliable `::ROWCOUNT` usage. |
+| `HANA-LINT-002` | `Information` | `ROW_COUNT_AFTER_SELECT` / `ROW_COUNT_AFTER_DYNAMIC_SQL` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure` | No | `COMMIT` between the changes of a procedure without a handler, or unreliable `::ROWCOUNT` usage. |
 | `HANA-LINT-003` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary` | Yes | `SELECT ... INTO <scalar>` that can raise _no data found_ (error 1299). |
 | `HANA-LINT-004` | `Warning` | `USE_OF_UNASSIGNED_SCALAR_VARIABLE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary` | Yes | Declared scalar variable read but never assigned. |
 | `HANA-LINT-005` | `Hint` | `UNNECESSARY_VARIABLE` (subset) | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary` | Yes | Declared variable never referenced. |
@@ -168,11 +168,15 @@ A calculation view takes the directives in XML comments (`<!-- hanasql-analyze-d
 ---
 
 ### `HANA-PERF-005` DML Statements Inside Loops
+
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "SQLScript Code Analyzer" § DML_STATEMENTS_IN_LOOPS; "SQL DML Statements on Table Variables"
+
 - **Severity:** `Warning`
 - **SAP Code Analyzer ID:** `SAP.DML_STATEMENTS_IN_LOOPS.PERFORMANCE`
 - **Target Extensions:** `.sql`, `.hdbprocedure`, `.hdblibrary`
 - **AST / Lexical Trigger:**
   - Any `INSERT`, `UPDATE`, `UPSERT`, `DELETE`, or `MERGE INTO` statement nested inside `FOR ... DO ... END FOR` or `WHILE ... DO ... END WHILE`.
+  - Not reported when its target is a table variable (`INSERT INTO :lt ...`, `UPDATE :lt ...`, `DELETE FROM :lt ...`, `MERGE INTO :lt ...`): it changes no table. A local temporary table (`#t`) counts as a table.
 - **Diagnostic Message:** `DML statement inside loop incurs per-iteration runtime stack transitions. Rewrite as bulk set-based DML.`
 - **Auto-Fix / QuickFix:** None.
 
@@ -691,17 +695,34 @@ The Troubleshooting Guides add the hint to measure how long a query takes to com
 
 ---
 
-### `HANA-LINT-002` Missing Exception Handler for DML or Unreliable `::ROWCOUNT`
+### `HANA-LINT-002` `COMMIT` Between Changes Without a Handler, or Unreliable `::ROWCOUNT`
+
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "COMMIT and ROLLBACK", "DECLARE EXIT HANDLER", "Autonomous Transaction", "SQLScript Code Analyzer" § ROW_COUNT_AFTER_SELECT, § ROW_COUNT_AFTER_DYNAMIC_SQL; SAP HANA Cloud, SAP HANA SQLScript Reference, the same topics
+
 - **Severity:** `Information`
 - **SAP Code Analyzer ID:** `SAP.ROW_COUNT_AFTER_SELECT.BEHAVIOR` after a `SELECT`, `SAP.ROW_COUNT_AFTER_DYNAMIC_SQL.BEHAVIOR` after `EXEC` / `EXECUTE IMMEDIATE`
 - **Target Extensions:** `.sql`, `.hdbprocedure`
 - **AST / Lexical Trigger:**
-  1. `CREATE PROCEDURE` contains top-level DML (`INSERT`, `UPDATE`, `UPSERT`, `DELETE`, `MERGE INTO`) and does not declare any `EXIT HANDLER` or `CONTINUE HANDLER`.
+  1. A `COMMIT` of a `PROCEDURE` that declares no `EXIT HANDLER` or `CONTINUE HANDLER`, with a change of the same procedure that may run before it and one that may run after it. An unhandled exception rolls the transaction back, so a procedure without a handler is safe as long as all its work is in one transaction. The `COMMIT` ends that transaction: what came before it stays when a later statement fails.
+     - **Change:** `INSERT`, `UPDATE`, `UPSERT`, `DELETE` or `MERGE INTO` on a table. A table variable (`INSERT INTO :lt`) and a local temporary table (`#t`) do not count.
+     - **`COMMIT`:** the statement, or `EXEC` / `EXECUTE IMMEDIATE` with a string that starts with `COMMIT`.
+     - **Before and after:** in the order of the text, or anywhere in a loop around both. Two branches of one `IF` do not follow each other, and nothing follows a `RETURN`, `SIGNAL` or `RESIGNAL` that the `COMMIT` or the change always leads to.
+     - **Not read:** `BEGIN AUTONOMOUS TRANSACTION` blocks, which have a transaction of their own; the changes and commits of called procedures; and the members of a `.hdblibrary`.
+     - At most one finding per procedure, on its first such `COMMIT`.
   2. `::ROWCOUNT` system variable read directly after a `SELECT` or `EXEC` / `EXECUTE IMMEDIATE` statement (SAP Code Analyzer notes `::ROWCOUNT` after `SELECT` or dynamic SQL returns unreliable row counts across plans).
 - **Diagnostic Message:**
-  - Missing handler: `Procedure performs DML without a 'DECLARE EXIT HANDLER FOR SQLEXCEPTION'. Add error handling or ensure callers handle exceptions.`
+  - `COMMIT` between changes: `An error after this COMMIT leaves the work of the procedure half done: the rollback does not undo what is committed. Declare an EXIT HANDLER FOR SQLEXCEPTION, or commit once at the end.`
   - `::ROWCOUNT` after a `SELECT`: `Use of ::ROWCOUNT after SELECT may yield unreliable counts.`
   - `::ROWCOUNT` after dynamic SQL: `Use of ::ROWCOUNT after dynamic SQL may yield unreliable counts.`
+
+```sql
+PROCEDURE "app::p_close" (IN iv_year INTEGER)
+AS BEGIN
+  INSERT INTO "app::CLOSED" SELECT * FROM "app::OPEN" WHERE year = :iv_year;
+  COMMIT;                                               -- HANA-LINT-002: the rows stay in both tables when the DELETE fails
+  DELETE FROM "app::OPEN" WHERE year = :iv_year;
+END;
+```
 
 ---
 
@@ -757,7 +778,7 @@ The Troubleshooting Guides add the hint to measure how long a query takes to com
 
 - **Severity:** `Hint`, tag `unnecessary` (rendered faded)
 - **SAP Code Analyzer ID:** `SAP.UNNECESSARY_VARIABLE.CONSISTENCY` (subset). The pragma grammar allows a pragma in front of each parameter (`<parameter_with_pragma>`), and the pragma chapter's limitations name this rule inside a parameter list, so SAP's rule covers parameters as well as declared variables.
-- **Routines checked:** every `PROCEDURE` / `FUNCTION` header with a `BEGIN ... END` body: `CREATE [OR REPLACE] PROCEDURE | FUNCTION`, a headerless HDI definition, and a `.hdblibrary` member (`PUBLIC | PRIVATE PROCEDURE | FUNCTION`; the header rules `HANA-SEC-003` / `004`, `HANA-MIG-010` and `HANA-LINT-002` still apply to the library, not to each member). Skipped: `HEADER ONLY` declarations, `VIRTUAL` routines, `AS BUILTIN` system interfaces, a `LANGUAGE` other than `SQLSCRIPT` (an `R` procedure body is not SQLScript), a body that contains a `...` / `…` placeholder (a documentation excerpt, not deployable code), `DO (...)` block parameters (bound by the caller of the block), and the `RETURNS` variables of a scalar function.
+- **Routines checked:** every `PROCEDURE` / `FUNCTION` header with a `BEGIN ... END` body: `CREATE [OR REPLACE] PROCEDURE | FUNCTION`, a headerless HDI definition, and a `.hdblibrary` member (`PUBLIC | PRIVATE PROCEDURE | FUNCTION`; the header rules `HANA-SEC-003` / `004` and `HANA-MIG-010` still apply to the library, not to each member, and `HANA-LINT-002` to neither). Skipped: `HEADER ONLY` declarations, `VIRTUAL` routines, `AS BUILTIN` system interfaces, a `LANGUAGE` other than `SQLSCRIPT` (an `R` procedure body is not SQLScript), a body that contains a `...` / `…` placeholder (a documentation excerpt, not deployable code), `DO (...)` block parameters (bound by the caller of the block), and the `RETURNS` variables of a scalar function.
 - **Scope end:** the `END` that closes the body's `BEGIN`. Each `END` closes the innermost open `BEGIN` or `CASE` (`CASE ... END` expressions, `CASE ... END CASE` statements); `END IF`, `END FOR`, `END WHILE` and `END LOOP` close neither.
 - **Parameter list:** `( <parameter> {, <parameter>} )`, split at top-level commas. A parameter is `{@<pragma>(...)} [IN | OUT | INOUT] <name> <type> [DEFAULT <value> | DEFAULT EMPTY]`; leading pragmas are skipped and the mode defaults to `IN`. A function parameter is always `IN`. The any-table type `TABLE(...)` is a type, not a placeholder.
 - **AST / Lexical Trigger:** an `IN` or `INOUT` parameter whose name never occurs in the routine's scope (as in `HANA-LINT-004`: the declarations between `AS` and `BEGIN` and the body), neither bare (a word not preceded by `.`) nor as `:<name>`, and is not found as a whole word in a string literal of the scope (dynamic SQL). An unquoted name compares case-insensitively; a quoted name (`"ivValue"`, read as `:"ivValue"`) compares exactly. A reserved word used as an unquoted parameter name is skipped: `syntax-rules.md` `HANA-SYN-045` reports it.

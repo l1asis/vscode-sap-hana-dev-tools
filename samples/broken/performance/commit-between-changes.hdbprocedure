@@ -1,0 +1,10 @@
+-- HANA-LINT-002: a COMMIT between two changes, and no handler. The order stays in both tables when the DELETE fails.
+PROCEDURE "app.sales::archive_order" (IN iv_order_id INTEGER)
+  LANGUAGE SQLSCRIPT
+  SQL SECURITY INVOKER AS
+BEGIN
+  INSERT INTO "app.sales::ORDER_ARCHIVE" (order_id, amount)
+    SELECT order_id, amount FROM "app.sales::ORDERS" WHERE order_id = :iv_order_id;
+  COMMIT;
+  DELETE FROM "app.sales::ORDERS" WHERE order_id = :iv_order_id;
+END;
