@@ -147,9 +147,10 @@ test('index: the elements of an entity have their SQL type, with modifiers, defa
   }
 });
 
-test('index: a user-defined type, type of, and a structure have no SQL type', () => {
-  const o = entity('id : Integer; state : StateType; copy : type of id; addr : { city : String(5); };');
-  assert.deepEqual(columns(o), ['id: INTEGER', 'state: ?', 'copy: ?', 'addr: ?']);
+test('index: a type that the file does not know, an enumeration and a structure after a colon have no SQL type', () => {
+  const o = entity("id : Integer; state : StateType; copy : type of other; kind : String(1) enum { a = 'x'; }; addr : { city : String(5); };");
+  assert.deepEqual(columns(o), ['id: INTEGER', 'state: ?', 'copy: ?', 'kind: ?', 'addr: ?']);
+  assert.ok(o.columns?.every((c) => c.typeRef === undefined));
 });
 
 test('index: a managed association adds columns that the list misses', () => {
@@ -284,7 +285,7 @@ test('index: a change of an element type, of its SQL type and of the missed colu
   const before = 'namespace app; entity E { d : LocalDate; };';
   const names = (after: string): string[] => [...changedSignatureNames(content(before), content(after))];
   assert.deepEqual(names(before.replace('LocalDate', 'LocalTime')), ['E']);
-  assert.deepEqual(names(`${before} type LocalDate : String(8);`), ['E']);
+  assert.deepEqual(names(`${before} type LocalDate : String(8);`), ['E', 'LocalDate']);
   assert.deepEqual(names(before.replace('};', 'o : Association to E; };')), ['E']);
   assert.deepEqual(names(before.replace('d :', '\n  d :')), []);
   assert.deepEqual(names(before.replace('};', 's { m : Integer; }; };')), ['E']);
@@ -305,7 +306,6 @@ const FILES: Record<string, [string, string]> = {
          key id : Integer; label : String(10); made : LocalTime; due : LocalDate; digest : Binary(2); fixed : hana.BINARY(2);
          parts : Association[*] to Item on parts.id = id;
        };
-       type StateType : String(1);
        entity Lot { key id : Integer; label : String(10); made : LocalTime; state : StateType; };
        entity Bin { key id : Integer; made : LocalTime; item : Association to Item; };
        view Labels as select from Item { id, label, made };
@@ -350,7 +350,7 @@ test('HANA-LINT-408: a literal that does not fit the column of an entity', () =>
     "lv_label = 'short';",
   ];
   const found = findings(body, 'HANA-LINT-408');
-  // Binary(2) is VARBINARY(2); hana.BINARY(2) and a user-defined type stay unknown.
+  // Binary(2) is VARBINARY(2); hana.BINARY(2) and a type that no file defines stay unknown.
   assert.deepEqual(at(found), ["'a label too long'", "'2024-02-31'", "X'0102030405'", "'another long label'"]);
   assert.match(found[0], /has 16 characters, and NVARCHAR\(10\) holds 10/);
   assert.match(found[2], /VARBINARY\(2\)/);
@@ -377,7 +377,7 @@ test('HANA-LINT-411: a column of an entity, in full and in part, in a cell, a ro
   assert.deepEqual(findings(body, 'HANA-LINT-411', NO_FILES), []);
 });
 
-test('HANA-LINT-411: silent for another letter case, a CDS view, a user-defined type and an association', () => {
+test('HANA-LINT-411: silent for another letter case, a CDS view, a type that no file defines and an association', () => {
   const body = [
     'DECLARE lt_item TABLE LIKE "app::shop.Item";',
     'DECLARE lt_label TABLE LIKE "app::shop.Labels";',
@@ -404,6 +404,6 @@ test('HANA-LINT-412: an insert is checked when every column of the entity is kno
     `"none": Table variable 'lt' has no column "none".`,
     `:lv_time: Cannot insert a TIME value into column "due" of 'lt', which is declared as DATE: SAP HANA does not convert TIME to DATE.`,
   ]);
-  // A user-defined type, a managed association and a view: there may be other columns.
+  // A type that no file defines, a managed association and a view: there may be other columns.
   for (const name of ['app::shop.Lot', 'app::shop.Bin', 'app::shop.Labels']) assert.deepEqual(findings(insert(name), 'HANA-LINT-412'), [], name);
 });

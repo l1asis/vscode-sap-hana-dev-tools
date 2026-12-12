@@ -1,6 +1,8 @@
-// Valid: the entity whose elements BOOK_COURIER.hdbprocedure reads. The analyzer knows it through the workspace index,
-// where each element has the SQL type that its CDS type is created as.
+// Valid: the entities whose elements BOOK_COURIER.hdbprocedure and SEND_PARCELS.hdbprocedure read. The analyzer knows
+// them through the workspace index, where each element has the SQL type that its CDS type is created as.
 namespace app.sales;
+
+using app.sales::postal.Address;
 
 context logistics {
     entity Courier {
@@ -8,5 +10,12 @@ context logistics {
         code    : String(4) not null;
         leaves  : LocalTime;
         picks   : Association[*] to Courier on picks.id = id;
+    };
+
+    // The address is three columns of the table: "receiver.zip", "receiver.city" and "receiver.state".
+    entity Parcel {
+        key id   : Integer;
+        receiver : Address;
+        origin   : type of Address.state;
     };
 };

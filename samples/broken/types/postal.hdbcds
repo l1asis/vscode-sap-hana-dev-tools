@@ -1,0 +1,11 @@
+// Valid: the types that the entity Parcel of logistics.hdbcds uses. The analyzer reads its columns from here.
+namespace app.sales;
+
+context postal {
+    type StateCode : String(2);
+    type Address {
+        zip   : String(5);
+        city  : String(40);
+        state : StateCode;
+    };
+};
