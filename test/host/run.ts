@@ -34,7 +34,12 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((err: unknown) => {
-  console.error(err instanceof Error ? err.message : err);
-  process.exit(1);
-});
+// Exit explicitly: when a download of VS Code is aborted and retried, `@vscode/test-electron` leaves the `tar` of the
+// failed attempt waiting for input, and that child process would keep this one running after the tests.
+main().then(
+  () => process.exit(0),
+  (err: unknown) => {
+    console.error(err instanceof Error ? err.message : err);
+    process.exit(1);
+  }
+);
