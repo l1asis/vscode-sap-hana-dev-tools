@@ -15,6 +15,17 @@ export interface CdsTypeReference {
   readonly of?: true;
 }
 
+/** The foreign key of a managed CDS association (§2.4). */
+export interface CdsAssociationReference {
+  /** The target entity: `<namespace>::<path>`. */
+  readonly target: string;
+  /**
+   * The elements that the association lists, with the name each gives its column; absent for the key of the target. No
+   * `as`: a path of several steps without an alias, whose column name is not certain.
+   */
+  readonly elements?: readonly { readonly path: string; readonly as?: string }[];
+}
+
 export interface IndexedColumn {
   /** Normalized name (§3.1). */
   readonly name: string;
@@ -28,6 +39,8 @@ export interface IndexedColumn {
   readonly sqlType?: string;
   /** Only in what a file contributes: the index gives its objects with the columns that the type stands for (§3.6). */
   readonly typeRef?: CdsTypeReference;
+  /** Like `typeRef`: the column stands for those of the foreign key of a managed association (§3.7). */
+  readonly association?: CdsAssociationReference;
   readonly key: boolean;
   readonly notNull: boolean;
   /** The name in the file; absent when the column comes from a string. */
@@ -159,6 +172,8 @@ export interface IndexedObject {
   readonly columns?: readonly IndexedColumn[];
   /** `false` when the column list misses columns (`*`, an unnamed select item). */
   readonly columnsComplete?: boolean;
+  /** `false` when the columns may stand in another order in the catalog: a CDS entity (§2.4, §3.7). */
+  readonly columnsOrdered?: false;
   /** The key columns in the order of the key constraint, when the file lists them. */
   readonly primaryKey?: readonly string[];
   /** The relations a table or view declares (§2.8); absent when there are none. */
@@ -289,7 +304,7 @@ export class SchemaIndex {
     configs: Map<string, SynonymTarget>;
     roots: Map<string, number>;
   } | null = null;
-  private cdsTypes: CdsTypeTable | null = null;
+  private cdsTable: CdsTypeTable | null = null;
   private extended: { version: number; objects: ReadonlySet<IndexedObject> } | null = null;
 
   /** Replaces what `file` contributes. */
@@ -311,12 +326,12 @@ export class SchemaIndex {
   private changed(...contents: (FileSchemaContent | undefined)[]): void {
     this.cache = null;
     this.generation++;
-    if (contents.some(contributesCdsTypes)) this.cdsTypes = null;
+    if (contents.some(contributesCdsTypes)) this.cdsTable = null;
   }
 
-  /** The CDS types of all files; kept while only files without CDS change. */
-  private types(): CdsTypeTable {
-    return (this.cdsTypes ??= new CdsTypeTable([...this.files.values()].map((e) => e.content)));
+  /** The CDS types and entities of all files now; a later change of the index gives another table. */
+  cdsTypes(): CdsTypeTable {
+    return (this.cdsTable ??= new CdsTypeTable([...this.files.values()].map((e) => e.content)));
   }
 
   /** Removes every file whose key starts with `prefix` followed by `/` (or equals it). */
@@ -338,7 +353,7 @@ export class SchemaIndex {
   clear(): void {
     this.files.clear();
     this.cache = null;
-    this.cdsTypes = null;
+    this.cdsTable = null;
     this.generation++;
   }
 
@@ -364,7 +379,7 @@ export class SchemaIndex {
   objectsOf(file: string, content: FileSchemaContent | undefined = this.contentOf(file)): readonly IndexedObject[] {
     if (!content) return [];
     const held = content === this.contentOf(file) || !contributesCdsTypes(content);
-    const types = held ? this.types() : new CdsTypeTable([content, ...[...this.files].filter(([key]) => key !== file).map(([, e]) => e.content)]);
+    const types = held ? this.cdsTypes() : new CdsTypeTable([content, ...[...this.files].filter(([key]) => key !== file).map(([, e]) => e.content)]);
     return content.objects.map((o) => types.expand(o));
   }
 
@@ -375,7 +390,7 @@ export class SchemaIndex {
     const byName = new Map<string, IndexedObject[]>();
     const configs = new Map<string, SynonymTarget>();
     const roots = new Map<string, number>();
-    const types = this.types();
+    const types = this.cdsTypes();
     for (const e of entries) {
       for (const declared of e.content.objects) {
         const o = types.expand(declared);
@@ -515,9 +530,11 @@ export class SchemaIndex {
   private keyColumns(o: IndexedObject, seen: ReadonlySet<IndexedRelation>): readonly string[] | undefined {
     if (o.primaryKey) return o.primaryKey;
     const keys: { at: number; names: readonly string[] }[] = [];
-    for (const c of o.columns ?? []) if (c.key) keys.push({ at: c.nameStart ?? 0, names: [c.name] });
-    for (const r of o.relations ?? []) {
-      if (!r.key) continue;
+    const associations = (o.relations ?? []).filter((r) => r.key);
+    // the columns of a key association are read from the relation: `o.columns` has only certain ones (§3.7)
+    const generated = (c: IndexedColumn): boolean => associations.some((r) => c.name.startsWith(`${r.name}.`));
+    for (const c of o.columns ?? []) if (c.key && !generated(c)) keys.push({ at: c.nameStart ?? 0, names: [c.name] });
+    for (const r of associations) {
       const names = this.managedColumns(r, o, seen)?.map((p) => p[0]);
       if (!names) return undefined;
       keys.push({ at: r.start, names });
@@ -573,7 +590,7 @@ export class SchemaIndex {
         ...(targetColumns ? { targetColumns } : {}),
       });
     };
-    const types = this.types();
+    const types = this.cdsTypes();
     for (const { content } of [...this.files.values()].sort((a, b) => a.order - b.order)) {
       for (const o of content.objects) for (const r of o.relations ?? []) add(r, types.expand(o), o);
       for (const r of content.relations ?? []) add(r, this.relationEnd(r.source, r.kind, r.file, r.root)?.object, r);
@@ -603,11 +620,13 @@ export class SchemaIndex {
   }
 
   /**
-   * `names`, the CDS entities and types that use one of them as the type of an element (§3.6), and the synonyms that
-   * lead to one of these names: what the analysis of a file reads differently when `names` change (§4.4).
+   * `names`, the CDS objects whose columns differ with them (§3.6, §3.7), and the synonyms that lead to one of these
+   * names: what the analysis of a file reads differently after `names` changed (§4.4). `before`: the CDS types before
+   * the change.
    */
-  dependentsOf(names: ReadonlySet<string>): Set<string> {
-    return this.withSynonymsOf(this.types().usersOf(names));
+  dependentsOf(names: ReadonlySet<string>, before: CdsTypeTable): Set<string> {
+    const now = this.cdsTypes();
+    return this.withSynonymsOf(now === before ? names : new Set([...names, ...now.changedSince(before, names)]));
   }
 }
 
@@ -616,9 +635,16 @@ function parameterKey(params: readonly IndexedParameter[] | undefined, complete:
   return [(params ?? []).map((p) => [p.name, p.written, p.mode, p.type, p.hasDefault, p.order ?? null]), complete !== false];
 }
 
-/** A column list without offsets, keys and `NOT NULL`: what the type model reads of it. */
-const columnKey = (columns: readonly IndexedColumn[] | undefined): unknown =>
-  columns?.map((c) => [c.name, c.type, c.sqlType ?? null, c.typeRef ? [c.typeRef.name, c.typeRef.of === true] : null]) ?? null;
+/** A column list without offsets and `NOT NULL`: what the type model reads of it. `keys`: with the key elements. */
+const columnKey = (columns: readonly IndexedColumn[] | undefined, keys = false): unknown =>
+  columns?.map((c) => [
+    c.name,
+    c.type,
+    c.sqlType ?? null,
+    c.typeRef ? [c.typeRef.name, c.typeRef.of === true] : null,
+    c.association ? [c.association.target, c.association.elements?.map((e) => [e.path, e.as ?? null]) ?? null] : null,
+    keys && c.key,
+  ]) ?? null;
 
 /**
  * What the analysis of another file reads of the content of a file, by name: the parameters of routines and library
@@ -634,7 +660,9 @@ function signatures(content: FileSchemaContent | undefined): Map<string, string>
     if (o.kind === 'procedure' || o.kind === 'function') {
       add(o.name, [o.kind, o.namespace, o.schema, ...parameterKey(o.parameters, o.parametersComplete), o.returns ?? null, o.order ?? null]);
     } else if (o.kind === 'table' || o.kind === 'view' || o.kind === 'tableType') {
-      add(o.name, [o.kind, o.namespace, o.schema, CDS_LANGUAGES.has(o.language), columnKey(o.columns), o.columnsComplete !== false, o.order ?? null]);
+      const cds = CDS_LANGUAGES.has(o.language);
+      // an association to a CDS entity stores its key (§3.7)
+      add(o.name, [o.kind, o.namespace, o.schema, cds, columnKey(o.columns, cds), o.columnsComplete !== false, o.order ?? null]);
     } else if (o.kind === 'library') {
       const members = (o.members ?? []).map((m) => [m.kind, m.name, m.access, ...parameterKey(m.parameters, m.parametersComplete)]);
       add(o.name, [o.kind, o.namespace, o.schema, members]);

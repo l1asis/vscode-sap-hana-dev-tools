@@ -4,6 +4,7 @@
  * the features are pure (`schema-extract.ts`, `schema-index.ts`, `workspace-intellisense.ts`).
  */
 import * as vscode from 'vscode';
+import type { CdsTypeTable } from '../analyzer/cds-columns';
 import { DocumentCache, defineSlot } from '../analyzer/document-cache';
 import { extractSchemaContent, INDEX_LANGUAGES } from '../analyzer/schema-extract';
 import { changedSignatureNames, SchemaIndex, type FileSchemaContent, type IndexedObject } from '../analyzer/schema-index';
@@ -84,9 +85,9 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
   const rulesByFolder = new Map<string, FolderRules>();
   const signaturesChanged = new vscode.EventEmitter<ReadonlySet<string>>();
 
-  /** Fires `onDidChangeSignatures` for `names` of the current index. */
-  const announce = (names: ReadonlySet<string>): void => {
-    if (names.size > 0) signaturesChanged.fire(current.dependentsOf(names));
+  /** Fires `onDidChangeSignatures` for `names` of the current index. `before`: its CDS types before the change. */
+  const announce = (names: ReadonlySet<string>, before: CdsTypeTable): void => {
+    if (names.size > 0) signaturesChanged.fire(current.dependentsOf(names, before));
   };
   /** Replaces the current index with `next` and announces the names that differ (§4.4). */
   const replaceCurrent = (next: SchemaIndex): void => {
@@ -96,9 +97,9 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
     for (const key of new Set([...before.keys(), ...next.keys()])) {
       for (const n of changedSignatureNames(before.contentOf(key), next.contentOf(key))) names.add(n);
     }
-    // a synonym or a CDS entity of the index before leads to a changed name too
-    for (const n of before.dependentsOf(names)) names.add(n);
-    announce(names);
+    // a synonym of the index before leads to a changed name too
+    for (const n of before.withSynonymsOf(names)) names.add(n);
+    announce(names, before.cdsTypes());
   };
 
   const rulesOf = (folder: vscode.WorkspaceFolder): FolderRules => {
@@ -139,15 +140,17 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
 
   const setFile = (key: string, content: FileSchemaContent): void => {
     const before = current.contentOf(key);
+    const types = current.cdsTypes();
     current.set(key, content);
     building?.set(key, content);
-    announce(changedSignatureNames(before, content));
+    announce(changedSignatureNames(before, content), types);
   };
   const deleteFile = (key: string): void => {
     const before = current.contentOf(key);
+    const types = current.cdsTypes();
     current.delete(key);
     building?.delete(key);
-    if (before) announce(changedSignatureNames(before, undefined));
+    if (before) announce(changedSignatureNames(before, undefined), types);
   };
 
   const openDocument = (key: string): vscode.TextDocument | undefined =>

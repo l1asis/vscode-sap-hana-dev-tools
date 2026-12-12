@@ -80,6 +80,8 @@ export interface SqlColumnList {
   readonly columns: readonly SqlColumnType[];
   /** `false` when the list is known in part (§6.4): a listed column has its type, and there may be others. */
   readonly columnsComplete?: false;
+  /** `false` when the columns may stand in another order (§6.4): nothing that goes by position is certain. */
+  readonly columnsOrdered?: false;
 }
 
 export interface SqlTableType extends Partial<SqlColumnList> {
