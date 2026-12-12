@@ -7,6 +7,8 @@ Language support for **SAP HANA XS Classic (XSC)**, **XS Advanced (XSA) / HDI**,
 
 Open a `.hdbprocedure`, `.hdbtable`, `.hdbdd`, `.xsjs`, or `.hdbrole` file and you get highlighting, formatting, error checking, completion, and migration help right away. Nothing to set up and no server to run.
 
+![Formatting an untidy SQLScript procedure, fixing an SQL injection with a QuickFix, and converting an XS Classic table to HDI](docs/media/demo.gif)
+
 ## What You Get
 
 | Feature | What it does |
