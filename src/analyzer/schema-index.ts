@@ -43,6 +43,8 @@ export interface IndexedColumn {
   readonly association?: CdsAssociationReference;
   readonly key: boolean;
   readonly notNull: boolean;
+  /** A column of a SQL table that a `*` does not give (`HIDDEN`, §2.1). */
+  readonly hidden?: true;
   /** The name in the file; absent when the column comes from a string. */
   readonly nameStart?: number;
   readonly nameEnd?: number;
@@ -499,7 +501,7 @@ export class SchemaIndex {
   /** The columns that all of `objects` have after synonyms, or `undefined` when they differ or are not known. */
   private commonColumns(objects: readonly IndexedObject[]): ResultColumns | undefined {
     let out: ResultColumns | undefined;
-    const key = (r: ResultColumns): string => JSON.stringify([r.complete, r.ordered, r.columns.map((c) => [c.name, c.type, c.sqlType ?? null])]);
+    const key = (r: ResultColumns): string => JSON.stringify([r.complete, r.ordered, r.columns.map((c) => [c.name, c.type, c.sqlType ?? null, c.hidden === true])]);
     for (const first of objects) {
       const { object, complete } = this.follow(first);
       const columns = complete ? this.resultOf(object) : undefined;
@@ -821,6 +823,7 @@ const columnKey = (columns: readonly IndexedColumn[] | undefined, keys = false):
     c.typeRef ? [c.typeRef.name, c.typeRef.of === true] : null,
     c.association ? [c.association.target, c.association.elements?.map((e) => [e.path, e.as ?? null]) ?? null] : null,
     keys && c.key,
+    c.hidden === true,
   ]) ?? null;
 
 /**

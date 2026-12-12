@@ -3,7 +3,7 @@
  * queries, variables and `CALL` outputs that the variable is bound to (docs/specs/diagnostics/type-rules.md §6.5).
  * Pure TypeScript, no `vscode` import.
  */
-import { queryColumns, type ResultColumn, type ResultColumns } from './query-columns';
+import { queryColumns, type QueryShape, type ResultColumn, type ResultColumns } from './query-columns';
 import { readQuery } from './query-shape';
 import type { ObjectReference } from './schema-index';
 import { closeOf, codeTokens, columnDefinitions, isName, readName, tokText, up, type NameRead } from './schema-tokens';
@@ -76,6 +76,21 @@ export class TableVariableColumns {
     return this.settled.has(symbol) ? this.at(symbol, Infinity) : undefined;
   }
 
+  /** The columns of the table type that the file writes at `span`: after `RETURNS` of a table function. */
+  declaredType(span: SqlScriptSpan): ResultColumns | undefined {
+    const [a, b] = this.range(span);
+    return this.typeColumns(this.code, a, b, true, new Set());
+  }
+
+  /** The columns of a query of the file, with those of a table variable only where they are certain. */
+  ofQuery(query: QueryShape): ResultColumns | undefined {
+    const variable = (start: number): ResultColumns | undefined => {
+      const symbol = this.symbolAt(start);
+      return symbol && this.certain(symbol);
+    };
+    return queryColumns(query, new Map(), { object: (ref) => this.objects.columns(ref), variable });
+  }
+
   private boundAt(symbol: SqlScriptSymbol, offset: number): Bound {
     if (symbol.detail.type && !this.isAuto(symbol)) return this.declaredOf(symbol);
     const list = this.bindingsOf(symbol);
@@ -111,7 +126,7 @@ export class TableVariableColumns {
       if (code[a + 1]?.text === '(') {
         const close = closeOf(code, a + 1);
         // the any table type: its columns come with the call
-        if (code.slice(a + 2, close).every((t) => t.text === '.')) return undefined;
+        if (code.slice(a + 2, close).every((t) => /^\.+$/.test(t.text))) return undefined;
         const columns = columnDefinitions(code, a + 1, close).map(
           (c): ResultColumn => ({
             name: c.name,
@@ -129,7 +144,9 @@ export class TableVariableColumns {
         return this.at(variable, code[a].start);
       }
       const name = readName(code, a + 2);
-      return name ? this.objects.columns(refOf(name)) : undefined;
+      const columns = name ? this.objects.columns(refOf(name)) : undefined;
+      // of the attributes of the table's columns, the variable takes only `NOT NULL`
+      return columns && { ...columns, columns: columns.columns.map(({ hidden: _, ...c }) => c) };
     }
     const name = a < b && isName(code[a]) ? readName(code, a) : null;
     return name && (name.next >= b || up(code[name.next]) === 'SEARCH' || up(code[name.next]) === 'NOT') ? this.objects.tableType(refOf(name)) : undefined;

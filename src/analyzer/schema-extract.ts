@@ -216,6 +216,7 @@ function elementList(code: readonly Token[], open: number, close: number): Eleme
     const te = typeEnd(code, s + 1, e);
     const flags = constraintFlags(code, te, e);
     const name = normalizeNamePart(code[s].text);
+    const hidden = findTop(code, te, e, 'HIDDEN');
     const fk = columnForeignKey(code, te, e, name);
     if (fk) foreignKeys.push(fk);
     columns.push({
@@ -224,6 +225,7 @@ function elementList(code: readonly Token[], open: number, close: number): Eleme
         type: tokText(code, s + 1, te),
         key: false,
         notNull: false,
+        ...(hidden >= 0 && up(code[hidden - 1]) !== 'NOT' ? { hidden: true as const } : {}),
         nameStart: code[s].start,
         nameEnd: code[s].end,
       },

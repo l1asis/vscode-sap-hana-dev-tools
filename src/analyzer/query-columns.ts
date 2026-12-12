@@ -74,6 +74,8 @@ export interface ResultColumn {
   readonly sqlType?: string;
   readonly start?: number;
   readonly end?: number;
+  /** A `*` does not give the column (`HIDDEN`, §2.1). */
+  readonly hidden?: true;
   /** The column of an object that this one shows, when it is one. */
   readonly origin?: { readonly object: IndexedObject; readonly column: IndexedColumn };
 }
@@ -104,7 +106,7 @@ export function columnsOfObject(o: IndexedObject, cds: boolean, complete: boolea
   if (!o.columns) return undefined;
   const columns = o.columns.map((column): ResultColumn => {
     const sqlType = cds ? column.sqlType : column.type;
-    return { name: column.name, type: column.type, ...(sqlType !== undefined ? { sqlType } : {}), origin: { object: o, column } };
+    return { name: column.name, type: column.type, ...(sqlType !== undefined ? { sqlType } : {}), ...(column.hidden ? { hidden: true } : {}), origin: { object: o, column } };
   });
   return { columns, complete, leading: complete ? columns.length : 0, ordered: o.columnsOrdered !== false };
 }
@@ -114,7 +116,7 @@ export function withColumnList(result: ResultColumns | undefined, names: readonl
   if (!names) return result;
   const columns = names.map((name, i): ResultColumn => {
     const from = result && result.ordered && i < result.leading ? result.columns[i] : undefined;
-    return from ? { ...from, name } : { name, type: '', sqlType: '' };
+    return from ? { ...shown(from), name } : { name, type: '', sqlType: '' };
   });
   return { columns, complete: true, leading: columns.length, ordered: true };
 }
@@ -159,6 +161,12 @@ export function queryColumns(query: QueryShape, visible: CteColumns, read: Query
   return { ...first, columns };
 }
 
+/** A column that a query names: no longer hidden. */
+function shown(column: ResultColumn): ResultColumn {
+  const { hidden: _, ...rest } = column;
+  return rest;
+}
+
 function selectColumns(select: SelectShape, visible: CteColumns, read: QueryReader): ResultColumns | undefined {
   if (select.document) return undefined;
   const known = new Map<QuerySource, ResultColumns | undefined>();
@@ -181,7 +189,7 @@ function selectColumns(select: SelectShape, visible: CteColumns, read: QueryRead
         const from = columnsOf(s);
         if (from && !from.ordered) ordered = false;
         if (columns.length + (from?.columns.length ?? 0) > MAX_COLUMNS) return undefined;
-        for (const c of from?.columns ?? []) columns.push({ ...c, ...at });
+        for (const c of from?.columns ?? []) if (!c.hidden) columns.push({ ...c, ...at });
         if (!from?.complete) missed();
       }
       continue;
@@ -192,7 +200,7 @@ function selectColumns(select: SelectShape, visible: CteColumns, read: QueryRead
       const sources = qualifier === undefined ? select.sources : sourcesNamed(select.sources, qualifier);
       // a query that SAP HANA accepts has no ambiguous name, so one source with the column is the one that is read
       const hits = sources.flatMap((s) => (columnsOf(s)?.columns ?? []).filter((c) => c.name === column));
-      if (hits.length === 1) from = hits[0];
+      if (hits.length === 1) from = shown(hits[0]);
     }
     const single = !item.from && !item.uncertain ? { sqlType: '' } : {};
     columns.push({ type: '', ...single, ...from, name: item.name ?? '', ...at });

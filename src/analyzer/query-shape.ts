@@ -104,8 +104,37 @@ function nameList(code: readonly Token[], open: number): string[] | undefined {
   return items.every(([a, b]) => b - a === 1 && isName(code[a])) ? items.map(([a]) => normalizeNamePart(code[a].text)) : undefined;
 }
 
+/** A `SELECT` with the tokens `[list[0], list[1])` of its select list, whose items `splitTop` gives in the order of `value.items`. */
+export interface SelectRead extends Read<SelectShape> {
+  readonly list: readonly [number, number];
+}
+
+/**
+ * The first `SELECT` of the query at `i`, at the token `select`, which names the columns of the query: that of the first
+ * query of a set operation, read through parentheses and after `WITH`. `ctes`: the `WITH` queries that it may read.
+ */
+export function firstSelect(code: readonly Token[], i: number, end: number): (SelectRead & { readonly select: number; readonly ctes: readonly QueryCte[] }) | null {
+  const ctes: QueryCte[] = [];
+  let j = i;
+  let stop = end;
+  while (j < stop) {
+    const w = up(code[j]);
+    if (w === 'SELECT') return { ...readSelect(code, j, stop), select: j, ctes };
+    if (w === 'WITH') {
+      const read = readCtes(code, j, stop);
+      if (!read.value.closed) return null;
+      ctes.push(...read.value.ctes);
+      j = read.next;
+    } else if (code[j].text === '(') {
+      stop = Math.min(closeOf(code, j), stop);
+      j++;
+    } else return null;
+  }
+  return null;
+}
+
 /** The `SELECT` at `i`; the next index is that of the set operator, `;` or `)` after it, or `end`. */
-export function readSelect(code: readonly Token[], i: number, end = code.length): Read<SelectShape> {
+export function readSelect(code: readonly Token[], i: number, end = code.length): SelectRead {
   let j = i + 1;
   if (up(code[j]) === 'TOP') j += 2;
   if (up(code[j]) === 'DISTINCT' || up(code[j]) === 'ALL') j++;
@@ -146,7 +175,7 @@ export function readSelect(code: readonly Token[], i: number, end = code.length)
     sources: from >= 0 ? fromSources(code, from + 1, fromEnd >= 0 ? fromEnd : k) : [],
     ...(document ? { document: true as const } : {}),
   };
-  return { value, next: k };
+  return { value, next: k, list: [j, listEnd] };
 }
 
 /** `true` when a word after `t` can be an alias: `t` is no operator and no word that an operand follows. */
