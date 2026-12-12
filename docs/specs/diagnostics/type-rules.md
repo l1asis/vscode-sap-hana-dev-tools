@@ -1056,7 +1056,7 @@ END;
 
 > Source: SAP HANA SQLScript Reference for SAP HANA Platform, "SQL DML Statements on Table Variables", "Modifying the Content of Table Variables" § Inserting Data Records into Table Variables, "Supported Error Codes" (`ERR_SQL_INV_COLUMN` 260, `ERR_SQL_MANY_VALUES` 269, `ERR_SQL_FEW_VALUES` 270, `ERR_SQL_DPLC_COLUMN` 272, `ERR_SQL_INS_LARGE_VALUE` 274); SAP HANA SQL Reference Guide for SAP HANA Platform, "INSERT Statement (Data Manipulation)" § Syntax Elements; SAP HANA Cloud, the same topics
 
-A row added to a table variable must match its columns, like a row added to a table. `HANA-LINT-412` compares the values of an insert with the columns of the table variable when the typer knows them (§6.2, §6.4): a `TABLE (...)` declaration, a table type, `TABLE LIKE`, or a `CALL` that binds the variable to an `OUT` table parameter. A literal that the column's type cannot hold is `HANA-LINT-408`'s, a literal that needs an implicit conversion `HANA-LINT-409`'s (§10.1).
+A row added to a table variable must match its columns, like a row added to a table. `HANA-LINT-412` compares the values of an insert with the columns of the table variable when the typer knows them (§6.2, §6.4, §6.5): from a `TABLE (...)` declaration, a table type or `TABLE LIKE`, or from what binds the variable: a query, another table variable, or a `CALL` with an `OUT` table parameter. A literal that the column's type cannot hold is `HANA-LINT-408`'s, a literal that needs an implicit conversion `HANA-LINT-409`'s (§10.1).
 
 ### 13.1 Facts
 
