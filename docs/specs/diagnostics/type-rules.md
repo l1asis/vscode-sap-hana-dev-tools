@@ -20,9 +20,9 @@
 > - SAP HANA Core Data Services (CDS) Reference for SAP HANA Platform (2.0 SPS 08), "CDS Primitive Data Types", "CDS Primitive Data Types in XS Advanced", "SAP HANA to CDS Data-Type Mapping", "CDS Annotations", "CDS Entity Syntax Options", "CDS Entity Syntax Options in XS Advanced", "CDS Structured Type Definition", "CDS Associations"
 > - SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA SQLScript Reference (QRC 3/2026), "SQL DML Statements on Table Variables", "Modifying the Content of Table Variables", "Supported Error Codes" (`ERR_SQL_INV_COLUMN` 260, `ERR_SQL_MANY_VALUES` 269, `ERR_SQL_FEW_VALUES` 270, `ERR_SQL_DPLC_COLUMN` 272); SAP HANA SQL Reference Guide for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA Database SQL Reference Guide (QRC 3/2026), "INSERT Statement (Data Manipulation)"
 >
-> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `406`) and `src/analyzer/sqlscript-kinds.ts` (`HANA-LINT-407`), `src/analyzer/sqlscript-literals.ts` (`HANA-LINT-408`, `409`), `src/analyzer/sqlscript-calls.ts` (`HANA-LINT-410`), `src/analyzer/sqlscript-functions.ts` (`HANA-LINT-411`), `src/analyzer/sqlscript-inserts.ts` (`HANA-LINT-412`), `src/analyzer/sqlscript-type-names.ts` (`HANA-LINT-413`), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8). The called procedure of a `CALL` (§11.2), for `HANA-LINT-401` – `403`, `407`, `410` and `HANA-LINT-008`: `src/analyzer/sqlscript-callees.ts`, on the workspace schema index (`workspace-index.md`). Type model and expression typer: `src/analyzer/sqlscript-types.ts` (§6 – §8), on the catalog `docs/specs/catalogs/type-conversions.json` (generated `src/analyzer/type-catalog.ts`, `npm run build:reference-catalogs`); the types of other files from the workspace schema index: `src/analyzer/sqlscript-index-types.ts` (§6.4); the columns of table variables: `src/analyzer/table-variable-columns.ts` (§6.5).
+> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `406`) and `src/analyzer/sqlscript-kinds.ts` (`HANA-LINT-407`), `src/analyzer/sqlscript-literals.ts` (`HANA-LINT-408`, `409`), `src/analyzer/sqlscript-calls.ts` (`HANA-LINT-410`), `src/analyzer/sqlscript-functions.ts` (`HANA-LINT-411`), `src/analyzer/sqlscript-inserts.ts` (`HANA-LINT-412`), `src/analyzer/sqlscript-type-names.ts` (`HANA-LINT-413`), `src/analyzer/sqlscript-results.ts` (`HANA-LINT-414`), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8). The called procedure of a `CALL` (§11.2), for `HANA-LINT-401` – `403`, `407`, `410` and `HANA-LINT-008`: `src/analyzer/sqlscript-callees.ts`, on the workspace schema index (`workspace-index.md`). Type model and expression typer: `src/analyzer/sqlscript-types.ts` (§6 – §8), on the catalog `docs/specs/catalogs/type-conversions.json` (generated `src/analyzer/type-catalog.ts`, `npm run build:reference-catalogs`); the types of other files from the workspace schema index: `src/analyzer/sqlscript-index-types.ts` (§6.4); the columns of table variables: `src/analyzer/table-variable-columns.ts` (§6.5).
 
-The rules of this file check that a SQLScript value or variable is used as its declaration allows, that every variable a routine assigns is declared once, and that every condition it signals or handles is declared. §6 – §8 define the types that the type checks compare: they report nothing by themselves. §9 checks the kind of a value (scalar, table, array, cursor) against its position, §10 a literal against the type of its target, §11 the arguments of a `CALL` against the parameters of the called procedure, §12 the arguments of a built-in function against its signatures and parameter types, §13 the values of an insert into a table variable against its columns, §14 a table type name that the workspace schema index does not hold against the names it does.
+The rules of this file check that a SQLScript value or variable is used as its declaration allows, that every variable a routine assigns is declared once, and that every condition it signals or handles is declared. §6 – §8 define the types that the type checks compare: they report nothing by themselves. §9 checks the kind of a value (scalar, table, array, cursor) against its position, §10 a literal against the type of its target, §11 the arguments of a `CALL` against the parameters of the called procedure, §12 the arguments of a built-in function against its signatures and parameter types, §13 the values of an insert into a table variable against its columns, §14 a table type name that the workspace schema index does not hold against the names it does, §15 the columns of a returned query against the declared table.
 
 ## 1. Principles
 
@@ -49,6 +49,7 @@ The rules of this file check that a SQLScript value or variable is used as its d
 | `HANA-LINT-411` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A call of a built-in function with a number of arguments that no signature takes, or with an argument whose type converts to none of the types its parameter accepts. |
 | `HANA-LINT-412` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | An insert of a row of values into a table variable whose columns are known: more or fewer values than columns, a column list that names a column the table variable does not have or names one twice, a value whose type does not convert to its column's. |
 | `HANA-LINT-413` | `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A table type name of a parameter, variable or `RETURNS`, or the name after `TABLE LIKE` / `ROW LIKE`, that names no object of the workspace schema index, close to the name of a table type (or table or view) the index holds. |
+| `HANA-LINT-414` | `Error`, `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A query that a table function returns, or that is assigned to an `OUT` table parameter, whose columns do not have the declared names: another name or letter case, an expression without an alias, more or fewer columns. The declared names in another order are a `Warning`. |
 
 ## 3. Writes
 
@@ -1181,4 +1182,97 @@ AS BEGIN
   DECLARE lt_copy TABLE LIKE "app::ordrs";        -- HANA-LINT-413: Did you mean "app::orders"?
   DECLARE lt_same "app::tt_orders";               -- no finding: the index holds it
 END
+```
+
+## 15. Returned Columns
+
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "CREATE FUNCTION" § Syntax Elements, "CREATE PROCEDURE" § Syntax Elements, "Table Variable Type Definition" § Description, "Type and Length Check for Table Parameters", "SQL Embedded Function", "Supported Error Codes" (`ERR_SQLSCRIPT_RETURN_TYPE_MISMATCH` 1306); SAP HANA SQL Reference Guide for SAP HANA Platform, "SELECT Statement (Data Manipulation)" § `<select_item>`, § `<set_operator>`, "Introduction to SQL" § Identifiers and case sensitivity; SAP HANA Cloud, the same topics
+
+A table function declares the table it returns, and a procedure the table of each `OUT` table parameter. `HANA-LINT-414` compares the columns of the query behind such a result with the declared ones.
+
+### 15.1 Facts
+
+<!-- wording: facts -->
+| Fact | Topic |
+| :--- | :--- |
+| A table function returns a table of the type after `RETURNS`; `RETURN` takes a table variable or a subquery | "CREATE FUNCTION" |
+| A table assigned to a declared table variable is checked by column names and types | "Table Variable Type Definition" |
+| The messages of the type check name a column by the declared attribute | "Type and Length Check for Table Parameters" |
+| A different length or type that converts gives a warning by default | "Type and Length Check for Table Parameters" |
+| A result that does not fit is error 1306, `ERR_SQLSCRIPT_RETURN_TYPE_MISMATCH` | "Supported Error Codes" |
+| An unquoted name is stored in upper case, a quoted one as written | "Introduction to SQL" |
+
+**Read with care:**
+
+- **Order.** The guides do not say whether the declared names in another order are accepted. They are a `warning`, not an `error` (§1 rule 2).
+- **Types** are not compared: the default for a different length is a warning of SAP HANA itself.
+
+### 15.2 Checked Results
+
+| Written | Declared columns |
+| :--- | :--- |
+| `RETURN <query>;` of a table function | those after `RETURNS`: `TABLE (...)`, or a table type of the index (§6.4) |
+| `RETURN :<variable>;` of a table function | the same |
+| `<parameter> = <query>;`, also `:=`, for an `OUT` table parameter | those of the parameter: `TABLE (...)`, a table type, `TABLE LIKE` (§6.5) |
+
+A query may start with `WITH` and stand in parentheses. Member routines of a `LIBRARY` and `DO` blocks are read like other routines.
+
+### 15.3 Columns of the Query
+
+The **first `SELECT`** names the columns: the first query of a set operation, read through parentheses, and the query after a `WITH` clause. The other queries of a set operation are not compared.
+
+| Select item | Name |
+| :--- | :--- |
+| `<expression> AS <alias>`, `<expression> <alias>` | the alias |
+| `c`, `t.c`, `s.t.c` | the last part |
+| `*`, `t.*` | the columns that it stands for (`workspace-index.md` §3.8), where those of a table variable must be certain (§6.5) |
+| any other expression, a scalar subquery included | none |
+
+SAP HANA names an expression without an alias itself. The guides do not say how, so such an item counts as the declared column when the two may be the same:
+
+- the declared name is no ordinary identifier: it has a character other than letters, digits, `_`, `#`, `$`, `.` and space, or starts with a digit (`"SUM(AMOUNT)"`, `"1"`);
+- the item is a single name in parentheses, a variable or a path (`(id)`, `:id`, `orders[status = 1].id`), or a subquery with such an item, and its last part is the declared name.
+
+### 15.4 `HANA-LINT-414` — Returned Columns Differ from the Declared Table
+
+- **Trigger:** a result of §15.2 whose columns (§15.3) and declared columns are both known in full, in one of the rows below.
+- **Severity:** `error`; row 6 `warning`.
+
+| # | Finding | Span | Message |
+| :--- | :--- | :--- | :--- |
+| 1 | More or fewer columns than declared | the first item that is not declared; with fewer columns the `SELECT` | `This query returns 1 column, and the function declares 2. Not returned: NET_PRICE.` |
+| 2 | A column under another name, where one declared column is left for it | its name | `This query returns column TITLE where the function declares "ItemName".` |
+| 3 | An expression without an alias, where one declared column is left for it | the expression | `This expression has no alias, and the function declares column NET_PRICE here.` |
+| 4 | A column of row 2 or 3 without a certain declared column | the same | `This query returns column TITLE, which the function does not declare. Not returned: ID, NAME.` / `This expression has no alias. Not returned: ID, NAME.` |
+| 5 | Columns of a `*` that are not declared | the `*` with its qualifier | `This * returns columns that the function does not declare: TITLE. Not returned: "ItemName".` |
+| 6 | The declared columns, all present, in another order | the first item out of its place | `This query returns the declared columns in another order: NAME, ID. The function declares ID, NAME.` |
+
+- **Names** are compared as SAP HANA stores them. A message shows a name without quotes when it needs none. When only the letter case differs, row 2 adds `An unquoted name is stored in upper case.` for an unquoted name, else `Names in another letter case are different names.`
+- **Parameter:** the messages write `parameter 'et_items' declares` for `the function declares`.
+- **Which column is meant** (rows 2 and 3): columns with the same name belong together, whatever their position. A column that is left over belongs to the declared column that is left over, too, and differs in letter case only; else to the one at its position; else to the last one, when only one is left.
+- **One finding per cause:** a result with row 1 gets none of rows 2 – 5, and row 6 stands alone.
+- **Returned variable:** one finding on the reference. `Table variable 'lt' has 1 column, and the function declares 2. Not returned: B.`, `The columns of table variable 'lt' are not those that the function declares. Not declared: X. Not returned: B.`, or row 6 with `Table variable 'lt' has the declared columns in another order: ...`.
+- **QuickFix** (preferred, rows 2 and 3): `Return the column as "ItemName"`. It replaces the alias, or adds ` AS <name>` after an item without one. The name is written as the declaration of the file writes it; one from another file is quoted when it is no upper-case identifier or a reserved word. A variable and the columns of a `*` get none.
+- **Not reported:** a `*` over a source that is not known in full, or that gives a column without a name; a list known in part or with a certain set of names but no certain order (§6.4) for row 6; a declared type that the index does not resolve to one object, the any table type `TABLE(...)`, and a declaration that names a column twice; a variable whose columns are not certain (§6.5) or that has a column without a name; `FOR JSON` and `FOR XML`; a select list that is not complete (`a, , b`), a query with a bracket that does not close, and a `TABLE (...)` that does not read as a list of names with types; routines in another language than SQLScript, virtual functions, and routines with conditional compilation (§9.2); `RETURN` inside an embedded `SQL FUNCTION`; `<parameter> = :<variable>`, `CE_*`, `APPLY_FILTER` and other calls; a table variable that is no `OUT` parameter.
+
+```sql
+FUNCTION "app::f_prices" ()
+RETURNS TABLE (id INTEGER, "ItemName" NVARCHAR(100), net_price DECIMAL(15, 2))
+LANGUAGE SQLSCRIPT SQL SECURITY INVOKER READS SQL DATA AS
+BEGIN
+  DECLARE lt_ids TABLE (id INTEGER);
+  IF 1 = 2 THEN
+    RETURN SELECT id, title AS ItemName,          -- HANA-LINT-414: ITEMNAME, declared as "ItemName"
+                  price * 2                       -- HANA-LINT-414: no alias, NET_PRICE is declared
+           FROM "app::items";
+  ELSEIF 1 = 3 THEN
+    RETURN SELECT id, title AS "ItemName" FROM "app::items";              -- HANA-LINT-414: 2 columns, 3 declared
+  ELSEIF 1 = 4 THEN
+    RETURN SELECT title AS "ItemName", id, price AS net_price FROM "app::items";  -- HANA-LINT-414 as a warning: the order
+  ELSEIF 1 = 5 THEN
+    RETURN :lt_ids;                               -- HANA-LINT-414: 1 column, 3 declared
+  END IF;
+  RETURN SELECT i.id, i.title "ItemName", i.net_price FROM "app::items" AS i
+         UNION ALL SELECT 0, 'none', 0 FROM dummy;  -- no finding: the first query names the columns
+END;
 ```
