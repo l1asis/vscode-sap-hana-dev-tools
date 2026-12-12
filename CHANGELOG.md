@@ -2,6 +2,23 @@
 
 All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
 
+## [0.29.0] - 2026-12-12
+
+The analyzer now reports column names that a query's tables do not have. Code that has not changed can get new errors.
+
+### Added
+
+- **Column Names (`HANA-LINT-415`):** A column that none of the tables of a query has is now an error, in the select list, the `WHERE` clause and join conditions. Procedures, functions, SQL scripts and views are checked, including subqueries and the SQL in XS Classic views.
+  - **Close names:** for `prize`, the message asks `Did you mean price?` and a QuickFix writes the name. It also finds names that differ only in letter case, such as `note` for a column created as `"Note"`, and adds the quotes.
+  - **Known columns:** the columns of tables, views, table functions and CDS entities come from the workspace index. Those of `WITH` queries, subqueries and table variables can also come from the file itself.
+  - **Not reported:** a name that may belong to a table whose columns are not all known, such as one outside the workspace or a system view. `GROUP BY`, `HAVING`, `ORDER BY` and the columns that `INSERT`, `UPDATE`, `MERGE` and `DELETE` name are not checked.
+  - To turn the rule off, set `"HANA-LINT-415": "off"` in `hanasql.analyze.rules`.
+
+### Fixed
+
+- **Tables That a Script Creates or Changes:** When a file creates, alters, renames or drops a table, view or type, the checks no longer use the columns of an object with the same name in another file. Before, `HANA-LINT-408` and `412` could report a correct insert into a table variable.
+- **Changed Table Functions:** When the columns that a table function returns change, open files and **Analyze Workspace** results that use the function are now analyzed again.
+
 ## [0.28.0] - 2026-12-12
 
 Completion now knows the columns of the tables, views and table variables that a query reads. The analyzer uses them, too, so code that has not changed can get new findings.
