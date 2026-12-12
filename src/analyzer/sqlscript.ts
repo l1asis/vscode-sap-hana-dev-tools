@@ -25,6 +25,7 @@ import type { CalleeSource } from './sqlscript-callees';
 import { checkFunctionArguments } from './sqlscript-functions';
 import { dmlTarget, unhandledCommit } from './sqlscript-commits';
 import { checkTableInserts } from './sqlscript-inserts';
+import { checkReturnedColumns } from './sqlscript-results';
 import { checkTypeNames } from './sqlscript-type-names';
 import { checkValueKinds } from './sqlscript-kinds';
 import { checkLiteralValues } from './sqlscript-literals';
@@ -1726,7 +1727,7 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
     checkVariableColon(text, opts.variableColon ?? 'sql', diagnostics, callees);
   }
 
-  // HANA-LINT-401 .. 413 (type-rules.md §1 item 3: with `syntax`)
+  // HANA-LINT-401 .. 414 (type-rules.md §1 item 3: with `syntax`)
   if (opts.syntax ?? true) {
     checkReadOnlyWrites(text, diagnostics, callees);
     checkDeclarations(text, diagnostics, callees);
@@ -1736,6 +1737,7 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
     checkFunctionArguments(text, platforms, diagnostics, callees);
     checkTableInserts(text, platforms, diagnostics, callees);
     checkTypeNames(text, diagnostics, callees);
+    checkReturnedColumns(text, diagnostics, callees);
   }
 
   if (checkMig) {
