@@ -32,11 +32,11 @@ export interface WorkspaceSchemaIndex {
   readonly index: SchemaIndex;
   readonly cache: DocumentCache;
   isEnabled(): boolean;
-  /** The objects of an open document, from the cache (§5). */
+  /** The objects of an open document, from the cache (§5), with the columns of the CDS types of other files (§3.6). */
   objectsOf(doc: vscode.TextDocument): readonly IndexedObject[];
   /**
-   * Fires with the names of the routines, libraries, library members and synonyms whose signature changed in the
-   * current index, the synonyms that lead to them included (§4.4): a call by one of these names may read another one.
+   * Fires with the names whose signature changed in the current index, the CDS entities and synonyms that lead to them
+   * included (§4.4): a reference by one of these names may read another object.
    */
   readonly onDidChangeSignatures: vscode.Event<ReadonlySet<string>>;
   /** Resolves once no build runs (§4.1), so that a reader of the index does not read one a build has not finished. */
@@ -86,7 +86,7 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
 
   /** Fires `onDidChangeSignatures` for `names` of the current index. */
   const announce = (names: ReadonlySet<string>): void => {
-    if (names.size > 0) signaturesChanged.fire(current.withSynonymsOf(names));
+    if (names.size > 0) signaturesChanged.fire(current.dependentsOf(names));
   };
   /** Replaces the current index with `next` and announces the names that differ (§4.4). */
   const replaceCurrent = (next: SchemaIndex): void => {
@@ -96,8 +96,8 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
     for (const key of new Set([...before.keys(), ...next.keys()])) {
       for (const n of changedSignatureNames(before.contentOf(key), next.contentOf(key))) names.add(n);
     }
-    // a synonym of the index before leads to a changed name too
-    for (const n of before.withSynonymsOf(names)) names.add(n);
+    // a synonym or a CDS entity of the index before leads to a changed name too
+    for (const n of before.dependentsOf(names)) names.add(n);
     announce(names);
   };
 
@@ -377,7 +377,7 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
     },
     cache,
     isEnabled,
-    objectsOf: (doc) => cache.get(doc, CONTENT_SLOT).objects,
+    objectsOf: (doc) => current.objectsOf(doc.uri.toString(), cache.get(doc, CONTENT_SLOT)),
     onDidChangeSignatures: signaturesChanged.event,
     whenBuilt,
     disposables,

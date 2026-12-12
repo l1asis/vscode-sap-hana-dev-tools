@@ -21,6 +21,7 @@ import { declaredResult, resultOrderOf, type ResultColumns, type SortedResults }
 import {
   associationsAt,
   cdsAssociation,
+  cdsDefinitionName,
   cdsMixins,
   cdsPath,
   cdsReference,
@@ -30,6 +31,7 @@ import {
   constraintForeignKey,
   querySources,
   sqlAssociations,
+  type CdsNames,
   type CdsPath,
   type CdsRelation,
 } from './schema-relations';
@@ -41,6 +43,7 @@ import {
   quoteNamePart,
   splitFullName,
   type FileSchemaContent,
+  type IndexedCdsType,
   type IndexedColumn,
   type IndexedMember,
   type IndexedObject,
@@ -657,13 +660,63 @@ function libraryMembers(code: readonly Token[], beginIdx: number, end: number, t
 
 // ---- CDS (§2.4) ----------------------------------------------------------------------------------------------------
 
+/** The type of an element or of a `type` definition: the tokens `[start, end)`. */
+interface CdsTypeSpan {
+  readonly start: number;
+  readonly end: number;
+}
+
+/** An element that is a column, or stands for the columns of its type. */
+interface CdsElement extends CdsTypeSpan {
+  /** Without `sqlType` and `typeRef`, which need the names of the whole file. */
+  readonly column: IndexedColumn;
+  /** The inline structures around the element, with the `.` after each: `s.t.`. */
+  readonly within: string;
+}
+
+interface CdsBody {
+  readonly elements: CdsElement[];
+  readonly complete: boolean;
+  /** Every element by its path, also the associations, structures and `virtual` elements. */
+  readonly names: ReadonlySet<string>;
+}
+
 /**
- * The elements of an entity body `{ ... }`: columns (§2.4), and associations, which go to `relations` (§2.8). Not
- * complete with a managed association, whose columns are not listed. The elements of an inline structure are columns
- * named `<structure>.<element>`: `within` is the structure around the body, with the `.`, and `keys` its `key`.
+ * The type written from `start` on, up to the first modifier, default or expression of the element, before `limit`
+ * (§2.4 columns): its tokens, and its text with inner white space collapsed.
  */
-function cdsElements(toks: readonly CdsToken[], open: number, close: number, relations: CdsRelation[], within = '', keys = false): QueryColumns {
-  const out: IndexedColumn[] = [];
+function cdsTypeText(toks: readonly CdsToken[], start: number, limit: number): CdsTypeSpan & { readonly type: string } {
+  let end = start;
+  for (; end < limit; end++) {
+    const w = lower(toks[end]);
+    if (toks[end].text === '(' || toks[end].text === '[') {
+      end = cdsClose(toks, end);
+      continue;
+    }
+    if (w === 'not' || w === 'null' || w === 'default' || w === 'generated' || toks[end].text === '=') break;
+  }
+  end = Math.min(end, limit);
+  let type = '';
+  for (let n = start; n < end; n++) type += (n > start && toks[n].wsBefore ? ' ' : '') + toks[n].text;
+  return { start, end, type };
+}
+
+/**
+ * The elements of the body `{ ... }` of an entity or a structured type: columns (§2.4), and associations, which go to
+ * `relations` (§2.8). Not complete with a managed association, whose columns are not listed. The elements of an inline
+ * structure are columns named `<structure>.<element>`: `within` is the structure around the body, with the `.`,
+ * `keys` its `key`, and `names` the set that the paths of the elements go to.
+ */
+function cdsElements(
+  toks: readonly CdsToken[],
+  open: number,
+  close: number,
+  relations: CdsRelation[],
+  within = '',
+  keys = false,
+  names = new Set<string>()
+): CdsBody {
+  const out: CdsElement[] = [];
   let complete = true;
   let i = open + 1;
   while (i < close) {
@@ -685,6 +738,7 @@ function cdsElements(toks: readonly CdsToken[], open: number, close: number, rel
       k++;
     }
     const nameTok = toks[k];
+    if (isCdsName(nameTok) && (toks[k + 1]?.text === ':' || toks[k + 1]?.text === '{')) names.add(within + cdsName(nameTok));
     if (!skip && isCdsName(nameTok) && toks[k + 1]?.text === ':' && k + 2 < end) {
       const typeStart = k + 2;
       const first = lower(toks[typeStart]);
@@ -693,45 +747,76 @@ function cdsElements(toks: readonly CdsToken[], open: number, close: number, rel
         if (relation) relations.push(relation);
         if (relation?.relation.kind !== 'unmanaged-association') complete = false;
       } else {
-        let t = typeStart;
-        let notNull = false;
-        for (; t < end; t++) {
-          const w = lower(toks[t]);
-          if (toks[t].text === '(' || toks[t].text === '[') {
-            t = cdsClose(toks, t);
-            continue;
-          }
-          if (w === 'not' || w === 'null' || w === 'default' || w === 'generated' || toks[t].text === '=') break;
-        }
-        for (let n = t; n < end; n++) if (lower(toks[n]) === 'not' && lower(toks[n + 1]) === 'null') notNull = true;
-        let type = '';
-        for (let n = typeStart; n < t; n++) type += (n > typeStart && toks[n].wsBefore ? ' ' : '') + toks[n].text;
-        out.push({ name: within + cdsName(nameTok), type, key, notNull: notNull || key, nameStart: nameTok.start, nameEnd: nameTok.end });
+        const { type, ...span } = cdsTypeText(toks, typeStart, end);
+        let notNull = key;
+        for (let n = span.end; n < end; n++) if (lower(toks[n]) === 'not' && lower(toks[n + 1]) === 'null') notNull = true;
+        out.push({ column: { name: within + cdsName(nameTok), type, key, notNull, nameStart: nameTok.start, nameEnd: nameTok.end }, ...span, within });
       }
     } else if (!skip && isCdsName(nameTok) && toks[k + 1]?.text === '{') {
-      const nested = cdsElements(toks, k + 1, Math.min(cdsClose(toks, k + 1), close), [], `${within}${cdsName(nameTok)}.`, key);
-      out.push(...nested.columns);
+      const nested = cdsElements(toks, k + 1, Math.min(cdsClose(toks, k + 1), close), [], `${within}${cdsName(nameTok)}.`, key, names);
+      out.push(...nested.elements);
       if (!nested.complete) complete = false;
     } else if (!skip && k < end) complete = false;
     i = end + 1;
   }
-  return { columns: out, complete };
+  return { elements: out, complete, names };
+}
+
+/** The definition that holds a type: where its names are looked up (§2.4 user-defined types). */
+interface CdsTypePlace {
+  /** The contexts around the definition. */
+  readonly scope: readonly string[];
+  /** `<namespace>::<path>` of the definition. */
+  readonly self: string;
+  /** The paths of the elements of the definition. */
+  readonly elements: ReadonlySet<string>;
+  /** The structures around the element that has the type. */
+  readonly within: string;
+}
+
+/** The `sqlType` or the `typeRef` of the type `text` at `[start, end)` (§2.4); neither for an unknown type. */
+function cdsTypeFields(
+  toks: readonly CdsToken[],
+  { start, end }: CdsTypeSpan,
+  text: string,
+  place: CdsTypePlace,
+  names: CdsNames
+): Pick<IndexedColumn, 'sqlType' | 'typeRef'> {
+  const of = lower(toks[start]) === 'type' && lower(toks[start + 1]) === 'of';
+  const path = cdsPath(toks, of ? start + 2 : start);
+  const whole = path?.next === end;
+  // the structures around the element, from the innermost to the definition itself
+  const levels = [place.within];
+  while (levels[levels.length - 1] !== '') {
+    const inner = levels[levels.length - 1];
+    levels.push(inner.slice(0, inner.lastIndexOf('.', inner.length - 2) + 1));
+  }
+  const level = path?.namespace === undefined ? levels.find((l) => path && place.elements.has(l + path.steps[0])) : undefined;
+  if (of) {
+    if (!path || !whole) return {};
+    const name = level !== undefined ? `${place.self}.${level}${path.steps.join('.')}` : cdsDefinitionName(path, place.scope, names);
+    return name !== undefined ? { typeRef: { name, of: true } } : {};
+  }
+  const name = path ? cdsDefinitionName(path, place.scope, names) : undefined;
+  const sqlType = cdsSqlType(text, path && path.namespace === undefined && name !== undefined ? new Set([path.steps[0]]) : undefined);
+  if (sqlType !== undefined) return { sqlType };
+  return whole && name !== undefined && level === undefined ? { typeRef: { name } } : {};
 }
 
 /**
- * The entity or view that the `extend` at `i` adds columns to (§2.4 extensions): `extend [entity | view] <path> with
- * { ... }`. `null` for an extension of something else and for one that adds no column.
+ * The entity, view or type that the `extend` at `i` adds columns to (§2.4 extensions): `extend [entity | view | type]
+ * <path> with { ... }`. `null` for an extension of something else and for one that adds no column.
  */
 function cdsExtension(toks: readonly CdsToken[], i: number): CdsPath | null {
   const kind = isCdsName(toks[i + 2]) && lower(toks[i + 2]) !== 'with' ? lower(toks[i + 1]) : '';
-  if (kind !== '' && kind !== 'entity' && kind !== 'view') return null;
+  if (kind !== '' && kind !== 'entity' && kind !== 'view' && kind !== 'type') return null;
   const path = cdsPath(toks, kind ? i + 2 : i + 1);
   if (!path || lower(toks[path.next]) !== 'with' || toks[path.next + 1]?.text !== '{') return null;
   const open = path.next + 1;
   const close = cdsClose(toks, open);
   if (kind === 'view') return close > open + 1 ? path : null;
   const added = cdsElements(toks, open, close, []);
-  return added.columns.length > 0 || !added.complete ? path : null;
+  return added.elements.length > 0 || !added.complete ? path : null;
 }
 
 /**
@@ -836,20 +921,25 @@ function cds(text: string, base: Base): FileSchemaContent {
   const found: { schema: string | null } = { schema: null };
   const definitions = new Set<string>();
   const usings = new Map<string, string>();
-  /** The names of the file's `type` definitions and contexts: no primitive types (§2.4 SQL types). */
-  const typeNames = new Set<string>();
   const extended: { path: CdsPath; scope: readonly string[] }[] = [];
-  /** The relations of `objects`, by index, and the contexts around them: their targets may be declared further down. */
-  const declared: { relations: readonly CdsRelation[]; scope: readonly string[] }[] = [];
+  /**
+   * What the objects need once the names of the whole file are known, by their index in `objects`: their relations, the
+   * contexts around them, and the body of an entity or structured type.
+   */
+  const declared: { relations: readonly CdsRelation[]; scope: readonly string[]; body?: CdsBody }[] = [];
+  const typeDefinitions: { name: string; scope: readonly string[]; body: CdsBody | (CdsTypeSpan & { readonly type: string }) }[] = [];
 
   const walk = (from: number, to: number, prefix: readonly string[], depth: number): void => {
     let j = from;
+    /** `@GenerateTableType : false` before the next definition `[XSC]`. */
+    let noTableType = false;
     while (j < to) {
       const t = toks[j];
       if (t.type === 'annot') {
         if (depth === 0 && t.text === '@Schema' && toks[j + 1]?.text === ':' && toks[j + 2]?.type === 'string') {
           found.schema = toks[j + 2].text.slice(1, -1);
         }
+        if (/^@GenerateTableType$/i.test(t.text) && toks[j + 1]?.text === ':') noTableType = lower(toks[j + 2]) === 'false';
         j = cdsSkipAnnotation(toks, j);
         continue;
       }
@@ -869,13 +959,14 @@ function cds(text: string, base: Base): FileSchemaContent {
         j++;
         continue;
       }
+      const tableType = !noTableType;
+      noTableType = false;
       const nameTok = toks[j + 1];
       if (w === 'context' && isCdsName(nameTok)) {
         const open = toks.findIndex((x, k) => k > j && x.text === '{');
         if (open < 0) return;
         const close = cdsClose(toks, open);
         definitions.add([...prefix, cdsName(nameTok)].join('.'));
-        typeNames.add(cdsName(nameTok));
         walk(open + 1, close, [...prefix, cdsName(nameTok)], depth + 1);
         j = close + 1;
         continue;
@@ -897,9 +988,8 @@ function cds(text: string, base: Base): FileSchemaContent {
         const full = [...prefix, cdsName(nameTok)].join('.');
         const view = w === 'view';
         definitions.add(full);
-        const cols = view
-          ? cdsViewColumns(toks, open, close, new Set(relations.map((r) => r.relation.name ?? '')))
-          : cdsElements(toks, open, close, relations);
+        const body = view ? undefined : cdsElements(toks, open, close, relations);
+        const cols = view ? cdsViewColumns(toks, open, close, new Set(relations.map((r) => r.relation.name ?? ''))) : { columns: [], complete: body!.complete };
         let next = close + 1;
         if (lower(toks[next]) === 'technical') {
           const tcOpen = toks.findIndex((x, k) => k > next && x.text === '{');
@@ -909,7 +999,7 @@ function cds(text: string, base: Base): FileSchemaContent {
         next = view ? cdsSkipDefinition(toks, next) : toks[next]?.text === ';' ? next + 1 : next;
         const order = view ? cdsViewOrder(toks, tail, next, cols.columns) : undefined;
         if (view) relations.unshift(...cdsViewSources(toks, j + 2, next));
-        declared.push({ relations, scope: prefix });
+        declared.push({ relations, scope: prefix, ...(body ? { body } : {}) });
         objects.push({
           ...base,
           kind: view ? 'view' : 'table',
@@ -929,31 +1019,77 @@ function cds(text: string, base: Base): FileSchemaContent {
       }
       const path = w === 'extend' ? cdsExtension(toks, j) : null;
       if (path) extended.push({ path, scope: prefix });
-      const typeName = w === 'type' ? nameTok : w === 'table' && lower(nameTok) === 'type' ? toks[j + 2] : undefined;
-      if (isCdsName(typeName)) typeNames.add(cdsName(typeName));
+      const nameAt = w === 'type' ? j + 1 : w === 'table' && lower(nameTok) === 'type' ? j + 2 : -1;
+      const typeName = toks[nameAt];
+      if (isCdsName(typeName)) {
+        const name = [...prefix, cdsName(typeName)].join('.');
+        definitions.add(name);
+        if (toks[nameAt + 1]?.text === '{') {
+          const close = cdsClose(toks, nameAt + 1);
+          const body = cdsElements(toks, nameAt + 1, close, []);
+          const next = toks[close + 1]?.text === ';' ? close + 2 : close + 1;
+          typeDefinitions.push({ name, scope: prefix, body });
+          // `[XSC]` a table type by default, `[XSA]` `[HDI]` only for `table type`; none without elements
+          if ((w === 'table' || (base.language === 'hdbdd' && tableType)) && (body.elements.length > 0 || !body.complete)) {
+            declared.push({ relations: [], scope: prefix, body });
+            objects.push({
+              ...base,
+              kind: 'tableType',
+              namespace,
+              name,
+              schema: null,
+              columns: [],
+              columnsComplete: body.complete,
+              start: t.start,
+              end: toks[Math.min(next, toks.length) - 1].end,
+              nameStart: typeName.start,
+              nameEnd: typeName.end,
+            });
+          }
+          j = next;
+          continue;
+        }
+        const limit = cdsSkipDefinition(toks, j);
+        if (toks[nameAt + 1]?.text === ':') typeDefinitions.push({ name, scope: prefix, body: cdsTypeText(toks, nameAt + 2, toks[limit - 1]?.text === ';' ? limit - 1 : limit) });
+      }
       j = cdsSkipDefinition(toks, j);
       if (toks[j]?.text === '}') j++;
     }
   };
   walk(i, toks.length, [], 0);
   const { schema } = found;
-  const names = { namespace, schema, definitions, objects: new Set(objects.map((o) => o.name)), usings };
-  const declaredNames = new Set([...typeNames, ...usings.keys()]);
-  const withSqlType = (c: IndexedColumn): IndexedColumn => {
-    const sqlType = cdsSqlType(c.type, declaredNames);
-    return sqlType === undefined ? c : { ...c, sqlType };
-  };
+  const names: CdsNames = { namespace, schema, definitions, objects: new Set(objects.filter((o) => o.kind !== 'tableType').map((o) => o.name)), usings };
+  const placeOf = (name: string, scope: readonly string[], elements: ReadonlySet<string>, within = ''): CdsTypePlace => ({
+    scope,
+    self: namespace ? `${namespace}::${name}` : name,
+    elements,
+    within,
+  });
+  const columnsOf = (body: CdsBody, name: string, scope: readonly string[]): IndexedColumn[] =>
+    body.elements.map((e) => ({ ...e.column, ...cdsTypeFields(toks, e, e.column.type, placeOf(name, scope, body.names, e.within), names) }));
   const complete = objects.map((o, n) => {
     const relations = declared[n].relations.map(({ target, relation }) => ({
       ...relation,
       target: cdsReference(target, declared[n].scope, names),
       written: target.written,
     }));
-    const columns = o.kind === 'table' ? { columns: o.columns?.map(withSqlType) } : {};
+    const { body, scope } = declared[n];
+    const columns = body ? { columns: columnsOf(body, o.name, scope) } : {};
     return { ...o, schema, ...columns, ...(relations.length > 0 ? { relations } : {}) };
   });
+  const types = typeDefinitions.map(({ name, scope, body }): IndexedCdsType => {
+    const head = { namespace, name, file: base.file, root: base.root };
+    if ('elements' in body) return { ...head, columns: columnsOf(body, name, scope), columnsComplete: body.complete };
+    const fields = cdsTypeFields(toks, body, body.type, placeOf(name, scope, new Set()), names);
+    return { ...head, derived: { name: '', type: body.type, key: false, notNull: false, ...fields } };
+  });
   const extensions = extended.map((e) => cdsReference(e.path, e.scope, names));
-  return { objects: complete, ...(extensions.length > 0 ? { extensions } : {}), declaredNamespace: namespace || undefined };
+  return {
+    objects: complete,
+    ...(extensions.length > 0 ? { extensions } : {}),
+    ...(types.length > 0 ? { types } : {}),
+    declaredNamespace: namespace || undefined,
+  };
 }
 
 // ---- synonyms (§2.6) -----------------------------------------------------------------------------------------------

@@ -1,0 +1,15 @@
+-- HANA-LINT-408 and HANA-LINT-412: values that do not fit the CDS entity of logistics.hdbcds, whose types are in postal.hdbcds.
+PROCEDURE "app.sales::SEND_PARCELS" (IN iv_id INTEGER, OUT ev_count INTEGER)
+  LANGUAGE SQLSCRIPT
+  SQL SECURITY INVOKER
+  READS SQL DATA AS
+BEGIN
+  DECLARE lt_parcels TABLE LIKE "app.sales::logistics.Parcel";
+  DECLARE lv_origin LIKE "app.sales::logistics.Parcel"."origin";
+
+  -- The type of the element is StateCode, a String(2).
+  lv_origin = 'BERLIN';
+  -- The address is three columns, so a row has five values.
+  :lt_parcels.INSERT((:iv_id, '10115', :lv_origin));
+  ev_count = RECORD_COUNT(:lt_parcels);
+END;

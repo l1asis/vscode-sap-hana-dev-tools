@@ -220,6 +220,25 @@ const callFindingsAt = (relative: string): string[] =>
     .map((d) => d.message)
     .sort();
 
+test('an open file that reads a CDS entity is analyzed again when a type of the entity changes in another file', async () => {
+  const types = (code: string): string => `namespace host; context base { type Code : ${code}; };`;
+  writeFile('db/src/base.hdbcds', types('String(8)'));
+  writeFile('db/src/shop.hdbcds', 'namespace host; using host::base.Code; context shop { entity Run { key id : Integer; code : Code; }; };');
+  await awaitOffered(['host::shop.Run']);
+  const doc = await sqlDocument('DO BEGIN\n  DECLARE lv_code LIKE "host::shop.Run"."code";\n  lv_code = \'EXPRESS\';\nEND;\n');
+  const found = (): string[] => vscode.languages.getDiagnostics(doc.uri).filter((d) => d.code === 'HANA-LINT-408').map((d) => d.message);
+
+  // only the file of the type changes: the entity and the open file stay as they are
+  writeFile('db/src/base.hdbcds', types('String(4)'));
+  await eventually(() => assert.deepEqual(found(), ["'EXPRESS' has 7 characters, and NVARCHAR(4) holds 4."]));
+  writeFile('db/src/base.hdbcds', types('String(8)'));
+  await eventually(() => assert.deepEqual(found(), []));
+
+  fs.rmSync(fileUri('db/src/shop.hdbcds').fsPath);
+  fs.rmSync(fileUri('db/src/base.hdbcds').fsPath);
+  await awaitOffered([], ['host::shop.Run']);
+});
+
 test('Analyze Workspace reports HANA-LINT-410 for a closed caller of a procedure of another file', async () => {
   writeFile(CALLER, 'PROCEDURE P_BATCH (OUT EV_STATUS NVARCHAR(10))\nLANGUAGE SQLSCRIPT AS BEGIN\n  CALL P_LOAD(1);\nEND\n');
   await vscode.commands.executeCommand('hanasql.analyzeWorkspace');

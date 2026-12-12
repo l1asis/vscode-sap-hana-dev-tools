@@ -9,7 +9,8 @@
  * Spec: `docs/specs/diagnostics/type-rules.md` §6.4, §8.2, §8.4. Pure TypeScript, no `vscode` import.
  */
 import type { Token } from '../formatter/tokenizer';
-import { CDS_LANGUAGES, type IndexedColumn, type IndexedObject, type IndexedObjectKind, type ObjectReference } from './schema-index';
+import { CDS_LANGUAGES } from './cds-columns';
+import type { IndexedColumn, IndexedObject, IndexedObjectKind, ObjectReference } from './schema-index';
 import type { CalleeSource } from './sqlscript-callees';
 import type { SqlScriptSymbolTable } from './sqlscript-symbols';
 import { normalizeSqlScriptName } from './sqlscript-symbols';
@@ -107,8 +108,7 @@ export class IndexTypes implements SqlTypeSource {
         const t = typeText(c) ? parseSqlType(typeText(c)) : UNKNOWN_TYPE;
         return { name: c.name, type: (t.kind === 'scalar' && t.name) || t.kind === 'array' ? t : UNKNOWN_TYPE };
       });
-      const partial = !this.source.index.hasAllColumns(o) || (cds && o.columns.some((c) => c.sqlType === undefined));
-      out = partial ? { columns, columnsComplete: false } : { columns };
+      out = this.source.index.knowsEveryColumn(o) ? { columns } : { columns, columnsComplete: false };
     }
     this.columns.set(o, out);
     return out;

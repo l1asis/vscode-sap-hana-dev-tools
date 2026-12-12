@@ -784,7 +784,7 @@ function tableTypeColumns(source: CalleeSource, ref: ObjectReference): string[] 
   let names: string[] | undefined;
   for (const o of found) {
     const { object, complete } = source.index.follow(o);
-    if (!complete || object.kind !== 'tableType' || !object.columns || object.columnsComplete === false) return undefined;
+    if (!complete || object.kind !== 'tableType' || !object.columns || !source.index.knowsEveryColumn(object)) return undefined;
     const these = object.columns.map((c) => c.name);
     if (names && JSON.stringify(names) !== JSON.stringify(these)) return undefined;
     names ??= these;
