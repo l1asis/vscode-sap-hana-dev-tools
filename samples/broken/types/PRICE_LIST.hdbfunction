@@ -1,0 +1,18 @@
+-- HANA-LINT-414: returned columns that do not have the names of the declared table, and the right names in another order.
+FUNCTION "app.sales::PRICE_LIST" (IN iv_net TINYINT)
+  RETURNS TABLE (ITEM_ID INTEGER, "ItemName" NVARCHAR(100), NET_PRICE DECIMAL(15, 2))
+  LANGUAGE SQLSCRIPT
+  SQL SECURITY INVOKER
+  READS SQL DATA AS
+BEGIN
+  IF :iv_net = 1 THEN
+    RETURN SELECT "ItemName", ITEM_ID, NET_PRICE FROM "app.sales::PRICES";
+  END IF;
+
+  RETURN
+    SELECT
+      ITEM_ID,
+      TITLE AS ItemName,
+      GROSS_PRICE / 1.19
+    FROM "app.sales::PRICES";
+END;

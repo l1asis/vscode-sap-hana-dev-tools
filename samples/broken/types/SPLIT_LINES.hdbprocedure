@@ -1,0 +1,13 @@
+-- HANA-LINT-414: a query for an OUT parameter of the table type of TT_ORDER_LINES.hdbtabletype, without its column AMOUNT.
+PROCEDURE "app.sales::SPLIT_LINES" (
+  IN it_lines "app.sales::TT_ORDER_LINES",
+  OUT et_free "app.sales::TT_ORDER_LINES",
+  OUT et_billed "app.sales::TT_ORDER_LINES"
+)
+  LANGUAGE SQLSCRIPT
+  SQL SECURITY INVOKER
+  READS SQL DATA AS
+BEGIN
+  et_free = SELECT line_no, item FROM :it_lines WHERE amount = 0;
+  et_billed = SELECT line_no, item, amount FROM :it_lines WHERE amount > 0;
+END;
