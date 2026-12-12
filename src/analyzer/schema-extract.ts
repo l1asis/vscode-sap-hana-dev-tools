@@ -6,7 +6,7 @@ import { cdsTokenize, type CdsToken } from '../formatter/cds';
 import { parseClassicKv, type KvValueNode } from '../formatter/classic-kv';
 import { isKeyValueArtifact } from '../formatter/detect';
 import { RESERVED } from '../formatter/keywords';
-import { tokenize, type Token } from '../formatter/tokenizer';
+import type { Token } from '../formatter/tokenizer';
 import { findObjectProp, parseJsonAst, type JsonAstNode, type JsonObjectNode } from './json-parser';
 import {
   LIBRARY_MEMBER_STARTERS,
@@ -35,6 +35,23 @@ import {
   type SynonymConfiguration,
   type SynonymTarget,
 } from './schema-index';
+import {
+  cdsClose,
+  cdsName,
+  cdsSkipAnnotation,
+  cdsSkipDefinition,
+  closeOf,
+  codeTokens,
+  findTop,
+  isCdsName,
+  isName,
+  lower,
+  readName,
+  splitTop,
+  tokText,
+  up,
+  type NameRead,
+} from './schema-tokens';
 
 /** The languages whose files the index reads (§2). */
 export const INDEX_LANGUAGES: readonly string[] = [
@@ -107,15 +124,6 @@ export function extractSchemaObjects(input: ExtractInput): readonly IndexedObjec
   return extractSchemaContent(input).objects;
 }
 
-// ---- SQL tokens ----------------------------------------------------------------------------------------------------
-
-const isName = (t: Token | undefined): t is Token => t?.type === 'word' || t?.type === 'qident';
-const up = (t: Token | undefined): string => (t?.type === 'word' ? t.text.toUpperCase() : '');
-
-function codeTokens(text: string): Token[] {
-  return tokenize(text, { collapseFormatOff: false }).filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
-}
-
 // ---- sorted results (§2.7) ------------------------------------------------------------------------------------------
 
 const HAS_ORDER_BY = /\border\s+by\b/i;
@@ -137,76 +145,6 @@ function writtenList(text: string, columns: readonly IndexedColumn[]): ResultCol
   return { kind: 'list', columns: out };
 }
 
-/** The tokens `[a, b)` as one line: one space where the source has white space (or a comment) between tokens. */
-function tokText(code: readonly Token[], a: number, b: number): string {
-  let out = '';
-  for (let i = a; i < b; i++) out += (i > a && code[i].start > code[i - 1].end ? ' ' : '') + code[i].text;
-  return out;
-}
-
-/** The index of the `)` that closes the `(` at `open`, or `code.length`. */
-function closeOf(code: readonly Token[], open: number): number {
-  let depth = 0;
-  for (let i = open; i < code.length; i++) {
-    if (code[i].text === '(') depth++;
-    else if (code[i].text === ')' && --depth === 0) return i;
-  }
-  return code.length;
-}
-
-/** The comma-separated items of `[a, b)` at parenthesis depth 0. */
-function splitTop(code: readonly Token[], a: number, b: number): [number, number][] {
-  const out: [number, number][] = [];
-  let depth = 0;
-  let start = a;
-  for (let i = a; i < b; i++) {
-    const t = code[i].text;
-    if (t === '(') depth++;
-    else if (t === ')') depth--;
-    else if (t === ',' && depth === 0) {
-      out.push([start, i]);
-      start = i + 1;
-    }
-  }
-  if (b > start) out.push([start, b]);
-  return out;
-}
-
-interface NameRead {
-  readonly schema?: string;
-  /** The last part, normalized: `<namespace>::<name>` or `<name>`. */
-  readonly full: string;
-  /** The last part as written (or the unquoted `a.b::c` as a whole). */
-  readonly start: number;
-  readonly end: number;
-  readonly next: number;
-}
-
-/** `[<database>.][<schema>.]<name>` at `i`, with an unquoted `a.b::c` read as one name. */
-function readName(code: readonly Token[], i: number): NameRead | null {
-  if (!isName(code[i])) return null;
-  const parts: Token[] = [code[i]];
-  let j = i + 1;
-  while (code[j]?.text === '.' && isName(code[j + 1]) && parts.length < 3) {
-    parts.push(code[j + 1]);
-    j += 2;
-  }
-  const last = parts[parts.length - 1];
-  const glued = code[j];
-  if (glued?.type === 'sysvar' && glued.text.startsWith('::') && glued.start === last.end) {
-    const ns = parts.map((p) => normalizeNamePart(p.text)).join('.');
-    return { full: `${ns}::${normalizeNamePart(glued.text.slice(2))}`, start: parts[0].start, end: glued.end, next: j + 1 };
-  }
-  const norm = parts.map((p) => normalizeNamePart(p.text));
-  return {
-    schema: norm.length >= 2 ? norm[norm.length - 2] : undefined,
-    full: norm[norm.length - 1],
-    start: last.start,
-    end: last.end,
-    next: j,
-  };
-}
-
 /** A data type at `i` (`NVARCHAR(10)`, `"ns::TT"`, `s.t`, `INT ARRAY`); returns the index after it. */
 function typeEnd(code: readonly Token[], i: number, end: number): number {
   if (!isName(code[i]) || i >= end) return i;
@@ -215,18 +153,6 @@ function typeEnd(code: readonly Token[], i: number, end: number): number {
   if (j < end && code[j].text === '(') j = closeOf(code, j) + 1;
   if (j < end && up(code[j]) === 'ARRAY') j++;
   return Math.min(j, end);
-}
-
-/** Index of the word `word` at parenthesis depth 0 in `[a, b)`, or `-1`. */
-function findTop(code: readonly Token[], a: number, b: number, word: string): number {
-  let depth = 0;
-  for (let i = a; i < b; i++) {
-    const t = code[i].text;
-    if (t === '(') depth++;
-    else if (t === ')') depth--;
-    else if (depth === 0 && up(code[i]) === word) return i;
-  }
-  return -1;
 }
 
 /** `PRIMARY KEY` (and `NOT NULL`) at depth 0 in `[a, b)`. */
@@ -674,55 +600,6 @@ function libraryMembers(code: readonly Token[], beginIdx: number, end: number, t
 }
 
 // ---- CDS (§2.4) ----------------------------------------------------------------------------------------------------
-
-const lower = (t: CdsToken | undefined): string => (t && t.type === 'word' ? t.text.toLowerCase() : '');
-const isCdsName = (t: CdsToken | undefined): t is CdsToken => t?.type === 'word' || t?.type === 'qident' || t?.type === 'bident';
-
-/** A CDS identifier as written: `"x"` and `![x]` without their delimiters. */
-function cdsName(t: CdsToken): string {
-  if (t.type === 'qident') return t.text.slice(1, -1).replace(/""/g, '"');
-  if (t.type === 'bident') return t.text.slice(2, -1).replace(/]]/g, ']');
-  return t.text;
-}
-
-/** The index of the bracket that closes the one at `open` (`{`, `(` or `[`), or `toks.length`. */
-function cdsClose(toks: readonly CdsToken[], open: number): number {
-  let depth = 0;
-  for (let i = open; i < toks.length; i++) {
-    const t = toks[i].text;
-    if (t === '{' || t === '(' || t === '[') depth++;
-    else if ((t === '}' || t === ')' || t === ']') && --depth === 0) return i;
-  }
-  return toks.length;
-}
-
-/** The index after the `;` that ends the definition at `i` (brackets skipped), or the index of an unmatched `}`. */
-function cdsSkipDefinition(toks: readonly CdsToken[], i: number): number {
-  for (let j = i; j < toks.length; j++) {
-    const t = toks[j].text;
-    if (t === '{' || t === '(' || t === '[') {
-      j = cdsClose(toks, j);
-      continue;
-    }
-    if (t === ';') return j + 1;
-    if (t === '}') return j;
-  }
-  return toks.length;
-}
-
-/** Skips one annotation at `i` (`@A`, `@A: <value>`, `@A(...)`); returns the index after it. */
-function cdsSkipAnnotation(toks: readonly CdsToken[], i: number): number {
-  let j = i + 1;
-  if (toks[j]?.text === '(') return cdsClose(toks, j) + 1;
-  if (toks[j]?.text !== ':') return j;
-  j++;
-  const v = toks[j];
-  if (!v) return j;
-  if (v.text === '{' || v.text === '[' || v.text === '(') return cdsClose(toks, j) + 1;
-  j++;
-  while (toks[j]?.text === '.' && toks[j + 1]) j += 2;
-  return j;
-}
 
 /** The elements of an entity body `{ ... }` (§2.4 columns). */
 function cdsElements(toks: readonly CdsToken[], open: number, close: number): IndexedColumn[] {
