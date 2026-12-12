@@ -68,6 +68,20 @@ Thank you for helping improve SAP HANA language support in VS Code! This documen
 
 * `.vscodeignore` is an allow list: the VSIX holds only the files it names (`out/src/`, `syntaxes/`, `resources/`, `snippets/`, `images/`, the language configurations and the TypeScript server plugin). A new runtime file ships only once it is listed there.
 
+## README Demo GIF
+
+`docs/media/demo.gif` is recorded by a script, so record it again when a change alters what it shows. The script needs x64 Linux or WSL and a packaged extension:
+
+```bash
+npx @vscode/vsce package -o demo.vsix
+bash scripts/demo/record.sh demo.vsix
+```
+
+* `scripts/demo/record.mjs` holds the scenes. It drives VS Code in a headless browser (code-server and Playwright) and takes one screenshot per settled state, so the speed of your machine does not change the timing.
+* `scripts/demo/workspace/` holds the files shown, and `settings.json` the editor settings.
+* Pinned tools are downloaded into `~/.cache/sap-hana-demo` (`DEMO_CACHE` picks another folder). Delete the folder to remove them.
+* `DEMO_DEBUG=<existing folder>` keeps every distinct frame there, and a screenshot of the window when a scene fails.
+
 ## Specs, Facts and Citations
 
 * Specs live in `docs/specs/` and follow `docs/specs/SPEC_RULES.md`. Read a feature's spec before changing its code.

@@ -1,0 +1,6 @@
+procedure "shop::find_orders" (in iv_region nvarchar(10), out et_orders table (order_id bigint, amount decimal(15,2)))
+language sqlscript sql security invoker as
+begin
+et_orders = select o.order_id, sum(i.price * i.quantity) as amount from "shop::orders" as o inner join "shop::items" as i on i.order_id = o.order_id where o.region = :iv_region group by o.order_id;
+execute immediate 'DELETE FROM "shop::drafts" WHERE region = ''' || :iv_region || '''';
+end
