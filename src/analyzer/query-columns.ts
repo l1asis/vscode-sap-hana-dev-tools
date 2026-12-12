@@ -23,7 +23,7 @@ export type SelectItem =
       readonly end?: number;
     };
 
-/** One item of a `FROM` clause. Without `ref` and `query`, its columns are not known. */
+/** One item of a `FROM` clause. Without `ref`, `variable` and `query`, its columns are not known. */
 export interface QuerySource {
   /** What a qualifier calls the item: its alias, else the last part of its name; normalized. */
   readonly name?: string;
@@ -31,6 +31,8 @@ export interface QuerySource {
   readonly written?: string;
   /** An object, or a `WITH` query of that name. */
   readonly ref?: ObjectReference;
+  /** A SQLScript table variable: the offset where its reference (`:lt`) starts. */
+  readonly variable?: number;
   /** A derived table. */
   readonly query?: QueryShape;
   /** The column list after the alias (`AS d (a, b)`). */
@@ -58,6 +60,9 @@ export interface QueryShape {
   readonly branches: readonly (SelectShape | QueryShape)[];
 }
 
+/** The most columns SAP HANA allows in a table or view: the columns of a query with more are not known. */
+const MAX_COLUMNS = 64000;
+
 // ---- the columns ---------------------------------------------------------------------------------------------------
 
 export interface ResultColumn {
@@ -83,8 +88,13 @@ export interface ResultColumns {
   readonly ordered: boolean;
 }
 
-/** The columns of the object that a reference names, or `undefined` when they are not known. */
-export type ObjectColumns = (ref: ObjectReference) => ResultColumns | undefined;
+/** Gives the columns of what a query reads, or `undefined` when they are not known. */
+export interface QueryReader {
+  /** The object that a reference names. */
+  readonly object: (ref: ObjectReference) => ResultColumns | undefined;
+  /** The table variable whose reference starts at an offset. */
+  readonly variable?: (start: number) => ResultColumns | undefined;
+}
 
 /** The columns of the `WITH` queries that are visible, by name; `undefined` for one whose columns are not known. */
 export type CteColumns = ReadonlyMap<string, ResultColumns | undefined>;
@@ -110,7 +120,7 @@ export function withColumnList(result: ResultColumns | undefined, names: readonl
 }
 
 /** `visible` with the queries of a `WITH` clause, each of which may read those before it. */
-export function cteColumns(ctes: readonly QueryCte[], visible: CteColumns, read: ObjectColumns): CteColumns {
+export function cteColumns(ctes: readonly QueryCte[], visible: CteColumns, read: QueryReader): CteColumns {
   if (ctes.length === 0) return visible;
   const out = new Map(visible);
   for (const c of ctes) out.set(c.name, withColumnList(queryColumns(c.query, out, read), c.columns));
@@ -118,11 +128,12 @@ export function cteColumns(ctes: readonly QueryCte[], visible: CteColumns, read:
 }
 
 /** The columns of one item of a `FROM` clause. */
-export function sourceColumns(source: QuerySource, visible: CteColumns, read: ObjectColumns): ResultColumns | undefined {
+export function sourceColumns(source: QuerySource, visible: CteColumns, read: QueryReader): ResultColumns | undefined {
   const { ref, query } = source;
   let out: ResultColumns | undefined;
   if (query) out = queryColumns(query, visible, read);
-  else if (ref) out = ref.schema === undefined && visible.has(ref.name) ? visible.get(ref.name) : read(ref);
+  else if (ref) out = ref.schema === undefined && visible.has(ref.name) ? visible.get(ref.name) : read.object(ref);
+  else if (source.variable !== undefined) out = read.variable?.(source.variable);
   return withColumnList(out, source.columns);
 }
 
@@ -133,7 +144,7 @@ export function sourcesNamed<T extends QuerySource>(sources: readonly T[], quali
 }
 
 /** The columns that the query returns; `undefined` when nothing of them is known. */
-export function queryColumns(query: QueryShape, visible: CteColumns, read: ObjectColumns): ResultColumns | undefined {
+export function queryColumns(query: QueryShape, visible: CteColumns, read: QueryReader): ResultColumns | undefined {
   const inner = cteColumns(query.ctes ?? [], visible, read);
   const results = query.branches.map((b) => ('items' in b ? selectColumns(b, inner, read) : queryColumns(b, inner, read)));
   const [first, ...others] = results;
@@ -148,7 +159,7 @@ export function queryColumns(query: QueryShape, visible: CteColumns, read: Objec
   return { ...first, columns };
 }
 
-function selectColumns(select: SelectShape, visible: CteColumns, read: ObjectColumns): ResultColumns | undefined {
+function selectColumns(select: SelectShape, visible: CteColumns, read: QueryReader): ResultColumns | undefined {
   if (select.document) return undefined;
   const known = new Map<QuerySource, ResultColumns | undefined>();
   const columnsOf = (s: QuerySource): ResultColumns | undefined => {
@@ -169,6 +180,7 @@ function selectColumns(select: SelectShape, visible: CteColumns, read: ObjectCol
       for (const s of sources) {
         const from = columnsOf(s);
         if (from && !from.ordered) ordered = false;
+        if (columns.length + (from?.columns.length ?? 0) > MAX_COLUMNS) return undefined;
         for (const c of from?.columns ?? []) columns.push({ ...c, ...at });
         if (!from?.complete) missed();
       }
@@ -209,5 +221,5 @@ export function objectsRead(query: QueryShape): ObjectReference[] {
 
 /** The query without offsets and spelling, as JSON: what decides its columns. */
 export function queryKey(query: QueryShape): string {
-  return JSON.stringify(query, (key, value: unknown) => (key === 'start' || key === 'end' || key === 'written' ? undefined : value));
+  return JSON.stringify(query, (key, value: unknown) => (key === 'start' || key === 'end' || key === 'written' || key === 'variable' ? undefined : value));
 }

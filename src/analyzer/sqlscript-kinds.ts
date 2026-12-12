@@ -14,7 +14,7 @@ import type { SqlFunctionEntry, SqlFunctionParamDoc } from '../sql/sql-catalog';
 import { paramsAt, SYS_FUNCTIONS } from './function-signatures';
 import { calleesOf, type CalleeParameter, type Callees, type CalleeSource } from './sqlscript-callees';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
-import type { SqlScriptRoutine, SqlScriptSpan, SqlScriptSymbol, SqlScriptSymbolTable } from './sqlscript-symbols';
+import { symbolGuard, type SqlScriptRoutine, type SqlScriptSpan, type SqlScriptSymbol, type SqlScriptSymbolTable } from './sqlscript-symbols';
 import {
   conversionMode,
   createSqlScriptTyper,
@@ -93,31 +93,6 @@ const PREDICATE_CONTEXT = /^(?:IF|ELSEIF|WHILE|WHEN|WHERE|ON|HAVING|AND|OR|NOT)$
 const VALUE_CONTEXT = /^(?:SET|SELECT|VALUES|INTO|THEN|ELSE|BEGIN|DO|RETURN|DEFAULT|USING)$/;
 /** Scalar families that certainly take no index (§9.2). */
 const NO_INDEX_FAMILIES = /^(?:numeric|character|binary|datetime|boolean)$/;
-
-/**
- * Tells whether the resolver's view of a symbol is certain (§9.2): `false` for a name that two symbols of one scope
- * share, and for every symbol of a routine with `##IF` / `##ifdef` conditional compilation, whose scopes may be shifted.
- */
-export function symbolGuard(table: SqlScriptSymbolTable): (symbol: SqlScriptSymbol) => boolean {
-  const ambiguous = new Set<number>();
-  const byName = new Map<string, SqlScriptSymbol>();
-  for (const s of table.symbols) {
-    const key = `${s.scope.id}\u0000${s.name}`;
-    const first = byName.get(key);
-    if (first) ambiguous.add(first.id).add(s.id);
-    else byName.set(key, s);
-  }
-  const conditional = new Map<SqlScriptRoutine, boolean>();
-  const isConditional = (routine: SqlScriptRoutine): boolean => {
-    let hit = conditional.get(routine);
-    if (hit === undefined) {
-      hit = table.tokens.some((t) => t.type === 'word' && t.text.startsWith('##') && t.start >= routine.start && t.start < routine.end);
-      conditional.set(routine, hit);
-    }
-    return hit;
-  };
-  return (symbol) => !ambiguous.has(symbol.id) && !isConditional(symbol.routine);
-}
 
 /**
  * The kinds of the symbols of one file (§9.2) and of the values between them, over the typer of `sqlscript-types.ts`.

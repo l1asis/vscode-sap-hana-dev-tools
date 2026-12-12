@@ -11,6 +11,7 @@ import {
   getSqlCompletions,
   getSqlHover,
   getSqlSignatureHelp,
+  NO_INDEX,
   SQL_INTELLISENSE_LANGUAGES,
   SQL_TEMPLATE_LANGUAGES,
   type SqlCompletionCandidate,
@@ -367,17 +368,17 @@ const SYMBOL_KINDS: Readonly<Record<WorkspaceSymbol['kind'], vscode.SymbolKind>>
 function registerWorkspaceIndexProviders(sqlSelector: vscode.DocumentSelector): vscode.Disposable[] {
   const definitionProvider: vscode.DefinitionProvider = {
     async provideDefinition(document, position, token) {
-      const host = activeSchemaIndex();
-      if (!host || token.isCancellationRequested) return undefined;
+      if (!isSqlIntelliSenseEnabled() || token.isCancellationRequested) return undefined;
+      const index = activeSchemaIndex()?.index ?? NO_INDEX;
       const text = document.getText();
       const offset = document.offsetAt(position);
       if (isDesignTimeConfigOrKvMode(document.languageId, text)) return undefined;
       if (SQLSCRIPT_SYMBOL_LANGUAGES.includes(document.languageId) && findSqlScriptDefinition(text, offset)) return undefined;
-      const found = findWorkspaceDefinitions(text, offset, host.index);
+      const found = findWorkspaceDefinitions(text, offset, index);
       const out: vscode.Location[] = [];
       for (const loc of found) {
         if (token.isCancellationRequested) return undefined;
-        const uri = vscode.Uri.parse(loc.file);
+        const uri = loc.file === undefined ? document.uri : vscode.Uri.parse(loc.file);
         try {
           const target = uri.toString() === document.uri.toString() ? document : await vscode.workspace.openTextDocument(uri);
           out.push(new vscode.Location(uri, new vscode.Range(target.positionAt(loc.start), target.positionAt(loc.end))));

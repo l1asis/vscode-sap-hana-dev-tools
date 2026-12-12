@@ -10,9 +10,8 @@
  * Spec: `docs/specs/diagnostics/type-rules.md` §13.
  */
 import { calleesOf, type CalleeSource } from './sqlscript-callees';
-import { symbolGuard } from './sqlscript-kinds';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
-import type { SqlScriptSpan, SqlScriptSymbolTable, SqlScriptTableInsert } from './sqlscript-symbols';
+import { symbolGuard, type SqlScriptSpan, type SqlScriptSymbolTable, type SqlScriptTableInsert } from './sqlscript-symbols';
 import { conversionMode, createSqlScriptTyper, formatSqlType, type SqlColumnType, type SqlScriptTyper, type SqlType } from './sqlscript-types';
 import { platformSet, type TargetPlatforms } from './target-platforms';
 import type { AnalyzerDiagnostic } from './types';

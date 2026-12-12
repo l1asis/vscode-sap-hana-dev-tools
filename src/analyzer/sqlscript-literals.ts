@@ -11,9 +11,8 @@
 import type { Token } from '../formatter/tokenizer';
 import { calleesOf, type Callees, type CalleeSource } from './sqlscript-callees';
 import { insertTargets } from './sqlscript-inserts';
-import { symbolGuard } from './sqlscript-kinds';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
-import type { SqlScriptAssignment, SqlScriptSpan, SqlScriptSymbol, SqlScriptSymbolTable } from './sqlscript-symbols';
+import { symbolGuard, type SqlScriptAssignment, type SqlScriptSpan, type SqlScriptSymbol, type SqlScriptSymbolTable } from './sqlscript-symbols';
 import { conversionMode, createSqlScriptTyper, formatSqlType, typeLimits, type SqlScalarType, type SqlScriptTyper, type SqlType } from './sqlscript-types';
 import { platformSet, type TargetPlatforms } from './target-platforms';
 import type { AnalyzerDiagnostic, CodeFixSuggestion } from './types';

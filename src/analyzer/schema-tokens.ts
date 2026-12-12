@@ -4,6 +4,7 @@
  */
 import type { CdsToken } from '../formatter/cds';
 import { tokenize, type Token } from '../formatter/tokenizer';
+import { TABLE_CONSTRAINT_STARTERS } from './keyword-sets';
 import { normalizeNamePart } from './schema-index';
 
 // ---- SQL -----------------------------------------------------------------------------------------------------------
@@ -48,6 +49,32 @@ export function splitTop(code: readonly Token[], a: number, b: number): [number,
   }
   if (b > start) out.push([start, b]);
   return out;
+}
+
+/** A data type at `i` (`NVARCHAR(10)`, `"ns::TT"`, `s.t`, `INT ARRAY`); returns the index after it. */
+export function typeEnd(code: readonly Token[], i: number, end: number): number {
+  if (!isName(code[i]) || i >= end) return i;
+  let j = i + 1;
+  while (j + 1 < end && code[j].text === '.' && isName(code[j + 1])) j += 2;
+  if (j < end && code[j].text === '(') j = closeOf(code, j) + 1;
+  if (j < end && up(code[j]) === 'ARRAY') j++;
+  return Math.min(j, end);
+}
+
+/** A column of a list `( <name> <type> ..., ... )`: the name token and the token range of the type. */
+export interface ColumnDefinition {
+  readonly name: string;
+  readonly token: Token;
+  readonly type: readonly [number, number];
+}
+
+/** The columns of the list `(` `open` ... `)` `close`, table constraints left out. */
+export function columnDefinitions(code: readonly Token[], open: number, close: number): ColumnDefinition[] {
+  return splitTop(code, open + 1, close).flatMap(([s, e]) => {
+    const token = code[s];
+    if (s >= e || !isName(token) || (token.type === 'word' && TABLE_CONSTRAINT_STARTERS.has(up(token)))) return [];
+    return [{ name: normalizeNamePart(token.text), token, type: [s + 1, typeEnd(code, s + 1, e)] as const }];
+  });
 }
 
 export interface NameRead {

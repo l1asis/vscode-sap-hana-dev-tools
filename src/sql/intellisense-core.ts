@@ -24,7 +24,7 @@ import {
   type ObjectCompletion,
   type SystemObjectsMode,
 } from './object-intellisense';
-import type { SchemaIndex } from '../analyzer/schema-index';
+import { SchemaIndex } from '../analyzer/schema-index';
 import {
   activeWorkspaceParameter,
   getWorkspaceCompletions,
@@ -649,6 +649,9 @@ function fromWorkspaceCompletion(c: WorkspaceCompletion): SqlCompletionCandidate
   };
 }
 
+/** Without the workspace index, the queries and table variables of the text still give columns (workspace-index.md §6). */
+export const NO_INDEX = new SchemaIndex();
+
 export function getSqlCompletions(
   text: string,
   offset: number,
@@ -685,9 +688,7 @@ export function getSqlCompletions(
       : null;
   if (objects && !sysObjects) return objects.items.map((o) => fromObjectCompletion(o, '0'));
   // Objects and columns of the workspace schema index (workspace-index.md §6.2)
-  const workspace = options.schemaIndex
-    ? getWorkspaceCompletions(text, offset, options.schemaIndex, state.inDoubleQuote)
-    : null;
+  const workspace = getWorkspaceCompletions(text, offset, options.schemaIndex ?? NO_INDEX, state.inDoubleQuote);
   if (state.inDoubleQuote) return (workspace ?? []).map(fromWorkspaceCompletion);
 
   const { masked } = state;
@@ -913,7 +914,7 @@ export function getSqlHover(
   const objectHover = getObjectHover(text, offset, platforms);
   if (objectHover) return objectHover;
   // Objects and columns of the workspace schema index (workspace-index.md §6.4)
-  const workspaceHover = options.schemaIndex ? getWorkspaceHover(text, offset, options.schemaIndex) : null;
+  const workspaceHover = getWorkspaceHover(text, offset, options.schemaIndex ?? NO_INDEX);
   if (workspaceHover) return workspaceHover;
   // A bare name of a `SYS` object through its public synonym, after the workspace index (§7.4)
   if ((options.systemObjects ?? 'all') === 'all') {
