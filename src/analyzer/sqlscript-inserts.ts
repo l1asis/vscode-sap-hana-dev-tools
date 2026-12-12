@@ -32,7 +32,7 @@ const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' 
 /** The columns of the table variable an insert writes, when the typer knows them all. */
 function columnsOf(typer: SqlScriptTyper, insert: SqlScriptTableInsert): readonly SqlColumnType[] | undefined {
   const t: SqlType = typer.typeOfSymbol(insert.symbol);
-  return t.kind === 'table' && t.columns && t.columns.length > 0 ? t.columns : undefined;
+  return t.kind === 'table' && t.columns && t.columns.length > 0 && t.columnsComplete !== false ? t.columns : undefined;
 }
 
 /**

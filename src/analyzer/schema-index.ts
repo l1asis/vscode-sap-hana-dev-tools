@@ -11,6 +11,11 @@ export interface IndexedColumn {
   readonly name: string;
   /** The declared type as written, white space collapsed; `''` when unknown. */
   readonly type: string;
+  /**
+   * Elements of CDS entities: the SQL type of the column, `''` when the element is one column whose SQL type is not
+   * certain. Absent when the element may stand for several columns, on CDS view columns and outside CDS (§2.4).
+   */
+  readonly sqlType?: string;
   readonly key: boolean;
   readonly notNull: boolean;
   /** The name in the file; absent when the column comes from a string. */
@@ -532,7 +537,8 @@ function parameterKey(params: readonly IndexedParameter[] | undefined, complete:
 }
 
 /** CDS element types are not read as SQL types (type-rules.md §6.4). */
-const CDS_LANGUAGES = new Set(['hdbcds', 'hdbdd']);
+/** The languages of CDS files, whose column types are CDS types (§2.4). */
+export const CDS_LANGUAGES: ReadonlySet<string> = new Set(['hdbcds', 'hdbdd']);
 
 /**
  * What the analysis of another file reads of the content of a file, by name: the parameters of routines and library
@@ -548,7 +554,7 @@ function signatures(content: FileSchemaContent | undefined): Map<string, string>
     if (o.kind === 'procedure' || o.kind === 'function') {
       add(o.name, [o.kind, o.namespace, o.schema, ...parameterKey(o.parameters, o.parametersComplete), o.returns ?? null, o.order ?? null]);
     } else if (o.kind === 'table' || o.kind === 'view' || o.kind === 'tableType') {
-      const columns = o.columns?.map((c) => [c.name, c.type]) ?? null;
+      const columns = o.columns?.map((c) => [c.name, c.type, c.sqlType ?? null]) ?? null;
       add(o.name, [o.kind, o.namespace, o.schema, CDS_LANGUAGES.has(o.language), columns, o.columnsComplete !== false, o.order ?? null]);
     } else if (o.kind === 'library') {
       const members = (o.members ?? []).map((m) => [m.kind, m.name, m.access, ...parameterKey(m.parameters, m.parametersComplete)]);
