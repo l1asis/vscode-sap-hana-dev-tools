@@ -45,8 +45,9 @@ export interface ColumnPlace {
 export interface SystemView {
   /** With its schema. */
   readonly name: string;
-  /** Absent when the catalog lists no columns. */
+  /** Absent when the catalog lists no columns, or none of the target platforms has the view. */
   readonly result?: ResultColumns;
+  readonly card: () => string;
 }
 
 /** Gives the system view that a reference names (sql-intellisense.md §7.3). */
@@ -57,7 +58,7 @@ export interface VisibleSource {
   readonly source: QuerySource;
   /** The object of the index that the reference names (§3.3); absent for a query of the statement. */
   readonly object?: IndexedObject;
-  /** The system view that the reference names, when it names no object of the index. */
+  /** The system view that the reference names, itself or through a synonym, when it names no other object of the index. */
   readonly view?: SystemView;
   /** Absent when they are not known. */
   readonly result?: ResultColumns;
@@ -315,23 +316,29 @@ function collectWiths(code: readonly Token[], from: number, withs: { at: number;
   }
 }
 
+/** The system view that an object of the index stands for: a synonym with the schema of one (sql-intellisense.md §7.3). */
+export function synonymView(o: IndexedObject, index: SchemaIndex, systemView: SystemViewReader | undefined): SystemView | undefined {
+  const target = systemView && index.localTarget(o);
+  // without a schema, the target is an object of the container
+  return target?.schema !== undefined ? systemView!(target) : undefined;
+}
+
 /**
  * The index object or the system view that `ref` names, with its columns. A name with the schema of a system view is
- * certain; a bare one means an object of the index first.
+ * certain; a bare one means an object of the index first. `bare`: else it may be the public synonym of a system view.
  */
 export function databaseObject(
   ref: ObjectReference,
   index: SchemaIndex,
-  systemView: SystemViewReader | undefined
+  systemView: SystemViewReader | undefined,
+  bare = true
 ): Pick<VisibleSource, 'object' | 'view' | 'result'> | undefined {
   const qualified = ref.schema !== undefined ? systemView?.(ref) : undefined;
   const named = qualified ? undefined : index.resolve(ref)?.object;
-  if (named) {
-    const object = index.columnOwner(named);
-    return { object, result: index.resultOf(object) };
-  }
-  const view = qualified ?? systemView?.(ref);
-  return view && { view, result: view.result };
+  const view = qualified ?? (named ? synonymView(named, index, systemView) : bare ? systemView?.(ref) : undefined);
+  if (view) return { view, result: view.result };
+  const object = named && index.columnOwner(named);
+  return object && { object, result: index.resultOf(object) };
 }
 
 /** `systemView` for the item `source` of a `FROM` clause: a call with a system view's name is a table function. */
@@ -352,7 +359,7 @@ export function visibleSources(
   const changed = new Set(place.scopes.flatMap((s) => s.changed ?? []));
   const objectOf = (ref: ObjectReference, source: QuerySource): ReturnType<typeof databaseObject> =>
     // no statement changes a system view through its public synonym
-    databaseObject(ref, index, ref.schema === undefined && changed.has(source) ? undefined : readerFor(source, systemView));
+    databaseObject(ref, index, readerFor(source, systemView), !changed.has(source));
   const read: QueryReader = {
     object: (ref, source) => objectOf(ref, source)?.result,
     variable: (start) => {

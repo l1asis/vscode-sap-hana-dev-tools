@@ -31,7 +31,7 @@ The index holds the database objects that the files of the workspace define: tab
 | `relations` | `Relation[]` | Tables and views: the relations the object declares (§1.3, §2.8), in file order. Absent when there are none. |
 | `order` | `{ items?, positions? }` | Views and table functions whose result comes from a sorting query (§2.7). |
 | `members` | `Member[]` | The procedures and functions of a library, with their access mode. |
-| `target` | `{ schema?, object, database?, logicalSchema? }` | The target of a synonym (§2.6). |
+| `target` | `{ schema?, object, database?, logicalSchema?, remote? }` | The target of a synonym (§2.6). |
 | `file`, `root`, `path` | `String` | The file's URI, its workspace folder's URI (`''` outside the workspace), and its path relative to the workspace folder, `/` separated (the file name alone outside the workspace). |
 | `language` | `String` | The language ID the object was read as. |
 | `start`, `end` | offsets | The definition: the whole statement, CDS definition or JSON property. |
@@ -202,6 +202,7 @@ A Classic key-value table, structure or view does not write its name: the catalo
 | `target.schema` | `target.schema` (absent: the object is in the container, §3.3) |
 | `target.database` | `target.database` |
 | `target.logical_schema` | `target.logicalSchema` |
+| `target.remote` | `target.remote` |
 | `schema` (property of the synonym) `[XSC]` | `schema`: the schema the synonym is created in |
 
 A target in a `.hdbsynonymconfig` replaces the target that the `.hdbsynonym` declares for the same name. The first configuration in file order wins when several configure one name.
@@ -335,7 +336,9 @@ A reference can match several objects (the same name in two folders of an HDI pr
 
 ### 3.3 Synonyms
 
-A reference that matches a synonym resolves to the synonym's target when it is in the index: `target.object` as a name, `target.schema` as a schema (absent: no schema). A synonym with `database` or `logicalSchema`, or a target the index does not hold, stays unresolved: features show the synonym itself and its target as written. A chain stops after 4 synonyms or at a synonym seen before.
+A reference that matches a synonym resolves to the synonym's target when it is in the index: `target.object` as a name, `target.schema` as a schema (absent: no schema). A synonym with `database`, `logicalSchema` or `remote`, or a target the index does not hold, stays unresolved: features show the synonym itself and its target as written. A chain stops after 4 synonyms or at a synonym seen before.
+
+A synonym that stays unresolved may name a system view: completion and hover then read the view (`sql-intellisense.md` §7.3). Definition, the diagnostics and the columns of workspace views do not.
 
 Where the columns of a qualifier are read (§6.2 `<qualifier>.`, §6.4 column hover, §6.6 column definition), a table function with `returnTableType` and no `columns` stands for that table type when the reference resolves (through synonyms as above): its columns, column cards and column definitions are the table type's.
 
@@ -539,7 +542,7 @@ A qualifier matches an alias first, then a name. The qualifier is normalized (§
 
 - **Subqueries:** a subquery in an expression also reads the references of the queries around it. One in a `FROM` clause, in a `WITH` clause or after the `AS` of a view does not. The references of a subquery never count outside it.
 - **`WITH` queries and derived tables** have the columns of §3.8, types included, with the objects of the index that §3.2 matches first. A `WITH` name hides an object of the same name.
-- **System views** of the reference catalogs count in completion and hover, not in definition. A bare name stands for one only when the index has no object for it; the rules are in `sql-intellisense.md` §7.3.
+- **System views** of the reference catalogs count in completion and hover, not in definition. A bare name stands for one when the index has no object for it, or a synonym that names one (§3.3); the rules are in `sql-intellisense.md` §7.3.
 - **Table variables** (`FROM :lt`) have the columns of `type-rules.md` §6.5 at the cursor: those of the declared type, or of the last assignment above. Without an alias their columns are written `:lt.<column>` in a query. A name without `:` is a table of the database.
 - **Operand:** a column may start after an operator, a `,`, a `(` that holds an expression, and a word of the catalog role `column-slot-prev` (`sql-keywords.json`): `SELECT`, `WHERE`, `AND`, `BY`, `DISTINCT`, ... `WHEN`, `THEN` and `ELSE` count only inside `CASE`. After a complete operand, after `AS`, `FROM`, `INTO` and `LIMIT`, in the `VALUES` of an `INSERT`, in the arguments of a type (`DECIMAL(|`), and in the `ORDER BY` after a set operator, which sorts the whole result, no column is offered.
 - `LIKE` in a condition starts an operand; elsewhere it names a type (§6.1).
@@ -563,7 +566,7 @@ _Workspace table_ · `src/Orders.hdbtable`
 - Views and table types use `VIEW` / `TYPE ... AS TABLE`; `-- more columns not listed` closes a list that misses columns (§3.5); a view column without type has no type.
 - Routines: `PROCEDURE <name>(<mode> <param> <type>, ...)`, functions with `RETURNS <returns>`, the `TABLE (...)` columns or the name of the returned table type.
 - Libraries: `LIBRARY <name>` and one line per member that is not `PRIVATE`.
-- Synonyms: `SYNONYM <name> FOR [<schema>.]<object>`, then the card of the target when it resolves.
+- Synonyms: `SYNONYM <name> FOR [<schema>.]<object>`, then the card of the target when it resolves, also that of a system view (`sql-intellisense.md` §7.4).
 - Columns: `<column> <type>` with `key` / `not null`, and `_Column of <reference>_`.
 - **Column without a qualifier:** a name where an operand may start (§6.3) that is no reserved word and no call. The references of the innermost query that has the name count, and exactly one of them must have it. In `ORDER BY`, `GROUP BY` and `HAVING` a name that the select list gives to another expression is that item, and has no card.
 - A column of a `WITH` query, a derived table or a table variable (also in `:lt.<column>` and `lt.<column>[<i>]`) that shows a column of an object has the card of that column; any other has its name, its type when known, and `_Column of <query>_`.
@@ -658,7 +661,7 @@ A relation gives no condition when
 - Join conditions (§6.8) guessed from column names without a declared relation, and association paths in CDS views and in SQL (`orders:customer`).
 - Relations of objects the index does not hold (next item), `ALTER TABLE ... ADD CONSTRAINT`, the elements, types and associations that a CDS extension adds (§3.5 only notes that there are some), and the sources of table functions and procedures.
 - Objects of `.sql` scripts (`CREATE TABLE` in a script), `.hdbmigrationtable`, `.hdbdropcreatetable`, calculation views, virtual tables and projection views.
-- Columns of a system view behind a workspace synonym, and the types of workspace view columns that read a system view: they differ between platforms and revisions, and the type rules would rely on them.
+- Types of workspace view columns that read a system view: they differ between platforms and revisions, and the type rules would rely on them.
 - The operators of a table variable (`:lt.INSERT(...)`), and the references of a hierarchical query (`START WITH`, `CONNECT BY`).
 - Types of the other columns of a view: expressions, calls, `CAST`, and a CDS path through an association (`e.assoc.element`) that is no foreign key column. The columns of `TABLE ... AS (SELECT ...)`.
 - Cross-file diagnostics beyond the procedure a `CALL` calls, the types of `type-rules.md` §6.4 and the sorted results of §2.7 (§4.4).

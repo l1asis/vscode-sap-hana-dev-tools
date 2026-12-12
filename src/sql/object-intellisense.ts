@@ -189,8 +189,8 @@ function viewColumnMarkdown(v: SystemViewEntry, c: SystemViewColumn, platforms: 
 }
 
 /**
- * The system views whose columns a statement reads. `mode`: whether a bare name may stand for one. `everything`: also
- * the views and columns that no target platform has.
+ * The system views that a statement reads. `mode`: whether a bare name may stand for one. `everything`: their columns
+ * include those that no target platform has.
  */
 export function systemViewReader(target: TargetPlatforms, mode: SystemObjectsMode, everything = false): SystemViewReader {
   return (ref) => {
@@ -198,8 +198,13 @@ export function systemViewReader(target: TargetPlatforms, mode: SystemObjectsMod
     const schema = ref.schema === undefined ? 'SYS' : (SCHEMA_ALIASES.get(ref.schema) ?? ref.schema);
     const { bySchema, sysByName } = catalog();
     const o = schema === 'SYS' ? sysByName.get(ref.name) : bySchema.get(schema)?.find((x) => x.entry.name === ref.name);
-    if (o?.type !== 'view' || (!everything && !availableOn(o.entry.platforms, target))) return undefined;
-    return { name: qualified(o.entry.schema, o.entry.name), result: viewColumns(o.entry, target, everything) };
+    if (o?.type !== 'view') return undefined;
+    const { entry } = o;
+    return {
+      name: qualified(entry.schema, entry.name),
+      result: everything || availableOn(entry.platforms, target) ? viewColumns(entry, target, everything) : undefined,
+      card: () => viewMarkdown(entry, target, ref.schema === undefined ? 'bare' : SCHEMA_ALIASES.has(ref.schema) ? 'public' : 'schema'),
+    };
   };
 }
 

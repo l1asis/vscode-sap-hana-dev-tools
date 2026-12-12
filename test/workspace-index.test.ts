@@ -213,6 +213,7 @@ test('extract: synonyms with every target field, configuration override', () => 
        "app::ERP_ORDERS": { "target": { "object": "ORDERS", "schema": "ERP" } },
        "app::REMOTE_X": { "target": { "object": "X", "database": "DB2" } },
        "app::LOGICAL_Y": { "target": { "object": "Y", "logical_schema": "LS" } },
+       "app::FAR_Z": { "target": { "object": "Z", "schema": "SZ", "remote": "SRC" } },
        "legacy::S": { "target": { "object": "T", "schema": "OLD" }, "schema": "APP_SCHEMA" }
      }`
   );
@@ -221,6 +222,7 @@ test('extract: synonyms with every target field, configuration override', () => 
     'ERP_ORDERS {"object":"ORDERS","schema":"ERP"} null',
     'REMOTE_X {"object":"X","database":"DB2"} null',
     'LOGICAL_Y {"object":"Y","logicalSchema":"LS"} null',
+    'FAR_Z {"object":"Z","schema":"SZ","remote":"SRC"} null',
     'S {"object":"T","schema":"OLD"} APP_SCHEMA',
   ]);
   const index = indexOf({
@@ -295,7 +297,8 @@ test('names: synonyms resolve to indexed targets; chains stop at cycles and exte
          "app::LOOP_A": { "target": { "object": "app::LOOP_B" } },
          "app::LOOP_B": { "target": { "object": "app::LOOP_A" } },
          "app::EXT": { "target": { "object": "T", "schema": "ERP" } },
-         "app::REMOTE": { "target": { "object": "app::T", "database": "D" } } }`,
+         "app::REMOTE": { "target": { "object": "app::T", "database": "D" } },
+         "app::SOURCE": { "target": { "object": "app::T", "remote": "SRC" } } }`,
     ],
   });
   const resolved = (name: string): string | undefined => index.resolve({ name })?.object.name;
@@ -305,6 +308,7 @@ test('names: synonyms resolve to indexed targets; chains stop at cycles and exte
   assert.ok(['LOOP_A', 'LOOP_B'].includes(resolved('app::LOOP_A') ?? ''));
   assert.equal(resolved('app::EXT'), 'EXT');
   assert.equal(resolved('app::REMOTE'), 'REMOTE');
+  assert.equal(resolved('app::SOURCE'), 'SOURCE', 'an object of a remote source');
 });
 
 test('store: set replaces, delete and deleteUnder remove, objects keep file order', () => {
