@@ -294,7 +294,8 @@ test('query: a column that is not certain stays unknown', () => {
     'SELECT ADD_NANO100(created_at, 1) INTO lv_stamp FROM "app::orders" AS o JOIN :it_orders AS i ON o.id = i.id;',
     // a WITH name and a table variable hide the table
     'WITH "app::orders" AS (SELECT CURRENT_TIMESTAMP AS created_at FROM dummy) SELECT ADD_NANO100(created_at, 1) INTO lv_stamp FROM "app::orders";',
-    'SELECT ADD_NANO100(created, 1) INTO lv_stamp FROM :it_orders;',
+    'SELECT ADD_NANO100(created, 1) INTO lv_stamp FROM :lt_none;',
+    'SELECT ADD_NANO100(created, 1) INTO lv_stamp FROM :it_orders AS i JOIN :it_orders AS j ON i.id = j.id;',
     // a view column of an expression, a CDS element in another letter case, a table of another schema, a column the table does not have
     'SELECT ADD_NANO100(late, 1) INTO lv_stamp FROM "app::open_orders";',
     'SELECT ADD_NANO100(created, 1) INTO lv_stamp FROM "app::model.Item";',

@@ -14,6 +14,7 @@ const FILES: Record<string, string> = {
   'c.hdbtable': 'COLUMN TABLE customers (id INTEGER PRIMARY KEY, name NVARCHAR(60))',
   'v.hdbview': 'VIEW big AS SELECT c.*, "Total" * 2 AS twice FROM customers AS c, "shop::Orders"',
   'tf.hdbfunction': 'FUNCTION open_days (x INT) RETURNS TABLE (day DATE) AS BEGIN RETURN SELECT CURRENT_DATE AS day FROM dummy; END',
+  'part.hdbview': 'VIEW part AS SELECT p.*, 1 AS flag FROM missing AS p',
   's.hdbsynonym': '{ "KUNDEN": { "target": { "object": "CUSTOMERS" } } }',
 };
 const INDEX = new SchemaIndex();
@@ -77,6 +78,18 @@ test('completion: a column of several references is offered once for each, quali
   assert.deepEqual([id.label, id.filterText, id.detail, id.sortPrefix], ['o.ID', 'ID', 'BIGINT · o', '0']);
   assert.deepEqual([customer.label, customer.detail], ['CUSTOMER', 'INTEGER · o']);
   assert.match(customer.documentation, /CUSTOMER INTEGER[\s\S]*Column of "shop::Orders"/);
+});
+
+test('completion: a name is qualified when a reference whose columns are not all known may have it, too', () => {
+  for (const other of ['missing AS m', ':lt_none AS m', 'part AS m']) {
+    assert.deepEqual(at(`SELECT | FROM ${other} JOIN customers c ON 1 = 1`).slice(-2), ['c.ID', 'c.NAME'], other);
+  }
+  assert.deepEqual(at('SELECT | FROM customers, missing'), ['customers.ID', 'customers.NAME']);
+  // The name of an inner query hides that of a query around it, never the other way round.
+  assert.deepEqual(at('SELECT * FROM customers c WHERE EXISTS (SELECT | FROM missing)'), ['c.ID', 'c.NAME']);
+  assert.deepEqual(at('SELECT * FROM missing m WHERE EXISTS (SELECT | FROM customers)'), CUSTOMERS);
+  assert.deepEqual(at('SELECT | FROM customers c WHERE EXISTS (SELECT 1 FROM missing)'), CUSTOMERS);
+  assert.deepEqual(at('UPDATE c SET | FROM customers AS c, missing AS m WHERE c.id = m.id'), CUSTOMERS);
 });
 
 test('completion: inside an open quote, with and without its end', () => {
@@ -216,7 +229,7 @@ test('completion: keywords and functions stay in the list, after the columns', (
 const hover = (code: string): string => getSqlHover(code.replace('|', ''), code.indexOf('|'), { schemaIndex: INDEX })?.markdown ?? '';
 const definition = (code: string): string =>
   findWorkspaceDefinitions(code.replace('|', ''), code.indexOf('|'), INDEX)
-    .map((d) => `${d.file}: ${FILES[d.file].slice(d.start, d.end)}`)
+    .map((d) => (d.file === undefined ? `here: ${code.replace('|', '').slice(d.start, d.end)}` : `${d.file}: ${FILES[d.file].slice(d.start, d.end)}`))
     .join(', ');
 
 test('hover and definition: a column that one table of the query has', () => {
@@ -258,6 +271,6 @@ test('hover and definition: columns of WITH queries and derived tables', () => {
   assert.match(hover(`${q} |k, n FROM q`), /ID INTEGER[\s\S]*Column of CUSTOMERS/);
   assert.equal(definition(`${q} q.|k FROM q`), 'c.hdbtable: id');
   assert.equal(hover(`${q} k, |n FROM q`), '```sql\nN\n```\n\n_Column of `q`_');
-  assert.equal(definition(`${q} k, |n FROM q`), '');
+  assert.equal(definition(`${q} k, |n FROM q`), 'here: n');
   assert.equal(hover(`${q} q.|x FROM q`), '');
 });

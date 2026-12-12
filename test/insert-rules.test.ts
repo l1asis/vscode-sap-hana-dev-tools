@@ -153,7 +153,7 @@ test('HANA-LINT-412: table variables without known columns, uncertain symbols an
   const text = [
     'CREATE PROCEDURE p_ok (IN it_any TABLE (...), IN it_named tt_orders) AS BEGIN',
     '  DECLARE lt_like TABLE LIKE orders;',
-    '  lt_query = SELECT 1 AS n FROM dummy;',
+    '  lt_query = SELECT * FROM orders;',
     '  INSERT INTO :it_any VALUES (1, 2, 3);',
     '  INSERT INTO :it_named VALUES (1, 2, 3);',
     '  INSERT INTO :lt_like VALUES (1);',
