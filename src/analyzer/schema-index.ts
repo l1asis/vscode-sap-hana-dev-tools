@@ -102,6 +102,8 @@ export interface SynonymTarget {
   readonly schema?: string;
   readonly database?: string;
   readonly logicalSchema?: string;
+  /** The remote source of an object in another system. */
+  readonly remote?: string;
 }
 
 /** What declares a relation (§2.8); `view-source` is a dependency: the view reads the target. */
@@ -542,6 +544,16 @@ export class SchemaIndex {
     return this.build().configs.get(fullNameOf(o)) ?? o.target;
   }
 
+  /**
+   * The object of this database that the synonym `o` names; `undefined` when the files do not say it (a logical schema)
+   * or when it is in another database or system (§3.3).
+   */
+  localTarget(o: IndexedObject): ObjectReference | undefined {
+    const target = this.synonymTarget(o);
+    if (!target || target.database !== undefined || target.logicalSchema !== undefined || target.remote !== undefined) return undefined;
+    return { ...(target.schema !== undefined ? { schema: target.schema } : {}), name: target.object };
+  }
+
   /** The namespace an object is created with: the written one, or the package of its folder (§3.2). */
   namespaceOf(o: IndexedObject): string {
     if (o.namespace !== null) return o.namespace;
@@ -611,9 +623,8 @@ export class SchemaIndex {
     const via: IndexedObject[] = [];
     let current = first;
     while (current.kind === 'synonym' && via.length < 4) {
-      const target = this.synonymTarget(current);
-      if (!target || target.database !== undefined || target.logicalSchema !== undefined) break;
-      const next = this.lookup({ schema: target.schema, name: target.object })[0];
+      const target = this.localTarget(current);
+      const next = target && this.lookup(target)[0];
       if (!next || next === current || via.includes(next)) break;
       via.push(current);
       current = next;

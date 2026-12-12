@@ -1042,11 +1042,13 @@ function readTarget(node: JsonAstNode | undefined): SynonymTarget | undefined {
   const schema = jsonString(node, 'schema');
   const database = jsonString(node, 'database');
   const logicalSchema = jsonString(node, 'logical_schema');
+  const remote = jsonString(node, 'remote');
   return {
     object,
     ...(schema !== undefined ? { schema } : {}),
     ...(database !== undefined ? { database } : {}),
     ...(logicalSchema !== undefined ? { logicalSchema } : {}),
+    ...(remote !== undefined ? { remote } : {}),
   };
 }
 
