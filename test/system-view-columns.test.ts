@@ -16,7 +16,27 @@ const FILES: Record<string, string> = {
   'u.hdbtable': 'COLUMN TABLE users (id INTEGER, login NVARCHAR(20))',
   'r.hdbview': 'VIEW roles AS SELECT * FROM missing',
   'p.hdbprocedure': 'PROCEDURE schemas (IN x INT) AS BEGIN END',
-  's.hdbsynonym': '{ "OBJECTS": { "target": { "object": "OBJECTS", "schema": "SYS" } } }',
+  's.hdbsynonym': JSON.stringify({
+    MY_TABLES_MON: { target: { object: 'M_TABLES', schema: 'SYS' } },
+    'app::ONE_ROW': { target: { object: 'DUMMY', schema: 'PUBLIC' } },
+    SCHEDULE: { target: { object: 'STATISTICS_SCHEDULE', schema: '_SYS_STATISTICS' } },
+    CHAIN: { target: { object: 'MY_TABLES_MON' } },
+    CONFIGURED: {},
+    REPLACED: { target: { object: 'M_TABLES', schema: 'SYS' } },
+    ENTITIES: { target: { object: 'CDS_ENTITIES', schema: 'SYS' } },
+    // none of these names a system view
+    OBJECTS: { target: { object: 'OBJECTS' } },
+    DUMMY: {},
+    ERP: { target: { object: 'M_TABLES', schema: 'ERP' } },
+    OTHER_DB: { target: { object: 'M_TABLES', schema: 'SYS', database: 'DB2' } },
+    LOGICAL: { target: { object: 'M_TABLES', logical_schema: 'SYS' } },
+    FAR: { target: { object: 'M_TABLES', schema: 'SYS', remote: 'SRC' } },
+    UNKNOWN: { target: { object: 'NO_SUCH_VIEW', schema: 'SYS' } },
+  }),
+  'c.hdbsynonymconfig': JSON.stringify({
+    CONFIGURED: { target: { object: 'M_TABLES', schema: 'SYS' } },
+    REPLACED: { target: { object: 'DUMMY', schema: 'SYS' } },
+  }),
 };
 const INDEX = new SchemaIndex();
 for (const [path, text] of Object.entries(FILES)) {
@@ -78,7 +98,7 @@ test('completion: the item has the type and the reference, after a qualifier the
 test('completion: a name that several references have is qualified, catalog views included', () => {
   assert.deepEqual(at('SELECT TABLE_N| FROM my_tables AS o JOIN M_TABLES AS m ON 1 = 1', INDEXED), ['o.TABLE_NAME', 'm.TABLE_NAME']);
   assert.deepEqual(at('SELECT TABLE_N| FROM TABLES JOIN M_TABLES ON 1 = 1'), ['TABLES.TABLE_NAME', 'M_TABLES.TABLE_NAME']);
-  assert.deepEqual(at('SELECT | FROM my_tables, DUMMY', INDEXED), ['ID', 'TABLE_NAME', 'NOTE', 'DUMMY']);
+  assert.deepEqual(at('SELECT | FROM my_tables, SYS.DUMMY', INDEXED), ['ID', 'TABLE_NAME', 'NOTE', 'DUMMY']);
   // the columns of these views are not known, so every name may be ambiguous
   assert.deepEqual(at('SELECT | FROM DUMMY AS d, COLUMNS'), ['d.DUMMY']);
   assert.deepEqual(at('SELECT | FROM DUMMY AS d, CDS_ENTITIES', on('cloud')), ['d.DUMMY']);
@@ -89,7 +109,7 @@ test('completion: WITH queries, derived tables, subqueries and table variables',
   assert.deepEqual(at('WITH q AS (SELECT table_name AS n FROM M_TABLES) SELECT q.| FROM q'), ['N']);
   assert.equal(items('WITH q AS (SELECT table_name AS n FROM M_TABLES) SELECT | FROM q')[0].detail, 'NVARCHAR(256) · q');
   assert.deepEqual(at('SELECT | FROM (SELECT d.* FROM DUMMY d) AS x'), ['DUMMY']);
-  assert.deepEqual(at('SELECT 1 FROM my_tables o WHERE EXISTS (SELECT 1 FROM DUMMY WHERE |)', INDEXED), ['DUMMY', 'ID', 'TABLE_NAME', 'NOTE']);
+  assert.deepEqual(at('SELECT 1 FROM my_tables o WHERE EXISTS (SELECT 1 FROM SYS.DUMMY WHERE |)', INDEXED), ['DUMMY', 'ID', 'TABLE_NAME', 'NOTE']);
   assert.deepEqual(at('DO BEGIN lt = SELECT table_name, 1 AS n FROM M_TABLES; SELECT | FROM :lt; END;'), ['TABLE_NAME', 'N']);
   // the catalog does not say in which order the database has the columns
   assert.equal(items('WITH q (a) AS (SELECT * FROM DUMMY) SELECT | FROM q')[0].detail, 'q');
@@ -97,9 +117,9 @@ test('completion: WITH queries, derived tables, subqueries and table variables',
 });
 
 test('completion: statements that read a system view beside the table they change', () => {
-  assert.deepEqual(at('INSERT INTO my_tables (id) SELECT | FROM DUMMY', INDEXED), ['DUMMY']);
-  assert.deepEqual(at('UPDATE my_tables SET id = 1 WHERE note IN (SELECT d.| FROM DUMMY d)', INDEXED), ['DUMMY']);
-  assert.deepEqual(at('MERGE INTO my_tables t USING DUMMY d ON d.|', INDEXED), ['DUMMY']);
+  assert.deepEqual(at('INSERT INTO my_tables (id) SELECT | FROM SYS.DUMMY', INDEXED), ['DUMMY']);
+  assert.deepEqual(at('UPDATE my_tables SET id = 1 WHERE note IN (SELECT d.| FROM SYS.DUMMY d)', INDEXED), ['DUMMY']);
+  assert.deepEqual(at('MERGE INTO my_tables t USING PUBLIC.DUMMY d ON d.|', INDEXED), ['DUMMY']);
   assert.deepEqual(at('UPDATE _SYS_STATISTICS.STATISTICS_SCHEDULE SET |'), names('STATISTICS_SCHEDULE'));
 });
 
@@ -142,7 +162,7 @@ test('completion: a WITH query, then a workspace object, hides the system view',
   // also when its columns are not known, and for a routine
   assert.deepEqual(at('SELECT | FROM ROLES', INDEXED), []);
   assert.deepEqual(at('SELECT | FROM SCHEMAS', INDEXED), []);
-  assert.deepEqual(at('SELECT | FROM OBJECTS', INDEXED), [], 'a synonym');
+  assert.deepEqual(at('SELECT | FROM OBJECTS', INDEXED), [], 'a synonym of an object of the container');
 });
 
 test('completion: `qualified` keeps the columns to SYS., PUBLIC. and _SYS_STATISTICS.', () => {
@@ -172,6 +192,62 @@ test('completion: no columns for a changed table, a table function, and in comme
   ]) {
     assert.deepEqual(at(code), [], code);
   }
+});
+
+// ---------------------------------------------------------------------------
+// Synonyms
+// ---------------------------------------------------------------------------
+
+test('synonyms: the columns of the system view that the target names', () => {
+  for (const code of [
+    'SELECT | FROM my_tables_mon',
+    'SELECT m.| FROM MY_TABLES_MON AS m',
+    'SELECT my_tables_mon.| FROM my_tables_mon',
+    'SELECT | FROM chain',
+    'SELECT | FROM configured',
+    'WITH q AS (SELECT * FROM my_tables_mon) SELECT | FROM q',
+    'SELECT x FROM my_tables_mon t, LATERAL (SELECT t.| FROM SYS.DUMMY)',
+  ]) {
+    assert.deepEqual(at(code, INDEXED), M_TABLES, code);
+    assert.deepEqual(at(code, { ...INDEXED, systemObjects: 'qualified' }), M_TABLES, `qualified: ${code}`);
+  }
+  assert.deepEqual(at('SELECT | FROM "app::ONE_ROW"', INDEXED), ['DUMMY']);
+  assert.deepEqual(at('SELECT r.| FROM "app::ONE_ROW" r', INDEXED), ['DUMMY']);
+  assert.deepEqual(at('SELECT | FROM replaced', INDEXED), ['DUMMY'], 'the configuration wins');
+  assert.deepEqual(at('SELECT TABLE_N| FROM my_tables o JOIN my_tables_mon m ON 1 = 1', INDEXED), ['o.TABLE_NAME', 'm.TABLE_NAME']);
+  assert.deepEqual(at('DO BEGIN lt = SELECT table_name FROM my_tables_mon; SELECT | FROM :lt; END;', INDEXED), ['TABLE_NAME']);
+  assert.equal(items('SELECT TABLE_N| FROM my_tables_mon', INDEXED)[0].detail, 'NVARCHAR(256) · my_tables_mon');
+  assert.equal(items('SELECT m.TABLE_N| FROM my_tables_mon m', INDEXED)[0].detail, 'NVARCHAR(256) · SYS.M_TABLES');
+  // a target with a schema is certain, so it may also be the changed table
+  assert.deepEqual(at('UPDATE schedule SET |', INDEXED), names('STATISTICS_SCHEDULE'));
+  assert.deepEqual(at('DELETE FROM schedule WHERE schedule.|', INDEXED), names('STATISTICS_SCHEDULE'));
+});
+
+test('synonyms: no columns for any other target, and no system view of the same name', () => {
+  for (const name of ['OBJECTS', 'DUMMY', 'ERP', 'OTHER_DB', 'LOGICAL', 'FAR', 'UNKNOWN']) {
+    assert.deepEqual(at(`SELECT | FROM ${name}`, INDEXED), [], name);
+    assert.deepEqual(at(`SELECT x.| FROM ${name} AS x`, INDEXED), [], name);
+    assert.doesNotMatch(hover(`SELECT * FROM |${name}`, INDEXED), /_(?:Monitoring view|System view|System table)_/, name);
+  }
+  assert.deepEqual(at('SELECT | FROM my_tables_mon(1)', INDEXED), [], 'a table function');
+  assert.deepEqual(at('SELECT | FROM entities', { ...INDEXED, ...on('cloud') }), [], 'a view of another platform');
+  assert.deepEqual(at('SELECT | FROM my_tables_mon'), [], 'without the index');
+});
+
+test('synonyms: the card of the synonym ends with that of the view, and a column has its card', () => {
+  const card = hover('SELECT * FROM my_tables_|mon', INDEXED);
+  assert.match(card, /^```sql\nSYNONYM MY_TABLES_MON FOR SYS\.M_TABLES\n```\n\n_Workspace synonym_ · `s\.hdbsynonym`\n\n```sql\nSYS\.M_TABLES \(\n {2}SCHEMA_NAME NVARCHAR\(256\),/);
+  assert.match(card, /_Monitoring view_ · `\[XSC\]`/);
+  assert.doesNotMatch(card, /Public synonym/);
+  assert.match(hover('SELECT * FROM cha|in', INDEXED), /SYNONYM CHAIN FOR MY_TABLES_MON[\s\S]*SYNONYM MY_TABLES_MON FOR[\s\S]*SYS\.M_TABLES \(/);
+  assert.match(hover('SELECT * FROM "app::ONE|_ROW"', INDEXED), /Public synonym of `SYS\.DUMMY`\.$/);
+  assert.match(hover('SELECT * FROM enti|ties', { ...INDEXED, ...on('cloud') }), /SYS\.CDS_ENTITIES \([\s\S]*Not documented for the target platforms/);
+  const item = getSqlCompletions('SELECT * FROM MY_TABLES_M', 25, INDEXED).find((c) => c.label === 'MY_TABLES_MON');
+  assert.match(item!.documentation, /SYS\.M_TABLES \(/);
+  assert.match(hover('SELECT m.table_n|ame FROM my_tables_mon m', INDEXED), /TABLE_NAME NVARCHAR\(256\)\n```\n\n_Column of `SYS\.M_TABLES`_/);
+  assert.match(hover('SELECT schema_n|ame FROM entities', { ...INDEXED, ...on('cloud') }), /`SYS\.CDS_ENTITIES`_[\s\S]*Not documented/);
+  const definitions = findWorkspaceDefinitions('SELECT table_name FROM my_tables_mon', 10, INDEX);
+  assert.deepEqual(definitions, [], 'no file defines the column');
 });
 
 // ---------------------------------------------------------------------------
