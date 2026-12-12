@@ -1,0 +1,213 @@
+/**
+ * The columns that a query returns, worked out from the columns of the objects it reads
+ * (docs/specs/diagnostics/workspace-index.md §3.8). The objects may be in other files, so a file gives the shape of the
+ * query of a view, and the index gives the columns. Pure TypeScript, no VS Code dependency.
+ */
+import type { IndexedColumn, IndexedObject, ObjectReference } from './schema-index';
+
+// ---- the shape of a query ------------------------------------------------------------------------------------------
+
+/** One item of a select list, or of the projection list of a CDS view. */
+export type SelectItem =
+  /** `*` or `<qualifier>.*`. */
+  | { readonly kind: 'star'; readonly qualifier?: string; readonly start?: number; readonly end?: number }
+  | {
+      readonly kind: 'column';
+      /** The output name, normalized; absent when the item writes none. */
+      readonly name?: string;
+      /** The column that an item without an expression reads. */
+      readonly from?: { readonly qualifier?: string; readonly column: string };
+      /** CDS: the item may stand for several columns or none, though it names no column (`office[...].address`). */
+      readonly uncertain?: true;
+      readonly start?: number;
+      readonly end?: number;
+    };
+
+/** One item of a `FROM` clause. Without `ref` and `query`, its columns are not known. */
+export interface QuerySource {
+  /** What a qualifier calls the item: its alias, else the last part of its name; normalized. */
+  readonly name?: string;
+  /** `name` as the query writes it. */
+  readonly written?: string;
+  /** An object, or a `WITH` query of that name. */
+  readonly ref?: ObjectReference;
+  /** A derived table. */
+  readonly query?: QueryShape;
+  /** The column list after the alias (`AS d (a, b)`). */
+  readonly columns?: readonly string[];
+}
+
+/** One `SELECT` up to the end of its `FROM` clause. */
+export interface SelectShape {
+  readonly items: readonly SelectItem[];
+  readonly sources: readonly QuerySource[];
+  /** `FOR JSON` / `FOR XML`: the result is one document, not the select list. */
+  readonly document?: true;
+}
+
+/** A `WITH` query. */
+export interface QueryCte {
+  readonly name: string;
+  readonly columns?: readonly string[];
+  readonly query: QueryShape;
+}
+
+/** A query: its `SELECT`s, joined by set operators. */
+export interface QueryShape {
+  readonly ctes?: readonly QueryCte[];
+  readonly branches: readonly (SelectShape | QueryShape)[];
+}
+
+// ---- the columns ---------------------------------------------------------------------------------------------------
+
+export interface ResultColumn {
+  /** Normalized; `''` when the query gives the column no name. */
+  readonly name: string;
+  /** The type as the source writes it (a CDS type for a CDS element); `''` when unknown. */
+  readonly type: string;
+  /** The SQL type, `''` when it is not certain; absent when the item may stand for several columns (§2.4). */
+  readonly sqlType?: string;
+  readonly start?: number;
+  readonly end?: number;
+  /** The column of an object that this one shows, when it is one. */
+  readonly origin?: { readonly object: IndexedObject; readonly column: IndexedColumn };
+}
+
+export interface ResultColumns {
+  readonly columns: readonly ResultColumn[];
+  /** `false` when columns are missed. */
+  readonly complete: boolean;
+  /** The number of columns before the first missed one: only their positions are certain. */
+  readonly leading: number;
+  /** `false` when the columns may stand in another order in the catalog (§2.4). */
+  readonly ordered: boolean;
+}
+
+/** The columns of the object that a reference names, or `undefined` when they are not known. */
+export type ObjectColumns = (ref: ObjectReference) => ResultColumns | undefined;
+
+/** The columns of the `WITH` queries that are visible, by name; `undefined` for one whose columns are not known. */
+export type CteColumns = ReadonlyMap<string, ResultColumns | undefined>;
+
+/** `o.columns` as the result of reading `o`. `cds`: the types are CDS types. `complete`: the list misses none. */
+export function columnsOfObject(o: IndexedObject, cds: boolean, complete: boolean): ResultColumns | undefined {
+  if (!o.columns) return undefined;
+  const columns = o.columns.map((column): ResultColumn => {
+    const sqlType = cds ? column.sqlType : column.type;
+    return { name: column.name, type: column.type, ...(sqlType !== undefined ? { sqlType } : {}), origin: { object: o, column } };
+  });
+  return { columns, complete, leading: complete ? columns.length : 0, ordered: o.columnsOrdered !== false };
+}
+
+/** The columns of `result` under the names of a column list, which names them by position. */
+export function withColumnList(result: ResultColumns | undefined, names: readonly string[] | undefined): ResultColumns | undefined {
+  if (!names) return result;
+  const columns = names.map((name, i): ResultColumn => {
+    const from = result && result.ordered && i < result.leading ? result.columns[i] : undefined;
+    return from ? { ...from, name } : { name, type: '', sqlType: '' };
+  });
+  return { columns, complete: true, leading: columns.length, ordered: true };
+}
+
+/** `visible` with the queries of a `WITH` clause, each of which may read those before it. */
+export function cteColumns(ctes: readonly QueryCte[], visible: CteColumns, read: ObjectColumns): CteColumns {
+  if (ctes.length === 0) return visible;
+  const out = new Map(visible);
+  for (const c of ctes) out.set(c.name, withColumnList(queryColumns(c.query, out, read), c.columns));
+  return out;
+}
+
+/** The columns of one item of a `FROM` clause. */
+export function sourceColumns(source: QuerySource, visible: CteColumns, read: ObjectColumns): ResultColumns | undefined {
+  const { ref, query } = source;
+  let out: ResultColumns | undefined;
+  if (query) out = queryColumns(query, visible, read);
+  else if (ref) out = ref.schema === undefined && visible.has(ref.name) ? visible.get(ref.name) : read(ref);
+  return withColumnList(out, source.columns);
+}
+
+/** The items of `sources` that `qualifier` names: by what the query calls them, else by the name behind an alias. */
+export function sourcesNamed<T extends QuerySource>(sources: readonly T[], qualifier: string): T[] {
+  const called = sources.filter((s) => s.name === qualifier);
+  return called.length > 0 ? called : sources.filter((s) => s.ref?.name === qualifier);
+}
+
+/** The columns that the query returns; `undefined` when nothing of them is known. */
+export function queryColumns(query: QueryShape, visible: CteColumns, read: ObjectColumns): ResultColumns | undefined {
+  const inner = cteColumns(query.ctes ?? [], visible, read);
+  const results = query.branches.map((b) => ('items' in b ? selectColumns(b, inner, read) : queryColumns(b, inner, read)));
+  const [first, ...others] = results;
+  if (!first || others.length === 0) return first;
+  // the first query gives the names; a type is certain when every query has it at the position
+  const columns = first.columns.map((c, i): ResultColumn => {
+    const same =
+      !!c.sqlType && first.ordered && i < first.leading && others.every((o) => o?.ordered && i < o.leading && o.columns[i].sqlType === c.sqlType);
+    const { origin: _, ...rest } = c;
+    return same ? rest : { ...rest, type: '', sqlType: '' };
+  });
+  return { ...first, columns };
+}
+
+function selectColumns(select: SelectShape, visible: CteColumns, read: ObjectColumns): ResultColumns | undefined {
+  if (select.document) return undefined;
+  const known = new Map<QuerySource, ResultColumns | undefined>();
+  const columnsOf = (s: QuerySource): ResultColumns | undefined => {
+    if (!known.has(s)) known.set(s, sourceColumns(s, visible, read));
+    return known.get(s);
+  };
+  const columns: ResultColumn[] = [];
+  let leading = -1;
+  let ordered = true;
+  const missed = (): void => {
+    if (leading < 0) leading = columns.length;
+  };
+  for (const item of select.items) {
+    const at = item.start !== undefined ? { start: item.start, end: item.end } : {};
+    if (item.kind === 'star') {
+      const sources = item.qualifier === undefined ? select.sources : sourcesNamed(select.sources, item.qualifier);
+      if (sources.length === 0) missed();
+      for (const s of sources) {
+        const from = columnsOf(s);
+        if (from && !from.ordered) ordered = false;
+        for (const c of from?.columns ?? []) columns.push({ ...c, ...at });
+        if (!from?.complete) missed();
+      }
+      continue;
+    }
+    let from: ResultColumn | undefined;
+    if (item.from) {
+      const { qualifier, column } = item.from;
+      const sources = qualifier === undefined ? select.sources : sourcesNamed(select.sources, qualifier);
+      // a query that SAP HANA accepts has no ambiguous name, so one source with the column is the one that is read
+      const hits = sources.flatMap((s) => (columnsOf(s)?.columns ?? []).filter((c) => c.name === column));
+      if (hits.length === 1) from = hits[0];
+    }
+    const single = !item.from && !item.uncertain ? { sqlType: '' } : {};
+    columns.push({ type: '', ...single, ...from, name: item.name ?? '', ...at });
+  }
+  return { columns, complete: leading < 0, leading: leading < 0 ? columns.length : leading, ordered };
+}
+
+/** The names of the objects that the query reads, also below its top level; names of `WITH` queries among them. */
+export function objectsRead(query: QueryShape): ObjectReference[] {
+  const out: ObjectReference[] = [];
+  const walk = (q: QueryShape): void => {
+    for (const c of q.ctes ?? []) walk(c.query);
+    for (const b of q.branches) {
+      if (!('items' in b)) walk(b);
+      else {
+        for (const s of b.sources) {
+          if (s.ref) out.push(s.ref);
+          if (s.query) walk(s.query);
+        }
+      }
+    }
+  };
+  walk(query);
+  return out;
+}
+
+/** The query without offsets and spelling, as JSON: what decides its columns. */
+export function queryKey(query: QueryShape): string {
+  return JSON.stringify(query, (key, value: unknown) => (key === 'start' || key === 'end' || key === 'written' ? undefined : value));
+}

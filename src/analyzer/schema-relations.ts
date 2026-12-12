@@ -554,3 +554,12 @@ export function cdsReference(path: CdsPath, scope: readonly string[], names: Cds
   }
   return { name };
 }
+
+/**
+ * The catalog name that `path` after `from` or `join` of a view names as a whole: unlike {@link cdsReference}, a path
+ * through an association (`Employee.companyCar`) is no name of the index, since its columns are not those of the entity.
+ */
+export function cdsSourceReference(path: CdsPath, scope: readonly string[], names: CdsNames): ObjectReference {
+  const name = cdsDefinitionName(path, scope, names);
+  return name !== undefined ? { name } : { ...(names.schema !== null ? { schema: names.schema } : {}), name: path.steps.join('.') };
+}

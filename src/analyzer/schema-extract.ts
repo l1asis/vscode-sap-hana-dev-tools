@@ -5,17 +5,17 @@
 import { cdsTokenize, type CdsToken } from '../formatter/cds';
 import { parseClassicKv, type KvValueNode } from '../formatter/classic-kv';
 import { isKeyValueArtifact } from '../formatter/detect';
-import { RESERVED } from '../formatter/keywords';
 import type { Token } from '../formatter/tokenizer';
+import { cdsViewQuery } from './cds-query-shape';
 import { cdsSqlType } from './cds-types';
 import { findObjectProp, parseJsonAst, type JsonAstNode, type JsonObjectNode } from './json-parser';
 import {
   LIBRARY_MEMBER_STARTERS,
-  NON_ALIAS,
   PARAM_MODES,
-  SELECT_STOP_CLAUSES,
   TABLE_CONSTRAINT_STARTERS,
 } from './keyword-sets';
+import { queryKey, type QueryShape, type SelectShape } from './query-columns';
+import { readQuery } from './query-shape';
 import { parseRoutineHeader } from './sql-header';
 import { declaredResult, resultOrderOf, type ResultColumns, type SortedResults } from './sql-order-by';
 import {
@@ -25,6 +25,7 @@ import {
   cdsMixins,
   cdsPath,
   cdsReference,
+  cdsSourceReference,
   cdsViewSources,
   columnForeignKey,
   constraintFile,
@@ -253,69 +254,19 @@ interface QueryColumns {
   readonly complete: boolean;
 }
 
-/** The named columns of the select list of the query at `i` (§2.1 view columns); `null` when no query starts there. */
-function queryColumns(code: readonly Token[], i: number, withOffsets: boolean): QueryColumns | null {
-  let j = i;
-  if (up(code[j]) === 'WITH') {
-    j++;
-    while (isName(code[j])) {
-      j++;
-      if (code[j]?.text === '(') j = closeOf(code, j) + 1;
-      if (up(code[j]) !== 'AS' || code[j + 1]?.text !== '(') return null;
-      j = closeOf(code, j + 1) + 1;
-      if (code[j]?.text !== ',') break;
-      j++;
-    }
-  }
-  while (code[j]?.text === '(') j++;
-  if (up(code[j]) !== 'SELECT') return null;
-  j++;
-  if (up(code[j]) === 'DISTINCT' || up(code[j]) === 'ALL') j++;
-  if (up(code[j]) === 'TOP') j += 2;
-  let k = j;
-  let depth = 0;
-  /** Open `CASE` expressions at depth 0: their `WHEN`, `THEN`, `ELSE` do not end the list. */
-  let cases = 0;
-  for (; k < code.length; k++) {
-    const t = code[k].text;
-    const w = up(code[k]);
-    if (t === '(') depth++;
-    else if (t === ')') {
-      if (depth === 0) break;
-      depth--;
-    } else if (depth > 0) continue;
-    else if (w === 'CASE') cases++;
-    else if (w === 'END' && cases > 0) cases--;
-    else if (cases === 0 && (t === ';' || SELECT_STOP_CLAUSES.has(w))) break;
-  }
+/** The named items of the select list that gives a query its column names: that of its first `SELECT` (§2.1). */
+function declaredColumns(query: QueryShape): QueryColumns {
+  let first: SelectShape | QueryShape = query;
+  while (!('items' in first)) first = first.branches[0];
   const columns: IndexedColumn[] = [];
+  if (first.document) return { columns: [], complete: false };
   let complete = true;
-  const add = (tok: Token): void => {
-    columns.push({
-      name: normalizeNamePart(tok.text),
-      type: '',
-      key: false,
-      notNull: false,
-      ...(withOffsets ? { nameStart: tok.start, nameEnd: tok.end } : {}),
-    });
-  };
-  for (const [s, e] of splitTop(code, j, k)) {
-    const last = code[e - 1];
-    if (!last || last.text === '*') {
-      complete = false;
-      continue;
+  for (const item of first.items) {
+    if (item.kind === 'star' || item.name === undefined) complete = false;
+    else {
+      const at = item.start !== undefined ? { nameStart: item.start, nameEnd: item.end } : {};
+      columns.push({ name: item.name, type: '', key: false, notNull: false, ...at });
     }
-    const plain = (e - s) % 2 === 1 && code.slice(s, e).every((t, n) => (n % 2 === 0 ? isName(t) : t.text === '.'));
-    if (e - s >= 2 && up(code[e - 2]) === 'AS' && isName(last)) add(last);
-    else if (plain) add(last);
-    else if (
-      e - s >= 2 &&
-      isName(last) &&
-      code[e - 2].text !== '.' &&
-      !(last.type === 'word' && (RESERVED.has(up(last)) || NON_ALIAS.has(up(last))))
-    ) {
-      add(last);
-    } else complete = false;
   }
   return { columns, complete };
 }
@@ -389,9 +340,11 @@ function ddlObject(text: string, base: Base, kind: 'table' | 'view' | 'tableType
   const at = as >= 0 ? associationsAt(code, as + 1, stop) : -1;
   const relations = as >= 0 ? [...querySources(code, as + 1, at >= 0 ? at : stop), ...(at >= 0 ? sqlAssociations(code, at, name) : [])] : [];
   const sorted = { ...(order ? { order } : {}), ...(relations.length > 0 ? { relations } : {}) };
-  if (listed) return { objects: [{ ...head, columns: listed, columnsComplete: true, ...sorted }] };
-  const query = as >= 0 ? queryColumns(code, as + 1, true) : null;
-  return { objects: [query ? { ...head, columns: query.columns, columnsComplete: query.complete, ...sorted } : { ...head, ...sorted }] };
+  const query = as >= 0 ? readQuery(code, as + 1, at >= 0 ? at : stop) : null;
+  const columns = listed ? { columns: listed, complete: true } : query ? declaredColumns(query) : null;
+  return {
+    objects: [{ ...head, ...(columns ? { columns: columns.columns, columnsComplete: columns.complete } : {}), ...(query ? { query } : {}), ...sorted }],
+  };
 }
 
 // ---- Classic key-value artifacts (§2.2) ----------------------------------------------------------------------------
@@ -472,8 +425,10 @@ function classicView(text: string, base: Base): FileSchemaContent {
   if (a.size === 0) return EMPTY;
   const query = kvString(a.get('query'));
   const code = query ? codeTokens(query) : [];
-  const columns = query ? queryColumns(code, 0, false) : null;
   // the offsets of a name in the string value are not those of the file
+  const read = query ? readQuery(code, 0) : null;
+  const shape = read ? (JSON.parse(queryKey(read)) as QueryShape) : null;
+  const columns = shape ? declaredColumns(shape) : null;
   const relations = querySources(code, 0, code.length, { start: 0, end: text.length });
   const order = query ? viewOrder(query, true, { kind: 'select' }) : undefined;
   return {
@@ -485,6 +440,7 @@ function classicView(text: string, base: Base): FileSchemaContent {
         name: baseNameOf(base.path),
         schema: kvString(a.get('schema')) ?? null,
         ...(columns ? { columns: columns.columns, columnsComplete: columns.complete } : {}),
+        ...(shape ? { query: shape } : {}),
         ...(order ? { order } : {}),
         ...(relations.length > 0 ? { relations } : {}),
         start: 0,
@@ -837,45 +793,6 @@ function cdsExtension(toks: readonly CdsToken[], i: number): CdsPath | null {
 }
 
 /**
- * The projection list of a CDS view: `as <alias>`, else the last path step (§2.4 view columns). `associations` are the
- * names that the view's `mixin` declares: an item that publishes one is no column.
- */
-function cdsViewColumns(toks: readonly CdsToken[], open: number, close: number, associations: ReadonlySet<string>): QueryColumns {
-  const columns: IndexedColumn[] = [];
-  let complete = true;
-  let depth = 0;
-  let start = open + 1;
-  const item = (s: number, e: number): void => {
-    while (s < e && toks[s].type === 'annot') s = cdsSkipAnnotation(toks, s);
-    if (lower(toks[s]) === 'key') s++;
-    if (s >= e) return;
-    if (isCdsName(toks[s]) && associations.has(cdsName(toks[s])) && (e - s === 1 || lower(toks[s + 1]) === 'as')) return;
-    const last = toks[e - 1];
-    if (last.text === '*') {
-      complete = false;
-      return;
-    }
-    const pick = e - s >= 2 && lower(toks[e - 2]) === 'as' && isCdsName(last) ? last : isCdsName(last) && (e - s === 1 || toks[e - 2].text === '.') ? last : null;
-    if (!pick) {
-      complete = false;
-      return;
-    }
-    columns.push({ name: cdsName(pick), type: '', key: false, notNull: false, nameStart: pick.start, nameEnd: pick.end });
-  };
-  for (let i = open + 1; i < close; i++) {
-    const t = toks[i].text;
-    if (t === '{' || t === '(' || t === '[') depth++;
-    else if (t === '}' || t === ')' || t === ']') depth--;
-    else if (t === ',' && depth === 0) {
-      item(start, i);
-      start = i + 1;
-    }
-  }
-  item(start, close);
-  return { columns, complete };
-}
-
-/**
  * The `order` of a CDS view (§2.7): an `order by` in `[from, to)`, after the projection list, at the view's own
  * bracket depth; `undefined` without one. `items` when each item is a path whose last step names a column of the
  * projection, with optional `asc` / `desc` and `nulls first` / `nulls last`.
@@ -941,9 +858,9 @@ function cds(text: string, base: Base): FileSchemaContent {
   const extended: { path: CdsPath; scope: readonly string[] }[] = [];
   /**
    * What the objects need once the names of the whole file are known, by their index in `objects`: their relations, the
-   * contexts around them, and the body of an entity or structured type.
+   * contexts around them, and the body of an entity or structured type or the tokens of a view after its name.
    */
-  const declared: { relations: readonly CdsRelation[]; scope: readonly string[]; body?: CdsBody }[] = [];
+  const declared: { relations: readonly CdsRelation[]; scope: readonly string[]; body?: CdsBody; view?: { from: number; to: number } }[] = [];
   const typeDefinitions: { name: string; scope: readonly string[]; body: CdsBody | (CdsTypeSpan & { readonly type: string }) }[] = [];
 
   const walk = (from: number, to: number, prefix: readonly string[], depth: number): void => {
@@ -1006,7 +923,6 @@ function cds(text: string, base: Base): FileSchemaContent {
         const view = w === 'view';
         definitions.add(full);
         const body = view ? undefined : cdsElements(toks, open, close, relations);
-        const cols = view ? cdsViewColumns(toks, open, close, new Set(relations.map((r) => r.relation.name ?? ''))) : { columns: [], complete: body!.complete };
         let next = close + 1;
         if (lower(toks[next]) === 'technical') {
           const tcOpen = toks.findIndex((x, k) => k > next && x.text === '{');
@@ -1014,9 +930,11 @@ function cds(text: string, base: Base): FileSchemaContent {
         }
         const tail = next;
         next = view ? cdsSkipDefinition(toks, next) : toks[next]?.text === ';' ? next + 1 : next;
+        const query = view ? cdsViewQuery(toks, j + 2, next, new Set(relations.map((r) => r.relation.name ?? '')), (path) => ({ name: path.written })) : null;
+        const cols = view ? (query ? declaredColumns(query) : { columns: [], complete: false }) : { columns: [], complete: body!.complete };
         const order = view ? cdsViewOrder(toks, tail, next, cols.columns) : undefined;
         if (view) relations.unshift(...cdsViewSources(toks, j + 2, next));
-        declared.push({ relations, scope: prefix, ...(body ? { body } : {}) });
+        declared.push({ relations, scope: prefix, ...(body ? { body } : { view: { from: j + 2, to: next } }) });
         objects.push({
           ...base,
           kind: view ? 'view' : 'table',
@@ -1096,9 +1014,11 @@ function cds(text: string, base: Base): FileSchemaContent {
       target: cdsReference(target, declared[n].scope, names),
       written: target.written,
     }));
-    const { body, scope } = declared[n];
+    const { body, view, scope } = declared[n];
     const columns = body ? { columns: columnsOf(body, o.name, scope) } : {};
-    return { ...o, schema, ...columns, ...(relations.length > 0 ? { relations } : {}) };
+    const mixins = new Set(declared[n].relations.filter((r) => r.relation.kind !== 'view-source').map((r) => r.relation.name ?? ''));
+    const query = view ? cdsViewQuery(toks, view.from, view.to, mixins, (path) => cdsSourceReference(path, scope, names)) : null;
+    return { ...o, schema, ...columns, ...(query ? { query } : {}), ...(relations.length > 0 ? { relations } : {}) };
   });
   const types = typeDefinitions.map(({ name, scope, body }): IndexedCdsType => {
     const head = { namespace, name, file: base.file, root: base.root };

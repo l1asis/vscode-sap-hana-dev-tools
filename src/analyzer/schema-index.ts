@@ -4,6 +4,7 @@
  * §1, §3). Pure TypeScript, no VS Code dependency.
  */
 import { CDS_LANGUAGES, CdsTypeTable, contributesCdsTypes } from './cds-columns';
+import { columnsOfObject, objectsRead, queryColumns, queryKey, withColumnList, type QueryShape, type ResultColumns } from './query-columns';
 
 export type IndexedObjectKind = 'table' | 'view' | 'tableType' | 'procedure' | 'function' | 'library' | 'synonym';
 
@@ -32,9 +33,8 @@ export interface IndexedColumn {
   /** The declared type as written, white space collapsed; `''` when unknown. */
   readonly type: string;
   /**
-   * Elements of CDS entities and structured types: the SQL type of the column, `''` when the element is one column
-   * whose SQL type is not certain. Absent when the element may stand for several columns, on CDS view columns and
-   * outside CDS (§2.4).
+   * Elements of CDS entities, structured types and views: the SQL type of the column, `''` when the element is one
+   * column whose SQL type is not certain. Absent when the element may stand for several columns, and outside CDS (§2.4).
    */
   readonly sqlType?: string;
   /** Only in what a file contributes: the index gives its objects with the columns that the type stands for (§3.6). */
@@ -170,6 +170,11 @@ export interface IndexedObject {
   readonly name: string;
   readonly schema: string | null;
   readonly columns?: readonly IndexedColumn[];
+  /**
+   * The query of a view. Only in what a file contributes: the index gives its views with the types and columns that the
+   * query reads from other objects (§3.8).
+   */
+  readonly query?: QueryShape;
   /** `false` when the column list misses columns (`*`, an unnamed select item). */
   readonly columnsComplete?: boolean;
   /** `false` when the columns may stand in another order in the catalog: a CDS entity (§2.4, §3.7). */
@@ -294,6 +299,9 @@ interface FileEntry {
   readonly order: number;
 }
 
+/** An object that the index gives: a copy of what its file declares, so that the columns of a view can be set once. */
+type BuiltObject = { -readonly [K in keyof IndexedObject]: IndexedObject[K] };
+
 export class SchemaIndex {
   private readonly files = new Map<string, FileEntry>();
   private counter = 0;
@@ -303,6 +311,11 @@ export class SchemaIndex {
     byName: Map<string, IndexedObject[]>;
     configs: Map<string, SynonymTarget>;
     roots: Map<string, number>;
+    /** What a file declares -> the object that the index gives for it. */
+    built: Map<IndexedObject, IndexedObject>;
+    /** The views whose columns are still to be worked out. */
+    views: Map<IndexedObject, { object: BuiltObject; query: QueryShape }>;
+    readers?: Map<string, Set<string>>;
   } | null = null;
   private cdsTable: CdsTypeTable | null = null;
   private extended: { version: number; objects: ReadonlySet<IndexedObject> } | null = null;
@@ -378,9 +391,15 @@ export class SchemaIndex {
   /** The objects of one file. `content`: what the file contributes now, when the index may hold an older state of it. */
   objectsOf(file: string, content: FileSchemaContent | undefined = this.contentOf(file)): readonly IndexedObject[] {
     if (!content) return [];
-    const held = content === this.contentOf(file) || !contributesCdsTypes(content);
-    const types = held ? this.cdsTypes() : new CdsTypeTable([content, ...[...this.files].filter(([key]) => key !== file).map(([, e]) => e.content)]);
-    return content.objects.map((o) => types.expand(o));
+    if (content !== this.contentOf(file)) {
+      if (!contributesCdsTypes(content) && !content.objects.some((o) => o.query)) return content.objects;
+      const ahead = new SchemaIndex();
+      for (const [key, e] of this.files) ahead.set(key, e.content);
+      ahead.set(file, content);
+      return ahead.objectsOf(file);
+    }
+    const { built } = this.build();
+    return content.objects.map((o) => built.get(o)!);
   }
 
   private build(): NonNullable<SchemaIndex['cache']> {
@@ -390,10 +409,15 @@ export class SchemaIndex {
     const byName = new Map<string, IndexedObject[]>();
     const configs = new Map<string, SynonymTarget>();
     const roots = new Map<string, number>();
+    const built = new Map<IndexedObject, IndexedObject>();
+    const views: NonNullable<SchemaIndex['cache']>['views'] = new Map();
     const types = this.cdsTypes();
     for (const e of entries) {
       for (const declared of e.content.objects) {
-        const o = types.expand(declared);
+        const { query, ...rest } = declared;
+        const o = query ? rest : types.expand(declared);
+        if (query) views.set(o, { object: o, query });
+        built.set(declared, o);
         objects.push(o);
         const list = byName.get(o.name);
         if (list) list.push(o);
@@ -408,8 +432,74 @@ export class SchemaIndex {
         if (!roots.has(key) && namespaceEndsFolders(ns, folders)) roots.set(key, folders.length - ns.split('.').length);
       }
     }
-    this.cache = { objects, byName, configs, roots };
+    this.cache = { objects, byName, configs, roots, built, views };
+    // the names of the sources are looked up in the objects that are there now
+    for (const o of views.keys()) this.readView(o);
     return this.cache;
+  }
+
+  /**
+   * Sets the types of the columns of the view `o`, and the columns that a `*` stands for (§3.8). Does nothing for any
+   * other object and for a view that is done or being read: a cycle of views reads the columns its files declare.
+   */
+  private readView(o: IndexedObject): void {
+    const views = this.cache?.views;
+    const view = views?.get(o);
+    if (!view) return;
+    views!.delete(o);
+    const result = queryColumns(view.query, new Map(), (ref) => this.columnsRead(ref, o));
+    const cds = CDS_LANGUAGES.has(o.language);
+    // a column list names the columns of the query by position
+    const listed = o.columns && o.columnsComplete !== false && !cds ? withColumnList(result, o.columns.map((c) => c.name)) : undefined;
+    const read = listed ?? result;
+    if (!read) return;
+    view.object.columns = read.columns.flatMap((c, i): IndexedColumn[] => {
+      if (c.name === '') return [];
+      const at = listed ? o.columns![i] : { nameStart: c.start, nameEnd: c.end };
+      return [
+        {
+          name: c.name,
+          type: cds ? c.type : (c.sqlType ?? ''),
+          ...(cds && c.sqlType !== undefined ? { sqlType: c.sqlType } : {}),
+          key: false,
+          notNull: false,
+          ...(at.nameStart !== undefined ? { nameStart: at.nameStart, nameEnd: at.nameEnd } : {}),
+        },
+      ];
+    });
+    view.object.columnsComplete = read.complete && read.columns.every((c) => c.name !== '');
+    if (!read.ordered) view.object.columnsOrdered = false;
+  }
+
+  /**
+   * The columns of the object that a query of the view `reader` names by `ref`: the matches of its file come first, then
+   * those of its workspace folder, then all. `undefined` when they do not end at objects with the same columns (§3.8).
+   */
+  private columnsRead(ref: ObjectReference, reader: IndexedObject): ResultColumns | undefined {
+    const found = this.lookup(ref).filter((o) => o !== reader && o.kind !== 'tableType' && o.kind !== 'procedure' && o.kind !== 'library');
+    const near = [found.filter((o) => o.file === reader.file), found.filter((o) => o.root === reader.root), found].find((l) => l.length > 0) ?? [];
+    let out: ResultColumns | undefined;
+    const key = (r: ResultColumns): string => JSON.stringify([r.complete, r.ordered, r.columns.map((c) => [c.name, c.type, c.sqlType ?? null])]);
+    for (const first of near) {
+      const { object, complete } = this.follow(first);
+      const columns = complete ? this.resultOf(object) : undefined;
+      if (!columns || (out && key(out) !== key(columns))) return undefined;
+      out ??= columns;
+    }
+    return out;
+  }
+
+  /** The columns that a query reads from `o`, or `undefined` when they are not known. */
+  resultOf(o: IndexedObject): ResultColumns | undefined {
+    const owner = this.columnOwner(o);
+    this.readView(owner);
+    return columnsOfObject(owner, CDS_LANGUAGES.has(owner.language), this.knowsEveryColumn(owner));
+  }
+
+  /** The object whose columns `o` has: a table function that returns a named table type stands for it (§3.3). */
+  columnOwner(o: IndexedObject): IndexedObject {
+    if (o.kind !== 'function' || o.columns || !o.returnTableType) return o;
+    return this.resolve(o.returnTableType)?.object ?? o;
   }
 
   /** Every object, in file order. */
@@ -590,9 +680,9 @@ export class SchemaIndex {
         ...(targetColumns ? { targetColumns } : {}),
       });
     };
-    const types = this.cdsTypes();
+    const { built } = this.build();
     for (const { content } of [...this.files.values()].sort((a, b) => a.order - b.order)) {
-      for (const o of content.objects) for (const r of o.relations ?? []) add(r, types.expand(o), o);
+      for (const o of content.objects) for (const r of o.relations ?? []) add(r, built.get(o), o);
       for (const r of content.relations ?? []) add(r, this.relationEnd(r.source, r.kind, r.file, r.root)?.object, r);
     }
     return out;
@@ -620,13 +710,41 @@ export class SchemaIndex {
   }
 
   /**
-   * `names`, the CDS objects whose columns differ with them (§3.6, §3.7), and the synonyms that lead to one of these
-   * names: what the analysis of a file reads differently after `names` changed (§4.4). `before`: the CDS types before
-   * the change.
+   * `names`, the CDS objects whose columns differ with them (§3.6, §3.7), the views that read one of these names (§3.8),
+   * and the synonyms that lead to one, also through each other: what the analysis of a file reads differently after
+   * `names` changed (§4.4). `before`: the CDS types before the change.
    */
   dependentsOf(names: ReadonlySet<string>, before: CdsTypeTable): Set<string> {
     const now = this.cdsTypes();
-    return this.withSynonymsOf(now === before ? names : new Set([...names, ...now.changedSince(before, names)]));
+    let out = now === before ? names : new Set([...names, ...now.changedSince(before, names)]);
+    for (let size = -1; size !== out.size; ) {
+      size = out.size;
+      const grown = this.withSynonymsOf(out);
+      // a set visits the names that are added while it is read
+      for (const name of grown) for (const reader of this.readers().get(name) ?? []) grown.add(reader);
+      out = grown;
+    }
+    return new Set(out);
+  }
+
+  /** The name of an object -> the names of the views that read it, and of the table functions that return it. */
+  private readers(): ReadonlyMap<string, ReadonlySet<string>> {
+    const cache = this.build();
+    if (!cache.readers) {
+      const readers = new Map<string, Set<string>>();
+      const add = (ref: ObjectReference, reader: string): void => {
+        const { name } = splitFullName(ref.name);
+        const list = readers.get(name);
+        if (list) list.add(reader);
+        else readers.set(name, new Set([reader]));
+      };
+      for (const o of cache.built.keys()) {
+        if (o.query) for (const ref of objectsRead(o.query)) add(ref, o.name);
+        if (o.returnTableType) add(o.returnTableType, o.name);
+      }
+      cache.readers = readers;
+    }
+    return cache.readers;
   }
 }
 
@@ -662,7 +780,7 @@ function signatures(content: FileSchemaContent | undefined): Map<string, string>
     } else if (o.kind === 'table' || o.kind === 'view' || o.kind === 'tableType') {
       const cds = CDS_LANGUAGES.has(o.language);
       // an association to a CDS entity stores its key (§3.7)
-      add(o.name, [o.kind, o.namespace, o.schema, cds, columnKey(o.columns, cds), o.columnsComplete !== false, o.order ?? null]);
+      add(o.name, [o.kind, o.namespace, o.schema, cds, columnKey(o.columns, cds), o.columnsComplete !== false, o.order ?? null, o.query ? queryKey(o.query) : null]);
     } else if (o.kind === 'library') {
       const members = (o.members ?? []).map((m) => [m.kind, m.name, m.access, ...parameterKey(m.parameters, m.parametersComplete)]);
       add(o.name, [o.kind, o.namespace, o.schema, members]);
