@@ -1328,7 +1328,10 @@ END;
 | The argument of `EXPRESSION_MACRO` is the name of a macro of the view | "EXPRESSION_MACRO Function (Miscellaneous)" |
 | An unquoted name is stored in upper case, a quoted one as written | "Introduction to SQL" |
 
-**Read with care:** the guides do not say which clauses may read an alias of the select list. A name that is such an alias is not reported.
+**Read with care:**
+
+- **Aliases.** The guides do not say which clauses may read an alias of the select list. A name that is such an alias is not reported.
+- **`LATERAL`.** The guides do not say whether a subquery in the `FROM` clause may read the tables next to it without `LATERAL`. The rule takes it that it may not.
 
 ### 16.2 Checked Queries and Names
 
