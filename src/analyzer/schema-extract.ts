@@ -17,6 +17,20 @@ import {
 } from './keyword-sets';
 import { parseRoutineHeader } from './sql-header';
 import { declaredResult, resultOrderOf, type ResultColumns, type SortedResults } from './sql-order-by';
+import {
+  associationsAt,
+  cdsAssociation,
+  cdsMixins,
+  cdsPath,
+  cdsReference,
+  cdsViewSources,
+  columnForeignKey,
+  constraintFile,
+  constraintForeignKey,
+  querySources,
+  sqlAssociations,
+  type CdsRelation,
+} from './schema-relations';
 import { sortedResultsOf } from './sqlscript';
 import { findBodyEnd } from './sqlscript-symbols';
 import {
@@ -29,6 +43,7 @@ import {
   type IndexedMember,
   type IndexedObject,
   type IndexedParameter,
+  type IndexedRelation,
   type ObjectReference,
   type ParameterMode,
   type ResultOrder,
@@ -68,6 +83,7 @@ export const INDEX_LANGUAGES: readonly string[] = [
   'hdbdd',
   'hdbsynonym',
   'hdbsynonymconfig',
+  'hdbconstraint',
 ];
 
 export interface ExtractInput {
@@ -111,6 +127,10 @@ export function extractSchemaContent(input: ExtractInput): FileSchemaContent {
         return synonyms(input.text, base);
       case 'hdbsynonymconfig':
         return synonymConfigurations(input.text, base);
+      case 'hdbconstraint': {
+        const relation = constraintFile(codeTokens(input.text));
+        return relation ? { objects: [], relations: [{ ...relation, ...base }] } : EMPTY;
+      }
       default:
         return EMPTY;
     }
@@ -163,13 +183,26 @@ function constraintFlags(code: readonly Token[], a: number, b: number): { key: b
   return { key, notNull: key || (not >= 0 && up(code[not + 1]) === 'NULL') };
 }
 
+interface ElementList {
+  readonly columns: IndexedColumn[];
+  /** The columns of the `PRIMARY KEY` constraint of the list, in its order. */
+  readonly primaryKey?: readonly string[];
+  readonly foreignKeys: readonly IndexedRelation[];
+}
+
 /** The columns of a table element list `( ... )` (§2.1). */
-function elementColumns(code: readonly Token[], open: number, close: number): IndexedColumn[] {
+const elementColumns = (code: readonly Token[], open: number, close: number): IndexedColumn[] => elementList(code, open, close).columns;
+
+/** The columns, the key and the foreign keys of a table element list `( ... )` (§2.1, §2.8). */
+function elementList(code: readonly Token[], open: number, close: number): ElementList {
   const columns: { col: IndexedColumn; key: boolean; notNull: boolean }[] = [];
   const keys = new Set<string>();
+  const foreignKeys: IndexedRelation[] = [];
   for (const [s, e] of splitTop(code, open + 1, close)) {
     if (s >= e) continue;
     if (code[s].type === 'word' && TABLE_CONSTRAINT_STARTERS.has(up(code[s]))) {
+      const fk = constraintForeignKey(code, s, e);
+      if (fk) foreignKeys.push(fk);
       const pk = findTop(code, s, e, 'PRIMARY');
       if (pk >= 0 && up(code[pk + 1]) === 'KEY') {
         const listOpen = code.findIndex((t, k) => k > pk + 1 && k < e && t.text === '(');
@@ -184,9 +217,12 @@ function elementColumns(code: readonly Token[], open: number, close: number): In
     if (!isName(code[s])) continue;
     const te = typeEnd(code, s + 1, e);
     const flags = constraintFlags(code, te, e);
+    const name = normalizeNamePart(code[s].text);
+    const fk = columnForeignKey(code, te, e, name);
+    if (fk) foreignKeys.push(fk);
     columns.push({
       col: {
-        name: normalizeNamePart(code[s].text),
+        name,
         type: tokText(code, s + 1, te),
         key: false,
         notNull: false,
@@ -196,10 +232,14 @@ function elementColumns(code: readonly Token[], open: number, close: number): In
       ...flags,
     });
   }
-  return columns.map(({ col, key, notNull }) => {
-    const isKey = key || keys.has(col.name);
-    return { ...col, key: isKey, notNull: notNull || isKey };
-  });
+  return {
+    columns: columns.map(({ col, key, notNull }) => {
+      const isKey = key || keys.has(col.name);
+      return { ...col, key: isKey, notNull: notNull || isKey };
+    }),
+    ...(keys.size > 0 ? { primaryKey: [...keys] } : {}),
+    foreignKeys,
+  };
 }
 
 interface QueryColumns {
@@ -291,6 +331,7 @@ function ddlObject(text: string, base: Base, kind: 'table' | 'view' | 'tableType
   const name = readName(code, nounIdx + 1);
   if (!name) return EMPTY;
   const semi = code.findIndex((t, k) => k > name.next && t.text === ';');
+  const stop = semi >= 0 ? semi : code.length;
   const last = semi >= 0 ? code[semi] : code[code.length - 1];
   const { namespace, name: object } = splitFullName(name.full);
   const head = {
@@ -307,7 +348,13 @@ function ddlObject(text: string, base: Base, kind: 'table' | 'view' | 'tableType
   let j = name.next;
   if (kind === 'table') {
     if (code[j]?.text !== '(') return { objects: [head] };
-    return { objects: [{ ...head, columns: elementColumns(code, j, closeOf(code, j)), columnsComplete: true }] };
+    const close = closeOf(code, j);
+    const { columns, primaryKey, foreignKeys } = elementList(code, j, close);
+    const at = associationsAt(code, close + 1, stop);
+    const relations = [...foreignKeys, ...(at >= 0 ? sqlAssociations(code, at, name) : [])];
+    return {
+      objects: [{ ...head, columns, columnsComplete: true, ...(primaryKey ? { primaryKey } : {}), ...(relations.length > 0 ? { relations } : {}) }],
+    };
   }
   if (kind === 'tableType') {
     if (up(code[j]) !== 'AS' || up(code[j + 1]) !== 'TABLE' || code[j + 2]?.text !== '(') return { objects: [head] };
@@ -332,9 +379,11 @@ function ddlObject(text: string, base: Base, kind: 'table' | 'view' | 'tableType
     j = close + 1;
   }
   const order = viewOrder(text, false, listed ? writtenList(text, listed) : hasList ? { kind: 'unknown' } : { kind: 'select' });
-  const sorted = order ? { order } : {};
+  const as = findTop(code, j, stop, 'AS');
+  const at = as >= 0 ? associationsAt(code, as + 1, stop) : -1;
+  const relations = as >= 0 ? [...querySources(code, as + 1, at >= 0 ? at : stop), ...(at >= 0 ? sqlAssociations(code, at, name) : [])] : [];
+  const sorted = { ...(order ? { order } : {}), ...(relations.length > 0 ? { relations } : {}) };
   if (listed) return { objects: [{ ...head, columns: listed, columnsComplete: true, ...sorted }] };
-  const as = findTop(code, j, semi >= 0 ? semi : code.length, 'AS');
   const query = as >= 0 ? queryColumns(code, as + 1, true) : null;
   return { objects: [query ? { ...head, columns: query.columns, columnsComplete: query.complete, ...sorted } : { ...head, ...sorted }] };
 }
@@ -401,6 +450,7 @@ function classicTable(text: string, base: Base, kind: 'table' | 'tableType'): Fi
         name: baseNameOf(base.path),
         schema: kvString(a.get('table.schemaname')) ?? null,
         ...(cols ? { columns, columnsComplete: true } : {}),
+        ...(kind === 'table' && keys.size > 0 ? { primaryKey: [...keys] } : {}),
         start: 0,
         end: text.length,
         nameStart: 0,
@@ -415,7 +465,10 @@ function classicView(text: string, base: Base): FileSchemaContent {
   const a = kvAssignments(text);
   if (a.size === 0) return EMPTY;
   const query = kvString(a.get('query'));
-  const columns = query ? queryColumns(codeTokens(query), 0, false) : null;
+  const code = query ? codeTokens(query) : [];
+  const columns = query ? queryColumns(code, 0, false) : null;
+  // the offsets of a name in the string value are not those of the file
+  const relations = querySources(code, 0, code.length, { start: 0, end: text.length });
   const order = query ? viewOrder(query, true, { kind: 'select' }) : undefined;
   return {
     objects: [
@@ -427,6 +480,7 @@ function classicView(text: string, base: Base): FileSchemaContent {
         schema: kvString(a.get('schema')) ?? null,
         ...(columns ? { columns: columns.columns, columnsComplete: columns.complete } : {}),
         ...(order ? { order } : {}),
+        ...(relations.length > 0 ? { relations } : {}),
         start: 0,
         end: text.length,
         nameStart: 0,
@@ -601,8 +655,8 @@ function libraryMembers(code: readonly Token[], beginIdx: number, end: number, t
 
 // ---- CDS (§2.4) ----------------------------------------------------------------------------------------------------
 
-/** The elements of an entity body `{ ... }` (§2.4 columns). */
-function cdsElements(toks: readonly CdsToken[], open: number, close: number): IndexedColumn[] {
+/** The elements of an entity body `{ ... }`: columns (§2.4), and associations, which go to `relations` (§2.8). */
+function cdsElements(toks: readonly CdsToken[], open: number, close: number, relations: CdsRelation[]): IndexedColumn[] {
   const out: IndexedColumn[] = [];
   let i = open + 1;
   while (i < close) {
@@ -626,7 +680,10 @@ function cdsElements(toks: readonly CdsToken[], open: number, close: number): In
     if (!skip && isCdsName(nameTok) && toks[k + 1]?.text === ':' && k + 2 < end) {
       const typeStart = k + 2;
       const first = lower(toks[typeStart]);
-      if (first !== 'association' && first !== 'composition') {
+      if (first === 'association' || first === 'composition') {
+        const relation = cdsAssociation(toks, i, typeStart, end, cdsName(nameTok), { key });
+        if (relation) relations.push(relation);
+      } else {
         let t = typeStart;
         let notNull = false;
         for (; t < end; t++) {
@@ -648,8 +705,11 @@ function cdsElements(toks: readonly CdsToken[], open: number, close: number): In
   return out;
 }
 
-/** The projection list of a CDS view: `as <alias>`, else the last path step (§2.4 view columns). */
-function cdsViewColumns(toks: readonly CdsToken[], open: number, close: number): QueryColumns {
+/**
+ * The projection list of a CDS view: `as <alias>`, else the last path step (§2.4 view columns). `associations` are the
+ * names that the view's `mixin` declares: an item that publishes one is no column.
+ */
+function cdsViewColumns(toks: readonly CdsToken[], open: number, close: number, associations: ReadonlySet<string>): QueryColumns {
   const columns: IndexedColumn[] = [];
   let complete = true;
   let depth = 0;
@@ -658,6 +718,7 @@ function cdsViewColumns(toks: readonly CdsToken[], open: number, close: number):
     while (s < e && toks[s].type === 'annot') s = cdsSkipAnnotation(toks, s);
     if (lower(toks[s]) === 'key') s++;
     if (s >= e) return;
+    if (isCdsName(toks[s]) && associations.has(cdsName(toks[s])) && (e - s === 1 || lower(toks[s + 1]) === 'as')) return;
     const last = toks[e - 1];
     if (last.text === '*') {
       complete = false;
@@ -744,6 +805,10 @@ function cds(text: string, base: Base): FileSchemaContent {
     i = j + 1;
   }
   const found: { schema: string | null } = { schema: null };
+  const definitions = new Set<string>();
+  const usings = new Map<string, string>();
+  /** The relations of `objects`, by index, and the contexts around them: their targets may be declared further down. */
+  const declared: { relations: readonly CdsRelation[]; scope: readonly string[] }[] = [];
 
   const walk = (from: number, to: number, prefix: readonly string[], depth: number): void => {
     let j = from;
@@ -758,6 +823,12 @@ function cds(text: string, base: Base): FileSchemaContent {
       }
       const w = lower(t);
       if (w === 'using') {
+        const path = cdsPath(toks, j + 1);
+        const as = path && lower(toks[path.next]) === 'as' && isCdsName(toks[path.next + 1]);
+        if (path && (as || toks[path.next]?.text === ';')) {
+          const name = path.steps.join('.');
+          usings.set(as ? cdsName(toks[path.next + 1]) : path.steps[path.steps.length - 1], path.namespace !== undefined ? `${path.namespace}::${name}` : name);
+        }
         j = cdsSkipDefinition(toks, j);
         continue;
       }
@@ -770,12 +841,20 @@ function cds(text: string, base: Base): FileSchemaContent {
         const open = toks.findIndex((x, k) => k > j && x.text === '{');
         if (open < 0) return;
         const close = cdsClose(toks, open);
+        definitions.add([...prefix, cdsName(nameTok)].join('.'));
         walk(open + 1, close, [...prefix, cdsName(nameTok)], depth + 1);
         j = close + 1;
         continue;
       }
       if ((w === 'entity' || w === 'view') && isCdsName(nameTok)) {
-        const open = toks.findIndex((x, k) => k > j && (x.text === '{' || x.text === ';'));
+        let open = toks.findIndex((x, k) => k > j && (x.text === '{' || x.text === ';'));
+        const relations: CdsRelation[] = [];
+        if (w === 'view' && open > 0 && lower(toks[open - 1]) === 'mixin') {
+          // `mixin { <associations> } into { <projection> }`
+          relations.push(...cdsMixins(toks, open));
+          const from = cdsClose(toks, open);
+          open = toks.findIndex((x, k) => k > from && (x.text === '{' || x.text === ';'));
+        }
         if (open < 0 || toks[open].text === ';') {
           j = cdsSkipDefinition(toks, j);
           continue;
@@ -783,7 +862,10 @@ function cds(text: string, base: Base): FileSchemaContent {
         const close = cdsClose(toks, open);
         const full = [...prefix, cdsName(nameTok)].join('.');
         const view = w === 'view';
-        const cols = view ? cdsViewColumns(toks, open, close) : { columns: cdsElements(toks, open, close), complete: true };
+        definitions.add(full);
+        const cols = view
+          ? cdsViewColumns(toks, open, close, new Set(relations.map((r) => r.relation.name ?? '')))
+          : { columns: cdsElements(toks, open, close, relations), complete: true };
         let next = close + 1;
         if (lower(toks[next]) === 'technical') {
           const tcOpen = toks.findIndex((x, k) => k > next && x.text === '{');
@@ -792,6 +874,8 @@ function cds(text: string, base: Base): FileSchemaContent {
         const tail = next;
         next = view ? cdsSkipDefinition(toks, next) : toks[next]?.text === ';' ? next + 1 : next;
         const order = view ? cdsViewOrder(toks, tail, next, cols.columns) : undefined;
+        if (view) relations.unshift(...cdsViewSources(toks, j + 2, next));
+        declared.push({ relations, scope: prefix });
         objects.push({
           ...base,
           kind: view ? 'view' : 'table',
@@ -815,8 +899,16 @@ function cds(text: string, base: Base): FileSchemaContent {
   };
   walk(i, toks.length, [], 0);
   const { schema } = found;
-  const withSchema = schema === null ? objects : objects.map((o) => ({ ...o, schema }));
-  return { objects: withSchema, declaredNamespace: namespace || undefined };
+  const names = { namespace, schema, definitions, objects: new Set(objects.map((o) => o.name)), usings };
+  const complete = objects.map((o, n) => {
+    const relations = declared[n].relations.map(({ target, relation }) => ({
+      ...relation,
+      target: cdsReference(target, declared[n].scope, names),
+      written: target.written,
+    }));
+    return { ...o, schema, ...(relations.length > 0 ? { relations } : {}) };
+  });
+  return { objects: complete, declaredNamespace: namespace || undefined };
 }
 
 // ---- synonyms (§2.6) -----------------------------------------------------------------------------------------------

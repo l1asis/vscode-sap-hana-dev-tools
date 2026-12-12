@@ -146,7 +146,7 @@ element    ::= { annotation } [ "key" ] [ "virtual" ] [ "masked" ] id ":" type_t
 - **Name:** `<namespace>::<context>.<...>.<entity>` (`namespace` `''` when the file declares none). The catalog writes CDS names this way: `sap.test.hana.db::myContext.myEntity`.
 - **Schema:** `@Schema: '<name>'` before the outermost definition `[XSC]`.
 - **Columns:** each element except `virtual` elements and associations (`Association`, `Composition`). The type is written up to the first of `not`, `null`, `default`, `generated`, `=`, `;` at depth 0. CDS types are kept as written (`String(100)`); structured element types are not expanded.
-- **View columns:** the items of the projection list in braces, named as in §2.1 (`as <alias>`, else the last path step).
+- **View columns:** the items of the projection list in braces (after `into` in a view with `mixin`), named as in §2.1 (`as <alias>`, else the last path step). An item that publishes an association of the `mixin` is no column.
 - `type`, `table type`, `AccessPolicy` and other definitions are skipped.
 
 ### 2.5 Names from the file `[XSC]`
