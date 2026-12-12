@@ -455,7 +455,7 @@ test('signature help: procedures with positional and named arguments, functions,
 });
 
 test('definition: objects, synonyms with their target, columns', () => {
-  const defs = (code: string) => findWorkspaceDefinitions(...at(code), WS).map((d) => `${d.file.slice(ROOT.length + 1)}@${d.start}-${d.end}`);
+  const defs = (code: string) => findWorkspaceDefinitions(...at(code), WS).map((d) => `${d.file!.slice(ROOT.length + 1)}@${d.start}-${d.end}`);
   assert.deepEqual(defs('SELECT * FROM "shop::Or|ders"'), ['db/src/Orders.hdbtable@13-27']);
   assert.deepEqual(defs('SELECT * FROM "shop::ORDERS|_SYN"'), ['db/src/syn.hdbsynonym@2-20', 'db/src/Orders.hdbtable@13-27']);
   assert.deepEqual(defs('SELECT o.STA|TUS FROM "shop::Orders" o'), ['db/src/Orders.hdbtable@52-58']);
@@ -500,7 +500,7 @@ test('table function returning a named table type: extraction, relation completi
   assert.match(hover('SELECT * FROM "acme.sales::tf_o|pen"(CURRENT_DATE)') ?? '', /FUNCTION "acme.sales::tf_open"\(IN SINCE DATE\) RETURNS "acme.sales::tt_order"/);
   assert.match(hover('SELECT o.AMO|UNT FROM "acme.sales::tf_open"(CURRENT_DATE) o') ?? '', /AMOUNT DECIMAL\(15, 2\)\n```\n\n_Column of "acme.sales::tt_order"_/);
   const defs = findWorkspaceDefinitions(...at('SELECT o.ORDER|_ID FROM "acme.sales::tf_open"(CURRENT_DATE) o'), ws);
-  assert.deepEqual(defs.map((d) => d.file.slice(ROOT.length + 1)), ['db/src/tt_order.hdbtabletype']);
+  assert.deepEqual(defs.map((d) => d.file!.slice(ROOT.length + 1)), ['db/src/tt_order.hdbtabletype']);
 });
 
 test('document symbols: objects with columns, parameters and library members', () => {

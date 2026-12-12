@@ -71,6 +71,7 @@ import {
   readName,
   splitTop,
   tokText,
+  typeEnd,
   up,
   type NameRead,
 } from './schema-tokens';
@@ -170,16 +171,6 @@ function writtenList(text: string, columns: readonly IndexedColumn[]): ResultCol
     out.push(text.slice(c.nameStart, c.nameEnd));
   }
   return { kind: 'list', columns: out };
-}
-
-/** A data type at `i` (`NVARCHAR(10)`, `"ns::TT"`, `s.t`, `INT ARRAY`); returns the index after it. */
-function typeEnd(code: readonly Token[], i: number, end: number): number {
-  if (!isName(code[i]) || i >= end) return i;
-  let j = i + 1;
-  while (j + 1 < end && code[j].text === '.' && isName(code[j + 1])) j += 2;
-  if (j < end && code[j].text === '(') j = closeOf(code, j) + 1;
-  if (j < end && up(code[j]) === 'ARRAY') j++;
-  return Math.min(j, end);
 }
 
 /** `PRIMARY KEY` (and `NOT NULL`) at depth 0 in `[a, b)`. */

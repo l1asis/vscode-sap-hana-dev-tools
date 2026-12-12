@@ -11,6 +11,7 @@
 import type { Token } from '../formatter/tokenizer';
 import { IndexTypes } from './sqlscript-index-types';
 import type { IndexedObject, IndexedParameter, ObjectReference, ResultOrder, SchemaIndex } from './schema-index';
+import { TableVariableColumns } from './table-variable-columns';
 import type { SqlScriptCall, SqlScriptCallArgument, SqlScriptRoutine, SqlScriptSymbol, SqlScriptSymbolTable } from './sqlscript-symbols';
 
 /** The workspace schema index and the key of the analyzed document in it, whose own objects are not read. */
@@ -76,6 +77,7 @@ export class Callees {
   private readonly aliases = new Map<SqlScriptRoutine, Map<string, ObjectReference>>();
   private code: readonly Token[] | undefined;
   private indexTypes: IndexTypes | undefined;
+  private tableVariables: TableVariableColumns | undefined;
 
   constructor(
     readonly table: SqlScriptSymbolTable,
@@ -90,10 +92,14 @@ export class Callees {
     for (const d of table.duplicates) if (d.symbol.kind === 'parameter') this.repeated.add(d.symbol.routine);
   }
 
-  /** The types of the index for this table (type-rules.md §6.4); `undefined` without the index. */
-  get types(): IndexTypes | undefined {
-    if (!this.source) return undefined;
-    return (this.indexTypes ??= new IndexTypes(this.source, this.table));
+  /** The types of the index for this table (type-rules.md §6.4); without the index, only those of table variables. */
+  get types(): IndexTypes {
+    return (this.indexTypes ??= new IndexTypes(this.source, this.table, () => this.variables));
+  }
+
+  /** The columns of the table variables of this table (type-rules.md §6.5). */
+  get variables(): TableVariableColumns {
+    return (this.tableVariables ??= new TableVariableColumns(this.table, this.types, this));
   }
 
   /** The procedure `call` calls, when it is certain. */

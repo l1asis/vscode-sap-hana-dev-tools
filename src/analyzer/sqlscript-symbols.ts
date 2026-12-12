@@ -1589,3 +1589,28 @@ export function resolveSqlScriptSymbols(text: string): SqlScriptSymbolTable {
     libraries,
   };
 }
+
+/**
+ * Tells whether the resolver's view of a symbol is certain (§9.2): `false` for a name that two symbols of one scope
+ * share, and for every symbol of a routine with `##IF` / `##ifdef` conditional compilation, whose scopes may be shifted.
+ */
+export function symbolGuard(table: SqlScriptSymbolTable): (symbol: SqlScriptSymbol) => boolean {
+  const ambiguous = new Set<number>();
+  const byName = new Map<string, SqlScriptSymbol>();
+  for (const s of table.symbols) {
+    const key = `${s.scope.id}\u0000${s.name}`;
+    const first = byName.get(key);
+    if (first) ambiguous.add(first.id).add(s.id);
+    else byName.set(key, s);
+  }
+  const conditional = new Map<SqlScriptRoutine, boolean>();
+  const isConditional = (routine: SqlScriptRoutine): boolean => {
+    let hit = conditional.get(routine);
+    if (hit === undefined) {
+      hit = table.tokens.some((t) => t.type === 'word' && t.text.startsWith('##') && t.start >= routine.start && t.start < routine.end);
+      conditional.set(routine, hit);
+    }
+    return hit;
+  };
+  return (symbol) => !ambiguous.has(symbol.id) && !isConditional(symbol.routine);
+}

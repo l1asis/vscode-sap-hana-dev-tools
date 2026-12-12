@@ -6,15 +6,17 @@
  * document's own objects not counted) and the type text reads as a type; anything else stays `unknown`, and the rules
  * built on the typer stay silent (type-rules.md §1 rule 1).
  *
- * Spec: `docs/specs/diagnostics/type-rules.md` §6.4, §8.2, §8.4. Pure TypeScript, no `vscode` import.
+ * Spec: `docs/specs/diagnostics/type-rules.md` §6.4, §6.5, §8.2, §8.4. Pure TypeScript, no `vscode` import.
  */
 import type { Token } from '../formatter/tokenizer';
 import { CDS_LANGUAGES } from './cds-columns';
+import type { ResultColumns } from './query-columns';
 import type { IndexedColumn, IndexedObject, IndexedObjectKind, ObjectReference } from './schema-index';
 import type { CalleeSource } from './sqlscript-callees';
 import type { SqlScriptSymbolTable } from './sqlscript-symbols';
 import { normalizeSqlScriptName } from './sqlscript-symbols';
-import { objectReference, parseSqlType, UNKNOWN_TYPE, type SqlColumnList, type SqlTableType, type SqlType, type SqlTypeSource } from './sqlscript-types';
+import { columnTypeOf, objectReference, parseSqlType, sqlColumns, type SqlColumnList, type SqlTableType, type SqlType, type SqlTypeSource } from './sqlscript-types';
+import type { TableObjects, TableVariableColumns } from './table-variable-columns';
 
 const isCode = (t: Token): boolean => t.type !== 'lineComment' && t.type !== 'blockComment';
 const isName = (t: Token | undefined): boolean => t?.type === 'qident' || (t?.type === 'word' && !t.text.includes(':'));
@@ -36,6 +38,8 @@ interface FromItem {
   readonly alias?: string;
   /** The name token, for a plain reference. */
   readonly nameToken?: Token;
+  /** A table variable (`:lt`): the offset where the reference starts. */
+  readonly variable?: number;
 }
 
 /** A query block: `SELECT` up to its end, with its `FROM` clause. */
@@ -50,9 +54,9 @@ interface QueryBlock {
 }
 
 /** The types of the index for one symbol table (type-rules.md §6.4). */
-export class IndexTypes implements SqlTypeSource {
+export class IndexTypes implements SqlTypeSource, TableObjects {
   private readonly objects = new Map<string, IndexedObject | null>();
-  private readonly columns = new Map<IndexedObject, SqlColumnList | undefined>();
+  private readonly lists = new Map<IndexedObject, SqlColumnList | undefined>();
   private code: readonly Token[] | undefined;
   private readonly indexOf = new Map<number, number>();
   /** Starts of the tokens the resolver links to a symbol, and the names of the symbols. */
@@ -63,8 +67,10 @@ export class IndexTypes implements SqlTypeSource {
   private readonly blocks = new Map<number, QueryBlock | null>();
 
   constructor(
-    private readonly source: CalleeSource,
-    private readonly table: SqlScriptSymbolTable
+    private readonly source: CalleeSource | undefined,
+    private readonly table: SqlScriptSymbolTable,
+    /** The columns of the table variables of the table (§6.5). */
+    private readonly variables: () => TableVariableColumns
   ) {}
 
   // ---- objects -----------------------------------------------------------------------------------------------------
@@ -78,10 +84,10 @@ export class IndexTypes implements SqlTypeSource {
     let hit = this.objects.get(key);
     if (hit === undefined) {
       hit = null;
-      const { index, file } = this.source;
-      for (const o of index.lookup(ref)) {
+      const { index, file } = this.source ?? {};
+      for (const o of index?.lookup(ref) ?? []) {
         if (o.file === file) continue;
-        const { object, complete } = index.follow(o);
+        const { object, complete } = index!.follow(o);
         if (!complete || (hit && hit !== object)) {
           hit = null;
           break;
@@ -98,30 +104,39 @@ export class IndexTypes implements SqlTypeSource {
    * element without `sqlType`, which may be structured and stand for several columns (type-rules.md §6.4).
    */
   private columnsOf(o: IndexedObject): SqlColumnList | undefined {
-    if (this.columns.has(o)) return this.columns.get(o);
+    if (this.lists.has(o)) return this.lists.get(o);
     let out: SqlColumnList | undefined;
     if (o.columns) {
       // A CDS type name (`Integer`, `Binary(n)`) must not be read as the SQL type of that name.
       const cds = CDS_LANGUAGES.has(o.language);
       const typeText = (c: IndexedColumn): string => (cds ? (c.sqlType ?? '') : c.type);
       const columns = o.columns.map((c) => {
-        const t = typeText(c) ? parseSqlType(typeText(c)) : UNKNOWN_TYPE;
-        return { name: c.name, type: (t.kind === 'scalar' && t.name) || t.kind === 'array' ? t : UNKNOWN_TYPE };
+        return { name: c.name, type: columnTypeOf(typeText(c)) };
       });
       out = {
         columns,
-        ...(this.source.index.knowsEveryColumn(o) ? {} : { columnsComplete: false as const }),
+        ...(this.source!.index.knowsEveryColumn(o) ? {} : { columnsComplete: false as const }),
         ...(o.columnsOrdered === false ? { columnsOrdered: false as const } : {}),
       };
     }
-    this.columns.set(o, out);
+    this.lists.set(o, out);
     return out;
   }
 
-  tableType(ref: ObjectReference): SqlTableType | undefined {
+  typeNamed(ref: ObjectReference): SqlTableType | undefined {
     const o = this.one(ref, ['tableType']);
     if (!o) return undefined;
     return { kind: 'table', ...this.columnsOf(o) };
+  }
+
+  columns(ref: ObjectReference): ResultColumns | undefined {
+    const o = this.one(ref, ['table', 'view', 'function']);
+    return o && this.source!.index.resultOf(o);
+  }
+
+  tableType(ref: ObjectReference): ResultColumns | undefined {
+    const o = this.one(ref, ['tableType']);
+    return o && this.source!.index.resultOf(o);
   }
 
   tableColumns(ref: ObjectReference): SqlColumnList | undefined {
@@ -162,9 +177,18 @@ export class IndexTypes implements SqlTypeSource {
       if (matches.length !== 1) return undefined;
       item = matches[0];
     }
-    if (!item.ref || !item.nameToken || !this.isTable(item)) return undefined;
-    const type = this.tableColumns(item.ref)?.columns.find((c) => c.name === name)?.type;
+    const type = this.itemColumns(item)?.columns.find((c) => c.name === name)?.type;
     return type && type.kind !== 'unknown' ? type : undefined;
+  }
+
+  /** The columns of an item of a `FROM` clause: a table or view of the index, or a table variable. */
+  private itemColumns(item: FromItem): SqlColumnList | undefined {
+    if (item.variable !== undefined) {
+      const symbol = this.variables().symbolAt(item.variable);
+      const result = symbol && this.variables().certain(symbol);
+      return result && sqlColumns(result);
+    }
+    return item.ref && item.nameToken && this.isTable(item) ? this.tableColumns(item.ref) : undefined;
   }
 
   private tokens(): readonly Token[] {
@@ -317,8 +341,15 @@ export class IndexTypes implements SqlTypeSource {
   }
 }
 
-/** One `FROM` item: `[<schema> .] <name> [[AS] <alias>]`, or anything else with only its alias. */
+/** One `FROM` item: `[<schema> .] <name> [[AS] <alias>]`, `:<table variable>` with an alias, or anything else with only its alias. */
 function fromItem(tokens: readonly Token[]): FromItem {
+  const colon = tokens[0]?.text === ':' && tokens[1]?.type === 'qident';
+  if (tokens[0]?.type === 'var' || colon) {
+    const at = colon ? 1 : 0;
+    const rest = tokens.slice(at + (up(tokens[at + 1]) === 'AS' ? 2 : 1));
+    if (rest.length > 1 || (rest.length === 1 && !isName(rest[0]))) return {};
+    return { variable: tokens[0].start, name: normalizeSqlScriptName(tokens[at]), ...(rest.length === 1 ? { alias: normalizeSqlScriptName(rest[0]) } : {}) };
+  }
   let k = 0;
   let dangling = false;
   const parts: Token[] = [];

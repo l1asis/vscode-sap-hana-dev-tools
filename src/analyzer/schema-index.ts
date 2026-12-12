@@ -447,7 +447,7 @@ export class SchemaIndex {
     const view = views?.get(o);
     if (!view) return;
     views!.delete(o);
-    const result = queryColumns(view.query, new Map(), (ref) => this.columnsRead(ref, o));
+    const result = queryColumns(view.query, new Map(), { object: (ref) => this.columnsRead(ref, o) });
     const cds = CDS_LANGUAGES.has(o.language);
     // a column list names the columns of the query by position
     const listed = o.columns && o.columnsComplete !== false && !cds ? withColumnList(result, o.columns.map((c) => c.name)) : undefined;

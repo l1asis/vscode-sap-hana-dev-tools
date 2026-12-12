@@ -9,6 +9,7 @@
  */
 import { tokenize, type Token } from '../formatter/tokenizer';
 import { SQL_FUNCTIONS, type SqlFunctionEntry } from '../sql/sql-catalog';
+import type { ResultColumns } from './query-columns';
 import type { ObjectReference } from './schema-index';
 import type { Callees } from './sqlscript-callees';
 import type { SqlScriptOccurrence, SqlScriptSymbol, SqlScriptSymbolTable } from './sqlscript-symbols';
@@ -189,7 +190,7 @@ function scalarType(name: string, args: readonly number[]): SqlScalarType | unde
  */
 export interface SqlTypeSource {
   /** `<table_type>`: the table type that `ref` names, with its columns. */
-  tableType(ref: ObjectReference): SqlTableType | undefined;
+  typeNamed(ref: ObjectReference): SqlTableType | undefined;
   /** The columns of the table or view that `ref` names (`TABLE LIKE`, `ROW LIKE`, `LIKE <table>.<column>`). */
   tableColumns(ref: ObjectReference): SqlColumnList | undefined;
   /** The type of a call of the scalar function that `ref` names: its one return value. */
@@ -366,7 +367,7 @@ function tableTypeNamed(code: readonly Token[], start: number, stop: number, sou
   const parts = namePartsIn(code, start, stop);
   if (!parts) return UNKNOWN_TYPE;
   const ref = objectReference(parts);
-  const resolved = ref ? source?.tableType(ref) : undefined;
+  const resolved = ref ? source?.typeNamed(ref) : undefined;
   return resolved ?? { kind: 'unknown', typeName: parts.map(normalizeSqlScriptName).join('.') };
 }
 
@@ -377,6 +378,27 @@ function tableTypeNamed(code: readonly Token[], start: number, stop: number, sou
 export function parseSqlType(text: string, source?: SqlTypeSource): SqlType {
   const code = tokenize(text, { collapseFormatOff: false }).filter(isCode);
   return declaredType(code, 0, code.length, source);
+}
+
+/** The type of a column with the type text `text`: a built-in scalar or array type, else unknown (§6.4). */
+export function columnTypeOf(text: string | undefined): SqlType {
+  const t = text ? parseSqlType(text) : UNKNOWN_TYPE;
+  return (t.kind === 'scalar' && t.name) || t.kind === 'array' ? t : UNKNOWN_TYPE;
+}
+
+/**
+ * The columns that a query returns or a table variable has (§6.5). A column without a name, or a name given twice,
+ * leaves them in part: SAP HANA derives or rejects such a name.
+ */
+export function sqlColumns(result: ResultColumns): SqlColumnList {
+  const count = new Map<string, number>();
+  for (const { name } of result.columns) count.set(name, (count.get(name) ?? 0) + 1);
+  const certain = (name: string): boolean => name !== '' && count.get(name) === 1;
+  return {
+    columns: result.columns.filter((c) => c.name !== '').map((c) => ({ name: c.name, type: columnTypeOf(certain(c.name) ? c.sqlType : undefined) })),
+    ...(result.complete && result.columns.every((c) => certain(c.name)) ? {} : { columnsComplete: false as const }),
+    ...(result.ordered ? {} : { columnsOrdered: false as const }),
+  };
 }
 
 /**
@@ -886,13 +908,19 @@ export function createSqlScriptTyper(
     return typeOfExpression(code, a, b, scope);
   };
 
+  /** The columns that a table variable is bound to, when they are certain (§6.5). */
+  const tableColumns = (symbol: SqlScriptSymbol): SqlTableType | undefined => {
+    const result = callees?.variables.certain(symbol);
+    return result && { kind: 'table', ...sqlColumns(result) };
+  };
+
   const declared = (symbol: SqlScriptSymbol): SqlType => {
     const { detail } = symbol;
     switch (symbol.kind) {
       case 'cursor':
         return { kind: 'cursor' };
       case 'table-variable':
-        return symbol.detail.boundByCall ? boundByCall(symbol) : { kind: 'table' };
+        return tableColumns(symbol) ?? (symbol.detail.boundByCall ? boundByCall(symbol) : { kind: 'table' });
       case 'condition':
       case 'loop-variable':
         return UNKNOWN_TYPE;
@@ -902,9 +930,11 @@ export function createSqlScriptTyper(
     if (!detail.type) return UNKNOWN_TYPE;
     const [a, b] = tokenRange(detail.type.start, detail.type.end);
     if (b === a + 1 && up(code[a]) === 'AUTO') {
-      return detail.initializer ? withoutLiteral(typeOfRange(detail.initializer.value.start, detail.initializer.value.end)) : UNKNOWN_TYPE;
+      return tableColumns(symbol) ?? (detail.initializer ? withoutLiteral(typeOfRange(detail.initializer.value.start, detail.initializer.value.end)) : UNKNOWN_TYPE);
     }
-    return declaredType(code, a, b, source);
+    const type = declaredType(code, a, b, source);
+    // `TABLE LIKE :lt`: the columns of another table variable
+    return type.kind === 'table' && !type.columns ? (tableColumns(symbol) ?? type) : type;
   };
 
   function typeOfSymbol(symbol: SqlScriptSymbol): SqlType {

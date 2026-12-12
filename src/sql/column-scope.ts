@@ -9,7 +9,7 @@ import {
   cteColumns,
   sourceColumns,
   sourcesNamed,
-  type ObjectColumns,
+  type QueryReader,
   type QueryCte,
   type QuerySource,
   type ResultColumn,
@@ -18,6 +18,7 @@ import {
 import { fromSources, readCtes, readSelect, readSource } from '../analyzer/query-shape';
 import { closeOf, findTop, isName, readName, up } from '../analyzer/schema-tokens';
 import type { IndexedObject, ObjectReference, SchemaIndex } from '../analyzer/schema-index';
+import type { TableVariableColumns } from '../analyzer/table-variable-columns';
 import type { Token } from '../formatter/tokenizer';
 
 /** One query or DML statement around the position. */
@@ -203,7 +204,10 @@ function dmlSources(code: readonly Token[], i: number, word: string): { target: 
 
 /** `true` when the `(` at `open` is the column list of the `INSERT INTO`, `UPSERT` or `REPLACE` at `i`. */
 function isColumnList(code: readonly Token[], i: number, open: number): boolean {
-  let j = readName(code, up(code[i + 1]) === 'INTO' ? i + 2 : i + 1)?.next ?? -1;
+  const at = up(code[i + 1]) === 'INTO' ? i + 2 : i + 1;
+  // `INSERT INTO :lt (c1, c2)`: a table variable
+  if (code[at]?.type === 'var' || code[at]?.text === ':') return open === at + (code[at].type === 'var' ? 1 : 2);
+  let j = readName(code, at)?.next ?? -1;
   if (up(code[j]) === 'PARTITION') j = code[j + 1]?.text === '(' ? closeOf(code, j + 1) + 1 : j + 2;
   if (up(code[j]) === 'AS') j++;
   if (j < open && isName(code[j]) && up(code[j]) !== 'VALUES') j++;
@@ -296,15 +300,29 @@ function collectWiths(code: readonly Token[], from: number, withs: { at: number;
   }
 }
 
-/** The table references of a place with the columns that the index gives them, by scope. */
-export function visibleSources(place: ColumnPlace, index: SchemaIndex): readonly (readonly VisibleSource[])[] {
+/**
+ * The table references of a place with their columns, by scope: those that the index gives, and those that the table
+ * variables have at the offset `at`.
+ */
+export function visibleSources(
+  place: ColumnPlace,
+  index: SchemaIndex,
+  variables: TableVariableColumns,
+  at: number
+): readonly (readonly VisibleSource[])[] {
   const objectOf = (ref: ObjectReference): IndexedObject | undefined => {
     const object = index.resolve(ref)?.object;
     return object && index.columnOwner(object);
   };
-  const read: ObjectColumns = (ref) => {
-    const object = objectOf(ref);
-    return object && index.resultOf(object);
+  const read: QueryReader = {
+    object: (ref) => {
+      const object = objectOf(ref);
+      return object && index.resultOf(object);
+    },
+    variable: (start) => {
+      const symbol = variables.symbolAt(start);
+      return symbol && variables.at(symbol, at);
+    },
   };
   const ctes = cteColumns(place.ctes, new Map(), read);
   return place.scopes.map(({ sources }) =>

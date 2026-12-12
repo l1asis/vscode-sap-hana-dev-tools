@@ -18,6 +18,9 @@ import {
   type ObjectReference,
   type SchemaIndex,
 } from '../analyzer/schema-index';
+import { calleesOf } from '../analyzer/sqlscript-callees';
+import { sqlScriptSymbolsOf } from '../analyzer/sqlscript-rename';
+import { TableVariableColumns } from '../analyzer/table-variable-columns';
 import {
   columnNamed,
   columnPlaceAt,
@@ -214,6 +217,30 @@ function qualifierObject(index: SchemaIndex, stmt: readonly Token[], qualifier: 
 /** The object whose columns a qualifier reads (§3.3). */
 const columnOwner = (index: SchemaIndex, o: IndexedObject | undefined): IndexedObject | undefined => o && index.columnOwner(o);
 
+// ---- table variables (§6.3) -----------------------------------------------------------------------------------------
+
+/** The columns of the SQLScript table variables of `text`, with the objects that the features take for a name (§3.2). */
+function tableVariablesOf(text: string, index: SchemaIndex): TableVariableColumns {
+  const table = sqlScriptSymbolsOf(text);
+  const result = (ref: ObjectReference): ReturnType<SchemaIndex['resultOf']> => {
+    const object = index.resolve(ref)?.object;
+    return object && index.resultOf(object);
+  };
+  return new TableVariableColumns(table, { columns: result, tableType: result }, calleesOf(table, { index }));
+}
+
+/** The index of the first token of the variable that ends at the token `k`: `:lt`, `:"Lt"`, or a bare `lt`. */
+const variableStart = (code: readonly Token[], k: number): number => (code[k]?.type === 'qident' && code[k - 1]?.text === ':' && code[k - 1].end === code[k].start ? k - 1 : k);
+
+/** The table variable that the token `k` names, with its columns at `offset`; `undefined` for anything else. */
+function variableSource(code: readonly Token[], k: number, variables: TableVariableColumns, offset: number): VisibleSource | undefined {
+  const token = code[variableStart(code, k)];
+  const symbol = token && variables.symbolAt(token.start);
+  const result = symbol && variables.at(symbol, offset);
+  if (!result) return undefined;
+  return { source: { written: code[k].type === 'var' ? code[k].text : `:${code[k].text}` }, result };
+}
+
 // ---- cards (§6.4) --------------------------------------------------------------------------------------------------
 
 const KIND_LABELS: Readonly<Record<IndexedObjectKind, string>> = {
@@ -370,15 +397,26 @@ export function getWorkspaceCompletions(
   const replaceEnd = frag.quoted && text[offset] === '"' ? offset + 1 : offset;
   const last = before[before.length - 1];
 
+  const blanked = withoutFragment(text, frag, offset, replaceEnd);
+
+  // `:<table variable>.`: a cell, or a column in a query; at the start of a statement only an operator can follow
+  const named = before.length - 2;
+  if (last?.text === '.' && last.end === frag.start && (before[named]?.type === 'var' || variableStart(before, named) < named)) {
+    const prev = before[variableStart(before, named) - 1];
+    if (!prev || prev.text === ';' || /^(?:BEGIN|THEN|ELSE|DO|LOOP)$/.test(up(prev))) return null;
+    const source = variableSource(before, named, tableVariablesOf(blanked, index), frag.start);
+    return source ? columnItems(index, source, frag, replaceEnd) : null;
+  }
+
   // `<qualifier>.`: columns of an alias or object of the statement, or the objects of a schema
   if (last?.text === '.' && last.end === frag.start && isName(before[before.length - 2])) {
     const qualTok = before[before.length - 2];
     const qualifier = normalizeNamePart(qualTok.text);
     const twoParts = before[before.length - 3]?.text === '.' && isName(before[before.length - 4]);
-    const code = codeOf(withoutFragment(text, frag, offset, replaceEnd));
+    const code = codeOf(blanked);
     // `FROM <schema>.`: the qualifier is no table reference
     const place = twoParts || objectPositionAt(before, before.length - 2) ? null : columnPlaceAt(code, tokenAt(code, frag.start), false);
-    const source = place && qualifiedSource(visibleSources(place, index), qualifier);
+    const source = place && qualifiedSource(visibleSources(place, index, tableVariablesOf(blanked, index), frag.start), qualifier);
     if (source) return columnItems(index, source, frag, replaceEnd);
     const owner = twoParts
       ? columnOwner(index, index.resolve({ schema: normalizeNamePart(before[before.length - 4].text), name: qualifier })?.object)
@@ -394,10 +432,10 @@ export function getWorkspaceCompletions(
   const position = objectPositionAt(before, before.length);
   // `LIKE` names a type in a declaration and starts an operand in a condition
   if (!position || position === 'type') {
-    const code = codeOf(withoutFragment(text, frag, offset, replaceEnd));
+    const code = codeOf(blanked);
     const place = columnPlaceAt(code, tokenAt(code, frag.start));
-    const sources = place ? visibleSources(place, index).flat() : [];
-    if (place && sources.length > 0) return unqualifiedItems(index, sources, place.target, frag, replaceEnd);
+    const scopes = place ? visibleSources(place, index, tableVariablesOf(blanked, index), frag.start) : [];
+    if (place && scopes.some((s) => s.length > 0)) return unqualifiedItems(index, scopes, place.target, frag, replaceEnd);
   }
   if (!position) return null;
   return objectCandidates(index, frag, replaceEnd, position, undefined);
@@ -452,19 +490,25 @@ function columnItems(
 
 /**
  * The columns of every table reference at a position without a qualifier (§6.2). A name that several references have is
- * offered once for each, qualified. `target`: the position takes the bare name of a column of the changed table.
+ * offered once for each, qualified; so is a name that a reference whose columns are not all known may have, too.
+ * `target`: the position takes the bare name of a column of the changed table.
  */
 function unqualifiedItems(
   index: SchemaIndex,
-  sources: readonly VisibleSource[],
+  scopes: readonly (readonly VisibleSource[])[],
   target: boolean,
   frag: Fragment,
   replaceEnd: number
 ): WorkspaceCompletion[] {
   const count = new Map<string, number>();
-  for (const { result } of sources) for (const name of new Set(result?.columns.map((c) => c.name))) count.set(name, (count.get(name) ?? 0) + 1);
-  const shared = (name: string): boolean => !target && count.get(name)! > 1;
-  const items = sources.flatMap((s) => columnItems(index, s, frag, replaceEnd, shared));
+  for (const { result } of scopes.flat()) for (const name of new Set(result?.columns.map((c) => c.name))) count.set(name, (count.get(name) ?? 0) + 1);
+  const items = scopes.flatMap((scope, i) =>
+    scope.flatMap((s) => {
+      // a name of the query itself hides that of a query around it, so only the references up to this query count
+      const hidden = scopes.slice(0, i + 1).flat().some((other) => other !== s && !other.result?.complete);
+      return columnItems(index, s, frag, replaceEnd, (name) => !target && (hidden || count.get(name)! > 1));
+    })
+  );
   const inserts = new Set<string>();
   return items.filter((i) => !inserts.has(i.insertText) && !!inserts.add(i.insertText));
 }
@@ -521,7 +565,7 @@ export type WorkspaceTarget =
       readonly start: number;
       readonly end: number;
     }
-  /** A column that only a query of the text defines. */
+  /** A column that only the text defines: an item of a query, a column of a declared table type. */
   | { readonly type: 'result'; readonly column: ResultColumn; readonly source: string; readonly start: number; readonly end: number };
 
 /** The workspace object or column under `offset` (§6.4 positions), or `null`. */
@@ -540,11 +584,20 @@ export function workspaceTargetAt(text: string, offset: number, index: SchemaInd
       : { type: 'result', column: c, source: source.written ? `\`${source.written}\`` : 'a query of the statement', ...at };
   };
 
+  const variables = (): TableVariableColumns => tableVariablesOf(text, index);
+
+  // `:lt.<column>`, `lt.<column>[<i>]`
+  if (at === parts.length - 1 && code[k - 1]?.text === '.' && code[k - 1].end === tok.start && (parts.length === 1 || parts.length === 2)) {
+    const source = variableSource(code, k - 2, variables(), tok.start);
+    const c = source && columnNamed(source, normalizeNamePart(tok.text));
+    if (c) return result(c, source);
+  }
+
   // `<qualifier>.<column>`
   if (parts.length >= 2 && at === parts.length - 1) {
     const qualifier = normalizeNamePart(parts[parts.length - 2].text);
     const place = parts.length === 2 ? columnPlaceAt(code, k, false) : null;
-    const source = place && qualifiedSource(visibleSources(place, index), qualifier);
+    const source = place && qualifiedSource(visibleSources(place, index, variables(), tok.start), qualifier);
     if (source) {
       const c = columnNamed(source, normalizeNamePart(tok.text));
       return c ? result(c, source) : null;
@@ -562,7 +615,7 @@ export function workspaceTargetAt(text: string, offset: number, index: SchemaInd
   const ref = refOf(parts.slice(0, at + 1));
   const position = objectPositionAt(code, first);
   if (parts.length === 1 && (position === null || position === 'type')) {
-    const hit = unqualifiedAt(code, k, index);
+    const hit = unqualifiedAt(code, k, index, variables);
     if (hit) return result(hit.column, hit.source);
   }
   if (position === null && !ref.name.includes('::')) return null;
@@ -571,11 +624,11 @@ export function workspaceTargetAt(text: string, offset: number, index: SchemaInd
 }
 
 /** The column that the name at `k` reads without a qualifier (§6.4), or `undefined`. */
-function unqualifiedAt(code: readonly Token[], k: number, index: SchemaIndex): ReturnType<typeof unqualifiedColumn> {
+function unqualifiedAt(code: readonly Token[], k: number, index: SchemaIndex, variables: () => TableVariableColumns): ReturnType<typeof unqualifiedColumn> {
   const tok = code[k];
   if (code[k + 1]?.text === '(' || (tok.type === 'word' && RESERVED.has(up(tok)))) return undefined;
   const place = columnPlaceAt(code, k);
-  return place ? unqualifiedColumn(place, visibleSources(place, index), normalizeNamePart(tok.text)) : undefined;
+  return place ? unqualifiedColumn(place, visibleSources(place, index, variables(), tok.start), normalizeNamePart(tok.text)) : undefined;
 }
 
 export interface WorkspaceHover {
@@ -597,7 +650,8 @@ export function getWorkspaceHover(text: string, offset: number, index: SchemaInd
 }
 
 export interface WorkspaceLocation {
-  readonly file: string;
+  /** Absent for a place in the text itself. */
+  readonly file?: string;
   readonly start: number;
   readonly end: number;
 }
@@ -607,7 +661,11 @@ const nameLocation = (o: IndexedObject): WorkspaceLocation => ({ file: o.file, s
 /** Where the object or column under `offset` is defined (§6.6). */
 export function findWorkspaceDefinitions(text: string, offset: number, index: SchemaIndex): WorkspaceLocation[] {
   const target = workspaceTargetAt(text, offset, index);
-  if (!target || target.type === 'result') return [];
+  if (!target) return [];
+  if (target.type === 'result') {
+    const { start, end } = target.column;
+    return start !== undefined && end !== undefined ? [{ start, end }] : [];
+  }
   if (target.type === 'column') {
     const c = target.column;
     return [c.nameStart !== undefined && c.nameEnd !== undefined ? { file: target.object.file, start: c.nameStart, end: c.nameEnd } : nameLocation(target.object)];

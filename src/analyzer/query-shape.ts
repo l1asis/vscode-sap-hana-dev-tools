@@ -223,12 +223,12 @@ export function readSource(code: readonly Token[], s: number, end: number): Quer
     const query = readQuery(code, first + 1, close);
     return [{ ...alias, ...(query ? { query } : {}) }];
   }
-  // `:lt`, `:"lt"`: a table variable, whose columns the index does not know
+  // `:lt`, `:"lt"`: a table variable; without an alias its columns are written `:lt.c`
   const colon = t.text === ':' && code[first + 1]?.type === 'qident';
   if (t.type === 'var' || colon) {
     const name = colon ? code[first + 1].text : t.text.slice(1);
     const alias = readAlias(code, first + (colon ? 2 : 1), end);
-    return [alias.name !== undefined ? alias : { name: normalizeNamePart(name), written: name }];
+    return [{ variable: t.start, name: normalizeNamePart(name), written: `:${name}`, ...alias }];
   }
   if (!isName(t) || (t.type === 'word' && RESERVED.has(up(t)))) return [{}];
   const name = readName(code, first)!;

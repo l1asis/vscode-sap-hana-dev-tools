@@ -20,7 +20,7 @@
 > - SAP HANA Core Data Services (CDS) Reference for SAP HANA Platform (2.0 SPS 08), "CDS Primitive Data Types", "CDS Primitive Data Types in XS Advanced", "SAP HANA to CDS Data-Type Mapping", "CDS Annotations", "CDS Entity Syntax Options", "CDS Entity Syntax Options in XS Advanced", "CDS Structured Type Definition", "CDS Associations"
 > - SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA SQLScript Reference (QRC 3/2026), "SQL DML Statements on Table Variables", "Modifying the Content of Table Variables", "Supported Error Codes" (`ERR_SQL_INV_COLUMN` 260, `ERR_SQL_MANY_VALUES` 269, `ERR_SQL_FEW_VALUES` 270, `ERR_SQL_DPLC_COLUMN` 272); SAP HANA SQL Reference Guide for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA Database SQL Reference Guide (QRC 3/2026), "INSERT Statement (Data Manipulation)"
 >
-> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `406`) and `src/analyzer/sqlscript-kinds.ts` (`HANA-LINT-407`), `src/analyzer/sqlscript-literals.ts` (`HANA-LINT-408`, `409`), `src/analyzer/sqlscript-calls.ts` (`HANA-LINT-410`), `src/analyzer/sqlscript-functions.ts` (`HANA-LINT-411`), `src/analyzer/sqlscript-inserts.ts` (`HANA-LINT-412`), `src/analyzer/sqlscript-type-names.ts` (`HANA-LINT-413`), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8). The called procedure of a `CALL` (§11.2), for `HANA-LINT-401` – `403`, `407`, `410` and `HANA-LINT-008`: `src/analyzer/sqlscript-callees.ts`, on the workspace schema index (`workspace-index.md`). Type model and expression typer: `src/analyzer/sqlscript-types.ts` (§6 – §8), on the catalog `docs/specs/catalogs/type-conversions.json` (generated `src/analyzer/type-catalog.ts`, `npm run build:reference-catalogs`); the types of other files from the workspace schema index: `src/analyzer/sqlscript-index-types.ts` (§6.4).
+> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `406`) and `src/analyzer/sqlscript-kinds.ts` (`HANA-LINT-407`), `src/analyzer/sqlscript-literals.ts` (`HANA-LINT-408`, `409`), `src/analyzer/sqlscript-calls.ts` (`HANA-LINT-410`), `src/analyzer/sqlscript-functions.ts` (`HANA-LINT-411`), `src/analyzer/sqlscript-inserts.ts` (`HANA-LINT-412`), `src/analyzer/sqlscript-type-names.ts` (`HANA-LINT-413`), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8). The called procedure of a `CALL` (§11.2), for `HANA-LINT-401` – `403`, `407`, `410` and `HANA-LINT-008`: `src/analyzer/sqlscript-callees.ts`, on the workspace schema index (`workspace-index.md`). Type model and expression typer: `src/analyzer/sqlscript-types.ts` (§6 – §8), on the catalog `docs/specs/catalogs/type-conversions.json` (generated `src/analyzer/type-catalog.ts`, `npm run build:reference-catalogs`); the types of other files from the workspace schema index: `src/analyzer/sqlscript-index-types.ts` (§6.4); the columns of table variables: `src/analyzer/table-variable-columns.ts` (§6.5).
 
 The rules of this file check that a SQLScript value or variable is used as its declaration allows, that every variable a routine assigns is declared once, and that every condition it signals or handles is declared. §6 – §8 define the types that the type checks compare: they report nothing by themselves. §9 checks the kind of a value (scalar, table, array, cursor) against its position, §10 a literal against the type of its target, §11 the arguments of a `CALL` against the parameters of the called procedure, §12 the arguments of a built-in function against its signatures and parameter types, §13 the values of an insert into a table variable against its columns, §14 a table type name that the workspace schema index does not hold against the names it does.
 
@@ -284,13 +284,13 @@ The typer reads the type text of a declaration (`SqlScriptSymbolDetail.type`, `s
 | `<type> [( <n> [, <m>] )] ARRAY` | `array` of that `scalar` |
 | `TABLE ( <column> <type> {, ...} ) [SEARCH KEY ( ... )]` | `table` with the columns; a column's `NOT NULL` and `PRIMARY KEY` after its type are ignored, and a `PRIMARY KEY ( ... )` item is no column ("SQL DML Statements on Table Variables" § Constraints) |
 | `ROW ( <column> <type> {, ...} )` | `row` with the columns |
-| `TABLE LIKE ...`, `ROW LIKE ...`; `TABLE (...)`, the any table type of "Any Table Type Parameter" | `table` / `row`, columns not known; with the columns of a table or view of the index (§6.4) |
+| `TABLE LIKE ...`, `ROW LIKE ...`; `TABLE (...)`, the any table type of "Any Table Type Parameter" | `table` / `row`, columns not known; with the columns of a table or view of the index (§6.4), and for `TABLE LIKE :<name>` those of the table variable (§6.5) |
 | `LIKE <table>.<column>` (the type of a column) | the column's type, for a table or view of the index (§6.4); else `unknown` |
 | `<name>`, `<schema>.<name>` that is no built-in type, `SEARCH KEY (...)` allowed after it | the table type of the index it names, a `table` with its columns (§6.4); else `unknown` with the type name |
 | `AUTO` | the type of the default value (§8), without its literal |
 | a trailing `NOT NULL` | ignored |
 
-A symbol's type by its kind (`sql-intellisense.md` §8.1): a parameter, header declaration, `DECLARE` variable and cursor parameter take their declared type; a cursor is `cursor`; an implicit table variable is `table` without columns, and one that a `CALL` binds to an `OUT` table parameter of a known procedure (§11.2) takes that parameter's type, columns included; a condition and a `FOR` loop variable are `unknown` (the guides give the loop variable no type).
+A symbol's type by its kind (`sql-intellisense.md` §8.1): a parameter, header declaration, `DECLARE` variable and cursor parameter take their declared type; a cursor is `cursor`; an implicit table variable is `table` with the columns of §6.5, and one that a `CALL` binds to an `OUT` table parameter of a known procedure (§11.2) takes that parameter's type, columns included; a condition and a `FOR` loop variable are `unknown` (the guides give the loop variable no type).
 
 ### 6.3 Literals
 
@@ -374,7 +374,7 @@ The workspace schema index (`workspace-index.md`) holds the table types, tables,
   - **Views:** a column of a CDS view has the SQL type of the column it reads (`workspace-index.md` §3.8), and an expression is one column of type `unknown`. An item whose path leads to no known column may publish an association or a structured element, so it is `unknown` and makes the list partial.
   - **Letter case:** an element keeps its letter case as the column name (`workspace-index.md` §2.4), so SQL names the column of `created` as `"created"`. An unquoted `created` is `CREATED`, which the entity does not have: `unknown`.
 - **Functions:** `RETURNS <type>` or `RETURNS <name> <type>`, one value of a built-in scalar or array type. Several return values, a table function (`RETURNS TABLE`, a returned table type) and any other text are `unknown`.
-- Unknown, and silent: every reference without the index (the command line and the tests, or `hanasql.sql.workspaceIndex` `false`); no match; two matches that end at different objects (one table type in two files); a match of another kind (a table named as a table type, a procedure called as a function); a synonym the index does not resolve; an object of the analyzed document itself.
+- Unknown, and silent: every reference to another file without the index (the command line and the tests, or `hanasql.sql.workspaceIndex` `false`); no match; two matches that end at different objects (one table type in two files); a match of another kind (a table named as a table type, a procedure called as a function); a synonym the index does not resolve; an object of the analyzed document itself.
 
 ```sql
 -- Another file: TYPE "app::tt_orders" AS TABLE (id INTEGER, created TIME)
@@ -414,6 +414,42 @@ AS BEGIN
   INSERT INTO :lt_picks ("no", "item") VALUES (1, 2);       -- HANA-LINT-412: the column is "item.id"
   INSERT INTO :lt_picks VALUES (1, :lv_unit, 7);            -- no finding: three columns, in an order that is not certain
 END
+```
+
+### 6.5 Columns of Table Variables
+
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "Table Variable Type Definition" § Description, "Referencing Variables", "Index-Based Cell Access to Table Variables"; SAP HANA Cloud, SAP HANA SQLScript Reference, the same topics
+
+A table variable with a declared type keeps it: SAP HANA checks every assignment against it. One without a declaration takes its type from what it is assigned, and is visible in the whole routine, whichever block assigns it first.
+
+| Table variable | Columns |
+| :--- | :--- |
+| declared, or a parameter, with `TABLE (...)` | the listed ones |
+| ... with a table type, `TABLE LIKE <table>` | those of the object of the index (§6.4) |
+| ... with `TABLE LIKE :<name>` | those of the other variable at the declaration |
+| `<name> = <query>`, `DECLARE <name> AUTO = <query>` | those that the query returns, by the rules of `workspace-index.md` §3.8; `FROM :<other>` reads the columns of the other variable |
+| `<name> = :<other>` | those of the other variable |
+| an output argument of a `CALL` | those of the parameter, when the procedure is known (§11.2) |
+| `UNNEST`, `CE_*`, `APPLY_FILTER`, `MAP_MERGE`, dynamic SQL, `TABLE (...)` as the any table type | not known |
+
+- **Binding:** each statement of the last four rows binds the variable. A reference reads the last binding above it in the text. So `lt = SELECT * FROM :lt` reads what `lt` was bound to before.
+- **Certain columns:** the type model has columns for a variable only when they do not depend on the way through the routine: every binding is known and gives the same names and types in the same order, and every variable that a binding reads has certain columns, too. Otherwise the variable is a `table` without columns. The columns stay unknown as well for the symbols that §9.2 does not trust: a name that two symbols of one scope share, a routine with conditional compilation, a member routine of a `LIBRARY`.
+- **In part:** the list is partial (§6.4) when the query has a `*` over a source that is not known in full, an item without a name, or a name twice. SAP HANA derives the name of such an item, or rejects the query.
+- Completion, hover and definition (`workspace-index.md` §6.3) take the last binding above the cursor, also when the bindings differ.
+- **Without the index**, declared columns and the queries over them are known; tables, views and table types of other files are not.
+
+```sql
+PROCEDURE "app::p_variables" (IN it_open TABLE (id INTEGER, due TIME), OUT ev_stamp TIMESTAMP)
+AS BEGIN
+  lt_due = SELECT id, due FROM :it_open;
+  ev_stamp = ADD_NANO100(:lt_due.due[1], 1);       -- HANA-LINT-411: TIME, and the function takes TIMESTAMP
+  INSERT INTO :lt_due VALUES (1);                  -- HANA-LINT-412: 2 columns, 1 value
+  lt_next = SELECT id FROM :it_open;
+  IF :ev_stamp IS NULL THEN
+    lt_next = SELECT due FROM :it_open;            -- other columns: those of lt_next are not certain
+  END IF;
+  INSERT INTO :lt_next VALUES (1, 2);              -- no finding
+END;
 ```
 
 ## 7. Conversion Catalog
@@ -522,18 +558,18 @@ Operators bind as in "Operators" § Operator Precedence: unary `+` / `-`, then `
 | `<qualifier>.<column>` | the same |
 | `:<array>[<i>]` | the element type of an `array`; otherwise `unknown` |
 | `:<row>.<field>` | the field's type of a `row` with known columns |
-| `:<table>.<column>[<i>]` | the column's type of a `table` with known columns; without the index, `unknown` |
+| `:<table>.<column>[<i>]` | the column's type of a `table` with known columns (§6.2, §6.5) |
 | `( <expression> )` | the inner type, literal kept |
 | `( <subquery> )` | `unknown` (column types are not known offline) |
 | A system variable (`::ROWCOUNT`), a parameter marker `?` | `unknown`: the guides give no type |
 | A comparison, a predicate (`IS NULL`, `BETWEEN`, `IN`, `LIKE`, `EXISTS`, `MEMBER OF`, ...), `NOT`, `AND`, `OR` | `unknown`: predicates are no `BOOLEAN` values ("Boolean Data Type") |
 
-**Columns of a query.** A name in a query block (`SELECT` to the end of its level, a set operator or `;`) outside its `FROM` clause takes the type of a column of a table or view of the index (§6.4) when the column is certain:
+**Columns of a query.** A name in a query block (`SELECT` to the end of its level, a set operator or `;`) outside its `FROM` clause takes the type of a column of a table or view of the index (§6.4), or of a table variable with certain columns (§6.5), when the column is certain:
 
-- a bare name: the `FROM` clause has one item, `[<schema>.]<name> [[AS] <alias>]`, and no select list alias has the name;
+- a bare name: the `FROM` clause has one item, `[<schema>.]<name> [[AS] <alias>]` or `:<name> [[AS] <alias>]`, and no select list alias has the name;
 - `<qualifier>.<column>`: exactly one item of the `FROM` clause has the qualifier as its alias, or as its name when it has no alias (items split at `,` and `JOIN`, a join's `ON` condition skipped).
 
-The block is the one of the nearest `SELECT` of the name's level or a level outside it, so a name of a subquery reads only the subquery's `FROM` (a correlated name is `unknown`). Unknown, too: a name that the resolver links to a symbol, also as `ambiguous` (`sql-intellisense.md` §8.3 row 10); a table name that a symbol of the file or a `WITH` clause of the file also has; a table variable, subquery or table function as the item; a name in `ORDER BY` or `LIMIT` of a block after `UNION`, `INTERSECT`, `EXCEPT` or `MINUS`, which apply to the whole result.
+The block is the one of the nearest `SELECT` of the name's level or a level outside it, so a name of a subquery reads only the subquery's `FROM` (a correlated name is `unknown`). Unknown, too: a name that the resolver links to a symbol, also as `ambiguous` (`sql-intellisense.md` §8.3 row 10); a table name that a symbol of the file or a `WITH` clause of the file also has; a subquery or table function as the item; a column written `:<table variable>.<column>` in a query; a name in `ORDER BY` or `LIMIT` of a block after `UNION`, `INTERSECT`, `EXCEPT` or `MINUS`, which apply to the whole result.
 
 ### 8.3 Operators
 
@@ -1037,7 +1073,7 @@ Not an insert of values, and not checked: `INSERT INTO :<name> <subquery>`, `:<n
 
 ### 13.3 `HANA-LINT-412` — Insert Does Not Fit the Table Variable
 
-- **Trigger:** an insert of §13.2 into a table variable whose columns are known (§6.2, §6.4), in one of the rows below.
+- **Trigger:** an insert of §13.2 into a table variable whose columns are known (§6.2, §6.4, §6.5), in one of the rows below.
 - **Severity:** `error`.
 
 | # | Finding | Span | Message |
@@ -1050,7 +1086,7 @@ Not an insert of values, and not checked: `INSERT INTO :<name> <subquery>`, `:<n
 
 A column is shown as the column list writes it, else by its normalized name (§6.4). An insert with a finding of row 1 or 2 gets none of rows 3 and 4, and an insert with a finding of rows 1 – 4 gets none of row 5, nor of `HANA-LINT-408` / `409`: its values have no certain columns.
 
-- **Not reported:** the cases of §13.2; a table variable whose columns are not known: an implicit table variable bound to a query, a named type that the index does not resolve, `TABLE LIKE` without the index, a list of columns known in part (§6.4: a view with a `*` over a source that is not known in full, a CDS view with an item that may be a structure or an association, a CDS entity with an extension, an element of a type that the index does not know or an association whose foreign key it does not know), the any table type `TABLE (...)`; a symbol that two symbols of one scope share, a routine with `##IF` / `##ifdef` conditional compilation (§9.2), a member routine of a `LIBRARY` body; a value of unknown type, `NULL`, a pair the conversion catalog does not hold (`undefined`); a column of unknown type (a view column without a type, §6.4); the type of a value without a column list when the order of the columns is not certain (§13.2); the constraints of §13.1.
+- **Not reported:** the cases of §13.2; a table variable whose columns are not known: an implicit table variable whose columns are not certain (§6.5), a named type that the index does not resolve, `TABLE LIKE` without the index, a list of columns known in part (§6.4: a view with a `*` over a source that is not known in full, a CDS view with an item that may be a structure or an association, a CDS entity with an extension, an element of a type that the index does not know or an association whose foreign key it does not know), the any table type `TABLE (...)`; a symbol that two symbols of one scope share, a routine with `##IF` / `##ifdef` conditional compilation (§9.2), a member routine of a `LIBRARY` body; a value of unknown type, `NULL`, a pair the conversion catalog does not hold (`undefined`); a column of unknown type (a view column without a type, §6.4); the type of a value without a column list when the order of the columns is not certain (§13.2); the constraints of §13.1.
 
 ```sql
 -- Another file: TYPE "app::tt_orders" AS TABLE (id INTEGER, created TIME)
