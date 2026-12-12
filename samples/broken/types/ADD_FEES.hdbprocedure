@@ -1,0 +1,10 @@
+-- HANA-LINT-408: literals that the columns of the table type of TT_ORDER_LINES.hdbtabletype cannot hold.
+PROCEDURE "app.sales::ADD_FEES" (OUT et_fees "app.sales::TT_ORDER_LINES")
+  LANGUAGE SQLSCRIPT
+  SQL SECURITY INVOKER
+  READS SQL DATA AS
+BEGIN
+  :et_fees.INSERT((1, 'Packing', 4.5));
+  :et_fees.INSERT((2, 'Shipping', 'free'));
+  :et_fees.INSERT((3, 'Insurance for fragile goods', 12));
+END;

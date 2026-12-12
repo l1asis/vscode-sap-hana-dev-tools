@@ -1,0 +1,9 @@
+-- Valid: the scalar function that PLAN_PICKUP.hdbprocedure calls. The analyzer reads it through the workspace index.
+FUNCTION "app.sales::PICKUP_TIME" (IN iv_express TINYINT)
+  RETURNS rv_pickup TIME
+  LANGUAGE SQLSCRIPT
+  SQL SECURITY INVOKER
+  READS SQL DATA AS
+BEGIN
+  rv_pickup = CASE WHEN :iv_express = 1 THEN TIME'08:00:00' ELSE TIME'14:30:00' END;
+END;

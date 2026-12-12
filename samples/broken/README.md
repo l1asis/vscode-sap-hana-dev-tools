@@ -225,15 +225,21 @@ When you change a rule's behavior, update the row in the same PR. Rows are group
 | [`RATE_ORDERS.hdbprocedure`](types/RATE_ORDERS.hdbprocedure) | `HANA-LINT-401` | error | — |
 | [`LOAD_TOTALS.hdbprocedure`](types/LOAD_TOTALS.hdbprocedure) | `HANA-LINT-404` | error | — |
 | [`LOAD_TOTALS.hdbprocedure`](types/LOAD_TOTALS.hdbprocedure) | `HANA-LINT-405` | error | — |
+| [`PLAN_PICKUP.hdbprocedure`](types/PLAN_PICKUP.hdbprocedure) | `HANA-LINT-405` | error | — |
 | [`RATE_ORDERS.hdbprocedure`](types/RATE_ORDERS.hdbprocedure) | `HANA-LINT-402` | error | — |
 | [`CHECK_STOCK.hdbprocedure`](types/CHECK_STOCK.hdbprocedure) | `HANA-LINT-406` | error | `Replace 'out_of_stok' with 'out_of_stock'` |
 | [`COUNT_ORDERS.hdbprocedure`](types/COUNT_ORDERS.hdbprocedure) | `HANA-LINT-407` | error | — |
 | [`SET_DEFAULTS.hdbprocedure`](types/SET_DEFAULTS.hdbprocedure) | `HANA-LINT-408` | error | — |
+| [`ADD_FEES.hdbprocedure`](types/ADD_FEES.hdbprocedure) | `HANA-LINT-408` | error | — |
 | [`call-arguments.sql`](types/call-arguments.sql) | `HANA-LINT-410` | error | — |
 | [`RESERVE_STOCK.hdbprocedure`](types/RESERVE_STOCK.hdbprocedure) | `HANA-LINT-410` | error | — |
 | [`SHIFT_PICKUP.hdbprocedure`](types/SHIFT_PICKUP.hdbprocedure) | `HANA-LINT-411` | error | — |
+| [`NEXT_PICK.hdbprocedure`](types/NEXT_PICK.hdbprocedure) | `HANA-LINT-411` | error | — |
 | [`STAGE_ORDERS.hdbprocedure`](types/STAGE_ORDERS.hdbprocedure) | `HANA-LINT-412` | error | — |
+| [`LOG_PICKS.hdbprocedure`](types/LOG_PICKS.hdbprocedure) | `HANA-LINT-412` | error | — |
 | [`SUM_LINES.hdbprocedure`](types/SUM_LINES.hdbprocedure) | `HANA-LINT-413` | warning | `Replace '"app.sales::TT_ORDER_LINS"' with '"app.sales::TT_ORDER_LINES"'` |
+| [`PICK_LOG.hdbtable`](types/PICK_LOG.hdbtable) | — | — | — |
+| [`PICKUP_TIME.hdbfunction`](types/PICKUP_TIME.hdbfunction) | — | — | — |
 | [`TT_ORDER_LINES.hdbtabletype`](types/TT_ORDER_LINES.hdbtabletype) | — | — | — |
 
 ### `xsjs/`

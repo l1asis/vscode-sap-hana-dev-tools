@@ -1,4 +1,5 @@
--- Valid: the table type that SUM_LINES.hdbprocedure misspells. The analyzer reads it through the workspace index.
+-- Valid: the table type that SUM_LINES.hdbprocedure misspells and ADD_FEES.hdbprocedure fills. The analyzer reads it
+-- through the workspace index.
 TYPE "app.sales::TT_ORDER_LINES" AS TABLE (
   LINE_NO INTEGER,
   ITEM NVARCHAR(20),

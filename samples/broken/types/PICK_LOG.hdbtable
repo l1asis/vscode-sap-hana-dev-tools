@@ -1,0 +1,8 @@
+-- Valid: the table whose columns NEXT_PICK.hdbprocedure and LOG_PICKS.hdbprocedure take with TABLE LIKE. The analyzer
+-- reads it through the workspace index.
+COLUMN TABLE "app.sales::PICK_LOG" (
+  ORDER_ID INTEGER NOT NULL,
+  PICKED_ON DATE NOT NULL,
+  PICKED_AT TIME,
+  PRIMARY KEY (ORDER_ID, PICKED_ON)
+)
