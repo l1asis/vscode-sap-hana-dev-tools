@@ -1,6 +1,6 @@
 /**
- * `HANA-LINT-414` (`docs/specs/diagnostics/type-rules.md` §15): the columns of a query that a table function returns, or
- * that is assigned to an `OUT` table parameter, against the declared ones. With the `hidden` columns of the workspace
+ * `HANA-LINT-414` (`docs/specs/diagnostics/type-rules.md` §15): the columns of a query or table variable that a table
+ * function returns, or that is assigned to an `OUT` table parameter, against the declared ones. With the `hidden` columns of the workspace
  * schema index (`workspace-index.md` §2.1, §3.8), which a `*` does not give.
  */
 import test from 'node:test';
@@ -177,6 +177,43 @@ test('a returned table variable: one finding on the reference', () => {
   assert.deepEqual(findings(fn(`DECLARE lt ${TABLE};\nRETURN :lt;`)), []);
 });
 
+test('a table variable assigned to an OUT table parameter: one finding on the reference, without a QuickFix', () => {
+  const two = 'OUT et TABLE (a INT, b INT)';
+  const text = proc('lt = SELECT 1 AS a, 2 AS c FROM dummy;\net = :lt;', two);
+  assert.deepEqual(findings(text), [
+    `:lt: The columns of table variable 'lt' are not those that parameter 'et' declares. Not declared: C. Not returned: B.`,
+  ]);
+  assert.deepEqual(diagnostics(text)[0].fixes, []);
+  assert.deepEqual(findings(proc('"Lt" = SELECT 1 AS a FROM dummy;\net := :"Lt";', two)), [
+    `:"Lt": Table variable '"Lt"' has 1 column, and parameter 'et' declares 2. Not returned: B.`,
+  ]);
+  assert.deepEqual(findings(proc('lt = SELECT 1 AS b, 2 AS a FROM dummy;\net = :lt;', two)), [
+    `warning :lt: Table variable 'lt' has the declared columns in another order: B, A. Parameter 'et' declares A, B.`,
+  ]);
+  // an input table, a declared variable, and each assignment of several
+  assert.deepEqual(findings(proc('et = :it;', `IN it TABLE (a INT, "b" INT), ${two}`)).length, 1);
+  assert.deepEqual(findings(proc('DECLARE lt TABLE (a INT, c INT);\nIF :iv = 1 THEN et = :lt; ELSE et = :lt; END IF;', two)).length, 2);
+});
+
+test('silent: a table variable that fits the OUT parameter, or is not certain, and other assignments', () => {
+  const two = 'OUT et TABLE (a INT, b INT)';
+  for (const [body, out] of [
+    ['lt = SELECT 1 AS a, 2 AS b FROM dummy; et = :lt;', two],
+    ['lt = SELECT 1 AS a, 2 AS b FROM dummy; lt2 = :lt; et = :lt2;', two],
+    ['lt = SELECT 1 AS a FROM dummy; IF :iv = 1 THEN lt = SELECT 1 AS c FROM dummy; END IF; et = :lt;', two],
+    ['lt = SELECT 1 + 1 FROM dummy; et = :lt;', two],
+    ['lt = SELECT * FROM missing; et = :lt;', two],
+    ['et = :missing;', two],
+    ['lt = SELECT 1 AS c FROM dummy; et = :lt;', 'OUT et TABLE(...)'],
+    ['lt = SELECT 1 AS c FROM dummy; et = :lt;', 'OUT et "app::missing"'],
+    ['lt = SELECT 1 AS c FROM dummy; ev = :lt.c[1]; ev = :iv;', 'OUT ev INTEGER'],
+    ['lt = SELECT 1 AS c FROM dummy; et.a[1] = :lt.c[1];', two],
+    ['DECLARE lt TABLE (a INT); DECLARE lt2 TABLE (b INT); lt2 = :lt;', two],
+  ]) {
+    assert.deepEqual(findings(proc(body, out), INDEXED), [], body);
+  }
+});
+
 // ---------------------------------------------------------------------------
 // With the index
 // ---------------------------------------------------------------------------
@@ -192,6 +229,9 @@ test('a table type of another file: for RETURNS and an OUT parameter', () => {
   assert.match(fixed(text, INDEXED), /title AS "ItemName", 1 AS "ORDER" FROM/);
   assert.deepEqual(findings(proc('et = SELECT 1 AS id FROM dummy;', 'OUT et "app::tt"'), INDEXED), [
     `SELECT: This query returns 1 column, and parameter 'et' declares 3. Not returned: "ItemName", ORDER.`,
+  ]);
+  assert.deepEqual(findings(proc('lt = SELECT * FROM "app::titles"; et = :lt;', 'OUT et "app::tt"'), INDEXED), [
+    `:lt: The columns of table variable 'lt' are not those that parameter 'et' declares. Not declared: TITLE, NET_PRICE. Not returned: "ItemName", ORDER.`,
   ]);
 });
 

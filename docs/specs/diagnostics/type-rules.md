@@ -49,7 +49,7 @@ The rules of this file check that a SQLScript value or variable is used as its d
 | `HANA-LINT-411` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A call of a built-in function with a number of arguments that no signature takes, or with an argument whose type converts to none of the types its parameter accepts. |
 | `HANA-LINT-412` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | An insert of a row of values into a table variable whose columns are known: more or fewer values than columns, a column list that names a column the table variable does not have or names one twice, a value whose type does not convert to its column's. |
 | `HANA-LINT-413` | `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A table type name of a parameter, variable or `RETURNS`, or the name after `TABLE LIKE` / `ROW LIKE`, that names no object of the workspace schema index, close to the name of a table type (or table or view) the index holds. |
-| `HANA-LINT-414` | `Error`, `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A query that a table function returns, or that is assigned to an `OUT` table parameter, whose columns do not have the declared names: another name or letter case, an expression without an alias, more or fewer columns. The declared names in another order are a `Warning`. |
+| `HANA-LINT-414` | `Error`, `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A query or table variable that a table function returns, or that is assigned to an `OUT` table parameter, whose columns do not have the declared names: another name or letter case, an expression without an alias, more or fewer columns. The declared names in another order are a `Warning`. |
 
 ## 3. Writes
 
@@ -1214,6 +1214,7 @@ A table function declares the table it returns, and a procedure the table of eac
 | `RETURN <query>;` of a table function | those after `RETURNS`: `TABLE (...)`, or a table type of the index (§6.4) |
 | `RETURN :<variable>;` of a table function | the same |
 | `<parameter> = <query>;`, also `:=`, for an `OUT` table parameter | those of the parameter: `TABLE (...)`, a table type, `TABLE LIKE` (§6.5) |
+| `<parameter> = :<variable>;`, also `:=`, for an `OUT` table parameter | the same |
 
 A query may start with `WITH` and stand in parentheses. Member routines of a `LIBRARY` and `DO` blocks are read like other routines.
 
@@ -1251,9 +1252,9 @@ SAP HANA names an expression without an alias itself. The guides do not say how,
 - **Parameter:** the messages write `parameter 'et_items' declares` for `the function declares`.
 - **Which column is meant** (rows 2 and 3): columns with the same name belong together, whatever their position. A column that is left over belongs to the declared column that is left over, too, and differs in letter case only; else to the one at its position; else to the last one, when only one is left.
 - **One finding per cause:** a result with row 1 gets none of rows 2 – 5, and row 6 stands alone.
-- **Returned variable:** one finding on the reference. `Table variable 'lt' has 1 column, and the function declares 2. Not returned: B.`, `The columns of table variable 'lt' are not those that the function declares. Not declared: X. Not returned: B.`, or row 6 with `Table variable 'lt' has the declared columns in another order: ...`.
+- **Table variable**, returned or assigned to a parameter: one finding on the reference. `Table variable 'lt' has 1 column, and the function declares 2. Not returned: B.`, `The columns of table variable 'lt' are not those that the function declares. Not declared: X. Not returned: B.`, or row 6 with `Table variable 'lt' has the declared columns in another order: ...`.
 - **QuickFix** (preferred, rows 2 and 3): `Return the column as "ItemName"`. It replaces the alias, or adds ` AS <name>` after an item without one. The name is written as the declaration of the file writes it; one from another file is quoted when it is no upper-case identifier or a reserved word. A variable and the columns of a `*` get none.
-- **Not reported:** a `*` over a source that is not known in full, or that gives a column without a name; a list known in part or with a certain set of names but no certain order (§6.4) for row 6; a declared type that the index does not resolve to one object, the any table type `TABLE(...)`, and a declaration that names a column twice; a variable whose columns are not certain (§6.5) or that has a column without a name; `FOR JSON` and `FOR XML`; a select list that is not complete (`a, , b`), a query with a bracket that does not close, and a `TABLE (...)` that does not read as a list of names with types; routines in another language than SQLScript, virtual functions, and routines with conditional compilation (§9.2); `RETURN` inside an embedded `SQL FUNCTION`; `<parameter> = :<variable>`, `CE_*`, `APPLY_FILTER` and other calls; a table variable that is no `OUT` parameter.
+- **Not reported:** a `*` over a source that is not known in full, or that gives a column without a name; a list known in part or with a certain set of names but no certain order (§6.4) for row 6; a declared type that the index does not resolve to one object, the any table type `TABLE(...)`, and a declaration that names a column twice; a variable whose columns are not certain (§6.5) or that has a column without a name; `FOR JSON` and `FOR XML`; a select list that is not complete (`a, , b`), a query with a bracket that does not close, and a `TABLE (...)` that does not read as a list of names with types; routines in another language than SQLScript, virtual functions, and routines with conditional compilation (§9.2); `RETURN` inside an embedded `SQL FUNCTION`; an assignment to or from a row, cell or field (`et[1] = ...`, `:lt.c[1]`); `CE_*`, `APPLY_FILTER` and other calls; an assignment to a table variable that is no `OUT` parameter.
 
 ```sql
 FUNCTION "app::f_prices" ()
@@ -1274,5 +1275,16 @@ BEGIN
   END IF;
   RETURN SELECT i.id, i.title "ItemName", i.net_price FROM "app::items" AS i
          UNION ALL SELECT 0, 'none', 0 FROM dummy;  -- no finding: the first query names the columns
+END;
+```
+
+```sql
+PROCEDURE "app::p_prices" (OUT et_prices TABLE (id INTEGER, net_price DECIMAL(15, 2)), OUT et_free TABLE (id INTEGER))
+LANGUAGE SQLSCRIPT SQL SECURITY INVOKER READS SQL DATA AS
+BEGIN
+  lt_prices = SELECT id, price AS net FROM "app::items";
+  et_prices = :lt_prices;                         -- HANA-LINT-414: NET, declared as NET_PRICE
+  lt_free = SELECT id FROM "app::items" WHERE price = 0;
+  et_free = :lt_free;                             -- no finding
 END;
 ```

@@ -249,6 +249,7 @@ When you change a rule's behavior, update the row in the same PR. Rows are group
 | [`PRICE_LIST.hdbfunction`](types/PRICE_LIST.hdbfunction) | `HANA-LINT-414` | error | `Return the column as "ItemName"`<br>`Return the column as NET_PRICE` |
 | [`PRICE_LIST.hdbfunction`](types/PRICE_LIST.hdbfunction) | `HANA-LINT-414` | warning | — |
 | [`SPLIT_LINES.hdbprocedure`](types/SPLIT_LINES.hdbprocedure) | `HANA-LINT-414` | error | — |
+| [`OPEN_LINES.hdbprocedure`](types/OPEN_LINES.hdbprocedure) | `HANA-LINT-414` | error | — |
 | [`PICK_LOG.hdbtable`](types/PICK_LOG.hdbtable) | — | — | — |
 | [`PICKUP_TIME.hdbfunction`](types/PICKUP_TIME.hdbfunction) | — | — | — |
 | [`TT_ORDER_LINES.hdbtabletype`](types/TT_ORDER_LINES.hdbtabletype) | — | — | — |

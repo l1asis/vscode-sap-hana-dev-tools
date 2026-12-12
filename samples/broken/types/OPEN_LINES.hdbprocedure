@@ -1,0 +1,12 @@
+-- HANA-LINT-414: a table variable for an OUT parameter, where the column OPEN_AMOUNT is declared as AMOUNT.
+PROCEDURE "app.sales::OPEN_LINES" (
+  IN it_lines "app.sales::TT_ORDER_LINES",
+  OUT et_open "app.sales::TT_ORDER_LINES"
+)
+  LANGUAGE SQLSCRIPT
+  SQL SECURITY INVOKER
+  READS SQL DATA AS
+BEGIN
+  lt_open = SELECT line_no, item, amount AS open_amount FROM :it_lines WHERE amount > 0;
+  et_open = :lt_open;
+END;

@@ -1,7 +1,7 @@
 /**
- * `HANA-LINT-414`: a query that a table function returns, or that is assigned to an `OUT` table parameter, whose columns
- * do not have the declared names `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`: another name or letter case, an expression without
- * an alias, more or fewer columns, or the declared names in another order.
+ * `HANA-LINT-414`: a query or table variable that a table function returns, or that is assigned to an `OUT` table
+ * parameter, whose columns do not have the declared names `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`: another name or letter
+ * case, an expression without an alias, more or fewer columns, or the declared names in another order.
  *
  * Reads the first `SELECT` of the query, which names its columns (`query-shape.ts`), expands `*` with the workspace
  * schema index and the columns of table variables (`table-variable-columns.ts`), and stays silent when one side is not
@@ -117,8 +117,7 @@ class ResultChecker {
       if (!symbol.detail.type || !this.reads(symbol.detail.type)) continue;
       const declared = this.declared(callees.variables.at(symbol, Infinity), `parameter '${table.text.slice(symbol.nameStart, symbol.nameEnd)}' declares`);
       if (!declared) continue;
-      const first = this.indexAt(a.value.start);
-      this.query(first, this.indexAt(a.value.end), declared);
+      this.result(this.indexAt(a.value.start), this.indexAt(a.value.end), declared);
     }
   }
 
@@ -187,14 +186,19 @@ class ResultChecker {
       } else if (w === 'RETURN' && code[k - 1]?.text !== '.') {
         let stop = k + 1;
         for (; stop < end && code[stop].text !== ';'; stop++) if (code[stop].text === '(') stop = closeOf(code, stop);
-        if (!this.variable(k + 1, stop, declared)) this.query(k + 1, Math.min(stop, end), declared);
+        this.result(k + 1, Math.min(stop, end), declared);
       }
     }
   }
 
-  // ---- a returned variable -------------------------------------------------------------------------------------------
+  /** Compares the table variable or query `[a, b)` with the declared columns. */
+  private result(a: number, b: number, declared: Declared): void {
+    if (!this.variable(a, b, declared)) this.query(a, b, declared);
+  }
 
-  /** `RETURN :<variable>`: `true` when `[a, b)` starts with a variable. */
+  // ---- a table variable ----------------------------------------------------------------------------------------------
+
+  /** `:<variable>` as the whole result: `true` when `[a, b)` starts with a variable. */
   private variable(a: number, b: number, declared: Declared): boolean {
     const { code } = this;
     const quoted = code[a]?.text === ':' && code[a + 1]?.type === 'qident';
