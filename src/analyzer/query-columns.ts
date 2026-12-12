@@ -31,6 +31,8 @@ export interface QuerySource {
   readonly written?: string;
   /** An object, or a `WITH` query of that name. */
   readonly ref?: ObjectReference;
+  /** `ref` has an argument list: a table function. */
+  readonly call?: true;
   /** A SQLScript table variable: the offset where its reference (`:lt`) starts. */
   readonly variable?: number;
   /** A derived table. */
@@ -78,6 +80,8 @@ export interface ResultColumn {
   readonly hidden?: true;
   /** The column of an object that this one shows, when it is one. */
   readonly origin?: { readonly object: IndexedObject; readonly column: IndexedColumn };
+  /** The hover card of the system view column that this one shows, when it is one (sql-intellisense.md §7.4). */
+  readonly card?: () => string;
 }
 
 export interface ResultColumns {
@@ -92,8 +96,8 @@ export interface ResultColumns {
 
 /** Gives the columns of what a query reads, or `undefined` when they are not known. */
 export interface QueryReader {
-  /** The object that a reference names. */
-  readonly object: (ref: ObjectReference) => ResultColumns | undefined;
+  /** The object that a reference names, as `source`. */
+  readonly object: (ref: ObjectReference, source: QuerySource) => ResultColumns | undefined;
   /** The table variable whose reference starts at an offset. */
   readonly variable?: (start: number) => ResultColumns | undefined;
 }
@@ -134,7 +138,7 @@ export function sourceColumns(source: QuerySource, visible: CteColumns, read: Qu
   const { ref, query } = source;
   let out: ResultColumns | undefined;
   if (query) out = queryColumns(query, visible, read);
-  else if (ref) out = ref.schema === undefined && visible.has(ref.name) ? visible.get(ref.name) : read.object(ref);
+  else if (ref) out = ref.schema === undefined && visible.has(ref.name) ? visible.get(ref.name) : read.object(ref, source);
   else if (source.variable !== undefined) out = read.variable?.(source.variable);
   return withColumnList(out, source.columns);
 }
@@ -155,7 +159,7 @@ export function queryColumns(query: QueryShape, visible: CteColumns, read: Query
   const columns = first.columns.map((c, i): ResultColumn => {
     const same =
       !!c.sqlType && first.ordered && i < first.leading && others.every((o) => o?.ordered && i < o.leading && o.columns[i].sqlType === c.sqlType);
-    const { origin: _, ...rest } = c;
+    const { origin: _, card: _card, ...rest } = c;
     return same ? rest : { ...rest, type: '', sqlType: '' };
   });
   return { ...first, columns };

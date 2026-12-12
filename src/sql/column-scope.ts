@@ -26,6 +26,8 @@ interface Scope {
   readonly sources: readonly QuerySource[];
   /** The names that the select list gives its items. */
   readonly aliases: ReadonlySet<string>;
+  /** The table that a DML statement changes, one of `sources`. */
+  readonly changed?: QuerySource;
 }
 
 export interface ColumnPlace {
@@ -39,11 +41,24 @@ export interface ColumnPlace {
   readonly target: boolean;
 }
 
+/** A view or table of the reference catalogs, such as `SYS.M_TABLES` (sql-intellisense.md §7). */
+export interface SystemView {
+  /** With its schema. */
+  readonly name: string;
+  /** Absent when the catalog lists no columns. */
+  readonly result?: ResultColumns;
+}
+
+/** Gives the system view that a reference names (sql-intellisense.md §7.3). */
+export type SystemViewReader = (ref: ObjectReference) => SystemView | undefined;
+
 /** A table reference with its columns. */
 export interface VisibleSource {
   readonly source: QuerySource;
   /** The object of the index that the reference names (§3.3); absent for a query of the statement. */
   readonly object?: IndexedObject;
+  /** The system view that the reference names, when it names no object of the index. */
+  readonly view?: SystemView;
   /** Absent when they are not known. */
   readonly result?: ResultColumns;
 }
@@ -257,9 +272,9 @@ export function columnPlaceAt(code: readonly Token[], k: number, operand = true)
         const listed = crossed === 1 && (merges ? prev === 'INSERT' : !writes && word !== 'DELETE' && isColumnList(code, statement, from));
         if (listed || assigned) {
           target = true;
-          scope = { sources: changed ? [changed] : [], aliases: NO_ALIASES };
+          scope = { sources: changed ? [changed] : [], aliases: NO_ALIASES, changed };
         } else if (merges && here === 'VALUES') scope = { sources: merged!, aliases: NO_ALIASES };
-        else if (EXPRESSION_CLAUSE.test(here) || (!operand && word !== 'INSERT')) scope = { sources, aliases: NO_ALIASES };
+        else if (EXPRESSION_CLAUSE.test(here) || (!operand && word !== 'INSERT')) scope = { sources, aliases: NO_ALIASES, changed };
       }
       if (!scope) {
         collectWiths(code, open, withs);
@@ -301,24 +316,45 @@ function collectWiths(code: readonly Token[], from: number, withs: { at: number;
 }
 
 /**
- * The table references of a place with their columns, by scope: those that the index gives, and those that the table
- * variables have at the offset `at`.
+ * The index object or the system view that `ref` names, with its columns. A name with the schema of a system view is
+ * certain; a bare one means an object of the index first.
+ */
+export function databaseObject(
+  ref: ObjectReference,
+  index: SchemaIndex,
+  systemView: SystemViewReader | undefined
+): Pick<VisibleSource, 'object' | 'view' | 'result'> | undefined {
+  const qualified = ref.schema !== undefined ? systemView?.(ref) : undefined;
+  const named = qualified ? undefined : index.resolve(ref)?.object;
+  if (named) {
+    const object = index.columnOwner(named);
+    return { object, result: index.resultOf(object) };
+  }
+  const view = qualified ?? systemView?.(ref);
+  return view && { view, result: view.result };
+}
+
+/** `systemView` for the item `source` of a `FROM` clause: a call with a system view's name is a table function. */
+export const readerFor = (source: QuerySource | undefined, systemView: SystemViewReader | undefined): SystemViewReader | undefined =>
+  source?.call ? undefined : systemView;
+
+/**
+ * The table references of a place with their columns, by scope: those that the index and the system views give, and
+ * those that the table variables have at the offset `at`.
  */
 export function visibleSources(
   place: ColumnPlace,
   index: SchemaIndex,
   variables: TableVariableColumns,
-  at: number
+  at: number,
+  systemView?: SystemViewReader
 ): readonly (readonly VisibleSource[])[] {
-  const objectOf = (ref: ObjectReference): IndexedObject | undefined => {
-    const object = index.resolve(ref)?.object;
-    return object && index.columnOwner(object);
-  };
+  const changed = new Set(place.scopes.flatMap((s) => s.changed ?? []));
+  const objectOf = (ref: ObjectReference, source: QuerySource): ReturnType<typeof databaseObject> =>
+    // no statement changes a system view through its public synonym
+    databaseObject(ref, index, ref.schema === undefined && changed.has(source) ? undefined : readerFor(source, systemView));
   const read: QueryReader = {
-    object: (ref) => {
-      const object = objectOf(ref);
-      return object && index.resultOf(object);
-    },
+    object: (ref, source) => objectOf(ref, source)?.result,
     variable: (start) => {
       const symbol = variables.symbolAt(start);
       return symbol && variables.at(symbol, at);
@@ -328,8 +364,8 @@ export function visibleSources(
   return place.scopes.map(({ sources }) =>
     sources.map((source) => {
       const { ref } = source;
-      const object = ref && !(ref.schema === undefined && ctes.has(ref.name)) ? objectOf(ref) : undefined;
-      return { source, object, result: sourceColumns(source, ctes, read) };
+      const named = ref && !(ref.schema === undefined && ctes.has(ref.name)) ? objectOf(ref, source) : undefined;
+      return { source, object: named?.object, view: named?.view, result: sourceColumns(source, ctes, read) };
     })
   );
 }

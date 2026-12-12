@@ -1,4 +1,11 @@
-import { availableOn, platformSet, targetsPlatform, unavailableNote, type TargetPlatforms } from '../analyzer/target-platforms';
+import {
+  availableOn,
+  platformSet,
+  samePlatforms,
+  targetsPlatform,
+  unavailableNote,
+  type TargetPlatforms,
+} from '../analyzer/target-platforms';
 import {
   SQL_BUILT_IN_LIBRARIES,
   SQL_FUNCTIONS,
@@ -21,6 +28,7 @@ import {
   getObjectCompletions,
   getObjectHover,
   getObjectSignatures,
+  systemViewReader,
   type ObjectCompletion,
   type SystemObjectsMode,
 } from './object-intellisense';
@@ -704,8 +712,15 @@ export function getSqlCompletions(
       ? objects.items.map((o) => fromObjectCompletion(o, '0'))
       : null;
   if (objects && !sysObjects) return objects.items.map((o) => fromObjectCompletion(o, '0'));
-  // Objects and columns of the workspace schema index (workspace-index.md §6.2)
-  const workspace = getWorkspaceCompletions(text, offset, options.schemaIndex ?? NO_INDEX, state.inDoubleQuote, (w) => applyCase(w, options.keywordCase));
+  // Objects and columns of the workspace schema index (workspace-index.md §6.2), columns of system views (§7.3)
+  const workspace = getWorkspaceCompletions(
+    text,
+    offset,
+    options.schemaIndex ?? NO_INDEX,
+    state.inDoubleQuote,
+    (w) => applyCase(w, options.keywordCase),
+    systemViewReader(platforms, options.systemObjects ?? 'all')
+  );
   if (state.inDoubleQuote) return (workspace ?? []).map(fromWorkspaceCompletion);
 
   const { masked } = state;
@@ -930,8 +945,12 @@ export function getSqlHover(
   if (symbolHover) return symbolHover;
   const objectHover = getObjectHover(text, offset, platforms);
   if (objectHover) return objectHover;
-  // Objects and columns of the workspace schema index (workspace-index.md §6.4)
-  const workspaceHover = getWorkspaceHover(text, offset, options.schemaIndex ?? NO_INDEX);
+  // Objects and columns of the workspace schema index (workspace-index.md §6.4) and columns of system views (§7.4);
+  // what no target platform has counts only when nothing else has the name
+  const index = options.schemaIndex ?? NO_INDEX;
+  const hoverWith = (everything: boolean): ReturnType<typeof getWorkspaceHover> =>
+    getWorkspaceHover(text, offset, index, systemViewReader(platforms, options.systemObjects ?? 'all', everything));
+  const workspaceHover = hoverWith(false) ?? (samePlatforms(platforms, platformSet(undefined)) ? null : hoverWith(true));
   if (workspaceHover) return workspaceHover;
   // A bare name of a `SYS` object through its public synonym, after the workspace index (§7.4)
   if ((options.systemObjects ?? 'all') === 'all') {

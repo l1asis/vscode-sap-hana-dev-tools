@@ -25,9 +25,12 @@ import { TableVariableColumns } from '../analyzer/table-variable-columns';
 import {
   columnNamed,
   columnPlaceAt,
+  databaseObject,
   qualifiedSource,
+  readerFor,
   unqualifiedColumn,
   visibleSources,
+  type SystemViewReader,
   type VisibleSource,
 } from './column-scope';
 import { conditionsBetween, joinAt, relatedObjects, type JoinCondition, type JoinPlace } from './join-conditions';
@@ -174,16 +177,28 @@ function statementAt(code: readonly Token[], offset: number): readonly Token[] {
   return code.slice(s, e);
 }
 
+/** A table reference. `system`: it may name a system view (sql-intellisense.md §7.3). */
+interface Relation {
+  readonly ref: ObjectReference;
+  readonly system: boolean;
+}
+
+/** `true` when the table after the token `k` is one that the statement changes. */
+const changesAfter = (stmt: readonly Token[], k: number): boolean =>
+  /^(?:UPDATE|INTO|UPSERT|TABLE)$/.test(up(stmt[k])) || (up(stmt[k]) === 'FROM' && /^(?:DELETE|HISTORY)$/.test(up(stmt[k - 1])));
+
 /** Aliases and names of the table references of a statement (§6.3), normalized -> reference. */
-function relationsOf(stmt: readonly Token[]): { aliases: Map<string, ObjectReference>; names: Map<string, ObjectReference> } {
-  const aliases = new Map<string, ObjectReference>();
-  const names = new Map<string, ObjectReference>();
+function relationsOf(stmt: readonly Token[]): { aliases: Map<string, Relation>; names: Map<string, Relation> } {
+  const aliases = new Map<string, Relation>();
+  const names = new Map<string, Relation>();
   for (let k = 0; k < stmt.length; k++) {
     if (!isName(stmt[k]) || objectPositionAt(stmt, k) !== 'relation' || stmt[k - 1]?.text === '.') continue;
     const { parts } = refAround(stmt, k);
     const ref = refOf(parts);
     let j = k + parts.length * 2 - 1;
-    if (stmt[j]?.text === '(') {
+    const call = stmt[j]?.text === '(';
+    const relation = { ref, system: !call && (ref.schema !== undefined || !changesAfter(stmt, k - 1)) };
+    if (call) {
       let depth = 0;
       for (; j < stmt.length; j++) {
         if (stmt[j].text === '(') depth++;
@@ -194,11 +209,11 @@ function relationsOf(stmt: readonly Token[]): { aliases: Map<string, ObjectRefer
     if (up(stmt[j]) === 'AS') j++;
     const alias = stmt[j];
     if (isName(alias) && !(alias.type === 'word' && (RESERVED.has(up(alias)) || NON_ALIAS.has(up(alias))))) {
-      aliases.set(normalizeNamePart(alias.text), ref);
+      aliases.set(normalizeNamePart(alias.text), relation);
     }
-    if (!names.has(ref.name)) names.set(ref.name, ref);
+    if (!names.has(ref.name)) names.set(ref.name, relation);
     const { name } = splitLast(ref.name);
-    if (!names.has(name)) names.set(name, ref);
+    if (!names.has(name)) names.set(name, relation);
     k = j;
   }
   return { aliases, names };
@@ -209,26 +224,32 @@ const splitLast = (full: string): { name: string } => {
   return { name: sep < 0 ? full : full.slice(sep + 2) };
 };
 
-/** The object a qualifier stands for in the statement (§6.3), after synonyms. */
-function qualifierObject(index: SchemaIndex, stmt: readonly Token[], qualifier: string): IndexedObject | undefined {
+/** What a qualifier stands for anywhere in the statement (§6.3), with its columns. */
+function qualifierSource(index: SchemaIndex, stmt: readonly Token[], qualifier: string, systemView: SystemViewReader | undefined): VisibleSource | undefined {
   const { aliases, names } = relationsOf(stmt);
-  const ref = aliases.get(qualifier) ?? names.get(qualifier);
-  return columnOwner(index, ref ? index.resolve(ref)?.object : undefined);
+  const relation = aliases.get(qualifier) ?? names.get(qualifier);
+  return relation && schemaSource(index, relation.ref, relation.system ? systemView : undefined);
 }
 
-/** The object whose columns a qualifier reads (§3.3). */
-const columnOwner = (index: SchemaIndex, o: IndexedObject | undefined): IndexedObject | undefined => o && index.columnOwner(o);
+/** The object that `<schema>.<name>` names, with its columns. */
+function schemaSource(index: SchemaIndex, ref: ObjectReference, systemView: SystemViewReader | undefined): VisibleSource | undefined {
+  const named = databaseObject(ref, index, systemView);
+  return named && { source: {}, ...named };
+}
 
 // ---- table variables (§6.3) -----------------------------------------------------------------------------------------
 
 /** The columns of the SQLScript table variables of `text`, with the objects that the features take for a name (§3.2). */
-function tableVariablesOf(text: string, index: SchemaIndex): TableVariableColumns {
+function tableVariablesOf(text: string, index: SchemaIndex, systemView: SystemViewReader | undefined): TableVariableColumns {
   const table = sqlScriptSymbolsOf(text);
-  const result = (ref: ObjectReference): ReturnType<SchemaIndex['resultOf']> => {
-    const object = index.resolve(ref)?.object;
-    return object && index.resultOf(object);
-  };
-  return new TableVariableColumns(table, { columns: result, tableType: result }, calleesOf(table, { index }));
+  return new TableVariableColumns(
+    table,
+    {
+      columns: (ref, source) => databaseObject(ref, index, readerFor(source, systemView))?.result,
+      tableType: (ref) => databaseObject(ref, index, undefined)?.result,
+    },
+    calleesOf(table, { index })
+  );
 }
 
 /** The index of the first token of the variable that ends at the token `k`: `:lt`, `:"Lt"`, or a bare `lt`. */
@@ -333,6 +354,7 @@ function columnCard(index: SchemaIndex, o: IndexedObject, c: IndexedColumn): str
 
 /** The card of a column that a query in the text returns: that of the object's column it shows, when it is one. */
 function resultCard(index: SchemaIndex, c: ResultColumn, source: string): string {
+  if (c.card) return c.card();
   if (c.origin) return columnCard(index, c.origin.object, c.origin.column);
   return `\`\`\`sql\n${quoteNamePart(c.name)}${c.sqlType ? ` ${c.sqlType}` : ''}\n\`\`\`\n\n_Column of ${source}_`;
 }
@@ -386,15 +408,16 @@ function fragmentAt(text: string, offset: number, inQuote: boolean): Fragment {
 
 /**
  * Workspace completions at `offset` (§6.2), or `null` when the position is none of the index. `inQuote`: the cursor is
- * inside an open double-quoted name. `cased`: writes a keyword in the letter case of the user. Comments and strings are
- * excluded by the caller.
+ * inside an open double-quoted name. `cased`: writes a keyword in the letter case of the user. `systemView`: the system
+ * views whose columns count (sql-intellisense.md §7.3). Comments and strings are excluded by the caller.
  */
 export function getWorkspaceCompletions(
   text: string,
   offset: number,
   index: SchemaIndex,
   inQuote: boolean,
-  cased: (keyword: string) => string = (keyword) => keyword
+  cased: (keyword: string) => string = (keyword) => keyword,
+  systemView?: SystemViewReader
 ): WorkspaceCompletion[] | null {
   const frag = fragmentAt(text, offset, inQuote);
   if (frag.start < 0) return null;
@@ -403,6 +426,7 @@ export function getWorkspaceCompletions(
   const last = before[before.length - 1];
 
   const blanked = withoutFragment(text, frag, offset, replaceEnd);
+  const variables = (): TableVariableColumns => tableVariablesOf(blanked, index, systemView);
   /** The join whose condition the token after `prev` starts, or the object after its `JOIN` (§6.8). */
   const joinAfter = (prev: Token | undefined): JoinPlace | null => {
     if ((up(prev) !== 'ON' && up(prev) !== 'JOIN') || /[A-Za-z0-9_$#]/.test(text[replaceEnd] ?? '')) return null;
@@ -415,7 +439,7 @@ export function getWorkspaceCompletions(
   if (last?.text === '.' && last.end === frag.start && (before[named]?.type === 'var' || variableStart(before, named) < named)) {
     const prev = before[variableStart(before, named) - 1];
     if (!prev || prev.text === ';' || /^(?:BEGIN|THEN|ELSE|DO|LOOP)$/.test(up(prev))) return null;
-    const source = variableSource(before, named, tableVariablesOf(blanked, index), frag.start);
+    const source = variableSource(before, named, variables(), frag.start);
     return source ? columnItems(index, source, frag, replaceEnd) : null;
   }
 
@@ -427,14 +451,12 @@ export function getWorkspaceCompletions(
     const code = codeOf(blanked);
     // `FROM <schema>.`: the qualifier is no table reference
     const place = twoParts || objectPositionAt(before, before.length - 2) ? null : columnPlaceAt(code, tokenAt(code, frag.start), false);
-    const source = place && qualifiedSource(visibleSources(place, index, tableVariablesOf(blanked, index), frag.start), qualifier);
+    const source = place && qualifiedSource(visibleSources(place, index, variables(), frag.start, systemView), qualifier);
     if (source) return columnItems(index, source, frag, replaceEnd);
-    const owner = twoParts
-      ? columnOwner(index, index.resolve({ schema: normalizeNamePart(before[before.length - 4].text), name: qualifier })?.object)
-      : qualifierObject(index, statementAt(code, frag.start), qualifier);
-    if (owner?.columns) {
-      return columnItems(index, { source: {}, object: owner, result: index.resultOf(owner) }, frag, replaceEnd);
-    }
+    const other = twoParts
+      ? schemaSource(index, { schema: normalizeNamePart(before[before.length - 4].text), name: qualifier }, systemView)
+      : qualifierSource(index, statementAt(code, frag.start), qualifier, systemView);
+    if (other?.result) return columnItems(index, other, frag, replaceEnd);
     if (twoParts || !index.schemas().includes(qualifier)) return null;
     const position = objectPositionAt(before, before.length - 2);
     // the `JOIN` of `WITH ASSOCIATIONS (...)` is at no object position
@@ -450,7 +472,7 @@ export function getWorkspaceCompletions(
   if (!position || position === 'type') {
     const code = codeOf(blanked);
     const place = columnPlaceAt(code, tokenAt(code, frag.start));
-    const scopes = place ? visibleSources(place, index, tableVariablesOf(blanked, index), frag.start) : [];
+    const scopes = place ? visibleSources(place, index, variables(), frag.start, systemView) : [];
     if (place && scopes.some((s) => s.length > 0)) return [...conditions, ...unqualifiedItems(index, scopes, place.target, frag, replaceEnd)];
   }
   if (!position) return null;
@@ -477,14 +499,15 @@ function tokenAt(code: readonly Token[], offset: number): number {
  */
 function columnItems(
   index: SchemaIndex,
-  { source, object, result }: VisibleSource,
+  { source, object, view, result }: VisibleSource,
   frag: Fragment,
   replaceEnd: number,
   qualifies?: (name: string) => boolean
 ): WorkspaceCompletion[] {
   const written = source.written ?? '';
   // after a typed qualifier, the object behind it
-  const owner = !qualifies && object ? referenceText(index, object) : written;
+  const named = object ? referenceText(index, object) : view?.name;
+  const owner = (!qualifies && named) || written;
   const seen = new Set<string>(['']);
   return (result?.columns ?? [])
     .filter((c) => !seen.has(c.name) && !!seen.add(c.name))
@@ -660,8 +683,11 @@ export type WorkspaceTarget =
   /** A column that only the text defines: an item of a query, a column of a declared table type. */
   | { readonly type: 'result'; readonly column: ResultColumn; readonly source: string; readonly start: number; readonly end: number };
 
-/** The workspace object or column under `offset` (§6.4 positions), or `null`. */
-export function workspaceTargetAt(text: string, offset: number, index: SchemaIndex): WorkspaceTarget | null {
+/**
+ * The workspace object or column under `offset` (§6.4 positions), or `null`; with `systemView`, also the column of a
+ * system view.
+ */
+export function workspaceTargetAt(text: string, offset: number, index: SchemaIndex, systemView?: SystemViewReader): WorkspaceTarget | null {
   const code = codeOf(text);
   const k = code.findIndex((t) => isName(t) && offset >= t.start && offset <= t.end);
   if (k < 0) return null;
@@ -676,7 +702,7 @@ export function workspaceTargetAt(text: string, offset: number, index: SchemaInd
       : { type: 'result', column: c, source: source.written ? `\`${source.written}\`` : 'a query of the statement', ...at };
   };
 
-  const variables = (): TableVariableColumns => tableVariablesOf(text, index);
+  const variables = (): TableVariableColumns => tableVariablesOf(text, index, systemView);
 
   // `:lt.<column>`, `lt.<column>[<i>]`
   if (at === parts.length - 1 && code[k - 1]?.text === '.' && code[k - 1].end === tok.start && (parts.length === 1 || parts.length === 2)) {
@@ -689,25 +715,24 @@ export function workspaceTargetAt(text: string, offset: number, index: SchemaInd
   if (parts.length >= 2 && at === parts.length - 1) {
     const qualifier = normalizeNamePart(parts[parts.length - 2].text);
     const place = parts.length === 2 ? columnPlaceAt(code, k, false) : null;
-    const source = place && qualifiedSource(visibleSources(place, index, variables(), tok.start), qualifier);
+    const source = place && qualifiedSource(visibleSources(place, index, variables(), tok.start, systemView), qualifier);
     if (source) {
       const c = columnNamed(source, normalizeNamePart(tok.text));
       return c ? result(c, source) : null;
     }
-    const owner =
+    const other =
       parts.length === 3
-        ? columnOwner(index, index.resolve({ schema: normalizeNamePart(parts[0].text), name: qualifier })?.object)
-        : qualifierObject(index, statementAt(code, tok.start), qualifier);
-    const name = normalizeNamePart(tok.text);
-    const column = owner?.columns?.find((c) => c.name === name);
-    if (owner && column) return { type: 'column', object: owner, column, start: tok.start, end: tok.end };
+        ? schemaSource(index, { schema: normalizeNamePart(parts[0].text), name: qualifier }, systemView)
+        : qualifierSource(index, statementAt(code, tok.start), qualifier, systemView);
+    const c = other && columnNamed(other, normalizeNamePart(tok.text));
+    if (c) return result(c, other);
   }
 
   if (at !== parts.length - 1) return null;
   const ref = refOf(parts.slice(0, at + 1));
   const position = objectPositionAt(code, first);
   if (parts.length === 1 && (position === null || position === 'type')) {
-    const hit = unqualifiedAt(code, k, index, variables);
+    const hit = unqualifiedAt(code, k, index, variables, systemView);
     if (hit) return result(hit.column, hit.source);
   }
   if (position === null && !ref.name.includes('::')) return null;
@@ -716,11 +741,17 @@ export function workspaceTargetAt(text: string, offset: number, index: SchemaInd
 }
 
 /** The column that the name at `k` reads without a qualifier (§6.4), or `undefined`. */
-function unqualifiedAt(code: readonly Token[], k: number, index: SchemaIndex, variables: () => TableVariableColumns): ReturnType<typeof unqualifiedColumn> {
+function unqualifiedAt(
+  code: readonly Token[],
+  k: number,
+  index: SchemaIndex,
+  variables: () => TableVariableColumns,
+  systemView: SystemViewReader | undefined
+): ReturnType<typeof unqualifiedColumn> {
   const tok = code[k];
   if (code[k + 1]?.text === '(' || (tok.type === 'word' && RESERVED.has(up(tok)))) return undefined;
   const place = columnPlaceAt(code, k);
-  return place ? unqualifiedColumn(place, visibleSources(place, index, variables(), tok.start), normalizeNamePart(tok.text)) : undefined;
+  return place ? unqualifiedColumn(place, visibleSources(place, index, variables(), tok.start, systemView), normalizeNamePart(tok.text)) : undefined;
 }
 
 export interface WorkspaceHover {
@@ -729,8 +760,8 @@ export interface WorkspaceHover {
   readonly end: number;
 }
 
-export function getWorkspaceHover(text: string, offset: number, index: SchemaIndex): WorkspaceHover | null {
-  const target = workspaceTargetAt(text, offset, index);
+export function getWorkspaceHover(text: string, offset: number, index: SchemaIndex, systemView?: SystemViewReader): WorkspaceHover | null {
+  const target = workspaceTargetAt(text, offset, index, systemView);
   if (!target) return null;
   const markdown =
     target.type === 'column'

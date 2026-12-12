@@ -3,7 +3,7 @@
  * queries, variables and `CALL` outputs that the variable is bound to (docs/specs/diagnostics/type-rules.md §6.5).
  * Pure TypeScript, no `vscode` import.
  */
-import { queryColumns, type QueryShape, type ResultColumn, type ResultColumns } from './query-columns';
+import { queryColumns, type QueryShape, type QuerySource, type ResultColumn, type ResultColumns } from './query-columns';
 import { readQuery } from './query-shape';
 import type { ObjectReference } from './schema-index';
 import { closeOf, codeTokens, columnDefinitions, isName, readName, tokText, up, type NameRead } from './schema-tokens';
@@ -14,7 +14,7 @@ import type { Token } from '../formatter/tokenizer';
 /** The columns of the database objects that a routine names; `undefined` when they are not known. */
 export interface TableObjects {
   /** A table, view or table function of a `FROM` clause, and the table after `TABLE LIKE`. */
-  columns(ref: ObjectReference): ResultColumns | undefined;
+  columns(ref: ObjectReference, source?: QuerySource): ResultColumns | undefined;
   /** A table type. */
   tableType(ref: ObjectReference): ResultColumns | undefined;
 }
@@ -88,7 +88,7 @@ export class TableVariableColumns {
       const symbol = this.symbolAt(start);
       return symbol && this.certain(symbol);
     };
-    return queryColumns(query, new Map(), { object: (ref) => this.objects.columns(ref), variable });
+    return queryColumns(query, new Map(), { object: (ref, source) => this.objects.columns(ref, source), variable });
   }
 
   private boundAt(symbol: SqlScriptSymbol, offset: number): Bound {
@@ -225,7 +225,7 @@ export class TableVariableColumns {
     };
     if (this.variableAt(a) && (b === a + 1 || (b === a + 2 && this.code[a].text === ':'))) return { columns: variable(this.code[a].start), reads };
     const query = readQuery(this.code, a, b);
-    const columns = query && queryColumns(query, new Map(), { object: (ref) => this.objects.columns(ref), variable });
+    const columns = query && queryColumns(query, new Map(), { object: (ref, source) => this.objects.columns(ref, source), variable });
     return { columns: columns ?? undefined, reads };
   }
 
