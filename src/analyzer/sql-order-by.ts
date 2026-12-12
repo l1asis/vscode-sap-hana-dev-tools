@@ -777,14 +777,14 @@ function indexedOrder(source: CalleeSource, ref: ObjectReference): { kind: 'view
 
 /**
  * The column names of the table type of other files that a reference names: every match resolves through synonyms to
- * a table type whose columns are read in full, all with the same names; otherwise `undefined`.
+ * a table type whose columns are read in full and in a certain order, all with the same names; otherwise `undefined`.
  */
 function tableTypeColumns(source: CalleeSource, ref: ObjectReference): string[] | undefined {
   const found = source.index.lookup(ref).filter((o) => o.file !== source.file);
   let names: string[] | undefined;
   for (const o of found) {
     const { object, complete } = source.index.follow(o);
-    if (!complete || object.kind !== 'tableType' || !object.columns || !source.index.knowsEveryColumn(object)) return undefined;
+    if (!complete || object.kind !== 'tableType' || !object.columns || object.columnsOrdered === false || !source.index.knowsEveryColumn(object)) return undefined;
     const these = object.columns.map((c) => c.name);
     if (names && JSON.stringify(names) !== JSON.stringify(these)) return undefined;
     names ??= these;

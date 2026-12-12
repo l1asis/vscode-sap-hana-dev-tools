@@ -1,0 +1,17 @@
+-- HANA-LINT-411 and HANA-LINT-412: the foreign key columns that the associations of the CDS entity Stop give its table.
+PROCEDURE "app.sales::ADD_STOPS" (IN iv_parcel INTEGER, OUT ev_due TIMESTAMP, OUT ev_count INTEGER)
+  LANGUAGE SQLSCRIPT
+  SQL SECURITY INVOKER
+  READS SQL DATA AS
+BEGIN
+  DECLARE lt_stops TABLE LIKE "app.sales::logistics.Stop";
+
+  -- The table has no column for the association itself, only "courier.id".
+  :lt_stops.("courier", "parcel.id").INSERT((7, :iv_parcel));
+  -- Three columns: the two keys and "due".
+  :lt_stops.INSERT((7, :iv_parcel));
+  -- LocalTime is TIME, which becomes a TIMESTAMP only with CAST.
+  SELECT MIN(ADD_NANO100("due", 600000000)) INTO ev_due FROM "app.sales::logistics.Stop"
+    WHERE "parcel.id" = :iv_parcel;
+  ev_count = RECORD_COUNT(:lt_stops);
+END;

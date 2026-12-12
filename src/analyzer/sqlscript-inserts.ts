@@ -38,11 +38,14 @@ function columnsOf(typer: SqlScriptTyper, insert: SqlScriptTableInsert): readonl
 /**
  * The column of every value of `insert` (type-rules.md §13.2), or `undefined` when they are not certain: the columns
  * of the table variable are not known, the column list is not read or names a column twice or one the table variable
- * does not have, or the number of values differs from the number of columns.
+ * does not have, the number of values differs from the number of columns, or there is no column list and the order of
+ * the columns is not certain.
  */
 export function insertTargets(text: string, typer: SqlScriptTyper, insert: SqlScriptTableInsert): InsertTarget[] | undefined {
   const columns = columnsOf(typer, insert);
   if (!columns || (insert.hasColumnList && !insert.columns)) return undefined;
+  const t = typer.typeOfSymbol(insert.symbol);
+  if (!insert.columns && t.kind === 'table' && t.columnsOrdered === false) return undefined;
   const targets: Array<{ column: SqlColumnType; shown: string }> = [];
   if (insert.columns) {
     const seen = new Set<string>();

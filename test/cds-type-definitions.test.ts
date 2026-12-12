@@ -210,11 +210,12 @@ test('unknown: a type that is being typed does not throw', () => {
   }
 });
 
-test('in part: a managed association in a type leaves the list of its users without columns', () => {
+test('in part: an association without a known target in a type leaves the list of its users without columns', () => {
   const complete = (type: string): boolean | undefined =>
     objectOf(indexOf({ 'src/c.hdbcds': `namespace app; context c { type T { ${type} n : Integer; }; entity E { key id : Integer; t : T; }; };` }), 'app::c.E').columnsComplete;
   assert.equal(complete(''), true);
-  assert.equal(complete('e : Association to E;'), false);
+  assert.equal(complete('e : Association to E;'), true);
+  assert.equal(complete('e : Association to None;'), false);
   assert.equal(complete('e : Association[*] to E on e.id = n;'), true);
 });
 
@@ -291,21 +292,21 @@ test('extend type: the objects that use the type miss columns, and so does its t
   }
 });
 
-test('announced names: a changed type announces the objects and types that use it, and their synonyms', () => {
+test('announced names: a changed type announces the objects whose columns change with it, and their synonyms', () => {
   const synonym = '{ "app::KUNDE": { "target": { "object": "app::crm.Customer" } } }';
   const user = 'namespace app.x; using app::crm.Place; using app::crm.Customer as C; context far { entity Far { p : Place; }; entity Near { i : type of C.at.geo.lat; }; entity Apart { i : Integer; }; };';
   const names = (change: (text: string) => string): string[] => {
     const index = indexOf({ 'src/crm.hdbcds': CRM, 'src/far.hdbcds': user, 'src/k.hdbsynonym': synonym });
     const key = `${ROOT}/src/crm.hdbcds`;
-    const before = index.contentOf(key);
+    const [before, types] = [index.contentOf(key), index.cdsTypes()];
     const text = change(CRM);
     assert.notEqual(text, CRM);
     index.set(key, read('src/crm.hdbcds', text));
-    return [...index.dependentsOf(changedSignatureNames(before, index.contentOf(key)))].sort();
+    return [...index.dependentsOf(changedSignatureNames(before, index.contentOf(key)), types)].sort();
   };
-  assert.deepEqual(names((t) => t.replace('type Flag : String(1)', 'type Flag : String(2)')), ['crm.Flag', 'crm.Mark', 'crm.Other']);
+  assert.deepEqual(names((t) => t.replace('type Flag : String(1)', 'type Flag : String(2)')), ['crm.Flag', 'crm.Other']);
   assert.deepEqual(names((t) => t.replace('type Geo { lat', 'type Geo { alt : Integer; lat')), [
-    'KUNDE', 'crm.Customer', 'crm.Geo', 'crm.Home', 'crm.Other', 'crm.Place', 'far.Far', 'far.Near',
+    'KUNDE', 'crm.Customer', 'crm.Geo', 'far.Far',
   ]);
   assert.deepEqual(names((t) => t.replace('table type Line { n : Integer;', 'table type Line { n : Integer64;')), ['crm.Line']);
   // Positions, keys and not null are no change; a type that goes away is.
@@ -316,8 +317,11 @@ test('announced names: a changed type announces the objects and types that use i
   assert.deepEqual([...changedSignatureNames(aliased('Flag'), aliased('Label'))], ['E']);
   // An extension of a type.
   const extension = (text: string): FileSchemaContent => read('e.hdbcds', `using app::crm.Place; ${text}`);
-  const extended = changedSignatureNames(extension(''), extension('extend type Place with { x : Integer; };'));
-  assert.ok(indexOf({ 'src/crm.hdbcds': CRM }).dependentsOf(extended).has('crm.Customer'));
+  const index = indexOf({ 'src/crm.hdbcds': CRM });
+  const types = index.cdsTypes();
+  index.set(`${ROOT}/e.hdbcds`, extension('extend type Place with { x : Integer; };'));
+  const extended = changedSignatureNames(extension(''), index.contentOf(`${ROOT}/e.hdbcds`));
+  assert.deepEqual([...index.dependentsOf(extended, types)], ['crm.Place', 'crm.Customer']);
 });
 
 test('store: the columns follow a changed type, and stay the same objects while only other files change', () => {

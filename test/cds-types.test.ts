@@ -153,13 +153,15 @@ test('index: a type that the file does not know, an enumeration and a structure 
   assert.ok(o.columns?.every((c) => c.typeRef === undefined));
 });
 
-test('index: a managed association adds columns that the list misses', () => {
+test('index: a managed association is one entry of what the file contributes', () => {
   for (const extra of ['owner : Association to E;', 'owner : Association[1] to E { id };', 'pos : Composition[*] to E;']) {
     const o = entity(`key id : Integer; ${extra} label : String(5);`);
-    assert.deepEqual(columns(o), ['id: INTEGER', 'label: NVARCHAR(5)'], extra);
-    assert.equal(o.columnsComplete, false, extra);
+    assert.deepEqual(columns(o).filter((c) => !c.endsWith('?')), ['id: INTEGER', 'label: NVARCHAR(5)'], extra);
+    assert.deepEqual(o.columns?.map((c) => c.association?.target), [undefined, 'app::E', undefined], extra);
   }
-  assert.equal(entity('key id : Integer; parent : Association to E on parent.id = id;').columnsComplete, true);
+  assert.deepEqual(columns(entity('key id : Integer; parent : Association to E on parent.id = id;')), ['id: INTEGER']);
+  // One that could not be read.
+  assert.equal(entity('key id : Integer; parent : Association E;').columnsComplete, false);
 });
 
 test('index: an inline structure is one column per nested element, at its place', () => {
@@ -173,8 +175,8 @@ test('index: an inline structure is one column per nested element, at its place'
   assert.equal(keyed.columnsComplete, true);
   // A type of the file and an association inside a structure.
   const open = entity('s { state : StateType; owner : Association to E; parts : Association[*] to E on parts.id = id; }; label : String(5);');
-  assert.deepEqual(columns(open), ['s.state: ?', 'label: NVARCHAR(5)']);
-  assert.equal(open.columnsComplete, false);
+  assert.deepEqual(columns(open), ['s.state: ?', 's.owner: ?', 'label: NVARCHAR(5)']);
+  assert.equal(open.columns?.[1].association?.target, 'app::E');
   assert.equal(entity('s { parts : Association[*] to E on parts.id = id; m : Integer; };').columnsComplete, true);
   // A structure that is not closed while it is typed does not throw.
   assert.doesNotThrow(() => entity('id : Integer; s { m : Integer;'));
@@ -307,7 +309,7 @@ const FILES: Record<string, [string, string]> = {
          parts : Association[*] to Item on parts.id = id;
        };
        entity Lot { key id : Integer; label : String(10); made : LocalTime; state : StateType; };
-       entity Bin { key id : Integer; made : LocalTime; item : Association to Item; };
+       entity Bin { key id : Integer; made : LocalTime; item : Association to Missing; };
        view Labels as select from Item { id, label, made };
      };`,
   ],
@@ -404,6 +406,6 @@ test('HANA-LINT-412: an insert is checked when every column of the entity is kno
     `"none": Table variable 'lt' has no column "none".`,
     `:lv_time: Cannot insert a TIME value into column "due" of 'lt', which is declared as DATE: SAP HANA does not convert TIME to DATE.`,
   ]);
-  // A type that no file defines, a managed association and a view: there may be other columns.
+  // A type and a target that no file defines, and a view: there may be other columns.
   for (const name of ['app::shop.Lot', 'app::shop.Bin', 'app::shop.Labels']) assert.deepEqual(findings(insert(name), 'HANA-LINT-412'), [], name);
 });

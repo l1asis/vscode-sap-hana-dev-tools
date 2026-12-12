@@ -42,6 +42,7 @@ import {
   normalizeNamePart,
   quoteNamePart,
   splitFullName,
+  type CdsAssociationReference,
   type FileSchemaContent,
   type IndexedCdsType,
   type IndexedColumn,
@@ -666,10 +667,12 @@ interface CdsTypeSpan {
   readonly end: number;
 }
 
-/** An element that is a column, or stands for the columns of its type. */
+/** An element that is a column, or stands for the columns of its type or its foreign key. */
 interface CdsElement extends CdsTypeSpan {
-  /** Without `sqlType` and `typeRef`, which need the names of the whole file. */
+  /** Without `sqlType`, `typeRef` and `association`, which need the names of the whole file. */
   readonly column: IndexedColumn;
+  /** A managed association, instead of a type. */
+  readonly association?: CdsRelation;
   /** The inline structures around the element, with the `.` after each: `s.t.`. */
   readonly within: string;
 }
@@ -703,7 +706,7 @@ function cdsTypeText(toks: readonly CdsToken[], start: number, limit: number): C
 
 /**
  * The elements of the body `{ ... }` of an entity or a structured type: columns (§2.4), and associations, which go to
- * `relations` (§2.8). Not complete with a managed association, whose columns are not listed. The elements of an inline
+ * `relations` (§2.8); a managed one also stands for the columns of its foreign key. The elements of an inline
  * structure are columns named `<structure>.<element>`: `within` is the structure around the body, with the `.`,
  * `keys` its `key`, and `names` the set that the paths of the elements go to.
  */
@@ -745,7 +748,11 @@ function cdsElements(
       if (first === 'association' || first === 'composition') {
         const relation = cdsAssociation(toks, i, typeStart, end, cdsName(nameTok), { key });
         if (relation) relations.push(relation);
-        if (relation?.relation.kind !== 'unmanaged-association') complete = false;
+        if (!relation) complete = false;
+        else if (relation.relation.kind === 'managed-association') {
+          const column = { name: within + cdsName(nameTok), type: '', key, notNull: key, nameStart: nameTok.start, nameEnd: nameTok.end };
+          out.push({ column, association: relation, start: typeStart, end, within });
+        }
       } else {
         const { type, ...span } = cdsTypeText(toks, typeStart, end);
         let notNull = key;
@@ -801,6 +808,16 @@ function cdsTypeFields(
   const sqlType = cdsSqlType(text, path && path.namespace === undefined && name !== undefined ? new Set([path.steps[0]]) : undefined);
   if (sqlType !== undefined) return { sqlType };
   return whole && name !== undefined && level === undefined ? { typeRef: { name } } : {};
+}
+
+/** The foreign key that the managed association `r` declares inside the contexts `scope` (§2.4). */
+function cdsAssociationReference({ target, relation }: CdsRelation, scope: readonly string[], names: CdsNames): CdsAssociationReference {
+  const { sourceColumns, targetColumns } = relation;
+  const elements = targetColumns?.map((path, i) => {
+    const as = sourceColumns![i].slice(relation.name!.length + 1);
+    return as === path && path.includes('.') ? { path } : { path, as };
+  });
+  return { target: cdsReference(target, scope, names).name, ...(elements ? { elements } : {}) };
 }
 
 /**
@@ -1008,6 +1025,7 @@ function cds(text: string, base: Base): FileSchemaContent {
           schema: null,
           columns: cols.columns,
           columnsComplete: cols.complete,
+          ...(view ? {} : { columnsOrdered: false as const }),
           ...(order ? { order } : {}),
           start: t.start,
           end: toks[Math.min(next, toks.length) - 1]?.end ?? t.end,
@@ -1066,7 +1084,12 @@ function cds(text: string, base: Base): FileSchemaContent {
     within,
   });
   const columnsOf = (body: CdsBody, name: string, scope: readonly string[]): IndexedColumn[] =>
-    body.elements.map((e) => ({ ...e.column, ...cdsTypeFields(toks, e, e.column.type, placeOf(name, scope, body.names, e.within), names) }));
+    body.elements.map((e) => ({
+      ...e.column,
+      ...(e.association
+        ? { association: cdsAssociationReference(e.association, scope, names) }
+        : cdsTypeFields(toks, e, e.column.type, placeOf(name, scope, body.names, e.within), names)),
+    }));
   const complete = objects.map((o, n) => {
     const relations = declared[n].relations.map(({ target, relation }) => ({
       ...relation,

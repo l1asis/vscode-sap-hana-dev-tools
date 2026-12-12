@@ -238,9 +238,11 @@ When you change a rule's behavior, update the row in the same PR. Rows are group
 | [`SHIFT_PICKUP.hdbprocedure`](types/SHIFT_PICKUP.hdbprocedure) | `HANA-LINT-411` | error | — |
 | [`NEXT_PICK.hdbprocedure`](types/NEXT_PICK.hdbprocedure) | `HANA-LINT-411` | error | — |
 | [`BOOK_COURIER.hdbprocedure`](types/BOOK_COURIER.hdbprocedure) | `HANA-LINT-411` | error | — |
+| [`ADD_STOPS.hdbprocedure`](types/ADD_STOPS.hdbprocedure) | `HANA-LINT-411` | error | — |
 | [`STAGE_ORDERS.hdbprocedure`](types/STAGE_ORDERS.hdbprocedure) | `HANA-LINT-412` | error | — |
 | [`LOG_PICKS.hdbprocedure`](types/LOG_PICKS.hdbprocedure) | `HANA-LINT-412` | error | — |
 | [`SEND_PARCELS.hdbprocedure`](types/SEND_PARCELS.hdbprocedure) | `HANA-LINT-412` | error | — |
+| [`ADD_STOPS.hdbprocedure`](types/ADD_STOPS.hdbprocedure) | `HANA-LINT-412` | error | — |
 | [`SUM_LINES.hdbprocedure`](types/SUM_LINES.hdbprocedure) | `HANA-LINT-413` | warning | `Replace '"app.sales::TT_ORDER_LINS"' with '"app.sales::TT_ORDER_LINES"'` |
 | [`PICK_LOG.hdbtable`](types/PICK_LOG.hdbtable) | — | — | — |
 | [`PICKUP_TIME.hdbfunction`](types/PICKUP_TIME.hdbfunction) | — | — | — |

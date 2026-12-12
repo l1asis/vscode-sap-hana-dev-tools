@@ -108,7 +108,11 @@ export class IndexTypes implements SqlTypeSource {
         const t = typeText(c) ? parseSqlType(typeText(c)) : UNKNOWN_TYPE;
         return { name: c.name, type: (t.kind === 'scalar' && t.name) || t.kind === 'array' ? t : UNKNOWN_TYPE };
       });
-      out = this.source.index.knowsEveryColumn(o) ? { columns } : { columns, columnsComplete: false };
+      out = {
+        columns,
+        ...(this.source.index.knowsEveryColumn(o) ? {} : { columnsComplete: false as const }),
+        ...(o.columnsOrdered === false ? { columnsOrdered: false as const } : {}),
+      };
     }
     this.columns.set(o, out);
     return out;
