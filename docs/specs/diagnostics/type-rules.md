@@ -316,7 +316,7 @@ A literal is a `scalar` whose `literal` records its form and value, so that a ru
 
 ### 6.4 Types of Other Files
 
-> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "CREATE PROCEDURE" § Syntax Elements, "CREATE FUNCTION" § Syntax Elements, "CREATE TYPE", "Table Variable Type Definition", "Row-Type Variable"; SAP HANA Cloud, SAP HANA SQLScript Reference, the same topics; SAP HANA Core Data Services (CDS) Reference, "CDS Primitive Data Types", "CDS Primitive Data Types in XS Advanced", "SAP HANA to CDS Data-Type Mapping", "CDS Annotations" § Overview, "CDS Entity Syntax Options", "CDS Entity Syntax Options in XS Advanced" § technical configuration, "CDS Structured Type Definition" § Generated Table Types, "CDS Associations" § Foreign Keys in Associations
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "CREATE PROCEDURE" § Syntax Elements, "CREATE FUNCTION" § Syntax Elements, "CREATE TYPE", "Table Variable Type Definition", "Row-Type Variable"; SAP HANA Cloud, SAP HANA SQLScript Reference, the same topics; SAP HANA Core Data Services (CDS) Reference, "CDS Primitive Data Types", "CDS Primitive Data Types in XS Advanced", "SAP HANA to CDS Data-Type Mapping", "CDS Annotations" § Overview, "CDS Entity Syntax Options", "CDS Entity Syntax Options in XS Advanced" § technical configuration, "CDS User-Defined Data Types", "CDS Structured Type Definition" § Generated Table Types, "CDS Structured Types", "CDS Associations" § Foreign Keys in Associations
 
 The workspace schema index (`workspace-index.md`) holds the table types, tables, views and routines that other files declare, with their columns and parameters. When the analysis has it (`workspace-index.md` §4.4), the typer reads these facts:
 
@@ -330,6 +330,8 @@ The workspace schema index (`workspace-index.md`) holds the table types, tables,
 | CDS names its element types apart from SQL (`String(n)`, `Integer`, `LocalDate`), and maps each to a SQL type; a SAP HANA type is written with the prefix `hana.` | "CDS Primitive Data Types", "CDS Primitive Data Types in XS Advanced", "SAP HANA to CDS Data-Type Mapping" |
 | The primitive types are in the namespace `sap.cds` (`sap.cds::integer`) | "CDS Annotations" |
 | An element of a structured type, or an inline structure (`s { m : Integer; }`), becomes one column per nested element, `<element>.<nested element>` | "CDS Structured Type Definition", "CDS Entity Syntax Options" |
+| A `type` gives a name to another type or to a structure; `type of <element>` is the type of an element | "CDS User-Defined Data Types", "CDS Structured Types" |
+| A structured type creates a table type with the same columns as such an element | "CDS Structured Type Definition" |
 | A managed association stores the foreign key elements of its target in the source entity | "CDS Associations" |
 
 **Resolution.** A reference (`workspace-index.md` §3.2: `[<schema>.]<name>`, `<database>.` ignored) is used only when it names exactly one object, followed through synonyms (§3.3), the analyzed document's own objects not counted, and that object is of the kind asked for:
@@ -344,7 +346,7 @@ The workspace schema index (`workspace-index.md`) holds the table types, tables,
 
 - A column's type is its type text read by §6.2 when that gives a built-in scalar or array type; else the column is `unknown`; a view column without a type is `unknown`.
 - **Partial lists.** When the index does not hold every column (`workspace-index.md` §3.5), or a CDS element may stand for several columns (below), the list is known in part. A column of the list has its type: `LIKE <name>.<column>`, a column of a query, a cell `:<table>.<column>[<i>]`, a row field. Whatever needs the whole list treats it as not known: the number and names of the columns of an insert (§13.2), and a message that shows a type, which writes `TABLE` or `ROW` alone.
-- **CDS** `[XSC]` `[XSA]` `[HDI]`: a column of an `.hdbcds` or `.hdbdd` entity has the SQL type its element type is created as (`sqlType`, `workspace-index.md` §2.4), from `cdsTypes` of the conversion catalog (`SPEC_RULES.md` §C.5):
+- **CDS** `[XSC]` `[XSA]` `[HDI]`: a column of an `.hdbcds` or `.hdbdd` entity, or of the table type of a structured type (`workspace-index.md` §2.4), has the SQL type its element type is created as (`sqlType`, `workspace-index.md` §2.4), from `cdsTypes` of the conversion catalog (`SPEC_RULES.md` §C.5):
 
   <!-- wording: facts -->
   | CDS type | SQL type | | CDS type | SQL type |
@@ -360,11 +362,12 @@ The workspace schema index (`workspace-index.md`) holds the table types, tables,
   | `BinaryFloat` | `DOUBLE` | | `hana.ST_POINT`, `hana.ST_GEOMETRY`, an SRID allowed | `ST_POINT`, `ST_GEOMETRY` |
   | `LocalDate`, `LocalTime` | `DATE`, `TIME` | | `hana.BINARY`, `hana.CHAR`, `hana.NCHAR`, `hana.SHORTTEXT`, `hana.TEXT`, `hana.BINTEXT`, `Integer32` | not certain |
 
-  - **Names:** letter case is ignored (the guide also writes `integer`), and `sap.cds::` may stand before the name. A name that the file itself declares as a `type` or `context`, or imports with `using`, is that definition and no primitive type.
+  - **Names:** letter case is ignored (the guide also writes `integer`), and `sap.cds::` may stand before the name. A name that is a definition of the file where the element stands, or of a `using`, is that definition and no primitive type.
   - **Not certain, `unknown`:** the last cell. `hana.BINARY` is a fixed-length byte string, and `BINARY` is a `[CLOUD]` type of the catalog with other rules; the guide lists the other names in its storage tables but gives no SQL type. Also a type whose arguments are missing, too many, outside the bounds or no numbers: `Decimal(10)`, `Binary` without a length.
   - **`String` without a length:** the guide calls the length mandatory, but also gives a default, the maximum length, and writes such elements. The type is `NVARCHAR` without a length: conversions are checked, the length of a value is not.
-  - **Other types, `unknown`:** a user-defined type, `type of <element>`, an enumeration: `type` definitions are not indexed. Such an element may be structured and stand for several columns, so the list of the entity is partial. A managed association adds columns that the list misses: partial too. An inline structure is one column per nested element, named `<structure>.<element>` (`"s.m"` in SQL). Every other element is one column; a `virtual` element and an unmanaged association are none.
-  - **Extensions** `[XSA]` `[HDI]`: the list of an entity that another file extends is partial (`workspace-index.md` §3.5). The elements that the extension adds are `unknown`.
+  - **User-defined types:** an element of a `type` or of `type of <element>` has the columns that `workspace-index.md` §3.6 gives: one column with the SQL type of a derived type, or one column per element of a structured type, named `<element>.<nested element>` (`"address.zip"` in SQL). An inline structure is the same: `"s.m"`.
+  - **Other types, `unknown`:** a type that the index does not know (`workspace-index.md` §3.6), and an enumeration. Such an element may be structured and stand for several columns, so the list of the entity is partial. A managed association adds columns that the list misses: partial too, also through a structured type. Every other element is one column; a `virtual` element and an unmanaged association are none.
+  - **Extensions** `[XSA]` `[HDI]`: the list of an entity or structured type that another file extends is partial, and so is that of every entity that uses the type (`workspace-index.md` §3.5). The elements that the extension adds are `unknown`.
   - **Views:** the projection of a CDS view gives names without types, and an item may publish an association or a structured element: every column is `unknown` and the list partial.
   - **Letter case:** an element keeps its letter case as the column name (`workspace-index.md` §2.4), so SQL names the column of `created` as `"created"`. An unquoted `created` is `CREATED`, which the entity does not have: `unknown`.
 - **Functions:** `RETURNS <type>` or `RETURNS <name> <type>`, one value of a built-in scalar or array type. Several return values, a table function (`RETURNS TABLE`, a returned table type) and any other text are `unknown`.
@@ -387,16 +390,22 @@ END
 
 ```sql
 -- Another file, src/shop.hdbcds: namespace app; context shop {
---   entity Item { key id : Integer; label : String(10); created : LocalTime; state : StateType; };
+--   type Size { width : Integer; unit : String(2); };
+--   entity Item { key id : Integer; label : String(10); created : LocalTime; size : Size; };
+--   entity Offer { key id : Integer; state : StateType; };          -- StateType is in no file of the workspace
 -- };
 PROCEDURE "app::p_items" (OUT ev_stamp TIMESTAMP)
 AS BEGIN
+  DECLARE lv_unit LIKE "app::shop.Item"."size.unit";        -- NVARCHAR(2)
+  DECLARE lt_offers TABLE LIKE "app::shop.Offer";           -- a partial list: StateType may be structured
   DECLARE lv_label LIKE "app::shop.Item"."label";           -- NVARCHAR(10)
-  DECLARE lt_items TABLE LIKE "app::shop.Item";             -- a partial list: StateType may be structured
+  DECLARE lt_items TABLE LIKE "app::shop.Item";             -- id, label, created, size.width, size.unit
   lv_label = 'a label too long';                            -- HANA-LINT-408: 16 characters for NVARCHAR(10)
   ev_stamp = ADD_NANO100(:lt_items."created"[1], 1);        -- HANA-LINT-411: LocalTime is TIME
   SELECT ADD_NANO100("created", 1) INTO ev_stamp FROM "app::shop.Item";  -- HANA-LINT-411
-  INSERT INTO :lt_items VALUES (1, 'bolt');                 -- no finding: the columns are not all known
+  lv_unit = 'inch';                                         -- HANA-LINT-408: 4 characters for NVARCHAR(2)
+  INSERT INTO :lt_items VALUES (1, 'bolt');                 -- HANA-LINT-412: the table variable has 5 columns
+  INSERT INTO :lt_offers VALUES (1);                        -- no finding: the columns are not all known
 END
 ```
 
@@ -1034,7 +1043,7 @@ Not an insert of values, and not checked: `INSERT INTO :<name> <subquery>`, `:<n
 
 A column is shown as the column list writes it, else by its normalized name (§6.4). An insert with a finding of row 1 or 2 gets none of rows 3 and 4, and an insert with a finding of rows 1 – 4 gets none of row 5, nor of `HANA-LINT-408` / `409`: its values have no certain columns.
 
-- **Not reported:** the cases of §13.2; a table variable whose columns are not known: an implicit table variable bound to a query, a named type that the index does not resolve, `TABLE LIKE` without the index, a list of columns known in part (§6.4: a CDS view, a CDS entity with a managed association, an extension or an element of a user-defined type), the any table type `TABLE (...)`; a symbol that two symbols of one scope share, a routine with `##IF` / `##ifdef` conditional compilation (§9.2), a member routine of a `LIBRARY` body; a value of unknown type, `NULL`, a pair the conversion catalog does not hold (`undefined`); a column of unknown type (a view column without a type, §6.4); the constraints of §13.1.
+- **Not reported:** the cases of §13.2; a table variable whose columns are not known: an implicit table variable bound to a query, a named type that the index does not resolve, `TABLE LIKE` without the index, a list of columns known in part (§6.4: a CDS view, a CDS entity with a managed association, an extension or an element of a type that the index does not know), the any table type `TABLE (...)`; a symbol that two symbols of one scope share, a routine with `##IF` / `##ifdef` conditional compilation (§9.2), a member routine of a `LIBRARY` body; a value of unknown type, `NULL`, a pair the conversion catalog does not hold (`undefined`); a column of unknown type (a view column without a type, §6.4); the constraints of §13.1.
 
 ```sql
 -- Another file: TYPE "app::tt_orders" AS TABLE (id INTEGER, created TIME)
