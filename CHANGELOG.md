@@ -2,6 +2,35 @@
 
 All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
 
+## [0.28.0] - 2026-12-12
+
+Completion now knows the columns of the tables, views and table variables that a query reads. The analyzer uses them, too, so code that has not changed can get new findings.
+
+### Added
+
+- **Columns Without a Qualifier:** Where a statement reads columns, such as in the select list, `WHERE`, `ON`, `GROUP BY`, `ORDER BY`, `SET`, `MERGE` or the column list of an `INSERT`, completion now offers the columns of its tables, also when `FROM` comes after the cursor. Hover and Go to Definition work on these names, too.
+  - A name that several tables have is inserted with its alias, such as `o.ID` and `c.ID`.
+  - `WITH` queries, derived tables and subqueries offer their own columns.
+- **Join Conditions:** After the `ON` of a join, completion offers the whole condition, such as `c.ID = o.CUSTOMER_ID`, when a foreign key or an association in the workspace connects the tables. After `JOIN`, the connected tables come first, each with its condition.
+- **Columns of Table Variables:** SQLScript table variables now have columns in completion, hover and Go to Definition, in `FROM :lt` and in `:lt.`. The columns come from the declared type, the assigned query, another variable or the output of a `CALL`. What the file itself defines works without the workspace index.
+- **Columns of System Views:** The columns of the `SYS` views, `DUMMY` and the `_SYS_STATISTICS` views are now completed like those of your own tables, and hover shows their type and unit. Completion offers only the columns that your target platforms have.
+  - It also works through a `.hdbsynonym` whose target is in `SYS`, `PUBLIC` or `_SYS_STATISTICS`, as HDI containers reach these views. Hover on the synonym shows the columns of the view.
+  - With `hanasql.sql.systemObjects` set to `qualified`, a system view written without a schema gives no columns.
+- **Returned Columns (`HANA-LINT-414`):** A query or table variable that a table function returns, or that is assigned to an `OUT` table parameter, is now checked against the declared columns. `title AS ItemName` for a declared `"ItemName"`, an expression without an alias, another name, and too many or too few columns are errors. The declared names in another order are a warning. For a query, a QuickFix writes the declared name as the alias. Nothing is reported when the columns are not known for certain, such as for `SELECT *` from a table that is not in the workspace.
+- **Hover on Data Types and Keywords:** Hover on a data type now shows its range, length or precision and its synonyms. Hover on a keyword, `@` annotation or system variable such as `::ROWCOUNT` shows what it does, usually with its syntax. Before, it showed only the kind of word and its platforms. Completion shows the same text.
+
+### Changed
+
+- **Types of View Columns:** A column of a view now has the type of the column it reads, through joins, `WITH`, set operators, synonyms and other views, and `SELECT *` lists the columns of its tables. This covers SQL, XS Classic and CDS views, also when they read a system view. Completion, hover and the outline show the types. Expressions and function calls still have no type.
+- **More Code Checked (`HANA-LINT-408`, `411`, `412`):** These rules now also check values that come from a view or a system view, and inserts into a table variable that gets its columns from a query. For example, `INSERT INTO :lt VALUES (1);` is an error after `lt = SELECT ID, NAME FROM CUSTOMERS;`. When a table changes, files that use a view on it are checked again.
+
+### Fixed
+
+- **Synonyms of Remote Sources:** A synonym whose target has a `remote` source no longer takes the columns of a workspace object with the same name. Before, completion and checks such as `HANA-LINT-412` used the wrong columns.
+- **One Alias in Two Queries:** When a query and its subquery use the same alias, completion after `x.` now offers the columns of the table that the alias means at the cursor.
+- **Hover on `CHAR(10)` and `NCHAR(10)`:** Where they are data types, as in `c CHAR(10)` or `CAST(a AS CHAR(10))`, hover now shows the type instead of the function of the same name.
+- **Platforms of Words:** `DAYDATE` and `LONGDATE` are now offered for SAP HANA Cloud, and `MASK`, `USERGROUP`, `CLIENTSIDE` and `KEYPAIR` for the other platforms.
+
 ## [0.27.0] - 2026-12-12
 
 The analyzer now reads statements it used to skip, such as the one after `IF ... THEN`. Code that has not changed can get new findings, including errors for SQL injection.
