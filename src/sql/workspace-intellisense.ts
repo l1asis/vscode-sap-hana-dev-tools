@@ -28,6 +28,7 @@ import {
   databaseObject,
   qualifiedSource,
   readerFor,
+  synonymView,
   unqualifiedColumn,
   visibleSources,
   type SystemViewReader,
@@ -177,10 +178,11 @@ function statementAt(code: readonly Token[], offset: number): readonly Token[] {
   return code.slice(s, e);
 }
 
-/** A table reference. `system`: it may name a system view (sql-intellisense.md §7.3). */
+/** A table reference. `call`: of a table function. `changed`: the statement changes the table (sql-intellisense.md §7.3). */
 interface Relation {
   readonly ref: ObjectReference;
-  readonly system: boolean;
+  readonly call: boolean;
+  readonly changed: boolean;
 }
 
 /** `true` when the table after the token `k` is one that the statement changes. */
@@ -197,7 +199,7 @@ function relationsOf(stmt: readonly Token[]): { aliases: Map<string, Relation>; 
     const ref = refOf(parts);
     let j = k + parts.length * 2 - 1;
     const call = stmt[j]?.text === '(';
-    const relation = { ref, system: !call && (ref.schema !== undefined || !changesAfter(stmt, k - 1)) };
+    const relation = { ref, call, changed: changesAfter(stmt, k - 1) };
     if (call) {
       let depth = 0;
       for (; j < stmt.length; j++) {
@@ -228,12 +230,12 @@ const splitLast = (full: string): { name: string } => {
 function qualifierSource(index: SchemaIndex, stmt: readonly Token[], qualifier: string, systemView: SystemViewReader | undefined): VisibleSource | undefined {
   const { aliases, names } = relationsOf(stmt);
   const relation = aliases.get(qualifier) ?? names.get(qualifier);
-  return relation && schemaSource(index, relation.ref, relation.system ? systemView : undefined);
+  return relation && objectSource(index, relation.ref, relation.call ? undefined : systemView, !relation.changed);
 }
 
-/** The object that `<schema>.<name>` names, with its columns. */
-function schemaSource(index: SchemaIndex, ref: ObjectReference, systemView: SystemViewReader | undefined): VisibleSource | undefined {
-  const named = databaseObject(ref, index, systemView);
+/** What `ref` names, with its columns. */
+function objectSource(index: SchemaIndex, ref: ObjectReference, systemView: SystemViewReader | undefined, bare = true): VisibleSource | undefined {
+  const named = databaseObject(ref, index, systemView, bare);
   return named && { source: {}, ...named };
 }
 
@@ -335,11 +337,15 @@ function codeOfObject(index: SchemaIndex, o: IndexedObject): string {
 }
 
 /** The hover card of an object (§6.4). */
-export function objectCard(index: SchemaIndex, o: IndexedObject): string {
+export function objectCard(index: SchemaIndex, o: IndexedObject, systemView?: SystemViewReader): string {
   const parts = [`\`\`\`sql\n${codeOfObject(index, o)}\n\`\`\``, `_Workspace ${KIND_LABELS[o.kind]}_ · \`${o.path}\``];
   if (o.kind === 'synonym') {
     const resolved = index.resolve({ schema: o.schema ?? undefined, name: fullNameOf(o) });
-    if (resolved && resolved.object !== o) parts.push(objectCard(index, resolved.object));
+    if (resolved && resolved.object !== o) parts.push(objectCard(index, resolved.object, systemView));
+    else {
+      const view = synonymView(o, index, systemView);
+      if (view) parts.push(view.card());
+    }
   }
   return parts.join('\n\n');
 }
@@ -454,7 +460,7 @@ export function getWorkspaceCompletions(
     const source = place && qualifiedSource(visibleSources(place, index, variables(), frag.start, systemView), qualifier);
     if (source) return columnItems(index, source, frag, replaceEnd);
     const other = twoParts
-      ? schemaSource(index, { schema: normalizeNamePart(before[before.length - 4].text), name: qualifier }, systemView)
+      ? objectSource(index, { schema: normalizeNamePart(before[before.length - 4].text), name: qualifier }, systemView)
       : qualifierSource(index, statementAt(code, frag.start), qualifier, systemView);
     if (other?.result) return columnItems(index, other, frag, replaceEnd);
     if (twoParts || !index.schemas().includes(qualifier)) return null;
@@ -462,7 +468,7 @@ export function getWorkspaceCompletions(
     // the `JOIN` of `WITH ASSOCIATIONS (...)` is at no object position
     const join = position === 'relation' ? joinAfter(before[before.length - 3]) : null;
     const joined = join ? joinedObjects(index, join, frag, replaceEnd, qualifier, cased) : [];
-    return [...joined, ...objectCandidates(index, frag, replaceEnd, position, qualifier)];
+    return [...joined, ...objectCandidates(index, frag, replaceEnd, position, qualifier, systemView)];
   }
 
   const position = objectPositionAt(before, before.length);
@@ -477,7 +483,7 @@ export function getWorkspaceCompletions(
   }
   if (!position) return null;
   const joined = join?.word === 'JOIN' ? joinedObjects(index, join, frag, replaceEnd, undefined, cased) : [];
-  return [...joined, ...objectCandidates(index, frag, replaceEnd, position, undefined)];
+  return [...joined, ...objectCandidates(index, frag, replaceEnd, position, undefined, systemView)];
 }
 
 /** The text with white space in place of the name at the cursor, so that an open `"` does not hide what follows. */
@@ -584,7 +590,8 @@ function objectCandidates(
   frag: Fragment,
   replaceEnd: number,
   position: ObjectPosition | null,
-  schema: string | undefined
+  schema: string | undefined,
+  systemView: SystemViewReader | undefined
 ): WorkspaceCompletion[] {
   return objectsStarting(index, frag, position, schema).map(({ object, full, filterText }) => ({
     label: full,
@@ -592,7 +599,7 @@ function objectCandidates(
     filterText,
     kind: kindOf(object),
     detail: detailOf(index, object),
-    documentation: objectCard(index, object),
+    documentation: objectCard(index, object, systemView),
     replaceStart: frag.start,
     replaceEnd,
   }));
@@ -722,7 +729,7 @@ export function workspaceTargetAt(text: string, offset: number, index: SchemaInd
     }
     const other =
       parts.length === 3
-        ? schemaSource(index, { schema: normalizeNamePart(parts[0].text), name: qualifier }, systemView)
+        ? objectSource(index, { schema: normalizeNamePart(parts[0].text), name: qualifier }, systemView)
         : qualifierSource(index, statementAt(code, tok.start), qualifier, systemView);
     const c = other && columnNamed(other, normalizeNamePart(tok.text));
     if (c) return result(c, other);
@@ -768,7 +775,7 @@ export function getWorkspaceHover(text: string, offset: number, index: SchemaInd
       ? columnCard(index, target.object, target.column)
       : target.type === 'result'
         ? resultCard(index, target.column, target.source)
-        : objectCard(index, target.object);
+        : objectCard(index, target.object, systemView);
   return { markdown, start: target.start, end: target.end };
 }
 
