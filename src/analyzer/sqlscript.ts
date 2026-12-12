@@ -22,6 +22,7 @@ import { joinedValue, staticStringLiterals } from './string-literals';
 import { checkCallArguments } from './sqlscript-calls';
 import type { CalleeSource } from './sqlscript-callees';
 import { checkFunctionArguments } from './sqlscript-functions';
+import { dmlTarget, unhandledCommit } from './sqlscript-commits';
 import { checkTableInserts } from './sqlscript-inserts';
 import { checkTypeNames } from './sqlscript-type-names';
 import { checkValueKinds } from './sqlscript-kinds';
@@ -1373,8 +1374,6 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
   const taintedVars = new Set<string>();
   const ceEntries: Array<{ stmt: IndexedStatement; ceName: string; start: number; end: number; edit: TextEditSpan | null }> = [];
   let hasPlainSqlInFile = false;
-  let hasDmlInFile = false;
-  let hasHandlerInFile = false;
   let lastExecKind: 'select' | 'exec' | 'other' | null = null;
 
   for (let stmtIdx = 0; stmtIdx < statements.length; stmtIdx++) {
@@ -1415,7 +1414,6 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
 
     // 3. Handler rules (HANA-LINT-001)
     if (isWord(toks[0], 'DECLARE') && (isWord(toks[1], 'EXIT') || isWord(toks[1], 'CONTINUE')) && isWord(toks[2], 'HANDLER')) {
-      hasHandlerInFile = true;
       if (checkPerf && isWord(toks[1], 'EXIT')) {
         analyzeHandlerStatement(statements, stmtIdx, text, diagnostics);
       }
@@ -1447,8 +1445,7 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
       hasPlainSqlInFile = true;
     }
     if (isDml) {
-      hasDmlInFile = true;
-      if (checkPerf && stmt.loopDepth > 0) {
+      if (checkPerf && stmt.loopDepth > 0 && dmlTarget(toks, 0) !== 'variable') {
         diagnostics.push({
           ruleId: 'HANA-PERF-005',
           sapCode: 'SAP.DML_STATEMENTS_IN_LOOPS.PERFORMANCE',
@@ -1752,15 +1749,16 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
       });
     }
 
-    if (checkPerf && h.kind === 'PROCEDURE' && hasDmlInFile && !hasHandlerInFile) {
+    const commit = checkPerf && h.kind === 'PROCEDURE' ? unhandledCommit(codeTokens, h.scopeStartTokenIdx, h.bodyStartTokenIdx, h.bodyEndTokenIdx) : undefined;
+    if (commit) {
       diagnostics.push({
         ruleId: 'HANA-LINT-002',
         category: 'lint',
         severity: 'information',
         message:
-          "Procedure performs DML without a 'DECLARE EXIT HANDLER FOR SQLEXCEPTION'. Add error handling or ensure callers handle exceptions.",
-        start: h.nameStart,
-        end: h.nameEnd,
+          'An error after this COMMIT leaves the work of the procedure half done: the rollback does not undo what is committed. Declare an EXIT HANDLER FOR SQLEXCEPTION, or commit once at the end.',
+        start: commit.start,
+        end: commit.end,
         fixes: [],
       });
     }
