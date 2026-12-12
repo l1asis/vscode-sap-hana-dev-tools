@@ -188,6 +188,8 @@ export interface FileSchemaContent {
   readonly configurations?: readonly SynonymConfiguration[];
   /** The relations of a `.hdbconstraint` file (§2.8). */
   readonly relations?: readonly ExternalRelation[];
+  /** The entities and views of other files that the file adds columns to (§3.5). */
+  readonly extensions?: readonly ObjectReference[];
   /** A namespace the file declares for its own folder (§3.2 package of a file). */
   readonly declaredNamespace?: string;
 }
@@ -260,6 +262,7 @@ export class SchemaIndex {
     configs: Map<string, SynonymTarget>;
     roots: Map<string, number>;
   } | null = null;
+  private extended: { version: number; objects: ReadonlySet<IndexedObject> } | null = null;
 
   /** Replaces what `file` contributes. */
   set(file: string, content: FileSchemaContent): void {
@@ -386,6 +389,20 @@ export class SchemaIndex {
       if (o.namespace !== null) return o.namespace === namespace;
       return namespaceEndsFolders(namespace, foldersOf(o.path));
     });
+  }
+
+  /**
+   * `false` when the object has columns that its list misses: the list is not read in full, or an extension in another
+   * file adds some (§3.5). `o.columns` may still be absent.
+   */
+  hasAllColumns(o: IndexedObject): boolean {
+    if (o.columnsComplete === false) return false;
+    if (this.extended?.version !== this.generation) {
+      const objects = new Set<IndexedObject>();
+      for (const { content } of this.files.values()) for (const ref of content.extensions ?? []) for (const hit of this.lookup(ref)) objects.add(hit);
+      this.extended = { version: this.generation, objects };
+    }
+    return !this.extended.objects.has(o);
   }
 
   /**
@@ -536,7 +553,6 @@ function parameterKey(params: readonly IndexedParameter[] | undefined, complete:
   return [(params ?? []).map((p) => [p.name, p.written, p.mode, p.type, p.hasDefault, p.order ?? null]), complete !== false];
 }
 
-/** CDS element types are not read as SQL types (type-rules.md §6.4). */
 /** The languages of CDS files, whose column types are CDS types (§2.4). */
 export const CDS_LANGUAGES: ReadonlySet<string> = new Set(['hdbcds', 'hdbdd']);
 
@@ -564,6 +580,7 @@ function signatures(content: FileSchemaContent | undefined): Map<string, string>
       add(o.name, [o.kind, o.namespace, o.schema, o.target]);
     }
   }
+  for (const e of content?.extensions ?? []) add(splitFullName(e.name).name, ['extension', e.schema, e.name]);
   for (const c of content?.configurations ?? []) add(splitFullName(c.fullName).name, ['config', c.fullName, c.target]);
   return out;
 }

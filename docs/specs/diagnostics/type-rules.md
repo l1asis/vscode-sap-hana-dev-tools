@@ -343,13 +343,13 @@ The workspace schema index (`workspace-index.md`) holds the table types, tables,
 | a table of a query (§8.2) | `table`, `view` | its columns |
 
 - A column's type is its type text read by §6.2 when that gives a built-in scalar or array type; else the column is `unknown`; a view column without a type is `unknown`.
-- **Partial lists.** When the index did not read every column (`columnsComplete` `false`), or a CDS element may stand for several columns (below), the list is known in part. A column of the list has its type: `LIKE <name>.<column>`, a column of a query, a cell `:<table>.<column>[<i>]`, a row field. Whatever needs the whole list treats it as not known: the number and names of the columns of an insert (§13.2), and a message that shows a type, which writes `TABLE` or `ROW` alone.
+- **Partial lists.** When the index does not hold every column (`workspace-index.md` §3.5), or a CDS element may stand for several columns (below), the list is known in part. A column of the list has its type: `LIKE <name>.<column>`, a column of a query, a cell `:<table>.<column>[<i>]`, a row field. Whatever needs the whole list treats it as not known: the number and names of the columns of an insert (§13.2), and a message that shows a type, which writes `TABLE` or `ROW` alone.
 - **CDS** `[XSC]` `[XSA]` `[HDI]`: a column of an `.hdbcds` or `.hdbdd` entity has the SQL type its element type is created as (`sqlType`, `workspace-index.md` §2.4), from `cdsTypes` of the conversion catalog (`SPEC_RULES.md` §C.5):
 
   <!-- wording: facts -->
   | CDS type | SQL type | | CDS type | SQL type |
   | :--- | :--- | :--- | :--- | :--- |
-  | `String(n)`, `n` 1 – 5000 | `NVARCHAR(n)` | | `UTCDateTime` | `SECONDDATE` |
+  | `String(n)`, `n` 1 – 5000; `String` | `NVARCHAR(n)`; `NVARCHAR` | | `UTCDateTime` | `SECONDDATE` |
   | `LargeString` | `NCLOB` | | `UTCTimestamp` | `TIMESTAMP` |
   | `Binary(n)`, `n` 1 – 4000 | `VARBINARY(n)` | | `Boolean` | `BOOLEAN` |
   | `LargeBinary` | `BLOB` | | `hana.ALPHANUM(n)` | `ALPHANUM(n)` |
@@ -361,9 +361,10 @@ The workspace schema index (`workspace-index.md`) holds the table types, tables,
   | `LocalDate`, `LocalTime` | `DATE`, `TIME` | | `hana.BINARY`, `hana.CHAR`, `hana.NCHAR`, `hana.SHORTTEXT`, `hana.TEXT`, `hana.BINTEXT`, `Integer32` | not certain |
 
   - **Names:** letter case is ignored (the guide also writes `integer`), and `sap.cds::` may stand before the name. A name that the file itself declares as a `type` or `context`, or imports with `using`, is that definition and no primitive type.
-  - **Not certain, `unknown`:** the last cell. `hana.BINARY` is a fixed-length byte string, and `BINARY` is a `[CLOUD]` type of the catalog with other rules; the guide lists the other names in its storage tables but gives no SQL type. Also a type whose arguments are missing, too many, outside the bounds or no numbers: `String` without a length (the guide calls the length mandatory, and also writes such elements), `Decimal(10)`.
-  - **Other types, `unknown`:** a user-defined type, `type of <element>`, an enumeration: `type` definitions are not indexed. Such an element may be structured and stand for several columns, so the list of the entity is partial. An inline structure and a managed association add columns that the list misses: partial too. Every other element is one column; a `virtual` element and an unmanaged association are none.
-  - **Extensions:** elements that an `extend entity` of a CDS extension package adds are not indexed (`workspace-index.md` §8).
+  - **Not certain, `unknown`:** the last cell. `hana.BINARY` is a fixed-length byte string, and `BINARY` is a `[CLOUD]` type of the catalog with other rules; the guide lists the other names in its storage tables but gives no SQL type. Also a type whose arguments are missing, too many, outside the bounds or no numbers: `Decimal(10)`, `Binary` without a length.
+  - **`String` without a length:** the guide calls the length mandatory, but also gives a default, the maximum length, and writes such elements. The type is `NVARCHAR` without a length: conversions are checked, the length of a value is not.
+  - **Other types, `unknown`:** a user-defined type, `type of <element>`, an enumeration: `type` definitions are not indexed. Such an element may be structured and stand for several columns, so the list of the entity is partial. A managed association adds columns that the list misses: partial too. An inline structure is one column per nested element, named `<structure>.<element>` (`"s.m"` in SQL). Every other element is one column; a `virtual` element and an unmanaged association are none.
+  - **Extensions** `[XSA]` `[HDI]`: the list of an entity that another file extends is partial (`workspace-index.md` §3.5). The elements that the extension adds are `unknown`.
   - **Views:** the projection of a CDS view gives names without types, and an item may publish an association or a structured element: every column is `unknown` and the list partial.
   - **Letter case:** an element keeps its letter case as the column name (`workspace-index.md` §2.4), so SQL names the column of `created` as `"created"`. An unquoted `created` is `CREATED`, which the entity does not have: `unknown`.
 - **Functions:** `RETURNS <type>` or `RETURNS <name> <type>`, one value of a built-in scalar or array type. Several return values, a table function (`RETURNS TABLE`, a returned table type) and any other text are `unknown`.
@@ -1033,7 +1034,7 @@ Not an insert of values, and not checked: `INSERT INTO :<name> <subquery>`, `:<n
 
 A column is shown as the column list writes it, else by its normalized name (§6.4). An insert with a finding of row 1 or 2 gets none of rows 3 and 4, and an insert with a finding of rows 1 – 4 gets none of row 5, nor of `HANA-LINT-408` / `409`: its values have no certain columns.
 
-- **Not reported:** the cases of §13.2; a table variable whose columns are not known: an implicit table variable bound to a query, a named type that the index does not resolve, `TABLE LIKE` without the index, a list of columns known in part (§6.4: a CDS view, a CDS entity with a managed association, a structure or an element of a user-defined type), the any table type `TABLE (...)`; a symbol that two symbols of one scope share, a routine with `##IF` / `##ifdef` conditional compilation (§9.2), a member routine of a `LIBRARY` body; a value of unknown type, `NULL`, a pair the conversion catalog does not hold (`undefined`); a column of unknown type (a view column without a type, §6.4); the constraints of §13.1.
+- **Not reported:** the cases of §13.2; a table variable whose columns are not known: an implicit table variable bound to a query, a named type that the index does not resolve, `TABLE LIKE` without the index, a list of columns known in part (§6.4: a CDS view, a CDS entity with a managed association, an extension or an element of a user-defined type), the any table type `TABLE (...)`; a symbol that two symbols of one scope share, a routine with `##IF` / `##ifdef` conditional compilation (§9.2), a member routine of a `LIBRARY` body; a value of unknown type, `NULL`, a pair the conversion catalog does not hold (`undefined`); a column of unknown type (a view column without a type, §6.4); the constraints of §13.1.
 
 ```sql
 -- Another file: TYPE "app::tt_orders" AS TABLE (id INTEGER, created TIME)

@@ -237,9 +237,9 @@
       "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"Data Type Conversion\" § Explicit type conversion" }
   ],
   "cdsTypes": [
-    { "name": "String", "sqlType": "NVARCHAR", "arguments": [{ "min": 1, "max": 5000 }], "platforms": ["XSC", "XSA", "HDI"],
+    { "name": "String", "sqlType": "NVARCHAR", "arguments": [{ "min": 1, "max": 5000 }], "optionalArguments": true, "platforms": ["XSC", "XSA", "HDI"],
       "source": "SAP HANA Core Data Services (CDS) Reference, \"CDS Primitive Data Types\", \"CDS Primitive Data Types in XS Advanced\", \"SAP HANA to CDS Data-Type Mapping\"",
-      "note": "The guide limits the length to 1333, and to 5000 for objects used in SAP HANA only. It calls the length mandatory, but also writes elements without one." },
+      "note": "The guide limits the length to 1333, and to 5000 for objects used in SAP HANA only. It calls the length mandatory, but also names the maximum length as the default and writes elements without one." },
     { "name": "LargeString", "sqlType": "NCLOB", "platforms": ["XSC", "XSA", "HDI"],
       "source": "SAP HANA Core Data Services (CDS) Reference, \"CDS Primitive Data Types\", \"CDS Primitive Data Types in XS Advanced\", \"SAP HANA to CDS Data-Type Mapping\"" },
     { "name": "Binary", "sqlType": "VARBINARY", "arguments": [{ "min": 1, "max": 4000 }], "platforms": ["XSC", "XSA", "HDI"],

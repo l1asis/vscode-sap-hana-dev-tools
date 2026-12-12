@@ -14,6 +14,7 @@ import { extractSchemaContent } from '../src/analyzer/schema-extract';
 import { changedSignatureNames, SchemaIndex, type IndexedObject } from '../src/analyzer/schema-index';
 import { formatSqlType, parseSqlType } from '../src/analyzer/sqlscript-types';
 import { CDS_TYPES } from '../src/analyzer/type-catalog';
+import { getWorkspaceCompletions, getWorkspaceHover } from '../src/sql/workspace-intellisense';
 
 // ---------------------------------------------------------------------------
 // The mapping
@@ -65,9 +66,14 @@ test('CDS types: letter case, spaces, the sap.cds namespace and an SRID', () => 
   assert.equal(cdsSqlType('hana.ST_POINT(4326)'), 'ST_POINT(4326)');
 });
 
+test('CDS types: String without a length is NVARCHAR without a length', () => {
+  assert.equal(cdsSqlType('String'), 'NVARCHAR');
+  assert.equal(parseSqlType('NVARCHAR').kind, 'scalar');
+});
+
 test('CDS types: arguments that are missing, too many, out of bounds or no numbers leave the SQL type open', () => {
   for (const t of [
-    'String', 'String()', 'String(0)', 'String(5001)', 'String(10, 2)', 'String(MAX_LEN)', 'Binary', 'Binary(4001)',
+    'String()', 'String(0)', 'String(5001)', 'String(10, 2)', 'String(MAX_LEN)', 'Binary', 'Binary(4001)',
     'Decimal', 'Decimal(10)', 'Decimal(35, 2)', 'Decimal(5, 6)', 'Integer(4)', 'hana.VARCHAR', 'hana.ALPHANUM(128)', 'hana.BINARY(8)', 'hana.CHAR(3)',
   ]) {
     assert.equal(cdsSqlType(t), '', t);
@@ -134,7 +140,7 @@ test('index: the elements of an entity have their SQL type, with modifiers, defa
       languageId,
       p
     ).objects;
-    assert.deepEqual(columns(o), ['id: INTEGER', 'label: NVARCHAR(10)', 'total: DECIMAL(10, 2)', 'loc: ST_POINT(4326)', 'raw: VARBINARY(8)', 'day: DATE', 'free: ']);
+    assert.deepEqual(columns(o), ['id: INTEGER', 'label: NVARCHAR(10)', 'total: DECIMAL(10, 2)', 'loc: ST_POINT(4326)', 'raw: VARBINARY(8)', 'day: DATE', 'free: NVARCHAR']);
     assert.equal(o.columnsComplete, true);
     // The type as written stays the one that completion and hover show.
     assert.equal(o.columns?.[1].type, 'String(10)');
@@ -146,13 +152,114 @@ test('index: a user-defined type, type of, and a structure have no SQL type', ()
   assert.deepEqual(columns(o), ['id: INTEGER', 'state: ?', 'copy: ?', 'addr: ?']);
 });
 
-test('index: a managed association and an inline structure add columns that the list misses', () => {
-  for (const extra of ['owner : Association to E;', 'owner : Association[1] to E { id };', 'pos : Composition[*] to E;', 's { m : Integer; n : Integer; };']) {
+test('index: a managed association adds columns that the list misses', () => {
+  for (const extra of ['owner : Association to E;', 'owner : Association[1] to E { id };', 'pos : Composition[*] to E;']) {
     const o = entity(`key id : Integer; ${extra} label : String(5);`);
     assert.deepEqual(columns(o), ['id: INTEGER', 'label: NVARCHAR(5)'], extra);
     assert.equal(o.columnsComplete, false, extra);
   }
   assert.equal(entity('key id : Integer; parent : Association to E on parent.id = id;').columnsComplete, true);
+});
+
+test('index: an inline structure is one column per nested element, at its place', () => {
+  const o = entity('id : Integer; s { m : Integer not null; @A: 1 t { n : String(3); virtual v : Integer; }; }; label : String(5);');
+  assert.deepEqual(columns(o), ['id: INTEGER', 's.m: INTEGER', 's.t.n: NVARCHAR(3)', 'label: NVARCHAR(5)']);
+  assert.equal(o.columnsComplete, true);
+  assert.deepEqual(o.columns?.map((c) => [c.key, c.notNull]), [[false, false], [false, true], [false, false], [false, false]]);
+  // The structure's key and virtual hold for its elements.
+  const keyed = entity('key s { m : Integer; n : Integer; }; virtual w { x : Integer; }; empty { }; label : String(5);');
+  assert.deepEqual(keyed.columns?.map((c) => [c.name, c.key]), [['s.m', true], ['s.n', true], ['label', false]]);
+  assert.equal(keyed.columnsComplete, true);
+  // A type of the file and an association inside a structure.
+  const open = entity('s { state : StateType; owner : Association to E; parts : Association[*] to E on parts.id = id; }; label : String(5);');
+  assert.deepEqual(columns(open), ['s.state: ?', 'label: NVARCHAR(5)']);
+  assert.equal(open.columnsComplete, false);
+  assert.equal(entity('s { parts : Association[*] to E on parts.id = id; m : Integer; };').columnsComplete, true);
+  // A structure that is not closed while it is typed does not throw.
+  assert.doesNotThrow(() => entity('id : Integer; s { m : Integer;'));
+});
+
+// ---------------------------------------------------------------------------
+// Extensions in another file
+// ---------------------------------------------------------------------------
+
+const BASE = 'namespace app; context crm { entity Customer { key id : Integer; name : String(40); }; view Names as select from Customer { id, name }; };';
+const EXTENSION = 'namespace bank; in package bank; using app::crm; using app::crm.Customer; using app::crm.Names;';
+
+/** An index of the base file and an extension file with `text` after the `using` declarations. */
+function extendedIndex(text: string): SchemaIndex {
+  return indexOf({ 'src/crm.hdbcds': ['hdbcds', BASE], 'src/bank/ext.hdbcds': ['hdbcds', `${EXTENSION} ${text}`] });
+}
+/** The names of the objects that the index misses columns of. */
+const extendedBy = (text: string): string[] => {
+  const index = extendedIndex(text);
+  return index.objects().filter((o) => !index.hasAllColumns(o)).map((o) => o.name);
+};
+
+test('extension: an entity or view that another file adds columns to misses columns', () => {
+  assert.deepEqual(extendedBy(''), []);
+  for (const text of [
+    'extend entity Customer with { rating : Integer; };',
+    'extend entity crm.Customer with { rating : Integer; };',
+    'extend entity app::crm.Customer with { rating : Integer; };',
+    'extend Customer with { rating : Integer; }',
+    'extend entity Customer with { account : crm.BankingAccount; };',
+    'extend entity Customer with { s { m : Integer; }; };',
+    'extend entity Customer with { owner : Association to Customer; };',
+    '@A: 1 extend entity Customer with { @B: 2 extend name; rating : Integer; };',
+  ]) {
+    assert.deepEqual(extendedBy(text), ['crm.Customer'], text);
+  }
+  assert.deepEqual(extendedBy('extend view Names with { name as label };'), ['crm.Names']);
+});
+
+test('extension: one that adds no column, or extends something else, changes nothing', () => {
+  for (const text of [
+    '@A: 1 extend entity Customer;',
+    'extend entity Customer with { @A: 45 extend name; };',
+    'extend entity Customer with { virtual v : Integer; parts : Association[*] to Customer on parts.id = id; };',
+    'extend entity Customer with { };',
+    'extend entity Customer with technical configuration { partition by hash (id) partitions 2; };',
+    'extend context crm with { type T : Integer; };',
+    'extend type crm.Address with { email : String(60); };',
+    'extend entity Other with { rating : Integer; };',
+    'extend entity other::crm.Customer with { rating : Integer; };',
+    'extend',
+    'extend entity Customer with {',
+  ]) {
+    assert.deepEqual(extendedBy(text), [], text);
+  }
+});
+
+test('extension: HANA-LINT-412 is silent for an extended entity, and the known columns keep their types', () => {
+  const body = (values: string): string[] => ['DECLARE lt TABLE LIKE "app::crm.Customer";', 'DECLARE lv_id LIKE "app::crm.Customer"."name";', values, `lv_id = '${'x'.repeat(41)}';`];
+  const count = body("INSERT INTO :lt VALUES (1, 'a', 5);");
+  const named = body('INSERT INTO :lt ("id", "rating") VALUES (1, 5);');
+  for (const [text, want] of [['', 1], ['extend entity Customer with { rating : Integer; };', 0]] as const) {
+    const index = extendedIndex(text);
+    assert.equal(findings(count, 'HANA-LINT-412', index).length, want, `${text} count`);
+    assert.equal(findings(named, 'HANA-LINT-412', index).length, want, `${text} name`);
+    assert.equal(findings(named, 'HANA-LINT-408', index).length, 1, `${text} type`);
+  }
+});
+
+test('extension: hover and completion say that there are more columns, and the extended name is announced', () => {
+  const sql = 'SELECT * FROM "app::crm.Customer"';
+  const hover = (index: SchemaIndex): string => JSON.stringify(getWorkspaceHover(sql, sql.length - 3, index));
+  assert.doesNotMatch(hover(extendedIndex('')), /more columns not listed/);
+  const extended = extendedIndex('extend entity Customer with { rating : Integer; };');
+  assert.match(hover(extended), /more columns not listed/);
+  const from = 'SELECT * FROM ';
+  const details = (index: SchemaIndex): string => JSON.stringify(getWorkspaceCompletions(from, from.length, index, false));
+  assert.match(details(extendedIndex('')), / 2 columns · src\/crm\.hdbcds/);
+  assert.match(details(extended), / 2\+ columns · src\/crm\.hdbcds/);
+  const names = (before: string, after: string): string[] => [...changedSignatureNames(content(`${EXTENSION} ${before}`), content(`${EXTENSION} ${after}`))];
+  assert.deepEqual(names('', 'extend entity Customer with { rating : Integer; };'), ['crm.Customer']);
+  assert.deepEqual(names('extend entity Customer with { rating : Integer; };', ''), ['crm.Customer']);
+  assert.deepEqual(names('', 'extend entity Customer with { @A: 1 extend name; };'), []);
+  // The extension's file leaves the index, and the entity is whole again.
+  extended.delete(`${ROOT}/src/bank/ext.hdbcds`);
+  assert.doesNotMatch(hover(extended), /more columns not listed/);
 });
 
 test('index: a type, a context or an import of the file hides the primitive type of its name', () => {
@@ -180,6 +287,7 @@ test('index: a change of an element type, of its SQL type and of the missed colu
   assert.deepEqual(names(`${before} type LocalDate : String(8);`), ['E']);
   assert.deepEqual(names(before.replace('};', 'o : Association to E; };')), ['E']);
   assert.deepEqual(names(before.replace('d :', '\n  d :')), []);
+  assert.deepEqual(names(before.replace('};', 's { m : Integer; }; };')), ['E']);
 });
 
 // ---------------------------------------------------------------------------

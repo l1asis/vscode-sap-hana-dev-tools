@@ -93,7 +93,7 @@ export class IndexTypes implements SqlTypeSource {
   }
 
   /**
-   * The typed columns of an object. The list is known in part when the index did not read every column, and for a CDS
+   * The typed columns of an object. The list is known in part when the index does not hold every column, and for a CDS
    * element without `sqlType`, which may be structured and stand for several columns (type-rules.md §6.4).
    */
   private columnsOf(o: IndexedObject): SqlColumnList | undefined {
@@ -107,7 +107,7 @@ export class IndexTypes implements SqlTypeSource {
         const t = typeText(c) ? parseSqlType(typeText(c)) : UNKNOWN_TYPE;
         return { name: c.name, type: (t.kind === 'scalar' && t.name) || t.kind === 'array' ? t : UNKNOWN_TYPE };
       });
-      const partial = o.columnsComplete === false || (cds && o.columns.some((c) => c.sqlType === undefined));
+      const partial = !this.source.index.hasAllColumns(o) || (cds && o.columns.some((c) => c.sqlType === undefined));
       out = partial ? { columns, columnsComplete: false } : { columns };
     }
     this.columns.set(o, out);
