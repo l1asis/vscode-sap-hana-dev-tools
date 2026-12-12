@@ -32,6 +32,7 @@ import {
   getWorkspaceSignatures,
   type WorkspaceCompletion,
 } from './workspace-intellisense';
+import { typeFactsMarkdown } from './type-facts';
 import { getSqlScriptSymbolHover, isInSqlScriptRoutine } from '../analyzer/sqlscript-hover';
 import { SQL_LANGUAGES } from '../formatter/dispatch';
 import {
@@ -546,11 +547,26 @@ function formatKeywordMarkdown(entry: SqlKeywordEntry, options?: SqlIntelliSense
   const code = entry.syntax?.length ? entry.syntax.join('\n') : displayName;
   const parts = [`\`\`\`sql\n${code}\n\`\`\``];
   if (entry.description) parts.push(entry.description);
+  const facts = entry.kind === 'type' ? typeFactsMarkdown(entry.name, options?.targetPlatforms) : undefined;
+  if (facts) parts.push(facts);
   const category = entry.hintCategory ? ` · ${entry.hintCategory}` : '';
   parts.push(`SAP HANA ${label} (${platforms})${category}.${entry.deprecated ? ' Deprecated.' : ''}`);
   const note = unavailableNote(entry.platforms, options?.targetPlatforms);
   if (note) parts.push(note);
   return parts.join('\n\n');
+}
+
+/**
+ * True when the word at `pos` stands where a column, variable or `CAST` takes its data type (sql-intellisense.md §2.10):
+ * after `AS`, or after a name that starts no expression. So `c CHAR(10)` is the type and `SELECT CHAR(65)` the function.
+ */
+function isInTypePosition(text: string, masked: string, pos: number): boolean {
+  if (text.slice(0, pos).trimEnd().endsWith('"')) return true;
+  const previous = previousWordUpper(masked, pos);
+  if (!previous || previous === 'AS') return previous === 'AS';
+  if (previous === 'DEFAULT' || previous === 'ESCAPE') return false;
+  const scope = SQL_KEYWORDS_MAP[previous]?.scope ?? '';
+  return !/^keyword\.(?:control\.flow|other\.dml|other\.logical)\./.test(scope);
 }
 
 /**
@@ -1026,6 +1042,7 @@ export function getSqlHover(
     const keywordContext =
       kw !== undefined &&
       ((!isCall && requiresCallParens(fn)) ||
+        (isCall && kw.kind === 'type' && fn.kind === 'function' && isInTypePosition(text, masked, start)) ||
         (fn.kind === 'constructor' &&
           kw.kind === 'type' &&
           fn.signatures.every((sig) => /^NEW\s/i.test(sig)) &&

@@ -137,6 +137,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Stored SQL plan that the optimizer can be made to use again.",
+    "syntax": [
+      "ALTER SYSTEM { START | STOP } CAPTURE ABSTRACT SQL PLAN"
     ]
   },
   {
@@ -149,6 +153,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Component that connects to one kind of remote source.",
+    "syntax": [
+      "CREATE REMOTE SOURCE <name> ADAPTER <adapter> CONFIGURATION '<properties>' ..."
     ]
   },
   {
@@ -161,6 +169,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Adds a column, constraint, partition or other part to an existing object.",
+    "syntax": [
+      "ALTER TABLE <table> ADD (<column> <type>[, ...])"
     ]
   },
   {
@@ -170,6 +182,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "scope": "keyword.other.statement.hanasql",
     "platforms": [
       "CLOUD"
+    ],
+    "description": "Index on the edges of a Document Store collection, for graph processing.",
+    "syntax": [
+      "CREATE ADJACENCY INDEX <index> ON <collection>\n  (ID <path>, SOURCE <path>, TARGET <path>, TYPE <path>)"
     ]
   },
   {
@@ -182,6 +198,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Attaches orphaned nodes to the hierarchy instead of leaving them out.",
+    "syntax": [
+      "ORPHAN ADOPT"
     ]
   },
   {
@@ -194,6 +214,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Runs the trigger after the change was made.",
+    "syntax": [
+      "CREATE TRIGGER <name> AFTER { INSERT | UPDATE | DELETE } ON <table> ..."
     ]
   },
   {
@@ -206,7 +230,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Data provisioning agent: the process that hosts the Smart Data Integration adapters."
   },
   {
     "name": "AGGR_INTO_AGGR",
@@ -308,6 +333,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Names the algorithm of an anonymized view or encryption key.",
+    "syntax": [
+      "WITH ANONYMIZATION (ALGORITHM '<algorithm>' ...)"
     ]
   },
   {
@@ -320,6 +349,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Keeps duplicate rows in `UNION ALL`. In a comparison, requires it to hold for every value.",
+    "syntax": [
+      "UNION ALL",
+      "<expression> <operator> ALL (<list or subquery>)"
     ]
   },
   {
@@ -332,6 +366,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "In a connect restriction of a user group, lists the client applications that may connect; the default.",
+    "syntax": [
+      "APPLICATION [ALLOW] ('<application>'[, ...])"
     ]
   },
   {
@@ -343,6 +381,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSC",
       "XSA",
       "HDI"
+    ],
+    "description": "Alphanumeric string of variable length. Purely numeric values sort as if they had leading zeros.",
+    "syntax": [
+      "ALPHANUM(<n>)"
     ]
   },
   {
@@ -355,6 +397,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Changes the definition of an object, or the configuration of the system.",
+    "syntax": [
+      "ALTER <object kind> <name> ..."
     ]
   },
   {
@@ -367,6 +413,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "The database sets the value of the column on every insert.",
+    "syntax": [
+      "GENERATED ALWAYS AS { IDENTITY | <expression> }"
     ]
   },
   {
@@ -379,6 +429,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Turns text analysis, such as the extraction of names and places, on or off for a full-text index.",
+    "syntax": [
+      "TEXT ANALYSIS { ON | OFF }"
     ]
   },
   {
@@ -391,6 +445,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Analytic model, created from an XML definition.",
+    "syntax": [
+      "CREATE ANALYTIC MODEL <name> USING '<definition>'"
     ]
   },
   {
@@ -403,6 +461,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Turns off the named SQLScript Code Analyzer rules for the next statement or declaration. The rule name is case-sensitive.",
+    "syntax": [
+      "@AnalyzerSuppress('<namespace>.<rule>.<category>'[, ...])"
     ]
   },
   {
@@ -415,6 +477,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "True when both conditions are true. It binds tighter than `OR`.",
+    "syntax": [
+      "<condition> AND <condition>"
     ]
   },
   {
@@ -427,6 +493,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Attaches key-value pairs to an object, column or parameter.",
+    "syntax": [
+      "ANNOTATE <object> SET '<key>' = '<value>'",
+      "ANNOTATE COLUMN <table>.<column> SET '<key>' = '<value>'"
     ]
   },
   {
@@ -439,6 +510,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Adds key-value pairs to a view or table, its columns or its parameters.",
+    "syntax": [
+      "WITH ANNOTATIONS (SET '<key>' = '<value>')"
     ]
   },
   {
@@ -451,6 +526,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Makes a view return anonymized data, by k-anonymity or differential privacy for example.",
+    "syntax": [
+      "CREATE VIEW <view> AS <query> WITH ANONYMIZATION (...)",
+      "REFRESH VIEW <view> ANONYMIZATION"
     ]
   },
   {
@@ -463,6 +543,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "True when the comparison holds for at least one value of the list or subquery; `= ANY` means the same as `IN`.",
+    "syntax": [
+      "<expression> <operator> ANY (<list or subquery>)"
     ]
   },
   {
@@ -475,6 +559,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Client application, for example in connect restrictions, or the encryption of application data.",
+    "syntax": [
+      "APPLICATION [ALLOW | DENY] ('<application>'[, ...])",
+      "ALTER SYSTEM APPLICATION ENCRYPTION ..."
     ]
   },
   {
@@ -487,6 +576,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Uses the recorded abstract SQL plans for matching statements.",
+    "syntax": [
+      "ALTER SYSTEM { START | STOP } APPLY ABSTRACT SQL PLAN"
     ]
   },
   {
@@ -499,6 +592,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Ordered collection of values of one element type; an element may be NULL. SQLScript declares an array without a size and reads elements with `:a[<i>]`, counting from 1.",
+    "syntax": [
+      "<type> ARRAY",
+      "ARRAY(<value>[, <value> ...])"
     ]
   },
   {
@@ -511,6 +609,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Gives a column, table or expression another name. In DDL, it introduces the definition of an object.",
+    "syntax": [
+      "<expression> AS <alias>"
     ]
   },
   {
@@ -523,6 +625,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Sorts from the smallest to the largest value; the default.",
+    "syntax": [
+      "ORDER BY <expression> ASC"
     ]
   },
   {
@@ -535,6 +641,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Defines named joins on a table or view, which queries then follow with a path expression.",
+    "syntax": [
+      "WITH ASSOCIATIONS (JOIN <table> AS <name> ON <condition>)"
     ]
   },
   {
@@ -547,6 +657,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Updates a replica after the transaction commits, so it can lag behind.",
+    "syntax": [
+      "ALTER SYSTEM { ENABLE | DISABLE } ALL ASYNCHRONOUS TABLE REPLICAS"
     ]
   },
   {
@@ -559,7 +673,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Names a place, such as a host and port (`AT LOCATION`), or a time zone."
   },
   {
     "name": "ATOMIC",
@@ -571,6 +686,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "In data lake Relational Engine, a compound statement that succeeds or fails as a whole.",
+    "syntax": [
+      "BEGIN ATOMIC <statements> END"
     ]
   },
   {
@@ -583,6 +702,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Records security-relevant actions in the audit trail.",
+    "syntax": [
+      "CREATE AUDIT POLICY <name> AUDITING ...",
+      "ALTER SYSTEM CLEAR AUDIT LOG ..."
     ]
   },
   {
@@ -595,6 +719,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "In SQLScript, takes the type of a variable from its first value. For a column table, `AUTO MERGE` merges the delta store automatically.",
+    "syntax": [
+      "DECLARE <name> AUTO = <value>"
     ]
   },
   {
@@ -607,6 +735,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Says whether DDL statements commit the transaction by themselves.",
+    "syntax": [
+      "SET TRANSACTION AUTOCOMMIT DDL { ON | OFF }"
     ]
   },
   {
@@ -619,6 +751,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Runs the block in a transaction of its own, which commits implicitly at the end and is not undone by a rollback of the caller.",
+    "syntax": [
+      "BEGIN AUTONOMOUS TRANSACTION ... END"
     ]
   },
   {
@@ -631,6 +767,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Adds a row that aggregates the values not returned, such as the groups beyond `LIMIT`.",
+    "syntax": [
+      "WITH BALANCE"
     ]
   },
   {
@@ -643,6 +783,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Runs the trigger before the change is made.",
+    "syntax": [
+      "CREATE TRIGGER <name> BEFORE { INSERT | UPDATE | DELETE } ON <table> ..."
     ]
   },
   {
@@ -655,6 +799,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Opens a block of statements, which may start with its own declarations and handlers.",
+    "syntax": [
+      "BEGIN [<declarations>] <statements> END"
     ]
   },
   {
@@ -667,6 +815,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Tests a range that includes both ends. Also gives the bounds of a window frame.",
+    "syntax": [
+      "<expression> [NOT] BETWEEN <low> AND <high>"
     ]
   },
   {
@@ -679,6 +831,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "GraphScript traversal that visits the graph level by level, starting from the given vertices.",
+    "syntax": [
+      "TRAVERSE BFS <graph> FROM <vertices> ON VISIT { VERTEX | EDGE } ..."
     ]
   },
   {
@@ -691,7 +847,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "64-bit signed integer."
   },
   {
     "name": "BINTEXT",
@@ -702,7 +859,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSC",
       "XSA",
       "HDI"
-    ]
+    ],
+    "description": "Binary document (such as a PDF file) indexed for text search. Column tables only; selecting the column returns `NCLOB`."
   },
   {
     "name": "BLOB",
@@ -714,7 +872,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Large binary object. Not allowed in `ORDER BY`, `GROUP BY`, `DISTINCT`, join conditions, indexes or primary keys."
   },
   {
     "name": "BLOCK",
@@ -726,6 +885,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Index of a Document Store collection that keeps the range of values per block.",
+    "syntax": [
+      "CREATE BLOCK RANGE INDEX <index> ON <collection> (<path>)"
     ]
   },
   {
@@ -738,7 +901,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Truth value: `TRUE`, `FALSE` or `UNKNOWN` (the same as NULL)."
   },
   {
     "name": "BOTH",
@@ -750,6 +914,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Trims at both ends of the string; the default of `TRIM`.",
+    "syntax": [
+      "TRIM(BOTH '<character>' FROM <string>)"
     ]
   },
   {
@@ -762,7 +930,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Leaves the innermost loop."
   },
   {
     "name": "BREAKUP",
@@ -774,6 +943,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Cuts a cycle in the hierarchy at the node that closes it; the default.",
+    "syntax": [
+      "CYCLE BREAKUP"
     ]
   },
   {
@@ -786,6 +959,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "B+ tree index of a row table.",
+    "syntax": [
+      "CREATE BTREE INDEX <index> ON <table> (<columns>)"
     ]
   },
   {
@@ -798,6 +975,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Loads the whole source of a hierarchy at once; the default.",
+    "syntax": [
+      "LOAD BULK"
     ]
   },
   {
@@ -810,7 +991,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Connects a clause with its columns, as in `GROUP BY`, `ORDER BY` and `PARTITION BY`."
   },
   {
     "name": "CACHE",
@@ -822,6 +1004,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Keeps results or values in memory for reuse: query results, SQL plans, sequence numbers or hierarchies.",
+    "syntax": [
+      "CREATE SEQUENCE <name> CACHE <n>",
+      "ALTER SYSTEM CLEAR SQL PLAN CACHE"
     ]
   },
   {
@@ -849,6 +1036,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Runs a procedure. Arguments go by position or by name (`=>`).",
+    "syntax": [
+      "CALL <procedure>([<param> => ]<argument>[, ...])"
     ]
   },
   {
@@ -861,6 +1052,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Records the plans of running statements as abstract SQL plans.",
+    "syntax": [
+      "ALTER SYSTEM { START | STOP } CAPTURE ABSTRACT SQL PLAN"
     ]
   },
   {
@@ -873,6 +1068,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Extends the action to dependent objects, or to the rows that refer to a deleted or updated key.",
+    "syntax": [
+      "DROP TABLE <table> CASCADE",
+      "ON DELETE CASCADE"
     ]
   },
   {
@@ -885,6 +1085,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Returns the value of the first branch that matches, or NULL when none does and there is no `ELSE`.",
+    "syntax": [
+      "CASE WHEN <condition> THEN <value> [ELSE <value>] END",
+      "CASE <expression> WHEN <value> THEN <value> [ELSE <value>] END"
     ]
   },
   {
@@ -897,6 +1102,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Number of cells of a spatial grid along an axis.",
+    "syntax": [
+      "USING GRID X CELLS <n> Y CELLS <n>"
     ]
   },
   {
@@ -909,6 +1118,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Public key certificate stored in the database.",
+    "syntax": [
+      "CREATE CERTIFICATE <name> FROM '<PEM text>'"
     ]
   },
   {
@@ -921,6 +1134,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Character string kept for old code; SAP does not guarantee the same behavior in row and column tables. Use `NVARCHAR` instead.",
+    "syntax": [
+      "CHAR[(<n>)]"
     ]
   },
   {
@@ -933,6 +1150,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Constraint that rejects rows for which the condition is false.",
+    "syntax": [
+      "CHECK (<condition>)"
     ]
   },
   {
@@ -960,6 +1181,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Workload class: limits on priority, threads and memory for the sessions mapped to it.",
+    "syntax": [
+      "CREATE WORKLOAD CLASS <name> [SET '<property>' = '<value>'[, ...]]"
     ]
   },
   {
@@ -972,6 +1197,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Empties a cache, trace or log.",
+    "syntax": [
+      "ALTER SYSTEM CLEAR SQL PLAN CACHE",
+      "ALTER SYSTEM CLEAR TRACES ('<type>'[, ...])"
     ]
   },
   {
@@ -980,7 +1210,14 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "category": "non-reserved",
     "scope": "keyword.other.statement.hanasql",
     "platforms": [
+      "XSC",
+      "XSA",
+      "HDI",
       "CLOUD"
+    ],
+    "description": "Encrypts columns in the client, so that the server never sees the plain values.",
+    "syntax": [
+      "CLIENTSIDE ENCRYPTION ON WITH <column key> [RANDOM | DETERMINISTIC]"
     ]
   },
   {
@@ -993,7 +1230,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Large text; on SAP HANA Platform 7-bit ASCII only. Not allowed in `ORDER BY`, `GROUP BY`, `DISTINCT`, join conditions, indexes or primary keys."
   },
   {
     "name": "CLOSE",
@@ -1005,6 +1243,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Closes an open cursor.",
+    "syntax": [
+      "CLOSE <cursor>"
     ]
   },
   {
@@ -1017,6 +1259,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Groups points by location with a spatial clustering algorithm.",
+    "syntax": [
+      "GROUP CLUSTER BY <point column> USING { GRID | HEXAGON | KMEANS | DBSCAN } ..."
     ]
   },
   {
@@ -1029,6 +1275,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Number of clusters that k-means forms.",
+    "syntax": [
+      "USING KMEANS CLUSTERS <n>"
     ]
   },
   {
@@ -1040,6 +1290,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Set of JSON documents in the Document Store.",
+    "syntax": [
+      "CREATE COLLECTION <name>"
     ]
   },
   {
@@ -1052,6 +1306,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Column of a table. `COLUMN TABLE` stores the data column by column, which suits aggregation and scans of many rows.",
+    "syntax": [
+      "CREATE COLUMN TABLE <table> (<columns>)"
     ]
   },
   {
@@ -1096,6 +1354,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Column list of `JSON_TABLE` or `XMLTABLE`.",
+    "syntax": [
+      "JSON_TABLE(<json>, '<path>' COLUMNS (<name> <type> PATH '<path>'[, ...]))"
     ]
   },
   {
@@ -1108,6 +1370,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Stores a description of an object or column in the catalog.",
+    "syntax": [
+      "COMMENT ON { TABLE | VIEW | COLUMN } <name> IS '<text>'"
     ]
   },
   {
@@ -1120,7 +1386,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Ends the transaction and makes its changes permanent."
   },
   {
     "name": "CONCAT_FILTER",
@@ -1147,6 +1414,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Names an error code or defines an error of your own, for handlers and `SIGNAL`.",
+    "syntax": [
+      "DECLARE <name> CONDITION [FOR SQL_ERROR_CODE <code>]"
     ]
   },
   {
@@ -1159,6 +1430,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Parameters of the configuration files.",
+    "syntax": [
+      "ALTER SYSTEM ALTER CONFIGURATION ('<file>.ini', '<layer>')\n  SET ('<section>', '<key>') = '<value>' [WITH RECONFIGURE]"
     ]
   },
   {
@@ -1171,6 +1446,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Opens the session as another user. For a user group, `CONNECT RESTRICTION` limits where its members may log on from.",
+    "syntax": [
+      "CONNECT <user> PASSWORD <password>"
     ]
   },
   {
@@ -1183,6 +1462,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Check of tables or the catalog for damage.",
+    "syntax": [
+      "ALTER SYSTEM CLEAR CONSISTENCY CHECK HISTORY ..."
     ]
   },
   {
@@ -1210,6 +1493,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Makes the variable read-only after its initial value.",
+    "syntax": [
+      "DECLARE <name> CONSTANT <type> = <value>"
     ]
   },
   {
@@ -1222,6 +1509,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Names a primary key, unique, check or foreign key rule.",
+    "syntax": [
+      "CONSTRAINT <name> { PRIMARY KEY | UNIQUE | CHECK | FOREIGN KEY } ..."
     ]
   },
   {
@@ -1234,6 +1525,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Full-text search predicate: exact by default, or `FUZZY(...)` or `LINGUISTIC`.",
+    "syntax": [
+      "CONTAINS(<columns>, '<search string>'[, <search specifier>])"
     ]
   },
   {
@@ -1246,6 +1541,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Content of the configuration files, as kept in their change history.",
+    "syntax": [
+      "ALTER SYSTEM CLEAR INIFILE CONTENT HISTORY"
     ]
   },
   {
@@ -1258,6 +1557,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Skips to the next iteration of the innermost loop. In `DECLARE CONTINUE HANDLER`, execution goes on after the failed statement.",
+    "syntax": [
+      "CONTINUE",
+      "DECLARE CONTINUE HANDLER FOR <condition> <statement>"
     ]
   },
   {
@@ -1270,6 +1574,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Compressed prefix B+ tree index of a row table; smaller than `BTREE` and faster for long keys.",
+    "syntax": [
+      "CREATE CPBTREE INDEX <index> ON <table> (<columns>)"
     ]
   },
   {
@@ -1282,6 +1590,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Creates a database object.",
+    "syntax": [
+      "CREATE [OR REPLACE] <object kind> <name> ..."
     ]
   },
   {
@@ -1294,6 +1606,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Stored secret for connecting to a remote source or service.",
+    "syntax": [
+      "CREATE CREDENTIAL FOR [USER <user>] COMPONENT '<component>'\n  PURPOSE '<purpose>' TYPE '<type>' [USING '<secret>']"
     ]
   },
   {
@@ -1306,6 +1622,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Joins every row of one table with every row of the other; there is no `ON` condition.",
+    "syntax": [
+      "<table> CROSS JOIN <table>"
     ]
   },
   {
@@ -1774,6 +2094,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Aggregates by every combination of the listed columns, including the grand total.",
+    "syntax": [
+      "GROUP BY CUBE (<columns>)"
     ]
   },
   {
@@ -1810,6 +2134,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Line number of the statement that reads it, counted from the start of the procedure, function, trigger or block.",
+    "syntax": [
+      "::CURRENT_LINE_NUMBER -> INTEGER"
     ]
   },
   {
@@ -1822,6 +2150,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Name of the running procedure or function, even when it was called through a synonym. NULL in an anonymous block.",
+    "syntax": [
+      "::CURRENT_OBJECT_NAME -> NVARCHAR(256)"
     ]
   },
   {
@@ -1834,6 +2166,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Schema of the running procedure or function, even when it was called through a synonym. NULL in an anonymous block.",
+    "syntax": [
+      "::CURRENT_OBJECT_SCHEMA -> NVARCHAR(256)"
     ]
   },
   {
@@ -1942,6 +2278,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Last number that `NEXTVAL` took from the sequence in this session.",
+    "syntax": [
+      "<sequence>.CURRVAL"
     ]
   },
   {
@@ -1954,6 +2294,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Declares a named query whose rows are read one at a time.",
+    "syntax": [
+      "DECLARE CURSOR <name>[(<param> <type>, ...)] [{ WITH | WITHOUT } HOLD] FOR <query>"
     ]
   },
   {
@@ -1966,6 +2310,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "For a sequence, starts again after the last number. For a hierarchy, says what to do when a node is its own ancestor.",
+    "syntax": [
+      "[NO] CYCLE",
+      "CYCLE { BREAKUP | ERROR }"
     ]
   },
   {
@@ -1993,6 +2342,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Data of the database, as in `READS SQL DATA` or the space of the data files.",
+    "syntax": [
+      "READS SQL DATA",
+      "ALTER SYSTEM RECLAIM DATA SPACE"
     ]
   },
   {
@@ -2023,6 +2377,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Tenant database.",
+    "syntax": [
+      "CREATE DATABASE <name> SYSTEM USER PASSWORD <password>"
     ]
   },
   {
@@ -2035,6 +2393,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Calendar date without a time, by default written `YYYY-MM-DD`.",
+    "syntax": [
+      "DATE",
+      "DATE '<YYYY-MM-DD>'"
     ]
   },
   {
@@ -2045,8 +2408,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "platforms": [
       "XSC",
       "XSA",
-      "HDI"
-    ]
+      "HDI",
+      "CLOUD"
+    ],
+    "description": "Calendar date without a time."
   },
   {
     "name": "DBSCAN",
@@ -2058,6 +2423,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Spatial clustering by density: points with enough neighbors form a cluster.",
+    "syntax": [
+      "USING DBSCAN EPS <distance> MINPTS <n>"
     ]
   },
   {
@@ -2070,6 +2439,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Statements that define objects, such as `CREATE`, `ALTER` and `DROP`.",
+    "syntax": [
+      "SET TRANSACTION AUTOCOMMIT DDL { ON | OFF }"
     ]
   },
   {
@@ -2082,6 +2455,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Exact decimal number.",
+    "syntax": [
+      "DEC[(<p>[, <s>])]"
     ]
   },
   {
@@ -2094,6 +2471,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Exact decimal number. `<p>` counts all digits and `<s>` the digits after the decimal point; without both, it is a decimal floating-point number.",
+    "syntax": [
+      "DECIMAL[(<p>[, <s>])]"
     ]
   },
   {
@@ -2106,6 +2487,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Declares a local variable, table variable, cursor, condition or handler of a block. Scalar variables start as NULL unless given a value.",
+    "syntax": [
+      "DECLARE <name> [CONSTANT] <type> [NOT NULL] [{ DEFAULT | = } <value>]"
     ]
   },
   {
@@ -2118,6 +2503,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Value used when none is given.",
+    "syntax": [
+      "<column> <type> DEFAULT <value>"
     ]
   },
   {
@@ -2130,6 +2519,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Checks the foreign key only at commit instead of during each statement.",
+    "syntax": [
+      "INITIALLY DEFERRED"
     ]
   },
   {
@@ -2142,6 +2535,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "The routine has the privileges of its creator, whoever calls it.",
+    "syntax": [
+      "SQL SECURITY DEFINER"
     ]
   },
   {
@@ -2154,6 +2551,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Deletes rows of a table. Without `WHERE`, it deletes every row.",
+    "syntax": [
+      "DELETE FROM <table> [WHERE <condition>]"
     ]
   },
   {
@@ -2166,6 +2567,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Part of a column table that takes new rows until they are merged into the main store.",
+    "syntax": [
+      "MERGE DELTA OF <table>"
     ]
   },
   {
@@ -2178,6 +2583,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "In a connect restriction of a user group, lists the client applications that may not connect.",
+    "syntax": [
+      "APPLICATION DENY ('<application>'[, ...])"
     ]
   },
   {
@@ -2190,6 +2599,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Sorts from the largest to the smallest value.",
+    "syntax": [
+      "ORDER BY <expression> DESC"
     ]
   },
   {
@@ -2202,6 +2615,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Languages to choose from when a full-text index detects the language of a document.",
+    "syntax": [
+      "LANGUAGE DETECTION ('<language>'[, ...])"
     ]
   },
   {
@@ -2214,7 +2631,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Promises that the routine returns the same result for the same input, so that results can be cached."
   },
   {
     "name": "DEV_SQLSCRIPT_KERNEL_MODE",
@@ -2241,6 +2659,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "GraphScript traversal that follows each path as deep as it goes before it turns back.",
+    "syntax": [
+      "TRAVERSE DFS <graph> FROM <vertex> ON VISIT { VERTEX | EDGE } ..."
     ]
   },
   {
@@ -2253,6 +2675,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Turns an object or feature off without deleting it.",
+    "syntax": [
+      "ALTER SYSTEM DISABLE ..."
     ]
   },
   {
@@ -2310,6 +2736,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Removes duplicate rows, or aggregates each distinct value once.",
+    "syntax": [
+      "SELECT DISTINCT <columns>",
+      "COUNT(DISTINCT <expression>)"
     ]
   },
   {
@@ -2367,6 +2798,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Starts an anonymous block: SQLScript that runs at once, without a catalog object. Also opens the body of `FOR` and `WHILE`.",
+    "syntax": [
+      "DO [(<parameters>)] BEGIN <statements> END"
     ]
   },
   {
@@ -2379,7 +2814,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "64-bit binary floating-point number. Most decimal fractions, such as 0.1, are only approximated; use `DECIMAL` for amounts."
   },
   {
     "name": "DOUBLE_JOIN_THRU_UNION_ALL",
@@ -2421,6 +2857,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Deletes a database object. `CASCADE` also drops what depends on it; `RESTRICT` refuses when something does.",
+    "syntax": [
+      "DROP <object kind> <name> [CASCADE | RESTRICT]"
     ]
   },
   {
@@ -2433,6 +2873,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "A dynamic result cache follows the changes of its tables; a dynamic range partition is split as it fills up.",
+    "syntax": [
+      "ADD DYNAMIC CACHE",
+      "PARTITION OTHERS DYNAMIC [THRESHOLD <rows>]"
     ]
   },
   {
@@ -2478,6 +2923,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Says whether a trigger runs once per row or once per statement.",
+    "syntax": [
+      "FOR EACH { ROW | STATEMENT }"
     ]
   },
   {
@@ -2490,6 +2939,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Edge of a graph workspace: a row that connects a source vertex with a target vertex.",
+    "syntax": [
+      "EDGE TABLE <table> SOURCE COLUMN <column> TARGET COLUMN <column> KEY COLUMN <column>"
     ]
   },
   {
@@ -2502,7 +2955,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Branch taken when no condition before it was true."
   },
   {
     "name": "ELSEIF",
@@ -2514,6 +2968,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Further condition of an `IF` statement, tested when the ones before it were not true.",
+    "syntax": [
+      "ELSEIF <condition> THEN <statements>"
     ]
   },
   {
@@ -2526,6 +2984,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Turns an object or feature on.",
+    "syntax": [
+      "ALTER SYSTEM ENABLE ..."
     ]
   },
   {
@@ -2538,6 +3000,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Encryption of SQLScript source, columns or stored data. `WITH ENCRYPTION` hides the source of a routine, and this cannot be undone.",
+    "syntax": [
+      "WITH ENCRYPTION"
     ]
   },
   {
@@ -2550,6 +3016,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Closes a block, loop, `IF` or `CASE`.",
+    "syntax": [
+      "END",
+      "END { IF | LOOP | WHILE | FOR | CASE }"
     ]
   },
   {
@@ -2562,6 +3033,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Says whether the database checks a constraint when data changes.",
+    "syntax": [
+      "[NOT] ENFORCED"
     ]
   },
   {
@@ -2574,6 +3049,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Single entry of a cache.",
+    "syntax": [
+      "ALTER SYSTEM REMOVE SQL PLAN CACHE ENTRY <id>"
     ]
   },
   {
@@ -2586,6 +3065,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Largest distance between two neighboring points in DBSCAN clustering.",
+    "syntax": [
+      "USING DBSCAN EPS <distance> MINPTS <n>"
     ]
   },
   {
@@ -2598,6 +3081,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Series whose neighboring points always lie the same step apart.",
+    "syntax": [
+      "SERIES (... EQUIDISTANT INCREMENT BY <step> ...)"
     ]
   },
   {
@@ -2610,6 +3097,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Character that makes the next `%` or `_` of a `LIKE` pattern an ordinary character.",
+    "syntax": [
+      "LIKE <pattern> ESCAPE '<character>'"
     ]
   },
   {
@@ -2807,6 +3298,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Exact search in `CONTAINS`, or a join cardinality that promises one match for every row.",
+    "syntax": [
+      "CONTAINS(<columns>, '<search string>', EXACT)",
+      "<table> LEFT OUTER MANY TO EXACT ONE JOIN <table> ON <condition>"
     ]
   },
   {
@@ -2819,6 +3315,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Returns the distinct rows of the first query that the second one does not return.",
+    "syntax": [
+      "<query> EXCEPT [DISTINCT] <query>"
     ]
   },
   {
@@ -2831,7 +3331,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Reserved, but the SAP HANA guides document no syntax for it. Errors are caught with `DECLARE EXIT HANDLER FOR SQLEXCEPTION`."
   },
   {
     "name": "EXCHANGER",
@@ -2843,6 +3344,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Token exchanger: gets OAuth tokens for access to other services.",
+    "syntax": [
+      "CREATE TOKEN EXCHANGER <name> WITH URL '<url>' CLIENT ID '<id>'"
     ]
   },
   {
@@ -2855,6 +3360,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Leaves the end value out of the validity interval of a temporal hierarchy.",
+    "syntax": [
+      "VALID FROM <column> EXCLUDED UNTIL <column>"
     ]
   },
   {
@@ -2867,6 +3376,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Runs a SQL statement given as a string and returns no result set; `EXECUTE IMMEDIATE` returns it. Bind values with `USING` instead of concatenating them, to avoid SQL injection.",
+    "syntax": [
+      "EXEC '<statement>' [INTO <variables>] [USING <expressions>] [READS SQL DATA]"
     ]
   },
   {
@@ -2879,6 +3392,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Runs a SQL statement given as a string and returns its result sets. Bind values with `USING` instead of concatenating them, to avoid SQL injection. Also the privilege to run a routine.",
+    "syntax": [
+      "EXECUTE IMMEDIATE '<statement>' [INTO <variables>] [USING <expressions>] [READS SQL DATA]"
     ]
   },
   {
@@ -2891,6 +3408,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Says how the statements of a block or loop run.",
+    "syntax": [
+      "BEGIN { SEQUENTIAL | PARALLEL } EXECUTION"
     ]
   },
   {
@@ -2903,6 +3424,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "True when the subquery returns at least one row.",
+    "syntax": [
+      "[NOT] EXISTS (<subquery>)"
     ]
   },
   {
@@ -2915,6 +3440,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Handler kind that leaves the block after handling the error.",
+    "syntax": [
+      "DECLARE EXIT HANDLER FOR <condition> <statement>"
     ]
   },
   {
@@ -2927,6 +3456,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Writes the execution plan of a statement to `EXPLAIN_PLAN_TABLE`.",
+    "syntax": [
+      "EXPLAIN PLAN [SET STATEMENT_NAME = '<name>'] FOR <statement>"
     ]
   },
   {
@@ -2939,7 +3472,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Boolean value false."
   },
   {
     "name": "FETCH",
@@ -2951,6 +3485,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Reads the next row of an open cursor into variables. `<cursor>::NOTFOUND` is true when there was none.",
+    "syntax": [
+      "FETCH <cursor> INTO <variable>[, <variable> ...]"
     ]
   },
   {
@@ -2963,6 +3501,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "File on the server that a statement writes or reads.",
+    "syntax": [
+      "ALTER SYSTEM CREATE RUNTIMEDUMP INTO FILE '<file>'"
     ]
   },
   {
@@ -2975,6 +3517,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Condition that limits rows, kept as an object of its own or added to another one.",
+    "syntax": [
+      "CREATE STRUCTURED FILTER <name> FOR SELECT ON <objects> WHERE <condition>"
     ]
   },
   {
@@ -3047,6 +3593,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Puts NULL values before all others.",
+    "syntax": [
+      "NULLS FIRST"
     ]
   },
   {
@@ -3059,6 +3609,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Flexible table: an insert that names an unknown column adds it.",
+    "syntax": [
+      "WITH SCHEMA FLEXIBILITY [(<options>)]"
     ]
   },
   {
@@ -3071,6 +3625,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Binary floating-point number with `<n>` significant bits, stored as `REAL` or `DOUBLE`.",
+    "syntax": [
+      "FLOAT[(<n>)]"
     ]
   },
   {
@@ -3083,6 +3641,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Frame bound after the current row.",
+    "syntax": [
+      "ROWS BETWEEN CURRENT ROW AND { <n> | UNBOUNDED } FOLLOWING"
     ]
   },
   {
@@ -3095,6 +3657,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Loops over a range of numbers or the rows of a cursor. Elsewhere it introduces the target of a clause, such as `FOR UPDATE` or `FOR EACH ROW`.",
+    "syntax": [
+      "FOR <i> IN [REVERSE] <from>..<to> DO <statements> END FOR",
+      "FOR <row> AS <cursor>[(<arguments>)] DO <statements> END FOR"
     ]
   },
   {
@@ -3107,6 +3674,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Carries out the action even where it would normally be refused or skipped.",
+    "syntax": [
+      "CACHE FORCE",
+      "ALTER USER <user> FORCE PASSWORD CHANGE"
     ]
   },
   {
@@ -3119,6 +3691,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "GraphScript loop over the vertices, edges or values of a container; the order is not defined.",
+    "syntax": [
+      "FOREACH <element> IN <container> { <statements> }"
     ]
   },
   {
@@ -3131,6 +3707,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Rule that the values of the columns must exist as a key of another table.",
+    "syntax": [
+      "FOREIGN KEY (<columns>) REFERENCES <table> [(<columns>)]\n  [ON DELETE { RESTRICT | CASCADE | SET NULL | SET DEFAULT }]"
     ]
   },
   {
@@ -3143,6 +3723,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Names the tables, views, functions or subqueries that are read. `DUMMY` is the built-in table with one row.",
+    "syntax": [
+      "FROM <table> [[AS] <alias>][, ...]"
     ]
   },
   {
@@ -3155,6 +3739,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Join that keeps every row of both tables and fills the missing side with NULL.",
+    "syntax": [
+      "<table> FULL [OUTER] JOIN <table> ON <condition>"
     ]
   },
   {
@@ -3167,6 +3755,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Read-only routine that returns scalar values or a table and is used inside SQL statements.",
+    "syntax": [
+      "CREATE FUNCTION <name>(<parameters>)\n  RETURNS { <name> <type> | TABLE (<columns>) }\nAS BEGIN <statements> END"
     ]
   },
   {
@@ -3179,6 +3771,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Search that also finds similar strings, such as names with typing errors.",
+    "syntax": [
+      "CONTAINS(<columns>, '<search string>', FUZZY(<0.0 to 1.0>))",
+      "FUZZY SEARCH INDEX { ON | OFF }"
     ]
   },
   {
@@ -3191,6 +3788,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Column whose value comes from an expression or an identity sequence.",
+    "syntax": [
+      "<column> <type> GENERATED ALWAYS AS <expression>",
+      "<column> <type> GENERATED { ALWAYS | BY DEFAULT } AS IDENTITY"
     ]
   },
   {
@@ -3203,6 +3805,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Index that turns address columns into coordinates.",
+    "syntax": [
+      "CREATE GEOCODE INDEX <index> ON <table> (...)"
     ]
   },
   {
@@ -3215,6 +3821,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "`GLOBAL TEMPORARY` table: every session sees the definition, but only its own rows.",
+    "syntax": [
+      "CREATE GLOBAL TEMPORARY [COLUMN | ROW] TABLE <table> (<columns>)"
     ]
   },
   {
@@ -3227,6 +3837,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Gives a privilege or role to a user or role.",
+    "syntax": [
+      "GRANT <privilege>[, ...] [ON <object>] TO <grantee> [WITH { GRANT | ADMIN } OPTION]"
     ]
   },
   {
@@ -3238,6 +3852,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Graph workspace: vertex and edge tables that are read as one graph.",
+    "syntax": [
+      "CREATE GRAPH WORKSPACE <name> EDGE TABLE ... VERTEX TABLE ..."
     ]
   },
   {
@@ -3250,6 +3868,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Spatial clustering into rectangular cells.",
+    "syntax": [
+      "USING GRID X CELLS <n> Y CELLS <n>"
     ]
   },
   {
@@ -3262,6 +3884,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Forms one result row per distinct combination of the grouping expressions.",
+    "syntax": [
+      "GROUP BY <expression>[, <expression> ...]"
     ]
   },
   {
@@ -3301,6 +3927,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "scope": "storage.type.hanasql",
     "platforms": [
       "CLOUD"
+    ],
+    "description": "Vector of 16-bit floating-point elements, for embeddings that should take half the memory of `REAL_VECTOR`. Without `<n>`, any dimension fits. Not supported in row tables.",
+    "syntax": [
+      "HALF_VECTOR[(<n>)]"
     ]
   },
   {
@@ -3313,6 +3943,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Statement that runs when the block raises one of the listed errors.",
+    "syntax": [
+      "DECLARE { EXIT | CONTINUE } HANDLER\n  FOR { SQLEXCEPTION | SQL_ERROR_CODE <code> | <condition> } <statement>"
     ]
   },
   {
@@ -3325,6 +3959,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Spreads rows evenly over partitions by a hash of the columns, or indexes them by that hash.",
+    "syntax": [
+      "PARTITION BY HASH (<columns>) PARTITIONS <n>"
     ]
   },
   {
@@ -3367,6 +4005,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Filters groups after aggregation; `WHERE` filters rows before it.",
+    "syntax": [
+      "HAVING <condition>"
     ]
   },
   {
@@ -3696,6 +4338,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Spatial clustering into hexagonal cells.",
+    "syntax": [
+      "USING HEXAGON X CELLS <n>"
     ]
   },
   {
@@ -3708,6 +4354,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Asks the optimizer for a certain plan or execution option for one statement.",
+    "syntax": [
+      "WITH HINT (<hint>[, <hint> ...])"
     ]
   },
   {
@@ -3720,6 +4370,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Earlier states: the change log of configuration files, or the past versions of rows.",
+    "syntax": [
+      "ALTER SYSTEM CLEAR INIFILE CONTENT HISTORY"
     ]
   },
   {
@@ -3729,6 +4383,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "scope": "keyword.other.statement.hanasql",
     "platforms": [
       "CLOUD"
+    ],
+    "description": "Approximate nearest neighbor index on a vector column: searches get faster but can miss a neighbor.",
+    "syntax": [
+      "CREATE HNSW VECTOR INDEX <index> ON <table> (<column>)\n  SIMILARITY FUNCTION { COSINE_SIMILARITY | L2DISTANCE }"
     ]
   },
   {
@@ -3756,6 +4414,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Numbers the rows with a sequence that belongs to the column. For a user, gives the name an identity provider knows it by.",
+    "syntax": [
+      "GENERATED { ALWAYS | BY DEFAULT } AS IDENTITY [(START WITH <n> INCREMENT BY <n>)]"
     ]
   },
   {
@@ -3768,6 +4430,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Runs statements only when the condition is true; unknown counts as not true.",
+    "syntax": [
+      "IF <condition> THEN <statements>\n  [ELSEIF <condition> THEN <statements>]\n  [ELSE <statements>]\nEND IF"
     ]
   },
   {
@@ -3795,6 +4461,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Acts at once: `EXECUTE IMMEDIATE` runs a SQL string, `INITIALLY IMMEDIATE` checks a foreign key during each statement.",
+    "syntax": [
+      "EXECUTE IMMEDIATE '<statement>'",
+      "INITIALLY IMMEDIATE"
     ]
   },
   {
@@ -3807,6 +4478,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Tests whether a value is in a list or subquery. Before a parameter, marks it as input.",
+    "syntax": [
+      "<expression> [NOT] IN (<list or subquery>)",
+      "IN <param> <type>"
     ]
   },
   {
@@ -3819,6 +4495,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Step between two numbers of a sequence or two points of a series.",
+    "syntax": [
+      "INCREMENT BY <n>"
     ]
   },
   {
@@ -3831,6 +4511,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Loads only the hierarchy rows that the start nodes lead to. In `BACKUP DATA`, saves only what changed since the last data backup.",
+    "syntax": [
+      "LOAD INCREMENTAL"
     ]
   },
   {
@@ -3843,6 +4527,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Speeds up searches on the indexed columns, at the cost of memory and slower writes.",
+    "syntax": [
+      "CREATE [UNIQUE] [<index type>] INDEX <index> ON <table> (<columns>)"
     ]
   },
   {
@@ -3885,6 +4573,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Configuration file (`.ini`).",
+    "syntax": [
+      "ALTER SYSTEM CLEAR INIFILE CONTENT HISTORY"
     ]
   },
   {
@@ -3897,6 +4589,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Says when a foreign key is checked.",
+    "syntax": [
+      "INITIALLY { IMMEDIATE | DEFERRED }"
     ]
   },
   {
@@ -3924,6 +4620,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Join that keeps only the rows with a match on both sides; the default kind of `JOIN`.",
+    "syntax": [
+      "<table> [INNER] JOIN <table> ON <condition>"
     ]
   },
   {
@@ -3936,6 +4636,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Parameter that passes a value in and returns the changed value.",
+    "syntax": [
+      "INOUT <param> <type>"
     ]
   },
   {
@@ -3948,6 +4652,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Adds rows to a table.",
+    "syntax": [
+      "INSERT INTO <table> [(<columns>)] { VALUES (<values>) | <query> }"
     ]
   },
   {
@@ -3960,6 +4668,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Runs the trigger in place of the change on a view.",
+    "syntax": [
+      "CREATE TRIGGER <name> INSTEAD OF { INSERT | UPDATE | DELETE } ON <view> ..."
     ]
   },
   {
@@ -3972,7 +4684,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "32-bit signed integer."
   },
   {
     "name": "INTEGER",
@@ -3984,7 +4697,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "32-bit signed integer."
   },
   {
     "name": "INTERSECT",
@@ -3996,6 +4710,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Returns the distinct rows that both queries have in common.",
+    "syntax": [
+      "<query> INTERSECT [DISTINCT] <query>"
     ]
   },
   {
@@ -4008,6 +4726,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Names the target of an insert or merge, or the variables that receive a query result.",
+    "syntax": [
+      "INSERT INTO <table> ...",
+      "SELECT <columns> INTO <variables> FROM ..."
     ]
   },
   {
@@ -4020,6 +4743,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Index of a column table: by value (the default), by hash, or on each column alone.",
+    "syntax": [
+      "CREATE INVERTED { VALUE | HASH | INDIVIDUAL } INDEX <index> ON <table> (<columns>)"
     ]
   },
   {
@@ -4032,6 +4759,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "The routine has only the privileges of the user who calls it.",
+    "syntax": [
+      "SQL SECURITY INVOKER"
     ]
   },
   {
@@ -4044,6 +4775,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Tests for NULL; unlike `=`, the test never gives unknown.",
+    "syntax": [
+      "<expression> IS [NOT] NULL"
     ]
   },
   {
@@ -4056,6 +4791,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Scheduler job: runs a procedure at the times of a cron expression.",
+    "syntax": [
+      "CREATE SCHEDULER JOB <name> CRON '<cron>' ENABLE PROCEDURE <procedure>"
     ]
   },
   {
@@ -4068,6 +4807,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Combines the rows of two tables that meet the condition. Without a kind in front, it is an inner join.",
+    "syntax": [
+      "<table> [INNER | { LEFT | RIGHT | FULL } [OUTER]] JOIN <table> ON <condition>"
     ]
   },
   {
@@ -4212,7 +4955,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "scope": "storage.type.hanasql",
     "platforms": [
       "CLOUD"
-    ]
+    ],
+    "description": "JSON value returned by Document Store collections. Usable as a scalar SQLScript variable, but not as a column type of row tables, column tables or table types."
   },
   {
     "name": "JWT",
@@ -4224,6 +4968,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Identity provider whose JSON Web Tokens the database accepts for logon.",
+    "syntax": [
+      "CREATE JWT PROVIDER <name> WITH ISSUER '<issuer>' CLAIM '<claim>' AS EXTERNAL IDENTITY"
     ]
   },
   {
@@ -4236,6 +4984,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Profiler that samples where the server spends its time.",
+    "syntax": [
+      "ALTER SYSTEM { START | STOP | SAVE | CLEAR } KERNEL PROFILER"
     ]
   },
   {
@@ -4248,6 +5000,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Part of `PRIMARY KEY`, `FOREIGN KEY` and the statements for encryption keys.",
+    "syntax": [
+      "PRIMARY KEY (<columns>)"
     ]
   },
   {
@@ -4256,7 +5012,14 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "category": "non-reserved",
     "scope": "keyword.other.statement.hanasql",
     "platforms": [
+      "XSC",
+      "XSA",
+      "HDI",
       "CLOUD"
+    ],
+    "description": "Public and private key of a user for client-side encryption.",
+    "syntax": [
+      "CREATE CLIENTSIDE ENCRYPTION KEYPAIR <name>"
     ]
   },
   {
@@ -4269,6 +5032,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Spatial clustering into a fixed number of clusters around their centers.",
+    "syntax": [
+      "USING KMEANS CLUSTERS <n>"
     ]
   },
   {
@@ -4281,6 +5048,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Names the kind of vertices or edges that a table of a graph workspace holds.",
+    "syntax": [
+      "LABEL '<label>'"
     ]
   },
   {
@@ -4293,6 +5064,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Language a routine is written in, or the text language of a full-text index.",
+    "syntax": [
+      "LANGUAGE { SQLSCRIPT | R | GRAPH }"
     ]
   },
   {
@@ -4305,6 +5080,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Puts NULL values after all others.",
+    "syntax": [
+      "NULLS LAST"
     ]
   },
   {
@@ -4317,7 +5096,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Reserved, but the SAP HANA guides document no syntax for it."
   },
   {
     "name": "LDAP",
@@ -4329,6 +5109,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Directory server that the database uses to authenticate or authorize users.",
+    "syntax": [
+      "CREATE LDAP PROVIDER <name> ..."
     ]
   },
   {
@@ -4341,6 +5125,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Trims only at the start of the string.",
+    "syntax": [
+      "TRIM(LEADING '<character>' FROM <string>)"
     ]
   },
   {
@@ -4353,6 +5141,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Allows a hierarchy node several parents only if it has no children of its own.",
+    "syntax": [
+      "MULTIPARENT LEAVES"
     ]
   },
   {
@@ -4365,6 +5157,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Join that keeps every row of the left table; columns of the right table are NULL where nothing matches.",
+    "syntax": [
+      "<table> LEFT [OUTER] JOIN <table> ON <condition>"
     ]
   },
   {
@@ -4377,6 +5173,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Columns of a leveled source that form the levels of the hierarchy.",
+    "syntax": [
+      "LEVELS (<columns>)"
     ]
   },
   {
@@ -4388,6 +5188,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "SQLScript library: variables, procedures and functions in one object, used through `USING ... AS` and `<alias>:<member>`.",
+    "syntax": [
+      "CREATE LIBRARY <name> LANGUAGE SQLSCRIPT AS BEGIN <members> END"
     ]
   },
   {
@@ -4400,6 +5204,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Matches a string pattern: `%` stands for any number of characters, `_` for exactly one. In DDL, `LIKE` copies the definition of another table.",
+    "syntax": [
+      "<string> [NOT] LIKE <pattern> [ESCAPE <character>]"
     ]
   },
   {
@@ -4412,6 +5220,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Matches a string against a Perl-compatible regular expression.",
+    "syntax": [
+      "<string> LIKE_REGEXPR <pattern> [FLAG <flag>]"
     ]
   },
   {
@@ -4424,6 +5236,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Returns at most `<n>` rows. Which ones is only defined together with `ORDER BY`.",
+    "syntax": [
+      "LIMIT <n> [OFFSET <n>]"
     ]
   },
   {
@@ -4450,6 +5266,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSC",
       "XSA",
       "HDI"
+    ],
+    "description": "Search that also finds other forms of the same word.",
+    "syntax": [
+      "CONTAINS(<columns>, '<search string>', LINGUISTIC)"
     ]
   },
   {
@@ -4462,6 +5282,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Loads a column table into memory ahead of its first use.",
+    "syntax": [
+      "LOAD <table> { DELTA | ALL | (<columns>) }"
     ]
   },
   {
@@ -4474,6 +5298,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Says whether data is loaded into memory by page, as needed, or by whole column.",
+    "syntax": [
+      "{ PAGE | COLUMN | DEFAULT } LOADABLE"
     ]
   },
   {
@@ -4486,6 +5314,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Large object: a `BLOB`, `CLOB` or `NCLOB` value.",
+    "syntax": [
+      "ALTER SYSTEM RECLAIM LOB SPACE"
     ]
   },
   {
@@ -4498,6 +5330,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "`LOCAL TEMPORARY` table: its definition and rows exist only in the session that made it, and its name starts with `#`.",
+    "syntax": [
+      "CREATE LOCAL TEMPORARY [COLUMN | ROW] TABLE #<table> (<columns>)"
     ]
   },
   {
@@ -4510,6 +5346,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Host and port of the service to use.",
+    "syntax": [
+      "AT LOCATION '<host>:<port>'"
     ]
   },
   {
@@ -4522,6 +5362,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Audit log, or the redo log that recovery replays.",
+    "syntax": [
+      "ALTER SYSTEM CLEAR AUDIT LOG ...",
+      "ALTER SYSTEM RECLAIM LOG"
     ]
   },
   {
@@ -4534,7 +5379,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "The SAP HANA guides document no syntax for this word."
   },
   {
     "name": "LONGDATE",
@@ -4544,8 +5390,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "platforms": [
       "XSC",
       "XSA",
-      "HDI"
-    ]
+      "HDI",
+      "CLOUD"
+    ],
+    "description": "Date and time with fractional seconds."
   },
   {
     "name": "LOOP",
@@ -4557,6 +5405,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Repeats statements until `BREAK` leaves the loop.",
+    "syntax": [
+      "LOOP <statements> END LOOP"
     ]
   },
   {
@@ -4569,6 +5421,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Named aggregate expressions stored with a view and called with `EXPRESSION_MACRO`.",
+    "syntax": [
+      "WITH EXPRESSION MACROS (<expression> AS <name>[, ...])"
     ]
   },
   {
@@ -4611,6 +5467,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Assigns sessions to a workload class by user, application or other properties.",
+    "syntax": [
+      "CREATE WORKLOAD MAPPING <name> WORKLOAD CLASS <class> SET '<property>' = '<value>'"
     ]
   },
   {
@@ -4619,7 +5479,14 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "category": "non-reserved",
     "scope": "keyword.other.statement.hanasql",
     "platforms": [
+      "XSC",
+      "XSA",
+      "HDI",
       "CLOUD"
+    ],
+    "description": "Replaces the values of a column with an expression for users without the `UNMASKED` privilege.",
+    "syntax": [
+      "WITH MASK (<column> USING <expression>)"
     ]
   },
   {
@@ -4632,6 +5499,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Branch of `MERGE` for source rows with a match in the target, or with `NOT` for those without.",
+    "syntax": [
+      "WHEN [NOT] MATCHED [AND <condition>] THEN { UPDATE SET ... | INSERT ... | DELETE }"
     ]
   },
   {
@@ -4644,7 +5515,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "The SAP HANA guides document no statement with this word."
   },
   {
     "name": "MATERIALIZED_COLUMN_REMOVAL",
@@ -4704,6 +5576,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Largest number of a sequence, or last point of a series.",
+    "syntax": [
+      "{ MAXVALUE <n> | NO MAXVALUE }"
     ]
   },
   {
@@ -4716,6 +5592,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Unit in which spatial distances or angles are given.",
+    "syntax": [
+      "CREATE SPATIAL UNIT OF MEASURE <name> TYPE { LINEAR | ANGULAR } [CONVERT USING <factor>]"
     ]
   },
   {
@@ -4728,6 +5608,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Aggregates that a hierarchy function computes for each node.",
+    "syntax": [
+      "MEASURES (<aggregate> AS <name>[, ...])"
     ]
   },
   {
@@ -4740,6 +5624,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Inserts, updates or deletes rows of a table, depending on whether a source row matches. `MERGE DELTA OF` moves the delta store of a column table into its main store.",
+    "syntax": [
+      "MERGE INTO <target> USING <source> ON <condition>\n  WHEN MATCHED THEN UPDATE SET ...\n  WHEN NOT MATCHED THEN INSERT ...",
+      "MERGE DELTA OF <table>"
     ]
   },
   {
@@ -4752,6 +5641,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Format of the documents in a full-text index, such as `text/xml`.",
+    "syntax": [
+      "MIME TYPE '<type>'",
+      "MIME TYPE COLUMN <column>"
     ]
   },
   {
@@ -4764,6 +5658,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Number of points, including itself, that a point needs around it to be a core point of a DBSCAN cluster.",
+    "syntax": [
+      "USING DBSCAN EPS <distance> MINPTS <n>"
     ]
   },
   {
@@ -4776,6 +5674,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Synonym of `EXCEPT`: the distinct rows of the first query that the second one does not return.",
+    "syntax": [
+      "<query> MINUS <query>"
     ]
   },
   {
@@ -4788,6 +5690,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Smallest number of a sequence, or first point of a series.",
+    "syntax": [
+      "{ MINVALUE <n> | NO MINVALUE }"
     ]
   },
   {
@@ -4814,6 +5720,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Analytic model, created from an XML definition.",
+    "syntax": [
+      "CREATE ANALYTIC MODEL <name> USING '<definition>'"
     ]
   },
   {
@@ -4826,7 +5736,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "The SAP HANA guides document no syntax for this word. A routine that does not say `READS SQL DATA` may change data."
   },
   {
     "name": "MONITORING",
@@ -4838,6 +5749,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Monitoring view whose counters start again from zero.",
+    "syntax": [
+      "ALTER SYSTEM RESET MONITORING VIEW <view>"
     ]
   },
   {
@@ -4850,6 +5765,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Says whether a hierarchy node may have more than one parent.",
+    "syntax": [
+      "MULTIPARENT [ERROR | LEAVES]"
     ]
   },
   {
@@ -4862,7 +5781,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Reserved, but the SAP HANA guides document no syntax for it. Write the join condition with `ON`."
   },
   {
     "name": "NCHAR",
@@ -4874,6 +5794,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Unicode string kept for old code; SAP does not guarantee the same behavior in row and column tables. Use `NVARCHAR` instead.",
+    "syntax": [
+      "NCHAR[(<n>)]"
     ]
   },
   {
@@ -4886,7 +5810,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Large Unicode text. Not allowed in `ORDER BY`, `GROUP BY`, `DISTINCT`, join conditions, indexes or primary keys."
   },
   {
     "name": "NEXTVAL",
@@ -4898,6 +5823,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Takes the next number of a sequence.",
+    "syntax": [
+      "<sequence>.NEXTVAL"
     ]
   },
   {
@@ -4910,7 +5839,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Turns an option off, as in `NO CYCLE`, `NO MAXVALUE` or `NO CACHE`."
   },
   {
     "name": "NO_AGGR_INTO_AGGR",
@@ -6708,6 +7638,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Negates a condition. A negated unknown stays unknown.",
+    "syntax": [
+      "NOT <condition>"
     ]
   },
   {
@@ -6720,6 +7654,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Fails at once when a lock is not free, instead of waiting for it.",
+    "syntax": [
+      "SELECT ... FOR UPDATE NOWAIT"
     ]
   },
   {
@@ -6732,6 +7670,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Missing value. A comparison with NULL gives unknown, so test it with `IS NULL`.",
+    "syntax": [
+      "<expression> IS [NOT] NULL"
     ]
   },
   {
@@ -6744,6 +7686,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Says where NULL values go in the sort order, or whether a function skips them.",
+    "syntax": [
+      "NULLS { FIRST | LAST }",
+      "{ RESPECT | IGNORE } NULLS"
     ]
   },
   {
@@ -6756,6 +7703,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Unicode string of at most `<n>` characters.",
+    "syntax": [
+      "NVARCHAR[(<n>)]"
     ]
   },
   {
@@ -6768,6 +7719,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Picks which match of a regular expression is used: the `<n>`th one or, when replacing, all of them.",
+    "syntax": [
+      "SUBSTR_REGEXPR(<pattern> IN <string> OCCURRENCE <n>)"
     ]
   },
   {
@@ -6780,7 +7735,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Connects the words of a clause, as in `AFTER UPDATE OF <column>` or `WHERE CURRENT OF <cursor>`."
   },
   {
     "name": "OFFSET",
@@ -6792,6 +7748,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Skips the first rows of the result.",
+    "syntax": [
+      "LIMIT <n> OFFSET <rows to skip>"
     ]
   },
   {
@@ -6867,6 +7827,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Gives the condition of a join, or the object a statement works on.",
+    "syntax": [
+      "JOIN <table> ON <condition>"
     ]
   },
   {
@@ -6879,6 +7843,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Changes the table or index without locking out concurrent writes.",
+    "syntax": [
+      "ONLINE [PREFERRED]"
     ]
   },
   {
@@ -6891,6 +7859,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "With `DDL ONLY`, a view serves only as a base for other definitions; users cannot query it.",
+    "syntax": [
+      "WITH [NO] DDL ONLY"
     ]
   },
   {
@@ -6903,6 +7875,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Runs the query of a cursor so that its rows can be fetched.",
+    "syntax": [
+      "OPEN <cursor>[(<argument>, ...)]"
     ]
   },
   {
@@ -6962,6 +7938,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "True when at least one of the conditions is true. It binds weaker than `AND`.",
+    "syntax": [
+      "<condition> OR <condition>"
     ]
   },
   {
@@ -6974,6 +7954,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Sorts the result. Without it, the order of the rows is not defined.",
+    "syntax": [
+      "ORDER BY <expression> [ASC | DESC] [NULLS { FIRST | LAST }][, ...]"
     ]
   },
   {
@@ -6986,6 +7970,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Adds a column that numbers the rows.",
+    "syntax": [
+      "<name> FOR ORDINALITY",
+      "UNNEST(<arrays>) WITH ORDINALITY"
     ]
   },
   {
@@ -6998,6 +7987,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Says what to do with hierarchy nodes that no root node leads to.",
+    "syntax": [
+      "ORPHAN { IGNORE | ERROR | ADOPT | ROOT }"
     ]
   },
   {
@@ -7010,6 +8003,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Parameter that returns a value or table to the caller.",
+    "syntax": [
+      "OUT <param> { <type> | TABLE (<columns>) | <table type> }"
     ]
   },
   {
@@ -7022,6 +8019,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Optional word of a left, right or full join.",
+    "syntax": [
+      "{ LEFT | RIGHT | FULL } [OUTER] JOIN"
     ]
   },
   {
@@ -7034,6 +8035,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Computes the function over a window of rows and keeps each row, instead of grouping them.",
+    "syntax": [
+      "<function>(...) OVER ([PARTITION BY <expressions>] [ORDER BY <expressions>] [<frame>])"
     ]
   },
   {
@@ -7046,6 +8051,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Says whether the inserted value or the generated one wins in an identity column.",
+    "syntax": [
+      "OVERRIDING { SYSTEM | USER } VALUE"
     ]
   },
   {
@@ -7058,6 +8067,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Returns one extra result that lists the table each output of the `CALL` was written to.",
+    "syntax": [
+      "CALL <procedure>(...) WITH OVERVIEW"
     ]
   },
   {
@@ -7070,6 +8083,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Virtual package: code that virtual functions and procedures run on a remote source.",
+    "syntax": [
+      "CREATE VIRTUAL PACKAGE <name> ..."
     ]
   },
   {
@@ -7082,6 +8099,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Loads data page by page instead of whole columns, which saves memory.",
+    "syntax": [
+      "PAGE LOADABLE"
     ]
   },
   {
@@ -7094,6 +8115,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Runs the independent statements of the block at the same time.",
+    "syntax": [
+      "BEGIN PARALLEL EXECUTION <statements> END"
     ]
   },
   {
@@ -7155,6 +8180,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Introduces name-value pairs, such as the input parameters of a calculation view or the arguments of a scheduler job.",
+    "syntax": [
+      "FROM <view> WITH PARAMETERS ('PLACEHOLDER' = ('$$<param>$$', '<value>'))"
     ]
   },
   {
@@ -7167,6 +8196,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Splits the rows of a window function into groups, or the data of a table into partitions.",
+    "syntax": [
+      "OVER (PARTITION BY <expressions> [ORDER BY <expressions>])",
+      "PARTITION BY { HASH (<columns>) PARTITIONS <n> | RANGE (<column>) (...) | ROUNDROBIN PARTITIONS <n> }"
     ]
   },
   {
@@ -7194,6 +8228,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Place of a column's value in the JSON or XML source.",
+    "syntax": [
+      "<name> <type> PATH '<path>'"
     ]
   },
   {
@@ -7206,6 +8244,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Performance trace of the server.",
+    "syntax": [
+      "ALTER SYSTEM { START | STOP } PERFTRACE"
     ]
   },
   {
@@ -7218,6 +8260,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Columns that hold the point in time or the validity of a row in series and temporal tables.",
+    "syntax": [
+      "PERIOD FOR { SERIES | SYSTEM_TIME | APPLICATION_TIME } (<columns>)"
     ]
   },
   {
@@ -7230,6 +8276,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Part of a full-text index that speeds up searches for phrases.",
+    "syntax": [
+      "PHRASE INDEX RATIO <ratio>"
     ]
   },
   {
@@ -7242,6 +8292,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Series that is equidistant within sections, while the step may differ from one section to the next.",
+    "syntax": [
+      "EQUIDISTANT PIECEWISE"
     ]
   },
   {
@@ -7254,6 +8308,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Rules for which hosts tables are placed on.",
+    "syntax": [
+      "ALTER SYSTEM ALTER TABLE PLACEMENT (...) SET (LOCATION => '<location>')"
     ]
   },
   {
@@ -7266,6 +8324,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Execution plan of a SQL statement.",
+    "syntax": [
+      "EXPLAIN PLAN FOR <statement>",
+      "ALTER SYSTEM CLEAR SQL PLAN CACHE"
     ]
   },
   {
@@ -7314,6 +8377,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Audit policy: the actions, users and objects that are written to the audit trail.",
+    "syntax": [
+      "CREATE AUDIT POLICY <name> AUDITING { SUCCESSFUL | UNSUCCESSFUL | ALL } <actions> LEVEL <level>"
     ]
   },
   {
@@ -7326,6 +8393,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Ends the pragmas of the last `@PushScope(...)`.",
+    "syntax": [
+      "@PopScope()"
     ]
   },
   {
@@ -7383,6 +8454,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Frame bound before the current row.",
+    "syntax": [
+      "ROWS BETWEEN { <n> | UNBOUNDED } PRECEDING AND CURRENT ROW"
     ]
   },
   {
@@ -7395,6 +8470,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Installs a spatial reference system that comes with SAP HANA.",
+    "syntax": [
+      "CREATE PREDEFINED SPATIAL REFERENCE SYSTEM IDENTIFIED BY <srid>"
     ]
   },
   {
@@ -7452,6 +8531,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Flags columns to be loaded into memory ahead of their first use.",
+    "syntax": [
+      "PRELOAD { ALL | NONE | (<columns>) }"
     ]
   },
   {
@@ -7464,6 +8547,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "`ON` skips the linguistic analysis of a full-text index, so linguistic search is not possible.",
+    "syntax": [
+      "FAST PREPROCESS { ON | OFF }"
     ]
   },
   {
@@ -7491,6 +8578,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Columns that identify each row: unique and never NULL.",
+    "syntax": [
+      "PRIMARY KEY (<columns>)"
     ]
   },
   {
@@ -7503,7 +8594,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Reserved word. In data lake Relational Engine, `FETCH PRIOR` reads the previous row of a cursor."
   },
   {
     "name": "PRIORITY",
@@ -7515,6 +8607,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Rank of an object. For `UNLOAD PRIORITY`, 0 never unloads the table and 9 unloads it first.",
+    "syntax": [
+      "UNLOAD PRIORITY <0 to 9>"
     ]
   },
   {
@@ -7527,6 +8623,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Library member that only the library itself can use.",
+    "syntax": [
+      "PRIVATE { VARIABLE | FUNCTION | PROCEDURE } ..."
     ]
   },
   {
@@ -7539,6 +8639,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Structured privilege: limits which rows of a view a user sees.",
+    "syntax": [
+      "CREATE STRUCTURED PRIVILEGE <name> FOR SELECT ON <view> WHERE <condition>"
     ]
   },
   {
@@ -7551,6 +8655,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Routine that is run with `CALL` and returns data through `OUT` parameters or result sets.",
+    "syntax": [
+      "CREATE PROCEDURE <name>(<parameters>)\n  [LANGUAGE SQLSCRIPT]\n  [SQL SECURITY { DEFINER | INVOKER }]\n  [READS SQL DATA]\nAS BEGIN <statements> END"
     ]
   },
   {
@@ -7563,6 +8671,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Named set of options, such as what goes into a runtime dump.",
+    "syntax": [
+      "ALTER SYSTEM CREATE RUNTIMEDUMP PROFILE '<profile>'"
     ]
   },
   {
@@ -7575,6 +8687,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Records where time is spent, in the server or in SQLScript plans.",
+    "syntax": [
+      "ALTER SYSTEM { START | STOP | SAVE | CLEAR } KERNEL PROFILER",
+      "ALTER SYSTEM { START | STOP | CLEAR } SQLSCRIPT PLAN PROFILER"
     ]
   },
   {
@@ -7587,6 +8704,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "View that only selects and renames columns of one table and can be written to.",
+    "syntax": [
+      "CREATE PROJECTION VIEW <name> AS SELECT <columns> FROM <table>"
     ]
   },
   {
@@ -7611,6 +8732,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Trusted source of user identities.",
+    "syntax": [
+      "CREATE { JWT | LDAP | SAML | X509 } PROVIDER <name> ..."
     ]
   },
   {
@@ -7623,7 +8748,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "The SAP HANA guides document no syntax for this word; `END TRAVERSE` stops a GraphScript traversal."
   },
   {
     "name": "PSE",
@@ -7635,6 +8761,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Certificate collection for authentication and secure connections.",
+    "syntax": [
+      "CREATE PSE <name>"
     ]
   },
   {
@@ -7647,6 +8777,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Library member that callers can use. Also the role every user has, and the schema-independent kind of synonym.",
+    "syntax": [
+      "PUBLIC { VARIABLE | FUNCTION | PROCEDURE } ..."
     ]
   },
   {
@@ -7659,7 +8793,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Set of remote tables whose changes are captured for subscriptions."
   },
   {
     "name": "PUSHSCOPE",
@@ -7671,6 +8806,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Applies the given pragmas to every statement and declaration up to the matching `@PopScope()`.",
+    "syntax": [
+      "@PushScope(<pragma>[, <pragma> ...])"
     ]
   },
   {
@@ -7683,6 +8822,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Assigns rows to partitions by ranges of values.",
+    "syntax": [
+      "PARTITION BY RANGE (<column>) (PARTITION <low> <= VALUES < <high>[, ...])"
     ]
   },
   {
@@ -7710,6 +8853,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Size of the phrase index as a share of the full-text index.",
+    "syntax": [
+      "PHRASE INDEX RATIO <ratio>"
     ]
   },
   {
@@ -7719,7 +8866,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "scope": "keyword.other.statement.hanasql",
     "platforms": [
       "CLOUD"
-    ]
+    ],
+    "description": "Knowledge graph data, stored as triples of subject, predicate and object and queried with SPARQL."
   },
   {
     "name": "READ",
@@ -7731,6 +8879,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Reads data, as in `AUDIT READ` or the isolation level `READ COMMITTED`.",
+    "syntax": [
+      "SET TRANSACTION ISOLATION LEVEL READ COMMITTED"
     ]
   },
   {
@@ -7743,6 +8895,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Marks the routine or dynamic statement as read-only.",
+    "syntax": [
+      "READS SQL DATA"
     ]
   },
   {
@@ -7755,7 +8911,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "32-bit binary floating-point number. Most decimal fractions, such as 0.1, are only approximated."
   },
   {
     "name": "REAL_VECTOR",
@@ -7764,6 +8921,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "scope": "storage.type.hanasql",
     "platforms": [
       "CLOUD"
+    ],
+    "description": "Vector of 32-bit floating-point elements, such as a text embedding. Without `<n>`, any dimension fits. Not supported in row tables.",
+    "syntax": [
+      "REAL_VECTOR[(<n>)]"
     ]
   },
   {
@@ -7776,6 +8937,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Gives back space that is no longer used.",
+    "syntax": [
+      "ALTER SYSTEM RECLAIM { DATA SPACE | DATAVOLUME | LOB SPACE | LOG | VERSION SPACE } ..."
     ]
   },
   {
@@ -7788,6 +8953,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Compiles a cached plan or a routine again.",
+    "syntax": [
+      "ALTER SYSTEM RECOMPILE SQL PLAN CACHE ENTRY <id>",
+      "ALTER PROCEDURE <procedure> RECOMPILE"
     ]
   },
   {
@@ -7800,6 +8970,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Shows the plan that the statement would get if it were compiled now.",
+    "syntax": [
+      "EXPLAIN RECOMPILED PLAN FOR <statement>"
     ]
   },
   {
@@ -7812,6 +8986,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Applies changed configuration parameters to the running system.",
+    "syntax": [
+      "ALTER SYSTEM ALTER CONFIGURATION (...) SET ... WITH RECONFIGURE"
     ]
   },
   {
@@ -7824,6 +9002,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Spatial reference system: says which places the coordinates of a geometry stand for.",
+    "syntax": [
+      "CREATE SPATIAL REFERENCE SYSTEM <name> IDENTIFIED BY <srid> ..."
     ]
   },
   {
@@ -7836,6 +9018,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Names the table and key that a foreign key points to. Also the privilege to create such a key.",
+    "syntax": [
+      "REFERENCES <table> [(<columns>)]"
     ]
   },
   {
@@ -7848,6 +9034,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Brings derived data up to date, such as statistics or an anonymized view.",
+    "syntax": [
+      "REFRESH STATISTICS ON <table>",
+      "REFRESH VIEW <view> ANONYMIZATION"
     ]
   },
   {
@@ -7860,6 +9051,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Object of another system, such as a remote source or subscription.",
+    "syntax": [
+      "CREATE REMOTE SOURCE <name> ADAPTER <adapter> CONFIGURATION '<properties>' ..."
     ]
   },
   {
@@ -8004,6 +9199,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Deletes cache entries, traces or plans.",
+    "syntax": [
+      "ALTER SYSTEM REMOVE SQL PLAN CACHE ENTRY <id>",
+      "ALTER SYSTEM REMOVE TRACES (...)"
     ]
   },
   {
@@ -8016,6 +9216,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Gives an object another name.",
+    "syntax": [
+      "RENAME TABLE <old name> TO <new name>",
+      "RENAME COLUMN <table>.<old name> TO <new name>"
     ]
   },
   {
@@ -8028,6 +9233,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "As a statement, synonym of `UPSERT`: updates the matching rows or inserts a new one. In `CREATE OR REPLACE`, redefines an existing object.",
+    "syntax": [
+      "REPLACE <table> [(<columns>)]\n  { VALUES (<values>) [WHERE <condition> | WITH PRIMARY KEY] | <query> }",
+      "CREATE OR REPLACE ..."
     ]
   },
   {
@@ -8040,6 +9250,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Copy of a table that the database keeps up to date, for faster local reads.",
+    "syntax": [
+      "ALTER TABLE <table> ADD REPLICA",
+      "ALTER VIRTUAL TABLE <table> ADD SHARED REPLICA"
     ]
   },
   {
@@ -8052,6 +9267,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Sets counters or a setting back.",
+    "syntax": [
+      "ALTER SYSTEM RESET MONITORING VIEW <view>"
     ]
   },
   {
@@ -8064,6 +9283,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Raises the handled error again from inside an exit handler, with another code or message if given.",
+    "syntax": [
+      "RESIGNAL [{ <condition> | SQL_ERROR_CODE <code> }] [SET MESSAGE_TEXT = '<text>']"
     ]
   },
   {
@@ -8076,6 +9299,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Result cache: query results kept for reuse.",
+    "syntax": [
+      "ALTER SYSTEM CLEAR RESULT CACHE"
     ]
   },
   {
@@ -8247,6 +9474,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Returns each grouping set as a result set of its own.",
+    "syntax": [
+      "MULTIPLE RESULTSETS"
     ]
   },
   {
@@ -8259,6 +9490,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Keeps something that would otherwise be dropped, such as persistent memory on `UNLOAD`.",
+    "syntax": [
+      "UNLOAD <table> RETAIN PERSISTENT MEMORY"
     ]
   },
   {
@@ -8271,6 +9506,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "How long data is kept, or how long a cached result is used.",
+    "syntax": [
+      "ADD STATIC CACHE RETENTION <minutes>"
     ]
   },
   {
@@ -8283,6 +9522,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Returns the result of a table function, or leaves the routine.",
+    "syntax": [
+      "RETURN [<query or table variable>]"
     ]
   },
   {
@@ -8295,6 +9538,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Declares what a function returns: a table type or named scalar values.",
+    "syntax": [
+      "RETURNS { TABLE (<columns>) | <table type> | <name> <type>[, ...] }"
     ]
   },
   {
@@ -8307,6 +9554,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Counts a numeric `FOR` loop down instead of up.",
+    "syntax": [
+      "FOR <i> IN REVERSE <from>..<to> DO"
     ]
   },
   {
@@ -8319,6 +9570,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Takes a privilege or role away again.",
+    "syntax": [
+      "REVOKE <privilege>[, ...] [ON <object>] FROM <grantee>"
     ]
   },
   {
@@ -8331,6 +9586,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Join that keeps every row of the right table; columns of the left table are NULL where nothing matches.",
+    "syntax": [
+      "<table> RIGHT [OUTER] JOIN <table> ON <condition>"
     ]
   },
   {
@@ -8343,6 +9602,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Privileges collected under one name, granted to users or other roles together.",
+    "syntax": [
+      "CREATE ROLE <name>"
     ]
   },
   {
@@ -8352,6 +9615,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "scope": "keyword.other.statement.hanasql",
     "platforms": [
       "CLOUD"
+    ],
+    "description": "Group of roles that is administered separately from all others.",
+    "syntax": [
+      "CREATE ROLEGROUP <name>"
     ]
   },
   {
@@ -8364,6 +9631,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Undoes the changes of the transaction, or only those made after a savepoint.",
+    "syntax": [
+      "ROLLBACK [TO SAVEPOINT <name>]"
     ]
   },
   {
@@ -8376,6 +9647,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Aggregates by the full column list, then by one column less each time, down to the grand total.",
+    "syntax": [
+      "GROUP BY ROLLUP (<columns>)"
     ]
   },
   {
@@ -8388,6 +9663,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Turns orphaned hierarchy nodes into root nodes.",
+    "syntax": [
+      "ORPHAN ROOT"
     ]
   },
   {
@@ -8473,6 +9752,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "`ROW TABLE` stores the data row by row. In SQLScript, `ROW` declares a variable that holds one row; in a trigger, `FOR EACH ROW` runs it once per changed row.",
+    "syntax": [
+      "CREATE ROW TABLE <table> (<columns>)",
+      "DECLARE <name> ROW LIKE <table>"
     ]
   },
   {
@@ -8485,6 +9769,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Number of rows changed or returned by the previous statement. Since SAP HANA 2.0 SPS 04 it also changes after `SELECT`, `CALL` and `CREATE TABLE`, so read it right after the statement it is meant for. `<cursor>::ROWCOUNT` counts the rows fetched so far.",
+    "syntax": [
+      "::ROWCOUNT",
+      "<cursor>::ROWCOUNT"
     ]
   },
   {
@@ -8497,7 +9786,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Reserved, but the SAP HANA guides document no syntax for it."
   },
   {
     "name": "ROWS",
@@ -8509,6 +9799,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Window frame counted in rows.",
+    "syntax": [
+      "ROWS { <start> | BETWEEN <start> AND <end> }"
     ]
   },
   {
@@ -8521,6 +9815,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Writes the current state of a service to a file, for support cases.",
+    "syntax": [
+      "ALTER SYSTEM CREATE RUNTIMEDUMP [AT LOCATION '<host>:<port>'] [INTO FILE '<file>']"
     ]
   },
   {
@@ -8533,6 +9831,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Identity provider whose SAML assertions the database accepts for logon.",
+    "syntax": [
+      "CREATE SAML PROVIDER <name> WITH SUBJECT '<subject>' ISSUER '<issuer>'"
     ]
   },
   {
@@ -8545,6 +9847,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Condition that the elements of a JSON array must meet.",
+    "syntax": [
+      "FOR { ANY | EVERY } \"<item>\" IN <array> SATISFIES <condition> END"
     ]
   },
   {
@@ -8557,6 +9863,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Writes recorded data to a file.",
+    "syntax": [
+      "ALTER SYSTEM SAVE PERFTRACE [INTO FILE '<file>']"
     ]
   },
   {
@@ -8569,6 +9879,12 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Marks a point in the transaction that a later rollback can return to.",
+    "syntax": [
+      "SAVEPOINT <name>",
+      "ROLLBACK TO SAVEPOINT <name>",
+      "RELEASE SAVEPOINT <name>"
     ]
   },
   {
@@ -8581,6 +9897,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Runs procedures at set times.",
+    "syntax": [
+      "CREATE SCHEDULER JOB <name> CRON '<cron>' ENABLE PROCEDURE <procedure>"
     ]
   },
   {
@@ -8593,6 +9913,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Container that holds tables, views, routines and other objects.",
+    "syntax": [
+      "CREATE SCHEMA <name> [OWNED BY <user>]",
+      "SET SCHEMA <name>"
     ]
   },
   {
@@ -8605,6 +9930,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Text search on a column.",
+    "syntax": [
+      "FUZZY SEARCH INDEX { ON | OFF }"
     ]
   },
   {
@@ -8617,7 +9946,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Date and time to the second, by default written `YYYY-MM-DD HH24:MI:SS`."
   },
   {
     "name": "SECTIONS",
@@ -8629,6 +9959,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Parts to include in a runtime dump.",
+    "syntax": [
+      "SECTIONS ('<section>'[, ...])"
     ]
   },
   {
@@ -8641,6 +9975,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Says whose privileges a routine runs with.",
+    "syntax": [
+      "SQL SECURITY { DEFINER | INVOKER }"
     ]
   },
   {
@@ -8653,6 +9991,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Reads rows from tables, views, functions and subqueries.",
+    "syntax": [
+      "SELECT [TOP <n>] [DISTINCT] <columns>\n  FROM <tables>\n  [WHERE <condition>]\n  [GROUP BY <columns>]\n  [HAVING <condition>]\n  [ORDER BY <columns>] [LIMIT <n> [OFFSET <n>]]"
     ]
   },
   {
@@ -8709,6 +10051,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Object that generates unique numbers.",
+    "syntax": [
+      "CREATE SEQUENCE <name> [START WITH <n>] [INCREMENT BY <n>] [CYCLE | NO CYCLE]"
     ]
   },
   {
@@ -8721,6 +10067,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Runs the statements one after another, without implicit parallel execution.",
+    "syntax": [
+      "BEGIN SEQUENTIAL EXECUTION"
     ]
   },
   {
@@ -8733,6 +10083,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Series data, such as measurements over time: the key, step and period of a table or window.",
+    "syntax": [
+      "SERIES (SERIES KEY (<columns>) [EQUIDISTANT INCREMENT BY <step>] PERIOD FOR SERIES (<column>))"
     ]
   },
   {
@@ -8745,6 +10099,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Server process, such as the index server.",
+    "syntax": [
+      "ALTER SYSTEM STOP SERVICE '<host>:<port>'"
     ]
   },
   {
@@ -8757,6 +10115,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Connection of a user, with its own variables and temporary data.",
+    "syntax": [
+      "SET SESSION '<variable>' = '<value>'"
     ]
   },
   {
@@ -8781,6 +10143,12 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Assigns columns in an `UPDATE`, or sets a session variable, the current schema or an option.",
+    "syntax": [
+      "UPDATE <table> SET <column> = <expression>",
+      "SET SCHEMA <schema>",
+      "SET '<variable>' = '<value>'"
     ]
   },
   {
@@ -8793,6 +10161,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Aggregates by several lists of columns in one query.",
+    "syntax": [
+      "GROUP BY GROUPING SETS ((<columns>), (<columns>)[, ...])"
     ]
   },
   {
@@ -8805,6 +10177,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Replica that several virtual tables on the same remote object can use.",
+    "syntax": [
+      "ALTER VIRTUAL TABLE <table> ADD SHARED [SNAPSHOT] REPLICA"
     ]
   },
   {
@@ -8816,6 +10192,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSC",
       "XSA",
       "HDI"
+    ],
+    "description": "String indexed for text search. Column tables only; selecting the column returns `NVARCHAR(<n>)`.",
+    "syntax": [
+      "SHORTTEXT(<n>)"
     ]
   },
   {
@@ -8828,6 +10208,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Sorts the children of each hierarchy node.",
+    "syntax": [
+      "SIBLING ORDER BY <columns>"
     ]
   },
   {
@@ -8840,7 +10224,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "The SAP HANA guides document no syntax for this word; the clause of hierarchy functions is `SIBLING ORDER BY`."
   },
   {
     "name": "SIGNAL",
@@ -8852,6 +10237,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Raises a user-defined error; the code must lie between 10000 and 19999.",
+    "syntax": [
+      "SIGNAL { <condition> | SQL_ERROR_CODE <code> } [SET MESSAGE_TEXT = '<text>']"
     ]
   },
   {
@@ -8864,6 +10253,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Measure that a vector index ranks neighbors by.",
+    "syntax": [
+      "SIMILARITY FUNCTION { COSINE_SIMILARITY | L2DISTANCE }"
     ]
   },
   {
@@ -8876,7 +10269,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Decimal floating-point number whose precision and scale follow the stored value."
   },
   {
     "name": "SMALLINT",
@@ -8888,7 +10282,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "16-bit signed integer."
   },
   {
     "name": "SNAPSHOT",
@@ -8900,6 +10295,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "State of the data at one point in time: a replica that is refreshed on request, or a data snapshot for recovery.",
+    "syntax": [
+      "ALTER VIRTUAL TABLE <table> ADD SHARED SNAPSHOT REPLICA",
+      "BACKUP DATA FOR FULL SYSTEM CREATE SNAPSHOT"
     ]
   },
   {
@@ -8912,6 +10312,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Same as `ANY`: true when the comparison holds for at least one value of the list or subquery.",
+    "syntax": [
+      "<expression> <operator> SOME (<list or subquery>)"
     ]
   },
   {
@@ -8924,6 +10328,12 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Origin of data: a remote source, the start vertex column of graph edges, or the input of a hierarchy.",
+    "syntax": [
+      "CREATE REMOTE SOURCE <name> ...",
+      "SOURCE COLUMN <column>",
+      "HIERARCHY(SOURCE <query or table> ...)"
     ]
   },
   {
@@ -8936,6 +10346,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Disk or memory space that is given back.",
+    "syntax": [
+      "ALTER SYSTEM RECLAIM DATA SPACE"
     ]
   },
   {
@@ -8948,6 +10362,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Spatial reference system or unit of measure.",
+    "syntax": [
+      "CREATE SPATIAL REFERENCE SYSTEM <name> IDENTIFIED BY <srid> ..."
     ]
   },
   {
@@ -8960,6 +10378,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Part of `SQL SECURITY` and `READS SQL DATA`.",
+    "syntax": [
+      "SQL SECURITY { DEFINER | INVOKER }",
+      "READS SQL DATA"
     ]
   },
   {
@@ -8972,6 +10395,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Code of the error being handled, read in an exit or continue handler. Without `::`, it names an error code in `DECLARE ... HANDLER`, `DECLARE ... CONDITION` and `SIGNAL` (user-defined codes: 10000 to 19999).",
+    "syntax": [
+      "::SQL_ERROR_CODE",
+      "FOR SQL_ERROR_CODE <code>"
     ]
   },
   {
@@ -8984,6 +10412,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Message of the error being handled, read in an exit or continue handler. Empty for a `SIGNAL` without `MESSAGE_TEXT`.",
+    "syntax": [
+      "::SQL_ERROR_MESSAGE"
     ]
   },
   {
@@ -8996,6 +10428,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "In a handler, stands for any SQL error.",
+    "syntax": [
+      "DECLARE EXIT HANDLER FOR SQLEXCEPTION <statement>"
     ]
   },
   {
@@ -9008,6 +10444,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Language of a routine or library written in SQLScript.",
+    "syntax": [
+      "LANGUAGE SQLSCRIPT"
     ]
   },
   {
@@ -9020,6 +10460,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Built-in table type of the tables that `SQLSCRIPT_LOGGING:LOG` writes to: timestamp, level, topic, calling object and line, and message.",
+    "syntax": [
+      "CREATE TABLE <table> LIKE SYS.SQLSCRIPT_LOGGING_TABLE_TYPE"
     ]
   },
   {
@@ -9044,6 +10488,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Built-in table type for the statistics of one statement run under `WITH SQL STATISTICS INTO`: status, text, times (in microseconds) and memory (in bytes).",
+    "syntax": [
+      "DECLARE <var> ROW LIKE SQLSCRIPT_STATEMENT_STATISTICS_TYPE"
     ]
   },
   {
@@ -9071,7 +10519,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "In a handler, stands for any SQL warning."
   },
   {
     "name": "ST_CIRCULARSTRING",
@@ -9083,7 +10532,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Geometry of connected circular arcs, each given by a start, middle and end point. Stored in an `ST_GEOMETRY` column."
   },
   {
     "name": "ST_GEOMETRY",
@@ -9095,6 +10545,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Any geometry: point, line, polygon or collection. `<srid>` names the spatial reference system. Column tables only.",
+    "syntax": [
+      "ST_GEOMETRY[(<srid>)]"
     ]
   },
   {
@@ -9107,7 +10561,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Collection of geometries of any type. Stored in an `ST_GEOMETRY` column."
   },
   {
     "name": "ST_LINESTRING",
@@ -9119,7 +10574,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Line of two or more points joined by straight segments. Stored in an `ST_GEOMETRY` column."
   },
   {
     "name": "ST_MULTILINESTRING",
@@ -9131,7 +10587,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Collection of line strings. Stored in an `ST_GEOMETRY` column."
   },
   {
     "name": "ST_MULTIPOINT",
@@ -9143,7 +10600,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Collection of points. Stored in an `ST_GEOMETRY` column."
   },
   {
     "name": "ST_MULTIPOLYGON",
@@ -9155,7 +10613,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Collection of polygons. Stored in an `ST_GEOMETRY` column."
   },
   {
     "name": "ST_POINT",
@@ -9167,6 +10626,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Two-dimensional point with X and Y coordinates. `<srid>` names the spatial reference system. Column tables only.",
+    "syntax": [
+      "ST_POINT[(<srid>)]"
     ]
   },
   {
@@ -9179,7 +10642,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Point with X and Y coordinates plus a measure value (M)."
   },
   {
     "name": "ST_POINTZ",
@@ -9191,7 +10655,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Point with X, Y and Z coordinates."
   },
   {
     "name": "ST_POINTZM",
@@ -9203,7 +10668,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Point with X, Y and Z coordinates and a measure (M)."
   },
   {
     "name": "ST_POLYGON",
@@ -9215,7 +10681,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Area bounded by a closed outer ring, with optional inner rings as holes. Stored in an `ST_GEOMETRY` column."
   },
   {
     "name": "START",
@@ -9227,6 +10694,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "First word of clauses such as `START WITH` (first number of a sequence) and `START WHERE` (start nodes of a hierarchy), and the action that starts a trace or service.",
+    "syntax": [
+      "START WITH <n>",
+      "START WHERE <condition>"
     ]
   },
   {
@@ -9239,6 +10711,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Runs the trigger once for the whole statement, however many rows it changes.",
+    "syntax": [
+      "FOR EACH STATEMENT"
     ]
   },
   {
@@ -9251,6 +10727,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Result cache that is refreshed only after its retention time, so queries can return older data.",
+    "syntax": [
+      "ADD STATIC CACHE [RETENTION <minutes>]"
     ]
   },
   {
@@ -9263,6 +10743,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Data statistics that the optimizer uses to estimate row counts.",
+    "syntax": [
+      "CREATE STATISTICS ON <table> (<columns>) [TYPE <type>]"
     ]
   },
   {
@@ -9275,6 +10759,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Ends a service, database, trace or recording.",
+    "syntax": [
+      "ALTER SYSTEM STOP DATABASE <database>",
+      "ALTER SYSTEM STOP SERVICE '<host>:<port>'"
     ]
   },
   {
@@ -9287,6 +10776,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Where the rows of a partition are kept, such as extended storage on disk.",
+    "syntax": [
+      "USING { DEFAULT | EXTENDED } STORAGE"
     ]
   },
   {
@@ -9299,6 +10792,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Privilege or filter that limits the rows a user sees by a SQL condition.",
+    "syntax": [
+      "CREATE STRUCTURED PRIVILEGE <name> FOR SELECT ON <view> WHERE <condition>"
     ]
   },
   {
@@ -9326,6 +10823,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Sends the changes of a remote table or query to a local table, task or procedure.",
+    "syntax": [
+      "CREATE REMOTE SUBSCRIPTION <name> ON <virtual table> TARGET TABLE <table>"
     ]
   },
   {
@@ -9338,6 +10839,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Adds a row that aggregates the values that are returned.",
+    "syntax": [
+      "WITH SUBTOTAL"
     ]
   },
   {
@@ -9350,6 +10855,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Second name for an object, which can be in another schema.",
+    "syntax": [
+      "CREATE [PUBLIC] SYNONYM <name> FOR <object>"
     ]
   },
   {
@@ -9362,6 +10871,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "The database as a whole, or a value that the system sets.",
+    "syntax": [
+      "ALTER SYSTEM ...",
+      "OVERRIDING SYSTEM VALUE"
     ]
   },
   {
@@ -9374,6 +10888,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Acts on all predefined spatial reference systems at once.",
+    "syntax": [
+      "CREATE PREDEFINED SPATIAL REFERENCE SYSTEMS"
     ]
   },
   {
@@ -9398,6 +10916,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Table that stores rows, or a table-typed parameter or variable.",
+    "syntax": [
+      "CREATE [COLUMN | ROW] TABLE <table> (<column> <type>[, ...])",
+      "DECLARE <name> TABLE (<column> <type>[, ...])"
     ]
   },
   {
@@ -9428,6 +10951,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Reads a random sample of a column table instead of all its rows; `<percent>` is above 0 and at most 100.",
+    "syntax": [
+      "FROM <table> TABLESAMPLE [BERNOULLI | SYSTEM] (<percent>)"
     ]
   },
   {
@@ -9440,6 +10967,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "End point: the vertex a graph edge leads to, or the table that receives the changes of a remote subscription.",
+    "syntax": [
+      "TARGET COLUMN <column>",
+      "TARGET TABLE <table>"
     ]
   },
   {
@@ -9452,6 +10984,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Table whose rows are visible only to the session that wrote them.",
+    "syntax": [
+      "CREATE { GLOBAL | LOCAL } TEMPORARY TABLE <table> (<columns>)"
     ]
   },
   {
@@ -9463,6 +10999,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Marks a procedure without parameters in a `LANGUAGE SQLSCRIPT TEST` library as a test.",
+    "syntax": [
+      "@Test()"
     ]
   },
   {
@@ -9475,6 +11015,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Tags a test or configuration with names used to select which tests run.",
+    "syntax": [
+      "@TestClassification('<tag>'[, '<tag>' ...])"
     ]
   },
   {
@@ -9487,6 +11031,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Procedure run before each test of the library.",
+    "syntax": [
+      "@TestSetUp()"
     ]
   },
   {
@@ -9499,6 +11047,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Procedure that prepares a named configuration; the tests of the library run once for each configuration.",
+    "syntax": [
+      "@TestSetUpConfig('<config>')"
     ]
   },
   {
@@ -9511,6 +11063,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Procedure run once, before everything else in the test library.",
+    "syntax": [
+      "@TestSetUpLibrary()"
     ]
   },
   {
@@ -9523,6 +11079,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Procedure run before each test of the library.",
+    "syntax": [
+      "@TestSetUpTest()"
     ]
   },
   {
@@ -9535,6 +11095,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Procedure run after each test of the library.",
+    "syntax": [
+      "@TestTearDown()"
     ]
   },
   {
@@ -9547,6 +11111,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Procedure that cleans up after the tests of the named configurations.",
+    "syntax": [
+      "@TestTearDownConfig('<config>'[, '<config>' ...])"
     ]
   },
   {
@@ -9559,6 +11127,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Procedure run once, after everything else in the test library.",
+    "syntax": [
+      "@TestTearDownLibrary()"
     ]
   },
   {
@@ -9571,6 +11143,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Procedure run after each test of the library.",
+    "syntax": [
+      "@TestTearDownTest()"
     ]
   },
   {
@@ -9582,7 +11158,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSC",
       "XSA",
       "HDI"
-    ]
+    ],
+    "description": "Large text indexed for text search. Column tables only; selecting the column returns `NCLOB`. `LIKE` does not work on it, and string functions need an explicit conversion first."
   },
   {
     "name": "THEN",
@@ -9594,7 +11171,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Introduces the result or the statements of a branch."
   },
   {
     "name": "THREADS",
@@ -9606,6 +11184,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Includes every thread in a wait graph.",
+    "syntax": [
+      "ALTER SYSTEM CREATE WAITGRAPH ALL THREADS"
     ]
   },
   {
@@ -9618,6 +11200,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Limit at which something happens: the size up to which a LOB value stays in memory, or the row count at which a partition is split.",
+    "syntax": [
+      "MEMORY THRESHOLD <bytes>"
     ]
   },
   {
@@ -9645,6 +11231,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Time of day to the second, by default written `HH24:MI:SS`.",
+    "syntax": [
+      "TIME",
+      "TIME '<HH24:MI:SS>'"
     ]
   },
   {
@@ -9657,6 +11248,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Date and time with up to seven fractional digits (100 nanoseconds), by default written `YYYY-MM-DD HH24:MI:SS.FF7`.",
+    "syntax": [
+      "TIMESTAMP",
+      "TIMESTAMP '<YYYY-MM-DD HH24:MI:SS.FF7>'"
     ]
   },
   {
@@ -9669,6 +11265,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Time zone data kept in memory.",
+    "syntax": [
+      "ALTER SYSTEM CLEAR TIMEZONE CACHE"
     ]
   },
   {
@@ -9681,7 +11281,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "8-bit unsigned integer; it holds no negative values."
   },
   {
     "name": "TO",
@@ -9693,7 +11294,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Gives a target or an upper limit, as in `GRANT ... TO`, `RENAME ... TO` or `YEAR TO MONTH`."
   },
   {
     "name": "TOKEN",
@@ -9705,6 +11307,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Characters that separate words in a full-text index, or the OAuth token of a token exchanger.",
+    "syntax": [
+      "TOKEN SEPARATORS '<characters>'"
     ]
   },
   {
@@ -9717,6 +11323,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Returns only the first `<n>` rows. Which ones is only defined together with `ORDER BY`.",
+    "syntax": [
+      "SELECT TOP <n> <columns> FROM <table>"
     ]
   },
   {
@@ -9729,6 +11339,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Limits a trace to sessions with the named trace profile.",
+    "syntax": [
+      "ALTER SYSTEM START KERNEL PROFILER TRACEPROFILE '<profile>'"
     ]
   },
   {
@@ -9741,6 +11355,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Trace files of the services.",
+    "syntax": [
+      "ALTER SYSTEM CLEAR TRACES ('<type>'[, ...])",
+      "ALTER SYSTEM REMOVE TRACES (...)"
     ]
   },
   {
@@ -9753,6 +11372,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Trims only at the end of the string.",
+    "syntax": [
+      "TRIM(TRAILING '<character>' FROM <string>)"
     ]
   },
   {
@@ -9765,6 +11388,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Transaction: changes that are committed or rolled back together.",
+    "syntax": [
+      "BEGIN AUTONOMOUS TRANSACTION ... END",
+      "SET TRANSACTION ISOLATION LEVEL <level>"
     ]
   },
   {
@@ -9777,6 +11405,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "GraphScript statement that walks a graph and runs code at every vertex or edge it visits.",
+    "syntax": [
+      "TRAVERSE { BFS | DFS } <graph> FROM <vertices> ON VISIT { VERTEX | EDGE } ..."
     ]
   },
   {
@@ -9789,6 +11421,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "SQLScript block that runs when rows of a table are inserted, updated or deleted.",
+    "syntax": [
+      "CREATE TRIGGER <name>\n  { BEFORE | AFTER } { INSERT | UPDATE | DELETE } ON <table>\n  [REFERENCING ...] [FOR EACH { ROW | STATEMENT }]\nBEGIN <statements> END"
     ]
   },
   {
@@ -9801,7 +11437,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Boolean value true."
   },
   {
     "name": "TRUNCATE",
@@ -9813,6 +11450,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Deletes all rows of a table. Faster than `DELETE`, but it commits the transaction and cannot be rolled back.",
+    "syntax": [
+      "TRUNCATE TABLE <table> [PARTITION (<partition IDs>)]"
     ]
   },
   {
@@ -9825,6 +11466,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Table type: a named list of columns for parameters and variables.",
+    "syntax": [
+      "CREATE TYPE <name> AS TABLE (<column> <type>[, ...])"
     ]
   },
   {
@@ -9852,6 +11497,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Frame bound at the first or last row of the partition.",
+    "syntax": [
+      "UNBOUNDED { PRECEDING | FOLLOWING }"
     ]
   },
   {
@@ -9879,6 +11528,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Combines the rows of two queries and removes duplicates. `UNION ALL` keeps them and saves that step.",
+    "syntax": [
+      "<query> UNION [ALL | DISTINCT] <query>"
     ]
   },
   {
@@ -9921,6 +11574,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Rejects rows with the same values in the columns.",
+    "syntax": [
+      "UNIQUE (<columns>)",
+      "CREATE UNIQUE INDEX <index> ON <table> (<columns>)"
     ]
   },
   {
@@ -9933,6 +11591,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Unit in which spatial distances or angles are given.",
+    "syntax": [
+      "CREATE SPATIAL UNIT OF MEASURE <name> TYPE { LINEAR | ANGULAR } [CONVERT USING <factor>]"
     ]
   },
   {
@@ -9945,7 +11607,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Third truth value, the same as NULL in a `BOOLEAN`."
   },
   {
     "name": "UNLOAD",
@@ -9957,6 +11620,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Removes a column table from memory; the next access loads it again.",
+    "syntax": [
+      "UNLOAD <table>"
     ]
   },
   {
@@ -9968,6 +11635,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Removes a session variable or another setting.",
+    "syntax": [
+      "UNSET '<variable>'"
     ]
   },
   {
@@ -9980,6 +11651,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Upper end of a validity interval, or the time up to which traces are cleared.",
+    "syntax": [
+      "VALID FROM <column> UNTIL <column>"
     ]
   },
   {
@@ -9992,6 +11667,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Time without use after which data may be unloaded, or predefined spatial reference systems that nothing uses.",
+    "syntax": [
+      "UNUSED RETENTION PERIOD <period>",
+      "DROP UNUSED SPATIAL REFERENCE SYSTEMS"
     ]
   },
   {
@@ -10004,6 +11684,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Changes rows of a table. Without `WHERE`, it changes every row.",
+    "syntax": [
+      "UPDATE <table> SET <column> = <expression>[, ...] [WHERE <condition>]"
     ]
   },
   {
@@ -10016,6 +11700,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Updates the rows that match the condition or the primary key, and inserts a new row when none does. Synonym of `REPLACE`.",
+    "syntax": [
+      "UPSERT <table> [(<columns>)]\n  { VALUES (<values>) [WHERE <condition> | WITH PRIMARY KEY] | <query> }"
     ]
   },
   {
@@ -10100,6 +11788,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Database user.",
+    "syntax": [
+      "CREATE USER <name> PASSWORD <password>"
     ]
   },
   {
@@ -10108,7 +11800,14 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "category": "non-reserved",
     "scope": "keyword.other.statement.hanasql",
     "platforms": [
+      "XSC",
+      "XSA",
+      "HDI",
       "CLOUD"
+    ],
+    "description": "Set of users with their own administrators and parameters, such as password rules.",
+    "syntax": [
+      "CREATE USERGROUP <name> [SET PARAMETER '<parameter>' = '<value>']"
     ]
   },
   {
@@ -10121,6 +11820,12 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Gives the source of `MERGE`, the parameters of dynamic SQL, or the alias of a SQLScript library.",
+    "syntax": [
+      "MERGE INTO <target> USING <source> ON <condition>",
+      "EXECUTE IMMEDIATE '<statement>' USING <expressions>",
+      "USING <library> AS <alias>"
     ]
   },
   {
@@ -10133,6 +11838,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Names the UTC time at which a history table is read; for the current time, use `CURRENT_UTCTIMESTAMP`.",
+    "syntax": [
+      "SELECT <columns> FROM <history table> AS OF UTCTIMESTAMP '<timestamp>'",
+      "SET HISTORY SESSION TO UTCTIMESTAMP '<timestamp>'"
     ]
   },
   {
@@ -10145,6 +11855,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Columns with the start and end of the validity of a node in a temporal hierarchy.",
+    "syntax": [
+      "VALID FROM <column> [EXCLUDED] UNTIL <column>"
     ]
   },
   {
@@ -10157,6 +11871,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Says whether the existing rows are checked when the constraint is added or changed.",
+    "syntax": [
+      "[NOT] VALIDATED"
     ]
   },
   {
@@ -10169,6 +11887,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Gives the values of the row to insert.",
+    "syntax": [
+      "INSERT INTO <table> [(<columns>)] VALUES (<value>[, <value> ...])"
     ]
   },
   {
@@ -10181,6 +11903,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Binary string of at most `<n>` bytes.",
+    "syntax": [
+      "VARBINARY[(<n>)]"
     ]
   },
   {
@@ -10193,6 +11919,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "String of variable length. On SAP HANA Platform, `<n>` counts bytes and the type is meant for 7-bit ASCII text; use `NVARCHAR` for any other character.",
+    "syntax": [
+      "VARCHAR[(<n>)]"
     ]
   },
   {
@@ -10205,6 +11935,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Index on a vector column for similarity search.",
+    "syntax": [
+      "CREATE HNSW VECTOR INDEX <index> ON <table> (<column>) ..."
     ]
   },
   {
@@ -10232,6 +11966,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Vertex of a graph workspace: a row of the vertex table.",
+    "syntax": [
+      "VERTEX TABLE <table> KEY COLUMN <column>"
     ]
   },
   {
@@ -10244,6 +11982,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Stored query that is read like a table.",
+    "syntax": [
+      "CREATE VIEW <name> [(<columns>)] AS <query>"
     ]
   },
   {
@@ -10256,6 +11998,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Table, function or procedure that stands for an object of a remote source.",
+    "syntax": [
+      "CREATE VIRTUAL TABLE <table> AT \"<remote source>\".\"<database>\".\"<schema>\".\"<object>\""
     ]
   },
   {
@@ -10268,6 +12014,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Introduces the code that runs for each visited vertex or edge of a GraphScript traversal.",
+    "syntax": [
+      "ON VISIT { VERTEX | EDGE } (<parameters>) { <statements> }"
     ]
   },
   {
@@ -10280,6 +12030,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Writes which threads wait for which others to a file.",
+    "syntax": [
+      "ALTER SYSTEM CREATE WAITGRAPH [ALL THREADS] [INTO FILE '<file>']"
     ]
   },
   {
@@ -10292,6 +12046,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Starts a branch of `CASE`, or of `MERGE` as `WHEN [NOT] MATCHED`.",
+    "syntax": [
+      "WHEN <condition> THEN <result>"
     ]
   },
   {
@@ -10304,6 +12062,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Keeps only the rows for which the condition is true; rows where it is unknown are dropped.",
+    "syntax": [
+      "WHERE <condition>"
     ]
   },
   {
@@ -10316,6 +12078,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Repeats statements as long as the condition is true.",
+    "syntax": [
+      "WHILE <condition> DO <statements> END WHILE"
     ]
   },
   {
@@ -10328,7 +12094,8 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Reserved, but the SAP HANA guides document no syntax for it. Window functions are written with `OVER (...)`."
   },
   {
     "name": "WINDOW_REMOVAL",
@@ -10355,6 +12122,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Names subqueries for the statement that follows, or adds options and hints to a statement.",
+    "syntax": [
+      "WITH <name> [(<columns>)] AS (<subquery>)[, ...] SELECT ...",
+      "WITH HINT (<hint>[, ...])"
     ]
   },
   {
@@ -10367,6 +12139,11 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Work of the sessions on the system, limited through workload classes.",
+    "syntax": [
+      "CREATE WORKLOAD CLASS <name> ...",
+      "CREATE WORKLOAD MAPPING <name> WORKLOAD CLASS <class> ..."
     ]
   },
   {
@@ -10396,6 +12173,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Graph workspace: vertex and edge tables that are read as one graph.",
+    "syntax": [
+      "CREATE GRAPH WORKSPACE <name> EDGE TABLE ... VERTEX TABLE ..."
     ]
   },
   {
@@ -10408,6 +12189,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Says whether `JSON_QUERY` puts its result into an array.",
+    "syntax": [
+      "{ WITHOUT | WITH [CONDITIONAL | UNCONDITIONAL] } [ARRAY] WRAPPER"
     ]
   },
   {
@@ -10420,6 +12205,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Issuer whose client certificates the database accepts for logon.",
+    "syntax": [
+      "CREATE X509 PROVIDER <name> WITH ISSUER '<issuer>'"
     ]
   },
   {
@@ -10432,6 +12221,10 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Declares the namespaces used in the paths of `XMLTABLE`.",
+    "syntax": [
+      "XMLTABLE(XMLNAMESPACE('<uri>' AS '<prefix>'), '<path>' PASSING <xml> COLUMNS ...)"
     ]
   }
 ];
@@ -10447,6 +12240,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Stored SQL plan that the optimizer can be made to use again.",
+    "syntax": [
+      "ALTER SYSTEM { START | STOP } CAPTURE ABSTRACT SQL PLAN"
     ]
   },
   "ADAPTER": {
@@ -10459,6 +12256,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Component that connects to one kind of remote source.",
+    "syntax": [
+      "CREATE REMOTE SOURCE <name> ADAPTER <adapter> CONFIGURATION '<properties>' ..."
     ]
   },
   "ADD": {
@@ -10471,6 +12272,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Adds a column, constraint, partition or other part to an existing object.",
+    "syntax": [
+      "ALTER TABLE <table> ADD (<column> <type>[, ...])"
     ]
   },
   "ADJACENCY": {
@@ -10480,6 +12285,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
     "scope": "keyword.other.statement.hanasql",
     "platforms": [
       "CLOUD"
+    ],
+    "description": "Index on the edges of a Document Store collection, for graph processing.",
+    "syntax": [
+      "CREATE ADJACENCY INDEX <index> ON <collection>\n  (ID <path>, SOURCE <path>, TARGET <path>, TYPE <path>)"
     ]
   },
   "ADOPT": {
@@ -10492,6 +12301,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Attaches orphaned nodes to the hierarchy instead of leaving them out.",
+    "syntax": [
+      "ORPHAN ADOPT"
     ]
   },
   "AFTER": {
@@ -10504,6 +12317,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Runs the trigger after the change was made.",
+    "syntax": [
+      "CREATE TRIGGER <name> AFTER { INSERT | UPDATE | DELETE } ON <table> ..."
     ]
   },
   "AGENT": {
@@ -10516,7 +12333,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Data provisioning agent: the process that hosts the Smart Data Integration adapters."
   },
   "AGGR_INTO_AGGR": {
     "name": "AGGR_INTO_AGGR",
@@ -10618,6 +12436,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Names the algorithm of an anonymized view or encryption key.",
+    "syntax": [
+      "WITH ANONYMIZATION (ALGORITHM '<algorithm>' ...)"
     ]
   },
   "ALL": {
@@ -10630,6 +12452,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Keeps duplicate rows in `UNION ALL`. In a comparison, requires it to hold for every value.",
+    "syntax": [
+      "UNION ALL",
+      "<expression> <operator> ALL (<list or subquery>)"
     ]
   },
   "ALLOW": {
@@ -10642,6 +12469,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "In a connect restriction of a user group, lists the client applications that may connect; the default.",
+    "syntax": [
+      "APPLICATION [ALLOW] ('<application>'[, ...])"
     ]
   },
   "ALPHANUM": {
@@ -10653,6 +12484,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSC",
       "XSA",
       "HDI"
+    ],
+    "description": "Alphanumeric string of variable length. Purely numeric values sort as if they had leading zeros.",
+    "syntax": [
+      "ALPHANUM(<n>)"
     ]
   },
   "ALTER": {
@@ -10665,6 +12500,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Changes the definition of an object, or the configuration of the system.",
+    "syntax": [
+      "ALTER <object kind> <name> ..."
     ]
   },
   "ALWAYS": {
@@ -10677,6 +12516,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "The database sets the value of the column on every insert.",
+    "syntax": [
+      "GENERATED ALWAYS AS { IDENTITY | <expression> }"
     ]
   },
   "ANALYSIS": {
@@ -10689,6 +12532,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Turns text analysis, such as the extraction of names and places, on or off for a full-text index.",
+    "syntax": [
+      "TEXT ANALYSIS { ON | OFF }"
     ]
   },
   "ANALYTIC": {
@@ -10701,6 +12548,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Analytic model, created from an XML definition.",
+    "syntax": [
+      "CREATE ANALYTIC MODEL <name> USING '<definition>'"
     ]
   },
   "ANALYZERSUPPRESS": {
@@ -10713,6 +12564,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Turns off the named SQLScript Code Analyzer rules for the next statement or declaration. The rule name is case-sensitive.",
+    "syntax": [
+      "@AnalyzerSuppress('<namespace>.<rule>.<category>'[, ...])"
     ]
   },
   "AND": {
@@ -10725,6 +12580,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "True when both conditions are true. It binds tighter than `OR`.",
+    "syntax": [
+      "<condition> AND <condition>"
     ]
   },
   "ANNOTATE": {
@@ -10737,6 +12596,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Attaches key-value pairs to an object, column or parameter.",
+    "syntax": [
+      "ANNOTATE <object> SET '<key>' = '<value>'",
+      "ANNOTATE COLUMN <table>.<column> SET '<key>' = '<value>'"
     ]
   },
   "ANNOTATIONS": {
@@ -10749,6 +12613,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Adds key-value pairs to a view or table, its columns or its parameters.",
+    "syntax": [
+      "WITH ANNOTATIONS (SET '<key>' = '<value>')"
     ]
   },
   "ANONYMIZATION": {
@@ -10761,6 +12629,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Makes a view return anonymized data, by k-anonymity or differential privacy for example.",
+    "syntax": [
+      "CREATE VIEW <view> AS <query> WITH ANONYMIZATION (...)",
+      "REFRESH VIEW <view> ANONYMIZATION"
     ]
   },
   "ANY": {
@@ -10773,6 +12646,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "True when the comparison holds for at least one value of the list or subquery; `= ANY` means the same as `IN`.",
+    "syntax": [
+      "<expression> <operator> ANY (<list or subquery>)"
     ]
   },
   "APPLICATION": {
@@ -10785,6 +12662,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Client application, for example in connect restrictions, or the encryption of application data.",
+    "syntax": [
+      "APPLICATION [ALLOW | DENY] ('<application>'[, ...])",
+      "ALTER SYSTEM APPLICATION ENCRYPTION ..."
     ]
   },
   "APPLY": {
@@ -10797,6 +12679,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Uses the recorded abstract SQL plans for matching statements.",
+    "syntax": [
+      "ALTER SYSTEM { START | STOP } APPLY ABSTRACT SQL PLAN"
     ]
   },
   "ARRAY": {
@@ -10809,6 +12695,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Ordered collection of values of one element type; an element may be NULL. SQLScript declares an array without a size and reads elements with `:a[<i>]`, counting from 1.",
+    "syntax": [
+      "<type> ARRAY",
+      "ARRAY(<value>[, <value> ...])"
     ]
   },
   "AS": {
@@ -10821,6 +12712,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Gives a column, table or expression another name. In DDL, it introduces the definition of an object.",
+    "syntax": [
+      "<expression> AS <alias>"
     ]
   },
   "ASC": {
@@ -10833,6 +12728,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Sorts from the smallest to the largest value; the default.",
+    "syntax": [
+      "ORDER BY <expression> ASC"
     ]
   },
   "ASSOCIATIONS": {
@@ -10845,6 +12744,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Defines named joins on a table or view, which queries then follow with a path expression.",
+    "syntax": [
+      "WITH ASSOCIATIONS (JOIN <table> AS <name> ON <condition>)"
     ]
   },
   "ASYNCHRONOUS": {
@@ -10857,6 +12760,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Updates a replica after the transaction commits, so it can lag behind.",
+    "syntax": [
+      "ALTER SYSTEM { ENABLE | DISABLE } ALL ASYNCHRONOUS TABLE REPLICAS"
     ]
   },
   "AT": {
@@ -10869,7 +12776,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Names a place, such as a host and port (`AT LOCATION`), or a time zone."
   },
   "ATOMIC": {
     "name": "ATOMIC",
@@ -10881,6 +12789,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "In data lake Relational Engine, a compound statement that succeeds or fails as a whole.",
+    "syntax": [
+      "BEGIN ATOMIC <statements> END"
     ]
   },
   "AUDIT": {
@@ -10893,6 +12805,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Records security-relevant actions in the audit trail.",
+    "syntax": [
+      "CREATE AUDIT POLICY <name> AUDITING ...",
+      "ALTER SYSTEM CLEAR AUDIT LOG ..."
     ]
   },
   "AUTO": {
@@ -10905,6 +12822,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "In SQLScript, takes the type of a variable from its first value. For a column table, `AUTO MERGE` merges the delta store automatically.",
+    "syntax": [
+      "DECLARE <name> AUTO = <value>"
     ]
   },
   "AUTOCOMMIT": {
@@ -10917,6 +12838,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Says whether DDL statements commit the transaction by themselves.",
+    "syntax": [
+      "SET TRANSACTION AUTOCOMMIT DDL { ON | OFF }"
     ]
   },
   "AUTONOMOUS": {
@@ -10929,6 +12854,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Runs the block in a transaction of its own, which commits implicitly at the end and is not undone by a rollback of the caller.",
+    "syntax": [
+      "BEGIN AUTONOMOUS TRANSACTION ... END"
     ]
   },
   "BALANCE": {
@@ -10941,6 +12870,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Adds a row that aggregates the values not returned, such as the groups beyond `LIMIT`.",
+    "syntax": [
+      "WITH BALANCE"
     ]
   },
   "BEFORE": {
@@ -10953,6 +12886,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Runs the trigger before the change is made.",
+    "syntax": [
+      "CREATE TRIGGER <name> BEFORE { INSERT | UPDATE | DELETE } ON <table> ..."
     ]
   },
   "BEGIN": {
@@ -10965,6 +12902,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Opens a block of statements, which may start with its own declarations and handlers.",
+    "syntax": [
+      "BEGIN [<declarations>] <statements> END"
     ]
   },
   "BETWEEN": {
@@ -10977,6 +12918,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Tests a range that includes both ends. Also gives the bounds of a window frame.",
+    "syntax": [
+      "<expression> [NOT] BETWEEN <low> AND <high>"
     ]
   },
   "BFS": {
@@ -10989,6 +12934,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "GraphScript traversal that visits the graph level by level, starting from the given vertices.",
+    "syntax": [
+      "TRAVERSE BFS <graph> FROM <vertices> ON VISIT { VERTEX | EDGE } ..."
     ]
   },
   "BIGINT": {
@@ -11001,7 +12950,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "64-bit signed integer."
   },
   "BINTEXT": {
     "name": "BINTEXT",
@@ -11012,7 +12962,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSC",
       "XSA",
       "HDI"
-    ]
+    ],
+    "description": "Binary document (such as a PDF file) indexed for text search. Column tables only; selecting the column returns `NCLOB`."
   },
   "BLOB": {
     "name": "BLOB",
@@ -11024,7 +12975,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Large binary object. Not allowed in `ORDER BY`, `GROUP BY`, `DISTINCT`, join conditions, indexes or primary keys."
   },
   "BLOCK": {
     "name": "BLOCK",
@@ -11036,6 +12988,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Index of a Document Store collection that keeps the range of values per block.",
+    "syntax": [
+      "CREATE BLOCK RANGE INDEX <index> ON <collection> (<path>)"
     ]
   },
   "BOOLEAN": {
@@ -11048,7 +13004,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Truth value: `TRUE`, `FALSE` or `UNKNOWN` (the same as NULL)."
   },
   "BOTH": {
     "name": "BOTH",
@@ -11060,6 +13017,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Trims at both ends of the string; the default of `TRIM`.",
+    "syntax": [
+      "TRIM(BOTH '<character>' FROM <string>)"
     ]
   },
   "BREAK": {
@@ -11072,7 +13033,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Leaves the innermost loop."
   },
   "BREAKUP": {
     "name": "BREAKUP",
@@ -11084,6 +13046,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Cuts a cycle in the hierarchy at the node that closes it; the default.",
+    "syntax": [
+      "CYCLE BREAKUP"
     ]
   },
   "BTREE": {
@@ -11096,6 +13062,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "B+ tree index of a row table.",
+    "syntax": [
+      "CREATE BTREE INDEX <index> ON <table> (<columns>)"
     ]
   },
   "BULK": {
@@ -11108,6 +13078,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Loads the whole source of a hierarchy at once; the default.",
+    "syntax": [
+      "LOAD BULK"
     ]
   },
   "BY": {
@@ -11120,7 +13094,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Connects a clause with its columns, as in `GROUP BY`, `ORDER BY` and `PARTITION BY`."
   },
   "CACHE": {
     "name": "CACHE",
@@ -11132,6 +13107,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Keeps results or values in memory for reuse: query results, SQL plans, sequence numbers or hierarchies.",
+    "syntax": [
+      "CREATE SEQUENCE <name> CACHE <n>",
+      "ALTER SYSTEM CLEAR SQL PLAN CACHE"
     ]
   },
   "CALC_VIEW_UNFOLDING": {
@@ -11159,6 +13139,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Runs a procedure. Arguments go by position or by name (`=>`).",
+    "syntax": [
+      "CALL <procedure>([<param> => ]<argument>[, ...])"
     ]
   },
   "CAPTURE": {
@@ -11171,6 +13155,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Records the plans of running statements as abstract SQL plans.",
+    "syntax": [
+      "ALTER SYSTEM { START | STOP } CAPTURE ABSTRACT SQL PLAN"
     ]
   },
   "CASCADE": {
@@ -11183,6 +13171,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Extends the action to dependent objects, or to the rows that refer to a deleted or updated key.",
+    "syntax": [
+      "DROP TABLE <table> CASCADE",
+      "ON DELETE CASCADE"
     ]
   },
   "CASE": {
@@ -11195,6 +13188,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Returns the value of the first branch that matches, or NULL when none does and there is no `ELSE`.",
+    "syntax": [
+      "CASE WHEN <condition> THEN <value> [ELSE <value>] END",
+      "CASE <expression> WHEN <value> THEN <value> [ELSE <value>] END"
     ]
   },
   "CELLS": {
@@ -11207,6 +13205,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Number of cells of a spatial grid along an axis.",
+    "syntax": [
+      "USING GRID X CELLS <n> Y CELLS <n>"
     ]
   },
   "CERTIFICATE": {
@@ -11219,6 +13221,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Public key certificate stored in the database.",
+    "syntax": [
+      "CREATE CERTIFICATE <name> FROM '<PEM text>'"
     ]
   },
   "CHAR": {
@@ -11231,6 +13237,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Character string kept for old code; SAP does not guarantee the same behavior in row and column tables. Use `NVARCHAR` instead.",
+    "syntax": [
+      "CHAR[(<n>)]"
     ]
   },
   "CHECK": {
@@ -11243,6 +13253,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Constraint that rejects rows for which the condition is false.",
+    "syntax": [
+      "CHECK (<condition>)"
     ]
   },
   "CHECK_JOIN_CARDINALITY": {
@@ -11270,6 +13284,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Workload class: limits on priority, threads and memory for the sessions mapped to it.",
+    "syntax": [
+      "CREATE WORKLOAD CLASS <name> [SET '<property>' = '<value>'[, ...]]"
     ]
   },
   "CLEAR": {
@@ -11282,6 +13300,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Empties a cache, trace or log.",
+    "syntax": [
+      "ALTER SYSTEM CLEAR SQL PLAN CACHE",
+      "ALTER SYSTEM CLEAR TRACES ('<type>'[, ...])"
     ]
   },
   "CLIENTSIDE": {
@@ -11290,7 +13313,14 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
     "category": "non-reserved",
     "scope": "keyword.other.statement.hanasql",
     "platforms": [
+      "XSC",
+      "XSA",
+      "HDI",
       "CLOUD"
+    ],
+    "description": "Encrypts columns in the client, so that the server never sees the plain values.",
+    "syntax": [
+      "CLIENTSIDE ENCRYPTION ON WITH <column key> [RANDOM | DETERMINISTIC]"
     ]
   },
   "CLOB": {
@@ -11303,7 +13333,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Large text; on SAP HANA Platform 7-bit ASCII only. Not allowed in `ORDER BY`, `GROUP BY`, `DISTINCT`, join conditions, indexes or primary keys."
   },
   "CLOSE": {
     "name": "CLOSE",
@@ -11315,6 +13346,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Closes an open cursor.",
+    "syntax": [
+      "CLOSE <cursor>"
     ]
   },
   "CLUSTER": {
@@ -11327,6 +13362,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Groups points by location with a spatial clustering algorithm.",
+    "syntax": [
+      "GROUP CLUSTER BY <point column> USING { GRID | HEXAGON | KMEANS | DBSCAN } ..."
     ]
   },
   "CLUSTERS": {
@@ -11339,6 +13378,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Number of clusters that k-means forms.",
+    "syntax": [
+      "USING KMEANS CLUSTERS <n>"
     ]
   },
   "COLLECTION": {
@@ -11350,6 +13393,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Set of JSON documents in the Document Store.",
+    "syntax": [
+      "CREATE COLLECTION <name>"
     ]
   },
   "COLUMN": {
@@ -11362,6 +13409,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Column of a table. `COLUMN TABLE` stores the data column by column, which suits aggregation and scans of many rows.",
+    "syntax": [
+      "CREATE COLUMN TABLE <table> (<columns>)"
     ]
   },
   "COLUMN_VIEW_ESTIMATION": {
@@ -11406,6 +13457,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Column list of `JSON_TABLE` or `XMLTABLE`.",
+    "syntax": [
+      "JSON_TABLE(<json>, '<path>' COLUMNS (<name> <type> PATH '<path>'[, ...]))"
     ]
   },
   "COMMENT": {
@@ -11418,6 +13473,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Stores a description of an object or column in the catalog.",
+    "syntax": [
+      "COMMENT ON { TABLE | VIEW | COLUMN } <name> IS '<text>'"
     ]
   },
   "COMMIT": {
@@ -11430,7 +13489,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Ends the transaction and makes its changes permanent."
   },
   "CONCAT_FILTER": {
     "name": "CONCAT_FILTER",
@@ -11457,6 +13517,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Names an error code or defines an error of your own, for handlers and `SIGNAL`.",
+    "syntax": [
+      "DECLARE <name> CONDITION [FOR SQL_ERROR_CODE <code>]"
     ]
   },
   "CONFIGURATION": {
@@ -11469,6 +13533,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Parameters of the configuration files.",
+    "syntax": [
+      "ALTER SYSTEM ALTER CONFIGURATION ('<file>.ini', '<layer>')\n  SET ('<section>', '<key>') = '<value>' [WITH RECONFIGURE]"
     ]
   },
   "CONNECT": {
@@ -11481,6 +13549,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Opens the session as another user. For a user group, `CONNECT RESTRICTION` limits where its members may log on from.",
+    "syntax": [
+      "CONNECT <user> PASSWORD <password>"
     ]
   },
   "CONSISTENCY": {
@@ -11493,6 +13565,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Check of tables or the catalog for damage.",
+    "syntax": [
+      "ALTER SYSTEM CLEAR CONSISTENCY CHECK HISTORY ..."
     ]
   },
   "CONST_VIEW_UNFOLDING": {
@@ -11520,6 +13596,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Makes the variable read-only after its initial value.",
+    "syntax": [
+      "DECLARE <name> CONSTANT <type> = <value>"
     ]
   },
   "CONSTRAINT": {
@@ -11532,6 +13612,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Names a primary key, unique, check or foreign key rule.",
+    "syntax": [
+      "CONSTRAINT <name> { PRIMARY KEY | UNIQUE | CHECK | FOREIGN KEY } ..."
     ]
   },
   "CONTAINS": {
@@ -11544,6 +13628,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Full-text search predicate: exact by default, or `FUZZY(...)` or `LINGUISTIC`.",
+    "syntax": [
+      "CONTAINS(<columns>, '<search string>'[, <search specifier>])"
     ]
   },
   "CONTENT": {
@@ -11556,6 +13644,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Content of the configuration files, as kept in their change history.",
+    "syntax": [
+      "ALTER SYSTEM CLEAR INIFILE CONTENT HISTORY"
     ]
   },
   "CONTINUE": {
@@ -11568,6 +13660,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Skips to the next iteration of the innermost loop. In `DECLARE CONTINUE HANDLER`, execution goes on after the failed statement.",
+    "syntax": [
+      "CONTINUE",
+      "DECLARE CONTINUE HANDLER FOR <condition> <statement>"
     ]
   },
   "CPBTREE": {
@@ -11580,6 +13677,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Compressed prefix B+ tree index of a row table; smaller than `BTREE` and faster for long keys.",
+    "syntax": [
+      "CREATE CPBTREE INDEX <index> ON <table> (<columns>)"
     ]
   },
   "CREATE": {
@@ -11592,6 +13693,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Creates a database object.",
+    "syntax": [
+      "CREATE [OR REPLACE] <object kind> <name> ..."
     ]
   },
   "CREDENTIAL": {
@@ -11604,6 +13709,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Stored secret for connecting to a remote source or service.",
+    "syntax": [
+      "CREATE CREDENTIAL FOR [USER <user>] COMPONENT '<component>'\n  PURPOSE '<purpose>' TYPE '<type>' [USING '<secret>']"
     ]
   },
   "CROSS": {
@@ -11616,6 +13725,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Joins every row of one table with every row of the other; there is no `ON` condition.",
+    "syntax": [
+      "<table> CROSS JOIN <table>"
     ]
   },
   "CS_AGGR": {
@@ -12084,6 +14197,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Aggregates by every combination of the listed columns, including the grand total.",
+    "syntax": [
+      "GROUP BY CUBE (<columns>)"
     ]
   },
   "CURRENT_CONNECTION": {
@@ -12120,6 +14237,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Line number of the statement that reads it, counted from the start of the procedure, function, trigger or block.",
+    "syntax": [
+      "::CURRENT_LINE_NUMBER -> INTEGER"
     ]
   },
   "CURRENT_OBJECT_NAME": {
@@ -12132,6 +14253,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Name of the running procedure or function, even when it was called through a synonym. NULL in an anonymous block.",
+    "syntax": [
+      "::CURRENT_OBJECT_NAME -> NVARCHAR(256)"
     ]
   },
   "CURRENT_OBJECT_SCHEMA": {
@@ -12144,6 +14269,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Schema of the running procedure or function, even when it was called through a synonym. NULL in an anonymous block.",
+    "syntax": [
+      "::CURRENT_OBJECT_SCHEMA -> NVARCHAR(256)"
     ]
   },
   "CURRENT_SCHEMA": {
@@ -12252,6 +14381,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Last number that `NEXTVAL` took from the sequence in this session.",
+    "syntax": [
+      "<sequence>.CURRVAL"
     ]
   },
   "CURSOR": {
@@ -12264,6 +14397,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Declares a named query whose rows are read one at a time.",
+    "syntax": [
+      "DECLARE CURSOR <name>[(<param> <type>, ...)] [{ WITH | WITHOUT } HOLD] FOR <query>"
     ]
   },
   "CYCLE": {
@@ -12276,6 +14413,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "For a sequence, starts again after the last number. For a hierarchy, says what to do when a node is its own ancestor.",
+    "syntax": [
+      "[NO] CYCLE",
+      "CYCLE { BREAKUP | ERROR }"
     ]
   },
   "CYCLIC_JOIN": {
@@ -12303,6 +14445,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Data of the database, as in `READS SQL DATA` or the space of the data files.",
+    "syntax": [
+      "READS SQL DATA",
+      "ALTER SYSTEM RECLAIM DATA SPACE"
     ]
   },
   "DATA_TRANSFER_COST": {
@@ -12333,6 +14480,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Tenant database.",
+    "syntax": [
+      "CREATE DATABASE <name> SYSTEM USER PASSWORD <password>"
     ]
   },
   "DATE": {
@@ -12345,6 +14496,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Calendar date without a time, by default written `YYYY-MM-DD`.",
+    "syntax": [
+      "DATE",
+      "DATE '<YYYY-MM-DD>'"
     ]
   },
   "DAYDATE": {
@@ -12355,8 +14511,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
     "platforms": [
       "XSC",
       "XSA",
-      "HDI"
-    ]
+      "HDI",
+      "CLOUD"
+    ],
+    "description": "Calendar date without a time."
   },
   "DBSCAN": {
     "name": "DBSCAN",
@@ -12368,6 +14526,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Spatial clustering by density: points with enough neighbors form a cluster.",
+    "syntax": [
+      "USING DBSCAN EPS <distance> MINPTS <n>"
     ]
   },
   "DDL": {
@@ -12380,6 +14542,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Statements that define objects, such as `CREATE`, `ALTER` and `DROP`.",
+    "syntax": [
+      "SET TRANSACTION AUTOCOMMIT DDL { ON | OFF }"
     ]
   },
   "DEC": {
@@ -12392,6 +14558,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Exact decimal number.",
+    "syntax": [
+      "DEC[(<p>[, <s>])]"
     ]
   },
   "DECIMAL": {
@@ -12404,6 +14574,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Exact decimal number. `<p>` counts all digits and `<s>` the digits after the decimal point; without both, it is a decimal floating-point number.",
+    "syntax": [
+      "DECIMAL[(<p>[, <s>])]"
     ]
   },
   "DECLARE": {
@@ -12416,6 +14590,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Declares a local variable, table variable, cursor, condition or handler of a block. Scalar variables start as NULL unless given a value.",
+    "syntax": [
+      "DECLARE <name> [CONSTANT] <type> [NOT NULL] [{ DEFAULT | = } <value>]"
     ]
   },
   "DEFAULT": {
@@ -12428,6 +14606,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Value used when none is given.",
+    "syntax": [
+      "<column> <type> DEFAULT <value>"
     ]
   },
   "DEFERRED": {
@@ -12440,6 +14622,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Checks the foreign key only at commit instead of during each statement.",
+    "syntax": [
+      "INITIALLY DEFERRED"
     ]
   },
   "DEFINER": {
@@ -12452,6 +14638,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "The routine has the privileges of its creator, whoever calls it.",
+    "syntax": [
+      "SQL SECURITY DEFINER"
     ]
   },
   "DELETE": {
@@ -12464,6 +14654,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Deletes rows of a table. Without `WHERE`, it deletes every row.",
+    "syntax": [
+      "DELETE FROM <table> [WHERE <condition>]"
     ]
   },
   "DELTA": {
@@ -12476,6 +14670,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Part of a column table that takes new rows until they are merged into the main store.",
+    "syntax": [
+      "MERGE DELTA OF <table>"
     ]
   },
   "DENY": {
@@ -12488,6 +14686,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "In a connect restriction of a user group, lists the client applications that may not connect.",
+    "syntax": [
+      "APPLICATION DENY ('<application>'[, ...])"
     ]
   },
   "DESC": {
@@ -12500,6 +14702,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Sorts from the largest to the smallest value.",
+    "syntax": [
+      "ORDER BY <expression> DESC"
     ]
   },
   "DETECTION": {
@@ -12512,6 +14718,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Languages to choose from when a full-text index detects the language of a document.",
+    "syntax": [
+      "LANGUAGE DETECTION ('<language>'[, ...])"
     ]
   },
   "DETERMINISTIC": {
@@ -12524,7 +14734,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Promises that the routine returns the same result for the same input, so that results can be cached."
   },
   "DEV_SQLSCRIPT_KERNEL_MODE": {
     "name": "DEV_SQLSCRIPT_KERNEL_MODE",
@@ -12551,6 +14762,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "GraphScript traversal that follows each path as deep as it goes before it turns back.",
+    "syntax": [
+      "TRAVERSE DFS <graph> FROM <vertex> ON VISIT { VERTEX | EDGE } ..."
     ]
   },
   "DISABLE": {
@@ -12563,6 +14778,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Turns an object or feature off without deleting it.",
+    "syntax": [
+      "ALTER SYSTEM DISABLE ..."
     ]
   },
   "DISJ_FILTER_TRANSFORMATION": {
@@ -12620,6 +14839,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Removes duplicate rows, or aggregates each distinct value once.",
+    "syntax": [
+      "SELECT DISTINCT <columns>",
+      "COUNT(DISTINCT <expression>)"
     ]
   },
   "DISTINCT_INTO_DISTINCT": {
@@ -12677,6 +14901,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Starts an anonymous block: SQLScript that runs at once, without a catalog object. Also opens the body of `FOR` and `WHILE`.",
+    "syntax": [
+      "DO [(<parameters>)] BEGIN <statements> END"
     ]
   },
   "DOUBLE": {
@@ -12689,7 +14917,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "64-bit binary floating-point number. Most decimal fractions, such as 0.1, are only approximated; use `DECIMAL` for amounts."
   },
   "DOUBLE_JOIN_THRU_UNION_ALL": {
     "name": "DOUBLE_JOIN_THRU_UNION_ALL",
@@ -12731,6 +14960,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Deletes a database object. `CASCADE` also drops what depends on it; `RESTRICT` refuses when something does.",
+    "syntax": [
+      "DROP <object kind> <name> [CASCADE | RESTRICT]"
     ]
   },
   "DYNAMIC": {
@@ -12743,6 +14976,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "A dynamic result cache follows the changes of its tables; a dynamic range partition is split as it fills up.",
+    "syntax": [
+      "ADD DYNAMIC CACHE",
+      "PARTITION OTHERS DYNAMIC [THRESHOLD <rows>]"
     ]
   },
   "DYNAMIC_RESULT_CACHE": {
@@ -12788,6 +15026,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Says whether a trigger runs once per row or once per statement.",
+    "syntax": [
+      "FOR EACH { ROW | STATEMENT }"
     ]
   },
   "EDGE": {
@@ -12800,6 +15042,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Edge of a graph workspace: a row that connects a source vertex with a target vertex.",
+    "syntax": [
+      "EDGE TABLE <table> SOURCE COLUMN <column> TARGET COLUMN <column> KEY COLUMN <column>"
     ]
   },
   "ELSE": {
@@ -12812,7 +15058,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Branch taken when no condition before it was true."
   },
   "ELSEIF": {
     "name": "ELSEIF",
@@ -12824,6 +15071,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Further condition of an `IF` statement, tested when the ones before it were not true.",
+    "syntax": [
+      "ELSEIF <condition> THEN <statements>"
     ]
   },
   "ENABLE": {
@@ -12836,6 +15087,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Turns an object or feature on.",
+    "syntax": [
+      "ALTER SYSTEM ENABLE ..."
     ]
   },
   "ENCRYPTION": {
@@ -12848,6 +15103,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Encryption of SQLScript source, columns or stored data. `WITH ENCRYPTION` hides the source of a routine, and this cannot be undone.",
+    "syntax": [
+      "WITH ENCRYPTION"
     ]
   },
   "END": {
@@ -12860,6 +15119,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Closes a block, loop, `IF` or `CASE`.",
+    "syntax": [
+      "END",
+      "END { IF | LOOP | WHILE | FOR | CASE }"
     ]
   },
   "ENFORCED": {
@@ -12872,6 +15136,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Says whether the database checks a constraint when data changes.",
+    "syntax": [
+      "[NOT] ENFORCED"
     ]
   },
   "ENTRY": {
@@ -12884,6 +15152,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Single entry of a cache.",
+    "syntax": [
+      "ALTER SYSTEM REMOVE SQL PLAN CACHE ENTRY <id>"
     ]
   },
   "EPS": {
@@ -12896,6 +15168,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Largest distance between two neighboring points in DBSCAN clustering.",
+    "syntax": [
+      "USING DBSCAN EPS <distance> MINPTS <n>"
     ]
   },
   "EQUIDISTANT": {
@@ -12908,6 +15184,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Series whose neighboring points always lie the same step apart.",
+    "syntax": [
+      "SERIES (... EQUIDISTANT INCREMENT BY <step> ...)"
     ]
   },
   "ESCAPE": {
@@ -12920,6 +15200,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Character that makes the next `%` or `_` of a `LIKE` pattern an ordinary character.",
+    "syntax": [
+      "LIKE <pattern> ESCAPE '<character>'"
     ]
   },
   "ESTIMATION_SAMPLES": {
@@ -13117,6 +15401,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Exact search in `CONTAINS`, or a join cardinality that promises one match for every row.",
+    "syntax": [
+      "CONTAINS(<columns>, '<search string>', EXACT)",
+      "<table> LEFT OUTER MANY TO EXACT ONE JOIN <table> ON <condition>"
     ]
   },
   "EXCEPT": {
@@ -13129,6 +15418,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Returns the distinct rows of the first query that the second one does not return.",
+    "syntax": [
+      "<query> EXCEPT [DISTINCT] <query>"
     ]
   },
   "EXCEPTION": {
@@ -13141,7 +15434,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Reserved, but the SAP HANA guides document no syntax for it. Errors are caught with `DECLARE EXIT HANDLER FOR SQLEXCEPTION`."
   },
   "EXCHANGER": {
     "name": "EXCHANGER",
@@ -13153,6 +15447,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Token exchanger: gets OAuth tokens for access to other services.",
+    "syntax": [
+      "CREATE TOKEN EXCHANGER <name> WITH URL '<url>' CLIENT ID '<id>'"
     ]
   },
   "EXCLUDED": {
@@ -13165,6 +15463,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Leaves the end value out of the validity interval of a temporal hierarchy.",
+    "syntax": [
+      "VALID FROM <column> EXCLUDED UNTIL <column>"
     ]
   },
   "EXEC": {
@@ -13177,6 +15479,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Runs a SQL statement given as a string and returns no result set; `EXECUTE IMMEDIATE` returns it. Bind values with `USING` instead of concatenating them, to avoid SQL injection.",
+    "syntax": [
+      "EXEC '<statement>' [INTO <variables>] [USING <expressions>] [READS SQL DATA]"
     ]
   },
   "EXECUTE": {
@@ -13189,6 +15495,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Runs a SQL statement given as a string and returns its result sets. Bind values with `USING` instead of concatenating them, to avoid SQL injection. Also the privilege to run a routine.",
+    "syntax": [
+      "EXECUTE IMMEDIATE '<statement>' [INTO <variables>] [USING <expressions>] [READS SQL DATA]"
     ]
   },
   "EXECUTION": {
@@ -13201,6 +15511,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Says how the statements of a block or loop run.",
+    "syntax": [
+      "BEGIN { SEQUENTIAL | PARALLEL } EXECUTION"
     ]
   },
   "EXISTS": {
@@ -13213,6 +15527,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "True when the subquery returns at least one row.",
+    "syntax": [
+      "[NOT] EXISTS (<subquery>)"
     ]
   },
   "EXIT": {
@@ -13225,6 +15543,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Handler kind that leaves the block after handling the error.",
+    "syntax": [
+      "DECLARE EXIT HANDLER FOR <condition> <statement>"
     ]
   },
   "EXPLAIN": {
@@ -13237,6 +15559,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Writes the execution plan of a statement to `EXPLAIN_PLAN_TABLE`.",
+    "syntax": [
+      "EXPLAIN PLAN [SET STATEMENT_NAME = '<name>'] FOR <statement>"
     ]
   },
   "FALSE": {
@@ -13249,7 +15575,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Boolean value false."
   },
   "FETCH": {
     "name": "FETCH",
@@ -13261,6 +15588,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Reads the next row of an open cursor into variables. `<cursor>::NOTFOUND` is true when there was none.",
+    "syntax": [
+      "FETCH <cursor> INTO <variable>[, <variable> ...]"
     ]
   },
   "FILE": {
@@ -13273,6 +15604,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "File on the server that a statement writes or reads.",
+    "syntax": [
+      "ALTER SYSTEM CREATE RUNTIMEDUMP INTO FILE '<file>'"
     ]
   },
   "FILTER": {
@@ -13285,6 +15620,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Condition that limits rows, kept as an object of its own or added to another one.",
+    "syntax": [
+      "CREATE STRUCTURED FILTER <name> FOR SELECT ON <objects> WHERE <condition>"
     ]
   },
   "FILTER_RULE": {
@@ -13357,6 +15696,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Puts NULL values before all others.",
+    "syntax": [
+      "NULLS FIRST"
     ]
   },
   "FLEXIBILITY": {
@@ -13369,6 +15712,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Flexible table: an insert that names an unknown column adds it.",
+    "syntax": [
+      "WITH SCHEMA FLEXIBILITY [(<options>)]"
     ]
   },
   "FLOAT": {
@@ -13381,6 +15728,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Binary floating-point number with `<n>` significant bits, stored as `REAL` or `DOUBLE`.",
+    "syntax": [
+      "FLOAT[(<n>)]"
     ]
   },
   "FOLLOWING": {
@@ -13393,6 +15744,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Frame bound after the current row.",
+    "syntax": [
+      "ROWS BETWEEN CURRENT ROW AND { <n> | UNBOUNDED } FOLLOWING"
     ]
   },
   "FOR": {
@@ -13405,6 +15760,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Loops over a range of numbers or the rows of a cursor. Elsewhere it introduces the target of a clause, such as `FOR UPDATE` or `FOR EACH ROW`.",
+    "syntax": [
+      "FOR <i> IN [REVERSE] <from>..<to> DO <statements> END FOR",
+      "FOR <row> AS <cursor>[(<arguments>)] DO <statements> END FOR"
     ]
   },
   "FORCE": {
@@ -13417,6 +15777,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Carries out the action even where it would normally be refused or skipped.",
+    "syntax": [
+      "CACHE FORCE",
+      "ALTER USER <user> FORCE PASSWORD CHANGE"
     ]
   },
   "FOREACH": {
@@ -13429,6 +15794,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "GraphScript loop over the vertices, edges or values of a container; the order is not defined.",
+    "syntax": [
+      "FOREACH <element> IN <container> { <statements> }"
     ]
   },
   "FOREIGN": {
@@ -13441,6 +15810,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Rule that the values of the columns must exist as a key of another table.",
+    "syntax": [
+      "FOREIGN KEY (<columns>) REFERENCES <table> [(<columns>)]\n  [ON DELETE { RESTRICT | CASCADE | SET NULL | SET DEFAULT }]"
     ]
   },
   "FROM": {
@@ -13453,6 +15826,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Names the tables, views, functions or subqueries that are read. `DUMMY` is the built-in table with one row.",
+    "syntax": [
+      "FROM <table> [[AS] <alias>][, ...]"
     ]
   },
   "FULL": {
@@ -13465,6 +15842,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Join that keeps every row of both tables and fills the missing side with NULL.",
+    "syntax": [
+      "<table> FULL [OUTER] JOIN <table> ON <condition>"
     ]
   },
   "FUNCTION": {
@@ -13477,6 +15858,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Read-only routine that returns scalar values or a table and is used inside SQL statements.",
+    "syntax": [
+      "CREATE FUNCTION <name>(<parameters>)\n  RETURNS { <name> <type> | TABLE (<columns>) }\nAS BEGIN <statements> END"
     ]
   },
   "FUZZY": {
@@ -13489,6 +15874,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Search that also finds similar strings, such as names with typing errors.",
+    "syntax": [
+      "CONTAINS(<columns>, '<search string>', FUZZY(<0.0 to 1.0>))",
+      "FUZZY SEARCH INDEX { ON | OFF }"
     ]
   },
   "GENERATED": {
@@ -13501,6 +15891,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Column whose value comes from an expression or an identity sequence.",
+    "syntax": [
+      "<column> <type> GENERATED ALWAYS AS <expression>",
+      "<column> <type> GENERATED { ALWAYS | BY DEFAULT } AS IDENTITY"
     ]
   },
   "GEOCODE": {
@@ -13513,6 +15908,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Index that turns address columns into coordinates.",
+    "syntax": [
+      "CREATE GEOCODE INDEX <index> ON <table> (...)"
     ]
   },
   "GLOBAL": {
@@ -13525,6 +15924,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "`GLOBAL TEMPORARY` table: every session sees the definition, but only its own rows.",
+    "syntax": [
+      "CREATE GLOBAL TEMPORARY [COLUMN | ROW] TABLE <table> (<columns>)"
     ]
   },
   "GRANT": {
@@ -13537,6 +15940,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Gives a privilege or role to a user or role.",
+    "syntax": [
+      "GRANT <privilege>[, ...] [ON <object>] TO <grantee> [WITH { GRANT | ADMIN } OPTION]"
     ]
   },
   "GRAPH": {
@@ -13548,6 +15955,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Graph workspace: vertex and edge tables that are read as one graph.",
+    "syntax": [
+      "CREATE GRAPH WORKSPACE <name> EDGE TABLE ... VERTEX TABLE ..."
     ]
   },
   "GRID": {
@@ -13560,6 +15971,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Spatial clustering into rectangular cells.",
+    "syntax": [
+      "USING GRID X CELLS <n> Y CELLS <n>"
     ]
   },
   "GROUP": {
@@ -13572,6 +15987,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Forms one result row per distinct combination of the grouping expressions.",
+    "syntax": [
+      "GROUP BY <expression>[, <expression> ...]"
     ]
   },
   "GROUPING_REMOVAL": {
@@ -13611,6 +16030,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
     "scope": "storage.type.hanasql",
     "platforms": [
       "CLOUD"
+    ],
+    "description": "Vector of 16-bit floating-point elements, for embeddings that should take half the memory of `REAL_VECTOR`. Without `<n>`, any dimension fits. Not supported in row tables.",
+    "syntax": [
+      "HALF_VECTOR[(<n>)]"
     ]
   },
   "HANDLER": {
@@ -13623,6 +16046,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Statement that runs when the block raises one of the listed errors.",
+    "syntax": [
+      "DECLARE { EXIT | CONTINUE } HANDLER\n  FOR { SQLEXCEPTION | SQL_ERROR_CODE <code> | <condition> } <statement>"
     ]
   },
   "HASH": {
@@ -13635,6 +16062,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Spreads rows evenly over partitions by a hash of the columns, or indexes them by that hash.",
+    "syntax": [
+      "PARTITION BY HASH (<columns>) PARTITIONS <n>"
     ]
   },
   "HASH_JOIN": {
@@ -13677,6 +16108,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Filters groups after aggregation; `WHERE` filters rows before it.",
+    "syntax": [
+      "HAVING <condition>"
     ]
   },
   "HEX_COLLECTION_SEARCH_SEMI_JOIN": {
@@ -14006,6 +16441,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Spatial clustering into hexagonal cells.",
+    "syntax": [
+      "USING HEXAGON X CELLS <n>"
     ]
   },
   "HINT": {
@@ -14018,6 +16457,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Asks the optimizer for a certain plan or execution option for one statement.",
+    "syntax": [
+      "WITH HINT (<hint>[, <hint> ...])"
     ]
   },
   "HISTORY": {
@@ -14030,6 +16473,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Earlier states: the change log of configuration files, or the past versions of rows.",
+    "syntax": [
+      "ALTER SYSTEM CLEAR INIFILE CONTENT HISTORY"
     ]
   },
   "HNSW": {
@@ -14039,6 +16486,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
     "scope": "keyword.other.statement.hanasql",
     "platforms": [
       "CLOUD"
+    ],
+    "description": "Approximate nearest neighbor index on a vector column: searches get faster but can miss a neighbor.",
+    "syntax": [
+      "CREATE HNSW VECTOR INDEX <index> ON <table> (<column>)\n  SIMILARITY FUNCTION { COSINE_SIMILARITY | L2DISTANCE }"
     ]
   },
   "HOST_PORT_JOIN_COLOCATION": {
@@ -14066,6 +16517,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Numbers the rows with a sequence that belongs to the column. For a user, gives the name an identity provider knows it by.",
+    "syntax": [
+      "GENERATED { ALWAYS | BY DEFAULT } AS IDENTITY [(START WITH <n> INCREMENT BY <n>)]"
     ]
   },
   "IF": {
@@ -14078,6 +16533,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Runs statements only when the condition is true; unknown counts as not true.",
+    "syntax": [
+      "IF <condition> THEN <statements>\n  [ELSEIF <condition> THEN <statements>]\n  [ELSE <statements>]\nEND IF"
     ]
   },
   "IGNORE_PLAN_CACHE": {
@@ -14105,6 +16564,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Acts at once: `EXECUTE IMMEDIATE` runs a SQL string, `INITIALLY IMMEDIATE` checks a foreign key during each statement.",
+    "syntax": [
+      "EXECUTE IMMEDIATE '<statement>'",
+      "INITIALLY IMMEDIATE"
     ]
   },
   "IN": {
@@ -14117,6 +16581,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Tests whether a value is in a list or subquery. Before a parameter, marks it as input.",
+    "syntax": [
+      "<expression> [NOT] IN (<list or subquery>)",
+      "IN <param> <type>"
     ]
   },
   "INCREMENT": {
@@ -14129,6 +16598,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Step between two numbers of a sequence or two points of a series.",
+    "syntax": [
+      "INCREMENT BY <n>"
     ]
   },
   "INCREMENTAL": {
@@ -14141,6 +16614,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Loads only the hierarchy rows that the start nodes lead to. In `BACKUP DATA`, saves only what changed since the last data backup.",
+    "syntax": [
+      "LOAD INCREMENTAL"
     ]
   },
   "INDEX": {
@@ -14153,6 +16630,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Speeds up searches on the indexed columns, at the cost of memory and slower writes.",
+    "syntax": [
+      "CREATE [UNIQUE] [<index type>] INDEX <index> ON <table> (<columns>)"
     ]
   },
   "INDEX_JOIN": {
@@ -14195,6 +16676,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Configuration file (`.ini`).",
+    "syntax": [
+      "ALTER SYSTEM CLEAR INIFILE CONTENT HISTORY"
     ]
   },
   "INITIALLY": {
@@ -14207,6 +16692,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Says when a foreign key is checked.",
+    "syntax": [
+      "INITIALLY { IMMEDIATE | DEFERRED }"
     ]
   },
   "INLINE": {
@@ -14234,6 +16723,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Join that keeps only the rows with a match on both sides; the default kind of `JOIN`.",
+    "syntax": [
+      "<table> [INNER] JOIN <table> ON <condition>"
     ]
   },
   "INOUT": {
@@ -14246,6 +16739,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Parameter that passes a value in and returns the changed value.",
+    "syntax": [
+      "INOUT <param> <type>"
     ]
   },
   "INSERT": {
@@ -14258,6 +16755,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Adds rows to a table.",
+    "syntax": [
+      "INSERT INTO <table> [(<columns>)] { VALUES (<values>) | <query> }"
     ]
   },
   "INSTEAD": {
@@ -14270,6 +16771,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Runs the trigger in place of the change on a view.",
+    "syntax": [
+      "CREATE TRIGGER <name> INSTEAD OF { INSERT | UPDATE | DELETE } ON <view> ..."
     ]
   },
   "INT": {
@@ -14282,7 +16787,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "32-bit signed integer."
   },
   "INTEGER": {
     "name": "INTEGER",
@@ -14294,7 +16800,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "32-bit signed integer."
   },
   "INTERSECT": {
     "name": "INTERSECT",
@@ -14306,6 +16813,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Returns the distinct rows that both queries have in common.",
+    "syntax": [
+      "<query> INTERSECT [DISTINCT] <query>"
     ]
   },
   "INTO": {
@@ -14318,6 +16829,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Names the target of an insert or merge, or the variables that receive a query result.",
+    "syntax": [
+      "INSERT INTO <table> ...",
+      "SELECT <columns> INTO <variables> FROM ..."
     ]
   },
   "INVERTED": {
@@ -14330,6 +16846,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Index of a column table: by value (the default), by hash, or on each column alone.",
+    "syntax": [
+      "CREATE INVERTED { VALUE | HASH | INDIVIDUAL } INDEX <index> ON <table> (<columns>)"
     ]
   },
   "INVOKER": {
@@ -14342,6 +16862,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "The routine has only the privileges of the user who calls it.",
+    "syntax": [
+      "SQL SECURITY INVOKER"
     ]
   },
   "IS": {
@@ -14354,6 +16878,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Tests for NULL; unlike `=`, the test never gives unknown.",
+    "syntax": [
+      "<expression> IS [NOT] NULL"
     ]
   },
   "JOB": {
@@ -14366,6 +16894,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Scheduler job: runs a procedure at the times of a cron expression.",
+    "syntax": [
+      "CREATE SCHEDULER JOB <name> CRON '<cron>' ENABLE PROCEDURE <procedure>"
     ]
   },
   "JOIN": {
@@ -14378,6 +16910,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Combines the rows of two tables that meet the condition. Without a kind in front, it is an inner join.",
+    "syntax": [
+      "<table> [INNER | { LEFT | RIGHT | FULL } [OUTER]] JOIN <table> ON <condition>"
     ]
   },
   "JOIN_FILTER_REORDERING": {
@@ -14522,7 +17058,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
     "scope": "storage.type.hanasql",
     "platforms": [
       "CLOUD"
-    ]
+    ],
+    "description": "JSON value returned by Document Store collections. Usable as a scalar SQLScript variable, but not as a column type of row tables, column tables or table types."
   },
   "JWT": {
     "name": "JWT",
@@ -14534,6 +17071,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Identity provider whose JSON Web Tokens the database accepts for logon.",
+    "syntax": [
+      "CREATE JWT PROVIDER <name> WITH ISSUER '<issuer>' CLAIM '<claim>' AS EXTERNAL IDENTITY"
     ]
   },
   "KERNEL": {
@@ -14546,6 +17087,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Profiler that samples where the server spends its time.",
+    "syntax": [
+      "ALTER SYSTEM { START | STOP | SAVE | CLEAR } KERNEL PROFILER"
     ]
   },
   "KEY": {
@@ -14558,6 +17103,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Part of `PRIMARY KEY`, `FOREIGN KEY` and the statements for encryption keys.",
+    "syntax": [
+      "PRIMARY KEY (<columns>)"
     ]
   },
   "KEYPAIR": {
@@ -14566,7 +17115,14 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
     "category": "non-reserved",
     "scope": "keyword.other.statement.hanasql",
     "platforms": [
+      "XSC",
+      "XSA",
+      "HDI",
       "CLOUD"
+    ],
+    "description": "Public and private key of a user for client-side encryption.",
+    "syntax": [
+      "CREATE CLIENTSIDE ENCRYPTION KEYPAIR <name>"
     ]
   },
   "KMEANS": {
@@ -14579,6 +17135,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Spatial clustering into a fixed number of clusters around their centers.",
+    "syntax": [
+      "USING KMEANS CLUSTERS <n>"
     ]
   },
   "LABEL": {
@@ -14591,6 +17151,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Names the kind of vertices or edges that a table of a graph workspace holds.",
+    "syntax": [
+      "LABEL '<label>'"
     ]
   },
   "LANGUAGE": {
@@ -14603,6 +17167,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Language a routine is written in, or the text language of a full-text index.",
+    "syntax": [
+      "LANGUAGE { SQLSCRIPT | R | GRAPH }"
     ]
   },
   "LAST": {
@@ -14615,6 +17183,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Puts NULL values after all others.",
+    "syntax": [
+      "NULLS LAST"
     ]
   },
   "LATERAL": {
@@ -14627,7 +17199,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Reserved, but the SAP HANA guides document no syntax for it."
   },
   "LDAP": {
     "name": "LDAP",
@@ -14639,6 +17212,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Directory server that the database uses to authenticate or authorize users.",
+    "syntax": [
+      "CREATE LDAP PROVIDER <name> ..."
     ]
   },
   "LEADING": {
@@ -14651,6 +17228,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Trims only at the start of the string.",
+    "syntax": [
+      "TRIM(LEADING '<character>' FROM <string>)"
     ]
   },
   "LEAVES": {
@@ -14663,6 +17244,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Allows a hierarchy node several parents only if it has no children of its own.",
+    "syntax": [
+      "MULTIPARENT LEAVES"
     ]
   },
   "LEFT": {
@@ -14675,6 +17260,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Join that keeps every row of the left table; columns of the right table are NULL where nothing matches.",
+    "syntax": [
+      "<table> LEFT [OUTER] JOIN <table> ON <condition>"
     ]
   },
   "LEVELS": {
@@ -14687,6 +17276,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Columns of a leveled source that form the levels of the hierarchy.",
+    "syntax": [
+      "LEVELS (<columns>)"
     ]
   },
   "LIBRARY": {
@@ -14698,6 +17291,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "SQLScript library: variables, procedures and functions in one object, used through `USING ... AS` and `<alias>:<member>`.",
+    "syntax": [
+      "CREATE LIBRARY <name> LANGUAGE SQLSCRIPT AS BEGIN <members> END"
     ]
   },
   "LIKE": {
@@ -14710,6 +17307,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Matches a string pattern: `%` stands for any number of characters, `_` for exactly one. In DDL, `LIKE` copies the definition of another table.",
+    "syntax": [
+      "<string> [NOT] LIKE <pattern> [ESCAPE <character>]"
     ]
   },
   "LIKE_REGEXPR": {
@@ -14722,6 +17323,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Matches a string against a Perl-compatible regular expression.",
+    "syntax": [
+      "<string> LIKE_REGEXPR <pattern> [FLAG <flag>]"
     ]
   },
   "LIMIT": {
@@ -14734,6 +17339,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Returns at most `<n>` rows. Which ones is only defined together with `ORDER BY`.",
+    "syntax": [
+      "LIMIT <n> [OFFSET <n>]"
     ]
   },
   "LIMIT_THRU_JOIN": {
@@ -14760,6 +17369,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSC",
       "XSA",
       "HDI"
+    ],
+    "description": "Search that also finds other forms of the same word.",
+    "syntax": [
+      "CONTAINS(<columns>, '<search string>', LINGUISTIC)"
     ]
   },
   "LOAD": {
@@ -14772,6 +17385,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Loads a column table into memory ahead of its first use.",
+    "syntax": [
+      "LOAD <table> { DELTA | ALL | (<columns>) }"
     ]
   },
   "LOADABLE": {
@@ -14784,6 +17401,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Says whether data is loaded into memory by page, as needed, or by whole column.",
+    "syntax": [
+      "{ PAGE | COLUMN | DEFAULT } LOADABLE"
     ]
   },
   "LOB": {
@@ -14796,6 +17417,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Large object: a `BLOB`, `CLOB` or `NCLOB` value.",
+    "syntax": [
+      "ALTER SYSTEM RECLAIM LOB SPACE"
     ]
   },
   "LOCAL": {
@@ -14808,6 +17433,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "`LOCAL TEMPORARY` table: its definition and rows exist only in the session that made it, and its name starts with `#`.",
+    "syntax": [
+      "CREATE LOCAL TEMPORARY [COLUMN | ROW] TABLE #<table> (<columns>)"
     ]
   },
   "LOCATION": {
@@ -14820,6 +17449,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Host and port of the service to use.",
+    "syntax": [
+      "AT LOCATION '<host>:<port>'"
     ]
   },
   "LOG": {
@@ -14832,6 +17465,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Audit log, or the redo log that recovery replays.",
+    "syntax": [
+      "ALTER SYSTEM CLEAR AUDIT LOG ...",
+      "ALTER SYSTEM RECLAIM LOG"
     ]
   },
   "LOGIN": {
@@ -14844,7 +17482,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "The SAP HANA guides document no syntax for this word."
   },
   "LONGDATE": {
     "name": "LONGDATE",
@@ -14854,8 +17493,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
     "platforms": [
       "XSC",
       "XSA",
-      "HDI"
-    ]
+      "HDI",
+      "CLOUD"
+    ],
+    "description": "Date and time with fractional seconds."
   },
   "LOOP": {
     "name": "LOOP",
@@ -14867,6 +17508,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Repeats statements until `BREAK` leaves the loop.",
+    "syntax": [
+      "LOOP <statements> END LOOP"
     ]
   },
   "MACROS": {
@@ -14879,6 +17524,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Named aggregate expressions stored with a view and called with `EXPRESSION_MACRO`.",
+    "syntax": [
+      "WITH EXPRESSION MACROS (<expression> AS <name>[, ...])"
     ]
   },
   "MAP_MERGE_CONCURRENCY": {
@@ -14921,6 +17570,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Assigns sessions to a workload class by user, application or other properties.",
+    "syntax": [
+      "CREATE WORKLOAD MAPPING <name> WORKLOAD CLASS <class> SET '<property>' = '<value>'"
     ]
   },
   "MASK": {
@@ -14929,7 +17582,14 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
     "category": "non-reserved",
     "scope": "keyword.other.statement.hanasql",
     "platforms": [
+      "XSC",
+      "XSA",
+      "HDI",
       "CLOUD"
+    ],
+    "description": "Replaces the values of a column with an expression for users without the `UNMASKED` privilege.",
+    "syntax": [
+      "WITH MASK (<column> USING <expression>)"
     ]
   },
   "MATCHED": {
@@ -14942,6 +17602,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Branch of `MERGE` for source rows with a match in the target, or with `NOT` for those without.",
+    "syntax": [
+      "WHEN [NOT] MATCHED [AND <condition>] THEN { UPDATE SET ... | INSERT ... | DELETE }"
     ]
   },
   "MATERIALIZED": {
@@ -14954,7 +17618,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "The SAP HANA guides document no statement with this word."
   },
   "MATERIALIZED_COLUMN_REMOVAL": {
     "name": "MATERIALIZED_COLUMN_REMOVAL",
@@ -15014,6 +17679,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Largest number of a sequence, or last point of a series.",
+    "syntax": [
+      "{ MAXVALUE <n> | NO MAXVALUE }"
     ]
   },
   "MEASURE": {
@@ -15026,6 +17695,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Unit in which spatial distances or angles are given.",
+    "syntax": [
+      "CREATE SPATIAL UNIT OF MEASURE <name> TYPE { LINEAR | ANGULAR } [CONVERT USING <factor>]"
     ]
   },
   "MEASURES": {
@@ -15038,6 +17711,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Aggregates that a hierarchy function computes for each node.",
+    "syntax": [
+      "MEASURES (<aggregate> AS <name>[, ...])"
     ]
   },
   "MERGE": {
@@ -15050,6 +17727,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Inserts, updates or deletes rows of a table, depending on whether a source row matches. `MERGE DELTA OF` moves the delta store of a column table into its main store.",
+    "syntax": [
+      "MERGE INTO <target> USING <source> ON <condition>\n  WHEN MATCHED THEN UPDATE SET ...\n  WHEN NOT MATCHED THEN INSERT ...",
+      "MERGE DELTA OF <table>"
     ]
   },
   "MIME": {
@@ -15062,6 +17744,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Format of the documents in a full-text index, such as `text/xml`.",
+    "syntax": [
+      "MIME TYPE '<type>'",
+      "MIME TYPE COLUMN <column>"
     ]
   },
   "MINPTS": {
@@ -15074,6 +17761,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Number of points, including itself, that a point needs around it to be a core point of a DBSCAN cluster.",
+    "syntax": [
+      "USING DBSCAN EPS <distance> MINPTS <n>"
     ]
   },
   "MINUS": {
@@ -15086,6 +17777,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Synonym of `EXCEPT`: the distinct rows of the first query that the second one does not return.",
+    "syntax": [
+      "<query> MINUS <query>"
     ]
   },
   "MINVALUE": {
@@ -15098,6 +17793,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Smallest number of a sequence, or first point of a series.",
+    "syntax": [
+      "{ MINVALUE <n> | NO MINVALUE }"
     ]
   },
   "MIXED_INVERTED_INDEX_JOIN": {
@@ -15124,6 +17823,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Analytic model, created from an XML definition.",
+    "syntax": [
+      "CREATE ANALYTIC MODEL <name> USING '<definition>'"
     ]
   },
   "MODIFIES": {
@@ -15136,7 +17839,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "The SAP HANA guides document no syntax for this word. A routine that does not say `READS SQL DATA` may change data."
   },
   "MONITORING": {
     "name": "MONITORING",
@@ -15148,6 +17852,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Monitoring view whose counters start again from zero.",
+    "syntax": [
+      "ALTER SYSTEM RESET MONITORING VIEW <view>"
     ]
   },
   "MULTIPARENT": {
@@ -15160,6 +17868,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Says whether a hierarchy node may have more than one parent.",
+    "syntax": [
+      "MULTIPARENT [ERROR | LEAVES]"
     ]
   },
   "NATURAL": {
@@ -15172,7 +17884,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Reserved, but the SAP HANA guides document no syntax for it. Write the join condition with `ON`."
   },
   "NCHAR": {
     "name": "NCHAR",
@@ -15184,6 +17897,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Unicode string kept for old code; SAP does not guarantee the same behavior in row and column tables. Use `NVARCHAR` instead.",
+    "syntax": [
+      "NCHAR[(<n>)]"
     ]
   },
   "NCLOB": {
@@ -15196,7 +17913,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Large Unicode text. Not allowed in `ORDER BY`, `GROUP BY`, `DISTINCT`, join conditions, indexes or primary keys."
   },
   "NEXTVAL": {
     "name": "NEXTVAL",
@@ -15208,6 +17926,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Takes the next number of a sequence.",
+    "syntax": [
+      "<sequence>.NEXTVAL"
     ]
   },
   "NO": {
@@ -15220,7 +17942,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Turns an option off, as in `NO CYCLE`, `NO MAXVALUE` or `NO CACHE`."
   },
   "NO_AGGR_INTO_AGGR": {
     "name": "NO_AGGR_INTO_AGGR",
@@ -17018,6 +19741,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Negates a condition. A negated unknown stays unknown.",
+    "syntax": [
+      "NOT <condition>"
     ]
   },
   "NOWAIT": {
@@ -17030,6 +19757,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Fails at once when a lock is not free, instead of waiting for it.",
+    "syntax": [
+      "SELECT ... FOR UPDATE NOWAIT"
     ]
   },
   "NULL": {
@@ -17042,6 +19773,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Missing value. A comparison with NULL gives unknown, so test it with `IS NULL`.",
+    "syntax": [
+      "<expression> IS [NOT] NULL"
     ]
   },
   "NULLS": {
@@ -17054,6 +19789,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Says where NULL values go in the sort order, or whether a function skips them.",
+    "syntax": [
+      "NULLS { FIRST | LAST }",
+      "{ RESPECT | IGNORE } NULLS"
     ]
   },
   "NVARCHAR": {
@@ -17066,6 +19806,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Unicode string of at most `<n>` characters.",
+    "syntax": [
+      "NVARCHAR[(<n>)]"
     ]
   },
   "OCCURRENCE": {
@@ -17078,6 +19822,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Picks which match of a regular expression is used: the `<n>`th one or, when replacing, all of them.",
+    "syntax": [
+      "SUBSTR_REGEXPR(<pattern> IN <string> OCCURRENCE <n>)"
     ]
   },
   "OF": {
@@ -17090,7 +19838,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Connects the words of a clause, as in `AFTER UPDATE OF <column>` or `WHERE CURRENT OF <cursor>`."
   },
   "OFFSET": {
     "name": "OFFSET",
@@ -17102,6 +19851,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Skips the first rows of the result.",
+    "syntax": [
+      "LIMIT <n> OFFSET <rows to skip>"
     ]
   },
   "OLAP_FACT_TABLE": {
@@ -17177,6 +19930,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Gives the condition of a join, or the object a statement works on.",
+    "syntax": [
+      "JOIN <table> ON <condition>"
     ]
   },
   "ONLINE": {
@@ -17189,6 +19946,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Changes the table or index without locking out concurrent writes.",
+    "syntax": [
+      "ONLINE [PREFERRED]"
     ]
   },
   "ONLY": {
@@ -17201,6 +19962,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "With `DDL ONLY`, a view serves only as a base for other definitions; users cannot query it.",
+    "syntax": [
+      "WITH [NO] DDL ONLY"
     ]
   },
   "OPEN": {
@@ -17213,6 +19978,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Runs the query of a cursor so that its rows can be fetched.",
+    "syntax": [
+      "OPEN <cursor>[(<argument>, ...)]"
     ]
   },
   "OPTIMIZATION_LEVEL": {
@@ -17272,6 +20041,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "True when at least one of the conditions is true. It binds weaker than `AND`.",
+    "syntax": [
+      "<condition> OR <condition>"
     ]
   },
   "ORDER": {
@@ -17284,6 +20057,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Sorts the result. Without it, the order of the rows is not defined.",
+    "syntax": [
+      "ORDER BY <expression> [ASC | DESC] [NULLS { FIRST | LAST }][, ...]"
     ]
   },
   "ORDINALITY": {
@@ -17296,6 +20073,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Adds a column that numbers the rows.",
+    "syntax": [
+      "<name> FOR ORDINALITY",
+      "UNNEST(<arrays>) WITH ORDINALITY"
     ]
   },
   "ORPHAN": {
@@ -17308,6 +20090,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Says what to do with hierarchy nodes that no root node leads to.",
+    "syntax": [
+      "ORPHAN { IGNORE | ERROR | ADOPT | ROOT }"
     ]
   },
   "OUT": {
@@ -17320,6 +20106,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Parameter that returns a value or table to the caller.",
+    "syntax": [
+      "OUT <param> { <type> | TABLE (<columns>) | <table type> }"
     ]
   },
   "OUTER": {
@@ -17332,6 +20122,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Optional word of a left, right or full join.",
+    "syntax": [
+      "{ LEFT | RIGHT | FULL } [OUTER] JOIN"
     ]
   },
   "OVER": {
@@ -17344,6 +20138,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Computes the function over a window of rows and keeps each row, instead of grouping them.",
+    "syntax": [
+      "<function>(...) OVER ([PARTITION BY <expressions>] [ORDER BY <expressions>] [<frame>])"
     ]
   },
   "OVERRIDING": {
@@ -17356,6 +20154,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Says whether the inserted value or the generated one wins in an identity column.",
+    "syntax": [
+      "OVERRIDING { SYSTEM | USER } VALUE"
     ]
   },
   "OVERVIEW": {
@@ -17368,6 +20170,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Returns one extra result that lists the table each output of the `CALL` was written to.",
+    "syntax": [
+      "CALL <procedure>(...) WITH OVERVIEW"
     ]
   },
   "PACKAGE": {
@@ -17380,6 +20186,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Virtual package: code that virtual functions and procedures run on a remote source.",
+    "syntax": [
+      "CREATE VIRTUAL PACKAGE <name> ..."
     ]
   },
   "PAGE": {
@@ -17392,6 +20202,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Loads data page by page instead of whole columns, which saves memory.",
+    "syntax": [
+      "PAGE LOADABLE"
     ]
   },
   "PARALLEL": {
@@ -17404,6 +20218,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Runs the independent statements of the block at the same time.",
+    "syntax": [
+      "BEGIN PARALLEL EXECUTION <statements> END"
     ]
   },
   "PARALLEL_BY_PARAMETER_PARTITIONS": {
@@ -17465,6 +20283,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Introduces name-value pairs, such as the input parameters of a calculation view or the arguments of a scheduler job.",
+    "syntax": [
+      "FROM <view> WITH PARAMETERS ('PLACEHOLDER' = ('$$<param>$$', '<value>'))"
     ]
   },
   "PARTITION": {
@@ -17477,6 +20299,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Splits the rows of a window function into groups, or the data of a table into partitions.",
+    "syntax": [
+      "OVER (PARTITION BY <expressions> [ORDER BY <expressions>])",
+      "PARTITION BY { HASH (<columns>) PARTITIONS <n> | RANGE (<column>) (...) | ROUNDROBIN PARTITIONS <n> }"
     ]
   },
   "PARTITION_PRUNING": {
@@ -17504,6 +20331,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Place of a column's value in the JSON or XML source.",
+    "syntax": [
+      "<name> <type> PATH '<path>'"
     ]
   },
   "PERFTRACE": {
@@ -17516,6 +20347,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Performance trace of the server.",
+    "syntax": [
+      "ALTER SYSTEM { START | STOP } PERFTRACE"
     ]
   },
   "PERIOD": {
@@ -17528,6 +20363,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Columns that hold the point in time or the validity of a row in series and temporal tables.",
+    "syntax": [
+      "PERIOD FOR { SERIES | SYSTEM_TIME | APPLICATION_TIME } (<columns>)"
     ]
   },
   "PHRASE": {
@@ -17540,6 +20379,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Part of a full-text index that speeds up searches for phrases.",
+    "syntax": [
+      "PHRASE INDEX RATIO <ratio>"
     ]
   },
   "PIECEWISE": {
@@ -17552,6 +20395,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Series that is equidistant within sections, while the step may differ from one section to the next.",
+    "syntax": [
+      "EQUIDISTANT PIECEWISE"
     ]
   },
   "PLACEMENT": {
@@ -17564,6 +20411,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Rules for which hosts tables are placed on.",
+    "syntax": [
+      "ALTER SYSTEM ALTER TABLE PLACEMENT (...) SET (LOCATION => '<location>')"
     ]
   },
   "PLAN": {
@@ -17576,6 +20427,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Execution plan of a SQL statement.",
+    "syntax": [
+      "EXPLAIN PLAN FOR <statement>",
+      "ALTER SYSTEM CLEAR SQL PLAN CACHE"
     ]
   },
   "PLAN_VARIANT": {
@@ -17624,6 +20480,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Audit policy: the actions, users and objects that are written to the audit trail.",
+    "syntax": [
+      "CREATE AUDIT POLICY <name> AUDITING { SUCCESSFUL | UNSUCCESSFUL | ALL } <actions> LEVEL <level>"
     ]
   },
   "POPSCOPE": {
@@ -17636,6 +20496,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Ends the pragmas of the last `@PushScope(...)`.",
+    "syntax": [
+      "@PopScope()"
     ]
   },
   "PREAGGR_BEFORE_CASE_AGGR": {
@@ -17693,6 +20557,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Frame bound before the current row.",
+    "syntax": [
+      "ROWS BETWEEN { <n> | UNBOUNDED } PRECEDING AND CURRENT ROW"
     ]
   },
   "PREDEFINED": {
@@ -17705,6 +20573,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Installs a spatial reference system that comes with SAP HANA.",
+    "syntax": [
+      "CREATE PREDEFINED SPATIAL REFERENCE SYSTEM IDENTIFIED BY <srid>"
     ]
   },
   "PREDISTINCT_BEFORE_SEMI_JOIN": {
@@ -17762,6 +20634,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Flags columns to be loaded into memory ahead of their first use.",
+    "syntax": [
+      "PRELOAD { ALL | NONE | (<columns>) }"
     ]
   },
   "PREPROCESS": {
@@ -17774,6 +20650,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "`ON` skips the linguistic analysis of a full-text index, so linguistic search is not possible.",
+    "syntax": [
+      "FAST PREPROCESS { ON | OFF }"
     ]
   },
   "PRESERVE_GROUPBY": {
@@ -17801,6 +20681,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Columns that identify each row: unique and never NULL.",
+    "syntax": [
+      "PRIMARY KEY (<columns>)"
     ]
   },
   "PRIOR": {
@@ -17813,7 +20697,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Reserved word. In data lake Relational Engine, `FETCH PRIOR` reads the previous row of a cursor."
   },
   "PRIORITY": {
     "name": "PRIORITY",
@@ -17825,6 +20710,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Rank of an object. For `UNLOAD PRIORITY`, 0 never unloads the table and 9 unloads it first.",
+    "syntax": [
+      "UNLOAD PRIORITY <0 to 9>"
     ]
   },
   "PRIVATE": {
@@ -17837,6 +20726,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Library member that only the library itself can use.",
+    "syntax": [
+      "PRIVATE { VARIABLE | FUNCTION | PROCEDURE } ..."
     ]
   },
   "PRIVILEGE": {
@@ -17849,6 +20742,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Structured privilege: limits which rows of a view a user sees.",
+    "syntax": [
+      "CREATE STRUCTURED PRIVILEGE <name> FOR SELECT ON <view> WHERE <condition>"
     ]
   },
   "PROCEDURE": {
@@ -17861,6 +20758,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Routine that is run with `CALL` and returns data through `OUT` parameters or result sets.",
+    "syntax": [
+      "CREATE PROCEDURE <name>(<parameters>)\n  [LANGUAGE SQLSCRIPT]\n  [SQL SECURITY { DEFINER | INVOKER }]\n  [READS SQL DATA]\nAS BEGIN <statements> END"
     ]
   },
   "PROFILE": {
@@ -17873,6 +20774,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Named set of options, such as what goes into a runtime dump.",
+    "syntax": [
+      "ALTER SYSTEM CREATE RUNTIMEDUMP PROFILE '<profile>'"
     ]
   },
   "PROFILER": {
@@ -17885,6 +20790,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Records where time is spent, in the server or in SQLScript plans.",
+    "syntax": [
+      "ALTER SYSTEM { START | STOP | SAVE | CLEAR } KERNEL PROFILER",
+      "ALTER SYSTEM { START | STOP | CLEAR } SQLSCRIPT PLAN PROFILER"
     ]
   },
   "PROJECTION": {
@@ -17897,6 +20807,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "View that only selects and renames columns of one table and can be written to.",
+    "syntax": [
+      "CREATE PROJECTION VIEW <name> AS SELECT <columns> FROM <table>"
     ]
   },
   "PROP_PUSH_DOWN_HINTS": {
@@ -17921,6 +20835,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Trusted source of user identities.",
+    "syntax": [
+      "CREATE { JWT | LDAP | SAML | X509 } PROVIDER <name> ..."
     ]
   },
   "PRUNE": {
@@ -17933,7 +20851,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "The SAP HANA guides document no syntax for this word; `END TRAVERSE` stops a GraphScript traversal."
   },
   "PSE": {
     "name": "PSE",
@@ -17945,6 +20864,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Certificate collection for authentication and secure connections.",
+    "syntax": [
+      "CREATE PSE <name>"
     ]
   },
   "PUBLIC": {
@@ -17957,6 +20880,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Library member that callers can use. Also the role every user has, and the schema-independent kind of synonym.",
+    "syntax": [
+      "PUBLIC { VARIABLE | FUNCTION | PROCEDURE } ..."
     ]
   },
   "PUBLICATION": {
@@ -17969,7 +20896,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Set of remote tables whose changes are captured for subscriptions."
   },
   "PUSHSCOPE": {
     "name": "PUSHSCOPE",
@@ -17981,6 +20909,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Applies the given pragmas to every statement and declaration up to the matching `@PopScope()`.",
+    "syntax": [
+      "@PushScope(<pragma>[, <pragma> ...])"
     ]
   },
   "RANGE": {
@@ -17993,6 +20925,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Assigns rows to partitions by ranges of values.",
+    "syntax": [
+      "PARTITION BY RANGE (<column>) (PARTITION <low> <= VALUES < <high>[, ...])"
     ]
   },
   "RANGE_JOIN": {
@@ -18020,6 +20956,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Size of the phrase index as a share of the full-text index.",
+    "syntax": [
+      "PHRASE INDEX RATIO <ratio>"
     ]
   },
   "RDF": {
@@ -18029,7 +20969,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
     "scope": "keyword.other.statement.hanasql",
     "platforms": [
       "CLOUD"
-    ]
+    ],
+    "description": "Knowledge graph data, stored as triples of subject, predicate and object and queried with SPARQL."
   },
   "READ": {
     "name": "READ",
@@ -18041,6 +20982,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Reads data, as in `AUDIT READ` or the isolation level `READ COMMITTED`.",
+    "syntax": [
+      "SET TRANSACTION ISOLATION LEVEL READ COMMITTED"
     ]
   },
   "READS": {
@@ -18053,6 +20998,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Marks the routine or dynamic statement as read-only.",
+    "syntax": [
+      "READS SQL DATA"
     ]
   },
   "REAL": {
@@ -18065,7 +21014,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "32-bit binary floating-point number. Most decimal fractions, such as 0.1, are only approximated."
   },
   "REAL_VECTOR": {
     "name": "REAL_VECTOR",
@@ -18074,6 +21024,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
     "scope": "storage.type.hanasql",
     "platforms": [
       "CLOUD"
+    ],
+    "description": "Vector of 32-bit floating-point elements, such as a text embedding. Without `<n>`, any dimension fits. Not supported in row tables.",
+    "syntax": [
+      "REAL_VECTOR[(<n>)]"
     ]
   },
   "RECLAIM": {
@@ -18086,6 +21040,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Gives back space that is no longer used.",
+    "syntax": [
+      "ALTER SYSTEM RECLAIM { DATA SPACE | DATAVOLUME | LOB SPACE | LOG | VERSION SPACE } ..."
     ]
   },
   "RECOMPILE": {
@@ -18098,6 +21056,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Compiles a cached plan or a routine again.",
+    "syntax": [
+      "ALTER SYSTEM RECOMPILE SQL PLAN CACHE ENTRY <id>",
+      "ALTER PROCEDURE <procedure> RECOMPILE"
     ]
   },
   "RECOMPILED": {
@@ -18110,6 +21073,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Shows the plan that the statement would get if it were compiled now.",
+    "syntax": [
+      "EXPLAIN RECOMPILED PLAN FOR <statement>"
     ]
   },
   "RECONFIGURE": {
@@ -18122,6 +21089,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Applies changed configuration parameters to the running system.",
+    "syntax": [
+      "ALTER SYSTEM ALTER CONFIGURATION (...) SET ... WITH RECONFIGURE"
     ]
   },
   "REFERENCE": {
@@ -18134,6 +21105,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Spatial reference system: says which places the coordinates of a geometry stand for.",
+    "syntax": [
+      "CREATE SPATIAL REFERENCE SYSTEM <name> IDENTIFIED BY <srid> ..."
     ]
   },
   "REFERENCES": {
@@ -18146,6 +21121,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Names the table and key that a foreign key points to. Also the privilege to create such a key.",
+    "syntax": [
+      "REFERENCES <table> [(<columns>)]"
     ]
   },
   "REFRESH": {
@@ -18158,6 +21137,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Brings derived data up to date, such as statistics or an anonymized view.",
+    "syntax": [
+      "REFRESH STATISTICS ON <table>",
+      "REFRESH VIEW <view> ANONYMIZATION"
     ]
   },
   "REMOTE": {
@@ -18170,6 +21154,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Object of another system, such as a remote source or subscription.",
+    "syntax": [
+      "CREATE REMOTE SOURCE <name> ADAPTER <adapter> CONFIGURATION '<properties>' ..."
     ]
   },
   "REMOTE_AGGR": {
@@ -18314,6 +21302,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Deletes cache entries, traces or plans.",
+    "syntax": [
+      "ALTER SYSTEM REMOVE SQL PLAN CACHE ENTRY <id>",
+      "ALTER SYSTEM REMOVE TRACES (...)"
     ]
   },
   "RENAME": {
@@ -18326,6 +21319,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Gives an object another name.",
+    "syntax": [
+      "RENAME TABLE <old name> TO <new name>",
+      "RENAME COLUMN <table>.<old name> TO <new name>"
     ]
   },
   "REPLACE": {
@@ -18338,6 +21336,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "As a statement, synonym of `UPSERT`: updates the matching rows or inserts a new one. In `CREATE OR REPLACE`, redefines an existing object.",
+    "syntax": [
+      "REPLACE <table> [(<columns>)]\n  { VALUES (<values>) [WHERE <condition> | WITH PRIMARY KEY] | <query> }",
+      "CREATE OR REPLACE ..."
     ]
   },
   "REPLICA": {
@@ -18350,6 +21353,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Copy of a table that the database keeps up to date, for faster local reads.",
+    "syntax": [
+      "ALTER TABLE <table> ADD REPLICA",
+      "ALTER VIRTUAL TABLE <table> ADD SHARED REPLICA"
     ]
   },
   "RESET": {
@@ -18362,6 +21370,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Sets counters or a setting back.",
+    "syntax": [
+      "ALTER SYSTEM RESET MONITORING VIEW <view>"
     ]
   },
   "RESIGNAL": {
@@ -18374,6 +21386,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Raises the handled error again from inside an exit handler, with another code or message if given.",
+    "syntax": [
+      "RESIGNAL [{ <condition> | SQL_ERROR_CODE <code> }] [SET MESSAGE_TEXT = '<text>']"
     ]
   },
   "RESULT": {
@@ -18386,6 +21402,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Result cache: query results kept for reuse.",
+    "syntax": [
+      "ALTER SYSTEM CLEAR RESULT CACHE"
     ]
   },
   "RESULT_CACHE": {
@@ -18557,6 +21577,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Returns each grouping set as a result set of its own.",
+    "syntax": [
+      "MULTIPLE RESULTSETS"
     ]
   },
   "RETAIN": {
@@ -18569,6 +21593,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Keeps something that would otherwise be dropped, such as persistent memory on `UNLOAD`.",
+    "syntax": [
+      "UNLOAD <table> RETAIN PERSISTENT MEMORY"
     ]
   },
   "RETENTION": {
@@ -18581,6 +21609,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "How long data is kept, or how long a cached result is used.",
+    "syntax": [
+      "ADD STATIC CACHE RETENTION <minutes>"
     ]
   },
   "RETURN": {
@@ -18593,6 +21625,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Returns the result of a table function, or leaves the routine.",
+    "syntax": [
+      "RETURN [<query or table variable>]"
     ]
   },
   "RETURNS": {
@@ -18605,6 +21641,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Declares what a function returns: a table type or named scalar values.",
+    "syntax": [
+      "RETURNS { TABLE (<columns>) | <table type> | <name> <type>[, ...] }"
     ]
   },
   "REVERSE": {
@@ -18617,6 +21657,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Counts a numeric `FOR` loop down instead of up.",
+    "syntax": [
+      "FOR <i> IN REVERSE <from>..<to> DO"
     ]
   },
   "REVOKE": {
@@ -18629,6 +21673,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Takes a privilege or role away again.",
+    "syntax": [
+      "REVOKE <privilege>[, ...] [ON <object>] FROM <grantee>"
     ]
   },
   "RIGHT": {
@@ -18641,6 +21689,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Join that keeps every row of the right table; columns of the left table are NULL where nothing matches.",
+    "syntax": [
+      "<table> RIGHT [OUTER] JOIN <table> ON <condition>"
     ]
   },
   "ROLE": {
@@ -18653,6 +21705,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Privileges collected under one name, granted to users or other roles together.",
+    "syntax": [
+      "CREATE ROLE <name>"
     ]
   },
   "ROLEGROUP": {
@@ -18662,6 +21718,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
     "scope": "keyword.other.statement.hanasql",
     "platforms": [
       "CLOUD"
+    ],
+    "description": "Group of roles that is administered separately from all others.",
+    "syntax": [
+      "CREATE ROLEGROUP <name>"
     ]
   },
   "ROLLBACK": {
@@ -18674,6 +21734,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Undoes the changes of the transaction, or only those made after a savepoint.",
+    "syntax": [
+      "ROLLBACK [TO SAVEPOINT <name>]"
     ]
   },
   "ROLLUP": {
@@ -18686,6 +21750,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Aggregates by the full column list, then by one column less each time, down to the grand total.",
+    "syntax": [
+      "GROUP BY ROLLUP (<columns>)"
     ]
   },
   "ROOT": {
@@ -18698,6 +21766,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Turns orphaned hierarchy nodes into root nodes.",
+    "syntax": [
+      "ORPHAN ROOT"
     ]
   },
   "ROUTE_BY": {
@@ -18783,6 +21855,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "`ROW TABLE` stores the data row by row. In SQLScript, `ROW` declares a variable that holds one row; in a trigger, `FOR EACH ROW` runs it once per changed row.",
+    "syntax": [
+      "CREATE ROW TABLE <table> (<columns>)",
+      "DECLARE <name> ROW LIKE <table>"
     ]
   },
   "ROWCOUNT": {
@@ -18795,6 +21872,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Number of rows changed or returned by the previous statement. Since SAP HANA 2.0 SPS 04 it also changes after `SELECT`, `CALL` and `CREATE TABLE`, so read it right after the statement it is meant for. `<cursor>::ROWCOUNT` counts the rows fetched so far.",
+    "syntax": [
+      "::ROWCOUNT",
+      "<cursor>::ROWCOUNT"
     ]
   },
   "ROWID": {
@@ -18807,7 +21889,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Reserved, but the SAP HANA guides document no syntax for it."
   },
   "ROWS": {
     "name": "ROWS",
@@ -18819,6 +21902,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Window frame counted in rows.",
+    "syntax": [
+      "ROWS { <start> | BETWEEN <start> AND <end> }"
     ]
   },
   "RUNTIMEDUMP": {
@@ -18831,6 +21918,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Writes the current state of a service to a file, for support cases.",
+    "syntax": [
+      "ALTER SYSTEM CREATE RUNTIMEDUMP [AT LOCATION '<host>:<port>'] [INTO FILE '<file>']"
     ]
   },
   "SAML": {
@@ -18843,6 +21934,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Identity provider whose SAML assertions the database accepts for logon.",
+    "syntax": [
+      "CREATE SAML PROVIDER <name> WITH SUBJECT '<subject>' ISSUER '<issuer>'"
     ]
   },
   "SATISFIES": {
@@ -18855,6 +21950,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Condition that the elements of a JSON array must meet.",
+    "syntax": [
+      "FOR { ANY | EVERY } \"<item>\" IN <array> SATISFIES <condition> END"
     ]
   },
   "SAVE": {
@@ -18867,6 +21966,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Writes recorded data to a file.",
+    "syntax": [
+      "ALTER SYSTEM SAVE PERFTRACE [INTO FILE '<file>']"
     ]
   },
   "SAVEPOINT": {
@@ -18879,6 +21982,12 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Marks a point in the transaction that a later rollback can return to.",
+    "syntax": [
+      "SAVEPOINT <name>",
+      "ROLLBACK TO SAVEPOINT <name>",
+      "RELEASE SAVEPOINT <name>"
     ]
   },
   "SCHEDULER": {
@@ -18891,6 +22000,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Runs procedures at set times.",
+    "syntax": [
+      "CREATE SCHEDULER JOB <name> CRON '<cron>' ENABLE PROCEDURE <procedure>"
     ]
   },
   "SCHEMA": {
@@ -18903,6 +22016,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Container that holds tables, views, routines and other objects.",
+    "syntax": [
+      "CREATE SCHEMA <name> [OWNED BY <user>]",
+      "SET SCHEMA <name>"
     ]
   },
   "SEARCH": {
@@ -18915,6 +22033,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Text search on a column.",
+    "syntax": [
+      "FUZZY SEARCH INDEX { ON | OFF }"
     ]
   },
   "SECONDDATE": {
@@ -18927,7 +22049,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Date and time to the second, by default written `YYYY-MM-DD HH24:MI:SS`."
   },
   "SECTIONS": {
     "name": "SECTIONS",
@@ -18939,6 +22062,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Parts to include in a runtime dump.",
+    "syntax": [
+      "SECTIONS ('<section>'[, ...])"
     ]
   },
   "SECURITY": {
@@ -18951,6 +22078,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Says whose privileges a routine runs with.",
+    "syntax": [
+      "SQL SECURITY { DEFINER | INVOKER }"
     ]
   },
   "SELECT": {
@@ -18963,6 +22094,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Reads rows from tables, views, functions and subqueries.",
+    "syntax": [
+      "SELECT [TOP <n>] [DISTINCT] <columns>\n  FROM <tables>\n  [WHERE <condition>]\n  [GROUP BY <columns>]\n  [HAVING <condition>]\n  [ORDER BY <columns>] [LIMIT <n> [OFFSET <n>]]"
     ]
   },
   "SELF_JOIN_REMOVAL": {
@@ -19019,6 +22154,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Object that generates unique numbers.",
+    "syntax": [
+      "CREATE SEQUENCE <name> [START WITH <n>] [INCREMENT BY <n>] [CYCLE | NO CYCLE]"
     ]
   },
   "SEQUENTIAL": {
@@ -19031,6 +22170,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Runs the statements one after another, without implicit parallel execution.",
+    "syntax": [
+      "BEGIN SEQUENTIAL EXECUTION"
     ]
   },
   "SERIES": {
@@ -19043,6 +22186,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Series data, such as measurements over time: the key, step and period of a table or window.",
+    "syntax": [
+      "SERIES (SERIES KEY (<columns>) [EQUIDISTANT INCREMENT BY <step>] PERIOD FOR SERIES (<column>))"
     ]
   },
   "SERVICE": {
@@ -19055,6 +22202,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Server process, such as the index server.",
+    "syntax": [
+      "ALTER SYSTEM STOP SERVICE '<host>:<port>'"
     ]
   },
   "SESSION": {
@@ -19067,6 +22218,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Connection of a user, with its own variables and temporary data.",
+    "syntax": [
+      "SET SESSION '<variable>' = '<value>'"
     ]
   },
   "SESSION_USER": {
@@ -19091,6 +22246,12 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Assigns columns in an `UPDATE`, or sets a session variable, the current schema or an option.",
+    "syntax": [
+      "UPDATE <table> SET <column> = <expression>",
+      "SET SCHEMA <schema>",
+      "SET '<variable>' = '<value>'"
     ]
   },
   "SETS": {
@@ -19103,6 +22264,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Aggregates by several lists of columns in one query.",
+    "syntax": [
+      "GROUP BY GROUPING SETS ((<columns>), (<columns>)[, ...])"
     ]
   },
   "SHARED": {
@@ -19115,6 +22280,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Replica that several virtual tables on the same remote object can use.",
+    "syntax": [
+      "ALTER VIRTUAL TABLE <table> ADD SHARED [SNAPSHOT] REPLICA"
     ]
   },
   "SHORTTEXT": {
@@ -19126,6 +22295,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSC",
       "XSA",
       "HDI"
+    ],
+    "description": "String indexed for text search. Column tables only; selecting the column returns `NVARCHAR(<n>)`.",
+    "syntax": [
+      "SHORTTEXT(<n>)"
     ]
   },
   "SIBLING": {
@@ -19138,6 +22311,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Sorts the children of each hierarchy node.",
+    "syntax": [
+      "SIBLING ORDER BY <columns>"
     ]
   },
   "SIBLINGS": {
@@ -19150,7 +22327,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "The SAP HANA guides document no syntax for this word; the clause of hierarchy functions is `SIBLING ORDER BY`."
   },
   "SIGNAL": {
     "name": "SIGNAL",
@@ -19162,6 +22340,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Raises a user-defined error; the code must lie between 10000 and 19999.",
+    "syntax": [
+      "SIGNAL { <condition> | SQL_ERROR_CODE <code> } [SET MESSAGE_TEXT = '<text>']"
     ]
   },
   "SIMILARITY": {
@@ -19174,6 +22356,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Measure that a vector index ranks neighbors by.",
+    "syntax": [
+      "SIMILARITY FUNCTION { COSINE_SIMILARITY | L2DISTANCE }"
     ]
   },
   "SMALLDECIMAL": {
@@ -19186,7 +22372,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Decimal floating-point number whose precision and scale follow the stored value."
   },
   "SMALLINT": {
     "name": "SMALLINT",
@@ -19198,7 +22385,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "16-bit signed integer."
   },
   "SNAPSHOT": {
     "name": "SNAPSHOT",
@@ -19210,6 +22398,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "State of the data at one point in time: a replica that is refreshed on request, or a data snapshot for recovery.",
+    "syntax": [
+      "ALTER VIRTUAL TABLE <table> ADD SHARED SNAPSHOT REPLICA",
+      "BACKUP DATA FOR FULL SYSTEM CREATE SNAPSHOT"
     ]
   },
   "SOME": {
@@ -19222,6 +22415,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Same as `ANY`: true when the comparison holds for at least one value of the list or subquery.",
+    "syntax": [
+      "<expression> <operator> SOME (<list or subquery>)"
     ]
   },
   "SOURCE": {
@@ -19234,6 +22431,12 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Origin of data: a remote source, the start vertex column of graph edges, or the input of a hierarchy.",
+    "syntax": [
+      "CREATE REMOTE SOURCE <name> ...",
+      "SOURCE COLUMN <column>",
+      "HIERARCHY(SOURCE <query or table> ...)"
     ]
   },
   "SPACE": {
@@ -19246,6 +22449,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Disk or memory space that is given back.",
+    "syntax": [
+      "ALTER SYSTEM RECLAIM DATA SPACE"
     ]
   },
   "SPATIAL": {
@@ -19258,6 +22465,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Spatial reference system or unit of measure.",
+    "syntax": [
+      "CREATE SPATIAL REFERENCE SYSTEM <name> IDENTIFIED BY <srid> ..."
     ]
   },
   "SQL": {
@@ -19270,6 +22481,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Part of `SQL SECURITY` and `READS SQL DATA`.",
+    "syntax": [
+      "SQL SECURITY { DEFINER | INVOKER }",
+      "READS SQL DATA"
     ]
   },
   "SQL_ERROR_CODE": {
@@ -19282,6 +22498,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Code of the error being handled, read in an exit or continue handler. Without `::`, it names an error code in `DECLARE ... HANDLER`, `DECLARE ... CONDITION` and `SIGNAL` (user-defined codes: 10000 to 19999).",
+    "syntax": [
+      "::SQL_ERROR_CODE",
+      "FOR SQL_ERROR_CODE <code>"
     ]
   },
   "SQL_ERROR_MESSAGE": {
@@ -19294,6 +22515,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Message of the error being handled, read in an exit or continue handler. Empty for a `SIGNAL` without `MESSAGE_TEXT`.",
+    "syntax": [
+      "::SQL_ERROR_MESSAGE"
     ]
   },
   "SQLEXCEPTION": {
@@ -19306,6 +22531,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "In a handler, stands for any SQL error.",
+    "syntax": [
+      "DECLARE EXIT HANDLER FOR SQLEXCEPTION <statement>"
     ]
   },
   "SQLSCRIPT": {
@@ -19318,6 +22547,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Language of a routine or library written in SQLScript.",
+    "syntax": [
+      "LANGUAGE SQLSCRIPT"
     ]
   },
   "SQLSCRIPT_LOGGING_TABLE_TYPE": {
@@ -19330,6 +22563,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Built-in table type of the tables that `SQLSCRIPT_LOGGING:LOG` writes to: timestamp, level, topic, calling object and line, and message.",
+    "syntax": [
+      "CREATE TABLE <table> LIKE SYS.SQLSCRIPT_LOGGING_TABLE_TYPE"
     ]
   },
   "SQLSCRIPT_PLAN_PROFILER": {
@@ -19354,6 +22591,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Built-in table type for the statistics of one statement run under `WITH SQL STATISTICS INTO`: status, text, times (in microseconds) and memory (in bytes).",
+    "syntax": [
+      "DECLARE <var> ROW LIKE SQLSCRIPT_STATEMENT_STATISTICS_TYPE"
     ]
   },
   "SQLSCRIPT_VERSION": {
@@ -19381,7 +22622,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "In a handler, stands for any SQL warning."
   },
   "ST_CIRCULARSTRING": {
     "name": "ST_CIRCULARSTRING",
@@ -19393,7 +22635,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Geometry of connected circular arcs, each given by a start, middle and end point. Stored in an `ST_GEOMETRY` column."
   },
   "ST_GEOMETRY": {
     "name": "ST_GEOMETRY",
@@ -19405,6 +22648,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Any geometry: point, line, polygon or collection. `<srid>` names the spatial reference system. Column tables only.",
+    "syntax": [
+      "ST_GEOMETRY[(<srid>)]"
     ]
   },
   "ST_GEOMETRYCOLLECTION": {
@@ -19417,7 +22664,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Collection of geometries of any type. Stored in an `ST_GEOMETRY` column."
   },
   "ST_LINESTRING": {
     "name": "ST_LINESTRING",
@@ -19429,7 +22677,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Line of two or more points joined by straight segments. Stored in an `ST_GEOMETRY` column."
   },
   "ST_MULTILINESTRING": {
     "name": "ST_MULTILINESTRING",
@@ -19441,7 +22690,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Collection of line strings. Stored in an `ST_GEOMETRY` column."
   },
   "ST_MULTIPOINT": {
     "name": "ST_MULTIPOINT",
@@ -19453,7 +22703,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Collection of points. Stored in an `ST_GEOMETRY` column."
   },
   "ST_MULTIPOLYGON": {
     "name": "ST_MULTIPOLYGON",
@@ -19465,7 +22716,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Collection of polygons. Stored in an `ST_GEOMETRY` column."
   },
   "ST_POINT": {
     "name": "ST_POINT",
@@ -19477,6 +22729,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Two-dimensional point with X and Y coordinates. `<srid>` names the spatial reference system. Column tables only.",
+    "syntax": [
+      "ST_POINT[(<srid>)]"
     ]
   },
   "ST_POINTM": {
@@ -19489,7 +22745,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Point with X and Y coordinates plus a measure value (M)."
   },
   "ST_POINTZ": {
     "name": "ST_POINTZ",
@@ -19501,7 +22758,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Point with X, Y and Z coordinates."
   },
   "ST_POINTZM": {
     "name": "ST_POINTZM",
@@ -19513,7 +22771,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Point with X, Y and Z coordinates and a measure (M)."
   },
   "ST_POLYGON": {
     "name": "ST_POLYGON",
@@ -19525,7 +22784,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Area bounded by a closed outer ring, with optional inner rings as holes. Stored in an `ST_GEOMETRY` column."
   },
   "START": {
     "name": "START",
@@ -19537,6 +22797,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "First word of clauses such as `START WITH` (first number of a sequence) and `START WHERE` (start nodes of a hierarchy), and the action that starts a trace or service.",
+    "syntax": [
+      "START WITH <n>",
+      "START WHERE <condition>"
     ]
   },
   "STATEMENT": {
@@ -19549,6 +22814,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Runs the trigger once for the whole statement, however many rows it changes.",
+    "syntax": [
+      "FOR EACH STATEMENT"
     ]
   },
   "STATIC": {
@@ -19561,6 +22830,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Result cache that is refreshed only after its retention time, so queries can return older data.",
+    "syntax": [
+      "ADD STATIC CACHE [RETENTION <minutes>]"
     ]
   },
   "STATISTICS": {
@@ -19573,6 +22846,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Data statistics that the optimizer uses to estimate row counts.",
+    "syntax": [
+      "CREATE STATISTICS ON <table> (<columns>) [TYPE <type>]"
     ]
   },
   "STOP": {
@@ -19585,6 +22862,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Ends a service, database, trace or recording.",
+    "syntax": [
+      "ALTER SYSTEM STOP DATABASE <database>",
+      "ALTER SYSTEM STOP SERVICE '<host>:<port>'"
     ]
   },
   "STORAGE": {
@@ -19597,6 +22879,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Where the rows of a partition are kept, such as extended storage on disk.",
+    "syntax": [
+      "USING { DEFAULT | EXTENDED } STORAGE"
     ]
   },
   "STRUCTURED": {
@@ -19609,6 +22895,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Privilege or filter that limits the rows a user sees by a SQL condition.",
+    "syntax": [
+      "CREATE STRUCTURED PRIVILEGE <name> FOR SELECT ON <view> WHERE <condition>"
     ]
   },
   "SUBPLAN_SHARING": {
@@ -19636,6 +22926,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Sends the changes of a remote table or query to a local table, task or procedure.",
+    "syntax": [
+      "CREATE REMOTE SUBSCRIPTION <name> ON <virtual table> TARGET TABLE <table>"
     ]
   },
   "SUBTOTAL": {
@@ -19648,6 +22942,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Adds a row that aggregates the values that are returned.",
+    "syntax": [
+      "WITH SUBTOTAL"
     ]
   },
   "SYNONYM": {
@@ -19660,6 +22958,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Second name for an object, which can be in another schema.",
+    "syntax": [
+      "CREATE [PUBLIC] SYNONYM <name> FOR <object>"
     ]
   },
   "SYSTEM": {
@@ -19672,6 +22974,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "The database as a whole, or a value that the system sets.",
+    "syntax": [
+      "ALTER SYSTEM ...",
+      "OVERRIDING SYSTEM VALUE"
     ]
   },
   "SYSTEMS": {
@@ -19684,6 +22991,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Acts on all predefined spatial reference systems at once.",
+    "syntax": [
+      "CREATE PREDEFINED SPATIAL REFERENCE SYSTEMS"
     ]
   },
   "SYSUUID": {
@@ -19708,6 +23019,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Table that stores rows, or a table-typed parameter or variable.",
+    "syntax": [
+      "CREATE [COLUMN | ROW] TABLE <table> (<column> <type>[, ...])",
+      "DECLARE <name> TABLE (<column> <type>[, ...])"
     ]
   },
   "TABLE_FILTER_ESTIMATION": {
@@ -19738,6 +23054,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Reads a random sample of a column table instead of all its rows; `<percent>` is above 0 and at most 100.",
+    "syntax": [
+      "FROM <table> TABLESAMPLE [BERNOULLI | SYSTEM] (<percent>)"
     ]
   },
   "TARGET": {
@@ -19750,6 +23070,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "End point: the vertex a graph edge leads to, or the table that receives the changes of a remote subscription.",
+    "syntax": [
+      "TARGET COLUMN <column>",
+      "TARGET TABLE <table>"
     ]
   },
   "TEMPORARY": {
@@ -19762,6 +23087,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Table whose rows are visible only to the session that wrote them.",
+    "syntax": [
+      "CREATE { GLOBAL | LOCAL } TEMPORARY TABLE <table> (<columns>)"
     ]
   },
   "TEST": {
@@ -19773,6 +23102,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Marks a procedure without parameters in a `LANGUAGE SQLSCRIPT TEST` library as a test.",
+    "syntax": [
+      "@Test()"
     ]
   },
   "TESTCLASSIFICATION": {
@@ -19785,6 +23118,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Tags a test or configuration with names used to select which tests run.",
+    "syntax": [
+      "@TestClassification('<tag>'[, '<tag>' ...])"
     ]
   },
   "TESTSETUP": {
@@ -19797,6 +23134,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Procedure run before each test of the library.",
+    "syntax": [
+      "@TestSetUp()"
     ]
   },
   "TESTSETUPCONFIG": {
@@ -19809,6 +23150,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Procedure that prepares a named configuration; the tests of the library run once for each configuration.",
+    "syntax": [
+      "@TestSetUpConfig('<config>')"
     ]
   },
   "TESTSETUPLIBRARY": {
@@ -19821,6 +23166,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Procedure run once, before everything else in the test library.",
+    "syntax": [
+      "@TestSetUpLibrary()"
     ]
   },
   "TESTSETUPTEST": {
@@ -19833,6 +23182,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Procedure run before each test of the library.",
+    "syntax": [
+      "@TestSetUpTest()"
     ]
   },
   "TESTTEARDOWN": {
@@ -19845,6 +23198,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Procedure run after each test of the library.",
+    "syntax": [
+      "@TestTearDown()"
     ]
   },
   "TESTTEARDOWNCONFIG": {
@@ -19857,6 +23214,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Procedure that cleans up after the tests of the named configurations.",
+    "syntax": [
+      "@TestTearDownConfig('<config>'[, '<config>' ...])"
     ]
   },
   "TESTTEARDOWNLIBRARY": {
@@ -19869,6 +23230,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Procedure run once, after everything else in the test library.",
+    "syntax": [
+      "@TestTearDownLibrary()"
     ]
   },
   "TESTTEARDOWNTEST": {
@@ -19881,6 +23246,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Procedure run after each test of the library.",
+    "syntax": [
+      "@TestTearDownTest()"
     ]
   },
   "TEXT": {
@@ -19892,7 +23261,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSC",
       "XSA",
       "HDI"
-    ]
+    ],
+    "description": "Large text indexed for text search. Column tables only; selecting the column returns `NCLOB`. `LIKE` does not work on it, and string functions need an explicit conversion first."
   },
   "THEN": {
     "name": "THEN",
@@ -19904,7 +23274,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Introduces the result or the statements of a branch."
   },
   "THREADS": {
     "name": "THREADS",
@@ -19916,6 +23287,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Includes every thread in a wait graph.",
+    "syntax": [
+      "ALTER SYSTEM CREATE WAITGRAPH ALL THREADS"
     ]
   },
   "THRESHOLD": {
@@ -19928,6 +23303,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Limit at which something happens: the size up to which a LOB value stays in memory, or the row count at which a partition is split.",
+    "syntax": [
+      "MEMORY THRESHOLD <bytes>"
     ]
   },
   "THROW_ERROR": {
@@ -19955,6 +23334,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Time of day to the second, by default written `HH24:MI:SS`.",
+    "syntax": [
+      "TIME",
+      "TIME '<HH24:MI:SS>'"
     ]
   },
   "TIMESTAMP": {
@@ -19967,6 +23351,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Date and time with up to seven fractional digits (100 nanoseconds), by default written `YYYY-MM-DD HH24:MI:SS.FF7`.",
+    "syntax": [
+      "TIMESTAMP",
+      "TIMESTAMP '<YYYY-MM-DD HH24:MI:SS.FF7>'"
     ]
   },
   "TIMEZONE": {
@@ -19979,6 +23368,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Time zone data kept in memory.",
+    "syntax": [
+      "ALTER SYSTEM CLEAR TIMEZONE CACHE"
     ]
   },
   "TINYINT": {
@@ -19991,7 +23384,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "8-bit unsigned integer; it holds no negative values."
   },
   "TO": {
     "name": "TO",
@@ -20003,7 +23397,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Gives a target or an upper limit, as in `GRANT ... TO`, `RENAME ... TO` or `YEAR TO MONTH`."
   },
   "TOKEN": {
     "name": "TOKEN",
@@ -20015,6 +23410,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Characters that separate words in a full-text index, or the OAuth token of a token exchanger.",
+    "syntax": [
+      "TOKEN SEPARATORS '<characters>'"
     ]
   },
   "TOP": {
@@ -20027,6 +23426,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Returns only the first `<n>` rows. Which ones is only defined together with `ORDER BY`.",
+    "syntax": [
+      "SELECT TOP <n> <columns> FROM <table>"
     ]
   },
   "TRACEPROFILE": {
@@ -20039,6 +23442,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Limits a trace to sessions with the named trace profile.",
+    "syntax": [
+      "ALTER SYSTEM START KERNEL PROFILER TRACEPROFILE '<profile>'"
     ]
   },
   "TRACES": {
@@ -20051,6 +23458,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Trace files of the services.",
+    "syntax": [
+      "ALTER SYSTEM CLEAR TRACES ('<type>'[, ...])",
+      "ALTER SYSTEM REMOVE TRACES (...)"
     ]
   },
   "TRAILING": {
@@ -20063,6 +23475,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Trims only at the end of the string.",
+    "syntax": [
+      "TRIM(TRAILING '<character>' FROM <string>)"
     ]
   },
   "TRANSACTION": {
@@ -20075,6 +23491,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Transaction: changes that are committed or rolled back together.",
+    "syntax": [
+      "BEGIN AUTONOMOUS TRANSACTION ... END",
+      "SET TRANSACTION ISOLATION LEVEL <level>"
     ]
   },
   "TRAVERSE": {
@@ -20087,6 +23508,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "GraphScript statement that walks a graph and runs code at every vertex or edge it visits.",
+    "syntax": [
+      "TRAVERSE { BFS | DFS } <graph> FROM <vertices> ON VISIT { VERTEX | EDGE } ..."
     ]
   },
   "TRIGGER": {
@@ -20099,6 +23524,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "SQLScript block that runs when rows of a table are inserted, updated or deleted.",
+    "syntax": [
+      "CREATE TRIGGER <name>\n  { BEFORE | AFTER } { INSERT | UPDATE | DELETE } ON <table>\n  [REFERENCING ...] [FOR EACH { ROW | STATEMENT }]\nBEGIN <statements> END"
     ]
   },
   "TRUE": {
@@ -20111,7 +23540,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Boolean value true."
   },
   "TRUNCATE": {
     "name": "TRUNCATE",
@@ -20123,6 +23553,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Deletes all rows of a table. Faster than `DELETE`, but it commits the transaction and cannot be rolled back.",
+    "syntax": [
+      "TRUNCATE TABLE <table> [PARTITION (<partition IDs>)]"
     ]
   },
   "TYPE": {
@@ -20135,6 +23569,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Table type: a named list of columns for parameters and variables.",
+    "syntax": [
+      "CREATE TYPE <name> AS TABLE (<column> <type>[, ...])"
     ]
   },
   "TYPE_CAST_REMOVAL": {
@@ -20162,6 +23600,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Frame bound at the first or last row of the partition.",
+    "syntax": [
+      "UNBOUNDED { PRECEDING | FOLLOWING }"
     ]
   },
   "UNFOLD_SCALAR_UDF": {
@@ -20189,6 +23631,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Combines the rows of two queries and removes duplicates. `UNION ALL` keeps them and saves that step.",
+    "syntax": [
+      "<query> UNION [ALL | DISTINCT] <query>"
     ]
   },
   "UNION_INTO_UNION": {
@@ -20231,6 +23677,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Rejects rows with the same values in the columns.",
+    "syntax": [
+      "UNIQUE (<columns>)",
+      "CREATE UNIQUE INDEX <index> ON <table> (<columns>)"
     ]
   },
   "UNIT": {
@@ -20243,6 +23694,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Unit in which spatial distances or angles are given.",
+    "syntax": [
+      "CREATE SPATIAL UNIT OF MEASURE <name> TYPE { LINEAR | ANGULAR } [CONVERT USING <factor>]"
     ]
   },
   "UNKNOWN": {
@@ -20255,7 +23710,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Third truth value, the same as NULL in a `BOOLEAN`."
   },
   "UNLOAD": {
     "name": "UNLOAD",
@@ -20267,6 +23723,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Removes a column table from memory; the next access loads it again.",
+    "syntax": [
+      "UNLOAD <table>"
     ]
   },
   "UNSET": {
@@ -20278,6 +23738,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Removes a session variable or another setting.",
+    "syntax": [
+      "UNSET '<variable>'"
     ]
   },
   "UNTIL": {
@@ -20290,6 +23754,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Upper end of a validity interval, or the time up to which traces are cleared.",
+    "syntax": [
+      "VALID FROM <column> UNTIL <column>"
     ]
   },
   "UNUSED": {
@@ -20302,6 +23770,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Time without use after which data may be unloaded, or predefined spatial reference systems that nothing uses.",
+    "syntax": [
+      "UNUSED RETENTION PERIOD <period>",
+      "DROP UNUSED SPATIAL REFERENCE SYSTEMS"
     ]
   },
   "UPDATE": {
@@ -20314,6 +23787,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Changes rows of a table. Without `WHERE`, it changes every row.",
+    "syntax": [
+      "UPDATE <table> SET <column> = <expression>[, ...] [WHERE <condition>]"
     ]
   },
   "UPSERT": {
@@ -20326,6 +23803,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Updates the rows that match the condition or the primary key, and inserts a new row when none does. Synonym of `REPLACE`.",
+    "syntax": [
+      "UPSERT <table> [(<columns>)]\n  { VALUES (<values>) [WHERE <condition> | WITH PRIMARY KEY] | <query> }"
     ]
   },
   "USE_ESX_PLAN": {
@@ -20410,6 +23891,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Database user.",
+    "syntax": [
+      "CREATE USER <name> PASSWORD <password>"
     ]
   },
   "USERGROUP": {
@@ -20418,7 +23903,14 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
     "category": "non-reserved",
     "scope": "keyword.other.statement.hanasql",
     "platforms": [
+      "XSC",
+      "XSA",
+      "HDI",
       "CLOUD"
+    ],
+    "description": "Set of users with their own administrators and parameters, such as password rules.",
+    "syntax": [
+      "CREATE USERGROUP <name> [SET PARAMETER '<parameter>' = '<value>']"
     ]
   },
   "USING": {
@@ -20431,6 +23923,12 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Gives the source of `MERGE`, the parameters of dynamic SQL, or the alias of a SQLScript library.",
+    "syntax": [
+      "MERGE INTO <target> USING <source> ON <condition>",
+      "EXECUTE IMMEDIATE '<statement>' USING <expressions>",
+      "USING <library> AS <alias>"
     ]
   },
   "UTCTIMESTAMP": {
@@ -20443,6 +23941,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Names the UTC time at which a history table is read; for the current time, use `CURRENT_UTCTIMESTAMP`.",
+    "syntax": [
+      "SELECT <columns> FROM <history table> AS OF UTCTIMESTAMP '<timestamp>'",
+      "SET HISTORY SESSION TO UTCTIMESTAMP '<timestamp>'"
     ]
   },
   "VALID": {
@@ -20455,6 +23958,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Columns with the start and end of the validity of a node in a temporal hierarchy.",
+    "syntax": [
+      "VALID FROM <column> [EXCLUDED] UNTIL <column>"
     ]
   },
   "VALIDATED": {
@@ -20467,6 +23974,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Says whether the existing rows are checked when the constraint is added or changed.",
+    "syntax": [
+      "[NOT] VALIDATED"
     ]
   },
   "VALUES": {
@@ -20479,6 +23990,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Gives the values of the row to insert.",
+    "syntax": [
+      "INSERT INTO <table> [(<columns>)] VALUES (<value>[, <value> ...])"
     ]
   },
   "VARBINARY": {
@@ -20491,6 +24006,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Binary string of at most `<n>` bytes.",
+    "syntax": [
+      "VARBINARY[(<n>)]"
     ]
   },
   "VARCHAR": {
@@ -20503,6 +24022,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "String of variable length. On SAP HANA Platform, `<n>` counts bytes and the type is meant for 7-bit ASCII text; use `NVARCHAR` for any other character.",
+    "syntax": [
+      "VARCHAR[(<n>)]"
     ]
   },
   "VECTOR": {
@@ -20515,6 +24038,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Index on a vector column for similarity search.",
+    "syntax": [
+      "CREATE HNSW VECTOR INDEX <index> ON <table> (<column>) ..."
     ]
   },
   "VECTOR_INDEX": {
@@ -20542,6 +24069,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Vertex of a graph workspace: a row of the vertex table.",
+    "syntax": [
+      "VERTEX TABLE <table> KEY COLUMN <column>"
     ]
   },
   "VIEW": {
@@ -20554,6 +24085,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Stored query that is read like a table.",
+    "syntax": [
+      "CREATE VIEW <name> [(<columns>)] AS <query>"
     ]
   },
   "VIRTUAL": {
@@ -20566,6 +24101,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Table, function or procedure that stands for an object of a remote source.",
+    "syntax": [
+      "CREATE VIRTUAL TABLE <table> AT \"<remote source>\".\"<database>\".\"<schema>\".\"<object>\""
     ]
   },
   "VISIT": {
@@ -20578,6 +24117,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Introduces the code that runs for each visited vertex or edge of a GraphScript traversal.",
+    "syntax": [
+      "ON VISIT { VERTEX | EDGE } (<parameters>) { <statements> }"
     ]
   },
   "WAITGRAPH": {
@@ -20590,6 +24133,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Writes which threads wait for which others to a file.",
+    "syntax": [
+      "ALTER SYSTEM CREATE WAITGRAPH [ALL THREADS] [INTO FILE '<file>']"
     ]
   },
   "WHEN": {
@@ -20602,6 +24149,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Starts a branch of `CASE`, or of `MERGE` as `WHEN [NOT] MATCHED`.",
+    "syntax": [
+      "WHEN <condition> THEN <result>"
     ]
   },
   "WHERE": {
@@ -20614,6 +24165,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Keeps only the rows for which the condition is true; rows where it is unknown are dropped.",
+    "syntax": [
+      "WHERE <condition>"
     ]
   },
   "WHILE": {
@@ -20626,6 +24181,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Repeats statements as long as the condition is true.",
+    "syntax": [
+      "WHILE <condition> DO <statements> END WHILE"
     ]
   },
   "WINDOW": {
@@ -20638,7 +24197,8 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
-    ]
+    ],
+    "description": "Reserved, but the SAP HANA guides document no syntax for it. Window functions are written with `OVER (...)`."
   },
   "WINDOW_REMOVAL": {
     "name": "WINDOW_REMOVAL",
@@ -20665,6 +24225,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Names subqueries for the statement that follows, or adds options and hints to a statement.",
+    "syntax": [
+      "WITH <name> [(<columns>)] AS (<subquery>)[, ...] SELECT ...",
+      "WITH HINT (<hint>[, ...])"
     ]
   },
   "WORKLOAD": {
@@ -20677,6 +24242,11 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Work of the sessions on the system, limited through workload classes.",
+    "syntax": [
+      "CREATE WORKLOAD CLASS <name> ...",
+      "CREATE WORKLOAD MAPPING <name> WORKLOAD CLASS <class> ..."
     ]
   },
   "WORKLOAD_CLASS": {
@@ -20706,6 +24276,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Graph workspace: vertex and edge tables that are read as one graph.",
+    "syntax": [
+      "CREATE GRAPH WORKSPACE <name> EDGE TABLE ... VERTEX TABLE ..."
     ]
   },
   "WRAPPER": {
@@ -20718,6 +24292,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Says whether `JSON_QUERY` puts its result into an array.",
+    "syntax": [
+      "{ WITHOUT | WITH [CONDITIONAL | UNCONDITIONAL] } [ARRAY] WRAPPER"
     ]
   },
   "X509": {
@@ -20730,6 +24308,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Issuer whose client certificates the database accepts for logon.",
+    "syntax": [
+      "CREATE X509 PROVIDER <name> WITH ISSUER '<issuer>'"
     ]
   },
   "XMLNAMESPACE": {
@@ -20742,6 +24324,10 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Declares the namespaces used in the paths of `XMLTABLE`.",
+    "syntax": [
+      "XMLTABLE(XMLNAMESPACE('<uri>' AS '<prefix>'), '<path>' PASSING <xml> COLUMNS ...)"
     ]
   }
 };
@@ -20757,6 +24343,10 @@ export const SQL_SYSTEM_VARIABLES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Line number of the statement that reads it, counted from the start of the procedure, function, trigger or block.",
+    "syntax": [
+      "::CURRENT_LINE_NUMBER -> INTEGER"
     ]
   },
   {
@@ -20769,6 +24359,10 @@ export const SQL_SYSTEM_VARIABLES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Name of the running procedure or function, even when it was called through a synonym. NULL in an anonymous block.",
+    "syntax": [
+      "::CURRENT_OBJECT_NAME -> NVARCHAR(256)"
     ]
   },
   {
@@ -20781,6 +24375,10 @@ export const SQL_SYSTEM_VARIABLES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Schema of the running procedure or function, even when it was called through a synonym. NULL in an anonymous block.",
+    "syntax": [
+      "::CURRENT_OBJECT_SCHEMA -> NVARCHAR(256)"
     ]
   },
   {
@@ -20793,6 +24391,11 @@ export const SQL_SYSTEM_VARIABLES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Number of rows changed or returned by the previous statement. Since SAP HANA 2.0 SPS 04 it also changes after `SELECT`, `CALL` and `CREATE TABLE`, so read it right after the statement it is meant for. `<cursor>::ROWCOUNT` counts the rows fetched so far.",
+    "syntax": [
+      "::ROWCOUNT",
+      "<cursor>::ROWCOUNT"
     ]
   },
   {
@@ -20805,6 +24408,11 @@ export const SQL_SYSTEM_VARIABLES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Code of the error being handled, read in an exit or continue handler. Without `::`, it names an error code in `DECLARE ... HANDLER`, `DECLARE ... CONDITION` and `SIGNAL` (user-defined codes: 10000 to 19999).",
+    "syntax": [
+      "::SQL_ERROR_CODE",
+      "FOR SQL_ERROR_CODE <code>"
     ]
   },
   {
@@ -20817,6 +24425,10 @@ export const SQL_SYSTEM_VARIABLES: readonly SqlKeywordEntry[] = [
       "XSA",
       "HDI",
       "CLOUD"
+    ],
+    "description": "Message of the error being handled, read in an exit or continue handler. Empty for a `SIGNAL` without `MESSAGE_TEXT`.",
+    "syntax": [
+      "::SQL_ERROR_MESSAGE"
     ]
   }
 ];
