@@ -189,6 +189,19 @@ test('WITH ASSOCIATIONS: only certain comparisons give columns', () => {
   assert.equal(pairs('NOT a = x.b'), '(?) -> (?)');
 });
 
+test('associations: a condition that its pairs match only in part is marked', () => {
+  const sql = (rest: string): (false | undefined)[] => relations('hdbtable', `TABLE t (a INT) WITH ASSOCIATIONS (JOIN u AS x ON ${rest})`).map((r) => r.pairsComplete);
+  for (const whole of ['a = x.b', '(a = x.b)', 'a = x.b AND (x.c = d AND ID = ID)']) assert.deepEqual(sql(whole), [undefined], whole);
+  for (const part of ["a = x.b AND x.c = 'A'", 'a = x.b AND x.c IS NULL', 'a = x.b AND (x.c = d OR x.c = a)', 'a = x.b AND x.c < d', 'a = x.b AND c = d', 'a = x.b WITH DEFAULT FILTER x.c = 1']) {
+    assert.deepEqual(sql(part), [false], part);
+  }
+  assert.deepEqual(sql('a = x.b OR x.c = d'), [undefined], 'no pairs at all');
+  const cds = (on: string): (false | undefined)[] =>
+    relations('hdbcds', `entity E { key id : Integer; x : Integer; a : Association to F on ${on}; m : Association to F; }; `).map((r) => r.pairsComplete);
+  assert.deepEqual(cds('a.id = x and (a.no = id)'), [undefined, undefined]);
+  for (const part of ["a.id = x and a.kind = 'A'", 'a.id = x and a.no <> id', 'a.id = x and not a.no = id', 'a.id = x and a.no = 1']) assert.deepEqual(cds(part), [false, undefined], part);
+});
+
 // ---------------------------------------------------------------------------
 // the objects a view reads
 // ---------------------------------------------------------------------------
@@ -475,6 +488,38 @@ test('resolution: the file comes first, then the workspace folder', () => {
     if (r.source?.language === 'hdbcds') assert.equal(r.target?.file, r.source.file);
     assert.equal(r.source?.root, r.target?.root);
   }
+});
+
+test('resolution: several matches with different columns are uncertain', () => {
+  const uncertain = (...targets: string[]): (true | undefined)[] => {
+    const index = indexOf({ 'a.hdbtable': ['hdbtable', 'TABLE a (x INT REFERENCES b (id))'], 'v.hdbview': ['hdbview', 'VIEW v AS SELECT * FROM b'] });
+    targets.forEach((text, i) => index.set(`${ROOT}/b${i}`, content('hdbtable', text, `b${i}.hdbtable`)));
+    return index.relations().map((r) => r.uncertain);
+  };
+  assert.deepEqual(uncertain('TABLE b (id INT)'), [undefined, undefined]);
+  assert.deepEqual(uncertain('TABLE b (id INT)', 'TABLE s.b (id INT)'), [undefined, undefined]);
+  assert.deepEqual(uncertain('TABLE b (id INT)', 'TABLE s.b (id INT, n INT)'), [true, undefined], 'a view source has no such mark');
+  const source = indexOf({
+    'fk.hdbconstraint': ['hdbconstraint', 'CONSTRAINT c ON a FOREIGN KEY (x) REFERENCES b (id)'],
+    'a.hdbtable': ['hdbtable', 'TABLE a (x INT)'],
+    'a2.hdbtable': ['hdbtable', 'TABLE s.a (x INT, y INT)'],
+    'b.hdbtable': ['hdbtable', 'TABLE b (id INT)'],
+  });
+  assert.deepEqual(source.relations().map((r) => r.uncertain), [true]);
+});
+
+test('resolution: relationsOf gives the foreign keys and associations from and to an object, for the current files', () => {
+  const index = indexOf({
+    'a.hdbtable': ['hdbtable', 'TABLE a (id INT PRIMARY KEY, up INT REFERENCES a, b INT REFERENCES b)'],
+    'b.hdbtable': ['hdbtable', 'TABLE b (id INT PRIMARY KEY)'],
+    'v.hdbview': ['hdbview', 'VIEW v AS SELECT * FROM b'],
+  });
+  const of = (name: string): string[] => index.relationsOf(index.resolve({ name })!.object).map(resolved);
+  assert.deepEqual(of('A'), ['A (UP) -> (ID) A', 'A (B) -> (ID) B']);
+  assert.deepEqual(of('B'), ['A (B) -> (ID) B']);
+  assert.deepEqual(of('V'), []);
+  index.set(`${ROOT}/a.hdbtable`, content('hdbtable', 'TABLE a (id INT PRIMARY KEY)', 'a.hdbtable'));
+  assert.deepEqual(of('B'), []);
 });
 
 test('resolution: a changed relation announces no name', () => {
