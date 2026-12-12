@@ -72,6 +72,66 @@ export interface SynonymTarget {
   readonly logicalSchema?: string;
 }
 
+/** What declares a relation (§2.8); `view-source` is a dependency: the view reads the target. */
+export type RelationKind = 'foreign-key' | 'managed-association' | 'unmanaged-association' | 'view-source';
+
+export type ReferentialAction = 'CASCADE' | 'RESTRICT' | 'SET NULL' | 'SET DEFAULT';
+
+/** A declared cardinality; `*` is no limit. */
+export interface RelationCardinality {
+  readonly sourceMax?: number | '*';
+  readonly targetMin?: number;
+  readonly targetMax: number | '*';
+}
+
+/** A relation from the object that declares it to another object (§1.3). */
+export interface IndexedRelation {
+  readonly kind: RelationKind;
+  /** The constraint's or association's name, normalized. */
+  readonly name?: string;
+  readonly target: ObjectReference;
+  /** The target as the file writes it. */
+  readonly written: string;
+  /** Matched columns, normalized; with `targetColumns`, the columns at one position belong together. */
+  readonly sourceColumns?: readonly string[];
+  /** Absent when the file does not write them: {@link SchemaIndex.relations} reads the target's key. */
+  readonly targetColumns?: readonly string[];
+  readonly cardinality?: RelationCardinality;
+  /** The `ON` condition of an unmanaged association, on one line. */
+  readonly condition?: string;
+  readonly onUpdate?: ReferentialAction;
+  readonly onDelete?: ReferentialAction;
+  /** A CDS `composition`. */
+  readonly composition?: true;
+  /** A managed association declared with `key`: the columns it generates are key columns. */
+  readonly key?: true;
+  readonly start: number;
+  readonly end: number;
+}
+
+/** A relation of a table that another file defines (`.hdbconstraint`). */
+export interface ExternalRelation extends IndexedRelation {
+  /** The table the constraint is declared on. */
+  readonly source: ObjectReference;
+  readonly file: string;
+  readonly root: string;
+  readonly path: string;
+  readonly language: string;
+}
+
+/** A relation with the objects and columns that the index knows for it (§3.4). */
+export interface ResolvedRelation {
+  readonly relation: IndexedRelation | ExternalRelation;
+  /** The object that declares the relation; absent when a `.hdbconstraint` names a table the index does not hold. */
+  readonly source?: IndexedObject;
+  /** The target after synonyms; absent when the index does not hold it. */
+  readonly target?: IndexedObject;
+  /** The synonyms passed on the way to `target`. */
+  readonly via: readonly IndexedObject[];
+  readonly sourceColumns?: readonly string[];
+  readonly targetColumns?: readonly string[];
+}
+
 export interface IndexedObject {
   readonly kind: IndexedObjectKind;
   /** Before the last `::`; `''` without `::`; `null` when the file does not write the name (§2.5). */
@@ -82,6 +142,10 @@ export interface IndexedObject {
   readonly columns?: readonly IndexedColumn[];
   /** `false` when the column list misses columns (`*`, an unnamed select item). */
   readonly columnsComplete?: boolean;
+  /** The key columns in the order of the key constraint, when the file lists them. */
+  readonly primaryKey?: readonly string[];
+  /** The relations a table or view declares (§2.8); absent when there are none. */
+  readonly relations?: readonly IndexedRelation[];
   readonly parameters?: readonly IndexedParameter[];
   /** `false` when the parameter list could not be read in full (§2.3); absent when it was. */
   readonly parametersComplete?: boolean;
@@ -117,6 +181,8 @@ export interface SynonymConfiguration {
 export interface FileSchemaContent {
   readonly objects: readonly IndexedObject[];
   readonly configurations?: readonly SynonymConfiguration[];
+  /** The relations of a `.hdbconstraint` file (§2.8). */
+  readonly relations?: readonly ExternalRelation[];
   /** A namespace the file declares for its own folder (§3.2 package of a file). */
   readonly declaredNamespace?: string;
 }
@@ -342,6 +408,100 @@ export class SchemaIndex {
       current = next;
     }
     return { object: current, via, complete: current.kind !== 'synonym' };
+  }
+
+  /** The object that `ref`, written in `file` of the workspace folder `root`, stands for as an end of a relation (§3.4). */
+  private relationEnd(ref: ObjectReference, kind: RelationKind, file: string, root: string): ReturnType<SchemaIndex['follow']> | undefined {
+    const found = this.lookup(ref).filter(
+      (o) => o.kind === 'table' || o.kind === 'view' || o.kind === 'synonym' || (kind === 'view-source' && o.kind === 'function')
+    );
+    const first = found.find((o) => o.file === file) ?? found.find((o) => o.root === root) ?? found[0];
+    return first && this.follow(first);
+  }
+
+  /** The target of `r`, declared in `file`; a path of a CDS view may end in an association of the entity it names. */
+  private relationTarget(r: IndexedRelation, at: Pick<IndexedObject, 'file' | 'root' | 'language'>): ReturnType<SchemaIndex['follow']> | undefined {
+    const exact = this.relationEnd(r.target, r.kind, at.file, at.root);
+    if (exact || r.kind !== 'view-source' || !CDS_LANGUAGES.has(at.language)) return exact;
+    const { namespace, name } = splitFullName(r.target.name);
+    const steps = name.split('.');
+    while (steps.length > 1) {
+      steps.pop();
+      const entity = steps.join('.');
+      const hit = this.relationEnd({ ...r.target, name: namespace ? `${namespace}::${entity}` : entity }, r.kind, at.file, at.root);
+      if (hit) return hit;
+    }
+    return undefined;
+  }
+
+  /**
+   * The key columns of `o` in key order, with the columns that its key associations generate (§3.4); `undefined` when
+   * they are not known. `seen` holds the associations being read, to stop at a cycle.
+   */
+  private keyColumns(o: IndexedObject, seen: ReadonlySet<IndexedRelation>): readonly string[] | undefined {
+    if (o.primaryKey) return o.primaryKey;
+    const keys: { at: number; names: readonly string[] }[] = [];
+    for (const c of o.columns ?? []) if (c.key) keys.push({ at: c.nameStart ?? 0, names: [c.name] });
+    for (const r of o.relations ?? []) {
+      if (!r.key) continue;
+      const names = this.managedColumns(r, o, seen)?.map((p) => p[0]);
+      if (!names) return undefined;
+      keys.push({ at: r.start, names });
+    }
+    return keys.length > 0 ? keys.sort((a, b) => a.at - b.at).flatMap((k) => k.names) : undefined;
+  }
+
+  /** The pairs of generated and target columns of the managed association `r` of `o` (§3.4). */
+  private managedColumns(r: IndexedRelation, o: IndexedObject, seen: ReadonlySet<IndexedRelation>): [string, string][] | undefined {
+    if (seen.has(r)) return undefined;
+    const inner = new Set(seen).add(r);
+    const target = this.relationTarget(r, o)?.object;
+    if (!r.sourceColumns || !r.targetColumns) {
+      return target && this.keyColumns(target, inner)?.map((k): [string, string] => [`${r.name}.${k}`, k]);
+    }
+    const out: [string, string][] = [];
+    for (let i = 0; i < r.targetColumns.length; i++) {
+      const element = r.targetColumns[i];
+      const nested = target?.relations?.find((n) => n.kind === 'managed-association' && n.name === element);
+      if (!nested) {
+        out.push([r.sourceColumns[i], element]);
+        continue;
+      }
+      const generated = this.managedColumns(nested, target!, inner);
+      if (!generated) return undefined;
+      for (const [column] of generated) out.push([r.sourceColumns[i] + column.slice(element.length), column]);
+    }
+    return out;
+  }
+
+  /** Every relation of the index, in file order, with its objects and columns (§3.4). Computed on each call. */
+  relations(): ResolvedRelation[] {
+    const out: ResolvedRelation[] = [];
+    const add = (relation: IndexedRelation | ExternalRelation, source: IndexedObject | undefined, at: Pick<IndexedObject, 'file' | 'root' | 'language'>): void => {
+      const end = this.relationTarget(relation, at);
+      let { sourceColumns, targetColumns } = relation;
+      if (relation.kind === 'managed-association' && source) {
+        const pairs = this.managedColumns(relation, source, new Set());
+        sourceColumns = pairs?.map((p) => p[0]);
+        targetColumns = pairs?.map((p) => p[1]);
+      } else if (relation.kind === 'foreign-key' && !targetColumns && end) {
+        const key = this.keyColumns(end.object, new Set());
+        if (key?.length === sourceColumns?.length) targetColumns = key;
+      }
+      out.push({
+        relation,
+        ...(source ? { source } : {}),
+        ...(end ? { target: end.object } : {}),
+        via: end?.via ?? [],
+        ...(sourceColumns ? { sourceColumns } : {}),
+        ...(targetColumns ? { targetColumns } : {}),
+      });
+    };
+    for (const { content } of [...this.files.values()].sort((a, b) => a.order - b.order)) {
+      for (const o of content.objects) for (const r of o.relations ?? []) add(r, o, o);
+      for (const r of content.relations ?? []) add(r, this.relationEnd(r.source, r.kind, r.file, r.root)?.object, r);
+    }
+    return out;
   }
 
   /**

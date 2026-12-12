@@ -189,6 +189,22 @@ test('extract: CDS contexts, entities, views, @Schema; virtual elements and asso
   assert.equal(objects[1].columnsComplete, false);
 });
 
+test('extract: CDS definitions with define and temporary', () => {
+  const objects = extract(
+    'hdbcds',
+    `namespace n;
+     define context M {
+       define type T : String(3);
+       define entity A { key id : Integer; }
+       define temporary entity B { key id : Integer; };
+       temporary entity C { key id : Integer; };
+       define view V as select from A { id };
+     };`
+  );
+  assert.deepEqual(objects.map((o) => `${o.kind} ${o.name}`), ['table M.A', 'table M.B', 'table M.C', 'view M.V']);
+  assert.deepEqual(objects[3].relations?.map((r) => r.target.name), ['n::M.A']);
+});
+
 test('extract: synonyms with every target field, configuration override', () => {
   const syn = extract(
     'hdbsynonym',
