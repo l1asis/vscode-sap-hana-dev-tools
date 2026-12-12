@@ -346,6 +346,8 @@ The workspace schema index (`workspace-index.md`) holds the table types, tables,
 | a call `<name>(...)` (§8.4, `HANA-LINT-405`) | `function` | its one return value |
 | a table of a query (§8.2) | `table`, `view` | its columns |
 
+Where a `table` or `view` is asked for, a name that stands for a system view counts as well (*System views*, below).
+
 - A column's type is its type text read by §6.2 when that gives a built-in scalar or array type; else the column is `unknown`. A view column has the type of the column it reads (`workspace-index.md` §3.8); one without a type, such as an expression, is `unknown`.
 - **Partial lists.** When the index does not hold every column (`workspace-index.md` §3.5), or a CDS element may stand for several columns (below), the list is known in part. A column of the list has its type: `LIKE <name>.<column>`, a column of a query, a cell `:<table>.<column>[<i>]`, a row field. Whatever needs the whole list treats it as not known: the number and names of the columns of an insert (§13.2), and a message that shows a type, which writes `TABLE` or `ROW` alone.
 - **Lists without a certain order.** The columns of a CDS entity are known by name, but not by position (`columnsOrdered`, `workspace-index.md` §2.4); so are those of a table type with the foreign key of a managed association (§3.7 there). Their number and names are checked. Whatever goes by position is not: the column of a value in an insert without a column list (§13.2), and the columns of a sorted result (`workspace-index.md` §2.7).
@@ -374,8 +376,13 @@ The workspace schema index (`workspace-index.md`) holds the table types, tables,
   - **Extensions** `[XSA]` `[HDI]`: the list of an entity or structured type that another file extends is partial, and so is that of every entity that uses the type (`workspace-index.md` §3.5). The elements that the extension adds are `unknown`.
   - **Views:** a column of a CDS view has the SQL type of the column it reads (`workspace-index.md` §3.8), and an expression is one column of type `unknown`. An item whose path leads to no known column may publish an association or a structured element, so it is `unknown` and makes the list partial.
   - **Letter case:** an element keeps its letter case as the column name (`workspace-index.md` §2.4), so SQL names the column of `created` as `"created"`. An unquoted `created` is `CREATED`, which the entity does not have: `unknown`.
+- **System views:** the reference catalogs (`system-views.json`, `SPEC_RULES.md` §C.3) print the `SYS` and `_SYS_STATISTICS` views of one revision of each edition. Of the 4182 columns that both editions print for one view, 5 have another type and 16 another length, and 1221 columns of such views are in one edition only. The rules rely on what stays the same:
+  - **Reference:** a name with the schema `SYS`, `PUBLIC` or `_SYS_STATISTICS`, or a synonym whose target has one (`workspace-index.md` §3.3). A bare `M_TABLES` is `unknown`: the current schema may have a table of that name that no file declares.
+  - **Type:** that of the catalog without length, precision and scale, as for `String` above: conversions are checked, the length of a value is not. It is `unknown` when the editions print different types (`VARCHAR` and `NVARCHAR` count as one), and for an integer type smaller than `BIGINT`, which a revision may widen.
+  - **List:** always partial. Neither the number of the columns nor a missing name is checked, and a `*` over a system view is not known in full.
+  - The same holds for a column that a view of the index or a table variable takes from a system view (`certainType`, `columnsRevisable`, `workspace-index.md` §3.8). Under a bare name in such a view it is `unknown`.
 - **Functions:** `RETURNS <type>` or `RETURNS <name> <type>`, one value of a built-in scalar or array type. Several return values, a table function (`RETURNS TABLE`, a returned table type) and any other text are `unknown`.
-- Unknown, and silent: every reference to another file without the index (the command line and the tests, or `hanasql.sql.workspaceIndex` `false`); no match; two matches that end at different objects (one table type in two files); a match of another kind (a table named as a table type, a procedure called as a function); a synonym the index does not resolve; an object of the analyzed document itself.
+- Unknown, and silent: every reference to another file without the index (the command line and the tests, or `hanasql.sql.workspaceIndex` `false`); no match; two matches that end at different objects (one table type in two files); a match of another kind (a table named as a table type, a procedure called as a function); a synonym the index does not resolve and that names no system view; an object of the analyzed document itself.
 
 ```sql
 -- Another file: TYPE "app::tt_orders" AS TABLE (id INTEGER, created TIME)
@@ -414,6 +421,17 @@ AS BEGIN
   INSERT INTO :lt_offers VALUES (1);                        -- no finding: the columns are not all known
   INSERT INTO :lt_picks ("no", "item") VALUES (1, 2);       -- HANA-LINT-412: the column is "item.id"
   INSERT INTO :lt_picks VALUES (1, :lv_unit, 7);            -- no finding: three columns, in an order that is not certain
+END
+```
+
+```sql
+PROCEDURE "app::p_system" (OUT ev_stamp TIMESTAMP)
+AS BEGIN
+  DECLARE lv_created LIKE SYS.M_TABLES.RECORD_COUNT;        -- BIGINT
+  DECLARE lv_name LIKE SYS.TABLES.TABLE_NAME = 'a name of any length';  -- NVARCHAR without a length: no finding
+  DECLARE lt_tables TABLE LIKE SYS.TABLES;                  -- a partial list
+  DECLARE lv_since LIKE SYS.TABLES.CREATE_TIME = 'never';   -- HANA-LINT-408: no date or time for TIMESTAMP
+  INSERT INTO :lt_tables VALUES ('S', 'T');                 -- no finding: the columns are not all known
 END
 ```
 
