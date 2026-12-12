@@ -5,6 +5,7 @@
  * command-line analyzer can reuse it.
  */
 import { analyzeDocument, SQLSCRIPT_ANALYZER_LANGUAGES } from './dispatch';
+import { classicKvEmbeddedSql } from './syntax';
 import type { SchemaIndex } from './schema-index';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
 import { normalizeSqlScriptName } from './sqlscript-symbols';
@@ -32,13 +33,14 @@ export interface WorkspaceFileAnalysis {
 /**
  * The names a text may read from the index (workspace-index.md §4.4): the last name part of every name it writes, after
  * the last `::` and normalized (§3.1), and both parts of a library member call (`lib:member`). A call, a table type, a
- * table or view of a query and a function are all among them. `undefined` for a language outside
- * `SQLSCRIPT_ANALYZER_LANGUAGES`.
+ * table or view of a query and a function are all among them. The query of a view counts too, for a Classic view the SQL
+ * in its string. `undefined` for a language outside `SQLSCRIPT_ANALYZER_LANGUAGES` and the views.
  */
 export function indexNames(text: string, languageId: string): ReadonlySet<string> | undefined {
-  if (!SQLSCRIPT_ANALYZER_LANGUAGES.has(languageId)) return undefined;
+  if (!SQLSCRIPT_ANALYZER_LANGUAGES.has(languageId) && languageId !== 'hdbview') return undefined;
   const out = new Set<string>();
-  for (const t of sqlScriptSymbolsOf(text).tokens) {
+  const embedded = languageId === 'hdbview' ? classicKvEmbeddedSql(languageId, text).map((e) => e.sql) : [];
+  for (const t of (embedded.length > 0 ? embedded : [text]).flatMap((sql) => sqlScriptSymbolsOf(sql).tokens)) {
     if (t.type === 'qident') {
       const name = normalizeSqlScriptName(t);
       const at = name.lastIndexOf('::');

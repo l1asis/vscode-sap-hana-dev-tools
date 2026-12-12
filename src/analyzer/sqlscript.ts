@@ -20,6 +20,7 @@ import { analyzeCrossProducts } from './sql-cross-product';
 import { namedReturnTableTypeEnd, parseRoutineHeader } from './sql-header';
 import { BLOCK_MODIFIERS } from './sql-statements';
 import { joinedValue, staticStringLiterals } from './string-literals';
+import { checkColumnNames } from './sql-column-names';
 import { checkCallArguments } from './sqlscript-calls';
 import type { CalleeSource } from './sqlscript-callees';
 import { checkFunctionArguments } from './sqlscript-functions';
@@ -1727,7 +1728,7 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
     checkVariableColon(text, opts.variableColon ?? 'sql', diagnostics, callees);
   }
 
-  // HANA-LINT-401 .. 414 (type-rules.md §1 item 3: with `syntax`)
+  // HANA-LINT-401 .. 415 (type-rules.md §1 item 3: with `syntax`)
   if (opts.syntax ?? true) {
     checkReadOnlyWrites(text, diagnostics, callees);
     checkDeclarations(text, diagnostics, callees);
@@ -1738,6 +1739,7 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
     checkTableInserts(text, platforms, diagnostics, callees);
     checkTypeNames(text, diagnostics, callees);
     checkReturnedColumns(text, diagnostics, callees);
+    checkColumnNames(text, diagnostics, callees);
   }
 
   if (checkMig) {

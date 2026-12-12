@@ -57,7 +57,7 @@ function nameDistance(written: string, candidate: string): number | undefined {
 }
 
 /** The candidate's name as the QuickFix writes it in place of the written last part (§14.4). */
-function replacementFor(written: Token, full: string): string {
+export function replacementFor(written: Token, full: string): string {
   const bare = !quoteNamePart(full).startsWith('"') && !RESERVED.has(full);
   if (bare && written.type === 'word') return matchTypoCase(written.text, full);
   return `"${full.replace(/"/g, '""')}"`;

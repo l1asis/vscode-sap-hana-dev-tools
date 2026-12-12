@@ -21,7 +21,7 @@ interface Read<T> {
 /** `FOR` starts a clause of a table reference (`t FOR SYSTEM_TIME AS OF ...`) or one of the query. */
 const PERIOD = /^(?:SYSTEM_TIME|APPLICATION_TIME)$/;
 
-const isAlias = (t: Token | undefined): t is Token => isName(t) && !(t.type === 'word' && (RESERVED.has(up(t)) || NON_ALIAS.has(up(t))));
+export const isAlias = (t: Token | undefined): t is Token => isName(t) && !(t.type === 'word' && (RESERVED.has(up(t)) || NON_ALIAS.has(up(t))));
 
 /** A word that ends a `FROM` clause: also `SET` of an `UPDATE`, whose `FROM` comes first. */
 export function endsFrom(code: readonly Token[], i: number): boolean {
@@ -31,7 +31,7 @@ export function endsFrom(code: readonly Token[], i: number): boolean {
 }
 
 /** `true` when `[a, b)` is a query, also in parentheses; `(t1 JOIN t2 ON ...)` is none. */
-function isQuery(code: readonly Token[], a: number, b: number): boolean {
+export function isQuery(code: readonly Token[], a: number, b: number): boolean {
   const w = up(code[a]);
   if (w === 'SELECT' || w === 'WITH') return a < b;
   if (code[a]?.text !== '(' || a >= b) return false;
@@ -107,6 +107,8 @@ function nameList(code: readonly Token[], open: number): string[] | undefined {
 /** A `SELECT` with the tokens `[list[0], list[1])` of its select list, whose items `splitTop` gives in the order of `value.items`. */
 export interface SelectRead extends Read<SelectShape> {
   readonly list: readonly [number, number];
+  /** The tokens of its `FROM` clause after `FROM`; absent without one. */
+  readonly from?: readonly [number, number];
 }
 
 /**
@@ -170,12 +172,13 @@ export function readSelect(code: readonly Token[], i: number, end = code.length)
     if (w === 'FOR' && /^(?:JSON|XML)$/.test(up(code[k + 1]))) document = true;
   }
   if (listEnd < 0) listEnd = k;
+  const stop = fromEnd >= 0 ? fromEnd : k;
   const value: SelectShape = {
     items: splitTop(code, j, listEnd).map(([s, e]) => selectItem(code, s, e)),
-    sources: from >= 0 ? fromSources(code, from + 1, fromEnd >= 0 ? fromEnd : k) : [],
+    sources: from >= 0 ? fromSources(code, from + 1, stop) : [],
     ...(document ? { document: true as const } : {}),
   };
-  return { value, next: k, list: [j, listEnd] };
+  return { value, next: k, list: [j, listEnd], ...(from >= 0 ? { from: [from + 1, stop] as const } : {}) };
 }
 
 /** `true` when a word after `t` can be an alias: `t` is no operator and no word that an operand follows. */

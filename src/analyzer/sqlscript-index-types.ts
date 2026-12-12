@@ -12,6 +12,7 @@ import type { Token } from '../formatter/tokenizer';
 import { CDS_LANGUAGES } from './cds-columns';
 import { reliableColumns, type QuerySource, type ResultColumns } from './query-columns';
 import type { IndexedColumn, IndexedObject, IndexedObjectKind, ObjectReference } from './schema-index';
+import { readName } from './schema-tokens';
 import type { CalleeSource } from './sqlscript-callees';
 import type { SqlScriptSymbolTable } from './sqlscript-symbols';
 import { normalizeSqlScriptName } from './sqlscript-symbols';
@@ -63,6 +64,8 @@ export class IndexTypes implements SqlTypeSource, TableObjects {
   /** Starts of the tokens the resolver links to a symbol, and the names of the symbols. */
   private bound: Set<number> | undefined;
   private symbolNames: Set<string> | undefined;
+  /** Names that the text creates or changes itself (§6.4). */
+  private ownNames: Set<string> | undefined;
   /** Names that a `WITH` clause defines. */
   private ctes: Set<string> | undefined;
   private readonly blocks = new Map<number, QueryBlock | null>();
@@ -86,7 +89,7 @@ export class IndexTypes implements SqlTypeSource, TableObjects {
     if (hit === undefined) {
       hit = null;
       const { index, file } = this.source ?? {};
-      for (const o of index?.lookup(ref) ?? []) {
+      for (const o of this.isOwn(ref) ? [] : (index?.lookup(ref) ?? [])) {
         if (o.file === file) continue;
         const { object, complete } = index!.follow(o);
         if (!complete || (hit && hit !== object)) {
@@ -98,6 +101,32 @@ export class IndexTypes implements SqlTypeSource, TableObjects {
       this.objects.set(key, hit);
     }
     return hit && kinds.includes(hit.kind) ? hit : undefined;
+  }
+
+  /**
+   * `true` for the name of a table, view or type that a statement of the text creates, changes, renames or drops. The
+   * object of another file with that name may have other columns than the one the text works with (§6.4).
+   */
+  private isOwn(ref: ObjectReference): boolean {
+    if (!this.ownNames) {
+      this.ownNames = new Set();
+      const code = this.tokens();
+      for (let k = 1; k < code.length; k++) {
+        if (!/^(?:TABLE|VIEW|TYPE|COLUMN)$/.test(up(code[k])) || !isName(code[k + 1])) continue;
+        let verb = k - 1;
+        while (verb > 0 && k - verb < 5 && code[verb].type === 'word' && !/^(?:CREATE|ALTER|RENAME|DROP)$/.test(up(code[verb]))) verb--;
+        if (!/^(?:CREATE|ALTER|RENAME|DROP)$/.test(up(code[verb]))) continue;
+        let at = k + 1;
+        // `IF NOT EXISTS`, `IF EXISTS`
+        if (up(code[at]) === 'IF') at += up(code[at + 1]) === 'NOT' ? 3 : 2;
+        const name = readName(code, at);
+        if (!name) continue;
+        this.ownNames.add(name.full);
+        // `RENAME COLUMN <table>.<column> TO ...`
+        if (up(code[k]) === 'COLUMN' && name.schema !== undefined) this.ownNames.add(name.schema);
+      }
+    }
+    return this.ownNames.has(ref.name);
   }
 
   /**
