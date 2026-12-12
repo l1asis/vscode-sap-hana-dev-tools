@@ -179,6 +179,9 @@ test('WITH ASSOCIATIONS: only certain comparisons give columns', () => {
   assert.equal(pairs('a = x.b AND (x.c = d OR x.c IS NULL)'), '(A) -> (B)');
   assert.equal(pairs('a = x.b OR x.c = d'), '(?) -> (?)');
   assert.equal(pairs('a = b'), '(?) -> (?)');
+  assert.equal(pairs('a = "A" AND x.c = d'), '(A, D) -> (A, C)', 'one name on both sides');
+  assert.equal(pairs('a = "a"'), '(?) -> (?)', 'two names');
+  assert.equal(pairs('t.a = a'), '(?) -> (?)');
   assert.equal(pairs('x.a = x.b'), '(?) -> (?)');
   assert.equal(pairs('other.a = x.b'), '(?) -> (?)');
   assert.equal(pairs('UPPER(a) = x.b'), '(?) -> (?)');
@@ -269,6 +272,7 @@ test('CDS: unmanaged associations with their condition', () => {
   assert.equal(line(association(`c : Association[*] to Customer on (c.id = customerId and c.name = head.name) and c.kind = 'A';`)), 'c (customerId, head.name) -> (id, name) shop::Model.Customer');
   assert.equal(line(association('c : Association to Customer on c.id = customerId or c.id = 0;')), 'c (?) -> (?) shop::Model.Customer');
   assert.equal(line(association('c : Association to Customer on c.id - customerId < 7;')), 'c (?) -> (?) shop::Model.Customer');
+  assert.equal(line(association('c : Association to Customer on id = id;')), 'c (?) -> (?) shop::Model.Customer', 'both are elements of the source');
   const via = association('tags : Association[*] to Customer via entity OrderTag;');
   assert.deepEqual([via.kind, via.sourceColumns, via.condition], ['unmanaged-association', undefined, undefined]);
 });

@@ -23,7 +23,8 @@ const refOf = (n: NameRead): ObjectReference => ({ ...(n.schema !== undefined ? 
 // ---- ON conditions -------------------------------------------------------------------------------------------------
 
 interface Side {
-  readonly side: 'source' | 'target';
+  /** `bare`: a SQL column without a qualifier, which is a source column unless both sides are the same bare name. */
+  readonly side: 'source' | 'target' | 'bare';
   readonly column: string;
 }
 
@@ -61,8 +62,11 @@ function equalPairs(toks: readonly ConditionToken[], a: number, b: number, read:
     }
     const l = read(s, at);
     const r = read(at + 1, e);
-    if (!l || !r || l.side === r.side) continue;
-    out.push(l.side === 'source' ? [l.column, r.column] : [r.column, l.column]);
+    if (!l || !r) continue;
+    if (l.side === 'target' && r.side !== 'target') out.push([r.column, l.column]);
+    else if (r.side === 'target' && l.side !== 'target') out.push([l.column, r.column]);
+    // `ID = ID`: whichever side is the target, the pair is the same
+    else if (l.side === 'bare' && r.side === 'bare' && l.column === r.column) out.push([l.column, r.column]);
   }
   return out;
 }
@@ -205,7 +209,7 @@ export function sqlAssociations(code: readonly Token[], at: number, self: NameRe
       const parts = code.slice(a, b);
       if (parts.length === 0 || parts.length % 2 === 0 || !parts.every((t, n) => (n % 2 === 0 ? isName(t) : t.text === '.'))) return null;
       const column = normalizeNamePart(parts[parts.length - 1].text);
-      if (parts.length === 1) return { side: 'source', column };
+      if (parts.length === 1) return { side: 'bare', column };
       const q = normalizeNamePart(parts[parts.length - 3].text);
       if (parts.length === 3 && q === qualifier) return { side: 'target', column };
       return q === self.full ? { side: 'source', column } : null;

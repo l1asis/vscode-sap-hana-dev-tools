@@ -233,7 +233,7 @@ association  ::= [ ( "MANY" | "ONE" ) "TO" ( "MANY" | "ONE" ) ] "JOIN" object_na
 
 - `name` is the alias, else the target's name after `::`.
 - `cardinality`: the first word gives `sourceMax`, the second `targetMax` (`ONE` is `1`, `MANY` is `*`); `targetMin` is absent.
-- **Columns:** `<alias>.<column>` (`<target name>.<column>` without an alias) is a column of the target; a column without a qualifier, or with the name of the table or view itself, is a column of the source.
+- **Columns:** `<alias>.<column>` (`<target name>.<column>` without an alias) is a column of the target; a column without a qualifier, or with the name of the table or view itself, is a column of the source. `<column> = <column>` with the same name twice and no qualifier matches the columns of that name in both objects; two different names without a qualifier give no pair.
 - The second form passes on an association of an object that the query reads. It names no target and gives no relation.
 
 #### Columns of an `ON` condition
