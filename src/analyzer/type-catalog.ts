@@ -395,7 +395,7 @@ export const TYPE_CONVERSIONS: readonly TypeConversionEntry[] = [
 ];
 
 export const CDS_TYPES: readonly CdsTypeEntry[] = [
-  {"name":"String","sqlType":"NVARCHAR","arguments":[{"min":1,"max":5000}],"platforms":["XSC","XSA","HDI"]},
+  {"name":"String","sqlType":"NVARCHAR","arguments":[{"min":1,"max":5000}],"optionalArguments":true,"platforms":["XSC","XSA","HDI"]},
   {"name":"LargeString","sqlType":"NCLOB","platforms":["XSC","XSA","HDI"]},
   {"name":"Binary","sqlType":"VARBINARY","arguments":[{"min":1,"max":4000}],"platforms":["XSC","XSA","HDI"]},
   {"name":"LargeBinary","sqlType":"BLOB","platforms":["XSC","XSA","HDI"]},

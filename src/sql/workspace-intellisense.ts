@@ -227,10 +227,11 @@ function columnLine(c: IndexedColumn, last: boolean): string {
   return `  ${quoteNamePart(c.name)}${type}${notNull}${last ? '' : ','}${flags.includes('key') ? '  -- key' : ''}`;
 }
 
-function columnBlock(o: IndexedObject): string {
+function columnBlock(index: SchemaIndex, o: IndexedObject): string {
   const cols = o.columns ?? [];
-  const lines = cols.map((c, i) => columnLine(c, i === cols.length - 1 && o.columnsComplete !== false));
-  if (o.columnsComplete === false) lines.push('  -- more columns not listed');
+  const complete = index.hasAllColumns(o);
+  const lines = cols.map((c, i) => columnLine(c, i === cols.length - 1 && complete));
+  if (!complete) lines.push('  -- more columns not listed');
   return lines.join('\n');
 }
 
@@ -253,11 +254,11 @@ function codeOfObject(index: SchemaIndex, o: IndexedObject): string {
   const ref = referenceText(index, o);
   switch (o.kind) {
     case 'table':
-      return o.columns ? `TABLE ${ref} (\n${columnBlock(o)}\n)` : `TABLE ${ref}`;
+      return o.columns ? `TABLE ${ref} (\n${columnBlock(index, o)}\n)` : `TABLE ${ref}`;
     case 'view':
-      return o.columns ? `VIEW ${ref} (\n${columnBlock(o)}\n)` : `VIEW ${ref}`;
+      return o.columns ? `VIEW ${ref} (\n${columnBlock(index, o)}\n)` : `VIEW ${ref}`;
     case 'tableType':
-      return o.columns ? `TYPE ${ref} AS TABLE (\n${columnBlock(o)}\n)` : `TYPE ${ref}`;
+      return o.columns ? `TYPE ${ref} AS TABLE (\n${columnBlock(index, o)}\n)` : `TYPE ${ref}`;
     case 'procedure':
       return `PROCEDURE ${routineSignature(ref, o.parameters ?? [])}`;
     case 'function':
@@ -314,11 +315,11 @@ function kindOf(o: IndexedObject): WorkspaceCompletion['kind'] {
   return 'view';
 }
 
-function detailOf(o: IndexedObject): string {
+function detailOf(index: SchemaIndex, o: IndexedObject): string {
   const count = o.parameters && (o.kind === 'procedure' || o.kind === 'function')
     ? ` · ${o.parameters.length} parameters`
     : o.columns
-      ? ` · ${o.columns.length}${o.columnsComplete === false ? '+' : ''} columns`
+      ? ` · ${o.columns.length}${index.hasAllColumns(o) ? '' : '+'} columns`
       : '';
   return `${KIND_LABELS[o.kind]}${count} · ${o.path}`;
 }
@@ -418,7 +419,7 @@ function objectCandidates(
       insertText,
       filterText: frag.quoted ? `"${full}` : `${o.name} ${full}`,
       kind: kindOf(o),
-      detail: detailOf(o),
+      detail: detailOf(index, o),
       documentation: objectCard(index, o),
       replaceStart: frag.start,
       replaceEnd,

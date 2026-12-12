@@ -30,6 +30,7 @@ import {
   constraintForeignKey,
   querySources,
   sqlAssociations,
+  type CdsPath,
   type CdsRelation,
 } from './schema-relations';
 import { sortedResultsOf } from './sqlscript';
@@ -658,9 +659,10 @@ function libraryMembers(code: readonly Token[], beginIdx: number, end: number, t
 
 /**
  * The elements of an entity body `{ ... }`: columns (§2.4), and associations, which go to `relations` (§2.8). Not
- * complete with a managed association or an inline structure, whose columns are not listed.
+ * complete with a managed association, whose columns are not listed. The elements of an inline structure are columns
+ * named `<structure>.<element>`: `within` is the structure around the body, with the `.`, and `keys` its `key`.
  */
-function cdsElements(toks: readonly CdsToken[], open: number, close: number, relations: CdsRelation[]): QueryColumns {
+function cdsElements(toks: readonly CdsToken[], open: number, close: number, relations: CdsRelation[], within = '', keys = false): QueryColumns {
   const out: IndexedColumn[] = [];
   let complete = true;
   let i = open + 1;
@@ -672,8 +674,9 @@ function cdsElements(toks: readonly CdsToken[], open: number, close: number, rel
       end++;
     }
     let k = i;
-    let key = false;
-    let skip = false;
+    let key = keys;
+    // `extend <element>;` in an extension only annotates the element
+    let skip = lower(toks[k]) === 'extend' && toks[k + 1]?.text !== ':' && toks[k + 1]?.text !== '{';
     for (;;) {
       const w = lower(toks[k]);
       if (w === 'key') key = true;
@@ -703,12 +706,32 @@ function cdsElements(toks: readonly CdsToken[], open: number, close: number, rel
         for (let n = t; n < end; n++) if (lower(toks[n]) === 'not' && lower(toks[n + 1]) === 'null') notNull = true;
         let type = '';
         for (let n = typeStart; n < t; n++) type += (n > typeStart && toks[n].wsBefore ? ' ' : '') + toks[n].text;
-        out.push({ name: cdsName(nameTok), type, key, notNull: notNull || key, nameStart: nameTok.start, nameEnd: nameTok.end });
+        out.push({ name: within + cdsName(nameTok), type, key, notNull: notNull || key, nameStart: nameTok.start, nameEnd: nameTok.end });
       }
+    } else if (!skip && isCdsName(nameTok) && toks[k + 1]?.text === '{') {
+      const nested = cdsElements(toks, k + 1, Math.min(cdsClose(toks, k + 1), close), [], `${within}${cdsName(nameTok)}.`, key);
+      out.push(...nested.columns);
+      if (!nested.complete) complete = false;
     } else if (!skip && k < end) complete = false;
     i = end + 1;
   }
   return { columns: out, complete };
+}
+
+/**
+ * The entity or view that the `extend` at `i` adds columns to (§2.4 extensions): `extend [entity | view] <path> with
+ * { ... }`. `null` for an extension of something else and for one that adds no column.
+ */
+function cdsExtension(toks: readonly CdsToken[], i: number): CdsPath | null {
+  const kind = isCdsName(toks[i + 2]) && lower(toks[i + 2]) !== 'with' ? lower(toks[i + 1]) : '';
+  if (kind !== '' && kind !== 'entity' && kind !== 'view') return null;
+  const path = cdsPath(toks, kind ? i + 2 : i + 1);
+  if (!path || lower(toks[path.next]) !== 'with' || toks[path.next + 1]?.text !== '{') return null;
+  const open = path.next + 1;
+  const close = cdsClose(toks, open);
+  if (kind === 'view') return close > open + 1 ? path : null;
+  const added = cdsElements(toks, open, close, []);
+  return added.columns.length > 0 || !added.complete ? path : null;
 }
 
 /**
@@ -815,6 +838,7 @@ function cds(text: string, base: Base): FileSchemaContent {
   const usings = new Map<string, string>();
   /** The names of the file's `type` definitions and contexts: no primitive types (§2.4 SQL types). */
   const typeNames = new Set<string>();
+  const extended: { path: CdsPath; scope: readonly string[] }[] = [];
   /** The relations of `objects`, by index, and the contexts around them: their targets may be declared further down. */
   const declared: { relations: readonly CdsRelation[]; scope: readonly string[] }[] = [];
 
@@ -903,6 +927,8 @@ function cds(text: string, base: Base): FileSchemaContent {
         j = next;
         continue;
       }
+      const path = w === 'extend' ? cdsExtension(toks, j) : null;
+      if (path) extended.push({ path, scope: prefix });
       const typeName = w === 'type' ? nameTok : w === 'table' && lower(nameTok) === 'type' ? toks[j + 2] : undefined;
       if (isCdsName(typeName)) typeNames.add(cdsName(typeName));
       j = cdsSkipDefinition(toks, j);
@@ -926,7 +952,8 @@ function cds(text: string, base: Base): FileSchemaContent {
     const columns = o.kind === 'table' ? { columns: o.columns?.map(withSqlType) } : {};
     return { ...o, schema, ...columns, ...(relations.length > 0 ? { relations } : {}) };
   });
-  return { objects: complete, declaredNamespace: namespace || undefined };
+  const extensions = extended.map((e) => cdsReference(e.path, e.scope, names));
+  return { objects: complete, ...(extensions.length > 0 ? { extensions } : {}), declaredNamespace: namespace || undefined };
 }
 
 // ---- synonyms (§2.6) -----------------------------------------------------------------------------------------------
