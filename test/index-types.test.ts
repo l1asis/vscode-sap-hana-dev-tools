@@ -259,6 +259,7 @@ test('HANA-LINT-412: inserts into table variables typed by a table type, TABLE L
     "amt: Table variable 'lt_like' has no column amt.",
     "(1, 2.5, :lv_time): Table variable 'lt_like' has 4 columns, and this insert gives 3 values.",
     '2: The column list names 1 column, and this insert gives 2 values.',
+    "(1): Table variable 'lt_cds' has 2 columns, and this insert gives 1 value.",
   ]);
   assert.deepEqual(findings(text, 'HANA-LINT-408', withIndex()), ["'10:75:00': '10:75:00' is no valid time and cannot become TIME."]);
   // Without the index the columns are not known: silent.
@@ -292,7 +293,7 @@ test('query: a column that is not certain stays unknown', () => {
     // a WITH name and a table variable hide the table
     'WITH "app::orders" AS (SELECT CURRENT_TIMESTAMP AS created_at FROM dummy) SELECT ADD_NANO100(created_at, 1) INTO lv_stamp FROM "app::orders";',
     'SELECT ADD_NANO100(created, 1) INTO lv_stamp FROM :it_orders;',
-    // a view column without type, a CDS element, a table of another schema, a column the table does not have
+    // a view column without type, a CDS element in another letter case, a table of another schema, a column the table does not have
     'SELECT ADD_NANO100(created_at, 1) INTO lv_stamp FROM "app::open_orders";',
     'SELECT ADD_NANO100(created, 1) INTO lv_stamp FROM "app::model.Item";',
     'SELECT ADD_NANO100(created_at, 1) INTO lv_stamp FROM other."app::orders";',
