@@ -368,7 +368,24 @@ Both catalogs keep facts only (`SPEC_RULES.md` §1 rule 9): names, kinds, column
 | `<schema>."` (inside a quoted name) | the same objects, compared case-sensitively | the name |
 | A bare name in a read position (the relation positions of `workspace-index.md` §6.1 after `FROM`, `JOIN` or a `FROM` list `,`) with 2 or more characters typed, and `hanasql.sql.systemObjects` = `all` (§7.6) | the `SYS` views and `DUMMY` whose name starts with the typed text, except a name that a workspace object of the list already has; they sort after the workspace objects and before the keywords | the name |
 
-The schema may be quoted (`"_SYS_AFL".`) and is compared upper-case when it is not. A bare name needs two characters, so completion right after `FROM` lists the workspace objects and keywords, not some 600 system views. `M_` lists the monitoring views. A deprecated view is marked deprecated in the list. The other relation positions write a table or define a name (`INSERT INTO`, `UPDATE`, `CREATE TABLE <name>`, `SELECT ... INTO <variable>`), which a system view never is, so they offer no `SYS` object. Candidates are the objects available for the target platform set (§11.5): with `cloud` alone, Cloud-tagged objects; with `xsc` or `hdi`, the Platform-tagged ones as well. Comments and strings suppress the trigger as in §2.1. Column names after a table alias are not offered: that needs the alias resolution of the live catalog.
+The schema may be quoted (`"_SYS_AFL".`) and is compared upper-case when it is not. A bare name needs two characters, so completion right after `FROM` lists the workspace objects and keywords, not some 600 system views. `M_` lists the monitoring views. A deprecated view is marked deprecated in the list. The other relation positions write a table or define a name (`INSERT INTO`, `UPDATE`, `CREATE TABLE <name>`, `SELECT ... INTO <variable>`), which a system view never is, so they offer no `SYS` object. Candidates are the objects available for the target platform set (§11.5): with `cloud` alone, Cloud-tagged objects; with `xsc` or `hdi`, the Platform-tagged ones as well. Comments and strings suppress the trigger as in §2.1.
+
+**Columns.** The columns of the `SYS` views, `DUMMY` and the `_SYS_STATISTICS` views and tables are offered wherever a statement reads the columns of an object of the workspace index (`workspace-index.md` §6.2, §6.3), by the same rules: with and without a qualifier, in subqueries, and through `WITH` queries, derived tables and table variables. A name that several table references have is qualified.
+
+| Reference | Columns |
+| :--- | :--- |
+| `SYS.<name>`, `PUBLIC.<name>`, `_SYS_STATISTICS.<name>` | of the catalog entry, always |
+| `<name>` alone | of a `WITH` query of the name, else of the workspace object (`workspace-index.md` §3.2), else of the `SYS` entry when `hanasql.sql.systemObjects` = `all` |
+| `<name>` alone as the table that a statement changes (`INSERT INTO`, `UPSERT`, `UPDATE`, `DELETE FROM`, `MERGE INTO`) | of the workspace object only: such a table is never a system view |
+| `<name>(...)` | of the workspace object only: a table function |
+
+A workspace object hides the system view also when the index does not know its columns.
+
+- **Platforms:** the columns that the target platform set has (§11.5). With `cloud` alone these are the columns of the Cloud list, with the types of §7.4. Any other set has the Platform list, followed, when `cloud` is in the set, by the columns that only the Cloud list has. A view that no target platform has gives none.
+- **Not known:** a deprecated view without columns, and a view that no target platform has. The columns of the other references are then qualified (`workspace-index.md` §6.2).
+- **Order:** the order of the printed columns need not be that of the catalog, so a column list over a `*` (`WITH q (a, b) AS (SELECT * FROM M_TABLES)`) gets no types.
+- **Item:** as for a workspace column. The detail is the type, when the entry has one, and the reference; after `<qualifier>.` the type and `<SCHEMA>.<NAME>`.
+- The columns come from the catalog, so `hanasql.sql.workspaceIndex` = `false` does not turn them off.
 
 ### 7.4 Hover
 
@@ -408,6 +425,18 @@ With `cloud` alone, a `SYS` view without `cloudColumns` lists its columns with `
 
 The database reads a bare name in the current schema first and uses the public synonym only when that schema has no such object (the HDI Reference's _Synonyms_ topic warns against a local `DUMMY` synonym for this reason). The editor knows neither the current schema nor objects outside the workspace index, such as tables created by `.sql` scripts (`workspace-index.md` §8). So a card for a bare name is a guess, and says so in its last line. `SYS.` and `PUBLIC.` names are certain.
 
+**Columns.** A column that §7.3 finds for a name, with or without a qualifier (`workspace-index.md` §6.4), also one that a query, a derived table or a table variable passes on:
+
+````text
+```sql
+<COLUMN> <TYPE>  -- <unit>
+```
+
+_Column of `<SCHEMA>.<NAME>`_ · `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+````
+
+The badges are the platforms whose list has the column, so a column of one edition shows which one. A name that no reference has on the target platforms is looked up in all columns and all views; its card has the line of §11.5. There is no Go to Definition: no file defines the column.
+
 ### 7.5 Signature help
 
 Inside the parentheses of `<schema>.<name>(` for a cataloged procedure with parameters: one signature per call form, labelled `<schema>.<name>(IN DATA, IN PARAMETER, OUT RESULT, ...)`. Each parameter is `<DIRECTION> <NAME>` with the documentation `Input table`, `Output table`, `Input value`, .... The active parameter is the top-level comma count; the active signature is the first with enough parameters.
@@ -417,13 +446,15 @@ Inside the parentheses of `<schema>.<name>(` for a cataloged procedure with para
 | Value | Bare names (`FROM M_TABLES`) | `SYS.<name>`, `PUBLIC.<name>` |
 | :--- | :--- | :--- |
 | `all` (default) | card and completion as §7.3, §7.4 | card and completion |
-| `qualified` | nothing from the `SYS` catalog | card and completion |
+| `qualified` | nothing from the `SYS` catalog, its columns included | card and completion |
 
 `qualified` is for projects whose own names collide with system views (`USERS`, `SCHEMAS`, `TABLES`). No value turns the qualified forms off: they name the system object for certain. `DUMMY` follows the same rule as every other view. The setting is read on every request, so a change applies at once. `hanasql.sql.enableIntelliSense` = `false` turns off everything, as before.
 
 ### 7.7 Tests
 
 `test/schema-objects.test.ts`: catalog counts per edition and schema, the `*_RESET` columns, deprecated entries, `DUMMY`, and the validator (typeless columns, a deprecated view without columns, `note`, unknown schemas). Completion after `SYS.` (merged with the libraries and functions), `PUBLIC.` and a bare prefix, the two-character threshold, the platform filter, deprecated items, and workspace objects that hide a system view. Hover on `SYS.`, `"SYS".`, `PUBLIC.` and bare names, the bare-name line, the `DUMMY` card, the Cloud `NVARCHAR` view, and the negative cases: column, alias and select-list positions, a table function call, a common table expression, comments and strings, a shadowing workspace object, and `qualified`.
+
+`test/system-view-columns.test.ts`: the columns of §7.3 and §7.4 in completion and hover. Each way to write the name, in each clause and through `WITH` queries, derived tables and table variables; joins with a workspace table and with a view without columns; each target platform set; a column without a type and one with a unit; the index switched off. Negative: a workspace object and a `WITH` query of the same name, `qualified`, a view of another platform, a view without columns, a changed table, a table function, and no definition.
 
 ## 8. SQLScript Local Symbols: Rename, References, Definition, Highlight `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 
