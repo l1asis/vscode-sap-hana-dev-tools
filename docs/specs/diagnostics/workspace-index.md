@@ -206,7 +206,7 @@ A target in a `.hdbsynonymconfig` replaces the target that the `.hdbsynonym` dec
 > Source: SAP HANA Performance Guide for Developers, "SQLScript Optimizer" § Procedure flattening, "SQLScript Inlining Feature"
 > Source: SAP HANA SQLScript Reference for SAP HANA Platform, "Sorted Table Variables"
 
-`order` records that an object's result comes from a query with an `ORDER BY` at its own level. SAP HANA does not keep that order for a query that reads the object (`performance-rules.md` `HANA-PERF-020`), so the row order rules of another file read it (`HANA-LINT-009` ordered sources, `HANA-PERF-020` trigger 5). Query level, outermost query, statement prefix and the table variable conditions are those of `HANA-PERF-020`. A `TOP` or `LIMIT` in the sorting query does not matter here.
+`order` records that an object's result comes from a query with an `ORDER BY` at its own level. SAP HANA does not keep that order for a query that reads the object (`performance-rules.md` `HANA-PERF-020`), so the row order rules of another file read it (`HANA-LINT-009` ordered sources, `HANA-PERF-020` trigger 5). Query level, outermost query and the table variable conditions are those of `HANA-PERF-020`. A `TOP` or `LIMIT` in the sorting query does not matter here.
 
 | Object | `order` is set when |
 | :--- | :--- |
