@@ -832,7 +832,8 @@ function cds(text: string, base: Base): FileSchemaContent {
         j = cdsSkipDefinition(toks, j);
         continue;
       }
-      if (t.text === ';') {
+      // `define view`, `define temporary entity`: the words before the kind change nothing here
+      if (t.text === ';' || w === 'define' || w === 'temporary') {
         j++;
         continue;
       }

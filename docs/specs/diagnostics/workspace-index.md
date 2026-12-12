@@ -136,7 +136,8 @@ The type is `sqlType`, followed by `(<length>)` or `(<precision>, <scale>)` / `(
 
 ```ebnf
 cds_file   ::= [ "namespace" path ";" ] { "using" ... ";" } definition ;
-definition ::= { annotation } ( "context" id "{" { definition } "}" [ ";" ]
+definition ::= { annotation } [ "define" ] [ "temporary" ]
+                              ( "context" id "{" { definition } "}" [ ";" ]
                               | "entity" id "{" { element } "}" [ technical_config ] [ ";" ]
                               | "view" id "as" "select" "from" ... "{" select_item { "," select_item } "}" ... ";"
                               | other ... ";" ) ;
