@@ -2,6 +2,32 @@
 
 All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
 
+## [0.27.0] - 2026-12-12
+
+The analyzer now reads statements it used to skip, such as the one after `IF ... THEN`. Code that has not changed can get new findings, including errors for SQL injection.
+
+### Added
+
+- **Columns of CDS Entities:** The columns of `.hdbcds` and `.hdbdd` entities now have the names and SQL types that SAP HANA creates them with, also when a type or an associated entity is in another file. Completion, hover, the outline and Go to Definition show them, and `HANA-LINT-408`, `411` and `412` check code that uses the entities.
+  - **Types:** CDS types are read as SQL types, such as `String(10)` as `NVARCHAR(10)` and `LocalTime` as `TIME`. A `type` of your own and `type of <element>` are followed to the type behind them.
+  - **Structures:** an element of a structured type, or an inline structure, is one column per nested element, such as `"address.zip"` and `"address.city"`.
+  - **Associations:** a managed association gives its foreign key columns, such as `"customer.id"` for `customer : Association to Customer`.
+  - Where the index does not know every column, such as for an entity that another file extends, hover and completion say so and inserts are not checked. The place of a value is never checked for a CDS entity, because its table can have the columns in another order.
+- **CDS Table Types:** A structured type that creates a table type can now be used as the type of a parameter or variable, with completion and checks. These are every structured `type` in `.hdbdd`, except after `@GenerateTableType : false`, and `table type` in `.hdbcds`.
+- **Files Checked Again When a CDS Type Changes:** When a type or the key of an entity changes, open files and **Analyze Workspace** results that read an entity built on it are analyzed again.
+
+### Changed
+
+- **Missing Exception Handler (`HANA-LINT-002`):** The hint no longer asks for a handler in every procedure that changes data, since SAP HANA rolls back the transaction after an unhandled error. It now marks a `COMMIT` between two changes of a procedure without a handler, or in a loop with a change, because an error after it leaves the work half done. Each procedure of a file is checked on its own.
+- **Changes in Loops (`HANA-PERF-005`):** `INSERT`, `UPDATE`, `DELETE` and `MERGE` on a table variable (`INSERT INTO :lt ...`) are no longer reported, since they change no table.
+
+### Fixed
+
+- **Statements That Rules Skipped:** The security, performance and lint rules for SQLScript now check the first statement after `THEN`, `ELSE`, `LOOP`, `BEGIN SEQUENTIAL EXECUTION` and the header of an exception handler. Before, `IF :a = 1 THEN EXEC 'DROP TABLE ' || :name; END IF;` got no `HANA-SEC-001`. Some rules also stopped after a `x = CASE ... END;`, and `LOOP ... END LOOP` did not count as a loop for `HANA-PERF-005` and `HANA-PERF-015`.
+- **Exception Handlers Without a Block (`HANA-LINT-001`):** For a handler that is an `IF` or a loop, the QuickFix now wraps the whole statement. Before, it cut the `IF` apart. A `RESIGNAL` in its `ELSE` branch is now seen.
+- **Queries in Exception Handlers (`HANA-PERF-002`):** A query in an exception handler no longer counts as mixing SQL with `CE_*` functions.
+- **CDS Definitions That Start With `define` or `temporary`:** `define view`, `define entity` and `temporary entity` are now in the workspace index.
+
 ## [0.26.0] - 2026-12-11
 
 ### Added
