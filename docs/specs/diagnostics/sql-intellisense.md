@@ -376,10 +376,13 @@ The schema may be quoted (`"_SYS_AFL".`) and is compared upper-case when it is n
 | :--- | :--- |
 | `SYS.<name>`, `PUBLIC.<name>`, `_SYS_STATISTICS.<name>` | of the catalog entry, always |
 | `<name>` alone | of a `WITH` query of the name, else of the workspace object (`workspace-index.md` §3.2), else of the `SYS` entry when `hanasql.sql.systemObjects` = `all` |
+| a name of a workspace synonym (`.hdbsynonym` with `.hdbsynonymconfig`) whose target has the schema `SYS`, `PUBLIC` or `_SYS_STATISTICS` | of the catalog entry that the target names, always |
 | `<name>` alone as the table that a statement changes (`INSERT INTO`, `UPSERT`, `UPDATE`, `DELETE FROM`, `MERGE INTO`) | of the workspace object only: such a table is never a system view |
 | `<name>(...)` | of the workspace object only: a table function |
 
 A workspace object hides the system view also when the index does not know its columns.
+
+**Synonyms** `[XSC]` `[HDI]`: an artifact of an HDI container cannot name `SYS.` or `PUBLIC.`, so it reads a system view through a synonym. The target counts after the chain of `workspace-index.md` §3.3, and the target of a `.hdbsynonymconfig` first. A target without `schema` is an object of the container, and one with `database`, `logical_schema` or `remote` is not known: these never name a system view. The schema makes the target certain, so `hanasql.sql.systemObjects` does not matter, and a statement may also change the table.
 
 - **Platforms:** the columns that the target platform set has (§11.5). With `cloud` alone these are the columns of the Cloud list, with the types of §7.4. Any other set has the Platform list, followed, when `cloud` is in the set, by the columns that only the Cloud list has. A view that no target platform has gives none.
 - **Not known:** a deprecated view without columns, and a view that no target platform has. The columns of the other references are then qualified (`workspace-index.md` §6.2).
@@ -435,7 +438,9 @@ The database reads a bare name in the current schema first and uses the public s
 _Column of `<SCHEMA>.<NAME>`_ · `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 ````
 
-The badges are the platforms whose list has the column, so a column of one edition shows which one. A name that no reference has on the target platforms is looked up in all columns and all views; its card has the line of §11.5. There is no Go to Definition: no file defines the column.
+The badges are the platforms whose list has the column, so a column of one edition shows which one. The view is the one that the reference stands for, also behind a synonym. A name that no reference has on the target platforms is looked up in all columns and all views; its card has the line of §11.5. There is no Go to Definition: no file defines the column.
+
+**Synonyms.** The card of a workspace synonym that names a system view (§7.3) ends with the card of the view, in completion and hover. For a `PUBLIC` target it has the line of `PUBLIC.<NAME>`; for a view that no target platform has, the line of §11.5.
 
 ### 7.5 Signature help
 
@@ -448,13 +453,13 @@ Inside the parentheses of `<schema>.<name>(` for a cataloged procedure with para
 | `all` (default) | card and completion as §7.3, §7.4 | card and completion |
 | `qualified` | nothing from the `SYS` catalog, its columns included | card and completion |
 
-`qualified` is for projects whose own names collide with system views (`USERS`, `SCHEMAS`, `TABLES`). No value turns the qualified forms off: they name the system object for certain. `DUMMY` follows the same rule as every other view. The setting is read on every request, so a change applies at once. `hanasql.sql.enableIntelliSense` = `false` turns off everything, as before.
+`qualified` is for projects whose own names collide with system views (`USERS`, `SCHEMAS`, `TABLES`). No value turns the qualified forms or a workspace synonym for them off: they name the system object for certain. `DUMMY` follows the same rule as every other view. The setting is read on every request, so a change applies at once. `hanasql.sql.enableIntelliSense` = `false` turns off everything, as before.
 
 ### 7.7 Tests
 
 `test/schema-objects.test.ts`: catalog counts per edition and schema, the `*_RESET` columns, deprecated entries, `DUMMY`, and the validator (typeless columns, a deprecated view without columns, `note`, unknown schemas). Completion after `SYS.` (merged with the libraries and functions), `PUBLIC.` and a bare prefix, the two-character threshold, the platform filter, deprecated items, and workspace objects that hide a system view. Hover on `SYS.`, `"SYS".`, `PUBLIC.` and bare names, the bare-name line, the `DUMMY` card, the Cloud `NVARCHAR` view, and the negative cases: column, alias and select-list positions, a table function call, a common table expression, comments and strings, a shadowing workspace object, and `qualified`.
 
-`test/system-view-columns.test.ts`: the columns of §7.3 and §7.4 in completion and hover. Each way to write the name, in each clause and through `WITH` queries, derived tables and table variables; joins with a workspace table and with a view without columns; each target platform set; a column without a type and one with a unit; the index switched off. Negative: a workspace object and a `WITH` query of the same name, `qualified`, a view of another platform, a view without columns, a changed table, a table function, and no definition.
+`test/system-view-columns.test.ts`: the columns of §7.3 and §7.4 in completion and hover. Each way to write the name, in each clause and through `WITH` queries, derived tables and table variables; joins with a workspace table and with a view without columns; each target platform set; a column without a type and one with a unit; the index switched off. Negative: a workspace object and a `WITH` query of the same name, `qualified`, a view of another platform, a view without columns, a changed table, a table function, and no definition. Synonyms: each schema, a full name with `::`, a configuration file that names or replaces the target, a chain, a changed table, `qualified`, and the card; negative: a target without `schema`, with another schema, with `database`, `logical_schema` or `remote`, an unknown view, and a synonym without a target.
 
 ## 8. SQLScript Local Symbols: Rename, References, Definition, Highlight `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 
