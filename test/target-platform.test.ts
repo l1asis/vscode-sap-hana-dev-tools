@@ -223,7 +223,8 @@ test('completion: cloud hides XS Classic-only functions and on-premise types; hd
   assert.ok(labels('lt = CE_JOIN_V|', ['xsc']).includes('CE_JOIN_VIEW'));
   assert.ok(!labels('lt = CE_JOIN_V|', ['hdi']).includes('CE_JOIN_VIEW'));
   assert.ok(!labels('lt = CE_PROJ|', ['cloud']).includes('CE_PROJECTION'));
-  assert.ok(!labels('CREATE TABLE T (V LONGD|', ['cloud']).includes('LONGDATE'));
+  assert.ok(!labels('CREATE TABLE T (V SHORTT|', ['cloud']).includes('SHORTTEXT'));
+  assert.ok(labels('CREATE TABLE T (V LONGD|', ['cloud']).includes('LONGDATE'), 'documented by the SAP HANA Cloud guide');
   assert.ok(labels('CREATE TABLE T (V REAL_VEC|', ['cloud']).includes('REAL_VECTOR'));
 });
 

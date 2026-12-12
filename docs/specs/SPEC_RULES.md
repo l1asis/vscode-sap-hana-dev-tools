@@ -143,16 +143,16 @@ A word can mean different things in different places: `LEFT` starts a join, but 
   "words": [
     { "name": "LEFT", "roles": ["dml", "reserved", "join-starter", "expr-clause-terminator", ...],
       "platforms": ["CLOUD"],            // omitted = [XSC] [XSA] [HDI] [CLOUD]
-      "description": "...",              // optional hover text, our own wording (§1 rule 9); required for a hint
+      "description": "...",              // hover text, our own wording (§1 rule 9); required for a word with a scoped role
       "hintCategory": "Result Cache",    // role `hint` only, required there: the guide's category of the hint
-      "syntax": ["RESULT_LAG('<name>'[, <seconds>])"], // optional: the word's syntax lines, facts of the guide
+      "syntax": ["RESULT_LAG('<name>'[, <seconds>])"], // optional: the word's usual forms, facts of the guide
       "deprecated": true,                // optional: the guide marks the word deprecated
       "source": "...", "note": "..." }   // optional per-word traceability
   ]
 }
 ```
 
-A hint (role `hint`) is collected from the "HINT Details" topics and the other topics that document one; every hint carries a `description`, a `hintCategory` and a `source` (`test/keyword-catalog.test.ts`). Hover and completion of hints: `diagnostics/sql-intellisense.md` §2.9.
+A hint (role `hint`) is collected from the "HINT Details" topics and the other topics that document one; every hint carries a `description`, a `hintCategory` and a `source` (`test/keyword-catalog.test.ts`). Hover and completion of hints: `diagnostics/sql-intellisense.md` §2.9; of the other words: §2.10. A type description names no limit that `type-conversions.json` (§C.5) has.
 
 **`builtin-functions.json`**: every built-in function and SQLScript library member.
 

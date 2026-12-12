@@ -236,7 +236,7 @@ test('hover: GraphScript body built-ins resolve only inside LANGUAGE GRAPH bodie
   // no call parentheses: the data type card
   assert.match(hoverAt(proc, 'INTEGER', 0)!, /SAP HANA data type/);
   // after the body: the SQL meanings
-  assert.match(hoverAt(proc, 'SOURCE', 1)!, /^```sql\nSOURCE\n```/);
+  assert.match(hoverAt(proc, 'SOURCE', 1)!, /Origin of data[\s\S]*keyword/);
   assert.match(hoverAt(proc, 'TO_BIGINT', 1)!, /TO_BIGINT\(<value>\) -> BIGINT[\s\S]*Data type conversion function/);
   assert.match(hoverAt(proc, 'NVARCHAR')!, /SAP HANA data type/);
   // a SQLScript routine is no graph body
