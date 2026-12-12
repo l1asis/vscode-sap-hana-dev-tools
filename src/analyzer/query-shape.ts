@@ -263,7 +263,8 @@ export function readSource(code: readonly Token[], s: number, end: number): Quer
   const name = readName(code, first)!;
   let j = name.next;
   let known = true;
-  if (j < end && code[j].text === '(') {
+  const call = j < end && code[j].text === '(';
+  if (call) {
     const bare = name.schema === undefined ? t.type === 'word' : name.schema === 'SYS';
     if (bare && (SYS_FUNCTIONS.has(name.full) || HIERARCHY_CLAUSE_FUNCTIONS.has(name.full))) known = false;
     j = closeOf(code, j) + 1;
@@ -290,5 +291,5 @@ export function readSource(code: readonly Token[], s: number, end: number): Quer
   // `demo.app::Orders` without quotes is several tokens
   const last = code[name.next - 1];
   const written = last.start === name.start ? last.text : quoteNamePart(name.full);
-  return [{ ...(known ? { ref } : {}), name: name.full, written, ...alias }];
+  return [{ ...(known ? { ref } : {}), ...(call ? { call } : {}), name: name.full, written, ...alias }];
 }

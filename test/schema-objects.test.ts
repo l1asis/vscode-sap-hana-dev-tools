@@ -179,7 +179,6 @@ test('completion: platform filter, case of quoted names, and unrelated qualifier
   assert.deepEqual(labels('CALL _SYS_AFL.AFLBFL_|', 'cloud'), [], 'BFL is Platform only');
   assert.deepEqual(labels('CALL "SAP_PA_APL"."SAP.PA|'), [], 'a quoted name is case-sensitive');
   assert.deepEqual(labels('SELECT * FROM my_schema.|'), []);
-  assert.deepEqual(labels('SELECT t.| FROM _SYS_STATISTICS.HOST_CS_UNLOADS t'), []);
   assert.deepEqual(labels("SELECT '_SYS_AFL.PAL_|' FROM DUMMY"), []);
   assert.deepEqual(labels('-- CALL _SYS_AFL.PAL_|'), []);
   assert.deepEqual(labels('SELECT "my col|" FROM t'), [], 'other quoted identifiers stay suppressed');

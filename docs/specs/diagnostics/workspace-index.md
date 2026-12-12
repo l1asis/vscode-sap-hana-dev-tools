@@ -479,7 +479,7 @@ The SQLScript symbol table (`sqlscript-symbols.ts`) is kept by a memo of the las
 
 ## 6. Features
 
-All features are gated by `hanasql.sql.enableIntelliSense` and `hanasql.sql.workspaceIndex`. Without the index, completion, hover and definition still know the columns that the text itself gives: of `WITH` queries, derived tables and table variables (§6.3). Comments and strings suppress them as `sql-intellisense.md` §2.1. Local SQLScript symbols (`sql-intellisense.md` §8) and the schema-qualified names of the reference catalogs (§7 there: `_SYS_STATISTICS.`, `_SYS_AFL.`, `SAP_PA_APL.`, `SYS.`, `PUBLIC.`) come first: such a name is not looked up in the index. A bare name works the other way round: an index object hides the `SYS` view of the same name (§7.3, §7.4 there).
+All features are gated by `hanasql.sql.enableIntelliSense` and `hanasql.sql.workspaceIndex`. Without the index, completion, hover and definition still know the columns that the text itself gives: of `WITH` queries, derived tables and table variables (§6.3). Completion and hover also know those of system views (`sql-intellisense.md` §7.3). Comments and strings suppress them as `sql-intellisense.md` §2.1. Local SQLScript symbols (`sql-intellisense.md` §8) and the schema-qualified names of the reference catalogs (§7 there: `_SYS_STATISTICS.`, `_SYS_AFL.`, `SAP_PA_APL.`, `SYS.`, `PUBLIC.`) come first: such a name is not looked up in the index. A bare name works the other way round: an index object hides the `SYS` view of the same name (§7.3, §7.4 there).
 
 ### 6.1 Object positions
 
@@ -539,6 +539,7 @@ A qualifier matches an alias first, then a name. The qualifier is normalized (§
 
 - **Subqueries:** a subquery in an expression also reads the references of the queries around it. One in a `FROM` clause, in a `WITH` clause or after the `AS` of a view does not. The references of a subquery never count outside it.
 - **`WITH` queries and derived tables** have the columns of §3.8, types included, with the objects of the index that §3.2 matches first. A `WITH` name hides an object of the same name.
+- **System views** of the reference catalogs count in completion and hover, not in definition. A bare name stands for one only when the index has no object for it; the rules are in `sql-intellisense.md` §7.3.
 - **Table variables** (`FROM :lt`) have the columns of `type-rules.md` §6.5 at the cursor: those of the declared type, or of the last assignment above. Without an alias their columns are written `:lt.<column>` in a query. A name without `:` is a table of the database.
 - **Operand:** a column may start after an operator, a `,`, a `(` that holds an expression, and a word of the catalog role `column-slot-prev` (`sql-keywords.json`): `SELECT`, `WHERE`, `AND`, `BY`, `DISTINCT`, ... `WHEN`, `THEN` and `ELSE` count only inside `CASE`. After a complete operand, after `AS`, `FROM`, `INTO` and `LIMIT`, in the `VALUES` of an `INSERT`, in the arguments of a type (`DECIMAL(|`), and in the `ORDER BY` after a set operator, which sorts the whole result, no column is offered.
 - `LIKE` in a condition starts an operand; elsewhere it names a type (§6.1).
@@ -639,7 +640,7 @@ A relation gives no condition when
 | `schema-index.ts` | `cds-columns.ts`, `query-columns.ts` (pure) | the model types, `SchemaIndex` (`set`, `delete`, `deleteUnder`, `keys`, `keysUnder`, `contentOf`, `version`, `objects`, `objectsOf`, `relations`, `relationsOf`, `lookup`, `resolve`, `resolveAll`, `follow`, `synonymTarget`, `namespaceOf`, `hasAllColumns`, `knowsEveryColumn`, `resultOf`, `columnOwner`, `cdsTypes`, `withSynonymsOf`, `dependentsOf`), `changedSignatureNames`, `normalizeNamePart`, `quoteNamePart`, `referenceText` |
 | `document-cache.ts` | none (pure) | `DocumentCache`, `defineSlot` |
 | `workspace-intellisense.ts` | the index, the SQL tokenizer, the keyword sets (pure) | `getWorkspaceCompletions`, `getWorkspaceHover`, `getWorkspaceSignatures`, `activeWorkspaceParameter`, `findWorkspaceDefinitions`, `workspaceDocumentSymbols` |
-| `column-scope.ts` | the index, the query readers, the keyword sets (pure) | `columnPlaceAt`: the references that a position reads (§6.3); `visibleSources`, `qualifiedSource`, `unqualifiedColumn` |
+| `column-scope.ts` | the index, the query readers, the keyword sets (pure) | `columnPlaceAt`: the references that a position reads (§6.3); `visibleSources`, `qualifiedSource`, `unqualifiedColumn`; `databaseObject`: the index object or system view of a reference. The system views come from the caller as a `SystemViewReader` (`src/sql/object-intellisense.ts`) |
 | `join-conditions.ts` | the index, the query readers, the keyword sets (pure) | `joinAt`: the tables that the condition of a join names; `conditionsBetween`, `relatedObjects`: the conditions of §6.8 |
 | `vscode-schema-index.ts` | `vscode` | discovery, watcher, open-document updates, the rebuild command, the providers' access to the index, `onDidChangeSignatures` (§4.4), `whenBuilt` (resolves once no build runs) |
 | `sqlscript-callees.ts` | the index types, the SQLScript symbol table (pure) | `Callees`, `calleesOf`: the procedure a call calls (`type-rules.md` §11.2), and the index types of the table (`Callees.types`) |
@@ -657,7 +658,8 @@ A relation gives no condition when
 - Join conditions (§6.8) guessed from column names without a declared relation, and association paths in CDS views and in SQL (`orders:customer`).
 - Relations of objects the index does not hold (next item), `ALTER TABLE ... ADD CONSTRAINT`, the elements, types and associations that a CDS extension adds (§3.5 only notes that there are some), and the sources of table functions and procedures.
 - Objects of `.sql` scripts (`CREATE TABLE` in a script), `.hdbmigrationtable`, `.hdbdropcreatetable`, calculation views, virtual tables and projection views.
-- Columns of the system views of the reference catalogs in completion and hover, the operators of a table variable (`:lt.INSERT(...)`), and the references of a hierarchical query (`START WITH`, `CONNECT BY`).
+- Columns of a system view behind a workspace synonym, and the types of workspace view columns that read a system view: they differ between platforms and revisions, and the type rules would rely on them.
+- The operators of a table variable (`:lt.INSERT(...)`), and the references of a hierarchical query (`START WITH`, `CONNECT BY`).
 - Types of the other columns of a view: expressions, calls, `CAST`, and a CDS path through an association (`e.assoc.element`) that is no foreign key column. The columns of `TABLE ... AS (SELECT ...)`.
 - Cross-file diagnostics beyond the procedure a `CALL` calls, the types of `type-rules.md` §6.4 and the sorted results of §2.7 (§4.4).
 - Rename of database objects (`sql-intellisense.md` §8.4 keeps its message).

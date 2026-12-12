@@ -5,7 +5,9 @@
  * Spec: docs/specs/diagnostics/sql-intellisense.md §7. Pure TypeScript, no VS Code dependency.
  */
 import { ALL_PLATFORMS, availableOn, onlyPlatform, unavailableNote, type TargetPlatforms } from '../analyzer/target-platforms';
+import type { ResultColumn, ResultColumns } from '../analyzer/query-columns';
 import { tokenize, type Token } from '../formatter/tokenizer';
+import type { SystemViewReader } from './column-scope';
 import { objectPositionAt } from './workspace-intellisense';
 import type * as SchemaObjects from './schema-objects';
 import type { AflProcedureEntry, AflProcedureParam, SystemViewColumn, SystemViewEntry } from './schema-objects';
@@ -154,6 +156,51 @@ function viewMarkdown(v: SystemViewEntry, target: TargetPlatforms, reach: Object
   if (reach === 'bare') lines.push(`Public synonym of \`${name}\`; an object of this name in the current schema comes first.`);
   if (reach === 'public') lines.push(`Public synonym of \`${name}\`.`);
   return lines.join('\n\n');
+}
+
+// ---------------------------------------------------------------------------
+// columns (sql-intellisense.md §7.3, §7.4)
+// ---------------------------------------------------------------------------
+
+/**
+ * The columns of `v`: those of the shown list, then those that only the other edition has. `everything`: also the ones
+ * that no target platform has.
+ */
+function viewColumns(v: SystemViewEntry, target: TargetPlatforms, everything: boolean): ResultColumns | undefined {
+  const cloudFirst = onlyPlatform(target, 'cloud');
+  const shown = shownColumns(v, cloudFirst);
+  if (!shown) return undefined;
+  const names = new Set(shown.map((c) => c.name));
+  const other = (v.cloudColumns && (cloudFirst ? v.columns : v.cloudColumns)) ?? [];
+  const has = (list: readonly SystemViewColumn[] | undefined, name: string): boolean => !!list?.some((c) => c.name === name);
+  const columns = [...shown, ...other.filter((c) => !names.has(c.name))].flatMap((c): ResultColumn[] => {
+    const platforms = v.cloudColumns ? v.platforms.filter((p) => has(p === 'CLOUD' ? v.cloudColumns : v.columns, c.name)) : v.platforms;
+    if (!everything && !availableOn(platforms, target)) return [];
+    const type = c.type ?? '';
+    return [{ name: c.name, type, sqlType: type, card: () => viewColumnMarkdown(v, c, platforms, target) }];
+  });
+  // the guides need not print the columns in the order of the database catalog
+  return { columns, complete: true, leading: columns.length, ordered: false };
+}
+
+function viewColumnMarkdown(v: SystemViewEntry, c: SystemViewColumn, platforms: readonly string[], target: TargetPlatforms): string {
+  const code = `${c.name}${c.type ? ` ${c.type}` : ''}${c.unit ? `  -- ${c.unit}` : ''}`;
+  return [`\`\`\`sql\n${code}\n\`\`\``, ...platformLines(`_Column of \`${qualified(v.schema, v.name)}\`_`, platforms, target)].join('\n\n');
+}
+
+/**
+ * The system views whose columns a statement reads. `mode`: whether a bare name may stand for one. `everything`: also
+ * the views and columns that no target platform has.
+ */
+export function systemViewReader(target: TargetPlatforms, mode: SystemObjectsMode, everything = false): SystemViewReader {
+  return (ref) => {
+    if (ref.schema === undefined && mode === 'qualified') return undefined;
+    const schema = ref.schema === undefined ? 'SYS' : (SCHEMA_ALIASES.get(ref.schema) ?? ref.schema);
+    const { bySchema, sysByName } = catalog();
+    const o = schema === 'SYS' ? sysByName.get(ref.name) : bySchema.get(schema)?.find((x) => x.entry.name === ref.name);
+    if (o?.type !== 'view' || (!everything && !availableOn(o.entry.platforms, target))) return undefined;
+    return { name: qualified(o.entry.schema, o.entry.name), result: viewColumns(o.entry, target, everything) };
+  };
 }
 
 const paramLabel = (p: AflProcedureParam): string => `${p.direction} ${p.name}`;
