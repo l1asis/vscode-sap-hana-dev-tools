@@ -24,7 +24,7 @@ const PERIOD = /^(?:SYSTEM_TIME|APPLICATION_TIME)$/;
 const isAlias = (t: Token | undefined): t is Token => isName(t) && !(t.type === 'word' && (RESERVED.has(up(t)) || NON_ALIAS.has(up(t))));
 
 /** A word that ends a `FROM` clause: also `SET` of an `UPDATE`, whose `FROM` comes first. */
-function endsFrom(code: readonly Token[], i: number): boolean {
+export function endsFrom(code: readonly Token[], i: number): boolean {
   const w = up(code[i]);
   if (w === 'FOR') return !PERIOD.test(up(code[i + 1]));
   return w === 'SET' || (w !== 'FROM' && QUERY_CLAUSES.includes(w));

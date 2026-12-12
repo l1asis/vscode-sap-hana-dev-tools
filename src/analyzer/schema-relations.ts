@@ -30,23 +30,30 @@ interface Side {
 
 type ConditionToken = Pick<Token, 'text'> & { readonly type: string };
 
+/** The compared columns of a condition; `complete` is `false` when a part of it compares no source and target column. */
+interface EqualPairs {
+  readonly pairs: readonly [string, string][];
+  readonly complete: boolean;
+}
+
 /**
- * The pairs of source and target columns that the condition `[a, b)` compares with `=`, joined by `AND`; `null` when an
+ * The pairs of source and target columns that the condition `[a, b)` compares with `=`, joined by `AND`; none when an
  * `OR` at the top of the condition leaves no comparison certain. `read` gives the column that a side names.
  */
-function equalPairs(toks: readonly ConditionToken[], a: number, b: number, read: (a: number, b: number) => Side | null): [string, string][] | null {
+function equalPairs(toks: readonly ConditionToken[], a: number, b: number, read: (a: number, b: number) => Side | null): EqualPairs {
   const word = (k: number): string => (toks[k].type === 'word' ? toks[k].text.toUpperCase() : '');
   let depth = 0;
   let eq = -1;
   let start = a;
   const out: [string, string][] = [];
+  let complete = true;
   const parts: [number, number, number][] = [];
   for (let i = a; i < b; i++) {
     const t = toks[i].text;
     if (t === '(' || t === '[') depth++;
     else if (t === ')' || t === ']') depth--;
     else if (depth > 0) continue;
-    else if (word(i) === 'OR') return null;
+    else if (word(i) === 'OR') return { pairs: [], complete: false };
     else if (word(i) === 'AND') {
       parts.push([start, eq, i]);
       start = i + 1;
@@ -57,22 +64,26 @@ function equalPairs(toks: readonly ConditionToken[], a: number, b: number, read:
   for (const [s, at, e] of parts) {
     if (at < 0) {
       // `( ... )` around the condition or a part of it
-      if (e - s > 2 && toks[s].text === '(' && toks[e - 1].text === ')') out.push(...(equalPairs(toks, s + 1, e - 1, read) ?? []));
+      const inner = e - s > 2 && toks[s].text === '(' && toks[e - 1].text === ')' ? equalPairs(toks, s + 1, e - 1, read) : null;
+      out.push(...(inner?.pairs ?? []));
+      if (!inner?.complete) complete = false;
       continue;
     }
     const l = read(s, at);
     const r = read(at + 1, e);
-    if (!l || !r) continue;
-    if (l.side === 'target' && r.side !== 'target') out.push([r.column, l.column]);
-    else if (r.side === 'target' && l.side !== 'target') out.push([l.column, r.column]);
+    if (l?.side === 'target' && r && r.side !== 'target') out.push([r.column, l.column]);
+    else if (r?.side === 'target' && l && l.side !== 'target') out.push([l.column, r.column]);
     // `ID = ID`: whichever side is the target, the pair is the same
-    else if (l.side === 'bare' && r.side === 'bare' && l.column === r.column) out.push([l.column, r.column]);
+    else if (l?.side === 'bare' && r?.side === 'bare' && l.column === r.column) out.push([l.column, r.column]);
+    else complete = false;
   }
-  return out;
+  return { pairs: out, complete };
 }
 
-const pairColumns = (pairs: readonly [string, string][] | null): Pick<IndexedRelation, 'sourceColumns' | 'targetColumns'> =>
-  pairs && pairs.length > 0 ? { sourceColumns: pairs.map((p) => p[0]), targetColumns: pairs.map((p) => p[1]) } : {};
+const pairColumns = ({ pairs, complete }: EqualPairs): Pick<IndexedRelation, 'sourceColumns' | 'targetColumns' | 'pairsComplete'> =>
+  pairs.length > 0
+    ? { sourceColumns: pairs.map((p) => p[0]), targetColumns: pairs.map((p) => p[1]), ...(complete ? {} : { pairsComplete: false as const }) }
+    : {};
 
 // ---- foreign keys --------------------------------------------------------------------------------------------------
 
@@ -214,12 +225,14 @@ export function sqlAssociations(code: readonly Token[], at: number, self: NameRe
       if (parts.length === 3 && q === qualifier) return { side: 'target', column };
       return q === self.full ? { side: 'source', column } : null;
     };
+    const { pairs, complete } = equalPairs(code, on, condEnd, side);
     out.push({
       kind: 'unmanaged-association',
       name: alias ?? splitFullName(target.full).name,
       target: refOf(target),
       written: tokText(code, j + 1, target.next),
-      ...pairColumns(equalPairs(code, on, condEnd, side)),
+      // a default filter narrows the target, too
+      ...pairColumns({ pairs, complete: complete && filter < 0 }),
       ...(cardinality ? { cardinality } : {}),
       ...(condEnd > on ? { condition: tokText(code, on, condEnd) } : {}),
       start: code[s].start,
@@ -459,7 +472,7 @@ export function cdsAssociation(
       while (k < close && toks[k].text !== ',') k++;
     }
   }
-  return { target, relation: { kind: 'managed-association', ...head, ...pairColumns(pairs), ...(opts.key ? { key: true as const } : {}) } };
+  return { target, relation: { kind: 'managed-association', ...head, ...pairColumns({ pairs, complete: true }), ...(opts.key ? { key: true as const } : {}) } };
 }
 
 /** The associations of `mixin {` `open` ... `}`. */

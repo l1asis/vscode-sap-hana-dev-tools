@@ -129,6 +129,8 @@ export interface IndexedRelation {
   readonly cardinality?: RelationCardinality;
   /** The `ON` condition of an unmanaged association, on one line. */
   readonly condition?: string;
+  /** `false` when the columns are only a part of what an unmanaged association selects its target rows by (§2.8). */
+  readonly pairsComplete?: false;
   readonly onUpdate?: ReferentialAction;
   readonly onDelete?: ReferentialAction;
   /** A CDS `composition`. */
@@ -160,6 +162,8 @@ export interface ResolvedRelation {
   readonly via: readonly IndexedObject[];
   readonly sourceColumns?: readonly string[];
   readonly targetColumns?: readonly string[];
+  /** An end of a foreign key or association matches several objects that do not have the same columns. */
+  readonly uncertain?: true;
 }
 
 export interface IndexedObject {
@@ -299,8 +303,19 @@ interface FileEntry {
   readonly order: number;
 }
 
+/** The object that an end of a relation stands for (§3.4); `uncertain`: several with different columns match as well. */
+type RelationEnd = ReturnType<SchemaIndex['follow']> & { readonly uncertain: boolean };
+
 /** An object that the index gives: a copy of what its file declares, so that the columns of a view can be set once. */
 type BuiltObject = { -readonly [K in keyof IndexedObject]: IndexedObject[K] };
+
+/** The kinds that a query reads nothing from. */
+const NOT_READ: ReadonlySet<IndexedObjectKind> = new Set(['tableType', 'procedure', 'library']);
+
+/** The matches `found` of a reference written in `at`: those of its file come first, then of its workspace folder (§3.4). */
+function nearest(found: readonly IndexedObject[], at: Pick<IndexedObject, 'file' | 'root'>): readonly IndexedObject[] {
+  return [found.filter((o) => o.file === at.file), found.filter((o) => o.root === at.root)].find((l) => l.length > 0) ?? found;
+}
 
 export class SchemaIndex {
   private readonly files = new Map<string, FileEntry>();
@@ -316,6 +331,8 @@ export class SchemaIndex {
     /** The views whose columns are still to be worked out. */
     views: Map<IndexedObject, { object: BuiltObject; query: QueryShape }>;
     readers?: Map<string, Set<string>>;
+    /** The foreign keys and associations from and to an object. */
+    related?: Map<IndexedObject, ResolvedRelation[]>;
   } | null = null;
   private cdsTable: CdsTypeTable | null = null;
   private extended: { version: number; objects: ReadonlySet<IndexedObject> } | null = null;
@@ -476,11 +493,14 @@ export class SchemaIndex {
    * those of its workspace folder, then all. `undefined` when they do not end at objects with the same columns (§3.8).
    */
   private columnsRead(ref: ObjectReference, reader: IndexedObject): ResultColumns | undefined {
-    const found = this.lookup(ref).filter((o) => o !== reader && o.kind !== 'tableType' && o.kind !== 'procedure' && o.kind !== 'library');
-    const near = [found.filter((o) => o.file === reader.file), found.filter((o) => o.root === reader.root), found].find((l) => l.length > 0) ?? [];
+    return this.commonColumns(nearest(this.lookup(ref).filter((o) => o !== reader && !NOT_READ.has(o.kind)), reader));
+  }
+
+  /** The columns that all of `objects` have after synonyms, or `undefined` when they differ or are not known. */
+  private commonColumns(objects: readonly IndexedObject[]): ResultColumns | undefined {
     let out: ResultColumns | undefined;
     const key = (r: ResultColumns): string => JSON.stringify([r.complete, r.ordered, r.columns.map((c) => [c.name, c.type, c.sqlType ?? null])]);
-    for (const first of near) {
+    for (const first of objects) {
       const { object, complete } = this.follow(first);
       const columns = complete ? this.resultOf(object) : undefined;
       if (!columns || (out && key(out) !== key(columns))) return undefined;
@@ -572,6 +592,16 @@ export class SchemaIndex {
   }
 
   /**
+   * The objects that `ref` in a query stands for, after synonyms: one, or several with the same columns. None when the
+   * matches differ, so that it is not certain which one is meant (§6.8).
+   */
+  resolveAll(ref: ObjectReference): readonly IndexedObject[] {
+    const found = this.lookup(ref).filter((o) => !NOT_READ.has(o.kind));
+    const objects = [...new Set(found.map((o) => this.follow(o).object))];
+    return objects.length > 1 && !this.commonColumns(found) ? [] : objects;
+  }
+
+  /**
    * `first` followed through resolvable synonyms (§3.3). `complete` is `false` when a synonym on the way stays
    * unresolved: `object` is then that synonym.
    */
@@ -590,24 +620,26 @@ export class SchemaIndex {
   }
 
   /** The object that `ref`, written in `file` of the workspace folder `root`, stands for as an end of a relation (§3.4). */
-  private relationEnd(ref: ObjectReference, kind: RelationKind, file: string, root: string): ReturnType<SchemaIndex['follow']> | undefined {
+  private relationEnd(ref: ObjectReference, kind: RelationKind, at: Pick<IndexedObject, 'file' | 'root'>): RelationEnd | undefined {
     const found = this.lookup(ref).filter(
       (o) => o.kind === 'table' || o.kind === 'view' || o.kind === 'synonym' || (kind === 'view-source' && o.kind === 'function')
     );
-    const first = found.find((o) => o.file === file) ?? found.find((o) => o.root === root) ?? found[0];
-    return first && this.follow(first);
+    const near = nearest(found, at);
+    if (near.length === 0) return undefined;
+    const uncertain = kind !== 'view-source' && near.length > 1 && !this.commonColumns(near);
+    return { ...this.follow(near[0]), uncertain };
   }
 
   /** The target of `r`, declared in `file`; a path of a CDS view may end in an association of the entity it names. */
-  private relationTarget(r: IndexedRelation, at: Pick<IndexedObject, 'file' | 'root' | 'language'>): ReturnType<SchemaIndex['follow']> | undefined {
-    const exact = this.relationEnd(r.target, r.kind, at.file, at.root);
+  private relationTarget(r: IndexedRelation, at: Pick<IndexedObject, 'file' | 'root' | 'language'>): RelationEnd | undefined {
+    const exact = this.relationEnd(r.target, r.kind, at);
     if (exact || r.kind !== 'view-source' || !CDS_LANGUAGES.has(at.language)) return exact;
     const { namespace, name } = splitFullName(r.target.name);
     const steps = name.split('.');
     while (steps.length > 1) {
       steps.pop();
       const entity = steps.join('.');
-      const hit = this.relationEnd({ ...r.target, name: namespace ? `${namespace}::${entity}` : entity }, r.kind, at.file, at.root);
+      const hit = this.relationEnd({ ...r.target, name: namespace ? `${namespace}::${entity}` : entity }, r.kind, at);
       if (hit) return hit;
     }
     return undefined;
@@ -660,7 +692,12 @@ export class SchemaIndex {
   /** Every relation of the index, in file order, with its objects and columns (§3.4). Computed on each call. */
   relations(): ResolvedRelation[] {
     const out: ResolvedRelation[] = [];
-    const add = (relation: IndexedRelation | ExternalRelation, source: IndexedObject | undefined, at: Pick<IndexedObject, 'file' | 'root' | 'language'>): void => {
+    const add = (
+      relation: IndexedRelation | ExternalRelation,
+      source: IndexedObject | undefined,
+      at: Pick<IndexedObject, 'file' | 'root' | 'language'>,
+      uncertain = false
+    ): void => {
       const end = this.relationTarget(relation, at);
       let { sourceColumns, targetColumns } = relation;
       if (relation.kind === 'managed-association' && source) {
@@ -678,14 +715,36 @@ export class SchemaIndex {
         via: end?.via ?? [],
         ...(sourceColumns ? { sourceColumns } : {}),
         ...(targetColumns ? { targetColumns } : {}),
+        ...(uncertain || end?.uncertain ? { uncertain: true as const } : {}),
       });
     };
     const { built } = this.build();
     for (const { content } of [...this.files.values()].sort((a, b) => a.order - b.order)) {
       for (const o of content.objects) for (const r of o.relations ?? []) add(r, built.get(o), o);
-      for (const r of content.relations ?? []) add(r, this.relationEnd(r.source, r.kind, r.file, r.root)?.object, r);
+      for (const r of content.relations ?? []) {
+        const source = this.relationEnd(r.source, r.kind, r);
+        add(r, source?.object, r, source?.uncertain);
+      }
     }
     return out;
+  }
+
+  /** The foreign keys and associations that `o` declares or that lead to it, in file order (§3.4). */
+  relationsOf(o: IndexedObject): readonly ResolvedRelation[] {
+    const cache = this.build();
+    if (!cache.related) {
+      const related = new Map<IndexedObject, ResolvedRelation[]>();
+      for (const r of this.relations()) {
+        if (r.relation.kind === 'view-source' || !r.source || !r.target) continue;
+        for (const end of new Set([r.source, r.target])) {
+          const list = related.get(end);
+          if (list) list.push(r);
+          else related.set(end, [r]);
+        }
+      }
+      cache.related = related;
+    }
+    return cache.related.get(o) ?? [];
   }
 
   /**
