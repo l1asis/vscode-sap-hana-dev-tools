@@ -7,6 +7,8 @@ import * as vscode from 'vscode';
 import type { CdsTypeTable } from '../analyzer/cds-columns';
 import { DocumentCache, defineSlot } from '../analyzer/document-cache';
 import { extractSchemaContent, INDEX_LANGUAGES } from '../analyzer/schema-extract';
+import { currentTargetPlatforms } from '../analyzer/platform-tracker';
+import type { SystemViewReader } from '../analyzer/query-columns';
 import { changedSignatureNames, SchemaIndex, type FileSchemaContent, type IndexedObject } from '../analyzer/schema-index';
 import { directoryReader, relativeTo } from '../analyzer/vscode-workspace';
 import {
@@ -19,6 +21,7 @@ import {
   type LanguageContribution,
   type LanguageIndex,
 } from '../analyzer/workspace-files';
+import { systemViewReader, type SystemObjectsMode } from './object-intellisense';
 
 export const REBUILD_INDEX_COMMAND = 'hanasql.rebuildWorkspaceIndex';
 const ENABLE_SETTING = 'sql.workspaceIndex';
@@ -70,8 +73,25 @@ interface FolderRules {
   readonly exclude: ExcludeMatcher;
 }
 
+/** `hanasql.sql.systemObjects` now (sql-intellisense.md §7.6). */
+export function systemObjectsMode(): SystemObjectsMode {
+  return vscode.workspace.getConfiguration('hanasql').get<string>('sql.systemObjects', 'all') === 'qualified' ? 'qualified' : 'all';
+}
+
+let systemViews: { readonly key: string; readonly reader: SystemViewReader } | undefined;
+
+/** `index` with the system views of the settings now, which its views may read (workspace-index.md §3.8). */
+function withSystemViews(index: SchemaIndex): SchemaIndex {
+  const target = currentTargetPlatforms();
+  const mode = systemObjectsMode();
+  const key = `${target.join()} ${mode}`;
+  if (systemViews?.key !== key) systemViews = { key, reader: systemViewReader(target, mode) };
+  index.useSystemViews(systemViews.reader);
+  return index;
+}
+
 export function registerWorkspaceSchemaIndex(languages: readonly LanguageContribution[]): WorkspaceSchemaIndex {
-  let current = new SchemaIndex();
+  let current = withSystemViews(new SchemaIndex());
   /** The index a running build fills; updates go to both. */
   let building: SchemaIndex | undefined;
   let run: vscode.CancellationTokenSource | undefined;
@@ -264,7 +284,7 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
     building = undefined;
     rulesByFolder.clear();
     if (!isEnabled()) {
-      replaceCurrent(new SchemaIndex());
+      replaceCurrent(withSystemViews(new SchemaIndex()));
       diskFiles = new Set();
       stopWatcher();
       return;
@@ -272,7 +292,7 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
     const source = new vscode.CancellationTokenSource();
     run = source;
     const token = source.token;
-    const next = new SchemaIndex();
+    const next = withSystemViews(new SchemaIndex());
     building = next;
     const found = new Set<string>();
     startWatcher();
@@ -376,11 +396,11 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
 
   return {
     get index() {
-      return current;
+      return withSystemViews(current);
     },
     cache,
     isEnabled,
-    objectsOf: (doc) => current.objectsOf(doc.uri.toString(), cache.get(doc, CONTENT_SLOT)),
+    objectsOf: (doc) => withSystemViews(current).objectsOf(doc.uri.toString(), cache.get(doc, CONTENT_SLOT)),
     onDidChangeSignatures: signaturesChanged.event,
     whenBuilt,
     disposables,

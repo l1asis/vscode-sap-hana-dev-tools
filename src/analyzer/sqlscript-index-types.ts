@@ -10,7 +10,7 @@
  */
 import type { Token } from '../formatter/tokenizer';
 import { CDS_LANGUAGES } from './cds-columns';
-import type { ResultColumns } from './query-columns';
+import { reliableColumns, type QuerySource, type ResultColumns } from './query-columns';
 import type { IndexedColumn, IndexedObject, IndexedObjectKind, ObjectReference } from './schema-index';
 import type { CalleeSource } from './sqlscript-callees';
 import type { SqlScriptSymbolTable } from './sqlscript-symbols';
@@ -57,6 +57,7 @@ interface QueryBlock {
 export class IndexTypes implements SqlTypeSource, TableObjects {
   private readonly objects = new Map<string, IndexedObject | null>();
   private readonly lists = new Map<IndexedObject, SqlColumnList | undefined>();
+  private readonly views = new Map<string, ResultColumns | undefined>();
   private code: readonly Token[] | undefined;
   private readonly indexOf = new Map<number, number>();
   /** Starts of the tokens the resolver links to a symbol, and the names of the symbols. */
@@ -111,11 +112,11 @@ export class IndexTypes implements SqlTypeSource, TableObjects {
       const cds = CDS_LANGUAGES.has(o.language);
       const typeText = (c: IndexedColumn): string => (cds ? (c.sqlType ?? '') : c.type);
       const columns = o.columns.map((c) => {
-        return { name: c.name, type: columnTypeOf(typeText(c)) };
+        return { name: c.name, type: columnTypeOf(c.certainType ?? typeText(c)) };
       });
       out = {
         columns,
-        ...(this.source!.index.knowsEveryColumn(o) ? {} : { columnsComplete: false as const }),
+        ...(this.source!.index.knowsEveryColumn(o) && !o.columnsRevisable ? {} : { columnsComplete: false as const }),
         ...(o.columnsOrdered === false ? { columnsOrdered: false as const } : {}),
       };
     }
@@ -129,9 +130,28 @@ export class IndexTypes implements SqlTypeSource, TableObjects {
     return { kind: 'table', ...this.columnsOf(o) };
   }
 
-  columns(ref: ObjectReference): ResultColumns | undefined {
+  columns(ref: ObjectReference, source?: QuerySource): ResultColumns | undefined {
     const o = this.one(ref, ['table', 'view', 'function']);
-    return o && this.source!.index.resultOf(o);
+    const result = o && this.source!.index.resultOf(o);
+    return result ? reliableColumns(result) : source?.call ? undefined : this.systemColumns(ref);
+  }
+
+  /**
+   * What the rules rely on of the system view that `ref` names for certain: with its schema, or by a synonym for such a
+   * name. A bare name may be an object that no file of the workspace declares.
+   */
+  private systemColumns(ref: ObjectReference): ResultColumns | undefined {
+    const { index, file } = this.source ?? {};
+    if (!index) return undefined;
+    const key = `${ref.schema ?? ''}\u0000${ref.name}`;
+    if (!this.views.has(key)) {
+      const found = index.lookup(ref).filter((o) => o.file !== file);
+      const views =
+        found.length > 0 ? found.map((o) => index.synonymView(index.follow(o).object)) : ref.schema !== undefined ? [index.systemView(ref)] : [];
+      const result = views[0]?.result;
+      this.views.set(key, result && views.every((v) => v?.name === views[0]!.name) ? reliableColumns(result) : undefined);
+    }
+    return this.views.get(key);
   }
 
   tableType(ref: ObjectReference): ResultColumns | undefined {
@@ -141,7 +161,8 @@ export class IndexTypes implements SqlTypeSource, TableObjects {
 
   tableColumns(ref: ObjectReference): SqlColumnList | undefined {
     const o = this.one(ref, ['table', 'view']);
-    return o ? this.columnsOf(o) : undefined;
+    const system = o ? undefined : this.systemColumns(ref);
+    return o ? this.columnsOf(o) : system && sqlColumns(system);
   }
 
   functionType(ref: ObjectReference): SqlType | undefined {

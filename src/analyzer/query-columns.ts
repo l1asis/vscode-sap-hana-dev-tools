@@ -74,6 +74,11 @@ export interface ResultColumn {
   readonly type: string;
   /** The SQL type, `''` when it is not certain; absent when the item may stand for several columns (§2.4). */
   readonly sqlType?: string;
+  /**
+   * A column that comes from a system view: the SQL type that the diagnostics rely on, `''` when there is none. A
+   * revision of the database may differ from the catalog in the rest (type-rules.md §6.4).
+   */
+  readonly certainType?: string;
   readonly start?: number;
   readonly end?: number;
   /** A `*` does not give the column (`HIDDEN`, §2.1). */
@@ -92,6 +97,29 @@ export interface ResultColumns {
   readonly leading: number;
   /** `false` when the columns may stand in another order in the catalog (§2.4). */
   readonly ordered: boolean;
+  /** The list is that of a system view: a revision of the database may have other columns. */
+  readonly revisable?: true;
+}
+
+/** A view or table of the reference catalogs, such as `SYS.M_TABLES` (sql-intellisense.md §7). */
+export interface SystemView {
+  /** With its schema. */
+  readonly name: string;
+  /** Absent when the catalog lists no columns, or none of the target platforms has the view. */
+  readonly result?: ResultColumns;
+  readonly card: () => string;
+}
+
+/** Gives the system view that a reference names (sql-intellisense.md §7.3). */
+export type SystemViewReader = (ref: ObjectReference) => SystemView | undefined;
+
+/** What the diagnostics rely on of `result`: nothing that a revision of a system view may change (type-rules.md §6.4). */
+export function reliableColumns(result: ResultColumns): ResultColumns {
+  return {
+    ...result,
+    complete: result.complete && !result.revisable,
+    columns: result.columns.map((c) => (c.certainType === undefined ? c : { ...c, type: c.certainType, sqlType: c.certainType })),
+  };
 }
 
 /** Gives the columns of what a query reads, or `undefined` when they are not known. */
@@ -110,9 +138,9 @@ export function columnsOfObject(o: IndexedObject, cds: boolean, complete: boolea
   if (!o.columns) return undefined;
   const columns = o.columns.map((column): ResultColumn => {
     const sqlType = cds ? column.sqlType : column.type;
-    return { name: column.name, type: column.type, ...(sqlType !== undefined ? { sqlType } : {}), ...(column.hidden ? { hidden: true } : {}), origin: { object: o, column } };
+    return { name: column.name, type: column.type, ...(sqlType !== undefined ? { sqlType } : {}), ...(column.hidden ? { hidden: true } : {}), ...(column.certainType !== undefined ? { certainType: column.certainType } : {}), origin: { object: o, column } };
   });
-  return { columns, complete, leading: complete ? columns.length : 0, ordered: o.columnsOrdered !== false };
+  return { columns, complete, leading: complete ? columns.length : 0, ordered: o.columnsOrdered !== false, ...(o.columnsRevisable ? { revisable: true } : {}) };
 }
 
 /** The columns of `result` under the names of a column list, which names them by position. */
@@ -159,8 +187,12 @@ export function queryColumns(query: QueryShape, visible: CteColumns, read: Query
   const columns = first.columns.map((c, i): ResultColumn => {
     const same =
       !!c.sqlType && first.ordered && i < first.leading && others.every((o) => o?.ordered && i < o.leading && o.columns[i].sqlType === c.sqlType);
-    const { origin: _, card: _card, ...rest } = c;
-    return same ? rest : { ...rest, type: '', sqlType: '' };
+    const { origin: _, card: _card, certainType: _certain, ...rest } = c;
+    if (!same) return { ...rest, type: '', sqlType: '' };
+    const read = [c, ...others.map((o) => o!.columns[i])];
+    if (read.every((x) => x.certainType === undefined)) return rest;
+    const certain = read.map((x) => x.certainType ?? x.sqlType);
+    return { ...rest, certainType: certain.every((t) => t === certain[0]) ? certain[0] : '' };
   });
   return { ...first, columns };
 }
@@ -181,6 +213,7 @@ function selectColumns(select: SelectShape, visible: CteColumns, read: QueryRead
   const columns: ResultColumn[] = [];
   let leading = -1;
   let ordered = true;
+  let revisable = false;
   const missed = (): void => {
     if (leading < 0) leading = columns.length;
   };
@@ -192,6 +225,7 @@ function selectColumns(select: SelectShape, visible: CteColumns, read: QueryRead
       for (const s of sources) {
         const from = columnsOf(s);
         if (from && !from.ordered) ordered = false;
+        if (from?.revisable) revisable = true;
         if (columns.length + (from?.columns.length ?? 0) > MAX_COLUMNS) return undefined;
         for (const c of from?.columns ?? []) if (!c.hidden) columns.push({ ...c, ...at });
         if (!from?.complete) missed();
@@ -209,7 +243,7 @@ function selectColumns(select: SelectShape, visible: CteColumns, read: QueryRead
     const single = !item.from && !item.uncertain ? { sqlType: '' } : {};
     columns.push({ type: '', ...single, ...from, name: item.name ?? '', ...at });
   }
-  return { columns, complete: leading < 0, leading: leading < 0 ? columns.length : leading, ordered };
+  return { columns, complete: leading < 0, leading: leading < 0 ? columns.length : leading, ordered, ...(revisable ? { revisable } : {}) };
 }
 
 /** The names of the objects that the query reads, also below its top level; names of `WITH` queries among them. */
