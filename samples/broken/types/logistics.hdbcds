@@ -1,0 +1,12 @@
+// Valid: the entity whose elements BOOK_COURIER.hdbprocedure reads. The analyzer knows it through the workspace index,
+// where each element has the SQL type that its CDS type is created as.
+namespace app.sales;
+
+context logistics {
+    entity Courier {
+        key id  : Integer;
+        code    : String(4) not null;
+        leaves  : LocalTime;
+        picks   : Association[*] to Courier on picks.id = id;
+    };
+};

@@ -115,7 +115,7 @@ Catalogs MUST be valid, minifiable JSON arrays/objects so build scripts in `scri
 - `system-views.json`: views, tables and procedures of system schemas, facts only (schema §C.3; `_SYS_STATISTICS` and `SYS` now, more schemas with the Phase 4 live catalog).
 - `afl-procedures.json`: PAL, APL and BFL procedures with their ordered parameters (schema §C.4).
 - `configuration-parameters.json`: public configuration parameters of the Configuration Parameter References (schema §C.2).
-- `type-conversions.json`: SQL data types, synonyms, value limits, data type precedence and conversions, facts only (schema §C.5).
+- `type-conversions.json`: SQL data types, synonyms, value limits, data type precedence and conversions, and the SQL types of CDS element types, facts only (schema §C.5).
 - `xsjs-api.json`: Structured namespace tree (`$.db`, `$.hdb`, `$.net`, `$.session`, `$.security`, `$.util`, `$.jobs`, plus `sap.hana.xs.libs.dbutils.*`, `sap.hana.testtools.*`, and `jasmine.*` / XSUnit globals) with methods, parameter types, return types, and JSDoc descriptions for generating `resources/xsjs.d.ts`. An entry, member or method may carry `xsa: { "support": "none" | "partial", "note": "..." }`: its `@sap/xsjs` support in XS Advanced (`diagnostics/sql-intellisense.md` §2.6).
 
 #### C.1 SQL word catalog
@@ -291,11 +291,17 @@ Both generate `src/sql/schema-objects.ts` (`npm run build:reference-catalogs`). 
   ],
   "conversions": [                                  // facts outside the tables; they replace a table cell of the same pair
     { "from": ["TIME"], "to": ["TIMESTAMP"], "mode": "explicit", "platforms": [...], "source": "..." }  // check | explicit | none
+  ],
+  "cdsTypes": [                                     // CDS element types and the SQL type of their column
+    { "name": "Decimal", "sqlType": "DECIMAL",      // a name of `types`; absent when the guide gives none that is certain (with a note)
+      "arguments": [{ "min": 1, "max": 34 }, { "min": 0, "max": "precision" }],  // in order, all mandatory; passed on to the SQL type
+      "optionalArguments": true,                    // the arguments may be left out (SRID of a spatial type)
+      "platforms": ["XSC", "XSA", "HDI"], "source": "..." }
   ]
 }
 ```
 
-Generated: `src/analyzer/type-catalog.ts` (`npm run build:reference-catalogs`), with the conversions resolved per platform: table cells first, then `conversions`, names read through the platform's synonyms, a type with itself left out. **Validation** (build fails): known fields only; upper-case type names, each listed once; families from the list above; platforms from the four tags; limits are integer bounds (`scale.max` may be `"precision"`); `cloud` only with the `CLOUD` tag; a synonym points to a type of its platforms and is no type name there; every name in `array`, `precedence`, the tables and `conversions` is a type (or synonym) on every platform of its entry; one precedence list per platform; a table row has one cell per target, and a cell is `OK`, `CHK`, `-` or its column's type name; a table id once per platform; a source per entry. Consumers and the reading of the tables: `diagnostics/type-rules.md` §6 – §8.
+Generated: `src/analyzer/type-catalog.ts` (`npm run build:reference-catalogs`), with the conversions resolved per platform: table cells first, then `conversions`, names read through the platform's synonyms, a type with itself left out. **Validation** (build fails): known fields only; upper-case type names, each listed once; families from the list above; platforms from the four tags; limits are integer bounds (`scale.max` may be `"precision"`); `cloud` only with the `CLOUD` tag; a synonym points to a type of its platforms and is no type name there; every name in `array`, `precedence`, the tables and `conversions` is a type (or synonym) on every platform of its entry; one precedence list per platform; a table row has one cell per target, and a cell is `OK`, `CHK`, `-` or its column's type name; a table id once per platform; a CDS type once, letter case ignored, as `<Name>` or `hana.<NAME>`, with a `sqlType` that is a type on every platform of the entry, or a `note` that says why there is none, and never with the `CLOUD` tag; a source per entry. Consumers and the reading of the tables: `diagnostics/type-rules.md` §6 – §8.
 
 ### D. `docs/specs/diagnostics/<domain>-rules.md` (Linter, Syntax, Security, Migrator & IntelliSense)
 

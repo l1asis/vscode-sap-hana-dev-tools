@@ -75,15 +75,20 @@ export interface SqlColumnType {
   readonly type: SqlType;
 }
 
-export interface SqlTableType {
-  readonly kind: 'table';
-  /** The columns of an inline definition; absent when not known (`TABLE LIKE`, a query). */
-  readonly columns?: readonly SqlColumnType[];
+/** The columns of a table, view or table type. */
+export interface SqlColumnList {
+  readonly columns: readonly SqlColumnType[];
+  /** `false` when the list is known in part (§6.4): a listed column has its type, and there may be others. */
+  readonly columnsComplete?: false;
 }
 
-export interface SqlRowType {
+export interface SqlTableType extends Partial<SqlColumnList> {
+  readonly kind: 'table';
+}
+
+/** `columns` of a `table` and a `row`: absent when not known (`TABLE LIKE` without the index, a query). */
+export interface SqlRowType extends Partial<SqlColumnList> {
   readonly kind: 'row';
-  readonly columns?: readonly SqlColumnType[];
 }
 
 export interface SqlArrayType {
@@ -184,7 +189,7 @@ export interface SqlTypeSource {
   /** `<table_type>`: the table type that `ref` names, with its columns. */
   tableType(ref: ObjectReference): SqlTableType | undefined;
   /** The columns of the table or view that `ref` names (`TABLE LIKE`, `ROW LIKE`, `LIKE <table>.<column>`). */
-  tableColumns(ref: ObjectReference): readonly SqlColumnType[] | undefined;
+  tableColumns(ref: ObjectReference): SqlColumnList | undefined;
   /** The type of a call of the scalar function that `ref` names: its one return value. */
   functionType(ref: ObjectReference): SqlType | undefined;
   /** The type of the column that a name token in a query names (§8.2). */
@@ -296,8 +301,7 @@ function declaredType(code: readonly Token[], start: number, end: number, source
       const kind = w === 'TABLE' ? 'table' : 'row';
       const parts = source ? namePartsIn(code, start + 2, stop) : undefined;
       const ref = parts ? objectReference(parts) : undefined;
-      const columns = ref ? source!.tableColumns(ref) : undefined;
-      return columns ? { kind, columns } : { kind };
+      return { kind, ...(ref ? source!.tableColumns(ref) : undefined) };
     }
     if (code[start + 1]?.text !== '(') return UNKNOWN_TYPE;
     const close = closeParen(code, start + 1, stop);
@@ -318,7 +322,7 @@ function declaredType(code: readonly Token[], start: number, end: number, source
     const ref = parts && parts.length >= 2 && parts.length <= 3 ? objectReference(parts.slice(0, -1)) : undefined;
     if (!ref) return UNKNOWN_TYPE;
     const column = normalizeSqlScriptName(parts![parts!.length - 1]);
-    return source!.tableColumns(ref)?.find((c) => c.name === column)?.type ?? UNKNOWN_TYPE;
+    return source!.tableColumns(ref)?.columns.find((c) => c.name === column)?.type ?? UNKNOWN_TYPE;
   }
   if (w === 'AUTO') return UNKNOWN_TYPE;
   if (w === 'ARRAY' && stop === start + 1) return { kind: 'array', element: UNKNOWN_TYPE };
@@ -931,7 +935,7 @@ export function formatSqlType(t: SqlType): string {
     case 'table':
     case 'row': {
       const head = t.kind.toUpperCase();
-      return t.columns ? `${head} (${t.columns.map((c) => `${c.name} ${formatSqlType(c.type)}`).join(', ')})` : head;
+      return t.columns && t.columnsComplete !== false ? `${head} (${t.columns.map((c) => `${c.name} ${formatSqlType(c.type)}`).join(', ')})` : head;
     }
     case 'cursor':
       return 'CURSOR';

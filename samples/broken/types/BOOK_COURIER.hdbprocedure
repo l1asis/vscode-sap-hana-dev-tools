@@ -1,0 +1,14 @@
+-- HANA-LINT-408 and HANA-LINT-411: values that do not fit the elements of the CDS entity of logistics.hdbcds.
+PROCEDURE "app.sales::BOOK_COURIER" (IN iv_id INTEGER, OUT ev_latest TIMESTAMP)
+  LANGUAGE SQLSCRIPT
+  SQL SECURITY INVOKER
+  READS SQL DATA AS
+BEGIN
+  DECLARE lv_code LIKE "app.sales::logistics.Courier"."code";
+
+  -- String(4) is NVARCHAR(4), and the value has seven characters.
+  lv_code = 'EXPRESS';
+  -- LocalTime is TIME, which becomes a TIMESTAMP only with CAST.
+  SELECT MAX(ADD_NANO100("leaves", 600000000)) INTO ev_latest FROM "app.sales::logistics.Courier"
+    WHERE "id" = :iv_id AND "code" = :lv_code;
+END;

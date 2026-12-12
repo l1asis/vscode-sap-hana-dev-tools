@@ -225,12 +225,13 @@ function buildSchemaObjectsTs(
 }
 
 const TYPE_FAMILIES = new Set(['numeric', 'character', 'binary', 'datetime', 'boolean', 'lob', 'spatial', 'vector', 'json']);
-const TYPE_TOP_FIELDS = new Set(['description', 'spec', 'types', 'aliases', 'array', 'precedence', 'conversionTables', 'conversions']);
+const TYPE_TOP_FIELDS = new Set(['description', 'spec', 'types', 'aliases', 'array', 'precedence', 'conversionTables', 'conversions', 'cdsTypes']);
 const TYPE_LIMIT_FIELDS = ['min', 'max', 'length', 'precision', 'scale', 'floating', 'range', 'dimension'];
 const TYPE_FIELDS = new Set(['name', 'family', 'platforms', ...TYPE_LIMIT_FIELDS, 'legacy', 'cloud', 'source', 'note']);
 const ALIAS_FIELDS = new Set(['name', 'type', 'platforms', 'argument', 'source', 'note']);
 const TABLE_FIELDS = new Set(['id', 'platforms', 'source', 'targets', 'rows', 'note']);
 const CONVERSION_FIELDS = new Set(['from', 'to', 'mode', 'platforms', 'source', 'note']);
+const CDS_TYPE_FIELDS = new Set(['name', 'sqlType', 'arguments', 'optionalArguments', 'platforms', 'source', 'note']);
 const TYPE_PLATFORM_ORDER = ['XSC', 'XSA', 'HDI', 'CLOUD'];
 /** Cells of a conversion table (type-rules.md §7.2): a type name in a cell is the column's own target type. */
 const CELL_MODES = { OK: 'ok', CHK: 'check' };
@@ -337,6 +338,24 @@ function validateTypeConversions(catalog) {
     }
     const names = typeNamesOn(catalog, c.platforms, true);
     for (const n of [...c.from, ...c.to]) if (!names.has(n)) errors.push(`${id}: unknown type ${n} on ${c.platforms.join(', ')}`);
+  }
+  const cdsNames = new Set();
+  for (const c of catalog.cdsTypes) {
+    const id = `CDS type ${c.name}`;
+    for (const k of Object.keys(c)) if (!CDS_TYPE_FIELDS.has(k)) errors.push(`${id}: unknown field ${k}`);
+    if (!/^(?:[A-Z][A-Za-z0-9]*|hana\.[A-Z][A-Z0-9_]*)$/.test(c.name)) errors.push(`${id}: name must be <Name> or hana.<NAME>`);
+    if (cdsNames.has(c.name.toLowerCase())) errors.push(`${id}: listed twice`);
+    cdsNames.add(c.name.toLowerCase());
+    if ('arguments' in c && !(c.sqlType && Array.isArray(c.arguments) && c.arguments.length > 0 && c.arguments.every((a, i) => isLimit(a, i > 0)))) {
+      errors.push(`${id}: bad arguments`);
+    }
+    if ('optionalArguments' in c && !(c.optionalArguments === true && c.arguments)) errors.push(`${id}: optionalArguments without arguments`);
+    if (!c.sqlType && !c.note) errors.push(`${id}: a type without sqlType needs a note`);
+    if (badPlatforms(c.platforms) || c.platforms.includes('CLOUD') || !c.source) {
+      errors.push(`${id}: source and platforms without CLOUD are required`);
+      continue;
+    }
+    if (c.sqlType && !typeNamesOn(catalog, c.platforms).has(c.sqlType)) errors.push(`${id}: ${c.sqlType} is no type on ${c.platforms.join(', ')}`);
   }
   if (errors.length) throw new Error(`type-conversions.json:\n  ${errors.join('\n  ')}`);
 }
@@ -445,6 +464,18 @@ export interface TypeConversionEntry {
   readonly mode: TypeConversionMode;
   readonly platforms: readonly TypePlatform[];
 }
+
+/** A CDS element type and the SQL type its column is created with. */
+export interface CdsTypeEntry {
+  /** \`<Name>\`, or \`hana.<NAME>\` for a SAP HANA type. */
+  readonly name: string;
+  /** Absent when the SQL type is not certain. */
+  readonly sqlType?: string;
+  /** Bounds of the arguments, in order; each is mandatory unless \`optionalArguments\`. */
+  readonly arguments?: readonly ScaleLimit[];
+  readonly optionalArguments?: boolean;
+  readonly platforms: readonly TypePlatform[];
+}
 `;
 
 function buildTypeCatalogTs(catalog = readJson('docs/specs/catalogs/type-conversions.json')) {
@@ -463,7 +494,8 @@ function buildTypeCatalogTs(catalog = readJson('docs/specs/catalogs/type-convers
     '/** Data type precedence, highest first: in a mixed operation the lower type converts to the higher. */\n' +
     'export const TYPE_PRECEDENCE: readonly { readonly platforms: readonly TypePlatform[]; readonly order: readonly string[] }[] = [\n' +
     `${rows(catalog.precedence)}\n];\n\n` +
-    `export const TYPE_CONVERSIONS: readonly TypeConversionEntry[] = [\n${rows(conversions)}\n];\n`
+    `export const TYPE_CONVERSIONS: readonly TypeConversionEntry[] = [\n${rows(conversions)}\n];\n\n` +
+    `export const CDS_TYPES: readonly CdsTypeEntry[] = [\n${rows(catalog.cdsTypes)}\n];\n`
   );
 }
 

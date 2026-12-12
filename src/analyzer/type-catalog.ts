@@ -67,6 +67,18 @@ export interface TypeConversionEntry {
   readonly platforms: readonly TypePlatform[];
 }
 
+/** A CDS element type and the SQL type its column is created with. */
+export interface CdsTypeEntry {
+  /** `<Name>`, or `hana.<NAME>` for a SAP HANA type. */
+  readonly name: string;
+  /** Absent when the SQL type is not certain. */
+  readonly sqlType?: string;
+  /** Bounds of the arguments, in order; each is mandatory unless `optionalArguments`. */
+  readonly arguments?: readonly ScaleLimit[];
+  readonly optionalArguments?: boolean;
+  readonly platforms: readonly TypePlatform[];
+}
+
 export const SQL_DATA_TYPES: readonly DataTypeEntry[] = [
   {"name":"TINYINT","family":"numeric","platforms":["XSC","XSA","HDI","CLOUD"],"min":"0","max":"255"},
   {"name":"SMALLINT","family":"numeric","platforms":["XSC","XSA","HDI","CLOUD"],"min":"-32768","max":"32767"},
@@ -380,4 +392,37 @@ export const TYPE_CONVERSIONS: readonly TypeConversionEntry[] = [
   {"from":"JSON","to":"BIGINT","mode":"check","platforms":["CLOUD"]},
   {"from":"JSON","to":"DECIMAL","mode":"check","platforms":["CLOUD"]},
   {"from":"JSON","to":"BOOLEAN","mode":"check","platforms":["CLOUD"]},
+];
+
+export const CDS_TYPES: readonly CdsTypeEntry[] = [
+  {"name":"String","sqlType":"NVARCHAR","arguments":[{"min":1,"max":5000}],"platforms":["XSC","XSA","HDI"]},
+  {"name":"LargeString","sqlType":"NCLOB","platforms":["XSC","XSA","HDI"]},
+  {"name":"Binary","sqlType":"VARBINARY","arguments":[{"min":1,"max":4000}],"platforms":["XSC","XSA","HDI"]},
+  {"name":"LargeBinary","sqlType":"BLOB","platforms":["XSC","XSA","HDI"]},
+  {"name":"Integer","sqlType":"INTEGER","platforms":["XSC","XSA","HDI"]},
+  {"name":"Integer32","platforms":["XSA","HDI"]},
+  {"name":"Integer64","sqlType":"BIGINT","platforms":["XSC","XSA","HDI"]},
+  {"name":"Decimal","sqlType":"DECIMAL","arguments":[{"min":1,"max":34},{"min":0,"max":"precision"}],"platforms":["XSC","XSA","HDI"]},
+  {"name":"DecimalFloat","sqlType":"DECIMAL","platforms":["XSC","XSA","HDI"]},
+  {"name":"BinaryFloat","sqlType":"DOUBLE","platforms":["XSC","XSA","HDI"]},
+  {"name":"LocalDate","sqlType":"DATE","platforms":["XSC","XSA","HDI"]},
+  {"name":"LocalTime","sqlType":"TIME","platforms":["XSC","XSA","HDI"]},
+  {"name":"UTCDateTime","sqlType":"SECONDDATE","platforms":["XSC","XSA","HDI"]},
+  {"name":"UTCTimestamp","sqlType":"TIMESTAMP","platforms":["XSC","XSA","HDI"]},
+  {"name":"Boolean","sqlType":"BOOLEAN","platforms":["XSC","XSA","HDI"]},
+  {"name":"hana.ALPHANUM","sqlType":"ALPHANUM","arguments":[{"min":1,"max":127}],"platforms":["XSC","XSA","HDI"]},
+  {"name":"hana.SMALLINT","sqlType":"SMALLINT","platforms":["XSC","XSA","HDI"]},
+  {"name":"hana.TINYINT","sqlType":"TINYINT","platforms":["XSC","XSA","HDI"]},
+  {"name":"hana.REAL","sqlType":"REAL","platforms":["XSC","XSA","HDI"]},
+  {"name":"hana.SMALLDECIMAL","sqlType":"SMALLDECIMAL","platforms":["XSC","XSA","HDI"]},
+  {"name":"hana.VARCHAR","sqlType":"VARCHAR","arguments":[{"min":1,"max":5000}],"platforms":["XSC","XSA","HDI"]},
+  {"name":"hana.CLOB","sqlType":"CLOB","platforms":["XSC","XSA","HDI"]},
+  {"name":"hana.BINARY","platforms":["XSC","XSA","HDI"]},
+  {"name":"hana.ST_POINT","sqlType":"ST_POINT","arguments":[{"min":0,"max":2147483647}],"optionalArguments":true,"platforms":["XSC","XSA","HDI"]},
+  {"name":"hana.ST_GEOMETRY","sqlType":"ST_GEOMETRY","arguments":[{"min":0,"max":2147483647}],"optionalArguments":true,"platforms":["XSC","XSA","HDI"]},
+  {"name":"hana.CHAR","platforms":["XSA","HDI"]},
+  {"name":"hana.NCHAR","platforms":["XSA","HDI"]},
+  {"name":"hana.SHORTTEXT","platforms":["XSA","HDI"]},
+  {"name":"hana.TEXT","platforms":["XSA","HDI"]},
+  {"name":"hana.BINTEXT","platforms":["XSA","HDI"]},
 ];

@@ -7,6 +7,7 @@ import { parseClassicKv, type KvValueNode } from '../formatter/classic-kv';
 import { isKeyValueArtifact } from '../formatter/detect';
 import { RESERVED } from '../formatter/keywords';
 import type { Token } from '../formatter/tokenizer';
+import { cdsSqlType } from './cds-types';
 import { findObjectProp, parseJsonAst, type JsonAstNode, type JsonObjectNode } from './json-parser';
 import {
   LIBRARY_MEMBER_STARTERS,
@@ -655,9 +656,13 @@ function libraryMembers(code: readonly Token[], beginIdx: number, end: number, t
 
 // ---- CDS (§2.4) ----------------------------------------------------------------------------------------------------
 
-/** The elements of an entity body `{ ... }`: columns (§2.4), and associations, which go to `relations` (§2.8). */
-function cdsElements(toks: readonly CdsToken[], open: number, close: number, relations: CdsRelation[]): IndexedColumn[] {
+/**
+ * The elements of an entity body `{ ... }`: columns (§2.4), and associations, which go to `relations` (§2.8). Not
+ * complete with a managed association or an inline structure, whose columns are not listed.
+ */
+function cdsElements(toks: readonly CdsToken[], open: number, close: number, relations: CdsRelation[]): QueryColumns {
   const out: IndexedColumn[] = [];
+  let complete = true;
   let i = open + 1;
   while (i < close) {
     while (i < close && toks[i].type === 'annot') i = cdsSkipAnnotation(toks, i);
@@ -683,6 +688,7 @@ function cdsElements(toks: readonly CdsToken[], open: number, close: number, rel
       if (first === 'association' || first === 'composition') {
         const relation = cdsAssociation(toks, i, typeStart, end, cdsName(nameTok), { key });
         if (relation) relations.push(relation);
+        if (relation?.relation.kind !== 'unmanaged-association') complete = false;
       } else {
         let t = typeStart;
         let notNull = false;
@@ -699,10 +705,10 @@ function cdsElements(toks: readonly CdsToken[], open: number, close: number, rel
         for (let n = typeStart; n < t; n++) type += (n > typeStart && toks[n].wsBefore ? ' ' : '') + toks[n].text;
         out.push({ name: cdsName(nameTok), type, key, notNull: notNull || key, nameStart: nameTok.start, nameEnd: nameTok.end });
       }
-    }
+    } else if (!skip && k < end) complete = false;
     i = end + 1;
   }
-  return out;
+  return { columns: out, complete };
 }
 
 /**
@@ -807,6 +813,8 @@ function cds(text: string, base: Base): FileSchemaContent {
   const found: { schema: string | null } = { schema: null };
   const definitions = new Set<string>();
   const usings = new Map<string, string>();
+  /** The names of the file's `type` definitions and contexts: no primitive types (§2.4 SQL types). */
+  const typeNames = new Set<string>();
   /** The relations of `objects`, by index, and the contexts around them: their targets may be declared further down. */
   const declared: { relations: readonly CdsRelation[]; scope: readonly string[] }[] = [];
 
@@ -843,6 +851,7 @@ function cds(text: string, base: Base): FileSchemaContent {
         if (open < 0) return;
         const close = cdsClose(toks, open);
         definitions.add([...prefix, cdsName(nameTok)].join('.'));
+        typeNames.add(cdsName(nameTok));
         walk(open + 1, close, [...prefix, cdsName(nameTok)], depth + 1);
         j = close + 1;
         continue;
@@ -866,7 +875,7 @@ function cds(text: string, base: Base): FileSchemaContent {
         definitions.add(full);
         const cols = view
           ? cdsViewColumns(toks, open, close, new Set(relations.map((r) => r.relation.name ?? '')))
-          : { columns: cdsElements(toks, open, close, relations), complete: true };
+          : cdsElements(toks, open, close, relations);
         let next = close + 1;
         if (lower(toks[next]) === 'technical') {
           const tcOpen = toks.findIndex((x, k) => k > next && x.text === '{');
@@ -894,6 +903,8 @@ function cds(text: string, base: Base): FileSchemaContent {
         j = next;
         continue;
       }
+      const typeName = w === 'type' ? nameTok : w === 'table' && lower(nameTok) === 'type' ? toks[j + 2] : undefined;
+      if (isCdsName(typeName)) typeNames.add(cdsName(typeName));
       j = cdsSkipDefinition(toks, j);
       if (toks[j]?.text === '}') j++;
     }
@@ -901,13 +912,19 @@ function cds(text: string, base: Base): FileSchemaContent {
   walk(i, toks.length, [], 0);
   const { schema } = found;
   const names = { namespace, schema, definitions, objects: new Set(objects.map((o) => o.name)), usings };
+  const declaredNames = new Set([...typeNames, ...usings.keys()]);
+  const withSqlType = (c: IndexedColumn): IndexedColumn => {
+    const sqlType = cdsSqlType(c.type, declaredNames);
+    return sqlType === undefined ? c : { ...c, sqlType };
+  };
   const complete = objects.map((o, n) => {
     const relations = declared[n].relations.map(({ target, relation }) => ({
       ...relation,
       target: cdsReference(target, declared[n].scope, names),
       written: target.written,
     }));
-    return { ...o, schema, ...(relations.length > 0 ? { relations } : {}) };
+    const columns = o.kind === 'table' ? { columns: o.columns?.map(withSqlType) } : {};
+    return { ...o, schema, ...columns, ...(relations.length > 0 ? { relations } : {}) };
   });
   return { objects: complete, declaredNamespace: namespace || undefined };
 }
