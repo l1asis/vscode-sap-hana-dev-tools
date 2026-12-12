@@ -16,6 +16,7 @@ import {
   type IndexedObjectKind,
   type IndexedParameter,
   type ObjectReference,
+  type ResolvedRelation,
   type SchemaIndex,
 } from '../analyzer/schema-index';
 import { calleesOf } from '../analyzer/sqlscript-callees';
@@ -29,6 +30,7 @@ import {
   visibleSources,
   type VisibleSource,
 } from './column-scope';
+import { conditionsBetween, joinAt, relatedObjects, type JoinCondition, type JoinPlace } from './join-conditions';
 
 // ---- tokens --------------------------------------------------------------------------------------------------------
 
@@ -341,7 +343,8 @@ export interface WorkspaceCompletion {
   readonly label: string;
   readonly insertText: string;
   readonly filterText: string;
-  readonly kind: 'view' | 'function' | 'module' | 'field';
+  /** `relation`: the condition of a join, alone or after the joined object; before all other candidates (§6.8). */
+  readonly kind: 'view' | 'function' | 'module' | 'field' | 'relation';
   readonly detail: string;
   readonly documentation: string;
   readonly replaceStart: number;
@@ -383,13 +386,15 @@ function fragmentAt(text: string, offset: number, inQuote: boolean): Fragment {
 
 /**
  * Workspace completions at `offset` (§6.2), or `null` when the position is none of the index. `inQuote`: the cursor is
- * inside an open double-quoted name. Comments and strings are excluded by the caller.
+ * inside an open double-quoted name. `cased`: writes a keyword in the letter case of the user. Comments and strings are
+ * excluded by the caller.
  */
 export function getWorkspaceCompletions(
   text: string,
   offset: number,
   index: SchemaIndex,
-  inQuote: boolean
+  inQuote: boolean,
+  cased: (keyword: string) => string = (keyword) => keyword
 ): WorkspaceCompletion[] | null {
   const frag = fragmentAt(text, offset, inQuote);
   if (frag.start < 0) return null;
@@ -398,6 +403,12 @@ export function getWorkspaceCompletions(
   const last = before[before.length - 1];
 
   const blanked = withoutFragment(text, frag, offset, replaceEnd);
+  /** The join whose condition the token after `prev` starts, or the object after its `JOIN` (§6.8). */
+  const joinAfter = (prev: Token | undefined): JoinPlace | null => {
+    if ((up(prev) !== 'ON' && up(prev) !== 'JOIN') || /[A-Za-z0-9_$#]/.test(text[replaceEnd] ?? '')) return null;
+    const code = codeOf(blanked);
+    return joinAt(index, blanked, code, tokenAt(code, prev!.end), replaceEnd);
+  };
 
   // `:<table variable>.`: a cell, or a column in a query; at the start of a statement only an operator can follow
   const named = before.length - 2;
@@ -426,19 +437,25 @@ export function getWorkspaceCompletions(
     }
     if (twoParts || !index.schemas().includes(qualifier)) return null;
     const position = objectPositionAt(before, before.length - 2);
-    return objectCandidates(index, frag, replaceEnd, position, qualifier);
+    // the `JOIN` of `WITH ASSOCIATIONS (...)` is at no object position
+    const join = position === 'relation' ? joinAfter(before[before.length - 3]) : null;
+    const joined = join ? joinedObjects(index, join, frag, replaceEnd, qualifier, cased) : [];
+    return [...joined, ...objectCandidates(index, frag, replaceEnd, position, qualifier)];
   }
 
   const position = objectPositionAt(before, before.length);
+  const join = joinAfter(last);
+  const conditions = join?.word === 'ON' ? joinConditions(index, join, frag, replaceEnd, cased) : [];
   // `LIKE` names a type in a declaration and starts an operand in a condition
   if (!position || position === 'type') {
     const code = codeOf(blanked);
     const place = columnPlaceAt(code, tokenAt(code, frag.start));
     const scopes = place ? visibleSources(place, index, tableVariablesOf(blanked, index), frag.start) : [];
-    if (place && scopes.some((s) => s.length > 0)) return unqualifiedItems(index, scopes, place.target, frag, replaceEnd);
+    if (place && scopes.some((s) => s.length > 0)) return [...conditions, ...unqualifiedItems(index, scopes, place.target, frag, replaceEnd)];
   }
   if (!position) return null;
-  return objectCandidates(index, frag, replaceEnd, position, undefined);
+  const joined = join?.word === 'JOIN' ? joinedObjects(index, join, frag, replaceEnd, undefined, cased) : [];
+  return [...joined, ...objectCandidates(index, frag, replaceEnd, position, undefined)];
 }
 
 /** The text with white space in place of the name at the cursor, so that an open `"` does not hide what follows. */
@@ -513,6 +530,32 @@ function unqualifiedItems(
   return items.filter((i) => !inserts.has(i.insertText) && !!inserts.add(i.insertText));
 }
 
+interface ObjectCandidate {
+  readonly object: IndexedObject;
+  /** The reference text without quotes. */
+  readonly full: string;
+  readonly filterText: string;
+}
+
+/** The objects that the position takes and the typed name starts, each reference text once (§6.2). */
+function objectsStarting(index: SchemaIndex, frag: Fragment, position: ObjectPosition | null, schema: string | undefined): ObjectCandidate[] {
+  const out: ObjectCandidate[] = [];
+  const seen = new Set<string>();
+  const typedUpper = frag.typed.toUpperCase();
+  for (const o of index.objects()) {
+    if (!fits(o, position) || (schema !== undefined && o.schema !== schema)) continue;
+    const full = fullNameOf(o, index.namespaceOf(o));
+    if (seen.has(full)) continue;
+    const matches = frag.quoted
+      ? full.startsWith(frag.typed)
+      : !frag.typed || full.toUpperCase().startsWith(typedUpper) || o.name.toUpperCase().startsWith(typedUpper);
+    if (!matches) continue;
+    seen.add(full);
+    out.push({ object: o, full, filterText: frag.quoted ? `"${full}` : `${o.name} ${full}` });
+  }
+  return out;
+}
+
 function objectCandidates(
   index: SchemaIndex,
   frag: Fragment,
@@ -520,31 +563,80 @@ function objectCandidates(
   position: ObjectPosition | null,
   schema: string | undefined
 ): WorkspaceCompletion[] {
-  const out: WorkspaceCompletion[] = [];
-  const seen = new Set<string>();
-  const typedUpper = frag.typed.toUpperCase();
-  for (const o of index.objects()) {
-    if (!fits(o, position) || (schema !== undefined && o.schema !== schema)) continue;
-    const full = fullNameOf(o, index.namespaceOf(o));
-    const insertText = quoteNamePart(full);
-    if (seen.has(insertText)) continue;
-    const matches = frag.quoted
-      ? full.startsWith(frag.typed)
-      : !frag.typed || full.toUpperCase().startsWith(typedUpper) || o.name.toUpperCase().startsWith(typedUpper);
-    if (!matches) continue;
-    seen.add(insertText);
-    out.push({
-      label: full,
-      insertText,
-      filterText: frag.quoted ? `"${full}` : `${o.name} ${full}`,
-      kind: kindOf(o),
-      detail: detailOf(index, o),
-      documentation: objectCard(index, o),
-      replaceStart: frag.start,
-      replaceEnd,
-    });
-  }
-  return out;
+  return objectsStarting(index, frag, position, schema).map(({ object, full, filterText }) => ({
+    label: full,
+    insertText: quoteNamePart(full),
+    filterText,
+    kind: kindOf(object),
+    detail: detailOf(index, object),
+    documentation: objectCard(index, object),
+    replaceStart: frag.start,
+    replaceEnd,
+  }));
+}
+
+// ---- join conditions (§6.8) ----------------------------------------------------------------------------------------
+
+/** `foreign key FK_CUSTOMER`, `association buyer`. */
+const relationLabel = ({ relation }: ResolvedRelation): string =>
+  `${relation.kind === 'foreign-key' ? 'foreign key' : 'association'}${relation.name !== undefined ? ` ${relation.name}` : ''}`;
+
+/** The path of the file that declares a relation: a `.hdbconstraint`, or that of the object. */
+const relationPath = ({ relation, source }: ResolvedRelation): string => ('path' in relation ? relation.path : source!.path);
+
+function conditionItem(
+  index: SchemaIndex,
+  condition: JoinCondition,
+  text: string,
+  filterText: string,
+  frag: Fragment,
+  replaceEnd: number,
+  joined?: IndexedObject
+): WorkspaceCompletion {
+  const [first] = condition.relations;
+  const lines = condition.relations.map((r) => `_${relationLabel(r)} of ${referenceText(index, r.source!)}_ · \`${relationPath(r)}\``);
+  return {
+    label: text,
+    insertText: text,
+    filterText,
+    kind: 'relation',
+    detail: `${relationLabel(first)} · ${relationPath(first)}`,
+    documentation: [`\`\`\`sql\n${condition.text}\n\`\`\``, ...new Set(lines), ...(joined ? [objectCard(index, joined)] : [])].join('\n\n'),
+    replaceStart: frag.start,
+    replaceEnd,
+  };
+}
+
+/** The conditions after the `ON` of a join. A typed word matches the start of any name in them. */
+function joinConditions(index: SchemaIndex, join: JoinPlace, frag: Fragment, replaceEnd: number, cased: (keyword: string) => string): WorkspaceCompletion[] {
+  const typed = frag.typed.toUpperCase();
+  const starts = (name: string): boolean =>
+    frag.quoted ? name.startsWith(`"${frag.typed}`) : name.replace(/^"/, '').toUpperCase().startsWith(typed);
+  const conditions = join.right.flatMap((right) => join.left.flatMap((left) => conditionsBetween(index, right, left, cased('AND'))));
+  return conditions.filter((c) => c.names.some(starts)).map((c) => conditionItem(index, c, c.text, c.text, frag, replaceEnd));
+}
+
+/** The objects after `JOIN` that have a relation to a table of its left operand, each with the condition. */
+function joinedObjects(
+  index: SchemaIndex,
+  join: JoinPlace,
+  frag: Fragment,
+  replaceEnd: number,
+  schema: string | undefined,
+  cased: (keyword: string) => string
+): WorkspaceCompletion[] {
+  const related = relatedObjects(index, join.left);
+  if (related.size === 0) return [];
+  return objectsStarting(index, frag, 'relation', schema).flatMap(({ object, full, filterText }) => {
+    if (join.taken.has(full)) return [];
+    const objects = index.resolveAll({ ...(schema !== undefined ? { schema } : {}), name: full });
+    if (!objects.some((o) => related.has(o))) return [];
+    const written = quoteNamePart(full);
+    const right = { written, objects };
+    return join.left
+      .flatMap((left) => conditionsBetween(index, right, left, cased('AND')))
+      .map((c) => conditionItem(index, c, `${written} ${cased('ON')} ${c.text}`, filterText, frag, replaceEnd, object));
+  });
 }
 
 // ---- hover and definition (§6.4, §6.6) -----------------------------------------------------------------------------

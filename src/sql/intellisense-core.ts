@@ -87,7 +87,8 @@ export type SqlCompletionKind =
   | 'file'
   | 'property'
   | 'view'
-  | 'field';
+  | 'field'
+  | 'relation';
 
 export interface SqlCompletionCandidate {
   readonly label: string;
@@ -634,7 +635,7 @@ function fromObjectCompletion(o: ObjectCompletion, sortPrefix: string): SqlCompl
   };
 }
 
-/** A workspace object or column as a completion candidate, before the keywords (workspace-index.md §6.2). */
+/** A workspace object, column or join condition as a completion candidate, before the keywords (workspace-index.md §6.2). */
 function fromWorkspaceCompletion(c: WorkspaceCompletion): SqlCompletionCandidate {
   return {
     label: c.label,
@@ -643,7 +644,7 @@ function fromWorkspaceCompletion(c: WorkspaceCompletion): SqlCompletionCandidate
     kind: c.kind,
     detail: c.detail,
     documentation: c.documentation,
-    sortPrefix: '0',
+    sortPrefix: c.kind === 'relation' ? '00' : '0',
     replaceStart: c.replaceStart,
     replaceEnd: c.replaceEnd,
   };
@@ -688,7 +689,7 @@ export function getSqlCompletions(
       : null;
   if (objects && !sysObjects) return objects.items.map((o) => fromObjectCompletion(o, '0'));
   // Objects and columns of the workspace schema index (workspace-index.md §6.2)
-  const workspace = getWorkspaceCompletions(text, offset, options.schemaIndex ?? NO_INDEX, state.inDoubleQuote);
+  const workspace = getWorkspaceCompletions(text, offset, options.schemaIndex ?? NO_INDEX, state.inDoubleQuote, (w) => applyCase(w, options.keywordCase));
   if (state.inDoubleQuote) return (workspace ?? []).map(fromWorkspaceCompletion);
 
   const { masked } = state;

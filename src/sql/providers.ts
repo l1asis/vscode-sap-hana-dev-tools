@@ -99,6 +99,8 @@ function toVsCodeCompletionKind(kind: SqlCompletionKind): vscode.CompletionItemK
       return vscode.CompletionItemKind.Struct;
     case 'field':
       return vscode.CompletionItemKind.Field;
+    case 'relation':
+      return vscode.CompletionItemKind.Reference;
   }
 }
 

@@ -85,6 +85,21 @@ test('completion after FROM lists a fixture table with its kind, columns and pat
   assert.equal(view?.detail, 'view · 2 columns · db/src/OPEN_ORDERS.hdbview');
 });
 
+test('completion after ON and JOIN offers the condition of a foreign key before everything else', async () => {
+  const first = async (content: string): Promise<[string, vscode.CompletionItem]> => {
+    const doc = await sqlDocument(content);
+    const list = await vscode.commands.executeCommand<vscode.CompletionList>('vscode.executeCompletionItemProvider', doc.uri, doc.positionAt(content.length));
+    const order = (item: vscode.CompletionItem): string => item.sortText ?? labelOf(item);
+    const item = list.items.reduce((a, b) => (order(b) < order(a) ? b : a));
+    return [labelOf(item), item];
+  };
+  const [condition, item] = await first('SELECT * FROM INVOICES i JOIN ORDERS o ON ');
+  assert.equal(condition, 'o.ORDER_ID = i.ORDER_ID');
+  assert.equal(item.kind, vscode.CompletionItemKind.Reference);
+  assert.equal(item.detail, 'foreign key FK_INVOICE_ORDER · db/src/INVOICES.hdbtable');
+  assert.equal((await first('SELECT * FROM INVOICES i JOIN '))[0], 'ORDERS ON ORDERS.ORDER_ID = i.ORDER_ID');
+});
+
 test('Go to Definition opens the defining file at the object name', async () => {
   const doc = await sqlDocument('SELECT * FROM ORDERS');
   const locations = await vscode.commands.executeCommand<vscode.Location[]>(
