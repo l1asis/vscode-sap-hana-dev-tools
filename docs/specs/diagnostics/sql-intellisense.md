@@ -195,6 +195,44 @@ SAP HANA hint (<platform badges>) · <hintCategory>. [Deprecated.]
 
 The description is our own text (SPEC_RULES.md §1 rule 9); the syntax lines and the category are the guide's facts.
 
+### 2.10 Types, Keywords and System Variables on Hover `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+
+Every word with a scoped role in `sql-keywords.json` has a card that says what it does. The same card is the documentation of its completion item.
+
+````text
+```sql
+<syntax lines of the word, or its name>
+```
+
+<description>
+
+<facts of a data type>
+
+SAP HANA <kind> (<platform badges>).
+
+<platform note of §11.5, when the target platforms miss the word>
+````
+
+- **`description`** is required for every word with a scoped role. The only exception is a word that is always the documented function of the same name (`CURRENT_DATE`, `SESSION_USER`): it shows the function card (§6.2).
+- **`syntax`** gives the usual forms, not the whole production. `<name>` is a placeholder, `[ ]` optional, `{ | }` a choice. A form too long for one line has line breaks, with the clauses indented by two spaces.
+- A word with several meanings names the most common one first. A word that the guides only list, such as the reserved word `LATERAL`, says that they document no syntax for it.
+
+**Facts of a data type** (`src/sql/type-facts.ts`) come from `type-conversions.json` (`type-rules.md` §7.1), never from the description, so the card and the type checks give the same limits:
+
+| Fact | Shown for |
+| :--- | :--- |
+| Range | numeric types with bounds, datetime types. A Cloud range that differs is added, or replaces the other when the target is Cloud alone. |
+| Length | character and binary types: bounds, the default in a definition and in DML, and the largest length of a SQLScript variable |
+| Precision, scale | `DECIMAL`, with the limits of the form without arguments; `SMALLDECIMAL` |
+| Dimension | vector types |
+| Elements, element types | `ARRAY` |
+| Synonyms | a type with other names (`INTEGER`: `INT`) |
+| Same as | a synonym, followed by the limits of the type it stands for. `FLOAT` lists its types by argument. `VARCHAR` and `CLOB` are synonyms on SAP HANA Cloud only. |
+
+A type without a limit in the catalog (`REAL`, `TIME`, `BLOB`) shows none.
+
+**Type or function:** `CHAR` and `NCHAR` name a data type and a function. Before `(`, the word is the type after `AS` (`CAST(a AS CHAR(10))`) and after a name (`c CHAR(10)`, `"C" CHAR(10)`). After a control flow word, a query word or a word operator, and after `DEFAULT`, `ESCAPE` or punctuation, it is the function (`SELECT CHAR(65)`).
+
 ---
 
 ## 6. Built-in SQL Function Documentation `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
