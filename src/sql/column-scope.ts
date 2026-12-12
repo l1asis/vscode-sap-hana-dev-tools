@@ -1,0 +1,352 @@
+/**
+ * The tables whose columns a name in a SQL statement may read, for completion and hover
+ * (docs/specs/diagnostics/workspace-index.md §6.3). The text around the cursor may be incomplete, so the position is
+ * found by walking back from it: to the clause, the statement, and the queries around a subquery. Pure TypeScript, no
+ * VS Code dependency.
+ */
+import { COLUMN_SLOT_PREV, QUERY_CLAUSES, SET_OPERATORS } from '../analyzer/keyword-sets';
+import {
+  cteColumns,
+  sourceColumns,
+  sourcesNamed,
+  type ObjectColumns,
+  type QueryCte,
+  type QuerySource,
+  type ResultColumn,
+  type ResultColumns,
+} from '../analyzer/query-columns';
+import { fromSources, readCtes, readSelect, readSource } from '../analyzer/query-shape';
+import { closeOf, findTop, isName, readName, up } from '../analyzer/schema-tokens';
+import type { IndexedObject, ObjectReference, SchemaIndex } from '../analyzer/schema-index';
+import type { Token } from '../formatter/tokenizer';
+
+/** One query or DML statement around the position. */
+interface Scope {
+  readonly sources: readonly QuerySource[];
+  /** The names that the select list gives its items. */
+  readonly aliases: ReadonlySet<string>;
+}
+
+export interface ColumnPlace {
+  /** The statement at the position, then the queries around it whose columns a subquery may read. */
+  readonly scopes: readonly Scope[];
+  /** The `WITH` queries that are visible, each after those it may read. */
+  readonly ctes: readonly QueryCte[];
+  /** The clause of the innermost statement: `SELECT`, `WHERE`, `ON`, ... */
+  readonly clause: string;
+  /** The position takes the name of a column of the changed table alone: a column list, the left side of `SET`. */
+  readonly target: boolean;
+}
+
+/** A table reference with its columns. */
+export interface VisibleSource {
+  readonly source: QuerySource;
+  /** The object of the index that the reference names (§3.3); absent for a query of the statement. */
+  readonly object?: IndexedObject;
+  /** Absent when they are not known. */
+  readonly result?: ResultColumns;
+}
+
+/** The clauses of a query or DML statement whose expressions read columns. */
+const EXPRESSION_CLAUSE = /^(?:SELECT|WHERE|GROUP|HAVING|ORDER|ON|SET)$/;
+const CLAUSE_WORD = (w: string): boolean => QUERY_CLAUSES.includes(w) || /^(?:JOIN|ON|SET|VALUES|USING)$/.test(w);
+/** Words before a `(` that holds no expression: a query, a window or a clause of its own starts there. */
+const NO_EXPRESSION_PAREN = /^(?:EXISTS|OVER|GROUP|FROM|JOIN|LATERAL|HINT|TABLE|AS|WITH|LIMIT|TOP)$/;
+
+/** One parenthesis level, read from a position back to the token that opens it. */
+interface Level {
+  /** The word that starts the innermost statement before the position on this level, or `-1`. */
+  readonly statement: number;
+  /** The last clause word before the position, after `statement`. */
+  readonly clause: string;
+  /** The `(` around the level, or `-1` at the start of the statement. */
+  readonly open: number;
+  /** The `WITH` of a `WITH` clause on the level before the position, or `-1`. */
+  readonly with: number;
+}
+
+/** The statement word at `i`, or `''`. A word of a clause (`FOR UPDATE`, `WHEN MATCHED THEN UPDATE SET`) is none. */
+function statementWord(code: readonly Token[], i: number): string {
+  const w = up(code[i]);
+  const next = code[i + 1];
+  switch (w) {
+    case 'SELECT':
+      return w;
+    case 'MERGE':
+      return up(next) === 'INTO' ? w : '';
+    case 'UPDATE':
+      return up(code[i - 1]) !== 'FOR' && up(next) !== 'SET' && (next?.type === 'var' || next?.text === ':' || isName(next)) ? w : '';
+    case 'DELETE':
+      return up(next) === 'FROM' || up(next) === 'HISTORY' ? w : '';
+    case 'INSERT':
+      return up(next) === 'INTO' ? w : '';
+    case 'UPSERT':
+    case 'REPLACE':
+      return isName(next) ? w : '';
+    default:
+      return '';
+  }
+}
+
+function levelBefore(code: readonly Token[], from: number): Level {
+  let depth = 0;
+  let statement = -1;
+  let clause = '';
+  let withAt = -1;
+  let i = from - 1;
+  for (; i >= 0; i--) {
+    const t = code[i].text;
+    if (t === ')' || t === ']') depth++;
+    else if (t === '(' || t === '[') {
+      if (depth === 0) break;
+      depth--;
+    } else if (depth === 0) {
+      if (t === ';') return { statement, clause, open: -1, with: withAt };
+      const w = up(code[i]);
+      if (!w || code[i - 1]?.text === '.') continue;
+      if (statement < 0) {
+        if (statementWord(code, i)) statement = i;
+        // `WITHIN GROUP (...)` is no clause
+        else if (!clause && CLAUSE_WORD(w) && up(code[i - 1]) !== 'WITHIN') clause = w;
+      }
+      if (withAt < 0 && w === 'WITH' && isName(code[i + 1]) && (up(code[i + 2]) === 'AS' || code[i + 2]?.text === '(')) withAt = i;
+    }
+  }
+  return { statement, clause, open: i, with: withAt };
+}
+
+/** `true` when an operand may start before the token `k`. */
+function startsOperand(code: readonly Token[], k: number): boolean {
+  const prev = code[k - 1];
+  const before = code[k - 2];
+  if (!prev) return false;
+  if (prev.text === '*') {
+    // `SELECT *`, `o.*`: the item is complete
+    return !!before && before.text !== ',' && before.text !== '.' && before.text !== '(' && !COLUMN_SLOT_PREV.has(up(before)) && up(code[k - 3]) !== 'TOP';
+  }
+  if (prev.type === 'op' || prev.text === ',') return true;
+  if (prev.text === '(') return !NO_EXPRESSION_PAREN.test(up(before));
+  if (prev.type === 'number') return up(before) === 'TOP';
+  const w = up(prev);
+  if (!COLUMN_SLOT_PREV.has(w) || before?.text === '.') return false;
+  if (w !== 'WHEN' && w !== 'THEN' && w !== 'ELSE') return true;
+  // `CASE` is open; a `WHEN MATCHED THEN` of `MERGE` and a branch of `IF` take a statement
+  let open = 0;
+  let depth = 0;
+  for (let i = k - 2; i >= 0 && code[i].text !== ';'; i--) {
+    const t = code[i].text;
+    if (t === ')') depth++;
+    else if (t === '(' && --depth < 0) break;
+    if (depth > 0) continue;
+    if (up(code[i]) === 'END') open--;
+    else if (up(code[i]) === 'CASE' && ++open > 0) return true;
+  }
+  return false;
+}
+
+/** The end of the statement or subquery that starts at `i`: the `;` or the `)` after it. */
+function endOf(code: readonly Token[], i: number): number {
+  let depth = 0;
+  for (let k = i; k < code.length; k++) {
+    const t = code[k].text;
+    if (t === '(') depth++;
+    else if (t === ')' && --depth < 0) return k;
+    else if (t === ';') return k;
+  }
+  return code.length;
+}
+
+/** The index of the first of `words` on the level of the statement in `[a, b)`, or `b`. */
+function firstOf(code: readonly Token[], a: number, b: number, words: readonly string[]): number {
+  return Math.min(b, ...words.map((w) => findTop(code, a, b, w)).filter((i) => i >= 0));
+}
+
+/** The words after the changed table, and after the tables of `FROM` and `USING`, of a DML statement. */
+const AFTER_TARGET = ['FROM', 'SET', 'WHERE', 'USING', 'VALUES', 'SELECT', 'WITH'];
+const AFTER_FROM = ['SET', 'WHERE', 'WITH'];
+
+/** The tables of the DML statement at `i`, the changed one first; `merged` are those of a `MERGE` without it. */
+function dmlSources(code: readonly Token[], i: number, word: string): { target: QuerySource | undefined; sources: QuerySource[]; merged?: QuerySource[] } {
+  const end = endOf(code, i);
+  const first = (a: number): QuerySource | undefined => {
+    const [source] = readSource(code, a, firstOf(code, a, end, AFTER_TARGET));
+    // `INSERT INTO t AS a (c1, c2)`: the list names columns of the table, not of the alias
+    return source && { ...source, columns: undefined };
+  };
+  switch (word) {
+    case 'MERGE': {
+      const target = first(i + 2);
+      const using = findTop(code, i, end, 'USING');
+      const merged = using >= 0 ? readSource(code, using + 1, firstOf(code, using + 1, end, ['ON'])) : [];
+      return { target, sources: [...(target ? [target] : []), ...merged], merged };
+    }
+    case 'UPDATE': {
+      const a = up(code[i + 1]) === 'TOP' ? i + 3 : i + 1;
+      const written = first(a);
+      const from = findTop(code, a, end, 'FROM');
+      const others = from >= 0 ? fromSources(code, from + 1, firstOf(code, from + 1, end, AFTER_FROM)) : [];
+      // `UPDATE o SET ... FROM orders AS o`: the changed table is an item of the `FROM` clause
+      const listed = written?.ref && written.ref.schema === undefined ? others.find((s) => s.name === written.ref!.name) : undefined;
+      const target = listed ?? written;
+      return { target, sources: [...(target && !listed ? [target] : []), ...others] };
+    }
+    case 'DELETE': {
+      const target = first(findTop(code, i, end, 'FROM') + 1);
+      return { target, sources: target ? [target] : [] };
+    }
+    default: {
+      const target = first(up(code[i + 1]) === 'INTO' ? i + 2 : i + 1);
+      return { target, sources: target ? [target] : [] };
+    }
+  }
+}
+
+/** `true` when the `(` at `open` is the column list of the `INSERT INTO`, `UPSERT` or `REPLACE` at `i`. */
+function isColumnList(code: readonly Token[], i: number, open: number): boolean {
+  let j = readName(code, up(code[i + 1]) === 'INTO' ? i + 2 : i + 1)?.next ?? -1;
+  if (up(code[j]) === 'PARTITION') j = code[j + 1]?.text === '(' ? closeOf(code, j + 1) + 1 : j + 2;
+  if (up(code[j]) === 'AS') j++;
+  if (j < open && isName(code[j]) && up(code[j]) !== 'VALUES') j++;
+  return j === open;
+}
+
+const NO_ALIASES: ReadonlySet<string> = new Set();
+
+/**
+ * Where a name that stands between the tokens `k - 1` and `k` reads columns, or `null` when it reads none. `operand`:
+ * the name is written without a qualifier, so it must be at the start of an operand.
+ */
+export function columnPlaceAt(code: readonly Token[], k: number, operand = true): ColumnPlace | null {
+  if (operand && !startsOperand(code, k)) return null;
+  const scopes: Scope[] = [];
+  const withs: { at: number; end: number }[] = [];
+  let clause = '';
+  let target = false;
+  /** The `ON` of a join in parentheses, `FROM (a JOIN b ON |)`. */
+  let on = false;
+  /** In the arguments of a type, `CAST(x AS DECIMAL(|))`; the column list of `INSERT INTO t AS a (|)` looks the same. */
+  let typeArguments = false;
+  let from = k;
+  /** `crossed`: the parentheses between the position and the level. */
+  for (let crossed = 0; ; crossed++) {
+    const level = levelBefore(code, from);
+    if (level.with >= 0) withs.push({ at: level.with, end: from });
+    const { statement, open } = level;
+    const word = statement >= 0 ? statementWord(code, statement) : '';
+    if (word) {
+      let here = level.clause || (word === 'SELECT' ? word : '');
+      if (on && (here === 'FROM' || here === 'JOIN')) here = 'ON';
+      let scope: Scope | undefined;
+      if (word === 'SELECT') {
+        const { value } = readSelect(code, statement);
+        // `ORDER BY` after a set operator sorts the whole result
+        const sorts = here === 'ORDER' && SET_OPERATORS.has(setOperatorBefore(code, statement));
+        const names = value.items.flatMap((item) => (item.kind === 'column' && item.name !== undefined && item.from?.column !== item.name ? [item.name] : []));
+        if (!sorts && (EXPRESSION_CLAUSE.test(here) || !operand)) scope = { sources: value.sources, aliases: new Set(names) };
+      } else {
+        const { target: changed, sources, merged } = dmlSources(code, statement, word);
+        const prev = up(code[from - 1]) || code[from - 1]?.text;
+        const merges = word === 'MERGE';
+        const writes = merges || word === 'UPDATE';
+        // `SET |`, `SET a = 1, |`, `SET (|)`
+        const assigned = writes && here === 'SET' && (crossed === 0 ? prev === 'SET' || prev === ',' : crossed === 1 && prev === 'SET');
+        const listed = crossed === 1 && (merges ? prev === 'INSERT' : !writes && word !== 'DELETE' && isColumnList(code, statement, from));
+        if (listed || assigned) {
+          target = true;
+          scope = { sources: changed ? [changed] : [], aliases: NO_ALIASES };
+        } else if (merges && here === 'VALUES') scope = { sources: merged!, aliases: NO_ALIASES };
+        else if (EXPRESSION_CLAUSE.test(here) || (!operand && word !== 'INSERT')) scope = { sources, aliases: NO_ALIASES };
+      }
+      if (!scope) {
+        collectWiths(code, open, withs);
+        break;
+      }
+      if (scopes.length === 0) clause = here;
+      scopes.push(scope);
+      on = false;
+    } else if (level.clause === 'ON') on = true;
+    if (open < 0) break;
+    if (crossed === 0 && word === '' && up(code[open - 2]) === 'AS') typeArguments = true;
+    if (code[open].text === '[') return null;
+    // the query of a view or of a `WITH` clause reads nothing around it
+    if (up(code[open - 1]) === 'AS') {
+      if (scopes.length === 0) return null;
+      collectWiths(code, open, withs);
+      break;
+    }
+    from = open;
+  }
+  if (scopes.length === 0 || (typeArguments && !target)) return null;
+  const ctes = withs.reverse().flatMap((w) => readCtes(code, w.at, w.end).value.ctes);
+  return { scopes, ctes, clause, target };
+}
+
+/** The set operator before the `SELECT` at `i`, or `''`. */
+function setOperatorBefore(code: readonly Token[], i: number): string {
+  const w = up(code[i - 1]);
+  return w === 'ALL' || w === 'DISTINCT' ? up(code[i - 2]) : w;
+}
+
+/** Adds the `WITH` clauses of the levels around `from`. */
+function collectWiths(code: readonly Token[], from: number, withs: { at: number; end: number }[]): void {
+  for (let at = from; at >= 0; ) {
+    const level = levelBefore(code, at);
+    if (level.with >= 0) withs.push({ at: level.with, end: at });
+    at = level.open;
+  }
+}
+
+/** The table references of a place with the columns that the index gives them, by scope. */
+export function visibleSources(place: ColumnPlace, index: SchemaIndex): readonly (readonly VisibleSource[])[] {
+  const objectOf = (ref: ObjectReference): IndexedObject | undefined => {
+    const object = index.resolve(ref)?.object;
+    return object && index.columnOwner(object);
+  };
+  const read: ObjectColumns = (ref) => {
+    const object = objectOf(ref);
+    return object && index.resultOf(object);
+  };
+  const ctes = cteColumns(place.ctes, new Map(), read);
+  return place.scopes.map(({ sources }) =>
+    sources.map((source) => {
+      const { ref } = source;
+      const object = ref && !(ref.schema === undefined && ctes.has(ref.name)) ? objectOf(ref) : undefined;
+      return { source, object, result: sourceColumns(source, ctes, read) };
+    })
+  );
+}
+
+/** The reference that `qualifier` names: the innermost scope that has one counts. */
+export function qualifiedSource(scopes: readonly (readonly VisibleSource[])[], qualifier: string): VisibleSource | undefined {
+  for (const scope of scopes) {
+    const [source] = sourcesNamed(scope.map((v) => v.source), qualifier);
+    if (source) return scope.find((v) => v.source === source);
+  }
+  return undefined;
+}
+
+/** The column `name` of a table reference. */
+export function columnNamed(source: VisibleSource, name: string): ResultColumn | undefined {
+  return name === '' ? undefined : source.result?.columns.find((c) => c.name === name);
+}
+
+/**
+ * The column that `name` reads without a qualifier: the innermost scope that has the name counts, and it must have it
+ * in one table reference alone.
+ */
+export function unqualifiedColumn(
+  place: ColumnPlace,
+  scopes: readonly (readonly VisibleSource[])[],
+  name: string
+): { source: VisibleSource; column: ResultColumn } | undefined {
+  // `ORDER BY <alias>` reads the select list
+  if (/^(?:ORDER|GROUP|HAVING)$/.test(place.clause) && place.scopes[0].aliases.has(name)) return undefined;
+  for (const scope of scopes) {
+    const hits = scope.flatMap((source) => {
+      const column = columnNamed(source, name);
+      return column ? [{ source, column }] : [];
+    });
+    if (hits.length > 0) return hits.length === 1 ? hits[0] : undefined;
+  }
+  return undefined;
+}

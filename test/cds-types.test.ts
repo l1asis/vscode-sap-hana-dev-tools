@@ -277,7 +277,7 @@ test('index: a type, a context or an import of the file hides the primitive type
   assert.deepEqual(columns(content('context c { entity E { d : LocalDate; }; type LocalDate { y : Integer; }; };').objects[0]), ['d: ?']);
 });
 
-test('index: CDS view columns and the columns of other files have no sqlType', () => {
+test('index: a file gives the columns of a CDS view and of other files without sqlType', () => {
   const view = content('namespace app; view V as select from E { id, label as name };').objects[0];
   assert.deepEqual(columns(view), ['id: ?', 'name: ?']);
   assert.deepEqual(columns(content('COLUMN TABLE T (A INTEGER)', 'hdbtable', 'src/T.hdbtable').objects[0]), ['A: ?']);
@@ -311,6 +311,7 @@ const FILES: Record<string, [string, string]> = {
        entity Lot { key id : Integer; label : String(10); made : LocalTime; state : StateType; };
        entity Bin { key id : Integer; made : LocalTime; item : Association to Missing; };
        view Labels as select from Item { id, label, made };
+       view Loose as select from Item { id, made, parts.label as part, parts as all };
      };`,
   ],
   'old/stock.hdbdd': ['hdbdd', "namespace old;\n@Schema: 'STORE'\nentity stock { key ID : Integer; MADE : LocalTime; NOTE : String(4); };"],
@@ -379,14 +380,14 @@ test('HANA-LINT-411: a column of an entity, in full and in part, in a cell, a ro
   assert.deepEqual(findings(body, 'HANA-LINT-411', NO_FILES), []);
 });
 
-test('HANA-LINT-411: silent for another letter case, a CDS view, a type that no file defines and an association', () => {
+test('HANA-LINT-411: silent for another letter case, a path through an association, a type that no file defines and an association', () => {
   const body = [
     'DECLARE lt_item TABLE LIKE "app::shop.Item";',
-    'DECLARE lt_label TABLE LIKE "app::shop.Labels";',
+    'DECLARE lt_loose TABLE LIKE "app::shop.Loose";',
     'ev_stamp = ADD_NANO100(:lt_item.made[1], 1);',
-    'ev_stamp = ADD_NANO100(:lt_label."made"[1], 1);',
+    'ev_stamp = ADD_NANO100(:lt_loose."part"[1], 1);',
     'SELECT ADD_NANO100(made, 1) INTO ev_stamp FROM "app::shop.Item";',
-    'SELECT ADD_NANO100("made", 1) INTO ev_stamp FROM "app::shop.Labels";',
+    'SELECT ADD_NANO100("part", 1) INTO ev_stamp FROM "app::shop.Loose";',
     'SELECT ADD_NANO100("state", 1) INTO ev_stamp FROM "app::shop.Lot";',
     'SELECT ADD_NANO100("item.id", 1) INTO ev_stamp FROM "app::shop.Bin";',
   ];
@@ -406,6 +407,11 @@ test('HANA-LINT-412: an insert is checked when every column of the entity is kno
     `"none": Table variable 'lt' has no column "none".`,
     `:lv_time: Cannot insert a TIME value into column "due" of 'lt', which is declared as DATE: SAP HANA does not convert TIME to DATE.`,
   ]);
-  // A type and a target that no file defines, and a view: there may be other columns.
-  for (const name of ['app::shop.Lot', 'app::shop.Bin', 'app::shop.Labels']) assert.deepEqual(findings(insert(name), 'HANA-LINT-412'), [], name);
+  assert.deepEqual(findings(insert('app::shop.Labels'), 'HANA-LINT-412'), [
+    "(1): Table variable 'lt' has 3 columns, and this insert gives 1 value.",
+    `"none": Table variable 'lt' has no column "none".`,
+    `"due": Table variable 'lt' has no column "due".`,
+  ]);
+  // A type and a target that no file defines, and a view that publishes an association: there may be other columns.
+  for (const name of ['app::shop.Lot', 'app::shop.Bin', 'app::shop.Loose']) assert.deepEqual(findings(insert(name), 'HANA-LINT-412'), [], name);
 });

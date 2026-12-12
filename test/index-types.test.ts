@@ -22,7 +22,7 @@ const FILES: Record<string, [string, string]> = {
     'hdbtable',
     'COLUMN TABLE "app::orders" (id INTEGER PRIMARY KEY, amount DECIMAL(15, 2), created_at TIME, label NVARCHAR(20))',
   ],
-  'src/open_orders.hdbview': ['hdbview', 'VIEW "app::open_orders" AS SELECT id, created_at FROM "app::orders"'],
+  'src/open_orders.hdbview': ['hdbview', 'VIEW "app::open_orders" AS SELECT id, created_at, TO_TIME(created_at) AS late FROM "app::orders"'],
   'src/model.hdbcds': ['hdbcds', 'namespace app;\ncontext model {\n  entity Item {\n    key id : Integer;\n    created : LocalTime;\n  };\n};'],
   'src/f_time.hdbfunction': ['hdbfunction', 'FUNCTION "app::f_time" (IN iv_n INTEGER) RETURNS rv TIME AS BEGIN\n  rv = CURRENT_TIME;\nEND'],
   'src/f_bare.hdbfunction': ['hdbfunction', 'FUNCTION "app::f_bare" (IN iv_n INTEGER) RETURNS TIME AS BEGIN\nEND'],
@@ -116,6 +116,7 @@ test('TABLE LIKE and ROW LIKE take the columns of a table or view of the index; 
     'lv_stamp = ADD_NANO100(:lr_like.created_at, 1);',
     'lv_stamp = ADD_NANO100(:lv_time, 1);',
     'lv_stamp = ADD_NANO100(:lt_view.created_at[1], 1);',
+    'lv_stamp = ADD_NANO100(:lt_view.late[1], 1);',
     'lv_stamp = ADD_NANO100(:lt_cds.created[1], 1);',
     'lr_like.label = \'a label longer than twenty\';'
   );
@@ -123,6 +124,7 @@ test('TABLE LIKE and ROW LIKE take the columns of a table or view of the index; 
     nano(':lt_like.created_at[1]'),
     nano(':lr_like.created_at'),
     nano('lv_time'),
+    nano(':lt_view.created_at[1]'),
   ]);
   assert.deepEqual(findings(text, 'HANA-LINT-408', withIndex()), [
     "'a label longer than twenty': 'a label longer than twenty' has 26 characters, and NVARCHAR(20) holds 20.",
@@ -293,8 +295,8 @@ test('query: a column that is not certain stays unknown', () => {
     // a WITH name and a table variable hide the table
     'WITH "app::orders" AS (SELECT CURRENT_TIMESTAMP AS created_at FROM dummy) SELECT ADD_NANO100(created_at, 1) INTO lv_stamp FROM "app::orders";',
     'SELECT ADD_NANO100(created, 1) INTO lv_stamp FROM :it_orders;',
-    // a view column without type, a CDS element in another letter case, a table of another schema, a column the table does not have
-    'SELECT ADD_NANO100(created_at, 1) INTO lv_stamp FROM "app::open_orders";',
+    // a view column of an expression, a CDS element in another letter case, a table of another schema, a column the table does not have
+    'SELECT ADD_NANO100(late, 1) INTO lv_stamp FROM "app::open_orders";',
     'SELECT ADD_NANO100(created, 1) INTO lv_stamp FROM "app::model.Item";',
     'SELECT ADD_NANO100(created_at, 1) INTO lv_stamp FROM other."app::orders";',
     'SELECT ADD_NANO100(created, 1) INTO lv_stamp FROM "app::orders";',

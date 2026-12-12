@@ -66,6 +66,7 @@ Triggered for `xsjs`, `xsjslib`, covering:
 | `:` variable prefix (not `::` and not preceded by identifier) | Declared parameters (`IN`/`OUT`/`INOUT`) and `DECLARE` local variables/cursors/conditions in file | `:iv_id`, `:lt_items`, `:lv_total` |
 | `_SYS_STATISTICS.`, `_SYS_AFL.`, `SAP_PA_APL.`, `<schema>."` | Views, tables and AFL procedures of the schema (§7) | `_SYS_STATISTICS.HOST_SQL_PLAN_CACHE`, `_SYS_AFL.PAL_KMEANS` |
 | General identifier context | Cased SQL keywords (`KEYWORDS`), data types (`TYPES`), system constants, and built-in functions (`SYS`, `GRAPHSCRIPT`) | `SELECT`, `NVARCHAR`, `CURRENT_TIMESTAMP`, `L2DISTANCE(...)`, `COALESCE(...)` |
+| General identifier context, at the start of an operand of a query or DML statement | The columns of the statement's tables, from the workspace schema index, before the keywords (`workspace-index.md` §6.2, §6.3) | `SELECT` … `FROM CUSTOMERS`: `ID`, `NAME` |
 | General identifier context, where the block is valid (§9.2) | Block snippets after the keywords (§9) | `IF … ELSEIF … ELSE`, `FOR … AS cursor`, `MERGE INTO … USING`, `CASE WHEN … END` |
 
 ### 2.3 Case Adaptation & Platform Hints

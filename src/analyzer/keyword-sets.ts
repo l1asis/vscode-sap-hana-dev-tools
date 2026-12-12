@@ -507,6 +507,12 @@ export const WINDOW_OR_ORDER_MODS: ReadonlySet<string> = new Set<string>([
   'ASC', 'DESC', 'FIRST', 'LAST', 'NULLS',
 ]);
 
+/** Word right after which a column name may stand. Context: Before the cursor in a query or DML statement (completion and hover of columns without a qualifier). `FROM` only inside a call (`EXTRACT(YEAR FROM d)`). Combined with operators, `,` and `(` in `column-scope.ts`. Catalog role `column-slot-prev`. */
+export const COLUMN_SLOT_PREV: ReadonlySet<string> = new Set<string>([
+  'ALL', 'AND', 'BETWEEN', 'BY', 'CASE', 'CONNECT_BY_ROOT', 'DISTINCT', 'ELSE', 'ESCAPE', 'FROM', 'HAVING',
+  'LIKE', 'LIKE_REGEXPR', 'NOT', 'ON', 'OR', 'PRIOR', 'SELECT', 'SET', 'THEN', 'WHEN', 'WHERE',
+]);
+
 /** Call whose result depends on row order when it has no ORDER BY of its own. Context: Query level that reads a sorted source (HANA-LINT-009): STRING_AGG without ORDER BY in its parentheses, ROW_NUMBER without ORDER BY in its window. Catalog role `order-sensitive-call`. */
 export const ORDER_SENSITIVE_CALLS: ReadonlySet<string> = new Set<string>([
   'ROW_NUMBER', 'STRING_AGG',
