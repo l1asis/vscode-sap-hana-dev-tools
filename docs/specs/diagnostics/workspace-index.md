@@ -3,9 +3,9 @@
 > **Status:** Authoritative Specification (Phase 3)
 > **Applies to:** the SQL IntelliSense languages of `sql-intellisense.md` §1.1 (completion, hover, signature help, definition), the indexed languages of §2 (document symbols), the SQLScript diagnostics that read a called procedure (`type-rules.md` §11.2) or a type of another file (`type-rules.md` §6.4, §14), and the row order rules that read the order of a source in another file (`performance-rules.md` `HANA-PERF-020`, `HANA-LINT-009`)
 > **Platforms:** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
-> **Code:** `src/analyzer/schema-extract.ts` (objects of one file), `src/analyzer/schema-index.ts` (store, name lookup, synonyms, signature changes), `src/analyzer/document-cache.ts` (per-document cache), `src/sql/workspace-intellisense.ts` (features), `src/sql/vscode-schema-index.ts` (discovery, watcher, open documents), `src/analyzer/sqlscript-callees.ts`, `src/analyzer/sqlscript-index-types.ts`, `src/analyzer/sql-order-by.ts` and `src/analyzer/vscode-provider.ts` (diagnostics, §4.4)
+> **Code:** `src/analyzer/schema-extract.ts` (objects of one file), `src/analyzer/schema-relations.ts` (relations of one file), `src/analyzer/schema-tokens.ts` (the token readers they share), `src/analyzer/schema-index.ts` (store, name lookup, synonyms, resolved relations, signature changes), `src/analyzer/document-cache.ts` (per-document cache), `src/sql/workspace-intellisense.ts` (features), `src/sql/vscode-schema-index.ts` (discovery, watcher, open documents), `src/analyzer/sqlscript-callees.ts`, `src/analyzer/sqlscript-index-types.ts`, `src/analyzer/sql-order-by.ts` and `src/analyzer/vscode-provider.ts` (diagnostics, §4.4)
 
-The index holds the database objects that the files of the workspace define: tables, views, table types, routines, libraries and synonyms, with their columns and parameters. It is built offline from the design-time files, without a database connection. The pure modules import no `vscode` API, so a command-line analyzer can reuse them.
+The index holds the database objects that the files of the workspace define: tables, views, table types, routines, libraries and synonyms, with their columns and parameters, and the relations between them: foreign keys, associations and the sources of views. It is built offline from the design-time files, without a database connection. The pure modules import no `vscode` API, so a command-line analyzer can reuse them.
 
 ---
 
@@ -25,6 +25,8 @@ The index holds the database objects that the files of the workspace define: tab
 | `parametersComplete` | `Boolean` | `false` when the parameter list could not be read in full (§2.3); absent when it was. Also on library members. |
 | `returns` | `String` | A scalar function's return type as written; `TABLE` for a table function. |
 | `returnTableType` | `{ schema?, name }` | The table type a table function names after `RETURNS` (§2.3), as a reference (§3.2); also on library members. |
+| `primaryKey` | `String[]` | Tables: the key columns in the order of the key constraint, when the file lists them (`PRIMARY KEY (<columns>)`, Classic `pkcolumns`). Otherwise the key is the columns with `key`, in declaration order. |
+| `relations` | `Relation[]` | Tables and views: the relations the object declares (§1.3, §2.8), in file order. Absent when there are none. |
 | `order` | `{ items?, positions? }` | Views and table functions whose result comes from a sorting query (§2.7). |
 | `members` | `Member[]` | The procedures and functions of a library, with their access mode. |
 | `target` | `{ schema?, object, database?, logicalSchema? }` | The target of a synonym (§2.6). |
@@ -54,6 +56,25 @@ The index holds the database objects that the files of the workspace define: tab
 
 `SchemaIndex` holds the objects per file. `set(file, objects)` replaces the objects of a file, `delete(file)` removes them, `objects()` lists them all in file order. A file is read again whole; the index never patches part of a file.
 
+### 1.3 Relations
+
+A relation leads from its source object to a target object. An object holds the relations it declares; a `.hdbconstraint` file holds relations of a table that another file defines, so it gives them apart from the objects, with the source as a reference (`FileSchemaContent.relations`).
+
+| `Relation` field | Type | Meaning |
+| :--- | :--- | :--- |
+| `kind` | `foreign-key` \| `managed-association` \| `unmanaged-association` \| `view-source` | What declares the relation (§2.8). `view-source` is a dependency: the view reads the target. |
+| `name` | `String` | The constraint's or the association's name, normalized; absent when the file gives none, and for `view-source`. |
+| `target` | `{ schema?, name }` | The target as a reference (§3.2). |
+| `written` | `String` | The target as the file writes it, for a target the index does not hold. |
+| `sourceColumns`, `targetColumns` | `String[]` | The columns that the relation matches, normalized. With both, the columns at one position belong together. Absent when the file does not write them (§3.4) or they are not plain columns. |
+| `cardinality` | `{ sourceMax?, targetMin?, targetMax }` | Only when declared; a number, or `*` for no limit. |
+| `condition` | `String` | The `ON` condition of an `unmanaged-association`, as written, on one line. |
+| `onUpdate`, `onDelete` | `CASCADE` \| `RESTRICT` \| `SET NULL` \| `SET DEFAULT` | The referential actions of a `foreign-key`, when written. |
+| `composition` | `true` | A CDS `composition`. |
+| `key` | `true` | A CDS `managed-association` declared with `key`: the columns it generates are part of the entity's key. |
+| `source` | `{ schema?, name }` | Only for a relation of a `.hdbconstraint` file, with `file`, `root`, `path` and `language` (§1.1): the table after `ON`. |
+| `start`, `end` | offsets | The declaration: the constraint, the association, or the name of a view's source. For a Classic `query`, which is a string value, the whole file. |
+
 ---
 
 ## 2. Indexed Files
@@ -77,6 +98,7 @@ The index holds the database objects that the files of the workspace define: tab
 | `hdbcds` `[XSA]` `[HDI]`, `hdbdd` `[XSC]` | CDS | one `table` per `entity`, one `view` per `view` |
 | `hdbsynonym` | JSON | one `synonym` per top-level property |
 | `hdbsynonymconfig` (also `.hdbsynonymtemplate`) | JSON | no object; the targets of §2.6 |
+| `hdbconstraint` `[XSA]` `[HDI]` `[CLOUD]` | DDL | no object; a relation (§2.8) |
 
 A file whose text does not start the expected way gives no object. An extractor never throws; a file it cannot read gives no object.
 
@@ -167,6 +189,86 @@ A target in a `.hdbsynonymconfig` replaces the target that the `.hdbsynonym` dec
 
 A table function that returns a table type and an `OUT` parameter of a table type have no column list in the file, so `items` is absent. `positions` records instead `{ type, width, items }`: the table type as a reference (§3.2), the number of select items, and for each `ORDER BY` item the position of the one select item whose output name it is, with its `ASC` / `DESC` and `NULLS` text. It is absent when the select list has a `*` or an item names no select item, or more than one. A reader names the positions by the columns of the table type: every object of another file that the reference matches resolves, through synonyms (§3.3), to a table type whose columns are read in full, all with the same column names, as many as `width`. Each column is written as §3.1 reads it (`PLACED`, `"placedAt"`). Otherwise there are no items. The extractor reads a body for `order` only when the file's text has `ORDER BY`.
 
+### 2.8 Relations
+
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "CREATE TABLE Statement (Data Definition)" § `<references_specification>`, § `<association_def>`; "CREATE VIEW Statement (Data Definition)" § `<with_association_clause>`
+> Source: SAP HANA Deployment Infrastructure (HDI) Reference for SAP HANA Platform, "Constraints (.hdbconstraint)"
+> Source: SAP HANA Core Data Services (CDS) Reference, "CDS Association Syntax Options in XS Advanced", "CDS Associations in XS Advanced", "CDS View Syntax Options in XS Advanced" § FROM, § UNION, § JOIN, § Associations, Filters, and Prefixes, "External CDS Artifacts in XS Advanced", "CDS Structured Type Definition in XS Advanced"
+> Source: SAP HANA Developer Guide for SAP HANA XS Advanced Model (SAP Web IDE), "Create a Database Constraint with SQL Data Definition Language"
+
+| File | Declaration | `kind` |
+| :--- | :--- | :--- |
+| `hdbtable` DDL | `REFERENCES` of a column, `FOREIGN KEY ... REFERENCES` of the element list | `foreign-key` |
+| `hdbconstraint` | `CONSTRAINT <name> ON <table> FOREIGN KEY ... REFERENCES ...` | `foreign-key` |
+| `hdbtable`, `hdbview` DDL | an item of `WITH ASSOCIATIONS (...)` with `JOIN` | `unmanaged-association` |
+| `hdbview` DDL, Classic `query` | an object that the query reads | `view-source` |
+| `hdbcds`, `hdbdd` entity | an association element without `on` and `via` | `managed-association` |
+| `hdbcds`, `hdbdd` entity | an association element with `on` or `via entity` | `unmanaged-association` |
+| `hdbcds`, `hdbdd` view | an association of `mixin { ... } into` | `unmanaged-association` |
+| `hdbcds`, `hdbdd` view | an entity or view after `from` or `join`, in every `select` of a `union` | `view-source` |
+
+A Classic key-value `hdbtable` `[XSC]` has no foreign key syntax: it gives no relation, and none is inferred from its column names. The readers are the token readers of the sections above, not the validating clause parser of `syntax-rules.md`: that parser stops at the first construct it does not model, and the relations after it would be lost.
+
+#### Foreign keys `[XSA]` `[HDI]` `[CLOUD]`
+
+```ebnf
+column_fk    ::= [ "CONSTRAINT" name ] references ;                          (* after the column's type *)
+table_fk     ::= [ "CONSTRAINT" name ] "FOREIGN" "KEY" "(" column { "," column } ")" references ;
+constraint   ::= "CONSTRAINT" name "ON" table_name "FOREIGN" "KEY" "(" column { "," column } ")" references ;   (* .hdbconstraint *)
+references   ::= "REFERENCES" table_name [ "(" column { "," column } ")" ] { "ON" ( "UPDATE" | "DELETE" ) action }
+                 { [ "NOT" ] "ENFORCED" | [ "NOT" ] "VALIDATED" | "INITIALLY" ( "IMMEDIATE" | "DEFERRED" ) } ;
+action       ::= "CASCADE" | "RESTRICT" | "SET" "NULL" | "SET" "DEFAULT" ;
+```
+
+`sourceColumns` are the columns after `FOREIGN KEY`, or the column that holds `REFERENCES`. `targetColumns` are the columns after the table name; without them the constraint refers to the target's primary key (§3.4). An action that the file does not write is absent, not `RESTRICT`.
+
+#### `WITH ASSOCIATIONS` `[XSA]` `[HDI]` `[CLOUD]`
+
+```ebnf
+associations ::= "WITH" "ASSOCIATIONS" "(" association { "," association } ")" ;
+association  ::= [ ( "MANY" | "ONE" ) "TO" ( "MANY" | "ONE" ) ] "JOIN" object_name [ [ "AS" ] alias ] "ON" condition [ "WITH" "DEFAULT" "FILTER" condition ]
+               | [ [ schema "." ] table "." ] association_name [ "AS" name ] ;
+```
+
+- `name` is the alias, else the target's name after `::`.
+- `cardinality`: the first word gives `sourceMax`, the second `targetMax` (`ONE` is `1`, `MANY` is `*`); `targetMin` is absent.
+- **Columns:** `<alias>.<column>` (`<target name>.<column>` without an alias) is a column of the target; a column without a qualifier, or with the name of the table or view itself, is a column of the source.
+- The second form passes on an association of an object that the query reads. It names no target and gives no relation.
+
+#### Columns of an `ON` condition
+
+Each `=` between a source column and a target column gives one pair of `sourceColumns` and `targetColumns`, when the condition is one such comparison or joins it to others by `AND`; parentheses around the condition or a part of it do not matter. The other comparisons give no pair, and a condition with `OR` outside parentheses gives none at all. `condition` always holds the whole text.
+
+#### Objects that a SQL view reads
+
+- Every name after `FROM`, `JOIN` and a `,` of a `FROM` list, at every query level: the branches of a `UNION`, derived tables, `WITH` queries and subqueries of any clause; also the name after `SOURCE` of a hierarchy function. `FROM` inside the parentheses of a function call (`EXTRACT(YEAR FROM d)`) starts no list.
+- The name of a `WITH` query is not an object, where that query is visible. Inside its own definition the name is an object.
+- A built-in table function (`JSON_TABLE(...)`, `SERIES_GENERATE_DATE(...)`) is not an object. A name with arguments that is no built-in function is a table function or a view with parameters.
+- An object read several times gives one relation, at its first place.
+
+#### CDS associations `[XSC]` `[XSA]` `[HDI]`
+
+```ebnf
+association  ::= ( "association" | "composition" ) [ cardinality ] "to" path [ "{" fk_element { "," fk_element } "}" | "on" condition | "via" "entity" path ] ;
+cardinality  ::= "[" [ [ source_max "," ] [ min ".." ] max ] "]" ;
+fk_element   ::= path [ "as" id ] ;
+```
+
+- `name` is the element's name. `[]` is `[0..*]`; `min` is `0` when not written. Without brackets `cardinality` is absent (the compiler takes `[0..1]`).
+- **Managed:** the association generates one column in the source entity for each element of the target that it uses, named `<association>.<element>`, or `<association>.<alias>`. `sourceColumns` are these columns and `targetColumns` the elements. A path into a structured element is the column `<element>.<sub-element>`. Without a list the key of the target is used (§3.4).
+- **Unmanaged:** `<association>.<path>` in the condition is the column `<path>` of the target, any other path a column of the source. In a `mixin`, only a path after `$projection.` is a column of the view; the other paths name elements of the entity after `from` and give no pair. `via entity` gives no columns and no `condition`.
+- The elements of `type` definitions give no relation: a type is no object of the index.
+
+#### Names in CDS `[XSC]` `[XSA]` `[HDI]`
+
+The target path `<first>{.<step>}` is looked up by `<first>`, in this order:
+
+1. a context, entity or view of the file, from the innermost context around the reference outwards: the target is `<namespace>::<contexts>.<path>`;
+2. the alias of a `using` declaration (`using <namespace>::<path> [as <alias>];`, the last step of the path without `as`): the target is the declared name with the remaining steps;
+3. anything else is the name of a table or view of the catalog as it is written there (`FOO`), in the schema of `@Schema` when the file has one.
+
+`select from <entity>.<association>` reads the entity through its association; the target is the entity.
+
 ---
 
 ## 3. Names
@@ -196,6 +298,18 @@ A reference can match several objects (the same name in two folders of an HDI pr
 A reference that matches a synonym resolves to the synonym's target when it is in the index: `target.object` as a name, `target.schema` as a schema (absent: no schema). A synonym with `database` or `logicalSchema`, or a target the index does not hold, stays unresolved: features show the synonym itself and its target as written. A chain stops after 4 synonyms or at a synonym seen before.
 
 Where the columns of a qualifier are read (§6.2 `<qualifier>.`, §6.4 column hover, §6.6 column definition), a table function with `returnTableType` and no `columns` stands for that table type when the reference resolves (through synonyms as above): its columns, column cards and column definitions are the table type's.
+
+### 3.4 Resolved relations
+
+`SchemaIndex.relations()` gives every relation of the index in file order, as `{ relation, source, target, via, sourceColumns, targetColumns }`:
+
+- `source` is the object that declares the relation. For a `.hdbconstraint` it is the object that the table after `ON` resolves to; absent when the index does not hold it (`relation.source` keeps the name).
+- `target` is the object that `relation.target` resolves to (§3.2), through the synonyms in `via` (§3.3). It is absent when the index does not hold the name: `relation.written` shows it as an external object. A synonym that stays unresolved is itself the target.
+- **Candidates:** only tables, views and synonyms, and table functions for a `view-source`. Of several matches, one of the relation's file comes first, then one of its workspace folder, then the first in file order: two copies of a project in one workspace keep their relations apart.
+- A `view-source` of a CDS view that matches nothing is tried again without its last step, while it has one: `using` hides whether `c.Customer.orders` ends in an association.
+- **Columns the file leaves out:** a `foreign-key` without `targetColumns` gets the target's primary key, in key order (`primaryKey`), when it has as many columns as `sourceColumns`. A `managed-association` without columns gets the target's key elements, and the columns `<association>.<element>` in the source. A key element, or a listed element, that is itself a managed association stands for the columns it generates, also through further associations. The columns stay absent when the target or its key is not known, or when the associations form a cycle.
+
+A structured key element of a CDS entity stands for one column under its own name: the index does not expand structured types (§2.4).
 
 ---
 
@@ -229,7 +343,7 @@ The SQLScript rules that read the procedure a `CALL` calls (`HANA-LINT-401` – 
 | :--- | :--- |
 | An open document of a SQLScript language is analyzed | The analysis reads the current index while `hanasql.sql.workspaceIndex` is `true`. |
 | Workspace analysis analyzes a closed file (`workspace-analysis.md` §3) | The same, with the file's URI as `schemaIndexFile`. Analyze Workspace first waits for a running build to end. |
-| The index changes: a file read again, a file or folder deleted, an open document's objects replaced, a build ending, the index emptied | The names whose signature changed are announced: a procedure or function whose kind, namespace, schema, parameters (name, mode, type, default, `order`, read in full), return type (`returns`) or `order` differ; a library whose members differ, with the names of those members; a table, view or table type whose kind, namespace, schema, columns (names and types, read in full) or `order` differ, or that moves between a CDS and a SQL file; a synonym or synonym configuration whose target differs; and the synonyms, also through a chain, that lead to one of these names. Offsets, keys and `NOT NULL` do not count: an edit that moves a declaration is no change. |
+| The index changes: a file read again, a file or folder deleted, an open document's objects replaced, a build ending, the index emptied | The names whose signature changed are announced: a procedure or function whose kind, namespace, schema, parameters (name, mode, type, default, `order`, read in full), return type (`returns`) or `order` differ; a library whose members differ, with the names of those members; a table, view or table type whose kind, namespace, schema, columns (names and types, read in full) or `order` differ, or that moves between a CDS and a SQL file; a synonym or synonym configuration whose target differs; and the synonyms, also through a chain, that lead to one of these names. Offsets, keys, `NOT NULL` and relations do not count: no diagnostic reads them, and an edit that moves a declaration is no change. |
 | Names are announced | Every open document of a SQLScript language that names one of them is analyzed again, 200 ms later as after typing: a name of its text, after the last `::` and normalized (§3.1), or either part of a library member call (`lib:member`); or a name of its text that is close to one of them by the rule of `type-rules.md` §14.3, the same letters in another case included, since an object of a close name may give, change or take away a `HANA-LINT-413` suggestion. Every workspace result of a closed file that names one, or a close one, is analyzed again from disk, in the background (`workspace-analysis.md` §4). A name the text uses for something else (a variable, a column) only costs one more analysis. |
 
 ### 4.3 Settings
@@ -340,8 +454,10 @@ The outline of a file of an indexed language lists its objects (§2): the object
 
 | Module | Imports | Exports |
 | :--- | :--- | :--- |
-| `schema-extract.ts` | analyzer and formatter parsers (pure) | `INDEX_LANGUAGES`, `extractSchemaContent({ text, languageId, file, root, path })` (objects, synonym configurations, the declared namespace), `extractSchemaObjects` |
-| `schema-index.ts` | none (pure) | the model types, `SchemaIndex` (`set`, `delete`, `deleteUnder`, `keys`, `keysUnder`, `contentOf`, `version`, `objects`, `lookup`, `resolve`, `follow`, `synonymTarget`, `namespaceOf`, `withSynonymsOf`), `changedSignatureNames`, `normalizeNamePart`, `quoteNamePart`, `referenceText` |
+| `schema-extract.ts` | analyzer and formatter parsers (pure) | `INDEX_LANGUAGES`, `extractSchemaContent({ text, languageId, file, root, path })` (objects, synonym configurations, relations of `.hdbconstraint`, the declared namespace), `extractSchemaObjects` |
+| `schema-relations.ts` | the tokenizers, the keyword sets, `schema-tokens.ts` (pure) | the readers of §2.8: foreign keys, `WITH ASSOCIATIONS`, the sources of a query, CDS associations and view sources |
+| `schema-tokens.ts` | the tokenizers (pure) | names, types, lists and brackets in SQL and CDS tokens |
+| `schema-index.ts` | none (pure) | the model types, `SchemaIndex` (`set`, `delete`, `deleteUnder`, `keys`, `keysUnder`, `contentOf`, `version`, `objects`, `relations`, `lookup`, `resolve`, `follow`, `synonymTarget`, `namespaceOf`, `withSynonymsOf`), `changedSignatureNames`, `normalizeNamePart`, `quoteNamePart`, `referenceText` |
 | `document-cache.ts` | none (pure) | `DocumentCache`, `defineSlot` |
 | `workspace-intellisense.ts` | the index, the SQL tokenizer, the keyword sets (pure) | `getWorkspaceCompletions`, `getWorkspaceHover`, `getWorkspaceSignatures`, `activeWorkspaceParameter`, `findWorkspaceDefinitions`, `workspaceDocumentSymbols` |
 | `vscode-schema-index.ts` | `vscode` | discovery, watcher, open-document updates, the rebuild command, the providers' access to the index, `onDidChangeSignatures` (§4.4), `whenBuilt` (resolves once no build runs) |
@@ -355,7 +471,8 @@ The outline of a file of an indexed language lists its objects (§2): the object
 
 ## 8. Out of Scope
 
-- Relations (foreign keys, associations, view sources); a separate addition to this spec.
+- Features that show relations: a database diagram, completion of join conditions.
+- Relations of objects the index does not hold (next item), `ALTER TABLE ... ADD CONSTRAINT`, associations that `extend entity` adds, and the sources of table functions and procedures.
 - Objects of `.sql` scripts (`CREATE TABLE` in a script), `.hdbmigrationtable`, `.hdbdropcreatetable`, calculation views, virtual tables, projection views, CDS `type` definitions and expanded structured CDS types.
 - Columns without a qualifier (`SELECT | FROM t`), and column types of view columns.
 - Cross-file diagnostics beyond the procedure a `CALL` calls, the types of `type-rules.md` §6.4 and the sorted results of §2.7 (§4.4).
@@ -374,6 +491,8 @@ The outline of a file of an indexed language lists its objects (§2): the object
 - Cache: one computation per version, recomputed on a new version, the size limit, `delete`.
 - Features: completion after each trigger of §6.1 and §6.2 (bare prefix, open quote with closing quote, schema, alias and table qualifiers, columns through a synonym), nothing in comments and strings, no workspace object outside object positions; hover cards; signature help with positional and named arguments and library members; definitions for objects, synonyms and columns; document symbols.
 - The objects of `samples/` (without `samples/broken/`) are read without exceptions, and the samples' tables, views and CDS entities are found.
+
+`test/relation-index.test.ts`, without VS Code: each declaration of §2.8, positive and negative. Foreign keys of a column and of the table, with and without a name, columns and actions, quoted and schema-qualified; `UNIQUE`, `CHECK` and `PRIMARY KEY` constraints and Classic tables give none. `.hdbconstraint`, and other statements in one. `WITH ASSOCIATIONS` of a table and a view: cardinality, alias, default filter, pairs of a condition with constants, parentheses and `OR`, a passed-on association. View sources: joins, lists, unions, derived tables, subqueries, `WITH` names, functions with `FROM` in their arguments, built-in and other table functions, hierarchy functions, a Classic `query`. CDS: managed and unmanaged associations, every cardinality form, aliases, paths, `composition`, `mixin`, `via entity`, names of the file, of outer contexts, of `using` and of the catalog, `join` and `union`. Resolution (§3.4): the file, the folder and the first match, synonyms, external names, a routine of the same name, the key order of a composite key, the columns of nested key associations, a cycle.
 
 `test/call-index.test.ts`, without VS Code: the rules of §4.4 with the caller and the callee in separate files (procedures, synonyms, library members by alias and by name, `PRIVATE` members, functions, matches with one and with different signatures, lists not read in full, a procedure of the file first, the analyzed file's own objects skipped, no index); `parametersComplete` and `written`; the names `changedSignatureNames` and `withSynonymsOf` announce.
 
