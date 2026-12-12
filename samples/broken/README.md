@@ -130,6 +130,8 @@ When you change a rule's behavior, update the row in the same PR. Rows are group
 | [`broad-grants.hdbrole`](security/broad-grants.hdbrole) | `HANA-SEC-031` | warning | — |
 | [`broad-grants.hdbrole`](security/broad-grants.hdbrole) | `HANA-SEC-032` | warning | — |
 | [`broad-grants.hdbrole`](security/broad-grants.hdbrole) | `HANA-SEC-033` | error | `Append '#' suffix to role name ('app.sales::Reporting#')`<br>`Convert 'privileges_with_grant_option' to standard 'privileges'` |
+| [`dynamic-sql-in-branch.hdbprocedure`](security/dynamic-sql-in-branch.hdbprocedure) | `HANA-PERF-005` | warning | — |
+| [`dynamic-sql-in-branch.hdbprocedure`](security/dynamic-sql-in-branch.hdbprocedure) | `HANA-SEC-001` | error | `Wrap concatenated SQL identifier in ESCAPE_DOUBLE_QUOTES(...)` |
 | [`dynamic-sql.hdbprocedure`](security/dynamic-sql.hdbprocedure) | `HANA-SEC-001` | error | `Refactor dynamic SQL to parameterized 'EXECUTE IMMEDIATE ... USING ...'` |
 | [`dynamic-sql.hdbprocedure`](security/dynamic-sql.hdbprocedure) | `HANA-SEC-002` | warning | — |
 | [`dynamic-sql.hdbprocedure`](security/dynamic-sql.hdbprocedure) | `HANA-SEC-003` | warning | `Switch to SQL SECURITY INVOKER` |
