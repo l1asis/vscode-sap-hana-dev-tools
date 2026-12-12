@@ -884,8 +884,8 @@ const columnKey = (columns: readonly IndexedColumn[] | undefined, keys = false):
 
 /**
  * What the analysis of another file reads of the content of a file, by name: the parameters of routines and library
- * members (type-rules.md §11.2), the return type of functions, the columns of tables, views and table types (§6.4),
- * and the order of sorted results (§2.7).
+ * members (type-rules.md §11.2), the return type of functions, the columns of tables, views, table types and table
+ * functions (§6.4), and the order of sorted results (§2.7).
  */
 function signatures(content: FileSchemaContent | undefined): Map<string, string> {
   const out = new Map<string, string>();
@@ -894,7 +894,7 @@ function signatures(content: FileSchemaContent | undefined): Map<string, string>
   };
   for (const o of content?.objects ?? []) {
     if (o.kind === 'procedure' || o.kind === 'function') {
-      add(o.name, [o.kind, o.namespace, o.schema, ...parameterKey(o.parameters, o.parametersComplete), o.returns ?? null, o.order ?? null]);
+      add(o.name, [o.kind, o.namespace, o.schema, ...parameterKey(o.parameters, o.parametersComplete), o.returns ?? null, columnKey(o.columns), o.returnTableType ?? null, o.order ?? null]);
     } else if (o.kind === 'table' || o.kind === 'view' || o.kind === 'tableType') {
       const cds = CDS_LANGUAGES.has(o.language);
       // an association to a CDS entity stores its key (§3.7)
@@ -917,9 +917,9 @@ function signatures(content: FileSchemaContent | undefined): Map<string, string>
 
 /**
  * The names (§1.1 `name`, and library member names) whose signature differs between two contents of one file: a
- * routine's parameters or return type, a library's members, a synonym's target, the columns of a table, view or table
- * type, a CDS type. A reference by one of these names, or by one that {@link SchemaIndex.dependentsOf} adds, may now
- * resolve to another signature.
+ * routine's parameters or return type, a library's members, a synonym's target, the columns of a table, view, table type
+ * or table function, a CDS type. A reference by one of these names, or by one that {@link SchemaIndex.dependentsOf}
+ * adds, may now resolve to another signature.
  */
 export function changedSignatureNames(before: FileSchemaContent | undefined, after: FileSchemaContent | undefined): Set<string> {
   const a = signatures(before);

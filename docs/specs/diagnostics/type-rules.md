@@ -20,9 +20,9 @@
 > - SAP HANA Core Data Services (CDS) Reference for SAP HANA Platform (2.0 SPS 08), "CDS Primitive Data Types", "CDS Primitive Data Types in XS Advanced", "SAP HANA to CDS Data-Type Mapping", "CDS Annotations", "CDS Entity Syntax Options", "CDS Entity Syntax Options in XS Advanced", "CDS Structured Type Definition", "CDS Associations"
 > - SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA SQLScript Reference (QRC 3/2026), "SQL DML Statements on Table Variables", "Modifying the Content of Table Variables", "Supported Error Codes" (`ERR_SQL_INV_COLUMN` 260, `ERR_SQL_MANY_VALUES` 269, `ERR_SQL_FEW_VALUES` 270, `ERR_SQL_DPLC_COLUMN` 272); SAP HANA SQL Reference Guide for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA Database SQL Reference Guide (QRC 3/2026), "INSERT Statement (Data Manipulation)"
 >
-> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `406`) and `src/analyzer/sqlscript-kinds.ts` (`HANA-LINT-407`), `src/analyzer/sqlscript-literals.ts` (`HANA-LINT-408`, `409`), `src/analyzer/sqlscript-calls.ts` (`HANA-LINT-410`), `src/analyzer/sqlscript-functions.ts` (`HANA-LINT-411`), `src/analyzer/sqlscript-inserts.ts` (`HANA-LINT-412`), `src/analyzer/sqlscript-type-names.ts` (`HANA-LINT-413`), `src/analyzer/sqlscript-results.ts` (`HANA-LINT-414`), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8). The called procedure of a `CALL` (§11.2), for `HANA-LINT-401` – `403`, `407`, `410` and `HANA-LINT-008`: `src/analyzer/sqlscript-callees.ts`, on the workspace schema index (`workspace-index.md`). Type model and expression typer: `src/analyzer/sqlscript-types.ts` (§6 – §8), on the catalog `docs/specs/catalogs/type-conversions.json` (generated `src/analyzer/type-catalog.ts`, `npm run build:reference-catalogs`); the types of other files from the workspace schema index: `src/analyzer/sqlscript-index-types.ts` (§6.4); the columns of table variables: `src/analyzer/table-variable-columns.ts` (§6.5).
+> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `406`) and `src/analyzer/sqlscript-kinds.ts` (`HANA-LINT-407`), `src/analyzer/sqlscript-literals.ts` (`HANA-LINT-408`, `409`), `src/analyzer/sqlscript-calls.ts` (`HANA-LINT-410`), `src/analyzer/sqlscript-functions.ts` (`HANA-LINT-411`), `src/analyzer/sqlscript-inserts.ts` (`HANA-LINT-412`), `src/analyzer/sqlscript-type-names.ts` (`HANA-LINT-413`), `src/analyzer/sqlscript-results.ts` (`HANA-LINT-414`), `src/analyzer/sql-column-names.ts` (`HANA-LINT-415`), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8). The called procedure of a `CALL` (§11.2), for `HANA-LINT-401` – `403`, `407`, `410` and `HANA-LINT-008`: `src/analyzer/sqlscript-callees.ts`, on the workspace schema index (`workspace-index.md`). Type model and expression typer: `src/analyzer/sqlscript-types.ts` (§6 – §8), on the catalog `docs/specs/catalogs/type-conversions.json` (generated `src/analyzer/type-catalog.ts`, `npm run build:reference-catalogs`); the types of other files from the workspace schema index: `src/analyzer/sqlscript-index-types.ts` (§6.4); the columns of table variables: `src/analyzer/table-variable-columns.ts` (§6.5).
 
-The rules of this file check that a SQLScript value or variable is used as its declaration allows, that every variable a routine assigns is declared once, and that every condition it signals or handles is declared. §6 – §8 define the types that the type checks compare: they report nothing by themselves. §9 checks the kind of a value (scalar, table, array, cursor) against its position, §10 a literal against the type of its target, §11 the arguments of a `CALL` against the parameters of the called procedure, §12 the arguments of a built-in function against its signatures and parameter types, §13 the values of an insert into a table variable against its columns, §14 a table type name that the workspace schema index does not hold against the names it does, §15 the columns of a returned query against the declared table.
+The rules of this file check that a SQLScript value or variable is used as its declaration allows, that every variable a routine assigns is declared once, and that every condition it signals or handles is declared. §6 – §8 define the types that the type checks compare: they report nothing by themselves. §9 checks the kind of a value (scalar, table, array, cursor) against its position, §10 a literal against the type of its target, §11 the arguments of a `CALL` against the parameters of the called procedure, §12 the arguments of a built-in function against its signatures and parameter types, §13 the values of an insert into a table variable against its columns, §14 a table type name that the workspace schema index does not hold against the names it does, §15 the columns of a returned query against the declared table, §16 the column names of a query against the tables it reads.
 
 ## 1. Principles
 
@@ -30,7 +30,7 @@ The rules of this file check that a SQLScript value or variable is used as its d
 2. **Errors are certain.** A finding is an `error` only when SAP HANA rejects the code. Code that SAP HANA accepts but that looks unintended is at most a `Hint`, and off by default (rule-suppression.md §2). A finding that rests on what the workspace lacks is a `warning`: the database may hold the object (`HANA-LINT-413`).
 3. **Category and switch.** Every rule is category `lint` and runs with `hanasql.analyze.syntax`: the errors are ones SAP HANA reports when it creates the routine. `hanasql.analyze.rules` re-grades or turns off a single rule, and turns on a rule that is off by default; `hanasql-analyze-disable[-next-line|-file] HANA-LINT-40x` comments suppress it locally (rule-suppression.md).
 4. **Rule IDs.** Every rule of this file takes the next free ID of `HANA-LINT-401` – `HANA-LINT-499`, type checks on §6 – §8 included.
-5. **Targets.** SQL and SQLScript files: `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdbtablefunction`, `.hdbscalarfunction`, `.hdblibrary` (member routines), `.hdbtrigger`. Every routine the resolver reads: `CREATE PROCEDURE | FUNCTION | TRIGGER`, headerless HDI routines, library members and `DO` blocks (`sql-intellisense.md` §8.1).
+5. **Targets.** SQL and SQLScript files: `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdbtablefunction`, `.hdbscalarfunction`, `.hdblibrary` (member routines), `.hdbtrigger`. Every routine the resolver reads: `CREATE PROCEDURE | FUNCTION | TRIGGER`, headerless HDI routines, library members and `DO` blocks (`sql-intellisense.md` §8.1). `HANA-LINT-415` also reads the queries outside of routines and those of `.hdbview` files (§16.2).
 
 ## 2. Rule Index
 
@@ -50,6 +50,7 @@ The rules of this file check that a SQLScript value or variable is used as its d
 | `HANA-LINT-412` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | An insert of a row of values into a table variable whose columns are known: more or fewer values than columns, a column list that names a column the table variable does not have or names one twice, a value whose type does not convert to its column's. |
 | `HANA-LINT-413` | `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A table type name of a parameter, variable or `RETURNS`, or the name after `TABLE LIKE` / `ROW LIKE`, that names no object of the workspace schema index, close to the name of a table type (or table or view) the index holds. |
 | `HANA-LINT-414` | `Error`, `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A query or table variable that a table function returns, or that is assigned to an `OUT` table parameter, whose columns do not have the declared names: another name or letter case, an expression without an alias, more or fewer columns. The declared names in another order are a `Warning`. |
+| `HANA-LINT-415` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A column name in the select list, the `WHERE` clause or an `ON` condition of a query that none of the tables it may read has, when the columns of all of them are known. |
 
 ## 3. Writes
 
@@ -382,7 +383,7 @@ Where a `table` or `view` is asked for, a name that stands for a system view cou
   - **List:** always partial. Neither the number of the columns nor a missing name is checked, and a `*` over a system view is not known in full.
   - The same holds for a column that a view of the index or a table variable takes from a system view (`certainType`, `columnsRevisable`, `workspace-index.md` §3.8). Under a bare name in such a view it is `unknown`.
 - **Functions:** `RETURNS <type>` or `RETURNS <name> <type>`, one value of a built-in scalar or array type. Several return values, a table function (`RETURNS TABLE`, a returned table type) and any other text are `unknown`.
-- Unknown, and silent: every reference to another file without the index (the command line and the tests, or `hanasql.sql.workspaceIndex` `false`); no match; two matches that end at different objects (one table type in two files); a match of another kind (a table named as a table type, a procedure called as a function); a synonym the index does not resolve and that names no system view; an object of the analyzed document itself.
+- Unknown, and silent: every reference to another file without the index (the command line and the tests, or `hanasql.sql.workspaceIndex` `false`); no match; two matches that end at different objects (one table type in two files); a match of another kind (a table named as a table type, a procedure called as a function); a synonym the index does not resolve and that names no system view; an object of the analyzed document itself, also one that a statement of the text creates, alters, renames or drops (`CREATE TABLE t` in a `.sql` script): an object of another file with that name may have other columns.
 
 ```sql
 -- Another file: TYPE "app::tt_orders" AS TABLE (id INTEGER, created TIME)
@@ -1304,5 +1305,103 @@ BEGIN
   et_prices = :lt_prices;                         -- HANA-LINT-414: NET, declared as NET_PRICE
   lt_free = SELECT id FROM "app::items" WHERE price = 0;
   et_free = :lt_free;                             -- no finding
+END;
+```
+
+---
+
+## 16. Column Names of a Query
+
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "Supported Error Codes" (`ERR_SQL_INV_COLUMN` 260), "CREATE FUNCTION" § Description; SAP HANA SQL Reference Guide for SAP HANA Platform, "SELECT Statement (Data Manipulation)" § `<select_list>`, § `<with_clause>`, § `<from_clause>`, "CREATE TABLE Statement (Data Definition)" § HIDDEN, "CREATE TRIGGER Statement (Data Definition)" § Description, "EXPRESSION_MACRO Function (Miscellaneous)", "ROUND Function (Numeric)", "Introduction to SQL" § Identifiers and case sensitivity, "Reserved Words"; SAP HANA Cloud, the same topics
+
+`HANA-LINT-415` reports a column name that none of the tables has from which the query may read it.
+
+### 16.1 Facts
+
+<!-- wording: facts -->
+| Fact | Topic |
+| :--- | :--- |
+| A name that is no column of the tables read is error 260, `ERR_SQL_INV_COLUMN` | "Supported Error Codes" |
+| A `HIDDEN` column is left out of a `*`; a query may name it | "CREATE TABLE Statement (Data Definition)" |
+| A table has internal columns, such as `$rowid$`, that its definition does not list | "CREATE TRIGGER Statement (Data Definition)" |
+| A scalar function may take a table: its argument is the bare name of the table | "CREATE FUNCTION" |
+| The argument of `EXPRESSION_MACRO` is the name of a macro of the view | "EXPRESSION_MACRO Function (Miscellaneous)" |
+| An unquoted name is stored in upper case, a quoted one as written | "Introduction to SQL" |
+
+**Read with care:** the guides do not say which clauses may read an alias of the select list. A name that is such an alias is not reported.
+
+### 16.2 Checked Queries and Names
+
+Every query of the text: in a routine body, a view, a cursor, an `INSERT`, a subquery of any expression, a `WITH` query, and each query of a set operation. Besides the files of §1 item 5, the query of a `.hdbview` is checked, and for a Classic view the SQL in `query`.
+
+Names are checked in the select list, in the `WHERE` clause and in the `ON` conditions of the `FROM` clause.
+
+| Written | Checked against |
+| :--- | :--- |
+| `t.c` | the one table that the query calls `t` (`workspace-index.md` §3.8, *Source of a name*): of the innermost query that has a `t` |
+| `:lt.c` | the table variable `lt` of the `FROM` clause |
+| `c` | every table of the query, and of the queries around it |
+
+**Queries around a query.** A subquery in an expression reads the tables of the query that holds it, and of those around that one. A subquery in the `FROM` clause reads them too, but the tables next to it only after `LATERAL`. A `WITH` query reads none of the query after it. The condition of a join in parentheses with an alias reads the tables in the parentheses.
+
+**Columns of a table.** Those of `workspace-index.md` §3.8 and §6.4, when the list is known in full and every column has a name:
+
+- tables, views, table functions and CDS entities of other files, through synonyms, when the name stands for exactly one object;
+- `WITH` queries and derived tables, under the names of their column lists;
+- table variables whose columns are certain (§6.5).
+
+The last two are also known without the index, when everything they read is.
+
+### 16.3 Names That Are Columns
+
+A name counts as a column when it stands where an operand does: at the start of an expression, after an operator, `,`, `(` or a word of the catalog role `column-slot-prev`, and before an operator, `,`, `)`, an alias, the end of the clause or a word that continues an expression. No column, and not checked:
+
+- without double quotes: reserved words, also those of SAP HANA Cloud alone; functions without parentheses (`CURRENT_DATE`); `DATE`, `INTERVAL`, `NEW` and other words that start an operand; date parts (`YEAR`);
+- a name with more parts than `t.c`, a method or sequence (`c.ST_X()`, `s.NEXTVAL`), a cell (`:lt.c[1]`), an association path (`orders:customer`, `orders[...]`), the name before `=>`;
+- an argument that may be a keyword: the second or a later one of a built-in function whose parameter is a mode, or that the function catalog leaves open next to a typed first argument (`ROUND(c, 2, ROUND_HALF_UP)`); the arguments of `CONTAINS` after the first one; those of a function with clause syntax that the function catalog does not hold;
+- the whole argument of a function that is not built in, which may be a table; the argument of `EXPRESSION_MACRO`;
+- the name of a window (`OVER w`, `OVER (w ...)`).
+
+### 16.4 `HANA-LINT-415` — No Such Column
+
+- **Trigger:** a name of §16.3 in a clause of §16.2, when the columns of every table that it is checked against are known and none has the name.
+- **Severity:** `error`.
+
+| Case | Message |
+| :--- | :--- |
+| One table | `"app::items" has no column PRIZE.` |
+| A table variable, a derived table, one without an alias | `Table variable 'lt' has no column PRIZE.` / `Subquery D has no column PRIZE.` / `The subquery has no column PRIZE.` |
+| Several tables | `No table of this query has a column PRIZE.` |
+
+- **Span:** the name of the column, without its qualifier.
+- **Names** are compared as SAP HANA stores them, and shown without quotes when they need none.
+- **Close name:** a column whose name differs in letter case only, else one that is close by the rule of §14.3 for a name part. The message then ends with `Did you mean price?`. When only the letter case differs, the reason stands before it, as in §15.4: `An unquoted name is stored in upper case.` / `Names in another letter case are different names.` No suggestion when two columns are equally close, or when two tables have the column.
+- **QuickFix** (preferred, with a close name): `Replace 'prize' with 'price'`. It keeps the quotes and the letter case of the written name where it can, and adds quotes where the column needs them (§14.4).
+- **Not reported:**
+  - a table that the index does not hold, holds twice or knows in part, and a name of a system view, whose columns differ between revisions (§6.4). For `t.c` only `t` counts, for `c` one such table in the query or around it is enough;
+  - a table, view or type that a statement of the text itself creates, alters, renames or drops (§6.4);
+  - a name without a qualifier that is a variable or parameter in scope, a variable of the library, an alias of the select list, or the name of a table in the query; in a routine whose parameters do not read, every such name;
+  - a name that starts with `$`;
+  - in a subquery of `UPDATE`, `DELETE`, `MERGE`, `UPSERT` or `REPLACE`, a name without a qualifier that the tables of the subquery do not have: the changed table may have it. The query after `USING` reads no such table;
+  - `GROUP BY`, `HAVING` and `ORDER BY` of the query; their subqueries are checked;
+  - the columns that `INSERT`, `UPDATE`, `MERGE` and `DELETE` name; a name that two tables have;
+  - a query with a bracket that does not close, a `WITH` clause that does not read, dynamic SQL, and routines with conditional compilation (§9.2).
+
+```sql
+-- Another file: COLUMN TABLE "app::items" (id INTEGER, title NVARCHAR(100), price DECIMAL(15, 2))
+-- Another file: COLUMN TABLE "app::orders" (id INTEGER, item_id INTEGER, amount INTEGER)
+FUNCTION "app::f_prices" (IN iv_min INTEGER)
+RETURNS TABLE (id INTEGER, net_price DECIMAL(15, 2))
+LANGUAGE SQLSCRIPT SQL SECURITY INVOKER READS SQL DATA AS
+BEGIN
+  lt_sold = SELECT item_id, SUM(amount) AS total FROM "app::orders"
+            WHERE amout > :iv_min                    -- HANA-LINT-415: did you mean amount?
+            GROUP BY item_id;
+  lt_open = SELECT i.id FROM "app::items" AS i
+            LEFT JOIN :lt_sold AS s ON s.item = i.id -- HANA-LINT-415: table variable 'lt_sold' has ITEM_ID and TOTAL
+            WHERE total IS NULL
+              AND stock > 0                          -- HANA-LINT-415: no table of the query has STOCK
+              AND EXISTS (SELECT 1 FROM "app::other" WHERE item = i.id);  -- no finding: "app::other" is not known
+  RETURN SELECT id, net_price FROM "app::items";     -- HANA-LINT-415: the column is PRICE
 END;
 ```

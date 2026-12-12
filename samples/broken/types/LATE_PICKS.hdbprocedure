@@ -1,0 +1,14 @@
+-- HANA-LINT-415: names that the table of PICK_LOG.hdbtable and a table variable do not have as columns.
+PROCEDURE "app.sales::LATE_PICKS" (IN iv_since DATE, OUT ev_count INTEGER)
+  LANGUAGE SQLSCRIPT
+  SQL SECURITY INVOKER
+  READS SQL DATA AS
+BEGIN
+  -- The columns are ORDER_ID, PICKED_ON and PICKED_AT: one name has a typo, the other belongs to no column.
+  lt_late = SELECT order_id, piked_at AS picked_at
+    FROM "app.sales::PICK_LOG"
+    WHERE picked_on >= :iv_since AND picker IS NOT NULL;
+
+  -- The table variable has ORDER_ID and PICKED_AT.
+  SELECT COUNT(DISTINCT l.item_id) INTO ev_count FROM :lt_late AS l;
+END;
