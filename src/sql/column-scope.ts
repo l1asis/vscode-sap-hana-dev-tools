@@ -14,6 +14,8 @@ import {
   type QuerySource,
   type ResultColumn,
   type ResultColumns,
+  type SystemView,
+  type SystemViewReader,
 } from '../analyzer/query-columns';
 import { fromSources, readCtes, readSelect, readSource } from '../analyzer/query-shape';
 import { closeOf, findTop, isName, readName, up } from '../analyzer/schema-tokens';
@@ -40,18 +42,6 @@ export interface ColumnPlace {
   /** The position takes the name of a column of the changed table alone: a column list, the left side of `SET`. */
   readonly target: boolean;
 }
-
-/** A view or table of the reference catalogs, such as `SYS.M_TABLES` (sql-intellisense.md §7). */
-export interface SystemView {
-  /** With its schema. */
-  readonly name: string;
-  /** Absent when the catalog lists no columns, or none of the target platforms has the view. */
-  readonly result?: ResultColumns;
-  readonly card: () => string;
-}
-
-/** Gives the system view that a reference names (sql-intellisense.md §7.3). */
-export type SystemViewReader = (ref: ObjectReference) => SystemView | undefined;
 
 /** A table reference with its columns. */
 export interface VisibleSource {
@@ -316,13 +306,6 @@ function collectWiths(code: readonly Token[], from: number, withs: { at: number;
   }
 }
 
-/** The system view that an object of the index stands for: a synonym with the schema of one (sql-intellisense.md §7.3). */
-export function synonymView(o: IndexedObject, index: SchemaIndex, systemView: SystemViewReader | undefined): SystemView | undefined {
-  const target = systemView && index.localTarget(o);
-  // without a schema, the target is an object of the container
-  return target?.schema !== undefined ? systemView!(target) : undefined;
-}
-
 /**
  * The index object or the system view that `ref` names, with its columns. A name with the schema of a system view is
  * certain; a bare one means an object of the index first. `bare`: else it may be the public synonym of a system view.
@@ -335,7 +318,7 @@ export function databaseObject(
 ): Pick<VisibleSource, 'object' | 'view' | 'result'> | undefined {
   const qualified = ref.schema !== undefined ? systemView?.(ref) : undefined;
   const named = qualified ? undefined : index.resolve(ref)?.object;
-  const view = qualified ?? (named ? synonymView(named, index, systemView) : bare ? systemView?.(ref) : undefined);
+  const view = qualified ?? (named ? systemView && index.synonymView(named, systemView) : bare ? systemView?.(ref) : undefined);
   if (view) return { view, result: view.result };
   const object = named && index.columnOwner(named);
   return object && { object, result: index.resultOf(object) };

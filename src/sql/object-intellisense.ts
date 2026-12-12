@@ -5,9 +5,9 @@
  * Spec: docs/specs/diagnostics/sql-intellisense.md §7. Pure TypeScript, no VS Code dependency.
  */
 import { ALL_PLATFORMS, availableOn, onlyPlatform, unavailableNote, type TargetPlatforms } from '../analyzer/target-platforms';
-import type { ResultColumn, ResultColumns } from '../analyzer/query-columns';
+import type { ResultColumn, ResultColumns, SystemViewReader } from '../analyzer/query-columns';
+import { parseSqlType } from '../analyzer/sqlscript-types';
 import { tokenize, type Token } from '../formatter/tokenizer';
-import type { SystemViewReader } from './column-scope';
 import { objectPositionAt } from './workspace-intellisense';
 import type * as SchemaObjects from './schema-objects';
 import type { AflProcedureEntry, AflProcedureParam, SystemViewColumn, SystemViewEntry } from './schema-objects';
@@ -162,11 +162,37 @@ function viewMarkdown(v: SystemViewEntry, target: TargetPlatforms, reach: Object
 // columns (sql-intellisense.md §7.3, §7.4)
 // ---------------------------------------------------------------------------
 
+/** Integer types that a revision of the database may widen. */
+const NARROW_INTEGER = /^(?:TINYINT|SMALLINT|INTEGER)$/;
+
+const certainTypeLists = new Map<SystemViewEntry, ReadonlyMap<string, string>>();
+
+/**
+ * What the diagnostics rely on of the types of the columns of `v` (type-rules.md §6.4), by column: the type without its
+ * length, when both editions print the same one; else `''`.
+ */
+function certainTypes(v: SystemViewEntry): ReadonlyMap<string, string> {
+  let out = certainTypeLists.get(v) as Map<string, string> | undefined;
+  if (!out) {
+    out = new Map();
+    // SAP HANA Cloud prints `NVARCHAR` for its synonym `VARCHAR`
+    const same = (a: string, b: string): boolean => a === b || (/^N?VARCHAR$/.test(a) && /^N?VARCHAR$/.test(b));
+    for (const c of [...(v.columns ?? []), ...(v.cloudColumns ?? [])]) {
+      const type = parseSqlType((c.type ?? '').replace(/\(.*$/, '').trim());
+      const name = type.kind === 'scalar' && type.name && !NARROW_INTEGER.test(type.name) ? type.name : '';
+      const other = out.get(c.name);
+      out.set(c.name, other === undefined ? name : same(other, name) ? other : '');
+    }
+    certainTypeLists.set(v, out);
+  }
+  return out;
+}
+
 /**
  * The columns of `v`: those of the shown list, then those that only the other edition has. `everything`: also the ones
- * that no target platform has.
+ * that no target platform has. `bare`: the name that led to `v` has no schema, so the diagnostics rely on nothing.
  */
-function viewColumns(v: SystemViewEntry, target: TargetPlatforms, everything: boolean): ResultColumns | undefined {
+function viewColumns(v: SystemViewEntry, target: TargetPlatforms, everything: boolean, bare: boolean): ResultColumns | undefined {
   const cloudFirst = onlyPlatform(target, 'cloud');
   const shown = shownColumns(v, cloudFirst);
   if (!shown) return undefined;
@@ -177,10 +203,10 @@ function viewColumns(v: SystemViewEntry, target: TargetPlatforms, everything: bo
     const platforms = v.cloudColumns ? v.platforms.filter((p) => has(p === 'CLOUD' ? v.cloudColumns : v.columns, c.name)) : v.platforms;
     if (!everything && !availableOn(platforms, target)) return [];
     const type = c.type ?? '';
-    return [{ name: c.name, type, sqlType: type, card: () => viewColumnMarkdown(v, c, platforms, target) }];
+    return [{ name: c.name, type, sqlType: type, certainType: bare ? '' : certainTypes(v).get(c.name)!, card: () => viewColumnMarkdown(v, c, platforms, target) }];
   });
   // the guides need not print the columns in the order of the database catalog
-  return { columns, complete: true, leading: columns.length, ordered: false };
+  return { columns, complete: true, leading: columns.length, ordered: false, revisable: true };
 }
 
 function viewColumnMarkdown(v: SystemViewEntry, c: SystemViewColumn, platforms: readonly string[], target: TargetPlatforms): string {
@@ -202,7 +228,7 @@ export function systemViewReader(target: TargetPlatforms, mode: SystemObjectsMod
     const { entry } = o;
     return {
       name: qualified(entry.schema, entry.name),
-      result: everything || availableOn(entry.platforms, target) ? viewColumns(entry, target, everything) : undefined,
+      result: everything || availableOn(entry.platforms, target) ? viewColumns(entry, target, everything, ref.schema === undefined) : undefined,
       card: () => viewMarkdown(entry, target, ref.schema === undefined ? 'bare' : SCHEMA_ALIASES.has(ref.schema) ? 'public' : 'schema'),
     };
   };

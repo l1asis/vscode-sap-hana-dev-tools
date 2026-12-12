@@ -5,7 +5,7 @@
 import { RESERVED } from '../formatter/keywords';
 import { tokenize, type Token } from '../formatter/tokenizer';
 import { NON_ALIAS } from '../analyzer/keyword-sets';
-import type { ResultColumn } from '../analyzer/query-columns';
+import type { ResultColumn, SystemViewReader } from '../analyzer/query-columns';
 import {
   fullNameOf,
   normalizeNamePart,
@@ -28,10 +28,8 @@ import {
   databaseObject,
   qualifiedSource,
   readerFor,
-  synonymView,
   unqualifiedColumn,
   visibleSources,
-  type SystemViewReader,
   type VisibleSource,
 } from './column-scope';
 import { conditionsBetween, joinAt, relatedObjects, type JoinCondition, type JoinPlace } from './join-conditions';
@@ -343,7 +341,7 @@ export function objectCard(index: SchemaIndex, o: IndexedObject, systemView?: Sy
     const resolved = index.resolve({ schema: o.schema ?? undefined, name: fullNameOf(o) });
     if (resolved && resolved.object !== o) parts.push(objectCard(index, resolved.object, systemView));
     else {
-      const view = synonymView(o, index, systemView);
+      const view = systemView && index.synonymView(o, systemView);
       if (view) parts.push(view.card());
     }
   }

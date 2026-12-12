@@ -389,6 +389,7 @@ A workspace object hides the system view also when the index does not know its c
 - **Order:** the order of the printed columns need not be that of the catalog, so a column list over a `*` (`WITH q (a, b) AS (SELECT * FROM M_TABLES)`) gets no types.
 - **Item:** as for a workspace column. The detail is the type, when the entry has one, and the reference; after `<qualifier>.` the type and `<SCHEMA>.<NAME>`.
 - The columns come from the catalog, so `hanasql.sql.workspaceIndex` = `false` does not turn them off.
+- A workspace view that reads a system view has these columns and types, too (`workspace-index.md` §3.8). What the diagnostics take from them is in `type-rules.md` §6.4.
 
 ### 7.4 Hover
 

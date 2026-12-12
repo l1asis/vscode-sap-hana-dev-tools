@@ -4,7 +4,17 @@
  * §1, §3). Pure TypeScript, no VS Code dependency.
  */
 import { CDS_LANGUAGES, CdsTypeTable, contributesCdsTypes } from './cds-columns';
-import { columnsOfObject, objectsRead, queryColumns, queryKey, withColumnList, type QueryShape, type ResultColumns } from './query-columns';
+import {
+  columnsOfObject,
+  objectsRead,
+  queryColumns,
+  queryKey,
+  withColumnList,
+  type QueryShape,
+  type ResultColumns,
+  type SystemView,
+  type SystemViewReader,
+} from './query-columns';
 
 export type IndexedObjectKind = 'table' | 'view' | 'tableType' | 'procedure' | 'function' | 'library' | 'synonym';
 
@@ -37,6 +47,8 @@ export interface IndexedColumn {
    * column whose SQL type is not certain. Absent when the element may stand for several columns, and outside CDS (§2.4).
    */
   readonly sqlType?: string;
+  /** A view column that comes from a system view: what the diagnostics rely on of its type (type-rules.md §6.4). */
+  readonly certainType?: string;
   /** Only in what a file contributes: the index gives its objects with the columns that the type stands for (§3.6). */
   readonly typeRef?: CdsTypeReference;
   /** Like `typeRef`: the column stands for those of the foreign key of a managed association (§3.7). */
@@ -187,6 +199,8 @@ export interface IndexedObject {
   readonly columnsComplete?: boolean;
   /** `false` when the columns may stand in another order in the catalog: a CDS entity (§2.4, §3.7). */
   readonly columnsOrdered?: false;
+  /** A `*` of a view reads a system view: a revision of the database may have other columns (§3.8). */
+  readonly columnsRevisable?: true;
   /** The key columns in the order of the key constraint, when the file lists them. */
   readonly primaryKey?: readonly string[];
   /** The relations a table or view declares (§2.8); absent when there are none. */
@@ -338,6 +352,7 @@ export class SchemaIndex {
     /** The foreign keys and associations from and to an object. */
     related?: Map<IndexedObject, ResolvedRelation[]>;
   } | null = null;
+  private systemViews: SystemViewReader | undefined;
   private cdsTable: CdsTypeTable | null = null;
   private extended: { version: number; objects: ReadonlySet<IndexedObject> } | null = null;
 
@@ -355,6 +370,29 @@ export class SchemaIndex {
       this.changed(prev.content);
     }
     return prev !== undefined;
+  }
+
+  /** Sets the system views that the views of the index may read (§3.8); none without a reader. */
+  useSystemViews(reader: SystemViewReader | undefined): void {
+    if (reader === this.systemViews) return;
+    this.systemViews = reader;
+    this.cache = null;
+    this.generation++;
+  }
+
+  /** The system view that `ref` names by itself, whatever the index holds under the name (sql-intellisense.md §7.3). */
+  systemView(ref: ObjectReference): SystemView | undefined {
+    return this.systemViews?.(ref);
+  }
+
+  /**
+   * The system view that an object of the index stands for: a synonym whose target has the schema of one (§3.3).
+   * `reader`: the system views that count.
+   */
+  synonymView(o: IndexedObject, reader: SystemViewReader | undefined = this.systemViews): SystemView | undefined {
+    const target = reader && this.localTarget(o);
+    // without a schema, the target is an object of the container
+    return target?.schema !== undefined ? reader!(target) : undefined;
   }
 
   private changed(...contents: (FileSchemaContent | undefined)[]): void {
@@ -415,6 +453,7 @@ export class SchemaIndex {
     if (content !== this.contentOf(file)) {
       if (!contributesCdsTypes(content) && !content.objects.some((o) => o.query)) return content.objects;
       const ahead = new SchemaIndex();
+      ahead.useSystemViews(this.systemViews);
       for (const [key, e] of this.files) ahead.set(key, e.content);
       ahead.set(file, content);
       return ahead.objectsOf(file);
@@ -468,7 +507,7 @@ export class SchemaIndex {
     const view = views?.get(o);
     if (!view) return;
     views!.delete(o);
-    const result = queryColumns(view.query, new Map(), { object: (ref) => this.columnsRead(ref, o) });
+    const result = queryColumns(view.query, new Map(), { object: (ref, source) => this.columnsRead(ref, o, source.call) });
     const cds = CDS_LANGUAGES.has(o.language);
     // a column list names the columns of the query by position
     const listed = o.columns && o.columnsComplete !== false && !cds ? withColumnList(result, o.columns.map((c) => c.name)) : undefined;
@@ -482,6 +521,7 @@ export class SchemaIndex {
           name: c.name,
           type: cds ? c.type : (c.sqlType ?? ''),
           ...(cds && c.sqlType !== undefined ? { sqlType: c.sqlType } : {}),
+          ...(c.certainType !== undefined ? { certainType: c.certainType } : {}),
           key: false,
           notNull: false,
           ...(at.nameStart !== undefined ? { nameStart: at.nameStart, nameEnd: at.nameEnd } : {}),
@@ -490,23 +530,28 @@ export class SchemaIndex {
     });
     view.object.columnsComplete = read.complete && read.columns.every((c) => c.name !== '');
     if (!read.ordered) view.object.columnsOrdered = false;
+    if (read.revisable) view.object.columnsRevisable = true;
   }
 
   /**
    * The columns of the object that a query of the view `reader` names by `ref`: the matches of its file come first, then
-   * those of its workspace folder, then all. `undefined` when they do not end at objects with the same columns (§3.8).
+   * those of its workspace folder, then all; without a match, the system view of the name counts, unless the name is a
+   * `call` of a table function. `undefined` when they do not end at objects with the same columns (§3.8).
    */
-  private columnsRead(ref: ObjectReference, reader: IndexedObject): ResultColumns | undefined {
-    return this.commonColumns(nearest(this.lookup(ref).filter((o) => o !== reader && !NOT_READ.has(o.kind)), reader));
+  private columnsRead(ref: ObjectReference, reader: IndexedObject, call?: true): ResultColumns | undefined {
+    const found = this.lookup(ref);
+    if (found.length === 0) return call ? undefined : this.systemView(ref)?.result;
+    return this.commonColumns(nearest(found.filter((o) => o !== reader && !NOT_READ.has(o.kind)), reader));
   }
 
   /** The columns that all of `objects` have after synonyms, or `undefined` when they differ or are not known. */
   private commonColumns(objects: readonly IndexedObject[]): ResultColumns | undefined {
     let out: ResultColumns | undefined;
-    const key = (r: ResultColumns): string => JSON.stringify([r.complete, r.ordered, r.columns.map((c) => [c.name, c.type, c.sqlType ?? null, c.hidden === true])]);
+    const key = (r: ResultColumns): string =>
+      JSON.stringify([r.complete, r.ordered, r.revisable === true, r.columns.map((c) => [c.name, c.type, c.sqlType ?? null, c.certainType ?? null, c.hidden === true])]);
     for (const first of objects) {
       const { object, complete } = this.follow(first);
-      const columns = complete ? this.resultOf(object) : undefined;
+      const columns = complete ? this.resultOf(object) : this.synonymView(object)?.result;
       if (!columns || (out && key(out) !== key(columns))) return undefined;
       out ??= columns;
     }
