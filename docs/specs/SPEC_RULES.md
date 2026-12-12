@@ -295,7 +295,7 @@ Both generate `src/sql/schema-objects.ts` (`npm run build:reference-catalogs`). 
   "cdsTypes": [                                     // CDS element types and the SQL type of their column
     { "name": "Decimal", "sqlType": "DECIMAL",      // a name of `types`; absent when the guide gives none that is certain (with a note)
       "arguments": [{ "min": 1, "max": 34 }, { "min": 0, "max": "precision" }],  // in order, all mandatory; passed on to the SQL type
-      "optionalArguments": true,                    // the arguments may be left out (SRID of a spatial type)
+      "optionalArguments": true,                    // the arguments may be left out (SRID of a spatial type, length of String)
       "platforms": ["XSC", "XSA", "HDI"], "source": "..." }
   ]
 }
