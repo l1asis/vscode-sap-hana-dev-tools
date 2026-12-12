@@ -133,15 +133,8 @@ function orderClauseLast(toks: readonly Token[], l: Level): number {
   return Math.max(l.byIdx, stop - 1);
 }
 
-/** Start of the statement proper after an `IF ... THEN`, `ELSEIF ... THEN`, `ELSE`, `WHILE ... DO`, `FOR ... DO` prefix. */
-function coreStart(toks: readonly Token[], tree: LevelTree): number {
-  const w0 = upper(toks[0]);
-  if (w0 === 'ELSE') return 1;
-  const stop = w0 === 'IF' || w0 === 'ELSEIF' ? 'THEN' : w0 === 'WHILE' || w0 === 'FOR' ? 'DO' : '';
-  if (!stop) return 0;
-  for (const i of tree.root.direct) if (isWord(toks[i], stop)) return i + 1;
-  return toks.length;
-}
+/** Start of the statement proper: the header of an `IF`, `ELSE` or loop is a statement of its own, with nothing after it. */
+const coreStart = (toks: readonly Token[]): number => (/^(?:IF|ELSEIF|ELSE|WHILE|FOR|LOOP)$/.test(upper(toks[0])) ? toks.length : 0);
 
 /** The outermost query of a statement (`HANA-PERF-020` definitions), or null. */
 function outermostQuery(toks: readonly Token[], tree: LevelTree, core: number): Level | null {
@@ -315,7 +308,7 @@ export function checkCorrelatedTopOrderBy(
   for (const toks of splitStatements(tokens)) {
     if (!toks.some((t) => isWord(t, 'SELECT'))) continue;
     const tree = buildLevels(toks);
-    const outer = outermostQuery(toks, tree, coreStart(toks, tree));
+    const outer = outermostQuery(toks, tree, coreStart(toks));
     const declCache = new Map<Level, Set<string>>();
     for (const l of tree.all) {
       if (!l.isQuery || l === tree.root || l === outer || isLateral(toks, l)) continue;
@@ -929,7 +922,7 @@ function prepare(ctx: RowOrderContext, withCalls = true): Prepared & { readonly 
     const toks = stmt.tokens;
     if (!toks.some((t) => isWord(t, 'SELECT'))) continue;
     const tree = buildLevels(toks);
-    const core = coreStart(toks, tree);
+    const core = coreStart(toks);
     if (core >= toks.length) continue;
     infos.push({
       stmt,
@@ -1123,7 +1116,7 @@ export interface SortedResults {
 /** The index of the `RETURN` that starts a statement after its prefix, or -1. */
 function returnIndex(toks: readonly Token[]): number {
   if (!toks.some((t) => isWord(t, 'RETURN'))) return -1;
-  const core = coreStart(toks, buildLevels(toks));
+  const core = coreStart(toks);
   return isWord(toks[core], 'RETURN') ? core : -1;
 }
 
