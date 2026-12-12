@@ -1,0 +1,14 @@
+-- HANA-LINT-413: a parameter that misspells the table type of TT_ORDER_LINES.hdbtabletype. The variable names it correctly.
+PROCEDURE "app.sales::SUM_LINES" (
+  IN it_lines "app.sales::TT_ORDER_LINS",
+  OUT ev_total DECIMAL(15, 2)
+)
+  LANGUAGE SQLSCRIPT
+  SQL SECURITY INVOKER
+  READS SQL DATA AS
+BEGIN
+  DECLARE lt_billed "app.sales::TT_ORDER_LINES";
+
+  lt_billed = SELECT line_no, item, amount FROM :it_lines WHERE amount > 0;
+  SELECT SUM(amount) INTO ev_total FROM :lt_billed;
+END;

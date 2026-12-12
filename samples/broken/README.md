@@ -1,17 +1,20 @@
 # Broken SAP HANA Sample Fixtures
 
-These files are **intentionally invalid**. Each one triggers specific analyzer diagnostics, so you can try the Problems panel and the QuickFix menu (`Ctrl+.`) in the Extension Development Host, and so `npm test` can check them in `test/broken-samples.test.ts`.
+These files are **intentionally invalid**, except for a few companion files that other samples refer to. Each invalid file triggers specific analyzer diagnostics, so you can try the Problems panel and the QuickFix menu (`Ctrl+.`) in the Extension Development Host, and so `npm test` can check them in `test/broken-samples.test.ts`.
 
 Every other folder under `samples/` holds valid artifacts and must stay free of syntax diagnostics. The clean-sample sweeps skip this folder.
 
 ## How the table is checked
 
-`test/broken-samples.test.ts` parses the tables below. For every file it runs all analyzers (default options, all categories on) and checks that:
+`test/broken-samples.test.ts` parses the tables below. For every file it runs all analyzers (default options, all categories on) with a workspace schema index of `samples/`, the file's own objects left out, and checks that:
 
 - The set of reported `(rule, severity)` pairs is **exactly** the set of rows listed for that file, so new false positives and lost diagnostics both fail.
 - The QuickFixes column lists **exactly** the fix titles offered for that rule and severity. `—` means no QuickFix is offered.
 - Analyzing, formatting (where a headless formatter exists), and analyzing again after applying each QuickFix never throws.
-- Every file in this folder has at least one row, and every row points to an existing file.
+- Every file in this folder has at least one row, and every row points to an existing file. A row with `—` in every column is a valid companion file: another sample refers to its object, and it reports nothing itself.
+- The samples outside this folder report the same with the index as without it, so an object added here cannot cause a finding in a valid sample.
+
+The Extension Development Host builds the same index while `hanasql.sql.workspaceIndex` is on (the default). Open the repository or `samples/` as a folder there: a sample that refers to an object of another file, such as `SUM_LINES.hdbprocedure`, reports nothing when it is opened without one.
 
 When you change a rule's behavior, update the row in the same PR. Rows are grouped by domain folder and sorted by rule ID, then severity.
 
@@ -227,8 +230,11 @@ When you change a rule's behavior, update the row in the same PR. Rows are group
 | [`COUNT_ORDERS.hdbprocedure`](types/COUNT_ORDERS.hdbprocedure) | `HANA-LINT-407` | error | — |
 | [`SET_DEFAULTS.hdbprocedure`](types/SET_DEFAULTS.hdbprocedure) | `HANA-LINT-408` | error | — |
 | [`call-arguments.sql`](types/call-arguments.sql) | `HANA-LINT-410` | error | — |
+| [`RESERVE_STOCK.hdbprocedure`](types/RESERVE_STOCK.hdbprocedure) | `HANA-LINT-410` | error | — |
 | [`SHIFT_PICKUP.hdbprocedure`](types/SHIFT_PICKUP.hdbprocedure) | `HANA-LINT-411` | error | — |
 | [`STAGE_ORDERS.hdbprocedure`](types/STAGE_ORDERS.hdbprocedure) | `HANA-LINT-412` | error | — |
+| [`SUM_LINES.hdbprocedure`](types/SUM_LINES.hdbprocedure) | `HANA-LINT-413` | warning | `Replace '"app.sales::TT_ORDER_LINS"' with '"app.sales::TT_ORDER_LINES"'` |
+| [`TT_ORDER_LINES.hdbtabletype`](types/TT_ORDER_LINES.hdbtabletype) | — | — | — |
 
 ### `xsjs/`
 
