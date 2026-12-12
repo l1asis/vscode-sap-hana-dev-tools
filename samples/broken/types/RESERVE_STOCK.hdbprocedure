@@ -1,0 +1,17 @@
+-- HANA-LINT-410: calls of CHECK_STOCK.hdbprocedure with a parameter that it does not have, and with a value for its
+-- OUT parameter.
+PROCEDURE "app.sales::RESERVE_STOCK" (
+  IN iv_item NVARCHAR(20),
+  IN iv_quantity INTEGER,
+  OUT ev_left INTEGER
+)
+  LANGUAGE SQLSCRIPT
+  SQL SECURITY INVOKER
+  READS SQL DATA AS
+BEGIN
+  DECLARE lv_stock INTEGER;
+
+  CALL "app.sales::CHECK_STOCK"(iv_item => :iv_item, iv_quantity => :iv_quantity, ev_stock => lv_stock);
+  CALL "app.sales::CHECK_STOCK"(iv_item => :iv_item, ev_stock => 0);
+  ev_left = :lv_stock - :iv_quantity;
+END;

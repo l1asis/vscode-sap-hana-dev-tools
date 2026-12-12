@@ -1,0 +1,15 @@
+-- HANA-LINT-412: rows that do not fit the columns of the table of PICK_LOG.hdbtable.
+PROCEDURE "app.sales::LOG_PICKS" (IN iv_order INTEGER, OUT ev_count INTEGER)
+  LANGUAGE SQLSCRIPT
+  SQL SECURITY INVOKER
+  READS SQL DATA AS
+BEGIN
+  DECLARE lt_log TABLE LIKE "app.sales::PICK_LOG";
+  DECLARE lv_now TIME = CURRENT_TIME;
+
+  -- The table has three columns, and the row gives two values.
+  :lt_log.INSERT((:iv_order, CURRENT_DATE));
+  -- A TIME does not convert to the DATE of picked_on.
+  :lt_log.INSERT((:iv_order, :lv_now, :lv_now));
+  ev_count = RECORD_COUNT(:lt_log);
+END;

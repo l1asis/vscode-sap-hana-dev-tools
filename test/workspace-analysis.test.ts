@@ -27,7 +27,7 @@ import { changedSignatureNames, SchemaIndex } from '../src/analyzer/schema-index
 import { DEFAULT_ANALYZER_OPTIONS } from '../src/analyzer/types';
 import { analysisKey, analyzeWorkspaceFile, indexNames, readsAny } from '../src/analyzer/workspace-analysis';
 import { createPositionMapper, formatWorkspaceSummary, type SummaryInput } from '../src/analyzer/workspace-summary';
-import { REPO_ROOT, sampleLanguageId, walkSamples, BROKEN_SAMPLES_DIR } from './helpers/samples';
+import { readBrokenSampleTable, REPO_ROOT, sampleIndexOptions, sampleLanguageId, walkSamples } from './helpers/samples';
 
 const CONTRIBUTIONS = (
   JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')) as {
@@ -446,11 +446,11 @@ const discoverSamples = (start: string, exclude: Record<string, boolean>) =>
     start,
   });
 
-const analyzeDiscovered = (rel: string, languageId: string) => {
+const analyzeDiscovered = (rel: string, languageId: string, indexed: boolean) => {
   const file = path.join(REPO_ROOT, ...rel.split('/'));
   const decoded = decodeFileText(new Uint8Array(fs.readFileSync(file)));
   assert.ok('text' in decoded, `${rel} is skipped`);
-  return analyzeDocument({ text: decoded.text, languageId, filePath: file });
+  return analyzeDocument({ text: decoded.text, languageId, filePath: file, options: indexed ? sampleIndexOptions(file) : {} });
 };
 
 test('samples/: every analyzable sample is found and none reports a syntax diagnostic', async () => {
@@ -463,23 +463,23 @@ test('samples/: every analyzable sample is found and none reports a syntax diagn
   assert.deepEqual(r.files.map((f) => `${f.path}=${f.languageId}`).sort(), expected);
   assert.ok(r.files.length >= 50, `expected >= 50 samples, found ${r.files.length}`);
   for (const f of r.files) {
-    const syntax = analyzeDiscovered(f.path, f.languageId).filter((d) => d.ruleId.startsWith('HANA-SYN-'));
+    const syntax = analyzeDiscovered(f.path, f.languageId, false).filter((d) => d.ruleId.startsWith('HANA-SYN-'));
     assert.deepEqual(syntax.map((d) => `${d.ruleId}: ${d.message}`), [], f.path);
   }
 });
 
-test('samples/broken/: each file reports the rules of samples/broken/README.md', async () => {
-  const readme = fs.readFileSync(path.join(BROKEN_SAMPLES_DIR, 'README.md'), 'utf8');
-  const documented = new Map<string, Set<string>>();
-  for (const m of readme.matchAll(/^\| \[`[^`]+`\]\(([^)]+)\) \| `(HANA-[A-Z]+-\d+)` \| (\w+) \|/gm)) {
-    const key = `samples/broken/${m[1]}`;
+test('samples/broken/: with the index, each file reports the rules of samples/broken/README.md', async () => {
+  const { rows, companions } = readBrokenSampleTable();
+  const documented = new Map<string, Set<string>>(companions.map((f) => [`samples/broken/${f}`, new Set()]));
+  for (const r of rows) {
+    const key = `samples/broken/${r.file}`;
     if (!documented.has(key)) documented.set(key, new Set());
-    documented.get(key)!.add(`${m[2]} (${m[3]})`);
+    documented.get(key)!.add(`${r.ruleId} (${r.severity})`);
   }
   const r = await discoverSamples('samples/broken', {});
   assert.deepEqual(r.files.map((f) => f.path).sort(), [...documented.keys()].sort());
   for (const f of r.files) {
-    const actual = new Set(analyzeDiscovered(f.path, f.languageId).map((d) => `${d.ruleId} (${d.severity})`));
+    const actual = new Set(analyzeDiscovered(f.path, f.languageId, true).map((d) => `${d.ruleId} (${d.severity})`));
     assert.deepEqual([...actual].sort(), [...documented.get(f.path)!].sort(), f.path);
   }
 });

@@ -1,0 +1,12 @@
+-- HANA-LINT-411: a TIME column of the table of PICK_LOG.hdbtable passed to a function that takes a TIMESTAMP.
+PROCEDURE "app.sales::NEXT_PICK" (IN iv_order INTEGER, OUT ev_next TIMESTAMP)
+  LANGUAGE SQLSCRIPT
+  SQL SECURITY INVOKER
+  READS SQL DATA AS
+BEGIN
+  DECLARE lt_log TABLE LIKE "app.sales::PICK_LOG";
+
+  lt_log = SELECT order_id, picked_on, picked_at FROM "app.sales::PICK_LOG"
+    WHERE order_id = :iv_order ORDER BY picked_on DESC;
+  ev_next = ADD_NANO100(:lt_log.picked_at[1], 600000000);
+END;

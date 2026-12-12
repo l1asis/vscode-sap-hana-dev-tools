@@ -1,0 +1,12 @@
+-- HANA-LINT-405: the value of the scalar function of PICKUP_TIME.hdbfunction assigned to a name that is not declared.
+PROCEDURE "app.sales::PLAN_PICKUP" (OUT ev_pickup TIME)
+  LANGUAGE SQLSCRIPT
+  SQL SECURITY INVOKER
+  READS SQL DATA AS
+BEGIN
+  DECLARE lv_regular TIME;
+
+  lv_regular = "app.sales::PICKUP_TIME"(0);
+  lv_express = "app.sales::PICKUP_TIME"(1);
+  ev_pickup = :lv_regular;
+END;
