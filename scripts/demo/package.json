@@ -1,0 +1,11 @@
+{
+  "name": "sap-hana-dev-tools-demo",
+  "private": true,
+  "description": "Records the README demo GIF. Not part of the extension package.",
+  "type": "module",
+  "dependencies": {
+    "@fontsource/cascadia-code": "5.3.1",
+    "@fontsource/inter": "5.3.2",
+    "playwright": "1.66.0"
+  }
+}
