@@ -68,7 +68,7 @@ END;`;
 
   const diags = analyzeDocument({ text: perfProc, languageId: 'hdbprocedure' });
   const ids = new Set(diags.map((d) => d.ruleId));
-  for (const expected of ['HANA-PERF-003', 'HANA-PERF-004', 'HANA-PERF-005', 'HANA-PERF-006', 'HANA-PERF-007', 'HANA-LINT-002']) {
+  for (const expected of ['HANA-PERF-003', 'HANA-PERF-004', 'HANA-PERF-005', 'HANA-PERF-006', 'HANA-PERF-007']) {
     assert.ok(ids.has(expected), `Expected ${expected}`);
   }
 

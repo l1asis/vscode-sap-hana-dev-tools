@@ -82,6 +82,7 @@ When you change a rule's behavior, update the row in the same PR. Rows are group
 
 | File | Rule | Severity | QuickFixes |
 | :--- | :--- | :--- | :--- |
+| [`commit-between-changes.hdbprocedure`](performance/commit-between-changes.hdbprocedure) | `HANA-LINT-002` | information | — |
 | [`load-and-tuning.sql`](performance/load-and-tuning.sql) | `HANA-PERF-006` | information | `Replace with 'COMMIT;'` |
 | [`load-and-tuning.sql`](performance/load-and-tuning.sql) | `HANA-PERF-021` | information | `Add 'THREADS 10 BATCH 10000'` |
 | [`load-and-tuning.sql`](performance/load-and-tuning.sql) | `HANA-PERF-022` | information | — |
@@ -186,7 +187,6 @@ When you change a rule's behavior, update the row in the same PR. Rows are group
 | [`missing-whitespace.sql`](syntax/missing-whitespace.sql) | `HANA-SYN-006` | warning | `Insert space` |
 | [`pragma-scopes.sql`](syntax/pragma-scopes.sql) | `HANA-SYN-005` | error | `Move single pragmas after the pragma scopes` |
 | [`reserved-names.sql`](syntax/reserved-names.sql) | `HANA-SYN-045` | error | `Quote as "FROM"`<br>`Quote as "ORDER"`<br>`Quote as "WHERE"` |
-| [`routine-header.sql`](syntax/routine-header.sql) | `HANA-LINT-002` | information | — |
 | [`routine-header.sql`](syntax/routine-header.sql) | `HANA-SEC-004` | information | `Add SQL SECURITY DEFINER`<br>`Add SQL SECURITY INVOKER` |
 | [`routine-header.sql`](syntax/routine-header.sql) | `HANA-SYN-040` | error | `Insert 'AS'` |
 | [`routine-structure.sql`](syntax/routine-structure.sql) | `HANA-SEC-004` | information | `Add SQL SECURITY DEFINER`<br>`Add SQL SECURITY INVOKER` |
