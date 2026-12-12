@@ -33,7 +33,7 @@
 | `HANA-PERF-002` | `Warning` | `USE_OF_CE_FUNCTIONS` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction` | Yes | Mixing `CE_*` operators and plain SQL queries in the same procedure/block. |
 | `HANA-PERF-003` | `Warning` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary` | No | Imperative cursor iteration (`FOR ... AS <cursor>` / `OPEN` / `FETCH`) instead of set-based SQL. |
 | `HANA-PERF-004` | `Warning` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdbview` | No | `SELECT *` inside stored logic disables column-store projection pushdown and risks schema drift. |
-| `HANA-PERF-005` | `Warning` | `DML_STATEMENTS_IN_LOOPS` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdblibrary` | No | DML (`INSERT`/`UPDATE`/`UPSERT`/`DELETE`/`MERGE`) on a table inside `FOR` or `WHILE` loop. |
+| `HANA-PERF-005` | `Warning` | `DML_STATEMENTS_IN_LOOPS` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdblibrary` | No | DML (`INSERT`/`UPDATE`/`UPSERT`/`DELETE`/`MERGE`) on a table inside a `FOR`, `WHILE` or `LOOP` loop. |
 | `HANA-PERF-006` | `Information` | `USE_OF_DYNAMIC_SQL` / `USE_OF_DDL_STATEMENT` / `USE_OF_WITH_HINT_CLAUSE` / `COMMIT_OR_ROLLBACK_IN_DYNAMIC_SQL` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary` | Yes | Dynamic SQL, DDL or a `WITH HINT` clause disables static plan compilation and parallel optimization; `COMMIT` / `ROLLBACK` in dynamic SQL. |
 | `HANA-PERF-007` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction` | Yes | Inefficient `SELECT COUNT(*)` / `CARDINALITY(:tab)` / `CARDINALITY(ARRAY_AGG(:tab.col))` or debug `TRACE(:tab)` in production logic. |
 | `HANA-PERF-008` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files (§3) | No | `NOT IN (<subquery>)` instead of `NOT EXISTS`. |
@@ -100,6 +100,15 @@ A calculation view takes the directives in XML comments (`<!-- hanasql-analyze-d
 
 ## 3. Performance Rules (`HANA-PERF-001` – `HANA-PERF-023`)
 
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "CREATE PROCEDURE" § Syntax Elements, "Conditionals", "Loop", "DECLARE EXIT HANDLER"
+
+**Statements.** The rules of this file that name a statement, and `HANA-SEC-001`, `002` and `005` (`security-rules.md`), read a routine body one statement at a time, wherever the statement stands. A statement ends at its `;`. What only introduces another statement is read on its own:
+
+- `IF ... THEN`, `ELSEIF ... THEN`, `ELSE`, `FOR ... DO`, `WHILE ... DO`, `LOOP` and `BEGIN`, with the modifier after it (`SEQUENTIAL EXECUTION`, `PARALLEL EXECUTION`, `AUTONOMOUS TRANSACTION`). The `THEN` and `ELSE` of a `CASE` expression or a `MERGE` introduce no statement;
+- `DECLARE EXIT | CONTINUE HANDLER FOR <conditions>`: the block or the statement that handles the error follows it.
+
+`END` closes an open `CASE` first, then the block. A statement is in a loop between `FOR`, `WHILE` or `LOOP` and its `END`.
+
 ### `HANA-PERF-001` Legacy Calculation Engine (`CE_*`) Plan Operators
 - **Severity:** `Warning` (`Error` when the target platform set is `cloud` alone, `sql-intellisense.md` §11.4, as `CE_*` functions are removed in SAP HANA Cloud SQLScript; a mixed set such as `["hdi", "cloud"]` keeps `Warning`)
 - **SAP Code Analyzer ID:** `SAP.USE_OF_CE_FUNCTIONS.PERFORMANCE`
@@ -141,7 +150,7 @@ A calculation view takes the directives in XML comments (`<!-- hanasql-analyze-d
 - **Severity:** `Warning`
 - **Target Extensions:** `.sql`, `.hdbprocedure`, `.hdbfunction`
 - **AST / Lexical Trigger:**
-  - A single `CREATE PROCEDURE` / `CREATE FUNCTION` / `DO BEGIN ... END` block contains **both** at least one `CE_*` call AND at least one plain SQL query (`SELECT`, `INSERT`, `UPDATE`, `UPSERT`, `DELETE`, `MERGE INTO`) on table variables or catalog objects.
+  - A single `CREATE PROCEDURE` / `CREATE FUNCTION` / `DO BEGIN ... END` block contains **both** at least one `CE_*` call AND at least one plain SQL query (`SELECT`, `INSERT`, `UPDATE`, `UPSERT`, `DELETE`, `MERGE INTO`) on table variables or catalog objects. The statements of an exception handler do not count: they run only after an error.
 - **Diagnostic Message:** `Procedure mixes Calculation Engine (CE_*) operators with standard SQL. This forces intermediate materialization across engines and blocks query inlining.`
 - **Auto-Fix / QuickFix:** Triggers `HANA-PERF-001` QuickFixes to convert `CE_*` statements in the block to plain SQL (plus batch QuickFix `"Convert all supported CE_* operators in block to SQL"`).
 
@@ -175,7 +184,7 @@ A calculation view takes the directives in XML comments (`<!-- hanasql-analyze-d
 - **SAP Code Analyzer ID:** `SAP.DML_STATEMENTS_IN_LOOPS.PERFORMANCE`
 - **Target Extensions:** `.sql`, `.hdbprocedure`, `.hdblibrary`
 - **AST / Lexical Trigger:**
-  - Any `INSERT`, `UPDATE`, `UPSERT`, `DELETE`, or `MERGE INTO` statement nested inside `FOR ... DO ... END FOR` or `WHILE ... DO ... END WHILE`.
+  - Any `INSERT`, `UPDATE`, `UPSERT`, `DELETE`, or `MERGE INTO` statement nested inside `FOR ... DO ... END FOR`, `WHILE ... DO ... END WHILE` or `LOOP ... END LOOP`.
   - Not reported when its target is a table variable (`INSERT INTO :lt ...`, `UPDATE :lt ...`, `DELETE FROM :lt ...`, `MERGE INTO :lt ...`): it changes no table. A local temporary table (`#t`) counts as a table.
 - **Diagnostic Message:** `DML statement inside loop incurs per-iteration runtime stack transitions. Rewrite as bulk set-based DML.`
 - **Auto-Fix / QuickFix:** None.
@@ -528,7 +537,6 @@ The Troubleshooting Guides add the hint to measure how long a query takes to com
   - **Query level:** the tokens directly inside one pair of parentheses, or outside all parentheses of a statement, when they contain a `SELECT`. The parentheses of a function call, `OVER (...)` and `WITHIN GROUP (...)` hold no `SELECT` at their own level, so they are no query level. An `ORDER BY` belongs to the query level that holds it directly. `SIBLING ORDER BY` of the hierarchy functions is no query `ORDER BY`.
   - **Outermost query of a statement:** the statement's own query level. When that level has no `SELECT`, it is the parenthesized query that is the whole operand of one of these: the statement start, `<var> =`, `RETURN`, `INSERT | UPSERT | REPLACE INTO <table> [(<columns>)]`, `EXPORT INTO ... FROM`, `CREATE ... AS`, `VIEW ... AS`, or `DECLARE CURSOR ... FOR`.
   - **Row-limiting level:** a query level with `TOP <n>` (after `SELECT [DISTINCT | ALL]`) or `LIMIT`. Its `ORDER BY` decides which rows come back, so this rule never reports it.
-  - **Statement prefix:** an assignment that follows `IF ... THEN`, `ELSEIF ... THEN`, `ELSE`, `WHILE ... DO` or `FOR ... DO` in the same `;`-separated statement still counts as an assignment.
 - **AST / Lexical Trigger:** an `ORDER BY` of a query level that does not limit rows, in one of these places:
   1. **Subquery:** a query level that is not the outermost query: a derived table, a CTE, an `IN`, `EXISTS` or scalar subquery, or a parenthesized set operation branch. Not reported when the level is correlated (`HANA-SYN-044` reports it), or when `HANA-LINT-009` reports a construct that reads its order.
   2. **View:** the outermost query of `CREATE [OR REPLACE] VIEW`, of a DDL-style `.hdbview` (`VIEW <name> AS`), and the `query` of a Classic `.hdbview` `[XSC]`. In CDS sources (`.hdbdd`, `.hdbcds`): the `ORDER BY` of a `VIEW <name> AS SELECT ...` at the view's own parenthesis depth, when no `LIMIT` follows it before the view's `;`.
@@ -673,10 +681,10 @@ The Troubleshooting Guides add the hint to measure how long a query takes to com
 - **AST / Lexical Trigger:**
   - `DECLARE EXIT HANDLER FOR { SQLEXCEPTION | SQL_ERROR_CODE <n> | <cond> }` whose handler body is:
     - An empty `BEGIN END;` block (optionally containing only comments), OR
-    - A single `BEGIN ... END;` (or single statement) that performs logging/assignment (`::SQL_ERROR_CODE`, `::SQL_ERROR_MESSAGE`, `INSERT`) without containing `RESIGNAL;` or `SIGNAL ...;`.
+    - A single `BEGIN ... END;` (or one statement, an `IF` or a loop up to its `END`) that performs logging/assignment (`::SQL_ERROR_CODE`, `::SQL_ERROR_MESSAGE`, `INSERT`) without containing `RESIGNAL;` or `SIGNAL ...;`.
 - **Diagnostic Message:** `'DECLARE EXIT HANDLER' catches SQL exceptions without propagating them via RESIGNAL/SIGNAL, silently masking failures and partial commits.`
 - **Auto-Fix / QuickFix:**
-  Insert `RESIGNAL;` before `END;` inside `BEGIN ... END;` (or wrap single non-`SIGNAL`/`RESIGNAL` statement in `BEGIN ... RESIGNAL; END;` if missing).
+  Insert `RESIGNAL;` before `END;` inside `BEGIN ... END;` (or wrap a handler without a block, an `IF` or a loop as a whole, in `BEGIN ... RESIGNAL; END;`).
   - **Before:**
     ```sql
     DECLARE EXIT HANDLER FOR SQLEXCEPTION
@@ -854,7 +862,7 @@ END;
 > Source: SAP HANA Performance Guide for Developers, "SQLScript Optimizer" § Procedure flattening (a called procedure unfolds into the caller)
 
 - **Severity:** `Warning`
-- **Definitions:** query level, outermost query, row-limiting level and statement prefix as in `HANA-PERF-020`. An **ordered source** of a query level `P` is one of these, read in `P`'s `FROM` clause:
+- **Definitions:** query level, outermost query and row-limiting level as in `HANA-PERF-020`. An **ordered source** of a query level `P` is one of these, read in `P`'s `FROM` clause:
   - a derived table `(<query>)` after `FROM`, a join word, `,` or `LATERAL`, whose query level has an `ORDER BY`;
   - a CTE of `P`'s `WITH` clause whose query level has an `ORDER BY`, read by name;
   - `:<t>`, where `<t>` is a table variable that `HANA-PERF-020` trigger 4 accepts (assigned once, in the same scope, from a query with an `ORDER BY`, with no positional read). Unlike that trigger, `TOP` / `LIMIT` in the assignment is allowed here.

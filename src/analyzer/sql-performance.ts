@@ -17,7 +17,7 @@ import {
   TABLE_VARIABLE_METHODS,
 } from './keyword-sets';
 
-/** One `;`-separated statement, as split by `sqlscript.ts`. */
+/** One statement, or the header of one (`IF ... THEN`), as split by `sqlscript.ts`. */
 export interface PerfStatement {
   readonly tokens: readonly Token[];
   readonly start: number;

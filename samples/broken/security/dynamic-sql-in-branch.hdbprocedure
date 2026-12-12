@@ -1,0 +1,14 @@
+-- HANA-SEC-001 and HANA-PERF-005: statements after THEN and ELSE, inside a loop.
+PROCEDURE "app.sales::purge_orders" (IN iv_table NVARCHAR(60), IN iv_year INTEGER)
+  LANGUAGE SQLSCRIPT
+  SQL SECURITY INVOKER AS
+BEGIN
+  DECLARE lv_month INTEGER;
+  FOR lv_month IN 1..12 DO
+    IF :lv_month = 12 THEN
+      EXEC 'DELETE FROM ' || :iv_table || ' WHERE closed = 1';
+    ELSE
+      DELETE FROM "app.sales::ORDERS" WHERE placed_year = :iv_year AND placed_month = :lv_month;
+    END IF;
+  END FOR;
+END;

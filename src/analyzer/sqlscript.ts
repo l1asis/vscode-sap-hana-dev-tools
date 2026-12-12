@@ -18,6 +18,7 @@ import { analyzeSqlPerformance, declaredArrays, type RoutineParam, type RoutineS
 import { analyzeRowOrder, findSortedResults, type SortedResults } from './sql-order-by';
 import { analyzeCrossProducts } from './sql-cross-product';
 import { namedReturnTableTypeEnd, parseRoutineHeader } from './sql-header';
+import { BLOCK_MODIFIERS } from './sql-statements';
 import { joinedValue, staticStringLiterals } from './string-literals';
 import { checkCallArguments } from './sqlscript-calls';
 import type { CalleeSource } from './sqlscript-callees';
@@ -41,6 +42,8 @@ interface IndexedStatement {
   readonly loopDepth: number;
   /** A declaration between `AS` and `BEGIN`, written with or without `DECLARE`. */
   readonly headerDeclaration?: boolean;
+  /** Part of an exception handler, after its header: it runs only when a statement failed. */
+  readonly inHandler?: boolean;
 }
 
 function upper(tok: Token | undefined): string {
@@ -147,8 +150,26 @@ function renderTokenRange(text: string, tokens: readonly Token[]): string {
 }
 
 /**
- * Splits code tokens into top-level statements separated by `;` while tracking
- * procedure body boundaries and loop nesting depth.
+ * The index of the last token of the header of a `DECLARE EXIT | CONTINUE HANDLER FOR <condition> {, <condition>}` at
+ * `i`, before the statement or block that handles the error; `-1` for anything else.
+ */
+function handlerHeaderEnd(tokens: readonly Token[], i: number): number {
+  if (!isWord(tokens[i], 'DECLARE') || !(isWord(tokens[i + 1], 'EXIT') || isWord(tokens[i + 1], 'CONTINUE'))) return -1;
+  if (!isWord(tokens[i + 2], 'HANDLER') || !isWord(tokens[i + 3], 'FOR')) return -1;
+  let k = i + 4;
+  for (;;) {
+    if (tokens[k]?.type !== 'word' && tokens[k]?.type !== 'qident') return -1;
+    if (isWord(tokens[k], 'SQL_ERROR_CODE') && tokens[k + 1]?.type === 'number') k++;
+    if (tokens[k + 1]?.text !== ',') return k;
+    k += 2;
+  }
+}
+
+/**
+ * Splits code tokens into statements while tracking procedure body boundaries and loop nesting depth. A statement ends
+ * at its `;`. What introduces another statement is one of its own: `IF ... THEN`, `ELSEIF ... THEN`, `ELSE`,
+ * `FOR | WHILE ... DO`, `LOOP`, `BEGIN`, each with its block modifier (`SEQUENTIAL EXECUTION`), and the header of an
+ * exception handler (performance-rules.md §3 Statements).
  */
 function extractStatements(codeTokens: readonly Token[], headerDeclStarts: ReadonlySet<number>): IndexedStatement[] {
   const statements: IndexedStatement[] = [];
@@ -160,6 +181,11 @@ function extractStatements(codeTokens: readonly Token[], headerDeclStarts: Reado
   let caseDepth = 0;
   let loopDepth = 0;
   let parenDepth = 0;
+  /** The last token of the handler header that is read, and whether the statement after it is. */
+  let handlerEnd = -1;
+  let handlerAction = false;
+  /** `bodyBeginDepth` around the block of the outermost open handler, or `-1`. */
+  let handlerDepth = -1;
 
   const flush = (): void => {
     if (cur.length === 0) return;
@@ -169,9 +195,11 @@ function extractStatements(codeTokens: readonly Token[], headerDeclStarts: Reado
       end: cur[cur.length - 1].end,
       inProcedureBody: bodyBeginDepth > 0 || inDeclSection,
       loopDepth,
-      ...(inDeclSection ? { headerDeclaration: true } : {}),
+      ...(inDeclSection && !handlerAction ? { headerDeclaration: true } : {}),
+      ...(handlerAction || handlerDepth >= 0 ? { inHandler: true } : {}),
     });
     cur = [];
+    handlerAction = false;
   };
 
   for (let i = 0; i < codeTokens.length; i++) {
@@ -179,11 +207,28 @@ function extractStatements(codeTokens: readonly Token[], headerDeclStarts: Reado
     const prev = codeTokens[i - 1];
     const next = codeTokens[i + 1];
     const w = tok.type === 'word' ? tok.text.toUpperCase() : '';
+    /** Ends a block header at `i`, after its modifier. */
+    const header = (): void => {
+      cur.push(tok);
+      if (BLOCK_MODIFIERS.some(([a, b]) => isWord(next, a) && isWord(codeTokens[i + 2], b))) {
+        cur.push(codeTokens[i + 1], codeTokens[i + 2]);
+        i += 2;
+      }
+      flush();
+    };
 
     if (headerDeclStarts.has(i)) {
       // The header statement ends at `AS`; each declaration before `BEGIN` is a statement of the body scope.
       flush();
       inDeclSection = true;
+    }
+
+    if (cur.length === 0 && w === 'DECLARE') handlerEnd = handlerHeaderEnd(codeTokens, i);
+    if (i === handlerEnd && next && next.text !== ';') {
+      cur.push(tok);
+      flush();
+      handlerAction = true;
+      continue;
     }
 
     if (tok.text === '(') parenDepth++;
@@ -197,7 +242,7 @@ function extractStatements(codeTokens: readonly Token[], headerDeclStarts: Reado
       }
 
       if (w === 'CASE') {
-        caseDepth++;
+        if (!isWord(prev, 'END')) caseDepth++;
       } else if (w === 'BEGIN') {
         if (inProcedureHeader && bodyBeginDepth === 0) {
           inProcedureHeader = false;
@@ -207,29 +252,27 @@ function extractStatements(codeTokens: readonly Token[], headerDeclStarts: Reado
           flush();
         }
         inDeclSection = false;
+        if (handlerAction && handlerDepth < 0) handlerDepth = bodyBeginDepth;
         bodyBeginDepth++;
-        cur.push(tok);
-        flush();
+        header();
         continue;
-      } else if (w === 'FOR' || w === 'WHILE') {
-        // Loop start ONLY if statement contains DO or header starts with FOR/WHILE
-        if (cur.length === 0 || isWord(cur[0], 'FOR') || isWord(cur[0], 'WHILE')) {
-          // Will increment when DO is seen
-        }
-      } else if (w === 'DO' && (isWord(cur[0], 'FOR') || isWord(cur[0], 'WHILE'))) {
-        cur.push(tok);
-        flush();
+      } else if ((w === 'DO' && (isWord(cur[0], 'FOR') || isWord(cur[0], 'WHILE'))) || (w === 'LOOP' && cur.length === 0)) {
+        header();
         loopDepth++;
         continue;
+      } else if (caseDepth === 0 && ((w === 'THEN' && (isWord(cur[0], 'IF') || isWord(cur[0], 'ELSEIF'))) || (w === 'ELSE' && cur.length === 0))) {
+        header();
+        continue;
       } else if (w === 'END') {
-        if (isWord(next, 'FOR') || isWord(next, 'WHILE')) {
+        if (caseDepth > 0) {
+          caseDepth--;
+        } else if (isWord(next, 'FOR') || isWord(next, 'WHILE') || isWord(next, 'LOOP')) {
           loopDepth = Math.max(0, loopDepth - 1);
         } else if (isWord(next, 'IF')) {
           // END IF does not close BEGIN
-        } else if (caseDepth > 0 && !next?.text.startsWith(';')) {
-          caseDepth--;
         } else if (next?.text === ';' || !next || isWord(next, 'PARALLEL') || isWord(next, 'USING')) {
           bodyBeginDepth = Math.max(0, bodyBeginDepth - 1);
+          if (bodyBeginDepth <= handlerDepth) handlerDepth = -1;
         }
       }
     }
@@ -237,6 +280,7 @@ function extractStatements(codeTokens: readonly Token[], headerDeclStarts: Reado
     if (tok.text === ';' && parenDepth === 0) {
       cur.push(tok);
       flush();
+      caseDepth = 0;
       continue;
     }
 
@@ -979,130 +1023,37 @@ function analyzeHandlerStatement(
 ): void {
   const stmt = statements[stmtIdx];
   const toks = stmt.tokens;
-  if (
-    !isWord(toks[0], 'DECLARE') ||
-    !isWord(toks[1], 'EXIT') ||
-    !isWord(toks[2], 'HANDLER')
-  ) {
-    return;
-  }
-
-  // Locate FOR <condition>
-  const forIdx = toks.findIndex((t, idx) => idx >= 3 && isWord(t, 'FOR'));
-  if (forIdx === -1) return;
-
-  let bodyStartIdx = forIdx + 2;
-  if (isWord(toks[forIdx + 1], 'SQL_ERROR_CODE')) {
-    bodyStartIdx = forIdx + 3;
+  if (!isWord(toks[1], 'EXIT')) return;
+  // without a statement after the header, the handler is incomplete
+  const body = statements[stmtIdx + 1];
+  if (!body || handlerHeaderEnd(toks, 0) !== toks.length - 1) return;
+  // the block, the `IF`, the loop or the single statement that handles the error
+  let last: IndexedStatement | undefined;
+  for (let k = stmtIdx + 1, depth = 0; k < statements.length && !last; k++) {
+    const { tokens } = statements[k];
+    if (tokens.some((t) => isWord(t, 'RESIGNAL') || isWord(t, 'SIGNAL'))) return;
+    if (/^(?:BEGIN|IF|LOOP)$/.test(upper(tokens[0])) || (/^(?:FOR|WHILE)$/.test(upper(tokens[0])) && tokens.some((t) => isWord(t, 'DO')))) depth++;
+    else if (isWord(tokens[0], 'END')) depth--;
+    if (depth <= 0) last = statements[k];
   }
 
   const indent = lineIndentAt(text, stmt.start);
   const fixes: CodeFixSuggestion[] = [];
 
-  // Case A: Handler header ends before BEGIN statement in next IndexedStatement
-  if (bodyStartIdx >= toks.length) {
-    const nextStmt = statements[stmtIdx + 1];
-    if (!nextStmt) return;
-    if (isWord(nextStmt.tokens[0], 'BEGIN')) {
-      let depth = 0;
-      let matchingEndTok: Token | null = null;
-      let hasSignal = false;
-      for (let k = stmtIdx + 1; k < statements.length; k++) {
-        const stmtToks = statements[k].tokens;
-        for (let m = 0; m < stmtToks.length; m++) {
-          const t = stmtToks[m];
-          if (isWord(t, 'RESIGNAL') || isWord(t, 'SIGNAL')) hasSignal = true;
-          if (isWord(t, 'BEGIN')) depth++;
-          else if (isWord(t, 'END') && !isGeneratedRowEnd(stmtToks, m)) {
-            depth--;
-            if (depth === 0) {
-              matchingEndTok = t;
-              break;
-            }
-          }
-        }
-        if (matchingEndTok) break;
-      }
-      if (hasSignal) return;
-      if (matchingEndTok) {
-        const beforeEnd = text.slice(0, matchingEndTok.start);
-        const needsNewline = !/\n[ \t]*$/.test(beforeEnd);
-        const newText = needsNewline
-          ? `\n${indent}  RESIGNAL;\n${indent}`
-          : `  RESIGNAL;\n${indent}`;
-        fixes.push({
-          title: "Add 'RESIGNAL;' to EXIT HANDLER so errors are not silently swallowed",
-          kind: 'quickfix',
-          isPreferred: true,
-          edits: [{ start: matchingEndTok.start, end: matchingEndTok.start, newText }],
-        });
-      }
-    } else {
-      // Single-statement handler body sits in nextStmt
-      const hasSignal = nextStmt.tokens.some((t) => isWord(t, 'RESIGNAL') || isWord(t, 'SIGNAL'));
-      if (hasSignal) return;
-      const bodyRaw = text.slice(nextStmt.start, nextStmt.end).trim();
-      const stmtBody = bodyRaw.endsWith(';') ? bodyRaw : `${bodyRaw};`;
-      fixes.push({
-        title: "Wrap EXIT HANDLER body in 'BEGIN ... RESIGNAL; END;'",
-        kind: 'quickfix',
-        isPreferred: true,
-        edits: [
-          {
-            start: nextStmt.start,
-            end: nextStmt.end,
-            newText: `BEGIN\n${indent}  ${stmtBody}\n${indent}  RESIGNAL;\n${indent}END;`,
-          },
-        ],
-      });
-    }
-
-    diagnostics.push({
-      ruleId: 'HANA-LINT-001',
-      category: 'lint',
-      severity: 'warning',
-      message:
-        "'DECLARE EXIT HANDLER' catches SQL exceptions without propagating them via RESIGNAL/SIGNAL, silently masking failures and partial commits.",
-      start: stmt.start,
-      end: toks[Math.min(3, toks.length - 1)].end,
-      fixes,
+  if (last && isWord(body.tokens[0], 'BEGIN')) {
+    const at = last.start;
+    const needsNewline = !/\n[ \t]*$/.test(text.slice(0, at));
+    const newText = needsNewline
+      ? `\n${indent}  RESIGNAL;\n${indent}`
+      : `  RESIGNAL;\n${indent}`;
+    fixes.push({
+      title: "Add 'RESIGNAL;' to EXIT HANDLER so errors are not silently swallowed",
+      kind: 'quickfix',
+      isPreferred: true,
+      edits: [{ start: at, end: at, newText }],
     });
-    return;
-  }
-
-  // Case B: Inline BEGIN ... END or single statement in same token list
-  const hasSignal = toks.some((t) => isWord(t, 'RESIGNAL') || isWord(t, 'SIGNAL'));
-  if (hasSignal) return;
-
-  const beginIdx = toks.findIndex((t, idx) => idx >= bodyStartIdx && isWord(t, 'BEGIN'));
-  if (beginIdx !== -1) {
-    let endIdx = -1;
-    for (let i = toks.length - 1; i > beginIdx; i--) {
-      if (isWord(toks[i], 'END')) {
-        endIdx = i;
-        break;
-      }
-    }
-    if (endIdx !== -1) {
-      const endTok = toks[endIdx];
-      const beforeEnd = text.slice(0, endTok.start);
-      const needsNewline = !/\n[ \t]*$/.test(beforeEnd);
-      const insertPos = endTok.start;
-      const newText = needsNewline
-        ? `\n${indent}  RESIGNAL;\n${indent}`
-        : `  RESIGNAL;\n${indent}`;
-      fixes.push({
-        title: "Add 'RESIGNAL;' to EXIT HANDLER so errors are not silently swallowed",
-        kind: 'quickfix',
-        isPreferred: true,
-        edits: [{ start: insertPos, end: insertPos, newText }],
-      });
-    }
-  } else {
-    const bodyStartTok = toks[bodyStartIdx];
-    const hasSemi = toks[toks.length - 1]?.text === ';';
-    const bodyEndOffset = hasSemi ? toks[toks.length - 2].end : toks[toks.length - 1].end;
-    const bodyRaw = text.slice(bodyStartTok.start, bodyEndOffset).trim();
+  } else if (last) {
+    const bodyRaw = text.slice(body.start, last.end).trim();
     const stmtBody = bodyRaw.endsWith(';') ? bodyRaw : `${bodyRaw};`;
     fixes.push({
       title: "Wrap EXIT HANDLER body in 'BEGIN ... RESIGNAL; END;'",
@@ -1110,8 +1061,8 @@ function analyzeHandlerStatement(
       isPreferred: true,
       edits: [
         {
-          start: bodyStartTok.start,
-          end: toks[toks.length - 1].end,
+          start: body.start,
+          end: last.end,
           newText: `BEGIN\n${indent}  ${stmtBody}\n${indent}  RESIGNAL;\n${indent}END;`,
         },
       ],
@@ -1413,11 +1364,7 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
     }
 
     // 3. Handler rules (HANA-LINT-001)
-    if (isWord(toks[0], 'DECLARE') && (isWord(toks[1], 'EXIT') || isWord(toks[1], 'CONTINUE')) && isWord(toks[2], 'HANDLER')) {
-      if (checkPerf && isWord(toks[1], 'EXIT')) {
-        analyzeHandlerStatement(statements, stmtIdx, text, diagnostics);
-      }
-    }
+    if (checkPerf && isWord(toks[0], 'DECLARE') && isWord(toks[1], 'EXIT')) analyzeHandlerStatement(statements, stmtIdx, text, diagnostics);
 
     // 4. CE_* operators detection
     let stmtHadCe = false;
@@ -1441,7 +1388,7 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
     const isDml = DML_KEYWORDS.has(firstKw);
     const isDdl = stmt.inProcedureBody && PROCEDURE_DDL_KEYWORDS.has(firstKw);
 
-    if (isSelect || isDml) {
+    if ((isSelect || isDml) && !stmt.inHandler) {
       hasPlainSqlInFile = true;
     }
     if (isDml) {
