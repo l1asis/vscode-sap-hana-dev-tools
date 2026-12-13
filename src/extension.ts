@@ -15,6 +15,7 @@ import { registerXsjsTypeScriptPlugin } from './xsjs/ts-plugin-host';
 import { registerXsjsContentMapper } from './xsjs/ts7-mapper-host';
 import { registerXsjsModeTracker } from './xsjs/mode';
 import { registerXsjsImportFeatures } from './xsjs/import-providers';
+import { registerXsjsEntityFeatures } from './xsjs/entity-providers';
 import { registerSqlIntelliSense, sessionSchemaIndex } from './sql/providers';
 import { registerSqlSemanticTokens } from './sql/semantic-tokens';
 import { format } from './formatter/formatter';
@@ -257,6 +258,7 @@ export function activate(context: vscode.ExtensionContext): void {
       (context.extension.packageJSON as { contributes?: { languages?: LanguageContribution[] } }).contributes?.languages ?? []
     ),
     registerSqlSemanticTokens(sessionSchemaIndex()),
+    registerXsjsEntityFeatures(xsjsSelector, sessionSchemaIndex()),
     ...registerAnalyzerFeatures(
       (context.extension.packageJSON as { contributes?: { languages?: LanguageContribution[] } }).contributes?.languages ?? [],
       sessionSchemaIndex()

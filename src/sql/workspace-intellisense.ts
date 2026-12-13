@@ -278,7 +278,8 @@ const KIND_LABELS: Readonly<Record<IndexedObjectKind, string>> = {
   sequence: 'sequence',
 };
 
-function columnLine(c: IndexedColumn, last: boolean): string {
+/** A column as a line of the list in a card. */
+export function columnLine(c: IndexedColumn, last: boolean): string {
   const flags = [c.key ? 'key' : '', !c.key && c.notNull ? 'not null' : ''].filter(Boolean);
   const type = c.type ? ` ${c.type}` : '';
   const notNull = c.notNull ? ' NOT NULL' : '';
@@ -352,7 +353,8 @@ export function objectCard(index: SchemaIndex, o: IndexedObject, systemView?: Sy
   return parts.join('\n\n');
 }
 
-function columnCard(index: SchemaIndex, o: IndexedObject, c: IndexedColumn): string {
+/** The hover card of a column (§6.4). */
+export function columnCard(index: SchemaIndex, o: IndexedObject, c: IndexedColumn): string {
   const flags = [c.key ? 'key' : '', c.notNull ? 'not null' : ''].filter(Boolean).join(', ');
   return [
     `\`\`\`sql\n${quoteNamePart(c.name)}${c.type ? ` ${c.type}` : ''}\n\`\`\``,
@@ -390,7 +392,8 @@ function kindOf(o: IndexedObject): WorkspaceCompletion['kind'] {
   return 'view';
 }
 
-function detailOf(index: SchemaIndex, o: IndexedObject): string {
+/** The detail of a completion item for an object (§6.2 item). */
+export function detailOf(index: SchemaIndex, o: IndexedObject): string {
   const count = o.parameters && (o.kind === 'procedure' || o.kind === 'function')
     ? ` · ${o.parameters.length} parameters`
     : o.columns
@@ -862,7 +865,7 @@ export interface WorkspaceLocation {
   readonly end: number;
 }
 
-const nameLocation = (o: IndexedObject): WorkspaceLocation => ({ file: o.file, start: o.nameStart, end: o.nameEnd });
+export const nameLocation = (o: IndexedObject): WorkspaceLocation => ({ file: o.file, start: o.nameStart, end: o.nameEnd });
 
 /** Where the object or column under `offset` is defined (§6.6). */
 export function findWorkspaceDefinitions(text: string, offset: number, index: SchemaIndex): WorkspaceLocation[] {
@@ -876,10 +879,14 @@ export function findWorkspaceDefinitions(text: string, offset: number, index: Sc
     const c = target.column;
     return [c.nameStart !== undefined && c.nameEnd !== undefined ? { file: target.object.file, start: c.nameStart, end: c.nameEnd } : nameLocation(target.object)];
   }
-  const { ref } = target;
-  const out = index.lookup(ref).map(nameLocation);
-  const resolved = index.resolve(ref);
-  if (resolved && resolved.object !== target.object) out.push(nameLocation(resolved.object));
+  return objectLocations(index, index.lookup(target.ref));
+}
+
+/** The objects `found` for a name, and what the first one leads to when it is a synonym. */
+export function objectLocations(index: SchemaIndex, found: readonly IndexedObject[]): WorkspaceLocation[] {
+  const out = found.map(nameLocation);
+  const target = found.length > 0 ? index.follow(found[0]).object : undefined;
+  if (target && target !== found[0]) out.push(nameLocation(target));
   return out;
 }
 

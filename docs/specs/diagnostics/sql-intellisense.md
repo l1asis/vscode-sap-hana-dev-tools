@@ -55,6 +55,7 @@ Triggered for `xsjs`, `xsjslib`, covering:
 - Line comments (`--`, `//`), block comments (`/* ... */`), and string literals MUST suppress SQL/XSJS identifier completions and hover popups.
 - **Exception (`ALTER SYSTEM ALTER CONFIGURATION`):** completion and hover work inside the file, layer, section, key and value literals of the statement, from `docs/specs/catalogs/configuration-parameters.json` (`docs/specs/diagnostics/configuration-rules.md` §3).
 - **Exception (XSJS `$.import`):** String literal completion is enabled inside the 1st and 2nd string arguments of `$.import("...", "...")` to suggest known SAP XS package and library names (`sap.hana.xs.libs.dbutils`, `sap.hana.testtools.mockstar`, `sap.hana.testtools.unit.util`, etc.).
+- **Exception (XSDS entities):** completion, hover and definition work inside the strings of `$importEntity` and `$defineEntity` that name a database object (`xsjs-language-service.md` §9.3).
 
 ### 2.2 SQLScript Context Triggers
 

@@ -10,6 +10,7 @@
 > - `docs/specs/diagnostics/security-rules.md`, `migration-xsc-to-hdi.md` (`HANA-SEC-010`..`012`, `HANA-MIG-011`, `HANA-MIG-020`)
 > - `docs/specs/artifacts/xsjs-formatting.md` (formatting through VS Code's JavaScript formatter)
 > - `docs/specs/catalogs/xsjs-api.json` → `resources/xsjs.d.ts`
+> - `docs/specs/diagnostics/workspace-index.md` (the database objects of §9)
 
 VS Code's TypeScript service provides plain JavaScript features for `.xsjs` / `.xsjslib`. This extension keeps the SAP-specific parts. No JavaScript parser or TypeScript copy ships in the VSIX (`AGENTS.md` §3 rule 5). Both backends below use the TypeScript instance the user's VS Code already runs.
 
@@ -28,6 +29,7 @@ Modes (§6): `ts6` = the TypeScript 6 server plugin serves the file (§4); `ts7`
 | Hover on locals | TypeScript | ours (`sql-intellisense.md` §2.7) |
 | Go to definition, references, rename, document highlights within a file | TypeScript | — |
 | Completion, hover and definition for `$.import` libraries of the workspace, `HANA-LINT-010` | ours (§8) | ours (§8) |
+| Completion, hover and definition for the database objects and fields of XSDS entities | ours (§9) | ours (§9) |
 | Syntax errors | TypeScript | ours (`HANA-SYN-030`..`034`) |
 | Type checks | TypeScript, opt-in (§3 R5) | — |
 | `HANA-SEC-*`, `HANA-MIG-*` | ours | ours |
@@ -427,7 +429,81 @@ Defined in `migration-xsc-to-hdi.md` (`HANA-MIG-021`, `HANA-MIG-022`) and `synta
 
 ---
 
-## 9. Open Questions
+## 9. Database Objects in XSDS `[XSC]` `[XSA]`
+
+### 9.1 Facts
+
+> Source: SAP HANA XS DB Utilities JavaScript API Reference, "Namespace: xsds" § $importEntity, § $defineEntity, "Class: Entity"
+> Source: SAP HANA XS JavaScript Reference, "Tutorial: Query a CDS Entity using XS Data Services" § Procedure, "Tutorial: Update a CDS Entity Using XS Data Services" § Procedure
+> Source: SAP HANA Developer Guide for SAP HANA XS Advanced Model (SAP Web IDE), "Node.js Data Services in XSJS Compatibility Mode"
+
+| Call | Object |
+| :--- | :--- |
+| `$importEntity(<cdsNamespace>, <cdsName>[, <fields>[, <options>]])` | the CDS entity `<cdsNamespace>::<cdsName>`. `<cdsName>` is the path through the contexts (`Sales.Order`). |
+| `$defineEntity(<entityName>, <tableName>[, <fields>[, <options>]])` | the catalog table `<tableName>`, a SQL name with its schema (`"SHOP"."acme.shop::Sales.Order"`). `<entityName>` is a free name. |
+
+- `[XSC]` calls them on `$.import("sap.hana.xs.libs.dbutils", "xsds")`, `[XSA]` on `$.require("@sap/cds").xsjs(<connection>)`.
+- Both return the entity constructor. A field or an association of the entity is a property of the constructor (a reference for a query: `Order.NET`) and of an instance (its value: `order.NET`).
+- `new <Entity>(…)`, `$get`, `$find` and `$build` give an instance, `$findAll` an array of instances, and `$clone` of an instance a plain copy with the same fields.
+- A structured element is a nested object (`order.HISTORY.CHANGEDAT`). An association holds the instance of the target entity, or an array of them when its cardinality allows several. On the constructor it leads to the fields of the target without an index (`Order.items.NET`).
+- `<options>` may rename the fields (`$renameFields`, `$renameColumns`) or leave some out (`$ignoreFields`, `$ignoreColumns`).
+
+### 9.2 Entity calls
+
+`src/xsjs/entities.ts` (pure, without the index) reads the calls from the tokens of §2; `src/xsjs/entity-intellisense.ts` (pure) looks them up in the workspace schema index (`workspace-index.md`); `src/xsjs/entity-providers.ts` holds the providers. They work in every mode of §6.
+
+1. **Calls:** `$importEntity(` or `$defineEntity(`, after any receiver, whose first two arguments are strings. The names exist in no other API, so the receiver is not checked. The call with one object argument of the asynchronous Node.js API (`cds.$importEntity({ $entity: … }, …)`) is not one.
+2. **Strings:** a `'…'` or `"…"` literal, or several joined with `+`. JavaScript escapes are resolved, so `"\"SHOP\".\"T\""` is `"SHOP"."T"`. A template literal, or an argument with any other operand, is not read.
+3. **Object of `$importEntity`:** the CDS entities and views named `<cdsNamespace>::<cdsName>` exactly (`workspace-index.md` §3.2, files of `.hdbcds` and `.hdbdd` only). An empty namespace has none.
+4. **Object of `$defineEntity`:** the reference `[<schema>.]<name>`, normalized and looked up as in SQL (`workspace-index.md` §3), through synonyms. More than two parts have none.
+
+### 9.3 Strings
+
+| Position | Completion | Hover, Go to Definition |
+| :--- | :--- | :--- |
+| 1st argument of `$importEntity` | the namespaces of the CDS entities of the index | the entity that the two arguments name |
+| 2nd argument of `$importEntity` | the contexts and entities of the namespace of the 1st argument. A context inserts its path and a `.`, and asks for suggestions again; one that is typed with its `.` is not offered. | the same |
+| 1st argument of `$defineEntity` | — | — |
+| 2nd argument of `$defineEntity` | the tables and views of the index: `"<schema>"."<name>"`, or `"<name>"` when the files do not say the schema (`[HDI]`) | the object |
+
+- **Completion** also works while the call is not closed and before the string has its end quote. It is a candidate when the typed text starts its name, or the part of the name after a `.`, `:` or `/`, ignoring case and the `"` of SQL names. After `"…" +`, only the candidates that start with the strings before count, and only the rest is inserted.
+- **Inserted text:** the quote character of the literal and `\` are escaped (`"\"SHOP\".\"T\""`, `'"SHOP"."T"'`). Accepting an item replaces the text before the cursor, or the whole string in replace mode.
+- **Hover** shows the card of `workspace-index.md` §6.4. **Definition** goes to every object that matches, and to the target of a synonym.
+
+### 9.4 Fields
+
+Completion, hover and definition after `<receiver>.`, from the columns of the entity:
+
+1. **Entities:** `X` of `X = <call>`, also with `var` / `let` / `const` and `await`.
+2. **Instances:** `new X(…)`, `X.$get(…)`, `X.$find(…)`, `X.$build(…)`, an element `X.$findAll(…)[<i>]`, `$clone()` of an instance, and a variable with one of these as its value.
+3. **Variables** are file-wide, as in §8.2 rule 1. The last assignment before the position counts, or the first one after it when there is none (a function above the import). A value that is an operand of a longer expression does not count, except before `||`.
+4. **Names** of an `$importEntity`: the first step of each column name that the path so far leads to, and the associations. `order.` offers `HISTORY` and `customer`, `order.HISTORY.` the elements of the structure, `order.customer.` the fields of the target when the index has it. On an instance, an association with a maximum above 1 needs an index (`order.items[0].`).
+5. **Names** of a `$defineEntity`: the columns of the table. No source says how a column name with a `.` is mapped, so none is offered; associations exist only in `<fields>`.
+6. **No fields** when `<options>` is not an object literal, or holds one of the four keys of §9.1 that change the names.
+7. A name that is no JavaScript identifier is not offered.
+8. **Cards:** a column has the card of `workspace-index.md` §6.4, a structure its columns, an association the card of its target. Definition goes to the column, the first column of a structure, or the association.
+
+**Types in `ts6` / `ts7`** (decided, as for libraries in §8.2 rule 7): not generated. `resources/xsjs.d.ts` declares one class `Entity` with an index signature, `[field: string]: any`, for every entity. Two entities of one file need two types, and the `ts6` view cannot add them, since it keeps the length of the source (§2 invariant 1). TypeScript therefore offers the `$` methods, and our providers the fields.
+
+### 9.5 Switches
+
+`hanasql.xsjs.enableIntelliSense` turns the features off; so does `hanasql.sql.workspaceIndex`, because they read nothing but the index.
+
+### 9.6 Limits
+
+- Other strings that name an entity: `$getEntity("<namespace>::<entity>")`, and `$entity`, `$viaEntity` and `$viaTable` in `<fields>`.
+- Field names in object literals: `$get({ … })`, `new X({ … })`, `$project`, `$matching`.
+- Fields that `<fields>` adds, such as an association to the entity of another call, and entities of `$deriveEntity`.
+- Entities that another library imports (`$.import("acme.shop", "model").Order`), parameters of functions, and elements in a callback (`orders.forEach(…)`).
+- No diagnostic for an entity that the workspace does not have.
+
+### 9.7 Tests
+
+`test/xsjs-entities.test.ts`, without VS Code and with every object in another file: the calls and the arguments that are none, escapes and joined strings; the completion of each string, with an open string and in replace mode; the cards and definitions of both calls, also through a synonym; the fields of each value of §9.4, structures, associations, the options that turn them off, and the values that have none. `test/host/xsjs-entities.test.ts` runs the providers in VS Code next to its TypeScript service, with both settings of §9.5.
+
+---
+
+## 10. Open Questions
 
 | ID | Question | Owner |
 | :--- | :--- | :--- |
