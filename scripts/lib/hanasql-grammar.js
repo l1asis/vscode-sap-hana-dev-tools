@@ -1062,4 +1062,4 @@ function byScopeOf(model, names) {
   return [...scopes][0];
 }
 
-module.exports = { buildHanasqlGrammar, alternation, wordMatch, WORD_START };
+module.exports = { buildHanasqlGrammar, alternation, wordMatch, WORD_START, KEYWORD_ROLES };

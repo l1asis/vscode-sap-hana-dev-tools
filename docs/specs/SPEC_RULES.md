@@ -183,6 +183,7 @@ Function-specific fields beyond these (`kind`, `receiverType`, `platforms`, `par
 | Output | Content |
 | :--- | :--- |
 | `syntaxes/hanasql.tmLanguage.json` | Word alternations of every lexical role and function category with a `scope` (via `scripts/lib/hanasql-grammar.js`). Function categories match only before `(`; a category with a `region` only inside that grammar region (`graph-body`: `#graph-body`). Phrases and punctuation stay in the grammar script. |
+| `src/sql/clause-phrases.ts` | The clause phrases of that grammar as JavaScript regular expressions, for the semantic tokens (via `scripts/lib/clause-phrases.js`; `grammars/sql-sqlscript.md` §3.4.6), and the words without role `reserved` that the grammar scopes everywhere. |
 | `src/formatter/keywords.ts` | `KEYWORDS` (roles with `format: "keyword"`), `TYPES`, `FUNCTIONS` (functions of scoped categories without a `region`), `RESERVED`, `PROTECTED`, `SYSTEM_WORDS`, `STATEMENT_NOUNS`, and roles emitted to `formatter`. |
 | `src/analyzer/keyword-sets.ts` | Roles emitted to `analyzer`, `CE_FUNCTIONS` (category `calculation-engine`), `HDI_ROOT_TARGETS` (`artifactRoots`). |
 | `src/sql/sql-catalog.ts` | Hover / completion entries: words with a scoped role (kind and scope from the first scoped role), functions, library members, and the functions of `graph-body` categories (`SQL_GRAPH_BODY_FUNCTIONS`). |

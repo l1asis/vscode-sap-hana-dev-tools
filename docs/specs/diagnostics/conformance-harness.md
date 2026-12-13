@@ -2,7 +2,7 @@
 
 **Status:** Active
 **Target Platforms:** `[XSC]`, `[XSA]`, `[HDI]`, `[CLOUD]`
-**Components under test:** `source.hanasql` TextMate grammar, SQL formatter (`formatDocument`), syntax analyzer (`HANA-SYN-*`)
+**Components under test:** `source.hanasql` TextMate grammar, semantic tokens, SQL formatter (`formatDocument`), syntax analyzer (`HANA-SYN-*`)
 **Implementation:** `test/helpers/conformance.ts` (checks, fixture parser), `test/conformance.test.ts` (fixture suite), `test/mutation.test.ts` (mutation sweep)
 
 ---
@@ -15,7 +15,8 @@ Every check takes one snippet `S` (language `hanasql` unless stated) and returns
 | :--- | :--- | :--- |
 | Analyzer | `syntax` | `analyzeDocument(S)` with only `syntax: true` yields zero diagnostics of category `syntax` |
 | Formatter | `formatter` | All invariants F1–F6 hold for `F = formatDocument(S, P)` under every profile `P` of §1.1 |
-| Grammar | `grammar` | No word of `S` that is a catalog keyword (a `sql-keywords.json` word with at least one role that has a `scope`, see `SPEC_RULES.md` §C.1) is left without a significant scope by `source.hanasql` |
+| Grammar | `grammar` | `source.hanasql` leaves no gap (§1.2): no word of `S` that is a catalog keyword (a `sql-keywords.json` word with at least one role that has a `scope`, see `SPEC_RULES.md` §C.1) and stands in no name position is left without a significant scope |
+| Tokens | `tokens` | Every name that `source.hanasql` scopes as a keyword has a semantic token (§1.2), so grammar and tokens together give it the colour of a name |
 | Catalog | *(report only)* | No `NAME(` call is unknown to both the grammar and `builtin-functions.json` |
 
 ### 1.1 Formatter invariants
@@ -56,8 +57,18 @@ Trailing whitespace of `S` and `F` is layout and is ignored, also when an unterm
 - Tokenize `S` with `source.hanasql`. A word's significant scopes are its scopes minus the grammar root and every `meta.*` scope.
 - A word is **unscoped** when it has no significant scope.
 - Words inside strings, comments and quoted identifiers carry their own scope and are never unscoped.
-- Words directly preceded by `[A-Za-z0-9_$#".:]` (tails of qualified names, variables, `::` system variables) are skipped.
-- The check cannot tell keyword position from identifier position. Fixtures must not use catalog keywords as bare identifiers (`content`, `result`, `data`).
+- Words directly preceded by `.`, `:` or `"` (tails of qualified names, variables, `::` system variables) are never a gap.
+- The position of a word comes from the classifier of the semantic tokens (`sqlNameStarts` in `src/sql/sql-tokens.ts`; `grammars/sql-sqlscript.md` §3.4.6). The grammar stays what the check measures, because it is the only highlighter in hovers, in injections and without semantic highlighting.
+
+  | Word | Result |
+  | :--- | :--- |
+  | Catalog keyword in no name position, unscoped | **gap**: the `grammar` check fails |
+  | The same, with the semantic token `sqlKeyword` | **split**: a line break or a comment hides the phrase from the grammar, which no rule can change; counted, no failure |
+  | Catalog keyword in a name position, unscoped | correct |
+  | Word in a name position with the scope of a keyword (the `scope` of a catalog role, `keyword.other.statement`, `keyword.control.ddl`) | **false positive** of the grammar: counted, no failure |
+  | False positive without a semantic token | **uncorrected**: the `tokens` check fails |
+
+- The classifier leaves a word undecided where the position alone is not certain, so an undecided name (a user after `TO`) still counts as a gap. A fixture that needs such a name uses one that is no catalog keyword.
 - A word whose only scoped role is `hint` is no catalog keyword here: it is scoped only inside a hint list (`grammars/sql-sqlscript.md` §3.4) and is a name anywhere else (`FROM RESULT_CACHE`).
 
 ### 1.3 Catalog call rule (report only)
@@ -85,7 +96,7 @@ Location: `test/fixtures/conformance/<family>.sql`, run by `npm test`.
 fixture     ::= header_comment* case+
 case        ::= "-- @case " <title> NL directive* <snippet>
 directive   ::= "-- @lang " <languageId> NL
-              | "-- @todo " ( "syntax" | "formatter" | "grammar" ) " " <reason> NL
+              | "-- @todo " ( "syntax" | "formatter" | "grammar" | "tokens" ) " " <reason> NL
 ```
 
 - Directives must directly follow the `-- @case` line. The snippet runs to the next `-- @case` or end of file, trimmed.

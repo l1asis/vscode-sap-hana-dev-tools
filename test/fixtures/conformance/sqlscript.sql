@@ -795,3 +795,11 @@ BEGIN
   :t_copy.INSERT((:p_id, CURRENT_DATE));
   INSERT INTO :t_copy SELECT id, due FROM :t_rows;
 END;
+
+-- @case parameters, variables and table columns named like keywords
+CREATE PROCEDURE log_change (IN type INT, OUT result TABLE (key INT, date DATE)) AS
+BEGIN
+  DECLARE language NVARCHAR(2) = 'E';
+  result = SELECT key, date FROM changes WHERE type = :type AND text = :language;
+  INSERT INTO change_log (type, comment) VALUES (:type, :language);
+END;

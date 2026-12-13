@@ -161,10 +161,10 @@ test('R body tokens: package.json declares every token type and maps it to an R 
       semanticTokenScopes: Array<{ language?: string; scopes: Record<string, string[]> }>;
     };
   };
-  const declared = pkg.contributes.semanticTokenTypes.map((t) => t.id);
-  assert.deepEqual(declared, [...R_TOKEN_TYPES]);
+  const declared = pkg.contributes.semanticTokenTypes.filter((t) => (R_TOKEN_TYPES as readonly string[]).includes(t.id));
+  assert.deepEqual(declared.map((t) => t.id), [...R_TOKEN_TYPES]);
   // no super type: theme rules for the standard types must not style R code
-  assert.ok(pkg.contributes.semanticTokenTypes.every((t) => t.superType === undefined));
+  assert.ok(declared.every((t) => t.superType === undefined));
   const scopes = pkg.contributes.semanticTokenScopes.find((s) => s.language === undefined)?.scopes ?? {};
   for (const type of R_TOKEN_TYPES) {
     assert.ok(scopes[type]?.length && scopes[type].every((s) => s.endsWith('.r')), `${type} maps to an R scope`);

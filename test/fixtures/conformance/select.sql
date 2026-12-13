@@ -171,3 +171,24 @@ WHERE NOT EXISTS (SELECT 1 FROM terminated x WHERE x.emp_id = e.emp_id)
 -- @case IN lists of values and subqueries, common table expression with columns
 WITH dept_pay (dept_id, total) AS (SELECT dept_id, SUM(salary) FROM employees GROUP BY dept_id)
 SELECT dept_id FROM dept_pay WHERE dept_id IN (10, 20) AND dept_id IN (SELECT dept_id FROM departments) ORDER BY total DESC LIMIT 5 OFFSET 5;
+
+-- @case columns and aliases named like keywords that are not reserved
+SELECT t.type, date, MAX(comment) AS key, priority language
+FROM shipments t
+WHERE text LIKE 'a%' AND time > 1
+GROUP BY type, date, priority
+ORDER BY date DESC, type;
+
+-- @case a column right before ; that a clause phrase takes for a keyword
+SELECT enable, reset FROM switches ORDER BY enable;
+
+-- @case columns named like clause words in no clause of theirs
+SELECT source, target, result, content, first
+FROM transfers
+WHERE location = 'A' AND path IS NOT NULL;
+
+-- @case clause phrases that line breaks and comments split
+SELECT id, region
+FROM shipments
+ORDER BY region NULLS
+  LAST, id NULLS /* the newest */ FIRST;

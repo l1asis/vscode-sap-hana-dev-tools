@@ -30,11 +30,11 @@ VS Code language support, formatters, static analyzers, and tooling for **SAP HA
 
 - **Strict TypeScript:** `strict: true` in `tsconfig.json`. Avoid `any`; use discriminated unions for AST nodes and tokens.
 - **Generated Artifacts Sync:**
-  - Never hand-edit generated files in `syntaxes/`. Edit `scripts/build-grammars.js` and run `npm run build:grammars`.
+  - Never hand-edit generated files in `syntaxes/`, or `src/sql/clause-phrases.ts`. Edit `scripts/build-grammars.js` or `scripts/lib/hanasql-grammar.js` and run `npm run build:grammars`.
   - SQL / SQLScript words live only in `docs/specs/catalogs/sql-keywords.json` (roles per word) and `builtin-functions.json` (`docs/specs/SPEC_RULES.md` §C.1). Never add a keyword `Set` or list to `src/analyzer/` or `src/formatter/formatter.ts`: add a catalog role, run `npm run build:keywords`, and import from `src/analyzer/keyword-sets.ts` / `src/formatter/keywords.ts`. `test/keyword-catalog.test.ts` enforces this.
 - **Formatting Safety:** Formatters must never corrupt valid code, strip comments, append semicolons to headerless HDI root statements, or break `-- hanasql-format off` pragmas.
 - **Testing:** Every new grammar rule, formatter feature, or diagnostic rule must include positive and negative test cases in `test/` and pass `npm test`.
-- **Conformance Fixtures:** Valid SQL that a grammar, formatter, or analyzer change fixes or breaks goes into `test/fixtures/conformance/*.sql`, written as the smallest statement that reproduces the case. A known failure is marked `-- @todo <syntax|formatter|grammar> <reason>`; remove the marker in the PR that makes it pass, otherwise `npm test` fails. Spec: `docs/specs/diagnostics/conformance-harness.md`.
+- **Conformance Fixtures:** Valid SQL that a grammar, formatter, or analyzer change fixes or breaks goes into `test/fixtures/conformance/*.sql`, written as the smallest statement that reproduces the case. A known failure is marked `-- @todo <syntax|formatter|grammar|tokens> <reason>`; remove the marker in the PR that makes it pass, otherwise `npm test` fails. Spec: `docs/specs/diagnostics/conformance-harness.md`.
 - **Broken Samples:** Intentionally invalid artifacts live only in `samples/broken/`, with their expected rule IDs, severities, and QuickFixes listed in `samples/broken/README.md`. Everything else under `samples/` must stay free of syntax diagnostics.
 - **Packaging:** `.vscodeignore` is an allow list. A new runtime file or folder ships only once it is listed there.
 

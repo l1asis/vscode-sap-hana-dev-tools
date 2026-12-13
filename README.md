@@ -26,6 +26,15 @@ Open a `.hdbprocedure`, `.hdbtable`, `.hdbdd`, `.xsjs`, or `.hdbrole` file and y
 * **SQL inside strings:** The SQL in a classic `.hdbview` `query = "..."` or a `.hdbsequence` `reset_by = "..."` is highlighted as SQL.
 * **HANA-specific SQL:** `CE_*` functions, `MAP_MERGE`, `APPLY_FILTER`, `SQLSCRIPT_*` library calls (`USING SQLSCRIPT_STRING AS lib; lib:split_to_table(...)`), vector types (`REAL_VECTOR`, `HALF_VECTOR`), and system DDL such as `CREATE JWT PROVIDER`.
 * **R and GraphScript routines:** The body of a `LANGUAGE R` / `RLANG` procedure is highlighted as R, and a `LANGUAGE GRAPH` body highlights the GraphScript types and built-ins. When an R line `end` inside the body would end the R highlighting early, semantic highlighting colors the rest of the body as R. It needs semantic highlighting, which the default themes turn on; with another theme, set `editor.semanticHighlighting.enabled` to `true` for the SQL languages.
+* **Semantic highlighting:** In SQL and SQLScript, parameters, variables, constants, table variables, cursors and conditions each get their own color. A column named `type`, `date` or `key` looks like a column, and `NULLS` / `LAST` split over two lines still looks like a keyword. Tables, views, table types, functions, procedures, libraries and sequences of your workspace have a token type each, so you can tell them apart:
+
+  ```json
+  "editor.semanticTokenColorCustomizations": {
+    "rules": { "sqlView": { "italic": true }, "sqlTableVariable": "#4EC9B0" }
+  }
+  ```
+
+  The types are `parameter`, `variable`, `sqlTableVariable`, `sqlCursor`, `sqlCondition`, `sqlTable`, `sqlView`, `sqlTableType`, `sqlFunction`, `sqlProcedure`, `sqlLibrary` and `sqlSequence`, and `sqlObject` / `sqlRoutine` for names that are not in the workspace. VS Code shows them when the color theme turns semantic highlighting on, as the built-in themes do, or with `"editor.semanticHighlighting.enabled": true`.
 * **XS JavaScript:** `.xsjs` and `.xsjslib` highlight the HANA globals (`$.import`, `$.hdb`, `$.db`, `$.request`, `$.response`, `$.session`, `$.net.http.*`).
 
 ## Formatting

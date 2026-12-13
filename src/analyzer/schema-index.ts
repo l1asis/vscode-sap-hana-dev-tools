@@ -1025,6 +1025,8 @@ function signatures(content: FileSchemaContent | undefined): Map<string, string>
       for (const m of members) add(m[1] as string, [o.name, o.namespace, o.schema, m]);
     } else if (o.kind === 'synonym') {
       add(o.name, [o.kind, o.namespace, o.schema, o.target]);
+    } else {
+      add(o.name, [o.kind, o.namespace, o.schema]);
     }
   }
   for (const t of content?.types ?? []) {
@@ -1040,7 +1042,7 @@ function signatures(content: FileSchemaContent | undefined): Map<string, string>
 /**
  * The names (§1.1 `name`, and library member names) whose signature differs between two contents of one file: a
  * routine's parameters or return type, a library's members, a synonym's target, the columns of a table, view, table type
- * or table function, the keys of a table, a CDS type. A reference by one of these names, or by one that {@link SchemaIndex.dependentsOf}
+ * or table function, the keys of a table, a CDS type, whether a sequence exists. A reference by one of these names, or by one that {@link SchemaIndex.dependentsOf}
  * adds, may now resolve to another signature.
  */
 export function changedSignatureNames(before: FileSchemaContent | undefined, after: FileSchemaContent | undefined): Set<string> {

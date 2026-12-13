@@ -1,8 +1,9 @@
 'use strict';
 /**
  * Generates every TextMate grammar in syntaxes/: `source.hanasql` (word lists from the SQL catalog in
- * docs/specs/catalogs/, see scripts/lib/hanasql-grammar.js) and the SAP HANA design-time artifact grammars.
- *   node scripts/build-grammars.js           write syntaxes/*.tmLanguage.json
+ * docs/specs/catalogs/, see scripts/lib/hanasql-grammar.js) and the SAP HANA design-time artifact grammars. Also writes
+ * the clause phrases of `source.hanasql` for the semantic tokens (scripts/lib/clause-phrases.js).
+ *   node scripts/build-grammars.js           write syntaxes/*.tmLanguage.json and src/sql/clause-phrases.ts
  *   node scripts/build-grammars.js --check   exit 1 if any grammar is stale
  *
  * Regexes are written as JS literals (re.source) to avoid double-escaping in JSON.
@@ -12,6 +13,7 @@
 const fs = require('fs');
 const path = require('path');
 const { buildHanasqlGrammar } = require('./lib/hanasql-grammar');
+const { emitClausePhrases } = require('./lib/clause-phrases');
 
 const OUT = path.join(__dirname, '..', 'syntaxes');
 const R = (re) => re.source;
@@ -25,6 +27,7 @@ const write = (file, grammar) => {
 
 const hanasqlGrammar = buildHanasqlGrammar();
 write('hanasql', hanasqlGrammar);
+outputs['src/sql/clause-phrases.ts'] = emitClausePhrases(hanasqlGrammar);
 const alt = (words) => words.join('|');
 
 // ---------------------------------------------------------------------------
@@ -1105,7 +1108,7 @@ if (require.main === module) {
     console.error(`Stale grammars (run npm run build:grammars):\n  ${stale.join('\n  ')}`);
     process.exit(1);
   }
-  console.log(`${Object.keys(outputs).length} grammars in ${OUT}${stale.length ? `; wrote ${stale.length}` : '; up to date'}`);
+  console.log(`${Object.keys(outputs).length - 1} grammars in ${OUT}${stale.length ? `; wrote ${stale.length}` : '; up to date'}`);
 }
 
 module.exports = { grammarOutputs: outputs };
