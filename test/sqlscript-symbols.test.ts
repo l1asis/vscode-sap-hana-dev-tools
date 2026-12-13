@@ -662,6 +662,49 @@ test('resolver: a stray ELSE or ELSEIF outside an IF does not stop the walk', ()
   expectOcc(table, 'lv_a', 1, 4, 'definite', 'write');
 });
 
+test('resolver: a loop with a broken head opens its block, and the body goes on after it (§8.2)', () => {
+  const body = (loop: string): string => proc(`  DECLARE lv INT;\n  ${loop}\n  lv = :lv + 1;`);
+  for (const head of ['FOR i 1 .. 3 DO', 'FOR IN 1 .. 3 DO', 'FOR i DO', 'FOR DO', 'FOR']) {
+    const text = body(`${head}\n    lv = 1;\n  END FOR;`);
+    assert.equal(renamed(text, at(text, 'lv'), 'lv_new').text, text.replace(/\blv\b/g, 'lv_new'), head);
+  }
+  // The head gives the loop variable, which ends with the loop.
+  const named = resolveSqlScriptSymbols(body('FOR i 1 .. 3 DO\n    lv = :i;\n  END FOR;\n  lv = :i;'));
+  assert.equal(expectOcc(named, ':i', 0, 2, 'definite', 'read').symbol.kind, 'loop-variable');
+  expectNone(named, ':i', 1);
+  // Without IN, AS and DO, the name after FOR is the first statement of the loop.
+  const bare = resolveSqlScriptSymbols(body('FOR\n    lv = 1;\n  END FOR;'));
+  assert.deepEqual(bare.symbols.map((s) => s.name), ['LV']);
+  expectOcc(bare, 'lv', 1, 4, 'definite', 'write');
+});
+
+test('resolver: the cursor in a broken loop head is read as a cursor (§8.3 row 8)', () => {
+  for (const head of ['FOR r c DO', 'FOR AS c DO']) {
+    const table = resolveSqlScriptSymbols(proc(`  DECLARE CURSOR c FOR SELECT 1 AS n FROM DUMMY;\n  ${head}\n    BREAK;\n  END FOR;`));
+    assert.equal(expectOcc(table, 'c DO', 0, 8, 'definite', 'read').symbol.kind, 'cursor', head);
+  }
+  // Any other name there is a value.
+  expectOcc(resolveSqlScriptSymbols(proc('  DECLARE lv INT;\n  FOR i lv DO\n  END FOR;')), 'lv DO', 0, 6, 'definite', 'read');
+});
+
+test('resolver: END <kind> closes the blocks of its kind only (§8.2)', () => {
+  // A stray one closes nothing, at the top level of the body and inside another block.
+  for (const kind of ['IF', 'FOR', 'WHILE', 'LOOP']) {
+    const top = proc(`  DECLARE lv INT;\n  lv = 1;\n  END ${kind};\n  lv = :lv + 1;`);
+    assert.equal(renamed(top, at(top, 'lv'), 'lv_new').text, top.replace(/\blv\b/g, 'lv_new'), kind);
+    const inner = resolveSqlScriptSymbols(proc(`  BEGIN\n    DECLARE lv INT;\n    END ${kind};\n    lv = :lv;\n  END;\n  x = :lv;`));
+    expectOcc(inner, ':lv', 0, 2, 'definite', 'read');
+    expectNone(inner, ':lv', 1);
+  }
+  const broken = resolveSqlScriptSymbols(proc('  IF 1 = 1 THEN\n    DECLARE lv INT;\n    FOR i 1 .. 3 DO\n    END FOR;\n    lv = :lv;\n  END IF;\n  x = :lv;'));
+  expectOcc(broken, ':lv', 0, 2, 'definite', 'read');
+  expectNone(broken, ':lv', 1);
+  // An unclosed block ends with the block around it.
+  const unclosed = resolveSqlScriptSymbols(proc('  FOR i IN 1 .. 3 DO\n    IF :i = 1 THEN\n      DECLARE lv INT;\n  END FOR;\n  x = :lv + :i;'));
+  expectNone(unclosed, ':lv', 0);
+  expectNone(unclosed, ':i', 1);
+});
+
 test('resolver: an unclosed body (still being typed) reaches its last token', () => {
   const text = 'CREATE PROCEDURE demo.p_x (IN iv_id INT) AS\nBEGIN\n  SELECT * FROM t WHERE id = :iv_id';
   const table = resolveSqlScriptSymbols(text);

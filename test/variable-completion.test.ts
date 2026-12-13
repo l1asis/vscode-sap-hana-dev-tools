@@ -118,6 +118,8 @@ test('variable completion: incomplete text', () => {
     assert.deepEqual(labels(`${open}${statement}\nEND;`), all, `before END: ${statement}`);
   }
   assert.deepEqual(labels(`${open}IF :lv = 1 THEN\n  BEGIN\n    DECLARE z INT;\n    x = :|`), [...all, ':z'].sort(), 'open blocks');
+  assert.deepEqual(labels(`${open}FOR i 1 .. 3 DO\n  x = :|`), [':i', ...all], 'in a loop without IN');
+  assert.deepEqual(labels(`${open}FOR i 1 .. 3 DO\n  lv = 1;\nEND FOR;\nx = :|`), all, 'after it');
   // An unclosed body above does not swallow the routine at the cursor.
   assert.deepEqual(labels(`${open}\nCREATE OR REPLACE PROCEDURE q (b INT) AS\nBEGIN\n  x = :|`), [':b']);
 });
@@ -170,5 +172,5 @@ test('variable completion: the text before the cursor where the resolver reads n
   assert.deepEqual(labels('DECLARE lv_a INT;\nlv_a = :|'), [':lv_a'], 'fragment');
   assert.deepEqual(labels('CREATE PROCEDURE p (IN iv INT) AS\n  SELECT * FROM t WHERE id = :|'), [':iv'], 'no BEGIN');
   assert.deepEqual(labels('CREATE PROCEDURE g (IN iv INT) LANGUAGE GRAPH AS\nBEGIN\n  BIGINT n = :|;\nEND;'), [':iv'], 'GraphScript');
-  assert.deepEqual(labels('CREATE PROCEDURE p (IN iv INT) AS\nBEGIN\n  FOR i 1 .. 3 DO\n    iv = 1;\n  END FOR;\n  x = :|;\nEND;'), [':iv'], 'after a broken loop');
+  assert.deepEqual(labels('CREATE PROCEDURE p (IN iv INT) AS\nBEGIN\n  IF :iv = 1 THEN\n    iv = 1;\n  END;\n  x = :|;\nEND;'), [':iv'], 'after an END that ends the body too early');
 });

@@ -861,11 +861,14 @@ class Resolver {
       }
       const w = this.up(i);
       if (w === 'END') {
-        if (frames.length === 1) break;
         if (this.is(i + 1, /^(?:IF|LOOP|WHILE|FOR)$/)) {
-          close(i + 1);
+          // Closes the block of its kind with the unclosed ones in it; a stray one closes nothing (§8.2).
+          const kind = this.up(i + 1).toLowerCase();
+          const open = frames.map((f) => f.kind as string).lastIndexOf(kind);
+          while (open > 0 && frames.length > open) close(i + 1);
           i += 2;
         } else {
+          if (frames.length === 1) break;
           close(i);
           i++;
           if (this.isName(i) && this.text(i + 1) === ';') i++;
@@ -898,7 +901,7 @@ class Resolver {
       } else if (w === 'LOOP') {
         open('loop', i);
         i = this.blockOption(i + 1);
-      } else if (w === 'FOR' && this.isName(i + 1) && this.is(i + 2, /^(?:IN|AS)$/)) {
+      } else if (w === 'FOR') {
         i = this.forLoop(i, endIdx, frames);
       } else if (w === 'DECLARE') {
         i = this.declaration(i + 1, false);
@@ -915,18 +918,33 @@ class Resolver {
     return this.isName(i) && this.text(i + 1) === ':' && this.is(i + 2, /^(?:BEGIN|LOOP|WHILE|FOR)$/);
   }
 
-  /** `FOR <v> IN [REVERSE] <a> .. <b> DO` or `FOR <v> AS <cursor> [(<args>)] DO` (§8.2 loop variable). */
+  /**
+   * `FOR <v> IN [REVERSE] <a> .. <b> DO` or `FOR <v> AS <cursor> [(<args>)] DO` (§8.2 loop variable). A head that does
+   * not read opens the block, too (§8.2 broken blocks).
+   */
   private forLoop(i: number, endIdx: number, frames: Frame[]): number {
-    let k = i + 3;
-    if (this.up(i + 2) === 'IN') {
+    // `DO` is not reserved: `FOR DO` has no name.
+    const named = this.isName(i + 1) && this.up(i + 1) !== 'DO';
+    let k = named ? i + 2 : i + 1;
+    const word = this.is(k, /^(?:IN|AS)$/) ? this.up(k++) : '';
+    if (word === 'IN') {
       if (this.up(k) === 'REVERSE') k++;
     } else {
       const cursor = this.isName(k) ? this.lookup(normalizeSqlScriptName(this.code[k])) : undefined;
-      if (cursor) this.record(cursor, k, 8, 'definite', 'read');
-      k++;
+      // Without `AS`, only a cursor is one for sure: `FOR r c DO`.
+      if (cursor && (word || cursor.kind === 'cursor')) this.record(cursor, k, 8, 'definite', 'read');
+      if (word) k++;
     }
     const doIdx = this.findStop(k, (j) => this.up(j) === 'DO', endIdx);
+    if (!(named && word) && this.up(doIdx) !== 'DO') {
+      frames.push({ kind: 'for', scopes: [this.pushScope(i)] });
+      return i + 1;
+    }
     this.walk(k, doIdx, 'imperative');
+    if (!named) {
+      frames.push({ kind: 'for', scopes: [this.pushScope(doIdx)] });
+      return this.blockOption(doIdx + 1);
+    }
 
     const visible = this.lookup(normalizeSqlScriptName(this.code[i + 1]));
     // A loop variable of a member routine hides a library variable.
