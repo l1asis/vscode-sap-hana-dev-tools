@@ -9,11 +9,7 @@ import type { Token } from '../formatter/tokenizer';
 import { cdsViewQuery } from './cds-query-shape';
 import { cdsSqlType } from './cds-types';
 import { findObjectProp, parseJsonAst, type JsonAstNode, type JsonObjectNode } from './json-parser';
-import {
-  LIBRARY_MEMBER_STARTERS,
-  PARAM_MODES,
-  TABLE_CONSTRAINT_STARTERS,
-} from './keyword-sets';
+import { LIBRARY_MEMBER_STARTERS, PARAM_MODES } from './keyword-sets';
 import { queryKey, type QueryShape, type SelectShape } from './query-columns';
 import { readQuery } from './query-shape';
 import { parseRoutineHeader } from './sql-header';
@@ -27,9 +23,7 @@ import {
   cdsReference,
   cdsSourceReference,
   cdsViewSources,
-  columnForeignKey,
   constraintFile,
-  constraintForeignKey,
   querySources,
   sqlAssociations,
   type CdsNames,
@@ -50,7 +44,6 @@ import {
   type IndexedMember,
   type IndexedObject,
   type IndexedParameter,
-  type IndexedRelation,
   type ObjectReference,
   type ParameterMode,
   type ResultOrder,
@@ -71,10 +64,10 @@ import {
   readName,
   splitTop,
   tokText,
-  typeEnd,
   up,
   type NameRead,
 } from './schema-tokens';
+import { elementColumns, elementList, isFlexible, keyList } from './table-elements';
 
 /** The languages whose files the index reads (§2). */
 export const INDEX_LANGUAGES: readonly string[] = [
@@ -176,21 +169,6 @@ function writtenList(text: string, columns: readonly IndexedColumn[]): ResultCol
   return { kind: 'list', columns: out };
 }
 
-/** `PRIMARY KEY` (and `NOT NULL`) at depth 0 in `[a, b)`. */
-function constraintFlags(code: readonly Token[], a: number, b: number): { key: boolean; notNull: boolean } {
-  const pk = findTop(code, a, b, 'PRIMARY');
-  const key = pk >= 0 && up(code[pk + 1]) === 'KEY';
-  const not = findTop(code, a, b, 'NOT');
-  return { key, notNull: key || (not >= 0 && up(code[not + 1]) === 'NULL') };
-}
-
-/** The names of the column list `(` `open` ... `)` of a key, which may have `ASC` or `DESC`; `null` when an item is no name. */
-function keyList(code: readonly Token[], open: number): string[] | null {
-  const items = splitTop(code, open + 1, closeOf(code, open));
-  const isColumn = ([a, b]: readonly [number, number]): boolean => isName(code[a]) && (b - a === 1 || (b - a === 2 && /^(?:ASC|DESC)$/.test(up(code[a + 1]))));
-  return items.length > 0 && items.every(isColumn) ? items.map(([a]) => normalizeNamePart(code[a].text)) : null;
-}
-
 /** The unique index of an `.hdbindex` (§2.9): `UNIQUE [<index type>] INDEX <name> ON <table> (<columns>)`. */
 function uniqueIndex(code: readonly Token[], { file, root }: Base): FileSchemaContent {
   const at = up(code[0]) === 'CREATE' ? 1 : 0;
@@ -202,76 +180,6 @@ function uniqueIndex(code: readonly Token[], { file, root }: Base): FileSchemaCo
   const columns = table && code[table.next]?.text === '(' ? keyList(code, table.next) : null;
   if (!table || !columns) return EMPTY;
   return { objects: [], uniqueKeys: [{ table: { ...(table.schema !== undefined ? { schema: table.schema } : {}), name: table.full }, columns, file, root }] };
-}
-
-interface ElementList {
-  readonly columns: IndexedColumn[];
-  /** The columns of the `PRIMARY KEY` constraint of the list, in its order. */
-  readonly primaryKey?: readonly string[];
-  /** The columns of each `UNIQUE` constraint, of a column or of the list. */
-  readonly uniqueKeys: readonly (readonly string[])[];
-  readonly foreignKeys: readonly IndexedRelation[];
-}
-
-/** The columns of a table element list `( ... )` (§2.1). */
-const elementColumns = (code: readonly Token[], open: number, close: number): IndexedColumn[] => elementList(code, open, close).columns;
-
-/** The columns, the key and the foreign keys of a table element list `( ... )` (§2.1, §2.8). */
-function elementList(code: readonly Token[], open: number, close: number): ElementList {
-  const columns: { col: IndexedColumn; key: boolean; notNull: boolean }[] = [];
-  const keys = new Set<string>();
-  const uniqueKeys: (readonly string[])[] = [];
-  const foreignKeys: IndexedRelation[] = [];
-  for (const [s, e] of splitTop(code, open + 1, close)) {
-    if (s >= e) continue;
-    if (code[s].type === 'word' && TABLE_CONSTRAINT_STARTERS.has(up(code[s]))) {
-      const fk = constraintForeignKey(code, s, e);
-      if (fk) foreignKeys.push(fk);
-      const unique = findTop(code, s, e, 'UNIQUE');
-      const uniqueOpen = unique >= 0 ? code.findIndex((t, k) => k > unique && k < e && t.text === '(') : -1;
-      const uniqueKey = uniqueOpen >= 0 ? keyList(code, uniqueOpen) : null;
-      if (uniqueKey) uniqueKeys.push(uniqueKey);
-      const pk = findTop(code, s, e, 'PRIMARY');
-      if (pk >= 0 && up(code[pk + 1]) === 'KEY') {
-        const listOpen = code.findIndex((t, k) => k > pk + 1 && k < e && t.text === '(');
-        if (listOpen > 0) {
-          for (const [a, b] of splitTop(code, listOpen + 1, closeOf(code, listOpen))) {
-            if (isName(code[a]) && b > a) keys.add(normalizeNamePart(code[a].text));
-          }
-        }
-      }
-      continue;
-    }
-    if (!isName(code[s])) continue;
-    const te = typeEnd(code, s + 1, e);
-    const flags = constraintFlags(code, te, e);
-    const name = normalizeNamePart(code[s].text);
-    const hidden = findTop(code, te, e, 'HIDDEN');
-    const fk = columnForeignKey(code, te, e, name);
-    if (fk) foreignKeys.push(fk);
-    if (findTop(code, te, e, 'UNIQUE') >= 0) uniqueKeys.push([name]);
-    columns.push({
-      col: {
-        name,
-        type: tokText(code, s + 1, te),
-        key: false,
-        notNull: false,
-        ...(hidden >= 0 && up(code[hidden - 1]) !== 'NOT' ? { hidden: true as const } : {}),
-        nameStart: code[s].start,
-        nameEnd: code[s].end,
-      },
-      ...flags,
-    });
-  }
-  return {
-    columns: columns.map(({ col, key, notNull }) => {
-      const isKey = key || keys.has(col.name);
-      return { ...col, key: isKey, notNull: notNull || isKey };
-    }),
-    ...(keys.size > 0 ? { primaryKey: [...keys] } : {}),
-    uniqueKeys,
-    foreignKeys,
-  };
 }
 
 interface QueryColumns {
@@ -339,7 +247,7 @@ function ddlObject(text: string, base: Base, kind: 'table' | 'view' | 'tableType
         {
           ...head,
           columns,
-          columnsComplete: true,
+          columnsComplete: !isFlexible(code, close + 1, stop),
           ...(primaryKey ? { primaryKey } : {}),
           ...(uniqueKeys.length > 0 ? { uniqueKeys } : {}),
           ...(relations.length > 0 ? { relations } : {}),
