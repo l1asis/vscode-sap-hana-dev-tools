@@ -29,6 +29,13 @@ const FILES: Readonly<Record<string, string>> = {
     'FUNCTION get_rates (IN iv_day DATE) RETURNS TABLE (currency NVARCHAR(3), factor DECIMAL(9, 4)) LANGUAGE SQLSCRIPT AS BEGIN RETURN SELECT src AS currency, factor FROM rates; END',
   'syn.hdbsynonym': '{ "SETTINGS_SYN": { "target": { "object": "SETTINGS" } } }',
   'm.hdbcds': 'namespace app; context m { entity Plant { key id : Integer; key unit : String(4); city : String(40); }; };',
+  'c.hdbcds':
+    'namespace app; context c { type Place { city : String(40); street : String(40); };\n' +
+    'entity Store { key id : Integer; name : String(20); kind : Integer; at : Place; note : String(9); } technical configuration {\n' +
+    '  column store; unique index I1 on (name) asc; index I2 on (kind); unique index I3 on (at desc, kind asc); }; };',
+  'x.hdbdd':
+    "namespace app; @Schema: 'S' context x { @Catalog.index: [{ name: 'I1', unique: true, order: #ASC, elementNames: ['code'] }, { name: 'I2', unique: false, elementNames: ['title'] }]\n" +
+    'entity Unit { key id : Integer; code : String(4); title : String(20); }; };',
 };
 
 function indexOf(files: Readonly<Record<string, string>>): SchemaIndex {
@@ -185,6 +192,17 @@ test('unique constraints and unique indexes are keys', () => {
   same('SELECT * FROM sales s, "app::depots" d WHERE d.depot_id = 1;', '"app::depots" d');
 });
 
+test('unique indexes of CDS entities are keys', () => {
+  lost('SELECT * FROM sales s, "app::c.Store" t WHERE t."name" = \'Main\';');
+  lost('SELECT * FROM sales s, "S"."app::x.Unit" u WHERE u."code" = \'PC\';');
+  // a structure stands for all its columns
+  lost('SELECT * FROM sales s, "app::c.Store" t WHERE t."at.city" = \'Bonn\' AND t."at.street" = \'Ring\' AND t."kind" = 1;');
+  same('SELECT * FROM sales s, "app::c.Store" t WHERE t."at.city" = \'Bonn\' AND t."kind" = 1;', '"app::c.Store" t');
+  // an index that is not unique, and a column without one
+  same('SELECT * FROM sales s, "app::c.Store" t WHERE t."kind" = 1;', '"app::c.Store" t');
+  same('SELECT * FROM sales s, "S"."app::x.Unit" u WHERE u."title" = \'Piece\';', '"S"."app::x.Unit" u');
+});
+
 test('only a comparison with = that every row meets fixes a column', () => {
   for (const condition of [
     "s.name <> 'X'",
@@ -277,6 +295,100 @@ test('keys: what each file declares', () => {
   for (const text of ['INDEX i ON t (a)', 'FUZZY SEARCH INDEX i ON t (a)', 'UNIQUE INDEX i ON t', 'UNIQUE INDEX i', 'UNIQUE', '']) assert.equal(index(text), undefined, text);
 });
 
+test('keys: the unique indexes that a CDS entity declares', () => {
+  const keys = (path: string, text: string): unknown => contentOf(path, text).objects[0]?.uniqueKeys;
+  const body = '{ key id : Integer; a : Integer; b : Integer; s { u : Integer; v : Integer; }; }';
+  const configured = (clauses: string, path = 'm.hdbcds'): unknown => keys(path, `entity E ${body} technical configuration { ${clauses} };`);
+  for (const path of ['m.hdbcds', 'm.hdbdd']) {
+    assert.deepEqual(
+      configured('row store; unique index I1 on (a, b) desc; index I2 on (a); fulltext index F on (b) FUZZY SEARCH INDEX off; UNIQUE INDEX "I 3" ON ("a" asc, s.u desc, s); partition by hash (id) partitions 2;', path),
+      [['a', 'b'], ['a', 's.u', 's']]
+    );
+  }
+  // comments, and the last clause without its semicolon
+  assert.deepEqual(configured('/* x */ unique /* y */ index I on (a, // z\n b)'), [['a', 'b']]);
+  for (const clauses of ['', 'index I on (a);', 'unique index I on ();', 'unique index I on (a + b);', 'unique index I on (a, lower(b));', 'unique index I on (n::a);', 'unique index I on (a up);', 'unique index I', 'unique index I on', 'unique index I on (', 'unique']) {
+    assert.equal(configured(clauses), undefined, clauses);
+  }
+
+  const annotated = (annotation: string, path = 'm.hdbdd'): unknown => keys(path, `${annotation}\nentity E ${body};`);
+  const two = "[{ name: 'I1', unique: true, order: #DESC, elementNames: ['a', 's.u'] }, { name: 'I2', unique: false, elementNames: ['b'] }, { elementNames: ['b'], unique: TRUE, name: 'I3' }]";
+  assert.deepEqual(annotated(`@Catalog.index: ${two}`), [['a', 's.u'], ['b']]);
+  assert.deepEqual(annotated(`@Catalog.index : ${two} @Catalog.tableType : #COLUMN`), [['a', 's.u'], ['b']]);
+  assert.deepEqual(annotated(`@Catalog: { tableType: #COLUMN, index: ${two} }`), [['a', 's.u'], ['b']]);
+  // XS advanced does not support the annotation
+  assert.equal(annotated(`@Catalog.index: ${two}`, 'm.hdbcds'), undefined);
+  for (const value of ['', ':', ': [', ': []', ': [{', ': [{}]', ': true', ": [{ unique: true }]", ": [{ elementNames: ['a'] }]", ': [{ unique: true, elementNames: [] }]', ': [{ unique: true, elementNames: [a] }]', ": [{ unique: true, elementNames: 'a' }]"]) {
+    assert.equal(annotated(`@Catalog.index${value}`), undefined, value);
+  }
+  assert.equal(annotated('@Catalog: { tableType: #ROW }'), undefined);
+
+  // the annotation belongs to the next definition alone
+  const unique = "@Catalog.index: [{ name: 'I', unique: true, elementNames: ['a'] }]";
+  const all = (text: string): unknown => contentOf('m.hdbdd', text).objects.map((o) => [o.name, o.uniqueKeys ?? null]);
+  assert.deepEqual(all(`${unique} context c { entity E { a : Integer; }; ${unique} entity F { a : Integer; }; entity G { a : Integer; }; };`), [
+    ['c.E', null],
+    ['c.F', [['a']]],
+    ['c.G', null],
+  ]);
+});
+
+test('keys: the columns of the indexed elements of a CDS entity', () => {
+  const keysOf = (files: Readonly<Record<string, string>>): unknown => {
+    const index = indexOf(files);
+    return index.uniqueKeys(index.lookup({ name: 'm.E' })[0]);
+  };
+  const entity = (elements: string, on: string): string => `using t.Place; using t.Land; context m { entity E { key id : Integer; ${elements} } technical configuration { unique index I on (${on}); }; };`;
+  const types = 'context t { type Place { city : String(40); street : String(40); }; entity Land { key code : String(2); title : String(40); }; };';
+
+  assert.deepEqual(keysOf({ 'm.hdbcds': entity('a : Integer; s { u : Integer; v { w : Integer; }; };', 's, a') }), [['id'], ['s.u', 's.v.w', 'a']]);
+  assert.deepEqual(keysOf({ 'm.hdbcds': entity('s { u : Integer; v { w : Integer; }; };', 's.v') }), [['id'], ['s.v.w']]);
+  // a type and an association target of another file
+  assert.deepEqual(keysOf({ 't.hdbcds': types, 'm.hdbcds': entity('at : Place;', 'at') }), [['id'], ['at.city', 'at.street']]);
+  assert.deepEqual(keysOf({ 't.hdbcds': types, 'm.hdbcds': entity('at : Place;', 'at.city') }), [['id'], ['at.city']]);
+  assert.deepEqual(keysOf({ 't.hdbcds': types, 'm.hdbcds': entity('land : Association to Land;', 'land') }), [['id'], ['land.code']]);
+
+  // no key: a name that is not found, a virtual element, an unmanaged association, a target and a type that are not known
+  assert.deepEqual(keysOf({ 'm.hdbcds': entity('a : Integer;', 'a, b') }), [['id']]);
+  assert.deepEqual(keysOf({ 'm.hdbcds': entity('a : Integer;', 'A') }), [['id']]);
+  assert.deepEqual(keysOf({ 'm.hdbcds': entity('virtual a : Integer; b : Integer;', 'a, b') }), [['id']]);
+  assert.deepEqual(keysOf({ 't.hdbcds': types, 'm.hdbcds': entity("land : Association[0..*] to Land on land.title = 'x';", 'land') }), [['id']]);
+  assert.deepEqual(keysOf({ 'm.hdbcds': entity('land : Association to Land;', 'land') }), [['id']]);
+  assert.deepEqual(keysOf({ 'm.hdbcds': entity('at : Place;', 'at.city') }), [['id']]);
+  // an element outside the index that is not known changes nothing
+  assert.deepEqual(keysOf({ 't.hdbcds': types, 'm.hdbcds': entity('at : Place; other : Association to Unknown;', 'at') }), [['id'], ['at.city', 'at.street']]);
+  // no key: an extension adds elements to the type, so the structure has more columns than the index knows
+  const extension = 'using t.Place; extend type Place with { zip : String(10); };';
+  assert.deepEqual(keysOf({ 't.hdbcds': types, 'x.hdbcds': extension, 'm.hdbcds': entity('at : Place;', 'at') }), [['id']]);
+  assert.deepEqual(keysOf({ 't.hdbcds': types, 'x.hdbcds': extension, 'm.hdbcds': entity('at : Place;', 'at.city') }), [['id'], ['at.city']]);
+});
+
+test('keys: no primary key of a CDS entity with an element that is known in part', () => {
+  const keysOf = (elements: string, ...more: string[]): unknown => {
+    const files = { 't.hdbcds': 'context t { type Place { city : String(40); }; entity Land { key code : String(2); }; entity Site { key at : Place; }; };', 'm.hdbcds': `using t.Place; using t.Land; using t.Site; entity E { ${elements} };` };
+    const index = indexOf({ ...files, ...Object.fromEntries(more.map((text, i) => [`x${i}.hdbcds`, text])) });
+    return index.uniqueKeys(index.lookup({ name: 'E' })[0]);
+  };
+  const extension = 'using t.Place; extend type Place with { zip : String(10); };';
+  assert.deepEqual(keysOf('key id : Integer; key at : Place;'), [['id', 'at.city']]);
+  assert.deepEqual(keysOf('key id : Integer; key at : Place;', extension), []);
+  assert.deepEqual(keysOf('key site : Association to Site;'), [['site.at.city']]);
+  assert.deepEqual(keysOf('key site : Association to Site;', extension), []);
+  assert.deepEqual(keysOf('key s { at : Place; };', extension), []);
+
+  // the elements outside the key, and an extension of the entity itself, change nothing
+  assert.deepEqual(keysOf('key id : Integer; at : Place; other : Association to Unknown;', extension), [['id']]);
+  assert.deepEqual(keysOf('key id : Integer;', 'using E; extend entity E with { more : Integer; };'), [['id']]);
+  // the listed elements of an association name its columns, also with a target that is not known
+  assert.deepEqual(keysOf('key other : Association to Unknown { code };'), [['other.code']]);
+  assert.deepEqual(keysOf('key other : Association to Unknown;'), []);
+
+  const files = { 't.hdbcds': 'namespace app; context t { type Place { city : String(40); }; entity Store { key at : Place; }; };', 'sales.hdbtable': FILES['sales.hdbtable'] };
+  const query = 'SELECT * FROM sales s, "app::t.Store" t WHERE t."at.city" = \'Bonn\';';
+  assert.equal(diagnostics(query, indexOf(files)).length, 0);
+  assert.equal(diagnostics(query, indexOf({ ...files, 'x.hdbcds': 'namespace app; using app::t.Place; extend type Place with { zip : String(10); };' })).length, 1);
+});
+
 test('keys: the primary key first, then those of the file and of other files', () => {
   const index = indexOf(FILES);
   const keys = (name: string): unknown => index.uniqueKeys(index.lookup({ name })[0]);
@@ -298,6 +410,9 @@ test('keys: a change is announced under the name of the table', () => {
   assert.deepEqual(names('t.hdbtable', 'COLUMN TABLE t (a INTEGER)', 'COLUMN TABLE t (a INTEGER PRIMARY KEY)'), ['T']);
   assert.deepEqual(names('t.hdbtable', 'COLUMN TABLE t (a INTEGER)', 'COLUMN TABLE t (a INTEGER UNIQUE)'), ['T']);
   assert.deepEqual(names('t.hdbtable', 'COLUMN TABLE t (a INTEGER UNIQUE)', 'COLUMN TABLE t (\n  a INTEGER NOT NULL UNIQUE)'), []);
+  const entity = (index: string): string => `context m { entity E { a : Integer; } technical configuration { ${index} }; };`;
+  assert.deepEqual(names('m.hdbcds', entity('index I on (a);'), entity('unique index I on (a);')), ['m.E']);
+  assert.deepEqual(names('m.hdbcds', entity('unique index I on (a);'), entity('column store; unique index J on (a) desc;')), []);
   assert.deepEqual(names('i.hdbindex', 'INDEX i ON "n::t" (a)', 'UNIQUE INDEX i ON "n::t" (a)'), ['t']);
   assert.deepEqual(names('i.hdbindex', 'UNIQUE INDEX i ON t (a)', 'UNIQUE INDEX i ON u (a)'), ['T', 'U']);
   assert.deepEqual(names('i.hdbindex', 'UNIQUE INDEX i ON t (a)', 'UNIQUE INDEX j ON t (a)'), []);

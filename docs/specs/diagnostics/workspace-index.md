@@ -29,7 +29,7 @@ The index holds the database objects that the files of the workspace define: tab
 | `returns` | `String` | A scalar function's return type as written; `TABLE` for a table function. |
 | `returnTableType` | `{ schema?, name }` | The table type a table function names after `RETURNS` (§2.3), as a reference (§3.2); also on library members. |
 | `primaryKey` | `String[]` | Tables: the key columns in the order of the key constraint, when the file lists them (`PRIMARY KEY (<columns>)`, Classic `pkcolumns`). Otherwise the key is the columns with `key`, in declaration order. |
-| `uniqueKeys` | `String[][]` | Tables: the columns of each unique constraint and unique index that the file declares (§2.9). Absent without one. |
+| `uniqueKeys` | `String[][]` | Tables: the columns of each unique constraint and unique index that the file declares (§2.9); of a CDS entity the paths of the indexed elements, which §3.9 turns into columns. Absent without one. |
 | `relations` | `Relation[]` | Tables and views: the relations the object declares (§1.3, §2.8), in file order. Absent when there are none. |
 | `order` | `{ items?, positions? }` | Views and table functions whose result comes from a sorting query (§2.7). |
 | `members` | `Member[]` | The procedures and functions of a library, with their access mode. |
@@ -319,12 +319,17 @@ The target path `<first>{.<step>}` is looked up by `<first>`, in this order:
 > Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "CREATE TABLE Statement (Data Definition)" § `<unique_specification>`, § `<unique_constraint_definition>`, "CREATE INDEX Statement (Data Definition)" § UNIQUE
 > Source: SAP HANA Deployment Infrastructure (HDI) Reference for SAP HANA Platform, "Constraints (.hdbconstraint)", "Indexes (.hdbindex)"
 > Source: SAP HANA HDBTable Syntax Reference, "Table Configuration Syntax"
+> Source: SAP HANA Core Data Services (CDS) Reference, "CDS Entity Syntax Options" § Index Definition, § technical configuration, "CDS Entity Syntax Options in XS Advanced" § technical configuration, "CDS Documents in XS Advanced"
 
 ```ebnf
 column_unique ::= "UNIQUE" [ index_type ] ;                                                         (* after the column's type *)
 table_unique  ::= [ "CONSTRAINT" name ] "UNIQUE" [ index_type ] "(" column { "," column } ")" ;
 unique_index  ::= [ "CREATE" ] "UNIQUE" [ index_type ] "INDEX" name "ON" table_name "(" column [ "ASC" | "DESC" ] { "," column [ "ASC" | "DESC" ] } ")" ... ;   (* .hdbindex *)
 index_type    ::= "BTREE" | "CPBTREE" | "INVERTED" ( "HASH" | "VALUE" | "INDIVIDUAL" ) ;
+cds_index     ::= "unique" "index" id "on" "(" path [ "asc" | "desc" ] { "," path [ "asc" | "desc" ] } ")" [ "asc" | "desc" ] ";" ;   (* a clause of technical_config *)
+cds_annotation ::= "@Catalog.index" ":" index_list | "@Catalog" ":" "{" ... "index" ":" index_list ... "}" ;   (* [XSC], before the entity *)
+index_list    ::= "[" "{" index_field { "," index_field } "}" { "," "{" ... "}" } "]" ;
+index_field   ::= "unique" ":" ( "true" | "false" ) | "elementNames" ":" "[" string { "," string } "]" | ( "name" | "order" ) ":" ... ;
 ```
 
 No two rows of a table have the same values in all columns of a unique constraint or unique index; rows with `NULL` are the exception, and no comparison with `=` finds them.
@@ -332,6 +337,9 @@ No two rows of a table have the same values in all columns of a unique constrain
 - **DDL tables:** one list per `UNIQUE` of a column or of the element list, in `uniqueKeys` of the table.
 - **`.hdbindex`** `[XSA]` `[HDI]` `[CLOUD]`: the HDI plug-in of `.hdbconstraint` takes foreign keys alone, and a unique constraint on an existing table is an index of its own. The file gives its table as a reference and the columns (`FileSchemaContent.uniqueKeys`, with `file` and `root`). An index without `UNIQUE`, and one over something else than plain columns, gives nothing.
 - **Classic tables** `[XSC]`: a column with `unique = true`, and each entry of `table.indexes` with `unique = true`.
+- **CDS entities:** each `cds_index` of the technical configuration `[XSC]` `[XSA]` `[HDI]`, and each entry of the annotation with `unique : true` in `hdbdd` `[XSC]`. XS advanced does not support `@Catalog`, so `hdbcds` creates no index from it. An annotation belongs to the next definition alone: before a context, it says nothing about the entities inside.
+  - An element is given by its path (`s.u`), in the case of the definition. It may be a structure or an association, also of another file, so the file keeps the paths and §3.9 gives the columns.
+  - An index whose element list has anything else gives nothing.
 
 ---
 
@@ -448,7 +456,13 @@ The objects that a view reads may be in other files, so the index works out the 
 
 ### 3.9 Keys of a table
 
-`SchemaIndex.uniqueKeys(table)` gives the column lists that tell the rows of a table apart: the primary key, then the `uniqueKeys` of the table (§2.9), then the unique indexes of `.hdbindex` files that name it. The primary key is `primaryKey`, else the columns with `key`; a key element of a CDS entity that is an association or a structure stands for its columns, as in §3.4. Of several tables that an `.hdbindex` may name, those of its file's workspace folder come first (§3.4).
+`SchemaIndex.uniqueKeys(table)` gives the column lists that tell the rows of a table apart: the primary key, then the `uniqueKeys` of the table (§2.9), then the unique indexes of `.hdbindex` files that name it. The primary key is `primaryKey`, else the columns with `key`; a key element of a CDS entity that is an association or a structure stands for its columns, as in §3.4.
+
+The `uniqueKeys` of a CDS entity are paths of elements, each of which stands for its columns in the list that the index gives (§3.6, §3.7): the column of the name, else every column `<path>.<...>`. The index is no key when a path has no column, as a `virtual` element or a name that is not found.
+
+Neither the primary key nor a unique index is a key when one of its elements is a structure or an association that is known in part (§3.6, §3.7), as a structured type that an extension adds elements to: with a column missing, the list would promise one row where the table may have more. The other elements of the entity do not count, nor does an extension of the entity itself: the guides describe no key elements in one. An element of an unknown type keeps its own name (§3.6): a query can compare it only when it is one column.
+
+Of several tables that an `.hdbindex` may name, those of its file's workspace folder come first (§3.4).
 
 ---
 
@@ -691,7 +705,7 @@ A relation gives no condition when
 - Features that show relations: a database diagram.
 - Join conditions (§6.8) guessed from column names without a declared relation, and association paths in CDS views and in SQL (`orders:customer`).
 - Relations of objects the index does not hold (next item), `ALTER TABLE ... ADD CONSTRAINT`, the elements, types and associations that a CDS extension adds (§3.5 only notes that there are some), and the sources of table functions and procedures.
-- Unique indexes of CDS entities (`@Catalog.index`, `technical configuration`), and those that a `.sql` script creates.
+- Unique indexes that a CDS extension adds (`extend entity E with technical configuration { ... }`), and those that a `.sql` script creates.
 - Objects of `.sql` scripts (`CREATE TABLE` in a script), `.hdbmigrationtable`, `.hdbdropcreatetable`, calculation views, virtual tables and projection views.
 - Names that a query reads from a system view and that the catalog does not have: the columns differ between platforms and revisions.
 - The operators of a table variable (`:lt.INSERT(...)`), and the references of a hierarchical query (`START WITH`, `CONNECT BY`).
@@ -739,7 +753,7 @@ A relation gives no condition when
 
 `test/column-name-rules.test.ts`, without VS Code: `HANA-LINT-415` (`type-rules.md` §16). Each message with its QuickFix; names in each checked clause, in calls, `CASE` and windows; each kind of source, with and without the index; subqueries, `LATERAL`, `WITH`, set operations, joins in parentheses, DML, cursors and views, a Classic view included; every silent case of §16.3 and §16.4; incomplete text. The announced name of a table function whose columns change, and the names that a view reads.
 
-`test/cross-product-index.test.ts`, without VS Code: `HANA-PERF-023` with the index (`performance-rules.md`). Unqualified columns that one source has, that several, none or a variable may have, in `WHERE`, `ON` and nested queries, over each kind of source; keys of one and of several columns, unique constraints and unique indexes, fixed values and the comparisons that fix nothing, each kind of join, tables that are not certain; every case against the result without the index. The unique keys of each declaration of §2.9, the order of §3.9 and the preference for the workspace folder, and the announced names.
+`test/cross-product-index.test.ts`, without VS Code: `HANA-PERF-023` with the index (`performance-rules.md`). Unqualified columns that one source has, that several, none or a variable may have, in `WHERE`, `ON` and nested queries, over each kind of source; keys of one and of several columns, unique constraints and unique indexes, also of CDS entities, fixed values and the comparisons that fix nothing, each kind of join, tables that are not certain; every case against the result without the index. The unique keys of each declaration of §2.9, the columns of indexed structures and associations and the indexes that are no key, the order of §3.9 and the preference for the workspace folder, and the announced names.
 
 `test/type-name-rules.test.ts`, without VS Code: `HANA-LINT-413` (`type-rules.md` §14) in each position, positive and negative: a close name, an exact match, a name with nothing close, a name of another schema, namespaced, quoted and case-only names, a close namespace, a tie, a synonym and an object of another kind of the written name, a name the text creates, a table variable after `LIKE`, a candidate only in the analyzed file; the QuickFix text; without the index. The names a close object announces when it is added, removed or joined by a second as close, a name in another letter case, and an unrelated or short name, against the names the document reads (`readsAny`).
 

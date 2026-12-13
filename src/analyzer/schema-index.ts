@@ -203,7 +203,10 @@ export interface IndexedObject {
   readonly columnsRevisable?: true;
   /** The key columns in the order of the key constraint, when the file lists them. */
   readonly primaryKey?: readonly string[];
-  /** Tables: the columns of each unique constraint and unique index that the file declares (§2.9); absent without one. */
+  /**
+   * Tables: the columns of each unique constraint and unique index that the file declares (§2.9), of a CDS entity the
+   * paths of the elements: {@link SchemaIndex.uniqueKeys} gives their columns. Absent without one.
+   */
   readonly uniqueKeys?: readonly (readonly string[])[];
   /** The relations a table or view declares (§2.8); absent when there are none. */
   readonly relations?: readonly IndexedRelation[];
@@ -754,8 +757,30 @@ export class SchemaIndex {
         }
       }
     }
-    const primary = this.keyColumns(o, new Set());
-    return [...(primary ? [primary] : []), ...(o.uniqueKeys ?? []), ...(cache.unique.get(o) ?? [])];
+    const cds = CDS_LANGUAGES.has(o.language);
+    const primary = cds && this.cdsTypes().missesColumns(o) ? undefined : this.keyColumns(o, new Set());
+    const declared = o.uniqueKeys ?? [];
+    const own = cds ? declared.map((paths) => this.elementColumns(o, paths)).filter((k) => k !== undefined) : declared;
+    return [...(primary ? [primary] : []), ...own, ...(cache.unique.get(o) ?? [])];
+  }
+
+  /**
+   * The columns that the elements `paths` of the CDS entity `o` stand for; `undefined` when one is not found, or
+   * when a structure or an association may have columns that are not known (§3.9).
+   */
+  private elementColumns(o: IndexedObject, paths: readonly string[]): readonly string[] | undefined {
+    const names = (o.columns ?? []).map((c) => c.name);
+    const out: string[] = [];
+    for (const path of paths) {
+      if (names.includes(path)) {
+        out.push(path);
+        continue;
+      }
+      const inner = names.filter((name) => name.startsWith(`${path}.`));
+      if (inner.length === 0 || this.cdsTypes().missesColumns(o, path)) return undefined;
+      out.push(...inner);
+    }
+    return out;
   }
 
   /** The pairs of generated and target columns of the managed association `r` of `o` (§3.4). */

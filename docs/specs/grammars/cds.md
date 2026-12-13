@@ -380,7 +380,7 @@ technical_configuration_clause ::=
 
 tech_config_statement ::=
     ( "column" "store" | "row" "store" ) [ "migration" "disabled" ] ";"
-    | [ "unique" ] "index" identifier "on" "(" element_path { "," element_path } ")" [ "asc" | "desc" ] ";"
+    | [ "unique" ] "index" identifier "on" "(" element_path [ "asc" | "desc" ] { "," element_path [ "asc" | "desc" ] } ")" [ "asc" | "desc" ] ";"
     | "fulltext" "index" identifier "on" "(" element_path ")" { fulltext_parameter } ";"
     | "fuzzy" "search" "index" "on" "(" element_path { "," element_path } ")" ";"
     | "partition" "by" partition_spec ";"
