@@ -676,7 +676,7 @@ The typed text filters by prefix without letter case, and a delimited name match
 
 Find All References and Rename for the objects of the workspace schema index (`workspace-index.md` §1.1), gated by `hanasql.sql.enableIntelliSense` and `hanasql.sql.workspaceIndex`. A local symbol under the cursor comes first.
 
-**Scan.** The index records definitions, not references. Both features read the files on demand: every file of the languages below that discovery finds (`workspace-index.md` §4.1), with the text of the editor for an open document. A file whose text does not contain the name, in any letter case, is not parsed. A running index build ends first, and open documents are indexed as they are now.
+**Scan.** The index records definitions, not references. Both features read the files on demand: every file of the languages below that discovery finds (`workspace-index.md` §4.1), with the text of the editor for an open document. A document that shows a copy of a file (`workspace-index.md` §4.2) is not read. A file whose text does not contain the name, in any letter case, is not parsed. A running index build ends first, and open documents are indexed as they are now.
 
 | Language | Names read |
 | :--- | :--- |
@@ -702,7 +702,7 @@ Find All References and Rename for the objects of the workspace schema index (`w
 
 An object of a script that has an artifact of the same name is meant only in its own file (`workspace-index.md` §3.2).
 
-**Find All References** lists the definite references and those that may be the object, without the last row of the table, and the definition when `includeDeclaration` is set. On a name that matches several objects, it lists the references of all. A reference to a synonym is a reference to the synonym, not to its target.
+**Find All References** lists the definite references and those that may be the object, without the last row of the table, and the definition when `includeDeclaration` is set. A definition in a document that the index does not hold, such as the old side of a diff, stands for the objects of its name. On a name that matches several objects, it lists the references of all. A reference to a synonym is a reference to the synonym, not to its target.
 
 **`prepareRename`** returns the range of the object name: the part after the last `::`, without the double quotes, and for a CDS object the last step (`Item` of `"app::ctx.Item"`). Namespace, schema and contexts stay. It refuses:
 
@@ -719,6 +719,7 @@ An object of a script that has an artifact of the same name is meant only in its
 | a name with `::`, or with `.` for a CDS object | `'<new>' can't contain '::'.`, `'<new>' can't contain '.'.` |
 | an artifact of the index has the new name, with the same namespace and schema | `'<new>' is already defined in <path>.` |
 | the file is renamed too, and the name is no file name (`naming-rules.md` `HANA-LINT-301` fix 2), or the folder has such a file | `'<new>' can't be a file name, and <path> is named after the object.`, `'<file>' already exists.` |
+| the file name is the only definition of the object, and the file can't get the new name because of its letter case (file name, below) | `The file system doesn't tell '<new>' from '<kept>', and <path> is named after the object.` |
 | after the edits, a definite reference does not read as the new name (a `WITH` query or an alias has it), or another name reads as the object | `'<new>' would change how line <n> of <path> is read.` |
 
 **Edits.** The definition, the definite references, and with confirmation (`needsConfirmation`) the ones that may be the object. A rename without the latter is applied at once; the rename box offers the Refactor Preview for it.
@@ -731,13 +732,15 @@ An object of a script that has an artifact of the same name is meant only in its
 
 A renamed file changes the `sql object <package>:<file>.<suffix>` entries that name it.
 
+**Letter case of a file name.** On a file system that ignores letter case, VS Code gives a file the letter case that it has seen for the name before. `CARTS.hdbtable` can't become `carts.hdbtable`, and neither can `X.hdbtable` that was `CARTS.hdbtable` earlier in the session. An object that its file names is then not renamed (message above), since its references would not match. The file of any other object keeps the letter case that VS Code gives it, which still counts as the object's name. Fix 2 of `HANA-LINT-301` (`naming-rules.md`) is refused with the same message. A name that VS Code has seen in another way, such as of a deleted file, is not known here.
+
 **Parameters.** The rename of a parameter of a procedure, function or library member also updates the label of the callers that pass it by name (`CALL p(<param> => ...)`, `FROM tf(<param> => ...)`, `f(<param> => ...)`, `<library or alias>:<member>(<param> => ...)`), in the same file and in others, also through a synonym. Rename and Find All References start from such a label, too. A caller whose routine only may be the one, by the table above, needs confirmation. The new name follows §8.4 for the routine.
 
 **Limits.** At most 20000 files are read; a rename that did not read all says so. Not read: XSJS code and XSDS entities (`xsjs-language-service.md` §9), `.xsodata`, `.hdbtabledata`, `.hdbti`, analytic privileges, flowgraphs, attribute and analytic views. Not renamed: columns, CDS contexts and types that create no object, library members, schemas.
 
 **Implementation.** Pure, no `vscode` import: `src/sql/object-sites.ts` (the names of one file and the edit of each), `src/sql/object-references.ts` (matching, references, rename). `src/sql/vscode-object-references.ts` reads the files and is shared by the providers and the QuickFixes of `naming-rules.md`.
 
-**Tests.** `test/object-references.test.ts`: each row of the language table, positive and negative; quoted, namespaced and schema-qualified names, file-named objects; each case that needs confirmation; each refusal; file names; parameters and their callers. `test/host/workspace-index.test.ts`: references, a rename with its file and a QuickFix of `naming-rules.md` over closed files.
+**Tests.** `test/object-references.test.ts`: each row of the language table, positive and negative; quoted, namespaced and schema-qualified names, file-named objects; each case that needs confirmation; each refusal; file names; parameters and their callers. `test/host/workspace-index.test.ts`: references, a rename with its file and a QuickFix of `naming-rules.md` over closed files; renames there and back, with the tab open, closed, and from a reference at once; a new name in another letter case.
 
 ## 9. Block Snippets `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 

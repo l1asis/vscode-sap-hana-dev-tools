@@ -43,7 +43,7 @@ export interface WorkspaceSchemaIndex {
    * included (§4.4): a reference by one of these names may read another object.
    */
   readonly onDidChangeSignatures: vscode.Event<ReadonlySet<string>>;
-  /** Resolves once no build runs (§4.1), so that a reader of the index does not read one a build has not finished. */
+  /** Resolves once no build runs (§4.1) and the files renamed in VS Code are read (§4.2), so that a reader of the index does not read one a build has not finished. */
   whenBuilt(): Promise<void>;
   /** Indexes the open documents as they are now, without the pause of §4.2. */
   readOpenDocuments(): void;
@@ -62,6 +62,14 @@ export function locate(uri: vscode.Uri): { root: string; path: string } {
   const rel = folder ? relativeTo(folder, uri) : undefined;
   if (folder && rel) return { root: folder.uri.toString(), path: rel };
   return { root: '', path: uri.path.split('/').pop() ?? uri.path };
+}
+
+/** The schemes of documents that hold a file of their own. Others show a copy of one: a diff, a preview, a chat. */
+const OWN_SCHEMES: ReadonlySet<string> = new Set(['file', 'untitled', 'vscode-notebook-cell']);
+
+/** Whether `uri` is a file or an unsaved document, and no copy that the editor shows of one (§4.2). */
+export function isOwnDocument({ scheme }: vscode.Uri): boolean {
+  return OWN_SCHEMES.has(scheme) || (vscode.workspace.workspaceFolders ?? []).some((f) => f.uri.scheme === scheme);
 }
 
 function contentOf(text: string, languageId: string, uri: vscode.Uri): FileSchemaContent {
@@ -112,6 +120,8 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
   let run: vscode.CancellationTokenSource | undefined;
   /** The last build started, until it ends. */
   let buildRun: Promise<void> | undefined;
+  /** Ends when the files renamed in VS Code so far are read. */
+  let renamesRead: Promise<void> = Promise.resolve();
   let watcher: vscode.FileSystemWatcher | undefined;
   /** Files of the workspace found by the last build or the watcher. */
   let diskFiles = new Set<string>();
@@ -184,7 +194,7 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
     vscode.workspace.textDocuments.find((d) => d.uri.toString() === key);
 
   const indexDocument = (doc: vscode.TextDocument): void => {
-    if (!isEnabled() || !INDEX_LANGUAGE_SET.has(doc.languageId)) return;
+    if (!isEnabled() || !INDEX_LANGUAGE_SET.has(doc.languageId) || !isOwnDocument(doc.uri)) return;
     setFile(doc.uri.toString(), cache.get(doc, CONTENT_SLOT));
   };
 
@@ -241,6 +251,12 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
     }
   };
 
+  /** Indexes a file or folder renamed in VS Code: the watcher reports it a moment later, and a rename may follow at once. */
+  const readRenamed = (from: vscode.Uri, to: vscode.Uri): Promise<void> => {
+    for (const key of current.keysUnder(from.toString())) if (!openDocument(key)) deleteFile(key);
+    return languageOfFile(to) ? readFromDisk(to) : readFolder(to);
+  };
+
   const schedule = (key: string, action: () => void): void => {
     const prev = timers.get(key);
     if (prev) clearTimeout(prev);
@@ -261,14 +277,20 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
   const startWatcher = (): void => {
     if (watcher) return;
     watcher = vscode.workspace.createFileSystemWatcher('**/*');
+    /** The text of an open document counts, also when its file was away for a moment. */
+    const readOpen = (key: string): boolean => {
+      const doc = openDocument(key);
+      if (doc && !current.has(key)) indexDocument(doc);
+      return doc !== undefined;
+    };
     const changed = (uri: vscode.Uri): void => {
       const key = uri.toString();
-      if (openDocument(key) || !languageOfFile(uri)) return;
+      if (readOpen(key) || !languageOfFile(uri)) return;
       schedule(key, () => void readFromDisk(uri));
     };
     watcher.onDidCreate((uri) => {
       const key = uri.toString();
-      if (openDocument(key)) return;
+      if (readOpen(key)) return;
       if (languageOfFile(uri)) schedule(key, () => void readFromDisk(uri));
       else if (placeOf(uri)) schedule(key, () => void readFolder(uri));
     });
@@ -328,7 +350,7 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
       if (discovery.limitReached) break;
     }
     for (const doc of vscode.workspace.textDocuments) {
-      if (INDEX_LANGUAGE_SET.has(doc.languageId)) next.set(doc.uri.toString(), cache.get(doc, CONTENT_SLOT));
+      if (INDEX_LANGUAGE_SET.has(doc.languageId) && isOwnDocument(doc.uri)) next.set(doc.uri.toString(), cache.get(doc, CONTENT_SLOT));
     }
     building = undefined;
     replaceCurrent(next);
@@ -351,11 +373,12 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
     void startBuild();
   };
 
-  /** Waits for the build that runs, and for any build that starts before it ends. */
+  /** Waits for the build that runs, for any build that starts before it ends, and for the files just renamed. */
   const whenBuilt = async (): Promise<void> => {
     for (let waited = buildRun; waited; waited = buildRun === waited ? undefined : buildRun) {
       await waited.catch(() => undefined);
     }
+    await renamesRead;
   };
 
   const disposables: vscode.Disposable[] = [
@@ -372,8 +395,13 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
       if (timer) clearTimeout(timer);
       timers.delete(key);
       if (!INDEX_LANGUAGE_SET.has(doc.languageId)) return;
-      if (diskFiles.has(key)) void readFromDisk(doc.uri);
+      // also a file created or renamed while it was open, which the watcher left to the document
+      if (languageOfFile(doc.uri)) void readFromDisk(doc.uri);
       else deleteFile(key);
+    }),
+    vscode.workspace.onDidRenameFiles(({ files }) => {
+      const read = Promise.all([renamesRead, ...files.map(({ oldUri, newUri }) => readRenamed(oldUri, newUri))]).then(() => undefined);
+      renamesRead = read.catch(() => undefined);
     }),
     vscode.workspace.onDidChangeWorkspaceFolders(rebuildSoon),
     vscode.workspace.onDidChangeConfiguration((e) => {

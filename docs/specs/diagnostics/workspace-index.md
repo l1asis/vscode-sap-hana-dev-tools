@@ -566,9 +566,13 @@ Of several tables that an `.hdbindex` may name, those of its file's workspace fo
 | An indexed file is created or changed on disk, and is not open | Read again 300 ms after its last event. |
 | A folder is created on disk (made, moved or renamed into the workspace) | 300 ms after its last event, the folder is walked as §4.1 and its indexed files that are not open are read. A folder that arrives whole may report no event for the files in it: a renamed folder reports only itself, and on Linux the files written right after the folder is made can precede the folder's watch. |
 | An indexed file is deleted | Its objects are removed. A deleted folder removes the objects of every file below it. |
-| A document of an indexed language opens or changes | Its text replaces the objects of its URI 300 ms after the last change, read through the per-document cache (§5). Documents outside the workspace folders and untitled documents are indexed while they are open. |
-| Such a document closes | A file of the workspace is read again from disk; any other document's objects are removed. |
+| A file that is open is deleted on disk and then created again (another branch is checked out and back) | The text of the open document is indexed again. |
+| A file or folder is renamed in VS Code | The objects below the old name are removed and the files below the new one read at once, before the watcher reports them: the next rename may follow right away, and waits for the reads. |
+| A document of an indexed language opens or changes | Its text replaces the objects of its URI 300 ms after the last change, read through the per-document cache (§5). Documents outside the workspace folders and untitled documents are indexed while they are open. Copies of a file are not indexed (below). |
+| Such a document closes | A file of the workspace is read again from disk, also one that was created or renamed while it was open; any other document's objects are removed. |
 | `hanasql.sql.workspaceIndex` becomes `false` | The index is emptied and the watcher stops. |
+
+**Copies of a file.** VS Code also opens documents that only show a file again, with its path and therefore its language: the sides of a diff (`git:`), the files of the Refactor Preview with their edits applied, the code of a chat answer. An object in such a copy would be a second one of its name. VS Code may keep the copies of a Refactor Preview until it restarts, after the preview is gone. So a document counts only when its URI has the scheme `file`, `untitled` or `vscode-notebook-cell`, or that of a workspace folder.
 
 The watcher exists while the index is on, and ignores events for paths that discovery excludes, and for files that discovery maps to no indexed language.
 
@@ -896,6 +900,8 @@ In `.xsjs` and `.xsjslib`, the strings of `$importEntity` and `$defineEntity` co
 - Completion after `ON` and `JOIN` puts the condition of a foreign key before every other item.
 - Go to Definition on a reference opens the defining file at the object's name; the outline of a `.hdbtable` lists the table and its columns.
 - Editing an open document replaces its objects without saving; reverting and closing it restores the objects of the file on disk.
+- A copy of a file, opened under another scheme, adds no object; a rename from a reference works while it is open and does not edit it.
+- A file created and one renamed while open stay indexed when their tab closes; a file deleted and created again on disk while open is indexed again.
 - A closed file changed, created or deleted on disk updates completion through the watcher; so do a folder created with files in it, a renamed folder, and a deleted folder.
 - An open caller gets `HANA-LINT-410` for a procedure of a file it never opened, and is analyzed again when that file changes on disk, is edited without saving, and is reverted and closed.
 - An open file that reads a CDS entity is analyzed again when the file of a type that the entity uses changes on disk.
