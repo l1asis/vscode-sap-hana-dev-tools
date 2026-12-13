@@ -207,10 +207,17 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
     }
   };
 
+  /** Whether a document of the file is open: its text counts, also when its file was away for a moment. */
+  const readOpen = (key: string): boolean => {
+    const doc = openDocument(key);
+    if (doc && !current.has(key)) indexDocument(doc);
+    return doc !== undefined;
+  };
+
   /** Reads a closed workspace file again (§4.2). */
   const readFromDisk = async (uri: vscode.Uri): Promise<void> => {
     const key = uri.toString();
-    if (!isEnabled() || openDocument(key)) return;
+    if (!isEnabled() || readOpen(key)) return;
     const languageId = languageOfFile(uri);
     if (!languageId) {
       deleteFile(key);
@@ -277,12 +284,6 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
   const startWatcher = (): void => {
     if (watcher) return;
     watcher = vscode.workspace.createFileSystemWatcher('**/*');
-    /** The text of an open document counts, also when its file was away for a moment. */
-    const readOpen = (key: string): boolean => {
-      const doc = openDocument(key);
-      if (doc && !current.has(key)) indexDocument(doc);
-      return doc !== undefined;
-    };
     const changed = (uri: vscode.Uri): void => {
       const key = uri.toString();
       if (readOpen(key) || !languageOfFile(uri)) return;
