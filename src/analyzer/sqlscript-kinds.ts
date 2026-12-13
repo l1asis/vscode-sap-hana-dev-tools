@@ -142,7 +142,6 @@ export class SymbolKinds {
       case 'loop-variable':
         return undefined;
       case 'table-variable': {
-        if (symbol.routine.inLibrary) return undefined;
         if (symbol.detail.boundByCall) return this.boundByCall(symbol);
         const definition = symbol.detail.definition;
         if (!definition) return undefined;
@@ -514,12 +513,12 @@ class KindChecker extends SymbolKinds {
     }
   }
 
-  /** Row 6 of §9.4: the defaults of `DECLARE` variables and header declarations. */
+  /** Row 6 of §9.4: the defaults of `DECLARE` variables, header declarations and library variables. */
   private defaults(): void {
     const seen = new Set<number>();
     for (const s of this.table.symbols) {
       const value = s.detail.initializer?.value;
-      if (!value || (s.kind !== 'variable' && s.kind !== 'header-declaration') || seen.has(value.start)) continue;
+      if (!value || !/^(?:variable|header-declaration|library-variable)$/.test(s.kind) || seen.has(value.start)) continue;
       seen.add(value.start);
       const known = this.known(s);
       if (known) this.mismatch(s, known, value);

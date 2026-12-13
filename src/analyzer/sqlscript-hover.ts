@@ -56,6 +56,10 @@ function signature(text: string, symbol: SqlScriptSymbol): string {
       return join('(FOR)', `:${name}`, part(text, d.definition));
     case 'table-variable':
       return d.boundByCall || !d.definition ? join('(TABLE VARIABLE)', `:${name}`) : join('(TABLE VARIABLE)', `:${name}`, '=', part(text, d.definition));
+    case 'transition':
+      return join(`(${d.transition!.records} ${d.transition!.shape})`, `:${name}`, 'ON', part(text, d.transition!.table));
+    case 'library-variable':
+      return join(`(${join(d.access ?? '', 'VARIABLE')})`, `:${name}`, d.constant ? 'CONSTANT' : '', part(text, d.type), init);
   }
 }
 
@@ -72,9 +76,12 @@ const VIA_TEXT: Readonly<Record<string, string>> = {
 function lastWrite(table: SqlScriptSymbolTable, occ: SqlScriptOccurrence): string {
   const symbol = occ.symbol;
   if (symbol.detail.constant) return '';
+  // Another member routine that writes a library variable is not "above" this one: the members run in any order.
+  const from = table.routines.find((r) => r.start <= occ.start && occ.start < r.end)?.start ?? 0;
   let last: SqlScriptOccurrence | undefined;
   for (const o of table.occurrences) {
     if (o.start >= occ.tokenStart) break;
+    if (o.start < from) continue;
     // A write counts once its statement is complete: `lv = :lv + 1` reads the value from before.
     if (o.symbol === symbol && o.kind === 'definite' && o.access === 'write' && (o.effectiveAt ?? o.end) <= occ.tokenStart) last = o;
   }
@@ -96,7 +103,6 @@ export function isInSqlScriptRoutine(text: string, offset: number): boolean {
 /** Hover for the resolver occurrence under `offset` (§8.8), or `null` (no occurrence, or a string placeholder). */
 export function getSqlScriptSymbolHover(text: string, offset: number): SqlScriptHover | null {
   const table = sqlScriptSymbolsOf(text);
-  if (!isInSqlScriptRoutine(text, offset)) return null;
   const occ = table.occurrences.find((o) => offset >= o.tokenStart && offset <= o.end);
   if (!occ || occ.kind === 'string') return null;
   const symbol = occ.symbol;

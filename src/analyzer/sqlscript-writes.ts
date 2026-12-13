@@ -115,9 +115,9 @@ export function checkDeclarations(text: string, out: AnalyzerDiagnostic[], sourc
       fixes: [],
     });
   };
-  for (const w of table.undeclaredWrites) if (!w.routine.inLibrary) undeclared(w);
+  table.undeclaredWrites.forEach(undeclared);
   // A call of a scalar function of another file cannot declare a table variable (type-rules.md `HANA-LINT-405`).
-  const calls = source ? table.undeclaredCalls.filter((w) => !w.routine.inLibrary) : [];
+  const calls = source ? table.undeclaredCalls : [];
   if (calls.length > 0) {
     const typer = createSqlScriptTyper(table, undefined, calleesOf(table, source));
     for (const w of calls) {
@@ -127,7 +127,6 @@ export function checkDeclarations(text: string, out: AnalyzerDiagnostic[], sourc
   }
   const conditional = new Map<SqlScriptRoutine, boolean>();
   for (const c of table.undeclaredConditions) {
-    if (c.routine.inLibrary) continue;
     let skip = conditional.get(c.routine);
     if (skip === undefined) conditional.set(c.routine, (skip = hasConditionalCompilation(table, c.routine)));
     if (skip) continue;

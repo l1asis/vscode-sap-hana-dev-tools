@@ -78,7 +78,7 @@ class InsertChecker {
   run(): void {
     const certain = symbolGuard(this.table);
     for (const insert of this.table.tableInserts) {
-      if (!certain(insert.symbol) || insert.routine.inLibrary) continue;
+      if (!certain(insert.symbol)) continue;
       const columns = columnsOf(this.typer, insert);
       if (!columns || (insert.hasColumnList && !insert.columns)) continue;
       const name = this.table.text.slice(insert.start, insert.end);

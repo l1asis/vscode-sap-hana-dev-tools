@@ -71,6 +71,10 @@ export interface ParsedRoutineHeader {
    * present), `nameIdx` the first declared name, `endIdx` the terminating `;`.
    */
   readonly declarations: readonly HeaderDeclaration[];
+  /** The subject table or view of a trigger (`ON <table>`): its first token and the index after its last one. */
+  readonly subject: readonly [number, number] | null;
+  /** The `REFERENCING` list of a trigger, up to the first entry that does not read. */
+  readonly transitions: readonly HeaderTransition[];
   readonly headerOnly: boolean;
   /** Index of the body `BEGIN`, or `-1`. */
   readonly beginIdx: number;
@@ -84,6 +88,13 @@ export interface HeaderDeclaration {
   readonly startIdx: number;
   readonly nameIdx: number;
   readonly endIdx: number;
+}
+
+/** `{ OLD | NEW } { ROW | TABLE } [AS] <name>` of a trigger's `REFERENCING` list. */
+export interface HeaderTransition {
+  readonly records: 'OLD' | 'NEW';
+  readonly shape: 'ROW' | 'TABLE';
+  readonly nameIdx: number;
 }
 
 export interface HeaderParseOptions {
@@ -300,6 +311,8 @@ export function parseRoutineHeader(
   let language: string | null = null;
   let asIdx = -1;
   const declarations: HeaderDeclaration[] = [];
+  let subject: ParsedRoutineHeader['subject'] = null;
+  const transitions: HeaderTransition[] = [];
   let headerOnly = false;
   let isManagementForm = false;
   let builtin = false;
@@ -320,6 +333,8 @@ export function parseRoutineHeader(
     usingIdxs,
     asIdx,
     declarations,
+    subject,
+    transitions,
     headerOnly,
     beginIdx,
     nextIdx,
@@ -868,6 +883,7 @@ export function parseRoutineHeader(
       issue('HANA-SYN-040', Math.min(j + 1, tokens.length - 1), `Expected subject table name after 'ON'.`);
       return stop();
     }
+    subject = [j + 1, subjEnd];
     j = subjEnd;
 
     // [ REFERENCING <transition> { , <transition> } ]
@@ -875,8 +891,10 @@ export function parseRoutineHeader(
       j++;
       for (;;) {
         if (!expectAt(j, ['OLD', 'NEW'], 'in REFERENCING transition')) return stop();
+        const records = up(j) === 'OLD' ? 'OLD' : 'NEW';
         j++;
         if (!expectAt(j, ['ROW', 'TABLE'], `after '${up(j - 1)}'`)) return stop();
+        const shape = up(j) === 'ROW' ? 'ROW' : 'TABLE';
         j++;
         if (up(j) === 'AS') j++;
         const end = parseName(j);
@@ -884,6 +902,7 @@ export function parseRoutineHeader(
           issue('HANA-SYN-040', Math.min(j, tokens.length - 1), `Expected transition variable name in REFERENCING clause.`);
           return stop();
         }
+        if (end === j + 1) transitions.push({ records, shape, nameIdx: j });
         j = end;
         if (text(j) !== ',') break;
         j++;

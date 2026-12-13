@@ -6,8 +6,6 @@
  */
 import type { Token } from '../formatter/tokenizer';
 import type { QueryReader, QuerySource } from './query-columns';
-import { normalizeNamePart } from './schema-index';
-import { isName, up } from './schema-tokens';
 import { calleesOf, type Callees, type CalleeSource } from './sqlscript-callees';
 import type { SqlScriptRoutine, SqlScriptSymbolTable } from './sqlscript-symbols';
 
@@ -19,8 +17,6 @@ export class SqlScriptQueries {
   private readonly symbols: ReadonlySet<string>;
   /** Starts of the tokens that the resolver links to a variable or parameter. */
   private readonly bound: ReadonlySet<number>;
-  /** Variables of a library, which are no symbols of the resolver. */
-  private readonly libraryNames = new Set<string>();
 
   constructor(
     readonly table: SqlScriptSymbolTable,
@@ -37,10 +33,6 @@ export class SqlScriptQueries {
         return symbol && variables.certain(symbol);
       },
     };
-    const code = table.tokens.filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
-    code.forEach((t, k) => {
-      if (up(t) === 'VARIABLE' && isName(code[k + 1])) this.libraryNames.add(normalizeNamePart(code[k + 1].text));
-    });
   }
 
   /** `FROM lt` without `:` may mean the variable `lt`. */
@@ -54,7 +46,7 @@ export class SqlScriptQueries {
 
   /** `true` when `name`, written without a qualifier, may be a variable or parameter. */
   mayBeVariable(name: Token): boolean {
-    return this.bound.has(name.start) || this.libraryNames.has(normalizeNamePart(name.text)) || this.routineAt(name.start)?.parametersRead === false;
+    return this.bound.has(name.start) || this.routineAt(name.start)?.parametersRead === false;
   }
 
   /** The keys of the table that `source` names (workspace-index.md §3.9); none when it is not certain that it is a table. */

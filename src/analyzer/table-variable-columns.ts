@@ -1,6 +1,7 @@
 /**
- * The columns of SQLScript table variables `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`: those of the declared type, or of the
- * queries, variables and `CALL` outputs that the variable is bound to (docs/specs/diagnostics/type-rules.md §6.5).
+ * The columns of SQLScript table variables `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`: those of the declared type, of the
+ * trigger's table for its transition rows and tables, or of the queries, variables and `CALL` outputs that the variable
+ * is bound to (docs/specs/diagnostics/type-rules.md §6.5).
  * Pure TypeScript, no `vscode` import.
  */
 import { queryColumns, type QueryShape, type QuerySource, type ResultColumn, type ResultColumns } from './query-columns';
@@ -62,7 +63,7 @@ export class TableVariableColumns {
     return this.references.get(start);
   }
 
-  /** The columns that a reference to `symbol` at `offset` reads: of its last binding above. */
+  /** The columns that a reference to `symbol` at `offset` reads: of its last binding above. A transition row has some, too. */
   at(symbol: SqlScriptSymbol, offset: number): ResultColumns | undefined {
     return this.boundAt(symbol, offset).columns;
   }
@@ -92,6 +93,7 @@ export class TableVariableColumns {
   }
 
   private boundAt(symbol: SqlScriptSymbol, offset: number): Bound {
+    if (symbol.detail.transition) return this.transitionOf(symbol, symbol.detail.transition.table);
     if (symbol.detail.type && !this.isAuto(symbol)) return this.declaredOf(symbol);
     const list = this.bindingsOf(symbol);
     let last: Binding | undefined;
@@ -102,6 +104,17 @@ export class TableVariableColumns {
   private isAuto(symbol: SqlScriptSymbol): boolean {
     const { type } = symbol.detail;
     return !!type && /^AUTO$/i.test(this.table.text.slice(type.start, type.end));
+  }
+
+  /** The columns of the trigger's table, which its transition rows and tables have. */
+  private transitionOf(symbol: SqlScriptSymbol, table: SqlScriptSpan): Bound {
+    let hit = this.declared.get(symbol);
+    if (!hit) {
+      const name = readName(this.code, this.range(table)[0]);
+      hit = { columns: name ? this.objects.columns(refOf(name)) : undefined, reads: new Set() };
+      this.declared.set(symbol, hit);
+    }
+    return hit;
   }
 
   // ---- declared types ----------------------------------------------------------------------------------------------
@@ -255,8 +268,10 @@ export class TableVariableColumns {
     const guard = symbolGuard(this.table);
     const reads = new Map<SqlScriptSymbol, ReadonlySet<SqlScriptSymbol>>();
     for (const s of this.table.symbols) {
-      if (!guard(s) || s.routine.inLibrary) continue;
-      const all = s.detail.type && !this.isAuto(s) ? [this.declaredOf(s)] : this.bindingsOf(s).map((b) => this.read(b));
+      const { transition } = s.detail;
+      if (!guard(s) || transition?.shape === 'ROW') continue;
+      const fixed = transition ? this.transitionOf(s, transition.table) : s.detail.type && !this.isAuto(s) ? this.declaredOf(s) : undefined;
+      const all = fixed ? [fixed] : this.bindingsOf(s).map((b) => this.read(b));
       const [first] = all;
       if (!first?.columns || !all.every((x) => x.columns && columnsKey(x.columns) === columnsKey(first.columns!))) continue;
       reads.set(s, new Set(all.flatMap((x) => [...x.reads])));

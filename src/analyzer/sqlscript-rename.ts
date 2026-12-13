@@ -55,6 +55,7 @@ const LABELS = {
   ambiguous: "May be a column with the same name (no ':' prefix)",
   string: 'Dynamic SQL placeholder',
   parameter: (old: string): string => `Changes the routine signature: callers that pass '${old} =>' are not updated`,
+  libraryVariable: (old: string): string => `Changes the public members of the library: references '<library>:${old}' are not updated`,
 } as const;
 
 /** The tables of the last texts, the last used at the end (workspace-index.md §5). */
@@ -128,12 +129,12 @@ function refusal(table: SqlScriptSymbolTable, offset: number): string {
 }
 
 /**
- * The definite occurrence under `offset`, or why there is none: `null` outside every routine body (§8.1),
- * a refusal message elsewhere.
+ * The definite occurrence under `offset`, or why there is none: `null` outside every routine body and off the
+ * declaration of a library variable (§8.1), a refusal message elsewhere.
  */
 function definiteAt(table: SqlScriptSymbolTable, offset: number): SqlScriptOccurrence | { error: string } | null {
-  if (!inRoutine(table, offset)) return null;
   const occ = occurrenceAt(table, offset);
+  if (!occ && !inRoutine(table, offset)) return null;
   if (occ?.kind === 'definite') return occ;
   if (occ?.kind === 'ambiguous') return { error: RENAME_MESSAGES.ambiguous(table.text.slice(occ.nameStart, occ.nameEnd)) };
   if (occ?.kind === 'string') return { error: RENAME_MESSAGES.element };
@@ -169,6 +170,8 @@ function renameEdits(table: SqlScriptSymbolTable, symbol: SqlScriptSymbol, writt
       edits.push({ start: o.start, end: o.end, newText: written, confirmation: LABELS.ambiguous });
     } else if (o.declaration && symbol.kind === 'parameter') {
       edits.push({ start: o.start, end: o.end, newText: written, confirmation: LABELS.parameter(oldName) });
+    } else if (o.declaration && symbol.detail.access === 'PUBLIC') {
+      edits.push({ start: o.start, end: o.end, newText: written, confirmation: LABELS.libraryVariable(oldName) });
     } else {
       edits.push({ start: o.start, end: o.end, newText: written });
     }
