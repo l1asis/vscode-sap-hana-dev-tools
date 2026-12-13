@@ -1,7 +1,8 @@
 PROCEDURE "app.sales::shipment_queue" (
   IN iv_depot NVARCHAR(10),
   OUT et_queue TABLE (shipment_id INTEGER, due_on DATE),
-  OUT ev_next INTEGER
+  OUT ev_next INTEGER,
+  OUT ev_last INTEGER
 )
   LANGUAGE SQLSCRIPT
   SQL SECURITY INVOKER
@@ -14,4 +15,11 @@ BEGIN
   -- HANA-LINT-009: TOP picks a row in an order that is not kept
   lt_late = SELECT shipment_id, due_on FROM shipments WHERE depot = :iv_depot ORDER BY due_on DESC;
   SELECT TOP 1 shipment_id INTO ev_next DEFAULT NULL FROM :lt_late;
+
+  -- HANA-LINT-009: the first row of lt_open is an arbitrary one, since only lt_sorted sorts
+  lt_sorted = SELECT shipment_id, shipped_on FROM shipments WHERE depot = :iv_depot ORDER BY shipped_on DESC;
+  lt_open = SELECT shipment_id, shipped_on FROM :lt_sorted WHERE shipped_on IS NOT NULL;
+  IF NOT IS_EMPTY(:lt_open) THEN
+    ev_last = :lt_open.shipment_id[1];
+  END IF;
 END;

@@ -99,7 +99,7 @@ When you change a rule's behavior, update the row in the same PR. Rows are group
 | [`query-tuning.sql`](performance/query-tuning.sql) | `HANA-PERF-023` | information | — |
 | [`routine-parameters.hdbprocedure`](performance/routine-parameters.hdbprocedure) | `HANA-LINT-006` | hint | — |
 | [`routine-parameters.hdbprocedure`](performance/routine-parameters.hdbprocedure) | `HANA-LINT-007` | warning | — |
-| [`row-order.hdbprocedure`](performance/row-order.hdbprocedure) | `HANA-LINT-009` | warning | `Add 'ORDER BY due_on DESC'` |
+| [`row-order.hdbprocedure`](performance/row-order.hdbprocedure) | `HANA-LINT-009` | warning | `Add 'ORDER BY due_on DESC'`<br>`Add 'ORDER BY shipped_on DESC'` |
 | [`row-order.hdbprocedure`](performance/row-order.hdbprocedure) | `HANA-PERF-020` | information | `Remove ORDER BY` |
 | [`row-order.sql`](performance/row-order.sql) | `HANA-LINT-009` | warning | `Add 'ORDER BY amount DESC'`<br>`Add 'ORDER BY placed_on'` |
 | [`row-order.sql`](performance/row-order.sql) | `HANA-PERF-020` | information | `Remove ORDER BY` |
