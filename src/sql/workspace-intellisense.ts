@@ -274,6 +274,7 @@ const KIND_LABELS: Readonly<Record<IndexedObjectKind, string>> = {
   function: 'function',
   library: 'library',
   synonym: 'synonym',
+  sequence: 'sequence',
 };
 
 function columnLine(c: IndexedColumn, last: boolean): string {
@@ -331,6 +332,8 @@ function codeOfObject(index: SchemaIndex, o: IndexedObject): string {
       const target = t ? `${t.schema ? `${quoteNamePart(t.schema)}.` : ''}${quoteNamePart(t.object)}` : '<target not configured>';
       return `SYNONYM ${ref} FOR ${target}`;
     }
+    case 'sequence':
+      return `SEQUENCE ${ref}`;
   }
 }
 
@@ -461,6 +464,8 @@ export function getWorkspaceCompletions(
       ? objectSource(index, { schema: normalizeNamePart(before[before.length - 4].text), name: qualifier }, systemView)
       : qualifierSource(index, statementAt(code, frag.start), qualifier, systemView);
     if (other?.result) return columnItems(index, other, frag, replaceEnd);
+    const sequence = { ...(twoParts ? { schema: normalizeNamePart(before[before.length - 4].text) } : {}), name: qualifier };
+    if (!frag.quoted && isSequence(index, sequence)) return sequenceValues(index, sequence, frag, replaceEnd, cased);
     if (twoParts || !index.schemas().includes(qualifier)) return null;
     const position = objectPositionAt(before, before.length - 2);
     // the `JOIN` of `WITH ASSOCIATIONS (...)` is at no object position
@@ -593,7 +598,7 @@ function objectCandidates(
 ): WorkspaceCompletion[] {
   return objectsStarting(index, frag, position, schema).map(({ object, full, filterText }) => ({
     label: full,
-    insertText: quoteNamePart(full),
+    insertText: referenceText(index, object, schema !== undefined),
     filterText,
     kind: kindOf(object),
     detail: detailOf(index, object),
@@ -601,6 +606,30 @@ function objectCandidates(
     replaceStart: frag.start,
     replaceEnd,
   }));
+}
+
+// ---- sequences (§6.9) ----------------------------------------------------------------------------------------------
+
+const SEQUENCE_VALUE = /^(?:NEXTVAL|CURRVAL)$/;
+
+/** `true` when `ref` names a sequence, also through synonyms. */
+const isSequence = (index: SchemaIndex, ref: ObjectReference): boolean => index.resolve(ref)?.object.kind === 'sequence';
+
+/** `NEXTVAL` and `CURRVAL` after `<sequence>.`. */
+function sequenceValues(index: SchemaIndex, ref: ObjectReference, frag: Fragment, replaceEnd: number, cased: (keyword: string) => string): WorkspaceCompletion[] {
+  const object = index.resolve(ref)!.object;
+  return ['NEXTVAL', 'CURRVAL']
+    .filter((value) => value.startsWith(frag.typed.toUpperCase()))
+    .map((value) => ({
+      label: cased(value),
+      insertText: cased(value),
+      filterText: value,
+      kind: 'field' as const,
+      detail: `${value === 'NEXTVAL' ? 'next' : 'current'} value · ${referenceText(index, object)}`,
+      documentation: objectCard(index, object),
+      replaceStart: frag.start,
+      replaceEnd,
+    }));
 }
 
 // ---- join conditions (§6.8) ----------------------------------------------------------------------------------------
@@ -733,8 +762,12 @@ export function workspaceTargetAt(text: string, offset: number, index: SchemaInd
     if (c) return result(c, other);
   }
 
-  if (at !== parts.length - 1) return null;
   const ref = refOf(parts.slice(0, at + 1));
+  // `<sequence>.NEXTVAL`
+  if (at === parts.length - 2 && SEQUENCE_VALUE.test(up(parts[at + 1])) && isSequence(index, ref)) {
+    return { type: 'object', object: index.lookup(ref)[0], ref, start: tok.start, end: tok.end };
+  }
+  if (at !== parts.length - 1) return null;
   const position = objectPositionAt(code, first);
   if (parts.length === 1 && (position === null || position === 'type')) {
     const hit = unqualifiedAt(code, k, index, variables, systemView);
@@ -919,6 +952,7 @@ const SYMBOL_KINDS: Readonly<Record<IndexedObjectKind, WorkspaceSymbolKind>> = {
   function: 'function',
   library: 'module',
   synonym: 'interface',
+  sequence: 'variable',
 };
 
 /** The outline of one file's objects (§6.7). */

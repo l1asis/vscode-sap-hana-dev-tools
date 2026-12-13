@@ -44,7 +44,8 @@ export function indexNames(text: string, languageId: string): ReadonlySet<string
     if (t.type === 'qident') {
       const name = normalizeSqlScriptName(t);
       const at = name.lastIndexOf('::');
-      out.add(at < 0 ? name : name.slice(at + 2));
+      // `"_SYS_BIC"."<package>/<view>"`
+      out.add(at >= 0 ? name.slice(at + 2) : name.slice(name.indexOf('/') + 1));
     } else if (t.type === 'word' || t.type === 'var') {
       for (const part of t.text.split(':')) if (part) out.add(part.toUpperCase());
     }

@@ -13,7 +13,7 @@ import * as vscode from 'vscode';
 import { eventually, test } from './harness';
 
 const EXTENSION_ID = 'l1asis.sap-hana-dev-tools';
-const FIXTURE_OBJECTS = ['CUSTOMERS', 'INVOICES', 'OPEN_ORDERS', 'ORDERS'];
+const FIXTURE_OBJECTS = ['CUSTOMERS', 'INVOICES', 'OPEN_ORDERS', 'ORDERS', 'YEARLY_ORDERS'];
 
 const root = (): vscode.Uri => {
   const folder = vscode.workspace.workspaceFolders?.[0];
@@ -46,7 +46,7 @@ async function offered(): Promise<Map<string, vscode.CompletionItem>> {
     query.positionAt(query.getText().length)
   );
   const out = new Map<string, vscode.CompletionItem>();
-  for (const item of list.items) if (item.detail && /\.hdb\w+$/.test(item.detail)) out.set(labelOf(item), item);
+  for (const item of list.items) if (item.detail && /\.(?:hdb\w+|sql)$/.test(item.detail)) out.set(labelOf(item), item);
   return out;
 }
 
@@ -83,6 +83,8 @@ test('completion after FROM lists a fixture table with its kind, columns and pat
   assert.equal(orders.detail, 'table · 3 columns · db/src/ORDERS.hdbtable');
   const view = (await offered()).get('OPEN_ORDERS');
   assert.equal(view?.detail, 'view · 2 columns · db/src/OPEN_ORDERS.hdbview');
+  const archive = (await offered()).get('YEARLY_ORDERS');
+  assert.equal(archive?.detail, 'table · 2 columns · db/src/ARCHIVE.sql');
 });
 
 test('completion after ON and JOIN offers the condition of a foreign key before everything else', async () => {

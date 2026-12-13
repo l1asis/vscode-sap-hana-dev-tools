@@ -233,6 +233,21 @@ test('relations: a structured key and a listed structure stand for their columns
       [['home.g.lat', 'home.g.lon', 'home.no'], ['to.geo.lat', 'to.geo.lon', 'no']],
     ]
   );
+  // The type in another file, and a foreign key that leaves out the columns of the structured key.
+  const apart = indexOf({
+    'src/t.hdbcds': 'namespace app; type Place { plant : Integer; bin : Integer; };',
+    'src/s.hdbcds':
+      'namespace app; using app::Place; entity Stock { key place : Place; }; entity Move { key id : Integer; origin : Association to Stock; other : Association to Stock { place as p }; };',
+    'src/log.hdbtable': 'COLUMN TABLE log (id INTEGER, plant INTEGER, bin INTEGER, FOREIGN KEY (plant, bin) REFERENCES "app::Stock")',
+  });
+  assert.deepEqual(
+    apart.relations().map((r) => [r.sourceColumns, r.targetColumns]),
+    [
+      [['origin.place.plant', 'origin.place.bin'], ['place.plant', 'place.bin']],
+      [['other.p.plant', 'other.p.bin'], ['place.plant', 'place.bin']],
+      [['PLANT', 'BIN'], ['place.plant', 'place.bin']],
+    ]
+  );
   // The objects of a relation are those that a lookup gives.
   assert.equal(index.relations()[0].source, objectOf(index, 'app::c.Trip'));
   assert.equal(index.relations()[0].target, objectOf(index, 'app::c.Spot'));
