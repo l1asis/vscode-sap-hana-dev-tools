@@ -556,7 +556,7 @@ Of several tables that an `.hdbindex` may name, those of its file's workspace fo
 
 - **Files:** every workspace folder, walked as `workspace-analysis.md` §2.1, with its exclusions (§2.3: `files.exclude`, `search.exclude`, `hanasql.analyze.workspace.exclude`) and the language mapping of §2.2 with `files.associations`. Only the languages of §2 are read.
 - **Limits:** at most 20000 files over all folders; a larger file than 5 MiB, or a binary one, is skipped (`workspace-analysis.md` §2.4). No message: the index is silent.
-- **When:** at activation, when `hanasql.sql.workspaceIndex` becomes `true`, when workspace folders change, when `files.associations`, `files.exclude`, `search.exclude` or `hanasql.analyze.workspace.exclude` change, and on `SAP HANA: Rebuild Workspace Index` (`hanasql.rebuildWorkspaceIndex`). A new build cancels the running one and replaces the whole index when it ends. Until then the previous index serves the features.
+- **When:** at activation, when `hanasql.sql.workspaceIndex` becomes `true`, when workspace folders change, when `files.associations`, `files.exclude`, `search.exclude` or `hanasql.analyze.workspace.exclude` change, and on `SAP HANA: Rebuild Workspace Index` (`hanasql.rebuildWorkspaceIndex`). A new build cancels the running one and replaces the whole index when it ends. Until then the previous index serves the features. An open document without unsaved changes whose file is gone is left out.
 - **Pace:** files are read one after another, and the build yields to the event loop after each file.
 
 ### 4.2 Updates
@@ -565,7 +565,7 @@ Of several tables that an `.hdbindex` may name, those of its file's workspace fo
 | :--- | :--- |
 | An indexed file is created or changed on disk, and is not open | Read again 300 ms after its last event. |
 | A folder is created on disk (made, moved or renamed into the workspace) | 300 ms after its last event, the folder is walked as §4.1 and its indexed files that are not open are read. A folder that arrives whole may report no event for the files in it: a renamed folder reports only itself, and on Linux the files written right after the folder is made can precede the folder's watch. |
-| An indexed file is deleted | Its objects are removed. A deleted folder removes the objects of every file below it. |
+| An indexed file is deleted | Its objects are removed. A deleted folder removes the objects of every file below it. A change of an open document that still waits for its 300 ms is dropped: the document may stay open after its file. The next change of its text indexes it again. |
 | A file that is open is deleted on disk and then created again (another branch is checked out and back) | The text of the open document is indexed again. |
 | A file or folder is renamed in VS Code | The objects below the old name are removed and the files below the new one read at once, before the watcher reports them: the next rename may follow right away, and waits for the reads. |
 | A document of an indexed language opens or changes | Its text replaces the objects of its URI 300 ms after the last change, read through the per-document cache (§5). Documents outside the workspace folders and untitled documents are indexed while they are open. Copies of a file are not indexed (below). |
@@ -902,6 +902,7 @@ In `.xsjs` and `.xsjslib`, the strings of `$importEntity` and `$defineEntity` co
 - Editing an open document replaces its objects without saving; reverting and closing it restores the objects of the file on disk.
 - A copy of a file, opened under another scheme, adds no object; a rename from a reference works while it is open and does not edit it.
 - A file created and one renamed while open stay indexed when their tab closes; a file deleted and created again on disk while open is indexed again.
+- A folder deleted right after a rename in it leaves no object, also while its files are open, and a build does not bring them back; a rename does not write a deleted file again.
 - A closed file changed, created or deleted on disk updates completion through the watcher; so do a folder created with files in it, a renamed folder, and a deleted folder.
 - An open caller gets `HANA-LINT-410` for a procedure of a file it never opened, and is analyzed again when that file changes on disk, is edited without saving, and is reverted and closed.
 - An open file that reads a CDS entity is analyzed again when the file of a type that the entity uses changes on disk.

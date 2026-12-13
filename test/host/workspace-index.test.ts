@@ -9,6 +9,7 @@
  */
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
+import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { eventually, test } from './harness';
 
@@ -21,7 +22,10 @@ const root = (): vscode.Uri => {
   return folder.uri;
 };
 const fileUri = (relative: string): vscode.Uri => vscode.Uri.joinPath(root(), ...relative.split('/'));
-const writeFile = (relative: string, text: string): void => fs.writeFileSync(fileUri(relative).fsPath, text);
+const writeFile = (relative: string, text: string): void => {
+  fs.mkdirSync(path.dirname(fileUri(relative).fsPath), { recursive: true });
+  fs.writeFileSync(fileUri(relative).fsPath, text);
+};
 
 const labelOf = (item: vscode.CompletionItem): string => (typeof item.label === 'string' ? item.label : item.label.label);
 
@@ -502,8 +506,8 @@ test('an open file deleted and created again on disk is indexed again', async ()
 test('a copy of a file under another scheme adds no object and is not edited', async () => {
   const copies = vscode.workspace.registerTextDocumentContentProvider('hanasql-test-copy', { provideTextDocumentContent: (uri) => fs.readFileSync(fileUri(uri.path.slice(1)).fsPath, 'utf8') });
   try {
-    for (const path of ['db/chain/CRATES.hdbtable', 'db/chain/V_CRATES.hdbview']) {
-      const copy = await vscode.workspace.openTextDocument(vscode.Uri.from({ scheme: 'hanasql-test-copy', path: `/${path}` }));
+    for (const file of ['db/chain/CRATES.hdbtable', 'db/chain/V_CRATES.hdbview']) {
+      const copy = await vscode.workspace.openTextDocument(vscode.Uri.from({ scheme: 'hanasql-test-copy', path: `/${file}` }));
       assert.match(copy.languageId, /^hdb(?:table|view)$/);
     }
     const { texts } = await renameEdits('db/chain/V_CRATES.hdbview', 'CRATES.ID', 'PALLETS');
@@ -548,4 +552,69 @@ test('a Classic table gets a name in another letter case only where the file sys
   await renameObject('db/chain/totes.sql', 'BAGS', 'TOTES');
   await eventuallySaved(() => assert.equal(readDisk('db/chain/totes.sql'), 'SELECT * FROM "db.chain::TOTES";\n'));
   assert.ok(fs.readdirSync(fileUri('db/chain').fsPath).includes('TOTES.hdbtable'));
+});
+
+test('a rename does not write a deleted file again while its tab is open', async () => {
+  writeFile('db/gone/BARRELS.hdbtable', 'COLUMN TABLE BARRELS (\n  ID INTEGER NOT NULL\n)\n');
+  writeFile('db/gone/V_BARRELS.hdbview', 'VIEW V_BARRELS AS SELECT BARRELS.ID FROM BARRELS\n');
+  await awaitOffered(['BARRELS', 'V_BARRELS']);
+  await openTab('db/gone/V_BARRELS.hdbview');
+  fs.rmSync(fileUri('db/gone/V_BARRELS.hdbview').fsPath);
+  await awaitOffered(['BARRELS'], ['V_BARRELS']);
+  await renameObject('db/gone/BARRELS.hdbtable', 'BARRELS', 'CASKS');
+  await eventually(() => assert.equal(readDisk('db/gone/CASKS.hdbtable'), 'COLUMN TABLE CASKS (\n  ID INTEGER NOT NULL\n)\n'));
+  assert.deepEqual(fs.readdirSync(fileUri('db/gone').fsPath), ['CASKS.hdbtable']);
+
+  // the build does not read the open document either
+  assert.equal(isOpenFile('db/gone/V_BARRELS.hdbview'), true);
+  await vscode.commands.executeCommand('hanasql.rebuildWorkspaceIndex');
+  await awaitOffered(['CASKS'], ['V_BARRELS', 'BARRELS']);
+
+  // unsaved changes are the only copy of their text: they count
+  const gone = vscode.workspace.textDocuments.find((d) => d.uri.toString() === fileUri('db/gone/V_BARRELS.hdbview').toString());
+  assert.ok(gone);
+  const editor = await vscode.window.showTextDocument(gone);
+  assert.ok(await editor.edit((e) => e.insert(new vscode.Position(0, 0), '-- kept\n')));
+  await awaitOffered(['V_BARRELS']);
+  await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+  await closeTabs();
+});
+
+/** Waits until the files hold `text` and no document of them has unsaved changes, without the pause of `eventually`. */
+async function saved(files: readonly string[], text: string): Promise<void> {
+  const unsaved = (file: string): boolean => vscode.workspace.textDocuments.some((d) => d.isDirty && d.uri.toString() === fileUri(file).toString());
+  for (let i = 0; i < 1000 && files.some((f) => unsaved(f) || !fs.existsSync(fileUri(f).fsPath) || !readDisk(f).includes(text)); i++) await new Promise((resolve) => setTimeout(resolve, 5));
+}
+
+test('a folder deleted right after a rename in it leaves no object', async () => {
+  for (let round = 0; round < 3; round++) {
+    writeFile('db/brief/KEGS.hdbtable', 'COLUMN TABLE KEGS (\n  ID INTEGER NOT NULL\n)\n');
+    writeFile('db/brief/V_KEGS.hdbview', 'VIEW V_KEGS AS SELECT KEGS.ID FROM KEGS\n');
+    await awaitOffered(['KEGS', 'V_KEGS']);
+    await renameObject('db/brief/V_KEGS.hdbview', 'KEGS.ID', 'TUBS');
+    await saved(['db/brief/TUBS.hdbtable', 'db/brief/V_KEGS.hdbview'], 'TUBS');
+    fs.rmSync(fileUri('db/brief').fsPath, { recursive: true, maxRetries: 10, retryDelay: 10 });
+    // longer than the index waits after a change
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await awaitOffered([], ['KEGS', 'TUBS', 'V_KEGS']);
+  }
+});
+
+test('the letter case of a file that VS Code has seen counts after the file is deleted', async () => {
+  const classic = 'table.schemaName = "APP";\ntable.columns = [{name = "ID"; sqlType = INTEGER;}];\n';
+  for (const name of ['VATS', 'CANS', 'JUGS']) writeFile(`db/letters/${name}.hdbtable`, classic);
+  writeFile('db/letters/jugs.sql', 'SELECT * FROM "db.letters::JUGS";\n');
+  await eventually(() => renameEdits('db/letters/jugs.sql', 'JUGS', 'POTS'));
+  if (!fs.existsSync(fileUri('db/letters/Jugs.hdbtable').fsPath)) return;
+
+  await openTab('db/letters/VATS.hdbtable');
+  await closeTabs();
+  for (const name of ['VATS', 'CANS']) fs.rmSync(fileUri(`db/letters/${name}.hdbtable`).fsPath);
+  await assert.rejects(() => renameEdits('db/letters/jugs.sql', 'JUGS', 'vats'), /The file system doesn't tell 'vats' from 'VATS'/);
+  // a rename that was not applied has been seen, too
+  await assert.rejects(() => renameEdits('db/letters/jugs.sql', 'JUGS', 'pots'), /The file system doesn't tell 'pots' from 'POTS'/);
+  // no editor has shown this file
+  await renameObject('db/letters/jugs.sql', 'JUGS', 'cans');
+  await eventuallySaved(() => assert.equal(readDisk('db/letters/jugs.sql'), 'SELECT * FROM "db.letters::cans";\n'));
+  assert.ok(fs.readdirSync(fileUri('db/letters').fsPath).includes('cans.hdbtable'));
 });

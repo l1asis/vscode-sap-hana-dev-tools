@@ -45,13 +45,28 @@ function rangeIn(file: SiteFile): (start: number, end: number) => vscode.Range {
 }
 
 export class ObjectReferenceHost {
-  /** The URI in lower case of each file that a rename changed -> the base name it had. */
-  private readonly earlier = new Map<string, string>();
+  /** The URI in lower case of each file that VS Code has seen -> the base name it had first (§8.10 letter case). */
+  private readonly seen = new Map<string, string>();
+  readonly disposables: readonly vscode.Disposable[];
 
   constructor(
     private readonly host: WorkspaceSchemaIndex,
     private readonly languages: readonly LanguageContribution[]
-  ) {}
+  ) {
+    const see = (uris: readonly vscode.Uri[]): void => uris.forEach((uri) => this.see(uri));
+    see(vscode.workspace.textDocuments.map((d) => d.uri));
+    this.disposables = [
+      vscode.workspace.onDidOpenTextDocument((doc) => this.see(doc.uri)),
+      vscode.workspace.onDidCreateFiles((e) => see(e.files)),
+      vscode.workspace.onDidDeleteFiles((e) => see(e.files)),
+      vscode.workspace.onDidRenameFiles((e) => see(e.files.flatMap((f) => [f.oldUri, f.newUri]))),
+    ];
+  }
+
+  private see(uri: vscode.Uri): void {
+    const key = uri.toString().toLowerCase();
+    if (isOwnDocument(uri) && !this.seen.has(key)) this.seen.set(key, baseNameOf(uri.path));
+  }
 
   isEnabled(): boolean {
     return this.host.isEnabled();
@@ -71,6 +86,7 @@ export class ObjectReferenceHost {
   private async filesWith(names: readonly string[], always: readonly string[], token: vscode.CancellationToken | undefined): Promise<{ files: SiteFile[]; complete: boolean } | undefined> {
     const found = new Map<string, SiteFile>();
     for (const doc of vscode.workspace.textDocuments) if (LANGUAGE_SET.has(doc.languageId) && isOwnDocument(doc.uri)) found.set(doc.uri.toString(), openFile(doc));
+    const onDisk = new Set<string>();
     const closed: { readonly uri: vscode.Uri; readonly languageId: string }[] = [];
     let complete = true;
     for (const folder of vscode.workspace.workspaceFolders ?? []) {
@@ -81,12 +97,18 @@ export class ObjectReferenceHost {
       });
       for (const { path, languageId } of discovery.files) {
         const uri = vscode.Uri.joinPath(folder.uri, ...path.split('/'));
+        onDisk.add(uri.toString());
         if (!found.has(uri.toString())) closed.push({ uri, languageId });
       }
       if (discovery.limitReached) {
         complete = false;
         break;
       }
+    }
+    for (const doc of vscode.workspace.textDocuments) {
+      const key = doc.uri.toString();
+      // an edit would write a deleted file again
+      if (found.has(key) && !onDisk.has(key) && !doc.isUntitled && !doc.isDirty && doc.uri.scheme !== 'vscode-notebook-cell' && !(await exists(doc.uri))) found.delete(key);
     }
     const files: SiteFile[] = [];
     const add = (read: Iterable<SiteFile | undefined>): void => {
@@ -145,7 +167,7 @@ export class ObjectReferenceHost {
     const uri = vscode.Uri.parse(file);
     if (!(await ignoresCase(uri))) return (base) => base;
     const now = baseNameOf(path);
-    return (base) => (base.toLowerCase() === now.toLowerCase() ? now : (this.earlier.get(renamedUri(uri, base).toString().toLowerCase()) ?? base));
+    return (base) => (base.toLowerCase() === now.toLowerCase() ? now : (this.seen.get(renamedUri(uri, base).toString().toLowerCase()) ?? base));
   }
 
   /**
@@ -181,11 +203,13 @@ export class ObjectReferenceHost {
       if (confirmation !== undefined) edit.replace(uri, range, newText, { needsConfirmation: true, label: confirmation });
       else edit.replace(uri, range, newText);
     }
-    for (const { file, path, base } of result.files) {
+    for (const { file, base } of result.files) {
       const uri = vscode.Uri.parse(file);
       const target = renamedUri(uri, base);
       if (await exists(target)) return { error: OBJECT_MESSAGES.fileExists(fileNameOf(target)) };
-      this.earlier.set(uri.toString().toLowerCase(), baseNameOf(path));
+      // VS Code keeps the new name also when the rename is not applied
+      this.see(uri);
+      this.see(target);
       edit.renameFile(uri, target, { overwrite: false });
     }
     if (!complete) {
