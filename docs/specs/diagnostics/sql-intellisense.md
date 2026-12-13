@@ -480,12 +480,12 @@ Inside the parentheses of `<schema>.<name>(` for a cataloged procedure with para
 
 | VS Code feature | Provider | Result |
 | :--- | :--- | :--- |
-| Rename Symbol (F2) | `RenameProvider` (`prepareRename`, `provideRenameEdits`) | one `WorkspaceEdit` on the current document (§8.4) |
-| Find All References | `ReferenceProvider` | the definite occurrences of §8.3, with the declaration when `includeDeclaration` is set |
+| Rename Symbol (F2) | `RenameProvider` (`prepareRename`, `provideRenameEdits`) | one `WorkspaceEdit`: on the current document for a local symbol (§8.4), on the files of the workspace for a parameter and a database object (§8.10) |
+| Find All References | `ReferenceProvider` | the definite occurrences of §8.3, with the declaration when `includeDeclaration` is set; the references of §8.10 for a parameter and a database object |
 | Go to Definition | `DefinitionProvider` | the declaring name token (§8.2) |
 | Document Highlight | `DocumentHighlightProvider` | the definite occurrences, kind `Write` or `Read` as in §8.3 |
 
-- **Languages:** `hanasql`, `sql`, `hdbprocedure`, `hdbfunction`, `hdbtablefunction`, `hdbtrigger`, `hdblibrary` (from §1.1), gated by `hanasql.sql.enableIntelliSense`.
+- **Languages:** `hanasql`, `sql`, `hdbprocedure`, `hdbfunction`, `hdbtablefunction`, `hdbscalarfunction`, `hdbtrigger`, `hdblibrary` (from §1.1), gated by `hanasql.sql.enableIntelliSense`. Database objects: the languages of §8.10.
 - **Where:** inside a routine with a SQLScript body (`CREATE PROCEDURE`, `CREATE FUNCTION`, `CREATE TRIGGER`, headerless HDI routines, `DO [(...)] BEGIN ... END`). A file may hold several routines, each with its own symbols. Outside a body, all four features return nothing, except on the declaration of a library variable (§8.2).
 - **Comments** never hold occurrences. Strings hold only the dynamic SQL placeholders of §8.3 row 11. The literals of an `EXEC` / `EXECUTE IMMEDIATE` expression are read in order as one SQL text, so a nested `''...''` literal may open in one literal and close in a later one (`'... WHERE c = ''' || :v || ''' AND d = :w'`: `:w` is a placeholder).
 
@@ -552,7 +552,7 @@ Never an occurrence: a name after `.` (`t.lv_x`, `:lr_row.lv_x`: a column or row
 | :--- | :--- |
 | an ambiguous occurrence (§8.3 row 10) | `'<name>' is read as a column here. Write ':<name>' to refer to the variable, then rename it.` |
 | a name after `.`, or a column of a table type | `Columns and row fields can't be renamed yet.` |
-| a table, view, procedure, function, synonym or schema name | `Renaming database objects needs the workspace index.` |
+| a table, view, procedure, function, synonym or schema name, while `hanasql.sql.workspaceIndex` is `false` | `Renaming database objects needs the workspace index.` With the index: §8.10 |
 | a keyword, built-in function, type, literal, system variable (`::ROWCOUNT`), comment or string | `This element can't be renamed.` |
 | a bare name with no visible declaration | `No declaration of '<name>' is visible here.` |
 
@@ -576,7 +576,7 @@ When several apply, the message is chosen in this order: same block, loop variab
 | :--- | :--- |
 | ambiguous occurrence (§8.3 row 10) | `May be a column with the same name (no ':' prefix)` |
 | string placeholder (§8.3 row 11) | `Dynamic SQL placeholder` |
-| the declaration of a parameter | `Changes the routine signature: callers that pass '<old> =>' are not updated` |
+| the declaration of a parameter, when the callers are not updated: without the workspace index, or for a name in a `RETURNS` list | `Changes the routine signature: callers that pass '<old> =>' are not updated` |
 | the declaration of a `PUBLIC` library variable | `Changes the public members of the library: references '<library>:<old>' are not updated` |
 
 A rename whose edits are all definite is applied at once.
@@ -613,7 +613,6 @@ END;
 ### 8.7 Out of scope
 
 - Columns, table aliases, row fields and table-type columns.
-- Database objects, and every cross-file edit: named-argument callers of a renamed parameter, object names in `.hdbgrants` / `.hdbrole`.
 - References to a library variable from outside its library (`<library>:<variable>`), in the same file too, and global session variables.
 - `HANA-LINT-003` – `007`, the naming conventions and `HANA-LINT-404` do not read transition rows and tables or library variables: an unused or repeated one is not reported.
 - XSJS (`.xsjs`, `.xsjslib`): rename and references come from VS Code's TypeScript service, not from the XSJS formatter's virtual document, which gets syntax-only features (`xsjs-language-service.md` §1, §4.2).
@@ -668,6 +667,77 @@ After `:` in a routine body, completion offers the symbols of §8.2 that the res
 The typed text filters by prefix without letter case, and a delimited name matches without its quotes (`:to` finds `:"Total"`). After `:"` only the delimited names are offered, and a closing `"` right after the cursor is replaced.
 
 **Fallback.** Where the resolver reads no reference at the cursor, the names come from `extractSqlLocalVariables`. That is a fragment, a header that does not parse, a body without `BEGIN`, a body in another language such as GraphScript, a place of a routine that takes no variable (`DECLARE lv_a :`), and the text after a plain `END` that ends the body too early (§8.2 broken blocks).
+
+### 8.10 Database Objects: References and Rename
+
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "Introduction to SQL" § Identifiers and case sensitivity
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "CALL" § Syntax (named parameters)
+> Source: SAP HANA Developer Guide, "SAP HANA Repository Packages and Namespaces" § Package Naming Conventions
+
+Find All References and Rename for the objects of the workspace schema index (`workspace-index.md` §1.1), gated by `hanasql.sql.enableIntelliSense` and `hanasql.sql.workspaceIndex`. A local symbol under the cursor comes first.
+
+**Scan.** The index records definitions, not references. Both features read the files on demand: every file of the languages below that discovery finds (`workspace-index.md` §4.1), with the text of the editor for an open document. A file whose text does not contain the name, in any letter case, is not parsed. A running index build ends first, and open documents are indexed as they are now.
+
+| Language | Names read |
+| :--- | :--- |
+| the SQL languages of §1.1 | the object positions of `grammars/sql-sqlscript.md` §3.4.7 and the table types of declarations; `LIKE <table>.<column>`; calls of functions; `<library>:<member>`; the name after an object kind (`DROP TABLE <name>`, `ALTER VIEW <name>`, `COMMENT ON TABLE <name>`) and after `ON` (`GRANT EXECUTE ON <name>`, `STRUCTURED PRIVILEGE ... ON <name>`); any other name with a `::`; a qualifier of a column (`orders.id`) when the statement reads the table by this name without an alias |
+| string literals in them | the same names, when the string reads as SQL, or is part of an `EXEC` / `EXECUTE IMMEDIATE` statement or of a concatenation. One level: no string in a string |
+| `hdbview`, `hdbsequence`, Classic `[XSC]` | the SQL of `query` and `reset_by`; the names of `depends_on`, `depends_on_table`, `depends_on_view` |
+| `hdbcds`, `hdbdd` | `using`, `from`, `join`, the target of an association, `via entity`, `extend`, the types of elements and `type of`; the name of a source without an alias before an element (`Orders.id`) |
+| `hdbsynonym`, `hdbpublicsynonym`, `hdbsynonymconfig`, `hdbprojectionviewconfig` | `target.object` of a target in this database (`workspace-index.md` §3.3); in the configurations also the key, which names the synonym or the view |
+| `hdbvirtualtableconfig`, `hdbvirtualfunctionconfig`, `hdbvirtualprocedureconfig` | the key |
+| `hdbrole` | JSON: `name` of `object_privileges` without `pattern_mode`. Classic `[XSC]`: `catalog sql object "<schema>"."<name>"`; `sql object <package>:<file>.<suffix>`, which names a file |
+| `hdbgrants`, `hdbrevokes` | `name` of `object_privileges`, with its `schema` |
+| `calculationview`, `hdbcalculationview` | the object of each data source |
+
+**Matching.** A name refers to the object when it matches by the rules of `workspace-index.md` §3.2. It is **definite** when it matches no other object. Otherwise, and in these cases, it only **may be** the object:
+
+| Case | Annotation label in the Refactor Preview |
+| :--- | :--- |
+| the name matches an object of another file, too | `Another object of the workspace has this name` |
+| a script creates an object of the name itself, and the renamed one is in another file: its definition there and the names in the script | `This script creates its own '<name>'` |
+| a name in a string literal | `Dynamic SQL string` |
+| an entry of `hdbgrants` / `hdbrevokes` without `schema` | `The schema comes from the grantor service` |
+| a name in a position that is not certain to take an object | `May be another element with the same name` |
+
+An object of a script that has an artifact of the same name is meant only in its own file (`workspace-index.md` §3.2).
+
+**Find All References** lists the definite references and those that may be the object, without the last row of the table, and the definition when `includeDeclaration` is set. On a name that matches several objects, it lists the references of all. A reference to a synonym is a reference to the synonym, not to its target.
+
+**`prepareRename`** returns the range of the object name: the part after the last `::`, without the double quotes, and for a CDS object the last step (`Item` of `"app::ctx.Item"`). Namespace, schema and contexts stay. It refuses:
+
+| Cursor on | Message |
+| :--- | :--- |
+| a name that no object of the index has | `No file of the workspace defines '<name>'.` |
+| a name that several objects have | `'<name>' may be one of several objects: <paths>. Rename it where it is defined.` |
+| a calculation view | `Calculation views can't be renamed yet.` |
+
+**New name.** It is read as the name under the cursor is written. On an undelimited SQL name, §8.4 applies: `order_head` is `ORDER_HEAD`. On any other name (double-quoted, JSON, CDS) the text is the name, and an undelimited SQL reference to the object gets double quotes when the name needs them. A name in double quotes is always taken as it stands. Each edit keeps the form of its place: the quotes, the namespace as written, the escapes of JSON, of a Classic value and of a string literal.
+
+| Refused | Message |
+| :--- | :--- |
+| a name with `::`, or with `.` for a CDS object | `'<new>' can't contain '::'.`, `'<new>' can't contain '.'.` |
+| an artifact of the index has the new name, with the same namespace and schema | `'<new>' is already defined in <path>.` |
+| the file is renamed too, and the name is no file name (`naming-rules.md` `HANA-LINT-301` fix 2), or the folder has such a file | `'<new>' can't be a file name, and <path> is named after the object.`, `'<file>' already exists.` |
+| after the edits, a definite reference does not read as the new name (a `WITH` query or an alias has it), or another name reads as the object | `'<new>' would change how line <n> of <path> is read.` |
+
+**Edits.** The definition, the definite references, and with confirmation (`needsConfirmation`) the ones that may be the object. A rename without the latter is applied at once; the rename box offers the Refactor Preview for it.
+
+**File name.** The file is renamed with its object when it is named after it:
+
+- A Classic object without a name of its own (`workspace-index.md` §2.5): the file name is the only definition. The package stays the folder.
+- An artifact whose base name is the object's name, also in another letter case: an artifact with one object, or a CDS file whose outermost definition is the object. A lower-case file name stays lower case for an upper-case object. So a Classic routine keeps the name of its file (`HANA-LINT-301`).
+- Never a script (`.sql`).
+
+A renamed file changes the `sql object <package>:<file>.<suffix>` entries that name it.
+
+**Parameters.** The rename of a parameter of a procedure, function or library member also updates the label of the callers that pass it by name (`CALL p(<param> => ...)`, `FROM tf(<param> => ...)`, `f(<param> => ...)`, `<library or alias>:<member>(<param> => ...)`), in the same file and in others, also through a synonym. Rename and Find All References start from such a label, too. A caller whose routine only may be the one, by the table above, needs confirmation. The new name follows §8.4 for the routine.
+
+**Limits.** At most 20000 files are read; a rename that did not read all says so. Not read: XSJS code and XSDS entities (`xsjs-language-service.md` §9), `.xsodata`, `.hdbtabledata`, `.hdbti`, analytic privileges, flowgraphs, attribute and analytic views. Not renamed: columns, CDS contexts and types that create no object, library members, schemas.
+
+**Implementation.** Pure, no `vscode` import: `src/sql/object-sites.ts` (the names of one file and the edit of each), `src/sql/object-references.ts` (matching, references, rename). `src/sql/vscode-object-references.ts` reads the files and is shared by the providers and the QuickFixes of `naming-rules.md`.
+
+**Tests.** `test/object-references.test.ts`: each row of the language table, positive and negative; quoted, namespaced and schema-qualified names, file-named objects; each case that needs confirmation; each refusal; file names; parameters and their callers. `test/host/workspace-index.test.ts`: references, a rename with its file and a QuickFix of `naming-rules.md` over closed files.
 
 ## 9. Block Snippets `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 

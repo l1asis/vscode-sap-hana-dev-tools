@@ -83,7 +83,7 @@ The target platform set is the resolved set of `sql-intellisense.md` §11.
   1. `Rename object to '<file>'` (preferred): replaces the object name inside the name token and keeps the namespace, the schema and the quoting. An undelimited name token is rewritten unquoted only when `<file>` is an undelimited identifier in upper case; otherwise it is quoted. Not offered when `<file>` contains `"`.
   2. `Rename file to '<object><suffix>'`: a `WorkspaceEdit.renameFile` to the same folder (`overwrite: false`). Not offered when `<object>` is empty or contains a character that is invalid in a file name (`/ \ : * ? " < > |`, a control character), or ends with `.` or a space.
 
-  Both change a name that other files may refer to, which this rule does not update.
+  With the workspace index, fix 1 also changes the references to the object in other files, as Rename Symbol does (`sql-intellisense.md` §8.10): a reference that only may be the object opens the Refactor Preview, and a rename that is refused shows its message instead. Fix 2 changes the references to the file (`sql object <package>:<file>.<suffix>` of a Classic `.hdbrole`); the object keeps its name. Without the index (`hanasql.sql.workspaceIndex` `false`) both change the file alone. The edits are worked out when the fix is applied.
 
   - **Before** (`orders_import.hdbprocedure`):
 
@@ -130,4 +130,3 @@ The target platform set is the resolved set of `sql-intellisense.md` §11.
 
 - **XS Classic package:** the part before `::` against the folder path. A local folder does not always mirror the repository package, so this needs a project root setting first.
 - **HDI namespace:** the part before `::` against the nearest `.hdinamespace` (`name`, `subfolder: append | ignore`). The SAP guides describe how the namespace is derived but not whether a mismatch fails the deployment, so the severity needs an outside source (`SPEC_RULES.md` §1 rule 8).
-- **References in other files** to a renamed object or file.

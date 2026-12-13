@@ -3029,7 +3029,7 @@
         "hanasql.sql.workspaceIndex": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Index the tables, views, table types, procedures, functions, libraries, CDS entities, calculation views, synonyms and sequences defined in the workspace files, `.sql` scripts included, and use them in SQL completion (after `FROM`, `JOIN`, `CALL` and `<alias>.`), hover, signature help, Go to Definition, the outline, and the checks of `CALL` arguments (`HANA-LINT-410`) and of row order across files (`HANA-PERF-020`, `HANA-LINT-009`) in open files. Built offline from the files; the exclusions of `#hanasql.analyze.workspace.exclude#` apply."
+          "markdownDescription": "Index the tables, views, table types, procedures, functions, libraries, CDS entities, calculation views, synonyms and sequences defined in the workspace files, `.sql` scripts included, and use them in SQL completion (after `FROM`, `JOIN`, `CALL` and `<alias>.`), hover, signature help, Go to Definition, Find All References, Rename, the outline, and the checks of `CALL` arguments (`HANA-LINT-410`) and of row order across files (`HANA-PERF-020`, `HANA-LINT-009`) in open files. Built offline from the files; the exclusions of `#hanasql.analyze.workspace.exclude#` apply."
         },
         "hanasql.sql.systemObjects": {
           "type": "string",

@@ -71,6 +71,11 @@ export interface CodeFixSuggestion {
    * (`f.searchruleset` -> `f.hdbsearchruleset`), `toBaseName` the name before it (`old.hdbprocedure` -> `NEW.hdbprocedure`).
    */
   readonly rename?: { readonly toExtension?: string; readonly toBaseName?: string };
+  /**
+   * `edits` give the object of the diagnostic this name (normalized). With the workspace index, its references in other
+   * files change, too (naming-rules.md).
+   */
+  readonly renameObject?: string;
 }
 
 export interface AnalyzerDiagnostic {

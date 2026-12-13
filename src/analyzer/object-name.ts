@@ -109,7 +109,7 @@ function splitFileName(filePath: string): { base: string; suffix: string } {
 }
 
 /** A character no file system accepts in a name, or a trailing `.` / space (Windows strips both). */
-const INVALID_FILE_NAME = /[/\\:*?"<>|\u0000-\u001f]|[. ]$/;
+export const INVALID_FILE_NAME = /[/\\:*?"<>|\u0000-\u001f]|[. ]$/;
 
 function renameFixes(root: RootObjectName, base: string, suffix: string): CodeFixSuggestion[] {
   const fixes: CodeFixSuggestion[] = [];
@@ -123,6 +123,7 @@ function renameFixes(root: RootObjectName, base: string, suffix: string): CodeFi
       kind: 'quickfix',
       isPreferred: true,
       edits: [{ start: tok.start, end: tok.end, newText }],
+      renameObject: base,
     });
   }
   if (root.object && !INVALID_FILE_NAME.test(root.object)) {

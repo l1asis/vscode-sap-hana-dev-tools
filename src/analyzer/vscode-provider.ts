@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { ANALYZER_LANGUAGES, analyzeDocument } from './dispatch';
+import type { ObjectReferenceHost } from '../sql/vscode-object-references';
 import type { WorkspaceSchemaIndex } from '../sql/vscode-schema-index';
 import { convertArtifactDirection } from './migrator';
 import { clearDialectCache, readDialectSetting, resolveDialect } from '../ts-plugin/dialect';
@@ -179,9 +180,10 @@ function toVsDiagnostics(
 /**
  * Registers the Phase 3 offline diagnostic engine, CodeAction QuickFix provider,
  * and interactive XSC <-> HDI migration commands. `schemaIndex`: the workspace schema index, for the procedures of
- * other files that open documents call (type-rules.md §11.2, workspace-index.md §4.4).
+ * other files that open documents call (type-rules.md §11.2, workspace-index.md §4.4). `references`: changes the names
+ * of an object in other files for the QuickFixes of naming-rules.md.
  */
-export function registerAnalyzerFeatures(languages: readonly LanguageContribution[], schemaIndex?: WorkspaceSchemaIndex): vscode.Disposable[] {
+export function registerAnalyzerFeatures(languages: readonly LanguageContribution[], schemaIndex?: WorkspaceSchemaIndex, references?: ObjectReferenceHost): vscode.Disposable[] {
   const languageSet = new Set(ANALYZER_LANGUAGES);
   const collection = vscode.languages.createDiagnosticCollection('hanasql');
   const resultsByUri = new Map<string, AnalyzerDiagnostic[]>();
@@ -251,7 +253,19 @@ export function registerAnalyzerFeatures(languages: readonly LanguageContributio
     workspace.inputsChanged();
   };
 
+  /** The actions whose edits are worked out when they are applied: they read the files of the workspace. */
+  const renames = new WeakMap<vscode.CodeAction, { readonly document: vscode.TextDocument; readonly at: number; readonly fix: CodeFixSuggestion; readonly edit: vscode.WorkspaceEdit }>();
+
   const codeActionProvider: vscode.CodeActionProvider = {
+    async resolveCodeAction(action, token) {
+      const rename = renames.get(action);
+      if (!rename) return action;
+      const result = await references?.fix(rename.document, rename.at, rename.fix, token);
+      if (result && 'error' in result) void vscode.window.showErrorMessage(result.error);
+      // without the object in the index, the file alone changes
+      else if (!token.isCancellationRequested) action.edit = result ?? rename.edit;
+      return action;
+    },
     provideCodeActions(document, range, context) {
       const stored = resultsByUri.get(document.uri.toString());
       if (!stored || stored.length === 0) return undefined;
@@ -267,7 +281,7 @@ export function registerAnalyzerFeatures(languages: readonly LanguageContributio
         return matching.length > 0 ? matching : [new vscode.Diagnostic(diagRange, diag.message, mapSeverity(diag.severity))];
       };
 
-      const toAction = (fix: CodeFixSuggestion, diagnostics: vscode.Diagnostic[]): vscode.CodeAction => {
+      const toAction = (fix: CodeFixSuggestion, diagnostics: vscode.Diagnostic[], at = 0): vscode.CodeAction => {
         const kind = fix.kind === 'refactor' ? vscode.CodeActionKind.RefactorRewrite : vscode.CodeActionKind.QuickFix;
         const action = new vscode.CodeAction(fix.title, kind);
         if (fix.isPreferred) action.isPreferred = true;
@@ -283,7 +297,8 @@ export function registerAnalyzerFeatures(languages: readonly LanguageContributio
           const target = document.uri.with({ path: renamedPath(document.uri.path, fix.rename) });
           edit.renameFile(document.uri, target, { overwrite: false });
         }
-        action.edit = edit;
+        if (references?.isEnabled() && (fix.renameObject !== undefined || fix.rename?.toBaseName !== undefined)) renames.set(action, { document, at, fix, edit });
+        else action.edit = edit;
         action.diagnostics = diagnostics;
         return action;
       };
@@ -296,7 +311,7 @@ export function registerAnalyzerFeatures(languages: readonly LanguageContributio
         if (!firstOfRule.has(diag.ruleId)) firstOfRule.set(diag.ruleId, diag);
         if (diag.fixes.length === 0) continue;
         const vsDiags = vsDiagnosticsOf(diag);
-        for (const fix of diag.fixes) actions.push(toAction(fix, vsDiags));
+        for (const fix of diag.fixes) actions.push(toAction(fix, vsDiags, diag.end));
       }
 
       if (firstOfRule.size > 0) {
