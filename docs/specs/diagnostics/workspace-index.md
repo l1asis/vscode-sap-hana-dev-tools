@@ -458,7 +458,9 @@ The objects that a view reads may be in other files, so the index works out the 
 
 `SchemaIndex.uniqueKeys(table)` gives the column lists that tell the rows of a table apart: the primary key, then the `uniqueKeys` of the table (§2.9), then the unique indexes of `.hdbindex` files that name it. The primary key is `primaryKey`, else the columns with `key`; a key element of a CDS entity that is an association or a structure stands for its columns, as in §3.4.
 
-The `uniqueKeys` of a CDS entity are paths of elements, each of which stands for its columns in the list that the index gives (§3.6, §3.7): the column of the name, else every column `<path>.<...>`. The index is no key when a path has no column, as a `virtual` element or a name that is not found, and when a path stands for several columns of an entity that is not known in full (`hasAllColumns`, §3.5): with a column missing, the list would promise one row where the table may have more. An element of an unknown type keeps its own name (§3.6): a query can compare it only when it is one column.
+The `uniqueKeys` of a CDS entity are paths of elements, each of which stands for its columns in the list that the index gives (§3.6, §3.7): the column of the name, else every column `<path>.<...>`. The index is no key when a path has no column, as a `virtual` element or a name that is not found.
+
+Neither the primary key nor a unique index is a key when one of its elements is a structure or an association that is known in part (§3.6, §3.7), as a structured type that an extension adds elements to: with a column missing, the list would promise one row where the table may have more. The other elements of the entity do not count, nor does an extension of the entity itself: the guides describe no key elements in one. An element of an unknown type keeps its own name (§3.6): a query can compare it only when it is one column.
 
 Of several tables that an `.hdbindex` may name, those of its file's workspace folder come first (§3.4).
 
