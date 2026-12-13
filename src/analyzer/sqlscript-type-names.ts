@@ -180,7 +180,7 @@ class TypeNameChecker {
       const { index, file } = this.source;
       list = index
         .objects()
-        .filter((o) => kinds.includes(o.kind) && o.file !== file)
+        .filter((o) => kinds.includes(o.kind) && o.file !== file && o.certain !== false)
         .map((object) => ({ object, full: fullNameOf(object, index.namespaceOf(object)) }));
       this.candidates.set(kinds, list);
     }

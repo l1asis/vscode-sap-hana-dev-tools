@@ -5,6 +5,7 @@
 import { cdsTokenize, type CdsToken } from '../formatter/cds';
 import { parseClassicKv, type KvValueNode } from '../formatter/classic-kv';
 import { isKeyValueArtifact } from '../formatter/detect';
+import { splitMigrationTable } from '../formatter/migration-table';
 import type { Token } from '../formatter/tokenizer';
 import { cdsViewQuery } from './cds-query-shape';
 import { cdsSqlType } from './cds-types';
@@ -30,6 +31,8 @@ import {
   type CdsPath,
   type CdsRelation,
 } from './schema-relations';
+import { calculationView } from './schema-calculationview';
+import { readScript } from './schema-script';
 import { sortedResultsOf } from './sqlscript';
 import { findBodyEnd } from './sqlscript-symbols';
 import {
@@ -43,6 +46,7 @@ import {
   type IndexedColumn,
   type IndexedMember,
   type IndexedObject,
+  type IndexedObjectKind,
   type IndexedParameter,
   type ObjectReference,
   type ParameterMode,
@@ -71,8 +75,16 @@ import { elementColumns, elementList, isFlexible, keyList } from './table-elemen
 
 /** The languages whose files the index reads (§2). */
 export const INDEX_LANGUAGES: readonly string[] = [
+  'hanasql',
   'hdbtable',
+  'hdbmigrationtable',
+  'hdbdropcreatetable',
+  'hdbvirtualtable',
   'hdbview',
+  'hdbprojectionview',
+  'hdbprojectionviewconfig',
+  'calculationview',
+  'hdbcalculationview',
   'hdbtabletype',
   'hdbstructure',
   'hdbprocedure',
@@ -80,6 +92,7 @@ export const INDEX_LANGUAGES: readonly string[] = [
   'hdbtablefunction',
   'hdbscalarfunction',
   'hdblibrary',
+  'hdbsequence',
   'hdbcds',
   'hdbdd',
   'hdbsynonym',
@@ -108,6 +121,23 @@ export function extractSchemaContent(input: ExtractInput): FileSchemaContent {
   const base: Base = { file: input.file, root: input.root ?? '', path: input.path, language: input.languageId };
   try {
     switch (input.languageId) {
+      case 'hanasql':
+        return script(input.text, base);
+      case 'hdbmigrationtable':
+        return ddlObject(currentVersion(input.text), base, 'table');
+      case 'hdbdropcreatetable':
+        return ddlObject(input.text.replace(LEADING_DROP, (drop) => ' '.repeat(drop.length)), base, 'table');
+      case 'hdbvirtualtable':
+        return ddlObject(input.text, base, 'table');
+      case 'hdbprojectionview':
+        return ddlObject(input.text, base, 'view');
+      case 'calculationview':
+      case 'hdbcalculationview': {
+        const view = calculationView(input.text, base);
+        return view ? { objects: [view] } : EMPTY;
+      }
+      case 'hdbsequence':
+        return isKeyValueArtifact(input.text) ? classicSequence(input.text, base) : sequence(input.text, base);
       case 'hdbtable':
         return isKeyValueArtifact(input.text) ? classicTable(input.text, base, 'table') : ddlObject(input.text, base, 'table');
       case 'hdbstructure':
@@ -128,6 +158,7 @@ export function extractSchemaContent(input: ExtractInput): FileSchemaContent {
       case 'hdbsynonym':
         return synonyms(input.text, base);
       case 'hdbsynonymconfig':
+      case 'hdbprojectionviewconfig':
         return synonymConfigurations(input.text, base);
       case 'hdbconstraint': {
         const relation = constraintFile(codeTokens(input.text));
@@ -204,6 +235,30 @@ function declaredColumns(query: QueryShape): QueryColumns {
   return { columns, complete };
 }
 
+/** The `DROP TABLE ...;` that a `.hdbdropcreatetable` may start with. */
+const LEADING_DROP = /^\s*DROP\b[^;]*;/i;
+
+/** A `.hdbmigrationtable` with white space in place of everything but the definition after `== version` (§2.1). */
+function currentVersion(text: string): string {
+  const current = splitMigrationTable(text).find((s) => s.marker?.kind === 'version');
+  return current ? ' '.repeat(current.bodyStart) + text.slice(current.bodyStart, current.bodyEnd) : '';
+}
+
+/** The object that the name `name` and the statement `code` around it define, without its columns. */
+function objectHead(code: readonly Token[], name: NameRead, base: Base, kind: IndexedObjectKind): IndexedObject {
+  const semi = code.findIndex((t, k) => k >= name.next && t.text === ';');
+  return {
+    ...base,
+    kind,
+    ...splitFullName(name.full),
+    schema: name.schema ?? null,
+    start: code[0].start,
+    end: (semi >= 0 ? code[semi] : code[code.length - 1]).end,
+    nameStart: name.start,
+    nameEnd: name.end,
+  };
+}
+
 /** The object of a DDL `.hdbtable`, `.hdbview` or `.hdbtabletype` (§2.1). */
 function ddlObject(text: string, base: Base, kind: 'table' | 'view' | 'tableType'): FileSchemaContent {
   const code = codeTokens(text);
@@ -218,23 +273,12 @@ function ddlObject(text: string, base: Base, kind: 'table' | 'view' | 'tableType
     }
   }
   if (nounIdx < 0) return EMPTY;
-  const name = readName(code, nounIdx + 1);
+  // `TABLE IF NOT EXISTS <name>`
+  const name = readName(code, up(code[nounIdx + 1]) === 'IF' ? nounIdx + 4 : nounIdx + 1);
   if (!name) return EMPTY;
-  const semi = code.findIndex((t, k) => k > name.next && t.text === ';');
+  const semi = code.findIndex((t, k) => k >= name.next && t.text === ';');
   const stop = semi >= 0 ? semi : code.length;
-  const last = semi >= 0 ? code[semi] : code[code.length - 1];
-  const { namespace, name: object } = splitFullName(name.full);
-  const head = {
-    ...base,
-    kind,
-    namespace,
-    name: object,
-    schema: name.schema ?? null,
-    start: code[0].start,
-    end: last.end,
-    nameStart: name.start,
-    nameEnd: name.end,
-  };
+  const head = objectHead(code, name, base, kind);
   let j = name.next;
   if (kind === 'table') {
     if (code[j]?.text !== '(') return { objects: [head] };
@@ -247,7 +291,7 @@ function ddlObject(text: string, base: Base, kind: 'table' | 'view' | 'tableType
         {
           ...head,
           columns,
-          columnsComplete: !isFlexible(code, close + 1, stop),
+          columnsComplete: close < code.length && !isFlexible(code, close + 1, stop),
           ...(primaryKey ? { primaryKey } : {}),
           ...(uniqueKeys.length > 0 ? { uniqueKeys } : {}),
           ...(relations.length > 0 ? { relations } : {}),
@@ -260,10 +304,11 @@ function ddlObject(text: string, base: Base, kind: 'table' | 'view' | 'tableType
     const close = closeOf(code, j + 2);
     const key = findTop(code, close + 1, stop, 'SEARCH');
     const searchKey = key >= 0 && up(code[key + 1]) === 'KEY' ? { searchKey: true as const } : {};
-    return { objects: [{ ...head, columns: elementColumns(code, j + 2, close), columnsComplete: true, ...searchKey }] };
+    return { objects: [{ ...head, columns: elementColumns(code, j + 2, close), columnsComplete: close < code.length, ...searchKey }] };
   }
   // view: an explicit column list, or the select list
   let listed: IndexedColumn[] | undefined;
+  if (up(code[j]) === 'COMMENT') j += 2;
   const hasList = code[j]?.text === '(';
   if (hasList) {
     const close = closeOf(code, j);
@@ -410,6 +455,76 @@ function classicView(text: string, base: Base): FileSchemaContent {
       },
     ],
   };
+}
+
+// ---- sequences (§2.12) ---------------------------------------------------------------------------------------------
+
+/** `[CREATE] SEQUENCE <name> ...` `[XSA]` `[HDI]` `[CLOUD]`. */
+function sequence(text: string, base: Base): FileSchemaContent {
+  const code = codeTokens(text);
+  const at = up(code[0]) === 'CREATE' ? 1 : 0;
+  const name = up(code[at]) === 'SEQUENCE' ? readName(code, at + 1) : null;
+  return name ? { objects: [objectHead(code, name, base, 'sequence')] } : EMPTY;
+}
+
+/** A Classic `.hdbsequence` `[XSC]`, named by its file (§2.5). */
+function classicSequence(text: string, base: Base): FileSchemaContent {
+  const a = kvAssignments(text);
+  if (a.size === 0) return EMPTY;
+  const schema = kvString(a.get('schema')) ?? null;
+  return { objects: [{ ...base, kind: 'sequence', namespace: null, name: baseNameOf(base.path), schema, start: 0, end: text.length, nameStart: 0, nameEnd: 0 }] };
+}
+
+// ---- scripts (§2.10) -----------------------------------------------------------------------------------------------
+
+/** `CREATE [OR REPLACE] [PUBLIC] SYNONYM <name> FOR [[<database>.]<schema>.]<object>`. */
+function ddlSynonym(text: string, base: Base): FileSchemaContent {
+  const code = codeTokens(text);
+  const name = readName(code, code.findIndex((t) => up(t) === 'SYNONYM') + 1);
+  const target = name && up(code[name.next]) === 'FOR' ? readName(code, name.next + 1) : null;
+  if (!name || !target) return EMPTY;
+  // three name parts: the first names another database, or a remote source
+  const database = target.next - name.next - 1 === 5 ? { database: normalizeNamePart(code[name.next + 1].text) } : {};
+  const written = { object: target.full, ...(target.schema !== undefined ? { schema: target.schema } : {}), ...database };
+  return { objects: [{ ...objectHead(code, name, base, 'synonym'), target: written }] };
+}
+
+/** The object of one statement of a script, read as the artifact of its kind. */
+function createdObject(text: string, base: Base, kind: IndexedObjectKind): FileSchemaContent {
+  switch (kind) {
+    case 'table':
+    case 'view':
+    case 'tableType':
+      return ddlObject(text, base, kind);
+    case 'synonym':
+      return ddlSynonym(text, base);
+    case 'sequence':
+      return sequence(text, base);
+    default:
+      return routine(text, base);
+  }
+}
+
+const OFFSETS: ReadonlySet<string> = new Set(['start', 'end', 'nameStart', 'nameEnd']);
+
+/** `value`, read from a part of a text that starts at `by`, with its offsets in the whole text. */
+function shifted<T>(value: T, by: number): T {
+  if (Array.isArray(value)) return value.map((v) => shifted(v, by)) as T;
+  if (value === null || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, typeof v === 'number' && OFFSETS.has(k) ? v + by : shifted(v, by)])) as T;
+}
+
+/** The objects that the top-level statements of an `.sql` script create, and the names that they change. */
+function script(text: string, base: Base): FileSchemaContent {
+  const { definitions, changed } = readScript(text);
+  const objects = definitions.flatMap((d): IndexedObject[] => {
+    const [read] = createdObject(text.slice(d.start, d.end), base, d.kind).objects;
+    if (!read) return [];
+    const o = shifted(read, d.start);
+    const target = o.target && o.target.schema === undefined && d.targetSchema !== undefined ? { target: { ...o.target, schema: d.targetSchema } } : {};
+    return [{ ...o, schema: o.schema ?? d.schema ?? null, ...target, ...(d.certain ? {} : { certain: false as const }) }];
+  });
+  return { objects, ...(changed.length > 0 ? { changed } : {}) };
 }
 
 // ---- routines and libraries (§2.3) ---------------------------------------------------------------------------------

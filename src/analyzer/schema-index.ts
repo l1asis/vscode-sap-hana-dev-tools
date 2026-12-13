@@ -11,12 +11,19 @@ import {
   queryKey,
   withColumnList,
   type QueryShape,
+  type QuerySource,
   type ResultColumns,
   type SystemView,
   type SystemViewReader,
 } from './query-columns';
 
-export type IndexedObjectKind = 'table' | 'view' | 'tableType' | 'procedure' | 'function' | 'library' | 'synonym';
+export type IndexedObjectKind = 'table' | 'view' | 'tableType' | 'procedure' | 'function' | 'library' | 'synonym' | 'sequence';
+
+/** The language of `.sql` scripts, whose objects count only when no artifact defines the name (§3.2). */
+export const SCRIPT_LANGUAGE = 'hanasql';
+
+/** The schema of the views that the XS Classic repository creates from modeled views, as `<package>/<view>` `[XSC]` (§2.11). */
+export const REPOSITORY_SCHEMA = '_SYS_BIC';
 
 /** The user-defined type of a CDS element, as the file names it (§2.4). */
 export interface CdsTypeReference {
@@ -199,7 +206,7 @@ export interface IndexedObject {
   readonly columnsComplete?: boolean;
   /** `false` when the columns may stand in another order in the catalog: a CDS entity (§2.4, §3.7). */
   readonly columnsOrdered?: false;
-  /** A `*` of a view reads a system view: a revision of the database may have other columns (§3.8). */
+  /** The database may have other columns: a calculation view (§2.11), or a `*` of a view reads a system view (§3.8). */
   readonly columnsRevisable?: true;
   /** The key columns in the order of the key constraint, when the file lists them. */
   readonly primaryKey?: readonly string[];
@@ -223,6 +230,11 @@ export interface IndexedObject {
   readonly order?: ResultOrder;
   readonly members?: readonly IndexedMember[];
   readonly target?: SynonymTarget;
+  /**
+   * `false` for an object of a script that a statement may drop or change (§2.10): the features show it, but nothing
+   * that a diagnostic reports relies on it.
+   */
+  readonly certain?: false;
   /** The file's URI (or another key that identifies it). */
   readonly file: string;
   /** The workspace folder's URI; `''` outside the workspace. */
@@ -249,7 +261,7 @@ export interface IndexedCdsType {
   readonly root: string;
 }
 
-/** A `.hdbsynonymconfig` entry: the target it configures for the synonym of `fullName`. */
+/** An entry of a `.hdbsynonymconfig` or `.hdbprojectionviewconfig`: the target of the synonym or projection view `fullName`. */
 export interface SynonymConfiguration {
   readonly fullName: string;
   readonly target: SynonymTarget;
@@ -276,6 +288,8 @@ export interface FileSchemaContent {
   readonly extensions?: readonly ObjectReference[];
   /** The CDS types the file defines (§1.4). */
   readonly types?: readonly IndexedCdsType[];
+  /** The names, with their namespace, of the objects that a script alters or renames (§2.10). */
+  readonly changed?: readonly string[];
   /** A namespace the file declares for its own folder (§3.2 package of a file). */
   readonly declaredNamespace?: string;
 }
@@ -345,7 +359,35 @@ type RelationEnd = ReturnType<SchemaIndex['follow']> & { readonly uncertain: boo
 type BuiltObject = { -readonly [K in keyof IndexedObject]: IndexedObject[K] };
 
 /** The kinds that a query reads nothing from. */
-const NOT_READ: ReadonlySet<IndexedObjectKind> = new Set(['tableType', 'procedure', 'library']);
+const NOT_READ: ReadonlySet<IndexedObjectKind> = new Set(['tableType', 'procedure', 'library', 'sequence']);
+
+const isScript = (o: Pick<IndexedObject, 'language'> | undefined): boolean => o?.language === SCRIPT_LANGUAGE;
+
+/** A view of the XS Classic repository, which the catalog names `<package>/<view>` (§2.11). */
+const isRepositoryView = (o: IndexedObject): boolean => o.kind === 'view' && o.namespace === null && o.schema === REPOSITORY_SCHEMA;
+
+/** The object `target` names in this database, or `undefined` when the files do not say it or it is elsewhere (§3.3). */
+function localReference(target: SynonymTarget | undefined): ObjectReference | undefined {
+  if (!target || target.database !== undefined || target.logicalSchema !== undefined || target.remote !== undefined) return undefined;
+  return { ...(target.schema !== undefined ? { schema: target.schema } : {}), name: target.object };
+}
+
+/** The projection view `o` with the object that its configuration reads instead of the one after `FROM` (§2.1). */
+function configured(o: IndexedObject, target: SynonymTarget): IndexedObject {
+  const ref = localReference(target);
+  const read = ({ ref: _, ...source }: QuerySource): QuerySource => ({ ...source, ...(ref ? { ref } : {}) });
+  const { query, relations, ...rest } = o;
+  return {
+    ...rest,
+    ...(query ? { query: { ...query, branches: query.branches.map((b) => ('items' in b ? { ...b, sources: b.sources.map(read) } : b)) } } : {}),
+    ...(relations ? { relations: relations.map((r) => (r.kind === 'view-source' ? { ...r, target: ref ?? { name: '' }, written: target.object } : r)) } : {}),
+  };
+}
+
+/** The object `o` of a script whose definition another statement changes (§2.10): its file knows it in part. */
+function altered({ query: _, ...o }: IndexedObject): IndexedObject {
+  return { ...o, certain: false, ...(o.columns ? { columnsComplete: false } : {}) };
+}
 
 /** The matches `found` of a reference written in `at`: those of its file come first, then of its workspace folder (§3.4). */
 function nearest(found: readonly IndexedObject[], at: Pick<IndexedObject, 'file' | 'root'>): readonly IndexedObject[] {
@@ -481,9 +523,14 @@ export class SchemaIndex {
     return content.objects.map((o) => built.get(o)!);
   }
 
+  /** The contents in file order, those of scripts after all others: they count last (§3.2). */
+  private entries(): FileEntry[] {
+    return [...this.files.values()].sort((a, b) => Number(isScript(a.content.objects[0])) - Number(isScript(b.content.objects[0])) || a.order - b.order);
+  }
+
   private build(): NonNullable<SchemaIndex['cache']> {
     if (this.cache) return this.cache;
-    const entries = [...this.files.values()].sort((a, b) => a.order - b.order);
+    const entries = this.entries();
     const objects: IndexedObject[] = [];
     const byName = new Map<string, IndexedObject[]>();
     const configs = new Map<string, SynonymTarget>();
@@ -491,10 +538,15 @@ export class SchemaIndex {
     const built = new Map<IndexedObject, IndexedObject>();
     const views: NonNullable<SchemaIndex['cache']>['views'] = new Map();
     const types = this.cdsTypes();
+    for (const e of entries) for (const c of e.content.configurations ?? []) if (!configs.has(c.fullName)) configs.set(c.fullName, c.target);
+    const changed = new Set(entries.flatMap((e) => e.content.changed ?? []));
     for (const e of entries) {
       for (const declared of e.content.objects) {
-        const { query, ...rest } = declared;
-        const o = query ? rest : types.expand(declared);
+        const target = declared.language === 'hdbprojectionview' ? configs.get(fullNameOf(declared)) : undefined;
+        const doubtful = changed.size > 0 && isScript(declared) && changed.has(fullNameOf(declared));
+        const source = target ? configured(declared, target) : doubtful ? altered(declared) : declared;
+        const { query, ...rest } = source;
+        const o = query ? rest : types.expand(source);
         if (query) views.set(o, { object: o, query });
         built.set(declared, o);
         objects.push(o);
@@ -502,7 +554,6 @@ export class SchemaIndex {
         if (list) list.push(o);
         else byName.set(o.name, [o]);
       }
-      for (const c of e.content.configurations ?? []) if (!configs.has(c.fullName)) configs.set(c.fullName, c.target);
       const ns = e.content.declaredNamespace;
       const first = e.content.objects[0];
       if (ns && first) {
@@ -587,7 +638,8 @@ export class SchemaIndex {
   /** The object whose columns `o` has: a table function that returns a named table type stands for it (§3.3). */
   columnOwner(o: IndexedObject): IndexedObject {
     if (o.kind !== 'function' || o.columns || !o.returnTableType) return o;
-    return this.resolve(o.returnTableType)?.object ?? o;
+    const type = this.resolve(o.returnTableType);
+    return type?.complete ? type.object : o;
   }
 
   /** Every object, in file order. */
@@ -613,9 +665,7 @@ export class SchemaIndex {
    * or when it is in another database or system (§3.3).
    */
   localTarget(o: IndexedObject): ObjectReference | undefined {
-    const target = this.synonymTarget(o);
-    if (!target || target.database !== undefined || target.logicalSchema !== undefined || target.remote !== undefined) return undefined;
-    return { ...(target.schema !== undefined ? { schema: target.schema } : {}), name: target.object };
+    return localReference(this.synonymTarget(o));
   }
 
   /** The namespace an object is created with: the written one, or the package of its folder (§3.2). */
@@ -626,16 +676,21 @@ export class SchemaIndex {
     return folders.slice(Math.min(drop, folders.length)).join('.');
   }
 
-  /** Every object a reference matches (§3.2), in file order. */
+  /** Every object a reference matches (§3.2), in file order. The objects of scripts only when no artifact matches. */
   lookup(ref: ObjectReference): IndexedObject[] {
     const { namespace, name } = splitFullName(ref.name);
-    const candidates = this.build().byName.get(name);
-    if (!candidates) return [];
-    return candidates.filter((o) => {
+    const { byName } = this.build();
+    const found = (byName.get(name) ?? []).filter((o) => {
       if (ref.schema !== undefined && o.schema !== ref.schema) return false;
       if (o.namespace !== null) return o.namespace === namespace;
       return namespaceEndsFolders(namespace, foldersOf(o.path));
     });
+    if (found.length === 0 && ref.schema === REPOSITORY_SCHEMA) {
+      const { namespace: folder, name: view } = splitFullName(ref.name.replace('/', '::'));
+      return (byName.get(view) ?? []).filter((o) => isRepositoryView(o) && namespaceEndsFolders(folder, foldersOf(o.path)));
+    }
+    const artifacts = found.filter((o) => !isScript(o));
+    return artifacts.length > 0 ? artifacts : found;
   }
 
   /**
@@ -664,7 +719,7 @@ export class SchemaIndex {
    * The object a reference stands for after synonyms (§3.3): the first match, followed through resolvable synonyms.
    * `via` lists the synonyms passed.
    */
-  resolve(ref: ObjectReference): { object: IndexedObject; via: IndexedObject[] } | undefined {
+  resolve(ref: ObjectReference): { object: IndexedObject; via: IndexedObject[]; complete: boolean } | undefined {
     const first = this.lookup(ref)[0];
     return first ? this.follow(first) : undefined;
   }
@@ -681,7 +736,7 @@ export class SchemaIndex {
 
   /**
    * `first` followed through resolvable synonyms (§3.3). `complete` is `false` when a synonym on the way stays
-   * unresolved: `object` is then that synonym.
+   * unresolved, `object` is then that synonym, and when a script may drop or change an object on the way (§2.10).
    */
   follow(first: IndexedObject): { object: IndexedObject; via: IndexedObject[]; complete: boolean } {
     const via: IndexedObject[] = [];
@@ -693,7 +748,7 @@ export class SchemaIndex {
       via.push(current);
       current = next;
     }
-    return { object: current, via, complete: current.kind !== 'synonym' };
+    return { object: current, via, complete: current.kind !== 'synonym' && [...via, current].every((o) => o.certain !== false) };
   }
 
   /** The object that `ref`, written in `file` of the workspace folder `root`, stands for as an end of a relation (§3.4). */
@@ -840,8 +895,8 @@ export class SchemaIndex {
       });
     };
     const { built } = this.build();
-    for (const { content } of [...this.files.values()].sort((a, b) => a.order - b.order)) {
-      for (const o of content.objects) for (const r of o.relations ?? []) add(r, built.get(o), o);
+    for (const { content } of this.entries()) {
+      for (const o of content.objects) for (const r of built.get(o)!.relations ?? []) add(r, built.get(o), o);
       for (const r of content.relations ?? []) {
         const source = this.relationEnd(r.source, r.kind, r);
         add(r, source?.object, r, source?.uncertain);
@@ -956,6 +1011,7 @@ function signatures(content: FileSchemaContent | undefined): Map<string, string>
     out.set(name, `${out.get(name) ?? ''}${JSON.stringify(value)}`);
   };
   for (const o of content?.objects ?? []) {
+    if (o.certain === false) add(o.name, 'uncertain');
     if (o.kind === 'procedure' || o.kind === 'function') {
       add(o.name, [o.kind, o.namespace, o.schema, ...parameterKey(o.parameters, o.parametersComplete), o.returns ?? null, columnKey(o.columns), o.returnTableType ?? null, o.order ?? null]);
     } else if (o.kind === 'table' || o.kind === 'view' || o.kind === 'tableType') {
@@ -976,6 +1032,7 @@ function signatures(content: FileSchemaContent | undefined): Map<string, string>
   }
   for (const e of content?.extensions ?? []) add(splitFullName(e.name).name, ['extension', e.schema, e.name]);
   for (const k of content?.uniqueKeys ?? []) add(splitFullName(k.table.name).name, ['unique', k.table.schema, k.table.name, k.columns]);
+  for (const name of content?.changed ?? []) add(splitFullName(name).name, ['changed', name]);
   for (const c of content?.configurations ?? []) add(splitFullName(c.fullName).name, ['config', c.fullName, c.target]);
   return out;
 }
@@ -995,12 +1052,16 @@ export function changedSignatureNames(before: FileSchemaContent | undefined, aft
   return out;
 }
 
-/** `<namespace>::<name>` as the catalog writes it, `<name>` without a namespace (normalized, unquoted). */
+/**
+ * `<namespace>::<name>` as the catalog writes it, `<package>/<name>` for a view of the repository (§2.11), `<name>`
+ * without a namespace (normalized, unquoted).
+ */
 export function fullNameOf(o: IndexedObject, namespace: string | null = o.namespace): string {
-  return namespace ? `${namespace}::${o.name}` : o.name;
+  return namespace ? `${namespace}${isRepositoryView(o) ? '/' : '::'}${o.name}` : o.name;
 }
 
-/** The text a reference to `o` is written with (§6.2 reference text). */
-export function referenceText(index: SchemaIndex, o: IndexedObject): string {
-  return quoteNamePart(fullNameOf(o, index.namespaceOf(o)));
+/** The text a reference to `o` is written with (§6.2 reference text). `bare`: after the schema. */
+export function referenceText(index: SchemaIndex, o: IndexedObject, bare = false): string {
+  const name = quoteNamePart(fullNameOf(o, index.namespaceOf(o)));
+  return isRepositoryView(o) && !bare ? `${quoteNamePart(REPOSITORY_SCHEMA)}.${name}` : name;
 }
