@@ -1,0 +1,393 @@
+/**
+ * The artifacts that the workspace schema index reads besides the basic ones (`docs/specs/diagnostics/workspace-index.md`
+ * §2.1 migration, drop-create and virtual tables and projection views, §2.10 scripts, §2.11 calculation views, §2.12
+ * sequences): what each file contributes, the features, and what the diagnostics rely on.
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { analyzeDocument } from '../src/analyzer/dispatch';
+import { extractSchemaContent } from '../src/analyzer/schema-extract';
+import { changedSignatureNames, fullNameOf, referenceText, SchemaIndex, type FileSchemaContent, type IndexedObject } from '../src/analyzer/schema-index';
+import { indexNames } from '../src/analyzer/workspace-analysis';
+import { findWorkspaceDefinitions, getWorkspaceCompletions, getWorkspaceHover, workspaceDocumentSymbols } from '../src/sql/workspace-intellisense';
+
+type Files = Readonly<Record<string, string>>;
+
+const languageOf = (path: string): string => (path.endsWith('.sql') ? 'hanasql' : path.split('.').pop()!);
+const contentOf = (path: string, text: string): FileSchemaContent => extractSchemaContent({ text, languageId: languageOf(path), file: path, root: '', path });
+
+function indexOf(files: Files): SchemaIndex {
+  const index = new SchemaIndex();
+  for (const [path, text] of Object.entries(files)) index.set(path, contentOf(path, text));
+  return index;
+}
+
+/** The one object of a file. */
+function only(path: string, text: string): IndexedObject {
+  const { objects } = contentOf(path, text);
+  assert.equal(objects.length, 1, text);
+  return objects[0];
+}
+const names = (c: FileSchemaContent): string[] => c.objects.map((o) => `${o.kind} ${o.schema !== null ? `${o.schema}.` : ''}${fullNameOf(o)}`);
+const columns = (o: IndexedObject | undefined): string[] | undefined => o?.columns?.map((c) => `${c.name} ${c.type}`.trim());
+/** The rules that `text` breaks with the index, and not without it. */
+function gained(text: string, files: Files): string[] {
+  const run = (options: object): string[] => analyzeDocument({ languageId: 'hanasql', text, options }).map((d) => `${d.ruleId} ${text.slice(d.start, d.end)}`);
+  const before = run({});
+  return run({ schemaIndex: indexOf(files), schemaIndexFile: 'me.sql' }).filter((d) => !before.includes(d));
+}
+/** `text` without its `|`, and the offset of it. */
+const at = (text: string): [string, number] => [text.replace('|', ''), text.indexOf('|')];
+
+// ---------------------------------------------------------------------------
+// Migration, drop-create and virtual tables, projection views (§2.1)
+// ---------------------------------------------------------------------------
+
+test('migration table: the table of the current version, at its place in the file', () => {
+  const text =
+    '== version = 3\nCOLUMN TABLE "app::STOCK" (\n  ID INTEGER PRIMARY KEY,\n  QTY DECIMAL(9, 2)\n)\n\n' +
+    '== dev-version = 2\nCOLUMN TABLE "app::STOCK" (OLD INTEGER)\n\n== migration = 3\nALTER TABLE "app::STOCK" ADD (QTY DECIMAL(9, 2));\n';
+  const o = only('db/STOCK.hdbmigrationtable', text);
+  assert.deepEqual([o.kind, fullNameOf(o), o.columnsComplete, columns(o)], ['table', 'app::STOCK', true, ['ID INTEGER', 'QTY DECIMAL(9, 2)']]);
+  assert.equal(text.slice(o.nameStart, o.nameEnd), '"app::STOCK"');
+  assert.equal(text.slice(o.start, o.end), text.slice(text.indexOf('COLUMN'), text.indexOf(')\n\n') + 1));
+  assert.equal(text.slice(o.columns![1].nameStart, o.columns![1].nameEnd), 'QTY');
+  // no current version, and no version at all
+  assert.deepEqual(contentOf('a.hdbmigrationtable', '== migration = 2\nALTER TABLE t ADD (a INTEGER);').objects, []);
+  assert.deepEqual(contentOf('a.hdbmigrationtable', 'COLUMN TABLE t (a INTEGER)').objects, []);
+});
+
+test('drop-create table: the table, also of a global temporary type and behind a DROP', () => {
+  assert.deepEqual(columns(only('a.hdbdropcreatetable', 'GLOBAL TEMPORARY COLUMN TABLE "app::TMP" (ID INTEGER, TXT NVARCHAR(20))')), ['ID INTEGER', 'TXT NVARCHAR(20)']);
+  const text = 'DROP TABLE t;\nCOLUMN TABLE t (id INTEGER)';
+  const o = only('a.hdbdropcreatetable', text);
+  assert.deepEqual([columns(o), text.slice(o.start, o.end)], [['ID INTEGER'], 'COLUMN TABLE t (id INTEGER)']);
+  assert.deepEqual(contentOf('a.hdbdropcreatetable', 'VIEW v AS SELECT 1 AS a FROM dummy').objects, []);
+});
+
+test('virtual table: without columns, unless the file lists them', () => {
+  const remote = 'VIRTUAL TABLE "app::RT" AT "SRC"."<NULL>"."ERP"."ITEMS"';
+  const o = only('a.hdbvirtualtable', remote);
+  assert.deepEqual([o.kind, fullNameOf(o), o.columns], ['table', 'app::RT', undefined]);
+  assert.deepEqual(columns(only('b.hdbvirtualtable', 'CREATE VIRTUAL TABLE rt (id INTEGER) AT "SRC"."DB"."ERP"."ITEMS" WITH REMOTE')), ['ID INTEGER']);
+  // the columns are not known, so no query of them is checked
+  assert.deepEqual(gained('SELECT nothing FROM "app::RT";', { 'a.hdbvirtualtable': remote }), []);
+});
+
+const ITEMS = 'COLUMN TABLE "app::ITEMS" (ID INTEGER PRIMARY KEY, TITLE NVARCHAR(40))';
+
+test('projection view: its columns, with the types of the table it reads', () => {
+  const index = indexOf({
+    'ITEMS.hdbtable': ITEMS,
+    'a.hdbprojectionview': 'PROJECTION VIEW "app::A" AS SELECT ID, TITLE AS NAME FROM "app::ITEMS"',
+    'b.hdbprojectionview': 'PROJECTION VIEW "app::B" (NO, TXT) AS SELECT * FROM "app::ITEMS" WITH DDL ONLY',
+  });
+  const view = (name: string): IndexedObject => index.lookup({ name })[0];
+  assert.deepEqual([view('app::A').kind, columns(view('app::A'))], ['view', ['ID INTEGER', 'NAME NVARCHAR(40)']]);
+  assert.deepEqual(columns(view('app::B')), ['NO INTEGER', 'TXT NVARCHAR(40)']);
+  assert.equal(index.relations().filter((r) => r.relation.kind === 'view-source' && r.target?.name === 'ITEMS').length, 2);
+});
+
+test('projection view: a configuration replaces the table after FROM', () => {
+  const files = {
+    'ITEMS.hdbtable': ITEMS,
+    'PARTS.hdbtable': 'COLUMN TABLE "app::PARTS" (ID BIGINT PRIMARY KEY, NO INTEGER)',
+    'a.hdbprojectionview': 'PROJECTION VIEW "app::A" AS SELECT * FROM "app::ITEMS"',
+  };
+  const read = (config: string): [string[] | undefined, boolean, string | undefined] => {
+    const index = indexOf({ ...files, 'a.hdbprojectionviewconfig': config });
+    const view = index.lookup({ name: 'app::A' })[0];
+    return [columns(view), index.hasAllColumns(view), index.relations()[0].target?.name];
+  };
+  assert.deepEqual(read('{}'), [['ID INTEGER', 'TITLE NVARCHAR(40)'], true, 'ITEMS']);
+  assert.deepEqual(read('{ "app::A": { "target": { "object": "app::PARTS" } } }'), [['ID BIGINT', 'NO INTEGER'], true, 'PARTS']);
+  // a target that the files do not give
+  assert.deepEqual(read('{ "app::A": { "target": { "object": "app::ITEMS", "logical_schema": "ERP" } } }'), [[], false, undefined]);
+  const before = contentOf('c.hdbprojectionviewconfig', '{ "app::A": { "target": { "object": "app::ITEMS" } } }');
+  const after = contentOf('c.hdbprojectionviewconfig', '{ "app::A": { "target": { "object": "app::PARTS" } } }');
+  assert.deepEqual([...changedSignatureNames(before, after)], ['A']);
+});
+
+test('views: a comment before the column list; an unclosed column list of a table', () => {
+  assert.deepEqual(columns(only('v.hdbview', "VIEW v COMMENT 'all (of them)' (a, b) AS SELECT x, y FROM t")), ['A', 'B']);
+  assert.deepEqual(columns(only('v.hdbview', "VIEW v COMMENT 'all' AS SELECT x, y FROM t")), ['X', 'Y']);
+  assert.equal(only('t.hdbtable', 'COLUMN TABLE t (a INTEGER, b INTEGER').columnsComplete, false);
+  assert.equal(only('t.hdbtabletype', 'TYPE t AS TABLE (a INTEGER, b INTEGER').columnsComplete, false);
+});
+
+// ---------------------------------------------------------------------------
+// Scripts (§2.10)
+// ---------------------------------------------------------------------------
+
+test('script: each kind of object that a top-level statement creates', () => {
+  const text = `-- CREATE TABLE in_comment (a INTEGER);
+CREATE COLUMN TABLE "S"."app::ORDERS" (id INTEGER PRIMARY KEY, note NVARCHAR(10) DEFAULT 'a;b', cust INTEGER REFERENCES customers (id));
+CREATE OR REPLACE VIEW v_orders AS SELECT id, note FROM "app::ORDERS" ORDER BY id;
+CREATE TYPE tt AS TABLE (id INTEGER);
+CREATE PROCEDURE p (IN iv_id INTEGER, OUT et tt) LANGUAGE SQLSCRIPT AS
+BEGIN
+  IF :iv_id > 0 THEN et = SELECT CASE WHEN 1 = 1 THEN 1 END AS id FROM dummy; END IF;
+END;
+CREATE FUNCTION f (x INTEGER) RETURNS INTEGER AS BEGIN RETURN :x; END;
+CREATE LIBRARY lib AS BEGIN PUBLIC PROCEDURE m (IN a INTEGER) AS BEGIN END; END;
+CREATE SYNONYM s FOR "S"."app::ORDERS";
+CREATE SEQUENCE seq START WITH 1 RESET BY SELECT MAX(id) FROM "app::ORDERS";
+CREATE VIRTUAL TABLE vt AT "SRC"."DB"."ERP"."T";
+CREATE PROJECTION VIEW pv AS SELECT id FROM "app::ORDERS";
+CREATE GLOBAL TEMPORARY TABLE gt (a INTEGER)`;
+  const content = contentOf('a.sql', text);
+  assert.deepEqual(names(content), [
+    'table S.app::ORDERS',
+    'view V_ORDERS',
+    'tableType TT',
+    'procedure P',
+    'function F',
+    'library LIB',
+    'synonym S',
+    'sequence SEQ',
+    'table VT',
+    'view PV',
+    'table GT',
+  ]);
+  // every offset is one of the whole text
+  for (const o of content.objects) {
+    assert.match(text.slice(o.start, o.end), /^CREATE [\s\S]*(?:[;)]|END)$/, fullNameOf(o));
+    assert.equal(text.slice(o.start, o.nameStart).includes(';'), false);
+    assert.ok(text.slice(o.nameStart, o.nameEnd).toUpperCase().includes(o.name), fullNameOf(o));
+    for (const c of [...(o.columns ?? []), ...(o.parameters ?? [])]) assert.equal(text.slice(c.nameStart, c.nameEnd).toUpperCase(), c.name);
+    for (const r of o.relations ?? []) assert.ok(text.slice(r.start, r.end).includes(r.written), fullNameOf(o));
+  }
+  const [orders, view, , procedure, , library, synonym] = content.objects;
+  assert.deepEqual([columns(orders), orders.relations?.[0].kind], [['ID INTEGER', 'NOTE NVARCHAR(10)', 'CUST INTEGER'], 'foreign-key']);
+  assert.deepEqual(view.order, { items: 'id' });
+  assert.deepEqual(procedure.parameters?.map((p) => `${p.mode} ${p.name}`), ['IN IV_ID', 'OUT ET']);
+  assert.deepEqual(library.members?.map((m) => text.slice(m.nameStart, m.nameEnd)), ['m']);
+  assert.deepEqual(synonym.target, { object: 'app::ORDERS', schema: 'S' });
+});
+
+test('script: statements that create no object of the index', () => {
+  const none = [
+    'CREATE LOCAL TEMPORARY TABLE #t (a INTEGER);',
+    'CREATE FULLTEXT INDEX i ON t (a);',
+    'CREATE UNIQUE INDEX i ON t (a);',
+    'CREATE SCHEMA s;',
+    'CREATE SCHEMA SYNONYM s FOR t;',
+    'CREATE TRIGGER tr AFTER INSERT ON t BEGIN CREATE TABLE x (a INTEGER); END;',
+    "DO BEGIN EXEC 'CREATE TABLE x (a INTEGER)'; CREATE TABLE y (a INTEGER); END;",
+    'SELECT 1 FROM dummy;',
+    'CREATE',
+    'CREATE TABLE',
+    'CREATE TABLE IF NOT EXISTS',
+    'CREATE SYNONYM a FOR',
+    'ALTER TABLE',
+    'RENAME COLUMN a TO',
+    'DROP',
+  ];
+  for (const text of none) assert.deepEqual(contentOf('a.sql', text), { objects: [] }, text);
+  // a routine body without a `;` after it does not hide the next statement
+  assert.deepEqual(names(contentOf('a.sql', 'CREATE PROCEDURE p AS BEGIN CREATE TABLE x (a INTEGER); END CREATE TABLE t (a INTEGER);')), ['procedure P', 'table T']);
+});
+
+test('script: SET SCHEMA gives the schema of the names without one, PUBLIC that of a public synonym', () => {
+  const content = contentOf(
+    'a.sql',
+    'CREATE TABLE a (x INTEGER); SET SCHEMA app; CREATE TABLE b (x INTEGER); CREATE TABLE "Own".c (x INTEGER); CREATE PUBLIC SYNONYM b FOR b; CREATE SYNONYM d FOR hq.erp.t;'
+  );
+  assert.deepEqual(names(content), ['table A', 'table APP.B', 'table Own.C', 'synonym PUBLIC.B', 'synonym APP.D']);
+  assert.deepEqual(content.objects.slice(3).map((o) => o.target), [{ object: 'B', schema: 'APP' }, { object: 'T', schema: 'ERP', database: 'HQ' }]);
+  // the public synonym and the table of one name are the same object
+  const index = indexOf({ 'a.sql': 'SET SCHEMA app; CREATE TABLE b (x INTEGER); CREATE PUBLIC SYNONYM b FOR b;' });
+  assert.deepEqual(index.resolveAll({ name: 'B' }).map((o) => o.kind), ['table']);
+});
+
+test('script: an object that another statement may drop or change is uncertain', () => {
+  const certain = (text: string): string[] => contentOf('a.sql', text).objects.filter((o) => o.certain !== false).map((o) => o.name);
+  assert.deepEqual(certain('DROP TABLE a; CREATE TABLE a (x INTEGER);'), ['A']);
+  assert.deepEqual(certain('CREATE TABLE a (x INTEGER); CREATE TABLE b (x INTEGER); DROP TABLE a CASCADE;'), ['B']);
+  assert.deepEqual(certain('CREATE TABLE a (x INTEGER); DROP TABLE a; CREATE TABLE a (x INTEGER, y INTEGER);'), ['A']);
+  assert.deepEqual(certain('CREATE VIEW a AS SELECT 1 AS x FROM dummy; CREATE TYPE b AS TABLE (x INTEGER); DROP SCHEMA s CASCADE; CREATE TABLE c (x INTEGER);'), ['C']);
+  assert.deepEqual(certain('CREATE TABLE IF NOT EXISTS a (x INTEGER);'), []);
+
+  const changed = (text: string): readonly string[] => contentOf('a.sql', text).changed ?? [];
+  assert.deepEqual(changed('ALTER TABLE s.a ADD (x INTEGER); ALTER TABLE b DROP (x); ALTER TABLE c ALTER (x BIGINT); ALTER TABLE d DROP PRIMARY KEY;'), ['A', 'B', 'C', 'D']);
+  assert.deepEqual(changed('RENAME COLUMN s.a.x TO y; RENAME COLUMN b.x TO y; RENAME TABLE c TO d; ALTER VIEW e AS SELECT 1 AS x FROM dummy;'), ['A', 'B', 'C', 'D', 'E']);
+  assert.deepEqual(changed('ALTER PROCEDURE a (IN x INTEGER) AS BEGIN END; ALTER FUNCTION "app::b" RETURNS INTEGER AS BEGIN RETURN 1; END;'), ['A', 'app::b']);
+  assert.deepEqual(changed("ALTER TABLE a ADD CONSTRAINT c UNIQUE (x); ALTER TABLE a ADD PRIMARY KEY (x); ALTER TABLE a ADD FOREIGN KEY (x) REFERENCES b; ALTER TABLE a MOVE TO LOCATION 'h:1';"), []);
+  assert.deepEqual(changed('ALTER PROCEDURE a RECOMPILE; ALTER VIEW b ADD CACHE RETENTION 10; ALTER SEQUENCE c RESTART WITH 1;'), []);
+});
+
+const CREATE_STOCK = 'CREATE COLUMN TABLE stock (id INTEGER PRIMARY KEY, qty INTEGER);';
+
+test('script: the diagnostics of another file read what a script creates', () => {
+  assert.deepEqual(gained('SELECT quantity FROM stock;', { 'a.sql': CREATE_STOCK }), ['HANA-LINT-415 quantity']);
+  assert.deepEqual(gained('SELECT quantity FROM app.stock;', { 'a.sql': `SET SCHEMA app; ${CREATE_STOCK}` }), ['HANA-LINT-415 quantity']);
+  assert.deepEqual(gained('SELECT quantity FROM v;', { 'a.sql': CREATE_STOCK, 'b.sql': 'CREATE VIEW v AS SELECT * FROM stock;' }), ['HANA-LINT-415 quantity']);
+  const call = 'DO BEGIN CALL p_load (1, 2); END;';
+  assert.deepEqual(gained(call, { 'a.sql': 'CREATE PROCEDURE p_load (IN a INTEGER) AS BEGIN END;' }).map((d) => d.slice(0, 13)), ['HANA-LINT-410']);
+});
+
+test('script: the diagnostics rely on no uncertain object, the features show it', () => {
+  const query = 'SELECT quantity FROM stock;';
+  const cases: Files[] = [
+    { 'a.sql': `${CREATE_STOCK} DROP TABLE stock;` },
+    { 'a.sql': CREATE_STOCK, 'b.sql': 'ALTER TABLE stock ADD (quantity INTEGER);' },
+    { 'a.sql': CREATE_STOCK, 'b.sql': 'RENAME COLUMN stock.qty TO quantity;' },
+    { 'a.sql': CREATE_STOCK, 'b.sql': 'RENAME TABLE stock_new TO stock;' },
+    { 'a.sql': 'CREATE TABLE IF NOT EXISTS stock (id INTEGER);' },
+    // two scripts with different definitions
+    { 'a.sql': CREATE_STOCK, 'b.sql': 'CREATE TABLE stock (quantity INTEGER);' },
+  ];
+  for (const files of cases) assert.deepEqual(gained(query, files), [], JSON.stringify(files));
+  // a view and a synonym over an uncertain table
+  assert.deepEqual(gained('SELECT quantity FROM v;', { ...cases[1], 'c.sql': 'CREATE VIEW v AS SELECT * FROM stock;' }), []);
+  assert.deepEqual(gained('SELECT quantity FROM s;', { ...cases[1], 'c.sql': 'CREATE SYNONYM s FOR stock;' }), []);
+  const files = { 'a.sql': 'CREATE PROCEDURE p_load (IN a INTEGER) AS BEGIN END;', 'b.sql': 'ALTER PROCEDURE p_load (IN a INTEGER, IN b INTEGER) AS BEGIN END;' };
+  assert.deepEqual(gained('DO BEGIN CALL p_load (1, 2); END;', files), []);
+
+  const hover = (f: Files): string => getWorkspaceHover(...at('SELECT * FROM sto|ck'), indexOf(f))!.markdown;
+  assert.match(hover(cases[0]), /QTY INTEGER\n\)/);
+  assert.match(hover(cases[1]), /QTY INTEGER,\n {2}-- more columns not listed\n\)/);
+});
+
+test('script: an artifact of the same name comes first', () => {
+  const files = { 'a.sql': 'CREATE TABLE stock (old_id INTEGER);', 'stock.hdbtable': 'COLUMN TABLE stock (id INTEGER)' };
+  const index = indexOf(files);
+  assert.deepEqual(index.lookup({ name: 'STOCK' }).map((o) => o.file), ['stock.hdbtable']);
+  assert.deepEqual(index.objects().map((o) => o.file), ['stock.hdbtable', 'a.sql']);
+  assert.deepEqual(gained('SELECT id, old_id FROM stock;', files), ['HANA-LINT-415 old_id']);
+  // a script says nothing about the table of an artifact
+  const altered = indexOf({ ...files, 'b.sql': 'ALTER TABLE stock ADD (x INTEGER);' });
+  assert.equal(altered.hasAllColumns(altered.lookup({ name: 'STOCK' })[0]), true);
+  // a schema that only the script gives
+  const inSchema = indexOf({ ...files, 'a.sql': 'CREATE TABLE app.stock (old_id INTEGER);' });
+  assert.deepEqual(inSchema.lookup({ schema: 'APP', name: 'STOCK' }).map((o) => o.file), ['a.sql']);
+});
+
+test('script: the names that a change announces', () => {
+  const changes = (before: string, after: string): string[] => [...changedSignatureNames(contentOf('a.sql', before), contentOf('a.sql', after))].sort();
+  assert.deepEqual(changes(CREATE_STOCK, `-- moved\n${CREATE_STOCK}`), []);
+  assert.deepEqual(changes(CREATE_STOCK, CREATE_STOCK.replace('qty', 'amount')), ['STOCK']);
+  assert.deepEqual(changes(CREATE_STOCK, `${CREATE_STOCK} DROP TABLE stock;`), ['STOCK']);
+  assert.deepEqual(changes('', 'ALTER TABLE "app::T" ADD (x INTEGER);'), ['T']);
+});
+
+// ---------------------------------------------------------------------------
+// Calculation views (§2.11)
+// ---------------------------------------------------------------------------
+
+const scenario = (id: string, type = 'AggregationView', model = ''): string => `<?xml version="1.0" encoding="UTF-8"?>
+<Calculation:scenario xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:Calculation="http://www.sap.com/ndb/BiModelCalculation.ecore" id="${id}">
+  <dataSources>
+    <DataSource id="D1" type="DATA_BASE_TABLE"><resourceUri>app.data::SALES</resourceUri></DataSource>
+    <DataSource id="D2" type="DATA_BASE_TABLE"><columnObject schemaName="ERP" columnObjectName="RATES"/></DataSource>
+    <DataSource id="D3" type="CALCULATION_VIEW"><resourceUri>/acme.base/calculationviews/CV_DAYS</resourceUri></DataSource>
+    <DataSource id="D4" type="DATA_BASE_TABLE"><resourceUri/></DataSource>
+  </dataSources>
+  <calculationViews><calculationView xsi:type="Calculation:${type}" id="N1"><viewAttributes><viewAttribute id="INNER"/></viewAttributes></calculationView></calculationViews>
+  <logicalModel id="N1">
+    <descriptions defaultDescription="x"/>
+    <attributes><attribute id="Region"><keyMapping columnObjectName="N1" columnName="Region"/></attribute></attributes>
+    <calculatedAttributes><calculatedAttribute id="LABEL"><keyCalculation datatype="NVARCHAR" length="20"><formula>1</formula></keyCalculation></calculatedAttribute></calculatedAttributes>
+    <baseMeasures><measure id="NET" aggregationType="sum" datatype="DECIMAL" length="15" scale="2"/></baseMeasures>
+    <calculatedMeasures><measure id="PER_DAY" datatype="DOUBLE"/></calculatedMeasures>${model}
+  </logicalModel>
+</Calculation:scenario>`;
+
+test('calculation view of HDI: its name, output columns and sources', () => {
+  const text = scenario('app.views::CV_SALES');
+  const o = only('db/CV_SALES.hdbcalculationview', text);
+  assert.deepEqual([o.kind, o.schema, fullNameOf(o), o.columnsComplete], ['view', null, 'app.views::CV_SALES', true]);
+  assert.deepEqual(columns(o), ['Region', 'LABEL NVARCHAR(20)', 'NET DECIMAL(15, 2)', 'PER_DAY DOUBLE']);
+  assert.equal(text.slice(o.nameStart, o.nameEnd), 'app.views::CV_SALES');
+  assert.equal(text.slice(o.columns![0].nameStart, o.columns![0].nameEnd), 'Region');
+  assert.deepEqual(o.relations?.map((r) => [r.kind, r.target]), [
+    ['view-source', { name: 'app.data::SALES' }],
+    ['view-source', { schema: 'ERP', name: 'RATES' }],
+    ['view-source', { schema: '_SYS_BIC', name: 'acme.base/CV_DAYS' }],
+  ]);
+  // a `.calculationview` of an HDI container
+  assert.equal(fullNameOf(only('db/CV_SALES.calculationview', text)), 'app.views::CV_SALES');
+});
+
+test('calculation view: the list is in part for a star join, a hidden column and a missing model', () => {
+  assert.equal(only('a.hdbcalculationview', scenario('CV', 'StarJoinView')).columnsComplete, false);
+  const hidden = only('a.hdbcalculationview', scenario('CV', 'ProjectionView', '<restrictedMeasures><measure id="SECRET" hidden="true"/></restrictedMeasures>'));
+  assert.deepEqual([hidden.columnsComplete, columns(hidden)?.some((c) => c.startsWith('SECRET'))], [false, false]);
+  assert.equal(only('a.hdbcalculationview', '<Calculation:scenario id="CV"></Calculation:scenario>').columns, undefined);
+  for (const text of ['', '<Calculation:scenario>', '<Calculation:scenario id="">', '<Dimension:dimension id="A"/>', '{}']) {
+    assert.deepEqual(contentOf('a.hdbcalculationview', text).objects, [], text);
+  }
+  // damaged XML is read as far as it goes
+  const cut = scenario('CV');
+  for (let end = 0; end < cut.length; end += 7) assert.doesNotThrow(() => contentOf('a.hdbcalculationview', cut.slice(0, end)));
+});
+
+test('calculation view of the repository: _SYS_BIC and the package path', () => {
+  const path = 'repo/acme/sales/CV_SALES.calculationview';
+  const index = indexOf({ [path]: scenario('CV_SALES') });
+  const [view] = index.lookup({ schema: '_SYS_BIC', name: 'acme.sales/CV_SALES' });
+  assert.deepEqual([view.kind, view.schema, view.namespace, view.name], ['view', '_SYS_BIC', null, 'CV_SALES']);
+  assert.equal(index.lookup({ schema: '_SYS_BIC', name: 'acme.other/CV_SALES' }).length, 0);
+  assert.equal(index.lookup({ schema: '_SYS_BIC', name: 'CV_SALES' }).length, 0);
+  assert.equal(index.lookup({ name: 'acme.sales/CV_SALES' }).length, 0);
+  assert.equal(index.lookup({ schema: 'S', name: 'acme.sales/CV_SALES' }).length, 0);
+  assert.equal(referenceText(index, view), '_SYS_BIC."repo.acme.sales/CV_SALES"');
+
+  const complete = (text: string): string[] => getWorkspaceCompletions(...at(text), index, false)!.map((c) => c.insertText);
+  assert.deepEqual(complete('SELECT * FROM cv|'), ['_SYS_BIC."repo.acme.sales/CV_SALES"']);
+  assert.deepEqual(complete('SELECT * FROM _SYS_BIC.|'), ['"repo.acme.sales/CV_SALES"']);
+  assert.deepEqual(complete('SELECT v.| FROM "_SYS_BIC"."acme.sales/CV_SALES" AS v'), ['"Region"', 'LABEL', 'NET', 'PER_DAY']);
+  const query = 'SELECT "Region" FROM "_SYS_BIC"."acme.sales/CV_SA|LES"';
+  assert.match(getWorkspaceHover(...at(query), index)!.markdown, /^```sql\nVIEW _SYS_BIC\."repo\.acme\.sales\/CV_SALES" \(/);
+  const [definition] = findWorkspaceDefinitions(...at(query), index);
+  assert.equal(scenario('CV_SALES').slice(definition.start, definition.end), 'CV_SALES');
+  // a reader of the view is analyzed again when it changes
+  assert.equal(indexNames('SELECT * FROM "_SYS_BIC"."acme.sales/CV_SALES";', 'hanasql')!.has('CV_SALES'), true);
+});
+
+test('calculation view: the diagnostics rely on neither the types nor the list of its columns', () => {
+  const files = { 'a.hdbcalculationview': scenario('app::CV') };
+  assert.deepEqual(gained('SELECT "row.count" FROM "app::CV";', files), []);
+  assert.deepEqual(gained('SELECT "row.count" FROM v;', { ...files, 'v.hdbview': 'VIEW v AS SELECT * FROM "app::CV"' }), []);
+  assert.deepEqual(gained('DO BEGIN DECLARE t TIME = CURRENT_TIME; SELECT * FROM "app::CV" WHERE net = :t; END;', files), []);
+});
+
+// ---------------------------------------------------------------------------
+// Sequences (§2.12)
+// ---------------------------------------------------------------------------
+
+const SEQUENCES = {
+  'db/NO.hdbsequence': 'SEQUENCE "app::ORDER_NO" START WITH 100 RESET BY SELECT IFNULL(MAX(ID), 0) + 1 FROM "app::ORDERS"',
+  'repo/acme/ITEM_NO.hdbsequence': 'schema = "LEGACY";\nstart_with = 1;\n',
+  'a.sql': 'CREATE SEQUENCE stock_no; CREATE PUBLIC SYNONYM next_no FOR stock_no; CREATE TABLE stock (id INTEGER);',
+};
+
+test('sequence: DDL, Classic and script definitions', () => {
+  assert.deepEqual(names(contentOf('db/NO.hdbsequence', SEQUENCES['db/NO.hdbsequence'])), ['sequence app::ORDER_NO']);
+  const classic = only('repo/acme/ITEM_NO.hdbsequence', SEQUENCES['repo/acme/ITEM_NO.hdbsequence']);
+  assert.deepEqual([classic.kind, classic.schema, classic.namespace, classic.name], ['sequence', 'LEGACY', null, 'ITEM_NO']);
+  assert.deepEqual(contentOf('a.hdbsequence', 'VIEW v AS SELECT 1 AS a FROM dummy').objects, []);
+  assert.equal(workspaceDocumentSymbols(contentOf('a.sql', SEQUENCES['a.sql']).objects)[0].detail, 'sequence');
+});
+
+test('sequence: hover and definition of the name before NEXTVAL and CURRVAL', () => {
+  const index = indexOf(SEQUENCES);
+  const card = (text: string): string | undefined => getWorkspaceHover(...at(text), index)?.markdown.split('\n')[1];
+  assert.equal(card('SELECT "app::ORD|ER_NO".NEXTVAL FROM dummy'), 'SEQUENCE "app::ORDER_NO"');
+  assert.equal(card('INSERT INTO stock VALUES (stock|_no.nextval)'), 'SEQUENCE STOCK_NO');
+  assert.equal(card('SELECT LEGACY."acme::ITEM|_NO".CURRVAL FROM dummy'), 'SEQUENCE "repo.acme::ITEM_NO"');
+  assert.equal(card('SELECT next|_no.NEXTVAL FROM dummy'), 'SYNONYM NEXT_NO FOR STOCK_NO');
+  assert.equal(card('SELECT stock|_no.other FROM dummy'), undefined);
+  assert.equal(card('SELECT sto|ck.NEXTVAL FROM dummy'), undefined, 'a table');
+  assert.deepEqual(findWorkspaceDefinitions(...at('SELECT stock|_no.NEXTVAL FROM dummy'), index), [{ file: 'a.sql', start: 16, end: 24 }]);
+});
+
+test('sequence: NEXTVAL and CURRVAL after its name; no sequence where a table stands', () => {
+  const index = indexOf(SEQUENCES);
+  const complete = (text: string, cased?: (k: string) => string): string[] | undefined => getWorkspaceCompletions(...at(text), index, false, cased)?.map((c) => c.insertText);
+  assert.deepEqual(complete('INSERT INTO stock VALUES (stock_no.|)'), ['NEXTVAL', 'CURRVAL']);
+  assert.deepEqual(complete('SELECT "app::ORDER_NO".ne| FROM dummy', (k) => k.toLowerCase()), ['nextval']);
+  assert.deepEqual(complete('SELECT LEGACY."acme::ITEM_NO".c| FROM dummy'), ['CURRVAL']);
+  assert.deepEqual(complete('SELECT * FROM sto|'), ['STOCK']);
+  assert.deepEqual(gained('SELECT stock_no.NEXTVAL, "app::ORDER_NO".CURRVAL FROM stock;', SEQUENCES), []);
+});
