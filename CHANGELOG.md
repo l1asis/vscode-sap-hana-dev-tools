@@ -2,6 +2,38 @@
 
 All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
 
+## [0.31.0] - 2026-12-13
+
+Find All References and Rename now work on tables, views, procedures and other database objects in all files of the workspace. The analyzer checks more code in libraries and triggers, so code that has not changed can get new findings, including errors.
+
+### Added
+
+- **Rename and Find All References for Database Objects:** Both now work on tables, views, table types, procedures, functions, libraries, synonyms, sequences and CDS entities, also in files that are not open. Before, Rename refused these names.
+  - **Where it looks:** SQL and SQLScript, CDS, XS Classic `query` and `depends_on` values, synonym configurations, roles, grants and the data sources of calculation views. Each place keeps its quotes, schema and namespace.
+  - **File names:** a file that is named after its object is renamed, too. `.sql` scripts keep their names.
+  - **Uncertain places:** a name that another object has, too, and a name in dynamic SQL are changed only after you confirm them in the Refactor Preview.
+  - **Refused names:** a new name that another object already has, or that would change the meaning of a statement, is refused with a message.
+  - **Not included:** XSJS code, `.xsodata`, `.hdbtabledata` and `.hdbti` files are not searched, so check them yourself after a rename. Columns, calculation views and library members cannot be renamed yet.
+- **Callers of a Renamed Parameter:** Renaming a parameter of a procedure or function now also updates the callers that pass it by name, such as `CALL p(iv_id => 1)`, in all files. Rename also works on the name in such a call.
+- **Trigger Rows and Library Variables:** Rename, Find All References, Go to Definition and hover now work on the `REFERENCING` rows and tables of a trigger and on the variables of a library. After `:new_row.`, completion offers the columns of the trigger's table. Renaming a `PUBLIC` library variable does not update other files.
+- **XS Data Services (XSDS) Entities in XSJS:** The strings of `$importEntity` now complete the CDS namespaces, contexts and entities of the workspace, and the table name of `$defineEntity` its tables and views.
+  - The entity and its instances complete their fields, also through structures and associations, such as `order.customer.name`.
+  - Hover and Go to Definition work on the strings and the fields.
+  - No fields are offered when the options of the call rename or ignore some.
+
+### Changed
+
+- **Variables After `:`:** Completion now offers exactly the variables that are visible at the cursor, each with its declaration. New in the list are table variables without a `DECLARE`, parameters without `IN` or `OUT`, declarations between `AS` and `BEGIN`, quoted names, trigger rows and library variables. Variables of a block that has ended or of another routine are no longer offered.
+- **Checks in Libraries:** The procedures and functions of a library now get the checks for undeclared names (`HANA-LINT-405`, `406`), table variables used as single values (`407`) and inserts into table variables (`412`), as other routines do. A write to a library constant is an error (`401`), and so is a value that does not fit the type of a library variable, such as `'abc'` for an `INT` (`408`).
+- **Checks in Triggers:** With the workspace index, a value that does not fit the column of a trigger row, such as `new_row.due = 'soon'` for a `DATE`, is now an error (`HANA-LINT-408`). A transition table after `FROM` without `:` is a warning (`HANA-LINT-008`).
+- **Quick Fixes for File and Object Names (`HANA-LINT-301`, `302`):** "Rename object" now also changes the references in other files, and "Rename file" the XS Classic roles that name the file.
+
+### Fixed
+
+- **Table Parameters Without `:` (`HANA-LINT-008`):** `SELECT id FROM it` in the first statement of a body is now a warning when `it` is a table parameter, because it reads a database table of that name. Before, only later statements were checked.
+- **`WITH` Queries Named Like a Table Variable (`HANA-LINT-008`):** `WITH it AS (SELECT id FROM :it) SELECT id FROM it` is no longer reported.
+- **Code After an Incomplete Loop:** After a `FOR` loop with an error in its first line, such as a missing `IN`, variables now work in the rest of the body. Before, Rename changed only some of the uses, completion and hover missed names, and `HANA-LINT-008` could report a correct name.
+
 ## [0.30.0] - 2026-12-13
 
 SQL and SQLScript now have semantic highlighting, and the workspace index also reads `.sql` scripts and calculation views. The analyzer uses the new objects, so code that has not changed can get new findings, including errors.
