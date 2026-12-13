@@ -1,0 +1,8 @@
+-- Valid: a table that CARRIER_PICKS.hdbprocedure reads. The analyzer reads it through the workspace index.
+COLUMN TABLE "app.sales::CARRIER" (
+  CARRIER_ID INTEGER NOT NULL,
+  CODE NVARCHAR(8) NOT NULL,
+  CARRIER_NAME NVARCHAR(80),
+  ACTIVE BOOLEAN,
+  PRIMARY KEY (CARRIER_ID)
+)

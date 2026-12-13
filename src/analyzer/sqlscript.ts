@@ -1723,7 +1723,7 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
       diagnostics
     );
     // HANA-PERF-023 (performance-rules.md §3)
-    analyzeCrossProducts(statements, diagnostics);
+    analyzeCrossProducts(text, statements, diagnostics, callees);
     // HANA-LINT-008 (performance-rules.md §4)
     checkVariableColon(text, opts.variableColon ?? 'sql', diagnostics, callees);
   }

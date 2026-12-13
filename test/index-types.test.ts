@@ -326,7 +326,7 @@ test('index: column and return type changes are announced, and a file that names
   const names = (path: string, text: string) => [...changedSignatureNames(content(path), content(path, text))].sort();
   assert.deepEqual(names('src/tt_orders.hdbtabletype', FILES['src/tt_orders.hdbtabletype'][1].replace('created TIME', 'created DATE')), ['tt_orders']);
   assert.deepEqual(names('src/orders.hdbtable', FILES['src/orders.hdbtable'][1].replace('label NVARCHAR(20)', 'label NVARCHAR(40)')), ['orders']);
-  assert.deepEqual(names('src/orders.hdbtable', FILES['src/orders.hdbtable'][1].replace('PRIMARY KEY', '')), []);
+  assert.deepEqual(names('src/orders.hdbtable', FILES['src/orders.hdbtable'][1].replace('created_at TIME', 'created_at TIME NOT NULL')), []);
   assert.deepEqual(names('src/f_time.hdbfunction', FILES['src/f_time.hdbfunction'][1].replace('RETURNS rv TIME', 'RETURNS rv DATE')), ['f_time']);
 
   const reads = indexNames(caller('CALL "app::p_rows"(1, lt_o, lt_t);', 'SELECT id INTO lv_n FROM orders;', 'lv_n = lib:twice(1);'), 'hdbprocedure');

@@ -1,0 +1,2 @@
+-- Valid: a unique index, which makes CODE a key of the table of CARRIER.hdbtable.
+UNIQUE INDEX "app.sales::CARRIER_CODE" ON "app.sales::CARRIER" (CODE)

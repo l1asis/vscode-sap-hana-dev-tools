@@ -203,6 +203,8 @@ export interface IndexedObject {
   readonly columnsRevisable?: true;
   /** The key columns in the order of the key constraint, when the file lists them. */
   readonly primaryKey?: readonly string[];
+  /** Tables: the columns of each unique constraint and unique index that the file declares (§2.9); absent without one. */
+  readonly uniqueKeys?: readonly (readonly string[])[];
   /** The relations a table or view declares (§2.8); absent when there are none. */
   readonly relations?: readonly IndexedRelation[];
   readonly parameters?: readonly IndexedParameter[];
@@ -249,12 +251,22 @@ export interface SynonymConfiguration {
   readonly file: string;
 }
 
+/** A unique index of a table that another file defines (`.hdbindex`, §2.9). */
+export interface ExternalUniqueKey {
+  readonly table: ObjectReference;
+  readonly columns: readonly string[];
+  readonly file: string;
+  readonly root: string;
+}
+
 /** What a file contributes to the index. */
 export interface FileSchemaContent {
   readonly objects: readonly IndexedObject[];
   readonly configurations?: readonly SynonymConfiguration[];
   /** The relations of a `.hdbconstraint` file (§2.8). */
   readonly relations?: readonly ExternalRelation[];
+  /** The unique index of an `.hdbindex` file (§2.9). */
+  readonly uniqueKeys?: readonly ExternalUniqueKey[];
   /** The entities, views and types of other files that the file adds columns to (§3.5). */
   readonly extensions?: readonly ObjectReference[];
   /** The CDS types the file defines (§1.4). */
@@ -351,6 +363,8 @@ export class SchemaIndex {
     readers?: Map<string, Set<string>>;
     /** The foreign keys and associations from and to an object. */
     related?: Map<IndexedObject, ResolvedRelation[]>;
+    /** The unique indexes of other files, by table. */
+    unique?: Map<IndexedObject, (readonly string[])[]>;
   } | null = null;
   private systemViews: SystemViewReader | undefined;
   private cdsTable: CdsTypeTable | null = null;
@@ -722,6 +736,28 @@ export class SchemaIndex {
     return keys.length > 0 ? keys.sort((a, b) => a.at - b.at).flatMap((k) => k.names) : undefined;
   }
 
+  /**
+   * The keys of the table `o`: the columns of its primary key, of each unique constraint and of each unique index. No two
+   * rows have the same values in all columns of one key (§3.9).
+   */
+  uniqueKeys(o: IndexedObject): readonly (readonly string[])[] {
+    const cache = this.build();
+    if (!cache.unique) {
+      cache.unique = new Map();
+      for (const { content } of this.files.values()) {
+        for (const key of content.uniqueKeys ?? []) {
+          for (const table of nearest(this.lookup(key.table).filter((t) => t.kind === 'table'), key)) {
+            const list = cache.unique.get(table);
+            if (list) list.push(key.columns);
+            else cache.unique.set(table, [key.columns]);
+          }
+        }
+      }
+    }
+    const primary = this.keyColumns(o, new Set());
+    return [...(primary ? [primary] : []), ...(o.uniqueKeys ?? []), ...(cache.unique.get(o) ?? [])];
+  }
+
   /** The pairs of generated and target columns of the managed association `r` of `o` (§3.4). */
   private managedColumns(r: IndexedRelation, o: IndexedObject, seen: ReadonlySet<IndexedRelation>): [string, string][] | undefined {
     if (seen.has(r)) return undefined;
@@ -870,7 +906,7 @@ function parameterKey(params: readonly IndexedParameter[] | undefined, complete:
   return [(params ?? []).map((p) => [p.name, p.written, p.mode, p.type, p.hasDefault, p.order ?? null]), complete !== false];
 }
 
-/** A column list without offsets and `NOT NULL`: what the type model reads of it. `keys`: with the key elements. */
+/** A column list without offsets and `NOT NULL`: what the diagnostics read of it. `keys`: with the key columns. */
 const columnKey = (columns: readonly IndexedColumn[] | undefined, keys = false): unknown =>
   columns?.map((c) => [
     c.name,
@@ -885,7 +921,7 @@ const columnKey = (columns: readonly IndexedColumn[] | undefined, keys = false):
 /**
  * What the analysis of another file reads of the content of a file, by name: the parameters of routines and library
  * members (type-rules.md §11.2), the return type of functions, the columns of tables, views, table types and table
- * functions (§6.4), and the order of sorted results (§2.7).
+ * functions (§6.4), the keys of tables (§3.9), and the order of sorted results (§2.7).
  */
 function signatures(content: FileSchemaContent | undefined): Map<string, string> {
   const out = new Map<string, string>();
@@ -898,7 +934,8 @@ function signatures(content: FileSchemaContent | undefined): Map<string, string>
     } else if (o.kind === 'table' || o.kind === 'view' || o.kind === 'tableType') {
       const cds = CDS_LANGUAGES.has(o.language);
       // an association to a CDS entity stores its key (§3.7)
-      add(o.name, [o.kind, o.namespace, o.schema, cds, columnKey(o.columns, cds), o.columnsComplete !== false, o.order ?? null, o.query ? queryKey(o.query) : null]);
+      const columns = columnKey(o.columns, cds || o.kind === 'table');
+      add(o.name, [o.kind, o.namespace, o.schema, cds, columns, o.uniqueKeys ?? null, o.columnsComplete !== false, o.order ?? null, o.query ? queryKey(o.query) : null]);
     } else if (o.kind === 'library') {
       const members = (o.members ?? []).map((m) => [m.kind, m.name, m.access, ...parameterKey(m.parameters, m.parametersComplete)]);
       add(o.name, [o.kind, o.namespace, o.schema, members]);
@@ -911,6 +948,7 @@ function signatures(content: FileSchemaContent | undefined): Map<string, string>
     add(t.name, ['type', t.namespace, columnKey(t.columns), t.columnsComplete !== false, columnKey(t.derived && [t.derived])]);
   }
   for (const e of content?.extensions ?? []) add(splitFullName(e.name).name, ['extension', e.schema, e.name]);
+  for (const k of content?.uniqueKeys ?? []) add(splitFullName(k.table.name).name, ['unique', k.table.schema, k.table.name, k.columns]);
   for (const c of content?.configurations ?? []) add(splitFullName(c.fullName).name, ['config', c.fullName, c.target]);
   return out;
 }
@@ -918,7 +956,7 @@ function signatures(content: FileSchemaContent | undefined): Map<string, string>
 /**
  * The names (§1.1 `name`, and library member names) whose signature differs between two contents of one file: a
  * routine's parameters or return type, a library's members, a synonym's target, the columns of a table, view, table type
- * or table function, a CDS type. A reference by one of these names, or by one that {@link SchemaIndex.dependentsOf}
+ * or table function, the keys of a table, a CDS type. A reference by one of these names, or by one that {@link SchemaIndex.dependentsOf}
  * adds, may now resolve to another signature.
  */
 export function changedSignatureNames(before: FileSchemaContent | undefined, after: FileSchemaContent | undefined): Set<string> {

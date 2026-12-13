@@ -5,12 +5,20 @@
  * Token-based and offline. Per query level, the sources of the `FROM` clause are grouped by the conditions that relate
  * them; a group that nothing relates to the main group is reported once. A `FROM` clause of a form the rule does not
  * read, or a `WHERE` conjunct with an unqualified column, silences the whole level.
+ *
+ * With the workspace schema index, an unqualified column belongs to the source that has it, and a source whose key is
+ * compared with values is one row.
  */
 import type { Token } from '../formatter/tokenizer';
 import { RESERVED, TYPES } from '../formatter/keywords';
-import { AGGREGATE_FUNCTIONS, JOIN_STARTERS, NON_ALIAS, QUERY_CLAUSES, RESERVED_OPERANDS, SET_OPERATORS } from './keyword-sets';
+import { AGGREGATE_FUNCTIONS, EXPR_INFIX_DIRECT, JOIN_STARTERS, NON_ALIAS, QUERY_CLAUSES, RESERVED_OPERANDS, SET_OPERATORS, WORD_OPERATORS } from './keyword-sets';
+import { cteColumns, sourceColumns, type CteColumns, type QuerySource, type ResultColumns } from './query-columns';
+import { readCtes, readSelect, readSource } from './query-shape';
 import { buildLevels, nameKey, type Level, type LevelTree } from './sql-order-by';
 import type { PerfStatement } from './sql-performance';
+import type { CalleeSource } from './sqlscript-callees';
+import { SqlScriptQueries } from './sqlscript-queries';
+import { sqlScriptSymbolsOf } from './sqlscript-rename';
 import type { AnalyzerDiagnostic } from './types';
 
 const upper = (t: Token | undefined): string => (t ? t.text.toUpperCase() : '');
@@ -35,7 +43,7 @@ interface Source {
   /** Names the source answers to: its alias, or its name and last name part. */
   readonly keys: readonly string[];
   readonly label: string;
-  readonly kind: 'table' | 'one-row' | 'function';
+  kind: 'table' | 'one-row' | 'function';
   /** Token range `[open, close]` of a derived table or of a call's arguments. */
   readonly inner: readonly [number, number] | null;
   /** `ON` token and the last token of the condition, when the source is the right side of `JOIN ... ON`. */
@@ -48,6 +56,16 @@ interface OnJoin {
   readonly right: number;
   readonly start: number;
   readonly end: number;
+  /** `LEFT`, `RIGHT` or `FULL` of an outer join. */
+  readonly outer?: string;
+}
+
+/** A comparison `<column> = <value>` that every row of the level meets. */
+interface Equality {
+  readonly source: number;
+  readonly column: string;
+  /** The source whose column the value is; absent for a value that is the same for every row. */
+  readonly by?: number;
 }
 
 class UnionFind {
@@ -82,7 +100,7 @@ function isUnqualifiedColumn(toks: readonly Token[], i: number): boolean {
   if (prev?.text === '.' || prev?.text === ':' || next?.text === '.' || next?.text === '(') return false;
   if (t.type === 'qident') return true;
   const u = upper(t);
-  if (RESERVED.has(u) || TYPES.has(u) || RESERVED_OPERANDS.has(u)) return false;
+  if (RESERVED.has(u) || TYPES.has(u) || RESERVED_OPERANDS.has(u) || WORD_OPERATORS.has(u) || EXPR_INFIX_DIRECT.has(u) || u === 'THEN') return false;
   if (next?.type === 'string') return false; // DATE '2026-01-01'
   if (isWord(prev, 'AS')) return false; // CAST(x AS <type>)
   return true;
@@ -163,6 +181,109 @@ function isOneRowQuery(toks: readonly Token[], tree: LevelTree, c: Level): boole
   return false;
 }
 
+const has = (columns: ResultColumns | undefined, name: string): boolean => !!columns?.columns.some((c) => c.name === name);
+
+/** The columns that the queries of one statement read, from the workspace schema index and from the text. */
+class StatementColumns {
+  /** By the index of a `WITH`: what its first query, its first two queries, ... add to the queries around it. */
+  private readonly ctes = new Map<number, readonly CteColumns[]>();
+  private readonly nested = new Map<number, readonly (ResultColumns | undefined)[]>();
+
+  constructor(
+    private readonly toks: readonly Token[],
+    readonly tree: LevelTree,
+    readonly queries: SqlScriptQueries
+  ) {}
+
+  /** The `WITH` queries that the token at `i`, directly in `l`, may read. */
+  ctesAt(l: Level, i: number): CteColumns {
+    let out: CteColumns = l.parent ? this.ctesAt(l.parent, l.open) : new Map();
+    for (const w of l.direct) {
+      if (w >= i) break;
+      if (!isWord(this.toks[w], 'WITH')) continue;
+      let steps = this.ctes.get(w);
+      if (!steps) {
+        let columns = out;
+        steps = readCtes(this.toks, w, l.close).value.ctes.map((c) => (columns = cteColumns([c], columns, this.queries.read)));
+        this.ctes.set(w, steps);
+      }
+      const before = l.children.filter((c) => c.open > w && c.close < i && isWord(this.toks[c.open - 1], 'AS')).length;
+      out = steps[Math.min(before, steps.length) - 1] ?? out;
+    }
+    return out;
+  }
+
+  /** The columns of each source of the query directly in `l` that holds the token at `i`. */
+  around(l: Level, i: number): readonly (ResultColumns | undefined)[] {
+    const select = l.direct.filter((k) => k < i && isWord(this.toks[k], 'SELECT')).pop();
+    if (select === undefined) return [];
+    let out = this.nested.get(select);
+    if (!out) {
+      const ctes = this.ctesAt(l, select);
+      out = readSelect(this.toks, select, l.close).value.sources.map((s) => sourceColumns(s, ctes, this.queries.read));
+      this.nested.set(select, out);
+    }
+    return out;
+  }
+}
+
+/** The columns and keys of the sources of one query. */
+class LevelColumns {
+  private readonly items: readonly QuerySource[];
+  private readonly columns: readonly (ResultColumns | undefined)[];
+  private readonly ctes: CteColumns;
+  /** Names that the select list gives its items, other than the name of the column an item reads. */
+  private readonly aliases: ReadonlySet<string>;
+
+  constructor(
+    private readonly statement: StatementColumns,
+    private readonly toks: readonly Token[],
+    private readonly l: Level,
+    select: number,
+    end: number,
+    sources: readonly Source[]
+  ) {
+    this.ctes = statement.ctesAt(l, select);
+    this.items = sources.map((s) => readSource(toks, s.first, s.last + 1)[0] ?? {});
+    this.columns = this.items.map((s) => sourceColumns(s, this.ctes, statement.queries.read));
+    const { items } = readSelect(toks, select, end).value;
+    this.aliases = new Set(items.flatMap((i) => (i.kind === 'column' && i.name !== undefined && i.from?.column !== i.name ? [i.name] : [])));
+  }
+
+  /**
+   * The source that the unqualified column at `i` belongs to: the only one that has it. SAP HANA rejects an ambiguous
+   * name, so a source whose columns are not known does not have it.
+   */
+  ownerOf(i: number): number | undefined {
+    const name = nameKey(this.toks[i]);
+    if (this.aliases.has(name) || this.statement.queries.mayBeVariable(this.toks[i])) return undefined;
+    const owners = this.columns.flatMap((c, k) => (has(c, name) ? [k] : []));
+    return owners.length === 1 ? owners[0] : undefined;
+  }
+
+  /**
+   * The sources that the unqualified name at `i`, in a query nested in the level, refers to: those that have the column
+   * when no table of the nested query has it. `doubt`: also those that may have it.
+   */
+  nestedOwners(i: number, doubt: boolean): number[] {
+    const name = nameKey(this.toks[i]);
+    let certain = true;
+    for (let x: Level | null = this.statement.tree.levelOf[i]; x && x !== this.l; x = x.parent) {
+      for (const c of x.isQuery ? this.statement.around(x, i) : []) {
+        if (has(c, name)) return [];
+        if (!c?.complete) certain = false;
+      }
+    }
+    return this.columns.flatMap((c, k) => (has(c, name) ? certain || doubt : doubt && !c?.complete) ? [k] : []);
+  }
+
+  /** The keys of the table that source `k` is. */
+  keysOf(k: number): readonly (readonly string[])[] {
+    const item = this.items[k];
+    return item.ref && item.ref.schema === undefined && this.ctes.has(item.ref.name) ? [] : this.statement.queries.uniqueKeys(item);
+  }
+}
+
 /** Index of the token after the end of a condition that starts at `from` (a terminator, or `end`). */
 function conditionEnd(toks: readonly Token[], tree: LevelTree, from: number, end: number, stops: (i: number) => boolean): number {
   let i = from;
@@ -178,8 +299,17 @@ function conditionEnd(toks: readonly Token[], tree: LevelTree, from: number, end
   return end;
 }
 
-/** Checks the query of one `SELECT` of level `l`, whose tokens end before `end`. */
-function checkSelect(toks: readonly Token[], tree: LevelTree, l: Level, fromIdx: number, end: number, out: AnalyzerDiagnostic[]): void {
+/** Checks the query of the `SELECT` at `select` of level `l`, whose tokens end before `end`. */
+function checkSelect(
+  toks: readonly Token[],
+  tree: LevelTree,
+  l: Level,
+  select: number,
+  fromIdx: number,
+  end: number,
+  statement: StatementColumns | undefined,
+  out: AnalyzerDiagnostic[]
+): void {
   const sources: Source[] = [];
   const onJoins: OnJoin[] = [];
   /** Sources related by a `CROSS` / `NATURAL` / `USING` join or a join cardinality of `ONE`. */
@@ -199,7 +329,7 @@ function checkSelect(toks: readonly Token[], tree: LevelTree, l: Level, fromIdx:
     let inner: [number, number] | null = null;
     if (t.text === '(') {
       const c = tree.byOpen.get(j);
-      if (!c || !c.isQuery) throw BAIL; // parenthesized join tree
+      if (!c || !c.isQuery || c.close >= toks.length) throw BAIL; // parenthesized join tree, a missing `)`
       if (isOneRowQuery(toks, tree, c)) kind = 'one-row';
       inner = [c.open, c.close];
       label = '(subquery)';
@@ -217,7 +347,7 @@ function checkSelect(toks: readonly Token[], tree: LevelTree, l: Level, fromIdx:
       j++;
       if (toks[j]?.text === '(') {
         const call = tree.byOpen.get(j);
-        if (!call) throw BAIL;
+        if (!call || call.close >= toks.length) throw BAIL;
         kind = 'function';
         inner = [call.open, call.close];
         j = call.close + 1;
@@ -232,7 +362,7 @@ function checkSelect(toks: readonly Token[], tree: LevelTree, l: Level, fromIdx:
           j++;
           if (isWord(toks[j], 'BERNOULLI') || isWord(toks[j], 'SYSTEM')) j++;
           const g = toks[j]?.text === '(' ? tree.byOpen.get(j) : undefined;
-          if (!g) throw BAIL;
+          if (!g || g.close >= toks.length) throw BAIL;
           j = g.close + 1;
         } else if (w === 'WITH' && isWord(toks[j + 1], 'ORDINALITY')) {
           j += 2;
@@ -270,11 +400,13 @@ function checkSelect(toks: readonly Token[], tree: LevelTree, l: Level, fromIdx:
     while (isJoinStart(j)) {
       let conditionless = false;
       let oneCard = false;
+      let outer: string | undefined;
       for (;;) {
         const w = upper(toks[j]);
         if (w === 'NATURAL' || w === 'CROSS') conditionless = true;
         else if (w === 'ONE') oneCard = true;
         else if (w === 'JOIN') break;
+        else if (w === 'LEFT' || w === 'RIGHT' || w === 'FULL') outer = w;
         else if (toks[j].type !== 'word' || !(JOIN_WORDS.has(w) || w === 'OUTER' || w === 'TO')) throw BAIL; // CASE JOIN, APPLY
         j++;
       }
@@ -287,7 +419,7 @@ function checkSelect(toks: readonly Token[], tree: LevelTree, l: Level, fromIdx:
         const stop = conditionEnd(toks, tree, j + 1, end, (i) => toks[i].text === ',' || isJoinStart(i) || (toks[i].type === 'word' && CLAUSE_ENDS.has(upper(toks[i]))) || isWord(toks[i], 'ON'));
         if (isWord(toks[stop], 'ON') || stop === onIdx + 1) throw BAIL; // `a JOIN b JOIN c ON ... ON ...`
         if (!oneCard) {
-          onJoins.push({ left: [...item], right, start: onIdx + 1, end: stop - 1 });
+          onJoins.push({ left: [...item], right, start: onIdx + 1, end: stop - 1, ...(outer ? { outer } : {}) });
           sources[right].on = [onIdx, stop - 1];
         }
         j = stop;
@@ -307,40 +439,126 @@ function checkSelect(toks: readonly Token[], tree: LevelTree, l: Level, fromIdx:
     if (isWord(toks[j], 'FOR') && (isWord(toks[j + 1], 'SYSTEM_TIME') || isWord(toks[j + 1], 'APPLICATION_TIME'))) throw BAIL;
     break;
   }
-  if (sources.filter((s) => s.kind === 'table').length < 2) return;
+  const severalTables = (): boolean => sources.filter((s) => s.kind === 'table').length >= 2;
+  if (!severalTables()) return;
 
   const byKey = new Map<string, number[]>();
   sources.forEach((s, k) => {
     for (const key of s.keys) byKey.set(key, [...(byKey.get(key) ?? []), k]);
   });
-  const refsIn = (from: number, to: number): number[] => [...new Set(qualifierKeys(toks, from, to).flatMap((q) => byKey.get(q) ?? []))];
-  const hasUnqualified = (from: number, to: number): boolean => {
-    for (let i = from; i <= to; i++) if (!inNestedQuery(tree, i, l) && isUnqualifiedColumn(toks, i)) return true;
-    return false;
+  const qualifiedRefs = (from: number, to: number): number[] => [...new Set(qualifierKeys(toks, from, to).flatMap((q) => byKey.get(q) ?? []))];
+  const unqualified = (from: number, to: number, nested: boolean): number[] => {
+    const at: number[] = [];
+    for (let i = from; i <= to; i++) if (isUnqualifiedColumn(toks, i) && inNestedQuery(tree, i, l) === nested) at.push(i);
+    return at;
+  };
+
+  // The conditions, as ranges of conjuncts
+  const where: Array<[number, number]> = [];
+  if (isWord(toks[j], 'WHERE')) {
+    const stop = conditionEnd(toks, tree, j + 1, end, (i) => toks[i].type === 'word' && CLAUSE_ENDS.has(upper(toks[i])));
+    where.push(...conjuncts(toks, tree, j + 1, stop - 1));
+  }
+  const onConjuncts = onJoins.map((join) => conjuncts(toks, tree, join.start, join.end));
+  const names = [...where, ...onConjuncts.flat()].flatMap(([a, b]) => unqualified(a, b, false));
+  const columns = statement && new LevelColumns(statement, toks, l, select, end, sources);
+  const owners = new Map(names.map((i) => [i, columns?.ownerOf(i)]));
+  const unknownOwner = (from: number, to: number): boolean => names.some((i) => i >= from && i <= to && owners.get(i) === undefined);
+  const refsIn = (from: number, to: number): number[] => {
+    const refs = qualifiedRefs(from, to);
+    if (!columns) return refs;
+    // without the index, a level with an unqualified column stays silent: only what is certain may open it
+    for (const i of unqualified(from, to, true)) refs.push(...columns.nestedOwners(i, names.length > 0));
+    for (const i of unqualified(from, to, false)) {
+      const owner = owners.has(i) ? owners.get(i) : columns.ownerOf(i);
+      if (owner !== undefined) refs.push(owner);
+    }
+    return refs;
   };
 
   const uf = new UnionFind(sources.length);
   for (const group of linked) uf.union(group);
 
   // WHERE conjuncts
-  if (isWord(toks[j], 'WHERE')) {
-    const stop = conditionEnd(toks, tree, j + 1, end, (i) => toks[i].type === 'word' && CLAUSE_ENDS.has(upper(toks[i])));
-    for (const [a, b] of conjuncts(toks, tree, j + 1, stop - 1)) {
-      if (hasUnqualified(a, b)) return;
-      uf.union(refsIn(a, b));
-    }
+  for (const [a, b] of where) {
+    if (unknownOwner(a, b)) return;
+    uf.union(refsIn(a, b));
   }
   // ON conjuncts
-  for (const join of onJoins) {
-    for (const [a, b] of conjuncts(toks, tree, join.start, join.end)) {
-      if (hasUnqualified(a, b)) uf.union([...join.left, join.right]);
+  onJoins.forEach((join, n) => {
+    for (const [a, b] of onConjuncts[n]) {
+      if (unknownOwner(a, b)) uf.union([...join.left, join.right]);
       uf.union(refsIn(a, b));
     }
-  }
+  });
   // Correlated derived tables and call arguments
   sources.forEach((s, k) => {
-    if (s.inner) uf.union([k, ...refsIn(s.inner[0], s.inner[1])]);
+    if (s.inner) uf.union([k, ...(s.kind === 'function' ? refsIn : qualifiedRefs)(s.inner[0], s.inner[1])]);
   });
+
+  if (columns) {
+    const equalities: Equality[] = [];
+    /** The operand `[a, b]` of a comparison: a column, `'value'` when it is the same for every row, else `undefined`. */
+    const operand = (a: number, b: number): Pick<Equality, 'source' | 'column'> | 'value' | undefined => {
+      while (toks[a]?.text === '(' && tree.byOpen.get(a)?.close === b && !tree.byOpen.get(a)!.isQuery) {
+        a++;
+        b--;
+      }
+      if (a > b) return undefined;
+      let last = a;
+      while (last + 2 <= b && toks[last + 1].text === '.' && isIdent(toks[last + 2])) last += 2;
+      if (last === b && (b > a || isUnqualifiedColumn(toks, a))) {
+        const found = b > a ? byKey.get(qualifierKeys(toks, a, b)[0]) : [owners.get(a)];
+        // a qualifier that names no source of the level: a row variable, a query around this one
+        if (!found) return 'value';
+        const [source] = found;
+        return found.length === 1 && source !== undefined ? { source, column: nameKey(toks[b]) } : undefined;
+      }
+      for (let i = a; i <= b; i++) if (isUnqualifiedColumn(toks, i) || tree.byOpen.get(i)?.isQuery) return undefined;
+      return qualifiedRefs(a, b).length === 0 ? 'value' : undefined;
+    };
+    /** Adds the comparisons of the condition `[from, to]`, which leaves only rows of `filtered` that meet it. */
+    const collect = (from: number, to: number, filtered: readonly number[]): void => {
+      for (const [a, b] of conjuncts(toks, tree, from, to)) {
+        const group = tree.byOpen.get(a);
+        if (group && group.close === b && !group.isQuery) {
+          collect(a + 1, b - 1, filtered);
+          continue;
+        }
+        const ops: number[] = [];
+        for (let i = a; i <= b; i++) {
+          if (tree.byOpen.has(i)) i = tree.byOpen.get(i)!.close;
+          else if (toks[i].text === '=' || (toks[i].type === 'word' && WORD_OPERATORS.has(upper(toks[i])))) ops.push(i);
+        }
+        if (ops.length !== 1 || toks[ops[0]].text !== '=') continue;
+        const left = operand(a, ops[0] - 1);
+        const right = operand(ops[0] + 1, b);
+        for (const [column, value] of [[left, right], [right, left]]) {
+          if (!column || column === 'value' || !value || !filtered.includes(column.source)) continue;
+          equalities.push({ ...column, ...(value === 'value' ? {} : { by: value.source }) });
+        }
+      }
+    };
+    const all = sources.map((_, k) => k);
+    for (const [a, b] of where) collect(a, b, all);
+    for (const { left, right, start, end: last, outer } of onJoins) {
+      // an outer join keeps the rows of its other side that do not meet the condition
+      collect(start, last, outer === 'LEFT' ? [right] : outer === 'RIGHT' ? left : outer === 'FULL' ? [] : all);
+    }
+    const isOneRow = (k: number): boolean => {
+      const fixed = new Set(equalities.filter((e) => e.source === k && (e.by === undefined || sources[e.by].kind === 'one-row')).map((e) => e.column));
+      return fixed.size > 0 && columns.keysOf(k).some((key) => key.length > 0 && key.every((c) => fixed.has(c)));
+    };
+    for (let found = true; found; ) {
+      found = false;
+      sources.forEach((s, k) => {
+        if (s.kind !== 'table' || !isOneRow(k)) return;
+        s.kind = 'one-row';
+        found = true;
+      });
+    }
+    if (!severalTables()) return;
+  }
 
   const mainIdx = sources.findIndex((s) => s.kind === 'table');
   const reported = new Set<number>([uf.find(mainIdx)]);
@@ -356,12 +574,17 @@ function checkSelect(toks: readonly Token[], tree: LevelTree, l: Level, fromIdx:
   }
 }
 
-/** Runs `HANA-PERF-023` over every query level of every statement; appends to `out`. */
-export function analyzeCrossProducts(statements: readonly PerfStatement[], out: AnalyzerDiagnostic[]): void {
+/**
+ * Runs `HANA-PERF-023` over every query level of every statement of `text`; appends to `out`. `source`: the workspace
+ * schema index, for the columns and keys of the tables.
+ */
+export function analyzeCrossProducts(text: string, statements: readonly PerfStatement[], out: AnalyzerDiagnostic[], source?: CalleeSource): void {
+  let queries: SqlScriptQueries | undefined;
   for (const stmt of statements) {
     const toks = stmt.tokens;
     if (!toks.some((t) => isWord(t, 'SELECT')) || !toks.some((t) => t.text === ',' || isWord(t, 'JOIN'))) continue;
     const tree = buildLevels(toks);
+    const statement = source && new StatementColumns(toks, tree, (queries ??= new SqlScriptQueries(sqlScriptSymbolsOf(text), source)));
     for (const l of tree.all) {
       if (!l.isQuery) continue;
       const d = l.direct;
@@ -374,7 +597,7 @@ export function analyzeCrossProducts(statements: readonly PerfStatement[], out: 
         const from = d.slice(k + 1, e).find((i) => isWord(toks[i], 'FROM'));
         if (from === undefined) continue;
         try {
-          checkSelect(toks, tree, l, from, end, out);
+          checkSelect(toks, tree, l, d[k], from, end, statement, out);
         } catch (err) {
           if (err !== BAIL) throw err;
         }

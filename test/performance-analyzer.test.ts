@@ -232,6 +232,10 @@ test('HANA-PERF-023: FROM items that no WHERE condition relates (comma form)', (
   assert.deepEqual(spans('SELECT * FROM a, (SELECT k, SUM(x) AS s FROM t GROUP BY k) z;'), ['(SELECT k, SUM(x) AS s FROM t GROUP BY k) z']);
   // inside a procedure body
   assert.deepEqual(spans(proc('  ot = SELECT i.id FROM :it i, "app::ROUTES" r WHERE i.id > 0;'), 'hdbprocedure'), ['"app::ROUTES" r']);
+  // the words of an operator are no unqualified columns
+  for (const condition of ['a.x = 1 OR a.x = 2', 'NOT a.x = 1', 'a.x BETWEEN 1 AND 2', 'a.x IS NOT NULL', 'a.x LIKE :p ESCAPE :e', 'CASE WHEN a.x = 1 THEN 1 ELSE 0 END = 1']) {
+    assert.deepEqual(spans(`SELECT * FROM a, b WHERE ${condition};`), ['b'], condition);
+  }
 });
 
 test('HANA-PERF-023: join condition that does not relate the joined sides (join form)', () => {
@@ -288,6 +292,9 @@ test('HANA-PERF-023: not reported for related, one-row or doubtful sources', () 
   none('SELECT * FROM a JOIN b JOIN c ON c.k = b.k ON 1 = 1;');
   none('SELECT * FROM (a JOIN b ON 1 = 1);');
   none("SELECT * FROM a FOR SYSTEM_TIME AS OF '2026-01-01' x, b;");
+  // text that ends inside a source
+  none('SELECT * FROM a, b, (SELECT x FROM t');
+  none('SELECT * FROM a, b, f(1');
   // a single source, and the rule's setting
   none('SELECT * FROM a WHERE a.k = 1;');
   assert.equal(
