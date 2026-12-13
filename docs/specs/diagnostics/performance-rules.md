@@ -865,7 +865,7 @@ END;
   - a bare name in a SQL statement that also reads the variable as `:<name>` (`WHERE country = :country`), or that writes it with `SELECT ... INTO` (`SELECT name INTO name FROM t`): the bare name is the column;
   - a bare name in a SQL statement that is a library variable or a transition row or table (row 10): its declaration is away from the statement, and columns and aliases often share the name (`WHERE status = 1`, `SELECT n.id FROM orders n`);
   - a bare name in `ORDER BY`, `GROUP BY` or `PARTITION BY`, and inside the parentheses of `MAP_MERGE` / `MAP_REDUCE` (mapper outputs);
-  - a table position in a statement that writes the same table variable (`lt = SELECT * FROM lt`): it fills the variable from the table of that name.
+  - a table position in a statement that writes the same table variable (`lt = SELECT * FROM lt`): it fills the variable from the table of that name. A declaration is no such write: a table parameter or transition table named without `:` in the first statement of a body is reported (`CREATE FUNCTION f (IN it TABLE (id INT)) ... BEGIN RETURN SELECT id FROM it; END`).
 - **Rationale:** in a SQL statement a column of the same name wins silently, and a table variable without `:` after `FROM` reads a table. Both compile and return other data than intended. In imperative code a bare read is unambiguous, so `all` is a style choice.
 - **Diagnostic Span:** the name, quotes included.
 - **QuickFix:** `Add ':' prefix` inserts `:` before the name (`:"My Var"` for a quoted name). Not preferred where it changes what the statement reads if a column or table of that name exists.
