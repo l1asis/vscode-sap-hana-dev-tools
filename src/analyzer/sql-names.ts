@@ -280,7 +280,8 @@ class NameReader {
     // `CAST(a AS DATE)`
     if (code[k - 1]?.text === '(' && up(code[k - 2]) === 'CAST' && up(code[k + 1]) === 'AS') return !isKeyword(up(code[k]));
     const next = code[k + 1]?.text;
-    const end = next === ';' || next === ']' ? k + 1 : code.length;
+    // `SELECT a, type t FROM u`: the select list ends after the alias
+    const end = next === ';' || next === ']' ? k + 1 : top.clause === 'list' && !top.paren && up(code[k + 2]) === 'FROM' ? k + 2 : code.length;
     // the argument of a user-defined function may be a table: a name in any case
     const paren = top.paren?.tables ? { argument: top.paren.argument } : top.paren;
     return isColumnName(code, [k, k], [0, end], paren, top.clause === 'list' && !top.paren && top.cases === 0, isKeyword);
