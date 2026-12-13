@@ -518,14 +518,14 @@ A token is classified by the first row that matches. A bare name that resolves t
 | 5 | `INTO` list | `SELECT ... INTO lv_a, lv_b ...`, `FETCH c INTO lv_a`, `EXEC '...' INTO lv_a` | definite | `Write` |
 | 6 | Bare name in an imperative expression | `IF lv_x > 0`, `WHILE lv_i < 9`, `FOR i IN 1 .. lv_n`, the right side of a scalar assignment, `RETURN lv_x`, `SIGNAL ... SET MESSAGE_TEXT = lv_msg` | definite | `Read` |
 | 7 | Bare whole argument of `CALL` or `EXEC ... USING` | `CALL p(lt_in, lv_out)`, `CALL p(x => lv_out)` | definite | `Write` |
-| 8 | Cursor name | `OPEN c`, `FETCH c`, `CLOSE c`, `FOR r AS c`, `c::ISOPEN` | definite | `Read` |
+| 8 | Cursor name | `OPEN c`, `FETCH c`, `CLOSE c`, `FOR r AS c`, `c::ISOPEN`, `UPDATE` / `DELETE ... WHERE CURRENT OF c` | definite | `Read` |
 | 9 | Condition name | `DECLARE EXIT HANDLER FOR cond`, `SIGNAL cond`, `RESIGNAL cond` | definite | `Read` |
 | 10 | Bare name inside a SQL statement (`SELECT`, `INSERT`, `UPDATE`, `DELETE`, `UPSERT`, `MERGE`, the subquery of a table assignment or a cursor), outside its `INTO` list | `WHERE id = lv_id` | **ambiguous**: a column of that name takes precedence, so it is usually a column | none |
 | 11 | `:name` placeholder in a string literal of an `EXEC` / `EXECUTE IMMEDIATE` statement whose `USING` or `INTO` clause lists `name`, outside a nested `''...''` literal of the SQL | `EXEC 'SELECT :lv_x FROM DUMMY' INTO lv_y USING :lv_x` | **string**: `USING` / `INTO` bind placeholders by name | none |
 
 Never an occurrence: a name after `.` (`t.lv_x`, `:lr_row.lv_x`: a column or row field), the left side of `=>` (`CALL p(lv_x => :a)`: the callee's parameter), a column of a `ROW (...)` or `TABLE (...)` type or of the column list of `INSERT INTO <t> (...)`, `UPSERT <t> (...)` or `CREATE TABLE <t> (...)`, the column of `SET <column> = ...`, an alias (`AS x`, or a name right after an operand: `SELECT amount total`, `FROM orders o`, `COUNT(*) n`), a database object name (after `FROM`, `JOIN`, `UPDATE`, `UPSERT`, `INTO` of `INSERT`, `TABLE`, `CALL`, a name followed by `(` that is not a built-in function, and a user-defined type), a reserved keyword in its position, and anything in a comment. A table position that names a visible symbol (`FROM lt` with a table variable `lt`) is recorded apart, for `HANA-LINT-008` (`performance-rules.md`).
 
-**Statements.** A pragma at statement start (`@pushscope(...)`, `@popscope()`) has no `;` and is skipped. A statement that is only `<name> {. <name>} (<args>)` is a procedure call without `CALL`, read as `CALL`. An index after a reference (`:arr[i]`, `:lt.c[i]`) is an imperative expression, also inside a SQL statement.
+**Statements.** A pragma at statement start (`@pushscope(...)`, `@popscope()`) has no `;` and is skipped. So is the label of a block or a loop (`load: BEGIN ... END load;`): it is no symbol, and the block opens a scope as without it. `SEQUENTIAL EXECUTION`, `PARALLEL EXECUTION` and `AUTONOMOUS TRANSACTION` after a `BEGIN`, that of the routine included, belong to the block. A statement that is only `<name> {. <name>} (<args>)` is a procedure call without `CALL`, read as `CALL`. An index after a reference (`:arr[i]`, `:lt.c[i]`) is an imperative expression, also inside a SQL statement.
 
 ### 8.4 Rename
 

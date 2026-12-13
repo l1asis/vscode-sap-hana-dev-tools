@@ -219,3 +219,20 @@ The other operators remove a name, a value, a list or a pair of parentheses, and
 ### 3.3 Known gaps
 
 A mutant the analyzer does not report as §3.2 expects yet (no error, more errors than expected, or an error that does not name the removed token on its line) is listed in `KNOWN_GAPS` of `test/mutation.test.ts` as `<source>:<line>:<operator>` with a reason. `<source>` is the repository path of a sample or `<fixture file>#<case title>` of a fixture case; `<line>` counts from 1 within the sample or the case snippet. Several mutants may share a key (two sites of one operator on one line); an entry covers them all. The pass / known-failure semantics of §2.2 apply: an entry whose mutants all pass fails the suite until it is removed, and an unlisted mutant that fails fails it.
+
+---
+
+## 4. Renaming drill
+
+Location: `test/name-drill.test.ts`, run by `npm test`. The `tokens` check (§1.2) asks the classifier which words are names, so it cannot see a name that the classifier misses. The drill knows the answer beforehand: it gives an identifier of a valid text the name of a keyword that is not reserved, such as `TYPE`, `DATE` or `KEY`, and the text means the same as before.
+
+- **Sources:** the samples outside `samples/broken/` and the cases of §2, without texts that have an R or GraphScript routine.
+- **Identifiers:** each word or variable of a source that is no catalog word, function or type. Words that are keywords but missing from the catalog (`MESSAGE_TEXT`, `HISTOGRAM`) are listed in the test.
+- **Variants:** one per identifier. All its occurrences get one name, chosen in a fixed order, unless the text has that word already.
+
+A variant passes when:
+
+1. every occurrence that the grammar scopes as a keyword has a semantic token other than `sqlKeyword`;
+2. every other word has the same token as before the change.
+
+Positions that the classifier leaves undecided are listed in `KNOWN_GAPS` of the test as `<source> <identifier>`, with the kind of statement. An entry that passes fails the test until it is removed. The second condition has no exceptions: a keyword that turns into a name is worse than a name that keeps the colour of a keyword.
