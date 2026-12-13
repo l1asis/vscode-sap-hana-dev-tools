@@ -845,7 +845,7 @@ END;
 - **Facts from the sources:** a read is written `:<name>` and a write `<name>`; quoted names read as `:"<name>"`. Inside a SQL statement, a bare name is taken for a column when the statement's tables have a column of that name. In a `CALL` argument list the `:` tells inputs (`:<name>`) from outputs (`<name>`). A table variable in `FROM` is `:<name>`.
 - **Severity:** by context, below. **SAP Code Analyzer ID:** none.
 - **Setting:** `hanasql.analyze.variableColon` (`AnalyzerOptions.variableColon`): `off`, `sql` (default), `all`. The rule runs with the performance rules (`hanasql.analyze.performance`).
-- **Routines checked:** every routine the SQLScript resolver reads (`sql-intellisense.md` §8.1): procedures, functions, triggers, library members, `DO` blocks. Symbols: parameters, header declarations, variables, cursor parameters, loop variables, implicit table variables. Cursors and conditions are named without `:` and never reported.
+- **Routines checked:** every routine the SQLScript resolver reads (`sql-intellisense.md` §8.1): procedures, functions, triggers, library members, `DO` blocks. Symbols: parameters, header declarations, variables, cursor parameters, loop variables, implicit table variables, transition rows and tables, library variables. Cursors and conditions are named without `:` and never reported.
 - **AST / Lexical Trigger:** the occurrences of `sql-intellisense.md` §8.3 that are written without `:`:
 
 | Mode | Context | Severity | QuickFix preferred | Message |
@@ -853,7 +853,7 @@ END;
 | `sql` | a bare name inside a SQL statement (§8.3 row 10) | `Information` | no | `'<name>' in a SQL statement is read as a column when a column has that name. Write ':<name>' to read the variable.` |
 | `sql` | a whole argument of `EXEC ... USING` (row 7) | `Information` | yes | `'<name>' in USING passes a value. Write ':<name>' to read the variable.` |
 | `sql` | a whole argument of `CALL` for an `IN` parameter (row 7), when the callee is known (a procedure of the same file or of the workspace schema index, `type-rules.md` §11.2) and the parameter is found by position or by `<param> =>` | `Information` | yes | `'<name>' is passed to an IN parameter. Write ':<name>' to pass its value; a bare name marks an output.` |
-| `sql` | a table variable, or a parameter or variable of a `TABLE (...)`, `LIKE ...` or user-defined type, named after `FROM`, `JOIN`, `UPDATE`, `UPSERT` or `INSERT INTO` | `Warning` | no | `'<name>' after <keyword> names a database table, not the table variable. Write ':<name>' to use the variable.` |
+| `sql` | a table variable, a transition table, or a parameter or variable of a `TABLE (...)`, `LIKE ...` or user-defined type, named after `FROM`, `JOIN`, `UPDATE`, `UPSERT` or `INSERT INTO` | `Warning` | no | `'<name>' after <keyword> names a database table, not the table variable. Write ':<name>' to use the variable.` |
 | `all` | a bare read in an imperative expression (row 6): `IF` / `ELSEIF` / `WHILE` conditions, right-hand sides, `FOR` bounds, array indexes, `RETURN`, `SIGNAL ... SET` values | `Hint` | yes | `'<name>' is read here. Write ':<name>': a ':' marks a read, a bare name a write.` |
 
   `all` reports everything `sql` reports.
@@ -863,6 +863,7 @@ END;
   - a `CALL` argument whose callee is not in the file, or whose parameter is `OUT` / `INOUT`: an output cannot be told from an input without the signature;
   - names after `.`, `<param> =>` labels, aliases (`AS x`, `SELECT a x`, `FROM t x`), `SET <column> =`, column lists of `INSERT INTO t (...)`, `UPSERT t (...)` and `CREATE TABLE t (...)` (§8.3 never-occurrences);
   - a bare name in a SQL statement that also reads the variable as `:<name>` (`WHERE country = :country`), or that writes it with `SELECT ... INTO` (`SELECT name INTO name FROM t`): the bare name is the column;
+  - a bare name in a SQL statement that is a library variable or a transition row or table (row 10): its declaration is away from the statement, and columns and aliases often share the name (`WHERE status = 1`, `SELECT n.id FROM orders n`);
   - a bare name in `ORDER BY`, `GROUP BY` or `PARTITION BY`, and inside the parentheses of `MAP_MERGE` / `MAP_REDUCE` (mapper outputs);
   - a table position in a statement that writes the same table variable (`lt = SELECT * FROM lt`): it fills the variable from the table of that name.
 - **Rationale:** in a SQL statement a column of the same name wins silently, and a table variable without `:` after `FROM` reads a table. Both compile and return other data than intended. In imperative code a bare read is unambiguous, so `all` is a style choice.

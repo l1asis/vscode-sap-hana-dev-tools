@@ -344,9 +344,9 @@ Every other word keeps the grammar's colour. The definition of an object (`CREAT
 | Symbol | Token type | Scope |
 | :--- | :--- | :--- |
 | Parameter, scalar return value, parameter of a cursor | `parameter` | VS Code's `variable.parameter` |
-| Variable, loop variable | `variable` | VS Code's `variable.other.readwrite`, the scope of `:lv` in the grammar |
-| Constant (`DECLARE c CONSTANT INT = 1`) | `variable` with `readonly` | VS Code's `variable.other.constant` |
-| Table variable: implicit, or declared with `TABLE (...)`, `TABLE LIKE` or a named table type. A type name of §3.2 without catalog role `type` (role `unlisted-type`: `STRING`, `BOOL`, ...) is a scalar type | `sqlTableVariable` | `variable.other.readwrite.table.hanasql` |
+| Variable, loop variable, library variable, transition row of a trigger | `variable` | VS Code's `variable.other.readwrite`, the scope of `:lv` in the grammar |
+| Constant (`DECLARE c CONSTANT INT = 1`, `PUBLIC VARIABLE c CONSTANT INT = 1`) | `variable` with `readonly` | VS Code's `variable.other.constant` |
+| Table variable: implicit, a transition table of a trigger, or declared with `TABLE (...)`, `TABLE LIKE` or a named table type. A type name of §3.2 without catalog role `type` (role `unlisted-type`: `STRING`, `BOOL`, ...) is a scalar type | `sqlTableVariable` | `variable.other.readwrite.table.hanasql` |
 | Cursor | `sqlCursor` | `variable.other.readwrite.cursor.hanasql` |
 | Condition | `sqlCondition` | `variable.other.readwrite.condition.hanasql` |
 

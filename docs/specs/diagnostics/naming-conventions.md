@@ -116,7 +116,7 @@ The kinds come from the symbols of `sql-intellisense.md` §8.2 (`resolveSqlScrip
 | `cursor` | cursor | `102` |
 | `tableType` | the object name (after the last `::`) of the root of a `.hdbtabletype` (`naming-rules.md` §2.1), or of each `CREATE TYPE <name> AS TABLE` | `103` |
 
-Not checked: cursor parameters, conditions, loop variables, library member variables and constants of `.hdblibrary` (they are not symbols of §8.2), routine and other object names (`naming-rules.md`), and the names of Classic key-value `.hdbstructure` table types.
+Not checked: cursor parameters, conditions, loop variables, library variables and constants, transition rows and tables of a trigger, routine and other object names (`naming-rules.md`), and the names of Classic key-value `.hdbstructure` table types.
 
 ### 4.1 Table or scalar
 
@@ -201,5 +201,5 @@ The QuickFix of `HANA-STYLE-102` (and of `HANA-STYLE-101` in an anonymous block)
 
 - Suffix conventions and patterns other than a prefix.
 - A "no prefixes" convention (§2 finding 3).
-- Library member variables and constants (`PUBLIC` / `PRIVATE VARIABLE`, `CONSTANT`) of `.hdblibrary`, cursor parameters, conditions and loop variables.
+- Library member variables and constants (`PUBLIC` / `PRIVATE VARIABLE`, `CONSTANT`) of `.hdblibrary`, transition rows and tables of a trigger, cursor parameters, conditions and loop variables.
 - Parameter renames that update callers in other files.
