@@ -313,3 +313,97 @@ test('hanasql.sql.workspaceIndex false empties the index, and true builds it aga
   assert.equal(isOpenFile(CALLER), false);
   await eventually(() => assert.deepEqual(callFindingsAt(CALLER), [MISSING_STATUS]));
 });
+
+// Find All References and Rename over files that no editor shows (sql-intellisense.md §8.10)
+const readDisk = (relative: string): string => fs.readFileSync(fileUri(relative).fsPath, 'utf8');
+
+/** Saves the edited files until the disk is as `probe` expects: a file is marked as changed a moment after its edit. */
+const eventuallySaved = (probe: () => void): Promise<void> =>
+  eventually(async () => {
+    await vscode.workspace.saveAll(false);
+    probe();
+  });
+
+/** Opens `relative` and gives the position right after the start of the first `needle`. */
+async function positionIn(relative: string, needle: string): Promise<{ doc: vscode.TextDocument; position: vscode.Position }> {
+  const doc = await vscode.workspace.openTextDocument(fileUri(relative));
+  const at = doc.getText().indexOf(needle);
+  assert.ok(at >= 0, needle);
+  return { doc, position: doc.positionAt(at + 1) };
+}
+
+test('Find All References and Rename reach closed files, and rename the file of the object', async () => {
+  fs.mkdirSync(fileUri('db/rename').fsPath);
+  writeFile('db/rename/DEPOTS.hdbtable', 'COLUMN TABLE DEPOTS (\n  DEPOT_ID INTEGER NOT NULL\n)\n');
+  writeFile('db/rename/V_DEPOTS.hdbview', 'VIEW V_DEPOTS AS\n  SELECT DEPOTS.DEPOT_ID FROM DEPOTS\n');
+  writeFile('db/rename/reader.hdbrole', '{ "role": { "name": "reader", "object_privileges": [{ "name": "DEPOTS", "type": "TABLE", "privileges": ["SELECT"] }] } }\n');
+  await awaitOffered(['DEPOTS', 'V_DEPOTS']);
+
+  const { doc, position } = await positionIn('db/rename/DEPOTS.hdbtable', 'DEPOTS');
+  const locations = await vscode.commands.executeCommand<vscode.Location[]>('vscode.executeReferenceProvider', doc.uri, position);
+  assert.deepEqual(
+    locations.map((l) => `${vscode.workspace.asRelativePath(l.uri)}:${l.range.start.line}:${l.range.start.character}`).sort(),
+    ['db/rename/DEPOTS.hdbtable:0:13', 'db/rename/V_DEPOTS.hdbview:1:30', 'db/rename/V_DEPOTS.hdbview:1:9', 'db/rename/reader.hdbrole:0:62']
+  );
+
+  await assert.rejects(async () => vscode.commands.executeCommand('vscode.executeDocumentRenameProvider', doc.uri, position, 'V_DEPOTS'), /'V_DEPOTS' is already defined in db\/rename\/V_DEPOTS\.hdbview/);
+  const renamed = await vscode.commands.executeCommand<vscode.WorkspaceEdit>('vscode.executeDocumentRenameProvider', doc.uri, position, 'SITES');
+  // the command returns file operations before text edits; a rename in the editor keeps the order of the provider
+  const edit = new vscode.WorkspaceEdit();
+  for (const [uri, edits] of renamed.entries()) edit.set(uri, edits);
+  edit.renameFile(doc.uri, fileUri('db/rename/SITES.hdbtable'), { overwrite: false });
+  assert.ok(await vscode.workspace.applyEdit(edit));
+  await eventuallySaved(() => {
+    assert.equal(readDisk('db/rename/SITES.hdbtable'), 'COLUMN TABLE SITES (\n  DEPOT_ID INTEGER NOT NULL\n)\n');
+    assert.equal(readDisk('db/rename/V_DEPOTS.hdbview'), 'VIEW V_DEPOTS AS\n  SELECT SITES.DEPOT_ID FROM SITES\n');
+    assert.match(readDisk('db/rename/reader.hdbrole'), /"name": "SITES"/);
+  });
+  assert.equal(fs.existsSync(fileUri('db/rename/DEPOTS.hdbtable').fsPath), false);
+  await awaitOffered(['SITES'], ['DEPOTS']);
+});
+
+test('a Classic table named by its file is renamed through a reference', async () => {
+  writeFile('db/rename/CARTS.hdbtable', 'table.schemaName = "APP";\ntable.columns = [{name = "ID"; sqlType = INTEGER;}];\n');
+  writeFile('db/rename/carts.sql', 'SELECT * FROM "db.rename::CARTS";\n');
+  const { doc, position } = await positionIn('db/rename/carts.sql', 'CARTS');
+  const edit = await eventually(async () => vscode.commands.executeCommand<vscode.WorkspaceEdit>('vscode.executeDocumentRenameProvider', doc.uri, position, 'BASKETS'));
+  assert.ok(await vscode.workspace.applyEdit(edit));
+  await eventuallySaved(() => assert.equal(readDisk('db/rename/carts.sql'), 'SELECT * FROM "db.rename::BASKETS";\n'));
+  assert.match(readDisk('db/rename/BASKETS.hdbtable'), /^table\.schemaName/);
+  assert.equal(fs.existsSync(fileUri('db/rename/CARTS.hdbtable').fsPath), false);
+});
+
+test('a renamed parameter changes the label of a closed caller', async () => {
+  writeFile('db/rename/P_STEP.hdbprocedure', 'PROCEDURE P_STEP (IN IV_DAY DATE) AS BEGIN\n  SELECT :IV_DAY AS D FROM DUMMY;\nEND\n');
+  writeFile('db/rename/P_ALL.hdbprocedure', 'PROCEDURE P_ALL AS BEGIN\n  CALL P_STEP(IV_DAY => CURRENT_DATE);\nEND\n');
+  const { doc, position } = await positionIn('db/rename/P_STEP.hdbprocedure', 'IV_DAY');
+  await eventually(async () => {
+    const edit = await vscode.commands.executeCommand<vscode.WorkspaceEdit>('vscode.executeDocumentRenameProvider', doc.uri, position, 'IV_DATE');
+    assert.deepEqual(
+      edit.entries().map(([uri, edits]) => [vscode.workspace.asRelativePath(uri), edits.length]).sort(),
+      [['db/rename/P_ALL.hdbprocedure', 1], ['db/rename/P_STEP.hdbprocedure', 2]]
+    );
+  });
+});
+
+test('the QuickFix of HANA-LINT-301 changes the callers in other files', async () => {
+  writeFile('db/rename/P_NEW.hdbprocedure', 'PROCEDURE "APP"."app::P_OLD" () AS BEGIN\n  SELECT 1 AS N FROM DUMMY;\nEND\n');
+  writeFile('db/rename/P_USE.hdbprocedure', 'PROCEDURE P_USE AS BEGIN\n  CALL "APP"."app::P_OLD"();\nEND\n');
+  const { doc, position } = await positionIn('db/rename/P_NEW.hdbprocedure', 'P_OLD');
+  await eventually(async () => {
+    const actions = await vscode.commands.executeCommand<vscode.CodeAction[]>('vscode.executeCodeActionProvider', doc.uri, new vscode.Range(position, position), vscode.CodeActionKind.QuickFix.value, 10);
+    const found = actions.find((a) => a.title === "Rename object to 'P_NEW'");
+    assert.deepEqual(
+      found?.edit?.entries().map(([uri]) => vscode.workspace.asRelativePath(uri)).sort(),
+      ['db/rename/P_NEW.hdbprocedure', 'db/rename/P_USE.hdbprocedure'],
+      actions.map((a) => a.title).join(', ')
+    );
+  });
+  // the preferred fix, applied by the editor
+  await vscode.window.showTextDocument(doc, { selection: new vscode.Range(position, position) });
+  await vscode.commands.executeCommand('editor.action.autoFix');
+  await eventuallySaved(() => {
+    assert.match(readDisk('db/rename/P_NEW.hdbprocedure'), /^PROCEDURE "APP"\."app::P_NEW" \(\)/);
+    assert.match(readDisk('db/rename/P_USE.hdbprocedure'), /CALL "APP"\."app::P_NEW"\(\);/);
+  });
+});

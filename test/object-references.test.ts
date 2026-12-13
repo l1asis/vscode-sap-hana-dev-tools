@@ -1,0 +1,561 @@
+/**
+ * Find All References and Rename for database objects and for parameters with their callers, over the files of a
+ * workspace (`docs/specs/diagnostics/sql-intellisense.md` §8.10).
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { extractSchemaContent } from '../src/analyzer/schema-extract';
+import { SchemaIndex } from '../src/analyzer/schema-index';
+import { mentions, ObjectReferences, type WorkspaceRename } from '../src/sql/object-references';
+import type { SiteFile } from '../src/sql/object-sites';
+
+const ROOT = 'mem://ws';
+
+/** Path -> text. The suffix is the language, `.sql` is `hanasql`. */
+type Files = Record<string, string>;
+
+class Workspace {
+  readonly index = new SchemaIndex();
+  readonly files: SiteFile[];
+
+  constructor(files: Files) {
+    this.files = Object.entries(files).map(([path, text]) => {
+      const suffix = path.slice(path.lastIndexOf('.') + 1);
+      return { file: `${ROOT}/${path}`, root: ROOT, path, languageId: suffix === 'sql' ? 'hanasql' : suffix, text };
+    });
+    for (const f of this.files) this.index.set(f.file, extractSchemaContent(f));
+  }
+
+  /** The file and the offset of the cursor: `<path>: <text with |>`, where the text without the `|` is in the file. */
+  private at(cursor: string): { file: SiteFile; offset: number } {
+    const [, path, marked] = /^(\S+): ([^]*)$/.exec(cursor)!;
+    const file = this.files.find((f) => f.path === path);
+    assert.ok(file, path);
+    const start = file.text.indexOf(marked.replace('|', ''));
+    assert.ok(start >= 0, cursor);
+    return { file, offset: start + marked.indexOf('|') };
+  }
+
+  /** `<path>:<line> <text>` of each reference. */
+  references(cursor: string, includeDeclaration = true): string[] {
+    const { file, offset } = this.at(cursor);
+    const references = new ObjectReferences(this.index);
+    const target = references.targetAt(file, offset);
+    assert.ok(target && !('error' in target), JSON.stringify(target));
+    const names = references.namesOf(target);
+    const read = this.files.filter((f) => references.filesOf(target).includes(f.file) || mentions(f.text, names));
+    return references.references(target, read, includeDeclaration).map((r) => {
+      const { path, text } = this.files.find((f) => f.file === r.file)!;
+      return `${path}:${text.slice(0, r.start).split('\n').length} ${text.slice(r.start, r.end)}`;
+    });
+  }
+
+  /** The placeholder of the rename at `cursor`, or the message that refuses it; `null` on no name. */
+  prepare(cursor: string): string | null {
+    const { file, offset } = this.at(cursor);
+    const references = new ObjectReferences(this.index);
+    const target = references.targetAt(file, offset);
+    if (!target) return null;
+    if ('error' in target) return target.error;
+    const refusal = references.refusal(target);
+    if (refusal !== undefined) return refusal;
+    const written = file.text.slice(target.range.start, target.range.end);
+    assert.equal(written.toUpperCase(), target.placeholder.toUpperCase());
+    return target.placeholder;
+  }
+
+  private run(cursor: string, name: string): WorkspaceRename | { readonly error: string } {
+    const { file, offset } = this.at(cursor);
+    const references = new ObjectReferences(this.index);
+    const target = references.targetAt(file, offset);
+    assert.ok(target && !('error' in target), JSON.stringify(target));
+    const names = references.namesOf(target);
+    return references.rename(
+      target,
+      this.files.filter((f) => references.filesOf(target).includes(f.file) || mentions(f.text, names)),
+      name
+    );
+  }
+
+  refused(cursor: string, name: string): string {
+    const result = this.run(cursor, name);
+    assert.ok('error' in result, JSON.stringify(result));
+    return result.error;
+  }
+
+  /** The changed files after the rename, by their new path, and `<path>:<line> <label>` of the edits to confirm. */
+  rename(cursor: string, name: string): { files: Files; confirm: string[] } {
+    const result = this.run(cursor, name);
+    assert.ok('edits' in result, JSON.stringify(result));
+    const files: Files = {};
+    const confirm: string[] = [];
+    for (const { file, path, text } of this.files) {
+      const edits = result.edits.filter((e) => e.file === file).sort((a, b) => b.start - a.start);
+      const moved = result.files.find((r) => r.file === file);
+      if (edits.length === 0 && !moved) continue;
+      let out = text;
+      edits.forEach((e, i) => {
+        assert.ok(i === 0 || e.end <= edits[i - 1].start, 'the edits do not overlap');
+        out = out.slice(0, e.start) + e.newText + out.slice(e.end);
+        if (e.confirmation !== undefined) confirm.unshift(`${path}:${text.slice(0, e.start).split('\n').length} ${e.confirmation}`);
+      });
+      files[moved ? path.replace(/[^/]*(\.[^.]*)$/, `${moved.base}$1`) : path] = out;
+    }
+    return { files, confirm };
+  }
+}
+
+/** The file `path` after the rename of the object that `definition` defines in `def.<suffix>`, without confirmations. */
+function renamedIn(definition: [string, string], cursor: string, name: string, path: string, text: string): string | undefined {
+  const { files, confirm } = new Workspace({ [definition[0]]: definition[1], [path]: text }).rename(`${definition[0]}: ${cursor}`, name);
+  assert.deepEqual(confirm, []);
+  return files[path];
+}
+
+const ORDERS: [string, string] = ['src/def.hdbtable', 'COLUMN TABLE orders (id INTEGER, status NVARCHAR(10))'];
+const orders = (path: string, text: string): string | undefined => renamedIn(ORDERS, 'TABLE ord|ers', 'sales', path, text);
+
+// ---------------------------------------------------------------------------
+// SQL
+// ---------------------------------------------------------------------------
+
+test('a table: the definition, its references in every position, and nothing else', () => {
+  assert.equal(
+    orders(
+      'a.sql',
+      [
+        'SELECT orders.id, o.orders, orders.* FROM orders, customers o JOIN "ORDERS" AS x ON orders.id = x.id WHERE orders.status = 1;',
+        'INSERT INTO orders (id) VALUES (1); UPDATE Orders SET id = 2; DELETE FROM orders WHERE orders.id = 1; UPSERT orders VALUES (1) WITH PRIMARY KEY;',
+        'MERGE INTO orders USING s ON orders.id = s.id WHEN MATCHED THEN UPDATE SET orders.id = 1;',
+        'DROP TABLE orders; DROP TABLE IF EXISTS orders; ALTER TABLE orders ADD (a INT); TRUNCATE TABLE orders; RENAME TABLE orders TO b;',
+        "COMMENT ON TABLE orders IS 'x'; COMMENT ON COLUMN orders.id IS 'x'; GRANT SELECT ON orders TO u; CREATE INDEX i ON orders (id);",
+        'SELECT orders FROM t orders WHERE orders.id = 1; SELECT status AS orders FROM t; -- orders',
+      ].join('\n')
+    ),
+    [
+      'SELECT sales.id, o.orders, sales.* FROM sales, customers o JOIN "SALES" AS x ON sales.id = x.id WHERE sales.status = 1;',
+      'INSERT INTO sales (id) VALUES (1); UPDATE sales SET id = 2; DELETE FROM sales WHERE sales.id = 1; UPSERT sales VALUES (1) WITH PRIMARY KEY;',
+      'MERGE INTO sales USING s ON sales.id = s.id WHEN MATCHED THEN UPDATE SET sales.id = 1;',
+      'DROP TABLE sales; DROP TABLE IF EXISTS sales; ALTER TABLE sales ADD (a INT); TRUNCATE TABLE sales; RENAME TABLE sales TO b;',
+      "COMMENT ON TABLE sales IS 'x'; COMMENT ON COLUMN sales.id IS 'x'; GRANT SELECT ON sales TO u; CREATE INDEX i ON sales (id);",
+      'SELECT orders FROM t orders WHERE orders.id = 1; SELECT status AS orders FROM t; -- orders',
+    ].join('\n')
+  );
+});
+
+test('HDI artifacts name a table in their own clauses', () => {
+  const cases: Files = {
+    'i.hdbindex': 'INDEX i ON orders (id)',
+    'f.hdbfulltextindex': 'FULLTEXT INDEX f ON orders (status) ASYNC',
+    'c.hdbconstraint': 'CONSTRAINT c ON items FOREIGN KEY (o) REFERENCES orders (id)',
+    't.hdbtrigger': 'TRIGGER t AFTER INSERT ON orders REFERENCING NEW ROW n FOR EACH ROW BEGIN INSERT INTO log VALUES (:n.id); END',
+    'v.hdbview': 'VIEW v AS SELECT orders.id FROM orders WITH ASSOCIATIONS (JOIN items AS i ON orders.id = i.o)',
+    's.hdbstructuredprivilege': 'STRUCTURED PRIVILEGE s FOR SELECT ON orders WHERE id = 1',
+    'h.hdbsystemversioning': 'SYSTEM VERSIONING h ON orders (a, b) HISTORY TABLE orders NOT VALIDATED',
+    'p.hdbprojectionview': 'PROJECTION VIEW p AS SELECT id FROM orders',
+  };
+  for (const [path, text] of Object.entries(cases)) assert.equal(orders(path, text), text.replace(/orders/g, 'sales'), path);
+});
+
+test('a routine body: statements, types of variables, and no local symbol of the same name', () => {
+  const text = (name: string): string =>
+    [
+      `PROCEDURE p (IN it ${name}, OUT et TABLE LIKE ${name}) AS BEGIN`,
+      `  DECLARE a LIKE ${name}.status;`,
+      `  DECLARE lt TABLE LIKE ${name};`,
+      `  lt = SELECT * FROM ${name} WHERE ${name}.id = 1;`,
+      `  et = SELECT * FROM :lt;`,
+      'END',
+    ].join('\n');
+  assert.equal(orders('p.hdbprocedure', text('orders')), text('sales'));
+  // a table variable of the name
+  const local = 'PROCEDURE p AS BEGIN\n  orders = SELECT * FROM orders;\n  SELECT * FROM :orders;\nEND';
+  assert.equal(orders('p.hdbprocedure', local), 'PROCEDURE p AS BEGIN\n  orders = SELECT * FROM sales;\n  SELECT * FROM :orders;\nEND');
+});
+
+test('a `WITH` query of the name is no reference, the table in its own query is one', () => {
+  assert.equal(
+    orders('a.sql', 'WITH orders AS (SELECT * FROM orders) SELECT * FROM orders'),
+    'WITH orders AS (SELECT * FROM sales) SELECT * FROM orders'
+  );
+});
+
+test('quoted, namespaced and schema-qualified names keep their form', () => {
+  const ws = new Workspace({
+    'src/def.hdbtable': 'COLUMN TABLE "app.db::Orders" (id INTEGER)',
+    'src/q.sql': 'SELECT "app.db::Orders"."ID" FROM "app.db::Orders"; SELECT * FROM "other::Orders"; SELECT * FROM "Orders"; SELECT * FROM "S"."app.db::Orders"',
+  });
+  assert.deepEqual(ws.rename('src/def.hdbtable: "app.db::Ord|ers"', 'Sales "x"').files, {
+    'src/def.hdbtable': 'COLUMN TABLE "app.db::Sales ""x""" (id INTEGER)',
+    'src/q.sql':
+      'SELECT "app.db::Sales ""x"""."ID" FROM "app.db::Sales ""x"""; SELECT * FROM "other::Orders"; SELECT * FROM "Orders"; SELECT * FROM "S"."app.db::Orders"',
+  });
+  const xsc = new Workspace({
+    'src/P_LOAD.hdbprocedure': 'PROCEDURE "SALES"."app::P_LOAD" () AS BEGIN END',
+    'src/q.sql': 'CALL "SALES"."app::P_LOAD"(); CALL "app::P_LOAD"(); CALL "HR"."app::P_LOAD"(); GRANT EXECUTE ON "SALES"."app::P_LOAD" TO u; DROP PROCEDURE "SALES"."app::P_LOAD"',
+  });
+  assert.deepEqual(xsc.rename('src/q.sql: CALL "SALES"."app::P_|LOAD"', 'P_RUN').files, {
+    'src/P_RUN.hdbprocedure': 'PROCEDURE "SALES"."app::P_RUN" () AS BEGIN END',
+    'src/q.sql': 'CALL "SALES"."app::P_RUN"(); CALL "app::P_RUN"(); CALL "HR"."app::P_LOAD"(); GRANT EXECUTE ON "SALES"."app::P_RUN" TO u; DROP PROCEDURE "SALES"."app::P_RUN"',
+  });
+});
+
+test('the new name is read as the name under the cursor is written', () => {
+  const files = { 'src/def.hdbtable': 'COLUMN TABLE "ORDERS" (id INTEGER)', 'src/q.sql': 'SELECT orders.id FROM orders' };
+  // undelimited: upper-cased in quotes, as typed elsewhere
+  assert.deepEqual(new Workspace(files).rename('src/q.sql: FROM ord|ers', 'order_head').files, {
+    'src/def.hdbtable': 'COLUMN TABLE "ORDER_HEAD" (id INTEGER)',
+    'src/q.sql': 'SELECT order_head.id FROM order_head',
+  });
+  // delimited: the name as it stands
+  assert.deepEqual(new Workspace(files).rename('src/def.hdbtable: "ORD|ERS"', 'order_head').files, {
+    'src/def.hdbtable': 'COLUMN TABLE "order_head" (id INTEGER)',
+    'src/q.sql': 'SELECT "order_head".id FROM "order_head"',
+  });
+  assert.equal(new Workspace(files).rename('src/q.sql: FROM ord|ers', '"Order Head"').files['src/q.sql'], 'SELECT "Order Head".id FROM "Order Head"');
+  // a reserved word needs quotes
+  assert.equal(new Workspace(files).rename('src/def.hdbtable: "ORD|ERS"', 'ORDER').files['src/q.sql'], 'SELECT "ORDER".id FROM "ORDER"');
+  assert.match(new Workspace(files).refused('src/q.sql: FROM ord|ers', 'order'), /is not a valid SQLScript identifier/);
+  assert.match(new Workspace(files).refused('src/q.sql: FROM ord|ers', 'a b'), /is not a valid SQLScript identifier/);
+});
+
+test('an undelimited name with a namespace', () => {
+  const files = { 'src/def.hdbtable': 'COLUMN TABLE app::orders (id INTEGER)', 'src/q.sql': 'SELECT * FROM app::orders; SELECT * FROM "APP::ORDERS"' };
+  assert.deepEqual(new Workspace(files).rename('src/q.sql: FROM app::ord|ers', 'sales').files, {
+    'src/def.hdbtable': 'COLUMN TABLE app::sales (id INTEGER)',
+    'src/q.sql': 'SELECT * FROM app::sales; SELECT * FROM "APP::SALES"',
+  });
+  assert.equal(new Workspace(files).rename('src/q.sql: FROM app::ord|ers', '"Sales"').files['src/def.hdbtable'], 'COLUMN TABLE "APP::Sales" (id INTEGER)');
+});
+
+test('routines, table functions, libraries, sequences and table types', () => {
+  const f = (name: string): Files => ({
+    'def.hdbfunction': `FUNCTION ${name} (IN a INT) RETURNS r INT AS BEGIN r = :a; END`,
+    'q.hdbprocedure': `PROCEDURE q AS BEGIN\n  DECLARE v INT = ${name}(1);\n  v = ${name}(:v) + s.${name}(2);\n  SELECT ${name}(a), net FROM t WHERE ${name}(a) > 1;\nEND`,
+  });
+  const fixed = f('net');
+  const want = f('gross');
+  want['q.hdbprocedure'] = want['q.hdbprocedure'].replace('s.gross', 's.net');
+  assert.deepEqual(new Workspace(fixed).rename('def.hdbfunction: FUNCTION ne|t', 'gross').files, want);
+
+  const tf = (name: string): Files => ({
+    'def.hdbtablefunction': `FUNCTION "a::${name}" () RETURNS TABLE (x INT) AS BEGIN RETURN SELECT 1 AS x FROM dummy; END`,
+    'q.sql': `SELECT * FROM "a::${name}"() AS t`,
+  });
+  assert.deepEqual(new Workspace(tf('tf')).rename('q.sql: "a::t|f"', 'tg').files, tf('tg'));
+
+  const lib = (name: string): Files => ({
+    'def.hdblibrary': `LIBRARY "a::${name}" AS BEGIN PUBLIC PROCEDURE run (IN n INT) AS BEGIN END; END`,
+    'q.hdbprocedure': `PROCEDURE q AS BEGIN\n  USING "a::${name}" AS util;\n  CALL util:run(1);\n  CALL "a::${name}":run(1);\nEND`,
+  });
+  assert.deepEqual(new Workspace(lib('util')).rename('def.hdblibrary: "a::ut|il"', 'tools').files, lib('tools'));
+
+  const seq = (name: string): Files => ({ 'def.hdbsequence': `SEQUENCE ${name}`, 'q.sql': `SELECT ${name}.NEXTVAL FROM dummy; DROP SEQUENCE ${name}` });
+  assert.deepEqual(new Workspace(seq('sq')).rename('q.sql: SELECT s|q', 'sr').files, seq('sr'));
+
+  const tt = (name: string): Files => ({
+    'def.hdbtabletype': `TYPE "a::${name}" AS TABLE (x INT)`,
+    'q.hdbfunction': `FUNCTION q (IN a "a::${name}") RETURNS "a::${name}" AS BEGIN RETURN SELECT * FROM :a; END`,
+    'r.hdbprocedure': `PROCEDURE r (IN a "a::${name}") LANGUAGE RLANG AS BEGIN x <- 1 END`,
+  });
+  assert.deepEqual(new Workspace(tt('tt')).rename('def.hdbtabletype: "a::t|t"', 'tu').files, tt('tu'));
+});
+
+// ---------------------------------------------------------------------------
+// Classic, CDS, JSON and XML files
+// ---------------------------------------------------------------------------
+
+test('a Classic object named by its file: the file name and the references', () => {
+  const ws = new Workspace({
+    'demo/sales/ORDERS.hdbtable': 'table.schemaName = "S";\ntable.columns = [{name = "ID"; sqlType = INTEGER;}];',
+    'demo/sales/V.hdbview': 'schema = "S";\nquery = "SELECT \\"demo.sales::ORDERS\\".\\"ID\\" FROM \\"S\\".\\"demo.sales::ORDERS\\"";\ndepends_on = ["demo.sales::ORDERS", "demo.hr::ORDERS"];',
+    'demo/sales/SEQ.hdbsequence': 'schema = "S";\nreset_by = "SELECT MAX(ID) FROM \\"demo.sales::ORDERS\\"";\ndepends_on_table = "demo.sales::ORDERS";',
+    'demo/R.hdbrole':
+      'role demo::R {\n  catalog sql object "S"."demo.sales::ORDERS": SELECT;\n  sql object demo.sales:ORDERS.hdbtable, demo.hr:ORDERS.hdbtable, demo.sales:ORDERS.hdbview: SELECT;\n}',
+  });
+  const { files, confirm } = ws.rename('demo/sales/V.hdbview: FROM \\"S\\".\\"demo.sales::OR|DERS', 'SALES');
+  assert.deepEqual(confirm, []);
+  assert.deepEqual(files, {
+    'demo/sales/SALES.hdbtable': 'table.schemaName = "S";\ntable.columns = [{name = "ID"; sqlType = INTEGER;}];',
+    'demo/sales/V.hdbview': 'schema = "S";\nquery = "SELECT \\"demo.sales::SALES\\".\\"ID\\" FROM \\"S\\".\\"demo.sales::SALES\\"";\ndepends_on = ["demo.sales::SALES", "demo.hr::ORDERS"];',
+    'demo/sales/SEQ.hdbsequence': 'schema = "S";\nreset_by = "SELECT MAX(ID) FROM \\"demo.sales::SALES\\"";\ndepends_on_table = "demo.sales::SALES";',
+    'demo/R.hdbrole':
+      'role demo::R {\n  catalog sql object "S"."demo.sales::SALES": SELECT;\n  sql object demo.sales:SALES.hdbtable, demo.hr:ORDERS.hdbtable, demo.sales:ORDERS.hdbview: SELECT;\n}',
+  });
+  // a name that needs escapes in the value
+  assert.match(ws.rename('demo/sales/V.hdbview: FROM \\"S\\".\\"demo.sales::OR|DERS', 'a b').files['demo/sales/V.hdbview'], /depends_on = \["demo\.sales::a b"/);
+  assert.equal(ws.references('demo/sales/V.hdbview: ["demo.sales::OR|DERS"')[0], 'demo/sales/ORDERS.hdbtable:1 ');
+});
+
+const CDS = [
+  'namespace app;',
+  'context db {',
+  '  type Amount : Decimal(10, 2);',
+  '  entity Order { key id : Integer; item : Association to Item; total : Amount; };',
+  '  entity Item { key id : Integer; order : Association[1] to db.Order { id }; again : type of Order.id; };',
+  '  view Open as select from Order { Order.id, Order.item.id as i } where Order.id > 1;',
+  '  view Renamed as select from Order as o join Item on o.id = Item.id { o.id };',
+  '};',
+].join('\n');
+
+test('a CDS entity: the last step in CDS files, and in SQL', () => {
+  const ws = new Workspace({
+    'src/model.hdbcds': CDS,
+    'src/use.hdbcds': 'namespace app;\nusing app::db.Order;\nusing app::db as d;\nusing app::db.Order as Renamed;\nview V as select from Order { Order.id };\nview W as select from d.Order { id };\nview X as select from Renamed { Renamed.id };',
+    'src/q.sql': 'SELECT "app::db.Order"."id" FROM "app::db.Order"; SELECT * FROM "app::db.Item"',
+  });
+  const { files, confirm } = ws.rename('src/model.hdbcds: entity Or|der', 'Head');
+  assert.deepEqual(confirm, []);
+  assert.deepEqual(files, {
+    'src/model.hdbcds': CDS.replace(/\bOrder\b/g, 'Head'),
+    'src/use.hdbcds': 'namespace app;\nusing app::db.Head;\nusing app::db as d;\nusing app::db.Head as Renamed;\nview V as select from Head { Head.id };\nview W as select from d.Head { id };\nview X as select from Renamed { Renamed.id };',
+    'src/q.sql': 'SELECT "app::db.Head"."id" FROM "app::db.Head"; SELECT * FROM "app::db.Item"',
+  });
+  // from SQL the same; a name that is no CDS identifier takes quotes
+  assert.equal(ws.prepare('src/q.sql: FROM "app::db.Or|der"'), 'Order');
+  assert.match(ws.rename('src/q.sql: FROM "app::db.Or|der"', 'Order Head').files['src/use.hdbcds'], /using app::db\."Order Head";/);
+  assert.equal(ws.refused('src/q.sql: FROM "app::db.Or|der"', 'a.b'), "'a.b' can't contain '.'.");
+  // an alias of `using` stays: it is a reference without an edit
+  assert.ok(ws.references('src/model.hdbcds: entity Or|der').includes('src/use.hdbcds:7 Renamed'));
+});
+
+test('a CDS file is renamed with its outermost definition; a SQL table in CDS', () => {
+  const ws = new Workspace({ 'src/Order.hdbdd': 'namespace app;\n@Schema: \'S\'\nentity Order { key id : Integer; };', 'q.sql': 'SELECT * FROM "S"."app::Order"' });
+  assert.deepEqual(Object.keys(ws.rename('q.sql: "app::Or|der"', 'Head').files), ['src/Head.hdbdd', 'q.sql']);
+  assert.equal(
+    renamedIn(['def.hdbtable', 'COLUMN TABLE "app::ORDERS" (id INTEGER)'], '"app::ORD|ERS"', 'SALES', 'v.hdbcds', 'namespace x;\nusing app::ORDERS as o;\nusing app::ORDERS;\nview V as select from ORDERS { ORDERS.id };'),
+    'namespace x;\nusing app::SALES as o;\nusing app::SALES;\nview V as select from SALES { SALES.id };'
+  );
+});
+
+test('synonyms, their configurations and targets', () => {
+  const ws = new Workspace({
+    'def.hdbtable': 'COLUMN TABLE "a::T" (id INTEGER)',
+    's.hdbsynonym': '{ "a::S": { "target": { "object": "a::T" } }, "a::R": { "target": { "object": "a::T", "database": "D" } } }',
+    's.hdbsynonymconfig': '{ "a::S": { "target": { "object": "a::T" } } }',
+    'p.hdbpublicsynonym': '{ "a::P": { "target": { "object": "a::T" } } }',
+    'q.sql': 'SELECT * FROM "a::S"',
+  });
+  assert.deepEqual(ws.rename('def.hdbtable: "a::|T"', 'U\\V').files, {
+    'def.hdbtable': 'COLUMN TABLE "a::U\\V" (id INTEGER)',
+    's.hdbsynonym': '{ "a::S": { "target": { "object": "a::U\\\\V" } }, "a::R": { "target": { "object": "a::T", "database": "D" } } }',
+    's.hdbsynonymconfig': '{ "a::S": { "target": { "object": "a::U\\\\V" } } }',
+    'p.hdbpublicsynonym': '{ "a::P": { "target": { "object": "a::U\\\\V" } } }',
+  });
+  // the synonym itself: not its target
+  assert.deepEqual(ws.rename('q.sql: "a::|S"', 'N').files, {
+    's.hdbsynonym': '{ "a::N": { "target": { "object": "a::T" } }, "a::R": { "target": { "object": "a::T", "database": "D" } } }',
+    's.hdbsynonymconfig': '{ "a::N": { "target": { "object": "a::T" } } }',
+    'q.sql': 'SELECT * FROM "a::N"',
+  });
+});
+
+test('keys of virtual table and projection view configurations', () => {
+  assert.equal(renamedIn(['def.hdbvirtualtable', 'VIRTUAL TABLE "a::VT" AT "R"."D"."S"."T"'], '"a::V|T"', 'W', 'c.hdbvirtualtableconfig', '{ "a::VT": { "target": { "remote": "R", "object": "a::VT" } } }'), '{ "a::W": { "target": { "remote": "R", "object": "a::VT" } } }');
+  assert.equal(renamedIn(['def.hdbprojectionview', 'PROJECTION VIEW "a::PV" AS SELECT id FROM t'], '"a::P|V"', 'W', 'c.hdbprojectionviewconfig', '{ "a::PV": { "target": { "object": "T" } } }'), '{ "a::W": { "target": { "object": "T" } } }');
+});
+
+test('roles and grants', () => {
+  assert.equal(
+    orders('r.hdbrole', '{ "role": { "name": "ORDERS", "object_privileges": [{ "name": "ORDERS", "type": "TABLE" }, { "name": "ORDERS", "pattern_mode": "include" }], "schema_privileges": [{ "reference": "ORDERS" }] } }'),
+    '{ "role": { "name": "ORDERS", "object_privileges": [{ "name": "SALES", "type": "TABLE" }, { "name": "ORDERS", "pattern_mode": "include" }], "schema_privileges": [{ "reference": "ORDERS" }] } }'
+  );
+  const grants = '{ "g": { "object_owner": { "object_privileges": [{ "name": "T" }, { "schema": "S", "name": "T" }, { "schema": "X", "name": "T" }] } } }';
+  const ws = new Workspace({ 'def.sql': 'CREATE TABLE "S"."T" (id INT);', 'g.hdbgrants': grants });
+  const { files, confirm } = ws.rename('def.sql: "S"."|T"', 'U');
+  assert.equal(files['g.hdbgrants'], '{ "g": { "object_owner": { "object_privileges": [{ "name": "U" }, { "schema": "S", "name": "U" }, { "schema": "X", "name": "T" }] } } }');
+  assert.deepEqual(confirm, ['g.hdbgrants:1 The schema comes from the grantor service']);
+});
+
+test('calculation views: their data sources change, they are not renamed', () => {
+  const view = (name: string): string =>
+    `<Calculation:scenario id="a::CV"><dataSources><DataSource id="T"><resourceUri>a::${name}</resourceUri></DataSource><DataSource id="O"><columnObject columnObjectName="a::${name}"/></DataSource></dataSources></Calculation:scenario>`;
+  const ws = new Workspace({ 'def.hdbtable': 'COLUMN TABLE "a::T" (id INTEGER)', 'CV.hdbcalculationview': view('T'), 'q.sql': 'SELECT * FROM "a::CV"' });
+  assert.equal(ws.rename('def.hdbtable: "a::|T"', 'U&V').files['CV.hdbcalculationview'], view('U&amp;V'));
+  assert.equal(ws.prepare('q.sql: "a::C|V"'), "Calculation views can't be renamed yet.");
+  assert.deepEqual(ws.references('q.sql: "a::C|V"', false), ['q.sql:1 "a::CV"']);
+});
+
+// ---------------------------------------------------------------------------
+// References that only may be the object
+// ---------------------------------------------------------------------------
+
+test('a name that another object has, too, needs confirmation', () => {
+  const ws = new Workspace({
+    'a/ORDERS.hdbtable': 'COLUMN TABLE orders (id INTEGER, parent INTEGER, FOREIGN KEY (parent) REFERENCES orders (id))',
+    'b/ORDERS.hdbtable': 'COLUMN TABLE orders (id INTEGER)',
+    'q.sql': 'SELECT * FROM orders',
+  });
+  const { files, confirm } = ws.rename('a/ORDERS.hdbtable: TABLE ord|ers', 'sales');
+  assert.deepEqual(files, {
+    'a/SALES.hdbtable': 'COLUMN TABLE sales (id INTEGER, parent INTEGER, FOREIGN KEY (parent) REFERENCES sales (id))',
+    'q.sql': 'SELECT * FROM sales',
+  });
+  assert.deepEqual(confirm, ['q.sql:1 Another object of the workspace has this name']);
+  assert.equal(ws.prepare('q.sql: FROM ord|ers'), "'ORDERS' may be one of several objects: a/ORDERS.hdbtable, b/ORDERS.hdbtable. Rename it where it is defined.");
+  assert.deepEqual(ws.references('q.sql: FROM ord|ers'), ['a/ORDERS.hdbtable:1 orders', 'a/ORDERS.hdbtable:1 orders', 'b/ORDERS.hdbtable:1 orders', 'q.sql:1 orders']);
+});
+
+test('a script with a copy of the object', () => {
+  const ws = new Workspace({
+    'def.hdbtable': 'COLUMN TABLE orders (id INTEGER)',
+    'copy.sql': 'CREATE TABLE orders (id INT);\nINSERT INTO orders VALUES (1);',
+    'use.sql': 'SELECT * FROM orders',
+  });
+  assert.deepEqual(ws.rename('def.hdbtable: TABLE ord|ers', 'sales').confirm, [
+    "copy.sql:1 This script creates its own 'ORDERS'",
+    "copy.sql:2 This script creates its own 'ORDERS'",
+  ]);
+  // the object of the script is meant only there
+  const own = ws.rename('copy.sql: INTO ord|ers', 'sales');
+  assert.deepEqual(own, { files: { 'copy.sql': 'CREATE TABLE sales (id INT);\nINSERT INTO sales VALUES (1);' }, confirm: [] });
+});
+
+test('dynamic SQL', () => {
+  const ws = new Workspace({
+    'def.hdbtable': 'COLUMN TABLE "a::ORDERS" (id INTEGER)',
+    'p.hdbprocedure': [
+      'PROCEDURE p AS BEGIN',
+      `  EXEC 'SELECT ''x'' FROM "a::ORDERS"';`,
+      `  EXECUTE IMMEDIATE 'DELETE ' || 'FROM "a::OR' || 'DERS" WHERE id = ' || :x;`,
+      `  lv = 'INSERT INTO "a::ORDERS" VALUES (1)';`,
+      `  lv = 'a::ORDERS';`,
+      `  lv = 'taken from orders';`,
+      'END',
+    ].join('\n'),
+  });
+  const { files, confirm } = ws.rename('def.hdbtable: "a::ORD|ERS"', "It's");
+  assert.deepEqual(confirm, ['p.hdbprocedure:2 Dynamic SQL string', 'p.hdbprocedure:3 Dynamic SQL string', 'p.hdbprocedure:4 Dynamic SQL string']);
+  assert.deepEqual(files['p.hdbprocedure'].split('\n').slice(1, 6), [
+    `  EXEC 'SELECT ''x'' FROM "a::It''s"';`,
+    `  EXECUTE IMMEDIATE 'DELETE ' || 'FROM "a::It''s" WHERE id = ' || :x;`,
+    `  lv = 'INSERT INTO "a::It''s" VALUES (1)';`,
+    `  lv = 'a::ORDERS';`,
+    `  lv = 'taken from orders';`,
+  ]);
+  assert.equal(ws.references('def.hdbtable: "a::ORD|ERS"', false).length, 3);
+});
+
+test('a name in a position that is not certain is edited with confirmation, and is no reference', () => {
+  const ws = new Workspace({ 'def.hdbtable': 'COLUMN TABLE orders (id INTEGER)', 'q.sql': 'LOAD orders ALL;' });
+  assert.deepEqual(ws.rename('def.hdbtable: TABLE ord|ers', 'sales'), {
+    files: { 'def.hdbtable': 'COLUMN TABLE sales (id INTEGER)', 'q.sql': 'LOAD sales ALL;' },
+    confirm: ['q.sql:1 May be another element with the same name'],
+  });
+  assert.deepEqual(ws.references('def.hdbtable: TABLE ord|ers', false), []);
+});
+
+// ---------------------------------------------------------------------------
+// Refusals and file names
+// ---------------------------------------------------------------------------
+
+test('names without an object, and new names that are refused', () => {
+  const ws = new Workspace({
+    'src/ORDERS.hdbtable': 'COLUMN TABLE "a::ORDERS" (id INTEGER)',
+    'src/ITEMS.hdbtable': 'COLUMN TABLE "a::ITEMS" (id INTEGER)',
+    'q.sql': 'SELECT x.id FROM "a::ORDERS" x; SELECT * FROM missing;',
+  });
+  const at = 'q.sql: "a::ORD|ERS"';
+  assert.equal(ws.prepare('q.sql: FROM mis|sing'), "No file of the workspace defines 'MISSING'.");
+  assert.equal(ws.prepare('q.sql: SEL|ECT'), null);
+  assert.equal(ws.prepare('q.sql: x.i|d'), null);
+  assert.equal(ws.refused(at, 'b::X'), "'b::X' can't contain '::'.");
+  assert.equal(ws.refused(at, ' '), 'The new name is empty.');
+  assert.equal(ws.refused(at, 'ITEMS'), "'ITEMS' is already defined in src/ITEMS.hdbtable.");
+  assert.equal(ws.refused(at, 'a/b'), "'a/b' can't be a file name, and src/ORDERS.hdbtable is named after the object.");
+  assert.deepEqual(ws.rename(at, 'ORDERS'), { files: ws.rename(at, 'ORDERS').files, confirm: [] });
+});
+
+test('a rename that changes what a name reads is refused', () => {
+  const refused = (text: string): string => new Workspace({ [ORDERS[0]]: ORDERS[1], 'q.sql': text }).refused('src/def.hdbtable: TABLE ord|ers', 'sales');
+  // a `WITH` query has the new name
+  assert.equal(refused('SELECT 1 FROM dummy;\nWITH sales AS (SELECT 1 AS a FROM dummy) SELECT * FROM sales, orders'), "'sales'".toUpperCase() + ' would change how line 2 of q.sql is read.');
+  // an alias has it, and a qualifier of the table would read the alias
+  assert.equal(refused('SELECT orders.id FROM orders, t sales'), "'SALES' would change how line 1 of q.sql is read.");
+});
+
+test('the file is renamed with the object that it is named after', () => {
+  const moved = (path: string, text: string, cursor: string, name = 'sales'): string => Object.keys(new Workspace({ [path]: text }).rename(`${path}: ${cursor}`, name).files)[0];
+  assert.equal(moved('ORDERS.hdbtable', 'COLUMN TABLE orders (id INT)', 'ord|ers'), 'SALES.hdbtable');
+  assert.equal(moved('orders.hdbtable', 'COLUMN TABLE orders (id INT)', 'ord|ers'), 'sales.hdbtable');
+  assert.equal(moved('Orders.hdbtable', 'COLUMN TABLE "a::Orders" (id INT)', 'Ord|ers', 'Sales'), 'Sales.hdbtable');
+  // another name, a script, several synonyms, an entity in a context
+  assert.equal(moved('t.hdbtable', 'COLUMN TABLE orders (id INT)', 'ord|ers'), 't.hdbtable');
+  assert.equal(moved('ORDERS.sql', 'CREATE TABLE orders (id INT)', 'ord|ers'), 'ORDERS.sql');
+  assert.equal(moved('S.hdbsynonym', '{ "S": {}, "R": {} }', '"|S"', 'T'), 'S.hdbsynonym');
+  assert.equal(moved('S.hdbsynonym', '{ "S": {} }', '"|S"', 'T'), 'T.hdbsynonym');
+  assert.equal(moved('Order.hdbcds', 'context c { entity Order { key id : Integer; }; };', 'entity Or|der', 'Head'), 'Order.hdbcds');
+});
+
+// ---------------------------------------------------------------------------
+// Parameters
+// ---------------------------------------------------------------------------
+
+const PARAMETERS: Files = {
+  'p.hdbprocedure': 'PROCEDURE "a::p" (IN iv_id INT, OUT ov INT) AS BEGIN\n  ov = :iv_id;\n  IF :iv_id > 0 THEN CALL "a::p"(iv_id => 0, ov => ov); END IF;\nEND',
+  's.hdbsynonym': '{ "a::syn": { "target": { "object": "a::p" } } }',
+  'q.sql': [
+    'CALL "a::p"(iv_id => 1, ov => ?);',
+    'DO BEGIN\n  DECLARE iv_id INT;\n  CALL "a::p"("IV_ID" => :iv_id, ov => iv_id);\nEND;',
+    'CALL "a::syn"(iv_id => 1, ov => ?);',
+    'CALL "a::other"(iv_id => 1);',
+    `DO BEGIN EXEC 'CALL "a::p"(iv_id => 1)'; END;`,
+  ].join('\n'),
+};
+
+test('a parameter: its body, and the callers that pass it by name', () => {
+  const ws = new Workspace(PARAMETERS);
+  const want = {
+    files: {
+      'p.hdbprocedure': 'PROCEDURE "a::p" (IN iv_key INT, OUT ov INT) AS BEGIN\n  ov = :iv_key;\n  IF :iv_key > 0 THEN CALL "a::p"(iv_key => 0, ov => ov); END IF;\nEND',
+      'q.sql': [
+        'CALL "a::p"(iv_key => 1, ov => ?);',
+        'DO BEGIN\n  DECLARE iv_id INT;\n  CALL "a::p"("IV_KEY" => :iv_id, ov => iv_id);\nEND;',
+        'CALL "a::syn"(iv_key => 1, ov => ?);',
+        'CALL "a::other"(iv_id => 1);',
+        `DO BEGIN EXEC 'CALL "a::p"(iv_key => 1)'; END;`,
+      ].join('\n'),
+    },
+    confirm: ['q.sql:8 Dynamic SQL string'],
+  };
+  for (const cursor of ['p.hdbprocedure: IN iv|_id', 'p.hdbprocedure: ov = :iv|_id', 'q.sql: CALL "a::p"(iv|_id', 'q.sql: CALL "a::syn"(iv|_id']) {
+    assert.deepEqual(ws.rename(cursor, 'iv_key'), want, cursor);
+  }
+  assert.deepEqual(ws.references('q.sql: CALL "a::p"(iv|_id'), [
+    'p.hdbprocedure:1 iv_id', 'p.hdbprocedure:2 iv_id', 'p.hdbprocedure:3 iv_id', 'p.hdbprocedure:3 iv_id',
+    'q.sql:1 iv_id', 'q.sql:4 "IV_ID"', 'q.sql:6 iv_id', 'q.sql:8 iv_id',
+  ]);
+  assert.equal(ws.refused('p.hdbprocedure: IN iv|_id', 'ov'), "'ov' is already declared in this block.");
+});
+
+test('a parameter of a function and of a library member', () => {
+  const ws = new Workspace({
+    'f.hdbfunction': 'FUNCTION f (IN a INT) RETURNS r INT AS BEGIN r = :a; END',
+    'l.hdblibrary': 'LIBRARY l AS BEGIN\n  PUBLIC PROCEDURE run (IN a INT) AS BEGIN END;\n  PUBLIC PROCEDURE twice (IN a INT) AS BEGIN CALL run(a => :a); END;\nEND',
+    'q.hdbprocedure': 'PROCEDURE q AS BEGIN\n  USING l AS u;\n  DECLARE v INT = f(a => 1);\n  CALL u:run(a => 1);\n  CALL l:run(a => 1);\n  CALL u:twice(a => 1);\nEND',
+  });
+  assert.deepEqual(ws.rename('f.hdbfunction: IN |a', 'b').files, {
+    'f.hdbfunction': 'FUNCTION f (IN b INT) RETURNS r INT AS BEGIN r = :b; END',
+    'q.hdbprocedure': 'PROCEDURE q AS BEGIN\n  USING l AS u;\n  DECLARE v INT = f(b => 1);\n  CALL u:run(a => 1);\n  CALL l:run(a => 1);\n  CALL u:twice(a => 1);\nEND',
+  });
+  assert.deepEqual(ws.rename('l.hdblibrary: run (IN |a', 'b').files, {
+    'l.hdblibrary': 'LIBRARY l AS BEGIN\n  PUBLIC PROCEDURE run (IN b INT) AS BEGIN END;\n  PUBLIC PROCEDURE twice (IN a INT) AS BEGIN CALL run(b => :a); END;\nEND',
+    'q.hdbprocedure': 'PROCEDURE q AS BEGIN\n  USING l AS u;\n  DECLARE v INT = f(a => 1);\n  CALL u:run(b => 1);\n  CALL l:run(b => 1);\n  CALL u:twice(a => 1);\nEND',
+  });
+});
+
+test('incomplete files give what they hold and do not throw', () => {
+  const ws = new Workspace({ [ORDERS[0]]: ORDERS[1] });
+  const texts: Files = {
+    'a.sql': 'SELECT * FROM orders WHERE (orders.', 'b.hdbcds': 'namespace ; using ; context { entity orders { x : Association to', 'c.hdbsynonym': '{ "ORDERS": { "target": ',
+    'd.hdbrole': 'role orders { catalog sql object "S"."ORDERS', 'e.hdbgrants': '{ "object_privileges": [ { "name": ', 'f.hdbcalculationview': '<a><columnObject columnObjectName="ORDERS',
+    'g.hdbview': 'query = "SELECT * FROM orders', 'h.hdbprocedure': "PROCEDURE p AS BEGIN EXEC 'SELECT * FROM orders", 'i.hdbsynonymconfig': '[]', 'j.sql': '',
+  };
+  for (const [path, text] of Object.entries(texts)) {
+    for (let end = 0; end <= text.length; end++) {
+      const all = new Workspace({ [ORDERS[0]]: ORDERS[1], [path]: text.slice(0, end) });
+      all.rename('src/def.hdbtable: TABLE ord|ers', 'sales');
+    }
+  }
+  assert.deepEqual(ws.references('src/def.hdbtable: TABLE ord|ers'), ['src/def.hdbtable:1 orders']);
+});
