@@ -776,6 +776,10 @@ A relation gives no condition when
 - **Insert text:** a name alone is no expression, and `NEXTVAL` is the usual one, so the item inserts `<name>.NEXTVAL`, the word in the letter case of `hanasql.format.keywordCase`. `CURRVAL` is offered after `<name>.`. Before a `.` (`ord|.CURRVAL`) the item is the name alone. Inside a word nothing is offered.
 - **Item:** the label is the inserted text without quotes; the rest as for an object (§6.2).
 
+### 6.10 XSDS entities `[XSC]` `[XSA]`
+
+In `.xsjs` and `.xsjslib`, the strings of `$importEntity` and `$defineEntity` complete the CDS entities, tables and views of the index, and have the card of §6.4 and the definition of §6.6. The columns of the object are the fields of the entity, with the associations of §2.8 as steps to the target. The rules are in `xsjs-language-service.md` §9. These files define no objects, so the index does not read them.
+
 ---
 
 ## 7. Module Boundaries
@@ -793,7 +797,7 @@ A relation gives no condition when
 | `query-columns.ts` | none (pure) | the model of a query (`QueryShape`), `queryColumns`, `cteColumns`, `sourceColumns`: the columns a query returns, given those of the objects it reads (§3.8); `SystemViewReader`, `SystemView`; `reliableColumns`: what the diagnostics rely on of such columns (`type-rules.md` §6.4) |
 | `schema-index.ts` | `cds-columns.ts`, `query-columns.ts` (pure) | the model types, `SchemaIndex` (`set`, `delete`, `deleteUnder`, `keys`, `keysUnder`, `contentOf`, `version`, `objects`, `objectsOf`, `relations`, `relationsOf`, `lookup`, `resolve`, `resolveAll`, `follow`, `synonymTarget`, `localTarget`, `useSystemViews`, `systemView`, `synonymView`, `namespaceOf`, `hasAllColumns`, `knowsEveryColumn`, `resultOf`, `uniqueKeys`, `columnOwner`, `cdsTypes`, `withSynonymsOf`, `dependentsOf`), `changedSignatureNames`, `normalizeNamePart`, `quoteNamePart`, `referenceText` |
 | `document-cache.ts` | none (pure) | `DocumentCache`, `defineSlot` |
-| `workspace-intellisense.ts` | the index, the SQL tokenizer, the keyword sets (pure) | `getWorkspaceCompletions`, `getWorkspaceHover`, `getWorkspaceSignatures`, `activeWorkspaceParameter`, `findWorkspaceDefinitions`, `workspaceDocumentSymbols` |
+| `workspace-intellisense.ts` | the index, the SQL tokenizer, the keyword sets (pure) | `getWorkspaceCompletions`, `getWorkspaceHover`, `getWorkspaceSignatures`, `activeWorkspaceParameter`, `findWorkspaceDefinitions`, `workspaceDocumentSymbols`; the cards and item details of §6.4 and §6.2 for `src/xsjs/` |
 | `column-scope.ts` | the index, the query readers, the keyword sets (pure) | `columnPlaceAt`: the references that a position reads (§6.3); `takesSequenceValue`: whether a position takes a sequence (§6.9); `visibleSources`, `qualifiedSource`, `unqualifiedColumn`; `databaseObject`: the index object or system view of a reference. The system views come from the caller as a `SystemViewReader` (`src/sql/object-intellisense.ts`) |
 | `join-conditions.ts` | the index, the query readers, the keyword sets (pure) | `joinAt`: the tables that the condition of a join names; `conditionsBetween`, `relatedObjects`: the conditions of §6.8 |
 | `vscode-schema-index.ts` | `vscode` | the system views of the index for the target platforms and `hanasql.sql.systemObjects` now, discovery, watcher, open-document updates, the rebuild command, the providers' access to the index, `onDidChangeSignatures` (§4.4), `whenBuilt` (resolves once no build runs) |
@@ -810,6 +814,7 @@ A relation gives no condition when
 | `semantic-tokens.ts` | `vscode` | registers the semantic tokens provider, which reads the index and asks for new tokens on `onDidChangeSignatures` |
 | `sql-column-names.ts` | the query readers, the SQLScript symbol table and callees (pure) | `checkColumnNames`: the column names of the queries of a text (`type-rules.md` §16) |
 | `vscode-provider.ts` | `vscode` | passes the index to the analysis of open documents and analyzes them again on `onDidChangeSignatures` (§4.4); lends the index, `whenBuilt` and `onDidChangeSignatures` to workspace analysis (`vscode-workspace.ts`) |
+| `src/xsjs/entity-intellisense.ts` | the index, `workspace-intellisense.ts`, the XSJS token reader (pure) | `entityCompletions`, `entityTargetAt`: the features of §6.10 |
 | `intellisense-core.ts`, `providers.ts` | — | `SqlIntelliSenseOptions.schemaIndex` carries the index into completion, hover and signature help; `providers.ts` registers the definition and document symbol providers |
 
 ---
@@ -829,7 +834,7 @@ A relation gives no condition when
 - Types of the other columns of a view: expressions, calls, `CAST`, and a CDS path through an association (`e.assoc.element`) that is no foreign key column. The columns of `TABLE ... AS (SELECT ...)`.
 - Cross-file diagnostics beyond the procedure a `CALL` calls, the types of `type-rules.md` §6.4 and the sorted results of §2.7 (§4.4).
 - Rename of database objects (`sql-intellisense.md` §8.4 keeps its message).
-- XSJS and XSDS completion of database objects.
+- Database objects in the SQL strings of XSJS code. The names of XSDS entities are covered (§6.10).
 
 ---
 
