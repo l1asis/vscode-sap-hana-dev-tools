@@ -224,6 +224,7 @@ export function registerSqlIntelliSense(languages: readonly LanguageContribution
     registerStringLiteralRefactors(signatureSelector),
     ...registerWorkspaceIndexProviders(signatureSelector),
     ...schemaIndex.disposables,
+    ...objectReferences.disposables,
   ];
 }
 

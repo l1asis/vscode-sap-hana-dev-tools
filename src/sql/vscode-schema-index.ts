@@ -297,6 +297,12 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
     watcher.onDidChange(changed);
     watcher.onDidDelete((uri) => {
       const key = uri.toString();
+      // a change just made in an open document of the file would index it again
+      for (const [waiting, timer] of [...timers]) {
+        if (waiting !== key && !waiting.startsWith(`${key}/`)) continue;
+        clearTimeout(timer);
+        timers.delete(waiting);
+      }
       deleteFile(key);
       diskFiles.delete(key);
       for (const below of current.keysUnder(key)) deleteFile(below);
@@ -324,6 +330,7 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
     const next = withSystemViews(new SchemaIndex());
     building = next;
     const found = new Set<string>();
+    let complete = true;
     startWatcher();
 
     for (const folder of vscode.workspace.workspaceFolders ?? []) {
@@ -347,10 +354,14 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
         await yieldToEventLoop();
         if (token.isCancellationRequested) return;
       }
-      if (discovery.limitReached) break;
+      if (discovery.limitReached) {
+        complete = false;
+        break;
+      }
     }
     for (const doc of vscode.workspace.textDocuments) {
-      if (INDEX_LANGUAGE_SET.has(doc.languageId) && isOwnDocument(doc.uri)) next.set(doc.uri.toString(), cache.get(doc, CONTENT_SLOT));
+      const deleted = complete && !doc.isDirty && !found.has(doc.uri.toString()) && languageOfFile(doc.uri) !== undefined;
+      if (INDEX_LANGUAGE_SET.has(doc.languageId) && isOwnDocument(doc.uri) && !deleted) next.set(doc.uri.toString(), cache.get(doc, CONTENT_SLOT));
     }
     building = undefined;
     replaceCurrent(next);
