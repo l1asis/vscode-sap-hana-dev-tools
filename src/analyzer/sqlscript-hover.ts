@@ -7,6 +7,7 @@
  */
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
 import {
+  sqlScriptSymbolsAt,
   type SqlScriptOccurrence,
   type SqlScriptSpan,
   type SqlScriptSymbol,
@@ -34,33 +35,98 @@ function lineOf(text: string, offset: number): number {
   return line;
 }
 
+const join = (...xs: string[]): string => xs.filter((x) => x).join(' ');
+
+/** The word in parentheses that starts the code line of the card: the mode of a parameter, else the kind (§8.8 table). */
+function tagOf({ kind, detail }: SqlScriptSymbol): string {
+  switch (kind) {
+    case 'parameter':
+      return detail.mode ?? 'IN';
+    case 'header-declaration':
+    case 'variable':
+      return 'DECLARE';
+    case 'cursor':
+      return 'CURSOR';
+    case 'cursor-parameter':
+      return 'CURSOR PARAMETER';
+    case 'condition':
+      return 'CONDITION';
+    case 'loop-variable':
+      return 'FOR';
+    case 'table-variable':
+      return 'TABLE VARIABLE';
+    case 'transition':
+      return `${detail.transition!.records} ${detail.transition!.shape}`;
+    case 'library-variable':
+      return join(detail.access ?? '', 'VARIABLE');
+  }
+}
+
 /** The code line of the card (§8.8 table). */
 function signature(text: string, symbol: SqlScriptSymbol): string {
   const d = symbol.detail;
   const name = text.slice(symbol.start, symbol.end);
-  const join = (...xs: string[]): string => xs.filter((x) => x).join(' ');
+  const tag = `(${tagOf(symbol)})`;
   const init = d.initializer ? `${d.initializer.operator.toUpperCase() === 'DEFAULT' ? 'DEFAULT' : d.initializer.operator} ${part(text, d.initializer.value)}` : '';
   switch (symbol.kind) {
     case 'parameter':
-      return join(`(${d.mode ?? 'IN'})`, `:${name}`, part(text, d.type), init);
+      return join(tag, `:${name}`, part(text, d.type), init);
     case 'header-declaration':
     case 'variable':
-      return join('(DECLARE)', `:${name}`, d.constant ? 'CONSTANT' : '', part(text, d.type), init);
+      return join(tag, `:${name}`, d.constant ? 'CONSTANT' : '', part(text, d.type), init);
     case 'cursor':
-      return join('(CURSOR)', name, part(text, d.type), d.definition ? `FOR ${part(text, d.definition)}` : '');
+      return join(tag, name, part(text, d.type), d.definition ? `FOR ${part(text, d.definition)}` : '');
     case 'cursor-parameter':
-      return join('(CURSOR PARAMETER)', `:${name}`, part(text, d.type));
+      return join(tag, `:${name}`, part(text, d.type));
     case 'condition':
-      return join('(CONDITION)', name, d.definition ? `FOR ${part(text, d.definition)}` : '');
+      return join(tag, name, d.definition ? `FOR ${part(text, d.definition)}` : '');
     case 'loop-variable':
-      return join('(FOR)', `:${name}`, part(text, d.definition));
+      return join(tag, `:${name}`, part(text, d.definition));
     case 'table-variable':
-      return d.boundByCall || !d.definition ? join('(TABLE VARIABLE)', `:${name}`) : join('(TABLE VARIABLE)', `:${name}`, '=', part(text, d.definition));
+      return d.boundByCall || !d.definition ? join(tag, `:${name}`) : join(tag, `:${name}`, '=', part(text, d.definition));
     case 'transition':
-      return join(`(${d.transition!.records} ${d.transition!.shape})`, `:${name}`, 'ON', part(text, d.transition!.table));
+      return join(tag, `:${name}`, 'ON', part(text, d.transition!.table));
     case 'library-variable':
-      return join(`(${join(d.access ?? '', 'VARIABLE')})`, `:${name}`, d.constant ? 'CONSTANT' : '', part(text, d.type), init);
+      return join(tag, `:${name}`, d.constant ? 'CONSTANT' : '', part(text, d.type), init);
   }
+}
+
+/** The code block of the card, and where a `CALL` binds the table variable (§8.8). */
+function declarationLines(text: string, symbol: SqlScriptSymbol): string[] {
+  const lines = [`\`\`\`sql\n${signature(text, symbol)}\n\`\`\``];
+  if (symbol.kind === 'table-variable' && symbol.detail.boundByCall && symbol.detail.definition) {
+    lines.push(`Bound by \`${part(text, symbol.detail.definition)}\` at line ${lineOf(text, symbol.detail.definition.start)}.`);
+  }
+  return lines;
+}
+
+/** A variable that completion offers after `:` (§8.9). */
+export interface SqlScriptVariable {
+  /** The name as its declaration writes it, double quotes included. */
+  readonly name: string;
+  /** The mode or kind and the type: `IN INT`, `NEW ROW ON orders`. */
+  readonly detail: string;
+  readonly markdown: string;
+}
+
+/**
+ * The variables that can be read with `:` at the reference `[start, end)` (see {@link sqlScriptSymbolsAt}): the visible
+ * symbols without conditions, and with cursors only in `ROW LIKE :<cursor>`. `null` where the resolver reads no reference.
+ */
+export function getSqlScriptVariables(text: string, start: number, end: number): SqlScriptVariable[] | null {
+  const visible = sqlScriptSymbolsAt(text, start, end);
+  if (!visible) return null;
+  const rowLike = /\bROW\s+LIKE\s+$/i.test(text.slice(0, start));
+  return visible.symbols
+    .filter((s) => s.kind !== 'condition' && (s.kind !== 'cursor' || rowLike))
+    .map((s) => {
+      const { constant, type, transition } = s.detail;
+      return {
+        name: visible.text.slice(s.start, s.end),
+        detail: join(tagOf(s), constant ? 'CONSTANT' : '', part(visible.text, type), transition ? `ON ${part(visible.text, transition.table)}` : ''),
+        markdown: declarationLines(visible.text, s).join('\n\n'),
+      };
+    });
 }
 
 const VIA_TEXT: Readonly<Record<string, string>> = {
@@ -106,16 +172,12 @@ export function getSqlScriptSymbolHover(text: string, offset: number): SqlScript
   const occ = table.occurrences.find((o) => offset >= o.tokenStart && offset <= o.end);
   if (!occ || occ.kind === 'string') return null;
   const symbol = occ.symbol;
-  const lines: string[] = [];
-  if (symbol.kind === 'table-variable' && symbol.detail.boundByCall && symbol.detail.definition) {
-    lines.push(`Bound by \`${part(text, symbol.detail.definition)}\` at line ${lineOf(text, symbol.detail.definition.start)}.`);
-  }
+  const lines = declarationLines(text, symbol);
   if (occ.kind === 'ambiguous') {
     const name = text.slice(occ.start, occ.end);
     lines.push(`In a SQL statement a column named \`${name}\` takes precedence. Write \`:${name}\` to read the variable.`);
   }
   const write = lastWrite(table, occ);
   if (write) lines.push(write);
-  const markdown = [`\`\`\`sql\n${signature(text, symbol)}\n\`\`\``, ...lines].join('\n\n');
-  return { markdown, start: occ.tokenStart, end: occ.end };
+  return { markdown: lines.join('\n\n'), start: occ.tokenStart, end: occ.end };
 }

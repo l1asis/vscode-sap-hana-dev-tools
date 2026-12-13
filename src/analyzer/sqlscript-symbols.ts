@@ -408,7 +408,13 @@ class Resolver {
   /** Index of the routine's last token: no walk goes past it. */
   private limit = 0;
 
-  constructor(private readonly code: readonly Token[]) {}
+  /** The symbols visible where the probe name is looked up, innermost first (see {@link sqlScriptSymbolsAt}). */
+  visibleAtProbe: readonly SqlScriptSymbol[] | undefined;
+
+  constructor(
+    private readonly code: readonly Token[],
+    private readonly probe?: string
+  ) {}
 
   // ---- token helpers ---------------------------------------------------------------------------------------
 
@@ -527,11 +533,21 @@ class Resolver {
   }
 
   private lookup(name: string): SqlScriptSymbol | undefined {
+    if (name === this.probe) this.visibleAtProbe ??= this.visibleSymbols();
     for (let s = this.stack.length - 1; s >= 0; s--) {
       const sym = this.stack[s].names.get(name);
       if (sym) return sym;
     }
     return undefined;
+  }
+
+  /** The innermost visible symbol of each name, innermost scope first. */
+  private visibleSymbols(): SqlScriptSymbol[] {
+    const visible = new Map<string, SqlScriptSymbol>();
+    for (let s = this.stack.length - 1; s >= 0; s--) {
+      for (const [name, symbol] of this.stack[s].names) if (!visible.has(name)) visible.set(name, symbol);
+    }
+    return [...visible.values()];
   }
 
   /** The name token at `i` (a `var` token, the identifier after `:`, or a bare name). */
@@ -1007,15 +1023,7 @@ class Resolver {
       this.record(sym, k, 9, 'definite', 'read');
       return;
     }
-    const visible: SqlScriptSymbol[] = [];
-    const names = new Set<string>();
-    for (let s = this.stack.length - 1; s >= 0; s--) {
-      for (const v of this.stack[s].names.values()) {
-        if (names.has(v.name)) continue;
-        names.add(v.name);
-        if (v.kind === 'condition') visible.push(v);
-      }
-    }
+    const visible = this.visibleSymbols().filter((v) => v.kind === 'condition');
     this.undeclaredConditions.push({ name, start: tok.start, end: tok.end, routine: this.routine, visible });
   }
 
@@ -1681,33 +1689,7 @@ export function resolveSqlScriptSymbols(text: string): SqlScriptSymbolTable {
   const tokens = tokenize(text, { collapseFormatOff: false });
   const code = tokens.filter((t) => !isComment(t));
   const resolver = new Resolver(code);
-  let libraryEnd = -1;
-  let library: MutableScope | undefined;
-  const libraries: string[] = [];
-  for (let i = 0; i < code.length; i++) {
-    const t = code[i];
-    if (t.type !== 'word' || !HEADER_WORDS.has(t.text.toUpperCase())) continue;
-    const inLibrary = i < libraryEnd;
-    const prev = code[i - 1];
-    if (!inLibrary && prev && prev.text !== ';') continue;
-    const header = parseRoutineHeader(code, i, { inLibrary });
-    if (!header || header.beginIdx < 0) continue;
-    if (header.kind === 'library') {
-      let last = header.kindIdx + 1;
-      while (code[last + 1]?.text === '.' && (code[last + 2]?.type === 'word' || code[last + 2]?.type === 'qident')) last += 2;
-      const nameTok = code[last];
-      if (nameTok && (nameTok.type === 'word' || nameTok.type === 'qident')) libraries.push(normalizeSqlScriptName(nameTok));
-      libraryEnd = findBodyEnd(code, header.beginIdx);
-      library = resolver.openLibrary(header, i, libraryEnd);
-      i = header.beginIdx;
-      continue;
-    }
-    if (header.headerOnly || header.isVirtual || header.isManagementForm) continue;
-    if (header.language !== null && header.language !== 'SQLSCRIPT') continue;
-    const end = findBodyEnd(code, header.beginIdx);
-    resolver.resolveRoutine(header, i, end, inLibrary ? library : undefined);
-    i = end;
-  }
+  const libraries = resolveRoutines(code, resolver);
   const occurrences = [...resolver.occurrences].sort((a, b) => a.start - b.start);
   return {
     text,
@@ -1726,6 +1708,81 @@ export function resolveSqlScriptSymbols(text: string): SqlScriptSymbolTable {
     calls: resolver.calls,
     libraries,
   };
+}
+
+/**
+ * Resolves the routines of `code` from the token `first` on, up to the one that holds the probe of the resolver.
+ * Returns the normalized names of the libraries.
+ */
+function resolveRoutines(code: readonly Token[], resolver: Resolver, first = 0): string[] {
+  let libraryEnd = -1;
+  let library: MutableScope | undefined;
+  const libraries: string[] = [];
+  for (let i = first; i < code.length && !resolver.visibleAtProbe; i++) {
+    const t = code[i];
+    if (t.type !== 'word' || !HEADER_WORDS.has(t.text.toUpperCase())) continue;
+    const inLibrary = i < libraryEnd;
+    const prev = code[i - 1];
+    if (!inLibrary && i > first && prev && prev.text !== ';') continue;
+    const header = parseRoutineHeader(code, i, { inLibrary });
+    if (!header || header.beginIdx < 0) continue;
+    if (header.kind === 'library') {
+      let last = header.kindIdx + 1;
+      while (code[last + 1]?.text === '.' && (code[last + 2]?.type === 'word' || code[last + 2]?.type === 'qident')) last += 2;
+      const nameTok = code[last];
+      if (nameTok && (nameTok.type === 'word' || nameTok.type === 'qident')) libraries.push(normalizeSqlScriptName(nameTok));
+      libraryEnd = findBodyEnd(code, header.beginIdx);
+      library = resolver.openLibrary(header, i, libraryEnd);
+      i = header.beginIdx;
+      continue;
+    }
+    if (header.headerOnly || header.isVirtual || header.isManagementForm) continue;
+    if (header.language !== null && header.language !== 'SQLSCRIPT') continue;
+    const end = findBodyEnd(code, header.beginIdx);
+    resolver.resolveRoutine(header, i, end, inLibrary ? library : undefined);
+    i = end;
+  }
+  return libraries;
+}
+
+/** The symbols visible at a reference (see {@link sqlScriptSymbolsAt}). */
+export interface SqlScriptVisibleSymbols {
+  /** The text that was resolved: the spans of the symbols point into it. */
+  readonly text: string;
+  /** The innermost declaration of each name, innermost scope first. */
+  readonly symbols: readonly SqlScriptSymbol[];
+}
+
+/** Stands for the reference being typed; no name of the text is expected to equal it. */
+const PROBE = 'HANASQL_PROBE$_';
+
+/** Index of the last `CREATE [OR REPLACE] { PROCEDURE | FUNCTION | TRIGGER | LIBRARY }` before `offset`, or 0. */
+function lastRoutineStart(code: readonly Token[], offset: number): number {
+  const up = (i: number): string => (code[i]?.type === 'word' ? code[i].text.toUpperCase() : '');
+  let start = 0;
+  for (let i = 0; i < code.length && code[i].start < offset; i++) {
+    if (up(i) !== 'CREATE') continue;
+    const kind = up(i + 1) === 'OR' && up(i + 2) === 'REPLACE' ? i + 3 : i + 1;
+    if (/^(?:PROCEDURE|FUNCTION|TRIGGER|LIBRARY)$/.test(up(kind))) start = i;
+  }
+  return start;
+}
+
+/**
+ * The symbols visible at the reference `[start, end)`, its `:` included, which may be incomplete: a lone `:`, or the
+ * first letters of a name (§8.9). `null` where the resolver reads no reference: outside every routine it reads, and
+ * after broken code that ends its walk.
+ */
+export function sqlScriptSymbolsAt(text: string, start: number, end: number): SqlScriptVisibleSymbols | null {
+  const probed = `${text.slice(0, start)}:${PROBE}${text.slice(end)}`;
+  const code = tokenize(probed, { collapseFormatOff: false }).filter((t) => !isComment(t));
+  const resolver = new Resolver(code, PROBE);
+  resolveRoutines(code, resolver, lastRoutineStart(code, start));
+  if (!resolver.visibleAtProbe) return null;
+  // `CALL p(lt_out, :`: the statement at the cursor binds its output tables only when it is complete.
+  const boundHere = ({ detail: { boundByCall, definition } }: SqlScriptSymbol): boolean =>
+    boundByCall === true && definition !== undefined && definition.start <= start && start < definition.end;
+  return { text: probed, symbols: resolver.visibleAtProbe.filter((s) => !boundHere(s)) };
 }
 
 /**

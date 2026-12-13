@@ -41,7 +41,7 @@ import {
   type WorkspaceCompletion,
 } from './workspace-intellisense';
 import { typeFactsMarkdown } from './type-facts';
-import { getSqlScriptSymbolHover, isInSqlScriptRoutine } from '../analyzer/sqlscript-hover';
+import { getSqlScriptSymbolHover, getSqlScriptVariables, isInSqlScriptRoutine } from '../analyzer/sqlscript-hover';
 import { SQL_LANGUAGES } from '../formatter/dispatch';
 import {
   BLOCK_SNIPPETS,
@@ -315,6 +315,10 @@ function parseUsingLibraries(masked: string): Map<string, string> {
   return aliases;
 }
 
+/**
+ * The variables that patterns find in the text before `limitOffset`: the fallback of hover and completion where the
+ * SQLScript resolver reads nothing (sql-intellisense.md §8.8, §8.9).
+ */
 export function extractSqlLocalVariables(masked: string, limitOffset: number): readonly SqlLocalVariable[] {
   const slice = masked.slice(0, limitOffset);
   const vars = new Map<string, SqlLocalVariable>();
@@ -715,6 +719,10 @@ export function getSqlCompletions(
       ? objects.items.map((o) => fromObjectCompletion(o, '0'))
       : null;
   if (objects && !sysObjects) return objects.items.map((o) => fromObjectCompletion(o, '0'));
+  // A delimited variable name after `:"` (§8.9)
+  const quotedVariable = state.inDoubleQuote ? QUOTED_VARIABLE_RE.exec(text.slice(0, offset)) : null;
+  const quotedVariables = quotedVariable && getVariableCompletions(text, quotedVariable.index, offset);
+  if (quotedVariables) return quotedVariables;
   // Objects and columns of the workspace schema index (workspace-index.md §6.2), columns of system views (§7.3)
   const workspace = getWorkspaceCompletions(
     text,
@@ -775,9 +783,9 @@ export function getSqlCompletions(
         .map((m) => toFunctionCompletion(m, text, offset, options, '0'));
     }
 
-    // Local parameter / declared variable reference `:<var>`
-    const locals = extractSqlLocalVariables(masked, wordStart);
-    return locals
+    const visible = getVariableCompletions(text, colonPos, offset);
+    if (visible) return visible;
+    return extractSqlLocalVariables(masked, wordStart)
       .filter((v) => !lowerPrefix || v.name.toLowerCase().startsWith(lowerPrefix))
       .map((v) => ({
         label: `:${v.name}`,
@@ -886,6 +894,38 @@ export function getSqlCompletions(
 
   candidates.push(...getBlockSnippetCompletions(text, wordStart, lowerPrefix, options));
   return candidates;
+}
+
+/** `:"` and the started name after it, but not the member of a library (`lib:"`, `"lib":"`) or `::"`. */
+const QUOTED_VARIABLE_RE = /(?<![A-Za-z0-9_$#":]):"(?:[^"]|"")*$/;
+
+/**
+ * The SQLScript variables visible at `offset`, where the name after the `:` at `colon` is typed (§8.9); `null` where
+ * the resolver reads no reference. After `:"` only delimited names are offered.
+ */
+function getVariableCompletions(text: string, colon: number, offset: number): SqlCompletionCandidate[] | null {
+  const typed = text.slice(colon + 1, offset).toLowerCase();
+  const quoted = typed.startsWith('"');
+  let end = offset;
+  while (end < text.length && SQL_IDENT_RE.test(text[end])) end++;
+  if (quoted && text[end] === '"') end++;
+  const variables = getSqlScriptVariables(text, colon, end);
+  if (!variables) return null;
+  return variables.flatMap((v) => {
+    const filterText = quoted ? v.name : v.name.replace(/^"|"$/g, '');
+    if (!filterText.toLowerCase().startsWith(typed)) return [];
+    return [{
+      label: `:${v.name}`,
+      insertText: v.name,
+      filterText,
+      kind: 'variable' as const,
+      detail: v.detail,
+      documentation: v.markdown,
+      sortPrefix: '0',
+      replaceStart: colon + 1,
+      replaceEnd: quoted && text[offset] === '"' ? offset + 1 : offset,
+    }];
+  });
 }
 
 /**
