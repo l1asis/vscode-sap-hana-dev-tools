@@ -472,6 +472,8 @@ Inside the parentheses of `<schema>.<name>(` for a cataloged procedure with para
 > Source: SAP HANA SQLScript Reference for SAP HANA Platform, "Anonymous Block" § Syntax, "CREATE FUNCTION" § Syntax (`<return_parameter_list>`)
 > Source: SAP HANA Cloud, SAP HANA SQLScript Reference, "Variable Scope Nesting", "Referencing Variables", "USING and INTO Clauses in DSQL" (QRC 3/2026, same rules as the Platform topics)
 > Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "Introduction to SQL" § Identifiers and case sensitivity
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "CREATE TRIGGER Statement (Data Definition)" § Syntax Elements (`<transition_variable>`, `<transition_table>`), § Description; SAP HANA Cloud, SAP HANA Database SQL Reference Guide, the same topic (QRC 3/2026)
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "User-Defined Libraries" § Syntax (`<lib_var_decl>`), § Limitations, "Library Members" § Library Member Variable, § Resolving Unqualified Names; SAP HANA Cloud, SAP HANA SQLScript Reference, the same topics (QRC 3/2026)
 
 ### 8.1 Features
 
@@ -483,7 +485,7 @@ Inside the parentheses of `<schema>.<name>(` for a cataloged procedure with para
 | Document Highlight | `DocumentHighlightProvider` | the definite occurrences, kind `Write` or `Read` as in §8.3 |
 
 - **Languages:** `hanasql`, `sql`, `hdbprocedure`, `hdbfunction`, `hdbtablefunction`, `hdbtrigger`, `hdblibrary` (from §1.1), gated by `hanasql.sql.enableIntelliSense`.
-- **Where:** inside a routine with a SQLScript body (`CREATE PROCEDURE`, `CREATE FUNCTION`, `CREATE TRIGGER`, headerless HDI routines, `DO [(...)] BEGIN ... END`). A file may hold several routines, each with its own symbols. Outside a body, all four features return nothing.
+- **Where:** inside a routine with a SQLScript body (`CREATE PROCEDURE`, `CREATE FUNCTION`, `CREATE TRIGGER`, headerless HDI routines, `DO [(...)] BEGIN ... END`). A file may hold several routines, each with its own symbols. Outside a body, all four features return nothing, except on the declaration of a library variable (§8.2).
 - **Comments** never hold occurrences. Strings hold only the dynamic SQL placeholders of §8.3 row 11. The literals of an `EXEC` / `EXECUTE IMMEDIATE` expression are read in order as one SQL text, so a nested `''...''` literal may open in one literal and close in a later one (`'... WHERE c = ''' || :v || ''' AND d = :w'`: `:w` is a placeholder).
 
 ### 8.2 Symbols and scopes
@@ -500,10 +502,20 @@ Names compare normalized: an undelimited identifier upper-cased, a delimited one
 | Condition | `DECLARE <name> CONDITION [FOR SQL_ERROR_CODE <n>]` | the enclosing block |
 | Loop variable | `FOR <name> IN ... DO`, `FOR <name> AS <cursor> ... DO` | the loop, `DO` to `END FOR` (see below) |
 | Implicit table variable | `<name> = <subquery>` (or another table expression: `CE_*`, `APPLY_FILTER`, `UNNEST`, `MAP_MERGE`, `:<table_variable>`) or a bare whole argument of `CALL` (an output table, `CALL p(:it_in, lt_out)`), with no visible declaration of `<name>`; the first binding is the definition, and its own value does not see it (`lt = SELECT * FROM lt` reads the table `LT`) | the routine body |
+| Transition row or table | `{ OLD \| NEW } { ROW \| TABLE } [AS] <name>` in the `REFERENCING` clause of a trigger | the trigger body |
+| Library variable | `{ PUBLIC \| PRIVATE } VARIABLE <name> [CONSTANT] <type> [<default>]` in a `LIBRARY` body | every member routine of the library |
 
-**Blocks that open a scope:** `BEGIN ... END`; each branch of an `IF` (`THEN`, each `ELSEIF ... THEN`, `ELSE`, up to the next branch or `END IF`); `LOOP ... END LOOP`; `WHILE ... DO ... END WHILE`; `FOR ... DO ... END FOR`. The grammar places `<proc_decl_list>` at the start of each, so a declaration covers its whole block. The parameters, the header declarations and the declarations of the outermost `BEGIN ... END` share one scope. A `FOR` loop opens two: the loop variable's, and inside it the scope of the loop body's declarations, so a `DECLARE` in the body hides the loop variable instead of clashing with it. An inner declaration hides an outer one of the same name until its block ends. A handler body (`DECLARE EXIT | CONTINUE HANDLER FOR ... <stmt>`) sees the declarations of the block that declares the handler.
+**Blocks that open a scope:** `BEGIN ... END`; each branch of an `IF` (`THEN`, each `ELSEIF ... THEN`, `ELSE`, up to the next branch or `END IF`); `LOOP ... END LOOP`; `WHILE ... DO ... END WHILE`; `FOR ... DO ... END FOR`. The grammar places `<proc_decl_list>` at the start of each, so a declaration covers its whole block. The parameters, the transition rows and tables, the header declarations and the declarations of the outermost `BEGIN ... END` share one scope. A `FOR` loop opens two: the loop variable's, and inside it the scope of the loop body's declarations, so a `DECLARE` in the body hides the loop variable instead of clashing with it. An inner declaration hides an outer one of the same name until its block ends. A handler body (`DECLARE EXIT | CONTINUE HANDLER FOR ... <stmt>`) sees the declarations of the block that declares the handler.
 
 **Loop variable with the name of a visible symbol.** The reference's `FOR` example declares the loop variable's name first and reads it after `END FOR`, without stating whether the loop variable is that same variable. The resolver therefore links the loop variable to the visible symbol: one symbol, renamed together. That keeps the code's meaning under either reading. Only when no symbol of that name is visible is the loop variable a symbol of its own.
+
+**Transition rows and tables.** A row is read by its fields (`:new_row.id`), a table like a table variable (`FROM :new_tab`). Both have the columns of the trigger's table or view; completion, hover and definition after `:new_row.` take them from the workspace index (`workspace-index.md` §6.3), and the type model does, too (`type-rules.md` §6.2). The names `OLD` and `NEW` are allowed (`NEW ROW NEW`).
+
+**Library variables.** The library has a scope of its own around its member routines, so the members share its variables. Other libraries and routines of the same file do not see them. The grammar puts the variables before the first member; one that follows a member (`HANA-SYN-028`) resolves all the same.
+
+- A parameter, `DECLARE` variable or `FOR` loop variable of a member with the name of a library variable is a symbol of its own and hides it in its scope. The linking of loop variables above does not apply to library variables.
+- Library variables have scalar types only. A query or table expression assigned to the name of one (`v = SELECT ...`) therefore declares an implicit table variable of the member. `v = :x` writes the library variable.
+- `<library>:<variable>`, the form that other code uses, is no occurrence (§8.7).
 
 ### 8.3 Occurrences
 
@@ -560,6 +572,7 @@ When several apply, the message is chosen in this order: same block, loop variab
 | ambiguous occurrence (§8.3 row 10) | `May be a column with the same name (no ':' prefix)` |
 | string placeholder (§8.3 row 11) | `Dynamic SQL placeholder` |
 | the declaration of a parameter | `Changes the routine signature: callers that pass '<old> =>' are not updated` |
+| the declaration of a `PUBLIC` library variable | `Changes the public members of the library: references '<library>:<old>' are not updated` |
 
 A rename whose edits are all definite is applied at once.
 
@@ -595,7 +608,8 @@ END;
 
 - Columns, table aliases, row fields and table-type columns.
 - Database objects, and every cross-file edit: named-argument callers of a renamed parameter, object names in `.hdbgrants` / `.hdbrole`.
-- Library member variables (`<lib>:<var>`) and global session variables.
+- References to a library variable from outside its library (`<library>:<variable>`), in the same file too, and global session variables.
+- `HANA-LINT-003` – `007`, the naming conventions and `HANA-LINT-404` do not read transition rows and tables or library variables: an unused or repeated one is not reported.
 - XSJS (`.xsjs`, `.xsjslib`): rename and references come from VS Code's TypeScript service, not from the XSJS formatter's virtual document, which gets syntax-only features (`xsjs-language-service.md` §1, §4.2).
 
 ### 8.8 Hover
@@ -613,13 +627,15 @@ Hover over any occurrence of §8.3 (the declaration, a `:name` reference, a bare
 | Condition | `(CONDITION) <name> [FOR SQL_ERROR_CODE <n>]` |
 | Loop variable | `(FOR) :<name> IN [REVERSE] <from> .. <to>`, `(FOR) :<name> AS <cursor> [(<args>)]` |
 | Implicit table variable | `(TABLE VARIABLE) :<name> = <value>` for an assignment; `(TABLE VARIABLE) :<name>` for a `CALL` output, with the line *Bound by* `<call>` *at line &lt;n&gt;.* |
+| Transition row or table | `(OLD \| NEW ROW \| TABLE) :<name> ON <table>`, such as `(NEW ROW) :new_row ON orders` |
+| Library variable | `(PUBLIC \| PRIVATE VARIABLE) :<name> [CONSTANT] <type> [DEFAULT \| = \| := <value>]` |
 
 Cursors and conditions are written without `:`, because the code names them without it. A loop variable linked to a visible symbol (§8.2) is that symbol, so its card is the symbol's.
 
 **Lines under the code block**, in this order:
 
 1. On an ambiguous occurrence (§8.3 row 10): *In a SQL statement a column named* `<name>` *takes precedence. Write* `:<name>` *to read the variable.*
-2. For a symbol that is not `CONSTANT`: the latest definite write before the hovered token, in text order, when it is not the declaration. An assignment (row 4) shows *Last assignment above, line &lt;n&gt;:* followed by the statement in code, without its `;`. The other writes show *Last write above, line &lt;n&gt;:* followed by `<what>`, where `<what>` is `SELECT ... INTO` or `FETCH ... INTO` or `EXEC ... INTO` (row 5), `a table variable operation` (row 3), `an argument of CALL` or `an argument of EXEC ... USING` (row 7), or `the FOR loop` (a linked loop variable). Text order is not control flow: the line says "above", and a write in a loop or branch counts as well.
+2. For a symbol that is not `CONSTANT`: the latest definite write before the hovered token, in text order, when it is not the declaration. An assignment (row 4) shows *Last assignment above, line &lt;n&gt;:* followed by the statement in code, without its `;`. The other writes show *Last write above, line &lt;n&gt;:* followed by `<what>`, where `<what>` is `SELECT ... INTO` or `FETCH ... INTO` or `EXEC ... INTO` (row 5), `a table variable operation` (row 3), `an argument of CALL` or `an argument of EXEC ... USING` (row 7), or `the FOR loop` (a linked loop variable). Text order is not control flow: the line says "above", and a write in a loop or branch counts as well. Only writes of the routine that holds the hovered token count: another member that writes a library variable may run later, or never.
 
 ## 9. Block Snippets `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 

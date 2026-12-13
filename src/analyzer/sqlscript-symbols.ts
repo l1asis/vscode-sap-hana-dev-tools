@@ -1,7 +1,8 @@
 /**
  * Local symbols of SQLScript bodies `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`: parameters, header declarations,
- * `DECLARE` variables, cursors, cursor parameters, conditions, `FOR` loop variables and implicit table variables,
- * with their nested block scopes and the classified occurrences of each.
+ * `DECLARE` variables, cursors, cursor parameters, conditions, `FOR` loop variables, implicit table variables, the
+ * transition rows and tables of a trigger and the variables of a library, with their nested block scopes and the
+ * classified occurrences of each.
  *
  * Spec: `docs/specs/diagnostics/sql-intellisense.md` §8. The resolver feeds Rename, Find All References, Go to
  * Definition and Document Highlight (`src/analyzer/sqlscript-rename.ts`, `src/sql/providers.ts`). It works on
@@ -13,7 +14,7 @@
 import { FUNCTIONS, KEYWORDS, RESERVED, TYPES } from '../formatter/keywords';
 import { tokenize, type Token } from '../formatter/tokenizer';
 import { CE_FUNCTIONS, HEADER_WORDS, TABLE_FUNCTIONS, TABLE_VARIABLE_METHODS } from './keyword-sets';
-import { parseRoutineHeader, type ParsedRoutineHeader } from './sql-header';
+import { parseRoutineHeader, type HeaderTransition, type ParsedRoutineHeader } from './sql-header';
 import { isGeneratedRowEnd } from './sql-lexical';
 
 export type SqlScriptSymbolKind =
@@ -24,7 +25,9 @@ export type SqlScriptSymbolKind =
   | 'cursor-parameter'
   | 'condition'
   | 'loop-variable'
-  | 'table-variable';
+  | 'table-variable'
+  | 'transition'
+  | 'library-variable';
 
 export interface SqlScriptScope {
   readonly id: number;
@@ -43,11 +46,11 @@ export interface SqlScriptRoutine {
   readonly name: string;
   /** The normalized name parts before the last, joined with `.` (`DEMO` for `demo.p_x`); `''` when there are none. */
   readonly qualifier: string;
-  /** What the header creates. */
-  readonly kind: 'procedure' | 'function' | 'trigger' | 'do';
+  /** What the header creates. `library`: the body around the member routines, which holds the library variables. */
+  readonly kind: 'procedure' | 'function' | 'trigger' | 'do' | 'library';
   /** `false` when a parameter of the header could not be read as `[IN | OUT | INOUT] <name> <type> ...`. */
   readonly parametersRead: boolean;
-  /** A member routine of a `LIBRARY` body, whose library variables are no symbols of the resolver. */
+  /** A member routine of a `LIBRARY` body. */
   readonly inLibrary: boolean;
   /** A function's text after `RETURNS`, up to the next header clause, `AS` or `BEGIN`. */
   readonly returns?: SqlScriptSpan;
@@ -108,6 +111,10 @@ export interface SqlScriptSymbolDetail {
   readonly boundByCall?: boolean;
   /** For `boundByCall`: the argument that binds it. */
   readonly boundBy?: SqlScriptCallArgument;
+  /** Transition row or table: the records it holds, and the subject table of the trigger, whose columns it has. */
+  readonly transition?: { readonly records: 'OLD' | 'NEW'; readonly shape: 'ROW' | 'TABLE'; readonly table: SqlScriptSpan };
+  /** Access mode of a library variable; absent when the declaration does not write one. */
+  readonly access?: 'PUBLIC' | 'PRIVATE';
 }
 
 /** The statement behind a write (§8.8 last write). */
@@ -125,6 +132,7 @@ export interface SqlScriptSymbol {
   readonly nameStart: number;
   readonly nameEnd: number;
   readonly scope: SqlScriptScope;
+  /** The routine that declares the symbol; for a library variable the library, which is none of `routines`. */
   readonly routine: SqlScriptRoutine;
   readonly detail: SqlScriptSymbolDetail;
 }
@@ -626,7 +634,32 @@ class Resolver {
 
   // ---- routines --------------------------------------------------------------------------------------------
 
-  resolveRoutine(header: ParsedRoutineHeader, startIdx: number, endIdx: number, inLibrary = false): void {
+  /**
+   * Declares the variables of the library whose body is `[header.beginIdx, endIdx]`, in a scope of their own around the
+   * member routines (§8.2): `[PUBLIC | PRIVATE] VARIABLE <name> [CONSTANT] <type> [<default>]`. Every member sees all
+   * of them, also one declared after it (`HANA-SYN-028`).
+   */
+  openLibrary(header: ParsedRoutineHeader, startIdx: number, endIdx: number): MutableScope {
+    this.enter(header, startIdx, endIdx);
+    this.stack = [];
+    const scope = this.pushScope(startIdx);
+    this.objectName(header.kindIdx + 1);
+    for (let k = header.beginIdx + 1; k < endIdx; k++) {
+      if (this.up(k) === 'BEGIN') {
+        k = findBodyEnd(this.code, k);
+      } else if (this.up(k) === 'VARIABLE' && this.isName(k + 1) && (this.text(k - 1) === ';' || this.is(k - 1, /^(?:PUBLIC|PRIVATE|BEGIN)$/))) {
+        const access = this.is(k - 1, /^(?:PUBLIC|PRIVATE)$/) ? { access: this.up(k - 1) as 'PUBLIC' | 'PRIVATE' } : {};
+        const end = this.findStop(k + 2, (j) => this.is(j, /^(?:PUBLIC|PRIVATE)$/), endIdx);
+        this.typedDeclaration('library-variable', [k + 1], k + 2, end, access);
+        k = end - 1;
+      }
+    }
+    this.stack = [];
+    return scope;
+  }
+
+  /** Makes `[startIdx, endIdx]` the current routine. */
+  private enter(header: ParsedRoutineHeader, startIdx: number, endIdx: number, inLibrary = false): void {
     // An unclosed body (still being typed) runs to the last token; `endIdx` is then one past it.
     this.limit = Math.min(endIdx, this.code.length - 1);
     let last = header.kindIdx + 1;
@@ -639,14 +672,19 @@ class Resolver {
       bodyStart: this.code[header.beginIdx].start,
       name: nameTok && (nameTok.type === 'word' || nameTok.type === 'qident') ? normalizeSqlScriptName(nameTok) : '',
       qualifier: nameTok ? this.qualifierOf(header.kindIdx + 1, last) : '',
-      kind: header.kind === 'library' ? 'procedure' : header.kind,
+      kind: header.kind,
       parametersRead: header.paramOpenIdx < 0 || (header.paramCloseIdx >= 0 && this.segments(header.paramOpenIdx + 1, close).every(([a, b]) => this.parameterName(a, b) >= 0)),
       inLibrary,
     };
     const returns = header.returnsIdx >= 0 ? this.span(header.returnsIdx + 1, this.returnsEnd(header) - 1) : undefined;
     if (returns) this.routine = { ...this.routine, returns };
+  }
+
+  /** `library`: the scope of the library variables, for a member routine. */
+  resolveRoutine(header: ParsedRoutineHeader, startIdx: number, endIdx: number, library?: MutableScope): void {
+    this.enter(header, startIdx, endIdx, library !== undefined);
     this.routines.push(this.routine);
-    this.stack = [];
+    this.stack = library ? [library] : [];
     this.root = this.pushScope(startIdx);
 
     if (header.kind !== 'do') this.objectName(header.kindIdx + 1);
@@ -655,6 +693,7 @@ class Resolver {
       this.parameters(header.paramOpenIdx + 1, close);
     }
     this.returns(header);
+    if (header.subject) this.transitions(header.transitions, header.subject);
     for (const decl of header.declarations) {
       const first = this.up(decl.startIdx) === 'DECLARE' ? decl.startIdx + 1 : decl.startIdx;
       this.declaration(first, true);
@@ -716,6 +755,17 @@ class Resolver {
       } else {
         this.typeRegion(a, b);
       }
+    }
+  }
+
+  /** The transition rows and tables of a trigger: `REFERENCING { OLD | NEW } { ROW | TABLE } [AS] <name>` (§8.2). */
+  private transitions(list: readonly HeaderTransition[], [first, next]: readonly [number, number]): void {
+    this.objectName(first);
+    const table = this.span(first, next - 1);
+    if (!table) return;
+    for (const { records, shape, nameIdx } of list) {
+      // `NEW ROW FOR EACH ROW`: the name is still missing
+      if (this.isName(nameIdx)) this.declare('transition', nameIdx, this.root, { transition: { records, shape, table } });
     }
   }
 
@@ -860,7 +910,9 @@ class Resolver {
     const doIdx = this.findStop(k, (j) => this.up(j) === 'DO', endIdx);
     this.walk(k, doIdx, 'imperative');
 
-    const existing = this.lookup(normalizeSqlScriptName(this.code[i + 1]));
+    const visible = this.lookup(normalizeSqlScriptName(this.code[i + 1]));
+    // A loop variable of a member routine hides a library variable.
+    const existing = visible?.kind === 'library-variable' ? undefined : visible;
     const varScope = this.pushScope(i);
     if (existing) this.record(existing, i + 1, 4, 'definite', 'write', false, { via: 'FOR', effectiveAt: this.code[doIdx]?.end });
     else this.declare('loop-variable', i + 1, varScope, { definition: this.span(i + 2, doIdx - 1) });
@@ -923,6 +975,12 @@ class Resolver {
       this.declare('condition', i, undefined, this.up(k + 1) === 'FOR' ? { definition: this.span(k + 2, end - 1) } : {});
       return end;
     }
+    this.typedDeclaration(header ? 'header-declaration' : 'variable', names, k, end);
+    return end;
+  }
+
+  /** Declares `names` with the text `[k, end)` after them: `[CONSTANT] <type> [(DEFAULT | = | :=) <value>]`. */
+  private typedDeclaration(kind: SqlScriptSymbolKind, names: readonly number[], k: number, end: number, extra: SqlScriptSymbolDetail = {}): void {
     const constant = this.up(k) === 'CONSTANT';
     if (constant) k++;
     const typeEnd = this.findStop(k, (j) => this.up(j) === 'DEFAULT' || this.text(j) === '=' || this.text(j) === ':=', end);
@@ -930,12 +988,12 @@ class Resolver {
     if (typeEnd < end) this.walk(typeEnd + 1, end, this.isQueryStart(typeEnd + 1) ? 'sql' : 'imperative');
     const value = typeEnd < end ? this.span(typeEnd + 1, end - 1) : undefined;
     const detail: SqlScriptSymbolDetail = {
+      ...extra,
       ...(constant ? { constant } : {}),
       type: this.span(k, typeEnd - 1),
       ...(value ? { initializer: { operator: this.text(typeEnd), value } } : {}),
     };
-    for (const n of names) this.declare(header ? 'header-declaration' : 'variable', n, undefined, detail);
-    return end;
+    for (const n of names) this.declare(kind, n, undefined, detail);
   }
 
   /** A condition name at `k` (§8.3 row 9); one that names no visible symbol is undeclared (`HANA-LINT-406`). */
@@ -1037,7 +1095,11 @@ class Resolver {
 
     const rhs = j + 1;
     const table = this.isTableExpression(rhs, end);
-    const sym = this.lookup(normalizeSqlScriptName(this.code[i]));
+    const visible = this.lookup(normalizeSqlScriptName(this.code[i]));
+    // A library variable is scalar: a query assigned to its name declares a table variable of the member (§8.2).
+    const single = end - rhs === (this.isColonQident(rhs) ? 2 : 1);
+    const hides = visible?.kind === 'library-variable' && table && !single && indexes.length === 0 && fields.length === 0;
+    const sym = hides ? undefined : visible;
     const statement = this.span(i, end - 1);
     if (sym) this.record(sym, i, 4, 'definite', 'write', false, { statement, effectiveAt: statement?.end });
     const value = this.span(rhs, end - 1);
@@ -1563,6 +1625,7 @@ export function resolveSqlScriptSymbols(text: string): SqlScriptSymbolTable {
   const code = tokens.filter((t) => !isComment(t));
   const resolver = new Resolver(code);
   let libraryEnd = -1;
+  let library: MutableScope | undefined;
   const libraries: string[] = [];
   for (let i = 0; i < code.length; i++) {
     const t = code[i];
@@ -1578,13 +1641,14 @@ export function resolveSqlScriptSymbols(text: string): SqlScriptSymbolTable {
       const nameTok = code[last];
       if (nameTok && (nameTok.type === 'word' || nameTok.type === 'qident')) libraries.push(normalizeSqlScriptName(nameTok));
       libraryEnd = findBodyEnd(code, header.beginIdx);
+      library = resolver.openLibrary(header, i, libraryEnd);
       i = header.beginIdx;
       continue;
     }
     if (header.headerOnly || header.isVirtual || header.isManagementForm) continue;
     if (header.language !== null && header.language !== 'SQLSCRIPT') continue;
     const end = findBodyEnd(code, header.beginIdx);
-    resolver.resolveRoutine(header, i, end, inLibrary);
+    resolver.resolveRoutine(header, i, end, inLibrary ? library : undefined);
     i = end;
   }
   const occurrences = [...resolver.occurrences].sort((a, b) => a.start - b.start);

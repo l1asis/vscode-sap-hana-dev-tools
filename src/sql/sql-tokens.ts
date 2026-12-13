@@ -111,6 +111,8 @@ function symbolType(table: SqlScriptSymbolTable, symbol: SqlScriptSymbol): SqlTo
       return 'sqlCondition';
     case 'table-variable':
       return 'sqlTableVariable';
+    case 'transition':
+      return symbol.detail.transition?.shape === 'TABLE' ? 'sqlTableVariable' : 'variable';
     default:
       return declaresTable(table, symbol) ? 'sqlTableVariable' : 'variable';
   }

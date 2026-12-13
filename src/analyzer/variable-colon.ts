@@ -28,7 +28,7 @@ function isValueSymbol(s: SqlScriptSymbol): boolean {
 
 /** A table variable, or a parameter / variable of a `TABLE (...)`, `LIKE ...` or user-defined (table) type. */
 function isTableLike(table: SqlScriptSymbolTable, s: SqlScriptSymbol): boolean {
-  if (s.kind === 'table-variable') return true;
+  if (s.kind === 'table-variable' || s.detail.transition?.shape === 'TABLE') return true;
   if (s.kind !== 'parameter' && s.kind !== 'variable' && s.kind !== 'header-declaration') return false;
   const type = s.detail.type ? table.text.slice(s.detail.type.start, s.detail.type.end).trim() : '';
   const first = /^"?([^\s("]+)/.exec(type)?.[1]?.toUpperCase() ?? '';
@@ -124,6 +124,8 @@ function checkOccurrence(
   if (!isValueSymbol(o.symbol) || o.tokenStart !== o.start) return; // already `:name`
   const name = table.text.slice(o.start, o.end);
   if (o.row === 10) {
+    // Declared away from the statement, and often named like a column or alias (`status`, `n.id` with `FROM t n`).
+    if (o.symbol.kind === 'library-variable' || o.symbol.kind === 'transition') return;
     // `WHERE country = :country`: the statement reads the variable with ':', so the bare name is the column.
     if (inSameStatement(table, semis, o.symbol, o.start, (x) => x.tokenStart !== x.start)) return;
     // `SELECT name INTO name FROM t`: the statement writes the variable from the column of that name.
@@ -159,8 +161,10 @@ export function checkVariableColon(text: string, mode: VariableColonMode, out: A
   }
   for (const t of table.tableNames) {
     if (!isTableLike(table, t.symbol)) continue;
-    // `lt = SELECT * FROM lt`: the statement fills the variable from the table of the same name.
-    if (inSameStatement(table, semis, t.symbol, t.start, (x) => x.access === 'write')) continue;
+    // `lt = SELECT * FROM lt`: the statement fills the variable from the table of the same name. The first statement of a
+    // trigger body reaches back over the header, whose `REFERENCING` fills nothing.
+    const fills = (x: SqlScriptOccurrence): boolean => x.access === 'write' && !(x.declaration && x.symbol.kind === 'transition');
+    if (inSameStatement(table, semis, t.symbol, t.start, fills)) continue;
     const name = text.slice(t.start, t.end);
     report(out, 'warning', `'${name}' after ${t.keyword} names a database table, not the table variable. Write ':${name}' to use the variable.`, t.start, t.end, false);
   }

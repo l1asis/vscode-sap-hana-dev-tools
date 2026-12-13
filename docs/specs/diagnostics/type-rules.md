@@ -78,11 +78,11 @@ Each finding spans the written name (without `:`). A symbol written several time
 > Source: SAP HANA SQLScript Reference for SAP HANA Platform, "Scalar Variables" § Syntax, "Table Variable Type Definition" § Signature; SAP HANA Cloud, SAP HANA SQLScript Reference, the same topics
 
 - **Facts:** `DECLARE <name> [, <name>]... CONSTANT <type> <default>` declares a scalar, row, array or table variable whose value is the default. A `CONSTANT` table variable is read-only: it cannot be assigned again, and its declaration needs a default.
-- **Trigger:** a write (§3) to a symbol declared with `CONSTANT`: a `DECLARE` in the body, or a declaration in the routine header.
+- **Trigger:** a write (§3) to a symbol declared with `CONSTANT`: a `DECLARE` in the body, a declaration in the routine header, or a `VARIABLE <name> CONSTANT` of the library that the routine is a member of.
 - **Severity:** `error`.
 - **Message:** `Cannot write to constant '<name>': a CONSTANT keeps the value of its declaration.`
 - **Not reported:** a write to an inner variable of the same name that hides the constant (scopes: `sql-intellisense.md` §8.2); a read of the constant.
-- **Out of scope:** `VARIABLE <name> CONSTANT` members of a `.hdblibrary` are not symbols of the resolver (§8.1), so a write to one is not checked.
+- **Out of scope:** a write from outside the library (`<library>:<name> = 1;`), which is no occurrence (`sql-intellisense.md` §8.7).
 
 ```sql
 DO BEGIN
@@ -178,8 +178,8 @@ END;
 - **Not reported:**
   - a table variable declared by its assignment (above), and a name that a `CALL` output binds first (`CALL p(lt_out)`);
   - a call alone of a user-defined function that the index does not settle (§6.4): a table function, a function with several return values, a function of the analyzed file (§8.4), a library member, a reference with no match or several, and every call without the index. A function's return type that changes in another file re-analyzes the callers (`workspace-index.md` §4.4);
-  - a row field target (`lr.c = 1;`): a trigger's transition row is no symbol of the resolver;
-  - assignments in a member routine of a `LIBRARY` body, whose library variables are no symbols of the resolver (`sql-intellisense.md` §8.1);
+  - a target with a field (`lr.c = 1;`, `lt.c[2] = 1;`): the name before the `.` may be a schema (`app.lib:v = 1;`);
+  - a library variable in a member routine of its library (`sql-intellisense.md` §8.2);
   - a target in an `INTO` list, and a multiple assignment `(a, b) = f(...)`.
 
 ```sql
@@ -216,8 +216,7 @@ END;
   - a word after `SIGNAL` or `RESIGNAL` that neither ends the statement nor comes before `SET`, and names no condition: it starts the next statement after a missing `;` (`RESIGNAL` / `CALL p();`, `HANA-SYN-025`);
   - a name that a variable, parameter or cursor in scope has: the resolver finds that symbol, and the reference does not say how SAP HANA reads it there;
   - a statement outside a routine body, where no scope is known;
-  - a routine with `##IF` / `##ifdef` conditional compilation: the resolver reads the sections one after the other, so a section that closes a block of its own shifts the scopes it sees;
-  - a member routine of a `LIBRARY` body, whose library variables are no symbols of the resolver (`sql-intellisense.md` §8.1).
+  - a routine with `##IF` / `##ifdef` conditional compilation: the resolver reads the sections one after the other, so a section that closes a block of its own shifts the scopes it sees.
 
 ```sql
 CREATE PROCEDURE p_signal (IN iv_qty INT)
@@ -292,7 +291,7 @@ The typer reads the type text of a declaration (`SqlScriptSymbolDetail.type`, `s
 | `AUTO` | the type of the default value (§8), without its literal |
 | a trailing `NOT NULL` | ignored |
 
-A symbol's type by its kind (`sql-intellisense.md` §8.1): a parameter, header declaration, `DECLARE` variable and cursor parameter take their declared type; a cursor is `cursor`; an implicit table variable is `table` with the columns of §6.5, and one that a `CALL` binds to an `OUT` table parameter of a known procedure (§11.2) takes that parameter's type, columns included; a condition and a `FOR` loop variable are `unknown` (the guides give the loop variable no type).
+A symbol's type by its kind (`sql-intellisense.md` §8.1): a parameter, header declaration, `DECLARE` variable and cursor parameter take their declared type; a cursor is `cursor`; an implicit table variable is `table` with the columns of §6.5, and one that a `CALL` binds to an `OUT` table parameter of a known procedure (§11.2) takes that parameter's type, columns included; a transition row or table of a trigger is a `row` or `table` with the columns of the trigger's table or view (§6.4), as `ROW LIKE <table>` and `TABLE LIKE <table>` are; a library variable takes its declared type; a condition and a `FOR` loop variable are `unknown` (the guides give the loop variable no type).
 
 ### 6.3 Literals
 
@@ -475,13 +474,14 @@ A table variable with a declared type keeps it: SAP HANA checks every assignment
 | declared, or a parameter, with `TABLE (...)` | the listed ones |
 | ... with a table type, `TABLE LIKE <table>` | those of the object of the index or the text (§6.4) |
 | ... with `TABLE LIKE :<name>` | those of the other variable at the declaration |
+| a transition table of a trigger (`REFERENCING NEW TABLE <name>`) | those of the trigger's table or view (§6.4) |
 | `<name> = <query>`, `DECLARE <name> AUTO = <query>` | those that the query returns, by the rules of `workspace-index.md` §3.8; `FROM :<other>` reads the columns of the other variable |
 | `<name> = :<other>` | those of the other variable |
 | an output argument of a `CALL` | those of the parameter, when the procedure is known (§11.2) |
 | `UNNEST`, `CE_*`, `APPLY_FILTER`, `MAP_MERGE`, dynamic SQL, `TABLE (...)` as the any table type | not known |
 
 - **Binding:** each statement of the last four rows binds the variable. A reference reads the last binding above it in the text. So `lt = SELECT * FROM :lt` reads what `lt` was bound to before.
-- **Certain columns:** the type model has columns for a variable only when they do not depend on the way through the routine: every binding is known and gives the same names and types in the same order, and every variable that a binding reads has certain columns, too. Otherwise the variable is a `table` without columns. The columns stay unknown as well for the symbols that §9.2 does not trust: a name that two symbols of one scope share, a routine with conditional compilation, a member routine of a `LIBRARY`.
+- **Certain columns:** the type model has columns for a variable only when they do not depend on the way through the routine: every binding is known and gives the same names and types in the same order, and every variable that a binding reads has certain columns, too. Otherwise the variable is a `table` without columns. The columns stay unknown as well for the symbols that §9.2 does not trust: a name that two symbols of one scope share, a routine with conditional compilation.
 - **In part:** the list is partial (§6.4) when the query has a `*` over a source that is not known in full, an item without a name, or a name twice. SAP HANA derives the name of such an item, or rejects the query.
 - Completion, hover and definition (`workspace-index.md` §6.3) take the last binding above the cursor, also when the bindings differ.
 - **Without the index**, declared columns and the queries over them are known; tables, views and table types of other files are not.
@@ -707,15 +707,16 @@ The rule takes the kind of a symbol from its type (§6.2) and reports only a kin
 | The same with `TABLE (...)` or `TABLE LIKE ...` | `table` |
 | The same with a named type that the index resolves to a table type (§6.4) | `table` |
 | The same with `LIKE <table>.<column>` that the index resolves to a built-in type (§6.4) | `scalar` or `array` |
+| A library variable of a built-in type | `scalar` |
+| A transition table of a trigger | `table` |
 | An implicit table variable bound to a query or a table expression (`UNNEST`, `APPLY_FILTER`, `CE_*`, `MAP_MERGE`) | `table` |
 | A name that a `CALL` argument binds first (`CALL p(lt_out)`) | `table` when the procedure is not known (§11.2) or its parameter there is an `OUT` table parameter; else unknown: for an `IN` parameter the name is a table or view of the database, and a scalar output needs a declared variable |
 | An implicit table variable bound to one name (`lt2 = :x;`) | `table` when `x` is one; else unknown |
 | A cursor | `cursor` |
-| A named type the index does not resolve (`tt_orders`, `app.tt_orders`), `ROW (...)`, `LIKE ...`, `AUTO` without a typed default, a `FOR` loop variable, a condition | unknown |
+| A named type the index does not resolve (`tt_orders`, `app.tt_orders`), `ROW (...)`, `LIKE ...`, `AUTO` without a typed default, a `FOR` loop variable, a condition, a transition row | unknown |
 
 Unknown and never reported, too:
 
-- an implicit table variable in a member routine of a `LIBRARY` body: the name may be a library variable, which is no symbol of the resolver (`sql-intellisense.md` §8.1);
 - a name that two symbols of one scope share, such as a cursor and a variable;
 - every symbol of a routine with `##IF` / `##ifdef` conditional compilation, where the scopes the resolver sees may be shifted (as for `HANA-LINT-406`).
 
@@ -832,11 +833,11 @@ A literal is the whole value: a literal of §6.3, also with a sign or in parenth
 
 | Value | Target type |
 | :--- | :--- |
-| The default of a `DECLARE` variable or of a header declaration, also `CONSTANT` (`DEFAULT`, `=`, `:=`) | the declared type; one finding for `DECLARE a, b <type> = <literal>` |
+| The default of a `DECLARE` variable, of a header declaration or of a library variable, also `CONSTANT` (`DEFAULT`, `=`, `:=`) | the declared type; one finding for `DECLARE a, b <type> = <literal>` |
 | The default of a routine parameter (`DEFAULT`), and the value bound to a parameter of an anonymous block (`=>`) | the parameter's type |
 | The value of `<name> = <literal>;` or `<name> := <literal>;` | the type of the variable or parameter |
 | The value of `<array>[<index>] = <literal>;` | the element type |
-| The value of `<row>.<field> = <literal>;` and `<table>.<column>[<index>] = <literal>;` | the type of the field or column of an inline `ROW (...)` / `TABLE (...)`, or of a table type, table or view of the index (§6.4) |
+| The value of `<row>.<field> = <literal>;` and `<table>.<column>[<index>] = <literal>;` | the type of the field or column of an inline `ROW (...)` / `TABLE (...)`, or of a table type, table or view of the index (§6.4); for a transition row (`new_row.amount = ...`), the type of the column of the trigger's table |
 | A value of an insert into a table variable (§13.2), when every value has its column | the column's type |
 
 Not a target: an array, table or row as a whole, a named type, `LIKE` (unless the index gives the column's type, §6.4), `AUTO`, an `INTO` list, an argument of `CALL` (§11 checks its kind and type, not its value), a name that two symbols of one scope share, and every symbol of a routine with `##IF` / `##ifdef` conditional compilation (§9.2).
@@ -861,7 +862,7 @@ Not a target: an array, table or row as a whole, a named type, `LIKE` (unless th
 
 - **Hour 24.** The `TIME` text allows hours 0 to 24, the table of time formats 0 to 23. Hour 24 is not reported.
 - **Session formats.** A session may put day and month, or the parts of a time, in another order. A date is reported only when it is none with its second and third part read either way (`'2024-13-45'`, `'2024-02-30'`), a time only when a part is above 59 or no part can be the hour. `'2024-13-12'` (13 December with the parts swapped) is not reported.
-- **Length.** The guides give `n` as the maximum length of a string or binary type, and the error code for a value that is too large, but no statement on a SQLScript variable that gets a longer value. `HANA-LINT-408` reports it: the value cannot be what the declaration says. Only a string with more characters than `n` is reported, which is more bytes than `n` in every encoding.
+- **Length.** The guides give `n` as the maximum length of a string or binary type, and the error code for a value that is too large, but no statement on a SQLScript variable that gets a longer value. `HANA-LINT-408` reports it: the value cannot be what the declaration says. Only a string with more characters than `n` is reported, which is more bytes than `n` in every encoding. The length of a library variable is not checked (rows 6 and 7): its value is kept in a session variable, and "Limitations in the SQLScript Code Analyzer" § Library Variables Not Supported shows a library that assigns a longer string to a `VARCHAR` variable.
 - **Scale.** A number with more decimal places than a `DECIMAL(p, s)` target is rounded, so it is not reported. For a string with too many decimal places the guides give one example, with an integer target; a `DECIMAL(p, s)` target is not reported.
 - **Rounding up.** `999.995` for `DECIMAL(5, 2)` may round to a value with one digit more. Only the digits as written are counted.
 - **`BOOLEAN`.** "Boolean Data Type" names the values `TRUE`, `FALSE` and `UNKNOWN`, and says that a client without a boolean type gets 1 and 0. `TO_BOOLEAN` converts `0`, `1` and five strings. Neither SQL Reference says whether a number or a string becomes a `BOOLEAN` without that function, and no conversion table has the type (§7.1). No rule reports a literal for a `BOOLEAN` target, or a boolean literal for another target, until a live SAP HANA database settles it.
@@ -1134,7 +1135,7 @@ Not an insert of values, and not checked: `INSERT INTO :<name> <subquery>`, `:<n
 
 A column is shown as the column list writes it, else by its normalized name (§6.4). An insert with a finding of row 1 or 2 gets none of rows 3 and 4, and an insert with a finding of rows 1 – 4 gets none of row 5, nor of `HANA-LINT-408` / `409`: its values have no certain columns.
 
-- **Not reported:** the cases of §13.2; a table variable whose columns are not known: an implicit table variable whose columns are not certain (§6.5), a named type or a `TABLE LIKE` that neither the index nor the text resolves (§6.4), a list of columns known in part (§6.4: a view with a `*` over a source that is not known in full, a CDS view with an item that may be a structure or an association, a CDS entity with an extension, an element of a type that the index does not know or an association whose foreign key it does not know), the any table type `TABLE (...)`; a symbol that two symbols of one scope share, a routine with `##IF` / `##ifdef` conditional compilation (§9.2), a member routine of a `LIBRARY` body; a value of unknown type, `NULL`, a pair the conversion catalog does not hold (`undefined`); a column of unknown type (a view column without a type, §6.4); the type of a value without a column list when the order of the columns is not certain (§13.2); the constraints of §13.1.
+- **Not reported:** the cases of §13.2; a table variable whose columns are not known: an implicit table variable whose columns are not certain (§6.5), a named type or a `TABLE LIKE` that neither the index nor the text resolves (§6.4), a list of columns known in part (§6.4: a view with a `*` over a source that is not known in full, a CDS view with an item that may be a structure or an association, a CDS entity with an extension, an element of a type that the index does not know or an association whose foreign key it does not know), the any table type `TABLE (...)`; a symbol that two symbols of one scope share, a routine with `##IF` / `##ifdef` conditional compilation (§9.2); a value of unknown type, `NULL`, a pair the conversion catalog does not hold (`undefined`); a column of unknown type (a view column without a type, §6.4); the type of a value without a column list when the order of the columns is not certain (§13.2); the constraints of §13.1.
 
 ```sql
 -- Another file: TYPE "app::tt_orders" AS TABLE (id INTEGER, created TIME)

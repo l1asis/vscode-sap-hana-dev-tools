@@ -137,29 +137,37 @@ class LiteralChecker {
     const seen = new Set<number>();
     for (const s of this.table.symbols) {
       const value = s.detail.initializer?.value;
-      if (!value || seen.has(value.start) || !/^(?:parameter|variable|header-declaration)$/.test(s.kind)) continue;
+      if (!value || seen.has(value.start) || !/^(?:parameter|variable|header-declaration|library-variable)$/.test(s.kind)) continue;
       seen.add(value.start);
-      if (this.isTarget(s)) this.check(this.typer.typeOfSymbol(s), value);
+      if (this.isTarget(s)) this.check(this.typeOf(s), value);
     }
     for (const a of this.table.assignments) {
       if (a.symbol && this.isTarget(a.symbol)) this.check(this.targetType(a.symbol, a), a.value);
     }
     // The values of an insert into a table variable, for their columns (§10.1).
     for (const insert of this.table.tableInserts) {
-      if (!this.certain(insert.symbol) || insert.routine.inLibrary) continue;
+      if (!this.certain(insert.symbol)) continue;
       for (const t of insertTargets(this.table.text, this.typer, insert) ?? []) this.check(t.column.type, t.value);
     }
   }
 
+  /** The type of a symbol; of a library variable without its length, which no guide says SAP HANA checks (§10.2). */
+  private typeOf(symbol: SqlScriptSymbol): SqlType {
+    const type = this.typer.typeOfSymbol(symbol);
+    return symbol.kind === 'library-variable' && type.kind === 'scalar' ? { ...type, length: undefined } : type;
+  }
+
   /** `false` for a symbol the resolver may have wrong, and for `AUTO`, whose type comes from its value (§10.1). */
   private isTarget(symbol: SqlScriptSymbol): boolean {
-    const type = symbol.detail.type;
+    const { type, transition } = symbol.detail;
+    // the fields of a transition row have the types of the trigger's table
+    if (transition) return this.certain(symbol);
     return this.certain(symbol) && !!type && !/^AUTO\b/i.test(this.table.text.slice(type.start, type.end));
   }
 
   /** The type an assignment writes: the variable, an array element, a row field or a table cell (§10.1). */
   private targetType(symbol: SqlScriptSymbol, a: SqlScriptAssignment): SqlType | undefined {
-    const base = this.typer.typeOfSymbol(symbol);
+    const base = this.typeOf(symbol);
     if (a.fields.length === 0) {
       if (!a.indexed) return base;
       return base.kind === 'array' ? base.element : undefined;

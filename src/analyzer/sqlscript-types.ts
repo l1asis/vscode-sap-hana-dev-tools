@@ -921,6 +921,11 @@ export function createSqlScriptTyper(
         return { kind: 'cursor' };
       case 'table-variable':
         return tableColumns(symbol) ?? (symbol.detail.boundByCall ? boundByCall(symbol) : { kind: 'table' });
+      case 'transition': {
+        // `NEW ROW n` of a trigger on `t` has the columns of `ROW LIKE t`
+        const { shape, table: subject } = detail.transition!;
+        return (shape === 'TABLE' && tableColumns(symbol)) || parseSqlType(`${shape} LIKE ${table.text.slice(subject.start, subject.end)}`, source);
+      }
       case 'condition':
       case 'loop-variable':
         return UNKNOWN_TYPE;
