@@ -1,0 +1,191 @@
+/**
+ * VS Code side of Find All References and Rename for database objects and parameters
+ * (docs/specs/diagnostics/sql-intellisense.md §8.10): reads the files that mention a name and turns offsets into
+ * locations and a `WorkspaceEdit`. What a name refers to is decided in `object-references.ts`.
+ */
+import * as vscode from 'vscode';
+import type { CodeFixSuggestion } from '../analyzer/types';
+import { directoryReader } from '../analyzer/vscode-workspace';
+import { decodeFileText, discoverFiles, type LanguageContribution } from '../analyzer/workspace-files';
+import { createPositionMapper } from '../analyzer/workspace-summary';
+import { mentions, OBJECT_MESSAGES, ObjectReferences, type ReferenceTarget, type WorkspaceRenameResult } from './object-references';
+import { OBJECT_SITE_LANGUAGES, type SiteFile } from './object-sites';
+import { folderRules, locate, MAX_INDEX_FILES, type WorkspaceSchemaIndex } from './vscode-schema-index';
+
+const LANGUAGE_SET: ReadonlySet<string> = new Set(OBJECT_SITE_LANGUAGES);
+/** Files read at the same time. */
+const READ_BATCH = 16;
+
+export interface PreparedRename {
+  readonly range: vscode.Range;
+  readonly placeholder: string;
+}
+
+const siteFile = (uri: vscode.Uri, languageId: string, text: string): SiteFile => ({ file: uri.toString(), ...locate(uri), languageId, text });
+const openFile = (doc: vscode.TextDocument): SiteFile => siteFile(doc.uri, doc.languageId, doc.getText());
+
+async function readFile(uri: vscode.Uri, languageId: string): Promise<SiteFile | undefined> {
+  try {
+    const decoded = decodeFileText(await vscode.workspace.fs.readFile(uri));
+    return 'text' in decoded ? siteFile(uri, languageId, decoded.text) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The range of two offsets in `file`. */
+function rangeIn(file: SiteFile): (start: number, end: number) => vscode.Range {
+  const at = createPositionMapper(file.text);
+  const position = (offset: number): vscode.Position => {
+    const { line, character } = at(offset);
+    return new vscode.Position(line, character);
+  };
+  return (start, end) => new vscode.Range(position(start), position(end));
+}
+
+export class ObjectReferenceHost {
+  constructor(
+    private readonly host: WorkspaceSchemaIndex,
+    private readonly languages: readonly LanguageContribution[]
+  ) {}
+
+  isEnabled(): boolean {
+    return this.host.isEnabled();
+  }
+
+  /** The references of the index as the open documents are now. */
+  private async reader(): Promise<ObjectReferences> {
+    await this.host.whenBuilt();
+    this.host.readOpenDocuments();
+    return new ObjectReferences(this.host.index);
+  }
+
+  /**
+   * The files that mention one of `names`, with the text of the editor for an open document, and the files `always`.
+   * `undefined` when cancelled. `complete`: `false` when the file limit left files out.
+   */
+  private async filesWith(names: readonly string[], always: readonly string[], token: vscode.CancellationToken | undefined): Promise<{ files: SiteFile[]; complete: boolean } | undefined> {
+    const found = new Map<string, SiteFile>();
+    for (const doc of vscode.workspace.textDocuments) if (LANGUAGE_SET.has(doc.languageId)) found.set(doc.uri.toString(), openFile(doc));
+    const closed: { readonly uri: vscode.Uri; readonly languageId: string }[] = [];
+    let complete = true;
+    for (const folder of vscode.workspace.workspaceFolders ?? []) {
+      const discovery = await discoverFiles(directoryReader(folder), {
+        ...folderRules(folder, this.languages, OBJECT_SITE_LANGUAGES),
+        maxFiles: MAX_INDEX_FILES - closed.length,
+        isCancelled: () => token?.isCancellationRequested === true,
+      });
+      for (const { path, languageId } of discovery.files) {
+        const uri = vscode.Uri.joinPath(folder.uri, ...path.split('/'));
+        if (!found.has(uri.toString())) closed.push({ uri, languageId });
+      }
+      if (discovery.limitReached) {
+        complete = false;
+        break;
+      }
+    }
+    const files: SiteFile[] = [];
+    const add = (read: Iterable<SiteFile | undefined>): void => {
+      for (const f of read) if (f && (always.includes(f.file) || mentions(f.text, names))) files.push(f);
+    };
+    add(found.values());
+    for (let i = 0; i < closed.length; i += READ_BATCH) {
+      if (token?.isCancellationRequested) return undefined;
+      const batch = await Promise.all(closed.slice(i, i + READ_BATCH).map(({ uri, languageId }) => readFile(uri, languageId)));
+      add(batch);
+    }
+    if (token?.isCancellationRequested) return undefined;
+    return { files: files.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0)), complete };
+  }
+
+  private filesOf(references: ObjectReferences, target: ReferenceTarget, token: vscode.CancellationToken | undefined): ReturnType<ObjectReferenceHost['filesWith']> {
+    return this.filesWith(references.namesOf(target), references.filesOf(target), token);
+  }
+
+  /** The range and text of the name under the cursor, why it can't be renamed, or `null` when it names nothing. */
+  async prepare(document: vscode.TextDocument, position: vscode.Position): Promise<PreparedRename | { readonly error: string } | null> {
+    const references = await this.reader();
+    const target = references.targetAt(openFile(document), document.offsetAt(position));
+    if (!target || 'error' in target) return target;
+    const refusal = references.refusal(target);
+    if (refusal !== undefined) return { error: refusal };
+    const { start, end } = target.range;
+    return { range: new vscode.Range(document.positionAt(start), document.positionAt(end)), placeholder: target.placeholder };
+  }
+
+  async references(document: vscode.TextDocument, position: vscode.Position, includeDeclaration: boolean, token: vscode.CancellationToken): Promise<vscode.Location[] | undefined> {
+    const references = await this.reader();
+    const target = references.targetAt(openFile(document), document.offsetAt(position));
+    if (!target || 'error' in target) return undefined;
+    const read = await this.filesOf(references, target, token);
+    if (!read) return undefined;
+    const ranges = new Map(read.files.map((f) => [f.file, rangeIn(f)]));
+    return references
+      .references(target, read.files, includeDeclaration)
+      .map(({ file, start, end }) => new vscode.Location(vscode.Uri.parse(file), ranges.get(file)!(start, end)));
+  }
+
+  /** The edits of a rename to the text `typed`; `undefined` when cancelled or on no name. */
+  async rename(document: vscode.TextDocument, position: vscode.Position, typed: string, token: vscode.CancellationToken): Promise<vscode.WorkspaceEdit | { readonly error: string } | undefined> {
+    const references = await this.reader();
+    const target = references.targetAt(openFile(document), document.offsetAt(position));
+    if (!target || 'error' in target) return target ?? undefined;
+    const read = await this.filesOf(references, target, token);
+    return read && this.toEdit(references.rename(target, read.files, typed), read.files, read.complete);
+  }
+
+  /**
+   * The edits of a QuickFix that renames the object of the file or the file itself (naming-rules.md), in all files;
+   * `undefined` when the index does not hold the object.
+   */
+  async fix(document: vscode.TextDocument, at: number, fix: CodeFixSuggestion, token: vscode.CancellationToken): Promise<vscode.WorkspaceEdit | { readonly error: string } | undefined> {
+    const references = await this.reader();
+    const target = references.targetAt(openFile(document), at);
+    if (!target || 'error' in target || target.type !== 'object') return undefined;
+    const [object] = target.objects;
+    const base = fix.rename?.toBaseName;
+    if (base !== undefined) {
+      const name = object.path.split('/').pop()!.replace(/\.[^.]*$/, '');
+      const read = await this.filesWith([name], [], token);
+      const files = [{ file: object.file, path: object.path, base }];
+      return read && this.toEdit({ edits: references.fileReferences(files, read.files), files }, read.files, read.complete);
+    }
+    if (fix.renameObject === undefined) return undefined;
+    const read = await this.filesOf(references, target, token);
+    return read && this.toEdit(references.renameObject(object, read.files, { name: fix.renameObject }), read.files, read.complete);
+  }
+
+  private async toEdit(result: WorkspaceRenameResult, files: readonly SiteFile[], complete: boolean): Promise<vscode.WorkspaceEdit | { readonly error: string }> {
+    if ('error' in result) return result;
+    const edit = new vscode.WorkspaceEdit();
+    const ranges = new Map(files.map((f) => [f.file, rangeIn(f)]));
+    for (const { file, start, end, newText, confirmation } of result.edits) {
+      const uri = vscode.Uri.parse(file);
+      const range = ranges.get(file)!(start, end);
+      if (confirmation !== undefined) edit.replace(uri, range, newText, { needsConfirmation: true, label: confirmation });
+      else edit.replace(uri, range, newText);
+    }
+    for (const { file, path, base } of result.files) {
+      const uri = vscode.Uri.parse(file);
+      const name = path.split('/').pop()!;
+      const next = `${base}${/\.[^.]*$/.exec(name)?.[0] ?? ''}`;
+      const target = vscode.Uri.joinPath(uri, '..', next);
+      // the same file in other letters is there on a file system without case
+      if (next.toLowerCase() !== name.toLowerCase() && (await exists(target))) return { error: OBJECT_MESSAGES.fileExists(next) };
+      edit.renameFile(uri, target, { overwrite: false });
+    }
+    if (!complete) {
+      void vscode.window.showWarningMessage(`The rename read only the first ${MAX_INDEX_FILES} files of the workspace. References in other files keep the old name.`);
+    }
+    return edit;
+  }
+}
+
+async function exists(uri: vscode.Uri): Promise<boolean> {
+  try {
+    await vscode.workspace.fs.stat(uri);
+    return true;
+  } catch {
+    return false;
+  }
+}

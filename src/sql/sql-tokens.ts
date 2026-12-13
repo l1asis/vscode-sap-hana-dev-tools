@@ -166,7 +166,7 @@ const KIND_TYPES: Readonly<Record<IndexedObjectKind, SqlTokenType>> = {
 };
 
 /** The named table types of the declarations in routines: parameters, variables and `RETURNS`. */
-function tableTypes(table: SqlScriptSymbolTable, code: readonly Token[]): (readonly Token[])[] {
+export function declaredTableTypes(table: SqlScriptSymbolTable, code: readonly Token[]): (readonly Token[])[] {
   const starts = new Set<number>();
   for (const { detail } of table.symbols) if (detail.type) starts.add(detail.type.start);
   // `RETURNS tt`; not the return parameters of a scalar function (`RETURNS r INT`)
@@ -297,15 +297,15 @@ class Words {
  */
 export function sqlNameStarts(text: string): ReadonlySet<number> {
   const table = sqlScriptSymbolsOf(text);
-  const code = sqlTokens(table);
+  const code = sqlCodeTokens(table);
   const starts = new Set(readSqlNames(code).names.keys());
   for (const o of table.occurrences) if (o.kind === 'definite') starts.add(o.start);
-  for (const tokens of tableTypes(table, code)) for (const t of tokens) if (t.type !== 'punct') starts.add(t.start);
+  for (const tokens of declaredTableTypes(table, code)) for (const t of tokens) if (t.type !== 'punct') starts.add(t.start);
   return starts;
 }
 
 /** The code tokens of `table` outside the bodies of R and GraphScript routines. */
-function sqlTokens(table: SqlScriptSymbolTable): Token[] {
+export function sqlCodeTokens(table: SqlScriptSymbolTable): Token[] {
   const { text, tokens } = table;
   const bodies = /\bLANGUAGE\s+(?:R|RLANG|GRAPH)\b/i.test(text) ? foreignBodySpans(text) : [];
   let b = 0;
@@ -333,10 +333,10 @@ function* byLine(text: string, piece: Piece, lineStarts: readonly number[], line
  */
 export function sqlSemanticTokens(text: string, resolve?: ObjectResolver): SqlSemanticToken[] {
   const table = sqlScriptSymbolsOf(text);
-  const code = sqlTokens(table);
+  const code = sqlCodeTokens(table);
   const { names, objects } = readSqlNames(code);
   const pieces = symbolPieces(table);
-  for (const tokens of tableTypes(table, code)) pieces.push(objectPiece(tokens, 'table-type', resolve));
+  for (const tokens of declaredTableTypes(table, code)) pieces.push(objectPiece(tokens, 'table-type', resolve));
   for (const { tokens, role } of objects) {
     // a comment inside a name leaves one token per part
     const last = tokens[tokens.length - 1];

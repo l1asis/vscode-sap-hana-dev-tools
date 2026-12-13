@@ -345,6 +345,9 @@ function namespaceEndsFolders(namespace: string, folders: readonly string[]): bo
   return parts.every((p, i) => p === tail[i]);
 }
 
+/** `true` when the dotted package `name` names the last folders of the file `path` (§3.2). */
+export const folderIsPackage = (name: string, path: string): boolean => namespaceEndsFolders(name, foldersOf(path));
+
 // ---- the store (§1.2) --------------------------------------------------------------------------------------------
 
 interface FileEntry {
@@ -678,6 +681,13 @@ export class SchemaIndex {
 
   /** Every object a reference matches (§3.2), in file order. The objects of scripts only when no artifact matches. */
   lookup(ref: ObjectReference): IndexedObject[] {
+    const found = this.matches(ref);
+    const artifacts = found.filter((o) => !isScript(o));
+    return artifacts.length > 0 ? artifacts : found;
+  }
+
+  /** As {@link lookup}, with the objects of scripts that an artifact hides. */
+  matches(ref: ObjectReference): IndexedObject[] {
     const { namespace, name } = splitFullName(ref.name);
     const { byName } = this.build();
     const found = (byName.get(name) ?? []).filter((o) => {
@@ -689,8 +699,7 @@ export class SchemaIndex {
       const { namespace: folder, name: view } = splitFullName(ref.name.replace('/', '::'));
       return (byName.get(view) ?? []).filter((o) => isRepositoryView(o) && namespaceEndsFolders(folder, foldersOf(o.path)));
     }
-    const artifacts = found.filter((o) => !isScript(o));
-    return artifacts.length > 0 ? artifacts : found;
+    return found;
   }
 
   /**

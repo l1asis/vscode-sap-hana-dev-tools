@@ -24,11 +24,15 @@ import {
   findSqlScriptHighlights,
   findSqlScriptReferences,
   prepareSqlScriptRename,
+  RENAME_MESSAGES,
   renameSqlScriptSymbol,
+  sqlScriptParameterAt,
 } from '../analyzer/sqlscript-rename';
 import type { LanguageContribution } from '../analyzer/workspace-files';
 import { INDEX_LANGUAGES } from '../analyzer/schema-extract';
 import { findWorkspaceDefinitions, workspaceDocumentSymbols, type WorkspaceSymbol } from './workspace-intellisense';
+import { OBJECT_SITE_LANGUAGES } from './object-sites';
+import { ObjectReferenceHost } from './vscode-object-references';
 import { registerWorkspaceSchemaIndex, systemObjectsMode, type WorkspaceSchemaIndex } from './vscode-schema-index';
 
 const SQL_LANGUAGE_SET = new Set<string>(SQL_INTELLISENSE_LANGUAGES);
@@ -41,6 +45,7 @@ export const SQLSCRIPT_SYMBOL_LANGUAGES: readonly string[] = [
   'hdbprocedure',
   'hdbfunction',
   'hdbtablefunction',
+  'hdbscalarfunction',
   'hdbtrigger',
   'hdblibrary',
 ];
@@ -55,6 +60,8 @@ function isSqlIntelliSenseEnabled(): boolean {
 
 /** The workspace schema index of the session (workspace-index.md §4); set by `registerSqlIntelliSense`. */
 let schemaIndex: WorkspaceSchemaIndex | undefined;
+/** References and renames over the files of the workspace (sql-intellisense.md §8.10); set with `schemaIndex`. */
+let objectReferences: ObjectReferenceHost | undefined;
 
 function readSqlOptions(languageId: string): SqlIntelliSenseOptions {
   const cfg = vscode.workspace.getConfiguration('hanasql');
@@ -137,6 +144,7 @@ function toCompletionItem(
  */
 export function registerSqlIntelliSense(languages: readonly LanguageContribution[] = []): vscode.Disposable[] {
   schemaIndex = registerWorkspaceSchemaIndex(languages);
+  objectReferences = new ObjectReferenceHost(schemaIndex, languages);
   const allSelector: vscode.DocumentSelector = ALL_INTELLISENSE_LANGUAGES.map((language) => ({
     language,
   }));
@@ -273,24 +281,42 @@ function registerStringLiteralRefactors(selector: vscode.DocumentSelector): vsco
 
 /**
  * Rename, Find All References, Go to Definition and Document Highlight for the local symbols of SQLScript
- * bodies (`sql-intellisense.md` §8). The logic lives in `src/analyzer/sqlscript-rename.ts`; this only maps
- * offsets to ranges.
+ * bodies (`sql-intellisense.md` §8), then Rename and Find All References for parameters and database objects (§8.10).
+ * The logic lives in `src/analyzer/sqlscript-rename.ts` and `object-references.ts`; this only maps offsets to ranges.
  */
 function registerSqlScriptSymbolProviders(): vscode.Disposable[] {
   const selector: vscode.DocumentSelector = SQLSCRIPT_SYMBOL_LANGUAGES.map((language) => ({ language }));
+  const objectSelector: vscode.DocumentSelector = [...new Set([...SQLSCRIPT_SYMBOL_LANGUAGES, ...OBJECT_SITE_LANGUAGES])].map((language) => ({ language }));
   const range = (document: vscode.TextDocument, start: number, end: number): vscode.Range =>
     new vscode.Range(document.positionAt(start), document.positionAt(end));
+  /** The local symbol under the cursor, or why it has none; `null` outside a routine. */
+  const local = (document: vscode.TextDocument, position: vscode.Position): ReturnType<typeof prepareSqlScriptRename> =>
+    SQLSCRIPT_SYMBOL_LANGUAGES.includes(document.languageId) ? prepareSqlScriptRename(document.getText(), document.offsetAt(position)) : null;
+  const workspace = (): ObjectReferenceHost | undefined => (objectReferences?.isEnabled() ? objectReferences : undefined);
 
   const renameProvider: vscode.RenameProvider = {
-    prepareRename(document, position) {
+    async prepareRename(document, position) {
       if (!isSqlIntelliSenseEnabled()) return undefined;
-      const result = prepareSqlScriptRename(document.getText(), document.offsetAt(position));
-      if (!result) return undefined;
-      if ('error' in result) throw new Error(result.error);
-      return { range: range(document, result.start, result.end), placeholder: result.placeholder };
+      const symbol = local(document, position);
+      if (symbol && !('error' in symbol)) return { range: range(document, symbol.start, symbol.end), placeholder: symbol.placeholder };
+      const host = workspace();
+      const object = await host?.prepare(document, position);
+      if (object && !('error' in object)) return object;
+      const error = object?.error ?? symbol?.error;
+      // an object position whose name the index does not read
+      if (error !== undefined) throw new Error(host && error === RENAME_MESSAGES.object ? RENAME_MESSAGES.element : error);
+      return undefined;
     },
-    provideRenameEdits(document, position, newName) {
+    async provideRenameEdits(document, position, newName, token) {
       if (!isSqlIntelliSenseEnabled()) return undefined;
+      const symbol = local(document, position);
+      const isLocal = symbol !== null && !('error' in symbol);
+      if (!isLocal || sqlScriptParameterAt(document.getText(), document.offsetAt(position))) {
+        const edit = await workspace()?.rename(document, position, newName, token);
+        if (token.isCancellationRequested) return undefined;
+        if (edit && 'error' in edit) throw new Error(edit.error);
+        if (edit || !isLocal) return edit;
+      }
       const result = renameSqlScriptSymbol(document.getText(), document.offsetAt(position), newName);
       if (!result) return undefined;
       if ('error' in result) throw new Error(result.error);
@@ -305,8 +331,13 @@ function registerSqlScriptSymbolProviders(): vscode.Disposable[] {
   };
 
   const referenceProvider: vscode.ReferenceProvider = {
-    provideReferences(document, position, context) {
+    async provideReferences(document, position, context, token) {
       if (!isSqlIntelliSenseEnabled()) return undefined;
+      const symbol = local(document, position);
+      if (!symbol || 'error' in symbol || sqlScriptParameterAt(document.getText(), document.offsetAt(position))) {
+        const found = await workspace()?.references(document, position, context.includeDeclaration, token);
+        if (found || token.isCancellationRequested || !symbol || 'error' in symbol) return found;
+      }
       const refs = findSqlScriptReferences(document.getText(), document.offsetAt(position), context.includeDeclaration);
       return refs.map((r) => new vscode.Location(document.uri, range(document, r.start, r.end)));
     },
@@ -334,8 +365,8 @@ function registerSqlScriptSymbolProviders(): vscode.Disposable[] {
   };
 
   return [
-    vscode.languages.registerRenameProvider(selector, renameProvider),
-    vscode.languages.registerReferenceProvider(selector, referenceProvider),
+    vscode.languages.registerRenameProvider(objectSelector, renameProvider),
+    vscode.languages.registerReferenceProvider(objectSelector, referenceProvider),
     vscode.languages.registerDefinitionProvider(selector, definitionProvider),
     vscode.languages.registerDocumentHighlightProvider(selector, highlightProvider),
   ];
@@ -344,6 +375,11 @@ function registerSqlScriptSymbolProviders(): vscode.Disposable[] {
 /** The workspace schema index of the session (workspace-index.md §4); `undefined` before `registerSqlIntelliSense`. */
 export function sessionSchemaIndex(): WorkspaceSchemaIndex | undefined {
   return schemaIndex;
+}
+
+/** References and renames over the workspace of the session; `undefined` before `registerSqlIntelliSense`. */
+export function sessionObjectReferences(): ObjectReferenceHost | undefined {
+  return objectReferences;
 }
 
 /** The workspace schema index of the session, when it is on (workspace-index.md §4.3). */

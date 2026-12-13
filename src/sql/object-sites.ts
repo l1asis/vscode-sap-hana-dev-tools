@@ -1,0 +1,845 @@
+/**
+ * The places of one file that name database objects, and how each is rewritten when the object gets another name
+ * `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`. Reads SQL and SQLScript, the SQL in string literals and Classic values, CDS, JSON
+ * configurations, roles and the data sources of calculation views. What a name refers to is decided in
+ * `object-references.ts`. Pure: no `vscode` import.
+ * Spec: docs/specs/diagnostics/sql-intellisense.md §8.10.
+ */
+import { unescapeKvString, unescapeSqlLiterals, type EmbeddedSql } from '../analyzer/embedded-sql';
+import { SYS_FUNCTIONS } from '../analyzer/function-signatures';
+import { findObjectProp, parseJsonAst, type JsonAstNode, type JsonObjectNode, type JsonPrimitiveNode } from '../analyzer/json-parser';
+import { extractSchemaContent } from '../analyzer/schema-extract';
+import { normalizeNamePart, REPOSITORY_SCHEMA, type FileSchemaContent, type IndexedObject, type ObjectReference } from '../analyzer/schema-index';
+import { cdsPath } from '../analyzer/schema-relations';
+import { cdsName, cdsSkipAnnotation, closeOf, isCdsName, isName, lower, readName, splitTop, up } from '../analyzer/schema-tokens';
+import { readSqlNames } from '../analyzer/sql-names';
+import { sqlScriptSymbolsOf } from '../analyzer/sqlscript-rename';
+import type { SqlScriptSymbolTable } from '../analyzer/sqlscript-symbols';
+import { staticStringLiterals, staticStringRunEnd } from '../analyzer/string-literals';
+import { classicKvEmbeddedSql } from '../analyzer/syntax';
+import { parseXmlTree, type XmlElementNode } from '../analyzer/xml-parser';
+import { cdsTokenize, type CdsToken } from '../formatter/cds';
+import { kvTokenize } from '../formatter/classic-kv';
+import { isKeyValueArtifact } from '../formatter/detect';
+import { isClassicHdbrole, roleTokenize, type RoleToken } from '../formatter/hdbrole';
+import { KEYWORDS, RESERVED, TYPES } from '../formatter/keywords';
+import type { Token } from '../formatter/tokenizer';
+import { SQL_INTELLISENSE_LANGUAGES } from './intellisense-core';
+import { declaredTableTypes, sqlCodeTokens } from './sql-tokens';
+
+const SQL: ReadonlySet<string> = new Set(SQL_INTELLISENSE_LANGUAGES);
+const CDS: ReadonlySet<string> = new Set(['hdbcds', 'hdbdd']);
+const CALCULATION_VIEWS: ReadonlySet<string> = new Set(['calculationview', 'hdbcalculationview']);
+/** JSON files whose top-level keys name objects that other files define. */
+const KEYED: ReadonlySet<string> = new Set(['hdbsynonymconfig', 'hdbprojectionviewconfig', 'hdbvirtualtableconfig', 'hdbvirtualfunctionconfig', 'hdbvirtualprocedureconfig']);
+/** JSON files whose entries have a `target`. */
+const TARGETED: ReadonlySet<string> = new Set(['hdbsynonym', 'hdbpublicsynonym', 'hdbsynonymconfig', 'hdbprojectionviewconfig']);
+const GRANTS: ReadonlySet<string> = new Set(['hdbgrants', 'hdbrevokes']);
+
+/** The languages whose files are read (§8.10 scan). */
+export const OBJECT_SITE_LANGUAGES: readonly string[] = [...new Set([...SQL, ...CDS, ...CALCULATION_VIEWS, ...KEYED, ...TARGETED, ...GRANTS, 'hdbrole'])];
+
+export interface SiteFile {
+  /** The URI or another key, as in the index. */
+  readonly file: string;
+  readonly root: string;
+  readonly path: string;
+  readonly languageId: string;
+  readonly text: string;
+}
+
+/** The new name of an object or a parameter. */
+export interface NewName {
+  /** Normalized (workspace-index.md §3.1). */
+  readonly name: string;
+  /** The undelimited text as typed, for undelimited places. */
+  readonly written?: string;
+}
+
+export interface SiteRange {
+  readonly start: number;
+  readonly end: number;
+}
+
+export interface SiteEdit extends SiteRange {
+  readonly newText: string;
+}
+
+/** A written name with its quotes. Its last characters are the name of the object, after a namespace or contexts. */
+export interface WrittenName extends SiteRange {
+  /** The name has quotes, or stands for itself outside SQL: what is typed for it is the name as it stands. */
+  readonly exact: boolean;
+  /** The range of the last `length` characters of the name, without its quotes. */
+  part(length: number): SiteRange;
+  /** Replaces the last `length` characters. */
+  edit(length: number, next: NewName): SiteEdit;
+}
+
+/** `<name> =>` of a call. */
+export interface ParameterLabel {
+  /** Normalized. */
+  readonly name: string;
+  readonly written: WrittenName;
+}
+
+/** Why a name only may be the object: in a string, in the schema of a grantor, or not in an object position (§8.10). */
+export type SiteDoubt = 'dynamic' | 'grantor' | 'position';
+
+export interface ObjectSite {
+  readonly ref: ObjectReference;
+  readonly written: WrittenName;
+  /** The place stands for the object under an alias: it keeps its text. */
+  readonly alias?: true;
+  readonly doubt?: SiteDoubt;
+  /** For `<library>:<member>`: the normalized member. */
+  readonly member?: string;
+  /** The named arguments, when the name is called. */
+  readonly labels?: readonly ParameterLabel[];
+}
+
+/** `<package>:<file>.<suffix>` of a Classic role: a file of the repository. */
+export interface FileSite {
+  readonly package: string;
+  /** Without the suffix. */
+  readonly base: string;
+  /** With its dot. */
+  readonly suffix: string;
+  readonly written: WrittenName;
+}
+
+/** An object that the file defines, and its name there; no `written` for an object named by its file. */
+export interface DefinitionSite {
+  readonly object: IndexedObject;
+  readonly written?: WrittenName;
+}
+
+export interface ObjectSites {
+  readonly content: FileSchemaContent;
+  readonly definitions: readonly DefinitionSite[];
+  readonly sites: readonly ObjectSite[];
+  readonly files: readonly FileSite[];
+}
+
+// ---- written names -------------------------------------------------------------------------------------------------
+
+/** Where the text of a reader lies in the file: the file itself, or a decoded string in it. */
+interface Host {
+  at(offset: number): number;
+  endAt(offset: number): number;
+  escape(text: string): string;
+}
+
+const FILE: Host = { at: (i) => i, endAt: (i) => i, escape: (s) => s };
+
+/** The decoded string `emb` of `text`, whose own offsets lie in `outer`. */
+function within(text: string, emb: EmbeddedSql, outer: Host): Host {
+  return {
+    at: (i) => outer.at(emb.map[i]),
+    endAt: (i) => {
+      if (i === 0) return outer.at(emb.map[0]);
+      const last = emb.map[i - 1];
+      // an escaped character takes two
+      return outer.endAt(last + (emb.map[i] - last === 2 && /['"\\]/.test(text[last]) ? 2 : 1));
+    },
+    escape: (s) => outer.escape(emb.escape(s)),
+  };
+}
+
+const PLAIN = /^[A-Z_][A-Z0-9_#$]*$/;
+const double = (s: string): string => s.replace(/"/g, '""');
+
+/** A name as an undelimited SQL place writes it. */
+function sqlWord({ name, written }: NewName): string {
+  if (written !== undefined) return written;
+  return PLAIN.test(name) && !RESERVED.has(name) ? name : `"${double(name)}"`;
+}
+
+/** A name that stands for itself at `t`. `write`: the new name at this place. */
+function bare(t: SiteRange, exact: boolean, write: (next: NewName) => string, host: Host = FILE): WrittenName {
+  const part = (length: number): SiteRange => ({ start: host.at(t.end - length), end: host.endAt(t.end) });
+  return { start: host.at(t.start), end: host.endAt(t.end), exact, part, edit: (length, next) => ({ ...part(length), newText: host.escape(write(next)) }) };
+}
+
+/** The string `emb`, with its quotes at `t` in `text`. */
+function delimited(text: string, t: SiteRange, emb: EmbeddedSql, host: Host): WrittenName {
+  return { ...bare({ start: 0, end: emb.sql.length }, true, (next) => next.name, within(text, emb, host)), start: host.at(t.start), end: host.endAt(t.end) };
+}
+
+/** A double-quoted SQL or CDS identifier at `t` in `text`. */
+function quotedName(text: string, t: SiteRange, host: Host = FILE): WrittenName {
+  let sql = '';
+  const map: number[] = [];
+  const close = t.end - 1;
+  for (let i = t.start + 1; i < close; i++) {
+    sql += text[i];
+    map.push(i);
+    if (text[i] === '"') i++;
+  }
+  map.push(close);
+  return delimited(text, t, { key: '', sql, map, escape: double }, host);
+}
+
+/** A string of a JSON file or a Classic value. */
+const stringName = (text: string, t: SiteRange): WrittenName => delimited(text, t, unescapeKvString(text, t.start, t.end, ''), FILE);
+
+/** The reference that the SQL tokens `tokens` write: `orders`, `s."app::orders"`, `app::orders`. */
+function sqlName(text: string, tokens: readonly Token[], host: Host): { ref: ObjectReference; written: WrittenName } | undefined {
+  const name = readName(tokens, 0);
+  if (!name) return undefined;
+  const ref: ObjectReference = { ...(name.schema !== undefined ? { schema: name.schema } : {}), name: name.full };
+  const last = tokens[tokens.length - 1];
+  if (last.type === 'qident') return { ref, written: quotedName(text, last, host) };
+  const word = bare(name, false, sqlWord, host);
+  if (last.type !== 'sysvar') return { ref, written: word };
+  // `app::orders`: a name that needs quotes takes them around the namespace, too
+  const edit = (length: number, next: NewName): SiteEdit =>
+    sqlWord(next).startsWith('"')
+      ? { start: word.start, end: word.end, newText: host.escape(`"${double(name.full.slice(0, name.full.length - length) + next.name)}"`) }
+      : word.edit(length, next);
+  return { ref, written: { ...word, edit } };
+}
+
+// ---- SQL -----------------------------------------------------------------------------------------------------------
+
+/** The kinds that a name follows in `DROP TABLE <name>`, `COMMENT ON VIEW <name>`. */
+const KIND_NOUN = /^(?:TABLE|VIEW|PROCEDURE|FUNCTION|SEQUENCE|SYNONYM|TYPE|LIBRARY)$/;
+/** Words before an object in a fragment that does not read as a statement: `' FROM orders'`. */
+const FRAGMENT_WORD = /^(?:FROM|JOIN|INTO|UPDATE|UPSERT|CALL)$/;
+
+/** A table of a statement. `alias`: the only name that the rest of the statement has for it. */
+interface StatementTable {
+  readonly ref: ObjectReference;
+  readonly alias?: string;
+}
+
+const referenceOf = (name: { readonly schema?: string; readonly full: string }): ObjectReference => ({
+  ...(name.schema !== undefined ? { schema: name.schema } : {}),
+  name: name.full,
+});
+
+/** `true` when the token `k` is in the query of a `WITH` query of its name: there it names the table (§8.3). */
+function inOwnQuery(code: readonly Token[], k: number): boolean {
+  const name = normalizeNamePart(code[k].text);
+  let depth = 0;
+  for (let i = k - 1; i > 1 && code[i].text !== ';'; i--) {
+    if (code[i].text === ')') depth++;
+    else if (code[i].text === '(' && depth-- === 0) {
+      depth = 0;
+      if (up(code[i - 1]) !== 'AS') continue;
+      let at = i - 2;
+      if (code[at].text === ')') {
+        while (at > 0 && code[at].text !== '(') at--;
+        at--;
+      }
+      if (isName(code[at]) && normalizeNamePart(code[at].text) === name) return true;
+    }
+  }
+  return false;
+}
+
+/** Words after a name that make it an operand: `ON a BETWEEN 1 AND 2`. */
+const PREDICATE_WORD = /^(?:IN|BETWEEN|LIKE|LIKE_REGEXPR|IS|NOT|MEMBER|AND|OR)$/;
+
+class SqlSiteReader {
+  private readonly table: SqlScriptSymbolTable;
+  private readonly code: readonly Token[];
+  private readonly covered = new Set<number>();
+  private readonly indexOf = new Map<number, number>();
+  /** The libraries of `USING <library> AS <alias>;`. */
+  private readonly libraries = new Map<string, ObjectReference>();
+  /** The index of the first token of each statement, and the tables of those that were read. */
+  private readonly starts: readonly number[];
+  private readonly statements = new Map<number, readonly StatementTable[]>();
+
+  /** `dynamic`: the text is a string literal; `runs`: it is certain to be SQL. */
+  constructor(
+    private readonly text: string,
+    private readonly host: Host,
+    private readonly out: ObjectSite[],
+    private readonly dynamic?: { readonly runs: boolean }
+  ) {
+    this.table = sqlScriptSymbolsOf(text);
+    this.code = sqlCodeTokens(this.table);
+    this.code.forEach((t, i) => this.indexOf.set(t.start, i));
+    this.starts = [0, ...this.code.flatMap((t, i) => (t.text === ';' ? [i + 1] : []))];
+  }
+
+  read(): void {
+    const { code } = this;
+    const { names, objects } = readSqlNames(code);
+    if (this.dynamic && !this.dynamic.runs && objects.length === 0) return;
+    for (const { role, tokens } of objects) {
+      // the name of a `WITH` query is none of an object, except in the query itself
+      if (role === 'query' && !inOwnQuery(code, this.indexOf.get(tokens[0].start)!)) for (const t of tokens) this.covered.add(t.start);
+      else this.add(tokens);
+      if (role === 'library') this.useLibrary(tokens);
+    }
+    for (const tokens of declaredTableTypes(this.table, code)) this.add(tokens);
+    this.columnTypes();
+
+    const locals = new Set(this.table.occurrences.map((o) => o.start));
+    for (let k = 0; k < code.length; k++) {
+      const t = code[k];
+      if (t.type === 'string') {
+        k = this.strings(k) - 1;
+        continue;
+      }
+      if (!isName(t) || code[k - 1]?.text === '.') continue;
+      const last = this.pathEnd(k);
+      const glued = code[last + 1]?.type === 'sysvar' && code[last + 1].text.startsWith('::') && code[last + 1].start === code[last].end;
+      const end = glued ? last + 1 : last;
+      if (!this.covered.has(t.start) && !(last === k && locals.has(t.start))) this.path(k, last, end, names.get(code[last].start));
+      k = end;
+    }
+  }
+
+  /** The index of the last part of the name `<part> {. <part>}` at `k`. */
+  private pathEnd(k: number): number {
+    let last = k;
+    while (this.code[last + 1]?.text === '.' && isName(this.code[last + 2])) last += 2;
+    return last;
+  }
+
+  private add(tokens: readonly Token[], extra: Partial<ObjectSite> = {}): void {
+    const name = sqlName(this.text, tokens, this.host);
+    if (!name) return;
+    for (const t of tokens) this.covered.add(t.start);
+    const after = (this.indexOf.get(tokens[tokens.length - 1].start) ?? this.code.length) + 1;
+    const labels = extra.labels ?? this.labels(after);
+    const doubt = this.dynamic ? 'dynamic' : extra.doubt;
+    this.out.push({ ...name, ...extra, ...(doubt ? { doubt } : {}), ...(labels.length > 0 ? { labels } : {}) });
+  }
+
+  /** The `<name> =>` of the arguments, when the token `open` is their `(`. */
+  private labels(open: number): ParameterLabel[] {
+    const { code } = this;
+    if (code[open]?.text !== '(') return [];
+    return splitTop(code, open + 1, closeOf(code, open)).flatMap(([s]) => {
+      const name = code[s + 1]?.text === '=>' && isName(code[s]) ? sqlName(this.text, [code[s]], this.host) : undefined;
+      return name ? [{ name: name.ref.name, written: name.written }] : [];
+    });
+  }
+
+  /** `USING <library> AS <alias>;` */
+  private useLibrary(tokens: readonly Token[]): void {
+    const { code } = this;
+    const after = (this.indexOf.get(tokens[tokens.length - 1].start) ?? code.length) + 1;
+    const name = readName(tokens, 0);
+    if (name && up(code[after]) === 'AS' && isName(code[after + 1])) this.libraries.set(normalizeNamePart(code[after + 1].text), referenceOf(name));
+  }
+
+  /** `<variable> LIKE <table>.<column>` */
+  private columnTypes(): void {
+    const { code } = this;
+    for (const { detail } of this.table.symbols) {
+      const at = detail.type ? this.indexOf.get(detail.type.start) : undefined;
+      if (at === undefined || up(code[at]) !== 'LIKE' || !isName(code[at + 1])) continue;
+      const last = this.pathEnd(at + 1);
+      if (last > at + 1 && !this.covered.has(code[at + 1].start)) this.add(code.slice(at + 1, last - 1));
+    }
+  }
+
+  /** Reads the string literals from the token `k` on; returns the index after them. */
+  private strings(k: number): number {
+    const { code } = this;
+    const end = staticStringRunEnd(code, k);
+    if (end === k) return k + 1;
+    const literals = this.dynamic ? null : staticStringLiterals(code, k, end);
+    const emb = literals && unescapeSqlLiterals(this.text, literals, '');
+    if (emb) {
+      let runs = code[k - 1]?.text === '||' || code[end]?.text === '||';
+      for (let i = k - 1; !runs && i >= 0 && code[i].text !== ';'; i--) runs = /^(?:EXEC|IMMEDIATE)$/.test(up(code[i]));
+      new SqlSiteReader(emb.sql, within(this.text, emb, this.host), this.out, { runs }).read();
+    }
+    return end;
+  }
+
+  /** The name `[k, last]`, which is in no recorded object position; `end`: with its `::` part. */
+  private path(k: number, last: number, end: number, role: string | undefined): void {
+    const { code } = this;
+    if (this.libraryMember(k, last, end)) return;
+    const tokens = code.slice(k, end + 1);
+    const next = code[end + 1];
+    const word = k === end ? up(code[k]) : '';
+    const keyword = RESERVED.has(word) || TYPES.has(word) || KEYWORDS.has(word);
+
+    let before = k - 1;
+    // `DROP TABLE IF EXISTS t`, `CREATE TABLE IF NOT EXISTS t`
+    if (up(code[before]) === 'EXISTS') before -= up(code[before - 1]) === 'NOT' ? 2 : 1;
+    if (before !== k - 1 && up(code[before]) === 'IF') before--;
+    const prev = up(code[before]);
+
+    if (role === 'definition') {
+      // the index gives the definitions of the file itself
+      if (this.dynamic && KIND_NOUN.test(prev)) this.add(tokens);
+    } else if (KIND_NOUN.test(prev) && !keyword) {
+      // `DROP TABLE s.orders`; not the member routine `PUBLIC PROCEDURE p`
+      if (!/^(?:PUBLIC|PRIVATE)$/.test(up(code[before - 1]))) this.add(tokens);
+    } else if (next?.text === '(' && role !== 'alias' && role !== 'column' && role !== 'label') {
+      if (!keyword && !SYS_FUNCTIONS.has(word)) this.add(tokens);
+    } else if (prev === 'ON' && !keyword && next?.type !== 'op' && next?.text !== '.' && !PREDICATE_WORD.test(up(next))) {
+      // `GRANT EXECUTE ON s.p TO u`, `STRUCTURED PRIVILEGE p FOR SELECT ON v WHERE ...`
+      this.add(tokens);
+    } else if (role === 'column') this.qualifier(k, last);
+    else if (role === 'alias' || role === 'label' || keyword) return;
+    else if (readName(tokens, 0)?.full.includes('::') && next?.text !== '.') this.add(tokens);
+    else if (!this.dynamic) this.add(tokens, { doubt: 'position' });
+    else if (FRAGMENT_WORD.test(prev)) this.add(tokens);
+  }
+
+  /** `util:run(...)`, `"app::util":run(...)`; `false` when the name `[k, last]` is none. */
+  private libraryMember(k: number, last: number, end: number): boolean {
+    const { code } = this;
+    const t = code[last];
+    const colon = t.type === 'word' ? t.text.indexOf(':') : -1;
+    let library: readonly Token[];
+    let member: string;
+    let open: number;
+    if (colon > 0) {
+      library = [...code.slice(k, last), { ...t, text: t.text.slice(0, colon), end: t.start + colon }];
+      member = t.text.slice(colon + 1);
+      open = last + 1;
+    } else {
+      const next = code[end + 1];
+      if (!next || next.start !== code[end].end) return false;
+      const quoted = next.text === ':' && isName(code[end + 2]);
+      if (next.type !== 'var' && !quoted) return false;
+      library = code.slice(k, end + 1);
+      member = quoted ? code[end + 2].text : next.text.slice(1);
+      open = quoted ? end + 3 : end + 2;
+    }
+    const used = library.length === 1 ? this.libraries.get(normalizeNamePart(library[0].text)) : undefined;
+    this.add(library, { member: normalizeNamePart(member), labels: this.labels(open), ...(used ? { ref: used, alias: true } : {}) });
+    return true;
+  }
+
+  /** `orders.id`, `s.orders.id`, `orders.*`: a table that the statement reads by this name, without an alias. */
+  private qualifier(k: number, last: number): void {
+    const { code } = this;
+    const star = code[last + 1]?.text === '.' && code[last + 2]?.text === '*';
+    if (!star && last === k) return;
+    const tokens = code.slice(k, star ? last + 1 : last - 1);
+    const name = readName(tokens, 0);
+    if (!name) return;
+    // `COMMENT ON COLUMN orders.id`
+    if (up(code[k - 1]) === 'COLUMN' && up(code[k - 2]) === 'ON') {
+      this.add(tokens, { labels: [] });
+      return;
+    }
+    const tables = this.statementAt(k);
+    const table = tables.find((s) => s.alias === undefined && s.ref.name === name.full && (name.schema === undefined || s.ref.schema === name.schema));
+    if (!table) return;
+    const clash = name.schema === undefined && tables.some((s) => s.alias === name.full);
+    this.add(tokens, { ref: table.ref, labels: [], ...(clash ? { doubt: 'position' } : {}) });
+  }
+
+  /** The tables of the statement around the token `k`. */
+  private statementAt(k: number): readonly StatementTable[] {
+    const { code, starts } = this;
+    let lo = 0;
+    for (let hi = starts.length - 1; lo < hi; ) {
+      const mid = (lo + hi + 1) >> 1;
+      if (starts[mid] <= k) lo = mid;
+      else hi = mid - 1;
+    }
+    const known = this.statements.get(lo);
+    if (known) return known;
+    const part = code.slice(starts[lo], starts[lo + 1] ?? code.length);
+    const { names, objects } = readSqlNames(part);
+    const at = new Map(part.map((t, i) => [t.start, i]));
+    const out: StatementTable[] = [];
+    for (const { role, tokens } of objects) {
+      const name = readName(tokens, 0);
+      if (!name || (role !== 'relation' && role !== 'table-function' && role !== 'query')) continue;
+      let j = (at.get(tokens[tokens.length - 1].start) ?? part.length) + 1;
+      if (role === 'table-function') j = closeOf(part, j) + 1;
+      if (up(part[j]) === 'AS') j++;
+      const aliased = part[j] !== undefined && names.get(part[j].start) === 'alias';
+      const query = role === 'query' && !inOwnQuery(part, at.get(tokens[0].start)!);
+      const alias = aliased ? normalizeNamePart(part[j].text) : query ? name.full : undefined;
+      out.push({ ref: referenceOf(name), ...(alias !== undefined ? { alias } : {}) });
+    }
+    // `TABLE t (...) WITH ASSOCIATIONS (JOIN u AS a ON t.id = a.id)`
+    const own = part.findIndex((t) => names.get(t.start) === 'definition');
+    const defined = own >= 0 ? readName(part, own) : null;
+    if (defined) out.push({ ref: referenceOf(defined) });
+    this.statements.set(lo, out);
+    return out;
+  }
+}
+
+// ---- Classic key-value files `[XSC]` -------------------------------------------------------------------------------
+
+function classicSites({ text, languageId }: SiteFile, out: ObjectSite[]): void {
+  for (const emb of classicKvEmbeddedSql(languageId, text)) new SqlSiteReader(emb.sql, within(text, emb, FILE), out).read();
+  const tokens = kvTokenize(text).filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
+  let depends = false;
+  tokens.forEach((t, i) => {
+    if (t.type === 'ident' && tokens[i + 1]?.text === '=') depends = /^depends_on(?:_table|_view)?$/.test(t.text);
+    else if (t.type === 'string' && depends) out.push({ ref: { name: unescapeKvString(text, t.start, t.end, '').sql }, written: stringName(text, t) });
+  });
+}
+
+// ---- JSON files ----------------------------------------------------------------------------------------------------
+
+function stringAt(node: JsonObjectNode, key: string): JsonPrimitiveNode | undefined {
+  const value = findObjectProp(node, key)?.value;
+  return value?.kind === 'string' && value.value ? value : undefined;
+}
+
+/** The object that the properties `schema` and `key` name. */
+function jsonReference(text: string, node: JsonObjectNode, key: string, withSchema: boolean): { ref: ObjectReference; written: WrittenName } | undefined {
+  const name = stringAt(node, key);
+  if (!name) return undefined;
+  const schema = withSchema ? stringAt(node, 'schema') : undefined;
+  return { ref: { ...(schema ? { schema: String(schema.value) } : {}), name: String(name.value) }, written: stringName(text, name) };
+}
+
+function jsonSites({ text, languageId }: SiteFile, out: ObjectSite[]): void {
+  const root = parseJsonAst(text);
+  if (root?.kind !== 'object') return;
+  if (languageId === 'hdbrole' || GRANTS.has(languageId)) {
+    privilegeSites(root, GRANTS.has(languageId), text, out);
+    return;
+  }
+  for (const p of root.properties) {
+    if (KEYED.has(languageId) && p.key) out.push({ ref: { name: p.key }, written: stringName(text, { start: p.keyStart, end: p.keyEnd }) });
+    const target = TARGETED.has(languageId) && p.value.kind === 'object' ? findObjectProp(p.value, 'target')?.value : undefined;
+    // an object of another database, or of a schema that the file does not say
+    if (target?.kind !== 'object' || ['database', 'logical_schema', 'remote'].some((key) => findObjectProp(target, key))) continue;
+    const site = jsonReference(text, target, 'object', true);
+    if (site) out.push(site);
+  }
+}
+
+/** The entries of `object_privileges` at any depth. `grants`: they have a schema, else that of the grantor service. */
+function privilegeSites(node: JsonAstNode, grants: boolean, text: string, out: ObjectSite[]): void {
+  if (node.kind === 'array') for (const item of node.items) privilegeSites(item, grants, text, out);
+  if (node.kind !== 'object') return;
+  for (const { key, value } of node.properties) {
+    if (key !== 'object_privileges' || value.kind !== 'array') {
+      privilegeSites(value, grants, text, out);
+      continue;
+    }
+    for (const item of value.items) {
+      if (item.kind !== 'object' || findObjectProp(item, 'pattern_mode')) continue;
+      const site = jsonReference(text, item, 'name', grants);
+      if (site) out.push({ ...site, ...(grants && site.ref.schema === undefined ? { doubt: 'grantor' as const } : {}) });
+    }
+  }
+}
+
+// ---- Classic roles `[XSC]` -----------------------------------------------------------------------------------------
+
+function roleSites({ text }: SiteFile, out: ObjectSite[], files: FileSite[]): void {
+  const toks = roleTokenize(text).filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
+  const word = (t: RoleToken | undefined): string => (t?.type === 'word' ? t.text.toLowerCase() : '');
+  const named = (t: RoleToken | undefined): t is RoleToken => t?.type === 'word' || t?.type === 'qident';
+  const pathEnd = (k: number): number => (toks[k + 1]?.type === 'dot' && named(toks[k + 2]) ? pathEnd(k + 2) : k);
+  for (let i = 0; i < toks.length; i++) {
+    if (word(toks[i]) !== 'sql' || word(toks[i + 1]) !== 'object') continue;
+    const catalog = word(toks[i - 1]) === 'catalog';
+    for (let k = i + 2; named(toks[k]); k++) {
+      const first = k;
+      k = pathEnd(k);
+      const t = toks[k];
+      if (catalog) {
+        const schema = k > first ? { schema: normalizeNamePart(toks[k - 2].text) } : {};
+        out.push({ ref: { ...schema, name: normalizeNamePart(t.text) }, written: t.type === 'qident' ? quotedName(text, t) : bare(t, false, sqlWord) });
+      } else if (toks[k + 1]?.type === 'colon' && named(toks[k + 2]) && toks[k + 1].end === toks[k + 2].start) {
+        // `demo.app:P_INIT.hdbprocedure`
+        const from = k + 2;
+        k = pathEnd(from);
+        if (k > from) {
+          const range = { start: toks[from].start, end: toks[k - 2].end };
+          files.push({
+            package: text.slice(toks[first].start, t.end),
+            base: text.slice(range.start, range.end),
+            suffix: text.slice(range.end, toks[k].end),
+            written: bare(range, true, (next) => next.name),
+          });
+        }
+      }
+      k++;
+      if (toks[k]?.type !== 'comma') break;
+    }
+  }
+}
+
+// ---- calculation views ---------------------------------------------------------------------------------------------
+
+const ENTITIES: Readonly<Record<string, string>> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'" };
+
+/** The name that the XML text at `t` writes, and its place. */
+function xmlName(text: string, t: SiteRange): { name: string; written: WrittenName } {
+  const chars = [...text.slice(t.start, t.end).matchAll(/&(?:amp|lt|gt|quot|apos);|[^]/g)];
+  const part = (length: number): SiteRange => ({ start: t.start + (chars[chars.length - length]?.index ?? t.end - t.start), end: t.end });
+  const escape = (s: string): string => s.replace(/[&<>"]/g, (c) => Object.keys(ENTITIES).find((e) => ENTITIES[e] === c)!);
+  return {
+    name: chars.map(([c]) => ENTITIES[c] ?? c).join(''),
+    written: { ...t, exact: true, part, edit: (length, next) => ({ ...part(length), newText: escape(next.name) }) },
+  };
+}
+
+/** `/<package>/calculationviews/<view>`. */
+const REPOSITORY_URI = /^\/([^/]+)\/(?:calculationviews|attributeviews|analyticviews)\/([^/]+)$/;
+
+/** The objects of the data sources (workspace-index.md §2.11). */
+function calculationViewSites({ text }: SiteFile, out: ObjectSite[]): void {
+  const visit = (node: XmlElementNode): void => {
+    if (node.tagName === 'columnObject') {
+      const attribute = node.attrMap.get('columnObjectName');
+      const schema = node.attrMap.get('schemaName')?.value;
+      if (attribute?.value) {
+        const { name, written } = xmlName(text, { start: attribute.valueStart + 1, end: attribute.valueEnd - 1 });
+        out.push({ ref: { ...(schema ? { schema } : {}), name }, written });
+      }
+    } else if (node.tagName === 'resourceUri' && !node.selfClosing) {
+      const inner = text.slice(node.openTagEnd, node.end);
+      const content = inner.slice(0, Math.max(inner.indexOf('<'), 0));
+      const uri = content.trim();
+      const start = node.openTagEnd + content.indexOf(uri);
+      const { name, written } = xmlName(text, { start, end: start + uri.length });
+      const repository = REPOSITORY_URI.exec(name);
+      const ref = repository ? { schema: REPOSITORY_SCHEMA, name: `${repository[1]}/${repository[2]}` } : name && !name.startsWith('/') ? { name } : undefined;
+      if (ref) out.push({ ref, written });
+    }
+    node.children.forEach(visit);
+  };
+  parseXmlTree(text).roots.forEach(visit);
+}
+
+// ---- CDS -----------------------------------------------------------------------------------------------------------
+
+/** `[<namespace>::]<step>{.<step>}` with the token of each step. */
+interface CdsStepName {
+  readonly namespace?: string;
+  readonly steps: readonly string[];
+  readonly tokens: readonly CdsToken[];
+  readonly next: number;
+}
+
+interface CdsReferenceSite {
+  readonly name: CdsStepName;
+  /** The contexts around it. */
+  readonly scope: readonly string[];
+  /** A name that the file does not know is one of the catalog. */
+  readonly catalog: boolean;
+  /** The view that reads it without an alias, by the index of its first token. */
+  readonly view?: number;
+}
+
+function cdsWritten(text: string, t: CdsToken): WrittenName {
+  if (t.type === 'qident') return quotedName(text, t);
+  if (t.type === 'bident') return { ...bare({ start: t.start + 2, end: t.end - 1 }, true, ({ name }) => name.replace(/]/g, ']]')), start: t.start, end: t.end };
+  return bare(t, true, ({ name }) => (/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ? name : `"${double(name)}"`));
+}
+
+class CdsSiteReader {
+  private readonly toks: readonly CdsToken[];
+  private namespace = '';
+  private schema: string | undefined;
+  private readonly definitions = new Set<string>();
+  /** Alias -> what it stands for; `renamed`: the file gives the alias with `as`. */
+  private readonly usings = new Map<string, { readonly full: string; readonly renamed: boolean }>();
+  private readonly references: CdsReferenceSite[] = [];
+  /** Paths in a view that may start with the name of a source. */
+  private readonly paths: { readonly name: CdsStepName; readonly view: number }[] = [];
+
+  constructor(
+    private readonly text: string,
+    private readonly out: ObjectSite[]
+  ) {
+    this.toks = cdsTokenize(text).filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
+  }
+
+  read(): void {
+    this.walk();
+    for (const r of this.references) this.resolve(r);
+  }
+
+  /** The name at `i`, which `cdsPath` reads. */
+  private nameAt(i: number): CdsStepName | null {
+    const path = cdsPath(this.toks, i);
+    if (!path) return null;
+    const tokens = this.toks.slice(i, path.next).filter((_, n) => n % 2 === 0);
+    return {
+      ...(path.namespace !== undefined ? { namespace: path.namespace } : {}),
+      steps: path.steps,
+      tokens: tokens.slice(tokens.length - path.steps.length),
+      next: path.next,
+    };
+  }
+
+  private walk(): void {
+    const { toks } = this;
+    /** The names of the contexts around the token, `null` for any other brace. */
+    const frames: (string | null)[] = [];
+    let context: string | null = null;
+    /** A definition may start at the token. */
+    let starts = true;
+    /** The view around the token and the number of braces around that view. */
+    let view = -1;
+    let outer = 0;
+    let i = 0;
+    if (lower(toks[0]) === 'namespace') {
+      this.namespace = cdsPath(toks, 1)?.steps.join('.') ?? '';
+      while (i < toks.length && toks[i].text !== ';') i++;
+    }
+    for (; i < toks.length; i++) {
+      const t = toks[i];
+      const w = lower(t);
+      if (t.type === 'annot') {
+        if (frames.length === 0 && t.text === '@Schema' && toks[i + 2]?.type === 'string') this.schema = toks[i + 2].text.slice(1, -1);
+        i = cdsSkipAnnotation(toks, i) - 1;
+        continue;
+      }
+      if (t.text === '{') {
+        frames.push(context);
+        starts = context !== null;
+        context = null;
+        continue;
+      }
+      if (t.text === '}') {
+        frames.pop();
+        starts = view < 0;
+        continue;
+      }
+      if (t.text === ';') {
+        if (frames.length === outer) view = -1;
+        starts = true;
+        continue;
+      }
+      const defines = starts && view < 0 && frames.every((f) => f !== null);
+      starts = false;
+      const scope = frames.filter((f) => f !== null);
+      if (defines) {
+        if (w === 'define' || w === 'temporary') {
+          starts = true;
+          continue;
+        }
+        if (w === 'using') {
+          i = this.using(i) - 1;
+          continue;
+        }
+        const at = w === 'table' && lower(toks[i + 1]) === 'type' ? i + 2 : i + 1;
+        if (/^(?:context|entity|view|type|table)$/.test(w) && isCdsName(toks[at])) {
+          this.definitions.add([...scope, cdsName(toks[at])].join('.'));
+          if (w === 'context') context = cdsName(toks[at]);
+          if (w === 'view') {
+            view = i;
+            outer = frames.length;
+          }
+          i = at;
+          continue;
+        }
+        if (w === 'extend') {
+          const kind = /^(?:context|entity|view|type)$/.test(lower(toks[i + 1])) && lower(toks[i + 2]) !== 'with';
+          const name = this.nameAt(kind ? i + 2 : i + 1);
+          if (name) this.references.push({ name, scope, catalog: false });
+          if (name) i = name.next - 1;
+          continue;
+        }
+      }
+      const before = toks[i - 1];
+      if (!isCdsName(t) || before?.text === '.' || before?.text === '::') continue;
+      const prev = lower(before);
+      const prev2 = toks[i - 2];
+      const name = this.nameAt(i)!;
+      const source = view >= 0 && (prev === 'from' || prev === 'join');
+      const related = (prev === 'to' && (prev2?.text === ']' || /^(?:association|composition)$/.test(lower(prev2)))) || (prev === 'entity' && lower(prev2) === 'via');
+      const typed = view < 0 && ((before?.text === ':' && !/^(?:association|composition)$/.test(w) && !(w === 'type' && lower(toks[i + 1]) === 'of')) || (prev === 'of' && lower(prev2) === 'type'));
+      if (source || related || typed) {
+        this.references.push({ name, scope, catalog: !typed, ...(source && lower(toks[name.next]) !== 'as' ? { view } : {}) });
+        i = name.next - 1;
+      } else if (view >= 0 && name.steps.length > 1 && name.namespace === undefined) {
+        this.paths.push({ name, view });
+        i = name.next - 1;
+      }
+    }
+  }
+
+  /** `using <name> [as <alias>];` at `i`; returns the index after the name and its alias. */
+  private using(i: number): number {
+    const name = this.nameAt(i + 1);
+    if (!name) return i + 1;
+    const as = lower(this.toks[name.next]) === 'as' ? this.toks[name.next + 1] : undefined;
+    const full = (name.namespace !== undefined ? `${name.namespace}::` : '') + name.steps.join('.');
+    const renamed = isCdsName(as);
+    this.usings.set(renamed ? cdsName(as) : name.steps[name.steps.length - 1], { full, renamed });
+    this.references.push({ name, scope: [], catalog: true });
+    return renamed ? name.next + 2 : name.next;
+  }
+
+  /** The whole name that the path of a reference stands for (workspace-index.md §2.8 names in CDS). */
+  private fullName({ name, scope, catalog }: CdsReferenceSite): { readonly full: string; readonly schema?: string; readonly alias?: true } | undefined {
+    const { steps } = name;
+    if (name.namespace !== undefined) return { full: `${name.namespace}::${steps.join('.')}` };
+    for (let d = scope.length; d >= 0; d--) {
+      const full = [...scope.slice(0, d), ...steps];
+      if (this.definitions.has(full.slice(0, d + 1).join('.'))) return { full: (this.namespace ? `${this.namespace}::` : '') + full.join('.') };
+    }
+    const used = this.usings.get(steps[0]);
+    if (used) return { full: [used.full, ...steps.slice(1)].join('.'), ...(used.renamed ? { alias: true } : {}) };
+    return catalog ? { full: steps.join('.'), ...(this.schema !== undefined ? { schema: this.schema } : {}) } : undefined;
+  }
+
+  private resolve(reference: CdsReferenceSite): void {
+    const found = this.fullName(reference);
+    if (!found) return;
+    const { steps, tokens } = reference.name;
+    const add = (full: string, t: CdsToken, alias: boolean): void => {
+      this.out.push({
+        ref: { ...(found.schema !== undefined ? { schema: found.schema } : {}), name: full },
+        written: cdsWritten(this.text, t),
+        ...(alias ? { alias: true as const } : {}),
+      });
+    };
+    // each step may end the name of an object: `type of Order.customer` names `Order`
+    steps.forEach((_, n) => {
+      const rest = steps.slice(n + 1).map((step) => `.${step}`).join('');
+      add(found.full.slice(0, found.full.length - rest.length), tokens[n], n === 0 && !!found.alias);
+    });
+    // `select from Order { Order.id }`
+    if (reference.view === undefined) return;
+    for (const p of this.paths) {
+      if (p.view === reference.view && p.name.steps[0] === steps[steps.length - 1]) add(found.full, p.name.tokens[0], steps.length === 1 && !!found.alias);
+    }
+  }
+}
+
+// ---- files ---------------------------------------------------------------------------------------------------------
+
+/** The name of the object `o` where its file defines it. */
+function definedName({ text, languageId }: SiteFile, o: IndexedObject): WrittenName | undefined {
+  const range = { start: o.nameStart, end: o.nameEnd };
+  if (range.end <= range.start) return undefined;
+  if (CDS.has(languageId)) {
+    const t = cdsTokenize(text.slice(range.start, range.end))[0];
+    return t && cdsWritten(text, { ...t, ...range });
+  }
+  if (languageId === 'hdbsynonym') return stringName(text, range);
+  if (CALCULATION_VIEWS.has(languageId)) return xmlName(text, range).written;
+  const tokens = sqlCodeTokens(sqlScriptSymbolsOf(text)).filter((t) => t.start >= range.start && t.end <= range.end);
+  return tokens.length > 0 ? sqlName(text, tokens, FILE)?.written : undefined;
+}
+
+/** Reads the names of database objects in `file`. A file that does not read has none. */
+export function readObjectSites(file: SiteFile): ObjectSites {
+  const { text, languageId } = file;
+  const sites: ObjectSite[] = [];
+  const files: FileSite[] = [];
+  if (CDS.has(languageId)) new CdsSiteReader(text, sites).read();
+  else if (CALCULATION_VIEWS.has(languageId)) calculationViewSites(file, sites);
+  else if (languageId === 'hdbrole' && isClassicHdbrole(text)) roleSites(file, sites, files);
+  else if (!SQL.has(languageId)) jsonSites(file, sites);
+  else if (isKeyValueArtifact(text)) classicSites(file, sites);
+  else new SqlSiteReader(text, FILE, sites).read();
+
+  const content = extractSchemaContent({ text, languageId, file: file.file, root: file.root, path: file.path });
+  const definitions = content.objects.map((object): DefinitionSite => {
+    const written = definedName(file, object);
+    return { object, ...(written ? { written } : {}) };
+  });
+  return { content, definitions, sites, files };
+}

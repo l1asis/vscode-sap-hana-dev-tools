@@ -150,7 +150,7 @@ export function prepareSqlScriptRename(text: string, offset: number): SqlScriptP
 }
 
 /** The new name as written in the code and normalized (§8.4 new name), or `null` when it is not an identifier. */
-function parseNewName(newName: string): { written: string; name: string } | null {
+export function parseNewName(newName: string): { written: string; name: string } | null {
   if (/^[A-Za-z_][A-Za-z0-9_#$]*$/.test(newName)) {
     return RESERVED.has(newName.toUpperCase()) ? null : { written: newName, name: newName.toUpperCase() };
   }
@@ -158,8 +158,13 @@ function parseNewName(newName: string): { written: string; name: string } | null
   return null;
 }
 
+/** `callers`: the caller updates the calls that pass a parameter by name (§8.10), so its declaration needs no confirmation. */
+export interface SqlScriptRenameOptions {
+  readonly callers?: boolean;
+}
+
 /** Edits that rename `symbol` to `written` (§8.4 edits). */
-function renameEdits(table: SqlScriptSymbolTable, symbol: SqlScriptSymbol, written: string): SqlScriptRenameEdit[] {
+function renameEdits(table: SqlScriptSymbolTable, symbol: SqlScriptSymbol, written: string, options: SqlScriptRenameOptions): SqlScriptRenameEdit[] {
   const oldName = table.text.slice(symbol.nameStart, symbol.nameEnd);
   const edits: SqlScriptRenameEdit[] = [];
   for (const o of table.occurrences) {
@@ -168,7 +173,7 @@ function renameEdits(table: SqlScriptSymbolTable, symbol: SqlScriptSymbol, writt
       edits.push({ start: o.start, end: o.end, newText: written.replace(/'/g, "''"), confirmation: LABELS.string });
     } else if (o.kind === 'ambiguous') {
       edits.push({ start: o.start, end: o.end, newText: written, confirmation: LABELS.ambiguous });
-    } else if (o.declaration && symbol.kind === 'parameter') {
+    } else if (o.declaration && symbol.kind === 'parameter' && !(options.callers && symbol.detail.mode !== 'RETURNS')) {
       edits.push({ start: o.start, end: o.end, newText: written, confirmation: LABELS.parameter(oldName) });
     } else if (o.declaration && symbol.detail.access === 'PUBLIC') {
       edits.push({ start: o.start, end: o.end, newText: written, confirmation: LABELS.libraryVariable(oldName) });
@@ -260,7 +265,7 @@ function backOffset(edits: readonly SqlScriptRenameEdit[], offset: number): numb
  * Rename edits for the symbol under `offset` (§8.4): `null` outside every routine body, an error message for a
  * refusal, an invalid new name or a conflict.
  */
-export function renameSqlScriptSymbol(text: string, offset: number, newName: string): SqlScriptRenameResult | null {
+export function renameSqlScriptSymbol(text: string, offset: number, newName: string, options: SqlScriptRenameOptions = {}): SqlScriptRenameResult | null {
   const table = sqlScriptSymbolsOf(text);
   const occ = definiteAt(table, offset);
   if (!occ || 'error' in occ) return occ;
@@ -271,7 +276,7 @@ export function renameSqlScriptSymbol(text: string, offset: number, newName: str
     const clash = table.symbols.some((s) => s !== symbol && s.scope === symbol.scope && s.name === parsed.name);
     if (clash) return { error: RENAME_MESSAGES.sameBlock(parsed.written) };
   }
-  const edits = renameEdits(table, symbol, parsed.written);
+  const edits = renameEdits(table, symbol, parsed.written, options);
   const message = conflict(table, symbol, edits, parsed.written);
   return message ? { error: message } : { edits };
 }
@@ -281,6 +286,13 @@ function symbolUnder(text: string, offset: number): { table: SqlScriptSymbolTabl
   const table = sqlScriptSymbolsOf(text);
   const occ = definiteAt(table, offset);
   return occ && !('error' in occ) ? { table, occ } : undefined;
+}
+
+/** The parameter of a procedure or function under `offset`, which callers may pass by name (§8.10). */
+export function sqlScriptParameterAt(text: string, offset: number): SqlScriptSymbol | undefined {
+  const symbol = symbolUnder(text, offset)?.occ.symbol;
+  const callable = symbol?.routine.kind === 'procedure' || symbol?.routine.kind === 'function';
+  return callable && symbol?.kind === 'parameter' && symbol.detail.mode !== 'RETURNS' ? symbol : undefined;
 }
 
 /** Find All References (§8.1): the definite occurrences, with the declaration when `includeDeclaration`. */

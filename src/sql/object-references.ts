@@ -1,0 +1,463 @@
+/**
+ * Find All References and Rename for the database objects of the workspace schema index and for the parameters of
+ * routines `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`. The caller reads the files that mention a name (`mentions`); this decides
+ * what each name in them refers to, and gives offsets, edits and messages. Pure: no `vscode` import.
+ * Spec: docs/specs/diagnostics/sql-intellisense.md §8.10.
+ */
+import { CDS_LANGUAGES } from '../analyzer/cds-columns';
+import { INVALID_FILE_NAME } from '../analyzer/object-name';
+import {
+  baseNameOf,
+  folderIsPackage,
+  fullNameOf,
+  SCRIPT_LANGUAGE,
+  splitFullName,
+  type IndexedObject,
+  type ObjectReference,
+  type SchemaIndex,
+} from '../analyzer/schema-index';
+import { findSqlScriptReferences, parseNewName, RENAME_MESSAGES, renameSqlScriptSymbol, sqlScriptParameterAt, sqlScriptSymbolsOf } from '../analyzer/sqlscript-rename';
+import { readObjectSites, type NewName, type ObjectSite, type ObjectSites, type SiteEdit, type SiteFile, type SiteRange, type WrittenName } from './object-sites';
+
+export const OBJECT_MESSAGES = {
+  unknown: (name: string): string => `No file of the workspace defines '${name}'.`,
+  several: (name: string, paths: readonly string[]): string => `'${name}' may be one of several objects: ${paths.join(', ')}. Rename it where it is defined.`,
+  calculationView: "Calculation views can't be renamed yet.",
+  contains: (name: string, text: string): string => `'${name}' can't contain '${text}'.`,
+  empty: 'The new name is empty.',
+  exists: (name: string, path: string): string => `'${name}' is already defined in ${path}.`,
+  fileName: (name: string, path: string): string => `'${name}' can't be a file name, and ${path} is named after the object.`,
+  fileExists: (name: string): string => `'${name}' already exists.`,
+  misread: (name: string, line: number, path: string): string => `'${name}' would change how line ${line} of ${path} is read.`,
+} as const;
+
+/** Why an edit needs confirmation in the Refactor Preview. */
+const LABELS = {
+  several: 'Another object of the workspace has this name',
+  copy: (name: string): string => `This script creates its own '${name}'`,
+  dynamic: 'Dynamic SQL string',
+  grantor: 'The schema comes from the grantor service',
+  position: 'May be another element with the same name',
+} as const;
+
+/** Objects of one name: one object, or those that a name in the file under the cursor may stand for. */
+export interface ObjectTarget {
+  readonly type: 'object';
+  readonly objects: readonly IndexedObject[];
+  /** The name under the cursor, without its namespace, contexts and quotes. */
+  readonly range: SiteRange;
+  readonly placeholder: string;
+  /** What is typed for the name is the name as it stands (§8.10 new name). */
+  readonly exact: boolean;
+}
+
+/** A parameter of a routine of the index, or of the member `member` of a library. */
+export interface ParameterTarget {
+  readonly type: 'parameter';
+  readonly object: IndexedObject;
+  readonly member?: string;
+  /** Normalized. */
+  readonly name: string;
+  readonly range: SiteRange;
+  readonly placeholder: string;
+}
+
+export type ReferenceTarget = ObjectTarget | ParameterTarget;
+
+export interface ReferenceLocation extends SiteRange {
+  readonly file: string;
+}
+
+export interface RenameEdit extends ReferenceLocation {
+  readonly newText: string;
+  /** The annotation label of an edit that needs confirmation. */
+  readonly confirmation?: string;
+}
+
+/** The file `file` gets the base name `base`; it keeps its folder and suffix. */
+export interface FileRename {
+  readonly file: string;
+  readonly path: string;
+  readonly base: string;
+}
+
+export interface WorkspaceRename {
+  readonly edits: readonly RenameEdit[];
+  readonly files: readonly FileRename[];
+}
+
+export type WorkspaceRenameResult = WorkspaceRename | { readonly error: string };
+
+type Verdict = 'definite' | 'several' | 'copy';
+
+const isScript = (o: IndexedObject): boolean => o.language === SCRIPT_LANGUAGE;
+const keyOf = (o: IndexedObject): string => JSON.stringify([o.file, o.schema, o.namespace, o.name]);
+const covers = (r: SiteRange, offset: number): boolean => offset >= r.start && offset <= r.end;
+
+/** The part of the name of `o` that a rename changes: for a CDS object the last step. */
+const baseOf = (o: IndexedObject): string => (CDS_LANGUAGES.has(o.language) ? o.name.slice(o.name.lastIndexOf('.') + 1) : o.name);
+
+/** The objects without a second one of the same file and name: a script may create an object again. */
+function distinct(objects: readonly IndexedObject[]): IndexedObject[] {
+  return [...new Map(objects.map((o) => [keyOf(o), o])).values()];
+}
+
+function lineOf(text: string, offset: number): number {
+  let line = 1;
+  for (let i = text.indexOf('\n'); i >= 0 && i < offset; i = text.indexOf('\n', i + 1)) line++;
+  return line;
+}
+
+/** `true` when `text` holds one of `names` in any letter case: only then can it refer to an object of the name. */
+export function mentions(text: string, names: Iterable<string>): boolean {
+  const lower = text.toLowerCase();
+  // a name with a character that some place escapes is looked up by what stands before it
+  for (const name of names) if (lower.includes(/^[^"'\\&<]*/.exec(name.toLowerCase())![0])) return true;
+  return false;
+}
+
+/** The new name of an object as typed (§8.10), or why it is refused. `exact`: the name under the cursor stands for itself. */
+function parseObjectName(typed: string, exact: boolean, cds: boolean): NewName | { readonly error: string } {
+  const quoted = /^"((?:[^"]|"")+)"$/.exec(typed);
+  const parsed = quoted ? { name: quoted[1].replace(/""/g, '"') } : exact ? { name: typed } : parseNewName(typed);
+  if (!parsed) return { error: RENAME_MESSAGES.invalid(typed) };
+  if (!parsed.name.trim()) return { error: OBJECT_MESSAGES.empty };
+  const without = ['::', ...(cds ? ['.'] : [])].find((s) => parsed.name.includes(s));
+  if (without !== undefined) return { error: OBJECT_MESSAGES.contains(parsed.name, without) };
+  // written only where the name under the cursor is undelimited SQL
+  return quoted || exact ? { name: parsed.name } : parsed;
+}
+
+export class ObjectReferences {
+  private readonly read = new Map<string, ObjectSites>();
+
+  constructor(private readonly index: SchemaIndex) {}
+
+  private sitesOf(file: SiteFile): ObjectSites {
+    let sites = this.read.get(file.file);
+    if (!sites) this.read.set(file.file, (sites = readObjectSites(file)));
+    return sites;
+  }
+
+  // ---- what a name refers to -----------------------------------------------------------------------------------------
+
+  /** The objects that `ref` in `file` stands for: those of the file itself come first. */
+  private objectsOf(ref: ObjectReference, file: string): IndexedObject[] {
+    const own = this.index.matches(ref).filter((o) => o.file === file);
+    return distinct(own.length > 0 ? own : this.index.lookup(ref));
+  }
+
+  /** Whether `ref` in `file` is one of the objects `keys`. `follow`: also through synonyms. */
+  private verdict(ref: ObjectReference, file: string, keys: ReadonlySet<string>, follow = false): Verdict | undefined {
+    const all = this.index.matches(ref);
+    const hits = (o: IndexedObject): boolean => keys.has(keyOf(follow ? this.index.follow(o).object : o));
+    if (!all.some(hits)) return undefined;
+    const own = all.filter((o) => o.file === file);
+    if (own.length > 0) {
+      if (own.every(hits)) return 'definite';
+      if (own.some(hits)) return 'several';
+      // a copy in a script, while the object is that of an artifact
+      return own.every(isScript) && all.some((o) => hits(o) && !isScript(o)) ? 'copy' : undefined;
+    }
+    const artifacts = all.filter((o) => !isScript(o));
+    const pool = artifacts.length > 0 ? artifacts : all;
+    if (!pool.some(hits)) return undefined;
+    return pool.every(hits) ? 'definite' : 'several';
+  }
+
+  private label(site: ObjectSite, verdict: Verdict, name: string): string | undefined {
+    if (verdict === 'copy') return LABELS.copy(name);
+    if (verdict === 'several') return LABELS.several;
+    return site.doubt && LABELS[site.doubt];
+  }
+
+  // ---- the name under the cursor -------------------------------------------------------------------------------------
+
+  /** The object or the parameter that the name at `offset` of `file` stands for, or why there is none; `null` on no name. */
+  targetAt(file: SiteFile, offset: number): ReferenceTarget | { readonly error: string } | null {
+    const { definitions, sites } = this.sitesOf(file);
+    const parameter = this.parameterAt(file, offset);
+    if (parameter) return parameter;
+    for (const { object, written } of definitions) {
+      if (written && covers(written, offset)) return this.objectTarget(file, [object], written);
+    }
+    const under = sites.filter((s) => covers(s.written, offset) && s.doubt !== 'position');
+    for (const site of under) {
+      const objects = this.objectsOf(site.ref, file.file);
+      if (objects.length === 0) continue;
+      return this.objectTarget(file, objects, site.written, site.alias);
+    }
+    return under.length > 0 ? { error: OBJECT_MESSAGES.unknown(splitFullName(under[0].ref.name).name) } : null;
+  }
+
+  private objectTarget(file: SiteFile, objects: readonly IndexedObject[], written: WrittenName, alias?: true): ObjectTarget {
+    const range = alias ? written : written.part(baseOf(objects[0]).length);
+    const placeholder = alias ? file.text.slice(range.start, range.end) : written.exact ? baseOf(objects[0]) : file.text.slice(range.start, range.end);
+    return { type: 'object', objects, range, placeholder, exact: written.exact };
+  }
+
+  /** Why the object under the cursor can't be renamed (§8.10 `prepareRename`), or `undefined`. */
+  refusal(target: ReferenceTarget): string | undefined {
+    if (target.type === 'parameter') return undefined;
+    const { objects } = target;
+    if (objects.length > 1) return OBJECT_MESSAGES.several(baseOf(objects[0]), objects.map((o) => o.path));
+    return objects[0].language === 'calculationview' || objects[0].language === 'hdbcalculationview' ? OBJECT_MESSAGES.calculationView : undefined;
+  }
+
+  /** The parameter that a symbol of a routine, or the label of a call, at `offset` names. */
+  private parameterAt(file: SiteFile, offset: number): ParameterTarget | undefined {
+    const symbol = sqlScriptParameterAt(file.text, offset);
+    if (symbol) {
+      const object = this.sitesOf(file).content.objects.find((o) => /^(?:procedure|function|library)$/.test(o.kind) && o.start <= symbol.start && symbol.start < o.end);
+      if (!object) return undefined;
+      return {
+        type: 'parameter',
+        object,
+        ...(object.kind === 'library' ? { member: symbol.routine.name } : {}),
+        name: symbol.name,
+        range: { start: symbol.nameStart, end: symbol.nameEnd },
+        placeholder: symbol.name,
+      };
+    }
+    for (const site of this.sitesOf(file).sites) {
+      const label = site.labels?.find((l) => covers(l.written, offset));
+      if (!label) continue;
+      const called = distinct(this.objectsOf(site.ref, file.file).map((o) => this.index.follow(o).object));
+      const object = called.length === 1 ? called[0] : undefined;
+      const parameters = object?.kind === 'library' ? object.members?.find((m) => m.name === site.member)?.parameters : object?.parameters;
+      if (!object || !parameters?.some((p) => p.name === label.name)) return undefined;
+      const range = label.written.part(label.name.length);
+      return {
+        type: 'parameter',
+        object,
+        ...(site.member !== undefined ? { member: site.member } : {}),
+        name: label.name,
+        range,
+        placeholder: file.text.slice(range.start, range.end),
+      };
+    }
+    return undefined;
+  }
+
+  // ---- the files to read ---------------------------------------------------------------------------------------------
+
+  /** The names of which a file mentions one when it refers to the target. */
+  namesOf(target: ReferenceTarget): string[] {
+    const objects = target.type === 'object' ? target.objects : [target.object];
+    const names = new Set(objects.flatMap((o) => [baseOf(o), baseNameOf(o.path)]));
+    if (target.type === 'parameter') for (const name of this.index.withSynonymsOf(new Set([target.object.name]))) names.add(name);
+    return [...names];
+  }
+
+  /** The files that define the target. */
+  filesOf(target: ReferenceTarget): string[] {
+    return (target.type === 'object' ? target.objects : [target.object]).map((o) => o.file);
+  }
+
+  // ---- references ----------------------------------------------------------------------------------------------------
+
+  /** The references to `target` in `files`, in file order (§8.10 Find All References). */
+  references(target: ReferenceTarget, files: readonly SiteFile[], includeDeclaration: boolean): ReferenceLocation[] {
+    const out: ReferenceLocation[] = [];
+    for (const file of files) {
+      const found: SiteRange[] = [];
+      if (target.type === 'parameter') {
+        const at = file.file === target.object.file ? this.declarationOf(target, file) : undefined;
+        if (at !== undefined) found.push(...findSqlScriptReferences(file.text, at, includeDeclaration));
+        found.push(...this.labelsIn(target, file).map((l) => l.written));
+      } else {
+        const keys = new Set(target.objects.map(keyOf));
+        const { definitions, sites } = this.sitesOf(file);
+        for (const { object, written } of definitions) {
+          // an object named by its file is defined at the start of the file
+          if (includeDeclaration && keys.has(keyOf(object))) found.push(written ?? { start: 0, end: 0 });
+        }
+        for (const s of sites) if (s.doubt !== 'position' && this.verdict(s.ref, file.file, keys)) found.push(s.written);
+      }
+      const starts = new Set<number>();
+      for (const { start, end } of found.sort((a, b) => a.start - b.start)) {
+        if (starts.has(start)) continue;
+        starts.add(start);
+        out.push({ file: file.file, start, end });
+      }
+    }
+    return out;
+  }
+
+  // ---- rename of an object -------------------------------------------------------------------------------------------
+
+  /** The rename of the object under the cursor to the text `typed`. */
+  rename(target: ReferenceTarget, files: readonly SiteFile[], typed: string): WorkspaceRenameResult {
+    if (target.type === 'parameter') return this.renameParameter(target, files, typed);
+    const refusal = this.refusal(target);
+    if (refusal !== undefined) return { error: refusal };
+    const [object] = target.objects;
+    const next = parseObjectName(typed, target.exact, CDS_LANGUAGES.has(object.language));
+    return 'error' in next ? next : this.renameObject(object, files, next);
+  }
+
+  /** The rename of `object` to `next`, with its file when it is named after it. */
+  renameObject(object: IndexedObject, files: readonly SiteFile[], next: NewName): WorkspaceRenameResult {
+    const { index } = this;
+    const old = baseOf(object);
+    const namespace = index.namespaceOf(object);
+    const full = `${namespace ? `${namespace}::` : ''}${object.name.slice(0, object.name.length - old.length)}${next.name}`;
+    const taken = index
+      .matches({ name: full })
+      .find((o) => keyOf(o) !== keyOf(object) && o.schema === object.schema && (isScript(object) ? o.file === object.file : !isScript(o)));
+    if (taken && next.name !== old) return { error: OBJECT_MESSAGES.exists(next.name, taken.path) };
+
+    const renames: FileRename[] = [];
+    const base = this.fileNameAfter(object, next.name);
+    if (base !== undefined) {
+      if (INVALID_FILE_NAME.test(base)) return { error: OBJECT_MESSAGES.fileName(next.name, object.path) };
+      renames.push({ file: object.file, path: object.path, base });
+    }
+
+    const keys = new Set([keyOf(object)]);
+    const edits: RenameEdit[] = [];
+    for (const file of files) {
+      const changed: { readonly name: string; readonly written: WrittenName; readonly edit: SiteEdit; readonly confirmation?: string }[] = [];
+      const add = (name: string, written: WrittenName, confirmation?: string): void => {
+        if (changed.some((c) => c.written.start === written.start)) return;
+        changed.push({ name, written, edit: written.edit(old.length, next), ...(confirmation !== undefined ? { confirmation } : {}) });
+      };
+      const { definitions, sites } = this.sitesOf(file);
+      for (const { object: o, written } of definitions) {
+        if (!written) continue;
+        if (keys.has(keyOf(o))) add(fullNameOf(o), written);
+        else if (isScript(o) && o.name === object.name && this.verdict({ name: fullNameOf(o), ...(o.schema !== null ? { schema: o.schema } : {}) }, file.file, keys) === 'copy') {
+          add(fullNameOf(o), written, LABELS.copy(old));
+        }
+      }
+      for (const s of sites) {
+        const verdict = s.alias ? undefined : this.verdict(s.ref, file.file, keys);
+        if (verdict) add(s.ref.name, s.written, this.label(s, verdict, old));
+      }
+      if (changed.length === 0) continue;
+      const error = this.misread(
+        file,
+        changed.filter((c) => c.confirmation === undefined).map((c) => ({ start: c.written.start, edit: c.edit, name: c.name.slice(0, c.name.length - old.length) + next.name })),
+        next.name
+      );
+      if (error) return { error };
+      edits.push(...changed.map(({ edit, confirmation }) => ({ file: file.file, ...edit, ...(confirmation !== undefined ? { confirmation } : {}) })));
+    }
+    return { edits: [...edits, ...this.fileReferences(renames, files)], files: renames };
+  }
+
+  /** The base name of the file after the rename of its object, or `undefined` when it keeps its name (§8.10 file name). */
+  private fileNameAfter(o: IndexedObject, name: string): string | undefined {
+    if (isScript(o)) return undefined;
+    const base = baseNameOf(o.path);
+    if (o.namespace === null) return name === base ? undefined : name;
+    const old = baseOf(o);
+    const own = CDS_LANGUAGES.has(o.language) ? o.name === old : this.index.contentOf(o.file)?.objects.length === 1;
+    if (!own || base.toUpperCase() !== old.toUpperCase()) return undefined;
+    const after = base !== old && base === old.toLowerCase() ? name.toLowerCase() : name;
+    return after === base ? undefined : after;
+  }
+
+  /** The edits of the Classic role entries that name one of the renamed files. */
+  fileReferences(renames: readonly FileRename[], files: readonly SiteFile[]): RenameEdit[] {
+    return renames.flatMap(({ path, base }) => {
+      const old = baseNameOf(path);
+      const suffix = path.slice(path.lastIndexOf('/') + 1 + old.length);
+      return files.flatMap((file) =>
+        this.sitesOf(file)
+          .files.filter((f) => f.base === old && f.suffix === suffix && folderIsPackage(f.package, path))
+          .map((f) => ({ file: file.file, ...f.written.edit(old.length, { name: base }) }))
+      );
+    });
+  }
+
+  /**
+   * Reads `file` again with the certain `edits`: every edited name must still name an object by its new name, and no
+   * other name may become one. The message of the first line where this fails.
+   */
+  private misread(file: SiteFile, edits: readonly { readonly start: number; readonly name: string; readonly edit: SiteEdit }[], name: string): string | undefined {
+    if (edits.length === 0) return undefined;
+    const sorted = [...edits].sort((a, b) => a.edit.start - b.edit.start);
+    let text = '';
+    let last = 0;
+    for (const { edit } of sorted) {
+      text += file.text.slice(last, edit.start) + edit.newText;
+      last = edit.end;
+    }
+    text += file.text.slice(last);
+    const shift = (offset: number): number => sorted.reduce((at, { edit }) => (edit.start < offset ? at + edit.newText.length - (edit.end - edit.start) : at), offset);
+
+    const names = (sites: ObjectSites): Map<number, Set<string>> => {
+      const out = new Map<number, Set<string>>();
+      const add = (written: WrittenName, full: string): void => {
+        const list = out.get(written.start);
+        if (list) list.add(full);
+        else out.set(written.start, new Set([full]));
+      };
+      for (const { object, written } of sites.definitions) if (written) add(written, fullNameOf(object));
+      for (const s of sites.sites) if (!s.doubt && !s.alias) add(s.written, s.ref.name);
+      return out;
+    };
+    const after = names(readObjectSites({ ...file, text }));
+    const error = (line: number): string => OBJECT_MESSAGES.misread(name, line, file.path);
+    const expected = new Set<number>();
+    for (const e of sorted) {
+      const at = shift(e.start);
+      expected.add(at);
+      if (!after.get(at)?.has(e.name)) return error(lineOf(file.text, e.start));
+    }
+    const renamed = new Set(sorted.map((e) => e.name));
+    const before = new Set([...names(this.sitesOf(file))].filter(([, list]) => [...list].some((n) => renamed.has(n))).map(([start]) => shift(start)));
+    for (const [start, list] of after) {
+      if (!expected.has(start) && !before.has(start) && [...list].some((n) => renamed.has(n))) return error(lineOf(text, start));
+    }
+    return undefined;
+  }
+
+  // ---- rename of a parameter -----------------------------------------------------------------------------------------
+
+  /** The offset of the declaration of the parameter `target` in the file of its routine. */
+  private declarationOf({ object, member, name }: ParameterTarget, file: SiteFile): number | undefined {
+    const declared = this.sitesOf(file).content.objects.find((o) => keyOf(o) === keyOf(object));
+    return (
+      declared &&
+      sqlScriptSymbolsOf(file.text).symbols.find(
+        (s) => s.kind === 'parameter' && s.name === name && declared.start <= s.start && s.start < declared.end && (member === undefined || s.routine.name === member)
+      )?.nameStart
+    );
+  }
+
+  /** The labels of the calls in `file` that pass the parameter by name. */
+  private labelsIn({ object, member, name }: ParameterTarget, file: SiteFile): { written: WrittenName; confirmation?: string }[] {
+    const keys = new Set([keyOf(object)]);
+    const { sites, content } = this.sitesOf(file);
+    const library = member !== undefined && file.file === object.file ? content.objects.find((o) => keyOf(o) === keyOf(object)) : undefined;
+    return sites.flatMap((s) => {
+      const labels = s.labels?.filter((l) => l.name === name) ?? [];
+      if (labels.length === 0) return [];
+      // a member calls another one of its library without the library's name
+      const inside = library && s.member === undefined && s.ref.schema === undefined && s.ref.name === member && library.start <= s.written.start && s.written.start < library.end;
+      const verdict = inside ? 'definite' : s.member === member ? this.verdict(s.ref, file.file, keys, true) : undefined;
+      const confirmation = verdict && this.label(s, verdict, baseOf(object));
+      return verdict ? labels.map(({ written }) => ({ written, ...(confirmation !== undefined ? { confirmation } : {}) })) : [];
+    });
+  }
+
+  private renameParameter(target: ParameterTarget, files: readonly SiteFile[], typed: string): WorkspaceRenameResult {
+    const own = files.find((f) => f.file === target.object.file);
+    const at = own && this.declarationOf(target, own);
+    if (!own || at === undefined) return { error: RENAME_MESSAGES.undeclared(target.placeholder) };
+    const local = renameSqlScriptSymbol(own.text, at, typed, { callers: true });
+    const next = parseNewName(typed);
+    if (!local || !next) return { error: RENAME_MESSAGES.invalid(typed) };
+    if ('error' in local) return local;
+    const calls = files.flatMap((file) =>
+      this.labelsIn(target, file).map(({ written, confirmation }) => ({
+        file: file.file,
+        ...written.edit(target.name.length, next),
+        ...(confirmation !== undefined ? { confirmation } : {}),
+      }))
+    );
+    return { edits: [...local.edits.map((e) => ({ file: own.file, ...e })), ...calls], files: [] };
+  }
+}

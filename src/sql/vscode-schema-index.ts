@@ -26,7 +26,7 @@ import { systemViewReader, type SystemObjectsMode } from './object-intellisense'
 export const REBUILD_INDEX_COMMAND = 'hanasql.rebuildWorkspaceIndex';
 const ENABLE_SETTING = 'sql.workspaceIndex';
 /** The most files one build reads (§4.1). */
-const MAX_INDEX_FILES = 20000;
+export const MAX_INDEX_FILES = 20000;
 const UPDATE_DELAY_MS = 300;
 
 const INDEX_LANGUAGE_SET: ReadonlySet<string> = new Set(INDEX_LANGUAGES);
@@ -45,6 +45,8 @@ export interface WorkspaceSchemaIndex {
   readonly onDidChangeSignatures: vscode.Event<ReadonlySet<string>>;
   /** Resolves once no build runs (§4.1), so that a reader of the index does not read one a build has not finished. */
   whenBuilt(): Promise<void>;
+  /** Indexes the open documents as they are now, without the pause of §4.2. */
+  readOpenDocuments(): void;
   readonly disposables: vscode.Disposable[];
 }
 
@@ -55,7 +57,7 @@ function isEnabled(): boolean {
 }
 
 /** The workspace folder key and the relative path of a URI (§1.1 `root`, `path`). */
-function locate(uri: vscode.Uri): { root: string; path: string } {
+export function locate(uri: vscode.Uri): { root: string; path: string } {
   const folder = vscode.workspace.getWorkspaceFolder(uri);
   const rel = folder ? relativeTo(folder, uri) : undefined;
   if (folder && rel) return { root: folder.uri.toString(), path: rel };
@@ -71,6 +73,19 @@ const CONTENT_SLOT = defineSlot('schema-content', (text, languageId, key) => con
 interface FolderRules {
   readonly languageOf: LanguageIndex;
   readonly exclude: ExcludeMatcher;
+}
+
+/** The files of `read` that discovery finds in `folder` with the settings now (§4.1). */
+export function folderRules(folder: vscode.WorkspaceFolder, languages: readonly LanguageContribution[], read: readonly string[]): FolderRules {
+  const cfg = vscode.workspace.getConfiguration(undefined, folder.uri);
+  return {
+    languageOf: createLanguageIndex(languages, { analyzerLanguages: read, associations: cfg.get('files.associations') }),
+    exclude: createExcludeMatcher([
+      cfg.get('files.exclude'),
+      cfg.get('search.exclude'),
+      cfg.get('hanasql.analyze.workspace.exclude') ?? DEFAULT_WORKSPACE_EXCLUDE,
+    ]),
+  };
 }
 
 /** `hanasql.sql.systemObjects` now (sql-intellisense.md §7.6). */
@@ -126,15 +141,7 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
     const key = folder.uri.toString();
     let rules = rulesByFolder.get(key);
     if (!rules) {
-      const cfg = vscode.workspace.getConfiguration(undefined, folder.uri);
-      rules = {
-        languageOf: createLanguageIndex(languages, { analyzerLanguages: INDEX_LANGUAGES, associations: cfg.get('files.associations') }),
-        exclude: createExcludeMatcher([
-          cfg.get('files.exclude'),
-          cfg.get('search.exclude'),
-          cfg.get('hanasql.analyze.workspace.exclude') ?? DEFAULT_WORKSPACE_EXCLUDE,
-        ]),
-      };
+      rules = folderRules(folder, languages, INDEX_LANGUAGES);
       rulesByFolder.set(key, rules);
     }
     return rules;
@@ -403,6 +410,17 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
     objectsOf: (doc) => withSystemViews(current).objectsOf(doc.uri.toString(), cache.get(doc, CONTENT_SLOT)),
     onDidChangeSignatures: signaturesChanged.event,
     whenBuilt,
+    readOpenDocuments: () => {
+      for (const doc of vscode.workspace.textDocuments) {
+        const key = doc.uri.toString();
+        const timer = timers.get(key);
+        // only a document with a change that waits
+        if (timer === undefined) continue;
+        clearTimeout(timer);
+        timers.delete(key);
+        indexDocument(doc);
+      }
+    },
     disposables,
   };
 }
