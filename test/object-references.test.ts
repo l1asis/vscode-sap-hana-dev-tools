@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { extractSchemaContent } from '../src/analyzer/schema-extract';
 import { SchemaIndex } from '../src/analyzer/schema-index';
-import { mentions, ObjectReferences, type WorkspaceRename } from '../src/sql/object-references';
+import { mentions, ObjectReferences, type FileNaming, type WorkspaceRename } from '../src/sql/object-references';
 import type { SiteFile } from '../src/sql/object-sites';
 
 const ROOT = 'mem://ws';
@@ -64,7 +64,7 @@ class Workspace {
     return target.placeholder;
   }
 
-  private run(cursor: string, name: string): WorkspaceRename | { readonly error: string } {
+  private run(cursor: string, name: string, naming?: FileNaming): WorkspaceRename | { readonly error: string } {
     const { file, offset } = this.at(cursor);
     const references = new ObjectReferences(this.index);
     const target = references.targetAt(file, offset);
@@ -73,19 +73,20 @@ class Workspace {
     return references.rename(
       target,
       this.files.filter((f) => references.filesOf(target).includes(f.file) || mentions(f.text, names)),
-      name
+      name,
+      naming
     );
   }
 
-  refused(cursor: string, name: string): string {
-    const result = this.run(cursor, name);
+  refused(cursor: string, name: string, naming?: FileNaming): string {
+    const result = this.run(cursor, name, naming);
     assert.ok('error' in result, JSON.stringify(result));
     return result.error;
   }
 
   /** The changed files after the rename, by their new path, and `<path>:<line> <label>` of the edits to confirm. */
-  rename(cursor: string, name: string): { files: Files; confirm: string[] } {
-    const result = this.run(cursor, name);
+  rename(cursor: string, name: string, naming?: FileNaming): { files: Files; confirm: string[] } {
+    const result = this.run(cursor, name, naming);
     assert.ok('edits' in result, JSON.stringify(result));
     const files: Files = {};
     const confirm: string[] = [];
@@ -558,4 +559,41 @@ test('incomplete files give what they hold and do not throw', () => {
     }
   }
   assert.deepEqual(ws.references('src/def.hdbtable: TABLE ord|ers'), ['src/def.hdbtable:1 orders']);
+});
+
+test('an object that its file names keeps its name when the file can only get it in another letter case', () => {
+  const ws = new Workspace({
+    'db/CARTS.hdbtable': 'table.schemaName = "APP";\ntable.columns = [{name = "ID"; sqlType = INTEGER;}];\n',
+    'db/BOXES.hdbtable': 'COLUMN TABLE BOXES (ID INTEGER)',
+    'q.sql': 'SELECT * FROM "db::CARTS"; SELECT * FROM boxes;',
+  });
+  const keeps =
+    (...names: string[]): FileNaming =>
+    (base) =>
+      names.find((n) => n.toLowerCase() === base.toLowerCase()) ?? base;
+  const carts = 'q.sql: "db::CAR|TS"';
+  assert.equal(ws.refused(carts, 'carts', keeps('CARTS')), "The file system doesn't tell 'carts' from 'CARTS', and db/CARTS.hdbtable is named after the object.");
+  // a name that the file had before
+  assert.equal(ws.refused(carts, 'bags', keeps('CARTS', 'BAGS')), "The file system doesn't tell 'bags' from 'BAGS', and db/CARTS.hdbtable is named after the object.");
+  assert.deepEqual(Object.keys(ws.rename(carts, 'BAGS', keeps('CARTS', 'BAGS')).files), ['db/BAGS.hdbtable', 'q.sql']);
+  assert.deepEqual(Object.keys(ws.rename(carts, 'carts').files), ['db/carts.hdbtable', 'q.sql']);
+
+  // the file defines the name itself: only the file keeps its letter case
+  const boxes = 'db/BOXES.hdbtable: TABLE BO|XES';
+  assert.deepEqual(ws.rename(boxes, '"Boxes"', keeps('BOXES')).files, {
+    'db/BOXES.hdbtable': 'COLUMN TABLE "Boxes" (ID INTEGER)',
+    'q.sql': 'SELECT * FROM "db::CARTS"; SELECT * FROM "Boxes";',
+  });
+  assert.deepEqual(Object.keys(ws.rename(boxes, '"Bins"', keeps('BOXES', 'BINS')).files), ['db/BINS.hdbtable', 'q.sql']);
+});
+
+test('a definition in a copy of a file stands for the object of the workspace', () => {
+  const ws = new Workspace({ [ORDERS[0]]: ORDERS[1], 'q.sql': 'SELECT * FROM orders;' });
+  // the old side of a diff
+  const copy: SiteFile = { file: 'git:/src/def.hdbtable', root: '', path: 'def.hdbtable', languageId: 'hdbtable', text: ORDERS[1] };
+  const references = new ObjectReferences(ws.index);
+  const target = references.targetAt(copy, ORDERS[1].indexOf('orders') + 1);
+  assert.ok(target && 'objects' in target);
+  assert.deepEqual(target.objects.map((o) => o.path), [ORDERS[0]]);
+  assert.equal(references.references(target, ws.files, true).length, 2);
 });

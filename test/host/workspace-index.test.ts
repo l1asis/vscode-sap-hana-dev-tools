@@ -407,3 +407,145 @@ test('the QuickFix of HANA-LINT-301 changes the callers in other files', async (
     assert.match(readDisk('db/rename/P_USE.hdbprocedure'), /CALL "APP"\."app::P_NEW"\(\);/);
   });
 });
+
+// Renames one after another, and the documents of the editor meanwhile (workspace-index.md §4.2)
+interface RenameStep {
+  readonly from: vscode.Uri;
+  readonly to: vscode.Uri;
+}
+
+/** The text edits and file renames that the rename provider gives for the first `needle` in `relative`. */
+async function renameEdits(relative: string, needle: string, name: string): Promise<{ texts: [vscode.Uri, vscode.TextEdit[]][]; files: RenameStep[] }> {
+  const { doc, position } = await positionIn(relative, needle);
+  const edit = await vscode.commands.executeCommand<vscode.WorkspaceEdit>('vscode.executeDocumentRenameProvider', doc.uri, position, name);
+  // `entries()` leaves the file operations out
+  const files = (edit as unknown as { _edits: Partial<RenameStep>[] })._edits.filter((e): e is RenameStep => !!e.from && !!e.to);
+  return { texts: edit.entries().filter(([, edits]) => edits.length > 0), files };
+}
+
+/** Renames as the editor does: the text, then the file, then the changed files are saved. */
+async function renameObject(relative: string, needle: string, name: string): Promise<void> {
+  const { texts, files } = await renameEdits(relative, needle, name);
+  const edit = new vscode.WorkspaceEdit();
+  for (const [uri, edits] of texts) edit.set(uri, edits);
+  for (const { from, to } of files) edit.renameFile(from, to, { overwrite: false });
+  assert.ok(await vscode.workspace.applyEdit(edit, { isRefactoring: true }));
+}
+
+async function closeTabs(): Promise<void> {
+  await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+}
+
+const pathsOf = (texts: [vscode.Uri, vscode.TextEdit[]][]): string[] => texts.map(([uri]) => `${uri.scheme}:${vscode.workspace.asRelativePath(uri)}`).sort();
+
+test('a table is renamed there and back, from its definition and from a reference', async () => {
+  fs.mkdirSync(fileUri('db/chain').fsPath);
+  writeFile('db/chain/CRATES.hdbtable', 'COLUMN TABLE CRATES (\n  ID INTEGER NOT NULL\n)\n');
+  writeFile('db/chain/V_CRATES.hdbview', 'VIEW V_CRATES AS SELECT CRATES.ID FROM CRATES\n');
+  await awaitOffered(['CRATES', 'V_CRATES']);
+
+  await renameObject('db/chain/CRATES.hdbtable', 'CRATES', 'PALLETS');
+  await renameObject('db/chain/PALLETS.hdbtable', 'PALLETS', 'CRATES');
+  // the second rename starts before the watcher reports the first one
+  await renameObject('db/chain/V_CRATES.hdbview', 'CRATES.ID', 'PALLETS');
+  await renameObject('db/chain/V_CRATES.hdbview', 'PALLETS.ID', 'CRATES');
+  await eventuallySaved(() => {
+    assert.equal(readDisk('db/chain/CRATES.hdbtable'), 'COLUMN TABLE CRATES (\n  ID INTEGER NOT NULL\n)\n');
+    assert.equal(readDisk('db/chain/V_CRATES.hdbview'), 'VIEW V_CRATES AS SELECT CRATES.ID FROM CRATES\n');
+  });
+  await awaitOffered(['CRATES'], ['PALLETS']);
+});
+
+/** Opens `relative` as a click in the Explorer does: closing its tab closes the document. */
+async function openTab(relative: string): Promise<void> {
+  await vscode.commands.executeCommand('vscode.open', fileUri(relative));
+  await eventually(() => assert.equal(vscode.window.activeTextEditor?.document.uri.toString(), fileUri(relative).toString()));
+}
+
+const awaitClosed = (relative: string): Promise<void> => eventually(() => assert.equal(isOpenFile(relative), false, `${relative} is closed`));
+
+test('a file created or renamed while it is open stays indexed when its tab closes', async () => {
+  await closeTabs();
+  const create = new vscode.WorkspaceEdit();
+  create.createFile(fileUri('db/chain/LABELS.hdbtable'), { contents: new TextEncoder().encode('COLUMN TABLE LABELS (\n  ID INTEGER NOT NULL\n)\n') });
+  assert.ok(await vscode.workspace.applyEdit(create));
+  await openTab('db/chain/LABELS.hdbtable');
+  await awaitOffered(['LABELS']);
+  // the events of the watcher for the new file pass while it is open
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+  await closeTabs();
+  await awaitClosed('db/chain/LABELS.hdbtable');
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  await awaitOffered(['LABELS']);
+
+  await openTab('db/chain/LABELS.hdbtable');
+  const move = new vscode.WorkspaceEdit();
+  move.renameFile(fileUri('db/chain/LABELS.hdbtable'), fileUri('db/chain/TAGS.hdbtable'));
+  assert.ok(await vscode.workspace.applyEdit(move));
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+  await closeTabs();
+  await awaitClosed('db/chain/TAGS.hdbtable');
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  await eventually(async () => assert.equal((await offered()).get('LABELS')?.detail, 'table · 1 columns · db/chain/TAGS.hdbtable'));
+});
+
+test('an open file deleted and created again on disk is indexed again', async () => {
+  const text = readDisk('db/chain/TAGS.hdbtable');
+  await openTab('db/chain/TAGS.hdbtable');
+  fs.rmSync(fileUri('db/chain/TAGS.hdbtable').fsPath);
+  await awaitOffered([], ['LABELS']);
+  writeFile('db/chain/TAGS.hdbtable', text);
+  await awaitOffered(['LABELS']);
+  await closeTabs();
+});
+
+test('a copy of a file under another scheme adds no object and is not edited', async () => {
+  const copies = vscode.workspace.registerTextDocumentContentProvider('hanasql-test-copy', { provideTextDocumentContent: (uri) => fs.readFileSync(fileUri(uri.path.slice(1)).fsPath, 'utf8') });
+  try {
+    for (const path of ['db/chain/CRATES.hdbtable', 'db/chain/V_CRATES.hdbview']) {
+      const copy = await vscode.workspace.openTextDocument(vscode.Uri.from({ scheme: 'hanasql-test-copy', path: `/${path}` }));
+      assert.match(copy.languageId, /^hdb(?:table|view)$/);
+    }
+    const { texts } = await renameEdits('db/chain/V_CRATES.hdbview', 'CRATES.ID', 'PALLETS');
+    assert.deepEqual(pathsOf(texts), ['file:db/chain/CRATES.hdbtable', 'file:db/chain/V_CRATES.hdbview']);
+  } finally {
+    copies.dispose();
+  }
+});
+
+test('a table is renamed from a reference while a Refactor Preview shows its new name', async () => {
+  const { texts } = await renameEdits('db/chain/CRATES.hdbtable', 'CRATES', 'PALLETS');
+  const edit = new vscode.WorkspaceEdit();
+  for (const [uri, edits] of texts) for (const e of edits) edit.replace(uri, e.range, e.newText, { needsConfirmation: true, label: 'Preview' });
+  const applied = vscode.workspace.applyEdit(edit, { isRefactoring: true });
+  const previews = (): vscode.TextDocument[] => vscode.workspace.textDocuments.filter((d) => /hdbtable$/.test(d.uri.path) && d.uri.scheme.includes('preview'));
+  await eventually(() => assert.equal(previews().length, 1, 'the preview holds a copy of the table'));
+  try {
+    const renamed = await renameEdits('db/chain/V_CRATES.hdbview', 'CRATES.ID', 'BOXES');
+    assert.deepEqual(pathsOf(renamed.texts), ['file:db/chain/CRATES.hdbtable', 'file:db/chain/V_CRATES.hdbview']);
+    // the name that only the copy of the preview has is free
+    const free = await renameEdits('db/chain/V_CRATES.hdbview', 'CRATES.ID', 'PALLETS');
+    assert.equal(free.files.length, 1);
+  } finally {
+    await vscode.commands.executeCommand('refactorPreview.discard');
+    await applied;
+  }
+});
+
+test('a Classic table gets a name in another letter case only where the file system tells the names apart', async () => {
+  writeFile('db/chain/TOTES.hdbtable', 'table.schemaName = "APP";\ntable.columns = [{name = "ID"; sqlType = INTEGER;}];\n');
+  writeFile('db/chain/totes.sql', 'SELECT * FROM "db.chain::TOTES";\n');
+  await eventually(() => renameEdits('db/chain/totes.sql', 'TOTES', 'BAGS'));
+  if (!fs.existsSync(fileUri('db/chain/Totes.hdbtable').fsPath)) {
+    const { files } = await renameEdits('db/chain/totes.sql', 'TOTES', 'totes');
+    assert.equal(vscode.workspace.asRelativePath(files[0].to), 'db/chain/totes.hdbtable');
+    return;
+  }
+  await assert.rejects(() => renameEdits('db/chain/totes.sql', 'TOTES', 'totes'), /The file system doesn't tell 'totes' from 'TOTES'/);
+  await renameObject('db/chain/totes.sql', 'TOTES', 'BAGS');
+  // VS Code would name the file as it was named first
+  await assert.rejects(() => renameEdits('db/chain/totes.sql', 'BAGS', 'totes'), /The file system doesn't tell 'totes' from 'TOTES'/);
+  await renameObject('db/chain/totes.sql', 'BAGS', 'TOTES');
+  await eventuallySaved(() => assert.equal(readDisk('db/chain/totes.sql'), 'SELECT * FROM "db.chain::TOTES";\n'));
+  assert.ok(fs.readdirSync(fileUri('db/chain').fsPath).includes('TOTES.hdbtable'));
+});
