@@ -630,9 +630,10 @@ A name is in an **object position** when the word before it (the reference's fir
 | :--- | :--- | :--- |
 | an object position (§6.1), the word typed so far as prefix | objects of the kinds of §6.1, before the keywords (sort group `0`) | the name as a reference (below) |
 | an object position, inside an open `"` | the same objects, matched against the text after `"` case-sensitively; nothing else | the name as a reference, replacing the `"` and a closing `"` right after the cursor |
-| `<schema>.` where `<schema>` is the `schema` of an indexed object | the objects of that schema of the kinds of the position (any kind outside an object position) | the name |
+| `<schema>.` where `<schema>` is the `schema` of an indexed object | the objects of that schema of the kinds of the position (any kind outside an object position, but a sequence in a query or DML statement only where §6.9 allows its value) | the name; `<name>.NEXTVAL` for a sequence at a position of §6.9 |
 | `<qualifier>.` where the qualifier is an alias or an object name of the statement (§6.3) | the columns of the resolved object (§3.3), `WITH` query or derived table | the column name |
 | the start of an operand in an expression of a query or DML statement (§6.3), the word typed so far as prefix, also inside an open `"` | the columns of the table references that the position reads, before the keywords (sort group `0`) | the column name; `<qualifier>.<column>` when several of these references have or may have the name |
+| a position that takes a sequence value (§6.9), the word typed so far as prefix, also inside an open `"` | the sequences and the synonyms of one, after the columns and before the keywords (sort group `0~`) | `<name>.NEXTVAL`; the name alone when a `.` follows the cursor |
 | `<sequence>.` | `NEXTVAL`, `CURRVAL` (§6.9) | the word, in the letter case of `hanasql.format.keywordCase` |
 | `:<table variable>.` (SQLScript), not at the start of a statement | the columns of the table variable (§6.3) | the column name |
 | right after the `ON` of a join, the word typed so far as prefix, also inside an open `"` | the conditions of the relations between the joined tables (§6.8), before all other candidates (sort group `00`) | the condition |
@@ -640,7 +641,7 @@ A name is in an **object position** when the word before it (the reference's fir
 | the column list of `INSERT INTO <table> (...)`, `UPSERT`, `REPLACE` and the `INSERT` of a `MERGE`; the left side of `SET` | the columns of the changed table | the column name |
 
 - **Reference text:** `<namespace>::<name>` when the namespace is not `''`, else `<name>`; written without quotes only when it is an undelimited identifier in upper case (`ORDERS`), otherwise in double quotes (`"demo.app::Orders"`). An object named by its file (§2.5) uses the package of §3.2. A view of the repository is `_SYS_BIC."<package>/<name>"` (§3.2), without the schema after `_SYS_BIC.`.
-- **Item:** label the reference text without quotes; kind `Struct` for tables, views, table types and synonyms, `Function` for routines, `Module` for libraries, `Field` for columns; detail `<kind> · <n> columns` (`<n>+` when the object misses columns, §3.5, `<n> parameters` for routines) and the path; documentation the card of §6.4; filter text the name after `::` and the full name (inside a quote: `"` and the full name).
+- **Item:** label the reference text without quotes; kind `Struct` for tables, views, table types and synonyms, `Function` for routines, `Module` for libraries, `Field` for columns, `Variable` for sequences; detail `<kind> · <n> columns` (`<n>+` when the object misses columns, §3.5, `<n> parameters` for routines) and the path; documentation the card of §6.4; filter text the name after `::` and the full name (inside a quote: `"` and the full name).
 - **Prefix:** a typed word matches the start of the name after `::` or of the full name, ignoring case; a quoted prefix matches the start of the full name exactly.
 - **Columns without a qualifier:** a name that several references have is offered once for each, with its alias (its name without an alias, `:lt` for a table variable) as the query writes it. So is a name that another reference may have: one of the same query, or of a query inside it that the position is in, whose columns are not all known. A name without a qualifier is therefore never ambiguous, as far as the references have a name. The detail is the type and that alias or name; after `<qualifier>.` it is the type and the object. The label of a column is its name, with the qualifier when the item inserts one; the filter text is the name alone. Keywords, functions and the other suggestions of the position stay in the list.
 - An object of a kind not allowed at the position is not offered. Objects with the same reference text are offered once. Workspace libraries come before the built-in libraries after `USING`.
@@ -671,7 +672,7 @@ A qualifier matches an alias first, then a name. The qualifier is normalized (§
 - **`WITH` queries and derived tables** have the columns of §3.8, types included, with the objects of the index that §3.2 matches first. A `WITH` name hides an object of the same name.
 - **System views** of the reference catalogs count in completion and hover, not in definition. A bare name stands for one when the index has no object for it, or a synonym that names one (§3.3); the rules are in `sql-intellisense.md` §7.3.
 - **Table variables** (`FROM :lt`) have the columns of `type-rules.md` §6.5 at the cursor: those of the declared type, or of the last assignment above. Without an alias their columns are written `:lt.<column>` in a query. A name without `:` is a table of the database.
-- **Operand:** a column may start after an operator, a `,`, a `(` that holds an expression, and a word of the catalog role `column-slot-prev` (`sql-keywords.json`): `SELECT`, `WHERE`, `AND`, `BY`, `DISTINCT`, ... `WHEN`, `THEN` and `ELSE` count only inside `CASE`. After a complete operand, after `AS`, `FROM`, `INTO` and `LIMIT`, in the `VALUES` of an `INSERT`, in the arguments of a type (`DECIMAL(|`), and in the `ORDER BY` after a set operator, which sorts the whole result, no column is offered.
+- **Operand:** a column may start after an operator, a `,`, a `(` that holds an expression, and a word of the catalog role `column-slot-prev` (`sql-keywords.json`): `SELECT`, `WHERE`, `AND`, `BY`, `DISTINCT`, ... `WHEN`, `THEN` and `ELSE` count only inside `CASE`. After a complete operand, after `AS`, `FROM`, `INTO` and `LIMIT`, in the `VALUES` of an `INSERT` (which takes sequences, §6.9), in the arguments of a type (`DECIMAL(|`), and in the `ORDER BY` after a set operator, which sorts the whole result, no column is offered.
 - `LIKE` in a condition starts an operand; elsewhere it names a type (§6.1).
 
 ### 6.4 Hover
@@ -761,6 +762,20 @@ A relation gives no condition when
 
 `[<schema> .] <name> . ( NEXTVAL | CURRVAL )` names a sequence when the reference resolves to one (§3.3), also in the `VALUES` of an `INSERT`. Hover and definition work on `<name>` as on an object (§6.4, §6.6). After `<name>.` completion offers the two words.
 
+**Where completion offers the names.** At the start of an operand (§6.3) in one of these, also in the arguments of a function and in a `CASE`:
+
+| Position | Condition |
+| :--- | :--- |
+| the select list of a `SELECT` | the query is a statement of its own, the query of an `INSERT INTO <table> [(<columns>)]`, or the last query of a `WITH` clause of either |
+| `VALUES (...)` | of an `INSERT INTO` |
+| the right side of `SET` | of an `UPDATE` |
+
+- **A statement of its own** starts the text, or follows `;`, `BEGIN` (also with `SEQUENTIAL EXECUTION`, `PARALLEL EXECUTION` or `AUTONOMOUS TRANSACTION`), `THEN`, `ELSE`, `DO` or `LOOP`, the `=` of an assignment to a table variable, or the `FOR` of a cursor. Parentheses around the whole query do not count.
+- **Ruled out:** a `SELECT` with `DISTINCT`, `GROUP BY` or a set operator before or after it; every other clause of a query; a subquery in an expression, in `FROM` or in a `WITH` clause, also inside an `INSERT` or `UPDATE`; the query of a view; `UPSERT`, `REPLACE`, `DELETE` and `MERGE`; the `DEFAULT` of a column.
+- **Not offered either**, since the guide does not list them: the query after the `RETURN` of a function, the query of `CREATE TABLE ... AS` and of `RESET BY`, an expression of SQLScript outside a SQL statement, and the arguments of a window (`OVER (...)`) or of an `ORDER BY` in a function.
+- **Insert text:** a name alone is no expression, and `NEXTVAL` is the usual one, so the item inserts `<name>.NEXTVAL`, the word in the letter case of `hanasql.format.keywordCase`. `CURRVAL` is offered after `<name>.`. Before a `.` (`ord|.CURRVAL`) the item is the name alone. Inside a word nothing is offered.
+- **Item:** the label is the inserted text without quotes; the rest as for an object (§6.2).
+
 ---
 
 ## 7. Module Boundaries
@@ -779,7 +794,7 @@ A relation gives no condition when
 | `schema-index.ts` | `cds-columns.ts`, `query-columns.ts` (pure) | the model types, `SchemaIndex` (`set`, `delete`, `deleteUnder`, `keys`, `keysUnder`, `contentOf`, `version`, `objects`, `objectsOf`, `relations`, `relationsOf`, `lookup`, `resolve`, `resolveAll`, `follow`, `synonymTarget`, `localTarget`, `useSystemViews`, `systemView`, `synonymView`, `namespaceOf`, `hasAllColumns`, `knowsEveryColumn`, `resultOf`, `uniqueKeys`, `columnOwner`, `cdsTypes`, `withSynonymsOf`, `dependentsOf`), `changedSignatureNames`, `normalizeNamePart`, `quoteNamePart`, `referenceText` |
 | `document-cache.ts` | none (pure) | `DocumentCache`, `defineSlot` |
 | `workspace-intellisense.ts` | the index, the SQL tokenizer, the keyword sets (pure) | `getWorkspaceCompletions`, `getWorkspaceHover`, `getWorkspaceSignatures`, `activeWorkspaceParameter`, `findWorkspaceDefinitions`, `workspaceDocumentSymbols` |
-| `column-scope.ts` | the index, the query readers, the keyword sets (pure) | `columnPlaceAt`: the references that a position reads (§6.3); `visibleSources`, `qualifiedSource`, `unqualifiedColumn`; `databaseObject`: the index object or system view of a reference. The system views come from the caller as a `SystemViewReader` (`src/sql/object-intellisense.ts`) |
+| `column-scope.ts` | the index, the query readers, the keyword sets (pure) | `columnPlaceAt`: the references that a position reads (§6.3); `takesSequenceValue`: whether a position takes a sequence (§6.9); `visibleSources`, `qualifiedSource`, `unqualifiedColumn`; `databaseObject`: the index object or system view of a reference. The system views come from the caller as a `SystemViewReader` (`src/sql/object-intellisense.ts`) |
 | `join-conditions.ts` | the index, the query readers, the keyword sets (pure) | `joinAt`: the tables that the condition of a join names; `conditionsBetween`, `relatedObjects`: the conditions of §6.8 |
 | `vscode-schema-index.ts` | `vscode` | the system views of the index for the target platforms and `hanasql.sql.systemObjects` now, discovery, watcher, open-document updates, the rebuild command, the providers' access to the index, `onDidChangeSignatures` (§4.4), `whenBuilt` (resolves once no build runs) |
 | `sqlscript-callees.ts` | the index types, the SQLScript symbol table (pure) | `Callees`, `calleesOf`: the procedure a call calls (`type-rules.md` §11.2), and the index types of the table (`Callees.types`) |
@@ -805,7 +820,7 @@ A relation gives no condition when
 - The result of an `ALTER` or `RENAME` in a script: the object is uncertain (§2.10).
 - The types that the columns of a calculation view take from its data sources, its input parameters, and the further objects that its file creates (`<view>/<column>/hier/<column>`). Attribute views, analytic views and `.procedure` files.
 - The columns of a virtual table in the remote source.
-- Completion of sequence names without their schema, and the settings of a sequence in its card.
+- The settings of a sequence in its card.
 - Names that a query reads from a system view and that the catalog does not have: the columns differ between platforms and revisions.
 - The operators of a table variable (`:lt.INSERT(...)`), and the references of a hierarchical query (`START WITH`, `CONNECT BY`).
 - Types of the other columns of a view: expressions, calls, `CAST`, and a CDS path through an association (`e.assoc.element`) that is no foreign key column. The columns of `TABLE ... AS (SELECT ...)`.
@@ -827,6 +842,8 @@ A relation gives no condition when
 - The objects of `samples/` (without `samples/broken/`) are read without exceptions, and the samples' tables, views and CDS entities are found.
 
 `test/index-artifacts.test.ts`, without VS Code: §2.10 – §2.12 and the DDL artifacts of §2.1 that are not plain tables and views. Migration tables with a development version, without a version; drop-create, virtual and projection views, a configuration with a known and an unknown target. Scripts: each kind with its offsets, statements that create no object, bodies of routines, triggers and `DO` blocks, `SET SCHEMA`, public synonyms, each statement of §2.10 that makes an object uncertain and those that do not, an artifact of the same name. Calculation views: both names, columns with and without a type, a star join, a hidden column, sources, damaged XML; `_SYS_BIC` in lookup, completion, hover and definition. Sequences: both formats, `NEXTVAL` and `CURRVAL`. The findings that a script gives to another file, and the silent cases.
+
+`test/sequence-completion.test.ts`, without VS Code: §6.9. Each position with a typed word, an open `"`, a namespaced name, a Classic `.hdbsequence`, a sequence of a script and a synonym; after a schema; a `.` after the cursor; the keyword case; the place in the list. Negative: each clause, statement and query that the section rules out, a synonym of a table, a cursor inside a word, comments and strings, and no index.
 
 `test/relation-index.test.ts`, without VS Code: each declaration of §2.8, positive and negative. Foreign keys of a column and of the table, with and without a name, columns and actions, quoted and schema-qualified; `UNIQUE`, `CHECK` and `PRIMARY KEY` constraints and Classic tables give none. `.hdbconstraint`, and other statements in one. `WITH ASSOCIATIONS` of a table and a view: cardinality, alias, default filter, pairs of a condition with constants, parentheses and `OR`, conditions matched in part (`pairsComplete`), a passed-on association. View sources: joins, lists, unions, derived tables, subqueries, `WITH` names, functions with `FROM` in their arguments, built-in and other table functions, hierarchy functions, a Classic `query`. CDS: managed and unmanaged associations, every cardinality form, aliases, paths, `composition`, `mixin`, `via entity`, names of the file, of outer contexts, of `using` and of the catalog, `join` and `union`. Resolution (§3.4): the file, the folder and the first match, synonyms, external names, a routine of the same name, the key order of a composite key, the columns of nested key associations, a cycle, several matches with the same and with different columns (`uncertain`).
 
