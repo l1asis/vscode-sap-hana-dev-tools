@@ -769,3 +769,36 @@ test('undeclared conditions: a condition name that names no visible symbol, with
   // a resolved condition name is a row 9 occurrence
   assert.equal(occ(table, 'c_outer', 1)?.row, 9);
 });
+
+test('resolver: a block label opens a block and is no symbol', () => {
+  const text = proc('DECLARE lv INT = 0;\nload: BEGIN\n  DECLARE inner_v INT = 1;\n  lv = :inner_v;\nEND load;\nlv = :lv + 1;');
+  const table = resolveSqlScriptSymbols(text);
+  expectOcc(table, 'lv', 1, 4, 'definite', 'write');
+  expectOcc(table, ':inner_v', 0, 2, 'definite', 'read');
+  expectOcc(table, 'lv', 2, 4, 'definite', 'write');
+  expectOcc(table, ':lv', 0, 2, 'definite', 'read');
+  expectNone(table, 'load', 0);
+  expectNone(table, 'load', 1);
+  // a rename reaches the references after the block
+  const edits = renameSqlScriptSymbol(text, at(text, 'lv'), 'total');
+  assert.ok(edits && 'edits' in edits);
+  assert.equal(applyEdits(text, edits.edits), text.replace(/\blv\b/g, 'total'));
+  assert.ok(edits.edits.every((e) => e.confirmation === undefined), 'every reference is certain');
+});
+
+test('resolver: the declarations after BEGIN SEQUENTIAL EXECUTION of a routine', () => {
+  for (const option of ['SEQUENTIAL EXECUTION', 'PARALLEL EXECUTION', 'AUTONOMOUS TRANSACTION']) {
+    const table = resolveSqlScriptSymbols(`CREATE PROCEDURE p () AS BEGIN ${option}\nDECLARE lv INT;\nlv = 1;\nEND;`);
+    assert.deepEqual(table.symbols.map((s) => s.name), ['LV'], option);
+    expectOcc(table, 'lv', 1, 4, 'definite', 'write');
+  }
+});
+
+test('resolver: the cursor of WHERE CURRENT OF', () => {
+  const text = proc('DECLARE CURSOR c FOR SELECT id FROM t FOR UPDATE;\nUPDATE t SET id = 1 WHERE CURRENT OF c;\nDELETE FROM t WHERE CURRENT OF c;');
+  const table = resolveSqlScriptSymbols(text);
+  for (const needle of ['OF c', 'OF c']) assert.ok(table.occurrences.some((o) => o.start === at(text, needle, 0, 3) && o.row === 8 && o.kind === 'definite'));
+  assert.equal(table.occurrences.filter((o) => o.symbol.name === 'C').length, 3);
+  // a name that is no cursor stays alone
+  assert.equal(resolveSqlScriptSymbols(proc('DECLARE v INT;\nUPDATE t SET id = 1 WHERE CURRENT OF v;')).occurrences.length, 1);
+});

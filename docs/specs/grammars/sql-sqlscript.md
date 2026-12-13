@@ -346,7 +346,7 @@ Every other word keeps the grammar's colour. The definition of an object (`CREAT
 | Parameter, scalar return value, parameter of a cursor | `parameter` | VS Code's `variable.parameter` |
 | Variable, loop variable | `variable` | VS Code's `variable.other.readwrite`, the scope of `:lv` in the grammar |
 | Constant (`DECLARE c CONSTANT INT = 1`) | `variable` with `readonly` | VS Code's `variable.other.constant` |
-| Table variable: implicit, or declared with `TABLE (...)`, `TABLE LIKE` or a named table type | `sqlTableVariable` | `variable.other.readwrite.table.hanasql` |
+| Table variable: implicit, or declared with `TABLE (...)`, `TABLE LIKE` or a named table type. A type name of §3.2 without catalog role `type` (role `unlisted-type`: `STRING`, `BOOL`, ...) is a scalar type | `sqlTableVariable` | `variable.other.readwrite.table.hanasql` |
 | Cursor | `sqlCursor` | `variable.other.readwrite.cursor.hanasql` |
 | Condition | `sqlCondition` | `variable.other.readwrite.condition.hanasql` |
 
@@ -367,15 +367,19 @@ Most keywords of SAP HANA are not reserved. `TYPE`, `KEY`, `DATE`, `COMMENT` or 
 
 | Position | Example (the name) |
 | :--- | :--- |
-| A part of a qualified name, unless `(` follows the last part | `t.`**`type`**, **`data`**`.orders` |
+| A part of a qualified name, unless `(` follows the last part; the name before `.*`, `.(` or a library member | `t.`**`type`**, **`data`**`.orders`, **`type`**`.*`, **`lib`**`:f()` |
 | An operand of a select list, `WHERE`, `HAVING`, `ON`, `GROUP BY`, `ORDER BY`, `PARTITION BY` of a window, `SET` or `VALUES`, between two tokens that only an operand can stand between (the test of `HANA-LINT-415`, `docs/specs/diagnostics/type-rules.md` §16) | `SELECT `**`date`**`, n`, `WHERE `**`type`**` = 1` |
+| The argument of `CAST`, of a user-defined function, and of a built-in function outside a query; a filter or an index in `[...]`; an item of `GROUPING SETS` | `RANGE (YEAR(`**`date`**`))`, `t[`**`type`**` < 5]` |
 | The text of a search function with `IN` | `SCORE('x' IN `**`content`**` EXACT)` |
 | An alias of a select item, a table reference or a `WITH` query, with or without `AS` | `SUM(n) AS `**`key`**, `FROM t `**`source`**` WHERE` |
-| An item of a column list: `INSERT INTO t (...)`, the elements of `TABLE (...)`, `PRIMARY KEY (...)`, `UNIQUE (...)`, `HASH (...)`, `RANGE (...)`, `USING (...)`, the columns of an index, a view or a `WITH` query | `CREATE TABLE t (`**`date`**` DATE)` |
-| The label of an argument | `SET (`**`LOCATION`**` => 'worker')` |
+| An item of a column list: `INSERT INTO t (...)`, the elements of `TABLE (...)`, `PRIMARY KEY (...)`, `UNIQUE (...)`, `HASH (...)`, `RANGE (...)`, `USING (...)`, `ROW (...)`, `COLUMNS (...)` of `JSON_TABLE`, `PERIOD FOR ... (...)`, `MASK (...)`, `LEVELS (...)`, `PRELOAD (...)`, `ADD \| ALTER \| DROP (...)`, `:lt.(...)`, the columns of an index, a view (and its parameters) or a `WITH` query | `CREATE TABLE t (`**`date`**` DATE)` |
+| The label of an argument; the label of a block and its repetition after `END` | `SET (`**`LOCATION`**` => 'worker')`, **`load`**`: BEGIN` |
+| The object of `ALTER`, `DROP`, `RENAME ... TO`, `SET SCHEMA` and `COMMENT ON`, when its kind is one of catalog role `drop-name-noun`, `CLASS`, `DATABASE`, `EXCHANGER`, `FILTER`, `MAPPING`, `POLICY`, `PROVIDER`, `SOURCE` or `WORKSPACE`; a constraint; a library variable or routine. A keyword counts as the name only when the end, `(`, `,` or a word that follows a name comes next (`DROP TABLE type;`, not `CREATE TABLE TYPE t`) | `DROP TABLE `**`type`**`;`, `ALTER TABLE `**`key`**` ADD (...)` |
+| The users and roles after `TO` and `FROM` of `GRANT` and `REVOKE`, and the object after their `ON` | `GRANT SELECT ON t TO `**`user`** |
+| The transition row or table of a trigger; the cursor of `WHERE CURRENT OF`; the targets of `SELECT ... INTO` | `REFERENCING NEW ROW `**`key`** |
 | A database object (§3.4.7), an argument of `CALL` that is a name alone, a local symbol (§3.4.5) | `CALL p (`**`result`**`)` |
 
-Every other word stays undecided: it is a keyword, or a name at a place that the table does not list (a user after `TO`, a schema after `SET SCHEMA`).
+Every other word stays undecided: it is a keyword, or a name at a place that the table does not list (a connection restriction, a structured filter). The renaming drill (`docs/specs/diagnostics/conformance-harness.md` §4) measures how many names stay undecided and lists those of the samples and fixtures.
 
 **Tokens.**
 
@@ -402,6 +406,7 @@ A reference to a database object gets a token at the positions of §3.4.4, also 
 
 - the table of an index, statistics or fulltext index (`INDEX i ON t (a)`), of a trigger (`AFTER INSERT ON t FOR EACH ROW`) and of a table privilege (`GRANT SELECT ON t TO u`);
 - the named table type of a parameter without a mode (`CREATE FUNCTION f (it tt_orders)`) and of every other declaration that the resolver reads, `TABLE LIKE` and `ROW LIKE` included;
+- the target of `CREATE SYNONYM s FOR t`, the tables of `SERIES TABLE t`, `EDGE TABLE t`, `VERTEX TABLE t`, `MERGE DELTA OF t` and `SOURCE t` of a hierarchy function;
 - the sequence of `<sequence>.NEXTVAL` and `.CURRVAL`;
 - the library of `USING <library> AS <alias>;`.
 

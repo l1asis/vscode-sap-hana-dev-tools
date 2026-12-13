@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { extractSchemaContent } from '../src/analyzer/schema-extract';
+import { UNLISTED_TYPES } from '../src/analyzer/keyword-sets';
 import { SchemaIndex } from '../src/analyzer/schema-index';
 import { ALL_PLATFORMS } from '../src/analyzer/target-platforms';
 import { CLAUSE_PHRASES, PHRASES_BY_WORD, WORDS_SCOPED_EVERYWHERE } from '../src/sql/clause-phrases';
@@ -79,6 +80,14 @@ test('sql tokens: table variables, however they are declared', () => {
   assert.deepEqual(inBody('DECLARE a LIKE t.c;\nDECLARE b ROW LIKE t;\nDECLARE c INT ARRAY;'), [
     'variable.declaration a', 'variable.declaration b', 'sqlObject t', 'variable.declaration c',
   ]);
+});
+
+test('sql tokens: a scalar type that is no keyword declares no table variable', () => {
+  assert.deepEqual(inBody('DECLARE a STRING;\nDECLARE b BOOL;\nDECLARE c AUTO = 1;\nDECLARE d "STRING";'), [
+    'variable.declaration a', 'variable.declaration b', 'variable.declaration c', 'sqlTableVariable.declaration d', 'sqlObject "STRING"',
+  ]);
+  // a table type named like a keyword
+  assert.deepEqual(show('CREATE FUNCTION f (it key) RETURNS type LANGUAGE SQLSCRIPT AS BEGIN END;'), ['parameter.declaration it', 'sqlObject key', 'sqlObject type']);
 });
 
 test('sql tokens: cursors with their parameters, and conditions', () => {
@@ -323,6 +332,8 @@ test('sql tokens: every object that the grammar scopes has a token, and every na
       const keyword = names.has(at) && t.scopes.some((s) => /^(?:keyword\.other|storage\.type)/.test(s));
       // `FROM <grantee>` on the line after `REVOKE`: the grammar takes the user for a table (§3.4.4 Limits)
       if (object && /\bREVOKE\b[^;]*$/i.test(text.slice(0, at))) covered.add(at);
+      // `IN iv_day DATS`: a scalar type that is no keyword looks like a table type to the grammar
+      if (object && UNLISTED_TYPES.has(t.text.toUpperCase())) covered.add(at);
       if (object || keyword) assert.ok(covered.has(at), `${name}: ${JSON.stringify(t.text)} at ${at}`);
       at += t.text.length;
     }

@@ -4,11 +4,13 @@
  * that the grammar colours as keywords, and keywords of a phrase that a line break or a comment splits.
  * Pure: no `vscode` import. Spec: docs/specs/grammars/sql-sqlscript.md §3.4.5 – §3.4.7.
  */
+import { UNLISTED_TYPES } from '../analyzer/keyword-sets';
 import type { IndexedObjectKind, ObjectReference, SchemaIndex } from '../analyzer/schema-index';
-import { readName, up } from '../analyzer/schema-tokens';
+import { codeTokens, isName, readName, up } from '../analyzer/schema-tokens';
 import { readSqlNames, type SqlNames, type SqlObjectRole } from '../analyzer/sql-names';
 import { sqlScriptSymbolsOf } from '../analyzer/sqlscript-rename';
 import type { SqlScriptSymbol, SqlScriptSymbolTable } from '../analyzer/sqlscript-symbols';
+import { RESERVED, TYPES } from '../formatter/keywords';
 import { foreignBodySpans, type Token } from '../formatter/tokenizer';
 import { CLAUSE_PHRASES, PHRASES_BY_WORD, WORDS_SCOPED_EVERYWHERE } from './clause-phrases';
 
@@ -78,11 +80,24 @@ const NO_MODIFIERS: readonly SqlTokenModifier[] = [];
 
 // ---- local symbols (§3.4.5) ------------------------------------------------------------------------------------------
 
-/** `TABLE (...)`, `TABLE LIKE ...`, or a user-defined type, which is a table type. */
+/**
+ * `true` when the type that starts at the token `k` is a user-defined one, which is a table type: a delimited or a
+ * qualified name, or a word that is no built-in type and starts none (`TABLE (...)`, `ROW (...)`, `AUTO`).
+ */
+function isNamedType(code: readonly Token[], k: number): boolean {
+  const t = code[k];
+  if (!isName(t)) return false;
+  if (t.type === 'qident' || code[k + 1]?.text === '.') return true;
+  const w = up(t);
+  return !RESERVED.has(w) && !TYPES.has(w) && !UNLISTED_TYPES.has(w) && !/^(?:TABLE|ROW|LIKE|AUTO|ARRAY)$/.test(w);
+}
+
+/** `TABLE (...)`, `TABLE LIKE ...`, or a user-defined type. */
 function declaresTable(table: SqlScriptSymbolTable, symbol: SqlScriptSymbol): boolean {
   const { type } = symbol.detail;
   if (!type) return false;
-  return /^TABLE\b/i.test(table.text.slice(type.start, type.end)) || table.roles.get(type.start) === 'object';
+  const text = table.text.slice(type.start, type.end);
+  return /^TABLE\b/i.test(text) || isNamedType(codeTokens(text), 0);
 }
 
 function symbolType(table: SqlScriptSymbolTable, symbol: SqlScriptSymbol): SqlTokenType {
@@ -152,7 +167,11 @@ const KIND_TYPES: Readonly<Record<IndexedObjectKind, SqlTokenType>> = {
 function tableTypes(table: SqlScriptSymbolTable, code: readonly Token[]): (readonly Token[])[] {
   const starts = new Set<number>();
   for (const { detail } of table.symbols) if (detail.type) starts.add(detail.type.start);
-  for (const { returns } of table.routines) if (returns) starts.add(returns.start);
+  // `RETURNS tt`; not the return parameters of a scalar function (`RETURNS r INT`)
+  for (const { returns } of table.routines) {
+    const type = returns ? codeTokens(table.text.slice(returns.start, returns.end)) : [];
+    if (returns && readName(type, 0)?.next === type.length) starts.add(returns.start);
+  }
   const out: (readonly Token[])[] = [];
   for (let k = 0; k < code.length; k++) {
     if (!starts.has(code[k].start)) continue;
@@ -160,7 +179,7 @@ function tableTypes(table: SqlScriptSymbolTable, code: readonly Token[]): (reado
     const like = /^(?:TABLE|ROW)$/.test(up(code[k])) && up(code[k + 1]) === 'LIKE';
     const first = like ? k + 2 : k;
     // a built-in type keeps the grammar's scope
-    if (table.roles.get(code[first]?.start) !== 'object' || /^SQLSCRIPT_/i.test(code[first + 2]?.text ?? '') || /^SQLSCRIPT_/i.test(code[first].text)) continue;
+    if (!(like ? isName(code[first]) : isNamedType(code, first)) || /^SQLSCRIPT_/i.test(code[first + 2]?.text ?? '') || /^SQLSCRIPT_/i.test(code[first].text)) continue;
     const name = readName(code, first);
     if (name) out.push(code.slice(first, name.next));
   }
@@ -198,6 +217,10 @@ class Words {
     const { code, names } = this;
     const out: Piece[] = [];
     for (let k = 0; k < code.length; k++) {
+      // `lib:type`, a variable of a library
+      if (code[k].type === 'var' && isName(code[k - 1]) && code[k - 1].end === code[k].start && WORDS_SCOPED_EVERYWHERE.has(code[k].text.slice(1).toUpperCase())) {
+        out.push({ start: code[k].start + 1, end: code[k].end, type: 'sqlName', modifiers: NO_MODIFIERS });
+      }
       const w = up(code[k]);
       if (!w) continue;
       const role = names.get(code[k].start);

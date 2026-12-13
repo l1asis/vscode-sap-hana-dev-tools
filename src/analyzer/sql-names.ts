@@ -9,17 +9,19 @@
  *
  * Spec: docs/specs/grammars/sql-sqlscript.md §3.4.6. Pure TypeScript, no `vscode` import.
  */
-import { KEYWORDS, RESERVED, TYPES } from '../formatter/keywords';
+import { KEYWORDS, RESERVED, STATEMENT_NOUNS, TYPES } from '../formatter/keywords';
 import type { Token } from '../formatter/tokenizer';
 import { isColumnName, openParen, type Paren } from './column-slots';
 import { SYS_FUNCTIONS } from './function-signatures';
 import {
+  CLAUSE_OR_COLUMN_WORDS,
   COLUMN_LIST_CONSTRAINT_STARTERS,
   COLUMN_SLOT_PREV,
   COMPOUND_BOUNDARY_PREV_WORDS,
   DDL_KEYWORDS,
   DROP_NAME_NOUNS,
   HIERARCHY_CLAUSE_FUNCTIONS,
+  HIERARCHY_CLAUSE_STARTERS,
   JOIN_STARTERS,
   NON_ALIAS,
   QUERY_CLAUSES,
@@ -30,8 +32,11 @@ import {
 import { normalizeNamePart } from './schema-index';
 import { closeOf, isName, splitTop, up } from './schema-tokens';
 
-/** `definition`: the name that a `CREATE` statement or an HDI artifact defines. */
-export type SqlNameRole = 'column' | 'alias' | 'parameter' | 'object' | 'definition';
+/**
+ * `label`: of an argument (`f(x => 1)`) or a block (`load: BEGIN`). `definition`: the name that a `CREATE` statement or an
+ * HDI artifact defines. `object`: any other name of an object, a user or a routine argument.
+ */
+export type SqlNameRole = 'column' | 'alias' | 'label' | 'object' | 'definition';
 
 /** What the position of a database object takes. `query`: the name is that of a `WITH` query of the statement. */
 export type SqlObjectRole = 'relation' | 'table-function' | 'procedure' | 'sequence' | 'library' | 'query';
@@ -72,6 +77,8 @@ interface Level {
   itemEnd: number;
   /** Open `CASE` expressions. */
   cases: number;
+  /** The arguments of a hierarchy function: `SOURCE` takes a table reference. */
+  hierarchy?: true;
 }
 
 const level = (clause: Clause, paren?: Paren): Level => ({ clause, ...(paren ? { paren } : {}), query: false, target: false, item: false, changed: false, itemEnd: -1, cases: 0 });
@@ -80,6 +87,13 @@ const NILADIC: ReadonlySet<string> = new Set([...SYS_FUNCTIONS].flatMap(([name, 
 
 /** Words that are no name without double quotes, wherever they stand. `DEFAULT` stands for a value (`VALUES (DEFAULT)`). */
 const isKeyword = (w: string): boolean => RESERVED.has(w) || NILADIC.has(w) || w === 'DEFAULT';
+
+/** What follows the name of the object in `ALTER <kind> <name> ...`, `DROP <kind> <name> ...` or `COMMENT ON <kind> <name>`. */
+const FOLLOWS_OBJECT =
+  /^(?:ADAPTER|ADD|ALTER|ANONYMIZATION|AUDITING|CASCADE|CLEAR|CONNECT|CREDENTIAL|DISABLE|DROP|EDGE|ENABLE|FORCE|IDENTIFIED|INCREMENT|LANGUAGE|LIKE|LOAD|MAXVALUE|MERGE|MINVALUE|MOVE|NO|PARTITION|PRELOAD|RENAME|RESET|START|TO|UNLOAD|UNSET)$/;
+
+/** Kinds of objects that a name follows, next to those of `DROP_NAME_NOUNS`: `AUDIT POLICY p`, `WORKLOAD CLASS c`. */
+const isNamedKind = (w: string): boolean => DROP_NAME_NOUNS.has(w) || /^(?:CLASS|DATABASE|EXCHANGER|FILTER|MAPPING|POLICY|PROVIDER|SOURCE|WORKSPACE)$/.test(w);
 
 /** A statement may start after `t`. */
 const startsAfter = (t: Token | undefined): boolean => !t || t.text === ';' || COMPOUND_BOUNDARY_PREV_WORDS.has(up(t));
@@ -92,6 +106,8 @@ class NameReader {
   private listAt = -1;
   /** The `WITH` queries of the statement, normalized. */
   private readonly queries = new Set<string>();
+  /** The statement grants or revokes: `TO` and `FROM` take users and roles. */
+  private grants = false;
 
   constructor(private readonly code: readonly Token[]) {}
 
@@ -119,6 +135,7 @@ class NameReader {
         this.levels = [level('other')];
         this.listAt = -1;
         this.queries.clear();
+        this.grants = false;
       } else if (t.text === '(') this.open(k);
       else if (t.text === ')') {
         if (this.levels.length > 1) this.levels.pop();
@@ -132,6 +149,8 @@ class NameReader {
         if (!this.isVariable(k)) continue;
         if (t.type !== 'var') k++;
         this.top().itemEnd = k;
+        // `INSERT INTO :lt (a, b)`
+        if (this.top().changed && code[k + 1]?.text === '(') this.listAt = k + 1;
       }
     }
   }
@@ -167,8 +186,19 @@ class NameReader {
     const { code } = this;
     const top = this.top();
     const prev = up(code[k - 1]);
-    if (k === this.listAt || this.announcesList(k, prev)) this.columnList(k);
+    if (k === this.listAt || this.announcesList(k, prev)) {
+      this.columnList(k);
+      // `CREATE VIEW v (a, b) (IN p INT)`
+      const close = closeOf(code, k);
+      if (k === this.listAt && code[close + 1]?.text === '(') this.listAt = close + 1;
+    }
+    // `WITH EXPRESSION MACROS (SUM(a) AS total)`, `MEASURES (SUM(a) AS total)` of a hierarchy function
+    if (prev === 'MACROS' || prev === 'MEASURES') {
+      this.levels.push(level('list'));
+      return;
+    }
     const next = up(code[k + 1]);
+    const inHierarchy = HIERARCHY_CLAUSE_FUNCTIONS.has(prev);
     if (top.item) {
       // a derived table, or a join in parentheses
       top.item = false;
@@ -178,10 +208,13 @@ class NameReader {
       if (!/^(?:SELECT|WITH)$/.test(up(code[first]))) this.item(inner, 'from');
       this.levels.push(inner);
     } else if (next === 'SELECT' || next === 'WITH') this.levels.push(level('other'));
-    else if (top.clause === 'list' || top.clause === 'on' || top.clause === 'expression') this.levels.push(level('expression', openParen(code, k, 0, isKeyword)));
+    else if (top.clause === 'list' || top.clause === 'on' || top.clause === 'expression') this.levels.push(level('expression', /^(?:VALUES|SETS)$/.test(prev) ? { argument: 0 } : openParen(code, k, 0, isKeyword)));
     else if (prev === 'CHECK') this.levels.push(level('expression', { argument: 0 }));
     else if (top.clause === 'from' && !this.isSpecialCall(k - 1)) this.levels.push(level('expression', { argument: 0, tables: true }));
+    // `PARTITION BY RANGE (YEAR(a))`, `n = RECORD_COUNT(a)`
+    else if (top.clause === 'other' && SYS_FUNCTIONS.has(prev) && !TYPES.has(prev) && !inHierarchy) this.levels.push(level('expression', openParen(code, k, 0, isKeyword)));
     else this.levels.push(level('other'));
+    if (inHierarchy) this.top().hierarchy = true;
   }
 
   /** The call of the function at `i` takes clauses rather than arguments, or it is no call. */
@@ -190,10 +223,23 @@ class NameReader {
     return !isName(this.code[i]) || NON_ALIAS.has(w) || HIERARCHY_CLAUSE_FUNCTIONS.has(w) || SYS_FUNCTIONS.has(w);
   }
 
-  /** `PRIMARY KEY (`, `UNIQUE (`, `PARTITION BY HASH (`, `JOIN t USING (`, `INSERT (` of `MERGE`, `TABLE (`, `ADD (`. */
+  /**
+   * `PRIMARY KEY (`, `UNIQUE (`, `PARTITION BY HASH (`, `JOIN t USING (`, `INSERT (` of `MERGE`, `TABLE (`, `ROW (`, `ADD (`,
+   * `PERIOD FOR SYSTEM_TIME (`, `COLUMNS (` of `JSON_TABLE`, `LEVELS (` of a hierarchy, `MASK (`, `:lt.(`.
+   */
   private announcesList(k: number, prev: string): boolean {
+    if (this.code[k - 1]?.text === '.') return true;
     if (this.code[k - 2]?.text === '.') return false;
     switch (prev) {
+      case 'ALTER':
+      case 'DROP':
+      case 'ROW':
+      case 'COLUMNS':
+      case 'LEVELS':
+      case 'MASK':
+      case 'PRELOAD':
+      case 'SYSTEM_TIME':
+      case 'APPLICATION_TIME':
       case 'KEY':
       case 'UNIQUE':
       case 'HASH':
@@ -202,6 +248,9 @@ class NameReader {
       case 'ADD':
       case 'TABLE':
         return true;
+      case 'SERIES':
+        // `PERIOD FOR SERIES (<column>)`
+        return up(this.code[k - 2]) === 'FOR';
       case 'USING':
         return this.top().clause === 'from';
       default:
@@ -212,8 +261,12 @@ class NameReader {
   /** The column names and definitions of the list `(` `open` ... `)`. */
   private columnList(open: number): void {
     const { code } = this;
-    for (const [s, e] of splitTop(code, open + 1, closeOf(code, open))) {
+    for (const [from, e] of splitTop(code, open + 1, closeOf(code, open))) {
+      // `CREATE VIEW v (IN p INT)`
+      const s = /^(?:IN|OUT|INOUT)$/.test(up(code[from])) ? from + 1 : from;
       const w = up(code[s]);
+      // `COLUMNS (NESTED PATH '$.a' COLUMNS (...))`
+      if (w === 'NESTED' && up(code[s + 1]) === 'PATH') continue;
       if (s >= e || !isName(code[s]) || RESERVED.has(w) || code[s + 1]?.text === '.') continue;
       // a name alone, with its order, or with a type after it
       const alone = e === s + 1 || (e === s + 2 && /^(?:ASC|DESC)$/.test(up(code[s + 1])));
@@ -236,10 +289,27 @@ class NameReader {
     }
     // `f(x => 1)`; not the type of a parameter (`DO (IN x INT => 1)`)
     if (code[k + 1]?.text === '=>' && /^[(,]$/.test(code[k - 1]?.text ?? '')) {
-      this.mark(k, 'parameter');
+      this.mark(k, 'label');
+      return k;
+    }
+    // a name that the words before it announced
+    if (this.names.has(code[k].start) && code[k + 1]?.text !== '.') return k;
+    if (this.isBlockLabel(k)) {
+      this.mark(k, 'label');
       return k;
     }
     const last = this.pathEnd(k);
+    // `lib:member`, `lt.(a, b).DELETE(1)`
+    const next = code[last + 1];
+    if ((next?.type === 'var' && next.start === code[last].end) || (next?.text === '.' && code[last + 2]?.text === '(')) {
+      for (let i = k; i <= last; i += 2) this.mark(i, 'object');
+      return last;
+    }
+    // `SELECT t.* FROM t`
+    if (code[last + 1]?.text === '.' && code[last + 2]?.text === '*') {
+      for (let i = k; i <= last; i += 2) this.mark(i, 'column');
+      return last + 2;
+    }
     if (top.item) {
       const end = top.clause === 'with' ? this.withQuery(k, top) : this.relation(k, last, top);
       if (end >= 0) return end;
@@ -258,6 +328,13 @@ class NameReader {
     return code[k].type === 'word' ? this.keyword(k, up(code[k]), top) : k;
   }
 
+  /** `<label>: BEGIN`, `END <label>;` */
+  private isBlockLabel(k: number): boolean {
+    const { code } = this;
+    if (code[k + 1]?.text === ':') return /^(?:BEGIN|LOOP|WHILE|FOR)$/.test(up(code[k + 2]));
+    return code[k + 1]?.text === ';' && up(code[k - 1]) === 'END' && this.top().cases === 0 && !/^(?:IF|LOOP|WHILE|FOR|CASE)$/.test(up(code[k]));
+  }
+
   /** `<part>.<part>` outside an object position: a column with its qualifier, a sequence value, or a function. */
   private path(k: number, last: number): number {
     const { code } = this;
@@ -270,6 +347,8 @@ class NameReader {
 
   /** The operand of an expression at `k`, when it is certain to be a column (`column-slots.ts`). */
   private isOperand(k: number, top: Level): boolean {
+    // `FROM t[type < 5]`, `:la[i]`
+    if (this.code[k - 1]?.text === '[') return (this.code[k + 1]?.type === 'op' || this.code[k + 1]?.text === ']') && !isKeyword(up(this.code[k]));
     if (top.clause !== 'list' && top.clause !== 'on' && top.clause !== 'expression') return false;
     const { code } = this;
     const prev = up(code[k - 1]);
@@ -281,10 +360,15 @@ class NameReader {
     if (code[k - 1]?.text === '(' && up(code[k - 2]) === 'CAST' && up(code[k + 1]) === 'AS') return !isKeyword(up(code[k]));
     const next = code[k + 1]?.text;
     // `SELECT a, type t FROM u`: the select list ends after the alias
-    const end = next === ';' || next === ']' ? k + 1 : top.clause === 'list' && !top.paren && up(code[k + 2]) === 'FROM' ? k + 2 : code.length;
+    const end = next === ';' || next === ']' || next === '[' || this.endsHierarchyClause(k + 1) ? k + 1 : top.clause === 'list' && !top.paren && up(code[k + 2]) === 'FROM' ? k + 2 : code.length;
     // the argument of a user-defined function may be a table: a name in any case
     const paren = top.paren?.tables ? { argument: top.paren.argument } : top.paren;
     return isColumnName(code, [k, k], [0, end], paren, top.clause === 'list' && !top.paren && top.cases === 0, isKeyword);
+  }
+
+  /** `SIBLING ORDER BY a NO CACHE`, `JOIN t ON h.a = t.a MEASURES (...)`: a clause of a hierarchy function starts at `i`. */
+  private endsHierarchyClause(i: number): boolean {
+    return !!this.top().hierarchy && HIERARCHY_CLAUSE_STARTERS.has(up(this.code[i]));
   }
 
   /** `true` at an alias of a select item or of a table reference, with or without `AS`. */
@@ -295,17 +379,17 @@ class NameReader {
     const as = up(code[k - 1]) === 'AS';
     if (w && RESERVED.has(w)) return false;
     const next = code[k + 1];
-    // `MEASURES (SUM(a) AS total)` of a hierarchy function; not `CAST(f(x) AS DATE)`
-    if (top.paren || top.clause === 'other') return as && this.levels.length > 1 && code[k - 2]?.text === ')' && /^[),]$/.test(next?.text ?? '') && !TYPES.has(w);
+    const continues = NON_ALIAS.has(w) && !CLAUSE_OR_COLUMN_WORDS.has(w);
+    if (top.paren) return false;
     if (top.clause === 'list') {
       const ends = !next || next.text === ',' || next.text === ';' || next.text === ')' || up(next) === 'FROM' || up(next) === 'INTO';
       if (!ends) return false;
-      return as || (!NON_ALIAS.has(w) && this.endsOperand(k - 1));
+      return as || (!continues && this.endsOperand(k - 1));
     }
     if (top.clause !== 'from' || top.itemEnd < 0) return false;
     // `t AS OF COMMIT ID 1`, `t FOR SYSTEM_TIME AS OF ...`
     if (as) return top.itemEnd === k - 2 && w !== 'OF';
-    if (top.itemEnd !== k - 1 || NON_ALIAS.has(w)) return false;
+    if (top.itemEnd !== k - 1 || continues) return false;
     const n = up(next);
     return !next || /^[;,)]$/.test(next.text) || RESERVED.has(n) || NON_ALIAS.has(n) || JOIN_STARTERS.includes(n) || QUERY_CLAUSES.includes(n);
   }
@@ -388,6 +472,8 @@ class NameReader {
     const trigger = /^(?:REFERENCING|BEGIN)$/.test(next) || (next === 'FOR' && up(code[after + 1]) === 'EACH');
     const granted = /^(?:SELECT|INSERT|UPDATE|DELETE)$/.test(prev) && /^(?:TO|FROM)$/.test(next);
     const columns = code[after]?.text === '(';
+    // `GRANT EXECUTE ON p TO u`: an object of any kind
+    if (this.grants && !granted && last === k + 1 && /^(?:TO|FROM)$/.test(next)) this.mark(last, 'object');
     if (!trigger && !granted && !columns) return k;
     const end = this.objectAfter(k, 'relation');
     if (columns && end > k) this.listAt = after;
@@ -428,6 +514,10 @@ class NameReader {
         Object.assign(top, level('list'), { query: true, target: top.target });
         return k;
       case 'FROM':
+        if (this.grants) {
+          this.grantees(k);
+          return k;
+        }
         if (top.paren || (prev === 'DISTINCT' && /^(?:IS|NOT)$/.test(up(code[k - 2])))) return k;
         if (prev === 'DELETE' || prev === 'HISTORY') {
           top.target = true;
@@ -444,12 +534,50 @@ class NameReader {
         // `INDEX i ON t (a, b)`, `STATISTICS ON t (a)`
         else if (top.clause === 'other') return this.tableOn(k, prev);
         return k;
+      case 'GRANT':
+      case 'REVOKE':
+        if (startsAfter(code[k - 1])) this.grants = true;
+        return k;
+      case 'TO':
+        if (this.grants) this.grantees(k);
+        // `RENAME TABLE a TO b`
+        else if ([k - 2, k - 3].some((i) => up(code[i - 1]) === 'RENAME')) this.mark(k + 1, 'object');
+        return k;
+      case 'COLUMN':
+        // `WITH ANONYMIZATION (... COLUMN <name> PARAMETERS '...')`
+        if (up(code[k + 2]) === 'PARAMETERS') this.mark(k + 1, 'column');
+        return k;
+      case 'OF':
+        // `MERGE DELTA OF t`
+        if (prev === 'DELTA') return this.objectAfter(k, 'relation');
+        // `UPDATE ... WHERE CURRENT OF <cursor>`, `1 MEMBER OF <array>`
+        if (prev === 'CURRENT' || prev === 'MEMBER') this.mark(k + 1, 'object');
+        return k;
+      case 'VARIABLE':
+        // `PUBLIC VARIABLE v CONSTANT INT = 1` of a library
+        if (/^(?:PUBLIC|PRIVATE)$/.test(prev)) this.mark(k + 1, 'object');
+        return k;
+      case 'SEARCH':
+        // `SEARCH <column> FROM` of a text mining function
+        if (up(code[k + 2]) === 'FROM') this.mark(k + 1, 'column');
+        return k;
+      case 'SOURCE':
+        return top.hierarchy && code[this.pathEnd(k + 1) + 1]?.text !== '(' ? this.objectAfter(k, 'relation') : k;
+      case 'ROW':
+        // `REFERENCING NEW ROW <name>`, `OLD TABLE AS <name>`
+        this.transition(k, prev);
+        return k;
+      case 'CONSTRAINT':
+        this.mark(k + 1, 'object');
+        return k;
       case 'WHERE':
       case 'HAVING':
         top.clause = 'expression';
         return k;
       case 'GROUP':
       case 'ORDER':
+        // `ALTER TABLE GROUP <name> ...`
+        if (prev === 'TABLE') this.mark(k + 1, 'object');
         if (!top.paren && prev !== 'WITHIN') top.clause = 'other';
         return k;
       case 'BY':
@@ -477,27 +605,42 @@ class NameReader {
       case 'INTO':
         if (/^(?:INSERT|MERGE|UPSERT|REPLACE)$/.test(prev)) {
           this.changes(top);
-        } else if (!top.paren) top.clause = 'other';
+        } else if (!top.paren) {
+          // `SELECT a INTO x, y FROM t`
+          if (top.query) {
+            let i = k + 1;
+            while (isName(code[i]) && code[i + 1]?.text === ',') i += 2;
+            if (!code[i + 1] || code[i + 1].text === ';' || up(code[i + 1]) === 'FROM') for (; i > k; i -= 2) this.mark(i, 'object');
+          }
+          top.clause = 'other';
+        }
         return k;
       case 'UPDATE':
       case 'UPSERT':
       case 'REPLACE':
         if (startsAfter(code[k - 1]) && isName(code[k + 1]) && !/^(?:INTO|SET)$/.test(up(code[k + 1]))) {
           this.changes(top);
+          // `UPDATE TOP 10 t SET ...`
+          if (up(code[k + 1]) === 'TOP') return k + 2;
         }
+        return k;
+      case 'DELETE':
+        // `DELETE t WHERE ...`
+        if (startsAfter(code[k - 1]) && isName(code[k + 1]) && !/^(?:FROM|HISTORY|TOP)$/.test(up(code[k + 1]))) this.changes(top);
         return k;
       case 'USING':
         // `MERGE INTO t USING s`; `JOIN t USING (a)`
         if (top.clause === 'from' && top.target && code[k + 1]?.text !== ';') this.item(top, 'from');
         // `USING <library> AS <alias>;`
-        else if (startsAfter(code[k - 1])) {
+        else if (startsAfter(code[k - 1]) || prev === 'AS') {
           const end = this.objectAfter(k, 'library');
           if (end > k && up(code[end + 1]) === 'AS') this.mark(end + 2, 'alias');
           return end;
         }
         return k;
       case 'WITH':
-        if (startsAfter(code[k - 1]) || code[k - 1].text === '(' || /^(?:=|:=)$/.test(code[k - 1].text) || /^(?:AS|FOR|RETURN)$/.test(prev)) this.item(top, 'with');
+        // also `INSERT INTO t WITH a AS (...) SELECT ...`
+        if (startsAfter(code[k - 1]) || top.itemEnd === k - 1 || code[k - 1].text === '(' || /^(?:=|:=)$/.test(code[k - 1].text) || /^(?:AS|FOR|RETURN)$/.test(prev)) this.item(top, 'with');
         else if (!top.paren) top.clause = 'other';
         return k;
       case 'CALL': {
@@ -515,7 +658,9 @@ class NameReader {
         return end;
       }
       case 'TABLE':
-        if (prev === 'TRUNCATE' || prev === 'LOCK') return this.objectAfter(k, 'relation');
+        // also `SERIES TABLE t`, `EDGE TABLE t` of a graph workspace, `WITH SYSTEM VERSIONING HISTORY TABLE t`
+        if (/^(?:TRUNCATE|LOCK|SERIES|EDGE|VERTEX)$/.test(prev) || (prev === 'HISTORY' && up(code[k - 2]) === 'VERSIONING')) return this.objectAfter(k, 'relation');
+        this.transition(k, prev);
         // `ALTER SYSTEM ALTER TABLE PLACEMENT (...)`
         return up(code[k - 2]) === 'SYSTEM' ? k : this.definition(k);
       // the kinds whose names the grammar knows
@@ -533,6 +678,7 @@ class NameReader {
         return top.clause === 'other' && !top.paren ? this.definition(k) : k;
       default:
         if (top.paren) return k;
+        if (top.clause === 'other' && isNamedKind(w)) return this.statementObject(k);
         if (SET_OPERATORS.has(w)) Object.assign(top, level('other'));
         else if (COMPOUND_BOUNDARY_PREV_WORDS.has(w)) {
           top.clause = 'other';
@@ -543,27 +689,81 @@ class NameReader {
   }
 
   /** The name after the object kind at `k`, when the statement defines it; returns the index of its last token. */
-  private definition(k: number): number {
+  private definition(at: number): number {
     const { code } = this;
-    const noun = up(code[k]);
-    if (!isName(code[k + 1])) return k;
+    const noun = up(code[at]);
+    // `CREATE TABLE IF NOT EXISTS t (...)`, `DROP TABLE IF EXISTS t`
+    const exists = up(code[at + 1]) === 'IF' ? (up(code[at + 2]) === 'NOT' ? at + 3 : at + 2) : -1;
+    const k = up(code[exists]) === 'EXISTS' ? exists : at;
+    if (!isName(code[k + 1])) return at;
     const last = this.pathEnd(k + 1);
     const end = this.objectEnd(last);
     // `TABLE <name> (`, `VIEW <name> (`: a list of columns
-    const list = (noun === 'TABLE' || noun === 'VIEW') && code[end + 1]?.text === '(';
-    // `CREATE TABLE TYPE t`: the name follows the next noun
-    if (last === k + 1 && !list && DROP_NAME_NOUNS.has(up(code[last]))) return k;
-    const defines = this.defines(k);
-    if (!defines && !list) return k;
+    const open = up(code[end + 1]) === 'COMMENT' && code[end + 2]?.type === 'string' ? end + 3 : end + 1;
+    const list = (noun === 'TABLE' || noun === 'VIEW') && code[open]?.text === '(';
+    if (last === k + 1 && !list && this.isKind(last)) return at;
+    const defines = this.defines(at);
+    if (!defines && !list) {
+      // `PUBLIC PROCEDURE p ()`, a member of a library
+      if (k > at || /^(?:PUBLIC|PRIVATE)$/.test(up(code[at - 1]))) this.mark(k + 1, 'object');
+      return k > at ? k : this.statementObject(at);
+    }
     for (let i = k + 1; i <= last; i += 2) this.mark(i, defines ? 'definition' : 'object');
-    if (list) this.listAt = end + 1;
+    if (list) this.listAt = open;
+    // `CREATE SYNONYM s FOR t`
+    if (noun === 'SYNONYM' && up(code[end + 1]) === 'FOR') return Math.max(end, this.objectAfter(end + 1, 'relation'));
     return last;
   }
 
-  /** `CREATE [OR REPLACE] [<type>] <noun>`, or `[<type>] <noun>` at the start of an HDI artifact. */
+  /** The keyword at `i` belongs to the kind of the object, whose name comes later: `TYPE` of `CREATE TABLE TYPE t`. */
+  private isKind(i: number): boolean {
+    const { code } = this;
+    const w = up(code[i]);
+    if (!KEYWORDS.has(w) && !STATEMENT_NOUNS.has(w) && !DROP_NAME_NOUNS.has(w)) return false;
+    const next = up(code[i + 1]);
+    return isName(code[i + 1]) && !RESERVED.has(next) && !FOLLOWS_OBJECT.test(next);
+  }
+
+  /** The name after the object kind at `k` of `ALTER`, `DROP`, `SET SCHEMA`, `COMMENT ON`, ...; returns `k`. */
+  private statementObject(k: number): number {
+    const { code, names } = this;
+    if (!isName(code[k + 1]) || code[k + 2]?.text === '.' || this.isKind(k + 1)) return k;
+    const name = up(code[k + 1]);
+    if (isKeyword(name)) return k;
+    // the kind follows the verb, with other words of the statement's head in between
+    let i = k - 1;
+    while (i > 0 && k - i < 6 && !DDL_KEYWORDS.has(up(code[i])) && up(code[i]) !== 'ADD' && code[i].type === 'word' && !names.has(code[i].start)) i--;
+    const verb = up(code[i]);
+    // `ALTER INDEX i PAGE LOADABLE`: a noun far from the verb is no name
+    const far = k - i > 2 && (STATEMENT_NOUNS.has(name) || DROP_NAME_NOUNS.has(name));
+    const head = ((DDL_KEYWORDS.has(verb) || verb === 'ADD') && up(code[i + 1]) !== 'SYSTEM' && !far) || up(code[k - 1]) === 'WORKLOAD';
+    if (head || this.grants || (up(code[k]) === 'SCHEMA' && /^(?:SET|ON)$/.test(up(code[k - 1]))) || (up(code[k - 1]) === 'ON' && up(code[k - 2]) === 'COMMENT')) this.mark(k + 1, 'object');
+    return k;
+  }
+
+  /** The users and roles after the `TO` or `FROM` at `k` of a `GRANT` or `REVOKE` statement. */
+  private grantees(k: number): void {
+    const { code } = this;
+    for (let i = k + 1; isName(code[i]) && !RESERVED.has(up(code[i])); i += 2) {
+      // `FOR GRANTS TO TENANT USERS`
+      if (isName(code[i + 1]) && !/^(?:WITH|USING)$/.test(up(code[i + 1]))) return;
+      this.mark(i, 'object');
+      if (code[i + 1]?.text !== ',') return;
+    }
+  }
+
+  /** `REFERENCING { NEW | OLD } { ROW | TABLE } [AS] <name>` of a trigger, at the `ROW` or `TABLE`. */
+  private transition(k: number, prev: string): void {
+    if (prev !== 'NEW' && prev !== 'OLD') return;
+    this.mark(up(this.code[k + 1]) === 'AS' ? k + 2 : k + 1, 'alias');
+  }
+
+  /** `CREATE [OR REPLACE] [<type>] <noun>`, or `[<type>] <noun>` at the start of an HDI artifact, as the grammar knows them. */
   private defines(k: number): boolean {
     const { code } = this;
-    if (startsAfter(code[k - 1]) || (startsAfter(code[k - 2]) && !DDL_KEYWORDS.has(up(code[k - 1])))) return true;
+    // the grammar does not know the members of a library
+    if (/^(?:PUBLIC|PRIVATE)$/.test(up(code[k - 1])) && up(code[k]) !== 'SYNONYM') return false;
+    if (startsAfter(code[k - 1]) || (startsAfter(code[k - 2]) && !DDL_KEYWORDS.has(up(code[k - 1])) && up(code[k - 1]) !== 'SET')) return true;
     let i = k - 1;
     while (i > 0 && up(code[i]) !== 'CREATE' && KEYWORDS.has(up(code[i])) && !DROP_NAME_NOUNS.has(up(code[i]))) i--;
     return up(code[i]) === 'CREATE';

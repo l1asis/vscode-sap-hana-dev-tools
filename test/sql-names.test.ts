@@ -107,9 +107,63 @@ test('sql names: column lists and definitions', () => {
 });
 
 test('sql names: labels, search text and call arguments', () => {
-  assert.deepEqual(names("ALTER SYSTEM ALTER TABLE PLACEMENT SET (LOCATION => 'worker')"), ['LOCATION:parameter']);
+  assert.deepEqual(names("ALTER SYSTEM ALTER TABLE PLACEMENT SET (LOCATION => 'worker')"), ['LOCATION:label']);
   assert.deepEqual(names("SELECT SCORE('x' IN content EXACT SEARCH MODE 'text') FROM t"), ['content:column', 't:object']);
   assert.deepEqual(names('CALL p (result, :a, 1, f(x))').slice(0, 2), ['p:object', 'result:object']);
+});
+
+test('sql names: values, wildcards, filters and cells', () => {
+  assert.deepEqual(names("INSERT INTO t VALUES (type, 'x', date)"), ['t:object', 'type:column', 'date:column']);
+  assert.deepEqual(names('SELECT type.*, s.date.* FROM t'), ['type:column', 's:column', 'date:column', 't:object']);
+  assert.deepEqual(names('SELECT key[1] FROM t[type < 5]'), ['key:column', 't:object', 'type:column']);
+  assert.deepEqual(names('SELECT a FROM t GROUP BY GROUPING SETS ((type), (date, key))').slice(2), ['type:column', 'date:column', 'key:column']);
+  assert.deepEqual(names('lt.(key, date).DELETE(1)'), ['lt:object', 'key:column', 'date:column']);
+  assert.deepEqual(names('INSERT INTO :lt (key, date) VALUES (1, 2)'), ['key:column', 'date:column']);
+});
+
+test('sql names: column lists of JSON_TABLE, ROW, periods, masks and macros', () => {
+  assert.deepEqual(names("SELECT a FROM JSON_TABLE(j, '$' COLUMNS (type INT PATH '$.t', key FOR ORDINALITY, NESTED PATH '$.n' COLUMNS (date DATE PATH '$.d')))"), [
+    'a:column', 'type:column', 'key:column', 'date:column',
+  ]);
+  assert.deepEqual(names('DECLARE r ROW (key INT, date DATE)'), ['key:column', 'date:column']);
+  assert.deepEqual(names('CREATE TABLE t (PERIOD FOR SYSTEM_TIME (date, time))'), ['t:definition', 'date:column', 'time:column']);
+  assert.deepEqual(names("ALTER VIEW v ADD MASK (key USING '*')").slice(-1), ['key:column']);
+  assert.deepEqual(names('CREATE VIEW v AS SELECT a FROM t WITH EXPRESSION MACROS (SUM(type) AS key)').slice(-2), ['type:column', 'key:alias']);
+  assert.deepEqual(names("CREATE VIEW v COMMENT 'x' (key) (IN date DATE) AS SELECT a FROM t").slice(0, 3), ['v:definition', 'key:column', 'date:column']);
+  assert.deepEqual(names('CREATE TABLE t (a INT) PARTITION BY RANGE (YEAR(date)) (PARTITION VALUES = 1)').slice(-1), ['date:column']);
+});
+
+test('sql names: the object of DDL, GRANT and trigger statements', () => {
+  for (const [sql, name] of [
+    ['DROP TABLE type;', 'type'], ['DROP VIEW key CASCADE;', 'key'], ['DROP TABLE IF EXISTS date;', 'date'], ['ALTER TABLE key ADD (a INT);', 'key'],
+    ['SET SCHEMA text;', 'text'], ['COMMENT ON TABLE key IS NULL;', 'key'], ['RENAME TABLE a TO key;', 'key'], ['ALTER TABLE GROUP type ADD TABLE t;', 'type'], ['ALTER TABLE t DROP CONSTRAINT key;', 'key'],
+    ['DROP PUBLIC SYNONYM date;', 'date'], ['GRANT SELECT ON t TO user, key;', 'key'], ['REVOKE EXECUTE ON date FROM u;', 'date'],
+    ['ALTER AUDIT POLICY key DISABLE;', 'key'], ['MERGE DELTA OF key;', 'key'],
+  ] as const) {
+    assert.ok(names(sql).some((n) => n.startsWith(`${name}:`)), `${name} in ${sql}: ${names(sql).join(' ')}`);
+  }
+  assert.deepEqual(names('CREATE TRIGGER x AFTER UPDATE ON t REFERENCING NEW ROW key, OLD ROW AS date FOR EACH ROW BEGIN END'), [
+    'x:definition', 't:object', 'key:alias', 'date:alias',
+  ]);
+  assert.deepEqual(objects('CREATE SYNONYM s FOR app.t; SELECT a FROM f(SERIES TABLE u); CREATE TABLE t (a INT)'), ['relation=app.t', 'table-function=f', 'relation=u']);
+});
+
+test('sql names: the words of a statement head are no names', () => {
+  for (const [sql, word] of [
+    ['ALTER TABLE t DROP REPLICA AT ALL LOCATIONS', 'AT'], ['ALTER TABLE t ALTER PRIMARY KEY INVERTED HASH', 'INVERTED'], ['ALTER INDEX i PAGE LOADABLE', 'LOADABLE'],
+    ['ALTER SEQUENCE s INCREMENT BY 3', 'INCREMENT'], ['ALTER SEQUENCE s MAXVALUE 100', 'MAXVALUE'], ['ALTER WORKLOAD CLASS ALL DISABLE', 'CLASS'],
+    ['ALTER SYSTEM ALTER AUDIT LOG PAGE LOADABLE', 'LOG'], ['CREATE TABLE TYPE t (a INT)', 'TYPE'], ['ALTER TABLE key ADD (a INT)', 'ADD'],
+    ['SET TRANSACTION ISOLATION LEVEL READ COMMITTED', 'ISOLATION'], ['CREATE USERGROUP g DISABLE USER ADMIN', 'ADMIN'],
+  ] as const) {
+    assert.ok(others(sql).includes(word), `${word} in ${sql}: ${names(sql).join(' ')}`);
+  }
+});
+
+test('sql names: block labels, cursors and the members of a library', () => {
+  assert.deepEqual(names('key: BEGIN a = 1; END key;'), ['key:label', 'key:label']);
+  assert.deepEqual(names('UPDATE t SET a = 1 WHERE CURRENT OF type').slice(-1), ['type:object']);
+  assert.deepEqual(names('a = date:x').slice(0, 1), ['date:object']);
+  assert.deepEqual(names('CREATE LIBRARY l AS BEGIN PUBLIC VARIABLE key INT = 1; PRIVATE PROCEDURE type () AS BEGIN END; END').slice(-2), ['key:object', 'type:object']);
 });
 
 test('sql names: object references, one per name', () => {
@@ -121,7 +175,7 @@ test('sql names: object references, one per name', () => {
   assert.deepEqual(objects('DELETE FROM t; TRUNCATE TABLE u; UPSERT v (a) VALUES (1)'), ['relation=t', 'relation=u', 'relation=v']);
   assert.deepEqual(objects("CREATE TABLE a LIKE b; EXPORT INTO 'x' FROM c; CREATE TABLE d (e INT REFERENCES f (g))"), ['relation=b', 'relation=c', 'relation=f']);
   assert.deepEqual(objects('CREATE TRIGGER tr AFTER INSERT ON t FOR EACH ROW BEGIN END; GRANT SELECT ON u TO x'), ['relation=t', 'relation=u']);
-  assert.deepEqual(objects('SELECT a FROM HIERARCHY_ANCESTORS_AGGREGATE (SOURCE h JOIN t ON h.a = t.a)'), ['relation=t']);
+  assert.deepEqual(objects('SELECT a FROM HIERARCHY_ANCESTORS_AGGREGATE (SOURCE h JOIN t ON h.a = t.a)'), ['relation=h', 'relation=t']);
   assert.deepEqual(objects("SELECT a FROM TM_GET_RELATED_TERMS (TERM 'x' SEARCH NEAREST NEIGHBORS 9 c FROM t RETURN TOP 5)"), ['relation=t']);
   assert.deepEqual(objects('CREATE VIEW v AS SELECT a FROM t WITH ASSOCIATIONS (MANY TO ONE JOIN u AS x ON x.a = a)'), ['relation=t', 'relation=u']);
   assert.deepEqual(objects('CALL s.p (1); USING demo.lib AS l;'), ['procedure=s.p', 'library=demo.lib']);
