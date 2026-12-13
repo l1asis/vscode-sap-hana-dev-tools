@@ -391,3 +391,9 @@ test('resolver: assignments list their target, operator and value', () => {
     ]
   );
 });
+
+test('HANA-LINT-407: the cursor of a loop whose head lacks AS or the loop variable is no value', () => {
+  assert.deepEqual(kinds(body('  FOR r c_orders DO', '    lv_count = 1;', '  END FOR;', '  FOR AS c_orders DO', '    lv_count = 1;', '  END FOR;')), []);
+  // The body is read on after the loop.
+  assert.deepEqual(kinds(body('  FOR r c_orders DO', '  END FOR;', '  lv_count = :lt_orders + 1;')), ['lt_orders@11']);
+});
