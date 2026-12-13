@@ -587,7 +587,7 @@ The SQLScript rules that read the procedure a `CALL` calls (`HANA-LINT-401` – 
 
 | Setting | Type | Default | Meaning |
 | :--- | :--- | :--- | :--- |
-| `hanasql.sql.workspaceIndex` | `Boolean` | `true` | Build the workspace schema index and use it in completion, hover, signature help, definition, document symbols, and the `CALL` checks and the types of other files in the diagnostics of open documents and of workspace analysis (§4.4). |
+| `hanasql.sql.workspaceIndex` | `Boolean` | `true` | Build the workspace schema index and use it in completion, hover, signature help, definition, references and rename (`sql-intellisense.md` §8.10), document symbols, and the `CALL` checks and the types of other files in the diagnostics of open documents and of workspace analysis (§4.4). |
 
 `hanasql.sql.enableIntelliSense` `false` turns the features off but keeps the index and its use in diagnostics.
 
@@ -795,8 +795,10 @@ In `.xsjs` and `.xsjslib`, the strings of `$importEntity` and `$defineEntity` co
 | `cds-columns.ts` | none (pure) | `CdsTypeTable`: the types and entities of a set of file contents; `expand` gives an object with the columns of §3.6 and §3.7, `changedSince` the names of the objects whose columns differ from those of an earlier table |
 | `query-shape.ts`, `cds-query-shape.ts` | the tokenizers, the keyword sets, `schema-tokens.ts`, `schema-relations.ts` (pure) | `readQuery`, `readSelect`, `readCtes`, `isQuery`, `fromSources`, `readSource`; `cdsViewQuery`: the items and sources of a query (§2.1, §2.4) |
 | `query-columns.ts` | none (pure) | the model of a query (`QueryShape`), `queryColumns`, `cteColumns`, `sourceColumns`: the columns a query returns, given those of the objects it reads (§3.8); `SystemViewReader`, `SystemView`; `reliableColumns`: what the diagnostics rely on of such columns (`type-rules.md` §6.4) |
-| `schema-index.ts` | `cds-columns.ts`, `query-columns.ts` (pure) | the model types, `SchemaIndex` (`set`, `delete`, `deleteUnder`, `keys`, `keysUnder`, `contentOf`, `version`, `objects`, `objectsOf`, `relations`, `relationsOf`, `lookup`, `resolve`, `resolveAll`, `follow`, `synonymTarget`, `localTarget`, `useSystemViews`, `systemView`, `synonymView`, `namespaceOf`, `hasAllColumns`, `knowsEveryColumn`, `resultOf`, `uniqueKeys`, `columnOwner`, `cdsTypes`, `withSynonymsOf`, `dependentsOf`), `changedSignatureNames`, `normalizeNamePart`, `quoteNamePart`, `referenceText` |
+| `schema-index.ts` | `cds-columns.ts`, `query-columns.ts` (pure) | the model types, `SchemaIndex` (`set`, `delete`, `deleteUnder`, `keys`, `keysUnder`, `contentOf`, `version`, `objects`, `objectsOf`, `relations`, `relationsOf`, `lookup`, `matches` (as `lookup`, with the objects of scripts that an artifact hides), `resolve`, `resolveAll`, `follow`, `synonymTarget`, `localTarget`, `useSystemViews`, `systemView`, `synonymView`, `namespaceOf`, `hasAllColumns`, `knowsEveryColumn`, `resultOf`, `uniqueKeys`, `columnOwner`, `cdsTypes`, `withSynonymsOf`, `dependentsOf`), `changedSignatureNames`, `normalizeNamePart`, `quoteNamePart`, `referenceText` |
 | `document-cache.ts` | none (pure) | `DocumentCache`, `defineSlot` |
+| `object-sites.ts`, `object-references.ts` | the index, the readers of SQL, CDS, JSON, Classic and XML files (pure) | `readObjectSites`: the names of objects in one file; `ObjectReferences`: the references to an object and its rename (`sql-intellisense.md` §8.10) |
+| `vscode-object-references.ts` | `vscode` | `ObjectReferenceHost`: reads the files that mention a name, and builds the locations and edits for the providers and the QuickFixes |
 | `workspace-intellisense.ts` | the index, the SQL tokenizer, the keyword sets (pure) | `getWorkspaceCompletions`, `getWorkspaceHover`, `getWorkspaceSignatures`, `activeWorkspaceParameter`, `findWorkspaceDefinitions`, `workspaceDocumentSymbols`; the cards and item details of §6.4 and §6.2 for `src/xsjs/` |
 | `column-scope.ts` | the index, the query readers, the keyword sets (pure) | `columnPlaceAt`: the references that a position reads (§6.3); `takesSequenceValue`: whether a position takes a sequence (§6.9); `visibleSources`, `qualifiedSource`, `unqualifiedColumn`; `databaseObject`: the index object or system view of a reference. The system views come from the caller as a `SystemViewReader` (`src/sql/object-intellisense.ts`) |
 | `join-conditions.ts` | the index, the query readers, the keyword sets (pure) | `joinAt`: the tables that the condition of a join names; `conditionsBetween`, `relatedObjects`: the conditions of §6.8 |
@@ -833,7 +835,6 @@ In `.xsjs` and `.xsjslib`, the strings of `$importEntity` and `$defineEntity` co
 - The operators of a table variable (`:lt.INSERT(...)`), and the references of a hierarchical query (`START WITH`, `CONNECT BY`).
 - Types of the other columns of a view: expressions, calls, `CAST`, and a CDS path through an association (`e.assoc.element`) that is no foreign key column. The columns of `TABLE ... AS (SELECT ...)`.
 - Cross-file diagnostics beyond the procedure a `CALL` calls, the types of `type-rules.md` §6.4 and the sorted results of §2.7 (§4.4).
-- Rename of database objects (`sql-intellisense.md` §8.4 keeps its message).
 - Database objects in the SQL strings of XSJS code. The names of XSDS entities are covered (§6.10).
 
 ---
