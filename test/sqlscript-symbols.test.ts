@@ -145,7 +145,8 @@ test('symbols: anonymous blocks, triggers and library members each have a body',
   const first = expectOcc(t3, ':iv_k', 0, 2, 'definite', 'read');
   const second = expectOcc(t3, ':iv_k', 1, 2, 'definite', 'read');
   assert.notEqual(first.symbol, second.symbol, 'each member has its own parameter');
-  assert.ok(!t3.symbols.some((s) => s.name === 'GV_COUNT'), 'library member variables are out of scope (§8.7)');
+  assert.equal(t3.symbols.find((s) => s.name === 'GV_COUNT')?.kind, 'library-variable');
+  assert.deepEqual(t3.routines.map((r) => [r.name, r.inLibrary]), [['P_A', true], ['F_B', true]], 'the library itself is no routine');
 });
 
 test('symbols: names compare normalized (§8.2)', () => {

@@ -398,9 +398,10 @@ test('HANA-LINT-405: declared names, implicit table variables, fields and librar
     'END;',
   ].join('\n');
   assert.deepEqual(writes(text), []);
-  // a member routine of an .hdblibrary: the library variable is no symbol; a DO block with the same body is reported
+  // a member routine of an .hdblibrary sees the library variable; without its declaration, and in a DO block, the name is reported
   const member = 'PUBLIC PROCEDURE m () AS BEGIN cnt = 1; END;';
   assert.deepEqual(writes(`LIBRARY "app::LIB" LANGUAGE SQLSCRIPT AS BEGIN\n  PUBLIC VARIABLE cnt INT;\n  ${member}\nEND;`, {}, 'hdblibrary'), []);
+  assert.deepEqual(writes(`LIBRARY "app::LIB" LANGUAGE SQLSCRIPT AS BEGIN\n  ${member}\nEND;`, {}, 'hdblibrary'), ['405 cnt@2']);
   assert.deepEqual(writes('DO BEGIN cnt = 1; END;'), ['405 cnt@1']);
 });
 
@@ -479,11 +480,10 @@ test('HANA-LINT-406: declared conditions, error codes and unknown scopes are sil
     "  RESIGNAL SET MESSAGE_TEXT = 'y';",
     'END;',
     COMPILED,
-    'CREATE LIBRARY lib LANGUAGE SQLSCRIPT AS BEGIN',
-    '  PUBLIC PROCEDURE m () AS BEGIN SIGNAL c_lib; END;',
-    'END;',
   ].join('\n');
   assert.deepEqual(writes(text), []);
+  // a library variable is a symbol, so an unknown name in a member routine is no condition either
+  assert.deepEqual(writes('CREATE LIBRARY lib AS BEGIN\n  PUBLIC PROCEDURE m () AS BEGIN SIGNAL c_lib; END;\nEND;'), ['406 c_lib@2']);
   // the resolver reads both sections of the ##IF one after the other: the second SIGNAL looks outside its block
   assert.deepEqual(
     resolveSqlScriptSymbols(COMPILED).undeclaredConditions.map((c) => c.name),

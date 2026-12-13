@@ -314,13 +314,13 @@ test('HANA-LINT-407: named table types, library members and other unknown kinds 
   ].join('\n');
   assert.deepEqual(kinds(implicit), ['lt_known@7', 'lt_chain@8', 'lt_bound@10']);
 
-  // In a library, a name without a declaration may be a library variable.
+  // In a library, a name bound to a library variable is no table.
   const library = [
     'CREATE LIBRARY lib_orders AS BEGIN',
     '  PUBLIC VARIABLE gv_total INTEGER;',
     '  PUBLIC PROCEDURE p_sum (IN it_rows TABLE (amount INTEGER), OUT ev_n INTEGER) AS BEGIN',
     '    gv_copy = :gv_total;',
-    '    ev_n = :gv_copy + 1;', // no finding: gv_copy may be a library variable
+    '    ev_n = :gv_copy + 1;', // no finding: gv_copy is bound to a scalar
     '    ev_n = :it_rows + 1;', // 6: a declared table parameter
     '    ev_n = lib_orders:f_count(:it_rows);',
     '  END;',
