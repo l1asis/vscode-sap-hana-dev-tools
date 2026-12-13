@@ -11,10 +11,10 @@
  */
 import type { Token } from '../formatter/tokenizer';
 import { RESERVED, TYPES } from '../formatter/keywords';
-import { AGGREGATE_FUNCTIONS, EXPR_INFIX_DIRECT, JOIN_STARTERS, NON_ALIAS, QUERY_CLAUSES, RESERVED_OPERANDS, SET_OPERATORS, WORD_OPERATORS } from './keyword-sets';
+import { EXPR_INFIX_DIRECT, JOIN_STARTERS, NON_ALIAS, QUERY_CLAUSES, RESERVED_OPERANDS, SET_OPERATORS, WORD_OPERATORS } from './keyword-sets';
 import { cteColumns, sourceColumns, type CteColumns, type QuerySource, type ResultColumns } from './query-columns';
 import { readCtes, readSelect, readSource } from './query-shape';
-import { buildLevels, nameKey, type Level, type LevelTree } from './sql-order-by';
+import { buildLevels, isOneRowQuery, nameKey, type Level, type LevelTree } from './sql-order-by';
 import type { PerfStatement } from './sql-performance';
 import type { CalleeSource } from './sqlscript-callees';
 import { SqlScriptQueries } from './sqlscript-queries';
@@ -150,35 +150,6 @@ function conjuncts(toks: readonly Token[], tree: LevelTree, from: number, to: nu
   }
   if (to >= start) out.push([start, to]);
   return out;
-}
-
-/** Whether a derived table's query yields at most one row (`performance-rules.md` `HANA-PERF-023`, one-row source). */
-function isOneRowQuery(toks: readonly Token[], tree: LevelTree, c: Level): boolean {
-  if (!c.isQuery || c.setOp) return false;
-  if (c.topIdx >= 0 && toks[c.topIdx + 1]?.text === '1') return true;
-  if (c.limitIdx >= 0 && toks[c.limitIdx + 1]?.text === '1') return true;
-  const d = c.direct;
-  const sel = d.find((i) => isWord(toks[i], 'SELECT'));
-  const from = d.find((i) => isWord(toks[i], 'FROM'));
-  if (sel === undefined || from === undefined) return false;
-  // `FROM DUMMY [alias]` alone
-  const afterFrom = d.filter((i) => i > from);
-  const dummyAt = isWord(toks[afterFrom[0]], 'SYS') && toks[afterFrom[1]]?.text === '.' ? 2 : 0;
-  if (upper(toks[afterFrom[dummyAt]]) === 'DUMMY' && !afterFrom.some((i) => toks[i].text === ',' || (toks[i].type === 'word' && JOIN_WORDS.has(upper(toks[i])) && toks[i + 1]?.text !== '('))) {
-    return true;
-  }
-  if (d.some((i) => isWord(toks[i], 'GROUP') && isWord(toks[i + 1], 'BY'))) return false;
-  for (let i = sel + 1; i < from; i++) {
-    if (toks[i].text === '(') {
-      const inner = tree.byOpen.get(i);
-      if (inner?.isQuery) i = inner.close;
-      continue;
-    }
-    if (!isWord(toks[i]) || !AGGREGATE_FUNCTIONS.has(upper(toks[i])) || toks[i + 1]?.text !== '(') continue;
-    const call = tree.byOpen.get(i + 1);
-    if (call && !isWord(toks[call.close + 1], 'OVER')) return true;
-  }
-  return false;
 }
 
 const has = (columns: ResultColumns | undefined, name: string): boolean => !!columns?.columns.some((c) => c.name === name);

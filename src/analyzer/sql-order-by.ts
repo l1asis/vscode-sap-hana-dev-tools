@@ -11,12 +11,12 @@
  */
 import { tokenize, type Token } from '../formatter/tokenizer';
 import { RESERVED } from '../formatter/keywords';
-import { JOIN_STARTERS, NON_ALIAS, ORDER_SENSITIVE_CALLS, SET_OPERATORS, TABLE_CONSTRAINT_STARTERS } from './keyword-sets';
+import { AGGREGATE_FUNCTIONS, JOIN_STARTERS, NON_ALIAS, ORDER_SENSITIVE_CALLS, SET_OPERATORS, TABLE_CONSTRAINT_STARTERS } from './keyword-sets';
 import { quoteNamePart, type ObjectReference, type ResultOrder } from './schema-index';
 import { isCallArgument, type PerfStatement, type RoutineScope } from './sql-performance';
 import { calleesOf, type CalleeParameter, type CalleeSource } from './sqlscript-callees';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
-import type { SqlScriptRoutine } from './sqlscript-symbols';
+import { symbolGuard, type SqlScriptRoutine, type SqlScriptSymbol, type SqlScriptSymbolTable } from './sqlscript-symbols';
 import type { AnalyzerDiagnostic, CodeFixSuggestion } from './types';
 
 const upper = (t: Token | undefined): string => (t ? t.text.toUpperCase() : '');
@@ -641,6 +641,43 @@ function singleFromItem(toks: readonly Token[], l: Level): boolean {
   return true;
 }
 
+/** Index of the first `GROUP BY` of a level, or -1. */
+const groupByIdx = (toks: readonly Token[], l: Level): number => l.direct.find((i) => isWord(toks[i], 'GROUP') && isWord(toks[i + 1], 'BY')) ?? -1;
+
+/** Whether the select list of a query level has an aggregate function that no `OVER` follows. */
+function selectsAggregate(toks: readonly Token[], tree: LevelTree, l: Level): boolean {
+  const sel = l.direct.find((i) => isWord(toks[i], 'SELECT'));
+  if (sel === undefined) return false;
+  const end = l.direct.find((i) => i > sel && isWord(toks[i], 'FROM')) ?? l.close;
+  for (let i = sel + 1; i < end; i++) {
+    if (toks[i].text === '(') {
+      const inner = tree.byOpen.get(i);
+      if (inner?.isQuery) i = inner.close;
+      continue;
+    }
+    if (!isWord(toks[i]) || !AGGREGATE_FUNCTIONS.has(upper(toks[i])) || toks[i + 1]?.text !== '(') continue;
+    const call = tree.byOpen.get(i + 1);
+    if (call && !isWord(toks[call.close + 1], 'OVER')) return true;
+  }
+  return false;
+}
+
+/** Whether a query level yields at most one row (`performance-rules.md` `HANA-PERF-023`, one-row source). */
+export function isOneRowQuery(toks: readonly Token[], tree: LevelTree, l: Level): boolean {
+  if (!l.isQuery || l.setOp) return false;
+  if (l.topIdx >= 0 && toks[l.topIdx + 1]?.text === '1') return true;
+  if (l.limitIdx >= 0 && toks[l.limitIdx + 1]?.text === '1') return true;
+  const from = l.direct.find((i) => isWord(toks[i], 'FROM'));
+  if (from === undefined) return false;
+  // `FROM DUMMY [alias]` alone
+  const afterFrom = l.direct.filter((i) => i > from);
+  const dummyAt = isWord(toks[afterFrom[0]], 'SYS') && toks[afterFrom[1]]?.text === '.' ? 2 : 0;
+  if (upper(toks[afterFrom[dummyAt]]) === 'DUMMY' && !afterFrom.some((i) => toks[i].text === ',' || (toks[i].type === 'word' && JOIN_WORDS.has(upper(toks[i])) && toks[i + 1]?.text !== '('))) {
+    return true;
+  }
+  return groupByIdx(toks, l) < 0 && selectsAggregate(toks, tree, l);
+}
+
 /** Last token index of a level's own content (before its `)`, or before a trailing `;` of the statement level). */
 function levelEnd(toks: readonly Token[], l: Level): number {
   let e = l.close - 1;
@@ -648,9 +685,29 @@ function levelEnd(toks: readonly Token[], l: Level): number {
   return e;
 }
 
+/**
+ * The token after whose end an `ORDER BY` of a level without one goes: before `LIMIT`, else before the first `FOR`,
+ * `WITH` or `INTO` after `FROM`, else at the end of the level.
+ */
+function orderByInsertAfter(toks: readonly Token[], l: Level): number {
+  if (l.limitIdx >= 0) return l.limitIdx - 1;
+  const d = l.direct;
+  const from = d.findIndex((i) => isWord(toks[i], 'FROM'));
+  const stop = from < 0 ? undefined : d.slice(from + 1).find((i) => isWord(toks[i], 'FOR') || isWord(toks[i], 'WITH') || isWord(toks[i], 'INTO'));
+  return stop !== undefined ? stop - 1 : levelEnd(toks, l);
+}
+
+/** Whether the rows of a level may be sorted by a column that its select list does not return. */
+function sortsByAnyColumn(toks: readonly Token[], tree: LevelTree, l: Level): boolean {
+  const distinct = l.direct.some((i, k) => isWord(toks[i], 'DISTINCT') && l.direct.slice(0, k).every((p) => !isWord(toks[p], 'FROM')));
+  return !distinct && groupByIdx(toks, l) < 0 && !selectsAggregate(toks, tree, l);
+}
+
 interface Construct {
   readonly name: string;
   readonly idx: number;
+  /** The fix sorts the rows of the level, not the argument or window of a call. */
+  readonly sortsLevel: boolean;
   /** Token after whose end ` ORDER BY ...` goes, and the text before it. */
   readonly insertAfter: number;
   readonly lead: string;
@@ -662,14 +719,7 @@ function constructs(toks: readonly Token[], tree: LevelTree, p: Level): Construc
   const d = p.direct;
   const rowLimit = p.topIdx >= 0 ? p.topIdx : p.limitIdx;
   if (rowLimit >= 0) {
-    let insertAfter = -1;
-    if (p.limitIdx >= 0) insertAfter = p.limitIdx - 1;
-    else {
-      const from = d.findIndex((i) => isWord(toks[i], 'FROM'));
-      const stop = from < 0 ? -1 : d.slice(from + 1).find((i) => isWord(toks[i], 'FOR') || isWord(toks[i], 'WITH') || isWord(toks[i], 'INTO'));
-      insertAfter = stop !== undefined && stop >= 0 ? stop - 1 : levelEnd(toks, p);
-    }
-    out.push({ name: upper(toks[rowLimit]), idx: rowLimit, insertAfter, lead: ' ' });
+    out.push({ name: upper(toks[rowLimit]), idx: rowLimit, sortsLevel: true, insertAfter: orderByInsertAfter(toks, p), lead: ' ' });
   }
   for (const i of d) {
     if (!isWord(toks[i]) || !ORDER_SENSITIVE_CALLS.has(upper(toks[i])) || toks[i + 1]?.text !== '(') continue;
@@ -683,7 +733,7 @@ function constructs(toks: readonly Token[], tree: LevelTree, p: Level): Construc
     }
     if (win.orderIdx >= 0) continue;
     const empty = win.close === win.open + 1;
-    out.push({ name: upper(toks[i]), idx: i, insertAfter: empty ? win.open : win.close - 1, lead: empty ? '' : ' ' });
+    out.push({ name: upper(toks[i]), idx: i, sortsLevel: false, insertAfter: empty ? win.open : win.close - 1, lead: empty ? '' : ' ' });
   }
   return out;
 }
@@ -972,6 +1022,96 @@ function prepare(ctx: RowOrderContext, withCalls = true): Prepared & { readonly 
   return { infos, variables, outputs, scopeOf };
 }
 
+// ---- positional reads (HANA-LINT-009 trigger 3) ---------------------------------------------------------------------
+
+/** The reads of table variables by a fixed index: an integer literal, or `RECORD_COUNT` of the same variable. */
+class PositionalReads {
+  private readonly table: SqlScriptSymbolTable;
+  private readonly code: readonly Token[];
+  private readonly isCertain: (symbol: SqlScriptSymbol) => boolean;
+  /** Token indices by offset. */
+  private readonly indexOf: ReadonlyMap<number, number>;
+
+  constructor(private readonly ctx: RowOrderContext) {
+    this.code = ctx.codeTokens;
+    this.table = sqlScriptSymbolsOf(ctx.text);
+    this.isCertain = symbolGuard(this.table);
+    this.indexOf = new Map(this.code.map((t, i) => [t.start, i]));
+  }
+
+  /**
+   * The first read by a fixed index after `writeEnd` of the table variable that the assignment to `target` fills:
+   * from its `:` to its `]`. `undefined` when there is none, when another statement writes the variable, when the
+   * routine checks for a single row, and when the variable may be a sorted table variable.
+   */
+  of(target: Token, writeEnd: number): { readonly start: number; readonly end: number } | undefined {
+    const symbol = this.table.occurrences.find((o) => o.start === target.start && o.kind === 'definite')?.symbol;
+    if (!symbol || !this.isCertain(symbol) || symbol.detail.initializer) return undefined;
+    const occurrences = this.table.occurrences.filter((o) => o.symbol === symbol && o.kind === 'definite');
+    if (occurrences.some((o) => o.access === 'write' && !o.declaration && o.start !== target.start)) return undefined;
+    // An implicit table variable is declared by its first write.
+    if (symbol.kind === 'table-variable' && symbol.start !== target.start) return undefined;
+    const reads = occurrences.filter((o) => o.access === 'read');
+    if (reads.some((o) => this.checksOneRow(o.tokenStart))) return undefined;
+    for (const o of reads) {
+      if (o.tokenStart < writeEnd) continue;
+      const end = this.fixedIndexEnd(o.tokenStart, symbol);
+      if (end !== undefined) return this.mayBeSorted(symbol) ? undefined : { start: o.tokenStart, end };
+    }
+    return undefined;
+  }
+
+  /** The index after the reference at the offset `start`: `:lt` is one token, `:"lt"` two. -1 for a bare name. */
+  private after(start: number): number {
+    const i = this.indexOf.get(start);
+    if (i === undefined) return -1;
+    if (this.code[i].type === 'var') return i + 1;
+    return this.code[i].text === ':' ? i + 2 : -1;
+  }
+
+  /** Whether the reference at `start` is in `RECORD_COUNT(:<t>)` before `= 1`, `<> 1`, `!= 1` or `> 1`. */
+  private checksOneRow(start: number): boolean {
+    const after = this.after(start);
+    const i = this.indexOf.get(start);
+    if (after < 0 || i === undefined) return false;
+    return (
+      this.code[i - 1]?.text === '(' && isWord(this.code[i - 2], 'RECORD_COUNT') && this.code[after]?.text === ')' &&
+      /^(?:=|<>|!=|>)$/.test(this.code[after + 1]?.text ?? '') && this.code[after + 2]?.text === '1'
+    );
+  }
+
+  /** The offset after the `]` of `:<t>[.<column>][<fixed index>]` at `start`. */
+  private fixedIndexEnd(start: number, symbol: SqlScriptSymbol): number | undefined {
+    const { code } = this;
+    let k = this.after(start);
+    if (k < 0) return undefined;
+    if (code[k]?.text === '.' && isIdent(code[k + 1])) k += 2;
+    if (code[k]?.text !== '[') return undefined;
+    k++;
+    if (code[k]?.type === 'number' && /^\d+$/.test(code[k].text)) k++;
+    else if (isWord(code[k], 'RECORD_COUNT') && code[k + 1]?.text === '(' && code[k + 2]) {
+      const inner = code[k + 2].start;
+      if (!this.table.occurrences.some((o) => o.tokenStart === inner && o.symbol === symbol)) return undefined;
+      k = this.after(inner);
+      if (k < 0 || code[k]?.text !== ')') return undefined;
+      k++;
+    } else return undefined;
+    return code[k]?.text === ']' ? code[k].end : undefined;
+  }
+
+  /** Whether the declared type of the variable has a search key, or names a type that is not known for certain. */
+  private mayBeSorted(symbol: SqlScriptSymbol): boolean {
+    const span = symbol.detail.type;
+    if (!span) return symbol.kind !== 'table-variable';
+    const toks = this.code.filter((t) => t.start >= span.start && t.end <= span.end);
+    if (toks.some((t, i) => isWord(t, 'SEARCH') && isWord(toks[i + 1], 'KEY'))) return true;
+    if (isWord(toks[0], 'TABLE') && toks[1]?.text === '(') return false;
+    const at = isWord(toks[0], 'TABLE') && isWord(toks[1], 'LIKE') ? 2 : 0;
+    const read = isIdent(toks[at]) ? readReference(toks, at) : null;
+    return !read || calleesOf(this.table, this.ctx.source).types.hasSearchKey(read.ref) !== false;
+  }
+}
+
 // ---- the rules -----------------------------------------------------------------------------------------------------
 
 /** `HANA-PERF-020` and `HANA-LINT-009` over the statements of one SQL / SQLScript document. */
@@ -984,62 +1124,75 @@ export function analyzeRowOrder(ctx: RowOrderContext, out: AnalyzerDiagnostic[])
 
   // HANA-LINT-009 trigger 2: order-dependent reads of sorted sources.
   const relied = new Set<Level>();
+  /** The sources are explained by a finding that depends on their order. */
+  const rely = (sources: readonly OrderedSource[]): void => {
+    for (const s of sources) {
+      if (s.level) relied.add(s.level);
+      if (s.variable) s.variable.explained = true;
+    }
+  };
+
+  const ctesOf = new Map<StatementInfo, Set<string>>();
+  /** The ordered sources that the query level `p` of a statement reads. */
+  const orderedSources = (info: StatementInfo, p: Level): OrderedSource[] => {
+    const { toks, tree } = info;
+    const sources: OrderedSource[] = [];
+    for (const c of p.children) {
+      if (c.isQuery && c.orderIdx >= 0 && isFromSourceParen(toks, p, c.open)) sources.push({ level: c, toks, label: 'the subquery' });
+    }
+    const own = cteDefinitions(toks, p);
+    for (const i of p.direct) {
+      const t = toks[i];
+      const prev = toks[i - 1];
+      const fromPos = isWord(prev, 'FROM') || isWord(prev, 'JOIN') || (prev?.text === ',' && inFromClause(toks, p, i));
+      if (!fromPos) continue;
+      if (t.type === 'var') {
+        const v = variableFor(t);
+        if (v?.local) sources.push({ level: v.local.level, toks: v.local.info.toks, label: `'${v.display}'`, variable: v });
+        else if (v?.called) sources.push({ label: `'${v.display}'`, variable: v, ...(v.called.items !== undefined ? { items: v.called.items } : {}) });
+      } else if (isIdent(t)) {
+        const bare = toks[i + 1]?.text !== '.' && toks[i + 1]?.text !== '(';
+        const cte = bare ? own.get(nameKey(t)) : undefined;
+        if (cte) {
+          if (cte.orderIdx >= 0) sources.push({ level: cte, toks, label: `'${t.text}'` });
+          continue;
+        }
+        if (!source) continue;
+        const read = readReference(toks, i);
+        if (!read) continue;
+        let ctes = ctesOf.get(info);
+        if (!ctes) ctesOf.set(info, (ctes = statementCtes(toks, tree)));
+        if (read.parts === 1 && ctes.has(read.ref.name)) continue;
+        const sorted = indexedOrder(source, read.ref);
+        if (!sorted) continue;
+        const written = ctx.text.slice(t.start, toks[read.last].end);
+        const items = orderText(sorted.order, source);
+        sources.push({ label: `the ${sorted.kind} ${written}`, ...(items !== undefined ? { items } : {}) });
+      }
+    }
+    return sources;
+  };
+
+  /** The fix that gives the query level `p`, or a call in it, the order of its only source. */
+  const addOrderByFix = (info: StatementInfo, p: Level, sources: readonly OrderedSource[], c: Pick<Construct, 'sortsLevel' | 'insertAfter' | 'lead'>): CodeFixSuggestion[] => {
+    const { toks, tree } = info;
+    const only = sources.length === 1 && !p.setOp && singleFromItem(toks, p) ? sources[0] : undefined;
+    const items = !only ? null : only.level && only.toks ? orderItemsText(only.toks, only.level) : (only.items ?? null);
+    if (!items || (c.sortsLevel && !sortsByAnyColumn(toks, tree, p))) return [];
+    const at = toks[c.insertAfter].end;
+    return [{ title: `Add 'ORDER BY ${items}'`, kind: 'quickfix', isPreferred: false, edits: [{ start: at, end: at, newText: `${c.lead}ORDER BY ${items}` }] }];
+  };
+
   for (const info of infos) {
     const { toks, tree } = info;
-    let ctes: Set<string> | undefined;
     for (const p of tree.all) {
       if (!p.isQuery || p.orderIdx >= 0) continue;
       const found = constructs(toks, tree, p);
       if (found.length === 0) continue;
-      const sources: OrderedSource[] = [];
-      for (const c of p.children) {
-        if (c.isQuery && c.orderIdx >= 0 && isFromSourceParen(toks, p, c.open)) sources.push({ level: c, toks, label: 'the subquery' });
-      }
-      const own = cteDefinitions(toks, p);
-      for (const i of p.direct) {
-        const t = toks[i];
-        const prev = toks[i - 1];
-        const fromPos = isWord(prev, 'FROM') || isWord(prev, 'JOIN') || (prev?.text === ',' && inFromClause(toks, p, i));
-        if (!fromPos) continue;
-        if (t.type === 'var') {
-          const v = variableFor(t);
-          if (v?.local) sources.push({ level: v.local.level, toks: v.local.info.toks, label: `'${v.display}'`, variable: v });
-          else if (v?.called) sources.push({ label: `'${v.display}'`, variable: v, ...(v.called.items !== undefined ? { items: v.called.items } : {}) });
-        } else if (isIdent(t)) {
-          const bare = toks[i + 1]?.text !== '.' && toks[i + 1]?.text !== '(';
-          const cte = bare ? own.get(nameKey(t)) : undefined;
-          if (cte) {
-            if (cte.orderIdx >= 0) sources.push({ level: cte, toks, label: `'${t.text}'` });
-            continue;
-          }
-          if (!source) continue;
-          const read = readReference(toks, i);
-          if (!read) continue;
-          ctes ??= statementCtes(toks, tree);
-          if (read.parts === 1 && ctes.has(read.ref.name)) continue;
-          const sorted = indexedOrder(source, read.ref);
-          if (!sorted) continue;
-          const written = ctx.text.slice(t.start, toks[read.last].end);
-          const items = orderText(sorted.order, source);
-          sources.push({ label: `the ${sorted.kind} ${written}`, ...(items !== undefined ? { items } : {}) });
-        }
-      }
+      const sources = orderedSources(info, p);
       if (sources.length === 0) continue;
-      for (const s of sources) {
-        if (s.level) relied.add(s.level);
-        if (s.variable) s.variable.explained = true;
-      }
-      const only = sources.length === 1 && !p.setOp && singleFromItem(toks, p) ? sources[0] : undefined;
-      const single = !only ? null : only.level && only.toks ? orderItemsText(only.toks, only.level) : (only.items ?? null);
+      rely(sources);
       for (const c of found) {
-        const fixes: CodeFixSuggestion[] = single
-          ? [{
-              title: `Add 'ORDER BY ${single}'`,
-              kind: 'quickfix',
-              isPreferred: false,
-              edits: [{ start: toks[c.insertAfter].end, end: toks[c.insertAfter].end, newText: `${c.lead}ORDER BY ${single}` }],
-            }]
-          : [];
         out.push({
           ruleId: 'HANA-LINT-009',
           category: 'lint',
@@ -1047,10 +1200,33 @@ export function analyzeRowOrder(ctx: RowOrderContext, out: AnalyzerDiagnostic[])
           message: `${c.name} depends on row order, but the ORDER BY of ${sources[0].label} is not kept here. Add ORDER BY to this query.`,
           start: toks[c.idx].start,
           end: toks[c.idx].end,
-          fixes,
+          fixes: addOrderByFix(info, p, sources, c),
         });
       }
     }
+  }
+
+  // HANA-LINT-009 trigger 3: a fixed row of a table variable that a sorted source fills.
+  let reads: PositionalReads | undefined;
+  for (const info of ctx.text.includes('[') ? infos : []) {
+    const { stmt, toks, tree, outer, core } = info;
+    if (info.kind !== 'assign' || !stmt.inProcedureBody || !outer || outer.orderIdx >= 0 || limitsRows(outer) || isOneRowQuery(toks, tree, outer)) continue;
+    const sources = orderedSources(info, outer);
+    if (sources.length === 0) continue;
+    reads ??= new PositionalReads(ctx);
+    const read = reads.of(toks[core], stmt.end);
+    if (!read) continue;
+    rely(sources);
+    const written = ctx.text.slice(read.start, read.end).replace(/\s+/g, ' ');
+    out.push({
+      ruleId: 'HANA-LINT-009',
+      category: 'lint',
+      severity: 'warning',
+      message: `${written} picks a row by its position, but the query that fills '${toks[core].text}' does not keep the ORDER BY of ${sources[0].label}. Add ORDER BY to that query.`,
+      start: read.start,
+      end: read.end,
+      fixes: addOrderByFix(info, outer, sources, { sortsLevel: true, insertAfter: orderByInsertAfter(toks, outer), lead: ' ' }),
+    });
   }
 
   // HANA-PERF-020 triggers 1-3 and HANA-LINT-009 trigger 1 (RETURN <query>).

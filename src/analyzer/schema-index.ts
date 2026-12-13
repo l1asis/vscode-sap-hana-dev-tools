@@ -208,6 +208,8 @@ export interface IndexedObject {
    * paths of the elements: {@link SchemaIndex.uniqueKeys} gives their columns. Absent without one.
    */
   readonly uniqueKeys?: readonly (readonly string[])[];
+  /** Table types: a `SEARCH KEY` sorts the rows of a variable of the type (§2.1). */
+  readonly searchKey?: true;
   /** The relations a table or view declares (§2.8); absent when there are none. */
   readonly relations?: readonly IndexedRelation[];
   readonly parameters?: readonly IndexedParameter[];
@@ -960,7 +962,7 @@ function signatures(content: FileSchemaContent | undefined): Map<string, string>
       const cds = CDS_LANGUAGES.has(o.language);
       // an association to a CDS entity stores its key (§3.7)
       const columns = columnKey(o.columns, cds || o.kind === 'table');
-      add(o.name, [o.kind, o.namespace, o.schema, cds, columns, o.uniqueKeys ?? null, o.columnsComplete !== false, o.order ?? null, o.query ? queryKey(o.query) : null]);
+      add(o.name, [o.kind, o.namespace, o.schema, cds, columns, o.uniqueKeys ?? null, o.columnsComplete !== false, o.order ?? null, o.query ? queryKey(o.query) : null, o.searchKey === true]);
     } else if (o.kind === 'library') {
       const members = (o.members ?? []).map((m) => [m.kind, m.name, m.access, ...parameterKey(m.parameters, m.parametersComplete)]);
       add(o.name, [o.kind, o.namespace, o.schema, members]);
