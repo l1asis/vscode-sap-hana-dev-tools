@@ -248,12 +248,15 @@ When you change a rule's behavior, update the row in the same PR. Rows are group
 | [`LOG_PICKS.hdbprocedure`](types/LOG_PICKS.hdbprocedure) | `HANA-LINT-412` | error | — |
 | [`SEND_PARCELS.hdbprocedure`](types/SEND_PARCELS.hdbprocedure) | `HANA-LINT-412` | error | — |
 | [`ADD_STOPS.hdbprocedure`](types/ADD_STOPS.hdbprocedure) | `HANA-LINT-412` | error | — |
+| [`stock-count.sql`](types/stock-count.sql) | `HANA-LINT-412` | error | — |
 | [`SUM_LINES.hdbprocedure`](types/SUM_LINES.hdbprocedure) | `HANA-LINT-413` | warning | `Replace '"app.sales::TT_ORDER_LINS"' with '"app.sales::TT_ORDER_LINES"'` |
 | [`PRICE_LIST.hdbfunction`](types/PRICE_LIST.hdbfunction) | `HANA-LINT-414` | error | `Return the column as "ItemName"`<br>`Return the column as NET_PRICE` |
 | [`PRICE_LIST.hdbfunction`](types/PRICE_LIST.hdbfunction) | `HANA-LINT-414` | warning | — |
 | [`SPLIT_LINES.hdbprocedure`](types/SPLIT_LINES.hdbprocedure) | `HANA-LINT-414` | error | — |
 | [`OPEN_LINES.hdbprocedure`](types/OPEN_LINES.hdbprocedure) | `HANA-LINT-414` | error | — |
+| [`stock-count.sql`](types/stock-count.sql) | `HANA-LINT-414` | error | `Return the column as COUNTED` |
 | [`LATE_PICKS.hdbprocedure`](types/LATE_PICKS.hdbprocedure) | `HANA-LINT-415` | error | `Replace 'piked_at' with 'picked_at'` |
+| [`stock-count.sql`](types/stock-count.sql) | `HANA-LINT-415` | error | `Replace 'quantty' with 'quantity'` |
 | [`PICK_LOG.hdbtable`](types/PICK_LOG.hdbtable) | — | — | — |
 | [`PICKUP_TIME.hdbfunction`](types/PICKUP_TIME.hdbfunction) | — | — | — |
 | [`TT_ORDER_LINES.hdbtabletype`](types/TT_ORDER_LINES.hdbtabletype) | — | — | — |

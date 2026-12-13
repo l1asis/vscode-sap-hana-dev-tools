@@ -26,7 +26,7 @@ The rules of this file check that a SQLScript value or variable is used as its d
 
 ## 1. Principles
 
-1. **Unknown is silent.** A rule reports only when everything it compares is known: a declaration, a parameter mode, the signature of a procedure of the same file or of the workspace schema index (§11.2), a type the index gives (§6.4). Dynamic SQL is unknown offline; a routine, table type, table or column of another file is unknown without the index, and when the index cannot settle it. `HANA-LINT-413` alone reports a name the index does not hold, and only when the index holds a name close to it (§14).
+1. **Unknown is silent.** A rule reports only when everything it compares is known: a declaration, a parameter mode, the signature of a procedure of the same file or of the workspace schema index (§11.2), a type that the index or a statement of the text gives (§6.4). Dynamic SQL is unknown offline; a routine, table type, table or column of another file is unknown without the index, and when the index cannot settle it. `HANA-LINT-413` alone reports a name the index does not hold, and only when the index holds a name close to it (§14).
 2. **Errors are certain.** A finding is an `error` only when SAP HANA rejects the code. Code that SAP HANA accepts but that looks unintended is at most a `Hint`, and off by default (rule-suppression.md §2). A finding that rests on what the workspace lacks is a `warning`: the database may hold the object (`HANA-LINT-413`).
 3. **Category and switch.** Every rule is category `lint` and runs with `hanasql.analyze.syntax`: the errors are ones SAP HANA reports when it creates the routine. `hanasql.analyze.rules` re-grades or turns off a single rule, and turns on a rule that is off by default; `hanasql-analyze-disable[-next-line|-file] HANA-LINT-40x` comments suppress it locally (rule-suppression.md).
 4. **Rule IDs.** Every rule of this file takes the next free ID of `HANA-LINT-401` – `HANA-LINT-499`, type checks on §6 – §8 included.
@@ -286,9 +286,9 @@ The typer reads the type text of a declaration (`SqlScriptSymbolDetail.type`, `s
 | `<type> [( <n> [, <m>] )] ARRAY` | `array` of that `scalar` |
 | `TABLE ( <column> <type> {, ...} ) [SEARCH KEY ( ... )]` | `table` with the columns; a column's `NOT NULL` and `PRIMARY KEY` after its type are ignored, and a `PRIMARY KEY ( ... )` item is no column ("SQL DML Statements on Table Variables" § Constraints) |
 | `ROW ( <column> <type> {, ...} )` | `row` with the columns |
-| `TABLE LIKE ...`, `ROW LIKE ...`; `TABLE (...)`, the any table type of "Any Table Type Parameter" | `table` / `row`, columns not known; with the columns of a table or view of the index (§6.4), and for `TABLE LIKE :<name>` those of the table variable (§6.5) |
-| `LIKE <table>.<column>` (the type of a column) | the column's type, for a table or view of the index (§6.4); else `unknown` |
-| `<name>`, `<schema>.<name>` that is no built-in type, `SEARCH KEY (...)` allowed after it | the table type of the index it names, a `table` with its columns (§6.4); else `unknown` with the type name |
+| `TABLE LIKE ...`, `ROW LIKE ...`; `TABLE (...)`, the any table type of "Any Table Type Parameter" | `table` / `row`, columns not known; with the columns of a table or view of the index or a table of the text (§6.4), and for `TABLE LIKE :<name>` those of the table variable (§6.5) |
+| `LIKE <table>.<column>` (the type of a column) | the column's type, for a table or view of the index or a table of the text (§6.4); else `unknown` |
+| `<name>`, `<schema>.<name>` that is no built-in type, `SEARCH KEY (...)` allowed after it | the table type of the index or the text it names, a `table` with its columns (§6.4); else `unknown` with the type name |
 | `AUTO` | the type of the default value (§8), without its literal |
 | a trailing `NOT NULL` | ignored |
 
@@ -316,7 +316,7 @@ A literal is a `scalar` whose `literal` records its form and value, so that a ru
 - The value of a string is its characters with `''` read as one quote; its length counts characters. A binary string's value is its hexadecimal digits; its length is the number of bytes, rounded up.
 - A sign before a number literal is part of its value (`-42`); parentheses keep the literal. Any operation, a variable and a function result drop it.
 
-### 6.4 Types of Other Files
+### 6.4 Types of Database Objects
 
 > Source: SAP HANA SQLScript Reference for SAP HANA Platform, "CREATE PROCEDURE" § Syntax Elements, "CREATE FUNCTION" § Syntax Elements, "CREATE TYPE", "Table Variable Type Definition", "Row-Type Variable"; SAP HANA Cloud, SAP HANA SQLScript Reference, the same topics; SAP HANA Core Data Services (CDS) Reference, "CDS Primitive Data Types", "CDS Primitive Data Types in XS Advanced", "SAP HANA to CDS Data-Type Mapping", "CDS Annotations" § Overview, "CDS Entity Syntax Options", "CDS Entity Syntax Options in XS Advanced" § technical configuration, "CDS User-Defined Data Types", "CDS Structured Type Definition" § Generated Table Types, "CDS Structured Types", "CDS Associations" § Foreign Keys in Associations, "Modifications to CDS Artifacts" § Changing the Definition of an Artifact in a CDS Document
 
@@ -383,7 +383,21 @@ Where a `table` or `view` is asked for, a name that stands for a system view cou
   - **List:** always partial. Neither the number of the columns nor a missing name is checked, and a `*` over a system view is not known in full.
   - The same holds for a column that a view of the index or a table variable takes from a system view (`certainType`, `columnsRevisable`, `workspace-index.md` §3.8). Under a bare name in such a view it is `unknown`.
 - **Functions:** `RETURNS <type>` or `RETURNS <name> <type>`, one value of a built-in scalar or array type. Several return values, a table function (`RETURNS TABLE`, a returned table type) and any other text are `unknown`.
-- Unknown, and silent: every reference to another file without the index (the command line and the tests, or `hanasql.sql.workspaceIndex` `false`); no match; two matches that end at different objects (one table type in two files); a match of another kind (a table named as a table type, a procedure called as a function); a synonym the index does not resolve and that names no system view; an object of the analyzed document itself, also one that a statement of the text creates, alters, renames or drops (`CREATE TABLE t` in a `.sql` script): an object of another file with that name may have other columns.
+- Unknown, and silent: every reference to another file without the index (the command line and the tests, or `hanasql.sql.workspaceIndex` `false`); no match; two matches that end at different objects (one table type in two files); a match of another kind (a table named as a table type, a procedure called as a function); a synonym the index does not resolve and that names no system view; a name that the text itself creates, alters, renames or drops, unless the next paragraph makes it known: an object of another file with that name may have other columns.
+
+**Objects that the text creates.** An SQL script may create the table type or table that its routines and queries use. The guides do so in their examples, and also name a table as the type of a parameter ("Modifying the Content of Table Variables" § Inserting Data Records into Table Variables). Such an object is read from the text, with and without the index, and the index is not asked for its name:
+
+| Statement | Kind |
+| :--- | :--- |
+| `CREATE TYPE <name> AS TABLE (<elements>)`, with or without a `SEARCH KEY` | `tableType` |
+| `CREATE [<table type>] TABLE <name> (<elements>)` | `table`; for `<name>` as a declared type also a `tableType`, when it has no `HIDDEN` column |
+
+The elements are read as those of an `.hdbtable` or `.hdbtabletype` (`workspace-index.md` §2.1). The position of the statement does not matter: a script that uses a table before it creates it must drop or rename an earlier one in between. The object is known only when all of this holds, else the name is unknown:
+
+- It is the only statement of the text that creates, alters or drops something of that name, in any schema, or that renames something from or to it. A string literal with one of the words `CREATE`, `ALTER`, `RENAME` and `DROP` may be dynamic SQL, so it must not contain the name.
+- It has no `IF NOT EXISTS`: the object that exists may have other columns.
+- Each element is a constraint or a column with a name that is no reserved word, and a type; no name stands twice, and the list has its `)`. `CREATE TABLE ... AS`, `LIKE` and views have no such list.
+- No `SET SCHEMA` follows it, and a reference with a schema does not name another schema than the statement.
 
 ```sql
 -- Another file: TYPE "app::tt_orders" AS TABLE (id INTEGER, created TIME)
@@ -436,6 +450,17 @@ AS BEGIN
 END
 ```
 
+```sql
+-- One .sql script, with or without the index
+CREATE TYPE tt_stock AS TABLE (id INTEGER, qty INTEGER);
+CREATE COLUMN TABLE stock (id INTEGER PRIMARY KEY, qty INTEGER);
+CREATE PROCEDURE p_stock (OUT et_stock tt_stock) LANGUAGE SQLSCRIPT AS
+BEGIN
+  et_stock = SELECT id FROM stock WHERE quantity > 0;       -- HANA-LINT-414: no QTY; HANA-LINT-415: no column QUANTITY
+  INSERT INTO :et_stock VALUES (1);                         -- HANA-LINT-412: the type has 2 columns
+END;
+```
+
 ### 6.5 Columns of Table Variables
 
 > Source: SAP HANA SQLScript Reference for SAP HANA Platform, "Table Variable Type Definition" § Description, "Referencing Variables", "Index-Based Cell Access to Table Variables"; SAP HANA Cloud, SAP HANA SQLScript Reference, the same topics
@@ -445,7 +470,7 @@ A table variable with a declared type keeps it: SAP HANA checks every assignment
 | Table variable | Columns |
 | :--- | :--- |
 | declared, or a parameter, with `TABLE (...)` | the listed ones |
-| ... with a table type, `TABLE LIKE <table>` | those of the object of the index (§6.4) |
+| ... with a table type, `TABLE LIKE <table>` | those of the object of the index or the text (§6.4) |
 | ... with `TABLE LIKE :<name>` | those of the other variable at the declaration |
 | `<name> = <query>`, `DECLARE <name> AUTO = <query>` | those that the query returns, by the rules of `workspace-index.md` §3.8; `FROM :<other>` reads the columns of the other variable |
 | `<name> = :<other>` | those of the other variable |
@@ -1106,7 +1131,7 @@ Not an insert of values, and not checked: `INSERT INTO :<name> <subquery>`, `:<n
 
 A column is shown as the column list writes it, else by its normalized name (§6.4). An insert with a finding of row 1 or 2 gets none of rows 3 and 4, and an insert with a finding of rows 1 – 4 gets none of row 5, nor of `HANA-LINT-408` / `409`: its values have no certain columns.
 
-- **Not reported:** the cases of §13.2; a table variable whose columns are not known: an implicit table variable whose columns are not certain (§6.5), a named type that the index does not resolve, `TABLE LIKE` without the index, a list of columns known in part (§6.4: a view with a `*` over a source that is not known in full, a CDS view with an item that may be a structure or an association, a CDS entity with an extension, an element of a type that the index does not know or an association whose foreign key it does not know), the any table type `TABLE (...)`; a symbol that two symbols of one scope share, a routine with `##IF` / `##ifdef` conditional compilation (§9.2), a member routine of a `LIBRARY` body; a value of unknown type, `NULL`, a pair the conversion catalog does not hold (`undefined`); a column of unknown type (a view column without a type, §6.4); the type of a value without a column list when the order of the columns is not certain (§13.2); the constraints of §13.1.
+- **Not reported:** the cases of §13.2; a table variable whose columns are not known: an implicit table variable whose columns are not certain (§6.5), a named type or a `TABLE LIKE` that neither the index nor the text resolves (§6.4), a list of columns known in part (§6.4: a view with a `*` over a source that is not known in full, a CDS view with an item that may be a structure or an association, a CDS entity with an extension, an element of a type that the index does not know or an association whose foreign key it does not know), the any table type `TABLE (...)`; a symbol that two symbols of one scope share, a routine with `##IF` / `##ifdef` conditional compilation (§9.2), a member routine of a `LIBRARY` body; a value of unknown type, `NULL`, a pair the conversion catalog does not hold (`undefined`); a column of unknown type (a view column without a type, §6.4); the type of a value without a column list when the order of the columns is not certain (§13.2); the constraints of §13.1.
 
 ```sql
 -- Another file: TYPE "app::tt_orders" AS TABLE (id INTEGER, created TIME)
@@ -1230,7 +1255,7 @@ A table function declares the table it returns, and a procedure the table of eac
 
 | Written | Declared columns |
 | :--- | :--- |
-| `RETURN <query>;` of a table function | those after `RETURNS`: `TABLE (...)`, or a table type of the index (§6.4) |
+| `RETURN <query>;` of a table function | those after `RETURNS`: `TABLE (...)`, or a table type of the index or the text (§6.4) |
 | `RETURN :<variable>;` of a table function | the same |
 | `<parameter> = <query>;`, also `:=`, for an `OUT` table parameter | those of the parameter: `TABLE (...)`, a table type, `TABLE LIKE` (§6.5) |
 | `<parameter> = :<variable>;`, also `:=`, for an `OUT` table parameter | the same |
@@ -1273,7 +1298,7 @@ SAP HANA names an expression without an alias itself. The guides do not say how,
 - **One finding per cause:** a result with row 1 gets none of rows 2 – 5, and row 6 stands alone.
 - **Table variable**, returned or assigned to a parameter: one finding on the reference. `Table variable 'lt' has 1 column, and the function declares 2. Not returned: B.`, `The columns of table variable 'lt' are not those that the function declares. Not declared: X. Not returned: B.`, or row 6 with `Table variable 'lt' has the declared columns in another order: ...`.
 - **QuickFix** (preferred, rows 2 and 3): `Return the column as "ItemName"`. It replaces the alias, or adds ` AS <name>` after an item without one. The name is written as the declaration of the file writes it; one from another file is quoted when it is no upper-case identifier or a reserved word. A variable and the columns of a `*` get none.
-- **Not reported:** a `*` over a source that is not known in full, or that gives a column without a name; a list known in part or with a certain set of names but no certain order (§6.4) for row 6; a declared type that the index does not resolve to one object, the any table type `TABLE(...)`, and a declaration that names a column twice; a variable whose columns are not certain (§6.5) or that has a column without a name; `FOR JSON` and `FOR XML`; a select list that is not complete (`a, , b`), a query with a bracket that does not close, and a `TABLE (...)` that does not read as a list of names with types; routines in another language than SQLScript, virtual functions, and routines with conditional compilation (§9.2); `RETURN` inside an embedded `SQL FUNCTION`; an assignment to or from a row, cell or field (`et[1] = ...`, `:lt.c[1]`); `CE_*`, `APPLY_FILTER` and other calls; an assignment to a table variable that is no `OUT` parameter.
+- **Not reported:** a `*` over a source that is not known in full, or that gives a column without a name; a list known in part or with a certain set of names but no certain order (§6.4) for row 6; a declared type that neither the index nor the text resolves to one object (§6.4), the any table type `TABLE(...)`, and a declaration that names a column twice; a variable whose columns are not certain (§6.5) or that has a column without a name; `FOR JSON` and `FOR XML`; a select list that is not complete (`a, , b`), a query with a bracket that does not close, and a `TABLE (...)` that does not read as a list of names with types; routines in another language than SQLScript, virtual functions, and routines with conditional compilation (§9.2); `RETURN` inside an embedded `SQL FUNCTION`; an assignment to or from a row, cell or field (`et[1] = ...`, `:lt.c[1]`); `CE_*`, `APPLY_FILTER` and other calls; an assignment to a table variable that is no `OUT` parameter.
 
 ```sql
 FUNCTION "app::f_prices" ()
@@ -1350,10 +1375,11 @@ Names are checked in the select list, in the `WHERE` clause and in the `ON` cond
 **Columns of a table.** Those of `workspace-index.md` §3.8 and §6.4, when the list is known in full and every column has a name:
 
 - tables, views, table functions and CDS entities of other files, through synonyms, when the name stands for exactly one object;
+- tables that the text creates, when they are known (§6.4);
 - `WITH` queries and derived tables, under the names of their column lists;
 - table variables whose columns are certain (§6.5).
 
-The last two are also known without the index, when everything they read is.
+The last three are also known without the index, when everything they read is.
 
 ### 16.3 Names That Are Columns
 
@@ -1382,7 +1408,7 @@ A name counts as a column when it stands where an operand does: at the start of 
 - **QuickFix** (preferred, with a close name): `Replace 'prize' with 'price'`. It keeps the quotes and the letter case of the written name where it can, and adds quotes where the column needs them (§14.4).
 - **Not reported:**
   - a table that the index does not hold, holds twice or knows in part, and a name of a system view, whose columns differ between revisions (§6.4). For `t.c` only `t` counts, for `c` one such table in the query or around it is enough;
-  - a table, view or type that a statement of the text itself creates, alters, renames or drops (§6.4);
+  - a table, view or type that a statement of the text itself creates, alters, renames or drops, unless it is a table that §6.4 knows;
   - a name without a qualifier that is a variable or parameter in scope, a variable of the library, an alias of the select list, or the name of a table in the query; in a routine whose parameters do not read, every such name;
   - a name that starts with `$`;
   - in a subquery of `UPDATE`, `DELETE`, `MERGE`, `UPSERT` or `REPLACE`, a name without a qualifier that the tables of the subquery do not have: the changed table may have it. The query after `USING` reads no such table;

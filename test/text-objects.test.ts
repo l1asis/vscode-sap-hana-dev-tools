@@ -1,0 +1,159 @@
+/**
+ * The table types and tables that an SQL text creates itself (`docs/specs/diagnostics/type-rules.md` §6.4, objects that
+ * the text creates): the rules of the type model and `HANA-LINT-009` read them with and without the workspace index,
+ * `HANA-PERF-023` with it, and a name whose definition is not certain stays unknown.
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { analyzeDocument } from '../src/analyzer/dispatch';
+import { extractSchemaContent } from '../src/analyzer/schema-extract';
+import { SchemaIndex } from '../src/analyzer/schema-index';
+import { codeTokens } from '../src/analyzer/schema-tokens';
+import { textObjects } from '../src/analyzer/text-objects';
+
+/** Another file with an object of the same name and other columns: the text's own definition counts. */
+const OTHER = new SchemaIndex();
+for (const [path, text] of Object.entries({
+  'tt_stock.hdbtabletype': 'TYPE tt_stock AS TABLE (code NVARCHAR(5), note NVARCHAR(5), extra DATE)',
+  'stock.hdbtable': 'COLUMN TABLE stock (code NVARCHAR(5), note NVARCHAR(5))',
+})) {
+  OTHER.set(path, extractSchemaContent({ text, languageId: path.split('.').pop()!, file: path, root: '', path }));
+}
+
+/** `<rule>@<covered text>` of the findings of `rules`, in text order. */
+function summary(text: string, index: SchemaIndex | undefined, rules = /^HANA-LINT-(?:4\d\d|009)$/): string[] {
+  const options = index ? { schemaIndex: index, schemaIndexFile: 'me.sql' } : {};
+  return analyzeDocument({ text, languageId: 'sql', options })
+    .filter((d) => rules.test(d.ruleId))
+    .sort((a, b) => a.start - b.start)
+    .map((d) => `${d.ruleId}@${text.slice(d.start, d.end)}`);
+}
+
+/** The findings of `text`, the same without the index and with one that holds other objects of the same names. */
+function findings(text: string, rules?: RegExp): string[] {
+  const without = summary(text, undefined, rules);
+  assert.deepEqual(summary(text, OTHER, rules), without, text);
+  return without;
+}
+
+const TYPE = 'CREATE TYPE tt_stock AS TABLE (id INTEGER, qty INTEGER, checked TIME);\n';
+const TABLE = 'CREATE COLUMN TABLE stock (id INTEGER PRIMARY KEY, qty INTEGER, checked TIME);\n';
+const proc = (params: string, body: string): string => `CREATE PROCEDURE p_stock (${params}) LANGUAGE SQLSCRIPT AS\nBEGIN\n  ${body}\nEND;`;
+
+test('the rules read a table type that the script creates', () => {
+  const cases: Array<[string, string, string]> = [
+    ['IN it tt_stock, OUT ev INTEGER', 'ev = :it;', 'HANA-LINT-407@it'],
+    ['OUT et tt_stock', "INSERT INTO :et VALUES (1, 'many', CURRENT_TIME);", "HANA-LINT-408@'many'"],
+    ['IN it tt_stock, OUT ev TIMESTAMP', 'ev = ADD_NANO100(:it.checked[1], 1);', 'HANA-LINT-411@:it.checked[1]'],
+    ['OUT et tt_stock', 'INSERT INTO :et VALUES (1, 2);', 'HANA-LINT-412@(1, 2)'],
+    ['OUT et tt_stock', 'et = SELECT 1 AS id, 2 AS amount, CURRENT_TIME AS checked FROM dummy;', 'HANA-LINT-414@amount'],
+    ['IN it tt_stock, OUT ev INTEGER', 'SELECT MAX(amount) INTO ev FROM :it;', 'HANA-LINT-415@amount'],
+    ['OUT ev INTEGER', 'DECLARE lt tt_stock;\n  ls = SELECT id FROM o ORDER BY id;\n  lt = SELECT id FROM :ls;\n  ev = :lt.id[1];', 'HANA-LINT-009@:lt.id[1]'],
+  ];
+  for (const [params, body, expected] of cases) {
+    assert.ok(findings(TYPE + proc(params, body)).includes(expected), `${expected}: ${findings(TYPE + proc(params, body)).join()}`);
+    // after the routine, and written as a delimited name
+    assert.ok(findings(`${proc(params, body)}\n${TYPE.replace('tt_stock', '"TT_STOCK"')}`).includes(expected), expected);
+  }
+});
+
+test('a correct script has no findings', () => {
+  const body = [
+    'et = SELECT id, qty, checked FROM stock WHERE qty > 0;',
+    'INSERT INTO :et VALUES (1, 2, CURRENT_TIME);',
+    'lt = SELECT s.id FROM stock AS s JOIN :et AS e ON e.id = s.id;',
+  ].join('\n  ');
+  assert.deepEqual(findings(TYPE + TABLE + proc('OUT et tt_stock', body)), []);
+});
+
+test('a table that the script creates: queries, LIKE, and as the type of a parameter', () => {
+  assert.deepEqual(findings(`${TABLE}SELECT id, amount FROM stock;`), ['HANA-LINT-415@amount']);
+  assert.deepEqual(findings(`CREATE TABLE app.stock (id INTEGER);\nSELECT amount FROM stock; SELECT amount FROM app.stock;`), [
+    'HANA-LINT-415@amount',
+    'HANA-LINT-415@amount',
+  ]);
+  assert.deepEqual(findings(TABLE + proc('OUT ev INTEGER', 'DECLARE lt TABLE LIKE stock;\n  INSERT INTO :lt VALUES (1, 2);')), ['HANA-LINT-412@(1, 2)']);
+  assert.deepEqual(findings(TABLE + proc('OUT ev INTEGER', "DECLARE lv LIKE stock.qty;\n  lv = 'many';")), ["HANA-LINT-408@'many'"]);
+  assert.deepEqual(findings(TABLE + proc('OUT et stock', 'INSERT INTO :et VALUES (1, 2);')), ['HANA-LINT-412@(1, 2)']);
+  // It is not certain that a parameter of the table's type has the hidden column.
+  assert.deepEqual(findings(`CREATE TABLE stock (id INTEGER, qty INTEGER HIDDEN);\n${proc('OUT et stock', 'INSERT INTO :et VALUES (1, 2, 3);')}`), []);
+});
+
+test('HANA-PERF-023: the columns and keys of a table that the script creates', () => {
+  const reported = (text: string): string[] => summary(text, OTHER, /^HANA-PERF-023$/);
+  const sales = 'CREATE COLUMN TABLE sales (id INTEGER, region NVARCHAR(4));\n';
+  const query = (where: string): string => `${sales}${TABLE}SELECT * FROM sales s, stock t WHERE ${where};`;
+  assert.deepEqual(reported(query('t.qty = 1')), ['HANA-PERF-023@stock t']);
+  assert.deepEqual(reported(query('t.id = 1')), []);
+  assert.deepEqual(reported(query('qty = 1')), ['HANA-PERF-023@stock t']);
+  const unique = query('t.qty = 1').replace('qty INTEGER', 'qty INTEGER UNIQUE');
+  assert.deepEqual(reported(unique), []);
+  const list = query('t.id = 1 AND t.qty = 2').replace('id INTEGER PRIMARY KEY, qty INTEGER, checked TIME', 'id INTEGER, qty INTEGER, PRIMARY KEY (qty, id)');
+  assert.deepEqual(reported(list), []);
+  // without the index, the query alone does not tell a key
+  assert.deepEqual(summary(query('t.id = 1'), undefined, /^HANA-PERF-023$/), ['HANA-PERF-023@stock t']);
+  // a key that the script may have dropped
+  assert.deepEqual(reported(`${query('t.id = 1')}\nALTER TABLE stock DROP PRIMARY KEY;`), ['HANA-PERF-023@stock t']);
+});
+
+test('HANA-LINT-009: a table type of the script with a search key', () => {
+  const body = 'ls = SELECT id, qty, checked FROM o ORDER BY qty;\n  et = SELECT * FROM :ls;\n  ev = :et.id[1];';
+  const text = TYPE + proc('OUT et tt_stock, OUT ev INTEGER', body);
+  assert.deepEqual(findings(text), ['HANA-LINT-009@:et.id[1]']);
+  assert.deepEqual(findings(text.replace('checked TIME);', 'checked TIME) SQLSCRIPT SEARCH KEY (id);')), []);
+});
+
+test('a name whose definition is not certain is unknown', () => {
+  const query = 'SELECT amount FROM stock;';
+  const uncertain: Array<[string, string]> = [
+    ['created twice', `${TABLE}${TABLE}${query}`],
+    ['created in two schemas', `CREATE TABLE a.stock (id INTEGER);\nCREATE TABLE b.stock (amount INTEGER);\n${query}`],
+    ['created and dropped', `DROP TABLE stock;\n${TABLE}${query}`],
+    ['dropped if it exists', `DROP TABLE IF EXISTS stock;\n${TABLE}${query}`],
+    ['altered', `${TABLE}ALTER TABLE stock ADD (amount INTEGER);\n${query}`],
+    ['renamed', `${TABLE}RENAME TABLE stock TO old_stock;\n${query}`],
+    ['the target of a rename', `${TABLE}RENAME TABLE new_stock TO stock;\n${query}`],
+    ['a column renamed', `${TABLE}RENAME COLUMN stock.qty TO amount;\n${query}`],
+    ['also a view', `${TABLE}CREATE VIEW stock AS SELECT 1 AS amount FROM dummy;\n${query}`],
+    ['only if it does not exist', `${TABLE.replace('TABLE', 'TABLE IF NOT EXISTS')}${query}`],
+    ['changed by dynamic SQL', `${TABLE}DO BEGIN\n  EXEC 'ALTER TABLE "STOCK" ADD (amount INTEGER)';\nEND;\n${query}`],
+    ['from a query', `CREATE TABLE stock AS (SELECT * FROM other);\n${query}`],
+    ['a column list without types', `CREATE TABLE stock (id, qty) AS (SELECT a, b FROM other);\n${query}`],
+    ['like another table', `CREATE TABLE stock LIKE other;\n${query}`],
+    ['a flexible table', `CREATE COLUMN TABLE stock (id INTEGER) WITH SCHEMA FLEXIBILITY;\n${query}`],
+    ['a list without its end', `${query}\nCREATE TABLE stock (id INTEGER, qty INTEGER`],
+    ['a name given twice', `CREATE TABLE stock (id INTEGER, id INTEGER);\n${query}`],
+    ['another schema is set', `${TABLE}SET SCHEMA archive;\n${query}`],
+    ['another schema is named', `CREATE TABLE app.stock (id INTEGER);\nSELECT amount FROM archive.stock;`],
+  ];
+  for (const [name, text] of uncertain) assert.deepEqual(findings(text, /^HANA-LINT-415$/), [], name);
+  // What does not touch the table leaves it known.
+  for (const other of [
+    'SET SCHEMA app;\n',
+    'DROP TABLE other;\n',
+    'ALTER TABLE other ADD (stock INTEGER);\n',
+    "COMMENT ON TABLE stock IS 'all depots';\n",
+    'TRUNCATE TABLE stock;\n',
+    'CREATE INDEX stock_qty ON stock (qty);\n',
+  ]) {
+    assert.deepEqual(findings(`${other}${TABLE}${query}`, /^HANA-LINT-415$/), ['HANA-LINT-415@amount'], other);
+  }
+});
+
+test('textObjects: what each statement gives', () => {
+  const read = (text: string) => textObjects(codeTokens(text));
+  const table = read('CREATE GLOBAL TEMPORARY COLUMN TABLE "a::t" ("Id" INTEGER, b DECIMAL(5, 2) DEFAULT 0, CONSTRAINT u UNIQUE (b), PRIMARY KEY ("Id", b))').get('a::t');
+  assert.deepEqual(table?.columns?.map((c) => [c.name, c.type, c.key]), [['Id', 'INTEGER', true], ['B', 'DECIMAL(5, 2)', true]]);
+  assert.deepEqual([table?.kind, table?.primaryKey, table?.uniqueKeys], ['table', ['Id', 'B'], [['B']]]);
+  assert.equal(read('CREATE OR REPLACE GLOBAL TEMPORARY COLUMN TABLE t (a INTEGER)').get('T')?.kind, 'table');
+  const type = read('CREATE TYPE s.tt AS TABLE (a INTEGER) SQLSCRIPT SEARCH KEY (a)').get('TT');
+  assert.deepEqual([type?.kind, type?.schema, type?.searchKey], ['tableType', 'S', true]);
+  assert.deepEqual([...read('ALTER TABLE t ADD (c INTEGER); DROP VIEW v; RENAME TABLE a TO b')], [['T', null], ['V', null], ['A', null], ['B', null]]);
+  assert.deepEqual([...read('SELECT a FROM t; CREATE PROCEDURE p (OUT et TABLE (a INTEGER)) AS BEGIN END;')], []);
+});
+
+test('a flexible table of another file is known in part', () => {
+  const objects = (text: string) => extractSchemaContent({ text, languageId: 'hdbtable', file: 't', root: '', path: 't' }).objects;
+  assert.equal(objects('COLUMN TABLE t (a INTEGER) WITH SCHEMA FLEXIBILITY')[0].columnsComplete, false);
+  assert.equal(objects('COLUMN TABLE t (a INTEGER, "FLEXIBILITY" INTEGER)')[0].columnsComplete, true);
+});
