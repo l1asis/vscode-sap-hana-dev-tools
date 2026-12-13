@@ -82,7 +82,7 @@ Our goal is to provide a complete, modern replacement for SAP HANA Studio (Eclip
 * [ ] **Database Object References & Rename:** Find All References and Rename for tables, views, routines and synonyms across the workspace, including grants, roles and named-argument callers.
 * [ ] **Column Completion Without a Qualifier:** Columns of the statement's tables in select lists and conditions, and typed view columns.
 * [ ] **Workspace Index Relations:** Foreign keys, CDS associations and view sources in the index, and a database diagram built from it.
-* [ ] **XSDS Object Completion:** Database objects of the workspace index in XSDS (`$.import("sap.hana.xs.libs.dbutils", "xsds")`) entity imports.
+* [x] **XSDS Object Completion:** Database objects of the workspace index in XSDS (`$.import("sap.hana.xs.libs.dbutils", "xsds")`) entity imports, and the fields of the imported entities.
 * [ ] **Cross-File Row Order Check:** Report callers that depend on the sort of a table function, view or called procedure, using the workspace index.
 
 ### Phase 4: Live HANA Connectivity, `_SYS_REPO` & Git Integration
