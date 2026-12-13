@@ -193,7 +193,7 @@ Only the 88 reserved words (§3.1) are keywords in every position. Non-reserved 
 | Administration, security, import / export (§4.17) | The phrases of the §4.17 table: import and export options, backup and recovery, users and providers, result caches, replicas, tenant databases, `ALTER SYSTEM` statements, table and function clauses, grants |
 | Remote sources, virtual tables, role groups (§4.16) | `ADAPTER <name>`, `[WITH] CREDENTIAL TYPE`, `LOCATION DPSERVER|AGENT [GROUP]`, `REMOTE SOURCE|SUBSCRIPTION|PROPERTY`, `WITH REMOTE`, `PROPERTY` before `'`, file formats after `AS `, `WITH SCHEMA CHANGES`, `TARGET TABLE|TASK`, `FOR GRANTS ON TENANT OBJECTS|TO TENANT USERS`, `USING GROUP`, `[UN]SET ROLEGROUP`, `WORKLOAD CLASS|MAPPING`, hint `REMOTE` |
 
-**Limits:** a phrase does not match across a line break (`NULLS` at the end of one line, `LAST` on the next). The exceptions are the regions, and the `SERIES (` and `FILE <name> '...'` forms of §4.17 that open a line. Anywhere else, a bare `range`, `data`, `first`, `source` or `no` stays unscoped. A phrase that ends at `;` (`ALTER AUDIT POLICY p ENABLE;`, `ALTER REMOTE SUBSCRIPTION s RESET;`, `DROP TRIGGER t ONLINE;`) also scopes a column of that name right before `;` (`... ORDER BY enable;`), like `IMMEDIATE` before `;`.
+**Limits:** a phrase does not match across a line break (`NULLS` at the end of one line, `LAST` on the next); the semantic tokens of §3.4.6 scope its words there. The exceptions are the regions, and the `SERIES (` and `FILE <name> '...'` forms of §4.17 that open a line. Anywhere else, a bare `range`, `data`, `first`, `source` or `no` stays unscoped. A phrase that ends at `;` (`ALTER AUDIT POLICY p ENABLE;`, `ALTER REMOTE SUBSCRIPTION s RESET;`, `DROP TRIGGER t ONLINE;`) also scopes a column of that name right before `;` (`... ORDER BY enable;`), like `IMMEDIATE` before `;`. A word that is scoped everywhere but not reserved (`TYPE`, `KEY`, `DATE`) has the keyword scope in a name position too. The semantic tokens of §3.4.6 give both the colour of a name.
 
 **Catalog words of these phrases** (role `clause-word`, so the conformance check measures them): `ALLOW`, `ANALYSIS`, `BTREE`, `CPBTREE`, `DEFERRED`, `DENY`, `DETECTION`, `ENFORCED`, `FLEXIBILITY`, `INITIALLY`, `INVERTED`, `MIME`, `PHRASE`, `PREPROCESS`, `RATIO`, `RECOMPILED`, `THRESHOLD`, `VALIDATED`. Left out on purpose:
 
@@ -239,7 +239,7 @@ The region also ends at the formatter's inline `END` (§9.1 of `sql-formatting.m
 > Source: https://github.com/microsoft/vscode/blob/f8bb386a48f7/extensions/r/syntaxes/r.tmLanguage.json (VS Code R grammar, f8bb386a48f7): repository § brackets, § function-calls, § comments, § strings, § keywords, § constants, § operators
 > Source: `docs/specs/artifacts/sql-formatting.md` §9.1 (closing `END` of an R body)
 
-The grammar (§3.4.2) can end the R region before the formatter's closing `END`. A semantic tokens provider for the SQL languages (`SQL_LANGUAGES` in `src/formatter/dispatch.ts`) highlights the part of the body after that point as R. It adds no tokens where the grammar and the formatter agree, so the R grammar's own scopes stay in charge there.
+The grammar (§3.4.2) can end the R region before the formatter's closing `END`. The semantic tokens provider of §3.4.5 highlights the part of the body after that point as R. It adds no tokens where the grammar and the formatter agree, so the R grammar's own scopes stay in charge there.
 
 **Body.** The provider reads the R body spans from the formatter tokenizer (`foreignBodySpans` in `src/formatter/tokenizer.ts`, the spans with language `r`). GraphScript bodies get no tokens: the grammar and the formatter both end them at the first `END` that is not `END TRAVERSE`.
 
@@ -314,6 +314,122 @@ The name is a sequence of parts, unquoted (`[A-Za-z_#$][\w#$]*`) or quoted (`"..
 - A parameter without a mode (`CREATE FUNCTION f (it tt_orders)`) stays unscoped: `(<name> <name>` also opens a select list with an alias.
 - A `REPLACE` statement that does not start where the table above says, and a `REVOKE` whose `FROM` is on a later line, are not recognized.
 - The object kind (table, view, synonym, table type) and whether the object exists are not known to the grammar.
+
+The semantic tokens of §3.4.7 cover the names after a line break, the parameters without a mode and the object kinds.
+
+#### 3.4.5 Semantic Tokens `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+
+> Source: https://code.visualstudio.com/api/language-extensions/semantic-highlight-guide (VS Code 1.75): § Semantic token provider, § Semantic token classification, § Semantic token scope map
+> Source: https://github.com/microsoft/vscode/blob/b282b1ac7d9a/src/vs/editor/contrib/semanticTokens/common/getSemanticTokens.ts (VS Code, b282b1ac7d9a): § getDocumentSemanticTokensProviders, § getDocumentSemanticTokens
+> Source: https://github.com/microsoft/vscode/blob/b282b1ac7d9a/src/vs/workbench/api/common/extHostLanguageFeatures.ts (VS Code, b282b1ac7d9a): § DocumentSemanticTokensAdapter
+> Source: https://github.com/microsoft/vscode/blob/b282b1ac7d9a/src/vs/platform/theme/common/tokenClassificationRegistry.ts (VS Code, b282b1ac7d9a): § createDefaultTokenClassificationRegistry
+> Source: https://github.com/microsoft/vscode/blob/b282b1ac7d9a/src/vs/workbench/services/themes/common/colorThemeData.ts (VS Code, b282b1ac7d9a): § resolveScopes
+
+The grammar reads one line at a time and knows no declarations. Semantic tokens add what follows from the whole statement: the local symbols of a routine (this section), names that are no keywords and keywords of a split phrase (§3.4.6), and the kinds of database objects (§3.4.7). The grammar stays the base layer. Hover code blocks, injections, and editors without semantic highlighting (§3.4.3 *Enablement*) show the grammar alone, so it keeps its full coverage and its own tests.
+
+**One provider.** VS Code asks the providers of the best matching selector and takes the first result; it never merges two. The provider of §3.4.3 therefore gives all tokens, for every language whose grammar is `source.hanasql` or includes it. A Classic key-value artifact (`schema = "S";`) gets none `[XSC]`.
+
+**Precedence.** A semantic token replaces the colour that the grammar gives its characters. Tokens never overlap. A word takes the first of these that applies:
+
+1. the R code of §3.4.3 (no other token lies in an R or GraphScript body);
+2. a local symbol;
+3. a database object (§3.4.7);
+4. a name that the grammar scopes as a keyword (§3.4.6);
+5. a keyword of a split phrase (§3.4.6).
+
+Every other word keeps the grammar's colour. The definition of an object (`CREATE TABLE orders`) gets no token, since the grammar scopes it.
+
+**Local symbols.** The symbols come from the SQLScript resolver (`docs/specs/diagnostics/sql-intellisense.md` §8). Only definite occurrences get a token: a bare name inside a SQL statement may be a column of the same name (§8.3 there, row 10), so it keeps the grammar's colour, and so does a placeholder in a dynamic SQL string (row 11). A token covers the `:` prefix and the double quotes.
+
+| Symbol | Token type | Scope |
+| :--- | :--- | :--- |
+| Parameter, scalar return value, parameter of a cursor | `parameter` | VS Code's `variable.parameter` |
+| Variable, loop variable | `variable` | VS Code's `variable.other.readwrite`, the scope of `:lv` in the grammar |
+| Constant (`DECLARE c CONSTANT INT = 1`) | `variable` with `readonly` | VS Code's `variable.other.constant` |
+| Table variable: implicit, or declared with `TABLE (...)`, `TABLE LIKE` or a named table type | `sqlTableVariable` | `variable.other.readwrite.table.hanasql` |
+| Cursor | `sqlCursor` | `variable.other.readwrite.cursor.hanasql` |
+| Condition | `sqlCondition` | `variable.other.readwrite.condition.hanasql` |
+
+`parameter` and `variable` are VS Code's own types, so a theme that styles the variables of other languages styles those of SQLScript the same way. The three types that other languages do not have are the extension's, with the super type `variable`: a theme rule for `variable` applies to them, and a rule of the user can set them apart. The types of §3.4.6 and §3.4.7 have no super type, because they stand for scopes of the grammar and must look like them.
+
+Modifiers: `declaration` on the declaring name, `modification` on a write (an assignment target, `INTO`, an argument of `CALL`), `readonly` on a constant, `defaultLibrary` on an object of the system catalog (§3.4.7).
+
+**Updates.** VS Code asks again after a pause in typing that grows with the time the last answer took, and its extension host sends only the difference to the window. The provider therefore always computes the whole document. It shares the symbol table with the diagnostics of the same text (`sqlScriptSymbolsOf`). A change of the workspace index (§3.4.7) asks for new tokens too.
+
+#### 3.4.6 Names and Keywords `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "Reserved Words"
+> Source: §3.4 (the phrases and the words scoped everywhere), §3.4.4 (object references)
+
+Most keywords of SAP HANA are not reserved. `TYPE`, `KEY`, `DATE`, `COMMENT` or `LANGUAGE` is a valid column name, and the grammar scopes such a word wherever it stands. `src/analyzer/sql-names.ts` reads the statements and tells where a word is certain to be a name. It makes one pass over the tokens and keeps the clause of each parenthesis level, so line breaks do not matter and an incomplete statement is read as far as it goes.
+
+**Name positions.** A word that is not reserved (§3.1) and no function without parentheses is a name at these places:
+
+| Position | Example (the name) |
+| :--- | :--- |
+| A part of a qualified name, unless `(` follows the last part | `t.`**`type`**, **`data`**`.orders` |
+| An operand of a select list, `WHERE`, `HAVING`, `ON`, `GROUP BY`, `ORDER BY`, `PARTITION BY` of a window, `SET` or `VALUES`, between two tokens that only an operand can stand between (the test of `HANA-LINT-415`, `docs/specs/diagnostics/type-rules.md` §16) | `SELECT `**`date`**`, n`, `WHERE `**`type`**` = 1` |
+| The text of a search function with `IN` | `SCORE('x' IN `**`content`**` EXACT)` |
+| An alias of a select item, a table reference or a `WITH` query, with or without `AS` | `SUM(n) AS `**`key`**, `FROM t `**`source`**` WHERE` |
+| An item of a column list: `INSERT INTO t (...)`, the elements of `TABLE (...)`, `PRIMARY KEY (...)`, `UNIQUE (...)`, `HASH (...)`, `RANGE (...)`, `USING (...)`, the columns of an index, a view or a `WITH` query | `CREATE TABLE t (`**`date`**` DATE)` |
+| The label of an argument | `SET (`**`LOCATION`**` => 'worker')` |
+| A database object (§3.4.7), an argument of `CALL` that is a name alone, a local symbol (§3.4.5) | `CALL p (`**`result`**`)` |
+
+Every other word stays undecided: it is a keyword, or a name at a place that the table does not list (a user after `TO`, a schema after `SET SCHEMA`).
+
+**Tokens.**
+
+| Token type | Word | Scope |
+| :--- | :--- | :--- |
+| `sqlName` | A word in a name position that the grammar scopes as a keyword: one it scopes everywhere, or one that a clause phrase takes on this line (`... ORDER BY enable;`) | `meta.embedded.block.hanasql`, then `variable.other.column.hanasql` |
+| `sqlKeyword` | A word in no name position that a clause phrase takes once the lines of the statement are joined, but not on its own line (`NULLS` / `LAST`, `ROWS` / `BETWEEN`, `SERIES` / `(`). A comment between the words counts as a line break | `keyword.other.clause.hanasql` |
+
+The default themes give `meta.embedded` the editor's text colour, the colour of a column that is no keyword. With a theme without a rule for it, VS Code tries the second scope.
+
+The phrases are those of §3.4: `npm run build:grammars` writes `#clause-phrases` and `#statements` of the grammar to `src/sql/clause-phrases.ts` as JavaScript regular expressions, without the forms that only open or end a line. A phrase is searched up to eight tokens before and after a word, never past a `;`.
+
+**Limits.**
+
+- The hint names of `WITH HINT` before a `(` on the next line keep the grammar's plain scope.
+- A hint, hierarchy or text mining word that the grammar scopes inside the parentheses of its region keeps that scope in a name position there, unless it is one of the words scoped everywhere.
+- The colours of the tokens follow those of the grammar after a moment, so a corrected word changes its colour once.
+
+#### 3.4.7 Database Objects `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+
+> Source: §3.4.4 (the positions and their sources); `docs/specs/diagnostics/workspace-index.md` §3 (names), §6.1 (object positions)
+
+A reference to a database object gets a token at the positions of §3.4.4, also when a line break or a comment stands between the keyword and the name, or between the items of a `FROM` list. The token covers the whole name, one token per line. A comment inside the name leaves one token per part. These positions are added, which the grammar cannot decide:
+
+- the table of an index, statistics or fulltext index (`INDEX i ON t (a)`), of a trigger (`AFTER INSERT ON t FOR EACH ROW`) and of a table privilege (`GRANT SELECT ON t TO u`);
+- the named table type of a parameter without a mode (`CREATE FUNCTION f (it tt_orders)`) and of every other declaration that the resolver reads, `TABLE LIKE` and `ROW LIKE` included;
+- the sequence of `<sequence>.NEXTVAL` and `.CURRVAL`;
+- the library of `USING <library> AS <alias>;`.
+
+The workspace schema index gives the kind of the object, after synonyms:
+
+| Token type | Object | Position | Scope |
+| :--- | :--- | :--- | :--- |
+| `sqlTable` | Table | relation, table type | `entity.name.type.object.table.hanasql` |
+| `sqlView` | View, calculation view; with `defaultLibrary` a system view | relation, table type | `entity.name.type.object.view.hanasql` |
+| `sqlTableType` | Table type | table type | `entity.name.type.object.table-type.hanasql` |
+| `sqlFunction` | Function, with `RETURNS TABLE (...)` or a named table type | a name before `(` in a table reference | `entity.name.function.object.function.hanasql` |
+| `sqlProcedure` | Procedure | `CALL` | `entity.name.function.object.procedure.hanasql` |
+| `sqlLibrary` | Library | `USING` | `entity.name.type.object.library.hanasql` |
+| `sqlSequence` | Sequence | before `.NEXTVAL`, `.CURRVAL` | `entity.name.type.object.sequence.hanasql` |
+| `sqlObject` | A name that the index does not resolve to an object that the position takes | every position but the next row | `entity.name.type.object.hanasql` |
+| `sqlRoutine` | The same | `CALL`, a name before `(` in a table reference | `entity.name.function.object.hanasql` |
+
+Each scope extends the scope of the grammar, so the default colours stay the same and a rule of a theme or a user tells the kinds apart:
+
+```json
+"editor.semanticTokenColorCustomizations": {
+  "rules": { "sqlView": { "italic": true }, "sqlObject": { "underline": true } }
+}
+```
+
+- A name before `(` in a table reference may also be a view with input parameters (`FROM cv ('PLACEHOLDER' = ...)`): the index decides.
+- `sqlObject` is no finding. The object may live in another container, schema or the catalog, the index may be off (`hanasql.sql.workspaceIndex`), and the name of a `WITH` query is never looked up.
+- A built-in object keeps the grammar's scope: a function or procedure of `builtin-functions.json` after `CALL` or `FROM`, and the `SQLSCRIPT_*` libraries, types and views (§3.4.4). So do a library member (`lib:member(...)`) and the table types in the header of an R or GraphScript routine, which the resolver does not read.
 
 ---
 
