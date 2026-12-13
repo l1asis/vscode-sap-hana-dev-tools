@@ -2,6 +2,40 @@
 
 All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
 
+## [0.30.0] - 2026-12-13
+
+SQL and SQLScript now have semantic highlighting, and the workspace index also reads `.sql` scripts and calculation views. The analyzer uses the new objects, so code that has not changed can get new findings, including errors.
+
+### Added
+
+- **Semantic Highlighting for SQL and SQLScript:** Names are now colored by what they mean, not only by how they are spelled.
+  - **SQLScript names:** parameters, variables, constants, table variables, cursors and conditions each have a token type, also where they are written without `:`.
+  - **Names that look like keywords:** a column or alias called `type`, `date` or `key` no longer has the color of a keyword. A keyword of a clause that continues on the next line, such as `NULLS` and `LAST`, keeps it. In some statements, mostly for administration, such a name can still look like a keyword.
+  - **Workspace objects:** tables, views, table types, functions, procedures, libraries and sequences have a token type each. They keep their colors until you set your own in `editor.semanticTokenColorCustomizations`. The README lists the types and has an example.
+  - It needs a theme with semantic highlighting, such as the built-in ones, or `"editor.semanticHighlighting.enabled": true`.
+- **More Files in the Workspace Index:** Completion, hover, Go to Definition and the checks now also know the objects of these files:
+  - **`.sql` scripts:** tables, views, table types, procedures, functions, libraries, synonyms and sequences that a script creates. An artifact file with the same name comes first. The checks ignore an object that the script drops later or that any script alters or renames.
+  - **HDI tables and views:** `.hdbmigrationtable`, `.hdbdropcreatetable`, `.hdbprojectionview` and `.hdbvirtualtable`. A virtual table has no columns in the index, because they come from the remote source.
+  - **Calculation views:** `.calculationview` and `.hdbcalculationview` with their output columns, in XS Classic as `_SYS_BIC."<package>/<view>"`. No check relies on these columns.
+  - **Sequences:** `.hdbsequence`, with hover and Go to Definition in `<sequence>.NEXTVAL`.
+- **Sequence Names in Completion:** Where a statement can take a new sequence value, completion now offers the sequences of the workspace and inserts `ORDER_NO.NEXTVAL`. This covers the select list of a query, `INSERT INTO ... VALUES (...)`, `INSERT ... SELECT` and the right side of `SET` in an `UPDATE`.
+- **First or Last Row of an Unsorted Table Variable (`HANA-LINT-009`):** `:lt.id[1]` and `:lt.id[RECORD_COUNT(:lt)]` are now a warning when the query that fills `lt` reads a sorted source, such as a subquery or a view with `ORDER BY`, but does not sort its own result. A QuickFix adds the `ORDER BY`. Table variables with a `SEARCH KEY` and queries that return one row are not reported.
+
+### Changed
+
+- **Tables and Types That a Script Creates:** When a script creates a table or table type and then uses it, the checks now read its columns from the script, also without the workspace index. This covers `HANA-LINT-009`, `407`, `408`, `411`, `412`, `414` and `415`. For example, `SELECT quantity FROM stock;` is an error after `CREATE TABLE stock (id INTEGER, qty INTEGER);`. Nothing is reported when the script also alters, renames or drops the object.
+- **Cross Products (`HANA-PERF-023`):** With the workspace index, the rule now knows which table a column without a qualifier belongs to, so it checks queries such as `SELECT * FROM sales, regions WHERE amount > 0`. It no longer reports a table that the query reads by its full primary or unique key, such as `settings` in `WHERE t.name = 'CURRENCY'`, because that is at most one row. Unique indexes of `.hdbindex` files and CDS entities count, too.
+
+### Fixed
+
+- **Columns Named Like Clause Words:** `OFFSET`, `WINDOW`, `OPTION`, `BULK`, `RETURNING` and `NULLS` are now accepted as column names. Before, `ORDER BY page, offset` was an error (`HANA-SYN-024`), and its QuickFix removed the comma. The columns after such a name were also missing from completion and checks. When SAP HANA Cloud is your only target platform, `WINDOW` stays a clause word, because it is reserved there.
+- **Rename and Find All References in SQLScript:** Names used after a labeled block (`load: BEGIN ... END load;`) are now found. Before, Rename changed the declaration and left these uses behind. The first declaration after `BEGIN SEQUENTIAL EXECUTION` and the cursor in `WHERE CURRENT OF` are found, too.
+- **Cross Products Next to `OR`, `NOT`, `BETWEEN` and `CASE` (`HANA-PERF-023`):** These words in the `WHERE` clause no longer turn the rule off.
+- **Missing Problems While Typing:** A `FROM` list with a subquery that is not closed yet, such as `FROM a, b, (SELECT ...`, no longer makes all SQL problems of the file disappear.
+- **Tables With Flexible Schema (`HANA-LINT-415`):** A column that is not in the definition of a table `WITH SCHEMA FLEXIBILITY` is no longer reported, because an insert can add it.
+- **Quick Fix for `TOP` and `LIMIT` (`HANA-LINT-009`):** Adding an `ORDER BY` is no longer offered for a query with `DISTINCT`, `GROUP BY` or an aggregate, where the result could be invalid SQL.
+- **Views With a Comment:** A view with `COMMENT '...'` before its column list now has the right column names in completion, hover and checks.
+
 ## [0.29.0] - 2026-12-12
 
 The analyzer now reports column names that a query's tables do not have. Code that has not changed can get new errors.
