@@ -720,6 +720,31 @@ test('resolver: table positions naming a visible symbol are recorded apart', () 
   expectNone(table, 'lt', 1);
 });
 
+test('resolver: a common table expression hides a symbol of its name where its query sees it (§8.3)', () => {
+  const text = proc(
+    '  DECLARE id INT;\n  ot = WITH it (id) AS (SELECT n FROM it) SELECT it.n FROM it AS i, it WHERE it.id = :id AND EXISTS (SELECT n FROM :it);\n  SELECT it FROM orders;',
+    'IN it TABLE (n INT), OUT ot TABLE (n INT)'
+  );
+  const table = resolveSqlScriptSymbols(text);
+  const names = table.occurrences.filter((o) => o.symbol.name === 'IT').map((o) => [o.row, text.slice(o.tokenStart, o.end)]);
+  // the declaration, the reference with ':', and the bare name of the next statement
+  assert.deepEqual(names, [[1, 'it'], [2, ':it'], [10, 'it']]);
+  assert.deepEqual(table.occurrences.filter((o) => o.symbol.name === 'ID').map((o) => [o.row, text.slice(o.tokenStart, o.end)]), [[1, 'id'], [2, ':id']]);
+  assert.deepEqual(table.tableNames.map((t) => t.start), [at(text, 'FROM it', 0, 5)], 'only the query of the expression itself reads a table');
+
+  // Rename leaves the expression alone and does not offer it as a possible column.
+  const query = proc('  ot = WITH it AS (SELECT n FROM :it) SELECT it.n FROM it;', 'IN it TABLE (n INT), OUT ot TABLE (n INT)');
+  const r = renamed(query, at(query, 'it TABLE'), 'it_rows');
+  assert.equal(r.text, proc('  ot = WITH it AS (SELECT n FROM :it_rows) SELECT it.n FROM it;', 'IN it_rows TABLE (n INT), OUT ot TABLE (n INT)'));
+  assert.ok(!r.edits.some((e) => e.confirmation?.startsWith('May be a column')));
+
+  // A clause that is still being typed does not stop the walk.
+  for (const part of ['WITH', 'WITH it', 'WITH it (', 'WITH it (id', 'WITH it AS (', 'WITH it AS (SELECT n FROM orders),']) {
+    assert.doesNotThrow(() => resolveSqlScriptSymbols(proc(`  ot = ${part}`, 'IN it TABLE (n INT)')), part);
+    assert.doesNotThrow(() => resolveSqlScriptSymbols(`CREATE PROCEDURE p (IN it TABLE (n INT)) AS\nBEGIN\n  ot = ${part}`), part);
+  }
+});
+
 test('resolver: repeated declarations and undeclared assignment targets (type-rules.md §5)', () => {
   const text = [
     'CREATE PROCEDURE p (IN a INT) AS',

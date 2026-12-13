@@ -401,6 +401,8 @@ class Resolver {
   readonly tableInserts: SqlScriptTableInsert[] = [];
   readonly calls: SqlScriptCall[] = [];
   private readonly seen = new Set<number>();
+  /** The common table expressions, by token indexes: the name, and the tokens `[from, to)` that see it. */
+  private readonly ctes: { readonly name: string; readonly nameIdx: number; readonly from: number; readonly to: number }[] = [];
   private routine: SqlScriptRoutine = { start: 0, end: 0, bodyStart: 0, name: '', qualifier: '', kind: 'do', parametersRead: true, inLibrary: false };
   private root: MutableScope | null = null;
   /** Index of the routine's last token: no walk goes past it. */
@@ -1400,6 +1402,7 @@ class Resolver {
         continue;
       }
       if (ctx === 'sql' && this.up(k) === 'SET') this.setTargets(k, to);
+      if (ctx === 'sql' && this.up(k) === 'WITH') this.withClause(k, to);
       if (t.type === 'var' || this.isColonQident(k)) {
         this.reference(k);
         if (this.isColonQident(k)) k++;
@@ -1541,6 +1544,54 @@ class Resolver {
     return !KEYWORDS.has(w) && !RESERVED.has(w) && !TYPES.has(w) && !FUNCTIONS.has(w);
   }
 
+  /**
+   * The common table expressions of `WITH <name> [(<columns>)] AS (<query>) {, ...}` at `k` (§8.3). Each is seen by what
+   * follows it in its query, not by its own query: `WITH lt AS (SELECT * FROM lt)` reads the table `LT`.
+   */
+  private withClause(k: number, to: number): void {
+    let end = k;
+    for (let depth = 0; end < to && depth >= 0; end++) {
+      if (this.text(end) === '(') depth++;
+      else if (this.text(end) === ')') depth--;
+    }
+    for (let j = k + 1; this.isName(j); j++) {
+      const nameIdx = j;
+      if (this.text(j + 1) === '(') {
+        j = this.matchClose(j + 1, to);
+        for (const [a] of this.segments(nameIdx + 2, j)) this.role(a, 'column');
+      }
+      if (this.up(j + 1) !== 'AS' || this.text(j + 2) !== '(') return;
+      j = this.matchClose(j + 2, to) + 1;
+      this.ctes.push({ name: normalizeSqlScriptName(this.code[nameIdx]), nameIdx, from: j, to: end });
+      if (this.text(j) !== ',') return;
+    }
+  }
+
+  /** `true` when the name at `k` is that of a common table expression that the query at `k` sees. */
+  private seesCte(k: number): boolean {
+    const name = normalizeSqlScriptName(this.code[k]);
+    return this.ctes.some((c) => c.name === name && k >= c.from && k < c.to);
+  }
+
+  /** `true` when the bare name at `k` is a common table expression: its definition, `<name>.<column>`, `FROM t, <name>`. */
+  private isCte(k: number): boolean {
+    if (this.ctes.some((c) => c.nameIdx === k)) return true;
+    return this.seesCte(k) && (this.text(k + 1) === '.' || this.isFromItem(k));
+  }
+
+  /** `true` for a name after a `,` of a `FROM` clause. */
+  private isFromItem(k: number): boolean {
+    if (this.text(k - 1) !== ',') return false;
+    let depth = 0;
+    for (let j = k - 2; j >= 0; j--) {
+      const x = this.text(j);
+      if (x === ')') depth++;
+      else if (x === ';' || (x === '(' && --depth < 0)) return false;
+      else if (depth === 0 && this.is(j, /^(?:SELECT|FROM|WHERE|HAVING|BY|SET|VALUES|INTO|WITH)$/)) return this.up(j) === 'FROM';
+    }
+    return false;
+  }
+
   /** The columns assigned by `SET <c> = ..., <c> = ...` of `UPDATE` / `MERGE` (never values). */
   private setTargets(k: number, to: number): void {
     if (this.isName(k + 1) && this.text(k + 2) === '=') this.role(k + 1, 'column');
@@ -1554,13 +1605,16 @@ class Resolver {
     }
   }
 
-  /** Records a one-part table name at `k` that matches a visible symbol (see {@link SqlScriptTableName}). */
+  /**
+   * Records a one-part table name at `k` that matches a visible symbol (see {@link SqlScriptTableName}), unless it is
+   * that of a common table expression.
+   */
   private tableName(k: number, keyword: string): void {
     const t = this.t(k);
     if (!t || (t.type !== 'word' && t.type !== 'qident') || this.text(k + 1) === '.' || this.text(k + 1) === '(') return;
     if (t.type === 'word' && (RESERVED.has(t.text.toUpperCase()) || t.text.includes(':'))) return;
     const symbol = this.lookup(normalizeSqlScriptName(t));
-    if (symbol) this.tableNames.push({ symbol, keyword, start: t.start, end: t.end });
+    if (symbol && !this.seesCte(k)) this.tableNames.push({ symbol, keyword, start: t.start, end: t.end });
   }
 
   /** A bare name at `k` (§8.3 rows 6, 8, 10); returns the last index used. */
@@ -1610,7 +1664,10 @@ class Resolver {
     const sym = this.lookup(normalizeSqlScriptName(t));
     if (!sym) return k;
     if (next?.type === 'sysvar' && !next.wsBefore) this.record(sym, k, 8, 'definite', 'read');
-    else if (ctx === 'sql') this.record(sym, k, 10, 'ambiguous', null);
+    else if (ctx === 'sql' && this.isCte(k)) {
+      this.role(k, 'object');
+      if (next?.text === '.') this.role(k + 2, 'column');
+    } else if (ctx === 'sql') this.record(sym, k, 10, 'ambiguous', null);
     else this.record(sym, k, 6, 'definite', 'read');
     return k;
   }

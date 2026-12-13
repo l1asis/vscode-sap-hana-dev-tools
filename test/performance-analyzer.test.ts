@@ -684,6 +684,58 @@ test('HANA-LINT-008: SELECT INTO the same name and table positions that fill the
   assert.deepEqual(colonFindings('  DECLARE orders INT = 1;\n  ot_res = SELECT id FROM orders;'), []);
 });
 
+test('HANA-LINT-008: a table parameter in the first statement of a body', () => {
+  const found = (text: string): string[] =>
+    analyzeDocument({ text, languageId: 'sql' })
+      .filter((d) => d.ruleId === 'HANA-LINT-008')
+      .map((d) => `${text.slice(d.start, d.end)} ${d.severity}`);
+  const func = (body: string, params = 'IN it TABLE (id INT)'): string =>
+    `CREATE FUNCTION f (${params}) RETURNS TABLE (id INT) AS\nBEGIN\n  ${body}\nEND;`;
+
+  assert.deepEqual(found(func('RETURN SELECT id FROM it;')), ['it warning']);
+  assert.deepEqual(found(func('RETURN SELECT o.id FROM orders AS o JOIN it AS i ON i.id = o.id;')), ['it warning']);
+  assert.deepEqual(found(func('RETURN SELECT id FROM it;', 'IN it tt_orders')), ['it warning'], 'a table type');
+  assert.deepEqual(found(`DO (IN it TABLE (id INT) => orders, OUT ot TABLE (id INT) => ?)\nBEGIN\n  ot = SELECT id FROM it;\nEND;`), ['it warning']);
+  assert.deepEqual(
+    found('CREATE LIBRARY l AS\nBEGIN\n  PUBLIC FUNCTION f (IN it TABLE (id INT)) RETURNS TABLE (id INT) AS\n  BEGIN\n    RETURN SELECT id FROM it;\n  END;\nEND;'),
+    ['it warning']
+  );
+  const proc = colonFindings('  ot_res = SELECT id FROM it;\n  ot_res = SELECT id FROM it;', 'sql', 'IN it TABLE (id INT), OUT ot_res TABLE (id INT)');
+  assert.deepEqual(proc.map((f) => [f.name, f.severity]), [['it', 'warning'], ['it', 'warning']], 'the first statement like a later one');
+
+  // Negative: the statement fills the variable from the table of the same name, declared by the statement or by the header.
+  assert.deepEqual(colonFindings('  lt = SELECT * FROM lt;'), []);
+  assert.deepEqual(colonFindings('  ot_res = SELECT * FROM ot_res;'), []);
+  // Negative: read with ':', and a scalar parameter with the name of a table.
+  assert.deepEqual(found(func('RETURN SELECT id FROM :it;')), []);
+  assert.deepEqual(found(func('RETURN SELECT id FROM orders WHERE id = :orders;', 'IN orders INT')), []);
+});
+
+test('HANA-LINT-008: a common table expression named like a table parameter', () => {
+  const found = (body: string): string[] =>
+    colonFindings(`  ${body}`, 'sql', 'IN it TABLE (id INT), OUT ot_res TABLE (id INT)').map((f) => `${f.name} ${f.severity}`);
+  for (const body of [
+    'ot_res = WITH it AS (SELECT id FROM orders) SELECT id FROM it;',
+    'ot_res = WITH it AS (SELECT id FROM :it) SELECT it.id FROM it JOIN orders o ON o.id = it.id;',
+    'ot_res = WITH "IT" (id) AS (SELECT id FROM orders) SELECT i.id FROM orders o, it i WHERE i.id = o.id;',
+    'ot_res = WITH a AS (SELECT id FROM orders), it AS (SELECT id FROM a) SELECT id FROM a UNION SELECT id FROM it;',
+    'ot_res = WITH it AS (SELECT id FROM orders), b AS (SELECT id FROM it) SELECT id FROM b;',
+    'DECLARE CURSOR c FOR WITH it AS (SELECT id FROM orders) SELECT id FROM it;',
+  ]) {
+    assert.deepEqual(found(body), [], body);
+  }
+  // Positive: a table of the name outside the query that defines it, in its own query, and as the target of the statement.
+  for (const body of [
+    'ot_res = SELECT q.id FROM (WITH it AS (SELECT id FROM orders) SELECT id FROM it) AS q JOIN it ON 1 = 1;',
+    'ot_res = WITH it AS (SELECT id FROM it) SELECT id FROM it;',
+    'INSERT INTO it WITH it AS (SELECT id FROM orders) SELECT id FROM it;',
+    'WITH it AS (SELECT id FROM orders) SELECT id FROM it; ot_res = SELECT id FROM it;',
+    'ot_res = SELECT id FROM it WITH HINT (NO_INLINE);',
+  ]) {
+    assert.deepEqual(found(body), ['it warning'], body);
+  }
+});
+
 test('HANA-LINT-008: CALL IN arguments of a routine in the same file, and EXEC ... USING', () => {
   const text = [
     'CREATE PROCEDURE demo.p_sum (IN iv_a INT, OUT ov_sum INT) AS BEGIN ov_sum = :iv_a; END;',
