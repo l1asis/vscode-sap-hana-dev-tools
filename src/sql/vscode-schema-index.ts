@@ -276,6 +276,42 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
     );
   };
 
+  /** The type of the file or folder that now has exactly the name of `uri`, also in letter case; `undefined` without one. */
+  const typeNow = async (uri: vscode.Uri): Promise<vscode.FileType | undefined> => {
+    const name = uri.path.split('/').pop();
+    try {
+      return (await vscode.workspace.fs.readDirectory(vscode.Uri.joinPath(uri, '..'))).find(([entry]) => entry === name)?.[1];
+    } catch {
+      return undefined;
+    }
+  };
+
+  /** Removes what lay at a deleted file or folder, unless it is back: the event may come after the next change (§4.2). */
+  const readDeleted = async (uri: vscode.Uri): Promise<void> => {
+    const key = uri.toString();
+    const below = (k: string): boolean => k === key || k.startsWith(`${key}/`);
+    if (![current, building].some((index) => index?.keys().some(below)) && ![...timers.keys(), ...diskFiles].some(below)) return;
+    const type = await typeNow(uri);
+    const folder = type !== undefined && (type & vscode.FileType.Directory) !== 0;
+    if (type !== undefined && !folder) {
+      const doc = openDocument(key);
+      if (doc) indexDocument(doc);
+      else schedule(key, () => void readFromDisk(uri));
+      return;
+    }
+    // a change just made in an open document of the file would index it again
+    for (const [waiting, timer] of [...timers]) {
+      if (!below(waiting)) continue;
+      clearTimeout(timer);
+      timers.delete(waiting);
+    }
+    deleteFile(key);
+    for (const file of current.keysUnder(key)) deleteFile(file);
+    building?.deleteUnder(key);
+    for (const file of [...diskFiles]) if (below(file)) diskFiles.delete(file);
+    if (folder) schedule(key, () => void readFolder(uri));
+  };
+
   const stopWatcher = (): void => {
     watcher?.dispose();
     watcher = undefined;
@@ -296,20 +332,7 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
       else if (placeOf(uri)) schedule(key, () => void readFolder(uri));
     });
     watcher.onDidChange(changed);
-    watcher.onDidDelete((uri) => {
-      const key = uri.toString();
-      // a change just made in an open document of the file would index it again
-      for (const [waiting, timer] of [...timers]) {
-        if (waiting !== key && !waiting.startsWith(`${key}/`)) continue;
-        clearTimeout(timer);
-        timers.delete(waiting);
-      }
-      deleteFile(key);
-      diskFiles.delete(key);
-      for (const below of current.keysUnder(key)) deleteFile(below);
-      building?.deleteUnder(key);
-      for (const f of [...diskFiles]) if (f.startsWith(`${key}/`)) diskFiles.delete(f);
-    });
+    watcher.onDidDelete((uri) => void readDeleted(uri));
   };
 
   /** Builds the index of every workspace folder and replaces the current one when it ends (§4.1). */
