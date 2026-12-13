@@ -12,7 +12,7 @@
 > - SAP HANA Performance Guide for Developers, "Schema Design" … "Additional Recommendations" (2.0 SPS 08, §3)
 > - SAP HANA Performance Guide for Developers, "SQL Tuning Guidelines" … "Using ALTER SYSTEM to Pin Hints to Problematic Queries" (§5.5, §5.6)
 > - SAP HANA Performance Guide for Developers, "Case-Study Conclusions" (`HANA-PERF-023`)
-> - SAP HANA SQL Reference Guide for SAP HANA Platform and SAP HANA Cloud, SAP HANA Database SQL Reference Guide, "SELECT Statement (Data Manipulation)" § `<joined_table>` (`HANA-PERF-023`)
+> - SAP HANA SQL Reference Guide for SAP HANA Platform and SAP HANA Cloud, SAP HANA Database SQL Reference Guide, "SELECT Statement (Data Manipulation)" § `<joined_table>`, "CREATE TABLE Statement (Data Definition)" § `<unique_specification>` (`HANA-PERF-023`)
 > - SAP HANA Performance Guide for Developers, "SQLScript Performance Guidelines" … "Avoiding the No Data Found Exception" (§6.4)
 > - SAP HANA Performance Guide for Developers, "Optimization Features in Calculation Views" … "Avoid Long Build Times for Calculation Views" (chapter 7)
 > - SAP HANA Cloud, SAP HANA Database Performance Guide for Developers, "Schema Design" … "Avoiding Long Build Times for Calculation Views" (QRC 3/2026)
@@ -51,7 +51,7 @@
 | `HANA-PERF-020` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files, `.hdbdd`, `.hdbcds` | Yes | `ORDER BY` whose order SAP HANA does not keep: in a subquery, a view, `INSERT ... SELECT`, or a table variable that only later queries read; the sorted output of a called procedure (of another file with the workspace index) that only later queries read. |
 | `HANA-PERF-021` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files | Yes | `IMPORT FROM CSV FILE` without `THREADS` or `BATCH`. |
 | `HANA-PERF-022` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` | SQL and SQLScript files | No | `ALTER SYSTEM ALTER CONFIGURATION` turns off the ESX or HEX execution engine. |
-| `HANA-PERF-023` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files | No | `FROM` items or a join whose sides no condition relates (cross product). |
+| `HANA-PERF-023` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files | No | `FROM` items or a join whose sides no condition relates (cross product). The workspace index decides unqualified columns and key lookups. |
 | `HANA-PERF-101` | `Information` | `checkJoinCardinalityInfo` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.calculationview`, `.hdbcalculationview` | No | Join or star join without a cardinality. |
 | `HANA-PERF-102` | `Hint` | `checkOptimizeJoinColumns` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.calculationview`, `.hdbcalculationview` | Yes | Prunable join (outer or referential, `..1` cardinality) without _Optimize Join Columns_. |
 | `HANA-PERF-103` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.calculationview`, `.hdbcalculationview` | No | Calculated attribute or measure used as a join attribute. |
@@ -619,8 +619,9 @@ The Troubleshooting Guides add the hint to measure how long a query takes to com
 > Source: SAP HANA Cloud, SAP HANA Database Performance Guide for Developers, "Rearranging Join Predicates"
 > Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "SELECT Statement (Data Manipulation)" § `<joined_table>`
 > Source: SAP HANA Cloud, SAP HANA Database SQL Reference Guide, "SELECT Statement (Data Manipulation)" § `<joined_table>`
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform and SAP HANA Cloud, SAP HANA Database SQL Reference Guide, "CREATE TABLE Statement (Data Definition)" § `<unique_specification>`, § `<unique_constraint_definition>`
 
-- **Severity:** `Information`
+- **Severity:** `Information`, also with the workspace index: the index says which columns and keys a table has, not how many rows it holds or whether the cross product is meant.
 - **Facts:** a `,` between `FROM` items is a `CROSS JOIN`: each row of one side is paired with each row of the other. An inner join does not have to reduce rows, so even small inputs multiply, and in the worst case the intermediate result is the whole cross product. The case study of the Platform guide traces an out-of-memory error to such a result; its remedy is more filters and join conditions. A filter that relates two tables but cannot be evaluated on one of them runs as a filter above a `CROSS PRODUCT` operator (`HANA-PERF-012`). `CROSS JOIN` takes a table on each side (the Cloud reference also allows a joined table on the right).
 - **Definitions** (per query level: the `FROM` clause and the `WHERE` clause after one `SELECT`; each operand of a set operation and each subquery is a level of its own):
   - A _source_ is a table expression of the `FROM` clause: a table or view name, a `:<table_variable>`, a function call, or a derived table `( <query> )`, with its alias. A source answers to its alias; without one, to its name and to its last name part.
@@ -639,7 +640,13 @@ The Troubleshooting Guides add the hint to measure how long a query takes to com
   - the whole level when a `WHERE` conjunct has an unqualified column outside its nested subqueries, which may belong to any source (`FROM t1, t2 WHERE a1 = b1`, a SQLScript variable written without `:`);
   - the whole level when its `FROM` clause has a form the rule does not read: `LATERAL`, `CASE JOIN`, `APPLY`, a parenthesized join tree, nested joins whose `ON` conditions follow each other (`a JOIN b JOIN c ON ... ON ...`), `FOR SYSTEM_TIME` / `FOR APPLICATION_TIME`, a missing `)`, or any other unexpected token.
   
-  A filter on one key that leaves a single row (`FROM orders o, settings s WHERE s.key = 'X'`) is still reported: offline the rule cannot tell a key from another column.
+  A filter on one key that leaves a single row (`FROM orders o, settings s WHERE s.key = 'X'`) is reported without the workspace index: the query alone does not tell a key from another column.
+- **With the workspace index** (`workspace-index.md` §4.4) the rule also reads the columns and keys of the tables. Without it, and for tables it does not hold, everything above stays as it is.
+  1. _Unqualified columns._ The columns of a source are those of `type-rules.md` §16.2: tables, views, table functions and CDS entities of other files, `WITH` queries, derived tables, and table variables. An unqualified column of a conjunct belongs to the one source that has it, and counts as a reference to it. The columns of the other sources need not be known: SAP HANA rejects an ambiguous name, so they do not have it (`workspace-index.md` §3.8). The column stays undecided, and the level silent (an `ON` condition relates its sides), when no source or several sources are known to have it, when it may be a variable or parameter, or when it is an alias of the select list for something else.
+  2. _Nested queries._ An unqualified name inside a subquery of a conjunct refers to a source that has it, when the tables of the subquery are known and do not have it. In a level that has an unqualified column of its own, doubt counts as a reference too: a name of a subquery whose tables are not all known, and a source whose columns are not all known.
+  3. _Keys._ A key is the column list of the primary key, of a unique constraint or of a unique index (`workspace-index.md` §3.9). A table whose every column of one key is compared with `=` to a fixed value is a one-row source. The comparison is a conjunct of its own, of the `WHERE` clause or of an `ON` condition. A fixed value is a literal, a variable, a `?`, an expression over them without a subquery, a column of a query around this one, or a column of another one-row source. `OR`, `IN`, `LIKE` and a function on the column fix nothing. A conjunct of an `ON` condition counts only for the sources whose rows it filters: the right side of a `LEFT` join, the left side of a `RIGHT` join, both of an inner join, none of a `FULL` join.
+  4. _Not a table for certain:_ a view, a derived table, a `WITH` query, a table variable, a name that stands for different objects, and a table that the text itself creates or changes (`type-rules.md` §6.4) have no key here.
+  5. _Table functions_ stay function sources: their columns decide unqualified names, the number of their rows is not known.
 - **Rationale:** a missing join condition multiplies the row counts of the sides. The result is rarely what was meant, and even small inputs produce large intermediate results that cost memory and time.
 - **Diagnostic Span & Message:**
   - Comma form: `'<source>' is not related to the other FROM items by any WHERE condition, so every row is paired with every row of the others (cross product). Add the join condition, or write CROSS JOIN if the cross product is intended.`
@@ -669,7 +676,18 @@ The Troubleshooting Guides add the hint to measure how long a query takes to com
     SELECT p.parcel_no, s.stop_no FROM parcels p, routes r, stops s WHERE p.route_id = r.route_id AND s.route_id = r.route_id;
     ```
 
-- **Live connection (planned):** resolving unqualified columns and keys against the catalog decides the levels this offline rule skips, and the `CROSS PRODUCT` operator of the plan can confirm a finding.
+  - **With the workspace index:**
+
+    ```sql
+    -- Other files: COLUMN TABLE parcels (parcel_no INTEGER PRIMARY KEY, route_id INTEGER, weight_kg INTEGER)
+    --              COLUMN TABLE depots (depot_id INTEGER PRIMARY KEY, depot_name NVARCHAR(40))
+    --              COLUMN TABLE limits (name NVARCHAR(20) PRIMARY KEY, max_kg INTEGER)
+    SELECT parcel_no, depot_name FROM parcels, depots WHERE weight_kg > 20;                       -- reported: weight_kg is a column of parcels
+    SELECT p.parcel_no FROM parcels p, limits l WHERE l.name = 'LIGHT' AND p.weight_kg < l.max_kg; -- related
+    SELECT p.parcel_no, l.max_kg FROM parcels p, limits l WHERE l.name = 'LIGHT';                 -- not reported: one row of limits
+    ```
+
+- **Live connection (planned):** the columns and keys of tables that no file declares, and the `CROSS PRODUCT` operator of the plan, which can confirm a finding on request.
 
 ---
 

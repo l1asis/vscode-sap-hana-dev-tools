@@ -1,7 +1,7 @@
 # Workspace Schema Index (`workspace-index.md`)
 
 > **Status:** Authoritative Specification (Phase 3)
-> **Applies to:** the SQL IntelliSense languages of `sql-intellisense.md` §1.1 (completion, hover, signature help, definition), the indexed languages of §2 (document symbols), the SQLScript diagnostics that read a called procedure (`type-rules.md` §11.2) or a type or table of another file (`type-rules.md` §6.4, §14, §16), and the row order rules that read the order of a source in another file (`performance-rules.md` `HANA-PERF-020`, `HANA-LINT-009`)
+> **Applies to:** the SQL IntelliSense languages of `sql-intellisense.md` §1.1 (completion, hover, signature help, definition), the indexed languages of §2 (document symbols), the SQLScript diagnostics that read a called procedure (`type-rules.md` §11.2) or a type or table of another file (`type-rules.md` §6.4, §14, §16), the row order rules that read the order of a source in another file (`performance-rules.md` `HANA-PERF-020`, `HANA-LINT-009`), and the cross product rule (`HANA-PERF-023` there)
 > **Platforms:** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 > **Code:** `src/analyzer/schema-extract.ts` (objects of one file), `src/analyzer/schema-relations.ts` (relations of one file), `src/analyzer/schema-tokens.ts` (the token readers they share), `src/analyzer/cds-types.ts` (SQL types of CDS elements), `src/analyzer/cds-columns.ts` (the columns that user-defined CDS types and managed associations stand for, §3.6, §3.7), `src/analyzer/query-shape.ts` and `src/analyzer/cds-query-shape.ts` (the items and sources of a query), `src/analyzer/query-columns.ts` (the columns a query returns, §3.8), `src/analyzer/schema-index.ts` (store, name lookup, synonyms, resolved relations, signature changes), `src/analyzer/document-cache.ts` (per-document cache), `src/sql/workspace-intellisense.ts` (features), `src/sql/column-scope.ts` (the tables whose columns a position reads, §6.3), `src/sql/join-conditions.ts` (the conditions of a join, §6.8), `src/sql/vscode-schema-index.ts` (discovery, watcher, open documents), `src/analyzer/sqlscript-callees.ts`, `src/analyzer/sqlscript-index-types.ts`, `src/analyzer/sql-order-by.ts` and `src/analyzer/vscode-provider.ts` (diagnostics, §4.4)
 
@@ -29,6 +29,7 @@ The index holds the database objects that the files of the workspace define: tab
 | `returns` | `String` | A scalar function's return type as written; `TABLE` for a table function. |
 | `returnTableType` | `{ schema?, name }` | The table type a table function names after `RETURNS` (§2.3), as a reference (§3.2); also on library members. |
 | `primaryKey` | `String[]` | Tables: the key columns in the order of the key constraint, when the file lists them (`PRIMARY KEY (<columns>)`, Classic `pkcolumns`). Otherwise the key is the columns with `key`, in declaration order. |
+| `uniqueKeys` | `String[][]` | Tables: the columns of each unique constraint and unique index that the file declares (§2.9). Absent without one. |
 | `relations` | `Relation[]` | Tables and views: the relations the object declares (§1.3, §2.8), in file order. Absent when there are none. |
 | `order` | `{ items?, positions? }` | Views and table functions whose result comes from a sorting query (§2.7). |
 | `members` | `Member[]` | The procedures and functions of a library, with their access mode. |
@@ -62,7 +63,7 @@ The index holds the database objects that the files of the workspace define: tab
 
 ### 1.2 Store
 
-`SchemaIndex` holds the contents per file: the objects, and what §1.3, §1.4, §2.6 and §3.5 add. `set(file, content)` replaces the content of a file, `delete(file)` removes it, `objects()` lists the objects of all files in file order. A file is read again whole; the index never patches part of a file.
+`SchemaIndex` holds the contents per file: the objects, and what §1.3, §1.4, §2.6, §2.9 and §3.5 add. `set(file, content)` replaces the content of a file, `delete(file)` removes it, `objects()` lists the objects of all files in file order. A file is read again whole; the index never patches part of a file.
 
 ### 1.3 Relations
 
@@ -119,6 +120,7 @@ A CDS `type` is no object of the catalog, so a CDS file gives its types apart fr
 | `hdbsynonym` | JSON | one `synonym` per top-level property |
 | `hdbsynonymconfig` (also `.hdbsynonymtemplate`) | JSON | no object; the targets of §2.6 |
 | `hdbconstraint` `[XSA]` `[HDI]` `[CLOUD]` | DDL | no object; a relation (§2.8) |
+| `hdbindex` `[XSA]` `[HDI]` `[CLOUD]` | DDL | no object; the key of a unique index (§2.9) |
 
 A file whose text does not start the expected way gives no object. An extractor never throws; a file it cannot read gives no object.
 
@@ -134,7 +136,7 @@ element    ::= column_name type_text { column_constraint } | [ "CONSTRAINT" name
 - `table_mod` is any of `COLUMN`, `ROW`, `GLOBAL`, `LOCAL`, `TEMPORARY`, `VIRTUAL`, `HISTORY`, `FUZZY`... as `HDI_ROOT_TARGETS` lists them for the language.
 - **Column type:** the tokens after the name up to the first column constraint word at depth 0: `NOT`, `NULL`, `DEFAULT`, `PRIMARY`, `UNIQUE`, `REFERENCES`, `GENERATED`, `COMMENT`, `CONSTRAINT`, `CHECK`, `CS_*`, `AS` (a calculated column), `WITH`, `HIDDEN`, `CLIENTSIDE`, `MEMORY`, `PAGE`, `NO`, `FUZZY`, `SCHEMA`, `UNLOAD`, `NUMA`.
 - **Hidden columns:** `HIDDEN` after a column without `NOT` before it sets `hidden`.
-- **Keys:** `PRIMARY KEY` after a column; `[CONSTRAINT <n>] PRIMARY KEY [<index_type>] (<columns>)` as an element.
+- **Keys:** `PRIMARY KEY` after a column; `[CONSTRAINT <n>] PRIMARY KEY [<index_type>] (<columns>)` as an element. Unique constraints: §2.9.
 - **View columns:** the column list after the name when written; otherwise the select list of the outermost query (the first query of a `UNION`): an item's `[AS] <alias>`, else the last name part of an item that is a plain name (`t.c` gives `C`). `*`, `t.*` and an expression without alias set `columnsComplete` to `false`; the index replaces a `*` by the columns it stands for (§3.8). `FOR JSON` and `FOR XML` return one document, so such a query gives no columns.
 - **View query:** `query` holds what §3.8 reads: the select items (`*` with its qualifier; the name of an item, and the column it reads when the item is a plain name) and the sources (reference, alias, column list, derived table) of each `SELECT` of the query, with its `WITH` queries and the queries joined by set operators.
 
@@ -142,7 +144,7 @@ element    ::= column_name type_text { column_constraint } | [ "CONSTRAINT" name
 
 | Language | Keys read |
 | :--- | :--- |
-| `hdbtable`, `hdbstructure` | `table.schemaName`; `table.columns` (`name`, `sqlType`, `length`, `precision`, `scale`, `nullable`); `table.primaryKey.pkcolumns` |
+| `hdbtable`, `hdbstructure` | `table.schemaName`; `table.columns` (`name`, `sqlType`, `length`, `precision`, `scale`, `nullable`, `unique`); `table.primaryKey.pkcolumns`; `table.indexes` (`unique`, `indexColumns`) |
 | `hdbview` | `schema`; `query` (the string value, read as a view's query, §2.1) |
 
 The type is `sqlType`, followed by `(<length>)` or `(<precision>, <scale>)` / `(<precision>)` when given. Column names of `table.columns` are taken as written (they are created quoted); the names of a `query` are SQL and normalize as §3.1.
@@ -312,6 +314,25 @@ The target path `<first>{.<step>}` is looked up by `<first>`, in this order:
 
 `select from <entity>.<association>` reads the entity through its association; the target is the entity.
 
+### 2.9 Unique keys
+
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "CREATE TABLE Statement (Data Definition)" § `<unique_specification>`, § `<unique_constraint_definition>`, "CREATE INDEX Statement (Data Definition)" § UNIQUE
+> Source: SAP HANA Deployment Infrastructure (HDI) Reference for SAP HANA Platform, "Constraints (.hdbconstraint)", "Indexes (.hdbindex)"
+> Source: SAP HANA HDBTable Syntax Reference, "Table Configuration Syntax"
+
+```ebnf
+column_unique ::= "UNIQUE" [ index_type ] ;                                                         (* after the column's type *)
+table_unique  ::= [ "CONSTRAINT" name ] "UNIQUE" [ index_type ] "(" column { "," column } ")" ;
+unique_index  ::= [ "CREATE" ] "UNIQUE" [ index_type ] "INDEX" name "ON" table_name "(" column [ "ASC" | "DESC" ] { "," column [ "ASC" | "DESC" ] } ")" ... ;   (* .hdbindex *)
+index_type    ::= "BTREE" | "CPBTREE" | "INVERTED" ( "HASH" | "VALUE" | "INDIVIDUAL" ) ;
+```
+
+No two rows of a table have the same values in all columns of a unique constraint or unique index; rows with `NULL` are the exception, and no comparison with `=` finds them.
+
+- **DDL tables:** one list per `UNIQUE` of a column or of the element list, in `uniqueKeys` of the table.
+- **`.hdbindex`** `[XSA]` `[HDI]` `[CLOUD]`: the HDI plug-in of `.hdbconstraint` takes foreign keys alone, and a unique constraint on an existing table is an index of its own. The file gives its table as a reference and the columns (`FileSchemaContent.uniqueKeys`, with `file` and `root`). An index without `UNIQUE`, and one over something else than plain columns, gives nothing.
+- **Classic tables** `[XSC]`: a column with `unique = true`, and each entry of `table.indexes` with `unique = true`.
+
 ---
 
 ## 3. Names
@@ -425,6 +446,10 @@ The objects that a view reads may be in other files, so the index works out the 
 - **Fields:** in a SQL view `type` is the SQL type, also of a column of a CDS entity. In a CDS view `type` is the type as the source writes it and `sqlType` the SQL type. `key` and `notNull` are not set. A CDS item whose path leads to no known column has no `sqlType`, since it may be a structure or an association; any other item is one column.
 - **Cycles:** a view that reads itself through others reads the columns that their files declare.
 
+### 3.9 Keys of a table
+
+`SchemaIndex.uniqueKeys(table)` gives the column lists that tell the rows of a table apart: the primary key, then the `uniqueKeys` of the table (§2.9), then the unique indexes of `.hdbindex` files that name it. The primary key is `primaryKey`, else the columns with `key`; a key element of a CDS entity that is an association or a structure stands for its columns, as in §3.4. Of several tables that an `.hdbindex` may name, those of its file's workspace folder come first (§3.4).
+
 ---
 
 ## 4. Building the Index
@@ -451,13 +476,13 @@ The watcher exists while the index is on, and ignores events for paths that disc
 
 ### 4.4 Diagnostics
 
-The SQLScript rules that read the procedure a `CALL` calls (`HANA-LINT-401` – `403`, `407`, `410`, `HANA-LINT-008`; `type-rules.md` §11.2), and the type model with the rules built on it (`HANA-LINT-407`, `408`, `410`, `411`): table types, `TABLE LIKE`, `ROW LIKE`, `LIKE <table>.<column>`, scalar functions and the columns of a query (`type-rules.md` §6.4, §8.2, §8.4), view columns included (§3.8), `HANA-LINT-414`, which compares the columns of a returned query with the declared table type (`type-rules.md` §15), `HANA-LINT-415`, which compares the column names of a query with the columns of the tables it reads (`type-rules.md` §16), `HANA-LINT-413`, which compares a table type name that the index does not hold with the names it holds (`type-rules.md` §14), and the row order rules that read a sorted view, table function or called procedure output of another file (`performance-rules.md` `HANA-LINT-009` ordered sources, `HANA-PERF-020` trigger 5; §2.7), take the index as an optional input of the analyzer (`AnalyzerOptions.schemaIndex`, with `schemaIndexFile`, the key of the analyzed document, whose own objects the rules skip). Without it they read the file alone: the command line and the tests stay usable without VS Code.
+The SQLScript rules that read the procedure a `CALL` calls (`HANA-LINT-401` – `403`, `407`, `410`, `HANA-LINT-008`; `type-rules.md` §11.2), and the type model with the rules built on it (`HANA-LINT-407`, `408`, `410`, `411`): table types, `TABLE LIKE`, `ROW LIKE`, `LIKE <table>.<column>`, scalar functions and the columns of a query (`type-rules.md` §6.4, §8.2, §8.4), view columns included (§3.8), `HANA-LINT-414`, which compares the columns of a returned query with the declared table type (`type-rules.md` §15), `HANA-LINT-415`, which compares the column names of a query with the columns of the tables it reads (`type-rules.md` §16), `HANA-LINT-413`, which compares a table type name that the index does not hold with the names it holds (`type-rules.md` §14), and the row order rules that read a sorted view, table function or called procedure output of another file (`performance-rules.md` `HANA-LINT-009` ordered sources, `HANA-PERF-020` trigger 5; §2.7), and the cross product rule, which reads the columns and keys of tables (`performance-rules.md` `HANA-PERF-023`; §3.9), take the index as an optional input of the analyzer (`AnalyzerOptions.schemaIndex`, with `schemaIndexFile`, the key of the analyzed document, whose own objects the rules skip). Without it they read the file alone: the command line and the tests stay usable without VS Code.
 
 | Event | Effect |
 | :--- | :--- |
 | An open document of a SQLScript language or a `.hdbview` is analyzed | The analysis reads the current index while `hanasql.sql.workspaceIndex` is `true`. |
 | Workspace analysis analyzes a closed file (`workspace-analysis.md` §3) | The same, with the file's URI as `schemaIndexFile`. Analyze Workspace first waits for a running build to end. |
-| The index changes: a file read again, a file or folder deleted, an open document's objects replaced, a build ending, the index emptied | The names whose signature changed are announced: a procedure or function whose kind, namespace, schema, parameters (name, mode, type, default, `order`, read in full), return type (`returns`), returned columns or table type, or `order` differ; a library whose members differ, with the names of those members; a table, view or table type whose kind, namespace, schema, columns (names, types, SQL types and `hidden`, read in full) or `order` differ, or that an extension starts or stops adding columns to (§3.5), or that moves between a CDS and a SQL file; a CDS type whose definition differs, by the same fields, or that an extension starts or stops adding columns to; the other CDS objects whose columns differ with that change, through types or foreign keys at any depth (§3.6, §3.7); a view whose query differs, and every view that reads one of these names, at any depth (§3.8); a synonym or synonym configuration whose target differs; and the synonyms, also through a chain, that lead to one of these names. Offsets, `NOT NULL`, relations and the keys of SQL tables do not count: no diagnostic reads them, and an edit that moves a declaration is no change. The keys of a CDS entity count, since associations to it store them. |
+| The index changes: a file read again, a file or folder deleted, an open document's objects replaced, a build ending, the index emptied | The names whose signature changed are announced: a procedure or function whose kind, namespace, schema, parameters (name, mode, type, default, `order`, read in full), return type (`returns`), returned columns or table type, or `order` differ; a library whose members differ, with the names of those members; a table, view or table type whose kind, namespace, schema, columns (names, types, SQL types and `hidden`, read in full) or `order` differ, or that an extension starts or stops adding columns to (§3.5), or that moves between a CDS and a SQL file; a table whose key columns or unique keys differ, and the table of an `.hdbindex` whose unique index differs (§2.9); a CDS type whose definition differs, by the same fields, or that an extension starts or stops adding columns to; the other CDS objects whose columns differ with that change, through types or foreign keys at any depth (§3.6, §3.7); a view whose query differs, and every view that reads one of these names, at any depth (§3.8); a synonym or synonym configuration whose target differs; and the synonyms, also through a chain, that lead to one of these names. Offsets, `NOT NULL` and relations do not count: no diagnostic reads them, and an edit that moves a declaration is no change. |
 | Names are announced | Every open document of a SQLScript language, and every `.hdbview`, that names one of them (for a Classic view, in the SQL of its `query`) is analyzed again, 200 ms later as after typing: a name of its text, after the last `::` and normalized (§3.1), or either part of a library member call (`lib:member`); or a name of its text that is close to one of them by the rule of `type-rules.md` §14.3, the same letters in another case included, since an object of a close name may give, change or take away a `HANA-LINT-413` suggestion. Every workspace result of a closed file that names one, or a close one, is analyzed again from disk, in the background (`workspace-analysis.md` §4). A name the text uses for something else (a variable, a column) only costs one more analysis. |
 
 ### 4.3 Settings
@@ -636,14 +661,14 @@ A relation gives no condition when
 
 | Module | Imports | Exports |
 | :--- | :--- | :--- |
-| `schema-extract.ts` | analyzer and formatter parsers (pure) | `INDEX_LANGUAGES`, `extractSchemaContent({ text, languageId, file, root, path })` (objects, synonym configurations, relations of `.hdbconstraint`, the declared namespace), `extractSchemaObjects` |
+| `schema-extract.ts` | analyzer and formatter parsers (pure) | `INDEX_LANGUAGES`, `extractSchemaContent({ text, languageId, file, root, path })` (objects, synonym configurations, relations of `.hdbconstraint`, unique keys of `.hdbindex`, the declared namespace), `extractSchemaObjects` |
 | `schema-relations.ts` | the tokenizers, the keyword sets, `schema-tokens.ts` (pure) | the readers of §2.8: foreign keys, `WITH ASSOCIATIONS`, the sources of a query, CDS associations and view sources |
 | `schema-tokens.ts` | the tokenizers (pure) | names, types, lists and brackets in SQL and CDS tokens |
 | `cds-types.ts` | the generated type catalog (pure) | `cdsSqlType`: the SQL type of a CDS element type (§2.4) |
 | `cds-columns.ts` | none (pure) | `CdsTypeTable`: the types and entities of a set of file contents; `expand` gives an object with the columns of §3.6 and §3.7, `changedSince` the names of the objects whose columns differ from those of an earlier table |
 | `query-shape.ts`, `cds-query-shape.ts` | the tokenizers, the keyword sets, `schema-tokens.ts`, `schema-relations.ts` (pure) | `readQuery`, `readSelect`, `readCtes`, `isQuery`, `fromSources`, `readSource`; `cdsViewQuery`: the items and sources of a query (§2.1, §2.4) |
 | `query-columns.ts` | none (pure) | the model of a query (`QueryShape`), `queryColumns`, `cteColumns`, `sourceColumns`: the columns a query returns, given those of the objects it reads (§3.8); `SystemViewReader`, `SystemView`; `reliableColumns`: what the diagnostics rely on of such columns (`type-rules.md` §6.4) |
-| `schema-index.ts` | `cds-columns.ts`, `query-columns.ts` (pure) | the model types, `SchemaIndex` (`set`, `delete`, `deleteUnder`, `keys`, `keysUnder`, `contentOf`, `version`, `objects`, `objectsOf`, `relations`, `relationsOf`, `lookup`, `resolve`, `resolveAll`, `follow`, `synonymTarget`, `localTarget`, `useSystemViews`, `systemView`, `synonymView`, `namespaceOf`, `hasAllColumns`, `knowsEveryColumn`, `resultOf`, `columnOwner`, `cdsTypes`, `withSynonymsOf`, `dependentsOf`), `changedSignatureNames`, `normalizeNamePart`, `quoteNamePart`, `referenceText` |
+| `schema-index.ts` | `cds-columns.ts`, `query-columns.ts` (pure) | the model types, `SchemaIndex` (`set`, `delete`, `deleteUnder`, `keys`, `keysUnder`, `contentOf`, `version`, `objects`, `objectsOf`, `relations`, `relationsOf`, `lookup`, `resolve`, `resolveAll`, `follow`, `synonymTarget`, `localTarget`, `useSystemViews`, `systemView`, `synonymView`, `namespaceOf`, `hasAllColumns`, `knowsEveryColumn`, `resultOf`, `uniqueKeys`, `columnOwner`, `cdsTypes`, `withSynonymsOf`, `dependentsOf`), `changedSignatureNames`, `normalizeNamePart`, `quoteNamePart`, `referenceText` |
 | `document-cache.ts` | none (pure) | `DocumentCache`, `defineSlot` |
 | `workspace-intellisense.ts` | the index, the SQL tokenizer, the keyword sets (pure) | `getWorkspaceCompletions`, `getWorkspaceHover`, `getWorkspaceSignatures`, `activeWorkspaceParameter`, `findWorkspaceDefinitions`, `workspaceDocumentSymbols` |
 | `column-scope.ts` | the index, the query readers, the keyword sets (pure) | `columnPlaceAt`: the references that a position reads (§6.3); `visibleSources`, `qualifiedSource`, `unqualifiedColumn`; `databaseObject`: the index object or system view of a reference. The system views come from the caller as a `SystemViewReader` (`src/sql/object-intellisense.ts`) |
@@ -653,6 +678,8 @@ A relation gives no condition when
 | `sql-order-by.ts` | the index, the SQLScript symbol table and callees (pure) | `findSortedResults`, `sortedItemsText`: the facts of §2.7 for the extractor; `analyzeRowOrder` reads `order` of the sources of a query and of called procedures |
 | `table-variable-columns.ts` | the query readers, the SQLScript symbol table and callees (pure) | `TableVariableColumns`: the columns of a table variable at an offset, and the certain ones (`type-rules.md` §6.5) |
 | `sqlscript-index-types.ts` | the index types, the SQLScript symbol table and typer (pure) | `IndexTypes`: table types, tables, views, scalar functions and the columns of a query for the typer (`type-rules.md` §6.4, §8.2) |
+| `sqlscript-queries.ts` | the query readers, the SQLScript symbol table and callees (pure) | `SqlScriptQueries`: the certain columns and the keys of what a query of the text names, and whether a bare name may be a variable |
+| `sql-cross-product.ts` | the query readers, `sqlscript-queries.ts` (pure) | `analyzeCrossProducts`: `HANA-PERF-023`, with the columns and keys of §3.9 (`performance-rules.md`) |
 | `sql-column-names.ts` | the query readers, the SQLScript symbol table and callees (pure) | `checkColumnNames`: the column names of the queries of a text (`type-rules.md` §16) |
 | `vscode-provider.ts` | `vscode` | passes the index to the analysis of open documents and analyzes them again on `onDidChangeSignatures` (§4.4); lends the index, `whenBuilt` and `onDidChangeSignatures` to workspace analysis (`vscode-workspace.ts`) |
 | `intellisense-core.ts`, `providers.ts` | — | `SqlIntelliSenseOptions.schemaIndex` carries the index into completion, hover and signature help; `providers.ts` registers the definition and document symbol providers |
@@ -664,6 +691,7 @@ A relation gives no condition when
 - Features that show relations: a database diagram.
 - Join conditions (§6.8) guessed from column names without a declared relation, and association paths in CDS views and in SQL (`orders:customer`).
 - Relations of objects the index does not hold (next item), `ALTER TABLE ... ADD CONSTRAINT`, the elements, types and associations that a CDS extension adds (§3.5 only notes that there are some), and the sources of table functions and procedures.
+- Unique indexes of CDS entities (`@Catalog.index`, `technical configuration`), and those that a `.sql` script creates.
 - Objects of `.sql` scripts (`CREATE TABLE` in a script), `.hdbmigrationtable`, `.hdbdropcreatetable`, calculation views, virtual tables and projection views.
 - Names that a query reads from a system view and that the catalog does not have: the columns differ between platforms and revisions.
 - The operators of a table variable (`:lt.INSERT(...)`), and the references of a hierarchical query (`START WITH`, `CONNECT BY`).
@@ -710,6 +738,8 @@ A relation gives no condition when
 `test/result-rules.test.ts`, without VS Code: `HANA-LINT-414` (`type-rules.md` §15). Each row of its table with the QuickFix text, for `RETURN` and an `OUT` parameter; set operations, `WITH`, subqueries, table variables that are returned or assigned to a parameter, a table type of another file, a `*` over each kind of source, and the silent cases. The `hidden` columns of a table: read from the file, left out of a `*`, named by a query, and announced when they change.
 
 `test/column-name-rules.test.ts`, without VS Code: `HANA-LINT-415` (`type-rules.md` §16). Each message with its QuickFix; names in each checked clause, in calls, `CASE` and windows; each kind of source, with and without the index; subqueries, `LATERAL`, `WITH`, set operations, joins in parentheses, DML, cursors and views, a Classic view included; every silent case of §16.3 and §16.4; incomplete text. The announced name of a table function whose columns change, and the names that a view reads.
+
+`test/cross-product-index.test.ts`, without VS Code: `HANA-PERF-023` with the index (`performance-rules.md`). Unqualified columns that one source has, that several, none or a variable may have, in `WHERE`, `ON` and nested queries, over each kind of source; keys of one and of several columns, unique constraints and unique indexes, fixed values and the comparisons that fix nothing, each kind of join, tables that are not certain; every case against the result without the index. The unique keys of each declaration of §2.9, the order of §3.9 and the preference for the workspace folder, and the announced names.
 
 `test/type-name-rules.test.ts`, without VS Code: `HANA-LINT-413` (`type-rules.md` §14) in each position, positive and negative: a close name, an exact match, a name with nothing close, a name of another schema, namespaced, quoted and case-only names, a close namespace, a tie, a synonym and an object of another kind of the written name, a name the text creates, a table variable after `LIKE`, a candidate only in the analyzed file; the QuickFix text; without the index. The names a close object announces when it is added, removed or joined by a second as close, a name in another letter case, and an unrelated or short name, against the names the document reads (`readsAny`).
 
