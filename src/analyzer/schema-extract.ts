@@ -349,7 +349,10 @@ function ddlObject(text: string, base: Base, kind: 'table' | 'view' | 'tableType
   }
   if (kind === 'tableType') {
     if (up(code[j]) !== 'AS' || up(code[j + 1]) !== 'TABLE' || code[j + 2]?.text !== '(') return { objects: [head] };
-    return { objects: [{ ...head, columns: elementColumns(code, j + 2, closeOf(code, j + 2)), columnsComplete: true }] };
+    const close = closeOf(code, j + 2);
+    const key = findTop(code, close + 1, stop, 'SEARCH');
+    const searchKey = key >= 0 && up(code[key + 1]) === 'KEY' ? { searchKey: true as const } : {};
+    return { objects: [{ ...head, columns: elementColumns(code, j + 2, close), columnsComplete: true, ...searchKey }] };
   }
   // view: an explicit column list, or the select list
   let listed: IndexedColumn[] | undefined;

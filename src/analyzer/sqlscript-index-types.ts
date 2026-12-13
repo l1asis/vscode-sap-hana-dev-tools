@@ -159,6 +159,15 @@ export class IndexTypes implements SqlTypeSource, TableObjects {
     return { kind: 'table', ...this.columnsOf(o) };
   }
 
+  /**
+   * Whether the one table type or table that `ref` names, as the type of a variable, sorts its rows by a search key;
+   * `undefined` when it is not certain which one it names.
+   */
+  hasSearchKey(ref: ObjectReference): boolean | undefined {
+    const o = this.one(ref, ['tableType', 'table']);
+    return o && o.searchKey === true;
+  }
+
   columns(ref: ObjectReference, source?: QuerySource): ResultColumns | undefined {
     const o = this.one(ref, ['table', 'view', 'function']);
     const result = o && this.source!.index.resultOf(o);

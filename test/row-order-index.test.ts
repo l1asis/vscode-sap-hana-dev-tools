@@ -428,6 +428,70 @@ test('HANA-LINT-009: no QuickFix when the table type is unknown or of another wi
   }
 });
 
+// ---- HANA-LINT-009 trigger 3: positional reads of a table variable -------------------------------------------------
+
+test('HANA-LINT-009: a fixed row of a table variable that a sorted source of another file fills', () => {
+  const cases: Array<[string[], string, string]> = [
+    [['lt = SELECT order_id AS id, placed_at FROM "app::v_recent";'], 'the view "app::v_recent"', 'placed_at DESC'],
+    [['lt = SELECT * FROM "app::s_recent" WHERE order_id > 5;'], 'the view "app::s_recent"', 'placed_at DESC'],
+    [['lt = SELECT * FROM "app::model.Recent";'], 'the view "app::model.Recent"', '"placedAt" desc'],
+    [['lt = SELECT id FROM "app::tf_top"();'], 'the function "app::tf_top"', 'placed'],
+    [['CALL "app::p_sorted"(\'EU\', lt_rows);', 'lt = SELECT id FROM :lt_rows;'], "'lt_rows'", 'placed DESC'],
+  ];
+  for (const [fill, label, items] of cases) {
+    const body = [...fill, 'ev_n = :lt.id[1];'];
+    const text = caller(...body);
+    const [d, ...rest] = findings(text, undefined, 'hdbprocedure');
+    // The output of the called procedure is explained: no HANA-PERF-020 trigger 5.
+    assert.deepEqual(rest, [], text);
+    assert.equal(`${d.ruleId}@${text.slice(d.start, d.end)}`, 'HANA-LINT-009@:lt.id[1]');
+    assert.ok(d.message.includes(`does not keep the ORDER BY of ${label}. Add`), d.message);
+    const query = fill[fill.length - 1];
+    const fixed = applyTextEdits(text, d.fixes[0].edits);
+    assert.equal(fixed, caller(...fill.slice(0, -1), query.replace(/;$/, ` ORDER BY ${items};`), 'ev_n = :lt.id[1];'));
+    assert.deepEqual(summary(fixed, undefined, 'hdbprocedure'), [], fixed);
+  }
+});
+
+test('HANA-LINT-009: no positional read without a certain source', () => {
+  const text = caller('lt = SELECT order_id AS id FROM "app::v_recent";', 'ev_n = :lt.id[1];');
+  assert.deepEqual(findings(text, null, 'hdbprocedure'), []);
+  for (const body of [
+    ['lt = SELECT order_id AS id FROM "app::v_plain";', 'ev_n = :lt.id[1];'],
+    ['lt = SELECT order_id AS id, placed_at FROM "app::v_recent" ORDER BY placed_at DESC;', 'ev_n = :lt.id[RECORD_COUNT(:lt)];'],
+    // Read straight from the output: the called procedure's rows keep their positions.
+    ['CALL "app::p_sorted"(\'EU\', lt_rows);', 'ev_n = :lt_rows.id[1];'],
+  ]) {
+    assert.deepEqual(summary(caller(...body), undefined, 'hdbprocedure'), [], body[0]);
+  }
+});
+
+test('HANA-LINT-009: positional reads of a variable with a table type of another file', () => {
+  const type = (text: string): SchemaIndex => indexOf({ ...FILES, 'src/tt.hdbtabletype': ['hdbtabletype', text] });
+  const plain = type('TYPE "app::tt" AS TABLE (id INTEGER)');
+  const sorted = type('TYPE "app::tt" AS TABLE (id INTEGER) SQLSCRIPT SEARCH KEY (id)');
+  const reading = (declared: string): string =>
+    caller(`DECLARE lt ${declared};`, 'lt = SELECT order_id AS id FROM "app::v_recent";', 'ev_n = :lt.id[1];');
+  for (const declared of ['"app::tt"', 'TABLE LIKE "app::tt"', 'TABLE LIKE "app::t_orders"']) {
+    assert.deepEqual(summary(reading(declared), plain, 'hdbprocedure'), ['HANA-LINT-009@:lt.id[1]'], declared);
+  }
+  // SAP HANA sorts the rows of a sorted table variable at every assignment.
+  assert.deepEqual(summary(reading('"app::tt"'), sorted, 'hdbprocedure'), []);
+  assert.deepEqual(summary(reading('TABLE LIKE "app::tt"'), sorted, 'hdbprocedure'), []);
+  assert.deepEqual(summary(reading('"app::tt" SEARCH KEY (id)'), plain, 'hdbprocedure'), []);
+  assert.deepEqual(summary(reading('"app::tt_unknown"'), plain, 'hdbprocedure'), []);
+});
+
+test('searchKey: a sorted table type, whose change announces the name', () => {
+  const read = (text: string) => extractSchemaContent({ text, languageId: 'hdbtabletype', file: `${ROOT}/x`, root: ROOT, path: 'x' });
+  const plain = read('TYPE "app::tt" AS TABLE ("SEARCH" INTEGER, id INTEGER)');
+  const sorted = read('TYPE "app::tt" AS TABLE ("SEARCH" INTEGER, id INTEGER) SQLSCRIPT SEARCH KEY (id);');
+  assert.equal(plain.objects[0].searchKey, undefined);
+  assert.equal(sorted.objects[0].searchKey, true);
+  assert.deepEqual(sorted.objects[0].columns?.map((c) => c.name), ['SEARCH', 'ID']);
+  assert.deepEqual([...changedSignatureNames(plain, sorted)], ['tt']);
+});
+
 // ---- procedures of the same file (no index needed) -----------------------------------------------------------------
 
 /** Two procedures of one `.sql` file: a sorting callee (or `callee`) and a caller with `body`. */
