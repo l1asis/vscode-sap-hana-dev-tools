@@ -2119,6 +2119,65 @@
       {
         "id": "rCode",
         "description": "Other R code (names, brackets) in a LANGUAGE R routine body."
+      },
+      {
+        "id": "sqlTableVariable",
+        "superType": "variable",
+        "description": "A table variable of a SQLScript routine."
+      },
+      {
+        "id": "sqlCursor",
+        "superType": "variable",
+        "description": "A cursor of a SQLScript routine."
+      },
+      {
+        "id": "sqlCondition",
+        "superType": "variable",
+        "description": "A condition of a SQLScript routine."
+      },
+      {
+        "id": "sqlTable",
+        "description": "The name of a table in SQL."
+      },
+      {
+        "id": "sqlView",
+        "description": "The name of a view in SQL."
+      },
+      {
+        "id": "sqlTableType",
+        "description": "The name of a table type in SQL."
+      },
+      {
+        "id": "sqlFunction",
+        "description": "The name of a user-defined function in SQL."
+      },
+      {
+        "id": "sqlProcedure",
+        "description": "The name of a procedure in SQL."
+      },
+      {
+        "id": "sqlLibrary",
+        "description": "The name of a SQLScript library."
+      },
+      {
+        "id": "sqlSequence",
+        "description": "The name of a sequence in SQL."
+      },
+      {
+        "id": "sqlObject",
+        "description": "The name of a database object in SQL that is not in the workspace index."
+      },
+      {
+        "id": "sqlRoutine",
+        "description": "The name of a called procedure or function in SQL that is not in the workspace index."
+      },
+      {
+        "id": "sqlName",
+        "description": "A column, alias or parameter name in SQL that is also a keyword."
+      },
+      {
+        "id": "sqlKeyword",
+        "description": "A SQL keyword of a clause that a line break or a comment splits."
       }
     ],
     "semanticTokenScopes": [
@@ -2147,6 +2206,49 @@
           ],
           "rCode": [
             "meta.embedded.block.r"
+          ],
+          "sqlTableVariable": [
+            "variable.other.readwrite.table.hanasql"
+          ],
+          "sqlCursor": [
+            "variable.other.readwrite.cursor.hanasql"
+          ],
+          "sqlCondition": [
+            "variable.other.readwrite.condition.hanasql"
+          ],
+          "sqlTable": [
+            "entity.name.type.object.table.hanasql"
+          ],
+          "sqlView": [
+            "entity.name.type.object.view.hanasql"
+          ],
+          "sqlTableType": [
+            "entity.name.type.object.table-type.hanasql"
+          ],
+          "sqlFunction": [
+            "entity.name.function.object.function.hanasql"
+          ],
+          "sqlProcedure": [
+            "entity.name.function.object.procedure.hanasql"
+          ],
+          "sqlLibrary": [
+            "entity.name.type.object.library.hanasql"
+          ],
+          "sqlSequence": [
+            "entity.name.type.object.sequence.hanasql"
+          ],
+          "sqlObject": [
+            "entity.name.type.object.hanasql"
+          ],
+          "sqlRoutine": [
+            "entity.name.function.object.hanasql"
+          ],
+          "sqlName": [
+            "meta.embedded.block.hanasql",
+            "variable.other.column.hanasql"
+          ],
+          "sqlKeyword": [
+            "keyword.other.clause.hanasql"
           ]
         }
       }

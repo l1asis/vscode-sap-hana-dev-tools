@@ -1,0 +1,577 @@
+/**
+ * The names of a SQL or SQLScript text `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`: which words are columns, aliases, parameter
+ * labels or database objects, where the position alone makes that certain. Most SAP HANA keywords are not reserved, so
+ * `type`, `date`, `key` or `comment` may be either.
+ *
+ * One pass over the tokens keeps a clause per parenthesis level, so incomplete statements read as far as they go and the
+ * work grows with the length of the text. A word without a certain position gets no entry: it is a keyword, or a name
+ * that the reader does not know.
+ *
+ * Spec: docs/specs/grammars/sql-sqlscript.md §3.4.6. Pure TypeScript, no `vscode` import.
+ */
+import { KEYWORDS, RESERVED, TYPES } from '../formatter/keywords';
+import type { Token } from '../formatter/tokenizer';
+import { isColumnName, openParen, type Paren } from './column-slots';
+import { SYS_FUNCTIONS } from './function-signatures';
+import {
+  COLUMN_LIST_CONSTRAINT_STARTERS,
+  COLUMN_SLOT_PREV,
+  COMPOUND_BOUNDARY_PREV_WORDS,
+  DDL_KEYWORDS,
+  DROP_NAME_NOUNS,
+  HIERARCHY_CLAUSE_FUNCTIONS,
+  JOIN_STARTERS,
+  NON_ALIAS,
+  QUERY_CLAUSES,
+  SET_OPERATORS,
+  TABLE_CONSTRAINT_STARTERS,
+  TABLE_VARIABLE_METHODS,
+} from './keyword-sets';
+import { normalizeNamePart } from './schema-index';
+import { closeOf, isName, splitTop, up } from './schema-tokens';
+
+/** `definition`: the name that a `CREATE` statement or an HDI artifact defines. */
+export type SqlNameRole = 'column' | 'alias' | 'parameter' | 'object' | 'definition';
+
+/** What the position of a database object takes. `query`: the name is that of a `WITH` query of the statement. */
+export type SqlObjectRole = 'relation' | 'table-function' | 'procedure' | 'sequence' | 'library' | 'query';
+
+/** A reference to a database object: the tokens `[first, last]` of `<part> {. <part>}`, with a `::` part at the end. */
+export interface SqlObjectName {
+  readonly role: SqlObjectRole;
+  readonly tokens: readonly Token[];
+}
+
+export interface SqlNames {
+  /** The role of each word and double-quoted identifier that is a name, by its start. */
+  readonly names: ReadonlyMap<number, SqlNameRole>;
+  /** The references to database objects, in text order. */
+  readonly objects: readonly SqlObjectName[];
+}
+
+/**
+ * `list`: a select list. `from`: table references. `on`: the condition of a join. `expression`: any other operands.
+ * `with`: the names of the `WITH` queries. `other`: nothing that the reader takes names from.
+ */
+type Clause = 'list' | 'from' | 'on' | 'expression' | 'with' | 'other';
+
+/** A statement or a parenthesis in it. */
+interface Level {
+  clause: Clause;
+  /** The parenthesis of an expression; absent at the level of a statement or a query. */
+  readonly paren?: Paren;
+  /** A `SELECT` came before: `FROM` starts its table references. */
+  query: boolean;
+  /** The statement changes a table: `SET` starts its assignments, `USING` a table reference. */
+  target: boolean;
+  /** The next token starts a table reference, or a `WITH` query. */
+  item: boolean;
+  /** That table reference is the changed table of `INSERT INTO` or `UPDATE`: a list of columns may follow it. */
+  changed: boolean;
+  /** Index of the last token of a table reference: an alias may follow it. */
+  itemEnd: number;
+  /** Open `CASE` expressions. */
+  cases: number;
+}
+
+const level = (clause: Clause, paren?: Paren): Level => ({ clause, ...(paren ? { paren } : {}), query: false, target: false, item: false, changed: false, itemEnd: -1, cases: 0 });
+
+const NILADIC: ReadonlySet<string> = new Set([...SYS_FUNCTIONS].flatMap(([name, entries]) => (entries.some((f) => f.kind === 'niladic') ? [name] : [])));
+
+/** Words that are no name without double quotes, wherever they stand. `DEFAULT` stands for a value (`VALUES (DEFAULT)`). */
+const isKeyword = (w: string): boolean => RESERVED.has(w) || NILADIC.has(w) || w === 'DEFAULT';
+
+/** A statement may start after `t`. */
+const startsAfter = (t: Token | undefined): boolean => !t || t.text === ';' || COMPOUND_BOUNDARY_PREV_WORDS.has(up(t));
+
+class NameReader {
+  readonly names = new Map<number, SqlNameRole>();
+  readonly objects: SqlObjectName[] = [];
+  private levels: Level[] = [level('other')];
+  /** Index of the `(` of a list of column names or definitions that the tokens before it announce. */
+  private listAt = -1;
+  /** The `WITH` queries of the statement, normalized. */
+  private readonly queries = new Set<string>();
+
+  constructor(private readonly code: readonly Token[]) {}
+
+  private top(): Level {
+    return this.levels[this.levels.length - 1];
+  }
+
+  private mark(i: number, role: SqlNameRole): void {
+    const t = this.code[i];
+    if (isName(t) && !RESERVED.has(up(t)) && !this.names.has(t.start)) this.names.set(t.start, role);
+  }
+
+  /** The index of the last part of the name `<part> {. <part>}` at `i`. */
+  private pathEnd(i: number): number {
+    let last = i;
+    while (this.code[last + 1]?.text === '.' && isName(this.code[last + 2])) last += 2;
+    return last;
+  }
+
+  run(): void {
+    const { code } = this;
+    for (let k = 0; k < code.length; k++) {
+      const t = code[k];
+      if (t.text === ';') {
+        this.levels = [level('other')];
+        this.listAt = -1;
+        this.queries.clear();
+      } else if (t.text === '(') this.open(k);
+      else if (t.text === ')') {
+        if (this.levels.length > 1) this.levels.pop();
+        const top = this.top();
+        if (top.clause === 'from' && !top.item) top.itemEnd = k;
+      } else if (t.text === ',') this.comma();
+      else if (isName(t) && !this.isVariable(k)) k = this.name(k);
+      else if (this.top().item) {
+        this.top().item = false;
+        // `FROM :lt o`, `FROM :"Lt" o`; not `FOR PORTION OF APPLICATION_TIME FROM '...' TO '...'`
+        if (!this.isVariable(k)) continue;
+        if (t.type !== 'var') k++;
+        this.top().itemEnd = k;
+      }
+    }
+  }
+
+  private isVariable(k: number): boolean {
+    const t = this.code[k];
+    return t.type === 'var' || (t.text === ':' && this.code[k + 1]?.type === 'qident' && this.code[k + 1].start === t.end);
+  }
+
+  private comma(): void {
+    const top = this.top();
+    if (top.paren) top.paren.argument++;
+    else if (top.cases === 0 && (top.clause === 'from' || top.clause === 'on')) this.item(top, 'from');
+    else if (top.clause === 'with') top.item = true;
+  }
+
+  /** The statement changes the table that the next token names. */
+  private changes(top: Level): void {
+    top.target = true;
+    this.item(top, 'from');
+    top.changed = true;
+  }
+
+  private item(top: Level, clause: 'from' | 'with'): void {
+    top.clause = clause;
+    top.item = true;
+    top.itemEnd = -1;
+  }
+
+  // ---- parentheses ---------------------------------------------------------------------------------------------------
+
+  private open(k: number): void {
+    const { code } = this;
+    const top = this.top();
+    const prev = up(code[k - 1]);
+    if (k === this.listAt || this.announcesList(k, prev)) this.columnList(k);
+    const next = up(code[k + 1]);
+    if (top.item) {
+      // a derived table, or a join in parentheses
+      top.item = false;
+      let first = k + 1;
+      while (code[first]?.text === '(') first++;
+      const inner = level('other');
+      if (!/^(?:SELECT|WITH)$/.test(up(code[first]))) this.item(inner, 'from');
+      this.levels.push(inner);
+    } else if (next === 'SELECT' || next === 'WITH') this.levels.push(level('other'));
+    else if (top.clause === 'list' || top.clause === 'on' || top.clause === 'expression') this.levels.push(level('expression', openParen(code, k, 0, isKeyword)));
+    else if (prev === 'CHECK') this.levels.push(level('expression', { argument: 0 }));
+    else if (top.clause === 'from' && !this.isSpecialCall(k - 1)) this.levels.push(level('expression', { argument: 0, tables: true }));
+    else this.levels.push(level('other'));
+  }
+
+  /** The call of the function at `i` takes clauses rather than arguments, or it is no call. */
+  private isSpecialCall(i: number): boolean {
+    const w = up(this.code[i]);
+    return !isName(this.code[i]) || NON_ALIAS.has(w) || HIERARCHY_CLAUSE_FUNCTIONS.has(w) || SYS_FUNCTIONS.has(w);
+  }
+
+  /** `PRIMARY KEY (`, `UNIQUE (`, `PARTITION BY HASH (`, `JOIN t USING (`, `INSERT (` of `MERGE`, `TABLE (`, `ADD (`. */
+  private announcesList(k: number, prev: string): boolean {
+    if (this.code[k - 2]?.text === '.') return false;
+    switch (prev) {
+      case 'KEY':
+      case 'UNIQUE':
+      case 'HASH':
+      case 'RANGE':
+      case 'INSERT':
+      case 'ADD':
+      case 'TABLE':
+        return true;
+      case 'USING':
+        return this.top().clause === 'from';
+      default:
+        return false;
+    }
+  }
+
+  /** The column names and definitions of the list `(` `open` ... `)`. */
+  private columnList(open: number): void {
+    const { code } = this;
+    for (const [s, e] of splitTop(code, open + 1, closeOf(code, open))) {
+      const w = up(code[s]);
+      if (s >= e || !isName(code[s]) || RESERVED.has(w) || code[s + 1]?.text === '.') continue;
+      // a name alone, with its order, or with a type after it
+      const alone = e === s + 1 || (e === s + 2 && /^(?:ASC|DESC)$/.test(up(code[s + 1])));
+      if (alone || (isName(code[s + 1]) && !TABLE_CONSTRAINT_STARTERS.has(w) && !COLUMN_LIST_CONSTRAINT_STARTERS.has(w))) this.mark(s, 'column');
+    }
+  }
+
+  // ---- names ---------------------------------------------------------------------------------------------------------
+
+  /** Reads the name or keyword at `k`; returns the index of its last token. */
+  private name(k: number): number {
+    const { code } = this;
+    const top = this.top();
+    // `:lt.type`, `f(x).type`; `:lt.DELETE(...)` is a method
+    if (code[k - 1]?.text === '.') {
+      const last = this.pathEnd(k);
+      const call = code[last + 1]?.text === '(';
+      for (let i = k; i <= last; i += 2) if (!(i === last && (call || TABLE_VARIABLE_METHODS.has(up(code[i]))))) this.mark(i, 'column');
+      return last;
+    }
+    // `f(x => 1)`; not the type of a parameter (`DO (IN x INT => 1)`)
+    if (code[k + 1]?.text === '=>' && /^[(,]$/.test(code[k - 1]?.text ?? '')) {
+      this.mark(k, 'parameter');
+      return k;
+    }
+    const last = this.pathEnd(k);
+    if (top.item) {
+      const end = top.clause === 'with' ? this.withQuery(k, top) : this.relation(k, last, top);
+      if (end >= 0) return end;
+    }
+    if (last > k) return this.path(k, last);
+    if (this.isOperand(k, top)) {
+      this.mark(k, 'column');
+      return k;
+    }
+    if (this.isAlias(k, top)) {
+      this.mark(k, 'alias');
+      if (top.clause === 'from' && code[k + 1]?.text === '(') this.listAt = k + 1;
+      top.itemEnd = -1;
+      return k;
+    }
+    return code[k].type === 'word' ? this.keyword(k, up(code[k]), top) : k;
+  }
+
+  /** `<part>.<part>` outside an object position: a column with its qualifier, a sequence value, or a function. */
+  private path(k: number, last: number): number {
+    const { code } = this;
+    const sequence = last > k && /^(?:NEXTVAL|CURRVAL)$/.test(up(code[last]));
+    const call = code[last + 1]?.text === '(';
+    for (let i = k; i <= last; i += 2) if (i < last || !call) this.mark(i, sequence ? 'object' : 'column');
+    if (sequence) this.objects.push({ role: 'sequence', tokens: code.slice(k, last - 1) });
+    return last;
+  }
+
+  /** The operand of an expression at `k`, when it is certain to be a column (`column-slots.ts`). */
+  private isOperand(k: number, top: Level): boolean {
+    if (top.clause !== 'list' && top.clause !== 'on' && top.clause !== 'expression') return false;
+    const { code } = this;
+    const prev = up(code[k - 1]);
+    // `JSON_QUERY(... WITH WRAPPER)`
+    if (prev === 'WITH') return false;
+    // `SCORE('x' IN c EXACT ...)`, `LOCATE_REGEXPR('x' IN c FROM 2)`
+    if (prev === 'IN' && top.paren?.call) return !isKeyword(up(code[k]));
+    // `CAST(a AS DATE)`
+    if (code[k - 1]?.text === '(' && up(code[k - 2]) === 'CAST' && up(code[k + 1]) === 'AS') return !isKeyword(up(code[k]));
+    const next = code[k + 1]?.text;
+    const end = next === ';' || next === ']' ? k + 1 : code.length;
+    // the argument of a user-defined function may be a table: a name in any case
+    const paren = top.paren?.tables ? { argument: top.paren.argument } : top.paren;
+    return isColumnName(code, [k, k], [0, end], paren, top.clause === 'list' && !top.paren && top.cases === 0, isKeyword);
+  }
+
+  /** `true` at an alias of a select item or of a table reference, with or without `AS`. */
+  private isAlias(k: number, top: Level): boolean {
+    if (top.cases > 0) return false;
+    const { code } = this;
+    const w = up(code[k]);
+    const as = up(code[k - 1]) === 'AS';
+    if (w && RESERVED.has(w)) return false;
+    const next = code[k + 1];
+    // `MEASURES (SUM(a) AS total)` of a hierarchy function; not `CAST(f(x) AS DATE)`
+    if (top.paren || top.clause === 'other') return as && this.levels.length > 1 && code[k - 2]?.text === ')' && /^[),]$/.test(next?.text ?? '') && !TYPES.has(w);
+    if (top.clause === 'list') {
+      const ends = !next || next.text === ',' || next.text === ';' || next.text === ')' || up(next) === 'FROM' || up(next) === 'INTO';
+      if (!ends) return false;
+      return as || (!NON_ALIAS.has(w) && this.endsOperand(k - 1));
+    }
+    if (top.clause !== 'from' || top.itemEnd < 0) return false;
+    // `t AS OF COMMIT ID 1`, `t FOR SYSTEM_TIME AS OF ...`
+    if (as) return top.itemEnd === k - 2 && w !== 'OF';
+    if (top.itemEnd !== k - 1 || NON_ALIAS.has(w)) return false;
+    const n = up(next);
+    return !next || /^[;,)]$/.test(next.text) || RESERVED.has(n) || NON_ALIAS.has(n) || JOIN_STARTERS.includes(n) || QUERY_CLAUSES.includes(n);
+  }
+
+  /** `true` when the token at `i` ends an operand, so that the word after it is an alias. */
+  private endsOperand(i: number): boolean {
+    const t = this.code[i];
+    if (!t) return false;
+    if (t.type === 'op') return false;
+    if (t.type === 'punct') return t.text === ')' || t.text === ']';
+    if (t.type !== 'word') return true;
+    const w = up(t);
+    return w === 'END' || this.names.has(t.start) || (!RESERVED.has(w) && !COLUMN_SLOT_PREV.has(w) && !NON_ALIAS.has(w));
+  }
+
+  // ---- object positions ----------------------------------------------------------------------------------------------
+
+  /** The table reference at `k`; returns the index of its last token, or `-1` when there is none. */
+  private relation(k: number, last: number, top: Level): number {
+    const { code } = this;
+    const w = up(code[k]);
+    if (last === k && w === 'LATERAL') return k;
+    const { changed } = top;
+    top.item = false;
+    top.changed = false;
+    if (last === k && RESERVED.has(w)) return -1;
+    const call = code[this.objectEnd(last) + 1]?.text === '(' && !changed;
+    // `FROM JSON_TABLE(...)`, `FROM SYS.F(...)`
+    if (call && (last === k || (last === k + 2 && w === 'SYS')) && this.isSpecialCall(last)) return last;
+    const end = this.object(call ? 'table-function' : 'relation', k, last);
+    top.itemEnd = end;
+    if (changed && code[end + 1]?.text === '(') this.listAt = end + 1;
+    return end;
+  }
+
+  /** The end of a name whose last part is at `last`: the `::` part of an undelimited `app::orders` is a token of its own. */
+  private objectEnd(last: number): number {
+    const t = this.code[last + 1];
+    return t?.type === 'sysvar' && t.start === this.code[last].end ? last + 1 : last;
+  }
+
+  /**
+   * Records the database object `[k, last]`; returns the index of its last token. A built-in object is none: the grammar
+   * knows its name (`CALL SPARQL_EXECUTE(...)`, `SYS.SQLSCRIPT_LOGGING_TABLE_TYPE`), and so is a library member.
+   */
+  private object(role: SqlObjectRole, k: number, last: number): number {
+    for (let i = k; i <= last; i += 2) this.mark(i, 'object');
+    const end = this.objectEnd(last);
+    const w = up(this.code[last]);
+    const next = this.code[end + 1];
+    if (w.includes(':') || (next && next.start === this.code[end].end && (next.type === 'var' || next.text === ':'))) return end;
+    if ((last === k || (last === k + 2 && normalizeNamePart(this.code[k].text) === 'SYS')) && (/^SQLSCRIPT_/.test(w) || (role === 'procedure' && SYS_FUNCTIONS.has(w)))) return end;
+    if (role === 'relation' && end === k && this.queries.has(normalizeNamePart(this.code[k].text))) role = 'query';
+    this.objects.push({ role, tokens: this.code.slice(k, end + 1) });
+    return end;
+  }
+
+  /** The object after the keyword at `k`: `CALL <name>`, `REFERENCES <name>`. */
+  private objectAfter(k: number, role: SqlObjectRole): number {
+    const { code } = this;
+    const i = k + 1;
+    if (!isName(code[i])) return k;
+    const last = this.pathEnd(i);
+    if (last === i && RESERVED.has(up(code[i]))) return k;
+    return this.object(role, i, last);
+  }
+
+  /** `SEARCH <column> FROM`, `SEARCH NEAREST NEIGHBORS <n> <column> FROM` of a text mining function. */
+  private isSearched(k: number): boolean {
+    return [k - 2, k - 5].some((i) => up(this.code[i]) === 'SEARCH');
+  }
+
+  /** The table after the `ON` at `k`: `INDEX i ON t (a)`, `AFTER INSERT ON t FOR EACH ROW`, `GRANT SELECT ON t TO u`. */
+  private tableOn(k: number, prev: string): number {
+    const { code } = this;
+    if (!isName(code[k + 1])) return k;
+    const last = this.pathEnd(k + 1);
+    const after = this.objectEnd(last) + 1;
+    const next = up(code[after]);
+    const trigger = /^(?:REFERENCING|BEGIN)$/.test(next) || (next === 'FOR' && up(code[after + 1]) === 'EACH');
+    const granted = /^(?:SELECT|INSERT|UPDATE|DELETE)$/.test(prev) && /^(?:TO|FROM)$/.test(next);
+    const columns = code[after]?.text === '(';
+    if (!trigger && !granted && !columns) return k;
+    const end = this.objectAfter(k, 'relation');
+    if (columns && end > k) this.listAt = after;
+    return end;
+  }
+
+  /** The name of a `WITH` query at `k`; returns its index, or `-1` when it is none (`WITH HINT (...)`). */
+  private withQuery(k: number, top: Level): number {
+    const { code } = this;
+    top.item = false;
+    const w = up(code[k]);
+    if (w && RESERVED.has(w)) return -1;
+    const list = code[k + 1]?.text === '(';
+    const as = list ? closeOf(code, k + 1) + 1 : k + 1;
+    if (up(code[as]) !== 'AS' || code[as + 1]?.text !== '(') {
+      if (!this.names.has(code[k - 1]?.start ?? -1)) top.clause = 'other';
+      return -1;
+    }
+    this.mark(k, 'alias');
+    this.queries.add(normalizeNamePart(code[k].text));
+    if (list) this.listAt = k + 1;
+    return k;
+  }
+
+  // ---- keywords ------------------------------------------------------------------------------------------------------
+
+  /** Moves to the clause that the keyword at `k` starts; returns the index of the last token read. */
+  private keyword(k: number, w: string, top: Level): number {
+    const { code } = this;
+    const prev = up(code[k - 1]);
+    if (w === 'CASE') top.cases++;
+    else if (w === 'END' && top.cases > 0) top.cases--;
+    if (top.cases > 0) return k;
+    switch (w) {
+      case 'SELECT':
+        // `GRANT SELECT, INSERT ON t`, `GRANT INSERT, SELECT ON t`
+        if (code[k + 1]?.text === ',' || up(code[k + 1]) === 'ON' || code[k - 1]?.text === ',') return k;
+        Object.assign(top, level('list'), { query: true, target: top.target });
+        return k;
+      case 'FROM':
+        if (top.paren || (prev === 'DISTINCT' && /^(?:IS|NOT)$/.test(up(code[k - 2])))) return k;
+        if (prev === 'DELETE' || prev === 'HISTORY') {
+          top.target = true;
+          this.item(top, 'from');
+        } else if (top.query || top.target || this.isSearched(k)) this.item(top, 'from');
+        return k;
+      case 'JOIN':
+        // also `WITH ASSOCIATIONS (MANY TO ONE JOIN t AS a ON ...)`, `HIERARCHY_..._AGGREGATE(SOURCE h JOIN t ON ...)`;
+        // not `ALTER TABLE t CLEAR COLUMN JOIN DATA STATISTICS`
+        if (prev !== 'COLUMN') this.item(top, 'from');
+        return k;
+      case 'ON':
+        if (top.clause === 'from') top.clause = 'on';
+        // `INDEX i ON t (a, b)`, `STATISTICS ON t (a)`
+        else if (top.clause === 'other') return this.tableOn(k, prev);
+        return k;
+      case 'WHERE':
+      case 'HAVING':
+        top.clause = 'expression';
+        return k;
+      case 'GROUP':
+      case 'ORDER':
+        if (!top.paren && prev !== 'WITHIN') top.clause = 'other';
+        return k;
+      case 'BY':
+        // `PARTITION BY` of a window; that of a table starts a partition specification
+        if (/^(?:GROUP|ORDER)$/.test(prev) || (prev === 'PARTITION' && top.paren)) top.clause = 'expression';
+        return k;
+      case 'WHEN':
+        // `WHEN [NOT] MATCHED` of `MERGE`
+        if (!top.paren) top.clause = 'other';
+        return k;
+      case 'SET':
+        if (top.target || prev === 'UPDATE') top.clause = 'expression';
+        return k;
+      case 'VALUES':
+        // not `PARTITION VALUES = 10`
+        if (code[k + 1]?.text === '(') top.clause = 'expression';
+        return k;
+      case 'EXPORT':
+        // `EXPORT INTO '...' FROM t`
+        top.query = true;
+        return k;
+      case 'LIKE':
+        // `CREATE TABLE t LIKE s`; not `WHERE a LIKE b` or `DECLARE a LIKE t.c`
+        return this.names.get(code[k - 1]?.start ?? -1) === 'definition' ? this.objectAfter(k, 'relation') : k;
+      case 'INTO':
+        if (/^(?:INSERT|MERGE|UPSERT|REPLACE)$/.test(prev)) {
+          this.changes(top);
+        } else if (!top.paren) top.clause = 'other';
+        return k;
+      case 'UPDATE':
+      case 'UPSERT':
+      case 'REPLACE':
+        if (startsAfter(code[k - 1]) && isName(code[k + 1]) && !/^(?:INTO|SET)$/.test(up(code[k + 1]))) {
+          this.changes(top);
+        }
+        return k;
+      case 'USING':
+        // `MERGE INTO t USING s`; `JOIN t USING (a)`
+        if (top.clause === 'from' && top.target && code[k + 1]?.text !== ';') this.item(top, 'from');
+        // `USING <library> AS <alias>;`
+        else if (startsAfter(code[k - 1])) {
+          const end = this.objectAfter(k, 'library');
+          if (end > k && up(code[end + 1]) === 'AS') this.mark(end + 2, 'alias');
+          return end;
+        }
+        return k;
+      case 'WITH':
+        if (startsAfter(code[k - 1]) || code[k - 1].text === '(' || /^(?:=|:=)$/.test(code[k - 1].text) || /^(?:AS|FOR|RETURN)$/.test(prev)) this.item(top, 'with');
+        else if (!top.paren) top.clause = 'other';
+        return k;
+      case 'CALL': {
+        if (up(code[k + 1]) === 'DATABASE' && up(code[k + 2]) === 'PROCEDURE') return k;
+        const end = this.objectAfter(k, 'procedure');
+        // a name alone as an argument: a variable, or a table of `WITH OVERVIEW`
+        if (end > k && code[end + 1]?.text === '(') {
+          for (const [s, e] of splitTop(code, end + 2, closeOf(code, end + 1))) if (e === s + 1 && !isKeyword(up(code[s]))) this.mark(s, 'object');
+        }
+        return end;
+      }
+      case 'REFERENCES': {
+        const end = this.objectAfter(k, 'relation');
+        if (end > k && code[end + 1]?.text === '(') this.listAt = end + 1;
+        return end;
+      }
+      case 'TABLE':
+        if (prev === 'TRUNCATE' || prev === 'LOCK') return this.objectAfter(k, 'relation');
+        // `ALTER SYSTEM ALTER TABLE PLACEMENT (...)`
+        return up(code[k - 2]) === 'SYSTEM' ? k : this.definition(k);
+      // the kinds whose names the grammar knows
+      case 'VIEW':
+      case 'PROCEDURE':
+      case 'FUNCTION':
+      case 'SCHEMA':
+      case 'SEQUENCE':
+      case 'SYNONYM':
+      case 'TRIGGER':
+      case 'TYPE':
+      case 'INDEX':
+      case 'ROLE':
+      case 'USER':
+        return top.clause === 'other' && !top.paren ? this.definition(k) : k;
+      default:
+        if (top.paren) return k;
+        if (SET_OPERATORS.has(w)) Object.assign(top, level('other'));
+        else if (COMPOUND_BOUNDARY_PREV_WORDS.has(w)) {
+          top.clause = 'other';
+          top.query = false;
+        } else if (QUERY_CLAUSES.includes(w)) top.clause = 'other';
+        return k;
+    }
+  }
+
+  /** The name after the object kind at `k`, when the statement defines it; returns the index of its last token. */
+  private definition(k: number): number {
+    const { code } = this;
+    const noun = up(code[k]);
+    if (!isName(code[k + 1])) return k;
+    const last = this.pathEnd(k + 1);
+    const end = this.objectEnd(last);
+    // `TABLE <name> (`, `VIEW <name> (`: a list of columns
+    const list = (noun === 'TABLE' || noun === 'VIEW') && code[end + 1]?.text === '(';
+    // `CREATE TABLE TYPE t`: the name follows the next noun
+    if (last === k + 1 && !list && DROP_NAME_NOUNS.has(up(code[last]))) return k;
+    const defines = this.defines(k);
+    if (!defines && !list) return k;
+    for (let i = k + 1; i <= last; i += 2) this.mark(i, defines ? 'definition' : 'object');
+    if (list) this.listAt = end + 1;
+    return last;
+  }
+
+  /** `CREATE [OR REPLACE] [<type>] <noun>`, or `[<type>] <noun>` at the start of an HDI artifact. */
+  private defines(k: number): boolean {
+    const { code } = this;
+    if (startsAfter(code[k - 1]) || (startsAfter(code[k - 2]) && !DDL_KEYWORDS.has(up(code[k - 1])))) return true;
+    let i = k - 1;
+    while (i > 0 && up(code[i]) !== 'CREATE' && KEYWORDS.has(up(code[i])) && !DROP_NAME_NOUNS.has(up(code[i]))) i--;
+    return up(code[i]) === 'CREATE';
+  }
+}
+
+/** Reads the names of the tokens `code`, without comments and without the bodies of R and GraphScript routines. */
+export function readSqlNames(code: readonly Token[]): SqlNames {
+  const reader = new NameReader(code);
+  reader.run();
+  return { names: reader.names, objects: reader.objects };
+}
