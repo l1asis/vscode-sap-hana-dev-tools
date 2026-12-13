@@ -6,6 +6,7 @@
  * decides on its own. All rules run on `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` sources unless the spec says otherwise.
  */
 import type { Token } from '../formatter/tokenizer';
+import { isClauseWordColumn } from './clause-columns';
 import { RESERVED, TYPES } from '../formatter/keywords';
 import type { AnalyzerDiagnostic, CodeFixSuggestion, TextEditSpan } from './types';
 import {
@@ -275,7 +276,7 @@ function conditions(toks: readonly Token[]): Condition[] {
       if (t.text === ';' || (u === 'ON' && t.text === ',')) break;
       if (caseDepth > 0 || t.type !== 'word') continue;
       if ((w === 'LEFT' || w === 'RIGHT') && toks[end + 1]?.text === '(') continue;
-      if (EXPR_CLAUSE_TERMINATORS.has(w) || w === 'WHERE' || w === 'ON') break;
+      if ((EXPR_CLAUSE_TERMINATORS.has(w) && !isClauseWordColumn(toks, end)) || w === 'WHERE' || w === 'ON') break;
     }
     out.push({ kind: u as Condition['kind'], outerJoin, tokens: toks.slice(i + 1, end) });
   }

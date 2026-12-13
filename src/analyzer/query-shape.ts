@@ -6,6 +6,7 @@
  */
 import { RESERVED } from '../formatter/keywords';
 import type { Token } from '../formatter/tokenizer';
+import { isClauseWordColumn } from './clause-columns';
 import { SYS_FUNCTIONS } from './function-signatures';
 import { COLUMN_SLOT_PREV, HIERARCHY_CLAUSE_FUNCTIONS, NON_ALIAS, QUERY_CLAUSES, SELECT_STOP_CLAUSES, SET_OPERATORS } from './keyword-sets';
 import type { QueryCte, QueryShape, QuerySource, SelectItem, SelectShape } from './query-columns';
@@ -26,6 +27,7 @@ export const isAlias = (t: Token | undefined): t is Token => isName(t) && !(t.ty
 /** A word that ends a `FROM` clause: also `SET` of an `UPDATE`, whose `FROM` comes first. */
 export function endsFrom(code: readonly Token[], i: number): boolean {
   const w = up(code[i]);
+  if (isClauseWordColumn(code, i)) return false;
   if (w === 'FOR') return !PERIOD.test(up(code[i + 1]));
   return w === 'SET' || (w !== 'FROM' && QUERY_CLAUSES.includes(w));
 }
@@ -161,6 +163,8 @@ export function readSelect(code: readonly Token[], i: number, end = code.length)
     const w = up(code[k]);
     // `t.DATE`; but `t. FROM` while a column is typed
     if (!w || (code[k - 1].text === '.' && code[k - 1].end === code[k].start)) continue;
+    // `SELECT a, offset, b FROM t`
+    if (isClauseWordColumn(code, k)) continue;
     if (w === 'CASE') cases++;
     else if (w === 'END' && cases > 0) cases--;
     if (cases > 0) continue;

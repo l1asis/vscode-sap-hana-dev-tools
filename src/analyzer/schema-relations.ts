@@ -6,6 +6,7 @@
 import type { CdsToken } from '../formatter/cds';
 import { RESERVED } from '../formatter/keywords';
 import type { Token } from '../formatter/tokenizer';
+import { isClauseWordColumn } from './clause-columns';
 import { SYS_FUNCTIONS } from './function-signatures';
 import { HIERARCHY_CLAUSE_FUNCTIONS, QUERY_CLAUSES } from './keyword-sets';
 import {
@@ -350,7 +351,7 @@ export function querySources(code: readonly Token[], a: number, b: number, range
     else if (w === 'FROM') f.list = f.expect = true;
     else if (w === 'JOIN') f.expect = true;
     else if (t.text === ',' && f.list) f.expect = true;
-    else if (endsList(w)) f.list = false;
+    else if (endsList(w) && !isClauseWordColumn(code, i)) f.list = false;
   }
   return out;
 }

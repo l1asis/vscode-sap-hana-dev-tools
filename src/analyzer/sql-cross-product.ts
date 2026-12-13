@@ -11,6 +11,7 @@
  */
 import type { Token } from '../formatter/tokenizer';
 import { RESERVED, TYPES } from '../formatter/keywords';
+import { isClauseWordColumn } from './clause-columns';
 import { EXPR_INFIX_DIRECT, JOIN_STARTERS, NON_ALIAS, QUERY_CLAUSES, RESERVED_OPERANDS, SET_OPERATORS, WORD_OPERATORS } from './keyword-sets';
 import { cteColumns, sourceColumns, type CteColumns, type QuerySource, type ResultColumns } from './query-columns';
 import { readCtes, readSelect, readSource } from './query-shape';
@@ -28,6 +29,7 @@ const isIdent = (t: Token | undefined): boolean => !!t && (t.type === 'word' || 
 const JOIN_WORDS: ReadonlySet<string> = new Set(JOIN_STARTERS);
 /** Words that end a `FROM` clause or a `WHERE` condition of a query level. */
 const CLAUSE_ENDS: ReadonlySet<string> = new Set(QUERY_CLAUSES);
+const endsClause = (toks: readonly Token[], i: number): boolean => toks[i].type === 'word' && CLAUSE_ENDS.has(upper(toks[i])) && !isClauseWordColumn(toks, i);
 
 const COMMA_MESSAGE = (label: string): string =>
   `'${label}' is not related to the other FROM items by any WHERE condition, so every row is paired with every row of the others (cross product). Add the join condition, or write CROSS JOIN if the cross product is intended.`;
@@ -363,7 +365,7 @@ function checkSelect(
   };
 
   const fromEnds = (i: number): boolean =>
-    i >= end || toks[i].text === ';' || (toks[i].type === 'word' && CLAUSE_ENDS.has(upper(toks[i])));
+    i >= end || toks[i].text === ';' || endsClause(toks, i);
 
   // FROM clause: `item (, item)*`, an item being `source (join source [ON ... | USING (...)])*`.
   for (;;) {
@@ -387,7 +389,7 @@ function checkSelect(
       if (isWord(toks[j], 'ON')) {
         if (conditionless) throw BAIL;
         const onIdx = j;
-        const stop = conditionEnd(toks, tree, j + 1, end, (i) => toks[i].text === ',' || isJoinStart(i) || (toks[i].type === 'word' && CLAUSE_ENDS.has(upper(toks[i]))) || isWord(toks[i], 'ON'));
+        const stop = conditionEnd(toks, tree, j + 1, end, (i) => toks[i].text === ',' || isJoinStart(i) || endsClause(toks, i) || isWord(toks[i], 'ON'));
         if (isWord(toks[stop], 'ON') || stop === onIdx + 1) throw BAIL; // `a JOIN b JOIN c ON ... ON ...`
         if (!oneCard) {
           onJoins.push({ left: [...item], right, start: onIdx + 1, end: stop - 1, ...(outer ? { outer } : {}) });
@@ -427,7 +429,7 @@ function checkSelect(
   // The conditions, as ranges of conjuncts
   const where: Array<[number, number]> = [];
   if (isWord(toks[j], 'WHERE')) {
-    const stop = conditionEnd(toks, tree, j + 1, end, (i) => toks[i].type === 'word' && CLAUSE_ENDS.has(upper(toks[i])));
+    const stop = conditionEnd(toks, tree, j + 1, end, (i) => endsClause(toks, i));
     where.push(...conjuncts(toks, tree, j + 1, stop - 1));
   }
   const onConjuncts = onJoins.map((join) => conjuncts(toks, tree, join.start, join.end));
