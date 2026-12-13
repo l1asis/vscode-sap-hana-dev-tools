@@ -33,13 +33,14 @@ import {
   WINDOW_OR_ORDER_MODS,
   WORD_OPERATORS,
 } from './keyword-sets';
-import { cteColumns, sourceColumns, sourcesNamed, type CteColumns, type QueryReader, type QuerySource, type ResultColumns } from './query-columns';
+import { cteColumns, sourceColumns, sourcesNamed, type CteColumns, type QuerySource, type ResultColumns } from './query-columns';
 import { fromSources, isAlias, isQuery, readCtes, readSelect } from './query-shape';
 import { normalizeNamePart, quoteNamePart } from './schema-index';
 import { closeOf, isName, up } from './schema-tokens';
-import { calleesOf, type Callees, type CalleeSource } from './sqlscript-callees';
+import type { Callees, CalleeSource } from './sqlscript-callees';
+import { SqlScriptQueries } from './sqlscript-queries';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
-import type { SqlScriptRoutine, SqlScriptSymbolTable } from './sqlscript-symbols';
+import type { SqlScriptSymbolTable } from './sqlscript-symbols';
 import { replacementFor } from './sqlscript-type-names';
 import { namePartDistance } from './typo';
 import type { AnalyzerDiagnostic, CodeFixSuggestion } from './types';
@@ -104,11 +105,7 @@ function takesKeyword(name: string, index: number): boolean {
 class ColumnNameChecker {
   private readonly code: readonly Token[];
   private readonly callees: Callees;
-  private readonly read: QueryReader;
-  /** Tokens that the resolver links to a variable or parameter. */
-  private readonly bound: ReadonlySet<number>;
-  /** Variables of a library, which are no symbols of the resolver. */
-  private readonly libraryNames = new Set<string>();
+  private readonly queries: SqlScriptQueries;
   private readonly known = new Map<QuerySource, ResultColumns | undefined>();
 
   constructor(
@@ -117,21 +114,8 @@ class ColumnNameChecker {
     private readonly out: AnalyzerDiagnostic[]
   ) {
     this.code = table.tokens.filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
-    this.callees = calleesOf(table, source);
-    this.bound = new Set(table.occurrences.map((o) => o.tokenStart));
-    const symbols = new Set(table.symbols.map((s) => s.name));
-    const { types, variables } = this.callees;
-    this.read = {
-      // `FROM lt` without `:` may mean the variable
-      object: (ref, item) => (ref.schema === undefined && symbols.has(ref.name) ? undefined : types.columns(ref, item)),
-      variable: (start) => {
-        const symbol = variables.symbolAt(start);
-        return symbol && variables.certain(symbol);
-      },
-    };
-    this.code.forEach((t, k) => {
-      if (up(t) === 'VARIABLE' && isName(this.code[k + 1])) this.libraryNames.add(normalizeNamePart(this.code[k + 1].text));
-    });
+    this.queries = new SqlScriptQueries(table, source);
+    this.callees = this.queries.callees;
   }
 
   // ---- queries -------------------------------------------------------------------------------------------------------
@@ -188,7 +172,7 @@ class ColumnNameChecker {
         open++;
         const close = closeOf(code, open);
         this.query(open + 1, close, outer, ctes);
-        ctes = cteColumns([cte], ctes, this.read);
+        ctes = cteColumns([cte], ctes, this.queries.read);
         at = close + 2;
       }
       j = read.next;
@@ -216,7 +200,7 @@ class ColumnNameChecker {
     if (!this.balanced(i, next)) return next;
     const names = value.items.flatMap((item) => (item.kind === 'column' && item.name !== undefined && item.from?.column !== item.name ? [item.name] : []));
     const scopes: Scope[] = [from ? { sources: value.sources, ctes, aliases: new Set(names) } : openScope(ctes), ...outer];
-    const routine = this.routineAt(code[i].start);
+    const routine = this.queries.routineAt(code[i].start);
     const checked = !!from && !(routine && this.callees.isConditional(routine));
     this.expression(list[0], list[1], scopes, checked, true);
     if (!from) return next;
@@ -366,10 +350,6 @@ class ColumnNameChecker {
 
   // ---- columns -------------------------------------------------------------------------------------------------------
 
-  private routineAt(offset: number): SqlScriptRoutine | undefined {
-    return this.table.routines.find((r) => r.start <= offset && offset < r.end);
-  }
-
   private balanced(a: number, b: number): boolean {
     let depth = 0;
     for (let k = a; k < b; k++) {
@@ -383,7 +363,7 @@ class ColumnNameChecker {
   /** The columns of an item of a `FROM` clause when every one is known by its name. */
   private columnsOf(source: QuerySource, scope: Scope): ResultColumns | undefined {
     if (!this.known.has(source)) {
-      const result = sourceColumns(source, scope.ctes, this.read);
+      const result = sourceColumns(source, scope.ctes, this.queries.read);
       this.known.set(source, result?.complete && result.columns.length > 0 && result.columns.every((c) => c.name !== '') ? result : undefined);
     }
     return this.known.get(source);
@@ -408,9 +388,7 @@ class ColumnNameChecker {
   /** A name without a qualifier, which may be a column of any table of the query or of those around it. */
   private bare(name: Token, scopes: readonly Scope[]): void {
     const column = normalizeNamePart(name.text);
-    if (column.startsWith('$') || this.bound.has(name.start) || this.libraryNames.has(column)) return;
-    const routine = this.routineAt(name.start);
-    if (routine && !routine.parametersRead) return;
+    if (column.startsWith('$') || this.queries.mayBeVariable(name)) return;
     const read: { source: QuerySource; result: ResultColumns }[] = [];
     for (const scope of scopes) {
       if (scope.open || scope.aliases.has(column)) return;

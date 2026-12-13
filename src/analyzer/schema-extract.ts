@@ -92,6 +92,7 @@ export const INDEX_LANGUAGES: readonly string[] = [
   'hdbsynonym',
   'hdbsynonymconfig',
   'hdbconstraint',
+  'hdbindex',
 ];
 
 export interface ExtractInput {
@@ -139,6 +140,8 @@ export function extractSchemaContent(input: ExtractInput): FileSchemaContent {
         const relation = constraintFile(codeTokens(input.text));
         return relation ? { objects: [], relations: [{ ...relation, ...base }] } : EMPTY;
       }
+      case 'hdbindex':
+        return uniqueIndex(codeTokens(input.text), base);
       default:
         return EMPTY;
     }
@@ -181,10 +184,32 @@ function constraintFlags(code: readonly Token[], a: number, b: number): { key: b
   return { key, notNull: key || (not >= 0 && up(code[not + 1]) === 'NULL') };
 }
 
+/** The names of the column list `(` `open` ... `)` of a key, which may have `ASC` or `DESC`; `null` when an item is no name. */
+function keyList(code: readonly Token[], open: number): string[] | null {
+  const items = splitTop(code, open + 1, closeOf(code, open));
+  const isColumn = ([a, b]: readonly [number, number]): boolean => isName(code[a]) && (b - a === 1 || (b - a === 2 && /^(?:ASC|DESC)$/.test(up(code[a + 1]))));
+  return items.length > 0 && items.every(isColumn) ? items.map(([a]) => normalizeNamePart(code[a].text)) : null;
+}
+
+/** The unique index of an `.hdbindex` (§2.9): `UNIQUE [<index type>] INDEX <name> ON <table> (<columns>)`. */
+function uniqueIndex(code: readonly Token[], { file, root }: Base): FileSchemaContent {
+  const at = up(code[0]) === 'CREATE' ? 1 : 0;
+  if (up(code[at]) !== 'UNIQUE') return EMPTY;
+  // `BTREE`, `CPBTREE`, `INVERTED HASH | VALUE | INDIVIDUAL`
+  const index = code.findIndex((t, k) => k > at && k <= at + 3 && up(t) === 'INDEX');
+  const name = index >= 0 ? readName(code, index + 1) : null;
+  const table = name && up(code[name.next]) === 'ON' ? readName(code, name.next + 1) : null;
+  const columns = table && code[table.next]?.text === '(' ? keyList(code, table.next) : null;
+  if (!table || !columns) return EMPTY;
+  return { objects: [], uniqueKeys: [{ table: { ...(table.schema !== undefined ? { schema: table.schema } : {}), name: table.full }, columns, file, root }] };
+}
+
 interface ElementList {
   readonly columns: IndexedColumn[];
   /** The columns of the `PRIMARY KEY` constraint of the list, in its order. */
   readonly primaryKey?: readonly string[];
+  /** The columns of each `UNIQUE` constraint, of a column or of the list. */
+  readonly uniqueKeys: readonly (readonly string[])[];
   readonly foreignKeys: readonly IndexedRelation[];
 }
 
@@ -195,12 +220,17 @@ const elementColumns = (code: readonly Token[], open: number, close: number): In
 function elementList(code: readonly Token[], open: number, close: number): ElementList {
   const columns: { col: IndexedColumn; key: boolean; notNull: boolean }[] = [];
   const keys = new Set<string>();
+  const uniqueKeys: (readonly string[])[] = [];
   const foreignKeys: IndexedRelation[] = [];
   for (const [s, e] of splitTop(code, open + 1, close)) {
     if (s >= e) continue;
     if (code[s].type === 'word' && TABLE_CONSTRAINT_STARTERS.has(up(code[s]))) {
       const fk = constraintForeignKey(code, s, e);
       if (fk) foreignKeys.push(fk);
+      const unique = findTop(code, s, e, 'UNIQUE');
+      const uniqueOpen = unique >= 0 ? code.findIndex((t, k) => k > unique && k < e && t.text === '(') : -1;
+      const uniqueKey = uniqueOpen >= 0 ? keyList(code, uniqueOpen) : null;
+      if (uniqueKey) uniqueKeys.push(uniqueKey);
       const pk = findTop(code, s, e, 'PRIMARY');
       if (pk >= 0 && up(code[pk + 1]) === 'KEY') {
         const listOpen = code.findIndex((t, k) => k > pk + 1 && k < e && t.text === '(');
@@ -219,6 +249,7 @@ function elementList(code: readonly Token[], open: number, close: number): Eleme
     const hidden = findTop(code, te, e, 'HIDDEN');
     const fk = columnForeignKey(code, te, e, name);
     if (fk) foreignKeys.push(fk);
+    if (findTop(code, te, e, 'UNIQUE') >= 0) uniqueKeys.push([name]);
     columns.push({
       col: {
         name,
@@ -238,6 +269,7 @@ function elementList(code: readonly Token[], open: number, close: number): Eleme
       return { ...col, key: isKey, notNull: notNull || isKey };
     }),
     ...(keys.size > 0 ? { primaryKey: [...keys] } : {}),
+    uniqueKeys,
     foreignKeys,
   };
 }
@@ -299,11 +331,20 @@ function ddlObject(text: string, base: Base, kind: 'table' | 'view' | 'tableType
   if (kind === 'table') {
     if (code[j]?.text !== '(') return { objects: [head] };
     const close = closeOf(code, j);
-    const { columns, primaryKey, foreignKeys } = elementList(code, j, close);
+    const { columns, primaryKey, uniqueKeys, foreignKeys } = elementList(code, j, close);
     const at = associationsAt(code, close + 1, stop);
     const relations = [...foreignKeys, ...(at >= 0 ? sqlAssociations(code, at, name) : [])];
     return {
-      objects: [{ ...head, columns, columnsComplete: true, ...(primaryKey ? { primaryKey } : {}), ...(relations.length > 0 ? { relations } : {}) }],
+      objects: [
+        {
+          ...head,
+          columns,
+          columnsComplete: true,
+          ...(primaryKey ? { primaryKey } : {}),
+          ...(uniqueKeys.length > 0 ? { uniqueKeys } : {}),
+          ...(relations.length > 0 ? { relations } : {}),
+        },
+      ],
     };
   }
   if (kind === 'tableType') {
@@ -371,6 +412,12 @@ function kvFields(v: KvValueNode): Map<string, KvValueNode> {
   return out;
 }
 
+/** The strings of the array `v`; none when `v` is no array or an item is no string. */
+function kvStrings(v: KvValueNode | undefined): string[] {
+  const items = v?.kind === 'array' ? v.items.map((i) => kvString(i.value)) : [];
+  return items.every((s): s is string => !!s) ? items : [];
+}
+
 /** A Classic `.hdbtable` or `.hdbstructure`, named by its file (§2.2, §2.5). */
 function classicTable(text: string, base: Base, kind: 'table' | 'tableType'): FileSchemaContent {
   const a = kvAssignments(text);
@@ -378,6 +425,7 @@ function classicTable(text: string, base: Base, kind: 'table' | 'tableType'): Fi
   const pk = a.get('table.primarykey.pkcolumns');
   const keys = new Set(pk?.kind === 'array' ? pk.items.map((i) => kvString(i.value)).filter((s): s is string => !!s) : []);
   const columns: IndexedColumn[] = [];
+  const uniqueKeys: string[][] = [];
   if (cols?.kind === 'array') {
     for (const item of cols.items) {
       const f = kvFields(item.value);
@@ -390,7 +438,14 @@ function classicTable(text: string, base: Base, kind: 'table' | 'tableType'): Fi
       const args = length ? `(${length})` : precision ? `(${precision}${scale ? `, ${scale}` : ''})` : '';
       const key = keys.has(name);
       columns.push({ name, type: `${sqlType}${args}`, key, notNull: key || kvString(f.get('nullable')) === 'false' });
+      if (kvString(f.get('unique')) === 'true') uniqueKeys.push([name]);
     }
+  }
+  const indexes = a.get('table.indexes');
+  for (const item of indexes?.kind === 'array' ? indexes.items : []) {
+    const f = kvFields(item.value);
+    const names = kvString(f.get('unique')) === 'true' ? kvStrings(f.get('indexcolumns')) : [];
+    if (names.length > 0) uniqueKeys.push(names);
   }
   if (!cols && a.size === 0) return EMPTY;
   return {
@@ -403,6 +458,7 @@ function classicTable(text: string, base: Base, kind: 'table' | 'tableType'): Fi
         schema: kvString(a.get('table.schemaname')) ?? null,
         ...(cols ? { columns, columnsComplete: true } : {}),
         ...(kind === 'table' && keys.size > 0 ? { primaryKey: [...keys] } : {}),
+        ...(kind === 'table' && uniqueKeys.length > 0 ? { uniqueKeys } : {}),
         start: 0,
         end: text.length,
         nameStart: 0,
