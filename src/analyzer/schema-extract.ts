@@ -774,6 +774,66 @@ function cdsElements(
   return { elements: out, complete, names };
 }
 
+/** The token ranges of the items in the bracket at `open`, split at each `,` of its own depth. */
+function cdsItems(toks: readonly CdsToken[], open: number): [number, number][] {
+  const close = cdsClose(toks, open);
+  const out: [number, number][] = [];
+  let start = open + 1;
+  for (let i = start; i <= close; i++) {
+    const t = toks[i]?.text;
+    if (i < close && (t === '{' || t === '(' || t === '[')) i = cdsClose(toks, i);
+    else if (i === close || t === ',') {
+      if (i > start) out.push([start, i]);
+      start = i + 1;
+    }
+  }
+  return out;
+}
+
+/** The value of the field `name` of the annotation value `{ ... }` at `open`: the index of its first token, or `-1`. */
+function cdsField(toks: readonly CdsToken[], open: number, name: string): number {
+  if (toks[open]?.text !== '{') return -1;
+  const item = cdsItems(toks, open).find(([s, e]) => lower(toks[s]) === name && toks[s + 1]?.text === ':' && s + 2 < e);
+  return item ? item[0] + 2 : -1;
+}
+
+/**
+ * The element paths of each unique index that the annotation at `i` declares `[XSC]` (§2.9): `@Catalog.index`, or the
+ * `index` of `@Catalog`.
+ */
+function cdsAnnotatedKeys(toks: readonly CdsToken[], i: number): string[][] {
+  const name = toks[i].text.toLowerCase();
+  if ((name !== '@catalog.index' && name !== '@catalog') || toks[i + 1]?.text !== ':') return [];
+  const list = name === '@catalog' ? cdsField(toks, i + 2, 'index') : i + 2;
+  if (toks[list]?.text !== '[') return [];
+  return cdsItems(toks, list).flatMap(([entry]) => {
+    const elements = cdsField(toks, entry, 'elementnames');
+    if (lower(toks[cdsField(toks, entry, 'unique')]) !== 'true' || toks[elements]?.text !== '[') return [];
+    const names = cdsItems(toks, elements);
+    if (names.length === 0 || names.some(([s, e]) => e !== s + 1 || toks[s].type !== 'string')) return [];
+    return [names.map(([s]) => toks[s].text.slice(1, -1).trim())];
+  });
+}
+
+/** The element paths of each `unique index <name> on (<elements>)` in the technical configuration at `open` (§2.9). */
+function cdsConfiguredKeys(toks: readonly CdsToken[], open: number): string[][] {
+  const out: string[][] = [];
+  const close = cdsClose(toks, open);
+  for (let i = open + 1; i < close; i = cdsSkipDefinition(toks, i)) {
+    const index = lower(toks[i]) === 'unique' && lower(toks[i + 1]) === 'index' && isCdsName(toks[i + 2]) && lower(toks[i + 3]) === 'on';
+    if (!index || toks[i + 4]?.text !== '(') continue;
+    const paths = cdsItems(toks, i + 4).map(([s, e]) => {
+      const path = cdsPath(toks, s);
+      if (!path || path.namespace !== undefined) return undefined;
+      const order = lower(toks[path.next]);
+      const end = path.next < e && (order === 'asc' || order === 'desc') ? path.next + 1 : path.next;
+      return end === e ? path.steps.join('.') : undefined;
+    });
+    if (paths.length > 0 && paths.every((p): p is string => p !== undefined)) out.push(paths);
+  }
+  return out;
+}
+
 /** The definition that holds a type: where its names are looked up (§2.4 user-defined types). */
 interface CdsTypePlace {
   /** The contexts around the definition. */
@@ -916,6 +976,8 @@ function cds(text: string, base: Base): FileSchemaContent {
     let j = from;
     /** `@GenerateTableType : false` before the next definition `[XSC]`. */
     let noTableType = false;
+    /** The unique indexes that the annotations before the next definition declare `[XSC]`. */
+    let annotatedKeys: string[][] = [];
     while (j < to) {
       const t = toks[j];
       if (t.type === 'annot') {
@@ -923,6 +985,8 @@ function cds(text: string, base: Base): FileSchemaContent {
           found.schema = toks[j + 2].text.slice(1, -1);
         }
         if (/^@GenerateTableType$/i.test(t.text) && toks[j + 1]?.text === ':') noTableType = lower(toks[j + 2]) === 'false';
+        // XS advanced does not support `@Catalog`
+        if (base.language === 'hdbdd') annotatedKeys.push(...cdsAnnotatedKeys(toks, j));
         j = cdsSkipAnnotation(toks, j);
         continue;
       }
@@ -944,6 +1008,8 @@ function cds(text: string, base: Base): FileSchemaContent {
       }
       const tableType = !noTableType;
       noTableType = false;
+      const uniqueKeys = annotatedKeys;
+      annotatedKeys = [];
       const nameTok = toks[j + 1];
       if (w === 'context' && isCdsName(nameTok)) {
         const open = toks.findIndex((x, k) => k > j && x.text === '{');
@@ -975,7 +1041,10 @@ function cds(text: string, base: Base): FileSchemaContent {
         let next = close + 1;
         if (lower(toks[next]) === 'technical') {
           const tcOpen = toks.findIndex((x, k) => k > next && x.text === '{');
-          if (tcOpen >= 0) next = cdsClose(toks, tcOpen) + 1;
+          if (tcOpen >= 0) {
+            uniqueKeys.push(...cdsConfiguredKeys(toks, tcOpen));
+            next = cdsClose(toks, tcOpen) + 1;
+          }
         }
         const tail = next;
         next = view ? cdsSkipDefinition(toks, next) : toks[next]?.text === ';' ? next + 1 : next;
@@ -993,6 +1062,7 @@ function cds(text: string, base: Base): FileSchemaContent {
           columns: cols.columns,
           columnsComplete: cols.complete,
           ...(view ? {} : { columnsOrdered: false as const }),
+          ...(!view && uniqueKeys.length > 0 ? { uniqueKeys } : {}),
           ...(order ? { order } : {}),
           start: t.start,
           end: toks[Math.min(next, toks.length) - 1]?.end ?? t.end,
