@@ -659,7 +659,10 @@ function fromObjectCompletion(o: ObjectCompletion, sortPrefix: string): SqlCompl
   };
 }
 
-/** A workspace object, column or join condition as a completion candidate, before the keywords (workspace-index.md §6.2). */
+/**
+ * A workspace object, column or join condition as a completion candidate, before the keywords (workspace-index.md §6.2);
+ * a sequence among columns comes after them (§6.9 there).
+ */
 function fromWorkspaceCompletion(c: WorkspaceCompletion): SqlCompletionCandidate {
   return {
     label: c.label,
@@ -668,7 +671,7 @@ function fromWorkspaceCompletion(c: WorkspaceCompletion): SqlCompletionCandidate
     kind: c.kind,
     detail: c.detail,
     documentation: c.documentation,
-    sortPrefix: c.kind === 'relation' ? '00' : '0',
+    sortPrefix: c.kind === 'relation' ? '00' : c.last ? '0~' : '0',
     replaceStart: c.replaceStart,
     replaceEnd: c.replaceEnd,
   };

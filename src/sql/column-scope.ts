@@ -220,6 +220,15 @@ function isColumnList(code: readonly Token[], i: number, open: number): boolean 
   return j === open;
 }
 
+/**
+ * `true` on the left side of `SET`: `SET |`, `SET a = 1, |`, `SET (|)`. `from` is the position on the level of the
+ * statement, `crossed` the parentheses between the two.
+ */
+function isAssigned(code: readonly Token[], from: number, crossed: number): boolean {
+  const prev = code[from - 1];
+  return crossed === 0 ? up(prev) === 'SET' || prev?.text === ',' : crossed === 1 && up(prev) === 'SET';
+}
+
 const NO_ALIASES: ReadonlySet<string> = new Set();
 
 /**
@@ -255,12 +264,10 @@ export function columnPlaceAt(code: readonly Token[], k: number, operand = true)
         if (!sorts && (EXPRESSION_CLAUSE.test(here) || !operand)) scope = { sources: value.sources, aliases: new Set(names) };
       } else {
         const { target: changed, sources, merged } = dmlSources(code, statement, word);
-        const prev = up(code[from - 1]) || code[from - 1]?.text;
         const merges = word === 'MERGE';
         const writes = merges || word === 'UPDATE';
-        // `SET |`, `SET a = 1, |`, `SET (|)`
-        const assigned = writes && here === 'SET' && (crossed === 0 ? prev === 'SET' || prev === ',' : crossed === 1 && prev === 'SET');
-        const listed = crossed === 1 && (merges ? prev === 'INSERT' : !writes && word !== 'DELETE' && isColumnList(code, statement, from));
+        const assigned = writes && here === 'SET' && isAssigned(code, from, crossed);
+        const listed = crossed === 1 && (merges ? up(code[from - 1]) === 'INSERT' : !writes && word !== 'DELETE' && isColumnList(code, statement, from));
         if (listed || assigned) {
           target = true;
           scope = { sources: changed ? [changed] : [], aliases: NO_ALIASES, changed };
@@ -289,6 +296,84 @@ export function columnPlaceAt(code: readonly Token[], k: number, operand = true)
   if (scopes.length === 0 || (typeArguments && !target)) return null;
   const ctes = withs.reverse().flatMap((w) => readCtes(code, w.at, w.end).value.ctes);
   return { scopes, ctes, clause, target };
+}
+
+// ---- sequences (§6.9) ----------------------------------------------------------------------------------------------
+
+/** Words that a statement follows; `BEGIN SEQUENTIAL EXECUTION`, `BEGIN AUTONOMOUS TRANSACTION`. */
+const STATEMENT_FOLLOWS = /^(?:BEGIN|EXECUTION|TRANSACTION)$/;
+/** Words that only a statement without parentheses follows: in an expression, a subquery in parentheses does. */
+const PLAIN_STATEMENT_FOLLOWS = /^(?:THEN|ELSE|DO|LOOP|FOR)$/;
+
+/**
+ * `true` when `<sequence>.NEXTVAL` may stand between the tokens `k - 1` and `k`: in the select list of a query that is
+ * no subquery, the `VALUES` of an `INSERT` and the right side of `SET` in an `UPDATE`.
+ */
+export function takesSequenceValue(code: readonly Token[], k: number): boolean {
+  if (!startsOperand(code, k)) return false;
+  let from = k;
+  for (let crossed = 0; ; crossed++) {
+    const { statement, clause, open } = levelBefore(code, from);
+    if (statement >= 0) {
+      switch (statementWord(code, statement)) {
+        case 'SELECT':
+          return clause === '' && mayReadSequences(code, statement);
+        case 'INSERT':
+          return clause === 'VALUES' && crossed > 0;
+        case 'UPDATE':
+          return clause === 'SET' && !isAssigned(code, from, crossed);
+        default:
+          return false;
+      }
+    }
+    // the arguments of a function: `EXTRACT(YEAR FROM |)`, but no `ORDER BY`, window or type
+    if (open < 0 || code[open].text === '[' || (clause !== '' && clause !== 'FROM')) return false;
+    if (NO_EXPRESSION_PAREN.test(up(code[open - 1])) || up(code[open - 2]) === 'AS') return false;
+    from = open;
+  }
+}
+
+/**
+ * `true` when the query with the `SELECT` at `select` is a statement or the query of an `INSERT`, without `DISTINCT`,
+ * `GROUP BY` and set operators.
+ */
+function mayReadSequences(code: readonly Token[], select: number): boolean {
+  let i = select + 1;
+  while (up(code[i]) === 'TOP' || up(code[i]) === 'ALL') i += up(code[i]) === 'TOP' ? 2 : 1;
+  if (up(code[i]) === 'DISTINCT') return false;
+  let end = readSelect(code, select).next;
+  if (isGrouped(code, i, end)) return false;
+  let start = select;
+  let wrapped = false;
+  for (;;) {
+    if (SET_OPERATORS.has(setOperatorBefore(code, start)) || SET_OPERATORS.has(up(code[end]))) return false;
+    const level = levelBefore(code, start);
+    if (level.with >= 0) {
+      const { value, next } = readCtes(code, level.with, start);
+      if (value.closed && next === start) {
+        start = level.with;
+        continue;
+      }
+    }
+    const prev = code[start - 1];
+    if (!prev || prev.text === ';' || STATEMENT_FOLLOWS.test(up(prev))) return true;
+    if (!wrapped && (prev.text === '=' || PLAIN_STATEMENT_FOLLOWS.test(up(prev)))) return true;
+    // `INSERT INTO t (a, b) SELECT |`; the clause is `VALUES` or `WITH` before a subquery
+    if (level.statement >= 0) return statementWord(code, level.statement) === 'INSERT' && level.clause === 'INTO';
+    if (prev.text !== '(') return false;
+    start--;
+    end = closeOf(code, start) + 1;
+    wrapped = true;
+  }
+}
+
+/** `true` when the query with the tokens `[a, b)` has a `GROUP BY` of its own. */
+function isGrouped(code: readonly Token[], a: number, b: number): boolean {
+  for (let i = a; i < b; i++) {
+    if (code[i].text === '(') i = closeOf(code, i);
+    else if (up(code[i]) === 'GROUP' && up(code[i - 1]) !== 'WITHIN') return true;
+  }
+  return false;
 }
 
 /** The set operator before the `SELECT` at `i`, or `''`. */

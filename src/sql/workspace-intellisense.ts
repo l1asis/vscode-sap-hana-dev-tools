@@ -28,6 +28,7 @@ import {
   databaseObject,
   qualifiedSource,
   readerFor,
+  takesSequenceValue,
   unqualifiedColumn,
   visibleSources,
   type VisibleSource,
@@ -373,7 +374,9 @@ export interface WorkspaceCompletion {
   readonly insertText: string;
   readonly filterText: string;
   /** `relation`: the condition of a join, alone or after the joined object; before all other candidates (§6.8). */
-  readonly kind: 'view' | 'function' | 'module' | 'field' | 'relation';
+  readonly kind: 'view' | 'function' | 'module' | 'field' | 'variable' | 'relation';
+  /** After the other candidates of the index: a sequence among columns (§6.9). */
+  readonly last?: true;
   readonly detail: string;
   readonly documentation: string;
   readonly replaceStart: number;
@@ -383,6 +386,7 @@ export interface WorkspaceCompletion {
 function kindOf(o: IndexedObject): WorkspaceCompletion['kind'] {
   if (o.kind === 'procedure' || o.kind === 'function') return 'function';
   if (o.kind === 'library') return 'module';
+  if (o.kind === 'sequence') return 'variable';
   return 'view';
 }
 
@@ -471,7 +475,15 @@ export function getWorkspaceCompletions(
     // the `JOIN` of `WITH ASSOCIATIONS (...)` is at no object position
     const join = position === 'relation' ? joinAfter(before[before.length - 3]) : null;
     const joined = join ? joinedObjects(index, join, frag, replaceEnd, qualifier, cased) : [];
-    return [...joined, ...objectCandidates(index, frag, replaceEnd, position, qualifier, systemView)];
+    const start = tokenAt(code, qualTok.start);
+    const sequences = !position && takesSequenceValue(code, start);
+    // no sequence at another place of a query or DML statement; `DROP SEQUENCE <schema>.` is none
+    const takes = position || (!sequences && !columnPlaceAt(code, start)) ? (o: IndexedObject) => fits(o, position) : (o: IndexedObject) => !namesSequence(index, o);
+    return [
+      ...joined,
+      ...objectCandidates(index, frag, replaceEnd, takes, qualifier, systemView),
+      ...(sequences ? sequenceNames(index, text, frag, replaceEnd, qualifier, cased) : []),
+    ];
   }
 
   const position = objectPositionAt(before, before.length);
@@ -482,11 +494,13 @@ export function getWorkspaceCompletions(
     const code = codeOf(blanked);
     const place = columnPlaceAt(code, tokenAt(code, frag.start));
     const scopes = place ? visibleSources(place, index, variables(), frag.start, systemView) : [];
-    if (place && scopes.some((s) => s.length > 0)) return [...conditions, ...unqualifiedItems(index, scopes, place.target, frag, replaceEnd)];
+    const columns = place && scopes.some((s) => s.length > 0) ? [...conditions, ...unqualifiedItems(index, scopes, place.target, frag, replaceEnd)] : null;
+    const sequences = takesSequenceValue(code, tokenAt(code, frag.start)) ? sequenceNames(index, text, frag, replaceEnd, undefined, cased) : [];
+    if (columns || sequences.length > 0) return [...(columns ?? []), ...sequences.map((s) => ({ ...s, last: true as const }))];
   }
   if (!position) return null;
   const joined = join?.word === 'JOIN' ? joinedObjects(index, join, frag, replaceEnd, undefined, cased) : [];
-  return [...joined, ...objectCandidates(index, frag, replaceEnd, position, undefined, systemView)];
+  return [...joined, ...objectCandidates(index, frag, replaceEnd, (o) => fits(o, position), undefined, systemView)];
 }
 
 /** The text with white space in place of the name at the cursor, so that an open `"` does not hide what follows. */
@@ -569,13 +583,13 @@ interface ObjectCandidate {
   readonly filterText: string;
 }
 
-/** The objects that the position takes and the typed name starts, each reference text once (§6.2). */
-function objectsStarting(index: SchemaIndex, frag: Fragment, position: ObjectPosition | null, schema: string | undefined): ObjectCandidate[] {
+/** The objects that `takes` accepts and the typed name starts, each reference text once (§6.2). */
+function objectsStarting(index: SchemaIndex, frag: Fragment, takes: (o: IndexedObject) => boolean, schema: string | undefined): ObjectCandidate[] {
   const out: ObjectCandidate[] = [];
   const seen = new Set<string>();
   const typedUpper = frag.typed.toUpperCase();
   for (const o of index.objects()) {
-    if (!fits(o, position) || (schema !== undefined && o.schema !== schema)) continue;
+    if ((schema !== undefined && o.schema !== schema) || !takes(o)) continue;
     const full = fullNameOf(o, index.namespaceOf(o));
     if (seen.has(full)) continue;
     const matches = frag.quoted
@@ -592,11 +606,11 @@ function objectCandidates(
   index: SchemaIndex,
   frag: Fragment,
   replaceEnd: number,
-  position: ObjectPosition | null,
+  takes: (o: IndexedObject) => boolean,
   schema: string | undefined,
   systemView: SystemViewReader | undefined
 ): WorkspaceCompletion[] {
-  return objectsStarting(index, frag, position, schema).map(({ object, full, filterText }) => ({
+  return objectsStarting(index, frag, takes, schema).map(({ object, full, filterText }) => ({
     label: full,
     insertText: referenceText(index, object, schema !== undefined),
     filterText,
@@ -612,8 +626,39 @@ function objectCandidates(
 
 const SEQUENCE_VALUE = /^(?:NEXTVAL|CURRVAL)$/;
 
+/** `true` for a sequence and a synonym of one. */
+const namesSequence = (index: SchemaIndex, o: IndexedObject): boolean =>
+  o.kind === 'sequence' || (o.kind === 'synonym' && index.follow(o).object.kind === 'sequence');
+
 /** `true` when `ref` names a sequence, also through synonyms. */
 const isSequence = (index: SchemaIndex, ref: ObjectReference): boolean => index.resolve(ref)?.object.kind === 'sequence';
+
+/**
+ * The sequences, and the synonyms of one, that the typed name starts, as `<name>.NEXTVAL`; the name alone before a `.`
+ * that the text has. Nothing inside a word.
+ */
+function sequenceNames(
+  index: SchemaIndex,
+  text: string,
+  frag: Fragment,
+  replaceEnd: number,
+  schema: string | undefined,
+  cased: (keyword: string) => string
+): WorkspaceCompletion[] {
+  const next = text[replaceEnd] ?? '';
+  if (/[A-Za-z0-9_$#]/.test(next)) return [];
+  const value = next === '.' ? '' : `.${cased('NEXTVAL')}`;
+  return objectsStarting(index, frag, (o) => namesSequence(index, o), schema).map(({ object, full, filterText }) => ({
+    label: `${full}${value}`,
+    insertText: `${referenceText(index, object, schema !== undefined)}${value}`,
+    filterText,
+    kind: 'variable' as const,
+    detail: detailOf(index, object),
+    documentation: objectCard(index, object),
+    replaceStart: frag.start,
+    replaceEnd,
+  }));
+}
 
 /** `NEXTVAL` and `CURRVAL` after `<sequence>.`. */
 function sequenceValues(index: SchemaIndex, ref: ObjectReference, frag: Fragment, replaceEnd: number, cased: (keyword: string) => string): WorkspaceCompletion[] {
@@ -684,7 +729,7 @@ function joinedObjects(
 ): WorkspaceCompletion[] {
   const related = relatedObjects(index, join.left);
   if (related.size === 0) return [];
-  return objectsStarting(index, frag, 'relation', schema).flatMap(({ object, full, filterText }) => {
+  return objectsStarting(index, frag, (o) => fits(o, 'relation'), schema).flatMap(({ object, full, filterText }) => {
     if (join.taken.has(full)) return [];
     const objects = index.resolveAll({ ...(schema !== undefined ? { schema } : {}), name: full });
     if (!objects.some((o) => related.has(o))) return [];
