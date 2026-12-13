@@ -63,7 +63,7 @@ Triggered for `xsjs`, `xsjslib`, covering:
 | `::` prefix | Built-in SQLScript system variables | `::ROWCOUNT`, `::SQL_ERROR_CODE`, `::SQL_ERROR_MESSAGE`, `::CURRENT_LINE_NUMBER`, `::CURRENT_OBJECT_NAME`, `::CURRENT_OBJECT_SCHEMA` |
 | `USING [SYS.]` or `SYS.` | Built-in `SYS.SQLSCRIPT_*` libraries | `SQLSCRIPT_SYNC`, `SQLSCRIPT_STRING`, `SQLSCRIPT_PRINT`, `SQLSCRIPT_LOGGING`, `SQLSCRIPT_TEST` |
 | `<libAlias>:` or `<LIB_NAME>:` | Members and constants of resolved library (from `USING [SYS.]<LIB> AS <alias>;` or direct `SQLSCRIPT_*`) | `STR_LIB:SPLIT`, `LOG_LIB:LEVEL_ERROR` |
-| `:` variable prefix (not `::` and not preceded by identifier) | Declared parameters (`IN`/`OUT`/`INOUT`) and `DECLARE` local variables/cursors/conditions in file | `:iv_id`, `:lt_items`, `:lv_total` |
+| `:` variable prefix (not `::` and not preceded by identifier), also `:"` | The SQLScript symbols that are visible at the cursor and can be read with `:` (§8.9) | `:iv_id`, `:lt_items`, `:"Total"`, `:new_row` |
 | `_SYS_STATISTICS.`, `_SYS_AFL.`, `SAP_PA_APL.`, `<schema>."` | Views, tables and AFL procedures of the schema (§7) | `_SYS_STATISTICS.HOST_SQL_PLAN_CACHE`, `_SYS_AFL.PAL_KMEANS` |
 | General identifier context | Cased SQL keywords (`KEYWORDS`), data types (`TYPES`), system constants, and built-in functions (`SYS`, `GRAPHSCRIPT`) | `SELECT`, `NVARCHAR`, `CURRENT_TIMESTAMP`, `L2DISTANCE(...)`, `COALESCE(...)` |
 | General identifier context, at the start of an operand of a query or DML statement | The columns of the statement's tables, from the workspace schema index, before the keywords (`workspace-index.md` §6.2, §6.3) | `SELECT` … `FROM CUSTOMERS`: `ID`, `NAME` |
@@ -604,7 +604,8 @@ END;
 - One resolver, pure TypeScript with no `vscode` import (`AGENTS.md` §3 rule 5), in `src/analyzer/sqlscript-symbols.ts`. `resolveSqlScriptSymbols(text)` returns the symbols (kind, name token, scope range, parent scope) and the classified occurrences of §8.3. It works on the `sql-lexical` tokens and the routine boundaries of `findProcedureHeaders`, and adds the block scopes of §8.2. It also lists the names declared twice in one scope (`duplicates`) and the assignment targets that name no visible symbol and get a value that is no table (`undeclaredWrites`), and the condition names of `SIGNAL`, `RESIGNAL` and handler condition lists that name no visible symbol, with the conditions visible there (`undeclaredConditions`), for `type-rules.md` `HANA-LINT-404` – `406`; the later declaration still hides the earlier one for rename. `assignments` lists every assignment statement `<name> [ '[' <i> ']' ] { .<field> } (= | :=) <value>` with its target symbol, operator and value, for the kind check of `type-rules.md` §9.
 - The queries on top of it (`prepareSqlScriptRename`, `renameSqlScriptSymbol`, `findSqlScriptReferences`, `findSqlScriptDefinition`, `findSqlScriptHighlights`) are pure too, in `src/analyzer/sqlscript-rename.ts`, and return offsets, edits and the messages of §8.4.
 - The providers live in `src/sql/providers.ts` next to completion and hover, and only map offsets to `vscode` ranges.
-- `HANA-LINT-003` – `007` keep `countUses`: they over-count on purpose (`performance-rules.md` §4). Variable hover uses the resolver (§8.8). Variable completion (`extractSqlLocalVariables`, §2.2) still reads the text before the cursor.
+- `HANA-LINT-003` – `007` keep `countUses`: they over-count on purpose (`performance-rules.md` §4). Variable hover (§8.8) and variable completion (§8.9) use the resolver.
+- `sqlScriptSymbolsAt(text, start, end)` returns the symbols visible at a reference that is still being typed, for §8.9. `extractSqlLocalVariables` finds names by patterns in the text before the cursor; it is only the fallback of §8.8 and §8.9.
 
 ### 8.7 Out of scope
 
@@ -638,6 +639,32 @@ Cursors and conditions are written without `:`, because the code names them with
 
 1. On an ambiguous occurrence (§8.3 row 10): *In a SQL statement a column named* `<name>` *takes precedence. Write* `:<name>` *to read the variable.*
 2. For a symbol that is not `CONSTANT`: the latest definite write before the hovered token, in text order, when it is not the declaration. An assignment (row 4) shows *Last assignment above, line &lt;n&gt;:* followed by the statement in code, without its `;`. The other writes show *Last write above, line &lt;n&gt;:* followed by `<what>`, where `<what>` is `SELECT ... INTO` or `FETCH ... INTO` or `EXEC ... INTO` (row 5), `a table variable operation` (row 3), `an argument of CALL` or `an argument of EXEC ... USING` (row 7), or `the FOR loop` (a linked loop variable). Text order is not control flow: the line says "above", and a write in a loop or branch counts as well. Only writes of the routine that holds the hovered token count: another member that writes a library variable may run later, or never.
+
+### 8.9 Completion
+
+After `:` in a routine body, completion offers the symbols of §8.2 that the resolver finds visible at the cursor. So it offers exactly the names that hover, rename and references resolve there.
+
+**Which symbols:**
+
+- The innermost declaration of each name. An outer one of the same name is hidden and not offered.
+- No conditions, and cursors only after `ROW LIKE` (`DECLARE lr ROW LIKE :cur`): elsewhere the code names both without `:`. One that hides a variable hides it here, too.
+- Only names declared before the cursor, and the variables of the library in its member routines. A declaration whose block has ended, and one of another routine, is not visible.
+- Not the name that the statement at the cursor declares: the variable in its own initial value (`DECLARE lv_a INT = :`), the table variable in its own query (`lt = SELECT * FROM :`), the loop variable in its own range, and an output table in the other arguments of its `CALL`. The parameters of a cursor are offered in the cursor's subquery.
+
+**Incomplete text.** The statement at the cursor is usually incomplete, and the body may have no `END`. The resolver therefore reads the text with a complete reference in place of the typed one, and notes the visible names when it comes to that reference. It reads a body from the start, so nothing in the body after the cursor changes the result. It starts at the last `CREATE [OR REPLACE] { PROCEDURE | FUNCTION | TRIGGER | LIBRARY }` before the cursor, so an unclosed body above does not swallow the routine at the cursor.
+
+**Candidates:**
+
+| Part | Content |
+| :--- | :--- |
+| Label | `:<name>`, as the declaration writes the name, with the double quotes of a delimited one (`:"Total"`) |
+| Inserted text | the name after the `:` already typed, with its double quotes |
+| Detail | the mode or kind and the type: `IN INT`, `DECLARE CONSTANT DECIMAL(5, 2)`, `FOR`, `TABLE VARIABLE`, `NEW ROW ON orders` |
+| Documentation | the code block of the hover card (§8.8), and its *Bound by* line for the output of a `CALL`. No note on the last write |
+
+The typed text filters by prefix without letter case, and a delimited name matches without its quotes (`:to` finds `:"Total"`). After `:"` only the delimited names are offered, and a closing `"` right after the cursor is replaced.
+
+**Fallback.** Where the resolver reads no reference at the cursor, the names come from `extractSqlLocalVariables`. That is a fragment, a header that does not parse, a body without `BEGIN`, a body in another language such as GraphScript, a place of a routine that takes no variable (`DECLARE lv_a :`), and the rest of a body after broken code that ends the resolver's walk (the `END FOR` of a loop whose head is incomplete).
 
 ## 9. Block Snippets `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 
