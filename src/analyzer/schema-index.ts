@@ -757,9 +757,10 @@ export class SchemaIndex {
         }
       }
     }
-    const primary = this.keyColumns(o, new Set());
+    const cds = CDS_LANGUAGES.has(o.language);
+    const primary = cds && this.cdsTypes().missesColumns(o) ? undefined : this.keyColumns(o, new Set());
     const declared = o.uniqueKeys ?? [];
-    const own = CDS_LANGUAGES.has(o.language) ? declared.map((paths) => this.elementColumns(o, paths)).filter((k) => k !== undefined) : declared;
+    const own = cds ? declared.map((paths) => this.elementColumns(o, paths)).filter((k) => k !== undefined) : declared;
     return [...(primary ? [primary] : []), ...own, ...(cache.unique.get(o) ?? [])];
   }
 
@@ -776,7 +777,7 @@ export class SchemaIndex {
         continue;
       }
       const inner = names.filter((name) => name.startsWith(`${path}.`));
-      if (inner.length === 0 || !this.hasAllColumns(o)) return undefined;
+      if (inner.length === 0 || this.cdsTypes().missesColumns(o, path)) return undefined;
       out.push(...inner);
     }
     return out;

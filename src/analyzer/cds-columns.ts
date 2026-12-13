@@ -70,6 +70,8 @@ export class CdsTypeTable {
   private readonly extended = new Set<Definition>();
   private readonly memo = new Map<Definition, Map<string, Memo>>();
   private readonly expanded = new Map<IndexedObject, IndexedObject>();
+  /** What {@link expand} gives -> the object as its file declares it. */
+  private readonly declared = new Map<IndexedObject, IndexedObject>();
   /** The definition that is read leads to a cycle of types or associations. */
   private cyclic = false;
   /** The name of a type or entity -> the names of the types and objects with an element that names it. */
@@ -127,8 +129,22 @@ export class CdsTypeTable {
       const { columns, complete, ordered } = this.columnsOf(o.columns, o);
       out = { ...o, columns, columnsComplete: o.columnsComplete !== false && complete, ...(ordered ? {} : { columnsOrdered: false as const }) };
       this.expanded.set(o, out);
+      this.declared.set(out, o);
     }
     return out;
+  }
+
+  /**
+   * `true` when the element `path` of the entity `o`, as {@link expand} gives it, is a structure or an association with
+   * columns that are not known. Without `path`: when one of the key elements is.
+   */
+  missesColumns(o: IndexedObject, path?: string): boolean {
+    const d = this.declared.get(o) ?? o;
+    const paths = path !== undefined ? [path] : (d.columns ?? []).filter((c) => c.key).map((c) => c.name);
+    return paths.some((p) => {
+      const type = this.elementOf(d, p);
+      return type?.kind === 'structure' && !type.complete;
+    });
   }
 
   /**

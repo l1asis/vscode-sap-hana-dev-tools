@@ -355,10 +355,38 @@ test('keys: the columns of the indexed elements of a CDS entity', () => {
   assert.deepEqual(keysOf({ 't.hdbcds': types, 'm.hdbcds': entity("land : Association[0..*] to Land on land.title = 'x';", 'land') }), [['id']]);
   assert.deepEqual(keysOf({ 'm.hdbcds': entity('land : Association to Land;', 'land') }), [['id']]);
   assert.deepEqual(keysOf({ 'm.hdbcds': entity('at : Place;', 'at.city') }), [['id']]);
+  // an element outside the index that is not known changes nothing
+  assert.deepEqual(keysOf({ 't.hdbcds': types, 'm.hdbcds': entity('at : Place; other : Association to Unknown;', 'at') }), [['id'], ['at.city', 'at.street']]);
   // no key: an extension adds elements to the type, so the structure has more columns than the index knows
   const extension = 'using t.Place; extend type Place with { zip : String(10); };';
   assert.deepEqual(keysOf({ 't.hdbcds': types, 'x.hdbcds': extension, 'm.hdbcds': entity('at : Place;', 'at') }), [['id']]);
   assert.deepEqual(keysOf({ 't.hdbcds': types, 'x.hdbcds': extension, 'm.hdbcds': entity('at : Place;', 'at.city') }), [['id'], ['at.city']]);
+});
+
+test('keys: no primary key of a CDS entity with an element that is known in part', () => {
+  const keysOf = (elements: string, ...more: string[]): unknown => {
+    const files = { 't.hdbcds': 'context t { type Place { city : String(40); }; entity Land { key code : String(2); }; entity Site { key at : Place; }; };', 'm.hdbcds': `using t.Place; using t.Land; using t.Site; entity E { ${elements} };` };
+    const index = indexOf({ ...files, ...Object.fromEntries(more.map((text, i) => [`x${i}.hdbcds`, text])) });
+    return index.uniqueKeys(index.lookup({ name: 'E' })[0]);
+  };
+  const extension = 'using t.Place; extend type Place with { zip : String(10); };';
+  assert.deepEqual(keysOf('key id : Integer; key at : Place;'), [['id', 'at.city']]);
+  assert.deepEqual(keysOf('key id : Integer; key at : Place;', extension), []);
+  assert.deepEqual(keysOf('key site : Association to Site;'), [['site.at.city']]);
+  assert.deepEqual(keysOf('key site : Association to Site;', extension), []);
+  assert.deepEqual(keysOf('key s { at : Place; };', extension), []);
+
+  // the elements outside the key, and an extension of the entity itself, change nothing
+  assert.deepEqual(keysOf('key id : Integer; at : Place; other : Association to Unknown;', extension), [['id']]);
+  assert.deepEqual(keysOf('key id : Integer;', 'using E; extend entity E with { more : Integer; };'), [['id']]);
+  // the listed elements of an association name its columns, also with a target that is not known
+  assert.deepEqual(keysOf('key other : Association to Unknown { code };'), [['other.code']]);
+  assert.deepEqual(keysOf('key other : Association to Unknown;'), []);
+
+  const files = { 't.hdbcds': 'namespace app; context t { type Place { city : String(40); }; entity Store { key at : Place; }; };', 'sales.hdbtable': FILES['sales.hdbtable'] };
+  const query = 'SELECT * FROM sales s, "app::t.Store" t WHERE t."at.city" = \'Bonn\';';
+  assert.equal(diagnostics(query, indexOf(files)).length, 0);
+  assert.equal(diagnostics(query, indexOf({ ...files, 'x.hdbcds': 'namespace app; using app::t.Place; extend type Place with { zip : String(10); };' })).length, 1);
 });
 
 test('keys: the primary key first, then those of the file and of other files', () => {
