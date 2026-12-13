@@ -1,0 +1,19 @@
+-- HANA-PERF-023: a cross product of two tables that no condition relates. The workspace index tells which table each
+-- unqualified column belongs to, and which columns are a key.
+PROCEDURE "app.sales::CARRIER_PICKS" (
+  IN iv_code NVARCHAR(8),
+  OUT et_all TABLE (ORDER_ID INTEGER, CARRIER_NAME NVARCHAR(80)),
+  OUT et_one TABLE (ORDER_ID INTEGER, CARRIER_NAME NVARCHAR(80))
+)
+LANGUAGE SQLSCRIPT SQL SECURITY INVOKER READS SQL DATA AS
+BEGIN
+  -- PICKED_ON is a column of PICK_LOG and ACTIVE one of CARRIER: every pick is paired with every active carrier
+  et_all = SELECT order_id, carrier_name
+    FROM "app.sales::PICK_LOG", "app.sales::CARRIER"
+   WHERE picked_on = CURRENT_DATE AND active = TRUE;
+
+  -- no finding: CODE is unique (CARRIER_CODE.hdbindex), so there is at most one carrier
+  et_one = SELECT order_id, carrier_name
+    FROM "app.sales::PICK_LOG", "app.sales::CARRIER"
+   WHERE picked_on = CURRENT_DATE AND code = :iv_code;
+END;

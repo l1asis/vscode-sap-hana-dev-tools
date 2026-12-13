@@ -82,6 +82,9 @@ When you change a rule's behavior, update the row in the same PR. Rows are group
 
 | File | Rule | Severity | QuickFixes |
 | :--- | :--- | :--- | :--- |
+| [`CARRIER.hdbtable`](performance/CARRIER.hdbtable) | — | — | — |
+| [`CARRIER_CODE.hdbindex`](performance/CARRIER_CODE.hdbindex) | — | — | — |
+| [`CARRIER_PICKS.hdbprocedure`](performance/CARRIER_PICKS.hdbprocedure) | `HANA-PERF-023` | information | — |
 | [`commit-between-changes.hdbprocedure`](performance/commit-between-changes.hdbprocedure) | `HANA-LINT-002` | information | — |
 | [`load-and-tuning.sql`](performance/load-and-tuning.sql) | `HANA-PERF-006` | information | `Replace with 'COMMIT;'` |
 | [`load-and-tuning.sql`](performance/load-and-tuning.sql) | `HANA-PERF-021` | information | `Add 'THREADS 10 BATCH 10000'` |
