@@ -161,9 +161,9 @@ export function checkVariableColon(text: string, mode: VariableColonMode, out: A
   }
   for (const t of table.tableNames) {
     if (!isTableLike(table, t.symbol)) continue;
-    // `lt = SELECT * FROM lt`: the statement fills the variable from the table of the same name. The first statement of a
-    // trigger body reaches back over the header, whose `REFERENCING` fills nothing.
-    const fills = (x: SqlScriptOccurrence): boolean => x.access === 'write' && !(x.declaration && x.symbol.kind === 'transition');
+    // `lt = SELECT * FROM lt`: the statement fills the variable from the table of the same name. A declaration fills nothing:
+    // the first statement of a body reaches back over the header, which declares the parameters and the transition tables.
+    const fills = (x: SqlScriptOccurrence): boolean => x.access === 'write' && !x.declaration;
     if (inSameStatement(table, semis, t.symbol, t.start, fills)) continue;
     const name = text.slice(t.start, t.end);
     report(out, 'warning', `'${name}' after ${t.keyword} names a database table, not the table variable. Write ':${name}' to use the variable.`, t.start, t.end, false);
