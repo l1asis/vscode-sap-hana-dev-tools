@@ -28,6 +28,7 @@ export const OBJECT_MESSAGES = {
   exists: (name: string, path: string): string => `'${name}' is already defined in ${path}.`,
   fileName: (name: string, path: string): string => `'${name}' can't be a file name, and ${path} is named after the object.`,
   fileExists: (name: string): string => `'${name}' already exists.`,
+  fileCase: (name: string, kept: string, path: string): string => `The file system doesn't tell '${name}' from '${kept}', and ${path} is named after the object.`,
   misread: (name: string, line: number, path: string): string => `'${name}' would change how line ${line} of ${path} is read.`,
 } as const;
 
@@ -80,6 +81,9 @@ export interface FileRename {
   readonly path: string;
   readonly base: string;
 }
+
+/** The base name that a file gets when it is renamed to `base`: another one when only the letter case differs (§8.10). */
+export type FileNaming = (base: string) => string;
 
 export interface WorkspaceRename {
   readonly edits: readonly RenameEdit[];
@@ -179,7 +183,10 @@ export class ObjectReferences {
     const parameter = this.parameterAt(file, offset);
     if (parameter) return parameter;
     for (const { object, written } of definitions) {
-      if (written && covers(written, offset)) return this.objectTarget(file, [object], written);
+      if (!written || !covers(written, offset)) continue;
+      // a document that the index does not hold shows a copy of a file
+      const named = this.index.has(file.file) ? [] : this.objectsOf({ name: fullNameOf(object), ...(object.schema !== null ? { schema: object.schema } : {}) }, file.file);
+      return this.objectTarget(file, named.length > 0 ? named : [object], written);
     }
     const under = sites.filter((s) => covers(s.written, offset) && s.doubt !== 'position');
     for (const site of under) {
@@ -286,18 +293,18 @@ export class ObjectReferences {
 
   // ---- rename of an object -------------------------------------------------------------------------------------------
 
-  /** The rename of the object under the cursor to the text `typed`. */
-  rename(target: ReferenceTarget, files: readonly SiteFile[], typed: string): WorkspaceRenameResult {
+  /** The rename of the object under the cursor to the text `typed`. `naming`: the name its file gets. */
+  rename(target: ReferenceTarget, files: readonly SiteFile[], typed: string, naming?: FileNaming): WorkspaceRenameResult {
     if (target.type === 'parameter') return this.renameParameter(target, files, typed);
     const refusal = this.refusal(target);
     if (refusal !== undefined) return { error: refusal };
     const [object] = target.objects;
     const next = parseObjectName(typed, target.exact, CDS_LANGUAGES.has(object.language));
-    return 'error' in next ? next : this.renameObject(object, files, next);
+    return 'error' in next ? next : this.renameObject(object, files, next, naming);
   }
 
   /** The rename of `object` to `next`, with its file when it is named after it. */
-  renameObject(object: IndexedObject, files: readonly SiteFile[], next: NewName): WorkspaceRenameResult {
+  renameObject(object: IndexedObject, files: readonly SiteFile[], next: NewName, naming: FileNaming = (base) => base): WorkspaceRenameResult {
     const { index } = this;
     const old = baseOf(object);
     const namespace = index.namespaceOf(object);
@@ -311,7 +318,9 @@ export class ObjectReferences {
     const base = this.fileNameAfter(object, next.name);
     if (base !== undefined) {
       if (INVALID_FILE_NAME.test(base)) return { error: OBJECT_MESSAGES.fileName(next.name, object.path) };
-      renames.push({ file: object.file, path: object.path, base });
+      const given = naming(base);
+      if (given !== base && object.namespace === null) return { error: OBJECT_MESSAGES.fileCase(base, given, object.path) };
+      if (given !== baseNameOf(object.path)) renames.push({ file: object.file, path: object.path, base: given });
     }
 
     const keys = new Set([keyOf(object)]);

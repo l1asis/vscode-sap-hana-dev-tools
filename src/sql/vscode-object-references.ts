@@ -4,13 +4,14 @@
  * locations and a `WorkspaceEdit`. What a name refers to is decided in `object-references.ts`.
  */
 import * as vscode from 'vscode';
+import { baseNameOf, type IndexedObject } from '../analyzer/schema-index';
 import type { CodeFixSuggestion } from '../analyzer/types';
 import { directoryReader } from '../analyzer/vscode-workspace';
 import { decodeFileText, discoverFiles, type LanguageContribution } from '../analyzer/workspace-files';
 import { createPositionMapper } from '../analyzer/workspace-summary';
-import { mentions, OBJECT_MESSAGES, ObjectReferences, type ReferenceTarget, type WorkspaceRenameResult } from './object-references';
+import { mentions, OBJECT_MESSAGES, ObjectReferences, type FileNaming, type ReferenceTarget, type WorkspaceRenameResult } from './object-references';
 import { OBJECT_SITE_LANGUAGES, type SiteFile } from './object-sites';
-import { folderRules, locate, MAX_INDEX_FILES, type WorkspaceSchemaIndex } from './vscode-schema-index';
+import { folderRules, isOwnDocument, locate, MAX_INDEX_FILES, type WorkspaceSchemaIndex } from './vscode-schema-index';
 
 const LANGUAGE_SET: ReadonlySet<string> = new Set(OBJECT_SITE_LANGUAGES);
 /** Files read at the same time. */
@@ -44,6 +45,9 @@ function rangeIn(file: SiteFile): (start: number, end: number) => vscode.Range {
 }
 
 export class ObjectReferenceHost {
+  /** The URI in lower case of each file that a rename changed -> the base name it had. */
+  private readonly earlier = new Map<string, string>();
+
   constructor(
     private readonly host: WorkspaceSchemaIndex,
     private readonly languages: readonly LanguageContribution[]
@@ -66,7 +70,7 @@ export class ObjectReferenceHost {
    */
   private async filesWith(names: readonly string[], always: readonly string[], token: vscode.CancellationToken | undefined): Promise<{ files: SiteFile[]; complete: boolean } | undefined> {
     const found = new Map<string, SiteFile>();
-    for (const doc of vscode.workspace.textDocuments) if (LANGUAGE_SET.has(doc.languageId)) found.set(doc.uri.toString(), openFile(doc));
+    for (const doc of vscode.workspace.textDocuments) if (LANGUAGE_SET.has(doc.languageId) && isOwnDocument(doc.uri)) found.set(doc.uri.toString(), openFile(doc));
     const closed: { readonly uri: vscode.Uri; readonly languageId: string }[] = [];
     let complete = true;
     for (const folder of vscode.workspace.workspaceFolders ?? []) {
@@ -131,7 +135,17 @@ export class ObjectReferenceHost {
     const target = references.targetAt(openFile(document), document.offsetAt(position));
     if (!target || 'error' in target) return target ?? undefined;
     const read = await this.filesOf(references, target, token);
-    return read && this.toEdit(references.rename(target, read.files, typed), read.files, read.complete);
+    if (!read) return undefined;
+    const naming = target.type === 'object' ? await this.namingOf(target.objects[0]) : undefined;
+    return this.toEdit(references.rename(target, read.files, typed, naming), read.files, read.complete);
+  }
+
+  /** The names that VS Code gives the file of an object (§8.10 letter case of a file name). */
+  private async namingOf({ file, path }: IndexedObject): Promise<FileNaming> {
+    const uri = vscode.Uri.parse(file);
+    if (!(await ignoresCase(uri))) return (base) => base;
+    const now = baseNameOf(path);
+    return (base) => (base.toLowerCase() === now.toLowerCase() ? now : (this.earlier.get(renamedUri(uri, base).toString().toLowerCase()) ?? base));
   }
 
   /**
@@ -145,14 +159,16 @@ export class ObjectReferenceHost {
     const [object] = target.objects;
     const base = fix.rename?.toBaseName;
     if (base !== undefined) {
-      const name = object.path.split('/').pop()!.replace(/\.[^.]*$/, '');
+      const given = (await this.namingOf(object))(base);
+      if (given !== base) return { error: OBJECT_MESSAGES.fileCase(base, given, object.path) };
+      const name = baseNameOf(object.path);
       const read = await this.filesWith([name], [], token);
       const files = [{ file: object.file, path: object.path, base }];
       return read && this.toEdit({ edits: references.fileReferences(files, read.files), files }, read.files, read.complete);
     }
     if (fix.renameObject === undefined) return undefined;
     const read = await this.filesOf(references, target, token);
-    return read && this.toEdit(references.renameObject(object, read.files, { name: fix.renameObject }), read.files, read.complete);
+    return read && this.toEdit(references.renameObject(object, read.files, { name: fix.renameObject }, await this.namingOf(object)), read.files, read.complete);
   }
 
   private async toEdit(result: WorkspaceRenameResult, files: readonly SiteFile[], complete: boolean): Promise<vscode.WorkspaceEdit | { readonly error: string }> {
@@ -167,17 +183,33 @@ export class ObjectReferenceHost {
     }
     for (const { file, path, base } of result.files) {
       const uri = vscode.Uri.parse(file);
-      const name = path.split('/').pop()!;
-      const next = `${base}${/\.[^.]*$/.exec(name)?.[0] ?? ''}`;
-      const target = vscode.Uri.joinPath(uri, '..', next);
-      // the same file in other letters is there on a file system without case
-      if (next.toLowerCase() !== name.toLowerCase() && (await exists(target))) return { error: OBJECT_MESSAGES.fileExists(next) };
+      const target = renamedUri(uri, base);
+      if (await exists(target)) return { error: OBJECT_MESSAGES.fileExists(fileNameOf(target)) };
+      this.earlier.set(uri.toString().toLowerCase(), baseNameOf(path));
       edit.renameFile(uri, target, { overwrite: false });
     }
     if (!complete) {
       void vscode.window.showWarningMessage(`The rename read only the first ${MAX_INDEX_FILES} files of the workspace. References in other files keep the old name.`);
     }
     return edit;
+  }
+}
+
+const fileNameOf = (uri: vscode.Uri): string => uri.path.split('/').pop()!;
+
+/** `uri` with the base name `base`; the suffix stays. */
+const renamedUri = (uri: vscode.Uri, base: string): vscode.Uri => vscode.Uri.joinPath(uri, '..', `${base}${/\.[^.]*$/.exec(fileNameOf(uri))?.[0] ?? ''}`);
+
+/** Whether the file `uri` is also found by its name in other letter case. */
+async function ignoresCase(uri: vscode.Uri): Promise<boolean> {
+  const name = fileNameOf(uri);
+  const other = name === name.toUpperCase() ? name.toLowerCase() : name.toUpperCase();
+  if (other === name || !(await exists(vscode.Uri.joinPath(uri, '..', other)))) return false;
+  try {
+    // not a second file
+    return !(await vscode.workspace.fs.readDirectory(vscode.Uri.joinPath(uri, '..'))).some(([entry]) => entry === other);
+  } catch {
+    return false;
   }
 }
 
