@@ -507,6 +507,11 @@ export const WINDOW_OR_ORDER_MODS: ReadonlySet<string> = new Set<string>([
   'ASC', 'DESC', 'FIRST', 'LAST', 'NULLS',
 ]);
 
+/** Name of a scalar type that has no role `type`, so it is no keyword. Context: The type of a SQLScript variable or parameter: no user-defined table type. A name anywhere else. Catalog role `unlisted-type`. */
+export const UNLISTED_TYPES: ReadonlySet<string> = new Set<string>([
+  'BINARY', 'BOOL', 'DATS', 'NUMBER', 'NUMERIC', 'RAW', 'STRING', 'TIMS',
+]);
+
 /** Word that starts or ends a clause but is not reserved, so that a column may have its name. Context: Where an operand may stand and the next token can only follow an operand, the word is a column (`clause-columns.ts`; HANA-SYN-024 *Columns named like clause words*). Catalog role `clause-or-column`. */
 export const CLAUSE_OR_COLUMN_WORDS: ReadonlySet<string> = new Set<string>([
   'BULK', 'NULLS', 'OFFSET', 'OPTION', 'RETURNING', 'WINDOW',
