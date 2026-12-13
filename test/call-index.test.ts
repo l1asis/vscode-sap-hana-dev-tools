@@ -280,6 +280,10 @@ test('index: the names whose signatures change, and the synonyms that lead to th
   // Synonyms and configurations.
   const syn = content(FILES['src/syn.hdbsynonym'][1], 'hdbsynonym');
   assert.deepEqual(names(syn, undefined), ['p_alias', 'p_missing', 'p_remote']);
+  // A sequence that appears: a reference by its name now has a kind. Its options do not count.
+  const sequence = content('SEQUENCE order_no START WITH 1', 'hdbsequence');
+  assert.deepEqual(names(undefined, sequence), ['ORDER_NO']);
+  assert.deepEqual(names(sequence, content('SEQUENCE order_no START WITH 9', 'hdbsequence')), []);
 
   const index = indexOf(FILES);
   assert.deepEqual([...index.withSynonymsOf(new Set(['p_load']))].sort(), ['p_alias', 'p_load']);

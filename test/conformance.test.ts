@@ -2,8 +2,8 @@
  * Committed conformance fixture suite.
  *
  * Every case in `test/fixtures/conformance/*.sql` is valid SQL / SQLScript and must produce zero
- * `HANA-SYN-*` diagnostics, satisfy the formatter invariants, and leave no catalog keyword
- * unscoped by the grammar. A case marked `-- @todo <check> <reason>` is a known failure: it is reported
+ * `HANA-SYN-*` diagnostics, satisfy the formatter invariants, leave no catalog keyword unscoped by
+ * the grammar, and leave no name with a keyword scope once the semantic tokens apply. A case marked `-- @todo <check> <reason>` is a known failure: it is reported
  * as a TODO while it still fails, and fails the suite as soon as it passes, so the marker is removed
  * in the same PR that fixes it.
  *
@@ -28,7 +28,7 @@ import {
   parseFixture,
   problems,
   unknownCalls,
-  unscopedKeywords,
+  keywordScopesOf,
 } from './helpers/conformance';
 
 const fixtureFiles = fs.readdirSync(FIXTURE_DIR).filter((f) => f.endsWith('.sql')).sort();
@@ -122,11 +122,28 @@ test('harness: formatter invariants also run with a short maxLineLength', () => 
   assert.deepEqual(formatterViolations('SELECT first_column, second_column FROM t WHERE x = 1;'), []);
 });
 
-test('harness: unscopedKeywords ignores strings, comments, quoted and dotted names', () => {
-  assert.deepEqual(unscopedKeywords("SELECT 'RANGE' AS \"RANGE\", t.RANGE FROM t; -- RANGE"), []);
-  // Positive: a context-only catalog keyword outside its clause (`SOURCE` is scoped only inside HIERARCHY*()).
-  assert.deepEqual(unscopedKeywords('SELECT a FROM t WHERE source = 1;'), ['SOURCE']);
-  assert.deepEqual(unscopedKeywords('SELECT a FROM HIERARCHY (SOURCE t) WITH HINT (NO_INLINE);'), []);
+test('harness: keywordScopesOf ignores strings, comments, quoted and dotted names', () => {
+  const none = { gaps: [], split: [], falsePositives: [], uncorrected: [] };
+  assert.deepEqual(keywordScopesOf("SELECT 'RANGE' AS \"RANGE\", t.RANGE FROM t; -- RANGE"), none);
+  assert.deepEqual(keywordScopesOf('SELECT a FROM HIERARCHY (SOURCE t) WITH HINT (NO_INLINE);'), none);
+});
+
+test('harness: keywordScopesOf tells a keyword without a scope from a name', () => {
+  // a column: no gap
+  assert.deepEqual(keywordScopesOf('SELECT a FROM t WHERE source = 1;').gaps, []);
+  // a keyword that no phrase of the grammar takes here
+  assert.deepEqual(keywordScopesOf('ALTER TABLE t THRESHOLD;').gaps, ['THRESHOLD']);
+  // a phrase over a line break or a comment: the grammar cannot see it, the semantic tokens do
+  const split = keywordScopesOf('SELECT a FROM t ORDER BY a NULLS\nLAST;');
+  assert.deepEqual([split.gaps, split.split], [[], ['LAST', 'NULLS']]);
+});
+
+test('harness: keywordScopesOf counts names that the grammar scopes as keywords', () => {
+  const r = keywordScopesOf('SELECT type, t.date AS key, n FROM t ORDER BY enable;');
+  assert.deepEqual(r.falsePositives, ['DATE', 'ENABLE', 'KEY', 'TYPE']);
+  assert.deepEqual(r.uncorrected, [], 'a semantic token corrects each');
+  // the same words as keywords
+  assert.deepEqual(keywordScopesOf('ALTER AUDIT POLICY p ENABLE;\nCREATE TYPE tt AS TABLE (a DATE PRIMARY KEY);').falsePositives, []);
 });
 
 test('harness: unknownCalls skips catalog functions and declared object names', () => {

@@ -7,7 +7,9 @@
  *
  * - analyzer: `HANA-SYN-*` diagnostics on a snippet that is known to be valid
  * - formatter: no throw, idempotent, word / comment sequence preserved, format-off regions verbatim
- * - grammar: catalog keywords that the `source.hanasql` TextMate grammar leaves without a scope
+ * - grammar: catalog keywords that the `source.hanasql` TextMate grammar leaves without a scope, and names that it
+ *   scopes as keywords
+ * - tokens: names scoped as keywords that the semantic tokens do not correct
  * - catalog: called names (`NAME(`) that neither the grammar nor `builtin-functions.json` knows
  *
  * Spec: docs/specs/diagnostics/conformance-harness.md
@@ -20,6 +22,7 @@ import { analyzeDocument } from '../../src/analyzer/dispatch';
 import { DEFAULT_ANALYZER_OPTIONS, type AnalyzerDiagnostic } from '../../src/analyzer/types';
 import { formatDocument } from '../../src/formatter/dispatch';
 import { type PartialFormatterOptions } from '../../src/formatter/options';
+import { sqlNameStarts, sqlSemanticTokens } from '../../src/sql/sql-tokens';
 import { tokenize, type TmToken } from './tm';
 
 export const REPO_ROOT = fs.existsSync(path.join(__dirname, '..', '..', 'package.json'))
@@ -306,6 +309,7 @@ function readJson<T>(rel: string): T {
 }
 
 let keywordSet: ReadonlySet<string> | undefined;
+let keywordScopes: ReadonlySet<string> | undefined;
 let functionSet: ReadonlySet<string> | undefined;
 
 /**
@@ -331,6 +335,16 @@ export function catalogFunctions(): ReadonlySet<string> {
   return functionSet;
 }
 
+/** The scopes that the grammar gives keywords: those of the catalog roles, and of statement heads. */
+function scopesOfKeywords(): ReadonlySet<string> {
+  keywordScopes ??= new Set([
+    ...Object.values(readJson<KeywordCatalog>('docs/specs/catalogs/sql-keywords.json').roles).flatMap((r) => r.scope ?? []),
+    'keyword.other.statement.hanasql',
+    'keyword.control.ddl.hanasql',
+  ]);
+  return keywordScopes;
+}
+
 /** A word in the source together with the grammar scopes covering it. */
 interface ScopedWord {
   readonly word: string;
@@ -343,6 +357,8 @@ interface ScopedWord {
   readonly prev: string;
   /** The word before `prev` (upper case), if any. */
   readonly prev2: string;
+  /** The word follows `.`, `:` or `"`: the tail of a qualified name, or a variable. */
+  readonly tail: boolean;
   /** The character right before the word (`@` of an annotation), or '' at the start. */
   readonly charBefore: string;
   /** For a word followed by `(`: the balanced parenthesis group is followed by `AS` (`q1 (c1, c2) AS (...)`). */
@@ -385,34 +401,63 @@ function scopedWords(text: string, scopeName: string): ScopedWord[] {
   };
   while ((m = re.exec(flat)) !== null) {
     const before = flat[m.index - 1];
-    // Skip tails of quoted / dotted / variable-prefixed names: they are not keyword positions.
-    if (before !== undefined && /[A-Za-z0-9_$#".:]/.test(before)) {
+    if (before !== undefined && /[A-Za-z0-9_$#]/.test(before)) {
       step(m[0].toUpperCase());
       continue;
     }
+    // Tails of quoted / dotted / variable-prefixed names are not keyword positions.
+    const tail = before !== undefined && /[".:]/.test(before);
     const scopes = new Set<string>();
     for (let k = m.index; k < m.index + m[0].length; k++) for (const s of scopeAt[k] ?? []) scopes.add(s);
     const rest = flat.slice(m.index + m[0].length);
     const lead = /^\s*(\S?)/.exec(rest);
     const next = lead?.[1] ?? '';
     const listThenAs = next === '(' && groupThenAs(flat, m.index + m[0].length + (lead?.[0].length ?? 1) - 1);
-    out.push({ word: m[0].toUpperCase(), start: m.index, scopes: [...scopes], next, prev, prev2, charBefore: before ?? '', listThenAs });
+    out.push({ word: m[0].toUpperCase(), start: m.index, scopes: [...scopes], next, prev, prev2, tail, charBefore: before ?? '', listThenAs });
     step(m[0].toUpperCase());
   }
   return out;
 }
 
+/** What the grammar makes of the words of a text, next to their position (conformance-harness.md §1.2). Upper case, sorted. */
+export interface KeywordScopes {
+  /** Catalog keywords without a scope that stand in no name position, over no line break: gaps of the grammar. */
+  readonly gaps: readonly string[];
+  /** Catalog keywords without a scope that a line break or a comment hides from the grammar; a semantic token has them. */
+  readonly split: readonly string[];
+  /** Names that the grammar scopes as keywords, one entry per occurrence. */
+  readonly falsePositives: readonly string[];
+  /** Those of `falsePositives` that no semantic token corrects. */
+  readonly uncorrected: readonly string[];
+}
+
 /**
- * Catalog keywords that appear as bare words but receive no scope from the grammar. Words inside
- * strings, comments and quoted identifiers carry their own scope and are therefore never reported.
+ * Compares the scopes of `source.hanasql` with the position of each word. Words inside strings, comments and quoted
+ * identifiers carry their own scope and are therefore never reported.
  */
-export function unscopedKeywords(text: string, scopeName = 'source.hanasql'): string[] {
+export function keywordScopesOf(source: string): KeywordScopes {
+  const text = source.replace(/\r\n/g, '\n');
   const kw = catalogKeywords();
-  const out = new Set<string>();
-  for (const w of scopedWords(text, scopeName)) {
-    if (w.scopes.length === 0 && kw.has(w.word)) out.add(w.word);
+  const kwScopes = scopesOfKeywords();
+  const names = sqlNameStarts(text);
+  const lineStarts = [0];
+  for (let i = 0; i < text.length; i++) if (text[i] === '\n') lineStarts.push(i + 1);
+  /** The type of the semantic token over each character. */
+  const tokenAt = new Map<number, string>();
+  for (const t of sqlSemanticTokens(text)) for (let i = 0; i < t.length; i++) tokenAt.set(lineStarts[t.line] + t.character + i, t.type);
+  const gaps = new Set<string>();
+  const split = new Set<string>();
+  const falsePositives: string[] = [];
+  const uncorrected: string[] = [];
+  for (const w of scopedWords(text, 'source.hanasql')) {
+    const token = tokenAt.get(w.start);
+    if (names.has(w.start)) {
+      if (!w.scopes.some((s) => kwScopes.has(s))) continue;
+      falsePositives.push(w.word);
+      if (!token || token === 'sqlKeyword') uncorrected.push(w.word);
+    } else if (w.scopes.length === 0 && kw.has(w.word) && !w.tail) (token === 'sqlKeyword' ? split : gaps).add(w.word);
   }
-  return [...out].sort();
+  return { gaps: [...gaps].sort(), split: [...split].sort(), falsePositives: falsePositives.sort(), uncorrected: uncorrected.sort() };
 }
 
 /** Words that declare an object name rather than call a function when followed by `(`. */
@@ -471,7 +516,7 @@ export function unknownCalls(text: string, scopeName = 'source.hanasql', defined
   const kw = catalogKeywords();
   const out = new Set<string>();
   for (const w of scopedWords(text, scopeName)) {
-    if (w.next !== '(' || w.scopes.length > 0) continue;
+    if (w.tail || w.next !== '(' || w.scopes.length > 0) continue;
     if (fns.has(w.word) || kw.has(w.word) || DECLARING_WORDS.has(w.prev) || defined.has(w.word)) continue;
     if (w.prev2 === 'INTO' || w.listThenAs || w.charBefore === '@') continue;
     out.add(w.word);
@@ -486,20 +531,20 @@ export function unknownCalls(text: string, scopeName = 'source.hanasql', defined
 export interface ConformanceResult {
   readonly syntax: readonly AnalyzerDiagnostic[];
   readonly formatter: readonly FormatterViolation[];
-  readonly unscoped: readonly string[];
+  readonly keywords: KeywordScopes;
 }
 
 export function evaluate(text: string, languageId = 'hanasql'): ConformanceResult {
   return {
     syntax: syntaxErrors(text, languageId),
     formatter: formatterViolations(text, languageId),
-    unscoped: unscopedKeywords(text),
+    keywords: keywordScopesOf(text),
   };
 }
 
-export type ConformanceCheck = 'syntax' | 'formatter' | 'grammar';
+export type ConformanceCheck = 'syntax' | 'formatter' | 'grammar' | 'tokens';
 
-export const CONFORMANCE_CHECKS: readonly ConformanceCheck[] = ['syntax', 'formatter', 'grammar'];
+export const CONFORMANCE_CHECKS: readonly ConformanceCheck[] = ['syntax', 'formatter', 'grammar', 'tokens'];
 
 /** Problems found by one check, one human-readable line each (empty when the check passes). */
 export function problems(r: ConformanceResult, check: ConformanceCheck, text: string): string[] {
@@ -509,7 +554,9 @@ export function problems(r: ConformanceResult, check: ConformanceCheck, text: st
     case 'formatter':
       return r.formatter.map((v) => `formatter ${v.kind}: ${v.detail}`);
     case 'grammar':
-      return r.unscoped.length ? [`grammar: unscoped keywords ${r.unscoped.join(', ')}`] : [];
+      return r.keywords.gaps.length ? [`grammar: unscoped keywords ${r.keywords.gaps.join(', ')}`] : [];
+    case 'tokens':
+      return r.keywords.uncorrected.length ? [`tokens: names left with a keyword scope ${r.keywords.uncorrected.join(', ')}`] : [];
   }
 }
 
@@ -526,7 +573,7 @@ export interface FixtureCase {
   readonly line: number;
   readonly text: string;
   readonly languageId: string;
-  /** Known failures, per check: `-- @todo <syntax|formatter|grammar> <reason>`. */
+  /** Known failures, per check: `-- @todo <syntax|formatter|grammar|tokens> <reason>`. */
   readonly todo: ReadonlyMap<ConformanceCheck, string>;
 }
 
