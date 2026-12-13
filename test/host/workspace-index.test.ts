@@ -503,6 +503,21 @@ test('an open file deleted and created again on disk is indexed again', async ()
   await closeTabs();
 });
 
+test('an open file whose folder goes away and comes back is indexed again', async () => {
+  writeFile('db/trip/TRUNKS.hdbtable', 'COLUMN TABLE TRUNKS (\n  ID INTEGER NOT NULL\n)\n');
+  await openTab('db/trip/TRUNKS.hdbtable');
+  await awaitOffered(['TRUNKS']);
+  // a moved folder reports itself, not the files in it
+  const folder = fileUri('db/trip').fsPath;
+  const away = path.join(root().fsPath, '..', 'trip');
+  fs.renameSync(folder, away);
+  await awaitOffered([], ['TRUNKS']);
+  assert.equal(isOpenFile('db/trip/TRUNKS.hdbtable'), true);
+  fs.renameSync(away, folder);
+  await awaitOffered(['TRUNKS']);
+  await closeTabs();
+});
+
 test('a copy of a file under another scheme adds no object and is not edited', async () => {
   const copies = vscode.workspace.registerTextDocumentContentProvider('hanasql-test-copy', { provideTextDocumentContent: (uri) => fs.readFileSync(fileUri(uri.path.slice(1)).fsPath, 'utf8') });
   try {
@@ -588,12 +603,14 @@ async function saved(files: readonly string[], text: string): Promise<void> {
 
 test('a folder deleted right after a rename in it leaves no object', async () => {
   for (let round = 0; round < 3; round++) {
-    writeFile('db/brief/KEGS.hdbtable', 'COLUMN TABLE KEGS (\n  ID INTEGER NOT NULL\n)\n');
-    writeFile('db/brief/V_KEGS.hdbview', 'VIEW V_KEGS AS SELECT KEGS.ID FROM KEGS\n');
+    // its own folder: VS Code may still show the text of a deleted file when a new one takes its place
+    const folder = `db/brief${round}`;
+    writeFile(`${folder}/KEGS.hdbtable`, 'COLUMN TABLE KEGS (\n  ID INTEGER NOT NULL\n)\n');
+    writeFile(`${folder}/V_KEGS.hdbview`, 'VIEW V_KEGS AS SELECT KEGS.ID FROM KEGS\n');
     await awaitOffered(['KEGS', 'V_KEGS']);
-    await renameObject('db/brief/V_KEGS.hdbview', 'KEGS.ID', 'TUBS');
-    await saved(['db/brief/TUBS.hdbtable', 'db/brief/V_KEGS.hdbview'], 'TUBS');
-    fs.rmSync(fileUri('db/brief').fsPath, { recursive: true, maxRetries: 10, retryDelay: 10 });
+    await renameObject(`${folder}/V_KEGS.hdbview`, 'KEGS.ID', 'TUBS');
+    await saved([`${folder}/TUBS.hdbtable`, `${folder}/V_KEGS.hdbview`], 'TUBS');
+    fs.rmSync(fileUri(folder).fsPath, { recursive: true, maxRetries: 10, retryDelay: 10 });
     // longer than the index waits after a change
     await new Promise((resolve) => setTimeout(resolve, 1000));
     await awaitOffered([], ['KEGS', 'TUBS', 'V_KEGS']);

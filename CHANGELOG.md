@@ -2,6 +2,18 @@
 
 All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
 
+## [0.31.1] - 2026-12-14
+
+This release fixes Rename for database objects when you rename several times, use the Refactor Preview, or delete files in between. Some of these problems also removed tables from completion and hover.
+
+### Fixed
+
+- **Renaming an Object Again:** After a rename with the Refactor Preview, the next rename of the same object could be refused with "may be one of several objects" until VS Code was restarted. An open diff of the file had the same effect. Previews and diffs no longer count as files of the workspace.
+- **Tables Missing After Closing a Tab:** A file that was created or renamed in VS Code was forgotten when its tab was closed, so Rename, completion, hover and Go to Definition no longer knew its objects. The same happened to an open file that was deleted and created again on disk, until it was edited.
+- **Renames in Quick Succession:** A rename right after another one no longer works with the old names.
+- **Deleted Files:** A rename no longer writes back a file that was deleted on disk while its tab was open. Open tabs with unsaved changes are still updated. The objects of a folder that is deleted right after a rename no longer stay in completion.
+- **Names That Differ Only in Letter Case:** Where the file system ignores letter case, as on Windows, renaming an XS Classic table from `CARTS` to `carts` changed the references but not the file that gives the table its name. Such a rename is now refused with a message. Objects whose name is written in the file can still be renamed this way; only the file keeps its name.
+
 ## [0.31.0] - 2026-12-13
 
 Find All References and Rename now work on tables, views, procedures and other database objects in all files of the workspace. The analyzer checks more code in libraries and triggers, so code that has not changed can get new findings, including errors.
