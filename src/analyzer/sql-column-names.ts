@@ -11,27 +11,18 @@
  */
 import { RESERVED } from '../formatter/keywords';
 import type { Token } from '../formatter/tokenizer';
-import { paramsAt, SYS_FUNCTIONS } from './function-signatures';
+import { isColumnName, openParen, type Paren } from './column-slots';
+import { SYS_FUNCTIONS } from './function-signatures';
 import {
   CLOUD_RESERVED,
   COLUMN_SLOT_PREV,
-  COMPARISON_WORDS,
-  DATETIME_FIELDS,
   DML_WRITE_KEYWORDS,
-  EXPR_CLAUSE_TERMINATORS,
-  EXPR_INFIX_DIRECT,
   EXPR_PREFIX_WORDS,
   JOIN_STARTERS,
-  NON_ALIAS,
-  PAREN_EXPRESSION_PREV,
   QUERY_CLAUSES,
-  RESERVED_AFTER_DOT,
   RESERVED_OPERANDS,
   SELECT_PREFIX_OP_WORDS,
   SET_OPERATORS,
-  SPECIAL_CALL_NAMES,
-  WINDOW_OR_ORDER_MODS,
-  WORD_OPERATORS,
 } from './keyword-sets';
 import { cteColumns, sourceColumns, sourcesNamed, type CteColumns, type QuerySource, type ResultColumns } from './query-columns';
 import { fromSources, isAlias, isQuery, readCtes, readSelect } from './query-shape';
@@ -60,24 +51,6 @@ interface Scope {
 const NO_CTES: CteColumns = new Map();
 const openScope = (ctes: CteColumns): Scope => ({ sources: [], ctes, aliases: new Set(), open: true });
 
-/** What a parenthesis in an expression holds. */
-interface Paren {
-  /** The arguments of a call of a built-in function, by its upper-case name. */
-  readonly call?: string;
-  /** The index of the argument at the current token. */
-  argument: number;
-  /** `OVER ( ... )`: a name right after the `(` is that of a window. */
-  readonly window?: true;
-  /** Keywords may stand where an argument does, so a name without double quotes may be one. */
-  readonly keywords?: true;
-  /** The arguments of a function that is not built in: a name alone may be a table. */
-  readonly tables?: true;
-}
-
-/** Words that a column operand can be followed by, besides operators, `,` and `)`. */
-const followsOperand = (w: string): boolean =>
-  w === 'AS' || w === 'ROWS' || w === 'RANGE' || COMPARISON_WORDS.has(w) || EXPR_INFIX_DIRECT.has(w) || EXPR_CLAUSE_TERMINATORS.has(w) || WINDOW_OR_ORDER_MODS.has(w);
-
 /** Words that stand where an operand may, but are no column when they are not quoted. */
 const isKeyword = (w: string): boolean =>
   RESERVED.has(w) ||
@@ -87,20 +60,6 @@ const isKeyword = (w: string): boolean =>
   SELECT_PREFIX_OP_WORDS.has(w) ||
   COLUMN_SLOT_PREV.has(w) ||
   !!SYS_FUNCTIONS.get(w)?.some((f) => f.kind === 'niladic');
-
-/** `true` when the argument at `index` of a built-in function may be a keyword, such as the mode of `ROUND`. */
-function takesKeyword(name: string, index: number): boolean {
-  const entries = SYS_FUNCTIONS.get(name)!;
-  const first = paramsAt(entries, 0) ?? [];
-  // `COALESCE(<expression_list>)`: one parameter for every argument
-  const params = paramsAt(entries, index) ?? (first.some((p) => p.name.endsWith('_list')) ? first : undefined);
-  if (!params || params.length === 0) return true;
-  if (index === 0) return false;
-  if (params.some((p) => /(?:mode|argument)$/i.test(p.name))) return true;
-  // `any` next to a typed first argument: the catalog leaves open what the argument may be
-  const anyValue = (at: typeof params): boolean => at.some((p) => !p.accepts || p.accepts.includes('any'));
-  return anyValue(params) && !anyValue(first);
-}
 
 class ColumnNameChecker {
   private readonly code: readonly Token[];
@@ -268,7 +227,7 @@ class ColumnNameChecker {
         if (isQuery(code, k + 1, close)) {
           this.query(k + 1, close, scopes, scopes[0].ctes);
           k = close;
-        } else parens.push(this.paren(k, a));
+        } else parens.push(openParen(code, k, a, isKeyword));
         continue;
       }
       if (t.text === ')') {
@@ -282,55 +241,13 @@ class ColumnNameChecker {
       }
       let last = k;
       while (last + 2 < b && code[last + 1].text === '.' && isName(code[last + 2])) last += 2;
-      if (this.isColumn(k, last, a, b, top, list && parens.length === 0)) {
+      if (isColumnName(code, [k, last], [a, b], top, list && parens.length === 0, isKeyword)) {
         const parts = (last - k) / 2 + 1;
         if (parts === 1) this.bare(code[k], scopes);
         else if (parts === 2) this.qualified(normalizeNamePart(code[k].text), code[last], scopes, false);
       }
       k = last;
     }
-  }
-
-  /** The parenthesis at `k` of an expression that starts at `a`. */
-  private paren(k: number, a: number): Paren {
-    const { code } = this;
-    const prev = k > a ? code[k - 1] : undefined;
-    const w = up(prev);
-    if (w === 'OVER') return { argument: 0, window: true };
-    // `"f"(...)`, `s.f(...)`; `(...)`, `x + (...)`
-    if (!w || code[k - 2]?.text === '.') return { argument: 0, ...(isName(prev) ? { tables: true as const } : {}) };
-    // the name of a macro of the view, not a column
-    if (w === 'EXPRESSION_MACRO') return { argument: 0, keywords: true };
-    if (w === 'CONTAINS') return { argument: 0, call: w };
-    if (SYS_FUNCTIONS.has(w)) return { argument: 0, call: w };
-    if (PAREN_EXPRESSION_PREV.has(w) || WORD_OPERATORS.has(w)) return { argument: 0 };
-    return { argument: 0, ...(isKeyword(w) || SPECIAL_CALL_NAMES.has(w) || NON_ALIAS.has(w) ? { keywords: true as const } : { tables: true as const }) };
-  }
-
-  /** `true` when the name `[k, last]` in the expression `[a, b)` is certain to be that of a column. */
-  private isColumn(k: number, last: number, a: number, b: number, paren: Paren | undefined, item: boolean): boolean {
-    const { code } = this;
-    const prev = k > a ? code[k - 1] : undefined;
-    if (prev && prev.type !== 'op' && prev.text !== ',' && prev.text !== '(') {
-      const w = up(prev);
-      if (w !== 'IN' && w !== 'WITH' && !COLUMN_SLOT_PREV.has(w)) return false;
-    }
-    const next = last + 1 < b ? code[last + 1] : undefined;
-    if (next && next.type !== 'op' && next.text !== ',' && next.text !== ')') {
-      const alias = item && isAlias(next) && (last + 2 >= b || code[last + 2].text === ',');
-      if (!alias && !followsOperand(up(next))) return false;
-    }
-    // `<parameter> => <value>`
-    if (next?.text === '=>' || (next?.text === '=' && code[last + 2]?.text === '>')) return false;
-    if (last > k) return !RESERVED_AFTER_DOT.has(up(code[last]));
-    if (paren?.tables && /^[(,]$/.test(prev?.text ?? '') && /^[),]$/.test(next?.text ?? '')) return false;
-    const w = up(code[k]);
-    if (!w) return true;
-    if (isKeyword(w) || w.includes(':')) return false;
-    if (!paren) return true;
-    if (paren.keywords || (paren.window && prev?.text === '(') || DATETIME_FIELDS.has(w)) return false;
-    if (paren.call === 'CONTAINS') return paren.argument === 0;
-    return paren.call === undefined || !takesKeyword(paren.call, paren.argument);
   }
 
   /** `:lt.c` at `k`, a column of a table variable of the `FROM` clause; returns the index of its last token. */
