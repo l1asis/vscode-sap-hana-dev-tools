@@ -1,6 +1,7 @@
 /**
- * Types from the workspace schema index for the SQLScript typer `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`: the table types,
- * tables, views and scalar functions of other files that a routine names, and the columns a query reads from them.
+ * Types of database objects for the SQLScript typer `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`: the table types, tables, views
+ * and scalar functions of other files that a routine names, from the workspace schema index, the table types and tables
+ * that the text creates itself (`text-objects.ts`), and the columns a query reads from them.
  *
  * A reference is used only when it names exactly one object of the kind asked for (through synonyms, the analyzed
  * document's own objects not counted) and the type text reads as a type; anything else stays `unknown`, and the rules
@@ -10,14 +11,14 @@
  */
 import type { Token } from '../formatter/tokenizer';
 import { CDS_LANGUAGES } from './cds-columns';
-import { reliableColumns, type QuerySource, type ResultColumns } from './query-columns';
+import { columnsOfObject, reliableColumns, type QuerySource, type ResultColumns } from './query-columns';
 import type { IndexedColumn, IndexedObject, IndexedObjectKind, ObjectReference } from './schema-index';
-import { readName } from './schema-tokens';
 import type { CalleeSource } from './sqlscript-callees';
 import type { SqlScriptSymbolTable } from './sqlscript-symbols';
 import { normalizeSqlScriptName } from './sqlscript-symbols';
 import { columnTypeOf, objectReference, parseSqlType, sqlColumns, type SqlColumnList, type SqlTableType, type SqlType, type SqlTypeSource } from './sqlscript-types';
 import type { TableObjects, TableVariableColumns } from './table-variable-columns';
+import { textObjects, type TextObjects } from './text-objects';
 
 const isCode = (t: Token): boolean => t.type !== 'lineComment' && t.type !== 'blockComment';
 const isName = (t: Token | undefined): boolean => t?.type === 'qident' || (t?.type === 'word' && !t.text.includes(':'));
@@ -64,8 +65,8 @@ export class IndexTypes implements SqlTypeSource, TableObjects {
   /** Starts of the tokens the resolver links to a symbol, and the names of the symbols. */
   private bound: Set<number> | undefined;
   private symbolNames: Set<string> | undefined;
-  /** Names that the text creates or changes itself (§6.4). */
-  private ownNames: Set<string> | undefined;
+  /** The objects that the text creates or changes itself (§6.4). */
+  private ownObjects: TextObjects | undefined;
   /** Names that a `WITH` clause defines. */
   private ctes: Set<string> | undefined;
   private readonly blocks = new Map<number, QueryBlock | null>();
@@ -80,16 +81,18 @@ export class IndexTypes implements SqlTypeSource, TableObjects {
   // ---- objects -----------------------------------------------------------------------------------------------------
 
   /**
-   * The one object `ref` names, followed through synonyms, when it is of one of `kinds`: `undefined` when there is
-   * none, when one match is a synonym that stays unresolved, and when the matches end at different objects.
+   * The one object `ref` names, when it is of one of `kinds`: the one that the text creates, else that of the index,
+   * followed through synonyms. `undefined` when there is none, when one match is a synonym that stays unresolved, and when the matches end at different objects.
    */
   private one(ref: ObjectReference, kinds: readonly IndexedObjectKind[]): IndexedObject | undefined {
+    const created = this.created(ref);
+    if (created !== undefined) return created && kinds.includes(created.kind) ? created : undefined;
     const key = `${ref.schema ?? ''}\u0000${ref.name}`;
     let hit = this.objects.get(key);
     if (hit === undefined) {
       hit = null;
       const { index, file } = this.source ?? {};
-      for (const o of this.isOwn(ref) ? [] : (index?.lookup(ref) ?? [])) {
+      for (const o of index?.lookup(ref) ?? []) {
         if (o.file === file) continue;
         const { object, complete } = index!.follow(o);
         if (!complete || (hit && hit !== object)) {
@@ -104,29 +107,29 @@ export class IndexTypes implements SqlTypeSource, TableObjects {
   }
 
   /**
-   * `true` for the name of a table, view or type that a statement of the text creates, changes, renames or drops. The
-   * object of another file with that name may have other columns than the one the text works with (§6.4).
+   * The table type or table that the text itself creates with the name of `ref`: `null` when its definition is not
+   * certain, `undefined` when no statement of the text creates or changes the name (§6.4). The object of another file
+   * with that name may have other columns than the one the text works with.
    */
-  private isOwn(ref: ObjectReference): boolean {
-    if (!this.ownNames) {
-      this.ownNames = new Set();
-      const code = this.tokens();
-      for (let k = 1; k < code.length; k++) {
-        if (!/^(?:TABLE|VIEW|TYPE|COLUMN)$/.test(up(code[k])) || !isName(code[k + 1])) continue;
-        let verb = k - 1;
-        while (verb > 0 && k - verb < 5 && code[verb].type === 'word' && !/^(?:CREATE|ALTER|RENAME|DROP)$/.test(up(code[verb]))) verb--;
-        if (!/^(?:CREATE|ALTER|RENAME|DROP)$/.test(up(code[verb]))) continue;
-        let at = k + 1;
-        // `IF NOT EXISTS`, `IF EXISTS`
-        if (up(code[at]) === 'IF') at += up(code[at + 1]) === 'NOT' ? 3 : 2;
-        const name = readName(code, at);
-        if (!name) continue;
-        this.ownNames.add(name.full);
-        // `RENAME COLUMN <table>.<column> TO ...`
-        if (up(code[k]) === 'COLUMN' && name.schema !== undefined) this.ownNames.add(name.schema);
-      }
-    }
-    return this.ownNames.has(ref.name);
+  private created(ref: ObjectReference): IndexedObject | null | undefined {
+    this.ownObjects ??= textObjects(this.tokens());
+    const o = this.ownObjects.get(ref.name);
+    return o && o.schema !== null && ref.schema !== undefined && o.schema !== ref.schema ? null : o;
+  }
+
+  private isCreated(o: IndexedObject): boolean {
+    return this.ownObjects?.get(o.name) === o;
+  }
+
+  /** The type of a variable that `ref` names: a table type, or a table that the text creates. */
+  private declaredType(ref: ObjectReference): IndexedObject | undefined {
+    const o = this.created(ref);
+    return o?.kind === 'table' ? (o.columns?.some((c) => c.hidden) ? undefined : o) : this.one(ref, ['tableType']);
+  }
+
+  /** The columns that a query reads from `o`. */
+  private resultOf(o: IndexedObject): ResultColumns | undefined {
+    return this.isCreated(o) ? columnsOfObject(o, false, o.columnsComplete !== false) : this.source?.index.resultOf(o);
   }
 
   /**
@@ -145,7 +148,7 @@ export class IndexTypes implements SqlTypeSource, TableObjects {
       });
       out = {
         columns,
-        ...(this.source!.index.knowsEveryColumn(o) && !o.columnsRevisable ? {} : { columnsComplete: false as const }),
+        ...((this.isCreated(o) ? o.columnsComplete !== false : this.source!.index.knowsEveryColumn(o)) && !o.columnsRevisable ? {} : { columnsComplete: false as const }),
         ...(o.columnsOrdered === false ? { columnsOrdered: false as const } : {}),
       };
     }
@@ -154,7 +157,7 @@ export class IndexTypes implements SqlTypeSource, TableObjects {
   }
 
   typeNamed(ref: ObjectReference): SqlTableType | undefined {
-    const o = this.one(ref, ['tableType']);
+    const o = this.declaredType(ref);
     if (!o) return undefined;
     return { kind: 'table', ...this.columnsOf(o) };
   }
@@ -170,7 +173,7 @@ export class IndexTypes implements SqlTypeSource, TableObjects {
 
   columns(ref: ObjectReference, source?: QuerySource): ResultColumns | undefined {
     const o = this.one(ref, ['table', 'view', 'function']);
-    const result = o && this.source!.index.resultOf(o);
+    const result = o && this.resultOf(o);
     return result ? reliableColumns(result) : source?.call ? undefined : this.systemColumns(ref);
   }
 
@@ -195,12 +198,15 @@ export class IndexTypes implements SqlTypeSource, TableObjects {
   /** The keys of the table that `ref` names (workspace-index.md §3.9); none when it is not certain which table it is. */
   uniqueKeys(ref: ObjectReference): readonly (readonly string[])[] {
     const o = this.one(ref, ['table']);
-    return o ? this.source!.index.uniqueKeys(o) : [];
+    if (!o) return [];
+    if (!this.isCreated(o)) return this.source!.index.uniqueKeys(o);
+    const primary = o.primaryKey ?? o.columns!.filter((c) => c.key).map((c) => c.name);
+    return [...(primary.length > 0 ? [primary] : []), ...(o.uniqueKeys ?? [])];
   }
 
   tableType(ref: ObjectReference): ResultColumns | undefined {
-    const o = this.one(ref, ['tableType']);
-    return o && this.source!.index.resultOf(o);
+    const o = this.declaredType(ref);
+    return o && this.resultOf(o);
   }
 
   tableColumns(ref: ObjectReference): SqlColumnList | undefined {
