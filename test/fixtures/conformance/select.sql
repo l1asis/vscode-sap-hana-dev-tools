@@ -192,3 +192,12 @@ SELECT id, region
 FROM shipments
 ORDER BY region NULLS
   LAST, id NULLS /* the newest */ FIRST;
+
+-- @case columns named like clause words that are not reserved
+SELECT page, offset, MAX(window) AS option, offset + 1 AS bulk, nulls n
+FROM pages p
+WHERE offset > 0 AND page = offset
+GROUP BY page, offset, nulls
+HAVING offset < 100
+ORDER BY page, offset DESC, nulls
+LIMIT 10 OFFSET 20;

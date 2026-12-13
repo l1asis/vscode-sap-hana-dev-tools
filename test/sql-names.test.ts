@@ -84,6 +84,8 @@ test('sql names: aliases with and without AS', () => {
     'data:alias', 'type:column', 'a:column', 't:object', 'type:column', 'data:object',
   ]);
   assert.deepEqual(names('SELECT a FROM (SELECT b FROM t) AS text, :lt date'), ['a:column', 'b:column', 't:object', 'text:alias', 'date:alias']);
+  // the last item, whose alias is followed by FROM
+  assert.deepEqual(names('SELECT a, type t FROM u'), ['a:column', 'type:column', 't:alias', 'u:object']);
   // a word that continues the clause is no alias
   for (const sql of ['SELECT a FROM t LEFT OUTER JOIN u ON 1 = 1', 'SELECT a FROM t PARTITION (1)', 'SELECT a FROM t FOR UPDATE NOWAIT', 'SELECT a FROM t WITH HINT (NO_INLINE)']) {
     assert.deepEqual(names(sql).filter((n) => n.endsWith(':alias')), [], sql);

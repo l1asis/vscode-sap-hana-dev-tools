@@ -11,6 +11,7 @@
  */
 import { RESERVED } from '../formatter/keywords';
 import type { Token } from '../formatter/tokenizer';
+import { isClauseWordColumn } from './clause-columns';
 import { isColumnName, openParen, type Paren } from './column-slots';
 import { SYS_FUNCTIONS } from './function-signatures';
 import {
@@ -172,7 +173,7 @@ class ColumnNameChecker {
         const t = code[stop].text;
         if (t === '(' || t === '[') depth++;
         else if (t === ')' || t === ']') depth--;
-        else if (depth === 0 && QUERY_CLAUSES.includes(up(code[stop])) && code[stop - 1].text !== '.') break;
+        else if (depth === 0 && QUERY_CLAUSES.includes(up(code[stop])) && code[stop - 1].text !== '.' && !isClauseWordColumn(code, stop)) break;
       }
       this.expression(k + 1, stop, scopes, checked && clause === 'WHERE', false);
       k = stop;

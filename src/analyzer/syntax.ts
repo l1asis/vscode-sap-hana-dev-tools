@@ -4,6 +4,7 @@ import { maskForeignBodies } from './foreign-bodies';
 import { tokenize, type Token } from '../formatter/tokenizer';
 import { analyzeCgulSyntax, analyzeXmlSyntax, CGUL_SYNTAX_LANGUAGES, XML_SYNTAX_LANGUAGES } from './artifact-syntax';
 import { FUNCTIONS as FMT_FUNCTIONS, KEYWORDS as FMT_KEYWORDS, RESERVED as FMT_RESERVED } from '../formatter/keywords';
+import { withClauseWordColumns } from './clause-columns';
 import { analyzeDelimiters, type DelimTokenInput } from './delimiters';
 import { embeddedOffset, type EmbeddedSql, mapEmbeddedDiagnostics, unescapeKvString, unescapeSqlLiterals } from './embedded-sql';
 import { staticStringLiterals } from './string-literals';
@@ -617,7 +618,8 @@ function analyzeSqlSection(source: string, opts: SqlSectionScanOptions): Analyze
     }
   }
 
-  const codeTokens = tokens.filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
+  // A column named like a clause word (`ORDER BY a, offset`) is a name for every check below
+  const codeTokens = withClauseWordColumns(tokens.filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment'), cloudOnly);
   /** Index in `codeTokens` of each code token of `tokens`. */
   const codeIndex = new Map<Token, number>(codeTokens.map((t, k) => [t, k]));
   const groupEnds = new Map<number, (k: number) => boolean>();

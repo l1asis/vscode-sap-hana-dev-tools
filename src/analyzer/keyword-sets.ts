@@ -507,6 +507,11 @@ export const WINDOW_OR_ORDER_MODS: ReadonlySet<string> = new Set<string>([
   'ASC', 'DESC', 'FIRST', 'LAST', 'NULLS',
 ]);
 
+/** Word that starts or ends a clause but is not reserved, so that a column may have its name. Context: Where an operand may stand and the next token can only follow an operand, the word is a column (`clause-columns.ts`; HANA-SYN-024 *Columns named like clause words*). Catalog role `clause-or-column`. */
+export const CLAUSE_OR_COLUMN_WORDS: ReadonlySet<string> = new Set<string>([
+  'BULK', 'NULLS', 'OFFSET', 'OPTION', 'RETURNING', 'WINDOW',
+]);
+
 /** Word right after which a column name may stand. Context: Before the cursor in a query or DML statement (completion and hover of columns without a qualifier). `FROM` only inside a call (`EXTRACT(YEAR FROM d)`). Combined with operators, `,` and `(` in `column-scope.ts`. Catalog role `column-slot-prev`. */
 export const COLUMN_SLOT_PREV: ReadonlySet<string> = new Set<string>([
   'ALL', 'AND', 'BETWEEN', 'BY', 'CASE', 'CONNECT_BY_ROOT', 'DISTINCT', 'ELSE', 'ESCAPE', 'FROM', 'HAVING',

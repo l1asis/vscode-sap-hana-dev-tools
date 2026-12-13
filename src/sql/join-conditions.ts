@@ -3,6 +3,7 @@
  * after `ON` and `JOIN` (docs/specs/diagnostics/workspace-index.md §6.8). A condition that is not certain is left out.
  * Pure TypeScript, no VS Code dependency.
  */
+import { isClauseWordColumn } from '../analyzer/clause-columns';
 import { CDS_LANGUAGES } from '../analyzer/cds-columns';
 import { DDL_KEYWORDS, EXPR_CLAUSE_TERMINATORS, JOIN_STARTERS, OPERAND_END_WORDS } from '../analyzer/keyword-sets';
 import type { QuerySource } from '../analyzer/query-columns';
@@ -90,7 +91,7 @@ function isWritten(text: string, code: readonly Token[], offset: number, word: '
   if (!next) return false;
   if (word === 'JOIN' && (up(next) === 'ON' || up(next) === 'AS' || (up(next) === 'FOR' && !endsFrom(code, k)))) return true;
   if (text.slice(offset, next.start).includes('\n')) return false;
-  return next.text !== ';' && next.text !== ')' && next.text !== ',' && !goesOn(next);
+  return next.text !== ';' && next.text !== ')' && next.text !== ',' && (!goesOn(next) || isClauseWordColumn(code, k));
 }
 
 /**

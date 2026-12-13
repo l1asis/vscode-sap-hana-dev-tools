@@ -5,18 +5,15 @@
  * `vscode` import.
  */
 import type { Token } from '../formatter/tokenizer';
+import { followsOperand } from './clause-columns';
 import { paramsAt, SYS_FUNCTIONS } from './function-signatures';
 import {
   COLUMN_SLOT_PREV,
-  COMPARISON_WORDS,
   DATETIME_FIELDS,
-  EXPR_CLAUSE_TERMINATORS,
-  EXPR_INFIX_DIRECT,
   NON_ALIAS,
   PAREN_EXPRESSION_PREV,
   RESERVED_AFTER_DOT,
   SPECIAL_CALL_NAMES,
-  WINDOW_OR_ORDER_MODS,
   WORD_OPERATORS,
 } from './keyword-sets';
 import { isAlias } from './query-shape';
@@ -35,10 +32,6 @@ export interface Paren {
   /** The arguments of a function that is not built in: a name alone may be a table. */
   readonly tables?: true;
 }
-
-/** Words that a column operand can be followed by, besides operators, `,` and `)`. */
-const followsOperand = (w: string): boolean =>
-  w === 'AS' || w === 'ROWS' || w === 'RANGE' || COMPARISON_WORDS.has(w) || EXPR_INFIX_DIRECT.has(w) || EXPR_CLAUSE_TERMINATORS.has(w) || WINDOW_OR_ORDER_MODS.has(w);
 
 /** `true` when the argument at `index` of a built-in function may be a keyword, such as the mode of `ROUND`. */
 function takesKeyword(name: string, index: number): boolean {

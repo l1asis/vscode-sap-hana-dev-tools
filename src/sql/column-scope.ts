@@ -22,6 +22,7 @@ import { closeOf, findTop, isName, readName, up } from '../analyzer/schema-token
 import type { IndexedObject, ObjectReference, SchemaIndex } from '../analyzer/schema-index';
 import type { TableVariableColumns } from '../analyzer/table-variable-columns';
 import type { Token } from '../formatter/tokenizer';
+import { isClauseWordColumn } from '../analyzer/clause-columns';
 
 /** One query or DML statement around the position. */
 interface Scope {
@@ -114,7 +115,7 @@ function levelBefore(code: readonly Token[], from: number): Level {
       if (statement < 0) {
         if (statementWord(code, i)) statement = i;
         // `WITHIN GROUP (...)` is no clause
-        else if (!clause && CLAUSE_WORD(w) && up(code[i - 1]) !== 'WITHIN') clause = w;
+        else if (!clause && CLAUSE_WORD(w) && up(code[i - 1]) !== 'WITHIN' && !isClauseWordColumn(code, i)) clause = w;
       }
       if (withAt < 0 && w === 'WITH' && isName(code[i + 1]) && (up(code[i + 2]) === 'AS' || code[i + 2]?.text === '(')) withAt = i;
     }
