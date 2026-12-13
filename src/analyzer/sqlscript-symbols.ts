@@ -659,7 +659,7 @@ class Resolver {
       const first = this.up(decl.startIdx) === 'DECLARE' ? decl.startIdx + 1 : decl.startIdx;
       this.declaration(first, true);
     }
-    this.body(header.beginIdx + 1, endIdx);
+    this.body(this.blockOption(header.beginIdx + 1), endIdx);
     this.stack = [];
   }
 
@@ -786,6 +786,11 @@ class Resolver {
         if (this.text(i) === '(') i = this.matchClose(i, endIdx) + 1;
         continue;
       }
+      // `load: BEGIN ... END load;`: the label is no symbol
+      if (this.isLabel(i)) {
+        i += 2;
+        continue;
+      }
       const w = this.up(i);
       if (w === 'END') {
         if (frames.length === 1) break;
@@ -795,6 +800,7 @@ class Resolver {
         } else {
           close(i);
           i++;
+          if (this.isName(i) && this.text(i + 1) === ';') i++;
         }
       } else if (w === 'BEGIN') {
         open('begin', i);
@@ -834,6 +840,11 @@ class Resolver {
       // A stray `ELSE` / `ELSEIF` (no open `IF`) ends a statement where it starts: always move on.
       if (i <= start) i = start + 1;
     }
+  }
+
+  /** `<label>:` before a block or a loop. */
+  private isLabel(i: number): boolean {
+    return this.isName(i) && this.text(i + 1) === ':' && this.is(i + 2, /^(?:BEGIN|LOOP|WHILE|FOR)$/);
   }
 
   /** `FOR <v> IN [REVERSE] <a> .. <b> DO` or `FOR <v> AS <cursor> [(<args>)] DO` (§8.2 loop variable). */
@@ -1499,6 +1510,12 @@ class Resolver {
     const prev = this.t(k - 1);
     if (prev?.text === '.') {
       this.role(k, this.roles.get(this.code[k - 2]?.start ?? -1) === 'object' ? 'object' : 'column');
+      return k;
+    }
+    // `UPDATE ... WHERE CURRENT OF <cursor>`
+    if (this.up(k - 1) === 'OF' && this.up(k - 2) === 'CURRENT') {
+      const cursor = this.lookup(normalizeSqlScriptName(t));
+      if (cursor?.kind === 'cursor') this.record(cursor, k, 8, 'definite', 'read');
       return k;
     }
     const next = this.t(k + 1);
