@@ -8,7 +8,7 @@
  */
 import type { Token } from '../formatter/tokenizer';
 import { RESERVED, TYPES } from '../formatter/keywords';
-import { AGGREGATE_FUNCTIONS, JOIN_STARTERS, NON_ALIAS, QUERY_CLAUSES, RESERVED_OPERANDS, SET_OPERATORS } from './keyword-sets';
+import { AGGREGATE_FUNCTIONS, EXPR_INFIX_DIRECT, JOIN_STARTERS, NON_ALIAS, QUERY_CLAUSES, RESERVED_OPERANDS, SET_OPERATORS, WORD_OPERATORS } from './keyword-sets';
 import { buildLevels, nameKey, type Level, type LevelTree } from './sql-order-by';
 import type { PerfStatement } from './sql-performance';
 import type { AnalyzerDiagnostic } from './types';
@@ -82,7 +82,7 @@ function isUnqualifiedColumn(toks: readonly Token[], i: number): boolean {
   if (prev?.text === '.' || prev?.text === ':' || next?.text === '.' || next?.text === '(') return false;
   if (t.type === 'qident') return true;
   const u = upper(t);
-  if (RESERVED.has(u) || TYPES.has(u) || RESERVED_OPERANDS.has(u)) return false;
+  if (RESERVED.has(u) || TYPES.has(u) || RESERVED_OPERANDS.has(u) || WORD_OPERATORS.has(u) || EXPR_INFIX_DIRECT.has(u) || u === 'THEN') return false;
   if (next?.type === 'string') return false; // DATE '2026-01-01'
   if (isWord(prev, 'AS')) return false; // CAST(x AS <type>)
   return true;
@@ -199,7 +199,7 @@ function checkSelect(toks: readonly Token[], tree: LevelTree, l: Level, fromIdx:
     let inner: [number, number] | null = null;
     if (t.text === '(') {
       const c = tree.byOpen.get(j);
-      if (!c || !c.isQuery) throw BAIL; // parenthesized join tree
+      if (!c || !c.isQuery || c.close >= toks.length) throw BAIL; // parenthesized join tree, a missing `)`
       if (isOneRowQuery(toks, tree, c)) kind = 'one-row';
       inner = [c.open, c.close];
       label = '(subquery)';
@@ -217,7 +217,7 @@ function checkSelect(toks: readonly Token[], tree: LevelTree, l: Level, fromIdx:
       j++;
       if (toks[j]?.text === '(') {
         const call = tree.byOpen.get(j);
-        if (!call) throw BAIL;
+        if (!call || call.close >= toks.length) throw BAIL;
         kind = 'function';
         inner = [call.open, call.close];
         j = call.close + 1;
@@ -232,7 +232,7 @@ function checkSelect(toks: readonly Token[], tree: LevelTree, l: Level, fromIdx:
           j++;
           if (isWord(toks[j], 'BERNOULLI') || isWord(toks[j], 'SYSTEM')) j++;
           const g = toks[j]?.text === '(' ? tree.byOpen.get(j) : undefined;
-          if (!g) throw BAIL;
+          if (!g || g.close >= toks.length) throw BAIL;
           j = g.close + 1;
         } else if (w === 'WITH' && isWord(toks[j + 1], 'ORDINALITY')) {
           j += 2;
