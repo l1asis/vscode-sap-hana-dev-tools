@@ -241,7 +241,7 @@ function objectSource(index: SchemaIndex, ref: ObjectReference, systemView: Syst
 // ---- table variables (§6.3) -----------------------------------------------------------------------------------------
 
 /** The columns of the SQLScript table variables of `text`, with the objects that the features take for a name (§3.2). */
-function tableVariablesOf(text: string, index: SchemaIndex, systemView: SystemViewReader | undefined): TableVariableColumns {
+export function tableVariablesOf(text: string, index: SchemaIndex, systemView: SystemViewReader | undefined): TableVariableColumns {
   const table = sqlScriptSymbolsOf(text);
   return new TableVariableColumns(
     table,

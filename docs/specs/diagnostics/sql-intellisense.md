@@ -1045,3 +1045,122 @@ Every platform-dependent rule uses one of these predicates. Each is true for the
 - the full set gives the same diagnostics and completions as no option;
 - single sets, the mixed sets `["xsc", "xsa"]` (migration hints and XS Classic naming on) and `["hdi", "cloud"]` (`CE_*` stays a warning); `HANA-MIG-030` for every set (`test/migration-cloud.test.ts`);
 - completion filtering: `xsc` hides a Cloud-only function, data type and schema object, and `cloud` hides an XS Classic-only function; a mixed set offers the union; the hover note for an entry outside the set.
+
+---
+
+## 12. Expand `*` into Columns `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "SELECT Statement (Data Manipulation)" § `<select_list>`, § `<from_clause>`; "CREATE TABLE Statement (Data Definition)" § HIDDEN
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "Reserved Words"
+> Source: SAP HANA Cloud, SAP HANA Database SQL Reference Guide, "SELECT Statement (Data Manipulation)", "Reserved Words" (same rules as the Platform topics)
+
+A code action of kind `refactor.rewrite`, titled `Expand * into columns`, replaces a `*` or `<qualifier>.*` item of a select list with the columns it stands for. It is offered only when every column is known, so that the new list returns the same columns as the `*`.
+
+### 12.1 Facts the action relies on
+
+| Fact | Consequence |
+| :--- | :--- |
+| A select item `*` gives the columns of every item of the `FROM` clause, in their order; `<table_name>.*` gives those of one item. | A `*` expands to the columns of every table reference of its query, a `<qualifier>.*` to those of the reference that the qualifier names. |
+| A column declared `HIDDEN` is not part of a `*`. | Hidden columns are left out. |
+| A column name of one table reference may be written without a qualifier; a name that several references have must be qualified. | §12.4 decides when a column takes a qualifier. |
+| A reserved word, and a name that is not an upper-case undelimited identifier, must be written in double quotes. | §12.5. |
+
+### 12.2 Where it is offered
+
+The cursor, or the whole selection, is on a **star item**: the token `*` of a select list together with its qualifier (`o.*`, `"SALES"."ORDERS".*`), from the first character of the qualifier to the `*`. The item is one of the items that `readSelect` (`src/analyzer/query-shape.ts`) splits from the list at depth 0. Therefore none of these is a star item: `COUNT(*)` and any other `*` in an argument list, the operator `*` (`a * b`), a `*` outside a select list (`WHERE a * 2 > 1`).
+
+### 12.3 Sources and their columns
+
+The table references of the query that holds the item come from the `FROM` clause, read as for completion (`workspace-index.md` §6.3, `visibleSources` in `src/sql/column-scope.ts`):
+
+- tables, views, synonyms and table functions with a `RETURNS TABLE` clause of the workspace schema index, CDS entities included;
+- the queries of a `WITH` clause and derived tables, through their own select lists;
+- table variables and table parameters (`:lt`) with a declared table type or a known assigned query.
+
+The action is **not offered** when one of the references that the item reads:
+
+- has no known columns, or a column list that misses columns (`complete` is `false`);
+- has a column list that a revision of the database may change (`revisable`: system views and calculation views);
+- has a column without a name (an expression without an alias in a derived table);
+- has two visible columns of the same name, and no qualifier can tell them apart;
+- is not named by exactly one reference (`<qualifier>.*` with no or several references of that name).
+
+The columns follow the order of the index. For a CDS entity that order may differ from the order of the table in the catalog (`workspace-index.md` §2.4); the expanded list fixes the order that the index gives.
+
+### 12.4 Qualifiers
+
+| Item | Qualifier of each column |
+| :--- | :--- |
+| `<qualifier>.*` | the qualifier as written, parts joined by `.` (`o.`, `"SALES"."ORDERS".`) |
+| `*`, several references | the name that the query calls the reference, as written: its alias, else the last part of its name, `:lt` for a table variable without alias |
+| `*`, one reference | none, unless the statement already writes a qualified column of the reference (`<name>.<column>` or `<name>.*`, where `<name>` is what the query calls it): then that name |
+
+With several references, the action is not offered when two of them have the same name or one has none.
+
+The statement is the code between the `;` before and the `;` after the item; in a routine body it starts after the last `BEGIN` before the item.
+
+### 12.5 Quoting
+
+A column name is written in double quotes, with `"` doubled inside, when
+
+- it is not an upper-case undelimited identifier (`[A-Z_][A-Z0-9_#$]*`), or it is a reserved word (catalog role `reserved`); or
+- the statement **quotes its names**: it has a quoted identifier that would be valid without quotes (`"SALES"`, `"ID"`). A quoted name that needs its quotes (`"shop::Orders"`) does not count.
+
+Otherwise the name is written bare.
+
+### 12.6 Layout
+
+Options: `hanasql.format.oneItemPerLine`, `maxLineLength`, `commaPosition`, `spaceAfterComma`, `embeddedQueryLayout`, the indent unit of §10.3, and the document's line break. On code that the formatter has laid out, the result is laid out as the formatter lays it out: formatting it again changes nothing.
+
+- **Inline:** the columns joined by `,` (and a space with `spaceAfterComma`) replace the item. Used for one column, and for several when `oneItemPerLine` does not hold `select` and the line stays within `maxLineLength` (`0`: no limit; a tab counts as the editor's tab size).
+- **One column per line:** otherwise, as the formatter breaks a select list (`sql-formatting.md` §4.4). Where `oneItemPerLine` does not hold `select`, the formatter would wrap a long list at its commas (§4.6) instead; the action puts one column on each line.
+  - The item starts its line (only white space before it, or white space and a leading `,`): the first column takes the item's place, every other one goes on a new line at the item's column.
+  - Otherwise the first column moves to a new line too, and the white space before the item goes away; the column is the **clause column** plus one indent unit. A comment before the item stays where it is, and the line break follows it.
+  - `commaPosition: trailing`: each line but the last ends with `,`. `leading`: each new line starts with `, `, placed two characters before the item column when that column is indented by at least two spaces, else right after the indent.
+  - A clause that follows on the same line (`FROM`) moves to a new line at the clause column. A `,`, `)` or `;` stays after the last column.
+
+The **clause column** is where the formatter puts the clauses of the query (`FROM`, `WHERE`, set operators). The first rule that applies gives it:
+
+| # | Condition | Clause column |
+| :-: | :--- | :--- |
+| 1 | `SELECT` starts its line | the column of `SELECT` |
+| 2 | the token after the select list (`FROM`, `INTO`, `WHERE`, a set operator) starts its line | the column of that token |
+| 3 | `SELECT` is an embedded query (`sql-formatting.md` §5.1: after `RETURN`, or after at most three tokens that end with `=` or `:=`) and `embeddedQueryLayout` is `aligned`, without its fallbacks to `hanging` (tabs, or a `SELECT` past half of `maxLineLength`) | the column of `SELECT` |
+| 4 | `SELECT` is an embedded query, any other layout | the indent of the line plus one indent unit |
+| 5 | `SELECT` follows `(` | the indent of the line plus one indent unit |
+| 6 | otherwise | the indent of the line |
+
+Rules 3 to 6 apply to a query that is still on one line. The action does not move `SELECT` itself: under `newLine`, and before `SELECT` in `INSERT INTO t SELECT`, formatting moves it afterwards.
+
+```sql
+-- before (cursor on *)
+SELECT * FROM "SALES"."ORDERS" o JOIN "SALES"."CUSTOMERS" c ON c."ID" = o."CUSTOMER_ID";
+-- Expand * into columns (defaults)
+SELECT
+    o."ID",
+    o."CUSTOMER_ID",
+    o."AMOUNT",
+    c."ID",
+    c."NAME"
+FROM "SALES"."ORDERS" o JOIN "SALES"."CUSTOMERS" c ON c."ID" = o."CUSTOMER_ID";
+```
+
+### 12.7 Scope and implementation
+
+- **Languages:** every SQL language of §1.1: `.sql` scripts, the bodies of routine artifacts, views.
+- **Setting:** `hanasql.sql.enableIntelliSense`. Without the workspace schema index only the references whose columns the file gives count (table variables, `WITH` queries, derived tables over them).
+- **Not covered:** CDS projections, a `*` in `COUNT(*)` and other arguments.
+- **Code:** the pure logic in `src/sql/star-expansion.ts` (`expandStarRefactor(text, start, end, index, options)` returns the title and the edits); the `CodeActionProvider` in `src/sql/providers.ts` reads the settings and maps offsets to ranges.
+
+### 12.8 Tests
+
+`test/star-expansion.test.ts`:
+
+- one reference: bare names, qualified when the statement qualifies a column, `<alias>.*`, `DISTINCT` and `TOP`;
+- several references: every column qualified with alias or name, `<alias>.*` of one of them, a parenthesized join;
+- table variables and table parameters, `WITH` queries, derived tables, a table function, a view, a CDS entity;
+- hidden columns left out;
+- quoting: names that need quotes, reserved words, a statement that quotes its names, one whose quotes are all needed;
+- layout: inline without `select` in `oneItemPerLine`, one per line by default, at `maxLineLength`, trailing and leading commas, tabs, an item that starts its line, a `FROM` on the same line, a subquery; each rule of the clause column, with the `aligned` fallbacks;
+- the formatter's layout: on statements that the formatter laid out (top level, `DISTINCT` and `TOP`, other items before the `*`, `lt =`, `RETURN`, set operators, `INSERT ... SELECT`, subqueries, derived tables, `WITH` queries), for each `embeddedQueryLayout`, each `commaPosition`, and indents of 4 and 2 spaces and tabs, formatting the result changes nothing; so it does with `oneItemPerLine` without `select`.
+- not offered: unknown and incomplete references, system and calculation views, unnamed and duplicate columns, two references of one name, `COUNT(*)`, `a * b`, `*` in `WHERE`, the cursor away from the item.

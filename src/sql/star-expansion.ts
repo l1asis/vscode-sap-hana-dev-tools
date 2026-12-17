@@ -1,0 +1,283 @@
+/**
+ * Expand `*` into columns `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` (`docs/specs/diagnostics/sql-intellisense.md` §12). Pure:
+ * no `vscode` import. The code action provider in `providers.ts` maps the offsets to ranges.
+ *
+ * A `*` or `<qualifier>.*` item of a select list becomes the list of the columns it stands for. The action is offered
+ * only when every column of the table references it reads is known, so that the new list returns the same columns.
+ */
+import { RESERVED } from '../formatter/keywords';
+import type { EmbeddedQueryLayout, ResolvedFormatterOptions } from '../formatter/options';
+import { tokenize, type Token } from '../formatter/tokenizer';
+import { readSelect } from '../analyzer/query-shape';
+import { sourcesNamed } from '../analyzer/query-columns';
+import { normalizeNamePart, type SchemaIndex } from '../analyzer/schema-index';
+import { isName, up } from '../analyzer/schema-tokens';
+import type { TextEditSpan } from '../analyzer/types';
+import { columnPlaceAt, visibleSources, type VisibleSource } from './column-scope';
+import { tableVariablesOf } from './workspace-intellisense';
+
+export interface StarExpansionOptions {
+  /** One indent level of the SQL formatter: a tab or `indentWidth` spaces. */
+  readonly indentUnit: string;
+  /** The width of a tab, for `maxLineLength`. */
+  readonly tabSize: number;
+  /** The document's line break. */
+  readonly eol: string;
+  /** `hanasql.format.spaceAfterComma`. */
+  readonly spaceAfterComma: boolean;
+  /** `hanasql.format.commaPosition`. */
+  readonly commaPosition: 'trailing' | 'leading';
+  /** `hanasql.format.oneItemPerLine` holds `select`. */
+  readonly oneItemPerLine: boolean;
+  /** `hanasql.format.maxLineLength`; `0`: no limit. */
+  readonly maxLineLength: number;
+  /** `hanasql.format.embeddedQueryLayout`. */
+  readonly embeddedQueryLayout: EmbeddedQueryLayout;
+}
+
+/** The options of the action from the resolved formatter options and the editor's tab size (§12.6). */
+export function starExpansionOptions(o: ResolvedFormatterOptions, tabSize: number = o.indentWidth): StarExpansionOptions {
+  return {
+    indentUnit: o.useTabs ? '\t' : ' '.repeat(o.indentWidth),
+    tabSize,
+    eol: o.eol,
+    spaceAfterComma: o.spaceAfterComma,
+    commaPosition: o.commaPosition,
+    oneItemPerLine: o.listCtx.has('select'),
+    maxLineLength: o.maxLineLength,
+    embeddedQueryLayout: o.embeddedQueryLayout,
+  };
+}
+
+export interface StarExpansion {
+  readonly title: string;
+  readonly edits: readonly TextEditSpan[];
+}
+
+export const STAR_EXPANSION_TITLE = 'Expand * into columns';
+
+const PLAIN = /^[A-Z_][A-Z0-9_#$]*$/;
+const isComment = (t: Token): boolean => t.type === 'lineComment' || t.type === 'blockComment';
+/** A name that may be written without quotes. */
+const bare = (name: string): boolean => PLAIN.test(name) && !RESERVED.has(name);
+
+/** The star item at the cursor or selection `[start, end)`: the index of its first token and of its `*`. */
+function starAt(code: readonly Token[], start: number, end: number): { first: number; star: number } | null {
+  for (let star = 0; star < code.length; star++) {
+    if (code[star].text !== '*') continue;
+    let first = star;
+    while (code[first - 1]?.text === '.' && isName(code[first - 2])) first -= 2;
+    if (code[first].start <= start && end <= code[star].end) return { first, star };
+    if (code[first].start > end) break;
+  }
+  return null;
+}
+
+/** The `SELECT` whose select list may hold the token `k`: the nearest one before it on its parenthesis level. */
+function selectBefore(code: readonly Token[], k: number): number {
+  let depth = 0;
+  for (let i = k - 1; i >= 0; i--) {
+    const t = code[i].text;
+    if (t === ')' || t === ']') depth++;
+    else if (t === '(' || t === '[') {
+      if (depth === 0) return -1;
+      depth--;
+    } else if (depth === 0) {
+      if (t === ';') return -1;
+      if (up(code[i]) === 'SELECT' && code[i - 1]?.text !== '.') return i;
+    }
+  }
+  return -1;
+}
+
+/** The code tokens of the statement around `[first, last]` (§12.4). */
+function statementOf(code: readonly Token[], first: number, last: number): readonly Token[] {
+  let a = first;
+  while (a > 0 && code[a - 1].text !== ';' && up(code[a - 1]) !== 'BEGIN') a--;
+  let b = last;
+  while (b < code.length && code[b].text !== ';') b++;
+  return code.slice(a, b);
+}
+
+/** What a qualifier calls the token `t`, normalized: `:lt` reads as `LT`. */
+function calledBy(t: Token): string | undefined {
+  if (t.type === 'var') return normalizeNamePart(t.text.slice(1));
+  return isName(t) ? normalizeNamePart(t.text) : undefined;
+}
+
+/** `true` when the statement writes `<name>.<column>` or `<name>.*`. */
+function qualifies(stmt: readonly Token[], name: string): boolean {
+  return stmt.some((t, i) => stmt[i + 1]?.text === '.' && (isName(stmt[i + 2]) || stmt[i + 2]?.text === '*') && calledBy(t) === name);
+}
+
+/** `true` when the statement has a quoted name that would be valid without quotes (§12.5). */
+const quotesNames = (stmt: readonly Token[]): boolean => stmt.some((t) => t.type === 'qident' && bare(normalizeNamePart(t.text)));
+
+/** The visible column names of a reference, or `null` when they are not all known or cannot be named (§12.3). */
+function namesOf(source: VisibleSource): string[] | null {
+  const result = source.result;
+  if (!result || !result.complete || result.revisable) return null;
+  const names = result.columns.filter((c) => !c.hidden).map((c) => c.name);
+  if (names.length === 0 || names.includes('') || new Set(names).size !== names.length) return null;
+  return names;
+}
+
+/** `Expand * into columns` for the cursor or selection `[start, end)` (§12.2), or `null`. */
+export function expandStarRefactor(
+  text: string,
+  start: number,
+  end: number,
+  index: SchemaIndex,
+  options: StarExpansionOptions
+): StarExpansion | null {
+  const all = tokenize(text, { collapseFormatOff: false });
+  const code = all.filter((t) => !isComment(t));
+  const at = starAt(code, start, end);
+  if (!at) return null;
+  const { first, star } = at;
+  const select = selectBefore(code, first);
+  if (select < 0) return null;
+  const read = readSelect(code, select);
+  const [listStart, listEnd] = read.list;
+  if (first < listStart || star >= listEnd) return null;
+  if (!read.value.items.some((item) => item.kind === 'star' && item.start === code[star].start)) return null;
+
+  // the references of the query, with their columns (§12.3)
+  const place = columnPlaceAt(code, first, false);
+  if (!place) return null;
+  const [scope] = visibleSources(place, index, tableVariablesOf(text, index, undefined), code[star].start);
+  if (!scope || scope.length !== read.value.sources.length) return null;
+
+  const stmt = statementOf(code, first, star);
+  const quoteAll = quotesNames(stmt);
+  const write = (name: string): string => (!quoteAll && bare(name) ? name : `"${name.replace(/"/g, '""')}"`);
+
+  const columns: string[] = [];
+  if (first < star) {
+    // `<qualifier>.*` (§12.4)
+    const qualifier = normalizeNamePart(code[star - 2].text);
+    const named = sourcesNamed(scope.map((v) => v.source), qualifier);
+    const source = named.length === 1 ? scope.find((v) => v.source === named[0]) : undefined;
+    const names = source && namesOf(source);
+    if (!names) return null;
+    const prefix = code.slice(first, star).map((t) => t.text).join('');
+    columns.push(...names.map((n) => prefix + write(n)));
+  } else {
+    if (scope.length === 0) return null;
+    const called = scope.map((v) => v.source.name);
+    const several = scope.length > 1;
+    if (several && (called.some((n) => n === undefined) || new Set(called).size !== called.length)) return null;
+    for (const source of scope) {
+      const names = namesOf(source);
+      if (!names) return null;
+      const { name, written } = source.source;
+      const qualified = several || (name !== undefined && qualifies(stmt, name));
+      if (qualified && written === undefined) return null;
+      const prefix = qualified ? `${written}.` : '';
+      columns.push(...names.map((n) => prefix + write(n)));
+    }
+  }
+
+  const edit = layout(text, all, code, { select, first, star, listEnd }, columns, options);
+  return { title: STAR_EXPANSION_TITLE, edits: [edit] };
+}
+
+/** Words after which a statement starts. */
+const STATEMENT_FOLLOWS = /^(?:BEGIN|THEN|ELSE|DO|LOOP)$/;
+
+/**
+ * `true` when the `SELECT` at `select` is the query of `<target> =`, `<target> :=` or `RETURN`, as the formatter reads
+ * an embedded query (`sql-formatting.md` §5.1): the statement before it is `RETURN`, or at most three tokens that end
+ * with `=` or `:=`.
+ */
+function isEmbedded(code: readonly Token[], select: number): boolean {
+  const starts = (i: number): boolean => i < 0 || code[i].text === ';' || STATEMENT_FOLLOWS.test(up(code[i]));
+  if (up(code[select - 1]) === 'RETURN') return starts(select - 2);
+  if (code[select - 1]?.text !== '=' && code[select - 1]?.text !== ':=') return false;
+  // `lt =`, `:lt =`, `lt :=`; `:"lt" =` is three tokens
+  return starts(select - 3) || starts(select - 4);
+}
+
+/** The edit that puts `columns` in place of the item (§12.6). */
+function layout(
+  text: string,
+  all: readonly Token[],
+  code: readonly Token[],
+  { select, first, star, listEnd }: { select: number; first: number; star: number; listEnd: number },
+  columns: readonly string[],
+  options: StarExpansionOptions
+): TextEditSpan {
+  const itemStart = code[first].start;
+  const itemEnd = code[star].end;
+  const lineStart = text.lastIndexOf('\n', itemStart - 1) + 1;
+  let lineEnd = text.indexOf('\n', itemEnd);
+  if (lineEnd < 0) lineEnd = text.length;
+  if (text[lineEnd - 1] === '\r') lineEnd--;
+  const inline = columns.join(options.spaceAfterComma ? ', ' : ',');
+  const width = (s: string): number => s.replace(/\t/g, ' '.repeat(options.tabSize)).length;
+  const fits = options.maxLineLength <= 0 || width(text.slice(lineStart, itemStart) + inline + text.slice(itemEnd, lineEnd)) <= options.maxLineLength;
+  if (columns.length === 1 || (!options.oneItemPerLine && fits)) return { start: itemStart, end: itemEnd, newText: inline };
+
+  const { eol } = options;
+  const base = clauseBase(text, code, select, listEnd, options);
+
+  const before = text.slice(lineStart, itemStart);
+  const opens = /^[ \t]*(?:,[ \t]*)?$/.test(before);
+  let from = itemStart;
+  let column: string;
+  let leading: string;
+  const leadingFor = (c: string): string => (c.endsWith('  ') ? `${c.slice(0, -2)}, ` : `${c}, `);
+  if (opens) {
+    column = before.replace(',', ' ');
+    leading = before.includes(',') ? before : leadingFor(column);
+  } else {
+    column = base + options.indentUnit;
+    leading = leadingFor(column);
+    // the white space before the item goes, a comment before it stays
+    const prev = all.filter((t) => t.end <= itemStart).pop();
+    from = prev ? prev.end : itemStart;
+  }
+  const body = options.commaPosition === 'leading' ? columns.join(eol + leading) : columns.join(`,${eol}${column}`);
+  let newText = (opens ? '' : eol + column) + body;
+  let to = itemEnd;
+  // a clause on the same line moves to its own line at the clause column
+  const next = all.find((t) => t.start >= itemEnd);
+  if (next && !isComment(next) && ![',', ')', ';'].includes(next.text) && !/\n/.test(text.slice(itemEnd, next.start))) {
+    to = next.start;
+    newText += eol + base;
+  }
+  return { start: from, end: to, newText };
+}
+
+/** The offset where the line of `offset` starts. */
+const lineOf = (text: string, offset: number): number => text.lastIndexOf('\n', offset - 1) + 1;
+/** `true` when only white space stands before `offset` on its line. */
+const startsLine = (text: string, offset: number): boolean => /^[ \t]*$/.test(text.slice(lineOf(text, offset), offset));
+/** The column of `offset` as white space: the indent of its line, then a space for every other character. */
+function columnOf(text: string, offset: number): string {
+  const line = lineOf(text, offset);
+  const lead = /^[ \t]*/.exec(text.slice(line, offset))?.[0] ?? '';
+  return lead + ' '.repeat(offset - line - lead.length);
+}
+
+/**
+ * The column of the clauses of the query of the `SELECT` at `select`, as white space (§12.6): where the formatter puts
+ * `FROM`, `WHERE` and the set operators, one indent unit before the items of a broken select list.
+ */
+function clauseBase(text: string, code: readonly Token[], select: number, listEnd: number, options: StarExpansionOptions): string {
+  const selectAt = code[select].start;
+  if (startsLine(text, selectAt)) return columnOf(text, selectAt);
+  // the query is laid out already: the clause after the list starts its line
+  const clause = code[listEnd];
+  if (clause && clause.text !== ')' && clause.text !== ';' && startsLine(text, clause.start)) return columnOf(text, clause.start);
+  const indent = /^[ \t]*/.exec(text.slice(lineOf(text, selectAt)))?.[0] ?? '';
+  if (isEmbedded(code, select)) {
+    // `aligned` falls back to `hanging` with tabs and past half of the line length (`sql-formatting.md` §5.1)
+    const at = selectAt - lineOf(text, selectAt);
+    const aligned =
+      options.embeddedQueryLayout === 'aligned' && options.indentUnit !== '\t' && !(options.maxLineLength > 0 && at > Math.floor(options.maxLineLength / 2));
+    return aligned ? columnOf(text, selectAt) : indent + options.indentUnit;
+  }
+  // a subquery in parentheses is one level deeper than its line
+  return code[select - 1]?.text === '(' ? indent + options.indentUnit : indent;
+}
