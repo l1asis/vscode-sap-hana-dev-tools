@@ -222,7 +222,7 @@ Rules enforced by SAP HANA SQLScript compiler:
 - **Target Extensions:** `.xsjs`, `.xsjslib`
 - **AST / Lexical Trigger:**
   1. Any call to `$.db.getConnection(...)`.
-  2. Higher severity note in message when the same file calls **both** `$.db.getConnection` and `$.hdb.getConnection` (`011_9_Writing_Server-Side_JavaScript_Code.md:843` — distinct connections risk deadlocks).
+  2. Higher severity note in message when the same file calls **both** `$.db.getConnection` and `$.hdb.getConnection` (SAP HANA Developer Guide, "Using the Server-Side JavaScript APIs": the two APIs use different connections, which risks deadlocks).
 - **Diagnostic Message:**
   - Single API: `'$.db.getConnection()' is deprecated in favor of '$.hdb.getConnection()', which binds parameters inline and avoids positional index mismatches.`
   - Mixed APIs: `Mixing '$.db' and '$.hdb' connections in the same request uses separate database sessions and can cause deadlocks.`
@@ -445,7 +445,7 @@ Rules enforced by SAP HANA SQLScript compiler:
 - **Severity:** `Error`
 - **Target Extensions:** `.hdbrole` (`[HDI]` / `[CLOUD]`)
 - **AST / Lexical Trigger:**
-  - HDI JSON `.hdbrole` contains non-empty `"privileges_with_grant_option"` anywhere while `"role.name"` does **not** end with `#`. (HDI role plug-in rejects non-`#` roles with grant options: `008_6_SAP_HDI_Artifact_Types_and_Build_Plug-ins_Reference.md:2011`).
+  - HDI JSON `.hdbrole` contains non-empty `"privileges_with_grant_option"` anywhere while `"role.name"` does **not** end with `#`. (HDI role plug-in rejects non-`#` roles with grant options: SAP HANA Deployment Infrastructure (HDI) Reference for SAP HANA Platform, "Roles (.hdbrole and .hdbroleconfig)").
 - **Diagnostic Message:** `HDI roles with 'privileges_with_grant_option' must have a role name ending with '#' (only grantable to container object owner '#OO').`
 - **Auto-Fix / QuickFix:** Offer two QuickFixes:
   1. Remove `"privileges_with_grant_option"` / merge into `"privileges"` (`HANA-SEC-030` fix), OR

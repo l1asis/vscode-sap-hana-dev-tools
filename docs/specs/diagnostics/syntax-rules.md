@@ -213,7 +213,7 @@ A fix never produces text that the analyzer or the formatter rejects. `test/quic
 
 ### `HANA-SYN-004` — Invalid HDI Artifact Root or Multiple Top-Level Statements
 
-> Source: `docs/specs/grammars/sql-sqlscript.md` (§5 HDI Headerless Artifacts), `SAP_HANA_SQL_Script_Reference_en/008_6_Logic_Container.md`
+> Source: `docs/specs/grammars/sql-sqlscript.md` (§5 HDI Headerless Artifacts), SAP HANA SQLScript Reference for SAP HANA Platform, "Logic Container"
 
 - **Platform:** `[XSA]` `[HDI]` `[CLOUD]`
 - **Applies To:** Headerless HDI DDL artifact languages in `HDI_ROOT_TARGETS` (`hdbprocedure`, `hdbfunction`, `hdbtablefunction`, `hdbscalarfunction`, `hdblibrary`, `hdbtrigger`, `hdbtable`, `hdbstructure`, `hdbtabletype`, `hdbview`, `hdbsequence`, `hdbindex`, `hdbfulltextindex`, `hdbconstraint`, `hdbvirtualtable`, `hdbprojectionview`, `hdbstructuredprivilege`, `hdbstructuredfilter`, `hdbresultcache`, `hdbstatistics`, `hdbsystemversioning`, `hdbapplicationtime`, `hdbschedulerjob`, `hdbremotetablereplica`, `hdbfabricvirtualtable`, `hdbdropcreatetable`, `hdbgraphworkspace`, `hdbvirtualprocedure`, `hdbvirtualfunction`).
@@ -676,7 +676,7 @@ A fix never produces text that the analyzer or the formatter rejects. `test/quic
 
 ### `HANA-SYN-028` — SQLScript Header & Block Declaration Ordering
 
-> Source: `SAP_HANA_SQL_Script_Reference_en/008_6_Logic_Container.md`, `010_8_Imperative_SQLScript_Logic.md`, `014_12_Built-In_Libraries.md`
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "Logic Container", "Imperative SQLScript Logic", "Built-In Libraries"
 
 - **Platform:** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 - **Applies To:** `sql`, `hanasql`, `sqlscript`, `procedure`, `hdbprocedure`, `hdbfunction`, `hdbtablefunction`, `hdbscalarfunction`, `hdblibrary`, `hdbtrigger`, `hdbvirtualprocedure`, `hdbvirtualfunction`, `hdbmigrationtable`
@@ -756,7 +756,7 @@ header_decl      ::= [ "DECLARE" ] ( <proc_variable> | <proc_table_variable> | <
 
 ### `HANA-SYN-029` — SQLScript Context-Sensitive Statement Rules
 
-> Source: `SAP_HANA_SQL_Script_Reference_en/008_6_Logic_Container.md`, `010_8_Imperative_SQLScript_Logic.md`, `006_4_SQL_Reference.md`
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "Logic Container", "Imperative SQLScript Logic"
 
 - **Platform:** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 - **Applies To:** `sql`, `hanasql`, `sqlscript`, `procedure`, `hdbprocedure`, `hdbfunction`, `hdbtablefunction`, `hdbscalarfunction`, `hdblibrary`, `hdbtrigger`, `hdbmigrationtable`

@@ -242,7 +242,7 @@ The Troubleshooting Guides add the hint to measure how long a query takes to com
 - **AST / Lexical Trigger:**
   1. `SELECT COUNT(*) INTO <var> FROM :<tabvar>;` or `<var> = CARDINALITY(:<tabvar>);` -> recommend `RECORD_COUNT(:<tabvar>)` / `IS_EMPTY(:<tabvar>)`. `CARDINALITY(:<v>)` is not reported when the document declares `<v>` as an `ARRAY`: `CARDINALITY` is the size function of arrays.
   2. `CARDINALITY(ARRAY_AGG(:<tabvar>.<col>))`: the guide ranks it between `COUNT(*)` (a query) and `RECORD_COUNT` (no copy), because it first copies a column into an array.
-  3. `<out> = TRACE(:<tabvar>);` -> temporary trace operator has significant runtime overhead (`011_9_Calculation_Engine_Plan_Operators.md:1200`).
+  3. `<out> = TRACE(:<tabvar>);` -> temporary trace operator has significant runtime overhead (SAP HANA SQLScript Reference for SAP HANA Platform, "TRACE").
 - **Diagnostic Message:**
   - `COUNT(*)`/`CARDINALITY(:var)`: `Prefer IS_EMPTY(:var) for emptiness checks or RECORD_COUNT(:var) for row counts over COUNT(*)/CARDINALITY(:var).`
   - `TRACE(:var)`: `Remove debug TRACE() operator before production deployment (materializes rows to a temporary trace table).`
