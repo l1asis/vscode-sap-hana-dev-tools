@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
-import { type CaseMode, type CommaPosition, type IndentStyle, type ListContext, resolveOptions } from '../formatter/options';
+import { type CaseMode, type CommaPosition, type EmbeddedQueryLayout, type IndentStyle, type ListContext, resolveOptions } from '../formatter/options';
 import { stringLiteralRefactors, type StringLiteralRefactorOptions } from './string-literal-refactor';
-import { expandStarRefactor, type StarExpansionOptions } from './star-expansion';
+import { expandStarRefactor, starExpansionOptions, type StarExpansionOptions } from './star-expansion';
 import {
   ARTIFACT_INTELLISENSE_LANGUAGES,
   getArtifactCompletions,
@@ -246,18 +246,14 @@ function readRefactorOptions(document: vscode.TextDocument): StringLiteralRefact
       commaPosition: cfg.get<CommaPosition>('commaPosition'),
       oneItemPerLine: cfg.get<ListContext[]>('oneItemPerLine'),
       maxLineLength: cfg.get<number>('maxLineLength'),
+      embeddedQueryLayout: cfg.get<EmbeddedQueryLayout>('embeddedQueryLayout'),
     },
     { tabSize, insertSpaces }
   );
   return {
-    indentUnit: o.useTabs ? '\t' : ' '.repeat(o.indentWidth),
-    tabSize: tabSize ?? o.indentWidth,
+    ...starExpansionOptions(o, tabSize),
     eol: document.eol === vscode.EndOfLine.CRLF ? '\r\n' : '\n',
     spacesAroundOperators: o.spacesAroundOperators,
-    spaceAfterComma: o.spaceAfterComma,
-    commaPosition: o.commaPosition,
-    oneItemPerLine: o.listCtx.has('select'),
-    maxLineLength: o.maxLineLength,
   };
 }
 

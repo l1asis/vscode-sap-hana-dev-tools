@@ -6,6 +6,7 @@
  * only when every column of the table references it reads is known, so that the new list returns the same columns.
  */
 import { RESERVED } from '../formatter/keywords';
+import type { EmbeddedQueryLayout, ResolvedFormatterOptions } from '../formatter/options';
 import { tokenize, type Token } from '../formatter/tokenizer';
 import { readSelect } from '../analyzer/query-shape';
 import { sourcesNamed } from '../analyzer/query-columns';
@@ -30,6 +31,22 @@ export interface StarExpansionOptions {
   readonly oneItemPerLine: boolean;
   /** `hanasql.format.maxLineLength`; `0`: no limit. */
   readonly maxLineLength: number;
+  /** `hanasql.format.embeddedQueryLayout`. */
+  readonly embeddedQueryLayout: EmbeddedQueryLayout;
+}
+
+/** The options of the action from the resolved formatter options and the editor's tab size (§12.6). */
+export function starExpansionOptions(o: ResolvedFormatterOptions, tabSize: number = o.indentWidth): StarExpansionOptions {
+  return {
+    indentUnit: o.useTabs ? '\t' : ' '.repeat(o.indentWidth),
+    tabSize,
+    eol: o.eol,
+    spaceAfterComma: o.spaceAfterComma,
+    commaPosition: o.commaPosition,
+    oneItemPerLine: o.listCtx.has('select'),
+    maxLineLength: o.maxLineLength,
+    embeddedQueryLayout: o.embeddedQueryLayout,
+  };
 }
 
 export interface StarExpansion {
@@ -161,8 +178,24 @@ export function expandStarRefactor(
     }
   }
 
-  const edit = layout(text, all, code, { select, first, star }, columns, options);
+  const edit = layout(text, all, code, { select, first, star, listEnd }, columns, options);
   return { title: STAR_EXPANSION_TITLE, edits: [edit] };
+}
+
+/** Words after which a statement starts. */
+const STATEMENT_FOLLOWS = /^(?:BEGIN|THEN|ELSE|DO|LOOP)$/;
+
+/**
+ * `true` when the `SELECT` at `select` is the query of `<target> =`, `<target> :=` or `RETURN`, as the formatter reads
+ * an embedded query (`sql-formatting.md` §5.1): the statement before it is `RETURN`, or at most three tokens that end
+ * with `=` or `:=`.
+ */
+function isEmbedded(code: readonly Token[], select: number): boolean {
+  const starts = (i: number): boolean => i < 0 || code[i].text === ';' || STATEMENT_FOLLOWS.test(up(code[i]));
+  if (up(code[select - 1]) === 'RETURN') return starts(select - 2);
+  if (code[select - 1]?.text !== '=' && code[select - 1]?.text !== ':=') return false;
+  // `lt =`, `:lt =`, `lt :=`; `:"lt" =` is three tokens
+  return starts(select - 3) || starts(select - 4);
 }
 
 /** The edit that puts `columns` in place of the item (§12.6). */
@@ -170,7 +203,7 @@ function layout(
   text: string,
   all: readonly Token[],
   code: readonly Token[],
-  { select, first, star }: { select: number; first: number; star: number },
+  { select, first, star, listEnd }: { select: number; first: number; star: number; listEnd: number },
   columns: readonly string[],
   options: StarExpansionOptions
 ): TextEditSpan {
@@ -186,11 +219,7 @@ function layout(
   if (columns.length === 1 || (!options.oneItemPerLine && fits)) return { start: itemStart, end: itemEnd, newText: inline };
 
   const { eol } = options;
-  // the column of `SELECT`, as white space
-  const selectAt = code[select].start;
-  const selectLine = text.lastIndexOf('\n', selectAt - 1) + 1;
-  const lead = /^[ \t]*/.exec(text.slice(selectLine, selectAt))?.[0] ?? '';
-  const selectColumn = lead + ' '.repeat(selectAt - selectLine - lead.length);
+  const base = clauseBase(text, code, select, listEnd, options);
 
   const before = text.slice(lineStart, itemStart);
   const opens = /^[ \t]*(?:,[ \t]*)?$/.test(before);
@@ -202,7 +231,7 @@ function layout(
     column = before.replace(',', ' ');
     leading = before.includes(',') ? before : leadingFor(column);
   } else {
-    column = selectColumn + options.indentUnit;
+    column = base + options.indentUnit;
     leading = leadingFor(column);
     // the white space before the item goes, a comment before it stays
     const prev = all.filter((t) => t.end <= itemStart).pop();
@@ -211,11 +240,44 @@ function layout(
   const body = options.commaPosition === 'leading' ? columns.join(eol + leading) : columns.join(`,${eol}${column}`);
   let newText = (opens ? '' : eol + column) + body;
   let to = itemEnd;
-  // a clause on the same line moves to its own line at the column of `SELECT`
+  // a clause on the same line moves to its own line at the clause column
   const next = all.find((t) => t.start >= itemEnd);
   if (next && !isComment(next) && ![',', ')', ';'].includes(next.text) && !/\n/.test(text.slice(itemEnd, next.start))) {
     to = next.start;
-    newText += eol + selectColumn;
+    newText += eol + base;
   }
   return { start: from, end: to, newText };
+}
+
+/** The offset where the line of `offset` starts. */
+const lineOf = (text: string, offset: number): number => text.lastIndexOf('\n', offset - 1) + 1;
+/** `true` when only white space stands before `offset` on its line. */
+const startsLine = (text: string, offset: number): boolean => /^[ \t]*$/.test(text.slice(lineOf(text, offset), offset));
+/** The column of `offset` as white space: the indent of its line, then a space for every other character. */
+function columnOf(text: string, offset: number): string {
+  const line = lineOf(text, offset);
+  const lead = /^[ \t]*/.exec(text.slice(line, offset))?.[0] ?? '';
+  return lead + ' '.repeat(offset - line - lead.length);
+}
+
+/**
+ * The column of the clauses of the query of the `SELECT` at `select`, as white space (§12.6): where the formatter puts
+ * `FROM`, `WHERE` and the set operators, one indent unit before the items of a broken select list.
+ */
+function clauseBase(text: string, code: readonly Token[], select: number, listEnd: number, options: StarExpansionOptions): string {
+  const selectAt = code[select].start;
+  if (startsLine(text, selectAt)) return columnOf(text, selectAt);
+  // the query is laid out already: the clause after the list starts its line
+  const clause = code[listEnd];
+  if (clause && clause.text !== ')' && clause.text !== ';' && startsLine(text, clause.start)) return columnOf(text, clause.start);
+  const indent = /^[ \t]*/.exec(text.slice(lineOf(text, selectAt)))?.[0] ?? '';
+  if (isEmbedded(code, select)) {
+    // `aligned` falls back to `hanging` with tabs and past half of the line length (`sql-formatting.md` §5.1)
+    const at = selectAt - lineOf(text, selectAt);
+    const aligned =
+      options.embeddedQueryLayout === 'aligned' && options.indentUnit !== '\t' && !(options.maxLineLength > 0 && at > Math.floor(options.maxLineLength / 2));
+    return aligned ? columnOf(text, selectAt) : indent + options.indentUnit;
+  }
+  // a subquery in parentheses is one level deeper than its line
+  return code[select - 1]?.text === '(' ? indent + options.indentUnit : indent;
 }
