@@ -5,7 +5,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { extractSchemaContent } from '../src/analyzer/schema-extract';
 import { SchemaIndex } from '../src/analyzer/schema-index';
-import { expandStarRefactor, STAR_EXPANSION_TITLE, type StarExpansionOptions } from '../src/sql/star-expansion';
+import { format } from '../src/formatter/formatter';
+import { resolveOptions, type PartialFormatterOptions } from '../src/formatter/options';
+import { expandStarRefactor, STAR_EXPANSION_TITLE, starExpansionOptions, type StarExpansionOptions } from '../src/sql/star-expansion';
 
 const CALCULATION_VIEW = `<?xml version="1.0" encoding="UTF-8"?>
 <Calculation:scenario xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:Calculation="http://www.sap.com/ndb/BiModelCalculation.ecore" id="app::CV_SALES">
@@ -41,6 +43,7 @@ const INLINE: StarExpansionOptions = {
   commaPosition: 'trailing',
   oneItemPerLine: false,
   maxLineLength: 0,
+  embeddedQueryLayout: 'hanging',
 };
 /** The defaults of `hanasql.format`. */
 const DEFAULTS: StarExpansionOptions = { ...INLINE, oneItemPerLine: true, maxLineLength: 120 };
@@ -185,10 +188,32 @@ test('layout: one column per line by default, the clause after it on its own lin
   assert.equal(expand('SELECT\n    |*\nFROM customers', DEFAULTS), 'SELECT\n    ID,\n    NAME\nFROM customers');
   assert.equal(expand('SELECT\n    id,\n    c.|*\nFROM customers c', DEFAULTS), 'SELECT\n    id,\n    c.ID,\n    c.NAME\nFROM customers c');
   assert.equal(expand('SELECT\n    |*, 1 AS one\nFROM customers', DEFAULTS), 'SELECT\n    ID,\n    NAME, 1 AS one\nFROM customers');
-  // a subquery and a hanging query take the column of their SELECT
+  // on one line, a query after `lt =` and `RETURN` takes the indent of `embeddedQueryLayout`
   assert.equal(
     expand('DO BEGIN\n    lt = SELECT |* FROM customers;\nEND', DEFAULTS),
+    'DO BEGIN\n    lt = SELECT\n            ID,\n            NAME\n        FROM customers;\nEND'
+  );
+  assert.equal(
+    expand('DO BEGIN\n    lt = SELECT |* FROM customers;\nEND', { ...DEFAULTS, embeddedQueryLayout: 'aligned' }),
     'DO BEGIN\n    lt = SELECT\n             ID,\n             NAME\n         FROM customers;\nEND'
+  );
+  assert.equal(
+    expand('BEGIN\n    RETURN SELECT |* FROM customers;\nEND', { ...DEFAULTS, embeddedQueryLayout: 'aligned', maxLineLength: 16 }),
+    'BEGIN\n    RETURN SELECT\n            ID,\n            NAME\n        FROM customers;\nEND'
+  );
+  assert.equal(
+    expand('DO BEGIN\n    lt = SELECT |* FROM customers;\nEND', { ...DEFAULTS, embeddedQueryLayout: 'aligned', indentUnit: '\t' }),
+    'DO BEGIN\n    lt = SELECT\n    \t\tID,\n    \t\tNAME\n    \tFROM customers;\nEND'
+  );
+  // a query laid out already: the clause after the list gives the column
+  assert.equal(
+    expand('DO BEGIN\n    lt = SELECT |*\n      FROM customers;\nEND', DEFAULTS),
+    'DO BEGIN\n    lt = SELECT\n          ID,\n          NAME\n      FROM customers;\nEND'
+  );
+  // a subquery in parentheses is one level deeper than its line
+  assert.equal(
+    expand('SELECT id FROM orders WHERE customer_id IN (SELECT |* FROM customers)', DEFAULTS),
+    'SELECT id FROM orders WHERE customer_id IN (SELECT\n        ID,\n        NAME\n    FROM customers)'
   );
   assert.equal(expand('SELECT id FROM orders WHERE customer_id IN (SELECT |*)', DEFAULTS), null);
 });
@@ -249,4 +274,61 @@ test('not offered: a * that is no item of a select list, or away from the cursor
   ]) {
     assert.equal(expand(code), null, code);
   }
+});
+
+// ---------------------------------------------------------------------------
+// The formatter's layout
+// ---------------------------------------------------------------------------
+
+/** Statements as the formatter would lay them out, and the `*` to expand: its number among the `*` of the text. */
+const FORMATTED: readonly [string, number][] = [
+  ['SELECT * FROM orders o JOIN customers c ON c.id = o.customer_id WHERE o.amount > 0;', 0],
+  ['SELECT DISTINCT TOP 5 * FROM orders;', 0],
+  ['SELECT id, o.* FROM orders o;', 0],
+  ['DO BEGIN lt = SELECT * FROM orders WHERE id > 1; END;', 0],
+  ['DO BEGIN lt = SELECT id, * FROM orders; END;', 0],
+  ['DO BEGIN lt = SELECT * FROM orders UNION ALL SELECT * FROM orders; END;', 1],
+  ['CREATE FUNCTION f RETURNS TABLE (a INT) AS BEGIN RETURN SELECT * FROM orders; END;', 0],
+  ['INSERT INTO x SELECT * FROM orders;', 0],
+  ['SELECT id FROM customers WHERE id IN (SELECT * FROM orders);', 0],
+  ['SELECT * FROM (SELECT * FROM orders) d;', 1],
+  ['SELECT * FROM (SELECT * FROM orders) d;', 0],
+  ['WITH w AS (SELECT * FROM orders) SELECT * FROM w;', 0],
+  ['DO BEGIN lt = WITH w AS (SELECT * FROM orders) SELECT * FROM w; END;', 1],
+];
+
+/** The formatted text with the `*` number `nth` expanded under the formatter options `user`. */
+function expandFormatted(source: string, nth: number, user: PartialFormatterOptions): { formatted: string; expanded: string } {
+  const o = resolveOptions(user);
+  const formatted = format(source, o);
+  let at = -1;
+  for (let n = 0; n <= nth; n++) at = formatted.indexOf('*', at + 1);
+  const refactor = expandStarRefactor(formatted, at, at, INDEX, starExpansionOptions(o));
+  assert.ok(refactor, `${source} #${nth}`);
+  const [e] = refactor.edits;
+  return { formatted, expanded: formatted.slice(0, e.start) + e.newText + formatted.slice(e.end) };
+}
+
+test('layout: on formatted code, the expanded list is laid out as the formatter lays it out', () => {
+  for (const embeddedQueryLayout of ['hanging', 'aligned', 'newLine'] as const) {
+    for (const commaPosition of ['trailing', 'leading'] as const) {
+      for (const indent of [{}, { indentSize: 2 }, { indentStyle: 'tabs' as const }]) {
+        const user: PartialFormatterOptions = { embeddedQueryLayout, commaPosition, ...indent };
+        for (const [source, nth] of FORMATTED) {
+          const { formatted, expanded } = expandFormatted(source, nth, user);
+          assert.notEqual(expanded, formatted);
+          assert.equal(format(expanded, resolveOptions(user)), expanded, `${JSON.stringify(user)}\n${expanded}`);
+        }
+      }
+    }
+  }
+});
+
+test('layout: inline lists on formatted code stay as the formatter keeps them', () => {
+  const user: PartialFormatterOptions = { oneItemPerLine: [] };
+  for (const [source, nth] of FORMATTED) {
+    const { expanded } = expandFormatted(source, nth, user);
+    assert.equal(format(expanded, resolveOptions(user)), expanded, expanded);
+  }
+  assert.equal(expandFormatted('SELECT * FROM orders;', 0, user).expanded, 'SELECT ID, CUSTOMER_ID, AMOUNT\nFROM orders;\n');
 });
