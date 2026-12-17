@@ -780,8 +780,8 @@ END;
 
 - **Severity:** `Warning`
 - **SAP Code Analyzer ID:** `SAP.USE_OF_UNASSIGNED_SCALAR_VARIABLE.CONSISTENCY`
-- **AST / Lexical Trigger:** inside one scope (the body of a `PROCEDURE` / `FUNCTION`, together with the declarations between its `AS` and `BEGIN`; a file without routine headers is one scope), a `DECLARE <name>[, <name> ...] <type>;` (between `AS` and `BEGIN` also without `DECLARE`) without `DEFAULT`, `=` or `:=`, and every later occurrence of `<name>` is a read `:<name>`. These count as a possible write and silence the rule:
-  - a bare `<name>` anywhere else: an assignment target, an `INTO` target, an output argument of `CALL`, `FOR <name> IN`, `FETCH ... INTO`;
+- **AST / Lexical Trigger:** inside one scope (the body of a `PROCEDURE` / `FUNCTION`, together with the declarations between its `AS` and `BEGIN`; a file without routine headers is one scope), a `DECLARE <name>[, <name> ...] <type>;` (between `AS` and `BEGIN` also without `DECLARE`) without `DEFAULT`, `=` or `:=`, and every later occurrence of `<name>` is a read: `:<name>`, or a bare argument bound to a known `IN` parameter. These count as a possible write and silence the rule:
+  - a bare `<name>` anywhere else: an assignment target, an `INTO` target, a whole argument of `CALL`, `FOR <name> IN`, `FETCH ... INTO`. A whole `CALL` argument that binds a known `IN` parameter (the callee lookup below) is a read instead: the parameter only receives a value, and for a table parameter a bare name names a database table;
   - a whole argument `:<name>` of `CALL <proc>(...)`, positional or named (`=> :<name>`), unless it binds an `IN` parameter. The parameter comes from the callee lookup of `HANA-LINT-410` (`type-rules.md` §11.2: a procedure of the same file, then the workspace schema index). An `OUT` or `INOUT` parameter writes the variable; a callee or parameter that is not certain may write it.
 
   An argument that is an expression (`:<name> + 1`) stays a read. Whether the callee fills its `OUT` parameter is not checked at the call: `HANA-LINT-007` reports that in the callee. Declarations of `CURSOR`, `CONDITION`, handlers, `CONSTANT`, `TABLE`, `ARRAY` and `LIKE :<table>` are skipped.
@@ -828,7 +828,7 @@ END;
 - **SAP Code Analyzer ID:** none. `USE_OF_UNASSIGNED_SCALAR_VARIABLE` reports reads of unassigned variables; an output parameter that nothing writes is a different defect.
 - **Routines checked:** as in `HANA-LINT-006`. Functions have no `OUT` parameters.
 - **AST / Lexical Trigger:** an `OUT` parameter (scalar or table) without `DEFAULT EMPTY` that is never written in the routine's scope. These count as a possible write:
-  - a bare occurrence, as in `HANA-LINT-004`: an assignment target (`ov_n = ...;`, `et_rows = SELECT ...;`), an `INTO` target, an output argument of `CALL`, an element assignment (`ov_arr[1] = ...`);
+  - a bare occurrence, as in `HANA-LINT-004`: an assignment target (`ov_n = ...;`, `et_rows = SELECT ...;`), an `INTO` target, a whole argument of `CALL` that binds no known `IN` parameter, an element assignment (`ov_arr[1] = ...`);
   - a table modification through `:<name>`: `:<name>[.(<columns>)].INSERT | UPDATE | DELETE(...)`, and the target of `INSERT INTO :<name>`, `UPDATE :<name>`, `DELETE FROM :<name>`;
   - a whole argument `:<name>` of `CALL <proc>(...)`, positional or named (`=> :<name>`), unless it binds an `IN` parameter: a table output can be passed on to a nested procedure's output parameter this way. The parameter comes from the callee lookup, as in `HANA-LINT-004`; a callee or parameter that is not certain may write it.
 

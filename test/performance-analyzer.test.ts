@@ -643,6 +643,49 @@ END;`;
   assert.deepEqual(lint007(src.replace('CREATE PROCEDURE p_report', 'CREATE PROCEDURE p_log (IN iv_a INT) AS\nBEGIN\nEND;\nCREATE PROCEDURE p_report')), []);
 });
 
+test('HANA-LINT-004 / 007: a bare CALL argument bound to a known IN parameter is a read', () => {
+  const src = `CREATE PROCEDURE p_log (IN iv_total INT, IN it_rows TABLE (n INT), OUT ov_done INT, INOUT cv_seen INT) AS
+BEGIN
+  INSERT INTO audit_log (total, n) SELECT :iv_total, n FROM :it_rows;
+  ov_done = 1;
+  cv_seen = :cv_seen + 1;
+END;
+
+CREATE PROCEDURE p_report (
+  OUT ov_pos INT, OUT ot_pos TABLE (n INT), OUT ov_named INT, OUT ot_named TABLE (n INT),
+  OUT ov_out INT, OUT ov_inout INT, OUT ov_later INT, OUT ov_unknown INT
+) AS
+BEGIN
+  DECLARE lv_pos INT;
+  DECLARE lv_named INT;
+  DECLARE lv_out INT;
+  DECLARE lv_unknown INT;
+  CALL p_log(ov_pos, ot_pos, ov_out, ov_inout);
+  CALL p_log(iv_total => ov_named, it_rows => ot_named, ov_done => lv_out, cv_seen => ov_inout);
+  CALL p_log(ov_later, ot_pos, lv_out, ov_inout);
+  ov_later = 1;
+  CALL p_log(lv_pos, ot_pos, ov_out, ov_inout);
+  CALL p_log(iv_total => lv_named, it_rows => ot_pos, ov_done => ov_out, cv_seen => ov_inout);
+  CALL p_elsewhere(ov_unknown, lv_unknown);
+END;`;
+  const unassigned = (text: string) =>
+    analyzeDocument({ text, languageId: 'hanasql' })
+      .filter((d) => /^HANA-LINT-00[4-7]$/.test(d.ruleId))
+      .map((d) => `${d.ruleId} ${text.slice(d.start, d.end)}`);
+  // IN parameters, scalar and table, by position and by name, only read; OUT, INOUT, a later assignment and a callee
+  // that is not known may write. A variable passed to an IN parameter is used: no HANA-LINT-005.
+  assert.deepEqual(unassigned(src), [
+    'HANA-LINT-004 lv_pos',
+    'HANA-LINT-004 lv_named',
+    'HANA-LINT-007 ov_pos',
+    'HANA-LINT-007 ot_pos',
+    'HANA-LINT-007 ov_named',
+    'HANA-LINT-007 ot_named',
+  ]);
+  // Without the callee, every whole argument may bind an output.
+  assert.deepEqual(unassigned(src.slice(src.indexOf('CREATE PROCEDURE p_report'))), []);
+});
+
 test('HANA-LINT-005: the routine scope runs past a CASE expression to the END of the body', () => {
   const src = `CREATE PROCEDURE p_grade (OUT ov_hits INT) AS
 BEGIN

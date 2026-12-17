@@ -666,7 +666,8 @@ function isTableVariableWrite(toks: readonly Token[], first: number, last: numbe
 
 /**
  * Occurrences of a variable or parameter in `scopeToks`, outside `[skipStart, skipEnd]`: `reads` are `:<name>`,
- * `bare` are other uses of the name not preceded by `.` (possible writes). `tableWrites` counts the reads that
+ * `bare` are other uses of the name not preceded by `.` (possible writes), except a whole `CALL` argument binding a
+ * known `IN` parameter, which is a read. `tableWrites` counts the reads that
  * may modify a table (`isTableVariableWrite`), `callWrites` the reads that are a whole `CALL` argument binding no
  * known `IN` parameter (`callParameterMode`). A quoted name compares exactly.
  */
@@ -683,6 +684,11 @@ function countUses(
   let reads = 0;
   let tableWrites = 0;
   let callWrites = 0;
+  // `CALL p(lv)` for an `IN` parameter passes the value; for a table parameter the bare name is a database table.
+  const bareUse = (k: number): void => {
+    if (isCallArgument(scopeToks, k, k) && callParameterMode?.(scopeToks[k].start) === 'IN') reads++;
+    else bare++;
+  };
   scopeToks.forEach((t, k) => {
     if (t.start >= skipStart && t.end <= skipEnd) return;
     const prev = scopeToks[k - 1];
@@ -690,11 +696,11 @@ function countUses(
     if (quoted) {
       if (t.type !== 'qident' || t.text !== name) return;
       if (prev?.text === ':' && prev.end === t.start) first = k - 1;
-      else if (prev?.text !== '.') bare++;
+      else if (prev?.text !== '.') bareUse(k);
     } else if (t.type === 'var' && t.text.slice(1).toUpperCase() === name) {
       first = k;
     } else if (t.type === 'word' && t.text.toUpperCase() === name && prev?.text !== '.') {
-      bare++;
+      bareUse(k);
     }
     if (first < 0) return;
     reads++;
