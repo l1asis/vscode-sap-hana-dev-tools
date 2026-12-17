@@ -1110,14 +1110,27 @@ Otherwise the name is written bare.
 
 ### 12.6 Layout
 
-Options: `hanasql.format.oneItemPerLine`, `maxLineLength`, `commaPosition`, `spaceAfterComma`, the indent unit of §10.3, and the document's line break.
+Options: `hanasql.format.oneItemPerLine`, `maxLineLength`, `commaPosition`, `spaceAfterComma`, `embeddedQueryLayout`, the indent unit of §10.3, and the document's line break. On code that the formatter has laid out, the result is laid out as the formatter lays it out: formatting it again changes nothing.
 
 - **Inline:** the columns joined by `,` (and a space with `spaceAfterComma`) replace the item. Used for one column, and for several when `oneItemPerLine` does not hold `select` and the line stays within `maxLineLength` (`0`: no limit; a tab counts as the editor's tab size).
-- **One column per line:** otherwise, as the formatter breaks a select list (`sql-formatting.md` §4.4):
+- **One column per line:** otherwise, as the formatter breaks a select list (`sql-formatting.md` §4.4). Where `oneItemPerLine` does not hold `select`, the formatter would wrap a long list at its commas (§4.6) instead; the action puts one column on each line.
   - The item starts its line (only white space before it, or white space and a leading `,`): the first column takes the item's place, every other one goes on a new line at the item's column.
-  - Otherwise the first column moves to a new line too, and the white space before the item goes away; the column is that of the `SELECT` keyword plus one indent unit. A comment before the item stays where it is, and the line break follows it.
+  - Otherwise the first column moves to a new line too, and the white space before the item goes away; the column is the **clause column** plus one indent unit. A comment before the item stays where it is, and the line break follows it.
   - `commaPosition: trailing`: each line but the last ends with `,`. `leading`: each new line starts with `, `, placed two characters before the item column when that column is indented by at least two spaces, else right after the indent.
-  - A clause that follows on the same line (`FROM`) moves to a new line at the column of `SELECT`. A `,`, `)` or `;` stays after the last column.
+  - A clause that follows on the same line (`FROM`) moves to a new line at the clause column. A `,`, `)` or `;` stays after the last column.
+
+The **clause column** is where the formatter puts the clauses of the query (`FROM`, `WHERE`, set operators). The first rule that applies gives it:
+
+| # | Condition | Clause column |
+| :-: | :--- | :--- |
+| 1 | `SELECT` starts its line | the column of `SELECT` |
+| 2 | the token after the select list (`FROM`, `INTO`, `WHERE`, a set operator) starts its line | the column of that token |
+| 3 | `SELECT` is an embedded query (`sql-formatting.md` §5.1: after `RETURN`, or after at most three tokens that end with `=` or `:=`) and `embeddedQueryLayout` is `aligned`, without its fallbacks to `hanging` (tabs, or a `SELECT` past half of `maxLineLength`) | the column of `SELECT` |
+| 4 | `SELECT` is an embedded query, any other layout | the indent of the line plus one indent unit |
+| 5 | `SELECT` follows `(` | the indent of the line plus one indent unit |
+| 6 | otherwise | the indent of the line |
+
+Rules 3 to 6 apply to a query that is still on one line. The action does not move `SELECT` itself: under `newLine`, and before `SELECT` in `INSERT INTO t SELECT`, formatting moves it afterwards.
 
 ```sql
 -- before (cursor on *)
@@ -1148,5 +1161,6 @@ FROM "SALES"."ORDERS" o JOIN "SALES"."CUSTOMERS" c ON c."ID" = o."CUSTOMER_ID";
 - table variables and table parameters, `WITH` queries, derived tables, a table function, a view, a CDS entity;
 - hidden columns left out;
 - quoting: names that need quotes, reserved words, a statement that quotes its names, one whose quotes are all needed;
-- layout: inline without `select` in `oneItemPerLine`, one per line by default, at `maxLineLength`, trailing and leading commas, tabs, an item that starts its line, a `FROM` on the same line, a subquery;
+- layout: inline without `select` in `oneItemPerLine`, one per line by default, at `maxLineLength`, trailing and leading commas, tabs, an item that starts its line, a `FROM` on the same line, a subquery; each rule of the clause column, with the `aligned` fallbacks;
+- the formatter's layout: on statements that the formatter laid out (top level, `DISTINCT` and `TOP`, other items before the `*`, `lt =`, `RETURN`, set operators, `INSERT ... SELECT`, subqueries, derived tables, `WITH` queries), for each `embeddedQueryLayout`, each `commaPosition`, and indents of 4 and 2 spaces and tabs, formatting the result changes nothing; so it does with `oneItemPerLine` without `select`.
 - not offered: unknown and incomplete references, system and calculation views, unnamed and duplicate columns, two references of one name, `COUNT(*)`, `a * b`, `*` in `WHERE`, the cursor away from the item.
