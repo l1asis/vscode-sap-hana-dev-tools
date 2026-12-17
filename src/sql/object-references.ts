@@ -10,6 +10,7 @@ import {
   baseNameOf,
   folderIsPackage,
   fullNameOf,
+  normalizeNamePart,
   SCRIPT_LANGUAGE,
   splitFullName,
   type IndexedObject,
@@ -17,7 +18,10 @@ import {
   type SchemaIndex,
 } from '../analyzer/schema-index';
 import { findSqlScriptReferences, parseNewName, RENAME_MESSAGES, renameSqlScriptSymbol, sqlScriptParameterAt, sqlScriptSymbolsOf } from '../analyzer/sqlscript-rename';
-import { readObjectSites, type NewName, type ObjectSite, type ObjectSites, type SiteEdit, type SiteFile, type SiteRange, type WrittenName } from './object-sites';
+import { isKeyValueArtifact } from '../formatter/detect';
+import { SQL_INTELLISENSE_LANGUAGES } from './intellisense-core';
+import { classicColumnNames, readObjectSites, type NewName, type ObjectSite, type ObjectSites, type SiteEdit, type SiteFile, type SiteRange, type WrittenName } from './object-sites';
+import { workspaceTargetAt } from './workspace-intellisense';
 
 export const OBJECT_MESSAGES = {
   unknown: (name: string): string => `No file of the workspace defines '${name}'.`,
@@ -209,6 +213,35 @@ export class ObjectReferences {
     const { objects } = target;
     if (objects.length > 1) return OBJECT_MESSAGES.several(baseOf(objects[0]), objects.map((o) => o.path));
     return objects[0].language === 'calculationview' || objects[0].language === 'hdbcalculationview' ? OBJECT_MESSAGES.calculationView : undefined;
+  }
+
+  /**
+   * Why the name at `offset` of `file` can't be renamed where {@link targetAt} finds nothing (§8.10 `prepareRename`):
+   * a column, an object name while the index is off (`indexed` is `false`), or any other element.
+   */
+  refusalAt(file: SiteFile, offset: number, indexed: boolean): string {
+    const { definitions, sites } = this.sitesOf(file);
+    const columns: SiteRange[] = [];
+    for (const { object } of definitions) {
+      for (const { nameStart, nameEnd } of object.columns ?? []) if (nameStart !== undefined && nameEnd !== undefined) columns.push({ start: nameStart, end: nameEnd });
+    }
+    const sql = SQL_INTELLISENSE_LANGUAGES.includes(file.languageId);
+    const classic = sql && isKeyValueArtifact(file.text);
+    if (classic) columns.push(...classicColumnNames(file.text));
+    if (columns.some((c) => covers(c, offset))) return RENAME_MESSAGES.column;
+    if (sql && !classic) {
+      const read = workspaceTargetAt(file.text, offset, this.index);
+      if (read && read.type !== 'object') return RENAME_MESSAGES.column;
+      // a column of the object that the statement defines: `PRIMARY KEY (<column>)`, an index, a check
+      const { tokens } = sqlScriptSymbolsOf(file.text);
+      const k = tokens.findIndex((t) => (t.type === 'word' || t.type === 'qident') && covers(t, offset));
+      const name = k >= 0 && tokens[k + 1]?.text !== '(' ? normalizeNamePart(tokens[k].text) : undefined;
+      const own = ({ object }: { object: IndexedObject }): boolean => offset >= object.start && offset <= object.end && !!object.columns?.some((c) => c.name === name);
+      if (name !== undefined && definitions.some(own)) return RENAME_MESSAGES.column;
+    }
+    const named = (r: SiteRange | undefined): boolean => r !== undefined && covers(r, offset);
+    if (!indexed && (sites.some((s) => s.doubt !== 'position' && named(s.written)) || definitions.some((d) => named(d.written)))) return RENAME_MESSAGES.object;
+    return RENAME_MESSAGES.element;
   }
 
   /** The parameter that a symbol of a routine, or the label of a call, at `offset` names. */
