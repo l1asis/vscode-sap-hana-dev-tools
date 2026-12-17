@@ -1,7 +1,7 @@
 /**
  * Calls of procedures of other files through the workspace schema index (`docs/specs/diagnostics/type-rules.md`
  * §11.2, `docs/specs/diagnostics/workspace-index.md` §4.4): `HANA-LINT-410`, `HANA-LINT-401` – `403`, `HANA-LINT-407`
- * `HANA-LINT-004` and `008` with the caller and the callee in separate files, library members included.
+ * `HANA-LINT-004`, `007` and `008` with the caller and the callee in separate files, library members included.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -264,6 +264,26 @@ test('HANA-LINT-004: a CALL argument :<name> for an output of a procedure of ano
   assert.deepEqual([...changedSignatureNames(content(LOAD), content(changed))], ['p_load']);
   const index = indexOf({ ...FILES, 'src/p_load.hdbprocedure': ['hdbprocedure', changed] });
   assert.deepEqual(names(withIndex(index)), ['lv_from', 'lv_count', 'lv_seen', 'lv_n']);
+});
+
+test('HANA-LINT-007: an output passed as :<name> to an IN parameter of a procedure of another file', () => {
+  const text = [
+    'PROCEDURE "app::p_main" (OUT ot_keys TABLE (id INTEGER), OUT ov_id INTEGER, OUT ov_total DECIMAL(15, 2),',
+    '  OUT ov_count INTEGER, OUT ov_n INTEGER) LANGUAGE SQLSCRIPT AS BEGIN',
+    '  USING "app::util" AS u;',
+    '  CALL p_plain(:ot_keys, lt_out, lv_n);',
+    '  CALL "app::p_load"(iv_id => :ov_id, et_rows => lt_rows, ev_total => :ov_total, cv_count => :ov_count);',
+    '  CALL u:get_rows(:ov_n, lt_more);',
+    'END',
+  ].join('\n');
+  const names = (options: Partial<AnalyzerOptions> = {}) => findings(text, 'HANA-LINT-007', options).map((f) => f.split(':')[0]);
+  // IN parameters, by position, by name and of a library member, read the output; OUT and INOUT write it.
+  assert.deepEqual(names(withIndex()), ['ot_keys', 'ov_id', 'ov_n']);
+  // Without the index the callees are not known: every whole argument may bind an output.
+  assert.deepEqual(names(), []);
+  // The callee's file changes INOUT to IN: the caller analyzed again reports the output it passes there.
+  const index = indexOf({ ...FILES, 'src/p_load.hdbprocedure': ['hdbprocedure', LOAD.replace('INOUT cv_count', 'IN cv_count')] });
+  assert.deepEqual(names(withIndex(index)), ['ot_keys', 'ov_id', 'ov_count', 'ov_n']);
 });
 
 test('HANA-LINT-407: a name a CALL binds is a table only for an OUT table parameter', () => {
