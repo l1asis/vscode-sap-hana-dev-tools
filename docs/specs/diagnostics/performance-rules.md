@@ -776,10 +776,15 @@ END;
 ### `HANA-LINT-004` Scalar Variable Read but Never Assigned
 
 > Source: SAP HANA SQLScript Reference for SAP HANA Platform, "SQLScript Code Analyzer" § USE_OF_UNASSIGNED_SCALAR_VARIABLE
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "CALL: Internal Procedure Call", "Any Table Type Parameter" (an output argument written bare, and `:<name>` passed to an `OUT` parameter)
 
 - **Severity:** `Warning`
 - **SAP Code Analyzer ID:** `SAP.USE_OF_UNASSIGNED_SCALAR_VARIABLE.CONSISTENCY`
-- **AST / Lexical Trigger:** inside one scope (the body of a `PROCEDURE` / `FUNCTION`, together with the declarations between its `AS` and `BEGIN`; a file without routine headers is one scope), a `DECLARE <name>[, <name> ...] <type>;` (between `AS` and `BEGIN` also without `DECLARE`) without `DEFAULT`, `=` or `:=`, and every later occurrence of `<name>` is a read `:<name>`. A bare `<name>` anywhere else (assignment target, `INTO` target, output argument of `CALL`, `FOR <name> IN`, `FETCH ... INTO`) counts as a possible write and silences the rule. Declarations of `CURSOR`, `CONDITION`, handlers, `CONSTANT`, `TABLE`, `ARRAY` and `LIKE :<table>` are skipped.
+- **AST / Lexical Trigger:** inside one scope (the body of a `PROCEDURE` / `FUNCTION`, together with the declarations between its `AS` and `BEGIN`; a file without routine headers is one scope), a `DECLARE <name>[, <name> ...] <type>;` (between `AS` and `BEGIN` also without `DECLARE`) without `DEFAULT`, `=` or `:=`, and every later occurrence of `<name>` is a read `:<name>`. These count as a possible write and silence the rule:
+  - a bare `<name>` anywhere else: an assignment target, an `INTO` target, an output argument of `CALL`, `FOR <name> IN`, `FETCH ... INTO`;
+  - a whole argument `:<name>` of `CALL <proc>(...)`, positional or named (`=> :<name>`), unless it binds an `IN` parameter. The parameter comes from the callee lookup of `HANA-LINT-410` (`type-rules.md` §11.2: a procedure of the same file, then the workspace schema index). An `OUT` or `INOUT` parameter writes the variable; a callee or parameter that is not certain may write it.
+
+  An argument that is an expression (`:<name> + 1`) stays a read. Whether the callee fills its `OUT` parameter is not checked at the call: `HANA-LINT-007` reports that in the callee. Declarations of `CURSOR`, `CONDITION`, handlers, `CONSTANT`, `TABLE`, `ARRAY` and `LIKE :<table>` are skipped.
 - **Rationale:** an unassigned variable keeps an undefined default. SAP's analyzer follows the control flow; this subset (never assigned at all) needs none and gives no false positives on branches.
 - **Diagnostic Span & Message:** the variable name in its `DECLARE`. `Variable '<name>' is read but never assigned. Assign it, or declare it with a default value.`
 - **QuickFix:** `Initialize '<name>' with NULL` (preferred, only for a single-name declaration): inserts ` = NULL` before the closing `;`.

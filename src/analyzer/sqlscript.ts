@@ -22,7 +22,7 @@ import { BLOCK_MODIFIERS } from './sql-statements';
 import { joinedValue, staticStringLiterals } from './string-literals';
 import { checkColumnNames } from './sql-column-names';
 import { checkCallArguments } from './sqlscript-calls';
-import type { CalleeSource } from './sqlscript-callees';
+import { calleesOf, type Callees, type CalleeSource } from './sqlscript-callees';
 import { checkFunctionArguments } from './sqlscript-functions';
 import { dmlTarget, unhandledCommit } from './sqlscript-commits';
 import { checkTableInserts } from './sqlscript-inserts';
@@ -32,6 +32,7 @@ import { checkValueKinds } from './sqlscript-kinds';
 import { checkLiteralValues } from './sqlscript-literals';
 import { checkDeclarations, checkReadOnlyWrites } from './sqlscript-writes';
 import { checkVariableColon } from './variable-colon';
+import { sqlScriptSymbolsOf } from './sqlscript-rename';
 import { sysBicNameToHdi } from './sys-bic';
 import { checkRProcedures } from './cloud-migration';
 import { isGeneratedRowEnd } from './sql-lexical';
@@ -1716,7 +1717,11 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
   // HANA-PERF-007 .. 019, HANA-LINT-003 .. 007 (performance-rules.md §3, §4)
   if (checkPerf) {
     const scopes = routineScopes(headers, codeTokens, text);
-    analyzeSqlPerformance({ text, codeTokens, statements, scopes }, diagnostics);
+    // HANA-LINT-004 reads the parameter a `CALL` argument binds (type-rules.md §11.2), resolved on first use.
+    let callArgs: Callees | undefined;
+    const callParameterMode = (offset: number): RoutineParam['mode'] | undefined =>
+      (callArgs ??= calleesOf(sqlScriptSymbolsOf(text), callees)).parameterAt(offset)?.mode;
+    analyzeSqlPerformance({ text, codeTokens, statements, scopes, callParameterMode }, diagnostics);
     // HANA-PERF-020, HANA-LINT-009 (performance-rules.md §3, §4), with the sorted sources of other files
     analyzeRowOrder(
       { text, codeTokens, statements, scopes, viewQuery: ctx.embeddedQuery === 'view', ...(callees ? { source: callees } : {}) },
