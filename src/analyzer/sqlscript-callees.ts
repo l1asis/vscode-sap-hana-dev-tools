@@ -1,6 +1,6 @@
 /**
  * The procedure a SQLScript `CALL` calls, for the rules that read its parameters `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`:
- * `HANA-LINT-410` (the arguments), `HANA-LINT-401` – `403` and `HANA-LINT-008` (the mode of the parameter that an
+ * `HANA-LINT-410` (the arguments), `HANA-LINT-401` – `403`, `HANA-LINT-004` and `008` (the mode of the parameter that an
  * argument binds), `HANA-LINT-407` (the kind of a table variable that a call binds).
  *
  * One lookup for every rule: a procedure of the same file first, then the workspace schema index (`schema-index.ts`),
@@ -75,6 +75,7 @@ export class Callees {
   private readonly repeated = new Set<SqlScriptRoutine>();
   private readonly conditional = new Map<SqlScriptRoutine, boolean>();
   private readonly aliases = new Map<SqlScriptRoutine, Map<string, ObjectReference>>();
+  private argumentStarts: Map<number, SqlScriptCallArgument> | undefined;
   private code: readonly Token[] | undefined;
   private indexTypes: IndexTypes | undefined;
   private tableVariables: TableVariableColumns | undefined;
@@ -115,6 +116,20 @@ export class Callees {
     const callee = arg.site ? this.of(arg.site) : undefined;
     if (!callee) return undefined;
     return arg.parameter !== null ? callee.parameters.find((p) => p.name === arg.parameter) : callee.parameters[arg.index];
+  }
+
+  /** The parameter that the `CALL` argument whose value starts at `offset` binds, when the callee is certain. */
+  parameterAt(offset: number): CalleeParameter | undefined {
+    if (!this.argumentStarts) {
+      this.argumentStarts = new Map();
+      for (const site of this.table.calls) {
+        for (const a of site.args) {
+          if (a.value.start < a.value.end) this.argumentStarts.set(a.value.start, { callee: site.callee, index: a.index, parameter: a.parameter?.name ?? null, site });
+        }
+      }
+    }
+    const arg = this.argumentStarts.get(offset);
+    return arg ? this.parameterOf(arg) : undefined;
   }
 
   /** `true` when the routine has `##IF` / `##ifdef` conditional compilation (§9.2). */

@@ -53,6 +53,11 @@ export interface PerfContext {
   readonly codeTokens: readonly Token[];
   readonly statements: readonly PerfStatement[];
   readonly scopes: readonly RoutineScope[];
+  /**
+   * The mode of the parameter that the `CALL` argument starting at `offset` binds, when the callee is certain
+   * (`type-rules.md` §11.2). Without it every callee counts as not certain.
+   */
+  readonly callParameterMode?: (offset: number) => RoutineParam['mode'] | undefined;
 }
 
 const COMPARISON_OPS = new Set(['=', '<>', '!=', '<', '>', '<=', '>=']);
@@ -663,19 +668,22 @@ function isTableVariableWrite(toks: readonly Token[], first: number, last: numbe
 /**
  * Occurrences of a variable or parameter in `scopeToks`, outside `[skipStart, skipEnd]`: `reads` are `:<name>`,
  * `bare` are other uses of the name not preceded by `.` (possible writes). `tableWrites` counts the reads that
- * may modify a table (`isTableVariableWrite`). A quoted name compares exactly.
+ * may modify a table (`isTableVariableWrite`), `callWrites` the reads that are a whole `CALL` argument binding no
+ * known `IN` parameter (`callParameterMode`). A quoted name compares exactly.
  */
 function countUses(
   scopeToks: readonly Token[],
   nameTok: Token,
   skipStart = -1,
-  skipEnd = -1
-): { bare: number; reads: number; tableWrites: number } {
+  skipEnd = -1,
+  callParameterMode?: PerfContext['callParameterMode']
+): { bare: number; reads: number; tableWrites: number; callWrites: number } {
   const quoted = nameTok.type === 'qident';
   const name = quoted ? nameTok.text : nameTok.text.toUpperCase();
   let bare = 0;
   let reads = 0;
   let tableWrites = 0;
+  let callWrites = 0;
   scopeToks.forEach((t, k) => {
     if (t.start >= skipStart && t.end <= skipEnd) return;
     const prev = scopeToks[k - 1];
@@ -692,8 +700,9 @@ function countUses(
     if (first < 0) return;
     reads++;
     if (isTableVariableWrite(scopeToks, first, k)) tableWrites++;
+    if (isCallArgument(scopeToks, first, k) && callParameterMode?.(scopeToks[first].start) !== 'IN') callWrites++;
   });
-  return { bare, reads, tableWrites };
+  return { bare, reads, tableWrites, callWrites };
 }
 
 /** `true` when a string literal of the scope contains `name` as a whole word (dynamic SQL). */
@@ -705,7 +714,7 @@ function nameInString(scopeToks: readonly Token[], name: string): boolean {
 }
 
 function checkVariables(ctx: PerfContext, out: AnalyzerDiagnostic[]): void {
-  const { text, codeTokens, statements, scopes } = ctx;
+  const { text, codeTokens, statements, scopes, callParameterMode } = ctx;
   const decls = statements.filter((s) => s.inProcedureBody).map(parseDeclaration).filter((d): d is Declaration => d !== null);
 
   for (const decl of decls) {
@@ -715,12 +724,12 @@ function checkVariables(ctx: PerfContext, out: AnalyzerDiagnostic[]): void {
       const name = nameTok.text.toUpperCase();
       // An unquoted reserved word is no name (`syntax-rules.md` `HANA-SYN-045` reports it).
       if (RESERVED.has(name)) continue;
-      const { bare, reads } = countUses(scopeToks, nameTok, decl.stmt.start, decl.stmt.end);
+      const { bare, reads, callWrites } = countUses(scopeToks, nameTok, decl.stmt.start, decl.stmt.end, callParameterMode);
       const single = decl.names.length === 1;
       const semi = decl.stmt.tokens[decl.stmt.tokens.length - 1];
 
-      // HANA-LINT-004
-      if (!decl.hasDefault && !decl.tableLike && bare === 0 && reads > 0) {
+      // HANA-LINT-004: `CALL p(:lv)` may bind an output, unless the parameter is known to be `IN`.
+      if (!decl.hasDefault && !decl.tableLike && bare === 0 && callWrites === 0 && reads > 0) {
         push(out, 'HANA-LINT-004', 'warning',
           `Variable '${nameTok.text}' is read but never assigned. Assign it, or declare it with a default value.`,
           nameTok.start, nameTok.end, {
