@@ -50,12 +50,12 @@ class Workspace {
     });
   }
 
-  /** The placeholder of the rename at `cursor`, or the message that refuses it; `null` on no name. */
-  prepare(cursor: string): string | null {
+  /** The placeholder of the rename at `cursor`, or the message that refuses it. `indexed: false`: the index is off. */
+  prepare(cursor: string, indexed = true): string {
     const { file, offset } = this.at(cursor);
-    const references = new ObjectReferences(this.index);
-    const target = references.targetAt(file, offset);
-    if (!target) return null;
+    const references = new ObjectReferences(indexed ? this.index : new SchemaIndex());
+    const target = indexed ? references.targetAt(file, offset) : null;
+    if (!target) return references.refusalAt(file, offset, indexed);
     if ('error' in target) return target.error;
     const refusal = references.refusal(target);
     if (refusal !== undefined) return refusal;
@@ -458,13 +458,88 @@ test('names without an object, and new names that are refused', () => {
   });
   const at = 'q.sql: "a::ORD|ERS"';
   assert.equal(ws.prepare('q.sql: FROM mis|sing'), "No file of the workspace defines 'MISSING'.");
-  assert.equal(ws.prepare('q.sql: SEL|ECT'), null);
-  assert.equal(ws.prepare('q.sql: x.i|d'), null);
+  assert.equal(ws.prepare('q.sql: SEL|ECT'), "This element can't be renamed.");
+  assert.equal(ws.prepare('q.sql: x.i|d'), "Columns and row fields can't be renamed yet.");
   assert.equal(ws.refused(at, 'b::X'), "'b::X' can't contain '::'.");
   assert.equal(ws.refused(at, ' '), 'The new name is empty.');
   assert.equal(ws.refused(at, 'ITEMS'), "'ITEMS' is already defined in src/ITEMS.hdbtable.");
   assert.equal(ws.refused(at, 'a/b'), "'a/b' can't be a file name, and src/ORDERS.hdbtable is named after the object.");
   assert.deepEqual(ws.rename(at, 'ORDERS'), { files: ws.rename(at, 'ORDERS').files, confirm: [] });
+});
+
+const COLUMN = "Columns and row fields can't be renamed yet.";
+const ELEMENT = "This element can't be renamed.";
+
+test('a Classic table refuses the rename on its columns and on its properties [XSC]', () => {
+  const ws = new Workspace({
+    'db/ORDERS.hdbtable': [
+      'table.schemaName = "APP";',
+      'table.tableType = COLUMNSTORE; // the store',
+      'table.columns = [',
+      '    {name = "ORDER_ID"; sqlType = VARCHAR; nullable = false; length = 20;},',
+      '    {name = "LINE_NO"; sqlType = INTEGER; nullable = false;}];',
+      'table.primaryKey.pkcolumns = ["ORDER_ID", "LINE_NO"];',
+      'table.indexes = [{name = "IDX_LINE"; unique = false; indexColumns = ["LINE_NO"];}];',
+    ].join('\n'),
+    'q.sql': 'SELECT ORDER_ID FROM "db::ORDERS";',
+  });
+  for (const at of ['"ORDER|_ID"; sqlType', '"|LINE_NO"; sqlType', '["ORDER_ID", "LINE_NO|"]', 'pkcolumns = ["ORD|ER_ID"', 'indexColumns = ["LINE|_NO"]']) {
+    assert.equal(ws.prepare(`db/ORDERS.hdbtable: ${at}`), COLUMN, at);
+  }
+  for (const at of ['null|able = false; length', 'sqlType = VAR|CHAR', 'COLUMN|STORE', 'table.col|umns', 'pkcol|umns', '"IDX|_LINE"', 'the st|ore', 'length = 2|0']) {
+    assert.equal(ws.prepare(`db/ORDERS.hdbtable: ${at}`), ELEMENT, at);
+  }
+  // the table, which its file names, still opens the box
+  assert.equal(ws.prepare('q.sql: "db::ORD|ERS"'), 'ORDERS');
+  assert.equal(ws.prepare('q.sql: SELECT ORDER|_ID'), COLUMN);
+});
+
+test('an HDI table, a view and a CDS entity refuse the rename on their columns and on keywords', () => {
+  const ws = new Workspace({
+    'ITEMS.hdbtable': 'COLUMN TABLE ITEMS (ITEM_ID INTEGER, "Qty" DECIMAL(10, 2), PRIMARY KEY (ITEM_ID))',
+    'V_ITEMS.hdbview': 'VIEW V_ITEMS (ID, QUANTITY) AS SELECT ITEM_ID, i."Qty" FROM ITEMS i WHERE "Qty" > 0 -- open items',
+    'Orders.hdbcds': 'namespace app;\ncontext ctx {\n  entity Orders {\n    key id : String(20);\n    total : Decimal(10, 2);\n  };\n};',
+  });
+  for (const at of ['ITEMS.hdbtable: (ITEM|_ID INTEGER', 'ITEMS.hdbtable: "Q|ty" DECIMAL', 'ITEMS.hdbtable: KEY (ITEM_ID|)', 'V_ITEMS.hdbview: (I|D, QUANTITY)', 'V_ITEMS.hdbview: SELECT ITEM|_ID', 'V_ITEMS.hdbview: i."Q|ty"', 'V_ITEMS.hdbview: WHERE "Q|ty"', 'Orders.hdbcds: key i|d', 'Orders.hdbcds: to|tal']) {
+    assert.equal(ws.prepare(at), COLUMN, at);
+  }
+  for (const at of ['ITEMS.hdbtable: COL|UMN TABLE', 'ITEMS.hdbtable: INT|EGER', 'ITEMS.hdbtable: DECIMAL(1|0', 'V_ITEMS.hdbview: WH|ERE', 'V_ITEMS.hdbview: > |0', 'V_ITEMS.hdbview: open it|ems', 'Orders.hdbcds: Str|ing', 'Orders.hdbcds: ent|ity']) {
+    assert.equal(ws.prepare(at), ELEMENT, at);
+  }
+  // the objects still open the box
+  assert.equal(ws.prepare('ITEMS.hdbtable: TABLE IT|EMS'), 'ITEMS');
+  assert.equal(ws.prepare('V_ITEMS.hdbview: VIEW V_IT|EMS'), 'V_ITEMS');
+  assert.equal(ws.prepare('V_ITEMS.hdbview: FROM IT|EMS'), 'ITEMS');
+  assert.equal(ws.prepare('Orders.hdbcds: entity Ord|ers'), 'Orders');
+});
+
+test('a statement outside a routine body refuses the rename on a column and on a keyword', () => {
+  const ws = new Workspace({
+    'ORDERS.hdbtable': 'COLUMN TABLE ORDERS (ORDER_ID INTEGER, STATUS NVARCHAR(10))',
+    'q.sql': "CREATE PROCEDURE p AS BEGIN SELECT 1 FROM dummy; END;\nUPDATE ORDERS SET STATUS = 'done' WHERE ORDER_ID = 1 AND NOTE IS NULL;",
+  });
+  assert.equal(ws.prepare('q.sql: SET STA|TUS'), COLUMN);
+  assert.equal(ws.prepare('q.sql: WHERE ORDER|_ID'), COLUMN);
+  assert.equal(ws.prepare('q.sql: UPD|ATE'), ELEMENT);
+  assert.equal(ws.prepare("q.sql: 'do|ne'"), ELEMENT);
+  // a name that matches no column of the table
+  assert.equal(ws.prepare('q.sql: NO|TE IS'), ELEMENT);
+  assert.equal(ws.prepare('q.sql: UPDATE ORD|ERS'), 'ORDERS');
+});
+
+test('without the index, an object name asks for it, and a column and a keyword are refused', () => {
+  const ws = new Workspace({
+    'ITEMS.hdbtable': 'COLUMN TABLE ITEMS (ITEM_ID INTEGER)',
+    'db/CARTS.hdbtable': 'table.columns = [{name = "CART_ID"; sqlType = INTEGER;}];',
+    'q.sql': 'SELECT ITEM_ID FROM ITEMS;',
+  });
+  const index = 'Renaming database objects needs the workspace index.';
+  assert.equal(ws.prepare('ITEMS.hdbtable: TABLE IT|EMS', false), index);
+  assert.equal(ws.prepare('q.sql: FROM IT|EMS', false), index);
+  assert.equal(ws.prepare('ITEMS.hdbtable: (ITEM|_ID', false), COLUMN);
+  assert.equal(ws.prepare('db/CARTS.hdbtable: "CART|_ID"', false), COLUMN);
+  assert.equal(ws.prepare('db/CARTS.hdbtable: sql|Type', false), ELEMENT);
+  assert.equal(ws.prepare('q.sql: SEL|ECT', false), ELEMENT);
 });
 
 test('a rename that changes what a name reads is refused', () => {
