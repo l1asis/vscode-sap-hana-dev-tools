@@ -409,18 +409,20 @@ test('the QuickFix of HANA-LINT-301 changes the callers in other files', async (
   writeFile('db/rename/P_NEW.hdbprocedure', 'PROCEDURE "APP"."app::P_OLD" () AS BEGIN\n  SELECT 1 AS N FROM DUMMY;\nEND\n');
   writeFile('db/rename/P_USE.hdbprocedure', 'PROCEDURE P_USE AS BEGIN\n  CALL "APP"."app::P_OLD"();\nEND\n');
   const { doc, position } = await positionIn('db/rename/P_NEW.hdbprocedure', 'P_OLD');
-  await eventually(async () => {
+  // the one preferred quick fix, which Auto Fix applies, resolved. `editor.action.autoFix` itself acts on the editor
+  // that VS Code takes for focused, and while the window has no focus that can stay the output panel of an earlier case
+  const fix = await eventually(async () => {
     const actions = await vscode.commands.executeCommand<vscode.CodeAction[]>('vscode.executeCodeActionProvider', doc.uri, new vscode.Range(position, position), vscode.CodeActionKind.QuickFix.value, 10);
-    const found = actions.find((a) => a.title === "Rename object to 'P_NEW'");
+    const preferred = actions.filter((a) => a.isPreferred);
+    assert.deepEqual(preferred.map((a) => a.title), ["Rename object to 'P_NEW'"], actions.map((a) => a.title).join(', '));
+    const [found] = preferred;
     assert.deepEqual(
-      found?.edit?.entries().map(([uri]) => vscode.workspace.asRelativePath(uri)).sort(),
-      ['db/rename/P_NEW.hdbprocedure', 'db/rename/P_USE.hdbprocedure'],
-      actions.map((a) => a.title).join(', ')
+      found.edit?.entries().map(([uri]) => vscode.workspace.asRelativePath(uri)).sort(),
+      ['db/rename/P_NEW.hdbprocedure', 'db/rename/P_USE.hdbprocedure']
     );
+    return found.edit!;
   });
-  // the preferred fix, applied by the editor
-  await vscode.window.showTextDocument(doc, { selection: new vscode.Range(position, position) });
-  await vscode.commands.executeCommand('editor.action.autoFix');
+  assert.ok(await vscode.workspace.applyEdit(fix));
   await eventuallySaved(() => {
     assert.match(readDisk('db/rename/P_NEW.hdbprocedure'), /^PROCEDURE "APP"\."app::P_NEW" \(\)/);
     assert.match(readDisk('db/rename/P_USE.hdbprocedure'), /CALL "APP"\."app::P_NEW"\(\);/);
