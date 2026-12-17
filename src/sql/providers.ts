@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
-import { type CaseMode, type IndentStyle, resolveOptions } from '../formatter/options';
+import { type CaseMode, type CommaPosition, type IndentStyle, type ListContext, resolveOptions } from '../formatter/options';
 import { stringLiteralRefactors, type StringLiteralRefactorOptions } from './string-literal-refactor';
+import { expandStarRefactor, type StarExpansionOptions } from './star-expansion';
 import {
   ARTIFACT_INTELLISENSE_LANGUAGES,
   getArtifactCompletions,
@@ -222,14 +223,15 @@ export function registerSqlIntelliSense(languages: readonly LanguageContribution
     vscode.languages.registerSignatureHelpProvider(signatureSelector, signatureProvider, '(', ','),
     ...registerSqlScriptSymbolProviders(),
     registerStringLiteralRefactors(signatureSelector),
+    registerStarExpansion(signatureSelector),
     ...registerWorkspaceIndexProviders(signatureSelector),
     ...schemaIndex.disposables,
     ...objectReferences.disposables,
   ];
 }
 
-/** Split / join string literal refactor options from `hanasql.format` and the document's editor (§10.3). */
-function readStringRefactorOptions(document: vscode.TextDocument): StringLiteralRefactorOptions {
+/** The refactor options of `hanasql.format` and the document's editor (§10.3, §12.6). */
+function readRefactorOptions(document: vscode.TextDocument): StringLiteralRefactorOptions & StarExpansionOptions {
   const cfg = vscode.workspace.getConfiguration('hanasql.format', document);
   const editorCfg = vscode.workspace.getConfiguration('editor', document);
   const shown = vscode.window.visibleTextEditors.find((e) => e.document === document)?.options;
@@ -240,14 +242,53 @@ function readStringRefactorOptions(document: vscode.TextDocument): StringLiteral
       indentSize: cfg.get<number>('indentSize'),
       indentStyle: cfg.get<IndentStyle>('indentStyle'),
       spacesAroundOperators: cfg.get<boolean>('spacesAroundOperators'),
+      spaceAfterComma: cfg.get<boolean>('spaceAfterComma'),
+      commaPosition: cfg.get<CommaPosition>('commaPosition'),
+      oneItemPerLine: cfg.get<ListContext[]>('oneItemPerLine'),
+      maxLineLength: cfg.get<number>('maxLineLength'),
     },
     { tabSize, insertSpaces }
   );
   return {
     indentUnit: o.useTabs ? '\t' : ' '.repeat(o.indentWidth),
+    tabSize: tabSize ?? o.indentWidth,
     eol: document.eol === vscode.EndOfLine.CRLF ? '\r\n' : '\n',
     spacesAroundOperators: o.spacesAroundOperators,
+    spaceAfterComma: o.spaceAfterComma,
+    commaPosition: o.commaPosition,
+    oneItemPerLine: o.listCtx.has('select'),
+    maxLineLength: o.maxLineLength,
   };
+}
+
+/** Expand `*` into columns (`sql-intellisense.md` §12); the logic is in `star-expansion.ts`. */
+function registerStarExpansion(selector: vscode.DocumentSelector): vscode.Disposable {
+  const provider: vscode.CodeActionProvider = {
+    provideCodeActions(document, range, context) {
+      if (!isSqlIntelliSenseEnabled()) return undefined;
+      if (context.only && !vscode.CodeActionKind.RefactorRewrite.intersects(context.only)) return undefined;
+      const text = document.getText();
+      if (isDesignTimeConfigOrKvMode(document.languageId, text)) return undefined;
+      const refactor = expandStarRefactor(
+        text,
+        document.offsetAt(range.start),
+        document.offsetAt(range.end),
+        activeSchemaIndex()?.index ?? NO_INDEX,
+        readRefactorOptions(document)
+      );
+      if (!refactor) return undefined;
+      const action = new vscode.CodeAction(refactor.title, vscode.CodeActionKind.RefactorRewrite);
+      const edit = new vscode.WorkspaceEdit();
+      for (const e of refactor.edits) {
+        edit.replace(document.uri, new vscode.Range(document.positionAt(e.start), document.positionAt(e.end)), e.newText);
+      }
+      action.edit = edit;
+      return [action];
+    },
+  };
+  return vscode.languages.registerCodeActionsProvider(selector, provider, {
+    providedCodeActionKinds: [vscode.CodeActionKind.RefactorRewrite],
+  });
 }
 
 /** Split and join string literal refactors (`sql-intellisense.md` §10); the logic is in `string-literal-refactor.ts`. */
@@ -262,7 +303,7 @@ function registerStringLiteralRefactors(selector: vscode.DocumentSelector): vsco
         text,
         document.offsetAt(range.start),
         document.offsetAt(range.end),
-        readStringRefactorOptions(document)
+        readRefactorOptions(document)
       );
       return refactors.map((r) => {
         const action = new vscode.CodeAction(r.title, vscode.CodeActionKind.RefactorRewrite);
