@@ -109,14 +109,14 @@
 ## 4. Semantic & Security Properties
 
 - **Data Category Constraints (`dataCategory`):**
-  - `CUBE`: Must define at least one measure under `<baseMeasures>` / `<measures>` for multidimensional reporting (`005_3_Creating_Calculation_Views.md:289`). Supports Star Join.
-  - `DIMENSION`: Outputs attributes only; cannot define measures or Star Join root (`005_3_Creating_Calculation_Views.md:125, 458`).
-  - `SQL_ACCESS_ONLY` / blank: Not exposed to BI reporting tools; discouraged in SAP HANA Cloud (prefer `DIMENSION`/`CUBE` without MDX technical hierarchies: `005_3_Creating_Calculation_Views.md:145`).
+  - `CUBE`: Must define at least one measure under `<baseMeasures>` / `<measures>` for multidimensional reporting (SAP HANA Modeling Guide for SAP Web IDE for SAP HANA, "Supported Data Categories for Calculation Views"). Supports Star Join.
+  - `DIMENSION`: Outputs attributes only; cannot define measures or Star Join root (SAP HANA Modeling Guide for SAP Web IDE for SAP HANA, "Supported Data Categories for Calculation Views").
+  - `SQL_ACCESS_ONLY` / blank: Not exposed to BI reporting tools; discouraged in SAP HANA Cloud (prefer `DIMENSION`/`CUBE` without MDX technical hierarchies: SAP HANA Modeling Guide for SAP Web IDE for SAP HANA, "Supported Data Categories for Calculation Views").
 - **Privilege Mode (`applyPrivilegeType`):**
-  - `SQL_ANALYTIC_PRIVILEGE`: Recommended for HDI and SAP HANA Cloud (`004_2_Migrating_...md:4248`).
+  - `SQL_ANALYTIC_PRIVILEGE`: Recommended for HDI and SAP HANA Cloud (SAP HANA XS Advanced Migration Guide, "Modeler Artifacts (Attribute, Analytic, Calcview etc.)").
   - `ANALYTIC_PRIVILEGE`: Classical XML analytic privilege (`[XSC]` only; convert to `.hdbanalyticprivilege` SQL privileges).
   - `NONE`: Unprotected analytical view output (no row-level analytic privilege filtering).
-  - `checkAnalyticPrivileges`: Legacy XSC boolean attribute ignored in HDI (`004_2_Migrating_...md:4267`).
+  - `checkAnalyticPrivileges`: Legacy XSC boolean attribute ignored in HDI (SAP HANA XS Advanced Migration Guide, "Modeler Artifacts (Attribute, Analytic, Calcview etc.)").
 
 ---
 

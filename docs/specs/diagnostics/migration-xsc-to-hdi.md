@@ -43,7 +43,7 @@
 
 ### 2.1 `.hdbtable` (`HANA-MIG-001`: Classic KV <-> HDI DDL)
 
-> Source: `004_2_Migrating_...md:3961-3994`, `005_3_Creating_the_Persistence_Model_with_HDBTable.md:245-451`, `008_6_SAP_HDI_Artifact_Types_and_Build_Plug-ins_Reference.md:3110-3144`
+> Source: SAP HANA XS Advanced Migration Guide, "hdbtable"; SAP HANA Deployment Infrastructure (HDI) Reference for SAP HANA Platform, "Tables (.hdbtable and .hdbdropcreatetable)"
 
 #### Classic KV Properties -> HDI DDL Clauses
 
@@ -103,7 +103,7 @@ COLUMN TABLE "app.data::ORDERS" (
 
 ### 2.2 `.hdbview` (`HANA-MIG-002`: Classic KV <-> HDI DDL)
 
-> Source: `004_2_Migrating_...md:4026-4037`, `005_3_Creating_the_Persistence_Model_with_HDBTable.md:1308-1340`, `008_6_SAP_HDI_Artifact_Types_and_Build_Plug-ins_Reference.md:2540-2610`
+> Source: SAP HANA XS Advanced Migration Guide, "hdbview"; SAP HANA Deployment Infrastructure (HDI) Reference for SAP HANA Platform, "SQL Views (.hdbview)"
 
 #### Classic KV -> HDI DDL Mapping
 1. Parse `schema = "<S>";`, `query = "<Q>";`, optional `public = ...;`, `depends_on_table`, `depends_on_view`, `depends_on`.
@@ -126,7 +126,7 @@ COLUMN TABLE "app.data::ORDERS" (
 
 ### 2.3 `.hdbsequence` (`HANA-MIG-003`: Classic KV <-> HDI DDL)
 
-> Source: `004_2_Migrating_...md:4010-4020`, `005_3_Creating_the_Persistence_Model_with_HDBTable.md:1005-1080`, `008_6_SAP_HDI_Artifact_Types_and_Build_Plug-ins_Reference.md:2508-2538`
+> Source: SAP HANA XS Advanced Migration Guide, "hdbsequence"; SAP HANA Deployment Infrastructure (HDI) Reference for SAP HANA Platform, "Sequences (.hdbsequence)"
 
 | Classic KV Field | HDI DDL Clause | Notes |
 | :--- | :--- | :--- |
@@ -159,7 +159,7 @@ SEQUENCE "my.pkg::SEQ_ORDER_ID"
 
 ### 2.4 `.hdbrole` (`HANA-MIG-004`: Classic DSL -> HDI JSON)
 
-> Source: `004_2_Migrating_...md:4092-4157`, `docs/specs/artifacts/hdbrole-formatting.md`, `008_6_SAP_HDI_Artifact_Types_and_Build_Plug-ins_Reference.md:1865-1945`
+> Source: SAP HANA XS Advanced Migration Guide, "hdbrole"; `docs/specs/artifacts/hdbrole-formatting.md`; SAP HANA Deployment Infrastructure (HDI) Reference for SAP HANA Platform, "Roles (.hdbrole and .hdbroleconfig)"
 
 | Classic `.hdbrole` Statement | HDI JSON `.hdbrole` Property | Notes |
 | :--- | :--- | :--- |
@@ -185,7 +185,7 @@ SEQUENCE "my.pkg::SEQ_ORDER_ID"
 
 ### 2.5 `.hdbdd` -> `.hdbcds` (`HANA-MIG-005`)
 
-> Source: `004_2_Migrating_...md:3703-3711`, `docs/specs/grammars/cds.md`
+> Source: SAP HANA XS Advanced Migration Guide, "Migrated XS Database Objects"; `docs/specs/grammars/cds.md`
 
 | Classic `.hdbdd` Construct | HDI `.hdbcds` Conversion |
 | :--- | :--- |
@@ -196,7 +196,7 @@ SEQUENCE "my.pkg::SEQ_ORDER_ID"
 | `@WithStructuredPrivilegeCheck` | Replace with `with structured privilege check` clause on `view` / `entity` (or note HDI compatibility). |
 | `using "SCHEMA"::Obj;` | Strip explicit external schema where local container object applies. |
 
-**Technical configuration placement** (`SAP_HANA_Core_Data_Services_CDS_Reference_en/006_4_Creating_Data_Persistence_Artifacts_with_CDS_in_XS_Advanced.md:630-660,780-830`; `docs/specs/grammars/cds.md`):
+**Technical configuration placement** (SAP HANA Core Data Services (CDS) Reference, "CDS Entity Syntax Options in XS Advanced"; `docs/specs/grammars/cds.md`):
 
 1. The block always goes **after** the entity's closing brace, never inside the element list: `} technical configuration { ... };`. XS advanced does not support `@Catalog.tableType` or `@Catalog.index`.
 2. **No block yet:** insert `technical configuration { ... }` right after the entity's `}`, before its `;` (add the `;` when it is missing). For a multi-line entity, put each clause on its own line at the element indentation, with the closing `}` at the entity brace's indentation. For a single-line entity, keep it on one line.
@@ -220,7 +220,7 @@ XS Classic attribute views become calculation views with `dataCategory="DIMENSIO
 - **Target Extensions:** `.hdbprocedure`, `.hdbfunction`, `.sql`
 - **AST / Lexical Trigger:** `DEFAULT SCHEMA <ident>` inside `CREATE PROCEDURE` / `PROCEDURE` / `FUNCTION` header in HDI-oriented code (also catches XSC KV artifact properties `default_schema` in headers).
 - **Diagnostic Span:** from `DEFAULT` to the schema name.
-- **QuickFix:** Remove `DEFAULT SCHEMA <ident>` from the procedure/function header (`004_2_Migrating_...md:4074`). The edit also removes the whitespace the clause leaves behind:
+- **QuickFix:** Remove `DEFAULT SCHEMA <ident>` from the procedure/function header (SAP HANA XS Advanced Migration Guide, "hdbprocedure"). The edit also removes the whitespace the clause leaves behind:
   - Alone on its line: the whole line, line break included.
   - First on its line, more header text after it: the clause and the spaces after it, so the line keeps its indentation.
   - Otherwise: the clause and the spaces before it, and the spaces after it when it ends its line.
@@ -230,7 +230,7 @@ XS Classic attribute views become calculation views with `dataCategory="DIMENSIO
 - **Target Extensions:** `.hdbprocedure`, `.hdbfunction`, `.hdbview`, `.xsjs`, `.xsjslib`, `.xsodata`
 - **AST / Lexical Trigger:**
   - Object reference matching `"_SYS_BIC"."pkg/name"` or `_SYS_BIC."pkg/name"` or `"_SYS_BIC"."pkg::name"`, OR explicit `"_SYS_REPO".*` usage.
-  - `.xsodata` exposed service paths using slash separator `"pkg/VIEW.calculationview"` (`004_2_Migrating_...md:4460-4476`).
+  - `.xsodata` exposed service paths using slash separator `"pkg/VIEW.calculationview"` (SAP HANA XS Advanced Migration Guide, "Migrated XS JavaScript (JS) Objects" § XS Odata Files).
   - `.xsjs` / `.xsjslib`: every `_SYS_BIC` reference inside a string or template literal, each with its own diagnostic and QuickFix. The SQL identifier quotes may be plain (`'... "_SYS_BIC"."pkg/CV" ...'`) or escaped, as a double-quoted JavaScript string needs (`"... \"_SYS_BIC\".\"pkg/CV\" ..."`). The replacement writes its quotes the way the object name's quotes are written (`\"pkg::CV\"`), so the string stays valid.
 - **QuickFix:**
   - Replace `"_SYS_BIC"."pkg/name"` -> `"pkg::name"` (add suggestion for `.hdbsysbicsynonym` / `.hdbsynonym` if cross-container). Only the first `/` changes: it separates the package (whose levels use `.`) from the object name, and the object name can hold more `/`. The views generated for a calculation view's hierarchies are named `<view_name>/<column_name>/hier/<column_name>` (SAP HANA Performance Guide for Developers, "Avoid Long Build Times for Calculation Views"), so `"_SYS_BIC"."sales.models/CV_ORDERS/REGION/hier/REGION"` becomes `"sales.models::CV_ORDERS/REGION/hier/REGION"`. The same rewrite applies in SQLScript artifacts, the classic `.hdbview` / `.hdbsequence` conversions, `.xsodata` and XSJS strings.
@@ -240,8 +240,8 @@ XS Classic attribute views become calculation views with `dataCategory="DIMENSIO
 - **Severity:** `Information`
 - **Target Extensions:** `.hdbschema`, `.hdbti`, `.hdbstructure`
 - **Trigger:**
-  - `.hdbschema`: In HDI, database schemas are managed by the container (`#OO` / RT schema); `.hdbschema` files are obsolete (`004_2_Migrating_...md:3998-4008`).
-  - `.hdbti`: Replaced by HDI JSON `.hdbtabledata` (`004_2_Migrating_...md:3837-3846`).
+  - `.hdbschema`: In HDI, database schemas are managed by the container (`#OO` / RT schema); `.hdbschema` files are obsolete (SAP HANA XS Advanced Migration Guide, "hdbschema").
+  - `.hdbti`: Replaced by HDI JSON `.hdbtabledata` (SAP HANA XS Advanced Migration Guide, "Migrated XS Database Objects").
   - `.hdbstructure`: Replaced by HDI DDL `.hdbtabletype` (`HANA-MIG-006` QuickFix converts structure columns -> `TYPE "<name>" AS TABLE (...)`).
 
 ### `HANA-MIG-013` Renamed, Replaced or Unsupported Design-Time Suffix
