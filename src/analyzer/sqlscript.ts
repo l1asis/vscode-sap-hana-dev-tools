@@ -1717,7 +1717,7 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
   // HANA-PERF-007 .. 019, HANA-LINT-003 .. 007 (performance-rules.md §3, §4)
   if (checkPerf) {
     const scopes = routineScopes(headers, codeTokens, text);
-    // HANA-LINT-004 reads the parameter a `CALL` argument binds (type-rules.md §11.2), resolved on first use.
+    // HANA-LINT-004 and 007 read the parameter a `CALL` argument binds (type-rules.md §11.2), resolved on first use.
     let callArgs: Callees | undefined;
     const callParameterMode = (offset: number): RoutineParam['mode'] | undefined =>
       (callArgs ??= calleesOf(sqlScriptSymbolsOf(text), callees)).parameterAt(offset)?.mode;

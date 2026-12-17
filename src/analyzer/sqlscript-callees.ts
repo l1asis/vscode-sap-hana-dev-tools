@@ -1,6 +1,6 @@
 /**
  * The procedure a SQLScript `CALL` calls, for the rules that read its parameters `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`:
- * `HANA-LINT-410` (the arguments), `HANA-LINT-401` – `403`, `HANA-LINT-004` and `008` (the mode of the parameter that an
+ * `HANA-LINT-410` (the arguments), `HANA-LINT-401` – `403`, `HANA-LINT-004`, `007` and `008` (the mode of the parameter that an
  * argument binds), `HANA-LINT-407` (the kind of a table variable that a call binds).
  *
  * One lookup for every rule: a procedure of the same file first, then the workspace schema index (`schema-index.ts`),

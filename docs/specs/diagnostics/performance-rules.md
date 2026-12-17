@@ -830,9 +830,9 @@ END;
 - **AST / Lexical Trigger:** an `OUT` parameter (scalar or table) without `DEFAULT EMPTY` that is never written in the routine's scope. These count as a possible write:
   - a bare occurrence, as in `HANA-LINT-004`: an assignment target (`ov_n = ...;`, `et_rows = SELECT ...;`), an `INTO` target, an output argument of `CALL`, an element assignment (`ov_arr[1] = ...`);
   - a table modification through `:<name>`: `:<name>[.(<columns>)].INSERT | UPDATE | DELETE(...)`, and the target of `INSERT INTO :<name>`, `UPDATE :<name>`, `DELETE FROM :<name>`;
-  - a whole argument `:<name>` of `CALL <proc>(...)`, positional or named (`=> :<name>`): a table output can be passed on to a nested procedure's output parameter this way.
+  - a whole argument `:<name>` of `CALL <proc>(...)`, positional or named (`=> :<name>`), unless it binds an `IN` parameter: a table output can be passed on to a nested procedure's output parameter this way. The parameter comes from the callee lookup, as in `HANA-LINT-004`; a callee or parameter that is not certain may write it.
 
-  Other reads (`:<name>`) do not count. Not reported when the name is found as a whole word in a string literal of the scope.
+  Other reads (`:<name>`) do not count, a `:<name>` argument bound to a known `IN` parameter included. Not reported when the name is found as a whole word in a string literal of the scope.
 - **Rationale:** the caller binds an output that the body never fills, which is almost always a missing assignment in one of the code paths or a leftover from a signature change. For a table output SAP HANA rejects the `CREATE` with an error that the parameter is not assigned; `DEFAULT EMPTY` is the declared way to return an empty table, so such a parameter is not reported.
 - **Diagnostic Span & Message:** the parameter name. `Output parameter '<name>' is never assigned. Assign it in the body, or remove it from the signature.`
 - **QuickFix:** none (a value to assign cannot be derived; removal breaks callers).

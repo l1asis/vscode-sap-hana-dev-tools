@@ -613,6 +613,36 @@ END;`;
   assert.deepEqual(lint004(src.replace('CREATE PROCEDURE p_report', 'CREATE PROCEDURE p_count (IN iv_a INT) AS\nBEGIN\nEND;\nCREATE PROCEDURE p_report')), ['lv_next']);
 });
 
+test('HANA-LINT-007: an output passed as :<name> to a known IN parameter is not assigned', () => {
+  const src = `CREATE PROCEDURE p_log (IN iv_total INT, IN it_rows TABLE (n INT), OUT ov_done INT, INOUT cv_seen INT) AS
+BEGIN
+  INSERT INTO audit_log (total, n) SELECT :iv_total, n FROM :it_rows;
+  ov_done = 1;
+  cv_seen = :cv_seen + 1;
+END;
+
+CREATE PROCEDURE p_report (
+  OUT ov_pos INT, OUT ot_pos TABLE (n INT), OUT ov_named INT, OUT ot_named TABLE (n INT),
+  OUT ov_out INT, OUT ov_inout INT, OUT ov_later INT, OUT ov_unknown INT
+) AS
+BEGIN
+  CALL p_log(:ov_pos, :ot_pos, :ov_out, :ov_inout);
+  CALL p_log(iv_total => :ov_named, it_rows => :ot_named, ov_done => :ov_out, cv_seen => :ov_inout);
+  CALL p_log(:ov_later, :ot_pos, :ov_out, :ov_inout);
+  ov_later = 1;
+  CALL p_elsewhere(:ov_unknown, ov_x => :ov_unknown);
+END;`;
+  const lint007 = (text: string) =>
+    analyzeDocument({ text, languageId: 'hanasql' }).filter((d) => d.ruleId === 'HANA-LINT-007').map((d) => text.slice(d.start, d.end));
+  // IN parameters, scalar and table, by position and by name, read the output; OUT, INOUT, a later assignment and
+  // a callee that is not known may write it.
+  assert.deepEqual(lint007(src), ['ov_pos', 'ot_pos', 'ov_named', 'ot_named']);
+  // Without the callee, every whole argument may bind an output.
+  assert.deepEqual(lint007(src.slice(src.indexOf('CREATE PROCEDURE p_report'))), []);
+  // Two procedures of that name: the callee is not certain.
+  assert.deepEqual(lint007(src.replace('CREATE PROCEDURE p_report', 'CREATE PROCEDURE p_log (IN iv_a INT) AS\nBEGIN\nEND;\nCREATE PROCEDURE p_report')), []);
+});
+
 test('HANA-LINT-005: the routine scope runs past a CASE expression to the END of the body', () => {
   const src = `CREATE PROCEDURE p_grade (OUT ov_hits INT) AS
 BEGIN
