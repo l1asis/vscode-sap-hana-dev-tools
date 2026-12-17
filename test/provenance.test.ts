@@ -24,6 +24,7 @@ export const RULES: readonly Rule[] = [
   { id: 'research path', re: new RegExp(j('refs/', 'extracted|docs/', 're', 'search'), 'i') },
   { id: 'guide folder', re: new RegExp(j('_\\(', 'HTML\\)|\\(', 'PDF\\)/')) },
   { id: 'topic file name', re: /(?<![\w/.-])\d{3,4}_[A-Z][\w(),.'-]*\.md\b/ },
+  { id: 'chapter file name', re: /(?<![\w.-])\d{3,4}_\d{1,3}_[A-Z][\w(),.'-]*\.md\b/ },
   { id: 'process word', re: new RegExp(j('\\b(?:dis', 'till\\w*|cor', 'pus\\w*|scra', 'p(?:ed|er|ers|ing)\\b)'), 'i') },
   { id: 'issue reference', re: /(?<![&\w#'"`/\\-])#\d{1,4}\b(?![\w-])/ },
   { id: 'pull request reference', re: /\bPR #?\d+\b|\bpull request #?\d+\b/i },
@@ -65,6 +66,8 @@ test('provenance: the rules catch paths, process words and references, and leave
   const bad = [
     j('> Source: re', 'search/refs/', 'extracted/X_(', 'HTML)/0412_CREATE_TABLE.md'),
     j('values dis', 'tilled from the guide'),
+    j('Recommended for HDI (`004_2', '_Migrating_...md:4248`).'),
+    j('> Source: `SAP_HANA_SQL_Script_Reference_en/008_6', '_Logic_Container.md`'),
     'fixed in #123',
     'see PR 104',
     'commit 3166846 changed it',
@@ -77,6 +80,7 @@ test('provenance: the rules catch paths, process words and references, and leave
     'color: #1e1e1e; and &#39; and https://github.com/jOOQ/jOOQ/issues/14364',
     'Text extracted from each document value of a full-text index',
     '`SAP-samples/hana-ml-samples` @ `5995b80a7c19`',
+    'plugin_version "2.0.30.0" and SPS 08 on HANA 2.0_SPS_08',
   ];
   for (const line of good) assert.deepEqual(findings('x.md', line), [], line);
 });
