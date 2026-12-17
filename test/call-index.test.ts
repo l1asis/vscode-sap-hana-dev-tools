@@ -286,6 +286,30 @@ test('HANA-LINT-007: an output passed as :<name> to an IN parameter of a procedu
   assert.deepEqual(names(withIndex(index)), ['ot_keys', 'ov_id', 'ov_count', 'ov_n']);
 });
 
+test('HANA-LINT-004 / 007: a bare argument for an IN parameter of a procedure of another file', () => {
+  const text = [
+    'PROCEDURE "app::p_main" (OUT ot_keys TABLE (id INTEGER), OUT ov_id INTEGER, OUT ov_total DECIMAL(15, 2),',
+    '  OUT ov_count INTEGER, OUT ov_n INTEGER) LANGUAGE SQLSCRIPT AS BEGIN',
+    '  USING "app::util" AS u;',
+    '  DECLARE lv_day DATE;',
+    '  DECLARE lv_k INTEGER;',
+    '  CALL p_plain(ot_keys, lt_out, lv_n);',
+    '  CALL "app::p_load"(iv_id => ov_id, iv_from => lv_day, et_rows => lt_rows, ev_total => ov_total, cv_count => ov_count);',
+    '  CALL u:get_rows(ov_n, lt_more);',
+    '  CALL u:get_rows(lv_k, lt_next);',
+    'END',
+  ].join('\n');
+  const names = (options: Partial<AnalyzerOptions> = {}) =>
+    ['HANA-LINT-004', 'HANA-LINT-007'].flatMap((rule) => findings(text, rule, options).map((f) => `${rule.slice(-3)} ${f.split(':')[0]}`));
+  // IN parameters, by position, by name and of a library member, only read; OUT and INOUT write.
+  assert.deepEqual(names(withIndex()), ['004 lv_day', '004 lv_k', '007 ot_keys', '007 ov_id', '007 ov_n']);
+  // Without the index the callees are not known: every whole argument may bind an output.
+  assert.deepEqual(names(), []);
+  // The callee's file changes INOUT to IN: the caller analyzed again reports the output it passes there.
+  const index = indexOf({ ...FILES, 'src/p_load.hdbprocedure': ['hdbprocedure', LOAD.replace('INOUT cv_count', 'IN cv_count')] });
+  assert.deepEqual(names(withIndex(index)), ['004 lv_day', '004 lv_k', '007 ot_keys', '007 ov_id', '007 ov_count', '007 ov_n']);
+});
+
 test('HANA-LINT-407: a name a CALL binds is a table only for an OUT table parameter', () => {
   // `t_src` names a table for the IN table parameter: it is no table variable, and `:t_src + 1` is not checked.
   const inParam = caller('CALL p_plain(t_src, lt_out, lv_count);', 'lv_count = :t_src + 1;');
