@@ -306,7 +306,8 @@ function registerSqlScriptSymbolProviders(): vscode.Disposable[] {
       const error = object?.error ?? symbol?.error;
       // an object position whose name the index does not read
       if (error !== undefined) throw new Error(host && error === RENAME_MESSAGES.object ? RENAME_MESSAGES.element : error);
-      return undefined;
+      // without a refusal, VS Code offers the word at the cursor and then finds nothing to rename (§8.10)
+      throw new Error((await objectReferences?.refusal(document, position)) ?? RENAME_MESSAGES.element);
     },
     async provideRenameEdits(document, position, newName, token) {
       if (!isSqlIntelliSenseEnabled()) return undefined;

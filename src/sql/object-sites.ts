@@ -480,6 +480,34 @@ function classicSites({ text, languageId }: SiteFile, out: ObjectSite[]): void {
   });
 }
 
+/**
+ * The column names of a Classic `.hdbtable` or `.hdbstructure` `[XSC]`, without the quotes: `name` of each entry of
+ * `table.columns`, and the entries of `table.primaryKey.pkcolumns` and of `indexColumns` in `table.indexes` (§8.10).
+ */
+export function classicColumnNames(text: string): SiteRange[] {
+  const tokens = kvTokenize(text).filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
+  const out: SiteRange[] = [];
+  /** The open brackets, outermost first, with the key whose value each one starts. */
+  const open: { readonly bracket: string; readonly key: string }[] = [];
+  let path: string[] = [];
+  let key = '';
+  tokens.forEach((t, i) => {
+    if (t.type === 'ident') path = tokens[i - 1]?.text === '.' ? [...path, t.text.toLowerCase()] : [t.text.toLowerCase()];
+    else if (t.text === '=') [key, path] = [path.join('.'), []];
+    else if (t.text === '[' || t.text === '{') open.push({ bracket: t.text, key });
+    else if (t.text === ']' || t.text === '}') key = open.pop()?.key ?? '';
+    else if (t.type === 'string' && t.end - t.start > 2) {
+      const [outer, inner, item] = open;
+      const column =
+        (open.length === 2 && outer.key === 'table.columns' && inner.bracket === '{' && key === 'name') ||
+        (open.length === 1 && outer.bracket === '[' && key === 'table.primarykey.pkcolumns') ||
+        (open.length === 3 && outer.key === 'table.indexes' && inner.bracket === '{' && item.bracket === '[' && key === 'indexcolumns');
+      if (column) out.push({ start: t.start + 1, end: t.end - 1 });
+    }
+  });
+  return out;
+}
+
 // ---- JSON files ----------------------------------------------------------------------------------------------------
 
 function stringAt(node: JsonObjectNode, key: string): JsonPrimitiveNode | undefined {

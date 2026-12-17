@@ -9,6 +9,7 @@ import type { CodeFixSuggestion } from '../analyzer/types';
 import { directoryReader } from '../analyzer/vscode-workspace';
 import { decodeFileText, discoverFiles, type LanguageContribution } from '../analyzer/workspace-files';
 import { createPositionMapper } from '../analyzer/workspace-summary';
+import { NO_INDEX } from './intellisense-core';
 import { mentions, OBJECT_MESSAGES, ObjectReferences, type FileNaming, type ReferenceTarget, type WorkspaceRenameResult } from './object-references';
 import { OBJECT_SITE_LANGUAGES, type SiteFile } from './object-sites';
 import { folderRules, isOwnDocument, locate, MAX_INDEX_FILES, type WorkspaceSchemaIndex } from './vscode-schema-index';
@@ -137,6 +138,13 @@ export class ObjectReferenceHost {
     if (refusal !== undefined) return { error: refusal };
     const { start, end } = target.range;
     return { range: new vscode.Range(document.positionAt(start), document.positionAt(end)), placeholder: target.placeholder };
+  }
+
+  /** Why the name under the cursor can't be renamed where {@link prepare} finds nothing, also while the index is off. */
+  async refusal(document: vscode.TextDocument, position: vscode.Position): Promise<string> {
+    const indexed = this.isEnabled();
+    const references = indexed ? await this.reader() : new ObjectReferences(NO_INDEX);
+    return references.refusalAt(openFile(document), document.offsetAt(position), indexed);
   }
 
   async references(document: vscode.TextDocument, position: vscode.Position, includeDeclaration: boolean, token: vscode.CancellationToken): Promise<vscode.Location[] | undefined> {
