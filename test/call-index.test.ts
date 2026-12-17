@@ -1,7 +1,7 @@
 /**
  * Calls of procedures of other files through the workspace schema index (`docs/specs/diagnostics/type-rules.md`
  * §11.2, `docs/specs/diagnostics/workspace-index.md` §4.4): `HANA-LINT-410`, `HANA-LINT-401` – `403`, `HANA-LINT-407`
- * and `HANA-LINT-008` with the caller and the callee in separate files, library members included.
+ * `HANA-LINT-004` and `008` with the caller and the callee in separate files, library members included.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -234,6 +234,36 @@ test('HANA-LINT-008: a bare name for an IN parameter of a procedure of another f
   const text = caller('CALL "app::p_load"(iv_id, lv_day, lt_rows, lv_total, lv_count);', 'CALL u:get_rows(lv_count, lt_rows);');
   assert.deepEqual(findings(text, 'HANA-LINT-008', withIndex()).map((f) => f.split(':')[0]), ['iv_id', 'lv_day', 'lv_count']);
   assert.deepEqual(findings(text, 'HANA-LINT-008'), []);
+});
+
+test('HANA-LINT-004: a CALL argument :<name> for an output of a procedure of another file', () => {
+  const text = [
+    'PROCEDURE "app::p_main" (OUT ov_total DECIMAL(15, 2)) LANGUAGE SQLSCRIPT AS BEGIN',
+    '  USING "app::util" AS u;',
+    '  DECLARE lv_from DATE;',
+    '  DECLARE lv_total DECIMAL(15, 2);',
+    '  DECLARE lv_count INTEGER;',
+    '  DECLARE lv_sum DECIMAL(15, 2);',
+    '  DECLARE lv_seen INTEGER;',
+    '  DECLARE lv_n INTEGER;',
+    '  CALL "app::p_load"(1, :lv_from, lt_rows, :lv_total, :lv_count);',
+    '  CALL "app::p_load"(iv_id => 1, et_rows => lt_rows, ev_total => :lv_sum, cv_count => :lv_seen);',
+    '  CALL u:get_rows(:lv_n, lt_more);',
+    '  ov_total = :lv_total + :lv_sum + :lv_count + :lv_seen;',
+    'END',
+  ].join('\n');
+  const names = (options: Partial<AnalyzerOptions> = {}) => findings(text, 'HANA-LINT-004', options).map((f) => f.split(':')[0]);
+  // IN parameters, by position and of a library member, read the variable; OUT and INOUT, by position and by name, write it.
+  assert.deepEqual(names(withIndex()), ['lv_from', 'lv_n']);
+  // Without the index the callees are not known: every whole argument may bind an output.
+  assert.deepEqual(names(), []);
+
+  // The callee's file changes the mode of a parameter: its name is announced, and the caller analyzed again sees it.
+  const changed = LOAD.replace('INOUT cv_count', 'IN cv_count');
+  const content = (t: string) => extractSchemaContent({ text: t, languageId: 'hdbprocedure', file: 'f', root: '', path: 'f' });
+  assert.deepEqual([...changedSignatureNames(content(LOAD), content(changed))], ['p_load']);
+  const index = indexOf({ ...FILES, 'src/p_load.hdbprocedure': ['hdbprocedure', changed] });
+  assert.deepEqual(names(withIndex(index)), ['lv_from', 'lv_count', 'lv_seen', 'lv_n']);
 });
 
 test('HANA-LINT-407: a name a CALL binds is a table only for an OUT table parameter', () => {

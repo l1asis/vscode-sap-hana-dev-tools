@@ -574,10 +574,43 @@ BEGIN
 END;`;
   assert.deepEqual(paramFindings(src), ['HANA-LINT-006 iv_flag']);
 
-  // `CALL p(:lv_x)` passes a scalar value: it is a read, so LINT-004 still reports the variable.
-  const read = 'CREATE PROCEDURE p (OUT ov INT) AS\nBEGIN\n  DECLARE lv_x INT;\n  CALL p_use(:lv_x);\n  ov = 1;\nEND;';
+  // `CALL p(:lv_x)` passes a value to an IN parameter: it is a read, so LINT-004 still reports the variable.
+  const read = 'CREATE PROCEDURE p_use (IN iv_x INT) AS\nBEGIN\n  SELECT :iv_x AS x FROM DUMMY;\nEND;\n' +
+    'CREATE PROCEDURE p (OUT ov INT) AS\nBEGIN\n  DECLARE lv_x INT;\n  CALL p_use(:lv_x);\n  ov = 1;\nEND;';
   const lint004 = analyzeDocument({ text: read, languageId: 'hanasql' }).filter((d) => d.ruleId === 'HANA-LINT-004');
   assert.deepEqual(lint004.map((d) => read.slice(d.start, d.end)), ['lv_x']);
+});
+
+test('HANA-LINT-004: a CALL argument :<name> is a write unless it binds a known IN parameter', () => {
+  const src = `CREATE PROCEDURE p_count (IN iv_site INT, OUT ov_count INT, INOUT cv_seen INT) AS
+BEGIN
+  SELECT COUNT(*) INTO ov_count FROM stock WHERE site = :iv_site;
+  cv_seen = :cv_seen + 1;
+END;
+
+CREATE PROCEDURE p_report (OUT ov_total INT) AS
+BEGIN
+  DECLARE lv_site INT;
+  DECLARE lv_next INT;
+  DECLARE lv_out INT;
+  DECLARE lv_inout INT;
+  DECLARE lv_named_out INT;
+  DECLARE lv_named_inout INT;
+  DECLARE lv_unknown INT;
+  DECLARE lv_unknown_named INT;
+  CALL p_count(:lv_site, :lv_out, :lv_inout);
+  CALL p_count(iv_site => :lv_next + 1, ov_count => :lv_named_out, cv_seen => :lv_named_inout);
+  CALL p_elsewhere(:lv_unknown, ov_x => :lv_unknown_named);
+  ov_total = :lv_out + :lv_inout + :lv_named_out + :lv_named_inout + :lv_unknown + :lv_unknown_named;
+END;`;
+  const lint004 = (text: string) =>
+    analyzeDocument({ text, languageId: 'hanasql' }).filter((d) => d.ruleId === 'HANA-LINT-004').map((d) => text.slice(d.start, d.end));
+  // An IN parameter and an expression argument read the variable; OUT, INOUT and a callee that is not known may write it.
+  assert.deepEqual(lint004(src), ['lv_site', 'lv_next']);
+  // Without the callee, every whole argument may bind an output.
+  assert.deepEqual(lint004(src.slice(src.indexOf('CREATE PROCEDURE p_report'))), ['lv_next']);
+  // Two procedures of that name: the callee is not certain.
+  assert.deepEqual(lint004(src.replace('CREATE PROCEDURE p_report', 'CREATE PROCEDURE p_count (IN iv_a INT) AS\nBEGIN\nEND;\nCREATE PROCEDURE p_report')), ['lv_next']);
 });
 
 test('HANA-LINT-005: the routine scope runs past a CASE expression to the END of the body', () => {
