@@ -712,6 +712,15 @@ An object of a script that has an artifact of the same name is meant only in its
 | a name that several objects have | `'<name>' may be one of several objects: <paths>. Rename it where it is defined.` |
 | a calculation view | `Calculation views can't be renamed yet.` |
 
+Outside a routine body, a position that names no object and no parameter is refused as well. Without the refusal, VS Code would offer the word at the cursor and then find nothing to rename (`No result`). The same rows apply while `hanasql.sql.workspaceIndex` is `false`, and in the files of §8.10 that have no routine body:
+
+| Cursor on | Message |
+| :--- | :--- |
+| the name of a column in its definition: a column of a SQL table, table type or view, and that name elsewhere in the statement that defines the object (`PRIMARY KEY (<column>)`, the columns of an index); an element of a CDS entity or view; `name` of an entry of `table.columns` and the entries of `table.primaryKey.pkcolumns` and of `indexColumns` in a Classic `.hdbtable` or `.hdbstructure` `[XSC]` | `Columns and row fields can't be renamed yet.` |
+| a column in a SQL statement that hover and Go to Definition resolve (`workspace-index.md` §6.4) | `Columns and row fields can't be renamed yet.` |
+| a table, view, procedure, function, synonym or schema name, while `hanasql.sql.workspaceIndex` is `false` | `Renaming database objects needs the workspace index.` |
+| anything else: a property or a value of a Classic file (`nullable`, `sqlType`, `VARCHAR`), a keyword, a type, a literal, a comment, a name that matches no column and no object | `This element can't be renamed.` |
+
 **New name.** It is read as the name under the cursor is written. On an undelimited SQL name, §8.4 applies: `order_head` is `ORDER_HEAD`. On any other name (double-quoted, JSON, CDS) the text is the name, and an undelimited SQL reference to the object gets double quotes when the name needs them. A name in double quotes is always taken as it stands. Each edit keeps the form of its place: the quotes, the namespace as written, the escapes of JSON, of a Classic value and of a string literal.
 
 | Refused | Message |
@@ -740,7 +749,7 @@ A renamed file changes the `sql object <package>:<file>.<suffix>` entries that n
 
 **Implementation.** Pure, no `vscode` import: `src/sql/object-sites.ts` (the names of one file and the edit of each), `src/sql/object-references.ts` (matching, references, rename). `src/sql/vscode-object-references.ts` reads the files and is shared by the providers and the QuickFixes of `naming-rules.md`.
 
-**Tests.** `test/object-references.test.ts`: each row of the language table, positive and negative; quoted, namespaced and schema-qualified names, file-named objects; each case that needs confirmation; each refusal; file names; parameters and their callers. `test/host/workspace-index.test.ts`: references, a rename with its file and a QuickFix of `naming-rules.md` over closed files; renames there and back, with the tab open, closed, and from a reference at once; a new name in another letter case.
+**Tests.** `test/object-references.test.ts`: each row of the language table, positive and negative; quoted, namespaced and schema-qualified names, file-named objects; each case that needs confirmation; each refusal, also on a column, a property and a keyword, with and without the index, beside object names that still open the rename box; file names; parameters and their callers. `test/host/workspace-index.test.ts`: references, a rename with its file and a QuickFix of `naming-rules.md` over closed files; renames there and back, with the tab open, closed, and from a reference at once; a new name in another letter case.
 
 ## 9. Block Snippets `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 
