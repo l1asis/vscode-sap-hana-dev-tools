@@ -653,7 +653,6 @@ export function isCallArgument(toks: readonly Token[], first: number, last: numb
 function isTableVariableWrite(toks: readonly Token[], first: number, last: number): boolean {
   const p = toks[first - 1];
   if (isWord(p, 'INTO') || isWord(p, 'UPDATE') || (isWord(p, 'FROM') && isWord(toks[first - 2], 'DELETE'))) return true;
-  if (isCallArgument(toks, first, last)) return true;
   let j = last + 1;
   if (toks[j]?.text !== '.') return false;
   j++;
@@ -762,17 +761,18 @@ function checkVariables(ctx: PerfContext, out: AnalyzerDiagnostic[]): void {
 
 /** HANA-LINT-006 (unused `IN` / `INOUT` parameter) and HANA-LINT-007 (`OUT` parameter never assigned). */
 function checkParameters(ctx: PerfContext, out: AnalyzerDiagnostic[]): void {
-  const { codeTokens, scopes } = ctx;
+  const { codeTokens, scopes, callParameterMode } = ctx;
   for (const scope of scopes) {
     if (!scope.params?.length) continue;
     const scopeToks = codeTokens.filter((t) => t.start >= scope.start && t.end <= scope.end);
     for (const param of scope.params) {
       const { name: nameTok, mode } = param;
-      const { bare, reads, tableWrites } = countUses(scopeToks, nameTok);
+      const { bare, reads, tableWrites, callWrites } = countUses(scopeToks, nameTok, -1, -1, callParameterMode);
       const display = nameTok.text;
       if (mode === 'OUT') {
-        // `OUT <t> TABLE (...) DEFAULT EMPTY` returns an empty table when the body does not assign it.
-        if (bare + tableWrites > 0 || param.hasDefault || nameInString(scopeToks, display)) continue;
+        // `OUT <t> TABLE (...) DEFAULT EMPTY` returns an empty table when the body does not assign it. `CALL p(:ov)`
+        // writes it unless the parameter is known to be `IN`.
+        if (bare + tableWrites + callWrites > 0 || param.hasDefault || nameInString(scopeToks, display)) continue;
         push(out, 'HANA-LINT-007', 'warning',
           `Output parameter '${display}' is never assigned. Assign it in the body, or remove it from the signature.`,
           nameTok.start, nameTok.end, { category: 'lint' });
