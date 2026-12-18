@@ -35,6 +35,7 @@ import { calculationView } from './schema-calculationview';
 import { readScript } from './schema-script';
 import { sortedResultsOf } from './sqlscript';
 import { findBodyEnd } from './sqlscript-symbols';
+import { DATA_FILE_LANGUAGE, dataFileFacts } from './tabledata-source';
 import {
   baseNameOf,
   normalizeNamePart,
@@ -166,6 +167,8 @@ export function extractSchemaContent(input: ExtractInput): FileSchemaContent {
       }
       case 'hdbindex':
         return uniqueIndex(codeTokens(input.text), base);
+      case DATA_FILE_LANGUAGE:
+        return { objects: [], dataFile: { file: base.file, root: base.root, path: base.path, ...dataFileFacts(input.text) } };
       default:
         return EMPTY;
     }

@@ -43,6 +43,7 @@ import { OBJECT_SITE_LANGUAGES } from './object-sites';
 import { ObjectHierarchyHost } from './vscode-object-hierarchy';
 import { ObjectReferenceHost } from './vscode-object-references';
 import { registerWorkspaceSchemaIndex, systemObjectsMode, type WorkspaceSchemaIndex } from './vscode-schema-index';
+import { tableDataCompletions, tableDataDefinitions, tableDataHover } from './tabledata-intellisense';
 
 const SQL_LANGUAGE_SET = new Set<string>(SQL_INTELLISENSE_LANGUAGES);
 const SQL_TEMPLATE_LANGUAGE_SET = new Set<string>(SQL_TEMPLATE_LANGUAGES);
@@ -234,6 +235,7 @@ export function registerSqlIntelliSense(languages: readonly LanguageContribution
     registerStarExpansion(signatureSelector),
     ...registerStatementGenerator(signatureSelector, activeSchemaIndex, SQL_LANGUAGE_SET),
     ...registerWorkspaceIndexProviders(signatureSelector),
+    ...registerTableDataProviders(),
     ...schemaIndex.disposables,
     ...objectReferences.disposables,
   ];
@@ -430,6 +432,63 @@ export function sessionSchemaIndex(): WorkspaceSchemaIndex | undefined {
 /** References and renames over the workspace of the session; `undefined` before `registerSqlIntelliSense`. */
 export function sessionObjectReferences(): ObjectReferenceHost | undefined {
   return objectReferences;
+}
+
+/**
+ * Completion, hover and Go to Definition of the target table and its columns in `.hdbtabledata` files
+ * (`tabledata-rules.md` §4).
+ */
+function registerTableDataProviders(): vscode.Disposable[] {
+  const selector: vscode.DocumentSelector = [{ language: 'hdbtabledata' }];
+  const completionProvider: vscode.CompletionItemProvider = {
+    provideCompletionItems(document, position, token) {
+      const host = activeSchemaIndex();
+      if (!host || token.isCancellationRequested) return undefined;
+      const items = tableDataCompletions(document.getText(), document.offsetAt(position), host.index, document.uri.toString());
+      if (items.length === 0) return undefined;
+      const range = new vscode.Range(document.positionAt(items[0].replaceStart), document.positionAt(items[0].replaceEnd));
+      return items.map((c) => {
+        const item = new vscode.CompletionItem(c.label, c.kind === 'field' ? vscode.CompletionItemKind.Field : vscode.CompletionItemKind.Struct);
+        item.detail = c.detail;
+        item.documentation = new vscode.MarkdownString(c.documentation);
+        item.sortText = `${c.sortText}_${c.label}`;
+        item.range = range;
+        return item;
+      });
+    },
+  };
+  const hoverProvider: vscode.HoverProvider = {
+    provideHover(document, position, token) {
+      const host = activeSchemaIndex();
+      if (!host || token.isCancellationRequested) return undefined;
+      const hover = tableDataHover(document.getText(), document.offsetAt(position), host.index, document.uri.toString());
+      if (!hover) return undefined;
+      return new vscode.Hover(new vscode.MarkdownString(hover.markdown), new vscode.Range(document.positionAt(hover.start), document.positionAt(hover.end)));
+    },
+  };
+  const definitionProvider: vscode.DefinitionProvider = {
+    async provideDefinition(document, position, token) {
+      const host = activeSchemaIndex();
+      if (!host || token.isCancellationRequested) return undefined;
+      const out: vscode.Location[] = [];
+      for (const loc of tableDataDefinitions(document.getText(), document.offsetAt(position), host.index, document.uri.toString())) {
+        if (token.isCancellationRequested) return undefined;
+        const uri = loc.file === undefined ? document.uri : vscode.Uri.parse(loc.file);
+        try {
+          const target = uri.toString() === document.uri.toString() ? document : await vscode.workspace.openTextDocument(uri);
+          out.push(new vscode.Location(uri, new vscode.Range(target.positionAt(loc.start), target.positionAt(loc.end))));
+        } catch {
+          // the file is gone; the watcher removes its objects
+        }
+      }
+      return out;
+    },
+  };
+  return [
+    vscode.languages.registerCompletionItemProvider(selector, completionProvider, '"'),
+    vscode.languages.registerHoverProvider(selector, hoverProvider),
+    vscode.languages.registerDefinitionProvider(selector, definitionProvider),
+  ];
 }
 
 /** The workspace schema index of the session, when it is on (workspace-index.md §4.3). */
