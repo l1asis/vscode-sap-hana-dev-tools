@@ -259,6 +259,12 @@ export interface IndexedCdsType {
   readonly derived?: IndexedColumn;
   readonly file: string;
   readonly root: string;
+  /** The definition, from `type` (`table type`) to its closing `;` or `}`. */
+  readonly start: number;
+  readonly end: number;
+  /** The name as written, without the names of the contexts around it. */
+  readonly nameStart: number;
+  readonly nameEnd: number;
 }
 
 /** An entry of a `.hdbsynonymconfig` or `.hdbprojectionviewconfig`: the target of the synonym or projection view `fullName`. */

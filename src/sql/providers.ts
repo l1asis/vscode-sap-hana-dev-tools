@@ -32,7 +32,13 @@ import {
 } from '../analyzer/sqlscript-rename';
 import type { LanguageContribution } from '../analyzer/workspace-files';
 import { INDEX_LANGUAGES } from '../analyzer/schema-extract';
-import { findWorkspaceDefinitions, workspaceDocumentSymbols, type WorkspaceSymbol } from './workspace-intellisense';
+import {
+  findWorkspaceDefinitions,
+  workspaceDocumentSymbols,
+  workspaceSymbols,
+  type WorkspaceObjectSymbol,
+  type WorkspaceSymbol,
+} from './workspace-intellisense';
 import { OBJECT_SITE_LANGUAGES } from './object-sites';
 import { ObjectReferenceHost } from './vscode-object-references';
 import { registerWorkspaceSchemaIndex, systemObjectsMode, type WorkspaceSchemaIndex } from './vscode-schema-index';
@@ -439,9 +445,18 @@ const SYMBOL_KINDS: Readonly<Record<WorkspaceSymbol['kind'], vscode.SymbolKind>>
   method: vscode.SymbolKind.Method,
 };
 
+/** An item of Go to Symbol in Workspace without a range: `resolveWorkspaceSymbol` reads it from the document (§6.11). */
+class ObjectSymbol extends vscode.SymbolInformation {
+  constructor(readonly item: WorkspaceObjectSymbol) {
+    // a location without a range is how the API marks a symbol to resolve
+    super(item.name, SYMBOL_KINDS[item.kind], item.container, new vscode.Location(vscode.Uri.parse(item.file), undefined as unknown as vscode.Range));
+  }
+}
+
 /**
- * Go to Definition for database objects and columns, and the document symbols of indexed files
- * (`workspace-index.md` §6.6, §6.7). Local SQLScript symbols keep their own definition provider (§8 there).
+ * Go to Definition for database objects and columns, the document symbols of indexed files, and the objects of the
+ * index in Go to Symbol in Workspace (`workspace-index.md` §6.6, §6.7, §6.11). Local SQLScript symbols keep their own
+ * definition provider (§8 there).
  */
 function registerWorkspaceIndexProviders(sqlSelector: vscode.DocumentSelector): vscode.Disposable[] {
   const definitionProvider: vscode.DefinitionProvider = {
@@ -484,8 +499,28 @@ function registerWorkspaceIndexProviders(sqlSelector: vscode.DocumentSelector): 
     },
   };
 
+  const workspaceSymbolProvider: vscode.WorkspaceSymbolProvider<ObjectSymbol> = {
+    provideWorkspaceSymbols(query, token) {
+      const host = activeSchemaIndex();
+      if (!host || token.isCancellationRequested) return [];
+      return workspaceSymbols(host.index, query, () => token.isCancellationRequested).map((item) => new ObjectSymbol(item));
+    },
+    async resolveWorkspaceSymbol(symbol, token) {
+      const { uri } = symbol.location;
+      try {
+        const doc = await vscode.workspace.openTextDocument(uri);
+        if (token.isCancellationRequested) return undefined;
+        symbol.location = new vscode.Location(uri, new vscode.Range(doc.positionAt(symbol.item.nameStart), doc.positionAt(symbol.item.nameEnd)));
+      } catch {
+        // the file is gone; it opens without a range, and the watcher removes its objects
+      }
+      return symbol;
+    },
+  };
+
   return [
     vscode.languages.registerDefinitionProvider(sqlSelector, definitionProvider),
+    vscode.languages.registerWorkspaceSymbolProvider(workspaceSymbolProvider),
     vscode.languages.registerDocumentSymbolProvider(
       INDEX_LANGUAGES.map((language) => ({ language })),
       symbolProvider,
