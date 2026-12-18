@@ -1290,3 +1290,82 @@ The title names the object as `<schema>.<name>` without quotes, `<name>` when th
 - the layout: defaults, `keywordCase: lower`, leading commas; formatting the default text again changes nothing;
 - every statement, with its tab stops at their default and with values filled in, gives no diagnostic of the analyzer with the index;
 - not offered: unknown and incomplete columns and parameters, a cursor away from a name, a name the index does not know, a column name.
+
+## 14. Call Hierarchy: Callers, Callees and Dependent Objects `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+
+> Source: SAP HANA Deployment Infrastructure (HDI) Reference for SAP HANA Platform, "Content Development in SAP HDI"; "SAP HDI Parameters" § `undeploy_dependent_recursively`, § `validate_external_dependencies`
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "EXEC", "EXECUTE IMMEDIATE" § Syntax
+
+Before a signature, the columns of a view or a table change, a developer needs the objects that use it, and their users in turn. HDI deploys the artifacts of a container in the order of their dependencies, and a dependent artifact that no longer fits makes the deployment fail. VS Code's **Call Hierarchy** (Shift+Alt+H, **Show Call Hierarchy**, **Peek Call Hierarchy**) shows this tree one level at a time, in both directions: **incoming** (the users of an item) and **outgoing** (what an item uses). Gated by `hanasql.sql.enableIntelliSense` and `hanasql.sql.workspaceIndex`.
+
+### 14.1 Decisions
+
+| Point | Decision |
+| :--- | :--- |
+| Items | One tree for routines and for every other object of the index (`workspace-index.md` §1.1). A table, view, table type, synonym or sequence is an item with the symbol kind of Go to Symbol in Workspace (`workspace-index.md` §6.11): a read is a call. No second **Dependencies** view: the Call Hierarchy view already loads one level at a time, switches the direction and opens each place. |
+| Uses | A use is a name that Find All References lists (§8.10): the same files, the same names, the same matching, also the names that only may be the object. A name in a position that is not certain to take an object (`May be another element with the same name`) is no use. |
+| Synonyms | A synonym is an item of its own: its users are its incoming calls, its target its outgoing call. A chain of synonyms is a chain of levels (`workspace-index.md` §3.3). |
+| Calculation views | Items in both directions: the data sources (`workspace-index.md` §2.11) are their outgoing calls, and a calculation view that names another one as a data source is an incoming call of it. |
+| Library members | No items of their own: `<library>:<member>` is a use of the library. A member that calls another member of its library uses nothing: the library would be its own caller. |
+| Dynamic SQL | A name in a string literal is a use as in §8.10 (`EXEC 'CALL p()'`). A statement whose text is built at run time is shown as its own item, since the objects it uses are not known (§14.3). |
+
+### 14.2 Who uses a name
+
+Each use belongs to the item whose definition holds it:
+
+1. the innermost object of the file whose definition (`start` – `end`, `workspace-index.md` §1.1) holds the name: a routine for its body, a view for its query, a table for its foreign keys and associations, a synonym for its target, a CDS entity or view for its elements, associations and sources;
+2. else, in a file that is not a script and defines one object, that object: a Classic `.hdbview` `[XSC]` for its `query` and `depends_on`, a calculation view for its data sources;
+3. else the **file**: a top-level statement of a `.sql` script, a trigger, a role, `hdbgrants`, a synonym configuration, an `extend` of a CDS file.
+
+The `using` declarations of a CDS file are no uses: they bring a name into the file, and the definitions that use it are the uses. Neither is the name of a definition (`LIBRARY <name>`).
+
+### 14.3 Items
+
+| Item | Name | Detail | Symbol kind | Opens |
+| :--- | :--- | :--- | :--- | :--- |
+| an object of the index | `[<schema>.]<namespace>::<name>`, as Go to Symbol in Workspace (`workspace-index.md` §6.11) | its container there (`procedure`, `CDS entity`, `calculation view`, ...) and its path: `procedure · db/src/GET_ORDERS.hdbprocedure` | as Go to Symbol in Workspace | its definition, with the name selected; an object named by its file opens at the start of its file |
+| a file whose names lie outside every definition (§14.2 rule 3) | the file name | its path | File | the file |
+| a name that matches no object of the index | the name as written, normalized: `SYS.DUMMY`, `ORDERS_EXT` | `system view` when the catalog of the extension has it (§7), else `not in the workspace` | Object | the use |
+| a statement that builds dynamic SQL: `EXEC` or `EXECUTE IMMEDIATE` whose argument is not a string literal alone, or literals joined by `\|\|` | `dynamic SQL` | `built at run time: objects not known` | String | the keyword |
+
+### 14.4 Calls
+
+- **Start:** the item of the object name under the cursor: a definition or a use, as for Find All References (§8.10), a parameter or a label of a call for its routine. On a name that several objects have, there is one item for each. Elsewhere in a definition, the innermost object whose definition holds the cursor, as in §14.2 rules 1 and 2. A name that matches no object starts an item of the name (§14.3 row 3). In any other place there is no item.
+- **Outgoing calls** of an object or a file: the uses that belong to it (§14.2), one call per item they reach, with every range of the use. A use that matches several objects gives a call to each. Uses that match no object give an item of the name, except names in string literals. The statements that build dynamic SQL give one `dynamic SQL` item with each of their keywords. A synonym whose target a configuration gives (`workspace-index.md` §2.6) reaches that target, at the synonym's name.
+- **Incoming calls** of an object: the items that the uses of the object belong to, read in the files of §8.10, one call per item with every range of the use. A routine that calls itself is its own caller. Of a name that matches no object: the uses of the same name that match no object either.
+- Items of files, of dynamic SQL and of names outside the index have no incoming calls; the latter two have no outgoing calls either.
+- Calls come in the order of their first range: incoming calls by file, then offset.
+- An item keeps the object by its file, schema, namespace and name. When the index no longer has the object, its levels are empty.
+
+```sql
+-- db/src/ORDERS.hdbtable
+COLUMN TABLE ORDERS (ID INTEGER PRIMARY KEY, AMOUNT DECIMAL(15, 2))
+-- db/src/V_ORDERS.hdbview
+VIEW V_ORDERS AS SELECT ID, AMOUNT FROM ORDERS
+-- db/src/TOTAL.hdbprocedure
+PROCEDURE TOTAL (OUT sum DECIMAL(15, 2)) AS BEGIN SELECT SUM(AMOUNT) INTO sum FROM V_ORDERS; END
+```
+
+Incoming calls of `ORDERS`: `V_ORDERS`, and below it `TOTAL`. Outgoing calls of `TOTAL`: `V_ORDERS`, and below it `ORDERS`.
+
+### 14.5 Scope and implementation
+
+- **Not covered:** the objects that a statement built at run time uses; XSJS code, XSDS entities and the other files that §8.10 does not read; columns, which are no items; triggers, indexes and constraints, which are no objects of the index (`workspace-index.md` §2): their files are items (§14.2 rule 3).
+- **Limits:** at most 20000 files are read for the incoming calls of one item (§8.10).
+- **Code:** `src/sql/object-hierarchy.ts` (pure): the items of a position, the owner of each use, the calls of an item. `src/sql/vscode-object-hierarchy.ts`: the `CallHierarchyProvider`, with the files of `vscode-object-references.ts`.
+
+### 14.6 Tests
+
+`test/object-hierarchy.test.ts`:
+
+- both directions over two and more levels: tables, views, table types, routines, sequences, libraries by name and by alias;
+- synonyms: a chain, a target in a configuration, a target the index does not hold;
+- CDS entities and views: associations, sources, element types, `using` that is no use, `extend` as a file;
+- calculation views: data sources, a calculation view over another one, a view of the repository `[XSC]`;
+- the objects of `.sql` scripts, and their top-level statements as the file; a script that has its own copy of an object;
+- recursion through other files, and a routine that calls itself;
+- names the index does not know: in both directions, system views, no item for a name in a string literal;
+- dynamic SQL: a static literal gives a use, a built statement a `dynamic SQL` item;
+- the start: a definition, a use, a parameter, a cursor in a body, a name of several objects, no item outside a definition.
+
+`test/host/workspace-index.test.ts`: the provider over closed files, both directions.
