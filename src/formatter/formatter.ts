@@ -1081,7 +1081,8 @@ class Layout {
       const r = this.structuredFilterWord(tok, i, up, nup, pup, f, st);
       if (r !== null) return r;
     }
-    if (clauseFrame) {
+    // `GRANT SELECT, INSERT ...`, `REVOKE ... FROM <grantee>`: privileges and grantees, no clauses (§6.3)
+    if (clauseFrame && st.first !== 'GRANT' && st.first !== 'REVOKE') {
       const r = this.clauseWord(tok, i, up, nup, pup, f, st);
       if (r !== null) return r;
     }
