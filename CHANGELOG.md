@@ -2,6 +2,53 @@
 
 All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
 
+## [0.32.0] - 2026-12-18
+
+This release adds new ways to work with the database objects of the workspace: a call hierarchy, Go to Symbol in Workspace, generated statements and a refactoring that expands `*` into columns. `.hdbtabledata` files are now checked against the workspace index, so files that have not changed can get new findings, including errors.
+
+### Added
+
+- **Call Hierarchy for Database Objects:** **Show Call Hierarchy** (Shift+Alt+H) now works on tables, views, table types, procedures, functions, libraries, synonyms, sequences, CDS entities and calculation views. It shows who uses an object and what the object uses, one level at a time and across all files of the workspace, also files that are not open.
+  - **Uses:** the same names that Find All References finds, in SQL, SQLScript, CDS, XS Classic artifacts, synonyms, roles, grants and the data sources of calculation views.
+  - **Users:** a routine, view, table or synonym is the user of the names in its definition. A script, a trigger or a role that uses an object outside any definition shows as its file.
+  - **Synonyms** are levels of their own: their users come in, their target goes out.
+  - **Unknown names:** objects the workspace does not define are marked as such. An `EXEC` or `EXECUTE IMMEDIATE` whose text is built at run time is marked, because the objects it uses are not known.
+- **Go to Symbol in Workspace:** Ctrl+T now finds the tables, views, table types, procedures, functions, libraries and their members, synonyms, sequences, CDS entities, views and types, and calculation views of the workspace, also in files that are not open. Each object is listed with its full name, such as `SALES.ORDERS` or `acme.sales::ORDERS`, so `ORDERS`, `ordr` and the qualified name all find it. Its kind is shown next to it, and a second word such as `ORDERS view` narrows the list by kind.
+- **Generate Statements:** On the name of a table, view, CDS entity, procedure, function, sequence or synonym of the workspace, the light bulb offers **Generate SELECT for …**, and likewise `INSERT`, `UPDATE`, `DELETE`, `UPSERT … WITH PRIMARY KEY`, `CALL`, `GRANT`, `REVOKE` and `DROP`, each where it applies.
+  - **Content:** the statement lists the columns, uses the primary or unique key in the `WHERE` of `UPDATE` and `DELETE`, and names every parameter of a `CALL`. Tables without a key get no `UPDATE` or `DELETE`, because these would change every row. A synonym gets the statements of its target, under its own name.
+  - **Tab stops:** the values, the grantee, the privilege and a schema that the files do not name.
+  - **Placement:** in a `.sql` script the statement goes after the current statement. From any other file it opens in a new SQL document, so artifacts stay deployable.
+  - **Layout:** the statement follows your `hanasql.format` settings.
+  - **SAP HANA: Generate SQL Statement…** in the Command Palette, and in the Explorer menu of a file that defines objects, does the same for any object of the workspace.
+- **Expand `*` into Columns:** On a `*` or `o.*` in a select list, the light bulb offers **Expand \* into columns**, which writes out the columns the `*` stands for.
+  - **Sources:** tables, views, synonyms, CDS entities and table functions of the workspace, `WITH` queries, subqueries, and SQLScript table variables and table parameters. Hidden columns are left out.
+  - **Names:** with several sources, every column takes its source's alias. A name gets quotes when it needs them, or when the statement quotes its names.
+  - **Layout:** the list follows your `hanasql.format` settings and the indentation of the formatter, with one column per line when it does not fit on the line. Formatting the result changes nothing.
+  - The action is not offered when a column of a source is unknown, for system views and calculation views, or when two columns or sources have the same name, so the expanded list always returns the same columns as the `*`.
+- **Table Data Checks (`HANA-LINT-501` – `507`):** `.hdbtabledata` files are now checked against the workspace index and the data files of the workspace:
+  - **`501` (error):** `target_table` names a view, a synonym or a table in another schema. For a synonym of a table, a QuickFix writes the table.
+  - **`502` (warning):** no `.csv`, `.properties` or `.tags` file of the workspace folder matches `file_name`. A QuickFix corrects a name that differs only in letter case.
+  - **`503` (error):** a key of `column_mappings`, an entry of `import_columns` or a key of an include or exclude filter is not a column of the table. A QuickFix offers a close column name.
+  - **`504` (error):** a mapping by header name without `"has_header": true`, from a `.properties` file, or with a name that the CSV header lacks. A QuickFix offers a close header name.
+  - **`505` (error):** a column number below 1, a fraction, or a number past the last column of the file.
+  - **`506` (error):** an import without `column_mappings` whose file has no header, or whose header has names that are not columns.
+  - **`507` (error):** `import_settings` without `import_columns`, or `import_columns` outside `import_settings`, with a QuickFix that moves it.
+  - The CSV header is read with the delimiter and quote character of `type_config`. Targets the index does not know, tables whose columns are known only in part, headers that cannot be read with certainty and files the index has not read yet are not reported. The rules are off when `hanasql.analyze.syntax` is `false`.
+- **IntelliSense in `.hdbtabledata`:** Completion offers the tables of the workspace for `target_table`, those of the same workspace folder first, and the table's columns in `column_mappings`, `import_columns` and the filters, without those already named. Hover shows the table and its columns, and Go to Definition opens them.
+
+### Changed
+
+- **Variables and Outputs Passed to a `CALL` (`HANA-LINT-004`, `007`):** An argument of a `CALL` is now judged by the parameter it is passed to, when the procedure is in the same file or in the workspace index.
+  - A variable passed as `:lv_count` to an `OUT` or `INOUT` parameter is filled by the call, so `HANA-LINT-004` no longer reports it as never assigned.
+  - A variable or output parameter passed only to an `IN` parameter, with or without `:`, is read, not filled. `HANA-LINT-004` and `HANA-LINT-007` now report it when nothing else assigns it.
+  - Calls of procedures that are not known stay silent, as before.
+
+### Fixed
+
+- **Rename Symbol on Names That Cannot Be Renamed:** F2 on a column, a keyword, a property of an XS Classic artifact or a comment no longer opens the rename box and then ends in "No result". It now says at once why the name cannot be renamed. On an object name, it says that renaming database objects needs the workspace index when `hanasql.sql.workspaceIndex` is off.
+- **`GRANT` and `REVOKE` Layout:** The formatter now keeps the privileges of `GRANT SELECT, INSERT ON t TO r` on the statement line. Before, it broke the privilege list over several lines, as if each privilege started a clause. The same applied to `REVOKE … FROM`.
+- **`GRANT` and `REVOKE` Letter Case:** With `keywordCase: lower`, privilege words such as `ADMIN`, `METADATA` and `DEBUG`, object kinds after `ON` such as `PSE`, and `WITH ADMIN OPTION` stayed in upper case. They now follow `keywordCase`. The object, the grantees and columns of the same names in other statements keep their case.
+
 ## [0.31.1] - 2026-12-14
 
 This release fixes Rename for database objects when you rename several times, use the Refactor Preview, or delete files in between. Some of these problems also removed tables from completion and hover.
