@@ -122,6 +122,8 @@ interface StatementState {
   kind: StatementKind;
   count: number;
   first: string;
+  /** Token index of the first word. */
+  start: number;
   alterSystem: boolean;
   createKind: string | null;
   hdiRoot: boolean;
@@ -342,12 +344,39 @@ class Layout {
       const st = this.stmt;
       if (st.alterSystem && (up === 'SYSTEM' || K.SYSTEM_WORDS.has(up))) cls = 'keyword';
       else if (st.count <= 6 && (STMT_VERBS.has(st.first) || st.hdiRoot) && K.STATEMENT_NOUNS.has(up)) cls = 'keyword';
+      else if ((st.first === 'GRANT' || st.first === 'REVOKE') && K.PRIVILEGE_WORDS.has(up) && this.inPrivilegePlace(st, i)) cls = 'keyword';
       else if (st.filter && up === 'PROVIDER' && prevT && prevT.text.toUpperCase() === 'CONDITION') cls = 'keyword';
     }
     const mode = cls === 'keyword' ? this.o.keywordCase : cls === 'function' ? this.o.functionCase : cls === 'type' ? this.o.dataTypeCase : this.o.identifierCase;
     const word: LayoutWordToken = { t: this.caseOf(tok.text, mode), k: 'word', cls, up, srcSp: tok.wsBefore };
     this.words?.set(tok.start, word);
     return word;
+  }
+
+  /**
+   * The word at `i` of a `GRANT` / `REVOKE` statement stands where privilege words are keywords (§6.3): in the
+   * privilege list, as the object kind after `ON` (another name follows it), `GRANTED` after the grantees, and after
+   * `WITH`. The object, the grantees and the grantor after `GRANTED BY` are names.
+   */
+  inPrivilegePlace(st: StatementState, i: number): boolean {
+    let place: 'list' | 'on' | 'grantee' | 'grantor' | 'tail' = 'list';
+    let depth = 0;
+    for (let j = st.start + 1; j < i; j++) {
+      const t = this.t[j];
+      if (t.text === '(') depth++;
+      else if (t.text === ')') depth--;
+      if (t.type !== 'word' || depth > 0) continue;
+      const w = t.text.toUpperCase();
+      if (w === 'ON' && place === 'list') place = 'on';
+      else if ((w === 'TO' || w === 'FROM') && place !== 'tail') place = 'grantee';
+      else if (w === 'WITH' && place === 'grantee') place = 'tail';
+      else if (w === 'GRANTED' && place === 'grantee') place = 'grantor';
+    }
+    if (place === 'list' || place === 'tail') return true;
+    if (place === 'grantee') return this.t[i].text.toUpperCase() === 'GRANTED';
+    if (place === 'grantor') return false;
+    const nx = this.nextCode(i);
+    return !!nx && (nx.type === 'word' || nx.type === 'qident') && !['TO', 'FROM'].includes(nx.text.toUpperCase());
   }
 
   mkTok(tok: Token, i: number): LayoutToken {
@@ -541,6 +570,7 @@ class Layout {
       kind: this.stmtKind(tok, up, i),
       count: 0,
       first: up,
+      start: i,
       alterSystem: false,
       createKind: null,
       hdiRoot,
