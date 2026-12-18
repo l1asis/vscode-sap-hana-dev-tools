@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import { type CaseMode, type CommaPosition, type EmbeddedQueryLayout, type IndentStyle, type ListContext, resolveOptions } from '../formatter/options';
 import { stringLiteralRefactors, type StringLiteralRefactorOptions } from './string-literal-refactor';
 import { expandStarRefactor, starExpansionOptions, type StarExpansionOptions } from './star-expansion';
+import { registerStatementGenerator } from './vscode-statement-generator';
 import {
   ARTIFACT_INTELLISENSE_LANGUAGES,
   getArtifactCompletions,
@@ -224,6 +225,7 @@ export function registerSqlIntelliSense(languages: readonly LanguageContribution
     ...registerSqlScriptSymbolProviders(),
     registerStringLiteralRefactors(signatureSelector),
     registerStarExpansion(signatureSelector),
+    ...registerStatementGenerator(signatureSelector, activeSchemaIndex, SQL_LANGUAGE_SET),
     ...registerWorkspaceIndexProviders(signatureSelector),
     ...schemaIndex.disposables,
     ...objectReferences.disposables,

@@ -814,3 +814,13 @@ test('LANGUAGE R: an R line `end` inside the body does not close it', () => {
   // Negative: END without ';' before the next statement still closes the body when no later candidate follows
   assert.ok(f('create procedure p language R as\nbegin\n  a <- 1\nend\nselect a from t;').includes('BEGIN\n  a <- 1\nEND\nSELECT a\n'));
 });
+
+test('GRANT and REVOKE: privileges, FROM and WITH GRANT OPTION stay on the statement line', () => {
+  assert.strictEqual(f('grant select,insert,update on sales.orders to reporting with grant OPTION;'), 'GRANT SELECT, INSERT, UPDATE ON sales.orders TO reporting WITH GRANT OPTION;\n');
+  assert.strictEqual(f('revoke update, select on sales.orders from reporting;'), 'REVOKE UPDATE, SELECT ON sales.orders FROM reporting;\n');
+  assert.strictEqual(f('grant delete on t to r;', { keywordCase: 'lower' }), 'grant delete on t to r;\n');
+  // inside a body
+  assert.strictEqual(f('do begin grant select on t to r; end;'), 'DO BEGIN\n    GRANT SELECT ON t TO r;\nEND;\n');
+  // Negative: the statement after it keeps its clause layout
+  assert.strictEqual(f('grant select on t to r; select a, b from t;'), 'GRANT SELECT ON t TO r;\n\nSELECT\n    a,\n    b\nFROM t;\n');
+});

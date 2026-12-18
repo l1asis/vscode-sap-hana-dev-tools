@@ -824,10 +824,16 @@ export class SchemaIndex {
       }
     }
     const cds = CDS_LANGUAGES.has(o.language);
-    const primary = cds && this.cdsTypes().missesColumns(o) ? undefined : this.keyColumns(o, new Set());
+    const primary = this.primaryKeyOf(o);
     const declared = o.uniqueKeys ?? [];
     const own = cds ? declared.map((paths) => this.elementColumns(o, paths)).filter((k) => k !== undefined) : declared;
     return [...(primary ? [primary] : []), ...own, ...(cache.unique.get(o) ?? [])];
+  }
+
+  /** The columns of the primary key of the table `o` in key order, or `undefined` (§3.9). */
+  primaryKeyOf(o: IndexedObject): readonly string[] | undefined {
+    if (CDS_LANGUAGES.has(o.language) && this.cdsTypes().missesColumns(o)) return undefined;
+    return this.keyColumns(o, new Set());
   }
 
   /**
