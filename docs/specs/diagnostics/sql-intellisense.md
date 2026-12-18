@@ -1164,3 +1164,129 @@ FROM "SALES"."ORDERS" o JOIN "SALES"."CUSTOMERS" c ON c."ID" = o."CUSTOMER_ID";
 - layout: inline without `select` in `oneItemPerLine`, one per line by default, at `maxLineLength`, trailing and leading commas, tabs, an item that starts its line, a `FROM` on the same line, a subquery; each rule of the clause column, with the `aligned` fallbacks;
 - the formatter's layout: on statements that the formatter laid out (top level, `DISTINCT` and `TOP`, other items before the `*`, `lt =`, `RETURN`, set operators, `INSERT ... SELECT`, subqueries, derived tables, `WITH` queries), for each `embeddedQueryLayout`, each `commaPosition`, and indents of 4 and 2 spaces and tabs, formatting the result changes nothing; so it does with `oneItemPerLine` without `select`.
 - not offered: unknown and incomplete references, system and calculation views, unnamed and duplicate columns, two references of one name, `COUNT(*)`, `a * b`, `*` in `WHERE`, the cursor away from the item.
+
+---
+
+## 13. Generate Statements for Database Objects `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "SELECT Statement (Data Manipulation)", "INSERT Statement (Data Manipulation)", "UPDATE Statement (Data Manipulation)", "DELETE Statement (Data Manipulation)", "UPSERT Statement (Data Manipulation)" § `WITH PRIMARY KEY`
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "CALL Statement (Procedural)" § `<proc_param>`
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "GRANT Statement (Access Control)" § `<object_privilege>`, § `<object_name>`; "REVOKE Statement (Access Control)"
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "DROP TABLE Statement (Data Definition)", "DROP VIEW Statement (Data Definition)", "DROP SEQUENCE Statement (Data Definition)", "DROP SYNONYM Statement (Data Definition)", "DROP PROCEDURE Statement (Procedural)", "DROP FUNCTION Statement (Procedural)", "DROP TYPE Statement (Procedural)", "DROP LIBRARY Statement (SQLScript)"
+
+The extension writes a statement for an object of the workspace schema index (`workspace-index.md`): the column list of a `SELECT`, the columns and values of an `INSERT`, the key condition of an `UPDATE`, the arguments of a `CALL`. The statement is a snippet: its values, the grantee, the privilege and an unknown schema are tab stops.
+
+### 13.1 Facts the statements rely on
+
+| Fact | Consequence |
+| :--- | :--- |
+| `UPSERT ... VALUES (...) WITH PRIMARY KEY` finds the row by the primary key among the values. | `UPSERT` needs a primary key, and lists every column. |
+| An argument of a procedure is bound by name with `<parameter> => <value>`. A tabular `OUT` parameter takes `?`; a tabular `IN` parameter takes a table or a view. | `CALL` names every parameter; the value of a table-typed `IN` parameter is a name. |
+| The object privileges and the objects they apply to (table below). The object of `GRANT` / `REVOKE` is a table, view, sequence, procedure, function or synonym. | No `GRANT` / `REVOKE` for table types and libraries. |
+| `DROP [PUBLIC] SYNONYM`, `DROP TYPE` for a table type. | §13.4 `DROP`. |
+
+| Object | Privileges, first the default |
+| :--- | :--- |
+| table | `SELECT`, `INSERT`, `UPDATE`, `DELETE`, `ALTER`, `DROP`, `INDEX`, `REFERENCES`, `TRIGGER`, `UNMASKED`, `ALL PRIVILEGES` |
+| view | `SELECT`, `INSERT`, `UPDATE`, `DELETE`, `ALTER`, `DROP`, `UNMASKED`, `ALL PRIVILEGES` |
+| sequence | `SELECT`, `DROP` |
+| procedure, function | `EXECUTE`, `DEBUG`, `ALTER`, `DROP` |
+| synonym | those of its target; with a target the index does not hold: `SELECT`, `INSERT`, `UPDATE`, `DELETE`, `EXECUTE` |
+
+### 13.2 The object description
+
+The generator reads a plain description of the object, so that the live catalog can give one as well:
+
+| Field | Meaning |
+| :--- | :--- |
+| `kind` | `table`, `view`, `tableType`, `procedure`, `function`, `library`, `synonym`, `sequence` |
+| `schema` | the schema; `null` when it is not known |
+| `name` | the name after the schema, normalized and without quotes: `ORDERS`, `app.db::Orders`, `app.db::Model.Item`, `pkg/CV_SALES` |
+| `returnsTable` | a table function |
+| `columns` | every column in order, with `hidden`; absent when the list is not known in full |
+| `primaryKey` | the primary key columns; absent without one |
+| `uniqueKeys` | the column lists of the unique keys |
+| `parameters` | every parameter in order, with its mode and whether it has a table type; absent when the list is not known in full |
+| `target` | a synonym: the description of the object it stands for; absent when unresolved |
+
+From the index (`describeObject`):
+
+- `name`: `<namespace>::<name>` with the namespace of `workspace-index.md` §3.2 (the package of an object named by its file); a view of the repository `<package>/<name>` with the schema `_SYS_BIC` (§2.11).
+- `columns`: of tables and table types, when `knowsEveryColumn` holds; of views and table functions (through their table type, §3.3), the result columns (`resultOf`) when they are complete, each has a name and no name occurs twice.
+- `primaryKey`: `SchemaIndex.primaryKeyOf` (§3.9, the primary key alone); `uniqueKeys`: the others of `SchemaIndex.uniqueKeys`.
+- `parameters`: when `parametersComplete` is not `false`. A parameter has a table type when its type starts with `TABLE` or names a table type or table of the index.
+- `target`: `SchemaIndex.follow`, when it is `complete`.
+
+### 13.3 Names and placeholders
+
+- **Object:** `<schema>.<name>`. A name part is written bare when it is an upper-case undelimited identifier (`[A-Z_][A-Z0-9_#$]*`) and no reserved word, otherwise in double quotes with `"` doubled. A public synonym (schema `PUBLIC`) has no schema.
+- **Unknown schema:** a tab stop `"<schema>"`: objects of HDI containers, CDS entities without `@Schema`, objects of scripts without `SET SCHEMA`.
+- **Columns and parameters:** as name parts.
+- **Values:** a tab stop `?` for each value (`VALUES`, `SET`, `WHERE`, arguments); `"<table>"` for a table-typed `IN` parameter.
+- **Privilege:** a choice of the privileges of §13.1, the first by default.
+- **Grantee:** a tab stop `"<grantee>"`.
+
+The tab stops follow the order of the text. With every tab stop at its default, the statement is valid SQL and the analyzer reports nothing on it. The one exception is the migration hint `HANA-MIG-011` on a view of the repository (`_SYS_BIC`) when the target platforms include HDI: such a view exists only on XS Classic.
+
+### 13.4 Statements
+
+The object that a statement reads or writes is the object, or the `target` of a synonym; the statement names the object itself.
+
+| Statement | Offered for | Text |
+| :--- | :--- | :--- |
+| `SELECT` | tables, views, table functions, with at least one column that is not `hidden` | `SELECT <columns> FROM <object>;`; a table function `FROM <object>(<value>, ...)`, one value for each parameter. Hidden columns are left out, as `*` leaves them out. Needs the parameters of a table function. |
+| `INSERT` | tables | `INSERT INTO <object> (<columns>) VALUES (<value>, ...);` |
+| `UPDATE` | tables with a key and a column outside it | `UPDATE <object> SET <column> = <value>, ... WHERE <key column> = <value> AND ...;` |
+| `DELETE` | tables with a key | `DELETE FROM <object> WHERE <key column> = <value> AND ...;` |
+| `UPSERT` | tables with a primary key | `UPSERT <object> (<columns>) VALUES (<value>, ...) WITH PRIMARY KEY;` |
+| `CALL` | procedures | `CALL <object>(<parameter> => <value>, ...);` every parameter in declaration order, also those with a default |
+| `GRANT` | tables, views, sequences, procedures, functions, synonyms | `GRANT <privilege> ON <object> TO <grantee>;` |
+| `REVOKE` | as `GRANT` | `REVOKE <privilege> ON <object> FROM <grantee>;` |
+| `DROP` | every object | `DROP TABLE`, `VIEW`, `TYPE` (table types), `PROCEDURE`, `FUNCTION`, `LIBRARY`, `SYNONYM` (`PUBLIC SYNONYM` for a public one), `SEQUENCE` |
+
+- A CDS entity is a table, a CDS view a view.
+- `INSERT`, `UPDATE`, `UPSERT` list every column, hidden ones included; `UPDATE` sets each column outside the key.
+- The **key** of `UPDATE` and `DELETE` is the primary key, else the first unique key. A table without either gets neither statement: no condition would address one row, and a statement without `WHERE` changes every row.
+- A statement that needs the columns or the parameters is not offered when the description has none.
+
+### 13.5 Layout
+
+The statement is written on one line and laid out by the SQL formatter with the `hanasql.format` settings (`sql-formatting.md`), `trailingSemicolon` kept: formatting it again changes nothing. The choice of privileges follows `keywordCase`. When the formatter changes a token other than its letter case, the statement stays on one line.
+
+```sql
+-- Generate UPDATE for SALES.ORDERS (defaults)
+UPDATE SALES.ORDERS
+SET
+    CUSTOMER_ID = ?,
+    AMOUNT = ?
+WHERE ID = ?;
+-- Generate CALL for app.db::GET_ORDERS, a procedure of an HDI container
+CALL "<schema>"."app.db::GET_ORDERS"(IV_ID => ?, ET_ORDERS => ?);
+```
+
+### 13.6 Entry points
+
+| Entry point | Objects | Where the statement goes |
+| :--- | :--- | :--- |
+| Code action of kind `refactor.generate`, one per statement: `Generate SELECT for SALES.ORDERS` | the object under the cursor: a reference that hover reads as an object (`workspace-index.md` §6.4), or the name of an object that the document defines | a `.sql` script (`hanasql`): on a new line after the `;` that ends the statement holding the name, else at the end of the document. Other languages: a new untitled `.sql` document. |
+| **SAP HANA: Generate SQL Statement…** (`hanasql.generateStatement`) in the Command Palette | a quick pick of the objects of the index (one per name), then of the statements | the cursor of the active editor when its language is one of §1.1; else a new untitled `.sql` document |
+| The same command in the Explorer context menu of a file that defines objects (`.hdbtable`, `.hdbview`, `.hdbprocedure`, `.hdbcds`, `.hdbdd`, `.sql`, ...) | the objects of the file; a quick pick when it defines several | a new untitled `.sql` document |
+
+The title names the object as `<schema>.<name>` without quotes, `<name>` when the schema is not known. The quick pick of objects shows the name, the kind and the path. Without the index (`hanasql.sql.workspaceIndex`, `hanasql.sql.enableIntelliSense`) the command says so; with a file that defines no object of the index, it says that.
+
+### 13.7 Scope and implementation
+
+- **Not covered:** `ALTER` statements, `SELECT *` (§12), running the statements, scalar functions in a `SELECT`, the input parameters of calculation views, library members, generated and identity columns (the index does not know them: `INSERT` lists them).
+- **Code:** `src/sql/statement-generator.ts` (pure): `describeObject(index, object)`, `generateStatements(description, options)` (title, snippet, and the text with every tab stop at its default), `statementObjectAt(text, offset, index, file)`. `src/sql/vscode-statement-generator.ts`: the code action provider, the commands and the quick picks.
+
+### 13.8 Tests
+
+`test/statement-generator.test.ts`:
+
+- each statement for each kind of object it is offered for: tables, views, table functions, procedures, sequences, table types, libraries, synonyms (resolved, unresolved, public);
+- names: a schema, no schema, HDI namespaces, XS Classic `"<schema>"."<package>::<name>"`, file-named objects, CDS entities with and without `@Schema`, a view of the repository, names that need quotes and reserved words;
+- keys: primary key of several columns, a unique key only, no key, only key columns, CDS `key` elements;
+- the snippet: tab stop order, escapes of `$`, `}` and `\`, the choice of privileges in `keywordCase`;
+- the layout: defaults, `keywordCase: lower`, leading commas; formatting the default text again changes nothing;
+- every statement, with its tab stops at their default and with values filled in, gives no diagnostic of the analyzer with the index;
+- not offered: unknown and incomplete columns and parameters, a cursor away from a name, a name the index does not know, a column name.
