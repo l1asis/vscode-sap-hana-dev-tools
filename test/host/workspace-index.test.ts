@@ -122,6 +122,43 @@ test('Go to Definition opens the defining file at the object name', async () => 
   await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
 });
 
+test('the Generate refactors put the statement after the statement of the name, or in a new document for an artifact', async () => {
+  const actionsAt = (doc: vscode.TextDocument, needle: string): Promise<vscode.CodeAction[]> =>
+    eventually(async () => {
+      const position = doc.positionAt(doc.getText().indexOf(needle) + 1);
+      const range = new vscode.Range(position, position);
+      const found = await vscode.commands.executeCommand<vscode.CodeAction[]>('vscode.executeCodeActionProvider', doc.uri, range, 'refactor.generate');
+      assert.deepEqual(
+        found.map((a) => a.title),
+        ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'UPSERT', 'GRANT', 'REVOKE', 'DROP'].map((k) => `Generate ${k} for ORDERS`)
+      );
+      return found;
+    });
+  const run = async (actions: readonly vscode.CodeAction[], title: string): Promise<void> => {
+    const command = actions.find((a) => a.title === title)?.command;
+    assert.ok(command, title);
+    await vscode.commands.executeCommand(command.command, ...(command.arguments ?? []));
+  };
+
+  const script = await sqlDocument('SELECT STATUS FROM ORDERS;\nSELECT 1 FROM DUMMY;\n');
+  await vscode.window.showTextDocument(script);
+  await run(await actionsAt(script, 'ORDERS'), 'Generate DELETE for ORDERS');
+  assert.equal(script.getText(), 'SELECT STATUS FROM ORDERS;\nDELETE FROM "<schema>".ORDERS\nWHERE ORDER_ID = ?;\nSELECT 1 FROM DUMMY;\n');
+  await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+
+  // the table's own file stays as it is
+  const table = await vscode.workspace.openTextDocument(fileUri('db/src/ORDERS.hdbtable'));
+  await vscode.window.showTextDocument(table);
+  const before = table.getText();
+  await run(await actionsAt(table, 'ORDERS'), 'Generate DROP for ORDERS');
+  const created = vscode.window.activeTextEditor?.document;
+  assert.ok(created && created !== table);
+  assert.deepEqual([created.isUntitled, created.languageId, created.getText()], [true, 'hanasql', 'DROP TABLE "<schema>".ORDERS;']);
+  assert.equal(table.getText(), before);
+  await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+  await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+});
+
 test('the outline of a .hdbtable lists the table and its columns', async () => {
   const doc = await vscode.workspace.openTextDocument(fileUri('db/src/ORDERS.hdbtable'));
   const symbols = await vscode.commands.executeCommand<vscode.DocumentSymbol[]>('vscode.executeDocumentSymbolProvider', doc.uri);
