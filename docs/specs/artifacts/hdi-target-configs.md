@@ -11,7 +11,7 @@
 > Source: SAP HANA Developer Guide for SAP HANA XS Advanced Model (SAP Web IDE), "SAP HDI Containers" … "Creating the Data Persistence Artifacts in XS Advanced"
 > Source: SAP HANA Deployment Infrastructure (HDI) Reference for SAP HANA Platform, "Hadoop Map Reduce Jobs (.hdbmrjob or .jar)"
 
-Layout rules: `json-formatting.md`. The XS Classic `.hdbsynonym` is in `xsc-application-artifacts.md` §11. None of these artifacts has key completion yet. The JSON ones get highlighting, formatting and the JSON syntax checks (`HANA-SYN-010` / `-011`); the binary `.hdbmrjob` gets none of these (§10).
+Layout rules: `json-formatting.md`. The XS Classic `.hdbsynonym` is in `xsc-application-artifacts.md` §11. None of these artifacts has key completion yet. The JSON ones get highlighting, formatting and the JSON syntax checks (`HANA-SYN-010` / `-011`); `.hdbtabledata` also gets the checks, completion, hover and definition of the workspace index (§7.7); the binary `.hdbmrjob` gets none of these (§10).
 
 ---
 
@@ -270,6 +270,12 @@ For `.properties` / `.tags` sources, a `multi_key_separator` splits compound key
 ```
 
 Invalid: no `format_version`; `"data_type": "XLSX"`; `"import_settings": { "include_filter": [...] }` without `import_columns`; `{ "type": "function", "name": "uuid" }` (unknown function).
+
+### 7.7 Checks against the workspace
+
+`diagnostics/tabledata-rules.md` (`HANA-LINT-501` – `507`): `target_table` names a table of the container; `file_name` names a data file of the workspace; the keys of `column_mappings`, the entries of `import_columns` and the keys of the filter objects are columns of the target table; mappings by header name and by column number fit the data file; an import without `column_mappings` has a header of column names; `import_settings` holds `import_columns`. In the same places, completion and hover give the columns of the target table, and Go to Definition opens the table and its columns.
+
+`file_name` is the run-time name of the deployed data file, which follows the name-space rules of the container (`.hdinamespace`); the checks match it by its path (`tabledata-rules.md` §2.3). The format has no `key_columns` key: the key columns of the key-reservation scenario are the keys of the `include_filter` objects.
 
 ---
 

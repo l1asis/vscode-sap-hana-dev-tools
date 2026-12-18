@@ -282,6 +282,17 @@ export interface ExternalUniqueKey {
   readonly root: string;
 }
 
+/** A data file of `.hdbtabledata` imports (§2.13): no object, the facts that the table data checks read. */
+export interface IndexedDataFile {
+  readonly file: string;
+  readonly root: string;
+  readonly path: string;
+  /** The text up to the first line end, without a byte order mark; absent when it is not known. */
+  readonly firstLine?: string;
+  /** A `#` line of the file names `multi_key_separator`. */
+  readonly multiKey?: true;
+}
+
 /** What a file contributes to the index. */
 export interface FileSchemaContent {
   readonly objects: readonly IndexedObject[];
@@ -298,6 +309,8 @@ export interface FileSchemaContent {
   readonly changed?: readonly string[];
   /** A namespace the file declares for its own folder (§3.2 package of a file). */
   readonly declaredNamespace?: string;
+  /** What the index keeps of a data file (§2.13). */
+  readonly dataFile?: IndexedDataFile;
 }
 
 /** A reference as written in the source: the name parts after normalization. */
@@ -425,6 +438,8 @@ export class SchemaIndex {
   private systemViews: SystemViewReader | undefined;
   private cdsTable: CdsTypeTable | null = null;
   private extended: { version: number; objects: ReadonlySet<IndexedObject> } | null = null;
+  private factsCache: { version: number; dataFiles: readonly IndexedDataFile[]; roots: ReadonlySet<string> } | null = null;
+  private isComplete = false;
 
   /** Replaces what `file` contributes. */
   set(file: string, content: FileSchemaContent): void {
@@ -492,7 +507,48 @@ export class SchemaIndex {
     return this.keys().filter((key) => key === prefix || key.startsWith(base));
   }
 
+  /**
+   * `true` when the index holds every file of the workspace: its build ended without reaching the file limit (§4.1).
+   * Updates keep it.
+   */
+  get complete(): boolean {
+    return this.isComplete;
+  }
+
+  /** Marks the index as complete or not (§4.1). */
+  markComplete(complete = true): void {
+    this.isComplete = complete;
+  }
+
+  /** The data files of the index (§2.13), in file order. */
+  dataFiles(): readonly IndexedDataFile[] {
+    return this.fileFacts().dataFiles;
+  }
+
+  /** The workspace folders (`root`) of the files of the index; `''` stands for files outside them. */
+  roots(): ReadonlySet<string> {
+    return this.fileFacts().roots;
+  }
+
+  private fileFacts(): { dataFiles: readonly IndexedDataFile[]; roots: ReadonlySet<string> } {
+    if (this.factsCache?.version !== this.generation) {
+      const entries = [...this.files.values()].sort((a, b) => a.order - b.order);
+      const dataFiles: IndexedDataFile[] = [];
+      const roots = new Set<string>();
+      for (const { content } of entries) {
+        if (content.dataFile) {
+          dataFiles.push(content.dataFile);
+          roots.add(content.dataFile.root);
+        }
+        for (const o of content.objects) roots.add(o.root);
+      }
+      this.factsCache = { version: this.generation, dataFiles, roots };
+    }
+    return this.factsCache;
+  }
+
   clear(): void {
+    this.isComplete = false;
     this.files.clear();
     this.cache = null;
     this.cdsTable = null;
@@ -1057,6 +1113,8 @@ function signatures(content: FileSchemaContent | undefined): Map<string, string>
   for (const k of content?.uniqueKeys ?? []) add(splitFullName(k.table.name).name, ['unique', k.table.schema, k.table.name, k.columns]);
   for (const name of content?.changed ?? []) add(splitFullName(name).name, ['changed', name]);
   for (const c of content?.configurations ?? []) add(splitFullName(c.fullName).name, ['config', c.fullName, c.target]);
+  const data = content?.dataFile;
+  if (data) add(data.path.split('/').pop() ?? data.path, ['data', data.path, data.firstLine ?? null, data.multiKey === true]);
   return out;
 }
 

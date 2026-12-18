@@ -11,6 +11,7 @@ import { analyzeMigration } from './migrator';
 import { analyzeObjectFileName } from './object-name';
 import { analyzeRolesAndGrants, analyzeXsodata } from './roles-grants';
 import { analyzeSqlScript } from './sqlscript';
+import { analyzeTableData } from './tabledata';
 import { analyzeStyle, refreshStyleDocumentFixes } from './style';
 import { analyzeSuffixMigration, SUFFIX_MIGRATION_LANGUAGES } from './suffix-migration';
 import { mapEmbeddedDiagnostics } from './embedded-sql';
@@ -119,6 +120,10 @@ function analyzeSemantics(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
 
   if (languageId === 'xsodata') {
     return analyzeXsodata(ctx);
+  }
+
+  if (languageId === 'hdbtabledata') {
+    return analyzeTableData(ctx);
   }
 
   return [];

@@ -9,6 +9,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { extractSchemaContent, INDEX_LANGUAGES } from '../../src/analyzer/schema-extract';
 import { SchemaIndex } from '../../src/analyzer/schema-index';
+import { DATA_FILE_LANGUAGE, isDataFilePath } from '../../src/analyzer/tabledata-source';
 import type { AnalyzerOptions } from '../../src/analyzer/types';
 
 export const REPO_ROOT = fs.existsSync(path.join(__dirname, '..', '..', 'package.json'))
@@ -68,12 +69,15 @@ function samplesSchemaIndex(): SchemaIndex {
   if (samplesIndex) return samplesIndex;
   const index = new SchemaIndex();
   for (const file of walkSamples({ includeBroken: true })) {
-    const languageId = sampleLanguageId(file);
-    if (languageId === undefined || !INDEX_LANGUAGES.includes(languageId)) continue;
+    // a data file is one by its name (workspace-index.md §2.13)
+    const languageId = isDataFilePath(file) ? DATA_FILE_LANGUAGE : sampleLanguageId(file);
+    if (languageId === undefined || (languageId !== DATA_FILE_LANGUAGE && !INDEX_LANGUAGES.includes(languageId))) continue;
     const text = fs.readFileSync(file, 'utf8');
     const rel = path.relative(SAMPLES_DIR, file).split(path.sep).join('/');
     index.set(file, extractSchemaContent({ text, languageId, file, root: SAMPLES_DIR, path: rel }));
   }
+  // every file is read, as after a build of the index
+  index.markComplete();
   return (samplesIndex = index);
 }
 
