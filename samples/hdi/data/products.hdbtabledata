@@ -1,0 +1,25 @@
+{
+  "format_version": 1,
+  "imports": [
+    {
+      "target_table": "acme.com.app1.data::PRODUCTS",
+      "source_data": {
+        "data_type": "CSV",
+        "file_name": "acme.com.app1.data::products.csv",
+        "has_header": true,
+        "type_config": { "delimiter": ";" }
+      },
+      "import_settings": {
+        "import_columns": ["PRODUCT_ID", "NAME", "PRICE", "CURRENCY", "ORIGIN"],
+        "include_filter": [{ "ORIGIN": "S" }]
+      },
+      "column_mappings": {
+        "PRODUCT_ID": "id",
+        "NAME": 2,
+        "PRICE": "price",
+        "CURRENCY": 4,
+        "ORIGIN": { "type": "constant", "value": "S" }
+      }
+    }
+  ]
+}

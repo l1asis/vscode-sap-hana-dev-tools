@@ -222,6 +222,18 @@ When you change a rule's behavior, update the row in the same PR. Rows are group
 | [`xml-tags.hdbflowgraph`](syntax/xml-tags.hdbflowgraph) | `HANA-SYN-012` | error | — |
 | [`xmla-block.xsxmla`](syntax/xmla-block.xsxmla) | `HANA-SYN-003` | error | — |
 
+### `tabledata/`
+
+| File | Rule | Severity | QuickFixes |
+| :--- | :--- | :--- | :--- |
+| [`broken.hdbtabledata`](tabledata/broken.hdbtabledata) | `HANA-LINT-501` | error | — |
+| [`broken.hdbtabledata`](tabledata/broken.hdbtabledata) | `HANA-LINT-502` | warning | — |
+| [`broken.hdbtabledata`](tabledata/broken.hdbtabledata) | `HANA-LINT-503` | error | `Change to "CURRENCY"` |
+| [`broken.hdbtabledata`](tabledata/broken.hdbtabledata) | `HANA-LINT-504` | error | `Change to "price"` |
+| [`broken.hdbtabledata`](tabledata/broken.hdbtabledata) | `HANA-LINT-505` | error | — |
+| [`broken.hdbtabledata`](tabledata/broken.hdbtabledata) | `HANA-LINT-506` | error | — |
+| [`broken.hdbtabledata`](tabledata/broken.hdbtabledata) | `HANA-LINT-507` | error | `Put import_columns into import_settings` |
+
 ### `types/`
 
 | File | Rule | Severity | QuickFixes |

@@ -240,6 +240,33 @@ test('a folder created with files in it, renamed and deleted updates the index',
   await awaitOffered(['ORDERS'], ['ARCHIVED_ORDERS', 'ARCHIVED_ITEMS']);
 });
 
+/** The `HANA-LINT-50x` findings of a file, as `<rule>: <message>`. */
+const tableDataFindings = (uri: vscode.Uri): string[] =>
+  vscode.languages
+    .getDiagnostics(uri)
+    .filter((d) => /^HANA-LINT-50\d/.test(String(d.code)))
+    .map((d) => `${String(d.code)}: ${d.message}`)
+    .sort();
+
+test('an open .hdbtabledata follows its data file as it is created, changed and deleted on disk', async () => {
+  const load = 'db/src/LOAD.hdbtabledata';
+  const data = 'db/src/data/orders.csv';
+  writeFile(load, '{\n  "format_version": 1,\n  "imports": [{\n    "target_table": "ORDERS",\n    "source_data": { "data_type": "CSV", "file_name": "orders.csv", "has_header": true },\n    "column_mappings": { "ORDER_ID": "id", "STATUS": 2 }\n  }]\n}\n');
+  await vscode.window.showTextDocument(fileUri(load));
+  const missing = 'HANA-LINT-502: No data file "orders.csv" in the workspace folder. The file must be deployed with the container.';
+  await eventually(() => assert.deepEqual(tableDataFindings(fileUri(load)), [missing]));
+
+  writeFile(data, 'id\n1\n');
+  await eventually(() => assert.deepEqual(tableDataFindings(fileUri(load)), ['HANA-LINT-505: Column 2 is past the last column of "data/orders.csv", which has 1 column.']));
+  writeFile(data, 'ident,status\n1,open\n');
+  await eventually(() => assert.deepEqual(tableDataFindings(fileUri(load)), ['HANA-LINT-504: The header of "data/orders.csv" has no column "id".']));
+
+  fs.rmSync(fileUri('db/src/data').fsPath, { recursive: true });
+  await eventually(() => assert.deepEqual(tableDataFindings(fileUri(load)), [missing]));
+  await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+  fs.rmSync(fileUri(load).fsPath);
+});
+
 /** The `HANA-LINT-410` messages of a document. */
 const callFindings = (doc: vscode.TextDocument): string[] =>
   vscode.languages
