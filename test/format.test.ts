@@ -816,11 +816,28 @@ test('LANGUAGE R: an R line `end` inside the body does not close it', () => {
 });
 
 test('GRANT and REVOKE: privileges, FROM and WITH GRANT OPTION stay on the statement line', () => {
-  assert.strictEqual(f('grant select,insert,update on sales.orders to reporting with grant OPTION;'), 'GRANT SELECT, INSERT, UPDATE ON sales.orders TO reporting WITH GRANT OPTION;\n');
+  assert.strictEqual(f('grant select,insert,update on sales.orders to reporting with grant option;'), 'GRANT SELECT, INSERT, UPDATE ON sales.orders TO reporting WITH GRANT OPTION;\n');
   assert.strictEqual(f('revoke update, select on sales.orders from reporting;'), 'REVOKE UPDATE, SELECT ON sales.orders FROM reporting;\n');
   assert.strictEqual(f('grant delete on t to r;', { keywordCase: 'lower' }), 'grant delete on t to r;\n');
   // inside a body
   assert.strictEqual(f('do begin grant select on t to r; end;'), 'DO BEGIN\n    GRANT SELECT ON t TO r;\nEND;\n');
   // Negative: the statement after it keeps its clause layout
   assert.strictEqual(f('grant select on t to r; select a, b from t;'), 'GRANT SELECT ON t TO r;\n\nSELECT\n    a,\n    b\nFROM t;\n');
+});
+
+test('GRANT and REVOKE: the words of privileges, object kinds and WITH ... OPTION follow keywordCase', () => {
+  const lower = (sql: string): string => f(sql, { keywordCase: 'lower' });
+  assert.strictEqual(lower('GRANT CATALOG READ, USER ADMIN, DATA ADMIN TO OPS WITH ADMIN OPTION;'), 'grant catalog read, user admin, data admin to OPS with admin option;\n');
+  assert.strictEqual(lower('GRANT SELECT METADATA, DEBUG MODIFY, UNMASKED ON SCHEMA S TO R;'), 'grant select metadata, debug modify, unmasked on schema S to R;\n');
+  assert.strictEqual(lower('GRANT ALL PRIVILEGES ON T TO R;'), 'grant all privileges on T to R;\n');
+  assert.strictEqual(lower('GRANT ATTACH DEBUGGER TO U;'), 'grant attach debugger to U;\n');
+  assert.strictEqual(lower('GRANT USAGE ON PSE TRUST_STORE TO U;'), 'grant usage on pse TRUST_STORE to U;\n');
+  assert.strictEqual(lower('GRANT LINKED DATABASE ON REMOTE SOURCE SRC TO U;'), 'grant linked database on remote source SRC to U;\n');
+  assert.strictEqual(lower('REVOKE R1 FROM U GRANTED BY ADMIN;'), 'revoke R1 from U granted by ADMIN;\n');
+  assert.strictEqual(f('grant attach debugger to u with admin option;'), 'GRANT ATTACH DEBUGGER TO u WITH ADMIN OPTION;\n');
+  // Negative: the object and the grantees are names, also when they are privilege words
+  assert.strictEqual(lower('GRANT SELECT ON METADATA TO DEBUG, MONITOR WITH GRANT OPTION;'), 'grant select on METADATA to DEBUG, MONITOR with grant option;\n');
+  assert.strictEqual(lower('GRANT SELECT ON ADMIN.LOG TO U;'), 'grant select on ADMIN.LOG to U;\n');
+  // Negative: outside GRANT and REVOKE they are names
+  assert.strictEqual(lower('SELECT DEBUG, ADMIN, METADATA FROM LOG;'), 'select\n    DEBUG,\n    ADMIN,\n    METADATA\nfrom LOG;\n');
 });
