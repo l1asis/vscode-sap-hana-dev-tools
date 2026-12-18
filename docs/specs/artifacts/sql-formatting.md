@@ -462,6 +462,13 @@ END
 
 `UPDATE ... SET ... WHERE`, `MERGE INTO ... USING ... ON ... WHEN [NOT] MATCHED THEN ...`, `INSERT ... VALUES` follow §4.3. DDL and administration statements (`CREATE TABLE`, `ALTER SYSTEM ...`, `GRANT`, ...) have no clause keywords: they stay on one line (wrapped at `maxLineLength`) except for their list contexts.
 
+In a statement that starts with `GRANT` or `REVOKE`, no word of §4.3 is a clause keyword: the privileges `SELECT`, `INSERT`, `UPDATE` and `DELETE`, `FROM <grantee>` of `REVOKE` and `WITH GRANT OPTION` stay on the statement's line.
+
+```sql
+GRANT SELECT, INSERT, UPDATE ON sales.orders TO reporting WITH GRANT OPTION;
+REVOKE UPDATE, SELECT ON sales.orders FROM reporting;
+```
+
 ### 6.4 `CASE` Expressions
 
 `CASE` that is not the first word of a statement is an expression. `caseLayout: multiline`: each `WHEN` and `ELSE` starts a line at `base + 1` of the line holding `CASE`, `END` returns to that base. `inline`: no breaks (only wrapping).
