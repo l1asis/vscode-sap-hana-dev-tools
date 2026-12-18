@@ -4,7 +4,7 @@
  * locations and a `WorkspaceEdit`. What a name refers to is decided in `object-references.ts`.
  */
 import * as vscode from 'vscode';
-import { baseNameOf, type IndexedObject } from '../analyzer/schema-index';
+import { baseNameOf, type IndexedObject, type SchemaIndex } from '../analyzer/schema-index';
 import type { CodeFixSuggestion } from '../analyzer/types';
 import { directoryReader } from '../analyzer/vscode-workspace';
 import { decodeFileText, discoverFiles, type LanguageContribution } from '../analyzer/workspace-files';
@@ -24,7 +24,13 @@ export interface PreparedRename {
 }
 
 const siteFile = (uri: vscode.Uri, languageId: string, text: string): SiteFile => ({ file: uri.toString(), ...locate(uri), languageId, text });
-const openFile = (doc: vscode.TextDocument): SiteFile => siteFile(doc.uri, doc.languageId, doc.getText());
+export const openFile = (doc: vscode.TextDocument): SiteFile => siteFile(doc.uri, doc.languageId, doc.getText());
+
+/** The file `uri` with the text of its editor when it is open; `undefined` when it can't be read. */
+export async function siteFileOf(uri: vscode.Uri, languageId: string): Promise<SiteFile | undefined> {
+  const doc = vscode.workspace.textDocuments.find((d) => d.uri.toString() === uri.toString());
+  return doc ? openFile(doc) : readFile(uri, languageId);
+}
 
 async function readFile(uri: vscode.Uri, languageId: string): Promise<SiteFile | undefined> {
   try {
@@ -36,7 +42,7 @@ async function readFile(uri: vscode.Uri, languageId: string): Promise<SiteFile |
 }
 
 /** The range of two offsets in `file`. */
-function rangeIn(file: SiteFile): (start: number, end: number) => vscode.Range {
+export function rangeIn(file: SiteFile): (start: number, end: number) => vscode.Range {
   const at = createPositionMapper(file.text);
   const position = (offset: number): vscode.Position => {
     const { line, character } = at(offset);
@@ -73,18 +79,23 @@ export class ObjectReferenceHost {
     return this.host.isEnabled();
   }
 
-  /** The references of the index as the open documents are now. */
-  private async reader(): Promise<ObjectReferences> {
+  /** The index as the open documents are now, once its build has ended. */
+  async currentIndex(): Promise<SchemaIndex> {
     await this.host.whenBuilt();
     this.host.readOpenDocuments();
-    return new ObjectReferences(this.host.index);
+    return this.host.index;
+  }
+
+  /** The references of the index as the open documents are now. */
+  private async reader(): Promise<ObjectReferences> {
+    return new ObjectReferences(await this.currentIndex());
   }
 
   /**
    * The files that mention one of `names`, with the text of the editor for an open document, and the files `always`.
    * `undefined` when cancelled. `complete`: `false` when the file limit left files out.
    */
-  private async filesWith(names: readonly string[], always: readonly string[], token: vscode.CancellationToken | undefined): Promise<{ files: SiteFile[]; complete: boolean } | undefined> {
+  async filesWith(names: readonly string[], always: readonly string[], token: vscode.CancellationToken | undefined): Promise<{ files: SiteFile[]; complete: boolean } | undefined> {
     const found = new Map<string, SiteFile>();
     for (const doc of vscode.workspace.textDocuments) if (LANGUAGE_SET.has(doc.languageId) && isOwnDocument(doc.uri)) found.set(doc.uri.toString(), openFile(doc));
     const onDisk = new Set<string>();

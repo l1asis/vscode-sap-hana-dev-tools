@@ -95,6 +95,8 @@ export interface ObjectSite {
   readonly member?: string;
   /** The named arguments, when the name is called. */
   readonly labels?: readonly ParameterLabel[];
+  /** A CDS `using` declaration: it brings the name into the file and uses nothing (§14.2). */
+  readonly using?: true;
 }
 
 /** `<package>:<file>.<suffix>` of a Classic role: a file of the repository. */
@@ -655,6 +657,8 @@ interface CdsReferenceSite {
   readonly catalog: boolean;
   /** The view that reads it without an alias, by the index of its first token. */
   readonly view?: number;
+  /** The name of a `using` declaration. */
+  readonly using?: true;
 }
 
 function cdsWritten(text: string, t: CdsToken): WrittenName {
@@ -795,7 +799,7 @@ class CdsSiteReader {
     const full = (name.namespace !== undefined ? `${name.namespace}::` : '') + name.steps.join('.');
     const renamed = isCdsName(as);
     this.usings.set(renamed ? cdsName(as) : name.steps[name.steps.length - 1], { full, renamed });
-    this.references.push({ name, scope: [], catalog: true });
+    this.references.push({ name, scope: [], catalog: true, using: true });
     return renamed ? name.next + 2 : name.next;
   }
 
@@ -821,6 +825,7 @@ class CdsSiteReader {
         ref: { ...(found.schema !== undefined ? { schema: found.schema } : {}), name: full },
         written: cdsWritten(this.text, t),
         ...(alias ? { alias: true as const } : {}),
+        ...(reference.using ? { using: true as const } : {}),
       });
     };
     // each step may end the name of an object: `type of Order.customer` names `Order`

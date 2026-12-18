@@ -424,6 +424,32 @@ test('Find All References and Rename reach closed files, and rename the file of 
   await awaitOffered(['SITES'], ['DEPOTS']);
 });
 
+test('the Call Hierarchy reaches closed files in both directions', async () => {
+  fs.mkdirSync(fileUri('db/hierarchy').fsPath);
+  writeFile('db/hierarchy/STOCK.hdbtable', 'COLUMN TABLE STOCK (\n  ITEM_ID INTEGER NOT NULL\n)\n');
+  writeFile('db/hierarchy/V_STOCK.hdbview', 'VIEW V_STOCK AS\n  SELECT ITEM_ID FROM STOCK\n');
+  writeFile('db/hierarchy/P_STOCK.hdbprocedure', 'PROCEDURE P_STOCK AS\nBEGIN\n  SELECT * FROM V_STOCK;\nEND\n');
+  await awaitOffered(['STOCK', 'V_STOCK']);
+  await eventually(async () => assert.deepEqual(await workspaceSymbolsOf('P_STOCK'), ['P_STOCK | procedure | db/hierarchy/P_STOCK.hdbprocedure']));
+
+  /** `<name> | <detail> | <path of the ranges>:<line>:<character>` */
+  const shown = (item: vscode.CallHierarchyItem, ranges: readonly vscode.Range[], uri = item.uri): string =>
+    `${item.name} | ${item.detail} | ${ranges.map((r) => `${vscode.workspace.asRelativePath(uri)}:${r.start.line}:${r.start.character}`).join(', ')}`;
+  const { doc, position } = await positionIn('db/hierarchy/STOCK.hdbtable', 'STOCK');
+  const [table] = await vscode.commands.executeCommand<vscode.CallHierarchyItem[]>('vscode.prepareCallHierarchy', doc.uri, position);
+  assert.equal(shown(table, [table.selectionRange]), 'STOCK | table · db/hierarchy/STOCK.hdbtable | db/hierarchy/STOCK.hdbtable:0:13');
+
+  const views = await vscode.commands.executeCommand<vscode.CallHierarchyIncomingCall[]>('vscode.provideIncomingCalls', table);
+  assert.deepEqual(views.map((c) => shown(c.from, c.fromRanges)), ['V_STOCK | view · db/hierarchy/V_STOCK.hdbview | db/hierarchy/V_STOCK.hdbview:1:22']);
+  const routines = await vscode.commands.executeCommand<vscode.CallHierarchyIncomingCall[]>('vscode.provideIncomingCalls', views[0].from);
+  assert.deepEqual(routines.map((c) => shown(c.from, c.fromRanges)), ['P_STOCK | procedure · db/hierarchy/P_STOCK.hdbprocedure | db/hierarchy/P_STOCK.hdbprocedure:2:16']);
+
+  const read = await vscode.commands.executeCommand<vscode.CallHierarchyOutgoingCall[]>('vscode.provideOutgoingCalls', routines[0].from);
+  assert.deepEqual(read.map((c) => shown(c.to, c.fromRanges, routines[0].from.uri)), ['V_STOCK | view · db/hierarchy/V_STOCK.hdbview | db/hierarchy/P_STOCK.hdbprocedure:2:16']);
+  const tables = await vscode.commands.executeCommand<vscode.CallHierarchyOutgoingCall[]>('vscode.provideOutgoingCalls', read[0].to);
+  assert.deepEqual(tables.map((c) => shown(c.to, c.fromRanges, read[0].to.uri)), ['STOCK | table · db/hierarchy/STOCK.hdbtable | db/hierarchy/V_STOCK.hdbview:1:22']);
+});
+
 test('a Classic table named by its file is renamed through a reference', async () => {
   writeFile('db/rename/CARTS.hdbtable', 'table.schemaName = "APP";\ntable.columns = [{name = "ID"; sqlType = INTEGER;}];\n');
   writeFile('db/rename/carts.sql', 'SELECT * FROM "db.rename::CARTS";\n');
