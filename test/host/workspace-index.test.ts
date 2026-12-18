@@ -56,6 +56,17 @@ async function offered(): Promise<Map<string, vscode.CompletionItem>> {
 
 const offeredNames = async (): Promise<string[]> => [...(await offered()).keys()].sort();
 
+/** Go to Symbol in Workspace: the items of the fixture's `db` folder, as `<name> | <container> | <path>`. */
+async function workspaceSymbolsOf(query: string): Promise<string[]> {
+  const symbols = await vscode.commands.executeCommand<vscode.SymbolInformation[]>('vscode.executeWorkspaceSymbolProvider', query);
+  // the relative path, since the drive letter of a URI may differ in case from that of the folder
+  return symbols
+    .map((s) => ({ s, path: vscode.workspace.asRelativePath(s.location.uri, false) }))
+    .filter(({ path }) => path.startsWith('db/'))
+    .map(({ s, path }) => `${s.name} | ${s.containerName} | ${path}`)
+    .sort();
+}
+
 /** Waits until completion offers every name of `present` and none of `absent`. */
 const awaitOffered = (present: readonly string[], absent: readonly string[] = []): Promise<string[]> =>
   eventually(async () => {
@@ -174,6 +185,15 @@ test('the outline of a .hdbtable lists the table and its columns', async () => {
       ['STATUS', vscode.SymbolKind.Field],
     ]
   );
+});
+
+test('Go to Symbol in Workspace finds the table of a closed .sql script by a part of its name', async () => {
+  await eventually(async () => assert.deepEqual(await workspaceSymbolsOf('yrly'), ['YEARLY_ORDERS | table | db/src/ARCHIVE.sql']));
+  const symbols = await vscode.commands.executeCommand<vscode.SymbolInformation[]>('vscode.executeWorkspaceSymbolProvider', 'YEARLY_ORDERS');
+  const table = symbols.find((s) => s.name === 'YEARLY_ORDERS');
+  assert.equal(table?.kind, vscode.SymbolKind.Class);
+  // the range is filled in when the item is picked
+  assert.equal(table?.location.range, undefined);
 });
 
 test('editing an open file updates completion without saving; reverting and closing it restores the file', async () => {
@@ -345,6 +365,7 @@ test('hanasql.sql.workspaceIndex false empties the index, and true builds it aga
   await config.update('sql.workspaceIndex', false, vscode.ConfigurationTarget.Workspace);
   try {
     await eventually(async () => assert.deepEqual(await offeredNames(), []));
+    assert.deepEqual(await workspaceSymbolsOf('ORDERS'), []);
     // without the index the closed caller's callee is unknown
     await eventually(() => assert.deepEqual(callFindingsAt(CALLER), []));
   } finally {
