@@ -1,10 +1,11 @@
 /**
- * Completion, hover, signature help, definition and document symbols for the database objects of the workspace
- * schema index (docs/specs/diagnostics/workspace-index.md §6). Pure TypeScript, no VS Code dependency.
+ * Completion, hover, signature help, definition, document symbols and workspace symbols for the database objects of
+ * the workspace schema index (docs/specs/diagnostics/workspace-index.md §6). Pure TypeScript, no VS Code dependency.
  */
 import { RESERVED } from '../formatter/keywords';
 import { tokenize, type Token } from '../formatter/tokenizer';
 import { NON_ALIAS } from '../analyzer/keyword-sets';
+import { CDS_LANGUAGES } from '../analyzer/cds-columns';
 import type { ResultColumn, SystemViewReader } from '../analyzer/query-columns';
 import {
   fullNameOf,
@@ -1045,4 +1046,78 @@ export function workspaceDocumentSymbols(objects: readonly IndexedObject[]): Wor
       children,
     };
   });
+}
+
+// ---- workspace symbols (§6.11) -------------------------------------------------------------------------------------
+
+/** One item of Go to Symbol in Workspace: an object of the index, a member of a library or a CDS type (§6.11). */
+export interface WorkspaceObjectSymbol {
+  /** The qualified name without quotes: `[<schema>.]<namespace>::<name>`, `<library>:<member>`. */
+  readonly name: string;
+  readonly kind: WorkspaceSymbolKind;
+  /** What the item is: `table`, `CDS entity`, `library procedure`, ... */
+  readonly container: string;
+  readonly file: string;
+  /** The name in the file; `0` – `0` for an object named by its file. */
+  readonly nameStart: number;
+  readonly nameEnd: number;
+}
+
+const CALCULATION_VIEW_LANGUAGES: ReadonlySet<string> = new Set(['calculationview', 'hdbcalculationview']);
+
+/** The container of an object (§6.11): its kind, with CDS and calculation views told apart. */
+function containerOf(o: IndexedObject): string {
+  const cds = CDS_LANGUAGES.has(o.language);
+  if (o.kind === 'table' && cds) return 'CDS entity';
+  if (o.kind === 'view' && cds) return 'CDS view';
+  if (o.kind === 'view' && CALCULATION_VIEW_LANGUAGES.has(o.language)) return 'calculation view';
+  if (o.kind === 'tableType' && cds) return 'CDS table type';
+  return KIND_LABELS[o.kind];
+}
+
+/** Whether the characters of `word` appear in `name` in order, ignoring case. */
+function isSubsequence(word: string, name: string): boolean {
+  let at = 0;
+  for (const ch of name) {
+    if (at === word.length) break;
+    if (ch.toLowerCase() === word[at]) at++;
+  }
+  return at === word.length;
+}
+
+/** How often a long listing asks whether the request was cancelled. */
+const CANCEL_CHECK_EVERY = 256;
+
+/**
+ * The items of Go to Symbol in Workspace whose name holds the first word of `query` as a subsequence (§6.11): VS Code
+ * scores the rest of the query against the container and the path. Every item for an empty query. `[]` when
+ * `isCancelled` says so.
+ */
+export function workspaceSymbols(index: SchemaIndex, query: string, isCancelled: () => boolean = () => false): WorkspaceObjectSymbol[] {
+  const word = (query.trim().split(/\s+/)[0] ?? '').toLowerCase();
+  const out: WorkspaceObjectSymbol[] = [];
+  let seen = 0;
+  const add = (symbol: WorkspaceObjectSymbol): boolean => {
+    if (++seen % CANCEL_CHECK_EVERY === 0 && isCancelled()) return false;
+    if (isSubsequence(word, symbol.name)) out.push(symbol);
+    return true;
+  };
+  for (const o of index.objects()) {
+    const qualified = `${o.schema ? `${o.schema}.` : ''}${fullNameOf(o, index.namespaceOf(o))}`;
+    if (!add({ name: qualified, kind: SYMBOL_KINDS[o.kind], container: containerOf(o), file: o.file, nameStart: o.nameStart, nameEnd: o.nameEnd })) return [];
+    for (const m of o.kind === 'library' ? (o.members ?? []) : []) {
+      const member = { name: `${qualified}:${m.name}`, kind: 'method' as const, container: `library ${m.kind}`, file: o.file, nameStart: m.nameStart, nameEnd: m.nameEnd };
+      if (!add(member)) return [];
+    }
+  }
+  for (const file of index.keys()) {
+    const content = index.contentOf(file);
+    const tableTypes = new Set(content?.objects.filter((o) => o.kind === 'tableType').map((o) => o.name));
+    for (const t of content?.types ?? []) {
+      if (tableTypes.has(t.name)) continue;
+      const name = t.namespace ? `${t.namespace}::${t.name}` : t.name;
+      if (!add({ name, kind: 'struct', container: 'CDS type', file: t.file, nameStart: t.nameStart, nameEnd: t.nameEnd })) return [];
+    }
+  }
+  return isCancelled() ? [] : out;
 }

@@ -1,7 +1,7 @@
 # Workspace Schema Index (`workspace-index.md`)
 
 > **Status:** Authoritative Specification (Phase 3)
-> **Applies to:** the SQL IntelliSense languages of `sql-intellisense.md` §1.1 (completion, hover, signature help, definition), the indexed languages of §2 (document symbols), the SQLScript diagnostics that read a called procedure (`type-rules.md` §11.2) or a type or table of another file (`type-rules.md` §6.4, §14, §16), the row order rules that read the order of a source in another file (`performance-rules.md` `HANA-PERF-020`, `HANA-LINT-009`), and the cross product rule (`HANA-PERF-023` there)
+> **Applies to:** the SQL IntelliSense languages of `sql-intellisense.md` §1.1 (completion, hover, signature help, definition), the indexed languages of §2 (document symbols), the workspace (workspace symbols), the SQLScript diagnostics that read a called procedure (`type-rules.md` §11.2) or a type or table of another file (`type-rules.md` §6.4, §14, §16), the row order rules that read the order of a source in another file (`performance-rules.md` `HANA-PERF-020`, `HANA-LINT-009`), and the cross product rule (`HANA-PERF-023` there)
 > **Platforms:** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 > **Code:** `src/analyzer/schema-extract.ts` (objects of one file), `src/analyzer/schema-relations.ts` (relations of one file), `src/analyzer/schema-script.ts` (the statements of a script, §2.10), `src/analyzer/schema-calculationview.ts` (calculation views, §2.11), `src/analyzer/schema-tokens.ts` (the token readers they share), `src/analyzer/cds-types.ts` (SQL types of CDS elements), `src/analyzer/cds-columns.ts` (the columns that user-defined CDS types and managed associations stand for, §3.6, §3.7), `src/analyzer/query-shape.ts` and `src/analyzer/cds-query-shape.ts` (the items and sources of a query), `src/analyzer/query-columns.ts` (the columns a query returns, §3.8), `src/analyzer/schema-index.ts` (store, name lookup, synonyms, resolved relations, signature changes), `src/analyzer/document-cache.ts` (per-document cache), `src/sql/workspace-intellisense.ts` (features), `src/sql/column-scope.ts` (the tables whose columns a position reads, §6.3), `src/sql/join-conditions.ts` (the conditions of a join, §6.8), `src/sql/vscode-schema-index.ts` (discovery, watcher, open documents), `src/analyzer/sqlscript-callees.ts`, `src/analyzer/sqlscript-index-types.ts`, `src/analyzer/sql-order-by.ts` and `src/analyzer/vscode-provider.ts` (diagnostics, §4.4)
 
@@ -97,6 +97,8 @@ A CDS `type` is no object of the catalog, so a CDS file gives its types apart fr
 | `columns`, `columnsComplete` | `Column[]`, `Boolean` | A structured type: its elements, read as those of an entity. |
 | `derived` | `Column` | Any other type (`type StateType : String(1);`): its type, as `type` with `sqlType` or `typeRef`, without a name. |
 | `file`, `root` | `String` | As §1.1. |
+| `start`, `end` | offsets | The definition, from `type` (`table type`) to its closing `;` or `}`. |
+| `nameStart`, `nameEnd` | offsets | The name as written, without the names of the contexts around it. |
 
 ---
 
@@ -784,6 +786,30 @@ A relation gives no condition when
 
 In `.xsjs` and `.xsjslib`, the strings of `$importEntity` and `$defineEntity` complete the CDS entities, tables and views of the index, and have the card of §6.4 and the definition of §6.6. The columns of the object are the fields of the entity, with the associations of §2.8 as steps to the target. The rules are in `xsjs-language-service.md` §9. These files define no objects, so the index does not read them.
 
+### 6.11 Workspace symbols
+
+Go to Symbol in Workspace lists the objects of the index, of every file of §2, whether open or not. The list comes from the index alone: no file is read to build it.
+
+| Item | Symbol kind | Container |
+| :--- | :--- | :--- |
+| table | `Class` | `table`; `CDS entity` in a CDS file (§2.4) |
+| view | `Class` | `view`; `CDS view` in a CDS file; `calculation view` (§2.11) |
+| table type | `Struct` | `table type`; `CDS table type` in a CDS file |
+| CDS type that creates no table type (§1.4) | `Struct` | `CDS type` |
+| procedure, function | `Function` | `procedure`, `function` |
+| library | `Module` | `library` |
+| member of a library | `Method` | `library procedure`, `library function` |
+| synonym | `Interface` | `synonym` |
+| sequence | `Variable` | `sequence` |
+
+- **Name:** the qualified name without quotes, `[<schema>.]<namespace>::<name>`: `SALES.ORDERS`, `acme.sales::ORDERS`, `acme.sales::Model.Orders` for a CDS entity in a context. An object named by its file (§2.5) has its package as namespace (§3.2); a view of the repository is `_SYS_BIC.<package>/<name>`. A member of a library is `<library>:<member>`, with the library's name as above.
+- **Why the name is qualified:** VS Code scores the first word of the query against the name alone, and the other words against the container and the file's path. A qualifier outside the name could not be typed in front of it. With it, `ORDERS`, `ordr`, `SALES.ORDERS` and `acme.sales::ORDERS` all find the object, since VS Code's fuzzy match may start anywhere in the name.
+- **Container:** the kind, as the table says. `Class` has one icon for tables and views, and `Struct` one for table types and CDS types. VS Code shows the file's path after the container, and `ORDERS view` keeps the views among the matches.
+- **Query:** an item is returned when the first word of the query is in its name as a subsequence, ignoring case: VS Code drops every other item. An empty query returns every item. VS Code scores and sorts the items.
+- **Location:** the file. The range is filled in when an item is picked, from the document as it is then: the name (`nameStart` – `nameEnd`), the start of the file for an object named by its file. A file that is gone opens without a range.
+- **Every object counts:** an object of a script that an artifact hides (§3.2), one that is not `certain` (§2.10), and a CDS type that is not a table type. A structured CDS type that creates a table type is one item.
+- **Not listed:** columns, parameters and local SQLScript symbols. A workspace has too many for a search, and the outline of a file (§6.7) lists them.
+
 ---
 
 ## 7. Module Boundaries
@@ -803,7 +829,7 @@ In `.xsjs` and `.xsjslib`, the strings of `$importEntity` and `$defineEntity` co
 | `document-cache.ts` | none (pure) | `DocumentCache`, `defineSlot` |
 | `object-sites.ts`, `object-references.ts` | the index, the readers of SQL, CDS, JSON, Classic and XML files (pure) | `readObjectSites`: the names of objects in one file; `ObjectReferences`: the references to an object and its rename (`sql-intellisense.md` §8.10) |
 | `vscode-object-references.ts` | `vscode` | `ObjectReferenceHost`: reads the files that mention a name, and builds the locations and edits for the providers and the QuickFixes |
-| `workspace-intellisense.ts` | the index, the SQL tokenizer, the keyword sets (pure) | `getWorkspaceCompletions`, `getWorkspaceHover`, `getWorkspaceSignatures`, `activeWorkspaceParameter`, `findWorkspaceDefinitions`, `workspaceDocumentSymbols`; the cards and item details of §6.4 and §6.2 for `src/xsjs/` |
+| `workspace-intellisense.ts` | the index, the SQL tokenizer, the keyword sets (pure) | `getWorkspaceCompletions`, `getWorkspaceHover`, `getWorkspaceSignatures`, `activeWorkspaceParameter`, `findWorkspaceDefinitions`, `workspaceDocumentSymbols`, `workspaceSymbols` (§6.11); the cards and item details of §6.4 and §6.2 for `src/xsjs/` |
 | `column-scope.ts` | the index, the query readers, the keyword sets (pure) | `columnPlaceAt`: the references that a position reads (§6.3); `takesSequenceValue`: whether a position takes a sequence (§6.9); `visibleSources`, `qualifiedSource`, `unqualifiedColumn`; `databaseObject`: the index object or system view of a reference. The system views come from the caller as a `SystemViewReader` (`src/sql/object-intellisense.ts`) |
 | `join-conditions.ts` | the index, the query readers, the keyword sets (pure) | `joinAt`: the tables that the condition of a join names; `conditionsBetween`, `relatedObjects`: the conditions of §6.8 |
 | `vscode-schema-index.ts` | `vscode` | the system views of the index for the target platforms and `hanasql.sql.systemObjects` now, discovery, watcher, open-document updates, the rebuild command, the providers' access to the index, `onDidChangeSignatures` (§4.4), `whenBuilt` (resolves once no build runs) |
@@ -821,7 +847,7 @@ In `.xsjs` and `.xsjslib`, the strings of `$importEntity` and `$defineEntity` co
 | `sql-column-names.ts` | the query readers, the SQLScript symbol table and callees (pure) | `checkColumnNames`: the column names of the queries of a text (`type-rules.md` §16) |
 | `vscode-provider.ts` | `vscode` | passes the index to the analysis of open documents and analyzes them again on `onDidChangeSignatures` (§4.4); lends the index, `whenBuilt` and `onDidChangeSignatures` to workspace analysis (`vscode-workspace.ts`) |
 | `src/xsjs/entity-intellisense.ts` | the index, `workspace-intellisense.ts`, the XSJS token reader (pure) | `entityCompletions`, `entityTargetAt`: the features of §6.10 |
-| `intellisense-core.ts`, `providers.ts` | — | `SqlIntelliSenseOptions.schemaIndex` carries the index into completion, hover and signature help; `providers.ts` registers the definition and document symbol providers |
+| `intellisense-core.ts`, `providers.ts` | — | `SqlIntelliSenseOptions.schemaIndex` carries the index into completion, hover and signature help; `providers.ts` registers the definition, document symbol and workspace symbol providers |
 
 ---
 
@@ -855,6 +881,8 @@ In `.xsjs` and `.xsjslib`, the strings of `$importEntity` and `$defineEntity` co
 - The objects of `samples/` (without `samples/broken/`) are read without exceptions, and the samples' tables, views and CDS entities are found.
 
 `test/index-artifacts.test.ts`, without VS Code: §2.10 – §2.12 and the DDL artifacts of §2.1 that are not plain tables and views. Migration tables with a development version, without a version; drop-create, virtual and projection views, a configuration with a known and an unknown target. Scripts: each kind with its offsets, statements that create no object, bodies of routines, triggers and `DO` blocks, `SET SCHEMA`, public synonyms, each statement of §2.10 that makes an object uncertain and those that do not, an artifact of the same name. Calculation views: both names, columns with and without a type, a star join, a hidden column, sources, damaged XML; `_SYS_BIC` in lookup, completion, hover and definition. Sequences: both formats, `NEXTVAL` and `CURRVAL`. The findings that a script gives to another file, and the silent cases.
+
+`test/workspace-symbols.test.ts`, without VS Code: §6.11. Each row of its table with its name, symbol kind, container, file and name offsets. Queries without a qualifier, with a schema, a namespace and a package, a subsequence in another letter case, a query with a second word, and the empty query; a query that matches nothing. The objects of a `.sql` script with and without `SET SCHEMA`, also one that an artifact hides and one that is not certain; CDS entities, views and types in nested contexts, a structured type that is a table type listed once, `@Schema`, offsets of CDS types; members of a library with its namespace; a Classic object named by its file and a calculation view of the repository. An empty index, and a cancelled request.
 
 `test/sequence-completion.test.ts`, without VS Code: §6.9. Each position with a typed word, an open `"`, a namespaced name, a Classic `.hdbsequence`, a sequence of a script and a synonym; after a schema; a `.` after the cursor; the keyword case; the place in the list. Negative: each clause, statement and query that the section rules out, a synonym of a table, a cursor inside a word, comments and strings, and no index.
 
@@ -898,7 +926,7 @@ In `.xsjs` and `.xsjslib`, the strings of `$importEntity` and `$defineEntity` co
 
 - After activation the build fills the index: completion after `FROM` lists the tables and views of files that were never opened, read through `vscode.workspace.fs`, a table of an `.sql` script among them.
 - Completion after `ON` and `JOIN` puts the condition of a foreign key before every other item.
-- Go to Definition on a reference opens the defining file at the object's name; the outline of a `.hdbtable` lists the table and its columns.
+- Go to Definition on a reference opens the defining file at the object's name; the outline of a `.hdbtable` lists the table and its columns; Go to Symbol in Workspace finds the table of a closed `.sql` script by a part of its name, with its kind and file.
 - Editing an open document replaces its objects without saving; reverting and closing it restores the objects of the file on disk.
 - A copy of a file, opened under another scheme, adds no object; a rename from a reference works while it is open and does not edit it.
 - A file created and one renamed while open stay indexed when their tab closes; a file deleted and created again on disk while open, by itself or with its folder, is indexed again.
@@ -907,6 +935,6 @@ In `.xsjs` and `.xsjslib`, the strings of `$importEntity` and `$defineEntity` co
 - An open caller gets `HANA-LINT-410` for a procedure of a file it never opened, and is analyzed again when that file changes on disk, is edited without saving, and is reverted and closed.
 - An open file that reads a CDS entity is analyzed again when the file of a type that the entity uses changes on disk.
 - Analyze Workspace reports `HANA-LINT-410` for a closed caller; a change of its callee on disk updates the closed caller's result; a caller edited and closed keeps the finding of its file on disk (`workspace-analysis.md` §4).
-- `hanasql.sql.workspaceIndex` `false` empties the index and removes the closed caller's finding; `true` builds the index again and brings the finding back.
+- `hanasql.sql.workspaceIndex` `false` empties the index and removes the closed caller's finding; `true` builds the index again and brings the finding back. Go to Symbol in Workspace finds no object while the index is off.
 
 The test changes files and settings of its copy only. It is a separate run from `npm test` because it starts VS Code; CI runs it in its own job under a virtual display.

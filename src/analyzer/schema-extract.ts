@@ -996,7 +996,12 @@ function cds(text: string, base: Base): FileSchemaContent {
    * contexts around them, and the body of an entity or structured type or the tokens of a view after its name.
    */
   const declared: { relations: readonly CdsRelation[]; scope: readonly string[]; body?: CdsBody; view?: { from: number; to: number } }[] = [];
-  const typeDefinitions: { name: string; scope: readonly string[]; body: CdsBody | (CdsTypeSpan & { readonly type: string }) }[] = [];
+  const typeDefinitions: {
+    name: string;
+    scope: readonly string[];
+    body: CdsBody | (CdsTypeSpan & { readonly type: string });
+    at: Pick<IndexedCdsType, 'start' | 'end' | 'nameStart' | 'nameEnd'>;
+  }[] = [];
 
   const walk = (from: number, to: number, prefix: readonly string[], depth: number): void => {
     let j = from;
@@ -1109,7 +1114,8 @@ function cds(text: string, base: Base): FileSchemaContent {
           const close = cdsClose(toks, nameAt + 1);
           const body = cdsElements(toks, nameAt + 1, close, []);
           const next = toks[close + 1]?.text === ';' ? close + 2 : close + 1;
-          typeDefinitions.push({ name, scope: prefix, body });
+          const end = toks[Math.min(next, toks.length) - 1].end;
+          typeDefinitions.push({ name, scope: prefix, body, at: { start: t.start, end, nameStart: typeName.start, nameEnd: typeName.end } });
           // `[XSC]` a table type by default, `[XSA]` `[HDI]` only for `table type`; none without elements
           if ((w === 'table' || (base.language === 'hdbdd' && tableType)) && (body.elements.length > 0 || !body.complete)) {
             declared.push({ relations: [], scope: prefix, body });
@@ -1122,7 +1128,7 @@ function cds(text: string, base: Base): FileSchemaContent {
               columns: [],
               columnsComplete: body.complete,
               start: t.start,
-              end: toks[Math.min(next, toks.length) - 1].end,
+              end,
               nameStart: typeName.start,
               nameEnd: typeName.end,
             });
@@ -1131,7 +1137,10 @@ function cds(text: string, base: Base): FileSchemaContent {
           continue;
         }
         const limit = cdsSkipDefinition(toks, j);
-        if (toks[nameAt + 1]?.text === ':') typeDefinitions.push({ name, scope: prefix, body: cdsTypeText(toks, nameAt + 2, toks[limit - 1]?.text === ';' ? limit - 1 : limit) });
+        if (toks[nameAt + 1]?.text === ':') {
+          const at = { start: t.start, end: toks[Math.min(limit, toks.length) - 1].end, nameStart: typeName.start, nameEnd: typeName.end };
+          typeDefinitions.push({ name, scope: prefix, body: cdsTypeText(toks, nameAt + 2, toks[limit - 1]?.text === ';' ? limit - 1 : limit), at });
+        }
       }
       j = cdsSkipDefinition(toks, j);
       if (toks[j]?.text === '}') j++;
@@ -1165,8 +1174,8 @@ function cds(text: string, base: Base): FileSchemaContent {
     const query = view ? cdsViewQuery(toks, view.from, view.to, mixins, (path) => cdsSourceReference(path, scope, names)) : null;
     return { ...o, schema, ...columns, ...(query ? { query } : {}), ...(relations.length > 0 ? { relations } : {}) };
   });
-  const types = typeDefinitions.map(({ name, scope, body }): IndexedCdsType => {
-    const head = { namespace, name, file: base.file, root: base.root };
+  const types = typeDefinitions.map(({ name, scope, body, at }): IndexedCdsType => {
+    const head = { namespace, name, file: base.file, root: base.root, ...at };
     if ('elements' in body) return { ...head, columns: columnsOf(body, name, scope), columnsComplete: body.complete };
     const fields = cdsTypeFields(toks, body, body.type, placeOf(name, scope, new Set()), names);
     return { ...head, derived: { name: '', type: body.type, key: false, notNull: false, ...fields } };
