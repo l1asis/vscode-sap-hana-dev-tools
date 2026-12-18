@@ -80,6 +80,7 @@ Our goal is to provide a complete, modern replacement for SAP HANA Studio (Eclip
 * [x] **Offline Workspace Schema Index:** Per-document parse cache and a cross-file index of tables, views, table types, routines, libraries, CDS entities, calculation views, synonyms and sequences, from artifacts and `.sql` scripts, for table and column completion, hover, signature help, Go to Definition and the outline in SQL and SQLScript (`docs/specs/diagnostics/workspace-index.md`).
 * [ ] **Cross-File Checks:** CALL argument, write and type checks against procedures, table types and tables of other files, read from the workspace index.
 * [x] **Database Object References & Rename:** Find All References and Rename for tables, views, routines, synonyms and CDS entities across the workspace, including file names, grants, roles and named-argument callers.
+* [x] **Call Hierarchy of Database Objects:** Incoming and outgoing calls of routines, and the views, routines, synonyms and calculation views that read tables, views and CDS entities, over several levels, in VS Code's Call Hierarchy view.
 * [ ] **Column Completion Without a Qualifier:** Columns of the statement's tables in select lists and conditions, and typed view columns.
 * [ ] **Workspace Index Relations:** Foreign keys, CDS associations and view sources in the index, and a database diagram built from it.
 * [x] **XSDS Object Completion:** Database objects of the workspace index in XSDS (`$.import("sap.hana.xs.libs.dbutils", "xsds")`) entity imports, and the fields of the imported entities.
