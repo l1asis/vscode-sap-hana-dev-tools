@@ -40,6 +40,7 @@ import {
   type WorkspaceSymbol,
 } from './workspace-intellisense';
 import { OBJECT_SITE_LANGUAGES } from './object-sites';
+import { ObjectHierarchyHost } from './vscode-object-hierarchy';
 import { ObjectReferenceHost } from './vscode-object-references';
 import { registerWorkspaceSchemaIndex, systemObjectsMode, type WorkspaceSchemaIndex } from './vscode-schema-index';
 
@@ -327,7 +328,8 @@ function registerStringLiteralRefactors(selector: vscode.DocumentSelector): vsco
 
 /**
  * Rename, Find All References, Go to Definition and Document Highlight for the local symbols of SQLScript
- * bodies (`sql-intellisense.md` §8), then Rename and Find All References for parameters and database objects (§8.10).
+ * bodies (`sql-intellisense.md` §8), then Rename and Find All References for parameters and database objects (§8.10),
+ * and the Call Hierarchy of database objects (§14).
  * The logic lives in `src/analyzer/sqlscript-rename.ts` and `object-references.ts`; this only maps offsets to ranges.
  */
 function registerSqlScriptSymbolProviders(): vscode.Disposable[] {
@@ -414,6 +416,7 @@ function registerSqlScriptSymbolProviders(): vscode.Disposable[] {
   return [
     vscode.languages.registerRenameProvider(objectSelector, renameProvider),
     vscode.languages.registerReferenceProvider(objectSelector, referenceProvider),
+    ...(objectReferences ? [vscode.languages.registerCallHierarchyProvider(objectSelector, new ObjectHierarchyHost(objectReferences, isSqlIntelliSenseEnabled))] : []),
     vscode.languages.registerDefinitionProvider(selector, definitionProvider),
     vscode.languages.registerDocumentHighlightProvider(selector, highlightProvider),
   ];

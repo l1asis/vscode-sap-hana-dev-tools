@@ -997,7 +997,8 @@ export interface WorkspaceSymbol {
   readonly children: readonly WorkspaceSymbol[];
 }
 
-const SYMBOL_KINDS: Readonly<Record<IndexedObjectKind, WorkspaceSymbolKind>> = {
+/** The symbol kind of an object in the outline, in Go to Symbol in Workspace and in the call hierarchy. */
+export const SYMBOL_KINDS: Readonly<Record<IndexedObjectKind, WorkspaceSymbolKind>> = {
   table: 'class',
   view: 'class',
   tableType: 'struct',
@@ -1066,7 +1067,7 @@ export interface WorkspaceObjectSymbol {
 const CALCULATION_VIEW_LANGUAGES: ReadonlySet<string> = new Set(['calculationview', 'hdbcalculationview']);
 
 /** The container of an object (§6.11): its kind, with CDS and calculation views told apart. */
-function containerOf(o: IndexedObject): string {
+export function containerOf(o: IndexedObject): string {
   const cds = CDS_LANGUAGES.has(o.language);
   if (o.kind === 'table' && cds) return 'CDS entity';
   if (o.kind === 'view' && cds) return 'CDS view';

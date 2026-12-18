@@ -96,10 +96,12 @@ export interface WorkspaceRename {
 
 export type WorkspaceRenameResult = WorkspaceRename | { readonly error: string };
 
-type Verdict = 'definite' | 'several' | 'copy';
+/** How a name refers to an object: as the only one, as one of several, or as the copy of a script. */
+export type Verdict = 'definite' | 'several' | 'copy';
 
 const isScript = (o: IndexedObject): boolean => o.language === SCRIPT_LANGUAGE;
-const keyOf = (o: IndexedObject): string => JSON.stringify([o.file, o.schema, o.namespace, o.name]);
+/** What keeps an object apart from the others: its file, schema, namespace and name. */
+export const keyOf = (o: IndexedObject): string => JSON.stringify([o.file, o.schema, o.namespace, o.name]);
 const covers = (r: SiteRange, offset: number): boolean => offset >= r.start && offset <= r.end;
 
 /** The part of the name of `o` that a rename changes: for a CDS object the last step. */
@@ -141,7 +143,8 @@ export class ObjectReferences {
 
   constructor(private readonly index: SchemaIndex) {}
 
-  private sitesOf(file: SiteFile): ObjectSites {
+  /** The names of database objects in `file`, read once. */
+  sitesOf(file: SiteFile): ObjectSites {
     let sites = this.read.get(file.file);
     if (!sites) this.read.set(file.file, (sites = readObjectSites(file)));
     return sites;
@@ -150,13 +153,13 @@ export class ObjectReferences {
   // ---- what a name refers to -----------------------------------------------------------------------------------------
 
   /** The objects that `ref` in `file` stands for: those of the file itself come first. */
-  private objectsOf(ref: ObjectReference, file: string): IndexedObject[] {
+  objectsOf(ref: ObjectReference, file: string): IndexedObject[] {
     const own = this.index.matches(ref).filter((o) => o.file === file);
     return distinct(own.length > 0 ? own : this.index.lookup(ref));
   }
 
-  /** Whether `ref` in `file` is one of the objects `keys`. `follow`: also through synonyms. */
-  private verdict(ref: ObjectReference, file: string, keys: ReadonlySet<string>, follow = false): Verdict | undefined {
+  /** Whether `ref` in `file` is one of the objects `keys` (by {@link keyOf}). `follow`: also through synonyms. */
+  verdict(ref: ObjectReference, file: string, keys: ReadonlySet<string>, follow = false): Verdict | undefined {
     const all = this.index.matches(ref);
     const hits = (o: IndexedObject): boolean => keys.has(keyOf(follow ? this.index.follow(o).object : o));
     if (!all.some(hits)) return undefined;
@@ -283,10 +286,14 @@ export class ObjectReferences {
 
   /** The names of which a file mentions one when it refers to the target. */
   namesOf(target: ReferenceTarget): string[] {
-    const objects = target.type === 'object' ? target.objects : [target.object];
-    const names = new Set(objects.flatMap((o) => [baseOf(o), baseNameOf(o.path)]));
+    const names = new Set(this.objectNames(target.type === 'object' ? target.objects : [target.object]));
     if (target.type === 'parameter') for (const name of this.index.withSynonymsOf(new Set([target.object.name]))) names.add(name);
     return [...names];
+  }
+
+  /** The names of which a file mentions one when it refers to one of `objects`. */
+  objectNames(objects: readonly IndexedObject[]): string[] {
+    return [...new Set(objects.flatMap((o) => [baseOf(o), baseNameOf(o.path)]))];
   }
 
   /** The files that define the target. */
