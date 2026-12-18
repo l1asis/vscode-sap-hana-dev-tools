@@ -2285,12 +2285,24 @@
       {
         "command": "hanasql.rebuildWorkspaceIndex",
         "title": "SAP HANA: Rebuild Workspace Index"
+      },
+      {
+        "command": "hanasql.generateStatement",
+        "title": "SAP HANA: Generate SQL Statement…"
+      },
+      {
+        "command": "hanasql.insertGeneratedStatement",
+        "title": "SAP HANA: Insert Generated SQL Statement"
       }
     ],
     "menus": {
       "commandPalette": [
         {
           "command": "hanasql.analyzeFolder",
+          "when": "false"
+        },
+        {
+          "command": "hanasql.insertGeneratedStatement",
           "when": "false"
         }
       ],
@@ -2299,6 +2311,11 @@
           "command": "hanasql.analyzeFolder",
           "when": "explorerResourceIsFolder",
           "group": "7_modification@90"
+        },
+        {
+          "command": "hanasql.generateStatement",
+          "when": "!explorerResourceIsFolder && resourceLangId =~ /^(hanasql|hdbtable|hdbmigrationtable|hdbdropcreatetable|hdbvirtualtable|hdbview|hdbprojectionview|calculationview|hdbcalculationview|hdbtabletype|hdbstructure|hdbprocedure|hdbfunction|hdbtablefunction|hdbscalarfunction|hdblibrary|hdbsequence|hdbcds|hdbdd|hdbsynonym)$/",
+          "group": "7_modification@91"
         }
       ]
     },
