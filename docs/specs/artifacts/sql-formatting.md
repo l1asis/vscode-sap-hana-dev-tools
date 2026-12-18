@@ -469,6 +469,16 @@ GRANT SELECT, INSERT, UPDATE ON sales.orders TO reporting WITH GRANT OPTION;
 REVOKE UPDATE, SELECT ON sales.orders FROM reporting;
 ```
 
+The words of privileges are keywords there, also those that are names elsewhere (`DEBUG`, `ADMIN`, `METADATA`). The words of the catalog role `fmt-privilege-word` follow `keywordCase` in three places of the statement, and are names everywhere else:
+
+| Place | Example (`keywordCase: lower`) |
+| :--- | :--- |
+| the privilege list, up to the first `ON`, `TO` or `FROM` | `grant catalog read, user admin to ops;` |
+| after `ON`, a word that another name follows: the kind of the object | `grant usage on pse trust_store to app_user;`, `on remote source src` |
+| `GRANTED` after the grantees, and the words after `WITH` | `granted by`, `with admin option` |
+
+The name of the object (the last word before `TO` or `FROM`), the grantees and the grantor after `GRANTED BY` stay names: in `grant select on METADATA to r;` the table `METADATA` keeps its letter case. A role in the privilege list whose name is one of these words is cased as a keyword too (`grant monitor to ops;` for a role `MONITOR`). SAP HANA stores an unquoted name in upper case, so the statement means the same.
+
 ### 6.4 `CASE` Expressions
 
 `CASE` that is not the first word of a statement is an expression. `caseLayout: multiline`: each `WHEN` and `ELSE` starts a line at `base + 1` of the line holding `CASE`, `END` returns to that base. `inline`: no breaks (only wrapping).
@@ -494,7 +504,7 @@ FROM t
 | `ident` | next to `.` (`t.select`, `s.f(`), or no other class applies | `identifierCase` |
 | `function` | in catalog `FUNCTIONS` and followed by `(`. If the word is also a type, it is a type after an identifier, a quoted identifier or `AS` (`CAST(a AS DECIMAL(10))`) | `functionCase` |
 | `type` | in catalog `TYPES` | `dataTypeCase` |
-| `keyword` | catalog `KEYWORDS`; `YEAR` ... `SECOND` before `FROM` (`EXTRACT(YEAR FROM d)`); statement nouns in the first 6 tokens of a DDL verb statement or HDI root; `ALTER SYSTEM` words; `HIERARCHY*` clause / option words in their slot (`sql-sqlscript.md` §4.5); a routine language (catalog `KNOWN_LANGUAGES`: `SQLSCRIPT`, `GRAPH`, `R`, `RLANG`, `AFLLANG`, ...) right after `LANGUAGE`, so `R` elsewhere stays a name | `keywordCase` |
+| `keyword` | catalog `KEYWORDS`; `YEAR` ... `SECOND` before `FROM` (`EXTRACT(YEAR FROM d)`); statement nouns in the first 6 tokens of a DDL verb statement or HDI root; `ALTER SYSTEM` words; the words of the catalog role `fmt-privilege-word` in their places of a `GRANT` or `REVOKE` statement (§6.3); `HIERARCHY*` clause / option words in their slot (`sql-sqlscript.md` §4.5); a routine language (catalog `KNOWN_LANGUAGES`: `SQLSCRIPT`, `GRAPH`, `R`, `RLANG`, `AFLLANG`, ...) right after `LANGUAGE`, so `R` elsewhere stays a name | `keywordCase` |
 
 String prefixes are upper-cased (`n'abc'` → `N'abc'`). String bodies, quoted identifiers and comments are never changed. `::SYSVAR` names follow `keywordCase`.
 
