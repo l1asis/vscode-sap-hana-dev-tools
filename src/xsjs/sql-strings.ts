@@ -3,7 +3,7 @@
  * joins to them, decoded, with the place of each character in the file. Pure: no `vscode` import, and no index.
  * Spec: docs/specs/diagnostics/xsjs-language-service.md §9.5.
  */
-import { findEntityCalls, type EntityCall } from './entities';
+import { findEntityCalls, findEntityNames, type EntityCall } from './entities';
 import { scanJsTokens, type JsToken } from './js-view';
 
 /** Decoded JavaScript text, with the place of each of its characters in the file. */
@@ -169,14 +169,15 @@ function operandEnd(tokens: readonly JsToken[], k: number): number {
   return -1;
 }
 
-/** The token starts of the string arguments of the entity calls, which §9.2 reads. */
-function entityLiterals(calls: readonly EntityCall[]): Set<number> {
-  return new Set(calls.flatMap((c) => [...c.first.ranges, ...c.second.ranges].map(([start]) => start - 1)));
+/** The token starts of the string arguments of the entity calls and of the entity names, which §9.2 reads. */
+function entityLiterals(tokens: readonly JsToken[], calls: readonly EntityCall[]): Set<number> {
+  const ranges = [...calls.flatMap((c) => [...c.first.ranges, ...(c.second?.ranges ?? [])]), ...findEntityNames(tokens).flatMap((n) => n.argument.ranges)];
+  return new Set(ranges.map(([start]) => start - 1));
 }
 
 /** The strings of §9.5 rule 1, in text order. Whether each one reads as SQL (rule 2) is decided by its reader. */
 export function findSqlStrings(text: string, tokens: readonly JsToken[] = scanJsTokens(text), calls: readonly EntityCall[] = findEntityCalls(tokens)): JsSqlString[] {
-  const skip = entityLiterals(calls);
+  const skip = entityLiterals(tokens, calls);
   const out: JsSqlString[] = [];
   /** The literals of the strings so far; those inside their operands and substitutions are read on their own. */
   const used = new Set<number>();

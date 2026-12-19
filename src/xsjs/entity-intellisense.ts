@@ -33,6 +33,8 @@ import {
   entityStringAt,
   fieldAccessAt,
   findEntityCalls,
+  keyAccessAt,
+  type AddedAssociation,
   type EntityCall,
   type EntityStringPrompt,
   type FieldAccess,
@@ -47,12 +49,142 @@ import { findSqlStrings, valueOffsetOf, type JsSqlString } from './sql-strings';
 const isCdsRelation = (o: IndexedObject): boolean => CDS_LANGUAGES.has(o.language) && (o.kind === 'table' || o.kind === 'view');
 const isCdsEntity = (o: IndexedObject): boolean => isCdsRelation(o) && o.kind === 'table';
 
-/** The objects that a call names, in file order (§9.2 rules 3 and 4). */
-function objectsOfCall(index: SchemaIndex, { kind, first, second }: EntityCall): IndexedObject[] {
-  if (kind === 'import') return first.value && second.value ? index.lookup({ name: `${first.value}::${second.value}` }).filter(isCdsRelation) : [];
-  const name = TABLE_NAME.exec(second.value);
+/** The objects of the table `[<schema>.]<name>` (§9.2 rule 4). */
+function tableObjects(index: SchemaIndex, table: string): IndexedObject[] {
+  const name = TABLE_NAME.exec(table);
   if (!name) return [];
   return index.lookup({ ...(name[1] !== undefined ? { schema: normalizeNamePart(name[1]) } : {}), name: normalizeNamePart(name[2]) });
+}
+
+/** An entity whose fields are read: its object, and the associations that `<fields>` adds. */
+interface Entity {
+  readonly object: IndexedObject;
+  /** `define`: the fields are the columns, without structures (§9.4 rule 5). */
+  readonly kind: 'import' | 'define';
+  readonly added: readonly AddedAssociation[];
+}
+
+/** The entities of one file: its calls, and the objects of the index that they and the entity names name. */
+class Entities {
+  constructor(
+    readonly index: SchemaIndex,
+    private readonly calls: readonly EntityCall[]
+  ) {}
+
+  /** The call of the file with the entity name `name` (§9.2 rule 5). */
+  private callNamed(name: string): EntityCall | undefined {
+    return this.calls.find((c) => c.entityName === name);
+  }
+
+  /** The objects that a call names, in file order (§9.2 rules 3 – 5). */
+  objectsOfCall({ kind, first, second }: EntityCall): IndexedObject[] {
+    if (kind === 'get') return this.objectsOfName(first.value);
+    if (kind === 'define') return tableObjects(this.index, second!.value);
+    return first.value && second!.value ? this.index.lookup({ name: `${first.value}::${second!.value}` }).filter(isCdsRelation) : [];
+  }
+
+  /** The objects that an entity name names (§9.2 rule 5). */
+  objectsOfName(name: string): IndexedObject[] {
+    const call = this.callNamed(name);
+    if (call) return this.objectsOfCall(call);
+    if (name.includes('"')) return tableObjects(this.index, name);
+    return name.includes('::') ? this.index.lookup({ name }).filter(isCdsRelation) : [];
+  }
+
+  entityOfCall(call: EntityCall): Entity | undefined {
+    if (!call.fieldsKnown) return undefined;
+    if (call.kind === 'get') return this.entityOfName(call.first.value);
+    const [first] = this.objectsOfCall(call);
+    return first && { object: this.index.follow(first).object, kind: call.kind, added: call.associations };
+  }
+
+  private entityOfName(name: string): Entity | undefined {
+    const call = this.callNamed(name);
+    if (call) return this.entityOfCall(call);
+    const [first] = this.objectsOfName(name);
+    return first && { object: this.index.follow(first).object, kind: name.includes('"') ? 'define' : 'import', added: [] };
+  }
+
+  /** The target of an association that `<fields>` adds (§9.4.1 rule 2). */
+  targetOf({ target }: AddedAssociation): Entity | undefined {
+    if (!target) return undefined;
+    return 'call' in target ? this.entityOfCall(target.call) : this.entityOfName(target.name);
+  }
+
+  /** The fields of `e` below the structure `path` (`''` for the entity, else with a `.` at its end). */
+  fieldsBelow(e: Entity, path: string): EntityField[] {
+    const { object: o } = e;
+    const fields = new Map<string, EntityField>();
+    if (e.kind === 'define') {
+      // how a column name with a `.` is mapped is not documented; such a name is no identifier
+      if (path === '') for (const column of o.columns ?? []) fields.set(column.name, { name: column.name, object: o, column });
+    } else {
+      const associations = path === '' ? associationsOf(this.index, o) : [];
+      const names = new Set(associations.map((a) => a.relation.name!));
+      for (const column of o.columns ?? []) {
+        if (!column.name.startsWith(path)) continue;
+        const [name, ...rest] = column.name.slice(path.length).split('.');
+        const columns = fields.get(name)?.columns ?? [];
+        if (!names.has(name)) fields.set(name, rest.length === 0 ? { name, object: o, column } : { name, object: o, columns: [...columns, column] });
+      }
+      for (const association of associations) fields.set(association.relation.name!, { name: association.relation.name!, object: o, association });
+    }
+    if (path === '') for (const added of e.added) fields.set(added.name, { name: added.name, object: o, added });
+    return [...fields.values()];
+  }
+
+  /** Where an association leads: to one instance or several, and the target entity when it is known. */
+  private linkOf({ association, added }: EntityField): { several: boolean; target?: Entity } | undefined {
+    if (added) return { several: added.several, target: this.targetOf(added) };
+    if (!association) return undefined;
+    const max = association.relation.cardinality?.targetMax ?? 1;
+    const target = association.target && { object: association.target, kind: 'import' as const, added: [] };
+    return { several: max === '*' || max > 1, target };
+  }
+
+  /** The fields that a name after the receiver of `access`, or a key of its object, may be. */
+  fieldsOf(access: FieldAccess): EntityField[] {
+    const called = this.entityOfCall(access.call);
+    if (!called) return [];
+    let entity: Entity = called;
+    let path = '';
+    for (const step of access.steps) {
+      const field: EntityField | undefined = this.fieldsBelow(entity, path).find((f) => f.name === step.name);
+      const link: { several: boolean; target?: Entity } | undefined = field && this.linkOf(field);
+      if (link) {
+        if (step.indexed ? !link.several : link.several && access.instance) return [];
+        if (!link.target) return [];
+        entity = link.target;
+        path = '';
+      } else if (field?.columns && !step.indexed) path += `${step.name}.`;
+      else return [];
+    }
+    return this.fieldsBelow(entity, path).filter((f) => IDENTIFIER.test(f.name));
+  }
+
+  fieldCard(field: EntityField): string {
+    const { index } = this;
+    const { object, association, added, columns, column } = field;
+    if (column) return columnCard(index, object, column);
+    const place = `${referenceText(index, object)}_ · \`${object.path}\``;
+    if (association) return [`_Association of ${place}`, objectCard(index, association.target!)].join('\n\n');
+    if (added) {
+      const target = this.targetOf(added);
+      return [`_Association added in \`<fields>\` of ${place}`, ...(target ? [objectCard(index, target.object)] : [])].join('\n\n');
+    }
+    return [`\`\`\`sql\n${columns!.map((c, i) => columnLine(c, i === columns!.length - 1)).join('\n')}\n\`\`\``, `_Structure of ${place}`].join('\n\n');
+  }
+
+  fieldDetail(field: EntityField): string {
+    const { index } = this;
+    const { object, association, added, columns, column } = field;
+    if (added) {
+      const target = this.targetOf(added);
+      return target ? `association to ${referenceText(index, target.object)}` : 'association';
+    }
+    const what = association ? `association to ${referenceText(index, association.target!)}` : columns ? `structure · ${columns.length} columns` : column!.type;
+    return [what, association ? '' : referenceText(index, object)].filter(Boolean).join(' · ');
+  }
 }
 
 // ---- fields (§9.4) -------------------------------------------------------------------------------------------------
@@ -66,69 +198,21 @@ interface EntityField {
   /** A structure: its columns, named with the whole path. */
   readonly columns?: readonly IndexedColumn[];
   readonly association?: ResolvedRelation;
+  /** An association that `<fields>` adds (§9.4.1). */
+  readonly added?: AddedAssociation;
 }
 
 const IDENTIFIER = /^[\p{L}_$][\p{L}\p{N}_$]*$/u;
 
 /** The associations that a CDS entity declares, with a target of the index. */
 const associationsOf = (index: SchemaIndex, o: IndexedObject): readonly ResolvedRelation[] =>
-  CDS_LANGUAGES.has(o.language) ? index.relationsOf(o).filter((r) => r.source === o && r.relation.kind !== 'foreign-key' && r.relation.name !== undefined) : [];
+  CDS_LANGUAGES.has(o.language)
+    ? index.relationsOf(o).filter((r) => r.source === o && r.relation.kind !== 'foreign-key' && r.relation.name !== undefined && r.target !== undefined)
+    : [];
 
-/** The fields of `o` below the structure `path` (`''` for the entity, else with a `.` at its end). */
-function fieldsBelow(index: SchemaIndex, o: IndexedObject, path: string): EntityField[] {
-  const fields = new Map<string, EntityField>();
-  const associations = path === '' ? associationsOf(index, o) : [];
-  const names = new Set(associations.map((a) => a.relation.name!));
-  for (const column of o.columns ?? []) {
-    if (!column.name.startsWith(path)) continue;
-    const [name, ...rest] = column.name.slice(path.length).split('.');
-    const columns = fields.get(name)?.columns ?? [];
-    if (!names.has(name)) fields.set(name, rest.length === 0 ? { name, object: o, column } : { name, object: o, columns: [...columns, column] });
-  }
-  for (const association of associations) fields.set(association.relation.name!, { name: association.relation.name!, object: o, association });
-  return [...fields.values()];
-}
-
-/** The fields that a name after the receiver of `access` may be. */
-function fieldsOf(index: SchemaIndex, access: FieldAccess): EntityField[] {
-  if (!access.call.fieldsKnown) return [];
-  const [first] = objectsOfCall(index, access.call);
-  if (!first) return [];
-  let object = index.follow(first).object;
-  if (access.call.kind === 'define') {
-    // how a column name with a `.` is mapped is not documented
-    return access.steps.length > 0 ? [] : (object.columns ?? []).filter((c) => IDENTIFIER.test(c.name)).map((column) => ({ name: column.name, object, column }));
-  }
-  let path = '';
-  for (const step of access.steps) {
-    const field = fieldsBelow(index, object, path).find((f) => f.name === step.name);
-    if (field?.association) {
-      const { relation, target } = field.association;
-      const max = relation.cardinality?.targetMax ?? 1;
-      const several = max === '*' || max > 1;
-      if (step.indexed ? !several : several && access.instance) return [];
-      object = target!;
-      path = '';
-    } else if (field?.columns && !step.indexed) path += `${step.name}.`;
-    else return [];
-  }
-  return fieldsBelow(index, object, path).filter((f) => IDENTIFIER.test(f.name));
-}
-
-function fieldCard(index: SchemaIndex, field: EntityField): string {
-  const { object, association, columns, column } = field;
-  if (column) return columnCard(index, object, column);
-  const place = `${referenceText(index, object)}_ · \`${object.path}\``;
-  if (association) return [`_Association of ${place}`, objectCard(index, association.target!)].join('\n\n');
-  return [`\`\`\`sql\n${columns!.map((c, i) => columnLine(c, i === columns!.length - 1)).join('\n')}\n\`\`\``, `_Structure of ${place}`].join('\n\n');
-}
-
-function fieldDetail(index: SchemaIndex, { object, association, columns, column }: EntityField): string {
-  const what = association ? `association to ${referenceText(index, association.target!)}` : columns ? `structure · ${columns.length} columns` : column!.type;
-  return [what, association ? '' : referenceText(index, object)].filter(Boolean).join(' · ');
-}
-
-function fieldLocation({ object, association, columns, column }: EntityField): WorkspaceLocation {
+function fieldLocation({ object, association, added, columns, column }: EntityField): WorkspaceLocation {
+  // the key in `<fields>`, in the text itself
+  if (added) return { start: added.start, end: added.end };
   if (association) return { file: object.file, start: association.relation.start, end: association.relation.end };
   const at = column ?? columns![0];
   return at.nameStart !== undefined && at.nameEnd !== undefined ? { file: object.file, start: at.nameStart, end: at.nameEnd } : nameLocation(object);
@@ -209,6 +293,13 @@ function entityCandidates(index: SchemaIndex, namespace: string): NameCandidate[
   ];
 }
 
+/** The CDS entities by their full names, for the entity name strings (§9.3). */
+function fullNameCandidates(index: SchemaIndex): NameCandidate[] {
+  return [...entitiesByNamespace(index)].flatMap(([namespace, entities]) =>
+    [...entities].map(([path, o]) => ({ label: `${namespace}::${path}`, value: `${namespace}::${path}`, kind: 'object' as const, detail: detailOf(index, o), documentation: objectCard(index, o) }))
+  );
+}
+
 const quoted = (name: string): string => `"${name.replace(/"/g, '""')}"`;
 
 function tableCandidates(index: SchemaIndex): NameCandidate[] {
@@ -232,10 +323,22 @@ function startsPart(name: string, typed: string): boolean {
   return false;
 }
 
+function candidatesOf(index: SchemaIndex, prompt: EntityStringPrompt): NameCandidate[] {
+  switch (prompt.kind) {
+    case 'namespace':
+      return namespaceCandidates(index);
+    case 'entity':
+      return entityCandidates(index, prompt.namespace ?? '');
+    case 'name':
+      return fullNameCandidates(index);
+    case 'table':
+      return tableCandidates(index);
+  }
+}
+
 function stringCompletions(index: SchemaIndex, prompt: EntityStringPrompt, offset: number): EntityCompletion[] {
-  const { kind, head, typed, quote } = prompt;
-  const candidates = kind === 'namespace' ? namespaceCandidates(index) : kind === 'entity' ? entityCandidates(index, prompt.namespace ?? '') : tableCandidates(index);
-  return candidates
+  const { head, typed, quote } = prompt;
+  return candidatesOf(index, prompt)
     // a context that is typed already adds nothing
     .filter((c) => !(c.kind === 'context' && c.value === head + typed))
     .filter((c) => c.value.startsWith(head) && (head ? c.value.startsWith(head + typed) : startsPart(c.value, typed)))
@@ -245,26 +348,33 @@ function stringCompletions(index: SchemaIndex, prompt: EntityStringPrompt, offse
     });
 }
 
-/** The completions at `offset`: names in the strings of an entity call, or fields after a `.`. */
+/** The completions at `offset`: names in the strings of an entity call, fields after a `.`, or keys of an object argument. */
 export function entityCompletions(text: string, offset: number, index: SchemaIndex): EntityCompletion[] {
   const tokens = scanJsTokens(text);
   const prompt = entityPromptAt(tokens, offset);
   if (prompt) return stringCompletions(index, prompt, offset);
-  const access = fieldAccessAt(text, offset, tokens);
-  if (!access) return [];
-  const typed = text.slice(access.start, offset).toLowerCase();
-  return fieldsOf(index, access)
-    .filter((f) => f.name.toLowerCase().startsWith(typed))
+  const calls = findEntityCalls(tokens);
+  const access = fieldAccessAt(text, offset, tokens, calls);
+  const key = access ? undefined : keyAccessAt(text, offset, tokens, calls);
+  const at = access ?? key;
+  // a key in quotes is not completed (§9.4.2 rule 3)
+  if (!at || key?.quoted) return [];
+  const entities = new Entities(index, calls);
+  const typed = text.slice(at.start, offset).toLowerCase();
+  const present = new Set(key?.present);
+  return entities
+    .fieldsOf(at)
+    .filter((f) => f.name.toLowerCase().startsWith(typed) && !present.has(f.name))
     .map((f) => ({
       label: f.name,
       insertText: f.name,
       filterText: f.name,
-      kind: f.association ? 'association' : 'field',
-      detail: fieldDetail(index, f),
-      documentation: fieldCard(index, f),
-      start: access.start,
+      kind: f.association || f.added ? 'association' : 'field',
+      detail: entities.fieldDetail(f),
+      documentation: entities.fieldCard(f),
+      start: at.start,
       insertEnd: offset,
-      replaceEnd: access.end,
+      replaceEnd: at.end,
     }));
 }
 
@@ -282,15 +392,17 @@ export interface EntityTarget {
 export function entityTargetAt(text: string, offset: number, index: SchemaIndex): EntityTarget | undefined {
   const tokens = scanJsTokens(text);
   const calls = findEntityCalls(tokens);
-  const string = entityStringAt(calls, offset);
+  const entities = new Entities(index, calls);
+  const string = entityStringAt(tokens, calls, offset);
   if (string) {
-    const objects = objectsOfCall(index, string.call);
+    const value = string.name?.argument.value ?? '';
+    const objects = string.call ? entities.objectsOfCall(string.call) : string.name.kind === 'table' ? tableObjects(index, value) : entities.objectsOfName(value);
     if (objects.length === 0) return undefined;
     return { markdown: objectCard(index, objects[0]), locations: objectLocations(index, objects), start: string.start, end: string.end };
   }
-  const access = fieldAccessAt(text, offset, tokens, calls);
-  const field = access?.name ? fieldsOf(index, access).find((f) => f.name === access.name) : undefined;
-  if (access && field) return { markdown: fieldCard(index, field), locations: [fieldLocation(field)], start: access.start, end: access.end };
+  const access = fieldAccessAt(text, offset, tokens, calls) ?? keyAccessAt(text, offset, tokens, calls);
+  const field = access?.name ? entities.fieldsOf(access).find((f) => f.name === access.name) : undefined;
+  if (access && field) return { markdown: entities.fieldCard(field), locations: [fieldLocation(field)], start: access.start, end: access.end };
   const sql = findSqlStrings(text, tokens, calls).find((s) => s.start <= offset && offset <= s.end);
   return sql && readsAsSql(sql) ? sqlTargetAt(sql, offset, index) : undefined;
 }
