@@ -5,7 +5,7 @@
  */
 import * as vscode from 'vscode';
 import { ObjectHierarchy, type HierarchyKind, type HierarchyNode } from './object-hierarchy';
-import type { SiteFile } from './object-sites';
+import { XSJS_LANGUAGES, type SiteFile } from './object-sites';
 import { openFile, rangeIn, siteFileOf, type ObjectReferenceHost } from './vscode-object-references';
 
 const SYMBOL_KINDS: Readonly<Record<HierarchyKind, vscode.SymbolKind>> = {
@@ -108,8 +108,10 @@ export class ObjectHierarchyHost implements vscode.CallHierarchyProvider {
     if (!hierarchy || !(item instanceof NodeItem) || token.isCancellationRequested) return undefined;
     const names = hierarchy.namesOf(item.node);
     if (names.length === 0) return [];
-    const read = await this.references.filesWith(names, item.node.type === 'object' ? [item.node.object.file] : [], token);
-    if (!read) return undefined;
+    const found = await this.references.filesWith(names, item.node.type === 'object' ? [item.node.object.file] : [], token);
+    if (!found) return undefined;
+    // TypeScript's hierarchy serves XSJS code (§14.5)
+    const read = { ...found, files: found.files.filter((f) => !XSJS_LANGUAGES.has(f.languageId)) };
     const files = new FileCache(read.files);
     const ranges = new Map(read.files.map((f) => [f.file, rangeIn(f)]));
     const out: vscode.CallHierarchyIncomingCall[] = [];

@@ -1,9 +1,9 @@
 /**
  * The places of one file that name database objects, and how each is rewritten when the object gets another name
  * `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`. Reads SQL and SQLScript, the SQL in string literals and Classic values, CDS, JSON
- * configurations, roles and the data sources of calculation views. What a name refers to is decided in
+ * configurations, roles, the data sources of calculation views, and the SQL strings and XSDS calls of XSJS code. What a name refers to is decided in
  * `object-references.ts`. Pure: no `vscode` import.
- * Spec: docs/specs/diagnostics/sql-intellisense.md §8.10.
+ * Spec: docs/specs/diagnostics/sql-intellisense.md §8.10, xsjs-language-service.md §9.6.
  */
 import { unescapeKvString, unescapeSqlLiterals, type EmbeddedSql } from '../analyzer/embedded-sql';
 import { SYS_FUNCTIONS } from '../analyzer/function-signatures';
@@ -24,6 +24,9 @@ import { isKeyValueArtifact } from '../formatter/detect';
 import { isClassicHdbrole, roleTokenize, type RoleToken } from '../formatter/hdbrole';
 import { KEYWORDS, RESERVED, TYPES } from '../formatter/keywords';
 import type { Token } from '../formatter/tokenizer';
+import { findEntityCalls, TABLE_NAME, type EntityCall } from '../xsjs/entities';
+import { scanJsTokens } from '../xsjs/js-view';
+import { decodeStringArgument, encodeJsString, findSqlStrings, type JsText } from '../xsjs/sql-strings';
 import { SQL_INTELLISENSE_LANGUAGES } from './intellisense-core';
 import { declaredTableTypes, sqlCodeTokens } from './sql-tokens';
 
@@ -35,9 +38,11 @@ const KEYED: ReadonlySet<string> = new Set(['hdbsynonymconfig', 'hdbprojectionvi
 /** JSON files whose entries have a `target`. */
 const TARGETED: ReadonlySet<string> = new Set(['hdbsynonym', 'hdbpublicsynonym', 'hdbsynonymconfig', 'hdbprojectionviewconfig']);
 const GRANTS: ReadonlySet<string> = new Set(['hdbgrants', 'hdbrevokes']);
+/** XSJS code `[XSC]` `[XSA]`: its SQL strings and XSDS calls (xsjs-language-service.md §9.6). */
+export const XSJS_LANGUAGES: ReadonlySet<string> = new Set(['xsjs', 'xsjslib']);
 
 /** The languages whose files are read (§8.10 scan). */
-export const OBJECT_SITE_LANGUAGES: readonly string[] = [...new Set([...SQL, ...CDS, ...CALCULATION_VIEWS, ...KEYED, ...TARGETED, ...GRANTS, 'hdbrole'])];
+export const OBJECT_SITE_LANGUAGES: readonly string[] = [...new Set([...SQL, ...CDS, ...CALCULATION_VIEWS, ...KEYED, ...TARGETED, ...GRANTS, 'hdbrole', ...XSJS_LANGUAGES])];
 
 export interface SiteFile {
   /** The URI or another key, as in the index. */
@@ -128,7 +133,8 @@ export interface ObjectSites {
 interface Host {
   at(offset: number): number;
   endAt(offset: number): number;
-  escape(text: string): string;
+  /** `text` as it is written at the offset `at` of the reader's text. */
+  escape(text: string, at: number): string;
 }
 
 const FILE: Host = { at: (i) => i, endAt: (i) => i, escape: (s) => s };
@@ -143,7 +149,7 @@ function within(text: string, emb: EmbeddedSql, outer: Host): Host {
       // an escaped character takes two
       return outer.endAt(last + (emb.map[i] - last === 2 && /['"\\]/.test(text[last]) ? 2 : 1));
     },
-    escape: (s) => outer.escape(emb.escape(s)),
+    escape: (s, i) => outer.escape(emb.escape(s), emb.map[Math.min(i, emb.map.length - 1)]),
   };
 }
 
@@ -159,7 +165,7 @@ function sqlWord({ name, written }: NewName): string {
 /** A name that stands for itself at `t`. `write`: the new name at this place. */
 function bare(t: SiteRange, exact: boolean, write: (next: NewName) => string, host: Host = FILE): WrittenName {
   const part = (length: number): SiteRange => ({ start: host.at(t.end - length), end: host.endAt(t.end) });
-  return { start: host.at(t.start), end: host.endAt(t.end), exact, part, edit: (length, next) => ({ ...part(length), newText: host.escape(write(next)) }) };
+  return { start: host.at(t.start), end: host.endAt(t.end), exact, part, edit: (length, next) => ({ ...part(length), newText: host.escape(write(next), t.end - length) }) };
 }
 
 /** The string `emb`, with its quotes at `t` in `text`. */
@@ -196,7 +202,7 @@ function sqlName(text: string, tokens: readonly Token[], host: Host): { ref: Obj
   // `app::orders`: a name that needs quotes takes them around the namespace, too
   const edit = (length: number, next: NewName): SiteEdit =>
     sqlWord(next).startsWith('"')
-      ? { start: word.start, end: word.end, newText: host.escape(`"${double(name.full.slice(0, name.full.length - length) + next.name)}"`) }
+      ? { start: word.start, end: word.end, newText: host.escape(`"${double(name.full.slice(0, name.full.length - length) + next.name)}"`, name.start) }
       : word.edit(length, next);
   return { ref, written: { ...word, edit } };
 }
@@ -841,6 +847,39 @@ class CdsSiteReader {
   }
 }
 
+// ---- XSJS code `[XSC]` `[XSA]` ----------------------------------------------------------------------------------------
+
+/** Where decoded JavaScript text lies in the file; an edit keeps the quote of its literal. */
+function jsHost(s: JsText): Host {
+  return {
+    at: (i) => s.starts[i],
+    endAt: (i) => (i === 0 ? s.starts[0] : s.ends[i - 1]),
+    escape: (text, i) => encodeJsString(text, s.quotes[Math.min(i, s.quotes.length - 1)] || '"'),
+  };
+}
+
+/** The object that the 2nd string of an XSDS call names (xsjs-language-service.md §9.6). */
+function entitySite(text: string, call: EntityCall): ObjectSite | undefined {
+  const second = decodeStringArgument(text, call.second.ranges);
+  const host = jsHost(second);
+  if (call.kind === 'import') {
+    if (!call.first.value || !second.value) return undefined;
+    return { ref: { name: `${call.first.value}::${second.value}` }, written: bare({ start: 0, end: second.value.length }, true, (next) => next.name, host) };
+  }
+  if (!TABLE_NAME.test(second.value)) return undefined;
+  return sqlName(second.value, sqlCodeTokens(sqlScriptSymbolsOf(second.value)), host);
+}
+
+function xsjsSites({ text }: SiteFile, out: ObjectSite[]): void {
+  const tokens = scanJsTokens(text);
+  const calls = findEntityCalls(tokens);
+  for (const s of findSqlStrings(text, tokens, calls)) new SqlSiteReader(s.value, jsHost(s), out, { runs: s.runs }).read();
+  for (const call of calls) {
+    const site = entitySite(text, call);
+    if (site) out.push(site);
+  }
+}
+
 // ---- files ---------------------------------------------------------------------------------------------------------
 
 /** The name of the object `o` where its file defines it. */
@@ -865,6 +904,7 @@ export function readObjectSites(file: SiteFile): ObjectSites {
   if (CDS.has(languageId)) new CdsSiteReader(text, sites).read();
   else if (CALCULATION_VIEWS.has(languageId)) calculationViewSites(file, sites);
   else if (languageId === 'hdbrole' && isClassicHdbrole(text)) roleSites(file, sites, files);
+  else if (XSJS_LANGUAGES.has(languageId)) xsjsSites(file, sites);
   else if (!SQL.has(languageId)) jsonSites(file, sites);
   else if (isKeyValueArtifact(text)) classicSites(file, sites);
   else new SqlSiteReader(text, FILE, sites).read();

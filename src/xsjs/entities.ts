@@ -49,6 +49,9 @@ export function encodeString(text: string, quote: string): string {
   return text.replace(/["'\\]/g, (ch) => (ch === '\\' || ch === quote ? `\\${ch}` : ch));
 }
 
+/** The table of `$defineEntity`: `[<schema>.]<name>`, each part a SQL name (§9.2 rule 4). */
+export const TABLE_NAME = /^\s*(?:("(?:[^"]|"")+"|[A-Za-z_][\w$#]*)\s*\.\s*)?("(?:[^"]|"")+"|[A-Za-z_][\w$#]*)\s*$/;
+
 /** A string argument: one literal, or several joined with `+`. */
 export interface StringArgument {
   readonly value: string;

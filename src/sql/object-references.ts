@@ -20,7 +20,7 @@ import {
 import { findSqlScriptReferences, parseNewName, RENAME_MESSAGES, renameSqlScriptSymbol, sqlScriptParameterAt, sqlScriptSymbolsOf } from '../analyzer/sqlscript-rename';
 import { isKeyValueArtifact } from '../formatter/detect';
 import { SQL_INTELLISENSE_LANGUAGES } from './intellisense-core';
-import { classicColumnNames, readObjectSites, type NewName, type ObjectSite, type ObjectSites, type SiteEdit, type SiteFile, type SiteRange, type WrittenName } from './object-sites';
+import { classicColumnNames, readObjectSites, type NewName, type ObjectSite, type ObjectSites, type SiteEdit, type SiteFile, type SiteRange, type WrittenName, XSJS_LANGUAGES } from './object-sites';
 import { workspaceTargetAt } from './workspace-intellisense';
 
 export const OBJECT_MESSAGES = {
@@ -249,7 +249,8 @@ export class ObjectReferences {
 
   /** The parameter that a symbol of a routine, or the label of a call, at `offset` names. */
   private parameterAt(file: SiteFile, offset: number): ParameterTarget | undefined {
-    const symbol = sqlScriptParameterAt(file.text, offset);
+    // JavaScript is no SQLScript: only the labels of its SQL strings name parameters
+    const symbol = XSJS_LANGUAGES.has(file.languageId) ? undefined : sqlScriptParameterAt(file.text, offset);
     if (symbol) {
       const object = this.sitesOf(file).content.objects.find((o) => /^(?:procedure|function|library)$/.test(o.kind) && o.start <= symbol.start && symbol.start < o.end);
       if (!object) return undefined;
