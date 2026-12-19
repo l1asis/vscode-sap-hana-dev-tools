@@ -307,6 +307,22 @@ test('Classic artifacts: every name belongs to the object of the file', () => {
   ]);
 });
 
+test('OData services, table imports and the entries that name a file are files that use the object', () => {
+  const ws = new Workspace({
+    'demo/ORDERS.hdbtable': 'table.schemaName = "S";\n',
+    'demo/svc.xsodata': 'service {\n  "demo/ORDERS.hdbtable" as "Orders";\n  "S"."demo::ORDERS" as "Catalog";\n}',
+    'demo/load.hdbti': 'import = [ { hdbtable = "demo::ORDERS"; file = "demo:orders.csv"; } ];',
+    'demo/role.hdbrole': 'role demo::role {\n  sql object demo:ORDERS.hdbtable: SELECT;\n}',
+  });
+  assert.deepEqual(ws.tree('demo/ORDERS.hdbtable: table.schema|Name', 'in'), [
+    'load.hdbti (demo/load.hdbti) ["demo::ORDERS"]',
+    'role.hdbrole (demo/role.hdbrole) [ORDERS]',
+    'svc.xsodata (demo/svc.xsodata) [ORDERS, "demo::ORDERS"]',
+  ]);
+  assert.deepEqual(ws.start('demo/svc.xsodata: "demo/OR|DERS.hdbtable"'), ['S.demo::ORDERS (table · demo/ORDERS.hdbtable) ""']);
+  assert.deepEqual(ws.start('demo/role.hdbrole: sql object demo:OR|DERS'), ['S.demo::ORDERS (table · demo/ORDERS.hdbtable) ""']);
+});
+
 test('an item whose object is gone has no calls', () => {
   const ws = new Workspace(ORDERS);
   const [node] = ws.nodes('db/V_ORDERS.hdbview: VIEW V_|ORDERS');

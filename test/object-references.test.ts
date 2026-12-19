@@ -626,6 +626,10 @@ test('incomplete files give what they hold and do not throw', () => {
     'a.sql': 'SELECT * FROM orders WHERE (orders.', 'b.hdbcds': 'namespace ; using ; context { entity orders { x : Association to', 'c.hdbsynonym': '{ "ORDERS": { "target": ',
     'd.hdbrole': 'role orders { catalog sql object "S"."ORDERS', 'e.hdbgrants': '{ "object_privileges": [ { "name": ', 'f.hdbcalculationview': '<a><columnObject columnObjectName="ORDERS',
     'g.hdbview': 'query = "SELECT * FROM orders', 'h.hdbprocedure': "PROCEDURE p AS BEGIN EXEC 'SELECT * FROM orders", 'i.hdbsynonymconfig': '[]', 'j.sql': '',
+    'k.xsodata': 'service { "ORDERS" as "O" create using "ORDERS" events (before "ORDERS"); "S"."ORDERS"; association "A" principal "O"("ID") multiplicity "1" dependent "O"("ID") multiplicity "*" over "ORDERS" principal ("ID") dependent ("ID"); }',
+    'l.hdbtabledata': '{ "imports": [ { "target_table": "\\"ORDERS\\"" }, { "target_table": "ORDERS" } ] }',
+    'm.hdbti': 'import = [ { table = "ORDERS"; schema = "S"; }, { hdbtable = "ORDERS"; } ];',
+    'n.hdbanalyticprivilege': '<a><securedModels><modelUri>ORDERS</modelUri></securedModels></a>',
   };
   for (const [path, text] of Object.entries(texts)) {
     for (let end = 0; end <= text.length; end++) {
@@ -775,4 +779,160 @@ test('XSJS: the strings of $importEntity and $defineEntity are definite', () => 
 
   const table = new Workspace({ 'db/src/def.hdbtable': 'COLUMN TABLE orders (id INTEGER)', 'web/t.xsjs': `var T = XSDS.$defineEntity('T', 'orders');` });
   assert.equal(table.rename('db/src/def.hdbtable: TABLE ord|ers', 'sales').files['web/t.xsjs'], `var T = XSDS.$defineEntity('T', 'sales');`);
+});
+
+// ---------------------------------------------------------------------------
+// OData services, table data, table imports, analytic privileges
+// ---------------------------------------------------------------------------
+
+test('OData: entity sets, link tables and procedures; an entity set without `as` keeps its name', () => {
+  const service = (orders: string, check: string, links: string): string =>
+    [
+      'service namespace "acme.shop" {',
+      `  "acme.shop::${orders}";`,
+      `  entity "acme.shop::${orders}" as "Orders"`,
+      `    create using "acme.shop::${check}"`,
+      `    update events (before "acme.shop::${check}", after "acme.shop:exits.xsjslib::${check}");`,
+      '  "acme.other::ORDERS" as "Other";',
+      '  // "acme.shop::ORDERS";',
+      `  association "Links" principal "Orders"("ID") multiplicity "*" dependent "Orders"("ID") multiplicity "*" over "acme.shop::${links}" principal ("A") dependent ("B");`,
+      '}',
+      'settings { support null; }',
+    ].join('\n');
+  const ws = new Workspace({
+    'src/tables.hdbtable': 'COLUMN TABLE "acme.shop::ORDERS" (ID INTEGER)',
+    'src/links.hdbtable': 'COLUMN TABLE "acme.shop::LINKS" (A INTEGER, B INTEGER)',
+    'src/procs.hdbprocedure': 'PROCEDURE "acme.shop::P_CHECK" () AS BEGIN END',
+    'src/shop.xsodata': service('ORDERS', 'P_CHECK', 'LINKS'),
+  });
+  const kept = (name: string): string => service(`${name}" as "ORDERS`, 'P_CHECK', 'LINKS').replace(`entity "acme.shop::${name}" as "ORDERS" as "Orders"`, `entity "acme.shop::${name}" as "Orders"`);
+  const { files, confirm } = ws.rename('src/tables.hdbtable: "acme.shop::OR|DERS"', 'SALES');
+  assert.deepEqual(confirm, []);
+  assert.equal(files['src/shop.xsodata'], kept('SALES'));
+  // the procedures of `using` and `events`, not the XSJS exit; the link table, which has no entity set of its own
+  assert.equal(ws.rename('src/procs.hdbprocedure: "acme.shop::P_CH|ECK"', 'P_VALIDATE').files['src/shop.xsodata'], service('ORDERS', 'P_VALIDATE', 'LINKS').replace('xsjslib::P_VALIDATE', 'xsjslib::P_CHECK'));
+  assert.equal(ws.rename('src/links.hdbtable: "acme.shop::LI|NKS"', 'PAIRS').files['src/shop.xsodata'], service('ORDERS', 'P_CHECK', 'PAIRS'));
+  // both features start in the service; the names of entity sets, associations and exits are no objects
+  assert.deepEqual(ws.references('src/shop.xsodata: "acme.shop::OR|DERS";', false), ['src/shop.xsodata:2 "acme.shop::ORDERS"', 'src/shop.xsodata:3 "acme.shop::ORDERS"']);
+  assert.equal(ws.rename('src/shop.xsodata: entity "acme.shop::OR|DERS"', 'SALES').files['src/shop.xsodata'], kept('SALES'));
+  assert.equal(ws.prepare('src/shop.xsodata: entity "acme.shop::OR|DERS"'), 'ORDERS');
+  assert.equal(ws.prepare('src/shop.xsodata: as "Ord|ers"'), "This element can't be renamed.");
+  assert.equal(ws.prepare('src/shop.xsodata: association "Li|nks"'), "This element can't be renamed.");
+  assert.equal(ws.prepare('src/shop.xsodata: exits.xsjslib::P_CH|ECK'), "This element can't be renamed.");
+  assert.equal(ws.prepare('src/shop.xsodata: "acme.other::OR|DERS"'), "No file of the workspace defines 'ORDERS'.");
+  assert.equal(ws.prepare('src/shop.xsodata: entity "acme.shop::OR|DERS"', false), 'Renaming database objects needs the workspace index.');
+  // the escapes of a string; an entity set name with a quote
+  const escaped = new Workspace({ 'def.hdbtable': 'COLUMN TABLE "acme.shop::A\\B" (ID INTEGER)', 's.xsodata': 'service { "acme.shop::A\\\\B"; }' });
+  assert.equal(escaped.rename('s.xsodata: "acme.shop::A|', 'C"D').files['s.xsodata'], 'service { "acme.shop::C\\"D" as "A\\\\B"; }');
+  assert.equal(escaped.rename('s.xsodata: "acme.shop::A|', 'C"D').files['def.hdbtable'], 'COLUMN TABLE "acme.shop::C""D" (ID INTEGER)');
+});
+
+test('OData [XSC]: catalog names with a schema, and files of the repository', () => {
+  const ws = new Workspace({
+    'demo/sales/ORDERS.hdbtable': 'table.schemaName = "S";\ntable.columns = [{name = "ID"; sqlType = INTEGER;}];',
+    'demo/sales/svc.xsodata': [
+      'service {',
+      '  "demo.sales/ORDERS.hdbtable";',
+      '  "demo.sales/ORDERS.hdbtable" as "Orders" keys generate local "GEN_ID";',
+      '  "demo.hr/ORDERS.hdbtable" as "HrOrders";',
+      '  "demo.sales/ORDERS.hdbview" as "View";',
+      '  "S"."demo.sales::ORDERS" as "Catalog";',
+      '  "X"."demo.sales::ORDERS" as "Elsewhere";',
+      '  "demo.sales/ORDERS" as "NoSuffix";',
+      '}',
+    ].join('\n'),
+  });
+  const { files, confirm } = ws.rename('demo/sales/svc.xsodata: "S"."demo.sales::OR|DERS"', 'SALES');
+  assert.deepEqual(confirm, []);
+  assert.deepEqual(files['demo/sales/svc.xsodata'].split('\n'), [
+    'service {',
+    '  "demo.sales/SALES.hdbtable" as "ORDERS";',
+    '  "demo.sales/SALES.hdbtable" as "Orders" keys generate local "GEN_ID";',
+    '  "demo.hr/ORDERS.hdbtable" as "HrOrders";',
+    '  "demo.sales/ORDERS.hdbview" as "View";',
+    '  "S"."demo.sales::SALES" as "Catalog";',
+    '  "X"."demo.sales::ORDERS" as "Elsewhere";',
+    '  "demo.sales/ORDERS" as "NoSuffix";',
+    '}',
+  ]);
+  assert.ok('demo/sales/SALES.hdbtable' in files);
+  // an entry that names the file is a reference, and starts both features
+  assert.deepEqual(ws.references('demo/sales/svc.xsodata: "demo.sales/OR|DERS.hdbtable";', false), [
+    'demo/sales/svc.xsodata:2 ORDERS',
+    'demo/sales/svc.xsodata:3 ORDERS',
+    'demo/sales/svc.xsodata:6 "demo.sales::ORDERS"',
+  ]);
+  assert.equal(ws.prepare('demo/sales/svc.xsodata: "demo.sales/OR|DERS.hdbtable";'), 'ORDERS');
+  assert.equal(ws.rename('demo/sales/svc.xsodata: "demo.sales/OR|DERS.hdbtable";', 'SALES').files['demo/sales/svc.xsodata'], files['demo/sales/svc.xsodata']);
+  assert.equal(ws.prepare('demo/sales/svc.xsodata: "demo.sales/OR|DERS.hdbview"'), "No file of the workspace defines 'ORDERS'.");
+  assert.equal(ws.prepare('demo/sales/svc.xsodata: "demo.sales/OR|DERS" as'), "This element can't be renamed.");
+  // a Classic role names the file too
+  const role = new Workspace({ 'demo/sales/ORDERS.hdbtable': 'table.schemaName = "S";', 'demo/R.hdbrole': 'role demo::R {\n  sql object demo.sales:ORDERS.hdbtable: SELECT;\n}' });
+  assert.deepEqual(role.references('demo/R.hdbrole: demo.sales:OR|DERS', false), ['demo/R.hdbrole:2 ORDERS']);
+});
+
+test('table data: target_table as a name and as a SQL name', () => {
+  const data = (name: string, quoted: string, plain = `acme.shop::${name}`): string =>
+    JSON.stringify({
+      format_version: 1,
+      imports: [
+        { target_table: plain, source_data: { data_type: 'CSV', file_name: 'acme.shop::ORDERS.csv' } },
+        { target_table: `"acme.shop::${quoted}"` },
+        { target_table: '"S"."acme.shop::ORDERS"' },
+        { target_table: 'acme.other::ORDERS' },
+        { target_table: '#ORDERS' },
+        { target_table: 1 },
+        { target_table: 'acme.shop::Sales.ORDERS' },
+      ],
+    });
+  const ws = new Workspace({
+    'db/src/tables.hdbtable': 'COLUMN TABLE "acme.shop::ORDERS" (ID INTEGER)',
+    'db/src/data.hdbtabledata': data('ORDERS', 'ORDERS'),
+    'db/src/model.hdbcds': 'namespace acme.shop;\ncontext Sales {\n  entity ORDERS { key ID : Integer; };\n};',
+  });
+  const { files, confirm } = ws.rename('db/src/tables.hdbtable: "acme.shop::OR|DERS"', 'SALES');
+  assert.deepEqual(confirm, []);
+  assert.equal(files['db/src/data.hdbtabledata'], data('SALES', 'SALES'));
+  assert.equal(ws.rename('db/src/tables.hdbtable: "acme.shop::OR|DERS"', 'A"B').files['db/src/data.hdbtabledata'], data('A"B', 'A""B', '"acme.shop::A""B"'));
+  assert.equal(ws.prepare('db/src/data.hdbtabledata: "target_table":"acme.shop::OR|DERS"'), 'ORDERS');
+  assert.equal(ws.prepare('db/src/data.hdbtabledata: "#ORD|ERS"'), "This element can't be renamed.");
+  assert.equal(ws.prepare('db/src/data.hdbtabledata: "acme.shop::OR|DERS.csv"'), "This element can't be renamed.");
+  // a CDS entity by its run-time name
+  assert.match(ws.rename('db/src/model.hdbcds: entity OR|DERS', 'LINES').files['db/src/data.hdbtabledata'], /"target_table":"acme\.shop::Sales\.LINES"/);
+});
+
+test('table imports [XSC]: table with its schema, hdbtable and cdstable', () => {
+  const load = (name: string): string =>
+    [
+      'import = [',
+      `  { table = "demo.sales::${name}"; schema = "S"; file = "demo.sales:orders.csv"; header = false; },`,
+      `  { hdbtable = "demo.sales::${name}"; file = "demo.sales:orders.csv"; },`,
+      `  { cdstable = "demo.sales::${name}"; file = "demo.sales:orders.csv"; },`,
+      '  { table = "demo.sales::ORDERS"; schema = "X"; file = "demo.sales:orders.csv"; },',
+      '  { hdbtable = "demo.hr::ORDERS"; file = "demo.sales:orders.csv"; }',
+      '];',
+    ].join('\n');
+  const ws = new Workspace({ 'demo/sales/ORDERS.hdbtable': 'table.schemaName = "S";', 'demo/sales/load.hdbti': load('ORDERS') });
+  const { files, confirm } = ws.rename('demo/sales/load.hdbti: hdbtable = "demo.sales::OR|DERS"', 'SALES');
+  assert.deepEqual(confirm, []);
+  assert.deepEqual(files, { 'demo/sales/SALES.hdbtable': 'table.schemaName = "S";', 'demo/sales/load.hdbti': load('SALES') });
+  assert.equal(ws.prepare('demo/sales/load.hdbti: file = "demo.sales:or|ders.csv"'), "This element can't be renamed.");
+  assert.equal(ws.prepare('demo/sales/load.hdbti: "demo.hr::OR|DERS"'), "No file of the workspace defines 'ORDERS'.");
+});
+
+test('analytic privileges: secured models without wildcards', () => {
+  const view = '<Calculation:scenario id="a::CV"><dataSources/></Calculation:scenario>';
+  const privilege = [
+    '<Privilege:analyticPrivilege id="a::AP" privilegeType="SQL_ANALYTIC_PRIVILEGE">',
+    '  <securedModels>',
+    '    <modelUri>a::CV</modelUri>',
+    '    <modelUri useWildCards="true" including="true">a::CV</modelUri>',
+    '    <modelUri>a::OTHER</modelUri>',
+    '  </securedModels>',
+    '</Privilege:analyticPrivilege>',
+  ].join('\n');
+  const ws = new Workspace({ 'src/CV.hdbcalculationview': view, 'src/AP.hdbanalyticprivilege': privilege });
+  assert.deepEqual(ws.references('src/CV.hdbcalculationview: "a::C|V"', false), ['src/AP.hdbanalyticprivilege:3 a::CV']);
+  assert.equal(ws.prepare('src/AP.hdbanalyticprivilege: <modelUri>a::C|V'), "Calculation views can't be renamed yet.");
+  assert.equal(ws.prepare('src/AP.hdbanalyticprivilege: "true">a::C|V'), "This element can't be renamed.");
 });
