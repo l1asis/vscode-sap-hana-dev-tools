@@ -4,13 +4,16 @@
  * given twice, a value that is no variable for an `OUT` or `INOUT` parameter, a table for a scalar parameter or the
  * reverse, and a scalar type that does not convert.
  *
- * Reads the calls and symbols of the SQLScript resolver (`sqlscript-symbols.ts`), the callee of
+ * Reads the calls and symbols of the SQLScript resolver (`sqlscript-symbols.ts`), the top-level calls of a script
+ * (`script-calls.ts`, §11.5), the callee of
  * `sqlscript-callees.ts` (a procedure of the file, else of the workspace schema index), the kinds of
  * `sqlscript-kinds.ts` and the conversion catalog of `sqlscript-types.ts`. Anything whose callee, kind or type is
  * not certain stays silent.
  *
  * Spec: `docs/specs/diagnostics/type-rules.md` §11.
  */
+import { RESERVED } from '../formatter/keywords';
+import { scriptCalls } from './script-calls';
 import { calleesOf, type CalleeParameter, type Callees, type CalleeSource } from './sqlscript-callees';
 import { SymbolKinds, type Known } from './sqlscript-kinds';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
@@ -48,10 +51,10 @@ class CallChecker extends SymbolKinds {
     return this.table.text.slice(symbol.nameStart, symbol.nameEnd);
   }
 
-  run(): void {
+  run(top: readonly SqlScriptCall[]): void {
     const { callees } = this;
     if (!callees) return;
-    for (const call of this.table.calls) {
+    for (const call of [...this.table.calls, ...top]) {
       if (call.routine.inLibrary || callees.isConditional(call.routine)) continue;
       if (call.args.some((a) => a.value.start === a.value.end)) continue;
       const callee = callees.of(call);
@@ -110,11 +113,14 @@ class CallChecker extends SymbolKinds {
       }
     }
 
-    for (const [arg, param] of bound) this.argument(proc, arg, param);
+    for (const [arg, param] of bound) this.argument(call, proc, arg, param);
   }
 
-  /** How the argument is written (§11.3): the tokens of the value as they stand, parentheses kept. */
-  private formOf(arg: SqlScriptCallArg): Form {
+  /**
+   * How the argument is written (§11.3): the tokens of the value as they stand, parentheses kept. At the top level of a
+   * script (§11.5) every name that is no reserved word is a name, and a `:<name>` a client's named parameter.
+   */
+  private formOf(call: SqlScriptCall, arg: SqlScriptCallArg): Form {
     const a = this.indexOf.get(arg.value.start);
     if (a === undefined) return 'value';
     let b = a;
@@ -122,6 +128,7 @@ class CallChecker extends SymbolKinds {
     const t = this.code[a];
     if (b - a === 1 && t.text === '?') return 'marker';
     if ((b - a === 1 && t.type === 'var') || (b - a === 2 && t.text === ':' && this.code[a + 1].type === 'qident')) return 'reference';
+    if (call.script && this.isObjectName(a, b)) return 'name';
     if (b - a === 1 && (t.type === 'word' || t.type === 'qident')) {
       // A name the resolver links, or one that the call binds as a new table variable.
       if (this.singleReference(a, b)) return 'name';
@@ -130,18 +137,33 @@ class CallChecker extends SymbolKinds {
     return 'value';
   }
 
+  /** `[<database>.][<schema>.]<name>` in the tokens `[a, b)`, no part a reserved word: a table or view at the top level (§11.5). */
+  private isObjectName(a: number, b: number): boolean {
+    if ((b - a) % 2 === 0 || b - a > 5) return false;
+    for (let k = a; k < b; k++) {
+      const t = this.code[k];
+      const ok = (k - a) % 2 === 1 ? t.text === '.' : t.type === 'qident' || (t.type === 'word' && !RESERVED.has(t.text.toUpperCase()));
+      if (!ok) return false;
+    }
+    return true;
+  }
+
   /** Rows 5 – 7 of §11.4 for one argument and the parameter it binds. */
-  private argument(proc: string, arg: SqlScriptCallArg, param: CalleeParameter): void {
+  private argument(call: SqlScriptCall, proc: string, arg: SqlScriptCallArg, param: CalleeParameter): void {
     const { mode } = param;
     const pname = param.label;
-    const form = this.formOf(arg);
+    const form = this.formOf(call, arg);
     if (form === 'marker' || (form === 'name' && mode === 'IN')) return;
+    // A client's call (§11.5): names and named parameters are not checked.
+    if (call.script && form !== 'value') return;
 
-    // Row 5: an output needs a variable.
+    // Row 5: an output needs a variable; `WITH OVERVIEW` takes `NULL` for one, which makes a temporary table.
     if (form === 'value' && mode !== 'IN') {
+      if (call.script?.overview && mode === 'OUT' && /^NULL$/i.test(this.table.text.slice(arg.value.start, arg.value.end))) return;
       const raw = this.table.text.slice(arg.value.start, arg.value.end).replace(/\s+/g, ' ');
       const shown = raw.length > 40 ? `${raw.slice(0, 39)}…` : raw;
-      this.report(arg.value.start, arg.value.end, `${mode} parameter '${pname}' of ${proc} needs a variable that receives its value, not ${shown}.`);
+      const receiver = call.script ? 'a parameter marker (?)' : 'a variable';
+      this.report(arg.value.start, arg.value.end, `${mode} parameter '${pname}' of ${proc} needs ${receiver} that receives its value, not ${shown}.`);
       return;
     }
 
@@ -204,15 +226,18 @@ class CallChecker extends SymbolKinds {
 
 /**
  * Adds the `HANA-LINT-410` findings of `text` to `out` (type-rules.md §11). `source`: the workspace schema index,
- * for procedures of other files (§11.2).
+ * for procedures of other files (§11.2). `script`: `text` is an `.sql` script, whose top-level calls count (§11.5).
  */
 export function checkCallArguments(
   text: string,
   platforms: TargetPlatforms | undefined,
   out: AnalyzerDiagnostic[],
-  source?: CalleeSource
+  source?: CalleeSource,
+  script = false
 ): void {
   const table = sqlScriptSymbolsOf(text);
-  if (table.calls.length === 0) return;
-  new CallChecker(table, platforms, calleesOf(table, source), out).run();
+  // Top-level calls name procedures of the index only (§11.5).
+  const top = script && source ? scriptCalls(table) : [];
+  if (table.calls.length === 0 && top.length === 0) return;
+  new CallChecker(table, platforms, calleesOf(table, source), out).run(top);
 }

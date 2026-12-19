@@ -75,8 +75,13 @@ export interface SqlScriptCall {
   readonly nameStart: number;
   readonly nameEnd: number;
   readonly args: readonly SqlScriptCallArg[];
-  /** The routine whose body holds the call. */
+  /** The routine whose body holds the call; a stand-in without a body for a top-level call of a script. */
   readonly routine: SqlScriptRoutine;
+  /**
+   * A top-level `CALL` of a script (`script-calls.ts`, type-rules.md §11.5): the schema of the last `SET SCHEMA` before
+   * it, and whether it ends `WITH OVERVIEW`. Absent for a call in a routine body.
+   */
+  readonly script?: { readonly schema?: string; readonly overview: boolean };
 }
 
 export interface SqlScriptCallArg {

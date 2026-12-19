@@ -1739,7 +1739,7 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
     checkDeclarations(text, diagnostics, callees);
     checkValueKinds(text, platforms, diagnostics, callees);
     checkLiteralValues(text, platforms, diagnostics, callees);
-    checkCallArguments(text, platforms, diagnostics, callees);
+    checkCallArguments(text, platforms, diagnostics, callees, (languageId === 'hanasql' || languageId === 'sql') && !ctx.embeddedQuery);
     checkFunctionArguments(text, platforms, diagnostics, callees);
     checkTableInserts(text, platforms, diagnostics, callees);
     checkTypeNames(text, diagnostics, callees);
