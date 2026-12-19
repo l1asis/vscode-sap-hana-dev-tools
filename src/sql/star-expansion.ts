@@ -52,7 +52,7 @@ export function starExpansionOptions(o: ResolvedFormatterOptions, tabSize: numbe
 export interface StarExpansion {
   readonly title: string;
   readonly edits: readonly TextEditSpan[];
-  /** The offset of the expanded `*`. */
+  /** The offset of the expanded `*`; for `Expand all * into columns`, of the first `*` of the list. */
   readonly star: number;
 }
 
@@ -64,6 +64,7 @@ export interface StarExpansionAction extends StarExpansion {
 }
 
 export const STAR_EXPANSION_TITLE = 'Expand * into columns';
+export const STAR_EXPANSION_ALL_TITLE = 'Expand all * into columns';
 
 const PLAIN = /^[A-Z_][A-Z0-9_#$]*$/;
 const isComment = (t: Token): boolean => t.type === 'lineComment' || t.type === 'blockComment';
@@ -191,10 +192,52 @@ export function expandStarRefactor(
   return { title: STAR_EXPANSION_TITLE, edits: [edit], star: code[star].start };
 }
 
+/** The offsets of the `*` of every star item of the select list that holds the `*` at `at`. */
+function starsOfList(text: string, at: number): number[] {
+  const code = tokenize(text, { collapseFormatOff: false }).filter((t) => !isComment(t));
+  const star = code.findIndex((t) => t.start === at && t.text === '*');
+  if (star < 0) return [];
+  let first = star;
+  while (code[first - 1]?.text === '.' && isName(code[first - 2])) first -= 2;
+  const select = selectBefore(code, first);
+  if (select < 0) return [];
+  return readSelect(code, select)
+    .value.items.flatMap((item) => (item.kind === 'star' && item.start !== undefined ? [item.start] : []));
+}
+
 /**
- * The actions for the cursor or selection `[start, end)` (§12.2): a QuickFix for each range of `diagnosed` (the
- * `HANA-PERF-004` diagnostics of the request), which expands the `*` its range ends with, and the refactor at the
- * cursor unless a QuickFix expands the same `*`. `kinds`: the kinds the request accepts.
+ * `Expand all * into columns` for the select list that holds the `*` at offset `at` (§12.2), or `null` when the list
+ * has fewer than two star items or one of them cannot be expanded. The items are expanded from left to right, each on
+ * the text that the items before it give; the result is one edit.
+ */
+export function expandAllStarsRefactor(text: string, at: number, index: SchemaIndex, options: StarExpansionOptions): StarExpansion | null {
+  const stars = starsOfList(text, at);
+  if (stars.length < 2 || !stars.includes(at)) return null;
+  let out = text;
+  for (const star of stars) {
+    // every edit ends before the next item, so a later `*` moves by the change in length
+    const now = star + out.length - text.length;
+    const one = expandStarRefactor(out, now, now + 1, index, options);
+    if (!one || one.star !== now) return null;
+    for (const e of [...one.edits].sort((a, b) => b.start - a.start)) out = out.slice(0, e.start) + e.newText + out.slice(e.end);
+  }
+  let head = 0;
+  while (head < text.length && head < out.length && text[head] === out[head]) head++;
+  let tail = 0;
+  while (tail < text.length - head && tail < out.length - head && text[text.length - 1 - tail] === out[out.length - 1 - tail]) tail++;
+  return {
+    title: STAR_EXPANSION_ALL_TITLE,
+    edits: [{ start: head, end: text.length - tail, newText: out.slice(head, out.length - tail) }],
+    star: stars[0],
+  };
+}
+
+/**
+ * The actions for the cursor or selection `[start, end)` (§12.2). For each range of `diagnosed` (the `HANA-PERF-004`
+ * diagnostics of the request), a QuickFix: `Expand all * into columns` for its list when that list has several star
+ * items that can all be expanded, otherwise `Expand * into columns` for the `*` its range ends with. Then the refactors
+ * at the cursor, `Expand * into columns` and `Expand all * into columns`, without those whose edit a QuickFix makes.
+ * `kinds`: the kinds the request accepts.
  */
 export function starExpansionActions(
   text: string,
@@ -206,21 +249,35 @@ export function starExpansionActions(
   options: StarExpansionOptions
 ): StarExpansionAction[] {
   const actions: StarExpansionAction[] = [];
-  const fixed = new Set<number>();
+  /** The `*` that a one-star QuickFix expands. */
+  const fixedStars = new Set<number>();
+  /** The first `*` of the lists that an all-star QuickFix expands. */
+  const fixedLists = new Set<number>();
   if (kinds.quickfix) {
     diagnosed.forEach((d, diagnostic) => {
       const at = d.end - 1;
       // a range of an older analysis may no longer end at the `*`
-      if (at < d.start || text[at] !== '*' || fixed.has(at)) return;
+      if (at < d.start || text[at] !== '*' || fixedStars.has(at)) return;
+      const all = expandAllStarsRefactor(text, at, index, options);
+      if (all) {
+        if (fixedLists.has(all.star)) return;
+        fixedLists.add(all.star);
+        actions.push({ ...all, kind: 'quickfix', diagnostic });
+        return;
+      }
       const fix = expandStarRefactor(text, at, d.end, index, options);
       if (!fix || fix.star !== at) return;
-      fixed.add(at);
+      fixedStars.add(at);
       actions.push({ ...fix, kind: 'quickfix', diagnostic });
     });
   }
   if (kinds.refactor) {
     const refactor = expandStarRefactor(text, start, end, index, options);
-    if (refactor && !fixed.has(refactor.star)) actions.push({ ...refactor, kind: 'refactor' });
+    if (refactor) {
+      if (!fixedStars.has(refactor.star)) actions.push({ ...refactor, kind: 'refactor' });
+      const all = expandAllStarsRefactor(text, refactor.star, index, options);
+      if (all && !fixedLists.has(all.star)) actions.push({ ...all, kind: 'refactor' });
+    }
   }
   return actions;
 }
