@@ -161,6 +161,22 @@ test('extract: library members and access modes', () => {
   );
 });
 
+test('extract: library variables, not the variables of members', () => {
+  const text = `LIBRARY l AS BEGIN
+    PUBLIC VARIABLE pv CONSTANT INT = 1;
+    PRIVATE VARIABLE "Count" INT;
+    VARIABLE bare INT;
+    PUBLIC PROCEDURE p () AS BEGIN DECLARE local INT; VARIABLE = 1; END;
+    PUBLIC VARIABLE late INT;
+  END`;
+  const lib = one('hdblibrary', text);
+  assert.deepEqual(
+    lib.variables?.map((v) => `${v.access} ${v.name} ${text.slice(v.nameStart, v.nameEnd)}`),
+    ['PUBLIC PV pv', 'PRIVATE Count "Count"', 'null BARE bare', 'PUBLIC LATE late']
+  );
+  assert.equal(one('hdbprocedure', 'PROCEDURE p AS BEGIN END').variables, undefined);
+});
+
 test('extract: CDS contexts, entities, views, @Schema; virtual elements and associations skipped', () => {
   const objects = extract(
     'hdbdd',

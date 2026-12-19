@@ -620,6 +620,129 @@ test('a parameter of a function and of a library member', () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// Library members
+// ---------------------------------------------------------------------------
+
+/** A library with a variable, a private procedure, functions that call each other and a call before its member. */
+const LIBRARY = (bound = 'bound', maxval = 'maxval', note = 'note'): string =>
+  [
+    'LIBRARY "app::lib" AS BEGIN',
+    `  PUBLIC VARIABLE ${maxval} INT = 10;`,
+    `  PRIVATE PROCEDURE ${note} (IN m INT) AS BEGIN END;`,
+    `  PUBLIC FUNCTION early (IN i INT) RETURNS r INT AS BEGIN r = bound(:i); END;`,
+    `  PUBLIC FUNCTION ${bound} (IN i INT) RETURNS r INT AS BEGIN r = :${maxval}; CALL ${note}(:i); END;`,
+    `  PUBLIC PROCEDURE run (OUT o INT) AS BEGIN o = ${bound}(1) + "app::lib":${maxval}; CALL ${note}(m => 1); CALL helper(); END;`,
+    'END',
+  ].join('\n');
+
+const USER = (bound = 'bound', maxval = 'maxval'): string =>
+  [
+    'PROCEDURE q (OUT o INT) AS BEGIN',
+    '  USING "app::lib" AS u;',
+    `  DECLARE maxval INT = u:${maxval};`,
+    `  o = u:${bound}(:maxval) + "app::lib":${bound}(1) + other:bound(1) + syn:${bound}(1);`,
+    `  u:${maxval} = 3;`,
+    `  EXEC 'SELECT "app::lib":${bound}(1) FROM dummy';`,
+    'END',
+  ].join('\n');
+
+const MEMBERS: Files = {
+  'l.hdblibrary': LIBRARY(),
+  'q.hdbprocedure': USER(),
+  'other.hdblibrary': 'LIBRARY other AS BEGIN PUBLIC FUNCTION bound (IN i INT) RETURNS r INT AS BEGIN r = :i; END; END',
+  'bound.hdbfunction': 'FUNCTION bound (IN i INT) RETURNS r INT AS BEGIN r = :i; END',
+  'syn.hdbsynonym': '{ "SYN": { "target": { "object": "app::lib" } } }',
+};
+
+test('library members: references from the header, a qualified name, an alias, a synonym and a call in the library', () => {
+  const ws = new Workspace(MEMBERS);
+  const bound = ['l.hdblibrary:5 bound', 'l.hdblibrary:6 bound', 'q.hdbprocedure:4 bound', 'q.hdbprocedure:4 bound', 'q.hdbprocedure:4 bound', 'q.hdbprocedure:6 bound'];
+  for (const cursor of ['l.hdblibrary: FUNCTION bo|und', 'l.hdblibrary: o = bo|und', 'q.hdbprocedure: u:bo|und', 'q.hdbprocedure: "app::lib":bo|und(1) +', 'q.hdbprocedure: syn:b|ound']) {
+    assert.deepEqual(ws.references(cursor), bound, cursor);
+  }
+  assert.deepEqual(ws.references('q.hdbprocedure: u:bo|und', false), bound.slice(1));
+  // the call before the member and the member of another library are other functions
+  assert.deepEqual(ws.references('bound.hdbfunction: FUNCTION bo|und'), ['l.hdblibrary:4 bound', 'bound.hdbfunction:1 bound']);
+  assert.deepEqual(ws.references('q.hdbprocedure: other:bo|und'), ['q.hdbprocedure:4 bound', 'other.hdblibrary:1 bound']);
+  assert.deepEqual(ws.rename('bound.hdbfunction: FUNCTION bo|und', 'total').files, {
+    'l.hdblibrary': LIBRARY().replace('r = bound(:i)', 'r = total(:i)'),
+    'total.hdbfunction': 'FUNCTION total (IN i INT) RETURNS r INT AS BEGIN r = :i; END',
+  });
+  // a private member: its calls in the library
+  assert.deepEqual(ws.references('l.hdblibrary: PROCEDURE n|ote'), ['l.hdblibrary:3 note', 'l.hdblibrary:5 note', 'l.hdblibrary:6 note']);
+  assert.equal(ws.prepare('q.hdbprocedure: u:bo|und'), 'bound');
+  assert.equal(ws.prepare('l.hdblibrary: FUNCTION bo|und'), 'bound');
+});
+
+test('library members: rename of a function updates the header, the calls and the qualified names', () => {
+  const ws = new Workspace(MEMBERS);
+  const want = { 'l.hdblibrary': LIBRARY('clamp'), 'q.hdbprocedure': USER('clamp') };
+  for (const cursor of ['l.hdblibrary: FUNCTION bo|und', 'q.hdbprocedure: u:bo|und']) {
+    const { files, confirm } = ws.rename(cursor, 'clamp');
+    assert.deepEqual(files, want, cursor);
+    assert.deepEqual(confirm, ['q.hdbprocedure:6 Dynamic SQL string']);
+  }
+  assert.deepEqual(ws.rename('l.hdblibrary: PROCEDURE n|ote', 'trace').files, { 'l.hdblibrary': LIBRARY('bound', 'maxval', 'trace') });
+  // a quoted new name, and a new name in another letter case
+  assert.match(ws.rename('q.hdbprocedure: u:bo|und', '"Clamp"').files['q.hdbprocedure'], /u:"Clamp"\(:maxval\) \+ "app::lib":"Clamp"\(1\)/);
+  assert.match(ws.rename('q.hdbprocedure: u:bo|und', 'BOUND').files['l.hdblibrary'], /FUNCTION BOUND \(/);
+});
+
+test('library members: rename of a variable updates the library and the qualified names, and no local symbol', () => {
+  const ws = new Workspace(MEMBERS);
+  const want = { 'l.hdblibrary': LIBRARY('bound', 'cap'), 'q.hdbprocedure': USER('bound', 'cap') };
+  for (const cursor of ['l.hdblibrary: VARIABLE max|val', 'l.hdblibrary: r = :max|val', 'l.hdblibrary: "app::lib":max|val', 'q.hdbprocedure: u:max|val;']) {
+    assert.deepEqual(ws.rename(cursor, 'cap'), { files: want, confirm: [] }, cursor);
+  }
+  assert.deepEqual(ws.references('q.hdbprocedure: u:max|val;'), [
+    'l.hdblibrary:2 maxval', 'l.hdblibrary:5 maxval', 'l.hdblibrary:6 maxval', 'q.hdbprocedure:3 maxval', 'q.hdbprocedure:5 maxval',
+  ]);
+  assert.equal(ws.prepare('q.hdbprocedure: u:max|val;'), 'maxval');
+  // the variable is renamed in its library by the rules of local symbols
+  const hidden = new Workspace({ ...MEMBERS, 'l.hdblibrary': LIBRARY().replace('AS BEGIN r = :maxval', 'AS BEGIN DECLARE cap INT; r = :maxval') });
+  assert.equal(hidden.refused('q.hdbprocedure: u:max|val;', 'cap'), "'cap' is declared in an inner block and would hide the renamed symbol at line 5.");
+});
+
+test('library members: refusals', () => {
+  const ws = new Workspace(MEMBERS);
+  assert.equal(ws.refused('q.hdbprocedure: u:bo|und', 'run'), "The library already has a member 'run'.");
+  assert.equal(ws.refused('q.hdbprocedure: u:bo|und', 'MaxVal'), "The library already has a member 'MaxVal'.");
+  assert.equal(ws.refused('l.hdblibrary: VARIABLE max|val', 'note'), "The library already has a member 'note'.");
+  assert.equal(ws.refused('q.hdbprocedure: u:bo|und', 'a b'), "'a b' is not a valid SQLScript identifier. Put it in double quotes.");
+  // a later member calls `helper` of the schema; once a member before it has the name, the call finds the member
+  assert.equal(ws.refused('l.hdblibrary: PROCEDURE n|ote', 'helper'), "'helper' would change how line 6 of l.hdblibrary is read.");
+  assert.equal(ws.refused('l.hdblibrary: FUNCTION bo|und', 'helper'), "'helper' would change how line 6 of l.hdblibrary is read.");
+  // `run` is the last member: no member calls it without the library's name
+  assert.deepEqual(ws.rename('l.hdblibrary: PROCEDURE r|un', 'helper').files, { 'l.hdblibrary': LIBRARY().replace('PROCEDURE run', 'PROCEDURE helper') });
+  // a member that the library does not have, and a library that several files define
+  const unknown = new Workspace({ ...MEMBERS, 'z.sql': 'DO BEGIN DECLARE v INT = "app::lib":nothing() + nolib:bound(); END;' });
+  assert.equal(unknown.prepare('z.sql: :noth|ing'), "This element can't be renamed.");
+  assert.equal(unknown.prepare('z.sql: nolib:bo|und'), "This element can't be renamed.");
+  const twice = new Workspace({ ...MEMBERS, 'm.hdblibrary': 'LIBRARY "app::lib" AS BEGIN PUBLIC FUNCTION bound () RETURNS r INT AS BEGIN r = 1; END; END' });
+  assert.equal(twice.prepare('q.hdbprocedure: u:bo|und'), "'lib' may be one of several objects: l.hdblibrary, m.hdblibrary. Rename it where it is defined.");
+});
+
+test('library members: quoted, schema-qualified and script libraries', () => {
+  const script = (member: string): string =>
+    [
+      'CREATE LIBRARY s."Lib" AS BEGIN PUBLIC FUNCTION "Get" () RETURNS r INT AS BEGIN r = 1; END; PUBLIC FUNCTION ' + member + ' () RETURNS r INT AS BEGIN r = "Get"(); END; END;',
+      `DO BEGIN DECLARE v INT = s."Lib":${member}() + s."Lib":"Get"(); END;`,
+    ].join('\n');
+  const ws = new Workspace({ 'a.sql': script('f') });
+  assert.deepEqual(ws.references('a.sql: s."Lib":|f()'), ['a.sql:1 f', 'a.sql:2 f']);
+  assert.deepEqual(ws.rename('a.sql: s."Lib":|f()', 'g').files, { 'a.sql': script('g') });
+  assert.deepEqual(ws.references('a.sql: s."Lib":"G|et"'), ['a.sql:1 "Get"', 'a.sql:1 "Get"', 'a.sql:2 "Get"']);
+  assert.equal(ws.prepare('a.sql: s."Lib":"G|et"'), 'Get');
+  assert.equal(ws.rename('a.sql: s."Lib":"G|et"', 'fetch').files['a.sql'], script('f').replace(/"Get"/g, '"FETCH"'));
+});
+
+test('library members: without the index, a member is an object name', () => {
+  const ws = new Workspace(MEMBERS);
+  assert.equal(ws.prepare('q.hdbprocedure: u:bo|und', false), 'Renaming database objects needs the workspace index.');
+  assert.equal(ws.prepare('l.hdblibrary: o = bo|und', false), 'Renaming database objects needs the workspace index.');
+});
+
 test('incomplete files give what they hold and do not throw', () => {
   const ws = new Workspace({ [ORDERS[0]]: ORDERS[1] });
   const texts: Files = {
