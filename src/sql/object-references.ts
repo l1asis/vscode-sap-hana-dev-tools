@@ -8,6 +8,8 @@ import { CDS_LANGUAGES } from '../analyzer/cds-columns';
 import { INVALID_FILE_NAME } from '../analyzer/object-name';
 import {
   baseNameOf,
+  type IndexedMember,
+  type IndexedVariable,
   folderIsPackage,
   fullNameOf,
   normalizeNamePart,
@@ -17,19 +19,30 @@ import {
   type ObjectReference,
   type SchemaIndex,
 } from '../analyzer/schema-index';
-import { findSqlScriptReferences, parseNewName, RENAME_MESSAGES, renameSqlScriptSymbol, sqlScriptParameterAt, sqlScriptSymbolsOf } from '../analyzer/sqlscript-rename';
+import {
+  findSqlScriptReferences,
+  parseNewName,
+  RENAME_MESSAGES,
+  renameSqlScriptSymbol,
+  sqlScriptLibraryVariableAt,
+  sqlScriptParameterAt,
+  sqlScriptSymbolsOf,
+} from '../analyzer/sqlscript-rename';
 import { isKeyValueArtifact } from '../formatter/detect';
 import { SQL_INTELLISENSE_LANGUAGES } from './intellisense-core';
 import {
   classicColumnNames,
   readObjectSites,
   type FileSite,
+  type MemberSite,
   type NewName,
   type ObjectSite,
   type ObjectSites,
+  type SiteDoubt,
   type SiteEdit,
   type SiteFile,
   type SiteRange,
+  sqlNameAt,
   type WrittenName,
   XSJS_LANGUAGES,
 } from './object-sites';
@@ -46,6 +59,7 @@ export const OBJECT_MESSAGES = {
   fileExists: (name: string): string => `'${name}' already exists.`,
   fileCase: (name: string, kept: string, path: string): string => `The file system doesn't tell '${name}' from '${kept}', and ${path} is named after the object.`,
   misread: (name: string, line: number, path: string): string => `'${name}' would change how line ${line} of ${path} is read.`,
+  member: (name: string): string => `The library already has a member '${name}'.`,
 } as const;
 
 /** Why an edit needs confirmation in the Refactor Preview. */
@@ -79,7 +93,19 @@ export interface ParameterTarget {
   readonly placeholder: string;
 }
 
-export type ReferenceTarget = ObjectTarget | ParameterTarget;
+/** A procedure, function or variable of a library (§8.10 library members). */
+export interface MemberTarget {
+  readonly type: 'member';
+  /** The library. */
+  readonly object: IndexedObject;
+  /** Normalized. */
+  readonly name: string;
+  readonly variable: boolean;
+  readonly range: SiteRange;
+  readonly placeholder: string;
+}
+
+export type ReferenceTarget = ObjectTarget | ParameterTarget | MemberTarget;
 
 export interface ReferenceLocation extends SiteRange {
   readonly file: string;
@@ -123,6 +149,11 @@ const baseOf = (o: IndexedObject): string => (CDS_LANGUAGES.has(o.language) ? o.
 export function namesFile(f: FileSite, path: string): boolean {
   const base = baseNameOf(path);
   return f.base === base && path.slice(path.lastIndexOf('/') + 1 + base.length) === f.suffix && folderIsPackage(f.package, path);
+}
+
+/** The member or variable `name` of the library `library`. */
+function memberOf(library: IndexedObject, name: string): IndexedMember | IndexedVariable | undefined {
+  return library.members?.find((m) => m.name === name) ?? library.variables?.find((v) => v.name === name);
 }
 
 /** The objects without a second one of the same file and name: a script may create an object again. */
@@ -199,7 +230,7 @@ export class ObjectReferences {
     return pool.every(hits) ? 'definite' : 'several';
   }
 
-  private label(site: ObjectSite, verdict: Verdict, name: string): string | undefined {
+  private label(site: { readonly doubt?: SiteDoubt }, verdict: Verdict, name: string): string | undefined {
     if (verdict === 'copy') return LABELS.copy(name);
     if (verdict === 'several') return LABELS.several;
     return site.doubt && LABELS[site.doubt];
@@ -212,6 +243,8 @@ export class ObjectReferences {
     const { definitions, sites, files } = this.sitesOf(file);
     const parameter = this.parameterAt(file, offset);
     if (parameter) return parameter;
+    const member = this.memberAt(file, offset);
+    if (member !== undefined) return member;
     for (const { object, written } of definitions) {
       if (!written || !covers(written, offset)) continue;
       // a document that the index does not hold shows a copy of a file
@@ -241,7 +274,7 @@ export class ObjectReferences {
 
   /** Why the object under the cursor can't be renamed (§8.10 `prepareRename`), or `undefined`. */
   refusal(target: ReferenceTarget): string | undefined {
-    if (target.type === 'parameter') return undefined;
+    if (target.type !== 'object') return undefined;
     const { objects } = target;
     if (objects.length > 1) return OBJECT_MESSAGES.several(baseOf(objects[0]), objects.map((o) => o.path));
     return objects[0].language === 'calculationview' || objects[0].language === 'hdbcalculationview' ? OBJECT_MESSAGES.calculationView : undefined;
@@ -272,7 +305,12 @@ export class ObjectReferences {
       if (name !== undefined && definitions.some(own)) return RENAME_MESSAGES.column;
     }
     const named = (r: SiteRange | undefined): boolean => r !== undefined && covers(r, offset);
-    const names = [...sites.filter((s) => s.doubt !== 'position').map((s) => s.written), ...definitions.map((d) => d.written), ...files.map((f) => f.written)];
+    const names = [
+      ...sites.filter((s) => s.doubt !== 'position').map((s) => s.written),
+      ...this.sitesOf(file).members.map((m) => m.written),
+      ...definitions.map((d) => d.written),
+      ...files.map((f) => f.written),
+    ];
     if (!indexed && names.some(named)) return RENAME_MESSAGES.object;
     return RENAME_MESSAGES.element;
   }
@@ -313,10 +351,51 @@ export class ObjectReferences {
     return undefined;
   }
 
+  /**
+   * The member of a library that the name at `offset` of `file` stands for (§8.10 library members), why it stands for
+   * none, or `undefined`.
+   */
+  private memberAt(file: SiteFile, offset: number): MemberTarget | { readonly error: string } | undefined {
+    const { content, members } = this.sitesOf(file);
+    const target = (object: IndexedObject, name: string, range: SiteRange): MemberTarget => ({
+      type: 'member',
+      object,
+      name,
+      variable: !object.members?.some((m) => m.name === name),
+      range,
+      placeholder: file.text.slice(range.start, range.end),
+    });
+    // a variable in its library, and the name in a member's header
+    const occurrence = XSJS_LANGUAGES.has(file.languageId) ? undefined : sqlScriptLibraryVariableAt(file.text, offset);
+    for (const library of content.objects) {
+      if (library.kind !== 'library') continue;
+      if (occurrence && library.start <= occurrence.symbol.start && occurrence.symbol.start < library.end) {
+        return target(library, occurrence.symbol.name, { start: occurrence.nameStart, end: occurrence.nameEnd });
+      }
+      const header = library.members?.find((m) => offset >= m.nameStart && offset <= m.nameEnd);
+      const written = header && sqlNameAt(file.text, { start: header.nameStart, end: header.nameEnd });
+      if (header && written) return target(library, header.name, written.part(header.name.length));
+    }
+    for (const m of members) {
+      if (!covers(m.written, offset)) continue;
+      const libraries = m.library ? [m.library] : this.librariesOf(m.site!, file.file);
+      if (libraries.length > 1) return { error: OBJECT_MESSAGES.several(baseOf(libraries[0]), libraries.map((o) => o.path)) };
+      if (libraries.length === 1 && memberOf(libraries[0], m.member)) return target(libraries[0], m.member, m.written.part(m.member.length));
+    }
+    return undefined;
+  }
+
+  /** The libraries that `<library>:<member>` in `file` names, also through synonyms. */
+  private librariesOf(site: ObjectSite, file: string): IndexedObject[] {
+    return distinct(this.objectsOf(site.ref, file).map((o) => this.index.follow(o).object)).filter((o) => o.kind === 'library');
+  }
+
   // ---- the files to read ---------------------------------------------------------------------------------------------
 
   /** The names of which a file mentions one when it refers to the target. */
   namesOf(target: ReferenceTarget): string[] {
+    // every reference writes the member's name
+    if (target.type === 'member') return [target.name];
     const names = new Set(this.objectNames(target.type === 'object' ? target.objects : [target.object]));
     if (target.type === 'parameter') for (const name of this.index.withSynonymsOf(new Set([target.object.name]))) names.add(name);
     return [...names];
@@ -343,6 +422,10 @@ export class ObjectReferences {
         const at = file.file === target.object.file ? this.declarationOf(target, file) : undefined;
         if (at !== undefined) found.push(...findSqlScriptReferences(file.text, at, includeDeclaration));
         found.push(...this.labelsIn(target, file).map((l) => l.written));
+      } else if (target.type === 'member') {
+        const at = target.variable ? this.variableOf(target, file)?.nameStart : undefined;
+        if (at !== undefined) found.push(...findSqlScriptReferences(file.text, at, includeDeclaration));
+        found.push(...this.memberPlaces(target, file, includeDeclaration).map((p) => p.written));
       } else {
         const keys = new Set(target.objects.map(keyOf));
         const { definitions, sites, files: entries } = this.sitesOf(file);
@@ -368,6 +451,7 @@ export class ObjectReferences {
   /** The rename of the object under the cursor to the text `typed`. `naming`: the name its file gets. */
   rename(target: ReferenceTarget, files: readonly SiteFile[], typed: string, naming?: FileNaming): WorkspaceRenameResult {
     if (target.type === 'parameter') return this.renameParameter(target, files, typed);
+    if (target.type === 'member') return this.renameMember(target, files, typed);
     const refusal = this.refusal(target);
     if (refusal !== undefined) return { error: refusal };
     const [object] = target.objects;
@@ -509,17 +593,22 @@ export class ObjectReferences {
   /** The labels of the calls in `file` that pass the parameter by name. */
   private labelsIn({ object, member, name }: ParameterTarget, file: SiteFile): { written: WrittenName; confirmation?: string }[] {
     const keys = new Set([keyOf(object)]);
-    const { sites, content } = this.sitesOf(file);
-    const library = member !== undefined && file.file === object.file ? content.objects.find((o) => keyOf(o) === keyOf(object)) : undefined;
-    return sites.flatMap((s) => {
-      const labels = s.labels?.filter((l) => l.name === name) ?? [];
-      if (labels.length === 0) return [];
-      // a member calls another one of its library without the library's name
-      const inside = library && s.member === undefined && s.ref.schema === undefined && s.ref.name === member && library.start <= s.written.start && s.written.start < library.end;
-      const verdict = inside ? 'definite' : s.member === member ? this.verdict(s.ref, file.file, keys, true) : undefined;
-      const confirmation = verdict && this.label(s, verdict, baseOf(object));
+    const { sites, members } = this.sitesOf(file);
+    const calls =
+      member === undefined
+        ? sites.filter((s) => s.member === undefined).map((s) => ({ call: s, verdict: this.verdict(s.ref, file.file, keys, true) }))
+        : members.filter((m) => m.member === member).map((m) => ({ call: m, verdict: this.memberVerdict(m, file, keys) }));
+    return calls.flatMap(({ call, verdict }) => {
+      const labels = call.labels?.filter((l) => l.name === name) ?? [];
+      const confirmation = verdict && this.label(call, verdict, baseOf(object));
       return verdict ? labels.map(({ written }) => ({ written, ...(confirmation !== undefined ? { confirmation } : {}) })) : [];
     });
+  }
+
+  /** Whether the member name `m` in `file` is one of the libraries `keys`. */
+  private memberVerdict(m: MemberSite, file: SiteFile, keys: ReadonlySet<string>): Verdict | undefined {
+    if (m.library) return keys.has(keyOf(m.library)) ? 'definite' : undefined;
+    return this.verdict(m.site!.ref, file.file, keys, true);
   }
 
   private renameParameter(target: ParameterTarget, files: readonly SiteFile[], typed: string): WorkspaceRenameResult {
@@ -538,5 +627,74 @@ export class ObjectReferences {
       }))
     );
     return { edits: [...local.edits.map((e) => ({ file: own.file, ...e })), ...calls], files: [] };
+  }
+
+  // ---- library members -----------------------------------------------------------------------------------------------
+
+  /** The library of `target` as `file` defines it now, when it is the library's file. */
+  private libraryIn({ object }: MemberTarget, file: SiteFile): IndexedObject | undefined {
+    return file.file === object.file ? this.sitesOf(file).content.objects.find((o) => keyOf(o) === keyOf(object)) : undefined;
+  }
+
+  private variableOf(target: MemberTarget, file: SiteFile): IndexedVariable | undefined {
+    return this.libraryIn(target, file)?.variables?.find((v) => v.name === target.name);
+  }
+
+  /**
+   * The names of the member `target` in `file` other than the uses of a variable in its library: the member's header
+   * (`declaration`), the calls inside the library and `<library>:<member>`.
+   */
+  private memberPlaces(target: MemberTarget, file: SiteFile, declaration: boolean): { written: WrittenName; confirmation?: string }[] {
+    const out: { written: WrittenName; confirmation?: string }[] = [];
+    const header = declaration && !target.variable ? this.libraryIn(target, file)?.members?.find((m) => m.name === target.name) : undefined;
+    const written = header && sqlNameAt(file.text, { start: header.nameStart, end: header.nameEnd });
+    if (written) out.push({ written });
+    const keys = new Set([keyOf(target.object)]);
+    for (const m of this.sitesOf(file).members) {
+      const verdict = m.member === target.name ? this.memberVerdict(m, file, keys) : undefined;
+      const confirmation = verdict && this.label(m, verdict, baseOf(target.object));
+      if (verdict) out.push({ written: m.written, ...(confirmation !== undefined ? { confirmation } : {}) });
+    }
+    return out;
+  }
+
+  private renameMember(target: MemberTarget, files: readonly SiteFile[], typed: string): WorkspaceRenameResult {
+    const next = parseNewName(typed);
+    if (!next) return { error: RENAME_MESSAGES.invalid(typed) };
+    const own = files.find((f) => f.file === target.object.file);
+    const library = own && this.libraryIn(target, own);
+    if (!own || !library || !memberOf(library, target.name)) return { error: RENAME_MESSAGES.undeclared(target.placeholder) };
+    if (next.name !== target.name && memberOf(library, next.name)) return { error: OBJECT_MESSAGES.member(next.written) };
+    const edits: RenameEdit[] = [];
+    if (target.variable) {
+      const local = renameSqlScriptSymbol(own.text, this.variableOf(target, own)!.nameStart, typed, { callers: true });
+      if (!local) return { error: RENAME_MESSAGES.undeclared(target.placeholder) };
+      if ('error' in local) return local;
+      edits.push(...local.edits.map((e) => ({ file: own.file, ...e })));
+    } else {
+      const captured = this.capturedCall(library, own, target.name, next.name);
+      if (captured !== undefined) return { error: OBJECT_MESSAGES.misread(next.written, lineOf(own.text, captured), own.path) };
+    }
+    for (const file of files) {
+      for (const { written, confirmation } of this.memberPlaces(target, file, true)) {
+        edits.push({ file: file.file, ...written.edit(target.name.length, next), ...(confirmation !== undefined ? { confirmation } : {}) });
+      }
+    }
+    return { edits, files: [] };
+  }
+
+  /**
+   * The offset of an unqualified call of `name` in a member of `library` defined after the member `old`: once `old`
+   * has the name, the call would find it before the schema (§8.10 library members).
+   */
+  private capturedCall(library: IndexedObject, file: SiteFile, old: string, name: string): number | undefined {
+    const members = library.members ?? [];
+    const renamed = members.find((m) => m.name === old);
+    if (!renamed) return undefined;
+    const later = members.filter((m) => m.start > renamed.start);
+    return this.sitesOf(file).sites.find(
+      ({ ref, written, doubt, alias, member }) =>
+        !doubt && !alias && member === undefined && ref.schema === undefined && ref.name === name && later.some((m) => m.start <= written.start && written.start < m.end)
+    )?.written.start;
   }
 }

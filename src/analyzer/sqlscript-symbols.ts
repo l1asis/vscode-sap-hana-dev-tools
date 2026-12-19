@@ -444,6 +444,28 @@ class Resolver {
   }
 
   /** `:"Name"`: a `:` glued to a delimited identifier (the tokenizer reads `:name` as one `var` token). */
+  /**
+   * The index of the member when the name at `k` is the library of `<library>:<member>` (§8.2), `-1` otherwise:
+   * `lib:v` is `lib` and the glued `:v`, `"lib":"v"` the glued `:` and `"v"`. `lib:f(` is one word, read as a call.
+   */
+  private libraryMemberAt(k: number): number {
+    const t = this.t(k);
+    if (!t || !(t.type === 'qident' || (t.type === 'word' && !t.text.includes(':')))) return -1;
+    const next = this.t(k + 1);
+    if (!next || next.wsBefore) return -1;
+    if (next.type === 'var') return k + 1;
+    return next.text === ':' && this.isName(k + 2) && !this.t(k + 2)!.wsBefore ? k + 2 : -1;
+  }
+
+  /** Skips `<library>:<member>` at `k`: neither part is an occurrence (§8.2). The index of the member, or `-1`. */
+  private skipLibraryMember(k: number): number {
+    const member = this.libraryMemberAt(k);
+    if (member < 0) return -1;
+    this.role(k, 'object');
+    this.role(member, 'object');
+    return member;
+  }
+
   private isColonQident(i: number): boolean {
     const c = this.t(i);
     const q = this.t(i + 1);
@@ -1104,6 +1126,13 @@ class Resolver {
       return true;
     }
     if (!this.isName(i)) return false;
+    // `<library>:<variable> = <value>` writes a member of a library (§8.2)
+    const member = this.libraryMemberAt(i);
+    if (member >= 0 && (this.text(member + 1) === '=' || this.text(member + 1) === ':=')) {
+      this.skipLibraryMember(i);
+      this.walk(member + 2, end, 'imperative');
+      return true;
+    }
     let j = i + 1;
     const indexes: Array<[number, number]> = [];
     const fields: number[] = [];
@@ -1441,7 +1470,10 @@ class Resolver {
         }
         continue;
       }
-      if (t.type === 'word' || t.type === 'qident') k = this.bare(k, ctx);
+      if (t.type === 'word' || t.type === 'qident') {
+        const member = this.skipLibraryMember(k);
+        k = member >= 0 ? member : this.bare(k, ctx);
+      }
     }
   }
 
