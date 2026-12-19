@@ -1,7 +1,8 @@
 /**
  * The table types and tables that an SQL text creates itself `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`, for the type model of
  * its routines and queries. A name is known only when one statement defines it and nothing else in the text may change
- * it; every other name that the text creates, alters, renames or drops is unknown.
+ * it, except the top-level `ALTER TABLE` and `RENAME` statements that `table-changes.ts` reads and applies in their
+ * order; every other name that the text creates, alters, renames or drops is unknown.
  *
  * Spec: `docs/specs/diagnostics/type-rules.md` §6.4 (objects that the text creates). Pure TypeScript, no `vscode` import.
  */
@@ -9,7 +10,9 @@ import { RESERVED } from '../formatter/keywords';
 import type { Token } from '../formatter/tokenizer';
 import { TABLE_CONSTRAINT_STARTERS } from './keyword-sets';
 import type { IndexedObject } from './schema-index';
+import { scriptStatements } from './schema-script';
 import { closeOf, codeTokens, findTop, isName, readName, splitTop, typeEnd, up, type NameRead } from './schema-tokens';
+import { applyTableChange, tableStatement, type TableStatement } from './table-changes';
 import { elementList, isFlexible } from './table-elements';
 
 /** By full name (`<namespace>::<name>`): the object, or `null` when its definition is not certain. */
@@ -84,12 +87,55 @@ export function textObjects(code: readonly Token[]): TextObjects {
   const out = new Map<string, IndexedObject | null>();
   /** A second statement about a name makes it unknown. */
   const add = (name: string, object: IndexedObject | null): void => void out.set(name, out.has(name) ? null : object);
+  /** The top-level statements: the end of each by its first token. */
+  let tops: Map<number, number> | undefined;
+  const topEnd = (k: number): number | undefined => (tops ??= new Map(scriptStatements(code))).get(k);
+  /** The tables that later top-level statements may change: the end of the last statement that defined or changed each. */
+  const since = new Map<string, number>();
+  /** Whether a token of `[a, b)` names `name`: a statement that saw the table as it was then. */
+  const namedIn = (name: string, a: number, b: number): boolean => {
+    for (let j = a; j < b; j++) if (readName(code, j)?.full === name) return true;
+    return false;
+  };
+  /** The table after the top-level `ALTER TABLE` or `RENAME` at `[verb, end)`, or the name unknown (§6.4, changes of a table). */
+  const change = ({ table, change }: TableStatement, verb: number, end: number): void => {
+    const name = table.full;
+    const o = out.get(name);
+    // a key of a table that the text does not create changes nothing, as in the index
+    if (o === undefined && change?.kind === 'key') return;
+    const last = since.get(name);
+    const fits = o && change && last !== undefined && (table.schema ?? null) === o.schema && !namedIn(name, last, verb);
+    const next = fits ? applyTableChange(o, change) : null;
+    since.delete(name);
+    if (change?.kind !== 'renameTable') {
+      out.set(name, next);
+      if (next) since.set(name, end);
+      return;
+    }
+    out.set(name, null);
+    const to = change.to.full;
+    if (next && !out.has(to)) {
+      out.set(to, next);
+      since.set(to, end);
+    } else add(to, null);
+  };
   for (let k = 1; k < code.length; k++) {
     const noun = up(code[k]);
     if (!/^(?:TABLE|VIEW|TYPE|COLUMN)$/.test(noun)) continue;
     const verb = verbBefore(code, k);
     if (verb < 0) continue;
     const action = up(code[verb]);
+    const plainAlter = action === 'ALTER' && noun === 'TABLE' && verb === k - 1;
+    if (plainAlter || (action === 'RENAME' && verb === k - 1)) {
+      const end = topEnd(verb);
+      const statement = end !== undefined ? tableStatement(code, verb, end) : undefined;
+      if (statement) {
+        change(statement, verb, end!);
+        continue;
+      }
+      // a top-level `ALTER TABLE` that changes no column, key or name
+      if (end !== undefined && plainAlter) continue;
+    }
     // `RENAME COLUMN <table>.<column> TO ...`; `CREATE COLUMN TABLE` is read at `TABLE`
     if (noun === 'COLUMN' && action !== 'RENAME') continue;
     const conditional = up(code[k + 1]) === 'IF';
@@ -101,6 +147,9 @@ export function textObjects(code: readonly Token[]): TextObjects {
     }
     const creates = action === 'CREATE' && noun !== 'VIEW' && !conditional;
     add(name.full, creates ? definition(code, verb, k, name) : null);
+    const end = creates && noun === 'TABLE' && out.get(name.full) ? topEnd(verb) : undefined;
+    if (end !== undefined) since.set(name.full, end);
+    else since.delete(name.full);
     const renamed = action === 'RENAME' && up(code[name.next]) === 'TO' ? readName(code, name.next + 1) : null;
     if (renamed) add(renamed.full, null);
   }
