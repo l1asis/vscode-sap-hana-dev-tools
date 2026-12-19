@@ -672,3 +672,107 @@ test('a definition in a copy of a file stands for the object of the workspace', 
   assert.deepEqual(target.objects.map((o) => o.path), [ORDERS[0]]);
   assert.equal(references.references(target, ws.files, true).length, 2);
 });
+
+// ---------------------------------------------------------------------------
+// XSJS code (xsjs-language-service.md §9.6)
+// ---------------------------------------------------------------------------
+
+const XSJS_TABLE: [string, string] = ['db/src/def.hdbtable', 'COLUMN TABLE "acme.shop::ORDERS" (ID INTEGER)'];
+const XSJS_SQL = [
+  `var a = conn.prepareStatement('SELECT "ID" FROM "acme.shop::ORDERS"');`,
+  `var b = conn.executeQuery("SELECT \\"ID\\" FROM \\"acme.shop::ORDERS\\" WHERE ID = ?", id);`,
+  `var c = 'DELETE FROM "acme.shop::OR' + 'DERS" WHERE ID = ' + ids[0] + ' AND 1 = 1';`,
+  'var d = `SELECT * FROM "acme.shop::ORDERS"`;',
+  'var e = `SELECT * FROM "acme.shop::ORDERS" WHERE ID = ${id} OR ID = ${`${id}`}`;',
+  `var f = 'No order ' + id + ' in the ORDERS table of acme.shop';`,
+  `var g = "acme.shop::ORDERS";`,
+  `sql += ' FROM "acme.shop::ORDERS"';`,
+].join('\n');
+
+test('XSJS: the SQL strings change with confirmation and keep the quotes and escapes of their literals', () => {
+  const ws = new Workspace({ [XSJS_TABLE[0]]: XSJS_TABLE[1], 'web/orders.xsjs': XSJS_SQL });
+  const { files, confirm } = ws.rename('db/src/def.hdbtable: "acme.shop::ORD|ERS"', `It's "Head"`);
+  assert.deepEqual(
+    confirm,
+    [1, 2, 3, 4, 5, 8].map((line) => `web/orders.xsjs:${line} Dynamic SQL string`)
+  );
+  assert.deepEqual(files['web/orders.xsjs'].split('\n'), [
+    `var a = conn.prepareStatement('SELECT "ID" FROM "acme.shop::It\\'s ""Head"""');`,
+    `var b = conn.executeQuery("SELECT \\"ID\\" FROM \\"acme.shop::It's \\"\\"Head\\"\\"\\" WHERE ID = ?", id);`,
+    `var c = 'DELETE FROM "acme.shop::It\\'s ""Head""" WHERE ID = ' + ids[0] + ' AND 1 = 1';`,
+    'var d = `SELECT * FROM "acme.shop::It\'s ""Head"""`;',
+    'var e = `SELECT * FROM "acme.shop::It\'s ""Head""" WHERE ID = ${id} OR ID = ${`${id}`}`;',
+    `var f = 'No order ' + id + ' in the ORDERS table of acme.shop';`,
+    `var g = "acme.shop::ORDERS";`,
+    `sql += ' FROM "acme.shop::It\\'s ""Head"""';`,
+  ]);
+  assert.deepEqual(
+    ws.references('db/src/def.hdbtable: "acme.shop::ORD|ERS"', false).map((r) => r.replace(/ .*/, '')),
+    [1, 2, 3, 4, 5, 8].map((line) => `web/orders.xsjs:${line}`)
+  );
+  // a template literal escapes its own quote and `${`
+  const template = new Workspace({ [XSJS_TABLE[0]]: XSJS_TABLE[1], 'web/t.xsjs': 'var d = `SELECT * FROM "acme.shop::ORDERS"`;' });
+  assert.equal(template.rename('db/src/def.hdbtable: "acme.shop::ORD|ERS"', 'A`${B}').files['web/t.xsjs'], 'var d = `SELECT * FROM "acme.shop::A\\`\\${B}"`;');
+});
+
+test('XSJS: an undelimited name in a SQL string, and a method that runs SQL', () => {
+  const ws = new Workspace({
+    'db/src/def.hdbtable': 'COLUMN TABLE orders (id INTEGER)',
+    'web/a.xsjs': [`conn.executeUpdate("DELETE FROM orders WHERE id = ?", id);`, `conn.prepareCall('CALL p(?)');`, `log('see the orders');`].join('\n'),
+  });
+  const { files, confirm } = ws.rename('db/src/def.hdbtable: TABLE ord|ers', 'sales');
+  assert.deepEqual(confirm, ['web/a.xsjs:1 Dynamic SQL string']);
+  assert.equal(files['web/a.xsjs'].split('\n')[0], `conn.executeUpdate("DELETE FROM sales WHERE id = ?", id);`);
+  assert.equal(ws.rename('db/src/def.hdbtable: TABLE ord|ers', '"Order Items"').files['web/a.xsjs'].split('\n')[0], `conn.executeUpdate("DELETE FROM \\"Order Items\\" WHERE id = ?", id);`);
+});
+
+test('XSJS: Find All References and Rename start on a name in a SQL string', () => {
+  const ws = new Workspace({ [XSJS_TABLE[0]]: XSJS_TABLE[1], 'web/orders.xsjs': XSJS_SQL, 'db/src/v.hdbview': 'VIEW "acme.shop::V" AS SELECT * FROM "acme.shop::ORDERS"' });
+  assert.equal(ws.prepare(`web/orders.xsjs: FROM \\"acme.shop::ORD|ERS\\"`), 'ORDERS');
+  assert.equal(ws.prepare('web/orders.xsjs: var d = `SELECT * FROM "acme.shop::ORD|ERS"'), 'ORDERS');
+  const { files, confirm } = ws.rename(`web/orders.xsjs: 'SELECT "ID" FROM "acme.shop::ORD|ERS"'`, 'HEAD');
+  assert.equal(files['db/src/def.hdbtable'], 'COLUMN TABLE "acme.shop::HEAD" (ID INTEGER)');
+  assert.equal(files['db/src/v.hdbview'], 'VIEW "acme.shop::V" AS SELECT * FROM "acme.shop::HEAD"');
+  assert.equal(confirm.length, 6);
+  const found = ws.references(`web/orders.xsjs: 'SELECT "ID" FROM "acme.shop::ORD|ERS"'`);
+  for (const r of ['db/src/def.hdbtable:1 "acme.shop::ORDERS"', 'db/src/v.hdbview:1 "acme.shop::ORDERS"', 'web/orders.xsjs:8 "acme.shop::ORDERS"']) assert.ok(found.includes(r), r);
+  assert.equal(found.length, 8);
+  // a name that no object has; JavaScript, prose and a string that is no SQL name nothing
+  const unknown = new Workspace({ 'web/x.xsjs': `conn.executeQuery('SELECT * FROM "acme.shop::CARTS"'); var id = 1; var f = 'acme.shop::ORDERS';` });
+  assert.equal(unknown.prepare(`web/x.xsjs: "acme.shop::CA|RTS"`), "No file of the workspace defines 'CARTS'.");
+  for (const cursor of ['web/orders.xsjs: var |a', 'web/orders.xsjs: conn.prepare|Statement', 'web/orders.xsjs: in the ORD|ERS table', 'web/orders.xsjs: var g = "acme.shop::ORD|ERS"']) {
+    assert.equal(ws.prepare(cursor), "This element can't be renamed.", cursor);
+  }
+});
+
+test('XSJS: the strings of $importEntity and $defineEntity are definite', () => {
+  const model = 'namespace acme.shop;\ncontext Sales {\n  entity Order { key ID : Integer; };\n};';
+  const code = [
+    `var Order = XSDS.$importEntity("acme.shop", "Sales.Order");`,
+    `var Again = XSDS.$importEntity('acme.shop', 'Sales.' + 'Order', {}, {});`,
+    `var Other = XSDS.$importEntity("acme.shop", "Sales.OrderItem");`,
+    `var T = XSDS.$defineEntity("Order", "\\"acme.shop::Sales.Order\\"");`,
+  ].join('\n');
+  const ws = new Workspace({ 'db/src/Sales.hdbcds': model, 'web/x.xsjs': code });
+  const { files, confirm } = ws.rename('db/src/Sales.hdbcds: entity Or|der', 'Head');
+  assert.deepEqual(confirm, []);
+  assert.deepEqual(files['web/x.xsjs'].split('\n'), [
+    `var Order = XSDS.$importEntity("acme.shop", "Sales.Head");`,
+    `var Again = XSDS.$importEntity('acme.shop', 'Sales.' + 'Head', {}, {});`,
+    `var Other = XSDS.$importEntity("acme.shop", "Sales.OrderItem");`,
+    `var T = XSDS.$defineEntity("Order", "\\"acme.shop::Sales.Head\\"");`,
+  ]);
+  // from XSJS: the last step; the first argument of $defineEntity is a free name
+  assert.equal(ws.prepare('web/x.xsjs: "Sales.Or|der"'), 'Order');
+  assert.equal(ws.prepare('web/x.xsjs: $defineEntity("Or|der"'), "This element can't be renamed.");
+  assert.equal(ws.refused('web/x.xsjs: "Sales.Or|der"', 'A.B'), "'A.B' can't contain '.'.");
+  assert.equal(ws.rename('web/x.xsjs: "Sales.Or|der"', `O"K`).files['web/x.xsjs'].split('\n')[0], `var Order = XSDS.$importEntity("acme.shop", "Sales.O\\"K");`);
+  assert.deepEqual(ws.references('web/x.xsjs: "Sales.Or|der"', false), [
+    'web/x.xsjs:1 Sales.Order',
+    `web/x.xsjs:2 Sales.' + 'Order`,
+    'web/x.xsjs:4 \\"acme.shop::Sales.Order\\"',
+  ]);
+
+  const table = new Workspace({ 'db/src/def.hdbtable': 'COLUMN TABLE orders (id INTEGER)', 'web/t.xsjs': `var T = XSDS.$defineEntity('T', 'orders');` });
+  assert.equal(table.rename('db/src/def.hdbtable: TABLE ord|ers', 'sales').files['web/t.xsjs'], `var T = XSDS.$defineEntity('T', 'sales');`);
+});
