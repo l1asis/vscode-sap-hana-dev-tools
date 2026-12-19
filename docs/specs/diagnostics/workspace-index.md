@@ -367,7 +367,7 @@ No two rows of a table have the same values in all columns of a unique constrain
 
 ### 2.10 Scripts `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 
-> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "CREATE TABLE Statement (Data Definition)", "CREATE VIEW Statement (Data Definition)", "CREATE PROJECTION VIEW Statement (Data Definition)", "CREATE VIRTUAL TABLE Statement (Data Definition)", "CREATE SYNONYM Statement (Data Definition)" § `<synonym_source_object_name>`, "CREATE SEQUENCE Statement (Data Definition)", "ALTER TABLE Statement (Data Definition)" § `<column_clauses>`, `<add_constraint_clause>`, `<unique_specification>`, `<add_primary_key_clause>`, `<drop_primary_key_clause>`, "RENAME COLUMN Statement (Data Definition)", "RENAME TABLE Statement (Data Definition)", "SET SCHEMA Statement (Session Management)"
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "CREATE TABLE Statement (Data Definition)", "CREATE VIEW Statement (Data Definition)", "CREATE PROJECTION VIEW Statement (Data Definition)", "CREATE VIRTUAL TABLE Statement (Data Definition)", "CREATE SYNONYM Statement (Data Definition)" § `<synonym_source_object_name>`, "CREATE SEQUENCE Statement (Data Definition)", "ALTER TABLE Statement (Data Definition)" § `<column_clauses>`, `<add_constraint_clause>`, `<unique_specification>`, `<add_primary_key_clause>`, `<drop_primary_key_clause>`, `<schema_flexibility_option>`, "RENAME COLUMN Statement (Data Definition)", "RENAME TABLE Statement (Data Definition)", "SET SCHEMA Statement (Session Management)"
 
 ```ebnf
 script     ::= { statement ";" } ;
@@ -412,6 +412,7 @@ A list may end with `ONLINE [PREFERRED]`. Anything else leaves the table uncerta
 - A statement that does not read in full: an item that is no column with a type, a reserved word as a name, a constraint in a column list, `PRIMARY KEY`, `UNIQUE` or `REFERENCES` in an `ALTER` list, `ADD PRIMARY KEY USING INDEX`.
 - A statement that does not fit the table as it stands: a column added twice or that it has, a column that it does not have, a second primary key, `DROP PRIMARY KEY` without one, a table without a column list (`AS SELECT`, `LIKE`), every column dropped.
 - A dropped column of a key or a foreign key, and a dropped or renamed column of a table with an association (`WITH ASSOCIATIONS`), whose condition the index does not rewrite.
+- `ENABLE SCHEMA FLEXIBILITY` and `ALTER SCHEMA FLEXIBILITY`: an `INSERT`, `UPDATE`, `UPSERT` or `REPLACE` may then add columns to the table, as to one created `WITH SCHEMA FLEXIBILITY` (§2.1).
 - A statement before the `CREATE`, one in another script, one with another schema, and a `RENAME TABLE` to a name that the script already keeps.
 
 A key that the script cannot read (`ADD CONSTRAINT ... FOREIGN KEY`, `CHECK`, an unreadable `UNIQUE`) changes nothing, as before; so does an `ADD PRIMARY KEY` or `UNIQUE` in another script. A view of the same script created between the `CREATE` and a change, and that names the table, is uncertain: its `*` and its columns were read at its creation.
