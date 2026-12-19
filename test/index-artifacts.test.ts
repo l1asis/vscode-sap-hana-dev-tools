@@ -249,6 +249,97 @@ test('script: the diagnostics rely on no uncertain object, the features show it'
   assert.match(hover(cases[1]), /QTY INTEGER,\n {2}-- more columns not listed\n\)/);
 });
 
+test('script: the changes of one script apply to its table in their order', () => {
+  const steps = [
+    'CREATE COLUMN TABLE stock (id INTEGER, qty INTEGER, note NVARCHAR(10));',
+    'ALTER TABLE stock ADD (place NVARCHAR(20) NOT NULL);',
+    'ALTER TABLE stock ALTER (qty DECIMAL(9, 2));',
+    'ALTER TABLE stock DROP (note);',
+    'ALTER TABLE stock ADD PRIMARY KEY (id);',
+    'RENAME COLUMN stock.place TO shelf;',
+    'RENAME TABLE stock TO goods;',
+    'ALTER TABLE goods PRELOAD ALL;',
+  ].join('\n');
+  const content = contentOf('a.sql', steps);
+  const [goods] = content.objects;
+  assert.deepEqual(names(content), ['table GOODS']);
+  assert.deepEqual(columns(goods), ['ID INTEGER', 'QTY DECIMAL(9, 2)', 'SHELF NVARCHAR(20)']);
+  assert.deepEqual(goods.columns?.map((c) => [c.key, c.notNull]), [[true, true], [false, false], [false, true]]);
+  assert.deepEqual([goods.primaryKey, goods.certain, content.changed], [['ID'], undefined, undefined]);
+  // the names are those of the statements that gave them
+  assert.equal(steps.slice(goods.nameStart, goods.nameEnd), 'goods');
+  assert.equal(steps.slice(goods.columns![2].nameStart, goods.columns![2].nameEnd), 'shelf');
+  assert.equal(goods.start, 0);
+
+  const one = (text: string): IndexedObject => only('a.sql', `${CREATE_STOCK} ${text}`);
+  assert.deepEqual([one('ALTER TABLE stock DROP PRIMARY KEY;').primaryKey, columns(one('ALTER TABLE stock DROP PRIMARY KEY;'))], [undefined, ['ID INTEGER', 'QTY INTEGER']]);
+  assert.deepEqual(one('ALTER TABLE stock ADD CONSTRAINT u UNIQUE BTREE (qty, id);').uniqueKeys, [['QTY', 'ID']]);
+  assert.deepEqual(one('RENAME TABLE stock TO archive.goods;').schema, 'ARCHIVE');
+  // another schema than that of the CREATE
+  assert.deepEqual(contentOf('a.sql', `${CREATE_STOCK} SET SCHEMA app; ALTER TABLE stock ADD (x INTEGER);`).changed, ['STOCK']);
+  const inSchema = contentOf('a.sql', `SET SCHEMA app; ${CREATE_STOCK} ALTER TABLE app.stock ADD (x INTEGER); RENAME COLUMN app.stock.x TO y;`).objects[0];
+  assert.deepEqual([inSchema.schema, inSchema.certain, columns(inSchema)], ['APP', undefined, ['ID INTEGER', 'QTY INTEGER', 'Y INTEGER']]);
+  // a table of the same name in another schema keeps its name and its own changes
+  const two = contentOf('a.sql', 'CREATE TABLE a.t (x INTEGER); CREATE TABLE b.t (y INTEGER); RENAME TABLE a.t TO u; ALTER TABLE b.t ADD (z INTEGER);');
+  assert.deepEqual([two.objects.map((o) => `${o.schema}.${o.name} ${columns(o)!.join()}`), two.changed], [['A.U X INTEGER', 'B.T Y INTEGER,Z INTEGER'], undefined]);
+  // keys and foreign keys follow a renamed column
+  const keyed = only('a.sql', 'CREATE TABLE t (a INTEGER, b INTEGER, UNIQUE (b), FOREIGN KEY (b) REFERENCES u (id)); RENAME COLUMN t.b TO c; ALTER TABLE t ADD (d INTEGER REFERENCES v (id));');
+  assert.deepEqual([keyed.uniqueKeys, keyed.relations?.map((r) => r.sourceColumns)], [[['C']], [['C'], ['D']]]);
+});
+
+test('script: a change that does not read in full or does not fit leaves the table uncertain', () => {
+  const uncertain = [
+    'ALTER TABLE stock ADD (note);',
+    'ALTER TABLE stock ADD (note INTEGER) CASCADE;',
+    'ALTER TABLE stock ADD (CONSTRAINT c CHECK (qty > 0));',
+    'ALTER TABLE stock ALTER (qty INTEGER PRIMARY KEY);',
+    'ALTER TABLE stock DROP PARTITION 1;',
+    'ALTER TABLE stock ADD (qty INTEGER);',
+    'ALTER TABLE stock ALTER (note INTEGER);',
+    'ALTER TABLE stock DROP (note);',
+    'ALTER TABLE stock DROP (id);',
+    'ALTER TABLE stock DROP (id, qty);',
+    'ALTER TABLE stock ADD PRIMARY KEY (qty);',
+    'ALTER TABLE stock DROP PRIMARY KEY; ALTER TABLE stock DROP PRIMARY KEY;',
+    'RENAME COLUMN stock.qty TO id;',
+    'RENAME COLUMN stock.note TO memo;',
+    'ALTER TABLE other.stock ADD (note INTEGER);',
+    'CREATE TABLE goods (id INTEGER); RENAME TABLE stock TO goods;',
+  ];
+  const stockOf = (text: string): IndexedObject => indexOf({ 'a.sql': text }).lookup({ name: 'STOCK' })[0];
+  for (const text of uncertain) {
+    const index = indexOf({ 'a.sql': `${CREATE_STOCK} ${text}` });
+    const [stock] = index.lookup({ name: 'STOCK' });
+    assert.deepEqual([stock.certain, index.hasAllColumns(stock)], [false, false], text);
+  }
+  // a table without a column list, and one with an association
+  for (const text of [
+    'CREATE TABLE stock AS (SELECT * FROM other); ALTER TABLE stock ADD (x INTEGER);',
+    'CREATE TABLE stock (id INTEGER, x INTEGER) WITH ASSOCIATIONS (MANY TO ONE JOIN other AS o ON o.id = x); RENAME COLUMN stock.x TO y;',
+  ]) {
+    assert.deepEqual([contentOf('a.sql', text).changed, stockOf(text).certain], [['STOCK'], false], text);
+  }
+  // a key that is not read, or not of a table of the script, changes nothing
+  for (const text of ['ALTER TABLE stock ADD PRIMARY KEY USING INDEX i;', 'ALTER TABLE stock ADD CONSTRAINT f FOREIGN KEY (qty) REFERENCES other (id);', 'ALTER TABLE other ADD PRIMARY KEY (id);']) {
+    const content = contentOf('a.sql', `${CREATE_STOCK} ${text}`);
+    assert.deepEqual([content.changed, content.objects[0].primaryKey, content.objects[0].columns?.[0].key], [undefined, undefined, true], text);
+  }
+  // a view created in between read the columns of then
+  const view = contentOf('a.sql', `${CREATE_STOCK} CREATE VIEW v AS SELECT * FROM stock; CREATE VIEW w AS SELECT 1 AS x FROM dummy; ALTER TABLE stock ADD (note INTEGER);`);
+  assert.deepEqual(view.objects.map((o) => `${o.name} ${o.certain !== false}`), ['STOCK true', 'V false', 'W true']);
+});
+
+test('script: the diagnostics of another file read the table after the changes of its script', () => {
+  const steps = `${CREATE_STOCK} ALTER TABLE stock ADD (note NVARCHAR(40)); RENAME COLUMN stock.qty TO quantity;`;
+  assert.deepEqual(gained('SELECT nte, note, qty, quantity FROM stock;', { 'a.sql': steps }), ['HANA-LINT-415 nte', 'HANA-LINT-415 qty']);
+  assert.deepEqual(gained('SELECT nte FROM v;', { 'a.sql': steps, 'b.sql': 'CREATE VIEW v AS SELECT * FROM stock;' }), ['HANA-LINT-415 nte']);
+  // an ALTER in another script, and one before the CREATE
+  assert.deepEqual(gained('SELECT nte FROM stock;', { 'a.sql': steps, 'b.sql': 'ALTER TABLE stock ADD (nte INTEGER);' }), []);
+  assert.deepEqual(gained('SELECT nte FROM stock;', { 'a.sql': `ALTER TABLE stock ADD (x INTEGER); ${steps}` }), []);
+  const hover = getWorkspaceHover(...at('SELECT * FROM sto|ck'), indexOf({ 'a.sql': steps }))!.markdown;
+  assert.match(hover, /QUANTITY INTEGER,\n {2}NOTE NVARCHAR\(40\)\n\)/);
+});
+
 test('script: an artifact of the same name comes first', () => {
   const files = { 'a.sql': 'CREATE TABLE stock (old_id INTEGER);', 'stock.hdbtable': 'COLUMN TABLE stock (id INTEGER)' };
   const index = indexOf(files);
@@ -269,6 +360,9 @@ test('script: the names that a change announces', () => {
   assert.deepEqual(changes(CREATE_STOCK, CREATE_STOCK.replace('qty', 'amount')), ['STOCK']);
   assert.deepEqual(changes(CREATE_STOCK, `${CREATE_STOCK} DROP TABLE stock;`), ['STOCK']);
   assert.deepEqual(changes('', 'ALTER TABLE "app::T" ADD (x INTEGER);'), ['T']);
+  assert.deepEqual(changes(CREATE_STOCK, `${CREATE_STOCK} ALTER TABLE stock ADD (x INTEGER);`), ['STOCK']);
+  assert.deepEqual(changes(CREATE_STOCK, `${CREATE_STOCK} ALTER TABLE stock ADD UNIQUE (qty);`), ['STOCK']);
+  assert.deepEqual(changes(CREATE_STOCK, `${CREATE_STOCK} RENAME TABLE stock TO goods;`), ['GOODS', 'STOCK']);
 });
 
 // ---------------------------------------------------------------------------

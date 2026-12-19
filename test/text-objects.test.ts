@@ -110,10 +110,10 @@ test('a name whose definition is not certain is unknown', () => {
     ['created in two schemas', `CREATE TABLE a.stock (id INTEGER);\nCREATE TABLE b.stock (amount INTEGER);\n${query}`],
     ['created and dropped', `DROP TABLE stock;\n${TABLE}${query}`],
     ['dropped if it exists', `DROP TABLE IF EXISTS stock;\n${TABLE}${query}`],
-    ['altered', `${TABLE}ALTER TABLE stock ADD (amount INTEGER);\n${query}`],
+    ['altered before it is created', `ALTER TABLE stock ADD (amount INTEGER);\n${TABLE}${query}`],
+    ['altered in a routine', `${TABLE}CREATE PROCEDURE p AS BEGIN\n  ALTER TABLE stock ADD (note INTEGER);\nEND;\n${query}`],
     ['renamed', `${TABLE}RENAME TABLE stock TO old_stock;\n${query}`],
     ['the target of a rename', `${TABLE}RENAME TABLE new_stock TO stock;\n${query}`],
-    ['a column renamed', `${TABLE}RENAME COLUMN stock.qty TO amount;\n${query}`],
     ['also a view', `${TABLE}CREATE VIEW stock AS SELECT 1 AS amount FROM dummy;\n${query}`],
     ['only if it does not exist', `${TABLE.replace('TABLE', 'TABLE IF NOT EXISTS')}${query}`],
     ['changed by dynamic SQL', `${TABLE}DO BEGIN\n  EXEC 'ALTER TABLE "STOCK" ADD (amount INTEGER)';\nEND;\n${query}`],
@@ -138,6 +138,64 @@ test('a name whose definition is not certain is unknown', () => {
   ]) {
     assert.deepEqual(findings(`${other}${TABLE}${query}`, /^HANA-LINT-415$/), ['HANA-LINT-415@amount'], other);
   }
+});
+
+test('the changes of a table that the script creates, applied in their order', () => {
+  const columns = (changes: string, query: string): string[] => findings(`${TABLE}${changes}${query}`, /^HANA-LINT-415$/);
+  assert.deepEqual(columns('ALTER TABLE stock ADD (amount INTEGER, note NVARCHAR(10)) ONLINE;\n', 'SELECT amount, note, place FROM stock;'), ['HANA-LINT-415@place']);
+  assert.deepEqual(columns('ALTER TABLE stock DROP (qty, checked);\n', 'SELECT id, qty FROM stock;'), ['HANA-LINT-415@qty']);
+  assert.deepEqual(columns('RENAME COLUMN stock.qty TO amount;\n', 'SELECT qty, amount FROM stock;'), ['HANA-LINT-415@qty']);
+  assert.deepEqual(columns('RENAME TABLE stock TO goods;\n', 'SELECT place FROM goods; SELECT place FROM stock;'), ['HANA-LINT-415@place']);
+  assert.deepEqual(columns('ALTER TABLE stock PRELOAD ALL;\n', 'SELECT place FROM stock;'), ['HANA-LINT-415@place']);
+  // several in a row, each on the table as the one before left it
+  const steps = 'ALTER TABLE stock ADD (place NVARCHAR(4));\nRENAME COLUMN stock.place TO shelf;\nALTER TABLE stock DROP (checked);\nRENAME TABLE stock TO goods;\n';
+  assert.deepEqual(columns(steps, 'SELECT id, qty, shelf, place, checked FROM goods;'), ['HANA-LINT-415@place', 'HANA-LINT-415@checked']);
+
+  // the types that `ALTER` gives
+  const like = (changes: string, value: string): string[] => findings(`${TABLE}${changes}${proc('OUT ev INTEGER', `DECLARE lv LIKE stock.qty;\n  lv = '${value}';`)}`);
+  assert.deepEqual(like('', 'ab'), ["HANA-LINT-408@'ab'"]);
+  assert.deepEqual(like('ALTER TABLE stock ALTER (qty NVARCHAR(2));\n', 'ab'), []);
+  assert.deepEqual(like('ALTER TABLE stock ALTER (qty NVARCHAR(2));\n', 'abc'), ["HANA-LINT-408@'abc'"]);
+  assert.deepEqual(like('ALTER TABLE stock ALTER (qty NVARCHAR(2), checked ALTER PAGE LOADABLE);\n', 'abc'), ["HANA-LINT-408@'abc'"]);
+
+  // what leaves the name unknown
+  const unknown: Array<[string, string]> = [
+    ['a column that it has', 'ALTER TABLE stock ADD (qty INTEGER);\n'],
+    ['a column without a type', 'ALTER TABLE stock ADD (place);\n'],
+    ['a constraint in a column list', 'ALTER TABLE stock ADD (CONSTRAINT c UNIQUE (qty));\n'],
+    ['a key in an ALTER list', 'ALTER TABLE stock ALTER (qty INTEGER UNIQUE);\n'],
+    ['a column that it lacks', 'ALTER TABLE stock DROP (place);\n'],
+    ['a key column dropped', 'ALTER TABLE stock DROP (id);\n'],
+    ['every column dropped', 'ALTER TABLE stock DROP (id, qty, checked);\n'],
+    ['a rename to a column that it has', 'RENAME COLUMN stock.qty TO id;\n'],
+    ['a second primary key', 'ALTER TABLE stock ADD PRIMARY KEY (qty);\n'],
+    ['another schema', 'ALTER TABLE app.stock ADD (place INTEGER);\n'],
+    ['an unknown clause', 'ALTER TABLE stock DROP PARTITION 1;\n'],
+    ['something after the list', 'ALTER TABLE stock ADD (place INTEGER) CASCADE;\n'],
+    ['named before the change', 'SELECT id FROM stock;\nALTER TABLE stock ADD (note INTEGER);\n'],
+    ['named by a routine before the change', `${proc('OUT ev INTEGER', 'SELECT COUNT(*) INTO ev FROM stock;')}\nALTER TABLE stock ADD (note INTEGER);\n`],
+  ];
+  for (const [name, changes] of unknown) assert.deepEqual(columns(changes, 'SELECT place FROM stock;'), [], name);
+  // a statement after the last change sees the table as it is
+  assert.deepEqual(columns('ALTER TABLE stock ADD (note INTEGER);\nSELECT note FROM stock;\n', 'SELECT place FROM stock;'), ['HANA-LINT-415@place']);
+});
+
+test('HANA-PERF-023: the keys that the changes of a script give', () => {
+  const reported = (text: string): string[] => summary(text, OTHER, /^HANA-PERF-023$/);
+  const sales = 'CREATE COLUMN TABLE sales (id INTEGER, region NVARCHAR(4));\n';
+  const plain = 'CREATE COLUMN TABLE stock (id INTEGER, qty INTEGER, checked TIME);\n';
+  const query = (table: string, changes: string, where: string): string => `${sales}${table}${changes}SELECT * FROM sales s, stock t WHERE ${where};`;
+  assert.deepEqual(reported(query(plain, '', 't.qty = 1')), ['HANA-PERF-023@stock t']);
+  assert.deepEqual(reported(query(plain, 'ALTER TABLE stock ADD PRIMARY KEY (qty);\n', 't.qty = 1')), []);
+  assert.deepEqual(reported(query(plain, 'ALTER TABLE stock ADD CONSTRAINT pk PRIMARY KEY INVERTED VALUE (qty, id);\n', 't.qty = 1 AND t.id = 2')), []);
+  assert.deepEqual(reported(query(plain, 'ALTER TABLE stock ADD UNIQUE (qty);\n', 't.qty = 1')), []);
+  assert.deepEqual(reported(query(plain, 'ALTER TABLE stock ADD (code INTEGER PRIMARY KEY);\n', 't.code = 1')), []);
+  assert.deepEqual(reported(query(TABLE, 'RENAME COLUMN stock.id TO code;\n', 't.code = 1')), []);
+  assert.deepEqual(reported(query(TABLE, 'ALTER TABLE stock DROP PRIMARY KEY;\n', 't.id = 1')), ['HANA-PERF-023@stock t']);
+  assert.deepEqual(reported(query(TABLE, 'ALTER TABLE stock DROP PRIMARY KEY;\nALTER TABLE stock ADD PRIMARY KEY (qty);\n', 't.qty = 1')), []);
+  // a foreign key and a key that is not read change nothing
+  assert.deepEqual(reported(query(TABLE, 'ALTER TABLE stock ADD CONSTRAINT fk FOREIGN KEY (qty) REFERENCES sales (id);\n', 't.id = 1')), []);
+  assert.deepEqual(reported(query(TABLE, 'ALTER TABLE stock ADD PRIMARY KEY USING INDEX stock_qty;\n', 't.id = 1')), []);
 });
 
 test('textObjects: what each statement gives', () => {
