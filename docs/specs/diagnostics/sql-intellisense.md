@@ -55,7 +55,7 @@ Triggered for `xsjs`, `xsjslib`, covering:
 - Line comments (`--`, `//`), block comments (`/* ... */`), and string literals MUST suppress SQL/XSJS identifier completions and hover popups.
 - **Exception (`ALTER SYSTEM ALTER CONFIGURATION`):** completion and hover work inside the file, layer, section, key and value literals of the statement, from `docs/specs/catalogs/configuration-parameters.json` (`docs/specs/diagnostics/configuration-rules.md` §3).
 - **Exception (XSJS `$.import`):** String literal completion is enabled inside the 1st and 2nd string arguments of `$.import("...", "...")` to suggest known SAP XS package and library names (`sap.hana.xs.libs.dbutils`, `sap.hana.testtools.mockstar`, `sap.hana.testtools.unit.util`, etc.).
-- **Exception (XSDS entities):** completion, hover and definition work inside the strings of `$importEntity` and `$defineEntity` that name a database object (`xsjs-language-service.md` §9.3). Hover and definition also work on the objects and columns of the XSJS strings that read as SQL (`xsjs-language-service.md` §9.5).
+- **Exception (XSDS entities):** completion, hover and definition work inside the strings of `$importEntity`, `$defineEntity`, `$getEntity`, `$entity`, `$viaEntity` and `$viaTable` that name a database object (`xsjs-language-service.md` §9.3), and on the fields of the entities after a `.` and in the keys of their object arguments (§9.4). Hover and definition also work on the objects and columns of the XSJS strings that read as SQL (`xsjs-language-service.md` §9.5).
 
 ### 2.2 SQLScript Context Triggers
 
@@ -696,7 +696,7 @@ Find All References and Rename for the objects of the workspace schema index (`w
 | `hdbrole` | JSON: `name` of `object_privileges` without `pattern_mode`. Classic `[XSC]`: `catalog sql object "<schema>"."<name>"`; `sql object <package>:<file>.<suffix>`, which names a file |
 | `hdbgrants`, `hdbrevokes` | `name` of `object_privileges`, with its `schema` |
 | `calculationview`, `hdbcalculationview` | the object of each data source |
-| `xsjs`, `xsjslib` `[XSC]` `[XSA]` | the names of the string literals that read as SQL, and the object strings of `$importEntity` and `$defineEntity` (`xsjs-language-service.md` §9.5, §9.6) |
+| `xsjs`, `xsjslib` `[XSC]` `[XSA]` | the names of the string literals that read as SQL, and the object strings of the XSDS calls (`xsjs-language-service.md` §9.5, §9.6) |
 | `xsodata` `[XSC]` `[XSA]` | the object of each entity set and the link table after `over`, in the forms of `grammars/xsodata.md` §5: `"<schema>"."<name>"`, `"<name>"`, `"<package>::<name>"`, and `"<package>/<file>.<suffix>"`, which names a file (file name, below); the procedure after `using` and after an event type of `events`, not an XSJS exit (`"<package>:<file>.xsjslib::<function>"`). A `"<package>/<name>"` without a suffix is no form of the grammar and is not read |
 | `hdbtabledata` `[XSA]` `[HDI]` `[CLOUD]` | `target_table` of each entry of `imports`, as `tabledata-rules.md` §2.2 reads it: a value with a `"` as a SQL name; not an empty value or one that starts with `#` |
 | `hdbti` `[XSC]` | in each `{ ... }` entry: `table` with the `schema` of the entry, `hdbtable`, `cdstable` |

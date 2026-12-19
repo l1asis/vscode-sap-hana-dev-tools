@@ -434,7 +434,7 @@ Defined in `migration-xsc-to-hdi.md` (`HANA-MIG-021`, `HANA-MIG-022`) and `synta
 
 ### 9.1 Facts
 
-> Source: SAP HANA XS DB Utilities JavaScript API Reference, "Namespace: xsds" § $importEntity, § $defineEntity, "Class: Entity"
+> Source: SAP HANA XS DB Utilities JavaScript API Reference, "Namespace: xsds" § $importEntity (Field Mapping, Associations), § $defineEntity, § $getEntity; "Class: Entity" § new Entity, § $build, § $delete, § $find, § $findAll, § $get, § $select, § $upsert; "Class: Query" § $project, § $matching, § $aggregate, § $addFields, § $order
 > Source: SAP HANA XS JavaScript Reference, "Tutorial: Query a CDS Entity using XS Data Services" § Procedure, "Tutorial: Update a CDS Entity Using XS Data Services" § Procedure
 > Source: SAP HANA Developer Guide for SAP HANA XS Advanced Model (SAP Web IDE), "Node.js Data Services in XSJS Compatibility Mode"
 
@@ -442,12 +442,27 @@ Defined in `migration-xsc-to-hdi.md` (`HANA-MIG-021`, `HANA-MIG-022`) and `synta
 | :--- | :--- |
 | `$importEntity(<cdsNamespace>, <cdsName>[, <fields>[, <options>]])` | the CDS entity `<cdsNamespace>::<cdsName>`. `<cdsName>` is the path through the contexts (`Sales.Order`). |
 | `$defineEntity(<entityName>, <tableName>[, <fields>[, <options>]])` | the catalog table `<tableName>`, a SQL name with its schema (`"SHOP"."acme.shop::Sales.Order"`). `<entityName>` is a free name. |
+| `$getEntity(<name>)` | the entity imported or defined before under the entity name `<name>`. An `$importEntity` names its entity `<cdsNamespace>::<cdsName>`, or the `$entityName` of its options; a `$defineEntity` names it `<entityName>`. `$getEntity` reaches an entity that another file imports. |
 
 - `[XSC]` calls them on `$.import("sap.hana.xs.libs.dbutils", "xsds")`, `[XSA]` on `$.require("@sap/cds").xsjs(<connection>)`.
-- Both return the entity constructor. A field or an association of the entity is a property of the constructor (a reference for a query: `Order.NET`) and of an instance (its value: `order.NET`).
+- All three return the entity constructor. A field or an association of the entity is a property of the constructor (a reference for a query: `Order.NET`) and of an instance (its value: `order.NET`).
 - `new <Entity>(…)`, `$get`, `$find` and `$build` give an instance, `$findAll` an array of instances, and `$clone` of an instance a plain copy with the same fields.
 - A structured element is a nested object (`order.HISTORY.CHANGEDAT`). An association holds the instance of the target entity, or an array of them when its cardinality allows several. On the constructor it leads to the fields of the target without an index (`Order.items.NET`).
 - `<options>` may rename the fields (`$renameFields`, `$renameColumns`) or leave some out (`$ignoreFields`, `$ignoreColumns`).
+- **`<fields>`** is an object keyed by field name. A key whose object holds `$association` adds an association, or replaces the field of that name. `$entity` in the `$association` object is the target: an entity constructor, or the name of an entity. Without another key the association is one-to-one, by the foreign key that the other keys of the field give. `$viaBacklink` (one-to-many, by a field of the target), `$viaEntity` (many-to-many, through a linking entity, a constructor or a name), `$viaTable` (many-to-many through a table, in `$defineEntity`) and `$on` (unmanaged, a join condition) give an array-like object of instances.
+- **Object arguments** keyed by the fields of the entity:
+
+| Method | Argument | Values |
+| :--- | :--- | :--- |
+| `new <Entity>(…)`, `$build` | 1st | the values of a new instance |
+| `$upsert` | 1st | the values written to the table |
+| `$get` | 1st | the key of the instance |
+| `$find`, `$findAll`, `$select`, `$delete` | 1st | a condition: a value, or an object of operators (`$eq`, `$gt`, `$like`, `$null`, `$empty`, …) per field |
+| `$matching` of a query | 1st | a condition, as for `$find` |
+| `$project`, `$aggregate` of a query | 1st | the paths of the result: `true`, `false` or an alias per field |
+
+- In each of them a structure or an association holds a nested object, keyed by the fields of the structure or of the target (`{ HISTORY: { CREATEDAT: … } }`, `{ items: { NETAMOUNT: true } }`). The keys of `$addFields` are new names, and `$order` takes `$by` objects.
+- `$query()` of the constructor returns a query. `$limit`, `$project`, `$matching`, `$aggregate`, `$addFields`, `$defaultProject`, `$order`, `$where` and `$distinct` of a query return a new query of the same entity.
 
 > Source: SAP HANA XS Classic JavaScript API Reference, "Class: Connection" ($.db) § prepareCall, § prepareStatement; "Class: Connection" ($.hdb) § executeQuery, § executeUpdate
 > Source: SAP HANA Test Tools API Reference, "Class: SqlExecutor" § callProcedure, § execQuery, § execSingle, § execSingleIgnoreFailing
@@ -462,10 +477,12 @@ Defined in `migration-xsc-to-hdi.md` (`HANA-MIG-021`, `HANA-MIG-022`) and `synta
 
 `src/xsjs/entities.ts` (pure, without the index) reads the calls from the tokens of §2; `src/xsjs/entity-intellisense.ts` (pure) looks them up in the workspace schema index (`workspace-index.md`); `src/xsjs/entity-providers.ts` holds the providers. They work in every mode of §6.
 
-1. **Calls:** `$importEntity(` or `$defineEntity(`, after any receiver, whose first two arguments are strings. The names exist in no other API, so the receiver is not checked. The call with one object argument of the asynchronous Node.js API (`cds.$importEntity({ $entity: … }, …)`) is not one.
+1. **Calls:** `$importEntity(` or `$defineEntity(`, after any receiver, whose first two arguments are strings, and `$getEntity(` with one string argument. The names exist in no other API, so the receiver is not checked. The call with one object argument of the asynchronous Node.js API (`cds.$importEntity({ $entity: … }, …)`) is not one.
 2. **Strings:** a `'…'` or `"…"` literal, or several joined with `+`. JavaScript escapes are resolved, so `"\"SHOP\".\"T\""` is `"SHOP"."T"`. A template literal, or an argument with any other operand, is not read.
 3. **Object of `$importEntity`:** the CDS entities and views named `<cdsNamespace>::<cdsName>` exactly (`workspace-index.md` §3.2, files of `.hdbcds` and `.hdbdd` only). An empty namespace has none.
 4. **Object of `$defineEntity`:** the reference `[<schema>.]<name>`, normalized and looked up as in SQL (`workspace-index.md` §3), through synonyms. More than two parts have none.
+5. **Entity names:** the string of `$getEntity`, and the string value of a `$entity` or `$viaEntity` key in any object literal (a key in quotes too). The name of a call of the file comes first (§9.1: `<cdsNamespace>::<cdsName>`, the `$entityName` string of an options object literal, or `<entityName>`); several such calls: the first one. Otherwise a name with `::` is the CDS entity or view of that full name (rule 3), and a name with a `"` a table as in rule 4: the `$defineEntity` of the API reference names its target so. Any other name has none.
+6. **Tables:** the string value of a `$viaTable` key is read as the 2nd argument of `$defineEntity` (rule 4).
 
 ### 9.3 Strings
 
@@ -474,7 +491,8 @@ Defined in `migration-xsc-to-hdi.md` (`HANA-MIG-021`, `HANA-MIG-022`) and `synta
 | 1st argument of `$importEntity` | the namespaces of the CDS entities of the index | the entity that the two arguments name |
 | 2nd argument of `$importEntity` | the contexts and entities of the namespace of the 1st argument. A context inserts its path and a `.`, and asks for suggestions again; one that is typed with its `.` is not offered. | the same |
 | 1st argument of `$defineEntity` | — | — |
-| 2nd argument of `$defineEntity` | the tables and views of the index: `"<schema>"."<name>"`, or `"<name>"` when the files do not say the schema (`[HDI]`) | the object |
+| 2nd argument of `$defineEntity`, value of `$viaTable` | the tables and views of the index: `"<schema>"."<name>"`, or `"<name>"` when the files do not say the schema (`[HDI]`) | the object |
+| argument of `$getEntity`, value of `$entity` and `$viaEntity` | the CDS entities of the index: `<namespace>::<path>` | the object of §9.2 rule 5; for a call of the file, the object of that call |
 
 - **Completion** also works while the call is not closed and before the string has its end quote. It is a candidate when the typed text starts its name, or the part of the name after a `.`, `:` or `/`, ignoring case and the `"` of SQL names. After `"…" +`, only the candidates that start with the strings before count, and only the rest is inserted.
 - **Inserted text:** the quote character of the literal and `\` are escaped (`"\"SHOP\".\"T\""`, `'"SHOP"."T"'`). Accepting an item replaces the text before the cursor, or the whole string in replace mode.
@@ -484,28 +502,45 @@ Defined in `migration-xsc-to-hdi.md` (`HANA-MIG-021`, `HANA-MIG-022`) and `synta
 
 Completion, hover and definition after `<receiver>.`, from the columns of the entity:
 
-1. **Entities:** `X` of `X = <call>`, also with `var` / `let` / `const` and `await`.
+1. **Entities:** `X` of `X = <call>`, also with `var` / `let` / `const` and `await`. The call is one of §9.2 rule 1; the entity of `$getEntity` is the one its name gives (§9.2 rule 5).
 2. **Instances:** `new X(…)`, `X.$get(…)`, `X.$find(…)`, `X.$build(…)`, an element `X.$findAll(…)[<i>]`, `$clone()` of an instance, and a variable with one of these as its value.
 3. **Variables** are file-wide, as in §8.2 rule 1. The last assignment before the position counts, or the first one after it when there is none (a function above the import). A value that is an operand of a longer expression does not count, except before `||`.
-4. **Names** of an `$importEntity`: the first step of each column name that the path so far leads to, and the associations. `order.` offers `HISTORY` and `customer`, `order.HISTORY.` the elements of the structure, `order.customer.` the fields of the target when the index has it. On an instance, an association with a maximum above 1 needs an index (`order.items[0].`).
-5. **Names** of a `$defineEntity`: the columns of the table. No source says how a column name with a `.` is mapped, so none is offered; associations exist only in `<fields>`.
+4. **Names** of an `$importEntity`: the first step of each column name that the path so far leads to, and the associations, those of the CDS entity and those that `<fields>` adds (§9.4.1). `order.` offers `HISTORY` and `customer`, `order.HISTORY.` the elements of the structure, `order.customer.` the fields of the target when the index has it. On an instance, an association with a maximum above 1 needs an index (`order.items[0].`).
+5. **Names** of a `$defineEntity`: the columns of the table, and the associations that `<fields>` adds. No source says how a column name with a `.` is mapped, so none is offered.
 6. **No fields** when `<options>` is not an object literal, or holds one of the four keys of §9.1 that change the names.
 7. A name that is no JavaScript identifier is not offered.
 8. **Cards:** a column has the card of `workspace-index.md` §6.4, a structure its columns, an association the card of its target. Definition goes to the column, the first column of a structure, or the association.
 
-**Types in `ts6` / `ts7`** (decided, as for libraries in §8.2 rule 7): not generated. `resources/xsjs.d.ts` declares one class `Entity` with an index signature, `[field: string]: any`, for every entity. Two entities of one file need two types, and the `ts6` view cannot add them, since it keeps the length of the source (§2 invariant 1). TypeScript therefore offers the `$` methods, and our providers the fields.
+#### 9.4.1 Associations added in `<fields>`
+
+1. **Added:** a key of the `<fields>` object literal (3rd argument of `$importEntity` or `$defineEntity`) whose value is an object literal with an `$association` key whose value is an object literal. The key is the name of the field; it replaces a column or association of that name.
+2. **Target**, from the value of `$entity`: a value of rule 1 of §9.4 that is an entity (a variable, or the call itself), or an entity name (§9.2 rule 5). The target of a call of the file is that call's entity, with its own added associations and options. Any other value has no target: the field is offered, without fields after it.
+3. **Cardinality:** `$viaBacklink`, `$viaEntity`, `$viaTable` or `$on` in the `$association` object: several instances, so an instance needs an index (`order.items[0].`), as in rule 4 of §9.4. Without any of them, one.
+4. **Card:** `Association added in <fields> of <object>`, then the card of the target. Definition goes to the key in `<fields>`.
+
+#### 9.4.2 Keys of object literals
+
+Completion, hover and definition on a key of the object arguments of §9.1, from the fields of the entity:
+
+1. **Objects:** an object literal that is the 1st argument of `new X(…)`, or of `$get`, `$find`, `$findAll`, `$build`, `$select`, `$delete` or `$upsert` of an entity (§9.4 rule 1), or of `$project`, `$matching` or `$aggregate` of a query. A query is `$query()` of an entity, a method of §9.1 of a query, or a variable with one of these as its value (§9.4 rule 3). The receiver must be the entity itself, without fields after it.
+2. **Nested objects:** the object value of a key leads to the fields that the key leads to, as a `.` does on the constructor (§9.4 rule 4): a structure to its elements, an association to the fields of its target, without an index. An object inside an array literal value is an element: it leads on only from an association with several instances (`items: [{ … }]`). Any other value leads nowhere; the operators of a condition (`{ net: { $gt: 1 } }`) are therefore not fields.
+3. **Key positions:** right after the `{` or a `,` of the object, or on a name there. A name is a key when a `:`, `,` or `}` follows it, or nothing yet while it is typed. A key in quotes has hover and definition; completion offers names without quotes (§9.4 rule 7).
+4. **Completion** offers the fields that the object leads to, without the keys that the object has already, and inserts the name.
+5. **Cards and definition** as in §9.4 rule 8 and §9.4.1 rule 4.
+
+**Types in `ts6` / `ts7`** (decided, as for libraries in §8.2 rule 7): not generated. `resources/xsjs.d.ts` declares one class `Entity` with an index signature, `[field: string]: any`, for every entity. Two entities of one file need two types, and the `ts6` view cannot add them, since it keeps the length of the source (§2 invariant 1). TypeScript therefore offers the `$` methods, and our providers the fields. The object arguments of §9.4.2 are typed `Record<string, any>`, so TypeScript offers no keys there either.
 
 ### 9.5 SQL Strings
 
 `src/xsjs/sql-strings.ts` (pure) reads them from the tokens of §2.
 
 1. **Strings:** a string or template literal, and the operands that `+` joins to it after it: more literals, and names, member chains, calls and expressions in parentheses. JavaScript escapes are resolved. Each other operand and each `${…}` of a template literal reads as `?`, a value that names no object: `'SELECT * FROM ' + table` names none. Any other operator ends the string. A literal without its end quote is none, and neither are the strings of §9.2.
-2. **SQL:** a string is read by the rule for the strings of a SQL file (`sql-intellisense.md` §8.10): when it reads as SQL by itself, with a name in an object position (after `FROM`, `JOIN`, `INTO`, `UPDATE`, `CALL` and the like), or when it is part of a concatenation: joined to another operand with `+`, or added with `+=`. Such a part is read as a fragment, so a name after `FROM`, `JOIN`, `INTO`, `UPDATE`, `UPSERT` or `CALL` counts too, and a name with `::` anywhere. The first argument of a method of §9.1 is always read; the receiver is not checked, as in §9.2. Each string is read alone: `sql += ' FROM "acme.shop::ORDERS"'` names `ORDERS`, and `'No order ' + id + ' in the cart'` names nothing.
+2. **SQL:** a string is read by the rule for the strings of a SQL file (`sql-intellisense.md` §8.10): when it reads as SQL by itself, with a name in an object position (after `FROM`, `JOIN`, `INTO`, `UPDATE`, `CALL` and the like), or when it is part of a concatenation: joined to another operand with `+`, or added with `+=`. Such a part is read as a fragment, so a name after `FROM`, `JOIN`, `INTO`, `UPDATE`, `UPSERT` or `CALL` counts too, and a name with `::` anywhere. The first argument of a SQL method of §9.1 (`prepareStatement`, `executeQuery`, …) is always read; the receiver is not checked, as in §9.2. Each string is read alone: `sql += ' FROM "acme.shop::ORDERS"'` names `ORDERS`, and `'No order ' + id + ' in the cart'` names nothing.
 3. **Hover and Go to Definition** on a name in a SQL string: the object or the column of `workspace-index.md` §6.4 and §6.6, as in a SQL file. Not on the `?` of an operand.
 
 | Point | Decision |
 | :--- | :--- |
-| Which strings are SQL | Every string that reads as SQL, and the arguments of §9.1 in any case. XSJS code builds most statements in a variable before it passes them on (`var sql = 'SELECT …'; conn.prepareStatement(sql)`), so the arguments alone would miss most of them. A rename asks to confirm every name of a string (§9.6), so a string that only looks like SQL changes nothing without the user. |
+| Which strings are SQL | Every string that reads as SQL, and the arguments of the SQL methods of §9.1 in any case. XSJS code builds most statements in a variable before it passes them on (`var sql = 'SELECT …'; conn.prepareStatement(sql)`), so the arguments alone would miss most of them. A rename asks to confirm every name of a string (§9.6), so a string that only looks like SQL changes nothing without the user. |
 
 ### 9.6 References and Rename
 
@@ -515,7 +550,8 @@ Find All References and Rename of `sql-intellisense.md` §8.10 read the `.xsjs` 
 | :--- | :--- | :--- |
 | a SQL string (§9.5) | the names of a SQL string literal (§8.10, language table) | needs confirmation: `Dynamic SQL string` |
 | the 2nd argument of `$importEntity` | the CDS entity or view `<namespace>::<path>` (§9.2 rule 3); a rename changes the last step of the path | as in a CDS file |
-| the 2nd argument of `$defineEntity` | the table or view, read as a SQL name (§9.2 rule 4); a rename changes the name, not the schema | as in a SQL file |
+| the 2nd argument of `$defineEntity`, the value of `$viaTable` | the table or view, read as a SQL name (§9.2 rule 4); a rename changes the name, not the schema | as in a SQL file |
+| the argument of `$getEntity`, the value of `$entity` and `$viaEntity` (§9.2 rule 5) | a name with `::`: the CDS entity or view of that full name, as the 2nd argument of `$importEntity`; a name with a `"`: as the 2nd argument of `$defineEntity`. A free entity name is no place. | as in a CDS file, or in a SQL file |
 
 - **Edits** keep the form of their literal: its quote character and `\` are escaped, and in a template literal `` ` `` and `${` too. A name in double quotes in SQL gets `""` for a `"` first, then the JavaScript escape: `"SELECT * FROM \"acme.shop::ORDERS\""`. An undelimited name follows §8.4 of `sql-intellisense.md`: `orders` becomes `ORDER_HEAD`.
 - **Switches:** a feature that starts in an XSJS file needs `hanasql.xsjs.enableIntelliSense` and `hanasql.sql.workspaceIndex` (§9.7). A rename that starts in another file reads the XSJS files whatever `hanasql.xsjs.enableIntelliSense` says, so that it leaves no old name behind.
@@ -533,16 +569,17 @@ Find All References and Rename of `sql-intellisense.md` §8.10 read the `.xsjs` 
 
 ### 9.8 Limits
 
-- Other strings that name an entity: `$getEntity("<namespace>::<entity>")`, and `$entity`, `$viaEntity` and `$viaTable` in `<fields>`.
-- Field names in object literals: `$get({ … })`, `new X({ … })`, `$project`, `$matching`.
-- Fields that `<fields>` adds, such as an association to the entity of another call, and entities of `$deriveEntity`.
+- `$getEntity` with a free entity name that another file defines (`$defineEntity("my.Log", …)`); a name of the CDS form is looked up in the index.
+- Entities of `$deriveEntity`, fields that `<fields>` adds without `$association`, and the keys of `<fields>` itself: their values are mappings (`$key`, `$column`, `$source`, `$target`), not fields.
+- The operators of a condition (`$gt`, `$like`, …), the names of `$addFields`, and the field name strings of `$field`.
 - Entities that another library imports (`$.import("acme.shop", "model").Order`), parameters of functions, and elements in a callback (`orders.forEach(…)`).
+- Fields when the options rename or ignore some (§9.4 rule 6).
 - No diagnostic for an entity that the workspace does not have.
 - SQL strings: a statement that a variable holds is read where its literals are, without what is added to it elsewhere; a `+` before the first literal (`prefix + ' FROM t'`) is not followed back. The schema and procedure strings of `loadProcedure` of a `$.hdb` connection are not read. Columns are not renamed, as in §8.10.
 
 ### 9.9 Tests
 
-`test/xsjs-entities.test.ts`, without VS Code and with every object in another file: the calls and the arguments that are none, escapes and joined strings; the completion of each string, with an open string and in replace mode; the cards and definitions of both calls, also through a synonym; the fields of each value of §9.4, structures, associations, the options that turn them off, and the values that have none. `test/host/xsjs-entities.test.ts` runs the providers in VS Code next to its TypeScript service, with both settings of §9.7.
+`test/xsjs-entities.test.ts`, without VS Code and with every object in another file: the calls and the arguments that are none, escapes and joined strings; the completion of each string, with an open string and in replace mode; the cards and definitions of both calls, also through a synonym; the fields of each value of §9.4, structures, associations, the options that turn them off, and the values that have none; the strings of §9.2 rules 5 and 6, each form of entity name and the names that have none; the associations of §9.4.1 with each target and cardinality; the keys of each object of §9.4.2, nested, in arrays, in quotes, with the keys already there left out, and the object literals and keys that have none (other methods and arguments, conditions, `$addFields`, operators). `test/host/xsjs-entities.test.ts` runs the providers in VS Code next to its TypeScript service, with both settings of §9.7.
 
 `test/xsjs-sql-strings.test.ts`: the strings of §9.5 with both quote characters, escapes, joined strings with and without other operands, template literals with and without `${…}`, the arguments of §9.1, prose that mentions a name, and the strings that are none; hover and definition. `test/object-references.test.ts`: references and renames from and into XSJS files: SQL strings with confirmation, the XSDS strings as definite places, the escapes of each edit, the refusals. `test/host/xsjs-references.test.ts` runs the rename in VS Code next to TypeScript: a name in a string from the XSJS file and from a SQL file, and a JavaScript variable that still renames through TypeScript.
 
