@@ -116,6 +116,16 @@ export interface IndexedMember {
   readonly nameEnd: number;
 }
 
+/** A variable of a library (§2.3). */
+export interface IndexedVariable {
+  /** Normalized. */
+  readonly name: string;
+  readonly access: 'PUBLIC' | 'PRIVATE' | null;
+  /** The name as written, quotes included. */
+  readonly nameStart: number;
+  readonly nameEnd: number;
+}
+
 export interface SynonymTarget {
   readonly object: string;
   readonly schema?: string;
@@ -229,6 +239,8 @@ export interface IndexedObject {
   /** A view or table function whose result comes from a sorting query (§2.7). */
   readonly order?: ResultOrder;
   readonly members?: readonly IndexedMember[];
+  /** The variables of a library. */
+  readonly variables?: readonly IndexedVariable[];
   readonly target?: SynonymTarget;
   /**
    * `false` for an object of a script that a statement may drop or change (§2.10): the features show it, but nothing

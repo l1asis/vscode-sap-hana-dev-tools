@@ -270,6 +270,31 @@ test('library variables: one library of a script does not see another, and no ro
   assert.equal(prepareSqlScriptRename(LIBRARY, at(LIBRARY, 'PUBLIC')), null);
 });
 
+test('library variables: <library>:<member> is no occurrence, also where a symbol has its name', () => {
+  const library = [
+    'LIBRARY l AS BEGIN',
+    '  PUBLIC VARIABLE v INT;',
+    '  PUBLIC PROCEDURE p (OUT o INT) AS BEGIN',
+    '    o = :v + l:v + other:v + "l":"V";',
+    '    l:v = 2;',
+    '    other:v = :v;',
+    '  END;',
+    'END',
+  ].join('\n');
+  assert.deepEqual(findSqlScriptReferences(library, at(library, 'v INT'), true).map((r) => lineOf(library, r.start)), [2, 4, 6]);
+
+  const proc = 'PROCEDURE q (OUT o INT) AS BEGIN\n  USING l AS u;\n  DECLARE v INT = u:v;\n  v = l:v + :v;\n  u:v = :v + y;\n  o = :v;\nEND';
+  assert.deepEqual(findSqlScriptReferences(proc, at(proc, 'v INT'), true).map((r) => lineOf(proc, r.start)), [3, 4, 4, 5, 6]);
+  assert.equal(
+    renamed(proc, at(proc, 'v INT'), 'w').text,
+    'PROCEDURE q (OUT o INT) AS BEGIN\n  USING l AS u;\n  DECLARE w INT = u:v;\n  w = l:v + :w;\n  u:v = :w + y;\n  o = :w;\nEND'
+  );
+  // neither part of a member is a symbol to rename here: the workspace index renames them (§8.10)
+  for (const offset of [at(proc, 'u:v') + 2, at(proc, 'l:v'), at(proc, 'u:v', 1)]) {
+    assert.deepEqual(prepareSqlScriptRename(proc, offset), { error: 'Renaming database objects needs the workspace index.' });
+  }
+});
+
 test('library variables: the rules that read them', () => {
   const text = [
     'CREATE LIBRARY limits AS BEGIN',

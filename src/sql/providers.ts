@@ -29,6 +29,7 @@ import {
   prepareSqlScriptRename,
   RENAME_MESSAGES,
   renameSqlScriptSymbol,
+  sqlScriptLibraryVariableAt,
   sqlScriptParameterAt,
 } from '../analyzer/sqlscript-rename';
 import type { LanguageContribution } from '../analyzer/workspace-files';
@@ -379,6 +380,11 @@ function registerSqlScriptSymbolProviders(): vscode.Disposable[] {
   const local = (document: vscode.TextDocument, position: vscode.Position): ReturnType<typeof prepareSqlScriptRename> =>
     SQLSCRIPT_SYMBOL_LANGUAGES.includes(document.languageId) ? prepareSqlScriptRename(document.getText(), document.offsetAt(position)) : null;
   const workspace = (): ObjectReferenceHost | undefined => (objectReferences?.isEnabled() ? objectReferences : undefined);
+  /** A local symbol that other files name too: a parameter, which callers pass by name, or a library variable (§8.10). */
+  const shared = (document: vscode.TextDocument, position: vscode.Position): boolean => {
+    const offset = document.offsetAt(position);
+    return !!sqlScriptParameterAt(document.getText(), offset) || !!sqlScriptLibraryVariableAt(document.getText(), offset);
+  };
 
   /**
    * In XSJS code, the database object under the cursor; elsewhere TypeScript renames (xsjs-language-service.md §9.6).
@@ -411,7 +417,7 @@ function registerSqlScriptSymbolProviders(): vscode.Disposable[] {
       if (!isEnabledIn(document)) return undefined;
       const symbol = local(document, position);
       const isLocal = symbol !== null && !('error' in symbol);
-      if (!isLocal || sqlScriptParameterAt(document.getText(), document.offsetAt(position))) {
+      if (!isLocal || shared(document, position)) {
         const edit = await workspace()?.rename(document, position, newName, token);
         if (token.isCancellationRequested) return undefined;
         if (edit && 'error' in edit) throw new Error(edit.error);
@@ -434,7 +440,7 @@ function registerSqlScriptSymbolProviders(): vscode.Disposable[] {
     async provideReferences(document, position, context, token) {
       if (!isEnabledIn(document)) return undefined;
       const symbol = local(document, position);
-      if (!symbol || 'error' in symbol || sqlScriptParameterAt(document.getText(), document.offsetAt(position))) {
+      if (!symbol || 'error' in symbol || shared(document, position)) {
         const found = await workspace()?.references(document, position, context.includeDeclaration, token);
         if (found || token.isCancellationRequested || !symbol || 'error' in symbol) return found;
       }

@@ -158,7 +158,10 @@ export function parseNewName(newName: string): { written: string; name: string }
   return null;
 }
 
-/** `callers`: the caller updates the calls that pass a parameter by name (§8.10), so its declaration needs no confirmation. */
+/**
+ * `callers`: the caller updates the references from outside the text (§8.10): the calls that pass a parameter by name
+ * and the `<library>:<variable>` of a library variable, so their declarations need no confirmation.
+ */
 export interface SqlScriptRenameOptions {
   readonly callers?: boolean;
 }
@@ -175,7 +178,7 @@ function renameEdits(table: SqlScriptSymbolTable, symbol: SqlScriptSymbol, writt
       edits.push({ start: o.start, end: o.end, newText: written, confirmation: LABELS.ambiguous });
     } else if (o.declaration && symbol.kind === 'parameter' && !(options.callers && symbol.detail.mode !== 'RETURNS')) {
       edits.push({ start: o.start, end: o.end, newText: written, confirmation: LABELS.parameter(oldName) });
-    } else if (o.declaration && symbol.detail.access === 'PUBLIC') {
+    } else if (o.declaration && symbol.detail.access === 'PUBLIC' && !options.callers) {
       edits.push({ start: o.start, end: o.end, newText: written, confirmation: LABELS.libraryVariable(oldName) });
     } else {
       edits.push({ start: o.start, end: o.end, newText: written });
@@ -293,6 +296,12 @@ export function sqlScriptParameterAt(text: string, offset: number): SqlScriptSym
   const symbol = symbolUnder(text, offset)?.occ.symbol;
   const callable = symbol?.routine.kind === 'procedure' || symbol?.routine.kind === 'function';
   return callable && symbol?.kind === 'parameter' && symbol.detail.mode !== 'RETURNS' ? symbol : undefined;
+}
+
+/** The occurrence of a library variable under `offset`, which other files read as `<library>:<variable>` (§8.10). */
+export function sqlScriptLibraryVariableAt(text: string, offset: number): SqlScriptOccurrence | undefined {
+  const occ = symbolUnder(text, offset)?.occ;
+  return occ?.symbol.kind === 'library-variable' ? occ : undefined;
 }
 
 /** Find All References (§8.1): the definite occurrences, with the declaration when `includeDeclaration`. */

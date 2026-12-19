@@ -46,6 +46,7 @@ import {
   type IndexedCdsType,
   type IndexedColumn,
   type IndexedMember,
+  type IndexedVariable,
   type IndexedObject,
   type IndexedObjectKind,
   type IndexedParameter,
@@ -655,7 +656,7 @@ function routine(text: string, base: Base): FileSchemaContent {
     ...(r.returnTableType ? { returnTableType: r.returnTableType } : {}),
     ...(r.columns ? { columns: r.columns, columnsComplete: true } : {}),
     ...(order ? { order } : {}),
-    ...(r.kind === 'library' ? { members: libraryMembers(code, r.beginIdx, bodyEnd, text, facts) } : {}),
+    ...(r.kind === 'library' ? { members: libraryMembers(code, r.beginIdx, bodyEnd, text, facts), variables: libraryVariables(code, r.beginIdx, bodyEnd) } : {}),
     start: code[0].start,
     end: endTok.end,
     nameStart: r.name.start,
@@ -689,6 +690,28 @@ function libraryMembers(code: readonly Token[], beginIdx: number, end: number, t
       nameEnd: r.name.end,
     });
     j = Math.max(j, memberEnd);
+  }
+  return out;
+}
+
+/** The `[PUBLIC | PRIVATE] VARIABLE <name> ...` of the library body `[beginIdx, end]` (§2.3); not those in member bodies. */
+function libraryVariables(code: readonly Token[], beginIdx: number, end: number): IndexedVariable[] {
+  const out: IndexedVariable[] = [];
+  if (beginIdx < 0) return out;
+  for (let j = beginIdx + 1; j < end; j++) {
+    const word = up(code[j]);
+    if (word === 'BEGIN') j = findBodyEnd(code, j);
+    if (word !== 'VARIABLE' || !isName(code[j + 1])) continue;
+    const access = up(code[j - 1]);
+    const at = access === 'PUBLIC' || access === 'PRIVATE' ? j - 1 : j;
+    if (at !== beginIdx + 1 && code[at - 1].text !== ';') continue;
+    const name = code[j + 1];
+    out.push({
+      name: normalizeNamePart(name.text),
+      access: access === 'PUBLIC' || access === 'PRIVATE' ? access : null,
+      nameStart: name.start,
+      nameEnd: name.end,
+    });
   }
   return out;
 }

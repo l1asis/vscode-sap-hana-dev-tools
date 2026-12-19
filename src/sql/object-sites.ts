@@ -105,10 +105,26 @@ export interface ObjectSite {
   readonly doubt?: SiteDoubt;
   /** For `<library>:<member>`: the normalized member. */
   readonly member?: string;
+  /** For `<library>:<member>`: the member as written. */
+  readonly memberWritten?: WrittenName;
   /** The named arguments, when the name is called. */
   readonly labels?: readonly ParameterLabel[];
   /** A CDS `using` declaration: it brings the name into the file and uses nothing (§14.2). */
   readonly using?: true;
+}
+
+/**
+ * A name of a library member: `<library>:<member>` (`site`, the library's), or a call by another member of its
+ * library without the library's name (`library`), §8.10 library members.
+ */
+export interface MemberSite {
+  readonly site?: ObjectSite;
+  readonly library?: IndexedObject;
+  /** Normalized. */
+  readonly member: string;
+  readonly written: WrittenName;
+  readonly doubt?: SiteDoubt;
+  readonly labels?: readonly ParameterLabel[];
 }
 
 /** `<package>:<file>.<suffix>` of a Classic role, `"<package>/<file>.<suffix>"` of an OData service: a file of the repository. */
@@ -131,6 +147,7 @@ export interface ObjectSites {
   readonly content: FileSchemaContent;
   readonly definitions: readonly DefinitionSite[];
   readonly sites: readonly ObjectSite[];
+  readonly members: readonly MemberSite[];
   readonly files: readonly FileSite[];
 }
 
@@ -408,23 +425,30 @@ class SqlSiteReader {
     const t = code[last];
     const colon = t.type === 'word' ? t.text.indexOf(':') : -1;
     let library: readonly Token[];
-    let member: string;
+    let member: Token;
     let open: number;
     if (colon > 0) {
       library = [...code.slice(k, last), { ...t, text: t.text.slice(0, colon), end: t.start + colon }];
-      member = t.text.slice(colon + 1);
+      member = { ...t, text: t.text.slice(colon + 1), start: t.start + colon + 1 };
       open = last + 1;
     } else {
       const next = code[end + 1];
       if (!next || next.start !== code[end].end) return false;
-      const quoted = next.text === ':' && isName(code[end + 2]);
+      const quoted = next.text === ':' && isName(code[end + 2]) && code[end + 2].start === next.end;
       if (next.type !== 'var' && !quoted) return false;
       library = code.slice(k, end + 1);
-      member = quoted ? code[end + 2].text : next.text.slice(1);
+      member = quoted ? code[end + 2] : { ...next, type: 'word', text: next.text.slice(1), start: next.start + 1 };
       open = quoted ? end + 3 : end + 2;
     }
+    this.covered.add(member.start);
+    const written = sqlName(this.text, [member], this.host)?.written;
     const used = library.length === 1 ? this.libraries.get(normalizeNamePart(library[0].text)) : undefined;
-    this.add(library, { member: normalizeNamePart(member), labels: this.labels(open), ...(used ? { ref: used, alias: true } : {}) });
+    this.add(library, {
+      member: normalizeNamePart(member.text),
+      ...(written ? { memberWritten: written } : {}),
+      labels: this.labels(open),
+      ...(used ? { ref: used, alias: true } : {}),
+    });
     return true;
   }
 
@@ -1075,6 +1099,11 @@ function definedName({ text, languageId }: SiteFile, o: IndexedObject): WrittenN
   }
   if (languageId === 'hdbsynonym') return stringName(text, range);
   if (CALCULATION_VIEWS.has(languageId)) return xmlName(text, range).written;
+  return sqlNameAt(text, range);
+}
+
+/** The SQL name written at `range` of `text`. */
+export function sqlNameAt(text: string, range: SiteRange): WrittenName | undefined {
   const tokens = sqlCodeTokens(sqlScriptSymbolsOf(text)).filter((t) => t.start >= range.start && t.end <= range.end);
   return tokens.length > 0 ? sqlName(text, tokens, FILE)?.written : undefined;
 }
@@ -1101,5 +1130,27 @@ export function readObjectSites(file: SiteFile): ObjectSites {
     const written = definedName(file, object);
     return { object, ...(written ? { written } : {}) };
   });
-  return { content, definitions, sites, files };
+  const members: MemberSite[] = [];
+  const objectSites = sites.filter((site) => {
+    if (site.member !== undefined && site.memberWritten) {
+      members.push({ site, member: site.member, written: site.memberWritten, ...(site.doubt ? { doubt: site.doubt } : {}), ...(site.labels ? { labels: site.labels } : {}) });
+    }
+    const library = calledMember(content.objects, site);
+    if (library) members.push({ library, member: site.ref.name, written: site.written, ...(site.labels ? { labels: site.labels } : {}) });
+    return !library;
+  });
+  return { content, definitions, sites: objectSites, members, files };
+}
+
+/**
+ * The library whose member `site` calls from a later member, without the library's name (§8.10 library members):
+ * inside a library, an unqualified name finds the members defined before the routine that holds it.
+ */
+function calledMember(objects: readonly IndexedObject[], site: ObjectSite): IndexedObject | undefined {
+  const { ref, written } = site;
+  if (site.doubt || site.alias || site.member !== undefined || ref.schema !== undefined || ref.name.includes('::')) return undefined;
+  const library = objects.find((o) => o.kind === 'library' && o.start <= written.start && written.start < o.end);
+  const members = library?.members ?? [];
+  const caller = members.findIndex((m) => m.start <= written.start && written.start < m.end);
+  return caller > 0 && members.slice(0, caller).some((m) => m.name === ref.name) ? library : undefined;
 }
