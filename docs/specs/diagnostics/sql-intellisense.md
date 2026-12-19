@@ -673,6 +673,10 @@ The typed text filters by prefix without letter case, and a delimited name match
 > Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "Introduction to SQL" § Identifiers and case sensitivity
 > Source: SAP HANA SQLScript Reference for SAP HANA Platform, "CALL" § Syntax (named parameters)
 > Source: SAP HANA Developer Guide, "SAP HANA Repository Packages and Namespaces" § Package Naming Conventions
+> Source: SAP HANA Developer Guide, "OData Service Definition Language Syntax (XS Advanced)" § Syntax, § conditions 3; "OData Service Definitions"; "Custom Exits for OData Write Requests"
+> Source: SAP HANA XS Advanced Migration Guide, "Migrated XS JavaScript (JS) Objects" § XS Odata Files
+> Source: SAP HANA Developer Guide, "Table-Import Configuration-File Syntax" § table, § schema
+> Source: SAP HANA Deployment Infrastructure (HDI) Reference for SAP HANA Platform, "Analytic Privileges (.hdbanalyticprivilege)", "Flowgraph (.hdbflowgraph)" § Example Artifact Code
 
 Find All References and Rename for the objects of the workspace schema index (`workspace-index.md` §1.1), gated by `hanasql.sql.enableIntelliSense` and `hanasql.sql.workspaceIndex`. A local symbol under the cursor comes first.
 
@@ -690,6 +694,10 @@ Find All References and Rename for the objects of the workspace schema index (`w
 | `hdbgrants`, `hdbrevokes` | `name` of `object_privileges`, with its `schema` |
 | `calculationview`, `hdbcalculationview` | the object of each data source |
 | `xsjs`, `xsjslib` `[XSC]` `[XSA]` | the names of the string literals that read as SQL, and the object strings of `$importEntity` and `$defineEntity` (`xsjs-language-service.md` §9.5, §9.6) |
+| `xsodata` `[XSC]` `[XSA]` | the object of each entity set and the link table after `over`, in the forms of `grammars/xsodata.md` §5: `"<schema>"."<name>"`, `"<name>"`, `"<package>::<name>"`, and `"<package>/<file>.<suffix>"`, which names a file (file name, below); the procedure after `using` and after an event type of `events`, not an XSJS exit (`"<package>:<file>.xsjslib::<function>"`). A `"<package>/<name>"` without a suffix is no form of the grammar and is not read |
+| `hdbtabledata` `[XSA]` `[HDI]` `[CLOUD]` | `target_table` of each entry of `imports`, as `tabledata-rules.md` §2.2 reads it: a value with a `"` as a SQL name; not an empty value or one that starts with `#` |
+| `hdbti` `[XSC]` | in each `{ ... }` entry: `table` with the `schema` of the entry, `hdbtable`, `cdstable` |
+| `hdbanalyticprivilege` `[XSA]` `[HDI]` `[CLOUD]` | the text of each `modelUri` (`artifacts/analytic-privileges.md` §5.1): the name of a calculation view, `<package>::<view>`. Only calculation views are secured models, and they are not renamed yet, so the row serves Find All References. Not with `useWildCards="true"`: the text is a pattern that matches names, no name |
 
 **Matching.** A name refers to the object when it matches by the rules of `workspace-index.md` §3.2. It is **definite** when it matches no other object. Otherwise, and in these cases, it only **may be** the object:
 
@@ -740,17 +748,31 @@ Outside a routine body, a position that names no object and no parameter is refu
 - An artifact whose base name is the object's name, also in another letter case: an artifact with one object, or a CDS file whose outermost definition is the object. A lower-case file name stays lower case for an upper-case object. So a Classic routine keeps the name of its file (`HANA-LINT-301`).
 - Never a script (`.sql`).
 
-A renamed file changes the `sql object <package>:<file>.<suffix>` entries that name it.
+A renamed file changes the entries that name it: `sql object <package>:<file>.<suffix>` of a Classic role, and `"<package>/<file>.<suffix>"` of an OData service. Such an entry names the objects of the file: Find All References lists it, and both features start on it for an object that the file is named after.
+
+**OData entity sets.** An entity without `as "<name>"` names its entity set after its object: the name after the last `::`, the catalog name, or the base name of the file. The clients of the service and its associations use that name. So a rename that changes the object of such an entity, or the file that it names, also adds `as "<old name>"` after the object, and the service keeps its entity set. An entity with `as` keeps it as it is.
+
+```text
+service { "acme.shop::ORDERS"; "acme.shop::ITEMS" as "Items"; }
+// after the rename of ORDERS to SALES, and of ITEMS to LINES
+service { "acme.shop::SALES" as "ORDERS"; "acme.shop::LINES" as "Items"; }
+```
 
 **Letter case of a file name.** On a file system that ignores letter case, VS Code gives a file the letter case that it has seen for the name before. `CARTS.hdbtable` can't become `carts.hdbtable`, and neither can `X.hdbtable` once VS Code has seen a `CARTS.hdbtable` in the folder, even when that file is gone. It has seen the files that it opened, created, renamed or deleted, and the new names of renames that were only previewed; not those that other programs changed. An object that its file names is then not renamed (message above), since its references would not match. The file of any other object keeps the letter case that VS Code gives it, which still counts as the object's name. Fix 2 of `HANA-LINT-301` (`naming-rules.md`) is refused with the same message. Files that were opened and closed before the extension started are not known here.
 
 **Parameters.** The rename of a parameter of a procedure, function or library member also updates the label of the callers that pass it by name (`CALL p(<param> => ...)`, `FROM tf(<param> => ...)`, `f(<param> => ...)`, `<library or alias>:<member>(<param> => ...)`), in the same file and in others, also through a synonym. Rename and Find All References start from such a label, too. A caller whose routine only may be the one, by the table above, needs confirmation. The new name follows §8.4 for the routine.
 
-**Limits.** At most 20000 files are read; a rename that did not read all says so. Not read: `.xsodata`, `.hdbtabledata`, `.hdbti`, analytic privileges, flowgraphs, attribute and analytic views. Not renamed: columns, CDS contexts and types that create no object, library members, schemas.
+**Limits.** At most 20000 files are read; a rename that did not read all says so. Not read:
+
+- `.analyticprivilege` `[XSC]`: the guides do not print its format (`artifacts/analytic-privileges.md` §5.2).
+- `.hdbflowgraph`: the guides print one example, with a `catalogObjectName` on a node of the type `DATABASE_TABLE`. They list neither the other types of nodes nor how a node names an object of another schema, so the places that name an object are not known for certain.
+- attribute and analytic views, which the index does not hold.
+
+Not renamed: columns, CDS contexts and types that create no object, library members, schemas.
 
 **Implementation.** Pure, no `vscode` import: `src/sql/object-sites.ts` (the names of one file and the edit of each), `src/sql/object-references.ts` (matching, references, rename). `src/sql/vscode-object-references.ts` reads the files and is shared by the providers and the QuickFixes of `naming-rules.md`.
 
-**Tests.** `test/object-references.test.ts`: each row of the language table, positive and negative; quoted, namespaced and schema-qualified names, file-named objects; each case that needs confirmation; each refusal, also on a column, a property and a keyword, with and without the index, beside object names that still open the rename box; file names; parameters and their callers; the XSJS strings of `xsjs-language-service.md` §9.6. `test/host/workspace-index.test.ts`: references, a rename with its file and a QuickFix of `naming-rules.md` over closed files; renames there and back, with the tab open, closed, and from a reference at once; a new name in another letter case.
+**Tests.** `test/object-references.test.ts`: each row of the language table, positive and negative; quoted, namespaced and schema-qualified names, file-named objects; each case that needs confirmation; each refusal, also on a column, a property and a keyword, with and without the index, beside object names that still open the rename box; file names; parameters and their callers; the XSJS strings of `xsjs-language-service.md` §9.6; per format of OData services, table data, table imports and analytic privileges: each form of a name, escapes, names of other packages and schemas, wildcards, exits, damaged files, and the entity sets that keep their names. `test/host/workspace-index.test.ts`: references, a rename with its file and a QuickFix of `naming-rules.md` over closed files; renames there and back, with the tab open, closed, and from a reference at once; a new name in another letter case.
 
 ## 9. Block Snippets `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 
@@ -1346,7 +1368,9 @@ Each use belongs to the item whose definition holds it:
 
 1. the innermost object of the file whose definition (`start` – `end`, `workspace-index.md` §1.1) holds the name: a routine for its body, a view for its query, a table for its foreign keys and associations, a synonym for its target, a CDS entity or view for its elements, associations and sources;
 2. else, in a file that is not a script and defines one object, that object: a Classic `.hdbview` `[XSC]` for its `query` and `depends_on`, a calculation view for its data sources;
-3. else the **file**: a top-level statement of a `.sql` script, a trigger, a role, `hdbgrants`, a synonym configuration, an `extend` of a CDS file.
+3. else the **file**: a top-level statement of a `.sql` script, a trigger, a role, `hdbgrants`, a synonym configuration, an `extend` of a CDS file, an OData service, table data, a table import, an analytic privilege.
+
+An entry that names a file (`sql object <package>:<file>.<suffix>`, `"<package>/<file>.<suffix>"` of an OData service) is a use of the objects of the file (§8.10 file name).
 
 The `using` declarations of a CDS file are no uses: they bring a name into the file, and the definitions that use it are the uses. Neither is the name of a definition (`LIBRARY <name>`).
 
