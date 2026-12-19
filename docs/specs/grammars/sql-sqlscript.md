@@ -434,7 +434,7 @@ Each scope extends the scope of the grammar, so the default colours stay the sam
 
 - A name before `(` in a table reference may also be a view with input parameters (`FROM cv ('PLACEHOLDER' = ...)`): the index decides.
 - `sqlObject` is no finding. The object may live in another container, schema or the catalog, the index may be off (`hanasql.sql.workspaceIndex`), and the name of a `WITH` query is never looked up.
-- A built-in object keeps the grammar's scope: a function or procedure of `builtin-functions.json` after `CALL` or `FROM`, and the `SQLSCRIPT_*` libraries, types and views (§3.4.4). So do a library member (`lib:member(...)`) and the table types in the header of an R or GraphScript routine, which the resolver does not read.
+- A built-in object keeps the grammar's scope: a procedure of `builtin-functions.json` after `CALL`, a function of it after `FROM`, and the `SQLSCRIPT_*` libraries, types and views (§3.4.4). `CALL` calls no function, so the name of a built-in function after it is a procedure of the user (`CALL log(1)`), which the grammar scopes as a function. So do a library member (`lib:member(...)`) and the table types in the header of an R or GraphScript routine, which the resolver does not read.
 
 ---
 

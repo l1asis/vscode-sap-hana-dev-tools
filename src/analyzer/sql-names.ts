@@ -433,7 +433,8 @@ class NameReader {
 
   /**
    * Records the database object `[k, last]`; returns the index of its last token. A built-in object is none: the grammar
-   * knows its name (`CALL SPARQL_EXECUTE(...)`, `SYS.SQLSCRIPT_LOGGING_TABLE_TYPE`), and so is a library member.
+   * knows its name (`CALL SPARQL_EXECUTE(...)`, `SYS.SQLSCRIPT_LOGGING_TABLE_TYPE`), and so is a library member. `CALL`
+   * calls no function, so the name of a built-in function after it is a procedure of the user (`CALL log(1)`).
    */
   private object(role: SqlObjectRole, k: number, last: number): number {
     for (let i = k; i <= last; i += 2) this.mark(i, 'object');
@@ -441,7 +442,7 @@ class NameReader {
     const w = up(this.code[last]);
     const next = this.code[end + 1];
     if (w.includes(':') || (next && next.start === this.code[end].end && (next.type === 'var' || next.text === ':'))) return end;
-    if ((last === k || (last === k + 2 && normalizeNamePart(this.code[k].text) === 'SYS')) && (/^SQLSCRIPT_/.test(w) || (role === 'procedure' && SYS_FUNCTIONS.has(w)))) return end;
+    if ((last === k || (last === k + 2 && normalizeNamePart(this.code[k].text) === 'SYS')) && (/^SQLSCRIPT_/.test(w) || (role === 'procedure' && !!SYS_FUNCTIONS.get(w)?.some((f) => f.kind === 'procedure')))) return end;
     if (role === 'relation' && end === k && this.queries.has(normalizeNamePart(this.code[k].text))) role = 'query';
     this.objects.push({ role, tokens: this.code.slice(k, end + 1) });
     return end;

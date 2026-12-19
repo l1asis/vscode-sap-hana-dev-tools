@@ -218,6 +218,12 @@ test('sql tokens: an object that the index does not resolve, or whose kind the p
   assert.deepEqual(show('WITH orders AS (SELECT 1 AS a FROM dummy) SELECT a FROM orders;', RESOLVE), ['sqlView.defaultLibrary dummy', 'sqlObject orders']);
 });
 
+test('sql tokens: after CALL, the name of a built-in function is a procedure, that of a built-in procedure is none', () => {
+  assert.deepEqual(show('CALL log (1); CALL upper (1); CALL SPARQL_EXECUTE (1, ?); CALL SYS.ESH_SEARCH (1, ?); SELECT log(2, 8) FROM dummy;'), [
+    'sqlRoutine log', 'sqlRoutine upper', 'sqlObject dummy',
+  ]);
+});
+
 test('sql tokens: object names that the grammar cannot reach', () => {
   // the line after the keyword, a list over lines, a name over lines, a comment in a name
   assert.deepEqual(show('SELECT a FROM\n  s.orders,\n  items;'), ['sqlObject s.orders', 'sqlObject items']);

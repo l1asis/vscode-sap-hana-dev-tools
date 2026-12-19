@@ -743,6 +743,26 @@ test('library members: without the index, a member is an object name', () => {
   assert.equal(ws.prepare('l.hdblibrary: o = bo|und', false), 'Renaming database objects needs the workspace index.');
 });
 
+test('a procedure and a library member named like a built-in function', () => {
+  const ws = new Workspace({
+    'log.hdbprocedure': 'PROCEDURE log (IN a INT) AS BEGIN END',
+    'l.hdblibrary': 'LIBRARY l AS BEGIN\n  PRIVATE PROCEDURE upper (IN a INT) AS BEGIN END;\n  PUBLIC PROCEDURE run () AS BEGIN CALL upper(1); CALL l:upper(a => 2); END;\nEND',
+    'q.sql': "DO BEGIN\n  DECLARE x DOUBLE = log(2, 8);\n  CALL log(1);\n  CALL log(a => :x);\n  x = upper('a');\nEND;",
+  });
+  assert.deepEqual(ws.references('q.sql: CALL l|og(1)'), ['log.hdbprocedure:1 log', 'q.sql:3 log', 'q.sql:4 log']);
+  assert.deepEqual(ws.rename('log.hdbprocedure: PROCEDURE l|og', 'note').files, {
+    'note.hdbprocedure': 'PROCEDURE note (IN a INT) AS BEGIN END',
+    'q.sql': "DO BEGIN\n  DECLARE x DOUBLE = log(2, 8);\n  CALL note(1);\n  CALL note(a => :x);\n  x = upper('a');\nEND;",
+  });
+  assert.deepEqual(ws.rename('q.sql: CALL log(|a', 'b').files['q.sql'], "DO BEGIN\n  DECLARE x DOUBLE = log(2, 8);\n  CALL log(1);\n  CALL log(b => :x);\n  x = upper('a');\nEND;");
+  assert.deepEqual(ws.references('l.hdblibrary: PROCEDURE up|per'), ['l.hdblibrary:2 upper', 'l.hdblibrary:3 upper', 'l.hdblibrary:3 upper']);
+  assert.deepEqual(ws.rename('l.hdblibrary: PROCEDURE up|per', 'shout').files, {
+    'l.hdblibrary': 'LIBRARY l AS BEGIN\n  PRIVATE PROCEDURE shout (IN a INT) AS BEGIN END;\n  PUBLIC PROCEDURE run () AS BEGIN CALL shout(1); CALL l:shout(a => 2); END;\nEND',
+  });
+  // the built-in function is no object
+  assert.equal(ws.prepare('q.sql: = l|og(2, 8)'), "This element can't be renamed.");
+});
+
 test('incomplete files give what they hold and do not throw', () => {
   const ws = new Workspace({ [ORDERS[0]]: ORDERS[1] });
   const texts: Files = {
