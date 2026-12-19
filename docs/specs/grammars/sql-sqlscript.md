@@ -1,4 +1,4 @@
-# SAP HANA SQL, SQLScript, Vector, Spatial, Graph, Hierarchy, Series, JSON & Data Lake Grammar Specification (`sql-sqlscript.md`)
+# SAP HANA SQL, SQLScript, Vector, Spatial, Graph, Hierarchy, Series & JSON Grammar Specification (`sql-sqlscript.md`)
 
 > Source: SAP HANA Cloud, SAP HANA Database SQL Reference Guide, "SAP HANA Cloud, SAP HANA Database SQL Reference Guide" … "Important Disclaimer for Features in SAP HANA"
 > Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "SAP HANA SQL Reference Guide for SAP HANA Platform" … "Important Disclaimer for Features in SAP HANA"
@@ -9,7 +9,7 @@
 
 | File Extension | Language ID | TextMate Scope Name | Platform | Description |
 | :--- | :--- | :--- | :--- | :--- |
-| `.sql`, `.hanasql` | `hanasql` | `source.hanasql` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SAP HANA SQL, SQLScript, and Data Lake SQL scripts |
+| `.sql`, `.hanasql` | `hanasql` | `source.hanasql` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SAP HANA SQL and SQLScript scripts; Data Lake Relational Engine forms only as `SPEC_RULES.md` §2.D allows |
 | `.hdbprocedure` | `hanasql` | `source.hanasql` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Stored procedure (`PROCEDURE ...` or headerless HDI body) |
 | `.hdbfunction`, `.hdbtablefunction`, `.hdbscalarfunction` | `hanasql` | `source.hanasql` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Table or scalar User-Defined Function (`FUNCTION ...`) |
 | `.hdbtrigger` | `hanasql` | `source.hanasql` | `[XSA]` `[HDI]` `[CLOUD]` | Database trigger (`TRIGGER ...`) |
