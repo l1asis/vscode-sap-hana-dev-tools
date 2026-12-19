@@ -1,7 +1,8 @@
 import * as vscode from 'vscode';
 import { type CaseMode, type CommaPosition, type EmbeddedQueryLayout, type IndentStyle, type ListContext, resolveOptions } from '../formatter/options';
 import { stringLiteralRefactors, type StringLiteralRefactorOptions } from './string-literal-refactor';
-import { expandStarRefactor, starExpansionOptions, type StarExpansionOptions } from './star-expansion';
+import { starExpansionActions, starExpansionOptions, type StarExpansionOptions } from './star-expansion';
+import { DIAGNOSTIC_SOURCE } from '../analyzer/vscode-provider';
 import { registerStatementGenerator } from './vscode-statement-generator';
 import {
   ARTIFACT_INTELLISENSE_LANGUAGES,
@@ -268,33 +269,58 @@ function readRefactorOptions(document: vscode.TextDocument): StringLiteralRefact
   };
 }
 
-/** Expand `*` into columns (`sql-intellisense.md` §12); the logic is in `star-expansion.ts`. */
+/** The rule whose QuickFix is `Expand * into columns` (`performance-rules.md`, `sql-intellisense.md` §12.2). */
+const SELECT_STAR_RULE = 'HANA-PERF-004';
+
+/** `true` for a `HANA-PERF-004` diagnostic of the analyzer. */
+function isSelectStarDiagnostic(d: vscode.Diagnostic): boolean {
+  const code = typeof d.code === 'object' ? d.code.value : d.code;
+  return d.source === DIAGNOSTIC_SOURCE && String(code).split(' ')[0] === SELECT_STAR_RULE;
+}
+
+/**
+ * Expand `*` into columns (`sql-intellisense.md` §12): the refactor at the cursor and the QuickFix of `HANA-PERF-004`
+ * (§12.2); the logic is in `star-expansion.ts`.
+ */
 function registerStarExpansion(selector: vscode.DocumentSelector): vscode.Disposable {
   const provider: vscode.CodeActionProvider = {
     provideCodeActions(document, range, context) {
       if (!isSqlIntelliSenseEnabled()) return undefined;
-      if (context.only && !vscode.CodeActionKind.RefactorRewrite.intersects(context.only)) return undefined;
+      const kinds = {
+        quickfix: !context.only || vscode.CodeActionKind.QuickFix.intersects(context.only),
+        refactor: !context.only || vscode.CodeActionKind.RefactorRewrite.intersects(context.only),
+      };
+      if (!kinds.quickfix && !kinds.refactor) return undefined;
       const text = document.getText();
       if (isDesignTimeConfigOrKvMode(document.languageId, text)) return undefined;
-      const refactor = expandStarRefactor(
+      const diagnosed = kinds.quickfix ? context.diagnostics.filter(isSelectStarDiagnostic) : [];
+      const found = starExpansionActions(
         text,
         document.offsetAt(range.start),
         document.offsetAt(range.end),
+        diagnosed.map((d) => ({ start: document.offsetAt(d.range.start), end: document.offsetAt(d.range.end) })),
+        kinds,
         activeSchemaIndex()?.index ?? NO_INDEX,
         readRefactorOptions(document)
       );
-      if (!refactor) return undefined;
-      const action = new vscode.CodeAction(refactor.title, vscode.CodeActionKind.RefactorRewrite);
-      const edit = new vscode.WorkspaceEdit();
-      for (const e of refactor.edits) {
-        edit.replace(document.uri, new vscode.Range(document.positionAt(e.start), document.positionAt(e.end)), e.newText);
-      }
-      action.edit = edit;
-      return [action];
+      return found.map((a) => {
+        const kind = a.kind === 'quickfix' ? vscode.CodeActionKind.QuickFix : vscode.CodeActionKind.RefactorRewrite;
+        const action = new vscode.CodeAction(a.title, kind);
+        const edit = new vscode.WorkspaceEdit();
+        for (const e of a.edits) {
+          edit.replace(document.uri, new vscode.Range(document.positionAt(e.start), document.positionAt(e.end)), e.newText);
+        }
+        action.edit = edit;
+        if (a.diagnostic !== undefined) {
+          action.diagnostics = [diagnosed[a.diagnostic]];
+          action.isPreferred = true;
+        }
+        return action;
+      });
     },
   };
   return vscode.languages.registerCodeActionsProvider(selector, provider, {
-    providedCodeActionKinds: [vscode.CodeActionKind.RefactorRewrite],
+    providedCodeActionKinds: [vscode.CodeActionKind.QuickFix, vscode.CodeActionKind.RefactorRewrite],
   });
 }
 

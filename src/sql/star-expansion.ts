@@ -52,6 +52,15 @@ export function starExpansionOptions(o: ResolvedFormatterOptions, tabSize: numbe
 export interface StarExpansion {
   readonly title: string;
   readonly edits: readonly TextEditSpan[];
+  /** The offset of the expanded `*`. */
+  readonly star: number;
+}
+
+/** An action of `starExpansionActions`: the QuickFix of a diagnostic or the refactor at the cursor (§12.2). */
+export interface StarExpansionAction extends StarExpansion {
+  readonly kind: 'quickfix' | 'refactor';
+  /** For a QuickFix: the index of its diagnostic in `diagnosed`. */
+  readonly diagnostic?: number;
 }
 
 export const STAR_EXPANSION_TITLE = 'Expand * into columns';
@@ -179,7 +188,41 @@ export function expandStarRefactor(
   }
 
   const edit = layout(text, all, code, { select, first, star, listEnd }, columns, options);
-  return { title: STAR_EXPANSION_TITLE, edits: [edit] };
+  return { title: STAR_EXPANSION_TITLE, edits: [edit], star: code[star].start };
+}
+
+/**
+ * The actions for the cursor or selection `[start, end)` (§12.2): a QuickFix for each range of `diagnosed` (the
+ * `HANA-PERF-004` diagnostics of the request), which expands the `*` its range ends with, and the refactor at the
+ * cursor unless a QuickFix expands the same `*`. `kinds`: the kinds the request accepts.
+ */
+export function starExpansionActions(
+  text: string,
+  start: number,
+  end: number,
+  diagnosed: readonly { readonly start: number; readonly end: number }[],
+  kinds: { readonly quickfix: boolean; readonly refactor: boolean },
+  index: SchemaIndex,
+  options: StarExpansionOptions
+): StarExpansionAction[] {
+  const actions: StarExpansionAction[] = [];
+  const fixed = new Set<number>();
+  if (kinds.quickfix) {
+    diagnosed.forEach((d, diagnostic) => {
+      const at = d.end - 1;
+      // a range of an older analysis may no longer end at the `*`
+      if (at < d.start || text[at] !== '*' || fixed.has(at)) return;
+      const fix = expandStarRefactor(text, at, d.end, index, options);
+      if (!fix || fix.star !== at) return;
+      fixed.add(at);
+      actions.push({ ...fix, kind: 'quickfix', diagnostic });
+    });
+  }
+  if (kinds.refactor) {
+    const refactor = expandStarRefactor(text, start, end, index, options);
+    if (refactor && !fixed.has(refactor.star)) actions.push({ ...refactor, kind: 'refactor' });
+  }
+  return actions;
 }
 
 /** Words after which a statement starts. */
