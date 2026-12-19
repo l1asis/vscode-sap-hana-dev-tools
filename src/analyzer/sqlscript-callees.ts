@@ -1,12 +1,13 @@
 /**
  * The procedure a SQLScript `CALL` calls, for the rules that read its parameters `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`:
  * `HANA-LINT-410` (the arguments), `HANA-LINT-401` – `403`, `HANA-LINT-004`, `007` and `008` (the mode of the parameter that an
- * argument binds), `HANA-LINT-407` (the kind of a table variable that a call binds).
+ * argument binds), `HANA-LINT-407` (the kind of a table variable that a call binds). The same lookup finds the function
+ * of a call of a user-defined function, for `HANA-LINT-416`.
  *
  * One lookup for every rule: a procedure of the same file first, then the workspace schema index (`schema-index.ts`),
  * through synonyms. A callee that is not certain is `undefined`, and the rules stay silent on it.
  *
- * Spec: `docs/specs/diagnostics/type-rules.md` §11.2.
+ * Spec: `docs/specs/diagnostics/type-rules.md` §11.2, §17.2.
  */
 import type { Token } from '../formatter/tokenizer';
 import { IndexTypes } from './sqlscript-index-types';
@@ -103,10 +104,10 @@ export class Callees {
     return (this.tableVariables ??= new TableVariableColumns(this.table, this.types, this));
   }
 
-  /** The procedure `call` calls, when it is certain. */
+  /** The procedure `call` calls, or for a function call the function, when it is certain. */
   of(call: SqlScriptCall): Callee | undefined {
     if (this.memo.has(call)) return this.memo.get(call);
-    const callee = call.script ? this.inScript(call) : call.libraryMember ? this.member(call) : this.procedure(call);
+    const callee = call.function ? this.func(call) : call.script ? this.inScript(call) : call.libraryMember ? this.member(call) : this.procedure(call);
     this.memo.set(call, callee);
     return callee;
   }
@@ -163,6 +164,19 @@ export class Callees {
     return this.inIndex({ ...(call.schema !== null ? { schema: call.schema } : {}), name: call.callee }, 'procedure');
   }
 
+  /**
+   * The function of a call of a user-defined function (§17.2). In a routine, a routine of the file with the call's name
+   * decides: exactly one function of the same schema. Else, and outside routines, the index; outside routines after
+   * `SET SCHEMA` as in {@link inScript}.
+   */
+  private func(call: SqlScriptCall): Callee | undefined {
+    const ref: ObjectReference = { ...(call.schema !== null ? { schema: call.schema } : {}), name: call.callee };
+    if (call.script) return this.inIndex(ref, 'function', call.schema === null ? call.script.schema : undefined);
+    const named = this.table.routines.filter((r) => r.name === call.callee && r.kind !== 'do' && r.kind !== 'library');
+    if (named.length > 0) return this.inFile(call, named.filter((r) => r.kind === 'function' && !r.inLibrary));
+    return this.inIndex(ref, 'function');
+  }
+
   /** A procedure of the file decides when the file has one of that name: exactly one, of the same schema. */
   private inFile(call: SqlScriptCall, pool: readonly SqlScriptRoutine[]): Callee | undefined {
     const matches = pool.filter((r) => r.qualifier === call.qualifier);
@@ -201,8 +215,8 @@ export class Callees {
     return out;
   }
 
-  /** A procedure of the index: every object the reference matches has the same parameter list, read in full. */
-  private inIndex(ref: ObjectReference, kind: 'procedure', current?: string): Callee | undefined {
+  /** A procedure or function of the index: every object the reference matches has the same parameter list, read in full. */
+  private inIndex(ref: ObjectReference, kind: 'procedure' | 'function', current?: string): Callee | undefined {
     const objects = this.targets(ref, kind, current);
     if (!objects) return undefined;
     const lists: (readonly IndexedParameter[])[] = [];

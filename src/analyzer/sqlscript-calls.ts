@@ -8,9 +8,10 @@
  * (`script-calls.ts`, §11.5), the callee of
  * `sqlscript-callees.ts` (a procedure of the file, else of the workspace schema index), the kinds of
  * `sqlscript-kinds.ts` and the conversion catalog of `sqlscript-types.ts`. Anything whose callee, kind or type is
- * not certain stays silent.
+ * not certain stays silent. `HANA-LINT-416` (`sqlscript-function-calls.ts`) runs the same checks on the calls of
+ * user-defined functions.
  *
- * Spec: `docs/specs/diagnostics/type-rules.md` §11.
+ * Spec: `docs/specs/diagnostics/type-rules.md` §11, §17.4.
  */
 import { RESERVED } from '../formatter/keywords';
 import { scriptCalls } from './script-calls';
@@ -33,28 +34,30 @@ function nameList(names: readonly string[]): string {
   return quoted.length > 1 ? `${quoted.slice(0, -1).join(', ')} and ${quoted[quoted.length - 1]}` : quoted[0];
 }
 
-class CallChecker extends SymbolKinds {
+/** Compares calls with the parameters of their callees: `HANA-LINT-410` for `CALL`, `HANA-LINT-416` for functions (§17.4). */
+export class CallChecker extends SymbolKinds {
   constructor(
     table: SqlScriptSymbolTable,
     platforms: TargetPlatforms | undefined,
     callees: Callees,
-    private readonly out: AnalyzerDiagnostic[]
+    private readonly out: AnalyzerDiagnostic[],
+    private readonly rule = RULE
   ) {
     super(table, platforms, callees);
   }
 
   private report(start: number, end: number, message: string): void {
-    this.out.push({ ruleId: RULE, category: 'lint', severity: 'error', message, start, end, fixes: [] });
+    this.out.push({ ruleId: this.rule, category: 'lint', severity: 'error', message, start, end, fixes: [] });
   }
 
   private nameOf(symbol: SqlScriptSymbol): string {
     return this.table.text.slice(symbol.nameStart, symbol.nameEnd);
   }
 
-  run(top: readonly SqlScriptCall[]): void {
+  run(calls: readonly SqlScriptCall[]): void {
     const { callees } = this;
     if (!callees) return;
-    for (const call of [...this.table.calls, ...top]) {
+    for (const call of calls) {
       if (call.routine.inLibrary || callees.isConditional(call.routine)) continue;
       if (call.args.some((a) => a.value.start === a.value.end)) continue;
       const callee = callees.of(call);
@@ -62,7 +65,7 @@ class CallChecker extends SymbolKinds {
     }
   }
 
-  /** Rows 1 – 4 of §11.4, then rows 5 – 7 for every bound argument. */
+  /** Rows 1 – 4 of §11.4, then rows 5 – 7 for every bound argument (§17.4: rows 1 – 4, then 5 and 6). */
   private check(call: SqlScriptCall, params: readonly CalleeParameter[]): void {
     const proc = this.table.text.slice(call.nameStart, call.nameEnd);
     const { args } = call;
@@ -148,14 +151,36 @@ class CallChecker extends SymbolKinds {
     return true;
   }
 
-  /** Rows 5 – 7 of §11.4 for one argument and the parameter it binds. */
+  /**
+   * How an argument of a function call is written (§17.3): a name of one to three parts, none a reserved word, may be a
+   * table, a variable or a column.
+   */
+  private functionFormOf(arg: SqlScriptCallArg): Form {
+    const a = this.indexOf.get(arg.value.start);
+    if (a === undefined) return 'value';
+    let b = a;
+    while (b < this.code.length && this.code[b].end <= arg.value.end) b++;
+    const t = this.code[a];
+    if (b - a === 1 && t.text === '?') return 'marker';
+    if ((b - a === 1 && t.type === 'var') || (b - a === 2 && t.text === ':' && this.code[a + 1].type === 'qident')) return 'reference';
+    return this.isObjectName(a, b) ? 'name' : 'value';
+  }
+
+  /** Rows 5 – 7 of §11.4 for one argument and the parameter it binds; rows 5 and 6 of §17.4 for a function. */
   private argument(call: SqlScriptCall, proc: string, arg: SqlScriptCallArg, param: CalleeParameter): void {
     const { mode } = param;
     const pname = param.label;
-    const form = this.formOf(call, arg);
-    if (form === 'marker' || (form === 'name' && mode === 'IN')) return;
-    // A client's call (§11.5): names and named parameters are not checked.
-    if (call.script && form !== 'value') return;
+    const form = call.function ? this.functionFormOf(arg) : this.formOf(call, arg);
+    if (form === 'marker') return;
+    if (call.function) {
+      // A client's named parameter outside routines; a table, view or table variable for a table parameter (§17.3).
+      if (call.script && form === 'reference') return;
+      if (form === 'name' && this.parameterKind(param)?.kind === 'table') return;
+    } else {
+      if (form === 'name' && mode === 'IN') return;
+      // A client's call (§11.5): names and named parameters are not checked.
+      if (call.script && form !== 'value') return;
+    }
 
     // Row 5: an output needs a variable; `WITH OVERVIEW` takes `NULL` for one, which makes a temporary table.
     if (form === 'value' && mode !== 'IN') {
@@ -239,5 +264,5 @@ export function checkCallArguments(
   // Top-level calls name procedures of the index only (§11.5).
   const top = script && source ? scriptCalls(table) : [];
   if (table.calls.length === 0 && top.length === 0) return;
-  new CallChecker(table, platforms, calleesOf(table, source), out).run(top);
+  new CallChecker(table, platforms, calleesOf(table, source), out).run([...table.calls, ...top]);
 }
