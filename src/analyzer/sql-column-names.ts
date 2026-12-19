@@ -1,11 +1,12 @@
 /**
  * `HANA-LINT-415`: a column name in the select list, the `WHERE` clause or an `ON` condition of a query that none of
- * the tables it may read has `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`.
+ * the tables it may read has, and a column that `INSERT`, `UPDATE`, `UPSERT`, `REPLACE`, `MERGE` or `DELETE` names in
+ * the table it changes `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`.
  *
- * Walks every query of the text with the tables of its `FROM` clause and of the queries around it. Their columns come
- * from the workspace schema index, the `WITH` queries and subqueries of the statement (`query-columns.ts`), and the
- * table variables (`table-variable-columns.ts`). Stays silent when one table that may have the name is not known in
- * full.
+ * Walks every query of the text with the tables of its `FROM` clause and of the queries around it, and every statement
+ * that changes a table with that table. Their columns come from the workspace schema index, the `WITH` queries and
+ * subqueries of the statement (`query-columns.ts`), and the table variables (`table-variable-columns.ts`). Stays silent
+ * when one table that may have the name is not known in full.
  *
  * Spec: `docs/specs/diagnostics/type-rules.md` §16. Pure TypeScript, no `vscode` import.
  */
@@ -15,8 +16,10 @@ import { isClauseWordColumn } from './clause-columns';
 import { isColumnName, openParen, type Paren } from './column-slots';
 import { SYS_FUNCTIONS } from './function-signatures';
 import {
+  BODY_STATEMENT_WORDS,
   CLOUD_RESERVED,
   COLUMN_SLOT_PREV,
+  DDL_KEYWORDS,
   DML_WRITE_KEYWORDS,
   EXPR_PREFIX_WORDS,
   JOIN_STARTERS,
@@ -26,9 +29,9 @@ import {
   SET_OPERATORS,
 } from './keyword-sets';
 import { cteColumns, sourceColumns, sourcesNamed, type CteColumns, type QuerySource, type ResultColumns } from './query-columns';
-import { fromSources, isAlias, isQuery, readCtes, readSelect } from './query-shape';
+import { fromSources, isAlias, isQuery, readCtes, readSelect, readSource } from './query-shape';
 import { normalizeNamePart, quoteNamePart } from './schema-index';
-import { closeOf, isName, up } from './schema-tokens';
+import { closeOf, isName, readName, splitTop, up } from './schema-tokens';
 import type { Callees, CalleeSource } from './sqlscript-callees';
 import { SqlScriptQueries } from './sqlscript-queries';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
@@ -47,10 +50,25 @@ interface Scope {
   readonly aliases: ReadonlySet<string>;
   /** A statement around a subquery whose tables are not read: it may have any column. */
   readonly open?: true;
+  /** A statement that changes its first table: a name without a qualifier in its subqueries may be a column of it. */
+  readonly changes?: true;
 }
 
 const NO_CTES: CteColumns = new Map();
+const NO_ALIASES: ReadonlySet<string> = new Set();
 const openScope = (ctes: CteColumns): Scope => ({ sources: [], ctes, aliases: new Set(), open: true });
+
+/** Words before `INSERT`, `UPDATE`, `DELETE` or `REPLACE` that make it no statement: `CREATE OR REPLACE`, `FOR UPDATE`, triggers, privileges. */
+const NO_STATEMENT_AFTER = /^(?:OR|FOR|ON|OF|BEFORE|AFTER|INSTEAD|GRANT|REVOKE)$/;
+/**
+ * `true` when the word `w` at `j`, on the level of a statement that changes a table and outside `CASE`, starts the next
+ * statement: the statement does not end with `;`. Not `FOR PORTION OF`, `USING` of `MERGE`, a call (`REPLACE(...)`) or
+ * a branch of `MERGE` (`THEN UPDATE`).
+ */
+const startsNext = (code: readonly Token[], j: number, w: string): boolean =>
+  (BODY_STATEMENT_WORDS.has(w) || DDL_KEYWORDS.has(w)) && w !== 'CASE' && w !== 'FOR' && w !== 'USING' && code[j + 1]?.text !== '(' && up(code[j - 1]) !== 'THEN';
+/** Words after the changed table that are no alias of it. */
+const NO_TARGET_ALIAS = /^(?:OVERRIDING|HISTORY)$/;
 
 /** Words that stand where an operand may, but are no column when they are not quoted. */
 const isKeyword = (w: string): boolean =>
@@ -85,6 +103,9 @@ class ColumnNameChecker {
     let depth = 0;
     /** The statement at the token changes a table, whose columns its subqueries may read. */
     let changes = false;
+    /** The tables of that statement, when it reads, up to the index `until`. */
+    let around: Scope | undefined;
+    let until = 0;
     for (let k = 0; k < code.length; k++) {
       const t = code[k];
       if (t.text === '(') depth++;
@@ -93,11 +114,17 @@ class ColumnNameChecker {
         depth = 0;
         changes = false;
       }
+      if (k >= until) around = undefined;
       const w = up(t);
       if (!w || code[k - 1]?.text === '.') continue;
       if (DML_WRITE_KEYWORDS.has(w) && w !== 'INSERT') changes = true;
+      const word = depth === 0 ? this.changeAt(k) : '';
+      if (word) {
+        until = this.statementEnd(k);
+        around = this.change(k, until, word);
+      }
       if (!this.startsQuery(k)) continue;
-      const outer = depth > 0 && changes && up(code[k - 2]) !== 'USING' ? [openScope(NO_CTES)] : [];
+      const outer = depth > 0 && changes && up(code[k - 2]) !== 'USING' ? [around ?? openScope(NO_CTES)] : [];
       k = Math.max(k, this.query(k, code.length, outer, NO_CTES) - 1);
     }
   }
@@ -214,10 +241,238 @@ class ColumnNameChecker {
     }
   }
 
+  // ---- statements that change a table --------------------------------------------------------------------------------
+
+  /** The word at `k` when it starts a statement that changes a table (§16.2), else `''`. */
+  private changeAt(k: number): string {
+    const { code } = this;
+    const w = up(code[k]);
+    if (!DML_WRITE_KEYWORDS.has(w)) return '';
+    const prev = code[k - 1];
+    if (prev?.text === ',' || NO_STATEMENT_AFTER.test(up(prev))) return '';
+    const next = code[k + 1];
+    // a table name: `GRANT UPDATE ON t`, `THEN UPDATE SET` of `MERGE` have none
+    const table = next?.type === 'qident' || (next?.type === 'word' && !RESERVED.has(up(next)));
+    const variable = next?.type === 'var' || (next?.text === ':' && code[k + 2]?.type === 'qident');
+    switch (w) {
+      case 'INSERT':
+      case 'MERGE':
+        return up(next) === 'INTO' ? w : '';
+      case 'DELETE':
+        return up(next) === 'FROM' || (up(next) === 'HISTORY' && up(code[k + 2]) === 'FROM') ? w : '';
+      case 'UPDATE':
+        return table || variable || up(next) === 'TOP' ? w : '';
+      default:
+        return table ? w : '';
+    }
+  }
+
+  /** The index of the `;` that ends the statement at `k`, or of the word that starts the next one. */
+  private statementEnd(k: number): number {
+    const { code } = this;
+    let depth = 0;
+    let cases = 0;
+    for (let j = k + 1; j < code.length; j++) {
+      const t = code[j].text;
+      if (t === '(' || t === '[') depth++;
+      else if ((t === ')' || t === ']') && --depth < 0) return j;
+      if (depth !== 0) continue;
+      if (t === ';') return j;
+      const w = up(code[j]);
+      if (!w || code[j - 1].text === '.') continue;
+      if (w === 'CASE') cases++;
+      else if (w === 'END' && cases > 0) cases--;
+      else if (cases === 0 && (w === 'END' || startsNext(code, j, w))) return j;
+    }
+    return code.length;
+  }
+
+  /** The index of the first `word` in `[a, b)` outside parentheses and `CASE ... END`, or `-1`. */
+  private topWord(a: number, b: number, word: string): number {
+    const { code } = this;
+    let depth = 0;
+    let cases = 0;
+    for (let j = a; j < b; j++) {
+      const t = code[j].text;
+      if (t === '(' || t === '[') depth++;
+      else if (t === ')' || t === ']') depth--;
+      if (depth !== 0 || code[j - 1]?.text === '.') continue;
+      const w = up(code[j]);
+      if (w === 'CASE') cases++;
+      else if (w === 'END' && cases > 0) cases--;
+      else if (w === word && cases === 0) return j;
+    }
+    return -1;
+  }
+
+  /**
+   * Checks the names of §16.2 that the statement `[k, end)` holds, whose first word is `word`. Returns the scope that
+   * its subqueries read, when the statement reads; they are checked by `run`.
+   */
+  private change(k: number, end: number, word: string): Scope | undefined {
+    const { code } = this;
+    if (!this.balanced(k, end)) return undefined;
+    const routine = this.queries.routineAt(code[k].start);
+    const checked = !(routine && this.callees.isConditional(routine));
+    switch (word) {
+      case 'INSERT':
+      case 'UPSERT':
+      case 'REPLACE': {
+        // `HANA-LINT-412` checks the column list of an insert into a table variable
+        const target = this.changed(up(code[k + 1]) === 'INTO' ? k + 2 : k + 1, end, false);
+        if (!target) return undefined;
+        const scope = this.changing([target.source]);
+        let j = target.next;
+        if (code[j]?.text === '(' && !isQuery(code, j + 1, closeOf(code, j))) {
+          if (checked) for (const [a, b] of splitTop(code, j + 1, closeOf(code, j))) this.assigned(a, b, scope);
+          j = closeOf(code, j) + 1;
+        }
+        // `UPSERT t VALUES (...) WHERE <condition>`; the `WHERE` of `UPSERT t SELECT ...` is the query's
+        if (word !== 'INSERT' && up(code[j]) === 'VALUES' && code[j + 1]?.text === '(') {
+          const where = closeOf(code, j + 1) + 1;
+          if (up(code[where]) === 'WHERE') this.condition(where, end, scope, checked);
+        }
+        return word === 'INSERT' ? undefined : scope;
+      }
+      case 'UPDATE': {
+        const at = up(code[k + 1]) === 'TOP' ? k + 3 : k + 1;
+        const set = this.topWord(at, end, 'SET');
+        if (set < 0) return undefined;
+        // `UPDATE t FROM <sources> SET ...`: which table a name reads is not settled; `FOR PORTION OF APPLICATION_TIME FROM`
+        for (let j = at; j < set; j++) {
+          if (code[j].text === '(') j = closeOf(code, j);
+          else if (up(code[j]) === 'FROM' && up(code[j - 1]) !== 'APPLICATION_TIME') return undefined;
+        }
+        const target = this.changed(at, set, true);
+        if (!target) return undefined;
+        const scope = this.changing([target.source]);
+        const where = this.topWord(set + 1, end, 'WHERE');
+        const hint = this.topWord(set + 1, end, 'WITH');
+        this.assignments(set + 1, Math.min(...[where, hint, end].filter((i) => i >= 0)), scope, checked, true);
+        if (where >= 0) this.condition(where, end, scope, checked);
+        return scope;
+      }
+      case 'DELETE': {
+        const target = this.changed((up(code[k + 1]) === 'HISTORY' ? k + 2 : k + 1) + 1, end, true);
+        if (!target) return undefined;
+        const scope = this.changing([target.source]);
+        const where = this.topWord(target.next, end, 'WHERE');
+        if (where >= 0) this.condition(where, end, scope, checked);
+        return scope;
+      }
+      default: {
+        // MERGE INTO t USING s ON <condition> WHEN ...
+        const using = this.topWord(k + 2, end, 'USING');
+        const on = using < 0 ? -1 : this.topWord(using + 1, end, 'ON');
+        const target = on < 0 ? undefined : this.changed(k + 2, using, false);
+        if (!target) return undefined;
+        const [source] = readSource(code, using + 1, on);
+        const scope = this.changing(source ? [target.source, source] : [target.source]);
+        const branches: number[] = [];
+        for (let when = this.topWord(on + 1, end, 'WHEN'); when >= 0; when = this.topWord(when + 1, end, 'WHEN')) branches.push(when);
+        if (checked) this.expression(on + 1, branches[0] ?? end, [scope], true, false, false);
+        branches.forEach((when, n) => {
+          const stop = branches[n + 1] ?? end;
+          const then = this.topWord(when + 1, stop, 'THEN');
+          if (then < 0) return;
+          const operation = up(code[then + 1]);
+          if (operation === 'UPDATE' && up(code[then + 2]) === 'SET') this.assignments(then + 3, stop, scope, checked, false);
+          else if (operation === 'INSERT' && code[then + 2]?.text === '(' && checked) {
+            for (const [a, b] of splitTop(code, then + 3, closeOf(code, then + 2))) this.assigned(a, b, scope);
+          }
+        });
+        return scope;
+      }
+    }
+  }
+
+  /** The scope of a statement that changes the first of `sources`. */
+  private changing(sources: readonly QuerySource[]): Scope {
+    return { sources, ctes: NO_CTES, aliases: NO_ALIASES, changes: true };
+  }
+
+  /**
+   * The table that a statement changes, at `a`: a name, or with `variables` a table variable; its partition and alias,
+   * before `end`. Returns the index after it.
+   */
+  private changed(a: number, end: number, variables: boolean): { source: QuerySource; next: number } | undefined {
+    const { code } = this;
+    const t = code[a];
+    if (!t || a >= end) return undefined;
+    let source: QuerySource;
+    let j: number;
+    const colon = t.text === ':' && code[a + 1]?.type === 'qident';
+    if (t.type === 'var' || colon) {
+      if (!variables) return undefined;
+      const name = colon ? code[a + 1].text : t.text.slice(1);
+      source = { variable: t.start, name: normalizeNamePart(name), written: `:${name}` };
+      j = a + (colon ? 2 : 1);
+    } else {
+      const name = readName(code, a);
+      if (!name || (t.type === 'word' && RESERVED.has(up(t)))) return undefined;
+      source = { ref: { ...(name.schema !== undefined ? { schema: name.schema } : {}), name: name.full }, name: name.full };
+      j = name.next;
+    }
+    const partition = (): void => {
+      // `PARTITION (1)`; `INSERT INTO t PARTITION 1`
+      if (up(code[j]) === 'PARTITION') j = code[j + 1]?.text === '(' ? closeOf(code, j + 1) + 1 : j + 2;
+    };
+    partition();
+    const at = up(code[j]) === 'AS' ? j + 1 : j;
+    if (at < end && isAlias(code[at]) && !NO_TARGET_ALIAS.test(up(code[at]))) {
+      source = { ...source, name: normalizeNamePart(code[at].text), written: code[at].text };
+      j = at + 1;
+      partition();
+    }
+    return { source, next: j };
+  }
+
+  /** The assignments `<column> = <value>, ...` of `SET` in `[a, b)`; `values`: the values are checked as well. */
+  private assignments(a: number, b: number, scope: Scope, checked: boolean, values: boolean): void {
+    const { code } = this;
+    if (!checked) return;
+    for (const [s, e] of splitTop(code, a, b)) {
+      let eq = s;
+      while (eq < e && code[eq].text !== '=') eq++;
+      // `SET (<query>)`
+      if (eq >= e || code[s].text === '(') continue;
+      this.assigned(s, eq, scope);
+      if (values) this.expression(eq + 1, e, [scope], true, false, false);
+    }
+  }
+
+  /** The column `[a, b)` of the changed table: `c`, or `a.c` with the name or alias of the table. */
+  private assigned(a: number, b: number, scope: Scope): void {
+    const { code } = this;
+    const [target] = scope.sources;
+    if (b - a === 3 && code[a + 1].text === '.' && isName(code[a]) && isName(code[a + 2])) {
+      if (sourcesNamed([target], normalizeNamePart(code[a].text)).length === 1) this.listed(code[a + 2], target, scope);
+    } else if (b - a === 1 && isName(code[a])) this.listed(code[a], target, scope);
+  }
+
+  /** The column `name` of the changed table, where nothing but a column of it may stand. */
+  private listed(name: Token, target: QuerySource, scope: Scope): void {
+    const column = normalizeNamePart(name.text);
+    if (column.startsWith('$')) return;
+    const result = this.columnsOf(target, scope);
+    if (result && !result.columns.some((c) => c.name === column)) this.report(name, column, [{ source: target, result }]);
+  }
+
+  /** The condition after the `WHERE` at `where`, up to `end` or a hint, as a query's `WHERE`; not `CURRENT OF <cursor>`. */
+  private condition(where: number, end: number, scope: Scope, checked: boolean): void {
+    const { code } = this;
+    if (!checked || (up(code[where + 1]) === 'CURRENT' && up(code[where + 2]) === 'OF')) return;
+    const hint = this.topWord(where + 1, end, 'WITH');
+    this.expression(where + 1, hint >= 0 ? hint : end, [scope], true, false, false);
+  }
+
   // ---- names ---------------------------------------------------------------------------------------------------------
 
-  /** The expressions of `[a, b)`: their subqueries, and with `checked` the column names. `list`: they are a select list. */
-  private expression(a: number, b: number, scopes: readonly Scope[], checked: boolean, list: boolean): void {
+  /**
+   * The expressions of `[a, b)`: their subqueries, and with `checked` the column names. `list`: they are a select list.
+   * `queries`: the subqueries are checked here; the statements that change a table leave them to `run`.
+   */
+  private expression(a: number, b: number, scopes: readonly Scope[], checked: boolean, list: boolean, queries = true): void {
     const { code } = this;
     const parens: Paren[] = [];
     for (let k = a; k < b; k++) {
@@ -226,7 +481,7 @@ class ColumnNameChecker {
       if (t.text === '(') {
         const close = closeOf(code, k);
         if (isQuery(code, k + 1, close)) {
-          this.query(k + 1, close, scopes, scopes[0].ctes);
+          if (queries) this.query(k + 1, close, scopes, scopes[0].ctes);
           k = close;
         } else parens.push(openParen(code, k, a, isKeyword));
         continue;
@@ -309,20 +564,20 @@ class ColumnNameChecker {
     if (column.startsWith('$') || this.queries.mayBeVariable(name)) return;
     const read: { source: QuerySource; result: ResultColumns }[] = [];
     for (const scope of scopes) {
-      if (scope.open || scope.aliases.has(column)) return;
+      if (scope.open || scope.aliases.has(column) || (scope.changes && scope !== scopes[0])) return;
       for (const source of scope.sources) {
         const result = source.name === column ? undefined : this.columnsOf(source, scope);
         if (!result || result.columns.some((c) => c.name === column)) return;
         read.push({ source, result });
       }
     }
-    if (read.length > 0) this.report(name, column, read);
+    if (read.length > 0) this.report(name, column, read, scopes[0].changes);
   }
 
   // ---- findings ------------------------------------------------------------------------------------------------------
 
-  private report(name: Token, column: string, read: readonly { source: QuerySource; result: ResultColumns }[]): void {
-    const who = read.length === 1 ? this.label(read[0].source) : 'No table of this query';
+  private report(name: Token, column: string, read: readonly { source: QuerySource; result: ResultColumns }[], statement?: true): void {
+    const who = read.length === 1 ? this.label(read[0].source) : `No table of this ${statement ? 'statement' : 'query'}`;
     const verb = read.length === 1 ? 'has no' : 'has a';
     const close = this.closest(column, read.map((r) => r.result));
     const sameLetters = close !== undefined && close.toUpperCase() === column.toUpperCase();
@@ -375,6 +630,6 @@ class ColumnNameChecker {
  * the tables, views and table functions of other files (§6.4).
  */
 export function checkColumnNames(text: string, out: AnalyzerDiagnostic[], source?: CalleeSource): void {
-  if (!/\bselect\b/i.test(text)) return;
+  if (!/\b(?:select|insert|update|upsert|replace|merge|delete)\b/i.test(text)) return;
   new ColumnNameChecker(sqlScriptSymbolsOf(text), source, out).run();
 }
