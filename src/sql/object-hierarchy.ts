@@ -10,8 +10,8 @@ import { sqlScriptSymbolsOf } from '../analyzer/sqlscript-rename';
 import { staticStringRunEnd } from '../analyzer/string-literals';
 import { isKeyValueArtifact } from '../formatter/detect';
 import { SQL_INTELLISENSE_LANGUAGES } from './intellisense-core';
-import { keyOf, ObjectReferences } from './object-references';
-import type { ObjectSite, SiteFile, SiteRange } from './object-sites';
+import { keyOf, namesFile, ObjectReferences } from './object-references';
+import type { FileSite, ObjectSite, SiteFile, SiteRange } from './object-sites';
 import { sqlCodeTokens } from './sql-tokens';
 import { containerOf, SYMBOL_KINDS, type WorkspaceSymbolKind } from './workspace-intellisense';
 
@@ -67,11 +67,11 @@ function nodeKey(node: HierarchyNode): string {
   }
 }
 
-/** A use of a name, and the object it belongs to; none for the file (§14.2). */
-interface Use {
-  readonly site: ObjectSite;
+/** A use of a name or of a file (`entry`), and the object it belongs to; none for the file (§14.2). */
+type Use = ({ readonly site: ObjectSite; readonly entry?: undefined } | { readonly entry: FileSite; readonly site?: undefined }) & {
+  readonly at: SiteRange;
   readonly owner: IndexedObject | undefined;
-}
+};
 
 /** Gathers the calls of a level by item, in the order of their first range. */
 class Calls {
@@ -116,7 +116,7 @@ export class ObjectHierarchy {
    * by another member of its library.
    */
   private usesOf(file: SiteFile): Use[] {
-    const { sites, definitions } = this.references.sitesOf(file);
+    const { sites, definitions, files } = this.references.sitesOf(file);
     const defined = new Set(definitions.flatMap((d) => (d.written ? [d.written.start] : [])));
     const out: Use[] = [];
     for (const site of sites) {
@@ -124,13 +124,15 @@ export class ObjectHierarchy {
       const owner = this.ownerAt(file, site.written.start);
       const { ref } = site;
       if (owner?.kind === 'library' && ref.schema === undefined && site.member === undefined && owner.members?.some((m) => m.name === ref.name)) continue;
-      out.push({ site, owner });
+      out.push({ site, at: site.written, owner });
     }
+    for (const entry of files) out.push({ entry, at: entry.written, owner: this.ownerAt(file, entry.written.start) });
     return out;
   }
 
-  /** The node of the use `site` in `file`: the objects it matches, or the name. `[]` for an unknown name in a string. */
-  private nodesOfUse(site: ObjectSite, file: SiteFile): HierarchyNode[] {
+  /** The nodes of `use` in `file`: the objects it matches, or the name. `[]` for an unknown name in a string or file. */
+  private nodesOfUse({ site, entry }: Use, file: SiteFile): HierarchyNode[] {
+    if (entry) return this.references.objectsOfFile(entry).map((object) => ({ type: 'object', object }));
     const objects = this.references.objectsOf(site.ref, file.file);
     if (objects.length > 0) return objects.map((object) => ({ type: 'object', object }));
     return site.doubt === 'dynamic' ? [] : [{ type: 'name', ref: site.ref, file: file.file, at: { start: site.written.start, end: site.written.end } }];
@@ -144,8 +146,8 @@ export class ObjectHierarchy {
     if (target && !('error' in target)) {
       return target.type === 'object' ? target.objects.map((object) => ({ type: 'object', object })) : [{ type: 'object', object: target.object }];
     }
-    const site = this.usesOf(file).find(({ site }) => covers(site.written, offset))?.site;
-    if (site) return this.nodesOfUse(site, file);
+    const use = this.usesOf(file).find(({ at }) => covers(at, offset));
+    if (use) return this.nodesOfUse(use, file);
     const owner = this.ownerAt(file, offset);
     // rule 2 makes the one object of a file the owner of every name; the cursor counts only inside its definition
     return owner && owner.start <= offset && offset <= Math.max(owner.end, owner.nameEnd) ? [{ type: 'object', object: owner }] : [];
@@ -210,8 +212,8 @@ export class ObjectHierarchy {
       if (objects.length === 0) calls.add({ type: 'name', ref: configured.ref, file: file.file, at }, at);
       for (const object of objects) calls.add({ type: 'object', object }, at);
     } else {
-      for (const { site, owner } of this.usesOf(file)) {
-        if (owns(owner)) for (const n of this.nodesOfUse(site, file)) calls.add(n, site.written);
+      for (const use of this.usesOf(file)) {
+        if (owns(use.owner)) for (const n of this.nodesOfUse(use, file)) calls.add(n, use.at);
       }
     }
     const built = this.builtStatements(file).filter((r) => owns(this.ownerAt(file, r.start)));
@@ -221,20 +223,21 @@ export class ObjectHierarchy {
 
   /** The users of `node` in `files`, by file. */
   incoming(node: HierarchyNode, files: readonly SiteFile[]): HierarchyCall[] {
-    let uses: (site: ObjectSite, file: SiteFile) => boolean;
+    let uses: (use: Use, file: SiteFile) => boolean;
     if (node.type === 'object') {
-      const keys = new Set([keyOf(node.object)]);
-      if (!this.index.objectsOf(node.object.file).some((o) => keys.has(keyOf(o)))) return [];
-      uses = (site, file) => this.references.verdict(site.ref, file.file, keys) !== undefined;
+      const { object } = node;
+      const keys = new Set([keyOf(object)]);
+      if (!this.index.objectsOf(object.file).some((o) => keys.has(keyOf(o)))) return [];
+      uses = ({ site, entry }, file) => (entry ? namesFile(entry, object.path) : this.references.verdict(site.ref, file.file, keys) !== undefined);
     } else if (node.type === 'name') {
       const key = refKey(node.ref);
-      uses = (site, file) => site.doubt !== 'dynamic' && refKey(site.ref) === key && this.references.objectsOf(site.ref, file.file).length === 0;
+      uses = ({ site }, file) => !!site && site.doubt !== 'dynamic' && refKey(site.ref) === key && this.references.objectsOf(site.ref, file.file).length === 0;
     } else return [];
     const out: HierarchyCall[] = [];
     for (const file of files) {
       const calls = new Calls();
-      for (const { site, owner } of this.usesOf(file)) {
-        if (uses(site, file)) calls.add(owner ? { type: 'object', object: owner } : { type: 'file', file: file.file, path: file.path, languageId: file.languageId }, site.written);
+      for (const use of this.usesOf(file)) {
+        if (uses(use, file)) calls.add(use.owner ? { type: 'object', object: use.owner } : { type: 'file', file: file.file, path: file.path, languageId: file.languageId }, use.at);
       }
       out.push(...calls.list());
     }

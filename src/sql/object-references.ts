@@ -20,7 +20,19 @@ import {
 import { findSqlScriptReferences, parseNewName, RENAME_MESSAGES, renameSqlScriptSymbol, sqlScriptParameterAt, sqlScriptSymbolsOf } from '../analyzer/sqlscript-rename';
 import { isKeyValueArtifact } from '../formatter/detect';
 import { SQL_INTELLISENSE_LANGUAGES } from './intellisense-core';
-import { classicColumnNames, readObjectSites, type NewName, type ObjectSite, type ObjectSites, type SiteEdit, type SiteFile, type SiteRange, type WrittenName, XSJS_LANGUAGES } from './object-sites';
+import {
+  classicColumnNames,
+  readObjectSites,
+  type FileSite,
+  type NewName,
+  type ObjectSite,
+  type ObjectSites,
+  type SiteEdit,
+  type SiteFile,
+  type SiteRange,
+  type WrittenName,
+  XSJS_LANGUAGES,
+} from './object-sites';
 import { workspaceTargetAt } from './workspace-intellisense';
 
 export const OBJECT_MESSAGES = {
@@ -107,6 +119,12 @@ const covers = (r: SiteRange, offset: number): boolean => offset >= r.start && o
 /** The part of the name of `o` that a rename changes: for a CDS object the last step. */
 const baseOf = (o: IndexedObject): string => (CDS_LANGUAGES.has(o.language) ? o.name.slice(o.name.lastIndexOf('.') + 1) : o.name);
 
+/** Whether the entry `f` names the file at `path` (§8.10 file name). */
+export function namesFile(f: FileSite, path: string): boolean {
+  const base = baseNameOf(path);
+  return f.base === base && path.slice(path.lastIndexOf('/') + 1 + base.length) === f.suffix && folderIsPackage(f.package, path);
+}
+
 /** The objects without a second one of the same file and name: a script may create an object again. */
 function distinct(objects: readonly IndexedObject[]): IndexedObject[] {
   return [...new Map(objects.map((o) => [keyOf(o), o])).values()];
@@ -158,6 +176,11 @@ export class ObjectReferences {
     return distinct(own.length > 0 ? own : this.index.lookup(ref));
   }
 
+  /** The objects of the file that the entry `f` names. */
+  objectsOfFile(f: FileSite): IndexedObject[] {
+    return distinct(this.index.objects().filter((o) => namesFile(f, o.path)));
+  }
+
   /** Whether `ref` in `file` is one of the objects `keys` (by {@link keyOf}). `follow`: also through synonyms. */
   verdict(ref: ObjectReference, file: string, keys: ReadonlySet<string>, follow = false): Verdict | undefined {
     const all = this.index.matches(ref);
@@ -186,7 +209,7 @@ export class ObjectReferences {
 
   /** The object or the parameter that the name at `offset` of `file` stands for, or why there is none; `null` on no name. */
   targetAt(file: SiteFile, offset: number): ReferenceTarget | { readonly error: string } | null {
-    const { definitions, sites } = this.sitesOf(file);
+    const { definitions, sites, files } = this.sitesOf(file);
     const parameter = this.parameterAt(file, offset);
     if (parameter) return parameter;
     for (const { object, written } of definitions) {
@@ -200,6 +223,12 @@ export class ObjectReferences {
       const objects = this.objectsOf(site.ref, file.file);
       if (objects.length === 0) continue;
       return this.objectTarget(file, objects, site.written, site.alias);
+    }
+    const entry = files.find((f) => covers(f.written, offset));
+    if (entry) {
+      // the objects that the file is named after
+      const objects = this.objectsOfFile(entry).filter((o) => baseOf(o).toUpperCase() === entry.base.toUpperCase());
+      return objects.length > 0 ? this.objectTarget(file, objects, entry.written) : { error: OBJECT_MESSAGES.unknown(entry.base) };
     }
     return under.length > 0 ? { error: OBJECT_MESSAGES.unknown(splitFullName(under[0].ref.name).name) } : null;
   }
@@ -223,7 +252,7 @@ export class ObjectReferences {
    * a column, an object name while the index is off (`indexed` is `false`), or any other element.
    */
   refusalAt(file: SiteFile, offset: number, indexed: boolean): string {
-    const { definitions, sites } = this.sitesOf(file);
+    const { definitions, sites, files } = this.sitesOf(file);
     const columns: SiteRange[] = [];
     for (const { object } of definitions) {
       for (const { nameStart, nameEnd } of object.columns ?? []) if (nameStart !== undefined && nameEnd !== undefined) columns.push({ start: nameStart, end: nameEnd });
@@ -243,7 +272,8 @@ export class ObjectReferences {
       if (name !== undefined && definitions.some(own)) return RENAME_MESSAGES.column;
     }
     const named = (r: SiteRange | undefined): boolean => r !== undefined && covers(r, offset);
-    if (!indexed && (sites.some((s) => s.doubt !== 'position' && named(s.written)) || definitions.some((d) => named(d.written)))) return RENAME_MESSAGES.object;
+    const names = [...sites.filter((s) => s.doubt !== 'position').map((s) => s.written), ...definitions.map((d) => d.written), ...files.map((f) => f.written)];
+    if (!indexed && names.some(named)) return RENAME_MESSAGES.object;
     return RENAME_MESSAGES.element;
   }
 
@@ -315,12 +345,13 @@ export class ObjectReferences {
         found.push(...this.labelsIn(target, file).map((l) => l.written));
       } else {
         const keys = new Set(target.objects.map(keyOf));
-        const { definitions, sites } = this.sitesOf(file);
+        const { definitions, sites, files: entries } = this.sitesOf(file);
         for (const { object, written } of definitions) {
           // an object named by its file is defined at the start of the file
           if (includeDeclaration && keys.has(keyOf(object))) found.push(written ?? { start: 0, end: 0 });
         }
         for (const s of sites) if (s.doubt !== 'position' && this.verdict(s.ref, file.file, keys)) found.push(s.written);
+        for (const f of entries) if (target.objects.some((o) => namesFile(f, o.path))) found.push(f.written);
       }
       const starts = new Set<number>();
       for (const { start, end } of found.sort((a, b) => a.start - b.start)) {
@@ -408,17 +439,15 @@ export class ObjectReferences {
     return after === base ? undefined : after;
   }
 
-  /** The edits of the Classic role entries that name one of the renamed files. */
+  /** The edits of the entries that name one of the renamed files: Classic roles, OData services. */
   fileReferences(renames: readonly FileRename[], files: readonly SiteFile[]): RenameEdit[] {
-    return renames.flatMap(({ path, base }) => {
-      const old = baseNameOf(path);
-      const suffix = path.slice(path.lastIndexOf('/') + 1 + old.length);
-      return files.flatMap((file) =>
+    return renames.flatMap(({ path, base }) =>
+      files.flatMap((file) =>
         this.sitesOf(file)
-          .files.filter((f) => f.base === old && f.suffix === suffix && folderIsPackage(f.package, path))
-          .map((f) => ({ file: file.file, ...f.written.edit(old.length, { name: base }) }))
-      );
-    });
+          .files.filter((f) => namesFile(f, path))
+          .map((f) => ({ file: file.file, ...f.written.edit(f.base.length, { name: base }) }))
+      )
+    );
   }
 
   /**
