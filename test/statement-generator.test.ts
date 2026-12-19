@@ -300,6 +300,17 @@ test('the generated CALL without the schema placeholder is checked against the p
   ]);
 });
 
+test('the generated SELECT of a table function without the schema placeholder is checked against the function, and fits', () => {
+  const text = statement('sales::OPEN_DAYS', 'select').text.replace('"<schema>".', '');
+  assert.match(text, /"sales::OPEN_DAYS"\(\?, \?\);$/);
+  assert.deepEqual(diagnosticsOf(text), [], text);
+  // Negative: the check reads the function
+  assert.deepEqual(diagnosticsOf(text.replace('(?, ?)', '(?)')), [
+    `HANA-LINT-416: "sales::OPEN_DAYS" needs a value for 'N': the parameter has no default.`,
+  ]);
+  assert.deepEqual(diagnosticsOf(text.replace('(?, ?)', '(?, ?, ?)')), [`HANA-LINT-416: "sales::OPEN_DAYS" has 2 parameters, and this call passes 3 arguments.`]);
+});
+
 // ---- the description (§13.2) ---------------------------------------------------------------------------------------
 
 test('describeObject: the plain description that the generator reads', () => {

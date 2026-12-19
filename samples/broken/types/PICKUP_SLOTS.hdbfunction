@@ -1,0 +1,9 @@
+-- Valid: the table function that QUOTE_PICKUP.hdbprocedure reads. The analyzer reads it through the workspace index.
+FUNCTION "app.sales::PICKUP_SLOTS" (IN iv_day DATE, IN iv_slots INTEGER, IN iv_express TINYINT DEFAULT 0)
+  RETURNS TABLE (slot_no INTEGER, slot_day DATE)
+  LANGUAGE SQLSCRIPT
+  SQL SECURITY INVOKER
+  READS SQL DATA AS
+BEGIN
+  RETURN SELECT :iv_slots AS slot_no, :iv_day AS slot_day FROM dummy WHERE :iv_express IN (0, 1);
+END;
