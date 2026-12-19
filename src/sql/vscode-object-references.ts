@@ -5,11 +5,12 @@
  */
 import * as vscode from 'vscode';
 import { baseNameOf, type IndexedObject, type SchemaIndex } from '../analyzer/schema-index';
+import { DATA_FILE_LANGUAGE } from '../analyzer/tabledata-source';
 import type { CodeFixSuggestion } from '../analyzer/types';
 import { directoryReader } from '../analyzer/vscode-workspace';
 import { decodeFileText, discoverFiles, type LanguageContribution } from '../analyzer/workspace-files';
 import { createPositionMapper } from '../analyzer/workspace-summary';
-import { COLUMN_MESSAGES, UNREAD_COLUMN_LANGUAGES } from './column-references';
+import { COLUMN_MESSAGES, IMPORTER_LANGUAGES, UNREAD_COLUMN_LANGUAGES } from './column-references';
 import { NO_INDEX } from './intellisense-core';
 import { mentions, OBJECT_MESSAGES, ObjectReferences, type FileNaming, type ReferenceTarget, type WorkspaceRenameResult } from './object-references';
 import { OBJECT_SITE_LANGUAGES, type SiteFile } from './object-sites';
@@ -96,12 +97,14 @@ export class ObjectReferenceHost {
   /**
    * The files that mention one of `names`, with the text of the editor for an open document, and the files `always`.
    * `undefined` when cancelled. `complete`: `false` when the file limit left files out. `languages`: those of the files.
+   * `also`: the files of its languages that mention one of its names, too.
    */
   async filesWith(
     names: readonly string[],
     always: readonly string[],
     token: vscode.CancellationToken | undefined,
-    languages: readonly string[] = OBJECT_SITE_LANGUAGES
+    languages: readonly string[] = OBJECT_SITE_LANGUAGES,
+    also?: { readonly names: readonly string[]; readonly languages: readonly string[] }
   ): Promise<{ files: SiteFile[]; complete: boolean } | undefined> {
     const found = new Map<string, SiteFile>();
     const read = new Set(languages);
@@ -132,7 +135,9 @@ export class ObjectReferenceHost {
     }
     const files: SiteFile[] = [];
     const add = (read: Iterable<SiteFile | undefined>): void => {
-      for (const f of read) if (f && (always.includes(f.file) || mentions(f.text, names))) files.push(f);
+      for (const f of read) {
+        if (f && (always.includes(f.file) || mentions(f.text, names) || (also?.languages.includes(f.languageId) && mentions(f.text, also.names)))) files.push(f);
+      }
     };
     add(found.values());
     for (let i = 0; i < closed.length; i += READ_BATCH) {
@@ -144,8 +149,18 @@ export class ObjectReferenceHost {
     return { files: files.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0)), complete };
   }
 
-  private filesOf(references: ObjectReferences, target: ReferenceTarget, token: vscode.CancellationToken | undefined, typed?: string): ReturnType<ObjectReferenceHost['filesWith']> {
-    return this.filesWith(references.namesOf(target, typed), references.filesOf(target), token, target.type === 'column' ? COLUMN_LANGUAGES : OBJECT_SITE_LANGUAGES);
+  private async filesOf(references: ObjectReferences, target: ReferenceTarget, token: vscode.CancellationToken | undefined, typed?: string): ReturnType<ObjectReferenceHost['filesWith']> {
+    const names = references.namesOf(target, typed);
+    if (target.type !== 'column') return this.filesWith(names, references.filesOf(target), token);
+    // the imports and services of the column's object, and the data files that they fill it from (§8.10 columns)
+    const read = await this.filesWith(names, references.filesOf(target), token, COLUMN_LANGUAGES, { names: references.columns.importerNames(target), languages: IMPORTER_LANGUAGES });
+    if (!read) return undefined;
+    const known = new Set(read.files.map((f) => f.file));
+    const data = references.columns.dataFilesOf(target, read.files).filter((key) => !known.has(key));
+    const files = await Promise.all(data.map((key) => siteFileOf(vscode.Uri.parse(key), DATA_FILE_LANGUAGE)));
+    if (token?.isCancellationRequested) return undefined;
+    // an open data file has the language of its editor
+    return { ...read, files: [...read.files, ...files.flatMap((f) => (f ? [{ ...f, languageId: DATA_FILE_LANGUAGE }] : []))] };
   }
 
   /** The range and text of the name under the cursor, why it can't be renamed, or `null` when it names nothing. */
@@ -191,6 +206,8 @@ export class ObjectReferenceHost {
     if (target.type === 'column') {
       const unread = references.columns.unread(target, read.files);
       if (unread.length > 0) warnings.push(COLUMN_MESSAGES.unread(target.column, unread));
+      const property = references.columns.propertyNote(target, read.files, typed);
+      if (property !== undefined) warnings.push(property);
     }
     return this.toEdit(references.rename(target, read.files, typed, naming), read.files, read.complete, warnings);
   }

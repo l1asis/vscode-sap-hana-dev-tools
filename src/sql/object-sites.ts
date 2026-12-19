@@ -710,7 +710,7 @@ function analyticPrivilegeSites({ text }: SiteFile, out: ObjectSite[]): void {
 // ---- OData services `[XSC]` `[XSA]` --------------------------------------------------------------------------------
 
 /** `"<package>/<file>.<suffix>"`: a file of the repository. */
-const REPOSITORY_FILE = /^(.+)\/([^/]+)(\.[^./]+)$/;
+export const REPOSITORY_FILE = /^(.+)\/([^/]+)(\.[^./]+)$/;
 /** `"<package>:<file>.xsjslib::<function>"`: an XSJS exit, no procedure. */
 const XSJS_EXIT = /(?:^|[^:]):(?!:)/;
 const EVENT_TYPES: ReadonlySet<string> = new Set(['before', 'after', 'precommit', 'postcommit', 'for']);
@@ -803,59 +803,91 @@ function odataSites({ text }: SiteFile, out: ObjectSite[], files: FileSite[]): v
 
 // ---- table data and table imports ----------------------------------------------------------------------------------
 
-/** `target_table` of each import, read as tabledata-rules.md §2.2 does `[XSA]` `[HDI]` `[CLOUD]`. */
+/** The object that the `target_table` string `target` of an import names, read as tabledata-rules.md §2.2 does `[XSA]` `[HDI]` `[CLOUD]`. */
+export function tableDataTarget(text: string, target: JsonPrimitiveNode): { ref: ObjectReference; written: WrittenName } | undefined {
+  const name = target.kind === 'string' ? String(target.value) : '';
+  if (!name || name.startsWith('#')) return undefined;
+  if (!name.includes('"')) {
+    const written = stringName(text, target);
+    // a value with a `"` reads as a SQL name: a new name with one is written as such
+    const edit = (length: number, next: NewName): SiteEdit =>
+      next.name.includes('"')
+        ? { start: written.start + 1, end: written.end - 1, newText: JSON.stringify(`"${double(name.slice(0, name.length - length) + next.name)}"`).slice(1, -1) }
+        : written.edit(length, next);
+    return { ref: { name }, written: { ...written, edit } };
+  }
+  // a SQL name: `"SALES"."demo::ORDERS"`
+  const emb = unescapeKvString(text, target.start, target.end, '');
+  const site = sqlName(emb.sql, sqlCodeTokens(sqlScriptSymbolsOf(emb.sql)), within(text, emb, FILE));
+  // the place is the JSON string, as for a value without quotes
+  return site && { ...site, written: { ...site.written, start: target.start, end: target.end } };
+}
+
+/** `target_table` of each import `[XSA]` `[HDI]` `[CLOUD]`. */
 function tableDataSites({ text }: SiteFile, out: ObjectSite[]): void {
   const root = parseJsonAst(text);
   const imports = root?.kind === 'object' ? findObjectProp(root, 'imports')?.value : undefined;
   if (imports?.kind !== 'array') return;
   for (const item of imports.items) {
     const target = item.kind === 'object' ? stringAt(item, 'target_table') : undefined;
-    const name = target && String(target.value);
-    if (!target || !name || name.startsWith('#')) continue;
-    if (!name.includes('"')) {
-      const written = stringName(text, target);
-      // a value with a `"` reads as a SQL name: a new name with one is written as such
-      const edit = (length: number, next: NewName): SiteEdit =>
-        next.name.includes('"')
-          ? { start: written.start + 1, end: written.end - 1, newText: JSON.stringify(`"${double(name.slice(0, name.length - length) + next.name)}"`).slice(1, -1) }
-          : written.edit(length, next);
-      out.push({ ref: { name }, written: { ...written, edit } });
-      continue;
-    }
-    // a SQL name: `"SALES"."demo::ORDERS"`
-    const emb = unescapeKvString(text, target.start, target.end, '');
-    const site = sqlName(emb.sql, sqlCodeTokens(sqlScriptSymbolsOf(emb.sql)), within(text, emb, FILE));
-    // the place is the JSON string, as for a value without quotes
-    if (site) out.push({ ...site, written: { ...site.written, start: target.start, end: target.end } });
+    const site = target && tableDataTarget(text, target);
+    if (site) out.push(site);
   }
+}
+
+/** An entry `{ ... }` of a table import `[XSC]`: its string values by key, and the strings of `keys = [ ... ]`. */
+export interface TableImportEntry {
+  /** The string after `<key> =`, by the key in lower case. */
+  readonly values: ReadonlyMap<string, KvToken>;
+  /** The left side of each pair of `keys = [ "<column>" : "<value>" ]`. */
+  readonly keys: readonly KvToken[];
+}
+
+/** The entries of a table import, an entry that is not closed included. */
+export function tableImportEntries(text: string): TableImportEntry[] {
+  const tokens = kvTokenize(text).filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
+  const out: TableImportEntry[] = [];
+  const open: { values: Map<string, KvToken>; keys: KvToken[] }[] = [];
+  /** The key whose value the tokens are in. */
+  let key = '';
+  let bracket = 0;
+  tokens.forEach((t, i) => {
+    const entry = open[open.length - 1];
+    if (t.text === '{') open.push({ values: new Map(), keys: [] });
+    else if (t.text === '}') {
+      const done = open.pop();
+      if (done) out.push(done);
+    } else if (t.type === 'ident' && tokens[i + 1]?.text === '=') [key, bracket] = [t.text.toLowerCase(), 0];
+    else if (t.text === '[') bracket++;
+    else if (t.text === ']') bracket--;
+    // a `;` ends the value, also in a `[` that is not closed
+    else if (t.text === ';') [key, bracket] = ['', 0];
+    else if (t.type === 'string' && entry) {
+      if (tokens[i - 1]?.text === '=' && tokens[i - 2]?.type === 'ident') entry.values.set(tokens[i - 2].text.toLowerCase(), t);
+      else if (key === 'keys' && bracket === 1 && tokens[i + 1]?.text === ':' && (tokens[i - 1]?.text === '[' || tokens[i - 1]?.text === ',')) entry.keys.push(t);
+    }
+  });
+  return [...out, ...open];
+}
+
+/** The tables of the entry: `table` with the `schema` of the entry, `hdbtable`, `cdstable`. */
+export function tableImportTargets(text: string, entry: TableImportEntry): { ref: ObjectReference; written: WrittenName }[] {
+  const value = (key: string): string | undefined => {
+    const t = entry.values.get(key);
+    return t && unescapeKvString(text, t.start, t.end, '').sql;
+  };
+  return ['table', 'hdbtable', 'cdstable'].flatMap((key) => {
+    const t = entry.values.get(key);
+    const name = value(key);
+    if (!t || !name) return [];
+    const schema = key === 'table' ? value('schema') : undefined;
+    return [{ ref: { ...(schema ? { schema } : {}), name }, written: stringName(text, t) }];
+  });
 }
 
 /** `table` with the `schema` of its entry, `hdbtable` and `cdstable` of each entry of a table import `[XSC]`. */
 function tableImportSites({ text }: SiteFile, out: ObjectSite[]): void {
-  const tokens = kvTokenize(text).filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
-  const entries: Map<string, KvToken>[] = [];
-  const emit = (entry: ReadonlyMap<string, KvToken> | undefined): void => {
-    const value = (key: string): string | undefined => {
-      const t = entry?.get(key);
-      return t && unescapeKvString(text, t.start, t.end, '').sql;
-    };
-    for (const key of ['table', 'hdbtable', 'cdstable']) {
-      const t = entry?.get(key);
-      const name = value(key);
-      if (!t || !name) continue;
-      const schema = key === 'table' ? value('schema') : undefined;
-      out.push({ ref: { ...(schema ? { schema } : {}), name }, written: stringName(text, t) });
-    }
-  };
-  tokens.forEach((t, i) => {
-    if (t.text === '{') entries.push(new Map());
-    else if (t.text === '}') emit(entries.pop());
-    else if (t.type === 'string' && tokens[i - 1]?.text === '=' && tokens[i - 2]?.type === 'ident' && entries.length > 0) {
-      entries[entries.length - 1].set(tokens[i - 2].text.toLowerCase(), t);
-    }
-  });
-  // an entry that is not closed
-  entries.forEach(emit);
+  for (const entry of tableImportEntries(text)) out.push(...tableImportTargets(text, entry));
 }
 
 // ---- CDS -----------------------------------------------------------------------------------------------------------

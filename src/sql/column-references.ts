@@ -7,14 +7,15 @@
 import { CDS_LANGUAGES } from '../analyzer/cds-columns';
 import { queryColumns } from '../analyzer/query-columns';
 import { extractSchemaContent } from '../analyzer/schema-extract';
-import { SchemaIndex, type IndexedObject } from '../analyzer/schema-index';
+import { baseNameOf, SchemaIndex, type IndexedObject } from '../analyzer/schema-index';
 import { parseNewName, RENAME_MESSAGES } from '../analyzer/sqlscript-rename';
+import { csvHeaderFields, DATA_FILE_LANGUAGE, dataFileFacts, type CsvDialect } from '../analyzer/tabledata-source';
 import { isKeyValueArtifact } from '../formatter/detect';
 import { databaseObject } from './column-scope';
 import { columnNameAt, readColumnSites, type ColumnDefinitionSite, type ColumnSite, type ColumnSites } from './column-sites';
 import { SQL_INTELLISENSE_LANGUAGES } from './intellisense-core';
 import type { ObjectReferences, ReferenceLocation, RenameEdit, Verdict, WorkspaceRenameResult } from './object-references';
-import type { NewName, SiteFile, SiteRange, WrittenName } from './object-sites';
+import type { NewName, SiteEdit, SiteFile, SiteRange, WrittenName } from './object-sites';
 import { WorkspaceTargets, type WorkspaceTarget } from './workspace-intellisense';
 
 export const COLUMN_MESSAGES = {
@@ -31,6 +32,12 @@ export const COLUMN_MESSAGES = {
     return `'${name}' stays in ${paths.length} ${paths.length === 1 ? 'file' : 'files'} that the rename doesn't read: ${shown}.`;
   },
   index: 'Renaming columns needs the workspace index.',
+  header: (name: string, path: string): string => `'${name}' can't be written in the header of ${path}, whose fields have no quotes.`,
+  property: (name: string, next: string, paths: readonly string[]): string => {
+    if (paths.length === 1) return `'${name}' is a property of the OData service ${paths[0]}. Its clients read '${next}' after the rename.`;
+    const shown = paths.length > 3 ? `${paths.slice(0, 3).join(', ')}, and ${paths.length - 3} more` : paths.join(', ');
+    return `'${name}' is a property of ${paths.length} OData services: ${shown}. Their clients read '${next}' after the rename.`;
+  },
 } as const;
 
 /** Why an edit needs confirmation in the Refactor Preview. */
@@ -41,6 +48,8 @@ const LABELS = {
   variable: (name: string): string => `May be the SQLScript variable '${name}'`,
   dynamic: 'Dynamic SQL string',
   star: (view: string): string => `Reads the column through the '*' of ${view}`,
+  header: 'Header of a data file',
+  headerName: 'Header name of a data file',
 } as const;
 
 /** A column of one object, or of those that the name under the cursor may stand for. */
@@ -59,7 +68,12 @@ export interface ColumnTarget {
 
 const CALCULATION_VIEWS: ReadonlySet<string> = new Set(['calculationview', 'hdbcalculationview']);
 /** The languages that name columns in places that the rename does not read (§8.10 columns, not read). */
-export const UNREAD_COLUMN_LANGUAGES: readonly string[] = ['hdbtabledata', 'hdbti', 'xsodata', ...CALCULATION_VIEWS, 'hdbanalyticprivilege', 'analyticprivilege', 'hdbflowgraph'];
+export const UNREAD_COLUMN_LANGUAGES: readonly string[] = [...CALCULATION_VIEWS, 'hdbanalyticprivilege', 'analyticprivilege', 'hdbflowgraph'];
+/**
+ * The languages whose files are also read when they mention the name of the column's object: an import may fill the
+ * column from the header of a data file, a service may expose it (§8.10 columns, table data).
+ */
+export const IMPORTER_LANGUAGES: readonly string[] = ['hdbtabledata', 'xsodata'];
 const UNREAD: ReadonlySet<string> = new Set(UNREAD_COLUMN_LANGUAGES);
 const SQL: ReadonlySet<string> = new Set(SQL_INTELLISENSE_LANGUAGES);
 const covers = (r: SiteRange, offset: number): boolean => offset >= r.start && offset <= r.end;
@@ -78,6 +92,25 @@ function rewritten(text: string, written: WrittenName, length: number, next: New
 
 /** `<read> AS <name>`, with `as` in CDS. */
 const aliased = (site: ColumnDefinitionSite | ColumnSite, read: string, name: string): string => `${read} ${site.cds ? 'as' : 'AS'} ${name}`;
+
+/** A header field of a data file that an import fills the column from (§8.10, header of a data file). */
+interface HeaderField extends SiteRange {
+  readonly quoted: boolean;
+  readonly dialect: CsvDialect;
+  readonly path: string;
+}
+
+/** `name` as the header field `field` writes it, or `undefined` when a field without quotes can't hold it. */
+function headerText(field: HeaderField, name: string): string | undefined {
+  const quote = field.dialect.quoteCharacter ?? '"';
+  const delimiter = field.dialect.delimiter ?? ',';
+  const doQuote = field.dialect.doQuote ?? true;
+  const doubled = name.split(quote).join(quote + quote);
+  if (field.quoted) return doubled;
+  const needs = name.includes(delimiter) || /[\r\n]/.test(name) || name !== name.trim() || (doQuote && name.includes(quote));
+  if (!needs) return name;
+  return doQuote ? `${quote}${doubled}${quote}` : undefined;
+}
 
 /** A view that reads the renamed column through a `*`: its column of the name changes, too. */
 interface Followed {
@@ -162,6 +195,68 @@ export class ColumnReferences {
     return target.objects.map((o) => o.file);
   }
 
+  /** The names of which a file of {@link IMPORTER_LANGUAGES} mentions one when it imports or exposes the column's object. */
+  importerNames(target: ColumnTarget): string[] {
+    const objects = [...target.objects, ...[...this.followed(target.objects, target.column).values()].map((f) => f.object)];
+    const last = (name: string): string => name.slice(Math.max(name.lastIndexOf(':'), name.lastIndexOf('.')) + 1);
+    return [...new Set(objects.flatMap((o) => [last(o.name), baseNameOf(o.path)]))];
+  }
+
+  /** The keys of the data files whose header `files` fill the column from: they are read, too (§8.10, header of a data file). */
+  dataFilesOf(target: ColumnTarget, files: readonly SiteFile[]): string[] {
+    const all = this.renamedKeys(target);
+    const out = new Set<string>();
+    for (const file of files) {
+      if (file.languageId !== 'hdbtabledata') continue;
+      for (const h of this.sitesOf(file, target.column).headers) if (this.objects.verdict(h.ref, file.file, all)) out.add(h.dataFile);
+    }
+    return [...out];
+  }
+
+  /** The keys of the objects whose column the rename changes: the target's, and those of the views that a `*` passes it to. */
+  private renamedKeys(target: ColumnTarget): Set<string> {
+    return new Set([...target.objects.map((o) => this.keyOf(o)), ...this.followed(target.objects, target.column).keys()]);
+  }
+
+  /** The header fields of the data files of `files` that the imports of `files` fill the column of one of `keys` from, by file. */
+  private headerFields(column: string, files: readonly SiteFile[], keys: ReadonlySet<string>): Map<string, HeaderField[]> {
+    const out = new Map<string, HeaderField[]>();
+    for (const file of files) {
+      if (file.languageId !== 'hdbtabledata') continue;
+      for (const h of this.sitesOf(file, column).headers) {
+        const data = files.find((f) => f.file === h.dataFile && f.languageId === DATA_FILE_LANGUAGE);
+        const line = data && dataFileFacts(data.text).firstLine;
+        if (!data || line === undefined || !this.objects.verdict(h.ref, file.file, keys)) continue;
+        const field = csvHeaderFields(line, h.dialect)?.find((f) => f.name === column);
+        if (!field) continue;
+        // the index reads the first line without a byte order mark
+        const shift = data.text.startsWith('\uFEFF') ? 1 : 0;
+        const fields = out.get(data.file) ?? [];
+        if (!fields.some((f) => f.start === field.start + shift)) fields.push({ start: field.start + shift, end: field.end + shift, quoted: field.quoted, dialect: h.dialect, path: data.path });
+        out.set(data.file, fields);
+      }
+    }
+    return out;
+  }
+
+  /**
+   * The message that the column is a property of the OData services of `files` and changes its name for their clients
+   * (§8.10 OData properties), or `undefined`.
+   */
+  propertyNote(target: ColumnTarget, files: readonly SiteFile[], typed: string): string | undefined {
+    const next = this.parse(target, typed);
+    const { column } = target;
+    if ('error' in next || next.name === column) return undefined;
+    const all = this.renamedKeys(target);
+    const paths = files
+      .filter((f) => f.languageId === 'xsodata')
+      .filter((f) =>
+        this.sitesOf(f, column).exposed.some((e) => (e.with === undefined || e.with.includes(column)) && !e.without?.includes(column) && e.refs.some((r) => this.objects.verdict(r, f.file, all)))
+      )
+      .map((f) => f.path);
+    return paths.length > 0 ? COLUMN_MESSAGES.property(column, next.name, paths) : undefined;
+  }
+
   // ---- the views that a `*` passes the column to ---------------------------------------------------------------------
 
   /** The views whose column of the name comes from a `*` over the column of one of `objects`, also through other views. */
@@ -216,10 +311,11 @@ export class ColumnReferences {
   references(target: ColumnTarget, files: readonly SiteFile[], includeDeclaration: boolean): ReferenceLocation[] {
     const keys = new Set(target.objects.map((o) => this.keyOf(o)));
     const all = new Set([...keys, ...this.followed(target.objects, target.column).keys()]);
+    const headers = this.headerFields(target.column, files, all);
     const out: ReferenceLocation[] = [];
     for (const file of files) {
       const { definitions, sites } = this.sitesOf(file, target.column);
-      const found: SiteRange[] = [];
+      const found: SiteRange[] = [...(headers.get(file.file) ?? [])];
       if (includeDeclaration) for (const d of definitions) if (keys.has(this.keyOf(d.object))) found.push(d.written);
       for (const s of sites) if (s.column === target.column && this.verdict(s, file, all)) found.push(s.written);
       const starts = new Set<number>();
@@ -259,15 +355,23 @@ export class ColumnReferences {
     }
     const keys = new Set([this.keyOf(object)]);
     const all = new Set([...keys, ...followed.keys()]);
+    // the header fields of data files, and the header names that read them (§8.10, header of a data file)
+    const headers = next.name === old ? new Map<string, HeaderField[]>() : this.headerFields(old, files, all);
     const edits: RenameEdit[] = [];
     for (const file of files) {
-      const { definitions, sites } = this.sitesOf(file, old);
+      const { definitions, sites, headerNames } = this.sitesOf(file, old);
       const changed: RenameEdit[] = [];
-      const add = (written: WrittenName, newText: string | undefined, confirmation?: string): void => {
-        if (changed.some((c) => c.start === written.start)) return;
-        const edit = newText === undefined ? written.edit(old.length, next) : { start: written.start, end: written.end, newText };
-        changed.push({ file: file.file, ...edit, ...(confirmation !== undefined ? { confirmation } : {}) });
+      const push = (edit: SiteEdit, confirmation?: string): void => {
+        if (!changed.some((c) => c.start === edit.start)) changed.push({ file: file.file, ...edit, ...(confirmation !== undefined ? { confirmation } : {}) });
       };
+      const add = (written: WrittenName, newText: string | undefined, confirmation?: string): void =>
+        push(newText === undefined ? written.edit(old.length, next) : { start: written.start, end: written.end, newText }, confirmation);
+      for (const field of headers.get(file.file) ?? []) {
+        const newText = headerText(field, next.name);
+        if (newText === undefined) return { error: COLUMN_MESSAGES.header(next.name, field.path) };
+        push({ start: field.start, end: field.end, newText }, LABELS.header);
+      }
+      for (const h of headerNames) if (headers.has(h.dataFile)) push(h.written.edit(h.length, next), LABELS.headerName);
       for (const d of definitions) {
         if (!keys.has(this.keyOf(d.object))) continue;
         // `SELECT a FROM t` gives the view the column `a`: it gets an alias

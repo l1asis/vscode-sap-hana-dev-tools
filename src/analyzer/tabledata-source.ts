@@ -75,6 +75,60 @@ export function csvFields(line: string, dialect: CsvDialect = {}): string[] | un
   }
 }
 
+/** A field of a header line: its name without white space at its ends, and where the line writes it. */
+export interface CsvHeaderField {
+  readonly name: string;
+  /** The text of the name, without white space at its ends; inside the quotes of a quoted field. */
+  readonly start: number;
+  readonly end: number;
+  readonly quoted: boolean;
+}
+
+/**
+ * The fields of a header line as {@link csvFields} reads them, with their places (sql-intellisense.md §8.10, header of
+ * a data file). A quoted field with text after its closing quote has no place of its own and is left out.
+ */
+export function csvHeaderFields(line: string, dialect: CsvDialect = {}): CsvHeaderField[] | undefined {
+  if (!csvFields(line, dialect)) return undefined;
+  if (line === '') return [];
+  const delimiter = dialect.delimiter ?? ',';
+  const quote = dialect.quoteCharacter ?? '"';
+  const doQuote = dialect.doQuote ?? true;
+  const out: CsvHeaderField[] = [];
+  for (let i = 0; ; ) {
+    if (doQuote && line.slice(i).trimStart().startsWith(quote)) {
+      const open = line.indexOf(quote, i);
+      let name = '';
+      let j = open + 1;
+      let close = j;
+      for (;;) {
+        close = line.indexOf(quote, j);
+        name += line.slice(j, close);
+        if (line[close + 1] !== quote) break;
+        name += quote;
+        j = close + 2;
+      }
+      const next = line.indexOf(delimiter, close + 1);
+      const rest = line.slice(close + 1, next < 0 ? line.length : next);
+      if (rest.trim() === '') {
+        const inner = line.slice(open + 1, close);
+        const start = open + 1 + inner.length - inner.trimStart().length;
+        out.push({ name: name.trim(), start, end: close - (inner.length - inner.trimEnd().length), quoted: true });
+      }
+      if (next < 0) return out;
+      i = next + 1;
+      continue;
+    }
+    const next = line.indexOf(delimiter, i);
+    const text = line.slice(i, next < 0 ? line.length : next);
+    const name = text.trim();
+    const start = i + text.length - text.trimStart().length;
+    out.push({ name, start, end: start + name.length, quoted: false });
+    if (next < 0) return out;
+    i = next + 1;
+  }
+}
+
 /** A `file_name` split at its last `::` (tabledata-rules.md §2.3). */
 export function splitDataFileName(name: string): { namespace: string; path: string } {
   const at = name.lastIndexOf('::');
