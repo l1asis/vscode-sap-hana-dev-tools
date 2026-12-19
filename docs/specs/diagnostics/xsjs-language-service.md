@@ -548,7 +548,7 @@ Find All References and Rename of `sql-intellisense.md` §8.10 read the `.xsjs` 
 
 | Place | Name | Match (§8.10) |
 | :--- | :--- | :--- |
-| a SQL string (§9.5) | the names of a SQL string literal (§8.10, language table) | needs confirmation: `Dynamic SQL string` |
+| a SQL string (§9.5) | the names of a SQL string literal (§8.10, language table), and the columns that it reads through the tables it names (§8.10 columns, strings) | needs confirmation: `Dynamic SQL string` |
 | the 2nd argument of `$importEntity` | the CDS entity or view `<namespace>::<path>` (§9.2 rule 3); a rename changes the last step of the path | as in a CDS file |
 | the 2nd argument of `$defineEntity`, the value of `$viaTable` | the table or view, read as a SQL name (§9.2 rule 4); a rename changes the name, not the schema | as in a SQL file |
 | the argument of `$getEntity`, the value of `$entity` and `$viaEntity` (§9.2 rule 5) | a name with `::`: the CDS entity or view of that full name, as the 2nd argument of `$importEntity`; a name with a `"`: as the 2nd argument of `$defineEntity`. A free entity name is no place. | as in a CDS file, or in a SQL file |
@@ -575,13 +575,13 @@ Find All References and Rename of `sql-intellisense.md` §8.10 read the `.xsjs` 
 - Entities that another library imports (`$.import("acme.shop", "model").Order`), parameters of functions, and elements in a callback (`orders.forEach(…)`).
 - Fields when the options rename or ignore some (§9.4 rule 6).
 - No diagnostic for an entity that the workspace does not have.
-- SQL strings: a statement that a variable holds is read where its literals are, without what is added to it elsewhere; a `+` before the first literal (`prefix + ' FROM t'`) is not followed back. The schema and procedure strings of `loadProcedure` of a `$.hdb` connection are not read. Columns are not renamed, as in §8.10.
+- SQL strings: a statement that a variable holds is read where its literals are, without what is added to it elsewhere; a `+` before the first literal (`prefix + ' FROM t'`) is not followed back. The schema and procedure strings of `loadProcedure` of a `$.hdb` connection are not read.
 
 ### 9.9 Tests
 
 `test/xsjs-entities.test.ts`, without VS Code and with every object in another file: the calls and the arguments that are none, escapes and joined strings; the completion of each string, with an open string and in replace mode; the cards and definitions of both calls, also through a synonym; the fields of each value of §9.4, structures, associations, the options that turn them off, and the values that have none; the strings of §9.2 rules 5 and 6, each form of entity name and the names that have none; the associations of §9.4.1 with each target and cardinality; the keys of each object of §9.4.2, nested, in arrays, in quotes, with the keys already there left out, and the object literals and keys that have none (other methods and arguments, conditions, `$addFields`, operators). `test/host/xsjs-entities.test.ts` runs the providers in VS Code next to its TypeScript service, with both settings of §9.7.
 
-`test/xsjs-sql-strings.test.ts`: the strings of §9.5 with both quote characters, escapes, joined strings with and without other operands, template literals with and without `${…}`, the arguments of §9.1, prose that mentions a name, and the strings that are none; hover and definition. `test/object-references.test.ts`: references and renames from and into XSJS files: SQL strings with confirmation, the XSDS strings as definite places, the escapes of each edit, the refusals. `test/host/xsjs-references.test.ts` runs the rename in VS Code next to TypeScript: a name in a string from the XSJS file and from a SQL file, and a JavaScript variable that still renames through TypeScript.
+`test/xsjs-sql-strings.test.ts`: the strings of §9.5 with both quote characters, escapes, joined strings with and without other operands, template literals with and without `${…}`, the arguments of §9.1, prose that mentions a name, and the strings that are none; hover and definition. `test/object-references.test.ts`: references and renames from and into XSJS files: SQL strings with confirmation, the XSDS strings as definite places, the escapes of each edit, the refusals. `test/host/xsjs-references.test.ts` runs the rename in VS Code next to TypeScript: a name in a string from the XSJS file and from a SQL file, a column in a string from the XSJS file and from its table, and a JavaScript variable that still renames through TypeScript.
 
 ---
 

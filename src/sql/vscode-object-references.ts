@@ -9,12 +9,14 @@ import type { CodeFixSuggestion } from '../analyzer/types';
 import { directoryReader } from '../analyzer/vscode-workspace';
 import { decodeFileText, discoverFiles, type LanguageContribution } from '../analyzer/workspace-files';
 import { createPositionMapper } from '../analyzer/workspace-summary';
+import { COLUMN_MESSAGES, UNREAD_COLUMN_LANGUAGES } from './column-references';
 import { NO_INDEX } from './intellisense-core';
 import { mentions, OBJECT_MESSAGES, ObjectReferences, type FileNaming, type ReferenceTarget, type WorkspaceRenameResult } from './object-references';
 import { OBJECT_SITE_LANGUAGES, type SiteFile } from './object-sites';
 import { folderRules, isOwnDocument, locate, MAX_INDEX_FILES, type WorkspaceSchemaIndex } from './vscode-schema-index';
 
-const LANGUAGE_SET: ReadonlySet<string> = new Set(OBJECT_SITE_LANGUAGES);
+/** The languages that a column rename discovers: those it reads, and those whose files it names when they keep the old name. */
+const COLUMN_LANGUAGES: readonly string[] = [...new Set([...OBJECT_SITE_LANGUAGES, ...UNREAD_COLUMN_LANGUAGES])];
 /** Files read at the same time. */
 const READ_BATCH = 16;
 
@@ -93,17 +95,23 @@ export class ObjectReferenceHost {
 
   /**
    * The files that mention one of `names`, with the text of the editor for an open document, and the files `always`.
-   * `undefined` when cancelled. `complete`: `false` when the file limit left files out.
+   * `undefined` when cancelled. `complete`: `false` when the file limit left files out. `languages`: those of the files.
    */
-  async filesWith(names: readonly string[], always: readonly string[], token: vscode.CancellationToken | undefined): Promise<{ files: SiteFile[]; complete: boolean } | undefined> {
+  async filesWith(
+    names: readonly string[],
+    always: readonly string[],
+    token: vscode.CancellationToken | undefined,
+    languages: readonly string[] = OBJECT_SITE_LANGUAGES
+  ): Promise<{ files: SiteFile[]; complete: boolean } | undefined> {
     const found = new Map<string, SiteFile>();
-    for (const doc of vscode.workspace.textDocuments) if (LANGUAGE_SET.has(doc.languageId) && isOwnDocument(doc.uri)) found.set(doc.uri.toString(), openFile(doc));
+    const read = new Set(languages);
+    for (const doc of vscode.workspace.textDocuments) if (read.has(doc.languageId) && isOwnDocument(doc.uri)) found.set(doc.uri.toString(), openFile(doc));
     const onDisk = new Set<string>();
     const closed: { readonly uri: vscode.Uri; readonly languageId: string }[] = [];
     let complete = true;
     for (const folder of vscode.workspace.workspaceFolders ?? []) {
       const discovery = await discoverFiles(directoryReader(folder), {
-        ...folderRules(folder, this.languages, OBJECT_SITE_LANGUAGES),
+        ...folderRules(folder, this.languages, languages),
         maxFiles: MAX_INDEX_FILES - closed.length,
         isCancelled: () => token?.isCancellationRequested === true,
       });
@@ -137,7 +145,7 @@ export class ObjectReferenceHost {
   }
 
   private filesOf(references: ObjectReferences, target: ReferenceTarget, token: vscode.CancellationToken | undefined, typed?: string): ReturnType<ObjectReferenceHost['filesWith']> {
-    return this.filesWith(references.namesOf(target, typed), references.filesOf(target), token);
+    return this.filesWith(references.namesOf(target, typed), references.filesOf(target), token, target.type === 'column' ? COLUMN_LANGUAGES : OBJECT_SITE_LANGUAGES);
   }
 
   /** The range and text of the name under the cursor, why it can't be renamed, or `null` when it names nothing. */
@@ -178,7 +186,13 @@ export class ObjectReferenceHost {
     const read = await this.filesOf(references, target, token, typed);
     if (!read) return undefined;
     const naming = target.type === 'object' ? await this.namingOf(target.objects[0]) : undefined;
-    return this.toEdit(references.rename(target, read.files, typed, naming), read.files, read.complete);
+    // the files of a column that the rename does not read (§8.10 columns, not read)
+    const warnings: string[] = [];
+    if (target.type === 'column') {
+      const unread = references.columns.unread(target, read.files);
+      if (unread.length > 0) warnings.push(COLUMN_MESSAGES.unread(target.column, unread));
+    }
+    return this.toEdit(references.rename(target, read.files, typed, naming), read.files, read.complete, warnings);
   }
 
   /** The names that VS Code gives the file of an object (§8.10 letter case of a file name). */
@@ -212,7 +226,8 @@ export class ObjectReferenceHost {
     return read && this.toEdit(references.renameObject(object, read.files, { name: fix.renameObject }, await this.namingOf(object)), read.files, read.complete);
   }
 
-  private async toEdit(result: WorkspaceRenameResult, files: readonly SiteFile[], complete: boolean): Promise<vscode.WorkspaceEdit | { readonly error: string }> {
+  /** `warnings`: shown when the rename has edits. */
+  private async toEdit(result: WorkspaceRenameResult, files: readonly SiteFile[], complete: boolean, warnings: readonly string[] = []): Promise<vscode.WorkspaceEdit | { readonly error: string }> {
     if ('error' in result) return result;
     const edit = new vscode.WorkspaceEdit();
     const ranges = new Map(files.map((f) => [f.file, rangeIn(f)]));
@@ -234,6 +249,7 @@ export class ObjectReferenceHost {
     if (!complete) {
       void vscode.window.showWarningMessage(`The rename read only the first ${MAX_INDEX_FILES} files of the workspace. References in other files keep the old name.`);
     }
+    if (result.edits.length > 0) for (const warning of warnings) void vscode.window.showWarningMessage(warning);
     return edit;
   }
 }

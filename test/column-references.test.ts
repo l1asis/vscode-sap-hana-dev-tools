@@ -6,6 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { extractSchemaContent } from '../src/analyzer/schema-extract';
 import { SchemaIndex } from '../src/analyzer/schema-index';
+import { COLUMN_MESSAGES } from '../src/sql/column-references';
 import { mentions, ObjectReferences, type WorkspaceRename } from '../src/sql/object-references';
 import type { SiteFile } from '../src/sql/object-sites';
 
@@ -71,6 +72,15 @@ class Workspace {
     const references = new ObjectReferences(this.index);
     const { target, files } = this.read(references, cursor, name);
     return references.rename(target, files, name);
+  }
+
+  /** The message of the files that the rename at `cursor` does not read but that write the column's name, if any. */
+  unread(cursor: string): string | undefined {
+    const references = new ObjectReferences(this.index);
+    const { target, files } = this.read(references, cursor);
+    if (target.type !== 'column') return undefined;
+    const paths = references.columns.unread(target, files);
+    return paths.length > 0 ? COLUMN_MESSAGES.unread(target.column, paths) : undefined;
   }
 
   refused(cursor: string, name: string): string {
@@ -427,4 +437,151 @@ test('columns: a SQL column with a dot in its quoted name', () => {
   assert.deepEqual(ws.rename('src/s.sql: SELECT "total|.time"', 'total.secs').files, {
     'src/s.sql': 'CREATE TABLE "Prof" ("total.secs" DOUBLE);\nSELECT "total.secs" FROM "Prof";',
   });
+});
+
+// ---------------------------------------------------------------------------
+// Strings: dynamic SQL and the SQL strings of XSJS code
+// ---------------------------------------------------------------------------
+
+const DYNAMIC = [
+  'PROCEDURE p (IN tab NVARCHAR(20), IN cond NVARCHAR(100)) AS BEGIN',
+  "  EXEC 'SELECT status FROM orders WHERE id = 1';",
+  "  EXECUTE IMMEDIATE 'UPDATE orders SET status = ''X'' WHERE status = ''A''';",
+  "  EXECUTE IMMEDIATE 'SELECT id FROM orders WHERE ' || 'status = 1';",
+  "  EXEC 'SELECT status FROM orders WHERE ' || :cond || ' AND status = 2';",
+  "  EXEC 'SELECT status FROM ' || :tab;",
+  'END',
+].join('\n');
+
+test('columns: names in EXEC and EXECUTE IMMEDIATE strings need confirmation; fragments without their table are not read', () => {
+  const ws = new Workspace({ 'src/orders.hdbtable': TABLE, 'src/p.hdbprocedure': DYNAMIC });
+  assert.deepEqual(ws.references('src/orders.hdbtable: sta|tus NVARCHAR', false), [
+    'src/p.hdbprocedure:2 status',
+    'src/p.hdbprocedure:3 status',
+    'src/p.hdbprocedure:3 status',
+    'src/p.hdbprocedure:4 status',
+    'src/p.hdbprocedure:5 status',
+  ]);
+  const { files, confirm } = ws.rename('src/orders.hdbtable: sta|tus NVARCHAR', 'state');
+  assert.deepEqual(files['src/p.hdbprocedure'].split('\n'), [
+    'PROCEDURE p (IN tab NVARCHAR(20), IN cond NVARCHAR(100)) AS BEGIN',
+    "  EXEC 'SELECT state FROM orders WHERE id = 1';",
+    "  EXECUTE IMMEDIATE 'UPDATE orders SET state = ''X'' WHERE state = ''A''';",
+    // the joined literals read as one string, and the edit lands in the second
+    "  EXECUTE IMMEDIATE 'SELECT id FROM orders WHERE ' || 'state = 1';",
+    // `' AND status = 2'` and `'SELECT status FROM '` do not name the table of the column
+    "  EXEC 'SELECT state FROM orders WHERE ' || :cond || ' AND status = 2';",
+    "  EXEC 'SELECT status FROM ' || :tab;",
+    'END',
+  ]);
+  assert.equal(files['src/orders.hdbtable'], 'COLUMN TABLE orders (id INTEGER, state NVARCHAR(10), PRIMARY KEY (id))');
+  assert.deepEqual(confirm, [2, 3, 3, 4, 5].map((line) => `src/p.hdbprocedure:${line} Dynamic SQL string`));
+});
+
+test('columns: a string that reads as SQL alone, and strings that do not', () => {
+  const ws = new Workspace({
+    'src/orders.hdbtable': TABLE,
+    'src/p.hdbprocedure': [
+      'PROCEDURE p AS BEGIN',
+      '  DECLARE v_sql NVARCHAR(200);',
+      "  v_sql := 'SELECT status FROM orders';",
+      "  SELECT 'status', 'Wrong status' FROM dummy;",
+      "  EXEC 'EXEC ''SELECT status FROM orders''';",
+      'END',
+    ].join('\n'),
+  });
+  // a string in a string is not read: one level
+  assert.deepEqual(ws.references('src/orders.hdbtable: sta|tus NVARCHAR', false), ['src/p.hdbprocedure:3 status']);
+  assert.deepEqual(ws.rename('src/orders.hdbtable: sta|tus NVARCHAR', 'state').confirm, ['src/p.hdbprocedure:3 Dynamic SQL string']);
+});
+
+test('columns: a column of another table with the same name in a string is none', () => {
+  const ws = new Workspace({
+    'src/orders.hdbtable': TABLE,
+    'src/customers.hdbtable': 'COLUMN TABLE customers (id INTEGER, status NVARCHAR(10))',
+    'src/p.hdbprocedure': "PROCEDURE p AS BEGIN\n  EXEC 'SELECT status FROM customers';\n  EXEC 'SELECT c.status, o.status FROM customers c JOIN orders o ON o.id = c.id';\nEND",
+  });
+  assert.deepEqual(ws.references('src/orders.hdbtable: sta|tus NVARCHAR', false), ['src/p.hdbprocedure:3 status']);
+  assert.deepEqual(ws.rename('src/orders.hdbtable: sta|tus NVARCHAR', 'state').files['src/p.hdbprocedure'].split('\n')[2], "  EXEC 'SELECT c.status, o.state FROM customers c JOIN orders o ON o.id = c.id';");
+});
+
+test('columns: a new name in a string keeps the escapes of the literal', () => {
+  const ws = new Workspace({ 'src/orders.hdbtable': TABLE, 'src/p.hdbprocedure': "PROCEDURE p AS BEGIN\n  EXEC 'SELECT status, \"STATUS\" FROM orders';\nEND" });
+  assert.equal(ws.rename('src/orders.hdbtable: sta|tus NVARCHAR', `"It's"`).files['src/p.hdbprocedure'].split('\n')[1], `  EXEC 'SELECT "It''s", "It''s" FROM orders';`);
+});
+
+test('columns: the misread check leaves strings out', () => {
+  const ws = new Workspace({
+    'src/orders.hdbtable': TABLE,
+    'src/customers.hdbtable': 'COLUMN TABLE customers (cid INTEGER, state NVARCHAR(10))',
+    'src/p.hdbprocedure': "PROCEDURE p AS BEGIN\n  EXEC 'SELECT status FROM orders, customers';\nEND",
+  });
+  // after the rename `state` would be a name of both tables, and the string only asks for confirmation
+  const { files, confirm } = ws.rename('src/orders.hdbtable: sta|tus NVARCHAR', 'state');
+  assert.equal(files['src/p.hdbprocedure'].split('\n')[1], "  EXEC 'SELECT state FROM orders, customers';");
+  assert.deepEqual(confirm, ['src/p.hdbprocedure:2 Dynamic SQL string']);
+});
+
+test('columns: both features start on a name in a string', () => {
+  const ws = new Workspace({ 'src/orders.hdbtable': TABLE, 'src/p.hdbprocedure': DYNAMIC, 'web/o.xsjs': 'var s = "SELECT status FROM orders";' });
+  assert.equal(ws.prepare("src/p.hdbprocedure: EXEC 'SELECT sta|tus FROM orders WHERE id"), 'status');
+  assert.equal(ws.prepare('web/o.xsjs: "SELECT sta|tus'), 'status');
+  assert.deepEqual(ws.references('web/o.xsjs: "SELECT sta|tus', true).slice(0, 2), ['src/orders.hdbtable:1 status', 'src/p.hdbprocedure:2 status']);
+  assert.equal(ws.rename('web/o.xsjs: "SELECT sta|tus', 'state').files['src/orders.hdbtable'], 'COLUMN TABLE orders (id INTEGER, state NVARCHAR(10), PRIMARY KEY (id))');
+  // a fragment without its table names no column
+  assert.equal(ws.prepare("src/p.hdbprocedure: ' AND sta|tus = 2'"), "This element can't be renamed.");
+});
+
+test('columns: the SQL strings of XSJS code, with each quote style, escapes and operands', () => {
+  const ws = new Workspace({
+    'src/orders.hdbtable': TABLE,
+    'web/o.xsjs': [
+      'var a = "SELECT status FROM orders WHERE id = ?";',
+      "var b = 'UPDATE orders SET status = \\'X\\'';",
+      'var c = `SELECT status FROM orders`;',
+      'var d = "SELECT \\"STATUS\\" FROM orders";',
+      "conn.executeQuery('SELECT id FROM orders WHERE status = ' + s);",
+      "var e = 'SELECT status FROM ' + table;",
+      'var f = row.status + "status";',
+    ].join('\n'),
+  });
+  const { files, confirm } = ws.rename('src/orders.hdbtable: sta|tus NVARCHAR', 'state');
+  assert.deepEqual(files['web/o.xsjs'].split('\n'), [
+    'var a = "SELECT state FROM orders WHERE id = ?";',
+    "var b = 'UPDATE orders SET state = \\'X\\'';",
+    'var c = `SELECT state FROM orders`;',
+    'var d = "SELECT \\"STATE\\" FROM orders";',
+    "conn.executeQuery('SELECT id FROM orders WHERE state = ' + s);",
+    "var e = 'SELECT status FROM ' + table;",
+    'var f = row.status + "status";',
+  ]);
+  assert.deepEqual(confirm, [1, 2, 3, 4, 5].map((line) => `web/o.xsjs:${line} Dynamic SQL string`));
+  // a name that needs quotes, in each quote style
+  assert.deepEqual(ws.rename('src/orders.hdbtable: sta|tus NVARCHAR', `"It's"`).files['web/o.xsjs'].split('\n').slice(0, 4), [
+    `var a = "SELECT \\"It's\\" FROM orders WHERE id = ?";`,
+    `var b = 'UPDATE orders SET "It\\'s" = \\'X\\'';`,
+    'var c = `SELECT "It\'s" FROM orders`;',
+    `var d = "SELECT \\"It's\\" FROM orders";`,
+  ]);
+});
+
+test('columns: a rename names the files that it does not read but that write the column name', () => {
+  const ws = new Workspace({
+    'src/orders.hdbtable': TABLE,
+    'src/q.sql': 'SELECT status FROM orders;',
+    'src/orders.hdbtabledata': '{"format_version": 1, "imports": [{"target_table": "ORDERS", "source_data": {"data_type": "CSV", "file_name": "orders.csv"}, "import_settings": {"import_columns": ["ID", "STATUS"]}}]}',
+    'src/shop.xsodata': 'service { "ORDERS" key ("ID") concurrencytoken ("STATUS"); }',
+    'src/a.hdbti': 'import = [ { table = "ORDERS"; schema = "S"; file = "a:o.csv"; keys = [ "STATUS" : "A" ]; } ];',
+    'src/CV.hdbcalculationview': '<Calculation:scenario id="CV"><attribute id="STATUS"/></Calculation:scenario>',
+    // another letter case, part of a longer name: not counted
+    'src/lower.xsodata': 'service { "ORDERS" key ("ID"); } // status',
+    'src/long.hdbti': 'import = [ { table = "ORDERS"; schema = "S"; file = "a:o.csv"; keys = [ "ORDER_STATUS" : "A" ]; } ];',
+  });
+  assert.equal(
+    ws.unread('src/orders.hdbtable: sta|tus NVARCHAR'),
+    "'STATUS' stays in 4 files that the rename doesn't read: src/orders.hdbtabledata, src/shop.xsodata, src/a.hdbti, and 1 more."
+  );
+  const one = new Workspace({ 'src/orders.hdbtable': TABLE, 'src/shop.xsodata': 'service { "ORDERS" concurrencytoken ("STATUS"); }' });
+  assert.equal(one.unread('src/orders.hdbtable: sta|tus NVARCHAR'), "'STATUS' stays in 1 file that the rename doesn't read: src/shop.xsodata.");
+  assert.equal(new Workspace({ 'src/orders.hdbtable': TABLE, 'src/q.sql': 'SELECT status FROM orders;' }).unread('src/orders.hdbtable: sta|tus NVARCHAR'), undefined);
 });

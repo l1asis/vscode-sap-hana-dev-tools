@@ -233,6 +233,48 @@ export function sqlName(text: string, tokens: readonly Token[], host: Host): { r
 
 // ---- SQL -----------------------------------------------------------------------------------------------------------
 
+/** A static SQL string of SQL code (§8.10, string literals): its decoded text, and whether it is certain to be SQL. */
+export interface SqlString {
+  readonly emb: EmbeddedSql;
+  /** Part of an `EXEC` / `EXECUTE IMMEDIATE` statement or of a concatenation. */
+  readonly runs: boolean;
+}
+
+/**
+ * The static SQL string that starts at the string token `code[k]` of the SQL code tokens `code` of `text`, and the index
+ * after its literals. No `string` for a literal that is no static SQL string (a binary one, an open one).
+ */
+export function sqlStringAt(text: string, code: readonly Token[], k: number): { readonly end: number; readonly string?: SqlString } {
+  const end = staticStringRunEnd(code, k);
+  if (end === k) return { end: k + 1 };
+  const literals = staticStringLiterals(code, k, end);
+  const emb = literals && unescapeSqlLiterals(text, literals, '');
+  if (!emb) return { end };
+  let runs = code[k - 1]?.text === '||' || code[end]?.text === '||';
+  for (let i = k - 1; !runs && i >= 0 && code[i].text !== ';'; i--) runs = /^(?:EXEC|IMMEDIATE)$/.test(up(code[i]));
+  return { end, string: { emb, runs } };
+}
+
+/** The static SQL strings of the SQL code tokens `code` of `text`, in order. */
+export function sqlStringsOf(text: string, code: readonly Token[]): SqlString[] {
+  const out: SqlString[] = [];
+  for (let k = 0; k < code.length; ) {
+    if (code[k].type !== 'string') {
+      k++;
+      continue;
+    }
+    const { end, string } = sqlStringAt(text, code, k);
+    if (string) out.push(string);
+    k = end;
+  }
+  return out;
+}
+
+/** Whether a string is read as SQL (§8.10, string literals): it is certain to be SQL, or it names an object in an object position. */
+export function readsAsSql(sql: string, runs: boolean): boolean {
+  return runs || readSqlNames(sqlCodeTokens(sqlScriptSymbolsOf(sql))).objects.length > 0;
+}
+
 /** The kinds that a name follows in `DROP TABLE <name>`, `COMMENT ON VIEW <name>`. */
 const KIND_NOUN = /^(?:TABLE|VIEW|PROCEDURE|FUNCTION|SEQUENCE|SYNONYM|TYPE|LIBRARY)$/;
 /** Words before an object in a fragment that does not read as a statement: `' FROM orders'`. */
@@ -371,18 +413,10 @@ class SqlSiteReader {
     }
   }
 
-  /** Reads the string literals from the token `k` on; returns the index after them. */
+  /** Reads the string literals from the token `k` on; returns the index after them. One level: no string in a string. */
   private strings(k: number): number {
-    const { code } = this;
-    const end = staticStringRunEnd(code, k);
-    if (end === k) return k + 1;
-    const literals = this.dynamic ? null : staticStringLiterals(code, k, end);
-    const emb = literals && unescapeSqlLiterals(this.text, literals, '');
-    if (emb) {
-      let runs = code[k - 1]?.text === '||' || code[end]?.text === '||';
-      for (let i = k - 1; !runs && i >= 0 && code[i].text !== ';'; i--) runs = /^(?:EXEC|IMMEDIATE)$/.test(up(code[i]));
-      new SqlSiteReader(emb.sql, within(this.text, emb, this.host), this.out, { runs }).read();
-    }
+    const { end, string } = sqlStringAt(this.text, this.code, k);
+    if (string && !this.dynamic) new SqlSiteReader(string.emb.sql, within(this.text, string.emb, this.host), this.out, { runs: string.runs }).read();
     return end;
   }
 
@@ -1029,7 +1063,7 @@ class CdsSiteReader {
 // ---- XSJS code `[XSC]` `[XSA]` ----------------------------------------------------------------------------------------
 
 /** Where decoded JavaScript text lies in the file; an edit keeps the quote of its literal. */
-function jsHost(s: JsText): Host {
+export function jsHost(s: JsText): Host {
   return {
     at: (i) => s.starts[i],
     endAt: (i) => (i === 0 ? s.starts[0] : s.ends[i - 1]),

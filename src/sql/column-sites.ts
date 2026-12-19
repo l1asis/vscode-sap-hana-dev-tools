@@ -1,7 +1,7 @@
 /**
  * The places of one file that name a column of a table, view or table type, or an element of a CDS entity or view
- * `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`: its definition, and the names in SQL, SQLScript and CDS that read or write it, with
- * the object that each one names it by. What a place refers to is decided in `column-references.ts`. Pure: no `vscode`
+ * `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`: its definition, and the names in SQL, SQLScript and CDS that read or write it, also
+ * in the strings of SQL and of XSJS code, with the object that each one names it by. What a place refers to is decided in `column-references.ts`. Pure: no `vscode`
  * import. Spec: docs/specs/diagnostics/sql-intellisense.md §8.10 (columns).
  */
 import { CDS_LANGUAGES } from '../analyzer/cds-columns';
@@ -17,16 +17,18 @@ import { cdsTokenize, type CdsToken } from '../formatter/cds';
 import { kvTokenize } from '../formatter/classic-kv';
 import { isKeyValueArtifact } from '../formatter/detect';
 import type { Token } from '../formatter/tokenizer';
+import { findSqlStrings } from '../xsjs/sql-strings';
 import { SQL_INTELLISENSE_LANGUAGES } from './intellisense-core';
-import { bare, cdsWritten, FILE, sqlName, stringName, within, type Host, type SiteFile, type SiteRange, type WrittenName } from './object-sites';
+import { bare, cdsWritten, FILE, jsHost, readsAsSql, sqlName, sqlStringsOf, stringName, within, XSJS_LANGUAGES, type Host, type SiteFile, type SiteRange, type WrittenName } from './object-sites';
+import { sqlCodeTokens } from './sql-tokens';
 import { WorkspaceTargets } from './workspace-intellisense';
 
 const SQL: ReadonlySet<string> = new Set(SQL_INTELLISENSE_LANGUAGES);
 /** Classic table and structure files `[XSC]`, whose properties name their columns. */
 const CLASSIC_COLUMN_FILES: ReadonlySet<string> = new Set(['hdbtable', 'hdbstructure']);
 
-/** Why a name only may be the column (§8.10 columns). */
-export type ColumnDoubt = 'unsure' | 'variable';
+/** Why a name only may be the column (§8.10 columns); `dynamic`: it is in a string. */
+export type ColumnDoubt = 'unsure' | 'variable' | 'dynamic';
 
 /** A definition of a column in the file. */
 export interface ColumnDefinitionSite {
@@ -85,6 +87,26 @@ function referenceAt(code: readonly Token[], a: number): ObjectReference | undef
   return name ? { ...(name.schema !== undefined ? { schema: name.schema } : {}), name: name.full } : undefined;
 }
 
+/** A text of SQL in a file, and where it lies there. */
+interface SqlText {
+  readonly sql: string;
+  readonly host: Host;
+}
+
+/** The string literals of the SQL `text` that read as SQL (§8.10 columns, strings), decoded. */
+function sqlStringsIn(text: string, host: Host): SqlText[] {
+  return sqlStringsOf(text, sqlCodeTokens(sqlScriptSymbolsOf(text)))
+    .filter((s) => readsAsSql(s.emb.sql, s.runs))
+    .map((s) => ({ sql: s.emb.sql, host: within(text, s.emb, host) }));
+}
+
+/** The SQL strings of XSJS code (xsjs-language-service.md §9.5), decoded. */
+function xsjsSqlStrings(text: string): SqlText[] {
+  return findSqlStrings(text)
+    .filter((s) => readsAsSql(s.value, s.runs))
+    .map((s) => ({ sql: s.value, host: jsHost(s) }));
+}
+
 class SqlColumnReader {
   private readonly targets: WorkspaceTargets;
   private readonly code: readonly Token[];
@@ -100,14 +122,19 @@ class SqlColumnReader {
     /** The objects that the text defines, at offsets of the text; `classic`: the text is the query of this view. */
     private readonly objects: readonly IndexedObject[],
     private readonly out: { definitions: ColumnDefinitionSite[]; sites: ColumnSite[] },
-    private readonly classic?: IndexedObject
+    private readonly classic?: IndexedObject,
+    /** The text is a string literal (§8.10 columns, strings): its names need confirmation, and its strings are not read. */
+    private readonly dynamic = false
   ) {
     this.targets = new WorkspaceTargets(text, index);
     this.code = this.targets.code;
+    // dynamic SQL runs outside the routine: its names are no SQLScript symbols
     this.variables = new Set(
-      sqlScriptSymbolsOf(text)
-        .occurrences.filter((o) => o.kind === 'ambiguous')
-        .map((o) => o.tokenStart)
+      dynamic
+        ? []
+        : sqlScriptSymbolsOf(text)
+            .occurrences.filter((o) => o.kind === 'ambiguous')
+            .map((o) => o.tokenStart)
     );
     this.starts = [0, ...this.code.flatMap((t, i) => (t.text === ';' ? [i + 1] : []))];
   }
@@ -143,14 +170,14 @@ class SqlColumnReader {
       if (defined && !defined.plain) continue;
       const ddl = this.listed(k);
       if (ddl === null) continue;
-      const doubt: ColumnDoubt | undefined = this.variables.has(t.start) ? 'variable' : undefined;
+      const doubt: ColumnDoubt | undefined = this.dynamic ? 'dynamic' : this.variables.has(t.start) ? 'variable' : undefined;
       if (ddl) {
         out.sites.push({ ref: ddl, column: name, written: this.written(k), ...(doubt ? { doubt } : {}) });
         continue;
       }
       const target = this.targets.at(t.start);
       if (target?.type !== 'column' || target.column.name !== name || target.renamed) continue;
-      const why = target.unsure ? 'unsure' : doubt;
+      const why = target.unsure && !this.dynamic ? 'unsure' : doubt;
       out.sites.push({
         ref: referenceTo(target.object, this.index),
         column: name,
@@ -159,6 +186,7 @@ class SqlColumnReader {
         ...(why ? { doubt: why } : {}),
       });
     }
+    if (!this.dynamic) for (const s of sqlStringsIn(this.text, this.host)) new SqlColumnReader(s.sql, s.host, this.index, [], out, undefined, true).read(name);
   }
 
   /** The index of the statement that holds the token `k`. */
@@ -500,6 +528,7 @@ export function readColumnSites(file: SiteFile, name: string, index: SchemaIndex
   const out = { definitions: [] as ColumnDefinitionSite[], sites: [] as ColumnSite[] };
   const { text, languageId } = file;
   if (CDS_LANGUAGES.has(languageId)) new CdsColumnReader(text, index, objects, declared, out).read(name);
+  else if (XSJS_LANGUAGES.has(languageId)) for (const s of xsjsSqlStrings(text)) new SqlColumnReader(s.sql, s.host, index, [], out, undefined, true).read(name);
   else if (SQL.has(languageId)) {
     if (isKeyValueArtifact(text)) classicColumnSites(file, name, index, objects, out);
     else new SqlColumnReader(text, FILE, index, objects, out).read(name);
@@ -514,23 +543,24 @@ export function columnNameAt(file: SiteFile, offset: number): string | undefined
     const t = cdsTokenize(text).find((x) => isCdsName(x) && covers(x, offset));
     return t && cdsName(t);
   }
+  if (XSJS_LANGUAGES.has(languageId)) return nameIn(xsjsSqlStrings(text), offset);
   if (!SQL.has(languageId)) return undefined;
   if (isKeyValueArtifact(text)) {
     const column = CLASSIC_COLUMN_FILES.has(languageId) ? classicColumnTokens(text).find((c) => covers(c.range, offset)) : undefined;
     if (column) return unescapeKvString(text, column.range.start, column.range.end, '').sql;
-    return classicSqlNameAt(text, languageId, offset);
+    // the SQL strings of the Classic file (`query`, `reset_by`), and the string literals in them
+    const values = classicKvEmbeddedSql(languageId, text).map((emb): SqlText => ({ sql: emb.sql, host: within(text, emb, FILE) }));
+    return nameIn(values, offset) ?? nameIn(values.flatMap((v) => sqlStringsIn(v.sql, v.host)), offset);
   }
-  const t = sqlScriptSymbolsOf(text).tokens.find((x) => (x.type === 'word' || x.type === 'qident') && covers(x, offset));
-  return t && normalizeNamePart(t.text);
+  const own: SqlText = { sql: text, host: FILE };
+  return nameIn([own], offset) ?? nameIn(sqlStringsIn(text, FILE), offset);
 }
 
-/** The name in a SQL string of a Classic file at `offset`. */
-function classicSqlNameAt(text: string, languageId: string, offset: number): string | undefined {
-  for (const emb of classicKvEmbeddedSql(languageId, text)) {
-    const host = within(text, emb, FILE);
-    for (const t of sqlScriptSymbolsOf(emb.sql).tokens) {
-      if ((t.type !== 'word' && t.type !== 'qident') || !covers({ start: host.at(t.start), end: host.endAt(t.end) }, offset)) continue;
-      return normalizeNamePart(t.text);
+/** The name at `offset` of the file in one of the SQL texts `texts`. */
+function nameIn(texts: readonly SqlText[], offset: number): string | undefined {
+  for (const { sql, host } of texts) {
+    for (const t of sqlScriptSymbolsOf(sql).tokens) {
+      if ((t.type === 'word' || t.type === 'qident') && covers({ start: host.at(t.start), end: host.endAt(t.end) }, offset)) return normalizeNamePart(t.text);
     }
   }
   return undefined;

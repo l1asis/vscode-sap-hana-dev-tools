@@ -26,6 +26,10 @@ export const COLUMN_MESSAGES = {
   contains: (name: string): string => `'${name}' can't contain '.'.`,
   empty: 'The new name is empty.',
   misread: (name: string, line: number, path: string): string => `'${name}' would change how line ${line} of ${path} is read.`,
+  unread: (name: string, paths: readonly string[]): string => {
+    const shown = paths.length > 3 ? `${paths.slice(0, 3).join(', ')}, and ${paths.length - 3} more` : paths.join(', ');
+    return `'${name}' stays in ${paths.length} ${paths.length === 1 ? 'file' : 'files'} that the rename doesn't read: ${shown}.`;
+  },
   index: 'Renaming columns needs the workspace index.',
 } as const;
 
@@ -35,6 +39,7 @@ const LABELS = {
   copy: (name: string): string => `This script creates its own '${name}'`,
   unsure: 'A table of the statement whose columns are not all known may have this column',
   variable: (name: string): string => `May be the SQLScript variable '${name}'`,
+  dynamic: 'Dynamic SQL string',
   star: (view: string): string => `Reads the column through the '*' of ${view}`,
 } as const;
 
@@ -53,6 +58,9 @@ export interface ColumnTarget {
 }
 
 const CALCULATION_VIEWS: ReadonlySet<string> = new Set(['calculationview', 'hdbcalculationview']);
+/** The languages that name columns in places that the rename does not read (§8.10 columns, not read). */
+export const UNREAD_COLUMN_LANGUAGES: readonly string[] = ['hdbtabledata', 'hdbti', 'xsodata', ...CALCULATION_VIEWS, 'hdbanalyticprivilege', 'analyticprivilege', 'hdbflowgraph'];
+const UNREAD: ReadonlySet<string> = new Set(UNREAD_COLUMN_LANGUAGES);
 const SQL: ReadonlySet<string> = new Set(SQL_INTELLISENSE_LANGUAGES);
 const covers = (r: SiteRange, offset: number): boolean => offset >= r.start && offset <= r.end;
 
@@ -281,6 +289,7 @@ export class ColumnReferences {
   private label(site: ColumnSite, verdict: Verdict, file: SiteFile, followed: ReadonlyMap<string, Followed>): string | undefined {
     if (verdict === 'copy') return LABELS.copy(site.ref.name);
     if (verdict === 'several') return LABELS.several;
+    if (site.doubt === 'dynamic') return LABELS.dynamic;
     const via = this.objects
       .objectsOf(site.ref, file.file)
       .map((o) => followed.get(this.keyOf(o)))
@@ -289,6 +298,16 @@ export class ColumnReferences {
     if (site.doubt === 'unsure') return LABELS.unsure;
     if (site.doubt === 'variable') return LABELS.variable(file.text.slice(site.written.start, site.written.end));
     return undefined;
+  }
+
+  /**
+   * The paths of `files` that the rename does not read and that write the column's name: as a whole word in its letter
+   * case, as these files write a column (§8.10 columns, not read).
+   */
+  unread(target: ColumnTarget, files: readonly SiteFile[]): string[] {
+    const name = target.column.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const word = new RegExp(`(?<![\\w#$])${name}(?![\\w#$])`);
+    return files.filter((f) => UNREAD.has(f.languageId) && word.test(f.text)).map((f) => f.path);
   }
 
   // ---- what the edits change -----------------------------------------------------------------------------------------
