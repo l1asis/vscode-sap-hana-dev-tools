@@ -249,6 +249,8 @@ Gated by `hanasql.sql.enableIntelliSense` and `hanasql.sql.workspaceIndex` (`wor
 
 **Columns of the target.** The target of §2.2, also when it is a synonym that the index resolves (`SchemaIndex.resolve`) or a view, so that the cards help to find the table. A completion item has the column's name as label and insert text, its type as detail and the column card as documentation; it replaces the text between the quotes. A key is offered only while the cursor is in a string: an object key needs its quotes, and VS Code adds the closing one.
 
+Find All References and Rename of a column read these places, and the header of a data file that an import without `column_mappings` maps by name: `sql-intellisense.md` §8.10 (columns).
+
 ---
 
 ## 5. Re-analysis
