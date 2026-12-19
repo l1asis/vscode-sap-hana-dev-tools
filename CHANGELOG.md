@@ -2,6 +2,39 @@
 
 All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
 
+## [0.33.0] - 2026-12-19
+
+Rename and Find All References for database objects now also work in XSJS code, OData services, table data and table imports, and on the members of SQLScript libraries across files. **Expand `*` into columns** becomes the QuickFix of `HANA-PERF-004`, can expand every `*` of a list at once, and wraps long lists the way the formatter does.
+
+### Added
+
+- **Rename and References in XSJS Code:** Find All References and Rename for database objects now read `.xsjs` and `.xsjslib` files, and both can start there.
+  - **SQL strings:** strings that read as SQL, also when `+` joins them into a statement, and the first argument of `prepareStatement`, `prepareCall`, `executeQuery`, `executeUpdate` and the XSUnit `SqlExecutor` methods. Like other dynamic SQL, the names in these strings change only after you confirm them in the Refactor Preview. Each edit keeps the quotes and escapes of its string.
+  - **XSDS:** the objects that `$importEntity` and `$defineEntity` name change with the rename.
+  - **Hover and Go to Definition** now also work on the objects and columns in SQL strings.
+  - JavaScript variables are still renamed by VS Code's own JavaScript support.
+  - **Not read:** `loadProcedure` of `$.hdb`, and a statement that starts with a variable, such as `prefix + ' FROM t'`.
+- **Rename and References in OData Services, Table Data and Table Imports:** Find All References and Rename for database objects now read `.xsodata` services, the `target_table` of `.hdbtabledata`, the `table`, `hdbtable` and `cdstable` of `.hdbti`, and the secured models of `.hdbanalyticprivilege` files. Both can start there, too.
+  - **OData entity sets:** an entity without `as` takes the name of its entity set from its object. A rename of the object adds `as "<old name>"`, so the service keeps its entity set.
+  - **File entries:** an entry that names a repository file, such as `"demo.sales/SALES.hdbtable"` in an OData service or a classic role, now counts as a reference of the objects of that file. Find All References lists it, and Show Call Hierarchy shows it as a user.
+  - **Not read:** a model URI with wildcards, XS Classic `.analyticprivilege` files and flowgraphs. Calculation views still cannot be renamed, so an analytic privilege that secures one is found but not changed.
+- **Library Members Across Files:** Find All References and Rename now work on the procedures, functions and variables of a SQLScript library in all files. They start on a member's header, on a variable in its library, on `lib:member` or `alias:member` in any file, and on a call by another member of the library.
+  - A rename changes only the member name. The library name or alias stays.
+  - Renaming a `PUBLIC` library variable now updates the other files, without asking for confirmation, while the workspace index is on.
+  - Inside a library, a call without the library name counts as a member call only when the member is defined before the caller, as SAP HANA resolves such names. A call of a later member stays a call of a procedure or function of the schema.
+  - **Refused names:** a new name that another member or variable of the library has, or that a later member calls without the library name.
+- **Expand `*` into Columns as a QuickFix:** `HANA-PERF-004` (`SELECT *` in stored logic) now offers **Expand \* into columns** as its preferred QuickFix, from anywhere on the warning. Before, Ctrl+. on the warning offered only the suppression actions. The result is the same as that of the refactor, and the QuickFix is offered when the refactor is.
+- **Expand all `*` into Columns:** On a select list with several `*` items, such as `SELECT o.*, c.*`, the light bulb offers **Expand all \* into columns**, which writes out all of them in one edit. It is also the QuickFix of `HANA-PERF-004` for such a list, so the warning goes away for the whole list. `*` items of subqueries and of other `UNION` branches stay.
+
+### Changed
+
+- **Layout of Long Expanded Lists:** With `hanasql.format.oneItemPerLine` without `select`, **Expand \* into columns** now fills the lines of a list that does not fit, the way the formatter wraps a long line. Before, it put one column per line, and formatting the result changed it.
+
+### Fixed
+
+- **Procedures Named Like a Built-In Function:** Find All References and Rename missed `CALL log(1)` when `log` is a procedure or library member of the workspace that has the name of a built-in function, such as `LOG`, `UPPER` or `ROUND`. Neither started on such a call, and parameter names in it (`CALL log(a => 1)`) were not updated. Such a call is now also colored as a procedure. A built-in function in an expression, such as `x = log(2, 8)`, stays a built-in function.
+- **`lib:variable` in Local Renames:** Renaming a local variable `maxval` also changed the `maxval` of `u:maxval`, which names a variable of a library. Inside a library, `other:maxval` was read as the library's own variable `maxval`. Neither part of `lib:member` now counts as a local name.
+
 ## [0.32.0] - 2026-12-18
 
 This release adds new ways to work with the database objects of the workspace: a call hierarchy, Go to Symbol in Workspace, generated statements and a refactoring that expands `*` into columns. `.hdbtabledata` files are now checked against the workspace index, so files that have not changed can get new findings, including errors.
