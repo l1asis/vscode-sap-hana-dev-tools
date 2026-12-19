@@ -1,31 +1,57 @@
 /**
  * The places of one file that name a column of a table, view or table type, or an element of a CDS entity or view
  * `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`: its definition, and the names in SQL, SQLScript and CDS that read or write it, also
- * in the strings of SQL and of XSJS code, with the object that each one names it by. What a place refers to is decided in `column-references.ts`. Pure: no `vscode`
+ * in the strings of SQL and of XSJS code, and the column names of table data, table imports and OData services, with
+ * the object that each one names it by. What a place refers to is decided in `column-references.ts`. Pure: no `vscode`
  * import. Spec: docs/specs/diagnostics/sql-intellisense.md §8.10 (columns).
  */
 import { CDS_LANGUAGES } from '../analyzer/cds-columns';
 import type { EmbeddedSql } from '../analyzer/embedded-sql';
 import { unescapeKvString } from '../analyzer/embedded-sql';
+import { findObjectProp } from '../analyzer/json-parser';
 import { firstSelect } from '../analyzer/query-shape';
-import { fullNameOf, normalizeNamePart, type IndexedObject, type ObjectReference, type SchemaIndex } from '../analyzer/schema-index';
+import { baseNameOf, folderIsPackage, fullNameOf, normalizeNamePart, type IndexedObject, type ObjectReference, type SchemaIndex } from '../analyzer/schema-index';
 import { cdsPath } from '../analyzer/schema-relations';
 import { cdsClose, cdsName, closeOf, isCdsName, isName, lower, readName, splitTop, up } from '../analyzer/schema-tokens';
 import { sqlScriptSymbolsOf } from '../analyzer/sqlscript-rename';
 import { classicKvEmbeddedSql } from '../analyzer/syntax';
+import { mappingSources, readTableData } from '../analyzer/tabledata';
+import { findDataFile, type CsvDialect } from '../analyzer/tabledata-source';
 import { cdsTokenize, type CdsToken } from '../formatter/cds';
 import { kvTokenize } from '../formatter/classic-kv';
 import { isKeyValueArtifact } from '../formatter/detect';
 import type { Token } from '../formatter/tokenizer';
+import { xsodataTokenize, type XsodataToken } from '../formatter/xsodata';
 import { findSqlStrings } from '../xsjs/sql-strings';
 import { SQL_INTELLISENSE_LANGUAGES } from './intellisense-core';
-import { bare, cdsWritten, FILE, jsHost, readsAsSql, sqlName, sqlStringsOf, stringName, within, XSJS_LANGUAGES, type Host, type SiteFile, type SiteRange, type WrittenName } from './object-sites';
+import {
+  bare,
+  cdsWritten,
+  FILE,
+  jsHost,
+  readsAsSql,
+  REPOSITORY_FILE,
+  sqlName,
+  sqlStringsOf,
+  stringName,
+  tableDataTarget,
+  tableImportEntries,
+  tableImportTargets,
+  within,
+  XSJS_LANGUAGES,
+  type Host,
+  type SiteFile,
+  type SiteRange,
+  type WrittenName,
+} from './object-sites';
 import { sqlCodeTokens } from './sql-tokens';
 import { WorkspaceTargets } from './workspace-intellisense';
 
 const SQL: ReadonlySet<string> = new Set(SQL_INTELLISENSE_LANGUAGES);
 /** Classic table and structure files `[XSC]`, whose properties name their columns. */
 const CLASSIC_COLUMN_FILES: ReadonlySet<string> = new Set(['hdbtable', 'hdbstructure']);
+/** Table data, table imports and OData services: they name columns as they stand (§8.10 columns). */
+const CONSUMERS: ReadonlySet<string> = new Set(['hdbtabledata', 'hdbti', 'xsodata']);
 
 /** Why a name only may be the column (§8.10 columns); `dynamic`: it is in a string. */
 export type ColumnDoubt = 'unsure' | 'variable' | 'dynamic';
@@ -57,9 +83,35 @@ export interface ColumnSite {
   readonly cds?: true;
 }
 
+/** An import of `.hdbtabledata` that fills the columns of `ref` from the header of a data file (§8.10, header of a data file). */
+export interface HeaderImport {
+  readonly ref: ObjectReference;
+  /** The key of the data file. */
+  readonly dataFile: string;
+  readonly dialect: CsvDialect;
+}
+
+/** A header name of a data file in `column_mappings` that is the name looked for, without white space at its ends. */
+export interface HeaderName {
+  readonly dataFile: string;
+  readonly written: WrittenName;
+  /** The length of the whole name, white space included. */
+  readonly length: number;
+}
+
+/** An entity set of an OData service: the objects that it may expose, and the columns of `with` and `without`. */
+export interface ExposedObject {
+  readonly refs: readonly ObjectReference[];
+  readonly with?: readonly string[];
+  readonly without?: readonly string[];
+}
+
 export interface ColumnSites {
   readonly definitions: readonly ColumnDefinitionSite[];
   readonly sites: readonly ColumnSite[];
+  readonly headers: readonly HeaderImport[];
+  readonly headerNames: readonly HeaderName[];
+  readonly exposed: readonly ExposedObject[];
 }
 
 /** The reference by which the features name the object `o`: its full name, with the package of a Classic file, and schema. */
@@ -517,6 +569,209 @@ class CdsColumnReader {
   }
 }
 
+// ---- table data, table imports, OData services ---------------------------------------------------------------------
+
+/** A column name of table data, a table import or an OData service, as it stands, with the objects it may be a column of. */
+interface NamedColumn {
+  readonly refs: readonly ObjectReference[];
+  readonly column: string;
+  readonly written: WrittenName;
+}
+
+const decoded = (text: string, t: SiteRange): string => unescapeKvString(text, t.start, t.end, '').sql;
+
+/** The column at the string `t`, unless it is empty. */
+function named(text: string, refs: readonly ObjectReference[], t: SiteRange): NamedColumn[] {
+  const column = decoded(text, t);
+  return column ? [{ refs, column, written: stringName(text, t) }] : [];
+}
+
+/**
+ * The column names of the imports of table data `[XSA]` `[HDI]` `[CLOUD]`: the keys of \`column_mappings\`, the strings of
+ * \`import_columns\`, the keys of the filters (tabledata-rules.md §3.3); not of a collection table.
+ */
+function tableDataColumns(text: string): NamedColumn[] {
+  return readTableData(text).flatMap((imp) => {
+    if (imp.collection) return [];
+    const target = imp.target && tableDataTarget(text, imp.target);
+    const refs = target ? [target.ref] : [];
+    const places: SiteRange[] = [
+      ...(imp.mappings?.properties ?? []).map((p) => ({ start: p.keyStart, end: p.keyEnd })),
+      ...(imp.importColumns?.items ?? []).filter((n) => n.kind === 'string'),
+      ...imp.filters.flatMap((f) => f.properties.map((p) => ({ start: p.keyStart, end: p.keyEnd }))),
+    ];
+    return places.flatMap((t) => named(text, refs, t));
+  });
+}
+
+/** The left sides of \`keys = [ "<column>" : "<value>" ]\` of a table import \`[XSC]\`, for the tables of their entry. */
+function tableImportColumns(text: string): NamedColumn[] {
+  return tableImportEntries(text).flatMap((entry) => {
+    const refs = tableImportTargets(text, entry).map((t) => t.ref);
+    return entry.keys.flatMap((t) => named(text, refs, t));
+  });
+}
+
+/** The objects of the file \`"<package>/<base><suffix>"\` of an OData service, those named after it first. */
+type FileObjects = (pkg: string, base: string, suffix: string) => ObjectReference[];
+
+/**
+ * The column names of an OData service \`[XSC]\` \`[XSA]\` (grammars/xsodata.md §5): of an entity set the lists of \`with\`,
+ * \`without\`, \`key\`, \`concurrencytoken\` / \`etag\` and the columns of \`aggregates\`; of an association the lists of its
+ * ends, for the objects of their entity sets, and those of \`over\`, for the link table. Also the entity sets and the
+ * columns of their \`with\` and \`without\`.
+ */
+function odataColumns(text: string, filesOf: FileObjects): { columns: NamedColumn[]; exposed: ExposedObject[] } {
+  const toks = xsodataTokenize(text).filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
+  const word = (t: XsodataToken | undefined): string => (t?.type === 'word' ? t.text.toLowerCase() : '');
+  const isString = (t: XsodataToken | undefined): t is XsodataToken => t?.type === 'string' && t.end - t.start >= 2 && text[t.end - 1] === '"';
+  const columns: NamedColumn[] = [];
+  const exposed: ExposedObject[] = [];
+
+  // the entries of the service, each up to its `;`
+  const service = toks.findIndex((t, i) => word(t) === 'service' && toks.slice(i + 1).some((n) => n.text === '{'));
+  if (service < 0) return { columns, exposed };
+  const entries: [number, number][] = [];
+  let from = toks.findIndex((t, k) => k > service && t.text === '{') + 1;
+  for (let i = from, depth = 0; i <= toks.length; i++) {
+    const x = toks[i]?.text;
+    if (x === '{') depth++;
+    else if (x === '}' && depth > 0) depth--;
+    else if (x === undefined || (depth === 0 && (x === ';' || x === '}'))) {
+      if (i > from) entries.push([from, i]);
+      if (x !== ';') break;
+      from = i + 1;
+    }
+  }
+
+  /** The `)` of the `(` at `k`, or `end`. */
+  const close = (k: number, end: number): number => {
+    for (let i = k, depth = 0; i < end; i++) {
+      if (toks[i].text === '(') depth++;
+      else if (toks[i].text === ')' && --depth === 0) return i;
+    }
+    return end;
+  };
+  /** The strings of the list \`(\` at `k` ... \`)\`; none when no list starts there. */
+  const list = (k: number, end: number): XsodataToken[] => {
+    if (toks[k]?.text !== '(') return [];
+    const to = close(k, end);
+    return toks.slice(k + 1, to).filter((t, i, all) => isString(t) && (i === 0 || all[i - 1].text === ','));
+  };
+  const add = (refs: readonly ObjectReference[], strings: readonly XsodataToken[]): void => {
+    for (const t of strings) columns.push(...named(text, refs, t));
+  };
+  /** The object at `k`, the name that its entity set has without `as`, and the index after it. */
+  const object = (k: number): { refs: ObjectReference[]; set: string; next: number } | undefined => {
+    const schema = isString(toks[k]) && toks[k + 1]?.text === '.' && isString(toks[k + 2]) ? toks[k] : undefined;
+    const t = schema ? toks[k + 2] : toks[k];
+    if (!isString(t)) return undefined;
+    const name = decoded(text, t);
+    if (!name) return undefined;
+    const next = schema ? k + 3 : k + 1;
+    const file = schema || name.includes('::') ? null : REPOSITORY_FILE.exec(name);
+    if (file) return { refs: filesOf(file[1], file[2], file[3]), set: file[2], next };
+    if (!schema && name.includes('/')) return undefined;
+    const at = name.lastIndexOf('::');
+    return { refs: [{ ...(schema ? { schema: decoded(text, schema) } : {}), name }], set: at >= 0 ? name.slice(at + 2) : name, next };
+  };
+
+  const sets = new Map<string, readonly ObjectReference[]>();
+  const associations = entries.filter(([a]) => word(toks[a]) === 'association');
+  for (const [a, b] of entries) {
+    if (word(toks[a]) === 'association') continue;
+    const o = object(word(toks[a]) === 'entity' ? a + 1 : a);
+    if (!o) continue;
+    let i = o.next;
+    let set = o.set;
+    if (word(toks[i]) === 'as' && isString(toks[i + 1])) {
+      set = decoded(text, toks[i + 1]);
+      i += 2;
+    }
+    sets.set(set, o.refs);
+    const kept: { with?: string[]; without?: string[] } = {};
+    for (; i < b; i++) {
+      const w = word(toks[i]);
+      if (toks[i].text === '(') i = close(i, b);
+      else if (w === 'with' || w === 'without' || w === 'key' || w === 'keys' || w === 'concurrencytoken' || w === 'etag') {
+        // `keys generate local "<column>"` adds a column: no list
+        const strings = list(i + 1, b);
+        add(o.refs, strings);
+        if (w === 'with') kept.with = strings.map((t) => decoded(text, t));
+        else if (w === 'without') kept.without = strings.map((t) => decoded(text, t));
+        if (toks[i + 1]?.text === '(') i = close(i + 1, b);
+      } else if (w === 'aggregates') {
+        // `aggregates always (SUM of "<column>", ...)`
+        const open = word(toks[i + 1]) === 'always' ? i + 2 : i + 1;
+        if (toks[open]?.text !== '(') continue;
+        const to = close(open, b);
+        for (let x = open + 1; x < to; x++) if (word(toks[x]) === 'of' && isString(toks[x + 1])) add(o.refs, [toks[x + 1]]);
+        i = to;
+      }
+    }
+    exposed.push({ refs: o.refs, ...kept });
+  }
+  for (const [a, b] of associations) {
+    const over = toks.findIndex((t, i) => i > a && i < b && word(t) === 'over');
+    const ends = over < 0 ? b : over;
+    // `principal "<entity set>" ("<column>", ...)`
+    for (let i = a + 1; i < ends; i++) {
+      const w = word(toks[i]);
+      if ((w === 'principal' || w === 'dependent') && isString(toks[i + 1])) add(sets.get(decoded(text, toks[i + 1])) ?? [], list(i + 2, ends));
+    }
+    const link = over < 0 ? undefined : object(over + 1);
+    if (!link) continue;
+    // `over "<link table>" principal ("<column>") dependent ("<column>")`
+    for (let i = link.next; i < b; i++) {
+      const w = word(toks[i]);
+      if ((w === 'principal' || w === 'dependent') && toks[i + 1]?.text === '(') add(link.refs, list(i + 1, b));
+    }
+  }
+  return { columns, exposed };
+}
+
+/** The objects of the file that an OData service names: the objects of the index in the file, those named after it. */
+function fileObjects(index: SchemaIndex): FileObjects {
+  return (pkg, base, suffix) => {
+    const objects = index.objects().filter((o) => baseNameOf(o.path) === base && o.path.slice(o.path.lastIndexOf('/') + 1 + base.length) === suffix && folderIsPackage(pkg, o.path));
+    const own = objects.filter((o) => o.name.slice(Math.max(o.name.lastIndexOf(':'), o.name.lastIndexOf('.')) + 1).toUpperCase() === base.toUpperCase());
+    return (own.length > 0 ? own : objects).map((o) => referenceTo(o, index));
+  };
+}
+
+/** The column names of a file of table data, a table import or an OData service; no objects of files without `index`. */
+function consumerColumns({ text, languageId }: SiteFile, index?: SchemaIndex): { columns: NamedColumn[]; exposed: ExposedObject[] } {
+  if (languageId === 'hdbtabledata') return { columns: tableDataColumns(text), exposed: [] };
+  if (languageId === 'hdbti') return { columns: tableImportColumns(text), exposed: [] };
+  return odataColumns(text, index ? fileObjects(index) : () => []);
+}
+
+/** The places of the column names of table data, table imports and OData services, without their quotes. */
+export function consumerColumnRanges(file: SiteFile): SiteRange[] {
+  if (!CONSUMERS.has(file.languageId)) return [];
+  return consumerColumns(file).columns.map(({ written }) => ({ start: written.start + 1, end: written.end - 1 }));
+}
+
+/**
+ * The imports of `.hdbtabledata` \`file\` that fill their table from the header of a data file, and the header names of
+ * \`column_mappings\` that are \`name\` (§8.10, header of a data file).
+ */
+function tableDataHeaders(file: SiteFile, name: string, index: SchemaIndex, out: { headers: HeaderImport[]; headerNames: HeaderName[] }): void {
+  const { text } = file;
+  for (const imp of readTableData(text)) {
+    if (!imp.fileName || imp.dataType !== 'CSV' || !imp.hasHeader) continue;
+    const dataFile = findDataFile(index, file.file, imp.fileName.value).file?.file;
+    if (dataFile === undefined) continue;
+    if (imp.mappings) {
+      for (const n of mappingSources(imp.mappings).names) {
+        if (n.value.trim() === name) out.headerNames.push({ dataFile, written: stringName(text, n), length: decoded(text, n).length });
+      }
+    }
+    const target = imp.target && tableDataTarget(text, imp.target);
+    if (target && imp.source && !imp.collection && !findObjectProp(imp.node, 'column_mappings')) out.headers.push({ ref: target.ref, dataFile, dialect: imp.dialect });
+  }
+}
+
 // ---- files ---------------------------------------------------------------------------------------------------------
 
 /**
@@ -525,9 +780,14 @@ class CdsColumnReader {
  * declares them.
  */
 export function readColumnSites(file: SiteFile, name: string, index: SchemaIndex, objects: readonly IndexedObject[], declared: readonly IndexedObject[]): ColumnSites {
-  const out = { definitions: [] as ColumnDefinitionSite[], sites: [] as ColumnSite[] };
+  const out = { definitions: [] as ColumnDefinitionSite[], sites: [] as ColumnSite[], headers: [] as HeaderImport[], headerNames: [] as HeaderName[], exposed: [] as ExposedObject[] };
   const { text, languageId } = file;
-  if (CDS_LANGUAGES.has(languageId)) new CdsColumnReader(text, index, objects, declared, out).read(name);
+  if (CONSUMERS.has(languageId)) {
+    const { columns, exposed } = consumerColumns(file, index);
+    for (const c of columns) if (c.column === name) for (const ref of c.refs) out.sites.push({ ref, column: name, written: c.written });
+    out.exposed.push(...exposed);
+    if (languageId === 'hdbtabledata') tableDataHeaders(file, name, index, out);
+  } else if (CDS_LANGUAGES.has(languageId)) new CdsColumnReader(text, index, objects, declared, out).read(name);
   else if (XSJS_LANGUAGES.has(languageId)) for (const s of xsjsSqlStrings(text)) new SqlColumnReader(s.sql, s.host, index, [], out, undefined, true).read(name);
   else if (SQL.has(languageId)) {
     if (isKeyValueArtifact(text)) classicColumnSites(file, name, index, objects, out);
@@ -539,6 +799,7 @@ export function readColumnSites(file: SiteFile, name: string, index: SchemaIndex
 /** The normalized name of a column that the name at `offset` of `file` may stand for, or `undefined`. */
 export function columnNameAt(file: SiteFile, offset: number): string | undefined {
   const { text, languageId } = file;
+  if (CONSUMERS.has(languageId)) return consumerColumns(file).columns.find((c) => covers(c.written, offset))?.column;
   if (CDS_LANGUAGES.has(languageId)) {
     const t = cdsTokenize(text).find((x) => isCdsName(x) && covers(x, offset));
     return t && cdsName(t);

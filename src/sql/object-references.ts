@@ -30,7 +30,7 @@ import {
 } from '../analyzer/sqlscript-rename';
 import { isKeyValueArtifact } from '../formatter/detect';
 import { COLUMN_MESSAGES, ColumnReferences, type ColumnTarget } from './column-references';
-import { classicColumnTokens } from './column-sites';
+import { classicColumnTokens, consumerColumnRanges } from './column-sites';
 import { SQL_INTELLISENSE_LANGUAGES } from './intellisense-core';
 import {
   readObjectSites,
@@ -301,6 +301,8 @@ export class ObjectReferences {
     const sql = SQL_INTELLISENSE_LANGUAGES.includes(file.languageId);
     const classic = sql && isKeyValueArtifact(file.text);
     if (classic) columns.push(...classicColumnTokens(file.text).map(({ range }) => ({ start: range.start + 1, end: range.end - 1 })));
+    // a column name of table data, a table import or an OData service
+    columns.push(...consumerColumnRanges(file));
     const column = indexed ? RENAME_MESSAGES.column : COLUMN_MESSAGES.index;
     if (columns.some((c) => covers(c, offset))) return column;
     if (sql && !classic) {

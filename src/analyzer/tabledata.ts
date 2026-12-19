@@ -327,7 +327,7 @@ function columnFinding(name: string, span: { start: number; end: number }, table
 }
 
 /** The header names and column numbers of the mappings: entry values and the parameters of function mappings. */
-function mappingSources(mappings: JsonObjectNode): { names: StringNode[]; numbers: NumberNode[] } {
+export function mappingSources(mappings: JsonObjectNode): { names: StringNode[]; numbers: NumberNode[] } {
   const names: StringNode[] = [];
   const numbers: NumberNode[] = [];
   for (const p of mappings.properties) {
