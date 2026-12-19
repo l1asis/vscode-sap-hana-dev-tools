@@ -596,6 +596,30 @@ test('a renamed column of a Classic table changes a closed reader, and a propert
   await eventually(async () => assert.equal((await prepare(reference.doc, reference.position)).placeholder, 'SHIPS'));
 });
 
+test('a renamed column changes the header of a closed data file that a closed import maps by name, and a closed service', async () => {
+  writeFile('db/columns/CRATES.hdbtable', 'COLUMN TABLE CRATES (CRATE_ID INTEGER, WEIGHT DECIMAL(10, 2))\n');
+  // neither file writes the column: they are read for the table
+  writeFile('db/columns/load.hdbtabledata', '{"format_version": 1, "imports": [{"target_table": "CRATES", "source_data": {"data_type": "CSV", "file_name": "crates.csv", "has_header": true}}]}\n');
+  writeFile('db/columns/crates.csv', 'CRATE_ID,WEIGHT\n1,2.5\n');
+  writeFile('db/columns/crates.xsodata', 'service { "CRATES" keys ("CRATE_ID") concurrencytoken ("WEIGHT"); }\n');
+  const column = await positionIn('db/columns/CRATES.hdbtable', 'WEIGHT');
+  try {
+    await eventually(async () => {
+      const found = await vscode.commands.executeCommand<vscode.Location[]>('vscode.executeReferenceProvider', column.doc.uri, column.position);
+      assert.deepEqual(found.map((l) => vscode.workspace.asRelativePath(l.uri)).sort(), ['db/columns/CRATES.hdbtable', 'db/columns/crates.csv', 'db/columns/crates.xsodata']);
+    });
+    await eventually(async () => {
+      const edit = await vscode.commands.executeCommand<vscode.WorkspaceEdit>('vscode.executeDocumentRenameProvider', column.doc.uri, column.position, 'MASS');
+      assert.deepEqual(
+        edit.entries().map(([uri, edits]) => [vscode.workspace.asRelativePath(uri), edits.map((e) => e.newText)]).sort(),
+        [['db/columns/CRATES.hdbtable', ['MASS']], ['db/columns/crates.csv', ['MASS']], ['db/columns/crates.xsodata', ['MASS']]]
+      );
+    });
+  } finally {
+    fs.rmSync(fileUri('db/columns').fsPath, { recursive: true });
+  }
+});
+
 test('the QuickFix of HANA-LINT-301 changes the callers in other files', async () => {
   writeFile('db/rename/P_NEW.hdbprocedure', 'PROCEDURE "APP"."app::P_OLD" () AS BEGIN\n  SELECT 1 AS N FROM DUMMY;\nEND\n');
   writeFile('db/rename/P_USE.hdbprocedure', 'PROCEDURE P_USE AS BEGIN\n  CALL "APP"."app::P_OLD"();\nEND\n');

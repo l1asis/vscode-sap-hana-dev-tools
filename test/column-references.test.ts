@@ -6,13 +6,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { extractSchemaContent } from '../src/analyzer/schema-extract';
 import { SchemaIndex } from '../src/analyzer/schema-index';
-import { COLUMN_MESSAGES } from '../src/sql/column-references';
+import { DATA_FILE_LANGUAGE, isDataFilePath } from '../src/analyzer/tabledata-source';
+import { COLUMN_MESSAGES, IMPORTER_LANGUAGES } from '../src/sql/column-references';
 import { mentions, ObjectReferences, type WorkspaceRename } from '../src/sql/object-references';
 import type { SiteFile } from '../src/sql/object-sites';
 
 const ROOT = 'mem://ws';
 
-/** Path -> text. The suffix is the language, `.sql` is `hanasql`. */
+/** Path -> text. The suffix is the language, `.sql` is `hanasql`; a data file has the language of data files. */
 type Files = Record<string, string>;
 
 class Workspace {
@@ -22,7 +23,8 @@ class Workspace {
   constructor(files: Files) {
     this.files = Object.entries(files).map(([path, text]) => {
       const suffix = path.slice(path.lastIndexOf('.') + 1);
-      return { file: `${ROOT}/${path}`, root: ROOT, path, languageId: suffix === 'sql' ? 'hanasql' : suffix, text };
+      const languageId = isDataFilePath(path) ? DATA_FILE_LANGUAGE : suffix === 'sql' ? 'hanasql' : suffix;
+      return { file: `${ROOT}/${path}`, root: ROOT, path, languageId, text };
     });
     for (const f of this.files) this.index.set(f.file, extractSchemaContent(f));
   }
@@ -43,7 +45,13 @@ class Workspace {
     assert.ok(target && !('error' in target), JSON.stringify(target));
     assert.equal(target.type, 'column', JSON.stringify(target));
     const names = references.namesOf(target, typed);
-    return { target, files: this.files.filter((f) => references.filesOf(target).includes(f.file) || mentions(f.text, names)) };
+    const importers = references.columns.importerNames(target);
+    // as the VS Code side reads them: the files that mention a name, the importers of the object, then their data files
+    const read = this.files.filter(
+      (f) => f.languageId !== DATA_FILE_LANGUAGE && (references.filesOf(target).includes(f.file) || mentions(f.text, names) || (IMPORTER_LANGUAGES.includes(f.languageId) && mentions(f.text, importers)))
+    );
+    const data = references.columns.dataFilesOf(target, read);
+    return { target, files: [...read, ...this.files.filter((f) => data.includes(f.file))] };
   }
 
   /** `<path>:<line> <text>` of each reference. */
@@ -72,6 +80,13 @@ class Workspace {
     const references = new ObjectReferences(this.index);
     const { target, files } = this.read(references, cursor, name);
     return references.rename(target, files, name);
+  }
+
+  /** The message of the OData services whose property the rename at `cursor` to `name` changes, if any. */
+  property(cursor: string, name: string): string | undefined {
+    const references = new ObjectReferences(this.index);
+    const { target, files } = this.read(references, cursor, name);
+    return references.columns.propertyNote(target, files, name);
   }
 
   /** The message of the files that the rename at `cursor` does not read but that write the column's name, if any. */
@@ -569,19 +584,250 @@ test('columns: a rename names the files that it does not read but that write the
   const ws = new Workspace({
     'src/orders.hdbtable': TABLE,
     'src/q.sql': 'SELECT status FROM orders;',
-    'src/orders.hdbtabledata': '{"format_version": 1, "imports": [{"target_table": "ORDERS", "source_data": {"data_type": "CSV", "file_name": "orders.csv"}, "import_settings": {"import_columns": ["ID", "STATUS"]}}]}',
-    'src/shop.xsodata': 'service { "ORDERS" key ("ID") concurrencytoken ("STATUS"); }',
-    'src/a.hdbti': 'import = [ { table = "ORDERS"; schema = "S"; file = "a:o.csv"; keys = [ "STATUS" : "A" ]; } ];',
     'src/CV.hdbcalculationview': '<Calculation:scenario id="CV"><attribute id="STATUS"/></Calculation:scenario>',
+    'src/AP.hdbanalyticprivilege': '<Privilege:analyticPrivilege id="AP"><attribute id="STATUS"/></Privilege:analyticPrivilege>',
+    'src/load.hdbflowgraph': '<flowgraph><node name="STATUS"/></flowgraph>',
+    'src/old.analyticprivilege': '<privilege><attribute id="STATUS"/></privilege>',
     // another letter case, part of a longer name: not counted
-    'src/lower.xsodata': 'service { "ORDERS" key ("ID"); } // status',
-    'src/long.hdbti': 'import = [ { table = "ORDERS"; schema = "S"; file = "a:o.csv"; keys = [ "ORDER_STATUS" : "A" ]; } ];',
+    'src/lower.hdbcalculationview': '<Calculation:scenario id="L"><attribute id="status"/></Calculation:scenario>',
+    'src/long.hdbflowgraph': '<flowgraph><node name="ORDER_STATUS"/></flowgraph>',
+    // read now: not counted
+    'src/shop.xsodata': 'service { "ORDERS" concurrencytoken ("STATUS"); }',
+    'src/a.hdbti': 'import = [ { table = "ORDERS"; keys = [ "STATUS" : "A" ]; } ];',
   });
   assert.equal(
     ws.unread('src/orders.hdbtable: sta|tus NVARCHAR'),
-    "'STATUS' stays in 4 files that the rename doesn't read: src/orders.hdbtabledata, src/shop.xsodata, src/a.hdbti, and 1 more."
+    "'STATUS' stays in 4 files that the rename doesn't read: src/CV.hdbcalculationview, src/AP.hdbanalyticprivilege, src/load.hdbflowgraph, and 1 more."
   );
-  const one = new Workspace({ 'src/orders.hdbtable': TABLE, 'src/shop.xsodata': 'service { "ORDERS" concurrencytoken ("STATUS"); }' });
-  assert.equal(one.unread('src/orders.hdbtable: sta|tus NVARCHAR'), "'STATUS' stays in 1 file that the rename doesn't read: src/shop.xsodata.");
+  const one = new Workspace({ 'src/orders.hdbtable': TABLE, 'src/load.hdbflowgraph': '<flowgraph><node name="STATUS"/></flowgraph>' });
+  assert.equal(one.unread('src/orders.hdbtable: sta|tus NVARCHAR'), "'STATUS' stays in 1 file that the rename doesn't read: src/load.hdbflowgraph.");
   assert.equal(new Workspace({ 'src/orders.hdbtable': TABLE, 'src/q.sql': 'SELECT status FROM orders;' }).unread('src/orders.hdbtable: sta|tus NVARCHAR'), undefined);
+});
+
+// ---------------------------------------------------------------------------
+// Table data, table imports, OData services
+// ---------------------------------------------------------------------------
+
+const ITEMS = 'COLUMN TABLE items (id INTEGER, status NVARCHAR(10))';
+
+/** An `.hdbtabledata` text with one import per line, from line 2. */
+const tableData = (...imports: string[]): string => `{"format_version": 1, "imports": [\n${imports.join(',\n')}\n]}`;
+
+test('columns: references and rename in table data: mappings, import columns and filters', () => {
+  const ws = new Workspace({
+    'src/orders.hdbtable': TABLE,
+    'src/items.hdbtable': ITEMS,
+    'src/load.hdbtabledata': tableData(
+      '{"target_table": "ORDERS", "source_data": {"data_type": "CSV", "file_name": "o.csv"}, "column_mappings": {"ID": 1, "STATUS": 2}, "import_settings": {"import_columns": ["ID", "STATUS"], "include_filter": [{"STATUS": "A"}], "exclude_filter": [{"ID": "1", "STATUS": "X"}]}}',
+      // another table with a column of the name
+      '{"target_table": "ITEMS", "source_data": {"data_type": "CSV", "file_name": "i.csv"}, "column_mappings": {"STATUS": 2}}',
+      // a collection table: its mapping names the collection
+      '{"target_table": "ORDERS", "is_collection_table": true, "column_mappings": {"STATUS": 1}}',
+      // the value of a filter is no column
+      '{"target_table": "ORDERS", "import_settings": {"import_columns": ["ID"], "include_filter": [{"ID": "STATUS"}]}}'
+    ),
+    // damaged: not read, no failure
+    'src/broken.hdbtabledata': '{"imports": [{"target_table": "ORDERS", "column_mappings": {"STATUS": ',
+  });
+  const status = 'src/orders.hdbtable: sta|tus NVARCHAR';
+  assert.deepEqual(ws.references(status), ['src/orders.hdbtable:1 status', ...Array(4).fill('src/load.hdbtabledata:2 "STATUS"')]);
+  assert.deepEqual(ws.references('src/load.hdbtabledata: "column_mappings": {"ID": 1, "STA|TUS"', false), Array(4).fill('src/load.hdbtabledata:2 "STATUS"'));
+  assert.deepEqual(ws.references('src/load.hdbtabledata: "ITEMS", "source_data": {"data_type": "CSV", "file_name": "i.csv"}, "column_mappings": {"STA|TUS"'), [
+    'src/items.hdbtable:1 status',
+    'src/load.hdbtabledata:3 "STATUS"',
+  ]);
+  const { files, confirm } = ws.rename(status, 'state');
+  assert.equal(files['src/orders.hdbtable'], 'COLUMN TABLE orders (id INTEGER, state NVARCHAR(10), PRIMARY KEY (id))');
+  const lines = files['src/load.hdbtabledata'].split('\n');
+  assert.equal(lines[1].match(/"STATE"/g)?.length, 4);
+  assert.ok(!lines[1].includes('"STATUS"'));
+  assert.deepEqual(lines.slice(2), ws.files.find((f) => f.path === 'src/load.hdbtabledata')!.text.split('\n').slice(2));
+  assert.deepEqual(confirm, []);
+  assert.equal(files['src/broken.hdbtabledata'], undefined);
+});
+
+test('columns: a rename that starts in table data takes the name as it stands and keeps the escapes of JSON', () => {
+  const ws = new Workspace({
+    'src/orders.hdbtable': TABLE,
+    'src/load.hdbtabledata': tableData('{"target_table": "ORDERS", "import_settings": {"import_columns": ["ID", "STATUS"]}}'),
+    'src/q.sql': 'SELECT status FROM orders;',
+  });
+  const at = 'src/load.hdbtabledata: "ID", "STAT|US"';
+  assert.equal(ws.prepare(at), 'STATUS');
+  const { files } = ws.rename(at, 'State');
+  assert.equal(files['src/orders.hdbtable'], 'COLUMN TABLE orders (id INTEGER, "State" NVARCHAR(10), PRIMARY KEY (id))');
+  assert.equal(files['src/q.sql'], 'SELECT "State" FROM orders;');
+  assert.ok(files['src/load.hdbtabledata'].includes('["ID", "State"]'));
+  assert.ok(ws.rename(at, 'It"s\\').files['src/load.hdbtabledata'].includes('["ID", "It\\"s\\\\"]'));
+  assert.equal(ws.rename(at, 'It"s').files['src/orders.hdbtable'], 'COLUMN TABLE orders (id INTEGER, "It""s" NVARCHAR(10), PRIMARY KEY (id))');
+});
+
+test('columns: a column name of table data, a table import or an OData service whose table is not known is refused', () => {
+  const ws = new Workspace({
+    'src/orders.hdbtable': TABLE,
+    'src/load.hdbtabledata': tableData('{"target_table": "NOPE", "column_mappings": {"STATUS": 1}}', '{"target_table": "ORDERS", "column_mappings": {"NOTE": 1}}'),
+    'src/load.hdbti': 'import = [ { table = "NOPE"; keys = [ "STATUS" : "A" ]; } ];',
+    'src/shop.xsodata': 'service { "NOPE" keys ("STATUS"); }',
+  });
+  const unknown = "Row fields, and columns that no file of the workspace defines, can't be renamed.";
+  assert.equal(ws.prepare('src/load.hdbtabledata: {"STA|TUS": 1}'), unknown);
+  assert.equal(ws.prepare('src/load.hdbtabledata: {"NO|TE": 1}'), unknown);
+  assert.equal(ws.prepare('src/load.hdbti: [ "STA|TUS"'), unknown);
+  assert.equal(ws.prepare('src/shop.xsodata: ("STA|TUS")'), unknown);
+  for (const at of ['src/load.hdbtabledata: {"STA|TUS": 1}', 'src/load.hdbti: [ "STA|TUS"', 'src/shop.xsodata: ("STA|TUS")']) {
+    assert.equal(ws.prepare(at, false), COLUMN_MESSAGES.index);
+  }
+  // the value of a key, a property
+  assert.equal(ws.prepare('src/load.hdbti: : "|A"'), "This element can't be renamed.");
+  assert.equal(ws.prepare('src/load.hdbtabledata: "column_ma|ppings": {"STATUS"'), "This element can't be renamed.");
+});
+
+test('columns: references and rename in table imports: the keys of each entry, for its table', () => {
+  const ws = new Workspace({
+    'src/orders.hdbtable': TABLE,
+    'src/items.hdbtable': ITEMS,
+    'src/load.hdbti': [
+      'import = [',
+      '  { table = "ORDERS"; file = "a:o.csv"; keys = [ "STATUS" : "STATUS", "ID" : "1", "STATUS" : "B" ]; },',
+      '  { hdbtable = "ITEMS"; file = "a:i.csv"; keys = [ "STATUS" : "A" ]; },',
+      '  /* "STATUS" */ { cdstable = "ORDERS"; keys = [ "STA\\"TUS" : "A" ]; },',
+      '  { table = "ORDERS"; keys = [ "STATUS" : "C"',
+    ].join('\n'),
+  });
+  const status = 'src/orders.hdbtable: sta|tus NVARCHAR';
+  assert.deepEqual(ws.references(status), ['src/orders.hdbtable:1 status', 'src/load.hdbti:2 "STATUS"', 'src/load.hdbti:2 "STATUS"', 'src/load.hdbti:5 "STATUS"']);
+  assert.deepEqual(ws.references('src/load.hdbti: { hdbtable = "ITEMS"; file = "a:i.csv"; keys = [ "STA|TUS"'), ['src/items.hdbtable:1 status', 'src/load.hdbti:3 "STATUS"']);
+  const lines = ws.rename(status, 'state').files['src/load.hdbti'].split('\n');
+  assert.equal(lines[1], '  { table = "ORDERS"; file = "a:o.csv"; keys = [ "STATE" : "STATUS", "ID" : "1", "STATE" : "B" ]; },');
+  assert.equal(lines[2], '  { hdbtable = "ITEMS"; file = "a:i.csv"; keys = [ "STATUS" : "A" ]; },');
+  assert.equal(lines[4], '  { table = "ORDERS"; keys = [ "STATE" : "C"');
+  // the escapes of a Classic value
+  const quoted = new Workspace({ 'src/orders.hdbtable': 'COLUMN TABLE orders ("STA""TUS" INT)', 'src/load.hdbti': 'import = [ { table = "ORDERS"; keys = [ "STA\\"TUS" : "A" ]; } ];' });
+  assert.deepEqual(quoted.references('src/load.hdbti: [ "ST|A'), ['src/orders.hdbtable:1 "STA""TUS"', 'src/load.hdbti:1 "STA\\"TUS"']);
+  assert.equal(quoted.rename('src/load.hdbti: [ "ST|A', 'A"B').files['src/load.hdbti'], 'import = [ { table = "ORDERS"; keys = [ "A\\"B" : "A" ]; } ];');
+});
+
+const SHOP = [
+  'service {',
+  '  "ORDERS" as "Orders" with ("ID", "STATUS") keys ("ID") concurrencytoken ("STATUS") aggregates always (SUM of "STATUS");',
+  '  "ITEMS" keys generate local "STATUS" navigates ("Items" as "Lines" from principal);',
+  '  association "Items" principal "Orders"("STATUS") multiplicity "1" dependent "ITEMS"("STATUS") multiplicity "*";',
+  '  association "Links" principal "Orders"("ID") multiplicity "*" dependent "ITEMS"("ID") multiplicity "*" over "LINKS" principal ("STATUS") dependent ("ITEM_ID");',
+  '}',
+].join('\n');
+
+test('columns: references and rename in OData services: entity sets, association ends and link tables', () => {
+  const ws = new Workspace({
+    'src/orders.hdbtable': TABLE,
+    'src/items.hdbtable': ITEMS,
+    'src/links.hdbtable': 'COLUMN TABLE links (status NVARCHAR(10), item_id INTEGER)',
+    'src/shop.xsodata': SHOP,
+  });
+  const status = 'src/orders.hdbtable: sta|tus NVARCHAR';
+  assert.deepEqual(ws.references(status), ['src/orders.hdbtable:1 status', ...Array(3).fill('src/shop.xsodata:2 "STATUS"'), 'src/shop.xsodata:4 "STATUS"']);
+  // `generate local` adds a column of its own
+  assert.deepEqual(ws.references('src/items.hdbtable: sta|tus'), ['src/items.hdbtable:1 status', 'src/shop.xsodata:4 "STATUS"']);
+  assert.deepEqual(ws.references('src/links.hdbtable: sta|tus'), ['src/links.hdbtable:1 status', 'src/shop.xsodata:5 "STATUS"']);
+  assert.deepEqual(ws.references('src/shop.xsodata: over "LINKS" principal ("ST|ATUS")', false), ['src/shop.xsodata:5 "STATUS"']);
+  const lines = ws.rename(status, 'state').files['src/shop.xsodata'].split('\n');
+  assert.equal(lines[1], '  "ORDERS" as "Orders" with ("ID", "STATE") keys ("ID") concurrencytoken ("STATE") aggregates always (SUM of "STATE");');
+  assert.equal(lines[2], '  "ITEMS" keys generate local "STATUS" navigates ("Items" as "Lines" from principal);');
+  assert.equal(lines[3], '  association "Items" principal "Orders"("STATE") multiplicity "1" dependent "ITEMS"("STATUS") multiplicity "*";');
+  assert.equal(lines[4], SHOP.split('\n')[4]);
+  // from the service, an entity set without `as`
+  assert.equal(ws.rename('src/shop.xsodata: dependent "ITEMS"("STA|TUS")', 'STATE').files['src/items.hdbtable'], 'COLUMN TABLE items (id INTEGER, STATE NVARCHAR(10))');
+});
+
+test('columns: OData services name their objects by catalog name, schema and file', () => {
+  const ws = new Workspace({
+    'app/ORDERS.hdbtable': TABLE,
+    'src/a.xsodata': 'service { "app/ORDERS.hdbtable" keys ("ID") etag ("STATUS"); }',
+    'src/b.xsodata': 'service { "ORDERS" as "O" concurrencytoken ("STA\\"TUS", "STATUS"); }',
+    // another package, another schema
+    'src/c.xsodata': 'service { "other/ORDERS.hdbtable" etag ("STATUS"); "S"."ORDERS" etag ("STATUS"); }',
+    'src/s.sql': 'CREATE COLUMN TABLE s.orders (status INT);',
+  });
+  assert.deepEqual(ws.references('app/ORDERS.hdbtable: sta|tus', false), ['src/a.xsodata:1 "STATUS"', 'src/b.xsodata:1 "STATUS"']);
+  assert.equal(ws.rename('app/ORDERS.hdbtable: sta|tus', 'state').files['src/b.xsodata'], 'service { "ORDERS" as "O" concurrencytoken ("STA\\"TUS", "STATE"); }');
+  assert.deepEqual(ws.references('src/s.sql: (sta|tus', false), ['src/c.xsodata:1 "STATUS"']);
+  assert.equal(ws.rename('src/s.sql: (sta|tus', 'state').files['src/c.xsodata'], 'service { "other/ORDERS.hdbtable" etag ("STATUS"); "S"."ORDERS" etag ("STATE"); }');
+});
+
+test('columns: a rename says when an OData service exposes the column as a property', () => {
+  const ws = new Workspace({
+    'src/orders.hdbtable': TABLE,
+    'src/a.xsodata': 'service { "ORDERS"; }',
+    'src/b.xsodata': 'service { "ORDERS" as "O" with ("ID", "STATUS"); }',
+    'src/c.xsodata': 'service { "ORDERS" as "P" with ("ID"); "ORDERS" as "Q" without ("STATUS"); }',
+    'src/d.xsodata': 'service { "ITEMS"; }',
+  });
+  const status = 'src/orders.hdbtable: sta|tus NVARCHAR';
+  assert.equal(ws.property(status, 'state'), "'STATUS' is a property of 2 OData services: src/a.xsodata, src/b.xsodata. Their clients read 'STATE' after the rename.");
+  assert.equal(ws.property(status, 'status'), undefined);
+  const one = new Workspace({ 'src/orders.hdbtable': TABLE, 'src/a.xsodata': 'service { "ORDERS" keys ("ID"); }' });
+  assert.equal(one.property(status, '"Status"'), "'STATUS' is a property of the OData service src/a.xsodata. Its clients read 'Status' after the rename.");
+  const many = new Workspace({ 'src/orders.hdbtable': TABLE, ...Object.fromEntries(['a', 'b', 'c', 'd'].map((n) => [`src/${n}.xsodata`, 'service { "ORDERS"; }'])) });
+  assert.equal(many.property(status, 'state'), "'STATUS' is a property of 4 OData services: src/a.xsodata, src/b.xsodata, src/c.xsodata, and 1 more. Their clients read 'STATE' after the rename.");
+  assert.equal(new Workspace({ 'src/orders.hdbtable': TABLE, 'src/d.xsodata': 'service { "ITEMS"; }' }).property(status, 'state'), undefined);
+});
+
+// ---------------------------------------------------------------------------
+// The header of a data file
+// ---------------------------------------------------------------------------
+
+/** An import of ORDERS from `file` by its header. */
+const byHeader = (file: string, config = ''): string =>
+  `{"target_table": "ORDERS", "source_data": {"data_type": "CSV", "file_name": "${file}", "has_header": true${config ? `, "type_config": ${config}` : ''}}}`;
+
+test('columns: an import by header names the column in the header of its data file', () => {
+  const ws = new Workspace({
+    'src/orders.hdbtable': TABLE,
+    'src/load.hdbtabledata': tableData(byHeader('data/orders.csv', '{"delimiter": ";"}')),
+    'src/data/orders.csv': 'ID;" STATUS ";NOTE\n1;A;x\n',
+    // another import of the file maps its header by name
+    'src/other.hdbtabledata': tableData(
+      '{"target_table": "ARCHIVE", "source_data": {"data_type": "CSV", "file_name": "data/orders.csv", "has_header": true}, "column_mappings": {"STATE": "STATUS", "ID": {"type": "function", "name": "decodeBase64", "parameters": {"column_name": " STATUS"}}, "NOTE": "NOTE"}}'
+    ),
+  });
+  const status = 'src/orders.hdbtable: sta|tus NVARCHAR';
+  assert.deepEqual(ws.references(status), ['src/orders.hdbtable:1 status', 'src/data/orders.csv:1 STATUS']);
+  const { files, confirm } = ws.rename(status, 'state');
+  assert.equal(files['src/data/orders.csv'], 'ID;" STATE ";NOTE\n1;A;x\n');
+  assert.ok(files['src/other.hdbtabledata'].includes('{"STATE": "STATE", "ID": {"type": "function", "name": "decodeBase64", "parameters": {"column_name": "STATE"}}, "NOTE": "NOTE"}'));
+  assert.equal(files['src/load.hdbtabledata'], undefined);
+  assert.deepEqual(confirm, ['src/other.hdbtabledata:2 Header name of a data file', 'src/other.hdbtabledata:2 Header name of a data file', 'src/data/orders.csv:1 Header of a data file']);
+});
+
+test('columns: the header of a data file keeps its form, and gets quotes when the new name needs them', () => {
+  const ws = (csv: string, config = ''): Workspace =>
+    new Workspace({ 'src/orders.hdbtable': TABLE, 'src/load.hdbtabledata': tableData(byHeader('orders.csv', config)), 'src/orders.csv': csv });
+  const status = 'src/orders.hdbtable: sta|tus NVARCHAR';
+  const csv = (w: Workspace, name: string): string => w.rename(status, name).files['src/orders.csv'];
+  assert.equal(csv(ws('ID, STATUS ,NOTE\r\n1,A,x'), 'state'), 'ID, STATE ,NOTE\r\n1,A,x');
+  assert.equal(csv(ws('\uFEFFSTATUS,ID\n'), 'state'), '\uFEFFSTATE,ID\n');
+  assert.equal(csv(ws('ID,"STATUS"\n'), '"A""B"'), 'ID,"A""B"\n');
+  assert.equal(csv(ws('ID,STATUS\n'), '"A,B"'), 'ID,"A,B"\n');
+  assert.equal(csv(ws('ID|STATUS\n', '{"delimiter": "|", "quote_character": "\'"}'), `"It's"`), "ID|'It''s'\n");
+  assert.equal(csv(ws('ID;STATUS\n', '{"delimiter": ";"}'), '"A,B"'), 'ID;A,B\n');
+  assert.equal(ws('ID;STATUS\n', '{"delimiter": ";", "do_quote": false}').refused(status, '"A;B"'), "'A;B' can't be written in the header of src/orders.csv, whose fields have no quotes.");
+  // a field with text after its quote, another column, a line that is not known: no edit
+  for (const text of ['ID,"STATUS"x\n', 'ID,NOTE\n', 'ID,"STATUS\n']) assert.equal(csv(ws(text), 'state'), undefined, text);
+});
+
+test('columns: the header of a data file is read only for an import that maps by header', () => {
+  const status = 'src/orders.hdbtable: sta|tus NVARCHAR';
+  const csv = { 'src/orders.hdbtable': TABLE, 'src/orders.csv': 'ID,STATUS\n' };
+  const without = (source: string): Workspace => new Workspace({ ...csv, 'src/load.hdbtabledata': tableData(`{"target_table": "ORDERS", "source_data": ${source}}`) });
+  for (const source of [
+    '{"data_type": "CSV", "file_name": "orders.csv"}',
+    '{"data_type": "PROPERTIES", "file_name": "orders.csv", "has_header": true}',
+    '{"data_type": "CSV", "file_name": "missing.csv", "has_header": true}',
+  ]) {
+    assert.deepEqual(without(source).references(status), ['src/orders.hdbtable:1 status'], source);
+  }
+  const mapped = new Workspace({ ...csv, 'src/load.hdbtabledata': tableData('{"target_table": "ORDERS", "source_data": {"data_type": "CSV", "file_name": "orders.csv", "has_header": true}, "column_mappings": {"ID": 1}}') });
+  assert.equal(mapped.rename(status, 'state').files['src/orders.csv'], undefined);
+  const other = new Workspace({ ...csv, 'src/items.hdbtable': ITEMS, 'src/load.hdbtabledata': tableData(byHeader('orders.csv').replace('ORDERS', 'ITEMS')) });
+  assert.equal(other.rename(status, 'state').files['src/orders.csv'], undefined);
+  assert.deepEqual(other.references('src/items.hdbtable: sta|tus'), ['src/items.hdbtable:1 status', 'src/orders.csv:1 STATUS']);
 });
