@@ -801,7 +801,7 @@ A relation gives no condition when
 
 ### 6.10 XSDS entities `[XSC]` `[XSA]`
 
-In `.xsjs` and `.xsjslib`, the strings of `$importEntity` and `$defineEntity` complete the CDS entities, tables and views of the index, and have the card of §6.4 and the definition of §6.6. The columns of the object are the fields of the entity, with the associations of §2.8 as steps to the target. The rules are in `xsjs-language-service.md` §9. These files define no objects, so the index does not read them.
+In `.xsjs` and `.xsjslib`, the strings of `$importEntity` and `$defineEntity` complete the CDS entities, tables and views of the index, and have the card of §6.4 and the definition of §6.6. The columns of the object are the fields of the entity, with the associations of §2.8 as steps to the target. The rules are in `xsjs-language-service.md` §9. Hover and definition also work on the names of the strings that read as SQL (`xsjs-language-service.md` §9.5). Find All References and Rename read both (`sql-intellisense.md` §8.10). These files define no objects, so the index does not read them.
 
 ### 6.11 Workspace symbols
 
@@ -882,7 +882,6 @@ Go to Symbol in Workspace lists the objects of the index, of every file of §2, 
 - The operators of a table variable (`:lt.INSERT(...)`), and the references of a hierarchical query (`START WITH`, `CONNECT BY`).
 - Types of the other columns of a view: expressions, calls, `CAST`, and a CDS path through an association (`e.assoc.element`) that is no foreign key column. The columns of `TABLE ... AS (SELECT ...)`.
 - Cross-file diagnostics beyond the procedure a `CALL` calls, the types of `type-rules.md` §6.4, the sorted results of §2.7 and the table data checks (§4.4).
-- Database objects in the SQL strings of XSJS code. The names of XSDS entities are covered (§6.10).
 
 ---
 

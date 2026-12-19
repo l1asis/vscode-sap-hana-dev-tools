@@ -40,7 +40,8 @@ import {
   type WorkspaceObjectSymbol,
   type WorkspaceSymbol,
 } from './workspace-intellisense';
-import { OBJECT_SITE_LANGUAGES } from './object-sites';
+import { OBJECT_SITE_LANGUAGES, XSJS_LANGUAGES } from './object-sites';
+import { currentXsjsMode } from '../xsjs/mode';
 import { ObjectHierarchyHost } from './vscode-object-hierarchy';
 import { ObjectReferenceHost } from './vscode-object-references';
 import { registerWorkspaceSchemaIndex, systemObjectsMode, type WorkspaceSchemaIndex } from './vscode-schema-index';
@@ -67,6 +68,12 @@ export const ALL_INTELLISENSE_LANGUAGES: readonly string[] = [
 
 function isSqlIntelliSenseEnabled(): boolean {
   return vscode.workspace.getConfiguration('hanasql').get<boolean>('sql.enableIntelliSense', true);
+}
+
+/** The switch of the features that start in `document`: XSJS code has its own (xsjs-language-service.md §9.6). */
+function isEnabledIn(document: vscode.TextDocument): boolean {
+  if (!XSJS_LANGUAGES.has(document.languageId)) return isSqlIntelliSenseEnabled();
+  return vscode.workspace.getConfiguration('hanasql').get<boolean>('xsjs.enableIntelliSense', true);
 }
 
 /** The workspace schema index of the session (workspace-index.md §4); set by `registerSqlIntelliSense`. */
@@ -362,7 +369,10 @@ function registerStringLiteralRefactors(selector: vscode.DocumentSelector): vsco
  */
 function registerSqlScriptSymbolProviders(): vscode.Disposable[] {
   const selector: vscode.DocumentSelector = SQLSCRIPT_SYMBOL_LANGUAGES.map((language) => ({ language }));
-  const objectSelector: vscode.DocumentSelector = [...new Set([...SQLSCRIPT_SYMBOL_LANGUAGES, ...OBJECT_SITE_LANGUAGES])].map((language) => ({ language }));
+  const objectLanguages = [...new Set([...SQLSCRIPT_SYMBOL_LANGUAGES, ...OBJECT_SITE_LANGUAGES])];
+  const objectSelector: vscode.DocumentSelector = objectLanguages.map((language) => ({ language }));
+  // VS Code shows the hierarchy of the first provider of a file only, and TypeScript's serves XSJS code (§14.5)
+  const hierarchySelector: vscode.DocumentSelector = objectLanguages.filter((language) => !XSJS_LANGUAGES.has(language)).map((language) => ({ language }));
   const range = (document: vscode.TextDocument, start: number, end: number): vscode.Range =>
     new vscode.Range(document.positionAt(start), document.positionAt(end));
   /** The local symbol under the cursor, or why it has none; `null` outside a routine. */
@@ -370,8 +380,21 @@ function registerSqlScriptSymbolProviders(): vscode.Disposable[] {
     SQLSCRIPT_SYMBOL_LANGUAGES.includes(document.languageId) ? prepareSqlScriptRename(document.getText(), document.offsetAt(position)) : null;
   const workspace = (): ObjectReferenceHost | undefined => (objectReferences?.isEnabled() ? objectReferences : undefined);
 
+  /**
+   * In XSJS code, the database object under the cursor; elsewhere TypeScript renames (xsjs-language-service.md §9.6).
+   * Without TypeScript (`fallback`), VS Code would offer the word and then find nothing to rename.
+   */
+  const prepareInXsjs = async (document: vscode.TextDocument, position: vscode.Position): Promise<{ range: vscode.Range; placeholder: string } | undefined> => {
+    const object = isEnabledIn(document) ? await workspace()?.prepare(document, position) : undefined;
+    if (object && 'error' in object) throw new Error(object.error);
+    if (object) return object;
+    if (currentXsjsMode() === 'fallback') throw new Error(RENAME_MESSAGES.element);
+    return undefined;
+  };
+
   const renameProvider: vscode.RenameProvider = {
     async prepareRename(document, position) {
+      if (XSJS_LANGUAGES.has(document.languageId)) return prepareInXsjs(document, position);
       if (!isSqlIntelliSenseEnabled()) return undefined;
       const symbol = local(document, position);
       if (symbol && !('error' in symbol)) return { range: range(document, symbol.start, symbol.end), placeholder: symbol.placeholder };
@@ -385,7 +408,7 @@ function registerSqlScriptSymbolProviders(): vscode.Disposable[] {
       throw new Error((await objectReferences?.refusal(document, position)) ?? RENAME_MESSAGES.element);
     },
     async provideRenameEdits(document, position, newName, token) {
-      if (!isSqlIntelliSenseEnabled()) return undefined;
+      if (!isEnabledIn(document)) return undefined;
       const symbol = local(document, position);
       const isLocal = symbol !== null && !('error' in symbol);
       if (!isLocal || sqlScriptParameterAt(document.getText(), document.offsetAt(position))) {
@@ -409,7 +432,7 @@ function registerSqlScriptSymbolProviders(): vscode.Disposable[] {
 
   const referenceProvider: vscode.ReferenceProvider = {
     async provideReferences(document, position, context, token) {
-      if (!isSqlIntelliSenseEnabled()) return undefined;
+      if (!isEnabledIn(document)) return undefined;
       const symbol = local(document, position);
       if (!symbol || 'error' in symbol || sqlScriptParameterAt(document.getText(), document.offsetAt(position))) {
         const found = await workspace()?.references(document, position, context.includeDeclaration, token);
@@ -444,7 +467,7 @@ function registerSqlScriptSymbolProviders(): vscode.Disposable[] {
   return [
     vscode.languages.registerRenameProvider(objectSelector, renameProvider),
     vscode.languages.registerReferenceProvider(objectSelector, referenceProvider),
-    ...(objectReferences ? [vscode.languages.registerCallHierarchyProvider(objectSelector, new ObjectHierarchyHost(objectReferences, isSqlIntelliSenseEnabled))] : []),
+    ...(objectReferences ? [vscode.languages.registerCallHierarchyProvider(hierarchySelector, new ObjectHierarchyHost(objectReferences, isSqlIntelliSenseEnabled))] : []),
     vscode.languages.registerDefinitionProvider(selector, definitionProvider),
     vscode.languages.registerDocumentHighlightProvider(selector, highlightProvider),
   ];

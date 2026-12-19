@@ -29,7 +29,8 @@ Modes (§6): `ts6` = the TypeScript 6 server plugin serves the file (§4); `ts7`
 | Hover on locals | TypeScript | ours (`sql-intellisense.md` §2.7) |
 | Go to definition, references, rename, document highlights within a file | TypeScript | — |
 | Completion, hover and definition for `$.import` libraries of the workspace, `HANA-LINT-010` | ours (§8) | ours (§8) |
-| Completion, hover and definition for the database objects and fields of XSDS entities | ours (§9) | ours (§9) |
+| Completion, hover and definition for the database objects and fields of XSDS entities; hover and definition for the objects and columns of SQL strings | ours (§9) | ours (§9) |
+| Find All References and Rename of database objects named in strings | ours, beside TypeScript (§9.6) | ours (§9.6) |
 | Syntax errors | TypeScript | ours (`HANA-SYN-030`..`034`) |
 | Type checks | TypeScript, opt-in (§3 R5) | — |
 | `HANA-SEC-*`, `HANA-MIG-*` | ours | ours |
@@ -429,7 +430,7 @@ Defined in `migration-xsc-to-hdi.md` (`HANA-MIG-021`, `HANA-MIG-022`) and `synta
 
 ---
 
-## 9. Database Objects in XSDS `[XSC]` `[XSA]`
+## 9. Database Objects in XSDS and SQL Strings `[XSC]` `[XSA]`
 
 ### 9.1 Facts
 
@@ -447,6 +448,15 @@ Defined in `migration-xsc-to-hdi.md` (`HANA-MIG-021`, `HANA-MIG-022`) and `synta
 - `new <Entity>(…)`, `$get`, `$find` and `$build` give an instance, `$findAll` an array of instances, and `$clone` of an instance a plain copy with the same fields.
 - A structured element is a nested object (`order.HISTORY.CHANGEDAT`). An association holds the instance of the target entity, or an array of them when its cardinality allows several. On the constructor it leads to the fields of the target without an index (`Order.items.NET`).
 - `<options>` may rename the fields (`$renameFields`, `$renameColumns`) or leave some out (`$ignoreFields`, `$ignoreColumns`).
+
+> Source: SAP HANA XS Classic JavaScript API Reference, "Class: Connection" ($.db) § prepareCall, § prepareStatement; "Class: Connection" ($.hdb) § executeQuery, § executeUpdate
+> Source: SAP HANA Test Tools API Reference, "Class: SqlExecutor" § callProcedure, § execQuery, § execSingle, § execSingleIgnoreFailing
+
+| Method | First argument |
+| :--- | :--- |
+| `prepareStatement`, `prepareCall` of a `$.db` connection | the SQL statement that is prepared |
+| `executeQuery`, `executeUpdate` of a `$.hdb` connection | the SQL statement that runs; the values of its `?` follow |
+| `callProcedure`, `execQuery`, `execSingle`, `execSingleIgnoreFailing` of the XSUnit `SqlExecutor` | the SQL statement that runs |
 
 ### 9.2 Entity calls
 
@@ -485,21 +495,56 @@ Completion, hover and definition after `<receiver>.`, from the columns of the en
 
 **Types in `ts6` / `ts7`** (decided, as for libraries in §8.2 rule 7): not generated. `resources/xsjs.d.ts` declares one class `Entity` with an index signature, `[field: string]: any`, for every entity. Two entities of one file need two types, and the `ts6` view cannot add them, since it keeps the length of the source (§2 invariant 1). TypeScript therefore offers the `$` methods, and our providers the fields.
 
-### 9.5 Switches
+### 9.5 SQL Strings
 
-`hanasql.xsjs.enableIntelliSense` turns the features off; so does `hanasql.sql.workspaceIndex`, because they read nothing but the index.
+`src/xsjs/sql-strings.ts` (pure) reads them from the tokens of §2.
 
-### 9.6 Limits
+1. **Strings:** a string or template literal, and the operands that `+` joins to it after it: more literals, and names, member chains, calls and expressions in parentheses. JavaScript escapes are resolved. Each other operand and each `${…}` of a template literal reads as `?`, a value that names no object: `'SELECT * FROM ' + table` names none. Any other operator ends the string. A literal without its end quote is none, and neither are the strings of §9.2.
+2. **SQL:** a string is read by the rule for the strings of a SQL file (`sql-intellisense.md` §8.10): when it reads as SQL by itself, with a name in an object position (after `FROM`, `JOIN`, `INTO`, `UPDATE`, `CALL` and the like), or when it is part of a concatenation: joined to another operand with `+`, or added with `+=`. Such a part is read as a fragment, so a name after `FROM`, `JOIN`, `INTO`, `UPDATE`, `UPSERT` or `CALL` counts too, and a name with `::` anywhere. The first argument of a method of §9.1 is always read; the receiver is not checked, as in §9.2. Each string is read alone: `sql += ' FROM "acme.shop::ORDERS"'` names `ORDERS`, and `'No order ' + id + ' in the cart'` names nothing.
+3. **Hover and Go to Definition** on a name in a SQL string: the object or the column of `workspace-index.md` §6.4 and §6.6, as in a SQL file. Not on the `?` of an operand.
+
+| Point | Decision |
+| :--- | :--- |
+| Which strings are SQL | Every string that reads as SQL, and the arguments of §9.1 in any case. XSJS code builds most statements in a variable before it passes them on (`var sql = 'SELECT …'; conn.prepareStatement(sql)`), so the arguments alone would miss most of them. A rename asks to confirm every name of a string (§9.6), so a string that only looks like SQL changes nothing without the user. |
+
+### 9.6 References and Rename
+
+Find All References and Rename of `sql-intellisense.md` §8.10 read the `.xsjs` and `.xsjslib` files of the workspace, and start on these names too:
+
+| Place | Name | Match (§8.10) |
+| :--- | :--- | :--- |
+| a SQL string (§9.5) | the names of a SQL string literal (§8.10, language table) | needs confirmation: `Dynamic SQL string` |
+| the 2nd argument of `$importEntity` | the CDS entity or view `<namespace>::<path>` (§9.2 rule 3); a rename changes the last step of the path | as in a CDS file |
+| the 2nd argument of `$defineEntity` | the table or view, read as a SQL name (§9.2 rule 4); a rename changes the name, not the schema | as in a SQL file |
+
+- **Edits** keep the form of their literal: its quote character and `\` are escaped, and in a template literal `` ` `` and `${` too. A name in double quotes in SQL gets `""` for a `"` first, then the JavaScript escape: `"SELECT * FROM \"acme.shop::ORDERS\""`. An undelimited name follows §8.4 of `sql-intellisense.md`: `orders` becomes `ORDER_HEAD`.
+- **Switches:** a feature that starts in an XSJS file needs `hanasql.xsjs.enableIntelliSense` and `hanasql.sql.workspaceIndex` (§9.7). A rename that starts in another file reads the XSJS files whatever `hanasql.xsjs.enableIntelliSense` says, so that it leaves no old name behind.
+- **Two providers.** VS Code's TypeScript service answers Rename and Find All References in these files too (§1). VS Code asks the rename providers of a file in turn and keeps the first that gives a range; a provider that gives none, or refuses, lets the next one answer. TypeScript renames a string only when its type is a string literal type, and the strings of §9.1 and §9.2 are typed `string`, so it refuses there. Ours gives no range outside the names of the table above. A JavaScript variable therefore stays with TypeScript, and a name in a string reaches ours, whichever provider VS Code asks first. In `fallback` no TypeScript provider exists: ours refuses with `This element can't be renamed.` instead, since VS Code would otherwise offer the word at the cursor and then find nothing to rename. Find All References shows the results of every provider; ours has none on a variable.
+- **Refusals** of §8.10 (`prepareRename`) apply to the names of the table: a name that no object has, or that several objects have, and a calculation view.
+- **Call Hierarchy** does not read XSJS files (`sql-intellisense.md` §14.5). VS Code shows the hierarchy of the first provider of a file only, and TypeScript's serves JavaScript.
+
+> Source: <https://github.com/microsoft/vscode/blob/b282b1ac7d9a/src/vs/editor/contrib/rename/browser/rename.ts> § RenameSkeleton (`b282b1ac7d9a`)
+> Source: <https://github.com/microsoft/vscode/blob/b282b1ac7d9a/extensions/typescript-language-features/src/languageFeatures/rename.ts> § prepareRename (`b282b1ac7d9a`)
+> Source: `microsoft/TypeScript` @ `v6.0.3`: `src/services/rename.ts` § `getRenameInfoForNode`
+
+### 9.7 Switches
+
+`hanasql.xsjs.enableIntelliSense` turns the features off; so does `hanasql.sql.workspaceIndex`, because they read nothing but the index. §9.6 says which files a rename reads.
+
+### 9.8 Limits
 
 - Other strings that name an entity: `$getEntity("<namespace>::<entity>")`, and `$entity`, `$viaEntity` and `$viaTable` in `<fields>`.
 - Field names in object literals: `$get({ … })`, `new X({ … })`, `$project`, `$matching`.
 - Fields that `<fields>` adds, such as an association to the entity of another call, and entities of `$deriveEntity`.
 - Entities that another library imports (`$.import("acme.shop", "model").Order`), parameters of functions, and elements in a callback (`orders.forEach(…)`).
 - No diagnostic for an entity that the workspace does not have.
+- SQL strings: a statement that a variable holds is read where its literals are, without what is added to it elsewhere; a `+` before the first literal (`prefix + ' FROM t'`) is not followed back. The schema and procedure strings of `loadProcedure` of a `$.hdb` connection are not read. Columns are not renamed, as in §8.10.
 
-### 9.7 Tests
+### 9.9 Tests
 
-`test/xsjs-entities.test.ts`, without VS Code and with every object in another file: the calls and the arguments that are none, escapes and joined strings; the completion of each string, with an open string and in replace mode; the cards and definitions of both calls, also through a synonym; the fields of each value of §9.4, structures, associations, the options that turn them off, and the values that have none. `test/host/xsjs-entities.test.ts` runs the providers in VS Code next to its TypeScript service, with both settings of §9.5.
+`test/xsjs-entities.test.ts`, without VS Code and with every object in another file: the calls and the arguments that are none, escapes and joined strings; the completion of each string, with an open string and in replace mode; the cards and definitions of both calls, also through a synonym; the fields of each value of §9.4, structures, associations, the options that turn them off, and the values that have none. `test/host/xsjs-entities.test.ts` runs the providers in VS Code next to its TypeScript service, with both settings of §9.7.
+
+`test/xsjs-sql-strings.test.ts`: the strings of §9.5 with both quote characters, escapes, joined strings with and without other operands, template literals with and without `${…}`, the arguments of §9.1, prose that mentions a name, and the strings that are none; hover and definition. `test/object-references.test.ts`: references and renames from and into XSJS files: SQL strings with confirmation, the XSDS strings as definite places, the escapes of each edit, the refusals. `test/host/xsjs-references.test.ts` runs the rename in VS Code next to TypeScript: a name in a string from the XSJS file and from a SQL file, and a JavaScript variable that still renames through TypeScript.
 
 ---
 

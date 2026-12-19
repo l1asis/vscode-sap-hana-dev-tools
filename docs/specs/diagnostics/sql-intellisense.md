@@ -55,7 +55,7 @@ Triggered for `xsjs`, `xsjslib`, covering:
 - Line comments (`--`, `//`), block comments (`/* ... */`), and string literals MUST suppress SQL/XSJS identifier completions and hover popups.
 - **Exception (`ALTER SYSTEM ALTER CONFIGURATION`):** completion and hover work inside the file, layer, section, key and value literals of the statement, from `docs/specs/catalogs/configuration-parameters.json` (`docs/specs/diagnostics/configuration-rules.md` §3).
 - **Exception (XSJS `$.import`):** String literal completion is enabled inside the 1st and 2nd string arguments of `$.import("...", "...")` to suggest known SAP XS package and library names (`sap.hana.xs.libs.dbutils`, `sap.hana.testtools.mockstar`, `sap.hana.testtools.unit.util`, etc.).
-- **Exception (XSDS entities):** completion, hover and definition work inside the strings of `$importEntity` and `$defineEntity` that name a database object (`xsjs-language-service.md` §9.3).
+- **Exception (XSDS entities):** completion, hover and definition work inside the strings of `$importEntity` and `$defineEntity` that name a database object (`xsjs-language-service.md` §9.3). Hover and definition also work on the objects and columns of the XSJS strings that read as SQL (`xsjs-language-service.md` §9.5).
 
 ### 2.2 SQLScript Context Triggers
 
@@ -689,6 +689,7 @@ Find All References and Rename for the objects of the workspace schema index (`w
 | `hdbrole` | JSON: `name` of `object_privileges` without `pattern_mode`. Classic `[XSC]`: `catalog sql object "<schema>"."<name>"`; `sql object <package>:<file>.<suffix>`, which names a file |
 | `hdbgrants`, `hdbrevokes` | `name` of `object_privileges`, with its `schema` |
 | `calculationview`, `hdbcalculationview` | the object of each data source |
+| `xsjs`, `xsjslib` `[XSC]` `[XSA]` | the names of the string literals that read as SQL, and the object strings of `$importEntity` and `$defineEntity` (`xsjs-language-service.md` §9.5, §9.6) |
 
 **Matching.** A name refers to the object when it matches by the rules of `workspace-index.md` §3.2. It is **definite** when it matches no other object. Otherwise, and in these cases, it only **may be** the object:
 
@@ -745,11 +746,11 @@ A renamed file changes the `sql object <package>:<file>.<suffix>` entries that n
 
 **Parameters.** The rename of a parameter of a procedure, function or library member also updates the label of the callers that pass it by name (`CALL p(<param> => ...)`, `FROM tf(<param> => ...)`, `f(<param> => ...)`, `<library or alias>:<member>(<param> => ...)`), in the same file and in others, also through a synonym. Rename and Find All References start from such a label, too. A caller whose routine only may be the one, by the table above, needs confirmation. The new name follows §8.4 for the routine.
 
-**Limits.** At most 20000 files are read; a rename that did not read all says so. Not read: XSJS code and XSDS entities (`xsjs-language-service.md` §9), `.xsodata`, `.hdbtabledata`, `.hdbti`, analytic privileges, flowgraphs, attribute and analytic views. Not renamed: columns, CDS contexts and types that create no object, library members, schemas.
+**Limits.** At most 20000 files are read; a rename that did not read all says so. Not read: `.xsodata`, `.hdbtabledata`, `.hdbti`, analytic privileges, flowgraphs, attribute and analytic views. Not renamed: columns, CDS contexts and types that create no object, library members, schemas.
 
 **Implementation.** Pure, no `vscode` import: `src/sql/object-sites.ts` (the names of one file and the edit of each), `src/sql/object-references.ts` (matching, references, rename). `src/sql/vscode-object-references.ts` reads the files and is shared by the providers and the QuickFixes of `naming-rules.md`.
 
-**Tests.** `test/object-references.test.ts`: each row of the language table, positive and negative; quoted, namespaced and schema-qualified names, file-named objects; each case that needs confirmation; each refusal, also on a column, a property and a keyword, with and without the index, beside object names that still open the rename box; file names; parameters and their callers. `test/host/workspace-index.test.ts`: references, a rename with its file and a QuickFix of `naming-rules.md` over closed files; renames there and back, with the tab open, closed, and from a reference at once; a new name in another letter case.
+**Tests.** `test/object-references.test.ts`: each row of the language table, positive and negative; quoted, namespaced and schema-qualified names, file-named objects; each case that needs confirmation; each refusal, also on a column, a property and a keyword, with and without the index, beside object names that still open the rename box; file names; parameters and their callers; the XSJS strings of `xsjs-language-service.md` §9.6. `test/host/workspace-index.test.ts`: references, a rename with its file and a QuickFix of `naming-rules.md` over closed files; renames there and back, with the tab open, closed, and from a reference at once; a new name in another letter case.
 
 ## 9. Block Snippets `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 
@@ -1380,7 +1381,7 @@ Incoming calls of `ORDERS`: `V_ORDERS`, and below it `TOTAL`. Outgoing calls of 
 
 ### 14.5 Scope and implementation
 
-- **Not covered:** the objects that a statement built at run time uses; XSJS code, XSDS entities and the other files that §8.10 does not read; columns, which are no items; triggers, indexes and constraints, which are no objects of the index (`workspace-index.md` §2): their files are items (§14.2 rule 3).
+- **Not covered:** the objects that a statement built at run time uses; XSJS code and XSDS entities, which TypeScript serves (`xsjs-language-service.md` §9.6), and the files that §8.10 does not read; columns, which are no items; triggers, indexes and constraints, which are no objects of the index (`workspace-index.md` §2): their files are items (§14.2 rule 3).
 - **Limits:** at most 20000 files are read for the incoming calls of one item (§8.10).
 - **Code:** `src/sql/object-hierarchy.ts` (pure): the items of a position, the owner of each use, the calls of an item. `src/sql/vscode-object-hierarchy.ts`: the `CallHierarchyProvider`, with the files of `vscode-object-references.ts`.
 

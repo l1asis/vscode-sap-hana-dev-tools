@@ -1,6 +1,6 @@
 /**
- * Database objects of the workspace schema index in XSDS entity calls, and the fields of the entities
- * (`docs/specs/diagnostics/xsjs-language-service.md` §9.3, §9.4). Pure: no `vscode` import. `entities.ts` reads the
+ * Database objects of the workspace schema index in XSDS entity calls, the fields of the entities, and the objects and
+ * columns of SQL strings (`docs/specs/diagnostics/xsjs-language-service.md` §9.3 – §9.5). Pure: no `vscode` import. `entities.ts` reads the
  * text, `entity-providers.ts` holds the providers.
  */
 import { CDS_LANGUAGES } from '../analyzer/cds-columns';
@@ -13,7 +13,20 @@ import {
   type ResolvedRelation,
   type SchemaIndex,
 } from '../analyzer/schema-index';
-import { columnCard, columnLine, detailOf, nameLocation, objectCard, objectLocations, type WorkspaceLocation } from '../sql/workspace-intellisense';
+import { readSqlNames } from '../analyzer/sql-names';
+import { sqlScriptSymbolsOf } from '../analyzer/sqlscript-rename';
+import { sqlCodeTokens } from '../sql/sql-tokens';
+import {
+  columnCard,
+  columnLine,
+  detailOf,
+  findWorkspaceDefinitions,
+  getWorkspaceHover,
+  nameLocation,
+  objectCard,
+  objectLocations,
+  type WorkspaceLocation,
+} from '../sql/workspace-intellisense';
 import {
   encodeString,
   entityPromptAt,
@@ -23,16 +36,16 @@ import {
   type EntityCall,
   type EntityStringPrompt,
   type FieldAccess,
+  TABLE_NAME,
 } from './entities';
 import { scanJsTokens } from './js-view';
+import { findSqlStrings, valueOffsetOf, type JsSqlString } from './sql-strings';
 
 // ---- objects (§9.2) ------------------------------------------------------------------------------------------------
 
 /** The CDS entities and views, which `$importEntity` names. */
 const isCdsRelation = (o: IndexedObject): boolean => CDS_LANGUAGES.has(o.language) && (o.kind === 'table' || o.kind === 'view');
 const isCdsEntity = (o: IndexedObject): boolean => isCdsRelation(o) && o.kind === 'table';
-
-const TABLE_NAME = /^\s*(?:("(?:[^"]|"")+"|[A-Za-z_][\w$#]*)\s*\.\s*)?("(?:[^"]|"")+"|[A-Za-z_][\w$#]*)\s*$/;
 
 /** The objects that a call names, in file order (§9.2 rules 3 and 4). */
 function objectsOfCall(index: SchemaIndex, { kind, first, second }: EntityCall): IndexedObject[] {
@@ -259,6 +272,7 @@ export function entityCompletions(text: string, offset: number, index: SchemaInd
 
 export interface EntityTarget {
   readonly markdown: string;
+  /** A location without a file lies in the text itself. */
   readonly locations: readonly WorkspaceLocation[];
   readonly start: number;
   readonly end: number;
@@ -276,5 +290,22 @@ export function entityTargetAt(text: string, offset: number, index: SchemaIndex)
   }
   const access = fieldAccessAt(text, offset, tokens, calls);
   const field = access?.name ? fieldsOf(index, access).find((f) => f.name === access.name) : undefined;
-  return access && field ? { markdown: fieldCard(index, field), locations: [fieldLocation(field)], start: access.start, end: access.end } : undefined;
+  if (access && field) return { markdown: fieldCard(index, field), locations: [fieldLocation(field)], start: access.start, end: access.end };
+  const sql = findSqlStrings(text, tokens, calls).find((s) => s.start <= offset && offset <= s.end);
+  return sql && readsAsSql(sql) ? sqlTargetAt(sql, offset, index) : undefined;
+}
+
+/** A string reads as SQL when it names an object in an object position, or a method runs it (§9.5 rule 2). */
+function readsAsSql(s: JsSqlString): boolean {
+  return s.runs || readSqlNames(sqlCodeTokens(sqlScriptSymbolsOf(s.value))).objects.length > 0;
+}
+
+/** The object or column at `offset` in the SQL string `s`, as in a SQL file (§9.5 rule 3). */
+function sqlTargetAt(s: JsSqlString, offset: number, index: SchemaIndex): EntityTarget | undefined {
+  const at = valueOffsetOf(s, offset);
+  const hover = at === undefined ? null : getWorkspaceHover(s.value, at, index);
+  if (at === undefined || !hover) return undefined;
+  const place = (start: number, end: number): { start: number; end: number } => ({ start: s.starts[start], end: end === 0 ? s.starts[0] : s.ends[end - 1] });
+  const locations = findWorkspaceDefinitions(s.value, at, index).map((l) => (l.file !== undefined ? l : place(l.start, l.end)));
+  return { markdown: hover.markdown, locations, ...place(hover.start, hover.end) };
 }

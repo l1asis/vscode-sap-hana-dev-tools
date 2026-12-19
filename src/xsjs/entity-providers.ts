@@ -1,6 +1,7 @@
 /**
- * XSDS entities in every mode (`docs/specs/diagnostics/xsjs-language-service.md` §9): completion, hover and definition
- * for the database objects that `$importEntity` and `$defineEntity` name, and for the fields of the entities.
+ * XSDS entities and SQL strings in every mode (`docs/specs/diagnostics/xsjs-language-service.md` §9): completion, hover
+ * and definition for the database objects that `$importEntity` and `$defineEntity` name, and for the fields of the
+ * entities; hover and definition for the objects and columns of SQL strings.
  * TypeScript types every entity as the same class with fields of type `any`, so none of this repeats it.
  */
 import * as vscode from 'vscode';
@@ -18,7 +19,7 @@ const KINDS: Readonly<Record<EntityCompletion['kind'], vscode.CompletionItemKind
 /** `host`: the schema index of the session, so this runs after `registerSqlIntelliSense`. */
 export function registerXsjsEntityFeatures(selector: vscode.DocumentSelector, host: WorkspaceSchemaIndex | undefined): vscode.Disposable {
   if (!host) return vscode.Disposable.from();
-  /** The index while the features are on (§9.5). */
+  /** The index while the features are on (§9.7). */
   const active = (): WorkspaceSchemaIndex['index'] | undefined =>
     host.isEnabled() && vscode.workspace.getConfiguration('hanasql').get<boolean>('xsjs.enableIntelliSense', true) ? host.index : undefined;
 
@@ -63,7 +64,7 @@ export function registerXsjsEntityFeatures(selector: vscode.DocumentSelector, ho
       for (const { file, start, end } of target.locations) {
         if (token.isCancellationRequested) return undefined;
         try {
-          const opened = await vscode.workspace.openTextDocument(vscode.Uri.parse(file!));
+          const opened = file === undefined ? document : await vscode.workspace.openTextDocument(vscode.Uri.parse(file));
           links.push({ originSelectionRange, targetUri: opened.uri, targetRange: new vscode.Range(opened.positionAt(start), opened.positionAt(end)) });
         } catch {
           // the file is gone; the watcher removes its objects
