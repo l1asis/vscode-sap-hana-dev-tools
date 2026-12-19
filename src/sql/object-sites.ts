@@ -26,7 +26,7 @@ import { isClassicHdbrole, roleTokenize, type RoleToken } from '../formatter/hdb
 import { KEYWORDS, RESERVED, TYPES } from '../formatter/keywords';
 import type { Token } from '../formatter/tokenizer';
 import { xsodataTokenize, type XsodataToken } from '../formatter/xsodata';
-import { findEntityCalls, TABLE_NAME, type EntityCall } from '../xsjs/entities';
+import { findEntityCalls, findEntityNames, TABLE_NAME, type StringArgument } from '../xsjs/entities';
 import { scanJsTokens } from '../xsjs/js-view';
 import { decodeStringArgument, encodeJsString, findSqlStrings, type JsText } from '../xsjs/sql-strings';
 import { SQL_INTELLISENSE_LANGUAGES } from './intellisense-core';
@@ -1065,26 +1065,31 @@ function jsHost(s: JsText): Host {
   };
 }
 
-/** The object that the 2nd string of an XSDS call names (xsjs-language-service.md §9.6). */
-function entitySite(text: string, call: EntityCall): ObjectSite | undefined {
-  const second = decodeStringArgument(text, call.second.ranges);
-  const host = jsHost(second);
-  if (call.kind === 'import') {
-    if (!call.first.value || !second.value) return undefined;
-    return { ref: { name: `${call.first.value}::${second.value}` }, written: bare({ start: 0, end: second.value.length }, true, (next) => next.name, host) };
-  }
-  if (!TABLE_NAME.test(second.value)) return undefined;
-  return sqlName(second.value, sqlCodeTokens(sqlScriptSymbolsOf(second.value)), host);
+/**
+ * The object that an XSDS string names (xsjs-language-service.md §9.6): the path of a CDS entity after `namespace`, a
+ * full entity name, or a table.
+ */
+function entitySite(text: string, argument: StringArgument, form: 'path' | 'name' | 'table', namespace = ''): ObjectSite | undefined {
+  const string = decodeStringArgument(text, argument.ranges);
+  const host = jsHost(string);
+  const { value } = string;
+  const cds = (name: string): ObjectSite => ({ ref: { name }, written: bare({ start: 0, end: value.length }, true, (next) => next.name, host) });
+  if (form === 'path') return namespace && value ? cds(`${namespace}::${value}`) : undefined;
+  // a free entity name is no place
+  if (form === 'name' && !value.includes('"')) return value.includes('::') ? cds(value) : undefined;
+  if (!TABLE_NAME.test(value)) return undefined;
+  return sqlName(value, sqlCodeTokens(sqlScriptSymbolsOf(value)), host);
 }
 
 function xsjsSites({ text }: SiteFile, out: ObjectSite[]): void {
   const tokens = scanJsTokens(text);
   const calls = findEntityCalls(tokens);
   for (const s of findSqlStrings(text, tokens, calls)) new SqlSiteReader(s.value, jsHost(s), out, { runs: s.runs }).read();
-  for (const call of calls) {
-    const site = entitySite(text, call);
-    if (site) out.push(site);
-  }
+  const strings = [
+    ...calls.flatMap((c) => (c.second ? [entitySite(text, c.second, c.kind === 'import' ? 'path' : 'table', c.first.value)] : [])),
+    ...findEntityNames(tokens).map((n) => entitySite(text, n.argument, n.kind)),
+  ];
+  for (const site of strings) if (site) out.push(site);
 }
 
 // ---- files ---------------------------------------------------------------------------------------------------------

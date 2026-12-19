@@ -85,6 +85,7 @@ test('SQL strings: what is none', () => {
   assert.deepEqual(values(`a('SELECT * FROM T\n`), []);
   assert.deepEqual(values('a(`SELECT ${x}'), []);
   assert.deepEqual(values(`X.$importEntity("acme.shop", "Order"); X.$defineEntity('O', '"T"');`), []);
+  assert.deepEqual(values(`X.$getEntity('acme.shop::T'); f({ $entity: 'acme.shop::T' + '1', $viaEntity: 'a::L', $viaTable: '"S"."T"' });`), []);
   assert.deepEqual(values(`// 'SELECT * FROM T'\n/* "x" */ var r = /'/; var n = 1.5;`), []);
 });
 

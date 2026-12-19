@@ -70,7 +70,7 @@ const definitions = (code: string): string[] => (targetAt(code)?.locations ?? []
 // ---------------------------------------------------------------------------
 
 test('calls: the strings of both functions, after any receiver', () => {
-  const read = (code: string) => findEntityCalls(scanJsTokens(code)).map((c) => [c.kind, c.first.value, c.second.value]);
+  const read = (code: string) => findEntityCalls(scanJsTokens(code)).map((c) => [c.kind, c.first.value, c.second?.value]);
   assert.deepEqual(read('XSDS.$importEntity("a.b", \'C.E\')'), [['import', 'a.b', 'C.E']]);
   assert.deepEqual(read('$.import("sap.hana.xs.libs.dbutils", "xsds").$importEntity("a.b", "C.E", {}, {})'), [['import', 'a.b', 'C.E']]);
   assert.deepEqual(read('$.require("@sap/cds").xsjs(conn).$importEntity("a.b", "C.E")'), [['import', 'a.b', 'C.E']]);
@@ -149,7 +149,7 @@ test('joined strings: only the rest of the name is inserted', () => {
 });
 
 test('no names in other strings, after the string, in comments and in further arguments', () => {
-  for (const code of ['x.$getEntity("|")', 'f("|")', 'x.$importEntity(|"acme.shop", "E")', 'x.$importEntity("acme.shop"|)', '// x.$importEntity("|")', 'x.$importEntity("acme.shop", "E", "|")', 'x.$importEntity(`|`)']) {
+  for (const code of ['x.getEntity("|")', 'f("|")', 'x.$importEntity(|"acme.shop", "E")', 'x.$importEntity("acme.shop"|)', '// x.$importEntity("|")', 'x.$importEntity("acme.shop", "E", "|")', 'x.$importEntity(`|`)']) {
     assert.deepEqual(labels(code), [], code);
   }
 });
@@ -273,9 +273,223 @@ test('hover and definition of a field', () => {
   assert.equal(targetAt(`${order}o.$sa|ve()`), undefined);
 });
 
+// ---------------------------------------------------------------------------
+// Entity names: $getEntity, $entity, $viaEntity, $viaTable
+// ---------------------------------------------------------------------------
+
+const CDS_ENTITIES = ['acme.shop::Partners.Customer', 'acme.shop::Sales.Archive.Order', 'acme.shop::Sales.Item', 'acme.shop::Sales.Order', 'acme.stock::Bin', 'acme.stock::Site'];
+
+test('calls: $getEntity with one string', () => {
+  const read = (code: string) => findEntityCalls(scanJsTokens(code)).map((c) => [c.kind, c.first.value, c.entityName]);
+  assert.deepEqual(read('XSDS.$getEntity("a::" + "B")'), [['get', 'a::B', undefined]]);
+  assert.deepEqual(read('x.$importEntity("a", "B"); x.$importEntity("a", "C", {}, { $entityName: "Cs" }); x.$defineEntity("my.D", "D")'), [
+    ['import', 'a', 'a::B'],
+    ['import', 'a', 'Cs'],
+    ['define', 'my.D', 'my.D'],
+  ]);
+  for (const code of ['x.$getEntity(name)', 'x.$getEntity("a", "b")', 'x.$getEntity()', 'x.$getEntity(`a::B`)']) assert.deepEqual(read(code), [], code);
+});
+
+test('entity names complete the full names of the CDS entities', () => {
+  assert.deepEqual(labels('XSDS.$getEntity("|")'), CDS_ENTITIES);
+  assert.deepEqual(labels("XSDS.$getEntity('item|"), ['acme.shop::Sales.Item'], 'a part of the name, an open string');
+  assert.deepEqual(labels('var O = x.$importEntity("acme.shop", "Sales.Order", { items: { $association: { $entity: "sales.i|" } } });'), ['acme.shop::Sales.Item']);
+  assert.deepEqual(labels('f({ $viaEntity: \'acme.stock::|\' })'), ['acme.stock::Bin', 'acme.stock::Site']);
+  assert.deepEqual(labels('f({ "$entity": "bi|" })'), ['acme.stock::Bin'], 'a key in quotes');
+  assert.equal(accepted('f({ $entity: "|" })', 'acme.stock::Bin'), 'f({ $entity: "acme.stock::Bin" })');
+  const [item] = complete('XSDS.$getEntity("sales.item|")');
+  assert.equal(item.kind, 'object');
+  assert.match(item.documentation, /TABLE "acme\.shop::Sales\.Item"/);
+});
+
+test('$viaTable completes the tables, as the table of $defineEntity', () => {
+  assert.equal(labels('f({ $viaTable: "|" })').length, 11);
+  assert.equal(accepted('f({ $entity: L, $viaTable: "trail|" })', 'AUDIT.acme.shop::Trail'), 'f({ $entity: L, $viaTable: "\\"AUDIT\\".\\"acme.shop::Trail\\"" })');
+});
+
+test('no names in other keys and arguments', () => {
+  for (const code of ['f({ entity: "|" })', 'f({ $entity: "a", other: "|" })', 'f("$entity", "|")', 'f({ $entity: x + "|" })', 'x.$getEntity("a", "|")', 'f({ a: { b: $entity: "|" } })', 'x.$getEntity(`|`)']) {
+    assert.deepEqual(labels(code), [], code);
+  }
+});
+
+test('hover and definition on the entity names', () => {
+  assert.deepEqual(definitions('XSDS.$getEntity("acme.shop::Sales.Or|der")'), ['repo/acme/shop/Sales.hdbdd: Order']);
+  assert.match(targetAt('XSDS.$getEntity("acme.shop::Sales.Or|der")')!.markdown, /TABLE "acme\.shop::Sales\.Order"/);
+  assert.deepEqual(definitions('f({ $entity: "acme.stock::B|in" })'), ['db/src/stock.hdbcds: Bin']);
+  assert.deepEqual(definitions('f({ $viaEntity: "acme.shop::Sales.Open|Orders" })'), ['repo/acme/shop/Sales.hdbdd: OpenOrders'], 'a view');
+  assert.deepEqual(definitions('f({ $entity: "\\"AUDIT\\".\\"acme.shop::Tr|ail\\"" })'), ['db/src/audit.hdbtable: "acme.shop::Trail"'], 'a SQL name');
+  assert.deepEqual(targetAt('f({ $viaTable: "TR|AIL" })')!.locations.map((l) => l.file), ['db/src/trail.hdbsynonym', 'db/src/audit.hdbtable']);
+  // the name of a call of the file comes first
+  assert.deepEqual(definitions('var L = x.$defineEntity("my.Log", "LOG"); var M = x.$getEntity("my.L|og");'), ['db/src/LOG.hdbtable: "LOG"']);
+  const named = 'var O = x.$importEntity("acme.shop", "Sales.Order", {}, { $entityName: "Orders" }); ';
+  assert.deepEqual(definitions(`${named}x.$getEntity("Ord|ers")`), ['repo/acme/shop/Sales.hdbdd: Order']);
+  for (const code of ['x.$getEntity("my.L|og")', 'x.$getEntity("Sales.Or|der")', 'x.$getEntity("acme.shop::Sales.No|ne")', 'f({ $entity: "acme.shop::Partners|" })']) {
+    assert.equal(targetAt(code), undefined, code);
+  }
+});
+
+test('fields of $getEntity', () => {
+  assert.deepEqual(labels('var O = XSDS.$getEntity("acme.shop::Sales.Order"); O.$get({ id: 1 }).|'), ORDER_FIELDS);
+  assert.deepEqual(labels('var L = x.$defineEntity("my.Log", "LOG"); var M = x.$getEntity("my.Log"); M.|'), ['ID', 'Text']);
+  assert.deepEqual(labels('var L = x.$defineEntity("my.Log", "LOG", {}, { $renameColumns: f }); x.$getEntity("my.Log").|'), [], 'the options of the call');
+  assert.deepEqual(labels('x.$getEntity("my.Log").|'), []);
+});
+
+// ---------------------------------------------------------------------------
+// Associations added in <fields>
+// ---------------------------------------------------------------------------
+
+const ADDED = `${IMPORT}var Item = XSDS.$importEntity("acme.shop", "Sales.Item", { bin: { $association: { $entity: Bin } } });
+var Order = XSDS.$importEntity("acme.shop", "Sales.Order", {
+  net: { $key: true },
+  lines: { $association: { $entity: Item, $viaBacklink: "orderId" } },
+  buyer: { $association: { $entity: "acme.shop::Partners.Customer" } },
+  log: { $association: { $entity: "\\"LOG\\"", $on: "$SOURCE.\\"id\\" = 1" } },
+  sites: { $association: { $entity: XSDS.$importEntity("acme.stock", "Site"), $viaEntity: Link, $source: "a", $target: "b" } },
+  customer: { $association: { $entity: "acme.stock::Site" } },
+  lost: { $association: { $entity: Unknown } }
+});
+var Bin = XSDS.$importEntity("acme.stock", "Bin");
+var o = Order.$get({ id: 1 });
+`;
+
+test('added associations are fields, and lead to the fields of their target', () => {
+  assert.deepEqual(labels(`${ADDED}Order.|`), ['buyer', 'customer', 'history', 'id', 'items', 'lines', 'log', 'lost', 'net', 'sites']);
+  assert.equal(complete(`${ADDED}Order.lin|`)[0].kind, 'association');
+  assert.equal(complete(`${ADDED}Order.lin|`)[0].detail, 'association to "acme.shop::Sales.Item"');
+  assert.deepEqual(labels(`${ADDED}o.lines[0].|`), ['bin', 'orderId', 'pos', 'product'], 'a constructor of the file, with its own added association');
+  assert.deepEqual(labels(`${ADDED}o.lines[0].bin.|`), ['code', 'site'], 'a constructor further down');
+  assert.deepEqual(labels(`${ADDED}Order.lines.|`), ['bin', 'orderId', 'pos', 'product'], 'a reference of a query');
+  assert.deepEqual(labels(`${ADDED}o.buyer.|`), ['city', 'id', 'name'], 'a CDS name');
+  assert.deepEqual(labels(`${ADDED}o.log[0].|`), ['ID', 'Text'], 'a SQL name; $on gives several');
+  assert.deepEqual(labels(`${ADDED}o.sites[0].|`), ['id'], 'a call; $viaEntity gives several');
+  assert.deepEqual(labels(`${ADDED}o.customer.|`), ['id'], 'it replaces the association of the entity');
+  for (const code of ['o.lines.|', 'o.buyer[0].|', 'o.lost.|', 'o.lost[0].|', 'o.net.|']) assert.deepEqual(labels(ADDED + code), [], code);
+});
+
+test('associations added to $defineEntity, and options that turn the fields off', () => {
+  const define = 'var L = x.$defineEntity("L", "LOG", { owner: { $association: { $entity: "acme.shop::Partners.Customer" } } }';
+  assert.deepEqual(labels(`${define}); L.|`), ['ID', 'Text', 'owner']);
+  assert.deepEqual(labels(`${define}); L.$get({ ID: 1 }).owner.|`), ['city', 'id', 'name']);
+  assert.deepEqual(labels(`${define}, { $renameColumns: f }); L.|`), []);
+  assert.deepEqual(labels('var O = x.$importEntity("acme.shop", "Sales.Order", { a: { $association: true }, b: { $key: true }, c: 1 }); O.|'), ORDER_FIELDS, 'no association');
+});
+
+test('hover and definition of an added association', () => {
+  const code = `${ADDED}o.lin|es[0]`;
+  const lines = targetAt(code)!;
+  assert.match(lines.markdown, /^_Association added in `<fields>` of "acme\.shop::Sales\.Order"_[\s\S]*TABLE "acme\.shop::Sales\.Item"/);
+  const [location] = lines.locations;
+  assert.equal(location.file, undefined, 'in the text itself');
+  assert.equal(cursor(code)[0].slice(location.start, location.end), 'lines');
+  assert.match(targetAt(`${ADDED}o.lo|st`)!.markdown, /^_Association added in `<fields>` of [^\n]*$/, 'no target');
+  assert.deepEqual(definitions(`${ADDED}o.lines[0].prod|uct`), ['repo/acme/shop/Sales.hdbdd: product']);
+});
+
+// ---------------------------------------------------------------------------
+// Keys of object literals
+// ---------------------------------------------------------------------------
+
+test('keys of the object arguments of the entity and its queries', () => {
+  for (const code of [
+    'Order.$get({ | })',
+    'Order.$get({|})',
+    'Order.$find({\n  |\n})',
+    'Order.$findAll({ | }, 10)',
+    'Order.$build({ | })',
+    'Order.$select({ | }, { $factorized: true })',
+    'Order.$delete({ | })',
+    'Order.$upsert({ | })',
+    'new Order({ | })',
+    'new Order({ |',
+    'Order.$query().$project({ | }).$execute()',
+    'Order.$query().$limit(3).$matching({ | })',
+    'var q = Order.$query().$limit(3); q = q.$where(Order.net.$gt(1)); q.$aggregate({ | })',
+    'XSDS.$importEntity("acme.shop", "Sales.Order").$get({ | })',
+  ]) {
+    assert.deepEqual(labels(ENTITIES + code), ORDER_FIELDS, code);
+  }
+  assert.deepEqual(labels(`${ENTITIES}Order.$get({ i| })`), ['id', 'items']);
+  assert.deepEqual(labels(`${ENTITIES}Order.$get({ i|\nvar x = 1;`), ['id', 'items'], 'an object without its end');
+  assert.deepEqual(labels(`${ENTITIES}Log.$get({ | })`), ['ID', 'Text']);
+  assert.equal(accepted(`${ENTITIES}Order.$get({ i|d: 1 })`, 'items', true), `${ENTITIES}Order.$get({ items: 1 })`);
+});
+
+test('the keys already in the object are left out', () => {
+  assert.deepEqual(labels(`${ENTITIES}Order.$get({ id: 1, | })`), ['customer', 'history', 'items', 'net']);
+  assert.deepEqual(labels(`${ENTITIES}Order.$get({ id, "net": 1, | })`), ['customer', 'history', 'items']);
+  assert.deepEqual(labels(`${ENTITIES}Order.$get({ | , id: 1 })`), ['customer', 'history', 'items', 'net']);
+});
+
+test('nested objects follow structures and associations', () => {
+  assert.deepEqual(labels(`${ENTITIES}Order.$findAll({ history: { | } })`), ['changedAt', 'changedBy']);
+  assert.deepEqual(labels(`${ENTITIES}Order.$query().$project({ id: true, customer: { n| } })`), ['name']);
+  assert.deepEqual(labels(`${ENTITIES}Order.$query().$matching({ items: { | } })`), ['orderId', 'pos', 'product'], 'no index');
+  assert.deepEqual(labels(`${ENTITIES}new Order({ items: [{ pos: 1 }, { | }] })`), ['orderId', 'pos', 'product'], 'an element of an array');
+  assert.deepEqual(labels(`${ENTITIES}new Order({ items: [{ pos: 1, | }] })`), ['orderId', 'product']);
+  assert.deepEqual(labels(`${ADDED}Order.$query().$project({ lines: { bin: { | } } })`), ['code', 'site'], 'added associations');
+  for (const code of ['Order.$findAll({ net: { | } })', 'new Order({ customer: [{ | }] })', 'Order.$get({ history: [{ | }] })', 'Order.$get({ none: { | } })', 'Order.$get({ customer: f({ | }) })']) {
+    assert.deepEqual(labels(ENTITIES + code), [], code);
+  }
+});
+
+test('no keys in other objects and positions', () => {
+  for (const code of [
+    'Order.$get({ id: | })',
+    'Order.$get({ id: 1 |})',
+    'Order.$get(1, { | })',
+    'Order.$findAll({}, { | })',
+    'Order.$query().$addFields({ | })',
+    'Order.$query().$order({ | })',
+    'Order.$query({ | })',
+    'Order.$deriveEntity({ | })',
+    'Order.items.$get({ | })',
+    'var o = Order.$get({ id: 1 }); o.$save({ | })',
+    'Order.$findAll().$get({ | })',
+    'f({ | })',
+    'other.$get({ | })',
+    'x.$importEntity("acme.shop", "Sales.Order", { | })',
+    'if (Order) { | }',
+    'Order.$findAll({}).forEach(function (o) { | })',
+    'Order.$get({ /* key */ |',
+    '"Order.$get({ |"',
+    'Order.$get({ "i|" })',
+  ]) {
+    assert.deepEqual(labels(ENTITIES + code), [], code);
+  }
+  assert.deepEqual(labels('var O = x.$importEntity("acme.shop", "Sales.Order", {}, { $renameFields: f }); O.$get({ | })'), []);
+});
+
+test('hover and definition of a key', () => {
+  assert.deepEqual(definitions(`${ENTITIES}Order.$get({ i|d: 1 })`), ['repo/acme/shop/Sales.hdbdd: id']);
+  assert.deepEqual(definitions(`${ENTITIES}Order.$get({ "ne|t": 1 })`), ['repo/acme/shop/Sales.hdbdd: net'], 'a key in quotes');
+  assert.deepEqual(definitions(`${ENTITIES}Order.$query().$project({ customer: { na|me: true } })`), ['repo/acme/shop/Partners.hdbdd: name']);
+  assert.match(targetAt(`${ENTITIES}Order.$query().$project({ cust|omer: {} })`)!.markdown, /_Association of "acme\.shop::Sales\.Order"_/);
+  assert.match(targetAt(`${ENTITIES}new Order({ id, hist|ory })`)!.markdown, /_Structure of /, 'a key alone');
+  assert.equal(cursor(`${ADDED}Order.$get({ lin|es: [] })`)[0].slice(...(({ start, end }) => [start, end])(targetAt(`${ADDED}Order.$get({ lin|es: [] })`)!.locations[0])), 'lines');
+  const { start, end } = targetAt(`${ENTITIES}Order.$get({ "ne|t": 1 })`)!;
+  assert.equal(cursor(`${ENTITIES}Order.$get({ "ne|t": 1 })`)[0].slice(start, end), 'net');
+  for (const code of ['Order.$get({ id: o|ne })', 'Order.$get({ no|ne: 1 })', 'Order.$findAll({ net: { $g|t: 1 } })', 'Order.$query().$addFields({ i|d: 1 })']) {
+    assert.equal(targetAt(ENTITIES + code), undefined, code);
+  }
+});
+
 test('an empty index gives nothing and does not throw', () => {
   const empty = new SchemaIndex();
-  for (const code of ['x.$importEntity("|', 'x.$importEntity("a", "|")', 'x.$defineEntity("a", "|")', `${ENTITIES}Order.|`, '(((x.$importEntity("a", "b").|', 'x.$importEntity(|']) {
+  for (const code of [
+    'x.$importEntity("|',
+    'x.$importEntity("a", "|")',
+    'x.$defineEntity("a", "|")',
+    `${ENTITIES}Order.|`,
+    '(((x.$importEntity("a", "b").|',
+    'x.$importEntity(|',
+    'x.$getEntity("|")',
+    'f({ $entity: "|" })',
+    `${ENTITIES}Order.$get({ |`,
+    `${ADDED}o.lines[0].|`,
+    '{ $association: { $entity: |',
+  ]) {
     assert.deepEqual(entityCompletions(...cursor(code), empty), [], code);
     assert.equal(entityTargetAt(...cursor(code), empty), undefined, code);
   }

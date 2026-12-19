@@ -924,6 +924,35 @@ test('XSJS: the strings of $importEntity and $defineEntity are definite', () => 
   assert.equal(table.rename('db/src/def.hdbtable: TABLE ord|ers', 'sales').files['web/t.xsjs'], `var T = XSDS.$defineEntity('T', 'sales');`);
 });
 
+test('XSJS: the entity names of $getEntity, $entity and $viaEntity, and $viaTable, are definite', () => {
+  const model = 'namespace acme.shop;\ncontext Sales {\n  entity Order { key ID : Integer; };\n  entity Item { key ID : Integer; };\n};';
+  const code = [
+    `var Order = XSDS.$getEntity("acme.shop::Sales.Order");`,
+    `var Item = XSDS.$importEntity("acme.shop", "Sales.Item", { order: { $association: { $entity: 'acme.shop::Sales.' + 'Order' } } });`,
+    `var Link = { $viaEntity: "acme.shop::Sales.Order", $entity: "\\"acme.shop::Sales.Order\\"" };`,
+    `var Log = XSDS.$defineEntity("my.Log", "LOG", { a: { $association: { $entity: "my.Log", $viaTable: "orders" } } }); XSDS.$getEntity("my.Log");`,
+  ].join('\n');
+  const ws = new Workspace({ 'db/src/Sales.hdbcds': model, 'db/src/orders.hdbtable': 'COLUMN TABLE orders (id INTEGER)', 'web/x.xsjs': code });
+  const { files, confirm } = ws.rename('db/src/Sales.hdbcds: entity Or|der', 'Head');
+  assert.deepEqual(confirm, []);
+  assert.deepEqual(files['web/x.xsjs'].split('\n'), [
+    `var Order = XSDS.$getEntity("acme.shop::Sales.Head");`,
+    `var Item = XSDS.$importEntity("acme.shop", "Sales.Item", { order: { $association: { $entity: 'acme.shop::Sales.' + 'Head' } } });`,
+    `var Link = { $viaEntity: "acme.shop::Sales.Head", $entity: "\\"acme.shop::Sales.Head\\"" };`,
+    code.split('\n')[3],
+  ]);
+  assert.equal(ws.prepare('web/x.xsjs: $getEntity("acme.shop::Sales.Or|der")'), 'Order');
+  assert.deepEqual(ws.references('web/x.xsjs: $viaEntity: "acme.shop::Sales.Or|der"', false), [
+    'web/x.xsjs:1 acme.shop::Sales.Order',
+    `web/x.xsjs:2 acme.shop::Sales.' + 'Order`,
+    'web/x.xsjs:3 acme.shop::Sales.Order',
+    'web/x.xsjs:3 \\"acme.shop::Sales.Order\\"',
+  ]);
+  // a free entity name is no place; $viaTable is a table
+  assert.equal(ws.prepare('web/x.xsjs: $getEntity("my.L|og")'), "This element can't be renamed.");
+  assert.equal(ws.rename('db/src/orders.hdbtable: TABLE ord|ers', 'sales').files['web/x.xsjs'].split('\n')[3], code.split('\n')[3].replace('"orders"', '"sales"'));
+});
+
 // ---------------------------------------------------------------------------
 // OData services, table data, table imports, analytic privileges
 // ---------------------------------------------------------------------------
