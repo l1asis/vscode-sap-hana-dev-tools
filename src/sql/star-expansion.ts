@@ -5,7 +5,8 @@
  * A `*` or `<qualifier>.*` item of a select list becomes the list of the columns it stands for. The action is offered
  * only when every column of the table references it reads is known, so that the new list returns the same columns.
  */
-import { RESERVED } from '../formatter/keywords';
+import { WRAP_BINARY } from '../formatter/formatter';
+import { NON_VALUE, RESERVED } from '../formatter/keywords';
 import type { EmbeddedQueryLayout, ResolvedFormatterOptions } from '../formatter/options';
 import { tokenize, type Token } from '../formatter/tokenizer';
 import { readSelect } from '../analyzer/query-shape';
@@ -192,17 +193,23 @@ export function expandStarRefactor(
   return { title: STAR_EXPANSION_TITLE, edits: [edit], star: code[star].start };
 }
 
-/** The offsets of the `*` of every star item of the select list that holds the `*` at `at`. */
-function starsOfList(text: string, at: number): number[] {
+/** The offset of the `SELECT` whose select list holds the `*` at `at`, or `-1`. */
+function selectOfStar(text: string, at: number): number {
   const code = tokenize(text, { collapseFormatOff: false }).filter((t) => !isComment(t));
   const star = code.findIndex((t) => t.start === at && t.text === '*');
-  if (star < 0) return [];
+  if (star < 0) return -1;
   let first = star;
   while (code[first - 1]?.text === '.' && isName(code[first - 2])) first -= 2;
   const select = selectBefore(code, first);
+  return select < 0 ? -1 : code[select].start;
+}
+
+/** The offsets of the `*` of every star item of the select list of the `SELECT` at offset `selectAt`. */
+function starsOfSelect(text: string, selectAt: number): number[] {
+  const code = tokenize(text, { collapseFormatOff: false }).filter((t) => !isComment(t));
+  const select = code.findIndex((t) => t.start === selectAt && up(t) === 'SELECT');
   if (select < 0) return [];
-  return readSelect(code, select)
-    .value.items.flatMap((item) => (item.kind === 'star' && item.start !== undefined ? [item.start] : []));
+  return readSelect(code, select).value.items.flatMap((item) => (item.kind === 'star' && item.start !== undefined ? [item.start] : []));
 }
 
 /**
@@ -211,16 +218,20 @@ function starsOfList(text: string, at: number): number[] {
  * the text that the items before it give; the result is one edit.
  */
 export function expandAllStarsRefactor(text: string, at: number, index: SchemaIndex, options: StarExpansionOptions): StarExpansion | null {
-  const stars = starsOfList(text, at);
+  const selectAt = selectOfStar(text, at);
+  const stars = selectAt < 0 ? [] : starsOfSelect(text, selectAt);
   if (stars.length < 2 || !stars.includes(at)) return null;
   let out = text;
-  for (const star of stars) {
-    // every edit ends before the next item, so a later `*` moves by the change in length
-    const now = star + out.length - text.length;
-    const one = expandStarRefactor(out, now, now + 1, index, options);
-    if (!one || one.star !== now) return null;
+  for (let n = stars.length; n > 0; n--) {
+    // an edit may lay out the rest of the list again, but never changes the text before the `SELECT`: the next star
+    // item is the first one that is left
+    const [next] = starsOfSelect(out, selectAt);
+    if (next === undefined) return null;
+    const one = expandStarRefactor(out, next, next + 1, index, options);
+    if (!one || one.star !== next) return null;
     for (const e of [...one.edits].sort((a, b) => b.start - a.start)) out = out.slice(0, e.start) + e.newText + out.slice(e.end);
   }
+  if (starsOfSelect(out, selectAt).length > 0) return null;
   let head = 0;
   while (head < text.length && head < out.length && text[head] === out[head]) head++;
   let tail = 0;
@@ -314,9 +325,14 @@ function layout(
   if (lineEnd < 0) lineEnd = text.length;
   if (text[lineEnd - 1] === '\r') lineEnd--;
   const inline = columns.join(options.spaceAfterComma ? ', ' : ',');
-  const width = (s: string): number => s.replace(/\t/g, ' '.repeat(options.tabSize)).length;
-  const fits = options.maxLineLength <= 0 || width(text.slice(lineStart, itemStart) + inline + text.slice(itemEnd, lineEnd)) <= options.maxLineLength;
-  if (columns.length === 1 || (!options.oneItemPerLine && fits)) return { start: itemStart, end: itemEnd, newText: inline };
+  const fits = options.maxLineLength <= 0 || widthOf(text.slice(lineStart, itemStart) + inline + text.slice(itemEnd, lineEnd), options) <= options.maxLineLength;
+  const inlineEdit = { start: itemStart, end: itemEnd, newText: inline };
+  if (options.oneItemPerLine ? columns.length === 1 : fits) return inlineEdit;
+  if (!options.oneItemPerLine) {
+    const filled = fill(text, all, code, { select, first, star, listEnd }, inline, options);
+    if (filled) return filled;
+    if (columns.length === 1) return inlineEdit;
+  }
 
   const { eol } = options;
   const base = clauseBase(text, code, select, listEnd, options);
@@ -347,6 +363,178 @@ function layout(
     newText += eol + base;
   }
   return { start: from, end: to, newText };
+}
+
+/** The width of `s`, a tab counted as the editor's tab size. */
+const widthOf = (s: string, options: StarExpansionOptions): number => s.replace(/\t/g, ' '.repeat(options.tabSize)).length;
+
+/** A token of the line that `fill` cuts: its text, a space before it, and its parenthesis depth. */
+interface FillToken {
+  readonly text: string;
+  readonly space: boolean;
+  readonly depth: number;
+  /** Its break priority (`sql-formatting.md` §4.6): 1 after `,`, 2 before `AND` / `OR`, 3 before a binary operator. */
+  readonly priority: number;
+}
+
+/** `true` when an operator after `t` is binary, as the formatter reads it. */
+function valueLike(t: Token | undefined): boolean {
+  if (!t) return false;
+  if (t.type === 'number' || t.type === 'string' || t.type === 'qident' || t.type === 'var' || t.type === 'sysvar' || t.type === 'param') return true;
+  if (t.text === ')' || t.text === ']') return true;
+  return t.type === 'word' && !NON_VALUE.has(up(t));
+}
+
+/**
+ * The edit that lays out the select list in filled lines, as the formatter wraps a long line (§12.6,
+ * `sql-formatting.md` §4.6): from the start of the line of the item to the end of the list, with the item replaced by
+ * `inline` and the line breaks joined, cut where a token would pass `maxLineLength`. The lines before it stay: the
+ * formatter fills a line from its start, so on code it laid out they come out the same. Before a `CASE`, which the
+ * formatter may lay out in lines of its own, the part ends with the line of the item. `null` when the part holds a
+ * comment.
+ */
+function fill(
+  text: string,
+  all: readonly Token[],
+  code: readonly Token[],
+  { select, first, star, listEnd }: { select: number; first: number; star: number; listEnd: number },
+  inline: string,
+  options: StarExpansionOptions
+): TextEditSpan | null {
+  const itemStart = code[first].start;
+  const itemEnd = code[star].end;
+  const selectLine = lineOf(text, code[select].start);
+  const lineStart = lineOf(text, itemStart);
+  /** The item is on the line of `SELECT`, not on a continuation line. */
+  const onSelectLine = lineStart === selectLine;
+  const rest = code.slice(star + 1, listEnd);
+  let listStop = code[listEnd - 1].end;
+  if (rest.some((t) => t.type === 'word' && up(t) === 'CASE')) {
+    const lineBreak = text.indexOf('\n', itemEnd);
+    const lineEnd = lineBreak < 0 ? text.length : lineBreak;
+    listStop = Math.max(itemEnd, ...rest.filter((t) => t.start < lineEnd).map((t) => t.end));
+  }
+  if (all.some((t) => isComment(t) && t.end > lineStart && t.start < listStop)) return null;
+  const lead = /^[ \t]*/.exec(text.slice(lineStart))?.[0] ?? '';
+
+  // the tokens of the part, the columns in place of the item
+  const inserted = tokenize(inline, { collapseFormatOff: false });
+  const pieces: { readonly token: Token; readonly space: boolean }[] = [];
+  /** The white space between two tokens of the line: a line break after `,` becomes the space of `spaceAfterComma`. */
+  const spaceBetween = (prev: Token, gap: string): boolean => gap !== '' && !(gap.includes('\n') && prev.text === ',' && !options.spaceAfterComma);
+  let prev: Token | undefined;
+  let prevEnd = lineStart;
+  const add = (token: Token, gap: string): void => {
+    pieces.push({ token, space: prev !== undefined && spaceBetween(prev, gap) });
+    prev = token;
+  };
+  for (const t of code) {
+    if (t.end <= lineStart || t.start >= listStop) continue;
+    if (t.start === itemStart) {
+      inserted.forEach((c, i) => add(c, i === 0 ? text.slice(prevEnd, itemStart) : inline.slice(inserted[i - 1].end, c.start)));
+      prevEnd = itemEnd;
+      continue;
+    }
+    if (t.start > itemStart && t.end <= itemEnd) continue;
+    add(t, text.slice(prevEnd, t.start));
+    prevEnd = t.end;
+  }
+  // the depth at the start of the part: the parentheses open since the start of the line of `SELECT`
+  let depth = 0;
+  const tracksDepth = (t: Token): void => {
+    if (t.text === '(' || t.text === '[') depth++;
+    else if (t.text === ')' || t.text === ']') depth--;
+  };
+  for (const t of code) if (t.start >= selectLine && t.end <= lineStart) tracksDepth(t);
+  const tokens: FillToken[] = [];
+  let from = 0;
+  if (onSelectLine) {
+    // the text up to `SELECT` is one token, so that it stays as it is, and no break goes before it
+    const selectAt = pieces.findIndex((p) => p.token.start === code[select].start && p.token.text === code[select].text);
+    if (selectAt < 0) return null;
+    pieces.slice(0, selectAt + 1).forEach((p) => tracksDepth(p.token));
+    tokens.push({ text: text.slice(lineStart + lead.length, code[select].end), space: false, depth: 0, priority: 0 });
+    from = selectAt + 1;
+  }
+  /** The open `BETWEEN`s per depth: their `AND` is no break point. */
+  const between = new Map<number, number>();
+  for (let j = from; j < pieces.length; j++) {
+    const { token: t, space } = pieces[j];
+    const before = pieces[j - 1]?.token;
+    const word = t.type === 'word' ? up(t) : '';
+    let priority = 0;
+    if (word === 'AND' && (between.get(depth) ?? 0) > 0) between.set(depth, (between.get(depth) ?? 0) - 1);
+    else if (!before || t.text === ')' || t.text === ';') priority = 0;
+    else if (before.text === ',') priority = 1;
+    else if (word === 'AND' || word === 'OR') priority = 2;
+    else if (t.type === 'op' && WRAP_BINARY.has(t.text) && valueLike(before)) priority = 3;
+    if (word === 'BETWEEN') between.set(depth, (between.get(depth) ?? 0) + 1);
+    tokens.push({ text: t.text, space, depth, priority });
+    tracksDepth(t);
+  }
+
+  // cut greedily, as the formatter does
+  const max = options.maxLineLength;
+  const base = clauseBase(text, code, select, listEnd, options);
+  const indent = base + options.indentUnit;
+  const w = (j: number, starts: boolean): number => (starts ? 0 : tokens[j].space ? 1 : 0) + tokens[j].text.length;
+  const starts: number[] = [0];
+  let segStart = 0;
+  let segW = widthOf(lead, options);
+  for (let j = 0; j < tokens.length; j++) {
+    for (;;) {
+      const width = w(j, j === segStart);
+      if (segW + width <= max || j === segStart) {
+        segW += width;
+        break;
+      }
+      let best = -1;
+      for (let c = segStart + 1; c <= j; c++) {
+        const t = tokens[c];
+        if (!t.priority) continue;
+        const b = tokens[best];
+        if (best < 0 || t.depth < b.depth || (t.depth === b.depth && t.priority <= b.priority)) best = c;
+      }
+      if (best < 0) {
+        segW += width;
+        break;
+      }
+      starts.push(best);
+      segStart = best;
+      segW = widthOf(indent, options);
+      for (let m = segStart; m < j; m++) segW += w(m, m === segStart);
+    }
+  }
+  starts.push(tokens.length);
+  const lines: string[] = [];
+  for (let s = 0; s + 1 < starts.length; s++) {
+    let line = s === 0 ? lead : indent;
+    for (let j = starts[s]; j < starts[s + 1]; j++) line += (j === starts[s] ? '' : tokens[j].space ? ' ' : '') + tokens[j].text;
+    lines.push(line.replace(/\s+$/, ''));
+  }
+  let newText = lines.join(options.eol);
+  let to = listStop;
+  // a clause on the same line moves to its own line at the clause column
+  const next = all.find((t) => t.start >= listStop);
+  if (next && !isComment(next) && ![',', ')', ';'].includes(next.text) && !/\n/.test(text.slice(listStop, next.start))) {
+    to = next.start;
+    newText += options.eol + base;
+  }
+  return trimmed(text, { start: lineStart, end: to, newText });
+}
+
+/** `edit` without the text at its start and end that it leaves as it is. */
+function trimmed(text: string, edit: TextEditSpan): TextEditSpan {
+  let { start, end, newText } = edit;
+  while (start < end && newText.length > 0 && text[start] === newText[0]) {
+    start++;
+    newText = newText.slice(1);
+  }
+  while (end > start && newText.length > 0 && text[end - 1] === newText[newText.length - 1]) {
+    end--;
+    newText = newText.slice(0, -1);
+  }
+  return { start, end, newText };
 }
 
 /** The offset where the line of `offset` starts. */

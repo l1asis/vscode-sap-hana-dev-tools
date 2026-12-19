@@ -159,7 +159,8 @@ interface WrapCandidate {
 // constants
 // ---------------------------------------------------------------------------
 
-const WRAP_BINARY: ReadonlySet<string> = new Set(['||', '+', '-', '*', '/', '%']);
+/** The binary operators that a long line may break before (`sql-formatting.md` §4.6). */
+export const WRAP_BINARY: ReadonlySet<string> = new Set(['||', '+', '-', '*', '/', '%']);
 
 class Line {
   level: number;

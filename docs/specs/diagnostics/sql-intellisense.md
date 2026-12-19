@@ -1122,7 +1122,12 @@ Otherwise the name is written bare.
 Options: `hanasql.format.oneItemPerLine`, `maxLineLength`, `commaPosition`, `spaceAfterComma`, `embeddedQueryLayout`, the indent unit of §10.3, and the document's line break. On code that the formatter has laid out, the result is laid out as the formatter lays it out: formatting it again changes nothing.
 
 - **Inline:** the columns joined by `,` (and a space with `spaceAfterComma`) replace the item. Used for one column, and for several when `oneItemPerLine` does not hold `select` and the line stays within `maxLineLength` (`0`: no limit; a tab counts as the editor's tab size).
-- **One column per line:** otherwise, as the formatter breaks a select list (`sql-formatting.md` §4.4). Where `oneItemPerLine` does not hold `select`, the formatter would wrap a long list at its commas (§4.6) instead; the action puts one column on each line.
+- **Filled lines:** when `oneItemPerLine` does not hold `select` and the inline columns would pass `maxLineLength`, the list is wrapped as the formatter wraps a long line (`sql-formatting.md` §4.6). The text from the start of the line of the item to the end of the select list is read as one line: the item replaced by the inline columns, and every line break joined (after `,` as the space of `spaceAfterComma`, elsewhere as one space). It is then cut greedily: a token that would pass the limit ends the line at the best break point before it (the lowest parenthesis depth, counted from the start of the line of `SELECT`, then after `,`, before `AND` / `OR` other than the `AND` of `BETWEEN`, before a binary `||`, `+`, `-`, `*`, `/`, `%`, then the rightmost); on the line of `SELECT`, the text up to `SELECT` stays as it is and takes no break. The first line keeps its indent; every other line starts at the **clause column** plus one indent unit. The commas stay at the line ends whatever `commaPosition` says, as the formatter writes them in a filled list.
+  - The lines before the line of the item stay as they are: the formatter fills a line from its start, so on code it laid out they come out the same, even where it broke a `CASE` into lines of its own.
+  - When a `CASE` follows the item in the list, the part ends with the line of the item, since the formatter may break the `CASE` into lines of its own; the lines after it stay as they are.
+  - A clause that follows on the same line (`FROM`) moves to a new line at the clause column.
+  - When the part holds a comment, the action uses one column per line.
+- **One column per line:** otherwise (`oneItemPerLine` holds `select`, or the filled lines hold a comment), as the formatter breaks a select list (`sql-formatting.md` §4.4).
   - The item starts its line (only white space before it, or white space and a leading `,`): the first column takes the item's place, every other one goes on a new line at the item's column.
   - Otherwise the first column moves to a new line too, and the white space before the item goes away; the column is the **clause column** plus one indent unit. A comment before the item stays where it is, and the line break follows it.
   - `commaPosition: trailing`: each line but the last ends with `,`. `leading`: each new line starts with `, `, placed two characters before the item column when that column is indented by at least two spaces, else right after the indent.
@@ -1139,7 +1144,21 @@ The **clause column** is where the formatter puts the clauses of the query (`FRO
 | 5 | `SELECT` follows `(` | the indent of the line plus one indent unit |
 | 6 | otherwise | the indent of the line |
 
-Rules 3 to 6 apply to a query that is still on one line. The action does not move `SELECT` itself: under `newLine`, and before `SELECT` in `INSERT INTO t SELECT`, formatting moves it afterwards.
+Rules 3 to 6 apply to a query that is still on one line.
+
+```sql
+-- oneItemPerLine without select, maxLineLength 60 (cursor on *)
+    lt = SELECT o.ID AS ORDER_ID, c.*
+        FROM orders o
+        JOIN customers c
+            ON c.ID = o.CUSTOMER_ID;
+-- Expand * into columns
+    lt = SELECT o.ID AS ORDER_ID, c.ID, c.NAME, c.REGION,
+            c.CREATED_AT, c.CREDIT_LIMIT
+        FROM orders o
+        JOIN customers c
+            ON c.ID = o.CUSTOMER_ID;
+``` The action does not move `SELECT` itself: under `newLine`, and before `SELECT` in `INSERT INTO t SELECT`, formatting moves it afterwards.
 
 ```sql
 -- before (cursor on *)
@@ -1170,8 +1189,8 @@ FROM "SALES"."ORDERS" o JOIN "SALES"."CUSTOMERS" c ON c."ID" = o."CUSTOMER_ID";
 - table variables and table parameters, `WITH` queries, derived tables, a table function, a view, a CDS entity;
 - hidden columns left out;
 - quoting: names that need quotes, reserved words, a statement that quotes its names, one whose quotes are all needed;
-- layout: inline without `select` in `oneItemPerLine`, one per line by default, at `maxLineLength`, trailing and leading commas, tabs, an item that starts its line, a `FROM` on the same line, a subquery; each rule of the clause column, with the `aligned` fallbacks;
-- the formatter's layout: on statements that the formatter laid out (top level, `DISTINCT` and `TOP`, other items before the `*`, `lt =`, `RETURN`, set operators, `INSERT ... SELECT`, subqueries, derived tables, `WITH` queries), for each `embeddedQueryLayout`, each `commaPosition`, and indents of 4 and 2 spaces and tabs, formatting the result changes nothing; so it does with `oneItemPerLine` without `select`.
+- layout: inline without `select` in `oneItemPerLine`, one per line by default, filled lines past `maxLineLength` without `select` in `oneItemPerLine` (items before the star item on earlier lines, depth and operator break points, `BETWEEN`, `spaceAfterComma`, leading commas, a comment in the line, the clause after it on the same line), at `maxLineLength`, trailing and leading commas, tabs, an item that starts its line, a `FROM` on the same line, a subquery; each rule of the clause column, with the `aligned` fallbacks;
+- the formatter's layout: on statements that the formatter laid out (top level, `DISTINCT` and `TOP`, other items before the `*`, `lt =`, `RETURN`, set operators, `INSERT ... SELECT`, subqueries, derived tables, `WITH` queries), for each `embeddedQueryLayout`, each `commaPosition`, and indents of 4 and 2 spaces and tabs, formatting the result changes nothing; so it does with `oneItemPerLine` without `select`, at the default line length and at line lengths that fill several lines, with expressions, functions, string concatenation and `CASE` before and after the star item in the list.
 - not offered: unknown and incomplete references, system and calculation views, unnamed and duplicate columns, two references of one name, `COUNT(*)`, `a * b`, `*` in `WHERE`, the cursor away from the item.
 - the QuickFix of `HANA-PERF-004`, on the diagnostics of the analyzer: offered from every position of the diagnostic's range, with the refactor's edits for the reported `*`; not offered when the columns are unknown or incomplete, or when the range no longer ends at a `*`; no refactor for a `*` with the QuickFix; the refactor for a `*` without the diagnostic (a second star item, `EXISTS (SELECT * ...)`, a suppressed warning); requests for `quickfix` only and for `refactor.rewrite` only; after the QuickFix, the analyzer reports no `HANA-PERF-004` for that `*`, and formatting the result changes nothing.
 - `Expand all * into columns`: as the QuickFix on a list of several star items, qualified and bare, with other items between them, and as the refactor without the diagnostic; the edit equals the single expansions applied one after another; the single refactor beside it; not offered for one star item, or when one star item cannot be expanded (the QuickFix then expands the reported `*`); star items of a subquery and of a `UNION` branch stay; after it, the analyzer reports no `HANA-PERF-004` for the list, and formatting the result changes nothing. In the extension host (`test/host/workspace-index.test.ts`): the preferred QuickFix on the `SELECT` of the warning, listed once on the `*`, the refactor in a request for `refactor.rewrite`, and the warning gone after the edit; on `SELECT o.*, c.*`, the QuickFix `Expand all * into columns` and the single refactor on `o.*`, both refactors on `c.*`, and the warning gone after the QuickFix.
