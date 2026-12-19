@@ -33,7 +33,8 @@ The index holds the database objects that the files of the workspace define: tab
 | `searchKey` | `true` | Table types: the definition has a `SEARCH KEY` (§2.1), so a variable of the type keeps its rows sorted by it. Absent otherwise. |
 | `relations` | `Relation[]` | Tables and views: the relations the object declares (§1.3, §2.8), in file order. Absent when there are none. |
 | `order` | `{ items?, positions? }` | Views and table functions whose result comes from a sorting query (§2.7). |
-| `members` | `Member[]` | The procedures and functions of a library, with their access mode. |
+| `members` | `Member[]` | The procedures and functions of a library, with their access mode and the position of their name. |
+| `variables` | `{ name, access, nameStart, nameEnd }[]` | The variables of a library (§2.3). |
 | `target` | `{ schema?, object, database?, logicalSchema?, remote? }` | The target of a synonym (§2.6). |
 | `certain` | `false` | An object of a script that a statement may drop or change (§2.10). Absent otherwise. |
 | `file`, `root`, `path` | `String` | The file's URI, its workspace folder's URI (`''` outside the workspace), and its path relative to the workspace folder, `/` separated (the file name alone outside the workspace). |
@@ -176,7 +177,7 @@ The type is `sqlType`, followed by `(<length>)` or `(<precision>, <scale>)` / `(
 - The header is read by `parseRoutineHeader` (`sql-header.ts`). The name is the object reference after the kind word; a schema part sets `schema`. `DEFAULT SCHEMA` does not set `schema`.
 - **Parameters:** each top-level comma-separated item of the parameter list is `[IN | OUT | INOUT] <name> <type> [DEFAULT <value>]`. An item that does not read so is left out, and `parametersComplete` is `false`; so it is for a name given twice, a list with `##` conditional compilation, and a list without its `)`.
 - **Functions:** `RETURNS TABLE (<columns>)` gives `returns: 'TABLE'` and `columns`; `RETURNS <table type>` (`sql-sqlscript.md` §4.1b) gives `returns: 'TABLE'` and `returnTableType`, without `columns`; `RETURNS <name> <type> {, ...}` or `RETURNS <type>` gives `returns` as written.
-- **Libraries:** each member header in the body (`[PUBLIC | PRIVATE] PROCEDURE | FUNCTION <name> (...)`) gives a member with its parameters and access mode (`PUBLIC`, `PRIVATE`, or `null` when not written). Member variables are not recorded.
+- **Libraries:** each member header in the body (`[PUBLIC | PRIVATE] PROCEDURE | FUNCTION <name> (...)`) gives a member with its parameters and access mode (`PUBLIC`, `PRIVATE`, or `null` when not written). Each `[PUBLIC | PRIVATE] VARIABLE <name> ...` of the body gives a variable with its normalized name, access mode and the position of its name as written. No diagnostic reads the variables, so they are no part of the signature of §4.4.
 
 ### 2.4 CDS `[XSC]` `[XSA]` `[HDI]`
 

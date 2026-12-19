@@ -480,8 +480,8 @@ Inside the parentheses of `<schema>.<name>(` for a cataloged procedure with para
 
 | VS Code feature | Provider | Result |
 | :--- | :--- | :--- |
-| Rename Symbol (F2) | `RenameProvider` (`prepareRename`, `provideRenameEdits`) | one `WorkspaceEdit`: on the current document for a local symbol (§8.4), on the files of the workspace for a parameter and a database object (§8.10) |
-| Find All References | `ReferenceProvider` | the definite occurrences of §8.3, with the declaration when `includeDeclaration` is set; the references of §8.10 for a parameter and a database object |
+| Rename Symbol (F2) | `RenameProvider` (`prepareRename`, `provideRenameEdits`) | one `WorkspaceEdit`: on the current document for a local symbol (§8.4), on the files of the workspace for a parameter, a library member and a database object (§8.10) |
+| Find All References | `ReferenceProvider` | the definite occurrences of §8.3, with the declaration when `includeDeclaration` is set; the references of §8.10 for a parameter, a library member and a database object |
 | Go to Definition | `DefinitionProvider` | the declaring name token (§8.2) |
 | Document Highlight | `DocumentHighlightProvider` | the definite occurrences, kind `Write` or `Read` as in §8.3 |
 
@@ -518,7 +518,7 @@ Names compare normalized: an undelimited identifier upper-cased, a delimited one
 
 - A parameter, `DECLARE` variable or `FOR` loop variable of a member with the name of a library variable is a symbol of its own and hides it in its scope. The linking of loop variables above does not apply to library variables.
 - Library variables have scalar types only. A query or table expression assigned to the name of one (`v = SELECT ...`) therefore declares an implicit table variable of the member. `v = :x` writes the library variable.
-- `<library>:<variable>`, the form that other code uses, is no occurrence (§8.7).
+- `[<schema>.]<library or alias>:<member>` names a member of a library, also in the library itself and when a symbol of the member's name is visible. Neither its library nor its member is an occurrence: `u:maxval` does not read a local variable `maxval`, and `other:maxval` in a library does not read the library's own `maxval`. With the workspace index, §8.10 finds them.
 
 ### 8.3 Occurrences
 
@@ -577,7 +577,9 @@ When several apply, the message is chosen in this order: same block, loop variab
 | ambiguous occurrence (§8.3 row 10) | `May be a column with the same name (no ':' prefix)` |
 | string placeholder (§8.3 row 11) | `Dynamic SQL placeholder` |
 | the declaration of a parameter, when the callers are not updated: without the workspace index, or for a name in a `RETURNS` list | `Changes the routine signature: callers that pass '<old> =>' are not updated` |
-| the declaration of a `PUBLIC` library variable | `Changes the public members of the library: references '<library>:<old>' are not updated` |
+| the declaration of a `PUBLIC` library variable, without the workspace index | `Changes the public members of the library: references '<library>:<old>' are not updated` |
+
+With the workspace index, the rename of a library variable is that of §8.10 (library members): it adds the references from other files and needs no confirmation for the declaration.
 
 A rename whose edits are all definite is applied at once.
 
@@ -613,7 +615,7 @@ END;
 ### 8.7 Out of scope
 
 - Columns, table aliases, row fields and table-type columns.
-- References to a library variable from outside its library (`<library>:<variable>`), in the same file too, and global session variables.
+- Global session variables. References to a library variable from outside its library (`<library>:<variable>`) need the workspace index (§8.10).
 - `HANA-LINT-003` – `007`, the naming conventions and `HANA-LINT-404` do not read transition rows and tables or library variables: an unused or repeated one is not reported.
 - XSJS (`.xsjs`, `.xsjslib`): rename and references come from VS Code's TypeScript service, not from the XSJS formatter's virtual document, which gets syntax-only features (`xsjs-language-service.md` §1, §4.2).
 
@@ -672,6 +674,7 @@ The typed text filters by prefix without letter case, and a delimited name match
 
 > Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "Introduction to SQL" § Identifiers and case sensitivity
 > Source: SAP HANA SQLScript Reference for SAP HANA Platform, "CALL" § Syntax (named parameters)
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "Library Members" § Syntax, § Access Mode, § Resolving Unqualified Names; "Library Member Functions and Variables" § Syntax; SAP HANA Cloud, SAP HANA SQLScript Reference, the same topics (QRC 3/2026)
 > Source: SAP HANA Developer Guide, "SAP HANA Repository Packages and Namespaces" § Package Naming Conventions
 > Source: SAP HANA Developer Guide, "OData Service Definition Language Syntax (XS Advanced)" § Syntax, § conditions 3; "OData Service Definitions"; "Custom Exits for OData Write Requests"
 > Source: SAP HANA XS Advanced Migration Guide, "Migrated XS JavaScript (JS) Objects" § XS Odata Files
@@ -760,7 +763,25 @@ service { "acme.shop::SALES" as "ORDERS"; "acme.shop::LINES" as "Items"; }
 
 **Letter case of a file name.** On a file system that ignores letter case, VS Code gives a file the letter case that it has seen for the name before. `CARTS.hdbtable` can't become `carts.hdbtable`, and neither can `X.hdbtable` once VS Code has seen a `CARTS.hdbtable` in the folder, even when that file is gone. It has seen the files that it opened, created, renamed or deleted, and the new names of renames that were only previewed; not those that other programs changed. An object that its file names is then not renamed (message above), since its references would not match. The file of any other object keeps the letter case that VS Code gives it, which still counts as the object's name. Fix 2 of `HANA-LINT-301` (`naming-rules.md`) is refused with the same message. Files that were opened and closed before the extension started are not known here.
 
-**Parameters.** The rename of a parameter of a procedure, function or library member also updates the label of the callers that pass it by name (`CALL p(<param> => ...)`, `FROM tf(<param> => ...)`, `f(<param> => ...)`, `<library or alias>:<member>(<param> => ...)`), in the same file and in others, also through a synonym. Rename and Find All References start from such a label, too. A caller whose routine only may be the one, by the table above, needs confirmation. The new name follows §8.4 for the routine.
+**Parameters.** The rename of a parameter of a procedure, function or library member also updates the label of the callers that pass it by name (`CALL p(<param> => ...)`, `FROM tf(<param> => ...)`, `f(<param> => ...)`, `<library or alias>:<member>(<param> => ...)`), in the same file and in others, also through a synonym. Rename and Find All References start from such a label, too. A caller whose routine only may be the one, by the table above, needs confirmation. The new name follows §8.4 for the routine. A member is called as below (library members).
+
+**Library members.** The procedures, functions and variables of a library have their own Find All References and Rename. They start on:
+
+- the name in the member's header (`PUBLIC PROCEDURE <member>`) or declaration (`PUBLIC VARIABLE <variable>`);
+- the member part, after the `:`, of `[<schema>.]<library>:<member>` and of `<alias>:<member>` (`USING <library> AS <alias>`), in any file and in strings, also through a synonym of the library. The part before the `:` names the library (above);
+- a library variable in its own library (§8.2);
+- a call of a member by another member of its library, without the library's name. Inside a library, an unqualified name looks for the members defined before the routine that holds it, and only then in the schema. So a call of a member defined later, or of the routine itself, names a procedure or function of the schema, and is matched as an object. A call in dynamic SQL runs outside the library, and is an object, too.
+
+A member of another library, and a name that no member or variable of the library has, is none of them. `PUBLIC` and `PRIVATE` members are found alike: a reference to a `PRIVATE` member from outside its library does not deploy, but it names the member.
+
+**References:** the declaration, the uses of a variable in its library (§8.3), the calls inside the library, and each `<library>:<member>` whose library matches by the table above, with that table's confirmation label. On a `<library>:<member>` whose library several objects have, `prepareRename` refuses with the message `several` of its table.
+
+**Rename.** The new name follows §8.4. Each edit changes the member name and keeps the library name or alias. A variable is renamed in its library as §8.4 does it, with the conflicts of §8.4. Refused:
+
+| Cause | Message |
+| :--- | :--- |
+| another member or variable of the library has the new name | `The library already has a member '<new>'.` |
+| an unqualified call with the new name, in a member defined after the renamed one, would call it | `'<new>' would change how line <n> of <path> is read.` |
 
 **Limits.** At most 20000 files are read; a rename that did not read all says so. Not read:
 
@@ -768,11 +789,11 @@ service { "acme.shop::SALES" as "ORDERS"; "acme.shop::LINES" as "Items"; }
 - `.hdbflowgraph`: the guides print one example, with a `catalogObjectName` on a node of the type `DATABASE_TABLE`. They list neither the other types of nodes nor how a node names an object of another schema, so the places that name an object are not known for certain.
 - attribute and analytic views, which the index does not hold.
 
-Not renamed: columns, CDS contexts and types that create no object, library members, schemas.
+Not renamed: columns, CDS contexts and types that create no object, schemas.
 
 **Implementation.** Pure, no `vscode` import: `src/sql/object-sites.ts` (the names of one file and the edit of each), `src/sql/object-references.ts` (matching, references, rename). `src/sql/vscode-object-references.ts` reads the files and is shared by the providers and the QuickFixes of `naming-rules.md`.
 
-**Tests.** `test/object-references.test.ts`: each row of the language table, positive and negative; quoted, namespaced and schema-qualified names, file-named objects; each case that needs confirmation; each refusal, also on a column, a property and a keyword, with and without the index, beside object names that still open the rename box; file names; parameters and their callers; the XSJS strings of `xsjs-language-service.md` §9.6; per format of OData services, table data, table imports and analytic privileges: each form of a name, escapes, names of other packages and schemas, wildcards, exits, damaged files, and the entity sets that keep their names. `test/host/workspace-index.test.ts`: references, a rename with its file and a QuickFix of `naming-rules.md` over closed files; renames there and back, with the tab open, closed, and from a reference at once; a new name in another letter case.
+**Tests.** `test/object-references.test.ts`: each row of the language table, positive and negative; quoted, namespaced and schema-qualified names, file-named objects; each case that needs confirmation; each refusal, also on a column, a property and a keyword, with and without the index, beside object names that still open the rename box; file names; parameters and their callers; library members and variables: library names and aliases, quoted, namespaced and schema-qualified libraries, synonyms, strings, private members, two libraries with a member of one name, calls before and after the member, a local variable with the name of a library variable, and each refusal; the XSJS strings of `xsjs-language-service.md` §9.6; per format of OData services, table data, table imports and analytic privileges: each form of a name, escapes, names of other packages and schemas, wildcards, exits, damaged files, and the entity sets that keep their names. `test/host/workspace-index.test.ts`: references, a rename with its file and a QuickFix of `naming-rules.md` over closed files; renames there and back, with the tab open, closed, and from a reference at once; a new name in another letter case.
 
 ## 9. Block Snippets `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 
