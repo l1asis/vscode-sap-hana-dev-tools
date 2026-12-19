@@ -10,7 +10,9 @@ Rules for the compiler-grade, machine-actionable specifications in `docs/specs/`
    - `[XSC]` — SAP HANA XS Classic (HANA 1.0 / 2.0 `_SYS_REPO`)
    - `[XSA]` — SAP HANA XS Advanced (HANA 2.0 On-Premise)
    - `[HDI]` — SAP HANA Deployment Infrastructure (XSA & HANA Cloud)
-   - `[CLOUD]` — SAP HANA Cloud specific (e.g., `REAL_VECTOR`, `HALF_VECTOR`, Data Lake Relational Engine)
+   - `[CLOUD]` — SAP HANA Cloud specific (e.g., `REAL_VECTOR`, `HALF_VECTOR`)
+
+   Data Lake Relational Engine syntax is no platform of this list: it is another product (§2.D, *Data Lake Relational Engine syntax*).
 4. **Source Citations:** At the top of every section, a blockquote names the guide and the topic the rules come from, with the section of the topic or the pages of a PDF when the rule comes from one part of it:
 
    `> Source: <guide title>, "<topic title>" § <section>`
@@ -328,6 +330,17 @@ Every diagnostic, syntax, security, performance, or migration rule MUST follow t
     ```
 
 _(Note: Pure IntelliSense capability specs such as `docs/specs/diagnostics/sql-intellisense.md` may instead document target languages, comment/string suppression rules, trigger tables, and catalog mappings.)_
+
+#### Data Lake Relational Engine syntax
+
+> Source: SAP HANA Cloud, Data Lake Administration Guide for Data Lake Relational Engine (SAP HANA DB-Managed), "Data Lake Relational Engine Versus SAP HANA Database Syntax"
+
+Data Lake Relational Engine is another product with its own SQL; statements of both products can look alike and still differ in their clauses. `.sql` files hold SAP HANA SQL, and a rule decides a Data Lake Relational Engine form by this test:
+
+1. **Accept** it when SAP HANA reads the same words in no other way, so that accepting it cannot hide a SAP HANA error (`CREATE TABLE IF NOT EXISTS`, `FETCH NEXT c INTO ...`).
+2. **Report** it when SAP HANA gives the same words another meaning or requires a form that Data Lake Relational Engine leaves out (`ALTER TABLE t ADD c INT`, which SAP HANA writes `ADD (c INT)`). The diagnostic follows SAP HANA.
+
+A rule that accepts or reports such a form says so in its own text, with a citation of the Data Lake SQL reference topic. Data Lake Relational Engine procedures, functions and types that SAP HANA does not have are out of scope: no rule models them, and a Data Lake Relational Engine script silences their findings with `hanasql-analyze-disable-file` (`diagnostics/rule-suppression.md`).
 
 ### E. `docs/specs/connectivity/<protocol>.md` (Live DB Management & Activation)
 
