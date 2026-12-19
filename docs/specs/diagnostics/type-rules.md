@@ -396,10 +396,28 @@ An object of an `.sql` script counts when no artifact defines the name and no st
 
 The elements are read as those of an `.hdbtable` or `.hdbtabletype` (`workspace-index.md` §2.1). The position of the statement does not matter: a script that uses a table before it creates it must drop or rename an earlier one in between. The object is known only when all of this holds, else the name is unknown:
 
-- It is the only statement of the text that creates, alters or drops something of that name, in any schema, or that renames something from or to it. A string literal with one of the words `CREATE`, `ALTER`, `RENAME` and `DROP` may be dynamic SQL, so it must not contain the name.
+- It is the only statement of the text that creates, alters or drops something of that name, in any schema, or that renames something from or to it, except the changes of a table below. A string literal with one of the words `CREATE`, `ALTER`, `RENAME` and `DROP` may be dynamic SQL, so it must not contain the name.
 - It has no `IF NOT EXISTS`: the object that exists may have other columns.
 - Each element is a constraint or a column with a name that is no reserved word, and a type; no name stands twice, and the list has its `)`. `CREATE TABLE ... AS`, `LIKE` and views have no such list.
 - No `SET SCHEMA` follows it, and a reference with a schema does not name another schema than the statement.
+
+**Changes of a table.** The `ALTER TABLE` and `RENAME` statements of `workspace-index.md` §2.10 (*Changes in one script*) change a table that the text creates, as they change one of the index: in their order, read by the same code. A statement that changes no column, key or name (`ALTER TABLE <t> PRELOAD ALL`, `ADD FOREIGN KEY`) does not count. After `RENAME TABLE <t> TO <u>`, the table is known as `<u>`, and `<t>` is unknown. The name is unknown when a change:
+
+- is no top-level statement of the text, or the `CREATE` is none: in a routine, a trigger or a `DO` block it runs at another time;
+- comes before the `CREATE`, names another schema, does not read in full or does not fit the table (`workspace-index.md` §2.10);
+- follows a statement that names the table after the `CREATE` or the change before. Such a statement saw the table as it was then, and a routine was compiled against it.
+
+```sql
+-- One .sql script
+CREATE COLUMN TABLE stock (id INTEGER, qty INTEGER);
+ALTER TABLE stock ADD (shelf NVARCHAR(4));
+RENAME COLUMN stock.qty TO quantity;
+CREATE PROCEDURE p_place (OUT ev_n INTEGER) LANGUAGE SQLSCRIPT AS
+BEGIN
+  DECLARE lv_shelf LIKE stock.shelf = 'aisle';             -- HANA-LINT-408: 5 characters for NVARCHAR(4)
+  SELECT COUNT(*) INTO ev_n FROM stock WHERE qty > 0;      -- HANA-LINT-415: no column QTY
+END;
+```
 
 ```sql
 -- Another file: TYPE "app::tt_orders" AS TABLE (id INTEGER, created TIME)
