@@ -48,6 +48,16 @@ test('XSDS: an instance completes the fields of its entity once', async () => {
   assert.ok((await complete(`${PARCEL}parcel.target.|`)).some((i) => labelOf(i) === 'city' && i.kind === vscode.CompletionItemKind.Field));
 });
 
+test('XSDS: the keys of an object argument and the fields of an added association complete once', async () => {
+  const keys = await complete(`${PARCEL}Parcel.$query().$project({ id: true, | })`);
+  for (const name of ['weight', 'target']) assert.equal(keys.filter((i) => labelOf(i) === name && i.kind !== vscode.CompletionItemKind.Text).length, 1, name);
+  assert.ok(!keys.some((i) => labelOf(i) === 'id' && i.kind === vscode.CompletionItemKind.Field), 'a key already there');
+  assert.ok((await complete(`${PARCEL}Parcel.$get({ target: { | } })`)).some((i) => labelOf(i) === 'city' && i.kind === vscode.CompletionItemKind.Field));
+  const added = `${IMPORT}var Depot = XSDS.$getEntity("acme.shop::Sales.Depot");\nvar Parcel = XSDS.$importEntity("acme.shop", "Sales.Parcel", { stops: { $association: { $entity: Depot, $viaBacklink: "code" } } });\n`;
+  assert.ok((await complete(`${added}Parcel.$get({ id: 1 }).stops[0].|`)).some((i) => labelOf(i) === 'city' && i.kind === vscode.CompletionItemKind.Field));
+  assert.ok((await complete(`${IMPORT}XSDS.$getEntity("|")`)).some((i) => labelOf(i) === 'acme.shop::Sales.Depot'));
+});
+
 test('XSDS: hover and Go to Definition on an entity string and on a field', async () => {
   const code = `${PARCEL}parcel.weight = 2;`;
   for (const [marker, name, card] of [['Sales.|Parcel', 'Parcel', 'TABLE "acme.shop::Sales.Parcel"'], ['parcel.we|ight', 'weight', '_Column of "acme.shop::Sales.Parcel"_']]) {
