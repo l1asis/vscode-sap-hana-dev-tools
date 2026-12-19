@@ -1,6 +1,6 @@
 /**
  * `HANA-LINT-415` (`docs/specs/diagnostics/type-rules.md` §16): a column name in the select list, the `WHERE` clause or
- * an `ON` condition that none of the tables it may read has.
+ * an `ON` condition that none of the tables it may read has, and a column that a statement names in the table it changes.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -174,9 +174,157 @@ test('every query of a set operation, a cursor, a loop, DML and a view', () => {
     names(proc('DECLARE CURSOR c FOR SELECT c1 FROM stock;\nFOR r AS c DO\n  INSERT INTO "app::log" SELECT c2 FROM stock;\nEND FOR;\nIF EXISTS (SELECT c3 FROM stock) THEN\n  SELECT c4 INTO iv FROM stock;\nEND IF;')),
     ['c1', 'c2', 'c3', 'c4']
   );
-  assert.deepEqual(names('MERGE INTO "app::t" t USING (SELECT c1 FROM stock) s ON t.id = s.id WHEN MATCHED THEN UPDATE SET t.a = 1;'), ['c1']);
+  // the ON condition reads the columns of the query after USING
+  assert.deepEqual(names('MERGE INTO "app::t" t USING (SELECT c1 FROM stock) s ON t.id = s.id WHEN MATCHED THEN UPDATE SET t.a = 1;'), ['c1', 'id']);
   const view = 'VIEW "app::me" AS SELECT c1 FROM stock';
   assert.deepEqual(diagnostics(view, INDEXED, 'hdbview').map((d) => view.slice(d.start, d.end)), ['c1']);
+});
+
+// ---------------------------------------------------------------------------
+// Statements that change a table
+// ---------------------------------------------------------------------------
+
+test('INSERT, UPSERT and REPLACE: the column list', () => {
+  assert.deepEqual(findings('INSERT INTO "app::orders" (id, item, amount) VALUES (1, 2, 3);'), ['item: "app::orders" has no column ITEM.']);
+  assert.deepEqual(names('INSERT INTO "app::orders" PARTITION 1 (id, nr) SELECT id, quantity FROM stock;'), ['nr']);
+  assert.deepEqual(names('UPSERT stock (id, qty) VALUES (1, 2) WITH PRIMARY KEY;'), ['qty']);
+  assert.deepEqual(names('REPLACE stock (id, qty) VALUES (1, 2) WHERE id = 1;'), ['qty']);
+  // UPSERT ... VALUES ... WHERE reads the changed table; the WHERE of UPSERT ... SELECT is the query's
+  assert.deepEqual(findings('UPSERT stock (id) VALUES (1) WHERE nr = 1;'), ['nr: STOCK has no column NR.']);
+  assert.deepEqual(findings('UPSERT stock (id) SELECT id FROM "app::items" WHERE nr = 1;'), ['nr: "app::items" has no column NR.']);
+  // with the table name or the alias as qualifier
+  assert.deepEqual(names('INSERT INTO "app::orders" AS o (o.id, o.nr, "app::orders".nmb, x.nr2) VALUES (1, 2, 3, 4);'), ['nr', 'nmb']);
+  assert.deepEqual(names('INSERT INTO "app::orders" o (o.id, o.nr) VALUES (1, 2);'), ['nr']);
+});
+
+test('UPDATE: the left side of SET, the values and WHERE', () => {
+  assert.deepEqual(findings('UPDATE "app::orders" SET amout = 1, item_id = nr WHERE itemid = 2;'), [
+    'amout: "app::orders" has no column AMOUT. Did you mean amount?',
+    'nr: "app::orders" has no column NR.',
+    'itemid: "app::orders" has no column ITEMID. Did you mean item_id?',
+  ]);
+  assert.deepEqual(names('UPDATE "app::orders" AS o SET o.amout = o.amount + 1 WHERE o.nr = 1;'), ['amout', 'nr']);
+  assert.deepEqual(names('UPDATE "app::orders" o SET o.amount = 1 WHERE nr = 1;'), ['nr']);
+  assert.deepEqual(names('UPDATE TOP 10 stock SET qty = 1 WITH HINT (NO_CS_JOIN);'), ['qty']);
+  assert.deepEqual(names('UPDATE stock PARTITION (1) SET qty = CASE WHEN nr > 1 THEN 1 ELSE 2 END;'), ['qty', 'nr']);
+  assert.deepEqual(names("UPDATE stock SET quantity = LENGTH(REPLACE(nr, 'a', 'b')) WHERE id = 1;"), ['nr']);
+});
+
+test('DELETE: WHERE', () => {
+  assert.deepEqual(findings('DELETE FROM "app::orders" WHERE amount < 0 OR item = 1;'), ['item: "app::orders" has no column ITEM.']);
+  assert.deepEqual(names('DELETE HISTORY FROM stock WHERE nr = 1;'), ['nr']);
+  assert.deepEqual(names('DELETE FROM stock PARTITION (2) WHERE nr = 1 WITH HINT (NO_CS_JOIN);'), ['nr']);
+});
+
+test('MERGE INTO: the ON condition over both tables, the columns of the changed table in its branches', () => {
+  const merge = (on: string, branches: string): string => `MERGE INTO "app::orders" AS o USING "app::items" AS i ON ${on} ${branches};`;
+  assert.deepEqual(findings(merge('o.item_id = i.id AND o.nr = i.nmb AND x = 1', 'WHEN MATCHED THEN DELETE')), [
+    'nr: "app::orders" has no column NR.',
+    'nmb: "app::items" has no column NMB.',
+    'x: No table of this statement has a column X.',
+  ]);
+  assert.deepEqual(names(merge('o.item_id = i.id', 'WHEN MATCHED THEN UPDATE SET o.amout = i.price, nr = 1 WHEN NOT MATCHED THEN INSERT (id, amnt) VALUES (i.id, 1)')), ['amout', 'nr', 'amnt']);
+  assert.deepEqual(names('MERGE INTO stock USING :lt AS l ON stock.id = l.id WHEN MATCHED THEN UPDATE SET qty = 1;'), ['qty']);
+});
+
+test('statements that change a table: the QuickFix', () => {
+  assert.equal(fixed('INSERT INTO "app::orders" (id, itm_id) VALUES (1, 2);'), 'INSERT INTO "app::orders" (id, item_id) VALUES (1, 2);');
+  assert.equal(fixed('UPDATE "app::orders" o SET o.amout = 1 WHERE itemid = 2;'), 'UPDATE "app::orders" o SET o.amount = 1 WHERE item_id = 2;');
+  assert.equal(fixed('DELETE FROM stock WHERE quantty = 0;'), 'DELETE FROM stock WHERE quantity = 0;');
+  assert.equal(fixed('UPSERT stock (id, quantty) VALUES (1, 2) WITH PRIMARY KEY;'), 'UPSERT stock (id, quantity) VALUES (1, 2) WITH PRIMARY KEY;');
+  assert.equal(
+    fixed('MERGE INTO stock s USING "app::items" i ON s.id = i.id WHEN MATCHED THEN UPDATE SET s.quantty = 1 WHEN NOT MATCHED THEN INSERT (id, quantty) VALUES (i.id, 0);'),
+    'MERGE INTO stock s USING "app::items" i ON s.id = i.id WHEN MATCHED THEN UPDATE SET s.quantity = 1 WHEN NOT MATCHED THEN INSERT (id, quantity) VALUES (i.id, 0);'
+  );
+});
+
+test('statements that change a table: quoted and mixed-case names', () => {
+  assert.deepEqual(findings('INSERT INTO "app::items" (id, note, "price") VALUES (1, 2, 3);'), [
+    'note: "app::items" has no column NOTE. An unquoted name is stored in upper case. Did you mean "Note"?',
+    '"price": "app::items" has no column "price". Names in another letter case are different names. Did you mean "PRICE"?',
+  ]);
+  silent('UPDATE "app::items" SET "Note" = \'a\', Price = 1, "TITLE" = \'b\', changed = NULL WHERE ID = 1;');
+  assert.equal(fixed('UPDATE "app::items" SET note = \'a\' WHERE "id" = 1;'), 'UPDATE "app::items" SET "Note" = \'a\' WHERE "ID" = 1;');
+});
+
+test('statements that change a table: views, CDS entities, synonyms and table variables', () => {
+  assert.deepEqual(names('INSERT INTO "app::v" (id, price) VALUES (1, 2);'), ['price']);
+  assert.deepEqual(findings('INSERT INTO "app::E" ("id", "size.width", id) VALUES (1, 2, 3);'), [
+    'id: "app::E" has no column ID. An unquoted name is stored in upper case. Did you mean "id"?',
+  ]);
+  assert.deepEqual(findings('UPDATE "app::syn" SET price = 1, amount = 2;'), ['amount: "app::syn" has no column AMOUNT.']);
+  const text = proc('DECLARE lt TABLE (a INTEGER, b NVARCHAR(10));\nUPDATE :lt SET b = \'x\', c = 1 WHERE a = 1;\nDELETE FROM :lt WHERE d = 1;');
+  const expected = ["c: Table variable 'lt' has no column C.", "d: Table variable 'lt' has no column D."];
+  assert.deepEqual(findings(text), expected);
+  assert.deepEqual(findings(text, {}), expected);
+});
+
+test('statements that change a table: subqueries', () => {
+  // a name without a qualifier may be a column of the changed table; a qualified one is checked against it
+  silent('DELETE FROM "app::orders" WHERE NOT EXISTS (SELECT 1 FROM "app::items" WHERE id = item_id AND price > amount);');
+  assert.deepEqual(findings('DELETE FROM "app::orders" o WHERE EXISTS (SELECT 1 FROM stock s WHERE s.id = o.nr AND nr = 1);'), ['nr: "app::orders" has no column NR.']);
+  assert.deepEqual(names('UPDATE stock s SET quantity = (SELECT MAX(amount) FROM "app::orders" WHERE item_id = s.nr AND nr2 = 1);'), ['nr']);
+  // the query after USING reads neither table
+  assert.deepEqual(names('MERGE INTO stock s USING (SELECT id FROM "app::items" WHERE s.id = nr) i ON s.id = i.id WHEN MATCHED THEN DELETE;'), ['nr']);
+  // the query of an INSERT reads nothing of the changed table
+  assert.deepEqual(names('INSERT INTO stock (id) SELECT id FROM "app::items" WHERE quantity = 1;'), ['quantity']);
+});
+
+test('statements that change a table: no findings', () => {
+  silent(
+    // a changed table that is not known in full
+    'INSERT INTO "other::missing" (x) VALUES (1);',
+    'UPDATE "app::dup" SET x = 1;',
+    'DELETE FROM "app::part" WHERE x = 1;',
+    'UPDATE "app::far" SET x = 1;',
+    'UPDATE "app::sys" SET x = 1;',
+    'DELETE FROM SYS.TABLES WHERE x = 1;',
+    // UPDATE ... FROM, and the branches of MERGE but for the columns of the changed table
+    'UPDATE o FROM "app::orders" AS o, stock AS s SET o.x = s.y WHERE o.z = s.id;',
+    'UPDATE "app::orders" o FROM stock s SET o.x = s.y;',
+    'MERGE INTO stock s USING "app::items" i ON s.id = i.id WHEN MATCHED AND i.x = 1 THEN UPDATE SET quantity = i.y WHEN NOT MATCHED AND z = 1 THEN INSERT VALUES (i.w, 1);',
+    // parts that are not read
+    'UPDATE stock SET quantity = 1 WHERE CURRENT OF c;',
+    'DELETE FROM stock WHERE CURRENT OF c;',
+    'UPDATE stock FOR PORTION OF APPLICATION_TIME FROM x TO y SET quantity = 1;',
+    'DELETE FROM stock FOR PORTION OF APPLICATION_TIME FROM x TO y WHERE id = 1;',
+    'INSERT INTO stock VALUES (x, y);',
+    'UPSERT stock VALUES (x, y) WITH PRIMARY KEY;',
+    'UPDATE stock SET (SELECT 1 AS x FROM dummy);',
+    // names that start with $, other qualifiers, more parts
+    'UPDATE stock SET "$rowid$" = 1 WHERE "$x$" = 1;',
+    'INSERT INTO stock (x.y, s.stock.z) VALUES (1, 2);',
+    // words that start no statement
+    'GRANT INSERT, UPDATE, DELETE ON stock TO u;',
+    'REVOKE UPDATE ON stock FROM u;',
+    'CREATE OR REPLACE VIEW v AS SELECT id FROM stock;',
+    'SELECT id FROM stock FOR UPDATE;',
+    'CREATE TRIGGER tr AFTER UPDATE ON stock FOR EACH ROW BEGIN END;',
+    'CREATE TRIGGER tr INSTEAD OF DELETE ON "app::v" FOR EACH ROW BEGIN END;',
+    'ALTER TABLE stock ADD CONSTRAINT fk FOREIGN KEY (id) REFERENCES "app::items" (id) ON DELETE CASCADE ON UPDATE RESTRICT;',
+    // a table that the text changes itself
+    'ALTER TABLE stock ADD (x INTEGER); UPDATE stock SET x = 1;',
+    'CREATE COLUMN TABLE stock (x INTEGER); INSERT INTO stock (x) VALUES (1);',
+    // an insert may add a column to a flexible table
+    'CREATE COLUMN TABLE t1 (c INTEGER); ALTER TABLE t1 ENABLE SCHEMA FLEXIBILITY; INSERT INTO t1 (c, f) VALUES (1, 2);',
+    'CREATE COLUMN TABLE t1 (c INTEGER) WITH SCHEMA FLEXIBILITY; UPDATE t1 SET f = 1;'
+  );
+  // the column list of an insert into a table variable is HANA-LINT-412's
+  silent(proc('DECLARE lt TABLE (a INTEGER);\nINSERT INTO :lt (x) VALUES (1);'));
+  // a variable may stand in a value, not in a column list
+  silent(proc('UPDATE stock SET quantity = iv WHERE id = iv;'));
+  assert.deepEqual(names(proc('UPDATE stock SET iv = 1;\nINSERT INTO stock (iv) VALUES (1);')), ['iv', 'iv']);
+  silent(proc('##IF 1 = 1 THEN\nUPDATE stock SET x = 1;\n##END IF;'));
+});
+
+test('a statement that changes a table ends at the next statement', () => {
+  // the next statement is no part of the DELETE: its names are not read against STOCK
+  assert.deepEqual(names('DELETE FROM stock WHERE nr = 1\nSELECT x FROM "other::missing";'), ['nr']);
+  silent(proc('IF iv = 1 THEN\n  DELETE FROM stock WHERE id = 1;\nELSE\n  UPDATE stock SET quantity = 0;\nEND IF;'));
+  for (const text of ['UPDATE', 'UPDATE stock', 'UPDATE stock SET', 'UPDATE stock SET x =', 'INSERT INTO stock (', 'INSERT INTO stock (x', 'DELETE FROM', 'DELETE FROM stock WHERE', 'MERGE INTO stock', 'MERGE INTO stock USING', 'MERGE INTO stock USING t ON', 'MERGE INTO stock USING t ON a = 1 WHEN', 'MERGE INTO stock USING t ON a = 1 WHEN MATCHED THEN UPDATE SET', 'UPSERT stock VALUES (']) {
+    assert.doesNotThrow(() => diagnostics(text), text);
+    assert.doesNotThrow(() => diagnostics(proc(text)), text);
+  }
 });
 
 test('the SQL of a Classic view, with the QuickFix escaped for its string', () => {

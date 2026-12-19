@@ -155,6 +155,8 @@ export function tableStatement(code: readonly Token[], k: number, end: number): 
   const table = readName(code, k + 2);
   if (!table) return undefined;
   const action = up(code[table.next]);
+  // `ENABLE SCHEMA FLEXIBILITY`: an insert, update, upsert or replace may add columns to the table
+  if (action === 'ENABLE' && up(code[table.next + 1]) === 'SCHEMA') return { table, change: null };
   if (!/^(?:ADD|ALTER|DROP)$/.test(action)) return undefined;
   const at = table.next + 1;
   if (code[at]?.text === '(') return { table, change: columnClause(code, action, at, end) };

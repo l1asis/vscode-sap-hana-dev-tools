@@ -147,6 +147,9 @@ test('the changes of a table that the script creates, applied in their order', (
   assert.deepEqual(columns('RENAME COLUMN stock.qty TO amount;\n', 'SELECT qty, amount FROM stock;'), ['HANA-LINT-415@qty']);
   assert.deepEqual(columns('RENAME TABLE stock TO goods;\n', 'SELECT place FROM goods; SELECT place FROM stock;'), ['HANA-LINT-415@place']);
   assert.deepEqual(columns('ALTER TABLE stock PRELOAD ALL;\n', 'SELECT place FROM stock;'), ['HANA-LINT-415@place']);
+  // with schema flexibility an insert or update may add columns
+  assert.deepEqual(columns('ALTER TABLE stock ENABLE SCHEMA FLEXIBILITY;\n', "INSERT INTO stock (id, place) VALUES (1, 'a'); UPDATE stock SET shelf = 'b';"), []);
+  assert.deepEqual(columns('ALTER TABLE stock DISABLE SCHEMA FLEXIBILITY;\n', 'INSERT INTO stock (id, place) VALUES (1, 2);'), ['HANA-LINT-415@place']);
   // several in a row, each on the table as the one before left it
   const steps = 'ALTER TABLE stock ADD (place NVARCHAR(4));\nRENAME COLUMN stock.place TO shelf;\nALTER TABLE stock DROP (checked);\nRENAME TABLE stock TO goods;\n';
   assert.deepEqual(columns(steps, 'SELECT id, qty, shelf, place, checked FROM goods;'), ['HANA-LINT-415@place', 'HANA-LINT-415@checked']);
