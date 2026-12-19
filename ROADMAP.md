@@ -91,6 +91,10 @@ Our goal is to provide a complete, modern replacement for SAP HANA Studio (Eclip
 * [ ] **File Renames in the Explorer:** Update the references to an object that its file names, and the entries that name the file, when the file is renamed or moved.
 * [ ] **Parameter Name Hints:** Inlay hints with the parameter names of positional arguments in calls of procedures and user-defined functions.
 * [ ] **OData Column Checks:** Check the columns that OData services name in keys, property lists and associations against the workspace index.
+* [ ] **SQL Statement Checks:** Report what SAP HANA rejects, such as select-list columns that are neither grouped nor aggregated, unqualified columns that several tables of a query have, and inserts whose values don't fit the table, and what rarely does what was meant: comparisons with `NULL` through `=` or `<>`, and, as an optional hint, `UPDATE` and `DELETE` without `WHERE`.
+* [ ] **Named Arguments QuickFix:** Name the arguments of positional `CALL` statements (`HANA-PERF-018`) from the parameters of the called procedure.
+* [ ] **Structural Folding & Expand Selection:** Fold blocks, branches, loops, statements, subqueries and comments by the parsed structure, and expand a selection from a token to an expression, clause, statement and block.
+* [ ] **Go to Type Definition:** Jump from a variable or parameter to the table type it is declared with, in the same file or through the workspace index.
 
 ### Phase 4: Live HANA Connectivity, `_SYS_REPO` & Git Integration
 
