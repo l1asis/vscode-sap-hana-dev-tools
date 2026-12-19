@@ -286,6 +286,20 @@ test('every statement, at its defaults and filled in with each privilege, gives 
   assert.notDeepEqual(diagnosticsOf('SELECT NOPE FROM SALES."sap.demo::Customers";'), []);
 });
 
+test('the generated CALL without the schema placeholder is checked against the procedure, and fits', () => {
+  // the defaults of the snippet: `?` for a value, a table name for a table
+  const text = statement('sales::GET_ORDERS', 'call').text.replace('"<schema>".', '');
+  assert.deepEqual(diagnosticsOf(text), [], text);
+  assert.deepEqual(diagnosticsOf(text.replace('"<table>"', 'SALES."Mixed Case"')), []);
+  // Negative: the check reads the procedure
+  assert.deepEqual(diagnosticsOf(text.replace('IV_ID => ?, ', '')), [
+    `HANA-LINT-410: "sales::GET_ORDERS" needs a value for 'IV_ID': the parameter has no default.`,
+  ]);
+  assert.deepEqual(diagnosticsOf(text.replace('ET_ORDERS => ?', 'ET_ORDERS => 1')), [
+    `HANA-LINT-410: OUT parameter 'ET_ORDERS' of "sales::GET_ORDERS" needs a parameter marker (?) that receives its value, not 1.`,
+  ]);
+});
+
 // ---- the description (§13.2) ---------------------------------------------------------------------------------------
 
 test('describeObject: the plain description that the generator reads', () => {
