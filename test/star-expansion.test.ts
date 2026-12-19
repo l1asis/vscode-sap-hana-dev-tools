@@ -232,7 +232,7 @@ test('layout: line length, commas, tabs and line breaks', () => {
   assert.equal(expand('SELECT |* FROM customers', long), 'SELECT ID, NAME FROM customers');
   assert.equal(
     expand('SELECT |* FROM orders o JOIN customers c ON c.id = o.customer_id', long),
-    'SELECT\n    o.ID,\n    o.CUSTOMER_ID,\n    o.AMOUNT,\n    c.ID,\n    c.NAME\nFROM orders o JOIN customers c ON c.id = o.customer_id'
+    'SELECT o.ID, o.CUSTOMER_ID, o.AMOUNT,\n    c.ID, c.NAME\nFROM orders o JOIN customers c ON c.id = o.customer_id'
   );
   assert.equal(expand('SELECT |* FROM customers', { ...INLINE, spaceAfterComma: false }), 'SELECT ID,NAME FROM customers');
   assert.equal(expand('SELECT |* FROM customers', { ...DEFAULTS, commaPosition: 'leading' }), 'SELECT\n    ID\n  , NAME\nFROM customers');
@@ -243,7 +243,8 @@ test('layout: line length, commas, tabs and line breaks', () => {
   // a comment before the item stays
   assert.equal(expand('SELECT /* all */ |* FROM customers', DEFAULTS), 'SELECT /* all */\n    ID,\n    NAME\nFROM customers');
   // a tab counts as the tab size
-  assert.equal(expand('\t\t\tSELECT |* FROM customers', { ...INLINE, maxLineLength: 40, tabSize: 8 }), '\t\t\tSELECT\n\t\t\t    ID,\n\t\t\t    NAME\n\t\t\tFROM customers');
+  assert.equal(expand('\t\t\tSELECT |* FROM customers', { ...INLINE, maxLineLength: 40, tabSize: 8 }), '\t\t\tSELECT ID, NAME\n\t\t\tFROM customers');
+  assert.equal(expand('\t\t\tSELECT |* FROM orders', { ...INLINE, maxLineLength: 40, tabSize: 8 }), '\t\t\tSELECT ID,\n\t\t\t    CUSTOMER_ID,\n\t\t\t    AMOUNT\n\t\t\tFROM orders');
 });
 
 // ---------------------------------------------------------------------------
@@ -340,6 +341,83 @@ test('layout: inline lists on formatted code stay as the formatter keeps them', 
     assert.equal(format(expanded, resolveOptions(user)), expanded, expanded);
   }
   assert.equal(expandFormatted('SELECT * FROM orders;', 0, user).expanded, 'SELECT ID, CUSTOMER_ID, AMOUNT\nFROM orders;\n');
+});
+
+/** Lists with expressions, so that the formatter's break points other than commas count. */
+const FILLED: readonly [string, number][] = [
+  ...FORMATTED,
+  ['SELECT o.amount * 2 + o.id AS doubled, o.* FROM orders o;', 1],
+  ["SELECT 'order ' || o.id || ' of ' || o.customer_id AS label, c.*, o.amount FROM orders o, customers c;", 0],
+  ['SELECT CASE WHEN o.amount BETWEEN 1 AND 100 OR o.id > 3 THEN 1 ELSE 0 END AS small, o.* FROM orders o;', 0],
+  ['SELECT COALESCE(o.amount, 0) AS amount_or_zero, ROUND(o.amount, 2) AS rounded, o.* FROM orders o;', 0],
+  ['DO BEGIN lt = SELECT o.id AS first_id, o.customer_id AS first_customer, c.* FROM orders o, customers c; END;', 0],
+  ['DO BEGIN lt = SELECT DISTINCT TOP 10 o.*, c.name AS customer_name FROM orders o, customers c; END;', 0],
+  ['SELECT o.*, CASE WHEN o.amount > 100 THEN 1 ELSE 0 END AS big FROM orders o;', 0],
+  ['SELECT o.*, c.*, CASE WHEN o.amount > 100 THEN 1 ELSE 0 END AS big FROM orders o, customers c;', 1],
+  ['SELECT id FROM customers WHERE id IN (SELECT o.customer_id AS cid, o.* FROM orders o);', 0],
+];
+
+test('layout: filled lines on formatted code are those that the formatter fills', () => {
+  for (const maxLineLength of [30, 40, 50, 60, 80]) {
+    for (const embeddedQueryLayout of ['hanging', 'aligned', 'newLine'] as const) {
+      for (const indent of [{}, { indentSize: 2 }, { indentStyle: 'tabs' as const }]) {
+        const user: PartialFormatterOptions = { oneItemPerLine: [], maxLineLength, embeddedQueryLayout, ...indent };
+        for (const [source, nth] of FILLED) {
+          const { formatted, expanded } = expandFormatted(source, nth, user);
+          assert.notEqual(expanded, formatted);
+          assert.equal(format(expanded, resolveOptions(user)), expanded, `${JSON.stringify(user)}\n${formatted}\n${expanded}`);
+          // Expand all * into columns, on a list with several star items
+          const all = expandAllStarsRefactor(formatted, formatted.indexOf('*'), INDEX, starExpansionOptions(resolveOptions(user)));
+          if (!all) continue;
+          const allExpanded = applyEdits(formatted, all.edits);
+          assert.equal(format(allExpanded, resolveOptions(user)), allExpanded, `${JSON.stringify(user)}\n${allExpanded}`);
+        }
+      }
+    }
+  }
+});
+
+test('layout: filled lines', () => {
+  const at = (max: number): StarExpansionOptions => ({ ...INLINE, maxLineLength: max });
+  // items before the star item on earlier lines stay; the rest of the list fills on
+  assert.equal(
+    expand('SELECT o.id AS oid, o.customer_id AS cid,\n    o.amount AS amt, c.|*, o.id\nFROM orders o, customers c', at(38)),
+    'SELECT o.id AS oid, o.customer_id AS cid,\n    o.amount AS amt, c.ID, c.NAME,\n    o.id\nFROM orders o, customers c'
+  );
+  // a break at the lowest depth: after the comma of the list, not inside the call
+  assert.equal(
+    expand('SELECT COALESCE(o.amount, 0) AS a, o.|* FROM orders o', at(44)),
+    'SELECT COALESCE(o.amount, 0) AS a, o.ID,\n    o.CUSTOMER_ID, o.AMOUNT\nFROM orders o'
+  );
+  // without a comma before the overflow, before a binary operator; the AND of BETWEEN is no break point
+  assert.equal(
+    expand('SELECT o.amount + o.customer_id + o.id AS total_of_three, o.|* FROM orders o', at(40)),
+    'SELECT o.amount + o.customer_id\n    + o.id AS total_of_three, o.ID,\n    o.CUSTOMER_ID, o.AMOUNT\nFROM orders o'
+  );
+  assert.equal(
+    expand('SELECT CASE WHEN o.amount BETWEEN 1 AND 100 OR o.id > 3 THEN 1 END AS s, o.|* FROM orders o', at(52)),
+    'SELECT CASE WHEN o.amount BETWEEN 1 AND 100\n    OR o.id > 3 THEN 1 END AS s, o.ID,\n    o.CUSTOMER_ID, o.AMOUNT\nFROM orders o'
+  );
+  // without spaceAfterComma, a joined line break after a comma takes no space
+  assert.equal(
+    expand('SELECT o.id AS oid,o.customer_id AS cid,\n    c.|* FROM orders o, customers c', { ...at(40), spaceAfterComma: false }),
+    'SELECT o.id AS oid,o.customer_id AS cid,\n    c.ID,c.NAME\nFROM orders o, customers c'
+  );
+  // the commas stay at the line ends with commaPosition leading
+  assert.equal(
+    expand('SELECT o.id AS oid, o.|* FROM orders o', { ...at(30), commaPosition: 'leading' }),
+    'SELECT o.id AS oid, o.ID,\n    o.CUSTOMER_ID, o.AMOUNT\nFROM orders o'
+  );
+  // a CASE after the item: the part ends with the line of the item
+  assert.equal(
+    expand('SELECT o.|*, CASE WHEN o.amount > 100 THEN 1 END AS big,\n    o.id\nFROM orders o', at(30)),
+    'SELECT o.ID, o.CUSTOMER_ID,\n    o.AMOUNT,\n    CASE WHEN o.amount > 100 THEN 1 END AS big,\n    o.id\nFROM orders o'
+  );
+  // a comment in the line: one column per line
+  assert.equal(
+    expand('SELECT o.id /* key */, o.|* FROM orders o', at(30)),
+    'SELECT o.id /* key */,\n    o.ID,\n    o.CUSTOMER_ID,\n    o.AMOUNT\nFROM orders o'
+  );
 });
 
 // ---------------------------------------------------------------------------
@@ -462,11 +540,14 @@ test('QuickFix of HANA-PERF-004: not offered when the refactor would not be, or 
   assert.deepEqual(starExpansionActions(shifted, diagnosed[0].start, diagnosed[0].start, diagnosed, BOTH, INDEX, DEFAULTS), []);
 });
 
-/** The text after expanding the star items at `stars` one by one with `Expand * into columns`, left to right. */
-function expandEach(text: string, stars: readonly number[], options: StarExpansionOptions): string {
+/**
+ * The text after expanding the `count` star items of the statement `lt = ...` one by one with `Expand * into columns`,
+ * left to right: each time the first `*` that is left.
+ */
+function expandEach(text: string, count: number, options: StarExpansionOptions): string {
   let out = text;
-  for (const star of stars) {
-    const at = star + out.length - text.length;
+  for (let n = 0; n < count; n++) {
+    const at = out.indexOf('*', out.indexOf('lt ='));
     const one = expandStarRefactor(out, at, at, INDEX, options);
     assert.ok(one, `${out} @${at}`);
     out = applyEdits(out, one.edits);
@@ -529,7 +610,7 @@ test('Expand all * into columns: the edit equals the single expansions applied f
         assert.ok(all, statement);
         assert.equal(all.title, STAR_EXPANSION_ALL_TITLE);
         assert.equal(all.star, stars[0]);
-        assert.equal(applyEdits(text, all.edits), expandEach(text, stars, options), statement);
+        assert.equal(applyEdits(text, all.edits), expandEach(text, stars.length, options), statement);
       }
     }
   }
