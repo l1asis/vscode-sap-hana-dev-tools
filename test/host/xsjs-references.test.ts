@@ -56,6 +56,18 @@ test('XSJS: Rename and Find All References of a table start in a SQL string and 
   assert.deepEqual(shown(await vscode.commands.executeCommand<vscode.WorkspaceEdit>('vscode.executeDocumentRenameProvider', table.doc.uri, table.position, 'HAMPERS')), expected);
 });
 
+test('XSJS: Rename of a column starts in a SQL string and reaches it from the table', async () => {
+  const expected = ['db/xsjs/PARCELS.hdbtable:0:22 PARCEL_ID', 'web/parcels.xsjs:2:56 PARCEL_ID'];
+  const { doc, position } = await positionIn('web/parcels.xsjs', 'ID =');
+  const prepared = await eventually(async () => vscode.commands.executeCommand<{ range: vscode.Range; placeholder: string }>('vscode.prepareRename', doc.uri, position));
+  assert.equal(prepared.placeholder, 'ID');
+  assert.deepEqual(shown(await vscode.commands.executeCommand<vscode.WorkspaceEdit>('vscode.executeDocumentRenameProvider', doc.uri, position, 'PARCEL_ID')), expected);
+
+  await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+  const table = await positionIn('db/xsjs/PARCELS.hdbtable', 'ID INTEGER');
+  assert.deepEqual(shown(await vscode.commands.executeCommand<vscode.WorkspaceEdit>('vscode.executeDocumentRenameProvider', table.doc.uri, table.position, 'PARCEL_ID')), expected);
+});
+
 test('XSJS: a JavaScript variable still renames through TypeScript', async () => {
   const { doc, position } = await positionIn('web/parcels.xsjs', 'total');
   await vscode.window.showTextDocument(doc);
