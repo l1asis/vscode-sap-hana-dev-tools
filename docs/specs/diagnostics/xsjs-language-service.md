@@ -548,7 +548,7 @@ Find All References and Rename of `sql-intellisense.md` §8.10 read the `.xsjs` 
 
 | Place | Name | Match (§8.10) |
 | :--- | :--- | :--- |
-| a SQL string (§9.5) | the names of a SQL string literal (§8.10, language table) | needs confirmation: `Dynamic SQL string` |
+| a SQL string (§9.5) | the names of a SQL string literal (§8.10, language table), and the columns that it reads through the tables it names (§8.10 columns, strings) | needs confirmation: `Dynamic SQL string` |
 | the 2nd argument of `$importEntity` | the CDS entity or view `<namespace>::<path>` (§9.2 rule 3); a rename changes the last step of the path | as in a CDS file |
 | the 2nd argument of `$defineEntity`, the value of `$viaTable` | the table or view, read as a SQL name (§9.2 rule 4); a rename changes the name, not the schema | as in a SQL file |
 | the argument of `$getEntity`, the value of `$entity` and `$viaEntity` (§9.2 rule 5) | a name with `::`: the CDS entity or view of that full name, as the 2nd argument of `$importEntity`; a name with a `"`: as the 2nd argument of `$defineEntity`. A free entity name is no place. | as in a CDS file, or in a SQL file |
@@ -575,7 +575,7 @@ Find All References and Rename of `sql-intellisense.md` §8.10 read the `.xsjs` 
 - Entities that another library imports (`$.import("acme.shop", "model").Order`), parameters of functions, and elements in a callback (`orders.forEach(…)`).
 - Fields when the options rename or ignore some (§9.4 rule 6).
 - No diagnostic for an entity that the workspace does not have.
-- SQL strings: a statement that a variable holds is read where its literals are, without what is added to it elsewhere; a `+` before the first literal (`prefix + ' FROM t'`) is not followed back. The schema and procedure strings of `loadProcedure` of a `$.hdb` connection are not read. Columns are not renamed, as in §8.10.
+- SQL strings: a statement that a variable holds is read where its literals are, without what is added to it elsewhere; a `+` before the first literal (`prefix + ' FROM t'`) is not followed back. The schema and procedure strings of `loadProcedure` of a `$.hdb` connection are not read.
 
 ### 9.9 Tests
 
