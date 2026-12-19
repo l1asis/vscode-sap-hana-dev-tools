@@ -8,7 +8,15 @@ import { SchemaIndex } from '../src/analyzer/schema-index';
 import { format } from '../src/formatter/formatter';
 import { resolveOptions, type PartialFormatterOptions } from '../src/formatter/options';
 import { analyzeDocument } from '../src/analyzer/dispatch';
-import { expandStarRefactor, STAR_EXPANSION_TITLE, starExpansionActions, starExpansionOptions, type StarExpansionOptions } from '../src/sql/star-expansion';
+import {
+  expandAllStarsRefactor,
+  expandStarRefactor,
+  STAR_EXPANSION_ALL_TITLE,
+  STAR_EXPANSION_TITLE,
+  starExpansionActions,
+  starExpansionOptions,
+  type StarExpansionOptions,
+} from '../src/sql/star-expansion';
 
 const CALCULATION_VIEW = `<?xml version="1.0" encoding="UTF-8"?>
 <Calculation:scenario xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:Calculation="http://www.sap.com/ndb/BiModelCalculation.ecore" id="app::CV_SALES">
@@ -375,22 +383,20 @@ test('QuickFix of HANA-PERF-004: offered from every position of the range, with 
   assert.equal(fix.kind, 'quickfix');
 });
 
-test('QuickFix of HANA-PERF-004: the reported * of a qualified item, not the * at the cursor', () => {
-  const text = 'PROCEDURE p AS\nBEGIN\n  lt = SELECT o.*, c.* FROM orders o JOIN customers c ON c.id = o.customer_id;\nEND';
+test('QuickFix of HANA-PERF-004: the reported * of a qualified item when another star item cannot be expanded', () => {
+  const text = 'PROCEDURE p AS\nBEGIN\n  lt = SELECT o.*, m.* FROM orders o JOIN missing m ON m.id = o.id;\nEND';
   const diagnosed = selectStars(text);
   assert.equal(diagnosed.length, 1);
   assert.equal(text.slice(diagnosed[0].start, diagnosed[0].end), 'SELECT o.*');
-  // the cursor on `SELECT`: the QuickFix for `o.*`
+  // the cursor on `SELECT`: the QuickFix for `o.*` alone
   const atSelect = starExpansionActions(text, diagnosed[0].start, diagnosed[0].start, diagnosed, BOTH, INDEX, INLINE);
-  assert.deepEqual(atSelect.map((a) => a.kind), ['quickfix']);
-  assert.match(applyEdits(text, atSelect[0].edits), /SELECT o\.ID, o\.CUSTOMER_ID, o\.AMOUNT, c\.\* FROM/);
-  // the cursor on `c.*`, which the warning does not report: the QuickFix for `o.*` comes only with its diagnostic,
-  // and the refactor expands `c.*`
-  const cStar = text.indexOf('c.*') + 2;
-  const atC = starExpansionActions(text, cStar, cStar, diagnosed, BOTH, INDEX, INLINE);
-  assert.deepEqual(atC.map((a) => a.kind), ['quickfix', 'refactor']);
-  assert.match(applyEdits(text, atC[1].edits), /SELECT o\.\*, c\.ID, c\.NAME FROM/);
-  assert.equal(starExpansionActions(text, cStar, cStar, [], BOTH, INDEX, INLINE).length, 1);
+  assert.deepEqual(atSelect.map((a) => [a.kind, a.title]), [['quickfix', STAR_EXPANSION_TITLE]]);
+  assert.match(applyEdits(text, atSelect[0].edits), /SELECT o\.ID, o\.CUSTOMER_ID, o\.AMOUNT, m\.\* FROM/);
+  assert.equal(expandAllStarsRefactor(text, diagnosed[0].end - 1, INDEX, INLINE), null);
+  // the cursor on `m.*`, which the warning does not report: the QuickFix for `o.*` comes only with its diagnostic
+  const mStar = text.indexOf('m.*') + 2;
+  assert.deepEqual(starExpansionActions(text, mStar, mStar, diagnosed, BOTH, INDEX, INLINE).map((a) => a.kind), ['quickfix']);
+  assert.deepEqual(starExpansionActions(text, mStar, mStar, [], BOTH, INDEX, INLINE), []);
 });
 
 test('QuickFix of HANA-PERF-004: no refactor duplicate; the refactor for a * without the diagnostic', () => {
@@ -414,8 +420,11 @@ test('QuickFix of HANA-PERF-004: no refactor duplicate; the refactor for a * wit
   const text = 'PROCEDURE p AS\nBEGIN\n  lt = SELECT *, * FROM orders;\nEND';
   const second = text.lastIndexOf('*');
   assert.deepEqual(
-    starExpansionActions(text, second, second, selectStars(text), BOTH, INDEX, INLINE).map((a) => a.kind),
-    ['quickfix', 'refactor']
+    starExpansionActions(text, second, second, selectStars(text), BOTH, INDEX, INLINE).map((a) => [a.kind, a.title]),
+    [
+      ['quickfix', STAR_EXPANSION_ALL_TITLE],
+      ['refactor', STAR_EXPANSION_TITLE],
+    ]
   );
 });
 
@@ -453,15 +462,129 @@ test('QuickFix of HANA-PERF-004: not offered when the refactor would not be, or 
   assert.deepEqual(starExpansionActions(shifted, diagnosed[0].start, diagnosed[0].start, diagnosed, BOTH, INDEX, DEFAULTS), []);
 });
 
+/** The text after expanding the star items at `stars` one by one with `Expand * into columns`, left to right. */
+function expandEach(text: string, stars: readonly number[], options: StarExpansionOptions): string {
+  let out = text;
+  for (const star of stars) {
+    const at = star + out.length - text.length;
+    const one = expandStarRefactor(out, at, at, INDEX, options);
+    assert.ok(one, `${out} @${at}`);
+    out = applyEdits(out, one.edits);
+  }
+  return out;
+}
+
+const starsIn = (text: string, statement: string): number[] => {
+  const at = text.indexOf(statement);
+  return [...statement.matchAll(/\*/g)].map((m) => at + (m.index ?? 0));
+};
+
+test('Expand all * into columns: the QuickFix of a list with several star items, the single refactor beside it', () => {
+  const text = 'PROCEDURE p AS\nBEGIN\n  lt = SELECT o.*, c.* FROM orders o JOIN customers c ON c.id = o.customer_id;\nEND';
+  const diagnosed = selectStars(text);
+  assert.equal(diagnosed.length, 1);
+  const [oStar, cStar] = starsIn(text, 'o.*, c.*');
+  // the cursor on `SELECT`: the QuickFix for the whole list
+  const atSelect = starExpansionActions(text, diagnosed[0].start, diagnosed[0].start, diagnosed, BOTH, INDEX, INLINE);
+  assert.deepEqual(atSelect.map((a) => [a.kind, a.title, a.diagnostic]), [['quickfix', STAR_EXPANSION_ALL_TITLE, 0]]);
+  assert.equal(atSelect[0].star, oStar);
+  assert.equal(atSelect[0].edits.length, 1);
+  assert.match(applyEdits(text, atSelect[0].edits), /lt = SELECT o\.ID, o\.CUSTOMER_ID, o\.AMOUNT, c\.ID, c\.NAME FROM orders o/);
+  // on `o.*`, the end of the warning: the QuickFix, and the refactor for `o.*` alone
+  const atO = starExpansionActions(text, oStar, oStar, diagnosed, BOTH, INDEX, INLINE);
+  assert.deepEqual(atO.map((a) => [a.kind, a.title]), [
+    ['quickfix', STAR_EXPANSION_ALL_TITLE],
+    ['refactor', STAR_EXPANSION_TITLE],
+  ]);
+  assert.match(applyEdits(text, atO[1].edits), /SELECT o\.ID, o\.CUSTOMER_ID, o\.AMOUNT, c\.\* FROM/);
+  // on `c.*`, past the warning, the request holds no diagnostic: both refactors
+  const atC = starExpansionActions(text, cStar, cStar, [], BOTH, INDEX, INLINE);
+  assert.deepEqual(atC.map((a) => [a.kind, a.title]), [
+    ['refactor', STAR_EXPANSION_TITLE],
+    ['refactor', STAR_EXPANSION_ALL_TITLE],
+  ]);
+  assert.match(applyEdits(text, atC[0].edits), /SELECT o\.\*, c\.ID, c\.NAME FROM/);
+  assert.deepEqual(applyEdits(text, atC[1].edits), applyEdits(text, atSelect[0].edits));
+  // a request for refactors only on `o.*` gets both refactors; one for QuickFixes only, the QuickFix
+  assert.deepEqual(starExpansionActions(text, oStar, oStar, diagnosed, { quickfix: false, refactor: true }, INDEX, INLINE).map((a) => [a.kind, a.title]), [
+    ['refactor', STAR_EXPANSION_TITLE],
+    ['refactor', STAR_EXPANSION_ALL_TITLE],
+  ]);
+  assert.deepEqual(starExpansionActions(text, oStar, oStar, diagnosed, { quickfix: true, refactor: false }, INDEX, INLINE).map((a) => a.title), [STAR_EXPANSION_ALL_TITLE]);
+});
+
+test('Expand all * into columns: the edit equals the single expansions applied from left to right', () => {
+  for (const statement of [
+    'SELECT o.*, c.* FROM orders o JOIN customers c ON c.id = o.customer_id',
+    'SELECT o.id AS oid, o.*, 1 AS flag, c.* FROM orders o, customers c',
+    'SELECT *, o.* FROM orders o',
+    'SELECT DISTINCT c.*, o.* FROM orders o, customers c WHERE o.customer_id = c.id',
+    'SELECT x.*, y.* FROM odd x, odd y',
+  ]) {
+    const text = `PROCEDURE p AS\nBEGIN\n  lt = ${statement};\nEND`;
+    const stars = starsIn(text, statement);
+    for (const options of [INLINE, DEFAULTS, { ...DEFAULTS, commaPosition: 'leading' as const }, { ...INLINE, maxLineLength: 40 }]) {
+      for (const at of stars) {
+        const all = expandAllStarsRefactor(text, at, INDEX, options);
+        assert.ok(all, statement);
+        assert.equal(all.title, STAR_EXPANSION_ALL_TITLE);
+        assert.equal(all.star, stars[0]);
+        assert.equal(applyEdits(text, all.edits), expandEach(text, stars, options), statement);
+      }
+    }
+  }
+  const expandAll = (text: string): string | null => {
+    const all = expandAllStarsRefactor(text, text.indexOf('*'), INDEX, INLINE);
+    return all && applyEdits(text, all.edits);
+  };
+  assert.equal(
+    expandAll('SELECT o.id AS oid, o.*, 1 AS flag, c.* FROM orders o, customers c'),
+    'SELECT o.id AS oid, o.ID, o.CUSTOMER_ID, o.AMOUNT, 1 AS flag, c.ID, c.NAME FROM orders o, customers c'
+  );
+  // a statement that quotes its names quotes the columns of every item
+  assert.equal(
+    expandAll('SELECT "O".*, "C".* FROM orders "O", customers "C"'),
+    'SELECT "O"."ID", "O"."CUSTOMER_ID", "O"."AMOUNT", "C"."ID", "C"."NAME" FROM orders "O", customers "C"'
+  );
+});
+
+test('Expand all * into columns: not offered for one star item or a star item that cannot be expanded; other lists stay', () => {
+  assert.equal(expandAllStarsRefactor('SELECT * FROM orders', 7, INDEX, INLINE), null);
+  assert.equal(expandAllStarsRefactor('SELECT o.*, m.* FROM orders o, missing m', 9, INDEX, INLINE), null);
+  assert.equal(expandAllStarsRefactor('SELECT o.*, p.* FROM orders o, part p', 9, INDEX, INLINE), null);
+  // `at` must be the `*` of a star item
+  assert.equal(expandAllStarsRefactor('SELECT o.*, c.* FROM orders o, customers c', 7, INDEX, INLINE), null);
+  assert.equal(expandAllStarsRefactor('SELECT COUNT(*), o.*, c.* FROM orders o, customers c GROUP BY o.id', 13, INDEX, INLINE), null);
+  // star items of a subquery and of another branch belong to other lists
+  for (const [text, expected] of [
+    [
+      'SELECT *, * FROM orders UNION ALL SELECT * FROM orders',
+      'SELECT ID, CUSTOMER_ID, AMOUNT, ID, CUSTOMER_ID, AMOUNT FROM orders UNION ALL SELECT * FROM orders',
+    ],
+    [
+      'SELECT d.*, c.* FROM (SELECT * FROM orders) d, customers c',
+      'SELECT d.ID, d.CUSTOMER_ID, d.AMOUNT, c.ID, c.NAME FROM (SELECT * FROM orders) d, customers c',
+    ],
+  ] as const) {
+    const all = expandAllStarsRefactor(text, text.indexOf('*'), INDEX, INLINE);
+    assert.ok(all, text);
+    assert.equal(applyEdits(text, all.edits), expected);
+    assert.equal(expandAllStarsRefactor(text, text.lastIndexOf('*'), INDEX, INLINE), null, text);
+  }
+});
+
 test('QuickFix of HANA-PERF-004: the result has no warning for that *, and formatting it changes nothing', () => {
   const sources = [
+    'PROCEDURE p AS\nBEGIN\n  lt = SELECT o.*, c.* FROM orders o JOIN customers c ON c.id = o.customer_id WHERE o.amount > 0;\nEND',
+    'PROCEDURE p AS\nBEGIN\n  lt = SELECT o.id AS oid, o.*, 1 AS flag, c.* FROM orders o, customers c WHERE o.customer_id = c.id;\nEND',
+    'PROCEDURE p AS\nBEGIN\n  lt = SELECT DISTINCT *, * FROM orders;\nEND',
     PROCEDURE,
     'PROCEDURE p (OUT et TABLE (id BIGINT, name NVARCHAR(60))) AS\nBEGIN\n  et = SELECT c.* FROM customers c WHERE c.id > 0;\nEND',
     'FUNCTION f RETURNS TABLE (id BIGINT, customer_id INTEGER, amount DECIMAL(15, 2)) AS\nBEGIN\n  RETURN SELECT DISTINCT * FROM orders;\nEND',
   ];
   for (const embeddedQueryLayout of ['hanging', 'aligned', 'newLine'] as const) {
-    for (const commaPosition of ['trailing', 'leading'] as const) {
-      const o = resolveOptions({ embeddedQueryLayout, commaPosition });
+    for (const user of [{ commaPosition: 'trailing' }, { commaPosition: 'leading' }, { oneItemPerLine: [] }] as const) {
+      const o = resolveOptions({ embeddedQueryLayout, ...user });
       for (const source of sources) {
         const languageId = source.startsWith('FUNCTION') ? 'hdbfunction' : 'hdbprocedure';
         const formatted = format(source, o);
@@ -469,9 +592,10 @@ test('QuickFix of HANA-PERF-004: the result has no warning for that *, and forma
         assert.equal(diagnosed.length, 1, formatted);
         const [fix] = starExpansionActions(formatted, diagnosed[0].start, diagnosed[0].start, diagnosed, BOTH, INDEX, starExpansionOptions(o));
         assert.equal(fix?.kind, 'quickfix', formatted);
+        assert.equal(fix.title, (formatted.match(/\*/g) ?? []).length > 1 ? STAR_EXPANSION_ALL_TITLE : STAR_EXPANSION_TITLE);
         const fixed = applyEdits(formatted, fix.edits);
         assert.deepEqual(selectStars(fixed, languageId), [], fixed);
-        assert.equal(format(fixed, o), fixed, `${embeddedQueryLayout} ${commaPosition}\n${fixed}`);
+        assert.equal(format(fixed, o), fixed, `${embeddedQueryLayout} ${JSON.stringify(user)}\n${fixed}`);
       }
     }
   }
