@@ -1,7 +1,8 @@
 /**
  * The places of one file that name database objects, and how each is rewritten when the object gets another name
  * `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`. Reads SQL and SQLScript, the SQL in string literals and Classic values, CDS, JSON
- * configurations, roles, the data sources of calculation views, and the SQL strings and XSDS calls of XSJS code. What a name refers to is decided in
+ * configurations, roles, the data sources of calculation views, the SQL strings and XSDS calls of XSJS code, OData
+ * services, table data, table imports and analytic privileges. What a name refers to is decided in
  * `object-references.ts`. Pure: no `vscode` import.
  * Spec: docs/specs/diagnostics/sql-intellisense.md §8.10, xsjs-language-service.md §9.6.
  */
@@ -19,11 +20,12 @@ import { staticStringLiterals, staticStringRunEnd } from '../analyzer/string-lit
 import { classicKvEmbeddedSql } from '../analyzer/syntax';
 import { parseXmlTree, type XmlElementNode } from '../analyzer/xml-parser';
 import { cdsTokenize, type CdsToken } from '../formatter/cds';
-import { kvTokenize } from '../formatter/classic-kv';
+import { kvTokenize, type KvToken } from '../formatter/classic-kv';
 import { isKeyValueArtifact } from '../formatter/detect';
 import { isClassicHdbrole, roleTokenize, type RoleToken } from '../formatter/hdbrole';
 import { KEYWORDS, RESERVED, TYPES } from '../formatter/keywords';
 import type { Token } from '../formatter/tokenizer';
+import { xsodataTokenize, type XsodataToken } from '../formatter/xsodata';
 import { findEntityCalls, TABLE_NAME, type EntityCall } from '../xsjs/entities';
 import { scanJsTokens } from '../xsjs/js-view';
 import { decodeStringArgument, encodeJsString, findSqlStrings, type JsText } from '../xsjs/sql-strings';
@@ -41,8 +43,13 @@ const GRANTS: ReadonlySet<string> = new Set(['hdbgrants', 'hdbrevokes']);
 /** XSJS code `[XSC]` `[XSA]`: its SQL strings and XSDS calls (xsjs-language-service.md §9.6). */
 export const XSJS_LANGUAGES: ReadonlySet<string> = new Set(['xsjs', 'xsjslib']);
 
+/** Files that name objects and define none: OData services, table data, table imports, analytic privileges (§8.10). */
+const CONSUMERS: ReadonlySet<string> = new Set(['xsodata', 'hdbtabledata', 'hdbti', 'hdbanalyticprivilege']);
+
 /** The languages whose files are read (§8.10 scan). */
-export const OBJECT_SITE_LANGUAGES: readonly string[] = [...new Set([...SQL, ...CDS, ...CALCULATION_VIEWS, ...KEYED, ...TARGETED, ...GRANTS, 'hdbrole', ...XSJS_LANGUAGES])];
+export const OBJECT_SITE_LANGUAGES: readonly string[] = [
+  ...new Set([...SQL, ...CDS, ...CALCULATION_VIEWS, ...KEYED, ...TARGETED, ...GRANTS, 'hdbrole', ...XSJS_LANGUAGES, ...CONSUMERS]),
+];
 
 export interface SiteFile {
   /** The URI or another key, as in the index. */
@@ -104,7 +111,7 @@ export interface ObjectSite {
   readonly using?: true;
 }
 
-/** `<package>:<file>.<suffix>` of a Classic role: a file of the repository. */
+/** `<package>:<file>.<suffix>` of a Classic role, `"<package>/<file>.<suffix>"` of an OData service: a file of the repository. */
 export interface FileSite {
   readonly package: string;
   /** Without the suffix. */
@@ -620,9 +627,31 @@ function xmlName(text: string, t: SiteRange): { name: string; written: WrittenNa
 /** `/<package>/calculationviews/<view>`. */
 const REPOSITORY_URI = /^\/([^/]+)\/(?:calculationviews|attributeviews|analyticviews)\/([^/]+)$/;
 
+/** The view that the text of a `<resourceUri>` or a `<modelUri>` names: `<package>::<view>`, or a repository path `[XSC]`. */
+function viewUriSite(text: string, node: XmlElementNode): ObjectSite | undefined {
+  if (node.selfClosing) return undefined;
+  const inner = text.slice(node.openTagEnd, node.end);
+  const content = inner.slice(0, Math.max(inner.indexOf('<'), 0));
+  const uri = content.trim();
+  const start = node.openTagEnd + content.indexOf(uri);
+  const { name, written } = xmlName(text, { start, end: start + uri.length });
+  const repository = REPOSITORY_URI.exec(name);
+  const ref = repository ? { schema: REPOSITORY_SCHEMA, name: `${repository[1]}/${repository[2]}` } : name && !name.startsWith('/') ? { name } : undefined;
+  return ref && { ref, written };
+}
+
+/** Calls `visit` on every element of the XML `text`. */
+function eachElement(text: string, visit: (node: XmlElementNode) => void): void {
+  const walk = (node: XmlElementNode): void => {
+    visit(node);
+    node.children.forEach(walk);
+  };
+  parseXmlTree(text).roots.forEach(walk);
+}
+
 /** The objects of the data sources (workspace-index.md §2.11). */
 function calculationViewSites({ text }: SiteFile, out: ObjectSite[]): void {
-  const visit = (node: XmlElementNode): void => {
+  eachElement(text, (node) => {
     if (node.tagName === 'columnObject') {
       const attribute = node.attrMap.get('columnObjectName');
       const schema = node.attrMap.get('schemaName')?.value;
@@ -630,19 +659,173 @@ function calculationViewSites({ text }: SiteFile, out: ObjectSite[]): void {
         const { name, written } = xmlName(text, { start: attribute.valueStart + 1, end: attribute.valueEnd - 1 });
         out.push({ ref: { ...(schema ? { schema } : {}), name }, written });
       }
-    } else if (node.tagName === 'resourceUri' && !node.selfClosing) {
-      const inner = text.slice(node.openTagEnd, node.end);
-      const content = inner.slice(0, Math.max(inner.indexOf('<'), 0));
-      const uri = content.trim();
-      const start = node.openTagEnd + content.indexOf(uri);
-      const { name, written } = xmlName(text, { start, end: start + uri.length });
-      const repository = REPOSITORY_URI.exec(name);
-      const ref = repository ? { schema: REPOSITORY_SCHEMA, name: `${repository[1]}/${repository[2]}` } : name && !name.startsWith('/') ? { name } : undefined;
-      if (ref) out.push({ ref, written });
+    } else if (node.tagName === 'resourceUri') {
+      const site = viewUriSite(text, node);
+      if (site) out.push(site);
     }
-    node.children.forEach(visit);
+  });
+}
+
+// ---- analytic privileges `[XSA]` `[HDI]` `[CLOUD]` ---------------------------------------------------------------
+
+/** The secured models: `modelUri` without wildcards, whose text is a pattern (artifacts/analytic-privileges.md §5.1). */
+function analyticPrivilegeSites({ text }: SiteFile, out: ObjectSite[]): void {
+  eachElement(text, (node) => {
+    if (node.tagName !== 'modelUri' || node.attrMap.get('useWildCards')?.value.trim().toLowerCase() === 'true') return;
+    const site = viewUriSite(text, node);
+    if (site) out.push(site);
+  });
+}
+
+// ---- OData services `[XSC]` `[XSA]` --------------------------------------------------------------------------------
+
+/** `"<package>/<file>.<suffix>"`: a file of the repository. */
+const REPOSITORY_FILE = /^(.+)\/([^/]+)(\.[^./]+)$/;
+/** `"<package>:<file>.xsjslib::<function>"`: an XSJS exit, no procedure. */
+const XSJS_EXIT = /(?:^|[^:]):(?!:)/;
+const EVENT_TYPES: ReadonlySet<string> = new Set(['before', 'after', 'precommit', 'postcommit', 'for']);
+
+/**
+ * `w` with an edit that also writes `as "<old>"` after the object string, which ends at `end`: an entity without `as`
+ * names its entity set after its object, and keeps that name (§8.10 OData entity sets).
+ */
+function keepEntitySet(text: string, w: WrittenName, end: number, old: string): WrittenName {
+  const escape = (s: string): string => s.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  return {
+    ...w,
+    edit: (length, next) => {
+      const e = w.edit(length, next);
+      return { start: e.start, end, newText: `${e.newText}${text.slice(e.end, end)} as "${escape(old)}"` };
+    },
   };
-  parseXmlTree(text).roots.forEach(visit);
+}
+
+/**
+ * The objects of the entity sets, the link tables after `over`, and the procedures of the modification exits
+ * (grammars/xsodata.md §5). An entity in the form `"<package>/<file>.<suffix>"` names a file.
+ */
+function odataSites({ text }: SiteFile, out: ObjectSite[], files: FileSite[]): void {
+  const toks = xsodataTokenize(text).filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
+  const word = (t: XsodataToken | undefined): string => (t?.type === 'word' ? t.text.toLowerCase() : '');
+  const isString = (t: XsodataToken | undefined): t is XsodataToken => t?.type === 'string' && t.end - t.start >= 2 && text[t.end - 1] === '"';
+  const value = (t: XsodataToken): EmbeddedSql => unescapeKvString(text, t.start, t.end, '');
+
+  /** The object at `k`, as an entity set (`entity`) or a link table. */
+  const object = (k: number, entity: boolean): void => {
+    const schema = isString(toks[k]) && toks[k + 1]?.text === '.' && isString(toks[k + 2]) ? toks[k] : undefined;
+    const t = schema ? toks[k + 2] : toks[k];
+    if (!isString(t)) return;
+    const emb = value(t);
+    const name = emb.sql;
+    if (!name) return;
+    const named = entity && word(toks[schema ? k + 3 : k + 1]) !== 'as';
+    const file = schema || name.includes('::') ? null : REPOSITORY_FILE.exec(name);
+    if (file) {
+      const [, pkg, base, suffix] = file;
+      const at = pkg.length + 1;
+      const written = bare({ start: at, end: at + base.length }, true, (next) => next.name, within(text, emb, FILE));
+      files.push({ package: pkg, base, suffix, written: named ? keepEntitySet(text, written, t.end, base) : written });
+      return;
+    }
+    if (!schema && name.includes('/')) return;
+    const written = stringName(text, t);
+    const ref: ObjectReference = { ...(schema ? { schema: value(schema).sql } : {}), name };
+    const at = name.lastIndexOf('::');
+    out.push({ ref, written: named ? keepEntitySet(text, written, t.end, at >= 0 ? name.slice(at + 2) : name) : written });
+  };
+  /** A procedure of an exit. */
+  const action = (t: XsodataToken | undefined): void => {
+    if (!isString(t)) return;
+    const name = value(t).sql;
+    if (name && !XSJS_EXIT.test(name)) out.push({ ref: { name }, written: stringName(text, t) });
+  };
+
+  const service = toks.findIndex((t, i) => word(t) === 'service' && toks.slice(i + 1).some((n) => n.text === '{'));
+  if (service < 0) return;
+  let depth = 0;
+  let events = -1;
+  let parens = 0;
+  let entry = true;
+  for (let i = toks.findIndex((t, k) => k > service && t.text === '{') + 1; i < toks.length && depth >= 0; i++) {
+    const t = toks[i];
+    if (t.text === '{') depth++;
+    else if (t.text === '}') depth--;
+    else if (t.text === '(') parens++;
+    else if (t.text === ')' && --parens < events) events = -1;
+    if (depth > 0) continue;
+    if (t.text === ';') {
+      entry = true;
+      continue;
+    }
+    if (entry) {
+      entry = false;
+      const k = word(t) === 'entity' ? i + 1 : i;
+      if (isString(toks[k])) object(k, true);
+      continue;
+    }
+    const w = word(t);
+    if (w === 'over') object(i + 1, false);
+    else if (w === 'using') action(toks[i + 1]);
+    else if (w === 'events' && toks[i + 1]?.text === '(') events = parens + 1;
+    else if (events >= 0 && parens === events && EVENT_TYPES.has(w)) action(toks[i + 1]);
+  }
+}
+
+// ---- table data and table imports ----------------------------------------------------------------------------------
+
+/** `target_table` of each import, read as tabledata-rules.md §2.2 does `[XSA]` `[HDI]` `[CLOUD]`. */
+function tableDataSites({ text }: SiteFile, out: ObjectSite[]): void {
+  const root = parseJsonAst(text);
+  const imports = root?.kind === 'object' ? findObjectProp(root, 'imports')?.value : undefined;
+  if (imports?.kind !== 'array') return;
+  for (const item of imports.items) {
+    const target = item.kind === 'object' ? stringAt(item, 'target_table') : undefined;
+    const name = target && String(target.value);
+    if (!target || !name || name.startsWith('#')) continue;
+    if (!name.includes('"')) {
+      const written = stringName(text, target);
+      // a value with a `"` reads as a SQL name: a new name with one is written as such
+      const edit = (length: number, next: NewName): SiteEdit =>
+        next.name.includes('"')
+          ? { start: written.start + 1, end: written.end - 1, newText: JSON.stringify(`"${double(name.slice(0, name.length - length) + next.name)}"`).slice(1, -1) }
+          : written.edit(length, next);
+      out.push({ ref: { name }, written: { ...written, edit } });
+      continue;
+    }
+    // a SQL name: `"SALES"."demo::ORDERS"`
+    const emb = unescapeKvString(text, target.start, target.end, '');
+    const site = sqlName(emb.sql, sqlCodeTokens(sqlScriptSymbolsOf(emb.sql)), within(text, emb, FILE));
+    // the place is the JSON string, as for a value without quotes
+    if (site) out.push({ ...site, written: { ...site.written, start: target.start, end: target.end } });
+  }
+}
+
+/** `table` with the `schema` of its entry, `hdbtable` and `cdstable` of each entry of a table import `[XSC]`. */
+function tableImportSites({ text }: SiteFile, out: ObjectSite[]): void {
+  const tokens = kvTokenize(text).filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
+  const entries: Map<string, KvToken>[] = [];
+  const emit = (entry: ReadonlyMap<string, KvToken> | undefined): void => {
+    const value = (key: string): string | undefined => {
+      const t = entry?.get(key);
+      return t && unescapeKvString(text, t.start, t.end, '').sql;
+    };
+    for (const key of ['table', 'hdbtable', 'cdstable']) {
+      const t = entry?.get(key);
+      const name = value(key);
+      if (!t || !name) continue;
+      const schema = key === 'table' ? value('schema') : undefined;
+      out.push({ ref: { ...(schema ? { schema } : {}), name }, written: stringName(text, t) });
+    }
+  };
+  tokens.forEach((t, i) => {
+    if (t.text === '{') entries.push(new Map());
+    else if (t.text === '}') emit(entries.pop());
+    else if (t.type === 'string' && tokens[i - 1]?.text === '=' && tokens[i - 2]?.type === 'ident' && entries.length > 0) {
+      entries[entries.length - 1].set(tokens[i - 2].text.toLowerCase(), t);
+    }
+  });
+  // an entry that is not closed
+  entries.forEach(emit);
 }
 
 // ---- CDS -----------------------------------------------------------------------------------------------------------
@@ -905,6 +1088,10 @@ export function readObjectSites(file: SiteFile): ObjectSites {
   else if (CALCULATION_VIEWS.has(languageId)) calculationViewSites(file, sites);
   else if (languageId === 'hdbrole' && isClassicHdbrole(text)) roleSites(file, sites, files);
   else if (XSJS_LANGUAGES.has(languageId)) xsjsSites(file, sites);
+  else if (languageId === 'xsodata') odataSites(file, sites, files);
+  else if (languageId === 'hdbtabledata') tableDataSites(file, sites);
+  else if (languageId === 'hdbti') tableImportSites(file, sites);
+  else if (languageId === 'hdbanalyticprivilege') analyticPrivilegeSites(file, sites);
   else if (!SQL.has(languageId)) jsonSites(file, sites);
   else if (isKeyValueArtifact(text)) classicSites(file, sites);
   else new SqlSiteReader(text, FILE, sites).read();
