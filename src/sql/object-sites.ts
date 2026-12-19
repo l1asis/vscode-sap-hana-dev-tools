@@ -85,6 +85,8 @@ export interface WrittenName extends SiteRange {
   part(length: number): SiteRange;
   /** Replaces the last `length` characters. */
   edit(length: number, next: NewName): SiteEdit;
+  /** The name alone, when `edit` writes more than the name: an OData entity set keeps its name with `as`. */
+  readonly plain?: WrittenName;
 }
 
 /** `<name> =>` of a call. */
@@ -97,9 +99,34 @@ export interface ParameterLabel {
 /** Why a name only may be the object: in a string, in the schema of a grantor, or not in an object position (§8.10). */
 export type SiteDoubt = 'dynamic' | 'grantor' | 'position';
 
+/**
+ * What a place of an artifact file names, for completion (workspace-index.md §6.12): a CDS `using`, association
+ * target or view source; a data source of a calculation view (`resourceUri`, `columnObjectName`); the target or the
+ * key of a synonym or a configuration; an object privilege; an OData entity set, link table or procedure; a table of a
+ * table import (`table`, `hdbtable`, `cdstable`); a secured model of an analytic privilege.
+ */
+export type SitePlace =
+  | 'cdsUsing'
+  | 'cdsTarget'
+  | 'cdsSource'
+  | 'dataSource'
+  | 'columnObject'
+  | 'target'
+  | 'configKey'
+  | 'privilege'
+  | 'entitySet'
+  | 'linkTable'
+  | 'procedure'
+  | 'importTable'
+  | 'hdbtable'
+  | 'cdstable'
+  | 'model';
+
 export interface ObjectSite {
   readonly ref: ObjectReference;
   readonly written: WrittenName;
+  /** The place of a name in an artifact file. */
+  readonly place?: SitePlace;
   /** The place stands for the object under an alias: it keeps its text. */
   readonly alias?: true;
   readonly doubt?: SiteDoubt;
@@ -576,12 +603,12 @@ function jsonSites({ text, languageId }: SiteFile, out: ObjectSite[]): void {
     return;
   }
   for (const p of root.properties) {
-    if (KEYED.has(languageId) && p.key) out.push({ ref: { name: p.key }, written: stringName(text, { start: p.keyStart, end: p.keyEnd }) });
+    if (KEYED.has(languageId) && p.key) out.push({ ref: { name: p.key }, written: stringName(text, { start: p.keyStart, end: p.keyEnd }), place: 'configKey' });
     const target = TARGETED.has(languageId) && p.value.kind === 'object' ? findObjectProp(p.value, 'target')?.value : undefined;
     // an object of another database, or of a schema that the file does not say
     if (target?.kind !== 'object' || ['database', 'logical_schema', 'remote'].some((key) => findObjectProp(target, key))) continue;
     const site = jsonReference(text, target, 'object', true);
-    if (site) out.push(site);
+    if (site) out.push({ ...site, place: 'target' });
   }
 }
 
@@ -597,7 +624,7 @@ function privilegeSites(node: JsonAstNode, grants: boolean, text: string, out: O
     for (const item of value.items) {
       if (item.kind !== 'object' || findObjectProp(item, 'pattern_mode')) continue;
       const site = jsonReference(text, item, 'name', grants);
-      if (site) out.push({ ...site, ...(grants && site.ref.schema === undefined ? { doubt: 'grantor' as const } : {}) });
+      if (site) out.push({ ...site, place: 'privilege', ...(grants && site.ref.schema === undefined ? { doubt: 'grantor' as const } : {}) });
     }
   }
 }
@@ -618,7 +645,7 @@ function roleSites({ text }: SiteFile, out: ObjectSite[], files: FileSite[]): vo
       const t = toks[k];
       if (catalog) {
         const schema = k > first ? { schema: normalizeNamePart(toks[k - 2].text) } : {};
-        out.push({ ref: { ...schema, name: normalizeNamePart(t.text) }, written: t.type === 'qident' ? quotedName(text, t) : bare(t, false, sqlWord) });
+        out.push({ ref: { ...schema, name: normalizeNamePart(t.text) }, written: t.type === 'qident' ? quotedName(text, t) : bare(t, false, sqlWord), place: 'privilege' });
       } else if (toks[k + 1]?.type === 'colon' && named(toks[k + 2]) && toks[k + 1].end === toks[k + 2].start) {
         // `demo.app:P_INIT.hdbprocedure`
         const from = k + 2;
@@ -687,11 +714,11 @@ function calculationViewSites({ text }: SiteFile, out: ObjectSite[]): void {
       const schema = node.attrMap.get('schemaName')?.value;
       if (attribute?.value) {
         const { name, written } = xmlName(text, { start: attribute.valueStart + 1, end: attribute.valueEnd - 1 });
-        out.push({ ref: { ...(schema ? { schema } : {}), name }, written });
+        out.push({ ref: { ...(schema ? { schema } : {}), name }, written, place: 'columnObject' });
       }
     } else if (node.tagName === 'resourceUri') {
       const site = viewUriSite(text, node);
-      if (site) out.push(site);
+      if (site) out.push({ ...site, place: 'dataSource' });
     }
   });
 }
@@ -703,7 +730,7 @@ function analyticPrivilegeSites({ text }: SiteFile, out: ObjectSite[]): void {
   eachElement(text, (node) => {
     if (node.tagName !== 'modelUri' || node.attrMap.get('useWildCards')?.value.trim().toLowerCase() === 'true') return;
     const site = viewUriSite(text, node);
-    if (site) out.push(site);
+    if (site) out.push({ ...site, place: 'model' });
   });
 }
 
@@ -727,6 +754,7 @@ function keepEntitySet(text: string, w: WrittenName, end: number, old: string): 
       const e = w.edit(length, next);
       return { start: e.start, end, newText: `${e.newText}${text.slice(e.end, end)} as "${escape(old)}"` };
     },
+    plain: w,
   };
 }
 
@@ -761,13 +789,13 @@ function odataSites({ text }: SiteFile, out: ObjectSite[], files: FileSite[]): v
     const written = stringName(text, t);
     const ref: ObjectReference = { ...(schema ? { schema: value(schema).sql } : {}), name };
     const at = name.lastIndexOf('::');
-    out.push({ ref, written: named ? keepEntitySet(text, written, t.end, at >= 0 ? name.slice(at + 2) : name) : written });
+    out.push({ ref, written: named ? keepEntitySet(text, written, t.end, at >= 0 ? name.slice(at + 2) : name) : written, place: entity ? 'entitySet' : 'linkTable' });
   };
   /** A procedure of an exit. */
   const action = (t: XsodataToken | undefined): void => {
     if (!isString(t)) return;
     const name = value(t).sql;
-    if (name && !XSJS_EXIT.test(name)) out.push({ ref: { name }, written: stringName(text, t) });
+    if (name && !XSJS_EXIT.test(name)) out.push({ ref: { name }, written: stringName(text, t), place: 'procedure' });
   };
 
   const service = toks.findIndex((t, i) => word(t) === 'service' && toks.slice(i + 1).some((n) => n.text === '{'));
@@ -870,18 +898,25 @@ export function tableImportEntries(text: string): TableImportEntry[] {
   return [...out, ...open];
 }
 
+/** The keys of an entry of a table import that name its table, and the place of each. */
+const IMPORT_KEYS = [
+  ['table', 'importTable'],
+  ['hdbtable', 'hdbtable'],
+  ['cdstable', 'cdstable'],
+] as const;
+
 /** The tables of the entry: `table` with the `schema` of the entry, `hdbtable`, `cdstable`. */
-export function tableImportTargets(text: string, entry: TableImportEntry): { ref: ObjectReference; written: WrittenName }[] {
+export function tableImportTargets(text: string, entry: TableImportEntry): { ref: ObjectReference; written: WrittenName; place: SitePlace }[] {
   const value = (key: string): string | undefined => {
     const t = entry.values.get(key);
     return t && unescapeKvString(text, t.start, t.end, '').sql;
   };
-  return ['table', 'hdbtable', 'cdstable'].flatMap((key) => {
+  return IMPORT_KEYS.flatMap(([key, place]) => {
     const t = entry.values.get(key);
     const name = value(key);
     if (!t || !name) return [];
     const schema = key === 'table' ? value('schema') : undefined;
-    return [{ ref: { ...(schema ? { schema } : {}), name }, written: stringName(text, t) }];
+    return [{ ref: { ...(schema ? { schema } : {}), name }, written: stringName(text, t), place }];
   });
 }
 
@@ -910,6 +945,7 @@ interface CdsReferenceSite {
   readonly view?: number;
   /** The name of a `using` declaration. */
   readonly using?: true;
+  readonly place?: SitePlace;
 }
 
 export function cdsWritten(text: string, t: CdsToken): WrittenName {
@@ -939,6 +975,11 @@ class CdsSiteReader {
   read(): void {
     this.walk();
     for (const r of this.references) this.resolve(r);
+  }
+
+  /** The names that the `using` declarations bring in, and what each stands for. */
+  usingNames(): ReadonlyMap<string, string> {
+    return new Map([...this.usings].map(([alias, { full }]) => [alias, full]));
   }
 
   /** The name at `i`, which `cdsPath` reads. */
@@ -1033,7 +1074,8 @@ class CdsSiteReader {
       const related = (prev === 'to' && (prev2?.text === ']' || /^(?:association|composition)$/.test(lower(prev2)))) || (prev === 'entity' && lower(prev2) === 'via');
       const typed = view < 0 && ((before?.text === ':' && !/^(?:association|composition)$/.test(w) && !(w === 'type' && lower(toks[i + 1]) === 'of')) || (prev === 'of' && lower(prev2) === 'type'));
       if (source || related || typed) {
-        this.references.push({ name, scope, catalog: !typed, ...(source && lower(toks[name.next]) !== 'as' ? { view } : {}) });
+        const place = source ? 'cdsSource' : related ? 'cdsTarget' : undefined;
+        this.references.push({ name, scope, catalog: !typed, ...(source && lower(toks[name.next]) !== 'as' ? { view } : {}), ...(place ? { place } : {}) });
         i = name.next - 1;
       } else if (view >= 0 && name.steps.length > 1 && name.namespace === undefined) {
         this.paths.push({ name, view });
@@ -1050,7 +1092,7 @@ class CdsSiteReader {
     const full = (name.namespace !== undefined ? `${name.namespace}::` : '') + name.steps.join('.');
     const renamed = isCdsName(as);
     this.usings.set(renamed ? cdsName(as) : name.steps[name.steps.length - 1], { full, renamed });
-    this.references.push({ name, scope: [], catalog: true, using: true });
+    this.references.push({ name, scope: [], catalog: true, using: true, place: 'cdsUsing' });
     return renamed ? name.next + 2 : name.next;
   }
 
@@ -1077,6 +1119,7 @@ class CdsSiteReader {
         written: cdsWritten(this.text, t),
         ...(alias ? { alias: true as const } : {}),
         ...(reference.using ? { using: true as const } : {}),
+        ...(reference.place ? { place: reference.place } : {}),
       });
     };
     // each step may end the name of an object: `type of Order.customer` names `Order`
@@ -1090,6 +1133,16 @@ class CdsSiteReader {
       if (p.view === reference.view && p.name.steps[0] === steps[steps.length - 1]) add(found.full, p.name.tokens[0], steps.length === 1 && !!found.alias);
     }
   }
+}
+
+/**
+ * The names that the `using` declarations of the CDS text `text` bring into the file: the alias, or the last step,
+ * and the full name it stands for (`<namespace>::<path>`).
+ */
+export function cdsUsings(text: string): ReadonlyMap<string, string> {
+  const reader = new CdsSiteReader(text, []);
+  reader.read();
+  return reader.usingNames();
 }
 
 // ---- XSJS code `[XSC]` `[XSA]` ----------------------------------------------------------------------------------------

@@ -386,7 +386,8 @@ export interface WorkspaceCompletion {
   readonly replaceEnd: number;
 }
 
-function kindOf(o: IndexedObject): WorkspaceCompletion['kind'] {
+/** The kind of the completion item of an object (§6.2 item). */
+export function completionKindOf(o: IndexedObject): WorkspaceCompletion['kind'] {
   if (o.kind === 'procedure' || o.kind === 'function') return 'function';
   if (o.kind === 'library') return 'module';
   if (o.kind === 'sequence') return 'variable';
@@ -618,7 +619,7 @@ function objectCandidates(
     label: full,
     insertText: referenceText(index, object, schema !== undefined),
     filterText,
-    kind: kindOf(object),
+    kind: completionKindOf(object),
     detail: detailOf(index, object),
     documentation: objectCard(index, object, systemView),
     replaceStart: frag.start,

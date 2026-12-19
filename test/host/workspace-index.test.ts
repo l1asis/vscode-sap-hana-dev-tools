@@ -133,6 +133,27 @@ test('Go to Definition opens the defining file at the object name', async () => 
   await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
 });
 
+test('in artifact files, Go to Definition, hover and completion reach the table of a closed file', async () => {
+  // documents that are no files, so they add nothing to the index; no case before opens INVOICES.hdbtable
+  const service = await vscode.workspace.openTextDocument({ language: 'xsodata', content: 'service {\n  "INVOICES" as "Invoices";\n}\n' });
+  const name = service.positionAt(service.getText().indexOf('INVOICES') + 2);
+  const locations = await vscode.commands.executeCommand<vscode.Location[]>('vscode.executeDefinitionProvider', service.uri, name);
+  const at = (r: vscode.Range): string => `${r.start.line}:${r.start.character}-${r.end.line}:${r.end.character}`;
+  assert.deepEqual(locations.map((l) => `${vscode.workspace.asRelativePath(l.uri)} ${at(l.range)}`), ['db/src/INVOICES.hdbtable 0:13-0:21']);
+
+  const hovers = await vscode.commands.executeCommand<vscode.Hover[]>('vscode.executeHoverProvider', service.uri, name);
+  const text = hovers.flatMap((h) => h.contents.map((c) => (typeof c === 'string' ? c : c.value))).join('\n');
+  assert.match(text, /TABLE INVOICES \(\n {2}INVOICE_ID INTEGER NOT NULL,  -- key/);
+  assert.match(text, /_Workspace table_ · `db\/src\/INVOICES\.hdbtable`/);
+
+  const role = await vscode.workspace.openTextDocument({ language: 'hdbrole', content: '{ "role": { "name": "r", "object_privileges": [{ "name": "", "type": "TABLE" }] } }' });
+  const list = await vscode.commands.executeCommand<vscode.CompletionList>('vscode.executeCompletionItemProvider', role.uri, role.positionAt(role.getText().indexOf('""') + 1));
+  const invoices = list.items.find((i) => labelOf(i) === 'INVOICES');
+  assert.ok(invoices, list.items.map(labelOf).join(', '));
+  assert.equal(invoices.detail, 'table · 2 columns · db/src/INVOICES.hdbtable');
+  assert.equal(invoices.insertText, 'INVOICES');
+});
+
 test('the Generate refactors put the statement after the statement of the name, or in a new document for an artifact', async () => {
   const actionsAt = (doc: vscode.TextDocument, needle: string): Promise<vscode.CodeAction[]> =>
     eventually(async () => {

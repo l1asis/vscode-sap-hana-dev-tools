@@ -38,13 +38,16 @@ import {
   findWorkspaceDefinitions,
   workspaceDocumentSymbols,
   workspaceSymbols,
+  type WorkspaceLocation,
   type WorkspaceObjectSymbol,
   type WorkspaceSymbol,
 } from './workspace-intellisense';
 import { OBJECT_SITE_LANGUAGES, XSJS_LANGUAGES } from './object-sites';
+import { ARTIFACT_OBJECT_LANGUAGES, artifactCompletions, artifactDefinitions, artifactHover } from './artifact-objects';
+import { systemViewReader } from './object-intellisense';
 import { currentXsjsMode } from '../xsjs/mode';
 import { ObjectHierarchyHost } from './vscode-object-hierarchy';
-import { ObjectReferenceHost } from './vscode-object-references';
+import { ObjectReferenceHost, openFile } from './vscode-object-references';
 import { registerWorkspaceSchemaIndex, systemObjectsMode, type WorkspaceSchemaIndex } from './vscode-schema-index';
 import { tableDataCompletions, tableDataDefinitions, tableDataHover } from './tabledata-intellisense';
 
@@ -245,6 +248,7 @@ export function registerSqlIntelliSense(languages: readonly LanguageContribution
     ...registerStatementGenerator(signatureSelector, activeSchemaIndex, SQL_LANGUAGE_SET),
     ...registerWorkspaceIndexProviders(signatureSelector),
     ...registerTableDataProviders(),
+    ...registerArtifactObjectProviders(),
     ...schemaIndex.disposables,
     ...objectReferences.disposables,
   ];
@@ -522,25 +526,78 @@ function registerTableDataProviders(): vscode.Disposable[] {
     },
   };
   const definitionProvider: vscode.DefinitionProvider = {
-    async provideDefinition(document, position, token) {
+    provideDefinition(document, position, token) {
       const host = activeSchemaIndex();
       if (!host || token.isCancellationRequested) return undefined;
-      const out: vscode.Location[] = [];
-      for (const loc of tableDataDefinitions(document.getText(), document.offsetAt(position), host.index, document.uri.toString())) {
-        if (token.isCancellationRequested) return undefined;
-        const uri = loc.file === undefined ? document.uri : vscode.Uri.parse(loc.file);
-        try {
-          const target = uri.toString() === document.uri.toString() ? document : await vscode.workspace.openTextDocument(uri);
-          out.push(new vscode.Location(uri, new vscode.Range(target.positionAt(loc.start), target.positionAt(loc.end))));
-        } catch {
-          // the file is gone; the watcher removes its objects
-        }
-      }
-      return out;
+      return locationsOf(document, tableDataDefinitions(document.getText(), document.offsetAt(position), host.index, document.uri.toString()), token);
     },
   };
   return [
     vscode.languages.registerCompletionItemProvider(selector, completionProvider, '"'),
+    vscode.languages.registerHoverProvider(selector, hoverProvider),
+    vscode.languages.registerDefinitionProvider(selector, definitionProvider),
+  ];
+}
+
+/** The locations `found` of the providers of the index; `undefined` when cancelled. A file that is gone is left out. */
+async function locationsOf(document: vscode.TextDocument, found: readonly WorkspaceLocation[], token: vscode.CancellationToken): Promise<vscode.Location[] | undefined> {
+  const out: vscode.Location[] = [];
+  for (const loc of found) {
+    if (token.isCancellationRequested) return undefined;
+    const uri = loc.file === undefined ? document.uri : vscode.Uri.parse(loc.file);
+    try {
+      const target = uri.toString() === document.uri.toString() ? document : await vscode.workspace.openTextDocument(uri);
+      out.push(new vscode.Location(uri, new vscode.Range(target.positionAt(loc.start), target.positionAt(loc.end))));
+    } catch {
+      // the file is gone; the watcher removes its objects
+    }
+  }
+  return out;
+}
+
+/**
+ * Go to Definition, hover and completion of the objects that CDS models, calculation views, synonyms, grants, roles,
+ * OData services, table imports and analytic privileges name (`workspace-index.md` §6.12); the logic is in
+ * `artifact-objects.ts`.
+ */
+function registerArtifactObjectProviders(): vscode.Disposable[] {
+  const selector: vscode.DocumentSelector = ARTIFACT_OBJECT_LANGUAGES.map((language) => ({ language }));
+  const completionProvider: vscode.CompletionItemProvider = {
+    provideCompletionItems(document, position, token) {
+      const host = activeSchemaIndex();
+      if (!host || token.isCancellationRequested) return undefined;
+      const items = artifactCompletions(openFile(document), document.offsetAt(position), host.index);
+      if (items.length === 0) return undefined;
+      return items.map((c) => {
+        const item = new vscode.CompletionItem(c.label, toVsCodeCompletionKind(c.kind));
+        item.insertText = c.insertText;
+        item.filterText = c.filterText;
+        item.detail = c.detail;
+        item.documentation = new vscode.MarkdownString(c.documentation);
+        item.sortText = `${c.sortText}_${c.label}`;
+        item.range = new vscode.Range(document.positionAt(c.replaceStart), document.positionAt(c.replaceEnd));
+        return item;
+      });
+    },
+  };
+  const hoverProvider: vscode.HoverProvider = {
+    provideHover(document, position, token) {
+      const host = activeSchemaIndex();
+      if (!host || token.isCancellationRequested) return undefined;
+      const hover = artifactHover(openFile(document), document.offsetAt(position), host.index, systemViewReader(currentTargetPlatforms(), systemObjectsMode()));
+      if (!hover) return undefined;
+      return new vscode.Hover(new vscode.MarkdownString(hover.markdown), new vscode.Range(document.positionAt(hover.start), document.positionAt(hover.end)));
+    },
+  };
+  const definitionProvider: vscode.DefinitionProvider = {
+    provideDefinition(document, position, token) {
+      const host = activeSchemaIndex();
+      if (!host || token.isCancellationRequested) return undefined;
+      return locationsOf(document, artifactDefinitions(openFile(document), document.offsetAt(position), host.index), token);
+    },
+  };
+  return [
+    vscode.languages.registerCompletionItemProvider(selector, completionProvider, '"', '.', ':', '/'),
     vscode.languages.registerHoverProvider(selector, hoverProvider),
     vscode.languages.registerDefinitionProvider(selector, definitionProvider),
   ];
@@ -577,26 +634,14 @@ class ObjectSymbol extends vscode.SymbolInformation {
  */
 function registerWorkspaceIndexProviders(sqlSelector: vscode.DocumentSelector): vscode.Disposable[] {
   const definitionProvider: vscode.DefinitionProvider = {
-    async provideDefinition(document, position, token) {
+    provideDefinition(document, position, token) {
       if (!isSqlIntelliSenseEnabled() || token.isCancellationRequested) return undefined;
       const index = activeSchemaIndex()?.index ?? NO_INDEX;
       const text = document.getText();
       const offset = document.offsetAt(position);
       if (isDesignTimeConfigOrKvMode(document.languageId, text)) return undefined;
       if (SQLSCRIPT_SYMBOL_LANGUAGES.includes(document.languageId) && findSqlScriptDefinition(text, offset)) return undefined;
-      const found = findWorkspaceDefinitions(text, offset, index);
-      const out: vscode.Location[] = [];
-      for (const loc of found) {
-        if (token.isCancellationRequested) return undefined;
-        const uri = loc.file === undefined ? document.uri : vscode.Uri.parse(loc.file);
-        try {
-          const target = uri.toString() === document.uri.toString() ? document : await vscode.workspace.openTextDocument(uri);
-          out.push(new vscode.Location(uri, new vscode.Range(target.positionAt(loc.start), target.positionAt(loc.end))));
-        } catch {
-          // the file is gone; the watcher removes its objects
-        }
-      }
-      return out;
+      return locationsOf(document, findWorkspaceDefinitions(text, offset, index), token);
     },
   };
 
