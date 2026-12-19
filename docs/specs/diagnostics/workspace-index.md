@@ -3,7 +3,7 @@
 > **Status:** Authoritative Specification (Phase 3)
 > **Applies to:** the SQL IntelliSense languages of `sql-intellisense.md` §1.1 (completion, hover, signature help, definition), the indexed languages of §2 (document symbols), the workspace (workspace symbols), the SQLScript diagnostics that read a called procedure (`type-rules.md` §11.2) or a type or table of another file (`type-rules.md` §6.4, §14, §16), the row order rules that read the order of a source in another file (`performance-rules.md` `HANA-PERF-020`, `HANA-LINT-009`), and the cross product rule (`HANA-PERF-023` there), and the table data checks of `.hdbtabledata` files (`tabledata-rules.md`)
 > **Platforms:** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
-> **Code:** `src/analyzer/schema-extract.ts` (objects of one file), `src/analyzer/schema-relations.ts` (relations of one file), `src/analyzer/schema-script.ts` (the statements of a script, §2.10), `src/analyzer/schema-calculationview.ts` (calculation views, §2.11), `src/analyzer/schema-tokens.ts` (the token readers they share), `src/analyzer/cds-types.ts` (SQL types of CDS elements), `src/analyzer/cds-columns.ts` (the columns that user-defined CDS types and managed associations stand for, §3.6, §3.7), `src/analyzer/query-shape.ts` and `src/analyzer/cds-query-shape.ts` (the items and sources of a query), `src/analyzer/query-columns.ts` (the columns a query returns, §3.8), `src/analyzer/schema-index.ts` (store, name lookup, synonyms, resolved relations, signature changes), `src/analyzer/document-cache.ts` (per-document cache), `src/sql/workspace-intellisense.ts` (features), `src/sql/column-scope.ts` (the tables whose columns a position reads, §6.3), `src/sql/join-conditions.ts` (the conditions of a join, §6.8), `src/sql/vscode-schema-index.ts` (discovery, watcher, open documents), `src/analyzer/sqlscript-callees.ts`, `src/analyzer/sqlscript-index-types.ts`, `src/analyzer/sql-order-by.ts` and `src/analyzer/vscode-provider.ts` (diagnostics, §4.4)
+> **Code:** `src/analyzer/schema-extract.ts` (objects of one file), `src/analyzer/schema-relations.ts` (relations of one file), `src/analyzer/schema-script.ts` (the statements of a script, §2.10), `src/analyzer/table-changes.ts` (the changes of a table in one script, §2.10), `src/analyzer/schema-calculationview.ts` (calculation views, §2.11), `src/analyzer/schema-tokens.ts` (the token readers they share), `src/analyzer/cds-types.ts` (SQL types of CDS elements), `src/analyzer/cds-columns.ts` (the columns that user-defined CDS types and managed associations stand for, §3.6, §3.7), `src/analyzer/query-shape.ts` and `src/analyzer/cds-query-shape.ts` (the items and sources of a query), `src/analyzer/query-columns.ts` (the columns a query returns, §3.8), `src/analyzer/schema-index.ts` (store, name lookup, synonyms, resolved relations, signature changes), `src/analyzer/document-cache.ts` (per-document cache), `src/sql/workspace-intellisense.ts` (features), `src/sql/column-scope.ts` (the tables whose columns a position reads, §6.3), `src/sql/join-conditions.ts` (the conditions of a join, §6.8), `src/sql/vscode-schema-index.ts` (discovery, watcher, open documents), `src/analyzer/sqlscript-callees.ts`, `src/analyzer/sqlscript-index-types.ts`, `src/analyzer/sql-order-by.ts` and `src/analyzer/vscode-provider.ts` (diagnostics, §4.4)
 
 The index holds the database objects that the files of the workspace define: tables, views, table types, routines, libraries, synonyms and sequences, with their columns and parameters, and the relations between them: foreign keys, associations and the sources of views. It is built offline from the design-time files, without a database connection. The pure modules import no `vscode` API, so a command-line analyzer can reuse them.
 
@@ -367,7 +367,7 @@ No two rows of a table have the same values in all columns of a unique constrain
 
 ### 2.10 Scripts `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 
-> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "CREATE TABLE Statement (Data Definition)", "CREATE VIEW Statement (Data Definition)", "CREATE PROJECTION VIEW Statement (Data Definition)", "CREATE VIRTUAL TABLE Statement (Data Definition)", "CREATE SYNONYM Statement (Data Definition)" § `<synonym_source_object_name>`, "CREATE SEQUENCE Statement (Data Definition)", "ALTER TABLE Statement (Data Definition)" § `<column_clauses>`, "RENAME COLUMN Statement (Data Definition)", "SET SCHEMA Statement (Session Management)"
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "CREATE TABLE Statement (Data Definition)", "CREATE VIEW Statement (Data Definition)", "CREATE PROJECTION VIEW Statement (Data Definition)", "CREATE VIRTUAL TABLE Statement (Data Definition)", "CREATE SYNONYM Statement (Data Definition)" § `<synonym_source_object_name>`, "CREATE SEQUENCE Statement (Data Definition)", "ALTER TABLE Statement (Data Definition)" § `<column_clauses>`, `<add_constraint_clause>`, `<unique_specification>`, `<add_primary_key_clause>`, `<drop_primary_key_clause>`, "RENAME COLUMN Statement (Data Definition)", "RENAME TABLE Statement (Data Definition)", "SET SCHEMA Statement (Session Management)"
 
 ```ebnf
 script     ::= { statement ";" } ;
@@ -388,11 +388,45 @@ An `.sql` script gives one object for each top-level `CREATE` of a `kind`, read 
 | :--- | :--- |
 | `DROP <kind> <name>`, `DROP SCHEMA` after the `CREATE` in the same script | `certain` is `false`. A `DROP` before the `CREATE` does not count, nor one in another script: that one undoes the whole setup. |
 | `CREATE TABLE IF NOT EXISTS` | `certain` is `false`: another table of the name may stay. Only the SQL references of the data lake print this clause. |
-| `ALTER TABLE <name> ADD`, `ALTER` or `DROP`, except `ADD` of a constraint or key | The name is in `FileSchemaContent.changed`. |
-| `RENAME COLUMN <table>.<column>`, `RENAME TABLE <name> TO <name>` (both names) | the same |
+| `ALTER TABLE <name> ADD`, `ALTER` or `DROP`, except `ADD` of a constraint or key, that the next table does not apply | The name is in `FileSchemaContent.changed`. |
+| `RENAME COLUMN <table>.<column>`, `RENAME TABLE <name> TO <name>` (both names), not applied either | the same |
 | `ALTER VIEW <name> ... AS`; `ALTER PROCEDURE`, `FUNCTION` or `LIBRARY` with a new definition | the same |
 
-A name in `changed` counts for the objects of **all** scripts, whatever their schema, since migrations are often one script per step: `certain` is `false`, and `columnsComplete` too. It does not count for an object that an artifact defines: a deployment restores its definition.
+A name in `changed` counts for the objects of **all** scripts, whatever their schema, since migrations are often one script per step: `certain` is `false`, and `columnsComplete` too. It does not count for an object that an artifact defines: a deployment restores its definition. The files do not say in which order the scripts run, so a change in another script than the `CREATE` is never applied.
+
+**Changes in one script.** In one script the order of the statements is known. A top-level statement after a `CREATE TABLE` of the same script, for the same name and schema (the written one, else that of the last `SET SCHEMA`), changes the table that the index holds. The statements are read as those of the shared reader `table-changes.ts`, which the type rules use for the analyzed text too (`type-rules.md` §6.4):
+
+| Statement | Effect on the table |
+| :--- | :--- |
+| `ALTER TABLE <t> ADD (<column>, ...)` | adds the columns at the end, read as the elements of §2.1; a `PRIMARY KEY` of a column becomes the key |
+| `ALTER TABLE <t> ALTER (<column>, ...)` | replaces the type, `NOT NULL` and `HIDDEN` of each column; a key column stays in the key. `<column> ALTER <load unit>` changes nothing. |
+| `ALTER TABLE <t> DROP (<column>, ...)` | removes the columns |
+| `ALTER TABLE <t> ADD [CONSTRAINT <n>] PRIMARY KEY [<index type>] (<column>, ...)` | the primary key, its columns `NOT NULL` |
+| `ALTER TABLE <t> ADD [CONSTRAINT <n>] UNIQUE [<index type>] (<column>, ...)` | one more unique key (§2.9) |
+| `ALTER TABLE <t> DROP PRIMARY KEY` | removes the primary key |
+| `RENAME COLUMN [<schema>.]<t>.<a> TO <b>` | renames the column, also in the keys and foreign keys; the name of the column is then `<b>` of this statement |
+| `RENAME TABLE <t> TO [<schema>.]<u>` | the name of the table is `<u>` of this statement, its schema the written one or the one it had |
+
+A list may end with `ONLINE [PREFERRED]`. Anything else leaves the table uncertain (`changed`), as before:
+
+- A statement that does not read in full: an item that is no column with a type, a reserved word as a name, a constraint in a column list, `PRIMARY KEY`, `UNIQUE` or `REFERENCES` in an `ALTER` list, `ADD PRIMARY KEY USING INDEX`.
+- A statement that does not fit the table as it stands: a column added twice or that it has, a column that it does not have, a second primary key, `DROP PRIMARY KEY` without one, a table without a column list (`AS SELECT`, `LIKE`), every column dropped.
+- A dropped column of a key or a foreign key, and a dropped or renamed column of a table with an association (`WITH ASSOCIATIONS`), whose condition the index does not rewrite.
+- A statement before the `CREATE`, one in another script, one with another schema, and a `RENAME TABLE` to a name that the script already keeps.
+
+A key that the script cannot read (`ADD CONSTRAINT ... FOREIGN KEY`, `CHECK`, an unreadable `UNIQUE`) changes nothing, as before; so does an `ADD PRIMARY KEY` or `UNIQUE` in another script. A view of the same script created between the `CREATE` and a change, and that names the table, is uncertain: its `*` and its columns were read at its creation.
+
+```sql
+-- One script
+CREATE COLUMN TABLE stock (id INTEGER, qty INTEGER, note NVARCHAR(10));
+ALTER TABLE stock ADD (place NVARCHAR(20) NOT NULL);
+ALTER TABLE stock ALTER (qty DECIMAL(9, 2));
+ALTER TABLE stock DROP (note);
+ALTER TABLE stock ADD PRIMARY KEY (id);
+RENAME COLUMN stock.place TO shelf;
+RENAME TABLE stock TO goods;     -- GOODS (ID INTEGER key, QTY DECIMAL(9, 2), SHELF NVARCHAR(20) NOT NULL), certain
+ALTER TABLE goods PRELOAD ALL;   -- no change of columns or keys
+```
 
 ### 2.11 Calculation Views
 
@@ -836,7 +870,8 @@ Go to Symbol in Workspace lists the objects of the index, of every file of §2, 
 | :--- | :--- | :--- |
 | `schema-extract.ts` | analyzer and formatter parsers (pure) | `INDEX_LANGUAGES`, `extractSchemaContent({ text, languageId, file, root, path })` (objects, synonym configurations, relations of `.hdbconstraint`, unique keys of `.hdbindex`, the declared namespace), `extractSchemaObjects` |
 | `schema-relations.ts` | the tokenizers, the keyword sets, `schema-tokens.ts` (pure) | the readers of §2.8: foreign keys, `WITH ASSOCIATIONS`, the sources of a query, CDS associations and view sources |
-| `schema-script.ts` | the tokenizers, `sql-header.ts`, `schema-tokens.ts` (pure) | `readScript`: the `CREATE` statements of a script and the names that it changes (§2.10) |
+| `schema-script.ts` | the tokenizers, `sql-header.ts`, `schema-tokens.ts`, `table-changes.ts` (pure) | `readScript`: the `CREATE` statements of a script, the changes that apply to them, and the names that it changes otherwise (§2.10); `scriptStatements`: the top-level statements of a text |
+| `table-changes.ts` | `schema-tokens.ts`, `table-elements.ts` (pure) | `tableStatement`: what an `ALTER TABLE` or `RENAME` does to a table; `applyTableChange`: the table after it (§2.10), for `schema-script.ts` and `text-objects.ts` |
 | `schema-calculationview.ts` | the XML parser (pure) | `calculationView`: the view of a calculation view file (§2.11) |
 | `schema-tokens.ts` | the tokenizers (pure) | names, types, lists and brackets in SQL and CDS tokens |
 | `cds-types.ts` | the generated type catalog (pure) | `cdsSqlType`: the SQL type of a CDS element type (§2.4) |
@@ -856,7 +891,7 @@ Go to Symbol in Workspace lists the objects of the index, of every file of §2, 
 | `table-variable-columns.ts` | the query readers, the SQLScript symbol table and callees (pure) | `TableVariableColumns`: the columns of a table variable at an offset, and the certain ones (`type-rules.md` §6.5) |
 | `sqlscript-index-types.ts` | the index types, the SQLScript symbol table and typer (pure) | `IndexTypes`: table types, tables, views, scalar functions and the columns of a query for the typer (`type-rules.md` §6.4, §8.2) |
 | `table-elements.ts` | `schema-tokens.ts`, `schema-relations.ts` (pure) | `elementList`: the columns, keys and foreign keys of a table element list (§2.1), for the extractor and `text-objects.ts`; `isFlexible` |
-| `text-objects.ts` | `table-elements.ts` (pure) | `textObjects`: the table types and tables that a text creates itself, and the names it creates or changes without a certain definition (`type-rules.md` §6.4) |
+| `text-objects.ts` | `table-elements.ts`, `schema-script.ts`, `table-changes.ts` (pure) | `textObjects`: the table types and tables that a text creates itself, and the names it creates or changes without a certain definition (`type-rules.md` §6.4) |
 | `sqlscript-queries.ts` | the query readers, the SQLScript symbol table and callees (pure) | `SqlScriptQueries`: the certain columns and the keys of what a query of the text names, and whether a bare name may be a variable |
 | `sql-cross-product.ts` | the query readers, `sqlscript-queries.ts` (pure) | `analyzeCrossProducts`: `HANA-PERF-023`, with the columns and keys of §3.9 (`performance-rules.md`) |
 | `sql-names.ts`, `column-slots.ts` | the tokenizers, the keyword sets, `query-shape.ts`, `schema-tokens.ts` (pure) | `readSqlNames`: the words of a text that are names, and its references to database objects (`grammars/sql-sqlscript.md` §3.4.6, §3.4.7); `isColumnName`: where an operand is certain to be a column, also for `sql-column-names.ts` |
@@ -873,9 +908,9 @@ Go to Symbol in Workspace lists the objects of the index, of every file of §2, 
 
 - Features that show relations: a database diagram.
 - Join conditions (§6.8) guessed from column names without a declared relation, and association paths in CDS views and in SQL (`orders:customer`).
-- Relations of objects the index does not hold (next item), `ALTER TABLE ... ADD CONSTRAINT`, the elements, types and associations that a CDS extension adds (§3.5 only notes that there are some), and the sources of table functions and procedures.
+- Relations of objects the index does not hold (next item), the foreign keys of `ALTER TABLE ... ADD [CONSTRAINT <n>] FOREIGN KEY`, the elements, types and associations that a CDS extension adds (§3.5 only notes that there are some), and the sources of table functions and procedures.
 - Unique indexes that a CDS extension adds (`extend entity E with technical configuration { ... }`), and those that a `.sql` script creates.
-- The result of an `ALTER` or `RENAME` in a script: the object is uncertain (§2.10).
+- An order of several scripts, guessed from their file names (`001_create.sql`, `002_alter.sql`): a change in another script leaves the object uncertain (§2.10). The new definition of `ALTER VIEW`, `ALTER PROCEDURE`, `FUNCTION` and `LIBRARY`: the object is uncertain.
 - The types that the columns of a calculation view take from its data sources, its input parameters, and the further objects that its file creates (`<view>/<column>/hier/<column>`). Attribute views, analytic views and `.procedure` files.
 - The columns of a virtual table in the remote source.
 - The settings of a sequence in its card.
@@ -897,7 +932,7 @@ Go to Symbol in Workspace lists the objects of the index, of every file of §2, 
 - Features: completion after each trigger of §6.1 and §6.2 (bare prefix, open quote with closing quote, schema, alias and table qualifiers, columns through a synonym), nothing in comments and strings, no workspace object outside object positions; hover cards; signature help with positional and named arguments and library members; definitions for objects, synonyms and columns; document symbols.
 - The objects of `samples/` (without `samples/broken/`) are read without exceptions, and the samples' tables, views and CDS entities are found.
 
-`test/index-artifacts.test.ts`, without VS Code: §2.10 – §2.12 and the DDL artifacts of §2.1 that are not plain tables and views. Migration tables with a development version, without a version; drop-create, virtual and projection views, a configuration with a known and an unknown target. Scripts: each kind with its offsets, statements that create no object, bodies of routines, triggers and `DO` blocks, `SET SCHEMA`, public synonyms, each statement of §2.10 that makes an object uncertain and those that do not, an artifact of the same name. Calculation views: both names, columns with and without a type, a star join, a hidden column, sources, damaged XML; `_SYS_BIC` in lookup, completion, hover and definition. Sequences: both formats, `NEXTVAL` and `CURRVAL`. The findings that a script gives to another file, and the silent cases.
+`test/index-artifacts.test.ts`, without VS Code: §2.10 – §2.12 and the DDL artifacts of §2.1 that are not plain tables and views. Migration tables with a development version, without a version; drop-create, virtual and projection views, a configuration with a known and an unknown target. Scripts: each kind with its offsets, statements that create no object, bodies of routines, triggers and `DO` blocks, `SET SCHEMA`, public synonyms, each statement of §2.10 that makes an object uncertain and those that do not, an artifact of the same name. Changes in one script: each row of their table, several in a row, keys and foreign keys after a rename, a statement before the `CREATE`, with another schema, in another script, one that does not read in full and one that does not fit the table, a view created in between, the names a change announces. Calculation views: both names, columns with and without a type, a star join, a hidden column, sources, damaged XML; `_SYS_BIC` in lookup, completion, hover and definition. Sequences: both formats, `NEXTVAL` and `CURRVAL`. The findings that a script gives to another file, and the silent cases.
 
 `test/workspace-symbols.test.ts`, without VS Code: §6.11. Each row of its table with its name, symbol kind, container, file and name offsets. Queries without a qualifier, with a schema, a namespace and a package, a subsequence in another letter case, a query with a second word, and the empty query; a query that matches nothing. The objects of a `.sql` script with and without `SET SCHEMA`, also one that an artifact hides and one that is not certain; CDS entities, views and types in nested contexts, a structured type that is a table type listed once, `@Schema`, offsets of CDS types; members of a library with its namespace; a Classic object named by its file and a calculation view of the repository. An empty index, and a cancelled request.
 
@@ -927,7 +962,7 @@ Go to Symbol in Workspace lists the objects of the index, of every file of §2, 
 
 `test/index-types.test.ts`, without VS Code: the types of `type-rules.md` §6.4 with the declaring artifact in another file, positive and negative: a parameter and a variable of a table type (also through a synonym and with `SEARCH KEY`), a table type of two files, a table named as a type; `TABLE LIKE`, `ROW LIKE` and `LIKE <table>.<column>` of a table, a view without column types, and CDS entities whose columns are known in full and in part; a table variable bound to an `OUT` table parameter of another file and of the same file; scalar functions with one return value, with several, a table function and a routine of the file of the same name; columns of a query, bare and qualified, and the uncertain ones of §8.2; the analyzed file's own objects; without the index. The `HANA-LINT-407`, `408`, `410` and `411` findings these types make possible. The names `changedSignatureNames` announces for column and return type changes, and the names a file reads (`indexNames`).
 
-`test/text-objects.test.ts`, without VS Code: the objects that the text creates (`type-rules.md` §6.4). `HANA-LINT-407`, `408`, `411`, `412`, `414`, `415` and `009` with a table type or table of the same script, without the index and with one that holds another object of the name, and `HANA-PERF-023` with such an index; each condition that makes the name unknown.
+`test/text-objects.test.ts`, without VS Code: the objects that the text creates (`type-rules.md` §6.4). `HANA-LINT-407`, `408`, `411`, `412`, `414`, `415` and `009` with a table type or table of the same script, without the index and with one that holds another object of the name, and `HANA-PERF-023` with such an index; each condition that makes the name unknown. The changes of a table that the text creates: each statement, several in a row, a key added and dropped, and the ones that leave the name unknown (inside a routine, before the `CREATE`, not read in full, the table named in between).
 
 `test/result-rules.test.ts`, without VS Code: `HANA-LINT-414` (`type-rules.md` §15). Each row of its table with the QuickFix text, for `RETURN` and an `OUT` parameter; set operations, `WITH`, subqueries, table variables that are returned or assigned to a parameter, a table type of another file, a `*` over each kind of source, and the silent cases. The `hidden` columns of a table: read from the file, left out of a `*`, named by a query, and announced when they change.
 

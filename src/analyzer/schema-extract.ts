@@ -38,6 +38,7 @@ import { findBodyEnd } from './sqlscript-symbols';
 import { DATA_FILE_LANGUAGE, dataFileFacts } from './tabledata-source';
 import {
   baseNameOf,
+  fullNameOf,
   normalizeNamePart,
   quoteNamePart,
   splitFullName,
@@ -73,6 +74,7 @@ import {
   up,
   type NameRead,
 } from './schema-tokens';
+import { applyTableChange } from './table-changes';
 import { elementColumns, elementList, isFlexible, keyList } from './table-elements';
 
 /** The languages whose files the index reads (§2). */
@@ -520,15 +522,26 @@ function shifted<T>(value: T, by: number): T {
 
 /** The objects that the top-level statements of an `.sql` script create, and the names that they change. */
 function script(text: string, base: Base): FileSchemaContent {
-  const { definitions, changed } = readScript(text);
-  const objects = definitions.flatMap((d): IndexedObject[] => {
+  const reading = readScript(text);
+  const changed = [...reading.changed];
+  const objects = reading.definitions.flatMap((d): IndexedObject[] => {
     const [read] = createdObject(text.slice(d.start, d.end), base, d.kind).objects;
     if (!read) return [];
     const o = shifted(read, d.start);
     const target = o.target && o.target.schema === undefined && d.targetSchema !== undefined ? { target: { ...o.target, schema: d.targetSchema } } : {};
-    return [{ ...o, schema: o.schema ?? d.schema ?? null, ...target, ...(d.certain ? {} : { certain: false as const }) }];
+    let object: IndexedObject = { ...o, schema: o.schema ?? d.schema ?? null, ...target, ...(d.certain ? {} : { certain: false as const }) };
+    // the changes of later statements of the script, with offsets in the whole text (§2.10)
+    for (const change of d.changes ?? []) {
+      const next = applyTableChange(object, change);
+      if (!next) {
+        changed.push(fullNameOf(object));
+        break;
+      }
+      object = next;
+    }
+    return [object];
   });
-  return { objects, ...(changed.length > 0 ? { changed } : {}) };
+  return { objects, ...(changed.length > 0 ? { changed: [...new Set(changed)] } : {}) };
 }
 
 // ---- routines and libraries (§2.3) ---------------------------------------------------------------------------------
