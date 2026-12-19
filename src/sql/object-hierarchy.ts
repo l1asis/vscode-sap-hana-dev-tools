@@ -143,7 +143,8 @@ export class ObjectHierarchy {
   /** The items at `offset` of `file`: the object name under the cursor, else the definition around it. */
   nodesAt(file: SiteFile, offset: number): HierarchyNode[] {
     const target = this.references.targetAt(file, offset);
-    if (target && !('error' in target)) {
+    // a column is no item: the definition around it is (§14.4)
+    if (target && !('error' in target) && target.type !== 'column') {
       return target.type === 'object' ? target.objects.map((object) => ({ type: 'object', object })) : [{ type: 'object', object: target.object }];
     }
     const use = this.usesOf(file).find(({ at }) => covers(at, offset));

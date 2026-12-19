@@ -17,6 +17,8 @@ export type SelectItem =
       readonly name?: string;
       /** The column that an item without an expression reads. */
       readonly from?: { readonly qualifier?: string; readonly column: string };
+      /** The item writes an alias (`a AS a`): the name of the column does not come from `from`. */
+      readonly aliased?: true;
       /** CDS: the item may stand for several columns or none, though it names no column (`office[...].address`). */
       readonly uncertain?: true;
       readonly start?: number;
@@ -83,6 +85,11 @@ export interface ResultColumn {
   readonly end?: number;
   /** A `*` does not give the column (`HIDDEN`, §2.1). */
   readonly hidden?: true;
+  /**
+   * An alias or a column list gives the column its name, here or in a query that it comes through: a column of the same
+   * name that `origin` has is no reference to it (sql-intellisense.md §8.10 columns).
+   */
+  readonly renamed?: true;
   /** The column of an object that this one shows, when it is one. */
   readonly origin?: { readonly object: IndexedObject; readonly column: IndexedColumn };
   /** The hover card of the system view column that this one shows, when it is one (sql-intellisense.md §7.4). */
@@ -148,7 +155,7 @@ export function withColumnList(result: ResultColumns | undefined, names: readonl
   if (!names) return result;
   const columns = names.map((name, i): ResultColumn => {
     const from = result && result.ordered && i < result.leading ? result.columns[i] : undefined;
-    return from ? { ...shown(from), name } : { name, type: '', sqlType: '' };
+    return from ? { ...shown(from), name, renamed: true } : { name, type: '', sqlType: '' };
   });
   return { columns, complete: true, leading: columns.length, ordered: true };
 }
@@ -187,7 +194,10 @@ export function queryColumns(query: QueryShape, visible: CteColumns, read: Query
   const columns = first.columns.map((c, i): ResultColumn => {
     const same =
       !!c.sqlType && first.ordered && i < first.leading && others.every((o) => o?.ordered && i < o.leading && o.columns[i].sqlType === c.sqlType);
-    const { origin: _, card: _card, certainType: _certain, ...rest } = c;
+    const { origin, card: _card, certainType: _certain, ...plain } = c;
+    // every query reads the same column of an object at the position: the result shows that column
+    const shows = same && !!origin && others.every((o) => o!.columns[i].origin?.object === origin.object && o!.columns[i].origin?.column === origin.column);
+    const rest: ResultColumn = shows ? { ...plain, origin } : plain;
     if (!same) return { ...rest, type: '', sqlType: '' };
     const read = [c, ...others.map((o) => o!.columns[i])];
     if (read.every((x) => x.certainType === undefined)) return rest;
@@ -241,7 +251,7 @@ function selectColumns(select: SelectShape, visible: CteColumns, read: QueryRead
       if (hits.length === 1) from = shown(hits[0]);
     }
     const single = !item.from && !item.uncertain ? { sqlType: '' } : {};
-    columns.push({ type: '', ...single, ...from, name: item.name ?? '', ...at });
+    columns.push({ type: '', ...single, ...from, name: item.name ?? '', ...(item.aliased && from ? { renamed: true as const } : {}), ...at });
   }
   return { columns, complete: leading < 0, leading: leading < 0 ? columns.length : leading, ordered, ...(revisable ? { revisable } : {}) };
 }

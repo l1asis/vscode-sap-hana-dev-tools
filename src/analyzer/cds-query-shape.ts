@@ -142,5 +142,6 @@ function cdsItem(toks: readonly CdsToken[], s: number, e: number, associations: 
     kind: 'column',
     ...name,
     from: { ...(qualified ? { qualifier: steps[0] } : {}), column: (qualified ? steps.slice(1) : steps).join('.') },
+    ...(named ? { aliased: true as const } : {}),
   };
 }

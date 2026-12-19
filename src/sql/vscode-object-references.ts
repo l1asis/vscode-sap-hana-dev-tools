@@ -136,8 +136,8 @@ export class ObjectReferenceHost {
     return { files: files.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0)), complete };
   }
 
-  private filesOf(references: ObjectReferences, target: ReferenceTarget, token: vscode.CancellationToken | undefined): ReturnType<ObjectReferenceHost['filesWith']> {
-    return this.filesWith(references.namesOf(target), references.filesOf(target), token);
+  private filesOf(references: ObjectReferences, target: ReferenceTarget, token: vscode.CancellationToken | undefined, typed?: string): ReturnType<ObjectReferenceHost['filesWith']> {
+    return this.filesWith(references.namesOf(target, typed), references.filesOf(target), token);
   }
 
   /** The range and text of the name under the cursor, why it can't be renamed, or `null` when it names nothing. */
@@ -175,7 +175,7 @@ export class ObjectReferenceHost {
     const references = await this.reader();
     const target = references.targetAt(openFile(document), document.offsetAt(position));
     if (!target || 'error' in target) return target ?? undefined;
-    const read = await this.filesOf(references, target, token);
+    const read = await this.filesOf(references, target, token, typed);
     if (!read) return undefined;
     const naming = target.type === 'object' ? await this.namingOf(target.objects[0]) : undefined;
     return this.toEdit(references.rename(target, read.files, typed, naming), read.files, read.complete);

@@ -154,17 +154,17 @@ export interface ObjectSites {
 // ---- written names -------------------------------------------------------------------------------------------------
 
 /** Where the text of a reader lies in the file: the file itself, or a decoded string in it. */
-interface Host {
+export interface Host {
   at(offset: number): number;
   endAt(offset: number): number;
   /** `text` as it is written at the offset `at` of the reader's text. */
   escape(text: string, at: number): string;
 }
 
-const FILE: Host = { at: (i) => i, endAt: (i) => i, escape: (s) => s };
+export const FILE: Host = { at: (i) => i, endAt: (i) => i, escape: (s) => s };
 
 /** The decoded string `emb` of `text`, whose own offsets lie in `outer`. */
-function within(text: string, emb: EmbeddedSql, outer: Host): Host {
+export function within(text: string, emb: EmbeddedSql, outer: Host): Host {
   return {
     at: (i) => outer.at(emb.map[i]),
     endAt: (i) => {
@@ -181,13 +181,13 @@ const PLAIN = /^[A-Z_][A-Z0-9_#$]*$/;
 const double = (s: string): string => s.replace(/"/g, '""');
 
 /** A name as an undelimited SQL place writes it. */
-function sqlWord({ name, written }: NewName): string {
+export function sqlWord({ name, written }: NewName): string {
   if (written !== undefined) return written;
   return PLAIN.test(name) && !RESERVED.has(name) ? name : `"${double(name)}"`;
 }
 
 /** A name that stands for itself at `t`. `write`: the new name at this place. */
-function bare(t: SiteRange, exact: boolean, write: (next: NewName) => string, host: Host = FILE): WrittenName {
+export function bare(t: SiteRange, exact: boolean, write: (next: NewName) => string, host: Host = FILE): WrittenName {
   const part = (length: number): SiteRange => ({ start: host.at(t.end - length), end: host.endAt(t.end) });
   return { start: host.at(t.start), end: host.endAt(t.end), exact, part, edit: (length, next) => ({ ...part(length), newText: host.escape(write(next), t.end - length) }) };
 }
@@ -212,10 +212,10 @@ function quotedName(text: string, t: SiteRange, host: Host = FILE): WrittenName 
 }
 
 /** A string of a JSON file or a Classic value. */
-const stringName = (text: string, t: SiteRange): WrittenName => delimited(text, t, unescapeKvString(text, t.start, t.end, ''), FILE);
+export const stringName = (text: string, t: SiteRange): WrittenName => delimited(text, t, unescapeKvString(text, t.start, t.end, ''), FILE);
 
 /** The reference that the SQL tokens `tokens` write: `orders`, `s."app::orders"`, `app::orders`. */
-function sqlName(text: string, tokens: readonly Token[], host: Host): { ref: ObjectReference; written: WrittenName } | undefined {
+export function sqlName(text: string, tokens: readonly Token[], host: Host): { ref: ObjectReference; written: WrittenName } | undefined {
   const name = readName(tokens, 0);
   if (!name) return undefined;
   const ref: ObjectReference = { ...(name.schema !== undefined ? { schema: name.schema } : {}), name: name.full };
@@ -517,34 +517,6 @@ function classicSites({ text, languageId }: SiteFile, out: ObjectSite[]): void {
     if (t.type === 'ident' && tokens[i + 1]?.text === '=') depends = /^depends_on(?:_table|_view)?$/.test(t.text);
     else if (t.type === 'string' && depends) out.push({ ref: { name: unescapeKvString(text, t.start, t.end, '').sql }, written: stringName(text, t) });
   });
-}
-
-/**
- * The column names of a Classic `.hdbtable` or `.hdbstructure` `[XSC]`, without the quotes: `name` of each entry of
- * `table.columns`, and the entries of `table.primaryKey.pkcolumns` and of `indexColumns` in `table.indexes` (§8.10).
- */
-export function classicColumnNames(text: string): SiteRange[] {
-  const tokens = kvTokenize(text).filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
-  const out: SiteRange[] = [];
-  /** The open brackets, outermost first, with the key whose value each one starts. */
-  const open: { readonly bracket: string; readonly key: string }[] = [];
-  let path: string[] = [];
-  let key = '';
-  tokens.forEach((t, i) => {
-    if (t.type === 'ident') path = tokens[i - 1]?.text === '.' ? [...path, t.text.toLowerCase()] : [t.text.toLowerCase()];
-    else if (t.text === '=') [key, path] = [path.join('.'), []];
-    else if (t.text === '[' || t.text === '{') open.push({ bracket: t.text, key });
-    else if (t.text === ']' || t.text === '}') key = open.pop()?.key ?? '';
-    else if (t.type === 'string' && t.end - t.start > 2) {
-      const [outer, inner, item] = open;
-      const column =
-        (open.length === 2 && outer.key === 'table.columns' && inner.bracket === '{' && key === 'name') ||
-        (open.length === 1 && outer.bracket === '[' && key === 'table.primarykey.pkcolumns') ||
-        (open.length === 3 && outer.key === 'table.indexes' && inner.bracket === '{' && item.bracket === '[' && key === 'indexcolumns');
-      if (column) out.push({ start: t.start + 1, end: t.end - 1 });
-    }
-  });
-  return out;
 }
 
 // ---- JSON files ----------------------------------------------------------------------------------------------------
@@ -874,7 +846,7 @@ interface CdsReferenceSite {
   readonly using?: true;
 }
 
-function cdsWritten(text: string, t: CdsToken): WrittenName {
+export function cdsWritten(text: string, t: CdsToken): WrittenName {
   if (t.type === 'qident') return quotedName(text, t);
   if (t.type === 'bident') return { ...bare({ start: t.start + 2, end: t.end - 1 }, true, ({ name }) => name.replace(/]/g, ']]')), start: t.start, end: t.end };
   return bare(t, true, ({ name }) => (/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ? name : `"${double(name)}"`));

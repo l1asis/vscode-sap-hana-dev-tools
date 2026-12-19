@@ -39,7 +39,7 @@ export interface SqlScriptHighlight extends SqlScriptRange {
 
 export const RENAME_MESSAGES = {
   ambiguous: (name: string): string => `'${name}' is read as a column here. Write ':${name}' to refer to the variable, then rename it.`,
-  column: "Columns and row fields can't be renamed yet.",
+  column: "Row fields, and columns that no file of the workspace defines, can't be renamed.",
   object: 'Renaming database objects needs the workspace index.',
   element: "This element can't be renamed.",
   undeclared: (name: string): string => `No declaration of '${name}' is visible here.`,

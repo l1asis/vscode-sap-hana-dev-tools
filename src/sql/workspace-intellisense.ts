@@ -762,6 +762,10 @@ export type WorkspaceTarget =
       readonly column: IndexedColumn;
       readonly start: number;
       readonly end: number;
+      /** The name reaches the column through an alias or a column list (`ResultColumn.renamed`). */
+      readonly renamed?: true;
+      /** A name without a qualifier, where a table reference whose columns are not all known may have it, too. */
+      readonly unsure?: true;
     }
   /** A column that only the text defines: an item of a query, a column of a declared table type. */
   | { readonly type: 'result'; readonly column: ResultColumn; readonly source: string; readonly start: number; readonly end: number };
@@ -771,60 +775,95 @@ export type WorkspaceTarget =
  * system view.
  */
 export function workspaceTargetAt(text: string, offset: number, index: SchemaIndex, systemView?: SystemViewReader): WorkspaceTarget | null {
-  const code = codeOf(text);
-  const k = code.findIndex((t) => isName(t) && offset >= t.start && offset <= t.end);
-  if (k < 0) return null;
-  const { first, parts } = refAround(code, k);
-  const at = (k - first) / 2;
-  const tok = code[k];
+  return new WorkspaceTargets(text, index, systemView).at(offset);
+}
 
-  const result = (c: ResultColumn, { source }: VisibleSource): WorkspaceTarget => {
-    const at = { start: tok.start, end: tok.end };
-    return c.origin
-      ? { type: 'column', object: c.origin.object, column: c.origin.column, ...at }
-      : { type: 'result', column: c, source: source.written ? `\`${source.written}\`` : 'a query of the statement', ...at };
-  };
+/** {@link workspaceTargetAt} for many offsets of one text: it is read once. */
+export class WorkspaceTargets {
+  readonly code: readonly Token[];
+  private tableVariables: TableVariableColumns | undefined;
 
-  const variables = (): TableVariableColumns => tableVariablesOf(text, index, systemView);
-
-  // `:lt.<column>`, `lt.<column>[<i>]`
-  if (at === parts.length - 1 && code[k - 1]?.text === '.' && code[k - 1].end === tok.start && (parts.length === 1 || parts.length === 2)) {
-    const source = variableSource(code, k - 2, variables(), tok.start);
-    const c = source && columnNamed(source, normalizeNamePart(tok.text));
-    if (c) return result(c, source);
+  constructor(
+    readonly text: string,
+    private readonly index: SchemaIndex,
+    private readonly systemView?: SystemViewReader
+  ) {
+    this.code = codeOf(text);
   }
 
-  // `<qualifier>.<column>`
-  if (parts.length >= 2 && at === parts.length - 1) {
-    const qualifier = normalizeNamePart(parts[parts.length - 2].text);
-    const place = parts.length === 2 ? columnPlaceAt(code, k, false) : null;
-    const source = place && qualifiedSource(visibleSources(place, index, variables(), tok.start, systemView), qualifier);
-    if (source) {
-      const c = columnNamed(source, normalizeNamePart(tok.text));
-      return c ? result(c, source) : null;
+  private variables(): TableVariableColumns {
+    return (this.tableVariables ??= tableVariablesOf(this.text, this.index, this.systemView));
+  }
+
+  /** The index of the name token at `offset`, or `-1`. */
+  private nameAt(offset: number): number {
+    const { code } = this;
+    let lo = 0;
+    let hi = code.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (code[mid].end < offset) lo = mid + 1;
+      else hi = mid;
     }
-    const other =
-      parts.length === 3
-        ? objectSource(index, { schema: normalizeNamePart(parts[0].text), name: qualifier }, systemView)
-        : qualifierSource(index, statementAt(code, tok.start), qualifier, systemView);
-    const c = other && columnNamed(other, normalizeNamePart(tok.text));
-    if (c) return result(c, other);
+    for (let k = lo; k < code.length && code[k].start <= offset; k++) if (isName(code[k]) && offset >= code[k].start && offset <= code[k].end) return k;
+    return -1;
   }
 
-  const ref = refOf(parts.slice(0, at + 1));
-  // `<sequence>.NEXTVAL`
-  if (at === parts.length - 2 && SEQUENCE_VALUE.test(up(parts[at + 1])) && isSequence(index, ref)) {
-    return { type: 'object', object: index.lookup(ref)[0], ref, start: tok.start, end: tok.end };
+  at(offset: number): WorkspaceTarget | null {
+    const { code, index, systemView } = this;
+    const k = this.nameAt(offset);
+    if (k < 0) return null;
+    const { first, parts } = refAround(code, k);
+    const at = (k - first) / 2;
+    const tok = code[k];
+
+    const result = (c: ResultColumn, { source }: VisibleSource, unsure = false): WorkspaceTarget => {
+      const at = { start: tok.start, end: tok.end };
+      return c.origin
+        ? { type: 'column', object: c.origin.object, column: c.origin.column, ...at, ...(c.renamed ? { renamed: true } : {}), ...(unsure ? { unsure: true } : {}) }
+        : { type: 'result', column: c, source: source.written ? `\`${source.written}\`` : 'a query of the statement', ...at };
+    };
+    const variables = (): TableVariableColumns => this.variables();
+
+    // `:lt.<column>`, `lt.<column>[<i>]`
+    if (at === parts.length - 1 && code[k - 1]?.text === '.' && code[k - 1].end === tok.start && (parts.length === 1 || parts.length === 2)) {
+      const source = variableSource(code, k - 2, variables(), tok.start);
+      const c = source && columnNamed(source, normalizeNamePart(tok.text));
+      if (c) return result(c, source);
+    }
+
+    // `<qualifier>.<column>`
+    if (parts.length >= 2 && at === parts.length - 1) {
+      const qualifier = normalizeNamePart(parts[parts.length - 2].text);
+      const place = parts.length === 2 ? columnPlaceAt(code, k, false) : null;
+      const source = place && qualifiedSource(visibleSources(place, index, variables(), tok.start, systemView), qualifier);
+      if (source) {
+        const c = columnNamed(source, normalizeNamePart(tok.text));
+        return c ? result(c, source) : null;
+      }
+      const other =
+        parts.length === 3
+          ? objectSource(index, { schema: normalizeNamePart(parts[0].text), name: qualifier }, systemView)
+          : qualifierSource(index, statementAt(code, tok.start), qualifier, systemView);
+      const c = other && columnNamed(other, normalizeNamePart(tok.text));
+      if (c) return result(c, other);
+    }
+
+    const ref = refOf(parts.slice(0, at + 1));
+    // `<sequence>.NEXTVAL`
+    if (at === parts.length - 2 && SEQUENCE_VALUE.test(up(parts[at + 1])) && isSequence(index, ref)) {
+      return { type: 'object', object: index.lookup(ref)[0], ref, start: tok.start, end: tok.end };
+    }
+    if (at !== parts.length - 1) return null;
+    const position = objectPositionAt(code, first);
+    if (parts.length === 1 && (position === null || position === 'type')) {
+      const hit = unqualifiedAt(code, k, index, variables, systemView);
+      if (hit) return result(hit.column, hit.source, hit.unsure);
+    }
+    if (position === null && !ref.name.includes('::')) return null;
+    const object = index.lookup(ref)[0];
+    return object ? { type: 'object', object, ref, start: tok.start, end: tok.end } : null;
   }
-  if (at !== parts.length - 1) return null;
-  const position = objectPositionAt(code, first);
-  if (parts.length === 1 && (position === null || position === 'type')) {
-    const hit = unqualifiedAt(code, k, index, variables, systemView);
-    if (hit) return result(hit.column, hit.source);
-  }
-  if (position === null && !ref.name.includes('::')) return null;
-  const object = index.lookup(ref)[0];
-  return object ? { type: 'object', object, ref, start: tok.start, end: tok.end } : null;
 }
 
 /** The column that the name at `k` reads without a qualifier (§6.4), or `undefined`. */
@@ -834,11 +873,18 @@ function unqualifiedAt(
   index: SchemaIndex,
   variables: () => TableVariableColumns,
   systemView: SystemViewReader | undefined
-): ReturnType<typeof unqualifiedColumn> {
+): (NonNullable<ReturnType<typeof unqualifiedColumn>> & { readonly unsure: boolean }) | undefined {
   const tok = code[k];
   if (code[k + 1]?.text === '(' || (tok.type === 'word' && RESERVED.has(up(tok)))) return undefined;
   const place = columnPlaceAt(code, k);
-  return place ? unqualifiedColumn(place, visibleSources(place, index, variables(), tok.start, systemView), normalizeNamePart(tok.text)) : undefined;
+  if (!place) return undefined;
+  const scopes = visibleSources(place, index, variables(), tok.start, systemView);
+  const hit = unqualifiedColumn(place, scopes, normalizeNamePart(tok.text));
+  if (!hit) return undefined;
+  // the scopes up to the one that has the name: another reference there may have it, too
+  const upTo = scopes.findIndex((scope) => scope.includes(hit.source));
+  const unsure = scopes.slice(0, upTo + 1).some((scope) => scope.some((v) => v !== hit.source && !v.result?.complete));
+  return { ...hit, unsure };
 }
 
 export interface WorkspaceHover {

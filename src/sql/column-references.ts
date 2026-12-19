@@ -1,0 +1,352 @@
+/**
+ * Find All References and Rename for the columns of tables, views and table types and the elements of CDS entities and
+ * views `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`. The caller reads the files that mention the column's name; this decides what
+ * each name in them refers to, and gives offsets, edits and messages. Pure: no `vscode` import.
+ * Spec: docs/specs/diagnostics/sql-intellisense.md §8.10 (columns).
+ */
+import { CDS_LANGUAGES } from '../analyzer/cds-columns';
+import { queryColumns } from '../analyzer/query-columns';
+import { extractSchemaContent } from '../analyzer/schema-extract';
+import { SchemaIndex, type IndexedObject } from '../analyzer/schema-index';
+import { parseNewName, RENAME_MESSAGES } from '../analyzer/sqlscript-rename';
+import { isKeyValueArtifact } from '../formatter/detect';
+import { databaseObject } from './column-scope';
+import { columnNameAt, readColumnSites, type ColumnDefinitionSite, type ColumnSite, type ColumnSites } from './column-sites';
+import { SQL_INTELLISENSE_LANGUAGES } from './intellisense-core';
+import type { ObjectReferences, ReferenceLocation, RenameEdit, Verdict, WorkspaceRenameResult } from './object-references';
+import type { NewName, SiteFile, SiteRange, WrittenName } from './object-sites';
+import { WorkspaceTargets, type WorkspaceTarget } from './workspace-intellisense';
+
+export const COLUMN_MESSAGES = {
+  several: (name: string, paths: readonly string[]): string => `'${name}' may be a column of several objects: ${paths.join(', ')}. Rename it where it is defined.`,
+  star: (name: string, path: string): string => `'${name}' comes from a '*' in ${path}. Rename the column where its source defines it.`,
+  structured: (name: string): string => `'${name}' stands for an element of a structure or an association. Rename the element where it is defined.`,
+  calculationView: "Columns of calculation views can't be renamed yet.",
+  exists: (name: string, object: string, path: string): string => `'${name}' is already a column of ${object} in ${path}.`,
+  contains: (name: string): string => `'${name}' can't contain '.'.`,
+  empty: 'The new name is empty.',
+  misread: (name: string, line: number, path: string): string => `'${name}' would change how line ${line} of ${path} is read.`,
+  index: 'Renaming columns needs the workspace index.',
+} as const;
+
+/** Why an edit needs confirmation in the Refactor Preview. */
+const LABELS = {
+  several: 'Another object of the workspace has this name',
+  copy: (name: string): string => `This script creates its own '${name}'`,
+  unsure: 'A table of the statement whose columns are not all known may have this column',
+  variable: (name: string): string => `May be the SQLScript variable '${name}'`,
+  star: (view: string): string => `Reads the column through the '*' of ${view}`,
+} as const;
+
+/** A column of one object, or of those that the name under the cursor may stand for. */
+export interface ColumnTarget {
+  readonly type: 'column';
+  readonly objects: readonly IndexedObject[];
+  /** Normalized. */
+  readonly column: string;
+  readonly range: SiteRange;
+  readonly placeholder: string;
+  /** What is typed for the name is the name as it stands (§8.10 new name). */
+  readonly exact: boolean;
+  /** The cursor is on the `*` that gives a view the column. */
+  readonly star?: true;
+}
+
+const CALCULATION_VIEWS: ReadonlySet<string> = new Set(['calculationview', 'hdbcalculationview']);
+const SQL: ReadonlySet<string> = new Set(SQL_INTELLISENSE_LANGUAGES);
+const covers = (r: SiteRange, offset: number): boolean => offset >= r.start && offset <= r.end;
+
+function lineOf(text: string, offset: number): number {
+  let line = 1;
+  for (let i = text.indexOf('\n'); i >= 0 && i < offset; i = text.indexOf('\n', i + 1)) line++;
+  return line;
+}
+
+/** The text of `written` in `text` after the edit of its last `length` characters to `next`. */
+function rewritten(text: string, written: WrittenName, length: number, next: NewName): string {
+  const e = written.edit(length, next);
+  return text.slice(written.start, e.start) + e.newText + text.slice(e.end, written.end);
+}
+
+/** `<read> AS <name>`, with `as` in CDS. */
+const aliased = (site: ColumnDefinitionSite | ColumnSite, read: string, name: string): string => `${read} ${site.cds ? 'as' : 'AS'} ${name}`;
+
+/** A view that reads the renamed column through a `*`: its column of the name changes, too. */
+interface Followed {
+  readonly object: IndexedObject;
+}
+
+export class ColumnReferences {
+  private readonly read = new Map<string, ColumnSites>();
+
+  constructor(
+    private readonly index: SchemaIndex,
+    private readonly objects: ObjectReferences,
+    private readonly keyOf: (o: IndexedObject) => string
+  ) {}
+
+  /** The objects of `file` as the index gives them, and as the file declares them. */
+  private objectsIn(file: SiteFile): { built: readonly IndexedObject[]; declared: readonly IndexedObject[] } {
+    const content = this.index.contentOf(file.file);
+    if (content) return { built: this.index.objectsOf(file.file), declared: content.objects };
+    // a document that the index does not hold, such as the old side of a diff
+    const declared = extractSchemaContent({ text: file.text, languageId: file.languageId, file: file.file, root: file.root, path: file.path }).objects;
+    return { built: declared, declared };
+  }
+
+  /** The places of `file` that name a column `name`, read once. */
+  sitesOf(file: SiteFile, name: string): ColumnSites {
+    const key = JSON.stringify([file.file, name]);
+    let sites = this.read.get(key);
+    if (!sites) {
+      const { built, declared } = this.objectsIn(file);
+      this.read.set(key, (sites = readColumnSites(file, name, this.index, built, declared)));
+    }
+    return sites;
+  }
+
+  // ---- the name under the cursor -------------------------------------------------------------------------------------
+
+  /** The column that the name at `offset` of `file` stands for, or `null`. */
+  targetAt(file: SiteFile, offset: number): ColumnTarget | null {
+    const name = columnNameAt(file, offset);
+    if (name === undefined) return null;
+    const { definitions, sites } = this.sitesOf(file, name);
+    const definition = definitions.find((d) => covers(d.written, offset));
+    if (definition) return this.target(file, [definition.object], name, definition.written, definition.star);
+    const site = sites.find((s) => covers(s.written, offset));
+    if (!site) return null;
+    const objects = this.objects.objectsOf(site.ref, file.file).filter((o) => this.columnOf(o, name));
+    return objects.length > 0 ? this.target(file, objects, name, site.written) : null;
+  }
+
+  private target(file: SiteFile, objects: readonly IndexedObject[], column: string, written: WrittenName, star?: true): ColumnTarget {
+    const range = star ? { start: written.start, end: written.end } : written.part(column.length);
+    return { type: 'column', objects, column, range, placeholder: file.text.slice(range.start, range.end), exact: written.exact, ...(star ? { star } : {}) };
+  }
+
+  /** The column `name` of `o` as the index gives it. */
+  private columnOf(o: IndexedObject, name: string): boolean {
+    const built = this.index.objectsOf(o.file).find((x) => this.keyOf(x) === this.keyOf(o)) ?? o;
+    return !!(built.columns ?? this.index.resultOf(built)?.columns)?.some((c) => c.name === name);
+  }
+
+  /** Why the column can't be renamed (§8.10 columns), or `undefined`. */
+  refusal(target: ColumnTarget): string | undefined {
+    const { objects, column } = target;
+    if (objects.length > 1) return COLUMN_MESSAGES.several(column, objects.map((o) => o.path));
+    const [object] = objects;
+    if (CALCULATION_VIEWS.has(object.language)) return COLUMN_MESSAGES.calculationView;
+    if (target.star || this.fromStar(object, column)) return COLUMN_MESSAGES.star(column, object.path);
+    if (column.includes('.') && CDS_LANGUAGES.has(object.language)) return COLUMN_MESSAGES.structured(column);
+    return undefined;
+  }
+
+  // ---- the files to read ---------------------------------------------------------------------------------------------
+
+  /** The names of which a file mentions one when it refers to the column; with `typed`, also the new name. */
+  namesOf(target: ColumnTarget, typed?: string): string[] {
+    const next = typed === undefined ? undefined : this.parse(target, typed);
+    return [target.column, ...(next && !('error' in next) ? [next.name] : [])];
+  }
+
+  filesOf(target: ColumnTarget): string[] {
+    return target.objects.map((o) => o.file);
+  }
+
+  // ---- the views that a `*` passes the column to ---------------------------------------------------------------------
+
+  /** The views whose column of the name comes from a `*` over the column of one of `objects`, also through other views. */
+  private followed(objects: readonly IndexedObject[], column: string): Map<string, Followed> {
+    const out = new Map<string, Followed>();
+    const keys = new Set(objects.map((o) => this.keyOf(o)));
+    const views = this.index.objects().filter((o) => o.kind === 'view' && !CALCULATION_VIEWS.has(o.language) && o.columns?.some((c) => c.name === column));
+    for (let grown = true; grown; ) {
+      grown = false;
+      for (const view of views) {
+        const key = this.keyOf(view);
+        if (keys.has(key)) continue;
+        const origin = this.starOrigin(view, column);
+        if (origin && keys.has(this.keyOf(origin))) {
+          keys.add(key);
+          out.set(key, { object: view });
+          grown = true;
+        }
+      }
+    }
+    return out;
+  }
+
+  /** Whether a `*` of the query of the view `view` gives it its column `column`. */
+  private fromStar(view: IndexedObject, column: string): boolean {
+    if (view.kind !== 'view') return false;
+    const declared = this.index.contentOf(view.file)?.objects.find((o) => this.keyOf(o) === this.keyOf(view));
+    const stars = new Set<number>();
+    for (const b of declared?.query?.branches ?? []) if ('items' in b) for (const item of b.items) if (item.kind === 'star' && item.start !== undefined) stars.add(item.start);
+    const built = this.index.objectsOf(view.file).find((o) => this.keyOf(o) === this.keyOf(view)) ?? view;
+    const own = built.columns?.find((c) => c.name === column);
+    return own?.nameStart !== undefined && stars.has(own.nameStart);
+  }
+
+  /** The object whose column `column` a `*` of the query of `view` gives it, or `undefined`. */
+  private starOrigin(view: IndexedObject, column: string): IndexedObject | undefined {
+    const query = this.index.contentOf(view.file)?.objects.find((o) => this.keyOf(o) === this.keyOf(view))?.query;
+    if (!query || !this.fromStar(view, column)) return undefined;
+    const result = queryColumns(query, new Map(), { object: (ref) => databaseObject(ref, this.index, undefined)?.result });
+    const c = result?.columns.find((x) => x.name === column);
+    return c?.origin && !c.renamed && c.origin.column.name === column ? c.origin.object : undefined;
+  }
+
+  // ---- references ----------------------------------------------------------------------------------------------------
+
+  /** Whether `site` in `file` names the column of one of `keys`. */
+  private verdict(site: ColumnSite, file: SiteFile, keys: ReadonlySet<string>): Verdict | undefined {
+    return this.objects.verdict(site.ref, file.file, keys);
+  }
+
+  /** The references to the column `target` in `files`, in file order (§8.10 Find All References). */
+  references(target: ColumnTarget, files: readonly SiteFile[], includeDeclaration: boolean): ReferenceLocation[] {
+    const keys = new Set(target.objects.map((o) => this.keyOf(o)));
+    const all = new Set([...keys, ...this.followed(target.objects, target.column).keys()]);
+    const out: ReferenceLocation[] = [];
+    for (const file of files) {
+      const { definitions, sites } = this.sitesOf(file, target.column);
+      const found: SiteRange[] = [];
+      if (includeDeclaration) for (const d of definitions) if (keys.has(this.keyOf(d.object))) found.push(d.written);
+      for (const s of sites) if (s.column === target.column && this.verdict(s, file, all)) found.push(s.written);
+      const starts = new Set<number>();
+      for (const { start, end } of found.sort((a, b) => a.start - b.start)) {
+        if (starts.has(start)) continue;
+        starts.add(start);
+        out.push({ file: file.file, start, end });
+      }
+    }
+    return out;
+  }
+
+  // ---- rename --------------------------------------------------------------------------------------------------------
+
+  /** The new name as typed, read as the name under the cursor is written (§8.10 new name). */
+  private parse(target: ColumnTarget, typed: string): NewName | { readonly error: string } {
+    const quoted = /^"((?:[^"]|"")+)"$/.exec(typed);
+    const parsed = quoted ? { name: quoted[1].replace(/""/g, '"') } : target.exact ? { name: typed } : parseNewName(typed);
+    if (!parsed) return { error: RENAME_MESSAGES.invalid(typed) };
+    if (!parsed.name.trim()) return { error: COLUMN_MESSAGES.empty };
+    if (parsed.name.includes('.') && target.objects.some((o) => CDS_LANGUAGES.has(o.language))) return { error: COLUMN_MESSAGES.contains(parsed.name) };
+    return quoted || target.exact ? { name: parsed.name } : parsed;
+  }
+
+  rename(target: ColumnTarget, files: readonly SiteFile[], typed: string): WorkspaceRenameResult {
+    const refusal = this.refusal(target);
+    if (refusal !== undefined) return { error: refusal };
+    const next = this.parse(target, typed);
+    if ('error' in next) return next;
+    const old = target.column;
+    const [object] = target.objects;
+    const followed = this.followed(target.objects, old);
+    if (next.name !== old) {
+      for (const o of [object, ...[...followed.values()].map((f) => f.object)]) {
+        if (o.columns?.some((c) => c.name === next.name)) return { error: COLUMN_MESSAGES.exists(next.name, o.name, o.path) };
+      }
+    }
+    const keys = new Set([this.keyOf(object)]);
+    const all = new Set([...keys, ...followed.keys()]);
+    const edits: RenameEdit[] = [];
+    for (const file of files) {
+      const { definitions, sites } = this.sitesOf(file, old);
+      const changed: RenameEdit[] = [];
+      const add = (written: WrittenName, newText: string | undefined, confirmation?: string): void => {
+        if (changed.some((c) => c.start === written.start)) return;
+        const edit = newText === undefined ? written.edit(old.length, next) : { start: written.start, end: written.end, newText };
+        changed.push({ file: file.file, ...edit, ...(confirmation !== undefined ? { confirmation } : {}) });
+      };
+      for (const d of definitions) {
+        if (!keys.has(this.keyOf(d.object))) continue;
+        // `SELECT a FROM t` gives the view the column `a`: it gets an alias
+        add(d.written, d.plain ? aliased(d, file.text.slice(d.written.start, d.written.end), rewritten(file.text, d.written, old.length, next)) : undefined);
+      }
+      for (const s of sites) {
+        const verdict = s.column === old ? this.verdict(s, file, all) : undefined;
+        if (!verdict) continue;
+        const label = this.label(s, verdict, file, followed);
+        // a select item of a view keeps the column of the view
+        add(s.written, s.keeps ? aliased(s, rewritten(file.text, s.written, old.length, next), file.text.slice(s.written.start, s.written.end)) : undefined, label);
+      }
+      edits.push(...changed);
+    }
+    const error = this.misread(target, files, edits, next, all);
+    return error ? { error } : { edits, files: [] };
+  }
+
+  private label(site: ColumnSite, verdict: Verdict, file: SiteFile, followed: ReadonlyMap<string, Followed>): string | undefined {
+    if (verdict === 'copy') return LABELS.copy(site.ref.name);
+    if (verdict === 'several') return LABELS.several;
+    const via = this.objects
+      .objectsOf(site.ref, file.file)
+      .map((o) => followed.get(this.keyOf(o)))
+      .find((f) => f !== undefined);
+    if (via) return LABELS.star(via.object.name);
+    if (site.doubt === 'unsure') return LABELS.unsure;
+    if (site.doubt === 'variable') return LABELS.variable(file.text.slice(site.written.start, site.written.end));
+    return undefined;
+  }
+
+  // ---- what the edits change -----------------------------------------------------------------------------------------
+
+  /**
+   * Reads the SQL files again with the certain `edits`, on an index that has them: every name of the old or the new
+   * name must read what it read before, the renamed column by its new name. The message of the first line where this
+   * fails.
+   */
+  private misread(target: ColumnTarget, files: readonly SiteFile[], edits: readonly RenameEdit[], next: NewName, renamed: ReadonlySet<string>): string | undefined {
+    const certain = edits.filter((e) => e.confirmation === undefined);
+    const doubtful = edits.filter((e) => e.confirmation !== undefined);
+    const after = new Map<string, { text: string; shift: (offset: number) => number }>();
+    for (const file of files) {
+      const own = certain.filter((e) => e.file === file.file).sort((a, b) => a.start - b.start);
+      if (own.length === 0) continue;
+      let text = '';
+      let last = 0;
+      for (const e of own) {
+        text += file.text.slice(last, e.start) + e.newText;
+        last = e.end;
+      }
+      text += file.text.slice(last);
+      const shift = (offset: number): number => own.reduce((at, e) => (e.start < offset ? at + e.newText.length - (e.end - e.start) : at), offset);
+      after.set(file.file, { text, shift });
+    }
+    if (after.size === 0) return undefined;
+    const index = new SchemaIndex();
+    index.useSystemViews((ref) => this.index.systemView(ref));
+    for (const key of this.index.keys()) index.set(key, this.index.contentOf(key)!);
+    for (const file of files) {
+      const changed = after.get(file.file);
+      if (changed && this.index.has(file.file)) index.set(file.file, extractSchemaContent({ ...file, text: changed.text }));
+    }
+    const old = target.column;
+    const describe = (t: WorkspaceTarget | null, renaming: boolean): string => {
+      if (!t) return '';
+      if (t.type === 'object') return `object ${this.keyOf(t.object)}`;
+      if (t.type === 'result') return 'result';
+      const key = this.keyOf(t.object);
+      const name = renaming && renamed.has(key) && t.column.name === old ? next.name : t.column.name;
+      return `column ${key} ${name}`;
+    };
+    for (const file of files) {
+      if (!SQL.has(file.languageId) || isKeyValueArtifact(file.text)) continue;
+      const changed = after.get(file.file);
+      const before = new WorkspaceTargets(file.text, this.index);
+      const later = new WorkspaceTargets(changed?.text ?? file.text, index);
+      const shift = changed?.shift ?? ((offset: number): number => offset);
+      const skipped = doubtful.filter((e) => e.file === file.file);
+      for (const t of before.code) {
+        if (t.type !== 'word' && t.type !== 'qident') continue;
+        const name = t.text.startsWith('"') ? t.text.slice(1, -1).replace(/""/g, '"') : t.text.toUpperCase();
+        if (name !== old && name !== next.name) continue;
+        if (skipped.some((e) => t.start >= e.start && t.start < e.end)) continue;
+        if (describe(before.at(t.start), true) !== describe(later.at(shift(t.start)), false)) return COLUMN_MESSAGES.misread(next.name, lineOf(file.text, t.start), file.path);
+      }
+    }
+    return undefined;
+  }
+}
