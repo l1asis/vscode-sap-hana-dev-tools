@@ -466,19 +466,14 @@ test('a caller edited and closed keeps the HANA-LINT-410 finding of its file on 
   assert.ok(await editor.edit((edit) => edit.insert(editor.document.positionAt(at), 'CALL P_LOAD();\n  ')));
   await eventually(() => assert.equal(callFindingsAt(CALLER).length, 2));
 
-  // the result the closed file gets from disk, not the last one of the editor
-  let analyzedClosed = false;
-  const key = fileUri(CALLER).toString();
-  const sub = vscode.languages.onDidChangeDiagnostics((e) => {
-    if (e.uris.some((u) => u.toString() === key) && !isOpenFile(CALLER)) analyzedClosed = true;
+  // the closed file keeps the result of the editor until its analysis from disk replaces it. A diagnostics change
+  // event does not mark that analysis: closing a document also fires one for every collection that deletes its
+  // entry, even an empty one, and the extension host merges events only within 50 ms.
+  await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+  await eventually(() => {
+    assert.equal(isOpenFile(CALLER), false);
+    assert.deepEqual(callFindingsAt(CALLER), [MISSING_STATUS]);
   });
-  try {
-    await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
-    await eventually(() => assert.ok(analyzedClosed, 'the closed caller is analyzed again from disk'));
-  } finally {
-    sub.dispose();
-  }
-  assert.deepEqual(callFindingsAt(CALLER), [MISSING_STATUS]);
 });
 
 test('hanasql.sql.workspaceIndex false empties the index, and true builds it again', async () => {
