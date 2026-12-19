@@ -1,0 +1,263 @@
+/**
+ * Go to Definition, hover and completion of the database objects that artifact files name `[XSC]` `[XSA]` `[HDI]`
+ * `[CLOUD]`: CDS models, calculation views, synonyms and their configurations, grants, roles, OData services, table
+ * imports and analytic privileges. The names are those that Find All References reads (`object-sites.ts`), matched as
+ * it matches them (`object-references.ts`). Pure: no `vscode` import.
+ * Spec: docs/specs/diagnostics/workspace-index.md §6.12.
+ */
+import { CDS_LANGUAGES } from '../analyzer/cds-columns';
+import type { SystemViewReader } from '../analyzer/query-columns';
+import { fullNameOf, isRepositoryView, quoteNamePart, referenceText, type IndexedObject, type IndexedObjectKind, type SchemaIndex } from '../analyzer/schema-index';
+import { isCdsName } from '../analyzer/schema-tokens';
+import { cdsTokenize } from '../formatter/cds';
+import type { ColumnTarget } from './column-references';
+import { keyOf, ObjectReferences, type ObjectTarget } from './object-references';
+import { cdsUsings, readObjectSites, type ObjectSite, type SitePlace, type SiteFile, type SiteRange } from './object-sites';
+import { columnCard, completionKindOf, detailOf, nameLocation, objectCard, objectLocations, type WorkspaceCompletion, type WorkspaceHover, type WorkspaceLocation } from './workspace-intellisense';
+
+/** The languages of §6.12: the artifact files whose names Find All References reads, but for table data and XSJS code. */
+export const ARTIFACT_OBJECT_LANGUAGES: readonly string[] = [
+  'hdbcds',
+  'hdbdd',
+  'calculationview',
+  'hdbcalculationview',
+  'hdbsynonym',
+  'hdbpublicsynonym',
+  'hdbsynonymconfig',
+  'hdbprojectionviewconfig',
+  'hdbvirtualtableconfig',
+  'hdbvirtualfunctionconfig',
+  'hdbvirtualprocedureconfig',
+  'hdbgrants',
+  'hdbrevokes',
+  'hdbrole',
+  'xsodata',
+  'hdbti',
+  'hdbanalyticprivilege',
+];
+
+const LANGUAGES: ReadonlySet<string> = new Set(ARTIFACT_OBJECT_LANGUAGES);
+const CALCULATION_VIEWS: ReadonlySet<string> = new Set(['calculationview', 'hdbcalculationview']);
+
+// ---- the name under the cursor -------------------------------------------------------------------------------------
+
+/** The objects or the column that the name at `offset` of `file` stands for, as Find All References reads it. */
+function targetAt(file: SiteFile, offset: number, index: SchemaIndex): ObjectTarget | ColumnTarget | null {
+  if (!LANGUAGES.has(file.languageId)) return null;
+  const target = new ObjectReferences(index).targetAt(file, offset);
+  return target && !('error' in target) && (target.type === 'object' || target.type === 'column') ? target : null;
+}
+
+/** The objects without a second one of the same file and name. */
+const distinct = (objects: readonly IndexedObject[]): IndexedObject[] => [...new Map(objects.map((o) => [keyOf(o), o])).values()];
+
+/** The column `name` of `o`: where it is defined, and its card (§6.4, §6.6); a column that `o` shows of another object is that one's. */
+function columnOf(index: SchemaIndex, o: IndexedObject, name: string): { location: WorkspaceLocation; card: string } | undefined {
+  const built = index.objectsOf(o.file).find((x) => keyOf(x) === keyOf(o)) ?? o;
+  const c = index.resultOf(built)?.columns.find((r) => r.name === name);
+  if (c?.origin) {
+    const { object, column } = c.origin;
+    const at = column.nameStart !== undefined && column.nameEnd !== undefined ? { file: object.file, start: column.nameStart, end: column.nameEnd } : nameLocation(object);
+    return { location: at, card: columnCard(index, object, column) };
+  }
+  if (!c) return undefined;
+  const card = [`\`\`\`sql\n${quoteNamePart(c.name)}${c.sqlType ? ` ${c.sqlType}` : ''}\n\`\`\``, `_Column of ${referenceText(index, built)}_ · \`${built.path}\``].join('\n\n');
+  return { location: c.start !== undefined && c.end !== undefined ? { file: built.file, start: c.start, end: c.end } : nameLocation(built), card };
+}
+
+/** Go to Definition at `offset` of `file` (§6.12): the objects of the name, or its column in each of them. */
+export function artifactDefinitions(file: SiteFile, offset: number, index: SchemaIndex): WorkspaceLocation[] {
+  const target = targetAt(file, offset, index);
+  if (!target) return [];
+  const objects = distinct(target.objects);
+  if (target.type === 'object') return objectLocations(index, objects);
+  return objects.flatMap((o) => {
+    const hit = columnOf(index, o, target.column);
+    return hit ? [hit.location] : [];
+  });
+}
+
+/** Hover at `offset` of `file` (§6.12): the card of each object of the name, or of its column. */
+export function artifactHover(file: SiteFile, offset: number, index: SchemaIndex, systemView?: SystemViewReader): WorkspaceHover | null {
+  const target = targetAt(file, offset, index);
+  if (!target) return null;
+  const objects = distinct(target.objects);
+  const cards = target.type === 'object' ? objects.map((o) => objectCard(index, o, systemView)) : objects.flatMap((o) => columnOf(index, o, target.column)?.card ?? []);
+  return cards.length > 0 ? { markdown: cards.join('\n\n---\n\n'), ...target.range } : null;
+}
+
+// ---- completion ----------------------------------------------------------------------------------------------------
+
+/** A word that the cursor stands for while the text is read: a plain identifier in every format, in upper case. */
+const MARK = 'ZQXHANACURSORZQX';
+
+export interface ArtifactCompletion {
+  readonly label: string;
+  readonly insertText: string;
+  readonly filterText: string;
+  readonly kind: WorkspaceCompletion['kind'];
+  readonly detail: string;
+  readonly documentation: string;
+  /** Objects of the workspace folder of the file first. */
+  readonly sortText: string;
+  /** The name of the place that the item replaces, without its quotes. */
+  readonly replaceStart: number;
+  readonly replaceEnd: number;
+}
+
+const ANY: readonly IndexedObjectKind[] = ['table', 'view', 'procedure', 'function', 'sequence', 'synonym'];
+
+/** The language whose files define the objects that the keys of a configuration name. */
+const CONFIGURED: Readonly<Record<string, string>> = {
+  hdbsynonymconfig: 'hdbsynonym',
+  hdbprojectionviewconfig: 'hdbprojectionview',
+  hdbvirtualtableconfig: 'hdbvirtualtable',
+  hdbvirtualfunctionconfig: 'hdbvirtualfunction',
+  hdbvirtualprocedureconfig: 'hdbvirtualprocedure',
+};
+
+/** Whether the place `place` of a file of `language` takes the object `o` (§6.12 completion), for the places outside CDS. */
+function takes(place: SitePlace, language: string, o: IndexedObject): boolean {
+  const kind = (...kinds: IndexedObjectKind[]): boolean => kinds.includes(o.kind);
+  // a view of the repository has a name of its own only in `resourceUri` of a Classic calculation view
+  if (isRepositoryView(o)) return place === 'dataSource' && language === 'calculationview';
+  switch (place) {
+    case 'dataSource':
+      return language !== 'calculationview' && kind('table', 'view', 'function', 'synonym');
+    case 'columnObject':
+    case 'entitySet':
+    case 'linkTable':
+      return kind('table', 'view', 'synonym');
+    case 'target':
+      return ANY.includes(o.kind);
+    case 'configKey':
+      return o.language === CONFIGURED[language];
+    case 'privilege':
+      return ANY.includes(o.kind) || o.kind === 'library';
+    case 'procedure':
+      return kind('procedure', 'synonym');
+    case 'importTable':
+      return kind('table');
+    case 'hdbtable':
+      // a Classic table, named by its file: an HDI `.hdbtable` names itself
+      return kind('table') && o.language === 'hdbtable' && o.namespace === null;
+    case 'cdstable':
+      return kind('table') && CDS_LANGUAGES.has(o.language);
+    case 'model':
+      return kind('view') && CALCULATION_VIEWS.has(o.language);
+    default:
+      return false;
+  }
+}
+
+/** A name as XML text or an attribute value writes it. */
+const xmlText = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+/** A step of a CDS name: in double quotes when it is no CDS identifier. */
+const cdsStep = (step: string): string => (/^[A-Za-z_][A-Za-z0-9_]*$/.test(step) ? step : `"${step.replace(/"/g, '""')}"`);
+const cdsPath = (path: string): string => path.split('.').map(cdsStep).join('.');
+
+/** A candidate: the name it inserts, unescaped, and its object. */
+interface Candidate {
+  readonly name: string;
+  readonly object: IndexedObject;
+}
+
+/** Completion at `offset` of `file` (§6.12), in a place that takes the name of an object. */
+export function artifactCompletions(file: SiteFile, offset: number, index: SchemaIndex): ArtifactCompletion[] {
+  if (!LANGUAGES.has(file.languageId)) return [];
+  const marked: SiteFile = { ...file, text: file.text.slice(0, offset) + MARK + file.text.slice(offset) };
+  const end = offset + MARK.length;
+  const read = readObjectSites(marked);
+  const site = read.sites.find((s) => s.place !== undefined && s.written.start <= offset && s.written.end >= end && s.ref.name.toUpperCase().includes(MARK));
+  if (!site) return [];
+  /** An offset of the marked text in `file`. */
+  const back = (at: number): number => (at <= offset ? at : at - MARK.length);
+
+  let range: SiteRange;
+  let write: (name: string) => string;
+  let candidates: Candidate[];
+  if (site.place === 'cdsUsing' || site.place === 'cdsTarget' || site.place === 'cdsSource') {
+    const path = cdsPathAt(marked.text, offset);
+    if (!path) return [];
+    range = path;
+    write = (name) => name;
+    candidates = cdsCandidates(site.place, file, read.content.objects, marked.text, index);
+  } else {
+    const written = site.written.plain ?? site.written;
+    const xml = site.place === 'dataSource' || site.place === 'model' || site.place === 'columnObject';
+    // the text of an XML place may differ from the name it stands for (a path of the repository)
+    range = xml ? written : written.part(site.ref.name.length);
+    write = xml ? xmlText : (name) => written.edit(site.ref.name.length, { name }).newText;
+    candidates = placeCandidates(site, file, index);
+  }
+
+  const out = new Map<string, ArtifactCompletion>();
+  for (const { name, object } of candidates) {
+    if (out.has(name)) continue;
+    out.set(name, {
+      label: name,
+      insertText: write(name),
+      filterText: name,
+      kind: completionKindOf(object),
+      detail: detailOf(index, object),
+      documentation: objectCard(index, object),
+      sortText: object.root === file.root ? '0' : '1',
+      replaceStart: back(range.start),
+      replaceEnd: back(range.end),
+    });
+  }
+  return [...out.values()];
+}
+
+/** The objects of the index that a place outside CDS takes, with the name each is written with. */
+function placeCandidates(site: ObjectSite, file: SiteFile, index: SchemaIndex): Candidate[] {
+  const { schema } = site.ref;
+  return index.objects().flatMap((object) => {
+    if (!takes(site.place!, file.languageId, object) || (schema !== undefined && object.schema !== schema)) return [];
+    const namespace = index.namespaceOf(object);
+    const name = isRepositoryView(object) ? `/${namespace}/calculationviews/${object.name}` : fullNameOf(object, namespace);
+    return [{ name, object }];
+  });
+}
+
+/** The entities, views and, for `using`, structured types of CDS files. */
+const isCdsObject = (o: IndexedObject, using: boolean): boolean => CDS_LANGUAGES.has(o.language) && (o.kind === 'table' || o.kind === 'view' || (using && o.kind === 'tableType'));
+
+/**
+ * The names of a CDS place: after `using` the objects of other CDS files by their full name; elsewhere the objects of
+ * the file by their path, and the names that its `using` declarations bring in (§6.12).
+ */
+function cdsCandidates(place: SitePlace, file: SiteFile, own: readonly IndexedObject[], marked: string, index: SchemaIndex): Candidate[] {
+  if (place === 'cdsUsing') {
+    return index.objects().flatMap((object) => {
+      if (!isCdsObject(object, true) || object.file === file.file) return [];
+      const namespace = index.namespaceOf(object);
+      return [{ name: `${namespace ? `${namespace}::` : ''}${cdsPath(object.name)}`, object }];
+    });
+  }
+  const out: Candidate[] = own.filter((o) => isCdsObject(o, false) && !o.name.toUpperCase().includes(MARK)).map((object) => ({ name: cdsPath(object.name), object }));
+  const usings = [...cdsUsings(marked)].filter(([alias, full]) => !`${alias} ${full}`.toUpperCase().includes(MARK));
+  for (const object of index.objects()) {
+    if (!isCdsObject(object, false)) continue;
+    const full = fullNameOf(object, index.namespaceOf(object));
+    for (const [alias, used] of usings) {
+      if (full === used) out.push({ name: cdsStep(alias), object });
+      else if (full.startsWith(`${used}.`)) out.push({ name: `${cdsStep(alias)}.${cdsPath(full.slice(used.length + 1))}`, object });
+    }
+  }
+  return out;
+}
+
+/** The CDS name `[<namespace>::]<step>{.<step>}` around the offset `at` of `text`. */
+function cdsPathAt(text: string, at: number): SiteRange | undefined {
+  const toks = cdsTokenize(text).filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
+  const k = toks.findIndex((t) => isCdsName(t) && t.start <= at && at < t.end);
+  if (k < 0) return undefined;
+  const joins = (t: { readonly text: string } | undefined): boolean => t?.text === '.' || t?.text === '::';
+  let first = k;
+  let last = k;
+  while (first >= 2 && joins(toks[first - 1]) && isCdsName(toks[first - 2])) first -= 2;
+  while (joins(toks[last + 1]) && isCdsName(toks[last + 2])) last += 2;
+  return { start: toks[first].start, end: toks[last].end };
+}

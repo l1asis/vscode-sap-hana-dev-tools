@@ -398,7 +398,7 @@ const NOT_READ: ReadonlySet<IndexedObjectKind> = new Set(['tableType', 'procedur
 const isScript = (o: Pick<IndexedObject, 'language'> | undefined): boolean => o?.language === SCRIPT_LANGUAGE;
 
 /** A view of the XS Classic repository, which the catalog names `<package>/<view>` (§2.11). */
-const isRepositoryView = (o: IndexedObject): boolean => o.kind === 'view' && o.namespace === null && o.schema === REPOSITORY_SCHEMA;
+export const isRepositoryView = (o: IndexedObject): boolean => o.kind === 'view' && o.namespace === null && o.schema === REPOSITORY_SCHEMA;
 
 /** The object `target` names in this database, or `undefined` when the files do not say it or it is elsewhere (§3.3). */
 function localReference(target: SynonymTarget | undefined): ObjectReference | undefined {
