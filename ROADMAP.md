@@ -78,14 +78,19 @@ Our goal is to provide a complete, modern replacement for SAP HANA Studio (Eclip
 * [ ] **Visual Performance Rules:** Turn the PlanViz `Before` -> `After` optimizer and execution-engine diagrams of the SAP HANA Performance & Troubleshooting guides into additional `HANA-PERF-*` diagnostics and QuickFixes.
 * [ ] **Command-Line Analyzer for CI:** Run the offline analyzer over files and folders from the command line, with a severity threshold for the exit code and text or JSON output, so CI can check HANA artifacts without VS Code. A standalone language server for other editors is not planned.
 * [x] **Offline Workspace Schema Index:** Per-document parse cache and a cross-file index of tables, views, table types, routines, libraries, CDS entities, calculation views, synonyms and sequences, from artifacts and `.sql` scripts, for table and column completion, hover, signature help, Go to Definition and the outline in SQL and SQLScript (`docs/specs/diagnostics/workspace-index.md`).
-* [ ] **Cross-File Checks:** CALL argument, write and type checks against procedures, table types and tables of other files, read from the workspace index.
+* [x] **Cross-File Checks:** `CALL` statements and calls of user-defined functions against the parameters of routines of other files (`HANA-LINT-410`, `HANA-LINT-416`), the columns that queries, `INSERT`, `UPDATE`, `UPSERT`, `MERGE` and `DELETE` name (`HANA-LINT-415`), indexed table types of parameters and variables (`HANA-LINT-413`, `HANA-LINT-414`), and the targets, data files and column mappings of table data (`HANA-LINT-501` – `HANA-LINT-507`), read from the workspace index.
 * [x] **Database Object References & Rename:** Find All References and Rename for tables, views, routines, synonyms and CDS entities across the workspace, including file names, grants, roles, named-argument callers, library members and variables, the SQL strings and XSDS calls of XSJS code, OData services, table data, table imports and analytic privileges.
 * [x] **Column References & Rename:** Find All References and Rename for the columns of tables, views and table types and the elements of CDS entities, through `WITH` queries, derived tables and table variables, in keys, constraints, indexes, foreign keys, CDS associations, Classic `.hdbtable` files, dynamic SQL and the SQL strings of XSJS code, table data with the header of its data files, table imports and OData services; views keep their columns with an alias.
 * [x] **Call Hierarchy of Database Objects:** Incoming and outgoing calls of routines, and the views, routines, synonyms and calculation views that read tables, views and CDS entities, over several levels, in VS Code's Call Hierarchy view.
-* [ ] **Column Completion Without a Qualifier:** Columns of the statement's tables in select lists and conditions, and typed view columns.
-* [ ] **Workspace Index Relations:** Foreign keys, CDS associations and view sources in the index, and a database diagram built from it.
+* [x] **Column Completion Without a Qualifier:** Columns of the statement's tables in select lists and conditions, and typed view columns.
+* [x] **Workspace Index Relations:** Foreign keys, CDS associations and view sources in the index, for join condition completion and the call hierarchy.
+* [ ] **Database Diagram:** A read-only diagram of tables, views and CDS entities and their relations, built from the workspace index.
 * [x] **XSDS Object Completion:** Database objects of the workspace index in XSDS (`$.import("sap.hana.xs.libs.dbutils", "xsds")`) entity imports, and the fields of the imported entities.
-* [ ] **Cross-File Row Order Check:** Report callers that depend on the sort of a table function, view or called procedure, using the workspace index.
+* [x] **Cross-File Row Order Check:** Report callers that depend on the sort of a table function, view or called procedure, using the workspace index.
+* [ ] **Database Objects in Artifact Files:** Go to Definition, hover and completion of indexed objects in CDS models, calculation views, synonyms, grants, roles, OData services, table imports and analytic privileges, where Find All References and Rename already read them.
+* [ ] **File Renames in the Explorer:** Update the references to an object that its file names, and the entries that name the file, when the file is renamed or moved.
+* [ ] **Parameter Name Hints:** Inlay hints with the parameter names of positional arguments in calls of procedures and user-defined functions.
+* [ ] **OData Column Checks:** Check the columns that OData services name in keys, property lists and associations against the workspace index.
 
 ### Phase 4: Live HANA Connectivity, `_SYS_REPO` & Git Integration
 
