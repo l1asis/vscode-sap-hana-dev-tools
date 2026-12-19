@@ -7,7 +7,8 @@ import { extractSchemaContent } from '../src/analyzer/schema-extract';
 import { SchemaIndex } from '../src/analyzer/schema-index';
 import { format } from '../src/formatter/formatter';
 import { resolveOptions, type PartialFormatterOptions } from '../src/formatter/options';
-import { expandStarRefactor, STAR_EXPANSION_TITLE, starExpansionOptions, type StarExpansionOptions } from '../src/sql/star-expansion';
+import { analyzeDocument } from '../src/analyzer/dispatch';
+import { expandStarRefactor, STAR_EXPANSION_TITLE, starExpansionActions, starExpansionOptions, type StarExpansionOptions } from '../src/sql/star-expansion';
 
 const CALCULATION_VIEW = `<?xml version="1.0" encoding="UTF-8"?>
 <Calculation:scenario xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:Calculation="http://www.sap.com/ndb/BiModelCalculation.ecore" id="app::CV_SALES">
@@ -331,4 +332,147 @@ test('layout: inline lists on formatted code stay as the formatter keeps them', 
     assert.equal(format(expanded, resolveOptions(user)), expanded, expanded);
   }
   assert.equal(expandFormatted('SELECT * FROM orders;', 0, user).expanded, 'SELECT ID, CUSTOMER_ID, AMOUNT\nFROM orders;\n');
+});
+
+// ---------------------------------------------------------------------------
+// The QuickFix of HANA-PERF-004 (§12.2)
+// ---------------------------------------------------------------------------
+
+const BOTH = { quickfix: true, refactor: true } as const;
+
+/** The `HANA-PERF-004` ranges that the analyzer reports in `text`. */
+function selectStars(text: string, languageId = 'hdbprocedure'): { start: number; end: number }[] {
+  return analyzeDocument({ text, languageId, options: { schemaIndex: INDEX } })
+    .filter((d) => d.ruleId === 'HANA-PERF-004')
+    .map(({ start, end }) => ({ start, end }));
+}
+
+const applyEdits = (text: string, edits: readonly { start: number; end: number; newText: string }[]): string =>
+  [...edits].sort((a, b) => b.start - a.start).reduce((out, e) => out.slice(0, e.start) + e.newText + out.slice(e.end), text);
+
+const PROCEDURE = 'PROCEDURE p (OUT et TABLE (id BIGINT)) AS\nBEGIN\n  lt = SELECT * FROM orders WHERE amount > 0;\n  et = SELECT id FROM :lt;\nEND';
+
+test('QuickFix of HANA-PERF-004: offered from every position of the range, with the edits of the refactor', () => {
+  const diagnosed = selectStars(PROCEDURE);
+  assert.equal(diagnosed.length, 1);
+  const [d] = diagnosed;
+  assert.equal(PROCEDURE.slice(d.start, d.end), 'SELECT *');
+  const star = d.end - 1;
+  const refactor = expandStarRefactor(PROCEDURE, star, star, INDEX, DEFAULTS);
+  assert.ok(refactor);
+  for (let at = d.start; at <= d.end; at++) {
+    const actions = starExpansionActions(PROCEDURE, at, at, diagnosed, BOTH, INDEX, DEFAULTS);
+    assert.equal(actions.length, 1, `at ${at}`);
+    const [fix] = actions;
+    assert.equal(fix.kind, 'quickfix');
+    assert.equal(fix.diagnostic, 0);
+    assert.equal(fix.title, STAR_EXPANSION_TITLE);
+    assert.equal(fix.star, star);
+    assert.deepEqual(fix.edits, refactor.edits);
+  }
+  // a selection over the whole range
+  const [fix] = starExpansionActions(PROCEDURE, d.start, d.end, diagnosed, BOTH, INDEX, DEFAULTS);
+  assert.equal(fix.kind, 'quickfix');
+});
+
+test('QuickFix of HANA-PERF-004: the reported * of a qualified item, not the * at the cursor', () => {
+  const text = 'PROCEDURE p AS\nBEGIN\n  lt = SELECT o.*, c.* FROM orders o JOIN customers c ON c.id = o.customer_id;\nEND';
+  const diagnosed = selectStars(text);
+  assert.equal(diagnosed.length, 1);
+  assert.equal(text.slice(diagnosed[0].start, diagnosed[0].end), 'SELECT o.*');
+  // the cursor on `SELECT`: the QuickFix for `o.*`
+  const atSelect = starExpansionActions(text, diagnosed[0].start, diagnosed[0].start, diagnosed, BOTH, INDEX, INLINE);
+  assert.deepEqual(atSelect.map((a) => a.kind), ['quickfix']);
+  assert.match(applyEdits(text, atSelect[0].edits), /SELECT o\.ID, o\.CUSTOMER_ID, o\.AMOUNT, c\.\* FROM/);
+  // the cursor on `c.*`, which the warning does not report: the QuickFix for `o.*` comes only with its diagnostic,
+  // and the refactor expands `c.*`
+  const cStar = text.indexOf('c.*') + 2;
+  const atC = starExpansionActions(text, cStar, cStar, diagnosed, BOTH, INDEX, INLINE);
+  assert.deepEqual(atC.map((a) => a.kind), ['quickfix', 'refactor']);
+  assert.match(applyEdits(text, atC[1].edits), /SELECT o\.\*, c\.ID, c\.NAME FROM/);
+  assert.equal(starExpansionActions(text, cStar, cStar, [], BOTH, INDEX, INLINE).length, 1);
+});
+
+test('QuickFix of HANA-PERF-004: no refactor duplicate; the refactor for a * without the diagnostic', () => {
+  const diagnosed = selectStars(PROCEDURE);
+  const star = diagnosed[0].end - 1;
+  // on the `*` itself: the QuickFix only
+  assert.deepEqual(starExpansionActions(PROCEDURE, star, star, diagnosed, BOTH, INDEX, DEFAULTS).map((a) => a.kind), ['quickfix']);
+  // without the diagnostic (the rule off or suppressed): the refactor
+  assert.deepEqual(starExpansionActions(PROCEDURE, star, star, [], BOTH, INDEX, DEFAULTS).map((a) => a.kind), ['refactor']);
+  // a suppressed warning, and a query that the rule leaves out (`EXISTS (SELECT * ...)`): the refactor
+  for (const text of [
+    'PROCEDURE p AS\nBEGIN\n  -- hanasql-analyze-disable-next-line HANA-PERF-004\n  lt = SELECT * FROM orders;\nEND',
+    'PROCEDURE p AS\nBEGIN\n  lt = SELECT id FROM customers c WHERE EXISTS (SELECT * FROM orders);\nEND',
+  ]) {
+    const none = selectStars(text);
+    assert.deepEqual(none, [], text);
+    const at = text.indexOf('*');
+    assert.deepEqual(starExpansionActions(text, at, at, none, BOTH, INDEX, INLINE).map((a) => a.kind), ['refactor'], text);
+  }
+  // the second star item of a list
+  const text = 'PROCEDURE p AS\nBEGIN\n  lt = SELECT *, * FROM orders;\nEND';
+  const second = text.lastIndexOf('*');
+  assert.deepEqual(
+    starExpansionActions(text, second, second, selectStars(text), BOTH, INDEX, INLINE).map((a) => a.kind),
+    ['quickfix', 'refactor']
+  );
+});
+
+test('QuickFix of HANA-PERF-004: the kinds that the request accepts', () => {
+  const diagnosed = selectStars(PROCEDURE);
+  const star = diagnosed[0].end - 1;
+  const kinds = (quickfix: boolean, refactor: boolean): string[] =>
+    starExpansionActions(PROCEDURE, star, star, diagnosed, { quickfix, refactor }, INDEX, DEFAULTS).map((a) => a.kind);
+  assert.deepEqual(kinds(true, false), ['quickfix']);
+  assert.deepEqual(kinds(false, true), ['refactor']);
+  assert.deepEqual(kinds(false, false), []);
+  // from `SELECT`, a request for refactors only finds no star item at the cursor
+  const at = diagnosed[0].start;
+  assert.deepEqual(starExpansionActions(PROCEDURE, at, at, diagnosed, { quickfix: false, refactor: true }, INDEX, DEFAULTS), []);
+});
+
+test('QuickFix of HANA-PERF-004: not offered when the refactor would not be, or for a stale range', () => {
+  for (const text of [
+    'PROCEDURE p AS\nBEGIN\n  lt = SELECT * FROM missing;\nEND',
+    'PROCEDURE p AS\nBEGIN\n  lt = SELECT * FROM orders o JOIN missing m ON m.id = o.id;\nEND',
+    'PROCEDURE p AS\nBEGIN\n  lt = SELECT p.* FROM part p;\nEND',
+    'PROCEDURE p AS\nBEGIN\n  lt = SELECT * FROM "app::CV_SALES";\nEND',
+    'PROCEDURE p AS\nBEGIN\n  lt = SELECT * FROM (SELECT id + 1 FROM orders) d;\nEND',
+    'PROCEDURE p AS\nBEGIN\n  lt = SELECT * FROM orders, sales.orders;\nEND',
+  ]) {
+    const diagnosed = selectStars(text);
+    assert.equal(diagnosed.length, 1, text);
+    for (const at of [diagnosed[0].start, diagnosed[0].end - 1]) {
+      assert.deepEqual(starExpansionActions(text, at, at, diagnosed, BOTH, INDEX, INLINE), [], text);
+    }
+  }
+  // the range of an older analysis that no longer ends at the `*`
+  const diagnosed = selectStars(PROCEDURE);
+  const shifted = 'X' + PROCEDURE;
+  assert.deepEqual(starExpansionActions(shifted, diagnosed[0].start, diagnosed[0].start, diagnosed, BOTH, INDEX, DEFAULTS), []);
+});
+
+test('QuickFix of HANA-PERF-004: the result has no warning for that *, and formatting it changes nothing', () => {
+  const sources = [
+    PROCEDURE,
+    'PROCEDURE p (OUT et TABLE (id BIGINT, name NVARCHAR(60))) AS\nBEGIN\n  et = SELECT c.* FROM customers c WHERE c.id > 0;\nEND',
+    'FUNCTION f RETURNS TABLE (id BIGINT, customer_id INTEGER, amount DECIMAL(15, 2)) AS\nBEGIN\n  RETURN SELECT DISTINCT * FROM orders;\nEND',
+  ];
+  for (const embeddedQueryLayout of ['hanging', 'aligned', 'newLine'] as const) {
+    for (const commaPosition of ['trailing', 'leading'] as const) {
+      const o = resolveOptions({ embeddedQueryLayout, commaPosition });
+      for (const source of sources) {
+        const languageId = source.startsWith('FUNCTION') ? 'hdbfunction' : 'hdbprocedure';
+        const formatted = format(source, o);
+        const diagnosed = selectStars(formatted, languageId);
+        assert.equal(diagnosed.length, 1, formatted);
+        const [fix] = starExpansionActions(formatted, diagnosed[0].start, diagnosed[0].start, diagnosed, BOTH, INDEX, starExpansionOptions(o));
+        assert.equal(fix?.kind, 'quickfix', formatted);
+        const fixed = applyEdits(formatted, fix.edits);
+        assert.deepEqual(selectStars(fixed, languageId), [], fixed);
+        assert.equal(format(fixed, o), fixed, `${embeddedQueryLayout} ${commaPosition}\n${fixed}`);
+      }
+    }
+  }
 });

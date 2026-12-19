@@ -27,7 +27,8 @@ import { registerWorkspaceAnalysis } from './vscode-workspace';
 import { indexNames, readsAny } from './workspace-analysis';
 import type { LanguageContribution } from './workspace-files';
 
-const DIAGNOSTIC_SOURCE = 'SAP HANA';
+/** The `source` of the analyzer's diagnostics. */
+export const DIAGNOSTIC_SOURCE = 'SAP HANA';
 
 function readAnalyzerOptions(): { enabled: boolean; options: AnalyzerOptions } {
   const cfg = vscode.workspace.getConfiguration('hanasql').get<Record<string, unknown>>('analyze') ?? {};

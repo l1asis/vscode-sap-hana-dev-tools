@@ -32,7 +32,7 @@
 | `HANA-PERF-001` | `Warning` | `USE_OF_CE_FUNCTIONS` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary` | Yes | Deprecated `CE_*` calculation engine plan operators instead of standard SQL. |
 | `HANA-PERF-002` | `Warning` | `USE_OF_CE_FUNCTIONS` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction` | Yes | Mixing `CE_*` operators and plain SQL queries in the same procedure/block. |
 | `HANA-PERF-003` | `Warning` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary` | No | Imperative cursor iteration (`FOR ... AS <cursor>` / `OPEN` / `FETCH`) instead of set-based SQL. |
-| `HANA-PERF-004` | `Warning` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdbview` | No | `SELECT *` inside stored logic disables column-store projection pushdown and risks schema drift. |
+| `HANA-PERF-004` | `Warning` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdbview` | Yes | `SELECT *` inside stored logic disables column-store projection pushdown and risks schema drift. |
 | `HANA-PERF-005` | `Warning` | `DML_STATEMENTS_IN_LOOPS` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdblibrary` | No | DML (`INSERT`/`UPDATE`/`UPSERT`/`DELETE`/`MERGE`) on a table inside a `FOR`, `WHILE` or `LOOP` loop. |
 | `HANA-PERF-006` | `Information` | `USE_OF_DYNAMIC_SQL` / `USE_OF_DDL_STATEMENT` / `USE_OF_WITH_HINT_CLAUSE` / `COMMIT_OR_ROLLBACK_IN_DYNAMIC_SQL` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary` | Yes | Dynamic SQL, DDL or a `WITH HINT` clause disables static plan compilation and parallel optimization; `COMMIT` / `ROLLBACK` in dynamic SQL. |
 | `HANA-PERF-007` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction` | Yes | Inefficient `SELECT COUNT(*)` / `CARDINALITY(:tab)` / `CARDINALITY(ARRAY_AGG(:tab.col))` or debug `TRACE(:tab)` in production logic. |
@@ -172,7 +172,8 @@ A calculation view takes the directives in XML comments (`<!-- hanasql-analyze-d
 - **AST / Lexical Trigger:**
   - `SELECT` projection list contains `*` or `<alias>.*` at top level of a `SELECT` statement outside `COUNT(*)`, scalar `EXISTS (SELECT * ...)`, or generated `CE_UNION_ALL` / internal subqueries where `SELECT *` is exempted when matching `EXISTS`.
 - **Diagnostic Message:** `Avoid 'SELECT *' in stored procedures and views. Enumerate explicit columns to reduce column-store materialization and prevent schema-evolution breaks.`
-- **Auto-Fix / QuickFix:** None (catalog column schema unavailable in offline analyzer).
+- **Diagnostic Range:** from the `SELECT` to the first star item of its list, so the range ends at the `*` it reports. A list with several star items is reported at the first; once that one is expanded, the next analysis reports the next.
+- **Auto-Fix / QuickFix:** `Expand * into columns`, preferred (`sql-intellisense.md` §12.2): it replaces the reported `*` or `<alias>.*` with the columns it stands for, with the edits of the refactor of the same name. The columns come from the workspace schema index, table variables and table parameters, `WITH` queries and derived tables. It is offered from any position in the diagnostic's range, only when every column is known (`sql-intellisense.md` §12.3) and while `hanasql.sql.enableIntelliSense` is on. The analyzer reports the diagnostic without a fix; the code action provider of the expansion computes the fix when actions are requested. The suppression QuickFixes (`rule-suppression.md` §5) are offered as for every rule.
 
 ---
 
