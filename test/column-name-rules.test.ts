@@ -304,7 +304,10 @@ test('statements that change a table: no findings', () => {
     'ALTER TABLE stock ADD CONSTRAINT fk FOREIGN KEY (id) REFERENCES "app::items" (id) ON DELETE CASCADE ON UPDATE RESTRICT;',
     // a table that the text changes itself
     'ALTER TABLE stock ADD (x INTEGER); UPDATE stock SET x = 1;',
-    'CREATE COLUMN TABLE stock (x INTEGER); INSERT INTO stock (x) VALUES (1);'
+    'CREATE COLUMN TABLE stock (x INTEGER); INSERT INTO stock (x) VALUES (1);',
+    // an insert may add a column to a flexible table
+    'CREATE COLUMN TABLE t1 (c INTEGER); ALTER TABLE t1 ENABLE SCHEMA FLEXIBILITY; INSERT INTO t1 (c, f) VALUES (1, 2);',
+    'CREATE COLUMN TABLE t1 (c INTEGER) WITH SCHEMA FLEXIBILITY; UPDATE t1 SET f = 1;'
   );
   // the column list of an insert into a table variable is HANA-LINT-412's
   silent(proc('DECLARE lt TABLE (a INTEGER);\nINSERT INTO :lt (x) VALUES (1);'));

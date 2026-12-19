@@ -305,6 +305,9 @@ test('script: a change that does not read in full or does not fit leaves the tab
     'RENAME COLUMN stock.note TO memo;',
     'ALTER TABLE other.stock ADD (note INTEGER);',
     'CREATE TABLE goods (id INTEGER); RENAME TABLE stock TO goods;',
+    // an insert may add columns
+    'ALTER TABLE stock ENABLE SCHEMA FLEXIBILITY;',
+    'ALTER TABLE stock ALTER SCHEMA FLEXIBILITY WITH RECLAIM;',
   ];
   const stockOf = (text: string): IndexedObject => indexOf({ 'a.sql': text }).lookup({ name: 'STOCK' })[0];
   for (const text of uncertain) {
