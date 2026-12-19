@@ -601,7 +601,9 @@ function readRoutine(code: readonly Token[], i: number, inLibrary: boolean): Rou
   const name = readName(code, h.kindIdx + 1);
   if (!name) return null;
   const params = parameters(code, h.paramOpenIdx, h.paramCloseIdx);
-  const base = { kind: h.kind, name, parameters: params.list, parametersComplete: params.complete, beginIdx: h.beginIdx };
+  // `CREATE VIRTUAL FUNCTION f AT <remote function>`: the parameters are the remote function's (§2.3)
+  const complete = params.complete && !(h.isVirtual && h.paramOpenIdx < 0);
+  const base = { kind: h.kind, name, parameters: params.list, parametersComplete: complete, beginIdx: h.beginIdx };
   if (h.kind !== 'function' || h.returnsIdx < 0) return base;
   if (h.returnKind === 'table' && up(code[h.returnsIdx + 1]) !== 'TABLE') {
     // `RETURNS <table type>` (§2.3): the columns are the table type's

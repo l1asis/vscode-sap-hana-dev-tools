@@ -1,7 +1,8 @@
 /**
  * The top-level `CALL` statements of an `.sql` script `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`, which a client sends: the
  * callee's name and the arguments as written, for `HANA-LINT-410` (`sqlscript-calls.ts`), with the current schema of
- * the last `SET SCHEMA` before each and the names that the script creates, alters, drops or renames.
+ * the last `SET SCHEMA` before each and the names that the script creates, alters, drops or renames. The calls of
+ * user-defined functions outside routines (`sqlscript-function-calls.ts`, §17.2) read the same facts.
  *
  * Spec: `docs/specs/diagnostics/type-rules.md` §11.5. Pure TypeScript, no VS Code dependency.
  */
@@ -11,7 +12,7 @@ import { codeTokens, isName, splitTop, up } from './schema-tokens';
 import { normalizeSqlScriptName, type SqlScriptCall, type SqlScriptCallArg, type SqlScriptRoutine, type SqlScriptSymbolTable } from './sqlscript-symbols';
 
 /** Stands for the script around its top-level calls: no routine, no parameters, no `USING` aliases. */
-const SCRIPT: SqlScriptRoutine = { start: 0, end: 0, bodyStart: 0, name: '', qualifier: '', kind: 'do', parametersRead: true, inLibrary: false };
+export const SCRIPT: SqlScriptRoutine = { start: 0, end: 0, bodyStart: 0, name: '', qualifier: '', kind: 'do', parametersRead: true, inLibrary: false };
 
 const isCode = (t: Token): boolean => t.type !== 'lineComment' && t.type !== 'blockComment';
 
@@ -21,13 +22,13 @@ const VERBS = /^(?:CREATE|ALTER|DROP|RENAME)$/;
 const DDL_IN_STRING = /\b(?:CREATE|ALTER|DROP|RENAME)\b/i;
 
 /** The last part of a normalized name after `::`, upper-cased: the key that the changed names are compared by. */
-function keyOf(name: string): string {
+export function keyOf(name: string): string {
   const at = name.lastIndexOf('::');
   return (at >= 0 ? name.slice(at + 2) : name).toUpperCase();
 }
 
 /** The keys of the names that the DDL statements of `code` create, alter, drop or rename, at any depth. */
-function changedNames(code: readonly Token[], out: Set<string>): void {
+export function changedNames(code: readonly Token[], out: Set<string>): void {
   const nameAt = (i: number): void => {
     const t = code[i];
     if (!isName(t)) return;
@@ -96,7 +97,7 @@ function calleeAt(
 }
 
 /** A token of a client's placeholder (`&id`, `&&id`, `&1`, `${id}`), which may stand for any text. */
-const isPlaceholder = (t: Token): boolean => t.type !== 'string' && t.type !== 'qident' && (t.text.startsWith('&') || t.text.startsWith('$') || t.text === '{');
+export const isPlaceholder = (t: Token): boolean => t.type !== 'string' && t.type !== 'qident' && (t.text.startsWith('&') || t.text.startsWith('$') || t.text === '{');
 
 /**
  * The top-level calls of the script `table.text` whose callee the script does not change (type-rules.md §11.5), each

@@ -268,8 +268,10 @@ When you change a rule's behavior, update the row in the same PR. Rows are group
 | [`stock-count.sql`](types/stock-count.sql) | `HANA-LINT-414` | error | `Return the column as COUNTED` |
 | [`LATE_PICKS.hdbprocedure`](types/LATE_PICKS.hdbprocedure) | `HANA-LINT-415` | error | `Replace 'piked_at' with 'picked_at'` |
 | [`stock-count.sql`](types/stock-count.sql) | `HANA-LINT-415` | error | `Replace 'quantty' with 'quantity'` |
+| [`QUOTE_PICKUP.hdbprocedure`](types/QUOTE_PICKUP.hdbprocedure) | `HANA-LINT-416` | error | — |
 | [`PICK_LOG.hdbtable`](types/PICK_LOG.hdbtable) | — | — | — |
 | [`PICKUP_TIME.hdbfunction`](types/PICKUP_TIME.hdbfunction) | — | — | — |
+| [`PICKUP_SLOTS.hdbfunction`](types/PICKUP_SLOTS.hdbfunction) | — | — | — |
 | [`TT_ORDER_LINES.hdbtabletype`](types/TT_ORDER_LINES.hdbtabletype) | — | — | — |
 | [`logistics.hdbcds`](types/logistics.hdbcds) | — | — | — |
 | [`postal.hdbcds`](types/postal.hdbcds) | — | — | — |

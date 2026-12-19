@@ -82,6 +82,11 @@ export interface SqlScriptCall {
    * it, and whether it ends `WITH OVERVIEW`. Absent for a call in a routine body.
    */
   readonly script?: { readonly schema?: string; readonly overview: boolean };
+  /**
+   * A call of a user-defined function in an expression or a `FROM` clause (`sqlscript-function-calls.ts`,
+   * type-rules.md §17), not a `CALL`: its callee is a function.
+   */
+  readonly function?: true;
 }
 
 export interface SqlScriptCallArg {

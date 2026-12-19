@@ -1,0 +1,10 @@
+-- HANA-LINT-416: calls of the functions of PICKUP_TIME.hdbfunction and PICKUP_SLOTS.hdbfunction with arguments that do
+-- not fit their parameters.
+PROCEDURE "app.sales::QUOTE_PICKUP" (IN iv_day DATE, IN iv_at TIME, OUT ev_pickup TIME, OUT ev_slots INTEGER)
+  LANGUAGE SQLSCRIPT
+  SQL SECURITY INVOKER
+  READS SQL DATA AS
+BEGIN
+  ev_pickup = "app.sales::PICKUP_TIME"(1, :iv_day);
+  SELECT COUNT(*) INTO ev_slots DEFAULT 0 FROM "app.sales::PICKUP_SLOTS"(:iv_at);
+END;
