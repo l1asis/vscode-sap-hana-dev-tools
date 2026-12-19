@@ -2,6 +2,45 @@
 
 All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
 
+## [0.34.0] - 2026-12-19
+
+Find All References and Rename now work on the columns of tables, views, table types and CDS entities. `HANA-LINT-415` now checks the columns that `INSERT`, `UPDATE`, `UPSERT`, `MERGE` and `DELETE` name, `HANA-LINT-410` checks the `CALL` statements at the top level of scripts, and a table that a script creates and then alters is now known as the script leaves it. Files that have not changed can therefore get new findings, including errors.
+
+### Added
+
+- **Rename and References for Columns:** Find All References and Rename (F2) now work on the columns of tables, views and table types and on the elements of CDS entities and views, in all files of the workspace. Both start on the definition or on any place that reads the column. Before, F2 on a column refused.
+  - **SQL and SQLScript:** qualified and unqualified names, also through `WITH` queries, derived tables and table variables; the select list, conditions, `SET` and `INSERT` column lists; the keys, constraints, partitions and foreign keys of a table; `INDEX … ON`, `COMMENT ON COLUMN` and `RENAME COLUMN`.
+  - **CDS:** elements, the keys and `on` conditions of associations, `type of`, the indexes of the technical configuration, and the items and conditions of views.
+  - **XS Classic:** the columns, `pkcolumns` and `indexColumns` of `.hdbtable` and `.hdbstructure` files, and the SQL of `query` strings.
+  - **Views keep their column names:** renaming `a` of `t` to `a_new` turns `SELECT a FROM t` into `SELECT a_new AS a FROM t`. A column that a view takes through `*` takes the new name, and the places that read it change after you confirm them.
+  - **Confirmation in the Refactor Preview:** a table name that another object of the workspace also has, a name without a qualifier that another table of the statement or a SQLScript variable may also stand for, and a name read through the `*` of a view.
+  - **Refused:** a new name that the table already has, and a rename that would change how a statement reads the old or the new name. Columns of calculation views, columns that come from a `*` or stand for a CDS structure or association, and columns of a table name that several objects have cannot be renamed. Renaming a column needs the workspace index.
+  - **Not read:** dynamic SQL strings, XSJS strings, the column mappings of `.hdbtabledata` and `.hdbti` files, OData services, calculation views and analytic privileges. Names there keep the old name.
+- **XSDS Fields in Object Literals:** The keys of the object passed to `new Order({ … })`, `$get`, `$find`, `$findAll`, `$build`, `$select`, `$delete` and `$upsert`, and to `$project`, `$matching` and `$aggregate` of a query, now complete from the fields of the entity, with hover and Go to Definition. Nested objects follow structures and associations, and an object in an array is an element of a to-many association. Keys the object already has are not offered again.
+- **XSDS Associations and Entity Names:** An association added on import (a field whose value holds `$association`) is now a field of the entity and leads to the fields of its `$entity`. An association through `$viaBacklink`, `$viaEntity`, `$viaTable` or `$on` has several instances, so its fields complete after an index, as in `order.items[0].`.
+  - The entity names of `$getEntity`, `$entity` and `$viaEntity` now complete, show hover and go to definition like the path of `$importEntity`, and `$getEntity` gives its variable the fields of the entity. The value of `$viaTable` works like the table name of `$defineEntity`.
+  - Rename and Find All References of a CDS entity now include these strings. They are no longer read as SQL strings.
+
+### Changed
+
+- **`CALL` Statements of Scripts (`HANA-LINT-410`):** A `CALL` at the top level of an `.sql` script is now checked against the procedure it calls, like a call in a routine body. That includes the `CALL` statements that **Generate SQL Statement** writes.
+  - **Callee:** procedures and library members (`<library>:<member>`) of the workspace index, also through synonyms. After `SET SCHEMA <s>`, a name without a schema matches only objects of `<s>`, of `PUBLIC`, or without a schema.
+  - **Arguments:** literals, expressions and function calls are checked against their parameters. A value for an output asks for a parameter marker (`?`). `?` markers themselves are not checked.
+  - **Silent:** a call with a client placeholder such as `&id`, `&1` or `${id}`, a call of a procedure that the script creates, alters, drops or renames anywhere, and a procedure that the index does not know or knows with several signatures. Without the index, top-level calls are not checked.
+- **Columns of Changed Tables (`HANA-LINT-415`):** The rule now also checks the columns that `INSERT`, `UPDATE`, `UPSERT`, `REPLACE`, `MERGE` and `DELETE` name in the table they change: the column list, the left side of `SET` and the `WHERE` condition. The message, the close-name suggestion and the QuickFix are those of queries.
+  - **`MERGE`:** the `ON` condition is checked against both tables, and the `SET` columns and `INSERT` column list of its branches against the changed table.
+  - **Table variables:** `UPDATE :lt` and `DELETE FROM :lt` are checked too.
+  - **Silent:** `UPDATE … FROM`; the `WHEN … AND` conditions, `SET` right sides and `VALUES` of `MERGE` branches; `WHERE CURRENT OF` and `FOR PORTION OF`; a column qualified by another table; and a name without a qualifier in a subquery, which may be a column of the changed table.
+- **Tables Changed in the Same Script:** A table that an `.sql` script creates and then changes is now known as the script leaves it. Before, such a change made the table one whose columns are not all known, so the column checks stayed silent on it. Completion, hover, Go to Definition and every check, including the keys of `HANA-PERF-023`, now see the changes.
+  - **Changes read:** `ALTER TABLE` with `ADD (…)`, `ALTER (…)` and `DROP (…)`, adding or dropping a primary key or a unique key, `RENAME COLUMN` and `RENAME TABLE`. A renamed column is renamed in the keys too, and Go to Definition of a renamed table opens the `RENAME` statement.
+  - **Still not known in full:** a table changed in another script or before its `CREATE`, or by a change that does not fit it, such as a column that is already there or missing, or a second primary key. A view of the script created between the `CREATE` and a change, and that reads the table, keeps the columns it had at its creation and so is not known in full either.
+  - **In the analyzed file**, a statement between the `CREATE` and a change that names the table leaves the table unknown to the checks of that file. Other files still get the final table from the workspace index.
+- **Columns of `UNION` Queries:** When every branch of a `UNION`, `INTERSECT` or `EXCEPT` reads the same column at a position, a derived table or `WITH` query over it now passes that column on, so hover and Go to Definition show it.
+
+### Fixed
+
+- **Schema Flexibility Enabled by `ALTER TABLE`:** After `ALTER TABLE t ENABLE SCHEMA FLEXIBILITY`, an insert may add columns to `t`, but the table still counted as one whose columns are all known, so `HANA-LINT-415` could report a column added that way. The table now counts as one whose columns are not all known, as after `CREATE … WITH SCHEMA FLEXIBILITY` or `ALTER SCHEMA FLEXIBILITY`.
+
 ## [0.33.0] - 2026-12-19
 
 Rename and Find All References for database objects now also work in XSJS code, OData services, table data and table imports, and on the members of SQLScript libraries across files. **Expand `*` into columns** becomes the QuickFix of `HANA-PERF-004`, can expand every `*` of a list at once, and wraps long lists the way the formatter does.
