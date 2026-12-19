@@ -106,7 +106,7 @@ export class Callees {
   /** The procedure `call` calls, when it is certain. */
   of(call: SqlScriptCall): Callee | undefined {
     if (this.memo.has(call)) return this.memo.get(call);
-    const callee = call.libraryMember ? this.member(call) : this.procedure(call);
+    const callee = call.script ? this.inScript(call) : call.libraryMember ? this.member(call) : this.procedure(call);
     this.memo.set(call, callee);
     return callee;
   }
@@ -144,6 +144,16 @@ export class Callees {
 
   // ---- procedures ------------------------------------------------------------------------------------------------
 
+  /**
+   * A top-level call of a script (§11.5): the index alone, since a procedure that the script creates is never certain.
+   * After `SET SCHEMA`, a name without a schema matches the objects of that schema, of `PUBLIC` and those without one.
+   */
+  private inScript(call: SqlScriptCall): Callee | undefined {
+    const current = call.schema === null ? call.script?.schema : undefined;
+    if (call.libraryMember) return this.member(call, current);
+    return this.inIndex({ ...(call.schema !== null ? { schema: call.schema } : {}), name: call.callee }, 'procedure', current);
+  }
+
   private procedure(call: SqlScriptCall): Callee | undefined {
     const named = this.table.routines.filter((r) => r.kind === 'procedure' && r.name === call.callee);
     // In a library, a member of the library comes before a procedure of the schema.
@@ -176,10 +186,11 @@ export class Callees {
    * The objects of the index that `ref` names, followed through synonyms: `undefined` when there is none, when one is
    * a synonym that stays unresolved or an object of another kind.
    */
-  private targets(ref: ObjectReference, kind: IndexedObject['kind']): IndexedObject[] | undefined {
+  private targets(ref: ObjectReference, kind: IndexedObject['kind'], current?: string): IndexedObject[] | undefined {
     const source = this.source;
     if (!source) return undefined;
-    const found = source.index.lookup(ref).filter((o) => o.file !== source.file);
+    const inSchema = (o: IndexedObject): boolean => current === undefined || o.schema === null || o.schema === current || o.schema === 'PUBLIC';
+    const found = source.index.lookup(ref).filter((o) => o.file !== source.file && inSchema(o));
     if (found.length === 0) return undefined;
     const out: IndexedObject[] = [];
     for (const o of found) {
@@ -191,8 +202,8 @@ export class Callees {
   }
 
   /** A procedure of the index: every object the reference matches has the same parameter list, read in full. */
-  private inIndex(ref: ObjectReference, kind: 'procedure'): Callee | undefined {
-    const objects = this.targets(ref, kind);
+  private inIndex(ref: ObjectReference, kind: 'procedure', current?: string): Callee | undefined {
+    const objects = this.targets(ref, kind, current);
     if (!objects) return undefined;
     const lists: (readonly IndexedParameter[])[] = [];
     for (const o of objects) {
@@ -204,14 +215,14 @@ export class Callees {
 
   // ---- library members -------------------------------------------------------------------------------------------
 
-  /** `<library | alias>:<member>(...)`: a `PUBLIC` member procedure of a library of the index. */
-  private member(call: SqlScriptCall): Callee | undefined {
+  /** `<library | alias>:<member>(...)`: a `PUBLIC` member procedure of a library of the index; `current` as in {@link inScript}. */
+  private member(call: SqlScriptCall, current?: string): Callee | undefined {
     if (call.library === null || call.routine.inLibrary) return undefined;
     const alias = call.schema === null ? this.aliasesOf(call.routine).get(call.library) : undefined;
     const ref: ObjectReference = alias ?? { ...(call.schema !== null ? { schema: call.schema } : {}), name: call.library };
     // A library of the file itself is not in the index.
     if (this.table.libraries.includes(ref.name)) return undefined;
-    const libraries = this.targets(ref, 'library');
+    const libraries = this.targets(ref, 'library', current);
     if (!libraries) return undefined;
     const lists: (readonly IndexedParameter[])[] = [];
     for (const lib of libraries) {

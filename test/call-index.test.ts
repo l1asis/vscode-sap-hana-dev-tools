@@ -215,6 +215,120 @@ test('HANA-LINT-410: a procedure of the file comes first; the index copy of the 
 });
 
 // ---------------------------------------------------------------------------
+// HANA-LINT-410: top-level calls of a script (type-rules.md §11.5)
+// ---------------------------------------------------------------------------
+
+const SCRIPT = `${ROOT}/scripts/check.sql`;
+/** The findings of `lines` as an `.sql` script, with the index (or `index` `null`: without it). */
+function scriptFindings(lines: readonly string[], index: SchemaIndex | null = indexOf(FILES)): string[] {
+  return findings(lines.join('\n'), 'HANA-LINT-410', index ? { schemaIndex: index, schemaIndexFile: SCRIPT } : {}, 'hanasql');
+}
+
+test('HANA-LINT-410: top-level calls of a script, through the index', () => {
+  const lines = [
+    'CALL "app::p_load"(iv_key => 1, et_rows => ?, ev_total => ?, cv_count => ?);',
+    'CALL "app::p_load"(1, CURRENT_DATE, ?, ?, ?, 6);',
+    'CALL "app::p_load"(iv_id => 1, iv_id => 2, et_rows => ?, ev_total => ?, cv_count => ?);',
+    'CALL "app::p_load"(1, CURRENT_DATE, 0, ?, 5 + 1);',
+    'CALL "app::p_load"(1, CURRENT_TIME, ?, ?, ?);',
+    "CALL p_plain('orders', ?, ?);",
+    'CALL "app::util":get_rows(1);',
+    'CALL "app::p_alias"(1);',
+  ];
+  assert.deepEqual(scriptFindings(lines), [
+    `"app::p_load": "app::p_load" needs a value for 'iv_id': the parameter has no default.`,
+    `iv_key: "app::p_load" has no parameter 'iv_key'.`,
+    '6: "app::p_load" has 5 parameters, and this call passes 6 arguments.',
+    `iv_id: 'iv_id' is given twice in this call of "app::p_load".`,
+    `0: OUT parameter 'et_rows' of "app::p_load" needs a parameter marker (?) that receives its value, not 0.`,
+    `5 + 1: INOUT parameter 'cv_count' of "app::p_load" needs a parameter marker (?) that receives its value, not 5 + 1.`,
+    `CURRENT_TIME: Cannot pass a TIME value to parameter 'iv_from' of "app::p_load", which is declared as DATE: SAP HANA does not convert TIME to DATE.`,
+    `'orders': This argument is a scalar value (VARCHAR(6)), and parameter 'it_src' of p_plain takes a table.`,
+    `"app::util":get_rows: "app::util":get_rows needs a value for 'et_rows': the parameter has no default.`,
+    `"app::p_alias": "app::p_alias" needs a value for 'et_rows', 'ev_total' and 'cv_count': the parameters have no default.`,
+  ]);
+  // Without the index, and in a file that is no script, the same calls are silent.
+  assert.deepEqual(scriptFindings(lines, null), []);
+  assert.deepEqual(findings(lines.join('\n'), 'HANA-LINT-410', withIndex()), []);
+});
+
+test('HANA-LINT-410: what a client passes at the top level is not checked', () => {
+  const lines = [
+    // parameter markers, defaults left out, a table for an IN table parameter
+    'CALL "app::p_load"(?, ?, ?, ?, ?);',
+    'CALL "app::p_load"(iv_id => 1, et_rows => ?, ev_total => ?, cv_count => ?);',
+    'CALL p_plain(orders, ?, ?);',
+    'CALL p_plain("ORDERS", ?, ?);',
+    // named parameters of a client, names for the outputs, NULL with WITH OVERVIEW
+    'CALL "app::p_load"(:id, :day, :rows, :total, :count);',
+    'CALL p_plain(orders, out_rows, ?) WITH OVERVIEW;',
+    'CALL p_plain(orders, NULL, ?) WITH OVERVIEW;',
+    'CALL "app::p_load"(1, NULL, ?, ?, ?) WITH HINT (NO_INLINE);',
+    // placeholders of a client, which may stand for several arguments
+    'CALL "app::p_load"(&id, ?, ?, ?);',
+    'CALL "app::p_load"(&&id);',
+    'CALL "app::p_load"(&1, &2);',
+    'CALL "app::p_load"(${id});',
+    'CALL &proc(1);',
+    // left to the syntax check: an empty argument
+    'CALL "app::p_load"(1, , ?, ?, ?, ?);',
+    'CALL "app::p_load"(1, ?, ?, ?, );',
+    // unknown callees: no object, a function, a PRIVATE member, an unresolved synonym
+    'CALL p_nowhere(1);',
+    'CALL "app::f_rate"(1, 2);',
+    'CALL "app::util":hidden(1, 2);',
+    'CALL "app::p_missing"(1);',
+    // names in strings and comments
+    "SELECT 'CALL \"app::p_load\"(1);' FROM dummy;",
+    '-- CALL "app::p_load"(1);',
+  ];
+  assert.deepEqual(scriptFindings(lines), []);
+  // Negative: the same file reports a call that does not fit, and NULL without WITH OVERVIEW.
+  assert.deepEqual(scriptFindings([...lines, 'CALL p_plain(orders, NULL, ?);']), [
+    `NULL: OUT parameter 'et_out' of p_plain needs a parameter marker (?) that receives its value, not NULL.`,
+  ]);
+});
+
+test('HANA-LINT-410: a procedure that the script creates, alters, drops or renames is not checked at the top level', () => {
+  const call = 'CALL "app::p_load"(1);';
+  const changes = [
+    'CREATE PROCEDURE "app::p_load" (IN iv_id INTEGER) AS BEGIN\nEND;',
+    'CREATE OR REPLACE PROCEDURE s."app::p_load" (IN iv_id INTEGER) AS BEGIN\nEND;',
+    'DROP PROCEDURE "app::p_load";',
+    'ALTER PROCEDURE "APP::P_LOAD" RECOMPILE;',
+    'CREATE PUBLIC SYNONYM "app::p_load" FOR other_p;',
+    'DO BEGIN\n  EXEC \'DROP PROCEDURE "app::p_load"\';\nEND;',
+  ];
+  for (const change of changes) {
+    assert.deepEqual(scriptFindings([change, call]), [], change);
+    assert.deepEqual(scriptFindings([call, change]), [], change);
+  }
+  // A library that the script creates.
+  assert.deepEqual(scriptFindings(['CREATE LIBRARY "app::util" AS BEGIN\nEND;', 'CALL "app::util":get_rows(1);']), []);
+  // Negative: another name changes nothing; a DO block of the script is checked as a routine (§11.2).
+  assert.equal(scriptFindings(['DROP PROCEDURE p_other;', call]).length, 1);
+  assert.deepEqual(scriptFindings(['DO BEGIN', '  CALL "app::p_load"(1);', 'END;']), [
+    `"app::p_load": "app::p_load" needs a value for 'et_rows', 'ev_total' and 'cv_count': the parameters have no default.`,
+  ]);
+});
+
+test('HANA-LINT-410: after SET SCHEMA, a name without a schema stands for an object of that schema', () => {
+  const index = indexOf({
+    ...FILES,
+    'scripts/a.sql': ['hanasql', 'SET SCHEMA A;\nCREATE PROCEDURE p_two (IN x INTEGER) AS BEGIN\nEND;'],
+    'scripts/b.sql': ['hanasql', 'SET SCHEMA B;\nCREATE PROCEDURE p_two (IN x INTEGER, IN y INTEGER) AS BEGIN\nEND;'],
+  });
+  // Two signatures: unknown, until SET SCHEMA picks one.
+  assert.deepEqual(scriptFindings(['CALL p_two(1, 2, 3);'], index), []);
+  assert.deepEqual(scriptFindings(['SET SCHEMA A;', 'CALL p_two(1, 2, 3);', 'SET SCHEMA C;', 'CALL p_two(1, 2, 3);'], index), [
+    '2, 3: p_two has 1 parameter, and this call passes 3 arguments.',
+  ]);
+  assert.deepEqual(scriptFindings(['SET SCHEMA A;', 'CALL B.p_two(1);'], index), [`p_two: p_two needs a value for 'y': the parameter has no default.`]);
+  // An HDI object has no schema: it may be in any one.
+  assert.deepEqual(scriptFindings(['SET SCHEMA "MY_CONTAINER";', 'CALL "app::p_load"(1);'], index).length, 1);
+});
+
+// ---------------------------------------------------------------------------
 // HANA-LINT-401 – 403, 008, 407
 // ---------------------------------------------------------------------------
 
