@@ -170,6 +170,44 @@ test('the Generate refactors put the statement after the statement of the name, 
   await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
 });
 
+test('Expand * into columns is the preferred QuickFix of HANA-PERF-004, listed once, from anywhere on the warning', async () => {
+  const doc = await vscode.workspace.openTextDocument({
+    language: 'hdbprocedure',
+    content: 'PROCEDURE P_STAR AS\nBEGIN\n  lt = SELECT * FROM ORDERS;\nEND\n',
+  });
+  await vscode.window.showTextDocument(doc);
+  const title = 'Expand * into columns';
+  const at = (needle: string): vscode.Range => {
+    const position = doc.positionAt(doc.getText().indexOf(needle));
+    return new vscode.Range(position, position);
+  };
+  const actions = (range: vscode.Range, kind?: string): Thenable<vscode.CodeAction[]> =>
+    vscode.commands.executeCommand<vscode.CodeAction[]>('vscode.executeCodeActionProvider', doc.uri, range, kind);
+
+  const fix = await eventually(async () => {
+    const found = (await actions(at('SELECT'), vscode.CodeActionKind.QuickFix.value)).filter((a) => a.title === title);
+    assert.equal(found.length, 1, 'the QuickFix on SELECT');
+    const [action] = found;
+    assert.equal(action.kind?.value, vscode.CodeActionKind.QuickFix.value);
+    // `vscode.executeCodeActionProvider` returns no `diagnostics` of an action, so they are not checked here
+    assert.equal(action.isPreferred, true);
+    return action;
+  });
+  // on the `*` itself, every kind: once, as the QuickFix
+  const onStar = (await actions(at('*'))).filter((a) => a.title === title);
+  assert.deepEqual(onStar.map((a) => a.kind?.value), [vscode.CodeActionKind.QuickFix.value]);
+  // the Refactor menu still lists it
+  const refactors = (await actions(at('*'), vscode.CodeActionKind.RefactorRewrite.value)).filter((a) => a.title === title);
+  assert.deepEqual(refactors.map((a) => a.kind?.value), [vscode.CodeActionKind.RefactorRewrite.value]);
+
+  assert.ok(fix.edit && (await vscode.workspace.applyEdit(fix.edit)));
+  assert.match(doc.getText(), /lt = SELECT\s+ORDER_ID,\s+CUSTOMER_ID,\s+STATUS\s+FROM ORDERS;/);
+  await eventually(async () =>
+    assert.deepEqual(vscode.languages.getDiagnostics(doc.uri).filter((d) => d.code === 'HANA-PERF-004'), [])
+  );
+  await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+});
+
 test('the outline of a .hdbtable lists the table and its columns', async () => {
   const doc = await vscode.workspace.openTextDocument(fileUri('db/src/ORDERS.hdbtable'));
   const symbols = await vscode.commands.executeCommand<vscode.DocumentSymbol[]>('vscode.executeDocumentSymbolProvider', doc.uri);
