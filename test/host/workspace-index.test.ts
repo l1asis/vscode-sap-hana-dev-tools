@@ -574,19 +574,26 @@ test('a renamed parameter changes the label of a closed caller', async () => {
   });
 });
 
-test('Rename Symbol refuses a column and a property of a Classic table, and opens on a reference to the table', async () => {
+test('a renamed column of a Classic table changes a closed reader, and a property refuses the rename', async () => {
   writeFile('db/rename/SHIPS.hdbtable', 'table.columns = [\n    {name = "SHIP_ID"; sqlType = VARCHAR; nullable = false; length = 20;}];\n');
   writeFile('db/rename/ships.sql', 'SELECT SHIP_ID FROM "db.rename::SHIPS";\n');
   const prepare = (doc: vscode.TextDocument, position: vscode.Position): Thenable<{ range: vscode.Range; placeholder: string }> =>
     vscode.commands.executeCommand('vscode.prepareRename', doc.uri, position);
-  const table = await positionIn('db/rename/SHIPS.hdbtable', 'SHIP_ID');
-  await assert.rejects(async () => prepare(table.doc, table.position), /Columns and row fields can't be renamed yet\./);
+  const column = await positionIn('db/rename/SHIPS.hdbtable', 'SHIP_ID');
+  await eventually(async () => assert.equal((await prepare(column.doc, column.position)).placeholder, 'SHIP_ID'));
+  const edit = await eventually(async () => {
+    const found = await vscode.commands.executeCommand<vscode.WorkspaceEdit>('vscode.executeDocumentRenameProvider', column.doc.uri, column.position, 'VESSEL_ID');
+    assert.deepEqual(
+      found.entries().map(([uri, edits]) => [vscode.workspace.asRelativePath(uri), edits.map((e) => e.newText)]).sort(),
+      [['db/rename/SHIPS.hdbtable', ['VESSEL_ID']], ['db/rename/ships.sql', ['VESSEL_ID']]]
+    );
+    return found;
+  });
+  assert.ok(edit);
   const property = await positionIn('db/rename/SHIPS.hdbtable', 'nullable');
   await assert.rejects(async () => prepare(property.doc, property.position), /This element can't be renamed\./);
   const reference = await positionIn('db/rename/ships.sql', 'SHIPS');
   await eventually(async () => assert.equal((await prepare(reference.doc, reference.position)).placeholder, 'SHIPS'));
-  const column = await positionIn('db/rename/ships.sql', 'SHIP_ID');
-  await assert.rejects(async () => prepare(column.doc, column.position), /Columns and row fields can't be renamed yet\./);
 });
 
 test('the QuickFix of HANA-LINT-301 changes the callers in other files', async () => {

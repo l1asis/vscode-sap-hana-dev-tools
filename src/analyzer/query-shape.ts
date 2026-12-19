@@ -205,9 +205,9 @@ function selectItem(code: readonly Token[], s: number, e: number): SelectItem {
       ? { from: { ...(b - s > 1 ? { qualifier: normalizeNamePart(code[b - 3].text) } : {}), column: normalizeNamePart(code[b - 1].text) } }
       : {};
   const named = { name: normalizeNamePart(last.text), start: last.start, end: last.end };
-  if (e - s >= 2 && up(code[e - 2]) === 'AS' && isName(last)) return { kind: 'column', ...named, ...column(e - 2) };
+  if (e - s >= 2 && up(code[e - 2]) === 'AS' && isName(last)) return { kind: 'column', ...named, ...column(e - 2), aliased: true };
   if (plain(e)) return { kind: 'column', ...named, ...column(e) };
-  if (e - s >= 2 && isAlias(last) && endsOperand(code[e - 2])) return { kind: 'column', ...named, ...column(e - 1) };
+  if (e - s >= 2 && isAlias(last) && endsOperand(code[e - 2])) return { kind: 'column', ...named, ...column(e - 1), aliased: true };
   return { kind: 'column' };
 }
 

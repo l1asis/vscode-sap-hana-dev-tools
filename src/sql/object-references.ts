@@ -29,9 +29,10 @@ import {
   sqlScriptSymbolsOf,
 } from '../analyzer/sqlscript-rename';
 import { isKeyValueArtifact } from '../formatter/detect';
+import { COLUMN_MESSAGES, ColumnReferences, type ColumnTarget } from './column-references';
+import { classicColumnTokens } from './column-sites';
 import { SQL_INTELLISENSE_LANGUAGES } from './intellisense-core';
 import {
-  classicColumnNames,
   readObjectSites,
   type FileSite,
   type MemberSite,
@@ -105,7 +106,7 @@ export interface MemberTarget {
   readonly placeholder: string;
 }
 
-export type ReferenceTarget = ObjectTarget | ParameterTarget | MemberTarget;
+export type ReferenceTarget = ObjectTarget | ParameterTarget | MemberTarget | ColumnTarget;
 
 export interface ReferenceLocation extends SiteRange {
   readonly file: string;
@@ -189,8 +190,12 @@ function parseObjectName(typed: string, exact: boolean, cds: boolean): NewName |
 
 export class ObjectReferences {
   private readonly read = new Map<string, ObjectSites>();
+  /** The columns of the objects (§8.10 columns). */
+  readonly columns: ColumnReferences;
 
-  constructor(private readonly index: SchemaIndex) {}
+  constructor(private readonly index: SchemaIndex) {
+    this.columns = new ColumnReferences(index, this, keyOf);
+  }
 
   /** The names of database objects in `file`, read once. */
   sitesOf(file: SiteFile): ObjectSites {
@@ -257,6 +262,8 @@ export class ObjectReferences {
       if (objects.length === 0) continue;
       return this.objectTarget(file, objects, site.written, site.alias);
     }
+    const column = this.columns.targetAt(file, offset);
+    if (column) return column;
     const entry = files.find((f) => covers(f.written, offset));
     if (entry) {
       // the objects that the file is named after
@@ -274,6 +281,7 @@ export class ObjectReferences {
 
   /** Why the object under the cursor can't be renamed (§8.10 `prepareRename`), or `undefined`. */
   refusal(target: ReferenceTarget): string | undefined {
+    if (target.type === 'column') return this.columns.refusal(target);
     if (target.type !== 'object') return undefined;
     const { objects } = target;
     if (objects.length > 1) return OBJECT_MESSAGES.several(baseOf(objects[0]), objects.map((o) => o.path));
@@ -292,17 +300,18 @@ export class ObjectReferences {
     }
     const sql = SQL_INTELLISENSE_LANGUAGES.includes(file.languageId);
     const classic = sql && isKeyValueArtifact(file.text);
-    if (classic) columns.push(...classicColumnNames(file.text));
-    if (columns.some((c) => covers(c, offset))) return RENAME_MESSAGES.column;
+    if (classic) columns.push(...classicColumnTokens(file.text).map(({ range }) => ({ start: range.start + 1, end: range.end - 1 })));
+    const column = indexed ? RENAME_MESSAGES.column : COLUMN_MESSAGES.index;
+    if (columns.some((c) => covers(c, offset))) return column;
     if (sql && !classic) {
       const read = workspaceTargetAt(file.text, offset, this.index);
-      if (read && read.type !== 'object') return RENAME_MESSAGES.column;
+      if (read && read.type !== 'object') return column;
       // a column of the object that the statement defines: `PRIMARY KEY (<column>)`, an index, a check
       const { tokens } = sqlScriptSymbolsOf(file.text);
       const k = tokens.findIndex((t) => (t.type === 'word' || t.type === 'qident') && covers(t, offset));
       const name = k >= 0 && tokens[k + 1]?.text !== '(' ? normalizeNamePart(tokens[k].text) : undefined;
       const own = ({ object }: { object: IndexedObject }): boolean => offset >= object.start && offset <= object.end && !!object.columns?.some((c) => c.name === name);
-      if (name !== undefined && definitions.some(own)) return RENAME_MESSAGES.column;
+      if (name !== undefined && definitions.some(own)) return column;
     }
     const named = (r: SiteRange | undefined): boolean => r !== undefined && covers(r, offset);
     const names = [
@@ -392,8 +401,9 @@ export class ObjectReferences {
 
   // ---- the files to read ---------------------------------------------------------------------------------------------
 
-  /** The names of which a file mentions one when it refers to the target. */
-  namesOf(target: ReferenceTarget): string[] {
+  /** The names of which a file mentions one when it refers to the target; `typed`: the new name of a rename. */
+  namesOf(target: ReferenceTarget, typed?: string): string[] {
+    if (target.type === 'column') return this.columns.namesOf(target, typed);
     // every reference writes the member's name
     if (target.type === 'member') return [target.name];
     const names = new Set(this.objectNames(target.type === 'object' ? target.objects : [target.object]));
@@ -408,6 +418,7 @@ export class ObjectReferences {
 
   /** The files that define the target. */
   filesOf(target: ReferenceTarget): string[] {
+    if (target.type === 'column') return this.columns.filesOf(target);
     return (target.type === 'object' ? target.objects : [target.object]).map((o) => o.file);
   }
 
@@ -415,6 +426,7 @@ export class ObjectReferences {
 
   /** The references to `target` in `files`, in file order (§8.10 Find All References). */
   references(target: ReferenceTarget, files: readonly SiteFile[], includeDeclaration: boolean): ReferenceLocation[] {
+    if (target.type === 'column') return this.columns.references(target, files, includeDeclaration);
     const out: ReferenceLocation[] = [];
     for (const file of files) {
       const found: SiteRange[] = [];
@@ -452,6 +464,7 @@ export class ObjectReferences {
   rename(target: ReferenceTarget, files: readonly SiteFile[], typed: string, naming?: FileNaming): WorkspaceRenameResult {
     if (target.type === 'parameter') return this.renameParameter(target, files, typed);
     if (target.type === 'member') return this.renameMember(target, files, typed);
+    if (target.type === 'column') return this.columns.rename(target, files, typed);
     const refusal = this.refusal(target);
     if (refusal !== undefined) return { error: refusal };
     const [object] = target.objects;

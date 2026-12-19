@@ -1,0 +1,537 @@
+/**
+ * The places of one file that name a column of a table, view or table type, or an element of a CDS entity or view
+ * `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`: its definition, and the names in SQL, SQLScript and CDS that read or write it, with
+ * the object that each one names it by. What a place refers to is decided in `column-references.ts`. Pure: no `vscode`
+ * import. Spec: docs/specs/diagnostics/sql-intellisense.md §8.10 (columns).
+ */
+import { CDS_LANGUAGES } from '../analyzer/cds-columns';
+import type { EmbeddedSql } from '../analyzer/embedded-sql';
+import { unescapeKvString } from '../analyzer/embedded-sql';
+import { firstSelect } from '../analyzer/query-shape';
+import { fullNameOf, normalizeNamePart, type IndexedObject, type ObjectReference, type SchemaIndex } from '../analyzer/schema-index';
+import { cdsPath } from '../analyzer/schema-relations';
+import { cdsClose, cdsName, closeOf, isCdsName, isName, lower, readName, splitTop, up } from '../analyzer/schema-tokens';
+import { sqlScriptSymbolsOf } from '../analyzer/sqlscript-rename';
+import { classicKvEmbeddedSql } from '../analyzer/syntax';
+import { cdsTokenize, type CdsToken } from '../formatter/cds';
+import { kvTokenize } from '../formatter/classic-kv';
+import { isKeyValueArtifact } from '../formatter/detect';
+import type { Token } from '../formatter/tokenizer';
+import { SQL_INTELLISENSE_LANGUAGES } from './intellisense-core';
+import { bare, cdsWritten, FILE, sqlName, stringName, within, type Host, type SiteFile, type SiteRange, type WrittenName } from './object-sites';
+import { WorkspaceTargets } from './workspace-intellisense';
+
+const SQL: ReadonlySet<string> = new Set(SQL_INTELLISENSE_LANGUAGES);
+/** Classic table and structure files `[XSC]`, whose properties name their columns. */
+const CLASSIC_COLUMN_FILES: ReadonlySet<string> = new Set(['hdbtable', 'hdbstructure']);
+
+/** Why a name only may be the column (§8.10 columns). */
+export type ColumnDoubt = 'unsure' | 'variable';
+
+/** A definition of a column in the file. */
+export interface ColumnDefinitionSite {
+  readonly object: IndexedObject;
+  /** Normalized. */
+  readonly column: string;
+  readonly written: WrittenName;
+  /** A select item without an alias: the name reads a column and gives the view its own (`SELECT a FROM t`). */
+  readonly plain?: true;
+  /** The column comes from a `*` of the view's query: no name of it is written. */
+  readonly star?: true;
+  /** The definition is CDS: an alias is written `as`. */
+  readonly cds?: true;
+}
+
+/** A name that reads or writes a column of the object that `ref` names. */
+export interface ColumnSite {
+  readonly ref: ObjectReference;
+  /** Normalized. */
+  readonly column: string;
+  readonly written: WrittenName;
+  /** A select item of a view without an alias: a rename keeps the view's column (`<new> AS <old>`). */
+  readonly keeps?: true;
+  readonly doubt?: ColumnDoubt;
+  /** The place is CDS: an alias is written `as`. */
+  readonly cds?: true;
+}
+
+export interface ColumnSites {
+  readonly definitions: readonly ColumnDefinitionSite[];
+  readonly sites: readonly ColumnSite[];
+}
+
+/** The reference by which the features name the object `o`: its full name, with the package of a Classic file, and schema. */
+export const referenceTo = (o: IndexedObject, index: SchemaIndex): ObjectReference => ({ ...(o.schema !== null ? { schema: o.schema } : {}), name: fullNameOf(o, index.namespaceOf(o)) });
+
+const covers = (r: SiteRange, offset: number): boolean => offset >= r.start && offset <= r.end;
+
+// ---- SQL -----------------------------------------------------------------------------------------------------------
+
+/** Words before a column list of the table that a statement defines or changes: `PRIMARY KEY (a)`, `UNIQUE (a, b)`. */
+const OWN_LIST = /^(?:KEY|UNIQUE|HASH|RANGE|BTREE|CPBTREE|INDIVIDUAL|VALUE|CHECK|DROP|ALTER)$/;
+
+/** The start of the path that ends at the name token `last`: `s.t` of `s.t (a)`. */
+function pathStart(code: readonly Token[], last: number): number {
+  let first = last;
+  while (first >= 2 && code[first - 1].text === '.' && isName(code[first - 2])) first -= 2;
+  // `app::orders` is one name: the `::` part is glued to the name before it
+  if (code[first]?.type === 'sysvar' && isName(code[first - 1])) first--;
+  return first;
+}
+
+/** The reference that the path `[a, b]` writes. */
+function referenceAt(code: readonly Token[], a: number): ObjectReference | undefined {
+  const name = readName(code, a);
+  return name ? { ...(name.schema !== undefined ? { schema: name.schema } : {}), name: name.full } : undefined;
+}
+
+class SqlColumnReader {
+  private readonly targets: WorkspaceTargets;
+  private readonly code: readonly Token[];
+  /** The bare names in SQL statements that may be a SQLScript variable (§8.3 row 10), by start. */
+  private readonly variables: ReadonlySet<number>;
+  /** The index of the first token of each statement. */
+  private readonly starts: readonly number[];
+
+  constructor(
+    private readonly text: string,
+    private readonly host: Host,
+    private readonly index: SchemaIndex,
+    /** The objects that the text defines, at offsets of the text; `classic`: the text is the query of this view. */
+    private readonly objects: readonly IndexedObject[],
+    private readonly out: { definitions: ColumnDefinitionSite[]; sites: ColumnSite[] },
+    private readonly classic?: IndexedObject
+  ) {
+    this.targets = new WorkspaceTargets(text, index);
+    this.code = this.targets.code;
+    this.variables = new Set(
+      sqlScriptSymbolsOf(text)
+        .occurrences.filter((o) => o.kind === 'ambiguous')
+        .map((o) => o.tokenStart)
+    );
+    this.starts = [0, ...this.code.flatMap((t, i) => (t.text === ';' ? [i + 1] : []))];
+  }
+
+  private written(k: number): WrittenName {
+    return sqlName(this.text, [this.code[k]], this.host)!.written;
+  }
+
+  read(name: string): void {
+    const { code, objects, out } = this;
+    const items = this.viewItems();
+    const own = new Map<number, ColumnDefinitionSite>();
+    for (const o of objects) {
+      for (const c of o.columns ?? []) {
+        if (c.name !== name || c.nameStart === undefined || c.nameEnd === undefined) continue;
+        const k = code.findIndex((t) => t.start === c.nameStart);
+        // the `*` has nothing to rename: its place is listed alone
+        if (k >= 0 && code[k].text === '*') out.definitions.push({ object: o, column: name, written: bare(code[k], true, (next) => next.name, this.host), star: true });
+        else if (k >= 0 && isName(code[k])) own.set(k, { object: o, column: name, written: this.written(k), ...(items.get(k) === o ? { plain: true as const } : {}) });
+      }
+    }
+    // the view of a Classic file: its columns are the names of the select list
+    if (this.classic) {
+      for (const [k, view] of items) if (view === this.classic && normalizeNamePart(code[k].text) === name) own.set(k, { object: view, column: name, written: this.written(k), plain: true });
+      for (const k of this.aliases()) if (normalizeNamePart(code[k].text) === name) own.set(k, { object: this.classic, column: name, written: this.written(k) });
+    }
+    out.definitions.push(...own.values());
+
+    for (let k = 0; k < code.length; k++) {
+      const t = code[k];
+      if (!isName(t) || normalizeNamePart(t.text) !== name || code[k + 1]?.text === '(') continue;
+      const defined = own.get(k);
+      if (defined && !defined.plain) continue;
+      const ddl = this.listed(k);
+      if (ddl === null) continue;
+      const doubt: ColumnDoubt | undefined = this.variables.has(t.start) ? 'variable' : undefined;
+      if (ddl) {
+        out.sites.push({ ref: ddl, column: name, written: this.written(k), ...(doubt ? { doubt } : {}) });
+        continue;
+      }
+      const target = this.targets.at(t.start);
+      if (target?.type !== 'column' || target.column.name !== name || target.renamed) continue;
+      const why = target.unsure ? 'unsure' : doubt;
+      out.sites.push({
+        ref: referenceTo(target.object, this.index),
+        column: name,
+        written: this.written(k),
+        ...(items.has(k) ? { keeps: true as const } : {}),
+        ...(why ? { doubt: why } : {}),
+      });
+    }
+  }
+
+  /** The index of the statement that holds the token `k`. */
+  private statementOf(k: number): number {
+    const { starts } = this;
+    let lo = 0;
+    for (let hi = starts.length - 1; lo < hi; ) {
+      const mid = (lo + hi + 1) >> 1;
+      if (starts[mid] <= k) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo;
+  }
+
+  /**
+   * The table whose column list holds the name at `k` (`PRIMARY KEY (a)`, `REFERENCES u (b)`, `ON t (a)` of an index,
+   * `ALTER TABLE t DROP (a)`, `COMMENT ON COLUMN t.a`); `null` for a name of the list that is no column, such as a
+   * constraint; `undefined` when the name is in no such list.
+   */
+  private listed(k: number): ObjectReference | null | undefined {
+    const { code } = this;
+    const s = this.statementOf(k);
+    const a = this.starts[s];
+    const b = (this.starts[s + 1] ?? code.length + 1) - 1;
+    const first = up(code[a]) === 'CREATE' || up(code[a]) === 'ALTER' ? a + 1 : a;
+    // `COMMENT ON COLUMN t.a`, `RENAME COLUMN t.a TO b`
+    if (code[k - 1]?.text === '.' && isName(code[k - 2])) {
+      const words = [up(code[a]), up(code[a + 1]), up(code[a + 2])].join(' ');
+      if ((words === 'COMMENT ON COLUMN' || words.startsWith('RENAME COLUMN')) && k < b) return referenceAt(code.slice(pathStart(code, k - 2), k - 1), 0);
+      return undefined;
+    }
+    // the `(` that holds the name, and whether the name starts an element of the list
+    let depth = 0;
+    let open = -1;
+    for (let i = k - 1; i >= a; i--) {
+      const x = code[i].text;
+      if (x === ')') depth++;
+      else if (x === '(' && depth-- === 0) {
+        open = i;
+        break;
+      }
+    }
+    if (open < 0) return undefined;
+    const element = code[k - 1].text === '(' || code[k - 1].text === ',';
+    const before = code[open - 1];
+    const word = up(before);
+    // `REFERENCES u (b)`, `INDEX i ON t (a)`
+    const named = before !== undefined && (before.type === 'word' || before.type === 'qident' || before.type === 'sysvar');
+    if (named) {
+      const at = pathStart(code, open - 1);
+      const lead = up(code[at - 1]);
+      const index = lead === 'ON' && code.slice(a, at).some((x) => up(x) === 'INDEX');
+      if (lead === 'REFERENCES' || index) return element ? referenceAt(code, at) : null;
+      if (!OWN_LIST.test(word)) return undefined;
+    } else if (!OWN_LIST.test(word)) return undefined;
+    // the table that the statement defines, changes (`ALTER TABLE t`), or constrains (`CONSTRAINT c ON t`)
+    const defined = this.objects.find((o) => (o.kind === 'table' || o.kind === 'tableType') && o.start <= code[k].start && code[k].start < o.end);
+    const altered = up(code[a]) === 'ALTER' && up(code[first]) === 'TABLE';
+    const constrained = up(code[first]) === 'CONSTRAINT' && up(code[first + 2]) === 'ON';
+    if (!defined && !altered && !constrained) return undefined;
+    if (word !== 'CHECK' && !element) return null;
+    if (defined) return referenceTo(defined, this.index);
+    return referenceAt(code, altered ? first + 1 : first + 3);
+  }
+
+  /** The select items of the views of the text that are one name without an alias, by the index of that name. */
+  private viewItems(): Map<number, IndexedObject> {
+    const { code } = this;
+    const out = new Map<number, IndexedObject>();
+    const add = (view: IndexedObject, a: number, b: number): void => {
+      const select = firstSelect(code, a, b);
+      if (!select) return;
+      for (const [s, e] of splitTop(code, select.list[0], select.list[1])) {
+        let plain = isName(code[s]);
+        for (let i = s + 1; plain && i < e; i += 2) plain = code[i].text === '.' && isName(code[i + 1]);
+        if (plain && (e - s) % 2 === 1) out.set(e - 1, view);
+      }
+    };
+    if (this.classic) {
+      add(this.classic, 0, code.length);
+      return out;
+    }
+    for (const o of this.objects) {
+      if (o.kind !== 'view') continue;
+      let a = code.findIndex((t) => t.start >= o.nameEnd);
+      // the parameters of a view, `VIEW v (IN p INT) AS`; any other list names the columns
+      if (a >= 0 && code[a].text === '(' && up(code[a + 1]) === 'IN') a = closeOf(code, a) + 1;
+      if (a < 0 || code[a]?.text === '(') continue;
+      let as = a;
+      while (as < code.length && code[as].start < o.end && up(code[as]) !== 'AS') as++;
+      const b = code.findIndex((t) => t.start >= o.end);
+      add(o, as + 1, b < 0 ? code.length : b);
+    }
+    return out;
+  }
+
+  /** The aliases of the select list of a Classic view. */
+  private aliases(): number[] {
+    const { code } = this;
+    const select = firstSelect(code, 0, code.length);
+    if (!select) return [];
+    return splitTop(code, select.list[0], select.list[1]).flatMap(([s, e]) =>
+      e - s >= 2 && isName(code[e - 1]) && (up(code[e - 2]) === 'AS' || isName(code[e - 2]) || code[e - 2].text === ')') ? [e - 1] : []
+    );
+  }
+}
+
+// ---- Classic tables and structures `[XSC]` -------------------------------------------------------------------------
+
+/**
+ * The column names of a Classic `.hdbtable` or `.hdbstructure`, as the string tokens that write them: `name` of each
+ * entry of `table.columns`, and the entries of `table.primaryKey.pkcolumns` (also `table.primaryKey = { pkcolumns }`)
+ * and of `indexColumns` in `table.indexes`.
+ * `definition`: the `name` of an entry of `table.columns`.
+ */
+export function classicColumnTokens(text: string): { readonly range: SiteRange; readonly definition: boolean }[] {
+  const tokens = kvTokenize(text).filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
+  const out: { range: SiteRange; definition: boolean }[] = [];
+  /** The open brackets, outermost first, with the key whose value each one starts. */
+  const open: { readonly bracket: string; readonly key: string }[] = [];
+  let path: string[] = [];
+  let key = '';
+  tokens.forEach((t, i) => {
+    if (t.type === 'ident') path = tokens[i - 1]?.text === '.' ? [...path, t.text.toLowerCase()] : [t.text.toLowerCase()];
+    else if (t.text === '=') [key, path] = [path.join('.'), []];
+    else if (t.text === '[' || t.text === '{') open.push({ bracket: t.text, key });
+    else if (t.text === ']' || t.text === '}') key = open.pop()?.key ?? '';
+    else if (t.type === 'string' && t.end - t.start > 2) {
+      const [outer, inner, item] = open;
+      const definition = open.length === 2 && outer.key === 'table.columns' && inner.bracket === '{' && key === 'name';
+      const column =
+        definition ||
+        (open.length === 1 && outer.bracket === '[' && key === 'table.primarykey.pkcolumns') ||
+        (open.length === 2 && outer.key === 'table.primarykey' && inner.bracket === '[' && key === 'pkcolumns') ||
+        (open.length === 3 && outer.key === 'table.indexes' && inner.bracket === '{' && item.bracket === '[' && key === 'indexcolumns');
+      if (column) out.push({ range: { start: t.start, end: t.end }, definition });
+    }
+  });
+  return out;
+}
+
+function classicColumnSites(file: SiteFile, name: string, index: SchemaIndex, objects: readonly IndexedObject[], out: { definitions: ColumnDefinitionSite[]; sites: ColumnSite[] }): void {
+  const { text, languageId } = file;
+  const [object] = objects;
+  if (object && CLASSIC_COLUMN_FILES.has(languageId)) {
+    for (const { range, definition } of classicColumnTokens(text)) {
+      const emb: EmbeddedSql = unescapeKvString(text, range.start, range.end, '');
+      if (emb.sql !== name) continue;
+      const written = stringName(text, range);
+      if (definition) out.definitions.push({ object, column: name, written });
+      else out.sites.push({ ref: referenceTo(object, index), column: name, written });
+    }
+  }
+  const view = objects.find((o) => o.kind === 'view');
+  for (const emb of classicKvEmbeddedSql(languageId, text)) {
+    new SqlColumnReader(emb.sql, within(text, emb, FILE), index, [], out, emb.key === 'query' ? view : undefined).read(name);
+  }
+}
+
+// ---- CDS `[XSC]` `[XSA]` `[HDI]` -----------------------------------------------------------------------------------
+
+/** The CDS names of the file that name `name`, with the contexts that each path sits in. */
+class CdsColumnReader {
+  private readonly toks: readonly CdsToken[];
+
+  constructor(
+    private readonly text: string,
+    private readonly index: SchemaIndex,
+    /** The objects of the file as the index gives them, and as the file declares them (relations, queries). */
+    private readonly objects: readonly IndexedObject[],
+    private readonly declared: readonly IndexedObject[],
+    private readonly out: { definitions: ColumnDefinitionSite[]; sites: ColumnSite[] }
+  ) {
+    this.toks = cdsTokenize(text).filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
+  }
+
+  private at(offset: number): number {
+    return this.toks.findIndex((t) => t.start >= offset);
+  }
+
+  private site(ref: ObjectReference, name: string, t: CdsToken, extra: Partial<ColumnSite> = {}): void {
+    this.out.sites.push({ ref, column: name, written: cdsWritten(this.text, t), cds: true, ...extra });
+  }
+
+  read(name: string): void {
+    const { toks } = this;
+    this.objects.forEach((o) => {
+      const declared = this.declared.find((d) => d.name === o.name && d.start === o.start);
+      for (const c of o.columns ?? []) {
+        if (c.name !== name || c.nameStart === undefined) continue;
+        const k = this.at(c.nameStart);
+        if (k < 0) continue;
+        const star = toks[k].text === '*';
+        const plain = !star && o.kind === 'view' && lower(toks[k - 1]) !== 'as' && this.selectItemEnd(k);
+        this.out.definitions.push({ object: o, column: name, written: cdsWritten(this.text, toks[k]), cds: true, ...(star ? { star: true as const } : {}), ...(plain ? { plain: true as const } : {}) });
+      }
+      if (o.kind === 'view') this.view(o, declared ?? o, name);
+      else if (o.kind === 'table') this.entity(o, declared ?? o, name);
+    });
+  }
+
+  /** `true` when the name at `k` ends a select item of the view (it is followed by `,`, `}` or `;`). */
+  private selectItemEnd(k: number): boolean {
+    const next = this.toks[k + 1]?.text;
+    return next === ',' || next === '}' || next === ';';
+  }
+
+  /** The associations, `type of`, and the indexes of the technical configuration of the entity `o`. */
+  private entity(o: IndexedObject, declared: IndexedObject, name: string): void {
+    const { toks } = this;
+    const self = referenceTo(o, this.index);
+    const from = this.at(o.start);
+    const to = this.at(o.end);
+    const end = to < 0 ? toks.length : to;
+    for (const r of declared.relations ?? []) {
+      if ((r.kind !== 'managed-association' && r.kind !== 'unmanaged-association') || r.start === undefined || !r.target) continue;
+      const a = this.at(r.start);
+      const b = r.end !== undefined ? this.at(r.end) : -1;
+      const stop = b < 0 ? end : b;
+      const toAt = toks.findIndex((t, i) => i > a && i < stop && lower(t) === 'to');
+      const target = toAt >= 0 ? cdsPath(toks, toAt + 1) : null;
+      if (!target) continue;
+      let j = target.next;
+      if (toks[j]?.text === '{') {
+        // `{ id, code as c }`: the elements of the target
+        const close = cdsClose(toks, j);
+        for (let k = j + 1; k < close; k++) {
+          const p = cdsPath(toks, k);
+          if (p && (toks[k - 1].text === '{' || toks[k - 1].text === ',') && p.steps.length === 1 && p.steps[0] === name) this.site(r.target, name, toks[k]);
+          if (p) k = p.next - 1;
+        }
+      } else if (lower(toks[j]) === 'on') {
+        for (j++; j < stop && toks[j].text !== ';'; j++) {
+          if (toks[j - 1]?.text === '.' || !isCdsName(toks[j])) continue;
+          const p = cdsPath(toks, toks[j].text === '$self' ? j + 2 : j)!;
+          if (!p) continue;
+          if (p.steps.length === 2 && p.steps[0] === r.name && p.steps[1] === name) this.site(r.target, name, toks[p.next - 1]);
+          else if (p.steps.length === 1 && p.steps[0] === name) this.site(self, name, toks[p.next - 1]);
+          j = p.next - 1;
+        }
+      }
+    }
+    for (let k = from + 1; k < end; k++) {
+      // `type of <element>`, `type of <entity>.<element>`
+      if (lower(toks[k]) === 'type' && lower(toks[k + 1]) === 'of') {
+        const p = cdsPath(toks, k + 2);
+        if (p && p.steps[p.steps.length - 1] === name) {
+          const ref = p.steps.length === 1 && p.namespace === undefined ? self : this.entityOf(p.namespace, p.steps.slice(0, -1), o);
+          if (ref) this.site(ref, name, toks[p.next - 1]);
+        }
+        if (p) k = p.next - 1;
+      }
+      // `technical configuration { index i on (a, b); }`
+      if (lower(toks[k]) === 'on' && toks[k + 1]?.text === '(' && toks.slice(from, k).some((t) => lower(t) === 'technical')) {
+        const close = cdsClose(toks, k + 1);
+        for (let i = k + 2; i < close; i++) if (isCdsName(toks[i]) && (toks[i - 1].text === '(' || toks[i - 1].text === ',') && cdsName(toks[i]) === name) this.site(self, name, toks[i]);
+        k = close;
+      }
+    }
+  }
+
+  /** The object that the steps before an element name in `type of`: by its whole name, else in the namespace of `o`. */
+  private entityOf(namespace: string | undefined, steps: readonly string[], o: IndexedObject): ObjectReference | undefined {
+    if (steps.length === 0) return undefined;
+    const ns = namespace ?? this.index.namespaceOf(o);
+    const names = [steps.join('.')];
+    // a path inside the contexts of `o`: `type of Other.id` in the context of `o`
+    const scope = o.name.split('.').slice(0, -1);
+    for (let d = scope.length; d > 0; d--) names.unshift([...scope.slice(0, d), ...steps].join('.'));
+    for (const n of names) {
+      const ref = { name: ns ? `${ns}::${n}` : n };
+      if (this.index.lookup(ref).length > 0) return ref;
+    }
+    return undefined;
+  }
+
+  /** The names of the view `o`: `<source>.<element>` and `<element>` in its select list and its conditions. */
+  private view(o: IndexedObject, declared: IndexedObject, name: string): void {
+    const { toks } = this;
+    const first = declared.query?.branches[0];
+    const sources = first && 'items' in first ? first.sources : [];
+    const from = this.at(o.start);
+    const to = this.at(o.end);
+    const end = to < 0 ? toks.length : to;
+    /** The braces of the select list. */
+    const open = toks.findIndex((t, i) => i > from && i < end && t.text === '{');
+    const close = open >= 0 ? cdsClose(toks, open) : -1;
+    const sourceOf = (step: string): ObjectReference | undefined => sources.find((s) => s.name === step)?.ref;
+    for (let k = from + 2; k < end; k++) {
+      const t = toks[k];
+      if (!isCdsName(t) || toks[k - 1]?.text === '.' || toks[k - 1]?.text === '::' || toks[k - 1]?.text === '$projection') continue;
+      const p = cdsPath(toks, k);
+      if (!p) continue;
+      const prev = lower(toks[k - 1]);
+      k = p.next - 1;
+      if (prev === 'from' || prev === 'join' || prev === 'as' || p.namespace !== undefined) continue;
+      if (p.steps.length === 2 && p.steps[1] === name) {
+        const ref = sourceOf(p.steps[0]);
+        if (ref) this.site(ref, name, toks[p.next - 1], this.keeps(p.next - 1, open, close));
+        continue;
+      }
+      if (p.steps.length !== 1 || p.steps[0] !== name || toks[p.next]?.text === '(' || toks[p.next]?.text === ':') continue;
+      // in the select list a name is an element of the one source that has it
+      const known = sources.map((s) => (s.ref ? this.index.lookup(s.ref).map((x) => this.index.resultOf(x)) : []));
+      const having = sources.filter((_, n) => known[n].some((r) => r?.columns.some((c) => c.name === name)));
+      if (having.length !== 1 || !having[0].ref) continue;
+      const unsure = known.some((list, n) => sources[n] !== having[0] && !list.some((r) => r?.complete));
+      this.site(having[0].ref, name, toks[k], { ...this.keeps(k, open, close), ...(unsure ? { doubt: 'unsure' as const } : {}) });
+    }
+  }
+
+  /** A select item without an alias at the top of the select list `{` `open` ... `}` `close`. */
+  private keeps(k: number, open: number, close: number): Partial<ColumnSite> {
+    if (k <= open || k >= close || lower(this.toks[k + 1]) === 'as' || !this.selectItemEnd(k)) return {};
+    // the item starts after `{` or `,` at the top of the list
+    let i = k;
+    while (i > open && this.toks[i - 1].text === '.') i -= 2;
+    if (lower(this.toks[i - 1]) === 'key') i--;
+    const before = this.toks[i - 1];
+    if (i - 1 !== open && before?.text !== ',') return {};
+    let depth = 0;
+    for (let x = open + 1; x < i; x++) {
+      const text = this.toks[x].text;
+      if (text === '{' || text === '(' || text === '[') depth++;
+      else if (text === '}' || text === ')' || text === ']') depth--;
+    }
+    return depth === 0 ? { keeps: true } : {};
+  }
+}
+
+// ---- files ---------------------------------------------------------------------------------------------------------
+
+/**
+ * The definitions of the columns `name` (normalized) in `file`, and the names that read or write a column of that name.
+ * `objects`: the objects of the file as the index gives them (view columns of a `*` included); `declared`: as the file
+ * declares them.
+ */
+export function readColumnSites(file: SiteFile, name: string, index: SchemaIndex, objects: readonly IndexedObject[], declared: readonly IndexedObject[]): ColumnSites {
+  const out = { definitions: [] as ColumnDefinitionSite[], sites: [] as ColumnSite[] };
+  const { text, languageId } = file;
+  if (CDS_LANGUAGES.has(languageId)) new CdsColumnReader(text, index, objects, declared, out).read(name);
+  else if (SQL.has(languageId)) {
+    if (isKeyValueArtifact(text)) classicColumnSites(file, name, index, objects, out);
+    else new SqlColumnReader(text, FILE, index, objects, out).read(name);
+  }
+  return out;
+}
+
+/** The normalized name of a column that the name at `offset` of `file` may stand for, or `undefined`. */
+export function columnNameAt(file: SiteFile, offset: number): string | undefined {
+  const { text, languageId } = file;
+  if (CDS_LANGUAGES.has(languageId)) {
+    const t = cdsTokenize(text).find((x) => isCdsName(x) && covers(x, offset));
+    return t && cdsName(t);
+  }
+  if (!SQL.has(languageId)) return undefined;
+  if (isKeyValueArtifact(text)) {
+    const column = CLASSIC_COLUMN_FILES.has(languageId) ? classicColumnTokens(text).find((c) => covers(c.range, offset)) : undefined;
+    if (column) return unescapeKvString(text, column.range.start, column.range.end, '').sql;
+    return classicSqlNameAt(text, languageId, offset);
+  }
+  const t = sqlScriptSymbolsOf(text).tokens.find((x) => (x.type === 'word' || x.type === 'qident') && covers(x, offset));
+  return t && normalizeNamePart(t.text);
+}
+
+/** The name in a SQL string of a Classic file at `offset`. */
+function classicSqlNameAt(text: string, languageId: string, offset: number): string | undefined {
+  for (const emb of classicKvEmbeddedSql(languageId, text)) {
+    const host = within(text, emb, FILE);
+    for (const t of sqlScriptSymbolsOf(emb.sql).tokens) {
+      if ((t.type !== 'word' && t.type !== 'qident') || !covers({ start: host.at(t.start), end: host.endAt(t.end) }, offset)) continue;
+      return normalizeNamePart(t.text);
+    }
+  }
+  return undefined;
+}
