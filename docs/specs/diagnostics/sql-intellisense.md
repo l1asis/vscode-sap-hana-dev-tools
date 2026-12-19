@@ -1054,7 +1054,7 @@ Every platform-dependent rule uses one of these predicates. Each is true for the
 > Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "Reserved Words"
 > Source: SAP HANA Cloud, SAP HANA Database SQL Reference Guide, "SELECT Statement (Data Manipulation)", "Reserved Words" (same rules as the Platform topics)
 
-A code action of kind `refactor.rewrite`, titled `Expand * into columns`, replaces a `*` or `<qualifier>.*` item of a select list with the columns it stands for. It is offered only when every column is known, so that the new list returns the same columns as the `*`.
+A code action of kind `refactor.rewrite`, titled `Expand * into columns`, replaces a `*` or `<qualifier>.*` item of a select list with the columns it stands for. It is offered only when every column is known, so that the new list returns the same columns as the `*`. On a `*` that `HANA-PERF-004` reports (`performance-rules.md`), the same edit is offered as the preferred QuickFix of the warning instead (§12.2).
 
 ### 12.1 Facts the action relies on
 
@@ -1068,6 +1068,10 @@ A code action of kind `refactor.rewrite`, titled `Expand * into columns`, replac
 ### 12.2 Where it is offered
 
 The cursor, or the whole selection, is on a **star item**: the token `*` of a select list together with its qualifier (`o.*`, `"SALES"."ORDERS".*`), from the first character of the qualifier to the `*`. The item is one of the items that `readSelect` (`src/analyzer/query-shape.ts`) splits from the list at depth 0. Therefore none of these is a star item: `COUNT(*)` and any other `*` in an argument list, the operator `*` (`a * b`), a `*` outside a select list (`WHERE a * 2 > 1`).
+
+**As a QuickFix of `HANA-PERF-004`.** The warning runs from the `SELECT` to the first star item of its list, so its last character is the `*` it reports. For each `HANA-PERF-004` diagnostic of the request (`context.diagnostics`), the action is offered with kind `quickfix`, `isPreferred` and the diagnostic in its `diagnostics`, from any cursor position or selection that the diagnostic's range touches, including the `SELECT`. It expands the reported `*`, not a `*` at the cursor, and its edits are those that the refactor gives on that `*` (§12.3–§12.6); when the refactor would not be offered there, neither is the QuickFix. A diagnostic whose last character is no longer a `*` (an older analysis of a changed document) gets none. The suppression QuickFixes of the warning (`rule-suppression.md` §5) stay as they are.
+
+**No duplicate entry.** When a response holds the QuickFix for a `*`, it does not also hold the `refactor.rewrite` action for that `*`. A `*` without the diagnostic keeps the refactor: the second star item of a list, the `*` of `EXISTS (SELECT * ...)`, which the rule leaves out, a file or line where the rule is off or suppressed. A request that asks only for refactors (`context.only` is `refactor` or `refactor.rewrite`) gets the refactor on a reported `*` as well, since no QuickFix is listed there; one that asks only for `quickfix` gets no refactor.
 
 ### 12.3 Sources and their columns
 
@@ -1148,9 +1152,9 @@ FROM "SALES"."ORDERS" o JOIN "SALES"."CUSTOMERS" c ON c."ID" = o."CUSTOMER_ID";
 ### 12.7 Scope and implementation
 
 - **Languages:** every SQL language of §1.1: `.sql` scripts, the bodies of routine artifacts, views.
-- **Setting:** `hanasql.sql.enableIntelliSense`. Without the workspace schema index only the references whose columns the file gives count (table variables, `WITH` queries, derived tables over them).
-- **Not covered:** CDS projections, a `*` in `COUNT(*)` and other arguments.
-- **Code:** the pure logic in `src/sql/star-expansion.ts` (`expandStarRefactor(text, start, end, index, options)` returns the title and the edits); the `CodeActionProvider` in `src/sql/providers.ts` reads the settings and maps offsets to ranges.
+- **Setting:** `hanasql.sql.enableIntelliSense`, for the refactor and the QuickFix of `HANA-PERF-004` alike. Without the workspace schema index only the references whose columns the file gives count (table variables, `WITH` queries, derived tables over them).
+- **Not covered:** CDS projections, a `*` in `COUNT(*)` and other arguments. The QuickFix expands only the reported `*`: `HANA-PERF-004` reports the first star item of a list, so in `SELECT o.*, c.*` it expands `o.*`, and the next analysis reports `c.*`.
+- **Code:** the pure logic in `src/sql/star-expansion.ts`: `expandStarRefactor(text, start, end, index, options)` returns the title, the edits and the offset of the expanded `*`; `starExpansionActions(text, start, end, diagnosed, kinds, index, options)` gives the QuickFixes for the reported ranges `diagnosed` and the refactor at the cursor without the duplicate, for the kinds that the request accepts. The `CodeActionProvider` in `src/sql/providers.ts` reads the settings, picks the `HANA-PERF-004` diagnostics of the extension (source `SAP HANA`) from `context.diagnostics`, and maps offsets to ranges; it provides the kinds `quickfix` and `refactor.rewrite`. The analyzer stays as it is: the fix is computed only when actions are requested, so analysis does no extra work per keystroke.
 
 ### 12.8 Tests
 
@@ -1164,6 +1168,7 @@ FROM "SALES"."ORDERS" o JOIN "SALES"."CUSTOMERS" c ON c."ID" = o."CUSTOMER_ID";
 - layout: inline without `select` in `oneItemPerLine`, one per line by default, at `maxLineLength`, trailing and leading commas, tabs, an item that starts its line, a `FROM` on the same line, a subquery; each rule of the clause column, with the `aligned` fallbacks;
 - the formatter's layout: on statements that the formatter laid out (top level, `DISTINCT` and `TOP`, other items before the `*`, `lt =`, `RETURN`, set operators, `INSERT ... SELECT`, subqueries, derived tables, `WITH` queries), for each `embeddedQueryLayout`, each `commaPosition`, and indents of 4 and 2 spaces and tabs, formatting the result changes nothing; so it does with `oneItemPerLine` without `select`.
 - not offered: unknown and incomplete references, system and calculation views, unnamed and duplicate columns, two references of one name, `COUNT(*)`, `a * b`, `*` in `WHERE`, the cursor away from the item.
+- the QuickFix of `HANA-PERF-004`, on the diagnostics of the analyzer: offered from every position of the diagnostic's range, with the refactor's edits for the reported `*`; not offered when the columns are unknown or incomplete, or when the range no longer ends at a `*`; no refactor for a `*` with the QuickFix; the refactor for a `*` without the diagnostic (a second star item, `EXISTS (SELECT * ...)`, a suppressed warning); requests for `quickfix` only and for `refactor.rewrite` only; after the QuickFix, the analyzer reports no `HANA-PERF-004` for that `*`, and formatting the result changes nothing. In the extension host (`test/host/workspace-index.test.ts`): the preferred QuickFix on the `SELECT` of the warning, listed once on the `*`, the refactor in a request for `refactor.rewrite`, and the warning gone after the edit.
 
 ---
 
