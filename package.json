@@ -2293,6 +2293,14 @@
       {
         "command": "hanasql.insertGeneratedStatement",
         "title": "SAP HANA: Insert Generated SQL Statement"
+      },
+      {
+        "command": "hanasql.openDatabaseDiagram",
+        "title": "SAP HANA: Open Database Diagram"
+      },
+      {
+        "command": "hanasql.showInDatabaseDiagram",
+        "title": "SAP HANA: Show in Database Diagram"
       }
     ],
     "menus": {
@@ -2304,6 +2312,17 @@
         {
           "command": "hanasql.insertGeneratedStatement",
           "when": "false"
+        },
+        {
+          "command": "hanasql.showInDatabaseDiagram",
+          "when": "editorLangId =~ /^(hanasql|hdbtable|hdbmigrationtable|hdbdropcreatetable|hdbvirtualtable|hdbview|hdbprojectionview|calculationview|hdbcalculationview|hdbtabletype|hdbstructure|hdbcds|hdbdd)$/"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "hanasql.showInDatabaseDiagram",
+          "when": "editorLangId =~ /^(hanasql|hdbtable|hdbmigrationtable|hdbdropcreatetable|hdbvirtualtable|hdbview|hdbprojectionview|calculationview|hdbcalculationview|hdbtabletype|hdbstructure|hdbcds|hdbdd)$/",
+          "group": "navigation@90"
         }
       ],
       "explorer/context": [
@@ -2311,6 +2330,16 @@
           "command": "hanasql.analyzeFolder",
           "when": "explorerResourceIsFolder",
           "group": "7_modification@90"
+        },
+        {
+          "command": "hanasql.openDatabaseDiagram",
+          "when": "explorerResourceIsFolder",
+          "group": "7_modification@92"
+        },
+        {
+          "command": "hanasql.showInDatabaseDiagram",
+          "when": "!explorerResourceIsFolder && resourceLangId =~ /^(hanasql|hdbtable|hdbmigrationtable|hdbdropcreatetable|hdbvirtualtable|hdbview|hdbprojectionview|calculationview|hdbcalculationview|hdbtabletype|hdbstructure|hdbcds|hdbdd)$/",
+          "group": "7_modification@93"
         },
         {
           "command": "hanasql.generateStatement",
@@ -3048,6 +3077,40 @@
           "default": true,
           "markdownDescription": "Index the tables, views, table types, procedures, functions, libraries, CDS entities, calculation views, synonyms and sequences defined in the workspace files, `.sql` scripts included, and use them in SQL completion (after `FROM`, `JOIN`, `CALL` and `<alias>.`), hover, signature help, Go to Definition, Find All References, Rename, the outline, and the checks of `CALL` arguments (`HANA-LINT-410`) and of row order across files (`HANA-PERF-020`, `HANA-LINT-009`) in open files. Built offline from the files; the exclusions of `#hanasql.analyze.workspace.exclude#` apply."
         },
+        "hanasql.diagram.lines": {
+          "type": "string",
+          "enum": [
+            "stepped",
+            "curved",
+            "straight"
+          ],
+          "enumDescriptions": [
+            "Lines at right angles, with rounded bends.",
+            "Curved lines.",
+            "Straight lines from box to box."
+          ],
+          "default": "stepped",
+          "markdownDescription": "How the database diagram draws the lines between objects. The toolbar of a diagram can change it for that diagram."
+        },
+        "hanasql.diagram.cardinality": {
+          "type": "string",
+          "enum": [
+            "symbols",
+            "text"
+          ],
+          "enumDescriptions": [
+            "Crow's foot marks at both ends of a relation: a bar for one, a circle for zero, a fork for many.",
+            "Multiplicities at both ends of a relation, as 0..1, 1 or 0..*."
+          ],
+          "default": "symbols",
+          "markdownDescription": "How the database diagram shows the cardinality of foreign keys and associations. An end that the files do not declare shows nothing. The toolbar of a diagram can change it for that diagram."
+        },
+        "hanasql.diagram.maxNodes": {
+          "type": "number",
+          "default": 300,
+          "minimum": 1,
+          "markdownDescription": "The most objects that **SAP HANA: Open Database Diagram** and **Show in Database Diagram** draw. When more match, the diagram asks for a narrower filter instead."
+        },
         "hanasql.sql.systemObjects": {
           "type": "string",
           "enum": [
@@ -3208,7 +3271,7 @@
   ],
   "scripts": {
     "vscode:prepublish": "npm run compile",
-    "compile": "node ./node_modules/typescript/bin/tsc -p ./ && node scripts/build-ts-plugin.js",
+    "compile": "node ./node_modules/typescript/bin/tsc -p ./ && node scripts/build-ts-plugin.js && node scripts/build-diagram-layout.js",
     "watch": "node ./node_modules/typescript/bin/tsc -watch -p ./",
     "test": "npm run compile && node --import ./out/test/helpers/tm-preload.mjs --test out/test/*.test.js",
     "test:host": "npm run compile && node out/test/host/run.js",
@@ -3239,9 +3302,11 @@
     "migration"
   ],
   "devDependencies": {
+    "@mermaid-js/core": "13.0.0",
     "@types/node": "^20.0.0",
     "@types/vscode": "^1.75.0",
     "@vscode/test-electron": "^3.1.0",
+    "esbuild": "0.28.2",
     "typescript": "^7.0.2",
     "typescript-6": "npm:typescript@6.0.3",
     "typescript-7.1": "npm:typescript@^7.1.0-beta",

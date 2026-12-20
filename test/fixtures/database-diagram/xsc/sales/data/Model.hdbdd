@@ -1,0 +1,14 @@
+namespace sales.data;
+
+@Schema: 'SALES'
+context Model {
+  entity Shop {
+    key ID : Integer;
+    CITY : String(40);
+  };
+
+  entity Visit {
+    key ID : Integer;
+    shop : Association to Shop;
+  };
+};

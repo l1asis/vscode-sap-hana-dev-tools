@@ -45,6 +45,8 @@ export interface WorkspaceSchemaIndex {
    * included (§4.4): a reference by one of these names may read another object.
    */
   readonly onDidChangeSignatures: vscode.Event<ReadonlySet<string>>;
+  /** Fires after any change of the index: a file read or removed, a build ending, the index emptied (`database-diagram.md` §4.5). */
+  readonly onDidChange: vscode.Event<void>;
   /** Resolves once no build runs (§4.1) and the files renamed in VS Code are read (§4.2), so that a reader of the index does not read one a build has not finished. */
   whenBuilt(): Promise<void>;
   /** Indexes the open documents as they are now, without the pause of §4.2. */
@@ -145,6 +147,7 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   const rulesByFolder = new Map<string, FolderRules>();
   const signaturesChanged = new vscode.EventEmitter<ReadonlySet<string>>();
+  const changed = new vscode.EventEmitter<void>();
 
   /** Fires `onDidChangeSignatures` for `names` of the current index. `before`: its CDS types before the change. */
   const announce = (names: ReadonlySet<string>, before: CdsTypeTable): void => {
@@ -163,6 +166,7 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
     // the checks of what the workspace lacks read a complete index alone (§4.1)
     if (before.complete !== next.complete) names.add(COMPLETENESS_NAME);
     announce(names, before.cdsTypes());
+    changed.fire();
   };
 
   const rulesOf = (folder: vscode.WorkspaceFolder): FolderRules => {
@@ -201,13 +205,17 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
     current.set(key, content);
     building?.set(key, content);
     announce(changedSignatureNames(before, content), types);
+    changed.fire();
   };
   const deleteFile = (key: string): void => {
     const before = current.contentOf(key);
     const types = current.cdsTypes();
     current.delete(key);
     building?.delete(key);
-    if (before) announce(changedSignatureNames(before, undefined), types);
+    if (before) {
+      announce(changedSignatureNames(before, undefined), types);
+      changed.fire();
+    }
   };
 
   const openDocument = (key: string): vscode.TextDocument | undefined =>
@@ -440,6 +448,7 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
 
   const disposables: vscode.Disposable[] = [
     signaturesChanged,
+    changed,
     vscode.commands.registerCommand(REBUILD_INDEX_COMMAND, () => startBuild()),
     vscode.workspace.onDidOpenTextDocument((doc) => indexDocument(doc)),
     vscode.workspace.onDidChangeTextDocument((e) => {
@@ -494,6 +503,7 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
     isEnabled,
     objectsOf: (doc) => withSystemViews(current).objectsOf(doc.uri.toString(), cache.get(doc, CONTENT_SLOT)),
     onDidChangeSignatures: signaturesChanged.event,
+    onDidChange: changed.event,
     whenBuilt,
     readOpenDocuments: () => {
       for (const doc of vscode.workspace.textDocuments) {

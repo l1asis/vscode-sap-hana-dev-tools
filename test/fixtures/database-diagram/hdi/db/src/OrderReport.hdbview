@@ -1,0 +1,5 @@
+VIEW "shop::OrderReport" AS
+  SELECT o.ID, o.AMOUNT, c.NAME, r.RATE
+  FROM "shop::Orders" AS o
+  JOIN "shop::Customers" AS c ON c.ID = o.CUSTOMER_ID
+  JOIN "shop::Rates" AS r ON r.CURRENCY = 'EUR'

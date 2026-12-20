@@ -1,0 +1,1 @@
+VIEW "shop::LegacySales" AS SELECT * FROM "_SYS_BIC"."legacy.models/CV_SALES"

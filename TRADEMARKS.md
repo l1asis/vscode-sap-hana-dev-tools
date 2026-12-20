@@ -49,6 +49,7 @@ The following are trademarks or registered trademarks of SAP SE or an SAP affili
 | Trino | Trino Software Foundation |
 | Jasmine | the Jasmine project |
 | codbex | codbex |
+| Mermaid | the Mermaid project |
 
 ## Adding a name
 

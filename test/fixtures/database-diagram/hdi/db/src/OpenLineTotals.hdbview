@@ -1,0 +1,1 @@
+VIEW "shop::OpenLineTotals" AS SELECT SUM(AMOUNT) AS TOTAL FROM "shop::OpenLines"()

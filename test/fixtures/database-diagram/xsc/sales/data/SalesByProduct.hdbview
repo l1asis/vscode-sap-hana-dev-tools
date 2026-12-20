@@ -1,0 +1,2 @@
+schema = "SALES";
+query = "SELECT p.NAME, SUM(s.QUANTITY) AS QUANTITY FROM \"SALES\".\"sales.data::Sale\" s JOIN \"SALES\".\"sales.data::Product\" p ON p.ID = s.PRODUCT_ID GROUP BY p.NAME";

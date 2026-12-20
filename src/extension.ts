@@ -18,6 +18,7 @@ import { registerXsjsImportFeatures } from './xsjs/import-providers';
 import { registerXsjsEntityFeatures } from './xsjs/entity-providers';
 import { registerSqlIntelliSense, sessionObjectReferences, sessionSchemaIndex } from './sql/providers';
 import { registerSqlSemanticTokens } from './sql/semantic-tokens';
+import { registerDatabaseDiagram } from './diagram/vscode-diagram';
 import { format } from './formatter/formatter';
 import {
   DEFAULTS,
@@ -264,6 +265,7 @@ export function activate(context: vscode.ExtensionContext): void {
       sessionSchemaIndex(),
       sessionObjectReferences()
     ),
+    ...registerDatabaseDiagram(context.extensionUri, sessionSchemaIndex),
     vscode.commands.registerCommand('hanasql.openFormatterSettings', () =>
       vscode.commands.executeCommand('workbench.action.openSettings', '@ext:l1asis.sap-hana-dev-tools hanasql')
     ),

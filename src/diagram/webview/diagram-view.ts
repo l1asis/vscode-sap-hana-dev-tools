@@ -1,0 +1,804 @@
+/**
+ * The database diagram webview (docs/specs/diagnostics/database-diagram.md §4): lays the diagram out in a worker with
+ * the bundled layout script, draws it as SVG, and posts what the user does to the extension. Runs in the webview, not in Node.js: it
+ * imports types only, and the page defines `exports` for the module marker that the compiler writes.
+ */
+import type { RelationKind } from '../../analyzer/schema-index';
+import type { Diagram, DiagramEdge, DiagramNodeKind, RelationEnd, ShownNode } from '../database-diagram';
+import type { LayoutInput, LayoutModule, LayoutResult, Point } from '../layout';
+import type { DiagramFilter, DiagramStyle, FromWebview, ToWebview } from '../protocol';
+
+interface VsCodeApi {
+  postMessage(message: FromWebview): void;
+  getState(): SavedState | undefined;
+  setState(state: SavedState): void;
+}
+declare function acquireVsCodeApi(): VsCodeApi;
+
+/** What survives the webview being hidden and shown again. */
+interface SavedState {
+  readonly view?: View;
+  readonly allColumns?: readonly string[];
+  /** The style chosen in the toolbar, and the style of the settings it was chosen over. */
+  readonly style?: DiagramStyle;
+  readonly settingsStyle?: DiagramStyle;
+}
+
+interface View {
+  x: number;
+  y: number;
+  k: number;
+}
+
+/** How the view moves after the next layout. */
+type ViewMove = Extract<ToWebview, { type: 'diagram' }>['view'];
+
+(() => {
+  // set by the layout script, which the page loads before this one
+  const layoutModule = (globalThis as unknown as { databaseDiagramLayout?: LayoutModule }).databaseDiagramLayout;
+  const vscode = acquireVsCodeApi();
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const HEADER_HEIGHT = 42;
+  const ROW_HEIGHT = 18;
+  const PAD = 10;
+  /** The gap after the markers of a row. */
+  const MARKER_GAP = 6;
+  const MIN_WIDTH = 150;
+  const MAX_WIDTH = 460;
+  /** A box with more columns shows this many until it is opened (§4.3). */
+  const COLLAPSED_ROWS = 10;
+  const COLLAPSE_OVER = 12;
+  /** The room the crow's foot of an end takes along its line (§4.4). */
+  const SYMBOL_ROOM = 22;
+  /** Room between line ends on a side, and before the first bend, for the crow's feet and for the texts (§4.2). */
+  const SYMBOL_END_ROOM = { portPitch: 20, trackMargin: 30 };
+  const TEXT_END_ROOM = { portPitch: 24, trackMargin: 34 };
+
+  const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
+  const canvas = $<HTMLDivElement>('canvas');
+  const svg = document.getElementById('svg') as unknown as SVGSVGElement;
+  const viewport = document.getElementById('viewport') as unknown as SVGGElement;
+  const edgeLayer = document.getElementById('edges') as unknown as SVGGElement;
+  const nodeLayer = document.getElementById('nodes') as unknown as SVGGElement;
+  const status = $<HTMLDivElement>('status');
+  const search = $<HTMLInputElement>('search');
+  const searchCount = $<HTMLSpanElement>('search-count');
+  const nameInput = $<HTMLInputElement>('name');
+  const folderInput = $<HTMLInputElement>('folder');
+  const folderList = $<HTMLDataListElement>('folders');
+  const layoutUri = document.body.dataset.layout ?? '';
+
+  const saved = vscode.getState() ?? {};
+  let view: View = saved.view ? { ...saved.view } : { x: 0, y: 0, k: 1 };
+  const allColumns = new Set<string>(saved.allColumns ?? []);
+  let diagram: Diagram | undefined;
+  let filter: DiagramFilter | undefined;
+  let layout: LayoutResult | undefined;
+  // a webview shown again keeps the view it had; a new one fits the diagram
+  let pendingView: ViewMove = saved.view ? { keep: true } : { fit: true };
+  let seq = 0;
+  let boxes = new Map<string, { node: ShownNode; width: number; height: number; rows: number; collapsed: boolean; markers: number }>();
+  let matches: string[] = [];
+  let matchAt = -1;
+  let focusedId: string | undefined;
+
+  /** The style of the settings, and the one the toolbar chose over it (§4.4). */
+  let settingsStyle: DiagramStyle | undefined = saved.settingsStyle;
+  let chosenStyle: DiagramStyle | undefined = saved.style;
+  const style = (): DiagramStyle => chosenStyle ?? settingsStyle ?? { lines: 'stepped', cardinality: 'symbols' };
+  const save = (): void =>
+    vscode.setState({ view, allColumns: [...allColumns], ...(chosenStyle ? { style: chosenStyle } : {}), ...(settingsStyle ? { settingsStyle } : {}) });
+  const post = (m: FromWebview): void => vscode.postMessage(m);
+
+  // -------------------------------------------------------------------------
+  // layout, off the UI thread when a worker can start (§4.2)
+  // -------------------------------------------------------------------------
+
+  /** The layout on the page: when no worker starts, or the worker fails. */
+  const layoutHere = (input: LayoutInput): void => {
+    if (!layoutModule) {
+      showStatus('The layout script did not load.');
+      return;
+    }
+    placed(layoutModule.layout(input));
+  };
+
+  let lastInput: LayoutInput | undefined;
+  let worker: Promise<Worker | undefined> = (async () => {
+    try {
+      // the worker runs the same script as the page, and answers its requests
+      const source = await (await fetch(layoutUri)).text();
+      const blob = new Blob([source, '\n;globalThis.databaseDiagramLayout.startWorker();\n'], { type: 'text/javascript' });
+      const w = new Worker(URL.createObjectURL(blob));
+      w.onmessage = (e: MessageEvent<LayoutResult & { error?: string }>) => {
+        if (e.data.error) showStatus(`The layout failed: ${e.data.error}`);
+        else placed(e.data);
+      };
+      w.onerror = (e) => {
+        e.preventDefault();
+        w.terminate();
+        worker = Promise.resolve(undefined);
+        if (lastInput) layoutHere(lastInput);
+      };
+      return w;
+    } catch {
+      return undefined;
+    }
+  })();
+
+  const runLayout = async (input: LayoutInput): Promise<void> => {
+    lastInput = input;
+    const w = await worker;
+    if (w) w.postMessage(input);
+    else layoutHere(input);
+  };
+
+  // -------------------------------------------------------------------------
+  // text sizes
+  // -------------------------------------------------------------------------
+
+  const measure = document.createElement('canvas').getContext('2d')!;
+  const fontOf = (cls: string): string => {
+    const probe = document.createElementNS(SVG_NS, 'text');
+    probe.setAttribute('class', cls);
+    nodeLayer.appendChild(probe);
+    const s = getComputedStyle(probe);
+    const font = `${s.fontStyle} ${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
+    probe.remove();
+    return font;
+  };
+  const fonts = { title: fontOf('node-title'), detail: fontOf('node-detail'), marker: fontOf('col-marker'), name: fontOf('col-name'), type: fontOf('col-type'), end: fontOf('end-label') };
+  const widthOf = (text: string, font: string): number => {
+    measure.font = font;
+    return measure.measureText(text).width;
+  };
+
+  const detailText = (n: ShownNode): string => [n.detail, n.schema, n.namespace].filter((p) => !!p).join(' · ');
+  const markerText = (c: ShownNode['columns'][number]): string =>
+    [c.key ? 'PK' : '', c.foreignKey ? 'FK' : '', c.notNull && !c.key ? 'NN' : ''].filter((m) => m).join(' ');
+
+  /** The size of each box, from its texts and the rows it shows (§4.3). */
+  function sizeBoxes(d: Diagram): void {
+    boxes = new Map();
+    for (const n of d.nodes) {
+      const collapsed = n.columns.length > COLLAPSE_OVER && !allColumns.has(n.id);
+      const shown = collapsed ? n.columns.slice(0, COLLAPSED_ROWS) : n.columns;
+      let width = Math.max(widthOf(n.label, fonts.title) + (n.hidden > 0 ? 44 : 0), widthOf(detailText(n), fonts.detail));
+      // the marker column is as wide as the widest markers of the box
+      const markers = Math.max(0, ...shown.map((c) => (markerText(c) ? widthOf(markerText(c), fonts.marker) + MARKER_GAP : 0)));
+      for (const c of shown) width = Math.max(width, markers + widthOf(c.name, fonts.name) + 18 + widthOf(c.type, fonts.type));
+      const extra = (n.columns.length > COLLAPSE_OVER ? 1 : 0) + (n.kind !== 'external' && !n.columnsComplete ? 1 : 0);
+      const rows = shown.length + extra;
+      boxes.set(n.id, {
+        node: n,
+        width: Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.ceil(width) + 2 * PAD)),
+        height: HEADER_HEIGHT + (rows > 0 ? rows * ROW_HEIGHT + 8 : 0),
+        rows,
+        collapsed,
+        markers,
+      });
+    }
+  }
+
+  function relayout(): void {
+    if (!diagram) return;
+    sizeBoxes(diagram);
+    const { lines, cardinality } = style();
+    const endSize = (end: RelationEnd | undefined): { width: number; height: number } | undefined =>
+      cardinality === 'text' && end ? { width: widthOf(end.text, fonts.end) + 6, height: 14 } : undefined;
+    const input: LayoutInput = {
+      seq: ++seq,
+      routing: lines,
+      headRoom: cardinality === 'symbols' ? SYMBOL_ROOM : 10,
+      endRoom: cardinality === 'symbols' ? SYMBOL_END_ROOM : TEXT_END_ROOM,
+      nodes: [...boxes.values()].map((b) => ({ id: b.node.id, width: b.width, height: b.height })),
+      edges: diagram.edges.map((e) => {
+        const w = e.label ? widthOf(e.label, fonts.detail) + 10 : 0;
+        const start = endSize(e.ends?.source);
+        const end = endSize(e.ends?.target);
+        return {
+          id: e.id,
+          from: e.from,
+          to: e.to,
+          width: w,
+          height: e.label ? 16 : 0,
+          ...(start ? { startLabel: start } : {}),
+          ...(end ? { endLabel: end } : {}),
+          ...(cardinality === 'symbols' && e.kind !== 'view-source' ? { bothHeads: true as const } : {}),
+        };
+      }),
+    };
+    void runLayout(input);
+  }
+
+  // -------------------------------------------------------------------------
+  // drawing (§4.3, §4.4)
+  // -------------------------------------------------------------------------
+
+  const el = <K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number> = {}, parent?: Element): SVGElementTagNameMap[K] => {
+    const e = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v));
+    parent?.appendChild(e);
+    return e;
+  };
+  const text = (content: string, attrs: Record<string, string | number>, parent: Element): SVGTextElement => {
+    const t = el('text', attrs, parent);
+    t.textContent = content;
+    return t;
+  };
+  const tooltip = (content: string, parent: Element): void => {
+    el('title', {}, parent).textContent = content;
+  };
+
+  /** The points without repeats and without points along a straight run. */
+  function corners(points: readonly Point[]): Point[] {
+    const out: Point[] = [];
+    for (const p of points) {
+      const last = out[out.length - 1];
+      if (last && Math.abs(last.x - p.x) < 0.01 && Math.abs(last.y - p.y) < 0.01) continue;
+      if (out.length >= 2) {
+        const a = out[out.length - 2];
+        const cross = (last.x - a.x) * (p.y - last.y) - (last.y - a.y) * (p.x - last.x);
+        const dot = (last.x - a.x) * (p.x - last.x) + (last.y - a.y) * (p.y - last.y);
+        if (Math.abs(cross) < 1e-6 && dot > 0) out.pop();
+      }
+      out.push(p);
+    }
+    return out;
+  }
+
+  /** Straight legs with each bend rounded by up to 5 pixels: stepped and straight lines (§4.4). */
+  function legsOf(points: readonly Point[]): string {
+    const p = corners(points);
+    if (p.length === 0) return '';
+    let d = `M${p[0].x},${p[0].y}`;
+    for (let i = 1; i < p.length - 1; i++) {
+      const a = p[i - 1];
+      const b = p[i];
+      const c = p[i + 1];
+      const before = Math.hypot(b.x - a.x, b.y - a.y);
+      const after = Math.hypot(c.x - b.x, c.y - b.y);
+      const r = Math.min(5, before / 2, after / 2);
+      d += ` L${b.x - ((b.x - a.x) / before) * r},${b.y - ((b.y - a.y) / before) * r} Q${b.x},${b.y} ${b.x + ((c.x - b.x) / after) * r},${b.y + ((c.y - b.y) / after) * r}`;
+    }
+    const last = p[p.length - 1];
+    return `${d} L${last.x},${last.y}`;
+  }
+
+  /** A path through the points, rounded at the bends: curved lines. */
+  function pathOf(points: readonly Point[]): string {
+    if (points.length === 0) return '';
+    let d = `M${points[0].x},${points[0].y}`;
+    for (let i = 1; i < points.length - 1; i++) {
+      const p = points[i];
+      const next = points[i + 1];
+      d += ` Q${p.x},${p.y} ${(p.x + next.x) / 2},${(p.y + next.y) / 2}`;
+    }
+    const last = points[points.length - 1];
+    return `${d} L${last.x},${last.y}`;
+  }
+
+  /**
+   * The crow's foot of one end (§4.4): a foot for many, a bar for one, a circle for zero, nothing for a bound that is
+   * not declared. `at` is the end on the box, `next` the next point of the line; `from` moves the mark along it.
+   */
+  function drawSymbol(end: RelationEnd | undefined, at: Point, next: Point, from: number, parent: Element): void {
+    if (!end) return;
+    const len = Math.hypot(next.x - at.x, next.y - at.y) || 1;
+    const dx = (next.x - at.x) / len;
+    const dy = (next.y - at.y) / len;
+    const p = (along: number, across: number): string => `${at.x + dx * (from + along) - dy * across},${at.y + dy * (from + along) + dx * across}`;
+    const many = end.max === '*' || end.max > 1;
+    let d = '';
+    if (many) d += `M${p(0, -6)} L${p(11, 0)} L${p(0, 6)} M${p(0, 0)} L${p(11, 0)}`;
+    const bar = (along: number): void => void (d += ` M${p(along, -5)} L${p(along, 5)}`);
+    if (!many) bar(8);
+    if (end.min !== undefined && end.min >= 1) bar(many ? 15 : 12);
+    const g = el('g', { class: 'end-symbol' }, parent);
+    el('path', { d }, g);
+    if (end.min === 0) {
+      const [cx, cy] = p(many ? 18 : 15, 0).split(',');
+      el('circle', { cx, cy, r: 3.5 }, g);
+    }
+  }
+
+  function drawEdge(e: DiagramEdge, route: LayoutResult['edges'][string]): void {
+    const g = el('g', { class: `edge rel-${e.kind}${e.uncertain ? ' uncertain' : ''}`, 'data-id': e.id, 'data-from': e.from, 'data-to': e.to }, edgeLayer);
+    tooltip(e.title, g);
+    const { lines, cardinality } = style();
+    const d = lines === 'curved' ? pathOf(route.points) : legsOf(route.points);
+    el('path', { class: 'edge-hit', d }, g);
+    const line = el('path', { class: 'edge-line', d }, g);
+    // a view reads its source: a dependency, with an arrow; the relations of ER show their cardinality instead
+    if (e.kind === 'view-source') line.setAttribute('marker-end', 'url(#end-view)');
+    if (e.composition) line.setAttribute('marker-start', 'url(#start-composition)');
+    const p = corners(route.points);
+    if (e.kind !== 'view-source' && cardinality === 'symbols' && p.length >= 2) {
+      drawSymbol(e.ends?.source, p[0], p[1], e.composition ? 16 : 0, g);
+      drawSymbol(e.ends?.target, p[p.length - 1], p[p.length - 2], 0, g);
+    }
+    if (e.kind !== 'view-source' && cardinality === 'text') {
+      for (const [end, at] of [[e.ends?.source, route.startLabel], [e.ends?.target, route.endLabel]] as const) {
+        if (end && at) text(end.text, { class: 'end-label', x: at.x, y: at.y + 4, 'text-anchor': 'middle' }, g);
+      }
+    }
+    if (e.label && route.label) {
+      const w = widthOf(e.label, fonts.detail) + 8;
+      const lg = el('g', { class: 'edge-label', transform: `translate(${route.label.x - w / 2},${route.label.y - 8})` }, g);
+      el('rect', { width: w, height: 16, rx: 3 }, lg);
+      text(e.label, { x: 4, y: 12 }, lg);
+    }
+    g.addEventListener('click', () => post({ type: 'openEdge', id: e.id }));
+  }
+
+  function drawNode(id: string, at: Point): void {
+    const box = boxes.get(id)!;
+    const n = box.node;
+    const x = at.x - box.width / 2;
+    const y = at.y - box.height / 2;
+    const classes = ['node', `kind-${n.kind}`];
+    if (n.context) classes.push('context');
+    if (n.focus) classes.push('focus');
+    if (n.uncertain) classes.push('uncertain');
+    if (matches.includes(id)) classes.push('match');
+    const g = el('g', { class: classes.join(' '), transform: `translate(${x},${y})`, tabindex: 0, role: 'group', 'data-id': id }, nodeLayer);
+    g.setAttribute('aria-label', `${n.fullName}, ${detailText(n)}, ${n.columns.length} columns${n.hidden > 0 ? `, ${n.hidden} related objects not shown` : ''}`);
+    el('rect', { class: 'node-body', width: box.width, height: box.height, rx: 4 }, g);
+    el('path', { class: 'node-stripe', d: `M0,4 a4,4 0 0 1 4,-4 h${box.width - 8} a4,4 0 0 1 4,4 v0 h-${box.width} z` }, g);
+    const header = el('g', { class: 'node-header' }, g);
+    tooltip(n.title, header);
+    el('rect', { class: 'hit', width: box.width, height: HEADER_HEIGHT }, header);
+    text(n.label, { class: 'node-title', x: PAD, y: 20 }, header);
+    text(detailText(n), { class: 'node-detail', x: PAD, y: 35 }, header);
+    header.addEventListener('click', () => post({ type: 'open', id }));
+
+    if (n.hidden > 0) {
+      const label = `+${n.hidden}`;
+      const w = widthOf(label, fonts.detail) + 12;
+      const badge = el('g', { class: 'expand', transform: `translate(${box.width - w - 6},7)`, role: 'button' }, g);
+      tooltip(`Show ${n.hidden} more related object${n.hidden > 1 ? 's' : ''} (E)`, badge);
+      el('rect', { width: w, height: 16, rx: 8 }, badge);
+      text(label, { x: w / 2, y: 12, 'text-anchor': 'middle' }, badge);
+      badge.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        post({ type: 'expand', id });
+      });
+    }
+
+    if (box.rows === 0) return;
+    el('line', { class: 'node-rule', x1: 0, x2: box.width, y1: HEADER_HEIGHT, y2: HEADER_HEIGHT }, g);
+    const shown = box.collapsed ? n.columns.slice(0, COLLAPSED_ROWS) : n.columns;
+    let rowY = HEADER_HEIGHT + 4;
+    for (const c of shown) {
+      const row = el('g', { class: 'row', transform: `translate(0,${rowY})` }, g);
+      tooltip(`${c.name} ${c.type}${c.key ? ', primary key' : ''}${c.foreignKey ? ', foreign key' : ''}${c.notNull && !c.key ? ', NOT NULL' : ''}`, row);
+      el('rect', { class: 'hit', width: box.width, height: ROW_HEIGHT }, row);
+      text(markerText(c), { class: 'col-marker', x: PAD, y: 13 }, row);
+      text(c.name, { class: `col-name${c.key ? ' key' : ''}`, x: PAD + box.markers, y: 13 }, row);
+      text(c.type, { class: 'col-type', x: box.width - PAD, y: 13, 'text-anchor': 'end' }, row);
+      row.addEventListener('click', () => post({ type: 'open', id, column: c.name }));
+      rowY += ROW_HEIGHT;
+    }
+    if (n.columns.length > COLLAPSE_OVER) {
+      const more = el('g', { class: 'row more', transform: `translate(0,${rowY})`, role: 'button' }, g);
+      el('rect', { class: 'hit', width: box.width, height: ROW_HEIGHT }, more);
+      text(box.collapsed ? `▸ ${n.columns.length - COLLAPSED_ROWS} more columns` : '▴ fewer columns', { x: PAD, y: 13 }, more);
+      more.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        toggleColumns(id);
+      });
+      rowY += ROW_HEIGHT;
+    }
+    if (n.kind !== 'external' && !n.columnsComplete) {
+      const row = el('g', { class: 'row incomplete', transform: `translate(0,${rowY})` }, g);
+      text(n.columns.length > 0 ? '… columns not known' : 'columns not known', { x: PAD, y: 13 }, row);
+    }
+  }
+
+  function placed(result: LayoutResult): void {
+    if (result.seq !== seq || !diagram) return;
+    layout = result;
+    edgeLayer.replaceChildren();
+    nodeLayer.replaceChildren();
+    for (const e of diagram.edges) {
+      const route = result.edges[e.id];
+      if (route) drawEdge(e, route);
+    }
+    for (const id of boxes.keys()) drawNode(id, result.nodes[id]);
+    const pending = pendingView;
+    pendingView = { keep: true };
+    if ('fit' in pending) fit();
+    else if ('center' in pending) center(pending.center);
+    applyView();
+    if (focusedId) (nodeLayer.querySelector(`[data-id="${CSS.escape(focusedId)}"]`) as SVGGElement | null)?.focus({ preventScroll: true });
+  }
+
+  function toggleColumns(id: string): void {
+    if (allColumns.has(id)) allColumns.delete(id);
+    else allColumns.add(id);
+    save();
+    focusedId = id;
+    relayout();
+  }
+
+  // -------------------------------------------------------------------------
+  // zoom, pan, fit (§4.5)
+  // -------------------------------------------------------------------------
+
+  function applyView(): void {
+    viewport.setAttribute('transform', `translate(${view.x},${view.y}) scale(${view.k})`);
+    save();
+  }
+
+  function fit(): void {
+    if (!layout || layout.width === 0) {
+      view = { x: 0, y: 0, k: 1 };
+      return;
+    }
+    const w = canvas.clientWidth || 800;
+    const h = canvas.clientHeight || 600;
+    const k = Math.min(1.25, Math.max(0.1, Math.min(w / layout.width, h / layout.height)));
+    view = { k, x: (w - layout.width * k) / 2, y: (h - layout.height * k) / 2 };
+  }
+
+  function center(id: string): void {
+    const p = layout?.nodes[id];
+    if (!p) return;
+    view = { k: view.k, x: canvas.clientWidth / 2 - p.x * view.k, y: canvas.clientHeight / 2 - p.y * view.k };
+  }
+
+  function zoomBy(factor: number, cx = canvas.clientWidth / 2, cy = canvas.clientHeight / 2): void {
+    const k = Math.min(4, Math.max(0.05, view.k * factor));
+    view = { k, x: cx - ((cx - view.x) * k) / view.k, y: cy - ((cy - view.y) * k) / view.k };
+    applyView();
+  }
+
+  /** Pans so that the box of `id` is in view. */
+  function reveal(id: string): void {
+    const box = boxes.get(id);
+    const p = layout?.nodes[id];
+    if (!box || !p) return;
+    const left = (p.x - box.width / 2) * view.k + view.x;
+    const right = (p.x + box.width / 2) * view.k + view.x;
+    const top = (p.y - box.height / 2) * view.k + view.y;
+    const bottom = (p.y + box.height / 2) * view.k + view.y;
+    if (left < 0 || top < 0 || right > canvas.clientWidth || bottom > canvas.clientHeight) {
+      center(id);
+      applyView();
+    }
+  }
+
+  canvas.addEventListener(
+    'wheel',
+    (e) => {
+      e.preventDefault();
+      const r = canvas.getBoundingClientRect();
+      zoomBy(Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top);
+    },
+    { passive: false }
+  );
+
+  let drag: { x: number; y: number; vx: number; vy: number; moved: boolean } | undefined;
+  /** The click that ends a pan opens nothing. */
+  let panned = false;
+  canvas.addEventListener(
+    'click',
+    (e) => {
+      if (!panned) return;
+      panned = false;
+      e.stopPropagation();
+    },
+    { capture: true }
+  );
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    panned = false;
+    drag = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false };
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x;
+    const dy = e.clientY - drag.y;
+    if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+    if (!drag.moved) canvas.setPointerCapture(e.pointerId);
+    drag.moved = true;
+    canvas.classList.add('panning');
+    view = { k: view.k, x: drag.vx + dx, y: drag.vy + dy };
+    applyView();
+  });
+  const endDrag = (e: PointerEvent): void => {
+    if (drag?.moved) {
+      canvas.releasePointerCapture(e.pointerId);
+      panned = true;
+    }
+    canvas.classList.remove('panning');
+    drag = undefined;
+  };
+  canvas.addEventListener('pointerup', endDrag);
+  canvas.addEventListener('pointercancel', endDrag);
+
+  // -------------------------------------------------------------------------
+  // keyboard (§4.6)
+  // -------------------------------------------------------------------------
+
+  const nodeElement = (id: string): SVGGElement | null => nodeLayer.querySelector(`[data-id="${CSS.escape(id)}"]`);
+
+  function focusNode(id: string): void {
+    focusedId = id;
+    reveal(id);
+    nodeElement(id)?.focus({ preventScroll: true });
+  }
+
+  /** The nearest node from `from` in a direction, preferring nodes straight ahead. */
+  function nearest(from: string, dx: number, dy: number): string | undefined {
+    const a = layout?.nodes[from];
+    if (!a || !layout) return undefined;
+    let best: string | undefined;
+    let score = Infinity;
+    for (const [id, b] of Object.entries(layout.nodes)) {
+      if (id === from) continue;
+      const along = (b.x - a.x) * dx + (b.y - a.y) * dy;
+      if (along <= 0) continue;
+      const across = Math.abs((b.x - a.x) * dy - (b.y - a.y) * dx);
+      const s = along + 2 * across;
+      if (s < score) {
+        score = s;
+        best = id;
+      }
+    }
+    return best;
+  }
+
+  canvas.addEventListener('focusin', (e) => {
+    const id = (e.target as Element).getAttribute?.('data-id');
+    if (id && boxes.has(id)) focusedId = id;
+  });
+
+  canvas.addEventListener('keydown', (e) => {
+    const target = e.target as Element;
+    const id = target.getAttribute('data-id') && boxes.has(target.getAttribute('data-id')!) ? target.getAttribute('data-id')! : undefined;
+    const arrows: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    if (e.key in arrows) {
+      e.preventDefault();
+      if (!id) {
+        const first = diagram?.nodes[0]?.id;
+        if (first) focusNode(first);
+        return;
+      }
+      const next = nearest(id, ...arrows[e.key]);
+      if (next) focusNode(next);
+      return;
+    }
+    switch (e.key) {
+      case 'Enter':
+        if (id) post({ type: 'open', id });
+        break;
+      case ' ':
+        if (id && boxes.get(id)!.node.columns.length > COLLAPSE_OVER) toggleColumns(id);
+        break;
+      case 'e':
+      case 'E':
+        if (id && boxes.get(id)!.node.hidden > 0) post({ type: 'expand', id });
+        break;
+      case '+':
+      case '=':
+        zoomBy(1.2);
+        break;
+      case '-':
+        zoomBy(1 / 1.2);
+        break;
+      case '0':
+        fit();
+        applyView();
+        break;
+      default:
+        return;
+    }
+    e.preventDefault();
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === '/' && document.activeElement?.tagName !== 'INPUT') {
+      e.preventDefault();
+      search.focus();
+      search.select();
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // search (§4.6)
+  // -------------------------------------------------------------------------
+
+  function runSearch(step: number): void {
+    const q = search.value.trim().toLowerCase();
+    matches = q && diagram ? diagram.nodes.filter((n) => n.fullName.toLowerCase().includes(q)).map((n) => n.id) : [];
+    for (const g of nodeLayer.querySelectorAll('.node')) g.classList.toggle('match', matches.includes(g.getAttribute('data-id')!));
+    if (matches.length === 0) {
+      matchAt = -1;
+      searchCount.textContent = q ? 'No match' : '';
+      return;
+    }
+    matchAt = step === 0 ? 0 : (Math.max(matchAt, 0) + step + matches.length) % matches.length;
+    searchCount.textContent = `${matchAt + 1} of ${matches.length}`;
+    center(matches[matchAt]);
+    applyView();
+  }
+  search.addEventListener('input', () => runSearch(0));
+  search.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (e.altKey && matches[matchAt]) {
+        focusNode(matches[matchAt]);
+        return;
+      }
+      runSearch(e.shiftKey ? -1 : 1);
+    } else if (e.key === 'Escape') {
+      search.value = '';
+      runSearch(0);
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // toolbar (§3.2, §5)
+  // -------------------------------------------------------------------------
+
+  const checked = <T extends string>(container: string): T[] =>
+    [...document.querySelectorAll<HTMLInputElement>(`#${container} input[type=checkbox]`)].filter((c) => c.checked).map((c) => c.value as T);
+
+  const sendFilter = (): void => {
+    post({
+      type: 'filter',
+      filter: {
+        folder: folderInput.value.trim(),
+        name: nameInput.value.trim(),
+        kinds: checked<DiagramNodeKind>('kinds'),
+        relations: checked<RelationKind>('relations'),
+      },
+    });
+  };
+  let typing: number | undefined;
+  for (const input of [nameInput, folderInput]) {
+    input.addEventListener('input', () => {
+      window.clearTimeout(typing);
+      typing = window.setTimeout(sendFilter, 300);
+    });
+  }
+  for (const box of document.querySelectorAll<HTMLInputElement>('#kinds input, #relations input')) box.addEventListener('change', sendFilter);
+
+  $('fit').addEventListener('click', () => {
+    fit();
+    applyView();
+  });
+  $('zoom-in').addEventListener('click', () => zoomBy(1.2));
+  $('zoom-out').addEventListener('click', () => zoomBy(1 / 1.2));
+  $('workspace').addEventListener('click', () => post({ type: 'showWorkspace' }));
+  $('reset').addEventListener('click', () => post({ type: 'resetExpansion' }));
+  $('export-mermaid').addEventListener('click', () => post({ type: 'exportMermaid' }));
+  $('export-svg').addEventListener('click', () => post({ type: 'exportSvg', svg: exportSvg() }));
+  const linesSelect = $<HTMLSelectElement>('lines');
+  const cardinalitySelect = $<HTMLSelectElement>('cardinality');
+  const showStyle = (): void => {
+    linesSelect.value = style().lines;
+    cardinalitySelect.value = style().cardinality;
+  };
+  for (const select of [linesSelect, cardinalitySelect]) {
+    select.addEventListener('change', () => {
+      chosenStyle = { lines: linesSelect.value as DiagramStyle['lines'], cardinality: cardinalitySelect.value as DiagramStyle['cardinality'] };
+      save();
+      relayout();
+    });
+  }
+  showStyle();
+
+  /** The diagram as a standalone SVG document, with the colors of the current theme written into it (§5.1). */
+  function exportSvg(): string {
+    const width = Math.ceil(layout?.width ?? 0);
+    const height = Math.ceil(layout?.height ?? 0);
+    const marked = [...nodeLayer.querySelectorAll('.match')];
+    for (const m of marked) m.classList.remove('match');
+    const copy = svg.cloneNode(true) as SVGSVGElement;
+    const from = [svg, ...svg.querySelectorAll('*')];
+    const to = [copy, ...copy.querySelectorAll('*')];
+    const properties = ['fill', 'fill-opacity', 'stroke', 'stroke-width', 'stroke-dasharray', 'stroke-opacity', 'opacity', 'font-family', 'font-size', 'font-weight', 'font-style'];
+    // hit areas and expand badges are controls, not part of the drawing
+    const controls: Element[] = [];
+    // only what differs from the element the property is inherited from (opacity is not inherited)
+    const computed = new Map<Element, CSSStyleDeclaration>();
+    const styleOf = (e: Element): CSSStyleDeclaration => {
+      let c = computed.get(e);
+      if (!c) computed.set(e, (c = getComputedStyle(e)));
+      return c;
+    };
+    from.forEach((source, i) => {
+      const target = to[i];
+      if (source.matches('.hit, .edge-hit, .expand')) controls.push(target);
+      for (const a of ['tabindex', 'role', 'aria-label', 'class', 'data-id', 'data-from', 'data-to']) target.removeAttribute(a);
+      // a tooltip draws nothing
+      if (source.tagName === 'title') return;
+      // presentation attributes, not a style attribute: the page's CSP allows no inline style
+      const own = styleOf(source);
+      const parent = source === svg ? undefined : source.parentElement && styleOf(source.parentElement);
+      for (const p of properties) {
+        const value = own.getPropertyValue(p);
+        const inherited = p === 'opacity' ? '1' : parent?.getPropertyValue(p);
+        if (value !== inherited) target.setAttribute(p, value);
+      }
+    });
+    for (const m of marked) m.classList.add('match');
+    for (const c of controls) c.remove();
+    copy.querySelector('#viewport')?.removeAttribute('transform');
+    copy.removeAttribute('id');
+    copy.setAttribute('xmlns', SVG_NS);
+    copy.setAttribute('width', String(width));
+    copy.setAttribute('height', String(height));
+    copy.setAttribute('viewBox', `0 0 ${width} ${height}`);
+    const background = el('rect', { width, height, fill: getComputedStyle(document.body).backgroundColor });
+    copy.insertBefore(background, copy.firstChild);
+    return `<?xml version="1.0" encoding="UTF-8"?>\n${new XMLSerializer().serializeToString(copy)}\n`;
+  }
+
+  // -------------------------------------------------------------------------
+  // messages from the extension
+  // -------------------------------------------------------------------------
+
+  function showStatus(message: string): void {
+    status.textContent = message;
+  }
+
+  function setFilter(f: DiagramFilter, folders: readonly string[], focus: boolean, expanded: boolean): void {
+    filter = f;
+    if (document.activeElement !== nameInput) nameInput.value = f.name;
+    if (document.activeElement !== folderInput) folderInput.value = f.folder;
+    folderList.replaceChildren(
+      ...folders.map((p) => {
+        const o = document.createElement('option');
+        o.value = p;
+        return o;
+      })
+    );
+    for (const c of document.querySelectorAll<HTMLInputElement>('#kinds input')) c.checked = f.kinds.includes(c.value as DiagramNodeKind);
+    for (const c of document.querySelectorAll<HTMLInputElement>('#relations input')) c.checked = f.relations.includes(c.value as RelationKind);
+    $('scope-filters').hidden = focus;
+    $('workspace').hidden = !focus;
+    $('reset').hidden = !expanded;
+  }
+
+  window.addEventListener('message', (e: MessageEvent<ToWebview>) => {
+    const m = e.data;
+    if (m.type === 'status') {
+      showStatus(m.text);
+      return;
+    }
+    diagram = m.diagram;
+    // a change of the settings replaces the toolbar's choice
+    if (settingsStyle && (settingsStyle.lines !== m.style.lines || settingsStyle.cardinality !== m.style.cardinality)) chosenStyle = undefined;
+    settingsStyle = m.style;
+    save();
+    showStyle();
+    setFilter(m.filter, m.folders, m.focus, m.expanded);
+    // a fit or center that waits for its layout stays when an update follows
+    if (!('keep' in m.view)) pendingView = m.view;
+    const n = m.diagram.nodes.length;
+    if (m.diagram.tooMany) {
+      showStatus(
+        `${m.diagram.tooMany.count} objects match, more than the ${m.diagram.tooMany.limit} that a diagram shows (hanasql.diagram.maxNodes). Narrow the diagram with a folder, a name or the object kinds.`
+      );
+    } else if (n === 0) {
+      showStatus(filter && (filter.name || filter.folder) ? 'No object matches the filter.' : 'No table, view or table type to show.');
+    } else {
+      showStatus(`${n} object${n > 1 ? 's' : ''}, ${m.diagram.edges.length} relation${m.diagram.edges.length === 1 ? '' : 's'}`);
+    }
+    runSearchQuietly();
+    relayout();
+  });
+
+  /** Keeps the search marks of a new diagram without moving the view. */
+  function runSearchQuietly(): void {
+    const q = search.value.trim().toLowerCase();
+    matches = q && diagram ? diagram.nodes.filter((n) => n.fullName.toLowerCase().includes(q)).map((n) => n.id) : [];
+    matchAt = matches.length > 0 ? Math.min(Math.max(matchAt, 0), matches.length - 1) : -1;
+    searchCount.textContent = q ? (matches.length ? `${matchAt + 1} of ${matches.length}` : 'No match') : '';
+  }
+
+  post({ type: 'ready' });
+})();

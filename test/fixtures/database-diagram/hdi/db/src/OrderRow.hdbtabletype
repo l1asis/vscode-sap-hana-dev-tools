@@ -1,0 +1,1 @@
+TYPE "shop::OrderRow" AS TABLE (ID BIGINT, AMOUNT DECIMAL(15, 2))

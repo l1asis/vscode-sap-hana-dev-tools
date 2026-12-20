@@ -17,6 +17,7 @@ Open a `.hdbprocedure`, `.hdbtable`, `.hdbdd`, `.xsjs`, or `.hdbrole` file and y
 | **Formatting** | SQLScript, CDS, `.xsodata`, classic key-value files, JSON configs, and roles. It never breaks a design-time artifact. |
 | **Error checking** | Finds syntax errors as you type, many with a QuickFix. Also flags security and performance problems in SQLScript and XSJS. |
 | **IntelliSense** | Completion, hover docs, and signature help for 564 built-in SQL functions, `SQLSCRIPT_*` libraries, and the XSJS `$` API. Rename, references, and go to definition for SQLScript variables, and for tables, views, routines, CDS entities and their columns across the workspace. |
+| **Database diagram** | Draws the tables, views, table types and CDS entities of the workspace with their columns, keys, foreign keys, associations and view sources, offline. Exports to SVG and Mermaid. |
 | **Migration** | Converts classic `.hdbtable`, `.hdbview`, `.hdbsequence`, `.hdbstructure`, `.hdbrole`, and `.hdbdd` files to HDI syntax. Tables, views, and sequences also convert back. |
 | **Snippets** | Starter templates for procedures, functions, tables, CDS entities, roles, and XSJS queries. |
 
@@ -142,6 +143,8 @@ The checks above run on open files. To see the state of a whole project, such as
 
 **Call hierarchy of database objects:** **Show Call Hierarchy** (Shift+Alt+H) on a table, view, table type, procedure, function, library, synonym, sequence, CDS entity or calculation view lists its users (the views, routines, synonyms and calculation views that read or call it, and in turn their users) and what it uses, one level at a time and across the files of the workspace. Synonyms are levels of their own. A script, a trigger or a role that uses an object outside any definition shows as its file. Names the workspace does not define show as such, and an `EXEC` or `EXECUTE IMMEDIATE` whose text is built at run time is marked, since the objects it uses are not known.
 
+**Database diagram:** **SAP HANA: Open Database Diagram** draws the tables, views, table types, CDS entities and calculation views of the workspace as an entity-relationship diagram, read from the same index and without a database connection. In the Explorer menu of a folder it opens the diagram of that folder. **SAP HANA: Show in Database Diagram**, in the editor and Explorer menus, shows the object at the cursor and the objects it is related to. Each box lists the columns with their types, marked `PK`, `FK` and `NN` (`NOT NULL`); a long list folds after 10 columns. Foreign keys, managed and unmanaged CDS and SQL associations and the objects a view reads each have their own line style, and hovering a line shows its columns or `ON` condition. The cardinality sits at both ends of a relation, as crow's foot marks or as text such as `0..1` (`hanasql.diagram.cardinality`), and only where the files declare it: a nullable foreign key column references zero or one row, a `NOT NULL` one exactly one. Lines run at right angles, curved or straight (`hanasql.diagram.lines`); the toolbar switches both for a diagram. A name that the workspace does not define, such as a table of another container, a synonym whose target is elsewhere, a system view or a `_SYS_BIC` view, is a dashed placeholder box. A `+n` badge on a box shows its related objects that are hidden, and clicking it brings them in, one step at a time. Filter by folder, name, object kind and relation kind, find an object by name, zoom, pan and fit. Clicking a box, a column or a line opens its definition, and the diagram follows your edits while it keeps its zoom. The diagram can be used from the keyboard (arrow keys, Enter, Space, `E`) and follows the light, dark and high-contrast themes. **Export SVG** saves the picture, and **Export Mermaid** saves an `erDiagram` for documentation and pull requests (a `.md` file gets it in a `mermaid` code block). `hanasql.diagram.maxNodes` (default 300) limits how many objects one diagram draws.
+
 **SQLScript symbols:** Rename Symbol (F2), Find All References, Go to Definition, and Document Highlight for parameters, variables, cursors, conditions, loop variables, and implicit table variables of a procedure, function, trigger, library member, or `DO` block, for the `REFERENCING` rows and tables of a trigger, and for the variables of a library. Nested blocks are scoped, so an inner `DECLARE` keeps its own name. A rename that would make a name refer to a different variable is refused with the line it would change. Edits that might change behavior wait in the Refactor Preview: a bare name inside a SQL statement, which may be a column, a `:name` placeholder in dynamic SQL, and a public library variable that other code refers to by name.
 
 **String literals:** with the cursor inside a long string, the light bulb offers **Split string literal** (`'ab' || 'cd'`) and **Split string literal onto a new line**. On a chain of literals it offers **Join string literals**. Both appear only where the value stays the same: in dynamic SQL, assignments, declarations, `SIGNAL ... SET MESSAGE_TEXT` and existing `||` chains. The split falls at the cursor, except that it never cuts a `''` escape or a `:name` placeholder. A split `EXEC` string is still checked like a single literal.
@@ -246,13 +249,15 @@ Renamed or HDI-unsupported XS Classic suffixes (`.searchruleset`, `.hdbtablefunc
 
 ## Roadmap & Feedback
 
-Coming next: relations between workspace objects and a database diagram, live connections to SAP HANA, `_SYS_REPO` / HDI activation from the editor, and a command-line analyzer for CI. See [ROADMAP.md](./ROADMAP.md) for the full plan.
+Coming next: live connections to SAP HANA, `_SYS_REPO` / HDI activation from the editor, and a command-line analyzer for CI. See [ROADMAP.md](./ROADMAP.md) for the full plan.
 
 Found a file that isn't highlighted, formatted, or checked correctly? Please [open an issue](https://github.com/l1asis/vscode-sap-hana-dev-tools/issues) and include a short snippet that shows the problem.
 
 ## License & Legal Notice
 
 Distributed under the MIT License. See [LICENSE](./LICENSE) for more information.
+
+The database diagram is laid out with the layered engine of [Mermaid](https://github.com/mermaid-js/mermaid) (MIT License), which the extension ships with its license notice.
 
 ### Disclaimer & Trademark Notice
 

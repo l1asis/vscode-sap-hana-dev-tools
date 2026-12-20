@@ -1,0 +1,25 @@
+namespace shop;
+
+context sales {
+  entity Partner {
+    key ID : Integer;
+    NAME : String(80) not null;
+  };
+
+  entity Header {
+    key ID : Integer;
+    partner : Association[0..1] to Partner;
+    items : Composition[0..*] to Item on items.HEADER_ID = ID;
+  };
+
+  entity Item {
+    key HEADER_ID : Integer;
+    key POS : Integer;
+    PRODUCT : String(20);
+  };
+
+  view HeaderView as select from Header {
+    ID,
+    partner.ID as partnerId
+  };
+};

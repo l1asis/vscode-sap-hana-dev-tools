@@ -1,0 +1,617 @@
+/**
+ * The database diagram: the tables, views, table types and CDS entities of the workspace schema index and the
+ * relations between them, as nodes and edges; the part of them a diagram shows; and its Mermaid `erDiagram` text.
+ * Pure: imports no `vscode` API, so a command-line tool can draw the same diagram.
+ * Spec: docs/specs/diagnostics/database-diagram.md §2 – §3, §5.2.
+ */
+import {
+  REPOSITORY_SCHEMA,
+  SCRIPT_LANGUAGE,
+  fullNameOf,
+  type ExternalRelation,
+  type IndexedObject,
+  type ObjectReference,
+  type RelationCardinality,
+  type RelationKind,
+  type ResolvedRelation,
+  type SchemaIndex,
+} from '../analyzer/schema-index';
+
+export type DiagramNodeKind = 'table' | 'view' | 'tableType' | 'function' | 'external';
+
+/** Every node kind, in the order of the filter (§3.2). */
+export const NODE_KINDS: readonly DiagramNodeKind[] = ['table', 'view', 'tableType', 'function', 'external'];
+/** Every relation kind, in the order of the filter (§3.2). */
+export const RELATION_KINDS: readonly RelationKind[] = ['foreign-key', 'managed-association', 'unmanaged-association', 'view-source'];
+/** The most objects one diagram shows, unless `hanasql.diagram.maxNodes` says otherwise (§3.4). */
+export const DEFAULT_MAX_NODES = 300;
+
+export interface DiagramColumn {
+  readonly name: string;
+  /** The type as the file writes it, else its SQL type; `''` when unknown. */
+  readonly type: string;
+  readonly key?: true;
+  readonly notNull?: true;
+  /** The column is a source column of a foreign key or a managed association of its object. */
+  readonly foreignKey?: true;
+  /** The column's name in the file of its object; absent when the file does not write it. */
+  readonly nameStart?: number;
+  readonly nameEnd?: number;
+}
+
+export interface DiagramNode {
+  /** Stable while the object keeps its file and name. */
+  readonly id: string;
+  readonly kind: DiagramNodeKind;
+  /** The title of the box: the name after the namespace. */
+  readonly label: string;
+  /** The name with its namespace; an external object also with its schema. Name filter, search and Mermaid alias. */
+  readonly fullName: string;
+  /** What the object is (§2.1): `table`, `CDS entity`, `calculation view`, `system view`, ... */
+  readonly detail: string;
+  readonly schema?: string;
+  readonly namespace?: string;
+  /** A CDS entity, view or type. */
+  readonly cds?: true;
+  readonly columns: readonly DiagramColumn[];
+  /** Tables: the column lists that tell its rows apart, the primary key first (`workspace-index.md` §3.9). */
+  readonly keys?: readonly (readonly string[])[];
+  /** `false` when the object has columns that the list misses. */
+  readonly columnsComplete: boolean;
+  /** An object of a script that a statement may drop or change. */
+  readonly uncertain?: true;
+  /** The defining file's URI; absent for an external object. */
+  readonly file?: string;
+  /** The path shown for the file and matched by the folder filter. */
+  readonly location?: string;
+  readonly start?: number;
+  readonly end?: number;
+  readonly nameStart?: number;
+  readonly nameEnd?: number;
+  /** The tooltip of the box (§2.4). */
+  readonly title: string;
+}
+
+/** The cardinality at one end of a relation (§2.5). */
+export interface RelationEnd {
+  /** Absent when the files do not declare it. */
+  readonly min?: number;
+  readonly max: number | '*';
+  /** `0..1`, `1`, `0..*`, `*`: what the end shows as text. */
+  readonly text: string;
+}
+
+export interface DiagramEdge {
+  readonly id: string;
+  readonly kind: RelationKind;
+  /** The node that declares the relation. */
+  readonly from: string;
+  readonly to: string;
+  readonly name?: string;
+  /** The text on the line: an association's name and cardinality. */
+  readonly label?: string;
+  /** The matched columns that the index knows (`workspace-index.md` §3.4). */
+  readonly sourceColumns?: readonly string[];
+  readonly targetColumns?: readonly string[];
+  readonly cardinality?: RelationCardinality;
+  /** How many rows each end has for one row of the other end (§2.5); an end the files do not declare is absent. */
+  readonly ends?: { readonly source?: RelationEnd; readonly target?: RelationEnd };
+  /** The relation's columns are part of the source's key (§2.5). */
+  readonly identifying?: true;
+  readonly composition?: true;
+  /** An end matches several objects with different columns; the edge leads to the first. */
+  readonly uncertain?: true;
+  /** The tooltip of the line (§2.4). */
+  readonly title: string;
+  /** The file and offsets of the declaration. */
+  readonly file: string;
+  readonly start: number;
+  readonly end: number;
+}
+
+/** Every node and edge of an index (§2). */
+export interface SchemaGraph {
+  readonly nodes: readonly DiagramNode[];
+  readonly edges: readonly DiagramEdge[];
+}
+
+export interface ShownNode extends DiagramNode {
+  /** An object the diagram was opened for (§3.1). */
+  readonly focus?: true;
+  /** Shown as the neighbour of an expanded object, outside the folder and name filters (§3.3). */
+  readonly context?: true;
+  /** The neighbours of the node that the diagram does not show: expanding it shows them (§3.3). */
+  readonly hidden: number;
+}
+
+/** What one diagram shows (§3). */
+export interface Diagram {
+  readonly nodes: readonly ShownNode[];
+  readonly edges: readonly DiagramEdge[];
+  /** Set when more objects match than the limit; `nodes` and `edges` are then empty (§3.4). */
+  readonly tooMany?: { readonly count: number; readonly limit: number };
+}
+
+export interface GraphOptions {
+  /** The path a node shows for its file and that the folder filter reads; default `path`. */
+  readonly displayPath?: (o: IndexedObject) => string;
+}
+
+export interface DiagramScope {
+  /** The objects of Show in Database Diagram; absent for the workspace or a folder. */
+  readonly focus?: readonly string[];
+  /** The objects whose neighbours are shown, in the order they were expanded. */
+  readonly expanded?: readonly string[];
+  /** A folder of the shown paths (`db/src`); `''` or absent for all. */
+  readonly folder?: string;
+  /** A part of the full name, in any letter case. */
+  readonly name?: string;
+  /** The node kinds shown; absent for all. */
+  readonly kinds?: readonly DiagramNodeKind[];
+  /** The relation kinds shown; absent for all. */
+  readonly relations?: readonly RelationKind[];
+}
+
+const CDS_LANGUAGES: ReadonlySet<string> = new Set(['hdbcds', 'hdbdd']);
+const CALCULATION_VIEW_LANGUAGES: ReadonlySet<string> = new Set(['calculationview', 'hdbcalculationview']);
+
+const objectKinds: ReadonlySet<string> = new Set(['table', 'view', 'tableType']);
+
+/** What an object of the index is, in the words of the box (§2.1). */
+function detailOf(o: IndexedObject): string {
+  const cds = CDS_LANGUAGES.has(o.language);
+  switch (o.kind) {
+    case 'table':
+      if (cds) return 'CDS entity';
+      if (o.language === 'hdbvirtualtable') return 'virtual table';
+      if (o.language === SCRIPT_LANGUAGE) return 'table of a script';
+      return 'table';
+    case 'view':
+      if (cds) return 'CDS view';
+      if (CALCULATION_VIEW_LANGUAGES.has(o.language)) return 'calculation view';
+      if (o.language === 'hdbprojectionview') return 'projection view';
+      if (o.language === SCRIPT_LANGUAGE) return 'view of a script';
+      return 'view';
+    case 'tableType':
+      return cds ? 'CDS structured type' : 'table type';
+    case 'function':
+      return 'table function';
+    default:
+      return o.kind;
+  }
+}
+
+/** `[<source max>, <min>..<max>]`, as CDS writes a cardinality. */
+export function cardinalityText(c: RelationCardinality): string {
+  const source = c.sourceMax !== undefined ? `${c.sourceMax}, ` : '';
+  const min = c.targetMin !== undefined ? `${c.targetMin}..` : '';
+  return `[${source}${min}${c.targetMax}]`;
+}
+
+const refText = (ref: ObjectReference): string => (ref.schema !== undefined ? `${ref.schema}.${ref.name}` : ref.name);
+const afterNamespace = (name: string): string => (name.includes('::') ? name.slice(name.lastIndexOf('::') + 2) : name);
+const withColumns = (name: string, columns: readonly string[] | undefined): string =>
+  columns && columns.length > 0 ? `${name} (${columns.join(', ')})` : name;
+
+/** A script object that an artifact of the same name hides (`workspace-index.md` §3.2). */
+function hiddenByArtifact(index: SchemaIndex, o: IndexedObject): boolean {
+  if (o.language !== SCRIPT_LANGUAGE) return false;
+  return !index.lookup({ name: fullNameOf(o), ...(o.schema !== null ? { schema: o.schema } : {}) }).includes(o);
+}
+
+/** Every node and edge of the index (§2). */
+export function schemaGraph(index: SchemaIndex, options: GraphOptions = {}): SchemaGraph {
+  const displayPath = options.displayPath ?? ((o: IndexedObject) => o.path);
+  const nodes = new Map<string, DiagramNode>();
+  const ids = new Map<IndexedObject, string>();
+  const relations = index.relations();
+
+  // the columns that a foreign key or a managed association stores (§2.2 FK)
+  const foreignKeys = new Map<IndexedObject, Set<string>>();
+  for (const r of relations) {
+    if (!r.source || (r.relation.kind !== 'foreign-key' && r.relation.kind !== 'managed-association')) continue;
+    let set = foreignKeys.get(r.source);
+    if (!set) foreignKeys.set(r.source, (set = new Set()));
+    for (const c of r.sourceColumns ?? []) set.add(c);
+  }
+
+  const uniqueId = (base: string): string => {
+    let id = base;
+    for (let n = 2; nodes.has(id); n++) id = `${base}#${n}`;
+    return id;
+  };
+
+  const addObject = (o: IndexedObject, kind: DiagramNodeKind): string => {
+    const known = ids.get(o);
+    if (known) return known;
+    const namespace = index.namespaceOf(o);
+    const fullName = fullNameOf(o, namespace);
+    const id = uniqueId(`${o.file}#${fullName}`);
+    const owner = kind === 'function' ? index.columnOwner(o) : o;
+    const key = new Set(index.primaryKeyOf(owner) ?? []);
+    const fks = foreignKeys.get(o);
+    const columns = (owner.columns ?? []).map((c): DiagramColumn => ({
+      name: c.name,
+      type: c.type || c.sqlType || '',
+      ...(c.key || key.has(c.name) ? { key: true as const } : {}),
+      ...(c.notNull ? { notNull: true as const } : {}),
+      ...(fks?.has(c.name) ? { foreignKey: true as const } : {}),
+      ...(owner === o && c.nameStart !== undefined ? { nameStart: c.nameStart, nameEnd: c.nameEnd } : {}),
+    }));
+    const columnsComplete = !!owner.columns && index.hasAllColumns(owner);
+    const keys = o.kind === 'table' ? index.uniqueKeys(owner) : [];
+    const location = displayPath(o);
+    const detail = detailOf(o);
+    const title = [
+      o.schema ? `${o.schema}.${fullName}` : fullName,
+      detail,
+      location,
+      ...(columnsComplete ? [] : [owner.columns ? 'The list misses columns of the object.' : 'The columns are not known.']),
+      ...(o.certain === false ? ['A statement of the script may drop or change the object.'] : []),
+    ].join('\n');
+    nodes.set(id, {
+      id,
+      kind,
+      label: o.name,
+      fullName,
+      detail,
+      ...(o.schema ? { schema: o.schema } : {}),
+      ...(namespace ? { namespace } : {}),
+      ...(CDS_LANGUAGES.has(o.language) ? { cds: true as const } : {}),
+      columns,
+      ...(keys.length > 0 ? { keys } : {}),
+      columnsComplete,
+      ...(o.certain === false ? { uncertain: true as const } : {}),
+      file: o.file,
+      location,
+      start: o.start,
+      end: o.end,
+      nameStart: o.nameStart,
+      nameEnd: o.nameEnd,
+      title,
+    });
+    ids.set(o, id);
+    return id;
+  };
+
+  /** A placeholder for a name the index does not hold, or for a synonym it cannot follow (§2.3). */
+  const addExternal = (ref: ObjectReference, written: string, synonym?: IndexedObject): string => {
+    if (synonym) {
+      const known = ids.get(synonym);
+      if (known) return known;
+    }
+    const fullName = synonym ? fullNameOf(synonym, index.namespaceOf(synonym)) : refText(ref);
+    const id = synonym ? `external:${synonym.file}#${fullName}` : `external:${fullName}`;
+    const existing = nodes.get(id);
+    if (existing) return existing.id;
+    let detail: string;
+    let note: string;
+    if (synonym) {
+      const t = index.synonymTarget(synonym);
+      const target = t ? [t.database, t.schema, t.object].filter((p) => p !== undefined).join('.') : '';
+      detail = 'synonym';
+      note = target ? `Its target ${target} is not in the workspace.` : 'Its target is not known.';
+    } else if (index.systemView(ref)) {
+      detail = 'system view';
+      note = 'A view of the database catalog.';
+    } else if (ref.schema === REPOSITORY_SCHEMA) {
+      detail = 'repository view';
+      note = 'No calculation view of the workspace has this name.';
+    } else {
+      detail = 'not in the workspace';
+      note = `The workspace defines no table or view ${written}.`;
+    }
+    nodes.set(id, {
+      id,
+      kind: 'external',
+      label: afterNamespace(synonym ? synonym.name : ref.name),
+      fullName,
+      detail,
+      ...(ref.schema !== undefined && !synonym ? { schema: ref.schema } : {}),
+      columns: [],
+      columnsComplete: false,
+      ...(synonym ? { file: synonym.file, location: displayPath(synonym), start: synonym.start, end: synonym.end, nameStart: synonym.nameStart, nameEnd: synonym.nameEnd } : {}),
+      title: `${fullName}\n${detail}\n${note}`,
+    });
+    if (synonym) ids.set(synonym, id);
+    return id;
+  };
+
+  /** The node of an end of a relation. */
+  const endOf = (o: IndexedObject | undefined, ref: ObjectReference, written: string): string => {
+    if (!o) return addExternal(ref, written);
+    if (o.kind === 'synonym') return addExternal(ref, written, o);
+    if (objectKinds.has(o.kind)) return addObject(o, o.kind as DiagramNodeKind);
+    if (o.kind === 'function') return addObject(o, 'function');
+    return addExternal(ref, written);
+  };
+
+  for (const o of index.objects()) {
+    if (objectKinds.has(o.kind) && !hiddenByArtifact(index, o)) addObject(o, o.kind as DiagramNodeKind);
+  }
+
+  const edges: DiagramEdge[] = [];
+  const edgeIds = new Set<string>();
+  for (const r of relations) {
+    const external = 'source' in r.relation ? (r.relation as ExternalRelation) : undefined;
+    const from = endOf(r.source, external?.source ?? r.relation.target, external ? refText(external.source) : r.relation.written);
+    const to = endOf(r.target, r.relation.target, r.relation.written);
+    const file = external?.file ?? r.source?.file ?? '';
+    let id = `${from}->${to}#${r.relation.kind}#${r.relation.start}`;
+    for (let n = 2; edgeIds.has(id); n++) id = `${from}->${to}#${r.relation.kind}#${r.relation.start}#${n}`;
+    edgeIds.add(id);
+    const { kind, name, cardinality } = r.relation;
+    const association = kind === 'managed-association' || kind === 'unmanaged-association';
+    const fromNode = nodes.get(from)!;
+    const ends = relationEnds(kind, cardinality, fromNode, r.sourceColumns, r.relation.key === true);
+    const identifying =
+      (kind === 'foreign-key' && !!r.sourceColumns?.length && r.sourceColumns.every((c) => fromNode.columns.some((x) => x.name === c && x.key))) ||
+      (kind === 'managed-association' && r.relation.key === true);
+    edges.push({
+      id,
+      kind,
+      from,
+      to,
+      ...(name ? { name } : {}),
+      ...(association && name ? { label: name } : {}),
+      ...(r.sourceColumns ? { sourceColumns: r.sourceColumns } : {}),
+      ...(r.targetColumns ? { targetColumns: r.targetColumns } : {}),
+      ...(cardinality ? { cardinality } : {}),
+      ...(ends.source || ends.target ? { ends } : {}),
+      ...(identifying ? { identifying: true as const } : {}),
+      ...(r.relation.composition ? { composition: true as const } : {}),
+      ...(r.uncertain ? { uncertain: true as const } : {}),
+      title: edgeTitle(r, fromNode, nodes.get(to)!, ends, identifying),
+      file,
+      start: r.relation.start,
+      end: r.relation.end,
+    });
+  }
+  return { nodes: [...nodes.values()], edges };
+}
+
+/** `min..max`, or one number when they are equal or the minimum is not declared (§2.5). */
+export function endText(min: number | undefined, max: number | '*'): string {
+  if (min === undefined || String(min) === String(max)) return String(max);
+  return `${min}..${max}`;
+}
+
+const relationEnd = (min: number | undefined, max: number | '*'): RelationEnd => ({ ...(min !== undefined ? { min } : {}), max, text: endText(min, max) });
+
+/** The cardinality at both ends of a relation, from what its files declare (§2.5). */
+function relationEnds(
+  kind: RelationKind,
+  cardinality: RelationCardinality | undefined,
+  from: DiagramNode,
+  sourceColumns: readonly string[] | undefined,
+  key: boolean
+): { source?: RelationEnd; target?: RelationEnd } {
+  if (kind === 'view-source') return {};
+  if (kind === 'foreign-key') {
+    const columns = from.columns.filter((c) => sourceColumns?.includes(c.name));
+    const required = !!sourceColumns?.length && columns.length === sourceColumns.length && columns.every((c) => c.notNull || c.key);
+    // the columns hold a key of the source: one source row at most per target row
+    const unique = !!sourceColumns?.length && (from.keys ?? []).some((k) => k.length > 0 && k.every((c) => sourceColumns.includes(c)));
+    return { source: relationEnd(0, unique ? 1 : '*'), target: relationEnd(required ? 1 : 0, 1) };
+  }
+  // CDS writes no minimum as 0 and no brackets as [0..1]; SQL associations declare no minimum; a key element is never null
+  const cdsMin = key ? 1 : from.cds ? 0 : undefined;
+  return {
+    ...(cardinality?.sourceMax !== undefined ? { source: relationEnd(undefined, cardinality.sourceMax) } : {}),
+    ...(cardinality
+      ? { target: relationEnd(cardinality.targetMin ?? cdsMin, cardinality.targetMax) }
+      : from.cds
+        ? { target: relationEnd(key ? 1 : 0, 1) }
+        : {}),
+  };
+}
+
+/** The tooltip of a line (§2.4). */
+function edgeTitle(
+  r: ResolvedRelation,
+  from: DiagramNode,
+  to: DiagramNode,
+  ends: { source?: RelationEnd; target?: RelationEnd },
+  identifying: boolean
+): string {
+  const { relation } = r;
+  const source = withColumns(from.fullName, r.sourceColumns);
+  const target = withColumns(to.fullName, r.targetColumns);
+  const lines: string[] = [];
+  const card = relation.cardinality ? ` ${cardinalityText(relation.cardinality)}` : '';
+  switch (relation.kind) {
+    case 'foreign-key':
+      lines.push(relation.name ? `Foreign key ${relation.name}` : 'Foreign key', `${source} → ${target}`);
+      if (relation.onDelete) lines.push(`ON DELETE ${relation.onDelete}`);
+      if (relation.onUpdate) lines.push(`ON UPDATE ${relation.onUpdate}`);
+      break;
+    case 'managed-association':
+      lines.push(`${relation.composition ? 'Composition' : 'Managed association'} ${relation.name ?? ''}${card}`.trimEnd(), `${source} → ${target}`);
+      break;
+    case 'unmanaged-association':
+      lines.push(`${relation.composition ? 'Composition' : 'Unmanaged association'} ${relation.name ?? ''}${card}`.trimEnd());
+      lines.push(relation.condition ? `${from.fullName} → ${to.fullName} ON ${relation.condition}` : `${from.fullName} → ${to.fullName}`);
+      if (relation.pairsComplete === false) lines.push('The condition selects rows by more than equal columns.');
+      break;
+    case 'view-source':
+      lines.push(`${from.fullName} reads ${to.fullName}`);
+      break;
+  }
+  if (relation.kind !== 'view-source') {
+    lines.push(`Cardinality: ${ends.source?.text ?? 'not declared'} to ${ends.target?.text ?? 'not declared'}`);
+    if (identifying) lines.push('Identifying: its columns are part of the key.');
+  }
+  if (r.via.length > 0) lines.push(`Through the synonym${r.via.length > 1 ? 's' : ''} ${r.via.map((s) => s.name).join(', ')}`);
+  if (r.uncertain) lines.push('Several objects of the name have different columns; the line leads to the first.');
+  return lines.join('\n');
+}
+
+/** The folders of the shown paths of the nodes, sorted: the choices of the folder filter (§3.2). */
+export function diagramFolders(graph: SchemaGraph): string[] {
+  const out = new Set<string>();
+  for (const n of graph.nodes) {
+    const parts = (n.location ?? '').split('/').slice(0, -1);
+    for (let i = 1; i <= parts.length; i++) out.add(parts.slice(0, i).join('/'));
+  }
+  return [...out].sort();
+}
+
+/** The nodes of the objects a file defines, in file order (§1 Show in Database Diagram). */
+export function nodesOfFile(graph: SchemaGraph, file: string): DiagramNode[] {
+  return graph.nodes.filter((n) => n.file === file && n.kind !== 'external');
+}
+
+const inFolder = (n: DiagramNode, folder: string): boolean =>
+  folder === '' || (n.location !== undefined && (n.location === folder || n.location.startsWith(`${folder}/`)));
+
+/** The nodes and edges that a diagram of `scope` shows (§3). */
+export function selectDiagram(graph: SchemaGraph, scope: DiagramScope = {}, limit = DEFAULT_MAX_NODES): Diagram {
+  const kinds = new Set(scope.kinds ?? NODE_KINDS);
+  const relationKinds = new Set(scope.relations ?? RELATION_KINDS);
+  const byId = new Map(graph.nodes.map((n) => [n.id, n]));
+  const edges = graph.edges.filter(
+    (e) => relationKinds.has(e.kind) && kinds.has(byId.get(e.from)!.kind) && kinds.has(byId.get(e.to)!.kind)
+  );
+  const neighbours = new Map<string, Set<string>>();
+  const link = (a: string, b: string): void => {
+    let set = neighbours.get(a);
+    if (!set) neighbours.set(a, (set = new Set()));
+    if (a !== b) set.add(b);
+  };
+  for (const e of edges) {
+    link(e.from, e.to);
+    link(e.to, e.from);
+  }
+
+  const focus = scope.focus?.filter((id) => byId.has(id));
+  const folder = (scope.folder ?? '').replace(/\/+$/, '');
+  const name = (scope.name ?? '').trim().toLowerCase();
+  const chosen = new Set<string>();
+  if (focus) {
+    for (const id of focus) chosen.add(id);
+  } else {
+    for (const n of graph.nodes) {
+      if (n.kind === 'external' || !kinds.has(n.kind) || !inFolder(n, folder)) continue;
+      if (name && !n.fullName.toLowerCase().includes(name)) continue;
+      chosen.add(n.id);
+    }
+  }
+  const base = new Set(chosen);
+  // the neighbours of the focus and of each expanded node, also of a node that an expansion brought in
+  const expanded = [...(focus ?? []), ...(scope.expanded ?? [])];
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const id of expanded) {
+      if (!chosen.has(id)) continue;
+      for (const n of neighbours.get(id) ?? []) {
+        if (byId.get(n)!.kind === 'external' || chosen.has(n)) continue;
+        chosen.add(n);
+        grew = true;
+      }
+    }
+  }
+  // external objects next to a shown node come with it
+  for (const id of [...chosen]) {
+    for (const n of neighbours.get(id) ?? []) if (byId.get(n)!.kind === 'external') chosen.add(n);
+  }
+
+  const count = [...chosen].filter((id) => byId.get(id)!.kind !== 'external').length;
+  if (count > limit) return { nodes: [], edges: [], tooMany: { count, limit } };
+
+  const focusSet = new Set(focus ?? []);
+  const nodes = graph.nodes
+    .filter((n) => chosen.has(n.id))
+    .map((n): ShownNode => {
+      let hidden = 0;
+      for (const m of neighbours.get(n.id) ?? []) if (!chosen.has(m)) hidden++;
+      return {
+        ...n,
+        ...(focusSet.has(n.id) ? { focus: true as const } : {}),
+        ...(!focus && n.kind !== 'external' && !base.has(n.id) ? { context: true as const } : {}),
+        hidden,
+      };
+    });
+  return { nodes, edges: edges.filter((e) => chosen.has(e.from) && chosen.has(e.to)) };
+}
+
+// ---------------------------------------------------------------------------
+// Mermaid (§5.2)
+// ---------------------------------------------------------------------------
+
+const mermaidText = (s: string): string => s.replace(/"/g, "'").replace(/[\r\n]+/g, ' ');
+
+/** `s` with every character that `allowed` matches as `_`; `dropSpaces` first drops white space (types). */
+function mermaidWord(s: string, allowed: RegExp, fallback: string, dropSpaces = false): string {
+  const word = (dropSpaces ? s.replace(/\s+/g, '') : s).replace(allowed, '_');
+  if (word === '') return fallback;
+  return /^[A-Za-z_]/.test(word) ? word : `_${word}`;
+}
+
+const isMany = (max: number | '*'): boolean => max === '*' || max > 1;
+
+/** The left end of a relationship (§2.5): an end that is not declared has zero or more rows. */
+function sourceMarker(end: RelationEnd | undefined): string {
+  if (!end) return '}o';
+  const min = end.min ?? 0;
+  if (isMany(end.max)) return min >= 1 ? '}|' : '}o';
+  return min >= 1 ? '||' : '|o';
+}
+
+/** The right end of a relationship, mirrored. */
+function targetMarker(end: RelationEnd | undefined): string {
+  if (!end) return 'o{';
+  const min = end.min ?? 0;
+  if (isMany(end.max)) return min >= 1 ? '|{' : 'o{';
+  return min >= 1 ? '||' : 'o|';
+}
+
+/** The Mermaid `erDiagram` text of a diagram (§5.2). */
+export function diagramToMermaid(diagram: Diagram): string {
+  const lines = ['erDiagram'];
+  const ids = new Map<string, string>();
+  const used = new Set<string>();
+  for (const n of diagram.nodes) {
+    const base = mermaidWord(n.fullName, /[^A-Za-z0-9_]/g, 'E').replace(/^_/, 'E_');
+    let id = base;
+    for (let i = 2; used.has(id); i++) id = `${base}_${i}`;
+    used.add(id);
+    ids.set(n.id, id);
+    const alias = id === n.fullName ? '' : `["${mermaidText(n.fullName)}"]`;
+    if (n.columns.length === 0) {
+      lines.push(`    ${id}${alias}`);
+      continue;
+    }
+    lines.push(`    ${id}${alias} {`);
+    for (const c of n.columns) {
+      const type = mermaidWord(c.type, /[^A-Za-z0-9_()[\]-]/g, 'unknown', true);
+      const name = mermaidWord(c.name, /[^A-Za-z0-9_-]/g, '_');
+      const keys = [...(c.key ? ['PK'] : []), ...(c.foreignKey ? ['FK'] : [])].join(', ');
+      const notes = [
+        ...(name !== c.name ? [c.name] : []),
+        ...(c.type && type !== c.type ? [c.type] : []),
+        ...(c.notNull && !c.key ? ['NOT NULL'] : []),
+      ];
+      const comment = notes.length > 0 ? ` "${mermaidText(notes.join('; '))}"` : '';
+      lines.push(`        ${type} ${name}${keys ? ` ${keys}` : ''}${comment}`);
+    }
+    lines.push('    }');
+  }
+  for (const e of diagram.edges) {
+    const from = ids.get(e.from);
+    const to = ids.get(e.to);
+    if (!from || !to) continue;
+    let relationship: string;
+    let label: string;
+    if (e.kind === 'view-source') {
+      relationship = '}o..o{';
+      label = 'reads';
+    } else {
+      // Mermaid draws an identifying relationship solid, any other dashed
+      const line = e.identifying || e.composition ? '--' : '..';
+      relationship = `${sourceMarker(e.ends?.source)}${line}${targetMarker(e.ends?.target)}`;
+      label = e.name ?? (e.kind === 'foreign-key' ? 'foreign key' : 'association');
+    }
+    lines.push(`    ${from} ${relationship} ${to} : "${mermaidText(label)}"`);
+  }
+  return `${lines.join('\n')}\n`;
+}
