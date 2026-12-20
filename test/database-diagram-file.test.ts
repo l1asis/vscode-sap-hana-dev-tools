@@ -39,6 +39,7 @@ import {
   type SavedObject,
 } from '../src/diagram/diagram-file';
 import { boxFrames, computeLayout, pickBoxes, type Frame, type LayeredEngine, type LayoutInput, type LayoutResult, type Point } from '../src/diagram/layout';
+import { routeArranged } from '../src/diagram/route';
 import { REPO_ROOT } from './helpers/conformance';
 
 const FIXTURES = path.join(REPO_ROOT, 'test/fixtures/database-diagram');
@@ -588,6 +589,61 @@ test('layout: the layered layout keeps the boxes of a group inside its frame', a
   for (const id of ['c', 'd']) assert.ok(!overlaps(boxOf(input, result, id), { x0: frame.x, y0: frame.y, x1: frame.x + frame.width, y1: frame.y + frame.height }), id);
 });
 
+/** The routes of an arranged diagram, stepped with the end room of the symbols, as `from-to` → `x,y` points. */
+const routesOf = (boxes: Record<string, [number, number, number, number]>, lines: readonly (readonly [string, string])[]): Record<string, string[]> => {
+  const nodes = Object.entries(boxes).map(([id, [, , width, height]]) => ({ id, width, height }));
+  const positions = Object.fromEntries(Object.entries(boxes).map(([id, [x, y]]) => [id, { x, y }]));
+  const edges = lines.map(([from, to]) => ({ id: `${from}-${to}`, from, to }));
+  const routes = routeArranged(nodes, positions, edges, { routing: 'stepped', portPitch: 20, trackMargin: 30 });
+  const out: Record<string, string[]> = {};
+  for (const e of edges) {
+    const p = routes[e.id].points;
+    out[e.id] = p.map((q) => `${q.x},${q.y}`);
+    // no leg passes a box closer than 4 pixels, but where it leaves or enters its own
+    for (let i = 1; i < p.length; i++) {
+      for (const [id, [x, y, w, h]] of Object.entries(boxes)) {
+        if ((i === 1 && id === e.from) || (i === p.length - 1 && id === e.to)) continue;
+        assert.ok(!through(p[i - 1], p[i], { x0: x - 5, y0: y - 5, x1: x + w + 5, y1: y + h + 5 }), `${e.id} near ${id}`);
+      }
+    }
+  }
+  return out;
+};
+
+test('layout: an arranged line runs straight between boxes a few pixels out of line and between facing boxes of different heights', () => {
+  // a box dragged 3 pixels down: the ends meet between their spread places
+  assert.deepEqual(routesOf({ a: [0, 0, 160, 120], b: [300, 3, 160, 120] }, [['a', 'b']]), { 'a-b': ['160,61.5', '300,61.5'] });
+  // a tall box beside a short one: the ends meet as near their spread places as the corners of the short one allow
+  assert.deepEqual(routesOf({ a: [0, 0, 160, 200], b: [300, 0, 160, 80] }, [['a', 'b']]), { 'a-b': ['160,68', '300,68'] });
+  // the same, one above the other
+  assert.deepEqual(routesOf({ a: [0, 0, 160, 60], b: [4, 200, 160, 60] }, [['a', 'b']]), { 'a-b': ['82,60', '82,200'] });
+});
+
+test('layout: an arranged line steps once in the gap between facing sides that do not overlap, and takes the tracks around a box in that gap', () => {
+  assert.deepEqual(routesOf({ a: [0, 0, 160, 60], b: [300, 200, 160, 60] }, [['a', 'b']]), { 'a-b': ['160,30', '230,30', '230,230', '300,230'] });
+  // a box on the step across, and a box on the straight line: the tracks around it
+  const stepBlocked = routesOf({ a: [0, 0, 160, 60], b: [400, 200, 160, 60], c: [250, 100, 60, 60] }, [['a', 'b']])['a-b'];
+  assert.ok(stepBlocked.length > 4 && !stepBlocked.includes('280,30'), stepBlocked.join(' '));
+  const lineBlocked = routesOf({ a: [0, 0, 160, 120], b: [400, 3, 160, 120], c: [250, 40, 60, 40] }, [['a', 'b']])['a-b'];
+  assert.ok(lineBlocked.length > 4, lineBlocked.join(' '));
+});
+
+test('layout: an arranged route loses a small step next to its ends, and the ends on one side keep their room and order', () => {
+  // the straight line at the spread places runs into c; the tracks under e give a step of 5 pixels at each end
+  assert.deepEqual(routesOf({ a: [0, 0, 160, 120], b: [600, 0, 160, 120], c: [300, 60, 60, 40], e: [220, -50, 60, 75] }, [['a', 'b']]), { 'a-b': ['160,55', '600,55'] });
+  // three lines off one side: two meet their boxes, the third cannot and steps in the gap
+  const boxes: Record<string, [number, number, number, number]> = { a: [0, 0, 160, 120], b1: [300, -10, 160, 40], b2: [300, 45, 160, 40], b3: [300, 100, 160, 40] };
+  const lines = [['a', 'b3'], ['a', 'b1'], ['a', 'b2']] as const;
+  const routes = routesOf(boxes, lines);
+  assert.deepEqual(routes, {
+    'a-b3': ['160,80', '230,80', '230,120', '300,120'],
+    'a-b1': ['160,18', '300,18'],
+    'a-b2': ['160,60', '300,60'],
+  });
+  // the same input, the same routes
+  assert.deepEqual(routesOf(boxes, lines), routes);
+});
+
 test('layout: a large arranged diagram routes every line around the boxes, with tight gaps between them', async () => {
   // a fixed sequence: boxes on a grid with uneven sizes, some only 40 pixels apart, related mostly to near ones
   let seed = 11;
@@ -607,12 +663,28 @@ test('layout: a large arranged diagram routes every line around the boxes, with 
   const started = Date.now();
   const result = computeLayout(await engine(), input);
   assert.ok(Date.now() - started < 5000, 'routed in time');
+  const ends = new Set<string>();
+  let straight = 0;
   for (const e of edges) {
     const p = result.edges[e.id].points;
+    if (p.length === 2) straight++;
     for (let i = 1; i < p.length; i++) {
-      for (const n of nodes) assert.ok(!through(p[i - 1], p[i], boxOf(input, result, n.id)), `${e.id} through ${n.id}`);
+      for (const n of nodes) {
+        const r = boxOf(input, result, n.id);
+        assert.ok(!through(p[i - 1], p[i], r), `${e.id} through ${n.id}`);
+        // 4 pixels of room, but where the line leaves or enters its own box
+        if ((i === 1 && n.id === e.from) || (i === p.length - 1 && n.id === e.to)) continue;
+        assert.ok(!through(p[i - 1], p[i], { x0: r.x0 - 5, y0: r.y0 - 5, x1: r.x1 + 5, y1: r.y1 + 5 }), `${e.id} near ${n.id}`);
+      }
+    }
+    if (e.from === e.to) continue;
+    for (const q of [p[0], p[p.length - 1]]) {
+      assert.ok(!ends.has(`${q.x},${q.y}`), `${e.id} shares an end`);
+      ends.add(`${q.x},${q.y}`);
     }
   }
+  assert.ok(straight > 0, 'some lines run straight');
+  assert.deepEqual(computeLayout(await engine(), input).edges, result.edges);
 });
 
 // ---------------------------------------------------------------------------
