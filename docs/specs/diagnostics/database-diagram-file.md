@@ -183,6 +183,13 @@ Every action of §4.1 and every change of a filter, an expansion and Whole Works
 | Panel (Open, Show in Database Diagram) | The panel keeps the arrangements before and after each edit, at most 100. A command that shows another diagram in the panel starts a new history. The webview's keys post `undo` and `redo`, except in a text input. |
 | Diagram file (§5) | Each edit is an edit of the text document: VS Code's undo stack, dirty state, save and hot exit apply. The keys are VS Code's; the toolbar buttons run `undo` and `redo`. |
 
+After each diagram it sends, the extension sends `history`: whether Undo can act and whether Redo can. A button that cannot act is `disabled` and drawn as such (`database-diagram.md` §4.7); its key still posts its message, which changes nothing.
+
+| View | `history` |
+| :--- | :--- |
+| Panel | From its history: a new diagram has neither; an edit gives Undo and takes Redo away; an undo gives Redo and keeps Undo while an older arrangement remains; a redo the reverse. |
+| Diagram file | Both, always. The buttons run VS Code's `undo` and `redo` on the text document, and the extension API does not tell whether that document has anything to undo or redo. |
+
 ---
 
 ## 5. Commands and Editor
@@ -254,4 +261,4 @@ A group is drawn behind the lines: a frame around its shown boxes with 12 pixels
 - **Edits:** each action of §4.1, the positions of §4.2, and what a write keeps (§3.4).
 - **Layout:** the layout of `database-diagram.md` §4.2 keeps a group's boxes inside its frame, in one part with the boxes related to them; an arranged diagram keeps every box at its position, places a new box next to its neighbour without overlap and boxes without placed neighbours in a row, routes every stepped line around the boxes with right angles, leaves and enters on the sides of §6.3, loops a self-reference, places the label and end texts outside the boxes, draws straight and curved lines, and spans negative positions.
 
-`test/host/database-diagram.test.ts`, in a VS Code extension host: Save Diagram with a target writes the file of the shown objects and opens it in the diagram editor.
+`test/host/database-diagram.test.ts`, in a VS Code extension host: Save Diagram with a target writes the file of the shown objects and opens it in the diagram editor, whose `history` has both Undo and Redo. Undo and Redo of the panel (§4.4), as the `history` it sends: a new panel has neither; an edit gives Undo; undoing it gives Redo and takes Undo away; a new edit takes Redo away; another diagram in the panel has neither.

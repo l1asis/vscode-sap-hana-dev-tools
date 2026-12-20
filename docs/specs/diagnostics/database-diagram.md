@@ -287,7 +287,7 @@ The second click of a double-click shows nothing again. The `open` and `openEdge
 
 ### 4.7 Themes
 
-Only VS Code theme colors: `editor-background`, `foreground`, `descriptionForeground`, `editorWidget-background` and `-border`, `focusBorder`, the `charts-*` colors (kinds: table blue, view green, table type yellow, table function purple), `badge-*`, `list-hoverBackground`, `editor-findMatch*`, `editorWarning-foreground` (missing objects of a diagram file), and the `input-*`, `button-*` and `checkbox-*` colors of the toolbar. The icons of the toolbar (§4.8) are drawn in the text color of their button. High-contrast themes (`vscode-high-contrast`, `vscode-high-contrast-light`) draw borders in `contrastBorder` and lines 2 pixels wide, the focused box in `contrastActiveBorder`, and the toolbar's buttons with a `contrastBorder` border and a `contrastActiveBorder` outline on hover and on the pressed mode. The diagram's look is the extension's own: no shape, icon or color scheme of another diagram tool; the toolbar's icons are those of VS Code (§4.8).
+Only VS Code theme colors: `editor-background`, `foreground`, `descriptionForeground`, `editorWidget-background` and `-border`, `focusBorder`, the `charts-*` colors (kinds: table blue, view green, table type yellow, table function purple), `badge-*`, `list-hoverBackground`, `editor-findMatch*`, `editorWarning-foreground` (missing objects of a diagram file), and the `input-*`, `button-*` and `checkbox-*` colors of the toolbar. The icons of the toolbar (§4.8) are drawn in the text color of their button. High-contrast themes (`vscode-high-contrast`, `vscode-high-contrast-light`) draw borders in `contrastBorder` and lines 2 pixels wide, the focused box in `contrastActiveBorder`, and the toolbar's buttons with a `contrastBorder` border and a `contrastActiveBorder` outline on hover and on the pressed mode. A disabled button of the toolbar is drawn at 40 % opacity, with no hover background or outline. The diagram's look is the extension's own: no shape, icon or color scheme of another diagram tool; the toolbar's icons are those of VS Code (§4.8).
 
 ### 4.8 Toolbar
 
@@ -306,7 +306,7 @@ Only VS Code theme colors: `editor-background`, `foreground`, `descriptionForegr
 | Zoom Out | `zoom-out` | icon | `Zoom out` | `Zoom out (-)` |
 | Export… | `export` | icon | `Export…` | `Export the diagram as SVG, PNG, Mermaid or Markdown` |
 | View, Arrange | `inspect`, `move` | icon and words | — | what the mouse does in the mode (`database-diagram-file.md` §4.1) |
-| Undo, Redo | `discard`, `redo` | icon | `Undo`, `Redo` | `Undo (Ctrl+Z)`, `Redo (Ctrl+Shift+Z)` |
+| Undo, Redo | `discard`, `redo` | icon; disabled while it cannot act (`database-diagram-file.md` §4.4) | `Undo`, `Redo` | `Undo (Ctrl+Z)`, `Redo (Ctrl+Shift+Z)` |
 | Save Diagram… | `save` | icon | `Save Diagram…` | `Save the diagram in a file of the workspace` |
 | Auto Layout | `type-hierarchy-sub` | icon | `Auto Layout` | that the positions are dropped and Undo brings them back (`database-diagram-file.md` §4.1) |
 | Show Hidden (n) | `eye` | icon and words | — | — |
@@ -415,7 +415,7 @@ The diagram also needs `hanasql.sql.workspaceIndex` (`workspace-index.md` §4.3)
 | `page.ts` | `database-diagram.ts` (pure) | `diagramPage({ cspSource, nonce, resource })`: the HTML of §4.1 and the toolbar of §4.8; `LAYOUT_PATH`, `CODICONS_PATH`, `DIAGRAM_ICON` (the light and dark tab icons) |
 | `protocol.ts` | types only | `ToWebview`, `FromWebview`, `DiagramFilter` |
 | `webview/diagram-view.ts` | types only; runs in the webview | — |
-| `vscode-diagram.ts` | `vscode`, the index host | `registerDatabaseDiagram`, the command IDs; `panelMessage`, which hands the panel a message as its webview sends it, with the file an export writes in place of the save dialog (the host tests) |
+| `vscode-diagram.ts` | `vscode`, the index host | `registerDatabaseDiagram`, the command IDs; `panelMessage`, which hands the panel a message as its webview sends it, with the file an export writes in place of the save dialog, and `onDiagramMessage`, which reports every message a diagram view sends its webview, with the view's mode (the host tests) |
 | `src/sql/vscode-schema-index.ts` | `vscode` | `onDidChange` (§4.5), besides `workspace-index.md` §7 |
 
 ---
