@@ -797,7 +797,8 @@ function segmentGap(a: Point, b: Point, c: Point, d: Point): number {
 }
 
 /**
- * The trunks of the ends that several lines share (§4.2 Shared ends, §4.4): the ends of lines at one place of one box.
+ * The trunks of the ends that several lines share (§4.2 Shared ends, Crowded sides; §4.4): the ends of lines at one place
+ * of one box, at a column or on a side too crowded to spread them.
  * Each route that does not leave the place along the side's normal for the trunk length gets a bend there, so the
  * routes run together; a route leaves the trunk where it stops running with the last other route. Sets the branch of
  * each such line and where the marks of its shared ends start, and gives the points from there for the end texts.
@@ -805,7 +806,6 @@ function segmentGap(a: Point, b: Point, c: Point, d: Point): number {
 function shareEnds(input: LayoutInput, nodes: Readonly<Record<string, Point>>, edges: Record<string, LayoutRoute>): { trunks: LayoutTrunk[]; texts: Map<string, BranchEnds> } {
   const trunks: LayoutTrunk[] = [];
   const texts = new Map<string, BranchEnds>();
-  if (!hasColumnEnds(input)) return { trunks, texts };
   const size = new Map(input.nodes.map((n) => [n.id, n]));
   const trunk = trunkLength(input);
   const room = input.headRoom ?? HEAD_ROOM;
@@ -821,9 +821,9 @@ function shareEnds(input: LayoutInput, nodes: Readonly<Record<string, Point>>, e
   const groups = new Map<string, End[]>();
   for (const e of input.edges) {
     const route = edges[e.id];
-    if (!route || route.points.length < 2) continue;
+    // a self-reference keeps its loop
+    if (!route || route.points.length < 2 || e.from === e.to) continue;
     for (const source of [true, false]) {
-      if ((source ? portsOf(e).source : portsOf(e).target) === undefined) continue;
       const at = source ? route.points[0] : route.points[route.points.length - 1];
       const key = `${source ? e.from : e.to}|${Math.round(at.x * 2)}|${Math.round(at.y * 2)}`;
       const list = groups.get(key);
@@ -831,7 +831,13 @@ function shareEnds(input: LayoutInput, nodes: Readonly<Record<string, Point>>, e
       else groups.set(key, [{ edge: e, source }]);
     }
   }
-  const shared = [...groups.values()].filter((g) => g.length > 1);
+  /** Whether every route of a group is the same from end to end: none of them leaves the others. */
+  const same = (group: readonly End[]): boolean => {
+    const [first, ...rest] = group.map(outward);
+    return rest.every((p) => p.length === first.length && p.every((q, i) => Math.hypot(q.x - first[i].x, q.y - first[i].y) < 0.5));
+  };
+  // the ends at a column, or that a crowded side gives one place (§4.2 Crowded sides)
+  const shared = [...groups.values()].filter((g) => g.length > 1 && !same(g));
   // the trunk: each route leaves the place along the side's normal for the trunk length
   for (const group of shared) {
     const { edge, source } = group[0];

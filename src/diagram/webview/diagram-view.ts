@@ -414,7 +414,11 @@ interface Box {
     el('path', { class: 'edge-hit', d: draw(route.points) }, g);
     const line = el('path', { class: 'edge-line', d: draw(route.branch ?? route.points) }, g);
     // a view reads its source: a dependency, with an arrow; the relations of ER show their cardinality instead
-    if (e.kind === 'view-source') line.setAttribute('marker-end', 'url(#end-view)');
+    if (e.kind === 'view-source' && route.endMark) {
+      // at a shared end the arrowhead sits where the mark of the branch starts, pointing to the box
+      const { at, toward } = route.endMark;
+      el('path', { class: 'mark-anchor', d: `M${toward.x},${toward.y} L${at.x},${at.y}`, 'marker-end': 'url(#end-view)' }, g);
+    } else if (e.kind === 'view-source') line.setAttribute('marker-end', 'url(#end-view)');
     if (e.composition && route.startMark) {
       // at a shared end the diamond sits where the mark of the branch starts
       const { at, toward } = route.startMark;
