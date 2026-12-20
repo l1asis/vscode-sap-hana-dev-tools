@@ -13,6 +13,7 @@ import {
   diagramToMermaid,
   exportFormat,
   nodesOfFile,
+  pngSize,
   schemaGraph,
   type Diagram,
   type DiagramNode,
@@ -63,9 +64,12 @@ const UPDATE_DELAY_MS = 400;
 const HISTORY = 100;
 /** How long Save Diagram waits for the positions of the boxes. */
 const COLLECT_MS = 2000;
+/** How long a PNG export waits for the webview to draw the image (§5.3). */
+const PNG_MS = 30_000;
 
 const INDEX_OFF = 'The database diagram reads the workspace schema index, which is turned off (hanasql.sql.workspaceIndex).';
 const NEWER_FILE = 'The file was written by a newer version of the extension; the diagram is read-only.';
+const PNG_FAILED = 'The diagram could not be drawn as PNG.';
 
 /** The path a node shows: the workspace folder's name first when several are open (§2.1). */
 function displayPath(o: Pick<IndexedObject, 'root' | 'path'>): string {
@@ -134,6 +138,7 @@ abstract class DiagramView {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private built: Promise<void>;
   private collecting: ((placed: Readonly<Record<string, Point>> | undefined) => void) | undefined;
+  private drawing: ((data: string | undefined) => void) | undefined;
   protected abstract readonly mode: 'panel' | 'file';
 
   constructor(
@@ -183,6 +188,7 @@ abstract class DiagramView {
   protected dispose(): void {
     if (this.timer) clearTimeout(this.timer);
     this.collecting?.(undefined);
+    this.drawing?.(undefined);
     for (const d of this.disposables) d.dispose();
   }
 
@@ -268,6 +274,24 @@ abstract class DiagramView {
         resolve(placed);
       };
       this.post({ type: 'collect' });
+    });
+  }
+
+  /** The PNG of `svg`, `width` by `height` pixels, that the webview draws (§5.3); `undefined` when it cannot. */
+  protected drawPng(svg: string, width: number, height: number): Promise<Uint8Array | undefined> {
+    if (!this.ready) return Promise.resolve(undefined);
+    this.drawing?.(undefined);
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.drawing = undefined;
+        resolve(undefined);
+      }, PNG_MS);
+      this.drawing = (data) => {
+        clearTimeout(timer);
+        this.drawing = undefined;
+        resolve(data === undefined ? undefined : new Uint8Array(Buffer.from(data, 'base64')));
+      };
+      this.post({ type: 'png', svg, width, height });
     });
   }
 
@@ -418,7 +442,10 @@ abstract class DiagramView {
         break;
       }
       case 'export':
-        await exportDiagram(m.svg, this.resolved?.diagram, exportTo);
+        await exportDiagram(m, this.resolved?.diagram, (svg, width, height) => this.drawPng(svg, width, height), exportTo);
+        break;
+      case 'png':
+        this.drawing?.(m.data);
         break;
     }
   }
@@ -661,10 +688,15 @@ async function chooseTarget(title: string | undefined, folderFilter: string): Pr
 
 /**
  * Export… (§5): asks for a file, one file type per format, and writes the format that the file's extension picks:
- * the SVG of the webview, or the Mermaid text of the diagram, bare or in a Markdown code fence. `target` stands in
- * for the dialog.
+ * the SVG of the webview, its PNG that `drawPng` has the webview draw, or the Mermaid text of the diagram, bare or
+ * in a Markdown code fence. `target` stands in for the dialog.
  */
-async function exportDiagram(svg: string, diagram: Diagram | undefined, target?: vscode.Uri): Promise<void> {
+async function exportDiagram(
+  { svg, width, height }: { readonly svg: string; readonly width: number; readonly height: number },
+  diagram: Diagram | undefined,
+  drawPng: (svg: string, width: number, height: number) => Promise<Uint8Array | undefined>,
+  target?: vscode.Uri
+): Promise<void> {
   const folder = vscode.workspace.workspaceFolders?.[0]?.uri;
   const chosen =
     target ??
@@ -676,6 +708,23 @@ async function exportDiagram(svg: string, diagram: Diagram | undefined, target?:
   if (!chosen) return;
   const { format, path } = exportFormat(chosen.path);
   const uri = chosen.with({ path });
+  const name = path.split('/').pop();
+  if (format === 'png') {
+    const size = pngSize(width, height);
+    const png = await drawPng(svg, size.width, size.height);
+    if (!png) {
+      void vscode.window.showWarningMessage(PNG_FAILED);
+      return;
+    }
+    await vscode.workspace.fs.writeFile(uri, png);
+    const percent = Math.floor(size.scale * 100);
+    void vscode.window.showInformationMessage(
+      size.scale < 1
+        ? `Exported the diagram to ${name} at ${percent} % of its size, the largest image that a canvas holds.`
+        : `Exported the diagram to ${name}.`
+    );
+    return;
+  }
   let text = svg;
   if (format !== 'svg') {
     if (!diagram) return;
@@ -683,7 +732,7 @@ async function exportDiagram(svg: string, diagram: Diagram | undefined, target?:
     text = format === 'markdown' ? `\`\`\`mermaid\n${mermaid}\`\`\`\n` : mermaid;
   }
   await vscode.workspace.fs.writeFile(uri, new TextEncoder().encode(text));
-  void vscode.window.showInformationMessage(`Exported the diagram to ${path.split('/').pop()}.`);
+  void vscode.window.showInformationMessage(`Exported the diagram to ${name}.`);
 }
 
 /** The objects a command shows from an editor or a file of the Explorer (§1). */

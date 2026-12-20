@@ -18,6 +18,9 @@ import {
   endText,
   exportFormat,
   nodesOfFile,
+  pngSize,
+  PNG_MAX_PIXELS,
+  PNG_MAX_SIDE,
   schemaGraph,
   selectDiagram,
   type Diagram,
@@ -1013,6 +1016,8 @@ test('Mermaid: the ends and lines of each relation kind', () => {
 test('export: the extension of the chosen file picks the format, in any letter case', () => {
   assert.deepEqual(exportFormat('/w/database-diagram.svg'), { format: 'svg', path: '/w/database-diagram.svg' });
   assert.deepEqual(exportFormat('/w/Diagram.SVG'), { format: 'svg', path: '/w/Diagram.SVG' });
+  assert.deepEqual(exportFormat('/w/database-diagram.png'), { format: 'png', path: '/w/database-diagram.png' });
+  assert.deepEqual(exportFormat('/w/Diagram.PNG'), { format: 'png', path: '/w/Diagram.PNG' });
   assert.deepEqual(exportFormat('/w/orders.mmd'), { format: 'mermaid', path: '/w/orders.mmd' });
   assert.deepEqual(exportFormat('/w/orders.MMD'), { format: 'mermaid', path: '/w/orders.MMD' });
   assert.deepEqual(exportFormat('/w/README.md'), { format: 'markdown', path: '/w/README.md' });
@@ -1021,4 +1026,54 @@ test('export: the extension of the chosen file picks the format, in any letter c
   assert.deepEqual(exportFormat('/w/diagram'), { format: 'svg', path: '/w/diagram.svg' });
   assert.deepEqual(exportFormat('/w/diagram.txt'), { format: 'svg', path: '/w/diagram.txt.svg' });
   assert.deepEqual(exportFormat('/w/v1.2/diagram'), { format: 'svg', path: '/w/v1.2/diagram.svg' });
+});
+
+/** A PNG size within the limits of §5.3. */
+const assertWithinLimits = (size: { width: number; height: number }): void => {
+  assert.ok(size.width <= PNG_MAX_SIDE && size.height <= PNG_MAX_SIDE, `${size.width} x ${size.height}: a side too long`);
+  assert.ok(size.width * size.height <= PNG_MAX_PIXELS, `${size.width} x ${size.height}: too many pixels`);
+};
+
+test('export: a PNG is twice the size of the SVG, or the largest image within the limits of a canvas', () => {
+  assert.deepEqual(pngSize(640, 480), { scale: 2, width: 1280, height: 960 });
+  // fractions round down
+  assert.deepEqual(pngSize(100.7, 50.2), { scale: 2, width: 201, height: 100 });
+  // wide and tall: the long side fits
+  const wide = pngSize(20000, 300);
+  assert.equal(wide.width, PNG_MAX_SIDE);
+  assert.ok(wide.scale < 1);
+  assertWithinLimits(wide);
+  const tall = pngSize(400, 9000);
+  assert.equal(tall.height, PNG_MAX_SIDE);
+  assert.ok(tall.scale > 1 && tall.scale < 2);
+  assertWithinLimits(tall);
+  // large: the pixels fit, nearly all of them used
+  for (const [w, h] of [[5000, 4000], [12000, 9000], [7777, 3333]] as const) {
+    const large = pngSize(w, h);
+    assertWithinLimits(large);
+    assert.ok(large.width * large.height > PNG_MAX_PIXELS * 0.999, `${w} x ${h}: ${large.width} x ${large.height}`);
+    assert.ok(Math.abs(large.width / large.height - w / h) < 0.01, 'the same proportions');
+  }
+  // an empty diagram: one pixel
+  assert.deepEqual({ width: pngSize(0, 0).width, height: pngSize(0, 0).height }, { width: 1, height: 1 });
+});
+
+test('export: the PNG of a diagram of 300 related objects stays within the limits of a canvas', async () => {
+  const run = await engine();
+  // 30 parts of 10 related boxes, packed side by side: drawn larger than the SVG, its texts stay readable
+  const parts: [number, number][] = [];
+  for (let c = 0; c < 30; c++) for (let j = 1; j < 10; j++) parts.push([c * 10 + j, c * 10 + (j % 3 === 0 ? 0 : j - 1)]);
+  const packed = boxes(300, parts);
+  const packedLayout = computeLayout(run, packed);
+  assertBoxesPlaced(packed, packedLayout);
+  const packedSize = pngSize(packedLayout.width, packedLayout.height);
+  assertWithinLimits(packedSize);
+  assert.ok(packedSize.scale >= 1, `${packedLayout.width} x ${packedLayout.height} at ${packedSize.scale}`);
+  // a tree whose last layer holds 200 boxes: one tall layer, drawn smaller than the SVG to fit
+  const tree = boxes(300, Array.from({ length: 299 }, (_, i): [number, number] => [i + 1, Math.floor((i + 1) / 3)]));
+  const treeLayout = computeLayout(run, tree);
+  assertBoxesPlaced(tree, treeLayout);
+  const treeSize = pngSize(treeLayout.width, treeLayout.height);
+  assertWithinLimits(treeSize);
+  assert.ok(treeSize.scale < 1 && treeSize.height === PNG_MAX_SIDE, `${treeLayout.width} x ${treeLayout.height} at ${treeSize.scale}`);
 });

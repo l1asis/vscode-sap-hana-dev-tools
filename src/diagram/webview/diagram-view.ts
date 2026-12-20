@@ -977,7 +977,7 @@ interface Box {
   $('zoom-out').addEventListener('click', () => zoomBy(1 / 1.2));
   $('workspace').addEventListener('click', () => edit({ kind: 'showWorkspace' }));
   $('reset').addEventListener('click', () => edit({ kind: 'resetExpansion' }));
-  $('export').addEventListener('click', () => post({ type: 'export', svg: exportSvg() }));
+  $('export').addEventListener('click', () => post({ type: 'export', ...exportSvg() }));
   $('undo').addEventListener('click', () => post({ type: 'undo' }));
   $('redo').addEventListener('click', () => post({ type: 'redo' }));
   $('auto-layout').addEventListener('click', () => edit({ kind: 'autoLayout' }));
@@ -1035,8 +1035,8 @@ interface Box {
     $('ungroup').hidden = !ids.some((id) => arrangement.groups.some((g) => g.members.includes(id)));
   }
 
-  /** The diagram as a standalone SVG document, with the colors of the current theme written into it (§5.1). */
-  function exportSvg(): string {
+  /** The diagram as a standalone SVG document, with the colors of the current theme written into it (§5.1), and its size. */
+  function exportSvg(): { svg: string; width: number; height: number } {
     const left = Math.floor(layout?.left ?? 0);
     const top = Math.floor(layout?.top ?? 0);
     const width = Math.ceil(layout?.width ?? 0);
@@ -1082,7 +1082,35 @@ interface Box {
     copy.setAttribute('viewBox', `${left} ${top} ${width} ${height}`);
     const background = el('rect', { x: left, y: top, width, height, fill: getComputedStyle(document.body).backgroundColor });
     copy.insertBefore(background, copy.firstChild);
-    return `<?xml version="1.0" encoding="UTF-8"?>\n${new XMLSerializer().serializeToString(copy)}\n`;
+    return { svg: `<?xml version="1.0" encoding="UTF-8"?>\n${new XMLSerializer().serializeToString(copy)}\n`, width, height };
+  }
+
+  /**
+   * The PNG of an SVG of Export…, `width` by `height` pixels, on the editor background (§5.3), as Base64; `undefined`
+   * when the image does not load or the canvas cannot hold it. An SVG without `foreignObject` from a `data:` URL
+   * leaves the canvas readable.
+   */
+  async function drawPng(source: string, width: number, height: number): Promise<string | undefined> {
+    const image = new Image();
+    image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(source)}`;
+    await image.decode();
+    const picture = document.createElement('canvas');
+    picture.width = width;
+    picture.height = height;
+    const context = picture.getContext('2d');
+    if (!context) return undefined;
+    context.fillStyle = getComputedStyle(document.body).backgroundColor;
+    context.fillRect(0, 0, width, height);
+    context.drawImage(image, 0, 0, width, height);
+    const blob = await new Promise<Blob | null>((resolve) => picture.toBlob(resolve, 'image/png'));
+    if (!blob) return undefined;
+    const url = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
+    return url.slice(url.indexOf(',') + 1);
   }
 
   // -------------------------------------------------------------------------
@@ -1127,6 +1155,13 @@ interface Box {
     }
     if (m.type === 'collect') {
       post({ type: 'save', placed: placedPositions() });
+      return;
+    }
+    if (m.type === 'png') {
+      drawPng(m.svg, m.width, m.height).then(
+        (data) => post({ type: 'png', ...(data !== undefined ? { data } : {}) }),
+        () => post({ type: 'png' })
+      );
       return;
     }
     diagram = m.diagram;

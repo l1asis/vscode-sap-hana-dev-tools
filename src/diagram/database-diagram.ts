@@ -624,12 +624,13 @@ export function diagramToMermaid(diagram: Diagram): string {
   return `${lines.join('\n')}\n`;
 }
 
-/** A format of Export… (§5): the SVG picture, the Mermaid text, or that text in a Markdown code fence. */
-export type ExportFormat = 'svg' | 'mermaid' | 'markdown';
+/** A format of Export… (§5): the SVG picture, that picture as PNG, the Mermaid text, or that text in a Markdown code fence. */
+export type ExportFormat = 'svg' | 'png' | 'mermaid' | 'markdown';
 
 /** The file types that the save dialog of Export… offers, in its order, with their extensions and formats (§5). */
 export const EXPORT_FILE_TYPES: readonly { readonly name: string; readonly extensions: readonly string[]; readonly format: ExportFormat }[] = [
   { name: 'SVG', extensions: ['svg'], format: 'svg' },
+  { name: 'PNG', extensions: ['png'], format: 'png' },
   { name: 'Mermaid', extensions: ['mmd'], format: 'mermaid' },
   { name: 'Markdown with Mermaid', extensions: ['md', 'markdown'], format: 'markdown' },
 ];
@@ -642,4 +643,22 @@ export function exportFormat(path: string): { readonly format: ExportFormat; rea
   const ext = /\.([^./\\]+)$/.exec(path)?.[1].toLowerCase();
   const type = EXPORT_FILE_TYPES.find((t) => ext !== undefined && t.extensions.includes(ext));
   return type ? { format: type.format, path } : { format: 'svg', path: `${path}.svg` };
+}
+
+/** How many times the size of the SVG a PNG is drawn (§5.3). */
+export const PNG_SCALE = 2;
+/** The longest side of a PNG, in pixels (§5.3). */
+export const PNG_MAX_SIDE = 16384;
+/** The most pixels of a PNG, 2^25 (§5.3): a canvas takes 4 bytes a pixel. */
+export const PNG_MAX_PIXELS = 2 ** 25;
+
+/**
+ * The scale of the PNG of an SVG of `width` by `height` (§5.3), and the image's size in pixels: twice the SVG's, or
+ * the largest scale that keeps the image within the limits of a canvas.
+ */
+export function pngSize(width: number, height: number): { readonly scale: number; readonly width: number; readonly height: number } {
+  const w = Math.max(width, 1);
+  const h = Math.max(height, 1);
+  const scale = Math.min(PNG_SCALE, PNG_MAX_SIDE / w, PNG_MAX_SIDE / h, Math.sqrt(PNG_MAX_PIXELS / (w * h)));
+  return { scale, width: Math.max(1, Math.floor(width * scale)), height: Math.max(1, Math.floor(height * scale)) };
 }

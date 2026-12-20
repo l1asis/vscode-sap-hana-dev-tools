@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import * as zlib from 'node:zlib';
 import * as vscode from 'vscode';
 import type { Diagram } from '../../src/diagram/database-diagram';
 // the module the extension runs: the test hands its panel the messages of a click
@@ -131,7 +132,7 @@ test('database diagram: Export writes SVG, Mermaid or Markdown by the type of th
   const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"/>';
   const exported = async (name: string): Promise<string> => {
     // the file stands in for the save dialog
-    assert.ok(await panelMessage({ type: 'export', svg }, vscode.Uri.joinPath(folder, name)), 'the panel takes the message');
+    assert.ok(await panelMessage({ type: 'export', svg, width: 10, height: 10 }, vscode.Uri.joinPath(folder, name)), 'the panel takes the message');
     return fs.readFileSync(path.join(folder.fsPath, name), 'utf8');
   };
   try {
@@ -142,9 +143,57 @@ test('database diagram: Export writes SVG, Mermaid or Markdown by the type of th
     assert.equal(await exported('diagram.md'), `\`\`\`mermaid\n${mermaid}\`\`\`\n`);
     assert.equal(await exported('ORDERS.MMD'), mermaid);
     // a name without an extension gets the SVG and `.svg`
-    await panelMessage({ type: 'export', svg }, vscode.Uri.joinPath(folder, 'picture'));
+    await panelMessage({ type: 'export', svg, width: 10, height: 10 }, vscode.Uri.joinPath(folder, 'picture'));
     assert.equal(fs.readFileSync(path.join(folder.fsPath, 'picture.svg'), 'utf8'), svg);
     assert.ok(!fs.existsSync(path.join(folder.fsPath, 'picture')));
+  } finally {
+    fs.rmSync(folder.fsPath, { recursive: true, force: true });
+  }
+});
+
+/** The width, height and first pixel of a PNG file, read from its header and its first row. */
+function readPng(bytes: Uint8Array): { width: number; height: number; first: string } {
+  assert.deepEqual([...bytes.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 'the PNG signature');
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const type = (at: number): string => String.fromCharCode(...bytes.subarray(at, at + 4));
+  assert.equal(type(12), 'IHDR');
+  const width = view.getUint32(16);
+  const height = view.getUint32(20);
+  assert.equal(bytes[24], 8, '8 bits a channel');
+  assert.ok(bytes[25] === 2 || bytes[25] === 6, `color type ${bytes[25]}: RGB or RGBA`);
+  const data: Uint8Array[] = [];
+  for (let at = 8; at < bytes.length; ) {
+    const length = view.getUint32(at);
+    if (type(at + 4) === 'IDAT') data.push(bytes.subarray(at + 8, at + 8 + length));
+    at += 12 + length;
+  }
+  const compressed = new Uint8Array(data.reduce((n, d) => n + d.length, 0));
+  data.reduce((at, d) => (compressed.set(d, at), at + d.length), 0);
+  // every filter leaves the first pixel of the first row as it is: it has no pixel left of it or above it
+  const rows = zlib.inflateSync(compressed);
+  const first = [...rows.subarray(1, 4)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  return { width, height, first };
+}
+
+test('database diagram: Export draws a PNG in the webview, twice the size of the SVG or within the limits of a canvas', async () => {
+  await openDiagram();
+  const folder = fileUri('exports-png');
+  fs.mkdirSync(folder.fsPath, { recursive: true });
+  const picture = (width: number, height: number): string =>
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">` +
+    `<rect width="${width}" height="${height}" fill="#336699"/><text x="4" y="20" font-family="sans-serif" fill="#ffffff">ORDERS</text></svg>`;
+  const exported = (name: string, width: number, height: number): Promise<ReturnType<typeof readPng>> =>
+    // the webview of the panel draws the image once it is ready
+    eventually(async () => {
+      const file = vscode.Uri.joinPath(folder, name);
+      assert.ok(await panelMessage({ type: 'export', svg: picture(width, height), width, height }, file), 'the panel takes the message');
+      return readPng(new Uint8Array(fs.readFileSync(file.fsPath)));
+    });
+  try {
+    assert.deepEqual(await exported('diagram.png', 120, 80), { width: 240, height: 160, first: '336699' });
+    // too wide for twice its size: the long side at the limit
+    const wide = await exported('wide.PNG', 20000, 40);
+    assert.deepEqual([wide.width, wide.height], [16384, 32]);
   } finally {
     fs.rmSync(folder.fsPath, { recursive: true, force: true });
   }

@@ -188,7 +188,7 @@ The status line under the toolbar reads `<n> object[s], <m> relation[s]`; for an
 
 ### 4.1 Webview
 
-- **Page:** Content Security Policy `default-src 'none'`; styles, fonts and images from the extension only (`font-src` for the icon font of §4.8); scripts only with the page's nonce; `connect-src` the extension's resources (to read the layout bundle for the worker); `worker-src blob:`. No remote resource.
+- **Page:** Content Security Policy `default-src 'none'`; styles, fonts and images from the extension only (`font-src` for the icon font of §4.8), and images from `data:` URLs (the PNG of §5.3 draws the SVG from one); scripts only with the page's nonce; `connect-src` the extension's resources (to read the layout bundle for the worker); `worker-src blob:`. No remote resource.
 - **Resources:** `localResourceRoots` are `resources/diagram/`, `out/src/diagram/webview/` and `node_modules/@vscode/codicons/dist/`. The page loads `codicon.css` of the icon font, which loads `codicon.ttf`, then `diagram.css`; the layout bundle (§4.2), a classic script, and `diagram-view.js`, a CommonJS module that imports types only; the page defines `exports` before it.
 - **State:** the webview is not kept while hidden. It saves its zoom, pan and mode (`setState`), and asks for the diagram again when it is shown (`ready`). The column lists, positions, hidden objects and groups are the arrangement of the diagram, which the extension keeps (`database-diagram-file.md` §4).
 
@@ -304,7 +304,7 @@ Only VS Code theme colors: `editor-background`, `foreground`, `descriptionForegr
 | Fit | `screen-full` | icon | `Fit` | `Fit the diagram to the window (0)` |
 | Zoom In | `zoom-in` | icon | `Zoom in` | `Zoom in (+)` |
 | Zoom Out | `zoom-out` | icon | `Zoom out` | `Zoom out (-)` |
-| Export… | `export` | icon | `Export…` | `Export the diagram as SVG, Mermaid or Markdown` |
+| Export… | `export` | icon | `Export…` | `Export the diagram as SVG, PNG, Mermaid or Markdown` |
 | View, Arrange | `inspect`, `move` | icon and words | — | what the mouse does in the mode (`database-diagram-file.md` §4.1) |
 | Undo, Redo | `discard`, `redo` | icon | `Undo`, `Redo` | `Undo (Ctrl+Z)`, `Redo (Ctrl+Shift+Z)` |
 | Save Diagram… | `save` | icon | `Save Diagram…` | `Save the diagram in a file of the workspace` |
@@ -326,12 +326,15 @@ The toolbar's **Export…** asks for a file with a save dialog (default `databas
 | File type of the dialog | Extensions | Format |
 | :--- | :--- | :--- |
 | `SVG` | `.svg` | §5.1 |
+| `PNG` | `.png` | §5.3 |
 | `Mermaid` | `.mmd` | §5.2 |
 | `Markdown with Mermaid` | `.md`, `.markdown` | §5.2, in a `mermaid` code fence |
 
 `exportFormat(path)` gives the format of a chosen path by its extension, in any letter case. A path with none of these extensions, which a dialog without file types may give, gets `.svg` and the SVG: `diagram` → `diagram.svg`, `diagram.txt` → `diagram.txt.svg`.
 
-The webview sends the SVG with the request (`export`), as only it can draw it; the extension writes the Mermaid text from the diagram it holds.
+The webview sends the SVG with the request (`export`), with its width and height, as only it can draw it; the extension writes the Mermaid text from the diagram it holds. For a PNG the extension sends the SVG back with the size of the image (`png`), and the webview answers with the image's bytes (`png`), as only it has a canvas.
+
+JPEG, WebP and PDF are not offered: JPEG blurs text and thin lines, and none of them shows a diagram better than PNG.
 
 ### 5.1 SVG
 
@@ -374,6 +377,20 @@ Mermaid needs a mark at each end, so an end or a minimum that §2.5 leaves absen
 
 A relationship leads from the source's `id` to the target's.
 
+### 5.3 PNG
+
+The SVG of §5.1, drawn on a canvas, for the places that take images only: chats, tickets, slides, wikis.
+
+| Aspect | Rule |
+| :--- | :--- |
+| Scale | Twice the size of the SVG (`PNG_SCALE`), for sharp text on high-density screens and when zoomed. |
+| Limits | At most 16384 pixels a side (`PNG_MAX_SIDE`) and 32 megapixels in all, 2²⁵ (`PNG_MAX_PIXELS`): a canvas much larger fails to draw or to encode, and the image takes 4 bytes a pixel while it is drawn. A diagram that would exceed them is drawn at the largest scale that fits, below 2 and, for a very large diagram, below 1. |
+| Size | `pngSize(width, height)` gives the scale and the image's width and height: each the SVG's times the scale, rounded down, at least 1. |
+| Background | The editor background color of the current theme: the background rectangle of the SVG, and the canvas filled with it first. |
+| Drawing | The webview loads the SVG into an image from a `data:` URL, draws it on a canvas of the image's size and encodes it with `toBlob('image/png')`. An SVG without `foreignObject` leaves the canvas readable; the texts keep the fonts the SVG names, which are those of the system. |
+| Message | `Exported the diagram to <file name>.`; below scale 1 `Exported the diagram to <file name> at <n> % of its size, the largest image that a canvas holds.`, `<n>` the scale in percent, rounded down. |
+| Failure | When the webview is not drawn yet, cannot draw the image or does not answer within 30 seconds, the export writes nothing and warns `The diagram could not be drawn as PNG.` |
+
 ---
 
 ## 6. Settings
@@ -392,7 +409,7 @@ The diagram also needs `hanasql.sql.workspaceIndex` (`workspace-index.md` §4.3)
 
 | Module | Imports | Exports |
 | :--- | :--- | :--- |
-| `database-diagram.ts` | the index (pure) | `schemaGraph`, `selectDiagram`, `diagramFolders`, `nodesOfFile`, `diagramToMermaid`, `exportFormat`, `cardinalityText`; the model types; `NODE_KINDS`, `RELATION_KINDS`, `DEFAULT_MAX_NODES` |
+| `database-diagram.ts` | the index (pure) | `schemaGraph`, `selectDiagram`, `diagramFolders`, `nodesOfFile`, `diagramToMermaid`, `exportFormat`, `pngSize`, `cardinalityText`; the model types; `NODE_KINDS`, `RELATION_KINDS`, `DEFAULT_MAX_NODES`, `PNG_SCALE`, `PNG_MAX_SIDE`, `PNG_MAX_PIXELS` |
 | `layout.ts` | none (pure) | `computeLayout(engine, input)`, `startLayoutWorker`, the types of `LayoutModule`; the engine comes from the caller: the bundle, or the tests |
 | `scripts/build-diagram-layout.js` | esbuild, `@mermaid-js/core` (development) | `out/src/diagram/webview/layout-bundle.js` |
 | `page.ts` | `database-diagram.ts` (pure) | `diagramPage({ cspSource, nonce, resource })`: the HTML of §4.1 and the toolbar of §4.8; `LAYOUT_PATH`, `CODICONS_PATH`, `DIAGRAM_ICON` (the light and dark tab icons) |
@@ -423,8 +440,8 @@ The diagram also needs `hanasql.sql.workspaceIndex` (`workspace-index.md` §4.3)
 - **Selection:** the folder, name, kind and relation filters; focus with its neighbours; expansion in focus and workspace scope, expansions of expanded neighbours, `context`, `hidden`; external neighbours; the limit with and without external nodes; edges whose end is hidden.
 - **Layout:** `computeLayout` with the engine places every box without overlap, left to right along each relation, and routes every line, also a self-reference and two relations between the same objects, with each routing; places the texts of both ends beside their ends, outside the boxes, and leaves room for marks at both ends. Parts (§4.2): boxes without relations fill rows rather than one column, about as wide as tall; unrelated parts sit side by side, 48 pixels apart or more, with their lines inside their own rectangle; a group and the boxes related to it stay one part inside its frame; a diagram of one part gets the engine's layout unchanged; the same input gives the same layout. On both fixture projects together, with the room of texts: no end text touches a line, a box or another text, with each routing; the ends on one side of a box are as far apart as the room asks; no stepped line keeps a step of up to 10 pixels next to an end, and every end stays clear of the corners of its box. The shipped bundle starts with the engine's license notice, holds no module syntax, and lays a diagram out in a context of its own.
 - **Mermaid:** the whole text of a small diagram; ids, aliases and repeated ids; types, names, keys and comments; every row of the relationship table, an identifying one-to-one foreign key included.
-- **Export:** `exportFormat` for each extension of §5 in any letter case, and for a path without one or with another.
+- **Export:** `exportFormat` for each extension of §5 in any letter case, and for a path without one or with another. `pngSize` (§5.3): twice the size of a small diagram; a wide, a tall and a large one scaled down within the limits; an empty one 1 by 1. A diagram of 300 related objects laid out by the engine exports within the limits: 30 packed parts larger than the SVG, a tree with one tall layer smaller.
 - **Page:** the CSP of §4.1, the style sheets and scripts in order with the nonce, the Lines and Cardinality choices, a checkbox per kind, and every file the page loads present and in the package allow list, with the library's license. The toolbar of §4.8: every button has its icon; an icon button has an `aria-label` and a tooltip and no words; a word button's icon is `aria-hidden`; the icon font, its two licenses and the package's `package.json` are present and in the allow list, at the version `package.json` pins. The tab icons: both present and in the allow list, the dark one the light one with the dark colors of `scripts/build-icons.js`.
 - **Webview script:** the compiled scripts contain no `require`.
 
-`test/host/database-diagram.test.ts`, in a VS Code extension host: Open Database Diagram returns the fixture workspace's tables, views and relations, and files added to the index are in the next diagram (the case builds the index again: the watcher is the index's to test); the Explorer folder argument sets the folder filter; Show in Database Diagram returns the object at the cursor of an editor with its neighbours, and every object of an Explorer file; the index setting turned off gives no diagram. Show and open (§4.6), on two tables of its own: `open` and `openEdge` with `preview` `true` show the file in a preview editor of the other group, at the column or the declaration, while the panel stays active; `open` with `preview` `false` keeps that editor, at the name, and focuses it. The case deletes its tables through a workspace edit, which closes their documents at once. Export (§5): the panel writes the SVG it is sent to a `.svg` file, the Mermaid text to a `.mmd` file, and the text in a `mermaid` code fence to a `.md` file. The cases create their own files and leave no workspace file open: the other host tests list the objects and open documents of the workspace.
+`test/host/database-diagram.test.ts`, in a VS Code extension host: Open Database Diagram returns the fixture workspace's tables, views and relations, and files added to the index are in the next diagram (the case builds the index again: the watcher is the index's to test); the Explorer folder argument sets the folder filter; Show in Database Diagram returns the object at the cursor of an editor with its neighbours, and every object of an Explorer file; the index setting turned off gives no diagram. Show and open (§4.6), on two tables of its own: `open` and `openEdge` with `preview` `true` show the file in a preview editor of the other group, at the column or the declaration, while the panel stays active; `open` with `preview` `false` keeps that editor, at the name, and focuses it. The case deletes its tables through a workspace edit, which closes their documents at once. Export (§5): the panel writes the SVG it is sent to a `.svg` file, the Mermaid text to a `.mmd` file, and the text in a `mermaid` code fence to a `.md` file; the webview of the panel draws a `.png` file that starts with the PNG signature and is twice the size of the SVG, or within the limits for an SVG too wide for that. The cases create their own files and leave no workspace file open: the other host tests list the objects and open documents of the workspace.
