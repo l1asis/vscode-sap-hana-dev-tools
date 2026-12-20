@@ -7,7 +7,7 @@
 import type { RelationKind } from '../../analyzer/schema-index';
 import type { Diagram, DiagramEdge, DiagramNodeKind, RelationEnd, ShownNode } from '../database-diagram';
 import type { BoxPick, Frame, LayoutInput, LayoutModule, LayoutResult, Point } from '../layout';
-import type { ColumnsChoice, DiagramArrangement, DiagramEdit, DiagramFilter, DiagramStyle, FromWebview, ToWebview } from '../protocol';
+import type { BoxAnchor, ColumnsChoice, DiagramArrangement, DiagramEdit, DiagramFilter, DiagramStyle, FromWebview, ToWebview } from '../protocol';
 
 interface VsCodeApi {
   postMessage(message: FromWebview): void;
@@ -131,7 +131,8 @@ interface Box {
     }
     return out;
   }
-  const edit = (e: DiagramEdit): void => post({ type: 'edit', edit: e, placed: placedPositions() });
+  /** Sends an edit; `anchor`: the box it should leave where it is on the screen (§4.5). */
+  const edit = (e: DiagramEdit, anchor?: BoxAnchor): void => post({ type: 'edit', edit: e, placed: placedPositions(), ...(anchor ? { anchor } : {}) });
 
   // -------------------------------------------------------------------------
   // layout, off the UI thread when a worker can start (§4.2)
@@ -524,6 +525,7 @@ interface Box {
     pendingView = { keep: true };
     if ('fit' in pending) fit();
     else if ('center' in pending) center(pending.center);
+    else if ('anchor' in pending) keepInPlace(pending.anchor);
     applyView();
     if (focusedId) (nodeLayer.querySelector(`[data-id="${CSS.escape(focusedId)}"]`) as SVGGElement | null)?.focus({ preventScroll: true });
     showTools();
@@ -532,7 +534,26 @@ interface Box {
   /** All columns of a long list or a system view, or its first ones again (§4.3). */
   function toggleAllColumns(id: string): void {
     focusedId = id;
-    edit({ kind: 'columns', ids: [id], value: boxes.get(id)?.choice === 'all' ? undefined : 'all' });
+    edit({ kind: 'columns', ids: [id], value: boxes.get(id)?.choice === 'all' ? undefined : 'all' }, anchorOf([id]));
+  }
+
+  /**
+   * Where the box that a column edit of `ids` keeps in place is on the panel now (§4.5): the focused box when it is
+   * one of them, else the first.
+   */
+  function anchorOf(ids: readonly string[]): BoxAnchor | undefined {
+    const id = focusedId !== undefined && ids.includes(focusedId) ? focusedId : ids[0];
+    const corner = id !== undefined ? cornerOf(id) : undefined;
+    return corner ? { id: id!, x: corner.x * view.k + view.x, y: corner.y * view.k + view.y } : undefined;
+  }
+
+  /** Pans so that the corner of the box of `a` is where it was, and as much of the box shows as fits (§4.5). */
+  function keepInPlace(a: BoxAnchor): void {
+    const corner = cornerOf(a.id);
+    const box = boxes.get(a.id);
+    if (!corner || !box || !layoutModule) return;
+    const frame = { ...corner, width: box.width, height: box.height };
+    view = layoutModule.anchoredView(view, frame, a, { width: canvas.clientWidth, height: canvas.clientHeight });
   }
 
   // -------------------------------------------------------------------------
@@ -839,7 +860,7 @@ interface Box {
     const ids = targets();
     if (ids.length === 0) return;
     const collapsed = ids.every((id) => boxes.get(id)?.choice === 'none');
-    edit({ kind: 'columns', ids, ...(collapsed ? {} : { value: 'none' as const }) });
+    edit({ kind: 'columns', ids, ...(collapsed ? {} : { value: 'none' as const }) }, anchorOf(ids));
   }
   const groupTargets = (): void => {
     const ids = targets();
