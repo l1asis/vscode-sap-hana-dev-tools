@@ -22,7 +22,12 @@ interface SavedState {
   /** The style chosen in the toolbar, and the style of the settings it was chosen over. */
   readonly style?: DiagramStyle;
   readonly settingsStyle?: DiagramStyle;
+  /** View or Arrange (`database-diagram-file.md` §4.1). */
+  readonly interaction?: Interaction;
 }
+
+/** What the mouse and the keys do: look and open (View), or move, select and change (Arrange). */
+type Interaction = 'view' | 'arrange';
 
 interface View {
   x: number;
@@ -91,7 +96,8 @@ interface Box {
   let diagram: Diagram | undefined;
   let filter: DiagramFilter | undefined;
   let arrangement: DiagramArrangement = { positions: {}, columns: {}, groups: [], hidden: 0, missing: [], missingCount: 0 };
-  let mode: 'panel' | 'file' = 'panel';
+  /** The panel of the commands, or the editor of a file. */
+  let host: 'panel' | 'file' = 'panel';
   let readOnly = false;
   let layout: LayoutResult | undefined;
   // a webview shown again keeps the view it had; a new one fits the diagram
@@ -109,7 +115,9 @@ interface Box {
   let settingsStyle: DiagramStyle | undefined = saved.settingsStyle;
   let chosenStyle: DiagramStyle | undefined = saved.style;
   const style = (): DiagramStyle => chosenStyle ?? settingsStyle ?? { lines: 'stepped', cardinality: 'symbols' };
-  const save = (): void => vscode.setState({ view, ...(chosenStyle ? { style: chosenStyle } : {}), ...(settingsStyle ? { settingsStyle } : {}) });
+  let interaction: Interaction = saved.interaction === 'arrange' ? 'arrange' : 'view';
+  const save = (): void =>
+    vscode.setState({ view, interaction, ...(chosenStyle ? { style: chosenStyle } : {}), ...(settingsStyle ? { settingsStyle } : {}) });
   const post = (m: FromWebview): void => vscode.postMessage(m);
 
   /** The top left corners the layout gave the boxes that have no saved position (§4.2). */
@@ -458,7 +466,7 @@ interface Box {
     const shown = shownColumns(n, box.choice);
     let rowY = HEADER_HEIGHT + 4;
     for (const c of shown) {
-      const row = el('g', { class: 'row', transform: `translate(0,${rowY})` }, g);
+      const row = el('g', { class: 'row', transform: `translate(0,${rowY})`, 'data-column': c.name }, g);
       tooltip(`${c.name} ${c.type}${c.key ? ', primary key' : ''}${c.foreignKey ? ', foreign key' : ''}${c.notNull && !c.key ? ', NOT NULL' : ''}`, row);
       el('rect', { class: 'hit', width: box.width, height: ROW_HEIGHT }, row);
       text(markerText(c), { class: 'col-marker', x: PAD, y: 13 }, row);
@@ -579,8 +587,14 @@ interface Box {
     return c && b ? { x: c.x - b.width / 2, y: c.y - b.height / 2 } : undefined;
   };
   const membersOf = (name: string): string[] => arrangement.groups.find((g) => g.name === name)?.members.filter((id) => boxes.has(id)) ?? [];
-  /** What a selection action applies to: the selected boxes, else the focused one. */
-  const targets = (): string[] => (selected.size > 0 ? [...selected].filter((id) => boxes.has(id)) : focusedId && boxes.has(focusedId) ? [focusedId] : []);
+  /** Whether the user arranges the diagram now: Arrange mode, in a diagram that can change. */
+  const arranging = (): boolean => interaction === 'arrange' && !readOnly;
+  /** What a selection action applies to: the selected boxes, else the box that has the keyboard focus. */
+  const targets = (): string[] => {
+    if (selected.size > 0) return [...selected].filter((id) => boxes.has(id));
+    const id = (document.activeElement as Element | null)?.closest?.('.node')?.getAttribute('data-id');
+    return id && boxes.has(id) ? [id] : [];
+  };
 
   function showSelection(): void {
     for (const g of nodeLayer.querySelectorAll('.node')) g.classList.toggle('selected', selected.has(g.getAttribute('data-id')!));
@@ -616,23 +630,37 @@ interface Box {
         e.stopPropagation();
         return;
       }
+      // View: a click opens what it is on, as the diagram always did
+      if (!arranging()) return;
       const target = e.target as Element;
+      // the controls of a box work in both modes
+      if (target.closest('.expand, .row.more')) return;
       const title = target.closest('.group-title');
       const node = target.closest('.node');
+      const add = e.ctrlKey || e.metaKey;
+      // Arrange: a click selects the box alone, Ctrl or Cmd adds it or takes it away; it opens nothing
       if (title) {
         const name = title.getAttribute('data-group')!;
-        select(membersOf(name), e.ctrlKey || e.metaKey, name);
+        select(membersOf(name), add, name);
         e.stopPropagation();
-      } else if (node && (e.ctrlKey || e.metaKey)) {
-        select([node.getAttribute('data-id')!], true);
+      } else if (node) {
+        select([node.getAttribute('data-id')!], add);
         e.stopPropagation();
-      } else if (!node && !target.closest('.edge')) clearSelection();
+      } else if (!target.closest('.edge')) clearSelection();
     },
     { capture: true }
   );
   canvas.addEventListener('dblclick', (e) => {
-    const title = (e.target as Element).closest('.group-title');
-    if (title && !readOnly) edit({ kind: 'renameGroup', name: title.getAttribute('data-group')! });
+    if (!arranging()) return;
+    const target = e.target as Element;
+    const title = target.closest('.group-title');
+    const node = target.closest('.node');
+    // Arrange: a double-click renames a group, and opens an object or its column
+    if (title) edit({ kind: 'renameGroup', name: title.getAttribute('data-group')! });
+    else if (node && !target.closest('.expand, .row.more')) {
+      const column = target.closest('.row')?.getAttribute('data-column') ?? undefined;
+      post({ type: 'open', id: node.getAttribute('data-id')!, ...(column !== undefined ? { column } : {}) });
+    }
   });
   canvas.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
@@ -640,7 +668,7 @@ interface Box {
     const target = e.target as Element;
     const title = target.closest('.group-title');
     const node = target.closest('.node');
-    if (!readOnly && (title || node)) {
+    if (arranging() && (title || node)) {
       const group = title?.getAttribute('data-group') ?? undefined;
       const id = node?.getAttribute('data-id') ?? undefined;
       const ids = group !== undefined ? membersOf(group) : id && selected.has(id) ? targets() : id ? [id] : [];
@@ -767,6 +795,9 @@ interface Box {
     }
   });
 
+  // the selection tools follow the box that has the focus
+  canvas.addEventListener('focusout', () => window.setTimeout(showTools, 0));
+
   canvas.addEventListener('keydown', (e) => {
     const target = e.target as Element;
     const id = target.getAttribute('data-id') && boxes.has(target.getAttribute('data-id')!) ? target.getAttribute('data-id')! : undefined;
@@ -774,19 +805,19 @@ interface Box {
     if (e.key in arrows) {
       e.preventDefault();
       if (e.altKey) {
+        if (!arranging()) return;
         const step = e.shiftKey ? FINE_NUDGE : NUDGE;
         nudge(arrows[e.key][0] * step, arrows[e.key][1] * step);
         return;
       }
-      if (!id) {
-        const first = diagram?.nodes[0]?.id;
-        if (first) focusNode(first);
-        return;
-      }
-      const next = nearest(id, ...arrows[e.key]);
-      if (next) focusNode(next);
+      const next = id ? nearest(id, ...arrows[e.key]) : diagram?.nodes[0]?.id;
+      if (!next) return;
+      focusNode(next);
+      // in Arrange mode the selection follows the focus, as in a list
+      if (arranging()) select([next], false);
       return;
     }
+    const arrange = arranging();
     const groupTitle = target.closest('.group-title');
     switch (e.key) {
       case 'Enter':
@@ -794,7 +825,9 @@ interface Box {
         else if (groupTitle) select(membersOf(groupTitle.getAttribute('data-group')!), false, groupTitle.getAttribute('data-group')!);
         break;
       case ' ':
-        if (id && boxes.get(id)!.node.columns.length > COLLAPSE_OVER && boxes.get(id)!.choice !== 'none') toggleAllColumns(id);
+        // Ctrl or Cmd with Space adds the focused box to the selection or takes it away
+        if (id && arrange && (e.ctrlKey || e.metaKey)) select([id], true);
+        else if (id && boxes.get(id)!.node.columns.length > COLLAPSE_OVER && boxes.get(id)!.choice !== 'none') toggleAllColumns(id);
         break;
       case 'e':
       case 'E':
@@ -803,21 +836,26 @@ interface Box {
       case 'Delete':
       case 'h':
       case 'H':
+        if (!arrange) return;
         hideTargets();
         break;
       case 'c':
       case 'C':
+        if (!arrange) return;
         toggleCollapsed();
         break;
       case 'g':
+        if (!arrange) return;
         groupTargets();
         break;
       case 'G':
+        if (!arrange) return;
         ungroupTargets();
         break;
       case 'F2': {
         const name = groupTitle?.getAttribute('data-group') ?? selectedGroup;
-        if (name !== undefined && !readOnly) edit({ kind: 'renameGroup', name });
+        if (!arrange || name === undefined) return;
+        edit({ kind: 'renameGroup', name });
         break;
       }
       case 'Escape':
@@ -849,7 +887,7 @@ interface Box {
       return;
     }
     // the panel keeps its own history; in a file's editor VS Code undoes the text document (§4.4)
-    if (mode !== 'panel' || inInput || !(e.ctrlKey || e.metaKey) || e.altKey) return;
+    if (host !== 'panel' || inInput || !(e.ctrlKey || e.metaKey) || e.altKey) return;
     const key = e.key.toLowerCase();
     if (key === 'z') post({ type: e.shiftKey ? 'redo' : 'undo' });
     else if (key === 'y' && !e.shiftKey) post({ type: 'redo' });
@@ -927,7 +965,16 @@ interface Box {
   $('export-svg').addEventListener('click', () => post({ type: 'exportSvg', svg: exportSvg() }));
   $('undo').addEventListener('click', () => post({ type: 'undo' }));
   $('redo').addEventListener('click', () => post({ type: 'redo' }));
-  $('arrange').addEventListener('click', () => edit({ kind: 'arrange' }));
+  $('auto-layout').addEventListener('click', () => edit({ kind: 'autoLayout' }));
+  /** Switches between View and Arrange; View drops the selection. */
+  function setInteraction(next: Interaction): void {
+    interaction = next;
+    if (next === 'view') clearSelection();
+    save();
+    showTools();
+  }
+  $('mode-view').addEventListener('click', () => setInteraction('view'));
+  $('mode-arrange').addEventListener('click', () => setInteraction('arrange'));
   $('show-hidden').addEventListener('click', () => edit({ kind: 'showHidden' }));
   $('remove-missing').addEventListener('click', () => edit({ kind: 'removeMissing' }));
   $('save').addEventListener('click', () => post({ type: 'save', placed: placedPositions() }));
@@ -952,8 +999,14 @@ interface Box {
 
   /** The buttons that apply now: the arranging ones, and those of a selection (`database-diagram-file.md` §4.1). */
   function showTools(): void {
-    $('arrange-tools').hidden = readOnly || !diagram;
-    $('save').hidden = mode !== 'panel';
+    const arrange = arranging();
+    canvas.classList.toggle('arranging', arrange);
+    $('modes').hidden = readOnly || !diagram;
+    $('mode-view').setAttribute('aria-pressed', String(!arrange));
+    $('mode-arrange').setAttribute('aria-pressed', String(arrange));
+    $('history-tools').hidden = readOnly || !diagram;
+    $('save').hidden = host !== 'panel';
+    $('arrange-tools').hidden = !arrange || !diagram;
     const hidden = $('show-hidden');
     hidden.hidden = arrangement.hidden === 0;
     hidden.textContent = `Show Hidden (${arrangement.hidden})`;
@@ -961,7 +1014,8 @@ interface Box {
     missing.hidden = arrangement.missingCount === 0;
     missing.textContent = `Remove Missing (${arrangement.missingCount})`;
     const ids = targets();
-    $('selection-tools').hidden = readOnly || ids.length === 0;
+    $('selection-tools').hidden = !arrange || ids.length === 0;
+    $('selection-count').textContent = `${ids.length} selected`;
     $('ungroup').hidden = !ids.some((id) => arrangement.groups.some((g) => g.members.includes(id)));
   }
 
@@ -1061,7 +1115,7 @@ interface Box {
     }
     diagram = m.diagram;
     arrangement = m.arrangement;
-    mode = m.mode;
+    host = m.mode;
     readOnly = m.readOnly;
     // boxes that are gone leave the selection
     const ids = new Set([...m.diagram.nodes.map((n) => n.id), ...m.arrangement.missing.map((x) => x.id)]);

@@ -441,8 +441,18 @@ body.vscode-high-contrast-light .node:focus .node-body {
 
 /* arranging (database-diagram-file.md §4, §6.4) */
 
-#canvas.moving {
+#canvas.moving,
+#canvas.arranging .node {
   cursor: move;
+}
+
+.toolbar button.mode[aria-pressed='true'] {
+  color: var(--vscode-button-foreground);
+  background: var(--vscode-button-background);
+}
+
+#selection-count {
+  color: var(--vscode-descriptionForeground);
 }
 
 #svg.dragging .edge {

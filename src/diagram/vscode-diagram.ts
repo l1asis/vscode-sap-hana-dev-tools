@@ -342,7 +342,7 @@ abstract class DiagramView {
         next = renameGroup(file, edit.name, name!.trim());
         if (!next) void vscode.window.showWarningMessage(`Another group is named ${name!.trim()}.`);
         break;
-      case 'arrange':
+      case 'autoLayout':
         next = clearPositions(file);
         view = { fit: true };
         break;

@@ -46,7 +46,7 @@ export type DiagramEdit =
   | { readonly kind: 'group'; readonly ids: readonly string[] }
   | { readonly kind: 'ungroup'; readonly ids: readonly string[] }
   | { readonly kind: 'renameGroup'; readonly name: string }
-  | { readonly kind: 'arrange' }
+  | { readonly kind: 'autoLayout' }
   | { readonly kind: 'removeMissing' }
   | { readonly kind: 'filter'; readonly filter: DiagramFilter }
   | { readonly kind: 'expand'; readonly id: string }
