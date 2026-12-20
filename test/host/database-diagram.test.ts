@@ -49,6 +49,35 @@ test('database diagram: Open Database Diagram shows the tables, views and relati
   assert.deepEqual(edges(d), ['foreign-key INVOICES -> ORDERS', 'view-source OPEN_ORDERS -> ORDERS']);
 });
 
+test('database diagram: Save Diagram writes the shown objects to a file and opens it in the diagram editor', async () => {
+  await openDiagram();
+  // outside any src/ folder: the HDI Deployer would deploy a file there
+  const target = fileUri('diagrams/orders.hanadiagram.json');
+  fs.mkdirSync(path.dirname(target.fsPath), { recursive: true });
+  try {
+    const saved = await vscode.commands.executeCommand<vscode.Uri | undefined>('hanasql.saveDatabaseDiagram', target);
+    assert.equal(saved?.toString(), target.toString());
+    const data = JSON.parse(fs.readFileSync(target.fsPath, 'utf8')) as { version: number; filter: { folder: string }; objects: Record<string, unknown> };
+    assert.equal(data.version, 1);
+    assert.equal(data.filter.folder, '');
+    assert.deepEqual(Object.keys(data.objects), ['CUSTOMERS', 'INVOICES', 'OPEN_ORDERS', 'ORDERS', 'YEARLY_ORDERS']);
+    await eventually(() => {
+      const input = vscode.window.tabGroups.all
+        .flatMap((g) => g.tabs)
+        .map((t) => t.input)
+        .find((i): i is vscode.TabInputCustom => i instanceof vscode.TabInputCustom && i.uri.toString() === target.toString());
+      assert.equal(input?.viewType, 'hanasql.databaseDiagramFile');
+    });
+    // the panel closed: there is no diagram to save
+    assert.equal(await vscode.commands.executeCommand('hanasql.saveDatabaseDiagram', target), undefined);
+  } finally {
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+    // the index test that follows checks that no file of the workspace is open
+    await eventually(() => assert.ok(!vscode.workspace.textDocuments.some((d) => d.uri.toString() === target.toString()), 'the diagram file is closed'), 60_000);
+    fs.rmSync(path.dirname(target.fsPath), { recursive: true, force: true });
+  }
+});
+
 test('database diagram: a file added to the index is in the next diagram, and the folder of the Explorer filters it', async () => {
   fs.writeFileSync(fileUri(LINES).fsPath, LINES_TEXT);
   fs.mkdirSync(path.dirname(fileUri(SHIPMENTS).fsPath), { recursive: true });

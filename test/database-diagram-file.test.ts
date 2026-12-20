@@ -1,0 +1,558 @@
+/**
+ * Database diagram files without VS Code: the format, the keys of the objects, reconciling a saved arrangement with
+ * a changed index, the edits of the diagram, and the layout of grouped and arranged diagrams.
+ * Spec: docs/specs/diagnostics/database-diagram-file.md §2 – §4, §6, §9.
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { extractSchemaContent } from '../src/analyzer/schema-extract';
+import { SchemaIndex } from '../src/analyzer/schema-index';
+import { schemaGraph, type Diagram, type SchemaGraph } from '../src/diagram/database-diagram';
+import {
+  clearPositions,
+  defaultFilter,
+  drawnMissing,
+  emptyDiagramFile,
+  groupObjects,
+  hideObjects,
+  nodeKeys,
+  parseDiagramFile,
+  placeObjects,
+  removeKeys,
+  renameGroup,
+  resetExpansion,
+  resolveDiagramFile,
+  setColumns,
+  setPositions,
+  showHidden,
+  showWorkspace,
+  stringifyDiagramFile,
+  syncObjects,
+  ungroupObjects,
+  withExpanded,
+  type DiagramFile,
+  type SavedObject,
+} from '../src/diagram/diagram-file';
+import { computeLayout, type LayeredEngine, type LayoutInput, type LayoutResult, type Point } from '../src/diagram/layout';
+import { REPO_ROOT } from './helpers/conformance';
+
+const FIXTURES = path.join(REPO_ROOT, 'test/fixtures/database-diagram');
+
+const filesOf = (dir: string): string[] =>
+  fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    const p = path.join(dir, e.name);
+    return e.isDirectory() ? filesOf(p) : [p];
+  });
+
+/** The graph of a fixture project, or of `files` (path -> [language, text]). */
+function graphOf(project: string | Record<string, [string, string]>): SchemaGraph {
+  const index = new SchemaIndex();
+  const root = `mem://${typeof project === 'string' ? project : 'ws'}`;
+  const entries: [string, string, string][] =
+    typeof project === 'string'
+      ? filesOf(path.join(FIXTURES, project))
+          .sort()
+          .map((f) => {
+            const rel = path.relative(path.join(FIXTURES, project), f).split(path.sep).join('/');
+            const ext = path.extname(f).slice(1);
+            return [rel, ext === 'sql' ? 'hanasql' : ext, fs.readFileSync(f, 'utf8')];
+          })
+      : Object.entries(project).map(([p, [languageId, text]]) => [p, languageId, text]);
+  for (const [rel, languageId, text] of entries) {
+    index.set(`${root}/${rel}`, extractSchemaContent({ text, languageId, file: `${root}/${rel}`, root, path: rel }));
+  }
+  return schemaGraph(index);
+}
+
+const table = (text: string): [string, string] => ['hdbtable', text];
+
+/** A file from its members: objects and groups as plain records. */
+function fileOf(f: Partial<Omit<DiagramFile, 'objects' | 'groups'>> & { objects?: Record<string, SavedObject>; groups?: Record<string, string[]> }): DiagramFile {
+  return {
+    ...emptyDiagramFile(f.filter, f.focus),
+    ...(f.expanded ? { expanded: f.expanded } : {}),
+    ...(f.version ? { version: f.version } : {}),
+    groups: new Map(Object.entries(f.groups ?? {})),
+    objects: new Map(Object.entries(f.objects ?? {})),
+  };
+}
+
+const keyNames = (g: SchemaGraph, d: Diagram): string[] => {
+  const keys = nodeKeys(g);
+  return d.nodes.map((n) => `${keys.get(n.id)}${n.hidden ? ` +${n.hidden}` : ''}`);
+};
+const objectsOf = (f: DiagramFile): Record<string, SavedObject> => Object.fromEntries(f.objects);
+const groupsOf = (f: DiagramFile): Record<string, readonly string[]> => Object.fromEntries(f.groups);
+
+// ---------------------------------------------------------------------------
+// format (§2)
+// ---------------------------------------------------------------------------
+
+const FULL = `{
+  "expanded": ["shop::Customers"],
+  "filter": {
+    "folder": "db/src",
+    "kinds": ["table", "view", "external"],
+    "name": "ord",
+    "relations": ["foreign-key", "view-source"]
+  },
+  "focus": ["shop::Orders"],
+  "groups": {
+    "Billing": ["shop::Invoices", "shop::Payments"],
+    "Core": ["shop::Orders"]
+  },
+  "objects": {
+    "shop::Invoices": { "x": 340, "y": 24 },
+    "shop::Orders": {},
+    "shop::Payments": { "columns": "none", "x": 340, "y": 210 },
+    "shop::Tariffs": { "columns": "all", "hidden": true, "x": -12, "y": 0 }
+  },
+  "version": 1
+}
+`;
+
+test('format: the stable text of a file with every member, sorted whatever the order of the input', () => {
+  const shuffled = JSON.stringify({
+    version: 1,
+    objects: {
+      'shop::Tariffs': { y: 0.2, x: -12.4, hidden: true, columns: 'all' },
+      'shop::Payments': { y: 210, columns: 'none', x: 340 },
+      'shop::Orders': {},
+      'shop::Invoices': { x: 340, y: 24 },
+    },
+    groups: { Core: ['shop::Orders'], Billing: ['shop::Payments', 'shop::Invoices'] },
+    focus: ['shop::Orders'],
+    filter: { relations: ['view-source', 'foreign-key'], name: 'ord', kinds: ['external', 'view', 'table'], folder: 'db/src' },
+    expanded: ['shop::Customers'],
+  });
+  const parsed = parseDiagramFile(shuffled);
+  assert.ok('file' in parsed);
+  assert.equal(stringifyDiagramFile(parsed.file), FULL);
+  // read and written again: the same text
+  const again = parseDiagramFile(FULL);
+  assert.ok('file' in again);
+  assert.equal(stringifyDiagramFile(again.file), FULL);
+  // a file nobody arranged
+  assert.equal(
+    stringifyDiagramFile(emptyDiagramFile()),
+    `{
+  "filter": {
+    "folder": "",
+    "kinds": ["table", "view", "tableType", "function", "external"],
+    "name": "",
+    "relations": ["foreign-key", "managed-association", "unmanaged-association", "view-source"]
+  },
+  "objects": {},
+  "version": 1
+}
+`
+  );
+});
+
+test('format: moving one object changes one line', () => {
+  const parsed = parseDiagramFile(FULL);
+  assert.ok('file' in parsed);
+  const moved = stringifyDiagramFile(setPositions(parsed.file, new Map([['shop::Invoices', { x: 400.4, y: 30 }]]))).split('\n');
+  const before = FULL.split('\n');
+  assert.equal(moved.length, before.length);
+  const changed = before.filter((line, i) => line !== moved[i]);
+  assert.deepEqual(changed, ['    "shop::Invoices": { "x": 340, "y": 24 },']);
+  assert.ok(moved.includes('    "shop::Invoices": { "x": 400, "y": 30 },'));
+});
+
+test('format: text that is no diagram, members of the wrong type, keys in two groups and a newer version', () => {
+  assert.ok('error' in parseDiagramFile('{ "objects": '));
+  assert.deepEqual(parseDiagramFile('[1, 2]'), { error: 'the file holds no JSON object' });
+  // empty text: a diagram nobody arranged
+  const empty = parseDiagramFile('  \n');
+  assert.ok('file' in empty);
+  assert.equal(stringifyDiagramFile(empty.file), stringifyDiagramFile(emptyDiagramFile()));
+
+  const parsed = parseDiagramFile(
+    JSON.stringify({
+      version: 'one',
+      filter: { folder: 7, kinds: ['table', 'synonym'], relations: 'all' },
+      focus: 'shop::Orders',
+      groups: { B: ['x', 'y'], A: ['y', 3], Empty: [] },
+      objects: { x: { x: 10 }, y: { columns: 'some', hidden: 'yes', x: 1, y: 2 }, z: 'here' },
+      extra: true,
+    })
+  );
+  assert.ok('file' in parsed && !('readOnly' in parsed));
+  const f = parsed.file;
+  assert.equal(f.version, 1);
+  assert.deepEqual(f.filter, { ...defaultFilter(), kinds: ['table'] });
+  assert.equal(f.focus, undefined);
+  assert.deepEqual(objectsOf(f), { x: {}, y: { x: 1, y: 2 }, z: {} });
+  // y is in A and in B: A, first in name order, keeps it
+  assert.deepEqual(groupsOf(f), { A: ['y'], B: ['x'] });
+  assert.ok(!stringifyDiagramFile(f).includes('extra'));
+
+  const newer = parseDiagramFile('{ "version": 2, "objects": {} }');
+  assert.ok('file' in newer && newer.readOnly === true);
+});
+
+// ---------------------------------------------------------------------------
+// keys (§3.1)
+// ---------------------------------------------------------------------------
+
+test('keys: names with and without a schema, external objects, and repeated names', () => {
+  const hdi = graphOf('hdi');
+  const keys = [...nodeKeys(hdi).values()];
+  for (const k of ['shop::Orders', 'shop::sales.Header', 'IMPORT_BUFFER', 'SYS.TABLES', '_SYS_BIC.legacy.models/CV_SALES', 'stock::Warehouses', 'shop::Rates']) {
+    assert.ok(keys.includes(k), k);
+  }
+  assert.ok([...nodeKeys(graphOf('xsc')).values()].includes('SALES.sales.data::Product'));
+
+  const twins = graphOf({
+    'a/T.hdbtable': table('COLUMN TABLE T (ID INTEGER)'),
+    'b/T.hdbtable': table('COLUMN TABLE T (ID INTEGER)'),
+    'b/U.hdbtable': table('COLUMN TABLE U (ID INTEGER)'),
+  });
+  assert.deepEqual([...nodeKeys(twins).values()], ['T @ a/T.hdbtable', 'T @ b/T.hdbtable', 'U']);
+});
+
+// ---------------------------------------------------------------------------
+// reconciliation (§3.2, §3.3)
+// ---------------------------------------------------------------------------
+
+const ORDERS = {
+  'db/src/Orders.hdbtable': table('COLUMN TABLE ORDERS (ID INTEGER PRIMARY KEY, CUSTOMER_ID INTEGER REFERENCES CUSTOMERS (ID))'),
+  'db/src/Customers.hdbtable': table('COLUMN TABLE CUSTOMERS (ID INTEGER PRIMARY KEY, REGION_ID INTEGER REFERENCES REGIONS (ID))'),
+  'db/src/Regions.hdbtable': table('COLUMN TABLE REGIONS (ID INTEGER PRIMARY KEY)'),
+  'db/src/Tariffs.hdbtable': table('COLUMN TABLE TARIFFS (ID INTEGER PRIMARY KEY)'),
+};
+const SAVED = fileOf({
+  filter: { ...defaultFilter(), folder: 'db/src' },
+  objects: {
+    ORDERS: { x: 400, y: 20 },
+    CUSTOMERS: { x: 200, y: 20, columns: 'none' },
+    REGIONS: { x: 0, y: 20 },
+    TARIFFS: { hidden: true, x: 0, y: 300 },
+  },
+  groups: { Sales: ['CUSTOMERS', 'ORDERS'] },
+});
+
+test('reconciliation: a file against the index it was saved from', () => {
+  const g = graphOf(ORDERS);
+  const r = resolveDiagramFile(g, SAVED);
+  assert.deepEqual(keyNames(g, r.diagram), ['ORDERS', 'CUSTOMERS', 'REGIONS']);
+  assert.equal(r.hiddenCount, 1);
+  assert.deepEqual(r.missing, []);
+  const id = (k: string): string => r.idOf.get(k)!;
+  assert.deepEqual(r.positions, { [id('ORDERS')]: { x: 400, y: 20 }, [id('CUSTOMERS')]: { x: 200, y: 20 }, [id('REGIONS')]: { x: 0, y: 20 } });
+  assert.deepEqual(r.columns, { [id('CUSTOMERS')]: 'none' });
+  assert.deepEqual(r.groups, [{ name: 'Sales', members: [id('CUSTOMERS'), id('ORDERS')] }]);
+  // written again as it was
+  assert.equal(stringifyDiagramFile(syncObjects(SAVED, r)), stringifyDiagramFile(SAVED));
+});
+
+test('reconciliation: a removed and a renamed object are missing, a new table of the folder joins without a position', () => {
+  const g = graphOf({
+    'db/src/Orders.hdbtable': ORDERS['db/src/Orders.hdbtable'],
+    // CUSTOMERS renamed CLIENTS; REGIONS and TARIFFS removed; LINES new
+    'db/src/Customers.hdbtable': table('COLUMN TABLE CLIENTS (ID INTEGER PRIMARY KEY)'),
+    'db/src/Lines.hdbtable': table('COLUMN TABLE LINES (ORDER_ID INTEGER REFERENCES ORDERS (ID))'),
+    'db/other/Elsewhere.hdbtable': table('COLUMN TABLE ELSEWHERE (ID INTEGER)'),
+  });
+  const r = resolveDiagramFile(g, SAVED);
+  // ORDERS references a CUSTOMERS that is gone: an external node next to it
+  assert.deepEqual(keyNames(g, r.diagram), ['ORDERS', 'CLIENTS', 'LINES', 'CUSTOMERS']);
+  assert.deepEqual(
+    r.missing.map((m) => `${m.key}${m.hidden ? ' hidden' : ''}`),
+    ['REGIONS', 'TARIFFS hidden']
+  );
+  // the external CUSTOMERS took the saved key's place: it is not missing
+  assert.ok(r.idOf.get('CUSTOMERS')?.startsWith('external:'));
+  // drawn at its place: the missing object that is not hidden
+  assert.deepEqual(drawnMissing(r).map((m) => [m.id, m.x, m.y]), [['missing:REGIONS', 0, 20]]);
+  assert.equal(r.hiddenCount, 0);
+  // LINES and CLIENTS have no position
+  const lines = r.idOf.get('LINES') ?? r.diagram.nodes.find((n) => n.fullName === 'LINES')!.id;
+  assert.equal(r.positions[lines], undefined);
+  assert.deepEqual(Object.keys(r.positions), [r.idOf.get('ORDERS'), r.idOf.get('CUSTOMERS')]);
+
+  // a write keeps the missing ones, adds the new ones, and drops what the scope does not select
+  const written = syncObjects(SAVED, r);
+  assert.deepEqual(objectsOf(written), {
+    CLIENTS: {},
+    CUSTOMERS: { x: 200, y: 20, columns: 'none' },
+    LINES: {},
+    ORDERS: { x: 400, y: 20 },
+    REGIONS: { x: 0, y: 20 },
+    TARIFFS: { hidden: true, x: 0, y: 300 },
+  });
+  assert.deepEqual(groupsOf(written), { Sales: ['CUSTOMERS', 'ORDERS'] });
+  // Remove Missing
+  assert.deepEqual(Object.keys(objectsOf(removeKeys(written, r.missing.map((m) => m.key)))).sort(), ['CLIENTS', 'CUSTOMERS', 'LINES', 'ORDERS']);
+});
+
+test('reconciliation: an object that gets a twin, or loses one, keeps its place', () => {
+  const saved = fileOf({ objects: { T: { x: 5, y: 6 } } });
+  // a twin appears in another folder: the saved key takes the first
+  const two = graphOf({ 'a/T.hdbtable': table('COLUMN TABLE T (ID INTEGER)'), 'b/T.hdbtable': table('COLUMN TABLE T (ID INTEGER)') });
+  const r2 = resolveDiagramFile(two, saved);
+  assert.deepEqual(r2.positions, { [two.nodes[0].id]: { x: 5, y: 6 } });
+  const written = syncObjects(saved, r2);
+  assert.deepEqual(objectsOf(written), { 'T @ a/T.hdbtable': { x: 5, y: 6 }, 'T @ b/T.hdbtable': {} });
+  // the first twin is removed: the saved key of the second keeps its place, the first is missing
+  const b = graphOf({ 'b/T.hdbtable': table('COLUMN TABLE T (ID INTEGER)') });
+  const both = setPositions(written, new Map([['T @ b/T.hdbtable', { x: 50, y: 60 }]]));
+  const rb = resolveDiagramFile(b, both);
+  assert.deepEqual(rb.positions, { [b.nodes[0].id]: { x: 50, y: 60 } });
+  assert.deepEqual(rb.missing.map((m) => m.key), ['T @ a/T.hdbtable']);
+  assert.deepEqual(objectsOf(syncObjects(both, rb)), { T: { x: 50, y: 60 }, 'T @ a/T.hdbtable': { x: 5, y: 6 } });
+});
+
+test('reconciliation: hidden objects are not shown, counted or expanded through; focus and expanded keys', () => {
+  const g = graphOf({
+    'A.hdbtable': table('COLUMN TABLE A (ID INTEGER PRIMARY KEY, B_ID INTEGER REFERENCES B (ID))'),
+    'B.hdbtable': table('COLUMN TABLE B (ID INTEGER PRIMARY KEY, C_ID INTEGER REFERENCES C (ID))'),
+    'C.hdbtable': table('COLUMN TABLE C (ID INTEGER PRIMARY KEY)'),
+    'D.hdbtable': table('COLUMN TABLE D (ID INTEGER PRIMARY KEY, A_ID INTEGER REFERENCES A (ID))'),
+  });
+  const focused = fileOf({ focus: ['A'], expanded: ['B'] });
+  assert.deepEqual(keyNames(g, resolveDiagramFile(g, focused).diagram), ['A', 'B', 'C', 'D']);
+  const hiddenB = hideObjects(focused, ['B'], new Set());
+  const r = resolveDiagramFile(g, hiddenB);
+  // B is hidden: C, reached through it, is gone too, and A counts no hidden neighbour
+  assert.deepEqual(keyNames(g, r.diagram), ['A', 'D']);
+  assert.equal(r.hiddenCount, 1);
+  assert.deepEqual(objectsOf(syncObjects(hiddenB, r)), { A: {}, B: { hidden: true }, D: {} });
+  assert.deepEqual(keyNames(g, resolveDiagramFile(g, showHidden(hiddenB)).diagram), ['A', 'B', 'C', 'D']);
+  // the workspace scope, without expansions
+  assert.equal(showWorkspace(focused).focus, undefined);
+  assert.equal(showWorkspace(focused).expanded, undefined);
+  assert.equal(resetExpansion(focused).expanded, undefined);
+  assert.deepEqual(withExpanded(focused, 'C').expanded, ['B', 'C']);
+  assert.equal(withExpanded(focused, 'B'), focused);
+  // a focus whose objects are all gone shows nothing, not the workspace
+  assert.deepEqual(resolveDiagramFile(g, fileOf({ focus: ['GONE'] })).diagram.nodes, []);
+});
+
+test('reconciliation: a diagram with too many objects keeps its file as it is', () => {
+  const g = graphOf(ORDERS);
+  const r = resolveDiagramFile(g, SAVED, 1);
+  assert.ok(r.diagram.tooMany);
+  assert.equal(syncObjects(SAVED, r), SAVED);
+  assert.deepEqual(drawnMissing(r), []);
+});
+
+// ---------------------------------------------------------------------------
+// edits (§4)
+// ---------------------------------------------------------------------------
+
+test('edits: hide, columns, groups, Arrange and the positions the layout gave', () => {
+  const f = SAVED;
+  // hiding a missing object removes it from the file and its groups
+  const hidden = hideObjects(f, ['ORDERS', 'REGIONS'], new Set(['REGIONS']));
+  assert.deepEqual(objectsOf(hidden).ORDERS, { x: 400, y: 20, hidden: true });
+  assert.equal(objectsOf(hidden).REGIONS, undefined);
+  assert.deepEqual(objectsOf(showHidden(hidden)).TARIFFS, { x: 0, y: 300 });
+
+  assert.deepEqual(objectsOf(setColumns(f, ['ORDERS'], 'all')).ORDERS, { x: 400, y: 20, columns: 'all' });
+  assert.deepEqual(objectsOf(setColumns(f, ['CUSTOMERS'], undefined)).CUSTOMERS, { x: 200, y: 20 });
+
+  // grouping takes objects out of their other groups; a group without objects is gone
+  const regrouped = groupObjects(f, ['ORDERS', 'CUSTOMERS', 'NEW'], 'Core');
+  assert.deepEqual(groupsOf(regrouped), { Core: ['CUSTOMERS', 'NEW', 'ORDERS'] });
+  assert.deepEqual(objectsOf(regrouped).NEW, {});
+  assert.deepEqual(groupsOf(groupObjects(f, ['REGIONS'], 'Sales')), { Sales: ['CUSTOMERS', 'ORDERS', 'REGIONS'] });
+  assert.deepEqual(groupsOf(ungroupObjects(f, ['ORDERS'])), { Sales: ['CUSTOMERS'] });
+  assert.deepEqual(groupsOf(ungroupObjects(f, ['ORDERS', 'CUSTOMERS'])), {});
+  assert.deepEqual(groupsOf(renameGroup(f, 'Sales', 'Selling')!), { Selling: ['CUSTOMERS', 'ORDERS'] });
+  assert.equal(renameGroup(regrouped, 'Core', 'Core')?.groups.size, 1);
+  assert.equal(renameGroup(groupObjects(f, ['REGIONS'], 'Geo'), 'Geo', 'Sales'), undefined);
+  assert.equal(renameGroup(f, 'Nothing', 'Else'), undefined);
+
+  // Arrange removes every position and keeps the rest
+  assert.deepEqual(objectsOf(clearPositions(f)), { ORDERS: {}, CUSTOMERS: { columns: 'none' }, REGIONS: {}, TARIFFS: { hidden: true } });
+
+  // the positions the layout gave: kept once the diagram is arranged, or on a move
+  const fresh = fileOf({ objects: { A: {}, B: {} } });
+  const placed = new Map<string, Point>([['A', { x: 1.6, y: 2 }], ['B', { x: 3, y: 4 }]]);
+  assert.equal(placeObjects(fresh, placed, false), fresh);
+  assert.deepEqual(objectsOf(placeObjects(fresh, placed, true)), { A: { x: 2, y: 2 }, B: { x: 3, y: 4 } });
+  const arranged = fileOf({ objects: { A: { x: 0, y: 0 }, B: {} } });
+  assert.deepEqual(objectsOf(placeObjects(arranged, placed, false)), { A: { x: 0, y: 0 }, B: { x: 3, y: 4 } });
+});
+
+// ---------------------------------------------------------------------------
+// layout (§6)
+// ---------------------------------------------------------------------------
+
+const engine = async (): Promise<LayeredEngine> => (await import('@mermaid-js/core/layout')).layered as unknown as LayeredEngine;
+
+interface Rect {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+const boxOf = (input: LayoutInput, result: LayoutResult, id: string): Rect => {
+  const n = input.nodes.find((x) => x.id === id)!;
+  const c = result.nodes[id];
+  return { x0: c.x - n.width / 2, y0: c.y - n.height / 2, x1: c.x + n.width / 2, y1: c.y + n.height / 2 };
+};
+const overlaps = (a: Rect, b: Rect): boolean => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+/** Whether an axis-aligned leg runs through the inside of a box. */
+const through = (a: Point, b: Point, r: Rect): boolean => {
+  const inner = { x0: r.x0 + 1, y0: r.y0 + 1, x1: r.x1 - 1, y1: r.y1 - 1 };
+  const lo = { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y) };
+  const hi = { x: Math.max(a.x, b.x), y: Math.max(a.y, b.y) };
+  return lo.x < inner.x1 && hi.x > inner.x0 && lo.y < inner.y1 && hi.y > inner.y0;
+};
+
+/** Seven boxes in two columns and the relations between them, a self-reference among them. */
+const ARRANGED: LayoutInput = {
+  seq: 3,
+  routing: 'stepped',
+  nodes: [
+    { id: 'a', width: 160, height: 80 },
+    { id: 'b', width: 160, height: 120 },
+    { id: 'c', width: 160, height: 60 },
+    { id: 'd', width: 180, height: 100 },
+    { id: 'e', width: 160, height: 60 },
+    { id: 'f', width: 160, height: 60 },
+    { id: 'new', width: 150, height: 70 },
+  ],
+  edges: [
+    { id: 'a-d', from: 'a', to: 'd', width: 0, height: 0 },
+    { id: 'b-d', from: 'b', to: 'd', width: 40, height: 16 },
+    { id: 'c-a', from: 'c', to: 'a', width: 0, height: 0 },
+    { id: 'c-e', from: 'c', to: 'e', width: 0, height: 0 },
+    { id: 'e-b', from: 'e', to: 'b', width: 0, height: 0, startLabel: { width: 20, height: 14 }, endLabel: { width: 20, height: 14 } },
+    { id: 'f-f', from: 'f', to: 'f', width: 0, height: 0 },
+    { id: 'd-new', from: 'd', to: 'new', width: 0, height: 0 },
+  ],
+  positions: {
+    a: { x: -100, y: -40 },
+    b: { x: -100, y: 160 },
+    c: { x: -100, y: 400 },
+    d: { x: 300, y: 60 },
+    e: { x: 300, y: 380 },
+    f: { x: 650, y: 400 },
+  },
+};
+
+test('layout: an arranged diagram keeps its boxes, places a new one next to its neighbour and routes around the boxes', async () => {
+  const result = computeLayout(await engine(), ARRANGED);
+  const input = ARRANGED;
+  for (const [id, p] of Object.entries(input.positions!)) {
+    const r = boxOf(input, result, id);
+    assert.deepEqual({ x: r.x0, y: r.y0 }, p, id);
+  }
+  // the new box: 90 pixels right of d, which leads to it, overlapping nothing
+  const placedBox = boxOf(input, result, 'new');
+  assert.equal(placedBox.x0, 300 + 180 + 90);
+  for (const n of input.nodes) if (n.id !== 'new') assert.ok(!overlaps(placedBox, boxOf(input, result, n.id)), `new overlaps ${n.id}`);
+  // the drawing spans the boxes left of and above 0, 0
+  assert.ok(result.left <= -100 - 24 && result.top <= -40 - 24);
+  for (const n of input.nodes) {
+    const r = boxOf(input, result, n.id);
+    assert.ok(r.x0 >= result.left && r.y0 >= result.top && r.x1 <= result.left + result.width && r.y1 <= result.top + result.height, n.id);
+  }
+  for (const e of input.edges) {
+    const p = result.edges[e.id].points;
+    assert.ok(p.length >= 2, e.id);
+    for (let i = 1; i < p.length; i++) {
+      assert.ok(Math.abs(p[i].x - p[i - 1].x) < 0.5 || Math.abs(p[i].y - p[i - 1].y) < 0.5, `${e.id} square`);
+      for (const n of input.nodes) assert.ok(!through(p[i - 1], p[i], boxOf(input, result, n.id)), `${e.id} through ${n.id}`);
+    }
+  }
+  // the sides that face each other: a's right to d's left; b, above e, is entered from below
+  const ad = result.edges['a-d'].points;
+  assert.equal(ad[0].x, boxOf(input, result, 'a').x1);
+  assert.equal(ad[ad.length - 1].x, boxOf(input, result, 'd').x0);
+  const eb = result.edges['e-b'].points;
+  assert.equal(eb[eb.length - 1].x, boxOf(input, result, 'b').x1);
+  // a self-reference loops out of the right side and into the top
+  const ff = result.edges['f-f'].points;
+  const f = boxOf(input, result, 'f');
+  assert.equal(ff[0].x, f.x1);
+  assert.equal(ff[ff.length - 1].y, f.y0);
+  // the label of b-d, and the texts of e-b outside the boxes
+  assert.ok(result.edges['b-d'].label);
+  for (const at of [result.edges['e-b'].startLabel, result.edges['e-b'].endLabel]) {
+    assert.ok(at);
+    for (const n of input.nodes) assert.ok(!overlaps({ x0: at.x - 10, y0: at.y - 7, x1: at.x + 10, y1: at.y + 7 }, boxOf(input, result, n.id)), n.id);
+  }
+});
+
+test('layout: straight and curved lines of an arranged diagram, and boxes without a placed neighbour in a row under the rest', async () => {
+  const run = await engine();
+  const lonely: LayoutInput = {
+    ...ARRANGED,
+    nodes: [...ARRANGED.nodes, { id: 'x', width: 150, height: 50 }, { id: 'y', width: 150, height: 50 }],
+  };
+  for (const routing of ['straight', 'curved'] as const) {
+    const result = computeLayout(run, { ...lonely, routing });
+    for (const e of lonely.edges) assert.ok(result.edges[e.id].points.length >= 2, `${routing} ${e.id}`);
+    const bottom = Math.max(...ARRANGED.nodes.map((n) => boxOf(lonely, result, n.id).y1));
+    const x = boxOf(lonely, result, 'x');
+    const y = boxOf(lonely, result, 'y');
+    assert.ok(x.y0 >= bottom + 90 && y.y0 === x.y0 && y.x0 === x.x1 + 60, routing);
+  }
+  const straight = computeLayout(run, { ...lonely, routing: 'straight' }).edges['a-d'].points;
+  assert.equal(straight.length, 2);
+});
+
+test('layout: the layered layout keeps the boxes of a group inside its frame', async () => {
+  const input: LayoutInput = {
+    seq: 1,
+    routing: 'stepped',
+    nodes: [
+      { id: 'a', width: 150, height: 80 },
+      { id: 'b', width: 150, height: 60 },
+      { id: 'c', width: 150, height: 100 },
+      { id: 'd', width: 150, height: 60 },
+    ],
+    edges: [
+      { id: 'a-c', from: 'a', to: 'c', width: 0, height: 0 },
+      { id: 'c-b', from: 'c', to: 'b', width: 0, height: 0 },
+      { id: 'd-a', from: 'd', to: 'a', width: 0, height: 0 },
+    ],
+    groups: [
+      { name: 'Pair', members: ['a', 'b'], titleWidth: 40 },
+      { name: 'Gone', members: ['zz'], titleWidth: 40 },
+    ],
+  };
+  const result = computeLayout(await engine(), input);
+  assert.equal(result.left, 0);
+  assert.deepEqual(Object.keys(result.groups), ['Pair']);
+  const frame = result.groups.Pair;
+  for (const id of ['a', 'b']) {
+    const r = boxOf(input, result, id);
+    assert.ok(r.x0 >= frame.x + 12 && r.x1 <= frame.x + frame.width - 12 && r.y0 >= frame.y + 36 && r.y1 <= frame.y + frame.height - 12, id);
+  }
+  for (const id of ['c', 'd']) assert.ok(!overlaps(boxOf(input, result, id), { x0: frame.x, y0: frame.y, x1: frame.x + frame.width, y1: frame.y + frame.height }), id);
+});
+
+test('layout: a large arranged diagram routes every line around the boxes, with tight gaps between them', async () => {
+  // a fixed sequence: boxes on a grid with uneven sizes, some only 40 pixels apart, related mostly to near ones
+  let seed = 11;
+  const next = (): number => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const nodes: { id: string; width: number; height: number }[] = [];
+  const positions: Record<string, Point> = {};
+  for (let i = 0; i < 150; i++) {
+    nodes.push({ id: `n${i}`, width: 150 + Math.floor(next() * 100), height: 60 + Math.floor(next() * 200) });
+    positions[`n${i}`] = { x: (i % 12) * 340 + Math.floor(next() * 40), y: Math.floor(i / 12) * 340 + Math.floor(next() * 40) };
+  }
+  const edges = Array.from({ length: 210 }, (_, i) => {
+    const a = Math.floor(next() * 150);
+    const b = next() < 0.7 ? Math.min(149, Math.max(0, a + Math.floor(next() * 6) - 3)) : Math.floor(next() * 150);
+    return { id: `e${i}`, from: `n${a}`, to: `n${b}`, width: 0, height: 0 };
+  });
+  const input: LayoutInput = { seq: 1, routing: 'stepped', endRoom: { portPitch: 20, trackMargin: 30 }, nodes, edges, positions };
+  const started = Date.now();
+  const result = computeLayout(await engine(), input);
+  assert.ok(Date.now() - started < 5000, 'routed in time');
+  for (const e of edges) {
+    const p = result.edges[e.id].points;
+    for (let i = 1; i < p.length; i++) {
+      for (const n of nodes) assert.ok(!through(p[i - 1], p[i], boxOf(input, result, n.id)), `${e.id} through ${n.id}`);
+    }
+  }
+});
