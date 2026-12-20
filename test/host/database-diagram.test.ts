@@ -8,6 +8,8 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type { Diagram } from '../../src/diagram/database-diagram';
+// the module the extension runs: the test hands its panel the messages of a click
+import { panelMessage } from '../../src/diagram/vscode-diagram';
 import { eventually, test } from './harness';
 
 const root = (): vscode.Uri => {
@@ -47,6 +49,79 @@ test('database diagram: Open Database Diagram shows the tables, views and relati
   // the table of db/gen is excluded from the index; the script's table is a node
   assert.deepEqual(shown(d), ['CUSTOMERS', 'INVOICES', 'OPEN_ORDERS', 'ORDERS', 'YEARLY_ORDERS']);
   assert.deepEqual(edges(d), ['foreign-key INVOICES -> ORDERS', 'view-source OPEN_ORDERS -> ORDERS']);
+});
+
+/** Tables of their own for the show and open case: it deletes them, which closes their documents at once. */
+const PARTS = 'db/preview/PARTS.hdbtable';
+const PART_STOCK = 'db/preview/PART_STOCK.hdbtable';
+const PART_STOCK_TEXT = `COLUMN TABLE PART_STOCK (
+  PART_ID INTEGER NOT NULL REFERENCES PARTS (PART_ID),
+  QUANTITY INTEGER
+)
+`;
+
+test('database diagram: a click shows the source in a preview editor and keeps the focus, a double-click opens it', async () => {
+  fs.mkdirSync(path.dirname(fileUri(PARTS).fsPath), { recursive: true });
+  fs.writeFileSync(fileUri(PARTS).fsPath, 'COLUMN TABLE PARTS (PART_ID INTEGER PRIMARY KEY, LABEL NVARCHAR(40))\n');
+  fs.writeFileSync(fileUri(PART_STOCK).fsPath, PART_STOCK_TEXT);
+  // the watcher is the index's to test: the index is built again
+  await vscode.commands.executeCommand('hanasql.rebuildWorkspaceIndex');
+  const partsUri = fileUri(PARTS).toString();
+  const stockUri = fileUri(PART_STOCK).toString();
+  const tabOf = (uri: string): vscode.Tab | undefined =>
+    vscode.window.tabGroups.all.flatMap((g) => g.tabs).find((t) => t.input instanceof vscode.TabInputText && t.input.uri.toString() === uri);
+  const panelActive = (): boolean => {
+    const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+    return input instanceof vscode.TabInputWebview && input.viewType.endsWith('hanasql.databaseDiagram');
+  };
+  // a function: an assertion on the property would narrow it for the rest of the case
+  const active = (): vscode.TextEditor | undefined => vscode.window.activeTextEditor;
+  const editorOf = (uri: string): vscode.TextEditor | undefined => vscode.window.visibleTextEditors.find((e) => e.document.uri.toString() === uri);
+  try {
+    const d = await eventually(async () => {
+      const result = await openDiagram(fileUri('db/preview'));
+      assert.deepEqual(shown(result), ['PARTS', 'PART_STOCK']);
+      return result;
+    });
+    const stock = d?.nodes.find((n) => n.fullName === 'PART_STOCK');
+    const edge = d?.edges[0];
+    assert.ok(stock && edge);
+    // the tabs reach the extension host after the panel
+    await eventually(() => assert.ok(panelActive(), 'the panel is active'));
+
+    // a click on a column row: a preview editor beside the panel, at the column; the panel keeps the focus
+    assert.ok(await panelMessage({ type: 'open', id: stock.id, column: 'QUANTITY', preview: true }), 'the panel takes the message');
+    assert.equal(active(), undefined, 'no editor takes the focus');
+    const shownEditor = editorOf(stockUri);
+    assert.equal(shownEditor && shownEditor.document.getText(shownEditor.selection), 'QUANTITY');
+    assert.notEqual(shownEditor?.viewColumn, vscode.ViewColumn.One);
+    await eventually(() => assert.equal(tabOf(stockUri)?.isPreview, true));
+    assert.ok(panelActive(), 'the panel keeps the focus');
+
+    // a click on the line: its declaration, in the same preview editor
+    await panelMessage({ type: 'openEdge', id: edge.id, preview: true });
+    const declaration = editorOf(stockUri);
+    assert.equal(declaration && declaration.document.offsetAt(declaration.selection.start), edge.start);
+    assert.equal(active(), undefined);
+
+    // a double-click on the header, or Enter: a kept editor at the name, which takes the focus
+    await panelMessage({ type: 'open', id: stock.id, preview: false });
+    const opened = active();
+    assert.equal(opened?.document.uri.toString(), stockUri);
+    assert.equal(opened && opened.document.getText(opened.selection), 'PART_STOCK');
+    await eventually(() => assert.equal(tabOf(stockUri)?.isPreview, false));
+    await eventually(() => assert.ok(!panelActive(), 'the editor is active'));
+  } finally {
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+    // a document the extension opened stays open for minutes after its editor closes, unless its file is deleted
+    // through VS Code; the index test that follows checks that no file of the workspace is open
+    const edit = new vscode.WorkspaceEdit();
+    for (const file of [PARTS, PART_STOCK]) edit.deleteFile(fileUri(file), { ignoreIfNotExists: true });
+    await vscode.workspace.applyEdit(edit);
+    fs.rmSync(path.dirname(fileUri(PARTS).fsPath), { recursive: true, force: true });
+    await eventually(() => assert.ok(!vscode.workspace.textDocuments.some((doc) => [partsUri, stockUri].includes(doc.uri.toString())), 'the tables are closed'));
+    await eventually(async () => assert.deepEqual(shown(await openDiagram()), ['CUSTOMERS', 'INVOICES', 'OPEN_ORDERS', 'ORDERS', 'YEARLY_ORDERS']));
+  }
 });
 
 test('database diagram: Save Diagram writes the shown objects to a file and opens it in the diagram editor', async () => {
