@@ -688,6 +688,114 @@ test('layout: a large arranged diagram routes every line around the boxes, with 
 });
 
 // ---------------------------------------------------------------------------
+// line ends at the columns (§6.3, database-diagram.md §4.4)
+// ---------------------------------------------------------------------------
+
+/** The middle of row `i` of a box: under the header of 42 pixels and 4 more, 18 pixels a row. */
+const row = (i: number): number => 46 + i * 18 + 9;
+
+/**
+ * Three tables whose rows reference row 0 of `c`, a second line between the rows of `t0` and `c`, a box `b` under `c`
+ * that `c` references, a table `z` whose box end faces a row of `c`, and a view `v` that reads `c`.
+ */
+const COLUMN_ENDS: LayoutInput = {
+  seq: 5,
+  routing: 'stepped',
+  headRoom: 22,
+  endRoom: { portPitch: 20, trackMargin: 30 },
+  nodes: [
+    { id: 'c', width: 160, height: 42 + 5 * 18 + 8 },
+    { id: 't0', width: 160, height: 42 + 6 * 18 + 8 },
+    { id: 't1', width: 160, height: 42 + 3 * 18 + 8 },
+    { id: 't2', width: 160, height: 42 + 6 * 18 + 8 },
+    { id: 'b', width: 160, height: 42 + 3 * 18 + 8 },
+    { id: 'z', width: 160, height: 60 },
+    { id: 'v', width: 160, height: 60 },
+  ],
+  edges: [
+    { id: 't0-c', from: 't0', to: 'c', width: 0, height: 0, bothHeads: true, ports: { source: row(2), target: row(0) } },
+    { id: 't1-c', from: 't1', to: 'c', width: 0, height: 0, bothHeads: true, ports: { source: row(1), target: row(0) } },
+    { id: 't2-c', from: 't2', to: 'c', width: 0, height: 0, bothHeads: true, ports: { source: row(4), target: row(0) } },
+    { id: 'again', from: 't0', to: 'c', width: 50, height: 16, bothHeads: true, ports: { source: row(2), target: row(0) } },
+    { id: 'c-b', from: 'c', to: 'b', width: 0, height: 0, bothHeads: true, ports: { source: row(3), target: row(0) } },
+    { id: 'z-c', from: 'z', to: 'c', width: 0, height: 0, bothHeads: true, ports: { target: row(2) } },
+    { id: 'v-c', from: 'v', to: 'c', width: 0, height: 0 },
+  ],
+  positions: {
+    c: { x: 400, y: 200 },
+    t0: { x: 0, y: 0 },
+    t1: { x: 0, y: 200 },
+    t2: { x: 0, y: 330 },
+    b: { x: 410, y: 520 },
+    z: { x: 760, y: 250 },
+    v: { x: 0, y: 600 },
+  },
+};
+
+test('layout: the ends of an arranged diagram at columns meet their rows on the left or right side, with each routing', async () => {
+  const run = await engine();
+  for (const routing of ['stepped', 'curved', 'straight'] as const) {
+    const input = { ...COLUMN_ENDS, routing };
+    const result = computeLayout(run, input);
+    const at = (id: string, end: 'start' | 'end'): Point => {
+      const p = result.edges[id].points;
+      return end === 'start' ? p[0] : p[p.length - 1];
+    };
+    const box = (id: string): Rect => boxOf(input, result, id);
+    // each end at its row, on the side that faces the other box
+    for (const e of input.edges) {
+      for (const [end, offset, id] of [['start', e.ports?.source, e.from], ['end', e.ports?.target, e.to]] as const) {
+        if (offset === undefined) continue;
+        const r = box(id);
+        assert.equal(at(e.id, end).y, r.y0 + offset, `${routing}: ${e.id} at its row of ${id}`);
+        assert.ok([r.x0, r.x1].includes(at(e.id, end).x), `${routing}: ${e.id} on the left or right of ${id}`);
+      }
+    }
+    assert.equal(at('t1-c', 'end').x, box('c').x0, `${routing}: the left side of c faces t1`);
+    assert.equal(at('z-c', 'end').x, box('c').x1, `${routing}: the right side of c faces z`);
+    // b is under c: a row meets no top or bottom side, so both ends are on the right
+    if (routing !== 'straight') assert.deepEqual([at('c-b', 'start').x, at('c-b', 'end').x], [box('c').x1, box('b').x1], routing);
+    // stepped and curved routes stay square and keep out of the boxes
+    if (routing !== 'straight') {
+      for (const e of input.edges) {
+        const p = result.edges[e.id].points;
+        for (let i = 1; i < p.length; i++) {
+          assert.ok(Math.abs(p[i].x - p[i - 1].x) < 0.5 || Math.abs(p[i].y - p[i - 1].y) < 0.5, `${routing}: ${e.id} square`);
+          for (const n of input.nodes) assert.ok(!through(p[i - 1], p[i], box(n.id)), `${routing}: ${e.id} through ${n.id}`);
+        }
+      }
+      // the box end of z faces a row of c: it comes to the row's place, and the line runs straight
+      assert.deepEqual(result.edges['z-c'].points, [{ x: box('z').x0, y: box('c').y0 + row(2) }, at('z-c', 'end')], routing);
+    }
+    // the four lines at row 0 of c share a trunk, and t0's two lines at their start
+    const ends = ['t0-c', 't1-c', 't2-c', 'again'];
+    const trunk = result.trunks?.find((t) => t.edges.length === 4 && ends.every((id) => t.edges.includes(id)));
+    assert.ok(trunk, `${routing}: the trunk at c`);
+    for (const path of trunk.paths) assert.ok(Math.hypot(path[path.length - 1].x - path[0].x, path[path.length - 1].y - path[0].y) >= 20 - 0.5, `${routing}: a trunk of the end room`);
+    assert.ok(result.trunks!.some((t) => t.edges.length === 2 && t.edges.includes('t0-c') && t.edges.includes('again')), `${routing}: the trunk at t0`);
+    const marks = ends.map((id) => result.edges[id].endMark!);
+    marks.forEach((m, i) => {
+      assert.ok(m, `${routing}: the mark of ${ends[i]}`);
+      for (let j = 0; j < i; j++) assert.ok(Math.hypot(m.at.x - marks[j].at.x, m.at.y - marks[j].at.y) >= 8, `${routing}: the marks of ${ends[i]} and ${ends[j]} apart`);
+    });
+    // two lines between the same rows run apart
+    assert.notDeepEqual(result.edges['t0-c'].branch, result.edges.again.branch, routing);
+    const middle = (id: string): Point => result.edges[id].points[Math.floor(result.edges[id].points.length / 2)];
+    assert.notDeepEqual(middle('t0-c'), middle('again'), routing);
+    // the view source has no columns: it meets the box, the end room from the rows of the left side
+    if (routing !== 'straight') {
+      const v = at('v-c', 'end');
+      assert.equal(v.x, box('c').x0, routing);
+      assert.ok(Math.abs(v.y - (box('c').y0 + row(0))) >= 20 - 0.5, `${routing}: the view source at ${v.y}, apart from row 0`);
+    }
+  }
+  // without ports the same input has no trunk, no branch and no mark place
+  const boxed = computeLayout(run, { ...COLUMN_ENDS, edges: COLUMN_ENDS.edges.map(({ ports: _ports, ...e }) => e) });
+  assert.equal(boxed.trunks, undefined);
+  for (const r of Object.values(boxed.edges)) assert.ok(r.branch === undefined && r.startMark === undefined && r.endMark === undefined);
+});
+
+// ---------------------------------------------------------------------------
 // selection rectangle and Select All (§4.1)
 // ---------------------------------------------------------------------------
 
