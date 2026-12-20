@@ -334,7 +334,7 @@ export function routeArranged(
       const points = [sp ?? exitPoint(s, tp ?? tc), tp ?? exitPoint(t, sp ?? sc)];
       routes[e.id] = { points, label: middleOf(points) };
     }
-    return separateRepeats(routable, rects, routes, options);
+    return separateRepeats(routable, rects, routes, options, (e) => portsOf(e).source !== undefined && portsOf(e).target !== undefined);
   }
 
   // the ends on each side of each box, in the order of the other ends (§6.3 Ends)
@@ -378,13 +378,16 @@ export function routeArranged(
     const r = rects.get(node)!;
     const side = all[0].side;
     const vertical = side === 'left' || side === 'right';
-    // the ends at columns are at their rows; the others are spread among themselves
+    // the ends at columns are at their rows; the others are spread among themselves the end room apart, or share one
+    // place when they do not fit (`database-diagram.md` §4.2 Crowded sides)
     const list = all.filter((end) => !end.fixed);
     list.sort((a, b) => (vertical ? a.other.y - b.other.y : a.other.x - b.other.x));
     const length = vertical ? r.y1 - r.y0 : r.x1 - r.x0;
     const middle = vertical ? (r.y0 + r.y1) / 2 : (r.x0 + r.x1) / 2;
-    const n = list.length;
-    const pitch = n > 1 ? Math.max(0, Math.min(options.portPitch, (length - 2 * CORNER) / (n - 1))) : 0;
+    const crowded = list.length > 1 && (length - 2 * CORNER) / (list.length - 1) < options.portPitch - 1e-6;
+    /** How many places the spread ends take. */
+    const n = crowded ? 1 : list.length;
+    const pitch = n > 1 ? options.portPitch : 0;
     // the spread moves along the side, as little as keeps the end room from the ends at columns
     const fixed = all.filter((end) => end.fixed).map((end) => (vertical ? end.at!.y : end.at!.x));
     const lowest = (vertical ? r.y0 : r.x0) + CORNER;
@@ -395,7 +398,7 @@ export function routeArranged(
         const first = middle - ((n - 1) / 2) * pitch + d;
         const last = middle + ((n - 1) / 2) * pitch + d;
         if (first < lowest - 1e-6 || last > highest + 1e-6) return false;
-        return list.every((_, i) => fixed.every((f) => Math.abs(first + i * pitch - f) >= options.portPitch - 1e-6));
+        return Array.from({ length: n }, (_, i) => first + i * pitch).every((at) => fixed.every((f) => Math.abs(at - f) >= options.portPitch - 1e-6));
       };
       for (let d = 0; d <= length; d++) {
         if (fits(d) || fits(-d)) {
@@ -405,16 +408,18 @@ export function routeArranged(
       }
     }
     list.forEach((end, i) => {
-      const along = middle + (i - (n - 1) / 2) * pitch + shift;
+      const along = middle + ((crowded ? 0 : i) - (n - 1) / 2) * pitch + shift;
       end.at =
         side === 'left' ? { x: r.x0, y: along } : side === 'right' ? { x: r.x1, y: along } : side === 'top' ? { x: along, y: r.y0 } : { x: along, y: r.y1 };
+      // a shared place of a crowded side does not move
+      if (crowded) end.fixed = true;
     });
     // every end of the side, in its order along it
     const ordered = list.length === all.length ? list : [...all].sort((a, b) => (vertical ? a.at!.y - b.at!.y : a.at!.x - b.at!.x));
     for (const end of ordered) {
       end.list = ordered;
       // a lone spread end keeps the end room from the ends at columns
-      end.room = n > 1 || list.length === all.length ? pitch : options.portPitch;
+      end.room = n > 1 || (list.length === all.length && !crowded) ? pitch : options.portPitch;
     }
   }
 
@@ -755,24 +760,31 @@ export function routeArranged(
     remember(points);
     routes[e.id] = { points, label: middleOf(points) };
   }
-  return separateRepeats(routable, rects, routes, options);
+  // the lines whose two ends are fixed: at columns, or at the shared places of crowded sides
+  return separateRepeats(routable, rects, routes, options, (e) => !!endsOf.get(e.id)?.every((end) => end.fixed));
 }
 
-/** How far apart the lines between the same two columns run (the edge spacing of the layered layout). */
+/** How far apart the lines between the same two fixed places run (the edge spacing of the layered layout). */
 const REPEAT_GAP = 16;
 
 /**
- * The lines whose two ends are at the same columns as an earlier line's (§6.3 Column ends) run on a parallel track:
- * past the trunk at each end, the line steps across by 16 pixels for each earlier one and runs on, every leg moved
- * across by as much. The ends at columns are on the left or right side, so the legs next to them are horizontal.
+ * The lines whose two ends are at the same fixed places as an earlier line's, at columns or at the shared places of
+ * crowded sides (§6.3 Shared ends), run on a parallel track: past the trunk at each end, the line steps across by 16
+ * pixels for each earlier one and runs on, every leg moved across by as much. The legs next to the ends leave along
+ * the sides' normals.
  */
-function separateRepeats(edges: readonly EdgeEnds[], rects: ReadonlyMap<string, Rect>, routes: Record<string, ArrangedRoute>, options: RouteOptions): Record<string, ArrangedRoute> {
+function separateRepeats(
+  edges: readonly EdgeEnds[],
+  rects: ReadonlyMap<string, Rect>,
+  routes: Record<string, ArrangedRoute>,
+  options: RouteOptions,
+  fixedEnds: (e: EdgeEnds) => boolean
+): Record<string, ArrangedRoute> {
   const seen = new Map<string, number>();
   const at = (p: Point): string => `${Math.round(p.x * 2)},${Math.round(p.y * 2)}`;
   for (const e of edges) {
     const r = routes[e.id];
-    const ports = portsOf(e);
-    if (!r || ports.source === undefined || ports.target === undefined || r.points.length < 2) continue;
+    if (!r || e.from === e.to || !fixedEnds(e) || r.points.length < 2) continue;
     const p = r.points[0];
     const q = r.points[r.points.length - 1];
     const key = `${e.from}|${at(p)}|${e.to}|${at(q)}`;
@@ -780,23 +792,32 @@ function separateRepeats(edges: readonly EdgeEnds[], rects: ReadonlyMap<string, 
     seen.set(key, k + 1);
     if (k === 0) continue;
     const d = REPEAT_GAP * k;
-    const out = (point: Point, box: Rect): number => (Math.abs(point.x - box.x0) < 0.5 ? -1 : 1);
-    const [np, nq] = [out(p, rects.get(e.from)!), out(q, rects.get(e.to)!)];
-    // the trunk of each end stays shared; the line steps across after it
+    /** The normal of the side a point is on. */
+    const normal = (point: Point, box: Rect): Point =>
+      Math.abs(point.x - box.x0) < 0.5 ? NORMAL.left : Math.abs(point.x - box.x1) < 0.5 ? NORMAL.right : Math.abs(point.y - box.y0) < 0.5 ? NORMAL.top : NORMAL.bottom;
+    const [np, nq] = [normal(p, rects.get(e.from)!), normal(q, rects.get(e.to)!)];
+    // the trunk of each end stays shared; the line steps across after it, along the side
     const j = options.portPitch;
+    const step = (n: Point): Point => (n.x !== 0 ? { x: 0, y: d } : { x: d, y: 0 });
+    const [sp, sq] = [step(np), step(nq)];
     const middle = options.routing === 'straight' ? [] : r.points.slice(1, -1);
-    // the legs across the sides move away from the first box, unless that turns a leg next to an end back
-    const beyond = (dx: number): boolean =>
-      middle.length === 0 || ((middle[0].x + dx - (p.x + np * j)) * np > 0 && (middle[middle.length - 1].x + dx - (q.x + nq * j)) * nq > 0);
-    const dx = beyond(np * d) ? np * d : 0;
-    const inner = middle.map((v) => ({ x: v.x + dx, y: v.y + d }));
+    // each leg between moves across by as much: along the sides of both ends, and along the normal of an end where
+    // both ends have it, away from the first box, unless that turns a leg next to an end back
+    const beyond = (v: Point): boolean =>
+      middle.length === 0 ||
+      ((middle[0].x + v.x - (p.x + np.x * j)) * np.x + (middle[0].y + v.y - (p.y + np.y * j)) * np.y > 0 &&
+        (middle[middle.length - 1].x + v.x - (q.x + nq.x * j)) * nq.x + (middle[middle.length - 1].y + v.y - (q.y + nq.y * j)) * nq.y > 0);
+    const across = { x: Math.max(sp.x, sq.x), y: Math.max(sp.y, sq.y) };
+    const away = { x: across.x === 0 ? np.x * d : across.x, y: across.y === 0 ? np.y * d : across.y };
+    const shift = beyond(away) ? away : across;
+    const inner = middle.map((v) => ({ x: v.x + shift.x, y: v.y + shift.y }));
     const points = simplify([
       p,
-      { x: p.x + np * j, y: p.y },
-      { x: p.x + np * j, y: p.y + d },
+      { x: p.x + np.x * j, y: p.y + np.y * j },
+      { x: p.x + np.x * j + sp.x, y: p.y + np.y * j + sp.y },
       ...inner,
-      { x: q.x + nq * j, y: q.y + d },
-      { x: q.x + nq * j, y: q.y },
+      { x: q.x + nq.x * j + sq.x, y: q.y + nq.y * j + sq.y },
+      { x: q.x + nq.x * j, y: q.y + nq.y * j },
       q,
     ]);
     routes[e.id] = { points, label: middleOf(points) };

@@ -408,7 +408,7 @@ body.vscode-high-contrast-light .node:focus .node-body {
   stroke: var(--vscode-foreground);
 }
 
-/* carries a composition's diamond where the mark of a shared end starts */
+/* carries a composition's diamond or a view source's arrowhead where the mark of a shared end starts */
 .mark-anchor {
   fill: none;
   stroke: none;
