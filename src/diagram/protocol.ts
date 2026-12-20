@@ -75,6 +75,11 @@ export type ToWebview =
       /** A file of a newer format: nothing can be changed. */
       readonly readOnly: boolean;
     }
+  /**
+   * Whether Undo and Redo can act, after each `diagram` (`database-diagram-file.md` §4.4): a file's editor sends both,
+   * as VS Code does not tell whether its document has anything to undo.
+   */
+  | { readonly type: 'history'; readonly undo: boolean; readonly redo: boolean }
   /** `clear` takes the drawing away: the file cannot be read, or the index is off. */
   | { readonly type: 'status'; readonly text: string; readonly clear?: true }
   /** Asks for the positions of the boxes, for Save Diagram: the webview answers with `save`. */

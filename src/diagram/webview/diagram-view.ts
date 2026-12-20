@@ -1153,6 +1153,12 @@ interface Box {
       }
       return;
     }
+    if (m.type === 'history') {
+      // the keys still post their message; the extension ignores it (database-diagram-file.md §4.4)
+      $<HTMLButtonElement>('undo').disabled = !m.undo;
+      $<HTMLButtonElement>('redo').disabled = !m.redo;
+      return;
+    }
     if (m.type === 'collect') {
       post({ type: 'save', placed: placedPositions() });
       return;

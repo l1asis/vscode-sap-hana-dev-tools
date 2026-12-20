@@ -113,6 +113,17 @@ const nonce = (): string => {
 };
 
 type ViewMove = Extract<ToWebview, { type: 'diagram' }>['view'];
+type History = Omit<Extract<ToWebview, { type: 'history' }>, 'type'>;
+type MessageListener = (m: ToWebview, mode: 'panel' | 'file') => void;
+
+/** Who hears the messages of every diagram view (`onDiagramMessage`). */
+const listeners = new Set<MessageListener>();
+
+/** Reports every message a diagram view sends its webview, with the view's mode: the host tests read them. */
+export function onDiagramMessage(listener: MessageListener): vscode.Disposable {
+  listeners.add(listener);
+  return new vscode.Disposable(() => listeners.delete(listener));
+}
 
 /** The arrangement of a resolved file, as the webview reads it. */
 const arrangementOf = (r: ResolvedDiagramFile): DiagramArrangement => ({
@@ -180,6 +191,8 @@ abstract class DiagramView {
   protected abstract commit(file: DiagramFile, view: ViewMove): Promise<void>;
   protected abstract undo(): Promise<void>;
   protected abstract redo(): Promise<void>;
+  /** Whether Undo and Redo can act (`database-diagram-file.md` §4.4). */
+  protected abstract history(): History;
   /** Save Diagram from the toolbar, with the positions the layout gave. */
   protected abstract saveFromToolbar(placed: Readonly<Record<string, Point>>): Promise<void>;
   /** Whole Workspace (§4.6). */
@@ -246,6 +259,7 @@ abstract class DiagramView {
         mode: this.mode,
         readOnly: !!state.readOnly,
       });
+      this.post({ type: 'history', ...this.history() });
       if (state.readOnly) this.post({ type: 'status', text: NEWER_FILE });
       this.nextView = { keep: true };
     }
@@ -258,6 +272,7 @@ abstract class DiagramView {
 
   protected post(m: ToWebview): void {
     void this.panel.webview.postMessage(m);
+    for (const listener of listeners) listener(m, this.mode);
   }
 
   /** The positions of the boxes the layout placed, from the webview; `undefined` when it does not answer. */
@@ -551,6 +566,10 @@ class DiagramPanel extends DiagramView {
     this.refresh();
   }
 
+  protected history(): History {
+    return { undo: this.past.length > 0, redo: this.future.length > 0 };
+  }
+
   protected async showWorkspace(): Promise<void> {
     this.setScope({});
   }
@@ -623,6 +642,11 @@ class DiagramFileEditor extends DiagramView {
 
   protected async redo(): Promise<void> {
     await vscode.commands.executeCommand('redo');
+  }
+
+  /** Both: VS Code does not tell an extension whether the document has anything to undo or redo. */
+  protected history(): History {
+    return { undo: true, redo: true };
   }
 
   protected async showWorkspace(file: DiagramFile): Promise<void> {

@@ -116,8 +116,14 @@ body {
   cursor: pointer;
 }
 
-.toolbar button:hover {
+.toolbar button:hover:enabled {
   background: var(--vscode-button-secondaryHoverBackground, var(--vscode-button-hoverBackground));
+}
+
+/* an action that cannot act now: Undo and Redo (database-diagram-file.md §4.4) */
+.toolbar button:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 /* the icons of §4.8: VS Code's icon font, in the text color of the button */
@@ -137,8 +143,8 @@ body.vscode-high-contrast-light .toolbar button {
   border-color: var(--vscode-contrastBorder, currentColor);
 }
 
-body.vscode-high-contrast .toolbar button:hover,
-body.vscode-high-contrast-light .toolbar button:hover {
+body.vscode-high-contrast .toolbar button:hover:enabled,
+body.vscode-high-contrast-light .toolbar button:hover:enabled {
   outline: 1px dashed var(--vscode-contrastActiveBorder, currentColor);
   outline-offset: -3px;
 }
