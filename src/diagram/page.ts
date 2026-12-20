@@ -7,6 +7,19 @@ import { NODE_KINDS, RELATION_KINDS, type DiagramNodeKind } from './database-dia
 
 /** The bundled layout script (`scripts/build-diagram-layout.js`), in the extension. */
 export const LAYOUT_PATH = 'out/src/diagram/webview/layout-bundle.js';
+/** The style sheet of VS Code's icon font, which loads the font next to it (§4.8). */
+export const CODICONS_PATH = 'node_modules/@vscode/codicons/dist/codicon.css';
+/** The tab icon of the diagram's panel and file editor (§1), by theme kind. */
+export const DIAGRAM_ICON = { light: 'resources/diagram/database-diagram.svg', dark: 'resources/diagram/database-diagram-dark.svg' } as const;
+
+/** An icon of the toolbar (§4.8): decoration only, the button carries the name. */
+const icon = (name: string): string => `<span class="codicon codicon-${name}" aria-hidden="true"></span>`;
+/** A button that an icon names without doubt: the icon alone, its name in `aria-label`, what it does in the tooltip. */
+const iconButton = (id: string, name: string, label: string, title: string, attrs = ''): string =>
+  `<button id="${id}" class="icon" aria-label="${label}" title="${title}"${attrs}>${icon(name)}</button>`;
+/** A button with an icon and its words, which are its name; the webview may change the words. */
+const wordButton = (id: string, name: string, words: string, attrs = ''): string =>
+  `<button id="${id}"${attrs}>${icon(name)}<span class="label">${words}</span></button>`;
 
 const KIND_LABELS: Readonly<Record<DiagramNodeKind, string>> = {
   table: 'Tables',
@@ -45,6 +58,7 @@ export function diagramPage({ cspSource, nonce: n, resource }: PageOptions): str
 <meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${cspSource}; font-src ${cspSource}; img-src ${cspSource} data:; script-src 'nonce-${n}'; connect-src ${cspSource}; worker-src blob:;">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="${resource(CODICONS_PATH)}">
 <link rel="stylesheet" href="${resource('resources/diagram/diagram.css')}">
 <title>Database Diagram</title>
 </head>
@@ -62,34 +76,33 @@ export function diagramPage({ cspSource, nonce: n, resource }: PageOptions): str
     <label>Cardinality <select id="cardinality" aria-label="Cardinality"><option value="symbols">Symbols</option><option value="text">Text</option></select></label>
   </div>
   <div class="group">
-    <button id="workspace" hidden>Whole Workspace</button>
-    <button id="reset" hidden>Reset Expansion</button>
-    <button id="fit" title="Fit to window (0)">Fit</button>
-    <button id="zoom-in" title="Zoom in (+)" aria-label="Zoom in">+</button>
-    <button id="zoom-out" title="Zoom out (-)" aria-label="Zoom out">&#8722;</button>
-    <button id="export-svg">Export SVG</button>
-    <button id="export-mermaid">Export Mermaid</button>
+    ${wordButton('workspace', 'root-folder', 'Whole Workspace', ' hidden')}
+    ${wordButton('reset', 'collapse-all', 'Reset Expansion', ' hidden')}
+    ${iconButton('fit', 'screen-full', 'Fit', 'Fit the diagram to the window (0)')}
+    ${iconButton('zoom-in', 'zoom-in', 'Zoom in', 'Zoom in (+)')}
+    ${iconButton('zoom-out', 'zoom-out', 'Zoom out', 'Zoom out (-)')}
+    ${iconButton('export', 'export', 'Export&#8230;', 'Export the diagram as SVG, Mermaid or Markdown')}
   </div>
   <div class="group" id="modes" role="group" aria-label="Mode" hidden>
-    <button id="mode-view" class="mode" aria-pressed="true" title="Look at the diagram: a click shows an object in a preview editor and keeps the focus here, a double-click opens it, a drag pans">View</button>
-    <button id="mode-arrange" class="mode" aria-pressed="false" title="Arrange the diagram: a click selects a box, a drag moves it, a double-click opens it; a click on a line shows its declaration">Arrange</button>
+    ${wordButton('mode-view', 'inspect', 'View', ' class="mode" aria-pressed="true" title="Look at the diagram: a click shows an object in a preview editor and keeps the focus here, a double-click opens it, a drag pans"')}
+    ${wordButton('mode-arrange', 'move', 'Arrange', ' class="mode" aria-pressed="false" title="Arrange the diagram: a click selects a box, a drag moves it, a double-click opens it; a click on a line shows its declaration"')}
   </div>
   <div class="group" id="history-tools" hidden>
-    <button id="undo" title="Undo (Ctrl+Z)">Undo</button>
-    <button id="redo" title="Redo (Ctrl+Shift+Z)">Redo</button>
-    <button id="save" title="Save the diagram in a file of the workspace" hidden>Save Diagram&#8230;</button>
+    ${iconButton('undo', 'discard', 'Undo', 'Undo (Ctrl+Z)')}
+    ${iconButton('redo', 'redo', 'Redo', 'Redo (Ctrl+Shift+Z)')}
+    ${iconButton('save', 'save', 'Save Diagram&#8230;', 'Save the diagram in a file of the workspace', ' hidden')}
   </div>
   <div class="group" id="arrange-tools" hidden>
-    <button id="auto-layout" title="Lay the diagram out automatically again. The positions you gave the boxes are dropped; Undo brings them back.">Auto Layout</button>
-    <button id="show-hidden" hidden>Show Hidden</button>
-    <button id="remove-missing" title="Remove the saved objects that the workspace no longer has" hidden>Remove Missing</button>
+    ${iconButton('auto-layout', 'type-hierarchy-sub', 'Auto Layout', 'Lay the diagram out automatically again. The positions you gave the boxes are dropped; Undo brings them back.')}
+    ${wordButton('show-hidden', 'eye', 'Show Hidden', ' hidden')}
+    ${wordButton('remove-missing', 'clear-all', 'Remove Missing', ' title="Remove the saved objects that the workspace no longer has" hidden')}
   </div>
   <div class="group" id="selection-tools" hidden>
     <span id="selection-count" aria-live="polite"></span>
-    <button id="hide" title="Hide the selected objects (Delete)">Hide</button>
-    <button id="columns" title="Collapse or show the columns (C)">Columns</button>
-    <button id="group" title="Put the selected objects in a group (G)">Group&#8230;</button>
-    <button id="ungroup" title="Take the selected objects out of their groups (Shift+G)" hidden>Ungroup</button>
+    ${iconButton('hide', 'eye-closed', 'Hide', 'Hide the selected objects (Delete)')}
+    ${wordButton('columns', 'fold', 'Columns', ' title="Collapse or show the columns (C)"')}
+    ${wordButton('group', 'group-by-ref-type', 'Group&#8230;', ' title="Put the selected objects in a group (G)"')}
+    ${wordButton('ungroup', 'ungroup-by-ref-type', 'Ungroup', ' title="Take the selected objects out of their groups (Shift+G)" hidden')}
   </div>
 </header>
 <div id="status" role="status" aria-live="polite">Reading the workspace&#8230;</div>

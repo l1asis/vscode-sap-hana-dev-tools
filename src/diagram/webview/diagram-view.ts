@@ -977,8 +977,7 @@ interface Box {
   $('zoom-out').addEventListener('click', () => zoomBy(1 / 1.2));
   $('workspace').addEventListener('click', () => edit({ kind: 'showWorkspace' }));
   $('reset').addEventListener('click', () => edit({ kind: 'resetExpansion' }));
-  $('export-mermaid').addEventListener('click', () => post({ type: 'exportMermaid' }));
-  $('export-svg').addEventListener('click', () => post({ type: 'exportSvg', svg: exportSvg() }));
+  $('export').addEventListener('click', () => post({ type: 'export', svg: exportSvg() }));
   $('undo').addEventListener('click', () => post({ type: 'undo' }));
   $('redo').addEventListener('click', () => post({ type: 'redo' }));
   $('auto-layout').addEventListener('click', () => edit({ kind: 'autoLayout' }));
@@ -1023,12 +1022,13 @@ interface Box {
     $('history-tools').hidden = readOnly || !diagram;
     $('save').hidden = host !== 'panel';
     $('arrange-tools').hidden = !arrange || !diagram;
+    // the words change, the icon stays (§4.8)
     const hidden = $('show-hidden');
     hidden.hidden = arrangement.hidden === 0;
-    hidden.textContent = `Show Hidden (${arrangement.hidden})`;
+    hidden.querySelector('.label')!.textContent = `Show Hidden (${arrangement.hidden})`;
     const missing = $('remove-missing');
     missing.hidden = arrangement.missingCount === 0;
-    missing.textContent = `Remove Missing (${arrangement.missingCount})`;
+    missing.querySelector('.label')!.textContent = `Remove Missing (${arrangement.missingCount})`;
     const ids = targets();
     $('selection-tools').hidden = !arrange || ids.length === 0;
     $('selection-count').textContent = `${ids.length} selected`;

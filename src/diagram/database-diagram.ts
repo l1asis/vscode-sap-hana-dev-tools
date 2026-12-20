@@ -623,3 +623,23 @@ export function diagramToMermaid(diagram: Diagram): string {
   }
   return `${lines.join('\n')}\n`;
 }
+
+/** A format of Export… (§5): the SVG picture, the Mermaid text, or that text in a Markdown code fence. */
+export type ExportFormat = 'svg' | 'mermaid' | 'markdown';
+
+/** The file types that the save dialog of Export… offers, in its order, with their extensions and formats (§5). */
+export const EXPORT_FILE_TYPES: readonly { readonly name: string; readonly extensions: readonly string[]; readonly format: ExportFormat }[] = [
+  { name: 'SVG', extensions: ['svg'], format: 'svg' },
+  { name: 'Mermaid', extensions: ['mmd'], format: 'mermaid' },
+  { name: 'Markdown with Mermaid', extensions: ['md', 'markdown'], format: 'markdown' },
+];
+
+/**
+ * The format of a path that the save dialog of Export… gave, by its extension in any letter case (§5). A path with
+ * none of the extensions, as a dialog without file types may give, gets `.svg` and the SVG.
+ */
+export function exportFormat(path: string): { readonly format: ExportFormat; readonly path: string } {
+  const ext = /\.([^./\\]+)$/.exec(path)?.[1].toLowerCase();
+  const type = EXPORT_FILE_TYPES.find((t) => ext !== undefined && t.extensions.includes(ext));
+  return type ? { format: type.format, path } : { format: 'svg', path: `${path}.svg` };
+}

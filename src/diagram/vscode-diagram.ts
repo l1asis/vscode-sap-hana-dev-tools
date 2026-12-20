@@ -8,8 +8,10 @@ import type { IndexedObject } from '../analyzer/schema-index';
 import type { WorkspaceSchemaIndex } from '../sql/vscode-schema-index';
 import {
   DEFAULT_MAX_NODES,
+  EXPORT_FILE_TYPES,
   diagramFolders,
   diagramToMermaid,
+  exportFormat,
   nodesOfFile,
   schemaGraph,
   type Diagram,
@@ -45,7 +47,7 @@ import {
   type ResolvedDiagramFile,
 } from './diagram-file';
 import type { Point } from './layout';
-import { diagramPage } from './page';
+import { CODICONS_PATH, DIAGRAM_ICON, diagramPage } from './page';
 import type { DiagramArrangement, DiagramEdit, DiagramStyle, FromWebview, ToWebview } from './protocol';
 
 export const OPEN_DIAGRAM_COMMAND = 'hanasql.openDatabaseDiagram';
@@ -139,14 +141,17 @@ abstract class DiagramView {
     extensionUri: vscode.Uri,
     protected readonly host: () => WorkspaceSchemaIndex | undefined
   ) {
+    const at = (p: string): vscode.Uri => vscode.Uri.joinPath(extensionUri, ...p.split('/'));
     panel.webview.options = {
       enableScripts: true,
-      localResourceRoots: [vscode.Uri.joinPath(extensionUri, 'resources', 'diagram'), vscode.Uri.joinPath(extensionUri, 'out', 'src', 'diagram', 'webview')],
+      localResourceRoots: [at('resources/diagram'), at('out/src/diagram/webview'), at(CODICONS_PATH.slice(0, CODICONS_PATH.lastIndexOf('/')))],
     };
+    // also in a diagram file's tab, where it takes the place of the file icon theme's (`database-diagram-file.md` §5)
+    panel.iconPath = { light: at(DIAGRAM_ICON.light), dark: at(DIAGRAM_ICON.dark) };
     panel.webview.html = diagramPage({
       cspSource: panel.webview.cspSource,
       nonce: nonce(),
-      resource: (p) => panel.webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, ...p.split('/'))).toString(),
+      resource: (p) => panel.webview.asWebviewUri(at(p)).toString(),
     });
     const h = host();
     this.built = h?.isEnabled() ? h.whenBuilt() : Promise.resolve();
@@ -375,8 +380,11 @@ abstract class DiagramView {
     return 'file' in s ? s.file : undefined;
   }
 
-  /** A message of the webview; `panelMessage` sends one too. */
-  async receive(m: FromWebview): Promise<void> {
+  /**
+   * A message of the webview; `panelMessage` sends one too. `exportTo` is the file an export writes, in place of the
+   * file the save dialog gives (the host tests).
+   */
+  async receive(m: FromWebview, exportTo?: vscode.Uri): Promise<void> {
     switch (m.type) {
       case 'ready':
         this.ready = true;
@@ -409,11 +417,8 @@ abstract class DiagramView {
         if (edge?.file) await this.reveal(edge.file, edge.start, edge.end, m.preview);
         break;
       }
-      case 'exportMermaid':
-        if (this.resolved) await exportText(diagramToMermaid(this.resolved.diagram), 'mermaid');
-        break;
-      case 'exportSvg':
-        await exportText(m.svg, 'svg');
+      case 'export':
+        await exportDiagram(m.svg, this.resolved?.diagram, exportTo);
         break;
     }
   }
@@ -654,19 +659,31 @@ async function chooseTarget(title: string | undefined, folderFilter: string): Pr
   }
 }
 
-/** Asks where to save an export and writes it (§5). */
-async function exportText(content: string, format: 'svg' | 'mermaid'): Promise<void> {
+/**
+ * Export… (§5): asks for a file, one file type per format, and writes the format that the file's extension picks:
+ * the SVG of the webview, or the Mermaid text of the diagram, bare or in a Markdown code fence. `target` stands in
+ * for the dialog.
+ */
+async function exportDiagram(svg: string, diagram: Diagram | undefined, target?: vscode.Uri): Promise<void> {
   const folder = vscode.workspace.workspaceFolders?.[0]?.uri;
-  const name = format === 'svg' ? 'database-diagram.svg' : 'database-diagram.mmd';
-  const target = await vscode.window.showSaveDialog({
-    ...(folder ? { defaultUri: vscode.Uri.joinPath(folder, name) } : {}),
-    filters: format === 'svg' ? { SVG: ['svg'] } : { Mermaid: ['mmd'], Markdown: ['md'] },
-    saveLabel: 'Export',
-  });
-  if (!target) return;
-  const text = format === 'mermaid' && /\.md$/i.test(target.path) ? `\`\`\`mermaid\n${content}\`\`\`\n` : content;
-  await vscode.workspace.fs.writeFile(target, new TextEncoder().encode(text));
-  void vscode.window.showInformationMessage(`Exported the diagram to ${target.path.split('/').pop()}.`);
+  const chosen =
+    target ??
+    (await vscode.window.showSaveDialog({
+      ...(folder ? { defaultUri: vscode.Uri.joinPath(folder, 'database-diagram.svg') } : {}),
+      filters: Object.fromEntries(EXPORT_FILE_TYPES.map((t) => [t.name, [...t.extensions]])),
+      saveLabel: 'Export',
+    }));
+  if (!chosen) return;
+  const { format, path } = exportFormat(chosen.path);
+  const uri = chosen.with({ path });
+  let text = svg;
+  if (format !== 'svg') {
+    if (!diagram) return;
+    const mermaid = diagramToMermaid(diagram);
+    text = format === 'markdown' ? `\`\`\`mermaid\n${mermaid}\`\`\`\n` : mermaid;
+  }
+  await vscode.workspace.fs.writeFile(uri, new TextEncoder().encode(text));
+  void vscode.window.showInformationMessage(`Exported the diagram to ${path.split('/').pop()}.`);
 }
 
 /** The objects a command shows from an editor or a file of the Explorer (§1). */
@@ -688,11 +705,12 @@ async function objectsToShow(graph: () => SchemaGraph, uri: vscode.Uri | undefin
 
 /**
  * Hands the panel of Open and Show in Database Diagram a message as its webview sends it, and resolves when the
- * panel has handled it: the host tests click with it. `false` when there is no panel.
+ * panel has handled it: the host tests click with it. An `export` writes `exportTo` without a save dialog. `false`
+ * when there is no panel.
  */
-export async function panelMessage(m: FromWebview): Promise<boolean> {
+export async function panelMessage(m: FromWebview, exportTo?: vscode.Uri): Promise<boolean> {
   const panel = DiagramPanel.open;
-  await panel?.receive(m);
+  await panel?.receive(m, exportTo);
   return panel !== undefined;
 }
 
