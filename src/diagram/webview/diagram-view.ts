@@ -498,7 +498,7 @@ interface Box {
       text(box.collapsed ? `▸ ${rest} ${firstRows(n) > 0 ? 'more ' : ''}column${rest === 1 ? '' : 's'}` : '▴ fewer columns', { x: PAD, y: 13 }, more);
       more.addEventListener('click', (ev) => {
         ev.stopPropagation();
-        toggleAllColumns(id);
+        toggleAllColumns(id, true);
       });
       rowY += ROW_HEIGHT;
     }
@@ -532,9 +532,17 @@ interface Box {
   }
 
   /** All columns of a long list or a system view, or its first ones again (§4.3). */
-  function toggleAllColumns(id: string): void {
+  function toggleAllColumns(id: string, fromRow = false): void {
     focusedId = id;
-    edit({ kind: 'columns', ids: [id], value: boxes.get(id)?.choice === 'all' ? undefined : 'all' }, anchorOf([id]));
+    const box = boxes.get(id);
+    const closing = box?.choice === 'all';
+    let anchor = anchorOf([id]);
+    // `▴ fewer columns` closes the list: the `▸` row of the closed box takes the place of the clicked row (§4.5)
+    if (anchor && box && closing && fromRow) {
+      const rowsAbove = box.node.columns.length - firstRows(box.node);
+      anchor = { ...anchor, y: anchor.y + rowsAbove * ROW_HEIGHT * view.k };
+    }
+    edit({ kind: 'columns', ids: [id], value: closing ? undefined : 'all' }, anchor);
   }
 
   /**
@@ -547,7 +555,7 @@ interface Box {
     return corner ? { id: id!, x: corner.x * view.k + view.x, y: corner.y * view.k + view.y } : undefined;
   }
 
-  /** Pans so that the corner of the box of `a` is where it was, and as much of the box shows as fits (§4.5). */
+  /** Pans so that the corner of the box of `a` is at its point, and as much of the box shows as fits (§4.5). */
   function keepInPlace(a: BoxAnchor): void {
     const corner = cornerOf(a.id);
     const box = boxes.get(a.id);

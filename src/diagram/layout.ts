@@ -660,16 +660,18 @@ export const ANCHOR_MARGIN = 8;
 
 /**
  * The view after the columns of a box opened or closed (`database-diagram.md` §4.5): at the zoom of `view`, the top
- * left corner of `box` (in the new layout) at `at` on a panel of `panel`'s size, where it was before; then panned left
- * and up by what the box lacks to fit, at most until the corner is `ANCHOR_MARGIN` from the edges.
+ * left corner of `box` (in the new layout) at `at` on a panel of `panel`'s size. Then, along each axis, a box that fits
+ * comes wholly into view by the least pan; one that does not gets its corner `ANCHOR_MARGIN` from the edge when it was
+ * farther in, so that it shows as far as the panel allows from its header.
  */
 export function anchoredView(view: ViewTransform, box: Frame, at: Point, panel: { readonly width: number; readonly height: number }): ViewTransform {
   const { k } = view;
-  /** How far to pan back along one axis: what the box lacks, at most the room before the corner. */
-  const back = (corner: number, size: number, room: number): number => Math.max(0, Math.min(corner + size * k - room, corner - ANCHOR_MARGIN));
-  const dx = back(at.x, box.width, panel.width);
-  const dy = back(at.y, box.height, panel.height);
-  return { k, x: at.x - dx - box.x * k, y: at.y - dy - box.y * k };
+  /** Where the corner goes along one axis. */
+  const place = (corner: number, size: number, room: number): number => {
+    const last = room - size * k;
+    return last >= ANCHOR_MARGIN ? Math.min(Math.max(corner, ANCHOR_MARGIN), last) : Math.min(corner, ANCHOR_MARGIN);
+  };
+  return { k, x: place(at.x, box.width, panel.width) - box.x * k, y: place(at.y, box.height, panel.height) - box.y * k };
 }
 
 /** What the bundled script sets as `globalThis.databaseDiagramLayout`, for the page and its worker. */
