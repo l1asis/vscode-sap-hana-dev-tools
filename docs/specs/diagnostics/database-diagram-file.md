@@ -131,23 +131,38 @@ Every write (§4.3) first brings `objects` in line with the diagram, under the c
 
 ## 4. Arranging
 
-### 4.1 Actions
+### 4.1 Modes and Actions
+
+The toolbar's **View** and **Arrange** buttons (`aria-pressed`) choose what the mouse and the keys do. Each webview keeps its mode while it lives (`setState`), starting in View; the file does not hold it. A read-only file (§2.1) has no mode buttons and stays in View. A later Edit mode, for changing tables and relations, joins them.
+
+| Input | View | Arrange |
+| :--- | :--- | :--- |
+| Click a header, a column row or a line | Opens it (`database-diagram.md` §4.6) | A header or a row selects the box alone; `Ctrl`/`Cmd` adds it or takes it away. A line opens its declaration. |
+| Click a group title | — | Selects its boxes (`Ctrl`/`Cmd` adds them) |
+| Click the background | — | Clears the selection |
+| Double-click a box, a row, a group title | — | Opens the object or the column; renames the group |
+| Drag a box or a group title | Pans | Moves (below) |
+| `+<n>`, `▸ … more columns` | Expand, show all columns | The same |
+| Arrow keys | Move the focus | Move the focus and select that box alone; `Ctrl`/`Cmd`+`Space` adds the focused box or takes it away |
+| The keys and buttons of the actions below | — | As listed |
+
+Switching to View clears the selection. **Undo**, **Redo** and **Save Diagram…** work in both modes, and so do the filters, the expansions and the long lists of `database-diagram.md` §4.3, which are edits too (§4.3).
 
 | Action | Mouse | Key | Edit |
 | :--- | :--- | :--- | :--- |
-| Select | `Ctrl`/`Cmd`+click a box; click a group title for its boxes (`Ctrl`/`Cmd` adds them) | `Enter` on a group title | none; `Escape` or a click on the background clears the selection |
-| Move | Drag a box (all selected boxes when it is selected), or a group title (its boxes) | `Alt`+`Arrow` moves the selection, else the focused box, by 10 pixels (`Alt`+`Shift`+`Arrow`: 1) | `x`, `y` of the moved objects (§4.2) |
+| Select | Click a box; `Ctrl`/`Cmd`+click adds it or takes it away; click a group title for its boxes | Arrow keys, `Ctrl`/`Cmd`+`Space`; `Enter` on a group title | none; `Escape` or a click on the background clears the selection |
+| Move | Drag a box (all selected boxes when it is selected), or a group title (its boxes) | `Alt`+`Arrow` moves the selection by 10 pixels (`Alt`+`Shift`+`Arrow`: 1) | `x`, `y` of the moved objects (§4.2) |
 | Hide | **Hide** | `Delete`, `H` | `hidden`; on a missing box, its entry is removed |
 | Show hidden objects | **Show Hidden (n)** | — | `hidden` removed from every object |
 | Columns | **Columns** | `C` | `none` ↔ the default; `Space` on a long list: `all` ↔ the default |
 | Group | **Group…** | `G` | asks `Name of the group` (input box; an existing name adds to that group); the objects leave other groups |
 | Ungroup | **Ungroup** | `Shift`+`G` | the objects leave their groups; a group without objects is gone |
 | Rename a group | Double-click its title | `F2` on a selected title | asks for the new name; a taken name is refused |
-| Arrange | **Arrange** | — | every `x`, `y` removed: the layered layout of `database-diagram.md` §4.2 runs again |
+| Auto layout | **Auto Layout** | — | every `x`, `y` removed: the layered layout of `database-diagram.md` §4.2 runs again. The tooltip says that the positions are dropped and that Undo brings them back. |
 | Remove missing | **Remove Missing (n)** | — | every missing key removed from `objects` and `groups` |
 | Undo, Redo | **Undo**, **Redo** | `Ctrl`/`Cmd`+`Z`, `Ctrl`/`Cmd`+`Shift`+`Z`, `Ctrl`+`Y` | §4.4 |
 
-The selection actions apply to the selected boxes, else to the focused box; their buttons show while one of them is. A drag of 4 pixels or less is a click. A click on a header still opens the object (`database-diagram.md` §4.6) unless `Ctrl`/`Cmd` is held.
+The actions of this table, but Undo and Redo, are Arrange mode's. The selection actions apply to the selected boxes, else to the box that has the keyboard focus; their buttons show, after `<n> selected`, while there is one. A drag of 4 pixels or less is a click.
 
 ### 4.2 Positions
 

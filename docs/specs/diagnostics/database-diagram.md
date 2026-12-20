@@ -189,7 +189,7 @@ The status line under the toolbar reads `<n> object[s], <m> relation[s]`; for an
 
 - **Page:** Content Security Policy `default-src 'none'`; styles, fonts and images from the extension only; scripts only with the page's nonce; `connect-src` the extension's resources (to read the layout bundle for the worker); `worker-src blob:`. No remote resource.
 - **Resources:** `localResourceRoots` are `resources/diagram/` and `out/src/diagram/webview/`. The page loads the layout bundle (§4.2), a classic script, and `diagram-view.js`, a CommonJS module that imports types only; the page defines `exports` before it.
-- **State:** the webview is not kept while hidden. It saves its zoom and pan (`setState`), and asks for the diagram again when it is shown (`ready`). The column lists, positions, hidden objects and groups are the arrangement of the diagram, which the extension keeps (`database-diagram-file.md` §4).
+- **State:** the webview is not kept while hidden. It saves its zoom, pan and mode (`setState`), and asks for the diagram again when it is shown (`ready`). The column lists, positions, hidden objects and groups are the arrangement of the diagram, which the extension keeps (`database-diagram-file.md` §4).
 
 ### 4.2 Layout
 
@@ -255,13 +255,13 @@ A composition also has a filled diamond at its source, and a mark of its source 
 
 | Action | Effect |
 | :--- | :--- |
-| Click a header | Opens the object's file at its name, in the other editor group than the panel's. A Classic object named by its file opens at the start of the file. |
+| Click a header (View mode, `database-diagram-file.md` §4.1) | Opens the object's file at its name, in the other editor group than the panel's. A Classic object named by its file opens at the start of the file. |
 | Click a column row | Opens the file at the column's name; at the object's name when the column has no position. |
 | Click a line | Opens the declaration of the relation. |
 | Click `+<n>` | Expands the node (§3.3). |
 | Click `▸ … more columns` / `▴ fewer columns` | Shows all columns or the first 10, and lays the diagram out again. |
-| Drag | On the background: pans. On a box or a group title: moves it (`database-diagram-file.md` §4.1). A drag of more than 4 pixels opens nothing. |
-| `Ctrl`/`Cmd`+click, Hide, Columns, Group…, Ungroup, Arrange, Show Hidden, Remove Missing, Undo, Redo, Save Diagram… | `database-diagram-file.md` §4, §5. |
+| Drag | Pans; in Arrange mode a drag on a box or a group title moves it (`database-diagram-file.md` §4.1). A drag of more than 4 pixels opens nothing. |
+| View, Arrange, Hide, Columns, Group…, Ungroup, Auto Layout, Show Hidden, Remove Missing, Undo, Redo, Save Diagram… | `database-diagram-file.md` §4, §5. |
 | Wheel | Zooms around the pointer, 5 % – 400 %. |
 | Fit, `+`, `−` buttons | Fit (at most 125 %), zoom in and out by 20 %. |
 | Find (`/`) | Marks the nodes whose `fullName` contains the text and centers the first; `Enter` and `Shift+Enter` go to the next and previous, `Alt+Enter` focuses the current one, `Escape` clears. The count shows `<i> of <n>` or `No match`. |
