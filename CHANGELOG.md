@@ -2,6 +2,23 @@
 
 All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
 
+## [0.36.0] - 2026-12-20
+
+The new database diagram draws the tables, views, table types, CDS entities and calculation views of the workspace with their columns, keys and relations. It reads the workspace index, so it needs no database connection, and exports to SVG and Mermaid.
+
+### Added
+
+- **Database Diagram:** **SAP HANA: Open Database Diagram** draws the workspace as a read-only entity-relationship diagram. In the Explorer menu of a folder, it draws that folder. **SAP HANA: Show in Database Diagram**, in the editor and Explorer menus and the Command Palette, shows the object at the cursor and the objects it is related to.
+  - **Boxes:** each box shows the object's name, kind and schema or namespace, and its columns with their types, marked `PK`, `FK` and `NN` (`NOT NULL`). A list of more than 12 columns folds after 10. A `+n` badge shows related objects that are hidden, and clicking it brings them in, one step at a time.
+  - **Lines:** foreign keys, managed and unmanaged associations, compositions and the objects a view reads each have their own line style and color. Hovering a line shows its columns or `ON` condition, its cardinality and the synonyms it goes through.
+  - **Cardinality:** both ends of a foreign key or association show it, as crow's foot marks or as text such as `0..1` (`hanasql.diagram.cardinality`). It shows only what the files declare: a nullable foreign key column references zero or one row, a `NOT NULL` one exactly one, and a foreign key over a primary or unique key of its table is one-to-one. CDS associations use the defaults of CDS. An end that the files do not declare gets no mark.
+  - **Line styles:** lines run at right angles, curved or straight (`hanasql.diagram.lines`). The toolbar changes both settings for one diagram. The texts at the ends of lines stay clear of other lines, boxes and texts.
+  - **Placeholders:** a name that the workspace does not define, such as a table of another container, the table of an `.hdbconstraint`, a synonym whose target is elsewhere, a system view or a `_SYS_BIC` view, is a dashed box.
+  - **Navigation:** filter by folder, name, object kind and relation kind, find an object by name, zoom, pan and fit. Clicking a box, a column or a line opens its definition. The diagram can be used from the keyboard, uses the colors of the theme, high contrast included, and follows your edits while it keeps its zoom.
+  - **Export:** **Export SVG** saves the picture with the theme's colors. **Export Mermaid** saves an `erDiagram`, inside a `mermaid` code block when the file is `.md`, with the same cardinality as the diagram.
+  - **Size:** `hanasql.diagram.maxNodes` (default 300) limits how many objects one diagram draws. When more match, the diagram asks for a narrower filter.
+  - The layout uses the layered engine of Mermaid, shipped with the extension and its license notice. Nothing is loaded from the network.
+
 ## [0.35.0] - 2026-12-20
 
 The new rule `HANA-LINT-416` checks the arguments of calls of user-defined functions. It reports errors, so files that have not changed can get new errors. Rename and Find All References of columns now also read SQL strings, table data, table imports and OData services. Go to Definition, hover and completion now work on the database object names in CDS models, calculation views, synonyms, grants, roles, OData services, table imports and analytic privileges.
