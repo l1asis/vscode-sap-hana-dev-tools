@@ -97,5 +97,8 @@ export type FromWebview =
    */
   | { readonly type: 'open'; readonly id: string; readonly column?: string; readonly preview: boolean }
   | { readonly type: 'openEdge'; readonly id: string; readonly preview: boolean }
-  | { readonly type: 'exportSvg'; readonly svg: string }
-  | { readonly type: 'exportMermaid' };
+  /**
+   * Export… (§5): the extension asks for the file, whose extension picks the format. The webview sends the SVG along,
+   * as only it can draw it; the Mermaid text comes from the diagram the extension holds.
+   */
+  | { readonly type: 'export'; readonly svg: string };

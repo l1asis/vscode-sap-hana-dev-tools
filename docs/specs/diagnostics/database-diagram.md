@@ -3,7 +3,7 @@
 > **Status:** Authoritative Specification (Phase 3)
 > **Applies to:** the tables, views, table types, CDS entities and calculation views of the workspace schema index (`workspace-index.md` §1), and the relations between them (`workspace-index.md` §1.3, §2.8, §3.4)
 > **Platforms:** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
-> **Code:** `src/diagram/database-diagram.ts` (graph, selection, Mermaid text), `src/diagram/layout.ts` (layout), `scripts/build-diagram-layout.js` (the layout bundle), `src/diagram/page.ts` (the page), `src/diagram/protocol.ts` (messages), `src/diagram/webview/diagram-view.ts` (webview), `resources/diagram/diagram.css` (styles), `src/diagram/vscode-diagram.ts` (commands, panel, exports)
+> **Code:** `src/diagram/database-diagram.ts` (graph, selection, Mermaid text), `src/diagram/layout.ts` (layout), `scripts/build-diagram-layout.js` (the layout bundle), `src/diagram/page.ts` (the page), `src/diagram/protocol.ts` (messages), `src/diagram/webview/diagram-view.ts` (webview), `resources/diagram/diagram.css` (styles), `resources/diagram/database-diagram*.svg` (tab icon), `src/diagram/vscode-diagram.ts` (commands, panel, exports)
 
 A read-only entity-relationship diagram of the workspace, drawn from the offline workspace schema index: it needs no database connection. The graph, the selection and the Mermaid text import no `vscode` API, so a command-line tool can export the same diagram.
 
@@ -24,6 +24,7 @@ A read-only entity-relationship diagram of the workspace, drawn from the offline
 - **Index state:** the open documents are indexed as they are now (`workspace-index.md` §4.2 without the pause), and the commands wait for a running build to end (`whenBuilt`). Until then the panel shows `Reading the workspace…`.
 - **Index off:** when `hanasql.sql.workspaceIndex` is `false`, both commands give the message `The database diagram reads the workspace schema index, which is turned off (hanasql.sql.workspaceIndex).` and open nothing.
 - **One panel:** a window has one diagram panel. A command reveals it and replaces what it shows; the name and folder filters start empty (the folder of the Explorer command excepted), and the kind and relation filters stay. Open Database Diagram opens it in the active editor group, Show in Database Diagram beside it. The panel title is `Database Diagram`, followed by `: <folder>` or `: <object>` (`: <object> and <n> more` for several objects).
+- **Tab icon:** the panel's tab shows the diagram icon of the extension (`iconPath`): `resources/diagram/database-diagram.svg` in light and high-contrast light themes, `database-diagram-dark.svg` in dark and high-contrast dark ones. Two boxes joined by a stepped line, in the blue of the extension's table icons; the dark icon is the light one with the dark colors of the file icons (`scripts/build-icons.js`).
 - **Return value:** each command returns the diagram it shows (§3), or `undefined`.
 
 ---
@@ -187,8 +188,8 @@ The status line under the toolbar reads `<n> object[s], <m> relation[s]`; for an
 
 ### 4.1 Webview
 
-- **Page:** Content Security Policy `default-src 'none'`; styles, fonts and images from the extension only; scripts only with the page's nonce; `connect-src` the extension's resources (to read the layout bundle for the worker); `worker-src blob:`. No remote resource.
-- **Resources:** `localResourceRoots` are `resources/diagram/` and `out/src/diagram/webview/`. The page loads the layout bundle (§4.2), a classic script, and `diagram-view.js`, a CommonJS module that imports types only; the page defines `exports` before it.
+- **Page:** Content Security Policy `default-src 'none'`; styles, fonts and images from the extension only (`font-src` for the icon font of §4.8); scripts only with the page's nonce; `connect-src` the extension's resources (to read the layout bundle for the worker); `worker-src blob:`. No remote resource.
+- **Resources:** `localResourceRoots` are `resources/diagram/`, `out/src/diagram/webview/` and `node_modules/@vscode/codicons/dist/`. The page loads `codicon.css` of the icon font, which loads `codicon.ttf`, then `diagram.css`; the layout bundle (§4.2), a classic script, and `diagram-view.js`, a CommonJS module that imports types only; the page defines `exports` before it.
 - **State:** the webview is not kept while hidden. It saves its zoom, pan and mode (`setState`), and asks for the diagram again when it is shown (`ready`). The column lists, positions, hidden objects and groups are the arrangement of the diagram, which the extension keeps (`database-diagram-file.md` §4).
 
 ### 4.2 Layout
@@ -271,7 +272,7 @@ A composition also has a filled diamond at its source, and a mark of its source 
 | Whole Workspace | In focus scope: shows the workspace scope. |
 | Reset Expansion | Shown when some node is expanded (§3.3). |
 | Lines, Cardinality | The style of the lines (§4.4). |
-| Export SVG, Export Mermaid | §5. |
+| Export… | §5. |
 
 **Show and open**, as the Explorer does with a single and a double click. Both use the other editor group than the panel's.
 
@@ -286,13 +287,51 @@ The second click of a double-click shows nothing again. The `open` and `openEdge
 
 ### 4.7 Themes
 
-Only VS Code theme colors: `editor-background`, `foreground`, `descriptionForeground`, `editorWidget-background` and `-border`, `focusBorder`, the `charts-*` colors (kinds: table blue, view green, table type yellow, table function purple), `badge-*`, `list-hoverBackground`, `editor-findMatch*`, `editorWarning-foreground` (missing objects of a diagram file), and the `input-*`, `button-*` and `checkbox-*` colors of the toolbar. High-contrast themes (`vscode-high-contrast`, `vscode-high-contrast-light`) draw borders in `contrastBorder` and lines 2 pixels wide, and the focused box in `contrastActiveBorder`. The look is the extension's own: no shape, icon or color scheme of another tool.
+Only VS Code theme colors: `editor-background`, `foreground`, `descriptionForeground`, `editorWidget-background` and `-border`, `focusBorder`, the `charts-*` colors (kinds: table blue, view green, table type yellow, table function purple), `badge-*`, `list-hoverBackground`, `editor-findMatch*`, `editorWarning-foreground` (missing objects of a diagram file), and the `input-*`, `button-*` and `checkbox-*` colors of the toolbar. The icons of the toolbar (§4.8) are drawn in the text color of their button. High-contrast themes (`vscode-high-contrast`, `vscode-high-contrast-light`) draw borders in `contrastBorder` and lines 2 pixels wide, the focused box in `contrastActiveBorder`, and the toolbar's buttons with a `contrastBorder` border and a `contrastActiveBorder` outline on hover and on the pressed mode. The diagram's look is the extension's own: no shape, icon or color scheme of another diagram tool; the toolbar's icons are those of VS Code (§4.8).
+
+### 4.8 Toolbar
+
+> Source: `@vscode/codicons@0.0.46-24` (npm): `dist/codicon.css`, `dist/codicon.ttf`, `LICENSE`, `LICENSE-CODE`
+
+**Icons:** the Codicons of `@vscode/codicons`, the icon font of VS Code, pinned to its exact version: a dependency of the extension whose `dist/codicon.css`, `dist/codicon.ttf`, `LICENSE` (CC BY 4.0, the icons) and `LICENSE-CODE` (MIT, the style sheet) ship in the package, unchanged. The README credits them. An icon is a `<span class="codicon codicon-<name>" aria-hidden="true">` inside its button.
+
+**Buttons:** an action that an icon names without doubt shows its icon alone; its `aria-label` is its name, and its tooltip (`title`) says what it does, with its key when it has one. The other buttons show an icon and their words, which are their name.
+
+| Button | Icon | Shows | `aria-label` | Tooltip |
+| :--- | :--- | :--- | :--- | :--- |
+| Whole Workspace | `root-folder` | icon and words | — | — |
+| Reset Expansion | `collapse-all` | icon and words | — | — |
+| Fit | `screen-full` | icon | `Fit` | `Fit the diagram to the window (0)` |
+| Zoom In | `zoom-in` | icon | `Zoom in` | `Zoom in (+)` |
+| Zoom Out | `zoom-out` | icon | `Zoom out` | `Zoom out (-)` |
+| Export… | `export` | icon | `Export…` | `Export the diagram as SVG, Mermaid or Markdown` |
+| View, Arrange | `inspect`, `move` | icon and words | — | what the mouse does in the mode (`database-diagram-file.md` §4.1) |
+| Undo, Redo | `discard`, `redo` | icon | `Undo`, `Redo` | `Undo (Ctrl+Z)`, `Redo (Ctrl+Shift+Z)` |
+| Save Diagram… | `save` | icon | `Save Diagram…` | `Save the diagram in a file of the workspace` |
+| Auto Layout | `type-hierarchy-sub` | icon | `Auto Layout` | that the positions are dropped and Undo brings them back (`database-diagram-file.md` §4.1) |
+| Show Hidden (n) | `eye` | icon and words | — | — |
+| Remove Missing (n) | `clear-all` | icon and words | — | `Remove the saved objects that the workspace no longer has` |
+| Hide | `eye-closed` | icon | `Hide` | `Hide the selected objects (Delete)` |
+| Columns | `fold` | icon and words | — | `Collapse or show the columns (C)` |
+| Group…, Ungroup | `group-by-ref-type`, `ungroup-by-ref-type` | icon and words | — | `Put the selected objects in a group (G)`, `Take the selected objects out of their groups (Shift+G)` |
+
+An icon button is square, as tall as the buttons with words. A word button's count (`(n)`) changes its words, not its icon.
 
 ---
 
 ## 5. Export
 
-Both exports ask for a file with a save dialog (default `database-diagram.svg` or `.mmd` in the first workspace folder), write it, and report `Exported the diagram to <file name>.`. They hold what the diagram shows (§3), not the whole index.
+The toolbar's **Export…** asks for a file with a save dialog (default `database-diagram.svg` in the first workspace folder, `saveLabel` `Export`) that offers one file type per format, and the extension of the chosen file picks the format. A new format is one more file type, not another button. The export writes the file and reports `Exported the diagram to <file name>.`. It holds what the diagram shows (§3), not the whole index.
+
+| File type of the dialog | Extensions | Format |
+| :--- | :--- | :--- |
+| `SVG` | `.svg` | §5.1 |
+| `Mermaid` | `.mmd` | §5.2 |
+| `Markdown with Mermaid` | `.md`, `.markdown` | §5.2, in a `mermaid` code fence |
+
+`exportFormat(path)` gives the format of a chosen path by its extension, in any letter case. A path with none of these extensions, which a dialog without file types may give, gets `.svg` and the SVG: `diagram` → `diagram.svg`, `diagram.txt` → `diagram.txt.svg`.
+
+The webview sends the SVG with the request (`export`), as only it can draw it; the extension writes the Mermaid text from the diagram it holds.
 
 ### 5.1 SVG
 
@@ -302,7 +341,7 @@ A standalone SVG document of the whole diagram, whatever the zoom and pan: `view
 
 > Source: mermaid@13.0.0 (npm): `dist/chunks/diagram-er-language.mjs` and `dist/chunks/chunk-U5SHPE4T.mjs` § `erDiagram` tokens (entity names, `[` alias `]`, attribute words, keys, comments, cardinalities, lines)
 
-`diagramToMermaid(diagram)` writes Mermaid `erDiagram` text. A file chosen with `.md` gets the text in a `mermaid` code fence. The text keeps to syntax that older Mermaid releases read too: no subgraphs, styles or direction.
+`diagramToMermaid(diagram)` writes Mermaid `erDiagram` text. A Markdown file gets the text in a `mermaid` code fence. The text keeps to syntax that older Mermaid releases read too: no subgraphs, styles or direction.
 
 ```ebnf
 diagram      ::= "erDiagram" { entity } { relationship } ;
@@ -353,13 +392,13 @@ The diagram also needs `hanasql.sql.workspaceIndex` (`workspace-index.md` §4.3)
 
 | Module | Imports | Exports |
 | :--- | :--- | :--- |
-| `database-diagram.ts` | the index (pure) | `schemaGraph`, `selectDiagram`, `diagramFolders`, `nodesOfFile`, `diagramToMermaid`, `cardinalityText`; the model types; `NODE_KINDS`, `RELATION_KINDS`, `DEFAULT_MAX_NODES` |
+| `database-diagram.ts` | the index (pure) | `schemaGraph`, `selectDiagram`, `diagramFolders`, `nodesOfFile`, `diagramToMermaid`, `exportFormat`, `cardinalityText`; the model types; `NODE_KINDS`, `RELATION_KINDS`, `DEFAULT_MAX_NODES` |
 | `layout.ts` | none (pure) | `computeLayout(engine, input)`, `startLayoutWorker`, the types of `LayoutModule`; the engine comes from the caller: the bundle, or the tests |
 | `scripts/build-diagram-layout.js` | esbuild, `@mermaid-js/core` (development) | `out/src/diagram/webview/layout-bundle.js` |
-| `page.ts` | `database-diagram.ts` (pure) | `diagramPage({ cspSource, nonce, resource })`: the HTML of §4.1; `DAGRE_PATH` |
+| `page.ts` | `database-diagram.ts` (pure) | `diagramPage({ cspSource, nonce, resource })`: the HTML of §4.1 and the toolbar of §4.8; `LAYOUT_PATH`, `CODICONS_PATH`, `DIAGRAM_ICON` (the light and dark tab icons) |
 | `protocol.ts` | types only | `ToWebview`, `FromWebview`, `DiagramFilter` |
 | `webview/diagram-view.ts` | types only; runs in the webview | — |
-| `vscode-diagram.ts` | `vscode`, the index host | `registerDatabaseDiagram`, the command IDs; `panelMessage`, which hands the panel a message as its webview sends it (the host tests) |
+| `vscode-diagram.ts` | `vscode`, the index host | `registerDatabaseDiagram`, the command IDs; `panelMessage`, which hands the panel a message as its webview sends it, with the file an export writes in place of the save dialog (the host tests) |
 | `src/sql/vscode-schema-index.ts` | `vscode` | `onDidChange` (§4.5), besides `workspace-index.md` §7 |
 
 ---
@@ -384,7 +423,8 @@ The diagram also needs `hanasql.sql.workspaceIndex` (`workspace-index.md` §4.3)
 - **Selection:** the folder, name, kind and relation filters; focus with its neighbours; expansion in focus and workspace scope, expansions of expanded neighbours, `context`, `hidden`; external neighbours; the limit with and without external nodes; edges whose end is hidden.
 - **Layout:** `computeLayout` with the engine places every box without overlap, left to right along each relation, and routes every line, also a self-reference and two relations between the same objects, with each routing; places the texts of both ends beside their ends, outside the boxes, and leaves room for marks at both ends. Parts (§4.2): boxes without relations fill rows rather than one column, about as wide as tall; unrelated parts sit side by side, 48 pixels apart or more, with their lines inside their own rectangle; a group and the boxes related to it stay one part inside its frame; a diagram of one part gets the engine's layout unchanged; the same input gives the same layout. On both fixture projects together, with the room of texts: no end text touches a line, a box or another text, with each routing; the ends on one side of a box are as far apart as the room asks; no stepped line keeps a step of up to 10 pixels next to an end, and every end stays clear of the corners of its box. The shipped bundle starts with the engine's license notice, holds no module syntax, and lays a diagram out in a context of its own.
 - **Mermaid:** the whole text of a small diagram; ids, aliases and repeated ids; types, names, keys and comments; every row of the relationship table, an identifying one-to-one foreign key included.
-- **Page:** the CSP of §4.1, the scripts in order with the nonce, the Lines and Cardinality choices, a checkbox per kind, and every file the page loads present and in the package allow list, with the library's license.
+- **Export:** `exportFormat` for each extension of §5 in any letter case, and for a path without one or with another.
+- **Page:** the CSP of §4.1, the style sheets and scripts in order with the nonce, the Lines and Cardinality choices, a checkbox per kind, and every file the page loads present and in the package allow list, with the library's license. The toolbar of §4.8: every button has its icon; an icon button has an `aria-label` and a tooltip and no words; a word button's icon is `aria-hidden`; the icon font, its two licenses and the package's `package.json` are present and in the allow list, at the version `package.json` pins. The tab icons: both present and in the allow list, the dark one the light one with the dark colors of `scripts/build-icons.js`.
 - **Webview script:** the compiled scripts contain no `require`.
 
-`test/host/database-diagram.test.ts`, in a VS Code extension host: Open Database Diagram returns the fixture workspace's tables, views and relations, and files added to the index are in the next diagram (the case builds the index again: the watcher is the index's to test); the Explorer folder argument sets the folder filter; Show in Database Diagram returns the object at the cursor of an editor with its neighbours, and every object of an Explorer file; the index setting turned off gives no diagram. Show and open (§4.6), on two tables of its own: `open` and `openEdge` with `preview` `true` show the file in a preview editor of the other group, at the column or the declaration, while the panel stays active; `open` with `preview` `false` keeps that editor, at the name, and focuses it. The case deletes its tables through a workspace edit, which closes their documents at once. The cases create their own files and leave no workspace file open: the other host tests list the objects and open documents of the workspace.
+`test/host/database-diagram.test.ts`, in a VS Code extension host: Open Database Diagram returns the fixture workspace's tables, views and relations, and files added to the index are in the next diagram (the case builds the index again: the watcher is the index's to test); the Explorer folder argument sets the folder filter; Show in Database Diagram returns the object at the cursor of an editor with its neighbours, and every object of an Explorer file; the index setting turned off gives no diagram. Show and open (§4.6), on two tables of its own: `open` and `openEdge` with `preview` `true` show the file in a preview editor of the other group, at the column or the declaration, while the panel stays active; `open` with `preview` `false` keeps that editor, at the name, and focuses it. The case deletes its tables through a workspace edit, which closes their documents at once. Export (§5): the panel writes the SVG it is sent to a `.svg` file, the Mermaid text to a `.mmd` file, and the text in a `mermaid` code fence to a `.md` file. The cases create their own files and leave no workspace file open: the other host tests list the objects and open documents of the workspace.

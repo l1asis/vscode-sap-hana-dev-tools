@@ -13,3 +13,8 @@
 !syntaxes/**
 !node_modules/sap-hana-xsjs-ts-plugin/package.json
 !node_modules/sap-hana-xsjs-ts-plugin/dist/**/*.js
+!node_modules/@vscode/codicons/package.json
+!node_modules/@vscode/codicons/LICENSE
+!node_modules/@vscode/codicons/LICENSE-CODE
+!node_modules/@vscode/codicons/dist/codicon.css
+!node_modules/@vscode/codicons/dist/codicon.ttf

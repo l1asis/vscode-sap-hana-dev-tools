@@ -29,7 +29,7 @@ The following are trademarks or registered trademarks of SAP SE or an SAP affili
 
 | Name | Owner |
 | :--- | :--- |
-| Visual Studio Code, VS Code, TypeScript | Microsoft Corporation |
+| Visual Studio Code, VS Code, TypeScript, Codicons | Microsoft Corporation |
 | Node.js, Electron | OpenJS Foundation |
 | JavaScript | Oracle Corporation |
 | ECMAScript | Ecma International |

@@ -124,6 +124,32 @@ test('database diagram: a click shows the source in a preview editor and keeps t
   }
 });
 
+test('database diagram: Export writes SVG, Mermaid or Markdown by the type of the chosen file', async () => {
+  await openDiagram();
+  const folder = fileUri('exports');
+  fs.mkdirSync(folder.fsPath, { recursive: true });
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"/>';
+  const exported = async (name: string): Promise<string> => {
+    // the file stands in for the save dialog
+    assert.ok(await panelMessage({ type: 'export', svg }, vscode.Uri.joinPath(folder, name)), 'the panel takes the message');
+    return fs.readFileSync(path.join(folder.fsPath, name), 'utf8');
+  };
+  try {
+    assert.equal(await exported('diagram.svg'), svg);
+    const mermaid = await exported('diagram.mmd');
+    assert.match(mermaid, /^erDiagram\n/);
+    for (const name of ['CUSTOMERS', 'INVOICES', 'OPEN_ORDERS', 'ORDERS', 'YEARLY_ORDERS']) assert.match(mermaid, new RegExp(`^ {4}${name}\\b`, 'm'));
+    assert.equal(await exported('diagram.md'), `\`\`\`mermaid\n${mermaid}\`\`\`\n`);
+    assert.equal(await exported('ORDERS.MMD'), mermaid);
+    // a name without an extension gets the SVG and `.svg`
+    await panelMessage({ type: 'export', svg }, vscode.Uri.joinPath(folder, 'picture'));
+    assert.equal(fs.readFileSync(path.join(folder.fsPath, 'picture.svg'), 'utf8'), svg);
+    assert.ok(!fs.existsSync(path.join(folder.fsPath, 'picture')));
+  } finally {
+    fs.rmSync(folder.fsPath, { recursive: true, force: true });
+  }
+});
+
 test('database diagram: Save Diagram writes the shown objects to a file and opens it in the diagram editor', async () => {
   await openDiagram();
   // outside any src/ folder: the HDI Deployer would deploy a file there

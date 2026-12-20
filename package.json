@@ -3338,6 +3338,7 @@
     "vscode-textmate": "^9.4.0"
   },
   "dependencies": {
+    "@vscode/codicons": "0.0.46-24",
     "sap-hana-xsjs-ts-plugin": "file:./ts-plugin"
   }
 }
