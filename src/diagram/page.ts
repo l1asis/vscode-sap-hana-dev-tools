@@ -81,7 +81,7 @@ export function diagramPage({ cspSource, nonce: n, resource }: PageOptions): str
     ${iconButton('fit', 'screen-full', 'Fit', 'Fit the diagram to the window (0)')}
     ${iconButton('zoom-in', 'zoom-in', 'Zoom in', 'Zoom in (+)')}
     ${iconButton('zoom-out', 'zoom-out', 'Zoom out', 'Zoom out (-)')}
-    ${iconButton('export', 'export', 'Export&#8230;', 'Export the diagram as SVG, Mermaid or Markdown')}
+    ${iconButton('export', 'export', 'Export&#8230;', 'Export the diagram as SVG, PNG, Mermaid or Markdown')}
   </div>
   <div class="group" id="modes" role="group" aria-label="Mode" hidden>
     ${wordButton('mode-view', 'inspect', 'View', ' class="mode" aria-pressed="true" title="Look at the diagram: a click shows an object in a preview editor and keeps the focus here, a double-click opens it, a drag pans"')}

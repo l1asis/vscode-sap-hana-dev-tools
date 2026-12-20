@@ -78,7 +78,9 @@ export type ToWebview =
   /** `clear` takes the drawing away: the file cannot be read, or the index is off. */
   | { readonly type: 'status'; readonly text: string; readonly clear?: true }
   /** Asks for the positions of the boxes, for Save Diagram: the webview answers with `save`. */
-  | { readonly type: 'collect' };
+  | { readonly type: 'collect' }
+  /** Asks for the PNG of an SVG that `export` sent, `width` by `height` pixels (§5.3): the webview answers with `png`. */
+  | { readonly type: 'png'; readonly svg: string; readonly width: number; readonly height: number };
 
 /** From the webview to the extension. */
 export type FromWebview =
@@ -99,6 +101,8 @@ export type FromWebview =
   | { readonly type: 'openEdge'; readonly id: string; readonly preview: boolean }
   /**
    * Export… (§5): the extension asks for the file, whose extension picks the format. The webview sends the SVG along,
-   * as only it can draw it; the Mermaid text comes from the diagram the extension holds.
+   * with its width and height, as only it can draw it; the Mermaid text comes from the diagram the extension holds.
    */
-  | { readonly type: 'export'; readonly svg: string };
+  | { readonly type: 'export'; readonly svg: string; readonly width: number; readonly height: number }
+  /** The PNG that `png` asked for, its bytes in Base64; `data` is absent when the webview cannot draw it (§5.3). */
+  | { readonly type: 'png'; readonly data?: string };
