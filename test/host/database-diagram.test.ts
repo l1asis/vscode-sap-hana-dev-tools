@@ -1,7 +1,7 @@
 /**
  * The database diagram in a running extension host (docs/specs/diagnostics/database-diagram.md §1, §9): the commands
- * read the workspace schema index of the fixture workspace and return the diagram they show. The case files live in
- * `db/diagram/`, which the cases create and delete: the other host tests list the objects of the workspace.
+ * read the workspace schema index of the fixture workspace and return the diagram they show. The cases create their
+ * files and delete them at the end: the other host tests list the objects of the workspace.
  */
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
@@ -17,7 +17,9 @@ const root = (): vscode.Uri => {
 };
 const fileUri = (relative: string): vscode.Uri => vscode.Uri.joinPath(root(), ...relative.split('/'));
 
-const LINES = 'db/diagram/LINES.hdbtable';
+const LINES = 'db/src/LINES.hdbtable';
+/** In a folder of its own, for the folder filter. */
+const SHIPMENTS = 'db/diagram/SHIPMENTS.hdbtable';
 const LINES_TEXT = `COLUMN TABLE LINES (
   ORDER_ID INTEGER NOT NULL REFERENCES ORDERS (ORDER_ID),
   LINE_NO INTEGER NOT NULL,
@@ -47,23 +49,30 @@ test('database diagram: Open Database Diagram shows the tables, views and relati
   assert.deepEqual(edges(d), ['foreign-key INVOICES -> ORDERS', 'view-source OPEN_ORDERS -> ORDERS']);
 });
 
-test('database diagram: a new file is in the next diagram, and the folder of the Explorer filters it', async () => {
-  fs.mkdirSync(path.dirname(fileUri(LINES).fsPath), { recursive: true });
+test('database diagram: a file added to the index is in the next diagram, and the folder of the Explorer filters it', async () => {
   fs.writeFileSync(fileUri(LINES).fsPath, LINES_TEXT);
+  fs.mkdirSync(path.dirname(fileUri(SHIPMENTS).fsPath), { recursive: true });
+  fs.writeFileSync(fileUri(SHIPMENTS).fsPath, 'COLUMN TABLE SHIPMENTS (ID INTEGER PRIMARY KEY, ORDER_ID INTEGER, LINE_NO INTEGER, FOREIGN KEY (ORDER_ID, LINE_NO) REFERENCES LINES)\n');
+  // the diagram reads the index; the watcher is the index's to test (and it misses files made right after a build
+  // starts, which this case, the first after activation, would be), so the index is built again
+  await vscode.commands.executeCommand('hanasql.rebuildWorkspaceIndex');
   const d = await eventually(async () => {
     const result = await openDiagram();
     assert.ok(shown(result).includes('LINES'));
     return result;
   });
   assert.ok(edges(d).includes('foreign-key LINES -> ORDERS'));
+  assert.ok(edges(d).includes('foreign-key SHIPMENTS -> LINES'));
   const lines = d?.nodes.find((n) => n.fullName === 'LINES');
   assert.deepEqual(
     lines?.columns.map((c) => `${c.name}${c.key ? ' PK' : ''}${c.foreignKey ? ' FK' : ''}`),
     ['ORDER_ID PK FK', 'LINE_NO PK']
   );
 
+  // the folder of SHIPMENTS alone; its neighbour LINES is hidden
   const folder = await openDiagram(fileUri('db/diagram'));
-  assert.deepEqual(shown(folder), ['LINES +1']);
+  assert.deepEqual(shown(folder), ['SHIPMENTS +1']);
+  assert.deepEqual(edges(folder), []);
 });
 
 test('database diagram: Show in Database Diagram shows the object of the editor and its neighbours', async () => {
@@ -88,7 +97,7 @@ test('database diagram: Show in Database Diagram shows the object of the editor 
   // the untitled document leaves the index when it closes
   await eventually(async () => {
     const fromExplorer = await vscode.commands.executeCommand<Diagram | undefined>('hanasql.showInDatabaseDiagram', fileUri('db/src/ORDERS.hdbtable'));
-    assert.deepEqual(shown(fromExplorer), ['INVOICES', 'LINES', 'OPEN_ORDERS', 'ORDERS focus']);
+    assert.deepEqual(shown(fromExplorer), ['INVOICES', 'LINES +1', 'OPEN_ORDERS', 'ORDERS focus']);
   });
   assert.ok(!vscode.workspace.textDocuments.some((d) => d.uri.path.endsWith('/ORDERS.hdbtable')));
   await vscode.commands.executeCommand('workbench.action.closeAllEditors');
@@ -102,7 +111,8 @@ test('database diagram: no diagram while the workspace index is off', async () =
   } finally {
     await config.update('sql.workspaceIndex', undefined, vscode.ConfigurationTarget.Workspace);
   }
-  fs.rmSync(path.dirname(fileUri(LINES).fsPath), { recursive: true, force: true });
+  fs.rmSync(fileUri(LINES).fsPath, { force: true });
+  fs.rmSync(path.dirname(fileUri(SHIPMENTS).fsPath), { recursive: true, force: true });
   await eventually(async () => assert.deepEqual(shown(await openDiagram()), ['CUSTOMERS', 'INVOICES', 'OPEN_ORDERS', 'ORDERS', 'YEARLY_ORDERS']));
   await vscode.commands.executeCommand('workbench.action.closeAllEditors');
 });

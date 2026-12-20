@@ -22,13 +22,12 @@ import {
   type DiagramNode,
   type SchemaGraph,
 } from '../src/diagram/database-diagram';
-import { computeLayout, type DagreLib } from '../src/diagram/layout';
-import { DAGRE_PATH, diagramPage } from '../src/diagram/page';
+import * as vm from 'node:vm';
+import { computeLayout, type LayeredEngine, type LayoutInput, type LayoutModule, type LayoutResult } from '../src/diagram/layout';
+import { LAYOUT_PATH, diagramPage } from '../src/diagram/page';
 import { REPO_ROOT } from './helpers/conformance';
 
 const FIXTURES = path.join(REPO_ROOT, 'test/fixtures/database-diagram');
-// the CommonJS build of the library; its types describe the ES module
-const dagre = require('@dagrejs/dagre') as DagreLib;
 
 const filesOf = (dir: string): string[] =>
   fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -392,20 +391,26 @@ test('selection: the limit counts objects, not external nodes', () => {
 // layout (§4.2)
 // ---------------------------------------------------------------------------
 
-test('layout: dagre places every box apart, a relation\'s source left of its target, and routes every line', () => {
-  const d = selectDiagram(HDI);
-  const size = new Map(d.nodes.map((n) => [n.id, { width: 160 + n.label.length * 4, height: 42 + n.columns.length * 18 }]));
-  const result = computeLayout(dagre as unknown as DagreLib, {
+/** The layered engine of `@mermaid-js/core`, an ES module. */
+const engine = async (): Promise<LayeredEngine> => (await import('@mermaid-js/core/layout')).layered as unknown as LayeredEngine;
+
+/** The layout input of a diagram, with box sizes from the texts' lengths. */
+function layoutInput(d: Diagram, routing?: LayoutInput['routing']): LayoutInput {
+  return {
     seq: 7,
-    nodes: d.nodes.map((n) => ({ id: n.id, ...size.get(n.id)! })),
+    ...(routing ? { routing } : {}),
+    nodes: d.nodes.map((n) => ({ id: n.id, width: 160 + n.label.length * 4, height: 42 + n.columns.length * 18 })),
     edges: d.edges.map((e) => ({ id: e.id, from: e.from, to: e.to, width: e.label ? 60 : 0, height: e.label ? 16 : 0 })),
-  });
-  assert.equal(result.seq, 7);
+  };
+}
+
+/** Every box inside the drawing and apart from the others, and every line routed, labelled where it has a label. */
+function assertPlaced(d: Diagram, input: LayoutInput, result: LayoutResult): void {
+  assert.equal(result.seq, input.seq);
   assert.ok(result.width > 0 && result.height > 0);
-  const boxes = d.nodes.map((n) => {
+  const boxes = input.nodes.map((n) => {
     const p = result.nodes[n.id];
-    const s = size.get(n.id)!;
-    return { id: n.id, left: p.x - s.width / 2, right: p.x + s.width / 2, top: p.y - s.height / 2, bottom: p.y + s.height / 2 };
+    return { id: n.id, left: p.x - n.width / 2, right: p.x + n.width / 2, top: p.y - n.height / 2, bottom: p.y + n.height / 2 };
   });
   for (const a of boxes) {
     assert.ok(a.left >= 0 && a.top >= 0 && a.right <= result.width && a.bottom <= result.height, `${a.id} inside`);
@@ -417,10 +422,58 @@ test('layout: dagre places every box apart, a relation\'s source left of its tar
   }
   for (const e of d.edges) {
     const route = result.edges[e.id];
-    assert.ok(route.points.length >= 2, e.id);
-    if (e.from !== e.to) assert.ok(result.nodes[e.from].x < result.nodes[e.to].x, `${e.id} left to right`);
+    assert.ok(route && route.points.length >= 2, e.id);
     assert.equal(route.label !== undefined, e.label !== undefined, e.id);
   }
+}
+
+test('layout: the layered engine places every box apart, a relation\'s source left of its target, and routes every line', async () => {
+  const d = selectDiagram(HDI);
+  const input = layoutInput(d);
+  const result = computeLayout(await engine(), input);
+  assertPlaced(d, input, result);
+  for (const e of d.edges) if (e.from !== e.to) assert.ok(result.nodes[e.from].x < result.nodes[e.to].x, `${e.id} left to right`);
+});
+
+test('layout: a self-reference, two relations between the same objects, and each routing', async () => {
+  const g = schemaGraph(
+    indexOf({
+      'e.hdbtable': [
+        'hdbtable',
+        'COLUMN TABLE E (ID INTEGER PRIMARY KEY, BOSS INTEGER REFERENCES E (ID), D INTEGER REFERENCES D, D2 INTEGER REFERENCES D) WITH ASSOCIATIONS (JOIN E AS manager ON manager.ID = BOSS)',
+      ],
+      'd.hdbtable': ['hdbtable', 'COLUMN TABLE D (ID INTEGER PRIMARY KEY)'],
+    })
+  );
+  const d = selectDiagram(g);
+  assert.deepEqual(edgesOf(d), ['foreign-key E -> E', 'foreign-key E -> D', 'foreign-key E -> D', 'unmanaged-association E -> E']);
+  const run = await engine();
+  for (const routing of ['curved', 'stepped', 'straight'] as const) {
+    const input = layoutInput(d, routing);
+    const result = computeLayout(run, input);
+    assertPlaced(d, input, result);
+    // two relations between the same objects take two routes
+    const [, toD, toD2] = d.edges;
+    assert.notDeepEqual(result.edges[toD.id].points, result.edges[toD2.id].points, routing);
+    if (routing === 'stepped') {
+      for (const e of d.edges) {
+        const p = result.edges[e.id].points;
+        for (let i = 1; i < p.length; i++) assert.ok(Math.abs(p[i].x - p[i - 1].x) < 0.5 || Math.abs(p[i].y - p[i - 1].y) < 0.5, `${e.id} square`);
+      }
+    }
+  }
+});
+
+test('layout: the shipped bundle carries the engine\'s license and lays a diagram out on its own', () => {
+  const text = fs.readFileSync(path.join(REPO_ROOT, LAYOUT_PATH), 'utf8');
+  assert.match(text, /^\/\*!\n \* The layered layout engine of @mermaid-js\/core 13\.0\.0\.\n \*\n \* The MIT License \(MIT\)\n \*\n \* Copyright \(c\) /);
+  assert.doesNotMatch(text, /\brequire\(|^\s*(?:import|export)\s/m);
+  // a classic script: run it in a context of its own, as the worker does
+  const context: { databaseDiagramLayout?: LayoutModule } = {};
+  vm.runInNewContext(text, context);
+  const d = selectDiagram(HDI);
+  const input = layoutInput(d);
+  assertPlaced(d, input, context.databaseDiagramLayout!.layout(input));
 });
 
 test('webview: the page has a strict CSP, loads its scripts in order with the nonce, and ships what it loads', () => {
@@ -441,28 +494,25 @@ test('webview: the page has a strict CSP, loads its scripts in order with the no
   const scripts = [...html.matchAll(/<script([^>]*)>/g)].map((m) => m[1]);
   assert.deepEqual(scripts, [
     ' nonce="N0NCE"',
-    ` nonce="N0NCE" src="https://ext.example/${DAGRE_PATH}"`,
-    ' nonce="N0NCE" src="https://ext.example/out/src/diagram/layout.js"',
+    ` nonce="N0NCE" src="https://ext.example/${LAYOUT_PATH}"`,
     ' nonce="N0NCE" src="https://ext.example/out/src/diagram/webview/diagram-view.js"',
   ]);
-  assert.match(html, /<body data-dagre="https:\/\/ext\.example\/node_modules\/@dagrejs\/dagre\/dist\/dagre\.min\.js">/);
+  assert.match(html, /<body data-layout="https:\/\/ext\.example\/out\/src\/diagram\/webview\/layout-bundle\.js">/);
   // a checkbox per node and relation kind
   for (const kind of ['table', 'view', 'tableType', 'function', 'external', 'foreign-key', 'managed-association', 'unmanaged-association', 'view-source']) {
     assert.match(html, new RegExp(`<input type="checkbox" value="${kind}" checked>`));
   }
-  // every file the page loads exists, and the package allow list ships it (with the library's license)
+  // every file the page loads exists, and the package allow list ships it
   const allow = fs.readFileSync(path.join(REPO_ROOT, '.vscodeignore'), 'utf8').split(/\r?\n/);
   for (const p of new Set(loaded)) {
     assert.ok(fs.existsSync(path.join(REPO_ROOT, p)), p);
     const shipped = p.startsWith('out/src/') ? '!out/src/**/*.js' : p.startsWith('resources/') ? '!resources/**' : `!${p}`;
     assert.ok(allow.includes(shipped), `${p} is not in .vscodeignore`);
   }
-  assert.ok(allow.includes('!node_modules/@dagrejs/dagre/LICENSE'));
-  assert.ok(allow.includes(`!${DAGRE_PATH}.LEGAL.txt`));
 });
 
 test('webview: the compiled scripts load no module', () => {
-  for (const file of ['out/src/diagram/layout.js', 'out/src/diagram/webview/diagram-view.js']) {
+  for (const file of ['out/src/diagram/webview/diagram-view.js']) {
     const text = fs.readFileSync(path.join(REPO_ROOT, file), 'utf8');
     assert.doesNotMatch(text, /\brequire\(/, file);
   }
