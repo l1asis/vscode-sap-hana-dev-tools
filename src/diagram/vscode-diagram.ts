@@ -457,7 +457,7 @@ abstract class DiagramView {
         break;
       }
       case 'export':
-        await exportDiagram(m, this.resolved?.diagram, (svg, width, height) => this.drawPng(svg, width, height), exportTo);
+        await exportDiagram(m, this.resolved, (svg, width, height) => this.drawPng(svg, width, height), exportTo);
         break;
       case 'png':
         this.drawing?.(m.data);
@@ -712,12 +712,12 @@ async function chooseTarget(title: string | undefined, folderFilter: string): Pr
 
 /**
  * Export… (§5): asks for a file, one file type per format, and writes the format that the file's extension picks:
- * the SVG of the webview, its PNG that `drawPng` has the webview draw, or the Mermaid text of the diagram, bare or
- * in a Markdown code fence. `target` stands in for the dialog.
+ * the SVG of the webview, its PNG that `drawPng` has the webview draw, or the Mermaid text of the diagram with the
+ * columns its boxes show, bare or in a Markdown code fence. `target` stands in for the dialog.
  */
 async function exportDiagram(
   { svg, width, height }: { readonly svg: string; readonly width: number; readonly height: number },
-  diagram: Diagram | undefined,
+  resolved: Pick<ResolvedDiagramFile, 'diagram' | 'columns'> | undefined,
   drawPng: (svg: string, width: number, height: number) => Promise<Uint8Array | undefined>,
   target?: vscode.Uri
 ): Promise<void> {
@@ -751,8 +751,8 @@ async function exportDiagram(
   }
   let text = svg;
   if (format !== 'svg') {
-    if (!diagram) return;
-    const mermaid = diagramToMermaid(diagram);
+    if (!resolved) return;
+    const mermaid = diagramToMermaid(resolved.diagram, resolved.columns);
     text = format === 'markdown' ? `\`\`\`mermaid\n${mermaid}\`\`\`\n` : mermaid;
   }
   await vscode.workspace.fs.writeFile(uri, new TextEncoder().encode(text));

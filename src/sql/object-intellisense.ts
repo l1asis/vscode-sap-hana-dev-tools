@@ -228,6 +228,8 @@ export function systemViewReader(target: TargetPlatforms, mode: SystemObjectsMod
     const { entry } = o;
     return {
       name: qualified(entry.schema, entry.name),
+      schema: entry.schema,
+      view: entry.name,
       result: everything || availableOn(entry.platforms, target) ? viewColumns(entry, target, everything, ref.schema === undefined) : undefined,
       card: () => viewMarkdown(entry, target, ref.schema === undefined ? 'bare' : SCHEMA_ALIASES.has(ref.schema) ? 'public' : 'schema'),
     };
