@@ -1057,6 +1057,18 @@ function gapTo(p: Point, points: readonly Point[]): number {
   return best;
 }
 
+/** The least distance between the middle lines of two marks, 22 pixels along their lines, sampled. */
+function markGap(a: MarkPlace, b: MarkPlace): number {
+  const line = (m: MarkPlace): ((k: number) => Point) => {
+    const d = Math.hypot(m.toward.x - m.at.x, m.toward.y - m.at.y);
+    return (k) => ({ x: m.at.x + ((m.toward.x - m.at.x) / d) * 22 * k, y: m.at.y + ((m.toward.y - m.at.y) / d) * 22 * k });
+  };
+  const [p, q] = [line(a), line(b)];
+  let best = Infinity;
+  for (let i = 0; i <= 44; i++) for (let j = 0; j <= 44; j++) best = Math.min(best, Math.hypot(p(i / 44).x - q(j / 44).x, p(i / 44).y - q(j / 44).y));
+  return best;
+}
+
 const pathLength = (points: readonly Point[]): number => points.slice(1).reduce((l, p, i) => l + Math.hypot(p.x - points[i].x, p.y - points[i].y), 0);
 
 /**
@@ -1090,7 +1102,8 @@ function assertTrunk(result: LayoutResult, ids: readonly string[], end: 'start' 
     // apart from the other marks, and clear of the other lines by half the mark's width
     for (let j = 0; j < ids.length; j++) {
       if (j === i) continue;
-      assert.ok(Math.hypot(marks[i].at.x - marks[j].at.x, marks[i].at.y - marks[j].at.y) >= 8, `${what}: the marks of ${id} and ${ids[j]} apart`);
+      // two marks 12 pixels wide: their middle lines, 22 pixels along the line, at least 12 pixels apart
+      assert.ok(markGap(marks[i], marks[j]) >= 12 - 0.5, `${what}: the marks of ${id} and ${ids[j]} apart`);
       assert.ok(gapTo(marks[i].at, result.edges[ids[j]].points) >= 6, `${what}: the mark of ${id} clear of ${ids[j]}`);
     }
   });

@@ -795,6 +795,52 @@ test('layout: the ends of an arranged diagram at columns meet their rows on the 
   for (const r of Object.values(boxed.edges)) assert.ok(r.branch === undefined && r.startMark === undefined && r.endMark === undefined);
 });
 
+test('layout: the marks of branches that run close together at a shared end keep apart, with each routing', async () => {
+  const run = await engine();
+  // two tables 8 pixels apart in width: their tracks, and so their branches into row 0 of c, run 8 pixels apart
+  const input: LayoutInput = {
+    seq: 6,
+    routing: 'stepped',
+    headRoom: 22,
+    endRoom: { portPitch: 20, trackMargin: 30 },
+    nodes: [
+      { id: 'c', width: 160, height: 42 + 3 * 18 + 8 },
+      { id: 'i', width: 180, height: 42 + 3 * 18 + 8 },
+      { id: 't', width: 188, height: 42 + 3 * 18 + 8 },
+    ],
+    edges: [
+      { id: 'i-c', from: 'i', to: 'c', width: 0, height: 0, bothHeads: true, ports: { source: row(1), target: row(0) } },
+      { id: 't-c', from: 't', to: 'c', width: 0, height: 0, bothHeads: true, ports: { source: row(1), target: row(0) } },
+    ],
+    positions: { c: { x: 400, y: 0 }, i: { x: 0, y: 200 }, t: { x: 0, y: 400 } },
+  };
+  for (const routing of ['stepped', 'curved', 'straight'] as const) {
+    const result = computeLayout(run, { ...input, routing });
+    const marks = ['i-c', 't-c'].map((id) => {
+      const m = result.edges[id].endMark;
+      assert.ok(m, `${routing}: the mark of ${id}`);
+      // the mark: 22 pixels along its line from where it starts
+      const d = Math.hypot(m.toward.x - m.at.x, m.toward.y - m.at.y);
+      return [m.at, { x: m.at.x + ((m.toward.x - m.at.x) / d) * 22, y: m.at.y + ((m.toward.y - m.at.y) / d) * 22 }] as const;
+    });
+    // two marks 12 pixels wide: their middle lines at least 12 pixels apart
+    assert.ok(segmentGap(marks[0][0], marks[0][1], marks[1][0], marks[1][1]) >= 12 - 0.5, `${routing}: marks ${JSON.stringify(marks)}`);
+  }
+});
+
+/** The least distance between two segments, sampled finely. */
+function segmentGap(a: Point, b: Point, c: Point, d: Point): number {
+  let best = Infinity;
+  for (let i = 0; i <= 50; i++) {
+    for (let j = 0; j <= 50; j++) {
+      const p = { x: a.x + ((b.x - a.x) * i) / 50, y: a.y + ((b.y - a.y) * i) / 50 };
+      const q = { x: c.x + ((d.x - c.x) * j) / 50, y: c.y + ((d.y - c.y) * j) / 50 };
+      best = Math.min(best, Math.hypot(p.x - q.x, p.y - q.y));
+    }
+  }
+  return best;
+}
+
 // ---------------------------------------------------------------------------
 // selection rectangle and Select All (§4.1)
 // ---------------------------------------------------------------------------

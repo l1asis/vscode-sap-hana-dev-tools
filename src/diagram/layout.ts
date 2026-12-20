@@ -868,12 +868,15 @@ function shareEnds(input: LayoutInput, nodes: Readonly<Record<string, Point>>, e
   for (const group of shared) {
     const routes = group.map(outward);
     const paths: Point[][] = [];
+    /** The middle lines of the marks placed so far at this end. */
+    const placed: (readonly [Point, Point])[] = [];
     group.forEach((end, i) => {
       const points = routes[i];
       const others = routes.filter((_, j) => j !== i);
       const split = Math.max(...others.map((o) => together(points, o)));
       paths.push(cut(points, 0, split));
-      // the first place along the branch where the mark lies on one leg, clear of the other lines of the end
+      // the first place along the branch where the mark lies on one leg, clear of the other lines of the end and of
+      // the marks placed before it: branches that run close together get their marks one after the other
       const length = lengthOf(points);
       const mark = room + (end.source ? (end.edge.startMarker ?? 0) : 0);
       // the distance along the route at which each leg ends; the places tried: every 2 pixels and each bend
@@ -895,11 +898,13 @@ function shareEnds(input: LayoutInput, nodes: Readonly<Record<string, Point>>, e
         for (const o of others) {
           for (let k = 1; k < o.length; k++) if (segmentGap(from, to, o[k - 1], o[k]) < MARK_HALF_WIDTH + MARK_CLEARANCE) continue search;
         }
+        for (const [p, q] of placed) if (segmentGap(a.at, b.at, p, q) < 2 * MARK_HALF_WIDTH + MARK_CLEARANCE) continue search;
         start = t;
         break;
       }
       const at = along(points, start);
       const next = along(points, Math.min(length, start + 1));
+      placed.push([at.at, along(points, Math.min(length, start + mark)).at]);
       const place: MarkPlace = { at: at.at, toward: next.at };
       const route = edges[end.edge.id];
       edges[end.edge.id] = { ...route, [end.source ? 'startMark' : 'endMark']: place };
