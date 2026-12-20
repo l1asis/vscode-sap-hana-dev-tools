@@ -7,10 +7,12 @@ import type { RelationKind } from '../analyzer/schema-index';
 import type { Diagram, DiagramNodeKind } from './database-diagram';
 import type { Point, Routing } from './layout';
 
-/** How the lines are drawn (§4.4): `hanasql.diagram.lines` and `hanasql.diagram.cardinality`. */
+/** How the lines are drawn (§4.4): `hanasql.diagram.lines`, `hanasql.diagram.cardinality` and `hanasql.diagram.lineEnds`. */
 export interface DiagramStyle {
   readonly lines: Routing;
   readonly cardinality: 'symbols' | 'text';
+  /** Where the lines meet their boxes: anywhere on a side, or at the rows of their columns. */
+  readonly lineEnds: 'box' | 'column';
 }
 
 /** The filters of the toolbar (§3.2). */

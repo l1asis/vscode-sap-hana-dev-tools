@@ -28,7 +28,7 @@ import {
   type SchemaGraph,
 } from '../src/diagram/database-diagram';
 import * as vm from 'node:vm';
-import { ANCHOR_MARGIN, anchoredView, computeLayout, type EngineGraph, type EngineMetrics, type Frame, type LayeredEngine, type LayoutInput, type LayoutModule, type LayoutResult, type Point } from '../src/diagram/layout';
+import { ANCHOR_MARGIN, anchoredView, columnPort, computeLayout, type BoxRows, type EngineGraph, type EngineMetrics, type Frame, type LayeredEngine, type LayoutInput, type LayoutModule, type LayoutResult, type MarkPlace, type Point, type Routing } from '../src/diagram/layout';
 import { CODICONS_PATH, DIAGRAM_ICON, LAYOUT_PATH, diagramPage } from '../src/diagram/page';
 import { REPO_ROOT } from './helpers/conformance';
 
@@ -891,6 +891,299 @@ test('layout: the end room spreads the ends on a side, and a stepped line keeps 
   }
 });
 
+// ---------------------------------------------------------------------------
+// line ends at the columns (§4.4)
+// ---------------------------------------------------------------------------
+
+/** The rows a box shows (§4.3): the first 10 of a long list and no column of a system view until opened, else all. */
+function rowsOf(n: DiagramNode, choice?: 'all' | 'none'): BoxRows {
+  const all = n.columns.map((c) => c.name);
+  if (choice === 'none') return { shown: [], more: false, headerOnly: all.length > 0 };
+  const foldable = all.length > 12 || (n.kind === 'systemView' && all.length > 0);
+  if (choice === 'all' || !foldable) return { shown: all, more: false, headerOnly: false };
+  return { shown: all.slice(0, n.kind === 'systemView' ? 0 : 10), more: true, headerOnly: false };
+}
+
+/** The layout input of a diagram whose lines end at their columns, with boxes as tall as the webview draws them. */
+function columnInput(d: Diagram, routing: Routing): LayoutInput {
+  const byId = new Map(d.nodes.map((n) => [n.id, n]));
+  const port = (id: string, columns: readonly string[] | undefined): number | undefined => {
+    const n = byId.get(id)!;
+    return columnPort(rowsOf(n), (columns ?? []).filter((c) => n.columns.some((x) => x.name === c)));
+  };
+  return {
+    seq: 9,
+    routing,
+    headRoom: 22,
+    endRoom: { portPitch: 20, trackMargin: 30 },
+    nodes: d.nodes.map((n) => {
+      const r = rowsOf(n);
+      const rows = r.shown.length + (r.more ? 1 : 0) + (n.kind !== 'external' && !n.columnsComplete ? 1 : 0);
+      return { id: n.id, width: 160 + n.label.length * 4, height: 42 + (rows > 0 ? rows * 18 + 8 : 0) };
+    }),
+    edges: d.edges.map((e) => {
+      // a view's source and a condition of more than equal columns meet the box
+      const columns = e.kind !== 'view-source' && e.pairsComplete !== false;
+      const source = columns ? port(e.from, e.sourceColumns) : undefined;
+      const target = columns ? port(e.to, e.targetColumns) : undefined;
+      return {
+        id: e.id,
+        from: e.from,
+        to: e.to,
+        width: e.label ? 60 : 0,
+        height: e.label ? 16 : 0,
+        ...(e.kind !== 'view-source' ? { bothHeads: true as const } : {}),
+        ...(source !== undefined || target !== undefined ? { ports: { ...(source !== undefined ? { source } : {}), ...(target !== undefined ? { target } : {}) } } : {}),
+        ...(e.composition ? { startMarker: 16 } : {}),
+      };
+    }),
+  };
+}
+
+test('line ends: the place of an end at a column, a composite key, a hidden column and a box that shows its header alone', () => {
+  const rows = { shown: ['ID', 'NAME', 'REGION'], more: false, headerOnly: false };
+  // the middle of the column's row: 4 pixels under the 42 of the header, 18 a row
+  assert.deepEqual([columnPort(rows, ['ID']), columnPort(rows, ['NAME']), columnPort(rows, ['REGION'])], [55, 73, 91]);
+  // a composite key meets the row of its first column that the box shows
+  assert.equal(columnPort(rows, ['REGION', 'ID']), 91);
+  assert.equal(columnPort(rows, ['GONE', 'NAME']), 73);
+  // a column that a long list hides meets its `▸` row
+  const long = rowsOf({ ...node(HDI, 'shop::Orders'), columns: Array.from({ length: 14 }, (_, i) => ({ name: `C${i}`, type: 'INTEGER' })) });
+  assert.deepEqual(long, { shown: ['C0', 'C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'C8', 'C9'], more: true, headerOnly: false });
+  assert.equal(columnPort(long, ['C3']), 46 + 3 * 18 + 9);
+  assert.equal(columnPort(long, ['C12']), 46 + 10 * 18 + 9);
+  assert.equal(columnPort(long, ['C12', 'C1']), 46 + 18 + 9, 'a shown column of the key first');
+  // a system view shows the `▸` row alone until it is opened
+  assert.equal(columnPort({ shown: [], more: true, headerOnly: false }, ['TABLE_NAME']), 55);
+  // a box that shows its header alone: the middle of the header
+  assert.equal(columnPort({ shown: [], more: false, headerOnly: true }, ['ID']), 21);
+  // no column, or none the box has: the end meets the box
+  assert.equal(columnPort(rows, []), undefined);
+  assert.equal(columnPort(rows, ['GONE']), undefined);
+  assert.equal(columnPort({ shown: ['ID'], more: false, headerOnly: false }, ['ID2']), undefined);
+});
+
+test('line ends: an end of each relation kind meets its column\'s row at the source and the target, on the side that faces the other box', async () => {
+  const run = await engine();
+  const base = await metrics();
+  const header = node(BOTH, 'shop::sales.Header').id;
+  for (const routing of ['stepped', 'curved', 'straight'] as const) {
+    const input = columnInput(BOTH, routing);
+    const graphs: EngineGraph[] = [];
+    const result = computeLayout((g) => (graphs.push(g), run(g)), input, base);
+    assertPlaced(BOTH, input, result);
+    // the engine gets a port on the facing side for each end at a column, and a track margin grown by the trunk
+    const ports = graphs.flatMap((g) => g.edges).filter((e) => e.ports);
+    assert.ok(ports.length > 0 && ports.every((e) => [e.ports!.source, e.ports!.target].every((p) => !p || p.side === 'facing')), routing);
+    assert.ok(graphs.every((g) => !g.edges.some((e) => e.ports) || g.metrics!.trackMargin === Math.max(base.trackMargin, 30) + 20), `${routing}: track margin`);
+    const kinds = new Set<string>();
+    for (const e of BOTH.edges) {
+      const i = input.edges.find((x) => x.id === e.id)!;
+      const p = result.edges[e.id].points;
+      for (const [end, offset, id, at, other] of [['source', i.ports?.source, e.from, p[0], e.to], ['target', i.ports?.target, e.to, p[p.length - 1], e.from]] as const) {
+        if (offset === undefined) continue;
+        const n = input.nodes.find((x) => x.id === id)!;
+        const c = result.nodes[id];
+        assert.ok(Math.abs(at.y - (c.y - n.height / 2 + offset)) < 0.5, `${routing}: ${e.id} at its row of ${id}`);
+        const side = result.nodes[other].x >= c.x ? c.x + n.width / 2 : c.x - n.width / 2;
+        assert.ok(Math.abs(at.x - side) < 0.5, `${routing}: ${e.id} on the side of ${id} that faces the other box`);
+        kinds.add(`${e.kind} ${end}`);
+      }
+    }
+    assert.deepEqual([...kinds].sort(), ['foreign-key source', 'foreign-key target', 'managed-association source', 'managed-association target', 'unmanaged-association source', 'unmanaged-association target'], routing);
+    // a managed association meets the row of the column it generates
+    const partner = BOTH.edges.find((e) => e.kind === 'managed-association' && e.from === header)!;
+    assert.equal(input.edges.find((x) => x.id === partner.id)!.ports!.source, 46 + 18 + 9);
+  }
+  // a view's source and an external node have no columns: those ends meet the box
+  const input = columnInput(BOTH, 'stepped');
+  for (const e of BOTH.edges.filter((x) => x.kind === 'view-source')) assert.equal(input.edges.find((x) => x.id === e.id)!.ports, undefined, e.id);
+  const toWarehouse = BOTH.edges.find((e) => e.to === node(BOTH, 'stock::Warehouses').id)!;
+  assert.equal(node(BOTH, 'stock::Warehouses').kind, 'external');
+  assert.deepEqual(input.edges.find((x) => x.id === toWarehouse.id)!.ports, { source: columnPort(rowsOf(node(BOTH, 'shop::Orders')), ['WAREHOUSE']) });
+});
+
+test('line ends: an unmanaged association whose condition is more than pairs of equal columns meets the boxes', () => {
+  const g = schemaGraph(
+    indexOf({
+      'a.hdbtable': ['hdbtable', "COLUMN TABLE A (ID INTEGER PRIMARY KEY, B_ID INTEGER, KIND NVARCHAR(1)) WITH ASSOCIATIONS (JOIN B AS whole ON whole.ID = B_ID, JOIN B AS part ON part.ID = B_ID AND part.KIND = 'X')"],
+      'b.hdbtable': ['hdbtable', 'COLUMN TABLE B (ID INTEGER PRIMARY KEY, KIND NVARCHAR(1))'],
+    })
+  );
+  const [whole, part] = g.edges;
+  assert.deepEqual([whole.name, whole.pairsComplete, part.name, part.pairsComplete], ['WHOLE', undefined, 'PART', false]);
+  const input = columnInput(selectDiagram(g), 'stepped');
+  assert.deepEqual(input.edges.find((e) => e.id === whole.id)!.ports, { source: 73, target: 55 });
+  assert.equal(input.edges.find((e) => e.id === part.id)!.ports, undefined);
+});
+
+/** Tables `T0` … referencing column row `0` of `C`, and `C` referencing `X`: the lines of a shared end. */
+function sharedInput(routing: Routing, rows: readonly number[], text = false): LayoutInput {
+  const box = (id: string, n: number): LayoutInput['nodes'][number] => ({ id, width: 160, height: 42 + n * 18 + 8 });
+  const row = (i: number): number => 46 + i * 18 + 9;
+  return {
+    seq: 11,
+    routing,
+    headRoom: text ? 10 : 22,
+    endRoom: text ? { portPitch: 24, trackMargin: 34 } : { portPitch: 20, trackMargin: 30 },
+    nodes: [box('C', 4), ...rows.map((_, i) => box(`T${i}`, 6)), box('X', 3)],
+    edges: [
+      ...rows.map((r, i) => ({
+        id: `t${i}`,
+        from: `T${i}`,
+        to: 'C',
+        width: 0,
+        height: 0,
+        ports: { source: row(r), target: row(0) },
+        ...(text ? { startLabel: { width: 30, height: 14 }, endLabel: { width: 20, height: 14 } } : { bothHeads: true as const }),
+      })),
+      // the same columns again, with a label: a second line between the same rows
+      { id: 'again', from: 'T0', to: 'C', width: 60, height: 16, ports: { source: row(rows[0]), target: row(0) }, ...(text ? {} : { bothHeads: true as const }) },
+      { id: 'x', from: 'C', to: 'X', width: 0, height: 0, ports: { source: row(3), target: row(0) }, ...(text ? {} : { bothHeads: true as const }) },
+    ],
+  };
+}
+
+/** The distance from a point to a polyline. */
+function gapTo(p: Point, points: readonly Point[]): number {
+  let best = Infinity;
+  for (let i = 1; i < points.length; i++) {
+    const [a, b] = [points[i - 1], points[i]];
+    const [dx, dy] = [b.x - a.x, b.y - a.y];
+    const l = dx * dx + dy * dy;
+    const k = l > 0 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l)) : 0;
+    best = Math.min(best, Math.hypot(p.x - a.x - dx * k, p.y - a.y - dy * k));
+  }
+  return best;
+}
+
+/** The least distance between the middle lines of two marks, 22 pixels along their lines, sampled. */
+function markGap(a: MarkPlace, b: MarkPlace): number {
+  const line = (m: MarkPlace): ((k: number) => Point) => {
+    const d = Math.hypot(m.toward.x - m.at.x, m.toward.y - m.at.y);
+    return (k) => ({ x: m.at.x + ((m.toward.x - m.at.x) / d) * 22 * k, y: m.at.y + ((m.toward.y - m.at.y) / d) * 22 * k });
+  };
+  const [p, q] = [line(a), line(b)];
+  let best = Infinity;
+  for (let i = 0; i <= 44; i++) for (let j = 0; j <= 44; j++) best = Math.min(best, Math.hypot(p(i / 44).x - q(j / 44).x, p(i / 44).y - q(j / 44).y));
+  return best;
+}
+
+const pathLength = (points: readonly Point[]): number => points.slice(1).reduce((l, p, i) => l + Math.hypot(p.x - points[i].x, p.y - points[i].y), 0);
+
+/**
+ * The trunk of `ids` at the end `place` of their routes (the first or the last point): drawn once, at least `trunk`
+ * long, and each line's branch leaves it with its mark apart from the others' and clear of their lines.
+ */
+function assertTrunk(result: LayoutResult, ids: readonly string[], end: 'start' | 'end', trunk: number, what: string): void {
+  const found = result.trunks?.find((t) => ids.every((id) => t.edges.includes(id)) && t.edges.length === ids.length);
+  assert.ok(found, `${what}: a trunk of ${ids.join(', ')}`);
+  const at = (id: string): Point => {
+    const p = result.edges[id].points;
+    return end === 'start' ? p[0] : p[p.length - 1];
+  };
+  // one place, and the trunk from it
+  for (const id of ids) assert.deepEqual(at(id), at(ids[0]), `${what}: ${id} at the shared place`);
+  for (const path of found.paths) {
+    assert.deepEqual(path[0], at(ids[0]), `${what}: the trunk leaves the place`);
+    assert.ok(pathLength(path) >= trunk - 0.5, `${what}: a trunk of ${pathLength(path)}`);
+  }
+  const marks = ids.map((id): MarkPlace => {
+    const m = end === 'start' ? result.edges[id].startMark : result.edges[id].endMark;
+    assert.ok(m, `${what}: the mark of ${id}`);
+    return m;
+  });
+  ids.forEach((id, i) => {
+    const route = result.edges[id];
+    // the branch is the line's own part, from where it leaves the trunk
+    assert.ok(route.branch && route.branch.length >= 2 && pathLength(route.branch) > 0, `${what}: the branch of ${id}`);
+    assert.ok(gapTo(marks[i].at, route.points) < 0.5, `${what}: the mark of ${id} on its line`);
+    assert.ok(Math.hypot(marks[i].at.x - at(id).x, marks[i].at.y - at(id).y) >= trunk - 0.5, `${what}: the mark of ${id} past the trunk`);
+    // apart from the other marks, and clear of the other lines by half the mark's width
+    for (let j = 0; j < ids.length; j++) {
+      if (j === i) continue;
+      // two marks 12 pixels wide: their middle lines, 22 pixels along the line, at least 12 pixels apart
+      assert.ok(markGap(marks[i], marks[j]) >= 12 - 0.5, `${what}: the marks of ${id} and ${ids[j]} apart`);
+      assert.ok(gapTo(marks[i].at, result.edges[ids[j]].points) >= 6, `${what}: the mark of ${id} clear of ${ids[j]}`);
+    }
+  });
+}
+
+test('line ends: three relations at one column share one trunk and branch with their own marks, with each routing', async () => {
+  const run = await engine();
+  const base = await metrics();
+  for (const routing of ['stepped', 'curved', 'straight'] as const) {
+    const input = sharedInput(routing, [2, 1, 4]);
+    const result = computeLayout(run, input, base);
+    assertPlaced({ nodes: [], edges: input.edges.map((e) => ({ id: e.id, ...(e.width > 0 ? { label: e.id } : {}) })) } as unknown as Diagram, input, result);
+    // the four lines at row 0 of C, and the two lines between the same rows at their start
+    assertTrunk(result, ['t0', 't1', 't2', 'again'], 'end', 20, routing);
+    assertTrunk(result, ['t0', 'again'], 'start', 20, `${routing} again`);
+    assert.equal(result.trunks!.length, 2, routing);
+    // two relations between the same columns take two routes
+    assert.notDeepEqual(result.edges.t0.branch, result.edges.again.branch, routing);
+    // a line that shares neither end has its marks at the box
+    assert.equal(result.edges.x.branch, undefined);
+    assert.equal(result.edges.x.startMark ?? result.edges.x.endMark, undefined);
+    // the label stays on the line
+    assert.ok(result.edges.again.label, routing);
+  }
+});
+
+test('line ends: the texts of a shared end sit beside its branches, apart', async () => {
+  const run = await engine();
+  const base = await metrics();
+  for (const routing of ['stepped', 'curved', 'straight'] as const) {
+    const input = sharedInput(routing, [2, 1, 4], true);
+    const result = computeLayout(run, input, base);
+    const texts: { id: string; r: { x0: number; x1: number; y0: number; y1: number } }[] = [];
+    for (const e of input.edges) {
+      const route = result.edges[e.id];
+      if (e.endLabel) {
+        const at = route.endLabel!;
+        // beside the branch, near where its mark would start: not at the box behind the trunk
+        assert.ok(Math.hypot(at.x - route.endMark!.at.x, at.y - route.endMark!.at.y) < 40, `${routing}: the text of ${e.id} beside its branch`);
+        texts.push({ id: e.id, r: { x0: at.x - 10, x1: at.x + 10, y0: at.y - 7, y1: at.y + 7 } });
+      }
+    }
+    for (const t of texts) for (const o of texts) if (o !== t) assert.ok(!(t.r.x0 < o.r.x1 && o.r.x0 < t.r.x1 && t.r.y0 < o.r.y1 && o.r.y0 < t.r.y1), `${routing}: the texts of ${t.id} and ${o.id}`);
+  }
+});
+
+test('line ends: a self-reference keeps its loop, and without ends at columns the layout is what it was', async () => {
+  const run = await engine();
+  const base = await metrics();
+  const g = schemaGraph(
+    indexOf({
+      'e.hdbtable': ['hdbtable', 'COLUMN TABLE E (ID INTEGER PRIMARY KEY, BOSS INTEGER REFERENCES E (ID), D INTEGER REFERENCES D)'],
+      'd.hdbtable': ['hdbtable', 'COLUMN TABLE D (ID INTEGER PRIMARY KEY)'],
+    })
+  );
+  const d = selectDiagram(g);
+  for (const routing of ['stepped', 'curved', 'straight'] as const) {
+    const input = columnInput(d, routing);
+    const self = d.edges.find((e) => e.from === e.to)!;
+    assert.ok(input.edges.find((e) => e.id === self.id)!.ports, 'the webview gives a self-reference its columns');
+    const graphs: EngineGraph[] = [];
+    const result = computeLayout((x) => (graphs.push(x), run(x)), input, base);
+    assertPlaced(d, input, result);
+    // the engine gets no port for the loop, and no trunk holds it
+    assert.equal(graphs[0].edges.find((e) => e.id === self.id)!.ports, undefined);
+    assert.ok(graphs[0].edges.some((e) => e.ports));
+    assert.ok(!(result.trunks ?? []).some((t) => t.edges.includes(self.id)));
+    // box ends: no port, no trunk, no branch and no mark place, and the engine's metrics of the end room
+    const box = { ...input, edges: input.edges.map(({ ports: _ports, ...e }) => e) };
+    const boxGraphs: EngineGraph[] = [];
+    const boxed = computeLayout((x) => (boxGraphs.push(x), run(x)), box, base);
+    assert.ok(boxGraphs[0].edges.every((e) => e.ports === undefined));
+    assert.equal(boxGraphs[0].metrics!.trackMargin, Math.max(base.trackMargin, 30));
+    assert.equal(boxed.trunks, undefined);
+    for (const r of Object.values(boxed.edges)) assert.deepEqual(Object.keys(r).filter((k) => ['branch', 'startMark', 'endMark'].includes(k)), []);
+    // empty ports are box ends too
+    assert.deepEqual(computeLayout(run, { ...box, edges: box.edges.map((e) => ({ ...e, ports: {} })) }, base), boxed);
+  }
+});
+
 test('layout: the shipped bundle carries the engine\'s license, lays a diagram out on its own and picks its boxes', () => {
   const text = fs.readFileSync(path.join(REPO_ROOT, LAYOUT_PATH), 'utf8');
   assert.match(text, /^\/\*!\n \* The layered layout engine of @mermaid-js\/core 13\.0\.0\.\n \*\n \* The MIT License \(MIT\)\n \*\n \* Copyright \(c\) /);
@@ -909,6 +1202,8 @@ test('layout: the shipped bundle carries the engine\'s license, lays a diagram o
   assert.equal(module.pickBoxes(frames, [], { from: { x: result.left, y: result.top }, to: { x: result.left + result.width, y: result.top + result.height }, add: false }).length, input.nodes.length);
   // the view after a column toggle (§4.5)
   assert.deepEqual({ ...module.anchoredView({ x: 0, y: 0, k: 1 }, { x: 10, y: 20, width: 100, height: 50 }, { x: 110, y: 220 }, { width: 800, height: 600 }) }, { k: 1, x: 100, y: 200 });
+  // the place of a line end at a column (§4.4)
+  assert.equal(module.columnPort({ shown: ['ID', 'NAME'], more: false, headerOnly: false }, ['NAME']), 73);
 });
 
 test('layout: a box whose columns open or close stays where it was on the screen, and shows as much as the panel holds', () => {
@@ -972,6 +1267,7 @@ test('webview: the page has a strict CSP, loads its scripts in order with the no
   // the line style of the toolbar
   assert.match(html, /<select id="lines" aria-label="Lines"><option value="stepped">Stepped<\/option><option value="curved">Curved<\/option><option value="straight">Straight<\/option><\/select>/);
   assert.match(html, /<select id="cardinality" aria-label="Cardinality"><option value="symbols">Symbols<\/option><option value="text">Text<\/option><\/select>/);
+  assert.match(html, /<select id="line-ends" aria-label="Line ends"><option value="box">Box<\/option><option value="column">Column<\/option><\/select>/);
   // View and Arrange, View first; Auto Layout says what it drops
   assert.match(html, /<button id="mode-view" class="mode" aria-pressed="true"[^>]*><span class="codicon codicon-inspect" aria-hidden="true"><\/span><span class="label">View<\/span><\/button>\s*<button id="mode-arrange" class="mode" aria-pressed="false"[^>]*><span class="codicon codicon-move" aria-hidden="true"><\/span><span class="label">Arrange<\/span><\/button>/);
   assert.match(html, /<button id="auto-layout" class="icon" aria-label="Auto Layout" title="[^"]*positions you gave the boxes are dropped; Undo brings them back[^"]*">/);
