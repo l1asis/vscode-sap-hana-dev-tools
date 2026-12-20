@@ -1,7 +1,7 @@
 /**
  * The database diagram without VS Code: the graph of the workspace schema index, the part a diagram shows, its
  * layout and its Mermaid text, on the projects of test/fixtures/database-diagram/.
- * Spec: docs/specs/diagnostics/database-diagram.md §2, §3, §4.2, §5.2, §9.
+ * Spec: docs/specs/diagnostics/database-diagram.md §2, §3, §4.2, §4.8, §5, §9.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -16,6 +16,7 @@ import {
   diagramFolders,
   diagramToMermaid,
   endText,
+  exportFormat,
   nodesOfFile,
   schemaGraph,
   selectDiagram,
@@ -25,7 +26,7 @@ import {
 } from '../src/diagram/database-diagram';
 import * as vm from 'node:vm';
 import { computeLayout, type EngineGraph, type EngineMetrics, type LayeredEngine, type LayoutInput, type LayoutModule, type LayoutResult, type Point } from '../src/diagram/layout';
-import { LAYOUT_PATH, diagramPage } from '../src/diagram/page';
+import { CODICONS_PATH, DIAGRAM_ICON, LAYOUT_PATH, diagramPage } from '../src/diagram/page';
 import { REPO_ROOT } from './helpers/conformance';
 
 const FIXTURES = path.join(REPO_ROOT, 'test/fixtures/database-diagram');
@@ -789,6 +790,11 @@ test('webview: the page has a strict CSP, loads its scripts in order with the no
     csp,
     "default-src 'none'; style-src https://ext.example; font-src https://ext.example; img-src https://ext.example data:; script-src 'nonce-N0NCE'; connect-src https://ext.example; worker-src blob:;"
   );
+  // the icon font's style sheet first: the extension's own may refine it
+  assert.deepEqual(
+    [...html.matchAll(/<link rel="stylesheet" href="([^"]*)">/g)].map((m) => m[1]),
+    [`https://ext.example/${CODICONS_PATH}`, 'https://ext.example/resources/diagram/diagram.css']
+  );
   const scripts = [...html.matchAll(/<script([^>]*)>/g)].map((m) => m[1]);
   assert.deepEqual(scripts, [
     ' nonce="N0NCE"',
@@ -800,19 +806,80 @@ test('webview: the page has a strict CSP, loads its scripts in order with the no
   assert.match(html, /<select id="lines" aria-label="Lines"><option value="stepped">Stepped<\/option><option value="curved">Curved<\/option><option value="straight">Straight<\/option><\/select>/);
   assert.match(html, /<select id="cardinality" aria-label="Cardinality"><option value="symbols">Symbols<\/option><option value="text">Text<\/option><\/select>/);
   // View and Arrange, View first; Auto Layout says what it drops
-  assert.match(html, /<button id="mode-view" class="mode" aria-pressed="true"[^>]*>View<\/button>\s*<button id="mode-arrange" class="mode" aria-pressed="false"[^>]*>Arrange<\/button>/);
-  assert.match(html, /<button id="auto-layout" title="[^"]*positions you gave the boxes are dropped; Undo brings them back[^"]*">Auto Layout<\/button>/);
+  assert.match(html, /<button id="mode-view" class="mode" aria-pressed="true"[^>]*><span class="codicon codicon-inspect" aria-hidden="true"><\/span><span class="label">View<\/span><\/button>\s*<button id="mode-arrange" class="mode" aria-pressed="false"[^>]*><span class="codicon codicon-move" aria-hidden="true"><\/span><span class="label">Arrange<\/span><\/button>/);
+  assert.match(html, /<button id="auto-layout" class="icon" aria-label="Auto Layout" title="[^"]*positions you gave the boxes are dropped; Undo brings them back[^"]*">/);
   // a checkbox per node and relation kind
   for (const kind of ['table', 'view', 'tableType', 'function', 'external', 'foreign-key', 'managed-association', 'unmanaged-association', 'view-source']) {
     assert.match(html, new RegExp(`<input type="checkbox" value="${kind}" checked>`));
   }
   // every file the page loads exists, and the package allow list ships it
   const allow = fs.readFileSync(path.join(REPO_ROOT, '.vscodeignore'), 'utf8').split(/\r?\n/);
-  for (const p of new Set(loaded)) {
+  const assertShipped = (p: string): void => {
     assert.ok(fs.existsSync(path.join(REPO_ROOT, p)), p);
     const shipped = p.startsWith('out/src/') ? '!out/src/**/*.js' : p.startsWith('resources/') ? '!resources/**' : `!${p}`;
     assert.ok(allow.includes(shipped), `${p} is not in .vscodeignore`);
+  };
+  for (const p of new Set(loaded)) assertShipped(p);
+  // the font that the icon style sheet loads, the licenses of the icons and of the style sheet, the package's version
+  const codicons = path.posix.dirname(path.posix.dirname(CODICONS_PATH));
+  const css = fs.readFileSync(path.join(REPO_ROOT, CODICONS_PATH), 'utf8');
+  assert.match(css, /src: url\("\.\/codicon\.ttf\?[0-9a-f]+"\) format\("truetype"\)/);
+  for (const p of ['dist/codicon.ttf', 'LICENSE', 'LICENSE-CODE', 'package.json']) assertShipped(`${codicons}/${p}`);
+  assert.match(fs.readFileSync(path.join(REPO_ROOT, codicons, 'LICENSE'), 'utf8'), /Attribution 4\.0 International/);
+  const pinned = (JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')) as { dependencies: Record<string, string> }).dependencies['@vscode/codicons'];
+  assert.match(pinned, /^\d+\.\d+\.\d+(?:-[\w.]+)?$/, 'an exact version');
+  assert.equal((JSON.parse(fs.readFileSync(path.join(REPO_ROOT, codicons, 'package.json'), 'utf8')) as { version: string }).version, pinned);
+  // the tab icons: the dark one is the light one with the dark colors of the file icons
+  for (const p of Object.values(DIAGRAM_ICON)) assertShipped(p);
+  const icons = require(path.join(REPO_ROOT, 'scripts', 'build-icons.js')) as { toDark(svg: string, name?: string): string };
+  const light = fs.readFileSync(path.join(REPO_ROOT, DIAGRAM_ICON.light), 'utf8');
+  assert.equal(fs.readFileSync(path.join(REPO_ROOT, DIAGRAM_ICON.dark), 'utf8'), icons.toDark(light, DIAGRAM_ICON.light));
+});
+
+test('webview: every toolbar button has an icon; an icon button has an aria-label and a tooltip, a word button its words', () => {
+  const html = diagramPage({ cspSource: 'x', nonce: 'n', resource: (p) => p });
+  const toolbar = /<header class="toolbar"[\s\S]*?<\/header>/.exec(html)?.[0] ?? '';
+  const buttons = [...toolbar.matchAll(/<button ([^>]*)>([\s\S]*?)<\/button>/g)].map(([, attrs, body]) => ({
+    id: /id="([^"]*)"/.exec(attrs)?.[1] ?? '',
+    attrs,
+    body,
+    icon: /^<span class="codicon codicon-([a-z-]+)" aria-hidden="true"><\/span>/.exec(body)?.[1],
+  }));
+  const ids = (list: typeof buttons): string[] => list.map((b) => b.id);
+  const iconOnly = buttons.filter((b) => /\bclass="icon"/.test(b.attrs));
+  assert.deepEqual(ids(iconOnly), ['fit', 'zoom-in', 'zoom-out', 'export', 'undo', 'redo', 'save', 'auto-layout', 'hide']);
+  assert.deepEqual(ids(buttons.filter((b) => !iconOnly.includes(b))), [
+    'workspace', 'reset', 'mode-view', 'mode-arrange', 'show-hidden', 'remove-missing', 'columns', 'group', 'ungroup',
+  ]);
+  // the icons of the spec's table
+  assert.deepEqual(Object.fromEntries(buttons.map((b) => [b.id, b.icon])), {
+    workspace: 'root-folder', reset: 'collapse-all', fit: 'screen-full', 'zoom-in': 'zoom-in', 'zoom-out': 'zoom-out',
+    export: 'export', 'mode-view': 'inspect', 'mode-arrange': 'move', undo: 'discard', redo: 'redo', save: 'save',
+    'auto-layout': 'type-hierarchy-sub', 'show-hidden': 'eye', 'remove-missing': 'clear-all', hide: 'eye-closed',
+    columns: 'fold', group: 'group-by-ref-type', ungroup: 'ungroup-by-ref-type',
+  });
+  // every icon is one the pinned font has
+  const css = fs.readFileSync(path.join(REPO_ROOT, CODICONS_PATH), 'utf8');
+  for (const b of buttons) assert.match(css, new RegExp(`\\.codicon-${b.icon}:before`), `${b.id}: codicon-${b.icon}`);
+  for (const b of iconOnly) {
+    assert.match(b.attrs, /aria-label="[^"]+"/, `${b.id} has an aria-label`);
+    assert.match(b.attrs, /title="[^"]+"/, `${b.id} has a tooltip`);
+    assert.equal(b.body.replace(/<span class="codicon[^"]*" aria-hidden="true"><\/span>/, ''), '', `${b.id} shows no words`);
   }
+  // the tooltips name the keys
+  const title = (id: string): string | undefined => /title="([^"]*)"/.exec(buttons.find((b) => b.id === id)!.attrs)?.[1];
+  assert.equal(title('fit'), 'Fit the diagram to the window (0)');
+  assert.equal(title('zoom-in'), 'Zoom in (+)');
+  assert.equal(title('zoom-out'), 'Zoom out (-)');
+  assert.equal(title('undo'), 'Undo (Ctrl+Z)');
+  assert.equal(title('redo'), 'Redo (Ctrl+Shift+Z)');
+  assert.equal(title('hide'), 'Hide the selected objects (Delete)');
+  for (const b of buttons.filter((x) => !iconOnly.includes(x))) {
+    assert.doesNotMatch(b.attrs, /aria-label=/, `${b.id}: its words name it`);
+    assert.match(b.body, /<span class="label">[^<]+<\/span>$/, `${b.id} shows its words`);
+  }
+  // one Export button
+  assert.doesNotMatch(toolbar, /Export SVG|Export Mermaid/);
 });
 
 test('webview: the compiled scripts load no module', () => {
@@ -937,4 +1004,21 @@ test('Mermaid: the ends and lines of each relation kind', () => {
     })
   );
   assert.match(diagramToMermaid(selectDiagram(keyed)), /^ {4}X \|o--\|\| P : "foreign key"$/m);
+});
+
+// ---------------------------------------------------------------------------
+// Export (§5)
+// ---------------------------------------------------------------------------
+
+test('export: the extension of the chosen file picks the format, in any letter case', () => {
+  assert.deepEqual(exportFormat('/w/database-diagram.svg'), { format: 'svg', path: '/w/database-diagram.svg' });
+  assert.deepEqual(exportFormat('/w/Diagram.SVG'), { format: 'svg', path: '/w/Diagram.SVG' });
+  assert.deepEqual(exportFormat('/w/orders.mmd'), { format: 'mermaid', path: '/w/orders.mmd' });
+  assert.deepEqual(exportFormat('/w/orders.MMD'), { format: 'mermaid', path: '/w/orders.MMD' });
+  assert.deepEqual(exportFormat('/w/README.md'), { format: 'markdown', path: '/w/README.md' });
+  assert.deepEqual(exportFormat('/w/notes.Markdown'), { format: 'markdown', path: '/w/notes.Markdown' });
+  // a dialog without file types: no extension, or another one, gets the SVG
+  assert.deepEqual(exportFormat('/w/diagram'), { format: 'svg', path: '/w/diagram.svg' });
+  assert.deepEqual(exportFormat('/w/diagram.txt'), { format: 'svg', path: '/w/diagram.txt.svg' });
+  assert.deepEqual(exportFormat('/w/v1.2/diagram'), { format: 'svg', path: '/w/v1.2/diagram.svg' });
 });
