@@ -4,9 +4,9 @@
  * imports types only, and the page defines `exports` for the module marker that the compiler writes.
  */
 import type { RelationKind } from '../../analyzer/schema-index';
-import type { Diagram, DiagramEdge, DiagramNodeKind, ShownNode } from '../database-diagram';
+import type { Diagram, DiagramEdge, DiagramNodeKind, RelationEnd, ShownNode } from '../database-diagram';
 import type { LayoutInput, LayoutModule, LayoutResult, Point } from '../layout';
-import type { DiagramFilter, FromWebview, ToWebview } from '../protocol';
+import type { DiagramFilter, DiagramStyle, FromWebview, ToWebview } from '../protocol';
 
 interface VsCodeApi {
   postMessage(message: FromWebview): void;
@@ -19,6 +19,9 @@ declare function acquireVsCodeApi(): VsCodeApi;
 interface SavedState {
   readonly view?: View;
   readonly allColumns?: readonly string[];
+  /** The style chosen in the toolbar, and the style of the settings it was chosen over. */
+  readonly style?: DiagramStyle;
+  readonly settingsStyle?: DiagramStyle;
 }
 
 interface View {
@@ -45,6 +48,8 @@ type ViewMove = Extract<ToWebview, { type: 'diagram' }>['view'];
   /** A box with more columns shows this many until it is opened (§4.3). */
   const COLLAPSED_ROWS = 10;
   const COLLAPSE_OVER = 12;
+  /** The room the crow's foot of an end takes along its line (§4.4). */
+  const SYMBOL_ROOM = 22;
 
   const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
   const canvas = $<HTMLDivElement>('canvas');
@@ -74,7 +79,12 @@ type ViewMove = Extract<ToWebview, { type: 'diagram' }>['view'];
   let matchAt = -1;
   let focusedId: string | undefined;
 
-  const save = (): void => vscode.setState({ view, allColumns: [...allColumns] });
+  /** The style of the settings, and the one the toolbar chose over it (§4.4). */
+  let settingsStyle: DiagramStyle | undefined = saved.settingsStyle;
+  let chosenStyle: DiagramStyle | undefined = saved.style;
+  const style = (): DiagramStyle => chosenStyle ?? settingsStyle ?? { lines: 'stepped', cardinality: 'symbols' };
+  const save = (): void =>
+    vscode.setState({ view, allColumns: [...allColumns], ...(chosenStyle ? { style: chosenStyle } : {}), ...(settingsStyle ? { settingsStyle } : {}) });
   const post = (m: FromWebview): void => vscode.postMessage(m);
 
   // -------------------------------------------------------------------------
@@ -134,7 +144,7 @@ type ViewMove = Extract<ToWebview, { type: 'diagram' }>['view'];
     probe.remove();
     return font;
   };
-  const fonts = { title: fontOf('node-title'), detail: fontOf('node-detail'), marker: fontOf('col-marker'), name: fontOf('col-name'), type: fontOf('col-type') };
+  const fonts = { title: fontOf('node-title'), detail: fontOf('node-detail'), marker: fontOf('col-marker'), name: fontOf('col-name'), type: fontOf('col-type'), end: fontOf('end-label') };
   const widthOf = (text: string, font: string): number => {
     measure.font = font;
     return measure.measureText(text).width;
@@ -170,12 +180,28 @@ type ViewMove = Extract<ToWebview, { type: 'diagram' }>['view'];
   function relayout(): void {
     if (!diagram) return;
     sizeBoxes(diagram);
+    const { lines, cardinality } = style();
+    const endSize = (end: RelationEnd | undefined): { width: number; height: number } | undefined =>
+      cardinality === 'text' && end ? { width: widthOf(end.text, fonts.end) + 6, height: 14 } : undefined;
     const input: LayoutInput = {
       seq: ++seq,
+      routing: lines,
+      headRoom: cardinality === 'symbols' ? SYMBOL_ROOM : 10,
       nodes: [...boxes.values()].map((b) => ({ id: b.node.id, width: b.width, height: b.height })),
       edges: diagram.edges.map((e) => {
         const w = e.label ? widthOf(e.label, fonts.detail) + 10 : 0;
-        return { id: e.id, from: e.from, to: e.to, width: w, height: e.label ? 16 : 0 };
+        const start = endSize(e.ends?.source);
+        const end = endSize(e.ends?.target);
+        return {
+          id: e.id,
+          from: e.from,
+          to: e.to,
+          width: w,
+          height: e.label ? 16 : 0,
+          ...(start ? { startLabel: start } : {}),
+          ...(end ? { endLabel: end } : {}),
+          ...(cardinality === 'symbols' && e.kind !== 'view-source' ? { bothHeads: true as const } : {}),
+        };
       }),
     };
     void runLayout(input);
@@ -200,7 +226,42 @@ type ViewMove = Extract<ToWebview, { type: 'diagram' }>['view'];
     el('title', {}, parent).textContent = content;
   };
 
-  /** A path through the points, rounded at the bends. */
+  /** The points without repeats and without points along a straight run. */
+  function corners(points: readonly Point[]): Point[] {
+    const out: Point[] = [];
+    for (const p of points) {
+      const last = out[out.length - 1];
+      if (last && Math.abs(last.x - p.x) < 0.01 && Math.abs(last.y - p.y) < 0.01) continue;
+      if (out.length >= 2) {
+        const a = out[out.length - 2];
+        const cross = (last.x - a.x) * (p.y - last.y) - (last.y - a.y) * (p.x - last.x);
+        const dot = (last.x - a.x) * (p.x - last.x) + (last.y - a.y) * (p.y - last.y);
+        if (Math.abs(cross) < 1e-6 && dot > 0) out.pop();
+      }
+      out.push(p);
+    }
+    return out;
+  }
+
+  /** Straight legs with each bend rounded by up to 5 pixels: stepped and straight lines (§4.4). */
+  function legsOf(points: readonly Point[]): string {
+    const p = corners(points);
+    if (p.length === 0) return '';
+    let d = `M${p[0].x},${p[0].y}`;
+    for (let i = 1; i < p.length - 1; i++) {
+      const a = p[i - 1];
+      const b = p[i];
+      const c = p[i + 1];
+      const before = Math.hypot(b.x - a.x, b.y - a.y);
+      const after = Math.hypot(c.x - b.x, c.y - b.y);
+      const r = Math.min(5, before / 2, after / 2);
+      d += ` L${b.x - ((b.x - a.x) / before) * r},${b.y - ((b.y - a.y) / before) * r} Q${b.x},${b.y} ${b.x + ((c.x - b.x) / after) * r},${b.y + ((c.y - b.y) / after) * r}`;
+    }
+    const last = p[p.length - 1];
+    return `${d} L${last.x},${last.y}`;
+  }
+
+  /** A path through the points, rounded at the bends: curved lines. */
   function pathOf(points: readonly Point[]): string {
     if (points.length === 0) return '';
     let d = `M${points[0].x},${points[0].y}`;
@@ -213,20 +274,50 @@ type ViewMove = Extract<ToWebview, { type: 'diagram' }>['view'];
     return `${d} L${last.x},${last.y}`;
   }
 
-  const MARKER_END: Record<RelationKind, string> = {
-    'foreign-key': 'url(#end-fk)',
-    'managed-association': 'url(#end-managed)',
-    'unmanaged-association': 'url(#end-unmanaged)',
-    'view-source': 'url(#end-view)',
-  };
+  /**
+   * The crow's foot of one end (§4.4): a foot for many, a bar for one, a circle for zero, nothing for a bound that is
+   * not declared. `at` is the end on the box, `next` the next point of the line; `from` moves the mark along it.
+   */
+  function drawSymbol(end: RelationEnd | undefined, at: Point, next: Point, from: number, parent: Element): void {
+    if (!end) return;
+    const len = Math.hypot(next.x - at.x, next.y - at.y) || 1;
+    const dx = (next.x - at.x) / len;
+    const dy = (next.y - at.y) / len;
+    const p = (along: number, across: number): string => `${at.x + dx * (from + along) - dy * across},${at.y + dy * (from + along) + dx * across}`;
+    const many = end.max === '*' || end.max > 1;
+    let d = '';
+    if (many) d += `M${p(0, -6)} L${p(11, 0)} L${p(0, 6)} M${p(0, 0)} L${p(11, 0)}`;
+    const bar = (along: number): void => void (d += ` M${p(along, -5)} L${p(along, 5)}`);
+    if (!many) bar(8);
+    if (end.min !== undefined && end.min >= 1) bar(many ? 15 : 12);
+    const g = el('g', { class: 'end-symbol' }, parent);
+    el('path', { d }, g);
+    if (end.min === 0) {
+      const [cx, cy] = p(many ? 18 : 15, 0).split(',');
+      el('circle', { cx, cy, r: 3.5 }, g);
+    }
+  }
 
   function drawEdge(e: DiagramEdge, route: LayoutResult['edges'][string]): void {
     const g = el('g', { class: `edge rel-${e.kind}${e.uncertain ? ' uncertain' : ''}`, 'data-id': e.id, 'data-from': e.from, 'data-to': e.to }, edgeLayer);
     tooltip(e.title, g);
-    const d = pathOf(route.points);
+    const { lines, cardinality } = style();
+    const d = lines === 'curved' ? pathOf(route.points) : legsOf(route.points);
     el('path', { class: 'edge-hit', d }, g);
-    const line = el('path', { class: 'edge-line', d, 'marker-end': MARKER_END[e.kind] }, g);
+    const line = el('path', { class: 'edge-line', d }, g);
+    // a view reads its source: a dependency, with an arrow; the relations of ER show their cardinality instead
+    if (e.kind === 'view-source') line.setAttribute('marker-end', 'url(#end-view)');
     if (e.composition) line.setAttribute('marker-start', 'url(#start-composition)');
+    const p = corners(route.points);
+    if (e.kind !== 'view-source' && cardinality === 'symbols' && p.length >= 2) {
+      drawSymbol(e.ends?.source, p[0], p[1], e.composition ? 16 : 0, g);
+      drawSymbol(e.ends?.target, p[p.length - 1], p[p.length - 2], 0, g);
+    }
+    if (e.kind !== 'view-source' && cardinality === 'text') {
+      for (const [end, at] of [[e.ends?.source, route.startLabel], [e.ends?.target, route.endLabel]] as const) {
+        if (end && at) text(end.text, { class: 'end-label', x: at.x, y: at.y + 4, 'text-anchor': 'middle' }, g);
+      }
+    }
     if (e.label && route.label) {
       const w = widthOf(e.label, fonts.detail) + 8;
       const lg = el('g', { class: 'edge-label', transform: `translate(${route.label.x - w / 2},${route.label.y - 8})` }, g);
@@ -580,6 +671,20 @@ type ViewMove = Extract<ToWebview, { type: 'diagram' }>['view'];
   $('reset').addEventListener('click', () => post({ type: 'resetExpansion' }));
   $('export-mermaid').addEventListener('click', () => post({ type: 'exportMermaid' }));
   $('export-svg').addEventListener('click', () => post({ type: 'exportSvg', svg: exportSvg() }));
+  const linesSelect = $<HTMLSelectElement>('lines');
+  const cardinalitySelect = $<HTMLSelectElement>('cardinality');
+  const showStyle = (): void => {
+    linesSelect.value = style().lines;
+    cardinalitySelect.value = style().cardinality;
+  };
+  for (const select of [linesSelect, cardinalitySelect]) {
+    select.addEventListener('change', () => {
+      chosenStyle = { lines: linesSelect.value as DiagramStyle['lines'], cardinality: cardinalitySelect.value as DiagramStyle['cardinality'] };
+      save();
+      relayout();
+    });
+  }
+  showStyle();
 
   /** The diagram as a standalone SVG document, with the colors of the current theme written into it (§5.1). */
   function exportSvg(): string {
@@ -593,13 +698,27 @@ type ViewMove = Extract<ToWebview, { type: 'diagram' }>['view'];
     const properties = ['fill', 'fill-opacity', 'stroke', 'stroke-width', 'stroke-dasharray', 'stroke-opacity', 'opacity', 'font-family', 'font-size', 'font-weight', 'font-style'];
     // hit areas and expand badges are controls, not part of the drawing
     const controls: Element[] = [];
+    // only what differs from the element the property is inherited from (opacity is not inherited)
+    const computed = new Map<Element, CSSStyleDeclaration>();
+    const styleOf = (e: Element): CSSStyleDeclaration => {
+      let c = computed.get(e);
+      if (!c) computed.set(e, (c = getComputedStyle(e)));
+      return c;
+    };
     from.forEach((source, i) => {
       const target = to[i];
       if (source.matches('.hit, .edge-hit, .expand')) controls.push(target);
-      // presentation attributes, not a style attribute: the page's CSP allows no inline style
-      const s = getComputedStyle(source);
-      for (const p of properties) target.setAttribute(p, s.getPropertyValue(p));
       for (const a of ['tabindex', 'role', 'aria-label', 'class', 'data-id', 'data-from', 'data-to']) target.removeAttribute(a);
+      // a tooltip draws nothing
+      if (source.tagName === 'title') return;
+      // presentation attributes, not a style attribute: the page's CSP allows no inline style
+      const own = styleOf(source);
+      const parent = source === svg ? undefined : source.parentElement && styleOf(source.parentElement);
+      for (const p of properties) {
+        const value = own.getPropertyValue(p);
+        const inherited = p === 'opacity' ? '1' : parent?.getPropertyValue(p);
+        if (value !== inherited) target.setAttribute(p, value);
+      }
     });
     for (const m of marked) m.classList.add('match');
     for (const c of controls) c.remove();
@@ -647,6 +766,11 @@ type ViewMove = Extract<ToWebview, { type: 'diagram' }>['view'];
       return;
     }
     diagram = m.diagram;
+    // a change of the settings replaces the toolbar's choice
+    if (settingsStyle && (settingsStyle.lines !== m.style.lines || settingsStyle.cardinality !== m.style.cardinality)) chosenStyle = undefined;
+    settingsStyle = m.style;
+    save();
+    showStyle();
     setFilter(m.filter, m.folders, m.focus, m.expanded);
     // a fit or center that waits for its layout stays when an update follows
     if (!('keep' in m.view)) pendingView = m.view;

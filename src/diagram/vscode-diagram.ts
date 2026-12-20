@@ -19,7 +19,7 @@ import {
   type SchemaGraph,
 } from './database-diagram';
 import { diagramPage } from './page';
-import type { DiagramFilter, FromWebview, ToWebview } from './protocol';
+import type { DiagramFilter, DiagramStyle, FromWebview, ToWebview } from './protocol';
 
 export const OPEN_DIAGRAM_COMMAND = 'hanasql.openDatabaseDiagram';
 export const SHOW_IN_DIAGRAM_COMMAND = 'hanasql.showInDatabaseDiagram';
@@ -47,6 +47,17 @@ function folderFilterOf(uri: vscode.Uri): string {
   if (folders.length <= 1) return rel;
   return rel ? `${folder.name}/${rel}` : folder.name;
 }
+
+const LINES: readonly DiagramStyle['lines'][] = ['stepped', 'curved', 'straight'];
+const CARDINALITY: readonly DiagramStyle['cardinality'][] = ['symbols', 'text'];
+
+/** The line style of the settings (§6), with their defaults for a value they do not know. */
+const diagramStyle = (): DiagramStyle => {
+  const config = vscode.workspace.getConfiguration('hanasql.diagram');
+  const lines = config.get<DiagramStyle['lines']>('lines', 'stepped');
+  const cardinality = config.get<DiagramStyle['cardinality']>('cardinality', 'symbols');
+  return { lines: LINES.includes(lines) ? lines : 'stepped', cardinality: CARDINALITY.includes(cardinality) ? cardinality : 'symbols' };
+};
 
 const maxNodes = (): number => {
   const value = vscode.workspace.getConfiguration('hanasql').get<number>(MAX_NODES_SETTING, DEFAULT_MAX_NODES);
@@ -118,7 +129,7 @@ class DiagramPanel {
       }),
       host.onDidChange(() => this.indexChanged()),
       vscode.workspace.onDidChangeConfiguration((e) => {
-        if (e.affectsConfiguration(`hanasql.${MAX_NODES_SETTING}`)) this.refresh();
+        if (e.affectsConfiguration('hanasql.diagram')) this.refresh();
       }),
       vscode.workspace.onDidChangeWorkspaceFolders(() => this.indexChanged())
     );
@@ -178,6 +189,7 @@ class DiagramPanel {
         focus: !!focus,
         expanded: expanded.length > 0,
         view: this.nextView,
+        style: diagramStyle(),
       });
       this.nextView = { keep: true };
     }

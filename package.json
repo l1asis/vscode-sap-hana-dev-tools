@@ -3077,6 +3077,34 @@
           "default": true,
           "markdownDescription": "Index the tables, views, table types, procedures, functions, libraries, CDS entities, calculation views, synonyms and sequences defined in the workspace files, `.sql` scripts included, and use them in SQL completion (after `FROM`, `JOIN`, `CALL` and `<alias>.`), hover, signature help, Go to Definition, Find All References, Rename, the outline, and the checks of `CALL` arguments (`HANA-LINT-410`) and of row order across files (`HANA-PERF-020`, `HANA-LINT-009`) in open files. Built offline from the files; the exclusions of `#hanasql.analyze.workspace.exclude#` apply."
         },
+        "hanasql.diagram.lines": {
+          "type": "string",
+          "enum": [
+            "stepped",
+            "curved",
+            "straight"
+          ],
+          "enumDescriptions": [
+            "Lines at right angles, with rounded bends.",
+            "Curved lines.",
+            "Straight lines from box to box."
+          ],
+          "default": "stepped",
+          "markdownDescription": "How the database diagram draws the lines between objects. The toolbar of a diagram can change it for that diagram."
+        },
+        "hanasql.diagram.cardinality": {
+          "type": "string",
+          "enum": [
+            "symbols",
+            "text"
+          ],
+          "enumDescriptions": [
+            "Crow's foot marks at both ends of a relation: a bar for one, a circle for zero, a fork for many.",
+            "Multiplicities at both ends of a relation, as 0..1, 1 or 0..*."
+          ],
+          "default": "symbols",
+          "markdownDescription": "How the database diagram shows the cardinality of foreign keys and associations. An end that the files do not declare shows nothing. The toolbar of a diagram can change it for that diagram."
+        },
         "hanasql.diagram.maxNodes": {
           "type": "number",
           "default": 300,

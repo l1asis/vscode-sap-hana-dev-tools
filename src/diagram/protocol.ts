@@ -4,6 +4,13 @@
  */
 import type { RelationKind } from '../analyzer/schema-index';
 import type { Diagram, DiagramNodeKind } from './database-diagram';
+import type { Routing } from './layout';
+
+/** How the lines are drawn (§4.4): `hanasql.diagram.lines` and `hanasql.diagram.cardinality`. */
+export interface DiagramStyle {
+  readonly lines: Routing;
+  readonly cardinality: 'symbols' | 'text';
+}
 
 /** The filters of the toolbar (§3.2). */
 export interface DiagramFilter {
@@ -27,6 +34,8 @@ export type ToWebview =
       readonly expanded: boolean;
       /** How the view moves after the layout (§4.5): fit the whole diagram, center an object, or stay. */
       readonly view: { readonly fit: true } | { readonly center: string } | { readonly keep: true };
+      /** The style of the settings; a choice in the toolbar wins until they change. */
+      readonly style: DiagramStyle;
     }
   | { readonly type: 'status'; readonly text: string };
 

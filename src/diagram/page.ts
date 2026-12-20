@@ -58,6 +58,10 @@ export function diagramPage({ cspSource, nonce: n, resource }: PageOptions): str
   <fieldset class="group" id="kinds"><legend>Objects</legend>${kinds}</fieldset>
   <fieldset class="group" id="relations"><legend>Relations</legend>${relations}</fieldset>
   <div class="group">
+    <label>Lines <select id="lines" aria-label="Lines"><option value="stepped">Stepped</option><option value="curved">Curved</option><option value="straight">Straight</option></select></label>
+    <label>Cardinality <select id="cardinality" aria-label="Cardinality"><option value="symbols">Symbols</option><option value="text">Text</option></select></label>
+  </div>
+  <div class="group">
     <button id="workspace" hidden>Whole Workspace</button>
     <button id="reset" hidden>Reset Expansion</button>
     <button id="fit" title="Fit to window (0)">Fit</button>

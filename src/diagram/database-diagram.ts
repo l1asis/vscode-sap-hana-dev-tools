@@ -54,6 +54,8 @@ export interface DiagramNode {
   /** A CDS entity, view or type. */
   readonly cds?: true;
   readonly columns: readonly DiagramColumn[];
+  /** Tables: the column lists that tell its rows apart, the primary key first (`workspace-index.md` §3.9). */
+  readonly keys?: readonly (readonly string[])[];
   /** `false` when the object has columns that the list misses. */
   readonly columnsComplete: boolean;
   /** An object of a script that a statement may drop or change. */
@@ -70,6 +72,15 @@ export interface DiagramNode {
   readonly title: string;
 }
 
+/** The cardinality at one end of a relation (§2.5). */
+export interface RelationEnd {
+  /** Absent when the files do not declare it. */
+  readonly min?: number;
+  readonly max: number | '*';
+  /** `0..1`, `1`, `0..*`, `*`: what the end shows as text. */
+  readonly text: string;
+}
+
 export interface DiagramEdge {
   readonly id: string;
   readonly kind: RelationKind;
@@ -83,6 +94,10 @@ export interface DiagramEdge {
   readonly sourceColumns?: readonly string[];
   readonly targetColumns?: readonly string[];
   readonly cardinality?: RelationCardinality;
+  /** How many rows each end has for one row of the other end (§2.5); an end the files do not declare is absent. */
+  readonly ends?: { readonly source?: RelationEnd; readonly target?: RelationEnd };
+  /** The relation's columns are part of the source's key (§2.5). */
+  readonly identifying?: true;
   readonly composition?: true;
   /** An end matches several objects with different columns; the edge leads to the first. */
   readonly uncertain?: true;
@@ -224,6 +239,7 @@ export function schemaGraph(index: SchemaIndex, options: GraphOptions = {}): Sch
       ...(owner === o && c.nameStart !== undefined ? { nameStart: c.nameStart, nameEnd: c.nameEnd } : {}),
     }));
     const columnsComplete = !!owner.columns && index.hasAllColumns(owner);
+    const keys = o.kind === 'table' ? index.uniqueKeys(owner) : [];
     const location = displayPath(o);
     const detail = detailOf(o);
     const title = [
@@ -243,6 +259,7 @@ export function schemaGraph(index: SchemaIndex, options: GraphOptions = {}): Sch
       ...(namespace ? { namespace } : {}),
       ...(CDS_LANGUAGES.has(o.language) ? { cds: true as const } : {}),
       columns,
+      ...(keys.length > 0 ? { keys } : {}),
       columnsComplete,
       ...(o.certain === false ? { uncertain: true as const } : {}),
       file: o.file,
@@ -325,19 +342,26 @@ export function schemaGraph(index: SchemaIndex, options: GraphOptions = {}): Sch
     edgeIds.add(id);
     const { kind, name, cardinality } = r.relation;
     const association = kind === 'managed-association' || kind === 'unmanaged-association';
+    const fromNode = nodes.get(from)!;
+    const ends = relationEnds(kind, cardinality, fromNode, r.sourceColumns, r.relation.key === true);
+    const identifying =
+      (kind === 'foreign-key' && !!r.sourceColumns?.length && r.sourceColumns.every((c) => fromNode.columns.some((x) => x.name === c && x.key))) ||
+      (kind === 'managed-association' && r.relation.key === true);
     edges.push({
       id,
       kind,
       from,
       to,
       ...(name ? { name } : {}),
-      ...(association && name ? { label: cardinality ? `${name} ${cardinalityText(cardinality)}` : name } : {}),
+      ...(association && name ? { label: name } : {}),
       ...(r.sourceColumns ? { sourceColumns: r.sourceColumns } : {}),
       ...(r.targetColumns ? { targetColumns: r.targetColumns } : {}),
       ...(cardinality ? { cardinality } : {}),
+      ...(ends.source || ends.target ? { ends } : {}),
+      ...(identifying ? { identifying: true as const } : {}),
       ...(r.relation.composition ? { composition: true as const } : {}),
       ...(r.uncertain ? { uncertain: true as const } : {}),
-      title: edgeTitle(r, nodes.get(from)!, nodes.get(to)!),
+      title: edgeTitle(r, fromNode, nodes.get(to)!, ends, identifying),
       file,
       start: r.relation.start,
       end: r.relation.end,
@@ -346,8 +370,50 @@ export function schemaGraph(index: SchemaIndex, options: GraphOptions = {}): Sch
   return { nodes: [...nodes.values()], edges };
 }
 
+/** `min..max`, or one number when they are equal or the minimum is not declared (§2.5). */
+export function endText(min: number | undefined, max: number | '*'): string {
+  if (min === undefined || String(min) === String(max)) return String(max);
+  return `${min}..${max}`;
+}
+
+const relationEnd = (min: number | undefined, max: number | '*'): RelationEnd => ({ ...(min !== undefined ? { min } : {}), max, text: endText(min, max) });
+
+/** The cardinality at both ends of a relation, from what its files declare (§2.5). */
+function relationEnds(
+  kind: RelationKind,
+  cardinality: RelationCardinality | undefined,
+  from: DiagramNode,
+  sourceColumns: readonly string[] | undefined,
+  key: boolean
+): { source?: RelationEnd; target?: RelationEnd } {
+  if (kind === 'view-source') return {};
+  if (kind === 'foreign-key') {
+    const columns = from.columns.filter((c) => sourceColumns?.includes(c.name));
+    const required = !!sourceColumns?.length && columns.length === sourceColumns.length && columns.every((c) => c.notNull || c.key);
+    // the columns hold a key of the source: one source row at most per target row
+    const unique = !!sourceColumns?.length && (from.keys ?? []).some((k) => k.length > 0 && k.every((c) => sourceColumns.includes(c)));
+    return { source: relationEnd(0, unique ? 1 : '*'), target: relationEnd(required ? 1 : 0, 1) };
+  }
+  // CDS writes no minimum as 0 and no brackets as [0..1]; SQL associations declare no minimum; a key element is never null
+  const cdsMin = key ? 1 : from.cds ? 0 : undefined;
+  return {
+    ...(cardinality?.sourceMax !== undefined ? { source: relationEnd(undefined, cardinality.sourceMax) } : {}),
+    ...(cardinality
+      ? { target: relationEnd(cardinality.targetMin ?? cdsMin, cardinality.targetMax) }
+      : from.cds
+        ? { target: relationEnd(key ? 1 : 0, 1) }
+        : {}),
+  };
+}
+
 /** The tooltip of a line (§2.4). */
-function edgeTitle(r: ResolvedRelation, from: DiagramNode, to: DiagramNode): string {
+function edgeTitle(
+  r: ResolvedRelation,
+  from: DiagramNode,
+  to: DiagramNode,
+  ends: { source?: RelationEnd; target?: RelationEnd },
+  identifying: boolean
+): string {
   const { relation } = r;
   const source = withColumns(from.fullName, r.sourceColumns);
   const target = withColumns(to.fullName, r.targetColumns);
@@ -361,7 +427,6 @@ function edgeTitle(r: ResolvedRelation, from: DiagramNode, to: DiagramNode): str
       break;
     case 'managed-association':
       lines.push(`${relation.composition ? 'Composition' : 'Managed association'} ${relation.name ?? ''}${card}`.trimEnd(), `${source} → ${target}`);
-      if (relation.key) lines.push('Its columns are part of the key.');
       break;
     case 'unmanaged-association':
       lines.push(`${relation.composition ? 'Composition' : 'Unmanaged association'} ${relation.name ?? ''}${card}`.trimEnd());
@@ -371,6 +436,10 @@ function edgeTitle(r: ResolvedRelation, from: DiagramNode, to: DiagramNode): str
     case 'view-source':
       lines.push(`${from.fullName} reads ${to.fullName}`);
       break;
+  }
+  if (relation.kind !== 'view-source') {
+    lines.push(`Cardinality: ${ends.source?.text ?? 'not declared'} to ${ends.target?.text ?? 'not declared'}`);
+    if (identifying) lines.push('Identifying: its columns are part of the key.');
   }
   if (r.via.length > 0) lines.push(`Through the synonym${r.via.length > 1 ? 's' : ''} ${r.via.map((s) => s.name).join(', ')}`);
   if (r.uncertain) lines.push('Several objects of the name have different columns; the line leads to the first.');
@@ -478,15 +547,21 @@ function mermaidWord(s: string, allowed: RegExp, fallback: string, dropSpaces = 
   return /^[A-Za-z_]/.test(word) ? word : `_${word}`;
 }
 
-/** The left end of a relationship: how many source rows share one target row. */
-function sourceMarker(c: RelationCardinality | undefined): string {
-  return c?.sourceMax === 1 ? '|o' : '}o';
+const isMany = (max: number | '*'): boolean => max === '*' || max > 1;
+
+/** The left end of a relationship (§2.5): an end that is not declared has zero or more rows. */
+function sourceMarker(end: RelationEnd | undefined): string {
+  if (!end) return '}o';
+  const min = end.min ?? 0;
+  if (isMany(end.max)) return min >= 1 ? '}|' : '}o';
+  return min >= 1 ? '||' : '|o';
 }
 
-/** The right end of a relationship: how many target rows one source row has. */
-function targetMarker(min: number, max: number | '*'): string {
-  const many = max === '*' || max > 1;
-  if (many) return min >= 1 ? '|{' : 'o{';
+/** The right end of a relationship, mirrored. */
+function targetMarker(end: RelationEnd | undefined): string {
+  if (!end) return 'o{';
+  const min = end.min ?? 0;
+  if (isMany(end.max)) return min >= 1 ? '|{' : 'o{';
   return min >= 1 ? '||' : 'o|';
 }
 
@@ -521,33 +596,20 @@ export function diagramToMermaid(diagram: Diagram): string {
     }
     lines.push('    }');
   }
-  const byId = new Map(diagram.nodes.map((n) => [n.id, n]));
   for (const e of diagram.edges) {
     const from = ids.get(e.from);
     const to = ids.get(e.to);
     if (!from || !to) continue;
     let relationship: string;
     let label: string;
-    switch (e.kind) {
-      case 'foreign-key': {
-        // a source row without a value in a nullable column references no row
-        const columns = byId.get(e.from)!.columns.filter((c) => e.sourceColumns?.includes(c.name));
-        const required = columns.length > 0 && columns.length === e.sourceColumns?.length && columns.every((c) => c.notNull || c.key);
-        relationship = `}o--${required ? '||' : 'o|'}`;
-        label = e.name ?? 'foreign key';
-        break;
-      }
-      case 'managed-association':
-      case 'unmanaged-association': {
-        const c = e.cardinality;
-        const target = c ? targetMarker(c.targetMin ?? 0, c.targetMax) : byId.get(e.from)!.cds ? 'o|' : 'o{';
-        relationship = `${sourceMarker(c)}${e.composition ? '--' : '..'}${target}`;
-        label = e.name ?? 'association';
-        break;
-      }
-      default:
-        relationship = '}o..o{';
-        label = 'reads';
+    if (e.kind === 'view-source') {
+      relationship = '}o..o{';
+      label = 'reads';
+    } else {
+      // Mermaid draws an identifying relationship solid, any other dashed
+      const line = e.identifying || e.composition ? '--' : '..';
+      relationship = `${sourceMarker(e.ends?.source)}${line}${targetMarker(e.ends?.target)}`;
+      label = e.name ?? (e.kind === 'foreign-key' ? 'foreign key' : 'association');
     }
     lines.push(`    ${from} ${relationship} ${to} : "${mermaidText(label)}"`);
   }

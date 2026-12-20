@@ -12,9 +12,29 @@ export interface LayoutInput {
   /** Echoed in the result: the webview draws only the last layout it asked for. */
   readonly seq: number;
   readonly routing?: Routing;
+  /** The room a mark takes at the end of a line, along it; default 10. */
+  readonly headRoom?: number;
   readonly nodes: readonly { readonly id: string; readonly width: number; readonly height: number }[];
-  /** `width` and `height` are those of the label, `0` without one. */
-  readonly edges: readonly { readonly id: string; readonly from: string; readonly to: string; readonly width: number; readonly height: number }[];
+  readonly edges: readonly LayoutEdgeInput[];
+}
+
+export interface Size {
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface LayoutEdgeInput {
+  readonly id: string;
+  readonly from: string;
+  readonly to: string;
+  /** `width` and `height` are those of the label in the middle, `0` without one. */
+  readonly width: number;
+  readonly height: number;
+  /** The texts at the source and the target end. */
+  readonly startLabel?: Size;
+  readonly endLabel?: Size;
+  /** Marks at both ends take room, not only at the target. */
+  readonly bothHeads?: true;
 }
 
 export interface Point {
@@ -28,14 +48,31 @@ export interface LayoutResult {
   readonly height: number;
   /** The center of each box. */
   readonly nodes: Readonly<Record<string, Point>>;
-  readonly edges: Readonly<Record<string, { readonly points: readonly Point[]; readonly label?: Point }>>;
+  readonly edges: Readonly<Record<string, LayoutRoute>>;
+}
+
+export interface LayoutRoute {
+  readonly points: readonly Point[];
+  /** The centers of the labels. */
+  readonly label?: Point;
+  readonly startLabel?: Point;
+  readonly endLabel?: Point;
 }
 
 /** The part of the engine's graph that the diagram fills in (`@mermaid-js/core/layout`, `LayoutGraph`). */
 export interface EngineGraph {
   direction: 'LR';
   nodes: { id: string; width: number; height: number }[];
-  edges: { id: string; source: string; target: string; minLen: number; label?: { width: number; height: number } }[];
+  edges: {
+    id: string;
+    source: string;
+    target: string;
+    minLen: number;
+    label?: Size;
+    startLabel?: Size;
+    endLabel?: Size;
+    heads?: { source: boolean; target: boolean };
+  }[];
   groups: never[];
   spacing: { node: number; rank: number; edge: number };
   diagramPadding: number;
@@ -48,13 +85,13 @@ export interface EngineModel {
   width: number;
   height: number;
   nodes: ReadonlyMap<string, { x: number; y: number }>;
-  edges: ReadonlyMap<string, { points: readonly Point[]; label?: Point }>;
+  edges: ReadonlyMap<string, { points: readonly Point[]; label?: Point; startLabel?: Point; endLabel?: Point }>;
 }
 
 /** The layered engine: `layered` of `@mermaid-js/core/layout`. */
 export type LayeredEngine = (graph: EngineGraph) => EngineModel;
 
-/** Spacing, margin and the room of an arrowhead, in pixels. */
+/** Spacing, margin and the room of an arrowhead, in pixels (§4.2). */
 const SPACING = { node: 28, rank: 90, edge: 16 };
 const PADDING = 24;
 const HEAD_ROOM = 10;
@@ -70,25 +107,34 @@ export function computeLayout(engine: LayeredEngine, input: LayoutInput): Layout
       target: e.to,
       minLen: 1,
       ...(e.width > 0 ? { label: { width: e.width, height: e.height } } : {}),
+      ...(e.startLabel ? { startLabel: { width: e.startLabel.width, height: e.startLabel.height } } : {}),
+      ...(e.endLabel ? { endLabel: { width: e.endLabel.width, height: e.endLabel.height } } : {}),
+      ...(e.bothHeads ? { heads: { source: true, target: true } } : {}),
     })),
     groups: [],
     spacing: SPACING,
     diagramPadding: PADDING,
     routing: input.routing ?? 'curved',
-    headRoom: HEAD_ROOM,
+    headRoom: input.headRoom ?? HEAD_ROOM,
   });
   const nodes: Record<string, Point> = {};
   for (const n of input.nodes) {
     const p = model.nodes.get(n.id);
     if (p) nodes[n.id] = { x: p.x, y: p.y };
   }
-  const edges: Record<string, { points: Point[]; label?: Point }> = {};
+  const edges: Record<string, LayoutRoute> = {};
+  const at = (p: Point | undefined): Point | undefined => (p ? { x: p.x, y: p.y } : undefined);
   for (const e of input.edges) {
     const route = model.edges.get(e.id);
     if (!route) continue;
+    const label = at(route.label);
+    const startLabel = at(route.startLabel);
+    const endLabel = at(route.endLabel);
     edges[e.id] = {
       points: route.points.map((p) => ({ x: p.x, y: p.y })),
-      ...(route.label ? { label: { x: route.label.x, y: route.label.y } } : {}),
+      ...(label ? { label } : {}),
+      ...(startLabel ? { startLabel } : {}),
+      ...(endLabel ? { endLabel } : {}),
     };
   }
   return { seq: input.seq, width: model.width, height: model.height, nodes, edges };
