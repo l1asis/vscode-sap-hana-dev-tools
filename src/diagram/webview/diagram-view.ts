@@ -6,7 +6,7 @@
  */
 import type { RelationKind } from '../../analyzer/schema-index';
 import type { Diagram, DiagramEdge, DiagramNodeKind, RelationEnd, ShownNode } from '../database-diagram';
-import type { LayoutInput, LayoutModule, LayoutResult, Point } from '../layout';
+import type { BoxPick, Frame, LayoutInput, LayoutModule, LayoutResult, Point } from '../layout';
 import type { ColumnsChoice, DiagramArrangement, DiagramEdit, DiagramFilter, DiagramStyle, FromWebview, ToWebview } from '../protocol';
 
 interface VsCodeApi {
@@ -623,9 +623,28 @@ interface Box {
     showSelection();
   }
 
+  /** The drawn frame of every shown box, the missing ones among them. */
+  const drawnFrames = (): Record<string, Frame> =>
+    layout && layoutModule ? layoutModule.boxFrames([...boxes.values()].map((b) => ({ id: b.node.id, width: b.width, height: b.height })), layout) : {};
+  /** The boxes of a selection rectangle or of Select All, with no group (`database-diagram-file.md` §4.1). */
+  function pick(within: Record<string, Frame>, how: BoxPick): void {
+    if (!layoutModule) return;
+    const ids = layoutModule.pickBoxes(within, selected, how);
+    selected.clear();
+    for (const id of ids) selected.add(id);
+    selectedGroup = undefined;
+    showSelection();
+  }
+  /** A point of the panel in the coordinates of the diagram. */
+  const diagramPoint = (clientX: number, clientY: number): Point => {
+    const r = canvas.getBoundingClientRect();
+    return { x: (clientX - r.left - view.x) / view.k, y: (clientY - r.top - view.y) / view.k };
+  };
+
   type Drag =
     | { kind: 'pan'; x: number; y: number; vx: number; vy: number; moved: boolean }
-    | { kind: 'move'; x: number; y: number; ids: string[]; from: Map<string, Point>; groups: string[]; moved: boolean };
+    | { kind: 'move'; x: number; y: number; ids: string[]; from: Map<string, Point>; groups: string[]; moved: boolean }
+    | { kind: 'rectangle'; x: number; y: number; add: boolean; frames: Record<string, Frame>; pointer: number; moved: boolean };
   let drag: Drag | undefined;
   /** The click that ends a pan or a move shows nothing. */
   let dragged = false;
@@ -698,8 +717,49 @@ interface Box {
       drag = { kind: 'move', x: e.clientX, y: e.clientY, ids: [...from.keys()], from, groups, moved: false };
       return;
     }
+    // Shift with a drag on the background draws a selection rectangle; Ctrl or Cmd adds its boxes
+    if (arranging() && e.shiftKey && layoutModule) {
+      drag = { kind: 'rectangle', x: e.clientX, y: e.clientY, add: e.ctrlKey || e.metaKey, frames: drawnFrames(), pointer: e.pointerId, moved: false };
+      return;
+    }
     drag = { kind: 'pan', x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false };
   });
+
+  /** The rectangle being drawn, in the coordinates of the panel. */
+  let marquee: SVGRectElement | undefined;
+  /** Draws the rectangle from the press to the pointer and marks the boxes it holds. */
+  function drawRectangle(d: Extract<Drag, { kind: 'rectangle' }>, e: PointerEvent): void {
+    const r = canvas.getBoundingClientRect();
+    marquee ??= el('rect', { class: 'marquee' }, svg);
+    marquee.setAttribute('x', String(Math.min(d.x, e.clientX) - r.left));
+    marquee.setAttribute('y', String(Math.min(d.y, e.clientY) - r.top));
+    marquee.setAttribute('width', String(Math.abs(e.clientX - d.x)));
+    marquee.setAttribute('height', String(Math.abs(e.clientY - d.y)));
+    const inside = new Set(layoutModule!.pickBoxes(d.frames, [], { from: diagramPoint(d.x, d.y), to: diagramPoint(e.clientX, e.clientY), add: false }));
+    for (const g of nodeLayer.querySelectorAll('.node')) g.classList.toggle('picked', inside.has(g.getAttribute('data-id')!));
+  }
+  function removeRectangle(): void {
+    marquee?.remove();
+    marquee = undefined;
+    for (const g of nodeLayer.querySelectorAll('.picked')) g.classList.remove('picked');
+    canvas.classList.remove('selecting');
+  }
+  // Escape during the drag drops the rectangle and keeps the selection; the click that ends the press does nothing
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key !== 'Escape' || drag?.kind !== 'rectangle') return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (canvas.hasPointerCapture(drag.pointer)) canvas.releasePointerCapture(drag.pointer);
+      drag = undefined;
+      dragged = true;
+      draggedInClicks = true;
+      removeRectangle();
+    },
+    { capture: true }
+  );
+
   canvas.addEventListener('pointermove', (e) => {
     if (!drag) return;
     const dx = e.clientX - drag.x;
@@ -707,6 +767,11 @@ interface Box {
     if (!drag.moved && Math.hypot(dx, dy) < 4) return;
     if (!drag.moved) canvas.setPointerCapture(e.pointerId);
     drag.moved = true;
+    if (drag.kind === 'rectangle') {
+      canvas.classList.add('selecting');
+      drawRectangle(drag, e);
+      return;
+    }
     if (drag.kind === 'pan') {
       canvas.classList.add('panning');
       view = { k: view.k, x: drag.vx + dx, y: drag.vy + dy };
@@ -728,6 +793,12 @@ interface Box {
     canvas.releasePointerCapture(e.pointerId);
     dragged = true;
     draggedInClicks = true;
+    if (d.kind === 'rectangle') {
+      removeRectangle();
+      // a cancelled pointer selects nothing
+      if (e.type === 'pointerup') pick(d.frames, { from: diagramPoint(d.x, d.y), to: diagramPoint(e.clientX, e.clientY), add: d.add });
+      return;
+    }
     if (d.kind === 'move') {
       const positions: Record<string, Point> = {};
       for (const [id, p] of d.from) positions[id] = { x: Math.round(p.x + (e.clientX - d.x) / view.k), y: Math.round(p.y + (e.clientY - d.y) / view.k) };
@@ -874,6 +945,12 @@ interface Box {
         edit({ kind: 'renameGroup', name });
         break;
       }
+      case 'a':
+      case 'A':
+        // Select All: every shown box
+        if (!arrange || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+        pick(drawnFrames(), { all: true });
+        break;
       case 'Escape':
         clearSelection();
         break;

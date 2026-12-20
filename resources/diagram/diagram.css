@@ -173,6 +173,8 @@ body.vscode-high-contrast-light .toolbar button:hover:enabled {
   overflow: hidden;
   cursor: grab;
   outline: none;
+  /* a drag pans, moves or draws a selection rectangle: it selects no text, also with Shift */
+  user-select: none;
 }
 
 #canvas:focus-visible {
@@ -507,6 +509,20 @@ body.vscode-high-contrast-light .toolbar button.mode[aria-pressed='true'] {
   stroke-dasharray: 6 3;
 }
 
+/* the selection rectangle and the boxes it holds while it is drawn (database-diagram-file.md §4.1) */
+#canvas.selecting,
+#canvas.selecting .node {
+  cursor: crosshair;
+}
+
+.marquee {
+  fill: var(--vscode-focusBorder);
+  fill-opacity: 0.1;
+  stroke: var(--vscode-focusBorder);
+  stroke-width: 1px;
+  pointer-events: none;
+}
+
 .node.missing .node-body {
   stroke: var(--vscode-editorWarning-foreground, #cca700);
   stroke-dasharray: 5 3;
@@ -514,6 +530,11 @@ body.vscode-high-contrast-light .toolbar button.mode[aria-pressed='true'] {
 
 .node.missing .node-title {
   fill: var(--vscode-editorWarning-foreground, #cca700);
+}
+
+.node.picked .node-body {
+  stroke: var(--vscode-focusBorder);
+  stroke-width: 2px;
 }
 
 .group-frame {

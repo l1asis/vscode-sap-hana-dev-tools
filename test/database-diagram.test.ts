@@ -766,7 +766,7 @@ test('layout: the end room spreads the ends on a side, and a stepped line keeps 
   }
 });
 
-test('layout: the shipped bundle carries the engine\'s license and lays a diagram out on its own', () => {
+test('layout: the shipped bundle carries the engine\'s license, lays a diagram out on its own and picks its boxes', () => {
   const text = fs.readFileSync(path.join(REPO_ROOT, LAYOUT_PATH), 'utf8');
   assert.match(text, /^\/\*!\n \* The layered layout engine of @mermaid-js\/core 13\.0\.0\.\n \*\n \* The MIT License \(MIT\)\n \*\n \* Copyright \(c\) /);
   assert.doesNotMatch(text, /\brequire\(|^\s*(?:import|export)\s/m);
@@ -775,7 +775,13 @@ test('layout: the shipped bundle carries the engine\'s license and lays a diagra
   vm.runInNewContext(text, context);
   const d = selectDiagram(HDI);
   const input = layoutInput(d);
-  assertPlaced(d, input, context.databaseDiagramLayout!.layout(input));
+  const module = context.databaseDiagramLayout!;
+  const result = module.layout(input);
+  assertPlaced(d, input, result);
+  // the selection rectangle and Select All of the webview (database-diagram-file.md §4.1)
+  const frames = module.boxFrames(input.nodes, result);
+  assert.deepEqual([...module.pickBoxes(frames, [], { all: true })], input.nodes.map((n) => n.id));
+  assert.equal(module.pickBoxes(frames, [], { from: { x: result.left, y: result.top }, to: { x: result.left + result.width, y: result.top + result.height }, add: false }).length, input.nodes.length);
 });
 
 test('webview: the page has a strict CSP, loads its scripts in order with the nonce, and ships what it loads', () => {
