@@ -2301,10 +2301,18 @@
       {
         "command": "hanasql.showInDatabaseDiagram",
         "title": "SAP HANA: Show in Database Diagram"
+      },
+      {
+        "command": "hanasql.saveDatabaseDiagram",
+        "title": "SAP HANA: Save Database Diagram"
       }
     ],
     "menus": {
       "commandPalette": [
+        {
+          "command": "hanasql.saveDatabaseDiagram",
+          "when": "activeWebviewPanelId == 'hanasql.databaseDiagram'"
+        },
         {
           "command": "hanasql.analyzeFolder",
           "when": "false"
@@ -3146,6 +3154,22 @@
       {
         "fileMatch": "undeploy.json",
         "url": "./resources/schemas/undeploy.schema.json"
+      },
+      {
+        "fileMatch": "*.hanadiagram.json",
+        "url": "./resources/schemas/hanadiagram.schema.json"
+      }
+    ],
+    "customEditors": [
+      {
+        "viewType": "hanasql.databaseDiagramFile",
+        "displayName": "Database Diagram",
+        "selector": [
+          {
+            "filenamePattern": "*.hanadiagram.json"
+          }
+        ],
+        "priority": "default"
       }
     ],
     "typescriptServerPlugins": [

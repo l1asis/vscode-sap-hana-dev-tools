@@ -438,3 +438,56 @@ body.vscode-high-contrast-light .node:focus .node-body {
 .rel-unmanaged-association .end-label {
   fill: var(--rel-unmanaged);
 }
+
+/* arranging (database-diagram-file.md §4, §6.4) */
+
+#canvas.moving {
+  cursor: move;
+}
+
+#svg.dragging .edge {
+  opacity: 0.25;
+}
+
+.node.selected .node-body {
+  stroke: var(--vscode-focusBorder);
+  stroke-width: 2px;
+  stroke-dasharray: 6 3;
+}
+
+.node.missing .node-body {
+  stroke: var(--vscode-editorWarning-foreground, #cca700);
+  stroke-dasharray: 5 3;
+}
+
+.node.missing .node-title {
+  fill: var(--vscode-editorWarning-foreground, #cca700);
+}
+
+.group-frame {
+  fill: var(--vscode-editorWidget-background, transparent);
+  fill-opacity: 0.35;
+  stroke: var(--box-border);
+  stroke-width: 1px;
+}
+
+.diagram-group.selected .group-frame {
+  stroke: var(--vscode-focusBorder);
+  stroke-width: 2px;
+}
+
+.group-title {
+  cursor: move;
+  outline: none;
+}
+
+.group-title:focus-visible .hit,
+.group-title:hover .hit {
+  fill: var(--vscode-list-hoverBackground, transparent);
+}
+
+.group-name {
+  fill: var(--vscode-descriptionForeground);
+  font-size: 12px;
+  font-weight: 600;
+}

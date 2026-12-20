@@ -70,6 +70,20 @@ export function diagramPage({ cspSource, nonce: n, resource }: PageOptions): str
     <button id="export-svg">Export SVG</button>
     <button id="export-mermaid">Export Mermaid</button>
   </div>
+  <div class="group" id="arrange-tools" hidden>
+    <button id="undo" title="Undo (Ctrl+Z)">Undo</button>
+    <button id="redo" title="Redo (Ctrl+Shift+Z)">Redo</button>
+    <button id="arrange" title="Lay the diagram out again: forget where the boxes were moved">Arrange</button>
+    <button id="show-hidden" hidden>Show Hidden</button>
+    <button id="remove-missing" title="Remove the saved objects that the workspace no longer has" hidden>Remove Missing</button>
+    <button id="save" title="Save the diagram in a file of the workspace" hidden>Save Diagram&#8230;</button>
+  </div>
+  <div class="group" id="selection-tools" hidden>
+    <button id="hide" title="Hide the selected objects (Delete)">Hide</button>
+    <button id="columns" title="Collapse or show the columns (C)">Columns</button>
+    <button id="group" title="Put the selected objects in a group (G)">Group&#8230;</button>
+    <button id="ungroup" title="Take the selected objects out of their groups (Shift+G)" hidden>Ungroup</button>
+  </div>
 </header>
 <div id="status" role="status" aria-live="polite">Reading the workspace&#8230;</div>
 <div id="canvas" tabindex="0" role="application" aria-label="Diagram" aria-describedby="help">
@@ -81,10 +95,10 @@ export function diagramPage({ cspSource, nonce: n, resource }: PageOptions): str
       <marker id="end-view" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path class="marker-view" d="M1,1 L9,5 L1,9"/></marker>
       <marker id="start-composition" viewBox="0 0 16 10" refX="1" refY="5" markerWidth="16" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path class="marker-composition" d="M1,5 L8,1 L15,5 L8,9 z"/></marker>
     </defs>
-    <g id="viewport"><g id="edges"></g><g id="nodes"></g></g>
+    <g id="viewport"><g id="groups"></g><g id="edges"></g><g id="nodes"></g></g>
   </svg>
 </div>
-<p id="help" class="visually-hidden">Arrow keys move between objects. Enter opens the definition, Space shows all columns, E shows the related objects that are hidden. Plus and minus zoom, 0 fits the diagram, slash finds an object.</p>
+<p id="help" class="visually-hidden">Arrow keys move between objects, Alt with an arrow key moves the object. Enter opens the definition, Space shows all columns, C collapses them, E shows the related objects that are hidden. Delete hides the object, G puts it in a group, Shift G takes it out. Control click selects several objects. Plus and minus zoom, 0 fits the diagram, slash finds an object.</p>
 <script nonce="${n}">var exports = {};</script>
 <script nonce="${n}" src="${layout}"></script>
 <script nonce="${n}" src="${resource('out/src/diagram/webview/diagram-view.js')}"></script>

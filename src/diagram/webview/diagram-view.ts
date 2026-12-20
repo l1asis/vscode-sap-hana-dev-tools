@@ -1,12 +1,13 @@
 /**
- * The database diagram webview (docs/specs/diagnostics/database-diagram.md §4): lays the diagram out in a worker with
- * the bundled layout script, draws it as SVG, and posts what the user does to the extension. Runs in the webview, not in Node.js: it
- * imports types only, and the page defines `exports` for the module marker that the compiler writes.
+ * The database diagram webview (docs/specs/diagnostics/database-diagram.md §4, database-diagram-file.md §4): lays
+ * the diagram out in a worker with the bundled layout script, draws it as SVG, lets the user arrange it, and posts
+ * what the user does to the extension. Runs in the webview, not in Node.js: it imports types only, and the page
+ * defines `exports` for the module marker that the compiler writes.
  */
 import type { RelationKind } from '../../analyzer/schema-index';
 import type { Diagram, DiagramEdge, DiagramNodeKind, RelationEnd, ShownNode } from '../database-diagram';
 import type { LayoutInput, LayoutModule, LayoutResult, Point } from '../layout';
-import type { DiagramFilter, DiagramStyle, FromWebview, ToWebview } from '../protocol';
+import type { ColumnsChoice, DiagramArrangement, DiagramEdit, DiagramFilter, DiagramStyle, FromWebview, ToWebview } from '../protocol';
 
 interface VsCodeApi {
   postMessage(message: FromWebview): void;
@@ -18,7 +19,6 @@ declare function acquireVsCodeApi(): VsCodeApi;
 /** What survives the webview being hidden and shown again. */
 interface SavedState {
   readonly view?: View;
-  readonly allColumns?: readonly string[];
   /** The style chosen in the toolbar, and the style of the settings it was chosen over. */
   readonly style?: DiagramStyle;
   readonly settingsStyle?: DiagramStyle;
@@ -32,6 +32,20 @@ interface View {
 
 /** How the view moves after the next layout. */
 type ViewMove = Extract<ToWebview, { type: 'diagram' }>['view'];
+
+interface Box {
+  readonly node: ShownNode;
+  readonly width: number;
+  readonly height: number;
+  readonly rows: number;
+  /** A long list that shows its first columns. */
+  readonly collapsed: boolean;
+  readonly markers: number;
+  /** The columns the user chose to show. */
+  readonly choice?: ColumnsChoice;
+  /** The box of an object of the file that the index does not hold. */
+  readonly missing?: true;
+}
 
 (() => {
   // set by the layout script, which the page loads before this one
@@ -53,11 +67,15 @@ type ViewMove = Extract<ToWebview, { type: 'diagram' }>['view'];
   /** Room between line ends on a side, and before the first bend, for the crow's feet and for the texts (§4.2). */
   const SYMBOL_END_ROOM = { portPitch: 20, trackMargin: 30 };
   const TEXT_END_ROOM = { portPitch: 24, trackMargin: 34 };
+  /** How far Alt+Arrow moves a box, and Alt+Shift+Arrow. */
+  const NUDGE = 10;
+  const FINE_NUDGE = 1;
 
   const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
   const canvas = $<HTMLDivElement>('canvas');
   const svg = document.getElementById('svg') as unknown as SVGSVGElement;
   const viewport = document.getElementById('viewport') as unknown as SVGGElement;
+  const groupLayer = document.getElementById('groups') as unknown as SVGGElement;
   const edgeLayer = document.getElementById('edges') as unknown as SVGGElement;
   const nodeLayer = document.getElementById('nodes') as unknown as SVGGElement;
   const status = $<HTMLDivElement>('status');
@@ -70,25 +88,42 @@ type ViewMove = Extract<ToWebview, { type: 'diagram' }>['view'];
 
   const saved = vscode.getState() ?? {};
   let view: View = saved.view ? { ...saved.view } : { x: 0, y: 0, k: 1 };
-  const allColumns = new Set<string>(saved.allColumns ?? []);
   let diagram: Diagram | undefined;
   let filter: DiagramFilter | undefined;
+  let arrangement: DiagramArrangement = { positions: {}, columns: {}, groups: [], hidden: 0, missing: [], missingCount: 0 };
+  let mode: 'panel' | 'file' = 'panel';
+  let readOnly = false;
   let layout: LayoutResult | undefined;
   // a webview shown again keeps the view it had; a new one fits the diagram
   let pendingView: ViewMove = saved.view ? { keep: true } : { fit: true };
   let seq = 0;
-  let boxes = new Map<string, { node: ShownNode; width: number; height: number; rows: number; collapsed: boolean; markers: number }>();
+  let boxes = new Map<string, Box>();
   let matches: string[] = [];
   let matchAt = -1;
   let focusedId: string | undefined;
+  /** The boxes the user selected, and the group whose title was clicked (`database-diagram-file.md` §4.1). */
+  const selected = new Set<string>();
+  let selectedGroup: string | undefined;
 
   /** The style of the settings, and the one the toolbar chose over it (§4.4). */
   let settingsStyle: DiagramStyle | undefined = saved.settingsStyle;
   let chosenStyle: DiagramStyle | undefined = saved.style;
   const style = (): DiagramStyle => chosenStyle ?? settingsStyle ?? { lines: 'stepped', cardinality: 'symbols' };
-  const save = (): void =>
-    vscode.setState({ view, allColumns: [...allColumns], ...(chosenStyle ? { style: chosenStyle } : {}), ...(settingsStyle ? { settingsStyle } : {}) });
+  const save = (): void => vscode.setState({ view, ...(chosenStyle ? { style: chosenStyle } : {}), ...(settingsStyle ? { settingsStyle } : {}) });
   const post = (m: FromWebview): void => vscode.postMessage(m);
+
+  /** The top left corners the layout gave the boxes that have no saved position (§4.2). */
+  function placedPositions(): Record<string, Point> {
+    const out: Record<string, Point> = {};
+    if (!layout) return out;
+    for (const [id, b] of boxes) {
+      const c = layout.nodes[id];
+      if (b.missing || arrangement.positions[id] || !c) continue;
+      out[id] = { x: Math.round(c.x - b.width / 2), y: Math.round(c.y - b.height / 2) };
+    }
+    return out;
+  }
+  const edit = (e: DiagramEdit): void => post({ type: 'edit', edit: e, placed: placedPositions() });
 
   // -------------------------------------------------------------------------
   // layout, off the UI thread when a worker can start (§4.2)
@@ -147,7 +182,15 @@ type ViewMove = Extract<ToWebview, { type: 'diagram' }>['view'];
     probe.remove();
     return font;
   };
-  const fonts = { title: fontOf('node-title'), detail: fontOf('node-detail'), marker: fontOf('col-marker'), name: fontOf('col-name'), type: fontOf('col-type'), end: fontOf('end-label') };
+  const fonts = {
+    title: fontOf('node-title'),
+    detail: fontOf('node-detail'),
+    marker: fontOf('col-marker'),
+    name: fontOf('col-name'),
+    type: fontOf('col-type'),
+    end: fontOf('end-label'),
+    group: fontOf('group-name'),
+  };
   const widthOf = (text: string, font: string): number => {
     measure.font = font;
     return measure.measureText(text).width;
@@ -157,27 +200,49 @@ type ViewMove = Extract<ToWebview, { type: 'diagram' }>['view'];
   const markerText = (c: ShownNode['columns'][number]): string =>
     [c.key ? 'PK' : '', c.foreignKey ? 'FK' : '', c.notNull && !c.key ? 'NN' : ''].filter((m) => m).join(' ');
 
+  /** A box for an object of the file that the index does not hold (`database-diagram-file.md` §3.3). */
+  const missingNode = (id: string, key: string): ShownNode => ({
+    id,
+    kind: 'external',
+    label: key,
+    fullName: key,
+    detail: 'not in the workspace',
+    columns: [],
+    columnsComplete: true,
+    title: `${key}\nnot in the workspace\nThe workspace schema index has no object of this name. Hide it to remove it from the diagram file.`,
+    hidden: 0,
+  });
+
+  /** The columns a box shows (§4.3): all, none, or the first of a long list. */
+  const shownColumns = (n: ShownNode, choice: ColumnsChoice | undefined): ShownNode['columns'] =>
+    choice === 'none' ? [] : choice === 'all' || n.columns.length <= COLLAPSE_OVER ? n.columns : n.columns.slice(0, COLLAPSED_ROWS);
+
   /** The size of each box, from its texts and the rows it shows (§4.3). */
   function sizeBoxes(d: Diagram): void {
     boxes = new Map();
-    for (const n of d.nodes) {
-      const collapsed = n.columns.length > COLLAPSE_OVER && !allColumns.has(n.id);
-      const shown = collapsed ? n.columns.slice(0, COLLAPSED_ROWS) : n.columns;
+    const add = (n: ShownNode, missing: boolean): void => {
+      const choice = arrangement.columns[n.id];
+      const shown = shownColumns(n, choice);
       let width = Math.max(widthOf(n.label, fonts.title) + (n.hidden > 0 ? 44 : 0), widthOf(detailText(n), fonts.detail));
       // the marker column is as wide as the widest markers of the box
       const markers = Math.max(0, ...shown.map((c) => (markerText(c) ? widthOf(markerText(c), fonts.marker) + MARKER_GAP : 0)));
       for (const c of shown) width = Math.max(width, markers + widthOf(c.name, fonts.name) + 18 + widthOf(c.type, fonts.type));
-      const extra = (n.columns.length > COLLAPSE_OVER ? 1 : 0) + (n.kind !== 'external' && !n.columnsComplete ? 1 : 0);
+      const open = choice !== 'none';
+      const extra = (open && n.columns.length > COLLAPSE_OVER ? 1 : 0) + (open && n.kind !== 'external' && !n.columnsComplete ? 1 : 0);
       const rows = shown.length + extra;
       boxes.set(n.id, {
         node: n,
         width: Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.ceil(width) + 2 * PAD)),
         height: HEADER_HEIGHT + (rows > 0 ? rows * ROW_HEIGHT + 8 : 0),
         rows,
-        collapsed,
+        collapsed: choice === undefined && n.columns.length > COLLAPSE_OVER,
         markers,
+        ...(choice ? { choice } : {}),
+        ...(missing ? { missing: true as const } : {}),
       });
-    }
+    };
+    for (const n of d.nodes) add(n, false);
+    for (const m of arrangement.missing) add(missingNode(m.id, m.key), true);
   }
 
   function relayout(): void {
@@ -186,6 +251,9 @@ type ViewMove = Extract<ToWebview, { type: 'diagram' }>['view'];
     const { lines, cardinality } = style();
     const endSize = (end: RelationEnd | undefined): { width: number; height: number } | undefined =>
       cardinality === 'text' && end ? { width: widthOf(end.text, fonts.end) + 6, height: 14 } : undefined;
+    const positions: Record<string, Point> = {};
+    for (const id of boxes.keys()) if (arrangement.positions[id]) positions[id] = arrangement.positions[id];
+    for (const m of arrangement.missing) positions[m.id] = { x: m.x, y: m.y };
     const input: LayoutInput = {
       seq: ++seq,
       routing: lines,
@@ -207,6 +275,8 @@ type ViewMove = Extract<ToWebview, { type: 'diagram' }>['view'];
           ...(cardinality === 'symbols' && e.kind !== 'view-source' ? { bothHeads: true as const } : {}),
         };
       }),
+      ...(Object.keys(positions).length > 0 ? { positions } : {}),
+      groups: arrangement.groups.map((g) => ({ name: g.name, members: g.members, titleWidth: Math.ceil(widthOf(g.name, fonts.group)) })),
     };
     void runLayout(input);
   }
@@ -331,18 +401,36 @@ type ViewMove = Extract<ToWebview, { type: 'diagram' }>['view'];
     g.addEventListener('click', () => post({ type: 'openEdge', id: e.id }));
   }
 
+  /** The frame of a group with its name (`database-diagram-file.md` §6.4). */
+  function drawGroup(name: string, frame: LayoutResult['groups'][string]): void {
+    const g = el('g', { class: `diagram-group${selectedGroup === name ? ' selected' : ''}`, 'data-group': name }, groupLayer);
+    el('rect', { class: 'group-frame', x: frame.x, y: frame.y, width: frame.width, height: frame.height, rx: 6 }, g);
+    const title = el('g', { class: 'group-title', tabindex: 0, role: 'button', 'data-group': name }, g);
+    title.setAttribute('aria-label', `Group ${name}`);
+    tooltip(`Group ${name}: drag to move its objects, click to select them, double-click to rename it (F2)`, title);
+    el('rect', { class: 'hit', x: frame.x, y: frame.y, width: Math.max(frame.width, 0), height: 24, rx: 6 }, title);
+    text(name, { class: 'group-name', x: frame.x + 12, y: frame.y + 17 }, title);
+  }
+
   function drawNode(id: string, at: Point): void {
     const box = boxes.get(id)!;
     const n = box.node;
     const x = at.x - box.width / 2;
     const y = at.y - box.height / 2;
     const classes = ['node', `kind-${n.kind}`];
+    if (box.missing) classes.push('missing');
     if (n.context) classes.push('context');
     if (n.focus) classes.push('focus');
     if (n.uncertain) classes.push('uncertain');
     if (matches.includes(id)) classes.push('match');
+    if (selected.has(id)) classes.push('selected');
     const g = el('g', { class: classes.join(' '), transform: `translate(${x},${y})`, tabindex: 0, role: 'group', 'data-id': id }, nodeLayer);
-    g.setAttribute('aria-label', `${n.fullName}, ${detailText(n)}, ${n.columns.length} columns${n.hidden > 0 ? `, ${n.hidden} related objects not shown` : ''}`);
+    g.setAttribute(
+      'aria-label',
+      box.missing
+        ? `${n.fullName}, not in the workspace`
+        : `${n.fullName}, ${detailText(n)}, ${n.columns.length} columns${box.choice === 'none' ? ' collapsed' : ''}${n.hidden > 0 ? `, ${n.hidden} related objects not shown` : ''}`
+    );
     el('rect', { class: 'node-body', width: box.width, height: box.height, rx: 4 }, g);
     el('path', { class: 'node-stripe', d: `M0,4 a4,4 0 0 1 4,-4 h${box.width - 8} a4,4 0 0 1 4,4 v0 h-${box.width} z` }, g);
     const header = el('g', { class: 'node-header' }, g);
@@ -361,13 +449,13 @@ type ViewMove = Extract<ToWebview, { type: 'diagram' }>['view'];
       text(label, { x: w / 2, y: 12, 'text-anchor': 'middle' }, badge);
       badge.addEventListener('click', (ev) => {
         ev.stopPropagation();
-        post({ type: 'expand', id });
+        edit({ kind: 'expand', id });
       });
     }
 
     if (box.rows === 0) return;
     el('line', { class: 'node-rule', x1: 0, x2: box.width, y1: HEADER_HEIGHT, y2: HEADER_HEIGHT }, g);
-    const shown = box.collapsed ? n.columns.slice(0, COLLAPSED_ROWS) : n.columns;
+    const shown = shownColumns(n, box.choice);
     let rowY = HEADER_HEIGHT + 4;
     for (const c of shown) {
       const row = el('g', { class: 'row', transform: `translate(0,${rowY})` }, g);
@@ -385,7 +473,7 @@ type ViewMove = Extract<ToWebview, { type: 'diagram' }>['view'];
       text(box.collapsed ? `▸ ${n.columns.length - COLLAPSED_ROWS} more columns` : '▴ fewer columns', { x: PAD, y: 13 }, more);
       more.addEventListener('click', (ev) => {
         ev.stopPropagation();
-        toggleColumns(id);
+        toggleAllColumns(id);
       });
       rowY += ROW_HEIGHT;
     }
@@ -398,27 +486,29 @@ type ViewMove = Extract<ToWebview, { type: 'diagram' }>['view'];
   function placed(result: LayoutResult): void {
     if (result.seq !== seq || !diagram) return;
     layout = result;
+    groupLayer.replaceChildren();
     edgeLayer.replaceChildren();
     nodeLayer.replaceChildren();
+    svg.classList.remove('dragging');
+    for (const [name, frame] of Object.entries(result.groups)) drawGroup(name, frame);
     for (const e of diagram.edges) {
       const route = result.edges[e.id];
       if (route) drawEdge(e, route);
     }
-    for (const id of boxes.keys()) drawNode(id, result.nodes[id]);
+    for (const id of boxes.keys()) if (result.nodes[id]) drawNode(id, result.nodes[id]);
     const pending = pendingView;
     pendingView = { keep: true };
     if ('fit' in pending) fit();
     else if ('center' in pending) center(pending.center);
     applyView();
     if (focusedId) (nodeLayer.querySelector(`[data-id="${CSS.escape(focusedId)}"]`) as SVGGElement | null)?.focus({ preventScroll: true });
+    showTools();
   }
 
-  function toggleColumns(id: string): void {
-    if (allColumns.has(id)) allColumns.delete(id);
-    else allColumns.add(id);
-    save();
+  /** All columns of a long list, or its first ones again (§4.3). */
+  function toggleAllColumns(id: string): void {
     focusedId = id;
-    relayout();
+    edit({ kind: 'columns', ids: [id], value: boxes.get(id)?.choice === 'all' ? undefined : 'all' });
   }
 
   // -------------------------------------------------------------------------
@@ -438,7 +528,7 @@ type ViewMove = Extract<ToWebview, { type: 'diagram' }>['view'];
     const w = canvas.clientWidth || 800;
     const h = canvas.clientHeight || 600;
     const k = Math.min(1.25, Math.max(0.1, Math.min(w / layout.width, h / layout.height)));
-    view = { k, x: (w - layout.width * k) / 2, y: (h - layout.height * k) / 2 };
+    view = { k, x: (w - layout.width * k) / 2 - layout.left * k, y: (h - layout.height * k) / 2 - layout.top * k };
   }
 
   function center(id: string): void {
@@ -478,22 +568,94 @@ type ViewMove = Extract<ToWebview, { type: 'diagram' }>['view'];
     { passive: false }
   );
 
-  let drag: { x: number; y: number; vx: number; vy: number; moved: boolean } | undefined;
-  /** The click that ends a pan opens nothing. */
-  let panned = false;
+  // -------------------------------------------------------------------------
+  // selection, panning and moving boxes (database-diagram-file.md §4.1)
+  // -------------------------------------------------------------------------
+
+  /** The top left corner of a box as drawn. */
+  const cornerOf = (id: string): Point | undefined => {
+    const c = layout?.nodes[id];
+    const b = boxes.get(id);
+    return c && b ? { x: c.x - b.width / 2, y: c.y - b.height / 2 } : undefined;
+  };
+  const membersOf = (name: string): string[] => arrangement.groups.find((g) => g.name === name)?.members.filter((id) => boxes.has(id)) ?? [];
+  /** What a selection action applies to: the selected boxes, else the focused one. */
+  const targets = (): string[] => (selected.size > 0 ? [...selected].filter((id) => boxes.has(id)) : focusedId && boxes.has(focusedId) ? [focusedId] : []);
+
+  function showSelection(): void {
+    for (const g of nodeLayer.querySelectorAll('.node')) g.classList.toggle('selected', selected.has(g.getAttribute('data-id')!));
+    for (const g of groupLayer.querySelectorAll('.diagram-group')) g.classList.toggle('selected', g.getAttribute('data-group') === selectedGroup);
+    showTools();
+  }
+  function select(ids: readonly string[], add: boolean, group?: string): void {
+    if (!add) selected.clear();
+    for (const id of ids) {
+      if (add && selected.has(id) && ids.length === 1) selected.delete(id);
+      else selected.add(id);
+    }
+    selectedGroup = group;
+    showSelection();
+  }
+  function clearSelection(): void {
+    selected.clear();
+    selectedGroup = undefined;
+    showSelection();
+  }
+
+  type Drag =
+    | { kind: 'pan'; x: number; y: number; vx: number; vy: number; moved: boolean }
+    | { kind: 'move'; x: number; y: number; ids: string[]; from: Map<string, Point>; groups: string[]; moved: boolean };
+  let drag: Drag | undefined;
+  /** The click that ends a pan or a move opens nothing. */
+  let dragged = false;
   canvas.addEventListener(
     'click',
     (e) => {
-      if (!panned) return;
-      panned = false;
-      e.stopPropagation();
+      if (dragged) {
+        dragged = false;
+        e.stopPropagation();
+        return;
+      }
+      const target = e.target as Element;
+      const title = target.closest('.group-title');
+      const node = target.closest('.node');
+      if (title) {
+        const name = title.getAttribute('data-group')!;
+        select(membersOf(name), e.ctrlKey || e.metaKey, name);
+        e.stopPropagation();
+      } else if (node && (e.ctrlKey || e.metaKey)) {
+        select([node.getAttribute('data-id')!], true);
+        e.stopPropagation();
+      } else if (!node && !target.closest('.edge')) clearSelection();
     },
     { capture: true }
   );
+  canvas.addEventListener('dblclick', (e) => {
+    const title = (e.target as Element).closest('.group-title');
+    if (title && !readOnly) edit({ kind: 'renameGroup', name: title.getAttribute('data-group')! });
+  });
   canvas.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
-    panned = false;
-    drag = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false };
+    dragged = false;
+    const target = e.target as Element;
+    const title = target.closest('.group-title');
+    const node = target.closest('.node');
+    if (!readOnly && (title || node)) {
+      const group = title?.getAttribute('data-group') ?? undefined;
+      const id = node?.getAttribute('data-id') ?? undefined;
+      const ids = group !== undefined ? membersOf(group) : id && selected.has(id) ? targets() : id ? [id] : [];
+      const from = new Map<string, Point>();
+      for (const i of ids) {
+        const p = cornerOf(i);
+        if (p) from.set(i, p);
+      }
+      // the frames of the groups whose boxes all move go with them
+      const moving = new Set(from.keys());
+      const groups = arrangement.groups.filter((g) => g.members.every((m) => moving.has(m) || !boxes.has(m))).map((g) => g.name);
+      drag = { kind: 'move', x: e.clientX, y: e.clientY, ids: [...from.keys()], from, groups, moved: false };
+      return;
+    }
+    drag = { kind: 'pan', x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false };
   });
   canvas.addEventListener('pointermove', (e) => {
     if (!drag) return;
@@ -502,20 +664,67 @@ type ViewMove = Extract<ToWebview, { type: 'diagram' }>['view'];
     if (!drag.moved && Math.hypot(dx, dy) < 4) return;
     if (!drag.moved) canvas.setPointerCapture(e.pointerId);
     drag.moved = true;
-    canvas.classList.add('panning');
-    view = { k: view.k, x: drag.vx + dx, y: drag.vy + dy };
-    applyView();
+    if (drag.kind === 'pan') {
+      canvas.classList.add('panning');
+      view = { k: view.k, x: drag.vx + dx, y: drag.vy + dy };
+      applyView();
+      return;
+    }
+    canvas.classList.add('moving');
+    svg.classList.add('dragging');
+    const ddx = dx / view.k;
+    const ddy = dy / view.k;
+    for (const [id, p] of drag.from) nodeLayer.querySelector(`[data-id="${CSS.escape(id)}"]`)?.setAttribute('transform', `translate(${p.x + ddx},${p.y + ddy})`);
+    for (const name of drag.groups) groupLayer.querySelector(`[data-group="${CSS.escape(name)}"]`)?.setAttribute('transform', `translate(${ddx},${ddy})`);
   });
   const endDrag = (e: PointerEvent): void => {
-    if (drag?.moved) {
-      canvas.releasePointerCapture(e.pointerId);
-      panned = true;
-    }
-    canvas.classList.remove('panning');
+    const d = drag;
     drag = undefined;
+    canvas.classList.remove('panning', 'moving');
+    if (!d?.moved) return;
+    canvas.releasePointerCapture(e.pointerId);
+    dragged = true;
+    if (d.kind === 'move') {
+      const positions: Record<string, Point> = {};
+      for (const [id, p] of d.from) positions[id] = { x: Math.round(p.x + (e.clientX - d.x) / view.k), y: Math.round(p.y + (e.clientY - d.y) / view.k) };
+      edit({ kind: 'move', positions });
+    }
   };
   canvas.addEventListener('pointerup', endDrag);
   canvas.addEventListener('pointercancel', endDrag);
+
+  /** Moves the selection, else the focused box, with the keyboard. */
+  function nudge(dx: number, dy: number): void {
+    const positions: Record<string, Point> = {};
+    for (const id of targets()) {
+      const p = cornerOf(id);
+      if (p) positions[id] = { x: Math.round(p.x + dx), y: Math.round(p.y + dy) };
+    }
+    if (Object.keys(positions).length > 0) edit({ kind: 'move', positions });
+  }
+
+  function hideTargets(): void {
+    const ids = targets();
+    if (ids.length === 0) return;
+    selected.clear();
+    if (focusedId && ids.includes(focusedId)) focusedId = undefined;
+    edit({ kind: 'hide', ids });
+  }
+  /** Collapses the columns of the targets, or shows them again when all are collapsed. */
+  function toggleCollapsed(): void {
+    const ids = targets();
+    if (ids.length === 0) return;
+    const collapsed = ids.every((id) => boxes.get(id)?.choice === 'none');
+    edit({ kind: 'columns', ids, ...(collapsed ? {} : { value: 'none' as const }) });
+  }
+  const groupTargets = (): void => {
+    const ids = targets();
+    if (ids.length > 0) edit({ kind: 'group', ids });
+  };
+  const ungroupTargets = (): void => {
+    const ids = targets();
+    if (ids.length > 0) edit({ kind: 'ungroup', ids });
+  };
 
   // -------------------------------------------------------------------------
   // keyboard (§4.6)
@@ -527,6 +736,7 @@ type ViewMove = Extract<ToWebview, { type: 'diagram' }>['view'];
     focusedId = id;
     reveal(id);
     nodeElement(id)?.focus({ preventScroll: true });
+    showTools();
   }
 
   /** The nearest node from `from` in a direction, preferring nodes straight ahead. */
@@ -551,7 +761,10 @@ type ViewMove = Extract<ToWebview, { type: 'diagram' }>['view'];
 
   canvas.addEventListener('focusin', (e) => {
     const id = (e.target as Element).getAttribute?.('data-id');
-    if (id && boxes.has(id)) focusedId = id;
+    if (id && boxes.has(id)) {
+      focusedId = id;
+      showTools();
+    }
   });
 
   canvas.addEventListener('keydown', (e) => {
@@ -560,6 +773,11 @@ type ViewMove = Extract<ToWebview, { type: 'diagram' }>['view'];
     const arrows: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
     if (e.key in arrows) {
       e.preventDefault();
+      if (e.altKey) {
+        const step = e.shiftKey ? FINE_NUDGE : NUDGE;
+        nudge(arrows[e.key][0] * step, arrows[e.key][1] * step);
+        return;
+      }
       if (!id) {
         const first = diagram?.nodes[0]?.id;
         if (first) focusNode(first);
@@ -569,16 +787,41 @@ type ViewMove = Extract<ToWebview, { type: 'diagram' }>['view'];
       if (next) focusNode(next);
       return;
     }
+    const groupTitle = target.closest('.group-title');
     switch (e.key) {
       case 'Enter':
         if (id) post({ type: 'open', id });
+        else if (groupTitle) select(membersOf(groupTitle.getAttribute('data-group')!), false, groupTitle.getAttribute('data-group')!);
         break;
       case ' ':
-        if (id && boxes.get(id)!.node.columns.length > COLLAPSE_OVER) toggleColumns(id);
+        if (id && boxes.get(id)!.node.columns.length > COLLAPSE_OVER && boxes.get(id)!.choice !== 'none') toggleAllColumns(id);
         break;
       case 'e':
       case 'E':
-        if (id && boxes.get(id)!.node.hidden > 0) post({ type: 'expand', id });
+        if (id && boxes.get(id)!.node.hidden > 0) edit({ kind: 'expand', id });
+        break;
+      case 'Delete':
+      case 'h':
+      case 'H':
+        hideTargets();
+        break;
+      case 'c':
+      case 'C':
+        toggleCollapsed();
+        break;
+      case 'g':
+        groupTargets();
+        break;
+      case 'G':
+        ungroupTargets();
+        break;
+      case 'F2': {
+        const name = groupTitle?.getAttribute('data-group') ?? selectedGroup;
+        if (name !== undefined && !readOnly) edit({ kind: 'renameGroup', name });
+        break;
+      }
+      case 'Escape':
+        clearSelection();
         break;
       case '+':
       case '=':
@@ -598,11 +841,18 @@ type ViewMove = Extract<ToWebview, { type: 'diagram' }>['view'];
   });
 
   document.addEventListener('keydown', (e) => {
-    if (e.key === '/' && document.activeElement?.tagName !== 'INPUT') {
+    const inInput = document.activeElement?.tagName === 'INPUT' || document.activeElement?.tagName === 'SELECT';
+    if (e.key === '/' && !inInput) {
       e.preventDefault();
       search.focus();
       search.select();
+      return;
     }
+    // the panel keeps its own history; in a file's editor VS Code undoes the text document (§4.4)
+    if (mode !== 'panel' || inInput || !(e.ctrlKey || e.metaKey) || e.altKey) return;
+    const key = e.key.toLowerCase();
+    if (key === 'z') post({ type: e.shiftKey ? 'redo' : 'undo' });
+    else if (key === 'y' && !e.shiftKey) post({ type: 'redo' });
   });
 
   // -------------------------------------------------------------------------
@@ -639,15 +889,15 @@ type ViewMove = Extract<ToWebview, { type: 'diagram' }>['view'];
   });
 
   // -------------------------------------------------------------------------
-  // toolbar (§3.2, §5)
+  // toolbar (§3.2, §5; database-diagram-file.md §4.1)
   // -------------------------------------------------------------------------
 
   const checked = <T extends string>(container: string): T[] =>
     [...document.querySelectorAll<HTMLInputElement>(`#${container} input[type=checkbox]`)].filter((c) => c.checked).map((c) => c.value as T);
 
   const sendFilter = (): void => {
-    post({
-      type: 'filter',
+    edit({
+      kind: 'filter',
       filter: {
         folder: folderInput.value.trim(),
         name: nameInput.value.trim(),
@@ -671,10 +921,20 @@ type ViewMove = Extract<ToWebview, { type: 'diagram' }>['view'];
   });
   $('zoom-in').addEventListener('click', () => zoomBy(1.2));
   $('zoom-out').addEventListener('click', () => zoomBy(1 / 1.2));
-  $('workspace').addEventListener('click', () => post({ type: 'showWorkspace' }));
-  $('reset').addEventListener('click', () => post({ type: 'resetExpansion' }));
+  $('workspace').addEventListener('click', () => edit({ kind: 'showWorkspace' }));
+  $('reset').addEventListener('click', () => edit({ kind: 'resetExpansion' }));
   $('export-mermaid').addEventListener('click', () => post({ type: 'exportMermaid' }));
   $('export-svg').addEventListener('click', () => post({ type: 'exportSvg', svg: exportSvg() }));
+  $('undo').addEventListener('click', () => post({ type: 'undo' }));
+  $('redo').addEventListener('click', () => post({ type: 'redo' }));
+  $('arrange').addEventListener('click', () => edit({ kind: 'arrange' }));
+  $('show-hidden').addEventListener('click', () => edit({ kind: 'showHidden' }));
+  $('remove-missing').addEventListener('click', () => edit({ kind: 'removeMissing' }));
+  $('save').addEventListener('click', () => post({ type: 'save', placed: placedPositions() }));
+  $('hide').addEventListener('click', hideTargets);
+  $('columns').addEventListener('click', toggleCollapsed);
+  $('group').addEventListener('click', groupTargets);
+  $('ungroup').addEventListener('click', ungroupTargets);
   const linesSelect = $<HTMLSelectElement>('lines');
   const cardinalitySelect = $<HTMLSelectElement>('cardinality');
   const showStyle = (): void => {
@@ -690,12 +950,30 @@ type ViewMove = Extract<ToWebview, { type: 'diagram' }>['view'];
   }
   showStyle();
 
+  /** The buttons that apply now: the arranging ones, and those of a selection (`database-diagram-file.md` §4.1). */
+  function showTools(): void {
+    $('arrange-tools').hidden = readOnly || !diagram;
+    $('save').hidden = mode !== 'panel';
+    const hidden = $('show-hidden');
+    hidden.hidden = arrangement.hidden === 0;
+    hidden.textContent = `Show Hidden (${arrangement.hidden})`;
+    const missing = $('remove-missing');
+    missing.hidden = arrangement.missingCount === 0;
+    missing.textContent = `Remove Missing (${arrangement.missingCount})`;
+    const ids = targets();
+    $('selection-tools').hidden = readOnly || ids.length === 0;
+    $('ungroup').hidden = !ids.some((id) => arrangement.groups.some((g) => g.members.includes(id)));
+  }
+
   /** The diagram as a standalone SVG document, with the colors of the current theme written into it (§5.1). */
   function exportSvg(): string {
+    const left = Math.floor(layout?.left ?? 0);
+    const top = Math.floor(layout?.top ?? 0);
     const width = Math.ceil(layout?.width ?? 0);
     const height = Math.ceil(layout?.height ?? 0);
-    const marked = [...nodeLayer.querySelectorAll('.match')];
-    for (const m of marked) m.classList.remove('match');
+    const marked = [...nodeLayer.querySelectorAll('.match, .selected'), ...groupLayer.querySelectorAll('.selected')];
+    const marks = marked.map((m) => [m, m.getAttribute('class')] as const);
+    for (const m of marked) m.classList.remove('match', 'selected');
     const copy = svg.cloneNode(true) as SVGSVGElement;
     const from = [svg, ...svg.querySelectorAll('*')];
     const to = [copy, ...copy.querySelectorAll('*')];
@@ -712,7 +990,7 @@ type ViewMove = Extract<ToWebview, { type: 'diagram' }>['view'];
     from.forEach((source, i) => {
       const target = to[i];
       if (source.matches('.hit, .edge-hit, .expand')) controls.push(target);
-      for (const a of ['tabindex', 'role', 'aria-label', 'class', 'data-id', 'data-from', 'data-to']) target.removeAttribute(a);
+      for (const a of ['tabindex', 'role', 'aria-label', 'class', 'data-id', 'data-from', 'data-to', 'data-group']) target.removeAttribute(a);
       // a tooltip draws nothing
       if (source.tagName === 'title') return;
       // presentation attributes, not a style attribute: the page's CSP allows no inline style
@@ -724,15 +1002,15 @@ type ViewMove = Extract<ToWebview, { type: 'diagram' }>['view'];
         if (value !== inherited) target.setAttribute(p, value);
       }
     });
-    for (const m of marked) m.classList.add('match');
+    for (const [m, cls] of marks) if (cls !== null) m.setAttribute('class', cls);
     for (const c of controls) c.remove();
     copy.querySelector('#viewport')?.removeAttribute('transform');
     copy.removeAttribute('id');
     copy.setAttribute('xmlns', SVG_NS);
     copy.setAttribute('width', String(width));
     copy.setAttribute('height', String(height));
-    copy.setAttribute('viewBox', `0 0 ${width} ${height}`);
-    const background = el('rect', { width, height, fill: getComputedStyle(document.body).backgroundColor });
+    copy.setAttribute('viewBox', `${left} ${top} ${width} ${height}`);
+    const background = el('rect', { x: left, y: top, width, height, fill: getComputedStyle(document.body).backgroundColor });
     copy.insertBefore(background, copy.firstChild);
     return `<?xml version="1.0" encoding="UTF-8"?>\n${new XMLSerializer().serializeToString(copy)}\n`;
   }
@@ -767,9 +1045,28 @@ type ViewMove = Extract<ToWebview, { type: 'diagram' }>['view'];
     const m = e.data;
     if (m.type === 'status') {
       showStatus(m.text);
+      if (m.clear) {
+        diagram = undefined;
+        layout = undefined;
+        groupLayer.replaceChildren();
+        edgeLayer.replaceChildren();
+        nodeLayer.replaceChildren();
+        showTools();
+      }
+      return;
+    }
+    if (m.type === 'collect') {
+      post({ type: 'save', placed: placedPositions() });
       return;
     }
     diagram = m.diagram;
+    arrangement = m.arrangement;
+    mode = m.mode;
+    readOnly = m.readOnly;
+    // boxes that are gone leave the selection
+    const ids = new Set([...m.diagram.nodes.map((n) => n.id), ...m.arrangement.missing.map((x) => x.id)]);
+    for (const id of [...selected]) if (!ids.has(id)) selected.delete(id);
+    if (selectedGroup !== undefined && !m.arrangement.groups.some((g) => g.name === selectedGroup)) selectedGroup = undefined;
     // a change of the settings replaces the toolbar's choice
     if (settingsStyle && (settingsStyle.lines !== m.style.lines || settingsStyle.cardinality !== m.style.cardinality)) chosenStyle = undefined;
     settingsStyle = m.style;
@@ -779,16 +1076,18 @@ type ViewMove = Extract<ToWebview, { type: 'diagram' }>['view'];
     // a fit or center that waits for its layout stays when an update follows
     if (!('keep' in m.view)) pendingView = m.view;
     const n = m.diagram.nodes.length;
+    const missing = m.arrangement.missingCount > 0 ? ` · ${m.arrangement.missingCount} saved object${m.arrangement.missingCount > 1 ? 's' : ''} not found` : '';
     if (m.diagram.tooMany) {
       showStatus(
         `${m.diagram.tooMany.count} objects match, more than the ${m.diagram.tooMany.limit} that a diagram shows (hanasql.diagram.maxNodes). Narrow the diagram with a folder, a name or the object kinds.`
       );
     } else if (n === 0) {
-      showStatus(filter && (filter.name || filter.folder) ? 'No object matches the filter.' : 'No table, view or table type to show.');
+      showStatus(`${filter && (filter.name || filter.folder) ? 'No object matches the filter.' : 'No table, view or table type to show.'}${missing}`);
     } else {
-      showStatus(`${n} object${n > 1 ? 's' : ''}, ${m.diagram.edges.length} relation${m.diagram.edges.length === 1 ? '' : 's'}`);
+      showStatus(`${n} object${n > 1 ? 's' : ''}, ${m.diagram.edges.length} relation${m.diagram.edges.length === 1 ? '' : 's'}${missing}`);
     }
     runSearchQuietly();
+    showTools();
     relayout();
   });
 

@@ -2,8 +2,10 @@
  * The layout of the database diagram (docs/specs/diagnostics/database-diagram.md §4.2): the layered engine of
  * `@mermaid-js/core` places the boxes in layers from left to right and routes the lines around them.
  * `scripts/build-diagram-layout.js` bundles this module with the engine into the script that the webview and its
- * worker run; the tests pass the engine themselves.
+ * worker run; the tests pass the engine themselves. A diagram whose boxes have positions is laid out by `route.ts`
+ * instead (docs/specs/diagnostics/database-diagram-file.md §6).
  */
+import { Cells, GROUP_PAD, GROUP_TITLE, placeNewBoxes, routeArranged } from './route';
 
 /** How the lines run between their boxes. */
 export type Routing = 'curved' | 'stepped' | 'straight';
@@ -21,6 +23,25 @@ export interface LayoutInput {
   readonly endRoom?: { readonly portPitch: number; readonly trackMargin: number };
   readonly nodes: readonly { readonly id: string; readonly width: number; readonly height: number }[];
   readonly edges: readonly LayoutEdgeInput[];
+  /** The top left corners the user gave boxes: with any, the arranged layout runs (`database-diagram-file.md` §6.1). */
+  readonly positions?: Readonly<Record<string, Point>>;
+  /** Named groups of boxes, each framed with room for its title. */
+  readonly groups?: readonly LayoutGroupInput[];
+}
+
+export interface LayoutGroupInput {
+  readonly name: string;
+  readonly members: readonly string[];
+  /** The width of the title. */
+  readonly titleWidth: number;
+}
+
+/** A rectangle by its top left corner. */
+export interface Frame {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
 }
 
 export interface Size {
@@ -49,8 +70,13 @@ export interface Point {
 
 export interface LayoutResult {
   readonly seq: number;
+  /** The drawing spans `left` to `left + width`: an arranged diagram may start left of or above `0, 0`. */
+  readonly left: number;
+  readonly top: number;
   readonly width: number;
   readonly height: number;
+  /** The frame of each group that has a shown box. */
+  readonly groups: Readonly<Record<string, Frame>>;
   /** The center of each box. */
   readonly nodes: Readonly<Record<string, Point>>;
   readonly edges: Readonly<Record<string, LayoutRoute>>;
@@ -67,7 +93,7 @@ export interface LayoutRoute {
 /** The part of the engine's graph that the diagram fills in (`@mermaid-js/core/layout`, `LayoutGraph`). */
 export interface EngineGraph {
   direction: 'LR';
-  nodes: { id: string; width: number; height: number }[];
+  nodes: { id: string; width: number; height: number; parent?: string }[];
   edges: {
     id: string;
     source: string;
@@ -78,7 +104,7 @@ export interface EngineGraph {
     endLabel?: Size;
     heads?: { source: boolean; target: boolean };
   }[];
-  groups: never[];
+  groups: { id: string; padding: { top: number; right: number; bottom: number; left: number }; title?: Size }[];
   spacing: { node: number; rank: number; edge: number };
   diagramPadding: number;
   routing: Routing;
@@ -109,15 +135,21 @@ export type LayeredEngine = (graph: EngineGraph) => EngineModel;
 const SPACING = { node: 28, rank: 90, edge: 16 };
 const PADDING = 24;
 const HEAD_ROOM = 10;
+const groupId = (name: string): string => `group:${name}`;
 
 /**
  * Lays out a diagram with `engine`. `metrics` are the engine's own (`pxProfile.engine`), which `input.endRoom`
  * changes; without them the engine uses its defaults.
  */
 export function computeLayout(engine: LayeredEngine, input: LayoutInput, metrics?: EngineMetrics): LayoutResult {
+  if (input.positions && input.nodes.some((n) => input.positions![n.id])) return arrangedLayout(input);
+  const shown = new Set(input.nodes.map((n) => n.id));
+  const groups = (input.groups ?? []).filter((g) => g.members.some((m) => shown.has(m)));
+  const parent = new Map<string, string>();
+  for (const g of groups) for (const m of g.members) if (shown.has(m) && !parent.has(m)) parent.set(m, groupId(g.name));
   const model = engine({
     direction: 'LR',
-    nodes: input.nodes.map((n) => ({ id: n.id, width: n.width, height: n.height })),
+    nodes: input.nodes.map((n) => ({ id: n.id, width: n.width, height: n.height, ...(parent.has(n.id) ? { parent: parent.get(n.id)! } : {}) })),
     edges: input.edges.map((e) => ({
       id: e.id,
       source: e.from,
@@ -128,7 +160,11 @@ export function computeLayout(engine: LayeredEngine, input: LayoutInput, metrics
       ...(e.endLabel ? { endLabel: { width: e.endLabel.width, height: e.endLabel.height } } : {}),
       ...(e.bothHeads ? { heads: { source: true, target: true } } : {}),
     })),
-    groups: [],
+    groups: groups.map((g) => ({
+      id: groupId(g.name),
+      padding: { top: GROUP_PAD + GROUP_TITLE, right: GROUP_PAD, bottom: GROUP_PAD, left: GROUP_PAD },
+      title: { width: g.titleWidth, height: 16 },
+    })),
     spacing: SPACING,
     diagramPadding: PADDING,
     routing: input.routing ?? 'curved',
@@ -157,7 +193,84 @@ export function computeLayout(engine: LayeredEngine, input: LayoutInput, metrics
   }
   if ((input.routing ?? 'curved') === 'stepped') straightenEnds(input, nodes, edges);
   placeEndTexts(input, nodes, edges);
-  return { seq: input.seq, width: model.width, height: model.height, nodes, edges };
+  return { seq: input.seq, left: 0, top: 0, width: model.width, height: model.height, nodes, edges, groups: groupFrames(input, nodes) };
+}
+
+/** The frame of each group around its shown boxes (`database-diagram-file.md` §6.4). */
+function groupFrames(input: LayoutInput, nodes: Readonly<Record<string, Point>>): Record<string, Frame> {
+  const size = new Map(input.nodes.map((n) => [n.id, n]));
+  const out: Record<string, Frame> = {};
+  for (const g of input.groups ?? []) {
+    const boxes = g.members.filter((m) => nodes[m] && size.has(m)).map((m) => boxAt(nodes[m], size.get(m)!));
+    if (boxes.length === 0) continue;
+    const x0 = Math.min(...boxes.map((b) => b.x0)) - GROUP_PAD;
+    const y0 = Math.min(...boxes.map((b) => b.y0)) - GROUP_PAD - GROUP_TITLE;
+    const x1 = Math.max(...boxes.map((b) => b.x1), x0 + g.titleWidth + 2 * GROUP_PAD) + GROUP_PAD;
+    const y1 = Math.max(...boxes.map((b) => b.y1)) + GROUP_PAD;
+    out[g.name] = { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+  }
+  return out;
+}
+
+/**
+ * The layout of an arranged diagram (`database-diagram-file.md` §6): every box at its position, the new ones placed
+ * next to their neighbours, the lines routed around the boxes, and the end texts placed as the layered layout does.
+ */
+function arrangedLayout(input: LayoutInput): LayoutResult {
+  const routing = input.routing ?? 'curved';
+  const corners = placeNewBoxes(input.nodes, input.edges, input.positions ?? {}, input.groups);
+  const routes = routeArranged(input.nodes, corners, input.edges, {
+    routing,
+    portPitch: input.endRoom?.portPitch ?? 16,
+    trackMargin: input.endRoom?.trackMargin ?? 20,
+  });
+  const nodes: Record<string, Point> = {};
+  for (const n of input.nodes) nodes[n.id] = { x: corners[n.id].x + n.width / 2, y: corners[n.id].y + n.height / 2 };
+  const edges: Record<string, LayoutRoute> = {};
+  for (const e of input.edges) {
+    const r = routes[e.id];
+    if (!r) continue;
+    edges[e.id] = { points: r.points, ...(e.width > 0 && r.label ? { label: r.label } : {}) };
+  }
+  placeEndTexts(input, nodes, edges);
+  const groups = groupFrames(input, nodes);
+  // the drawing spans every box, frame, route and text, with the margin
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+  const add = (x: number, y: number): void => {
+    x0 = Math.min(x0, x);
+    y0 = Math.min(y0, y);
+    x1 = Math.max(x1, x);
+    y1 = Math.max(y1, y);
+  };
+  for (const n of input.nodes) {
+    add(corners[n.id].x, corners[n.id].y);
+    add(corners[n.id].x + n.width, corners[n.id].y + n.height);
+  }
+  for (const f of Object.values(groups)) {
+    add(f.x, f.y);
+    add(f.x + f.width, f.y + f.height);
+  }
+  for (const e of input.edges) {
+    const r = edges[e.id];
+    for (const p of r?.points ?? []) add(p.x, p.y);
+    for (const [at, size] of [[r?.label, e.width > 0 ? { width: e.width, height: e.height } : undefined], [r?.startLabel, e.startLabel], [r?.endLabel, e.endLabel]] as const) {
+      if (at && size) {
+        add(at.x - size.width / 2, at.y - size.height / 2);
+        add(at.x + size.width / 2, at.y + size.height / 2);
+      }
+    }
+  }
+  if (x0 === Infinity) [x0, y0, x1, y1] = [0, 0, 0, 0];
+  return {
+    seq: input.seq,
+    left: x0 - PADDING,
+    top: y0 - PADDING,
+    width: x1 - x0 + 2 * PADDING,
+    height: y1 - y0 + 2 * PADDING,
+    nodes,
+    edges,
+    groups,
+  };
 }
 
 interface Box {
@@ -251,31 +364,6 @@ function straightenEnds(input: LayoutInput, nodes: Record<string, Point>, edges:
     if (list) list[list.indexOf(route.points[0])] = points[0];
     const back = endsOf.get(e.to);
     if (back) back[back.indexOf(route.points[route.points.length - 1])] = points[points.length - 1];
-  }
-}
-
-/** A grid of cells that finds the things near a box fast: the boxes, lines and texts that an end text may touch. */
-class Cells<T> {
-  private readonly cells = new Map<string, T[]>();
-  constructor(private readonly size = 64) {}
-  private keys(r: Box): string[] {
-    const out: string[] = [];
-    for (let x = Math.floor(r.x0 / this.size); x <= Math.floor(r.x1 / this.size); x++) {
-      for (let y = Math.floor(r.y0 / this.size); y <= Math.floor(r.y1 / this.size); y++) out.push(`${x},${y}`);
-    }
-    return out;
-  }
-  add(r: Box, item: T): void {
-    for (const k of this.keys(r)) {
-      const list = this.cells.get(k);
-      if (list) list.push(item);
-      else this.cells.set(k, [item]);
-    }
-  }
-  near(r: Box): Set<T> {
-    const out = new Set<T>();
-    for (const k of this.keys(r)) for (const item of this.cells.get(k) ?? []) out.add(item);
-    return out;
   }
 }
 
