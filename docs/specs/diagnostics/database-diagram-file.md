@@ -137,10 +137,12 @@ The toolbar's **View** and **Arrange** buttons (`aria-pressed`) choose what the 
 
 | Input | View | Arrange |
 | :--- | :--- | :--- |
-| Click a header, a column row or a line | Opens it (`database-diagram.md` §4.6) | A header or a row selects the box alone; `Ctrl`/`Cmd` adds it or takes it away. A line opens its declaration. |
+| Click a header, a column row or a line | Shows it in a preview editor; the diagram keeps the focus (`database-diagram.md` §4.6) | A header or a row selects the box alone; `Ctrl`/`Cmd` adds it or takes it away. A line shows its declaration, as in View. |
 | Click a group title | — | Selects its boxes (`Ctrl`/`Cmd` adds them) |
 | Click the background | — | Clears the selection |
-| Double-click a box, a row, a group title | — | Opens the object or the column; renames the group |
+| Double-click a box, a row or a line | Opens the object, the column or the declaration in a kept editor, which takes the focus (`database-diagram.md` §4.6) | The same |
+| Double-click a group title | — | Renames the group |
+| `Enter` on a box | Opens the object, as a double-click does | The same |
 | Drag a box or a group title | Pans | Moves (below) |
 | `+<n>`, `▸ … more columns` | Expand, show all columns | The same |
 | Arrow keys | Move the focus | Move the focus and select that box alone; `Ctrl`/`Cmd`+`Space` adds the focused box or takes it away |

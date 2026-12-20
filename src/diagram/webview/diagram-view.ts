@@ -406,7 +406,10 @@ interface Box {
       el('rect', { width: w, height: 16, rx: 3 }, lg);
       text(e.label, { x: 4, y: 12 }, lg);
     }
-    g.addEventListener('click', () => post({ type: 'openEdge', id: e.id }));
+    // a click shows (§4.6); the second click of a double-click, which opens, shows nothing again
+    g.addEventListener('click', (ev) => {
+      if (ev.detail < 2) post({ type: 'openEdge', id: e.id, preview: true });
+    });
   }
 
   /** The frame of a group with its name (`database-diagram-file.md` §6.4). */
@@ -446,7 +449,9 @@ interface Box {
     el('rect', { class: 'hit', width: box.width, height: HEADER_HEIGHT }, header);
     text(n.label, { class: 'node-title', x: PAD, y: 20 }, header);
     text(detailText(n), { class: 'node-detail', x: PAD, y: 35 }, header);
-    header.addEventListener('click', () => post({ type: 'open', id }));
+    header.addEventListener('click', (ev) => {
+      if (ev.detail < 2) post({ type: 'open', id, preview: true });
+    });
 
     if (n.hidden > 0) {
       const label = `+${n.hidden}`;
@@ -472,7 +477,9 @@ interface Box {
       text(markerText(c), { class: 'col-marker', x: PAD, y: 13 }, row);
       text(c.name, { class: `col-name${c.key ? ' key' : ''}`, x: PAD + box.markers, y: 13 }, row);
       text(c.type, { class: 'col-type', x: box.width - PAD, y: 13, 'text-anchor': 'end' }, row);
-      row.addEventListener('click', () => post({ type: 'open', id, column: c.name }));
+      row.addEventListener('click', (ev) => {
+        if (ev.detail < 2) post({ type: 'open', id, column: c.name, preview: true });
+      });
       rowY += ROW_HEIGHT;
     }
     if (n.columns.length > COLLAPSE_OVER) {
@@ -620,7 +627,7 @@ interface Box {
     | { kind: 'pan'; x: number; y: number; vx: number; vy: number; moved: boolean }
     | { kind: 'move'; x: number; y: number; ids: string[]; from: Map<string, Point>; groups: string[]; moved: boolean };
   let drag: Drag | undefined;
-  /** The click that ends a pan or a move opens nothing. */
+  /** The click that ends a pan or a move shows nothing. */
   let dragged = false;
   canvas.addEventListener(
     'click',
@@ -630,7 +637,7 @@ interface Box {
         e.stopPropagation();
         return;
       }
-      // View: a click opens what it is on, as the diagram always did
+      // View: a click shows what it is on, in a preview editor, and the diagram keeps the focus
       if (!arranging()) return;
       const target = e.target as Element;
       // the controls of a box work in both modes
@@ -638,7 +645,7 @@ interface Box {
       const title = target.closest('.group-title');
       const node = target.closest('.node');
       const add = e.ctrlKey || e.metaKey;
-      // Arrange: a click selects the box alone, Ctrl or Cmd adds it or takes it away; it opens nothing
+      // Arrange: a click selects the box alone, Ctrl or Cmd adds it or takes it away; a line shows its declaration
       if (title) {
         const name = title.getAttribute('data-group')!;
         select(membersOf(name), add, name);
@@ -650,17 +657,25 @@ interface Box {
     },
     { capture: true }
   );
+  /** A press of the clicks in a row, as the browser counts them for a double-click, was a drag. */
+  let draggedInClicks = false;
+  canvas.addEventListener('mousedown', (e) => {
+    if (e.detail <= 1) draggedInClicks = false;
+  });
   canvas.addEventListener('dblclick', (e) => {
-    if (!arranging()) return;
+    if (draggedInClicks) return;
     const target = e.target as Element;
     const title = target.closest('.group-title');
     const node = target.closest('.node');
-    // Arrange: a double-click renames a group, and opens an object or its column
-    if (title) edit({ kind: 'renameGroup', name: title.getAttribute('data-group')! });
-    else if (node && !target.closest('.expand, .row.more')) {
+    const edge = target.closest('.edge');
+    // a double-click opens an object, its column or a relation's declaration in a kept editor with the focus;
+    // in Arrange it renames a group
+    if (title) {
+      if (arranging()) edit({ kind: 'renameGroup', name: title.getAttribute('data-group')! });
+    } else if (node && !target.closest('.expand, .row.more')) {
       const column = target.closest('.row')?.getAttribute('data-column') ?? undefined;
-      post({ type: 'open', id: node.getAttribute('data-id')!, ...(column !== undefined ? { column } : {}) });
-    }
+      post({ type: 'open', id: node.getAttribute('data-id')!, ...(column !== undefined ? { column } : {}), preview: false });
+    } else if (edge) post({ type: 'openEdge', id: edge.getAttribute('data-id')!, preview: false });
   });
   canvas.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
@@ -712,6 +727,7 @@ interface Box {
     if (!d?.moved) return;
     canvas.releasePointerCapture(e.pointerId);
     dragged = true;
+    draggedInClicks = true;
     if (d.kind === 'move') {
       const positions: Record<string, Point> = {};
       for (const [id, p] of d.from) positions[id] = { x: Math.round(p.x + (e.clientX - d.x) / view.k), y: Math.round(p.y + (e.clientY - d.y) / view.k) };
@@ -821,7 +837,7 @@ interface Box {
     const groupTitle = target.closest('.group-title');
     switch (e.key) {
       case 'Enter':
-        if (id) post({ type: 'open', id });
+        if (id) post({ type: 'open', id, preview: false });
         else if (groupTitle) select(membersOf(groupTitle.getAttribute('data-group')!), false, groupTitle.getAttribute('data-group')!);
         break;
       case ' ':

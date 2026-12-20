@@ -257,12 +257,13 @@ A composition also has a filled diamond at its source, and a mark of its source 
 
 | Action | Effect |
 | :--- | :--- |
-| Click a header (View mode, `database-diagram-file.md` §4.1) | Opens the object's file at its name, in the other editor group than the panel's. A Classic object named by its file opens at the start of the file. |
-| Click a column row | Opens the file at the column's name; at the object's name when the column has no position. |
-| Click a line | Opens the declaration of the relation. |
+| Click a header (View mode, `database-diagram-file.md` §4.1) | Shows the object's file at its name (below). A Classic object named by its file shows the start of the file. |
+| Click a column row (View mode) | Shows the file at the column's name; at the object's name when the column has no position. |
+| Click a line (both modes) | Shows the declaration of the relation. |
+| Double-click a box, a column row or a line (both modes) | Opens what a click shows; a double-click on a box outside its rows opens the object. |
 | Click `+<n>` | Expands the node (§3.3). |
 | Click `▸ … more columns` / `▴ fewer columns` | Shows all columns or the first 10, and lays the diagram out again. |
-| Drag | Pans; in Arrange mode a drag on a box or a group title moves it (`database-diagram-file.md` §4.1). A drag of more than 4 pixels opens nothing. |
+| Drag | Pans; in Arrange mode a drag on a box or a group title moves it (`database-diagram-file.md` §4.1). A drag of more than 4 pixels shows and opens nothing, also when it is one press of a double-click. |
 | View, Arrange, Hide, Columns, Group…, Ungroup, Auto Layout, Show Hidden, Remove Missing, Undo, Redo, Save Diagram… | `database-diagram-file.md` §4, §5. |
 | Wheel | Zooms around the pointer, 5 % – 400 %. |
 | Fit, `+`, `−` buttons | Fit (at most 125 %), zoom in and out by 20 %. |
@@ -272,7 +273,16 @@ A composition also has a filled diamond at its source, and a mark of its source 
 | Lines, Cardinality | The style of the lines (§4.4). |
 | Export SVG, Export Mermaid | §5. |
 
-**Keyboard**, in the diagram: every box takes focus (`Tab`). `Arrow` keys move the focus to the nearest box in that direction (the box ahead with the least distance along plus twice the distance across), and pan it into view. `Enter` opens the object, `Space` shows all columns of a long list or the first 10, `E` expands the node. `+` or `=`, `-` and `0` zoom and fit. A box has an `aria-label` with its full name, details, column count and hidden neighbours; the diagram describes these keys to screen readers.
+**Show and open**, as the Explorer does with a single and a double click. Both use the other editor group than the panel's.
+
+| | Editor | Focus |
+| :--- | :--- | :--- |
+| Show: a click | A preview editor when `workbench.editor.enablePreview` is on (VS Code's default), which the next one shown replaces; a kept editor when it is off. | Stays in the diagram, so the keys and the next click go on there. |
+| Open: a double-click, `Enter` on a box | A kept editor: an editor shown in preview before is kept. | Moves to the editor. |
+
+The second click of a double-click shows nothing again. The `open` and `openEdge` messages of the webview carry `preview`: `true` to show, `false` to open.
+
+**Keyboard**, in the diagram: every box takes focus (`Tab`). `Arrow` keys move the focus to the nearest box in that direction (the box ahead with the least distance along plus twice the distance across), and pan it into view. `Enter` opens the object and focuses its editor, `Space` shows all columns of a long list or the first 10, `E` expands the node. `+` or `=`, `-` and `0` zoom and fit. A box has an `aria-label` with its full name, details, column count and hidden neighbours; the diagram describes these keys to screen readers.
 
 ### 4.7 Themes
 
@@ -349,7 +359,7 @@ The diagram also needs `hanasql.sql.workspaceIndex` (`workspace-index.md` §4.3)
 | `page.ts` | `database-diagram.ts` (pure) | `diagramPage({ cspSource, nonce, resource })`: the HTML of §4.1; `DAGRE_PATH` |
 | `protocol.ts` | types only | `ToWebview`, `FromWebview`, `DiagramFilter` |
 | `webview/diagram-view.ts` | types only; runs in the webview | — |
-| `vscode-diagram.ts` | `vscode`, the index host | `registerDatabaseDiagram`, the command IDs |
+| `vscode-diagram.ts` | `vscode`, the index host | `registerDatabaseDiagram`, the command IDs; `panelMessage`, which hands the panel a message as its webview sends it (the host tests) |
 | `src/sql/vscode-schema-index.ts` | `vscode` | `onDidChange` (§4.5), besides `workspace-index.md` §7 |
 
 ---
@@ -377,4 +387,4 @@ The diagram also needs `hanasql.sql.workspaceIndex` (`workspace-index.md` §4.3)
 - **Page:** the CSP of §4.1, the scripts in order with the nonce, the Lines and Cardinality choices, a checkbox per kind, and every file the page loads present and in the package allow list, with the library's license.
 - **Webview script:** the compiled scripts contain no `require`.
 
-`test/host/database-diagram.test.ts`, in a VS Code extension host: Open Database Diagram returns the fixture workspace's tables, views and relations, and files added to the index are in the next diagram (the case builds the index again: the watcher is the index's to test); the Explorer folder argument sets the folder filter; Show in Database Diagram returns the object at the cursor of an editor with its neighbours, and every object of an Explorer file; the index setting turned off gives no diagram. The cases create their own files and leave no workspace file open: the other host tests list the objects and open documents of the workspace.
+`test/host/database-diagram.test.ts`, in a VS Code extension host: Open Database Diagram returns the fixture workspace's tables, views and relations, and files added to the index are in the next diagram (the case builds the index again: the watcher is the index's to test); the Explorer folder argument sets the folder filter; Show in Database Diagram returns the object at the cursor of an editor with its neighbours, and every object of an Explorer file; the index setting turned off gives no diagram. Show and open (§4.6), on two tables of its own: `open` and `openEdge` with `preview` `true` show the file in a preview editor of the other group, at the column or the declaration, while the panel stays active; `open` with `preview` `false` keeps that editor, at the name, and focuses it. The case deletes its tables through a workspace edit, which closes their documents at once. The cases create their own files and leave no workspace file open: the other host tests list the objects and open documents of the workspace.
