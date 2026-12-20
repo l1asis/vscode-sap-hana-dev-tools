@@ -618,9 +618,41 @@ export function startLayoutWorker(layout: (input: LayoutInput) => LayoutResult):
   };
 }
 
+/** The frame of each box of a layout, as drawn: `nodes` gives the sizes, `result` the centers. */
+export function boxFrames(nodes: LayoutInput['nodes'], result: Pick<LayoutResult, 'nodes'>): Record<string, Frame> {
+  const out: Record<string, Frame> = {};
+  for (const n of nodes) {
+    const c = result.nodes[n.id];
+    if (c) out[n.id] = { x: c.x - n.width / 2, y: c.y - n.height / 2, width: n.width, height: n.height };
+  }
+  return out;
+}
+
+/**
+ * What a selection rectangle or Select All picks (`database-diagram-file.md` §4.1): every box, or the boxes wholly
+ * inside the rectangle from `from` to `to`, any two opposite corners, alone or added to `selected`.
+ */
+export type BoxPick = { readonly all: true } | { readonly from: Point; readonly to: Point; readonly add: boolean };
+
+/** The selection after a pick: the ids of `frames` in their order, after those of `selected` that it keeps. */
+export function pickBoxes(frames: Readonly<Record<string, Frame>>, selected: Iterable<string>, pick: BoxPick): string[] {
+  if ('all' in pick) return Object.keys(frames);
+  const x0 = Math.min(pick.from.x, pick.to.x);
+  const x1 = Math.max(pick.from.x, pick.to.x);
+  const y0 = Math.min(pick.from.y, pick.to.y);
+  const y1 = Math.max(pick.from.y, pick.to.y);
+  const out = new Set(pick.add ? selected : []);
+  for (const [id, f] of Object.entries(frames)) {
+    if (f.x >= x0 && f.y >= y0 && f.x + f.width <= x1 && f.y + f.height <= y1) out.add(id);
+  }
+  return [...out];
+}
+
 /** What the bundled script sets as `globalThis.databaseDiagramLayout`, for the page and its worker. */
 export interface LayoutModule {
   layout(input: LayoutInput): LayoutResult;
+  boxFrames: typeof boxFrames;
+  pickBoxes: typeof pickBoxes;
   /** Starts answering layout requests: called in the worker. */
   startWorker(): void;
 }
