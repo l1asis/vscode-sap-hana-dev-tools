@@ -35,7 +35,7 @@ import {
   type DiagramFile,
   type SavedObject,
 } from '../src/diagram/diagram-file';
-import { computeLayout, type LayeredEngine, type LayoutInput, type LayoutResult, type Point } from '../src/diagram/layout';
+import { boxFrames, computeLayout, pickBoxes, type Frame, type LayeredEngine, type LayoutInput, type LayoutResult, type Point } from '../src/diagram/layout';
 import { REPO_ROOT } from './helpers/conformance';
 
 const FIXTURES = path.join(REPO_ROOT, 'test/fixtures/database-diagram');
@@ -555,4 +555,88 @@ test('layout: a large arranged diagram routes every line around the boxes, with 
       for (const n of nodes) assert.ok(!through(p[i - 1], p[i], boxOf(input, result, n.id)), `${e.id} through ${n.id}`);
     }
   }
+});
+
+// ---------------------------------------------------------------------------
+// selection rectangle and Select All (§4.1)
+// ---------------------------------------------------------------------------
+
+/** Three boxes: two side by side, one under the first. */
+const FRAMES: Record<string, Frame> = {
+  a: { x: 0, y: 0, width: 100, height: 50 },
+  b: { x: 150, y: 0, width: 100, height: 50 },
+  c: { x: 0, y: 100, width: 100, height: 50 },
+};
+
+test('selection: a rectangle selects the boxes wholly inside it, from any corner, and not one it cuts', () => {
+  const around = (from: Point, to: Point): string[] => pickBoxes(FRAMES, ['c'], { from, to, add: false });
+  assert.deepEqual(around({ x: -10, y: -10 }, { x: 260, y: 60 }), ['a', 'b']);
+  // drawn from the bottom right to the top left
+  assert.deepEqual(around({ x: 260, y: 60 }, { x: -10, y: -10 }), ['a', 'b']);
+  // reaching into c, not around it; the edges of a frame count as inside
+  assert.deepEqual(around({ x: 0, y: 0 }, { x: 100, y: 120 }), ['a']);
+  assert.deepEqual(around({ x: 1, y: 0 }, { x: 100, y: 120 }), []);
+  assert.deepEqual(around({ x: 300, y: 300 }, { x: 400, y: 400 }), []);
+});
+
+test('selection: adding keeps the selection and selects a box once; Select All takes every box', () => {
+  const from = { x: -10, y: -10 };
+  const to = { x: 260, y: 60 };
+  assert.deepEqual(pickBoxes(FRAMES, ['x', 'a'], { from, to, add: true }), ['x', 'a', 'b']);
+  assert.deepEqual(pickBoxes(FRAMES, ['x', 'a'], { from, to, add: false }), ['a', 'b']);
+  assert.deepEqual(pickBoxes(FRAMES, ['x'], { all: true }), ['a', 'b', 'c']);
+  assert.deepEqual(pickBoxes({}, ['x'], { all: true }), []);
+});
+
+test('selection: a box of a group by its own frame, a box with collapsed columns by its smaller one', async () => {
+  const input: LayoutInput = {
+    seq: 1,
+    routing: 'stepped',
+    nodes: [
+      { id: 'a', width: 150, height: 80 },
+      { id: 'b', width: 150, height: 80 },
+      // collapsed columns: the header alone
+      { id: 'c', width: 150, height: 42 },
+    ],
+    edges: [],
+    positions: { a: { x: 0, y: 0 }, b: { x: 0, y: 120 }, c: { x: 300, y: 0 } },
+    groups: [{ name: 'Pair', members: ['a', 'b'], titleWidth: 40 }],
+  };
+  const result = computeLayout(await engine(), input);
+  const frames = boxFrames(input.nodes, result);
+  assert.deepEqual(frames.a, { x: 0, y: 0, width: 150, height: 80 });
+  const group = result.groups.Pair;
+  // inside the group's frame, around a alone: a, not the group
+  assert.deepEqual(pickBoxes(frames, [], { from: { x: -1, y: -1 }, to: { x: 151, y: 81 }, add: false }), ['a']);
+  // around the group's frame: its boxes
+  assert.deepEqual(pickBoxes(frames, [], { from: group, to: { x: group.x + group.width, y: group.y + group.height }, add: false }), ['a', 'b']);
+  // 60 pixels down from c's top: the collapsed box is inside, the same box with its columns shown is not
+  const header = { from: { x: 290, y: -10 }, to: { x: 460, y: 60 }, add: false } as const;
+  assert.deepEqual(pickBoxes(frames, [], header), ['c']);
+  const shown = boxFrames(
+    input.nodes.map((n) => (n.id === 'c' ? { ...n, height: 130 } : n)),
+    computeLayout(await engine(), { ...input, nodes: input.nodes.map((n) => (n.id === 'c' ? { ...n, height: 130 } : n)) })
+  );
+  assert.deepEqual(pickBoxes(shown, [], header), []);
+});
+
+test('selection: Select All takes the shown boxes and a missing one, and no hidden object', async () => {
+  const g = graphOf({
+    'db/src/Orders.hdbtable': ORDERS['db/src/Orders.hdbtable'],
+    'db/src/Customers.hdbtable': table('COLUMN TABLE CLIENTS (ID INTEGER PRIMARY KEY)'),
+    'db/src/Lines.hdbtable': table('COLUMN TABLE LINES (ORDER_ID INTEGER REFERENCES ORDERS (ID))'),
+  });
+  // LINES hidden; REGIONS missing and drawn; TARIFFS missing and hidden
+  const r = resolveDiagramFile(g, hideObjects(SAVED, ['LINES'], new Set()));
+  assert.equal(r.hiddenCount, 1);
+  const missing = drawnMissing(r);
+  const input: LayoutInput = {
+    seq: 1,
+    nodes: [...r.diagram.nodes.map((n) => n.id), ...missing.map((m) => m.id)].map((id) => ({ id, width: 150, height: 60 })),
+    edges: [],
+    positions: { ...r.positions, ...Object.fromEntries(missing.map((m) => [m.id, { x: m.x ?? 0, y: m.y ?? 0 }])) },
+  };
+  const all = pickBoxes(boxFrames(input.nodes, computeLayout(await engine(), input)), [], { all: true });
+  const names = all.map((id) => r.diagram.nodes.find((n) => n.id === id)?.fullName ?? id).sort();
+  assert.deepEqual(names, ['CLIENTS', 'CUSTOMERS', 'ORDERS', 'missing:REGIONS']);
 });
