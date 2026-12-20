@@ -2,6 +2,34 @@
 
 All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
 
+## [0.38.0] - 2026-12-20
+
+Database diagrams now export to PNG, show the system views that views read as boxes with their columns, and can end their lines at the columns they join. In Arrange mode, a rectangle or `Ctrl`+`A` selects many boxes at once, and the lines of an arranged diagram run straight between boxes that are nearly in line.
+
+### Added
+
+- **PNG Export of Database Diagrams:** **Export…** also saves a PNG, for chats, tickets and slides that take images only. The picture is drawn at twice its size on the editor background, at most 16384 pixels a side. A larger diagram is drawn at the largest scale that fits, and the message names that scale.
+- **System Views in Database Diagrams:** a system view that a view reads, such as `SYS.TABLES` or `M_TABLES`, is now a gray box of its own instead of a dashed placeholder, whether the view names it with its schema, without one, through `PUBLIC` or through a synonym. A line through a synonym names the synonym in its tooltip.
+  - **Columns:** the box has the columns that completion knows for the target platforms (`hanasql.targetPlatforms`). They start folded to `▸ <n> columns`; a click on that row or on the header, or `Space`, shows them all, and `▴ fewer columns` folds them again.
+  - **Filter and expand:** **System views** in the object filter hides them, and every kind in the filter now shows a swatch of its boxes. Clicking the `+n` badge of a system view brings in the other objects that read it.
+  - **Saved diagrams and exports:** a diagram file saved by 0.37.0 shows system views and keeps the position and column choice of a view such as `SYS.TABLES`. Mermaid exports list a system view's columns only when its box shows them all.
+  - `_SYS_BIC` views and synonyms whose target is outside the workspace stay dashed placeholders.
+- **Line Ends at Columns:** with `hanasql.diagram.lineEnds` set to `column`, or **Line ends** in the toolbar, a foreign key or association line meets the row of the column it joins, on the side that faces the other box. A managed association meets the rows of its generated columns. The default, `box`, keeps the lines at the side of the box.
+  - **Shared ends:** the lines that end at one column share a trunk that branches into a line per relation. The trunk takes the color of its relations, or the neutral foreground color when their kinds differ, and each branch keeps its own color and its own crow's foot or text, placed clear of the other branches.
+  - **Ends at the box:** the lines of a view's sources, an unmanaged association whose condition is more than pairs of equal columns, a placeholder box and a self-reference still meet the box. A composite key meets the row of its first shown column; a folded column meets the `▸` row, or the header of a box that shows only its header.
+  - **Arranged diagrams:** these lines use the left and right sides of a box, and two lines between the same two columns run on parallel tracks. SVG and PNG exports show the drawing; Mermaid exports are unchanged.
+- **Selecting in Arrange Mode:** `Shift`+drag on the background draws a rectangle and selects the boxes that lie wholly inside it; `Ctrl`+`Shift`+drag adds them to the selection, and `Escape` cancels the rectangle. `Ctrl`+`A` selects every shown box, including the dashed boxes of missing objects. A plain drag still pans, and in View mode `Shift`+drag pans as before.
+
+### Changed
+
+- **Undo and Redo in Database Diagrams:** the toolbar buttons are now disabled when there is nothing to undo or redo. In the diagram editor of a `.hanadiagram.json` file they stay enabled, since there they run VS Code's undo and redo of the file.
+- **Folding Columns:** a box now stays in place on the screen when its columns open or close, instead of moving with the new layout. A box that fits the panel comes wholly into view, and a long list that does not fit shows from its header. Closing a long list with `▴ fewer columns` keeps the box under the pointer.
+- **Lines of Arranged Diagrams:** a line between two boxes that are nearly in line, or between facing boxes of different heights, now runs straight where nothing is in its way, instead of taking a detour with four bends. Between facing sides that do not overlap, it steps across the gap with two bends. No box moves, so the file does not change.
+
+### Fixed
+
+- **Crowded Sides of Diagram Boxes:** when more lines reached one side of a box than it had room for, as on the short box of an object outside the workspace, their crow's feet and arrowheads fell on top of each other. These lines now share one trunk, and each mark sits on its own branch, apart from the others. Sides with room keep their separate ends.
+
 ## [0.37.0] - 2026-12-20
 
 Database diagrams can now be arranged by hand and saved in a `.hanadiagram.json` file of the workspace, which opens in a diagram editor and can be committed and shared. The parts of a diagram that are not related to each other now sit side by side, a click on a box shows its definition in a preview editor, and the toolbar shows icons and exports every format from one button.
