@@ -3243,7 +3243,7 @@
   ],
   "scripts": {
     "vscode:prepublish": "npm run compile",
-    "compile": "node ./node_modules/typescript/bin/tsc -p ./ && node scripts/build-ts-plugin.js",
+    "compile": "node ./node_modules/typescript/bin/tsc -p ./ && node scripts/build-ts-plugin.js && node scripts/build-diagram-layout.js",
     "watch": "node ./node_modules/typescript/bin/tsc -watch -p ./",
     "test": "npm run compile && node --import ./out/test/helpers/tm-preload.mjs --test out/test/*.test.js",
     "test:host": "npm run compile && node out/test/host/run.js",
@@ -3274,9 +3274,11 @@
     "migration"
   ],
   "devDependencies": {
+    "@mermaid-js/core": "13.0.0",
     "@types/node": "^20.0.0",
     "@types/vscode": "^1.75.0",
     "@vscode/test-electron": "^3.1.0",
+    "esbuild": "0.28.2",
     "typescript": "^7.0.2",
     "typescript-6": "npm:typescript@6.0.3",
     "typescript-7.1": "npm:typescript@^7.1.0-beta",
@@ -3284,7 +3286,6 @@
     "vscode-textmate": "^9.4.0"
   },
   "dependencies": {
-    "@dagrejs/dagre": "3.1.5",
     "sap-hana-xsjs-ts-plugin": "file:./ts-plugin"
   }
 }

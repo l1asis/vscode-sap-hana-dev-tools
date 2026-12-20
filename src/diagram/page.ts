@@ -5,8 +5,8 @@
 import type { RelationKind } from '../analyzer/schema-index';
 import { NODE_KINDS, RELATION_KINDS, type DiagramNodeKind } from './database-diagram';
 
-/** The browser build of the layout library, in the extension. */
-export const DAGRE_PATH = 'node_modules/@dagrejs/dagre/dist/dagre.min.js';
+/** The bundled layout script (`scripts/build-diagram-layout.js`), in the extension. */
+export const LAYOUT_PATH = 'out/src/diagram/webview/layout-bundle.js';
 
 const KIND_LABELS: Readonly<Record<DiagramNodeKind, string>> = {
   table: 'Tables',
@@ -33,7 +33,7 @@ export interface PageOptions {
 
 /** The page of the webview (§4.1): a strict CSP, local scripts with a nonce, a worker from a `blob:` URL. */
 export function diagramPage({ cspSource, nonce: n, resource }: PageOptions): string {
-  const dagre = resource(DAGRE_PATH);
+  const layout = resource(LAYOUT_PATH);
   const kinds = NODE_KINDS.map((k) => `<label><input type="checkbox" value="${k}" checked>${KIND_LABELS[k]}</label>`).join('');
   const relations = RELATION_KINDS.map(
     (k) =>
@@ -48,7 +48,7 @@ export function diagramPage({ cspSource, nonce: n, resource }: PageOptions): str
 <link rel="stylesheet" href="${resource('resources/diagram/diagram.css')}">
 <title>Database Diagram</title>
 </head>
-<body data-dagre="${dagre}">
+<body data-layout="${layout}">
 <header class="toolbar" role="toolbar" aria-label="Database diagram">
   <div class="group"><input id="search" type="search" placeholder="Find (/)" aria-label="Find an object by name"><span id="search-count" aria-live="polite"></span></div>
   <div class="group" id="scope-filters">
@@ -82,8 +82,7 @@ export function diagramPage({ cspSource, nonce: n, resource }: PageOptions): str
 </div>
 <p id="help" class="visually-hidden">Arrow keys move between objects. Enter opens the definition, Space shows all columns, E shows the related objects that are hidden. Plus and minus zoom, 0 fits the diagram, slash finds an object.</p>
 <script nonce="${n}">var exports = {};</script>
-<script nonce="${n}" src="${dagre}"></script>
-<script nonce="${n}" src="${resource('out/src/diagram/layout.js')}"></script>
+<script nonce="${n}" src="${layout}"></script>
 <script nonce="${n}" src="${resource('out/src/diagram/webview/diagram-view.js')}"></script>
 </body>
 </html>`;

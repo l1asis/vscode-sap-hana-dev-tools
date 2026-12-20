@@ -13,6 +13,3 @@
 !syntaxes/**
 !node_modules/sap-hana-xsjs-ts-plugin/package.json
 !node_modules/sap-hana-xsjs-ts-plugin/dist/**/*.js
-!node_modules/@dagrejs/dagre/LICENSE
-!node_modules/@dagrejs/dagre/dist/dagre.min.js
-!node_modules/@dagrejs/dagre/dist/dagre.min.js.LEGAL.txt

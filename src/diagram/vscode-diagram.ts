@@ -93,8 +93,7 @@ class DiagramPanel {
       enableScripts: true,
       localResourceRoots: [
         vscode.Uri.joinPath(extensionUri, 'resources', 'diagram'),
-        vscode.Uri.joinPath(extensionUri, 'out', 'src', 'diagram'),
-        vscode.Uri.joinPath(extensionUri, 'node_modules', '@dagrejs', 'dagre', 'dist'),
+        vscode.Uri.joinPath(extensionUri, 'out', 'src', 'diagram', 'webview'),
       ],
     });
     DiagramPanel.current = new DiagramPanel(panel, extensionUri, host);

@@ -10,7 +10,7 @@
   --kind-tableType: var(--vscode-charts-yellow, #cca700);
   --kind-function: var(--vscode-charts-purple, #b180d7);
   --box-background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
-  --box-border: var(--vscode-editorWidget-border, var(--vscode-panel-border, #8888));
+  --box-border: var(--vscode-editorWidget-border, var(--vscode-panel-border, rgba(136, 136, 136, 0.5)));
   --line-width: 1.5px;
 }
 

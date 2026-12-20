@@ -257,7 +257,7 @@ Found a file that isn't highlighted, formatted, or checked correctly? Please [op
 
 Distributed under the MIT License. See [LICENSE](./LICENSE) for more information.
 
-The database diagram is laid out with [dagre](https://github.com/dagrejs/dagre) (MIT License), which the extension ships with its license.
+The database diagram is laid out with the layered engine of [Mermaid](https://github.com/mermaid-js/mermaid) (MIT License), which the extension ships with its license notice.
 
 ### Disclaimer & Trademark Notice
 

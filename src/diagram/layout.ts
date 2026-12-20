@@ -1,12 +1,17 @@
 /**
- * The layout of the database diagram (docs/specs/diagnostics/database-diagram.md §4.2): dagre places the boxes in
- * layers from left to right and routes the lines. The webview loads this file as a script and runs
- * {@link computeLayout} in a worker; the tests import it as a module.
+ * The layout of the database diagram (docs/specs/diagnostics/database-diagram.md §4.2): the layered engine of
+ * `@mermaid-js/core` places the boxes in layers from left to right and routes the lines around them.
+ * `scripts/build-diagram-layout.js` bundles this module with the engine into the script that the webview and its
+ * worker run; the tests pass the engine themselves.
  */
+
+/** How the lines run between their boxes. */
+export type Routing = 'curved' | 'stepped' | 'straight';
 
 export interface LayoutInput {
   /** Echoed in the result: the webview draws only the last layout it asked for. */
   readonly seq: number;
+  readonly routing?: Routing;
   readonly nodes: readonly { readonly id: string; readonly width: number; readonly height: number }[];
   /** `width` and `height` are those of the label, `0` without one. */
   readonly edges: readonly { readonly id: string; readonly from: string; readonly to: string; readonly width: number; readonly height: number }[];
@@ -26,70 +31,84 @@ export interface LayoutResult {
   readonly edges: Readonly<Record<string, { readonly points: readonly Point[]; readonly label?: Point }>>;
 }
 
-interface DagreGraph {
-  setGraph(label: object): void;
-  setDefaultEdgeLabel(fn: () => object): void;
-  setNode(id: string, label: object): void;
-  setEdge(v: string, w: string, label: object, name: string): void;
-  node(id: string): { x: number; y: number };
-  edge(v: string, w: string, name: string): { points: Point[]; x?: number; y?: number };
-  graph(): { width?: number; height?: number };
+/** The part of the engine's graph that the diagram fills in (`@mermaid-js/core/layout`, `LayoutGraph`). */
+export interface EngineGraph {
+  direction: 'LR';
+  nodes: { id: string; width: number; height: number }[];
+  edges: { id: string; source: string; target: string; minLen: number; label?: { width: number; height: number } }[];
+  groups: never[];
+  spacing: { node: number; rank: number; edge: number };
+  diagramPadding: number;
+  routing: Routing;
+  headRoom: number;
 }
 
-/** The part of dagre's API the layout uses. */
-export interface DagreLib {
-  readonly graphlib: { readonly Graph: new (options: { multigraph: boolean }) => DagreGraph };
-  layout(g: DagreGraph): void;
+/** What the engine gives back (`LayoutModel`), as far as the diagram reads it. */
+export interface EngineModel {
+  width: number;
+  height: number;
+  nodes: ReadonlyMap<string, { x: number; y: number }>;
+  edges: ReadonlyMap<string, { points: readonly Point[]; label?: Point }>;
 }
 
-/** Lays out a diagram. Self-contained: the worker runs its source text, so it reads nothing outside itself. */
-export function computeLayout(dagre: DagreLib, input: LayoutInput): LayoutResult {
-  const g = new dagre.graphlib.Graph({ multigraph: true });
-  g.setGraph({ rankdir: 'LR', nodesep: 28, ranksep: 90, edgesep: 16, marginx: 24, marginy: 24 });
-  g.setDefaultEdgeLabel(() => ({}));
-  for (const n of input.nodes) g.setNode(n.id, { width: n.width, height: n.height });
-  for (const e of input.edges) g.setEdge(e.from, e.to, { width: e.width, height: e.height, labelpos: 'c' }, e.id);
-  dagre.layout(g);
+/** The layered engine: `layered` of `@mermaid-js/core/layout`. */
+export type LayeredEngine = (graph: EngineGraph) => EngineModel;
+
+/** Spacing, margin and the room of an arrowhead, in pixels. */
+const SPACING = { node: 28, rank: 90, edge: 16 };
+const PADDING = 24;
+const HEAD_ROOM = 10;
+
+/** Lays out a diagram with `engine`. */
+export function computeLayout(engine: LayeredEngine, input: LayoutInput): LayoutResult {
+  const model = engine({
+    direction: 'LR',
+    nodes: input.nodes.map((n) => ({ id: n.id, width: n.width, height: n.height })),
+    edges: input.edges.map((e) => ({
+      id: e.id,
+      source: e.from,
+      target: e.to,
+      minLen: 1,
+      ...(e.width > 0 ? { label: { width: e.width, height: e.height } } : {}),
+    })),
+    groups: [],
+    spacing: SPACING,
+    diagramPadding: PADDING,
+    routing: input.routing ?? 'curved',
+    headRoom: HEAD_ROOM,
+  });
   const nodes: Record<string, Point> = {};
   for (const n of input.nodes) {
-    const p = g.node(n.id);
-    nodes[n.id] = { x: p.x, y: p.y };
+    const p = model.nodes.get(n.id);
+    if (p) nodes[n.id] = { x: p.x, y: p.y };
   }
   const edges: Record<string, { points: Point[]; label?: Point }> = {};
   for (const e of input.edges) {
-    const l = g.edge(e.from, e.to, e.id);
+    const route = model.edges.get(e.id);
+    if (!route) continue;
     edges[e.id] = {
-      points: l.points.map((p) => ({ x: p.x, y: p.y })),
-      ...(e.width > 0 && l.x !== undefined && l.y !== undefined ? { label: { x: l.x, y: l.y } } : {}),
+      points: route.points.map((p) => ({ x: p.x, y: p.y })),
+      ...(route.label ? { label: { x: route.label.x, y: route.label.y } } : {}),
     };
   }
-  const size = g.graph();
-  return { seq: input.seq, width: size.width ?? 0, height: size.height ?? 0, nodes, edges };
+  return { seq: input.seq, width: model.width, height: model.height, nodes, edges };
 }
 
-/**
- * The body of the layout worker, run as `(layoutWorker)(computeLayout)` after dagre's script, whose global `dagre` it
- * reads. Self-contained like {@link computeLayout}.
- */
-export function layoutWorker(compute: typeof computeLayout): void {
-  const scope = self as unknown as {
-    onmessage: ((e: MessageEvent<LayoutInput>) => void) | null;
-    postMessage(m: unknown): void;
-    dagre: DagreLib;
-  };
+/** Answers the layout requests of the page, in the worker that runs the bundled script. */
+export function startLayoutWorker(layout: (input: LayoutInput) => LayoutResult): void {
+  const scope = self as unknown as { onmessage: ((e: MessageEvent<LayoutInput>) => void) | null; postMessage(m: unknown): void };
   scope.onmessage = (e) => {
     try {
-      scope.postMessage(compute(scope.dagre, e.data));
+      scope.postMessage(layout(e.data));
     } catch (err) {
       scope.postMessage({ seq: e.data.seq, error: String(err) });
     }
   };
 }
 
-/** What the webview script reads from this file. */
+/** What the bundled script sets as `globalThis.databaseDiagramLayout`, for the page and its worker. */
 export interface LayoutModule {
-  readonly computeLayout: typeof computeLayout;
-  readonly layoutWorker: typeof layoutWorker;
+  layout(input: LayoutInput): LayoutResult;
+  /** Starts answering layout requests: called in the worker. */
+  startWorker(): void;
 }
-
-(globalThis as unknown as { databaseDiagramLayout?: LayoutModule }).databaseDiagramLayout = { computeLayout, layoutWorker };

@@ -1,11 +1,11 @@
 /**
- * The database diagram webview (docs/specs/diagnostics/database-diagram.md §4): lays the diagram out with dagre in a
- * worker, draws it as SVG, and posts what the user does to the extension. Runs in the webview, not in Node.js: it
+ * The database diagram webview (docs/specs/diagnostics/database-diagram.md §4): lays the diagram out in a worker with
+ * the bundled layout script, draws it as SVG, and posts what the user does to the extension. Runs in the webview, not in Node.js: it
  * imports types only, and the page defines `exports` for the module marker that the compiler writes.
  */
 import type { RelationKind } from '../../analyzer/schema-index';
 import type { Diagram, DiagramEdge, DiagramNodeKind, ShownNode } from '../database-diagram';
-import type { DagreLib, LayoutInput, LayoutModule, LayoutResult, Point } from '../layout';
+import type { LayoutInput, LayoutModule, LayoutResult, Point } from '../layout';
 import type { DiagramFilter, FromWebview, ToWebview } from '../protocol';
 
 interface VsCodeApi {
@@ -32,7 +32,7 @@ type ViewMove = Extract<ToWebview, { type: 'diagram' }>['view'];
 
 (() => {
   // set by the layout script, which the page loads before this one
-  const { computeLayout, layoutWorker } = (globalThis as unknown as { databaseDiagramLayout: LayoutModule }).databaseDiagramLayout;
+  const layoutModule = (globalThis as unknown as { databaseDiagramLayout?: LayoutModule }).databaseDiagramLayout;
   const vscode = acquireVsCodeApi();
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const HEADER_HEIGHT = 42;
@@ -58,7 +58,7 @@ type ViewMove = Extract<ToWebview, { type: 'diagram' }>['view'];
   const nameInput = $<HTMLInputElement>('name');
   const folderInput = $<HTMLInputElement>('folder');
   const folderList = $<HTMLDataListElement>('folders');
-  const dagreUri = document.body.dataset.dagre ?? '';
+  const layoutUri = document.body.dataset.layout ?? '';
 
   const saved = vscode.getState() ?? {};
   let view: View = saved.view ? { ...saved.view } : { x: 0, y: 0, k: 1 };
@@ -83,19 +83,19 @@ type ViewMove = Extract<ToWebview, { type: 'diagram' }>['view'];
 
   /** The layout on the page: when no worker starts, or the worker fails. */
   const layoutHere = (input: LayoutInput): void => {
-    const lib = (window as unknown as { dagre?: DagreLib }).dagre;
-    if (!lib) {
-      showStatus('The layout library did not load.');
+    if (!layoutModule) {
+      showStatus('The layout script did not load.');
       return;
     }
-    placed(computeLayout(lib, input));
+    placed(layoutModule.layout(input));
   };
 
   let lastInput: LayoutInput | undefined;
   let worker: Promise<Worker | undefined> = (async () => {
     try {
-      const source = await (await fetch(dagreUri)).text();
-      const blob = new Blob([source, `\n;(${layoutWorker.toString()})(${computeLayout.toString()});\n`], { type: 'text/javascript' });
+      // the worker runs the same script as the page, and answers its requests
+      const source = await (await fetch(layoutUri)).text();
+      const blob = new Blob([source, '\n;globalThis.databaseDiagramLayout.startWorker();\n'], { type: 'text/javascript' });
       const w = new Worker(URL.createObjectURL(blob));
       w.onmessage = (e: MessageEvent<LayoutResult & { error?: string }>) => {
         if (e.data.error) showStatus(`The layout failed: ${e.data.error}`);
