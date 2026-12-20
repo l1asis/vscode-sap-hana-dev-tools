@@ -24,7 +24,7 @@ import {
   type SchemaGraph,
 } from '../src/diagram/database-diagram';
 import * as vm from 'node:vm';
-import { computeLayout, type LayeredEngine, type LayoutInput, type LayoutModule, type LayoutResult } from '../src/diagram/layout';
+import { computeLayout, type EngineMetrics, type LayeredEngine, type LayoutInput, type LayoutModule, type LayoutResult, type Point } from '../src/diagram/layout';
 import { LAYOUT_PATH, diagramPage } from '../src/diagram/page';
 import { REPO_ROOT } from './helpers/conformance';
 
@@ -547,6 +547,102 @@ test('layout: texts at both ends sit outside the boxes, beside their end of the 
   // marks at both ends take room at the source end too
   const heads = computeLayout(await engine(), { ...base, headRoom: 22, edges: base.edges.map((e) => ({ ...e, bothHeads: true as const })) });
   assertPlaced(d, base, heads);
+});
+
+/** The engine's own metrics, which `endRoom` changes. */
+const metrics = async (): Promise<EngineMetrics> => (await import('@mermaid-js/core/layout')).pxProfile.engine as unknown as EngineMetrics;
+
+/** The diagram of both fixture projects, as one folder shows them. */
+const BOTH = selectDiagram(schemaGraph(indexOf('xsc', indexOf('hdi'))));
+
+/** The texts at both ends of the foreign keys and associations, with their sizes. */
+function withEndTexts(d: Diagram, input: LayoutInput): LayoutInput {
+  return {
+    ...input,
+    edges: input.edges.map((e) => {
+      const ends = d.edges.find((x) => x.id === e.id)!.ends;
+      return {
+        ...e,
+        ...(ends?.source ? { startLabel: { width: ends.source.text.length * 6.4 + 6, height: 14 } } : {}),
+        ...(ends?.target ? { endLabel: { width: ends.target.text.length * 6.4 + 6, height: 14 } } : {}),
+      };
+    }),
+  };
+}
+
+/** Whether the segment touches the box, sampled. */
+const touches = (a: Point, b: Point, r: { x0: number; x1: number; y0: number; y1: number }): boolean => {
+  for (let k = 0; k <= 40; k++) {
+    const x = a.x + ((b.x - a.x) * k) / 40;
+    const y = a.y + ((b.y - a.y) * k) / 40;
+    if (x > r.x0 && x < r.x1 && y > r.y0 && y < r.y1) return true;
+  }
+  return false;
+};
+
+test('layout: the end texts touch no line, no box and no other text, with each routing', async () => {
+  const run = await engine();
+  const base = await metrics();
+  for (const routing of ['stepped', 'curved', 'straight'] as const) {
+    const input = { ...withEndTexts(BOTH, layoutInput(BOTH, routing)), endRoom: { portPitch: 24, trackMargin: 34 } };
+    const result = computeLayout(run, input, base);
+    const texts: { id: string; r: { x0: number; x1: number; y0: number; y1: number } }[] = [];
+    for (const e of input.edges) {
+      for (const [size, at] of [[e.startLabel, result.edges[e.id].startLabel], [e.endLabel, result.edges[e.id].endLabel]] as const) {
+        if (size && at) texts.push({ id: e.id, r: { x0: at.x - size.width / 2, x1: at.x + size.width / 2, y0: at.y - size.height / 2, y1: at.y + size.height / 2 } });
+      }
+    }
+    assert.equal(texts.length, input.edges.reduce((n, e) => n + (e.startLabel ? 1 : 0) + (e.endLabel ? 1 : 0), 0));
+    for (const t of texts) {
+      for (const e of input.edges) {
+        const p = result.edges[e.id].points;
+        for (let i = 1; i < p.length; i++) assert.ok(!touches(p[i - 1], p[i], t.r), `${routing}: a text of ${t.id} on the line ${e.id}`);
+      }
+      for (const n of input.nodes) {
+        const c = result.nodes[n.id];
+        assert.ok(!(t.r.x0 < c.x + n.width / 2 && c.x - n.width / 2 < t.r.x1 && t.r.y0 < c.y + n.height / 2 && c.y - n.height / 2 < t.r.y1), `${routing}: a text of ${t.id} on ${n.id}`);
+      }
+      for (const o of texts) {
+        if (o === t) continue;
+        assert.ok(!(t.r.x0 < o.r.x1 && o.r.x0 < t.r.x1 && t.r.y0 < o.r.y1 && o.r.y0 < t.r.y1), `${routing}: two texts of ${t.id} and ${o.id}`);
+      }
+    }
+  }
+});
+
+test('layout: the end room spreads the ends on a side, and a stepped line keeps no small step next to a box', async () => {
+  const run = await engine();
+  const base = await metrics();
+  const customers = node(BOTH, 'shop::Customers').id;
+  const input = { ...layoutInput(BOTH, 'stepped'), endRoom: { portPitch: 24, trackMargin: 34 } };
+  const result = computeLayout(run, input, base);
+  // the ends on the left side of Customers
+  const c = result.nodes[customers];
+  const size = input.nodes.find((n) => n.id === customers)!;
+  const left = input.edges
+    .flatMap((e) => {
+      const p = result.edges[e.id].points;
+      return [...(e.from === customers ? [p[0]] : []), ...(e.to === customers ? [p[p.length - 1]] : [])];
+    })
+    .filter((p) => Math.abs(p.x - (c.x - size.width / 2)) < 0.5)
+    .map((p) => p.y)
+    .sort((a, b) => a - b);
+  assert.ok(left.length >= 3, 'lines meet the left side of Customers');
+  for (let i = 1; i < left.length; i++) assert.ok(left[i] - left[i - 1] >= 24 - 0.5, `ends ${left[i - 1]} and ${left[i]} apart`);
+  // no step of up to 10 pixels right after an end, and every end on the side of its box, clear of the corners
+  for (const e of input.edges) {
+    const p = result.edges[e.id].points;
+    for (const [q, id] of [[p, e.from], [[...p].reverse(), e.to]] as const) {
+      if (q.length >= 4) {
+        const flat = (a: Point, b: Point, k: 'x' | 'y'): boolean => Math.abs(a[k] - b[k]) < 0.5;
+        const step = Math.abs(q[2].y - q[1].y);
+        assert.ok(!(flat(q[0], q[1], 'y') && flat(q[1], q[2], 'x') && flat(q[2], q[3], 'y') && step >= 0.5 && step <= 10), `${e.id}: a step of ${step}`);
+      }
+      const n = input.nodes.find((x) => x.id === id)!;
+      const at = result.nodes[id];
+      if (e.from !== e.to) assert.ok(Math.abs(q[0].y - at.y) <= n.height / 2 - 12 + 0.5 || Math.abs(q[0].x - at.x) < n.width / 2 - 0.5, `${e.id}: the end on ${id} clear of its corners`);
+    }
+  }
 });
 
 test('layout: the shipped bundle carries the engine\'s license and lays a diagram out on its own', () => {
