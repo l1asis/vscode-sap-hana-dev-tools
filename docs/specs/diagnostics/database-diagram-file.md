@@ -158,7 +158,7 @@ Switching to View clears the selection. **Undo**, **Redo** and **Save Diagram…
 | Group | **Group…** | `G` | asks `Name of the group` (input box; an existing name adds to that group); the objects leave other groups |
 | Ungroup | **Ungroup** | `Shift`+`G` | the objects leave their groups; a group without objects is gone |
 | Rename a group | Double-click its title | `F2` on a selected title | asks for the new name; a taken name is refused |
-| Auto layout | **Auto Layout** | — | every `x`, `y` removed: the layered layout of `database-diagram.md` §4.2 runs again. The tooltip says that the positions are dropped and that Undo brings them back. |
+| Auto layout | **Auto Layout** | — | every `x`, `y` removed: the layout of `database-diagram.md` §4.2 runs again. The tooltip says that the positions are dropped and that Undo brings them back. |
 | Remove missing | **Remove Missing (n)** | — | every missing key removed from `objects` and `groups` |
 | Undo, Redo | **Undo**, **Redo** | `Ctrl`/`Cmd`+`Z`, `Ctrl`/`Cmd`+`Shift`+`Z`, `Ctrl`+`Y` | §4.4 |
 
@@ -199,7 +199,7 @@ Every action of §4.1 and every change of a filter, an expansion and Whole Works
 
 | Diagram | Layout |
 | :--- | :--- |
-| No shown box has a position | The layered layout (`database-diagram.md` §4.2), with each group as a compound node: its boxes stay together inside a frame with room for the title (24 pixels, 12 around). |
+| No shown box has a position | The layout of `database-diagram.md` §4.2: the parts packed side by side, each part with relations laid out in layers. A group is a compound node: its boxes stay together inside a frame with room for the title (24 pixels, 12 around), in one part with the boxes related to them. |
 | Some box has a position | Each box at its position; the boxes without one placed by §6.2; the lines routed by §6.3. |
 
 ### 6.2 Placing new boxes
@@ -250,6 +250,6 @@ A group is drawn behind the lines: a frame around its shown boxes with 12 pixels
 - **Keys:** with and without a schema, external nodes, repeated keys with locations and numbers.
 - **Reconciliation:** on a changed index: a removed object is missing and drawn at its place, a hidden missing one counted only; a renamed object is missing and its new name a new object; a new table in the filtered folder is shown without a position; a twin added or removed keeps the place of the saved one; hidden objects are not shown, counted or expanded through; groups list their shown members; focus and expanded keys.
 - **Edits:** each action of §4.1, the positions of §4.2, and what a write keeps (§3.4).
-- **Layout:** the layered layout keeps a group's boxes inside its frame; an arranged diagram keeps every box at its position, places a new box next to its neighbour without overlap and boxes without placed neighbours in a row, routes every stepped line around the boxes with right angles, leaves and enters on the sides of §6.3, loops a self-reference, places the label and end texts outside the boxes, draws straight and curved lines, and spans negative positions.
+- **Layout:** the layout of `database-diagram.md` §4.2 keeps a group's boxes inside its frame, in one part with the boxes related to them; an arranged diagram keeps every box at its position, places a new box next to its neighbour without overlap and boxes without placed neighbours in a row, routes every stepped line around the boxes with right angles, leaves and enters on the sides of §6.3, loops a self-reference, places the label and end texts outside the boxes, draws straight and curved lines, and spans negative positions.
 
 `test/host/database-diagram.test.ts`, in a VS Code extension host: Save Diagram with a target writes the file of the shown objects and opens it in the diagram editor.
