@@ -2,6 +2,36 @@
 
 All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
 
+## [0.35.0] - 2026-12-20
+
+The new rule `HANA-LINT-416` checks the arguments of calls of user-defined functions. It reports errors, so files that have not changed can get new errors. Rename and Find All References of columns now also read SQL strings, table data, table imports and OData services. Go to Definition, hover and completion now work on the database object names in CDS models, calculation views, synonyms, grants, roles, OData services, table imports and analytic privileges.
+
+### Added
+
+- **Arguments of Function Calls (`HANA-LINT-416`):** Calls of user-defined functions are now checked against the function's parameters: table functions in a `FROM` clause and scalar functions in an expression, in routine bodies, views and `.sql` scripts. The messages are those of procedure calls (`HANA-LINT-410`).
+  - **Reported:** more arguments than parameters; a parameter without a default that gets no value, by position or by name; a named argument that the function does not have or that is given twice; a table variable for a scalar parameter or the reverse, and an array for a scalar; and a value or column whose type SAP HANA does not convert to the parameter's type, such as a `TIME` for a `DATE`.
+  - **Callee:** in a routine, a function of the same file comes first. Otherwise the function is read from the workspace index, also through synonyms. In a script, after `SET SCHEMA <s>`, a name without a schema matches only objects of `<s>`, of `PUBLIC`, or without a schema.
+  - **Arguments:** a name without a colon for a scalar parameter gets the type of the variable or indexed column it names. `?` markers, a `:name` outside routines and a table name for a table parameter are not checked.
+  - **Silent:** a function that the index does not know or knows with different parameters, a virtual function without a parameter list, whose parameters are those of the remote function, a function that the script creates, alters, drops or renames, a call with a client placeholder such as `&id` or `${id}`, library members, methods such as `:lt.SEARCH(…)`, built-in functions (still checked by `HANA-LINT-411`), calls with an empty argument, and calls in a library or in a routine with `##IF`.
+- **Column Rename in Strings:** Find All References and Rename of columns now read the dynamic SQL of SQLScript (`EXEC`, `EXECUTE IMMEDIATE` and strings that read as SQL) and the SQL strings of XSJS code. Before, a renamed column kept its old name there.
+  - **Each string is read alone:** a name is a column only of the tables that its own string names. `'SELECT status FROM orders WHERE '` names the column, while the fragment `' AND status = 2'` does not. The variables of the routine do not count in strings.
+  - **Confirmation:** each edit in a string waits for confirmation in the Refactor Preview (`Dynamic SQL string`) and keeps the escapes of its literal: `''` in SQL, the quote character and `\` in JavaScript.
+  - Both features also start on a column name in a string.
+- **Column Rename in Table Data, Table Imports and OData Services:** Find All References and Rename of columns now read these files, and both can start there. Before, a renamed column kept its old name in them.
+  - **`.hdbtabledata`:** the keys of `column_mappings`, the entries of `import_columns` and the keys of `include_filter` and `exclude_filter`, for the import's `target_table`. Imports into a collection table are not read.
+  - **`.hdbti`:** the column side of `keys`, for the entry's `table`, `hdbtable` or `cdstable`.
+  - **`.xsodata`:** `with` and `without`, `key` and `keys`, `concurrencytoken` and `etag`, `aggregates … of`, the `principal` and `dependent` lists of an association, and the lists after `over` for the link table.
+  - **Header of a data file:** an `.hdbtabledata` import without `column_mappings` fills the table from the header of its CSV file by name. Find All References lists the matching header field, and Rename edits it after confirmation, together with the header names that other imports of the same file map. The field gets the import's quote character when the new name needs one; with `"do_quote": false`, such a name is refused.
+  - **OData properties:** a service cannot give a property another name, so its clients see the new name. A warning names the services that expose the column.
+  - **Still not read:** calculation views, analytic privileges and flowgraphs. When a rename leaves the old name in such files, a warning lists them.
+- **Definition, Hover and Completion in Artifact Files:** Go to Definition, hover and completion now work on the database object names in CDS models, calculation views, synonyms and their configurations, grants, roles, OData services, table imports and analytic privileges, at the places that Rename and Find All References read. Before, F12 and hover did nothing there.
+  - **Go to Definition** opens the object, and for a synonym also its target. An entry that names a repository file, such as `"demo.sales/SALES.hdbtable"`, opens the objects that the file is named after. A name that several objects have opens each of them.
+  - **Hover** shows the object's card, one card per object when several match, and for a synonym also its target, including a system view.
+  - **Columns:** the foreign keys, `on` conditions, `type of`, index columns and view elements of CDS, the `keys` of `.hdbti` imports, and the column lists and association ends of OData services get definition and hover too.
+  - **Completion** offers the workspace objects of the kinds that fit the place, written in its quoting and escapes: JSON, XML, a Classic value, an OData string, or a SQL name in a Classic role. Where the place names a schema, it offers only objects of that schema.
+  - **CDS:** association targets, `via entity` and view sources offer the file's own entities and views and the names that `using` brings in. Full names are offered after `using`. Tables that are not CDS entities are not offered.
+  - **Table imports and calculation views:** `hdbtable =` offers XS Classic tables. The `resourceUri` of a `.calculationview` offers the repository views as `/<package>/calculationviews/<name>`.
+
 ## [0.34.0] - 2026-12-19
 
 Find All References and Rename now work on the columns of tables, views, table types and CDS entities. `HANA-LINT-415` now checks the columns that `INSERT`, `UPDATE`, `UPSERT`, `MERGE` and `DELETE` name, `HANA-LINT-410` checks the `CALL` statements at the top level of scripts, and a table that a script creates and then alters is now known as the script leaves it. Files that have not changed can therefore get new findings, including errors.
