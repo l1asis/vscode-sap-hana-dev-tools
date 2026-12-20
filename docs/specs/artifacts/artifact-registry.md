@@ -174,6 +174,7 @@ A suffix can therefore not be added or dropped silently: change this file in the
 | `.hdbmigrationtable` | `hdbmigrationtable` | `[XSA]` `[HDI]` `[CLOUD]` | current | `com.sap.hana.di.table.migration` | `source.hdbmigrationtable` | migration table | syntax | — | sql | C1 |
 | `.hdiignore` | `ignore` | `[XSA]` `[HDI]` `[CLOUD]` | current | HDI Deployer | built-in | — | — | — | — | X1 |
 | `undeploy.json` | `json` | `[XSA]` `[HDI]` `[CLOUD]` | current | HDI Deployer | built-in | — | — | — | schema | X1 |
+| `*.hanadiagram.json` | `json` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | current | — | built-in | — | — | — | schema | — |
 
 **Notes:**
 
@@ -182,6 +183,7 @@ A suffix can therefore not be added or dropped silently: change this file in the
 - `.xsxmla` is confirmed by M3 ("DXC (Direct Extractor Connection) and xsxmla are not supported" in XS Advanced). Its syntax is not printed (`xsc-legacy-artifacts.md`).
 - `.hdiignore` is added as a file name to VS Code's built-in `ignore` language instead of a new language, so Git tooling keeps working on it.
 - `undeploy.json` keeps VS Code's `json` language and gets `resources/schemas/undeploy.schema.json` (§4.3).
+- `*.hanadiagram.json` is a file of the extension, not of an SAP tool: a saved database diagram (`diagnostics/database-diagram-file.md`). It keeps VS Code's `json` language, gets `resources/schemas/hanadiagram.schema.json`, and opens in the diagram editor. No build plug-in and no repository artifact type has its suffix.
 - `.dataflow`, `.epmmodel`, `.epmquerysource`, `.halmscenario`, `.pvsscenario`, `.aflpmml`, `.dqconfig` and `.hdbflowgraphtemplate` each have their own language (the language ID is the suffix without the dot; `.dataflow` is `xscdataflow` because a bare `dataflow` ID could collide with other extensions). They used to share one language, `xscxmlmodel`; one language per suffix gives each its own icon, name and, should its format turn out not to be XML, its own grammar. Their formats are not printed in the SAP guides. They are model files of SAP HANA Studio editors and get XML highlighting and the XML well-formedness checks of `hana-xml.md` §5. A file without `<` produces no XML error.
 
 ---

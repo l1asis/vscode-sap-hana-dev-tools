@@ -274,7 +274,7 @@ A composition also has a filled diamond at its source, and a mark of its source 
 
 ### 4.7 Themes
 
-Only VS Code theme colors: `editor-background`, `foreground`, `descriptionForeground`, `editorWidget-background` and `-border`, `focusBorder`, the `charts-*` colors (kinds: table blue, view green, table type yellow, table function purple), `badge-*`, `list-hoverBackground`, `editor-findMatch*`, and the `input-*`, `button-*` and `checkbox-*` colors of the toolbar. High-contrast themes (`vscode-high-contrast`, `vscode-high-contrast-light`) draw borders in `contrastBorder` and lines 2 pixels wide, and the focused box in `contrastActiveBorder`. The look is the extension's own: no shape, icon or color scheme of another tool.
+Only VS Code theme colors: `editor-background`, `foreground`, `descriptionForeground`, `editorWidget-background` and `-border`, `focusBorder`, the `charts-*` colors (kinds: table blue, view green, table type yellow, table function purple), `badge-*`, `list-hoverBackground`, `editor-findMatch*`, `editorWarning-foreground` (missing objects of a diagram file), and the `input-*`, `button-*` and `checkbox-*` colors of the toolbar. High-contrast themes (`vscode-high-contrast`, `vscode-high-contrast-light`) draw borders in `contrastBorder` and lines 2 pixels wide, and the focused box in `contrastActiveBorder`. The look is the extension's own: no shape, icon or color scheme of another tool.
 
 ---
 

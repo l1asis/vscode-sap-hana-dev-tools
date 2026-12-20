@@ -20,7 +20,7 @@ A diagram file holds how a user arranged a database diagram. It names the object
 | Name | `<name>.hanadiagram.json`. VS Code opens it in the diagram editor (§5); `Reopen Editor With… → Text Editor` shows the JSON, which `resources/schemas/hanadiagram.schema.json` checks (`contributes.jsonValidation`). |
 | Suffix `[HDI]` `[XSA]` `[CLOUD]` | A suffix is the part after the last dot: `json`. No build plug-in binds `.json` by default, and `.hdiconfig` cannot bind a suffix that starts with `hdi`. A container configuration that binds `*` (every unbound suffix, often to the copy-only plug-in) would deploy a diagram file under `src/` or `cfg/`. |
 | Suffix `[XSC]` | No design-time artifact type of the XS Classic repository has the suffix `.json` or `.hanadiagram`. `.diagram` is taken: the application function modeler writes it next to an `.aflpmml` file. |
-| Default location | The save dialog of Save Diagram (§4) proposes `<workspace folder>/<name>.hanadiagram.json`: the workspace folder of the diagram's folder filter, else the first. `<name>` is the panel title after `Database Diagram: ` with every character outside `A-Z a-z 0-9 _ -` as `-`, or `database-diagram`. |
+| Default location | The save dialog of Save Diagram (§4) proposes `<workspace folder>/<name>.hanadiagram.json`: the workspace folder of the diagram's folder filter, else the first. `<name>` is the panel title after `Database Diagram: `, each run of characters outside `A-Z a-z 0-9 _ -` as one `-` and none at either end (`db/src` → `db-src`), or `database-diagram`. A chosen name without the suffix gets it. |
 | HDI folders | The HDI Deployer scans the `src/` and `cfg/` folders of a database module. When the chosen file is below a folder `src` or `cfg` whose parent holds `src/.hdiconfig`, Save Diagram asks first: `The HDI Deployer deploys the files of <folder>/. Save the diagram there anyway?` with `Save` and `Choose Another Folder`. |
 
 ---
@@ -41,7 +41,7 @@ key       ::= string ;
 
 | Member | Meaning |
 | :--- | :--- |
-| `version` | `1`. A file with a higher number opens read-only: `The file was written by a newer version of the extension; the diagram is read-only.` |
+| `version` | `1`. A file with a higher number opens read-only: `The file was written by a newer version of the extension; the diagram is read-only.` Its filters and expansions do not change either. |
 | `filter` | The filters of `database-diagram.md` §3.2. `kinds` and `relations` in the order of the toolbar. |
 | `focus` | The objects of a Show in Database Diagram scope (`database-diagram.md` §3.1). Absent for the workspace scope. |
 | `expanded` | The expanded objects (`database-diagram.md` §3.3). Absent when none is. |
@@ -85,6 +85,7 @@ The extension writes a stable text, so that one change of the diagram changes fe
 
 | Input | Result |
 | :--- | :--- |
+| Empty text, or only white space | A diagram nobody arranged: the workspace scope with the default filters. A new empty file opens this way. |
 | Not JSON, or not an object | No diagram; the status line reads `The diagram file cannot be read: <reason>. Reopen it with the text editor to fix it.` Nothing is written until the text parses. |
 | A member of the wrong type, an `x` without `y`, a `columns` value other than `all` and `none` | The member is ignored and is gone after the next write. |
 | `filter` absent or partial | The defaults of `database-diagram.md` §3.2 for what is missing; a kind the toolbar does not know is ignored. |
@@ -101,7 +102,7 @@ The extension writes a stable text, so that one change of the diagram changes fe
 | Object with a schema | `<schema>.<fullName>`: `SALES."sales.data::Product"` is `SALES.sales.data::Product` |
 | Object without a schema | `fullName`: `shop::Orders` |
 | External node (`database-diagram.md` §2.3) | `fullName`, which holds the schema: `SYS.TABLES` |
-| Two or more nodes of one key | `<key> @ <location>` for each (`shop::Orders @ db1/src/Orders.hdbtable`); then ` #2`, ` #3`, ... after a key that is still repeated |
+| Two or more nodes of one key | `<key> @ <location>` for each (`shop::Orders @ db1/src/Orders.hdbtable`); a key that is still repeated then gets ` #` and a number, counting from two |
 
 A file moved to another folder keeps its key; an object renamed gets another.
 
@@ -124,7 +125,7 @@ The saved keys of `objects`, `groups`, `focus` and `expanded` are matched to the
 
 ### 3.4 What a write keeps
 
-Every write (§4.3) first brings `objects` in line with the diagram: an entry for every object shown, every hidden object the scope selects and every missing key; entries of objects that exist but are not selected are dropped, and so are group members and `focus` and `expanded` keys of such objects. When the diagram has too many objects (`database-diagram.md` §3.4), `objects` stays as it is.
+Every write (§4.3) first brings `objects` in line with the diagram, under the current keys (§3.1): an entry for every object shown, every hidden object that exists and every missing key. The entries of objects that exist but are neither shown nor hidden are dropped, and so are their group memberships. `focus` and `expanded` keep their keys, matched ones under their current key. When the diagram has too many objects (`database-diagram.md` §3.4), the file stays as it is.
 
 ---
 
@@ -134,7 +135,7 @@ Every write (§4.3) first brings `objects` in line with the diagram: an entry fo
 
 | Action | Mouse | Key | Edit |
 | :--- | :--- | :--- | :--- |
-| Select | `Ctrl`/`Cmd`+click a box or a group title | — | none; `Escape` clears the selection |
+| Select | `Ctrl`/`Cmd`+click a box; click a group title for its boxes (`Ctrl`/`Cmd` adds them) | `Enter` on a group title | none; `Escape` or a click on the background clears the selection |
 | Move | Drag a box (all selected boxes when it is selected), or a group title (its boxes) | `Alt`+`Arrow` moves the selection, else the focused box, by 10 pixels (`Alt`+`Shift`+`Arrow`: 1) | `x`, `y` of the moved objects (§4.2) |
 | Hide | **Hide** | `Delete`, `H` | `hidden`; on a missing box, its entry is removed |
 | Show hidden objects | **Show Hidden (n)** | — | `hidden` removed from every object |
@@ -188,7 +189,7 @@ Every action of §4.1 and every change of a filter, an expansion and Whole Works
 
 ### 6.2 Placing new boxes
 
-In graph order, as long as boxes get placed: a box with a placed neighbour goes 90 pixels to the right of the first such neighbour when it is the target of their relation, to the left when it is the source, at the neighbour's top, then 28 pixels lower or higher, alternately, until it overlaps no box (with 14 pixels of room). The boxes without a placed neighbour go in a row 90 pixels under all others, from their left edge, 28 pixels apart, a new row past 1,200 pixels.
+In graph order, as long as boxes get placed: a box with a placed neighbour goes 90 pixels to the right of the first such neighbour when it is the target of their relation, to the left when it is the source, at the neighbour's top, then 28 pixels lower or higher, alternately, until it overlaps no box (with 14 pixels of room) and no frame of a group it is not in (§6.4). The boxes without a placed neighbour go in a row 90 pixels under all others, from their left edge, 60 pixels apart, a new row 60 pixels lower past 1,200 pixels.
 
 ### 6.3 Routing
 
@@ -196,10 +197,10 @@ In graph order, as long as boxes get placed: a box with a placed neighbour goes 
 | :--- | :--- |
 | Sides | A line leaves and enters on the sides that face each other: right and left when the boxes are apart horizontally by twice the track margin, else bottom and top when apart vertically, else both on the right. |
 | Ends | The ends on one side of a box are spread around its middle, in the order of the other ends, as far apart as the end room asks (`database-diagram.md` §4.2) and at least 12 pixels from the corners. |
-| `stepped`, `curved` | Right-angled routes around every box, on lines at the track margin from the boxes and halfway between them: the shortest, each bend costing 40 pixels and each stretch another route already uses half its length again. A route that the search does not find in 40,000 steps runs straight from side to side with two bends. `curved` draws the same points as `database-diagram.md` §4.4 does. |
+| `stepped`, `curved` | Right-angled routes. A route leaves its box along the side's normal for the track margin, or for half the room to the next box in the way when that is less. When the two ends face each other on one line with nothing between, the route is that line. Else it runs on the tracks: the lines at the track margin around every box, those less than 4 pixels apart taken as one; it reaches them from each end along the end's direction and then to the nearest track on either side. A route passes no box closer than 4 pixels. The search takes the cheapest route, each bend costing 40 pixels and each stretch that another route already uses half its length again: first within 400 pixels around the two ends (8,000 steps), then anywhere (40,000 steps). A route still not found runs from side to side with two bends. `curved` draws the same points as `database-diagram.md` §4.4 does. |
 | `straight` | A straight line between the boxes' sides, on the line between their centers. |
 | Self-reference | A loop out of the right side and into the top. |
-| Texts | The middle label at the middle of the longest leg; the end texts as `database-diagram.md` §4.2 places them. |
+| Texts | The middle label at the middle of the longest leg, not counting the first and the last when there are others; the end texts as `database-diagram.md` §4.2 places them. |
 | Size | The drawing spans every box, group frame and route, with a margin of 24 pixels; it may start left of or above `0, 0`. |
 
 ### 6.4 Groups
@@ -234,6 +235,6 @@ A group is drawn behind the lines: a frame around its shown boxes with 12 pixels
 - **Keys:** with and without a schema, external nodes, repeated keys with locations and numbers.
 - **Reconciliation:** on a changed index: a removed object is missing and drawn at its place, a hidden missing one counted only; a renamed object is missing and its new name a new object; a new table in the filtered folder is shown without a position; a twin added or removed keeps the place of the saved one; hidden objects are not shown, counted or expanded through; groups list their shown members; focus and expanded keys.
 - **Edits:** each action of §4.1, the positions of §4.2, and what a write keeps (§3.4).
-- **Layout:** the layered layout keeps a group's boxes inside its frame; an arranged diagram keeps every box at its position, places a new box next to its neighbour without overlap, routes every stepped line around the boxes with right angles, leaves and enters on the sides of §6.3, loops a self-reference, and spans negative positions.
+- **Layout:** the layered layout keeps a group's boxes inside its frame; an arranged diagram keeps every box at its position, places a new box next to its neighbour without overlap and boxes without placed neighbours in a row, routes every stepped line around the boxes with right angles, leaves and enters on the sides of §6.3, loops a self-reference, places the label and end texts outside the boxes, draws straight and curved lines, and spans negative positions.
 
 `test/host/database-diagram.test.ts`, in a VS Code extension host: Save Diagram with a target writes the file of the shown objects and opens it in the diagram editor.
