@@ -21,9 +21,9 @@ const { version } = JSON.parse(fs.readFileSync(path.join(CORE, 'package.json'), 
 const license = fs.readFileSync(path.join(CORE, 'LICENSE'), 'utf8').trim();
 
 const entry = `
-import { layered } from '@mermaid-js/core/layout';
-import { computeLayout, startLayoutWorker, type LayoutInput, type LayeredEngine, type LayoutModule } from './src/diagram/layout';
-const layout = (input: LayoutInput) => computeLayout(layered as unknown as LayeredEngine, input);
+import { layered, pxProfile } from '@mermaid-js/core/layout';
+import { computeLayout, startLayoutWorker, type EngineMetrics, type LayoutInput, type LayeredEngine, type LayoutModule } from './src/diagram/layout';
+const layout = (input: LayoutInput) => computeLayout(layered as unknown as LayeredEngine, input, pxProfile.engine as unknown as EngineMetrics);
 const module: LayoutModule = { layout, startWorker: () => startLayoutWorker(layout) };
 (globalThis as unknown as { databaseDiagramLayout: LayoutModule }).databaseDiagramLayout = module;
 `;

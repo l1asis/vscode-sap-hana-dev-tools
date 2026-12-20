@@ -50,6 +50,9 @@ type ViewMove = Extract<ToWebview, { type: 'diagram' }>['view'];
   const COLLAPSE_OVER = 12;
   /** The room the crow's foot of an end takes along its line (§4.4). */
   const SYMBOL_ROOM = 22;
+  /** Room between line ends on a side, and before the first bend, for the crow's feet and for the texts (§4.2). */
+  const SYMBOL_END_ROOM = { portPitch: 20, trackMargin: 30 };
+  const TEXT_END_ROOM = { portPitch: 24, trackMargin: 34 };
 
   const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
   const canvas = $<HTMLDivElement>('canvas');
@@ -187,6 +190,7 @@ type ViewMove = Extract<ToWebview, { type: 'diagram' }>['view'];
       seq: ++seq,
       routing: lines,
       headRoom: cardinality === 'symbols' ? SYMBOL_ROOM : 10,
+      endRoom: cardinality === 'symbols' ? SYMBOL_END_ROOM : TEXT_END_ROOM,
       nodes: [...boxes.values()].map((b) => ({ id: b.node.id, width: b.width, height: b.height })),
       edges: diagram.edges.map((e) => {
         const w = e.label ? widthOf(e.label, fonts.detail) + 10 : 0;

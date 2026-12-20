@@ -14,6 +14,11 @@ export interface LayoutInput {
   readonly routing?: Routing;
   /** The room a mark takes at the end of a line, along it; default 10. */
   readonly headRoom?: number;
+  /**
+   * Room for what the ends of the lines show (§4.2): between two line ends on one side of a box (`portPitch`), and
+   * between a box and the first bend of a line (`trackMargin`). Read only with the engine's own metrics.
+   */
+  readonly endRoom?: { readonly portPitch: number; readonly trackMargin: number };
   readonly nodes: readonly { readonly id: string; readonly width: number; readonly height: number }[];
   readonly edges: readonly LayoutEdgeInput[];
 }
@@ -78,6 +83,15 @@ export interface EngineGraph {
   diagramPadding: number;
   routing: Routing;
   headRoom: number;
+  /** The engine's own metrics (`pxProfile.engine`), with the room of `LayoutInput.endRoom`. */
+  metrics?: EngineMetrics;
+}
+
+/** The metrics of the engine (`LayoutMetrics`): the diagram sets two of them and passes the others on. */
+export interface EngineMetrics {
+  readonly portPitch: number;
+  readonly trackMargin: number;
+  readonly [other: string]: number;
 }
 
 /** What the engine gives back (`LayoutModel`), as far as the diagram reads it. */
@@ -96,8 +110,11 @@ const SPACING = { node: 28, rank: 90, edge: 16 };
 const PADDING = 24;
 const HEAD_ROOM = 10;
 
-/** Lays out a diagram with `engine`. */
-export function computeLayout(engine: LayeredEngine, input: LayoutInput): LayoutResult {
+/**
+ * Lays out a diagram with `engine`. `metrics` are the engine's own (`pxProfile.engine`), which `input.endRoom`
+ * changes; without them the engine uses its defaults.
+ */
+export function computeLayout(engine: LayeredEngine, input: LayoutInput, metrics?: EngineMetrics): LayoutResult {
   const model = engine({
     direction: 'LR',
     nodes: input.nodes.map((n) => ({ id: n.id, width: n.width, height: n.height })),
@@ -116,6 +133,7 @@ export function computeLayout(engine: LayeredEngine, input: LayoutInput): Layout
     diagramPadding: PADDING,
     routing: input.routing ?? 'curved',
     headRoom: input.headRoom ?? HEAD_ROOM,
+    ...(metrics && input.endRoom ? { metrics: { ...metrics, portPitch: Math.max(metrics.portPitch, input.endRoom.portPitch), trackMargin: Math.max(metrics.trackMargin, input.endRoom.trackMargin) } } : {}),
   });
   const nodes: Record<string, Point> = {};
   for (const n of input.nodes) {
@@ -137,7 +155,207 @@ export function computeLayout(engine: LayeredEngine, input: LayoutInput): Layout
       ...(endLabel ? { endLabel } : {}),
     };
   }
+  if ((input.routing ?? 'curved') === 'stepped') straightenEnds(input, nodes, edges);
+  placeEndTexts(input, nodes, edges);
   return { seq: input.seq, width: model.width, height: model.height, nodes, edges };
+}
+
+interface Box {
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+}
+
+const boxAt = (c: Point, s: Size, pad = 0): Box => ({ x0: c.x - s.width / 2 - pad, x1: c.x + s.width / 2 + pad, y0: c.y - s.height / 2 - pad, y1: c.y + s.height / 2 + pad });
+const overlaps = (a: Box, b: Box): boolean => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+
+/** Whether the segment `a` – `b` crosses the box (Liang–Barsky clipping). */
+function crosses(a: Point, b: Point, r: Box): boolean {
+  let t0 = 0;
+  let t1 = 1;
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  for (const [p, q] of [
+    [-dx, a.x - r.x0],
+    [dx, r.x1 - a.x],
+    [-dy, a.y - r.y0],
+    [dy, r.y1 - a.y],
+  ] as const) {
+    if (p === 0) {
+      if (q < 0) return false;
+      continue;
+    }
+    const t = q / p;
+    if (p < 0) t0 = Math.max(t0, t);
+    else t1 = Math.min(t1, t);
+    if (t0 > t1) return false;
+  }
+  return true;
+}
+
+/** The longest step next to an end that `straightenEnds` takes out, and the room it keeps on the side of a box. */
+const JOG = 10;
+const CORNER = 12;
+const PITCH = 8;
+
+/**
+ * Takes out the small step that a stepped line makes right after it leaves a box or before it enters one (§4.2): the
+ * engine spreads the ends on a side and lines each up with its track a little further on. The end moves along the
+ * side to where its line runs on, when it stays clear of the corners and of the other ends of that side.
+ */
+function straightenEnds(input: LayoutInput, nodes: Record<string, Point>, edges: Record<string, LayoutRoute>): void {
+  const size = new Map(input.nodes.map((n) => [n.id, n]));
+  const flat = (a: Point, b: Point, axis: 'x' | 'y'): boolean => Math.abs(a[axis] - b[axis]) < 0.5;
+  /** The ends of every line, by the box they are on. */
+  const endsOf = new Map<string, Point[]>();
+  for (const e of input.edges) {
+    const p = edges[e.id]?.points;
+    if (!p || p.length < 2) continue;
+    for (const [id, at] of [[e.from, p[0]], [e.to, p[p.length - 1]]] as const) {
+      const list = endsOf.get(id);
+      if (list) list.push(at);
+      else endsOf.set(id, [at]);
+    }
+  }
+  for (const e of input.edges) {
+    const route = edges[e.id];
+    if (!route || e.from === e.to) continue;
+    let points = route.points.map((p) => ({ x: p.x, y: p.y }));
+    for (const [node, reversed] of [[e.from, false], [e.to, true]] as const) {
+      const p = reversed ? [...points].reverse() : points;
+      const box = size.get(node);
+      const c = nodes[node];
+      if (!box || !c || p.length < 4) continue;
+      const [p0, p1, p2, p3] = p;
+      const own = reversed ? route.points[route.points.length - 1] : route.points[0];
+      // a leg off the side, a short step across, and a leg on in the same direction
+      for (const [along, across] of [['y', 'x'], ['x', 'y']] as const) {
+        if (!flat(p0, p1, along) || !flat(p1, p2, across) || !flat(p2, p3, along)) continue;
+        const step = p2[along] - p1[along];
+        if (Math.abs(step) < 0.5 || Math.abs(step) > JOG) continue;
+        const to = p2[along];
+        const half = (along === 'y' ? box.height : box.width) / 2;
+        const middle = c[along];
+        if (to < middle - half + CORNER || to > middle + half - CORNER) continue;
+        const others = (endsOf.get(node) ?? []).filter((q) => q !== own && Math.abs(q[across] - p0[across]) < 0.5);
+        if (others.some((q) => Math.abs(q[along] - to) < PITCH)) continue;
+        p0[along] = to;
+        p1[along] = to;
+      }
+      if (reversed) points = p.reverse();
+    }
+    edges[e.id] = { ...route, points };
+    // the moved ends are what the next lines keep their distance from
+    const list = endsOf.get(e.from);
+    if (list) list[list.indexOf(route.points[0])] = points[0];
+    const back = endsOf.get(e.to);
+    if (back) back[back.indexOf(route.points[route.points.length - 1])] = points[points.length - 1];
+  }
+}
+
+/** A grid of cells that finds the things near a box fast: the boxes, lines and texts that an end text may touch. */
+class Cells<T> {
+  private readonly cells = new Map<string, T[]>();
+  constructor(private readonly size = 64) {}
+  private keys(r: Box): string[] {
+    const out: string[] = [];
+    for (let x = Math.floor(r.x0 / this.size); x <= Math.floor(r.x1 / this.size); x++) {
+      for (let y = Math.floor(r.y0 / this.size); y <= Math.floor(r.y1 / this.size); y++) out.push(`${x},${y}`);
+    }
+    return out;
+  }
+  add(r: Box, item: T): void {
+    for (const k of this.keys(r)) {
+      const list = this.cells.get(k);
+      if (list) list.push(item);
+      else this.cells.set(k, [item]);
+    }
+  }
+  near(r: Box): Set<T> {
+    const out = new Set<T>();
+    for (const k of this.keys(r)) for (const item of this.cells.get(k) ?? []) out.add(item);
+    return out;
+  }
+}
+
+/** Room between an end text and the box, along the line, and between the text and its line. */
+const TEXT_ALONG = 4;
+const TEXT_ACROSS = 4;
+/** Room kept around the lines, boxes and texts that an end text must not touch. */
+const CLEARANCE = 2;
+/** The furthest an end text moves out along its line to find room. */
+const MAX_PUSH = 40;
+
+/**
+ * Places the texts at the ends of the lines (§4.2) where they touch nothing: beside the last leg of their line, on
+ * either side, as close to the box as the boxes, the lines, the middle labels and the texts placed before leave room
+ * for. A text that cannot be free of all of them takes the place that touches the fewest. The engine's own place
+ * avoids boxes and texts, not lines.
+ */
+function placeEndTexts(input: LayoutInput, nodes: Record<string, Point>, edges: Record<string, LayoutRoute>): void {
+  const ends = input.edges.filter((e) => edges[e.id] && (e.startLabel || e.endLabel));
+  if (ends.length === 0) return;
+  const boxes = new Cells<Box>();
+  for (const n of input.nodes) if (nodes[n.id]) boxes.add(boxAt(nodes[n.id], n, CLEARANCE), boxAt(nodes[n.id], n, CLEARANCE));
+  const legs = new Cells<readonly [Point, Point]>();
+  for (const e of input.edges) {
+    const p = edges[e.id]?.points ?? [];
+    for (let i = 1; i < p.length; i++) {
+      const [a, b] = [p[i - 1], p[i]];
+      legs.add({ x0: Math.min(a.x, b.x), x1: Math.max(a.x, b.x), y0: Math.min(a.y, b.y), y1: Math.max(a.y, b.y) }, [a, b]);
+    }
+  }
+  const taken = new Cells<Box>();
+  const take = (r: Box): void => taken.add(r, r);
+  for (const e of input.edges) {
+    const label = edges[e.id]?.label;
+    if (label && e.width > 0) take(boxAt(label, { width: e.width, height: e.height }, CLEARANCE));
+  }
+  const place = (points: readonly Point[], size: Size): Point | undefined => {
+    const p = points[0];
+    const q = points.find((x) => Math.hypot(x.x - p.x, x.y - p.y) > 0.5);
+    if (!q) return undefined;
+    const length = Math.hypot(q.x - p.x, q.y - p.y);
+    const dx = (q.x - p.x) / length;
+    const dy = (q.y - p.y) / length;
+    // the half extents of the text along the leg and across it
+    const along = (Math.abs(dx) * size.width + Math.abs(dy) * size.height) / 2;
+    const across = (Math.abs(dy) * size.width + Math.abs(dx) * size.height) / 2;
+    // the side the line does not turn to first, as the engine prefers
+    const turn = points.find((x) => Math.abs((x.x - p.x) * -dy + (x.y - p.y) * dx) > 1e-6);
+    const lean = turn ? Math.sign((turn.x - p.x) * -dy + (turn.y - p.y) * dx) : 1;
+    let best: { at: Point; cost: number } | undefined;
+    // along its leg and a little past its bend, but never far from its end: a text far out reads as another line's
+    const reach = Math.min(Math.max(0, length - 2 * along - TEXT_ALONG) + 12, MAX_PUSH);
+    for (const side of [-lean, lean]) {
+      for (let push = 0; push <= reach; push += 2) {
+        const out = TEXT_ALONG + along + push;
+        const off = side * (TEXT_ACROSS + across);
+        const at = { x: p.x + dx * out - dy * off, y: p.y + dy * out + dx * off };
+        const r = boxAt(at, size);
+        let cost = push + (side === lean ? 1 : 0);
+        for (const b of boxes.near(r)) if (overlaps(r, b)) cost += 1000;
+        for (const t of taken.near(r)) if (overlaps(r, t)) cost += 500;
+        const padded = boxAt(at, size, CLEARANCE);
+        for (const [a, b] of legs.near(padded)) if (crosses(a, b, padded)) cost += 200;
+        if (!best || cost < best.cost) best = { at, cost };
+        if (cost < 2) break;
+      }
+    }
+    return best?.at;
+  };
+  for (const e of ends) {
+    const route = edges[e.id];
+    const set = (key: 'startLabel' | 'endLabel', points: readonly Point[], size: Size): void => {
+      const at = place(points, size);
+      if (!at) return;
+      edges[e.id] = { ...edges[e.id], [key]: at };
+      take(boxAt(at, size, CLEARANCE));
+    };
+    if (e.startLabel) set('startLabel', route.points, e.startLabel);
+    if (e.endLabel) set('endLabel', [...route.points].reverse(), e.endLabel);
+  }
 }
 
 /** Answers the layout requests of the page, in the worker that runs the bundled script. */
