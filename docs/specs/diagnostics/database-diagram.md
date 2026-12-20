@@ -3,7 +3,7 @@
 > **Status:** Authoritative Specification (Phase 3)
 > **Applies to:** the tables, views, table types, CDS entities and calculation views of the workspace schema index (`workspace-index.md` §1), and the relations between them (`workspace-index.md` §1.3, §2.8, §3.4)
 > **Platforms:** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
-> **Code:** `src/diagram/database-diagram.ts` (graph, selection, Mermaid text), `src/diagram/layout.ts` (layout), `src/diagram/page.ts` (the page), `src/diagram/protocol.ts` (messages), `src/diagram/webview/diagram-view.ts` (webview), `resources/diagram/diagram.css` (styles), `src/diagram/vscode-diagram.ts` (commands, panel, exports)
+> **Code:** `src/diagram/database-diagram.ts` (graph, selection, Mermaid text), `src/diagram/layout.ts` (layout), `scripts/build-diagram-layout.js` (the layout bundle), `src/diagram/page.ts` (the page), `src/diagram/protocol.ts` (messages), `src/diagram/webview/diagram-view.ts` (webview), `resources/diagram/diagram.css` (styles), `src/diagram/vscode-diagram.ts` (commands, panel, exports)
 
 A read-only entity-relationship diagram of the workspace, drawn from the offline workspace schema index: it needs no database connection. The graph, the selection and the Mermaid text import no `vscode` API, so a command-line tool can export the same diagram.
 
@@ -166,17 +166,19 @@ The status line under the toolbar reads `<n> object[s], <m> relation[s]`; for an
 
 ### 4.1 Webview
 
-- **Page:** Content Security Policy `default-src 'none'`; styles, fonts and images from the extension only; scripts only with the page's nonce; `connect-src` the extension's resources (to read the layout library for the worker); `worker-src blob:`. No remote resource.
-- **Resources:** `localResourceRoots` are `resources/diagram/`, `out/src/diagram/` and the `dist/` folder of the layout library. The compiled scripts are CommonJS modules that import types only; the page defines `exports` before them.
+- **Page:** Content Security Policy `default-src 'none'`; styles, fonts and images from the extension only; scripts only with the page's nonce; `connect-src` the extension's resources (to read the layout bundle for the worker); `worker-src blob:`. No remote resource.
+- **Resources:** `localResourceRoots` are `resources/diagram/` and `out/src/diagram/webview/`. The page loads the layout bundle (§4.2), a classic script, and `diagram-view.js`, a CommonJS module that imports types only; the page defines `exports` before it.
 - **State:** the webview is not kept while hidden. It saves its zoom, pan and the boxes that show all columns (`setState`), and asks for the diagram again when it is shown (`ready`).
 
 ### 4.2 Layout
 
 | Aspect | Rule |
 | :--- | :--- |
-| Library | `@dagrejs/dagre` 3.1.5, MIT license. The page loads its browser build `dist/dagre.min.js` (51 KB, with `@dagrejs/graphlib` inside, no other dependency). The extension ships that file, its `LICENSE` and its license notice (`.vscodeignore`). Chosen over elkjs, which is EPL-2.0 and several times larger. |
-| Algorithm | Layered: `rankdir: 'LR'` (a relation's source left of its target), `nodesep` 28, `ranksep` 90, `edgesep` 16, margins 24. A multigraph: two relations between the same objects are two lines. Labels take room on their line (`labelpos: 'c'`). |
-| Thread | `computeLayout` runs in a Web Worker, made from a `blob:` URL of the library's text and the function's source. When the worker cannot start, the layout runs on the page. Only the result of the last request is drawn. |
+| Engine | `layered` of `@mermaid-js/core` 13.0.0 (`@mermaid-js/core/layout`), MIT license, with no dependencies and no DOM use. A development dependency pinned to its exact version, since its package warns that its interface may change between builds. |
+| Bundle | The package ships ES modules only. `scripts/build-diagram-layout.js` (part of `npm run compile`) bundles `layout.ts` with the engine into `out/src/diagram/webview/layout-bundle.js` with esbuild: one minified classic script (about 83 KB) that sets `globalThis.databaseDiagramLayout` (`layout`, `startWorker`), headed by the engine's license notice. |
+| Algorithm | Layered, direction `LR` (a relation's source left of its target): spacing 28 between boxes of a layer, 90 between layers, 16 between lines; margin 24; 10 pixels of head room for the arrowheads; routing `curved`. Two relations between the same objects are two lines, and a self-reference is a loop. Labels take room on their line. The engine routes the lines around the boxes. |
+| Choice | Mermaid's own engine since its version 13, which replaced the dagre and elkjs layouts of version 12. It was chosen over dagre (MIT, 51 KB): on schemas of 100 and 300 tables it routed 2 and 15 lines through other boxes where dagre routed 165 and 849, about as many crossings, 4 – 7 times as fast, in a larger area, and it draws self-references as loops. elkjs is EPL-2.0 and several times larger. |
+| Thread | The page runs the bundle and creates a Web Worker from a `blob:` URL of the same text, which calls `startWorker`. When the worker cannot start or fails, the layout runs on the page. Only the result of the last request is drawn. |
 | Sizes | The page measures the texts of each box with the fonts of its styles (§4.3) before the layout. |
 
 ### 4.3 Boxes
@@ -299,7 +301,8 @@ The diagram also needs `hanasql.sql.workspaceIndex` (`workspace-index.md` §4.3)
 | Module | Imports | Exports |
 | :--- | :--- | :--- |
 | `database-diagram.ts` | the index (pure) | `schemaGraph`, `selectDiagram`, `diagramFolders`, `nodesOfFile`, `diagramToMermaid`, `cardinalityText`; the model types; `NODE_KINDS`, `RELATION_KINDS`, `DEFAULT_MAX_NODES` |
-| `layout.ts` | none (pure) | `computeLayout(dagre, input)`, `layoutWorker`; sets `globalThis.databaseDiagramLayout` for the page |
+| `layout.ts` | none (pure) | `computeLayout(engine, input)`, `startLayoutWorker`, the types of `LayoutModule`; the engine comes from the caller: the bundle, or the tests |
+| `scripts/build-diagram-layout.js` | esbuild, `@mermaid-js/core` (development) | `out/src/diagram/webview/layout-bundle.js` |
 | `page.ts` | `database-diagram.ts` (pure) | `diagramPage({ cspSource, nonce, resource })`: the HTML of §4.1; `DAGRE_PATH` |
 | `protocol.ts` | types only | `ToWebview`, `FromWebview`, `DiagramFilter` |
 | `webview/diagram-view.ts` | types only; runs in the webview | — |
@@ -324,9 +327,9 @@ The diagram also needs `hanasql.sql.workspaceIndex` (`workspace-index.md` §4.3)
 
 - **Graph:** the nodes of each kind and `detail` of §2.1, a script copy of an artifact left out, a table of a script, a table function only as the source of a view; columns with types, `PK`, `FK`, `NN` and incomplete lists; every external case of §2.3 (another container, the table of a constraint, an unresolved synonym, a system view with and without system views, `_SYS_BIC`); one edge per relation of each kind with its label, columns, cardinality and tooltip, through a synonym, and an uncertain one. XS Classic: key-value tables without foreign keys, a Classic view's sources, an `.hdbdd` association.
 - **Selection:** the folder, name, kind and relation filters; focus with its neighbours; expansion in focus and workspace scope, expansions of expanded neighbours, `context`, `hidden`; external neighbours; the limit with and without external nodes; edges whose end is hidden.
-- **Layout:** `computeLayout` with dagre places every box without overlap, left to right along each relation, and routes every line.
+- **Layout:** `computeLayout` with the engine places every box without overlap, left to right along each relation, and routes every line, also a self-reference and two relations between the same objects, with each routing. The shipped bundle starts with the engine's license notice, holds no module syntax, and lays a diagram out in a context of its own.
 - **Mermaid:** the whole text of a small diagram; ids, aliases and repeated ids; types, names, keys and comments; every row of the relationship table.
 - **Page:** the CSP of §4.1, the scripts in order with the nonce, a checkbox per kind, and every file the page loads present and in the package allow list, with the library's license.
 - **Webview script:** the compiled scripts contain no `require`.
 
-`test/host/database-diagram.test.ts`, in a VS Code extension host: Open Database Diagram returns the fixture workspace's tables, views and relations, and a file created on disk is in the next diagram; the Explorer folder argument sets the folder filter; Show in Database Diagram returns the object at the cursor of an editor with its neighbours, and every object of an Explorer file; the index setting turned off gives no diagram. The cases create their own files and leave no workspace file open: the other host tests list the objects and open documents of the workspace.
+`test/host/database-diagram.test.ts`, in a VS Code extension host: Open Database Diagram returns the fixture workspace's tables, views and relations, and files added to the index are in the next diagram (the case builds the index again: the watcher is the index's to test); the Explorer folder argument sets the folder filter; Show in Database Diagram returns the object at the cursor of an editor with its neighbours, and every object of an Explorer file; the index setting turned off gives no diagram. The cases create their own files and leave no workspace file open: the other host tests list the objects and open documents of the workspace.
