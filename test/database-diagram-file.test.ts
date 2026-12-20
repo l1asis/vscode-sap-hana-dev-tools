@@ -8,7 +8,10 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { extractSchemaContent } from '../src/analyzer/schema-extract';
+import type { SystemViewReader } from '../src/analyzer/query-columns';
 import { SchemaIndex } from '../src/analyzer/schema-index';
+import { ALL_PLATFORMS } from '../src/analyzer/target-platforms';
+import { systemViewReader } from '../src/sql/object-intellisense';
 import { schemaGraph, type Diagram, type SchemaGraph } from '../src/diagram/database-diagram';
 import {
   clearPositions,
@@ -46,9 +49,10 @@ const filesOf = (dir: string): string[] =>
     return e.isDirectory() ? filesOf(p) : [p];
   });
 
-/** The graph of a fixture project, or of `files` (path -> [language, text]). */
-function graphOf(project: string | Record<string, [string, string]>): SchemaGraph {
+/** The graph of a fixture project, or of `files` (path -> [language, text]); `systemViews`: the catalog lookup of the index. */
+function graphOf(project: string | Record<string, [string, string]>, systemViews?: SystemViewReader): SchemaGraph {
   const index = new SchemaIndex();
+  index.useSystemViews(systemViews);
   const root = `mem://${typeof project === 'string' ? project : 'ws'}`;
   const entries: [string, string, string][] =
     typeof project === 'string'
@@ -96,7 +100,8 @@ const FULL = `{
     "folder": "db/src",
     "kinds": ["table", "view", "external"],
     "name": "ord",
-    "relations": ["foreign-key", "view-source"]
+    "relations": ["foreign-key", "view-source"],
+    "unchecked": ["tableType", "function", "systemView"]
   },
   "focus": ["shop::Orders"],
   "groups": {
@@ -124,7 +129,13 @@ test('format: the stable text of a file with every member, sorted whatever the o
     },
     groups: { Core: ['shop::Orders'], Billing: ['shop::Payments', 'shop::Invoices'] },
     focus: ['shop::Orders'],
-    filter: { relations: ['view-source', 'foreign-key'], name: 'ord', kinds: ['external', 'view', 'table'], folder: 'db/src' },
+    filter: {
+      unchecked: ['systemView', 'function', 'tableType'],
+      relations: ['view-source', 'foreign-key'],
+      name: 'ord',
+      kinds: ['external', 'view', 'table'],
+      folder: 'db/src',
+    },
     expanded: ['shop::Customers'],
   });
   const parsed = parseDiagramFile(shuffled);
@@ -140,7 +151,7 @@ test('format: the stable text of a file with every member, sorted whatever the o
     `{
   "filter": {
     "folder": "",
-    "kinds": ["table", "view", "tableType", "function", "external"],
+    "kinds": ["table", "view", "tableType", "function", "systemView", "external"],
     "name": "",
     "relations": ["foreign-key", "managed-association", "unmanaged-association", "view-source"]
   },
@@ -160,6 +171,35 @@ test('format: moving one object changes one line', () => {
   const changed = before.filter((line, i) => line !== moved[i]);
   assert.deepEqual(changed, ['    "shop::Invoices": { "x": 340, "y": 24 },']);
   assert.ok(moved.includes('    "shop::Invoices": { "x": 400, "y": 30 },'));
+});
+
+test('format: system views in a file of the first format, and kinds unchecked by the user', () => {
+  const kindsOf = (text: string): readonly string[] => {
+    const parsed = parseDiagramFile(text);
+    assert.ok('file' in parsed);
+    return parsed.file.filter.kinds;
+  };
+  // a file written before system views had a kind: it shows them, and its other kinds stay as they were
+  const old = '{ "filter": { "kinds": ["table", "view", "external"] }, "objects": {}, "version": 1 }';
+  assert.deepEqual(kindsOf(old), ['table', 'view', 'systemView', 'external']);
+  // a file that unchecks system views keeps them unchecked, also when read and written again
+  const unchecked: DiagramFile = fileOf({ filter: { ...defaultFilter(), kinds: ['table', 'view', 'external'] } });
+  const text = stringifyDiagramFile(unchecked);
+  assert.match(text, /"relations": \[[^\]]*\],\n {4}"unchecked": \["tableType", "function", "systemView"\]\n {2}\}/);
+  assert.deepEqual(kindsOf(text), ['table', 'view', 'external']);
+  assert.equal(stringifyDiagramFile(fileOf({ filter: { ...defaultFilter(), kinds: kindsOf(text) as DiagramFile['filter']['kinds'] } })), text);
+  // every kind checked: no unchecked member
+  assert.ok(!stringifyDiagramFile(emptyDiagramFile()).includes('unchecked'));
+  // only system views unchecked
+  assert.deepEqual(kindsOf('{ "filter": { "kinds": ["table", "view", "tableType", "function", "external"], "unchecked": ["systemView"] }, "objects": {}, "version": 1 }'), [
+    'table',
+    'view',
+    'tableType',
+    'function',
+    'external',
+  ]);
+  // an unknown kind in unchecked is ignored
+  assert.deepEqual(kindsOf('{ "filter": { "kinds": ["table"], "unchecked": ["synonym"] }, "objects": {}, "version": 1 }'), ['table', 'systemView']);
 });
 
 test('format: text that is no diagram, members of the wrong type, keys in two groups and a newer version', () => {
@@ -183,7 +223,8 @@ test('format: text that is no diagram, members of the wrong type, keys in two gr
   assert.ok('file' in parsed && !('readOnly' in parsed));
   const f = parsed.file;
   assert.equal(f.version, 1);
-  assert.deepEqual(f.filter, { ...defaultFilter(), kinds: ['table'] });
+  // a file without unchecked kinds names the kinds of the first format it shows; system views came later
+  assert.deepEqual(f.filter, { ...defaultFilter(), kinds: ['table', 'systemView'] });
   assert.equal(f.focus, undefined);
   assert.deepEqual(objectsOf(f), { x: {}, y: { x: 1, y: 2 }, z: {} });
   // y is in A and in B: A, first in name order, keeps it
@@ -212,6 +253,23 @@ test('keys: names with and without a schema, external objects, and repeated name
     'b/U.hdbtable': table('COLUMN TABLE U (ID INTEGER)'),
   });
   assert.deepEqual([...nodeKeys(twins).values()], ['T @ a/T.hdbtable', 'T @ b/T.hdbtable', 'U']);
+});
+
+test('keys: a system view has the key it had as an external object, and keeps its saved place', () => {
+  const hdi = graphOf('hdi', systemViewReader(ALL_PLATFORMS, 'all'));
+  const tables = hdi.nodes.find((n) => n.fullName === 'SYS.TABLES')!;
+  assert.equal(tables.kind, 'systemView');
+  assert.equal(nodeKeys(hdi).get(tables.id), 'SYS.TABLES');
+  // a file of the first format: the system view was an external object of the same key, under the External filter
+  const parsed = parseDiagramFile(
+    '{ "filter": { "kinds": ["table", "view", "external"] }, "objects": { "SYS.TABLES": { "columns": "all", "x": 500, "y": 40 } }, "version": 1 }'
+  );
+  assert.ok('file' in parsed);
+  const r = resolveDiagramFile(hdi, parsed.file);
+  assert.ok(r.diagram.nodes.some((n) => n.id === tables.id));
+  assert.deepEqual(r.positions[tables.id], { x: 500, y: 40 });
+  assert.equal(r.columns[tables.id], 'all');
+  assert.deepEqual(r.missing, []);
 });
 
 // ---------------------------------------------------------------------------
