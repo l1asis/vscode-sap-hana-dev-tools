@@ -6,7 +6,7 @@
  */
 import type { RelationKind } from '../../analyzer/schema-index';
 import type { Diagram, DiagramEdge, DiagramNodeKind, RelationEnd, ShownNode } from '../database-diagram';
-import type { BoxPick, Frame, LayoutInput, LayoutModule, LayoutResult, Point } from '../layout';
+import type { BoxPick, Frame, LayoutInput, LayoutModule, LayoutResult, LayoutTrunk, Point } from '../layout';
 import type { BoxAnchor, ColumnsChoice, DiagramArrangement, DiagramEdit, DiagramFilter, DiagramStyle, FromWebview, ToWebview } from '../protocol';
 
 interface VsCodeApi {
@@ -69,6 +69,8 @@ interface Box {
   const COLLAPSE_OVER = 12;
   /** The room the crow's foot of an end takes along its line (§4.4). */
   const SYMBOL_ROOM = 22;
+  /** The room a composition's diamond takes in front of the mark of its source end (§4.4). */
+  const COMPOSITION_ROOM = 16;
   /** Room between line ends on a side, and before the first bend, for the crow's feet and for the texts (§4.2). */
   const SYMBOL_END_ROOM = { portPitch: 20, trackMargin: 30 };
   const TEXT_END_ROOM = { portPitch: 24, trackMargin: 34 };
@@ -114,7 +116,8 @@ interface Box {
   /** The style of the settings, and the one the toolbar chose over it (§4.4). */
   let settingsStyle: DiagramStyle | undefined = saved.settingsStyle;
   let chosenStyle: DiagramStyle | undefined = saved.style;
-  const style = (): DiagramStyle => chosenStyle ?? settingsStyle ?? { lines: 'stepped', cardinality: 'symbols' };
+  /** A style saved before line ends were a choice meets the boxes, as it did then. */
+  const style = (): DiagramStyle => ({ lineEnds: 'box', ...(chosenStyle ?? settingsStyle ?? { lines: 'stepped', cardinality: 'symbols' }) });
   let interaction: Interaction = saved.interaction === 'arrange' ? 'arrange' : 'view';
   const save = (): void =>
     vscode.setState({ view, interaction, ...(chosenStyle ? { style: chosenStyle } : {}), ...(settingsStyle ? { settingsStyle } : {}) });
@@ -262,7 +265,15 @@ interface Box {
   function relayout(): void {
     if (!diagram) return;
     sizeBoxes(diagram);
-    const { lines, cardinality } = style();
+    const { lines, cardinality, lineEnds } = style();
+    /** Where an end meets its box at a column (§4.4): the row of its first shown column, the `▸` row or the header. */
+    const portOf = (id: string, columns: readonly string[] | undefined): number | undefined => {
+      const box = boxes.get(id);
+      if (lineEnds !== 'column' || !layoutModule || !box || box.missing || !columns) return undefined;
+      const own = columns.filter((c) => box.node.columns.some((x) => x.name === c));
+      const shown = shownColumns(box.node, box.choice).map((c) => c.name);
+      return layoutModule.columnPort({ shown, more: box.collapsed, headerOnly: box.choice === 'none' }, own);
+    };
     const endSize = (end: RelationEnd | undefined): { width: number; height: number } | undefined =>
       cardinality === 'text' && end ? { width: widthOf(end.text, fonts.end) + 6, height: 14 } : undefined;
     const positions: Record<string, Point> = {};
@@ -278,6 +289,10 @@ interface Box {
         const w = e.label ? widthOf(e.label, fonts.detail) + 10 : 0;
         const start = endSize(e.ends?.source);
         const end = endSize(e.ends?.target);
+        // a view's source and a condition of more than equal columns meet the box
+        const columns = e.kind !== 'view-source' && e.pairsComplete !== false;
+        const source = columns ? portOf(e.from, e.sourceColumns) : undefined;
+        const target = columns ? portOf(e.to, e.targetColumns) : undefined;
         return {
           id: e.id,
           from: e.from,
@@ -287,6 +302,10 @@ interface Box {
           ...(start ? { startLabel: start } : {}),
           ...(end ? { endLabel: end } : {}),
           ...(cardinality === 'symbols' && e.kind !== 'view-source' ? { bothHeads: true as const } : {}),
+          ...(source !== undefined || target !== undefined
+            ? { ports: { ...(source !== undefined ? { source } : {}), ...(target !== undefined ? { target } : {}) } }
+            : {}),
+          ...(e.composition ? { startMarker: COMPOSITION_ROOM } : {}),
         };
       }),
       ...(Object.keys(positions).length > 0 ? { positions } : {}),
@@ -390,16 +409,22 @@ interface Box {
     const g = el('g', { class: `edge rel-${e.kind}${e.uncertain ? ' uncertain' : ''}`, 'data-id': e.id, 'data-from': e.from, 'data-to': e.to }, edgeLayer);
     tooltip(e.title, g);
     const { lines, cardinality } = style();
-    const d = lines === 'curved' ? pathOf(route.points) : legsOf(route.points);
-    el('path', { class: 'edge-hit', d }, g);
-    const line = el('path', { class: 'edge-line', d }, g);
+    const draw = (points: readonly Point[]): string => (lines === 'curved' ? pathOf(points) : legsOf(points));
+    // the hover area covers the whole route; the line is drawn from where it leaves the trunk of a shared end (§4.4)
+    el('path', { class: 'edge-hit', d: draw(route.points) }, g);
+    const line = el('path', { class: 'edge-line', d: draw(route.branch ?? route.points) }, g);
     // a view reads its source: a dependency, with an arrow; the relations of ER show their cardinality instead
     if (e.kind === 'view-source') line.setAttribute('marker-end', 'url(#end-view)');
-    if (e.composition) line.setAttribute('marker-start', 'url(#start-composition)');
+    if (e.composition && route.startMark) {
+      // at a shared end the diamond sits where the mark of the branch starts
+      const { at, toward } = route.startMark;
+      el('path', { class: 'mark-anchor', d: `M${at.x},${at.y} L${toward.x},${toward.y}`, 'marker-start': 'url(#start-composition)' }, g);
+    } else if (e.composition) line.setAttribute('marker-start', 'url(#start-composition)');
     const p = corners(route.points);
     if (e.kind !== 'view-source' && cardinality === 'symbols' && p.length >= 2) {
-      drawSymbol(e.ends?.source, p[0], p[1], e.composition ? 16 : 0, g);
-      drawSymbol(e.ends?.target, p[p.length - 1], p[p.length - 2], 0, g);
+      const [start, end] = [route.startMark, route.endMark];
+      drawSymbol(e.ends?.source, start?.at ?? p[0], start?.toward ?? p[1], e.composition ? COMPOSITION_ROOM : 0, g);
+      drawSymbol(e.ends?.target, end?.at ?? p[p.length - 1], end?.toward ?? p[p.length - 2], 0, g);
     }
     if (e.kind !== 'view-source' && cardinality === 'text') {
       for (const [end, at] of [[e.ends?.source, route.startLabel], [e.ends?.target, route.endLabel]] as const) {
@@ -416,6 +441,19 @@ interface Box {
     g.addEventListener('click', (ev) => {
       if (ev.detail < 2) post({ type: 'openEdge', id: e.id, preview: true });
     });
+  }
+
+  /**
+   * The trunk of an end that several lines share (§4.4): in the color and pattern of their kind when they have one, else
+   * a neutral line; faded when every line of it is uncertain.
+   */
+  function drawTrunk(trunk: LayoutTrunk): void {
+    const lines = trunk.edges.map((id) => diagram?.edges.find((e) => e.id === id)).filter((e) => e !== undefined);
+    const kinds = new Set(lines.map((e) => e.kind));
+    const kind = kinds.size === 1 ? `rel-${[...kinds][0]}` : 'mixed';
+    const uncertain = lines.length > 0 && lines.every((e) => e.uncertain);
+    const g = el('g', { class: `trunk ${kind}${uncertain ? ' uncertain' : ''}` }, edgeLayer);
+    for (const points of trunk.paths) el('path', { class: 'edge-line', d: style().lines === 'curved' ? pathOf(points) : legsOf(points) }, g);
   }
 
   /** The frame of a group with its name (`database-diagram-file.md` §6.4). */
@@ -516,6 +554,7 @@ interface Box {
     nodeLayer.replaceChildren();
     svg.classList.remove('dragging');
     for (const [name, frame] of Object.entries(result.groups)) drawGroup(name, frame);
+    for (const trunk of result.trunks ?? []) drawTrunk(trunk);
     for (const e of diagram.edges) {
       const route = result.edges[e.id];
       if (route) drawEdge(e, route);
@@ -1114,13 +1153,19 @@ interface Box {
   $('ungroup').addEventListener('click', ungroupTargets);
   const linesSelect = $<HTMLSelectElement>('lines');
   const cardinalitySelect = $<HTMLSelectElement>('cardinality');
+  const lineEndsSelect = $<HTMLSelectElement>('line-ends');
   const showStyle = (): void => {
     linesSelect.value = style().lines;
     cardinalitySelect.value = style().cardinality;
+    lineEndsSelect.value = style().lineEnds;
   };
-  for (const select of [linesSelect, cardinalitySelect]) {
+  for (const select of [linesSelect, cardinalitySelect, lineEndsSelect]) {
     select.addEventListener('change', () => {
-      chosenStyle = { lines: linesSelect.value as DiagramStyle['lines'], cardinality: cardinalitySelect.value as DiagramStyle['cardinality'] };
+      chosenStyle = {
+        lines: linesSelect.value as DiagramStyle['lines'],
+        cardinality: cardinalitySelect.value as DiagramStyle['cardinality'],
+        lineEnds: lineEndsSelect.value as DiagramStyle['lineEnds'],
+      };
       save();
       relayout();
     });
@@ -1294,7 +1339,11 @@ interface Box {
     for (const id of [...selected]) if (!ids.has(id)) selected.delete(id);
     if (selectedGroup !== undefined && !m.arrangement.groups.some((g) => g.name === selectedGroup)) selectedGroup = undefined;
     // a change of the settings replaces the toolbar's choice
-    if (settingsStyle && (settingsStyle.lines !== m.style.lines || settingsStyle.cardinality !== m.style.cardinality)) chosenStyle = undefined;
+    if (
+      settingsStyle &&
+      (settingsStyle.lines !== m.style.lines || settingsStyle.cardinality !== m.style.cardinality || (settingsStyle.lineEnds ?? 'box') !== m.style.lineEnds)
+    )
+      chosenStyle = undefined;
     settingsStyle = m.style;
     save();
     showStyle();

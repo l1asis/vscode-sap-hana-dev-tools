@@ -393,8 +393,25 @@ body.vscode-high-contrast-light .node:focus .node-body {
   stroke-width: 1px;
 }
 
-.edge.uncertain .edge-line {
+.edge.uncertain .edge-line,
+.trunk.uncertain .edge-line {
   opacity: 0.55;
+}
+
+/* the trunk of an end that several lines share: their color and pattern, or a neutral line for several kinds (§4.4) */
+
+.trunk {
+  pointer-events: none;
+}
+
+.trunk.mixed .edge-line {
+  stroke: var(--vscode-foreground);
+}
+
+/* carries a composition's diamond where the mark of a shared end starts */
+.mark-anchor {
+  fill: none;
+  stroke: none;
 }
 
 .edge-label rect {
@@ -512,7 +529,8 @@ body.vscode-high-contrast-light .toolbar button.mode[aria-pressed='true'] {
   color: var(--vscode-descriptionForeground);
 }
 
-#svg.dragging .edge {
+#svg.dragging .edge,
+#svg.dragging .trunk {
   opacity: 0.25;
 }
 

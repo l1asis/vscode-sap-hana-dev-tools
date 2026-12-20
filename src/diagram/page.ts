@@ -78,6 +78,7 @@ export function diagramPage({ cspSource, nonce: n, resource }: PageOptions): str
   <div class="group">
     <label>Lines <select id="lines" aria-label="Lines"><option value="stepped">Stepped</option><option value="curved">Curved</option><option value="straight">Straight</option></select></label>
     <label>Cardinality <select id="cardinality" aria-label="Cardinality"><option value="symbols">Symbols</option><option value="text">Text</option></select></label>
+    <label>Line ends <select id="line-ends" aria-label="Line ends"><option value="box">Box</option><option value="column">Column</option></select></label>
   </div>
   <div class="group">
     ${wordButton('workspace', 'root-folder', 'Whole Workspace', ' hidden')}

@@ -27,6 +27,8 @@ export interface EdgeEnds {
   readonly id: string;
   readonly from: string;
   readonly to: string;
+  /** The places of the ends at columns, from the top of their boxes (`database-diagram.md` §4.4). */
+  readonly ports?: { readonly source?: number; readonly target?: number };
 }
 
 /** A grid of cells that finds the things near a rectangle fast. */
@@ -242,14 +244,17 @@ class Heap {
   }
 }
 
-/** The sides a line leaves and enters by (§6.3 Sides). */
-function sidesOf(s: Rect, t: Rect, margin: number): [Side, Side] {
+/** The sides a line leaves and enters by (§6.3 Sides); a line with an end at a column only the left and right ones. */
+function sidesOf(s: Rect, t: Rect, margin: number, rows: boolean): [Side, Side] {
   if (t.x0 - s.x1 >= 2 * margin) return ['right', 'left'];
   if (s.x0 - t.x1 >= 2 * margin) return ['left', 'right'];
-  if (t.y0 - s.y1 >= 2 * margin) return ['bottom', 'top'];
-  if (s.y0 - t.y1 >= 2 * margin) return ['top', 'bottom'];
+  if (!rows && t.y0 - s.y1 >= 2 * margin) return ['bottom', 'top'];
+  if (!rows && s.y0 - t.y1 >= 2 * margin) return ['top', 'bottom'];
   return ['right', 'right'];
 }
+
+/** The places of a line's ends at columns; none for a self-reference, which keeps its loop. */
+const portsOf = (e: EdgeEnds): { source?: number; target?: number } => (e.from === e.to ? {} : (e.ports ?? {}));
 
 /** The point where the line from the center of `r` toward `to` leaves `r`. */
 function exitPoint(r: Rect, to: Point): Point {
@@ -321,10 +326,15 @@ export function routeArranged(
       }
       const sc = { x: (s.x0 + s.x1) / 2, y: (s.y0 + s.y1) / 2 };
       const tc = { x: (t.x0 + t.x1) / 2, y: (t.y0 + t.y1) / 2 };
-      const points = [exitPoint(s, tc), exitPoint(t, sc)];
+      // an end at a column is at its row, on the side toward the other box's center
+      const rowAt = (r: Rect, c: Point, other: Point, offset: number | undefined): Point | undefined =>
+        offset === undefined ? undefined : { x: other.x >= c.x ? r.x1 : r.x0, y: r.y0 + offset };
+      const sp = rowAt(s, sc, tc, portsOf(e).source);
+      const tp = rowAt(t, tc, sc, portsOf(e).target);
+      const points = [sp ?? exitPoint(s, tp ?? tc), tp ?? exitPoint(t, sp ?? sc)];
       routes[e.id] = { points, label: middleOf(points) };
     }
-    return routes;
+    return separateRepeats(routable, rects, routes, options);
   }
 
   // the ends on each side of each box, in the order of the other ends (§6.3 Ends)
@@ -337,6 +347,8 @@ export function routeArranged(
     /** The ends of its side in their order, itself among them, and the room the spread left between them. */
     list?: End[];
     room?: number;
+    /** An end at a column: at its row, never moved. */
+    fixed?: true;
   }
   const sideEnds = new Map<string, End[]>();
   const endsOf = new Map<string, [End, End]>();
@@ -344,10 +356,14 @@ export function routeArranged(
     if (e.from === e.to) continue;
     const s = rects.get(e.from)!;
     const t = rects.get(e.to)!;
-    const [ss, ts] = sidesOf(s, t, margin);
+    const ports = portsOf(e);
+    const [ss, ts] = sidesOf(s, t, margin, ports.source !== undefined || ports.target !== undefined);
+    /** The end at the row of a column, on the left or right side. */
+    const row = (r: Rect, side: Side, offset: number | undefined): Pick<End, 'at' | 'fixed'> =>
+      offset === undefined ? {} : { at: { x: side === 'left' ? r.x0 : r.x1, y: r.y0 + offset }, fixed: true };
     const pair: [End, End] = [
-      { edge: e.id, source: true, side: ss, other: { x: (t.x0 + t.x1) / 2, y: (t.y0 + t.y1) / 2 } },
-      { edge: e.id, source: false, side: ts, other: { x: (s.x0 + s.x1) / 2, y: (s.y0 + s.y1) / 2 } },
+      { edge: e.id, source: true, side: ss, other: { x: (t.x0 + t.x1) / 2, y: (t.y0 + t.y1) / 2 }, ...row(s, ss, ports.source) },
+      { edge: e.id, source: false, side: ts, other: { x: (s.x0 + s.x1) / 2, y: (s.y0 + s.y1) / 2 }, ...row(t, ts, ports.target) },
     ];
     endsOf.set(e.id, pair);
     for (const [node, end] of [[e.from, pair[0]], [e.to, pair[1]]] as const) {
@@ -357,23 +373,49 @@ export function routeArranged(
       else sideEnds.set(k, [end]);
     }
   }
-  for (const [k, list] of sideEnds) {
+  for (const [k, all] of sideEnds) {
     const node = k.slice(0, k.lastIndexOf('|'));
     const r = rects.get(node)!;
-    const side = list[0].side;
+    const side = all[0].side;
     const vertical = side === 'left' || side === 'right';
+    // the ends at columns are at their rows; the others are spread among themselves
+    const list = all.filter((end) => !end.fixed);
     list.sort((a, b) => (vertical ? a.other.y - b.other.y : a.other.x - b.other.x));
     const length = vertical ? r.y1 - r.y0 : r.x1 - r.x0;
     const middle = vertical ? (r.y0 + r.y1) / 2 : (r.x0 + r.x1) / 2;
     const n = list.length;
     const pitch = n > 1 ? Math.max(0, Math.min(options.portPitch, (length - 2 * CORNER) / (n - 1))) : 0;
+    // the spread moves along the side, as little as keeps the end room from the ends at columns
+    const fixed = all.filter((end) => end.fixed).map((end) => (vertical ? end.at!.y : end.at!.x));
+    const lowest = (vertical ? r.y0 : r.x0) + CORNER;
+    const highest = (vertical ? r.y1 : r.x1) - CORNER;
+    let shift = 0;
+    if (fixed.length > 0 && n > 0) {
+      const fits = (d: number): boolean => {
+        const first = middle - ((n - 1) / 2) * pitch + d;
+        const last = middle + ((n - 1) / 2) * pitch + d;
+        if (first < lowest - 1e-6 || last > highest + 1e-6) return false;
+        return list.every((_, i) => fixed.every((f) => Math.abs(first + i * pitch - f) >= options.portPitch - 1e-6));
+      };
+      for (let d = 0; d <= length; d++) {
+        if (fits(d) || fits(-d)) {
+          shift = fits(d) ? d : -d;
+          break;
+        }
+      }
+    }
     list.forEach((end, i) => {
-      const along = middle + (i - (n - 1) / 2) * pitch;
+      const along = middle + (i - (n - 1) / 2) * pitch + shift;
       end.at =
         side === 'left' ? { x: r.x0, y: along } : side === 'right' ? { x: r.x1, y: along } : side === 'top' ? { x: along, y: r.y0 } : { x: along, y: r.y1 };
-      end.list = list;
-      end.room = pitch;
     });
+    // every end of the side, in its order along it
+    const ordered = list.length === all.length ? list : [...all].sort((a, b) => (vertical ? a.at!.y - b.at!.y : a.at!.x - b.at!.x));
+    for (const end of ordered) {
+      end.list = ordered;
+      // a lone spread end keeps the end room from the ends at columns
+      end.room = n > 1 || list.length === all.length ? pitch : options.portPitch;
+    }
   }
 
   const all = [...rects.values()];
@@ -423,14 +465,17 @@ export function routeArranged(
   for (const e of routable) {
     if (e.from === e.to) continue;
     const [s, t] = endsOf.get(e.id)!;
-    if (!opposite(s.side, t.side)) continue;
+    if (!opposite(s.side, t.side) || (s.fixed && t.fixed)) continue;
     const axis = alongOf(s.side);
     const [sr, tr] = [rects.get(e.from)!, rects.get(e.to)!];
     const [lo0, hi0] = axis === 'y' ? [Math.max(sr.y0, tr.y0), Math.min(sr.y1, tr.y1)] : [Math.max(sr.x0, tr.x0), Math.min(sr.x1, tr.x1)];
-    const [lo1, hi1] = roomOf(s, lo0 + CORNER, hi0 - CORNER);
-    const [lo, hi] = roomOf(t, lo1, hi1);
+    // an end at a column stays: the other end comes to its place
+    const [lo1, hi1] = s.fixed ? [lo0 + CORNER, hi0 - CORNER] : roomOf(s, lo0 + CORNER, hi0 - CORNER);
+    const [lo, hi] = t.fixed ? [lo1, hi1] : roomOf(t, lo1, hi1);
     if (lo > hi) continue;
-    const v = Math.min(hi, Math.max(lo, (s.at![axis] + t.at![axis]) / 2));
+    const fixedAt = s.fixed ? s.at![axis] : t.fixed ? t.at![axis] : undefined;
+    if (fixedAt !== undefined && (fixedAt < lo || fixedAt > hi)) continue;
+    const v = fixedAt ?? Math.min(hi, Math.max(lo, (s.at![axis] + t.at![axis]) / 2));
     const sa = { ...s.at!, [axis]: v };
     const ta = { ...t.at!, [axis]: v };
     if (!clear(stubOf(sa, s.side), stubOf(ta, t.side))) continue;
@@ -444,7 +489,7 @@ export function routeArranged(
    * 12 pixels from the corners and the room of the spread from the other ends of its side, and the new leg is clear.
    */
   const straighten = (points: Point[], end: End, box: Rect): Point[] => {
-    if (points.length < 4) return points;
+    if (points.length < 4 || end.fixed) return points;
     const [p0, p1, p2, p3] = points;
     const along = alongOf(end.side);
     const across = along === 'y' ? 'x' : 'y';
@@ -708,6 +753,52 @@ export function routeArranged(
     points = straighten(points, s, rects.get(e.from)!);
     points = straighten([...points].reverse(), t, rects.get(e.to)!).reverse();
     remember(points);
+    routes[e.id] = { points, label: middleOf(points) };
+  }
+  return separateRepeats(routable, rects, routes, options);
+}
+
+/** How far apart the lines between the same two columns run (the edge spacing of the layered layout). */
+const REPEAT_GAP = 16;
+
+/**
+ * The lines whose two ends are at the same columns as an earlier line's (§6.3 Column ends) run on a parallel track:
+ * past the trunk at each end, the line steps across by 16 pixels for each earlier one and runs on, every leg moved
+ * across by as much. The ends at columns are on the left or right side, so the legs next to them are horizontal.
+ */
+function separateRepeats(edges: readonly EdgeEnds[], rects: ReadonlyMap<string, Rect>, routes: Record<string, ArrangedRoute>, options: RouteOptions): Record<string, ArrangedRoute> {
+  const seen = new Map<string, number>();
+  const at = (p: Point): string => `${Math.round(p.x * 2)},${Math.round(p.y * 2)}`;
+  for (const e of edges) {
+    const r = routes[e.id];
+    const ports = portsOf(e);
+    if (!r || ports.source === undefined || ports.target === undefined || r.points.length < 2) continue;
+    const p = r.points[0];
+    const q = r.points[r.points.length - 1];
+    const key = `${e.from}|${at(p)}|${e.to}|${at(q)}`;
+    const k = seen.get(key) ?? 0;
+    seen.set(key, k + 1);
+    if (k === 0) continue;
+    const d = REPEAT_GAP * k;
+    const out = (point: Point, box: Rect): number => (Math.abs(point.x - box.x0) < 0.5 ? -1 : 1);
+    const [np, nq] = [out(p, rects.get(e.from)!), out(q, rects.get(e.to)!)];
+    // the trunk of each end stays shared; the line steps across after it
+    const j = options.portPitch;
+    const middle = options.routing === 'straight' ? [] : r.points.slice(1, -1);
+    // the legs across the sides move away from the first box, unless that turns a leg next to an end back
+    const beyond = (dx: number): boolean =>
+      middle.length === 0 || ((middle[0].x + dx - (p.x + np * j)) * np > 0 && (middle[middle.length - 1].x + dx - (q.x + nq * j)) * nq > 0);
+    const dx = beyond(np * d) ? np * d : 0;
+    const inner = middle.map((v) => ({ x: v.x + dx, y: v.y + d }));
+    const points = simplify([
+      p,
+      { x: p.x + np * j, y: p.y },
+      { x: p.x + np * j, y: p.y + d },
+      ...inner,
+      { x: q.x + nq * j, y: q.y + d },
+      { x: q.x + nq * j, y: q.y },
+      q,
+    ]);
     routes[e.id] = { points, label: middleOf(points) };
   }
   return routes;

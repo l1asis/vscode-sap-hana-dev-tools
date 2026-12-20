@@ -97,6 +97,8 @@ export interface DiagramEdge {
   /** The matched columns that the index knows (`workspace-index.md` §3.4). */
   readonly sourceColumns?: readonly string[];
   readonly targetColumns?: readonly string[];
+  /** `false` when an unmanaged association's condition is more than pairs of equal columns (§2.4). */
+  readonly pairsComplete?: false;
   readonly cardinality?: RelationCardinality;
   /** How many rows each end has for one row of the other end (§2.5); an end the files do not declare is absent. */
   readonly ends?: { readonly source?: RelationEnd; readonly target?: RelationEnd };
@@ -393,6 +395,7 @@ export function schemaGraph(index: SchemaIndex, options: GraphOptions = {}): Sch
       ...(association && name ? { label: name } : {}),
       ...(r.sourceColumns ? { sourceColumns: r.sourceColumns } : {}),
       ...(r.targetColumns ? { targetColumns: r.targetColumns } : {}),
+      ...(r.relation.pairsComplete === false ? { pairsComplete: false as const } : {}),
       ...(cardinality ? { cardinality } : {}),
       ...(ends.source || ends.target ? { ends } : {}),
       ...(identifying ? { identifying: true as const } : {}),

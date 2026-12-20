@@ -61,6 +61,13 @@ export interface LayoutEdgeInput {
   readonly endLabel?: Size;
   /** Marks at both ends take room, not only at the target. */
   readonly bothHeads?: true;
+  /**
+   * Line ends at the columns (§4.4): where each end that meets a column meets its box, measured from the top of the
+   * box (`columnPort`). An end without one meets the box anywhere on its side.
+   */
+  readonly ports?: { readonly source?: number; readonly target?: number };
+  /** The room that a mark in front of the source's cardinality mark takes along the line: a composition's diamond. */
+  readonly startMarker?: number;
 }
 
 export interface Point {
@@ -80,14 +87,36 @@ export interface LayoutResult {
   /** The center of each box. */
   readonly nodes: Readonly<Record<string, Point>>;
   readonly edges: Readonly<Record<string, LayoutRoute>>;
+  /** The trunks of the ends that several lines share (§4.4); absent when no end is shared. */
+  readonly trunks?: readonly LayoutTrunk[];
 }
 
 export interface LayoutRoute {
+  /** The whole route, from the source box to the target box. */
   readonly points: readonly Point[];
   /** The centers of the labels. */
   readonly label?: Point;
   readonly startLabel?: Point;
   readonly endLabel?: Point;
+  /** The part of the route that is the line's own when an end is shared (§4.4): from where it leaves the trunk. */
+  readonly branch?: readonly Point[];
+  /** Where the cardinality mark of a shared end starts, in place of the end of the route. */
+  readonly startMark?: MarkPlace;
+  readonly endMark?: MarkPlace;
+}
+
+/** Where a mark starts, and a point one pixel further along its line, away from its box. */
+export interface MarkPlace {
+  readonly at: Point;
+  readonly toward: Point;
+}
+
+/** The trunk of an end that several lines share (§4.4). */
+export interface LayoutTrunk {
+  /** The lines that share the end, in input order. */
+  readonly edges: readonly string[];
+  /** Each line from the end to where it leaves the trunk: drawn together, they are the trunk. */
+  readonly paths: readonly (readonly Point[])[];
 }
 
 /** The part of the engine's graph that the diagram fills in (`@mermaid-js/core/layout`, `LayoutGraph`). */
@@ -103,6 +132,7 @@ export interface EngineGraph {
     startLabel?: Size;
     endLabel?: Size;
     heads?: { source: boolean; target: boolean };
+    ports?: { source?: EnginePort; target?: EnginePort };
   }[];
   groups: { id: string; padding: { top: number; right: number; bottom: number; left: number }; title?: Size }[];
   spacing: { node: number; rank: number; edge: number };
@@ -111,6 +141,12 @@ export interface EngineGraph {
   headRoom: number;
   /** The engine's own metrics (`pxProfile.engine`), with the room of `LayoutInput.endRoom`. */
   metrics?: EngineMetrics;
+}
+
+/** Where an end meets its box (`EdgePort`): from the top of the box, on the side that faces the other box. */
+export interface EnginePort {
+  offset: number;
+  side: 'facing';
 }
 
 /** The metrics of the engine (`LayoutMetrics`): the diagram sets two of them and passes the others on. */
@@ -147,9 +183,28 @@ export function computeLayout(engine: LayeredEngine, input: LayoutInput, metrics
   const placed = parts.length <= 1 ? layeredLayout(engine, input, metrics) : packedLayout(engine, input, parts, metrics);
   const { nodes, edges } = placed;
   if ((input.routing ?? 'curved') === 'stepped') straightenEnds(input, nodes, edges);
-  placeEndTexts(input, nodes, edges);
-  return { seq: input.seq, left: 0, top: 0, width: placed.width, height: placed.height, nodes, edges, groups: groupFrames(input, nodes) };
+  const shared = shareEnds(input, nodes, edges);
+  placeEndTexts(input, nodes, edges, shared.texts);
+  return {
+    seq: input.seq,
+    left: 0,
+    top: 0,
+    width: placed.width,
+    height: placed.height,
+    nodes,
+    edges,
+    groups: groupFrames(input, nodes),
+    ...(shared.trunks.length > 0 ? { trunks: shared.trunks } : {}),
+  };
 }
+
+/** The ends of a line that meet a column (§4.4); none for a self-reference, which keeps its loop. */
+const portsOf = (e: LayoutEdgeInput): { source?: number; target?: number } => (e.from === e.to ? {} : (e.ports ?? {}));
+/** Whether some line of the input ends at a column. */
+const hasColumnEnds = (input: LayoutInput): boolean =>
+  input.edges.some((e) => portsOf(e).source !== undefined || portsOf(e).target !== undefined);
+/** How long the trunk of a shared end is (§4.4): the room between two ends on a side. */
+const trunkLength = (input: LayoutInput): number => input.endRoom?.portPitch ?? 16;
 
 /** Boxes and routes before the end texts, from the top left corner `0, 0`. */
 interface Placed {
@@ -217,19 +272,27 @@ function partsOf(input: LayoutInput): Part[] {
 /** The layered layout of the whole input by the engine (§4.2). */
 function layeredLayout(engine: LayeredEngine, input: LayoutInput, metrics?: EngineMetrics): Placed {
   const { groups, parent } = shownGroups(input);
+  // a branch runs on past the trunk of a shared end with room for its mark (§4.2 Column ends)
+  const grow = hasColumnEnds(input) ? trunkLength(input) : 0;
+  const port = (offset: number | undefined): EnginePort | undefined => (offset === undefined ? undefined : { offset, side: 'facing' });
   const model = engine({
     direction: 'LR',
     nodes: input.nodes.map((n) => ({ id: n.id, width: n.width, height: n.height, ...(parent.has(n.id) ? { parent: groupId(parent.get(n.id)!) } : {}) })),
-    edges: input.edges.map((e) => ({
-      id: e.id,
-      source: e.from,
-      target: e.to,
-      minLen: 1,
-      ...(e.width > 0 ? { label: { width: e.width, height: e.height } } : {}),
-      ...(e.startLabel ? { startLabel: { width: e.startLabel.width, height: e.startLabel.height } } : {}),
-      ...(e.endLabel ? { endLabel: { width: e.endLabel.width, height: e.endLabel.height } } : {}),
-      ...(e.bothHeads ? { heads: { source: true, target: true } } : {}),
-    })),
+    edges: input.edges.map((e) => {
+      const source = port(portsOf(e).source);
+      const target = port(portsOf(e).target);
+      return {
+        id: e.id,
+        source: e.from,
+        target: e.to,
+        minLen: 1,
+        ...(e.width > 0 ? { label: { width: e.width, height: e.height } } : {}),
+        ...(e.startLabel ? { startLabel: { width: e.startLabel.width, height: e.startLabel.height } } : {}),
+        ...(e.endLabel ? { endLabel: { width: e.endLabel.width, height: e.endLabel.height } } : {}),
+        ...(e.bothHeads ? { heads: { source: true, target: true } } : {}),
+        ...(source || target ? { ports: { ...(source ? { source } : {}), ...(target ? { target } : {}) } } : {}),
+      };
+    }),
     groups: groups.map((g) => ({
       id: groupId(g.name),
       padding: { top: GROUP_PAD + GROUP_TITLE, right: GROUP_PAD, bottom: GROUP_PAD, left: GROUP_PAD },
@@ -239,7 +302,15 @@ function layeredLayout(engine: LayeredEngine, input: LayoutInput, metrics?: Engi
     diagramPadding: PADDING,
     routing: input.routing ?? 'curved',
     headRoom: input.headRoom ?? HEAD_ROOM,
-    ...(metrics && input.endRoom ? { metrics: { ...metrics, portPitch: Math.max(metrics.portPitch, input.endRoom.portPitch), trackMargin: Math.max(metrics.trackMargin, input.endRoom.trackMargin) } } : {}),
+    ...(metrics && (input.endRoom || grow > 0)
+      ? {
+          metrics: {
+            ...metrics,
+            portPitch: Math.max(metrics.portPitch, input.endRoom?.portPitch ?? 0),
+            trackMargin: Math.max(metrics.trackMargin, input.endRoom?.trackMargin ?? 0) + grow,
+          },
+        }
+      : {}),
   });
   const nodes: Record<string, Point> = {};
   for (const n of input.nodes) {
@@ -382,7 +453,8 @@ function arrangedLayout(input: LayoutInput): LayoutResult {
   const routes = routeArranged(input.nodes, corners, input.edges, {
     routing,
     portPitch: input.endRoom?.portPitch ?? 16,
-    trackMargin: input.endRoom?.trackMargin ?? 20,
+    // a branch runs on past the trunk of a shared end with room for its mark (§6.3 Column ends)
+    trackMargin: (input.endRoom?.trackMargin ?? 20) + (hasColumnEnds(input) ? trunkLength(input) : 0),
   });
   const nodes: Record<string, Point> = {};
   for (const n of input.nodes) nodes[n.id] = { x: corners[n.id].x + n.width / 2, y: corners[n.id].y + n.height / 2 };
@@ -392,7 +464,8 @@ function arrangedLayout(input: LayoutInput): LayoutResult {
     if (!r) continue;
     edges[e.id] = { points: r.points, ...(e.width > 0 && r.label ? { label: r.label } : {}) };
   }
-  placeEndTexts(input, nodes, edges);
+  const shared = shareEnds(input, nodes, edges);
+  placeEndTexts(input, nodes, edges, shared.texts);
   const groups = groupFrames(input, nodes);
   // the drawing spans every box, frame, route and text, with the margin
   let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
@@ -430,6 +503,7 @@ function arrangedLayout(input: LayoutInput): LayoutResult {
     nodes,
     edges,
     groups,
+    ...(shared.trunks.length > 0 ? { trunks: shared.trunks } : {}),
   };
 }
 
@@ -496,6 +570,8 @@ function straightenEnds(input: LayoutInput, nodes: Record<string, Point>, edges:
     if (!route || e.from === e.to) continue;
     let points = route.points.map((p) => ({ x: p.x, y: p.y }));
     for (const [node, reversed] of [[e.from, false], [e.to, true]] as const) {
+      // an end at a column stays at its row
+      if ((reversed ? portsOf(e).target : portsOf(e).source) !== undefined) continue;
       const p = reversed ? [...points].reverse() : points;
       const box = size.get(node);
       const c = nodes[node];
@@ -541,7 +617,7 @@ const MAX_PUSH = 40;
  * for. A text that cannot be free of all of them takes the place that touches the fewest. The engine's own place
  * avoids boxes and texts, not lines.
  */
-function placeEndTexts(input: LayoutInput, nodes: Record<string, Point>, edges: Record<string, LayoutRoute>): void {
+function placeEndTexts(input: LayoutInput, nodes: Record<string, Point>, edges: Record<string, LayoutRoute>, branches: ReadonlyMap<string, BranchEnds> = new Map()): void {
   const ends = input.edges.filter((e) => edges[e.id] && (e.startLabel || e.endLabel));
   if (ends.length === 0) return;
   const boxes = new Cells<Box>();
@@ -601,9 +677,245 @@ function placeEndTexts(input: LayoutInput, nodes: Record<string, Point>, edges: 
       edges[e.id] = { ...edges[e.id], [key]: at };
       take(boxAt(at, size, CLEARANCE));
     };
-    if (e.startLabel) set('startLabel', route.points, e.startLabel);
-    if (e.endLabel) set('endLabel', [...route.points].reverse(), e.endLabel);
+    // at a shared end, beside its branch where its mark would start (§4.2 End texts)
+    const own = branches.get(e.id);
+    if (e.startLabel) set('startLabel', own?.start ?? route.points, e.startLabel);
+    if (e.endLabel) set('endLabel', own?.end ?? [...route.points].reverse(), e.endLabel);
   }
+}
+
+// ---------------------------------------------------------------------------
+// line ends at the columns (§4.4)
+// ---------------------------------------------------------------------------
+
+/** The rows of a box as the webview draws them (§4.3): the header, then one row per shown column 4 pixels below it. */
+const BOX_HEADER = 42;
+const BOX_ROWS_TOP = BOX_HEADER + 4;
+const BOX_ROW = 18;
+
+/** What a box shows of its columns, for `columnPort`. */
+export interface BoxRows {
+  /** The columns in its rows, in their order. */
+  readonly shown: readonly string[];
+  /** A `▸` row follows them, which stands for the columns the box hides. */
+  readonly more: boolean;
+  /** The box shows its header alone, though its object has columns. */
+  readonly headerOnly: boolean;
+}
+
+/**
+ * Where an end that meets `columns` meets its box (§4.4), measured from the top of the box: the middle of the row of
+ * the first of them that the box shows, else of its `▸` row, else of its header when the box shows its header alone.
+ * `undefined` when the end meets the box anywhere: no columns, or none that the box shows or hides.
+ */
+export function columnPort(rows: BoxRows, columns: readonly string[]): number | undefined {
+  if (columns.length === 0) return undefined;
+  if (rows.headerOnly) return BOX_HEADER / 2;
+  for (const c of columns) {
+    const i = rows.shown.indexOf(c);
+    if (i >= 0) return BOX_ROWS_TOP + i * BOX_ROW + BOX_ROW / 2;
+  }
+  return rows.more ? BOX_ROWS_TOP + rows.shown.length * BOX_ROW + BOX_ROW / 2 : undefined;
+}
+
+/** The points of a line from where the texts of its shared ends start, outward. */
+interface BranchEnds {
+  readonly start?: readonly Point[];
+  readonly end?: readonly Point[];
+}
+
+/** How wide a mark is across its line, half of it, and the room it keeps from the other lines of its shared end. */
+const MARK_HALF_WIDTH = 6;
+const MARK_CLEARANCE = 2;
+/** The steps in which a mark moves out along its branch. */
+const MARK_STEP = 2;
+
+const lengthOf = (points: readonly Point[]): number => {
+  let l = 0;
+  for (let i = 1; i < points.length; i++) l += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+  return l;
+};
+
+/** The point at `d` along a polyline, with the index of the leg it is on. */
+function along(points: readonly Point[], d: number): { at: Point; leg: number } {
+  let left = Math.max(0, d);
+  for (let i = 1; i < points.length; i++) {
+    const [a, b] = [points[i - 1], points[i]];
+    const l = Math.hypot(b.x - a.x, b.y - a.y);
+    if (left <= l || i === points.length - 1) {
+      const t = l > 0 ? Math.min(1, left / l) : 0;
+      return { at: { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }, leg: i };
+    }
+    left -= l;
+  }
+  return { at: points[0], leg: 1 };
+}
+
+/** The part of a polyline from `d0` to `d1` along it. */
+function cut(points: readonly Point[], d0: number, d1: number): Point[] {
+  const a = along(points, d0);
+  const b = along(points, Math.max(d0, d1));
+  return [a.at, ...points.slice(a.leg, b.leg), b.at];
+}
+
+/** How far two polylines from one point run together: along the same legs, in the same direction. */
+function together(p: readonly Point[], q: readonly Point[]): number {
+  let [i, j] = [1, 1];
+  let [a, b] = [p[0], q[0]];
+  let length = 0;
+  while (i < p.length && j < q.length) {
+    const [lp, lq] = [Math.hypot(p[i].x - a.x, p[i].y - a.y), Math.hypot(q[j].x - b.x, q[j].y - b.y)];
+    if (lp < 1e-6) {
+      a = p[i++];
+      continue;
+    }
+    if (lq < 1e-6) {
+      b = q[j++];
+      continue;
+    }
+    const [dp, dq] = [{ x: (p[i].x - a.x) / lp, y: (p[i].y - a.y) / lp }, { x: (q[j].x - b.x) / lq, y: (q[j].y - b.y) / lq }];
+    if (Math.abs(dp.x * dq.y - dp.y * dq.x) > 1e-3 || dp.x * dq.x + dp.y * dq.y < 0) break;
+    const step = Math.min(lp, lq);
+    length += step;
+    a = lp - step < 1e-6 ? p[i++] : { x: a.x + dp.x * step, y: a.y + dp.y * step };
+    b = lq - step < 1e-6 ? q[j++] : { x: b.x + dq.x * step, y: b.y + dq.y * step };
+  }
+  return length;
+}
+
+/** The least distance between the segments `a` – `b` and `c` – `d`. */
+function segmentGap(a: Point, b: Point, c: Point, d: Point): number {
+  const toSegment = (p: Point, s: Point, t: Point): number => {
+    const [dx, dy] = [t.x - s.x, t.y - s.y];
+    const l = dx * dx + dy * dy;
+    const k = l > 0 ? Math.max(0, Math.min(1, ((p.x - s.x) * dx + (p.y - s.y) * dy) / l)) : 0;
+    return Math.hypot(p.x - (s.x + dx * k), p.y - (s.y + dy * k));
+  };
+  const side = (p: Point, s: Point, t: Point): number => Math.sign((t.x - s.x) * (p.y - s.y) - (t.y - s.y) * (p.x - s.x));
+  if (side(a, c, d) * side(b, c, d) < 0 && side(c, a, b) * side(d, a, b) < 0) return 0;
+  return Math.min(toSegment(a, c, d), toSegment(b, c, d), toSegment(c, a, b), toSegment(d, a, b));
+}
+
+/**
+ * The trunks of the ends that several lines share (§4.2 Shared ends, §4.4): the ends of lines at one place of one box.
+ * Each route that does not leave the place along the side's normal for the trunk length gets a bend there, so the
+ * routes run together; a route leaves the trunk where it stops running with the last other route. Sets the branch of
+ * each such line and where the marks of its shared ends start, and gives the points from there for the end texts.
+ */
+function shareEnds(input: LayoutInput, nodes: Readonly<Record<string, Point>>, edges: Record<string, LayoutRoute>): { trunks: LayoutTrunk[]; texts: Map<string, BranchEnds> } {
+  const trunks: LayoutTrunk[] = [];
+  const texts = new Map<string, BranchEnds>();
+  if (!hasColumnEnds(input)) return { trunks, texts };
+  const size = new Map(input.nodes.map((n) => [n.id, n]));
+  const trunk = trunkLength(input);
+  const room = input.headRoom ?? HEAD_ROOM;
+  interface End {
+    readonly edge: LayoutEdgeInput;
+    readonly source: boolean;
+  }
+  /** The route from the end outward. */
+  const outward = (end: End): Point[] => {
+    const p = edges[end.edge.id].points;
+    return end.source ? [...p] : [...p].reverse();
+  };
+  const groups = new Map<string, End[]>();
+  for (const e of input.edges) {
+    const route = edges[e.id];
+    if (!route || route.points.length < 2) continue;
+    for (const source of [true, false]) {
+      if ((source ? portsOf(e).source : portsOf(e).target) === undefined) continue;
+      const at = source ? route.points[0] : route.points[route.points.length - 1];
+      const key = `${source ? e.from : e.to}|${Math.round(at.x * 2)}|${Math.round(at.y * 2)}`;
+      const list = groups.get(key);
+      if (list) list.push({ edge: e, source });
+      else groups.set(key, [{ edge: e, source }]);
+    }
+  }
+  const shared = [...groups.values()].filter((g) => g.length > 1);
+  // the trunk: each route leaves the place along the side's normal for the trunk length
+  for (const group of shared) {
+    const { edge, source } = group[0];
+    const id = source ? edge.from : edge.to;
+    const c = nodes[id];
+    const box = size.get(id);
+    if (!c || !box) continue;
+    const p = outward(group[0])[0];
+    const near = (a: number, b: number): boolean => Math.abs(a - b) < 0.5;
+    const normal = near(p.x, c.x - box.width / 2)
+      ? { x: -1, y: 0 }
+      : near(p.x, c.x + box.width / 2)
+        ? { x: 1, y: 0 }
+        : near(p.y, c.y - box.height / 2)
+          ? { x: 0, y: -1 }
+          : near(p.y, c.y + box.height / 2)
+            ? { x: 0, y: 1 }
+            : undefined;
+    if (!normal) continue;
+    for (const end of group) {
+      const points = outward(end);
+      const q = points.find((x) => Math.hypot(x.x - p.x, x.y - p.y) > 0.5);
+      if (!q) continue;
+      const l = Math.hypot(q.x - p.x, q.y - p.y);
+      const straight = Math.abs((q.x - p.x) / l - normal.x) < 1e-3 && Math.abs((q.y - p.y) / l - normal.y) < 1e-3;
+      if (straight && l >= trunk - 0.5) continue;
+      points.splice(1, 0, { x: p.x + normal.x * trunk, y: p.y + normal.y * trunk });
+      const route = edges[end.edge.id];
+      edges[end.edge.id] = { ...route, points: end.source ? points : points.reverse() };
+    }
+  }
+  // where each line leaves its trunks, and where the marks of its shared ends start
+  const splits = new Map<string, { start?: number; end?: number }>();
+  for (const group of shared) {
+    const routes = group.map(outward);
+    const paths: Point[][] = [];
+    group.forEach((end, i) => {
+      const points = routes[i];
+      const others = routes.filter((_, j) => j !== i);
+      const split = Math.max(...others.map((o) => together(points, o)));
+      paths.push(cut(points, 0, split));
+      // the first place along the branch where the mark lies on one leg, clear of the other lines of the end
+      const length = lengthOf(points);
+      const mark = room + (end.source ? (end.edge.startMarker ?? 0) : 0);
+      // the distance along the route at which each leg ends; the places tried: every 2 pixels and each bend
+      const ends: number[] = [];
+      for (let k = 1, d = 0; k < points.length; k++) ends.push((d += Math.hypot(points[k].x - points[k - 1].x, points[k].y - points[k - 1].y)));
+      const tries = [...new Set([...Array.from({ length: Math.floor(Math.max(0, length - split) / MARK_STEP) + 1 }, (_, k) => split + k * MARK_STEP), ...ends.filter((d) => d > split)])].sort((x, y) => x - y);
+      let start = split;
+      search: for (const t of tries) {
+        if (t + mark > length + 1e-6) break;
+        // on one leg
+        const leg = ends.findIndex((d) => t < d - 1e-6);
+        if (leg < 0 || t + mark > ends[leg] + 1e-6) continue;
+        const a = along(points, t);
+        const b = along(points, t + mark);
+        const dx = (b.at.x - a.at.x) / mark;
+        const dy = (b.at.y - a.at.y) / mark;
+        const from = { x: a.at.x - dx * MARK_CLEARANCE, y: a.at.y - dy * MARK_CLEARANCE };
+        const to = { x: b.at.x + dx * MARK_CLEARANCE, y: b.at.y + dy * MARK_CLEARANCE };
+        for (const o of others) {
+          for (let k = 1; k < o.length; k++) if (segmentGap(from, to, o[k - 1], o[k]) < MARK_HALF_WIDTH + MARK_CLEARANCE) continue search;
+        }
+        start = t;
+        break;
+      }
+      const at = along(points, start);
+      const next = along(points, Math.min(length, start + 1));
+      const place: MarkPlace = { at: at.at, toward: next.at };
+      const route = edges[end.edge.id];
+      edges[end.edge.id] = { ...route, [end.source ? 'startMark' : 'endMark']: place };
+      const s = splits.get(end.edge.id) ?? {};
+      splits.set(end.edge.id, { ...s, [end.source ? 'start' : 'end']: split });
+      texts.set(end.edge.id, { ...texts.get(end.edge.id), [end.source ? 'start' : 'end']: cut(points, start, length) });
+    });
+    trunks.push({ edges: [...new Set(group.map((end) => end.edge.id))], paths });
+  }
+  for (const [id, s] of splits) {
+    const route = edges[id];
+    const length = lengthOf(route.points);
+    const from = s.start ?? 0;
+    edges[id] = { ...route, branch: cut(route.points, from, Math.max(from, length - (s.end ?? 0))) };
+  }
+  return { trunks, texts };
 }
 
 /** Answers the layout requests of the page, in the worker that runs the bundled script. */
@@ -680,6 +992,7 @@ export interface LayoutModule {
   boxFrames: typeof boxFrames;
   pickBoxes: typeof pickBoxes;
   anchoredView: typeof anchoredView;
+  columnPort: typeof columnPort;
   /** Starts answering layout requests: called in the worker. */
   startWorker(): void;
 }

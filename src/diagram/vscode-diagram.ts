@@ -91,13 +91,19 @@ function folderFilterOf(uri: vscode.Uri): string {
 
 const LINES: readonly DiagramStyle['lines'][] = ['stepped', 'curved', 'straight'];
 const CARDINALITY: readonly DiagramStyle['cardinality'][] = ['symbols', 'text'];
+const LINE_ENDS: readonly DiagramStyle['lineEnds'][] = ['box', 'column'];
 
 /** The line style of the settings (§6), with their defaults for a value they do not know. */
 const diagramStyle = (): DiagramStyle => {
   const config = vscode.workspace.getConfiguration('hanasql.diagram');
   const lines = config.get<DiagramStyle['lines']>('lines', 'stepped');
   const cardinality = config.get<DiagramStyle['cardinality']>('cardinality', 'symbols');
-  return { lines: LINES.includes(lines) ? lines : 'stepped', cardinality: CARDINALITY.includes(cardinality) ? cardinality : 'symbols' };
+  const lineEnds = config.get<DiagramStyle['lineEnds']>('lineEnds', 'box');
+  return {
+    lines: LINES.includes(lines) ? lines : 'stepped',
+    cardinality: CARDINALITY.includes(cardinality) ? cardinality : 'symbols',
+    lineEnds: LINE_ENDS.includes(lineEnds) ? lineEnds : 'box',
+  };
 };
 
 const maxNodes = (): number => {

@@ -3149,6 +3149,19 @@
           "default": "symbols",
           "markdownDescription": "How the database diagram shows the cardinality of foreign keys and associations. An end that the files do not declare shows nothing. The toolbar of a diagram can change it for that diagram."
         },
+        "hanasql.diagram.lineEnds": {
+          "type": "string",
+          "enum": [
+            "box",
+            "column"
+          ],
+          "enumDescriptions": [
+            "Each line meets the side of a box that faces the other box; its tooltip names the columns it joins.",
+            "Each end of a foreign key or association meets the row of its column, and the lines that end at one column share a trunk that branches into a line per relation."
+          ],
+          "default": "box",
+          "markdownDescription": "Where the lines of the database diagram meet their boxes. A view's source and an object outside the workspace have no columns to meet, so their lines meet the box. The toolbar of a diagram can change it for that diagram."
+        },
         "hanasql.diagram.maxNodes": {
           "type": "number",
           "default": 300,
