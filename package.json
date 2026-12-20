@@ -2293,6 +2293,14 @@
       {
         "command": "hanasql.insertGeneratedStatement",
         "title": "SAP HANA: Insert Generated SQL Statement"
+      },
+      {
+        "command": "hanasql.openDatabaseDiagram",
+        "title": "SAP HANA: Open Database Diagram"
+      },
+      {
+        "command": "hanasql.showInDatabaseDiagram",
+        "title": "SAP HANA: Show in Database Diagram"
       }
     ],
     "menus": {
@@ -2304,6 +2312,17 @@
         {
           "command": "hanasql.insertGeneratedStatement",
           "when": "false"
+        },
+        {
+          "command": "hanasql.showInDatabaseDiagram",
+          "when": "editorLangId =~ /^(hanasql|hdbtable|hdbmigrationtable|hdbdropcreatetable|hdbvirtualtable|hdbview|hdbprojectionview|calculationview|hdbcalculationview|hdbtabletype|hdbstructure|hdbcds|hdbdd)$/"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "hanasql.showInDatabaseDiagram",
+          "when": "editorLangId =~ /^(hanasql|hdbtable|hdbmigrationtable|hdbdropcreatetable|hdbvirtualtable|hdbview|hdbprojectionview|calculationview|hdbcalculationview|hdbtabletype|hdbstructure|hdbcds|hdbdd)$/",
+          "group": "navigation@90"
         }
       ],
       "explorer/context": [
@@ -2311,6 +2330,16 @@
           "command": "hanasql.analyzeFolder",
           "when": "explorerResourceIsFolder",
           "group": "7_modification@90"
+        },
+        {
+          "command": "hanasql.openDatabaseDiagram",
+          "when": "explorerResourceIsFolder",
+          "group": "7_modification@92"
+        },
+        {
+          "command": "hanasql.showInDatabaseDiagram",
+          "when": "!explorerResourceIsFolder && resourceLangId =~ /^(hanasql|hdbtable|hdbmigrationtable|hdbdropcreatetable|hdbvirtualtable|hdbview|hdbprojectionview|calculationview|hdbcalculationview|hdbtabletype|hdbstructure|hdbcds|hdbdd)$/",
+          "group": "7_modification@93"
         },
         {
           "command": "hanasql.generateStatement",
@@ -3048,6 +3077,12 @@
           "default": true,
           "markdownDescription": "Index the tables, views, table types, procedures, functions, libraries, CDS entities, calculation views, synonyms and sequences defined in the workspace files, `.sql` scripts included, and use them in SQL completion (after `FROM`, `JOIN`, `CALL` and `<alias>.`), hover, signature help, Go to Definition, Find All References, Rename, the outline, and the checks of `CALL` arguments (`HANA-LINT-410`) and of row order across files (`HANA-PERF-020`, `HANA-LINT-009`) in open files. Built offline from the files; the exclusions of `#hanasql.analyze.workspace.exclude#` apply."
         },
+        "hanasql.diagram.maxNodes": {
+          "type": "number",
+          "default": 300,
+          "minimum": 1,
+          "markdownDescription": "The most objects that **SAP HANA: Open Database Diagram** and **Show in Database Diagram** draw. When more match, the diagram asks for a narrower filter instead."
+        },
         "hanasql.sql.systemObjects": {
           "type": "string",
           "enum": [
@@ -3249,6 +3284,7 @@
     "vscode-textmate": "^9.4.0"
   },
   "dependencies": {
+    "@dagrejs/dagre": "3.1.5",
     "sap-hana-xsjs-ts-plugin": "file:./ts-plugin"
   }
 }
