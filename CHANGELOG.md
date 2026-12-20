@@ -2,6 +2,26 @@
 
 All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
 
+## [0.37.0] - 2026-12-20
+
+Database diagrams can now be arranged by hand and saved in a `.hanadiagram.json` file of the workspace, which opens in a diagram editor and can be committed and shared. The parts of a diagram that are not related to each other now sit side by side, a click on a box shows its definition in a preview editor, and the toolbar shows icons and exports every format from one button.
+
+### Added
+
+- **Saved Database Diagrams:** **Save Diagram…** in the toolbar, or **SAP HANA: Save Database Diagram**, writes the diagram to a `<name>.hanadiagram.json` file, by default in the workspace folder. It asks first before it saves into the `src/` or `cfg/` folder of an HDI database module, which the HDI Deployer deploys.
+  - **Modes:** a diagram opens in **View** mode, where a click shows an object, a double-click opens it and a drag pans. In **Arrange** mode a click selects a box, `Ctrl`+click adds more, and dragging a box or the title of a group moves it; `Alt`+arrow keys move the selection.
+  - **Arranging:** **Hide** (`Delete`) takes objects out of the diagram, **Columns** (`C`) folds a box to its header, and **Group…** (`G`) frames objects under a name (**Ungroup** is `Shift`+`G`). **Auto Layout** drops the positions you set and lays the diagram out again. **Undo** and **Redo** (`Ctrl`+`Z`, `Ctrl`+`Shift`+`Z`) step through the changes.
+  - **Diagram editor:** a `.hanadiagram.json` file opens in a diagram editor, where every change is an edit of the file with VS Code's undo, save and dirty state. **Reopen Editor With… → Text Editor** shows the JSON, checked by a schema. The tab shows the diagram icon, so the two editors of one file are told apart.
+  - **File:** objects are named by their qualified names, and the file never changes an artifact. Its keys are sorted and each object takes one line, so moving an object changes one line of a diff. A file written by a newer version of the extension opens read-only.
+  - **Workspace changes:** an object that no longer exists keeps a dashed box at its place until **Remove Missing** drops it. A new object that matches the diagram's filters is placed next to its neighbours.
+
+### Changed
+
+- **Layout of Database Diagrams:** the parts of a diagram that are not related to each other now sit side by side in rows, at least 48 pixels apart, instead of in one long column, so the whole diagram fits the screen. Boxes without relations fill rows too. The size of the window plays no part, so a diagram always gets the same layout.
+- **Click in Database Diagrams:** clicking a box, a column or a line now shows its definition in a preview editor while the diagram keeps the focus, as a click in the Explorer does. A double-click or `Enter` opens it.
+- **Toolbar of Database Diagrams:** the buttons now show the icons of VS Code, alone or with their words, and the icon buttons say what they do and their key in a tooltip. The diagram's tab shows a diagram icon. The icon font ships with the extension and its licenses.
+- **Export of Database Diagrams:** one **Export…** button replaces **Export SVG** and **Export Mermaid**. The file type chosen in the save dialog picks the format: SVG, Mermaid (`.mmd`), or Markdown with a `mermaid` code block (`.md`). A file name without one of these extensions gets `.svg`.
+
 ## [0.36.0] - 2026-12-20
 
 The new database diagram draws the tables, views, table types, CDS entities and calculation views of the workspace with their columns, keys and relations. It reads the workspace index, so it needs no database connection, and exports to SVG and Mermaid.
