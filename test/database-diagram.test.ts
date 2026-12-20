@@ -24,7 +24,7 @@ import {
   type SchemaGraph,
 } from '../src/diagram/database-diagram';
 import * as vm from 'node:vm';
-import { computeLayout, type EngineMetrics, type LayeredEngine, type LayoutInput, type LayoutModule, type LayoutResult, type Point } from '../src/diagram/layout';
+import { computeLayout, type EngineGraph, type EngineMetrics, type LayeredEngine, type LayoutInput, type LayoutModule, type LayoutResult, type Point } from '../src/diagram/layout';
 import { LAYOUT_PATH, diagramPage } from '../src/diagram/page';
 import { REPO_ROOT } from './helpers/conformance';
 
@@ -547,6 +547,123 @@ test('layout: texts at both ends sit outside the boxes, beside their end of the 
   // marks at both ends take room at the source end too
   const heads = computeLayout(await engine(), { ...base, headRoom: 22, edges: base.edges.map((e) => ({ ...e, bothHeads: true as const })) });
   assertPlaced(d, base, heads);
+});
+
+/** A layout input of boxes of varied sizes, `B0` … and the relations `[from, to]` between them by number. */
+function boxes(count: number, relations: readonly (readonly [number, number])[] = [], groups: LayoutInput['groups'] = undefined): LayoutInput {
+  return {
+    seq: 3,
+    routing: 'stepped',
+    nodes: Array.from({ length: count }, (_, i) => ({ id: `B${i}`, width: 150 + ((i * 37) % 120), height: 60 + ((i * 53) % 7) * 18 })),
+    edges: relations.map(([a, b], i) => ({ id: `r${i}`, from: `B${a}`, to: `B${b}`, width: 0, height: 0 })),
+    ...(groups ? { groups } : {}),
+  };
+}
+
+/** Every box placed apart and inside the drawing, and every line routed. */
+function assertBoxesPlaced(input: LayoutInput, result: LayoutResult): void {
+  const d = { nodes: [], edges: input.edges.map((e) => ({ id: e.id })) } as unknown as Diagram;
+  assertPlaced(d, input, result);
+}
+
+/** The extent of the boxes and lines of each part, by the part's first box. */
+function partExtents(input: LayoutInput, result: LayoutResult, parts: readonly (readonly number[])[]): { x0: number; x1: number; y0: number; y1: number }[] {
+  return parts.map((ids) => {
+    const r = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity };
+    const add = (x: number, y: number): void => {
+      [r.x0, r.x1, r.y0, r.y1] = [Math.min(r.x0, x), Math.max(r.x1, x), Math.min(r.y0, y), Math.max(r.y1, y)];
+    };
+    for (const i of ids) {
+      const n = input.nodes.find((x) => x.id === `B${i}`)!;
+      const c = result.nodes[n.id];
+      add(c.x - n.width / 2, c.y - n.height / 2);
+      add(c.x + n.width / 2, c.y + n.height / 2);
+    }
+    for (const e of input.edges) if (ids.includes(Number(e.from.slice(1)))) for (const p of result.edges[e.id].points) add(p.x, p.y);
+    return r;
+  });
+}
+
+/** Two extents at least `gap` apart, side by side or one above the other. */
+const apart = (a: { x0: number; x1: number; y0: number; y1: number }, b: typeof a, gap: number): boolean =>
+  a.x1 + gap <= b.x0 + 0.5 || b.x1 + gap <= a.x0 + 0.5 || a.y1 + gap <= b.y0 + 0.5 || b.y1 + gap <= a.y0 + 0.5;
+
+test('layout: boxes without relations fill rows about as wide as tall, not one column', async () => {
+  const input = boxes(30);
+  const result = computeLayout(await engine(), input);
+  assertBoxesPlaced(input, result);
+  const columns = new Set(input.nodes.map((n) => Math.round(result.nodes[n.id].x - n.width / 2)));
+  const rows = new Set(input.nodes.map((n) => Math.round(result.nodes[n.id].y - n.height / 2)));
+  assert.ok(columns.size >= 4 && rows.size >= 3, `${columns.size} columns, ${rows.size} rows`);
+  assert.ok(result.width / result.height > 0.8 && result.width / result.height < 2.5, `${result.width} x ${result.height}`);
+  // 48 pixels between neighbours: the margin of both
+  const parts = input.nodes.map((_, i) => [i]);
+  const extents = partExtents(input, result, parts);
+  for (const a of extents) for (const b of extents) if (a !== b) assert.ok(apart(a, b, 48), 'boxes 48 pixels apart');
+});
+
+test('layout: unrelated parts sit side by side, apart, each with its lines', async () => {
+  const run = await engine();
+  // three chains, a cycle with a self-reference, and two single boxes
+  const relations = [[0, 1], [1, 2], [3, 4], [5, 6], [6, 7], [7, 5], [7, 7]] as const;
+  const parts = [[0, 1, 2], [3, 4], [5, 6, 7], [8], [9]];
+  for (const routing of ['stepped', 'curved', 'straight'] as const) {
+    const input = { ...boxes(10, relations), routing };
+    const result = computeLayout(run, input);
+    assertBoxesPlaced(input, result);
+    for (const [a, b] of relations) if (a !== b) assert.ok(result.nodes[`B${a}`].x < result.nodes[`B${b}`].x || [5, 6, 7].includes(a), `B${a} left of B${b}`);
+    const extents = partExtents(input, result, parts);
+    for (const a of extents) for (const b of extents) if (a !== b) assert.ok(apart(a, b, 48), `${routing}: parts apart`);
+    // side by side: the parts do not all share one column
+    assert.ok(new Set(extents.map((r) => Math.round(r.x0))).size > 1, `${routing}: one column`);
+  }
+});
+
+test('layout: a group and the boxes related to its boxes stay one part, inside the frame', async () => {
+  const run = await engine();
+  // B0 and B1 are grouped without a relation; B2 is related to B1; B3 – B5 are single boxes
+  const input = boxes(6, [[1, 2]], [{ name: 'Sales', members: ['B0', 'B1'], titleWidth: 40 }]);
+  const calls: EngineGraph[] = [];
+  const result = computeLayout((g) => (calls.push(g), run(g)), input);
+  assertBoxesPlaced(input, result);
+  // the engine lays out the one part with a relation or a group; the single boxes need no engine
+  assert.deepEqual(calls.map((g) => g.nodes.map((n) => n.id).sort()), [['B0', 'B1', 'B2']]);
+  assert.deepEqual(calls[0].groups.map((g) => g.id), ['group:Sales']);
+  const frame = result.groups.Sales;
+  for (const id of ['B0', 'B1']) {
+    const n = input.nodes.find((x) => x.id === id)!;
+    const c = result.nodes[id];
+    assert.ok(c.x - n.width / 2 >= frame.x && c.x + n.width / 2 <= frame.x + frame.width && c.y - n.height / 2 >= frame.y && c.y + n.height / 2 <= frame.y + frame.height, `${id} in its frame`);
+  }
+  for (const id of ['B3', 'B4', 'B5']) {
+    const n = input.nodes.find((x) => x.id === id)!;
+    const c = result.nodes[id];
+    const box = { x0: c.x - n.width / 2, x1: c.x + n.width / 2, y0: c.y - n.height / 2, y1: c.y + n.height / 2 };
+    assert.ok(apart(box, { x0: frame.x, x1: frame.x + frame.width, y0: frame.y, y1: frame.y + frame.height }, 0), `${id} outside the frame`);
+  }
+  // a single grouped box is laid out by the engine, for its frame
+  const one = boxes(3, [], [{ name: 'Solo', members: ['B2'], titleWidth: 30 }]);
+  calls.length = 0;
+  const framed = computeLayout((g) => (calls.push(g), run(g)), one);
+  assertBoxesPlaced(one, framed);
+  assert.deepEqual(calls.map((g) => g.nodes.map((n) => n.id)), [['B2']]);
+});
+
+test('layout: a diagram of one part gets the engine\'s layout unchanged, and the same input the same layout', async () => {
+  const run = await engine();
+  const input = boxes(8, [[0, 1], [1, 2], [2, 3], [0, 4], [4, 5], [5, 6], [6, 7], [3, 7]]);
+  let model: ReturnType<LayeredEngine> | undefined;
+  const result = computeLayout((g) => {
+    assert.equal(model, undefined, 'one engine run');
+    return (model = run(g));
+  }, input);
+  assert.equal(result.width, model!.width);
+  assert.equal(result.height, model!.height);
+  for (const n of input.nodes) assert.deepEqual(result.nodes[n.id], { x: model!.nodes.get(n.id)!.x, y: model!.nodes.get(n.id)!.y });
+  for (const e of input.edges) assert.equal(result.edges[e.id].points.length >= 2, true);
+  // packed parts: the same input, the same layout
+  const packed = boxes(40, [[0, 1], [2, 3], [3, 4], [5, 5], [6, 7], [7, 8], [8, 9], [9, 6]]);
+  assert.deepEqual(computeLayout(run, packed), computeLayout(run, packed));
 });
 
 /** The engine's own metrics, which `endRoom` changes. */

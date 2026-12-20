@@ -143,13 +143,83 @@ const groupId = (name: string): string => `group:${name}`;
  */
 export function computeLayout(engine: LayeredEngine, input: LayoutInput, metrics?: EngineMetrics): LayoutResult {
   if (input.positions && input.nodes.some((n) => input.positions![n.id])) return arrangedLayout(input);
+  const parts = partsOf(input);
+  const placed = parts.length <= 1 ? layeredLayout(engine, input, metrics) : packedLayout(engine, input, parts, metrics);
+  const { nodes, edges } = placed;
+  if ((input.routing ?? 'curved') === 'stepped') straightenEnds(input, nodes, edges);
+  placeEndTexts(input, nodes, edges);
+  return { seq: input.seq, left: 0, top: 0, width: placed.width, height: placed.height, nodes, edges, groups: groupFrames(input, nodes) };
+}
+
+/** Boxes and routes before the end texts, from the top left corner `0, 0`. */
+interface Placed {
+  width: number;
+  height: number;
+  nodes: Record<string, Point>;
+  edges: Record<string, LayoutRoute>;
+}
+
+/** The ids of a part's boxes, in graph order; `layered` when it has a relation or a group. */
+interface Part {
+  readonly ids: readonly string[];
+  readonly layered: boolean;
+}
+
+/** The groups of the input that have a shown box, and the group each shown box is in (the first that names it). */
+function shownGroups(input: LayoutInput): { groups: LayoutGroupInput[]; parent: Map<string, string> } {
   const shown = new Set(input.nodes.map((n) => n.id));
   const groups = (input.groups ?? []).filter((g) => g.members.some((m) => shown.has(m)));
   const parent = new Map<string, string>();
-  for (const g of groups) for (const m of g.members) if (shown.has(m) && !parent.has(m)) parent.set(m, groupId(g.name));
+  for (const g of groups) for (const m of g.members) if (shown.has(m) && !parent.has(m)) parent.set(m, g.name);
+  return { groups, parent };
+}
+
+/**
+ * The connected parts of the diagram (§4.2): the boxes joined by a relation, and those of one group, are one part.
+ * Parts are in the graph order of their first box.
+ */
+function partsOf(input: LayoutInput): Part[] {
+  const index = new Map(input.nodes.map((n, i) => [n.id, i]));
+  const up = input.nodes.map((_, i) => i);
+  const find = (i: number): number => {
+    while (up[i] !== i) i = up[i] = up[up[i]];
+    return i;
+  };
+  const join = (a: number, b: number): void => {
+    const [x, y] = [find(a), find(b)];
+    // the root is the box that comes first, so a part keeps the place of its first box
+    if (x !== y) up[Math.max(x, y)] = Math.min(x, y);
+  };
+  const layered = new Set<number>();
+  for (const e of input.edges) {
+    const [a, b] = [index.get(e.from), index.get(e.to)];
+    if (a === undefined || b === undefined) continue;
+    join(a, b);
+    layered.add(a);
+  }
+  for (const g of input.groups ?? []) {
+    const members = g.members.map((m) => index.get(m)).filter((i) => i !== undefined);
+    for (const i of members) {
+      layered.add(i);
+      join(members[0], i);
+    }
+  }
+  const byRoot = new Map<number, string[]>();
+  input.nodes.forEach((n, i) => {
+    const root = find(i);
+    const ids = byRoot.get(root);
+    if (ids) ids.push(n.id);
+    else byRoot.set(root, [n.id]);
+  });
+  return [...byRoot.values()].map((ids) => ({ ids, layered: ids.some((id) => layered.has(index.get(id)!)) }));
+}
+
+/** The layered layout of the whole input by the engine (§4.2). */
+function layeredLayout(engine: LayeredEngine, input: LayoutInput, metrics?: EngineMetrics): Placed {
+  const { groups, parent } = shownGroups(input);
   const model = engine({
     direction: 'LR',
-    nodes: input.nodes.map((n) => ({ id: n.id, width: n.width, height: n.height, ...(parent.has(n.id) ? { parent: parent.get(n.id)! } : {}) })),
+    nodes: input.nodes.map((n) => ({ id: n.id, width: n.width, height: n.height, ...(parent.has(n.id) ? { parent: groupId(parent.get(n.id)!) } : {}) })),
     edges: input.edges.map((e) => ({
       id: e.id,
       source: e.from,
@@ -191,9 +261,99 @@ export function computeLayout(engine: LayeredEngine, input: LayoutInput, metrics
       ...(endLabel ? { endLabel } : {}),
     };
   }
-  if ((input.routing ?? 'curved') === 'stepped') straightenEnds(input, nodes, edges);
-  placeEndTexts(input, nodes, edges);
-  return { seq: input.seq, left: 0, top: 0, width: model.width, height: model.height, nodes, edges, groups: groupFrames(input, nodes) };
+  return { width: model.width, height: model.height, nodes, edges };
+}
+
+/**
+ * The parts laid out each on its own and packed in rows (§4.2): each part in the rectangle of its layout, margin
+ * included, so the rectangles touch and the boxes of two parts stay twice the margin apart.
+ */
+function packedLayout(engine: LayeredEngine, input: LayoutInput, parts: readonly Part[], metrics?: EngineMetrics): Placed {
+  const size = new Map(input.nodes.map((n) => [n.id, n]));
+  const laid = parts.map((part): Placed => {
+    if (!part.layered) {
+      const n = size.get(part.ids[0])!;
+      return { width: n.width + 2 * PADDING, height: n.height + 2 * PADDING, nodes: { [n.id]: { x: PADDING + n.width / 2, y: PADDING + n.height / 2 } }, edges: {} };
+    }
+    const ids = new Set(part.ids);
+    return layeredLayout(engine, {
+      ...input,
+      nodes: input.nodes.filter((n) => ids.has(n.id)),
+      edges: input.edges.filter((e) => ids.has(e.from)),
+      ...(input.groups ? { groups: input.groups.filter((g) => g.members.some((m) => ids.has(m))) } : {}),
+    }, metrics);
+  });
+  const packing = packRects(laid);
+  const nodes: Record<string, Point> = {};
+  const edges: Record<string, LayoutRoute> = {};
+  laid.forEach((p, i) => {
+    const { x: dx, y: dy } = packing.at[i];
+    const move = (q: Point): Point => ({ x: q.x + dx, y: q.y + dy });
+    for (const [id, c] of Object.entries(p.nodes)) nodes[id] = move(c);
+    for (const [id, r] of Object.entries(p.edges)) {
+      edges[id] = {
+        points: r.points.map(move),
+        ...(r.label ? { label: move(r.label) } : {}),
+        ...(r.startLabel ? { startLabel: move(r.startLabel) } : {}),
+        ...(r.endLabel ? { endLabel: move(r.endLabel) } : {}),
+      };
+    }
+  });
+  return { width: packing.width, height: packing.height, nodes, edges };
+}
+
+/** The width-to-height ratio of the screen that a packing is chosen for (§4.2). */
+const SCREEN = 16 / 10;
+
+/**
+ * Packs rectangles in rows (§4.2): tallest first, then widest, then in their order. The first rectangle of a row
+ * sets its height, the next ones stack in columns down to it, and a row ends where its next column would pass the
+ * row width. Of the row widths that change the packing, the one kept is the packing that a 16:10 screen shows
+ * largest, the narrowest on a tie. Gives the top left corner of each rectangle.
+ */
+function packRects(rects: readonly Size[]): { at: Point[]; width: number; height: number } {
+  const order = rects.map((_, i) => i).sort((a, b) => rects[b].height - rects[a].height || rects[b].width - rects[a].width || a - b);
+  /** The packing at a row width, and the least width that would let one more column into a row. */
+  const pack = (limit: number): { at: Point[]; width: number; height: number; next: number } => {
+    const at: Point[] = [];
+    let [width, top, rowHeight, colLeft, colWidth, colBottom] = [0, 0, 0, 0, 0, 0];
+    let next = Infinity;
+    for (const i of order) {
+      const r = rects[i];
+      const under = rowHeight > 0 && colBottom + r.height <= rowHeight;
+      // a shorter rectangle may be wider than its column, which then widens
+      if (under && colLeft + r.width > limit) next = Math.min(next, colLeft + r.width);
+      if (under && colLeft + r.width <= limit) {
+        // under the last one of the column
+        at[i] = { x: colLeft, y: top + colBottom };
+        colBottom += r.height;
+        colWidth = Math.max(colWidth, r.width);
+      } else if (rowHeight > 0 && colLeft + colWidth + r.width <= limit) {
+        // a new column to the right
+        colLeft += colWidth;
+        at[i] = { x: colLeft, y: top };
+        [colWidth, colBottom] = [r.width, r.height];
+      } else {
+        // a new row
+        if (rowHeight > 0) next = Math.min(next, colLeft + colWidth + r.width);
+        top += rowHeight;
+        at[i] = { x: 0, y: top };
+        [rowHeight, colLeft, colWidth, colBottom] = [r.height, 0, r.width, r.height];
+      }
+      width = Math.max(width, colLeft + colWidth);
+    }
+    return { at, width, height: top + rowHeight, next };
+  };
+  /** The area of the 16:10 rectangle around a packing. */
+  const screen = (p: { width: number; height: number }): number => Math.max(p.width, p.height * SCREEN) * Math.max(p.height, p.width / SCREEN);
+  let limit = Math.max(0, ...rects.map((r) => r.width));
+  let best = pack(limit);
+  for (let p = best; p.next < Infinity; ) {
+    limit = p.next;
+    p = pack(limit);
+    if (screen(p) < screen(best)) best = p;
+  }
+  return { at: best.at, width: best.width, height: best.height };
 }
 
 /** The frame of each group around its shown boxes (`database-diagram-file.md` §6.4). */
