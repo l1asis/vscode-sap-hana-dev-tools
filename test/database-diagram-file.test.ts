@@ -663,7 +663,7 @@ test('layout: a large arranged diagram routes every line around the boxes, with 
   const started = Date.now();
   const result = computeLayout(await engine(), input);
   assert.ok(Date.now() - started < 5000, 'routed in time');
-  const ends = new Set<string>();
+  const ends = new Map<string, string[]>();
   let straight = 0;
   for (const e of edges) {
     const p = result.edges[e.id].points;
@@ -678,11 +678,12 @@ test('layout: a large arranged diagram routes every line around the boxes, with 
       }
     }
     if (e.from === e.to) continue;
-    for (const q of [p[0], p[p.length - 1]]) {
-      assert.ok(!ends.has(`${q.x},${q.y}`), `${e.id} shares an end`);
-      ends.add(`${q.x},${q.y}`);
-    }
+    for (const q of [p[0], p[p.length - 1]]) ends.set(`${q.x},${q.y}`, [...(ends.get(`${q.x},${q.y}`) ?? []), e.id]);
   }
+  // lines share an end only on a crowded side, through a trunk (§6.3 Ends, Shared ends)
+  const sharedEnds = [...ends.values()].filter((ids) => ids.length > 1);
+  assert.ok(sharedEnds.length > 0, 'some side is crowded');
+  for (const ids of sharedEnds) assert.ok(result.trunks?.some((t) => ids.every((id) => t.edges.includes(id))), `${ids.join(', ')} share an end without a trunk`);
   assert.ok(straight > 0, 'some lines run straight');
   assert.deepEqual(computeLayout(await engine(), input).edges, result.edges);
 });
@@ -825,6 +826,66 @@ test('layout: the marks of branches that run close together at a shared end keep
     });
     // two marks 12 pixels wide: their middle lines at least 12 pixels apart
     assert.ok(segmentGap(marks[0][0], marks[0][1], marks[1][0], marks[1][1]) >= 12 - 0.5, `${routing}: marks ${JSON.stringify(marks)}`);
+  }
+});
+
+test('layout: the ends that crowd one side of an arranged box share the middle of the side, with a trunk', async () => {
+  const run = await engine();
+  // six lines into the left side of e, 60 pixels tall; two of them from s0, whose right side is 30 pixels tall
+  const input: LayoutInput = {
+    seq: 7,
+    routing: 'stepped',
+    headRoom: 22,
+    endRoom: { portPitch: 20, trackMargin: 30 },
+    nodes: [
+      { id: 'e', width: 180, height: 60 },
+      { id: 's0', width: 160, height: 30 },
+      ...Array.from({ length: 4 }, (_, i) => ({ id: `s${i + 1}`, width: 160, height: 60 })),
+      { id: 'roomy', width: 180, height: 120 },
+      ...Array.from({ length: 3 }, (_, i) => ({ id: `r${i}`, width: 160, height: 60 })),
+    ],
+    edges: [
+      { id: 's0-e', from: 's0', to: 'e', width: 0, height: 0, bothHeads: true },
+      { id: 'again', from: 's0', to: 'e', width: 0, height: 0, bothHeads: true },
+      ...Array.from({ length: 4 }, (_, i) => ({ id: `s${i + 1}-e`, from: `s${i + 1}`, to: 'e', width: 0, height: 0, ...(i % 2 === 0 ? { bothHeads: true as const } : {}) })),
+      ...Array.from({ length: 3 }, (_, i) => ({ id: `r${i}-roomy`, from: `r${i}`, to: 'roomy', width: 0, height: 0, bothHeads: true as const })),
+    ],
+    positions: {
+      e: { x: 500, y: 300 },
+      s0: { x: 0, y: 40 },
+      ...Object.fromEntries(Array.from({ length: 4 }, (_, i) => [`s${i + 1}`, { x: 0, y: 140 + i * 100 }])),
+      roomy: { x: 500, y: 800 },
+      ...Object.fromEntries(Array.from({ length: 3 }, (_, i) => [`r${i}`, { x: 0, y: 700 + i * 100 }])),
+    },
+  };
+  for (const routing of ['stepped', 'curved'] as const) {
+    const result = computeLayout(run, { ...input, routing });
+    const e = boxOf(input, result, 'e');
+    const intoE = ['s0-e', 'again', 's1-e', 's2-e', 's3-e', 's4-e'];
+    // one place: the middle of the left side
+    for (const id of intoE) {
+      const p = result.edges[id].points;
+      assert.deepEqual(p[p.length - 1], { x: e.x0, y: (e.y0 + e.y1) / 2 }, `${routing}: ${id} at the middle of e`);
+    }
+    const trunk = result.trunks?.find((t) => intoE.every((id) => t.edges.includes(id)));
+    assert.ok(trunk, `${routing}: the trunk at e`);
+    const marks = intoE.map((id) => {
+      const m = result.edges[id].endMark;
+      assert.ok(m, `${routing}: the mark of ${id}`);
+      const d = Math.hypot(m.toward.x - m.at.x, m.toward.y - m.at.y);
+      return [m.at, { x: m.at.x + ((m.toward.x - m.at.x) / d) * 22, y: m.at.y + ((m.toward.y - m.at.y) / d) * 22 }] as const;
+    });
+    for (let i = 0; i < marks.length; i++) {
+      for (let j = 0; j < i; j++) assert.ok(segmentGap(marks[i][0], marks[i][1], marks[j][0], marks[j][1]) >= 12 - 0.5, `${routing}: the marks of ${intoE[i]} and ${intoE[j]}`);
+    }
+    // the two lines from s0 share both crowded places and run apart between them
+    assert.deepEqual(result.edges['s0-e'].points[0], result.edges.again.points[0], routing);
+    assert.ok(result.trunks!.some((t) => t.edges.includes('s0-e') && t.edges.includes('again') && t.edges.length === 2), `${routing}: the trunk at s0`);
+    assert.notDeepEqual(result.edges['s0-e'].branch, result.edges.again.branch, routing);
+    // three lines into a box with room keep their spread places, the end room apart
+    const ys = ['r0-roomy', 'r1-roomy', 'r2-roomy'].map((id) => result.edges[id].points[result.edges[id].points.length - 1].y).sort((a, b) => a - b);
+    assert.ok(ys[1] - ys[0] >= 20 - 0.5 && ys[2] - ys[1] >= 20 - 0.5, `${routing}: ${ys.join(' ')}`);
+    assert.ok(!result.trunks!.some((t) => t.edges.some((id) => id.endsWith('-roomy'))), routing);
   }
 });
 

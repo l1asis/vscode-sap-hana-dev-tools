@@ -1150,6 +1150,53 @@ test('line ends: the texts of a shared end sit beside its branches, apart', asyn
   }
 });
 
+/**
+ * `count` lines into the left side of `E`, a box 60 pixels tall like one without columns: from `S0` … , every third a
+ * foreign key with marks at both ends, the others view sources with an arrowhead at `E`.
+ */
+function crowdedInput(routing: Routing, count: number, columns: boolean): LayoutInput {
+  return {
+    seq: 13,
+    routing,
+    headRoom: 22,
+    endRoom: { portPitch: 20, trackMargin: 30 },
+    nodes: [{ id: 'E', width: 180, height: 60 }, ...Array.from({ length: count }, (_, i) => ({ id: `S${i}`, width: 180, height: 42 + 2 * 18 + 8 }))],
+    edges: Array.from({ length: count }, (_, i) => ({
+      id: `e${i}`,
+      from: `S${i}`,
+      to: 'E',
+      width: 0,
+      height: 0,
+      ...(i % 3 === 0 ? { bothHeads: true as const } : {}),
+      // with line ends at the columns, a foreign key leaves the row of its column; E has none to meet
+      ...(columns && i % 3 === 0 ? { ports: { source: 46 + 18 + 9 } } : {}),
+    })),
+  };
+}
+
+test('line ends: the lines that crowd one side of a box share its place through a trunk, in both line-end styles', async () => {
+  const run = await engine();
+  const base = await metrics();
+  for (const routing of ['stepped', 'curved', 'straight'] as const) {
+    for (const columns of [false, true]) {
+      const what = `${routing}${columns ? ', column ends' : ''}`;
+      // six lines do not fit the end room apart on a side 60 pixels long: the engine gives them one place
+      const input = crowdedInput(routing, 6, columns);
+      const result = computeLayout(run, input, base);
+      assertPlaced({ nodes: [], edges: input.edges.map((e) => ({ id: e.id })) } as unknown as Diagram, input, result);
+      const ids = input.edges.map((e) => e.id);
+      assertTrunk(result, ids, 'end', 20, what);
+      // the arrowheads of the view sources are placed on their branches too
+      for (const e of input.edges.filter((x) => !x.bothHeads)) assert.ok(result.edges[e.id].endMark, `${what}: the arrowhead of ${e.id}`);
+      // three lines fit: their own places, no trunk
+      const few = computeLayout(run, crowdedInput(routing, 3, columns), base);
+      const ends = Object.values(few.edges).map((r) => r.points[r.points.length - 1]);
+      assert.equal(new Set(ends.map((p) => `${p.x},${p.y}`)).size, 3, what);
+      assert.equal(few.trunks, undefined, what);
+    }
+  }
+});
+
 test('line ends: a self-reference keeps its loop, and without ends at columns the layout is what it was', async () => {
   const run = await engine();
   const base = await metrics();
