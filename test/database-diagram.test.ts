@@ -15,6 +15,7 @@ import {
   cardinalityText,
   diagramFolders,
   diagramToMermaid,
+  endText,
   nodesOfFile,
   schemaGraph,
   selectDiagram,
@@ -195,32 +196,37 @@ test('graph: edge labels, columns, cardinality, declaration and tooltips', () =>
   const fk = edge('foreign-key', 'shop::Orders', 'shop::Customers');
   assert.equal(fk.label, undefined);
   assert.deepEqual([fk.sourceColumns, fk.targetColumns], [['CUSTOMER_ID'], ['ID']]);
-  assert.equal(fk.title, 'Foreign key\nshop::Orders (CUSTOMER_ID) → shop::Customers (ID)\nON DELETE CASCADE');
+  assert.equal(fk.title, 'Foreign key\nshop::Orders (CUSTOMER_ID) → shop::Customers (ID)\nON DELETE CASCADE\nCardinality: 0..* to 1');
+  assert.deepEqual(fk.ends, { source: { min: 0, max: '*', text: '0..*' }, target: { min: 1, max: 1, text: '1' } });
+  assert.equal(fk.identifying, undefined);
   assert.equal(fk.file, 'mem://hdi/db/src/Orders.hdbtable');
 
   const constraint = edge('foreign-key', 'shop::Customers', 'shop::Regions');
   assert.equal(constraint.file, 'mem://hdi/db/src/Customers_Region.hdbconstraint');
-  assert.equal(constraint.title, 'Foreign key CUSTOMERS_REGION\nshop::Customers (REGION) → shop::Regions (CODE)');
+  assert.equal(constraint.title, 'Foreign key CUSTOMERS_REGION\nshop::Customers (REGION) → shop::Regions (CODE)\nCardinality: 0..* to 0..1');
   const text = fs.readFileSync(path.join(FIXTURES, 'hdi/db/src/Customers_Region.hdbconstraint'), 'utf8');
   assert.match(text.slice(constraint.start, constraint.end), /^CONSTRAINT CUSTOMERS_REGION/);
 
   const toCustomer = edge('unmanaged-association', 'shop::Orders', 'shop::Customers');
-  assert.equal(toCustomer.label, 'TOCUSTOMER [*, 1]');
+  // the name on the line; the cardinality is at the ends
+  assert.equal(toCustomer.label, 'TOCUSTOMER');
+  assert.deepEqual(toCustomer.ends, { source: { max: '*', text: '*' }, target: { max: 1, text: '1' } });
   assert.deepEqual(toCustomer.cardinality, { sourceMax: '*', targetMax: 1 });
-  assert.equal(toCustomer.title, 'Unmanaged association TOCUSTOMER [*, 1]\nshop::Orders → shop::Customers ON toCustomer.ID = CUSTOMER_ID');
+  assert.equal(toCustomer.title, 'Unmanaged association TOCUSTOMER [*, 1]\nshop::Orders → shop::Customers ON toCustomer.ID = CUSTOMER_ID\nCardinality: * to 1');
 
   const partner = edge('managed-association', 'shop::sales.Header', 'shop::sales.Partner');
-  assert.equal(partner.label, 'partner [0..1]');
-  assert.equal(partner.title, 'Managed association partner [0..1]\nshop::sales.Header (partner.ID) → shop::sales.Partner (ID)');
+  assert.equal(partner.label, 'partner');
+  assert.equal(partner.title, 'Managed association partner [0..1]\nshop::sales.Header (partner.ID) → shop::sales.Partner (ID)\nCardinality: not declared to 0..1');
 
   const items = edge('unmanaged-association', 'shop::sales.Header', 'shop::sales.Item');
   assert.equal(items.composition, true);
-  assert.equal(items.label, 'items [0..*]');
-  assert.equal(items.title, 'Composition items [0..*]\nshop::sales.Header → shop::sales.Item ON items.HEADER_ID = ID');
+  assert.equal(items.label, 'items');
+  assert.equal(items.title, 'Composition items [0..*]\nshop::sales.Header → shop::sales.Item ON items.HEADER_ID = ID\nCardinality: not declared to 0..*');
 
   const reads = edge('view-source', 'shop::OrderReport', 'shop::Orders');
   assert.equal(reads.label, undefined);
   assert.equal(reads.title, 'shop::OrderReport reads shop::Orders');
+  assert.equal(reads.ends, undefined);
 });
 
 test('graph: external objects: another container, a constraint table, a synonym, a repository view', () => {
@@ -267,7 +273,52 @@ test('graph: relations through a synonym, to one of several different tables, an
   assert.deepEqual(schemaGraph(new SchemaIndex()), { nodes: [], edges: [] });
 });
 
+test('graph: the cardinality at both ends of each kind of relation, and identifying relations', () => {
+  const g = schemaGraph(
+    indexOf({
+      'p.hdbtable': ['hdbtable', 'COLUMN TABLE P (ID INTEGER PRIMARY KEY, CODE NVARCHAR(4) UNIQUE)'],
+      'c.hdbtable': ['hdbtable', 'COLUMN TABLE C (ID INTEGER PRIMARY KEY, P_OPT INTEGER REFERENCES P, P_REQ INTEGER NOT NULL REFERENCES P, P_ONE INTEGER UNIQUE REFERENCES P)'],
+      'l.hdbtable': ['hdbtable', 'COLUMN TABLE L (P_ID INTEGER, POS INTEGER, PRIMARY KEY (P_ID, POS), FOREIGN KEY (P_ID) REFERENCES P)'],
+      'x.hdbtable': ['hdbtable', 'COLUMN TABLE X (ID INTEGER PRIMARY KEY, FOREIGN KEY (ID) REFERENCES P)'],
+      'a.hdbtable': ['hdbtable', 'COLUMN TABLE A (ID INTEGER) WITH ASSOCIATIONS (JOIN P AS plain ON plain.ID = ID, ONE TO MANY JOIN P AS many ON many.ID = ID)'],
+      'v.hdbview': ['hdbview', 'VIEW V AS SELECT * FROM P'],
+      'm.hdbcds': [
+        'hdbcds',
+        'namespace n; context M { entity T { key id : Integer; }; entity S { key id : Integer; dflt : Association to T; req : Association[1..1] to T; key k : Association to T; many : Association[*, 0..*] to T on many.id = id; }; };',
+      ],
+    })
+  );
+  const name = new Map(g.nodes.map((n) => [n.id, n.fullName]));
+  const lines = g.edges.map((e) => `${name.get(e.from)} ${e.name ?? e.kind}: ${e.ends?.source?.text ?? '-'} / ${e.ends?.target?.text ?? '-'}${e.identifying ? ' identifying' : ''}`);
+  assert.deepEqual(lines, [
+    // a nullable column may reference no row; a NOT NULL one references one
+    'C foreign-key: 0..* / 0..1',
+    'C foreign-key: 0..* / 1',
+    // the column is a unique key of its table: one row at most per target row
+    'C foreign-key: 0..1 / 0..1',
+    // the columns are part of the primary key: identifying
+    'L foreign-key: 0..* / 1 identifying',
+    'X foreign-key: 0..1 / 1 identifying',
+    // SQL declares no minimum, and nothing without ONE / MANY
+    'A PLAIN: - / -',
+    'A MANY: 1 / *',
+    'V view-source: - / -',
+    // CDS: no brackets is [0..1], a key element is never null
+    'n::M.S dflt: - / 0..1',
+    'n::M.S req: - / 1',
+    'n::M.S k: - / 1 identifying',
+    'n::M.S many: * / 0..*',
+  ]);
+  assert.match(g.edges[4].title, /\nCardinality: 0\.\.1 to 1\nIdentifying: its columns are part of the key\.$/);
+  assert.match(g.edges[5].title, /\nCardinality: not declared to not declared$/);
+});
+
 test('graph: the cardinality text', () => {
+  assert.equal(endText(0, 1), '0..1');
+  assert.equal(endText(1, 1), '1');
+  assert.equal(endText(undefined, '*'), '*');
+  assert.equal(endText(0, '*'), '0..*');
+  assert.equal(endText(1, '*'), '1..*');
   assert.equal(cardinalityText({ targetMax: 1 }), '[1]');
   assert.equal(cardinalityText({ targetMin: 0, targetMax: '*' }), '[0..*]');
   assert.equal(cardinalityText({ sourceMax: '*', targetMin: 1, targetMax: 1 }), '[*, 1..1]');
@@ -464,6 +515,40 @@ test('layout: a self-reference, two relations between the same objects, and each
   }
 });
 
+test('layout: texts at both ends sit outside the boxes, beside their end of the line', async () => {
+  const d = selectDiagram(HDI, { relations: ['foreign-key', 'managed-association', 'unmanaged-association'] });
+  const base = layoutInput(d, 'stepped');
+  const input: LayoutInput = {
+    ...base,
+    edges: base.edges.map((e) => {
+      const ends = d.edges.find((x) => x.id === e.id)!.ends;
+      return {
+        ...e,
+        ...(ends?.source ? { startLabel: { width: 30, height: 14 } } : {}),
+        ...(ends?.target ? { endLabel: { width: 30, height: 14 } } : {}),
+      };
+    }),
+  };
+  const result = computeLayout(await engine(), input);
+  assertPlaced(d, input, result);
+  for (const e of input.edges) {
+    const route = result.edges[e.id];
+    for (const [size, at, end] of [[e.startLabel, route.startLabel, route.points[0]], [e.endLabel, route.endLabel, route.points[route.points.length - 1]]] as const) {
+      assert.equal(at !== undefined, size !== undefined, e.id);
+      if (!at) continue;
+      assert.ok(Math.hypot(at.x - end.x, at.y - end.y) < 60, `${e.id}: beside its end`);
+      for (const n of input.nodes) {
+        const c = result.nodes[n.id];
+        const inside = Math.abs(at.x - c.x) < n.width / 2 && Math.abs(at.y - c.y) < n.height / 2;
+        assert.ok(!inside, `${e.id}: label inside ${n.id}`);
+      }
+    }
+  }
+  // marks at both ends take room at the source end too
+  const heads = computeLayout(await engine(), { ...base, headRoom: 22, edges: base.edges.map((e) => ({ ...e, bothHeads: true as const })) });
+  assertPlaced(d, base, heads);
+});
+
 test('layout: the shipped bundle carries the engine\'s license and lays a diagram out on its own', () => {
   const text = fs.readFileSync(path.join(REPO_ROOT, LAYOUT_PATH), 'utf8');
   assert.match(text, /^\/\*!\n \* The layered layout engine of @mermaid-js\/core 13\.0\.0\.\n \*\n \* The MIT License \(MIT\)\n \*\n \* Copyright \(c\) /);
@@ -498,6 +583,9 @@ test('webview: the page has a strict CSP, loads its scripts in order with the no
     ' nonce="N0NCE" src="https://ext.example/out/src/diagram/webview/diagram-view.js"',
   ]);
   assert.match(html, /<body data-layout="https:\/\/ext\.example\/out\/src\/diagram\/webview\/layout-bundle\.js">/);
+  // the line style of the toolbar
+  assert.match(html, /<select id="lines" aria-label="Lines"><option value="stepped">Stepped<\/option><option value="curved">Curved<\/option><option value="straight">Straight<\/option><\/select>/);
+  assert.match(html, /<select id="cardinality" aria-label="Cardinality"><option value="symbols">Symbols<\/option><option value="text">Text<\/option><\/select>/);
   // a checkbox per node and relation kind
   for (const kind of ['table', 'view', 'tableType', 'function', 'external', 'foreign-key', 'managed-association', 'unmanaged-association', 'view-source']) {
     assert.match(html, new RegExp(`<input type="checkbox" value="${kind}" checked>`));
@@ -541,9 +629,10 @@ test('Mermaid: the text of a small diagram', () => {
       '    }',
       '    legacy__Accounts["legacy::Accounts"]',
       '    stock__Warehouses["stock::Warehouses"]',
-      '    legacy__Accounts }o--o| shop__Customers : "ACCOUNTS_CUSTOMER"',
-      '    shop__Orders }o--|| shop__Customers : "foreign key"',
-      '    shop__Orders }o--o| stock__Warehouses : "ORDERS_WAREHOUSE"',
+      // a foreign key that is not identifying is dashed
+      '    legacy__Accounts }o..o| shop__Customers : "ACCOUNTS_CUSTOMER"',
+      '    shop__Orders }o..|| shop__Customers : "foreign key"',
+      '    shop__Orders }o..o| stock__Warehouses : "ORDERS_WAREHOUSE"',
       '    shop__Orders }o..o| shop__Customers : "TOCUSTOMER"',
       '',
     ].join('\n')
@@ -617,11 +706,19 @@ test('Mermaid: the ends and lines of each relation kind', () => {
     'n__M_B }o..o| n__M_A : "plain"',
     'n__M_B }o--o{ n__M_A : "parts"',
     'n__M_V }o..o{ n__M_B : "reads"',
-    'K }o--o| L : "foreign key"',
-    'K }o--|| L : "foreign key"',
+    'K }o..o| L : "foreign key"',
+    'K }o..|| L : "foreign key"',
     'K }o..o{ L : "L"',
   ]);
   // a source maximum of one; ONE TO ONE gives no minimum
   const one = schemaGraph(indexOf({ 'k.hdbtable': ['hdbtable', 'COLUMN TABLE K (ID INTEGER) WITH ASSOCIATIONS (ONE TO ONE JOIN K AS self ON self.ID = ID)'] }));
   assert.match(diagramToMermaid(selectDiagram(one)), /^ {4}K \|o\.\.o\| K : "SELF"$/m);
+  // an identifying foreign key is solid; a key of the source makes it one to one
+  const keyed = schemaGraph(
+    indexOf({
+      'p.hdbtable': ['hdbtable', 'COLUMN TABLE P (ID INTEGER PRIMARY KEY)'],
+      'x.hdbtable': ['hdbtable', 'COLUMN TABLE X (ID INTEGER PRIMARY KEY, FOREIGN KEY (ID) REFERENCES P)'],
+    })
+  );
+  assert.match(diagramToMermaid(selectDiagram(keyed)), /^ {4}X \|o--\|\| P : "foreign key"$/m);
 });
