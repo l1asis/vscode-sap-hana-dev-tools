@@ -182,6 +182,8 @@ const GREED = 1.05;
 const CORNER = 12;
 /** How close a route may pass a box it does not end at. */
 const CLEARANCE = 4;
+/** The longest step next to an end that a route loses (`database-diagram.md` §4.2, Steps at the ends). */
+const JOG = 10;
 
 export interface RouteOptions {
   readonly routing: 'curved' | 'stepped' | 'straight';
@@ -332,6 +334,9 @@ export function routeArranged(
     side: Side;
     other: Point;
     at?: Point;
+    /** The ends of its side in their order, itself among them, and the room the spread left between them. */
+    list?: End[];
+    room?: number;
   }
   const sideEnds = new Map<string, End[]>();
   const endsOf = new Map<string, [End, End]>();
@@ -366,6 +371,8 @@ export function routeArranged(
       const along = middle + (i - (n - 1) / 2) * pitch;
       end.at =
         side === 'left' ? { x: r.x0, y: along } : side === 'right' ? { x: r.x1, y: along } : side === 'top' ? { x: along, y: r.y0 } : { x: along, y: r.y1 };
+      end.list = list;
+      end.room = pitch;
     });
   }
 
@@ -396,6 +403,65 @@ export function routeArranged(
     }
     const length = Math.max(CLEARANCE + 2, Math.min(margin, free / 2));
     return { x: at.x + n.x * length, y: at.y + n.y * length };
+  };
+  /** The axis along a side: where its ends are spread. */
+  const alongOf = (side: Side): 'x' | 'y' => (side === 'left' || side === 'right' ? 'y' : 'x');
+  /** Whether two sides face each other: a line between them leaves and enters in one direction. */
+  const opposite = (a: Side, b: Side): boolean => NORMAL[a].x === -NORMAL[b].x && NORMAL[a].y === -NORMAL[b].y;
+  /** The room around an end that its neighbours on the side leave, in their order: from `lo` to `hi`. */
+  const roomOf = (end: End, lo: number, hi: number): [number, number] => {
+    const axis = alongOf(end.side);
+    const list = end.list!;
+    const i = list.indexOf(end);
+    if (i > 0) lo = Math.max(lo, list[i - 1].at![axis] + Math.max(end.room!, 1));
+    if (i < list.length - 1) hi = Math.min(hi, list[i + 1].at![axis] - Math.max(end.room!, 1));
+    return [lo, hi];
+  };
+
+  // ends that meet (§6.3): the two ends of a line between facing sides that overlap move to one place, when the
+  // straight line there is clear; the lines in their order, each seeing where the ends before it went
+  for (const e of routable) {
+    if (e.from === e.to) continue;
+    const [s, t] = endsOf.get(e.id)!;
+    if (!opposite(s.side, t.side)) continue;
+    const axis = alongOf(s.side);
+    const [sr, tr] = [rects.get(e.from)!, rects.get(e.to)!];
+    const [lo0, hi0] = axis === 'y' ? [Math.max(sr.y0, tr.y0), Math.min(sr.y1, tr.y1)] : [Math.max(sr.x0, tr.x0), Math.min(sr.x1, tr.x1)];
+    const [lo1, hi1] = roomOf(s, lo0 + CORNER, hi0 - CORNER);
+    const [lo, hi] = roomOf(t, lo1, hi1);
+    if (lo > hi) continue;
+    const v = Math.min(hi, Math.max(lo, (s.at![axis] + t.at![axis]) / 2));
+    const sa = { ...s.at!, [axis]: v };
+    const ta = { ...t.at!, [axis]: v };
+    if (!clear(stubOf(sa, s.side), stubOf(ta, t.side))) continue;
+    s.at = sa;
+    t.at = ta;
+  }
+
+  /**
+   * The route from `end` (its first point) without the small step next to that end (§6.3 Steps at the ends): a leg off
+   * the side, a step across of at most `JOG`, and a leg on in the same direction become one leg, when the end stays
+   * 12 pixels from the corners and the room of the spread from the other ends of its side, and the new leg is clear.
+   */
+  const straighten = (points: Point[], end: End, box: Rect): Point[] => {
+    if (points.length < 4) return points;
+    const [p0, p1, p2, p3] = points;
+    const along = alongOf(end.side);
+    const across = along === 'y' ? 'x' : 'y';
+    const flat = (a: Point, b: Point, axis: 'x' | 'y'): boolean => Math.abs(a[axis] - b[axis]) < 0.5;
+    if (!flat(p0, p1, along) || !flat(p1, p2, across) || !flat(p2, p3, along)) return points;
+    if (Math.sign(p3[across] - p2[across]) !== Math.sign(p1[across] - p0[across])) return points;
+    const step = Math.abs(p2[along] - p1[along]);
+    if (step < 0.5 || step > JOG) return points;
+    const to = p2[along];
+    const [lo, hi] = along === 'y' ? [box.y0 + CORNER, box.y1 - CORNER] : [box.x0 + CORNER, box.x1 - CORNER];
+    if (to < lo || to > hi) return points;
+    if (end.list!.some((q) => q !== end && Math.abs(q.at![along] - to) < Math.max(end.room!, 1))) return points;
+    const at = { ...p0, [along]: to };
+    const n = NORMAL[end.side];
+    if (!clear({ x: at.x + n.x * CLEARANCE, y: at.y + n.y * CLEARANCE }, p2)) return points;
+    end.at = at;
+    return simplify([at, ...points.slice(2)]);
   };
 
   // the tracks: the lines at the margin around every box, those closer than a few pixels taken as one
@@ -616,6 +682,14 @@ export function routeArranged(
     // straight across when the two ends face each other on one line; else near the two ends first, then anywhere
     const facing = out.x === into.x && out.y === into.y && (out.x !== 0 ? from.y === to.y && (to.x - from.x) * out.x > 0 : from.x === to.x && (to.y - from.y) * out.y > 0);
     let path: Point[] | undefined = facing && clear(from, to) ? [from, to] : undefined;
+    if (!path && opposite(s.side, t.side)) {
+      // one step across, in the middle of the gap between the two sides
+      const across = alongOf(s.side) === 'y' ? 'x' : 'y';
+      const middle = (s.at![across] + t.at![across]) / 2;
+      const a = { ...from, [across]: middle };
+      const b = { ...to, [across]: middle };
+      if (clear(from, a) && clear(a, b) && clear(b, to)) path = [from, a, b, to];
+    }
     path ??= search(from, out, to, into, windowAround(from, to, WINDOW), WINDOW_STEPS) ?? search(from, out, to, into, [0, nx - 1, 0, ny - 1], MAX_STEPS);
     if (!path) {
       // two bends, straight across from side to side
@@ -630,7 +704,9 @@ export function routeArranged(
         path = [from, { x: from.x, y: my }, { x: to.x, y: my }, to];
       }
     }
-    const points = simplify([s.at!, ...path, t.at!]);
+    let points = simplify([s.at!, ...path, t.at!]);
+    points = straighten(points, s, rects.get(e.from)!);
+    points = straighten([...points].reverse(), t, rects.get(e.to)!).reverse();
     remember(points);
     routes[e.id] = { points, label: middleOf(points) };
   }
