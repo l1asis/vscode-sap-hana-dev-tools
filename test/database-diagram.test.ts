@@ -930,8 +930,13 @@ test('layout: a box whose columns open or close stays where it was on the screen
   const wide = { x: 0, y: 0, width: 460, height: 50 };
   assert.deepEqual(onPanel(anchoredView({ x: 0, y: 0, k: 1 }, wide, { x: 700, y: 100 }, panel), wide).slice(0, 2), [540, 100]);
   assert.deepEqual(onPanel(anchoredView({ x: 0, y: 0, k: 3 }, wide, { x: 300, y: 100 }, panel), wide).slice(0, 2), [ANCHOR_MARGIN, 100]);
-  // a corner already outside the panel moves no further
-  assert.deepEqual(onPanel(anchoredView({ x: 0, y: 0, k: 1 }, tall, { x: -30, y: -40 }, panel), tall).slice(0, 2), [-30, -40]);
+  // a box that fits but whose corner is outside the panel comes wholly into view: a list closed far below its header
+  const closed = { x: 0, y: 0, width: 200, height: 86 };
+  assert.deepEqual(onPanel(anchoredView({ x: 0, y: 0, k: 1 }, closed, { x: 50, y: -392 }, panel), closed), [50, ANCHOR_MARGIN, 250, ANCHOR_MARGIN + 86]);
+  assert.deepEqual(onPanel(anchoredView({ x: 0, y: 0, k: 1 }, closed, { x: -30, y: 560 }, panel), closed), [ANCHOR_MARGIN, 514, 208, 600]);
+  // a box that does not fit, whose corner is outside or nearer than the margin: that corner moves no further
+  assert.deepEqual(onPanel(anchoredView({ x: 0, y: 0, k: 1 }, longer, { x: 50, y: -40 }, panel), longer).slice(0, 2), [50, -40]);
+  assert.deepEqual(onPanel(anchoredView({ x: 0, y: 0, k: 1 }, longer, { x: 50, y: 3 }, panel), longer).slice(0, 2), [50, 3]);
   // a box that fits stays exactly where it was
   const small = { x: 5, y: 5, width: 150, height: 60 };
   assert.deepEqual(onPanel(anchoredView({ x: 0, y: 0, k: 1 }, small, { x: 400, y: 200 }, panel), small).slice(0, 2), [400, 200]);
