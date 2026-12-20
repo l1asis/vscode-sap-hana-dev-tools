@@ -9,8 +9,8 @@ import * as path from 'node:path';
 import * as zlib from 'node:zlib';
 import * as vscode from 'vscode';
 import type { Diagram } from '../../src/diagram/database-diagram';
-// the module the extension runs: the test hands its panel the messages of a click
-import { panelMessage } from '../../src/diagram/vscode-diagram';
+// the module the extension runs: the test hands its panel the messages of a click, and hears what its views send
+import { onDiagramMessage, panelMessage } from '../../src/diagram/vscode-diagram';
 import { eventually, test } from './harness';
 
 const root = (): vscode.Uri => {
@@ -199,8 +199,51 @@ test('database diagram: Export draws a PNG in the webview, twice the size of the
   }
 });
 
+/** The last `history` that a view of `mode` sent its webview: Undo and Redo, as the toolbar shows them. */
+function watchHistory(mode: 'panel' | 'file'): { last(): string | undefined; dispose(): void } {
+  let last: string | undefined;
+  const listener = onDiagramMessage((m, from) => {
+    if (m.type === 'history' && from === mode) last = `undo ${m.undo ? 'on' : 'off'}, redo ${m.redo ? 'on' : 'off'}`;
+  });
+  return { last: () => last, dispose: () => listener.dispose() };
+}
+
+test('database diagram: Undo and Redo of the panel act only when its history has an arrangement for them', async () => {
+  // a new panel
+  await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+  const history = watchHistory('panel');
+  try {
+    await openDiagram();
+    // the webview asks for the diagram once it is ready
+    await eventually(() => assert.equal(history.last(), 'undo off, redo off'));
+    const edit = (): Promise<boolean> => panelMessage({ type: 'edit', edit: { kind: 'autoLayout' }, placed: {} });
+    await edit();
+    assert.equal(history.last(), 'undo on, redo off');
+    await panelMessage({ type: 'undo' });
+    assert.equal(history.last(), 'undo off, redo on');
+    // nothing to undo: the key changes nothing
+    await panelMessage({ type: 'undo' });
+    assert.equal(history.last(), 'undo off, redo on');
+    await edit();
+    assert.equal(history.last(), 'undo on, redo off');
+    await edit();
+    await panelMessage({ type: 'undo' });
+    assert.equal(history.last(), 'undo on, redo on');
+    await panelMessage({ type: 'redo' });
+    assert.equal(history.last(), 'undo on, redo off');
+    // another diagram in the panel starts a new history
+    await openDiagram();
+    assert.equal(history.last(), 'undo off, redo off');
+  } finally {
+    history.dispose();
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+  }
+});
+
 test('database diagram: Save Diagram writes the shown objects to a file and opens it in the diagram editor', async () => {
   await openDiagram();
+  // VS Code undoes the file's text: its editor keeps Undo and Redo on
+  const history = watchHistory('file');
   // outside any src/ folder: the HDI Deployer would deploy a file there
   const target = fileUri('diagrams/orders.hanadiagram.json');
   fs.mkdirSync(path.dirname(target.fsPath), { recursive: true });
@@ -218,9 +261,11 @@ test('database diagram: Save Diagram writes the shown objects to a file and open
         .find((i): i is vscode.TabInputCustom => i instanceof vscode.TabInputCustom && i.uri.toString() === target.toString());
       assert.equal(input?.viewType, 'hanasql.databaseDiagramFile');
     });
+    await eventually(() => assert.equal(history.last(), 'undo on, redo on'));
     // the panel closed: there is no diagram to save
     assert.equal(await vscode.commands.executeCommand('hanasql.saveDatabaseDiagram', target), undefined);
   } finally {
+    history.dispose();
     await vscode.commands.executeCommand('workbench.action.closeAllEditors');
     // the index test that follows checks that no file of the workspace is open
     await eventually(() => assert.ok(!vscode.workspace.textDocuments.some((d) => d.uri.toString() === target.toString()), 'the diagram file is closed'), 60_000);
