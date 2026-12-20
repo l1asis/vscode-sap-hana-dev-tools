@@ -140,6 +140,8 @@ The toolbar's **View** and **Arrange** buttons (`aria-pressed`) choose what the 
 | Click a header, a column row or a line | Shows it in a preview editor; the diagram keeps the focus (`database-diagram.md` §4.6) | A header or a row selects the box alone; `Ctrl`/`Cmd` adds it or takes it away. A line shows its declaration, as in View. |
 | Click a group title | — | Selects its boxes (`Ctrl`/`Cmd` adds them) |
 | Click the background | — | Clears the selection |
+| `Shift`+drag on the background | Pans | Draws a selection rectangle (below); `Ctrl`/`Cmd`+`Shift`+drag adds |
+| `Ctrl`/`Cmd`+`A` | — | Selects every shown box |
 | Double-click a box, a row or a line | Opens the object, the column or the declaration in a kept editor, which takes the focus (`database-diagram.md` §4.6) | The same |
 | Double-click a group title | — | Renames the group |
 | `Enter` on a box | Opens the object, as a double-click does | The same |
@@ -152,7 +154,7 @@ Switching to View clears the selection. **Undo**, **Redo** and **Save Diagram…
 
 | Action | Mouse | Key | Edit |
 | :--- | :--- | :--- | :--- |
-| Select | Click a box; `Ctrl`/`Cmd`+click adds it or takes it away; click a group title for its boxes | Arrow keys, `Ctrl`/`Cmd`+`Space`; `Enter` on a group title | none; `Escape` or a click on the background clears the selection |
+| Select | Click a box; `Ctrl`/`Cmd`+click adds it or takes it away; click a group title for its boxes; `Shift`+drag a rectangle on the background | Arrow keys, `Ctrl`/`Cmd`+`Space`; `Enter` on a group title; `Ctrl`/`Cmd`+`A` selects every shown box | none; `Escape` or a click on the background clears the selection |
 | Move | Drag a box (all selected boxes when it is selected), or a group title (its boxes) | `Alt`+`Arrow` moves the selection by 10 pixels (`Alt`+`Shift`+`Arrow`: 1) | `x`, `y` of the moved objects (§4.2) |
 | Hide | **Hide** | `Delete`, `H` | `hidden`; on a missing box, its entry is removed |
 | Show hidden objects | **Show Hidden (n)** | — | `hidden` removed from every object |
@@ -165,6 +167,8 @@ Switching to View clears the selection. **Undo**, **Redo** and **Save Diagram…
 | Undo, Redo | **Undo**, **Redo** | `Ctrl`/`Cmd`+`Z`, `Ctrl`/`Cmd`+`Shift`+`Z`, `Ctrl`+`Y` | §4.4 |
 
 The actions of this table, but Undo and Redo, are Arrange mode's. The selection actions apply to the selected boxes, else to the box that has the keyboard focus; their buttons show, after `<n> selected`, while there is one. A drag of 4 pixels or less is a click.
+
+**Selection rectangle.** In Arrange mode, `Shift`+drag that starts outside the boxes and the group titles draws a rectangle from the press to the pointer; a plain drag there still pans. The rectangle is drawn in `focusBorder` with a light fill of the same color, and the boxes it holds are marked while it is drawn. On release it selects the shown boxes that lie wholly inside it, by their drawn frames (a box with its columns collapsed by its smaller frame, a box in a group by its own frame, not the group's): alone, or added to the selection with `Ctrl`/`Cmd` held at the press. A box the rectangle only cuts is not selected. The selection no longer holds a group (§6.4). `Escape` during the drag removes the rectangle and leaves the selection as it was. Near the edge of the panel the view does not scroll; zoom out first to reach farther boxes. **Select All** (`Ctrl`/`Cmd`+`A` on the diagram) selects every shown box, the missing ones (§3.3) among them; hidden objects are no boxes and stay out.
 
 ### 4.2 Positions
 
@@ -239,7 +243,7 @@ A group is drawn behind the lines: a frame around its shown boxes with 12 pixels
 | :--- | :--- | :--- |
 | `diagram-file.ts` | `database-diagram.ts` (pure) | `DIAGRAM_FILE_SUFFIX`, `DiagramFile`, `parseDiagramFile`, `stringifyDiagramFile`, `emptyDiagramFile`, `nodeKeys`, `resolveDiagramFile`, `syncObjects`, the edit functions |
 | `route.ts` | none (pure) | `placeNewBoxes`, `routeArranged` |
-| `layout.ts` | `route.ts` | `computeLayout`: the layered layout or the arranged one (§6.1) |
+| `layout.ts` | `route.ts` | `computeLayout`: the layered layout or the arranged one (§6.1); `boxFrames` and `pickBoxes`: the boxes a selection rectangle or Select All selects (§4.1), which the bundle hands the webview |
 
 ---
 
@@ -259,6 +263,7 @@ A group is drawn behind the lines: a frame around its shown boxes with 12 pixels
 - **Keys:** with and without a schema, external nodes, repeated keys with locations and numbers.
 - **Reconciliation:** on a changed index: a removed object is missing and drawn at its place, a hidden missing one counted only; a renamed object is missing and its new name a new object; a new table in the filtered folder is shown without a position; a twin added or removed keeps the place of the saved one; hidden objects are not shown, counted or expanded through; groups list their shown members; focus and expanded keys.
 - **Edits:** each action of §4.1, the positions of §4.2, and what a write keeps (§3.4).
+- **Selection:** a rectangle drawn from any corner selects the boxes wholly inside it and not one it cuts; a box in a group by its own frame, inside the group's frame or not; a box with its columns collapsed by its smaller frame; adding keeps the selection and selects a box once; Select All selects the shown boxes, a missing one among them, and no hidden object.
 - **Layout:** the layout of `database-diagram.md` §4.2 keeps a group's boxes inside its frame, in one part with the boxes related to them; an arranged diagram keeps every box at its position, places a new box next to its neighbour without overlap and boxes without placed neighbours in a row, routes every stepped line around the boxes with right angles, leaves and enters on the sides of §6.3, loops a self-reference, places the label and end texts outside the boxes, draws straight and curved lines, and spans negative positions.
 
 `test/host/database-diagram.test.ts`, in a VS Code extension host: Save Diagram with a target writes the file of the shown objects and opens it in the diagram editor, whose `history` has both Undo and Redo. Undo and Redo of the panel (§4.4), as the `history` it sends: a new panel has neither; an edit gives Undo; undoing it gives Redo and takes Undo away; a new edit takes Redo away; another diagram in the panel has neither.

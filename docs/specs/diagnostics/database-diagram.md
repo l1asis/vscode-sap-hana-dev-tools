@@ -264,7 +264,7 @@ A composition also has a filled diamond at its source, and a mark of its source 
 | Double-click a box, a column row or a line (both modes) | Opens what a click shows; a double-click on a box outside its rows opens the object. |
 | Click `+<n>` | Expands the node (§3.3). |
 | Click `▸ … more columns` / `▴ fewer columns` | Shows all columns or the first 10, and lays the diagram out again. |
-| Drag | Pans; in Arrange mode a drag on a box or a group title moves it (`database-diagram-file.md` §4.1). A drag of more than 4 pixels shows and opens nothing, also when it is one press of a double-click. |
+| Drag | Pans; in Arrange mode a drag on a box or a group title moves it, and `Shift`+drag elsewhere draws a selection rectangle (`database-diagram-file.md` §4.1). A drag of more than 4 pixels shows and opens nothing, also when it is one press of a double-click. |
 | View, Arrange, Hide, Columns, Group…, Ungroup, Auto Layout, Show Hidden, Remove Missing, Undo, Redo, Save Diagram… | `database-diagram-file.md` §4, §5. |
 | Wheel | Zooms around the pointer, 5 % – 400 %. |
 | Fit, `+`, `−` buttons | Fit (at most 125 %), zoom in and out by 20 %. |
@@ -410,7 +410,7 @@ The diagram also needs `hanasql.sql.workspaceIndex` (`workspace-index.md` §4.3)
 | Module | Imports | Exports |
 | :--- | :--- | :--- |
 | `database-diagram.ts` | the index (pure) | `schemaGraph`, `selectDiagram`, `diagramFolders`, `nodesOfFile`, `diagramToMermaid`, `exportFormat`, `pngSize`, `cardinalityText`; the model types; `NODE_KINDS`, `RELATION_KINDS`, `DEFAULT_MAX_NODES`, `PNG_SCALE`, `PNG_MAX_SIDE`, `PNG_MAX_PIXELS` |
-| `layout.ts` | none (pure) | `computeLayout(engine, input)`, `startLayoutWorker`, the types of `LayoutModule`; the engine comes from the caller: the bundle, or the tests |
+| `layout.ts` | none (pure) | `computeLayout(engine, input)`, `startLayoutWorker`, `boxFrames`, `pickBoxes` (`database-diagram-file.md` §4.1), the types of `LayoutModule`; the engine comes from the caller: the bundle, or the tests |
 | `scripts/build-diagram-layout.js` | esbuild, `@mermaid-js/core` (development) | `out/src/diagram/webview/layout-bundle.js` |
 | `page.ts` | `database-diagram.ts` (pure) | `diagramPage({ cspSource, nonce, resource })`: the HTML of §4.1 and the toolbar of §4.8; `LAYOUT_PATH`, `CODICONS_PATH`, `DIAGRAM_ICON` (the light and dark tab icons) |
 | `protocol.ts` | types only | `ToWebview`, `FromWebview`, `DiagramFilter` |
