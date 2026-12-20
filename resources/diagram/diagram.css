@@ -9,6 +9,9 @@
   --kind-view: var(--vscode-charts-green, #89d185);
   --kind-tableType: var(--vscode-charts-yellow, #cca700);
   --kind-function: var(--vscode-charts-purple, #b180d7);
+  /* a view of the database catalog: what the workspace reads, not what it defines (§4.3) */
+  --kind-systemView: var(--vscode-descriptionForeground, #8b8b8b);
+  --system-border: var(--kind-systemView);
   --box-background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
   --box-border: var(--vscode-editorWidget-border, var(--vscode-panel-border, rgba(136, 136, 136, 0.5)));
   --line-width: 1.5px;
@@ -17,6 +20,7 @@
 body.vscode-high-contrast,
 body.vscode-high-contrast-light {
   --box-border: var(--vscode-contrastBorder, currentColor);
+  --system-border: var(--box-border);
   --line-width: 2px;
 }
 
@@ -231,6 +235,15 @@ body.vscode-high-contrast-light .toolbar button:hover:enabled {
 
 .kind-function .node-stripe {
   fill: var(--kind-function);
+}
+
+.kind-systemView .node-stripe {
+  fill: var(--kind-systemView);
+}
+
+.kind-systemView .node-body {
+  fill: var(--vscode-editor-background);
+  stroke: var(--system-border);
 }
 
 .kind-external .node-stripe {

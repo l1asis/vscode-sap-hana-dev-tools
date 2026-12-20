@@ -1,7 +1,7 @@
 /**
- * The database diagram: the tables, views, table types and CDS entities of the workspace schema index and the
- * relations between them, as nodes and edges; the part of them a diagram shows; and its Mermaid `erDiagram` text.
- * Pure: imports no `vscode` API, so a command-line tool can draw the same diagram.
+ * The database diagram: the tables, views, table types and CDS entities of the workspace schema index, the system
+ * views they read, and the relations between them, as nodes and edges; the part of them a diagram shows; and its
+ * Mermaid `erDiagram` text. Pure: imports no `vscode` API, so a command-line tool can draw the same diagram.
  * Spec: docs/specs/diagnostics/database-diagram.md §2 – §3, §5.2.
  */
 import {
@@ -16,11 +16,15 @@ import {
   type ResolvedRelation,
   type SchemaIndex,
 } from '../analyzer/schema-index';
+import type { SystemView } from '../analyzer/query-columns';
 
-export type DiagramNodeKind = 'table' | 'view' | 'tableType' | 'function' | 'external';
+export type DiagramNodeKind = 'table' | 'view' | 'tableType' | 'function' | 'systemView' | 'external';
 
 /** Every node kind, in the order of the filter (§3.2). */
-export const NODE_KINDS: readonly DiagramNodeKind[] = ['table', 'view', 'tableType', 'function', 'external'];
+export const NODE_KINDS: readonly DiagramNodeKind[] = ['table', 'view', 'tableType', 'function', 'systemView', 'external'];
+
+/** A system view or an external node: an object that no file of the workspace defines (§2.3, §2.6, §3.3). */
+export const outsideWorkspace = (n: { readonly kind: DiagramNodeKind }): boolean => n.kind === 'external' || n.kind === 'systemView';
 /** Every relation kind, in the order of the filter (§3.2). */
 export const RELATION_KINDS: readonly RelationKind[] = ['foreign-key', 'managed-association', 'unmanaged-association', 'view-source'];
 /** The most objects one diagram shows, unless `hanasql.diagram.maxNodes` says otherwise (§3.4). */
@@ -45,7 +49,7 @@ export interface DiagramNode {
   readonly kind: DiagramNodeKind;
   /** The title of the box: the name after the namespace. */
   readonly label: string;
-  /** The name with its namespace; an external object also with its schema. Name filter, search and Mermaid alias. */
+  /** The name with its namespace; a system view or external object also with its schema. Name filter, search and Mermaid alias. */
   readonly fullName: string;
   /** What the object is (§2.1): `table`, `CDS entity`, `calculation view`, `system view`, ... */
   readonly detail: string;
@@ -60,7 +64,7 @@ export interface DiagramNode {
   readonly columnsComplete: boolean;
   /** An object of a script that a statement may drop or change. */
   readonly uncertain?: true;
-  /** The defining file's URI; absent for an external object. */
+  /** The defining file's URI; absent for a system view and an external object other than a synonym. */
   readonly file?: string;
   /** The path shown for the file and matched by the folder filter. */
   readonly location?: string;
@@ -293,9 +297,6 @@ export function schemaGraph(index: SchemaIndex, options: GraphOptions = {}): Sch
       const target = t ? [t.database, t.schema, t.object].filter((p) => p !== undefined).join('.') : '';
       detail = 'synonym';
       note = target ? `Its target ${target} is not in the workspace.` : 'Its target is not known.';
-    } else if (index.systemView(ref)) {
-      detail = 'system view';
-      note = 'A view of the database catalog.';
     } else if (ref.schema === REPOSITORY_SCHEMA) {
       detail = 'repository view';
       note = 'No calculation view of the workspace has this name.';
@@ -319,8 +320,40 @@ export function schemaGraph(index: SchemaIndex, options: GraphOptions = {}): Sch
     return id;
   };
 
+  /** A view of the reference catalogs, one node however the files name it (§2.6). */
+  const addSystemView = (view: SystemView): string => {
+    const fullName = `${view.schema}.${view.view}`;
+    const id = `system:${fullName}`;
+    if (nodes.has(id)) return id;
+    const columns = (view.result?.columns ?? []).map((c): DiagramColumn => ({ name: c.name, type: c.type || c.sqlType || '' }));
+    const known = columns.length > 0;
+    nodes.set(id, {
+      id,
+      kind: 'systemView',
+      label: view.view,
+      fullName,
+      detail: 'system view',
+      schema: view.schema,
+      columns,
+      columnsComplete: known,
+      title: [
+        fullName,
+        'system view',
+        known ? `${columns.length} column${columns.length === 1 ? '' : 's'}` : 'The columns are not known.',
+        'A view of the database catalog.',
+      ].join('\n'),
+    });
+    return id;
+  };
+
+  /** The system view that an unresolved end stands for: by its name, or as the target of the synonym it ends at (§2.6). */
+  const systemViewOf = (o: IndexedObject | undefined, ref: ObjectReference): SystemView | undefined =>
+    !o ? index.systemView(ref) : o.kind === 'synonym' ? index.synonymView(o) : undefined;
+
   /** The node of an end of a relation. */
   const endOf = (o: IndexedObject | undefined, ref: ObjectReference, written: string): string => {
+    const view = systemViewOf(o, ref);
+    if (view) return addSystemView(view);
     if (!o) return addExternal(ref, written);
     if (o.kind === 'synonym') return addExternal(ref, written, o);
     if (objectKinds.has(o.kind)) return addObject(o, o.kind as DiagramNodeKind);
@@ -338,6 +371,8 @@ export function schemaGraph(index: SchemaIndex, options: GraphOptions = {}): Sch
     const external = 'source' in r.relation ? (r.relation as ExternalRelation) : undefined;
     const from = endOf(r.source, external?.source ?? r.relation.target, external ? refText(external.source) : r.relation.written);
     const to = endOf(r.target, r.relation.target, r.relation.written);
+    // the synonym that leads to a system view is passed on the way, as those before it (§2.4)
+    const via = r.target?.kind === 'synonym' && nodes.get(to)!.kind === 'systemView' ? [...r.via, r.target] : r.via;
     const file = external?.file ?? r.source?.file ?? '';
     let id = `${from}->${to}#${r.relation.kind}#${r.relation.start}`;
     for (let n = 2; edgeIds.has(id); n++) id = `${from}->${to}#${r.relation.kind}#${r.relation.start}#${n}`;
@@ -363,7 +398,7 @@ export function schemaGraph(index: SchemaIndex, options: GraphOptions = {}): Sch
       ...(identifying ? { identifying: true as const } : {}),
       ...(r.relation.composition ? { composition: true as const } : {}),
       ...(r.uncertain ? { uncertain: true as const } : {}),
-      title: edgeTitle(r, fromNode, nodes.get(to)!, ends, identifying),
+      title: edgeTitle(r, via, fromNode, nodes.get(to)!, ends, identifying),
       file,
       start: r.relation.start,
       end: r.relation.end,
@@ -411,6 +446,7 @@ function relationEnds(
 /** The tooltip of a line (§2.4). */
 function edgeTitle(
   r: ResolvedRelation,
+  via: readonly IndexedObject[],
   from: DiagramNode,
   to: DiagramNode,
   ends: { source?: RelationEnd; target?: RelationEnd },
@@ -443,7 +479,7 @@ function edgeTitle(
     lines.push(`Cardinality: ${ends.source?.text ?? 'not declared'} to ${ends.target?.text ?? 'not declared'}`);
     if (identifying) lines.push('Identifying: its columns are part of the key.');
   }
-  if (r.via.length > 0) lines.push(`Through the synonym${r.via.length > 1 ? 's' : ''} ${r.via.map((s) => s.name).join(', ')}`);
+  if (via.length > 0) lines.push(`Through the synonym${via.length > 1 ? 's' : ''} ${via.map((s) => s.name).join(', ')}`);
   if (r.uncertain) lines.push('Several objects of the name have different columns; the line leads to the first.');
   return lines.join('\n');
 }
@@ -499,31 +535,34 @@ export function selectDiagram(graph: SchemaGraph, scope: DiagramScope = {}, limi
     for (const id of focus) chosen.add(id);
   } else {
     for (const n of graph.nodes) {
-      if (n.kind === 'external' || !kinds.has(n.kind) || hidden.has(n.id) || !inFolder(n, folder)) continue;
+      if (outsideWorkspace(n) || !kinds.has(n.kind) || hidden.has(n.id) || !inFolder(n, folder)) continue;
       if (name && !n.fullName.toLowerCase().includes(name)) continue;
       chosen.add(n.id);
     }
   }
   const base = new Set(chosen);
-  // the neighbours of the focus and of each expanded node, also of a node that an expansion brought in
+  // system views and external objects next to a shown node come with it
+  const withOutside = (id: string): void => {
+    for (const n of neighbours.get(id) ?? []) if (outsideWorkspace(byId.get(n)!)) chosen.add(n);
+  };
+  for (const id of base) withOutside(id);
+  // the neighbours of the focus and of each expanded node, also of a node that an expansion brought in; a system
+  // view that came with a shown node expands to the other objects that read it
   const expanded = [...(focus ?? []), ...(scope.expanded ?? [])];
   for (let grew = true; grew; ) {
     grew = false;
     for (const id of expanded) {
       if (!chosen.has(id)) continue;
       for (const n of neighbours.get(id) ?? []) {
-        if (byId.get(n)!.kind === 'external' || chosen.has(n)) continue;
+        if (chosen.has(n)) continue;
         chosen.add(n);
+        withOutside(n);
         grew = true;
       }
     }
   }
-  // external objects next to a shown node come with it
-  for (const id of [...chosen]) {
-    for (const n of neighbours.get(id) ?? []) if (byId.get(n)!.kind === 'external') chosen.add(n);
-  }
 
-  const count = [...chosen].filter((id) => byId.get(id)!.kind !== 'external').length;
+  const count = [...chosen].filter((id) => !outsideWorkspace(byId.get(id)!)).length;
   if (count > limit) return { nodes: [], edges: [], tooMany: { count, limit } };
 
   const focusSet = new Set(focus ?? []);
@@ -535,7 +574,7 @@ export function selectDiagram(graph: SchemaGraph, scope: DiagramScope = {}, limi
       return {
         ...n,
         ...(focusSet.has(n.id) ? { focus: true as const } : {}),
-        ...(!focus && n.kind !== 'external' && !base.has(n.id) ? { context: true as const } : {}),
+        ...(!focus && !outsideWorkspace(n) && !base.has(n.id) ? { context: true as const } : {}),
         hidden,
       };
     });
@@ -573,8 +612,11 @@ function targetMarker(end: RelationEnd | undefined): string {
   return min >= 1 ? '||' : 'o|';
 }
 
-/** The Mermaid `erDiagram` text of a diagram (§5.2). */
-export function diagramToMermaid(diagram: Diagram): string {
+/**
+ * The Mermaid `erDiagram` text of a diagram (§5.2). `columns`: the columns each box shows, by node id, as the user chose
+ * them (`database-diagram-file.md` §2.1); a system view writes its columns only when its box shows them all.
+ */
+export function diagramToMermaid(diagram: Diagram, columns: Readonly<Record<string, 'all' | 'none'>> = {}): string {
   const lines = ['erDiagram'];
   const ids = new Map<string, string>();
   const used = new Set<string>();
@@ -585,7 +627,7 @@ export function diagramToMermaid(diagram: Diagram): string {
     used.add(id);
     ids.set(n.id, id);
     const alias = id === n.fullName ? '' : `["${mermaidText(n.fullName)}"]`;
-    if (n.columns.length === 0) {
+    if (n.columns.length === 0 || (n.kind === 'systemView' && columns[n.id] !== 'all')) {
       lines.push(`    ${id}${alias}`);
       continue;
     }

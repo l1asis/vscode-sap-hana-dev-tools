@@ -7,7 +7,7 @@
 import type { RelationKind } from '../../analyzer/schema-index';
 import type { Diagram, DiagramEdge, DiagramNodeKind, RelationEnd, ShownNode } from '../database-diagram';
 import type { BoxPick, Frame, LayoutInput, LayoutModule, LayoutResult, Point } from '../layout';
-import type { ColumnsChoice, DiagramArrangement, DiagramEdit, DiagramFilter, DiagramStyle, FromWebview, ToWebview } from '../protocol';
+import type { BoxAnchor, ColumnsChoice, DiagramArrangement, DiagramEdit, DiagramFilter, DiagramStyle, FromWebview, ToWebview } from '../protocol';
 
 interface VsCodeApi {
   postMessage(message: FromWebview): void;
@@ -43,7 +43,7 @@ interface Box {
   readonly width: number;
   readonly height: number;
   readonly rows: number;
-  /** A long list that shows its first columns. */
+  /** A long list that shows its first columns, or a system view that shows none (§4.3). */
   readonly collapsed: boolean;
   readonly markers: number;
   /** The columns the user chose to show. */
@@ -131,7 +131,8 @@ interface Box {
     }
     return out;
   }
-  const edit = (e: DiagramEdit): void => post({ type: 'edit', edit: e, placed: placedPositions() });
+  /** Sends an edit; `anchor`: the box it should leave where it is on the screen (§4.5). */
+  const edit = (e: DiagramEdit, anchor?: BoxAnchor): void => post({ type: 'edit', edit: e, placed: placedPositions(), ...(anchor ? { anchor } : {}) });
 
   // -------------------------------------------------------------------------
   // layout, off the UI thread when a worker can start (§4.2)
@@ -221,9 +222,14 @@ interface Box {
     hidden: 0,
   });
 
-  /** The columns a box shows (§4.3): all, none, or the first of a long list. */
+  /** A box whose columns open and close (§4.3): a long list, or a system view with columns. */
+  const foldable = (n: ShownNode): boolean => n.columns.length > COLLAPSE_OVER || (n.kind === 'systemView' && n.columns.length > 0);
+  /** The columns a closed box shows: the first of a long list, none of a system view. */
+  const firstRows = (n: ShownNode): number => (n.kind === 'systemView' ? 0 : COLLAPSED_ROWS);
+
+  /** The columns a box shows (§4.3): all, none, or its first ones. */
   const shownColumns = (n: ShownNode, choice: ColumnsChoice | undefined): ShownNode['columns'] =>
-    choice === 'none' ? [] : choice === 'all' || n.columns.length <= COLLAPSE_OVER ? n.columns : n.columns.slice(0, COLLAPSED_ROWS);
+    choice === 'none' ? [] : choice === 'all' || !foldable(n) ? n.columns : n.columns.slice(0, firstRows(n));
 
   /** The size of each box, from its texts and the rows it shows (§4.3). */
   function sizeBoxes(d: Diagram): void {
@@ -236,14 +242,14 @@ interface Box {
       const markers = Math.max(0, ...shown.map((c) => (markerText(c) ? widthOf(markerText(c), fonts.marker) + MARKER_GAP : 0)));
       for (const c of shown) width = Math.max(width, markers + widthOf(c.name, fonts.name) + 18 + widthOf(c.type, fonts.type));
       const open = choice !== 'none';
-      const extra = (open && n.columns.length > COLLAPSE_OVER ? 1 : 0) + (open && n.kind !== 'external' && !n.columnsComplete ? 1 : 0);
+      const extra = (open && foldable(n) ? 1 : 0) + (open && n.kind !== 'external' && !n.columnsComplete ? 1 : 0);
       const rows = shown.length + extra;
       boxes.set(n.id, {
         node: n,
         width: Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.ceil(width) + 2 * PAD)),
         height: HEADER_HEIGHT + (rows > 0 ? rows * ROW_HEIGHT + 8 : 0),
         rows,
-        collapsed: choice === undefined && n.columns.length > COLLAPSE_OVER,
+        collapsed: choice === undefined && foldable(n),
         markers,
         ...(choice ? { choice } : {}),
         ...(missing ? { missing: true as const } : {}),
@@ -450,7 +456,10 @@ interface Box {
     text(n.label, { class: 'node-title', x: PAD, y: 20 }, header);
     text(detailText(n), { class: 'node-detail', x: PAD, y: 35 }, header);
     header.addEventListener('click', (ev) => {
-      if (ev.detail < 2) post({ type: 'open', id, preview: true });
+      if (ev.detail >= 2) return;
+      // a system view has no file to show: its header opens and closes its columns (§4.6)
+      if (n.kind === 'systemView' && foldable(n)) toggleAllColumns(id);
+      else post({ type: 'open', id, preview: true });
     });
 
     if (n.hidden > 0) {
@@ -482,13 +491,14 @@ interface Box {
       });
       rowY += ROW_HEIGHT;
     }
-    if (n.columns.length > COLLAPSE_OVER) {
+    if (foldable(n)) {
       const more = el('g', { class: 'row more', transform: `translate(0,${rowY})`, role: 'button' }, g);
       el('rect', { class: 'hit', width: box.width, height: ROW_HEIGHT }, more);
-      text(box.collapsed ? `▸ ${n.columns.length - COLLAPSED_ROWS} more columns` : '▴ fewer columns', { x: PAD, y: 13 }, more);
+      const rest = n.columns.length - firstRows(n);
+      text(box.collapsed ? `▸ ${rest} ${firstRows(n) > 0 ? 'more ' : ''}column${rest === 1 ? '' : 's'}` : '▴ fewer columns', { x: PAD, y: 13 }, more);
       more.addEventListener('click', (ev) => {
         ev.stopPropagation();
-        toggleAllColumns(id);
+        toggleAllColumns(id, true);
       });
       rowY += ROW_HEIGHT;
     }
@@ -515,15 +525,43 @@ interface Box {
     pendingView = { keep: true };
     if ('fit' in pending) fit();
     else if ('center' in pending) center(pending.center);
+    else if ('anchor' in pending) keepInPlace(pending.anchor);
     applyView();
     if (focusedId) (nodeLayer.querySelector(`[data-id="${CSS.escape(focusedId)}"]`) as SVGGElement | null)?.focus({ preventScroll: true });
     showTools();
   }
 
-  /** All columns of a long list, or its first ones again (§4.3). */
-  function toggleAllColumns(id: string): void {
+  /** All columns of a long list or a system view, or its first ones again (§4.3). */
+  function toggleAllColumns(id: string, fromRow = false): void {
     focusedId = id;
-    edit({ kind: 'columns', ids: [id], value: boxes.get(id)?.choice === 'all' ? undefined : 'all' });
+    const box = boxes.get(id);
+    const closing = box?.choice === 'all';
+    let anchor = anchorOf([id]);
+    // `▴ fewer columns` closes the list: the `▸` row of the closed box takes the place of the clicked row (§4.5)
+    if (anchor && box && closing && fromRow) {
+      const rowsAbove = box.node.columns.length - firstRows(box.node);
+      anchor = { ...anchor, y: anchor.y + rowsAbove * ROW_HEIGHT * view.k };
+    }
+    edit({ kind: 'columns', ids: [id], value: closing ? undefined : 'all' }, anchor);
+  }
+
+  /**
+   * Where the box that a column edit of `ids` keeps in place is on the panel now (§4.5): the focused box when it is
+   * one of them, else the first.
+   */
+  function anchorOf(ids: readonly string[]): BoxAnchor | undefined {
+    const id = focusedId !== undefined && ids.includes(focusedId) ? focusedId : ids[0];
+    const corner = id !== undefined ? cornerOf(id) : undefined;
+    return corner ? { id: id!, x: corner.x * view.k + view.x, y: corner.y * view.k + view.y } : undefined;
+  }
+
+  /** Pans so that the corner of the box of `a` is at its point, and as much of the box shows as fits (§4.5). */
+  function keepInPlace(a: BoxAnchor): void {
+    const corner = cornerOf(a.id);
+    const box = boxes.get(a.id);
+    if (!corner || !box || !layoutModule) return;
+    const frame = { ...corner, width: box.width, height: box.height };
+    view = layoutModule.anchoredView(view, frame, a, { width: canvas.clientWidth, height: canvas.clientHeight });
   }
 
   // -------------------------------------------------------------------------
@@ -830,7 +868,7 @@ interface Box {
     const ids = targets();
     if (ids.length === 0) return;
     const collapsed = ids.every((id) => boxes.get(id)?.choice === 'none');
-    edit({ kind: 'columns', ids, ...(collapsed ? {} : { value: 'none' as const }) });
+    edit({ kind: 'columns', ids, ...(collapsed ? {} : { value: 'none' as const }) }, anchorOf(ids));
   }
   const groupTargets = (): void => {
     const ids = targets();
@@ -914,7 +952,7 @@ interface Box {
       case ' ':
         // Ctrl or Cmd with Space adds the focused box to the selection or takes it away
         if (id && arrange && (e.ctrlKey || e.metaKey)) select([id], true);
-        else if (id && boxes.get(id)!.node.columns.length > COLLAPSE_OVER && boxes.get(id)!.choice !== 'none') toggleAllColumns(id);
+        else if (id && foldable(boxes.get(id)!.node) && boxes.get(id)!.choice !== 'none') toggleAllColumns(id);
         break;
       case 'e':
       case 'E':

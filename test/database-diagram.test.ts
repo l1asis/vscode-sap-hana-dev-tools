@@ -9,7 +9,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { extractSchemaContent } from '../src/analyzer/schema-extract';
 import { SchemaIndex } from '../src/analyzer/schema-index';
-import { ALL_PLATFORMS } from '../src/analyzer/target-platforms';
+import { ALL_PLATFORMS, type TargetPlatforms } from '../src/analyzer/target-platforms';
 import { systemViewReader } from '../src/sql/object-intellisense';
 import {
   cardinalityText,
@@ -28,7 +28,7 @@ import {
   type SchemaGraph,
 } from '../src/diagram/database-diagram';
 import * as vm from 'node:vm';
-import { computeLayout, type EngineGraph, type EngineMetrics, type LayeredEngine, type LayoutInput, type LayoutModule, type LayoutResult, type Point } from '../src/diagram/layout';
+import { ANCHOR_MARGIN, anchoredView, computeLayout, type EngineGraph, type EngineMetrics, type Frame, type LayeredEngine, type LayoutInput, type LayoutModule, type LayoutResult, type Point } from '../src/diagram/layout';
 import { CODICONS_PATH, DIAGRAM_ICON, LAYOUT_PATH, diagramPage } from '../src/diagram/page';
 import { REPO_ROOT } from './helpers/conformance';
 
@@ -248,12 +248,106 @@ test('graph: external objects: another container, a constraint table, a synonym,
   assert.deepEqual([bic.label, bic.schema, bic.detail], ['legacy.models/CV_SALES', '_SYS_BIC', 'repository view']);
 });
 
-test('graph: a system view of the platforms is an external system view', () => {
-  const index = indexOf('hdi');
-  index.useSystemViews(systemViewReader(ALL_PLATFORMS, 'all'));
-  const tables = node(schemaGraph(index), 'SYS.TABLES');
-  assert.equal(tables.detail, 'system view');
-  assert.equal(tables.title, 'SYS.TABLES\nsystem view\nA view of the database catalog.');
+/** The graph of `files` with the system views of `platforms` (§2.6), as the index of VS Code has them. */
+const withSystemViews = (
+  files: string | Record<string, [string, string]>,
+  platforms: TargetPlatforms = ALL_PLATFORMS,
+  mode: 'all' | 'qualified' = 'all'
+): SchemaGraph => {
+  const index = indexOf(files);
+  index.useSystemViews(systemViewReader(platforms, mode));
+  return schemaGraph(index);
+};
+
+/** Views that read the system view `SYS.ADAPTERS` by every name it has, and views of other catalog objects. */
+const READERS: Record<string, [string, string]> = {
+  'v/Schema.hdbview': ['hdbview', 'VIEW "p::BySchema" AS SELECT * FROM SYS.ADAPTERS'],
+  'v/Bare.hdbview': ['hdbview', 'VIEW "p::Bare" AS SELECT ADAPTER_NAME FROM ADAPTERS'],
+  'v/Public.hdbview': ['hdbview', 'VIEW "p::ByPublic" AS SELECT * FROM PUBLIC.ADAPTERS'],
+  'v/Adapters.hdbsynonym': ['hdbsynonym', '{ "p::Adapters": { "target": { "object": "ADAPTERS", "schema": "SYS" } } }'],
+  'v/Synonym.hdbview': ['hdbview', 'VIEW "p::BySynonym" AS SELECT * FROM "p::Adapters"'],
+  'v/NoColumns.hdbview': ['hdbview', 'VIEW "p::NoColumns" AS SELECT * FROM SYS.COLUMNS'],
+  'v/CloudOnly.hdbview': ['hdbview', 'VIEW "p::CloudOnly" AS SELECT * FROM SYS.M_SYSTEM_STATISTICS'],
+  'v/Repository.hdbview': ['hdbview', 'VIEW "p::Repository" AS SELECT * FROM "_SYS_BIC"."pkg/CV_ADAPTERS"'],
+};
+
+test('graph: a system view of the platforms is a system view node with its columns', () => {
+  const tables = node(withSystemViews('hdi'), 'SYS.TABLES');
+  assert.equal(tables.kind, 'systemView');
+  assert.equal(tables.id, 'system:SYS.TABLES');
+  assert.deepEqual([tables.label, tables.schema, tables.detail], ['TABLES', 'SYS', 'system view']);
+  assert.equal(tables.columnsComplete, true);
+  assert.ok(tables.columns.length > 20);
+  assert.deepEqual(tables.columns.slice(0, 2), [
+    { name: 'SCHEMA_NAME', type: 'NVARCHAR(256)' },
+    { name: 'TABLE_NAME', type: 'NVARCHAR(256)' },
+  ]);
+  assert.equal(tables.title, `SYS.TABLES\nsystem view\n${tables.columns.length} columns\nA view of the database catalog.`);
+  assert.equal(tables.file, undefined);
+  // without the catalog lookup of the index the name is an object outside the workspace
+  assert.equal(node(HDI, 'SYS.TABLES').kind, 'external');
+});
+
+test('graph: one system view node for every name of the view: schema, bare, PUBLIC and a synonym', () => {
+  const g = withSystemViews(READERS);
+  assert.deepEqual(edgesOf(g).slice(0, 4), [
+    'view-source p::BySchema -> SYS.ADAPTERS',
+    'view-source p::Bare -> SYS.ADAPTERS',
+    'view-source p::ByPublic -> SYS.ADAPTERS',
+    'view-source p::BySynonym -> SYS.ADAPTERS',
+  ]);
+  assert.equal(g.nodes.filter((n) => n.kind === 'systemView' && n.label === 'ADAPTERS').length, 1);
+  // the synonym is no node: the line names it
+  assert.ok(!names(g).includes('p::Adapters'));
+  const bySynonym = g.edges.find((e) => e.from === node(g, 'p::BySynonym').id)!;
+  assert.equal(bySynonym.title, 'p::BySynonym reads SYS.ADAPTERS\nThrough the synonym Adapters');
+  // all platforms: the Platform list, then what only SAP HANA Cloud has
+  assert.deepEqual(columns(node(g, 'SYS.ADAPTERS')), [
+    'ADAPTER_NAME NVARCHAR(64)',
+    'PROPERTIES NVARCHAR(1000)',
+    'CONFIGURATION NCLOB',
+    'IS_SYSTEM_ADAPTER VARCHAR(5)',
+    'IS_ESS_DEFINITION_SUPPORTED VARCHAR(5)',
+    'OWNER_NAME NVARCHAR(256)',
+    'HAS_OBJECT_PRIVILEGE NVARCHAR(5)',
+  ]);
+  // _SYS_BIC stays a repository view, outside the workspace
+  const repository = node(g, '_SYS_BIC.pkg/CV_ADAPTERS');
+  assert.deepEqual([repository.kind, repository.detail], ['external', 'repository view']);
+});
+
+test('graph: the columns of a system view follow the target platform set', () => {
+  const hdi = withSystemViews(READERS, ['hdi']);
+  const cloud = withSystemViews(READERS, ['cloud']);
+  assert.deepEqual(columns(node(hdi, 'SYS.ADAPTERS')), [
+    'ADAPTER_NAME NVARCHAR(64)',
+    'PROPERTIES NVARCHAR(1000)',
+    'CONFIGURATION NCLOB',
+    'IS_SYSTEM_ADAPTER VARCHAR(5)',
+    'IS_ESS_DEFINITION_SUPPORTED VARCHAR(5)',
+  ]);
+  assert.equal(node(cloud, 'SYS.ADAPTERS').columns.length, 7);
+  assert.equal(node(cloud, 'SYS.ADAPTERS').columns[3].type, 'NVARCHAR(5)');
+  // a view that only SAP HANA Cloud has: its columns are not known for XS Classic and HDI
+  const onlyCloud = node(hdi, 'SYS.M_SYSTEM_STATISTICS');
+  assert.deepEqual([onlyCloud.kind, onlyCloud.columns.length, onlyCloud.columnsComplete], ['systemView', 0, false]);
+  assert.match(onlyCloud.title, /\nThe columns are not known\.\n/);
+  assert.equal(node(cloud, 'SYS.M_SYSTEM_STATISTICS').columns.length, 5);
+});
+
+test('graph: a system view that the catalog lists without columns, a bare name in qualified mode, a workspace object first', () => {
+  const g = withSystemViews(READERS);
+  const noColumns = node(g, 'SYS.COLUMNS');
+  assert.deepEqual([noColumns.kind, noColumns.columns, noColumns.columnsComplete], ['systemView', [], false]);
+  assert.equal(noColumns.title, 'SYS.COLUMNS\nsystem view\nThe columns are not known.\nA view of the database catalog.');
+  // hanasql.sql.systemObjects = qualified: a bare name names no system view
+  const qualified = withSystemViews(READERS, ALL_PLATFORMS, 'qualified');
+  assert.deepEqual(edgesOf(qualified).slice(0, 2), ['view-source p::BySchema -> SYS.ADAPTERS', 'view-source p::Bare -> ADAPTERS']);
+  assert.equal(node(qualified, 'ADAPTERS').kind, 'external');
+  // a table of the workspace that has the name comes first
+  const own = withSystemViews({ ...READERS, 'v/A.hdbtable': ['hdbtable', 'COLUMN TABLE ADAPTERS (ID INTEGER)'] });
+  assert.ok(edgesOf(own).includes('view-source p::Bare -> ADAPTERS'));
+  assert.equal(node(own, 'ADAPTERS').kind, 'table');
 });
 
 test('graph: relations through a synonym, to one of several different tables, and of an empty index', () => {
@@ -440,6 +534,37 @@ test('selection: the limit counts objects, not external nodes', () => {
   const d = selectDiagram(HDI, { name: 'orders' }, 1);
   assert.equal(d.tooMany, undefined);
   assert.deepEqual(names(d), ['shop::Orders', 'stock::Warehouses']);
+});
+
+test('selection: system views come with the objects that read them, under a filter of their own', () => {
+  const g = withSystemViews(READERS);
+  const at = (name: string): string => node(g, name).id;
+  // the workspace: every system view next to a shown object, none counted as a hidden neighbour or as context
+  const all = selectDiagram(g, { name: 'p::B' });
+  assert.deepEqual(shown(all), ['p::BySchema', 'p::Bare', 'p::ByPublic', 'p::BySynonym', 'SYS.ADAPTERS']);
+  assert.equal(all.edges.length, 4);
+  // the limit counts the objects of the workspace only
+  assert.equal(selectDiagram(g, { name: 'p::B' }, 4).tooMany, undefined);
+  // System views unchecked: not shown, also as neighbours, and their lines are gone
+  const off = selectDiagram(g, { name: 'p::B', kinds: ['table', 'view', 'tableType', 'function', 'external'] });
+  assert.deepEqual(shown(off), ['p::BySchema', 'p::Bare', 'p::ByPublic', 'p::BySynonym']);
+  assert.deepEqual(off.edges, []);
+  // System views alone: a system view is never shown for itself
+  assert.deepEqual(shown(selectDiagram(g, { kinds: ['systemView'] })), []);
+  // one reader shown: the system view counts the others as hidden, and expanding it brings them as context
+  assert.deepEqual(shown(selectDiagram(g, { name: 'BySchema' })), ['p::BySchema', 'SYS.ADAPTERS +3']);
+  assert.deepEqual(shown(selectDiagram(g, { name: 'BySchema', expanded: [at('SYS.ADAPTERS')] })), [
+    'p::BySchema',
+    'p::Bare context',
+    'p::ByPublic context',
+    'p::BySynonym context',
+    'SYS.ADAPTERS',
+  ]);
+  // unchecked, the system view expands to nothing
+  assert.deepEqual(shown(selectDiagram(g, { name: 'BySchema', kinds: ['view'], expanded: [at('SYS.ADAPTERS')] })), ['p::BySchema']);
+  // focus: the object, the system view it reads, and what the filter leaves of them
+  assert.deepEqual(shown(selectDiagram(g, { focus: [at('p::BySchema')] })), ['p::BySchema focus', 'SYS.ADAPTERS +3']);
+  assert.deepEqual(shown(selectDiagram(g, { focus: [at('p::BySchema')], kinds: ['view'] })), ['p::BySchema focus']);
 });
 
 // ---------------------------------------------------------------------------
@@ -782,6 +907,39 @@ test('layout: the shipped bundle carries the engine\'s license, lays a diagram o
   const frames = module.boxFrames(input.nodes, result);
   assert.deepEqual([...module.pickBoxes(frames, [], { all: true })], input.nodes.map((n) => n.id));
   assert.equal(module.pickBoxes(frames, [], { from: { x: result.left, y: result.top }, to: { x: result.left + result.width, y: result.top + result.height }, add: false }).length, input.nodes.length);
+  // the view after a column toggle (§4.5)
+  assert.deepEqual({ ...module.anchoredView({ x: 0, y: 0, k: 1 }, { x: 10, y: 20, width: 100, height: 50 }, { x: 110, y: 220 }, { width: 800, height: 600 }) }, { k: 1, x: 100, y: 200 });
+});
+
+test('layout: a box whose columns open or close stays where it was on the screen, and shows as much as the panel holds', () => {
+  const panel = { width: 1000, height: 600 };
+  /** The box's corner and far corner on the panel under `v`. */
+  const onPanel = (v: { x: number; y: number; k: number }, b: Frame): number[] => [b.x * v.k + v.x, b.y * v.k + v.y, (b.x + b.width) * v.k + v.x, (b.y + b.height) * v.k + v.y];
+  // the layout moved the box: its corner goes back to its point, at the same zoom
+  const moved = { x: 400, y: 300, width: 200, height: 100 };
+  const v = anchoredView({ x: -50, y: 10, k: 0.5 }, moved, { x: 120, y: 80 }, panel);
+  assert.equal(v.k, 0.5);
+  assert.deepEqual(onPanel(v, moved), [120, 80, 220, 130]);
+  // an opened list taller than the room below: the view pans up by what it lacks
+  const tall = { x: 0, y: 0, width: 200, height: 400 };
+  assert.deepEqual(onPanel(anchoredView({ x: 0, y: 0, k: 1 }, tall, { x: 50, y: 300 }, panel), tall), [50, 200, 250, 600]);
+  // taller than the panel: the corner stops 8 pixels from the top, the header stays in view
+  const longer = { x: 0, y: 0, width: 200, height: 900 };
+  assert.deepEqual(onPanel(anchoredView({ x: 0, y: 0, k: 1 }, longer, { x: 50, y: 300 }, panel), longer).slice(0, 2), [50, ANCHOR_MARGIN]);
+  // wider than the room on the right: left by what it lacks, at most to the margin
+  const wide = { x: 0, y: 0, width: 460, height: 50 };
+  assert.deepEqual(onPanel(anchoredView({ x: 0, y: 0, k: 1 }, wide, { x: 700, y: 100 }, panel), wide).slice(0, 2), [540, 100]);
+  assert.deepEqual(onPanel(anchoredView({ x: 0, y: 0, k: 3 }, wide, { x: 300, y: 100 }, panel), wide).slice(0, 2), [ANCHOR_MARGIN, 100]);
+  // a box that fits but whose corner is outside the panel comes wholly into view: a list closed far below its header
+  const closed = { x: 0, y: 0, width: 200, height: 86 };
+  assert.deepEqual(onPanel(anchoredView({ x: 0, y: 0, k: 1 }, closed, { x: 50, y: -392 }, panel), closed), [50, ANCHOR_MARGIN, 250, ANCHOR_MARGIN + 86]);
+  assert.deepEqual(onPanel(anchoredView({ x: 0, y: 0, k: 1 }, closed, { x: -30, y: 560 }, panel), closed), [ANCHOR_MARGIN, 514, 208, 600]);
+  // a box that does not fit, whose corner is outside or nearer than the margin: that corner moves no further
+  assert.deepEqual(onPanel(anchoredView({ x: 0, y: 0, k: 1 }, longer, { x: 50, y: -40 }, panel), longer).slice(0, 2), [50, -40]);
+  assert.deepEqual(onPanel(anchoredView({ x: 0, y: 0, k: 1 }, longer, { x: 50, y: 3 }, panel), longer).slice(0, 2), [50, 3]);
+  // a box that fits stays exactly where it was
+  const small = { x: 5, y: 5, width: 150, height: 60 };
+  assert.deepEqual(onPanel(anchoredView({ x: 0, y: 0, k: 1 }, small, { x: 400, y: 200 }, panel), small).slice(0, 2), [400, 200]);
 });
 
 test('webview: the page has a strict CSP, loads its scripts in order with the nonce, and ships what it loads', () => {
@@ -818,9 +976,27 @@ test('webview: the page has a strict CSP, loads its scripts in order with the no
   assert.match(html, /<button id="mode-view" class="mode" aria-pressed="true"[^>]*><span class="codicon codicon-inspect" aria-hidden="true"><\/span><span class="label">View<\/span><\/button>\s*<button id="mode-arrange" class="mode" aria-pressed="false"[^>]*><span class="codicon codicon-move" aria-hidden="true"><\/span><span class="label">Arrange<\/span><\/button>/);
   assert.match(html, /<button id="auto-layout" class="icon" aria-label="Auto Layout" title="[^"]*positions you gave the boxes are dropped; Undo brings them back[^"]*">/);
   // a checkbox per node and relation kind
-  for (const kind of ['table', 'view', 'tableType', 'function', 'external', 'foreign-key', 'managed-association', 'unmanaged-association', 'view-source']) {
+  for (const kind of ['table', 'view', 'tableType', 'function', 'systemView', 'external', 'foreign-key', 'managed-association', 'unmanaged-association', 'view-source']) {
     assert.match(html, new RegExp(`<input type="checkbox" value="${kind}" checked>`));
   }
+  // the object kinds in the order of the filter, each with a swatch drawn by the classes of its boxes
+  const kindBoxes = [...html.matchAll(/<label><input type="checkbox" value="(\w+)" checked><svg class="swatch kind-(\w+)"[^>]*>(.*?)<\/svg>([^<]*)<\/label>/g)];
+  assert.deepEqual(
+    kindBoxes.map((m) => `${m[1]} ${m[2]} ${m[4]}`),
+    ['table table Tables', 'view view Views', 'tableType tableType Table types', 'function function Table functions', 'systemView systemView System views', 'external external External']
+  );
+  for (const m of kindBoxes) assert.match(m[3], /^<rect class="node-body"[^>]*\/><path class="node-stripe"[^>]*\/>$/);
+  // system views: a stripe and a border of their own, solid, on the editor background
+  const styles = fs.readFileSync(path.join(REPO_ROOT, 'resources/diagram/diagram.css'), 'utf8');
+  const rule = (selector: string): string => {
+    const m = new RegExp(`(?:^|\\n)${selector.replace(/[.*]/g, '\\$&')} \\{([^}]*)\\}`).exec(styles);
+    assert.ok(m, selector);
+    return m[1];
+  };
+  assert.match(rule('.kind-systemView .node-stripe'), /fill: var\(--kind-systemView\)/);
+  assert.match(rule('.kind-systemView .node-body'), /stroke: var\(--system-border\)/);
+  assert.doesNotMatch(rule('.kind-systemView .node-body'), /dasharray/);
+  assert.match(styles, /--kind-systemView: var\(--vscode-descriptionForeground[^)]*\)/);
   // every file the page loads exists, and the package allow list ships it
   const allow = fs.readFileSync(path.join(REPO_ROOT, '.vscodeignore'), 'utf8').split(/\r?\n/);
   const assertShipped = (p: string): void => {
@@ -901,6 +1077,35 @@ test('webview: the compiled scripts load no module', () => {
 // ---------------------------------------------------------------------------
 // Mermaid (§5.2)
 // ---------------------------------------------------------------------------
+
+test('Mermaid: a system view writes its columns only when its box shows them all', () => {
+  const g = withSystemViews(READERS, ['hdi']);
+  const d = selectDiagram(g, { name: 'BySchema' });
+  const view = node(g, 'SYS.ADAPTERS').id;
+  /** The lines of the system view's entity, without its closing brace. */
+  const entity = (text: string): string => {
+    const lines = text.split('\n');
+    const start = lines.findIndex((l) => l.startsWith('    SYS_ADAPTERS'));
+    const end = lines[start].endsWith('{') ? lines.indexOf('    }', start) : start + 1;
+    return lines.slice(start, end).join('\n');
+  };
+  // the box starts with its header and the ▸ row: the entity is bare
+  assert.equal(entity(diagramToMermaid(d)), '    SYS_ADAPTERS["SYS.ADAPTERS"]');
+  assert.equal(entity(diagramToMermaid(d, { [view]: 'none' })), '    SYS_ADAPTERS["SYS.ADAPTERS"]');
+  assert.equal(
+    entity(diagramToMermaid(d, { [view]: 'all' })),
+    [
+      '    SYS_ADAPTERS["SYS.ADAPTERS"] {',
+      '        NVARCHAR(64) ADAPTER_NAME',
+      '        NVARCHAR(1000) PROPERTIES',
+      '        NCLOB CONFIGURATION',
+      '        VARCHAR(5) IS_SYSTEM_ADAPTER',
+      '        VARCHAR(5) IS_ESS_DEFINITION_SUPPORTED',
+    ].join('\n')
+  );
+  // the view that reads it keeps its columns, as any other box
+  assert.match(diagramToMermaid(d), /^ {4}p__BySchema\["p::BySchema"\] \{$/m);
+});
 
 test('Mermaid: the text of a small diagram', () => {
   const d = selectDiagram(HDI, { focus: [id('shop::Orders')], relations: ['foreign-key', 'unmanaged-association'] });

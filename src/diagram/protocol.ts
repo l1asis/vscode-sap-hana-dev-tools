@@ -21,6 +21,13 @@ export interface DiagramFilter {
   readonly relations: readonly RelationKind[];
 }
 
+/** Where the top left corner of a box is on the panel, in its pixels (§4.5). */
+export interface BoxAnchor {
+  readonly id: string;
+  readonly x: number;
+  readonly y: number;
+}
+
 /** Which columns a box shows, when the user chose (`database-diagram-file.md` §2.1). */
 export type ColumnsChoice = 'all' | 'none';
 
@@ -65,8 +72,11 @@ export type ToWebview =
       readonly focus: boolean;
       /** Some object was expanded: Reset Expansion applies. */
       readonly expanded: boolean;
-      /** How the view moves after the layout (§4.5): fit the whole diagram, center an object, or stay. */
-      readonly view: { readonly fit: true } | { readonly center: string } | { readonly keep: true };
+      /**
+       * How the view moves after the layout (§4.5): fit the whole diagram, center an object, put a box whose columns
+       * opened or closed back where it was, or stay.
+       */
+      readonly view: { readonly fit: true } | { readonly center: string } | { readonly anchor: BoxAnchor } | { readonly keep: true };
       /** The style of the settings; a choice in the toolbar wins until they change. */
       readonly style: DiagramStyle;
       readonly arrangement: DiagramArrangement;
@@ -94,7 +104,13 @@ export type FromWebview =
    * `placed` holds the top left corners that the layout gave the boxes without a saved position
    * (`database-diagram-file.md` §4.2).
    */
-  | { readonly type: 'edit'; readonly edit: DiagramEdit; readonly placed: Readonly<Record<string, Point>> }
+  | {
+      readonly type: 'edit';
+      readonly edit: DiagramEdit;
+      readonly placed: Readonly<Record<string, Point>>;
+      /** The box that the edit should leave where it is on the screen: one whose columns open or close (§4.5). */
+      readonly anchor?: BoxAnchor;
+    }
   | { readonly type: 'undo' }
   | { readonly type: 'redo' }
   | { readonly type: 'save'; readonly placed: Readonly<Record<string, Point>> }

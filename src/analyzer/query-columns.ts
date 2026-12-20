@@ -110,8 +110,11 @@ export interface ResultColumns {
 
 /** A view or table of the reference catalogs, such as `SYS.M_TABLES` (sql-intellisense.md §7). */
 export interface SystemView {
-  /** With its schema. */
+  /** With its schema, the view's name quoted when it needs quotes: `SYS.M_TABLES`. */
   readonly name: string;
+  /** The schema and the name of the catalog entry, as they are: `SYS`, `M_TABLES`. */
+  readonly schema: string;
+  readonly view: string;
   /** Absent when the catalog lists no columns, or none of the target platforms has the view. */
   readonly result?: ResultColumns;
   readonly card: () => string;

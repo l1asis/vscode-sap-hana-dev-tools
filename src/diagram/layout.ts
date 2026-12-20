@@ -648,11 +648,38 @@ export function pickBoxes(frames: Readonly<Record<string, Frame>>, selected: Ite
   return [...out];
 }
 
+/** The zoom and pan of the diagram: a point `p` of the diagram is at `p * k + (x, y)` on the panel. */
+export interface ViewTransform {
+  readonly x: number;
+  readonly y: number;
+  readonly k: number;
+}
+
+/** How close to the left and top edges of the panel `anchoredView` lets a box's corner come (`database-diagram.md` §4.5). */
+export const ANCHOR_MARGIN = 8;
+
+/**
+ * The view after the columns of a box opened or closed (`database-diagram.md` §4.5): at the zoom of `view`, the top
+ * left corner of `box` (in the new layout) at `at` on a panel of `panel`'s size. Then, along each axis, a box that fits
+ * comes wholly into view by the least pan; one that does not gets its corner `ANCHOR_MARGIN` from the edge when it was
+ * farther in, so that it shows as far as the panel allows from its header.
+ */
+export function anchoredView(view: ViewTransform, box: Frame, at: Point, panel: { readonly width: number; readonly height: number }): ViewTransform {
+  const { k } = view;
+  /** Where the corner goes along one axis. */
+  const place = (corner: number, size: number, room: number): number => {
+    const last = room - size * k;
+    return last >= ANCHOR_MARGIN ? Math.min(Math.max(corner, ANCHOR_MARGIN), last) : Math.min(corner, ANCHOR_MARGIN);
+  };
+  return { k, x: place(at.x, box.width, panel.width) - box.x * k, y: place(at.y, box.height, panel.height) - box.y * k };
+}
+
 /** What the bundled script sets as `globalThis.databaseDiagramLayout`, for the page and its worker. */
 export interface LayoutModule {
   layout(input: LayoutInput): LayoutResult;
   boxFrames: typeof boxFrames;
   pickBoxes: typeof pickBoxes;
+  anchoredView: typeof anchoredView;
   /** Starts answering layout requests: called in the worker. */
   startWorker(): void;
 }

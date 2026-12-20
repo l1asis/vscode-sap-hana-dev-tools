@@ -26,8 +26,12 @@ const KIND_LABELS: Readonly<Record<DiagramNodeKind, string>> = {
   view: 'Views',
   tableType: 'Table types',
   function: 'Table functions',
+  systemView: 'System views',
   external: 'External',
 };
+/** A small box with the stripe and border of the boxes of a kind (§3.2), drawn by the classes of the boxes. */
+const kindSwatch = (k: DiagramNodeKind): string =>
+  `<svg class="swatch kind-${k}" width="16" height="12" aria-hidden="true"><rect class="node-body" x="0.5" y="0.5" width="15" height="11" rx="2"/><path class="node-stripe" d="M0.5,2.5 a2,2 0 0 1 2,-2 h11 a2,2 0 0 1 2,2 v1 h-15 z"/></svg>`;
 const RELATION_LABELS: Readonly<Record<RelationKind, string>> = {
   'foreign-key': 'Foreign keys',
   'managed-association': 'Managed associations',
@@ -47,7 +51,7 @@ export interface PageOptions {
 /** The page of the webview (§4.1): a strict CSP, local scripts with a nonce, a worker from a `blob:` URL. */
 export function diagramPage({ cspSource, nonce: n, resource }: PageOptions): string {
   const layout = resource(LAYOUT_PATH);
-  const kinds = NODE_KINDS.map((k) => `<label><input type="checkbox" value="${k}" checked>${KIND_LABELS[k]}</label>`).join('');
+  const kinds = NODE_KINDS.map((k) => `<label><input type="checkbox" value="${k}" checked>${kindSwatch(k)}${KIND_LABELS[k]}</label>`).join('');
   const relations = RELATION_KINDS.map(
     (k) =>
       `<label><input type="checkbox" value="${k}" checked><svg class="swatch" width="22" height="8" aria-hidden="true"><line class="rel-${k}" x1="1" y1="4" x2="21" y2="4"/></svg>${RELATION_LABELS[k]}</label>`

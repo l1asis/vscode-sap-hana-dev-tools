@@ -8,6 +8,7 @@ import type { RelationKind } from '../analyzer/schema-index';
 import {
   NODE_KINDS,
   RELATION_KINDS,
+  outsideWorkspace,
   selectDiagram,
   type Diagram,
   type DiagramNode,
@@ -45,6 +46,9 @@ export interface DiagramFile {
 }
 
 export type ParsedDiagramFile = { readonly file: DiagramFile; readonly readOnly?: true } | { readonly error: string };
+
+/** The object kinds of the first format: a file of that format named every one of them that it showed (§2.3). */
+const FIRST_FORMAT_KINDS: readonly DiagramNodeKind[] = ['table', 'view', 'tableType', 'function', 'external'];
 
 /** Every kind and relation, no folder and no name (`database-diagram.md` §3.2). */
 export const defaultFilter = (): DiagramFilter => ({ folder: '', name: '', kinds: [...NODE_KINDS], relations: [...RELATION_KINDS] });
@@ -87,11 +91,15 @@ export function parseDiagramFile(text: string): ParsedDiagramFile {
   const version = typeof data.version === 'number' && Number.isInteger(data.version) && data.version >= 1 ? data.version : DIAGRAM_FILE_VERSION;
   const f = isRecord(data.filter) ? data.filter : {};
   const kinds = strings(f.kinds)?.filter((k): k is DiagramNodeKind => (NODE_KINDS as readonly string[]).includes(k));
+  const unchecked = strings(f.unchecked) ?? [];
   const relations = strings(f.relations)?.filter((k): k is RelationKind => (RELATION_KINDS as readonly string[]).includes(k));
   const filter: DiagramFilter = {
     folder: typeof f.folder === 'string' ? f.folder : '',
     name: typeof f.name === 'string' ? f.name : '',
-    kinds: kinds ? NODE_KINDS.filter((k) => kinds.includes(k)) : [...NODE_KINDS],
+    // a kind the file does not name is unchecked, unless the extension added it after the first format
+    kinds: kinds
+      ? NODE_KINDS.filter((k) => kinds.includes(k) || (!unchecked.includes(k) && !FIRST_FORMAT_KINDS.includes(k)))
+      : [...NODE_KINDS],
     relations: relations ? RELATION_KINDS.filter((k) => relations.includes(k)) : [...RELATION_KINDS],
   };
   const objects = new Map<string, SavedObject>();
@@ -135,13 +143,15 @@ export function stringifyDiagramFile(file: DiagramFile): string {
   const members: string[] = [];
   if (file.expanded && file.expanded.length > 0) members.push(`  "expanded": ${list(sorted(file.expanded))}`);
   const f = file.filter;
+  const unchecked = NODE_KINDS.filter((k) => !f.kinds.includes(k));
   members.push(
     [
       '  "filter": {',
       `    "folder": ${json(f.folder)},`,
       `    "kinds": ${list(NODE_KINDS.filter((k) => f.kinds.includes(k)))},`,
       `    "name": ${json(f.name)},`,
-      `    "relations": ${list(RELATION_KINDS.filter((k) => f.relations.includes(k)))}`,
+      `    "relations": ${list(RELATION_KINDS.filter((k) => f.relations.includes(k)))}${unchecked.length > 0 ? ',' : ''}`,
+      ...(unchecked.length > 0 ? [`    "unchecked": ${list(unchecked)}`] : []),
       '  }',
     ].join('\n')
   );
@@ -166,7 +176,8 @@ export function stringifyDiagramFile(file: DiagramFile): string {
 
 /** The name of a node with its schema, as a key without location (§3.1). */
 export function qualifiedName(n: DiagramNode): string {
-  return n.kind !== 'external' && n.schema ? `${n.schema}.${n.fullName}` : n.fullName;
+  // the full name of a system view or an external object holds its schema
+  return !outsideWorkspace(n) && n.schema ? `${n.schema}.${n.fullName}` : n.fullName;
 }
 
 /** The key of every node (§3.1): its qualified name, with its location and a number when that is repeated. */

@@ -49,7 +49,7 @@ import {
 } from './diagram-file';
 import type { Point } from './layout';
 import { CODICONS_PATH, DIAGRAM_ICON, diagramPage } from './page';
-import type { DiagramArrangement, DiagramEdit, DiagramStyle, FromWebview, ToWebview } from './protocol';
+import type { BoxAnchor, DiagramArrangement, DiagramEdit, DiagramStyle, FromWebview, ToWebview } from './protocol';
 
 export const OPEN_DIAGRAM_COMMAND = 'hanasql.openDatabaseDiagram';
 export const SHOW_IN_DIAGRAM_COMMAND = 'hanasql.showInDatabaseDiagram';
@@ -333,7 +333,7 @@ abstract class DiagramView {
   }
 
   /** Applies one action of the user (`database-diagram-file.md` §4.1, §4.3). */
-  private async edit(edit: DiagramEdit, placed: Readonly<Record<string, Point>>): Promise<void> {
+  private async edit(edit: DiagramEdit, placed: Readonly<Record<string, Point>>, anchor?: BoxAnchor): Promise<void> {
     // ask for names first: the file may change while the input box is open
     let name: string | undefined;
     if (edit.kind === 'group') {
@@ -361,7 +361,8 @@ abstract class DiagramView {
     }
     const keys = (ids: readonly string[]): string[] => ids.map((id) => this.keyOf(id)).filter((k): k is string => k !== undefined);
     const missing = new Set(this.resolved?.missing.map((m) => m.key));
-    let view: ViewMove = { keep: true };
+    // a box whose columns open or close stays where it was on the screen
+    let view: ViewMove = anchor ? { anchor } : { keep: true };
     let next: DiagramFile | undefined;
     switch (edit.kind) {
       case 'move':
@@ -433,7 +434,7 @@ abstract class DiagramView {
         this.refresh();
         break;
       case 'edit':
-        await this.edit(m.edit, m.placed);
+        await this.edit(m.edit, m.placed, m.anchor);
         break;
       case 'undo':
         await this.undo();
@@ -457,7 +458,7 @@ abstract class DiagramView {
         break;
       }
       case 'export':
-        await exportDiagram(m, this.resolved?.diagram, (svg, width, height) => this.drawPng(svg, width, height), exportTo);
+        await exportDiagram(m, this.resolved, (svg, width, height) => this.drawPng(svg, width, height), exportTo);
         break;
       case 'png':
         this.drawing?.(m.data);
@@ -712,12 +713,12 @@ async function chooseTarget(title: string | undefined, folderFilter: string): Pr
 
 /**
  * Export… (§5): asks for a file, one file type per format, and writes the format that the file's extension picks:
- * the SVG of the webview, its PNG that `drawPng` has the webview draw, or the Mermaid text of the diagram, bare or
- * in a Markdown code fence. `target` stands in for the dialog.
+ * the SVG of the webview, its PNG that `drawPng` has the webview draw, or the Mermaid text of the diagram with the
+ * columns its boxes show, bare or in a Markdown code fence. `target` stands in for the dialog.
  */
 async function exportDiagram(
   { svg, width, height }: { readonly svg: string; readonly width: number; readonly height: number },
-  diagram: Diagram | undefined,
+  resolved: Pick<ResolvedDiagramFile, 'diagram' | 'columns'> | undefined,
   drawPng: (svg: string, width: number, height: number) => Promise<Uint8Array | undefined>,
   target?: vscode.Uri
 ): Promise<void> {
@@ -751,8 +752,8 @@ async function exportDiagram(
   }
   let text = svg;
   if (format !== 'svg') {
-    if (!diagram) return;
-    const mermaid = diagramToMermaid(diagram);
+    if (!resolved) return;
+    const mermaid = diagramToMermaid(resolved.diagram, resolved.columns);
     text = format === 'markdown' ? `\`\`\`mermaid\n${mermaid}\`\`\`\n` : mermaid;
   }
   await vscode.workspace.fs.writeFile(uri, new TextEncoder().encode(text));

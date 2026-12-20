@@ -31,7 +31,7 @@ A diagram file holds how a user arranged a database diagram. It names the object
 
 ```ebnf
 file      ::= "{" [ "expanded" ":" keys "," ] "filter" ":" filter [ "," "focus" ":" keys ] [ "," "groups" ":" groups ] "," "objects" ":" objects "," "version" ":" "1" "}" ;
-filter    ::= "{" "folder" ":" string "," "kinds" ":" kinds "," "name" ":" string "," "relations" ":" relations "}" ;
+filter    ::= "{" "folder" ":" string "," "kinds" ":" kinds "," "name" ":" string "," "relations" ":" relations [ "," "unchecked" ":" kinds ] "}" ;
 keys      ::= "[" [ key { "," key } ] "]" ;
 groups    ::= "{" [ string ":" keys { "," string ":" keys } ] "}" ;
 objects   ::= "{" [ key ":" object { "," key ":" object } ] "}" ;
@@ -42,14 +42,14 @@ key       ::= string ;
 | Member | Meaning |
 | :--- | :--- |
 | `version` | `1`. A file with a higher number opens read-only: `The file was written by a newer version of the extension; the diagram is read-only.` Its filters and expansions do not change either. |
-| `filter` | The filters of `database-diagram.md` §3.2. `kinds` and `relations` in the order of the toolbar. |
+| `filter` | The filters of `database-diagram.md` §3.2. `kinds` and `relations`, the checked ones, in the order of the toolbar. `unchecked`: the object kinds that are not checked, in the same order; absent when every kind is checked. It tells a kind that the user unchecked from one that the extension added after the file was written (§2.3). |
 | `focus` | The objects of a Show in Database Diagram scope (`database-diagram.md` §3.1). Absent for the workspace scope. |
 | `expanded` | The expanded objects (`database-diagram.md` §3.3). Absent when none is. |
 | `groups` | Named groups: the keys of their objects. An object is in one group at most. |
 | `objects` | Every object of the diagram (§3.3), with what the user changed about it. |
 | `x`, `y` | The top left corner of the box, in pixels of the diagram. Both or neither. |
 | `hidden` | The user hid the object: it is not drawn and not counted as a neighbour the diagram does not show. |
-| `columns` | `all`: every column; `none`: the header alone. Absent: the column rows of `database-diagram.md` §4.3 (the first 10 of a long list). |
+| `columns` | `all`: every column; `none`: the header alone. Absent: the column rows of `database-diagram.md` §4.3 (the first 10 of a long list, the `▸` row of a system view). |
 
 ### 2.2 Writing
 
@@ -67,7 +67,8 @@ The extension writes a stable text, so that one change of the diagram changes fe
     "folder": "db/src",
     "kinds": ["table", "view", "tableType", "function", "external"],
     "name": "",
-    "relations": ["foreign-key", "managed-association", "unmanaged-association", "view-source"]
+    "relations": ["foreign-key", "managed-association", "unmanaged-association", "view-source"],
+    "unchecked": ["systemView"]
   },
   "groups": {
     "Billing": ["shop::Invoices", "shop::Payments"]
@@ -89,6 +90,7 @@ The extension writes a stable text, so that one change of the diagram changes fe
 | Not JSON, or not an object | No diagram; the status line reads `The diagram file cannot be read: <reason>. Reopen it with the text editor to fix it.` Nothing is written until the text parses. |
 | A member of the wrong type, an `x` without `y`, a `columns` value other than `all` and `none` | The member is ignored and is gone after the next write. |
 | `filter` absent or partial | The defaults of `database-diagram.md` §3.2 for what is missing; a kind the toolbar does not know is ignored. |
+| A kind that neither `kinds` nor `unchecked` names | Unchecked when it is one of the kinds of the first format (`table`, `view`, `tableType`, `function`, `external`): such a file named every kind it showed. Checked when the extension added it later (`systemView`): the file was written before the kind existed. A file of the first format thus shows system views, which it drew as external objects. |
 | A key in two groups | The first group, in name order, keeps it. |
 
 ---
@@ -101,7 +103,7 @@ The extension writes a stable text, so that one change of the diagram changes fe
 | :--- | :--- |
 | Object with a schema | `<schema>.<fullName>`: `SALES."sales.data::Product"` is `SALES.sales.data::Product` |
 | Object without a schema | `fullName`: `shop::Orders` |
-| External node (`database-diagram.md` §2.3) | `fullName`, which holds the schema: `SYS.TABLES` |
+| External or system view node (`database-diagram.md` §2.3, §2.6) | `fullName`, which holds the schema: `SYS.TABLES`, as a file of the first format named the system view as an external object |
 | Two or more nodes of one key | `<key> @ <location>` for each (`shop::Orders @ db1/src/Orders.hdbtable`); a key that is still repeated then gets ` #` and a number, counting from two |
 
 A file moved to another folder keeps its key; an object renamed gets another.
@@ -259,8 +261,8 @@ A group is drawn behind the lines: a frame around its shown boxes with 12 pixels
 
 `test/database-diagram-file.test.ts`, without VS Code:
 
-- **Format:** the text of §2.2 for a file with every member, sorted whatever the order of the input; parse and write give the same text; moving one object changes one line; a newer `version`; text that is no JSON and members of the wrong type (§2.3).
-- **Keys:** with and without a schema, external nodes, repeated keys with locations and numbers.
+- **Format:** the text of §2.2 for a file with every member, sorted whatever the order of the input; parse and write give the same text; moving one object changes one line; a newer `version`; text that is no JSON and members of the wrong type (§2.3); `unchecked` written only when a kind is unchecked; a file of the first format without `systemView` shows system views and keeps its other kinds unchecked, and one that unchecks it keeps it unchecked.
+- **Keys:** with and without a schema, external and system view nodes, repeated keys with locations and numbers.
 - **Reconciliation:** on a changed index: a removed object is missing and drawn at its place, a hidden missing one counted only; a renamed object is missing and its new name a new object; a new table in the filtered folder is shown without a position; a twin added or removed keeps the place of the saved one; hidden objects are not shown, counted or expanded through; groups list their shown members; focus and expanded keys.
 - **Edits:** each action of §4.1, the positions of §4.2, and what a write keeps (§3.4).
 - **Selection:** a rectangle drawn from any corner selects the boxes wholly inside it and not one it cuts; a box in a group by its own frame, inside the group's frame or not; a box with its columns collapsed by its smaller frame; adding keeps the selection and selects a box once; Select All selects the shown boxes, a missing one among them, and no hidden object.

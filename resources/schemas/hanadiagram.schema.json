@@ -19,7 +19,7 @@
         "kinds": {
           "type": "array",
           "uniqueItems": true,
-          "items": { "enum": ["table", "view", "tableType", "function", "external"] },
+          "items": { "enum": ["table", "view", "tableType", "function", "systemView", "external"] },
           "description": "The kinds of objects the diagram shows."
         },
         "relations": {
@@ -27,6 +27,12 @@
           "uniqueItems": true,
           "items": { "enum": ["foreign-key", "managed-association", "unmanaged-association", "view-source"] },
           "description": "The kinds of relations the diagram shows."
+        },
+        "unchecked": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "enum": ["table", "view", "tableType", "function", "systemView", "external"] },
+          "description": "The kinds of objects the diagram does not show. A kind that neither this list nor kinds names is shown when it is newer than the file (systemView)."
         }
       }
     },

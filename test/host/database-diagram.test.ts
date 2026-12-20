@@ -208,6 +208,37 @@ function watchHistory(mode: 'panel' | 'file'): { last(): string | undefined; dis
   return { last: () => last, dispose: () => listener.dispose() };
 }
 
+test('database diagram: a box whose columns open or close keeps its place on the screen', async () => {
+  await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+  /** The views of the diagrams that the panel sent its webview. */
+  const views: unknown[] = [];
+  const listener = onDiagramMessage((m, from) => {
+    if (m.type === 'diagram' && from === 'panel') views.push(m.view);
+  });
+  try {
+    const d = await eventually(async () => {
+      const result = await openDiagram();
+      assert.ok(result && result.nodes.length > 0, 'the diagram shows objects');
+      return result;
+    });
+    // the webview is ready: it has the diagram
+    await eventually(() => assert.ok(views.length > 0, 'the webview has the diagram'));
+    const id = d.nodes[0].id;
+    // the webview sends where the box's corner is: the next drawing puts it back there
+    const anchor = { id, x: 120.5, y: 64 };
+    views.length = 0;
+    assert.ok(await panelMessage({ type: 'edit', edit: { kind: 'columns', ids: [id], value: 'all' }, placed: {}, anchor }), 'the panel takes the message');
+    assert.deepEqual(views, [{ anchor }]);
+    // an edit without an anchor keeps the view
+    views.length = 0;
+    await panelMessage({ type: 'edit', edit: { kind: 'columns', ids: [id] }, placed: {} });
+    assert.deepEqual(views, [{ keep: true }]);
+  } finally {
+    listener.dispose();
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+  }
+});
+
 test('database diagram: Undo and Redo of the panel act only when its history has an arrangement for them', async () => {
   // a new panel
   await vscode.commands.executeCommand('workbench.action.closeAllEditors');
