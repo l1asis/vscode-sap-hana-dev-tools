@@ -133,7 +133,7 @@ Every write (§4.3) first brings `objects` in line with the diagram, under the c
 
 ### 4.1 Modes and Actions
 
-The toolbar's **View** and **Arrange** buttons (`aria-pressed`) choose what the mouse and the keys do. Each webview keeps its mode while it lives (`setState`), starting in View; the file does not hold it. A read-only file (§2.1) has no mode buttons and stays in View. A later Edit mode, for changing tables and relations, joins them.
+The toolbar's **View** and **Arrange** buttons (`aria-pressed`) choose what the mouse and the keys do. The buttons of this section show an icon, alone or with their words, as `database-diagram.md` §4.8 lists; the names here are their words or their `aria-label`. Each webview keeps its mode while it lives (`setState`), starting in View; the file does not hold it. A read-only file (§2.1) has no mode buttons and stays in View. A later Edit mode, for changing tables and relations, joins them.
 
 | Input | View | Arrange |
 | :--- | :--- | :--- |
@@ -191,7 +191,7 @@ Every action of §4.1 and every change of a filter, an expansion and Whole Works
 | :--- | :--- |
 | `hanasql.saveDatabaseDiagram` (`SAP HANA: Save Database Diagram`) | Argument: a target `Uri`, optional. Asks the panel's webview for the positions of its boxes (none after 2 seconds), gives every shown box its position (§4.2), and writes the file of §2.2: to the `Uri`, else to the file the save dialog of §1 gives. It then opens the file in the diagram editor in the panel's column, closes the panel, and reports `Saved the diagram to <file name>.`. Returns the `Uri`, or `undefined` when nothing was saved. In the Command Palette while the panel is active (`activeWebviewPanelId == 'hanasql.databaseDiagram'`). The toolbar's **Save Diagram…** runs it. |
 | Custom editor `hanasql.databaseDiagramFile` | `Database Diagram`, for `*.hanadiagram.json`, priority `default`; a custom text editor (`CustomTextEditorProvider`). Several editors of one document show the same text. It needs the workspace schema index like the panel (`database-diagram.md` §1): while the index is off, the status line gives the message of §1 there. |
-| Webview | The page of `database-diagram.md` §4.1. A file's editor has no **Save Diagram…** button and no title of its own; the tab shows the file name. The view (zoom, pan) is the webview's, not the file's. |
+| Webview | The page of `database-diagram.md` §4.1. A file's editor has no **Save Diagram…** button and no title of its own; the tab shows the file name. Its tab shows the diagram icon of the panel (`database-diagram.md` §1): a webview's icon takes the place of the icon that the file icon theme gives the file, so the diagram editor and the text editor of one file are told apart. The view (zoom, pan) is the webview's, not the file's. |
 
 ---
 
