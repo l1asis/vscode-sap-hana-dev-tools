@@ -99,24 +99,44 @@ Every relation of `relations()` (`workspace-index.md` §3.4) is an edge, in file
 | `kind` | The relation's `kind`. |
 | `name`, `cardinality`, `composition` | The relation's. |
 | `sourceColumns`, `targetColumns` | Those of the resolved relation. |
-| `label` | Associations with a name: `<name>`, followed by a space and the cardinality when it is declared (`items [0..*]`). Other kinds: none. |
+| `label` | Associations: their `name`. Other kinds: none; a foreign key's name is in its tooltip. The cardinality is at the ends (§2.5, §4.4). |
+| `ends`, `identifying` | §2.5. |
 | `uncertain` | The resolved relation is `uncertain`. |
 | `file`, `start`, `end` | The declaration: the file of the source object (of the `.hdbconstraint` for its relations) and the relation's offsets. |
 
-**Cardinality text:** `[<sourceMax>, <targetMin>..<targetMax>]`, each part only when declared (`[0..1]`, `[*, 1]`, `[1]`).
+**Cardinality text** of the first tooltip line: `[<sourceMax>, <targetMin>..<targetMax>]`, each part only when declared (`[0..1]`, `[*, 1]`, `[1]`), as CDS writes it.
 
 **Tooltip** (`title`), one fact per line, `<columns>` being the known columns in parentheses after a space (`shop::Orders (CUSTOMER_ID)`):
 
 | `kind` | Lines |
 | :--- | :--- |
 | `foreign-key` | `Foreign key [<name>]`; `<source><columns> → <target><columns>`; `ON DELETE <action>`, `ON UPDATE <action>` when written |
-| `managed-association` | `Managed association <name> [<cardinality>]` (`Composition` for a composition); `<source><columns> → <target><columns>`; `Its columns are part of the key.` for a `key` association |
+| `managed-association` | `Managed association <name> [<cardinality>]` (`Composition` for a composition); `<source><columns> → <target><columns>` |
 | `unmanaged-association` | `Unmanaged association <name> [<cardinality>]` (`Composition` for a composition); `<source> → <target> ON <condition>`; `The condition selects rows by more than equal columns.` when `pairsComplete` is `false` |
 | `view-source` | `<view> reads <source>` |
+| `foreign-key`, `managed-association`, `unmanaged-association` | `Cardinality: <source end> to <target end>`, an end of §2.5 as text or `not declared`; `Identifying: its columns are part of the key.` when `identifying` |
 | any, through synonyms | `Through the synonym[s] <names>` |
 | any, `uncertain` | `Several objects of the name have different columns; the line leads to the first.` |
 
 `<source>` and `<target>` are the nodes' `fullName`.
+
+### 2.5 Cardinality at the ends
+
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "CREATE TABLE Statement (Data Definition)" § `<references_specification>`, § `<association_def>`
+> Source: SAP HANA Core Data Services (CDS) Reference, "CDS Association Syntax Options in XS Advanced", "Entity Element Modifiers" § key
+
+`ends` gives, for each end of a foreign key or association, how many rows of that end one row of the other end has: `{ min?, max, text }`, `max` a number or `*`. It holds only what the files declare: an end, or a minimum, that they do not declare is absent, and the diagram shows nothing for it. A view source has no ends.
+
+| Relation | Source end | Target end |
+| :--- | :--- | :--- |
+| `foreign-key` | `0..*`; `0..1` when the source columns hold a key of the source: its primary key or a unique key (`workspace-index.md` §3.9) | `1` when every source column is known and `NOT NULL` or a key column, else `0..1`: a row with a null in a source column references no row |
+| association with a cardinality | `sourceMax`, without a minimum (SQL `ONE` / `MANY`, CDS `[<max>, …]`) | `targetMin`..`targetMax`. Without `targetMin`: `0` for CDS, which writes no minimum as `0` (§2.8 of `workspace-index.md`), none for SQL |
+| association without one | — | CDS: `0..1`, the default of the compiler; SQL: — |
+| `key` association `[XSC]` `[XSA]` `[HDI]` | as above | minimum `1`: a key element is never null |
+
+`text` is `<min>..<max>`, or `<max>` alone when the minimum is absent or equal to it: `0..1`, `1`, `0..*`, `1..*`, `*`.
+
+`identifying` is set on a foreign key whose source columns are all key columns of the source, and on a `key` association: the relation is part of how the source's rows are told apart.
 
 ---
 
@@ -176,7 +196,7 @@ The status line under the toolbar reads `<n> object[s], <m> relation[s]`; for an
 | :--- | :--- |
 | Engine | `layered` of `@mermaid-js/core` 13.0.0 (`@mermaid-js/core/layout`), MIT license, with no dependencies and no DOM use. A development dependency pinned to its exact version, since its package warns that its interface may change between builds. |
 | Bundle | The package ships ES modules only. `scripts/build-diagram-layout.js` (part of `npm run compile`) bundles `layout.ts` with the engine into `out/src/diagram/webview/layout-bundle.js` with esbuild: one minified classic script (about 83 KB) that sets `globalThis.databaseDiagramLayout` (`layout`, `startWorker`), headed by the engine's license notice. |
-| Algorithm | Layered, direction `LR` (a relation's source left of its target): spacing 28 between boxes of a layer, 90 between layers, 16 between lines; margin 24; 10 pixels of head room for the arrowheads; routing `curved`. Two relations between the same objects are two lines, and a self-reference is a loop. Labels take room on their line. The engine routes the lines around the boxes. |
+| Algorithm | Layered, direction `LR` (a relation's source left of its target): spacing 28 between boxes of a layer, 90 between layers, 16 between lines; margin 24; head room for the marks at the ends: 22 pixels with crow's feet, 10 otherwise, at both ends of a foreign key or association with crow's feet (`heads`); routing `stepped`, `curved` or `straight` (§4.4). With cardinality as text, the engine places the text of each end beside it, clear of the boxes (`startLabel`, `endLabel`). Two relations between the same objects are two lines, and a self-reference is a loop. Labels take room on their line. The engine routes the lines around the boxes. |
 | Choice | Mermaid's own engine since its version 13, which replaced the dagre and elkjs layouts of version 12. It was chosen over dagre (MIT, 51 KB): on schemas of 100 and 300 tables it routed 2 and 15 lines through other boxes where dagre routed 165 and 849, about as many crossings, 4 – 7 times as fast, in a larger area, and it draws self-references as loops. elkjs is EPL-2.0 and several times larger. |
 | Thread | The page runs the bundle and creates a Web Worker from a `blob:` URL of the same text, which calls `startWorker`. When the worker cannot start or fails, the layout runs on the page. Only the result of the last request is drawn. |
 | Sizes | The page measures the texts of each box with the fonts of its styles (§4.3) before the layout. |
@@ -193,14 +213,26 @@ The status line under the toolbar reads `<n> object[s], <m> relation[s]`; for an
 
 ### 4.4 Lines
 
-| `kind` | Line | End at the target |
-| :--- | :--- | :--- |
-| `foreign-key` | solid, chart blue | filled arrow |
-| `managed-association` | dashed `7 3`, chart purple | open arrow |
-| `unmanaged-association` | dotted `2 3`, chart orange | closed hollow arrow |
-| `view-source` | dash-dot `9 3 2 3`, thin, description color | open chevron |
+**Style:** `hanasql.diagram.lines` and `hanasql.diagram.cardinality` (§6) set it. The toolbar's **Lines** and **Cardinality** choose another for the panel; the choice stays while the panel lives (also hidden and shown again) and gives way when the settings change.
 
-A composition also has a filled diamond at its source. An `uncertain` line is faded. The toolbar's relation filters show the same line samples, so a kind is told apart by its pattern, not only by its color. Hovering a line thickens it and shows its tooltip (§2.4); the hover area is 10 pixels wide. An association's `label` sits on its line.
+| Lines | Drawing |
+| :--- | :--- |
+| `stepped` (default) | The engine's routes at right angles, on tracks of their own; straight legs, each bend rounded by up to 5 pixels. |
+| `curved` | The engine's curved routes, drawn as quadratic curves through the midpoints of their legs. |
+| `straight` | Straight lines from box to box, the bends of a route around a box rounded as for `stepped`. |
+
+| `kind` | Line | Ends |
+| :--- | :--- | :--- |
+| `foreign-key` | solid, chart blue | the cardinality of §2.5 |
+| `managed-association` | dashed `7 3`, chart purple | the cardinality of §2.5 |
+| `unmanaged-association` | dotted `2 3`, chart orange | the cardinality of §2.5 |
+| `view-source` | dash-dot `9 3 2 3`, thin, description color | an open chevron at the source a view reads: a dependency, not a relationship |
+
+**Cardinality as symbols** (`symbols`, default): a crow's foot mark in the color of the line at each end where the line meets the box, as entity-relationship diagrams draw them. A fork for a `max` over one, a bar for a `max` of one, a bar behind the fork or a second bar for a minimum of one, a circle for a minimum of zero. An absent end, or an absent minimum, draws nothing (`*`: a fork alone; `1`: a bar alone).
+
+**Cardinality as text** (`text`): the `text` of each end, in the color of the line, beside the end.
+
+A composition also has a filled diamond at its source, and a mark of its source end comes after it. An `uncertain` line is faded. The toolbar's relation filters show the same line samples, so a kind is told apart by its pattern, not only by its color. Hovering a line thickens it and shows its tooltip (§2.4); the hover area is 10 pixels wide. An association's `label` sits in the middle of its line.
 
 ### 4.5 Updates
 
@@ -230,6 +262,7 @@ A composition also has a filled diamond at its source. An `uncertain` line is fa
 | Find (`/`) | Marks the nodes whose `fullName` contains the text and centers the first; `Enter` and `Shift+Enter` go to the next and previous, `Alt+Enter` focuses the current one, `Escape` clears. The count shows `<i> of <n>` or `No match`. |
 | Whole Workspace | In focus scope: shows the workspace scope. |
 | Reset Expansion | Shown when some node is expanded (§3.3). |
+| Lines, Cardinality | The style of the lines (§4.4). |
 | Export SVG, Export Mermaid | §5. |
 
 **Keyboard**, in the diagram: every box takes focus (`Tab`). `Arrow` keys move the focus to the nearest box in that direction (the box ahead with the least distance along plus twice the distance across), and pan it into view. `Enter` opens the object, `Space` shows all columns of a long list or the first 10, `E` expands the node. `+` or `=`, `-` and `0` zoom and fit. A box has an `aria-label` with its full name, details, column count and hidden neighbours; the diagram describes these keys to screen readers.
@@ -246,7 +279,7 @@ Both exports ask for a file with a save dialog (default `database-diagram.svg` o
 
 ### 5.1 SVG
 
-A standalone SVG document of the whole diagram, whatever the zoom and pan: `viewBox` the layout's size, a background rectangle in the editor background color, and the computed colors, line patterns and fonts of the current theme written into each element. Hit areas, expand badges, search marks, classes, `tabindex` and ARIA attributes are left out. Markers stay.
+A standalone SVG document of the whole diagram, whatever the zoom and pan: `viewBox` the layout's size, a background rectangle in the editor background color, and the computed colors, line patterns and fonts of the current theme as presentation attributes: on the root all of them, on any other element those that differ from what it inherits from its parent (`opacity`, which is not inherited, when it is not `1`). Tooltips (`title`) keep their text and get none. Hit areas, expand badges, search marks, classes, `tabindex` and ARIA attributes are left out. Markers stay.
 
 ### 5.2 Mermaid
 
@@ -278,9 +311,10 @@ line         ::= "--" | ".." ;
 
 | Edge `kind` | `left` | `line` | `right` | `label` |
 | :--- | :--- | :--- | :--- | :--- |
-| `foreign-key` | `}o` | `--` | `\|\|` when every source column is known and `NOT NULL` or a key, else `o\|` | `name`, else `foreign key` |
-| `managed-association`, `unmanaged-association` | `\|o` for `sourceMax` `1`, else `}o` | `--` for a composition, else `..` | from `targetMin` (absent: `0`) and `targetMax`: `\|\|` (1..1), `o\|` (0..1), `\|{` (1..many), `o{` (0..many); without a cardinality `o\|` for a CDS source (the CDS default `[0..1]`), else `o{` | `name`, else `association` |
+| `foreign-key`, `managed-association`, `unmanaged-association` | the source end of §2.5: `\|o` (max 1), `\|\|` (1..1), `}o` (many), `}\|` (1..many); an absent end `}o` | `--` (identifying, Mermaid's solid line) for an `identifying` relation or a composition, else `..` | the target end, mirrored: `o\|`, `\|\|`, `o{`, `\|{`; an absent end `o{` | `name`, else `foreign key` or `association` |
 | `view-source` | `}o` | `..` | `o{` | `reads` |
+
+Mermaid needs a mark at each end, so an end or a minimum that §2.5 leaves absent is written as zero or more, and a missing minimum as `0`.
 
 A relationship leads from the source's `id` to the target's.
 
@@ -290,6 +324,8 @@ A relationship leads from the source's `id` to the target's.
 
 | Setting | Type | Default | Meaning |
 | :--- | :--- | :--- | :--- |
+| `hanasql.diagram.lines` | `stepped` \| `curved` \| `straight` | `stepped` | How the lines run (§4.4). |
+| `hanasql.diagram.cardinality` | `symbols` \| `text` | `symbols` | Crow's foot marks or texts at the ends of foreign keys and associations (§2.5, §4.4). |
 | `hanasql.diagram.maxNodes` | `Number` (≥ 1) | `300` | The most nodes one diagram shows (§3.4). |
 
 The diagram also needs `hanasql.sql.workspaceIndex` (`workspace-index.md` §4.3); `hanasql.sql.enableIntelliSense` does not matter.
@@ -325,11 +361,11 @@ The diagram also needs `hanasql.sql.workspaceIndex` (`workspace-index.md` §4.3)
 
 `test/database-diagram.test.ts`, without VS Code, on the projects of `test/fixtures/database-diagram/`:
 
-- **Graph:** the nodes of each kind and `detail` of §2.1, a script copy of an artifact left out, a table of a script, a table function only as the source of a view; columns with types, `PK`, `FK`, `NN` and incomplete lists; every external case of §2.3 (another container, the table of a constraint, an unresolved synonym, a system view with and without system views, `_SYS_BIC`); one edge per relation of each kind with its label, columns, cardinality and tooltip, through a synonym, and an uncertain one. XS Classic: key-value tables without foreign keys, a Classic view's sources, an `.hdbdd` association.
+- **Graph:** the nodes of each kind and `detail` of §2.1, a script copy of an artifact left out, a table of a script, a table function only as the source of a view; columns with types, `PK`, `FK`, `NN` and incomplete lists; every external case of §2.3 (another container, the table of a constraint, an unresolved synonym, a system view with and without system views, `_SYS_BIC`); one edge per relation of each kind with its label, columns, cardinality and tooltip, through a synonym, and an uncertain one; the ends of §2.5 for each row of its table (nullable and `NOT NULL` columns, a unique and a primary key, an identifying key, SQL with and without `ONE` / `MANY`, CDS without brackets, with a minimum, a `key` association and a source maximum) and the end texts. XS Classic: key-value tables without foreign keys, a Classic view's sources, an `.hdbdd` association.
 - **Selection:** the folder, name, kind and relation filters; focus with its neighbours; expansion in focus and workspace scope, expansions of expanded neighbours, `context`, `hidden`; external neighbours; the limit with and without external nodes; edges whose end is hidden.
-- **Layout:** `computeLayout` with the engine places every box without overlap, left to right along each relation, and routes every line, also a self-reference and two relations between the same objects, with each routing. The shipped bundle starts with the engine's license notice, holds no module syntax, and lays a diagram out in a context of its own.
-- **Mermaid:** the whole text of a small diagram; ids, aliases and repeated ids; types, names, keys and comments; every row of the relationship table.
-- **Page:** the CSP of §4.1, the scripts in order with the nonce, a checkbox per kind, and every file the page loads present and in the package allow list, with the library's license.
+- **Layout:** `computeLayout` with the engine places every box without overlap, left to right along each relation, and routes every line, also a self-reference and two relations between the same objects, with each routing; places the texts of both ends beside their ends, outside the boxes, and leaves room for marks at both ends. The shipped bundle starts with the engine's license notice, holds no module syntax, and lays a diagram out in a context of its own.
+- **Mermaid:** the whole text of a small diagram; ids, aliases and repeated ids; types, names, keys and comments; every row of the relationship table, an identifying one-to-one foreign key included.
+- **Page:** the CSP of §4.1, the scripts in order with the nonce, the Lines and Cardinality choices, a checkbox per kind, and every file the page loads present and in the package allow list, with the library's license.
 - **Webview script:** the compiled scripts contain no `require`.
 
 `test/host/database-diagram.test.ts`, in a VS Code extension host: Open Database Diagram returns the fixture workspace's tables, views and relations, and files added to the index are in the next diagram (the case builds the index again: the watcher is the index's to test); the Explorer folder argument sets the folder filter; Show in Database Diagram returns the object at the cursor of an editor with its neighbours, and every object of an Explorer file; the index setting turned off gives no diagram. The cases create their own files and leave no workspace file open: the other host tests list the objects and open documents of the workspace.
