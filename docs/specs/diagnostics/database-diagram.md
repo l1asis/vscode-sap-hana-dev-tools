@@ -171,6 +171,7 @@ Two nodes are neighbours when a shown edge (§3.2) joins them, in either directi
 - **External neighbours:** the external nodes next to a shown node are always shown with it; they are never counted as hidden.
 - `hidden` of a node is the number of its neighbours that the diagram does not show. A node with `hidden > 0` can be expanded.
 - **Reset Expansion** empties the list.
+- **Hidden objects** (`hidden` of the scope, `database-diagram-file.md` §3.3): never shown, never counted in `hidden` of a neighbour, and never a way to a neighbour of their own.
 
 ### 3.4 Limit
 
@@ -188,7 +189,7 @@ The status line under the toolbar reads `<n> object[s], <m> relation[s]`; for an
 
 - **Page:** Content Security Policy `default-src 'none'`; styles, fonts and images from the extension only; scripts only with the page's nonce; `connect-src` the extension's resources (to read the layout bundle for the worker); `worker-src blob:`. No remote resource.
 - **Resources:** `localResourceRoots` are `resources/diagram/` and `out/src/diagram/webview/`. The page loads the layout bundle (§4.2), a classic script, and `diagram-view.js`, a CommonJS module that imports types only; the page defines `exports` before it.
-- **State:** the webview is not kept while hidden. It saves its zoom, pan and the boxes that show all columns (`setState`), and asks for the diagram again when it is shown (`ready`).
+- **State:** the webview is not kept while hidden. It saves its zoom and pan (`setState`), and asks for the diagram again when it is shown (`ready`). The column lists, positions, hidden objects and groups are the arrangement of the diagram, which the extension keeps (`database-diagram-file.md` §4).
 
 ### 4.2 Layout
 
@@ -208,7 +209,7 @@ The status line under the toolbar reads `<n> object[s], <m> relation[s]`; for an
 
 - **Header:** a stripe in the color of the kind (§4.7), the `label` in bold, and a line of `detail`, `schema` and `namespace`, joined by ` · `. The header's tooltip is `title`.
 - **Rows:** one per column: markers, name, type at the right. Markers: `PK` (`key`), `FK` (`foreignKey`), `NN` (`notNull` of a column that is no key). A key column's name is bold. The row's tooltip names the column, its type and its markers in words.
-- **Long lists:** a box with more than 12 columns shows the first 10 and a row `▸ <n> more columns`; opening it shows all and a row `▴ fewer columns`.
+- **Long lists:** a box with more than 12 columns shows the first 10 and a row `▸ <n> more columns`; opening it shows all and a row `▴ fewer columns`. A box whose columns are collapsed (`database-diagram-file.md` §4.1) shows its header alone.
 - **Incomplete lists:** a non-external node with `columnsComplete` `false` ends with `… columns not known` (`columns not known` without columns).
 - **Badge:** a node with `hidden > 0` shows `+<hidden>` at the right of its header; its tooltip is `Show <n> more related object[s] (E)`.
 - **Marks:** external nodes have a dashed border and no stripe; `uncertain` nodes a dotted border; `context` nodes are faded; `focus` nodes have the focus border color; search matches (§4.6) the find match colors.
@@ -246,7 +247,7 @@ A composition also has a filled diamond at its source, and a mark of its source 
 | :--- | :--- |
 | A command, Whole Workspace, a filter, Reset Expansion | Fit the whole diagram. |
 | Expanding a node | Center that node, keeping the zoom. |
-| An index change, the webview shown again | Keep the zoom and pan. |
+| An index change, the webview shown again, an edit of the arrangement (`database-diagram-file.md` §4) | Keep the zoom and pan. |
 
 - The graph is built once per state of the index (its object and `version`) and number of workspace folders.
 
@@ -259,7 +260,8 @@ A composition also has a filled diamond at its source, and a mark of its source 
 | Click a line | Opens the declaration of the relation. |
 | Click `+<n>` | Expands the node (§3.3). |
 | Click `▸ … more columns` / `▴ fewer columns` | Shows all columns or the first 10, and lays the diagram out again. |
-| Drag | Pans. A drag of more than 4 pixels opens nothing. |
+| Drag | On the background: pans. On a box or a group title: moves it (`database-diagram-file.md` §4.1). A drag of more than 4 pixels opens nothing. |
+| `Ctrl`/`Cmd`+click, Hide, Columns, Group…, Ungroup, Arrange, Show Hidden, Remove Missing, Undo, Redo, Save Diagram… | `database-diagram-file.md` §4, §5. |
 | Wheel | Zooms around the pointer, 5 % – 400 %. |
 | Fit, `+`, `−` buttons | Fit (at most 125 %), zoom in and out by 20 %. |
 | Find (`/`) | Marks the nodes whose `fullName` contains the text and centers the first; `Enter` and `Shift+Enter` go to the next and previous, `Alt+Enter` focuses the current one, `Escape` clears. The count shows `<i> of <n>` or `No match`. |
@@ -352,7 +354,7 @@ The diagram also needs `hanasql.sql.workspaceIndex` (`workspace-index.md` §4.3)
 
 ## 8. Out of Scope
 
-- Saving a layout that the user arranges, and moving boxes by hand.
+- Arranging a diagram and saving it in a file: `database-diagram-file.md`.
 - Diagrams of a live database connection.
 - Editing database objects from the diagram.
 - Lines that end at the column rows of a box: a line joins the boxes.
