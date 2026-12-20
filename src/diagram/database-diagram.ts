@@ -150,6 +150,8 @@ export interface DiagramScope {
   readonly kinds?: readonly DiagramNodeKind[];
   /** The relation kinds shown; absent for all. */
   readonly relations?: readonly RelationKind[];
+  /** Objects the user hid: never shown, counted as a hidden neighbour or expanded through (§3.3). */
+  readonly hidden?: readonly string[];
 }
 
 const CDS_LANGUAGES: ReadonlySet<string> = new Set(['hdbcds', 'hdbdd']);
@@ -469,8 +471,14 @@ export function selectDiagram(graph: SchemaGraph, scope: DiagramScope = {}, limi
   const kinds = new Set(scope.kinds ?? NODE_KINDS);
   const relationKinds = new Set(scope.relations ?? RELATION_KINDS);
   const byId = new Map(graph.nodes.map((n) => [n.id, n]));
+  const hidden = new Set(scope.hidden ?? []);
   const edges = graph.edges.filter(
-    (e) => relationKinds.has(e.kind) && kinds.has(byId.get(e.from)!.kind) && kinds.has(byId.get(e.to)!.kind)
+    (e) =>
+      relationKinds.has(e.kind) &&
+      kinds.has(byId.get(e.from)!.kind) &&
+      kinds.has(byId.get(e.to)!.kind) &&
+      !hidden.has(e.from) &&
+      !hidden.has(e.to)
   );
   const neighbours = new Map<string, Set<string>>();
   const link = (a: string, b: string): void => {
@@ -483,7 +491,7 @@ export function selectDiagram(graph: SchemaGraph, scope: DiagramScope = {}, limi
     link(e.to, e.from);
   }
 
-  const focus = scope.focus?.filter((id) => byId.has(id));
+  const focus = scope.focus?.filter((id) => byId.has(id) && !hidden.has(id));
   const folder = (scope.folder ?? '').replace(/\/+$/, '');
   const name = (scope.name ?? '').trim().toLowerCase();
   const chosen = new Set<string>();
@@ -491,7 +499,7 @@ export function selectDiagram(graph: SchemaGraph, scope: DiagramScope = {}, limi
     for (const id of focus) chosen.add(id);
   } else {
     for (const n of graph.nodes) {
-      if (n.kind === 'external' || !kinds.has(n.kind) || !inFolder(n, folder)) continue;
+      if (n.kind === 'external' || !kinds.has(n.kind) || hidden.has(n.id) || !inFolder(n, folder)) continue;
       if (name && !n.fullName.toLowerCase().includes(name)) continue;
       chosen.add(n.id);
     }

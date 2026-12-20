@@ -1,0 +1,653 @@
+/**
+ * The layout of an arranged database diagram (docs/specs/diagnostics/database-diagram-file.md §6): the boxes stand
+ * where the user put them, new boxes are placed next to their neighbours, and the lines are routed around the
+ * boxes. The layered engine cannot keep a box in place, so this module routes the lines itself. Pure, and part of
+ * the layout bundle that the webview's worker runs.
+ */
+
+export interface Point {
+  readonly x: number;
+  readonly y: number;
+}
+
+export interface Rect {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+export interface BoxInput {
+  readonly id: string;
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface EdgeEnds {
+  readonly id: string;
+  readonly from: string;
+  readonly to: string;
+}
+
+/** A grid of cells that finds the things near a rectangle fast. */
+export class Cells<T> {
+  private readonly cells = new Map<string, T[]>();
+  constructor(private readonly size = 64) {}
+  private keys(r: Rect): string[] {
+    const out: string[] = [];
+    for (let x = Math.floor(r.x0 / this.size); x <= Math.floor(r.x1 / this.size); x++) {
+      for (let y = Math.floor(r.y0 / this.size); y <= Math.floor(r.y1 / this.size); y++) out.push(`${x},${y}`);
+    }
+    return out;
+  }
+  add(r: Rect, item: T): void {
+    for (const k of this.keys(r)) {
+      const list = this.cells.get(k);
+      if (list) list.push(item);
+      else this.cells.set(k, [item]);
+    }
+  }
+  near(r: Rect): Set<T> {
+    const out = new Set<T>();
+    for (const k of this.keys(r)) for (const item of this.cells.get(k) ?? []) out.add(item);
+    return out;
+  }
+}
+
+const rectOf = (p: Point, b: BoxInput): Rect => ({ x0: p.x, y0: p.y, x1: p.x + b.width, y1: p.y + b.height });
+const inflate = (r: Rect, d: number): Rect => ({ x0: r.x0 - d, y0: r.y0 - d, x1: r.x1 + d, y1: r.y1 + d });
+const overlap = (a: Rect, b: Rect): boolean => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+
+// ---------------------------------------------------------------------------
+// placing new boxes (§6.2)
+// ---------------------------------------------------------------------------
+
+/** Between a new box and its neighbour, between rows, and the room kept around the other boxes. */
+const PLACE_GAP = 90;
+const PLACE_STEP = 28;
+const PLACE_ROOM = 14;
+/** Between the boxes of a row, and between rows: room for a line and its label. */
+const ROW_GAP = 60;
+const ROW_WIDTH = 1200;
+/** The room around the boxes of a group, and above them for its title (`database-diagram-file.md` §6.4). */
+export const GROUP_PAD = 12;
+export const GROUP_TITLE = 24;
+
+/**
+ * The top left corner of every box: those of `positions`, and for the others a free place next to a placed
+ * neighbour (§6.2), else in rows under the rest. A new box keeps out of the frames of the groups it is not in.
+ */
+export function placeNewBoxes(
+  boxes: readonly BoxInput[],
+  edges: readonly EdgeEnds[],
+  positions: Readonly<Record<string, Point>>,
+  groups: readonly { readonly members: readonly string[] }[] = []
+): Record<string, Point> {
+  const out: Record<string, Point> = {};
+  const placed = new Cells<Rect>(128);
+  const size = new Map(boxes.map((b) => [b.id, b]));
+  const put = (b: BoxInput, p: Point): void => {
+    out[b.id] = p;
+    placed.add(rectOf(p, b), rectOf(p, b));
+  };
+  for (const b of boxes) if (positions[b.id]) put(b, positions[b.id]);
+  // the frames of the groups, around their placed boxes
+  const frames: { rect: Rect; members: ReadonlySet<string> }[] = [];
+  for (const g of groups) {
+    const rects = g.members.filter((m) => out[m] && size.has(m)).map((m) => rectOf(out[m], size.get(m)!));
+    if (rects.length === 0) continue;
+    frames.push({
+      rect: {
+        x0: Math.min(...rects.map((r) => r.x0)) - GROUP_PAD,
+        y0: Math.min(...rects.map((r) => r.y0)) - GROUP_PAD - GROUP_TITLE,
+        x1: Math.max(...rects.map((r) => r.x1)) + GROUP_PAD,
+        y1: Math.max(...rects.map((r) => r.y1)) + GROUP_PAD,
+      },
+      members: new Set(g.members),
+    });
+  }
+  const free = (id: string, r: Rect): boolean => {
+    const room = inflate(r, PLACE_ROOM);
+    for (const o of placed.near(room)) if (overlap(room, o)) return false;
+    return !frames.some((f) => !f.members.has(id) && overlap(room, f.rect));
+  };
+  for (let progress = true; progress; ) {
+    progress = false;
+    for (const b of boxes) {
+      if (out[b.id]) continue;
+      const e = edges.find((x) => x.from !== x.to && ((x.to === b.id && out[x.from]) || (x.from === b.id && out[x.to])));
+      if (!e) continue;
+      const other = e.to === b.id ? e.from : e.to;
+      const n = rectOf(out[other], size.get(other)!);
+      const x = e.to === b.id ? n.x1 + PLACE_GAP : n.x0 - PLACE_GAP - b.width;
+      let at: Point = { x, y: n.y0 };
+      for (let i = 0; i < 400; i++) {
+        const y = n.y0 + (i % 2 === 1 ? 1 : -1) * Math.ceil(i / 2) * PLACE_STEP;
+        if (free(b.id, rectOf({ x, y }, b))) {
+          at = { x, y };
+          break;
+        }
+      }
+      put(b, at);
+      progress = true;
+    }
+  }
+  const rest = boxes.filter((b) => !out[b.id]);
+  if (rest.length > 0) {
+    const all = Object.entries(out).map(([id, p]) => rectOf(p, size.get(id)!));
+    const left = all.length > 0 ? Math.min(...all.map((r) => r.x0)) : 0;
+    let y = all.length > 0 ? Math.max(...all.map((r) => r.y1)) + PLACE_GAP : 0;
+    let x = left;
+    let row = 0;
+    for (const b of rest) {
+      if (x > left && x + b.width > left + ROW_WIDTH) {
+        x = left;
+        y += row + ROW_GAP;
+        row = 0;
+      }
+      put(b, { x, y });
+      x += b.width + ROW_GAP;
+      row = Math.max(row, b.height);
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// routing (§6.3)
+// ---------------------------------------------------------------------------
+
+type Side = 'left' | 'right' | 'top' | 'bottom';
+const NORMAL: Readonly<Record<Side, Point>> = { left: { x: -1, y: 0 }, right: { x: 1, y: 0 }, top: { x: 0, y: -1 }, bottom: { x: 0, y: 1 } };
+/** The four directions of a search step: +x, -x, +y, -y. */
+const DIRS: readonly Point[] = [
+  { x: 1, y: 0 },
+  { x: -1, y: 0 },
+  { x: 0, y: 1 },
+  { x: 0, y: -1 },
+];
+const dirOf = (p: Point): number => (p.x > 0 ? 0 : p.x < 0 ? 1 : p.y > 0 ? 2 : 3);
+
+/** What a bend costs, in pixels of length, and the steps a search may take before it gives up. */
+const BEND = 40;
+const MAX_STEPS = 40000;
+/** A search first looks this far around the two ends, in this many steps. */
+const WINDOW = 400;
+const WINDOW_STEPS = 8000;
+/** Tracks closer than this are one. */
+const MERGE = 4;
+/** How much the search trusts its distance estimate: a little over 1 finds a route sooner, rarely a longer one. */
+const GREED = 1.05;
+/** The room an end keeps from the corners of its side. */
+const CORNER = 12;
+/** How close a route may pass a box it does not end at. */
+const CLEARANCE = 4;
+
+export interface RouteOptions {
+  readonly routing: 'curved' | 'stepped' | 'straight';
+  /** Between two ends on one side, and between a box and the first bend. */
+  readonly portPitch: number;
+  readonly trackMargin: number;
+}
+
+export interface ArrangedRoute {
+  readonly points: readonly Point[];
+  readonly label?: Point;
+}
+
+/** A small binary heap of numbers ordered by a key. */
+class Heap {
+  private readonly items: number[] = [];
+  private readonly keys: number[] = [];
+  get size(): number {
+    return this.items.length;
+  }
+  push(item: number, key: number): void {
+    const { items, keys } = this;
+    let i = items.length;
+    items.push(item);
+    keys.push(key);
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (keys[p] <= key) break;
+      items[i] = items[p];
+      keys[i] = keys[p];
+      i = p;
+    }
+    items[i] = item;
+    keys[i] = key;
+  }
+  pop(): number {
+    const { items, keys } = this;
+    const top = items[0];
+    const item = items.pop()!;
+    const key = keys.pop()!;
+    if (items.length > 0) {
+      let i = 0;
+      for (;;) {
+        let c = 2 * i + 1;
+        if (c >= items.length) break;
+        if (c + 1 < items.length && keys[c + 1] < keys[c]) c++;
+        if (keys[c] >= key) break;
+        items[i] = items[c];
+        keys[i] = keys[c];
+        i = c;
+      }
+      items[i] = item;
+      keys[i] = key;
+    }
+    return top;
+  }
+}
+
+/** The sides a line leaves and enters by (§6.3 Sides). */
+function sidesOf(s: Rect, t: Rect, margin: number): [Side, Side] {
+  if (t.x0 - s.x1 >= 2 * margin) return ['right', 'left'];
+  if (s.x0 - t.x1 >= 2 * margin) return ['left', 'right'];
+  if (t.y0 - s.y1 >= 2 * margin) return ['bottom', 'top'];
+  if (s.y0 - t.y1 >= 2 * margin) return ['top', 'bottom'];
+  return ['right', 'right'];
+}
+
+/** The point where the line from the center of `r` toward `to` leaves `r`. */
+function exitPoint(r: Rect, to: Point): Point {
+  const c = { x: (r.x0 + r.x1) / 2, y: (r.y0 + r.y1) / 2 };
+  const dx = to.x - c.x;
+  const dy = to.y - c.y;
+  if (dx === 0 && dy === 0) return { x: r.x1, y: c.y };
+  const t = Math.min(dx !== 0 ? (r.x1 - r.x0) / 2 / Math.abs(dx) : Infinity, dy !== 0 ? (r.y1 - r.y0) / 2 / Math.abs(dy) : Infinity);
+  return { x: c.x + dx * t, y: c.y + dy * t };
+}
+
+/** The points without repeats and without points along a straight run. */
+function simplify(points: readonly Point[]): Point[] {
+  const out: Point[] = [];
+  for (const p of points) {
+    const last = out[out.length - 1];
+    if (last && Math.abs(last.x - p.x) < 0.01 && Math.abs(last.y - p.y) < 0.01) continue;
+    if (out.length >= 2) {
+      const a = out[out.length - 2];
+      const cross = (last.x - a.x) * (p.y - last.y) - (last.y - a.y) * (p.x - last.x);
+      const dot = (last.x - a.x) * (p.x - last.x) + (last.y - a.y) * (p.y - last.y);
+      if (Math.abs(cross) < 1e-6 && dot > 0) out.pop();
+    }
+    out.push(p);
+  }
+  return out;
+}
+
+/** The middle of the longest leg, not counting the legs at the boxes when there are others: where a label sits. */
+function middleOf(points: readonly Point[]): Point | undefined {
+  let best: Point | undefined;
+  let length = -1;
+  const inner = points.length > 3 ? 1 : 0;
+  for (let i = 1 + inner; i < points.length - inner; i++) {
+    const a = points[i - 1];
+    const b = points[i];
+    const l = Math.hypot(b.x - a.x, b.y - a.y);
+    if (l > length) {
+      length = l;
+      best = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    }
+  }
+  return best;
+}
+
+/**
+ * Routes every line of an arranged diagram (§6.3). `boxes` are the top left corners; the result holds the points
+ * of each route, from the source box to the target box, and the middle of its longest leg.
+ */
+export function routeArranged(
+  boxes: readonly BoxInput[],
+  positions: Readonly<Record<string, Point>>,
+  edges: readonly EdgeEnds[],
+  options: RouteOptions
+): Record<string, ArrangedRoute> {
+  const rects = new Map<string, Rect>();
+  for (const b of boxes) if (positions[b.id]) rects.set(b.id, rectOf(positions[b.id], b));
+  const margin = options.trackMargin;
+  const routes: Record<string, ArrangedRoute> = {};
+  const routable = edges.filter((e) => rects.has(e.from) && rects.has(e.to));
+
+  if (options.routing === 'straight') {
+    for (const e of routable) {
+      const s = rects.get(e.from)!;
+      const t = rects.get(e.to)!;
+      if (e.from === e.to) {
+        routes[e.id] = loopOf(s, margin);
+        continue;
+      }
+      const sc = { x: (s.x0 + s.x1) / 2, y: (s.y0 + s.y1) / 2 };
+      const tc = { x: (t.x0 + t.x1) / 2, y: (t.y0 + t.y1) / 2 };
+      const points = [exitPoint(s, tc), exitPoint(t, sc)];
+      routes[e.id] = { points, label: middleOf(points) };
+    }
+    return routes;
+  }
+
+  // the ends on each side of each box, in the order of the other ends (§6.3 Ends)
+  interface End {
+    edge: string;
+    source: boolean;
+    side: Side;
+    other: Point;
+    at?: Point;
+  }
+  const sideEnds = new Map<string, End[]>();
+  const endsOf = new Map<string, [End, End]>();
+  for (const e of routable) {
+    if (e.from === e.to) continue;
+    const s = rects.get(e.from)!;
+    const t = rects.get(e.to)!;
+    const [ss, ts] = sidesOf(s, t, margin);
+    const pair: [End, End] = [
+      { edge: e.id, source: true, side: ss, other: { x: (t.x0 + t.x1) / 2, y: (t.y0 + t.y1) / 2 } },
+      { edge: e.id, source: false, side: ts, other: { x: (s.x0 + s.x1) / 2, y: (s.y0 + s.y1) / 2 } },
+    ];
+    endsOf.set(e.id, pair);
+    for (const [node, end] of [[e.from, pair[0]], [e.to, pair[1]]] as const) {
+      const k = `${node}|${end.side}`;
+      const list = sideEnds.get(k);
+      if (list) list.push(end);
+      else sideEnds.set(k, [end]);
+    }
+  }
+  for (const [k, list] of sideEnds) {
+    const node = k.slice(0, k.lastIndexOf('|'));
+    const r = rects.get(node)!;
+    const side = list[0].side;
+    const vertical = side === 'left' || side === 'right';
+    list.sort((a, b) => (vertical ? a.other.y - b.other.y : a.other.x - b.other.x));
+    const length = vertical ? r.y1 - r.y0 : r.x1 - r.x0;
+    const middle = vertical ? (r.y0 + r.y1) / 2 : (r.x0 + r.x1) / 2;
+    const n = list.length;
+    const pitch = n > 1 ? Math.max(0, Math.min(options.portPitch, (length - 2 * CORNER) / (n - 1))) : 0;
+    list.forEach((end, i) => {
+      const along = middle + (i - (n - 1) / 2) * pitch;
+      end.at =
+        side === 'left' ? { x: r.x0, y: along } : side === 'right' ? { x: r.x1, y: along } : side === 'top' ? { x: along, y: r.y0 } : { x: along, y: r.y1 };
+    });
+  }
+
+  const all = [...rects.values()];
+  const nearBoxes = new Cells<Rect>(96);
+  for (const r of all) {
+    const o = inflate(r, CLEARANCE);
+    nearBoxes.add(o, o);
+  }
+  /** Whether an axis-aligned leg keeps clear of every box. */
+  const clear = (a: Point, b: Point): boolean => {
+    const r = { x0: Math.min(a.x, b.x), y0: Math.min(a.y, b.y), x1: Math.max(a.x, b.x), y1: Math.max(a.y, b.y) };
+    for (const o of nearBoxes.near(r)) {
+      if (a.y === b.y ? o.y0 < a.y && a.y < o.y1 && r.x0 < o.x1 && r.x1 > o.x0 : o.x0 < a.x && a.x < o.x1 && r.y0 < o.y1 && r.y1 > o.y0) return false;
+    }
+    return true;
+  };
+  /** An end moved out from its side by the margin, or halfway to a box in the way: where a route leaves the box. */
+  const stubOf = (at: Point, side: Side): Point => {
+    const n = NORMAL[side];
+    let free = Infinity;
+    for (const r of all) {
+      const o = inflate(r, CLEARANCE);
+      if (n.x !== 0 ? at.y > o.y0 && at.y < o.y1 : at.x > o.x0 && at.x < o.x1) {
+        const d = n.x > 0 ? o.x0 - at.x : n.x < 0 ? at.x - o.x1 : n.y > 0 ? o.y0 - at.y : at.y - o.y1;
+        if (d >= 0) free = Math.min(free, d);
+      }
+    }
+    const length = Math.max(CLEARANCE + 2, Math.min(margin, free / 2));
+    return { x: at.x + n.x * length, y: at.y + n.y * length };
+  };
+
+  // the tracks: the lines at the margin around every box, those closer than a few pixels taken as one
+  const xs: number[] = [];
+  const ys: number[] = [];
+  for (const r of all) {
+    xs.push(r.x0 - margin, r.x1 + margin);
+    ys.push(r.y0 - margin, r.y1 + margin);
+  }
+  const merged = (values: number[]): number[] => {
+    const out: number[] = [];
+    for (const v of [...values].sort((a, b) => a - b)) if (out.length === 0 || v - out[out.length - 1] > MERGE) out.push(v);
+    return out;
+  };
+  const X = merged(xs);
+  const Y = merged(ys);
+  const nx = X.length;
+  const ny = Y.length;
+  const xAt = new Map(X.map((v, i) => [v, i]));
+  const yAt = new Map(Y.map((v, i) => [v, i]));
+  /** The first index whose value is at least `v`, or more than `v` when `strict`. */
+  const bound = (a: readonly number[], v: number, strict: boolean): number => {
+    let lo = 0;
+    let hi = a.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (strict ? a[mid] <= v : a[mid] < v) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  };
+  // the stretches between neighbouring track crossings that run through a box or close to it:
+  // horizontal ones at `j * nx + i` (from i to i + 1), vertical ones at `i * ny + j` (from j to j + 1)
+  const hBlocked = new Uint8Array(nx * ny);
+  const vBlocked = new Uint8Array(nx * ny);
+  for (const r of all) {
+    const o = inflate(r, CLEARANCE);
+    const rows = [bound(Y, o.y0, true), bound(Y, o.y1, false) - 1];
+    const runs = [Math.max(0, bound(X, o.x0, true) - 1), Math.min(nx - 2, bound(X, o.x1, false) - 1)];
+    for (let j = rows[0]; j <= rows[1]; j++) for (let i = runs[0]; i <= runs[1]; i++) hBlocked[j * nx + i] = 1;
+    const cols = [bound(X, o.x0, true), bound(X, o.x1, false) - 1];
+    const legs = [Math.max(0, bound(Y, o.y0, true) - 1), Math.min(ny - 2, bound(Y, o.y1, false) - 1)];
+    for (let i = cols[0]; i <= cols[1]; i++) for (let j = legs[0]; j <= legs[1]; j++) vBlocked[i * ny + j] = 1;
+  }
+  // the stretches that a route already uses: sharing one costs half its length again
+  const hUsed = new Uint8Array(nx * ny);
+  const vUsed = new Uint8Array(nx * ny);
+  const remember = (points: readonly Point[]): void => {
+    for (let k = 1; k < points.length; k++) {
+      const [a, b] = [points[k - 1], points[k]];
+      if (a.y === b.y && yAt.has(a.y) && xAt.has(a.x) && xAt.has(b.x)) {
+        const j = yAt.get(a.y)!;
+        const [i0, i1] = [xAt.get(a.x)!, xAt.get(b.x)!].sort((p, q) => p - q);
+        for (let i = i0; i < i1; i++) hUsed[j * nx + i] = 1;
+      } else if (a.x === b.x && xAt.has(a.x) && yAt.has(a.y) && yAt.has(b.y)) {
+        const i = xAt.get(a.x)!;
+        const [j0, j1] = [yAt.get(a.y)!, yAt.get(b.y)!].sort((p, q) => p - q);
+        for (let j = j0; j < j1; j++) vUsed[i * ny + j] = 1;
+      }
+    }
+  };
+
+  /**
+   * The ways from a point onto the tracks, leaving along `dir`: to the first track across, then along it to the
+   * tracks on either side. `d` is the direction of the last step onto the crossing, `via` the points after `p`.
+   */
+  interface Access {
+    readonly i: number;
+    readonly j: number;
+    readonly d: number;
+    readonly cost: number;
+    readonly via: readonly Point[];
+  }
+  const accessOf = (p: Point, dir: Point): Access[] => {
+    const horizontal = dir.x !== 0;
+    const [along, across] = horizontal ? [X, Y] : [Y, X];
+    const pa = horizontal ? p.x : p.y;
+    const pc = horizontal ? p.y : p.x;
+    const forward = (horizontal ? dir.x : dir.y) > 0;
+    const k = forward ? bound(along, pa, false) : bound(along, pa, true) - 1;
+    if (k < 0 || k >= along.length) return [];
+    const at = (a: number, c: number): Point => (horizontal ? { x: a, y: c } : { x: c, y: a });
+    const corner = at(along[k], pc);
+    if (!clear(p, corner)) return [];
+    const run = Math.abs(along[k] - pa);
+    const cell = (c: number): [number, number] => (horizontal ? [k, c] : [c, k]);
+    const exact = (horizontal ? yAt : xAt).get(pc);
+    if (exact !== undefined) {
+      const [i, j] = cell(exact);
+      return [{ i, j, d: dirOf(dir), cost: run, via: [corner] }];
+    }
+    const out: Access[] = [];
+    for (const c of [bound(across, pc, false) - 1, bound(across, pc, true)]) {
+      if (c < 0 || c >= across.length) continue;
+      const end = at(along[k], across[c]);
+      if (!clear(corner, end)) continue;
+      const [i, j] = cell(c);
+      const step = horizontal ? { x: 0, y: across[c] - pc } : { x: across[c] - pc, y: 0 };
+      out.push({ i, j, d: dirOf(step), cost: run + Math.abs(across[c] - pc) + BEND, via: [corner, end] });
+    }
+    return out;
+  };
+
+  /**
+   * The cheapest right-angled way from `from` (leaving along `out`) to `to` (arriving along `into`) over the tracks,
+   * within the window of track indexes `[i0, i1] × [j0, j1]`.
+   */
+  const search = (from: Point, out: Point, to: Point, into: Point, window: readonly [number, number, number, number], budget: number): Point[] | undefined => {
+    const starts = accessOf(from, out);
+    const goals = new Map<number, { access: Access; dir: number }[]>();
+    for (const a of accessOf(to, { x: -into.x, y: -into.y })) {
+      const c = a.j * nx + a.i;
+      // the route reaches the crossing going the other way than the access leaves it
+      const list = goals.get(c);
+      const goal = { access: a, dir: a.d ^ 1 };
+      if (list) list.push(goal);
+      else goals.set(c, [goal]);
+    }
+    if (starts.length === 0 || goals.size === 0) return undefined;
+    const [wi0, wi1, wj0, wj1] = window;
+    const g = new Map<number, number>();
+    const parent = new Map<number, number>();
+    const startOf = new Map<number, Access>();
+    // a finished route is an entry of its own, keyed below zero
+    const finished: { state: number; goal: Access }[] = [];
+    const heap = new Heap();
+    const estimate = (i: number, j: number): number => (Math.abs(to.x - X[i]) + Math.abs(to.y - Y[j])) * GREED;
+    const reach = (state: number, cost: number): void => {
+      const c = state >> 2;
+      for (const goal of goals.get(c) ?? []) {
+        finished.push({ state, goal: goal.access });
+        heap.push(-finished.length, cost + goal.access.cost + ((state & 3) === goal.dir ? 0 : BEND));
+      }
+    };
+    for (const a of starts) {
+      const state = (a.j * nx + a.i) * 4 + a.d;
+      if (a.cost >= (g.get(state) ?? Infinity)) continue;
+      g.set(state, a.cost);
+      startOf.set(state, a);
+      heap.push(state, a.cost + estimate(a.i, a.j));
+      reach(state, a.cost);
+    }
+    for (let steps = 0; heap.size > 0 && steps < budget; steps++) {
+      const s = heap.pop();
+      if (s < 0) {
+        const { state, goal } = finished[-s - 1];
+        const cells: Point[] = [];
+        let k: number | undefined = state;
+        let first = state;
+        for (; k !== undefined; k = parent.get(k)) {
+          const c = k >> 2;
+          cells.push({ x: X[c % nx], y: Y[Math.floor(c / nx)] });
+          first = k;
+        }
+        return [from, ...startOf.get(first)!.via, ...cells.reverse(), ...[...goal.via].reverse(), to];
+      }
+      const d = s & 3;
+      const cell = s >> 2;
+      const i = cell % nx;
+      const j = (cell - i) / nx;
+      const here = g.get(s)!;
+      for (let nd = 0; nd < 4; nd++) {
+        // never straight back
+        if ((nd ^ 1) === d) continue;
+        let ni = i;
+        let nj = j;
+        let blocked: number;
+        let used: number;
+        if (nd === 0) {
+          ni = i + 1;
+          blocked = hBlocked[j * nx + i];
+          used = hUsed[j * nx + i];
+        } else if (nd === 1) {
+          ni = i - 1;
+          blocked = ni < 0 ? 1 : hBlocked[j * nx + ni];
+          used = ni < 0 ? 0 : hUsed[j * nx + ni];
+        } else if (nd === 2) {
+          nj = j + 1;
+          blocked = vBlocked[i * ny + j];
+          used = vUsed[i * ny + j];
+        } else {
+          nj = j - 1;
+          blocked = nj < 0 ? 1 : vBlocked[i * ny + nj];
+          used = nj < 0 ? 0 : vUsed[i * ny + nj];
+        }
+        if (blocked || ni < wi0 || nj < wj0 || ni > wi1 || nj > wj1) continue;
+        const length = Math.abs(X[ni] - X[i]) + Math.abs(Y[nj] - Y[j]);
+        const cost = here + length + (nd !== d ? BEND : 0) + (used ? length / 2 : 0);
+        const next = (nj * nx + ni) * 4 + nd;
+        if (cost >= (g.get(next) ?? Infinity)) continue;
+        g.set(next, cost);
+        parent.set(next, s);
+        heap.push(next, cost + estimate(ni, nj));
+        reach(next, cost);
+      }
+    }
+    return undefined;
+  };
+
+  /** The track indexes around two points, `reach` pixels beyond them. */
+  const windowAround = (a: Point, b: Point, reach: number): [number, number, number, number] => [
+    Math.max(0, bound(X, Math.min(a.x, b.x) - reach, false) - 1),
+    Math.min(nx - 1, bound(X, Math.max(a.x, b.x) + reach, true)),
+    Math.max(0, bound(Y, Math.min(a.y, b.y) - reach, false) - 1),
+    Math.min(ny - 1, bound(Y, Math.max(a.y, b.y) + reach, true)),
+  ];
+
+  for (const e of routable) {
+    if (e.from === e.to) {
+      routes[e.id] = loopOf(rects.get(e.from)!, margin);
+      continue;
+    }
+    const [s, t] = endsOf.get(e.id)!;
+    const from = stubOf(s.at!, s.side);
+    const to = stubOf(t.at!, t.side);
+    const out = NORMAL[s.side];
+    const into = { x: -NORMAL[t.side].x, y: -NORMAL[t.side].y };
+    // straight across when the two ends face each other on one line; else near the two ends first, then anywhere
+    const facing = out.x === into.x && out.y === into.y && (out.x !== 0 ? from.y === to.y && (to.x - from.x) * out.x > 0 : from.x === to.x && (to.y - from.y) * out.y > 0);
+    let path: Point[] | undefined = facing && clear(from, to) ? [from, to] : undefined;
+    path ??= search(from, out, to, into, windowAround(from, to, WINDOW), WINDOW_STEPS) ?? search(from, out, to, into, [0, nx - 1, 0, ny - 1], MAX_STEPS);
+    if (!path) {
+      // two bends, straight across from side to side
+      if (s.side === t.side) {
+        const x = s.side === 'right' ? Math.max(from.x, to.x) : Math.min(from.x, to.x);
+        path = [from, { x, y: from.y }, { x, y: to.y }, to];
+      } else if (s.side === 'left' || s.side === 'right') {
+        const mx = (from.x + to.x) / 2;
+        path = [from, { x: mx, y: from.y }, { x: mx, y: to.y }, to];
+      } else {
+        const my = (from.y + to.y) / 2;
+        path = [from, { x: from.x, y: my }, { x: to.x, y: my }, to];
+      }
+    }
+    const points = simplify([s.at!, ...path, t.at!]);
+    remember(points);
+    routes[e.id] = { points, label: middleOf(points) };
+  }
+  return routes;
+}
+
+/** A loop out of the right side and into the top (§6.3 Self-reference). */
+function loopOf(r: Rect, margin: number): ArrangedRoute {
+  const ya = r.y0 + Math.min(20, (r.y1 - r.y0) / 2);
+  const xb = r.x1 - Math.min(30, (r.x1 - r.x0) / 3);
+  const out = Math.max(margin, 24);
+  const points = [
+    { x: r.x1, y: ya },
+    { x: r.x1 + out, y: ya },
+    { x: r.x1 + out, y: r.y0 - out },
+    { x: xb, y: r.y0 - out },
+    { x: xb, y: r.y0 },
+  ];
+  return { points, label: { x: (r.x1 + out + xb) / 2, y: r.y0 - out } };
+}

@@ -682,6 +682,9 @@ test('webview: the page has a strict CSP, loads its scripts in order with the no
   // the line style of the toolbar
   assert.match(html, /<select id="lines" aria-label="Lines"><option value="stepped">Stepped<\/option><option value="curved">Curved<\/option><option value="straight">Straight<\/option><\/select>/);
   assert.match(html, /<select id="cardinality" aria-label="Cardinality"><option value="symbols">Symbols<\/option><option value="text">Text<\/option><\/select>/);
+  // View and Arrange, View first; Auto Layout says what it drops
+  assert.match(html, /<button id="mode-view" class="mode" aria-pressed="true"[^>]*>View<\/button>\s*<button id="mode-arrange" class="mode" aria-pressed="false"[^>]*>Arrange<\/button>/);
+  assert.match(html, /<button id="auto-layout" title="[^"]*positions you gave the boxes are dropped; Undo brings them back[^"]*">Auto Layout<\/button>/);
   // a checkbox per node and relation kind
   for (const kind of ['table', 'view', 'tableType', 'function', 'external', 'foreign-key', 'managed-association', 'unmanaged-association', 'view-source']) {
     assert.match(html, new RegExp(`<input type="checkbox" value="${kind}" checked>`));

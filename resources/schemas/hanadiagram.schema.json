@@ -1,0 +1,64 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Database diagram file (*.hanadiagram.json)",
+  "description": "How a database diagram of the workspace is arranged: where its objects stand, the objects it hides, its groups, its column lists and its filters. Objects are named by their qualified names (docs/specs/diagnostics/database-diagram-file.md).",
+  "type": "object",
+  "required": ["filter", "objects", "version"],
+  "properties": {
+    "version": {
+      "description": "The version of the format.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "filter": {
+      "description": "The filters of the diagram's toolbar.",
+      "type": "object",
+      "properties": {
+        "folder": { "type": "string", "description": "Only the objects of this folder of the workspace and below it; empty for all." },
+        "name": { "type": "string", "description": "Only the objects whose name contains this text, in any letter case." },
+        "kinds": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "enum": ["table", "view", "tableType", "function", "external"] },
+          "description": "The kinds of objects the diagram shows."
+        },
+        "relations": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "enum": ["foreign-key", "managed-association", "unmanaged-association", "view-source"] },
+          "description": "The kinds of relations the diagram shows."
+        }
+      }
+    },
+    "focus": {
+      "description": "The objects a diagram of Show in Database Diagram was opened for. Absent for the workspace.",
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "expanded": {
+      "description": "The objects whose related objects the diagram shows.",
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "groups": {
+      "description": "Named groups of objects. An object is in one group at most.",
+      "type": "object",
+      "additionalProperties": { "type": "array", "items": { "type": "string" } }
+    },
+    "objects": {
+      "description": "Every object of the diagram, by qualified name, with what was changed about it.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "x": { "type": "number", "description": "The left edge of the box." },
+          "y": { "type": "number", "description": "The top edge of the box." },
+          "hidden": { "const": true, "description": "The object is hidden." },
+          "columns": { "enum": ["all", "none"], "description": "all: every column; none: the header alone." }
+        },
+        "dependencies": { "x": ["y"], "y": ["x"] },
+        "additionalProperties": false
+      }
+    }
+  }
+}

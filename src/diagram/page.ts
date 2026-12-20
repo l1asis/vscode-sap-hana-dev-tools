@@ -70,6 +70,27 @@ export function diagramPage({ cspSource, nonce: n, resource }: PageOptions): str
     <button id="export-svg">Export SVG</button>
     <button id="export-mermaid">Export Mermaid</button>
   </div>
+  <div class="group" id="modes" role="group" aria-label="Mode" hidden>
+    <button id="mode-view" class="mode" aria-pressed="true" title="Look at the diagram: a click opens an object, a drag pans">View</button>
+    <button id="mode-arrange" class="mode" aria-pressed="false" title="Arrange the diagram: a click selects a box, a drag moves it, a double-click opens it">Arrange</button>
+  </div>
+  <div class="group" id="history-tools" hidden>
+    <button id="undo" title="Undo (Ctrl+Z)">Undo</button>
+    <button id="redo" title="Redo (Ctrl+Shift+Z)">Redo</button>
+    <button id="save" title="Save the diagram in a file of the workspace" hidden>Save Diagram&#8230;</button>
+  </div>
+  <div class="group" id="arrange-tools" hidden>
+    <button id="auto-layout" title="Lay the diagram out automatically again. The positions you gave the boxes are dropped; Undo brings them back.">Auto Layout</button>
+    <button id="show-hidden" hidden>Show Hidden</button>
+    <button id="remove-missing" title="Remove the saved objects that the workspace no longer has" hidden>Remove Missing</button>
+  </div>
+  <div class="group" id="selection-tools" hidden>
+    <span id="selection-count" aria-live="polite"></span>
+    <button id="hide" title="Hide the selected objects (Delete)">Hide</button>
+    <button id="columns" title="Collapse or show the columns (C)">Columns</button>
+    <button id="group" title="Put the selected objects in a group (G)">Group&#8230;</button>
+    <button id="ungroup" title="Take the selected objects out of their groups (Shift+G)" hidden>Ungroup</button>
+  </div>
 </header>
 <div id="status" role="status" aria-live="polite">Reading the workspace&#8230;</div>
 <div id="canvas" tabindex="0" role="application" aria-label="Diagram" aria-describedby="help">
@@ -81,10 +102,10 @@ export function diagramPage({ cspSource, nonce: n, resource }: PageOptions): str
       <marker id="end-view" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path class="marker-view" d="M1,1 L9,5 L1,9"/></marker>
       <marker id="start-composition" viewBox="0 0 16 10" refX="1" refY="5" markerWidth="16" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path class="marker-composition" d="M1,5 L8,1 L15,5 L8,9 z"/></marker>
     </defs>
-    <g id="viewport"><g id="edges"></g><g id="nodes"></g></g>
+    <g id="viewport"><g id="groups"></g><g id="edges"></g><g id="nodes"></g></g>
   </svg>
 </div>
-<p id="help" class="visually-hidden">Arrow keys move between objects. Enter opens the definition, Space shows all columns, E shows the related objects that are hidden. Plus and minus zoom, 0 fits the diagram, slash finds an object.</p>
+<p id="help" class="visually-hidden">Arrow keys move between objects. Enter opens the definition, Space shows all columns, E shows the related objects that are hidden. In Arrange mode the arrow keys also select the object, Control Space adds it to the selection, Alt with an arrow key moves the selection, C collapses the columns, Delete hides, G puts the selection in a group and Shift G takes it out. Plus and minus zoom, 0 fits the diagram, slash finds an object.</p>
 <script nonce="${n}">var exports = {};</script>
 <script nonce="${n}" src="${layout}"></script>
 <script nonce="${n}" src="${resource('out/src/diagram/webview/diagram-view.js')}"></script>

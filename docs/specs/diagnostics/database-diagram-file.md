@@ -1,0 +1,255 @@
+# Database Diagram Files (`database-diagram-file.md`)
+
+> **Status:** Authoritative Specification (Phase 3)
+> **Applies to:** the arrangement of a database diagram (`database-diagram.md`): where its objects stand, the objects it hides, its groups, its column lists and its filters, saved in a file of the workspace
+> **Platforms:** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+> **Code:** `src/diagram/diagram-file.ts` (format, keys, reconciliation, edits), `src/diagram/route.ts` (placement and lines of an arranged diagram), `src/diagram/layout.ts` (which of the two layouts runs), `src/diagram/vscode-diagram.ts` (Save Diagram, the custom editor, undo), `resources/schemas/hanadiagram.schema.json` (the schema of the text editor)
+
+A diagram file holds how a user arranged a database diagram. It names the objects of the workspace schema index by their qualified names and never changes an artifact. The format, the keys and the reconciliation import no `vscode` API.
+
+---
+
+## 1. File Name and Location
+
+> Source: SAP HANA Deployment Infrastructure (HDI) Reference for SAP HANA Platform, "SAP HDI Container Configuration File Syntax" § file_suffixes
+> Source: SAP HANA Cloud, SAP HANA Database Developer Guide for Cloud Foundry Multitarget Applications (SAP Business App Studio), "HDI Delta Deployment and Undeploy Allow List"
+> Source: SAP HANA Developer Guide, "Design-Time Application Artifacts"
+
+| Aspect | Rule |
+| :--- | :--- |
+| Name | `<name>.hanadiagram.json`. VS Code opens it in the diagram editor (§5); `Reopen Editor With… → Text Editor` shows the JSON, which `resources/schemas/hanadiagram.schema.json` checks (`contributes.jsonValidation`). |
+| Suffix `[HDI]` `[XSA]` `[CLOUD]` | A suffix is the part after the last dot: `json`. No build plug-in binds `.json` by default, and `.hdiconfig` cannot bind a suffix that starts with `hdi`. A container configuration that binds `*` (every unbound suffix, often to the copy-only plug-in) would deploy a diagram file under `src/` or `cfg/`. |
+| Suffix `[XSC]` | No design-time artifact type of the XS Classic repository has the suffix `.json` or `.hanadiagram`. `.diagram` is taken: the application function modeler writes it next to an `.aflpmml` file. |
+| Default location | The save dialog of Save Diagram (§4) proposes `<workspace folder>/<name>.hanadiagram.json`: the workspace folder of the diagram's folder filter, else the first. `<name>` is the panel title after `Database Diagram: `, each run of characters outside `A-Z a-z 0-9 _ -` as one `-` and none at either end (`db/src` → `db-src`), or `database-diagram`. A chosen name without the suffix gets it. |
+| HDI folders | The HDI Deployer scans the `src/` and `cfg/` folders of a database module. When the chosen file is below a folder `src` or `cfg` whose parent holds `src/.hdiconfig`, Save Diagram asks first: `The HDI Deployer deploys the files of <folder>/. Save the diagram there anyway?` with `Save` and `Choose Another Folder`. |
+
+---
+
+## 2. Format
+
+### 2.1 Document
+
+```ebnf
+file      ::= "{" [ "expanded" ":" keys "," ] "filter" ":" filter [ "," "focus" ":" keys ] [ "," "groups" ":" groups ] "," "objects" ":" objects "," "version" ":" "1" "}" ;
+filter    ::= "{" "folder" ":" string "," "kinds" ":" kinds "," "name" ":" string "," "relations" ":" relations "}" ;
+keys      ::= "[" [ key { "," key } ] "]" ;
+groups    ::= "{" [ string ":" keys { "," string ":" keys } ] "}" ;
+objects   ::= "{" [ key ":" object { "," key ":" object } ] "}" ;
+object    ::= "{" [ "columns" ":" ( '"all"' | '"none"' ) ] [ "hidden" ":" "true" ] [ "x" ":" integer "," "y" ":" integer ] "}" ;
+key       ::= string ;
+```
+
+| Member | Meaning |
+| :--- | :--- |
+| `version` | `1`. A file with a higher number opens read-only: `The file was written by a newer version of the extension; the diagram is read-only.` Its filters and expansions do not change either. |
+| `filter` | The filters of `database-diagram.md` §3.2. `kinds` and `relations` in the order of the toolbar. |
+| `focus` | The objects of a Show in Database Diagram scope (`database-diagram.md` §3.1). Absent for the workspace scope. |
+| `expanded` | The expanded objects (`database-diagram.md` §3.3). Absent when none is. |
+| `groups` | Named groups: the keys of their objects. An object is in one group at most. |
+| `objects` | Every object of the diagram (§3.3), with what the user changed about it. |
+| `x`, `y` | The top left corner of the box, in pixels of the diagram. Both or neither. |
+| `hidden` | The user hid the object: it is not drawn and not counted as a neighbour the diagram does not show. |
+| `columns` | `all`: every column; `none`: the header alone. Absent: the column rows of `database-diagram.md` §4.3 (the first 10 of a long list). |
+
+### 2.2 Writing
+
+The extension writes a stable text, so that one change of the diagram changes few lines of a diff:
+
+- Members sorted by name (UTF-16 code units), in every object; `kinds` and `relations` in toolbar order; `focus`, `expanded` and each group's keys sorted.
+- Two spaces of indentation. An entry of `objects`, an entry of `groups` and every array on one line: moving one object changes one line.
+- Positions rounded to whole pixels. A final line break.
+- Members the format does not know are dropped.
+
+<!-- wording: facts -->
+```json
+{
+  "filter": {
+    "folder": "db/src",
+    "kinds": ["table", "view", "tableType", "function", "external"],
+    "name": "",
+    "relations": ["foreign-key", "managed-association", "unmanaged-association", "view-source"]
+  },
+  "groups": {
+    "Billing": ["shop::Invoices", "shop::Payments"]
+  },
+  "objects": {
+    "shop::Invoices": { "x": 340, "y": 24 },
+    "shop::Payments": { "columns": "none", "x": 340, "y": 210 },
+    "shop::Tariffs": { "hidden": true }
+  },
+  "version": 1
+}
+```
+
+### 2.3 Reading
+
+| Input | Result |
+| :--- | :--- |
+| Empty text, or only white space | A diagram nobody arranged: the workspace scope with the default filters. A new empty file opens this way. |
+| Not JSON, or not an object | No diagram; the status line reads `The diagram file cannot be read: <reason>. Reopen it with the text editor to fix it.` Nothing is written until the text parses. |
+| A member of the wrong type, an `x` without `y`, a `columns` value other than `all` and `none` | The member is ignored and is gone after the next write. |
+| `filter` absent or partial | The defaults of `database-diagram.md` §3.2 for what is missing; a kind the toolbar does not know is ignored. |
+| A key in two groups | The first group, in name order, keeps it. |
+
+---
+
+## 3. Keys and Reconciliation
+
+### 3.1 Keys
+
+| Node | Key |
+| :--- | :--- |
+| Object with a schema | `<schema>.<fullName>`: `SALES."sales.data::Product"` is `SALES.sales.data::Product` |
+| Object without a schema | `fullName`: `shop::Orders` |
+| External node (`database-diagram.md` §2.3) | `fullName`, which holds the schema: `SYS.TABLES` |
+| Two or more nodes of one key | `<key> @ <location>` for each (`shop::Orders @ db1/src/Orders.hdbtable`); a key that is still repeated then gets ` #` and a number, counting from two |
+
+A file moved to another folder keeps its key; an object renamed gets another.
+
+### 3.2 Matching
+
+The saved keys of `objects`, `groups`, `focus` and `expanded` are matched to the nodes of the graph:
+
+1. A saved key equal to the key of a node is that node.
+2. A saved key that is still unmatched, without its ` @ <location>` and ` #<n>`, matches the unmatched nodes of that key: the one at the saved location first, else the first in graph order. An object whose twin was removed, or that got a twin, keeps its place.
+3. A saved key that matches no node is **missing**.
+
+### 3.3 The diagram of a file
+
+| Part | Rule |
+| :--- | :--- |
+| Scope | `selectDiagram` (`database-diagram.md` §3) with the file's `filter`, `focus` and `expanded`, the hidden objects left out: no hidden object is shown, counted in `hidden` of its neighbours, or expanded through. |
+| New objects | An object that the scope selects and `objects` does not hold is shown, placed by §6.2. This is how a new table of the filtered folder joins the diagram. |
+| Missing objects | A missing key of `objects` that is not hidden is drawn at its place as a box of its own: the key as title, `not in the workspace` as detail, a dashed border in `editorWarning-foreground`, no columns and no lines. Hidden or without a place, it is counted only. The status line ends with ` · <n> saved object[s] not found`, and the toolbar shows **Remove Missing (n)**. A missing member of a group stays in the group's list. |
+| Objects left out | An object that exists but that the scope no longer selects (its file left the folder) is not drawn. |
+
+### 3.4 What a write keeps
+
+Every write (§4.3) first brings `objects` in line with the diagram, under the current keys (§3.1): an entry for every object shown, every hidden object that exists and every missing key. The entries of objects that exist but are neither shown nor hidden are dropped, and so are their group memberships. `focus` and `expanded` keep their keys, matched ones under their current key. When the diagram has too many objects (`database-diagram.md` §3.4), the file stays as it is.
+
+---
+
+## 4. Arranging
+
+### 4.1 Modes and Actions
+
+The toolbar's **View** and **Arrange** buttons (`aria-pressed`) choose what the mouse and the keys do. Each webview keeps its mode while it lives (`setState`), starting in View; the file does not hold it. A read-only file (§2.1) has no mode buttons and stays in View. A later Edit mode, for changing tables and relations, joins them.
+
+| Input | View | Arrange |
+| :--- | :--- | :--- |
+| Click a header, a column row or a line | Opens it (`database-diagram.md` §4.6) | A header or a row selects the box alone; `Ctrl`/`Cmd` adds it or takes it away. A line opens its declaration. |
+| Click a group title | — | Selects its boxes (`Ctrl`/`Cmd` adds them) |
+| Click the background | — | Clears the selection |
+| Double-click a box, a row, a group title | — | Opens the object or the column; renames the group |
+| Drag a box or a group title | Pans | Moves (below) |
+| `+<n>`, `▸ … more columns` | Expand, show all columns | The same |
+| Arrow keys | Move the focus | Move the focus and select that box alone; `Ctrl`/`Cmd`+`Space` adds the focused box or takes it away |
+| The keys and buttons of the actions below | — | As listed |
+
+Switching to View clears the selection. **Undo**, **Redo** and **Save Diagram…** work in both modes, and so do the filters, the expansions and the long lists of `database-diagram.md` §4.3, which are edits too (§4.3).
+
+| Action | Mouse | Key | Edit |
+| :--- | :--- | :--- | :--- |
+| Select | Click a box; `Ctrl`/`Cmd`+click adds it or takes it away; click a group title for its boxes | Arrow keys, `Ctrl`/`Cmd`+`Space`; `Enter` on a group title | none; `Escape` or a click on the background clears the selection |
+| Move | Drag a box (all selected boxes when it is selected), or a group title (its boxes) | `Alt`+`Arrow` moves the selection by 10 pixels (`Alt`+`Shift`+`Arrow`: 1) | `x`, `y` of the moved objects (§4.2) |
+| Hide | **Hide** | `Delete`, `H` | `hidden`; on a missing box, its entry is removed |
+| Show hidden objects | **Show Hidden (n)** | — | `hidden` removed from every object |
+| Columns | **Columns** | `C` | `none` ↔ the default; `Space` on a long list: `all` ↔ the default |
+| Group | **Group…** | `G` | asks `Name of the group` (input box; an existing name adds to that group); the objects leave other groups |
+| Ungroup | **Ungroup** | `Shift`+`G` | the objects leave their groups; a group without objects is gone |
+| Rename a group | Double-click its title | `F2` on a selected title | asks for the new name; a taken name is refused |
+| Auto layout | **Auto Layout** | — | every `x`, `y` removed: the layered layout of `database-diagram.md` §4.2 runs again. The tooltip says that the positions are dropped and that Undo brings them back. |
+| Remove missing | **Remove Missing (n)** | — | every missing key removed from `objects` and `groups` |
+| Undo, Redo | **Undo**, **Redo** | `Ctrl`/`Cmd`+`Z`, `Ctrl`/`Cmd`+`Shift`+`Z`, `Ctrl`+`Y` | §4.4 |
+
+The actions of this table, but Undo and Redo, are Arrange mode's. The selection actions apply to the selected boxes, else to the box that has the keyboard focus; their buttons show, after `<n> selected`, while there is one. A drag of 4 pixels or less is a click.
+
+### 4.2 Positions
+
+- The first move in a diagram without positions gives every shown box the position the layout gave it, and the dragged ones their new place: one edit.
+- Once a diagram has positions, every edit gives a position to the shown boxes that have none (those that §6.2 placed). A filter change in a diagram without positions keeps it without them.
+- Save Diagram gives every shown box its position.
+
+### 4.3 Edits
+
+Every action of §4.1 and every change of a filter, an expansion and Whole Workspace is one edit of the diagram's arrangement. Expanding keeps the arrangement; Whole Workspace in a file removes `focus` and `expanded`.
+
+### 4.4 Undo
+
+| View | Undo and redo |
+| :--- | :--- |
+| Panel (Open, Show in Database Diagram) | The panel keeps the arrangements before and after each edit, at most 100. A command that shows another diagram in the panel starts a new history. The webview's keys post `undo` and `redo`, except in a text input. |
+| Diagram file (§5) | Each edit is an edit of the text document: VS Code's undo stack, dirty state, save and hot exit apply. The keys are VS Code's; the toolbar buttons run `undo` and `redo`. |
+
+---
+
+## 5. Commands and Editor
+
+| Contribution | Rule |
+| :--- | :--- |
+| `hanasql.saveDatabaseDiagram` (`SAP HANA: Save Database Diagram`) | Argument: a target `Uri`, optional. Asks the panel's webview for the positions of its boxes (none after 2 seconds), gives every shown box its position (§4.2), and writes the file of §2.2: to the `Uri`, else to the file the save dialog of §1 gives. It then opens the file in the diagram editor in the panel's column, closes the panel, and reports `Saved the diagram to <file name>.`. Returns the `Uri`, or `undefined` when nothing was saved. In the Command Palette while the panel is active (`activeWebviewPanelId == 'hanasql.databaseDiagram'`). The toolbar's **Save Diagram…** runs it. |
+| Custom editor `hanasql.databaseDiagramFile` | `Database Diagram`, for `*.hanadiagram.json`, priority `default`; a custom text editor (`CustomTextEditorProvider`). Several editors of one document show the same text. It needs the workspace schema index like the panel (`database-diagram.md` §1): while the index is off, the status line gives the message of §1 there. |
+| Webview | The page of `database-diagram.md` §4.1. A file's editor has no **Save Diagram…** button and no title of its own; the tab shows the file name. The view (zoom, pan) is the webview's, not the file's. |
+
+---
+
+## 6. Layout of an Arranged Diagram
+
+### 6.1 Which layout
+
+| Diagram | Layout |
+| :--- | :--- |
+| No shown box has a position | The layered layout (`database-diagram.md` §4.2), with each group as a compound node: its boxes stay together inside a frame with room for the title (24 pixels, 12 around). |
+| Some box has a position | Each box at its position; the boxes without one placed by §6.2; the lines routed by §6.3. |
+
+### 6.2 Placing new boxes
+
+In graph order, as long as boxes get placed: a box with a placed neighbour goes 90 pixels to the right of the first such neighbour when it is the target of their relation, to the left when it is the source, at the neighbour's top, then 28 pixels lower or higher, alternately, until it overlaps no box (with 14 pixels of room) and no frame of a group it is not in (§6.4). The boxes without a placed neighbour go in a row 90 pixels under all others, from their left edge, 60 pixels apart, a new row 60 pixels lower past 1,200 pixels.
+
+### 6.3 Routing
+
+| Aspect | Rule |
+| :--- | :--- |
+| Sides | A line leaves and enters on the sides that face each other: right and left when the boxes are apart horizontally by twice the track margin, else bottom and top when apart vertically, else both on the right. |
+| Ends | The ends on one side of a box are spread around its middle, in the order of the other ends, as far apart as the end room asks (`database-diagram.md` §4.2) and at least 12 pixels from the corners. |
+| `stepped`, `curved` | Right-angled routes. A route leaves its box along the side's normal for the track margin, or for half the room to the next box in the way when that is less. When the two ends face each other on one line with nothing between, the route is that line. Else it runs on the tracks: the lines at the track margin around every box, those less than 4 pixels apart taken as one; it reaches them from each end along the end's direction and then to the nearest track on either side. A route passes no box closer than 4 pixels. The search takes the cheapest route, each bend costing 40 pixels and each stretch that another route already uses half its length again: first within 400 pixels around the two ends (8,000 steps), then anywhere (40,000 steps). A route still not found runs from side to side with two bends. `curved` draws the same points as `database-diagram.md` §4.4 does. |
+| `straight` | A straight line between the boxes' sides, on the line between their centers. |
+| Self-reference | A loop out of the right side and into the top. |
+| Texts | The middle label at the middle of the longest leg, not counting the first and the last when there are others; the end texts as `database-diagram.md` §4.2 places them. |
+| Size | The drawing spans every box, group frame and route, with a margin of 24 pixels; it may start left of or above `0, 0`. |
+
+### 6.4 Groups
+
+A group is drawn behind the lines: a frame around its shown boxes with 12 pixels of room and 24 above for the title, the name at its top left. A group without a shown box is not drawn. The frame's color is `editorWidget-border`; a selected group uses `focusBorder`.
+
+---
+
+## 7. Module Boundaries
+
+| Module | Imports | Exports |
+| :--- | :--- | :--- |
+| `diagram-file.ts` | `database-diagram.ts` (pure) | `DIAGRAM_FILE_SUFFIX`, `DiagramFile`, `parseDiagramFile`, `stringifyDiagramFile`, `emptyDiagramFile`, `nodeKeys`, `resolveDiagramFile`, `syncObjects`, the edit functions |
+| `route.ts` | none (pure) | `placeNewBoxes`, `routeArranged` |
+| `layout.ts` | `route.ts` | `computeLayout`: the layered layout or the arranged one (§6.1) |
+
+---
+
+## 8. Out of Scope
+
+- Changing tables, columns or relations from the diagram.
+- Saving the zoom and pan, the line style or the cardinality style in the file.
+- Merging two edited copies of a file: a conflict is fixed in the text editor (§2.3).
+
+---
+
+## 9. Tests
+
+`test/database-diagram-file.test.ts`, without VS Code:
+
+- **Format:** the text of §2.2 for a file with every member, sorted whatever the order of the input; parse and write give the same text; moving one object changes one line; a newer `version`; text that is no JSON and members of the wrong type (§2.3).
+- **Keys:** with and without a schema, external nodes, repeated keys with locations and numbers.
+- **Reconciliation:** on a changed index: a removed object is missing and drawn at its place, a hidden missing one counted only; a renamed object is missing and its new name a new object; a new table in the filtered folder is shown without a position; a twin added or removed keeps the place of the saved one; hidden objects are not shown, counted or expanded through; groups list their shown members; focus and expanded keys.
+- **Edits:** each action of §4.1, the positions of §4.2, and what a write keeps (§3.4).
+- **Layout:** the layered layout keeps a group's boxes inside its frame; an arranged diagram keeps every box at its position, places a new box next to its neighbour without overlap and boxes without placed neighbours in a row, routes every stepped line around the boxes with right angles, leaves and enters on the sides of §6.3, loops a self-reference, places the label and end texts outside the boxes, draws straight and curved lines, and spans negative positions.
+
+`test/host/database-diagram.test.ts`, in a VS Code extension host: Save Diagram with a target writes the file of the shown objects and opens it in the diagram editor.

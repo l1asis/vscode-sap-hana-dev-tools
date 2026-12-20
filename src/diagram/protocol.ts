@@ -1,10 +1,11 @@
 /**
- * The messages between the database diagram panel and its webview (docs/specs/diagnostics/database-diagram.md §4).
- * Types only: the webview script imports them as types, so nothing of this module runs there.
+ * The messages between the database diagram panel and its webview (docs/specs/diagnostics/database-diagram.md §4,
+ * database-diagram-file.md §4). Types only: the webview script imports them as types, so nothing of this module
+ * runs there.
  */
 import type { RelationKind } from '../analyzer/schema-index';
 import type { Diagram, DiagramNodeKind } from './database-diagram';
-import type { Routing } from './layout';
+import type { Point, Routing } from './layout';
 
 /** How the lines are drawn (§4.4): `hanasql.diagram.lines` and `hanasql.diagram.cardinality`. */
 export interface DiagramStyle {
@@ -19,6 +20,38 @@ export interface DiagramFilter {
   readonly kinds: readonly DiagramNodeKind[];
   readonly relations: readonly RelationKind[];
 }
+
+/** Which columns a box shows, when the user chose (`database-diagram-file.md` §2.1). */
+export type ColumnsChoice = 'all' | 'none';
+
+/** How the user arranged the diagram, by node id (`database-diagram-file.md` §3.3). */
+export interface DiagramArrangement {
+  /** The top left corners of the boxes that have a position. */
+  readonly positions: Readonly<Record<string, Point>>;
+  readonly columns: Readonly<Record<string, ColumnsChoice>>;
+  readonly groups: readonly { readonly name: string; readonly members: readonly string[] }[];
+  /** How many objects the user hid. */
+  readonly hidden: number;
+  /** The missing objects drawn as boxes at their place, and how many are missing in all. */
+  readonly missing: readonly { readonly id: string; readonly key: string; readonly x: number; readonly y: number }[];
+  readonly missingCount: number;
+}
+
+/** What the extension keeps and saves of one action of the user (`database-diagram-file.md` §4.1, §4.3). */
+export type DiagramEdit =
+  | { readonly kind: 'move'; readonly positions: Readonly<Record<string, Point>> }
+  | { readonly kind: 'hide'; readonly ids: readonly string[] }
+  | { readonly kind: 'showHidden' }
+  | { readonly kind: 'columns'; readonly ids: readonly string[]; readonly value?: ColumnsChoice }
+  | { readonly kind: 'group'; readonly ids: readonly string[] }
+  | { readonly kind: 'ungroup'; readonly ids: readonly string[] }
+  | { readonly kind: 'renameGroup'; readonly name: string }
+  | { readonly kind: 'autoLayout' }
+  | { readonly kind: 'removeMissing' }
+  | { readonly kind: 'filter'; readonly filter: DiagramFilter }
+  | { readonly kind: 'expand'; readonly id: string }
+  | { readonly kind: 'resetExpansion' }
+  | { readonly kind: 'showWorkspace' };
 
 /** From the extension to the webview. */
 export type ToWebview =
@@ -36,16 +69,28 @@ export type ToWebview =
       readonly view: { readonly fit: true } | { readonly center: string } | { readonly keep: true };
       /** The style of the settings; a choice in the toolbar wins until they change. */
       readonly style: DiagramStyle;
+      readonly arrangement: DiagramArrangement;
+      /** The panel of the commands, or the editor of a diagram file (`database-diagram-file.md` §5). */
+      readonly mode: 'panel' | 'file';
+      /** A file of a newer format: nothing can be changed. */
+      readonly readOnly: boolean;
     }
-  | { readonly type: 'status'; readonly text: string };
+  /** `clear` takes the drawing away: the file cannot be read, or the index is off. */
+  | { readonly type: 'status'; readonly text: string; readonly clear?: true }
+  /** Asks for the positions of the boxes, for Save Diagram: the webview answers with `save`. */
+  | { readonly type: 'collect' };
 
 /** From the webview to the extension. */
 export type FromWebview =
   | { readonly type: 'ready' }
-  | { readonly type: 'filter'; readonly filter: DiagramFilter }
-  | { readonly type: 'expand'; readonly id: string }
-  | { readonly type: 'resetExpansion' }
-  | { readonly type: 'showWorkspace' }
+  /**
+   * `placed` holds the top left corners that the layout gave the boxes without a saved position
+   * (`database-diagram-file.md` §4.2).
+   */
+  | { readonly type: 'edit'; readonly edit: DiagramEdit; readonly placed: Readonly<Record<string, Point>> }
+  | { readonly type: 'undo' }
+  | { readonly type: 'redo' }
+  | { readonly type: 'save'; readonly placed: Readonly<Record<string, Point>> }
   | { readonly type: 'open'; readonly id: string; readonly column?: string }
   | { readonly type: 'openEdge'; readonly id: string }
   | { readonly type: 'exportSvg'; readonly svg: string }
