@@ -1,0 +1,7 @@
+table.schemaName = "SALES";
+table.tableType = COLUMNSTORE;
+table.columns = [
+    {name = "ID"; sqlType = INTEGER; nullable = false;},
+    {name = "PRODUCT_ID"; sqlType = INTEGER; nullable = false;},
+    {name = "QUANTITY"; sqlType = INTEGER; nullable = true;}];
+table.primaryKey.pkcolumns = ["ID"];

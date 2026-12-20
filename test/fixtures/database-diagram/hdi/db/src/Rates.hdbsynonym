@@ -1,0 +1,5 @@
+{
+  "shop::Rates": {
+    "target": { "object": "EXCHANGE_RATES", "schema": "FINANCE" }
+  }
+}
