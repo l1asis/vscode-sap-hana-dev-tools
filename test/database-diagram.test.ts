@@ -28,7 +28,7 @@ import {
   type SchemaGraph,
 } from '../src/diagram/database-diagram';
 import * as vm from 'node:vm';
-import { computeLayout, type EngineGraph, type EngineMetrics, type LayeredEngine, type LayoutInput, type LayoutModule, type LayoutResult, type Point } from '../src/diagram/layout';
+import { ANCHOR_MARGIN, anchoredView, computeLayout, type EngineGraph, type EngineMetrics, type Frame, type LayeredEngine, type LayoutInput, type LayoutModule, type LayoutResult, type Point } from '../src/diagram/layout';
 import { CODICONS_PATH, DIAGRAM_ICON, LAYOUT_PATH, diagramPage } from '../src/diagram/page';
 import { REPO_ROOT } from './helpers/conformance';
 
@@ -907,6 +907,34 @@ test('layout: the shipped bundle carries the engine\'s license, lays a diagram o
   const frames = module.boxFrames(input.nodes, result);
   assert.deepEqual([...module.pickBoxes(frames, [], { all: true })], input.nodes.map((n) => n.id));
   assert.equal(module.pickBoxes(frames, [], { from: { x: result.left, y: result.top }, to: { x: result.left + result.width, y: result.top + result.height }, add: false }).length, input.nodes.length);
+  // the view after a column toggle (§4.5)
+  assert.deepEqual({ ...module.anchoredView({ x: 0, y: 0, k: 1 }, { x: 10, y: 20, width: 100, height: 50 }, { x: 110, y: 220 }, { width: 800, height: 600 }) }, { k: 1, x: 100, y: 200 });
+});
+
+test('layout: a box whose columns open or close stays where it was on the screen, and shows as much as the panel holds', () => {
+  const panel = { width: 1000, height: 600 };
+  /** The box's corner and far corner on the panel under `v`. */
+  const onPanel = (v: { x: number; y: number; k: number }, b: Frame): number[] => [b.x * v.k + v.x, b.y * v.k + v.y, (b.x + b.width) * v.k + v.x, (b.y + b.height) * v.k + v.y];
+  // the layout moved the box: its corner goes back to its point, at the same zoom
+  const moved = { x: 400, y: 300, width: 200, height: 100 };
+  const v = anchoredView({ x: -50, y: 10, k: 0.5 }, moved, { x: 120, y: 80 }, panel);
+  assert.equal(v.k, 0.5);
+  assert.deepEqual(onPanel(v, moved), [120, 80, 220, 130]);
+  // an opened list taller than the room below: the view pans up by what it lacks
+  const tall = { x: 0, y: 0, width: 200, height: 400 };
+  assert.deepEqual(onPanel(anchoredView({ x: 0, y: 0, k: 1 }, tall, { x: 50, y: 300 }, panel), tall), [50, 200, 250, 600]);
+  // taller than the panel: the corner stops 8 pixels from the top, the header stays in view
+  const longer = { x: 0, y: 0, width: 200, height: 900 };
+  assert.deepEqual(onPanel(anchoredView({ x: 0, y: 0, k: 1 }, longer, { x: 50, y: 300 }, panel), longer).slice(0, 2), [50, ANCHOR_MARGIN]);
+  // wider than the room on the right: left by what it lacks, at most to the margin
+  const wide = { x: 0, y: 0, width: 460, height: 50 };
+  assert.deepEqual(onPanel(anchoredView({ x: 0, y: 0, k: 1 }, wide, { x: 700, y: 100 }, panel), wide).slice(0, 2), [540, 100]);
+  assert.deepEqual(onPanel(anchoredView({ x: 0, y: 0, k: 3 }, wide, { x: 300, y: 100 }, panel), wide).slice(0, 2), [ANCHOR_MARGIN, 100]);
+  // a corner already outside the panel moves no further
+  assert.deepEqual(onPanel(anchoredView({ x: 0, y: 0, k: 1 }, tall, { x: -30, y: -40 }, panel), tall).slice(0, 2), [-30, -40]);
+  // a box that fits stays exactly where it was
+  const small = { x: 5, y: 5, width: 150, height: 60 };
+  assert.deepEqual(onPanel(anchoredView({ x: 0, y: 0, k: 1 }, small, { x: 400, y: 200 }, panel), small).slice(0, 2), [400, 200]);
 });
 
 test('webview: the page has a strict CSP, loads its scripts in order with the nonce, and ships what it loads', () => {
