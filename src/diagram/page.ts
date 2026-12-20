@@ -71,8 +71,8 @@ export function diagramPage({ cspSource, nonce: n, resource }: PageOptions): str
     <button id="export-mermaid">Export Mermaid</button>
   </div>
   <div class="group" id="modes" role="group" aria-label="Mode" hidden>
-    <button id="mode-view" class="mode" aria-pressed="true" title="Look at the diagram: a click opens an object, a drag pans">View</button>
-    <button id="mode-arrange" class="mode" aria-pressed="false" title="Arrange the diagram: a click selects a box, a drag moves it, a double-click opens it">Arrange</button>
+    <button id="mode-view" class="mode" aria-pressed="true" title="Look at the diagram: a click shows an object in a preview editor and keeps the focus here, a double-click opens it, a drag pans">View</button>
+    <button id="mode-arrange" class="mode" aria-pressed="false" title="Arrange the diagram: a click selects a box, a drag moves it, a double-click opens it; a click on a line shows its declaration">Arrange</button>
   </div>
   <div class="group" id="history-tools" hidden>
     <button id="undo" title="Undo (Ctrl+Z)">Undo</button>
@@ -105,7 +105,7 @@ export function diagramPage({ cspSource, nonce: n, resource }: PageOptions): str
     <g id="viewport"><g id="groups"></g><g id="edges"></g><g id="nodes"></g></g>
   </svg>
 </div>
-<p id="help" class="visually-hidden">Arrow keys move between objects. Enter opens the definition, Space shows all columns, E shows the related objects that are hidden. In Arrange mode the arrow keys also select the object, Control Space adds it to the selection, Alt with an arrow key moves the selection, C collapses the columns, Delete hides, G puts the selection in a group and Shift G takes it out. Plus and minus zoom, 0 fits the diagram, slash finds an object.</p>
+<p id="help" class="visually-hidden">Arrow keys move between objects. Enter opens the definition in an editor and moves the focus there; a click shows it in a preview editor and leaves the focus here, a double-click opens it. Space shows all columns, E shows the related objects that are hidden. In Arrange mode a click selects the object instead and the arrow keys also select it, Control Space adds it to the selection, Alt with an arrow key moves the selection, C collapses the columns, Delete hides, G puts the selection in a group and Shift G takes it out. Plus and minus zoom, 0 fits the diagram, slash finds an object.</p>
 <script nonce="${n}">var exports = {};</script>
 <script nonce="${n}" src="${layout}"></script>
 <script nonce="${n}" src="${resource('out/src/diagram/webview/diagram-view.js')}"></script>

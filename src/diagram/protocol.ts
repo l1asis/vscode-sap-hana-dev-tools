@@ -91,7 +91,11 @@ export type FromWebview =
   | { readonly type: 'undo' }
   | { readonly type: 'redo' }
   | { readonly type: 'save'; readonly placed: Readonly<Record<string, Point>> }
-  | { readonly type: 'open'; readonly id: string; readonly column?: string }
-  | { readonly type: 'openEdge'; readonly id: string }
+  /**
+   * The source of a box, a column or a line (§4.6). `preview`: show it, in a preview editor while the diagram keeps
+   * the focus (a click); otherwise open it in a kept editor that takes the focus (a double-click, `Enter`).
+   */
+  | { readonly type: 'open'; readonly id: string; readonly column?: string; readonly preview: boolean }
+  | { readonly type: 'openEdge'; readonly id: string; readonly preview: boolean }
   | { readonly type: 'exportSvg'; readonly svg: string }
   | { readonly type: 'exportMermaid' };

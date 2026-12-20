@@ -375,7 +375,8 @@ abstract class DiagramView {
     return 'file' in s ? s.file : undefined;
   }
 
-  private async receive(m: FromWebview): Promise<void> {
+  /** A message of the webview; `panelMessage` sends one too. */
+  async receive(m: FromWebview): Promise<void> {
     switch (m.type) {
       case 'ready':
         this.ready = true;
@@ -401,11 +402,11 @@ abstract class DiagramView {
         } else await this.saveFromToolbar(m.placed);
         break;
       case 'open':
-        await this.open(m.id, m.column);
+        await this.open(m.id, m.column, m.preview);
         break;
       case 'openEdge': {
         const edge = this.resolved?.diagram.edges.find((e) => e.id === m.id);
-        if (edge?.file) await this.reveal(edge.file, edge.start, edge.end);
+        if (edge?.file) await this.reveal(edge.file, edge.start, edge.end, m.preview);
         break;
       }
       case 'exportMermaid':
@@ -417,21 +418,30 @@ abstract class DiagramView {
     }
   }
 
-  /** Opens the definition of an object or of one of its columns (§4.6). */
-  private async open(id: string, column?: string): Promise<void> {
+  /** Shows or opens the definition of an object or of one of its columns (§4.6). */
+  private async open(id: string, column: string | undefined, preview: boolean): Promise<void> {
     const node = this.resolved?.diagram.nodes.find((n) => n.id === id);
     if (!node?.file) return;
     const c = column !== undefined ? node.columns.find((x) => x.name === column) : undefined;
-    if (c?.nameStart !== undefined) await this.reveal(node.file, c.nameStart, c.nameEnd ?? c.nameStart);
-    else await this.reveal(node.file, node.nameStart ?? 0, node.nameEnd ?? 0);
+    if (c?.nameStart !== undefined) await this.reveal(node.file, c.nameStart, c.nameEnd ?? c.nameStart, preview);
+    else await this.reveal(node.file, node.nameStart ?? 0, node.nameEnd ?? 0, preview);
   }
 
-  private async reveal(file: string, start: number, end: number): Promise<void> {
+  /**
+   * Shows a range of a file in the other editor group (§4.6): in a preview editor, as `workbench.editor.enablePreview`
+   * has it, with the focus kept in the diagram; or, to open it, in a kept editor that takes the focus.
+   *
+   * `showTextDocument` with `preserveFocus` leaves the panel's group active; `vscode.open` would activate the other
+   * group, and its editor would take the keys.
+   */
+  private async reveal(file: string, start: number, end: number, preview: boolean): Promise<void> {
     try {
       const doc = await vscode.workspace.openTextDocument(vscode.Uri.parse(file));
       const selection = new vscode.Range(doc.positionAt(start), doc.positionAt(end));
       const column = this.panel.viewColumn === vscode.ViewColumn.One ? vscode.ViewColumn.Two : vscode.ViewColumn.One;
-      await vscode.window.showTextDocument(doc, { viewColumn: column, selection });
+      // without `preview`, VS Code follows the setting
+      const how: vscode.TextDocumentShowOptions = preview ? { preserveFocus: true } : { preview: false };
+      await vscode.window.showTextDocument(doc, { viewColumn: column, selection, ...how });
     } catch {
       void vscode.window.showWarningMessage('The file of this object cannot be opened.');
     }
@@ -674,6 +684,16 @@ async function objectsToShow(graph: () => SchemaGraph, uri: vscode.Uri | undefin
     { placeHolder: 'Show which object in the database diagram?' }
   );
   return picked ? [picked.node] : [];
+}
+
+/**
+ * Hands the panel of Open and Show in Database Diagram a message as its webview sends it, and resolves when the
+ * panel has handled it: the host tests click with it. `false` when there is no panel.
+ */
+export async function panelMessage(m: FromWebview): Promise<boolean> {
+  const panel = DiagramPanel.open;
+  await panel?.receive(m);
+  return panel !== undefined;
 }
 
 /**
