@@ -2,6 +2,19 @@
 
 All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
 
+## [0.38.1] - 2026-12-21
+
+The workspace schema index now keeps up with large workspaces. A branch checkout that changes thousands of files no longer stops the extension host, and the first build reads several files at once, which makes it three to six times faster on Windows. Files created in the first seconds after the index starts watching are no longer missed.
+
+### Changed
+
+- **Many Files Changed at Once:** when a checkout or a script creates, changes or deletes many indexed files at once, the index now announces their changes together instead of one file at a time. With 20000 indexed files, 2000 changed files used to stop the extension host, and every extension in it, for 11 to 20 seconds. They are now indexed in about a second, with no pause over 50 ms. A single edit or save is announced at most 50 ms later than before.
+- **Faster Index Builds:** the workspace index reads up to 16 files at once while it builds, instead of one after another. On Windows, where each read takes a few milliseconds, a workspace of 2000 indexed files is ready in about 3 seconds instead of 20, and one of 20000 in about 40 seconds instead of 120. The index and its limit of 20000 files are unchanged.
+
+### Fixed
+
+- **Files Created Right After the Index Starts:** a file created, changed or deleted on disk in the first seconds after the workspace index started watching could be missed, because VS Code may report the changes of a new watcher only some time later. Such a file stayed out of completion, Go to Symbol and the diagnostics of other files until it was edited or saved, or the index was rebuilt. The index now looks through the workspace folders again 2, 5 and 10 seconds after it starts watching.
+
 ## [0.38.0] - 2026-12-20
 
 Database diagrams now export to PNG, show the system views that views read as boxes with their columns, and can end their lines at the columns they join. In Arrange mode, a rectangle or `Ctrl`+`A` selects many boxes at once, and the lines of an arranged diagram run straight between boxes that are nearly in line.
