@@ -12,6 +12,7 @@ import type { SystemViewReader } from '../analyzer/query-columns';
 import { changedSignatureNames, SchemaIndex, SignatureChanges, type FileSchemaContent, type IndexedObject } from '../analyzer/schema-index';
 import { COMPLETENESS_NAME } from '../analyzer/tabledata';
 import { DATA_FILE_LANGUAGE, isDataFilePath } from '../analyzer/tabledata-source';
+import { readAhead } from '../analyzer/read-ahead';
 import { directoryReader, relativeTo } from '../analyzer/vscode-workspace';
 import {
   createExcludeMatcher,
@@ -29,6 +30,8 @@ export const REBUILD_INDEX_COMMAND = 'hanasql.rebuildWorkspaceIndex';
 const ENABLE_SETTING = 'sql.workspaceIndex';
 /** The most files one build reads (§4.1). */
 export const MAX_INDEX_FILES = 20000;
+/** The most files read from disk at once, ahead of the one being indexed (§4.1 Pace). */
+const READ_WIDTH = 16;
 const UPDATE_DELAY_MS = 300;
 /** The changes of files are announced together this long after the last of them, and at most this long after the first (§4.4). */
 const ANNOUNCE_QUIET_MS = 50;
@@ -267,14 +270,21 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
     setFile(doc.uri.toString(), cache.get(doc, CONTENT_SLOT));
   };
 
-  const readContent = async (uri: vscode.Uri, languageId: string): Promise<FileSchemaContent | undefined> => {
+  /** The bytes of a file, `undefined` when it cannot be read. */
+  const readBytes = async (uri: vscode.Uri): Promise<Uint8Array | undefined> => {
     try {
-      const decoded = decodeFileText(await vscode.workspace.fs.readFile(uri));
-      if ('text' in decoded) return contentOf(decoded.text, languageId, uri);
-      return languageId === DATA_FILE_LANGUAGE ? unreadDataFile(uri) : undefined;
+      return await vscode.workspace.fs.readFile(uri);
     } catch {
       return undefined;
     }
+  };
+
+  /** What the index keeps of a file read as `bytes`. */
+  const contentFrom = (bytes: Uint8Array | undefined, uri: vscode.Uri, languageId: string): FileSchemaContent | undefined => {
+    if (!bytes) return undefined;
+    const decoded = decodeFileText(bytes);
+    if ('text' in decoded) return contentOf(decoded.text, languageId, uri);
+    return languageId === DATA_FILE_LANGUAGE ? unreadDataFile(uri) : undefined;
   };
 
   /** Whether a document of the file is open: its text counts, also when its file was away for a moment. */
@@ -284,8 +294,8 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
     return doc !== undefined;
   };
 
-  /** Reads a closed workspace file again (§4.2). */
-  const readFromDisk = async (uri: vscode.Uri): Promise<void> => {
+  /** Reads a closed workspace file again (§4.2). `read`: its bytes, when they were read ahead. */
+  const readFromDisk = async (uri: vscode.Uri, read: () => Promise<Uint8Array | undefined> = () => readBytes(uri)): Promise<void> => {
     const key = uri.toString();
     if (!isEnabled() || readOpen(key)) return;
     const languageId = languageOfFile(uri);
@@ -294,7 +304,7 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
       diskFiles.delete(key);
       return;
     }
-    const content = await readContent(uri, languageId);
+    const content = contentFrom(await read(), uri, languageId);
     if (openDocument(key)) return;
     if (content) {
       setFile(key, content);
@@ -325,10 +335,11 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
       maxFiles: Math.max(0, MAX_INDEX_FILES - diskFiles.size),
       start: place.rel,
     });
-    for (const file of discovery.files) {
-      await readFromDisk(vscode.Uri.joinPath(place.folder.uri, ...file.path.split('/')));
+    const uris = discovery.files.map((file) => vscode.Uri.joinPath(place.folder.uri, ...file.path.split('/')));
+    await readAhead(uris, READ_WIDTH, readBytes, async (uri, bytes) => {
+      await readFromDisk(uri, async () => bytes);
       await yieldToEventLoop();
-    }
+    });
   };
 
   /** Indexes a file or folder renamed in VS Code: the watcher reports it a moment later, and a rename may follow at once. */
@@ -415,15 +426,18 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
       const rules = rulesOf(folder);
       const discovery = await discoverFiles(directoryReader(folder), { languageOf: rules.languageOf, exclude: rules.exclude, maxFiles: left });
       left -= discovery.files.length;
-      const seen = new Set<string>();
-      for (const file of discovery.files) {
-        const uri = vscode.Uri.joinPath(folder.uri, ...file.path.split('/'));
+      const uris = discovery.files.map((file) => vscode.Uri.joinPath(folder.uri, ...file.path.split('/')));
+      const seen = new Set(uris.map((uri) => uri.toString()));
+      // the files to read again, with their bytes; `null`: one that is open or did not change
+      const fetch = async (uri: vscode.Uri): Promise<Uint8Array | undefined | null> => {
         const key = uri.toString();
-        seen.add(key);
-        if (openDocument(key)) continue;
-        if (!diskFiles.has(key) || (await changedSince(uri, since))) await readFromDisk(uri);
+        if (openDocument(key) || (diskFiles.has(key) && !(await changedSince(uri, since)))) return null;
+        return readBytes(uri);
+      };
+      await readAhead(uris, READ_WIDTH, fetch, async (uri, bytes) => {
+        if (bytes !== null) await readFromDisk(uri, async () => bytes);
         await yieldToEventLoop();
-      }
+      });
       // beyond the limit a file that the walk did not reach may still be there
       if (discovery.limitReached) return;
       const prefix = `${folder.uri.toString()}/`;
@@ -512,18 +526,22 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
         isCancelled: () => token.isCancellationRequested,
       });
       if (token.isCancellationRequested) return;
-      for (const file of discovery.files) {
-        const uri = vscode.Uri.joinPath(folder.uri, ...file.path.split('/'));
+      const files = discovery.files.map((file) => ({ file, uri: vscode.Uri.joinPath(folder.uri, ...file.path.split('/')) }));
+      // `null`: a file that was open when its turn to be read came
+      const fetch = ({ uri }: (typeof files)[number]): Promise<Uint8Array | undefined | null> =>
+        openDocument(uri.toString()) ? Promise.resolve(null) : readBytes(uri);
+      await readAhead(files, READ_WIDTH, fetch, async ({ file, uri }, bytes) => {
         const key = uri.toString();
         found.add(key);
         if (!openDocument(key)) {
-          const content = await readContent(uri, file.languageId);
-          if (token.isCancellationRequested) return;
+          const content = contentFrom(bytes === null ? await readBytes(uri) : bytes, uri, file.languageId);
+          if (token.isCancellationRequested) return false;
           if (content && !openDocument(key)) next.set(key, content);
         }
         await yieldToEventLoop();
-        if (token.isCancellationRequested) return;
-      }
+        return !token.isCancellationRequested;
+      });
+      if (token.isCancellationRequested) return;
       if (discovery.limitReached) {
         complete = false;
         break;
