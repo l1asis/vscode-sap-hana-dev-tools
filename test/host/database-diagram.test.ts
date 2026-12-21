@@ -308,8 +308,8 @@ test('database diagram: a file added to the index is in the next diagram, and th
   fs.writeFileSync(fileUri(LINES).fsPath, LINES_TEXT);
   fs.mkdirSync(path.dirname(fileUri(SHIPMENTS).fsPath), { recursive: true });
   fs.writeFileSync(fileUri(SHIPMENTS).fsPath, 'COLUMN TABLE SHIPMENTS (ID INTEGER PRIMARY KEY, ORDER_ID INTEGER, LINE_NO INTEGER, FOREIGN KEY (ORDER_ID, LINE_NO) REFERENCES LINES)\n');
-  // the diagram reads the index; the watcher is the index's to test (and it misses files made right after a build
-  // starts, which this case, the first after activation, would be), so the index is built again
+  // the diagram reads the index; the watcher is the index's to test, so the index is built again, which is also faster
+  // than waiting for the watcher's events and reads both files at once
   await vscode.commands.executeCommand('hanasql.rebuildWorkspaceIndex');
   const d = await eventually(async () => {
     const result = await openDiagram();
