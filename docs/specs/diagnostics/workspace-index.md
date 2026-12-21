@@ -612,6 +612,7 @@ Of several tables that an `.hdbindex` may name, those of its file's workspace fo
 - **Limits:** at most 20000 files over all folders; a larger file than 5 MiB, or a binary one, is skipped (`workspace-analysis.md` §2.4). No message: the index is silent.
 - **When:** at activation, when `hanasql.sql.workspaceIndex` becomes `true`, when workspace folders change, when `files.associations`, `files.exclude`, `search.exclude` or `hanasql.analyze.workspace.exclude` change, and on `SAP HANA: Rebuild Workspace Index` (`hanasql.rebuildWorkspaceIndex`). A new build cancels the running one and replaces the whole index when it ends. Until then the previous index serves the features. An open document without unsaved changes whose file is gone is left out.
 - **Pace:** files are read one after another, and the build yields to the event loop after each file.
+- **Watcher:** a build creates the watcher of §4.2 when none exists, before it walks the folders. A file that arrives after the walk is left to the watcher, which may miss it in its first seconds: the walks of §4.2 (Missed changes) find it.
 - **Complete:** an index whose build ended without reaching the file limit is complete (`SchemaIndex.complete`). Updates keep it so. The index before the first build ends is not, nor one whose build reached the limit: a rule that reports what the workspace lacks (`tabledata-rules.md` `HANA-LINT-502`) reads only a complete index. When the index becomes complete or stops being so, the name `*` is announced (§4.4).
 
 ### 4.2 Updates
@@ -630,6 +631,8 @@ Of several tables that an `.hdbindex` may name, those of its file's workspace fo
 **Copies of a file.** VS Code also opens documents that only show a file again, with its path and therefore its language: the sides of a diff (`git:`), the files of the Refactor Preview with their edits applied, the code of a chat answer. An object in such a copy would be a second one of its name. VS Code may keep the copies of a Refactor Preview until it restarts, after the preview is gone. So a document counts only when its URI has the scheme `file`, `untitled` or `vscode-notebook-cell`, or that of a workspace folder.
 
 The watcher exists while the index is on, and ignores events for paths that discovery excludes, and for files that discovery maps to no indexed language.
+
+**Missed changes.** VS Code may report the changes of a new watcher only some time after the watcher is created, and a change before then has no event. So 2, 5 and 10 seconds after the watcher is created, the folders are walked again as §4.1, and every file that is not open is read again when it is one that the index has not read, one changed since 2 seconds before the watcher was created (by its modification time: the margin allows for coarse or skewed clocks), or, in a folder walked without reaching the file limit, one that the index read and that is gone. A walk that falls due while a build runs is made when the build ends. A change after the last walk has its event.
 
 ### 4.4 Diagnostics
 
@@ -1042,6 +1045,7 @@ The name of an object in the file that defines it counts as well (`entity Orders
 - A file created and one renamed while open stay indexed when their tab closes; a file deleted and created again on disk while open, by itself or with its folder, is indexed again.
 - A folder deleted right after a rename in it leaves no object, also while its files are open, and a build does not bring them back; a rename does not write a deleted file again.
 - A closed file changed, created or deleted on disk updates completion through the watcher; so do a folder created with files in it, a renamed folder, and a deleted folder.
+- A file created, one changed and one deleted on disk right after the build ends update completion through the walks of §4.2 (Missed changes) alone, with the watcher made to drop its events (`dropWatcherEvents`), as one that does not report yet.
 - An open caller gets `HANA-LINT-410` for a procedure of a file it never opened, and is analyzed again when that file changes on disk, is edited without saving, and is reverted and closed.
 - An open file that reads a CDS entity is analyzed again when the file of a type that the entity uses changes on disk.
 - Analyze Workspace reports `HANA-LINT-410` for a closed caller; a change of its callee on disk updates the closed caller's result; a caller edited and closed keeps the finding of its file on disk (`workspace-analysis.md` §4).
