@@ -513,6 +513,13 @@ export class SchemaIndex {
     return [...this.files.keys()];
   }
 
+  /** Whether a key starts with `prefix` followed by `/`, or equals it; without a copy of the keys. */
+  hasUnder(prefix: string): boolean {
+    const base = prefix.endsWith('/') ? prefix : `${prefix}/`;
+    for (const key of this.files.keys()) if (key === prefix || key.startsWith(base)) return true;
+    return false;
+  }
+
   /** The keys that start with `prefix` followed by `/`, or equal it. */
   keysUnder(prefix: string): string[] {
     const base = prefix.endsWith('/') ? prefix : `${prefix}/`;
@@ -1036,11 +1043,12 @@ export class SchemaIndex {
   /**
    * `names`, the CDS objects whose columns differ with them (§3.6, §3.7), the views that read one of these names (§3.8),
    * and the synonyms that lead to one, also through each other: what the analysis of a file reads differently after
-   * `names` changed (§4.4). `before`: the CDS types before the change.
+   * `names` changed (§4.4). `before`: the CDS types before the change. `allCdsUsers`: every CDS object that uses one
+   * of `names`, also one whose columns are the same as before, for changes whose steps an analysis may have read.
    */
-  dependentsOf(names: ReadonlySet<string>, before: CdsTypeTable): Set<string> {
+  dependentsOf(names: ReadonlySet<string>, before: CdsTypeTable, allCdsUsers = false): Set<string> {
     const now = this.cdsTypes();
-    let out = now === before ? names : new Set([...names, ...now.changedSince(before, names)]);
+    let out = now === before ? names : new Set([...names, ...now.changedSince(before, names, allCdsUsers)]);
     for (let size = -1; size !== out.size; ) {
       size = out.size;
       const grown = this.withSynonymsOf(out);
@@ -1143,6 +1151,43 @@ export function changedSignatureNames(before: FileSchemaContent | undefined, aft
   for (const [name, value] of a) if (b.get(name) !== value) out.add(name);
   for (const name of b.keys()) if (!a.has(name)) out.add(name);
   return out;
+}
+
+/**
+ * The changes of files of one index that are announced together (§4.4 Changes together): the names they changed, and
+ * the CDS types of the index before the first of them. Working out the dependents reads every object of the index, so
+ * a group costs that once and not once for each file.
+ */
+export class SignatureChanges {
+  private names = new Set<string>();
+  private types: CdsTypeTable | undefined;
+  private count = 0;
+
+  /** Whether a change waits to be announced. */
+  get waiting(): boolean {
+    return this.types !== undefined;
+  }
+
+  /** Records that a file of `index` changes from `before` to `after` (`undefined`: no such file). Call it before the change. */
+  record(index: SchemaIndex, before: FileSchemaContent | undefined, after: FileSchemaContent | undefined): void {
+    this.types ??= index.cdsTypes();
+    this.count++;
+    for (const name of changedSignatureNames(before, after)) this.names.add(name);
+  }
+
+  /**
+   * The names to announce for the changes recorded since the last call, with their dependents in `index` as it is now:
+   * empty when no signature changed, `undefined` when nothing was recorded. After more than one change, every CDS
+   * object that uses a changed name counts: an analysis between two changes may have read other columns of it.
+   */
+  take(index: SchemaIndex): Set<string> | undefined {
+    const { names, types, count } = this;
+    if (!types) return undefined;
+    this.names = new Set();
+    this.types = undefined;
+    this.count = 0;
+    return names.size > 0 ? index.dependentsOf(names, types, count > 1) : names;
+  }
 }
 
 /**

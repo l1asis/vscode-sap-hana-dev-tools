@@ -9,7 +9,7 @@ import { DocumentCache, defineSlot } from '../analyzer/document-cache';
 import { extractSchemaContent, INDEX_LANGUAGES } from '../analyzer/schema-extract';
 import { currentTargetPlatforms } from '../analyzer/platform-tracker';
 import type { SystemViewReader } from '../analyzer/query-columns';
-import { changedSignatureNames, SchemaIndex, type FileSchemaContent, type IndexedObject } from '../analyzer/schema-index';
+import { changedSignatureNames, SchemaIndex, SignatureChanges, type FileSchemaContent, type IndexedObject } from '../analyzer/schema-index';
 import { COMPLETENESS_NAME } from '../analyzer/tabledata';
 import { DATA_FILE_LANGUAGE, isDataFilePath } from '../analyzer/tabledata-source';
 import { directoryReader, relativeTo } from '../analyzer/vscode-workspace';
@@ -30,6 +30,9 @@ const ENABLE_SETTING = 'sql.workspaceIndex';
 /** The most files one build reads (§4.1). */
 export const MAX_INDEX_FILES = 20000;
 const UPDATE_DELAY_MS = 300;
+/** The changes of files are announced together this long after the last of them, and at most this long after the first (§4.4). */
+const ANNOUNCE_QUIET_MS = 50;
+const ANNOUNCE_MAX_MS = 500;
 /** When the folders are walked again after the watcher is created, for the changes it did not report yet (§4.2). */
 const WATCHER_CHECK_DELAYS_MS = [2000, 5000, 10000];
 /** How long before the watcher a file may say it changed and still be read again, for coarse or skewed clocks (§4.2). */
@@ -174,7 +177,30 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
     if (names.size > 0) signaturesChanged.fire(current.dependentsOf(names, before));
   };
   /** Replaces the current index with `next` and announces the names that differ (§4.4). */
+  /** The changes of files that wait to be announced together (§4.4), and when they are. */
+  const pendingChanges = new SignatureChanges();
+  let announceTimer: ReturnType<typeof setTimeout> | undefined;
+  let announceBy = 0;
+  /** Announces the changes of files that wait. */
+  const announceChanges = (): void => {
+    if (announceTimer) clearTimeout(announceTimer);
+    announceTimer = undefined;
+    const names = pendingChanges.take(current);
+    if (!names) return;
+    if (names.size > 0) signaturesChanged.fire(names);
+    changed.fire();
+  };
+  /** Announces the changes of files once no other comes for a moment, or soon after the first. */
+  const announceSoon = (): void => {
+    const now = Date.now();
+    if (announceTimer) clearTimeout(announceTimer);
+    else announceBy = now + ANNOUNCE_MAX_MS;
+    announceTimer = setTimeout(announceChanges, Math.max(0, Math.min(ANNOUNCE_QUIET_MS, announceBy - now)));
+  };
+
   const replaceCurrent = (next: SchemaIndex): void => {
+    // the names of the changes that wait are of the index before
+    announceChanges();
     const before = current;
     current = next;
     const names = new Set<string>();
@@ -220,22 +246,17 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
   };
 
   const setFile = (key: string, content: FileSchemaContent): void => {
-    const before = current.contentOf(key);
-    const types = current.cdsTypes();
+    pendingChanges.record(current, current.contentOf(key), content);
     current.set(key, content);
     building?.set(key, content);
-    announce(changedSignatureNames(before, content), types);
-    changed.fire();
+    announceSoon();
   };
   const deleteFile = (key: string): void => {
     const before = current.contentOf(key);
-    const types = current.cdsTypes();
+    if (before) pendingChanges.record(current, before, undefined);
     current.delete(key);
     building?.delete(key);
-    if (before) {
-      announce(changedSignatureNames(before, undefined), types);
-      changed.fire();
-    }
+    if (before) announceSoon();
   };
 
   const openDocument = (key: string): vscode.TextDocument | undefined =>
@@ -342,7 +363,13 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
   const readDeleted = async (uri: vscode.Uri): Promise<void> => {
     const key = uri.toString();
     const below = (k: string): boolean => k === key || k.startsWith(`${key}/`);
-    if (![current, building].some((index) => index?.keys().some(below)) && ![...timers.keys(), ...diskFiles].some(below)) return;
+    const anyBelow = (keys: Iterable<string>): boolean => {
+      for (const k of keys) if (below(k)) return true;
+      return false;
+    };
+    // a file the index knows has nothing below it: a burst of deleted files does not look through every key for each
+    const file = current.has(key) || building?.has(key) === true || diskFiles.has(key);
+    if (!file && !current.hasUnder(key) && !building?.hasUnder(key) && !anyBelow(timers.keys()) && !anyBelow(diskFiles)) return;
     const type = await typeNow(uri);
     const folder = type !== undefined && (type & vscode.FileType.Directory) !== 0;
     if (type !== undefined && !folder) {
@@ -352,15 +379,18 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
       return;
     }
     // a change just made in an open document of the file would index it again
-    for (const [waiting, timer] of [...timers]) {
-      if (!below(waiting)) continue;
-      clearTimeout(timer);
-      timers.delete(waiting);
+    const waiting = file ? [key] : [...timers.keys()].filter(below);
+    for (const k of waiting) {
+      clearTimeout(timers.get(k));
+      timers.delete(k);
     }
     deleteFile(key);
-    for (const file of current.keysUnder(key)) deleteFile(file);
-    building?.deleteUnder(key);
-    for (const file of [...diskFiles]) if (below(file)) diskFiles.delete(file);
+    diskFiles.delete(key);
+    if (!file) {
+      for (const k of current.keysUnder(key)) deleteFile(k);
+      building?.deleteUnder(key);
+      for (const k of [...diskFiles]) if (below(k)) diskFiles.delete(k);
+    }
     if (folder) schedule(key, () => void readFolder(uri));
   };
 
@@ -579,6 +609,7 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
         stopWatcher();
         for (const t of timers.values()) clearTimeout(t);
         timers.clear();
+        if (announceTimer) clearTimeout(announceTimer);
       },
     },
   ];

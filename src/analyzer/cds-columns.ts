@@ -149,11 +149,11 @@ export class CdsTypeTable {
 
   /**
    * The names of the objects that use one of `names` as a type or a target, also through others, and whose columns
-   * differ from those of `before`: the table before `names` changed.
+   * differ from those of `before`: the table before `names` changed. `allUsers`: also those whose columns are the same.
    */
-  changedSince(before: CdsTypeTable, names: ReadonlySet<string>): string[] {
+  changedSince(before: CdsTypeTable, names: ReadonlySet<string>, allUsers = false): string[] {
     const users = new Set([...before.usersOf(names), ...this.usersOf(names)]);
-    return [...users].filter((name) => before.columnKey(name) !== this.columnKey(name));
+    return allUsers ? [...users] : [...users].filter((name) => before.columnKey(name) !== this.columnKey(name));
   }
 
   /** `names` and the names of the types and objects that use one of them, also through others. */
