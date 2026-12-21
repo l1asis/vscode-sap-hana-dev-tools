@@ -30,6 +30,17 @@ const ENABLE_SETTING = 'sql.workspaceIndex';
 /** The most files one build reads (§4.1). */
 export const MAX_INDEX_FILES = 20000;
 const UPDATE_DELAY_MS = 300;
+/** When the folders are walked again after the watcher is created, for the changes it did not report yet (§4.2). */
+const WATCHER_CHECK_DELAYS_MS = [2000, 5000, 10000];
+/** How long before the watcher a file may say it changed and still be read again, for coarse or skewed clocks (§4.2). */
+const CHANGE_MARGIN_MS = 2000;
+
+let watcherEventsDropped = false;
+
+/** Makes the watcher of the index drop every event, as one that does not report yet (§4.2): the host tests stand for one with it. */
+export function dropWatcherEvents(drop: boolean): void {
+  watcherEventsDropped = drop;
+}
 
 const INDEX_LANGUAGE_SET: ReadonlySet<string> = new Set(INDEX_LANGUAGES);
 
@@ -141,6 +152,15 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
   /** Ends when the files renamed in VS Code so far are read. */
   let renamesRead: Promise<void> = Promise.resolve();
   let watcher: vscode.FileSystemWatcher | undefined;
+  /** When the watcher was created: a change since then may have no event (§4.2). */
+  let watchedSince = 0;
+  /** The walks still to come for the changes the watcher missed. */
+  let checkTimers: ReturnType<typeof setTimeout>[] = [];
+  /** A walk fell due while a build ran: it is made when the build ends. */
+  let checkAfterBuild = false;
+  /** The walk being made, and whether another one fell due meanwhile. */
+  let checking: Promise<void> | undefined;
+  let checkAgain = false;
   /** Files of the workspace found by the last build or the watcher. */
   let diskFiles = new Set<string>();
   const cache = new DocumentCache();
@@ -258,7 +278,10 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
     if (content) {
       setFile(key, content);
       diskFiles.add(key);
-    } else deleteFile(key);
+    } else {
+      deleteFile(key);
+      diskFiles.delete(key);
+    }
   };
 
   /**
@@ -341,27 +364,91 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
     if (folder) schedule(key, () => void readFolder(uri));
   };
 
+  /** Whether the file changed since `since`, by its modification time; a file that cannot be read counts as changed. */
+  const changedSince = async (uri: vscode.Uri, since: number): Promise<boolean> => {
+    try {
+      return (await vscode.workspace.fs.stat(uri)).mtime >= since;
+    } catch {
+      return true;
+    }
+  };
+
+  /**
+   * Walks the folders again for the changes the watcher may have missed since it was created (§4.2): reads the closed
+   * files the index has not read or that changed since then, and those it read that are gone.
+   */
+  const checkFiles = async (): Promise<void> => {
+    const since = watchedSince - CHANGE_MARGIN_MS;
+    let left = MAX_INDEX_FILES;
+    for (const folder of vscode.workspace.workspaceFolders ?? []) {
+      if (!isEnabled()) return;
+      const rules = rulesOf(folder);
+      const discovery = await discoverFiles(directoryReader(folder), { languageOf: rules.languageOf, exclude: rules.exclude, maxFiles: left });
+      left -= discovery.files.length;
+      const seen = new Set<string>();
+      for (const file of discovery.files) {
+        const uri = vscode.Uri.joinPath(folder.uri, ...file.path.split('/'));
+        const key = uri.toString();
+        seen.add(key);
+        if (openDocument(key)) continue;
+        if (!diskFiles.has(key) || (await changedSince(uri, since))) await readFromDisk(uri);
+        await yieldToEventLoop();
+      }
+      // beyond the limit a file that the walk did not reach may still be there
+      if (discovery.limitReached) return;
+      const prefix = `${folder.uri.toString()}/`;
+      for (const key of [...diskFiles]) {
+        if (key.startsWith(prefix) && !seen.has(key)) await readFromDisk(vscode.Uri.parse(key));
+      }
+    }
+  };
+
+  /** Makes the walk of §4.2 now, or when the running build or walk ends. */
+  const requestCheck = (): void => {
+    if (building) checkAfterBuild = true;
+    else if (checking) checkAgain = true;
+    else {
+      checking = checkFiles()
+        .catch(() => undefined)
+        .finally(() => {
+          checking = undefined;
+          if (!checkAgain) return;
+          checkAgain = false;
+          requestCheck();
+        });
+    }
+  };
+
   const stopWatcher = (): void => {
     watcher?.dispose();
     watcher = undefined;
+    for (const timer of checkTimers) clearTimeout(timer);
+    checkTimers = [];
+    checkAfterBuild = false;
+    checkAgain = false;
   };
 
   const startWatcher = (): void => {
     if (watcher) return;
     watcher = vscode.workspace.createFileSystemWatcher('**/*');
+    // VS Code may report its changes only a moment later
+    watchedSince = Date.now();
+    checkTimers = WATCHER_CHECK_DELAYS_MS.map((ms) => setTimeout(requestCheck, ms));
     const changed = (uri: vscode.Uri): void => {
       const key = uri.toString();
-      if (readOpen(key) || !languageOfFile(uri)) return;
+      if (watcherEventsDropped || readOpen(key) || !languageOfFile(uri)) return;
       schedule(key, () => void readFromDisk(uri));
     };
     watcher.onDidCreate((uri) => {
       const key = uri.toString();
-      if (readOpen(key)) return;
+      if (watcherEventsDropped || readOpen(key)) return;
       if (languageOfFile(uri)) schedule(key, () => void readFromDisk(uri));
       else if (placeOf(uri)) schedule(key, () => void readFolder(uri));
     });
     watcher.onDidChange(changed);
-    watcher.onDidDelete((uri) => void readDeleted(uri));
+    watcher.onDidDelete((uri) => {
+      if (!watcherEventsDropped) void readDeleted(uri);
+    });
   };
 
   /** Builds the index of every workspace folder and replaces the current one when it ends (§4.1). */
@@ -422,6 +509,10 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
     diskFiles = found;
     if (run === source) run = undefined;
     source.dispose();
+    if (checkAfterBuild) {
+      checkAfterBuild = false;
+      requestCheck();
+    }
   };
 
   const startBuild = (): Promise<void> => {
