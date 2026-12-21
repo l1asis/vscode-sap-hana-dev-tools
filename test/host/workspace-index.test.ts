@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { dropWatcherEvents } from '../../src/sql/vscode-schema-index';
 import { eventually, test } from './harness';
 
 const EXTENSION_ID = 'l1asis.sap-hana-dev-tools';
@@ -490,6 +491,31 @@ test('hanasql.sql.workspaceIndex false empties the index, and true builds it aga
   await awaitOffered(['BILLS', 'CUSTOMERS', 'OPEN_ORDERS', 'ORDERS'], ['INVOICES']);
   assert.equal(isOpenFile(CALLER), false);
   await eventually(() => assert.deepEqual(callFindingsAt(CALLER), [MISSING_STATUS]));
+});
+
+test('the files created, changed and deleted right after the build are read again while the watcher does not report yet', async () => {
+  const table = (name: string): string => `COLUMN TABLE ${name} (\n  ID INTEGER NOT NULL\n)\n`;
+  writeFile('db/late/GONE.hdbtable', table('GONE'));
+  writeFile('db/late/CHANGED.hdbtable', table('BEFORE'));
+  await awaitOffered(['GONE', 'BEFORE']);
+  const config = vscode.workspace.getConfiguration('hanasql');
+  // the index creates its watcher again when it is turned on, and this one drops its events
+  dropWatcherEvents(true);
+  try {
+    await config.update('sql.workspaceIndex', false, vscode.ConfigurationTarget.Workspace);
+    await eventually(async () => assert.deepEqual(await offeredNames(), []));
+    await config.update('sql.workspaceIndex', undefined, vscode.ConfigurationTarget.Workspace);
+    await awaitOffered(['ORDERS', 'GONE', 'BEFORE']);
+
+    writeFile('db/late/NEW.hdbtable', table('NEW'));
+    writeFile('db/late/CHANGED.hdbtable', table('AFTER'));
+    fs.rmSync(fileUri('db/late/GONE.hdbtable').fsPath);
+    await awaitOffered(['NEW', 'AFTER'], ['GONE', 'BEFORE']);
+  } finally {
+    dropWatcherEvents(false);
+  }
+  fs.rmSync(fileUri('db/late').fsPath, { recursive: true });
+  await awaitOffered(['ORDERS'], ['NEW', 'AFTER']);
 });
 
 // Find All References and Rename over files that no editor shows (sql-intellisense.md §8.10)
