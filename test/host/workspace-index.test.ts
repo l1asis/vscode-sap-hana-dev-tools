@@ -316,6 +316,15 @@ test('a file created on disk is indexed, and deleting it removes its objects', a
   await awaitOffered([], ['PRODUCTS']);
 });
 
+test('many files created on disk at once are indexed, and deleted at once are removed', async () => {
+  const names = Array.from({ length: 300 }, (_, i) => `BULK_${i}`);
+  for (const name of names) writeFile(`db/bulk/${name}.hdbtable`, `COLUMN TABLE ${name} (\n  ID INTEGER NOT NULL\n)\n`);
+  await awaitOffered(names);
+  for (const name of names) fs.rmSync(fileUri(`db/bulk/${name}.hdbtable`).fsPath);
+  await awaitOffered(['ORDERS'], names);
+  fs.rmSync(fileUri('db/bulk').fsPath, { recursive: true });
+});
+
 test('a folder created with files in it, renamed and deleted updates the index', async () => {
   // written right after the folder is made: on Linux these files may report no event of their own
   fs.mkdirSync(fileUri('db/archive/2020').fsPath, { recursive: true });
