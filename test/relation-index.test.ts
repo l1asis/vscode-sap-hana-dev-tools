@@ -396,7 +396,8 @@ test('resolution: targets in the index, through synonyms, and external ones', ()
     'v.hdbview': ['hdbview', 'VIEW v AS SELECT * FROM orders, lines_of(1), DUMMY'],
     'f.hdbfunction': ['hdbfunction', 'FUNCTION lines_of (i INT) RETURNS TABLE (a INT) AS BEGIN RETURN SELECT 1 AS a FROM dummy; END'],
   });
-  assert.deepEqual(index.relations().map(resolved), [
+  const model = new Set(['foreign-key', 'view-source'] as const);
+  assert.deepEqual(index.relations(model).map(resolved), [
     'ORDERS (RID) -> (ID) REGIONS',
     '? (RID) -> (ID) REGIONS',
     'ORDERS (CID) -> (ID) Customers via CUST_SYN',
@@ -415,7 +416,7 @@ test('resolution: a routine or table type of the target name is no target', () =
     'tt.hdbtabletype': ['hdbtabletype', 'TYPE target AS TABLE (a INT)'],
     't.hdbtable': ['hdbtable', 'TABLE t (a INT REFERENCES target (a))'],
   });
-  assert.deepEqual(index.relations().map(resolved), ['T (A) -> (A) external target']);
+  assert.deepEqual(index.relations(new Set(['foreign-key'])).map(resolved), ['T (A) -> (A) external target']);
 });
 
 test('resolution: a foreign key without columns refers to the key in key order', () => {

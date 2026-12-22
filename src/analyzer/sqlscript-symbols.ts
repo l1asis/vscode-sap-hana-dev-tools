@@ -12,7 +12,7 @@
  * that is exact for rename would under-report there.
  */
 import { FUNCTIONS, KEYWORDS, RESERVED, TYPES } from '../formatter/keywords';
-import { tokenize, type Token } from '../formatter/tokenizer';
+import { foreignBodySpans, tokenize, type Token } from '../formatter/tokenizer';
 import { CE_FUNCTIONS, HEADER_WORDS, TABLE_FUNCTIONS, TABLE_VARIABLE_METHODS } from './keyword-sets';
 import { parseRoutineHeader, type HeaderTransition, type ParsedRoutineHeader } from './sql-header';
 import { isGeneratedRowEnd } from './sql-lexical';
@@ -371,6 +371,17 @@ export function normalizeSqlScriptName(tok: Token): string {
   if (tok.type === 'qident') return tok.text.slice(1, tok.text.endsWith('"') && tok.text.length > 1 ? -1 : undefined).replace(/""/g, '"');
   if (tok.type === 'var') return tok.text.slice(1).toUpperCase();
   return tok.text.toUpperCase();
+}
+
+/** The code tokens of `tokens`, those of `text`, outside the bodies of R and GraphScript routines. */
+export function sqlCodeTokens({ text, tokens }: { readonly text: string; readonly tokens: readonly Token[] }): Token[] {
+  const bodies = /\bLANGUAGE\s+(?:R|RLANG|GRAPH)\b/i.test(text) ? foreignBodySpans(text) : [];
+  let b = 0;
+  return tokens.filter((t) => {
+    if (t.type === 'lineComment' || t.type === 'blockComment') return false;
+    while (b < bodies.length && bodies[b].end <= t.start) b++;
+    return b >= bodies.length || t.start < bodies[b].start;
+  });
 }
 
 /** Index of the `END` that closes the `BEGIN` at `beginIdx`, or `code.length` when the body is not closed. */

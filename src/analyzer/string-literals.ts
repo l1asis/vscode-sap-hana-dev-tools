@@ -87,6 +87,30 @@ export function joinedValue(literals: readonly StringLiteral[]): string {
   return literals.map((l) => l.value).join('');
 }
 
+/** An `EXEC` or `EXECUTE IMMEDIATE` statement, by token indexes: its keyword and its argument. */
+export interface ExecStatement {
+  readonly at: number;
+  readonly arg: number;
+  /** The end (exclusive) of the string literals that the argument starts with; `arg` without one. */
+  readonly end: number;
+  /** The text is built at run time: the argument is not a string literal alone, or literals joined by `||`. */
+  readonly built: boolean;
+}
+
+/** The `EXEC` and `EXECUTE IMMEDIATE` statements of `codeTokens` (sql-intellisense.md §14.3). */
+export function execStatements(codeTokens: readonly Token[]): ExecStatement[] {
+  const word = (k: number): string => (codeTokens[k]?.type === 'word' ? codeTokens[k].text.toUpperCase() : '');
+  const out: ExecStatement[] = [];
+  for (let at = 0; at < codeTokens.length; at++) {
+    const immediate = word(at) === 'EXECUTE' && word(at + 1) === 'IMMEDIATE';
+    if (!immediate && (word(at) !== 'EXEC' || !codeTokens[at + 1] || codeTokens[at + 1].text === ';')) continue;
+    const arg = immediate ? at + 2 : at + 1;
+    const end = staticStringRunEnd(codeTokens, arg);
+    out.push({ at, arg, end, built: end === arg || codeTokens[end]?.text === '||' });
+  }
+  return out;
+}
+
 /**
  * The end (exclusive) of the static SQL string that starts at `codeTokens[from]`: the longest `S1 { || Si }` run of
  * closed character literals with one prefix. `from` when `codeTokens[from]` is not such a literal.

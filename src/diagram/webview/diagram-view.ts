@@ -4,7 +4,7 @@
  * what the user does to the extension. Runs in the webview, not in Node.js: it imports types only, and the page
  * defines `exports` for the module marker that the compiler writes.
  */
-import type { RelationKind } from '../../analyzer/schema-index';
+import type { ModelRelationKind } from '../../analyzer/schema-index';
 import type { Diagram, DiagramEdge, DiagramNodeKind, RelationEnd, ShownNode } from '../database-diagram';
 import type { BoxPick, Frame, LayoutInput, LayoutModule, LayoutResult, LayoutTrunk, Point, Size } from '../layout';
 import type { BoxAnchor, ColumnsChoice, DiagramArrangement, DiagramEdit, DiagramFilter, DiagramStyle, FromWebview, ToWebview } from '../protocol';
@@ -1240,7 +1240,7 @@ interface DrawnBox {
         folder: folderInput.value.trim(),
         name: nameInput.value.trim(),
         kinds: checked<DiagramNodeKind>('kinds'),
-        relations: checked<RelationKind>('relations'),
+        relations: checked<ModelRelationKind>('relations'),
       },
     });
   };
@@ -1452,7 +1452,7 @@ interface DrawnBox {
       })
     );
     for (const c of document.querySelectorAll<HTMLInputElement>('#kinds input')) c.checked = f.kinds.includes(c.value as DiagramNodeKind);
-    for (const c of document.querySelectorAll<HTMLInputElement>('#relations input')) c.checked = f.relations.includes(c.value as RelationKind);
+    for (const c of document.querySelectorAll<HTMLInputElement>('#relations input')) c.checked = f.relations.includes(c.value as ModelRelationKind);
     $('scope-filters').hidden = focus;
     $('workspace').hidden = !focus;
     $('reset').hidden = !expanded;

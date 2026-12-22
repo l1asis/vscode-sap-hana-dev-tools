@@ -13,6 +13,7 @@ import { findObjectProp, parseJsonAst, type JsonAstNode, type JsonObjectNode } f
 import { LIBRARY_MEMBER_STARTERS, PARAM_MODES } from './keyword-sets';
 import { queryKey, type QueryShape, type SelectShape } from './query-columns';
 import { readQuery } from './query-shape';
+import { routineUses } from './routine-relations';
 import { parseRoutineHeader } from './sql-header';
 import { declaredResult, resultOrderOf, type ResultColumns, type SortedResults } from './sql-order-by';
 import {
@@ -68,6 +69,7 @@ import {
   isCdsName,
   isName,
   lower,
+  namedTableType,
   readName,
   splitTop,
   tokText,
@@ -549,12 +551,13 @@ function script(text: string, base: Base): FileSchemaContent {
 /**
  * The parameters of the list `(` `open` ... `)` `close`. `complete` is `false` when an item does not read as
  * `[IN | OUT | INOUT] <name> <type> [DEFAULT <value>]`, a name is given twice, the list has `##` conditional
- * compilation, or the list is not closed.
+ * compilation, or the list is not closed. `types`: the table types and tables that the types name (§2.14).
  */
-function parameters(code: readonly Token[], open: number, close: number): { list: IndexedParameter[]; complete: boolean } {
+function parameters(code: readonly Token[], open: number, close: number): { list: IndexedParameter[]; complete: boolean; types: (readonly Token[])[] } {
   const out: IndexedParameter[] = [];
-  if (open < 0) return { list: out, complete: true };
-  if (close <= open || close >= code.length) return { list: out, complete: false };
+  const types: (readonly Token[])[] = [];
+  if (open < 0) return { list: out, complete: true, types };
+  if (close <= open || close >= code.length) return { list: out, complete: false, types };
   let complete = true;
   for (let i = open + 1; i < close; i++) if (code[i].text.startsWith('##')) complete = false;
   for (const [s, e] of splitTop(code, open + 1, close)) {
@@ -571,6 +574,8 @@ function parameters(code: readonly Token[], open: number, close: number): { list
     const def = findTop(code, k + 1, e, 'DEFAULT');
     const name = normalizeNamePart(code[k].text);
     if (out.some((p) => p.name === name)) complete = false;
+    const type = namedTableType(code, k + 1);
+    if (type) types.push(type);
     out.push({
       name,
       written: code[k].type === 'qident' ? code[k].text.slice(1, -1) : code[k].text,
@@ -581,7 +586,7 @@ function parameters(code: readonly Token[], open: number, close: number): { list
       nameEnd: code[k].end,
     });
   }
-  return { list: out, complete };
+  return { list: out, complete, types };
 }
 
 interface RoutineRead {
@@ -592,6 +597,10 @@ interface RoutineRead {
   readonly returns?: string;
   readonly returnTableType?: ObjectReference;
   readonly columns?: IndexedColumn[];
+  /** The table types and tables that the parameters and the returned table name (§2.14). */
+  readonly types: readonly (readonly Token[])[];
+  /** The first token of the SQLScript body, with the declarations before its `BEGIN`; `-1` without one. */
+  readonly bodyIdx: number;
   readonly beginIdx: number;
 }
 
@@ -603,7 +612,11 @@ function readRoutine(code: readonly Token[], i: number, inLibrary: boolean): Rou
   const params = parameters(code, h.paramOpenIdx, h.paramCloseIdx);
   // `CREATE VIRTUAL FUNCTION f AT <remote function>`: the parameters are the remote function's (§2.3)
   const complete = params.complete && !(h.isVirtual && h.paramOpenIdx < 0);
-  const base = { kind: h.kind, name, parameters: params.list, parametersComplete: complete, beginIdx: h.beginIdx };
+  const returned = h.kind === 'function' && h.returnKind === 'table' ? namedTableType(code, h.returnsIdx + 1) : null;
+  const types = returned ? [...params.types, returned] : params.types;
+  const isSql = !h.language || h.language === 'SQLSCRIPT' || h.language === 'SQL';
+  const bodyIdx = isSql && h.beginIdx >= 0 ? (h.declarations[0]?.startIdx ?? h.beginIdx) : -1;
+  const base = { kind: h.kind, name, parameters: params.list, parametersComplete: complete, types, bodyIdx, beginIdx: h.beginIdx };
   if (h.kind !== 'function' || h.returnsIdx < 0) return base;
   if (h.returnKind === 'table' && up(code[h.returnsIdx + 1]) !== 'TABLE') {
     // `RETURNS <table type>` (§2.3): the columns are the table type's
@@ -659,6 +672,15 @@ function routine(text: string, base: Base): FileSchemaContent {
   const endTok = code[Math.min(bodyEnd, code.length - 1)];
   const facts = HAS_ORDER_BY.test(text) ? sortedResultsOf(text) : undefined;
   const { parameters, order } = r.kind === 'library' ? { parameters: r.parameters, order: undefined } : routineOrders(r, text, facts, r.name.end, endTok.end);
+  const library = r.kind === 'library' ? readLibrary(code, r.beginIdx, bodyEnd, text, facts) : undefined;
+  const own = { ...(r.name.schema !== undefined ? { schema: r.name.schema } : {}), name: r.name.full };
+  const { relations, dynamicSql } = routineUses({
+    text,
+    code,
+    types: [...r.types, ...(library?.types ?? [])],
+    ...(r.bodyIdx >= 0 ? { body: { start: code[r.bodyIdx].start, end: endTok.end } } : {}),
+    ...(library ? { library: { ref: own, members: new Set(library.members.map((m) => m.name)) } } : {}),
+  });
   const obj: IndexedObject = {
     ...base,
     kind: r.kind,
@@ -671,7 +693,9 @@ function routine(text: string, base: Base): FileSchemaContent {
     ...(r.returnTableType ? { returnTableType: r.returnTableType } : {}),
     ...(r.columns ? { columns: r.columns, columnsComplete: true } : {}),
     ...(order ? { order } : {}),
-    ...(r.kind === 'library' ? { members: libraryMembers(code, r.beginIdx, bodyEnd, text, facts), variables: libraryVariables(code, r.beginIdx, bodyEnd) } : {}),
+    ...(library ? { members: library.members, variables: libraryVariables(code, r.beginIdx, bodyEnd) } : {}),
+    ...(relations.length > 0 ? { relations } : {}),
+    ...(dynamicSql ? { dynamicSql: true as const } : {}),
     start: code[0].start,
     end: endTok.end,
     nameStart: r.name.start,
@@ -680,14 +704,22 @@ function routine(text: string, base: Base): FileSchemaContent {
   return { objects: [obj], declaredNamespace: namespace || undefined };
 }
 
-function libraryMembers(code: readonly Token[], beginIdx: number, end: number, text: string, facts: SortedResults | undefined): IndexedMember[] {
+/** The members of a library, and the table types and tables that their parameters and returned tables name. */
+interface LibraryRead {
+  readonly members: IndexedMember[];
+  readonly types: (readonly Token[])[];
+}
+
+function readLibrary(code: readonly Token[], beginIdx: number, end: number, text: string, facts: SortedResults | undefined): LibraryRead {
   const out: IndexedMember[] = [];
-  if (beginIdx < 0) return out;
+  const types: (readonly Token[])[] = [];
+  if (beginIdx < 0) return { members: out, types };
   for (let j = beginIdx + 1; j < end; j++) {
     const prev = code[j - 1];
     if (!LIBRARY_MEMBER_STARTERS.has(up(code[j])) || !(j === beginIdx + 1 || prev.text === ';' || prev.text === ')')) continue;
     const r = readRoutine(code, j, true);
     if (!r || r.kind === 'library') continue;
+    types.push(...r.types);
     const access = up(code[j]) === 'PUBLIC' ? 'PUBLIC' : up(code[j]) === 'PRIVATE' ? 'PRIVATE' : null;
     const memberEnd = r.beginIdx >= 0 ? findBodyEnd(code, r.beginIdx) : j;
     const endTok = code[Math.min(memberEnd, code.length - 1)];
@@ -706,7 +738,7 @@ function libraryMembers(code: readonly Token[], beginIdx: number, end: number, t
     });
     j = Math.max(j, memberEnd);
   }
-  return out;
+  return { members: out, types };
 }
 
 /** The `[PUBLIC | PRIVATE] VARIABLE <name> ...` of the library body `[beginIdx, end]` (§2.3); not those in member bodies. */

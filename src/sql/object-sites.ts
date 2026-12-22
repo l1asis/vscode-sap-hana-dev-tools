@@ -12,10 +12,10 @@ import { findObjectProp, parseJsonAst, type JsonAstNode, type JsonObjectNode, ty
 import { extractSchemaContent } from '../analyzer/schema-extract';
 import { normalizeNamePart, REPOSITORY_SCHEMA, type FileSchemaContent, type IndexedObject, type ObjectReference } from '../analyzer/schema-index';
 import { cdsPath } from '../analyzer/schema-relations';
-import { cdsName, cdsSkipAnnotation, closeOf, isCdsName, isName, lower, readName, splitTop, up } from '../analyzer/schema-tokens';
-import { readSqlNames } from '../analyzer/sql-names';
+import { cdsName, cdsSkipAnnotation, closeOf, isCdsName, isName, libraryMember, lower, readName, splitTop, up } from '../analyzer/schema-tokens';
+import { inOwnQuery, readSqlNames } from '../analyzer/sql-names';
 import { sqlScriptSymbolsOf } from '../analyzer/sqlscript-rename';
-import type { SqlScriptSymbolTable } from '../analyzer/sqlscript-symbols';
+import { sqlCodeTokens, type SqlScriptSymbolTable } from '../analyzer/sqlscript-symbols';
 import { staticStringLiterals, staticStringRunEnd } from '../analyzer/string-literals';
 import { classicKvEmbeddedSql } from '../analyzer/syntax';
 import { parseXmlTree, type XmlElementNode } from '../analyzer/xml-parser';
@@ -30,7 +30,7 @@ import { findEntityCalls, findEntityNames, TABLE_NAME, type StringArgument } fro
 import { scanJsTokens } from '../xsjs/js-view';
 import { decodeStringArgument, encodeJsString, findSqlStrings, type JsText } from '../xsjs/sql-strings';
 import { SQL_INTELLISENSE_LANGUAGES } from './intellisense-core';
-import { declaredTableTypes, sqlCodeTokens } from './sql-tokens';
+import { declaredTableTypes } from './sql-tokens';
 
 const SQL: ReadonlySet<string> = new Set(SQL_INTELLISENSE_LANGUAGES);
 const CDS: ReadonlySet<string> = new Set(['hdbcds', 'hdbdd']);
@@ -318,26 +318,6 @@ const referenceOf = (name: { readonly schema?: string; readonly full: string }):
   name: name.full,
 });
 
-/** `true` when the token `k` is in the query of a `WITH` query of its name: there it names the table (§8.3). */
-function inOwnQuery(code: readonly Token[], k: number): boolean {
-  const name = normalizeNamePart(code[k].text);
-  let depth = 0;
-  for (let i = k - 1; i > 1 && code[i].text !== ';'; i--) {
-    if (code[i].text === ')') depth++;
-    else if (code[i].text === '(' && depth-- === 0) {
-      depth = 0;
-      if (up(code[i - 1]) !== 'AS') continue;
-      let at = i - 2;
-      if (code[at].text === ')') {
-        while (at > 0 && code[at].text !== '(') at--;
-        at--;
-      }
-      if (isName(code[at]) && normalizeNamePart(code[at].text) === name) return true;
-    }
-  }
-  return false;
-}
-
 /** Words after a name that make it an operand: `ON a BETWEEN 1 AND 2`. */
 const PREDICATE_WORD = /^(?:IN|BETWEEN|LIKE|LIKE_REGEXPR|IS|NOT|MEMBER|AND|OR)$/;
 
@@ -483,24 +463,9 @@ class SqlSiteReader {
   /** `util:run(...)`, `"app::util":run(...)`; `false` when the name `[k, last]` is none. */
   private libraryMember(k: number, last: number, end: number): boolean {
     const { code } = this;
-    const t = code[last];
-    const colon = t.type === 'word' ? t.text.indexOf(':') : -1;
-    let library: readonly Token[];
-    let member: Token;
-    let open: number;
-    if (colon > 0) {
-      library = [...code.slice(k, last), { ...t, text: t.text.slice(0, colon), end: t.start + colon }];
-      member = { ...t, text: t.text.slice(colon + 1), start: t.start + colon + 1 };
-      open = last + 1;
-    } else {
-      const next = code[end + 1];
-      if (!next || next.start !== code[end].end) return false;
-      const quoted = next.text === ':' && isName(code[end + 2]) && code[end + 2].start === next.end;
-      if (next.type !== 'var' && !quoted) return false;
-      library = code.slice(k, end + 1);
-      member = quoted ? code[end + 2] : { ...next, type: 'word', text: next.text.slice(1), start: next.start + 1 };
-      open = quoted ? end + 3 : end + 2;
-    }
+    const name = libraryMember(code, k, last, end);
+    if (!name) return false;
+    const { library, member, next: open } = name;
     this.covered.add(member.start);
     const written = sqlName(this.text, [member], this.host)?.written;
     const used = library.length === 1 ? this.libraries.get(normalizeNamePart(library[0].text)) : undefined;

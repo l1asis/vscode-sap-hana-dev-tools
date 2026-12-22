@@ -2,7 +2,7 @@
  * The page of the database diagram webview (docs/specs/diagnostics/database-diagram.md §4.1): the toolbar, the SVG
  * with its line markers, and the scripts. Pure: the panel passes the webview's URIs, the tests a page of their own.
  */
-import type { RelationKind } from '../analyzer/schema-index';
+import type { ModelRelationKind } from '../analyzer/schema-index';
 import { NODE_KINDS, RELATION_KINDS, type DiagramNodeKind } from './database-diagram';
 
 /** The bundled layout script (`scripts/build-diagram-layout.js`), in the extension. */
@@ -32,7 +32,7 @@ const KIND_LABELS: Readonly<Record<DiagramNodeKind, string>> = {
 /** A small box with the stripe and border of the boxes of a kind (§3.2), drawn by the classes of the boxes. */
 const kindSwatch = (k: DiagramNodeKind): string =>
   `<svg class="swatch kind-${k}" width="16" height="12" aria-hidden="true"><rect class="node-body" x="0.5" y="0.5" width="15" height="11" rx="2"/><path class="node-stripe" d="M0.5,2.5 a2,2 0 0 1 2,-2 h11 a2,2 0 0 1 2,2 v1 h-15 z"/></svg>`;
-const RELATION_LABELS: Readonly<Record<RelationKind, string>> = {
+const RELATION_LABELS: Readonly<Record<ModelRelationKind, string>> = {
   'foreign-key': 'Foreign keys',
   'managed-association': 'Managed associations',
   'unmanaged-association': 'Unmanaged associations',

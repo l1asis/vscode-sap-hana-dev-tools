@@ -15,7 +15,7 @@ import {
 } from '../analyzer/schema-index';
 import { readSqlNames } from '../analyzer/sql-names';
 import { sqlScriptSymbolsOf } from '../analyzer/sqlscript-rename';
-import { sqlCodeTokens } from '../sql/sql-tokens';
+import { sqlCodeTokens } from '../analyzer/sqlscript-symbols';
 import {
   columnCard,
   columnLine,

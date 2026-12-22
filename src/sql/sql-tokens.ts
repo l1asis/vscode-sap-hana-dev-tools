@@ -4,14 +4,12 @@
  * that the grammar colours as keywords, and keywords of a phrase that a line break or a comment splits.
  * Pure: no `vscode` import. Spec: docs/specs/grammars/sql-sqlscript.md §3.4.5 – §3.4.7.
  */
-import { UNLISTED_TYPES } from '../analyzer/keyword-sets';
 import type { IndexedObjectKind, ObjectReference, SchemaIndex } from '../analyzer/schema-index';
-import { codeTokens, isName, readName, up } from '../analyzer/schema-tokens';
+import { codeTokens, isName, isNamedType, namedTableType, readName, up } from '../analyzer/schema-tokens';
 import { readSqlNames, type SqlNames, type SqlObjectRole } from '../analyzer/sql-names';
 import { sqlScriptSymbolsOf } from '../analyzer/sqlscript-rename';
-import type { SqlScriptSymbol, SqlScriptSymbolTable } from '../analyzer/sqlscript-symbols';
-import { RESERVED, TYPES } from '../formatter/keywords';
-import { foreignBodySpans, type Token } from '../formatter/tokenizer';
+import { sqlCodeTokens, type SqlScriptSymbol, type SqlScriptSymbolTable } from '../analyzer/sqlscript-symbols';
+import type { Token } from '../formatter/tokenizer';
 import { CLAUSE_PHRASES, PHRASES_BY_WORD, WORDS_SCOPED_EVERYWHERE } from './clause-phrases';
 
 /** The token types of the extension, in legend order after VS Code's. `package.json` declares them with their scopes. */
@@ -79,18 +77,6 @@ interface Piece {
 const NO_MODIFIERS: readonly SqlTokenModifier[] = [];
 
 // ---- local symbols (§3.4.5) ------------------------------------------------------------------------------------------
-
-/**
- * `true` when the type that starts at the token `k` is a user-defined one, which is a table type: a delimited or a
- * qualified name, or a word that is no built-in type and starts none (`TABLE (...)`, `ROW (...)`, `AUTO`).
- */
-function isNamedType(code: readonly Token[], k: number): boolean {
-  const t = code[k];
-  if (!isName(t)) return false;
-  if (t.type === 'qident' || code[k + 1]?.text === '.') return true;
-  const w = up(t);
-  return !RESERVED.has(w) && !TYPES.has(w) && !UNLISTED_TYPES.has(w) && !/^(?:TABLE|ROW|LIKE|AUTO|ARRAY)$/.test(w);
-}
 
 /** `TABLE (...)`, `TABLE LIKE ...`, or a user-defined type. */
 function declaresTable(table: SqlScriptSymbolTable, symbol: SqlScriptSymbol): boolean {
@@ -176,14 +162,9 @@ export function declaredTableTypes(table: SqlScriptSymbolTable, code: readonly T
   }
   const out: (readonly Token[])[] = [];
   for (let k = 0; k < code.length; k++) {
-    if (!starts.has(code[k].start)) continue;
-    // `TABLE LIKE s.t`, `ROW LIKE s.t`; not `LIKE t.c`, the type of a column
-    const like = /^(?:TABLE|ROW)$/.test(up(code[k])) && up(code[k + 1]) === 'LIKE';
-    const first = like ? k + 2 : k;
     // a built-in type keeps the grammar's scope
-    if (!(like ? isName(code[first]) : isNamedType(code, first)) || /^SQLSCRIPT_/i.test(code[first + 2]?.text ?? '') || /^SQLSCRIPT_/i.test(code[first].text)) continue;
-    const name = readName(code, first);
-    if (name) out.push(code.slice(first, name.next));
+    const type = starts.has(code[k].start) ? namedTableType(code, k) : null;
+    if (type) out.push(type);
   }
   return out;
 }
@@ -302,18 +283,6 @@ export function sqlNameStarts(text: string): ReadonlySet<number> {
   for (const o of table.occurrences) if (o.kind === 'definite') starts.add(o.start);
   for (const tokens of declaredTableTypes(table, code)) for (const t of tokens) if (t.type !== 'punct') starts.add(t.start);
   return starts;
-}
-
-/** The code tokens of `table` outside the bodies of R and GraphScript routines. */
-export function sqlCodeTokens(table: SqlScriptSymbolTable): Token[] {
-  const { text, tokens } = table;
-  const bodies = /\bLANGUAGE\s+(?:R|RLANG|GRAPH)\b/i.test(text) ? foreignBodySpans(text) : [];
-  let b = 0;
-  return tokens.filter((t) => {
-    if (t.type === 'lineComment' || t.type === 'blockComment') return false;
-    while (b < bodies.length && bodies[b].end <= t.start) b++;
-    return b >= bodies.length || t.start < bodies[b].start;
-  });
 }
 
 /** One token per line of `piece`, without the white space and comments at its line ends. */
