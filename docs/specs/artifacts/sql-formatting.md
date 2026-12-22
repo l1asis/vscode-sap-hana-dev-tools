@@ -226,7 +226,7 @@ A clause keyword starts a new line at the frame's clause level. The lines that f
 | `WITH` | first word of a statement, or after an embedded-query prefix (§5.1) | CTE list: each `,` between CTEs breaks to the clause level. Not recognised as the first word inside `( ... )`. |
 | `VALUES` | `INSERT` / `UPSERT` / `REPLACE`, statement frame | |
 | `SET` | `UPDATE`, statement frame | |
-| `USING`, `ON`, `WHEN` | `MERGE`, statement frame | `WHEN [NOT] MATCHED` lines at clause level. |
+| `USING`, `ON`, `WHEN` | `MERGE`, statement frame | `WHEN [NOT] MATCHED` lines at clause level. The `WHEN` of a `CASE` expression is no clause keyword. |
 
 ```sql
 SELECT
@@ -243,7 +243,7 @@ ORDER BY o.order_id DESC
 
 ### 4.4 Lists
 
-A list is broken one item per line only when its context is in `oneItemPerLine` **and** it has a top-level comma. Single-item lists stay inline (`SELECT a`, `PROCEDURE p (IN a INT)`). When the first comma arrives, the items already emitted move to a new line at item level, and every line created since then is shifted by the same delta.
+A list is broken one item per line only when its context is in `oneItemPerLine` **and** it has a top-level comma. Single-item lists stay inline (`SELECT a`, `PROCEDURE p (IN a INT)`). When the first comma arrives, the items already emitted move to a new line at item level, and every line created since then is shifted by the same delta. The lines of a `CASE` on the clause line are at item level already (§6.4) and stay, with everything after them.
 
 | Context | Container | Item level |
 | :--- | :--- | :--- |
@@ -481,7 +481,20 @@ The name of the object (the last word before `TO` or `FROM`), the grantees and t
 
 ### 6.4 `CASE` Expressions
 
-`CASE` that is not the first word of a statement is an expression. `caseLayout: multiline`: each `WHEN` and `ELSE` starts a line at `base + 1` of the line holding `CASE`, `END` returns to that base. `inline`: no breaks (only wrapping).
+`CASE` that is not the first word of a statement is an expression.
+
+- `caseLayout: multiline`: each `WHEN` and `ELSE` starts a line at `C + 1`, `END` starts a line at `C`.
+- `caseLayout: inline`: no breaks (only wrapping).
+
+`C` is the base of the line that holds the `CASE`. If that line is at the level of the clause or block header around the `CASE`, `C` is one level deeper, so that `END` does not read like a new clause or the end of the block:
+
+| Line that holds the `CASE` | `C` |
+| :--- | :--- |
+| starts with the `CASE` | base |
+| at the clause level of the innermost clause (§4.3) around the `CASE`, also through `plain` and `list` parentheses (`HAVING SUM(CASE`, `OVER (ORDER BY CASE`) | clause level `+ 1` |
+| at the level of a clause of a `HIERARCHY*` function (`hier` frame, §4.2) | that level `+ 1` |
+| at the level of the block header around the `CASE`: `IF`, `ELSEIF`, `WHILE`, `FOR`, statement `CASE` and its `WHEN` | that level `+ 1` |
+| any other: a list item, the `ON` of a join, an `AND` or `OR` line, an assignment, an outer `CASE` | base |
 
 ```sql
 SELECT
@@ -491,6 +504,28 @@ SELECT
     END AS c,
     b
 FROM t
+WHERE b = CASE
+        WHEN c = 1 THEN 1
+        ELSE 0
+    END
+    AND d = 2
+ORDER BY CASE
+        WHEN status = 'A' THEN 1
+        ELSE 0
+    END DESC, b
+```
+
+```sql
+    IF CASE
+            WHEN qty = 0 THEN 1
+            ELSE 2
+        END > 1 THEN
+        n = 1;
+    END IF;
+    lv = CASE
+        WHEN qty = 0 THEN 1
+        ELSE 2
+    END;
 ```
 
 ---
