@@ -567,7 +567,7 @@ END;
 | `LOOP` | `LOOP` | `L + 1` | `END LOOP` |
 | `CASE <expr>` (statement) | `CASE` line | `WHEN ... THEN` at `L + 1`, body at `L + 2` | `ELSE` at `L + 1`, `END CASE` at `L` |
 
-`IF`, `WHILE`, `FOR`, `LOOP` and statement `CASE` open a block only where a statement starts in the statement frame: as its first word, and at the two positions below. `BEGIN` opens a block anywhere in the statement frame (`AS BEGIN`, `DO BEGIN`). A condition that contains a query (`IF EXISTS (SELECT ...) THEN`) uses a `sub` frame.
+`IF`, `WHILE`, `FOR`, `LOOP` and statement `CASE` open a block only where a statement starts in the statement frame: as its first word, and at the two positions below. `BEGIN` opens a block anywhere in the statement frame (`AS BEGIN`, `DO BEGIN`), and inside parentheses after `SQL FUNCTION`. A condition that contains a query (`IF EXISTS (SELECT ...) THEN`) uses a `sub` frame.
 
 The layout of statement `CASE` is for tolerance only: SQLScript in the SAP HANA database has no such statement (`sql-sqlscript.md` §4.1).
 
@@ -603,6 +603,24 @@ BEGIN
                 FROM dummy;
         END
         WHERE a > 0;
+    n = 1;
+END
+```
+
+**`SQL FUNCTION` inside parentheses:** the `BEGIN` opens a block there too, at any depth. `BEGIN` and `END` are at the clause level of the subquery, the body one level deeper. The statement around the block and its open parentheses go on after the `END`: the clauses that follow stay at the level of the subquery, its `)` closes it, and the next statement is at `L`. In parentheses that hold no query (`FROM (t JOIN SQL FUNCTION ... END x ON ...)`), `BEGIN` and `END` are one level deeper than the line of the `(`. A `BEGIN` in parentheses without `SQL FUNCTION` before it opens no block.
+
+```sql
+BEGIN
+    lt = SELECT *
+        FROM (
+            SELECT a
+            FROM SQL FUNCTION RETURNS TABLE (a INTEGER)
+            BEGIN
+                RETURN SELECT 1 AS a
+                    FROM dummy;
+            END
+            WHERE a > 0
+        ) x;
     n = 1;
 END
 ```
