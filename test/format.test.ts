@@ -1431,3 +1431,114 @@ test('trailingSemicolon: add cases END as a keyword after a statement that ends 
   assert.strictEqual(out, 'BEGIN\n    ...;\nEND;\n');
   assert.strictEqual(f(out, add), out);
 });
+
+/** Formats `src`, checks that a second pass changes nothing, and returns the lines without the final line break. */
+const stableLines = (src: string, opts: PartialFormatterOptions = {}): string[] => {
+  const out = f(src, opts);
+  assert.strictEqual(f(out, opts), out);
+  return out.trimEnd().split('\n');
+};
+
+test('a line after a comment inside parentheses is indented as a continuation line (sql-formatting.md §4.6)', () => {
+  assert.deepStrictEqual(stableLines('call load_orders(first_table, -- staging\nsecond_table, third_table);'), [
+    'CALL load_orders(first_table, -- staging',
+    '        second_table, third_table);',
+  ]);
+  // one level per open parenthesis of the line, back to the outer one after the `)`; a `)` is at the indent of its line
+  assert.deepStrictEqual(stableLines('call p(f(1, -- a\n:b), -- b\n-- c\nd -- d\n);'), [
+    'CALL p(f(1, -- a',
+    '            :b), -- b',
+    '        -- c',
+    '        d -- d',
+    ');',
+  ]);
+  // the item of a list that breaks later, and what is nested in the line after the comment
+  assert.deepStrictEqual(stableLines('select f(a, -- x\nb, (select 1 from u), case when c = 1 then 2 end) as n, d from t;'), [
+    'SELECT',
+    '    f(a, -- x',
+    '            b, (',
+    '                SELECT 1',
+    '                FROM u',
+    '            ), CASE',
+    '                WHEN c = 1 THEN 2',
+    '            END) AS n,',
+    '    d',
+    'FROM t;',
+  ]);
+  assert.deepStrictEqual(stableLines('select a from t where a in (1, -- x\n2 -- y\n) and b = 1;'), [
+    'SELECT a',
+    'FROM t',
+    'WHERE a IN (1, -- x',
+    '        2 -- y',
+    ')',
+    '    AND b = 1;',
+  ]);
+});
+
+test('a line after a comment follows a parenthesis that the wrap moves to a continuation line', () => {
+  assert.deepStrictEqual(stableLines('call p(first_value_of_all, second_value_of_all, f(a, -- x\nb), c);', { maxLineLength: 40 }), [
+    'CALL p(first_value_of_all,',
+    '        second_value_of_all, f(a, -- x',
+    '            b), c);',
+  ]);
+});
+
+test('a comment inside parentheses changes no indent when it ends no line, or in a list with an indent of its own', () => {
+  assert.deepStrictEqual(stableLines('call p(a, /* x */ b);'), ['CALL p(a, /* x */ b);']);
+  assert.deepStrictEqual(stableLines('create table t (a int, -- x\nb int);'), ['CREATE TABLE t (', '    a INT, -- x', '    b INT', ');']);
+  assert.deepStrictEqual(stableLines('select a from t where a in (select b -- x\nfrom u);'), [
+    'SELECT a',
+    'FROM t',
+    'WHERE a IN (',
+    '    SELECT b -- x',
+    '    FROM u',
+    ');',
+  ]);
+});
+
+test('SELECT after a WITH list or a set operator stays at the clause level after comments (sql-formatting.md §8.1)', () => {
+  const query = (comments: string[], trailing = ''): string[] => [
+    'WITH a AS (',
+    '    SELECT 1 AS n',
+    '    FROM t',
+    `)${trailing}`,
+    ...comments,
+    'SELECT',
+    '    n,',
+    '    2 AS m',
+    'FROM a',
+    `UNION ALL${trailing}`,
+    ...comments,
+    'SELECT',
+    '    n,',
+    '    3',
+    'FROM b;',
+  ];
+  for (const [comments, trailing] of [[[], ''], [['-- one'], ''], [['-- one', '/* two */'], ''], [[], ' -- end'], [['-- one'], ' -- end']] as [string[], string][]) {
+    const expected = query(comments, trailing);
+    assert.deepStrictEqual(stableLines(expected.map((l) => l.trim()).join('\n')), expected);
+    // inside a block, as the query of a table variable
+    const embedded = stableLines(`do begin lt = ${expected.join('\n')} end;`, { embeddedQueryLayout: 'newLine' });
+    assert.deepStrictEqual(embedded.slice(2, -1), expected.map((l) => `        ${l}`));
+  }
+});
+
+test('comments between common table expressions do not change their level', () => {
+  assert.deepStrictEqual(stableLines('with a as (select 1 from t), -- x\n-- y\nb as (select 2 from t) select n from a;'), [
+    'WITH a AS (',
+    '    SELECT 1',
+    '    FROM t',
+    '), -- x',
+    '-- y',
+    'b AS (',
+    '    SELECT 2',
+    '    FROM t',
+    ')',
+    'SELECT n',
+    'FROM a;',
+  ]);
+});
+
+test('a comment before another clause keyword keeps the indent of the clause before it (sql-formatting.md §11)', () => {
+  assert.deepStrictEqual(stableLines('select a from t\n-- x\nwhere a = 1;'), ['SELECT a', 'FROM t', '    -- x', 'WHERE a = 1;']);
+});

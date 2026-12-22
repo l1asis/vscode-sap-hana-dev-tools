@@ -204,7 +204,7 @@ Each statement starts with one `stmt` frame. `(` pushes a frame and `)` pops it.
 | `sub` | `(` followed by `SELECT` / `WITH` | `base + 1` | as `stmt` | own line at `base` |
 | `list` | `(` of a list context in `oneItemPerLine` (§4.4) | parent | `base + 1` | own line at `base`, if the list broke |
 | `hier` | `(` of `HIERARCHY*` functions (`sql-sqlscript.md` §4.5) | `base + 1` | one clause per line | own line at `base` |
-| `plain` | any other `(` | parent | parent | inline |
+| `plain` | any other `(` | parent | as a continuation line (§4.6), after a comment | inline, after a comment on its own line at `base` |
 
 `base` is the base of the line holding the `(`. When wrapping (§4.6) moves the `(` to a continuation line, it is the level of that continuation line: the lines inside and the `)` move with it.
 
@@ -368,6 +368,20 @@ CREATE VIEW emp_names COMMENT 'employee names' (emp,
 ```
 
 The second break of `emp_names` is at depth 1 like the first, but its `(` is on a continuation line, so it goes one level deeper than that line.
+
+**After a comment.** A line comment, or a comment on its own line, ends the line inside parentheses too. The next line gets the indent of a continuation line at the same place, whatever `maxLineLength` is, and so does the comment on its own line. A `)` that starts the line after a comment is at the `base` of the line that holds its `(`. After the `)` of an inner group, the indent is that of the outer group again.
+
+```sql
+CALL load_orders(first_table, -- staging
+        second_table, third_table);
+
+CALL load_orders(pick_table(1, -- newest
+            :lv_region), -- staging
+        second_table -- archive
+);
+```
+
+This holds for `plain` frames (§4.2). The lines of a broken list (§4.4), a subquery or a `HIERARCHY*` call have a level of their own.
 
 **What a continuation line opens.** Lines that the layout places from a `(` (§4.2, broken lists of §4.4 included) or from a `CASE` (§6.4) are placed from the continuation line that the `(` or the `CASE` is on.
 
@@ -697,9 +711,28 @@ String prefixes are upper-cased (`n'abc'` → `N'abc'`). String bodies, quoted i
 
 ### 8.1 Comments
 
-- **Standalone** (a line break before it, or first in the file): own line. Between statements at `L`. Inside a statement at the indent of the next line.
+- **Standalone** (a line break before it, or first in the file): own line. Between statements at `L`. Inside a statement at the indent of the next line, except before some clause keywords (§11).
+- A comment does not change the level of the line after it. After a `WITH` list or a set operator, `SELECT` starts at the clause level with or without a comment before it, and the comments on their own lines before it are at that level too. The same holds for the next common table expression after a `,`.
 - **Trailing**: stays on the line of the previous token. A line comment ends the line.
 - Multi-line block comments: if every inner line starts with `*`, the inner lines are re-indented to the comment's indent `+ 1` space; otherwise they are kept verbatim. Trailing whitespace is removed.
+
+```sql
+WITH recent AS (
+    SELECT order_id
+    FROM orders
+)
+-- main query
+SELECT
+    order_id,
+    1 AS n
+FROM recent
+UNION ALL
+-- older orders
+SELECT
+    order_id,
+    0
+FROM archive_orders;
+```
 
 ### 8.2 Blank Lines
 
@@ -805,7 +838,7 @@ END;
 ## 11. Known Gaps & Non-Goals
 
 - No AST: layout is a single token pass with frame and block heuristics. Invalid SQL is laid out on a best-effort basis but never loses tokens.
-- A standalone comment between clauses is indented at the previous clause's continuation level (a `-- c` line after `FROM t` is indented one level deeper than the following `WHERE`).
+- A standalone comment before a clause keyword other than `SELECT`, or before a set operator, is indented at the previous clause's continuation level (a `-- c` line after `FROM t` is indented one level deeper than the following `WHERE`). The clause keyword itself is at its own level.
 - DDL statements (`CREATE TABLE ... PARTITION BY ...`, `ALTER TABLE ...`, `GRANT ...`) get no clause layout beyond list contexts and wrapping.
 - `WINDOW` clauses and `OVER (...)` windows are not broken.
 - `WITH` as the first word inside parentheses (`(WITH a AS (...) SELECT ...)`) is not a clause keyword, so its CTE commas do not break.

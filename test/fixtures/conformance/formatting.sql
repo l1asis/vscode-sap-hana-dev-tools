@@ -118,18 +118,20 @@ SELECT CASE WHEN amount >= 100 AND region NOT IN ('EU', 'US') THEN 'large' WHEN 
 MERGE INTO orders USING changes ON orders.order_id = changes.order_id WHEN MATCHED AND changes.is_deleted_since_last_month = 1 THEN DELETE;
 
 -- @case line comment inside a wrapped list
--- @todo formatter the line after the comment is not indented below the line that opens the parenthesis
 CALL load_orders(first_table, -- staging
   second_table, third_table);
 
+-- @case closing parenthesis after a line comment
+SELECT order_id FROM orders WHERE order_id IN (1, -- first
+  2 -- second
+) AND amount > 0;
+
 -- @case comment between a WITH list and its query
--- @todo formatter SELECT is indented one level after the comment, but its list is not
 WITH recent AS (SELECT order_id FROM orders)
 -- main query
 SELECT order_id, 1 AS n FROM recent;
 
 -- @case comment between a set operator and its query
--- @todo formatter SELECT is indented one level after the comment, but its list is not
 SELECT order_id, amount FROM orders
 UNION ALL
 -- older orders
