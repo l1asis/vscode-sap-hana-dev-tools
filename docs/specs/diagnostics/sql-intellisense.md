@@ -487,7 +487,7 @@ Inside the parentheses of `<schema>.<name>(` for a cataloged procedure with para
 | Document Highlight | `DocumentHighlightProvider` | the definite occurrences, kind `Write` or `Read` as in §8.3 |
 
 - **Languages:** `hanasql`, `sql`, `hdbprocedure`, `hdbfunction`, `hdbtablefunction`, `hdbscalarfunction`, `hdbtrigger`, `hdblibrary` (from §1.1), gated by `hanasql.sql.enableIntelliSense`. Database objects: the languages of §8.10.
-- **Where:** inside a routine with a SQLScript body (`CREATE PROCEDURE`, `CREATE FUNCTION`, `CREATE TRIGGER`, headerless HDI routines, `DO [(...)] BEGIN ... END`). A file may hold several routines, each with its own symbols. Outside a body, these features return nothing, except on the declaration of a library variable (§8.2).
+- **Where:** inside a routine with a SQLScript body (`CREATE PROCEDURE`, `CREATE FUNCTION`, `CREATE TRIGGER`, headerless HDI routines, `DO [(...)] BEGIN ... END`), and inside an `SQL FUNCTION` of any query (§8.2). A file may hold several routines, each with its own symbols. Outside a body, these features return nothing, except on the declaration of a library variable (§8.2).
 - **Comments** never hold occurrences. Strings hold only the dynamic SQL placeholders of §8.3 row 11. The literals of an `EXEC` / `EXECUTE IMMEDIATE` expression are read in order as one SQL text, so a nested `''...''` literal may open in one literal and close in a later one (`'... WHERE c = ''' || :v || ''' AND d = :w'`: `:w` is a placeholder).
 
 ### 8.2 Symbols and scopes
@@ -509,7 +509,13 @@ Names compare normalized: an undelimited identifier upper-cased, a delimited one
 
 **Blocks that open a scope:** `BEGIN ... END`; each branch of an `IF` (`THEN`, each `ELSEIF ... THEN`, `ELSE`, up to the next branch or `END IF`); `LOOP ... END LOOP`; `WHILE ... DO ... END WHILE`; `FOR ... DO ... END FOR`. The grammar places `<proc_decl_list>` at the start of each, so a declaration covers its whole block. The parameters, the transition rows and tables, the header declarations and the declarations of the outermost `BEGIN ... END` share one scope. A `FOR` loop opens two: the loop variable's, and inside it the scope of the loop body's declarations, so a `DECLARE` in the body hides the loop variable instead of clashing with it. An inner declaration hides an outer one of the same name until its block ends. A handler body (`DECLARE EXIT | CONTINUE HANDLER FOR ... <stmt>`) sees the declarations of the block that declares the handler.
 
-**SQL embedded functions.** The block of an `SQL FUNCTION` (`sql-sqlscript.md` §4.1b) is part of the statement that holds the query: the statement ends at its own `;`, not at one of the block. The block is a function with its own declarations, which are no symbols of the routine. In it, only `:<name>` refers to a symbol of the routine; a bare name does not.
+**SQL embedded functions.** The block of an `SQL FUNCTION` (`sql-sqlscript.md` §4.1b) is part of the statement that holds the query: the statement ends at its own `;`, not at one of the block. The block is a function of its own, also in a query outside a routine, where §8.1 applies between its `SQL` and its `END`:
+
+- It opens a scope with its parameters, the names of a scalar `RETURNS` list, the declarations of its `BEGIN ... END` and its implicit table variables. The blocks in it open scopes as in a routine.
+- A name declared in it hides an outer one of the same name until the `END`. An `SQL FUNCTION` in the block opens a scope inside that of the block.
+- The value after the `=>` of a parameter belongs to the scope around the query: in `(IN n INTEGER => :n)`, `:n` is the outer `n`.
+- Only `:<name>` refers to a symbol from outside the block; a bare name does not. So `<name> = <query>` and `FOR <name> IN ...` in the block declare a name of their own when only the text around the block has one.
+- No other text calls the block, so the rename of its parameter needs no confirmation (§8.4).
 
 **Broken blocks.** While code is edited, a block may lack its head or its end. A `FOR` at the start of a statement opens its block also when the head does not read (`FOR i 1 .. 3 DO`, `FOR IN 1 .. 3 DO`); it declares the loop variable when the head has a name, and an `IN`, `AS` or `DO`. Without any of these, what follows the `FOR` is the body. A cursor at the place of `<cursor>` is read as one (§8.3 row 8), also when the `AS` is missing (`FOR r c DO`). `END IF`, `END FOR`, `END WHILE` and `END LOOP` close the innermost open block of their kind, together with the unclosed blocks in it. Where none of that kind is open, they close nothing, and the body goes on. A plain `END` in place of one of them is read as the end of a `BEGIN`, so it may end the body.
 
@@ -579,7 +585,7 @@ When several apply, the message is chosen in this order: same block, loop variab
 | :--- | :--- |
 | ambiguous occurrence (§8.3 row 10) | `May be a column with the same name (no ':' prefix)` |
 | string placeholder (§8.3 row 11) | `Dynamic SQL placeholder` |
-| the declaration of a parameter, when the callers are not updated: without the workspace index, or for a name in a `RETURNS` list | `Changes the routine signature: callers that pass '<old> =>' are not updated` |
+| the declaration of a parameter, when the callers are not updated: without the workspace index, or for a name in a `RETURNS` list; not for an `SQL FUNCTION` | `Changes the routine signature: callers that pass '<old> =>' are not updated` |
 | the declaration of a `PUBLIC` library variable, without the workspace index | `Changes the public members of the library: references '<library>:<old>' are not updated` |
 
 With the workspace index, the rename of a library variable is that of §8.10 (library members): it adds the references from other files and needs no confirmation for the declaration.
