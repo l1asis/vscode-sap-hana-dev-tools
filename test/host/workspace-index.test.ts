@@ -134,6 +134,17 @@ test('Go to Definition opens the defining file at the object name', async () => 
   await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
 });
 
+test('Go to Type Definition opens the table that a declaration names, and a type of the same document', async () => {
+  const doc = await sqlDocument('CREATE TYPE TT_OWN AS TABLE (ID INTEGER);\nDO BEGIN\n  DECLARE LT_A TABLE LIKE ORDERS;\n  DECLARE LT_B TT_OWN;\nEND;');
+  const target = async (name: string): Promise<string[]> => {
+    const at = doc.positionAt(doc.getText().indexOf(name) + 1);
+    const found = await vscode.commands.executeCommand<vscode.Location[]>('vscode.executeTypeDefinitionProvider', doc.uri, at);
+    return Promise.all(found.map(async ({ uri, range }) => `${uri.toString() === doc.uri.toString() ? 'here' : vscode.workspace.asRelativePath(uri)}: ${(await vscode.workspace.openTextDocument(uri)).getText(range)}`));
+  };
+  assert.deepEqual(await target('LT_A'), ['db/src/ORDERS.hdbtable: ORDERS']);
+  assert.deepEqual(await target('LT_B'), ['here: TT_OWN']);
+});
+
 test('in artifact files, Go to Definition, hover and completion reach the table of a closed file', async () => {
   // documents that are no files, so they add nothing to the index; no case before opens INVOICES.hdbtable
   const service = await vscode.workspace.openTextDocument({ language: 'xsodata', content: 'service {\n  "INVOICES" as "Invoices";\n}\n' });
