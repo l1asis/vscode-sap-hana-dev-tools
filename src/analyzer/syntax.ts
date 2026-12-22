@@ -805,6 +805,7 @@ function analyzeSqlSection(source: string, opts: SqlSectionScanOptions): Analyze
   markHeuristic(exprFrom);
   checkSqlSelectClauseOrder({
     codeTokens,
+    blocks,
     baseOffset,
     lineStarts,
     brokenQidentLines,

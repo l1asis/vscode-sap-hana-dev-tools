@@ -8,6 +8,7 @@
 import { FUNCTIONS, KEYWORDS, RESERVED, TYPES } from '../formatter/keywords';
 import { type Token } from '../formatter/tokenizer';
 import {
+  isInResolvedRoutine,
   resolveSqlScriptSymbols,
   type SqlScriptOccurrence,
   type SqlScriptSymbol,
@@ -71,10 +72,6 @@ export function sqlScriptSymbolsOf(text: string): SqlScriptSymbolTable {
   return table;
 }
 
-function inRoutine(table: SqlScriptSymbolTable, offset: number): boolean {
-  return table.routines.some((r) => offset >= r.start && offset <= r.end);
-}
-
 /** The occurrence under `offset` (the `:` prefix and the end of the name included). */
 function occurrenceAt(table: SqlScriptSymbolTable, offset: number): SqlScriptOccurrence | undefined {
   return table.occurrences.find((o) => offset >= o.tokenStart && offset <= o.end);
@@ -134,7 +131,7 @@ function refusal(table: SqlScriptSymbolTable, offset: number): string {
  */
 function definiteAt(table: SqlScriptSymbolTable, offset: number): SqlScriptOccurrence | { error: string } | null {
   const occ = occurrenceAt(table, offset);
-  if (!occ && !inRoutine(table, offset)) return null;
+  if (!occ && !isInResolvedRoutine(table, offset)) return null;
   if (occ?.kind === 'definite') return occ;
   if (occ?.kind === 'ambiguous') return { error: RENAME_MESSAGES.ambiguous(table.text.slice(occ.nameStart, occ.nameEnd)) };
   if (occ?.kind === 'string') return { error: RENAME_MESSAGES.element };
@@ -176,7 +173,7 @@ function renameEdits(table: SqlScriptSymbolTable, symbol: SqlScriptSymbol, writt
       edits.push({ start: o.start, end: o.end, newText: written.replace(/'/g, "''"), confirmation: LABELS.string });
     } else if (o.kind === 'ambiguous') {
       edits.push({ start: o.start, end: o.end, newText: written, confirmation: LABELS.ambiguous });
-    } else if (o.declaration && symbol.kind === 'parameter' && !(options.callers && symbol.detail.mode !== 'RETURNS')) {
+    } else if (o.declaration && symbol.kind === 'parameter' && symbol.routine.kind !== 'sql-function' && !(options.callers && symbol.detail.mode !== 'RETURNS')) {
       edits.push({ start: o.start, end: o.end, newText: written, confirmation: LABELS.parameter(oldName) });
     } else if (o.declaration && symbol.detail.access === 'PUBLIC' && !options.callers) {
       edits.push({ start: o.start, end: o.end, newText: written, confirmation: LABELS.libraryVariable(oldName) });

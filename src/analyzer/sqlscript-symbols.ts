@@ -16,7 +16,7 @@ import { tokenize, type Token } from '../formatter/tokenizer';
 import { CE_FUNCTIONS, HEADER_WORDS, TABLE_FUNCTIONS, TABLE_VARIABLE_METHODS } from './keyword-sets';
 import { parseRoutineHeader, type HeaderTransition, type ParsedRoutineHeader } from './sql-header';
 import { isGeneratedRowEnd } from './sql-lexical';
-import { sqlFunctionBlocks } from './sql-statements';
+import { sqlFunctionBlocks, type SqlFunctionBlock } from './sql-statements';
 
 export type SqlScriptSymbolKind =
   | 'parameter'
@@ -47,8 +47,11 @@ export interface SqlScriptRoutine {
   readonly name: string;
   /** The normalized name parts before the last, joined with `.` (`DEMO` for `demo.p_x`); `''` when there are none. */
   readonly qualifier: string;
-  /** What the header creates. `library`: the body around the member routines, which holds the library variables. */
-  readonly kind: 'procedure' | 'function' | 'trigger' | 'do' | 'library';
+  /**
+   * What the header creates. `library`: the body around the member routines, which holds the library variables.
+   * `sql-function`: an `SQL FUNCTION` of a query, from its `SQL` to its `END` (§8.2).
+   */
+  readonly kind: 'procedure' | 'function' | 'trigger' | 'do' | 'library' | 'sql-function';
   /** `false` when a parameter of the header could not be read as `[IN | OUT | INOUT] <name> <type> ...`. */
   readonly parametersRead: boolean;
   /** A member routine of a `LIBRARY` body. */
@@ -143,7 +146,10 @@ export interface SqlScriptSymbol {
   readonly nameStart: number;
   readonly nameEnd: number;
   readonly scope: SqlScriptScope;
-  /** The routine that declares the symbol; for a library variable the library, which is none of `routines`. */
+  /**
+   * The routine that declares the symbol; for a library variable the library, and for a name of an `SQL FUNCTION` that
+   * function (`sqlFunctions`). Neither is one of `routines`.
+   */
   readonly routine: SqlScriptRoutine;
   readonly detail: SqlScriptSymbolDetail;
 }
@@ -311,6 +317,8 @@ export interface SqlScriptSymbolTable {
   /** All tokens of the text, comments included. */
   readonly tokens: readonly Token[];
   readonly routines: readonly SqlScriptRoutine[];
+  /** The `SQL FUNCTION` blocks of the queries, in routines and outside, an outer one before those in it. */
+  readonly sqlFunctions: readonly SqlScriptRoutine[];
   readonly symbols: readonly SqlScriptSymbol[];
   /** Sorted by `start`; at most one per token. */
   readonly occurrences: readonly SqlScriptOccurrence[];
@@ -404,6 +412,7 @@ class Resolver {
   readonly occurrences: SqlScriptOccurrence[] = [];
   readonly roles = new Map<number, SqlScriptNameRole>();
   readonly routines: SqlScriptRoutine[] = [];
+  readonly sqlFunctions: SqlScriptRoutine[] = [];
   readonly tableNames: SqlScriptTableName[] = [];
   readonly duplicates: SqlScriptDuplicate[] = [];
   readonly undeclaredWrites: SqlScriptUndeclaredWrite[] = [];
@@ -574,12 +583,18 @@ class Resolver {
   }
 
   private lookup(name: string): SqlScriptSymbol | undefined {
-    if (name === this.probe) this.visibleAtProbe ??= this.visibleSymbols();
+    if (name === this.probe && this.stack.length > 0) this.visibleAtProbe ??= this.visibleSymbols();
     for (let s = this.stack.length - 1; s >= 0; s--) {
       const sym = this.stack[s].names.get(name);
       if (sym) return sym;
     }
     return undefined;
+  }
+
+  /** The symbol that the name at `k`, written without `:`, may be: in an `SQL FUNCTION` only one of its own (§8.2). */
+  private lookupBare(k: number): SqlScriptSymbol | undefined {
+    const sym = this.lookup(normalizeSqlScriptName(this.code[k]));
+    return sym && this.routine.kind === 'sql-function' && sym.routine !== this.routine ? undefined : sym;
   }
 
   /** The innermost visible symbol of each name, innermost scope first. */
@@ -759,6 +774,70 @@ class Resolver {
     }
     this.body(this.blockOption(header.beginIdx + 1), endIdx);
     this.stack = [];
+  }
+
+  /** Resolves an `SQL FUNCTION` of a query outside every routine (§8.2). */
+  resolveQueryFunction(block: SqlFunctionBlock): void {
+    this.limit = this.code.length - 1;
+    this.stack = [];
+    this.root = null;
+    this.sqlFunction(block, 'sql');
+  }
+
+  /**
+   * An `SQL FUNCTION` in a query (§8.2): a scope of its own with its parameters and declarations. The values of the
+   * parameters are read in the scope around it, in the context `ctx`.
+   */
+  private sqlFunction(block: SqlFunctionBlock, ctx: Context): void {
+    const { header, begin, end } = block;
+    const open = this.text(header + 2) === '(' ? header + 2 : -1;
+    const close = open < 0 ? header + 1 : this.matchClose(open, begin);
+    const parameters = open < 0 ? [] : this.segments(open + 1, close);
+    for (const [a, b] of parameters) {
+      const arrow = this.findStop(a, (k) => this.text(k) === '=>', b);
+      this.walk(arrow + 1, b, ctx);
+    }
+
+    const { routine, root, stack, limit } = this;
+    this.routine = {
+      start: this.code[header].start,
+      end: this.code[end].end,
+      bodyStart: this.code[begin].start,
+      name: '',
+      qualifier: '',
+      kind: 'sql-function',
+      parametersRead: parameters.every(([a, b]) => this.parameterName(a, b) >= 0),
+      inLibrary: false,
+    };
+    this.sqlFunctions.push(this.routine);
+    this.stack = [...stack];
+    this.limit = end;
+    this.root = this.pushScope(header);
+    // The rules that read these lists do not check the block (type-rules.md `HANA-LINT-405`).
+    const unread = [this.duplicates, this.undeclaredWrites, this.undeclaredCalls, this.undeclaredConditions, this.assignments, this.tableInserts, this.calls];
+    const lengths = unread.map((list) => list.length);
+    if (open >= 0) this.parameters(open + 1, close);
+    if (this.up(close + 1) === 'RETURNS') this.sqlFunctionReturns(close + 2, begin);
+    this.body(this.blockOption(begin + 1), end);
+    unread.forEach((list, i) => (list.length = lengths[i]));
+
+    this.routine = routine;
+    this.root = root;
+    this.stack = stack;
+    this.limit = limit;
+  }
+
+  /** The text `[from, to)` after the `RETURNS` of an `SQL FUNCTION`: `<name> <type> {, ...}` declares names, a type none. */
+  private sqlFunctionReturns(from: number, to: number): void {
+    for (const [a, b] of this.segments(from, to)) {
+      const type = this.t(a + 1);
+      if (a + 1 < b && this.isName(a) && (type?.type === 'word' || type?.type === 'qident') && this.up(a + 1) !== 'ARRAY') {
+        this.declare('parameter', a, this.root, { mode: 'RETURNS', type: this.span(a + 1, b - 1) });
+        this.typeRegion(a + 1, b);
+      } else {
+        this.typeRegion(a, b);
+      }
+    }
   }
 
   /** The normalized name parts of the tokens `[first, last)` (`<part> . <part> ...`), joined with `.`. */
@@ -971,7 +1050,7 @@ class Resolver {
     if (word === 'IN') {
       if (this.up(k) === 'REVERSE') k++;
     } else {
-      const cursor = this.isName(k) ? this.lookup(normalizeSqlScriptName(this.code[k])) : undefined;
+      const cursor = this.isName(k) ? this.lookupBare(k) : undefined;
       // Without `AS`, only a cursor is one for sure: `FOR r c DO`.
       if (cursor && (word || cursor.kind === 'cursor')) this.record(cursor, k, 8, 'definite', 'read');
       if (word) k++;
@@ -987,7 +1066,7 @@ class Resolver {
       return this.blockOption(doIdx + 1);
     }
 
-    const visible = this.lookup(normalizeSqlScriptName(this.code[i + 1]));
+    const visible = this.lookupBare(i + 1);
     // A loop variable of a member routine hides a library variable.
     const existing = visible?.kind === 'library-variable' ? undefined : visible;
     const varScope = this.pushScope(i);
@@ -1077,7 +1156,7 @@ class Resolver {
   private condition(k: number): void {
     const tok = this.code[k];
     const name = normalizeSqlScriptName(tok);
-    const sym = this.lookup(name);
+    const sym = this.lookupBare(k);
     if (sym) {
       this.record(sym, k, 9, 'definite', 'read');
       return;
@@ -1103,7 +1182,7 @@ class Resolver {
     } else if (w === 'EXEC' || (w === 'EXECUTE' && this.up(i + 1) === 'IMMEDIATE')) {
       this.exec(w === 'EXEC' ? i + 1 : i + 2, end);
     } else if (/^(?:OPEN|CLOSE|FETCH)$/.test(w) && this.isName(i + 1)) {
-      const cursor = this.lookup(normalizeSqlScriptName(this.code[i + 1]));
+      const cursor = this.lookupBare(i + 1);
       if (cursor) this.record(cursor, i + 1, 8, 'definite', 'read');
       let k = i + 2;
       if (w === 'FETCH' && this.up(k) === 'INTO') k = this.targets(k + 1, end, 'FETCH ... INTO', this.code[end - 1]?.end);
@@ -1115,7 +1194,7 @@ class Resolver {
       const named =
         this.isName(k) &&
         !this.is(k, /^(?:SQL_ERROR_CODE|SET)$/) &&
-        (k + 1 >= end || this.up(k + 1) === 'SET' || this.lookup(normalizeSqlScriptName(this.code[k]))?.kind === 'condition');
+        (k + 1 >= end || this.up(k + 1) === 'SET' || this.lookupBare(k)?.kind === 'condition');
       if (named) this.condition(k++);
       this.walk(k, end, 'imperative');
     } else if (w === 'RETURN') {
@@ -1138,7 +1217,7 @@ class Resolver {
       if (this.text(close + 1) !== '=') return false;
       const statement = this.span(i, end - 1);
       for (const [a] of this.segments(i + 1, close)) {
-        const sym = this.isName(a) ? this.lookup(normalizeSqlScriptName(this.code[a])) : undefined;
+        const sym = this.isName(a) ? this.lookupBare(a) : undefined;
         if (sym) this.record(sym, a, 4, 'definite', 'write', false, { statement, effectiveAt: statement?.end });
       }
       this.walk(close + 2, end, 'imperative');
@@ -1171,7 +1250,7 @@ class Resolver {
 
     const rhs = j + 1;
     const table = this.isTableExpression(rhs, end);
-    const visible = this.lookup(normalizeSqlScriptName(this.code[i]));
+    const visible = this.lookupBare(i);
     // A library variable is scalar: a query assigned to its name declares a table variable of the member (§8.2).
     const single = end - rhs === (this.isColonQident(rhs) ? 2 : 1);
     const hides = visible?.kind === 'library-variable' && table && !single && indexes.length === 0 && fields.length === 0;
@@ -1337,8 +1416,7 @@ class Resolver {
   ): SqlScriptSymbol | undefined {
     const tok = this.t(a);
     if (b - a === 1 && tok && (tok.type === 'word' || tok.type === 'qident') && this.isName(a)) {
-      const name = normalizeSqlScriptName(tok);
-      const sym = this.lookup(name);
+      const sym = this.lookupBare(a);
       if (sym) {
         this.record(sym, a, 7, 'definite', 'write', false, { via, effectiveAt, ...(call ? { call } : {}) });
         return sym;
@@ -1431,7 +1509,7 @@ class Resolver {
     while (k < to) {
       const nt = this.nameToken(k);
       if (!nt || (nt.tok.type === 'word' && !this.isName(k))) break;
-      const sym = this.lookup(normalizeSqlScriptName(nt.tok));
+      const sym = nt.tok === this.code[k] && nt.tok.type !== 'var' ? this.lookupBare(k) : this.lookup(normalizeSqlScriptName(nt.tok));
       if (sym) {
         this.record(sym, k, 5, 'definite', 'write', false, { via, effectiveAt });
         bound?.set(normalizeSqlScriptName(nt.tok), sym);
@@ -1461,6 +1539,12 @@ class Resolver {
   private walk(from: number, to: number, ctx: Context): void {
     for (let k = from; k < to && k <= this.limit; k++) {
       const t = this.code[k];
+      const block = sqlFunctionBlocks(this.code).byHeader.get(k);
+      if (block) {
+        this.sqlFunction(block, ctx);
+        k = block.end;
+        continue;
+      }
       if (t.text === '(' && ctx === 'imperative' && this.isQueryStart(k + 1)) {
         const close = this.matchClose(k, to);
         this.walk(k + 1, close, 'sql');
@@ -1614,7 +1698,7 @@ class Resolver {
   private isAlias(k: number): boolean {
     const p = this.t(k - 1);
     if (!p) return false;
-    if (this.up(k - 1) === 'AS') return true;
+    if (this.up(k - 1) === 'AS' || sqlFunctionBlocks(this.code).byEnd.has(k - 1)) return true;
     if (p.type === 'qident' || p.type === 'var' || p.type === 'string' || p.text === ')') return true;
     if (p.type !== 'word') return false;
     const w = p.text.toUpperCase();
@@ -1694,11 +1778,6 @@ class Resolver {
     if (symbol && !this.seesCte(k)) this.tableNames.push({ symbol, keyword, start: t.start, end: t.end });
   }
 
-  private isInSqlFunction(k: number): boolean {
-    for (const { begin, end } of sqlFunctionBlocks(this.code).byBegin.values()) if (begin < k && k < end) return true;
-    return false;
-  }
-
   /** A bare name at `k` (§8.3 rows 6, 8, 10); returns the last index used. */
   private bare(k: number, ctx: Context): number {
     const t = this.code[k];
@@ -1712,7 +1791,7 @@ class Resolver {
     }
     // `UPDATE ... WHERE CURRENT OF <cursor>`
     if (this.up(k - 1) === 'OF' && this.up(k - 2) === 'CURRENT') {
-      const cursor = this.lookup(normalizeSqlScriptName(t));
+      const cursor = this.lookupBare(k);
       if (cursor?.kind === 'cursor') this.record(cursor, k, 8, 'definite', 'read');
       return k;
     }
@@ -1743,9 +1822,7 @@ class Resolver {
       return k;
     }
     if (u.includes(':')) return k;
-    // The block of an `SQL FUNCTION` declares its own variables: a bare name in it is no name of the routine for sure
-    if (this.isInSqlFunction(k)) return k;
-    const sym = this.lookup(normalizeSqlScriptName(t));
+    const sym = this.lookupBare(k);
     if (!sym) return k;
     if (next?.type === 'sysvar' && !next.wsBefore) this.record(sym, k, 8, 'definite', 'read');
     else if (ctx === 'sql' && this.isCte(k)) {
@@ -1771,6 +1848,7 @@ export function resolveSqlScriptSymbols(text: string): SqlScriptSymbolTable {
     text,
     tokens,
     routines: resolver.routines,
+    sqlFunctions: resolver.sqlFunctions,
     symbols: resolver.symbols,
     occurrences,
     roles: resolver.roles,
@@ -1794,8 +1872,15 @@ function resolveRoutines(code: readonly Token[], resolver: Resolver, first = 0):
   let libraryEnd = -1;
   let library: MutableScope | undefined;
   const libraries: string[] = [];
+  const { byHeader } = sqlFunctionBlocks(code);
   for (let i = first; i < code.length && !resolver.visibleAtProbe; i++) {
     const t = code[i];
+    const block = byHeader.get(i);
+    if (block) {
+      resolver.resolveQueryFunction(block);
+      i = block.end;
+      continue;
+    }
     if (t.type !== 'word' || !HEADER_WORDS.has(t.text.toUpperCase())) continue;
     const inLibrary = i < libraryEnd;
     const prev = code[i - 1];
@@ -1819,6 +1904,12 @@ function resolveRoutines(code: readonly Token[], resolver: Resolver, first = 0):
     i = end;
   }
   return libraries;
+}
+
+/** `true` at an offset of a routine or of an `SQL FUNCTION` that the resolver read (§8.1). */
+export function isInResolvedRoutine(table: SqlScriptSymbolTable, offset: number): boolean {
+  const holds = (r: SqlScriptRoutine): boolean => offset >= r.start && offset <= r.end;
+  return table.routines.some(holds) || table.sqlFunctions.some(holds);
 }
 
 /** The symbols visible at a reference (see {@link sqlScriptSymbolsAt}). */
@@ -1878,7 +1969,9 @@ export function symbolGuard(table: SqlScriptSymbolTable): (symbol: SqlScriptSymb
   const isConditional = (routine: SqlScriptRoutine): boolean => {
     let hit = conditional.get(routine);
     if (hit === undefined) {
-      hit = table.tokens.some((t) => t.type === 'word' && t.text.startsWith('##') && t.start >= routine.start && t.start < routine.end);
+      // The conditional compilation of the routine around an `SQL FUNCTION` counts, too.
+      const { start, end } = table.routines.find((r) => r.start <= routine.start && routine.end <= r.end) ?? routine;
+      hit = table.tokens.some((t) => t.type === 'word' && t.text.startsWith('##') && t.start >= start && t.start < end);
       conditional.set(routine, hit);
     }
     return hit;

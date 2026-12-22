@@ -351,11 +351,12 @@ export interface SqlFunctionBlock {
 }
 
 export interface SqlFunctionBlocks {
+  readonly byHeader: ReadonlyMap<number, SqlFunctionBlock>;
   readonly byBegin: ReadonlyMap<number, SqlFunctionBlock>;
   readonly byEnd: ReadonlyMap<number, SqlFunctionBlock>;
 }
 
-const NO_BLOCKS: SqlFunctionBlocks = { byBegin: new Map(), byEnd: new Map() };
+const NO_BLOCKS: SqlFunctionBlocks = { byHeader: new Map(), byBegin: new Map(), byEnd: new Map() };
 
 /** The blocks of each token list read so far: several checks ask for the same one. */
 const blocksOf = new WeakMap<readonly Token[], SqlFunctionBlocks>();
@@ -375,6 +376,7 @@ function readSqlFunctionBlocks(tokens: readonly Token[]): SqlFunctionBlocks {
   const up = (k: number): string => (tokens[k]?.type === 'word' && tokens[k - 1]?.text !== '.' ? tokens[k].text.toUpperCase() : '');
   const isHeader = (k: number): boolean => up(k) === 'SQL' && up(k + 1) === 'FUNCTION' && (tokens[k + 2]?.text === '(' || up(k + 2) === 'RETURNS');
   if (!tokens.some((_, k) => isHeader(k))) return NO_BLOCKS;
+  const byHeader = new Map<number, SqlFunctionBlock>();
   const byBegin = new Map<number, SqlFunctionBlock>();
   const byEnd = new Map<number, SqlFunctionBlock>();
   /** `open`: what an `END` can close, innermost last. `headers`: read, and their `BEGIN` is still to come. */
@@ -415,12 +417,13 @@ function readSqlFunctionBlocks(tokens: readonly Token[]): SqlFunctionBlocks {
       else if (frame.begin >= 0 && frame.open.length === 0) {
         frames.pop();
         const block = { header: frame.header, begin: frame.begin, end: k };
+        byHeader.set(block.header, block);
         byBegin.set(block.begin, block);
         byEnd.set(block.end, block);
       }
     }
   }
-  return { byBegin, byEnd };
+  return { byHeader, byBegin, byEnd };
 }
 
 /**
