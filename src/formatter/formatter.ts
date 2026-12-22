@@ -146,6 +146,8 @@ interface StatementState {
   first: string;
   /** Token index of the first word. */
   start: number;
+  /** Token index where a compound statement may open: `start`, or after a handler header and annotations (§6.2). */
+  bodyStart: number;
   alterSystem: boolean;
   createKind: string | null;
   hdiRoot: boolean;
@@ -590,6 +592,51 @@ class Layout {
     return !!nx && (nx.text === ',' || nx.type === 'qident' || (nx.type === 'word' && !HEADER_WORDS.has(nx.text.toUpperCase())));
   }
 
+  /** The index of the code token after the one at `i`; the number of tokens when there is none. */
+  nextIndex(i: number): number {
+    let j = i + 1;
+    while (j < this.t.length && (this.t[j].type === 'lineComment' || this.t[j].type === 'blockComment')) j++;
+    return j;
+  }
+
+  /** The index after the annotations `@<name> [( ... )]` at `i`. */
+  afterAnnotations(i: number): number {
+    let j = i;
+    while (this.t[j]?.text === '@') {
+      j = this.nextIndex(this.nextIndex(j));
+      if (this.t[j]?.text !== '(') continue;
+      let depth = 0;
+      do {
+        if (this.t[j].text === '(') depth++;
+        else if (this.t[j].text === ')') depth--;
+        j = this.nextIndex(j);
+      } while (depth > 0 && j < this.t.length);
+    }
+    return j;
+  }
+
+  /**
+   * Where a compound statement may open in the statement at `i` (§6.2): after its annotations, and as the action of
+   * `DECLARE [EXIT | CONTINUE] HANDLER FOR <condition> [, ...]`, which may have annotations of its own.
+   */
+  bodyStartOf(i: number): number {
+    const start = this.afterAnnotations(i);
+    const upAt = (k: number): string => this.upOf(this.t[k] ?? null);
+    if (upAt(start) !== 'DECLARE') return start;
+    let j = this.nextIndex(start);
+    if (upAt(j) === 'EXIT' || upAt(j) === 'CONTINUE') j = this.nextIndex(j);
+    if (upAt(j) !== 'HANDLER') return start;
+    j = this.nextIndex(j);
+    if (upAt(j) !== 'FOR') return start;
+    do {
+      j = this.nextIndex(j); // the condition
+      const code = upAt(j) === 'SQL_ERROR_CODE';
+      j = this.nextIndex(j);
+      if (code && this.t[j]?.type === 'number') j = this.nextIndex(j);
+    } while (this.t[j]?.text === ',');
+    return this.afterAnnotations(j);
+  }
+
   beginStatement(tok: Token, i: number): void {
     const up = this.upOf(tok);
     if (this.inHeaderDecls && this.blocks.length === 0) {
@@ -610,6 +657,7 @@ class Layout {
       count: 0,
       first: up,
       start: i,
+      bodyStart: this.bodyStartOf(i),
       alterSystem: false,
       createKind: null,
       hdiRoot,
@@ -953,7 +1001,16 @@ class Layout {
       }
     }
 
-    if (tok.type === 'word') return this.word(tok, i);
+    if (tok.type === 'word') {
+      const st = this.stmt!;
+      // the words that end a block with `END <word>` are those that open one
+      if (i === st.bodyStart && i !== st.start && END_SUFFIXES.has(tok.text.toUpperCase())) {
+        this.breakLine();
+        this.beginStatement(tok, i);
+        this.nextBlank = 0; // it belongs to the header or the annotations before it
+      }
+      return this.word(tok, i);
+    }
 
     this.emit(tok, i);
     return 0;
