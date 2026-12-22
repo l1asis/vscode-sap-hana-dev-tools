@@ -464,7 +464,7 @@ function arrangedLayout(input: LayoutInput): LayoutResult {
     if (!r) continue;
     edges[e.id] = { points: r.points, ...(e.width > 0 && r.label ? { label: r.label } : {}) };
   }
-  const shared = shareEnds(input, nodes, edges);
+  const shared = shareEnds(input, nodes, edges, true);
   placeEndTexts(input, nodes, edges, shared.texts);
   const groups = groupFrames(input, nodes);
   // the drawing spans every box, frame, route and text, with the margin
@@ -803,7 +803,7 @@ function segmentGap(a: Point, b: Point, c: Point, d: Point): number {
  * routes run together; a route leaves the trunk where it stops running with the last other route. Sets the branch of
  * each such line and where the marks of its shared ends start, and gives the points from there for the end texts.
  */
-function shareEnds(input: LayoutInput, nodes: Readonly<Record<string, Point>>, edges: Record<string, LayoutRoute>): { trunks: LayoutTrunk[]; texts: Map<string, BranchEnds> } {
+function shareEnds(input: LayoutInput, nodes: Readonly<Record<string, Point>>, edges: Record<string, LayoutRoute>, arranged = false): { trunks: LayoutTrunk[]; texts: Map<string, BranchEnds> } {
   const trunks: LayoutTrunk[] = [];
   const texts = new Map<string, BranchEnds>();
   const size = new Map(input.nodes.map((n) => [n.id, n]));
@@ -864,6 +864,10 @@ function shareEnds(input: LayoutInput, nodes: Readonly<Record<string, Point>>, e
       const l = Math.hypot(q.x - p.x, q.y - p.y);
       const straight = Math.abs((q.x - p.x) / l - normal.x) < 1e-3 && Math.abs((q.y - p.y) / l - normal.y) < 1e-3;
       if (straight && l >= trunk - 0.5) continue;
+      // an arranged route that turns sooner, between close boxes, keeps its turn: the trunk is shorter there, and there
+      // is none where the route runs along the side, between boxes that touch
+      const alongSide = Math.abs((q.x - p.x) * normal.x + (q.y - p.y) * normal.y) < 1e-3;
+      if (arranged && input.routing !== 'straight' && (straight || alongSide)) continue;
       points.splice(1, 0, { x: p.x + normal.x * trunk, y: p.y + normal.y * trunk });
       const route = edges[end.edge.id];
       edges[end.edge.id] = { ...route, points: end.source ? points : points.reverse() };
