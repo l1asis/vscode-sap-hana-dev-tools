@@ -229,9 +229,10 @@ test('text selection: Ctrl/Cmd+A on the diagram never selects text, and selects 
   assert.equal(selected(), 3);
 });
 
-test('text selection: only the text fields of the page are selectable', () => {
+test('text selection: only the status line and the text fields of the page are selectable', () => {
   const styles = fs.readFileSync(path.join(REPO_ROOT, 'resources/diagram/diagram.css'), 'utf8');
   assert.match(styles, /\nbody \{[^}]*user-select: none;[^}]*\}/);
+  assert.match(styles, /\n#status \{[^}]*user-select: text;[^}]*\}/);
   assert.match(styles, /\.toolbar input\[type='text'\],\s*\.toolbar input\[type='search'\] \{[^}]*user-select: text;[^}]*\}/);
 });
 
