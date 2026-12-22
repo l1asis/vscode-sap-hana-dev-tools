@@ -31,6 +31,10 @@ export interface QuerySource {
   readonly name?: string;
   /** `name` as the query writes it. */
   readonly written?: string;
+  /** The alias in the text, when the item has one. */
+  readonly alias?: { readonly start: number; readonly end: number };
+  /** The built-in table function that the item calls, normalized: its columns are not known. */
+  readonly builtin?: string;
   /** An object, or a `WITH` query of that name. */
   readonly ref?: ObjectReference;
   /** `ref` has an argument list: a table function. */
@@ -54,6 +58,8 @@ export interface SelectShape {
 /** A `WITH` query. */
 export interface QueryCte {
   readonly name: string;
+  readonly start?: number;
+  readonly end?: number;
   readonly columns?: readonly string[];
   readonly query: QueryShape;
 }
@@ -280,5 +286,5 @@ export function objectsRead(query: QueryShape): ObjectReference[] {
 
 /** The query without offsets and spelling, as JSON: what decides its columns. */
 export function queryKey(query: QueryShape): string {
-  return JSON.stringify(query, (key, value: unknown) => (key === 'start' || key === 'end' || key === 'written' || key === 'variable' ? undefined : value));
+  return JSON.stringify(query, (key, value: unknown) => (key === 'start' || key === 'end' || key === 'written' || key === 'alias' || key === 'variable' ? undefined : value));
 }

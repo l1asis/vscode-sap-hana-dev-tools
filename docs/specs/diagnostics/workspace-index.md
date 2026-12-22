@@ -743,7 +743,7 @@ A qualifier matches an alias first, then a name. The qualifier is normalized (§
 
 ### 6.4 Hover
 
-On a reference in an object position, or on any reference whose name holds `::`, that resolves (§3.2), on `<qualifier>.<column>` (§6.3) with a known column, and on a column without a qualifier (below):
+On a reference in an object position, or on any reference whose name holds `::`, that resolves (§3.2), on `<qualifier>.<column>` (§6.3) with a known column, on a column without a qualifier, and on an alias or a qualifier (below):
 
 ````text
 ```sql
@@ -765,6 +765,20 @@ _Workspace table_ · `src/Orders.hdbtable`
 - Columns: `<column> <type>` with `key` / `not null`, and `_Column of <reference>_`.
 - **Column without a qualifier:** a name where an operand may start (§6.3) that is no reserved word and no call. The references of the innermost query that has the name count, and exactly one of them must have it. In `ORDER BY`, `GROUP BY` and `HAVING` a name that the select list gives to another expression is that item, and has no card.
 - A column of a `WITH` query, a derived table or a table variable (also in `:lt.<column>` and `lt.<column>[<i>]`) that shows a column of an object has the card of that column; any other has its name, its type when known, and `_Column of <query>_`.
+- **Alias:** where it is declared (`[AS] <alias>`, §6.3), where it qualifies (`<alias>.<column>`, `<alias>.*`), and as the changed table of `UPDATE <alias> SET ... FROM <table> <alias>`. The qualifier stands for what §6.3 gives for a column after it. The card starts with a line that names what the alias stands for, then the card of that:
+
+| Reference | First line | Card |
+| :--- | :--- | :--- |
+| an object of the index | `_Alias of <reference>_`, the reference normalized (§3.1): `_Alias of CUSTOMERS_` | the card of the object, as on the reference itself |
+| a system view (`sql-intellisense.md` §7.3) | the same | its card (§7.4 there) |
+| a `WITH` query | the same | `WITH <name> (<columns>)` |
+| a derived table | `_Alias of a derived table_` | `TABLE (<columns>)` |
+| a table variable | `` _Alias of `:<name>`_ `` | `TABLE (<columns>)`, those at the cursor |
+| anything else with a name: an object outside the index, a built-in table function | the same as for an object | none |
+
+- **Table name as a qualifier** (`customers.name`, `shop.customers.name` on the table name), without an alias or in place of one: the card of the object, without the first line. A `WITH` query has its columns and `_Query of the WITH clause_`; an unknown object has no card.
+- An alias comes before a SQLScript variable of the same name that is only an ambiguous occurrence (`sql-intellisense.md` §8.3 row 10): `lt.id` after `FROM :lt AS lt`. A column list without a known column is left out. The name of a schema, a library or a called function (`<schema>.<function>(`) is no qualifier here, and `<sequence>.NEXTVAL` stays the sequence.
+- **No alias:** a word after a table name outside a query and a DML statement (`ALTER TABLE t ADD`, `CREATE TRIGGER ... AFTER UPDATE ON t BEGIN`, `CREATE OR REPLACE PUBLIC SYNONYM`), and one after the changed table that no `SET`, `WHERE`, `FROM`, `USING`, `VALUES`, `SELECT`, `WITH`, parenthesis or end of the statement follows (`UPDATE t RENAME ...`). `AS OF UTCTIMESTAMP` and `AS OF COMMIT` after a table read an earlier state of it: `OF` is no alias, here and in §6.3.
 
 ### 6.5 Signature help
 
@@ -776,7 +790,7 @@ Inside the parentheses of `<reference>(` where the reference resolves to a proce
 
 ### 6.6 Go to Definition
 
-On the positions of §6.4: the locations of every object the reference matches (§3.2), at their name (`nameStart` – `nameEnd`; an object named by its file opens at the start of the file). A synonym goes to the synonym and, when it resolves, its target. A column, with or without a qualifier, goes to the column's name when its offsets are known, else to the object; a column that a `*` of a view gives goes to the `*`. A column of a `WITH` query, a derived table or a table variable goes to the column of the object that it shows, else to its name in the query or the declaration. Local SQLScript symbols keep their own definition (`sql-intellisense.md` §8).
+On the positions of §6.4: the locations of every object the reference matches (§3.2), at their name (`nameStart` – `nameEnd`; an object named by its file opens at the start of the file). A synonym goes to the synonym and, when it resolves, its target. A column, with or without a qualifier, goes to the column's name when its offsets are known, else to the object; a column that a `*` of a view gives goes to the `*`. A column of a `WITH` query, a derived table or a table variable goes to the column of the object that it shows, else to its name in the query or the declaration. An alias goes from its use to its declaration in the statement, and from the declaration to what it stands for: the objects of the reference, or the name of the `WITH` query; the declaration itself when neither is known. A table name used as a qualifier goes to the object or the `WITH` query. Local SQLScript symbols keep their own definition (`sql-intellisense.md` §8).
 
 ### 6.7 Document symbols
 
@@ -942,7 +956,7 @@ The name of an object in the file that defines it counts as well (`entity Orders
 | `object-sites.ts`, `object-references.ts` | the index, the readers of SQL, CDS, JSON, Classic and XML files (pure) | `readObjectSites`: the names of objects in one file, with the place of each name for completion (`SitePlace`, §6.12); `ObjectReferences`: the references to an object and its rename (`sql-intellisense.md` §8.10) |
 | `vscode-object-references.ts` | `vscode` | `ObjectReferenceHost`: reads the files that mention a name, and builds the locations and edits for the providers and the QuickFixes |
 | `artifact-objects.ts` | the index, `object-sites.ts`, `object-references.ts`, `workspace-intellisense.ts` (pure) | `ARTIFACT_OBJECT_LANGUAGES`, `artifactDefinitions`, `artifactHover`, `artifactCompletions`: the features of §6.12 |
-| `workspace-intellisense.ts` | the index, the SQL tokenizer, the keyword sets (pure) | `getWorkspaceCompletions`, `getWorkspaceHover`, `getWorkspaceSignatures`, `activeWorkspaceParameter`, `findWorkspaceDefinitions`, `workspaceDocumentSymbols`, `workspaceSymbols` (§6.11); the cards and item details of §6.4 and §6.2 for `src/xsjs/` and §6.12 |
+| `workspace-intellisense.ts` | the index, the SQL tokenizer, the keyword sets (pure) | `getWorkspaceCompletions`, `getWorkspaceHover`, `getAliasHover` (§6.4 alias), `getWorkspaceSignatures`, `activeWorkspaceParameter`, `findWorkspaceDefinitions`, `workspaceDocumentSymbols`, `workspaceSymbols` (§6.11); the cards and item details of §6.4 and §6.2 for `src/xsjs/` and §6.12 |
 | `column-scope.ts` | the index, the query readers, the keyword sets (pure) | `columnPlaceAt`: the references that a position reads (§6.3); `takesSequenceValue`: whether a position takes a sequence (§6.9); `visibleSources`, `qualifiedSource`, `unqualifiedColumn`; `databaseObject`: the index object or system view of a reference. The system views come from the caller as a `SystemViewReader` (`src/sql/object-intellisense.ts`) |
 | `join-conditions.ts` | the index, the query readers, the keyword sets (pure) | `joinAt`: the tables that the condition of a join names; `conditionsBetween`, `relatedObjects`: the conditions of §6.8 |
 | `vscode-schema-index.ts` | `vscode` | the system views of the index for the target platforms and `hanasql.sql.systemObjects` now, discovery (the data files of §2.13 by their name, and whether a build is complete, §4.1), watcher, open-document updates, the rebuild command, the providers' access to the index, `onDidChangeSignatures` (§4.4), `onDidChange` (any change of the index, for the database diagram of `database-diagram.md` §4.5), `whenBuilt` (resolves once no build runs) |
@@ -973,6 +987,7 @@ The name of an object in the file that defines it counts as well (`entity Orders
 - The types that the columns of a calculation view take from its data sources, its input parameters, and the further objects that its file creates (`<view>/<column>/hier/<column>`). Attribute views, analytic views and `.procedure` files.
 - The columns of a virtual table in the remote source.
 - The settings of a sequence in its card.
+- Rename, Find All References and Document Highlight of a table alias. The card of an alias of an association path (`orders[...]:customer AS c`).
 - Names that a query reads from a system view and that the catalog does not have: the columns differ between platforms and revisions.
 - The operators of a table variable (`:lt.INSERT(...)`), and the references of a hierarchical query (`START WITH`, `CONNECT BY`).
 - Types of the other columns of a view: expressions, calls, `CAST`, and a CDS path through an association (`e.assoc.element`) that is no foreign key column. The columns of `TABLE ... AS (SELECT ...)`.
@@ -996,6 +1011,8 @@ The name of an object in the file that defines it counts as well (`entity Orders
 `test/workspace-symbols.test.ts`, without VS Code: §6.11. Each row of its table with its name, symbol kind, container, file and name offsets. Queries without a qualifier, with a schema, a namespace and a package, a subsequence in another letter case, a query with a second word, and the empty query; a query that matches nothing. The objects of a `.sql` script with and without `SET SCHEMA`, also one that an artifact hides and one that is not certain; CDS entities, views and types in nested contexts, a structured type that is a table type listed once, `@Schema`, offsets of CDS types; members of a library with its namespace; a Classic object named by its file and a calculation view of the repository. An empty index, and a cancelled request.
 
 `test/artifact-objects.test.ts`, without VS Code: §6.12. Per language of its table, positive and negative: Go to Definition and hover of each form of a name (quoted, namespaced, schema-qualified, an object named by its file, a repository view of `_SYS_BIC`, a CDS path through contexts and `using`), a synonym and its target, a name that several objects have, a name of another schema or package, an unknown name, a place that names no object (wildcards, `pattern_mode`, an XSJS exit, `database` of a target), the name of an object in its own file, a file entry, the column places, and damaged files. Completion in each place of its table: an empty name, a typed prefix, a name with the cursor inside, the candidates of the place and the kinds it leaves out, the schema of the place, the escapes of the form, the CDS names of the file, of `using` and of a context that `using` brings in, no completion outside a place, and no index.
+
+`test/alias-hover.test.ts`, without VS Code: the aliases of §6.4 and §6.6. Each row of the table, declared and used, with and without `AS`, quoted, before `.*`; joins, a self-join, set operations, the same alias at two query levels, an alias with the name of another table or of a variable; `UPDATE`, `DELETE`, `MERGE` and `UPDATE ... FROM`; a table name as a qualifier; SQL in XSJS strings. Negative: `non-alias` words, column aliases, schemas, calls, sequences, comments and strings, unknown qualifiers; and the cards without the index.
 
 `test/tabledata-rules.test.ts`, without VS Code: the data files of §2.13 (the first line with each line end, a byte order mark, an empty file, a first line that is too long, `multiKey`), the names their changes announce, `complete` (`tabledata-rules.md` §7).
 

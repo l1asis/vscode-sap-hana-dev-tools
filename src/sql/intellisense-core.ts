@@ -36,6 +36,7 @@ import { SchemaIndex } from '../analyzer/schema-index';
 import {
   activeWorkspaceParameter,
   getWorkspaceCompletions,
+  getAliasHover,
   getWorkspaceHover,
   getWorkspaceSignatures,
   type WorkspaceCompletion,
@@ -985,7 +986,12 @@ export function getSqlHover(
   if (options.templatePlaceholders && isOnTemplatePlaceholder(text, offset)) return null;
   // Local symbols of a SQLScript body (sql-intellisense.md §8.8): declarations, :name references, bare names.
   const symbolHover = getSqlScriptSymbolHover(text, offset);
-  if (symbolHover) return symbolHover;
+  if (symbolHover) {
+    // `lt.id` after `FROM :lt AS lt` is the alias, not the variable (workspace-index.md §6.4)
+    const reader = systemViewReader(platforms, options.systemObjects ?? 'all');
+    const alias = symbolHover.ambiguous && getAliasHover(text, offset, options.schemaIndex ?? NO_INDEX, reader);
+    return alias || { markdown: symbolHover.markdown, start: symbolHover.start, end: symbolHover.end };
+  }
   const objectHover = getObjectHover(text, offset, platforms);
   if (objectHover) return objectHover;
   // Objects and columns of the workspace schema index (workspace-index.md §6.4) and columns of system views (§7.4);

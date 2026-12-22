@@ -18,6 +18,8 @@ export interface SqlScriptHover {
   readonly markdown: string;
   readonly start: number;
   readonly end: number;
+  /** A bare name in a SQL statement, which may be something else (§8.3 row 10). */
+  readonly ambiguous?: true;
 }
 
 const MAX_PART = 80;
@@ -179,5 +181,5 @@ export function getSqlScriptSymbolHover(text: string, offset: number): SqlScript
   }
   const write = lastWrite(table, occ);
   if (write) lines.push(write);
-  return { markdown: lines.join('\n\n'), start: occ.tokenStart, end: occ.end };
+  return { markdown: lines.join('\n\n'), start: occ.tokenStart, end: occ.end, ...(occ.kind === 'ambiguous' ? { ambiguous: true } : {}) };
 }

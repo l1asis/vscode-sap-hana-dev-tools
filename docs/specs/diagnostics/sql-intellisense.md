@@ -614,14 +614,14 @@ END;
 
 ### 8.7 Out of scope
 
-- Table aliases, row fields, and the columns of table variables and `TABLE (...)` declarations. The columns of tables, views and table types: §8.10 (columns).
+- Table aliases: their hover and Go to Definition are in `workspace-index.md` §6.4 and §6.6, and they have no rename, references or highlight. Row fields, and the columns of table variables and `TABLE (...)` declarations. The columns of tables, views and table types: §8.10 (columns).
 - Global session variables. References to a library variable from outside its library (`<library>:<variable>`) need the workspace index (§8.10).
 - `HANA-LINT-003` – `007`, the naming conventions and `HANA-LINT-404` do not read transition rows and tables or library variables: an unused or repeated one is not reported.
 - XSJS (`.xsjs`, `.xsjslib`): rename and references come from VS Code's TypeScript service, not from the XSJS formatter's virtual document, which gets syntax-only features (`xsjs-language-service.md` §1, §4.2).
 
 ### 8.8 Hover
 
-Hover over any occurrence of §8.3 (the declaration, a `:name` reference, a bare name, an assignment target) shows its symbol, for every language of §8.1. It comes before the keyword, function and library hovers of §2, which never apply to an occurrence. A string placeholder (row 11) gets no hover. Where the resolver finds no occurrence, a `:name` falls back to `extractSqlLocalVariables`, so a routine it cannot read still gets the old card.
+Hover over any occurrence of §8.3 (the declaration, a `:name` reference, a bare name, an assignment target) shows its symbol, for every language of §8.1. It comes before the keyword, function and library hovers of §2, which never apply to an occurrence. Only the alias of a table comes before an ambiguous occurrence (`workspace-index.md` §6.4). A string placeholder (row 11) gets no hover. Where the resolver finds no occurrence, a `:name` falls back to `extractSqlLocalVariables`, so a routine it cannot read still gets the old card.
 
 **Code block** (`sql`), one line. Each `<...>` part is the source text with runs of whitespace collapsed to one space, cut to 80 characters with `…`:
 
