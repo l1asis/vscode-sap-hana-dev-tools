@@ -743,6 +743,134 @@ test('layout: a second line between the same two rows runs clear of the boxes an
   routesOf({ ...boxes, wall: [262, 250, 160, 60] }, lines, rows);
 });
 
+/** The end room of the webview: with crow's feet, and with the cardinality as texts. */
+const END_ROOMS = { symbols: { portPitch: 20, trackMargin: 30 }, text: { portPitch: 24, trackMargin: 34 } };
+
+/** An arranged input of boxes 180 by 104 pixels at the given corners; a line with ports has its ends at columns. */
+const closeBoxes = (corners: Record<string, readonly [number, number]>, lines: readonly (readonly [string, string, [number, number]?])[], endRoom = END_ROOMS.symbols): LayoutInput => ({
+  seq: 1,
+  routing: 'stepped',
+  headRoom: 22,
+  endRoom,
+  nodes: Object.keys(corners).map((id) => ({ id, width: 180, height: 104 })),
+  positions: Object.fromEntries(Object.entries(corners).map(([id, [x, y]]) => [id, { x, y }])),
+  edges: lines.map(([from, to, ports], i) => ({ id: `l${i}`, from, to, width: 0, height: 0, ...(ports ? { ports: { source: ports[0], target: ports[1] } } : {}) })),
+});
+
+/** The boxes that a line runs through, and those it passes closer than 4 pixels but where it leaves or enters its own. */
+const boxesMet = (input: LayoutInput, points: readonly Point[], from: string, to: string): { through: string[]; close: string[] } => {
+  const met = { through: new Set<string>(), close: new Set<string>() };
+  for (const n of input.nodes) {
+    const { x, y } = input.positions![n.id];
+    const r = { x0: x, y0: y, x1: x + n.width, y1: y + n.height };
+    for (let i = 1; i < points.length; i++) {
+      if (through(points[i - 1], points[i], r)) met.through.add(n.id);
+      if ((i === 1 && n.id === from) || (i === points.length - 1 && n.id === to)) continue;
+      if (through(points[i - 1], points[i], { x0: r.x0 - 5, y0: r.y0 - 5, x1: r.x1 + 5, y1: r.y1 + 5 })) met.close.add(n.id);
+    }
+  }
+  return { through: [...met.through], close: [...met.close] };
+};
+
+/** Checks that no line runs through a box or passes one closer than 4 pixels, and that the routes stay the same. */
+const assertClear = async (input: LayoutInput, what: string): Promise<LayoutResult> => {
+  const result = computeLayout(await engine(), input);
+  for (const e of input.edges) {
+    const p = result.edges[e.id].points;
+    assert.deepEqual(boxesMet(input, p, e.from, e.to), { through: [], close: [] }, `${what}: ${e.id} at ${JSON.stringify(p)}`);
+  }
+  assert.deepEqual(computeLayout(await engine(), input).edges, result.edges, `${what}: the same input, the same routes`);
+  return result;
+};
+
+test('layout: the lines between two boxes side by side run through neither, at every gap', async () => {
+  for (const [style, endRoom] of Object.entries(END_ROOMS)) {
+    for (const ports of [undefined, [50, 55] as [number, number]]) {
+      for (const dy of [0, 30, -30, 60, 150]) {
+        for (let gap = 20; gap <= 130; gap += 2) {
+          for (const right of [true, false]) {
+            const what = `${style}, ${ports ? 'column' : 'box'} ends, gap ${gap}, ${dy} lower, ${right ? 'to the right' : 'to the left'}`;
+            const corners = { a: [0, 0], b: [right ? 180 + gap : -180 - gap, dy] } as const;
+            const one = await assertClear(closeBoxes(corners, [['a', 'b', ports]], endRoom), what);
+            // the facing sides from the smallest gap with room for the marks on: twice the end room and 4 pixels
+            if (dy < 60 && dy > -60) {
+              const p = one.edges.l0.points;
+              const facing = [p[0].x, p[p.length - 1].x].join() === (right ? [180, 180 + gap] : [0, -gap]).join();
+              assert.equal(facing, gap >= 2 * endRoom.portPitch + 4, what);
+            }
+            // with a second line between the same places and one that shares only an end
+            await assertClear(closeBoxes(corners, [['a', 'b', ports], ['a', 'b', ports], ['a', 'b', ports && [50, 73]]], endRoom), `${what}, three lines`);
+          }
+        }
+      }
+    }
+  }
+});
+
+test('layout: a line steps across in a narrow gap, clear of a box that reaches into it', async () => {
+  const rows: [number, number] = [50, 55];
+  const pointsOf = async (input: LayoutInput): Promise<string[]> => (await assertClear(input, 'narrow gap')).edges.l0.points.map((p) => `${p.x},${p.y}`);
+  assert.deepEqual(await pointsOf(closeBoxes({ a: [0, 0], b: [224, 30] }, [['a', 'b', rows]])), ['180,50', '202,50', '202,85', '224,85']);
+  // c, between a and b in height, ends 32 pixels right of a: the step keeps 4 pixels from it
+  assert.deepEqual(await pointsOf(closeBoxes({ a: [0, 0], b: [240, 300], c: [32, 150] }, [['a', 'b', rows]])), ['180,50', '216,50', '216,355', '240,355']);
+  // c leaves no place with the end room to b: the line goes around, on the right sides
+  const blocked = await pointsOf(closeBoxes({ a: [0, 0], b: [240, 300], c: [44, 150] }, [['a', 'b', rows]]));
+  assert.equal(blocked[blocked.length - 1], '420,355');
+});
+
+test('layout: a line runs around a third box between its ends, also with 20 pixels on each side', async () => {
+  for (const ports of [undefined, [50, 55] as [number, number]]) {
+    for (const gap of [10, 20, 30, 40, 60]) {
+      for (const dy of [0, 10]) {
+        await assertClear(closeBoxes({ a: [0, 0], c: [180 + gap, dy], b: [360 + 2 * gap, 0] }, [['a', 'b', ports]]), `${ports ? 'column' : 'box'} ends, gaps ${gap}`);
+      }
+    }
+  }
+});
+
+test('layout: a second line without a clear place meets the fewest boxes it can', async () => {
+  const rows: [number, number] = [55, 73];
+  // four boxes 20 and 30 pixels apart: both lines share the one track in the channel between them
+  await assertClear(closeBoxes({ a: [10, 0], b: [210, 0], c: [10, 134], d: [210, 134] }, [['a', 'c', rows], ['a', 'c', rows]]), 'one track');
+  // six boxes 20 pixels apart: no parallel place is clear, and the best one meets a single box
+  const input = closeBoxes({ a: [10, 0], b: [200, 0], c: [10, 124], d: [210, 124], e: [0, 248], f: [210, 248] }, [['a', 'f', rows], ['a', 'f', rows]]);
+  const result = computeLayout(await engine(), input);
+  assert.deepEqual(boxesMet(input, result.edges.l0.points, 'a', 'f'), { through: [], close: [] });
+  assert.equal(boxesMet(input, result.edges.l1.points, 'a', 'f').close.length, 1);
+});
+
+test('layout: lines between boxes that touch or overlap run through as few boxes as they can', async () => {
+  const rows: [number, number] = [50, 55];
+  for (const ports of [undefined, rows]) {
+    for (const gap of [0, 4, 8]) {
+      const input = closeBoxes({ a: [0, 0], b: [180 + gap, 20] }, [['a', 'b', ports], ['a', 'b', ports]]);
+      const result = computeLayout(await engine(), input);
+      for (const e of input.edges) assert.deepEqual(boxesMet(input, result.edges[e.id].points, 'a', 'b').through, [], `gap ${gap}: ${e.id}`);
+    }
+    // the end at a lies inside b
+    const input = closeBoxes({ a: [0, 0], b: [150, 20] }, [['a', 'b', ports]]);
+    assert.deepEqual(boxesMet(input, computeLayout(await engine(), input).edges.l0.points, 'a', 'b').through, ['b']);
+  }
+});
+
+test('layout: the lines of a dense arranged diagram run through no box', async () => {
+  // a fixed sequence: boxes 10 to 60 pixels apart, related mostly to near ones
+  let seed = 5;
+  const next = (): number => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const nodes = Array.from({ length: 80 }, (_, i) => ({ id: `n${i}`, width: 150 + Math.floor(next() * 40), height: 60 + Math.floor(next() * 140) }));
+  const positions = Object.fromEntries(nodes.map((n, i) => [n.id, { x: (i % 9) * 210 + Math.floor(next() * 10), y: Math.floor(i / 9) * 220 + Math.floor(next() * 10) }]));
+  const pairs = new Set<string>();
+  while (pairs.size < 80) {
+    const a = Math.floor(next() * 80);
+    const b = Math.min(79, Math.max(0, a + Math.floor(next() * 22) - 11));
+    if (a !== b) pairs.add(`n${a} n${b}`);
+  }
+  for (const ports of [undefined, { source: 30, target: 50 }]) {
+    const edges = [...pairs].map((p) => ({ id: p, from: p.split(' ')[0], to: p.split(' ')[1], width: 0, height: 0, ...(ports ? { ports } : {}) }));
+    await assertClear({ seq: 1, routing: 'stepped', headRoom: 22, endRoom: END_ROOMS.symbols, nodes, edges, positions }, `dense, ${ports ? 'column' : 'box'} ends`);
+  }
+});
+
 test('layout: a large arranged diagram routes every line around the boxes, with tight gaps between them', async () => {
   // a fixed sequence: boxes on a grid with uneven sizes, some only 40 pixels apart, related mostly to near ones
   let seed = 11;

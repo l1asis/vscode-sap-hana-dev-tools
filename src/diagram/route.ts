@@ -186,6 +186,8 @@ const GREED = 1.05;
 const CORNER = 12;
 /** How close a route may pass a box it does not end at. */
 const CLEARANCE = 4;
+/** The shortest first stretch of a route on the tracks. */
+const SHORTEST = CLEARANCE + 2;
 /** The longest step next to an end that a route loses (`database-diagram.md` §4.2, Steps at the ends). */
 const JOG = 10;
 
@@ -246,12 +248,17 @@ class Heap {
   }
 }
 
-/** The sides a line leaves and enters by (§6.3 Sides); a line with an end at a column only the left and right ones. */
-function sidesOf(s: Rect, t: Rect, margin: number, rows: boolean): [Side, Side] {
+/**
+ * The sides a line leaves and enters by (§6.3 Sides); a line with an end at a column only the left and right ones.
+ * `fits`: whether the line has room between these sides in a gap under twice the margin (§6.3 Narrow gaps).
+ */
+function sidesOf(s: Rect, t: Rect, margin: number, rows: boolean, fits: (from: Side, to: Side) => boolean): [Side, Side] {
   if (t.x0 - s.x1 >= 2 * margin) return ['right', 'left'];
   if (s.x0 - t.x1 >= 2 * margin) return ['left', 'right'];
   if (!rows && t.y0 - s.y1 >= 2 * margin) return ['bottom', 'top'];
   if (!rows && s.y0 - t.y1 >= 2 * margin) return ['top', 'bottom'];
+  if (t.x0 > s.x1 && fits('right', 'left')) return ['right', 'left'];
+  if (s.x0 > t.x1 && fits('left', 'right')) return ['left', 'right'];
   return ['right', 'right'];
 }
 
@@ -267,6 +274,9 @@ function exitPoint(r: Rect, to: Point): Point {
   const t = Math.min(dx !== 0 ? (r.x1 - r.x0) / 2 / Math.abs(dx) : Infinity, dy !== 0 ? (r.y1 - r.y0) / 2 / Math.abs(dy) : Infinity);
   return { x: c.x + dx * t, y: c.y + dy * t };
 }
+
+/** The point `length` from `p` along the normal `n`. */
+const outBy = (p: Point, n: Point, length: number): Point => ({ x: p.x + n.x * length, y: p.y + n.y * length });
 
 /** The points without repeats and without points along a straight run. */
 function simplify(points: readonly Point[]): Point[] {
@@ -364,6 +374,92 @@ function spreadTracks(sides: readonly number[], walls: readonly number[], margin
   return places;
 }
 
+/** The first index whose value is at least `v`, or more than `v` when `strict`. */
+function bound(a: readonly number[], v: number, strict: boolean): number {
+  let lo = 0;
+  let hi = a.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (strict ? a[mid] <= v : a[mid] < v) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/**
+ * The tracks of a diagram and the stretches between their crossings: horizontal ones at `j * nx + i` (from `i` to
+ * `i + 1`), vertical ones at `i * ny + j` (from `j` to `j + 1`).
+ */
+interface Grid {
+  readonly X: readonly number[];
+  readonly Y: readonly number[];
+  readonly nx: number;
+  readonly ny: number;
+  readonly xAt: ReadonlyMap<number, number>;
+  readonly yAt: ReadonlyMap<number, number>;
+  /** The stretches that run through a box or close to it. */
+  readonly hBlocked: Uint8Array;
+  readonly vBlocked: Uint8Array;
+  /** The stretches that a route already uses: sharing one costs half its length again. */
+  readonly hUsed: Uint8Array;
+  readonly vUsed: Uint8Array;
+}
+
+function gridOf(X: readonly number[], Y: readonly number[], boxes: readonly Rect[]): Grid {
+  const nx = X.length;
+  const ny = Y.length;
+  const hBlocked = new Uint8Array(nx * ny);
+  const vBlocked = new Uint8Array(nx * ny);
+  for (const r of boxes) {
+    const o = inflate(r, CLEARANCE);
+    const rows = [bound(Y, o.y0, true), bound(Y, o.y1, false) - 1];
+    const runs = [Math.max(0, bound(X, o.x0, true) - 1), Math.min(nx - 2, bound(X, o.x1, false) - 1)];
+    for (let j = rows[0]; j <= rows[1]; j++) for (let i = runs[0]; i <= runs[1]; i++) hBlocked[j * nx + i] = 1;
+    const cols = [bound(X, o.x0, true), bound(X, o.x1, false) - 1];
+    const legs = [Math.max(0, bound(Y, o.y0, true) - 1), Math.min(ny - 2, bound(Y, o.y1, false) - 1)];
+    for (let i = cols[0]; i <= cols[1]; i++) for (let j = legs[0]; j <= legs[1]; j++) vBlocked[i * ny + j] = 1;
+  }
+  const [xAt, yAt] = [new Map(X.map((v, i) => [v, i])), new Map(Y.map((v, i) => [v, i]))];
+  return { X, Y, nx, ny, xAt, yAt, hBlocked, vBlocked, hUsed: new Uint8Array(nx * ny), vUsed: new Uint8Array(nx * ny) };
+}
+
+/** Marks the stretches of a grid that a route uses. */
+function remember({ nx, ny, xAt, yAt, hUsed, vUsed }: Grid, points: readonly Point[]): void {
+  for (let k = 1; k < points.length; k++) {
+    const [a, b] = [points[k - 1], points[k]];
+    if (a.y === b.y && yAt.has(a.y) && xAt.has(a.x) && xAt.has(b.x)) {
+      const j = yAt.get(a.y)!;
+      const [i0, i1] = [xAt.get(a.x)!, xAt.get(b.x)!].sort((p, q) => p - q);
+      for (let i = i0; i < i1; i++) hUsed[j * nx + i] = 1;
+    } else if (a.x === b.x && xAt.has(a.x) && yAt.has(a.y) && yAt.has(b.y)) {
+      const i = xAt.get(a.x)!;
+      const [j0, j1] = [yAt.get(a.y)!, yAt.get(b.y)!].sort((p, q) => p - q);
+      for (let j = j0; j < j1; j++) vUsed[i * ny + j] = 1;
+    }
+  }
+}
+
+/**
+ * The tracks between close boxes (§6.3), next to `tracks`: halfway between a side and the box in front of it that is
+ * less than twice the margin away. `low` and `high` are the sides on this axis, `from` and `to` those on the other.
+ */
+function closeTracks(tracks: readonly number[], low: readonly number[], high: readonly number[], from: readonly number[], to: readonly number[], margin: number): number[] {
+  const out = new Set(tracks);
+  low.forEach((_, i) => {
+    let [below, above] = [Infinity, Infinity];
+    for (let k = 0; k < low.length; k++) {
+      if (from[k] - CLEARANCE >= to[i] || to[k] + CLEARANCE <= from[i]) continue;
+      if (low[k] >= high[i]) above = Math.min(above, low[k] - high[i]);
+      if (high[k] <= low[i]) below = Math.min(below, low[i] - high[k]);
+    }
+    const place = (gap: number): number | undefined => (gap < 2 * margin && gap >= SHORTEST + CLEARANCE ? Math.max(SHORTEST, gap / 2) : undefined);
+    const [a, b] = [place(above), place(below)];
+    if (a !== undefined) out.add(high[i] + a);
+    if (b !== undefined) out.add(low[i] - b);
+  });
+  return [...out].sort((p, q) => p - q);
+}
+
 /** The tracks along one axis, in order, and the place of the track of the lower and of the upper side of each box. */
 interface Tracks {
   readonly at: readonly number[];
@@ -416,6 +512,82 @@ export function routeArranged(
     return separateRepeats(routable, rects, routes, options, (e) => portsOf(e).source !== undefined && portsOf(e).target !== undefined);
   }
 
+  const all = [...rects.values()];
+  // the tracks: the lines at the margin around every box, the line spacing apart (§6.3 Tracks)
+  const across = tracksOf(all.map((r) => r.x0), all.map((r) => r.x1), margin);
+  const down = tracksOf(all.map((r) => r.y0), all.map((r) => r.y1), margin);
+  const nearBoxes = new Cells<{ readonly box: Rect; readonly room: Rect }>(96);
+  for (const box of all) {
+    const room = inflate(box, CLEARANCE);
+    nearBoxes.add(room, { box, room });
+  }
+  /** Whether an axis-aligned leg keeps clear of every box. */
+  const clear = (a: Point, b: Point): boolean => {
+    const r = { x0: Math.min(a.x, b.x), y0: Math.min(a.y, b.y), x1: Math.max(a.x, b.x), y1: Math.max(a.y, b.y) };
+    for (const { room: o } of nearBoxes.near(r)) {
+      if (a.y === b.y ? o.y0 < a.y && a.y < o.y1 && r.x0 < o.x1 && r.x1 > o.x0 : o.x0 < a.x && a.x < o.x1 && r.y0 < o.y1 && r.y1 > o.y0) return false;
+    }
+    return true;
+  };
+  /**
+   * How many boxes a run of right-angled legs runs through, and how many it passes closer than the clearance, those
+   * included. The first leg may start at `own[0]` and the last one end at `own[1]`.
+   */
+  const boxesMet = (points: readonly Point[], own?: readonly [Rect, Rect]): BoxesMet => {
+    const through = new Set<Rect>();
+    const close = new Set<Rect>();
+    for (let k = 1; k < points.length; k++) {
+      const [a, b] = [points[k - 1], points[k]];
+      const r = { x0: Math.min(a.x, b.x), y0: Math.min(a.y, b.y), x1: Math.max(a.x, b.x), y1: Math.max(a.y, b.y) };
+      for (const { box, room } of nearBoxes.near(r)) {
+        if (overlap(r, box)) through.add(box);
+        else if ((k === 1 && box === own?.[0]) || (k === points.length - 1 && box === own?.[1])) continue;
+        if (overlap(r, room)) close.add(box);
+      }
+    }
+    return { through: through.size, close: close.size };
+  };
+  /** How far the next box in front of an end is, less `room`. */
+  const freeAhead = (at: Point, side: Side, room: number): number => {
+    const n = NORMAL[side];
+    let free = Infinity;
+    for (const r of all) {
+      const o = inflate(r, room);
+      if (n.x !== 0 ? at.y > o.y0 && at.y < o.y1 : at.x > o.x0 && at.x < o.x1) {
+        const d = n.x > 0 ? o.x0 - at.x : n.x < 0 ? at.x - o.x1 : n.y > 0 ? o.y0 - at.y : at.y - o.y1;
+        if (d >= 0) free = Math.min(free, d);
+      }
+    }
+    return free;
+  };
+  const outFrom = (at: Point, side: Side, length: number): Point => outBy(at, NORMAL[side], length);
+  /** An end moved out from its side by the margin, or halfway to a box in the way: where a route leaves the box. */
+  const stubOf = (at: Point, side: Side): Point => outFrom(at, side, Math.max(SHORTEST, Math.min(margin, freeAhead(at, side, CLEARANCE) / 2)));
+  /**
+   * The step across in a gap under twice the margin (§6.3 Narrow gaps), between two ends on facing sides: the points the
+   * end room from the ends, and the place on `axis` between them, nearest the middle, where the step is clear of the
+   * boxes: a track that runs closer than the line spacing to the middle first. Undefined when the line does not fit.
+   */
+  const narrowStep = (s: Point, from: Side, t: Point, to: Side): { from: Point; to: Point; middle: number; axis: 'x' | 'y' } | undefined => {
+    const axis = NORMAL[from].x !== 0 ? 'x' : 'y';
+    const length = options.portPitch;
+    if ((t[axis] - s[axis]) * NORMAL[from][axis] < 2 * length + CLEARANCE) return undefined;
+    if (Math.min(freeAhead(s, from, CLEARANCE), freeAhead(t, to, CLEARANCE)) < length) return undefined;
+    const [a, b] = [outFrom(s, from, length), outFrom(t, to, length)];
+    const [first, last] = [Math.min(a[axis], b[axis]), Math.max(a[axis], b[axis])];
+    const middle = (s[axis] + t[axis]) / 2;
+    const edges = [...nearBoxes.near({ x0: Math.min(a.x, b.x), y0: Math.min(a.y, b.y), x1: Math.max(a.x, b.x), y1: Math.max(a.y, b.y) })].flatMap(({ room }) =>
+      axis === 'x' ? [room.x0, room.x1] : [room.y0, room.y1]
+    );
+    const inGap = (places: readonly number[]): number[] => places.filter((v) => v >= first && v <= last).sort((p, q) => Math.abs(p - middle) - Math.abs(q - middle) || p - q);
+    const tracks = inGap((axis === 'x' ? across : down).at).filter((v) => Math.abs(v - middle) < LINE_GAP);
+    const at = [...tracks, middle, ...inGap(edges)].find((v) => {
+      const [p, q] = [{ ...a, [axis]: v }, { ...b, [axis]: v }];
+      return clear(a, p) && clear(p, q) && clear(q, b);
+    });
+    return at === undefined ? undefined : { from: a, to: b, middle: at, axis };
+  };
+
   // the ends on each side of each box, in the order of the other ends (§6.3 Ends)
   interface End {
     edge: string;
@@ -436,7 +608,10 @@ export function routeArranged(
     const s = rects.get(e.from)!;
     const t = rects.get(e.to)!;
     const ports = portsOf(e);
-    const [ss, ts] = sidesOf(s, t, margin, ports.source !== undefined || ports.target !== undefined);
+    /** Where an end is before the ends are spread: at its row, or in the middle of the side. */
+    const placeOn = (r: Rect, side: Side, offset: number | undefined): Point => ({ x: side === 'left' ? r.x0 : r.x1, y: offset === undefined ? (r.y0 + r.y1) / 2 : r.y0 + offset });
+    const fits = (from: Side, to: Side): boolean => narrowStep(placeOn(s, from, ports.source), from, placeOn(t, to, ports.target), to) !== undefined;
+    const [ss, ts] = sidesOf(s, t, margin, ports.source !== undefined || ports.target !== undefined, fits);
     /** The end at the row of a column, on the left or right side. */
     const row = (r: Rect, side: Side, offset: number | undefined): Pick<End, 'at' | 'fixed'> =>
       offset === undefined ? {} : { at: { x: side === 'left' ? r.x0 : r.x1, y: r.y0 + offset }, fixed: true };
@@ -502,34 +677,6 @@ export function routeArranged(
     }
   }
 
-  const all = [...rects.values()];
-  const nearBoxes = new Cells<Rect>(96);
-  for (const r of all) {
-    const o = inflate(r, CLEARANCE);
-    nearBoxes.add(o, o);
-  }
-  /** Whether an axis-aligned leg keeps clear of every box. */
-  const clear = (a: Point, b: Point): boolean => {
-    const r = { x0: Math.min(a.x, b.x), y0: Math.min(a.y, b.y), x1: Math.max(a.x, b.x), y1: Math.max(a.y, b.y) };
-    for (const o of nearBoxes.near(r)) {
-      if (a.y === b.y ? o.y0 < a.y && a.y < o.y1 && r.x0 < o.x1 && r.x1 > o.x0 : o.x0 < a.x && a.x < o.x1 && r.y0 < o.y1 && r.y1 > o.y0) return false;
-    }
-    return true;
-  };
-  /** An end moved out from its side by the margin, or halfway to a box in the way: where a route leaves the box. */
-  const stubOf = (at: Point, side: Side): Point => {
-    const n = NORMAL[side];
-    let free = Infinity;
-    for (const r of all) {
-      const o = inflate(r, CLEARANCE);
-      if (n.x !== 0 ? at.y > o.y0 && at.y < o.y1 : at.x > o.x0 && at.x < o.x1) {
-        const d = n.x > 0 ? o.x0 - at.x : n.x < 0 ? at.x - o.x1 : n.y > 0 ? o.y0 - at.y : at.y - o.y1;
-        if (d >= 0) free = Math.min(free, d);
-      }
-    }
-    const length = Math.max(CLEARANCE + 2, Math.min(margin, free / 2));
-    return { x: at.x + n.x * length, y: at.y + n.y * length };
-  };
   /** The axis along a side: where its ends are spread. */
   const alongOf = (side: Side): 'x' | 'y' => (side === 'left' || side === 'right' ? 'y' : 'x');
   /** Whether two sides face each other: a line between them leaves and enters in one direction. */
@@ -593,11 +740,6 @@ export function routeArranged(
     return simplify([at, ...points.slice(2)]);
   };
 
-  // the tracks: the lines at the margin around every box, the line spacing apart (§6.3 Tracks)
-  const across = tracksOf(all.map((r) => r.x0), all.map((r) => r.x1), margin);
-  const down = tracksOf(all.map((r) => r.y0), all.map((r) => r.y1), margin);
-  const X = across.at;
-  const Y = down.at;
   const indexOf = new Map(all.map((r, i) => [r, i]));
   /** Where a route leaves an end for the tracks: its stub, run on to the track of its side when that one has moved. */
   const onTrack = (stub: Point, side: Side, box: Rect): Point => {
@@ -607,50 +749,17 @@ export function routeArranged(
     if (side === 'top') return stub.y === box.y0 - margin ? { ...stub, y: down.low[i] } : stub;
     return stub.y === box.y1 + margin ? { ...stub, y: down.high[i] } : stub;
   };
-  const nx = X.length;
-  const ny = Y.length;
-  const xAt = new Map(X.map((v, i) => [v, i]));
-  const yAt = new Map(Y.map((v, i) => [v, i]));
-  /** The first index whose value is at least `v`, or more than `v` when `strict`. */
-  const bound = (a: readonly number[], v: number, strict: boolean): number => {
-    let lo = 0;
-    let hi = a.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (strict ? a[mid] <= v : a[mid] < v) lo = mid + 1;
-      else hi = mid;
+  const grid = gridOf(across.at, down.at, all);
+  /** The routes found so far, and the grid with the tracks between close boxes, made for the first route that needs it. */
+  const found: (readonly Point[])[] = [];
+  let closeGrid: Grid | undefined;
+  const withCloseTracks = (): Grid => {
+    if (!closeGrid) {
+      const [x0, x1, y0, y1] = [all.map((r) => r.x0), all.map((r) => r.x1), all.map((r) => r.y0), all.map((r) => r.y1)];
+      closeGrid = gridOf(closeTracks(across.at, x0, x1, y0, y1, margin), closeTracks(down.at, y0, y1, x0, x1, margin), all);
+      for (const points of found) remember(closeGrid, points);
     }
-    return lo;
-  };
-  // the stretches between neighbouring track crossings that run through a box or close to it:
-  // horizontal ones at `j * nx + i` (from i to i + 1), vertical ones at `i * ny + j` (from j to j + 1)
-  const hBlocked = new Uint8Array(nx * ny);
-  const vBlocked = new Uint8Array(nx * ny);
-  for (const r of all) {
-    const o = inflate(r, CLEARANCE);
-    const rows = [bound(Y, o.y0, true), bound(Y, o.y1, false) - 1];
-    const runs = [Math.max(0, bound(X, o.x0, true) - 1), Math.min(nx - 2, bound(X, o.x1, false) - 1)];
-    for (let j = rows[0]; j <= rows[1]; j++) for (let i = runs[0]; i <= runs[1]; i++) hBlocked[j * nx + i] = 1;
-    const cols = [bound(X, o.x0, true), bound(X, o.x1, false) - 1];
-    const legs = [Math.max(0, bound(Y, o.y0, true) - 1), Math.min(ny - 2, bound(Y, o.y1, false) - 1)];
-    for (let i = cols[0]; i <= cols[1]; i++) for (let j = legs[0]; j <= legs[1]; j++) vBlocked[i * ny + j] = 1;
-  }
-  // the stretches that a route already uses: sharing one costs half its length again
-  const hUsed = new Uint8Array(nx * ny);
-  const vUsed = new Uint8Array(nx * ny);
-  const remember = (points: readonly Point[]): void => {
-    for (let k = 1; k < points.length; k++) {
-      const [a, b] = [points[k - 1], points[k]];
-      if (a.y === b.y && yAt.has(a.y) && xAt.has(a.x) && xAt.has(b.x)) {
-        const j = yAt.get(a.y)!;
-        const [i0, i1] = [xAt.get(a.x)!, xAt.get(b.x)!].sort((p, q) => p - q);
-        for (let i = i0; i < i1; i++) hUsed[j * nx + i] = 1;
-      } else if (a.x === b.x && xAt.has(a.x) && yAt.has(a.y) && yAt.has(b.y)) {
-        const i = xAt.get(a.x)!;
-        const [j0, j1] = [yAt.get(a.y)!, yAt.get(b.y)!].sort((p, q) => p - q);
-        for (let j = j0; j < j1; j++) vUsed[i * ny + j] = 1;
-      }
-    }
+    return closeGrid;
   };
 
   /**
@@ -664,7 +773,7 @@ export function routeArranged(
     readonly cost: number;
     readonly via: readonly Point[];
   }
-  const accessOf = (p: Point, dir: Point): Access[] => {
+  const accessOf = ({ X, Y, xAt, yAt }: Grid, p: Point, dir: Point): Access[] => {
     const horizontal = dir.x !== 0;
     const [along, across] = horizontal ? [X, Y] : [Y, X];
     const pa = horizontal ? p.x : p.y;
@@ -696,12 +805,13 @@ export function routeArranged(
 
   /**
    * The cheapest right-angled way from `from` (leaving along `out`) to `to` (arriving along `into`) over the tracks,
-   * within the window of track indexes `[i0, i1] × [j0, j1]`.
+   * of `tracks`, within the window of track indexes `[i0, i1] × [j0, j1]`.
    */
-  const search = (from: Point, out: Point, to: Point, into: Point, window: readonly [number, number, number, number], budget: number): Point[] | undefined => {
-    const starts = accessOf(from, out);
+  const search = (tracks: Grid, from: Point, out: Point, to: Point, into: Point, window: readonly [number, number, number, number], budget: number): Point[] | undefined => {
+    const { X, Y, nx, ny, hBlocked, vBlocked, hUsed, vUsed } = tracks;
+    const starts = accessOf(tracks, from, out);
     const goals = new Map<number, { access: Access; dir: number }[]>();
-    for (const a of accessOf(to, { x: -into.x, y: -into.y })) {
+    for (const a of accessOf(tracks, to, { x: -into.x, y: -into.y })) {
       const c = a.j * nx + a.i;
       // the route reaches the crossing going the other way than the access leaves it
       const list = goals.get(c);
@@ -841,12 +951,30 @@ export function routeArranged(
   };
 
   /** The track indexes around two points, `reach` pixels beyond them. */
-  const windowAround = (a: Point, b: Point, reach: number): [number, number, number, number] => [
+  const windowAround = ({ X, Y, nx, ny }: Grid, a: Point, b: Point, reach: number): [number, number, number, number] => [
     Math.max(0, bound(X, Math.min(a.x, b.x) - reach, false) - 1),
     Math.min(nx - 1, bound(X, Math.max(a.x, b.x) + reach, true)),
     Math.max(0, bound(Y, Math.min(a.y, b.y) - reach, false) - 1),
     Math.min(ny - 1, bound(Y, Math.max(a.y, b.y) + reach, true)),
   ];
+
+  /** The route between two ends that no tracks join (§6.3 Last resort): the one through the fewest boxes. */
+  const lastResort = (s: End, t: End, sr: Rect, tr: Rect): Point[] => {
+    const from = outFrom(s.at!, s.side, Math.min(margin, freeAhead(s.at!, s.side, 0) / 2));
+    const to = outFrom(t.at!, t.side, Math.min(margin, freeAhead(t.at!, t.side, 0) / 2));
+    const xs = [from.x, to.x, (from.x + to.x) / 2, Math.min(sr.x0, tr.x0) - margin, Math.max(sr.x1, tr.x1) + margin];
+    const ys = [from.y, to.y, (from.y + to.y) / 2, Math.min(sr.y0, tr.y0) - margin, Math.max(sr.y1, tr.y1) + margin];
+    const paths = [
+      ...xs.map((x) => [from, { x, y: from.y }, { x, y: to.y }, to]),
+      ...ys.map((y) => [from, { x: from.x, y }, { x: to.x, y }, to]),
+    ];
+    const ranked = paths.map((path) => {
+      const points = simplify([s.at!, ...path, t.at!]);
+      const length = points.reduce((sum, p, k) => (k === 0 ? 0 : sum + Math.abs(p.x - points[k - 1].x) + Math.abs(p.y - points[k - 1].y) + BEND), 0);
+      return { path, length, ...boxesMet(points, [sr, tr]) };
+    });
+    return ranked.sort((a, b) => a.through - b.through || a.close - b.close || a.length - b.length)[0].path;
+  };
 
   for (const e of routable) {
     if (e.from === e.to) {
@@ -865,37 +993,35 @@ export function routeArranged(
     if (!path && opposite(s.side, t.side)) {
       // one step across, in the gap between the two sides
       const axis = alongOf(s.side) === 'y' ? 'x' : 'y';
-      const middle = (s.at![axis] + t.at![axis]) / 2;
-      path = stepAcross(from, to, middle, axis);
-      if (path) own = middle;
+      const narrow = Math.abs(t.at![axis] - s.at![axis]) < 2 * margin;
+      const step = narrow ? narrowStep(s.at!, s.side, t.at!, t.side) : { from, to, middle: (s.at![axis] + t.at![axis]) / 2 };
+      path = step && stepAcross(step.from, step.to, step.middle, axis);
+      if (path) own = step!.middle;
     }
     if (!path) {
       const start = onTrack(from, s.side, rects.get(e.from)!);
       const goal = onTrack(to, t.side, rects.get(e.to)!);
-      path = search(start, out, goal, into, windowAround(start, goal, WINDOW), WINDOW_STEPS) ?? search(start, out, goal, into, [0, nx - 1, 0, ny - 1], MAX_STEPS);
-    }
-    if (!path) {
-      // two bends, straight across from side to side
-      if (s.side === t.side) {
-        const x = s.side === 'right' ? Math.max(from.x, to.x) : Math.min(from.x, to.x);
-        path = [from, { x, y: from.y }, { x, y: to.y }, to];
-      } else if (s.side === 'left' || s.side === 'right') {
-        const mx = (from.x + to.x) / 2;
-        path = [from, { x: mx, y: from.y }, { x: mx, y: to.y }, to];
-      } else {
-        const my = (from.y + to.y) / 2;
-        path = [from, { x: from.x, y: my }, { x: to.x, y: my }, to];
-      }
+      const searchOn = (g: Grid): Point[] | undefined =>
+        search(g, start, out, goal, into, windowAround(g, start, goal, WINDOW), WINDOW_STEPS) ?? search(g, start, out, goal, into, [0, g.nx - 1, 0, g.ny - 1], MAX_STEPS);
+      path = searchOn(grid) ?? searchOn(withCloseTracks()) ?? lastResort(s, t, rects.get(e.from)!, rects.get(e.to)!);
     }
     let points = simplify([s.at!, ...path, t.at!]);
     points = straighten(points, s, rects.get(e.from)!);
     points = straighten([...points].reverse(), t, rects.get(e.to)!).reverse();
-    remember(points);
+    found.push(points);
+    remember(grid, points);
+    if (closeGrid) remember(closeGrid, points);
     keepLegs(points, own);
     routes[e.id] = { points, label: middleOf(points) };
   }
   // the lines whose two ends are fixed: at columns, or at the shared places of crowded sides
-  return separateRepeats(routable, rects, routes, options, (e) => !!endsOf.get(e.id)?.every((end) => end.fixed), clear);
+  return separateRepeats(routable, rects, routes, options, (e) => !!endsOf.get(e.id)?.every((end) => end.fixed), boxesMet);
+}
+
+/** How many boxes a run goes through, and how many it passes closer than the clearance, those included. */
+interface BoxesMet {
+  readonly through: number;
+  readonly close: number;
 }
 
 /** How many places a line between the same fixed places as an earlier one tries. */
@@ -905,9 +1031,9 @@ const REPEAT_TRIES = 6;
  * The lines whose two ends are at the same fixed places as an earlier line's, at columns or at the shared places of
  * crowded sides (§6.3 Shared ends), run on a parallel track: past the trunk at each end, the line steps across by the
  * line spacing for each earlier one and runs on, every leg moved across by as much. The legs next to the ends leave
- * along the sides' normals. With `clear` (whether a leg keeps clear of the boxes), the line takes the first of the next
- * places that passes no box too close and runs nowhere closer than the line spacing beside another line, else the one
- * that does so for the shortest length.
+ * along the sides' normals. With `boxesMet`, the line takes the first of the next places that passes no box too close and
+ * runs nowhere closer than the line spacing beside another line, else the one that does so for the shortest length; when
+ * every place passes a box too close, the one through the fewest boxes, then the one that passes the fewest too close.
  */
 function separateRepeats(
   edges: readonly EdgeEnds[],
@@ -915,7 +1041,7 @@ function separateRepeats(
   routes: Record<string, ArrangedRoute>,
   options: RouteOptions,
   fixedEnds: (e: EdgeEnds) => boolean,
-  clear?: (a: Point, b: Point) => boolean
+  boxesMet?: (points: readonly Point[]) => BoxesMet
 ): Record<string, ArrangedRoute> {
   /** How many line spacings the last line between the same places stepped across. */
   const seen = new Map<string, number>();
@@ -934,7 +1060,11 @@ function separateRepeats(
       Math.abs(point.x - box.x0) < 0.5 ? NORMAL.left : Math.abs(point.x - box.x1) < 0.5 ? NORMAL.right : Math.abs(point.y - box.y0) < 0.5 ? NORMAL.top : NORMAL.bottom;
     const [np, nq] = [normal(p, rects.get(e.from)!), normal(q, rects.get(e.to)!)];
     // the trunk of each end stays shared; the line steps across after it, along the side
-    const j = options.portPitch;
+    // but not past the first turn of the route, which is sooner between close boxes
+    const trunkTo = (a: Point, n: Point, b: Point): number =>
+      options.routing === 'straight' ? options.portPitch : Math.max(0, Math.min(options.portPitch, (b.x - a.x) * n.x + (b.y - a.y) * n.y));
+    const trunkP = outBy(p, np, trunkTo(p, np, r.points[1]));
+    const trunkQ = outBy(q, nq, trunkTo(q, nq, r.points[r.points.length - 2]));
     const middle = options.routing === 'straight' ? [] : r.points.slice(1, -1);
     /** The line between its trunks, `d` pixels across. */
     const runAt = (d: number): Point[] => {
@@ -944,35 +1074,36 @@ function separateRepeats(
       // both ends have it, away from the first box, unless that turns a leg next to an end back
       const beyond = (v: Point): boolean =>
         middle.length === 0 ||
-        ((middle[0].x + v.x - (p.x + np.x * j)) * np.x + (middle[0].y + v.y - (p.y + np.y * j)) * np.y > 0 &&
-          (middle[middle.length - 1].x + v.x - (q.x + nq.x * j)) * nq.x + (middle[middle.length - 1].y + v.y - (q.y + nq.y * j)) * nq.y > 0);
+        ((middle[0].x + v.x - trunkP.x) * np.x + (middle[0].y + v.y - trunkP.y) * np.y > 0 &&
+          (middle[middle.length - 1].x + v.x - trunkQ.x) * nq.x + (middle[middle.length - 1].y + v.y - trunkQ.y) * nq.y > 0);
       const across = { x: Math.max(sp.x, sq.x), y: Math.max(sp.y, sq.y) };
       const away = { x: across.x === 0 ? np.x * d : across.x, y: across.y === 0 ? np.y * d : across.y };
       const shift = beyond(away) ? away : across;
       return [
-        { x: p.x + np.x * j + sp.x, y: p.y + np.y * j + sp.y },
+        { x: trunkP.x + sp.x, y: trunkP.y + sp.y },
         ...middle.map((v) => ({ x: v.x + shift.x, y: v.y + shift.y })),
-        { x: q.x + nq.x * j + sq.x, y: q.y + nq.y * j + sq.y },
+        { x: trunkQ.x + sq.x, y: trunkQ.y + sq.y },
       ];
     };
     let steps = before + 1;
-    if (clear) {
+    if (boxesMet) {
       const others = edges.filter((o) => o.id !== e.id && o.from !== o.to && routes[o.id]).map((o) => routes[o.id].points);
-      const [trunkP, trunkQ] = [{ x: p.x + np.x * j, y: p.y + np.y * j }, { x: q.x + nq.x * j, y: q.y + nq.y * j }];
-      const passes = (run: readonly Point[]): boolean => [...run, trunkQ].every((b, k) => clear(k === 0 ? trunkP : run[k - 1], b));
-      let least = Infinity;
+      let best = { through: Infinity, close: Infinity, beside: Infinity };
       // the places past the last line's, the nearest first, then those on the other side of the first line
       const places = Array.from({ length: 2 * REPEAT_TRIES }, (_, k) => (k < REPEAT_TRIES ? before + 1 + k : REPEAT_TRIES - 1 - k));
       for (const n of places) {
-        if (least === 0) break;
-        const run = runAt(n * LINE_GAP);
-        if (!passes(run)) continue;
-        const close = others.reduce((sum, o) => sum + lengthBeside(run, o), 0);
-        if (close < least) [least, steps] = [close, n];
+        if (best.close === 0 && best.beside === 0) break;
+        // the steps across at the trunks count too: between close boxes they may lie on the first line
+        const run = [trunkP, ...runAt(n * LINE_GAP), trunkQ];
+        const met = boxesMet(run);
+        if ((met.through - best.through || met.close - best.close) > 0) continue;
+        const beside = others.reduce((sum, o) => sum + lengthBeside(run, o), 0);
+        if (met.through === best.through && met.close === best.close && beside >= best.beside) continue;
+        [best, steps] = [{ ...met, beside }, n];
       }
     }
     seen.set(key, Math.max(before, steps));
-    const points = simplify([p, { x: p.x + np.x * j, y: p.y + np.y * j }, ...runAt(steps * LINE_GAP), { x: q.x + nq.x * j, y: q.y + nq.y * j }, q]);
+    const points = simplify([p, trunkP, ...runAt(steps * LINE_GAP), trunkQ, q]);
     routes[e.id] = { points, label: middleOf(points) };
   }
   return routes;
