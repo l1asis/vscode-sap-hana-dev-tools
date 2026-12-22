@@ -42,9 +42,16 @@ export type SqlNameRole = 'column' | 'alias' | 'label' | 'object' | 'definition'
 /** What the position of a database object takes. `query`: the name is that of a `WITH` query of the statement. */
 export type SqlObjectRole = 'relation' | 'table-function' | 'procedure' | 'sequence' | 'library' | 'query';
 
+export type SqlTableAccess = 'read' | 'write';
+
 /** A reference to a database object: the tokens `[first, last]` of `<part> {. <part>}`, with a `::` part at the end. */
 export interface SqlObjectName {
   readonly role: SqlObjectRole;
+  /**
+   * A table reference of a query or a `MERGE` source (`read`), or the table that the statement changes (`write`); absent
+   * where a statement names a table for something else (`LOCK TABLE t`, `REFERENCES t`).
+   */
+  readonly access?: SqlTableAccess;
   readonly tokens: readonly Token[];
 }
 
@@ -74,6 +81,8 @@ interface Level {
   item: boolean;
   /** That table reference is the changed table of `INSERT INTO` or `UPDATE`: a list of columns may follow it. */
   changed: boolean;
+  /** That table reference is the table that the statement changes, with `DELETE FROM` too. */
+  write: boolean;
   /** Index of the last token of a table reference: an alias may follow it. */
   itemEnd: number;
   /** Open `CASE` expressions. */
@@ -82,7 +91,7 @@ interface Level {
   hierarchy?: true;
 }
 
-const level = (clause: Clause, paren?: Paren): Level => ({ clause, ...(paren ? { paren } : {}), query: false, target: false, item: false, changed: false, itemEnd: -1, cases: 0 });
+const level = (clause: Clause, paren?: Paren): Level => ({ clause, ...(paren ? { paren } : {}), query: false, target: false, item: false, changed: false, write: false, itemEnd: -1, cases: 0 });
 
 const NILADIC: ReadonlySet<string> = new Set([...SYS_FUNCTIONS].flatMap(([name, entries]) => (entries.some((f) => f.kind === 'niladic') ? [name] : [])));
 
@@ -208,16 +217,37 @@ class NameReader {
     else if (top.clause === 'with') top.item = true;
   }
 
+  /**
+   * `true` when a statement may start at `k`: also after `BEGIN PARALLEL EXECUTION` and `BEGIN AUTONOMOUS TRANSACTION`,
+   * after the conditions of a handler (`DECLARE EXIT HANDLER FOR SQLEXCEPTION UPDATE t ...`) and after an annotation
+   * (`@AnalyzerSuppress('...') UPDATE t ...`).
+   */
+  private startsStatement(k: number): boolean {
+    const { code } = this;
+    if (startsAfter(code[k - 1])) return true;
+    const option = `${up(code[k - 2])} ${up(code[k - 1])}`;
+    if (/^(?:PARALLEL|SEQUENTIAL) EXECUTION$|^AUTONOMOUS TRANSACTION$/.test(option)) return true;
+    let i = k - 1;
+    if (code[i].text === ')') {
+      while (i > 0 && code[i].text !== '(') i--;
+      return code[i - 2]?.text === '@';
+    }
+    while (isName(code[i]) ? up(code[i]) !== 'FOR' : code[i]?.type === 'number' || code[i]?.text === ',') i--;
+    return i < k - 1 && up(code[i]) === 'FOR' && up(code[i - 1]) === 'HANDLER';
+  }
+
   /** The statement changes the table that the next token names. */
   private changes(top: Level): void {
     top.target = true;
     this.item(top, 'from');
     top.changed = true;
+    top.write = true;
   }
 
   private item(top: Level, clause: 'from' | 'with'): void {
     top.clause = clause;
     top.item = true;
+    top.write = false;
     top.itemEnd = -1;
   }
 
@@ -454,6 +484,7 @@ class NameReader {
     const w = up(code[k]);
     if (last === k && w === 'LATERAL') return k;
     const { changed } = top;
+    const access = top.write ? 'write' : 'read';
     top.item = false;
     top.changed = false;
     if (last === k && w === 'SQL' && up(code[k + 1]) === 'FUNCTION' && (code[k + 2]?.text === '(' || up(code[k + 2]) === 'RETURNS')) {
@@ -464,7 +495,7 @@ class NameReader {
     const call = code[this.objectEnd(last) + 1]?.text === '(' && !changed;
     // `FROM JSON_TABLE(...)`, `FROM SYS.F(...)`
     if (call && (last === k || (last === k + 2 && w === 'SYS')) && this.isSpecialCall(last)) return last;
-    const end = this.object(call ? 'table-function' : 'relation', k, last);
+    const end = this.object(call ? 'table-function' : 'relation', k, last, access);
     top.itemEnd = end;
     if (changed && code[end + 1]?.text === '(') this.listAt = end + 1;
     return end;
@@ -481,7 +512,7 @@ class NameReader {
    * knows its name (`CALL SPARQL_EXECUTE(...)`, `SYS.SQLSCRIPT_LOGGING_TABLE_TYPE`), and so is a library member. `CALL`
    * calls no function, so the name of a built-in function after it is a procedure of the user (`CALL log(1)`).
    */
-  private object(role: SqlObjectRole, k: number, last: number): number {
+  private object(role: SqlObjectRole, k: number, last: number, access?: SqlTableAccess): number {
     for (let i = k; i <= last; i += 2) this.mark(i, 'object');
     const end = this.objectEnd(last);
     const w = up(this.code[last]);
@@ -489,18 +520,18 @@ class NameReader {
     if (w.includes(':') || (next && next.start === this.code[end].end && (next.type === 'var' || next.text === ':'))) return end;
     if ((last === k || (last === k + 2 && normalizeNamePart(this.code[k].text) === 'SYS')) && (/^SQLSCRIPT_/.test(w) || (role === 'procedure' && !!SYS_FUNCTIONS.get(w)?.some((f) => f.kind === 'procedure')))) return end;
     if (role === 'relation' && end === k && this.queries.has(normalizeNamePart(this.code[k].text))) role = 'query';
-    this.objects.push({ role, tokens: this.code.slice(k, end + 1) });
+    this.objects.push({ role, ...(access ? { access } : {}), tokens: this.code.slice(k, end + 1) });
     return end;
   }
 
   /** The object after the keyword at `k`: `CALL <name>`, `REFERENCES <name>`. */
-  private objectAfter(k: number, role: SqlObjectRole): number {
+  private objectAfter(k: number, role: SqlObjectRole, access?: SqlTableAccess): number {
     const { code } = this;
     const i = k + 1;
     if (!isName(code[i])) return k;
     const last = this.pathEnd(i);
     if (last === i && RESERVED.has(up(code[i]))) return k;
-    return this.object(role, i, last);
+    return this.object(role, i, last, access);
   }
 
   /** `SEARCH <column> FROM`, `SEARCH NEAREST NEIGHBORS <n> <column> FROM` of a text mining function. */
@@ -568,6 +599,7 @@ class NameReader {
         if (prev === 'DELETE' || prev === 'HISTORY') {
           top.target = true;
           this.item(top, 'from');
+          top.write = true;
         } else if (top.query || top.target || this.isSearched(k)) this.item(top, 'from');
         return k;
       case 'JOIN':
@@ -608,7 +640,7 @@ class NameReader {
         if (up(code[k + 2]) === 'FROM') this.mark(k + 1, 'column');
         return k;
       case 'SOURCE':
-        return top.hierarchy && code[this.pathEnd(k + 1) + 1]?.text !== '(' ? this.objectAfter(k, 'relation') : k;
+        return top.hierarchy && code[this.pathEnd(k + 1) + 1]?.text !== '(' ? this.objectAfter(k, 'relation', 'read') : k;
       case 'ROW':
         // `REFERENCING NEW ROW <name>`, `OLD TABLE AS <name>`
         this.transition(k, prev);
@@ -664,7 +696,7 @@ class NameReader {
       case 'UPDATE':
       case 'UPSERT':
       case 'REPLACE':
-        if (startsAfter(code[k - 1]) && isName(code[k + 1]) && !/^(?:INTO|SET)$/.test(up(code[k + 1]))) {
+        if (this.startsStatement(k) && isName(code[k + 1]) && !/^(?:INTO|SET)$/.test(up(code[k + 1]))) {
           this.changes(top);
           // `UPDATE TOP 10 t SET ...`
           if (up(code[k + 1]) === 'TOP') return k + 2;
@@ -672,7 +704,7 @@ class NameReader {
         return k;
       case 'DELETE':
         // `DELETE t WHERE ...`
-        if (startsAfter(code[k - 1]) && isName(code[k + 1]) && !/^(?:FROM|HISTORY|TOP)$/.test(up(code[k + 1]))) this.changes(top);
+        if (this.startsStatement(k) && isName(code[k + 1]) && !/^(?:FROM|HISTORY|TOP)$/.test(up(code[k + 1]))) this.changes(top);
         return k;
       case 'USING':
         // `MERGE INTO t USING s`; `JOIN t USING (a)`
@@ -705,7 +737,9 @@ class NameReader {
       }
       case 'TABLE':
         // also `SERIES TABLE t`, `EDGE TABLE t` of a graph workspace, `WITH SYSTEM VERSIONING HISTORY TABLE t`
-        if (/^(?:TRUNCATE|LOCK|SERIES|EDGE|VERTEX)$/.test(prev) || (prev === 'HISTORY' && up(code[k - 2]) === 'VERSIONING')) return this.objectAfter(k, 'relation');
+        if (/^(?:TRUNCATE|LOCK|SERIES|EDGE|VERTEX)$/.test(prev) || (prev === 'HISTORY' && up(code[k - 2]) === 'VERSIONING')) {
+          return this.objectAfter(k, 'relation', prev === 'TRUNCATE' ? 'write' : undefined);
+        }
         this.transition(k, prev);
         // `ALTER SYSTEM ALTER TABLE PLACEMENT (...)`
         return up(code[k - 2]) === 'SYSTEM' ? k : this.definition(k);

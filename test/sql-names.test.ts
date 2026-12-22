@@ -24,6 +24,31 @@ function others(text: string): string[] {
 /** `<role>=<name>` of each database object. */
 const objects = (text: string): string[] => readSqlNames(codeTokens(text)).objects.map((o) => `${o.role}=${o.tokens.map((t) => t.text).join('')}`);
 
+/** `<access>=<name>` of each table, `-` where the statement neither reads nor changes it. */
+const access = (text: string): string[] =>
+  readSqlNames(codeTokens(text)).objects.map((o) => `${o.access ?? '-'}=${o.tokens.map((t) => t.text).join('')}`);
+
+test('sql names: what a statement does with a table', () => {
+  assert.deepEqual(access('INSERT INTO t (a) SELECT a FROM u JOIN v ON u.a = v.a'), ['write=t', 'read=u', 'read=v']);
+  assert.deepEqual(access('UPDATE t SET a = (SELECT 1 FROM u) FROM v, w'), ['write=t', 'read=u', 'read=v', 'read=w']);
+  assert.deepEqual(access('UPDATE TOP 3 t SET a = 1; UPSERT t VALUES (1) WITH PRIMARY KEY; REPLACE t VALUES (1); TRUNCATE TABLE t'), ['write=t', 'write=t', 'write=t', 'write=t']);
+  assert.deepEqual(access('DELETE FROM t WHERE a IN (SELECT a FROM u); DELETE HISTORY FROM h'), ['write=t', 'read=u', 'write=h']);
+  assert.deepEqual(access('MERGE INTO t USING u ON t.a = u.a WHEN MATCHED THEN DELETE'), ['write=t', 'read=u']);
+  assert.deepEqual(access('LOCK TABLE t IN EXCLUSIVE MODE; CREATE TABLE a (b INT REFERENCES c (d))'), ['-=t', '-=c']);
+  assert.deepEqual(access('SELECT * FROM HIERARCHY (SOURCE t)'), ['read=t']);
+});
+
+test('sql names: a statement after the options of a block, the conditions of a handler and an annotation', () => {
+  assert.deepEqual(access('BEGIN PARALLEL EXECUTION UPDATE t SET a = 1; END'), ['write=t']);
+  assert.deepEqual(access('BEGIN SEQUENTIAL EXECUTION REPLACE t VALUES (1); END'), ['write=t']);
+  assert.deepEqual(access('BEGIN AUTONOMOUS TRANSACTION UPSERT t VALUES (1); END'), ['write=t']);
+  assert.deepEqual(access('DECLARE EXIT HANDLER FOR SQLEXCEPTION UPDATE t SET a = 1;'), ['write=t']);
+  assert.deepEqual(access('DECLARE CONTINUE HANDLER FOR SQL_ERROR_CODE 301, failed UPDATE t SET a = 1;'), ['write=t']);
+  assert.deepEqual(access("@AnalyzerSuppress('X') UPDATE t SET a = 1;"), ['write=t']);
+  // no start of a statement
+  assert.deepEqual(access('SELECT a FROM t FOR UPDATE; SELECT REPLACE (a, b) x FROM t; CREATE TRIGGER r AFTER UPDATE ON t FOR EACH ROW BEGIN END'), ['read=t', 'read=t', '-=t']);
+});
+
 test('sql names: the operands of every clause of a query', () => {
   assert.deepEqual(names('SELECT type, MAX(date), key + 1 FROM t WHERE text LIKE \'a\' AND NOT comment = 1'), [
     'type:column', 'date:column', 'key:column', 't:object', 'text:column', 'comment:column',
