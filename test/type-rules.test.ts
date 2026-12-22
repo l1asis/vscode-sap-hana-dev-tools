@@ -497,3 +497,18 @@ test('HANA-LINT-406: declared conditions, error codes and unknown scopes are sil
   assert.deepEqual(writes('SIGNAL c_none;'), []);
   assert.deepEqual(writes('DO BEGIN SIGNAL c_lib; END;'), ['406 c_lib@1']);
 });
+
+test('HANA-LINT-405: the block of an SQL FUNCTION has its own declarations, and the routine goes on after it', () => {
+  const block = 'SQL FUNCTION RETURNS TABLE (a INTEGER) BEGIN DECLARE n INTEGER = 1; IF n = 1 THEN n = 2; END IF; RETURN SELECT :n AS a FROM dummy; END';
+  const hints = (text: string): string[] => analyzeDocument({ languageId: 'hanasql', text }).map((d) => d.ruleId).filter((r) => /^HANA-(?:LINT-00[458]|PERF-006)$/.test(r));
+  for (const query of [`SELECT a FROM ${block}`, `SELECT a FROM (SELECT a FROM ${block}) x`, `SELECT a FROM ${block} FOR JSON`, `SELECT a FROM ${block} WHERE a > 0`]) {
+    assert.deepEqual(writes(`DO BEGIN\n  lt = ${query};\nEND;`), []);
+    assert.deepEqual(writes(`DO BEGIN\n  lt = ${query};\n  zz = 1;\nEND;`), ['405 zz@3']);
+    // the variable of the block is not the one of the routine
+    const text = `CREATE PROCEDURE p (OUT o INTEGER) AS\nBEGIN\n  DECLARE n INTEGER = 1;\n  lt = ${query};\n  o = :n;\nEND;\nCREATE PROCEDURE q () AS\nBEGIN\n  yy = 1;\nEND;`;
+    assert.deepEqual(writes(text), ['405 yy@9']);
+    assert.deepEqual(hints(text), []);
+  }
+  // a variable that only the block reads is used
+  assert.deepEqual(hints(`CREATE PROCEDURE p () AS\nBEGIN\n  DECLARE u INTEGER = 1;\n  lt = SELECT a FROM ${block.replace(':n', ':u')};\nEND;`), []);
+});

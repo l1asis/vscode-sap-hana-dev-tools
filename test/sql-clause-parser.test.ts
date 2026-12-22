@@ -455,3 +455,92 @@ test('the statements of an SQL FUNCTION block keep their own diagnostics', () =>
   // the block's last statement without its `;`
   assert.deepEqual(blamed('hanasql', `SELECT a FROM ${sqlFunction().replace('; END', ' END')} WHERE a > 0;`), ['HANA-SYN-025:END']);
 });
+
+// ---------------------------------------------------------------------------
+// SQL FUNCTION blocks: delimiters, END FOR and the context of the statements
+// ---------------------------------------------------------------------------
+
+const CONTROL = 'DECLARE n INTEGER = 1; IF n = 1 THEN n = 2; END IF; FOR i IN 1..3 DO n = n + 1; END FOR; WHILE n < 9 DO n = CASE WHEN n = 1 THEN 5 ELSE n + 1 END; END WHILE;';
+/** An `SQL FUNCTION` block with `statements` before its `RETURN`. */
+const functionWith = (statements: string, query?: string): string => sqlFunction(query).replace('BEGIN', `BEGIN ${statements}`);
+
+test('an SQL FUNCTION block in parentheses, before a FOR clause and with control flow is valid', () => {
+  const blocks = [sqlFunction(), functionWith(CONTROL), functionWith(CONTROL, `SELECT a FROM (SELECT a FROM ${functionWith(CONTROL)} FOR JSON) x`)];
+  for (const block of blocks) {
+    for (const query of [
+      `SELECT a FROM ${block}`,
+      `SELECT a FROM (SELECT a FROM ${block}) x`,
+      `SELECT a FROM ((SELECT a FROM ${block} y WHERE y.a > 0)) x WHERE x.a > 0 ORDER BY x.a`,
+      `SELECT a, (SELECT MAX(a) FROM ${block}) AS m, b FROM t WHERE a IN (SELECT a FROM ${block}) AND b > 1`,
+      `WITH q AS (SELECT a FROM ${block}) SELECT a FROM q`,
+      `SELECT x.a FROM t JOIN (SELECT a FROM ${block} s) x ON x.a = t.a, (SELECT a FROM ${block}) z`,
+      `SELECT a FROM ${block} FOR UPDATE`,
+      `SELECT a FROM ${block}\nFOR UPDATE`,
+      `SELECT a FROM ${block} FOR SHARE LOCK`,
+      `SELECT a FROM ${block} FOR JSON`,
+      `SELECT a FROM ${block} FOR XML`,
+      `SELECT a FROM ${block.replace('FUNCTION', `FUNCTION (IN p INTEGER => (SELECT MAX(a) FROM ${sqlFunction()}))`)}`,
+    ]) {
+      for (const src of [
+        `${query};\nSELECT 1 FROM dummy;`,
+        doBlock(`DECLARE k INTEGER = 1;\nlt = ${query};\nk = 2;`),
+        doBlock(`FOR j IN 1..2 DO\nlt = ${query};\nEND FOR;`),
+        `CREATE PROCEDURE p () AS BEGIN lt = ${query}; END;`,
+      ]) assert.deepEqual(blamed('hanasql', src), [], src);
+    }
+  }
+});
+
+test('an empty ORDER BY after an SQL FUNCTION block in parentheses or with control flow is reported', () => {
+  for (const src of [
+    `SELECT a FROM (SELECT a FROM ${sqlFunction()}) x ORDER BY ;`,
+    `SELECT a FROM (SELECT a FROM ${sqlFunction()} ORDER BY ) x;`,
+    `SELECT a FROM ${functionWith(CONTROL)} ORDER BY ;`,
+    `SELECT a FROM ${sqlFunction()} ORDER BY FOR UPDATE;`,
+    // in the block itself
+    `SELECT a FROM (SELECT a FROM ${sqlFunction('SELECT 1 AS a FROM dummy ORDER BY ')}) x;`,
+  ]) {
+    assert.deepEqual(blamed('hanasql', src), ['HANA-SYN-025:ORDER BY'], src);
+    assert.deepEqual(blamed('hanasql', doBlock(`lt = ${src}`)), ['HANA-SYN-025:ORDER BY'], src);
+  }
+});
+
+test('a missing or stray ) around or in an SQL FUNCTION block is reported once', () => {
+  const messages = (src: string): string[] => syntaxDiags('hanasql', src).map((d) => `${d.ruleId}@${d.start} ${d.message}`);
+  const around = `SELECT a FROM (SELECT a FROM ${sqlFunction()} x`;
+  assert.deepEqual(messages(`${around};\nSELECT 1 FROM dummy;`), [`HANA-SYN-003@${around.length} Missing ')' before ';' to close '('.`]);
+  assert.deepEqual(messages(around), [`HANA-SYN-003@${around.indexOf('(')} Missing ')' at the end of the text to close '('.`]);
+  const inBlock = `SELECT a FROM (SELECT a FROM ${sqlFunction('SELECT ABS(1 AS a FROM dummy')}) x;`;
+  assert.deepEqual(messages(inBlock), [`HANA-SYN-003@${inBlock.indexOf('AS a')} Missing ')' before 'AS' to close '('.`]);
+  const header = inBlock.replace('ABS(1', '1').replace('INTEGER)', 'INTEGER');
+  assert.deepEqual(messages(header), [`HANA-SYN-003@${header.indexOf('BEGIN')} Missing ')' before 'BEGIN' to close '('.`]);
+  assert.deepEqual(blamed('hanasql', `SELECT a FROM ${sqlFunction()}) x;`), ['HANA-SYN-003:)']);
+  assert.deepEqual(blamed('hanasql', `SELECT a FROM (SELECT a FROM ${sqlFunction('SELECT 1) AS a FROM dummy')}) x;`), ['HANA-SYN-003:)']);
+});
+
+test('END FOR that closes no loop is reported, also after an SQL FUNCTION', () => {
+  assert.deepEqual(blamed('hanasql', `SELECT a FROM ${sqlFunction()} FOR;`), ['HANA-SYN-020:END FOR', 'HANA-SYN-020:BEGIN']);
+  assert.deepEqual(blamed('hanasql', `SELECT a FROM ${functionWith('END FOR;')};`), ['HANA-SYN-020:END FOR']);
+  assert.deepEqual(blamed('hanasql', doBlock('DECLARE x INTEGER;\nx = 1;\nEND FOR;')), ['HANA-SYN-020:END FOR']);
+  // the FOR loop is open: its END FOR misses the ;
+  assert.deepEqual(blamed('hanasql', doBlock('DECLARE x INTEGER;\nFOR i IN 1..2 DO\nx = 1;\nEND FOR UPDATE t SET a = 1;')), ['HANA-SYN-025:UPDATE']);
+  assert.deepEqual(blamed('hanasql', `SELECT a FROM (SELECT a FROM ${functionWith('IF 1 = 1 THEN n = 1;')}) x;`), ['HANA-SYN-020:END']);
+});
+
+test('HANA-SYN-029: the block of an SQL FUNCTION is the body of a function', () => {
+  const context = (statements: string, src = `SELECT a FROM ${functionWith(statements)};`): string[] => blamed('hanasql', src);
+  // outside any block
+  assert.deepEqual(context('', 'IF 1 = 1 THEN x = 1; END IF;'), ['HANA-SYN-029:IF']);
+  assert.deepEqual(context('', `SELECT a FROM (SELECT a FROM ${functionWith(CONTROL)}) x;\nDECLARE y INTEGER;`), ['HANA-SYN-029:DECLARE']);
+  // read-only, in the DO block around it not
+  assert.deepEqual(context('CREATE TABLE z (a INTEGER);'), ['HANA-SYN-029:CREATE']);
+  assert.deepEqual(context('INSERT INTO z VALUES (1); COMMIT;'), ['HANA-SYN-029:INSERT', 'HANA-SYN-029:COMMIT']);
+  assert.deepEqual(context('', doBlock(`lt = SELECT a FROM ${sqlFunction()};\nINSERT INTO z VALUES (1);\nCOMMIT;`)), []);
+  // RETURN
+  assert.deepEqual(context('', 'SELECT a FROM SQL FUNCTION RETURNS TABLE (a INTEGER) BEGIN DECLARE n INTEGER; END;'), ['HANA-SYN-029:END']);
+  assert.deepEqual(context('', 'SELECT r FROM SQL FUNCTION RETURNS r INTEGER BEGIN r = 1; END;'), []);
+  assert.deepEqual(context('', 'SELECT a FROM SQL FUNCTION RETURNS "S"."tt" BEGIN RETURN SELECT 1 AS a FROM dummy; END;'), []);
+  assert.deepEqual(context('', doBlock(`lt = SELECT a FROM ${sqlFunction()};\nRETURN 1;`)), ['HANA-SYN-029:RETURN']);
+  // the loop around the query is no loop of the block
+  assert.deepEqual(context('', doBlock(`FOR i IN 1..2 DO\nlt = SELECT a FROM ${functionWith('IF 1 = 1 THEN BREAK; END IF;')};\nBREAK;\nEND FOR;`)), ['HANA-SYN-029:BREAK']);
+});

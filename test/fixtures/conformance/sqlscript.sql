@@ -286,6 +286,52 @@ END AS totals
 WHERE totals.total > 0
 GROUP BY totals.total;
 
+-- @case SQL embedded function in a subquery in parentheses
+-- @todo formatter the block of an SQL FUNCTION in parentheses is not laid out yet
+SELECT total FROM (
+  SELECT total FROM SQL FUNCTION RETURNS TABLE (total INTEGER)
+  BEGIN
+    RETURN SELECT ABS(-1) AS total FROM DUMMY;
+  END
+) AS totals;
+
+-- @case FOR UPDATE after the END of an SQL embedded function
+SELECT total FROM SQL FUNCTION RETURNS TABLE (total INTEGER)
+BEGIN
+  RETURN SELECT 1 AS total FROM DUMMY;
+END
+FOR UPDATE;
+
+-- @case control flow in an SQL embedded function outside a routine
+SELECT total FROM SQL FUNCTION RETURNS TABLE (total INTEGER)
+BEGIN
+  IF CURRENT_DATE > '2026-01-01' THEN
+    RETURN SELECT 1 AS total FROM DUMMY;
+  END IF;
+  RETURN SELECT 2 AS total FROM DUMMY;
+END
+ORDER BY total;
+
+-- @case nested SQL embedded functions in a DO block
+-- @todo formatter the block of an SQL FUNCTION in parentheses is not laid out yet
+DO BEGIN
+  DECLARE runs INTEGER = 0;
+  lt_total = SELECT total FROM (
+    SELECT total FROM SQL FUNCTION RETURNS TABLE (total INTEGER)
+    BEGIN
+      IF CURRENT_DATE > '2026-01-01' THEN
+        RETURN SELECT 1 AS total FROM DUMMY;
+      END IF;
+      RETURN SELECT total FROM SQL FUNCTION RETURNS TABLE (total INTEGER)
+        BEGIN
+          RETURN SELECT 2 AS total FROM DUMMY;
+        END
+        FOR JSON;
+    END
+  ) AS totals;
+  runs = :runs + 1;
+END;
+
 -- @case library procedure call inside a table function
 CREATE FUNCTION traced_emps ()
 RETURNS TABLE (emp_id INTEGER)

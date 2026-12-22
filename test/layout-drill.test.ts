@@ -38,7 +38,11 @@ const SOURCES = drillSources();
  * Statements that a block does not shift as M2 expects, as `<source>@<line>`, with a reason. Remove an entry once it
  * passes.
  */
-const KNOWN_GAPS: readonly string[] = [];
+const KNOWN_GAPS: readonly string[] = [
+  // the block of an `SQL FUNCTION` in parentheses is not laid out yet
+  'sqlscript.sql#SQL embedded function in a subquery in parentheses@1',
+  'sqlscript.sql#nested SQL embedded functions in a DO block@3',
+];
 
 /** The first line that differs, with the input, for a failure that can be read without a run of its own. */
 function difference(id: string, input: string, expected: string, actual: string): string {
