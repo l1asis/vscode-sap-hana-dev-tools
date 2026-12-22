@@ -1,0 +1,298 @@
+/**
+ * Layout drill for the SQL formatter: the layout does not depend on the white space of the input (M1) nor on the block
+ * around a statement (M2), and expressions generated into every slot keep the safety invariants F1–F6 (M3). The layout
+ * invariants L1–L5 are a draft: `npm run drill:layout` reports their violations, and here only the checks are tested.
+ *
+ * Spec: docs/specs/diagnostics/conformance-harness.md §5
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { formatDocument } from '../src/formatter/dispatch';
+import { formatterViolations, syntaxErrors } from './helpers/conformance';
+import {
+  DRILL_PROFILES,
+  DRILL_SEED,
+  EMBEDDINGS,
+  EMBEDDING_PROFILES,
+  EXPRESSIONS,
+  FILLS,
+  REFLOWS,
+  SLOTS,
+  drillSources,
+  drillTokens,
+  embed,
+  embeddableStatements,
+  expectedEmbedding,
+  layoutViolations,
+  outlineOf,
+  randomFor,
+  reflow,
+  slotInputs,
+} from './helpers/layout-drill';
+
+const SOURCES = drillSources();
+
+/**
+ * Statements that a block does not shift as M2 expects, as `<source>@<line>`. Remove an entry once it passes.
+ * The formatter opens the block of `IF`, `WHILE`, `FOR` and `LOOP` only at the first word of a statement.
+ */
+const KNOWN_GAPS: readonly string[] = [
+  // the compound statement is the action of a handler: its `END` closes the block around it
+  'sqlscript.sql#compound statements as handler actions@3',
+  'sqlscript.sql#compound statements as handler actions@13',
+  'sqlscript.sql#compound statements as handler actions@22',
+  'sqlscript.sql#compound statements as handler actions@23',
+  // an annotation stands before the compound statement
+  'sqlscript.sql#compound statements after pragmas@5',
+  'sqlscript.sql#compound statements after pragmas@10',
+];
+
+/** The first line that differs, with the input, for a failure that can be read without a run of its own. */
+function difference(id: string, input: string, expected: string, actual: string): string {
+  const a = expected.split('\n');
+  const b = actual.split('\n');
+  const line = a.findIndex((l, i) => l !== b[i]);
+  const at = line < 0 ? a.length : line;
+  return `${id} (seed ${DRILL_SEED}), line ${at + 1}: expected ${JSON.stringify(a[at])}, got ${JSON.stringify(b[at])}\n${input}\n`;
+}
+
+for (const profile of DRILL_PROFILES) {
+  test(`layout drill M1 [${profile.name}]: other white space gives the same output`, () => {
+    const failures: string[] = [];
+    let changed = 0;
+    for (const source of SOURCES) {
+      const expected = formatDocument(source.languageId, source.text, profile.options);
+      for (const mode of REFLOWS) {
+        const id = `M1/${mode}/${source.id}`;
+        const input = reflow(source.text, mode, randomFor(DRILL_SEED, id));
+        if (input !== source.text) changed++;
+        const actual = formatDocument(source.languageId, input, profile.options);
+        if (actual !== expected) failures.push(difference(id, input, expected, actual));
+      }
+    }
+    assert.ok(changed > SOURCES.length * 2, `only ${changed} inputs differ from their source`);
+    assert.equal(failures.length, 0, `${failures.length} inputs\n${failures.slice(0, 5).join('\n')}`);
+  });
+}
+
+for (const profile of EMBEDDING_PROFILES) {
+  test(`layout drill M2 [${profile.name}]: a block shifts the layout of a statement by its level`, () => {
+    const failures: string[] = [];
+    const gaps = new Set<string>();
+    let statements = 0;
+    for (const source of SOURCES) {
+      for (const statement of embeddableStatements(source)) {
+        statements++;
+        for (const e of EMBEDDINGS) {
+          const input = embed(statement.text, e);
+          const expected = expectedEmbedding(statement.text, e, profile.options);
+          const actual = formatDocument('hanasql', input, profile.options);
+          if (actual === expected) continue;
+          if (KNOWN_GAPS.includes(statement.id)) gaps.add(statement.id);
+          else failures.push(difference(`M2/${e.name}/${statement.id}`, input, expected, actual));
+        }
+      }
+    }
+    assert.ok(statements > 300, `only ${statements} statements`);
+    assert.equal(failures.length, 0, `${failures.length} inputs\n${failures.slice(0, 5).join('\n')}`);
+    assert.deepEqual(KNOWN_GAPS.filter((g) => !gaps.has(g)), [], 'known gaps that pass: remove them');
+  });
+}
+
+for (const profile of DRILL_PROFILES) {
+  test(`layout drill M3 [${profile.name}]: generated expressions keep F1–F6 in every slot`, () => {
+    const failures = slotInputs().flatMap((input) =>
+      formatterViolations(input.text, input.languageId, [profile]).map((v) => `${input.id} (seed ${DRILL_SEED}): ${v.kind}: ${v.detail}\n${input.text}\n`)
+    );
+    assert.equal(failures.length, 0, `${failures.length} violations\n${failures.slice(0, 5).join('\n')}`);
+  });
+}
+
+test('layout drill M3: every expression reaches every slot once per fill, as valid SQL', () => {
+  const inputs = slotInputs();
+  assert.equal(inputs.length, Object.keys(SLOTS).length * EXPRESSIONS.length * FILLS.length);
+  assert.equal(new Set(inputs.map((i) => i.id)).size, inputs.length);
+  assert.deepEqual(inputs.flatMap((i) => syntaxErrors(i.text).map((d) => `${i.id}: ${d.message}\n${i.text}`)), []);
+});
+
+test('layout drill: the seed and the ID of an input decide it', () => {
+  assert.deepEqual(slotInputs(7), slotInputs(7));
+  assert.notDeepEqual(slotInputs(7).map((i) => i.text), slotInputs(8).map((i) => i.text));
+  const [a, b, c] = [randomFor(1, 'x'), randomFor(1, 'x'), randomFor(1, 'y')];
+  const first = a();
+  assert.equal(first, b());
+  assert.notEqual(first, c());
+  assert.ok(first >= 0 && first < 1);
+});
+
+// ---------------------------------------------------------------------------
+// The generators and the outline
+// ---------------------------------------------------------------------------
+
+test('layout drill: reflow keeps blank lines, comments and gaps without white space', () => {
+  const text = "SELECT f(a),b\n  FROM t -- note\n WHERE x = 'p\n q';\n\n\n/* c */\nSELECT 1\nFROM dummy;\n";
+  assert.equal(
+    reflow(text, 'one-line', randomFor(1, 'x')),
+    "SELECT f(a),b FROM t -- note\nWHERE x = 'p\n q';\n\n\n/* c */\nSELECT 1 FROM dummy;\n"
+  );
+  const random = reflow(text, 'random-1', randomFor(1, 'x'));
+  assert.notEqual(random, text);
+  assert.equal(random.replace(/\s+/g, ''), text.replace(/\s+/g, ''));
+  assert.match(random, /f\(a\)[^]*-- note\n[^]*'p\n q';\n\n\n[ \t]*\/\* c \*\/\n/);
+});
+
+test('layout drill: regions that are copied as written are one token', () => {
+  const kinds = (text: string): string[] => drillTokens(text).filter((t) => t.kind === 'verbatim').map((t) => t.text);
+  assert.deepEqual(kinds('SELECT 1;\n-- hanasql-format off\nselect  2;\n-- hanasql-format on\nSELECT 3;'), [
+    '-- hanasql-format off\nselect  2;\n-- hanasql-format on',
+  ]);
+  assert.deepEqual(kinds('SELECT 1;\n-- hanasql-format off\nselect  2;\n'), ['-- hanasql-format off\nselect  2;']);
+  const r = "\n  x <- 'it' # don't\n  end\nEND; -- r";
+  assert.deepEqual(kinds(`CREATE PROCEDURE p LANGUAGE RLANG AS BEGIN${r}\nSELECT 1;`), [r]);
+  assert.deepEqual(kinds('DO LANGUAGE GRAPH BEGIN { END TRAVERSE; } END;'), [' { END TRAVERSE; } END;']);
+  // Negative: a SQLScript body
+  assert.deepEqual(kinds('CREATE PROCEDURE p LANGUAGE SQLSCRIPT AS BEGIN x = 1; END;'), []);
+});
+
+test('layout drill: the outline finds statements and blocks', () => {
+  const shape = (text: string): string[] => {
+    const { code, blocks, statements } = outlineOf(drillTokens(text));
+    return [
+      ...statements.map((s) => `${'  '.repeat(s.depth)}${code[s.first].text}..${code[s.last].text}`),
+      ...blocks.map((b) => `${b.kind} ${b.parts.map((p) => code[p].text).join(' ')}${b.close < 0 ? ' open' : ''}`.trim()),
+    ];
+  };
+  assert.deepEqual(shape('DO BEGIN IF a = CASE WHEN b THEN 1 ELSE 2 END THEN x = 1; ELSEIF c THEN y = 2; ELSE z = 3; END IF; END; SELECT 1'), [
+    'DO..;', '  IF..;', '    X..;', '    Y..;', '    Z..;', 'SELECT..1',
+    'begin', 'if ELSEIF ELSE', 'case-expression WHEN ELSE',
+  ]);
+  assert.deepEqual(shape('BEGIN WHILE a DO b = 1; END WHILE; FOR i IN 1..2 DO LOOP BREAK; END LOOP; END FOR; CASE a WHEN 1 THEN b = 1; ELSE c = 1; END CASE; END;'), [
+    'BEGIN..;', '  WHILE..;', '    B..;', '  FOR..;', '    LOOP..;', '      BREAK..;', '  CASE..;', '    B..;', '    C..;',
+    'begin', 'while', 'for', 'loop', 'case WHEN ELSE',
+  ]);
+  // a compound statement as the action of a handler, and after an annotation
+  assert.deepEqual(shape("BEGIN DECLARE EXIT HANDLER FOR SQLEXCEPTION IF a THEN b = 1; END IF; @X('y') IF a THEN b = 1; END IF; END;"), [
+    'BEGIN..;', '  DECLARE..;', '    B..;', '  @..;', '    B..;', 'begin', 'if', 'if',
+  ]);
+  // Negative: words that open or close no block
+  assert.deepEqual(shape('DROP TABLE t IF EXISTS; MERGE INTO t USING s ON a WHEN MATCHED THEN UPDATE SET a = 1; CREATE TABLE t (b DATE GENERATED ALWAYS AS ROW END);'), [
+    'DROP..;', 'MERGE..;', 'CREATE..;',
+  ]);
+});
+
+test('layout drill: routines and roots of HDI artifacts are not embedded', () => {
+  const statements = (text: string): string[] => embeddableStatements({ id: 's', text, languageId: 'hanasql' }).map((s) => `${s.id} ${s.text}`);
+  assert.deepEqual(statements('SELECT 1 FROM t;\nCREATE PROCEDURE p AS BEGIN\nx = 1; END;\nCREATE TABLE t (a INT)'), [
+    's@1 SELECT 1 FROM t;', 's@3 x = 1;', 's@4 CREATE TABLE t (a INT);',
+  ]);
+  assert.deepEqual(statements('PROCEDURE "p" AS BEGIN END'), []);
+  assert.deepEqual(statements('DO BEGIN END;'), []);
+});
+
+test('layout drill: the expected embedding keeps the inner lines of a literal and outdents a leading comma', () => {
+  const [doBlock] = EMBEDDINGS;
+  assert.equal(expectedEmbedding("SELECT 'a\n  b' FROM t;", doBlock, {}), "DO BEGIN\n    SELECT 'a\n  b'\n    FROM t;\nEND;\n");
+  const cte = 'WITH a AS (SELECT 1 FROM t), b AS (SELECT 2 FROM t) SELECT 3 FROM a;';
+  const expected = expectedEmbedding(cte, doBlock, { commaPosition: 'leading' });
+  assert.match(expected, /\n    \)\n  , b AS \(\n/);
+  assert.match(expectedEmbedding(cte, doBlock, { indentStyle: 'tabs', commaPosition: 'leading' }), /\n\t\)\n\t, b AS \(\n/);
+});
+
+// ---------------------------------------------------------------------------
+// The draft of L1–L5 (reported by `npm run drill:layout`, not enforced on the output of the formatter)
+// ---------------------------------------------------------------------------
+
+/** `<invariant>:<line>` of every violation. */
+const violations = (text: string, options = {}): string[] => layoutViolations(text, options).map((v) => `${v.invariant}:${v.line}`);
+
+test('layout invariants: a correct layout has no violation', () => {
+  const text = `CREATE PROCEDURE p (
+    IN a INT,
+    IN b INT
+)
+AS
+BEGIN
+    lt = SELECT
+            a,
+            CASE
+                WHEN a = 1 THEN 'x
+no indent'
+                ELSE 'y'
+            END AS c
+        FROM t
+        INNER JOIN u
+            ON t.id = u.id
+            AND t.k = u.k
+        WHERE a IN (
+            SELECT b
+            FROM u
+        );
+    IF EXISTS (
+        SELECT 1
+        FROM t
+    ) THEN
+        x = 1;
+    ELSE
+        CASE :a
+            WHEN 1 THEN
+                x = 2;
+            ELSE
+                x = 3;
+        END CASE;
+    END IF;
+END;
+
+WITH a AS (
+    SELECT 1
+    FROM t
+),
+b AS (
+    SELECT 2
+    FROM t
+)
+SELECT *
+FROM a;
+`;
+  assert.deepEqual(violations(text), []);
+  assert.deepEqual(violations(text.replace(/^(?: {4})+/gm, (pad) => '\t'.repeat(pad.length / 4)), { indentStyle: 'tabs' }), []);
+  assert.deepEqual(violations('SELECT\n    a\n  , b\nFROM t;\n', { commaPosition: 'leading' }), []);
+});
+
+test('layout invariants L1: lines inside a parenthesis', () => {
+  assert.deepEqual(violations("FROM d,\n    JSON_TABLE(d.doc,\n    '$.a' COLUMNS (id INT)) AS jt;"), ['L1:3']);
+  assert.deepEqual(violations("FROM d,\n    JSON_TABLE(d.doc,\n        '$.a' COLUMNS (id INT)) AS jt;"), []);
+  assert.deepEqual(violations('CREATE TABLE t (\n    a INT\n    );'), ['L1:3']);
+  // an inner ")" belongs to the line of its own "("
+  assert.deepEqual(violations('x = f(a, (\n    SELECT 1\n), b);'), []);
+});
+
+test('layout invariants L2: lines that continue a clause', () => {
+  assert.deepEqual(violations('SELECT a\nFROM t\nORDER BY CASE\n    WHEN a = 1 THEN 1\n    ELSE 0\nEND DESC, b;'), ['L2:6']);
+  assert.deepEqual(violations('SELECT a\nFROM t\nWHERE a = 1\nAND b = 2;'), ['L2:4']);
+  assert.deepEqual(violations('SELECT a\nFROM t\nWHERE a = 1\n    AND b = 2;'), []);
+});
+
+test('layout invariants L3: lines, parts and closers of a block', () => {
+  assert.deepEqual(violations('BEGIN\n    IF a = 1 THEN\n    x = 1;\n        ELSE\n        x = 2;\nEND IF;\nEND;'), ['L3:3', 'L3:4', 'L3:6', 'L3:6']);
+  assert.deepEqual(violations('x = CASE\n        WHEN a = 1 THEN 1\n    END;'), ['L3:2', 'L3:3']);
+  // `caseLayout: inline`: only wrapping places the lines of a CASE
+  assert.deepEqual(violations('x = CASE\n        WHEN a = 1 THEN 1\n    END;', { caseLayout: 'inline' }), []);
+});
+
+test('layout invariants L4: long lines that can break', () => {
+  const max = { maxLineLength: 20 };
+  assert.deepEqual(violations('CALL p(first_value, second_value);', max), ['L4:1']);
+  assert.deepEqual(violations('x = first_value + second_value;', max), ['L4:1']);
+  assert.deepEqual(violations('CALL p(first_value, second_value);', { maxLineLength: 0 }), []);
+  // one long token, a sign, the AND of BETWEEN, a trailing comment
+  assert.deepEqual(violations("x = 'a literal that is long';", max), []);
+  assert.deepEqual(violations('RETURN -a_name_that_is_long;', max), []);
+  assert.deepEqual(violations('IF abcdef BETWEEN 100 AND 200 THEN', max), []);
+  assert.deepEqual(violations('x = 1; -- a, b and a comment past the limit', max), []);
+});
+
+test('layout invariants L5: indents are multiples of the unit', () => {
+  assert.deepEqual(violations('SELECT\n   a,\n    b\nFROM t;'), ['L5:2']);
+  assert.deepEqual(violations('SELECT\n    a\nFROM t;', { indentStyle: 'tabs' }), ['L5:2']);
+  assert.deepEqual(violations('-- hanasql-format off\n   select 1;\n-- hanasql-format on'), []);
+});

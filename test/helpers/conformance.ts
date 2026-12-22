@@ -105,9 +105,12 @@ export interface FormatterViolation {
   readonly detail: string;
 }
 
-interface Lexeme {
+/** A lexeme of the independent lexer (§1.1). `text` is normalized for comparison; the source is `start` to `end`. */
+export interface Lexeme {
   readonly kind: 'word' | 'comment' | 'other';
   readonly text: string;
+  readonly start: number;
+  readonly end: number;
 }
 
 const MULTI_CHAR_OPERATORS = ['..', '<=', '>=', '<>', '!=', '||', '=>', '::', ':=', '->'];
@@ -116,10 +119,10 @@ const MULTI_CHAR_OPERATORS = ['..', '<=', '>=', '<>', '!=', '||', '=>', '::', ':
  * Independent, deliberately simple SQL lexer used to compare formatter input and output. It does
  * not share code with the formatter tokenizer, so a tokenizer bug cannot hide itself.
  * Words are case-folded (the formatter re-cases keywords); everything else is compared verbatim.
+ * Lexing starts at `from`, so that a caller can step over a region that is no SQL.
  */
-function lexemes(text: string): Lexeme[] {
-  const out: Lexeme[] = [];
-  let i = 0;
+export function* scanLexemes(text: string, from = 0): Generator<Lexeme, void, undefined> {
+  let i = from;
   const n = text.length;
   while (i < n) {
     const c = text[i];
@@ -130,14 +133,14 @@ function lexemes(text: string): Lexeme[] {
     if (c === '-' && text[i + 1] === '-') {
       let j = text.indexOf('\n', i);
       if (j < 0) j = n;
-      out.push({ kind: 'comment', text: normalizeComment(text.slice(i + 2, j)) });
+      yield { kind: 'comment', text: normalizeComment(text.slice(i + 2, j)), start: i, end: j };
       i = j;
       continue;
     }
     if (c === '/' && text[i + 1] === '*') {
       let j = text.indexOf('*/', i + 2);
       j = j < 0 ? n : j + 2;
-      out.push({ kind: 'comment', text: normalizeComment(text.slice(i + 2, Math.max(i + 2, j - 2))) });
+      yield { kind: 'comment', text: normalizeComment(text.slice(i + 2, Math.max(i + 2, j - 2))), start: i, end: j };
       i = j;
       continue;
     }
@@ -153,32 +156,31 @@ function lexemes(text: string): Lexeme[] {
         }
         j++;
       }
-      out.push({ kind: 'other', text: text.slice(i, j + 1) });
+      yield { kind: 'other', text: text.slice(i, j + 1), start: i, end: Math.min(n, j + 1) };
       i = j + 1;
       continue;
     }
     const word = /^[A-Za-z_\u00C0-\uFFFF][A-Za-z0-9_$#\u00C0-\uFFFF]*/u.exec(text.slice(i, i + 256));
     if (word) {
-      out.push({ kind: 'word', text: word[0].toUpperCase() });
+      yield { kind: 'word', text: word[0].toUpperCase(), start: i, end: i + word[0].length };
       i += word[0].length;
       continue;
     }
     const num = /^(?:0[xX][0-9A-Fa-f]+|[0-9]+(?:\.(?!\.)[0-9]*)?(?:[eE][+-]?[0-9]+)?)/.exec(text.slice(i, i + 256));
     if (num) {
-      out.push({ kind: 'other', text: num[0].toUpperCase() });
+      yield { kind: 'other', text: num[0].toUpperCase(), start: i, end: i + num[0].length };
       i += num[0].length;
       continue;
     }
     const op = MULTI_CHAR_OPERATORS.find((o) => text.startsWith(o, i));
     if (op) {
-      out.push({ kind: 'other', text: op });
+      yield { kind: 'other', text: op, start: i, end: i + op.length };
       i += op.length;
       continue;
     }
-    out.push({ kind: 'other', text: c });
+    yield { kind: 'other', text: c, start: i, end: i + 1 };
     i++;
   }
-  return out;
 }
 
 /** Comment bodies compare with whitespace collapsed: re-indenting a block comment is allowed. */
@@ -226,23 +228,33 @@ export function foreignBodies(text: string): string[] {
   return out;
 }
 
+/** A named set of formatter options; every option it does not list keeps its default. */
+export interface FormatterProfile {
+  readonly name: string;
+  readonly options: PartialFormatterOptions;
+}
+
 /**
  * Option profiles every formatter check runs under. The default profile covers the shipped
  * settings. `narrow` forces wrapping, where layout bugs such as an unterminated literal show up that never trigger
  * at the default `maxLineLength: 120`. Every option not listed keeps its default.
  */
-export const FORMATTER_PROFILES: readonly { readonly name: string; readonly options: PartialFormatterOptions }[] = [
+export const FORMATTER_PROFILES: readonly FormatterProfile[] = [
   { name: 'default', options: {} },
   { name: 'narrow', options: { maxLineLength: 40 } },
 ];
 
 /**
- * Format under every profile in `FORMATTER_PROFILES` and check the invariants. Returns an empty
+ * Format under every profile (`FORMATTER_PROFILES` unless given) and check the invariants. Returns an empty
  * array when the formatter is safe on `text`. Details of a non-default profile start with
  * `[<profile>]`.
  */
-export function formatterViolations(text: string, languageId = 'hanasql'): FormatterViolation[] {
-  return FORMATTER_PROFILES.flatMap(({ name, options }) =>
+export function formatterViolations(
+  text: string,
+  languageId = 'hanasql',
+  profiles: readonly FormatterProfile[] = FORMATTER_PROFILES
+): FormatterViolation[] {
+  return profiles.flatMap(({ name, options }) =>
     profileViolations(text, languageId, options).map((v) =>
       name === 'default' ? v : { kind: v.kind, detail: `[${name}] ${v.detail}` }
     )
@@ -266,8 +278,8 @@ function profileViolations(text: string, languageId: string, options: PartialFor
     out.push({ kind: 'non-idempotent', detail: `line ${line + 1}: ${JSON.stringify(a[line])} -> ${JSON.stringify(b[line])}` });
   }
   // Trailing whitespace is layout, even when an unterminated literal runs to the end of the text.
-  const before = lexemes(text.trimEnd());
-  const after = lexemes(once.trimEnd());
+  const before = [...scanLexemes(text.trimEnd())];
+  const after = [...scanLexemes(once.trimEnd())];
   const codeA = sequence(before, 'code');
   const codeB = sequence(after, 'code');
   if (codeA.join('\u0000') !== codeB.join('\u0000')) {

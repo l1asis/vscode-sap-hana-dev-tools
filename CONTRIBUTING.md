@@ -57,6 +57,11 @@ Thank you for helping improve SAP HANA language support in VS Code! This documen
 
 4. **Add conformance fixtures for grammar, formatter, or analyzer changes:**
    * `npm test` runs the committed fixture suite in `test/fixtures/conformance/`. Each case is valid SQL / SQLScript and must produce no syntax diagnostics, survive formatting unchanged in meaning, and leave no keyword unscoped. Known gaps are marked `-- @todo <syntax|formatter|grammar> <reason>`. A marked case that starts passing fails the suite, so remove the marker in the PR that fixes it. The format and invariants are specified in `docs/specs/diagnostics/conformance-harness.md`.
+   * The layout drill (`test/layout-drill.test.ts`, same spec, §5) formats every fixture and SQLScript sample with other white space and inside blocks, and puts generated expressions into every slot of a statement. For a formatter change, also compare the layout report before and after it. The report never fails; `--show "<input>"` prints one input with its output:
+
+     ```bash
+     npm run drill:layout
+     ```
 
 5. **Use the broken samples for diagnostics and QuickFixes:**
    * `samples/broken/` holds intentionally invalid artifacts, one per rule family. `samples/broken/README.md` lists the expected rule IDs, severities, and QuickFixes for each file, and `npm test` checks that table. Open a file in the Extension Development Host to try the Problems panel and the QuickFix menu (`Ctrl+.`).
