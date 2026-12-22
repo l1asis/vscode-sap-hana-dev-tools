@@ -112,3 +112,7 @@ BEGIN
   RETURN SELECT customer_id FROM orders WHERE amount >= :p_min;
 END;
 CREATE COLUMN TABLE order_numbers (order_id BIGINT) PARTITION BY HASH (order_id) PARTITIONS 4;
+
+-- @case long lines that break before the THEN of a CASE expression
+SELECT CASE WHEN amount >= 100 AND region NOT IN ('EU', 'US') THEN 'large' WHEN is_overdue_since_last_month = 1 THEN 'overdue_order' END AS size_class, region FROM orders;
+MERGE INTO orders USING changes ON orders.order_id = changes.order_id WHEN MATCHED AND changes.is_deleted_since_last_month = 1 THEN DELETE;

@@ -321,6 +321,12 @@ test('layout invariants L4: long lines that can break', () => {
   assert.deepEqual(violations('CALL p(first_value, second_value);', max), ['L4:1']);
   assert.deepEqual(violations('x = first_value + second_value;', max), ['L4:1']);
   assert.deepEqual(violations('CALL p(first_value, second_value);', { maxLineLength: 0 }), []);
+  assert.deepEqual(violations('SELECT CASE\n        WHEN abcdef = 1 THEN 2\n    END\nFROM t;', max), ['L4:2']);
+  assert.deepEqual(violations('x = CASE WHEN a = 1 THEN 2 END;', { ...max, caseLayout: 'inline' }), ['L4:1']);
+  // the first WHEN of a CASE, the words of a statement
+  assert.deepEqual(violations('abc = CASE WHEN abcdef = 1\n    THEN 2\n    END;', { ...max, caseLayout: 'inline' }), []);
+  assert.deepEqual(violations('IF abcdefghijkl = 1 THEN', max), []);
+  assert.deepEqual(violations('CASE\n    WHEN abcdefgh = 1 THEN\n        x = 1;\nEND CASE;', max), []);
   // one long token, a sign, the AND of BETWEEN, the arguments of a type, a trailing comment
   assert.deepEqual(violations("x = 'a literal that is long';", max), []);
   assert.deepEqual(violations('RETURN -a_name_that_is_long;', max), []);
