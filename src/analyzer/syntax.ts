@@ -19,6 +19,7 @@ import { findReservedDeclaredNames } from './reserved-names';
 import { onlyPlatform } from './target-platforms';
 import {
   BLOCK_MODIFIERS,
+  assignsAfterCompleteStatement,
   assignsSectionVariable,
   checkSqlStatements,
   collectSectionVariables,
@@ -3198,7 +3199,8 @@ function checkSqlExpressionsAndClauses(
       ) {
         const isAssignmentStart =
           ((tok.type === 'word' || tok.type === 'var') && codeTokens[i + 1]?.text === ':=') ||
-          assignsSectionVariable(codeTokens, i, (sectionVariables ??= collectSectionVariables(codeTokens)));
+          assignsSectionVariable(codeTokens, i, (sectionVariables ??= collectSectionVariables(codeTokens))) ||
+          assignsAfterCompleteStatement(codeTokens, i);
         // `... UNION ALL` + newline + `SELECT`: the next block of the query
         const afterSetQuantifier = (prevUp === 'ALL' || prevUp === 'DISTINCT') && SET_OPERATORS.has(codeTokens[i - 2]?.text.toUpperCase() ?? '');
         const isBlockStmtStart =
