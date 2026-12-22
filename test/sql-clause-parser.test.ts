@@ -412,3 +412,46 @@ test('committed keyword slots: the complete forms stay valid, and speculative sl
   ];
   for (const [lang, src] of valid) assert.deepEqual(syntaxDiags(lang, src), [], `${lang}: ${src}`);
 });
+
+/** An `SQL FUNCTION` block around `query`, up to its `END`. */
+const sqlFunction = (query = 'SELECT 1 AS a FROM dummy'): string => `SQL FUNCTION RETURNS TABLE (a INTEGER) BEGIN RETURN ${query}; END`;
+
+test('clauses after the END of an SQL FUNCTION get the checks of the query around it', () => {
+  for (const before of ['', 'x ', 'AS x ', 'WHERE a > 0 ', 'AS x WHERE x.a > 0 ']) {
+    for (const [clause, what] of [['ORDER BY', 'sort'], ['GROUP BY', 'grouping']]) {
+      const src = `SELECT a FROM ${sqlFunction()} ${before}${clause} ;`;
+      const diags = syntaxDiags('hanasql', src);
+      assert.deepEqual(diags.map((d) => `${d.ruleId}@${d.start}`), [`HANA-SYN-025@${src.lastIndexOf(clause)}`], src);
+      assert.equal(diags[0].message, `Incomplete ${clause} clause: missing ${what} expression after 'BY'.`);
+    }
+  }
+  assert.deepEqual(blamed('hanasql', `SELECT a FROM ${sqlFunction()} WHERE ;`), ['HANA-SYN-025:WHERE']);
+  // `END <word>;` is no block label here
+  assert.deepEqual(blamed('hanasql', `SELECT a FROM ${sqlFunction()} ORDER;`), ['HANA-SYN-025:ORDER']);
+  assert.deepEqual(blamed('hanasql', `SELECT a FROM ${sqlFunction()} JOIN u;`), ['HANA-SYN-025:u']);
+  assert.deepEqual(blamed('hanasql', doBlock(`lt = SELECT a FROM ${sqlFunction()} ORDER BY ;`)), ['HANA-SYN-025:ORDER BY']);
+  // the query around the inner block is the statement of the outer one
+  assert.deepEqual(blamed('hanasql', `SELECT a FROM ${sqlFunction(`SELECT a FROM ${sqlFunction()} GROUP BY `)} WHERE a > 0;`), ['HANA-SYN-025:GROUP BY']);
+  assert.deepEqual(blamed('hanasql', `SELECT a FROM ${sqlFunction(`SELECT a FROM ${sqlFunction()} WHERE a > 0`)} ORDER BY ;`), ['HANA-SYN-025:ORDER BY']);
+});
+
+test('complete clauses after the END of an SQL FUNCTION are valid', () => {
+  const inner = `SELECT a FROM ${sqlFunction()} AS x WHERE x.a > 0 ORDER BY x.a`;
+  for (const after of ['', 'x', 'AS x', 'WHERE a > 0', 'GROUP BY a', 'x GROUP BY x.a HAVING COUNT(*) > 1 ORDER BY x.a DESC LIMIT 1',
+    'AS x JOIN u ON u.a = x.a', ', u WHERE u.a = 1', 'UNION ALL SELECT 2 FROM dummy ORDER BY 1', 'WITH HINT (NO_INLINE)']) {
+    for (const query of [undefined, inner]) {
+      const src = `SELECT * FROM ${sqlFunction(query)} ${after};`;
+      assert.deepEqual(blamed('hanasql', src), [], src);
+      assert.deepEqual(blamed('hanasql', doBlock(`lt = ${src}`)), [], src);
+    }
+  }
+  assert.deepEqual(blamed('hanasql', `SELECT a FROM ${sqlFunction().replace('FUNCTION', 'FUNCTION (IN p INTEGER => 1)')} ORDER BY a;`), []);
+});
+
+test('the statements of an SQL FUNCTION block keep their own diagnostics', () => {
+  assert.deepEqual(blamed('hanasql', `SELECT a FROM ${sqlFunction('SELECT 1 AS a FROM dummy ORDER BY ')} ORDER BY a;`), ['HANA-SYN-025:ORDER BY']);
+  // one missing `,` in the block is reported once
+  assert.deepEqual(blamed('hanasql', `SELECT a FROM ${sqlFunction('SELECT 1 2 AS a FROM dummy')} ORDER BY a;`), ['HANA-SYN-023:2']);
+  // the block's last statement without its `;`
+  assert.deepEqual(blamed('hanasql', `SELECT a FROM ${sqlFunction().replace('; END', ' END')} WHERE a > 0;`), ['HANA-SYN-025:END']);
+});

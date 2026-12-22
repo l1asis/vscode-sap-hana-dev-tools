@@ -378,3 +378,30 @@ test('sql tokens: package.json declares the own types and maps each to a scope o
     assert.ok(scopes[t.id][0].startsWith(expected) && scopes[t.id].every((s) => s.endsWith('.hanasql')), `${t.id}: ${scopes[t.id].join(', ')}`);
   }
 });
+
+// ---------------------------------------------------------------------------
+// SQL FUNCTION blocks (§3.4.6)
+// ---------------------------------------------------------------------------
+
+test('sql tokens: the alias of an SQL FUNCTION block is a name', () => {
+  const block = 'SQL FUNCTION RETURNS TABLE (a INTEGER)\nBEGIN\nIF 1 = 1 THEN b = CASE WHEN 1 = 1 THEN 1 ELSE 2 END; END IF;\nFOR i IN 1..2 DO b = 1; END FOR;\nRETURN SELECT 1 AS a FROM :lt;\nEND';
+  /** The names after the last `END` of `query`. */
+  const names = (query: string): string[] => {
+    const at = query.slice(0, query.lastIndexOf('END')).split('\n').length - 1;
+    const lines = query.split('\n');
+    return sqlSemanticTokens(query).filter((t) => t.line >= at && t.type === 'sqlName').map((t) => lines[t.line].slice(t.character, t.character + t.length));
+  };
+  for (const after of ['AS type', 'type']) {
+    for (const [rest, more] of [[';', []], [' WHERE type.a > 0;', ['type']], [' ORDER BY type.a;', ['type']], [' JOIN u AS date ON date.a = 1;', ['date', 'date']]] as const) {
+      assert.deepEqual(names(`SELECT a FROM ${block} ${after}${rest}`), ['type', ...more], `${after}${rest}`);
+    }
+  }
+  assert.deepEqual(names(`SELECT a FROM (SELECT a FROM ${block} type) date;`), ['type', 'date']);
+  // one block in another: both aliases
+  const nested = `SELECT a FROM SQL FUNCTION RETURNS TABLE (a INTEGER) BEGIN RETURN SELECT a FROM ${block} type; END date;`;
+  assert.deepEqual(show(nested).filter((t) => t.startsWith('sqlName')), ['sqlName type', 'sqlName date']);
+  // a clause word is no alias
+  for (const rest of ['WHERE a > 0;', 'ORDER BY a;', 'GROUP BY a;', 'UNION ALL SELECT 1 FROM dummy;', 'EXCEPT SELECT 1 FROM dummy;', 'FOR UPDATE;', 'LIMIT 1;', 'WITH HINT (NO_INLINE);', ';']) {
+    assert.deepEqual(names(`SELECT a FROM ${block} ${rest}`), [], rest);
+  }
+});
