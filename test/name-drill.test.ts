@@ -41,8 +41,8 @@ const KNOWN_GAPS: readonly string[] = [
   'select.sql ADDR', 'select.sql CITY', 'select.sql ORDERS', 'select.sql REGION',
   // a table type named like a built-in type is that type
   'sqlscript.sql AMOUNT_T', 'sqlscript.sql AMOUNT_TT',
-  // MAP_MERGE(:lt, f(...)), :lt.SEARCH((a), ...), the parameter of SQL FUNCTION (IN a INT => 1)
-  'GET_DATA.hdbprocedure FN', 'sqlscript.sql ORDER_ID', 'sqlscript.sql P_BASE',
+  // MAP_MERGE(:lt, f(...)), :lt.SEARCH((a), ...)
+  'GET_DATA.hdbprocedure FN', 'sqlscript.sql ORDER_ID',
 ];
 
 const catalogWords = new Set(

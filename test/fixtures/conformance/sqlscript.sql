@@ -332,6 +332,20 @@ DO BEGIN
   runs = :runs + 1;
 END;
 
+-- @case SQL embedded function with a variable named like one of the DO block
+DO BEGIN
+  DECLARE amount INTEGER = 5;
+  lt_total = SELECT total FROM SQL FUNCTION (IN base INTEGER => :amount) RETURNS TABLE (total INTEGER)
+    BEGIN
+      DECLARE amount INTEGER = 1;
+      amount = :amount + :base;
+      RETURN SELECT :amount AS total FROM DUMMY;
+    END
+    WHERE total > :amount
+    ORDER BY total;
+  amount = :amount + 1;
+END;
+
 -- @case library procedure call inside a table function
 CREATE FUNCTION traced_emps ()
 RETURNS TABLE (emp_id INTEGER)

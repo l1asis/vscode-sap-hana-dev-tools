@@ -186,7 +186,7 @@ END;
   - a target with a field (`lr.c = 1;`, `lt.c[2] = 1;`): the name before the `.` may be a schema (`app.lib:v = 1;`);
   - a library variable in a member routine of its library (`sql-intellisense.md` §8.2);
   - a target in an `INTO` list, and a multiple assignment `(a, b) = f(...)`;
-  - an assignment in the block of an `SQL FUNCTION`, which has its own declarations (`sql-intellisense.md` §8.2).
+  - an assignment in the block of an `SQL FUNCTION` (`sql-intellisense.md` §8.2). The resolver keeps the names of the block, but not its assignments, repeated or missing declarations, inserts and calls, so `HANA-LINT-404`, `HANA-LINT-406` and the checks of assignments, inserts and `CALL` arguments do not read the block either.
 
 ```sql
 CREATE PROCEDURE p_undeclared (OUT ev_total INT)

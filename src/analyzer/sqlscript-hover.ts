@@ -7,6 +7,7 @@
  */
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
 import {
+  isInResolvedRoutine,
   sqlScriptSymbolsAt,
   type SqlScriptOccurrence,
   type SqlScriptSpan,
@@ -165,7 +166,7 @@ function lastWrite(table: SqlScriptSymbolTable, occ: SqlScriptOccurrence): strin
  * text-before-the-cursor fallback of §8.8 does not apply.
  */
 export function isInSqlScriptRoutine(text: string, offset: number): boolean {
-  return sqlScriptSymbolsOf(text).routines.some((r) => offset >= r.start && offset <= r.end);
+  return isInResolvedRoutine(sqlScriptSymbolsOf(text), offset);
 }
 
 /** Hover for the resolver occurrence under `offset` (§8.8), or `null` (no occurrence, or a string placeholder). */

@@ -1,4 +1,5 @@
 import { type Token } from '../formatter/tokenizer';
+import type { SqlFunctionBlocks } from './sql-statements';
 import { type AnalyzerDiagnostic } from './types';
 import {
   SELECT_PRIVILEGE_FOLLOW,
@@ -38,6 +39,8 @@ export function isPrivilegeSelect(codeTokens: readonly Token[], i: number): bool
 
 export interface SqlSelectOrderOptions {
   readonly codeTokens: readonly Token[];
+  /** The `SQL FUNCTION` blocks of `codeTokens`. */
+  readonly blocks: SqlFunctionBlocks;
   readonly baseOffset: number;
   readonly lineStarts: readonly number[];
   readonly brokenQidentLines: ReadonlySet<number>;
@@ -122,6 +125,16 @@ function makeSelectFrame(
   };
 }
 
+/** The queries around an `SQL FUNCTION` block: the check goes on with them after its `END`. */
+interface SuspendedQueries {
+  readonly end: number;
+  readonly queryStack: SelectQueryFrame[];
+  readonly parenDepth: number;
+  readonly bracketDepth: number;
+  readonly inForLoopHeader: boolean;
+  readonly inPrivilegeStmtAtRoot: boolean;
+}
+
 /**
  * Validates `SELECT` query clause ordering and detects duplicate non-repeatable clauses
  * per query nesting level (`HANA-SYN-027`).
@@ -129,6 +142,7 @@ function makeSelectFrame(
 export function checkSqlSelectClauseOrder(opts: SqlSelectOrderOptions): void {
   const {
     codeTokens,
+    blocks,
     baseOffset,
     lineStarts,
     brokenQidentLines,
@@ -137,7 +151,8 @@ export function checkSqlSelectClauseOrder(opts: SqlSelectOrderOptions): void {
     diagnostics,
   } = opts;
 
-  const queryStack: SelectQueryFrame[] = [];
+  const suspended: SuspendedQueries[] = [];
+  let queryStack: SelectQueryFrame[] = [];
   let parenDepth = 0;
   let bracketDepth = 0;
   let skipTokens = 0;
@@ -210,6 +225,21 @@ export function checkSqlSelectClauseOrder(opts: SqlSelectOrderOptions): void {
   for (let i = 0; i < codeTokens.length; i++) {
     if (skipTokens > 0) {
       skipTokens--;
+      continue;
+    }
+
+    const block = blocks.byBegin.get(i);
+    if (block) {
+      suspended.push({ end: block.end, queryStack, parenDepth, bracketDepth, inForLoopHeader, inPrivilegeStmtAtRoot });
+      queryStack = [];
+      parenDepth = 0;
+      bracketDepth = 0;
+      inForLoopHeader = false;
+      inPrivilegeStmtAtRoot = false;
+      continue;
+    }
+    if (suspended[suspended.length - 1]?.end === i) {
+      ({ queryStack, parenDepth, bracketDepth, inForLoopHeader, inPrivilegeStmtAtRoot } = suspended.pop()!);
       continue;
     }
 
