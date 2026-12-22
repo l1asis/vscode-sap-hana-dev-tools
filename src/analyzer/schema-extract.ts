@@ -676,6 +676,7 @@ function routine(text: string, base: Base): FileSchemaContent {
   const own = { ...(r.name.schema !== undefined ? { schema: r.name.schema } : {}), name: r.name.full };
   const { relations, dynamicSql } = routineUses({
     text,
+    code,
     types: [...r.types, ...(library?.types ?? [])],
     ...(r.bodyIdx >= 0 ? { body: { start: code[r.bodyIdx].start, end: endTok.end } } : {}),
     ...(library ? { library: { ref: own, members: new Set(library.members.map((m) => m.name)) } } : {}),

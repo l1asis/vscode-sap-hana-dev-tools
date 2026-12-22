@@ -1,7 +1,8 @@
 /**
  * What the body of a procedure, function or library reads, writes and calls, for the workspace schema index `[XSC]`
  * `[XSA]` `[HDI]` `[CLOUD]` (docs/specs/diagnostics/workspace-index.md §2.14). The names come from the reader of
- * object positions (`sql-names.ts`) and the SQLScript resolver, as those of Find All References and the Call Hierarchy.
+ * object positions (`sql-names.ts`), as those of Find All References and the Call Hierarchy. The variables need no resolver: `:` or their place
+ * tells them apart, and resolving every routine of a workspace would take most of the time.
  * Pure TypeScript, no VS Code dependency.
  */
 import { KEYWORDS, RESERVED, TYPES } from '../formatter/keywords';
@@ -10,15 +11,28 @@ import { unescapeSqlLiterals } from './embedded-sql';
 import { SYS_FUNCTIONS } from './function-signatures';
 import { COLUMN_SLOT_PREV, COMPOUND_BOUNDARY_PREV_WORDS, PREDICATE_SLOT_PREV, SPECIAL_CALL_NAMES } from './keyword-sets';
 import { normalizeNamePart, type IndexedRelation, type ObjectReference, type RoutineRelationKind } from './schema-index';
-import { closeOf, isName, libraryMember, readName, splitTop, tokText, up } from './schema-tokens';
+import { closeOf, codeTokens, isName, libraryMember, readName, splitTop, tokText, up } from './schema-tokens';
 import { inOwnQuery, readSqlNames, type SqlNames, type SqlObjectName } from './sql-names';
-import { sqlScriptSymbolsOf } from './sqlscript-rename';
 import { sqlCodeTokens } from './sqlscript-symbols';
 import { execStatements, staticStringLiterals } from './string-literals';
+
+/** The index of the first token of `code` that starts at `offset` or after it. */
+function tokenAt(code: readonly Token[], offset: number): number {
+  let low = 0;
+  let high = code.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (code[mid].start < offset) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}
 
 /** The routine whose body is read. */
 export interface RoutineBody {
   readonly text: string;
+  /** The tokens of `text` without comments. */
+  readonly code: readonly Token[];
   /** The body in SQLScript with the declarations before its `BEGIN`, by offsets; absent for a routine without one. */
   readonly body?: { readonly start: number; readonly end: number };
   /** The table types and tables that the parameters and the returned table name, as tokens of `text`. */
@@ -80,25 +94,21 @@ class UseReader {
     this.found.set(key, { kind, target: name.ref, written: name.text, start, end: place.end(tokens[tokens.length - 1].end) });
   }
 
-  /** Reads the statements of `text` between the offsets `from` and `to`. */
-  read(text: string, from: number, to: number, place: Place): void {
-    const table = sqlScriptSymbolsOf(text);
-    const all = sqlCodeTokens(table);
+  /** Reads the statements of `text` between the offsets `from` and `to`. `all`: its tokens without comments. */
+  read(text: string, tokens: readonly Token[], from: number, to: number, place: Place): void {
+    const all = sqlCodeTokens({ text, tokens });
     const { names, objects } = readSqlNames(all);
-    const code = all.filter((t) => t.start >= from && t.end <= to);
-    const at = new Map(code.map((t, i) => [t.start, i]));
-    const locals = new Set(table.occurrences.map((o) => o.start));
-    const inBody = objects.filter((o) => at.has(o.tokens[0].start));
+    const code = all.slice(tokenAt(all, from), tokenAt(all, to));
+    const inBody = objects.filter(({ tokens }) => tokens[0].start >= from && tokens[0].start < to);
 
     /** The starts of the names that are read: the walk below leaves them out. */
     const known = new Set(inBody.map((o) => o.tokens[0].start));
     for (const object of inBody) {
       const { role, access, tokens } = object;
-      const k = at.get(tokens[0].start)!;
+      const k = tokenAt(code, tokens[0].start);
       if (role === 'procedure') this.call(tokens, place);
-      else if (role === 'sequence') {
-        if (!locals.has(tokens[0].start)) this.add('uses-sequence', tokens, place);
-      } else if (role === 'query') {
+      else if (role === 'sequence') this.add('uses-sequence', tokens, place);
+      else if (role === 'query') {
         // the name of a `WITH` query is none of an object, except in the query itself
         if (inOwnQuery(code, k)) this.add('reads', tokens, place);
       } else if (access === 'write') this.add('writes', tokens, place, aliasedTable(code, names, inBody, object, k));
@@ -107,13 +117,13 @@ class UseReader {
         if (role === 'table-function' && !hasPlaceholder(code, k + tokens.length)) this.call(tokens, place);
       }
     }
-    this.calls(code, names, known, locals, place);
+    this.calls(code, names, known, place);
 
     for (const { arg, end, built } of execStatements(code)) {
       const literals = built ? null : staticStringLiterals(code, arg, end);
       const sql = literals && unescapeSqlLiterals(text, literals, '');
       if (!sql) this.dynamicSql = true;
-      else this.read(sql.sql, 0, sql.sql.length, { start: (i) => place.start(sql.map[i]), end: (i) => place.end(i > 0 ? sql.map[i - 1] + 1 : sql.map[0]) });
+      else this.read(sql.sql, codeTokens(sql.sql), 0, sql.sql.length, { start: (i) => place.start(sql.map[i]), end: (i) => place.end(i > 0 ? sql.map[i - 1] + 1 : sql.map[0]) });
     }
   }
 
@@ -131,7 +141,6 @@ class UseReader {
     code: readonly Token[],
     names: SqlNames['names'],
     known: ReadonlySet<number>,
-    locals: ReadonlySet<number>,
     place: Place
   ): void {
     /** Alias -> library; `null` for a built-in one. */
@@ -179,7 +188,6 @@ class UseReader {
         // `HIERARCHY (SOURCE (SELECT ...))`: a function takes a query only in parentheses of its own
         up(code[name.next + 1]) !== 'SELECT' &&
         !known.has(t.start) &&
-        !locals.has(t.start) &&
         (role === undefined || role === 'object') &&
         startsOperand(code, k) &&
         !isGrammarWord(code, k, last);
@@ -251,6 +259,6 @@ export function routineUses(routine: RoutineBody): RoutineUses {
   const reader = new UseReader(routine.library);
   for (const type of routine.types) reader.add('parameter-type', type, FILE);
   const { body } = routine;
-  if (body) reader.read(routine.text, body.start, body.end, FILE);
+  if (body) reader.read(routine.text, routine.code, body.start, body.end, FILE);
   return { relations: reader.relations(), dynamicSql: reader.dynamicSql };
 }

@@ -493,7 +493,7 @@ A procedure, function or library, of its own file or of a script (§2.10), gives
 | `parameter-type` | The table type or table that the type of a parameter names, or the one after `RETURNS`: `<name>`, `TABLE LIKE <name>`. |
 | `uses-sequence` | The sequence of `<sequence>.NEXTVAL` and `<sequence>.CURRVAL`. |
 
-- The positions are those of `grammars/sql-sqlscript.md` §3.4.6 and §3.4.7, and the SQLScript resolver (`sql-intellisense.md` §8) tells the variables. The relations come from the same readers as Find All References (§8.10 there) and the Call Hierarchy (§14 there).
+- The positions are those of `grammars/sql-sqlscript.md` §3.4.6 and §3.4.7, from the same reader of names as Find All References (`sql-intellisense.md` §8.10) and the Call Hierarchy (§14 there). The variables are not resolved: a `:` or the position tells them apart, and the index reads every routine of the workspace.
 - **Body:** the statements from `BEGIN` to its `END`, and the declarations before `BEGIN`. A body in another language (`R`, `GRAPH`, `LLANG`) gives no relation, only its header does.
 - **One per kind:** an object that the routine uses several times in the same way gives one relation, at the first place. One that it reads and writes gives both kinds. The relations are in the order of their places.
 - **`written`** is the name as written. `start` and `end` enclose it; where an alias stands for the object they enclose the alias.
@@ -998,7 +998,7 @@ The name of an object in the file that defines it counts as well (`entity Orders
 | :--- | :--- | :--- |
 | `schema-extract.ts` | analyzer and formatter parsers (pure) | `INDEX_LANGUAGES`, `extractSchemaContent({ text, languageId, file, root, path })` (objects, synonym configurations, relations of `.hdbconstraint`, unique keys of `.hdbindex`, the declared namespace), `extractSchemaObjects` |
 | `schema-relations.ts` | the tokenizers, the keyword sets, `schema-tokens.ts` (pure) | the readers of §2.8: foreign keys, `WITH ASSOCIATIONS`, the sources of a query, CDS associations and view sources |
-| `routine-relations.ts` | the tokenizers, the keyword sets, `schema-tokens.ts`, `sql-names.ts`, the SQLScript symbol table, `string-literals.ts` (pure) | `routineUses`: the relations of a routine and its `dynamicSql` (§2.14), for the extractor |
+| `routine-relations.ts` | the tokenizers, the keyword sets, `schema-tokens.ts`, `sql-names.ts`, `string-literals.ts` (pure) | `routineUses`: the relations of a routine and its `dynamicSql` (§2.14), for the extractor |
 | `schema-script.ts` | the tokenizers, `sql-header.ts`, `schema-tokens.ts`, `table-changes.ts` (pure) | `readScript`: the `CREATE` statements of a script, the changes that apply to them, and the names that it changes otherwise (§2.10); `scriptStatements`: the top-level statements of a text |
 | `table-changes.ts` | `schema-tokens.ts`, `table-elements.ts` (pure) | `tableStatement`: what an `ALTER TABLE` or `RENAME` does to a table; `applyTableChange`: the table after it (§2.10), for `schema-script.ts` and `text-objects.ts` |
 | `schema-calculationview.ts` | the XML parser (pure) | `calculationView`: the view of a calculation view file (§2.11) |

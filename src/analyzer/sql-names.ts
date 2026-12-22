@@ -91,7 +91,8 @@ interface Level {
   hierarchy?: true;
 }
 
-const level = (clause: Clause, paren?: Paren): Level => ({ clause, ...(paren ? { paren } : {}), query: false, target: false, item: false, changed: false, write: false, itemEnd: -1, cases: 0 });
+/** Made for every parenthesis: a plain literal, since a spread is several times slower. */
+const level = (clause: Clause, paren?: Paren): Level => ({ clause, paren, query: false, target: false, item: false, changed: false, write: false, itemEnd: -1, cases: 0 });
 
 const NILADIC: ReadonlySet<string> = new Set([...SYS_FUNCTIONS].flatMap(([name, entries]) => (entries.some((f) => f.kind === 'niladic') ? [name] : [])));
 

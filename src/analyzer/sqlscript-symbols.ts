@@ -373,9 +373,8 @@ export function normalizeSqlScriptName(tok: Token): string {
   return tok.text.toUpperCase();
 }
 
-/** The code tokens of `table` outside the bodies of R and GraphScript routines. */
-export function sqlCodeTokens(table: SqlScriptSymbolTable): Token[] {
-  const { text, tokens } = table;
+/** The code tokens of `tokens`, those of `text`, outside the bodies of R and GraphScript routines. */
+export function sqlCodeTokens({ text, tokens }: { readonly text: string; readonly tokens: readonly Token[] }): Token[] {
   const bodies = /\bLANGUAGE\s+(?:R|RLANG|GRAPH)\b/i.test(text) ? foreignBodySpans(text) : [];
   let b = 0;
   return tokens.filter((t) => {
