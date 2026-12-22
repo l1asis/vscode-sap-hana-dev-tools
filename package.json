@@ -2323,13 +2323,13 @@
         },
         {
           "command": "hanasql.showInDatabaseDiagram",
-          "when": "editorLangId =~ /^(hanasql|hdbtable|hdbmigrationtable|hdbdropcreatetable|hdbvirtualtable|hdbview|hdbprojectionview|calculationview|hdbcalculationview|hdbtabletype|hdbstructure|hdbcds|hdbdd)$/"
+          "when": "editorLangId =~ /^(hanasql|hdbtable|hdbmigrationtable|hdbdropcreatetable|hdbvirtualtable|hdbview|hdbprojectionview|calculationview|hdbcalculationview|hdbtabletype|hdbstructure|hdbcds|hdbdd|hdbprocedure|hdbfunction|hdbtablefunction|hdbscalarfunction|hdblibrary)$/"
         }
       ],
       "editor/context": [
         {
           "command": "hanasql.showInDatabaseDiagram",
-          "when": "editorLangId =~ /^(hanasql|hdbtable|hdbmigrationtable|hdbdropcreatetable|hdbvirtualtable|hdbview|hdbprojectionview|calculationview|hdbcalculationview|hdbtabletype|hdbstructure|hdbcds|hdbdd)$/",
+          "when": "editorLangId =~ /^(hanasql|hdbtable|hdbmigrationtable|hdbdropcreatetable|hdbvirtualtable|hdbview|hdbprojectionview|calculationview|hdbcalculationview|hdbtabletype|hdbstructure|hdbcds|hdbdd|hdbprocedure|hdbfunction|hdbtablefunction|hdbscalarfunction|hdblibrary)$/",
           "group": "navigation@90"
         }
       ],
@@ -2346,7 +2346,7 @@
         },
         {
           "command": "hanasql.showInDatabaseDiagram",
-          "when": "!explorerResourceIsFolder && resourceLangId =~ /^(hanasql|hdbtable|hdbmigrationtable|hdbdropcreatetable|hdbvirtualtable|hdbview|hdbprojectionview|calculationview|hdbcalculationview|hdbtabletype|hdbstructure|hdbcds|hdbdd)$/",
+          "when": "!explorerResourceIsFolder && resourceLangId =~ /^(hanasql|hdbtable|hdbmigrationtable|hdbdropcreatetable|hdbvirtualtable|hdbview|hdbprojectionview|calculationview|hdbcalculationview|hdbtabletype|hdbstructure|hdbcds|hdbdd|hdbprocedure|hdbfunction|hdbtablefunction|hdbscalarfunction|hdblibrary)$/",
           "group": "7_modification@93"
         },
         {

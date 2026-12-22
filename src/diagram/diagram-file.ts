@@ -4,15 +4,17 @@
  * workspace schema index, and applies the edits of the diagram. Pure: imports no `vscode` API.
  * Spec: docs/specs/diagnostics/database-diagram-file.md.
  */
-import type { ModelRelationKind } from '../analyzer/schema-index';
 import {
+  DEFAULT_NODE_KINDS,
   NODE_KINDS,
   RELATION_KINDS,
+  isCodeRelation,
   outsideWorkspace,
   selectDiagram,
   type Diagram,
   type DiagramNode,
   type DiagramNodeKind,
+  type DiagramRelationKind,
   type DiagramScope,
   type SchemaGraph,
 } from './database-diagram';
@@ -50,8 +52,11 @@ export type ParsedDiagramFile = { readonly file: DiagramFile; readonly readOnly?
 /** The object kinds of the first format: a file of that format named every one of them that it showed (§2.3). */
 const FIRST_FORMAT_KINDS: readonly DiagramNodeKind[] = ['table', 'view', 'tableType', 'function', 'external'];
 
-/** Every kind and relation, no folder and no name (`database-diagram.md` §3.2). */
-export const defaultFilter = (): DiagramFilter => ({ folder: '', name: '', kinds: [...NODE_KINDS], relations: [...RELATION_KINDS] });
+/** The kinds that a file has to name to show them: those of the first format, and `routine`, unchecked by default (§2.3). */
+const NAMED_KINDS: readonly DiagramNodeKind[] = [...FIRST_FORMAT_KINDS, 'routine'];
+
+/** The data model with every relation, no folder and no name (`database-diagram.md` §3.2). */
+export const defaultFilter = (): DiagramFilter => ({ folder: '', name: '', kinds: [...DEFAULT_NODE_KINDS], relations: [...RELATION_KINDS] });
 
 /** A file of a diagram that nobody arranged yet. */
 export function emptyDiagramFile(filter: DiagramFilter = defaultFilter(), focus?: readonly string[]): DiagramFile {
@@ -92,15 +97,17 @@ export function parseDiagramFile(text: string): ParsedDiagramFile {
   const f = isRecord(data.filter) ? data.filter : {};
   const kinds = strings(f.kinds)?.filter((k): k is DiagramNodeKind => (NODE_KINDS as readonly string[]).includes(k));
   const unchecked = strings(f.unchecked) ?? [];
-  const relations = strings(f.relations)?.filter((k): k is ModelRelationKind => (RELATION_KINDS as readonly string[]).includes(k));
+  const relations = strings(f.relations)?.filter((k): k is DiagramRelationKind => (RELATION_KINDS as readonly string[]).includes(k));
+  // a file without `routine` was written before the relations of the code existed
+  const beforeCode = !kinds?.includes('routine') && !unchecked.includes('routine');
   const filter: DiagramFilter = {
     folder: typeof f.folder === 'string' ? f.folder : '',
     name: typeof f.name === 'string' ? f.name : '',
     // a kind the file does not name is unchecked, unless the extension added it after the first format
     kinds: kinds
-      ? NODE_KINDS.filter((k) => kinds.includes(k) || (!unchecked.includes(k) && !FIRST_FORMAT_KINDS.includes(k)))
-      : [...NODE_KINDS],
-    relations: relations ? RELATION_KINDS.filter((k) => relations.includes(k)) : [...RELATION_KINDS],
+      ? NODE_KINDS.filter((k) => kinds.includes(k) || (!unchecked.includes(k) && !NAMED_KINDS.includes(k)))
+      : [...DEFAULT_NODE_KINDS],
+    relations: relations ? RELATION_KINDS.filter((k) => relations.includes(k) || (beforeCode && isCodeRelation(k))) : [...RELATION_KINDS],
   };
   const objects = new Map<string, SavedObject>();
   if (isRecord(data.objects)) for (const k of Object.keys(data.objects).sort(byCodeUnits)) objects.set(k, savedObject(data.objects[k]));

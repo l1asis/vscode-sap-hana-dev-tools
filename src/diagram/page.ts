@@ -2,8 +2,7 @@
  * The page of the database diagram webview (docs/specs/diagnostics/database-diagram.md §4.1): the toolbar, the SVG
  * with its line markers, and the scripts. Pure: the panel passes the webview's URIs, the tests a page of their own.
  */
-import type { ModelRelationKind } from '../analyzer/schema-index';
-import { NODE_KINDS, RELATION_KINDS, type DiagramNodeKind } from './database-diagram';
+import { DEFAULT_NODE_KINDS, NODE_KINDS, RELATION_KINDS, isCodeRelation, type DiagramNodeKind, type DiagramRelationKind } from './database-diagram';
 
 /** The bundled layout script (`scripts/build-diagram-layout.js`), in the extension. */
 export const LAYOUT_PATH = 'out/src/diagram/webview/layout-bundle.js';
@@ -26,17 +25,22 @@ const KIND_LABELS: Readonly<Record<DiagramNodeKind, string>> = {
   view: 'Views',
   tableType: 'Table types',
   function: 'Table functions',
+  routine: 'Routines',
   systemView: 'System views',
   external: 'External',
 };
 /** A small box with the stripe and border of the boxes of a kind (§3.2), drawn by the classes of the boxes. */
 const kindSwatch = (k: DiagramNodeKind): string =>
   `<svg class="swatch kind-${k}" width="16" height="12" aria-hidden="true"><rect class="node-body" x="0.5" y="0.5" width="15" height="11" rx="2"/><path class="node-stripe" d="M0.5,2.5 a2,2 0 0 1 2,-2 h11 a2,2 0 0 1 2,2 v1 h-15 z"/></svg>`;
-const RELATION_LABELS: Readonly<Record<ModelRelationKind, string>> = {
+const RELATION_LABELS: Readonly<Record<DiagramRelationKind, string>> = {
   'foreign-key': 'Foreign keys',
   'managed-association': 'Managed associations',
   'unmanaged-association': 'Unmanaged associations',
   'view-source': 'View sources',
+  reads: 'Reads',
+  writes: 'Writes',
+  calls: 'Calls',
+  'parameter-type': 'Parameter types',
 };
 
 export interface PageOptions {
@@ -51,10 +55,10 @@ export interface PageOptions {
 /** The page of the webview (§4.1): a strict CSP, local scripts with a nonce, a worker from a `blob:` URL. */
 export function diagramPage({ cspSource, nonce: n, resource }: PageOptions): string {
   const layout = resource(LAYOUT_PATH);
-  const kinds = NODE_KINDS.map((k) => `<label><input type="checkbox" value="${k}" checked>${kindSwatch(k)}${KIND_LABELS[k]}</label>`).join('');
+  const kinds = NODE_KINDS.map((k) => `<label><input type="checkbox" value="${k}"${DEFAULT_NODE_KINDS.includes(k) ? ' checked' : ''}>${kindSwatch(k)}${KIND_LABELS[k]}</label>`).join('');
   const relations = RELATION_KINDS.map(
     (k) =>
-      `<label><input type="checkbox" value="${k}" checked><svg class="swatch" width="22" height="8" aria-hidden="true"><line class="rel-${k}" x1="1" y1="4" x2="21" y2="4"/></svg>${RELATION_LABELS[k]}</label>`
+      `<label><input type="checkbox" value="${k}" checked${isCodeRelation(k) ? ' class="code" disabled' : ''}><svg class="swatch" width="22" height="8" aria-hidden="true"><line class="rel-${k}" x1="1" y1="4" x2="21" y2="4"/></svg>${RELATION_LABELS[k]}</label>`
   ).join('');
   return `<!DOCTYPE html>
 <html lang="en">
@@ -125,6 +129,10 @@ export function diagramPage({ cspSource, nonce: n, resource }: PageOptions): str
       <marker id="end-managed" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto"><path class="marker-managed" d="M1,1 L11,6 L1,11"/></marker>
       <marker id="end-unmanaged" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto"><path class="marker-unmanaged" d="M1,1 L11,6 L1,11 z"/></marker>
       <marker id="end-view" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path class="marker-view" d="M1,1 L9,5 L1,9"/></marker>
+      <marker id="end-reads" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path class="marker-reads" d="M1,1 L9,5 L1,9"/></marker>
+      <marker id="end-writes" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto"><path class="marker-writes" d="M1,1 L11,6 L1,11 z"/></marker>
+      <marker id="end-calls" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path class="marker-calls" d="M1,1 L9,5 L1,9"/></marker>
+      <marker id="end-parameter-type" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path class="marker-parameter-type" d="M1,1 L9,5 L1,9"/></marker>
       <marker id="start-composition" viewBox="0 0 16 10" refX="1" refY="5" markerWidth="16" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto"><path class="marker-composition" d="M1,5 L8,1 L15,5 L8,9 z"/></marker>
     </defs>
     <g id="viewport"><g id="groups"></g><g id="edges"></g><g id="nodes"></g></g>

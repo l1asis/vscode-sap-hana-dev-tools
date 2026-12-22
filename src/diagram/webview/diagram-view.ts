@@ -4,8 +4,7 @@
  * what the user does to the extension. Runs in the webview, not in Node.js: it imports types only, and the page
  * defines `exports` for the module marker that the compiler writes.
  */
-import type { ModelRelationKind } from '../../analyzer/schema-index';
-import type { Diagram, DiagramEdge, DiagramNodeKind, RelationEnd, ShownNode } from '../database-diagram';
+import type { Diagram, DiagramEdge, DiagramNodeKind, DiagramRelationKind, RelationEnd, ShownNode } from '../database-diagram';
 import type { BoxPick, Frame, LayoutInput, LayoutModule, LayoutResult, LayoutTrunk, Point, Size } from '../layout';
 import type { BoxAnchor, ColumnsChoice, DiagramArrangement, DiagramEdit, DiagramFilter, DiagramStyle, FromWebview, ToWebview } from '../protocol';
 
@@ -43,7 +42,7 @@ interface Box {
   readonly width: number;
   readonly height: number;
   readonly rows: number;
-  /** A long list that shows its first columns, or a system view that shows none (§4.3). */
+  /** A long list that shows its first columns, or a system view or routine that shows none (§4.3). */
   readonly collapsed: boolean;
   readonly markers: number;
   /** The columns the user chose to show. */
@@ -94,6 +93,12 @@ interface DrawnBox {
   /** How far Alt+Arrow moves a box, and Alt+Shift+Arrow. */
   const NUDGE = 10;
   const FINE_NUDGE = 1;
+  /** A click on the header of a routine waits so long for the second click of a double-click (§4.6). */
+  const DOUBLE_CLICK_MS = 300;
+  /** The mark of a routine that builds SQL at run time (§4.3), its height and the room at its sides. */
+  const BUILT_SQL = 'dynamic SQL';
+  const MARK_HEIGHT = 14;
+  const MARK_PAD = 5;
 
   const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
   const canvas = $<HTMLDivElement>('canvas');
@@ -248,7 +253,7 @@ interface DrawnBox {
 
   const detailText = (n: ShownNode): string => [n.detail, n.schema, n.namespace].filter((p) => !!p).join(' · ');
   const markerText = (c: ShownNode['columns'][number]): string =>
-    [c.key ? 'PK' : '', c.foreignKey ? 'FK' : '', c.notNull && !c.key ? 'NN' : ''].filter((m) => m).join(' ');
+    [c.mode ?? '', c.key ? 'PK' : '', c.foreignKey ? 'FK' : '', c.notNull && !c.key ? 'NN' : ''].filter((m) => m).join(' ');
 
   /** A box for an object of the file that the index does not hold (`database-diagram-file.md` §3.3). */
   const missingNode = (id: string, key: string): ShownNode => ({
@@ -263,10 +268,28 @@ interface DrawnBox {
     hidden: 0,
   });
 
-  /** A box whose columns open and close (§4.3): a long list, or a system view with columns. */
-  const foldable = (n: ShownNode): boolean => n.columns.length > COLLAPSE_OVER || (n.kind === 'systemView' && n.columns.length > 0);
-  /** The columns a closed box shows: the first of a long list, none of a system view. */
-  const firstRows = (n: ShownNode): number => (n.kind === 'systemView' ? 0 : COLLAPSED_ROWS);
+  /** A box that starts with its header and a `▸` row, and that its header opens and closes (§4.3, §4.6). */
+  const startsClosed = (n: ShownNode): boolean => n.kind === 'systemView' || n.kind === 'routine';
+  /** A box whose columns open and close (§4.3): a long list, or a system view or routine with rows. */
+  const foldable = (n: ShownNode): boolean => n.columns.length > COLLAPSE_OVER || (startsClosed(n) && n.columns.length > 0);
+  /** The columns a closed box shows: the first of a long list, none of a system view or routine. */
+  const firstRows = (n: ShownNode): number => (startsClosed(n) ? 0 : COLLAPSED_ROWS);
+  /** What the rows of a box are. */
+  const rowWord = (n: ShownNode): string => n.rows ?? 'column';
+  /** The width of the mark of SQL built at run time. */
+  const markWidth = (): number => widthOf(BUILT_SQL, fonts.marker) + 2 * MARK_PAD;
+  /** The type of a row as the box shows it (§4.3): a routine's without a column list, and its end when it is wider than `room`. */
+  const typeText = (n: ShownNode, type: string, room = Infinity): string => {
+    if (!n.rows) return type;
+    const short = type.replace(/^TABLE\s*\(.*$/is, 'TABLE (…)');
+    if (widthOf(short, fonts.type) <= room) return short;
+    let from = 1;
+    while (from < short.length && widthOf(`…${short.slice(from)}`, fonts.type) > room) from++;
+    return `…${short.slice(from)}`;
+  };
+  /** A line without a cardinality, with an arrowhead at the object it leads to: a view source or a relation of the code (§4.4). */
+  const isDependency = (e: DiagramEdge): boolean => e.kind !== 'foreign-key' && e.kind !== 'managed-association' && e.kind !== 'unmanaged-association';
+  const arrowOf = (e: DiagramEdge): string => `url(#end-${e.kind === 'view-source' ? 'view' : e.kind})`;
 
   /** The columns a box shows (§4.3): all, none, or its first ones. */
   const shownColumns = (n: ShownNode, choice: ColumnsChoice | undefined): ShownNode['columns'] =>
@@ -278,10 +301,10 @@ interface DrawnBox {
     const add = (n: ShownNode, missing: boolean): void => {
       const choice = arrangement.columns[n.id];
       const shown = shownColumns(n, choice);
-      let width = Math.max(widthOf(n.label, fonts.title) + (n.hidden > 0 ? 44 : 0), widthOf(detailText(n), fonts.detail));
+      let width = Math.max(widthOf(n.label, fonts.title) + (n.hidden > 0 ? 44 : 0), widthOf(detailText(n), fonts.detail) + (n.dynamicSql ? markWidth() + 10 : 0));
       // the marker column is as wide as the widest markers of the box
       const markers = Math.max(0, ...shown.map((c) => (markerText(c) ? widthOf(markerText(c), fonts.marker) + MARKER_GAP : 0)));
-      for (const c of shown) width = Math.max(width, markers + widthOf(c.name, fonts.name) + 18 + widthOf(c.type, fonts.type));
+      for (const c of shown) width = Math.max(width, markers + widthOf(c.name, fonts.name) + 18 + widthOf(typeText(n, c.type), fonts.type));
       const open = choice !== 'none';
       const extra = (open && foldable(n) ? 1 : 0) + (open && n.kind !== 'external' && !n.columnsComplete ? 1 : 0);
       const rows = shown.length + extra;
@@ -329,8 +352,8 @@ interface DrawnBox {
         const w = e.label ? widthOf(e.label, fonts.detail) + 10 : 0;
         const start = endSize(e.ends?.source);
         const end = endSize(e.ends?.target);
-        // a view's source and a condition of more than equal columns meet the box
-        const columns = e.kind !== 'view-source' && e.pairsComplete !== false;
+        // a dependency and a condition of more than equal columns meet the box
+        const columns = !isDependency(e) && e.pairsComplete !== false;
         const source = columns ? portOf(e.from, e.sourceColumns) : undefined;
         const target = columns ? portOf(e.to, e.targetColumns) : undefined;
         return {
@@ -341,7 +364,7 @@ interface DrawnBox {
           height: e.label ? 16 : 0,
           ...(start ? { startLabel: start } : {}),
           ...(end ? { endLabel: end } : {}),
-          ...(cardinality === 'symbols' && e.kind !== 'view-source' ? { bothHeads: true as const } : {}),
+          ...(cardinality === 'symbols' && !isDependency(e) ? { bothHeads: true as const } : {}),
           ...(source !== undefined || target !== undefined
             ? { ports: { ...(source !== undefined ? { source } : {}), ...(target !== undefined ? { target } : {}) } }
             : {}),
@@ -454,23 +477,23 @@ interface DrawnBox {
     el('path', { class: 'edge-hit', d: draw(route.points) }, g);
     const line = el('path', { class: 'edge-line', d: draw(route.branch ?? route.points) }, g);
     // a view reads its source: a dependency, with an arrow; the relations of ER show their cardinality instead
-    if (e.kind === 'view-source' && route.endMark) {
+    if (isDependency(e) && route.endMark) {
       // at a shared end the arrowhead sits where the mark of the branch starts, pointing to the box
       const { at, toward } = route.endMark;
-      el('path', { class: 'mark-anchor', d: `M${toward.x},${toward.y} L${at.x},${at.y}`, 'marker-end': 'url(#end-view)' }, g);
-    } else if (e.kind === 'view-source') line.setAttribute('marker-end', 'url(#end-view)');
+      el('path', { class: 'mark-anchor', d: `M${toward.x},${toward.y} L${at.x},${at.y}`, 'marker-end': arrowOf(e) }, g);
+    } else if (isDependency(e)) line.setAttribute('marker-end', arrowOf(e));
     if (e.composition && route.startMark) {
       // at a shared end the diamond sits where the mark of the branch starts
       const { at, toward } = route.startMark;
       el('path', { class: 'mark-anchor', d: `M${at.x},${at.y} L${toward.x},${toward.y}`, 'marker-start': 'url(#start-composition)' }, g);
     } else if (e.composition) line.setAttribute('marker-start', 'url(#start-composition)');
     const p = corners(route.points);
-    if (e.kind !== 'view-source' && cardinality === 'symbols' && p.length >= 2) {
+    if (!isDependency(e) && cardinality === 'symbols' && p.length >= 2) {
       const [start, end] = [route.startMark, route.endMark];
       drawSymbol(e.ends?.source, start?.at ?? p[0], start?.toward ?? p[1], e.composition ? COMPOSITION_ROOM : 0, g);
       drawSymbol(e.ends?.target, end?.at ?? p[p.length - 1], end?.toward ?? p[p.length - 2], 0, g);
     }
-    if (e.kind !== 'view-source' && cardinality === 'text') {
+    if (!isDependency(e) && cardinality === 'text') {
       for (const [end, at] of [[e.ends?.source, route.startLabel], [e.ends?.target, route.endLabel]] as const) {
         if (end && at) text(end.text, { class: 'end-label', x: at.x, y: at.y + 4, 'text-anchor': 'middle' }, g);
       }
@@ -511,6 +534,9 @@ interface DrawnBox {
     text(name, { class: 'group-name', x: frame.x + 12, y: frame.y + 17 }, title);
   }
 
+  /** The click on a header that waits for the second click of a double-click. */
+  let opening: number | undefined;
+
   function drawNode(id: string, at: Point): void {
     const box = boxes.get(id)!;
     const n = box.node;
@@ -528,7 +554,7 @@ interface DrawnBox {
       'aria-label',
       box.missing
         ? `${n.fullName}, not in the workspace`
-        : `${n.fullName}, ${detailText(n)}, ${n.columns.length} columns${box.choice === 'none' ? ' collapsed' : ''}${n.hidden > 0 ? `, ${n.hidden} related objects not shown` : ''}`
+        : `${n.fullName}, ${detailText(n)}, ${n.columns.length} ${rowWord(n)}s${box.choice === 'none' ? ' collapsed' : ''}${n.dynamicSql ? ', builds SQL at run time' : ''}${n.hidden > 0 ? `, ${n.hidden} related objects not shown` : ''}`
     );
     el('rect', { class: 'node-body', width: box.width, height: box.height, rx: 4 }, g);
     el('path', { class: 'node-stripe', d: `M0,4 a4,4 0 0 1 4,-4 h${box.width - 8} a4,4 0 0 1 4,4 v0 h-${box.width} z` }, g);
@@ -537,11 +563,21 @@ interface DrawnBox {
     el('rect', { class: 'hit', width: box.width, height: HEADER_HEIGHT }, header);
     text(n.label, { class: 'node-title', x: PAD, y: 20 }, header);
     text(detailText(n), { class: 'node-detail', x: PAD, y: 35 }, header);
+    if (n.dynamicSql) {
+      const w = markWidth();
+      const mark = el('g', { class: 'built-sql', transform: `translate(${box.width - w - 6},24)` }, header);
+      tooltip('Builds SQL at run time: the objects it uses are not all known.', mark);
+      el('rect', { width: w, height: MARK_HEIGHT, rx: 3 }, mark);
+      text(BUILT_SQL, { class: 'col-marker', x: MARK_PAD, y: 10 }, mark);
+    }
     header.addEventListener('click', (ev) => {
+      window.clearTimeout(opening);
       if (ev.detail >= 2) return;
+      if (!startsClosed(n) || !foldable(n)) post({ type: 'open', id, preview: true });
       // a system view has no file to show: its header opens and closes its columns (§4.6)
-      if (n.kind === 'systemView' && foldable(n)) toggleAllColumns(id);
-      else post({ type: 'open', id, preview: true });
+      else if (!n.file) toggleAllColumns(id);
+      // a double-click opens the file of a routine, and changes no rows
+      else opening = window.setTimeout(() => toggleAllColumns(id), DOUBLE_CLICK_MS);
     });
 
     if (n.hidden > 0) {
@@ -569,11 +605,12 @@ interface DrawnBox {
     let rowY = HEADER_HEIGHT + 4;
     for (const c of shown) {
       const row = el('g', { class: 'row', transform: `translate(0,${rowY})`, 'data-column': c.name }, g);
-      tooltip(`${c.name} ${c.type}${c.key ? ', primary key' : ''}${c.foreignKey ? ', foreign key' : ''}${c.notNull && !c.key ? ', NOT NULL' : ''}`, row);
+      tooltip(`${c.name} ${c.mode ? `${c.mode} ` : ''}${c.type}${c.key ? ', primary key' : ''}${c.foreignKey ? ', foreign key' : ''}${c.notNull && !c.key ? ', NOT NULL' : ''}`, row);
       el('rect', { class: 'hit', width: box.width, height: ROW_HEIGHT }, row);
       text(markerText(c), { class: 'col-marker', x: PAD, y: 13 }, row);
       text(c.name, { class: `col-name${c.key ? ' key' : ''}`, x: PAD + box.markers, y: 13 }, row);
-      text(c.type, { class: 'col-type', x: box.width - PAD, y: 13, 'text-anchor': 'end' }, row);
+      const room = n.rows ? box.width - 2 * PAD - box.markers - widthOf(c.name, fonts.name) - 18 : undefined;
+      text(typeText(n, c.type, room), { class: 'col-type', x: box.width - PAD, y: 13, 'text-anchor': 'end' }, row);
       row.addEventListener('click', (ev) => {
         if (ev.detail < 2) post({ type: 'open', id, column: c.name, preview: true });
       });
@@ -583,7 +620,7 @@ interface DrawnBox {
       const more = el('g', { class: 'row more', transform: `translate(0,${rowY})`, role: 'button' }, g);
       el('rect', { class: 'hit', width: box.width, height: ROW_HEIGHT }, more);
       const rest = n.columns.length - firstRows(n);
-      text(box.collapsed ? `▸ ${rest} ${firstRows(n) > 0 ? 'more ' : ''}column${rest === 1 ? '' : 's'}` : '▴ fewer columns', { x: PAD, y: 13 }, more);
+      text(box.collapsed ? `▸ ${rest} ${firstRows(n) > 0 ? 'more ' : ''}${rowWord(n)}${rest === 1 ? '' : 's'}` : `▴ fewer ${rowWord(n)}s`, { x: PAD, y: 13 }, more);
       more.addEventListener('click', (ev) => {
         ev.stopPropagation();
         toggleAllColumns(id, true);
@@ -592,7 +629,7 @@ interface DrawnBox {
     }
     if (n.kind !== 'external' && !n.columnsComplete) {
       const row = el('g', { class: 'row incomplete', transform: `translate(0,${rowY})` }, g);
-      text(n.columns.length > 0 ? '… columns not known' : 'columns not known', { x: PAD, y: 13 }, row);
+      text(`${n.columns.length > 0 ? '… ' : ''}${rowWord(n)}s not known`, { x: PAD, y: 13 }, row);
     }
     return g;
   }
@@ -669,7 +706,7 @@ interface DrawnBox {
     showTools();
   }
 
-  /** All columns of a long list or a system view, or its first ones again (§4.3). */
+  /** All rows of a long list, a system view or a routine, or its first ones again (§4.3). */
   function toggleAllColumns(id: string, fromRow = false): void {
     focusedId = id;
     const box = boxes.get(id);
@@ -1240,7 +1277,7 @@ interface DrawnBox {
         folder: folderInput.value.trim(),
         name: nameInput.value.trim(),
         kinds: checked<DiagramNodeKind>('kinds'),
-        relations: checked<ModelRelationKind>('relations'),
+        relations: checked<DiagramRelationKind>('relations'),
       },
     });
   };
@@ -1251,6 +1288,14 @@ interface DrawnBox {
       typing = window.setTimeout(sendFilter, 300);
     });
   }
+  /** The relations of the code show only with the routines (§3.2): their checkboxes keep their state meanwhile. */
+  const showCodeRelations = (): void => {
+    const code = checked<DiagramNodeKind>('kinds').includes('routine');
+    for (const c of document.querySelectorAll<HTMLInputElement>('#relations input.code')) {
+      c.disabled = !code;
+      c.parentElement!.title = code ? '' : 'Shown while Routines is checked';
+    }
+  };
   for (const box of document.querySelectorAll<HTMLInputElement>('#kinds input, #relations input')) box.addEventListener('change', sendFilter);
 
   // the buttons go when the diagram is drawn: the diagram takes the focus
@@ -1452,7 +1497,8 @@ interface DrawnBox {
       })
     );
     for (const c of document.querySelectorAll<HTMLInputElement>('#kinds input')) c.checked = f.kinds.includes(c.value as DiagramNodeKind);
-    for (const c of document.querySelectorAll<HTMLInputElement>('#relations input')) c.checked = f.relations.includes(c.value as ModelRelationKind);
+    for (const c of document.querySelectorAll<HTMLInputElement>('#relations input')) c.checked = f.relations.includes(c.value as DiagramRelationKind);
+    showCodeRelations();
     $('scope-filters').hidden = focus;
     $('workspace').hidden = !focus;
     $('reset').hidden = !expanded;
