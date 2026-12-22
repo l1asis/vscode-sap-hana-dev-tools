@@ -1,4 +1,4 @@
-import { tokenize, Token } from './tokenizer';
+import { isUnclosed, tokenize, Token } from './tokenizer';
 import * as K from './keywords';
 import {
   CaseMode,
@@ -363,7 +363,9 @@ class Layout {
     const up = tok.text.toUpperCase();
     const prevT = this.prevSrc(i);
     const nextT = this.nextCode(i);
-    const dotAdj = (prevT && prevT.text === '.') || (nextT && nextT.text === '.');
+    // a `;` that `trailingSemicolon: add` put before the word separates it from the dot
+    const afterDot = prevT?.text === '.' && this.prevCode?.t !== ';';
+    const dotAdj = afterDot || (nextT && nextT.text === '.');
     let cls: WordClass = 'ident';
     if (!dotAdj) {
       const nextParen = !!nextT && nextT.text === '(';
@@ -436,7 +438,7 @@ class Layout {
         const prevT = this.prevSrc(i);
         const nextT = this.nextCode(i);
         const dotAdj = (prevT && prevT.text === '.') || (nextT && nextT.text === '.');
-        if (o.identifierQuotes === 'removeUnnecessary' && /^[A-Z_][A-Z0-9_]*$/.test(inner) && !K.PROTECTED.has(inner) && !dotAdj) {
+        if (o.identifierQuotes === 'removeUnnecessary' && !isUnclosed(tok) && /^[A-Z_][A-Z0-9_]*$/.test(inner) && !K.PROTECTED.has(inner) && !dotAdj) {
           return { t: this.caseOf(inner, o.identifierCase), k: 'word', cls: 'ident', up: inner, srcSp: tok.wsBefore };
         }
         return { t: tok.text, k: 'qident', srcSp: tok.wsBefore };
@@ -879,12 +881,14 @@ class Layout {
   comment(tok: Token): void {
     const isLine = tok.type === 'lineComment';
     const standalone = tok.nlBefore > 0 || this.lines.length === 0 || (this.lastTok === null && !this.cur);
+    // the line break after an unclosed comment is layout, not text: it would grow with every pass
+    const text = this.commentText(isUnclosed(tok) ? tok.text.trimEnd() : tok.text, isLine);
     const tk: LayoutCommentToken = {
-      t: this.commentText(tok.text, isLine),
+      t: text,
       k: 'comment',
       comment: true,
       srcSp: true,
-      multi: tok.text.includes('\n'),
+      multi: text.includes('\n'),
     };
 
     if (standalone) {
@@ -1669,7 +1673,8 @@ class Layout {
   finish(): void {
     const o = this.o;
     const st = this.stmt;
-    if (!this.fragment && o.trailingSemicolon === 'add' && st && !this.atStmtStart && st.count > 0 && this.lastTok && this.lastTok.t !== ';' && !st.hdiRoot && !this.lacksBody(st, this.t.length) && this.frames.length >= 1) {
+    const last = this.t[this.t.length - 1];
+    if (!this.fragment && o.trailingSemicolon === 'add' && !isUnclosed(last) && st && !this.atStmtStart && st.count > 0 && this.lastTok && this.lastTok.t !== ';' && !st.hdiRoot && !this.lacksBody(st, this.t.length) && this.frames.length >= 1) {
       this.syntheticSemi();
     }
     if (!this.fragment && o.trailingSemicolon === 'remove') {

@@ -499,6 +499,29 @@ function isCommentToken(t: Token): t is CommentToken {
   return t.type === 'lineComment' || t.type === 'blockComment';
 }
 
+/**
+ * Whether `t` is never closed and so runs to the end of the text: a string, a quoted identifier, a block comment or
+ * a `hanasql-format off` region. Whatever is written after it becomes part of it.
+ */
+export function isUnclosed(t: Token): boolean {
+  switch (t.type) {
+    case 'string':
+    case 'qident': {
+      const quote = t.type === 'string' ? "'" : '"';
+      const body = t.text.slice(t.text.indexOf(quote) + 1);
+      return !body.replaceAll(quote + quote, '').endsWith(quote);
+    }
+    case 'blockComment':
+      return t.text.length < 4 || !t.text.endsWith('*/');
+    case 'raw': {
+      const last = tokenize(t.text, { collapseFormatOff: false }).pop();
+      return !last || !isCommentToken(last) || !ON_RE.test(last.text);
+    }
+    default:
+      return false;
+  }
+}
+
 /** Replace "-- hanasql-format off" ... "-- hanasql-format on" regions by one raw token. */
 function collapseFormatOff(tokens: readonly Token[], text: string): Token[] {
   const out: Token[] = [];
