@@ -159,6 +159,9 @@ BEGIN
   END;
 END;
 
+-- @case clause after the END of an SQL FUNCTION
+SELECT a FROM SQL FUNCTION RETURNS TABLE (a INTEGER) BEGIN RETURN SELECT 1 AS a FROM dummy; END WHERE a > 0;
+
 -- @case audit policy with an EXCEPT list
 CREATE AUDIT POLICY watch_reads AUDITING ALL SELECT ON sales.orders EXCEPT FOR "REPORT_USER" LEVEL INFO;
 

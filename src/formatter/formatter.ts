@@ -165,6 +165,10 @@ interface StatementState {
    * while `ON` / `ESCAPE` / `LIKE` / `NOT LIKE` start lines, `condition` after `WHERE` / `CONDITION PROVIDER`.
    */
   filter: 'header' | 'clauses' | 'condition' | null;
+  /** `SQL FUNCTION` was read: the next `BEGIN` opens its block (§6.2). */
+  sqlFunction: boolean;
+  /** `END` of an `SQL FUNCTION` block: the query may go on after it (§8.3). */
+  inQuery: boolean;
   /** Set by the `END` of a `BEGIN` block: where the statement after this one starts. */
   resume: Indent | null;
 }
@@ -190,6 +194,8 @@ interface BlockState {
   opener?: Opener;
   hdrOpen?: boolean;
   hdiRoot?: boolean;
+  /** `BEGIN` of an `SQL FUNCTION`. */
+  inQuery?: boolean;
 }
 
 type LastEndState = 'start' | 'stmtEnd' | 'blockOpen';
@@ -294,6 +300,8 @@ class Layout {
   private nextOpener: Opener | null = null;
   private nextBlank: number;
   private readonly blocks: BlockState[];
+  /** For each open `SQL FUNCTION` block inside parentheses, which is not in `blocks`: the number of `blocks` around it. */
+  private readonly parenBlocks: number[] = [];
   private frames: Frame[];
   private stmt: StatementState | null;
   private atStmtStart: boolean;
@@ -421,12 +429,24 @@ class Layout {
       if (st.alterSystem && (up === 'SYSTEM' || K.SYSTEM_WORDS.has(up))) cls = 'keyword';
       else if (st.count <= 6 && (STMT_VERBS.has(st.first) || st.hdiRoot) && K.STATEMENT_NOUNS.has(up)) cls = 'keyword';
       else if ((st.first === 'GRANT' || st.first === 'REVOKE') && K.PRIVILEGE_WORDS.has(up) && this.inPrivilegePlace(st, i)) cls = 'keyword';
+      else if (K.HEADER_ONLY_WORDS.has(up) && this.inHeaderOnly(i, up)) cls = 'keyword';
       else if (st.filter && up === 'PROVIDER' && prevT && prevT.text.toUpperCase() === 'CONDITION') cls = 'keyword';
     }
     const mode = cls === 'keyword' ? this.o.keywordCase : cls === 'function' ? this.o.functionCase : cls === 'type' ? this.o.dataTypeCase : this.o.identifierCase;
     const word: LayoutWordToken = { t: this.caseOf(tok.text, mode), k: 'word', cls, up, srcSp: tok.wsBefore };
     this.words?.set(tok.start, word);
     return word;
+  }
+
+  /** Whether the word at `i` is the `HEADER` or the `INVALID` of `AS HEADER ONLY [ON INVALID]` in a routine header (§7.1). */
+  inHeaderOnly(i: number, up: string): boolean {
+    if (this.blocks.length > 0 || this.frames.length !== 1 || this.frames[0].hasSelect) return false;
+    let j = i;
+    for (const word of up === 'HEADER' ? ['AS'] : ['ON', 'ONLY', 'HEADER', 'AS']) {
+      do j--; while (this.t[j]?.type === 'lineComment' || this.t[j]?.type === 'blockComment');
+      if (this.upOf(this.t[j] ?? null) !== word) return false;
+    }
+    return up !== 'HEADER' || this.upOf(this.nextCode(i)) === 'ONLY';
   }
 
   /**
@@ -638,14 +658,20 @@ class Layout {
     let j = i;
     while (this.t[j]?.text === '@') {
       j = this.nextIndex(this.nextIndex(j));
-      if (this.t[j]?.text !== '(') continue;
-      let depth = 0;
-      do {
-        if (this.t[j].text === '(') depth++;
-        else if (this.t[j].text === ')') depth--;
-        j = this.nextIndex(j);
-      } while (depth > 0 && j < this.t.length);
+      if (this.t[j]?.text === '(') j = this.afterParens(j);
     }
+    return j;
+  }
+
+  /** The index after the `)` that closes the `(` at `i`. */
+  afterParens(i: number): number {
+    let j = i;
+    let depth = 0;
+    do {
+      if (this.t[j].text === '(') depth++;
+      else if (this.t[j].text === ')') depth--;
+      j = this.nextIndex(j);
+    } while (depth > 0 && j < this.t.length);
     return j;
   }
 
@@ -700,6 +726,8 @@ class Layout {
       colsSeen: false,
       insColsSeen: false,
       filter: null,
+      sqlFunction: false,
+      inQuery: false,
       resume: null,
     };
     this.frames = [new Frame('stmt', this.level, undefined, this.pad)];
@@ -738,6 +766,34 @@ class Layout {
     let j = st.bodyStart;
     while (j < end && (this.t[j].type === 'lineComment' || this.t[j].type === 'blockComment' || this.t[j].type === 'raw')) j++;
     return j >= end;
+  }
+
+  /**
+   * Whether the query goes on with the token at `i`, the first one after the `END` of an `SQL FUNCTION` block (§8.3).
+   * A name is an alias, unless it is the target of an assignment.
+   */
+  continuesQuery(i: number): boolean {
+    const tok = this.t[i];
+    if (tok.type === 'punct') return tok.text === ',' || tok.text === ')';
+    if (tok.type !== 'word' && tok.type !== 'qident') return false;
+    let j = this.nextIndex(i);
+    const next = this.t[j]?.text;
+    const up = this.upOf(tok);
+    if (up === 'FOR') {
+      // `FOR <name> IN` and `FOR <name> AS <cursor>` are loops; `FOR UPDATE` and `FOR SYSTEM_TIME AS OF` are clauses
+      j = this.nextIndex(j);
+      const word = this.upOf(this.t[j] ?? null);
+      return word !== 'IN' && (word !== 'AS' || this.upOf(this.nextCode(j)) === 'OF');
+    }
+    if (up === 'WITH') {
+      // `WITH <name> [(<columns>)] AS` starts a statement, `WITH HINT (...)` does not
+      j = this.nextIndex(j);
+      if (this.t[j]?.text === '(') j = this.afterParens(j);
+      return this.upOf(this.t[j] ?? null) !== 'AS';
+    }
+    if (up === 'END' || up === 'ELSE' || up === 'ELSEIF' || up === 'WHEN') return false;
+    if (K.SQL_STATEMENT_STARTERS.has(up) || K.SQLSCRIPT_STATEMENT_STARTERS.has(up)) return false;
+    return next !== '=' && next !== ':=' && next !== '[';
   }
 
   /** In "add" mode, terminate an unterminated statement before the END / ELSE / WHEN at `i`. */
@@ -1021,7 +1077,8 @@ class Layout {
 
     // "END IF" etc. without semicolon followed by something else
     if (this.stmt && this.stmt.kind === 'end' && !isSemi && this.o.trailingSemicolon === 'add' && !this.fragment && this.stmt.count > 0) {
-      this.syntheticSemi();
+      if (this.stmt.inQuery && this.continuesQuery(i)) this.stmt.kind = 'select';
+      else this.syntheticSemi();
     }
 
     if (this.atStmtStart) {
@@ -1084,12 +1141,15 @@ class Layout {
     if (st.kind === 'create' && !st.createKind && OBJ_TYPES.has(up)) st.createKind = up;
     if (up === 'FILTER' && pup === 'STRUCTURED' && st.count <= 2 && this.blocks.length === 0) st.filter = 'header';
 
+    if (up === 'FUNCTION' && pup === 'SQL') st.sqlFunction = true;
+
     // BETWEEN a AND b: that AND is not a logical operator
     if (up === 'BETWEEN') { f.between++; return this.plain(tok, i); }
 
     switch (up) {
       case 'BEGIN':
         if (stmtLevel) return this.doBegin(tok, i);
+        if (st.sqlFunction) this.parenBlocks.push(this.blocks.length);
         break;
 
       case 'END':
@@ -1394,7 +1454,8 @@ class Layout {
     this.emit(tok, i);
     // the body and the `END` are placed from the line of the `BEGIN`, the next statement from this one (§6.2)
     const { level, pad } = this.cur!;
-    this.blocks.push({ kind: 'begin', level, pad, outer: { level: this.level, pad: this.pad }, frame: f, hdiRoot });
+    const outer = this.stmt!.resume ?? { level: this.level, pad: this.pad };
+    this.blocks.push({ kind: 'begin', level, pad, outer, frame: f, hdiRoot, inQuery: this.stmt!.sqlFunction });
     this.level = level;
     this.pad = pad;
     let consumed = 0;
@@ -1420,6 +1481,12 @@ class Layout {
       return 0;
     }
 
+    const nx = this.t[i + 1];
+    let suffix = !!nx && nx.type === 'word' && END_SUFFIXES.has(nx.text.toUpperCase());
+    // the `END` of an `SQL FUNCTION` in parentheses; an `END IF` before it closes a statement of its body
+    const inParens = !suffix && this.blocks.length <= (this.parenBlocks[this.parenBlocks.length - 1] ?? -1);
+    if (inParens) this.parenBlocks.pop();
+
     if (this.frames.length === 1) {
       this.ensureSemiAndRestart(tok, i);
       const nf = this.top()!;
@@ -1433,10 +1500,11 @@ class Layout {
       nf.lineLevel = this.level + 1;
       this.breakLine(this.level);
       this.stmt!.kind = 'end';
+      this.stmt!.inQuery = inParens || !!blk?.inQuery;
+      if (blk?.inQuery) suffix = false; // `END FOR UPDATE`: the word is not part of the `END`
       if (blk && blk.hdiRoot && this.blocks.length === 0) this.stmt!.hdiRoot = true;
       this.emit(tok, i);
-      const nx = this.t[i + 1];
-      if (nx && nx.type === 'word' && END_SUFFIXES.has(nx.text.toUpperCase())) {
+      if (suffix) {
         this.emit(nx, i + 1);
         return 1;
       }
