@@ -2867,7 +2867,7 @@
         "hanasql.analyze.syntax": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Enable offline lexical and structural syntax error diagnostics (`HANA-SYN-*`) across SQL, SQLScript, JSON, CDS, Classic KV, and XSJS artifacts, and the SQLScript checks of writes, declarations, value kinds, literals, `CALL` arguments, function arguments, inserts into table variables and table type names (`HANA-LINT-401` – `413`)."
+          "markdownDescription": "Enable offline lexical and structural syntax error diagnostics (`HANA-SYN-*`) across SQL, SQLScript, JSON, CDS, Classic KV, and XSJS artifacts, and the SQLScript checks of writes, declarations, value kinds, literals, `CALL` arguments, function arguments, inserts into table variables, table type names, returned columns and column names (`HANA-LINT-401` – `416`), and data type sizes in table definitions, routines and `CAST` (`HANA-LINT-417`)."
         },
         "hanasql.targetPlatforms": {
           "type": "array",
