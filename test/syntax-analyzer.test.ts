@@ -931,6 +931,26 @@ test('HANA-SYN-025: missing semicolon between top-level statements', () => {
   reports(`${r}\nCALL q();`, 'CALL', `${r};\nCALL q();`);
 });
 
+test('HANA-SYN-020/025: a CASE in the header of a compound statement does not hide its THEN or DO', () => {
+  const simple = 'CASE WHEN n = 0 THEN 1 ELSE 2 END';
+  const nested = 'CASE WHEN n = CASE n WHEN 1 THEN 1 ELSE 0 END THEN 1 ELSE CASE WHEN n = 2 THEN 3 END END';
+  const loops = (value: string): Array<[string, string]> => [
+    ['WHILE', `WHILE n < ${value} DO\n    n = n + 1;\n  END WHILE;`],
+    ['FOR', `FOR i IN 1..${value} DO\n    n = n + 1;\n  END FOR;`],
+    ['IF', `IF n < ${value} THEN\n    n = n + 1;\n  ELSEIF n = ${value} THEN\n    n = 0;\n  END IF;`],
+  ];
+  const found = (text: string): string[] => syntaxDiags('sql', text).map((d) => `${d.ruleId} ${d.message}`);
+  for (const value of [simple, nested, `(${simple})`, `${simple} + ${nested}`]) {
+    for (const [word, loop] of loops(value)) {
+      const text = (semicolon: string): string => `DO BEGIN\n  DECLARE n INTEGER = 0;\n  n = 1${semicolon}\n  ${loop}\nEND;`;
+      assert.deepEqual(found(text(';')), [], text(';'));
+      assert.deepEqual(found(text('')), [`HANA-SYN-025 Missing ';' at end of preceding statement before '${word}'.`], text(''));
+    }
+  }
+  // The THEN of the CASE is not the one of the IF, which is missing
+  assert.deepEqual(found(`DO BEGIN\n  DECLARE n INTEGER = 0;\n  IF n < ${simple}\n    n = 1;\n  END IF;\nEND;`), ["HANA-SYN-025 Incomplete IF statement: missing 'THEN' after 'END'."]);
+});
+
 test('HANA-SYN-020/025/029: a compound statement after a missing semicolon opens its block', () => {
   const body = (s: string): string => `DO BEGIN\n  DECLARE n INT = 0;\n${s}\nEND;`;
   /** `[rule, token]` of every diagnostic. */
