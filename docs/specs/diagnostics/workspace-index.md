@@ -498,13 +498,13 @@ A procedure, function or library, of its own file or of a script (§2.10), gives
 - **One per kind:** an object that the routine uses several times in the same way gives one relation, at the first place. One that it reads and writes gives both kinds. The relations are in the order of their places.
 - **`written`** is the name as written. `start` and `end` enclose it; where an alias stands for the object they enclose the alias.
 - **Function after `FROM`:** `FROM f(1)` gives `reads` and `calls`. Arguments that start with `PLACEHOLDER` belong to a view, which is only read. Without them the file does not tell a function from a view with parameters, so §3.4 decides.
-- **Function in an expression:** a name before a `(` where an operand or a statement can start: after an operator, `(`, `,` or `;`, or after a word that takes an operand (`SELECT`, `WHEN`, `RETURN`). After any other word, and after an operand, the name is a word of the grammar (`GROUPING SETS (...)`, `TABLESAMPLE SYSTEM (10)`).
+- **Function in an expression:** a name before a `(` where an operand or a statement can start: after an operator, `(`, `,` or `;`, or after a word that takes an operand (`SELECT`, `WHEN`, `RETURN`). After any other word, and after an operand, the name is a word of the grammar (`GROUPING SETS (...)`, `TABLESAMPLE SYSTEM (10)`, `USING DEFAULT STORAGE (...)`). The arguments of `CONTAINS` after the second are search options (`FUZZY(0.8)`), not calls (SAP HANA Cloud, SAP HANA Database Search Developer Guide, "Search Queries with CONTAINS").
 - **Library:** the relations of its members, with their parameters, are relations of the library. A call of a member of its own is none.
 
 These give no relation:
 
 - A table variable (`:lt`), the name of a `WITH` query where it is visible, a temporary table (`#name`), a parameter or a variable. A name after `FROM` without `:` is a database object, whatever a variable is named (`sql-intellisense.md` §8.3).
-- A built-in function or procedure, the `SQLSCRIPT_*` libraries, types and views, a hint, an annotation (`@AnalyzerSuppress('...')`), and a spatial method (`shape.ST_Area()`).
+- A built-in function or procedure, the `SQLSCRIPT_*` libraries, types and views, a hint, an annotation (`@AnalyzerSuppress('...')`), and a spatial function or method (`ST_GeomFromText('...')`, `shape.ST_Area()`).
 - The type of a variable, and the default value of a parameter.
 - A table that a statement names without reading or changing its rows: `LOCK TABLE`, DDL.
 
