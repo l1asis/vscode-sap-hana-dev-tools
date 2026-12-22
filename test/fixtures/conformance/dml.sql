@@ -58,6 +58,10 @@ INSERT INTO archive_orders WITH big AS (SELECT order_id, amount FROM orders WHER
 DELETE orders WHERE region = 'EU';
 DELETE HISTORY FROM orders WHERE order_id = 1;
 
+-- @case CASE in the clauses of a merge
+MERGE INTO stock t USING deliveries s ON t.item_id = CASE WHEN s.kind = 'A' THEN s.item_id ELSE 0 END
+WHEN MATCHED AND s.qty > 0 THEN UPDATE SET qty = CASE WHEN s.kind = 'A' THEN s.qty ELSE 0 END;
+
 -- @case merge into a partition without a target alias
 MERGE INTO orders PARTITION (1) USING staged_orders s ON orders.order_id = s.order_id
 WHEN MATCHED THEN DELETE;

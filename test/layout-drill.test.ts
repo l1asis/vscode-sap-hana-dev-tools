@@ -1,7 +1,8 @@
 /**
  * Layout drill for the SQL formatter: the layout does not depend on the white space of the input (M1) nor on the block
- * around a statement (M2), and expressions generated into every slot keep the safety invariants F1–F6 (M3). The layout
- * invariants L1–L5 are a draft: `npm run drill:layout` reports their violations, and here only the checks are tested.
+ * around a statement (M2), and expressions generated into every slot keep the safety invariants F1–F6 (M3). Of
+ * the layout invariants, L2 and L3 for `CASE` expressions hold for every output. The others are a draft:
+ * `npm run drill:layout` reports their violations, and here only the checks are tested.
  *
  * Spec: docs/specs/diagnostics/conformance-harness.md §5
  */
@@ -24,6 +25,7 @@ import {
   embeddableStatements,
   expectedEmbedding,
   layoutViolations,
+  layoutViolationsOf,
   outlineOf,
   randomFor,
   reflow,
@@ -103,6 +105,25 @@ for (const profile of DRILL_PROFILES) {
   test(`layout drill M3 [${profile.name}]: generated expressions keep F1–F6 in every slot`, () => {
     const failures = slotInputs().flatMap((input) =>
       formatterViolations(input.text, input.languageId, [profile]).map((v) => `${input.id} (seed ${DRILL_SEED}): ${v.kind}: ${v.detail}\n${input.text}\n`)
+    );
+    assert.equal(failures.length, 0, `${failures.length} violations\n${failures.slice(0, 5).join('\n')}`);
+  });
+}
+
+for (const profile of DRILL_PROFILES) {
+  test(`layout invariant L2 [${profile.name}]: a line that continues a clause is deeper than its keyword`, () => {
+    const failures = [...SOURCES, ...slotInputs()].flatMap((input) =>
+      layoutViolationsOf(input, profile).filter((v) => v.invariant === 'L2').map((v) => `${input.id} (seed ${DRILL_SEED}), line ${v.line}: ${v.detail}\n${input.text}\n`)
+    );
+    assert.equal(failures.length, 0, `${failures.length} violations\n${failures.slice(0, 5).join('\n')}`);
+  });
+}
+
+// A wrap can move a `CASE` away from the line it is placed from, so these profiles do not wrap.
+for (const profile of EMBEDDING_PROFILES) {
+  test(`layout invariant L3 [${profile.name}]: the lines of a CASE expression are at its level`, () => {
+    const failures = [...SOURCES, ...slotInputs()].flatMap((input) =>
+      layoutViolationsOf(input, profile).filter((v) => v.block === 'case-expression').map((v) => `${input.id} (seed ${DRILL_SEED}), line ${v.line}: ${v.detail}\n${input.text}\n`)
     );
     assert.equal(failures.length, 0, `${failures.length} violations\n${failures.slice(0, 5).join('\n')}`);
   });
@@ -199,7 +220,7 @@ test('layout drill: the expected embedding keeps the inner lines of a literal an
 });
 
 // ---------------------------------------------------------------------------
-// The draft of L1–L5 (reported by `npm run drill:layout`, not enforced on the output of the formatter)
+// The checks of L1–L5 on written layouts
 // ---------------------------------------------------------------------------
 
 /** `<invariant>:<line>` of every violation. */
@@ -267,7 +288,10 @@ test('layout invariants L1: lines inside a parenthesis', () => {
 });
 
 test('layout invariants L2: lines that continue a clause', () => {
-  assert.deepEqual(violations('SELECT a\nFROM t\nORDER BY CASE\n    WHEN a = 1 THEN 1\n    ELSE 0\nEND DESC, b;'), ['L2:6']);
+  assert.deepEqual(violations('SELECT a\nFROM t\nORDER BY CASE\n    WHEN a = 1 THEN 1\n    ELSE 0\nEND DESC, b;'), ['L3:4', 'L3:5', 'L2:6', 'L3:6']);
+  assert.deepEqual(violations('SELECT a\nFROM t\nORDER BY CASE\n        WHEN a = 1 THEN 1\n        ELSE 0\n    END DESC, b;'), []);
+  // a clause of a subquery inside a CASE
+  assert.deepEqual(violations('x = CASE\n    WHEN EXISTS (\n        SELECT 1\n        FROM t\n        WHERE a = 1\n        AND b = 2\n    ) THEN 1\nEND;'), ['L2:6']);
   assert.deepEqual(violations('SELECT a\nFROM t\nWHERE a = 1\nAND b = 2;'), ['L2:4']);
   assert.deepEqual(violations('SELECT a\nFROM t\nWHERE a = 1\n    AND b = 2;'), []);
 });
@@ -275,6 +299,11 @@ test('layout invariants L2: lines that continue a clause', () => {
 test('layout invariants L3: lines, parts and closers of a block', () => {
   assert.deepEqual(violations('BEGIN\n    IF a = 1 THEN\n    x = 1;\n        ELSE\n        x = 2;\nEND IF;\nEND;'), ['L3:3', 'L3:4', 'L3:6', 'L3:6']);
   assert.deepEqual(violations('x = CASE\n        WHEN a = 1 THEN 1\n    END;'), ['L3:2', 'L3:3']);
+  // a CASE on the line of a clause or a block header is one level deeper, one that starts its line is not
+  assert.deepEqual(violations('DO BEGIN\n    IF CASE\n        WHEN a = 1 THEN 1\n    END > 1 THEN\n        x = 1;\n    END IF;\nEND;'), ['L3:3', 'L3:4', 'L3:4']);
+  assert.deepEqual(violations('DO BEGIN\n    IF CASE\n            WHEN a = 1 THEN 1\n        END > 1 THEN\n        x = 1;\n    END IF;\nEND;'), []);
+  assert.deepEqual(violations('SELECT\n    CASE\n        WHEN a = 1 THEN 1\n    END,\n    b\nFROM t;'), []);
+  assert.deepEqual(violations('SELECT\n    CASE\n            WHEN a = 1 THEN 1\n        END,\n    b\nFROM t;'), ['L3:3', 'L3:4']);
   // `caseLayout: inline`: only wrapping places the lines of a CASE
   assert.deepEqual(violations('x = CASE\n        WHEN a = 1 THEN 1\n    END;', { caseLayout: 'inline' }), []);
 });

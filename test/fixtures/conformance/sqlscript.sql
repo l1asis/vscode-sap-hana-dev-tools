@@ -803,3 +803,10 @@ BEGIN
   result = SELECT key, date FROM changes WHERE type = :type AND text = :language;
   INSERT INTO change_log (type, comment) VALUES (:type, :language);
 END;
+
+-- @case CASE in the condition of a block
+DO BEGIN
+  DECLARE n INTEGER = 0;
+  IF CASE WHEN n = 0 THEN 1 ELSE 2 END > 1 THEN n = 1; ELSEIF n = CASE WHEN n = 1 THEN 1 ELSE 2 END THEN n = 2; END IF;
+  WHILE n < CASE WHEN n = 0 THEN 1 ELSE 2 END DO n = n + 1; END WHILE;
+END;
