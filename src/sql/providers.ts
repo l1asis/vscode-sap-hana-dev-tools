@@ -49,12 +49,13 @@ import { currentXsjsMode } from '../xsjs/mode';
 import { ObjectHierarchyHost } from './vscode-object-hierarchy';
 import { ObjectReferenceHost, openFile } from './vscode-object-references';
 import { registerWorkspaceSchemaIndex, systemObjectsMode, type WorkspaceSchemaIndex } from './vscode-schema-index';
+import { findTypeDefinitions } from './type-definition';
 import { tableDataCompletions, tableDataDefinitions, tableDataHover } from './tabledata-intellisense';
 
 const SQL_LANGUAGE_SET = new Set<string>(SQL_INTELLISENSE_LANGUAGES);
 const SQL_TEMPLATE_LANGUAGE_SET = new Set<string>(SQL_TEMPLATE_LANGUAGES);
 
-/** Languages with SQLScript bodies: Rename, References, Definition, Highlight (sql-intellisense.md §8.1). */
+/** Languages with SQLScript bodies: Rename, References, Definition, Type Definition, Highlight (sql-intellisense.md §8.1). */
 export const SQLSCRIPT_SYMBOL_LANGUAGES: readonly string[] = [
   'hanasql',
   'sql',
@@ -367,8 +368,8 @@ function registerStringLiteralRefactors(selector: vscode.DocumentSelector): vsco
 }
 
 /**
- * Rename, Find All References, Go to Definition and Document Highlight for the local symbols of SQLScript
- * bodies (`sql-intellisense.md` §8), then Rename and Find All References for parameters and database objects (§8.10),
+ * Rename, Find All References, Go to Definition, Go to Type Definition and Document Highlight for the local symbols
+ * of SQLScript bodies (`sql-intellisense.md` §8), then Rename and Find All References for parameters and database objects (§8.10),
  * and the Call Hierarchy of database objects (§14).
  * The logic lives in `src/analyzer/sqlscript-rename.ts` and `object-references.ts`; this only maps offsets to ranges.
  */
@@ -461,6 +462,14 @@ function registerSqlScriptSymbolProviders(): vscode.Disposable[] {
     },
   };
 
+  const typeDefinitionProvider: vscode.TypeDefinitionProvider = {
+    provideTypeDefinition(document, position, token) {
+      if (!isSqlIntelliSenseEnabled() || token.isCancellationRequested) return undefined;
+      const index = activeSchemaIndex()?.index ?? NO_INDEX;
+      return locationsOf(document, findTypeDefinitions(document.getText(), document.offsetAt(position), index, document.uri.toString()), token);
+    },
+  };
+
   const highlightProvider: vscode.DocumentHighlightProvider = {
     provideDocumentHighlights(document, position) {
       if (!isSqlIntelliSenseEnabled()) return undefined;
@@ -479,6 +488,7 @@ function registerSqlScriptSymbolProviders(): vscode.Disposable[] {
     vscode.languages.registerReferenceProvider(objectSelector, referenceProvider),
     ...(objectReferences ? [vscode.languages.registerCallHierarchyProvider(hierarchySelector, new ObjectHierarchyHost(objectReferences, isSqlIntelliSenseEnabled))] : []),
     vscode.languages.registerDefinitionProvider(selector, definitionProvider),
+    vscode.languages.registerTypeDefinitionProvider(selector, typeDefinitionProvider),
     vscode.languages.registerDocumentHighlightProvider(selector, highlightProvider),
   ];
 }
