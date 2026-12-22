@@ -127,7 +127,7 @@ The saved keys of `objects`, `groups`, `focus` and `expanded` are matched to the
 
 ### 3.4 What a write keeps
 
-Every write (§4.3) first brings `objects` in line with the diagram, under the current keys (§3.1): an entry for every object shown, every hidden object that exists and every missing key. The entries of objects that exist but are neither shown nor hidden are dropped, and so are their group memberships. `focus` and `expanded` keep their keys, matched ones under their current key. When the diagram has too many objects (`database-diagram.md` §3.4), the file stays as it is.
+Every write (§4.3) first brings `objects` in line with the diagram, under the current keys (§3.1): an entry for every object shown, every hidden object that exists and every missing key. The entries of objects that exist but are neither shown nor hidden are dropped, and so are their group memberships. `focus` and `expanded` keep their keys, matched ones under their current key. When the diagram has too many objects (`database-diagram.md` §3.4), the file stays as it is. **Show All** there is the view's, not the file's: no write holds it.
 
 ---
 
@@ -275,7 +275,7 @@ A group is drawn behind the lines: a frame around its shown boxes with 12 pixels
 
 - **Format:** the text of §2.2 for a file with every member, sorted whatever the order of the input; parse and write give the same text; moving one object changes one line; a newer `version`; text that is no JSON and members of the wrong type (§2.3); `unchecked` written only when a kind is unchecked; a file of the first format without `systemView` shows system views and keeps its other kinds unchecked, and one that unchecks it keeps it unchecked.
 - **Keys:** with and without a schema, external and system view nodes, repeated keys with locations and numbers.
-- **Reconciliation:** on a changed index: a removed object is missing and drawn at its place, a hidden missing one counted only; a renamed object is missing and its new name a new object; a new table in the filtered folder is shown without a position; a twin added or removed keeps the place of the saved one; hidden objects are not shown, counted or expanded through; groups list their shown members; focus and expanded keys.
+- **Reconciliation:** on a changed index: a removed object is missing and drawn at its place, a hidden missing one counted only; a renamed object is missing and its new name a new object; a new table in the filtered folder is shown without a position; a twin added or removed keeps the place of the saved one; hidden objects are not shown, counted or expanded through; without a limit every match is shown, and the written file has no member for it; groups list their shown members; focus and expanded keys.
 - **Edits:** each action of §4.1, the positions of §4.2, and what a write keeps (§3.4).
 - **Selection:** a rectangle drawn from any corner selects the boxes wholly inside it and not one it cuts; a box in a group by its own frame, inside the group's frame or not; a box with its columns collapsed by its smaller frame; adding keeps the selection and selects a box once; Select All selects the shown boxes, a missing one among them, and no hidden object.
 - **Cancelled move** (§4.1), in `test/diagram-view.test.ts` on the compiled webview script: a move ended by `pointerup` posts one `move` edit with the new corners; one ended by `pointercancel` posts none and puts the boxes and group frames back.
