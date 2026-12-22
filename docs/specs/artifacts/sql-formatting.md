@@ -299,6 +299,15 @@ Applied per rendered line after layout. Wrap candidates, by priority:
 
 The break is chosen at the lowest depth (the number of parentheses and `CASE` expressions open on the line), then the highest priority, then the rightmost position that fits. Never: before `)` or `;`, next to a comment, or after the leading comma of a `hang` line. A token longer than the limit stays on its line (the line may exceed `maxLineLength`).
 
+**Width of comments.** A block comment with code after it on its line counts with its width, and so does the space before it. A trailing comment, block or line, does not count: the code before it does not break to make room for it. A block comment over several lines does not count either.
+
+```sql
+-- maxLineLength: 40
+CALL /* daily */ add_order(first_one,
+        second_one);
+CALL add_order(first_one, second_one); /* daily */
+```
+
 **`CASE` expressions.** The branches of a `CASE` expression (§6.4) come before what is inside them: a `WHEN` line that is too long breaks before its `THEN` first, and inside the condition or the value only when that is not enough.
 
 - `caseLayout: multiline`: `WHEN`, `ELSE` and `END` start a line already, so `THEN` is the only one of these words that a line breaks before.
@@ -624,16 +633,20 @@ END
 
 ### 6.3 Other Statements
 
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "CREATE AUDIT POLICY Statement (Access Control)" § Syntax
+> Source: SAP HANA Cloud, SAP HANA Database SQL Reference Guide, "CREATE AUDIT POLICY Statement (Access Control)" § Syntax (`EXCEPT` before `FOR`)
+
 `UPDATE ... SET ... WHERE`, `MERGE INTO ... USING ... ON ... WHEN [NOT] MATCHED THEN ...`, `INSERT ... VALUES` follow §4.3. DDL and administration statements (`CREATE TABLE`, `ALTER SYSTEM ...`, `GRANT`, ...) have no clause keywords: they stay on one line (wrapped at `maxLineLength`) except for their list contexts.
 
-In a statement that starts with `GRANT` or `REVOKE`, no word of §4.3 is a clause keyword: the privileges `SELECT`, `INSERT`, `UPDATE` and `DELETE`, `FROM <grantee>` of `REVOKE` and `WITH GRANT OPTION` stay on the statement's line.
+In a statement that starts with `GRANT`, `REVOKE` or `CREATE AUDIT POLICY`, no word of §4.3 is a clause keyword: the privileges and audit actions `SELECT`, `INSERT`, `UPDATE` and `DELETE`, `FROM <grantee>` of `REVOKE`, `WITH GRANT OPTION`, and the `EXCEPT` before the `FOR` of an audit policy stay on the statement's line.
 
 ```sql
 GRANT SELECT, INSERT, UPDATE ON sales.orders TO reporting WITH GRANT OPTION;
 REVOKE UPDATE, SELECT ON sales.orders FROM reporting;
+CREATE AUDIT POLICY watch_logins AUDITING ALL ACTIONS EXCEPT FOR ops_user LEVEL INFO;
 ```
 
-The words of privileges are keywords there, also those that are names elsewhere (`DEBUG`, `ADMIN`, `METADATA`). The words of the catalog role `fmt-privilege-word` follow `keywordCase` in three places of the statement, and are names everywhere else:
+The words of privileges are keywords in `GRANT` and `REVOKE`, also those that are names elsewhere (`DEBUG`, `ADMIN`, `METADATA`). The words of the catalog role `fmt-privilege-word` follow `keywordCase` in three places of the statement, and are names everywhere else:
 
 | Place | Example (`keywordCase: lower`) |
 | :--- | :--- |
