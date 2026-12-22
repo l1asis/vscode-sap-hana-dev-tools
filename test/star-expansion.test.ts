@@ -364,13 +364,15 @@ const FILLED: readonly [string, number][] = [
   ['SELECT o.*, CAST(o.amount AS DECIMAL(15, 2)) AS rounded, RANK() OVER (PARTITION BY o.id ORDER BY o.amount) AS place FROM orders o;', 0],
   ['SELECT CAST(o.amount AS DECIMAL(15, 2)) AS rounded, RANK() OVER (PARTITION BY o.id ORDER BY o.amount) AS place, o.* FROM orders o;', 0],
   ['SELECT CASE WHEN o.id BETWEEN ABS(o.amount) AND ABS(o.customer_id) THEN 1 END AS a, o.* FROM orders o;', 0],
+  // breaks before the words of a CASE
+  ["SELECT o.id || CASE o.amount WHEN 1 THEN 'one' WHEN 2 THEN 'two' ELSE CASE WHEN o.id > 3 AND o.amount > 3 THEN 'many' END END || 'x' AS label, o.* FROM orders o;", 0],
 ];
 
 test('layout: filled lines on formatted code are those that the formatter fills', () => {
   for (const maxLineLength of [30, 40, 50, 60, 80]) {
     for (const embeddedQueryLayout of ['hanging', 'aligned', 'newLine'] as const) {
-      for (const indent of [{}, { indentSize: 2 }, { indentStyle: 'tabs' as const }]) {
-        const user: PartialFormatterOptions = { oneItemPerLine: [], maxLineLength, embeddedQueryLayout, ...indent };
+      for (const extra of [{}, { indentSize: 2 }, { indentStyle: 'tabs' as const }, { caseLayout: 'inline' as const }]) {
+        const user: PartialFormatterOptions = { oneItemPerLine: [], maxLineLength, embeddedQueryLayout, ...extra };
         for (const [source, nth] of FILLED) {
           const { formatted, expanded } = expandFormatted(source, nth, user);
           assert.notEqual(expanded, formatted);
@@ -430,7 +432,11 @@ test('layout: filled lines', () => {
   // a CASE after the item: the part ends with the line of the item
   assert.equal(
     expand('SELECT o.|*, CASE WHEN o.amount > 100 THEN 1 END AS big,\n    o.id\nFROM orders o', at(30)),
-    'SELECT o.ID, o.CUSTOMER_ID,\n    o.AMOUNT,\n    CASE WHEN o.amount > 100 THEN 1 END AS big,\n    o.id\nFROM orders o'
+    'SELECT o.ID, o.CUSTOMER_ID,\n    o.AMOUNT,\n    CASE WHEN o.amount > 100\n    THEN 1 END AS big,\n    o.id\nFROM orders o'
+  );
+  assert.equal(
+    expand('SELECT o.|*, CASE WHEN o.amount > 100 THEN 1 END AS big,\n    o.id\nFROM orders o', at(50)),
+    'SELECT o.ID, o.CUSTOMER_ID, o.AMOUNT,\n    CASE WHEN o.amount > 100 THEN 1 END AS big,\n    o.id\nFROM orders o'
   );
   // a comment in the line: one column per line
   assert.equal(

@@ -23,6 +23,8 @@ export interface WrapToken {
   readonly binary: boolean;
   /** The `AND` of a `BETWEEN`. */
   readonly noBreak: boolean;
+  /** `CASE`, `WHEN`, `THEN`, `ELSE` and `END`: the word is one of a `CASE` expression, not of a statement. */
+  readonly caseExpr: boolean;
   /** Comments have no width, and no break goes next to them. */
   readonly comment: boolean;
 }
@@ -47,11 +49,17 @@ export interface WrappedLines<Indent> {
   readonly indents: readonly Indent[];
 }
 
-/** The priority of a break before the owner of a group: the last one, and only when it keeps the group whole. */
-const OWNER = 4;
+/** The priorities of the breaks. The one before the owner of a group counts only when it keeps the group whole. */
+const COMMA = 1;
+const BRANCH = 2;
+const BRANCH_END = 3;
+const LOGICAL = 4;
+const OPERATOR = 5;
+const OWNER = 6;
 
-/** The parentheses of a line. Indexes are those of the tokens; `-1` stands for none. */
+/** The parentheses and `CASE` expressions of a line. Indexes are those of the tokens; `-1` stands for none. */
 class Groups {
+  /** The number of parentheses and `CASE` expressions open before each token. */
   readonly depth: number[] = [];
   /** The innermost parenthesis open before each token. */
   readonly around: number[] = [];
@@ -61,8 +69,8 @@ class Groups {
 
   constructor(tokens: readonly WrapToken[]) {
     const open: number[] = [];
-    let depth = 0; // below zero after a `)` of an earlier line
-    tokens.forEach(({ text }, j) => {
+    let depth = 0; // below zero after a `)` or an `END` of an earlier line
+    tokens.forEach(({ text, word, caseExpr }, j) => {
       this.depth.push(depth);
       this.around.push(open[open.length - 1] ?? -1);
       if (text === '(' || text === '[') {
@@ -75,7 +83,8 @@ class Groups {
           this.open.set(j, from);
         }
         depth--;
-      }
+      } else if (caseExpr && word === 'CASE') depth++;
+      else if (caseExpr && word === 'END') depth--;
     });
   }
 
@@ -104,6 +113,14 @@ function ownerStart(tokens: readonly WrapToken[], groups: Groups, open: number):
   return before.text === ',' || (before.binary && WRAP_BINARY.has(before.text)) ? -1 : s;
 }
 
+/** The priority of a break before `t`, a word of a `CASE` expression, or `0`: none. */
+function casePriority(t: WrapToken, before: WrapToken): number {
+  if (!t.caseExpr) return 0;
+  // the first `WHEN` of a searched `CASE` stays on its line
+  if (t.word === 'ELSE' || (t.word === 'WHEN' && !(before.caseExpr && before.word === 'CASE'))) return BRANCH;
+  return t.word === 'THEN' || t.word === 'END' ? BRANCH_END : 0;
+}
+
 /** Cuts a line greedily: a token that would pass the limit ends the line at the best candidate before it. */
 export function wrapLine<Indent>(tokens: readonly WrapToken[], layout: WrapLayout<Indent>): WrappedLines<Indent> {
   const { max } = layout;
@@ -123,9 +140,9 @@ export function wrapLine<Indent>(tokens: readonly WrapToken[], layout: WrapLayou
     if (j === 0 || j <= layout.fixed) return 0;
     const before = tokens[j - 1];
     if (t.comment || before.comment || t.text === ')' || t.text === ';') return 0;
-    if (before.text === ',') return 1;
-    if ((t.word === 'AND' || t.word === 'OR') && !t.noBreak) return 2;
-    return t.binary && WRAP_BINARY.has(t.text) ? 3 : 0;
+    if (before.text === ',') return COMMA;
+    if ((t.word === 'AND' || t.word === 'OR') && !t.noBreak) return LOGICAL;
+    return t.binary && WRAP_BINARY.has(t.text) ? OPERATOR : casePriority(t, before);
   });
   /** For the candidate before an owner, the `)` of its group. */
   const owned = new Map<number, number>();

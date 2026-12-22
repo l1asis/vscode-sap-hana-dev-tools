@@ -104,11 +104,6 @@ test('a long line breaks before the owner of a group instead of inside the group
       {},
       lines("ALTER SYSTEM ALTER CONFIGURATION ('indexserver.ini', 'SYSTEM')", "    SET ('sql', 'plan_cache_size') = '4000000' WITH RECONFIGURE;"),
     ],
-    [
-      "select case when amount >= 100 and region in ('EU', 'US') then 'large' end as c, b from t;",
-      narrow,
-      lines('SELECT', '    CASE', '        WHEN amount >= 100', '            AND region', "            IN ('EU', 'US') THEN 'large'", '    END AS c,', '    b', 'FROM t;'),
-    ],
     // the whole phrase of the owner moves
     ['alter table order_items add constraint pk primary key (order_id, item_no);', narrow, lines('ALTER TABLE order_items ADD CONSTRAINT pk', '    PRIMARY KEY (order_id, item_no);')],
     ['create index idx_orders on sales.orders (customer_id, item);', narrow, lines('CREATE INDEX idx_orders', '    ON sales.orders (customer_id, item);')],
@@ -133,6 +128,101 @@ test('a long line breaks before the owner of a group instead of inside the group
     const once = f(src, options);
     assert.strictEqual(once, expected);
     assert.strictEqual(f(once, options), once);
+  }
+});
+
+test('a long line of a CASE expression breaks before THEN', () => {
+  const narrow: PartialFormatterOptions = { maxLineLength: 40 };
+  const branches = (...inner: string[]): string => lines('SELECT', '    CASE', ...inner, '    END AS c,', '    b', 'FROM t;');
+  const cases: [string, PartialFormatterOptions, string][] = [
+    [
+      "select case when amount >= 100 and region not in ('EU', 'US') then 'large' when is_overdue_since_last_month = 1 then 'overdue_order' end as c, b from t;",
+      narrow,
+      branches(
+        '        WHEN amount >= 100',
+        '            AND region',
+        "            NOT IN ('EU', 'US')",
+        "            THEN 'large'",
+        '        WHEN is_overdue_since_last_month = 1',
+        "            THEN 'overdue_order'"
+      ),
+    ],
+    // before AND / OR, operators and the owner of a group
+    [
+      "select case when amount >= 100 and region in ('EU', 'US') then 'large' end as c, b from t;",
+      narrow,
+      branches('        WHEN amount >= 100', "            AND region IN ('EU', 'US')", "            THEN 'large'"),
+    ],
+    ['select case when a = 1 and bb = 2 then ccccc || ddddd end as c, b from t;', narrow, branches('        WHEN a = 1 AND bb = 2', '            THEN ccccc || ddddd')],
+    // the value is broken when it does not fit on the line of THEN
+    [
+      'select case when a = 1 then coalesce(first_choice, second_choice) end as c, b from t;',
+      narrow,
+      branches('        WHEN a = 1', '            THEN COALESCE(first_choice,', '                second_choice)'),
+    ],
+    // WHEN stays with the call after it
+    ['select case when is_number(height_in_cms_1) = 0 then null end as c, b from t;', narrow, branches('        WHEN is_number(height_in_cms_1) = 0', '            THEN NULL')],
+    // a CASE after THEN is placed from the line of THEN
+    [
+      'select case when is_overdue_since_last_month = 1 then case when b = 1 then 2 end end as c, b from t;',
+      narrow,
+      branches('        WHEN is_overdue_since_last_month = 1', '            THEN CASE', '                WHEN b = 1 THEN 2', '            END'),
+    ],
+    // Negative: the line fits, there is no limit, a comment stands before THEN
+    ["select case when amount >= 1 then 'large' end as c, b from t;", narrow, branches("        WHEN amount >= 1 THEN 'large'")],
+    [
+      "select case when is_overdue_since_last_month = 1 then 'overdue_order' end as c, b from t;",
+      { maxLineLength: 0 },
+      branches("        WHEN is_overdue_since_last_month = 1 THEN 'overdue_order'"),
+    ],
+    [
+      "select case when is_overdue_since_last_month = 1 /* late */ then 'overdue_order' end as c, b from t;",
+      narrow,
+      branches("        WHEN is_overdue_since_last_month = 1 /* late */ THEN 'overdue_order'"),
+    ],
+    // Negative: the THEN of IF, ELSEIF, a statement CASE and a MERGE
+    [
+      'begin if is_overdue_since_last_month_x = 1 then x = 1; elseif is_overdue_since_last_month = 1 then x = 2; end if; end',
+      narrow,
+      lines('BEGIN', '    IF is_overdue_since_last_month_x = 1 THEN', '        x = 1;', '    ELSEIF is_overdue_since_last_month = 1 THEN', '        x = 2;', '    END IF;', 'END'),
+    ],
+    [
+      'begin case when is_overdue_since_last_month = 1 then x = 1; else x = 2; end case; end',
+      narrow,
+      lines('BEGIN', '    CASE', '        WHEN is_overdue_since_last_month = 1 THEN', '            x = 1;', '        ELSE', '            x = 2;', '    END CASE;', 'END'),
+    ],
+    [
+      'merge into t using s on t.id = s.id when matched and s.is_deleted_since_month = 1 then delete;',
+      narrow,
+      lines('MERGE INTO t', 'USING s', 'ON t.id = s.id', 'WHEN MATCHED', '    AND s.is_deleted_since_month = 1 THEN DELETE;'),
+    ],
+  ];
+  for (const [src, options, expected] of cases) {
+    const once = f(src, options);
+    assert.strictEqual(once, expected);
+    assert.strictEqual(f(once, options), once);
+  }
+});
+
+test('caseLayout: inline breaks a long CASE before WHEN, ELSE, THEN and END', () => {
+  const inline: PartialFormatterOptions = { maxLineLength: 40, caseLayout: 'inline' };
+  const cases: [string, string[]][] = [
+    ["case when a = 1 then 'first' when b = 2 then 'second' else 'other' end", ["    CASE WHEN a = 1 THEN 'first'", "        WHEN b = 2 THEN 'second'", "        ELSE 'other' END AS result,"]],
+    [
+      "case region when 'EU' then 'Europe' when 'US' then 'America' else 'elsewhere in the world' end",
+      ["    CASE region WHEN 'EU' THEN 'Europe'", "        WHEN 'US' THEN 'America'", "        ELSE 'elsewhere in the world'", '        END AS result,'],
+    ],
+    // the first WHEN stays with CASE
+    ["case when is_overdue_last_month = 1 then 'late' end", ['    CASE WHEN is_overdue_last_month = 1', "        THEN 'late' END AS result,"]],
+    // around the CASE before inside it
+    ["prefix_text || case when a = 1 then 'x' else 'y' end", ['    prefix_text', "        || CASE WHEN a = 1 THEN 'x'", "        ELSE 'y' END AS result,"]],
+    // Negative: it fits
+    ['case a when 1 then 2 end', ['    CASE a WHEN 1 THEN 2 END AS result,']],
+  ];
+  for (const [expression, expected] of cases) {
+    const once = f(`select ${expression} as result, b from t;`, inline);
+    assert.strictEqual(once, lines('SELECT', ...expected, '    b', 'FROM t;'));
+    assert.strictEqual(f(once, inline), once);
   }
 });
 
@@ -179,10 +269,11 @@ test('wrapping is idempotent and changes only white space, for every limit', () 
     'create function sales.top_customers (p_min decimal(15, 2)) returns table (id int, total decimal(15, 2)) as begin return select id, total from t; end;',
     "select rank() over (partition by region order by coalesce(amount, 0) desc) as r, cast(f(a, b) as decimal(15, 2)) from t where a between f(b, c) and g(d, e) and region not in ('EU', 'US');",
     'insert into archive.orders (order_id, amount) (select order_id, coalesce(a, b, (select max(c) from u)) from orders);',
+    "select a || case when b = 1 and c in ('EU', 'US') then case d when 1 then f(b, c) else 'y' end when b between 2 and 3 then b + c else 'z' end || e as r, b from t;",
   ];
   for (const text of src) {
     for (let maxLineLength = 10; maxLineLength <= 130; maxLineLength++) {
-      for (const extra of [{}, { oneItemPerLine: [], indentSize: 2 }, { commaPosition: 'leading', spacesAroundOperators: false }] as PartialFormatterOptions[]) {
+      for (const extra of [{}, { oneItemPerLine: [], indentSize: 2 }, { commaPosition: 'leading', spacesAroundOperators: false }, { caseLayout: 'inline' }] as PartialFormatterOptions[]) {
         const options = { ...extra, maxLineLength };
         const once = f(text, options);
         assert.strictEqual(once.replace(/\s+/g, ''), f(text, { ...extra, maxLineLength: 0 }).replace(/\s+/g, ''));

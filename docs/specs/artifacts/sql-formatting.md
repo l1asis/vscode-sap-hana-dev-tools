@@ -291,29 +291,52 @@ CREATE FUNCTION top_customers (
 Applied per rendered line after layout. Wrap candidates, by priority:
 
 1. after `,`
-2. before `AND` / `OR` (not the `BETWEEN` one)
-3. before binary `||`, `+`, `-`, `*`, `/`, `%`
-4. before the owner of a group, when that keeps the group whole (below)
+2. before the `WHEN` or `ELSE` of a `CASE` expression (below)
+3. before the `THEN` or `END` of a `CASE` expression (below)
+4. before `AND` / `OR` (not the `BETWEEN` one)
+5. before binary `||`, `+`, `-`, `*`, `/`, `%`
+6. before the owner of a group, when that keeps the group whole (below)
 
-The break is chosen at the lowest parenthesis depth, then the highest priority, then the rightmost position that fits. Never: before `)` or `;`, next to a comment, or after the leading comma of a `hang` line. A token longer than the limit stays on its line (the line may exceed `maxLineLength`).
+The break is chosen at the lowest depth (the number of parentheses and `CASE` expressions open on the line), then the highest priority, then the rightmost position that fits. Never: before `)` or `;`, next to a comment, or after the leading comma of a `hang` line. A token longer than the limit stays on its line (the line may exceed `maxLineLength`).
+
+**`CASE` expressions.** The branches of a `CASE` expression (§6.4) come before what is inside them: a `WHEN` line that is too long breaks before its `THEN` first, and inside the condition or the value only when that is not enough.
+
+- `caseLayout: multiline`: `WHEN`, `ELSE` and `END` start a line already, so `THEN` is the only one of these words that a line breaks before.
+- `caseLayout: inline`: the whole `CASE` is on one line, and all four words count. The `WHEN` directly after `CASE` is no candidate. The words are one level deeper than the `CASE`, so a line breaks around a `CASE` (after a `,`, before a `||`) before it breaks inside.
+
+The `WHEN`, `THEN`, `ELSE` and `END` of a statement are no candidates: `IF`, `ELSEIF`, the statement `CASE`, and the `WHEN [NOT] MATCHED` of a `MERGE`.
+
+```sql
+-- maxLineLength: 40
+        WHEN amount >= 100
+            AND region
+            NOT IN ('EU', 'US')
+            THEN 'large'
+        WHEN is_overdue_since_last_month = 1
+            THEN 'overdue_order'
+
+-- maxLineLength: 40, caseLayout: inline
+    CASE WHEN a = 1 THEN 'first'
+        WHEN b = 2 THEN 'second'
+        ELSE 'other' END AS size_class,
+```
 
 **Owner of a group.** A break inside parentheses is the last resort. The owner of a `(` is the keyword, function, type, name or `:variable` directly before it. Every such word is one: which words can stand before a `(` is not limited to a list. A string, a number, a `)` or an operator owns nothing. The candidate is at the depth outside the group, before the whole phrase of the owner:
 
 - before the first part of a qualified name (`sales.top_n(`) or of a chain of calls (`shape.ST_Buffer(1).ST_Within(`), and before a sign or other token written against it;
-- before the words of the catalog role `fmt-keeps-next` in front of it, which a line never ends with for the sake of a group: `NOT IN (`, `PRIMARY KEY (`, `PARTITION BY RANGE (`, `WITH HINT(`, `AS DECIMAL(`, `NEW ST_POINT(`, `CALL p(`.
+- before the words of the catalog role `fmt-keeps-next` in front of it, which a line never ends with for the sake of a group: `NOT IN (`, `PRIMARY KEY (`, `PARTITION BY RANGE (`, `WITH HINT(`, `AS DECIMAL(`, `NEW ST_POINT(`, `CALL p(`, `WHEN ABS(`.
 
-There is no candidate when the group goes on in other lines (a subquery, a broken list, a multiline `CASE`), or when the phrase starts the line, follows `,` or a binary operator of priority 3, or starts with `AND` / `OR`: those have a candidate of their own there, or none (`BETWEEN`).
+There is no candidate when the group goes on in other lines (a subquery, a broken list, a multiline `CASE`), or when the phrase starts the line, follows `,` or a binary operator of priority 5, or starts with `AND` / `OR` or a word of priority 2 or 3: those have a candidate of their own there, or none (`BETWEEN`).
 
-The candidate counts only when it saves the group. With the break, everything from the owner up to the next candidate at the same or a lower depth, and at least up to the `)` of the group that the limit falls into, must fit on the continuation line. A longer group is broken inside, as if there were no candidate 4. Only when the line has no other candidate at all, the owner is also used for a group that is broken inside later, if the text up to the next candidate at any depth then fits.
+The candidate counts only when it saves the group. With the break, everything from the owner up to the next candidate at the same or a lower depth, and at least up to the `)` of the group that the limit falls into, must fit on the continuation line. A longer group is broken inside, as if there were no candidate 6. Only when the line has no other candidate at all, the owner is also used for a group that is broken inside later, if the text up to the next candidate at any depth then fits.
 
 ```sql
 ALTER SYSTEM ALTER CONFIGURATION ('indexserver.ini', 'SYSTEM')
     SET ('sql', 'plan_cache_size') = '4000000' WITH RECONFIGURE;
 
 -- maxLineLength: 40
-        WHEN amount >= 100
-            AND region
-            IN ('EU', 'US') THEN 'large'
+lv_flag = :some_long_value
+    NOT IN (first_value, second);
 
 -- no outer break: the group before the limit has no owner
 CREATE VIEW emp_names COMMENT 'names' (emp,
@@ -558,7 +581,9 @@ The name of the object (the last word before `TO` or `FROM`), the grantees and t
 `CASE` that is not the first word of a statement is an expression.
 
 - `caseLayout: multiline`: each `WHEN` and `ELSE` starts a line at `C + 1`, `END` starts a line at `C`.
-- `caseLayout: inline`: no breaks (only wrapping).
+- `caseLayout: inline`: no breaks (only wrapping, §4.6).
+
+`THEN` stays on the line of its `WHEN`, unless that line is too long (§4.6).
 
 `C` is the base of the line that holds the `CASE`. If that line is at the level of the clause or block header around the `CASE`, `C` is one level deeper, so that `END` does not read like a new clause or the end of the block:
 
