@@ -4,7 +4,7 @@
  * workspace schema index, and applies the edits of the diagram. Pure: imports no `vscode` API.
  * Spec: docs/specs/diagnostics/database-diagram-file.md.
  */
-import type { RelationKind } from '../analyzer/schema-index';
+import type { ModelRelationKind } from '../analyzer/schema-index';
 import {
   NODE_KINDS,
   RELATION_KINDS,
@@ -92,7 +92,7 @@ export function parseDiagramFile(text: string): ParsedDiagramFile {
   const f = isRecord(data.filter) ? data.filter : {};
   const kinds = strings(f.kinds)?.filter((k): k is DiagramNodeKind => (NODE_KINDS as readonly string[]).includes(k));
   const unchecked = strings(f.unchecked) ?? [];
-  const relations = strings(f.relations)?.filter((k): k is RelationKind => (RELATION_KINDS as readonly string[]).includes(k));
+  const relations = strings(f.relations)?.filter((k): k is ModelRelationKind => (RELATION_KINDS as readonly string[]).includes(k));
   const filter: DiagramFilter = {
     folder: typeof f.folder === 'string' ? f.folder : '',
     name: typeof f.name === 'string' ? f.name : '',

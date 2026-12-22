@@ -135,8 +135,13 @@ export interface SynonymTarget {
   readonly remote?: string;
 }
 
-/** What declares a relation (§2.8); `view-source` is a dependency: the view reads the target. */
-export type RelationKind = 'foreign-key' | 'managed-association' | 'unmanaged-association' | 'view-source';
+/** What declares a relation of a table or view (§2.8); `view-source` is a dependency: the view reads the target. */
+export type ModelRelationKind = 'foreign-key' | 'managed-association' | 'unmanaged-association' | 'view-source';
+
+/** What a procedure, function or library does with the target (§2.14). */
+export type RoutineRelationKind = 'reads' | 'writes' | 'calls' | 'parameter-type' | 'uses-sequence';
+
+export type RelationKind = ModelRelationKind | RoutineRelationKind;
 
 export type ReferentialAction = 'CASCADE' | 'RESTRICT' | 'SET NULL' | 'SET DEFAULT';
 
@@ -195,7 +200,7 @@ export interface ResolvedRelation {
   readonly via: readonly IndexedObject[];
   readonly sourceColumns?: readonly string[];
   readonly targetColumns?: readonly string[];
-  /** An end of a foreign key or association matches several objects that do not have the same columns. */
+  /** An end of a relation other than a `view-source` matches several objects that do not have the same columns. */
   readonly uncertain?: true;
 }
 
@@ -227,8 +232,10 @@ export interface IndexedObject {
   readonly uniqueKeys?: readonly (readonly string[])[];
   /** Table types: a `SEARCH KEY` sorts the rows of a variable of the type (§2.1). */
   readonly searchKey?: true;
-  /** The relations a table or view declares (§2.8); absent when there are none. */
+  /** The relations a table or view declares (§2.8), and those of a routine or library (§2.14); absent when there are none. */
   readonly relations?: readonly IndexedRelation[];
+  /** A routine or library that runs SQL built at run time: the objects of that SQL are not in `relations` (§2.14). */
+  readonly dynamicSql?: true;
   readonly parameters?: readonly IndexedParameter[];
   /** `false` when the parameter list could not be read in full (§2.3); absent when it was. */
   readonly parametersComplete?: boolean;
@@ -394,6 +401,24 @@ type BuiltObject = { -readonly [K in keyof IndexedObject]: IndexedObject[K] };
 
 /** The kinds that a query reads nothing from. */
 const NOT_READ: ReadonlySet<IndexedObjectKind> = new Set(['tableType', 'procedure', 'library', 'sequence']);
+
+const TABLES: ReadonlySet<IndexedObjectKind> = new Set(['table', 'view', 'synonym']);
+/** The kinds of the target of a relation (§3.4), a synonym of one included. */
+const TARGET_KINDS: Readonly<Record<RelationKind, ReadonlySet<IndexedObjectKind>>> = {
+  'foreign-key': TABLES,
+  'managed-association': TABLES,
+  'unmanaged-association': TABLES,
+  'view-source': new Set([...TABLES, 'function']),
+  reads: new Set([...TABLES, 'function']),
+  writes: TABLES,
+  // a table or view that takes arguments: `relations()` leaves the call out
+  calls: new Set([...TABLES, 'procedure', 'function', 'library']),
+  'parameter-type': new Set([...TABLES, 'tableType']),
+  'uses-sequence': new Set(['sequence', 'synonym']),
+};
+
+/** The relations by which a query joins two tables (§6.8). */
+const JOIN_KINDS: ReadonlySet<RelationKind> = new Set(['foreign-key', 'managed-association', 'unmanaged-association']);
 
 const isScript = (o: Pick<IndexedObject, 'language'> | undefined): boolean => o?.language === SCRIPT_LANGUAGE;
 
@@ -843,12 +868,9 @@ export class SchemaIndex {
 
   /** The object that `ref`, written in `file` of the workspace folder `root`, stands for as an end of a relation (§3.4). */
   private relationEnd(ref: ObjectReference, kind: RelationKind, at: Pick<IndexedObject, 'file' | 'root'>): RelationEnd | undefined {
-    const found = this.lookup(ref).filter(
-      (o) => o.kind === 'table' || o.kind === 'view' || o.kind === 'synonym' || (kind === 'view-source' && o.kind === 'function')
-    );
-    const near = nearest(found, at);
+    const near = nearest(this.lookup(ref).filter((o) => TARGET_KINDS[kind].has(o.kind)), at);
     if (near.length === 0) return undefined;
-    const uncertain = kind !== 'view-source' && near.length > 1 && !this.commonColumns(near);
+    const uncertain = kind !== 'view-source' && new Set(near.map((o) => this.follow(o).object)).size > 1 && !this.commonColumns(near);
     return { ...this.follow(near[0]), uncertain };
   }
 
@@ -961,8 +983,11 @@ export class SchemaIndex {
     return out;
   }
 
-  /** Every relation of the index, in file order, with its objects and columns (§3.4). Computed on each call. */
-  relations(): ResolvedRelation[] {
+  /**
+   * Every relation of the index, in file order, with its objects and columns (§3.4); with `kinds` only those. Computed on
+   * each call.
+   */
+  relations(kinds?: ReadonlySet<RelationKind>): ResolvedRelation[] {
     const out: ResolvedRelation[] = [];
     const add = (
       relation: IndexedRelation | ExternalRelation,
@@ -970,7 +995,10 @@ export class SchemaIndex {
       at: Pick<IndexedObject, 'file' | 'root' | 'language'>,
       uncertain = false
     ): void => {
+      if (kinds && !kinds.has(relation.kind)) return;
       const end = this.relationTarget(relation, at);
+      // `FROM v(1)`: a view with parameters is read, not called (§2.14)
+      if (relation.kind === 'calls' && (end?.object.kind === 'table' || end?.object.kind === 'view')) return;
       let { sourceColumns, targetColumns } = relation;
       if (relation.kind === 'managed-association' && source) {
         const pairs = this.managedColumns(relation, source, new Set());
@@ -1006,8 +1034,8 @@ export class SchemaIndex {
     const cache = this.build();
     if (!cache.related) {
       const related = new Map<IndexedObject, ResolvedRelation[]>();
-      for (const r of this.relations()) {
-        if (r.relation.kind === 'view-source' || !r.source || !r.target) continue;
+      for (const r of this.relations(JOIN_KINDS)) {
+        if (!r.source || !r.target) continue;
         for (const end of new Set([r.source, r.target])) {
           const list = related.get(end);
           if (list) list.push(r);

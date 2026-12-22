@@ -3,7 +3,7 @@
  * database-diagram-file.md §4). Types only: the webview script imports them as types, so nothing of this module
  * runs there.
  */
-import type { RelationKind } from '../analyzer/schema-index';
+import type { ModelRelationKind } from '../analyzer/schema-index';
 import type { Diagram, DiagramNodeKind } from './database-diagram';
 import type { Point, Routing } from './layout';
 
@@ -20,7 +20,7 @@ export interface DiagramFilter {
   readonly folder: string;
   readonly name: string;
   readonly kinds: readonly DiagramNodeKind[];
-  readonly relations: readonly RelationKind[];
+  readonly relations: readonly ModelRelationKind[];
 }
 
 /** Where the top left corner of a box is on the panel, in its pixels (§4.5). */

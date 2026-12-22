@@ -147,11 +147,12 @@ function certainPairs(index: SchemaIndex, r: ResolvedRelation): [string, string]
   return pairs.every(([s, t]) => hasColumn(index, source, s) && hasColumn(index, target, t)) ? pairs : null;
 }
 
-const STRENGTH: Readonly<Record<RelationKind, number>> = { 'foreign-key': 0, 'managed-association': 1, 'unmanaged-association': 2, 'view-source': 3 };
+/** The relations that say how to join two tables, the strongest first. */
+const STRENGTH: readonly RelationKind[] = ['foreign-key', 'managed-association', 'unmanaged-association'];
 
 /** The conditions that the relations between the tables `a` and `b` declare, each once. `and`: the word between pairs. */
 export function conditionsBetween(index: SchemaIndex, a: JoinTable, b: JoinTable, and: string): JoinCondition[] {
-  const relations = [...new Set(a.objects.flatMap((o) => index.relationsOf(o)))].sort((x, y) => STRENGTH[x.relation.kind] - STRENGTH[y.relation.kind]);
+  const relations = [...new Set(a.objects.flatMap((o) => index.relationsOf(o)))].sort((x, y) => STRENGTH.indexOf(x.relation.kind) - STRENGTH.indexOf(y.relation.kind));
   const found = new Map<string, { text: string; names: string[]; relations: ResolvedRelation[] }>();
   for (const r of relations) {
     const pairs = certainPairs(index, r);

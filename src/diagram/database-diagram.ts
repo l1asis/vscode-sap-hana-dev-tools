@@ -12,7 +12,7 @@ import {
   type IndexedObject,
   type ObjectReference,
   type RelationCardinality,
-  type RelationKind,
+  type ModelRelationKind,
   type ResolvedRelation,
   type SchemaIndex,
 } from '../analyzer/schema-index';
@@ -25,8 +25,8 @@ export const NODE_KINDS: readonly DiagramNodeKind[] = ['table', 'view', 'tableTy
 
 /** A system view or an external node: an object that no file of the workspace defines (§2.3, §2.6, §3.3). */
 export const outsideWorkspace = (n: { readonly kind: DiagramNodeKind }): boolean => n.kind === 'external' || n.kind === 'systemView';
-/** Every relation kind, in the order of the filter (§3.2). */
-export const RELATION_KINDS: readonly RelationKind[] = ['foreign-key', 'managed-association', 'unmanaged-association', 'view-source'];
+/** Every relation kind that a diagram draws, in the order of the filter (§3.2). */
+export const RELATION_KINDS: readonly ModelRelationKind[] = ['foreign-key', 'managed-association', 'unmanaged-association', 'view-source'];
 /** The most objects one diagram shows, unless `hanasql.diagram.maxNodes` says otherwise (§3.4). */
 export const DEFAULT_MAX_NODES = 1000;
 
@@ -87,7 +87,7 @@ export interface RelationEnd {
 
 export interface DiagramEdge {
   readonly id: string;
-  readonly kind: RelationKind;
+  readonly kind: ModelRelationKind;
   /** The node that declares the relation. */
   readonly from: string;
   readonly to: string;
@@ -155,7 +155,7 @@ export interface DiagramScope {
   /** The node kinds shown; absent for all. */
   readonly kinds?: readonly DiagramNodeKind[];
   /** The relation kinds shown; absent for all. */
-  readonly relations?: readonly RelationKind[];
+  readonly relations?: readonly ModelRelationKind[];
   /** Objects the user hid: never shown, counted as a hidden neighbour or expanded through (§3.3). */
   readonly hidden?: readonly string[];
 }
@@ -212,7 +212,8 @@ export function schemaGraph(index: SchemaIndex, options: GraphOptions = {}): Sch
   const displayPath = options.displayPath ?? ((o: IndexedObject) => o.path);
   const nodes = new Map<string, DiagramNode>();
   const ids = new Map<IndexedObject, string>();
-  const relations = index.relations();
+  // the relations of routines are not drawn (`workspace-index.md` §2.14)
+  const relations = index.relations(new Set(RELATION_KINDS));
 
   // the columns that a foreign key or a managed association stores (§2.2 FK)
   const foreignKeys = new Map<IndexedObject, Set<string>>();
@@ -379,7 +380,8 @@ export function schemaGraph(index: SchemaIndex, options: GraphOptions = {}): Sch
     let id = `${from}->${to}#${r.relation.kind}#${r.relation.start}`;
     for (let n = 2; edgeIds.has(id); n++) id = `${from}->${to}#${r.relation.kind}#${r.relation.start}#${n}`;
     edgeIds.add(id);
-    const { kind, name, cardinality } = r.relation;
+    const { name, cardinality } = r.relation;
+    const kind = r.relation.kind as ModelRelationKind;
     const association = kind === 'managed-association' || kind === 'unmanaged-association';
     const fromNode = nodes.get(from)!;
     const ends = relationEnds(kind, cardinality, fromNode, r.sourceColumns, r.relation.key === true);
@@ -420,7 +422,7 @@ const relationEnd = (min: number | undefined, max: number | '*'): RelationEnd =>
 
 /** The cardinality at both ends of a relation, from what its files declare and the defaults of CDS and SQL (§2.5). */
 function relationEnds(
-  kind: RelationKind,
+  kind: ModelRelationKind,
   cardinality: RelationCardinality | undefined,
   from: DiagramNode,
   sourceColumns: readonly string[] | undefined,
