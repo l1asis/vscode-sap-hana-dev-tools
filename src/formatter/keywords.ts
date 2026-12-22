@@ -385,6 +385,15 @@ export const NON_VALUE: ReadonlySet<string> = new Set<string>([
   'VALUES', 'WHEN', 'WHERE', 'WHILE',
 ]);
 
+/** Word that stays on the line of what follows it when a long line breaks before the owner of a `(`: `NOT IN (`, `PRIMARY KEY (`, `AS DECIMAL(`. Context: Wrapping of long lines (sql-formatting.md §4.6). Catalog role `fmt-keeps-next`. */
+export const KEEPS_NEXT: ReadonlySet<string> = new Set<string>([
+  'ADD', 'ALTER', 'ALWAYS', 'AND', 'APPLICATION', 'AS', 'BETWEEN', 'BY', 'CALL', 'CLEAR', 'COLUMN',
+  'CONNECT', 'DEFAULT', 'DROP', 'ELSE', 'EXTENDED', 'FOR', 'FOREIGN', 'GENERATED', 'GROUP', 'GROUPING',
+  'LANGUAGE', 'NEW', 'NOT', 'NUMA', 'ON', 'OR', 'ORDER', 'PARTITION', 'PERIOD', 'PRIMARY', 'RECONFIGURE',
+  'REFERENCES', 'REPLICA', 'SEARCH', 'SERIES', 'STATEMENT', 'SUBPARTITION', 'THEN', 'UNIQUE', 'USING',
+  'WITH', 'WITHIN',
+]);
+
 /** Word of a privilege, of the object kind after `ON`, or of `WITH GRANT OPTION`, `WITH ADMIN OPTION` and `GRANTED BY` in a `GRANT` or `REVOKE` statement: a keyword there, a name elsewhere. Context: GRANT / REVOKE statements (sql-formatting.md §6.3). Catalog role `fmt-privilege-word`. */
 export const PRIVILEGE_WORDS: ReadonlySet<string> = new Set<string>([
   'ADAPTER', 'ADMIN', 'AGENT', 'ALL', 'ALTER', 'ANALYZE', 'ANY', 'ATTACH', 'AUDIT', 'BACKUP', 'CAPTURE',
