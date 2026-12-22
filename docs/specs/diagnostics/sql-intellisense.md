@@ -515,6 +515,7 @@ Names compare normalized: an undelimited identifier upper-cased, a delimited one
 - A name declared in it hides an outer one of the same name until the `END`. An `SQL FUNCTION` in the block opens a scope inside that of the block.
 - The value after the `=>` of a parameter belongs to the scope around the query: in `(IN n INTEGER => :n)`, `:n` is the outer `n`.
 - Only `:<name>` refers to a symbol from outside the block; a bare name does not. So `<name> = <query>` and `FOR <name> IN ...` in the block declare a name of their own when only the text around the block has one.
+- The rules that read a routine body read the block, too (`type-rules.md` §1 item 6).
 - No other text calls the block, so the rename of its parameter needs no confirmation (§8.4).
 
 **Broken blocks.** While code is edited, a block may lack its head or its end. A `FOR` at the start of a statement opens its block also when the head does not read (`FOR i 1 .. 3 DO`, `FOR IN 1 .. 3 DO`); it declares the loop variable when the head has a name, and an `IN`, `AS` or `DO`. Without any of these, what follows the `FOR` is the body. A cursor at the place of `<cursor>` is read as one (§8.3 row 8), also when the `AS` is missing (`FOR r c DO`). `END IF`, `END FOR`, `END WHILE` and `END LOOP` close the innermost open block of their kind, together with the unclosed blocks in it. Where none of that kind is open, they close nothing, and the body goes on. A plain `END` in place of one of them is read as the end of a `BEGIN`, so it may end the body.
@@ -615,7 +616,7 @@ END;
 
 ### 8.6 Implementation
 
-- One resolver, pure TypeScript with no `vscode` import (`AGENTS.md` §3 rule 5), in `src/analyzer/sqlscript-symbols.ts`. `resolveSqlScriptSymbols(text)` returns the symbols (kind, name token, scope range, parent scope) and the classified occurrences of §8.3. It works on the `sql-lexical` tokens and the routine boundaries of `findProcedureHeaders`, and adds the block scopes of §8.2. It also lists the names declared twice in one scope (`duplicates`) and the assignment targets that name no visible symbol and get a value that is no table (`undeclaredWrites`), and the condition names of `SIGNAL`, `RESIGNAL` and handler condition lists that name no visible symbol, with the conditions visible there (`undeclaredConditions`), for `type-rules.md` `HANA-LINT-404` – `406`; the later declaration still hides the earlier one for rename. `assignments` lists every assignment statement `<name> [ '[' <i> ']' ] { .<field> } (= | :=) <value>` with its target symbol, operator and value, for the kind check of `type-rules.md` §9.
+- One resolver, pure TypeScript with no `vscode` import (`AGENTS.md` §3 rule 5), in `src/analyzer/sqlscript-symbols.ts`. `resolveSqlScriptSymbols(text)` returns the symbols (kind, name token, scope range, parent scope) and the classified occurrences of §8.3. It works on the `sql-lexical` tokens and the routine boundaries of `findProcedureHeaders`, and adds the block scopes of §8.2. It also lists the names declared twice in one scope (`duplicates`) and the assignment targets that name no visible symbol and get a value that is no table (`undeclaredWrites`), and the condition names of `SIGNAL`, `RESIGNAL` and handler condition lists that name no visible symbol, with the conditions visible there (`undeclaredConditions`), for `type-rules.md` `HANA-LINT-404` – `406`; the later declaration still hides the earlier one for rename. `assignments` lists every assignment statement `<name> [ '[' <i> ']' ] { .<field> } (= | :=) <value>` with its target symbol, operator and value, for the kind check of `type-rules.md` §9. These lists, the inserts and the calls include those of an `SQL FUNCTION`, each with that function as its `routine`; `sqlFunctions` lists the functions apart from `routines`.
 - The queries on top of it (`prepareSqlScriptRename`, `renameSqlScriptSymbol`, `findSqlScriptReferences`, `findSqlScriptDefinition`, `findSqlScriptHighlights`) are pure too, in `src/analyzer/sqlscript-rename.ts`, and return offsets, edits and the messages of §8.4.
 - The providers live in `src/sql/providers.ts` next to completion and hover, and only map offsets to `vscode` ranges.
 - `HANA-LINT-003` – `007` keep `countUses`: they over-count on purpose (`performance-rules.md` §4). Variable hover (§8.8) and variable completion (§8.9) use the resolver.
@@ -1625,7 +1626,7 @@ The languages are those of §1.1, except Classic key-value artifacts. The called
 
 | Call | Read by | Routine by |
 | :--- | :--- | :--- |
-| `CALL` in a routine body, also without the word `CALL`; also in a member of a library | `type-rules.md` §11.2 | `type-rules.md` §11.2: a procedure of the file, then the workspace schema index; library members of the index |
+| `CALL` in a routine body or the block of an `SQL FUNCTION`, also without the word `CALL`; also in a member of a library | `type-rules.md` §11.2 | `type-rules.md` §11.2: a procedure of the file, then the workspace schema index; library members of the index |
 | `CALL` at the top level of an `.sql` script | `type-rules.md` §11.5 | the index alone; none for a procedure that the script creates or changes |
 | a user-defined function (`all`) | `type-rules.md` §17.2 | `type-rules.md` §17.2 |
 
@@ -1665,7 +1666,7 @@ The code action `Name the arguments` writes the parameter's name before each arg
 
 ### 16.1 Where it is offered
 
-The calls are the `CALL` rows of §15.2, with the same lookup of the called procedure: `CALL` in a routine body, also without the word `CALL` and in a member of a library; `CALL` at the top level of an `.sql` script. Calls of functions are left out.
+The calls are the `CALL` rows of §15.2, with the same lookup of the called procedure: `CALL` in a routine body or the block of an `SQL FUNCTION`, also without the word `CALL` and in a member of a library; `CALL` at the top level of an `.sql` script. Calls of functions are left out.
 
 | Call | Action |
 | :--- | :--- |

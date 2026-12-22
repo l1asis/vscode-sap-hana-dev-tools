@@ -18,7 +18,7 @@ import { normalizeNamePart, quoteNamePart } from './schema-index';
 import { closeOf, isName, splitTop, typeEnd, up } from './schema-tokens';
 import { calleesOf, type Callees, type CalleeSource } from './sqlscript-callees';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
-import { findBodyEnd, symbolGuard, type SqlScriptRoutine, type SqlScriptSpan, type SqlScriptSymbolTable } from './sqlscript-symbols';
+import { findBodyEnd, hasSqlScriptBody, symbolGuard, type SqlScriptRoutine, type SqlScriptSpan, type SqlScriptSymbolTable } from './sqlscript-symbols';
 import type { AnalyzerDiagnostic, CodeFixSuggestion } from './types';
 
 const RULE = 'HANA-LINT-414';
@@ -105,8 +105,8 @@ class ResultChecker {
 
   run(): void {
     const { table, callees } = this;
-    for (const routine of table.routines) {
-      if (routine.kind !== 'function' || !routine.returns || callees.isConditional(routine) || !this.reads(routine.returns)) continue;
+    for (const routine of [...table.routines.filter((r) => r.kind === 'function'), ...table.sqlFunctions]) {
+      if (!routine.returns || callees.isConditional(routine) || !this.reads(routine.returns)) continue;
       const declared = this.declared(callees.variables.declaredType(routine.returns), 'the function declares');
       if (declared) this.returns(routine, declared);
     }
@@ -172,7 +172,7 @@ class ResultChecker {
     return lo;
   }
 
-  /** The `RETURN` statements of a table function, without those of an embedded `SQL FUNCTION`. */
+  /** The `RETURN` statements of a table function, without those of an `SQL FUNCTION` in it, which returns its own table. */
   private returns(routine: SqlScriptRoutine, declared: Declared): void {
     const { code } = this;
     const end = this.indexAt(routine.end);
@@ -375,6 +375,6 @@ class ResultChecker {
  */
 export function checkReturnedColumns(text: string, out: AnalyzerDiagnostic[], source?: CalleeSource): void {
   const table = sqlScriptSymbolsOf(text);
-  if (table.routines.length === 0) return;
+  if (!hasSqlScriptBody(table)) return;
   new ResultChecker(table, source, out).run();
 }

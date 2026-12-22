@@ -546,7 +546,7 @@ test('END FOR that closes no loop is reported, also after an SQL FUNCTION', () =
   assert.deepEqual(blamed('hanasql', doBlock('DECLARE x INTEGER;\nx = 1;\nEND FOR;')), ['HANA-SYN-020:END FOR']);
   // the FOR loop is open: its END FOR misses the ;
   assert.deepEqual(blamed('hanasql', doBlock('DECLARE x INTEGER;\nFOR i IN 1..2 DO\nx = 1;\nEND FOR UPDATE t SET a = 1;')), ['HANA-SYN-025:UPDATE']);
-  assert.deepEqual(blamed('hanasql', `SELECT a FROM (SELECT a FROM ${functionWith('IF 1 = 1 THEN n = 1;')}) x;`), ['HANA-SYN-020:END']);
+  assert.deepEqual(blamed('hanasql', `SELECT a FROM (SELECT a FROM ${functionWith('DECLARE n INTEGER; IF 1 = 1 THEN n = 1;')}) x;`), ['HANA-SYN-020:END']);
 });
 
 test('HANA-SYN-029: the block of an SQL FUNCTION is the body of a function', () => {

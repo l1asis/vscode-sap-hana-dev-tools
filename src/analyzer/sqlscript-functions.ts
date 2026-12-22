@@ -14,7 +14,7 @@ import { paramsAt, signatureCount, SYS_FUNCTIONS, type ArgumentCount } from './f
 import { calleesOf, type Callees, type CalleeSource } from './sqlscript-callees';
 import { SymbolKinds } from './sqlscript-kinds';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
-import type { SqlScriptRoutine, SqlScriptSpan, SqlScriptSymbolTable } from './sqlscript-symbols';
+import { hasConditionalCompilation, hasSqlScriptBody, outermostRoutine, type SqlScriptRoutine, type SqlScriptSpan, type SqlScriptSymbolTable } from './sqlscript-symbols';
 import { conversionMode, formatSqlType, parseSqlType, type SqlConversionMode, type SqlScalarType, type SqlType } from './sqlscript-types';
 import type { TargetPlatforms } from './target-platforms';
 import { SQL_DATA_TYPES } from './type-catalog';
@@ -73,10 +73,10 @@ class FunctionChecker extends SymbolKinds {
   }
 
   run(): void {
-    for (const routine of this.table.routines) {
-      if (this.table.tokens.some((t) => t.type === 'word' && t.text.startsWith('##') && t.start >= routine.start && t.start < routine.end)) continue;
-      this.routine(routine);
-    }
+    const { table } = this;
+    // the body of a routine holds the `SQL FUNCTION` blocks in it
+    const bodies = [...table.routines, ...table.sqlFunctions.filter((f) => outermostRoutine(table, f) === f)];
+    for (const routine of bodies) if (!hasConditionalCompilation(table, routine)) this.routine(routine);
   }
 
   /** The calls of §12.3 in the body of one routine. */
@@ -175,6 +175,6 @@ export function checkFunctionArguments(
   source?: CalleeSource
 ): void {
   const table = sqlScriptSymbolsOf(text);
-  if (table.routines.length === 0) return;
+  if (!hasSqlScriptBody(table)) return;
   new FunctionChecker(table, platforms, calleesOf(table, source), out).run();
 }

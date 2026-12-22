@@ -810,6 +810,42 @@ test('HANA-SYN-025: missing semicolon after a query, before a block keyword, aft
   reports('  IF :v > 0 THEN v = 1; END IF;\n  BEGIN\n    v = 2;\n  END\n  COMMIT;', 'COMMIT', '  IF :v > 0 THEN v = 1; END IF;\n  BEGIN\n    v = 2;\n  END;\n  COMMIT;');
 });
 
+test('HANA-SYN-025: an assignment to a name that the section does not know, after a statement that takes no `<name> =`', () => {
+  const errors = (text: string): string[] =>
+    analyzeDocument({ text, languageId: 'hanasql' })
+      .filter((d) => d.category === 'syntax')
+      .map((d) => `${d.ruleId} ${text.slice(d.start, d.end)}`);
+  const block = (before: string, after: string): string => `CREATE PROCEDURE p (IN p_id INT) AS BEGIN\n  ${before}\n  ${after}\nEND;`;
+  const complete = [
+    'DECLARE a TABLE (t INTEGER)', 'DECLARE a TABLE LIKE t', 'DECLARE a INT', 'DECLARE a s.my_type', 'DECLARE a, b INT NOT NULL', 'DECLARE a INT = 1', 'DECLARE k CONDITION',
+    ':q.INSERT((4))', 'CALL q', 'CALL q(1)', 'q = :p_id + 1', 'q := 1', 'q = CASE WHEN :p_id = 1 THEN 1 ELSE 2 END', '(x, y) = f(1)',
+    'OPEN k', 'FETCH k INTO x', "EXEC 'DROP TABLE t'", "SIGNAL k SET MESSAGE_TEXT = 'x'", 'COMMIT', 'DROP TABLE t', 'CREATE TABLE t (a INT)', "SET 'k' = 'v'",
+  ];
+  for (const before of complete) {
+    for (const after of ['c = :z;', '"c" = :z;', 'c[1] = 2;', 'c := 1;']) {
+      const text = block(before, after);
+      const target = after.startsWith('"') ? '"c"' : 'c';
+      assert.deepEqual(errors(text), [`HANA-SYN-025 ${target}`], text);
+      const fix = analyzeDocument({ text, languageId: 'hanasql' }).find((d) => d.ruleId === 'HANA-SYN-025')!.fixes[0];
+      assert.equal(fix.title, "Insert ';'");
+      assert.equal(text.slice(0, fix.edits[0].start) + fix.edits[0].newText + text.slice(fix.edits[0].end), block(`${before};`, after));
+      assert.deepEqual(errors(block(`${before};`, after)).filter((e) => !e.startsWith('HANA-SYN-028 ')), [], text); // unreachable after `SIGNAL`
+    }
+  }
+  // The name may be an operand or a column of the statement before
+  assert.deepEqual(errors(block('lt = SELECT a FROM t WHERE a = 1', 'c = :z;')), ['HANA-SYN-024 c']);
+  assert.deepEqual(errors(block('lt = SELECT CASE WHEN a = 1 THEN 1 ELSE 2 END AS a FROM t WHERE a = 1', 'c = :z;')), ['HANA-SYN-024 c']);
+  assert.deepEqual(errors(block('DELETE FROM t WHERE a = 1', 'c = :z;')), ['HANA-SYN-024 c']);
+  assert.deepEqual(errors(block('UPDATE t SET a = 1', 'c = :z;')), ['HANA-SYN-023 c']);
+  assert.deepEqual(errors(block('UPDATE t', 'c = :z;')), ['HANA-SYN-025 t']);
+  assert.deepEqual(errors(block('IF :p_id = 1', 'c = 2 THEN COMMIT; END IF;')), ['HANA-SYN-024 c']);
+  // The rest of a declaration, and the message of a signal
+  assert.deepEqual(errors(block('DECLARE a', 'my_type = 1;')), []);
+  assert.deepEqual(errors(block('DECLARE a TABLE LIKE', 't = :z;')), []);
+  assert.deepEqual(errors(block('SIGNAL k SET', "MESSAGE_TEXT = 'x';")), []);
+  assert.deepEqual(errors(block('SIGNAL k', "MESSAGE_TEXT = 'x';")).length, 1);
+});
+
 test('HANA-SYN-025: missing semicolon between top-level statements', () => {
   /** `[rule, token, text after the first QuickFix]` of every diagnostic. */
   const diags = (text: string, languageId = 'hanasql'): Array<[string, string, string]> =>

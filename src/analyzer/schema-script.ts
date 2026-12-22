@@ -7,6 +7,7 @@ import type { Token } from '../formatter/tokenizer';
 import { normalizeNamePart, type IndexedObjectKind } from './schema-index';
 import { codeTokens, findTop, isName, readName, up } from './schema-tokens';
 import { parseRoutineHeader } from './sql-header';
+import { sqlFunctionBlocks } from './sql-statements';
 import { findBodyEnd } from './sqlscript-symbols';
 import { tableStatement, type TableChange, type TableStatement } from './table-changes';
 
@@ -49,15 +50,19 @@ const KINDS: Readonly<Record<string, IndexedObjectKind>> = {
   SEQUENCE: 'sequence',
 };
 
-/** The index after the statement that starts at `k`: after its `;`, or after the body of a routine without one. */
+/**
+ * The index after the statement that starts at `k`: after its `;`, or after the body of a routine without one. The `;` of
+ * an `SQL FUNCTION` block in a query does not end it.
+ */
 function statementEnd(code: readonly Token[], k: number): number {
   const header = /^(?:CREATE|ALTER|DO|PROCEDURE|FUNCTION|LIBRARY)$/.test(up(code[k])) ? parseRoutineHeader(code, k, { inLibrary: false }) : null;
   if (header && header.beginIdx >= 0) {
     const end = Math.min(findBodyEnd(code, header.beginIdx) + 1, code.length);
     return code[end]?.text === ';' ? end + 1 : end;
   }
+  const { byBegin } = sqlFunctionBlocks(code);
   let end = k;
-  while (end < code.length && code[end].text !== ';') end++;
+  while (end < code.length && code[end].text !== ';') end = (byBegin.get(end)?.end ?? end) + 1;
   return Math.min(end + 1, code.length);
 }
 

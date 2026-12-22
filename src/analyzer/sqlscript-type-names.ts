@@ -11,7 +11,7 @@ import type { Token } from '../formatter/tokenizer';
 import { fullNameOf, quoteNamePart, splitFullName, type IndexedObject, type IndexedObjectKind, type ObjectReference } from './schema-index';
 import type { CalleeSource } from './sqlscript-callees';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
-import type { SqlScriptRoutine, SqlScriptSpan, SqlScriptSymbolTable } from './sqlscript-symbols';
+import { hasSqlScriptBody, type SqlScriptRoutine, type SqlScriptSpan, type SqlScriptSymbolTable } from './sqlscript-symbols';
 import { objectReference } from './sqlscript-types';
 import { builtinTypeTypo } from './type-typos';
 import { matchTypoCase, namePartDistance } from './typo';
@@ -92,7 +92,8 @@ class TypeNameChecker {
       if (s.detail.mode === 'RETURNS' || !s.detail.type) continue;
       this.check(s.detail.type, s.routine);
     }
-    for (const r of this.table.routines) if (r.kind === 'function' && r.returns) this.check(r.returns, r, true);
+    const functions = [...this.table.routines.filter((r) => r.kind === 'function'), ...this.table.sqlFunctions];
+    for (const r of functions) if (r.returns) this.check(r.returns, r, true);
   }
 
   /** The name parts `<a> [. <b>]...` from `k`, or `undefined` when no name starts there. */
@@ -145,9 +146,11 @@ class TypeNameChecker {
     if (!written) return;
     const { ref } = written;
     const { index } = this.source;
+    // for an `SQL FUNCTION` also a symbol of the routine around it
+    const holds = (r: SqlScriptRoutine): boolean => r.start <= routine.start && routine.end <= r.end;
     // §14.3 rules 1 – 3: a name that matches an object, that the text creates, or that a symbol has.
     if (index.lookup(ref).length > 0 || this.created.has(ref.name)) return;
-    if (written.like && written.parts.length === 1 && this.table.symbols.some((s) => s.routine === routine && s.name === ref.name)) return;
+    if (written.like && written.parts.length === 1 && this.table.symbols.some((s) => holds(s.routine) && s.name === ref.name)) return;
     const suggestion = this.suggest(ref, written.kinds);
     if (!suggestion) return;
     const last = written.parts[written.parts.length - 1];
@@ -213,6 +216,6 @@ class TypeNameChecker {
 export function checkTypeNames(text: string, out: AnalyzerDiagnostic[], source?: CalleeSource): void {
   if (!source) return;
   const table = sqlScriptSymbolsOf(text);
-  if (table.routines.length === 0) return;
+  if (!hasSqlScriptBody(table)) return;
   new TypeNameChecker(table, source, out).run();
 }

@@ -144,6 +144,6 @@ class InsertChecker {
  */
 export function checkTableInserts(text: string, platforms: TargetPlatforms | undefined, out: AnalyzerDiagnostic[], source?: CalleeSource): void {
   const table = sqlScriptSymbolsOf(text);
-  if (table.routines.length === 0 || table.tableInserts.length === 0) return;
+  if (table.tableInserts.length === 0) return;
   new InsertChecker(table, platforms, source, out).run();
 }

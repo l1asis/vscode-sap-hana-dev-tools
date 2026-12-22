@@ -54,7 +54,7 @@ export interface SqlScriptRoutine {
   readonly kind: 'procedure' | 'function' | 'trigger' | 'do' | 'library' | 'sql-function';
   /** `false` when a parameter of the header could not be read as `[IN | OUT | INOUT] <name> <type> ...`. */
   readonly parametersRead: boolean;
-  /** A member routine of a `LIBRARY` body. */
+  /** A member routine of a `LIBRARY` body, or an `SQL FUNCTION` in one. */
   readonly inLibrary: boolean;
   /** A function's text after `RETURNS`, up to the next header clause, `AS` or `BEGIN`. */
   readonly returns?: SqlScriptSpan;
@@ -597,6 +597,14 @@ class Resolver {
     return sym && this.routine.kind === 'sql-function' && sym.routine !== this.routine ? undefined : sym;
   }
 
+  /**
+   * `true` when the name at `k`, written without `:`, names nothing that is visible. In an `SQL FUNCTION`, one that
+   * only the text around it has is not undeclared: the guides do not say how SAP HANA reads it (type-rules.md §5).
+   */
+  private isUndeclared(k: number): boolean {
+    return this.lookup(normalizeSqlScriptName(this.code[k])) === undefined;
+  }
+
   /** The innermost visible symbol of each name, innermost scope first. */
   private visibleSymbols(): SqlScriptSymbol[] {
     const visible = new Map<string, SqlScriptSymbol>();
@@ -807,19 +815,18 @@ class Resolver {
       qualifier: '',
       kind: 'sql-function',
       parametersRead: parameters.every(([a, b]) => this.parameterName(a, b) >= 0),
-      inLibrary: false,
+      // without a root, the query stands outside every routine
+      inLibrary: root !== null && routine.inLibrary,
     };
+    const returns = this.up(close + 1) === 'RETURNS' ? this.span(close + 2, begin - 1) : undefined;
+    if (returns) this.routine = { ...this.routine, returns };
     this.sqlFunctions.push(this.routine);
     this.stack = [...stack];
     this.limit = end;
     this.root = this.pushScope(header);
-    // The rules that read these lists do not check the block (type-rules.md `HANA-LINT-405`).
-    const unread = [this.duplicates, this.undeclaredWrites, this.undeclaredCalls, this.undeclaredConditions, this.assignments, this.tableInserts, this.calls];
-    const lengths = unread.map((list) => list.length);
     if (open >= 0) this.parameters(open + 1, close);
-    if (this.up(close + 1) === 'RETURNS') this.sqlFunctionReturns(close + 2, begin);
+    if (returns) this.sqlFunctionReturns(close + 2, begin);
     this.body(this.blockOption(begin + 1), end);
-    unread.forEach((list, i) => (list.length = lengths[i]));
 
     this.routine = routine;
     this.root = root;
@@ -1161,7 +1168,9 @@ class Resolver {
       this.record(sym, k, 9, 'definite', 'read');
       return;
     }
-    const visible = this.visibleSymbols().filter((v) => v.kind === 'condition');
+    if (!this.isUndeclared(k)) return;
+    const own = (v: SqlScriptSymbol): boolean => this.routine.kind !== 'sql-function' || v.routine === this.routine;
+    const visible = this.visibleSymbols().filter((v) => v.kind === 'condition' && own(v));
     this.undeclaredConditions.push({ name, start: tok.start, end: tok.end, routine: this.routine, visible });
   }
 
@@ -1278,7 +1287,7 @@ class Resolver {
     if (!sym && table && indexes.length === 0 && fields.length === 0) {
       this.declare('table-variable', i, this.root, { definition: this.span(rhs, end - 1) });
     }
-    if (!sym && fields.length === 0 && rhs < end && !table) {
+    if (!sym && fields.length === 0 && rhs < end && !table && this.isUndeclared(i)) {
       const write = { name: normalizeSqlScriptName(tok), start: tok.start, end: tok.end, routine: this.routine };
       if (!this.mayBeTable(rhs, end)) this.undeclaredWrites.push(write);
       else if (this.isUserCall(rhs, end)) this.undeclaredCalls.push({ ...write, value: this.span(rhs, end - 1)! });
@@ -1912,6 +1921,26 @@ export function isInResolvedRoutine(table: SqlScriptSymbolTable, offset: number)
   return table.routines.some(holds) || table.sqlFunctions.some(holds);
 }
 
+/** `true` when the text has a SQLScript body: a routine, or an `SQL FUNCTION` of a query. */
+export function hasSqlScriptBody(table: SqlScriptSymbolTable): boolean {
+  return table.routines.length > 0 || table.sqlFunctions.length > 0;
+}
+
+/** The routine or, in a query outside routines, the `SQL FUNCTION` around `routine` that no other one holds. */
+export function outermostRoutine(table: SqlScriptSymbolTable, routine: SqlScriptRoutine): SqlScriptRoutine {
+  const holds = (r: SqlScriptRoutine): boolean => r.start <= routine.start && routine.end <= r.end;
+  return table.routines.find(holds) ?? table.sqlFunctions.find(holds) ?? routine;
+}
+
+/**
+ * `true` when the routine, or the one around an `SQL FUNCTION`, has `##IF` / `##ifdef` conditional compilation: the
+ * scopes that the resolver reads in it may be shifted (type-rules.md §9.2).
+ */
+export function hasConditionalCompilation(table: SqlScriptSymbolTable, routine: SqlScriptRoutine): boolean {
+  const { start, end } = outermostRoutine(table, routine);
+  return table.tokens.some((t) => t.type === 'word' && t.text.startsWith('##') && t.start >= start && t.start < end);
+}
+
 /** The symbols visible at a reference (see {@link sqlScriptSymbolsAt}). */
 export interface SqlScriptVisibleSymbols {
   /** The text that was resolved: the spans of the symbols point into it. */
@@ -1968,12 +1997,7 @@ export function symbolGuard(table: SqlScriptSymbolTable): (symbol: SqlScriptSymb
   const conditional = new Map<SqlScriptRoutine, boolean>();
   const isConditional = (routine: SqlScriptRoutine): boolean => {
     let hit = conditional.get(routine);
-    if (hit === undefined) {
-      // The conditional compilation of the routine around an `SQL FUNCTION` counts, too.
-      const { start, end } = table.routines.find((r) => r.start <= routine.start && routine.end <= r.end) ?? routine;
-      hit = table.tokens.some((t) => t.type === 'word' && t.text.startsWith('##') && t.start >= start && t.start < end);
-      conditional.set(routine, hit);
-    }
+    if (hit === undefined) conditional.set(routine, (hit = hasConditionalCompilation(table, routine)));
     return hit;
   };
   return (symbol) => !ambiguous.has(symbol.id) && !isConditional(symbol.routine);

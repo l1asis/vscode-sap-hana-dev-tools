@@ -11,7 +11,7 @@
 import { TYPES } from '../formatter/keywords';
 import { calleesOf, type Callees, type CalleeSource } from './sqlscript-callees';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
-import { type SqlScriptOccurrence, type SqlScriptSymbol, type SqlScriptSymbolTable } from './sqlscript-symbols';
+import { hasSqlScriptBody, type SqlScriptOccurrence, type SqlScriptSymbol, type SqlScriptSymbolTable } from './sqlscript-symbols';
 import {
   type AnalyzerDiagnostic,
   type CodeFixSuggestion,
@@ -153,7 +153,7 @@ function checkOccurrence(
 export function checkVariableColon(text: string, mode: VariableColonMode, out: AnalyzerDiagnostic[], source?: CalleeSource): void {
   if (mode === 'off') return;
   const table = sqlScriptSymbolsOf(text);
-  if (table.routines.length === 0) return;
+  if (!hasSqlScriptBody(table)) return;
   const callees = calleesOf(table, source);
   const semis = semicolons(table);
   for (const o of table.occurrences) {

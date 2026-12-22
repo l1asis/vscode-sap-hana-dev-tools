@@ -28,6 +28,7 @@ import {
   HEADER_WORDS,
   IF_BODY_STOPS,
   LIBRARY_MEMBER_STARTERS,
+  NAME_EQUALS_STATEMENT_WORDS,
   SET_OPERATORS,
   SQLSCRIPT_STATEMENT_STARTERS,
   SQL_STATEMENT_STARTERS,
@@ -479,6 +480,59 @@ export function startsLineAfterOpenStatement(tokens: readonly Token[], i: number
   const prevUp = prev.type === 'word' ? prev.text.toUpperCase() : prev.text;
   const endsCompound = END_COMPOUND_SUFFIXES.has(prevUp) && tokens[i - 2]?.type === 'word' && tokens[i - 2].text.toUpperCase() === 'END';
   return (endsCompound || !CONTINUES_ON_NEXT_LINE.has(prevUp)) && !endsPragma(tokens, i - 1) && !startsHandlerAction(tokens, i);
+}
+
+/**
+ * `tokens[i]` starts an assignment (`<name> = ...`, `<name>[<index>] = ...`, `<name>.<field> = ...`) on a line after a
+ * statement of a block that takes no `<name> = ...`, so the `;` before it is missing whether or not the name is known
+ * (`HANA-SYN-025` item 2a). The caller checks that `tokens[i]` lies in a block's statement list at parenthesis depth 0
+ * and that the token before it does not continue the statement.
+ */
+export function assignsAfterCompleteStatement(tokens: readonly Token[], i: number): boolean {
+  const t = tokens[i];
+  const up = (k: number): string => (tokens[k]?.type === 'word' ? tokens[k].text.toUpperCase() : '');
+  if (!isNameToken(t) || RESERVED.has(up(i)) || !isImperativeTarget(tokens, i)) return false;
+  // A method call (`lt.INSERT(...)`) is no assignment
+  let op = i + 1;
+  for (let brackets = 0; op < tokens.length; op++) {
+    const x = tokens[op].text;
+    if (x === '[') brackets++;
+    else if (x === ']') brackets--;
+    else if (brackets === 0 && (x === '=' || x === ':=' || x === '(')) break;
+  }
+  if (tokens[op]?.text === '(') return false;
+
+  // Back to the start of the statement, over `CASE ... END`, nested blocks and parentheses
+  let start = i;
+  let depth = 0;
+  let selects = false;
+  let sets = 0;
+  for (let k = i - 1; k >= 0; k--) {
+    const x = tokens[k].text;
+    const w = up(k);
+    if (x === ')' || x === ']' || w === 'END') depth++;
+    else if (depth > 0) {
+      if (x === '(' || x === '[' || w === 'CASE' || w === 'BEGIN') depth--;
+    } else if (x === ';' || STATEMENT_BOUNDARY_PREV.has(w)) break;
+    else if (w === 'SELECT') selects = true;
+    else if (w === 'SET') sets++;
+    start = k;
+  }
+  const first = up(start);
+  if (start === i || selects || NAME_EQUALS_STATEMENT_WORDS.has(first)) return false;
+  if (first === 'SIGNAL' || first === 'RESIGNAL') return up(i) !== 'MESSAGE_TEXT';
+  if (sets > (first === 'SET' ? 1 : 0)) return false;
+  if (first === 'DECLARE') {
+    let j = start + 1;
+    while (isNameToken(tokens[j])) {
+      j++;
+      if (tokens[j]?.text !== ',') break;
+      j++;
+    }
+    if (up(j) === 'CONSTANT') j++;
+    return j < i; // `DECLARE v` + newline + `my_type = 1;`: the name is the type
+  }
+  return true;
 }
 
 /**

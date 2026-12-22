@@ -31,6 +31,7 @@
 import { KEYWORDS, RESERVED, TYPES } from '../formatter/keywords';
 import { type Token } from '../formatter/tokenizer';
 import {
+  assignsAfterCompleteStatement,
   assignsSectionVariable,
   caseExpressionEnd,
   collectSectionVariables,
@@ -645,6 +646,8 @@ export function createClauseHooks(
     if ((t.type === 'word' || t.type === 'var') && tx(k + 1) === ':=') return true;
     // `DECLARE v INT` + newline + `v = 1;`: an assignment to a variable of the section, not an operand
     if (assignsSectionVariable(T, k, sectionVariables())) return true;
+    // `:a.INSERT((4))` + newline + `c = :a;`: no operand of the statement before, whatever `c` is
+    if (assignsAfterCompleteStatement(T, k)) return true;
     if (t.type !== 'word') return false;
     const w = up(k);
     const pw = p.type === 'word' ? p.text.toUpperCase() : '';
@@ -2809,7 +2812,10 @@ export function createClauseHooks(
     }
     eat('CONSTANT');
     declaredType();
-    if (isWord(i, 'NOT')) i += 2;
+    if (isWord(i, 'NOT')) {
+      i += 2;
+      if (!atEnd()) missingSemicolon(); // `DECLARE v INT NOT NULL` + newline + `c = :a;`
+    }
     if (eat('DEFAULT') || eat('=') || eat(':=')) {
       // `DECLARE v INT DEFAULT;` (`DECLARE v INT = ;` is a dangling operator, `HANA-SYN-024`)
       if (isWord(i - 1, 'DEFAULT') && atEnd()) missing('a value', 'variable declaration');

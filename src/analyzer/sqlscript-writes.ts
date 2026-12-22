@@ -14,6 +14,8 @@
 import { calleesOf, type Callees, type CalleeSource } from './sqlscript-callees';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
 import {
+  hasConditionalCompilation,
+  hasSqlScriptBody,
   type SqlScriptOccurrence,
   type SqlScriptSymbol,
   type SqlScriptRoutine,
@@ -69,7 +71,7 @@ function finding(table: SqlScriptSymbolTable, o: SqlScriptOccurrence): AnalyzerD
  */
 export function checkReadOnlyWrites(text: string, out: AnalyzerDiagnostic[], source?: CalleeSource): void {
   const table = sqlScriptSymbolsOf(text);
-  if (table.routines.length === 0) return;
+  if (!hasSqlScriptBody(table)) return;
   const callees = calleesOf(table, source);
   for (const o of table.occurrences) {
     if (!isWrite(o, callees)) continue;
@@ -98,7 +100,7 @@ function duplicateMessage(text: string, symbol: SqlScriptSymbol): string | null 
  */
 export function checkDeclarations(text: string, out: AnalyzerDiagnostic[], source?: CalleeSource): void {
   const table = sqlScriptSymbolsOf(text);
-  if (table.routines.length === 0) return;
+  if (!hasSqlScriptBody(table)) return;
   for (const { symbol } of table.duplicates) {
     const message = duplicateMessage(text, symbol);
     if (message) out.push({ ruleId: 'HANA-LINT-404', category: 'lint', severity: 'error', message, start: symbol.start, end: symbol.end, fixes: [] });
@@ -141,11 +143,6 @@ export function checkDeclarations(text: string, out: AnalyzerDiagnostic[], sourc
       fixes: conditionTypoFixes(text, c),
     });
   }
-}
-
-/** `true` when the routine has `##IF` / `##ifdef` conditional compilation (type-rules.md `HANA-LINT-406`). */
-function hasConditionalCompilation(table: SqlScriptSymbolTable, routine: SqlScriptRoutine): boolean {
-  return table.tokens.some((t) => t.type === 'word' && t.text.startsWith('##') && t.start >= routine.start && t.start < routine.end);
 }
 
 /**

@@ -346,6 +346,43 @@ DO BEGIN
   amount = :amount + 1;
 END;
 
+-- @case table variable copied in an SQL embedded function
+CREATE PROCEDURE copy_totals (IN it_total TABLE (total INTEGER), OUT et_total TABLE (total INTEGER))
+AS
+BEGIN
+  et_total = SELECT total FROM SQL FUNCTION (IN amounts TABLE (total INTEGER) => :it_total) RETURNS TABLE (total INTEGER)
+    BEGIN
+      copied = :amounts;
+      RETURN :copied;
+    END;
+END;
+
+-- @case table variables assigned once, after other statements
+CREATE PROCEDURE copy_amounts (IN p_id INTEGER, OUT et_copy TABLE (amount INTEGER))
+AS
+BEGIN
+  DECLARE amounts TABLE (amount INTEGER);
+  DECLARE likewise TABLE LIKE amounts_table;
+  lt_empty = :amounts;
+  :amounts.INSERT((4));
+  lt_first = :amounts;
+  CALL refresh_amounts(:p_id);
+  lt_second = :amounts;
+  COMMIT;
+  lt_third = :lt_first;
+  lt_fourth = :lt_second;
+  et_copy = SELECT amount FROM :lt_empty UNION ALL SELECT amount FROM :lt_third UNION ALL SELECT amount FROM :lt_fourth;
+END;
+
+-- @case table variables filled in an SQL embedded function
+SELECT total FROM SQL FUNCTION RETURNS TABLE (total INTEGER)
+BEGIN
+  DECLARE amounts TABLE (total INTEGER);
+  :amounts.INSERT((4));
+  copied = :amounts;
+  RETURN :copied;
+END;
+
 -- @case library procedure call inside a table function
 CREATE FUNCTION traced_emps ()
 RETURNS TABLE (emp_id INTEGER)

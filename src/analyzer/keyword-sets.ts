@@ -113,6 +113,11 @@ export const SUBSELECT_CONTEXT_WORDS: ReadonlySet<string> = new Set<string>([
   'FOR', 'INSERT', 'MERGE', 'RETURN', 'UPSERT', 'USING', 'WITH',
 ]);
 
+/** First word of a statement that takes `<name> = ...` as an operand or a column assignment, so such a line after it is not known to start a new statement. Context: Assignment on a later line in a SQLScript block (HANA-SYN-025 item 2a) Catalog role `name-equals-statement`. */
+export const NAME_EQUALS_STATEMENT_WORDS: ReadonlySet<string> = new Set<string>([
+  'CASE', 'DELETE', 'ELSEIF', 'FOR', 'IF', 'INSERT', 'MERGE', 'REPLACE', 'UPDATE', 'UPSERT', 'WHILE', 'WITH',
+]);
+
 /** Word after `END` that closes a compound statement (`END IF`, `END LOOP`, `END WHILE`, `END FOR`). Context: Directly after `END`. Catalog role `end-compound-suffix`. */
 export const END_COMPOUND_SUFFIXES: ReadonlySet<string> = new Set<string>([
   'FOR', 'IF', 'LOOP', 'WHILE',
