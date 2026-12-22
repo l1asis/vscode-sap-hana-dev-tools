@@ -365,7 +365,7 @@ Only VS Code theme colors: `editor-background`, `foreground`, `descriptionForegr
 | View, Arrange | `inspect`, `move` | icon and words | — | what the mouse does in the mode (`database-diagram-file.md` §4.1) |
 | Undo, Redo | `discard`, `redo` | icon; disabled while it cannot act (`database-diagram-file.md` §4.4) | `Undo`, `Redo` | `Undo (Ctrl+Z)`, `Redo (Ctrl+Shift+Z)` |
 | Save Diagram… | `save` | icon | `Save Diagram…` | `Save the diagram in a file of the workspace` |
-| Auto Layout | `type-hierarchy-sub` | icon | `Auto Layout` | that the positions are dropped and Undo brings them back (`database-diagram-file.md` §4.1) |
+| Auto Layout | `type-hierarchy-sub` | icon; disabled while no box has a position (`database-diagram-file.md` §4.1) | `Auto Layout` | that the positions are dropped and Undo brings them back; while disabled, `No box has a position: the automatic layout already places them all.` |
 | Show Hidden (n) | `eye` | icon and words | — | — |
 | Remove Missing (n) | `clear-all` | icon and words | — | `Remove the saved objects that the workspace no longer has` |
 | Hide | `eye-closed` | icon | `Hide` | `Hide the selected objects (Delete)` |
