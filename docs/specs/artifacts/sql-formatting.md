@@ -206,7 +206,20 @@ Each statement starts with one `stmt` frame. `(` pushes a frame and `)` pops it.
 | `hier` | `(` of `HIERARCHY*` functions (`sql-sqlscript.md` §4.5) | `base + 1` | one clause per line | own line at `base` |
 | `plain` | any other `(` | parent | parent | inline |
 
-`base` is the base of the line holding the `(`. Clause keywords (§4.3) are recognised in `stmt` and `sub` frames only. Words inside `plain` and `list` frames never start a clause.
+`base` is the base of the line holding the `(`. When wrapping (§4.6) moves the `(` to a continuation line, it is the level of that continuation line: the lines inside and the `)` move with it.
+
+```sql
+-- maxLineLength: 40
+INSERT INTO archive_orders (order_id,
+        amount) (
+            SELECT
+                order_id,
+                amount
+            FROM orders
+        );
+```
+
+Clause keywords (§4.3) are recognised in `stmt` and `sub` frames only. Words inside `plain` and `list` frames never start a clause.
 
 ### 4.3 Clause Keywords
 
@@ -272,7 +285,29 @@ Applied per rendered line after layout. Wrap candidates, by priority:
 2. before `AND` / `OR` (not the `BETWEEN` one)
 3. before binary `||`, `+`, `-`, `*`, `/`, `%`
 
-The break is chosen at the lowest parenthesis depth, then the highest priority, then the rightmost position that fits. Continuation lines are at `base + 1` (`aligned` lines keep their pad). Never: before `)` or `;`, next to a comment, or after the leading comma of a `hang` line. A token longer than the limit stays on its line (the line may exceed `maxLineLength`).
+The break is chosen at the lowest parenthesis depth, then the highest priority, then the rightmost position that fits. Never: before `)` or `;`, next to a comment, or after the leading comma of a `hang` line. A token longer than the limit stays on its line (the line may exceed `maxLineLength`).
+
+**Indent of a continuation line.** The larger of
+
+- `base + 1 + d`, where `d` is the number of parentheses (`(`, `[`) that the line opened before the break and that are still open there;
+- one level more than the rendered line that holds the innermost of them (`base` for the first rendered line).
+
+So a break outside parentheses is at `base + 1`, a break inside a call is deeper than the call, and a later break at a lower depth returns to the lower indent. A parenthesis that an earlier line opened does not count: a line that starts with `)` or with the `END` of a `CASE` continues one level deeper than itself. `aligned` lines keep their pad, and the outdent of a leading comma (§4.4) is not part of the level.
+
+```sql
+FROM documents,
+    JSON_TABLE(documents.doc,
+        '$.lines[*]' COLUMNS (id INT PATH '$.id')) AS jt
+
+-- maxLineLength: 40
+CREATE VIEW emp_names COMMENT 'employee names' (emp,
+        name) (IN p_dept INTEGER,
+            IN p_status NVARCHAR(10) DEFAULT 'ACTIVE') AS
+```
+
+The second break of `emp_names` is at depth 1 like the first, but its `(` is on a continuation line, so it goes one level deeper than that line.
+
+**What a continuation line opens.** Lines that the layout places from a `(` (§4.2, broken lists of §4.4 included) or from a `CASE` (§6.4) are placed from the continuation line that the `(` or the `CASE` is on.
 
 ---
 
@@ -494,6 +529,7 @@ The name of the object (the last word before `TO` or `FROM`), the grantees and t
 | at the clause level of the innermost clause (§4.3) around the `CASE`, also through `plain` and `list` parentheses (`HAVING SUM(CASE`, `OVER (ORDER BY CASE`) | clause level `+ 1` |
 | at the level of a clause of a `HIERARCHY*` function (`hier` frame, §4.2) | that level `+ 1` |
 | at the level of the block header around the `CASE`: `IF`, `ELSEIF`, `WHILE`, `FOR`, statement `CASE` and its `WHEN` | that level `+ 1` |
+| a continuation line (§4.6) | the level of that line |
 | any other: a list item, the `ON` of a join, an `AND` or `OR` line, an assignment, an outer `CASE` | base |
 
 ```sql
@@ -526,6 +562,18 @@ ORDER BY CASE
         WHEN qty = 0 THEN 1
         ELSE 2
     END;
+```
+
+```sql
+-- maxLineLength: 40
+SELECT
+    a,
+    COALESCE(first_choice,
+            second_choice, CASE
+                WHEN x = 1 THEN y
+                ELSE z
+            END) AS r
+FROM t;
 ```
 
 ---

@@ -247,8 +247,8 @@ Location: `test/helpers/layout-drill.ts` (sources, generators, checks), `test/la
 | :--- | :--- |
 | M1 reflow, M2 embedding | enforced |
 | M3 slot substitution | F1–F6 enforced on every input |
-| L2, and L3 for `CASE` expressions | enforced on the sources and the inputs of M3 (§5.5) |
-| L1, L4, L5 and the rest of L3 | the checks are tested on written layouts; on formatter output they only report (§5.6) |
+| L1, L2, and L3 for `CASE` expressions | enforced on the sources and the inputs of M3 (§5.5) |
+| L4, L5 and the rest of L3 | the checks are tested on written layouts; on formatter output they only report (§5.6) |
 
 Statements, blocks, clauses and parentheses are found on the lexer of §1.1, by an outline of the drill's own. The drill reads nothing of the formatter but its output.
 
@@ -322,10 +322,10 @@ Each expression is put into each slot. The result has no `HANA-SYN-*` diagnostic
 
 ### 5.5 L1–L5: layout invariants
 
-Checked on `F = formatDocument(S, P)` for the sources of §5.1 and the inputs of M3. Enforced by `npm test`:
+Checked on `F = formatDocument(S, P)` for the sources of §5.1 and the inputs of M3. Enforced by `npm test` under every profile of §5.1:
 
-- **L2** under every profile of §5.1;
-- **L3 for `CASE` expressions** under the profiles of M2 (`maxLineLength: 0`), since a wrap can move a `CASE` away from the line it is placed from.
+- **L1** and **L2**;
+- **L3 for `CASE` expressions**.
 
 The others are a draft that only reports.
 
