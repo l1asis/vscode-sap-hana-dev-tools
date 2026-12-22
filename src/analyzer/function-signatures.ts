@@ -38,6 +38,8 @@ export function signaturePositions(signature: string): { names: string[][]; repe
   if (inner === undefined) return undefined;
   const names: string[][] = [];
   const push = (segment: string): void => {
+    // `<argument> [,...]`: the repeat has no name, so the argument before it is the last position
+    if (names.length > 0 && /^[\s[\]{}]*\.\.\.[\s[\]{}]*$/.test(segment)) return;
     names.push([...segment.matchAll(/<([A-Za-z0-9_]+)>/g)].map((m) => m[1]));
   };
   let from = 0;
