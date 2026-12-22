@@ -164,11 +164,13 @@ Switching to View clears the selection. **Undo**, **Redo** and **Save Diagram…
 | Group | **Group…** | `G` | asks `Name of the group` (input box; an existing name adds to that group); the objects leave other groups |
 | Ungroup | **Ungroup** | `Shift`+`G` | the objects leave their groups; a group without objects is gone |
 | Rename a group | Double-click its title | `F2` on a selected title | asks for the new name; a taken name is refused |
-| Auto layout | **Auto Layout** | — | every `x`, `y` removed: the layout of `database-diagram.md` §4.2 runs again. The tooltip says that the positions are dropped and that Undo brings them back. |
+| Auto layout | **Auto Layout** | — | every `x`, `y` removed: the layout of `database-diagram.md` §4.2 runs again. The tooltip says that the positions are dropped and that Undo brings them back. Disabled while no box has a position (below). |
 | Remove missing | **Remove Missing (n)** | — | every missing key removed from `objects` and `groups` |
 | Undo, Redo | **Undo**, **Redo** | `Ctrl`/`Cmd`+`Z`, `Ctrl`/`Cmd`+`Shift`+`Z`, `Ctrl`+`Y` | §4.4 |
 
 The actions of this table, but Undo and Redo, are Arrange mode's. The selection actions apply to the selected boxes, else to the box that has the keyboard focus; their buttons show, after `<n> selected`, while there is one. A drag of 4 pixels or less is a click.
+
+**Nothing to lay out again.** While no box of the diagram has a position, neither a shown object nor a missing one (§3.3), the layered layout already places every box: **Auto Layout** is `disabled`, drawn as such (`database-diagram.md` §4.7), and its tooltip says why. It adds no edit then, so the panel gets no Undo step that changes nothing and keeps its Redo. The webview decides it from the arrangement of each diagram it receives, so a move, Undo, Redo or a diagram opened with positions enables the button. The position of an object that is not drawn (hidden, or left out by the scope) does not count.
 
 **Cancelled move.** When the browser cancels the pointer during a move (`pointercancel`), the boxes and the group frames go back to where they were and no edit is made: the event carries no usable pointer position. A cancelled selection rectangle selects nothing.
 
