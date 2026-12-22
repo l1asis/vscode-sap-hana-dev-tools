@@ -287,7 +287,6 @@ WHERE totals.total > 0
 GROUP BY totals.total;
 
 -- @case SQL embedded function in a subquery in parentheses
--- @todo formatter the block of an SQL FUNCTION in parentheses is not laid out yet
 SELECT total FROM (
   SELECT total FROM SQL FUNCTION RETURNS TABLE (total INTEGER)
   BEGIN
@@ -313,7 +312,6 @@ END
 ORDER BY total;
 
 -- @case nested SQL embedded functions in a DO block
--- @todo formatter the block of an SQL FUNCTION in parentheses is not laid out yet
 DO BEGIN
   DECLARE runs INTEGER = 0;
   lt_total = SELECT total FROM (

@@ -162,6 +162,26 @@ END;
 -- @case clause after the END of an SQL FUNCTION
 SELECT a FROM SQL FUNCTION RETURNS TABLE (a INTEGER) BEGIN RETURN SELECT 1 AS a FROM dummy; END WHERE a > 0;
 
+-- @case SQL FUNCTION in a subquery, with a statement after the query
+DO BEGIN
+  DECLARE n INTEGER;
+  lt = SELECT * FROM (SELECT a FROM SQL FUNCTION RETURNS TABLE (a INTEGER) BEGIN RETURN SELECT 1 AS a FROM dummy; END WHERE a > 0) x;
+  n = 2;
+END;
+
+-- @case SQL FUNCTION in the condition of an IF
+DO BEGIN
+  DECLARE n INTEGER = 1;
+  IF :n = 1 AND EXISTS (SELECT a FROM SQL FUNCTION (IN b INTEGER => :n) RETURNS TABLE (a INTEGER) BEGIN RETURN SELECT :b AS a FROM dummy; END WHERE a > 1) THEN
+    n = 2;
+  END IF;
+END;
+
+-- @case SQL FUNCTION in a join in parentheses, with comments around its block
+SELECT x.a FROM (stock AS t INNER JOIN SQL FUNCTION RETURNS TABLE (a INTEGER) -- numbers
+  -- one row
+  BEGIN RETURN SELECT 1 AS a FROM dummy; END AS x ON x.a = t.a);
+
 -- @case audit policy with an EXCEPT list
 CREATE AUDIT POLICY watch_reads AUDITING ALL SELECT ON sales.orders EXCEPT FOR "REPORT_USER" LEVEL INFO;
 

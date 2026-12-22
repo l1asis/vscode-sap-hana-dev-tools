@@ -38,11 +38,7 @@ const SOURCES = drillSources();
  * Statements that a block does not shift as M2 expects, as `<source>@<line>`, with a reason. Remove an entry once it
  * passes.
  */
-const KNOWN_GAPS: readonly string[] = [
-  // the block of an `SQL FUNCTION` in parentheses is not laid out yet
-  'sqlscript.sql#SQL embedded function in a subquery in parentheses@1',
-  'sqlscript.sql#nested SQL embedded functions in a DO block@3',
-];
+const KNOWN_GAPS: readonly string[] = [];
 
 /** The first line that differs, with the input, for a failure that can be read without a run of its own. */
 function difference(id: string, input: string, expected: string, actual: string): string {
@@ -283,6 +279,13 @@ test('layout invariants L2: lines that continue a clause', () => {
   // a join of a subquery starts a clause, the functions LEFT and RIGHT do not
   assert.deepEqual(violations('SELECT a\nFROM t\nJOIN (\n    SELECT b\n    FROM u\n) s\n    ON a = b;'), []);
   assert.deepEqual(violations('SELECT a\nFROM t\nINNER JOIN u\n    ON a =\nLEFT(b, 1);'), ['L2:5']);
+  // the block of an `SQL FUNCTION` ends its FROM clause, the clauses after its END are checked
+  const block = (pad: string, and: string): string =>
+    `${pad}SELECT a\n${pad}FROM SQL FUNCTION RETURNS TABLE (a INT)\n${pad}BEGIN\n${pad}    RETURN 1;\n${pad}END\n${pad}WHERE a = 1\n${pad}${and}AND b = 2`;
+  assert.deepEqual(violations(`${block('', '    ')};`), []);
+  assert.deepEqual(violations(`${block('', '')};`), ['L2:7']);
+  assert.deepEqual(violations(`SELECT b\nFROM (\n${block('    ', '    ')}\n) x;`), []);
+  assert.deepEqual(violations(`SELECT b\nFROM (\n${block('    ', '')}\n) x;`), ['L2:9']);
 });
 
 test('layout invariants L3: lines, parts and closers of a block', () => {
@@ -306,6 +309,11 @@ test('layout invariants L3: lines, parts and closers of a block', () => {
   assert.deepEqual(violations('BEGIN\n        x = 1;\nEND;'), ['L3:2']);
   assert.deepEqual(violations('BEGIN\n    CASE a\n        WHEN 1 THEN\n        x = 1;\n    END CASE;\nEND;'), ['L3:4']);
   assert.deepEqual(violations('BEGIN\n    x = f(1,\n            2);\nEND;'), []);
+  // the statements of an `SQL FUNCTION` inside a CASE expression belong to its own block
+  const inCase = (pad: string): string =>
+    `SELECT\n    CASE\n        WHEN EXISTS (\n            SELECT a\n            FROM SQL FUNCTION RETURNS TABLE (a INT)\n            BEGIN\n${pad}RETURN 1;\n            END\n        ) THEN 1\n    END,\n    b\nFROM t;`;
+  assert.deepEqual(violations(inCase(' '.repeat(16))), []);
+  assert.deepEqual(violations(inCase(' '.repeat(20))), ['L3:7']);
   // a CASE on the line of a clause of a hierarchy function
   const hierarchy = (pad: string): string =>
     `SELECT a\nFROM HIERARCHY_DESCENDANTS_AGGREGATE (\n    SOURCE h\n    MEASURES (SUM(CASE\n${pad}        WHEN a = 1 THEN 1\n${pad}    END) AS n)\n);`;
