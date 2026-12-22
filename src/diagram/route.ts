@@ -176,8 +176,10 @@ const MAX_STEPS = 40000;
 /** A search first looks this far around the two ends, in this many steps. */
 const WINDOW = 400;
 const WINDOW_STEPS = 8000;
-/** Tracks closer than this are one. */
+/** Tracks of sides that face the same way are one when they are closer than this. */
 const MERGE = 4;
+/** How far apart parallel tracks, and the lines between the same two fixed places, run (the edge spacing of the layered layout). */
+const LINE_GAP = 16;
 /** How much the search trusts its distance estimate: a little over 1 finds a route sooner, rarely a longer one. */
 const GREED = 1.05;
 /** The room an end keeps from the corners of its side. */
@@ -298,6 +300,83 @@ function middleOf(points: readonly Point[]): Point | undefined {
     }
   }
   return best;
+}
+
+/**
+ * The place of the track of each of `sides`, which all face up the axis (§6.3 Tracks): `margin` from the side, moved
+ * on until it is the line spacing from the tracks before it and from `others`. A track with no room for that is one
+ * with the next track it can reach, else it stays. No track passes one of `walls`, the places where a box begins, so
+ * every way between the boxes stays open.
+ */
+function spreadTracks(sides: readonly number[], walls: readonly number[], margin: number, others: readonly number[]): number[] {
+  interface Track {
+    at: number;
+    /** The first wall: as far as the track may move. */
+    limit: number;
+    /** The indexes of its sides. */
+    readonly of: number[];
+  }
+  const tracks: Track[] = [];
+  const sorted = [...walls].sort((a, b) => a - b);
+  let wall = 0;
+  let first = 0;
+  for (const i of sides.map((_, k) => k).sort((a, b) => sides[a] - sides[b])) {
+    const at = sides[i] + margin;
+    const last = tracks[tracks.length - 1];
+    if (last && at - first < MERGE && at <= last.limit) {
+      last.at = at;
+      last.of.push(i);
+      continue;
+    }
+    while (wall < sorted.length && sorted[wall] < at) wall++;
+    tracks.push({ at, limit: sorted[wall] ?? Infinity, of: [i] });
+    first = at;
+  }
+  const rest = [...others].sort((a, b) => a - b);
+  let next = 0;
+  /** The outermost track so far: the next one keeps its distance from it. */
+  let last: Track | undefined;
+  const out: Track[] = [];
+  /** Makes `t` one with the outermost track, at `at`. */
+  const joinLast = (t: Track, at: number): void => {
+    last!.at = at;
+    last!.limit = Math.min(last!.limit, t.limit);
+    last!.of.push(...t.of);
+  };
+  for (const t of tracks) {
+    while (next < rest.length && rest[next] < t.at) next++;
+    const ahead = rest[next] ?? Infinity;
+    const to = Math.max(t.at, (last?.at ?? -Infinity) + LINE_GAP, (rest[next - 1] ?? -Infinity) + LINE_GAP);
+    if (to <= t.limit && ahead - to >= LINE_GAP) t.at = to;
+    else if (last && last.at >= t.at && last.at <= Math.min(t.limit, ahead)) {
+      joinLast(t, last.at);
+      continue;
+    } else if (ahead <= t.limit && ahead < Infinity) t.at = ahead;
+    else if (last && last.at < t.at && t.at - last.at < LINE_GAP && t.at <= last.limit) {
+      joinLast(t, t.at);
+      continue;
+    }
+    out.push(t);
+    if (!last || t.at > last.at) last = t;
+  }
+  const places: number[] = [];
+  for (const t of out) for (const i of t.of) places[i] = t.at;
+  return places;
+}
+
+/** The tracks along one axis, in order, and the place of the track of the lower and of the upper side of each box. */
+interface Tracks {
+  readonly at: readonly number[];
+  readonly low: readonly number[];
+  readonly high: readonly number[];
+}
+
+/** The tracks beside boxes that reach from `low` to `high`: those above them first, then those below, clear of the first. */
+function tracksOf(low: readonly number[], high: readonly number[], margin: number): Tracks {
+  const minus = (values: readonly number[]): number[] => values.map((v) => 0 - v);
+  const above = spreadTracks(high, low.map((v) => v - CLEARANCE), margin, []);
+  const below = minus(spreadTracks(minus(low), high.map((v) => -v - CLEARANCE), margin, minus(above)));
+  return { at: [...new Set([...above, ...below])].sort((a, b) => a - b), low: below, high: above };
 }
 
 /**
@@ -514,20 +593,20 @@ export function routeArranged(
     return simplify([at, ...points.slice(2)]);
   };
 
-  // the tracks: the lines at the margin around every box, those closer than a few pixels taken as one
-  const xs: number[] = [];
-  const ys: number[] = [];
-  for (const r of all) {
-    xs.push(r.x0 - margin, r.x1 + margin);
-    ys.push(r.y0 - margin, r.y1 + margin);
-  }
-  const merged = (values: number[]): number[] => {
-    const out: number[] = [];
-    for (const v of [...values].sort((a, b) => a - b)) if (out.length === 0 || v - out[out.length - 1] > MERGE) out.push(v);
-    return out;
+  // the tracks: the lines at the margin around every box, the line spacing apart (§6.3 Tracks)
+  const across = tracksOf(all.map((r) => r.x0), all.map((r) => r.x1), margin);
+  const down = tracksOf(all.map((r) => r.y0), all.map((r) => r.y1), margin);
+  const X = across.at;
+  const Y = down.at;
+  const indexOf = new Map(all.map((r, i) => [r, i]));
+  /** Where a route leaves an end for the tracks: its stub, run on to the track of its side when that one has moved. */
+  const onTrack = (stub: Point, side: Side, box: Rect): Point => {
+    const i = indexOf.get(box)!;
+    if (side === 'left') return stub.x === box.x0 - margin ? { ...stub, x: across.low[i] } : stub;
+    if (side === 'right') return stub.x === box.x1 + margin ? { ...stub, x: across.high[i] } : stub;
+    if (side === 'top') return stub.y === box.y0 - margin ? { ...stub, y: down.low[i] } : stub;
+    return stub.y === box.y1 + margin ? { ...stub, y: down.high[i] } : stub;
   };
-  const X = merged(xs);
-  const Y = merged(ys);
   const nx = X.length;
   const ny = Y.length;
   const xAt = new Map(X.map((v, i) => [v, i]));
@@ -711,6 +790,56 @@ export function routeArranged(
     return undefined;
   };
 
+  /**
+   * A leg of a route found so far, between its first and its last one. `own` is the place it was meant for: the middle
+   * of its gap for a step across that moved, else where it is.
+   */
+  interface Leg {
+    readonly at: number;
+    readonly own: number;
+    readonly lo: number;
+    readonly hi: number;
+  }
+  /** The upright legs (`x`) and the level ones (`y`). */
+  const legs: Record<'x' | 'y', Leg[]> = { x: [], y: [] };
+  const keepLegs = (points: readonly Point[], own?: number): void => {
+    for (let k = 2; k < points.length - 1; k++) {
+      const [a, b] = [points[k - 1], points[k]];
+      if (a.x === b.x) legs.x.push({ at: a.x, own: own ?? a.x, lo: Math.min(a.y, b.y), hi: Math.max(a.y, b.y) });
+      else legs.y.push({ at: a.y, own: own ?? a.y, lo: Math.min(a.x, b.x), hi: Math.max(a.x, b.x) });
+    }
+  };
+  /**
+   * The one step across between two facing sides (§6.3), from `from` to `to`: at `middle` on `axis`, or moved on until
+   * it is the line spacing from the legs beside it. A step meant for the place of one of those legs is one with it, and
+   * so is a step without room in the gap. Undefined when no such step is clear of the boxes.
+   */
+  const stepAcross = (from: Point, to: Point, middle: number, axis: 'x' | 'y'): Point[] | undefined => {
+    const [first, last] = [Math.min(from[axis], to[axis]), Math.max(from[axis], to[axis])];
+    const pathAt = (at: number): Point[] | undefined => {
+      if (at < first || at > last) return undefined;
+      const [a, b] = [{ ...from, [axis]: at }, { ...to, [axis]: at }];
+      return clear(from, a) && clear(a, b) && clear(b, to) ? [from, a, b, to] : undefined;
+    };
+    const along = axis === 'x' ? 'y' : 'x';
+    const [lo, hi] = [Math.min(from[along], to[along]), Math.max(from[along], to[along])];
+    const beside = legs[axis].filter((l) => l.lo < hi && l.hi > lo);
+    const near = (at: number): Leg | undefined => beside.find((l) => Math.abs(l.at - at) < LINE_GAP - 1e-6);
+    const same = beside.find((l) => Math.abs(l.own - middle) < MERGE);
+    const one = same && pathAt(same.at);
+    if (one) return one;
+    const by = near(middle);
+    if (!by) return pathAt(middle);
+    const away = middle >= by.own ? 1 : -1;
+    for (const sign of [away, -away]) {
+      let at = middle;
+      for (let l: Leg | undefined = by; l && at >= first && at <= last; l = near(at)) at = l.at + sign * LINE_GAP;
+      const path = pathAt(at);
+      if (path) return path;
+    }
+    return pathAt(by.at) ?? pathAt(middle);
+  };
+
   /** The track indexes around two points, `reach` pixels beyond them. */
   const windowAround = (a: Point, b: Point, reach: number): [number, number, number, number] => [
     Math.max(0, bound(X, Math.min(a.x, b.x) - reach, false) - 1),
@@ -732,15 +861,19 @@ export function routeArranged(
     // straight across when the two ends face each other on one line; else near the two ends first, then anywhere
     const facing = out.x === into.x && out.y === into.y && (out.x !== 0 ? from.y === to.y && (to.x - from.x) * out.x > 0 : from.x === to.x && (to.y - from.y) * out.y > 0);
     let path: Point[] | undefined = facing && clear(from, to) ? [from, to] : undefined;
+    let own: number | undefined;
     if (!path && opposite(s.side, t.side)) {
-      // one step across, in the middle of the gap between the two sides
-      const across = alongOf(s.side) === 'y' ? 'x' : 'y';
-      const middle = (s.at![across] + t.at![across]) / 2;
-      const a = { ...from, [across]: middle };
-      const b = { ...to, [across]: middle };
-      if (clear(from, a) && clear(a, b) && clear(b, to)) path = [from, a, b, to];
+      // one step across, in the gap between the two sides
+      const axis = alongOf(s.side) === 'y' ? 'x' : 'y';
+      const middle = (s.at![axis] + t.at![axis]) / 2;
+      path = stepAcross(from, to, middle, axis);
+      if (path) own = middle;
     }
-    path ??= search(from, out, to, into, windowAround(from, to, WINDOW), WINDOW_STEPS) ?? search(from, out, to, into, [0, nx - 1, 0, ny - 1], MAX_STEPS);
+    if (!path) {
+      const start = onTrack(from, s.side, rects.get(e.from)!);
+      const goal = onTrack(to, t.side, rects.get(e.to)!);
+      path = search(start, out, goal, into, windowAround(start, goal, WINDOW), WINDOW_STEPS) ?? search(start, out, goal, into, [0, nx - 1, 0, ny - 1], MAX_STEPS);
+    }
     if (!path) {
       // two bends, straight across from side to side
       if (s.side === t.side) {
@@ -758,28 +891,33 @@ export function routeArranged(
     points = straighten(points, s, rects.get(e.from)!);
     points = straighten([...points].reverse(), t, rects.get(e.to)!).reverse();
     remember(points);
+    keepLegs(points, own);
     routes[e.id] = { points, label: middleOf(points) };
   }
   // the lines whose two ends are fixed: at columns, or at the shared places of crowded sides
-  return separateRepeats(routable, rects, routes, options, (e) => !!endsOf.get(e.id)?.every((end) => end.fixed));
+  return separateRepeats(routable, rects, routes, options, (e) => !!endsOf.get(e.id)?.every((end) => end.fixed), clear);
 }
 
-/** How far apart the lines between the same two fixed places run (the edge spacing of the layered layout). */
-const REPEAT_GAP = 16;
+/** How many places a line between the same fixed places as an earlier one tries. */
+const REPEAT_TRIES = 6;
 
 /**
  * The lines whose two ends are at the same fixed places as an earlier line's, at columns or at the shared places of
- * crowded sides (§6.3 Shared ends), run on a parallel track: past the trunk at each end, the line steps across by 16
- * pixels for each earlier one and runs on, every leg moved across by as much. The legs next to the ends leave along
- * the sides' normals.
+ * crowded sides (§6.3 Shared ends), run on a parallel track: past the trunk at each end, the line steps across by the
+ * line spacing for each earlier one and runs on, every leg moved across by as much. The legs next to the ends leave
+ * along the sides' normals. With `clear` (whether a leg keeps clear of the boxes), the line takes the first of the next
+ * places that passes no box too close and runs nowhere closer than the line spacing beside another line, else the one
+ * that does so for the shortest length.
  */
 function separateRepeats(
   edges: readonly EdgeEnds[],
   rects: ReadonlyMap<string, Rect>,
   routes: Record<string, ArrangedRoute>,
   options: RouteOptions,
-  fixedEnds: (e: EdgeEnds) => boolean
+  fixedEnds: (e: EdgeEnds) => boolean,
+  clear?: (a: Point, b: Point) => boolean
 ): Record<string, ArrangedRoute> {
+  /** How many line spacings the last line between the same places stepped across. */
   const seen = new Map<string, number>();
   const at = (p: Point): string => `${Math.round(p.x * 2)},${Math.round(p.y * 2)}`;
   for (const e of edges) {
@@ -788,41 +926,71 @@ function separateRepeats(
     const p = r.points[0];
     const q = r.points[r.points.length - 1];
     const key = `${e.from}|${at(p)}|${e.to}|${at(q)}`;
-    const k = seen.get(key) ?? 0;
-    seen.set(key, k + 1);
-    if (k === 0) continue;
-    const d = REPEAT_GAP * k;
+    const before = seen.get(key);
+    seen.set(key, before ?? 0);
+    if (before === undefined) continue;
     /** The normal of the side a point is on. */
     const normal = (point: Point, box: Rect): Point =>
       Math.abs(point.x - box.x0) < 0.5 ? NORMAL.left : Math.abs(point.x - box.x1) < 0.5 ? NORMAL.right : Math.abs(point.y - box.y0) < 0.5 ? NORMAL.top : NORMAL.bottom;
     const [np, nq] = [normal(p, rects.get(e.from)!), normal(q, rects.get(e.to)!)];
     // the trunk of each end stays shared; the line steps across after it, along the side
     const j = options.portPitch;
-    const step = (n: Point): Point => (n.x !== 0 ? { x: 0, y: d } : { x: d, y: 0 });
-    const [sp, sq] = [step(np), step(nq)];
     const middle = options.routing === 'straight' ? [] : r.points.slice(1, -1);
-    // each leg between moves across by as much: along the sides of both ends, and along the normal of an end where
-    // both ends have it, away from the first box, unless that turns a leg next to an end back
-    const beyond = (v: Point): boolean =>
-      middle.length === 0 ||
-      ((middle[0].x + v.x - (p.x + np.x * j)) * np.x + (middle[0].y + v.y - (p.y + np.y * j)) * np.y > 0 &&
-        (middle[middle.length - 1].x + v.x - (q.x + nq.x * j)) * nq.x + (middle[middle.length - 1].y + v.y - (q.y + nq.y * j)) * nq.y > 0);
-    const across = { x: Math.max(sp.x, sq.x), y: Math.max(sp.y, sq.y) };
-    const away = { x: across.x === 0 ? np.x * d : across.x, y: across.y === 0 ? np.y * d : across.y };
-    const shift = beyond(away) ? away : across;
-    const inner = middle.map((v) => ({ x: v.x + shift.x, y: v.y + shift.y }));
-    const points = simplify([
-      p,
-      { x: p.x + np.x * j, y: p.y + np.y * j },
-      { x: p.x + np.x * j + sp.x, y: p.y + np.y * j + sp.y },
-      ...inner,
-      { x: q.x + nq.x * j + sq.x, y: q.y + nq.y * j + sq.y },
-      { x: q.x + nq.x * j, y: q.y + nq.y * j },
-      q,
-    ]);
+    /** The line between its trunks, `d` pixels across. */
+    const runAt = (d: number): Point[] => {
+      const step = (n: Point): Point => (n.x !== 0 ? { x: 0, y: d } : { x: d, y: 0 });
+      const [sp, sq] = [step(np), step(nq)];
+      // each leg between moves across by as much: along the sides of both ends, and along the normal of an end where
+      // both ends have it, away from the first box, unless that turns a leg next to an end back
+      const beyond = (v: Point): boolean =>
+        middle.length === 0 ||
+        ((middle[0].x + v.x - (p.x + np.x * j)) * np.x + (middle[0].y + v.y - (p.y + np.y * j)) * np.y > 0 &&
+          (middle[middle.length - 1].x + v.x - (q.x + nq.x * j)) * nq.x + (middle[middle.length - 1].y + v.y - (q.y + nq.y * j)) * nq.y > 0);
+      const across = { x: Math.max(sp.x, sq.x), y: Math.max(sp.y, sq.y) };
+      const away = { x: across.x === 0 ? np.x * d : across.x, y: across.y === 0 ? np.y * d : across.y };
+      const shift = beyond(away) ? away : across;
+      return [
+        { x: p.x + np.x * j + sp.x, y: p.y + np.y * j + sp.y },
+        ...middle.map((v) => ({ x: v.x + shift.x, y: v.y + shift.y })),
+        { x: q.x + nq.x * j + sq.x, y: q.y + nq.y * j + sq.y },
+      ];
+    };
+    let steps = before + 1;
+    if (clear) {
+      const others = edges.filter((o) => o.id !== e.id && o.from !== o.to && routes[o.id]).map((o) => routes[o.id].points);
+      const [trunkP, trunkQ] = [{ x: p.x + np.x * j, y: p.y + np.y * j }, { x: q.x + nq.x * j, y: q.y + nq.y * j }];
+      const passes = (run: readonly Point[]): boolean => [...run, trunkQ].every((b, k) => clear(k === 0 ? trunkP : run[k - 1], b));
+      let least = Infinity;
+      // the places past the last line's, the nearest first, then those on the other side of the first line
+      const places = Array.from({ length: 2 * REPEAT_TRIES }, (_, k) => (k < REPEAT_TRIES ? before + 1 + k : REPEAT_TRIES - 1 - k));
+      for (const n of places) {
+        if (least === 0) break;
+        const run = runAt(n * LINE_GAP);
+        if (!passes(run)) continue;
+        const close = others.reduce((sum, o) => sum + lengthBeside(run, o), 0);
+        if (close < least) [least, steps] = [close, n];
+      }
+    }
+    seen.set(key, Math.max(before, steps));
+    const points = simplify([p, { x: p.x + np.x * j, y: p.y + np.y * j }, ...runAt(steps * LINE_GAP), { x: q.x + nq.x * j, y: q.y + nq.y * j }, q]);
     routes[e.id] = { points, label: middleOf(points) };
   }
   return routes;
+}
+
+/** For how long the legs of `run` are closer than the line spacing beside the legs of `route` between its first and last ones. */
+function lengthBeside(run: readonly Point[], route: readonly Point[]): number {
+  let length = 0;
+  for (let k = 2; k < route.length - 1; k++) {
+    const [c, d] = [route[k - 1], route[k]];
+    const [across, along] = c.x === d.x ? (['x', 'y'] as const) : (['y', 'x'] as const);
+    for (let i = 1; i < run.length; i++) {
+      const [a, b] = [run[i - 1], run[i]];
+      if (a[across] !== b[across] || Math.abs(a[across] - c[across]) >= LINE_GAP - 1e-6) continue;
+      length += Math.max(0, Math.min(Math.max(a[along], b[along]), Math.max(c[along], d[along])) - Math.max(Math.min(a[along], b[along]), Math.min(c[along], d[along])));
+    }
+  }
+  return length;
 }
 
 /** A loop out of the right side and into the top (§6.3 Self-reference). */
