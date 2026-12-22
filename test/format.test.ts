@@ -1712,7 +1712,61 @@ test('trailingSemicolon: add puts no ; after the END of an SQL FUNCTION when the
   ] as const) {
     assert.deepStrictEqual(stableLines(`select a from ${SQL_FUNCTION} ${next}`, add), [...head, ...expected], next);
   }
-  assert.deepStrictEqual(stableLines(`select a from u join ${SQL_FUNCTION} x on x.a = u.a`, add).slice(-1), ['END x ON x.a = u.a;']);
+  assert.deepStrictEqual(stableLines(`select a from u join ${SQL_FUNCTION} x on x.a = u.a`, add).slice(-2), ['END x', '    ON x.a = u.a;']);
+});
+
+test('a join after the END of an SQL FUNCTION is laid out as after a table name (sql-formatting.md §6.2)', () => {
+  const src = `select x.a from ${SQL_FUNCTION} x join stock s on x.a = s.a and x.a > 0 left outer join ${SQL_FUNCTION} y on y.a = s.a or y.a = 1 where x.a < 9 and s.a > 1`;
+  const block = ['BEGIN', '    RETURN SELECT 1 AS a', '        FROM t;'];
+  const query = [
+    'FROM SQL FUNCTION RETURNS TABLE (a INT)',
+    ...block,
+    'END x',
+    'JOIN stock s',
+    '    ON x.a = s.a',
+    '    AND x.a > 0',
+    'LEFT OUTER JOIN SQL FUNCTION RETURNS TABLE (a INT)',
+    ...block,
+    'END y',
+    '    ON y.a = s.a',
+    '    OR y.a = 1',
+    'WHERE x.a < 9',
+    '    AND s.a > 1;',
+  ];
+  for (const trailingSemicolon of ['preserve', 'add'] as const) {
+    const end = trailingSemicolon === 'add' ? '' : ';';
+    assert.deepStrictEqual(stableLines(src + end, { trailingSemicolon }), ['SELECT x.a', ...query]);
+    const embedded = `do begin lt = ${src}; n = 2${end} end${end}`;
+    assert.deepStrictEqual(stableLines(embedded, { trailingSemicolon }), [
+      'DO BEGIN', '    lt = SELECT x.a', ...query.map((line) => `        ${line}`), '    n = 2;', 'END;',
+    ]);
+  }
+  // the subquery in parentheses has the same layout
+  assert.deepStrictEqual(stableLines(`select * from (${src}) z;`), [
+    'SELECT *', 'FROM (', '    SELECT x.a', ...query.slice(0, -1).map((line) => `    ${line}`), '        AND s.a > 1', ') z;',
+  ]);
+});
+
+test('a cursor of a routine header over an SQL FUNCTION: the declarations go on after it', () => {
+  const src = `procedure "p" as cursor c for select x.a from ${SQL_FUNCTION} x join u on x.a = u.a; n int; begin n = 1; end`;
+  assert.deepStrictEqual(stableLines(src, { trailingSemicolon: 'add' }), [
+    'PROCEDURE "p"',
+    'AS',
+    '    CURSOR c FOR',
+    '    SELECT x.a',
+    '    FROM SQL FUNCTION RETURNS TABLE (a INT)',
+    '    BEGIN',
+    '        RETURN SELECT 1 AS a',
+    '            FROM t;',
+    '    END x',
+    '    JOIN u',
+    '        ON x.a = u.a;',
+    '    n INT;',
+    '',
+    'BEGIN',
+    '    n = 1;',
+    'END',
+  ]);
 });
 
 test('trailingSemicolon: add and an SQL FUNCTION in an embedded query, in another one and in parentheses', () => {
