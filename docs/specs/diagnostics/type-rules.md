@@ -185,7 +185,8 @@ END;
   - a call alone of a user-defined function that the index does not settle (§6.4): a table function, a function with several return values, a function of the analyzed file (§8.4), a library member, a reference with no match or several, and every call without the index. A function's return type that changes in another file re-analyzes the callers (`workspace-index.md` §4.4);
   - a target with a field (`lr.c = 1;`, `lt.c[2] = 1;`): the name before the `.` may be a schema (`app.lib:v = 1;`);
   - a library variable in a member routine of its library (`sql-intellisense.md` §8.2);
-  - a target in an `INTO` list, and a multiple assignment `(a, b) = f(...)`.
+  - a target in an `INTO` list, and a multiple assignment `(a, b) = f(...)`;
+  - an assignment in the block of an `SQL FUNCTION`, which has its own declarations (`sql-intellisense.md` §8.2).
 
 ```sql
 CREATE PROCEDURE p_undeclared (OUT ev_total INT)

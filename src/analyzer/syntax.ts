@@ -5,7 +5,7 @@ import { tokenize, type Token } from '../formatter/tokenizer';
 import { analyzeCgulSyntax, analyzeXmlSyntax, CGUL_SYNTAX_LANGUAGES, XML_SYNTAX_LANGUAGES } from './artifact-syntax';
 import { FUNCTIONS as FMT_FUNCTIONS, KEYWORDS as FMT_KEYWORDS, RESERVED as FMT_RESERVED } from '../formatter/keywords';
 import { withClauseWordColumns } from './clause-columns';
-import { analyzeDelimiters, type DelimTokenInput } from './delimiters';
+import { analyzeDelimiters, type DelimAnalysisOptions, type DelimAnalysisResult, type DelimTokenInput } from './delimiters';
 import { embeddedOffset, type EmbeddedSql, mapEmbeddedDiagnostics, unescapeKvString, unescapeSqlLiterals } from './embedded-sql';
 import { staticStringLiterals } from './string-literals';
 import { parseJsonAstWithErrors } from './json-parser';
@@ -26,6 +26,8 @@ import {
   hasKeywordBeforeBoundary,
   opensCompoundAfterMissingSemicolon,
   opensCompoundWithoutKeyword,
+  sqlFunctionBlocks,
+  type SqlFunctionBlocks,
   startsHandlerAction,
   startsLineAfterOpenStatement,
   startsTopLevelStatement,
@@ -431,19 +433,25 @@ function groupEndByKind(T: readonly Token[], open: number, columnOf: (offset: nu
  * Index of the first token after the `(` at `open`, before `limit`, that ends its group: a token at offset `stopBefore`
  * or later, a `)` at the group's depth (unless `pairing`: the span a `(` may pair over is being checked), and at the
  * group's depth a `;`, `BEGIN` or a token `endsGroup` accepts (outside a `CASE ... END` the group holds). `limit` when
- * there is none.
+ * there is none. The block of an `SQL FUNCTION` that starts inside the group is part of it.
  */
 function firstGroupEnd(
   T: readonly Token[],
   open: number,
   limit: number,
   endsGroup: (k: number) => boolean,
+  blocks: SqlFunctionBlocks,
   options: { readonly stopBefore?: number; readonly pairing?: boolean } = {}
 ): number {
   for (let k = open + 1, depth = 0, cases = 0; k < limit; k++) {
     const t = T[k];
     const w = t.type === 'word' ? t.text.toUpperCase() : '';
     if (options.stopBefore !== undefined && t.start >= options.stopBefore) return k;
+    const block = blocks.byBegin.get(k);
+    if (block && block.header > open) {
+      k = block.end;
+      continue;
+    }
     if (t.text === '(') depth++;
     else if (t.text === ')') {
       if (depth > 0) depth--;
@@ -469,13 +477,14 @@ function locateMissingCloseParen(
   slice: string,
   codeTokens: readonly Token[],
   unclosed: { readonly start: number; readonly stopBeforeOffset?: number },
+  blocks: SqlFunctionBlocks,
   opts: SqlSectionScanOptions
 ): AnalyzerDiagnostic[] | null {
   const open = codeTokens.findIndex((t) => t.start === unclosed.start);
   if (open < 0) return null;
   const lineStarts = getLineStartOffsets(slice);
   const columnOf = (offset: number): number => offset - lineStarts[findLineNumber(lineStarts, offset)];
-  let fence = firstGroupEnd(codeTokens, open, codeTokens.length, groupEndTest(codeTokens, open, columnOf), { stopBefore: unclosed.stopBeforeOffset });
+  let fence = firstGroupEnd(codeTokens, open, codeTokens.length, groupEndTest(codeTokens, open, columnOf), blocks, { stopBefore: unclosed.stopBeforeOffset });
   // A group never ends in a `,`: the `)` is missing before it
   if (fence > open + 1 && codeTokens[fence - 1].text === ',') fence--;
   const fenceTok = codeTokens[fence] as Token | undefined;
@@ -528,6 +537,36 @@ function locateMissingCloseParen(
       fixes: d.fixes.map((f) => ({ ...f, edits: f.edits.map((e) => ({ ...e, start: e.start + baseOffset, end: e.end + baseOffset })) })),
     }));
   return [...kept, diagnostic].sort((a, b) => a.start - b.start);
+}
+
+/**
+ * The delimiter analysis of a SQL section (`HANA-SYN-003`). The statements of an `SQL FUNCTION` block are analyzed apart
+ * from the query around it: a `;` of the block ends no `(` of the query, and still ends a `(` of the block.
+ */
+function analyzeSqlDelimiters(
+  text: string,
+  inputs: readonly DelimTokenInput[],
+  codeTokens: readonly Token[],
+  blocks: SqlFunctionBlocks,
+  options: DelimAnalysisOptions
+): DelimAnalysisResult {
+  if (blocks.byBegin.size === 0) return analyzeDelimiters(text, inputs, options);
+  const groups: DelimTokenInput[][] = [];
+  const outside: DelimTokenInput[] = [];
+  /** The delimiters of each open block, innermost last. */
+  const open: DelimTokenInput[][] = [];
+  let next = 0;
+  codeTokens.forEach((t, k) => {
+    if (blocks.byBegin.has(k)) groups.push(open[open.push([]) - 1]);
+    else if (blocks.byEnd.has(k)) open.pop();
+    else if (inputs[next]?.start === t.start) (open[open.length - 1] ?? outside).push(inputs[next++]);
+  });
+  const results = [outside, ...groups].map((g) => analyzeDelimiters(text, g, options));
+  return {
+    diagnostics: results.flatMap((r) => r.diagnostics).sort((a, b) => a.start - b.start),
+    unclosedStarts: new Map(results.flatMap((r) => [...r.unclosedStarts])),
+    unmatchedCloseStarts: new Set(results.flatMap((r) => [...r.unmatchedCloseStarts])),
+  };
 }
 
 function analyzeSqlSection(source: string, opts: SqlSectionScanOptions): AnalyzerDiagnostic[] {
@@ -624,7 +663,8 @@ function analyzeSqlSection(source: string, opts: SqlSectionScanOptions): Analyze
   const codeIndex = new Map<Token, number>(codeTokens.map((t, k) => [t, k]));
   const groupEnds = new Map<number, (k: number) => boolean>();
   const columnOf = (offset: number): number => offset - lineStarts[findLineNumber(lineStarts, offset)];
-  const delimResult = analyzeDelimiters(slice, delimInputs, {
+  const blocks = sqlFunctionBlocks(codeTokens);
+  const delimOptions: DelimAnalysisOptions = {
     fenceSemicolon: 'all',
     lineStarts,
     // A `(` does not pair with a `)` past a token that ends its group (`HANA-SYN-003`, *Missing `)`*)
@@ -635,15 +675,16 @@ function analyzeSqlSection(source: string, opts: SqlSectionScanOptions): Analyze
       if (from === undefined || to === undefined) return 0;
       let endsGroup = groupEnds.get(from);
       if (!endsGroup) groupEnds.set(from, (endsGroup = groupEndTest(codeTokens, from, columnOf)));
-      return firstGroupEnd(codeTokens, from, to, endsGroup, { pairing: true }) < to ? 500 : 0;
+      return firstGroupEnd(codeTokens, from, to, endsGroup, blocks, { pairing: true }) < to ? 500 : 0;
     },
-  });
+  };
+  const delimResult = analyzeSqlDelimiters(slice, delimInputs, codeTokens, blocks, delimOptions);
 
   // One unclosed `(` and no other lexical error: the analysis of the text with the `)` restored names the place
   const onlyUnclosedParen =
     !opts.repairing && !hasEofSwallow && diagnostics.length === 0 && delimResult.diagnostics.length === 1 && delimResult.diagnostics[0].kind === 'unclosed-open';
   if (onlyUnclosedParen && slice[delimResult.diagnostics[0].start] === '(') {
-    const located = locateMissingCloseParen(slice, codeTokens, delimResult.diagnostics[0], opts);
+    const located = locateMissingCloseParen(slice, codeTokens, delimResult.diagnostics[0], blocks, opts);
     if (located) return located;
   }
 
@@ -688,6 +729,7 @@ function analyzeSqlSection(source: string, opts: SqlSectionScanOptions): Analyze
     checkSqlScriptBlocks(
       slice,
       codeTokens,
+      blocks,
       baseOffset,
       delimResult.unclosedStarts,
       delimResult.unmatchedCloseStarts,
@@ -720,6 +762,7 @@ function analyzeSqlSection(source: string, opts: SqlSectionScanOptions): Analyze
   const commasFrom = diagnostics.length;
   checkSqlMissingCommas(
     codeTokens,
+    blocks,
     baseOffset,
     lineStarts,
     brokenQidentLines,
@@ -737,6 +780,7 @@ function analyzeSqlSection(source: string, opts: SqlSectionScanOptions): Analyze
   if (checkHeaderRoots && HDI_ROOT_TARGETS[languageId] && languageId !== 'hdbdropcreatetable') {
     checkSingleObjectHdiTrailing(
       codeTokens,
+      blocks,
       languageId,
       baseOffset,
       lineStarts,
@@ -749,6 +793,7 @@ function analyzeSqlSection(source: string, opts: SqlSectionScanOptions): Analyze
   const exprFrom = diagnostics.length;
   checkSqlExpressionsAndClauses(
     codeTokens,
+    blocks,
     baseOffset,
     lineStarts,
     brokenQidentLines,
@@ -1176,6 +1221,7 @@ function countTrailingStatements(codeTokens: readonly Token[], startIdx: number)
 
 function checkSingleObjectHdiTrailing(
   codeTokens: readonly Token[],
+  blocks: SqlFunctionBlocks,
   languageId: string,
   baseOffset: number,
   lineStarts: readonly number[],
@@ -1228,7 +1274,10 @@ function checkSingleObjectHdiTrailing(
       skipNext = false;
       continue;
     }
+    // The block of an `SQL FUNCTION` is part of the declaration
+    idx = blocks.byBegin.get(idx)?.end ?? idx;
     const tok = codeTokens[idx];
+    if (blocks.byEnd.has(idx)) continue;
     if (tok.text === '(') {
       parenDepth++;
       continue;
@@ -1598,6 +1647,7 @@ const COMPOUND_BOUNDARY_PREV = new Set<string>([';', ':', ...COMPOUND_BOUNDARY_P
 function checkSqlScriptBlocks(
   text: string,
   codeTokens: readonly Token[],
+  blocks: SqlFunctionBlocks,
   baseOffset: number,
   unclosedStarts: ReadonlyMap<number, number | undefined>,
   unmatchedCloseStarts: ReadonlySet<number>,
@@ -1605,6 +1655,8 @@ function checkSqlScriptBlocks(
 ): void {
   const stack: BlockFrame[] = [];
   let parenDepth = 0;
+  /** The parenthesis depth of the query around each open `SQL FUNCTION` block, innermost last. */
+  const queryDepths: number[] = [];
 
   const hasOpenCompound = (): boolean => stack.some((f) => f.kind !== 'CASE');
   const closerOf = (f: BlockFrame): string => (f.kind === 'BEGIN' || f.kind === 'CASE' ? 'END' : `END ${f.kind}`);
@@ -1687,6 +1739,10 @@ function checkSqlScriptBlocks(
       }
     }
 
+    if (blocks.byBegin.has(i)) {
+      queryDepths.push(parenDepth);
+      parenDepth = 0;
+    }
     if (up === 'BEGIN' && parenDepth === 0 && prevTextNotMember(prev)) {
       stack.push({ kind: 'BEGIN', start: tok.start, end: tok.end });
       continue;
@@ -1734,7 +1790,10 @@ function checkSqlScriptBlocks(
     // `GENERATED ALWAYS AS ROW END` is a column attribute, not a block closer.
     if (up === 'END' && prevTextNotMember(prev) && !isGeneratedRowEnd(codeTokens, i)) {
       const next = codeTokens[i + 1];
-      const nextUp = next?.type === 'word' ? next.text.toUpperCase() : '';
+      const endsFunction = blocks.byEnd.has(i);
+      if (endsFunction) parenDepth = queryDepths.pop() ?? 0;
+      // After the `END` of an `SQL FUNCTION`, `FOR` starts a clause of the query
+      const nextUp = next?.type === 'word' && !endsFunction ? next.text.toUpperCase() : '';
 
       if (nextUp === 'IF' || nextUp === 'FOR' || nextUp === 'WHILE' || nextUp === 'LOOP' || nextUp === 'CASE') {
         const expectedKind = nextUp as Exclude<BlockKind, 'BEGIN'>;
@@ -2204,6 +2263,7 @@ function isUnqualifiedColumnParenExpr(codeTokens: readonly Token[], openIdx: num
  */
 function checkSqlMissingCommas(
   codeTokens: readonly Token[],
+  blocks: SqlFunctionBlocks,
   baseOffset: number,
   lineStarts: readonly number[],
   brokenQidentLines: ReadonlySet<number>,
@@ -2218,6 +2278,8 @@ function checkSqlMissingCommas(
   const selectStack: SelectListFrame[] = [];
   let parenDepth = 0;
   let bracketDepth = 0;
+  /** The query around each open `SQL FUNCTION` block, innermost last. */
+  const queries: Array<{ parens: DeclParenFrame[]; selects: SelectListFrame[]; parenDepth: number; bracketDepth: number }> = [];
 
   const isOnBrokenLine = (tok: Token): boolean =>
     brokenQidentLines.has(findLineNumber(lineStarts, tok.start));
@@ -2301,6 +2363,20 @@ function checkSqlMissingCommas(
     const up = tok.type === 'word' ? tok.text.toUpperCase() : '';
     const prev = i > 0 ? codeTokens[i - 1] : null;
     const prevUp = prev?.type === 'word' ? prev.text.toUpperCase() : prev?.text ?? '';
+
+    if (blocks.byBegin.has(i)) {
+      queries.push({ parens: parenStack.splice(0), selects: selectStack.splice(0), parenDepth, bracketDepth });
+      parenDepth = 0;
+      bracketDepth = 0;
+    } else if (blocks.byEnd.has(i)) {
+      const query = queries.pop();
+      if (query) {
+        parenStack.splice(0, parenStack.length, ...query.parens);
+        selectStack.splice(0, selectStack.length, ...query.selects);
+        ({ parenDepth, bracketDepth } = query);
+      }
+      continue;
+    }
 
     if (tok.text === ';') {
       const topSelSemi = selectStack[selectStack.length - 1];
@@ -2910,6 +2986,7 @@ function isAssignmentSet(codeTokens: readonly Token[], i: number): boolean {
  */
 function checkSqlExpressionsAndClauses(
   codeTokens: readonly Token[],
+  blocks: SqlFunctionBlocks,
   baseOffset: number,
   lineStarts: readonly number[],
   brokenQidentLines: ReadonlySet<number>,
@@ -2932,6 +3009,15 @@ function checkSqlExpressionsAndClauses(
   let skipTokensCount = 0;
   /** First token after a `BEGIN <modifier>` header: a statement starts there, no `;` is missing before it. */
   let blockBodyStart = -1;
+  /** The query around each open `SQL FUNCTION` block, innermost last. */
+  const queries: Array<{
+    exprs: ExprClauseState[];
+    parens: ExprParenFrame[];
+    joins: Array<[number, number]>;
+    subSelects: Array<[number, boolean]>;
+    blocks: number;
+    parenDepth: number;
+  }> = [];
 
   const isOnBrokenLine = (tok: Token): boolean =>
     brokenQidentLines.has(findLineNumber(lineStarts, tok.start));
@@ -3039,6 +3125,17 @@ function checkSqlExpressionsAndClauses(
     const next = i + 1 < codeTokens.length ? codeTokens[i + 1] : null;
     const nextUp = next?.type === 'word' ? next.text.toUpperCase() : next?.text ?? '';
 
+    if (blocks.byBegin.has(i)) {
+      queries.push({
+        exprs: exprStack.splice(0),
+        parens: parenFrames.splice(0),
+        joins: [...openJoinsAtDepth],
+        subSelects: [...stmtAllowsSubSelectAtDepth],
+        blocks: blockStack.length,
+        parenDepth,
+      });
+      endStatement('BEGIN');
+    }
     if (tok.text === ';') {
       endStatement(';');
       const topBlk = blockStack[blockStack.length - 1];
@@ -3130,6 +3227,20 @@ function checkSqlExpressionsAndClauses(
           stmtAllowsSubSelectAtDepth.set(0, false);
         }
       }
+    }
+
+    const query = blocks.byEnd.has(i) ? queries.pop() : undefined;
+    if (query) {
+      // The query goes on where the block interrupted it
+      endStatement('END');
+      exprStack.push(...query.exprs);
+      parenFrames.push(...query.parens);
+      for (const [depth, joins] of query.joins) openJoinsAtDepth.set(depth, joins);
+      for (const [depth, allowed] of query.subSelects) stmtAllowsSubSelectAtDepth.set(depth, allowed);
+      blockStack.length = query.blocks;
+      if (blockStack.length === 0) topStmtStart = i + 1;
+      parenDepth = query.parenDepth;
+      continue;
     }
 
     // Pop `CASE ... END` expressions at any parenDepth (e.g. `(CASE WHEN a = 1 THEN 1 ELSE 0 END)`); the `END` of

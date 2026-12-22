@@ -216,6 +216,8 @@ export function outlineOf(tokens: readonly DrillToken[]): DrillOutline {
 
   const open: DrillBlock[] = [];
   let parens: number[] = [];
+  /** The open parentheses around an `SQL FUNCTION` block in a subquery: they go on after its `END`. */
+  const around = new Map<DrillBlock, number[]>();
   let current: DrillStatement | null = null;
   /** The next token starts a statement. */
   let starting = true;
@@ -282,8 +284,11 @@ export function outlineOf(tokens: readonly DrillToken[]): DrillOutline {
       if (text === 'LOOP') starting = true;
     } else if (text === 'CASE') {
       push('case-expression', i, false);
-    } else if (text === 'BEGIN' && parens.length === 0) {
+    } else if (text === 'BEGIN') {
+      const outer = parens;
+      parens = [];
       push('begin', i, false);
+      around.set(top()!, outer);
       while (BEGIN_MODIFIERS.has(code[i + 1]?.text)) {
         i++;
         paren.push(-1);
@@ -317,7 +322,9 @@ export function outlineOf(tokens: readonly DrillToken[]): DrillOutline {
           if (block.kind === 'case-expression') break;
           current = block.statement;
           current.last = i;
-          if ((code[i + 1]?.text ?? '') in BLOCK_OPENERS) {
+          parens = around.get(block) ?? parens;
+          // `END FOR UPDATE` after an `SQL FUNCTION`: the `FOR` starts a clause
+          if (block.kind !== 'begin' && (code[i + 1]?.text ?? '') in BLOCK_OPENERS) {
             i++;
             paren.push(-1);
             statementOf.push(null);
