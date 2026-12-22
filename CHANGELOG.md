@@ -2,6 +2,54 @@
 
 All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
 
+## [0.40.0] - 2026-12-22
+
+Calls now show the names of their parameters, and one click turns the arguments of a positional `CALL` into named ones. Go to Type Definition, hover cards for table aliases, folding by structure and Expand Selection make SQL and SQLScript easier to read. A new check reports data type sizes that SAP HANA rejects, and the formatter places wrapped lines, `CASE` expressions and nested blocks by one set of rules.
+
+### Added
+
+- **Parameter Names in Calls:** inlay hints show the parameter name before each argument that a `CALL` passes by position: `CALL p_load(id: 1, et_rows: lt_rows)`. The procedure must be in the same file or in the workspace. The tooltip of a hint shows the parameter's direction and type. The new setting `hanasql.sql.parameterNameHints` also shows hints in calls of your own functions (`all`) or turns them off (`none`).
+- **Name the Arguments:** the light bulb on a positional `CALL` turns `CALL p_load(1, lt_rows)` into `CALL p_load(id => 1, et_rows => lt_rows)`. It is also the QuickFix of `HANA-PERF-018`. It is offered when the procedure is known and every parameter that the call leaves out has a default.
+- **Go to Type Definition:** leads from a SQLScript parameter, variable or `RETURNS` to the table type, table or view it is declared with, in the same file or in the workspace. `LIKE <table>.<column>` leads to the column, and `LIKE :<variable>` to the type of that variable.
+- **Table Aliases:** hovering an alias, where it is declared or before a column, shows the table, query or table variable it stands for. Go to Definition leads from a use of the alias to its declaration, and from the declaration to the table.
+- **Folding by Structure:** SQL and SQLScript now fold routines, blocks, branches, loops, statements, longer clauses, subqueries, comments and `-- region` / `-- endregion`, whatever the indentation. The `END` or `)` that closes a block stays visible.
+- **Expand Selection:** `Shift+Alt+→` in SQL and SQLScript grows from a name to the expression, the clause, the statement, the block and the routine, and follows operator precedence.
+- **Data Type Sizes (`HANA-LINT-417`):** an error for a length, precision or scale that SAP HANA rejects, such as `NVARCHAR(6000)` for a column, `DECIMAL(40, 2)`, `DECIMAL(5, 6)` or `VARCHAR(0)`. It covers table definitions and table types in scripts and HDI files, classic `.hdbtable` and `.hdbstructure` files, routine parameters, `RETURNS`, `DECLARE` and `CAST`. CDS element types are not checked.
+
+### Changed
+
+The formatter changes below only move line breaks and indentation. Files formatted with an earlier version can show white space changes the next time you format them.
+
+- **Indent of Wrapped Lines:** a line that is wrapped inside parentheses is now indented by the depth of the parentheses, and always deeper than the line that holds its `(`. Subqueries, lists and `CASE` expressions that start on a wrapped line are placed from that line. **Expand \* into columns**, **Name the arguments** and **Split string literal onto a new line** follow the same rule.
+- **Short Groups Stay Whole:** when a long line has to break, a short group in parentheses, such as `IN ('EU', 'US')` or `DECIMAL(15, 2)`, is no longer split if the line can break before it.
+- **Long `WHEN` Lines:** a `WHEN ... THEN ...` line of a `CASE` expression that is too long now breaks before its `THEN` first. With `hanasql.format.caseLayout` set to `inline`, a long `CASE` also breaks before `WHEN`, `ELSE` and `END`.
+- **`CASE` After a Clause Keyword:** the `WHEN`, `ELSE` and `END` of a `CASE` on the line of a `WHERE`, `ORDER BY`, `IF` or `WHILE` are now one level deeper, so `END` no longer falls back to the column of the keyword.
+- **Block Comments in Long Lines:** a block comment with code after it on the same line now counts toward `hanasql.format.maxLineLength`.
+
+### Fixed
+
+- **Formatter:**
+  - **Handlers and annotations:** `IF`, `WHILE`, `FOR`, `LOOP` and `CASE` statements as the action of an exception handler, or after an annotation such as `@AnalyzerSuppress(...)`, no longer move everything after them too far left.
+  - **Lines after a comment:** a comment inside parentheses, or before the `SELECT` that follows a `WITH` list or a set operator, no longer changes the indent of the next line.
+  - **`SQL FUNCTION` blocks:** the block of an `SQL FUNCTION` in a query is laid out like any other block, also inside parentheses, and joins after its `END` get their own lines.
+  - **Semicolons:** `hanasql.format.trailingSemicolon` set to `add` no longer puts a `;` before the clauses that follow an `SQL FUNCTION` block, where it cut the query in two. It also adds none after annotations that no statement follows, or into an unclosed string or comment at the end of the text.
+  - **Unclosed text:** an unclosed block comment at the end of a file no longer grows by an empty line on every format, and removing unnecessary quotes no longer drops the last character of an unclosed quoted name.
+  - **`CASE` in a `MERGE`:** its `WHEN` is no longer laid out as a `WHEN MATCHED` branch.
+  - **`CASE` statements:** `hanasql.format.blankLinesBetweenStatements` no longer adds a blank line before the first `WHEN`.
+  - **`CREATE AUDIT POLICY`:** `SELECT` and `EXCEPT` in it no longer start new lines.
+  - **`AS HEADER ONLY ON INVALID`:** the clause stays on one line, the body after it is indented correctly, and `HEADER` and `INVALID` follow `hanasql.format.keywordCase`.
+- **Queries With an `SQL FUNCTION`:**
+  - **False errors:** a block inside parentheses, before `FOR UPDATE`, or with `IF` or loops in a query outside a routine is no longer reported.
+  - **Checks:** the clauses after the `END` are now checked like those after a table name, including their order, and the block itself is checked like the body of a function. DDL in the block is reported.
+  - **Names:** Rename Symbol, Find All References, Go to Definition, hover and completion know the parameters and variables of the block. A name declared in it no longer refers to a variable of the same name outside it.
+- **Mistakes That Were Not Reported:**
+  - A missing `;` before an assignment to a name that is not declared, for example after a `DECLARE`, now with a QuickFix.
+  - `EXISTS` or `NOT` without an operand directly after `IF`, `ELSEIF` or `WHILE`.
+  - Mistakes in the bounds of a `FOR` range, such as `1..n +`.
+  - A missing `WHEN` or `THEN` of a `CASE` expression in a `MERGE`.
+- **Wrong Errors Around `CASE`:** a column named `matched` inside a `CASE` of a `MERGE` is no longer reported, and a missing `;` before a loop with a `CASE` in its header is reported at its place instead of at the `END` of the loop.
+- **Columns in `GREATEST`, `HASH_MD5` and `HASH_SHA256`:** from the second argument on, columns are now colored and checked as columns, so a misspelled one is reported by `HANA-LINT-415`.
+
 ## [0.39.0] - 2026-12-22
 
 Large database diagrams draw, zoom and pan several times as fast, and a diagram now shows up to 1000 objects by default instead of 300. Above the limit, one button shows them all. In arranged diagrams, lines keep apart from each other and out of the boxes, and a text selection no longer breaks dragging.
