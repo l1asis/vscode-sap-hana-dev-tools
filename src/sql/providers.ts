@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import { type CaseMode, type CommaPosition, type EmbeddedQueryLayout, type IndentStyle, type ListContext, resolveOptions } from '../formatter/options';
 import { stringLiteralRefactors, type StringLiteralRefactorOptions } from './string-literal-refactor';
+import { nameArgumentsActions } from './named-arguments';
 import { starExpansionActions, starExpansionOptions, type StarExpansionOptions } from './star-expansion';
 import { DIAGNOSTIC_SOURCE } from '../analyzer/vscode-provider';
 import { registerStatementGenerator } from './vscode-statement-generator';
@@ -247,6 +248,7 @@ export function registerSqlIntelliSense(languages: readonly LanguageContribution
     ...registerSqlScriptSymbolProviders(),
     registerStringLiteralRefactors(signatureSelector),
     registerStarExpansion(signatureSelector),
+    registerNamedArguments(signatureSelector),
     ...registerStatementGenerator(signatureSelector, activeSchemaIndex, SQL_LANGUAGE_SET),
     ...registerWorkspaceIndexProviders(signatureSelector),
     registerParameterHints(signatureSelector, schemaIndex, SQL_SCRIPT_LANGUAGE_SET),
@@ -287,10 +289,13 @@ function readRefactorOptions(document: vscode.TextDocument): StringLiteralRefact
 /** The rule whose QuickFix is `Expand * into columns` (`performance-rules.md`, `sql-intellisense.md` §12.2). */
 const SELECT_STAR_RULE = 'HANA-PERF-004';
 
-/** `true` for a `HANA-PERF-004` diagnostic of the analyzer. */
-function isSelectStarDiagnostic(d: vscode.Diagnostic): boolean {
+/** The rule whose QuickFix is `Name the arguments` (`sql-intellisense.md` §16.1). */
+const POSITIONAL_CALL_RULE = 'HANA-PERF-018';
+
+/** `true` for a diagnostic of the analyzer's rule `rule`. */
+function isDiagnosticOf(d: vscode.Diagnostic, rule: string): boolean {
   const code = typeof d.code === 'object' ? d.code.value : d.code;
-  return d.source === DIAGNOSTIC_SOURCE && String(code).split(' ')[0] === SELECT_STAR_RULE;
+  return d.source === DIAGNOSTIC_SOURCE && String(code).split(' ')[0] === rule;
 }
 
 /**
@@ -308,7 +313,7 @@ function registerStarExpansion(selector: vscode.DocumentSelector): vscode.Dispos
       if (!kinds.quickfix && !kinds.refactor) return undefined;
       const text = document.getText();
       if (isDesignTimeConfigOrKvMode(document.languageId, text)) return undefined;
-      const diagnosed = kinds.quickfix ? context.diagnostics.filter(isSelectStarDiagnostic) : [];
+      const diagnosed = kinds.quickfix ? context.diagnostics.filter((d) => isDiagnosticOf(d, SELECT_STAR_RULE)) : [];
       const found = starExpansionActions(
         text,
         document.offsetAt(range.start),
@@ -326,6 +331,55 @@ function registerStarExpansion(selector: vscode.DocumentSelector): vscode.Dispos
           edit.replace(document.uri, new vscode.Range(document.positionAt(e.start), document.positionAt(e.end)), e.newText);
         }
         action.edit = edit;
+        if (a.diagnostic !== undefined) {
+          action.diagnostics = [diagnosed[a.diagnostic]];
+          action.isPreferred = true;
+        }
+        return action;
+      });
+    },
+  };
+  return vscode.languages.registerCodeActionsProvider(selector, provider, {
+    providedCodeActionKinds: [vscode.CodeActionKind.QuickFix, vscode.CodeActionKind.RefactorRewrite],
+  });
+}
+
+/**
+ * Name the arguments of a positional `CALL` (`sql-intellisense.md` §16): the QuickFix of `HANA-PERF-018` and the
+ * refactor at the cursor; the logic is in `named-arguments.ts`.
+ */
+function registerNamedArguments(selector: vscode.DocumentSelector): vscode.Disposable {
+  const provider: vscode.CodeActionProvider = {
+    provideCodeActions(document, range, context) {
+      if (!isSqlIntelliSenseEnabled()) return undefined;
+      const kinds = {
+        quickfix: !context.only || vscode.CodeActionKind.QuickFix.intersects(context.only),
+        refactor: !context.only || vscode.CodeActionKind.RefactorRewrite.intersects(context.only),
+      };
+      if (!kinds.quickfix && !kinds.refactor) return undefined;
+      const text = document.getText();
+      if (isDesignTimeConfigOrKvMode(document.languageId, text)) return undefined;
+      const diagnosed = kinds.quickfix ? context.diagnostics.filter((d) => isDiagnosticOf(d, POSITIONAL_CALL_RULE)) : [];
+      const index = activeSchemaIndex()?.index;
+      const found = nameArgumentsActions(
+        text,
+        document.offsetAt(range.start),
+        document.offsetAt(range.end),
+        diagnosed.map((d) => ({ start: document.offsetAt(d.range.start), end: document.offsetAt(d.range.end) })),
+        kinds,
+        {
+          ...readRefactorOptions(document),
+          script: SQL_SCRIPT_LANGUAGE_SET.has(document.languageId),
+          ...(index ? { source: { index, file: document.uri.toString() } } : {}),
+        }
+      );
+      return found.map((a) => {
+        const kind = a.kind === 'quickfix' ? vscode.CodeActionKind.QuickFix : vscode.CodeActionKind.RefactorRewrite;
+        const action = new vscode.CodeAction(a.title, kind);
+        action.edit = new vscode.WorkspaceEdit();
+        for (const e of a.edits) {
+          action.edit.replace(document.uri, new vscode.Range(document.positionAt(e.start), document.positionAt(e.end)), e.newText);
+        }
         if (a.diagnostic !== undefined) {
           action.diagnostics = [diagnosed[a.diagnostic]];
           action.isPreferred = true;
