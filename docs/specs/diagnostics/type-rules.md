@@ -33,7 +33,8 @@ The rules of this file check that a SQLScript value or variable is used as its d
 2. **Errors are certain.** A finding is an `error` only when SAP HANA rejects the code. Code that SAP HANA accepts but that looks unintended is at most a `Hint`, and off by default (rule-suppression.md §2). A finding that rests on what the workspace lacks is a `warning`: the database may hold the object (`HANA-LINT-413`).
 3. **Category and switch.** Every rule is category `lint` and runs with `hanasql.analyze.syntax`: the errors are ones SAP HANA reports when it creates the routine. `hanasql.analyze.rules` re-grades or turns off a single rule, and turns on a rule that is off by default; `hanasql-analyze-disable[-next-line|-file] HANA-LINT-40x` comments suppress it locally (rule-suppression.md).
 4. **Rule IDs.** Every rule of this file takes the next free ID of `HANA-LINT-401` – `HANA-LINT-499`, type checks on §6 – §8 included.
-5. **Targets.** SQL and SQLScript files: `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdbtablefunction`, `.hdbscalarfunction`, `.hdblibrary` (member routines), `.hdbtrigger`. Every routine the resolver reads: `CREATE PROCEDURE | FUNCTION | TRIGGER`, headerless HDI routines, library members and `DO` blocks (`sql-intellisense.md` §8.1). `HANA-LINT-410` also reads the top-level `CALL` statements of `.sql` scripts (§11.5). `HANA-LINT-415` also reads the queries and the statements that change a table outside of routines, and the queries of `.hdbview` files (§16.2). `HANA-LINT-416` reads the calls of user-defined functions in the same places (§17.2). `HANA-LINT-417` also reads table definitions, in scripts and in `.hdbtable`, `.hdbstructure`, `.hdbtabletype`, `.hdbdropcreatetable` and `.hdbmigrationtable` files (§18.2).
+5. **Targets.** SQL and SQLScript files: `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdbtablefunction`, `.hdbscalarfunction`, `.hdblibrary` (member routines), `.hdbtrigger`. Every routine the resolver reads: `CREATE PROCEDURE | FUNCTION | TRIGGER`, headerless HDI routines, library members and `DO` blocks (`sql-intellisense.md` §8.1), and the block of an `SQL FUNCTION` in any query (item 6). `HANA-LINT-410` also reads the top-level `CALL` statements of `.sql` scripts (§11.5). `HANA-LINT-415` also reads the queries and the statements that change a table outside of routines, and the queries of `.hdbview` files (§16.2). `HANA-LINT-416` reads the calls of user-defined functions in the same places (§17.2). `HANA-LINT-417` also reads table definitions, in scripts and in `.hdbtable`, `.hdbstructure`, `.hdbtabletype`, `.hdbdropcreatetable` and `.hdbmigrationtable` files (§18.2).
+6. **SQL embedded functions.** The block of an `SQL FUNCTION` (`sql-intellisense.md` §8.2) is checked like the body of a function: in a routine, in a query outside routines, and in the block of another `SQL FUNCTION`. "Routine body" in this file includes it. Its parameters, its `RETURNS` and its declarations are those of a function; the value after the `=>` of a parameter belongs to the query around it. Three things come from the routine around the block: its `##IF` / `##ifdef` conditional compilation (§9.2), the aliases of its `USING` statements (§11.2), and that it is a member of a `LIBRARY` (§11.2, §17.2).
 
 ## 2. Rule Index
 
@@ -148,7 +149,7 @@ END;
 ### `HANA-LINT-404` — Duplicate Declaration
 
 - **Facts:** a local variable is visible in the block that declares it and in the blocks nested in it, where an inner declaration of the same name hides it. SAP HANA rejects a parameter list that names a parameter twice (`ERR_SQLSCRIPT_DUP_PARAMETERS`), a declaration section that declares a name twice (`ERR_SQLSCRIPT_DUP_DECL`), and a block that declares a variable twice (`ERR_SQLSCRIPT_DUPLICATE_VARIABLE_NAME`).
-- **Trigger:** a second declaration of a name in the same scope, by a declaration of the same group: two `DECLARE` variables of one block (also two names of one `DECLARE x, x INT`), two declarations between `AS` and `BEGIN`, two parameters of a routine or `DO` block, or two names of a scalar function's `RETURNS` list.
+- **Trigger:** a second declaration of a name in the same scope, by a declaration of the same group: two `DECLARE` variables of one block (also two names of one `DECLARE x, x INT`), two declarations between `AS` and `BEGIN`, two parameters of a routine, `DO` block or `SQL FUNCTION`, or two names of a scalar function's `RETURNS` list.
 - **Severity:** `error`, on the later declaration's name, once per later declaration.
 - **Message:** `Duplicate declaration of 'x': this block already declares it.` (a `DECLARE` variable), `Duplicate declaration of 'x': the declaration section already declares it.` (between `AS` and `BEGIN`), `Duplicate parameter 'a': the parameter list already has it.`, `Duplicate return value 'r': the RETURNS list already has it.`
 - **Not reported:**
@@ -186,7 +187,7 @@ END;
   - a target with a field (`lr.c = 1;`, `lt.c[2] = 1;`): the name before the `.` may be a schema (`app.lib:v = 1;`);
   - a library variable in a member routine of its library (`sql-intellisense.md` §8.2);
   - a target in an `INTO` list, and a multiple assignment `(a, b) = f(...)`;
-  - an assignment in the block of an `SQL FUNCTION` (`sql-intellisense.md` §8.2). The resolver keeps the names of the block, but not its assignments, repeated or missing declarations, inserts and calls, so `HANA-LINT-404`, `HANA-LINT-406` and the checks of assignments, inserts and `CALL` arguments do not read the block either.
+  - in the block of an `SQL FUNCTION`, a name that only the text around the block declares: a variable of the routine, a variable of its library, or a name of an outer `SQL FUNCTION`. The assignment does not write that variable (`sql-intellisense.md` §8.2), so no other rule reads it as a write. The guides do not say whether SAP HANA rejects it (§1 rule 2). A name that is declared nowhere is reported.
 
 ```sql
 CREATE PROCEDURE p_undeclared (OUT ev_total INT)
@@ -221,6 +222,7 @@ END;
   - `SQLEXCEPTION`, `SQLWARNING`, `SQL_ERROR_CODE <n>`, and `RESIGNAL` without a name;
   - a word after `SIGNAL` or `RESIGNAL` that neither ends the statement nor comes before `SET`, and names no condition: it starts the next statement after a missing `;` (`RESIGNAL` / `CALL p();`, `HANA-SYN-025`);
   - a name that a variable, parameter or cursor in scope has: the resolver finds that symbol, and the reference does not say how SAP HANA reads it there;
+  - in the block of an `SQL FUNCTION`, a condition that only the text around the block declares, as for `HANA-LINT-405`. It is no candidate of the QuickFix either;
   - a statement outside a routine body, where no scope is known;
   - a routine with `##IF` / `##ifdef` conditional compilation: the resolver reads the sections one after the other, so a section that closes a block of its own shifts the scopes it sees.
 
@@ -984,7 +986,7 @@ A `CALL <name>(...)`, and a call written without `CALL` (`app.p_load(:a, lt_out)
 - with the same schema when both the call and the declaration name one; a call with a schema of a procedure declared without one, or the reverse, is unknown;
 - whose parameter list the resolver reads in full, without a name given twice (`HANA-LINT-404`), and without `##IF` / `##ifdef` conditional compilation in the routine.
 
-**Then the workspace schema index** (`workspace-index.md` §4.4), when the analysis has it. The reference is the call's last name part with the part before it as schema (`<database>.` ignored); a library member call names its library by the alias of a `USING` statement of the calling routine, else by the name before `:` with the schema written before it. The callee is known when:
+**Then the workspace schema index** (`workspace-index.md` §4.4), when the analysis has it. The reference is the call's last name part with the part before it as schema (`<database>.` ignored); a library member call names its library by the alias of a `USING` statement of the calling routine, else by the name before `:` with the schema written before it. In the block of an `SQL FUNCTION`, the `USING` statements of the routine around it count. The callee is known when:
 
 - the reference matches at least one object of the index, the analyzed document's own objects not counted (the text itself is read first);
 - every match, followed through synonyms (`workspace-index.md` §3.3), ends at a `procedure`; for a library member call, at a `library` with exactly one member of that name, a `PUBLIC` procedure or one without access mode;
@@ -1064,7 +1066,7 @@ A `CALL` that stands as a statement of its own in an `.sql` script is sent by a 
 | With `WITH OVERVIEW`, an output parameter takes an existing table, which receives the rows, or `NULL`, which makes a temporary table | "CALL Statement (Procedural)" § `WITH OVERVIEW` |
 | SAP HANA HDBSQL replaces `&<name>` and `&&<name>` (also `&1`, `&2` by position) in a statement before it sends it | "Substitution Variables" |
 
-**Statements.** The top-level statements of an `.sql` file (language `hanasql` or `sql`, not the SQL of a Classic view), split as the index splits a script (`workspace-index.md` §2.10): a routine, trigger or `DO` block is one statement, and the calls in it follow §11.2. A statement whose first word is `CALL` is a top-level call when it reads as `CALL <name>(...)` with the `)` that closes its `(` in the statement; what follows the `)` is not read, except `WITH OVERVIEW`. `<name>` is one to three name parts, the last one plain or `<library>:<member>` (a word, or a delimited library glued to `:<member>`).
+**Statements.** The top-level statements of an `.sql` file (language `hanasql` or `sql`, not the SQL of a Classic view), split as the index splits a script (`workspace-index.md` §2.10): a routine, trigger or `DO` block is one statement, and so is a query with the blocks of its `SQL FUNCTION`s. The calls in them follow §11.2. A statement whose first word is `CALL` is a top-level call when it reads as `CALL <name>(...)` with the `)` that closes its `(` in the statement; what follows the `)` is not read, except `WITH OVERVIEW`. `<name>` is one to three name parts, the last one plain or `<library>:<member>` (a word, or a delimited library glued to `:<member>`).
 
 **The called procedure.** The workspace schema index alone, by the lookup of §11.2 (no `USING` alias at the top level), with two additions:
 
@@ -1257,9 +1259,9 @@ A table function may also name its result type after `RETURNS` (`sql-sqlscript.m
 
 | Position | Written | Kinds of the index |
 | :--- | :--- | :--- |
-| the type of a parameter (`IN`, `OUT`, `INOUT`) of a procedure, function, library member or `DO` block | `<name>` or `<schema>.<name>`, `SEARCH KEY (...)` allowed after it, `NOT NULL` ignored | `tableType` |
+| the type of a parameter (`IN`, `OUT`, `INOUT`) of a procedure, function, library member, `DO` block or `SQL FUNCTION` | `<name>` or `<schema>.<name>`, `SEARCH KEY (...)` allowed after it, `NOT NULL` ignored | `tableType` |
 | the type of a variable of `DECLARE`, or of a declaration between `AS` and `BEGIN` | the same | `tableType` |
-| `RETURNS <name>` of a table function | `<name>` or `<schema>.<name>` | `tableType` |
+| `RETURNS <name>` of a table function or an `SQL FUNCTION` | `<name>` or `<schema>.<name>` | `tableType` |
 | `TABLE LIKE <name>`, `ROW LIKE <name>` of a parameter or declaration | `<name>` or `<schema>.<name>` | `table`, `view` |
 
 A name is a reference of the index (`workspace-index.md` §3.2): a quoted or unquoted last part (`<namespace>::<name>` or `<name>`) and an optional schema. Not checked: a name whose unquoted first word is a built-in type, a keyword of the catalog (`TABLE`, `ROW`, `LIKE`, `AUTO`, ...) or a word that `HANA-SYN-021` reports as a misspelled built-in type, a name of three parts, `LIKE <table>.<column>`, `LIKE :<table variable>`, the column types of an inline `TABLE (...)` / `ROW (...)`, cursor parameters, `CAST ... AS` and table DDL.
@@ -1340,6 +1342,7 @@ A table function declares the table it returns, and a procedure the table of eac
 | :--- | :--- |
 | `RETURN <query>;` of a table function | those after `RETURNS`: `TABLE (...)`, or a table type of the index or the text (§6.4) |
 | `RETURN :<variable>;` of a table function | the same |
+| `RETURN <query>;` and `RETURN :<variable>;` in the block of an `SQL FUNCTION` | those after its own `RETURNS`, never those of the function around it |
 | `<parameter> = <query>;`, also `:=`, for an `OUT` table parameter | those of the parameter: `TABLE (...)`, a table type, `TABLE LIKE` (§6.5) |
 | `<parameter> = :<variable>;`, also `:=`, for an `OUT` table parameter | the same |
 
@@ -1381,7 +1384,7 @@ SAP HANA names an expression without an alias itself. The guides do not say how,
 - **One finding per cause:** a result with row 1 gets none of rows 2 – 5, and row 6 stands alone.
 - **Table variable**, returned or assigned to a parameter: one finding on the reference. `Table variable 'lt' has 1 column, and the function declares 2. Not returned: B.`, `The columns of table variable 'lt' are not those that the function declares. Not declared: X. Not returned: B.`, or row 6 with `Table variable 'lt' has the declared columns in another order: ...`.
 - **QuickFix** (preferred, rows 2 and 3): `Return the column as "ItemName"`. It replaces the alias, or adds ` AS <name>` after an item without one. The name is written as the declaration of the file writes it; one from another file is quoted when it is no upper-case identifier or a reserved word. A variable and the columns of a `*` get none.
-- **Not reported:** a `*` over a source that is not known in full, or that gives a column without a name; a list known in part or with a certain set of names but no certain order (§6.4) for row 6; a declared type that neither the index nor the text resolves to one object (§6.4), the any table type `TABLE(...)`, and a declaration that names a column twice; a variable whose columns are not certain (§6.5) or that has a column without a name; `FOR JSON` and `FOR XML`; a select list that is not complete (`a, , b`), a query with a bracket that does not close, and a `TABLE (...)` that does not read as a list of names with types; routines in another language than SQLScript, virtual functions, and routines with conditional compilation (§9.2); `RETURN` inside an embedded `SQL FUNCTION`; an assignment to or from a row, cell or field (`et[1] = ...`, `:lt.c[1]`); `CE_*`, `APPLY_FILTER` and other calls; an assignment to a table variable that is no `OUT` parameter.
+- **Not reported:** a `*` over a source that is not known in full, or that gives a column without a name; a list known in part or with a certain set of names but no certain order (§6.4) for row 6; a declared type that neither the index nor the text resolves to one object (§6.4), the any table type `TABLE(...)`, and a declaration that names a column twice; a variable whose columns are not certain (§6.5) or that has a column without a name; `FOR JSON` and `FOR XML`; a select list that is not complete (`a, , b`), a query with a bracket that does not close, and a `TABLE (...)` that does not read as a list of names with types; routines in another language than SQLScript, virtual functions, and routines with conditional compilation (§9.2); an assignment to or from a row, cell or field (`et[1] = ...`, `:lt.c[1]`); `CE_*`, `APPLY_FILTER` and other calls; an assignment to a table variable that is no `OUT` parameter.
 
 ```sql
 FUNCTION "app::f_prices" ()
@@ -1588,7 +1591,7 @@ A call is `[<database>.][<schema>.]<name>(<arguments>)`, outside strings and com
 - a name the resolver gives the role of a table or a column (`sql-intellisense.md` §8.3), and a declared type;
 - a library member (`lib:f(...)`, `"lib":f(...)`), and a call with an empty argument (`f(1, , 2)`) or a trailing `,`.
 
-**Where.** In a routine body (§1 item 5) except in a `LIBRARY` and in a routine with `##IF` / `##ifdef` conditional compilation (§9.2); in a routine header (a parameter default); and outside routines: the statements of an `.sql` script, the query of a view (`.hdbview`, the SQL in `query` of a Classic view, §16.2).
+**Where.** In a routine body (§1 items 5 and 6) except in a `LIBRARY` and in a routine with `##IF` / `##ifdef` conditional compilation (§9.2); in a routine header (a parameter default); and outside routines: the statements of an `.sql` script, the query of a view (`.hdbview`, the SQL in `query` of a Classic view, §16.2).
 
 **The called function.** By the lookup of §11.2, with `function` in place of `procedure`:
 
@@ -1689,7 +1692,7 @@ The limits are those of the catalog (§7.1). A size outside them is one of these
 | The columns of `ALTER TABLE <name> { ADD \| ALTER } ( ... )` | `length.max` |
 | The columns of `[CREATE] TYPE <name> AS TABLE ( ... )` | `length.max` |
 | The columns of `table.columns` in a Classic `.hdbtable` or `.hdbstructure` `[XSC]`: `length`, `precision`, `scale` | `length.max` |
-| The declared type of a routine: parameters, `RETURNS`, header declarations, `DECLARE`, cursor parameters, library variables; the columns of an inline `TABLE (...)` or `ROW (...)` and the element type of an array included | `length.sqlscriptMax` |
+| The declared type of a routine or an `SQL FUNCTION`: parameters, `RETURNS`, header declarations, `DECLARE`, cursor parameters, library variables; the columns of an inline `TABLE (...)` or `ROW (...)` and the element type of an array included | `length.sqlscriptMax` |
 | `CAST(... AS <type>)` in a routine | `length.sqlscriptMax` |
 | `CAST(... AS <type>)` anywhere else, views included | `length.max` |
 

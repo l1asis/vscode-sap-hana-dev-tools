@@ -377,7 +377,7 @@ modifier   ::= "OR" | "REPLACE" | "GLOBAL" | "TEMPORARY" | "HISTORY" | "COLUMN" 
 synonym    ::= "CREATE" [ "OR" "REPLACE" ] [ "PUBLIC" ] "SYNONYM" name "FOR" [ [ database "." ] schema "." ] object ;
 ```
 
-An `.sql` script gives one object for each top-level `CREATE` of a `kind`, read as the artifact of that kind (§2.1, §2.3, §2.12), with offsets in the whole script. The statements inside a routine, a trigger or a `DO` block, and those in strings, are not read.
+An `.sql` script gives one object for each top-level `CREATE` of a `kind`, read as the artifact of that kind (§2.1, §2.3, §2.12), with offsets in the whole script. The statements inside a routine, a trigger or a `DO` block, and those in strings, are not read. A `;` in the block of an `SQL FUNCTION` does not end the statement that holds the query (`sql-intellisense.md` §8.2).
 
 - **Not an object:** a `LOCAL TEMPORARY` table and a name that starts with `#`, which exist in one session only; indexes, triggers, schemas and every other kind.
 - **Schema:** a name without a schema gets that of the last `SET SCHEMA` before the statement. A public synonym has the schema `PUBLIC`. A synonym target without a schema gets that of the last `SET SCHEMA`, too. Three name parts after `FOR` set `target.database`.
