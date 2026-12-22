@@ -50,6 +50,7 @@ import { ObjectHierarchyHost } from './vscode-object-hierarchy';
 import { ObjectReferenceHost, openFile } from './vscode-object-references';
 import { registerWorkspaceSchemaIndex, systemObjectsMode, type WorkspaceSchemaIndex } from './vscode-schema-index';
 import { findTypeDefinitions } from './type-definition';
+import { registerParameterHints } from './vscode-parameter-hints';
 import { tableDataCompletions, tableDataDefinitions, tableDataHover } from './tabledata-intellisense';
 
 const SQL_LANGUAGE_SET = new Set<string>(SQL_INTELLISENSE_LANGUAGES);
@@ -248,6 +249,7 @@ export function registerSqlIntelliSense(languages: readonly LanguageContribution
     registerStarExpansion(signatureSelector),
     ...registerStatementGenerator(signatureSelector, activeSchemaIndex, SQL_LANGUAGE_SET),
     ...registerWorkspaceIndexProviders(signatureSelector),
+    registerParameterHints(signatureSelector, schemaIndex, SQL_SCRIPT_LANGUAGE_SET),
     ...registerTableDataProviders(),
     ...registerArtifactObjectProviders(),
     ...schemaIndex.disposables,

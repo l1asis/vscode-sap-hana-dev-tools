@@ -59,6 +59,7 @@ export class CallChecker extends SymbolKinds {
     if (!callees) return;
     for (const call of calls) {
       if (call.routine.inLibrary || callees.isConditional(call.routine)) continue;
+      // an empty argument (`p(1, , 2)`, `p(1, )`) is left to the syntax check
       if (call.args.some((a) => a.value.start === a.value.end)) continue;
       const callee = callees.of(call);
       if (callee) this.check(call, callee.parameters);

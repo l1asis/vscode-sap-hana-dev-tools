@@ -123,8 +123,7 @@ export function scriptCalls(table: SqlScriptSymbolTable): SqlScriptCall[] {
       if (code[close].text === '(') depth++;
       else if (code[close].text === ')' && --depth === 0) break;
     }
-    // `p(1, )`: an empty last argument is left to the syntax check, as an empty one between two
-    if (close >= end || code[close - 1].text === ',') continue;
+    if (close >= end) continue;
     if (code.slice(k, end).some(isPlaceholder)) continue;
     if (!changed) changedNames(code, (changed = new Set()));
     if (changed.has(keyOf(name.library ?? name.callee))) continue;
@@ -138,6 +137,8 @@ export function scriptCalls(table: SqlScriptSymbolTable): SqlScriptCall[] {
       const value = a < b ? { start: code[a].start, end: code[b - 1].end } : { start: code[b - 1].end, end: code[b - 1].end };
       return { index, parameter, value };
     });
+    // `p(1, )`: an empty last argument, as an empty one between two
+    if (code[close - 1].text === ',') args.push({ index: args.length, parameter: null, value: { start: code[close - 1].end, end: code[close - 1].end } });
     let overview = false;
     for (let j = close + 1; j + 1 < end; j++) if (up(code[j]) === 'WITH' && up(code[j + 1]) === 'OVERVIEW') overview = true;
     out.push({

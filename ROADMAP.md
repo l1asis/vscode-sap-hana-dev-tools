@@ -90,7 +90,7 @@ Our goal is to provide a complete, modern replacement for SAP HANA Studio (Eclip
 * [x] **Cross-File Row Order Check:** Report callers that depend on the sort of a table function, view or called procedure, using the workspace index.
 * [x] **Database Objects in Artifact Files:** Go to Definition, hover and completion of indexed objects in CDS models, calculation views, synonyms, grants, roles, OData services, table imports and analytic privileges, where Find All References and Rename already read them.
 * [ ] **File Renames in the Explorer:** Update the references to an object that its file names, and the entries that name the file, when the file is renamed or moved.
-* [ ] **Parameter Name Hints:** Inlay hints with the parameter names of positional arguments in calls of procedures and user-defined functions.
+* [x] **Parameter Name Hints:** Inlay hints with the parameter names of positional arguments in `CALL` statements and, as an option, in calls of user-defined functions.
 * [ ] **OData Column Checks:** Check the columns that OData services name in keys, property lists and associations against the workspace index.
 * [ ] **SQL Statement Checks:** Report what SAP HANA rejects, such as select-list columns that are neither grouped nor aggregated, unqualified columns that several tables of a query have, and inserts whose values don't fit the table, and what rarely does what was meant: comparisons with `NULL` through `=` or `<>`, and, as an optional hint, `UPDATE` and `DELETE` without `WHERE`.
 * [ ] **Named Arguments QuickFix:** Name the arguments of positional `CALL` statements (`HANA-PERF-018`) from the parameters of the called procedure.
