@@ -1,14 +1,14 @@
 /**
  * The compiled webview script of the database diagram, on a small stand-in for its page: what a press, a drag, a
- * cancelled pointer and Select All do. Spec: docs/specs/diagnostics/database-diagram.md §4.6,
- * docs/specs/diagnostics/database-diagram-file.md §4.1.
+ * cancelled pointer and Select All do, and when Auto Layout is disabled. Spec:
+ * docs/specs/diagnostics/database-diagram.md §4.6, docs/specs/diagnostics/database-diagram-file.md §4.1.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vm from 'node:vm';
-import type { DiagramEdit, FromWebview, ToWebview } from '../src/diagram/protocol';
+import type { DiagramArrangement, DiagramEdit, FromWebview, ToWebview } from '../src/diagram/protocol';
 import { anchoredView, boxFrames, columnPort, pickBoxes, type LayoutInput, type LayoutResult } from '../src/diagram/layout';
 import { REPO_ROOT } from './helpers/conformance';
 
@@ -35,6 +35,7 @@ class FakeElement {
   readonly clientHeight = 600;
   hidden = false;
   disabled = false;
+  title = '';
   value = '';
   textContent = '';
 
@@ -100,9 +101,10 @@ class FakeElement {
     return false;
   }
 
-  /** Sends an event to this element's listeners, then to its ancestors'. */
+  /** Sends an event to this element's listeners, then to its ancestors'. A disabled one gets no click. */
   send(type: string, init: Record<string, unknown> = {}, target: FakeElement = this): FakeEvent {
-    let stopped = false;
+    // the browser sends no click to a disabled button
+    let stopped = type === 'click' && target.disabled;
     const event: FakeEvent = {
       button: 0, clientX: 0, clientY: 0, pointerId: 1, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false,
       ...init,
@@ -124,6 +126,8 @@ async function openPage(): Promise<{
   group: () => FakeElement;
   edits: () => DiagramEdit[];
   cleared: () => number;
+  /** Sends the diagram again, arranged as the extension has it after an edit, an undo or a redo. */
+  arrange: (change: Partial<DiagramArrangement>) => void;
 }> {
   const elements = new Map<string, FakeElement>();
   const byId = (id: string): FakeElement => {
@@ -143,7 +147,7 @@ async function openPage(): Promise<{
   const layout = (input: LayoutInput): LayoutResult => ({
     seq: input.seq, left: 0, top: 0, width: 600, height: 400, edges: {},
     groups: { G: { x: -10, y: -30, width: 200, height: 120 } },
-    nodes: Object.fromEntries(input.nodes.map((n) => [n.id, { x: corners[n.id].x + n.width / 2, y: corners[n.id].y + n.height / 2 }])),
+    nodes: Object.fromEntries(input.nodes.map((n) => [n.id, { x: (corners[n.id]?.x ?? 300) + n.width / 2, y: (corners[n.id]?.y ?? 200) + n.height / 2 }])),
   });
   const posted: FromWebview[] = [];
   let cleared = 0;
@@ -173,8 +177,9 @@ async function openPage(): Promise<{
       clearTimeout: () => undefined,
     }),
   };
+  byId('auto-layout').title = 'Lay out again';
   vm.runInNewContext(fs.readFileSync(SCRIPT, 'utf8'), context, { filename: SCRIPT });
-  const message: ToWebview = {
+  const message: Extract<ToWebview, { type: 'diagram' }> = {
     type: 'diagram',
     diagram: {
       nodes: ['A', 'B', 'C'].map((id) => ({ id, kind: 'table', label: id, fullName: id, detail: 'Table', columns: [], columnsComplete: true, title: id, hidden: 0 })),
@@ -199,6 +204,7 @@ async function openPage(): Promise<{
     group: () => byId('groups').querySelector('.diagram-group')!,
     edits: () => posted.flatMap((m) => (m.type === 'edit' ? [m.edit] : [])),
     cleared: () => cleared,
+    arrange: (change) => void page.send('message', { data: { ...message, arrangement: { ...message.arrangement, ...change } } }),
   };
 }
 
@@ -264,4 +270,37 @@ test('drag: a move posts the new corners; a cancelled one posts nothing and puts
   assert.ok(!byId('svg').classList.contains('dragging'));
   press('pointerup', { clientX: 60, clientY: 40 });
   assert.deepEqual(plain(edits()), [{ kind: 'move', positions: { A: { x: 40, y: 30 } } }]);
+});
+
+test('Auto Layout: disabled, with the reason as its tooltip, while no box has a position', async () => {
+  const { byId, edits, arrange } = await openPage();
+  byId('mode-arrange').send('click');
+  const button = byId('auto-layout');
+  const isOn = (on: boolean, when: string): void => {
+    assert.equal(button.disabled, !on, when);
+    if (on) assert.equal(button.title, 'Lay out again', when);
+    else assert.match(button.title, /^No box has a position/, when);
+    const before = edits().length;
+    button.send('click');
+    assert.deepEqual(plain(edits().slice(before)), on ? [{ kind: 'autoLayout' }] : [], when);
+  };
+  isOn(true, 'opened with positions');
+  arrange({ positions: {} });
+  isOn(false, 'nobody arranged it');
+  arrange({ positions: { A: { x: 40, y: 30 } } });
+  isOn(true, 'a box moved');
+  arrange({ positions: {} });
+  isOn(false, 'laid out again');
+  arrange({ positions: { A: { x: 40, y: 30 } } });
+  isOn(true, 'undone');
+  arrange({ positions: {}, hidden: 1, missingCount: 1 });
+  isOn(false, 'a hidden object and a missing one without a place');
+});
+
+test('Auto Layout: enabled when only missing boxes have a position', async () => {
+  const { byId, arrange } = await openPage();
+  arrange({ positions: {} });
+  assert.equal(byId('auto-layout').disabled, true);
+  arrange({ positions: {}, missing: [{ id: 'missing:OLD', key: 'OLD', x: 300, y: 200 }], missingCount: 1 });
+  assert.equal(byId('auto-layout').disabled, false);
 });

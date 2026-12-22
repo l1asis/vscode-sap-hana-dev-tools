@@ -271,6 +271,31 @@ test('database diagram: Undo and Redo of the panel act only when its history has
   }
 });
 
+test('database diagram: the panel sends positions after a move and its undone Auto Layout, and none for a new diagram', async () => {
+  await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+  /** How many boxes of the panel's last diagram have a position: Auto Layout is disabled at 0. */
+  let placed: number | undefined;
+  const listener = onDiagramMessage((m, from) => {
+    if (m.type === 'diagram' && from === 'panel') placed = Object.keys(m.arrangement.positions).length;
+  });
+  try {
+    const d = await openDiagram();
+    assert.ok(d && d.nodes.length > 0, 'the diagram shows objects');
+    await eventually(() => assert.equal(placed, 0));
+    await panelMessage({ type: 'edit', edit: { kind: 'move', positions: { [d.nodes[0].id]: { x: 40, y: 30 } } }, placed: {} });
+    assert.equal(placed, 1);
+    await panelMessage({ type: 'edit', edit: { kind: 'autoLayout' }, placed: {} });
+    assert.equal(placed, 0);
+    await panelMessage({ type: 'undo' });
+    assert.equal(placed, 1);
+    await panelMessage({ type: 'redo' });
+    assert.equal(placed, 0);
+  } finally {
+    listener.dispose();
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+  }
+});
+
 test('database diagram: Save Diagram writes the shown objects to a file and opens it in the diagram editor', async () => {
   await openDiagram();
   // VS Code undoes the file's text: its editor keeps Undo and Redo on
