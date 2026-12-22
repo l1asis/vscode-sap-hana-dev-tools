@@ -3,8 +3,9 @@
  * (docs/specs/diagnostics/workspace-index.md §2): names, lists and brackets. Pure TypeScript, no VS Code dependency.
  */
 import type { CdsToken } from '../formatter/cds';
+import { RESERVED, TYPES } from '../formatter/keywords';
 import { tokenize, type Token } from '../formatter/tokenizer';
-import { TABLE_CONSTRAINT_STARTERS } from './keyword-sets';
+import { TABLE_CONSTRAINT_STARTERS, UNLISTED_TYPES } from './keyword-sets';
 import { normalizeNamePart } from './schema-index';
 
 // ---- SQL -----------------------------------------------------------------------------------------------------------
@@ -59,6 +60,63 @@ export function typeEnd(code: readonly Token[], i: number, end: number): number 
   if (j < end && code[j].text === '(') j = closeOf(code, j) + 1;
   if (j < end && up(code[j]) === 'ARRAY') j++;
   return Math.min(j, end);
+}
+
+/**
+ * `true` when the type that starts at the token `k` is a user-defined one, which is a table type: a delimited or a
+ * qualified name, or a word that is no built-in type and starts none (`TABLE (...)`, `ROW (...)`, `AUTO`).
+ */
+export function isNamedType(code: readonly Token[], k: number): boolean {
+  const t = code[k];
+  if (!isName(t)) return false;
+  if (t.type === 'qident' || code[k + 1]?.text === '.') return true;
+  const w = up(t);
+  return !RESERVED.has(w) && !TYPES.has(w) && !UNLISTED_TYPES.has(w) && !/^(?:TABLE|ROW|LIKE|AUTO|ARRAY)$/.test(w);
+}
+
+/**
+ * The name in the type at `k`: that of a table type, or of the table after `TABLE LIKE` or `ROW LIKE`; `null` for any
+ * other type, that of a column (`LIKE t.c`) and a built-in table type (`SYS.SQLSCRIPT_...`).
+ */
+export function namedTableType(code: readonly Token[], k: number): readonly Token[] | null {
+  const like = /^(?:TABLE|ROW)$/.test(up(code[k])) && up(code[k + 1]) === 'LIKE';
+  const first = like ? k + 2 : k;
+  if (!(like ? isName(code[first]) : isNamedType(code, first)) || /^SQLSCRIPT_/i.test(code[first + 2]?.text ?? '') || /^SQLSCRIPT_/i.test(code[first].text)) return null;
+  const name = readName(code, first);
+  return name && code.slice(first, name.next);
+}
+
+/** `<library>:<member>`, with the index after the member. */
+export interface LibraryMemberName {
+  readonly library: readonly Token[];
+  /** The member as a word or a delimited identifier of its own. */
+  readonly member: Token;
+  readonly next: number;
+}
+
+/**
+ * The library member that the name `[k, last]` starts: `util:run`, `s.util:run`, `"app::util":run`; `null` when it is none.
+ * `end`: the last token of the name with its `::` part.
+ */
+export function libraryMember(code: readonly Token[], k: number, last: number, end: number): LibraryMemberName | null {
+  const t = code[last];
+  const colon = t.type === 'word' ? t.text.indexOf(':') : -1;
+  if (colon > 0) {
+    return {
+      library: [...code.slice(k, last), { ...t, text: t.text.slice(0, colon), end: t.start + colon }],
+      member: { ...t, text: t.text.slice(colon + 1), start: t.start + colon + 1 },
+      next: last + 1,
+    };
+  }
+  const next = code[end + 1];
+  if (!next || next.start !== code[end].end) return null;
+  const quoted = next.text === ':' && isName(code[end + 2]) && code[end + 2].start === next.end;
+  if (next.type !== 'var' && !quoted) return null;
+  return {
+    library: code.slice(k, end + 1),
+    member: quoted ? code[end + 2] : { ...next, type: 'word', text: next.text.slice(1), start: next.start + 1 },
+    next: quoted ? end + 3 : end + 2,
+  };
 }
 
 /** A column of a list `( <name> <type> ..., ... )`: the name token and the token range of the type. */

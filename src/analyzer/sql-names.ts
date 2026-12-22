@@ -816,6 +816,29 @@ class NameReader {
   }
 }
 
+/**
+ * `true` when the name at `k`, that of a `WITH` query, stands in the query that it names: there it is a table or view
+ * (sql-intellisense.md §8.3).
+ */
+export function inOwnQuery(code: readonly Token[], k: number): boolean {
+  const name = normalizeNamePart(code[k].text);
+  let depth = 0;
+  for (let i = k - 1; i > 1 && code[i].text !== ';'; i--) {
+    if (code[i].text === ')') depth++;
+    else if (code[i].text === '(' && depth-- === 0) {
+      depth = 0;
+      if (up(code[i - 1]) !== 'AS') continue;
+      let at = i - 2;
+      if (code[at].text === ')') {
+        while (at > 0 && code[at].text !== '(') at--;
+        at--;
+      }
+      if (isName(code[at]) && normalizeNamePart(code[at].text) === name) return true;
+    }
+  }
+  return false;
+}
+
 /** Reads the names of the tokens `code`, without comments and without the bodies of R and GraphScript routines. */
 export function readSqlNames(code: readonly Token[]): SqlNames {
   const reader = new NameReader(code);

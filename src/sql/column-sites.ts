@@ -14,6 +14,7 @@ import { baseNameOf, folderIsPackage, fullNameOf, normalizeNamePart, type Indexe
 import { cdsPath } from '../analyzer/schema-relations';
 import { cdsClose, cdsName, closeOf, isCdsName, isName, lower, readName, splitTop, up } from '../analyzer/schema-tokens';
 import { sqlScriptSymbolsOf } from '../analyzer/sqlscript-rename';
+import { sqlCodeTokens } from '../analyzer/sqlscript-symbols';
 import { classicKvEmbeddedSql } from '../analyzer/syntax';
 import { mappingSources, readTableData } from '../analyzer/tabledata';
 import { findDataFile, type CsvDialect } from '../analyzer/tabledata-source';
@@ -44,7 +45,6 @@ import {
   type SiteRange,
   type WrittenName,
 } from './object-sites';
-import { sqlCodeTokens } from './sql-tokens';
 import { WorkspaceTargets } from './workspace-intellisense';
 
 const SQL: ReadonlySet<string> = new Set(SQL_INTELLISENSE_LANGUAGES);

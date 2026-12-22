@@ -5,14 +5,13 @@
  * import. Spec: docs/specs/diagnostics/sql-intellisense.md §14.
  */
 import { fullNameOf, SCRIPT_LANGUAGE, type IndexedObject, type ObjectReference, type SchemaIndex } from '../analyzer/schema-index';
-import { up } from '../analyzer/schema-tokens';
 import { sqlScriptSymbolsOf } from '../analyzer/sqlscript-rename';
-import { staticStringRunEnd } from '../analyzer/string-literals';
+import { sqlCodeTokens } from '../analyzer/sqlscript-symbols';
+import { execStatements } from '../analyzer/string-literals';
 import { isKeyValueArtifact } from '../formatter/detect';
 import { SQL_INTELLISENSE_LANGUAGES } from './intellisense-core';
 import { keyOf, namesFile, ObjectReferences } from './object-references';
 import type { FileSite, ObjectSite, SiteFile, SiteRange } from './object-sites';
-import { sqlCodeTokens } from './sql-tokens';
 import { containerOf, SYMBOL_KINDS, type WorkspaceSymbolKind } from './workspace-intellisense';
 
 const SQL: ReadonlySet<string> = new Set(SQL_INTELLISENSE_LANGUAGES);
@@ -257,15 +256,6 @@ export class ObjectHierarchy {
   private builtStatements(file: SiteFile): SiteRange[] {
     if (!SQL.has(file.languageId) || !/\bEXEC/i.test(file.text) || isKeyValueArtifact(file.text)) return [];
     const code = sqlCodeTokens(sqlScriptSymbolsOf(file.text));
-    const out: SiteRange[] = [];
-    for (let k = 0; k < code.length; k++) {
-      const w = up(code[k]);
-      const immediate = w === 'EXECUTE' && up(code[k + 1]) === 'IMMEDIATE';
-      if (!immediate && (w !== 'EXEC' || !code[k + 1] || code[k + 1].text === ';')) continue;
-      const arg = immediate ? k + 2 : k + 1;
-      const end = staticStringRunEnd(code, arg);
-      if (end === arg || code[end]?.text === '||') out.push({ start: code[k].start, end: code[arg - 1].end });
-    }
-    return out;
+    return execStatements(code).flatMap(({ at, arg, built }) => (built ? [{ start: code[at].start, end: code[arg - 1].end }] : []));
   }
 }
