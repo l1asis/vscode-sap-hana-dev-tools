@@ -1152,7 +1152,10 @@ interface Box {
   $('export').addEventListener('click', () => post({ type: 'export', ...exportSvg() }));
   $('undo').addEventListener('click', () => post({ type: 'undo' }));
   $('redo').addEventListener('click', () => post({ type: 'redo' }));
-  $('auto-layout').addEventListener('click', () => edit({ kind: 'autoLayout' }));
+  const autoLayout = $<HTMLButtonElement>('auto-layout');
+  /** What Auto Layout does, from the page: its tooltip while it can act. */
+  const autoLayoutTitle = autoLayout.title;
+  autoLayout.addEventListener('click', () => edit({ kind: 'autoLayout' }));
   /** Switches between View and Arrange; View drops the selection. */
   function setInteraction(next: Interaction): void {
     interaction = next;
@@ -1200,6 +1203,9 @@ interface Box {
     $('history-tools').hidden = readOnly || !diagram;
     $('save').hidden = host !== 'panel';
     $('arrange-tools').hidden = !arrange || !diagram;
+    // without a position the layered layout already places every box: an edit would change nothing
+    autoLayout.disabled = Object.keys(arrangement.positions).length === 0 && arrangement.missing.length === 0;
+    autoLayout.title = autoLayout.disabled ? 'No box has a position: the automatic layout already places them all.' : autoLayoutTitle;
     // the words change, the icon stays (§4.8)
     const hidden = $('show-hidden');
     hidden.hidden = arrangement.hidden === 0;
