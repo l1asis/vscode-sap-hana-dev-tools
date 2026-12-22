@@ -2,6 +2,30 @@
 
 All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
 
+## [0.39.0] - 2026-12-22
+
+Large database diagrams draw, zoom and pan several times as fast, and a diagram now shows up to 1000 objects by default instead of 300. Above the limit, one button shows them all. In arranged diagrams, lines keep apart from each other and out of the boxes, and a text selection no longer breaks dragging.
+
+### Added
+
+- **Show All and Change the Limit:** when more objects match than `hanasql.diagram.maxNodes` allows, the database diagram now offers two buttons next to its message. **Show All** draws every match until the diagram is closed, also after a filter changes; a diagram file does not store this choice. **Change the Limit** opens the setting.
+- **Progress of Large Diagrams:** a diagram of more than 1000 objects shows `Laying out <n> objects…` until it is drawn. Changing a filter in the meantime starts the new layout at once.
+- **Default Cardinality of SQL Associations:** a SQL association written without a cardinality now shows `MANY TO MANY` in the database diagram, the default that SQL gives a join cardinality: a crow's foot or `*` at both ends. Before, its ends showed nothing and its tooltip read `not declared`.
+
+### Changed
+
+- **Speed of Large Database Diagrams:** in our measurements, a diagram of 1000 connected objects is drawn in about half a second instead of two, and each zoom step takes about 45 ms instead of 310. The layout is the same. Diagrams arranged by hand gain less: 1000 objects take 0.7 seconds instead of 2.
+  - **Small zooms:** below a zoom of 30 %, where column names are too small to read, boxes show only their header, and lines are solid instead of dashed or dotted. The box under the pointer still shows its columns, and high-contrast themes keep the line patterns. SVG and PNG exports always show everything.
+- **Default Limit of Objects:** `hanasql.diagram.maxNodes` is now 1000 by default instead of 300. A value that you set yourself stays. Up to about 2000 objects is practical.
+- **Spacing of Lines in Arranged Diagrams:** lines that run side by side now keep at least 16 pixels apart or share one track, where the boxes leave room. Before, lines beside boxes of slightly different widths could run 4 to 8 pixels apart, too close to tell apart. No box moves, so diagram files do not change.
+
+### Fixed
+
+- **Lines Through Boxes:** in an arranged diagram, a line between two boxes that stand close together could run straight through one of them. It now steps across the gap between them, or runs around the boxes when the gap is too narrow. A box placed next to its neighbour no longer gets a line that loops around it.
+- **Dragging After a Text Selection:** after `Ctrl`+`A` or a mouse selection had marked the text of a database diagram, every drag stopped after its first step. In Arrange mode a dragged box also jumped away, and that move was saved. Drags now work whatever was selected before, and a move that is interrupted puts the boxes back.
+- **`Ctrl`+`A` in Database Diagrams:** it no longer highlights the text of the toolbar and the status line. It selects the boxes in Arrange mode, does nothing in View mode, and still selects the text of a field that you are typing in.
+- **Auto Layout Without Positions:** the button is now disabled while no box has a position of its own. Before, a click then added an Undo step that changed nothing and cleared Redo.
+
 ## [0.38.1] - 2026-12-21
 
 The workspace schema index now keeps up with large workspaces. A branch checkout that changes thousands of files no longer stops the extension host, and the first build reads several files at once, which makes it three to six times faster on Windows. Files created in the first seconds after the index starts watching are no longer missed.
