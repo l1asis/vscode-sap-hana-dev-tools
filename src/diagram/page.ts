@@ -110,7 +110,14 @@ export function diagramPage({ cspSource, nonce: n, resource }: PageOptions): str
     ${wordButton('ungroup', 'ungroup-by-ref-type', 'Ungroup', ' title="Take the selected objects out of their groups (Shift+G)" hidden')}
   </div>
 </header>
-<div id="status" role="status" aria-live="polite">Reading the workspace&#8230;</div>
+<div class="toolbar status-line">
+  <span id="busy" class="codicon codicon-loading codicon-modifier-spin" aria-hidden="true" hidden></span>
+  <div id="status" role="status" aria-live="polite">Reading the workspace&#8230;</div>
+  <div class="group" id="limit-actions" hidden>
+    ${wordButton('show-all', 'expand-all', 'Show All', ' title="Show every matching object in this diagram until it is closed. A large diagram takes longer to lay out and draw."')}
+    ${wordButton('change-limit', 'settings-gear', 'Change the Limit', ' title="Open the setting hanasql.diagram.maxNodes"')}
+  </div>
+</div>
 <div id="canvas" tabindex="0" role="application" aria-label="Diagram" aria-describedby="help">
   <svg id="svg">
     <defs>

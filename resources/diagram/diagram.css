@@ -169,8 +169,20 @@ body.vscode-high-contrast-light .toolbar button:hover:enabled {
   color: var(--vscode-descriptionForeground);
 }
 
-#status {
+/* the status line, with the actions of a diagram over its limit (§3.4) and the busy icon (§4.2) */
+.toolbar.status-line {
+  gap: 4px 10px;
   padding: 3px 10px;
+  border-bottom: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #busy {
+    animation: none;
+  }
+}
+
+#status {
   min-height: 1.4em;
   /* its messages can be copied; a press on the diagram clears the selection */
   user-select: text;

@@ -119,8 +119,30 @@ class FakeElement {
   }
 }
 
+/** A layout worker that answers when the test says so. */
+class FakeWorker {
+  static layout: (input: LayoutInput) => LayoutResult;
+  static waiting: { worker: FakeWorker; input: LayoutInput }[] = [];
+  static terminated = 0;
+  onmessage: ((e: { data: unknown }) => void) | undefined;
+  postMessage(input: LayoutInput): void {
+    FakeWorker.waiting.push({ worker: this, input });
+  }
+  terminate(): void {
+    FakeWorker.terminated++;
+    FakeWorker.waiting = FakeWorker.waiting.filter((w) => w.worker !== this);
+  }
+  /** Answers the oldest request: with its layout, or with an error. */
+  static answer(error?: string): void {
+    const { worker, input } = FakeWorker.waiting.shift()!;
+    worker.onmessage?.({ data: error === undefined ? FakeWorker.layout(input) : { seq: input.seq, error } });
+  }
+}
+
+type DiagramMessage = Extract<ToWebview, { type: 'diagram' }>;
+
 /** Three boxes, `A` alone in group `G`, drawn by the script; the view starts at 0, 0 at 100 %. */
-async function openPage(): Promise<{
+async function openPage(worker?: typeof FakeWorker): Promise<{
   byId: (id: string) => FakeElement;
   box: (id: string) => FakeElement;
   group: () => FakeElement;
@@ -128,6 +150,11 @@ async function openPage(): Promise<{
   cleared: () => number;
   /** Sends the diagram again, arranged as the extension has it after an edit, an undo or a redo. */
   arrange: (change: Partial<DiagramArrangement>) => void;
+  /** Everything the script posted. */
+  posted: FromWebview[];
+  /** Sends a message of the extension. */
+  send: (m: ToWebview) => void;
+  message: DiagramMessage;
 }> {
   const elements = new Map<string, FakeElement>();
   const byId = (id: string): FakeElement => {
@@ -161,7 +188,8 @@ async function openPage(): Promise<{
       setState: () => undefined,
     }),
     // no worker: the script lays the diagram out on the page
-    fetch: () => Promise.reject(new Error('offline')),
+    fetch: () => (worker ? Promise.resolve({ text: () => Promise.resolve('') }) : Promise.reject(new Error('offline'))),
+    ...(worker ? { Worker: worker, Blob, URL: { createObjectURL: () => 'blob:layout' } } : {}),
     getComputedStyle: () => ({ fontStyle: '', fontWeight: '', fontSize: '', fontFamily: '' }),
     CSS: { escape: (s: string) => s },
     document: Object.assign(new FakeElement(), {
@@ -195,7 +223,10 @@ async function openPage(): Promise<{
     mode: 'file',
     readOnly: false,
   };
+  if (worker) worker.layout = layout;
   page.send('message', { data: message });
+  for (let i = 0; worker && worker.waiting.length === 0 && i < 100; i++) await new Promise((r) => setImmediate(r));
+  worker?.answer();
   for (let i = 0; i < 100 && byId('nodes').children.length === 0; i++) await new Promise((r) => setImmediate(r));
   assert.equal(byId('nodes').children.length, 3, 'the diagram is drawn');
   return {
@@ -204,6 +235,9 @@ async function openPage(): Promise<{
     group: () => byId('groups').querySelector('.diagram-group')!,
     edits: () => posted.flatMap((m) => (m.type === 'edit' ? [m.edit] : [])),
     cleared: () => cleared,
+    posted,
+    send: (m) => void page.send('message', { data: m }),
+    message,
     arrange: (change) => void page.send('message', { data: { ...message, arrangement: { ...message.arrangement, ...change } } }),
   };
 }
@@ -303,4 +337,84 @@ test('Auto Layout: enabled when only missing boxes have a position', async () =>
   assert.equal(byId('auto-layout').disabled, true);
   arrange({ positions: {}, missing: [{ id: 'missing:OLD', key: 'OLD', x: 300, y: 200 }], missingCount: 1 });
   assert.equal(byId('auto-layout').disabled, false);
+});
+
+const TOO_MANY = '1400 objects match, more than the 300 that a diagram shows (hanasql.diagram.maxNodes). Narrow the diagram with a folder, a name or the object kinds.';
+
+test('limit: the message has Show All and Change the Limit while the diagram is over its limit', async () => {
+  const { byId, posted, send, message } = await openPage();
+  assert.equal(byId('limit-actions').hidden, true, 'a drawn diagram');
+  send({ ...message, diagram: { nodes: [], edges: [], tooMany: { count: 1400, limit: 300 } } });
+  assert.equal(byId('limit-actions').hidden, false);
+  assert.equal(byId('status').textContent, TOO_MANY);
+  assert.equal(byId('show-all').querySelector('.label')!.textContent, 'Show All 1400');
+  const before = posted.length;
+  byId('show-all').send('click');
+  byId('change-limit').send('click');
+  assert.deepEqual(plain(posted.slice(before)), [{ type: 'showAll' }, { type: 'changeLimit' }]);
+  send(message);
+  assert.equal(byId('limit-actions').hidden, true, 'drawn again');
+  assert.equal(byId('status').textContent, '3 objects, 0 relations');
+  // the index turned off, or a file that cannot be read, leaves no diagram to act on
+  send({ ...message, diagram: { nodes: [], edges: [], tooMany: { count: 1400, limit: 300 } } });
+  send({ type: 'status', text: 'off', clear: true });
+  assert.equal(byId('limit-actions').hidden, true, 'no diagram');
+  assert.equal(byId('status').textContent, 'off');
+});
+
+/** The message of a diagram of `count` tables. */
+const large = (message: DiagramMessage, count: number): DiagramMessage => ({
+  ...message,
+  diagram: { nodes: Array.from({ length: count }, (_, i) => ({ ...message.diagram.nodes[0], id: `T${i}`, label: `T${i}`, fullName: `T${i}` })), edges: [] },
+});
+/** Waits until the script has handed the worker a request. */
+const requested = async (count = 1): Promise<void> => {
+  for (let i = 0; i < 100 && FakeWorker.waiting.length < count; i++) await new Promise((r) => setImmediate(r));
+  assert.equal(FakeWorker.waiting.length, count, 'requests of the worker');
+};
+
+test('busy: a diagram of more than 1,000 objects shows it until it is drawn, a smaller one does not', async () => {
+  const { byId, send, message } = await openPage(FakeWorker);
+  const state = (): unknown[] => [!byId('busy').hidden, byId('canvas').getAttribute('aria-busy'), byId('status').textContent];
+  send(large(message, 1000));
+  assert.deepEqual(state(), [false, 'false', '1000 objects, 0 relations']);
+  await requested();
+  FakeWorker.answer();
+  send(large(message, 1001));
+  assert.deepEqual(state(), [true, 'true', 'Laying out 1001 objects…']);
+  // a message of the extension waits for the drawing
+  send({ type: 'status', text: 'read-only' });
+  assert.deepEqual(state(), [true, 'true', 'Laying out 1001 objects…']);
+  await requested();
+  FakeWorker.answer();
+  assert.deepEqual(state(), [false, 'false', 'read-only']);
+  assert.equal(byId('nodes').children.length, 1001);
+  // a layout that fails ends it too
+  send(large(message, 1001));
+  await requested();
+  FakeWorker.answer('out of room');
+  assert.deepEqual(state(), [false, 'false', 'The layout failed: out of room']);
+});
+
+test('busy: a newer diagram does not wait for the layout of a large one', async () => {
+  const { byId, send, message } = await openPage(FakeWorker);
+  const before = FakeWorker.terminated;
+  send(large(message, 1001));
+  await requested();
+  send(message);
+  for (let i = 0; i < 100 && FakeWorker.terminated === before; i++) await new Promise((r) => setImmediate(r));
+  assert.equal(FakeWorker.terminated, before + 1, 'the running layout stops');
+  await requested();
+  assert.equal(FakeWorker.waiting[0].input.nodes.length, 3);
+  FakeWorker.answer();
+  assert.equal(byId('nodes').children.length, 3);
+  assert.equal(byId('status').textContent, '3 objects, 0 relations');
+  // a small layout is left to end: starting a worker takes longer
+  send(message);
+  await requested();
+  send(message);
+  await requested(2);
+  assert.equal(FakeWorker.terminated, before + 1);
+  FakeWorker.answer();
+  FakeWorker.answer();
 });

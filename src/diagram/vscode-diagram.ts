@@ -151,6 +151,8 @@ abstract class DiagramView {
   protected resolved: ResolvedDiagramFile | undefined;
   protected nextView: ViewMove = { fit: true };
   protected ready = false;
+  /** Show All (§3.4): this view ignores the limit until it closes. The diagram file does not hold it. */
+  private unlimited = false;
   private stale = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private built: Promise<void>;
@@ -249,7 +251,9 @@ abstract class DiagramView {
       return undefined;
     }
     const graph = this.graph()!;
-    const r = resolveDiagramFile(graph, state.file, maxNodes());
+    const r = resolveDiagramFile(graph, state.file, this.unlimited ? Infinity : maxNodes());
+    // nothing was drawn, so there is no view to keep (§4.5)
+    if (this.resolved?.diagram.tooMany && !r.diagram.tooMany && 'keep' in this.nextView) this.nextView = { fit: true };
     this.resolved = r;
     if (this.ready) {
       this.post({
@@ -447,6 +451,13 @@ abstract class DiagramView {
         break;
       case 'redo':
         await this.redo();
+        break;
+      case 'showAll':
+        this.unlimited = true;
+        this.refresh();
+        break;
+      case 'changeLimit':
+        await vscode.commands.executeCommand('workbench.action.openSettings', `@id:hanasql.${MAX_NODES_SETTING}`);
         break;
       case 'save':
         if (this.collecting) {
