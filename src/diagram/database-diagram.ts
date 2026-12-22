@@ -28,7 +28,7 @@ export const outsideWorkspace = (n: { readonly kind: DiagramNodeKind }): boolean
 /** Every relation kind, in the order of the filter (§3.2). */
 export const RELATION_KINDS: readonly RelationKind[] = ['foreign-key', 'managed-association', 'unmanaged-association', 'view-source'];
 /** The most objects one diagram shows, unless `hanasql.diagram.maxNodes` says otherwise (§3.4). */
-export const DEFAULT_MAX_NODES = 300;
+export const DEFAULT_MAX_NODES = 1000;
 
 export interface DiagramColumn {
   readonly name: string;

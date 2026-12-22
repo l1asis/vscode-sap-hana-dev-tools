@@ -205,7 +205,7 @@ Two nodes are neighbours when a shown edge (§3.2) joins them, in either directi
 
 ### 3.4 Limit
 
-When more nodes than `limit` (`hanasql.diagram.maxNodes`, default `300`) would be shown, system view and external nodes not counted, the diagram shows none and gives `tooMany: { count, limit }`. The panel then shows `<count> objects match, more than the <limit> that a diagram shows (hanasql.diagram.maxNodes). Narrow the diagram with a folder, a name or the object kinds.`
+When more nodes than `limit` (`hanasql.diagram.maxNodes`, default `1000`) would be shown, system view and external nodes not counted, the diagram shows none and gives `tooMany: { count, limit }`. The panel then shows `<count> objects match, more than the <limit> that a diagram shows (hanasql.diagram.maxNodes). Narrow the diagram with a folder, a name or the object kinds.`
 
 Two buttons follow the message in the status line (§4.8), in the panel and in the editor of a diagram file, also a read-only one:
 
@@ -245,7 +245,7 @@ The status line under the toolbar reads `<n> object[s], <m> relation[s]`; for an
 | End texts | After the packing, each text of §4.4 takes a place beside the last leg of its line, at a shared end beside the leg of its branch where its mark would start: on either side, 4 pixels from the line and from the box, moved out along the line by up to 40 pixels. Of these places it takes the one that touches the fewest boxes, then the fewest middle labels and texts placed before it, then the fewest lines (with 2 pixels of room around each), then the one closest to the box, the side the line does not turn to first winning a tie. The engine's own place keeps clear of boxes and texts but not of lines. |
 | Choice | Mermaid's own engine since its version 13, which replaced the dagre and elkjs layouts of version 12. It was chosen over dagre (MIT, 51 KB): on schemas of 100 and 300 tables it routed 2 and 15 lines through other boxes where dagre routed 165 and 849, about as many crossings, 4 – 7 times as fast, in a larger area, and it draws self-references as loops. elkjs is EPL-2.0 and several times larger. |
 | Thread | The page runs the bundle and creates a Web Worker from a `blob:` URL of the same text, which calls `startWorker`. When the worker cannot start or fails, the layout runs on the page. Only the result of the last request is drawn. |
-| Large diagrams | For a diagram of more than 1,000 boxes (§6), the status line reads `Laying out <n> objects…` after a turning icon (`loading`, still with `prefers-reduced-motion`), and the diagram has `aria-busy`, from the request until the diagram is drawn or the layout fails; then the status line has its usual text. A request that comes while the worker lays such a diagram out does not wait for it: that worker is ended and a new one takes the request. |
+| Large diagrams | For a diagram of more than 1,000 boxes (the default limit, §6), the status line reads `Laying out <n> objects…` after a turning icon (`loading`, still with `prefers-reduced-motion`), and the diagram has `aria-busy`, from the request until the diagram is drawn or the layout fails; then the status line has its usual text. A request that comes while the worker lays such a diagram out does not wait for it: that worker is ended and a new one takes the request. |
 | Sizes | The page measures the texts of each box with the fonts of its styles (§4.3) before the layout. |
 
 ### 4.3 Boxes
@@ -475,7 +475,7 @@ The SVG of §5.1, drawn on a canvas, for the places that take images only: chats
 | `hanasql.diagram.lines` | `stepped` \| `curved` \| `straight` | `stepped` | How the lines run (§4.4). |
 | `hanasql.diagram.cardinality` | `symbols` \| `text` | `symbols` | Crow's foot marks or texts at the ends of foreign keys and associations (§2.5, §4.4). |
 | `hanasql.diagram.lineEnds` | `box` \| `column` | `box` | Where the lines meet their boxes: anywhere on the facing side, or at the rows of the columns they join (§4.4). |
-| `hanasql.diagram.maxNodes` | `Number` (≥ 1) | `300` | The most nodes one diagram shows (§3.4). Up to about 2,000 is practical (below). |
+| `hanasql.diagram.maxNodes` | `Number` (≥ 1) | `1000` | The most nodes one diagram shows (§3.4). Up to about 2,000 is practical (below). |
 
 **Measured** for the default and the practical size: the time from the diagram's message to its first painting, in the page of §4.1 in headless Microsoft Edge 159 on an AMD Ryzen 7 7840HS, stepped lines with symbols and box ends. The workspaces are generated: four tables to each view, 3 to 19 columns a table, foreign keys to earlier tables, a few of which most of them reference, 1.3 relations an object; in modules of 40 objects that are not related to each other, or with relations across the whole workspace. Median of three runs, one run from 5,000 objects on; the zoom and pan steps with the whole diagram, or as much of it as the smallest zoom of Fit shows, in view. The zoom steps at 100 % take as long.
 
@@ -486,7 +486,7 @@ The SVG of §5.1, drawn on a canvas, for the places that take images only: chats
 | 2,000 | 0.3 s | 0.5 s | 0.6 s | 0.9 s | 0.1 s | 0.01 s |
 | 5,000 | 0.7 s | 1.5 s | 2.6 s | 3.3 s | 0.2 s | 0.03 s |
 
-- **Default 300:** drawn in a tenth of a second. 1,000 objects are drawn in half a second, with a twentieth of a second for each zoom step; arranged (`database-diagram-file.md` §6) in 0.7 seconds. Beyond 1,000 the busy state of §4.2 shows.
+- **Default 1,000:** drawn in half a second, with a twentieth of a second for each zoom step; arranged (`database-diagram-file.md` §6) in 0.7 seconds. Beyond it the busy state of §4.2 shows, and a larger diagram is a choice of the user.
 - **Practical size 2,000:** drawn in under a second, with a tenth of a second for each zoom step; arranged in 2.3 seconds. Beyond it a zoom step lags.
 
 The diagram also needs `hanasql.sql.workspaceIndex` (`workspace-index.md` §4.3); `hanasql.sql.enableIntelliSense` does not matter.
