@@ -1230,7 +1230,8 @@ export function createClauseHooks(
     }
     // `NOT` and `EXISTS` are not reserved on SAP HANA Platform: only in a predicate slot (`WHERE NOT;`, `AND EXISTS;`) are
     // they surely the operators, elsewhere they may name a column (`SELECT exists FROM t`). SAP HANA Cloud reserves `NOT`.
-    const predicateSlot = i - 1 >= stmtStart && T[i - 1]?.type === 'word' && PREDICATE_SLOT_PREV.has(T[i - 1].text.toUpperCase());
+    // The condition of an `IF`, `ELSEIF` or `WHILE` is parsed on its own: the keyword is the token before its start.
+    const predicateSlot = T[i - 1]?.type === 'word' && PREDICATE_SLOT_PREV.has(T[i - 1].text.toUpperCase());
     if (w === 'NOT') {
       i++;
       if (predicateSlot || cloudOnly) needOperand(i - 1, 'condition', 'operand');

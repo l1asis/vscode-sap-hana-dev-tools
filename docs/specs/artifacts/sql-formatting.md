@@ -592,17 +592,20 @@ BEGIN
 END
 ```
 
-**`BEGIN` inside a query:** the `BEGIN` of `FROM SQL FUNCTION ... BEGIN` (SAP HANA SQLScript Reference for SAP HANA Platform, "SQL Embedded Function") starts a line at the clause level (`beginOnNewLine`), also after a comment. A comment on its own line before it is at that level too. In an embedded query (§5.1) this level is deeper than `L`. The body is one level deeper than the line that holds the `BEGIN`, and `END` is at the level of that line, with the clauses that follow it. With `embeddedQueryLayout: aligned` all of them keep the column of the query. The next statement is at `L` again, also when the query has several of these blocks. The same holds for an `SQL FUNCTION` inside the body of another one. The word after this `END` is never part of it: `END FOR UPDATE` is `END` and a clause.
+**`BEGIN` inside a query:** the `BEGIN` of `FROM SQL FUNCTION ... BEGIN` (SAP HANA SQLScript Reference for SAP HANA Platform, "SQL Embedded Function") starts a line at the clause level (`beginOnNewLine`), also after a comment. A comment on its own line before it is at that level too. In an embedded query (§5.1) this level is deeper than `L`. The body is one level deeper than the line that holds the `BEGIN`, and `END` is at the level of that line. The query goes on after the `END` with the clause it had before the `BEGIN`: a join, its `ON` and the `AND` / `OR` of its condition, and the clauses that follow, are laid out as after a table name. With `embeddedQueryLayout: aligned` all of them keep the column of the query. The next statement is at `L` again, also when the query has several of these blocks. The same holds for an `SQL FUNCTION` inside the body of another one. The word after this `END` is never part of it: `END FOR UPDATE` is `END` and a clause.
 
 ```sql
 BEGIN
-    lt = SELECT a
+    lt = SELECT x.a
         FROM SQL FUNCTION RETURNS TABLE (a INTEGER)
         BEGIN
             RETURN SELECT 1 AS a
                 FROM dummy;
-        END
-        WHERE a > 0;
+        END x
+        JOIN stock t
+            ON x.a = t.a
+            AND x.a > 0
+        WHERE x.a < 10;
     n = 1;
 END
 ```

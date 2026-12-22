@@ -181,6 +181,30 @@ test('parser: a query without its join condition, keyword, list or operand (HANA
   assert.deepEqual(rows('DO BEGIN\n  DECLARE CURSOR c FOR SELECT a FROM t UNION;\nEND;'), ["HANA-SYN-025:UNION|Incomplete set operation: missing query after 'UNION'.|"]);
 });
 
+test('parser: EXISTS and NOT without an operand at the start of an IF, ELSEIF or WHILE condition (HANA-SYN-025)', () => {
+  const exists = "HANA-SYN-025:EXISTS|Incomplete EXISTS predicate: missing subquery after 'EXISTS'.|";
+  const not = "HANA-SYN-025:NOT|Incomplete condition: missing operand after 'NOT'.|";
+  for (const [word, expected] of [['EXISTS', exists], ['NOT', not], ['NOT EXISTS', exists], ['/* c */ EXISTS', exists], ['EXISTS AND a = 1', exists], ['NOT OR a = 1', not]]) {
+    for (const src of [`IF ${word} THEN a = 1; END IF;`, `IF a = 1 THEN a = 2; ELSEIF ${word} THEN a = 1; END IF;`, `WHILE ${word} DO a = 1; END WHILE;`]) {
+      assert.deepEqual(rows(block(`  ${src}`)), [expected], src);
+    }
+  }
+  for (const src of [
+    'IF EXISTS (SELECT 1 FROM u) THEN a = 1; ELSEIF NOT EXISTS (SELECT 1 FROM v) THEN a = 2; END IF;',
+    'WHILE EXISTS (SELECT 1 FROM u) DO a = 1; END WHILE;',
+    'IF NOT a = 1 THEN a = 1; ELSEIF NOT (a = 2) THEN a = 2; END IF;',
+    'WHILE NOT a = 1 DO a = 1; END WHILE;',
+    // not reserved: a variable may have the name
+    'IF exists = 1 THEN a = 1; END IF;',
+    'DROP TABLE t IF EXISTS;',
+    'CREATE TABLE t IF NOT EXISTS (a INT);',
+    'CREATE TABLE IF NOT EXISTS t (a INT);',
+  ]) {
+    assert.deepEqual(rows(block(`  ${src}`)), [], src);
+    if (!/^(IF|WHILE)/.test(src)) assert.deepEqual(rows(src), [], src);
+  }
+});
+
 test('parser: IN without parentheses, repeated and conflicting modifiers (HANA-SYN-024)', () => {
   const cases: Array<[string, string]> = [
     ['SELECT a FROM t WHERE a IN 1, 2;', "HANA-SYN-024:1|Expected '(' before '1': the values after 'IN' are enclosed in parentheses.|Enclose the IN list in parentheses*"],

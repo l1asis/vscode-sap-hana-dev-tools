@@ -162,6 +162,16 @@ END;
 -- @case clause after the END of an SQL FUNCTION
 SELECT a FROM SQL FUNCTION RETURNS TABLE (a INTEGER) BEGIN RETURN SELECT 1 AS a FROM dummy; END WHERE a > 0;
 
+-- @case joins after the END of an SQL FUNCTION
+SELECT x.a FROM SQL FUNCTION RETURNS TABLE (a INTEGER) BEGIN RETURN SELECT 1 AS a FROM dummy; END x JOIN stock t ON x.a = t.a AND x.a > 0;
+
+-- @case joins after the END of an SQL FUNCTION in an embedded query
+DO BEGIN
+  DECLARE n INTEGER;
+  lt = SELECT x.a FROM stock t LEFT OUTER JOIN SQL FUNCTION RETURNS TABLE (a INTEGER) BEGIN RETURN SELECT 1 AS a FROM dummy; END x ON x.a = t.a AND x.a > 0 INNER JOIN prices p ON p.a = t.a;
+  n = 2;
+END;
+
 -- @case SQL FUNCTION in a subquery, with a statement after the query
 DO BEGIN
   DECLARE n INTEGER;

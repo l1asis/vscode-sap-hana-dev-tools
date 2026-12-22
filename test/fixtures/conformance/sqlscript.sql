@@ -928,3 +928,12 @@ DO BEGIN
   FOR i IN CASE n WHEN 0 THEN 1 ELSE 2 END..n + 3 DO n = n + :i; END FOR;
   FOR i IN REVERSE 1..CASE WHEN n = 0 THEN 1 ELSE 2 END DO n = n + :i; END FOR;
 END;
+
+-- @case EXISTS and NOT at the start of a condition
+DO BEGIN
+  DECLARE n INTEGER = 0;
+  IF EXISTS (SELECT id FROM orders) THEN n = 1; ELSEIF NOT EXISTS (SELECT id FROM items) THEN n = 2; END IF;
+  IF NOT (n = 1) THEN n = 3; END IF;
+  WHILE EXISTS (SELECT id FROM orders WHERE id > :n) DO n = n + 1; END WHILE;
+  DROP TABLE old_orders IF EXISTS;
+END;
