@@ -483,10 +483,11 @@ Inside the parentheses of `<schema>.<name>(` for a cataloged procedure with para
 | Rename Symbol (F2) | `RenameProvider` (`prepareRename`, `provideRenameEdits`) | one `WorkspaceEdit`: on the current document for a local symbol (§8.4), on the files of the workspace for a parameter, a library member, a database object and a column (§8.10) |
 | Find All References | `ReferenceProvider` | the definite occurrences of §8.3, with the declaration when `includeDeclaration` is set; the references of §8.10 for a parameter, a library member, a database object and a column |
 | Go to Definition | `DefinitionProvider` | the declaring name token (§8.2) |
+| Go to Type Definition | `TypeDefinitionProvider` | the table type, table or view that the declaration names (§8.11) |
 | Document Highlight | `DocumentHighlightProvider` | the definite occurrences, kind `Write` or `Read` as in §8.3 |
 
 - **Languages:** `hanasql`, `sql`, `hdbprocedure`, `hdbfunction`, `hdbtablefunction`, `hdbscalarfunction`, `hdbtrigger`, `hdblibrary` (from §1.1), gated by `hanasql.sql.enableIntelliSense`. Database objects: the languages of §8.10.
-- **Where:** inside a routine with a SQLScript body (`CREATE PROCEDURE`, `CREATE FUNCTION`, `CREATE TRIGGER`, headerless HDI routines, `DO [(...)] BEGIN ... END`). A file may hold several routines, each with its own symbols. Outside a body, all four features return nothing, except on the declaration of a library variable (§8.2).
+- **Where:** inside a routine with a SQLScript body (`CREATE PROCEDURE`, `CREATE FUNCTION`, `CREATE TRIGGER`, headerless HDI routines, `DO [(...)] BEGIN ... END`). A file may hold several routines, each with its own symbols. Outside a body, these features return nothing, except on the declaration of a library variable (§8.2).
 - **Comments** never hold occurrences. Strings hold only the dynamic SQL placeholders of §8.3 row 11. The literals of an `EXEC` / `EXECUTE IMMEDIATE` expression are read in order as one SQL text, so a nested `''...''` literal may open in one literal and close in a later one (`'... WHERE c = ''' || :v || ''' AND d = :w'`: `:w` is a placeholder).
 
 ### 8.2 Symbols and scopes
@@ -897,6 +898,55 @@ Not renamed: CDS contexts and types that create no object, schemas.
 **Implementation.** Pure, no `vscode` import: `src/sql/object-sites.ts` (the names of one file and the edit of each), `src/sql/object-references.ts` (matching, references, rename), `src/sql/column-sites.ts` and `src/sql/column-references.ts` (the same for columns; the header fields of data files and the properties of OData services in `column-references.ts`, the fields of a header line in `src/analyzer/tabledata-source.ts`). The names of SQL columns come from `WorkspaceTargets` in `src/sql/workspace-intellisense.ts`, which hover and Go to Definition use, and which reads a text once for many names. `ResultColumn.renamed` (`src/analyzer/query-columns.ts`) marks a column that an alias or a column list named on the way. `src/sql/vscode-object-references.ts` reads the files and is shared by the providers and the QuickFixes of `naming-rules.md`. `src/sql/artifact-objects.ts` reads the same names for Go to Definition, hover and completion in artifact files (`workspace-index.md` §6.12).
 
 **Tests.** `test/object-references.test.ts`: each row of the language table, positive and negative; quoted, namespaced and schema-qualified names, file-named objects; each case that needs confirmation; each refusal, also on a column, a property and a keyword, with and without the index, beside object names that still open the rename box; file names; parameters and their callers; library members and variables: library names and aliases, quoted, namespaced and schema-qualified libraries, synonyms, strings, private members, two libraries with a member of one name, calls before and after the member, a local variable with the name of a library variable, and each refusal; the XSJS strings of `xsjs-language-service.md` §9.6; per format of OData services, table data, table imports and analytic privileges: each form of a name, escapes, names of other packages and schemas, wildcards, exits, damaged files, and the entity sets that keep their names. `test/column-references.test.ts`: per language row of the columns, positive and negative across files; the views that keep their columns, with an alias and with a column list, parameterized views, `*`; `WITH` queries, derived tables, table variables and an alias of the same name; each case that needs confirmation; a name that two tables of the statement have; each refusal and each new name that is refused; strings: `EXEC` and `EXECUTE IMMEDIATE`, a string that reads as SQL alone, concatenations, fragments with and without their table, escaped quotes, a string in a string, XSJS strings with each quote style and operands, a column of another table with the same name, both features started in a string, the confirmation of each edit; per format of table data, table imports and OData services: each place of the table, escapes, a column of another table with the same name, an import of a collection table, `generate local`, association ends and link tables, damaged files, both features started there; header fields of data files: quoted and bare fields, white space, delimiters and quote characters, a new name that needs quotes with and without `do_quote`, the header names of other imports, imports with `column_mappings`, unknown files; the notification of OData properties, with `with` and `without`; the files that are not read, in the letter case of the column and in another, and their count. `test/host/workspace-index.test.ts`: references, a rename with its file and a QuickFix of `naming-rules.md` over closed files; the rename of a Classic column with a closed reader; renames there and back, with the tab open, closed, and from a reference at once; a new name in another letter case.
+
+### 8.11 Go to Type Definition
+
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "Table Variable Type Definition" § Syntax, "Row-Type Variable" § Syntax, "CREATE FUNCTION" § Syntax
+> Source: SAP HANA Cloud, SAP HANA SQLScript Reference, the same topics (QRC 3/2026); SAP HANA Cloud, SAP HANA Database Performance Guide for Developers, "Searching for Key-Value Pairs in Table Variables" (`LIKE :<table_variable>.<column>`)
+
+From a parameter, a variable or a `RETURNS` to what its declaration names as its type. Languages and gate: §8.1. Without `hanasql.sql.workspaceIndex`, only the objects that the same text creates are found.
+
+**Where it starts:**
+
+- A definite occurrence of §8.3: the declaration of a symbol, and every use of it (`:lt_orders`, an assignment target). An ambiguous occurrence and a string placeholder have no target, as for Go to Definition.
+- The type name in the declaration of a parameter or variable, and in `RETURNS`.
+- The word `RETURNS` before a type name.
+
+**Target by the declared type:**
+
+| Declared type | Target |
+| :--- | :--- |
+| `[<schema> .] <name>`, also with `SEARCH KEY (...)` or `NOT NULL` | the object |
+| `TABLE LIKE <name>`, `ROW LIKE <name>` | the object |
+| `LIKE <name>.<column>` | the column's name; the object when the place of the column is not known |
+| `TABLE LIKE :<variable>`, `LIKE :<variable>.<column>` | the type of that variable, by this table |
+| `ROW LIKE :<cursor>` | the declaration of the cursor, whose query gives the row its columns |
+| `TABLE (...)`, `ROW (...)` | the declaration of the variable itself, the only place that defines the type |
+| a built-in type, also with `ARRAY`; `AUTO` | none |
+
+After `LIKE :`, an implicit table variable leads to its first binding. On their own, a cursor, a condition, a loop variable, an implicit table variable and a transition row or table have no type definition.
+
+**Objects.** A name is a reference (`workspace-index.md` §3.2) to a table type, table or view:
+
+1. The objects that the text creates (`workspace-index.md` §2.10) come first, read from the text as it is now.
+2. Otherwise, every object of the other files of the index that the reference matches.
+3. Otherwise, the CDS types of that name (`workspace-index.md` §1.4): those that create no table type.
+
+A synonym leads to its target alone, while Go to Definition lists both. A synonym that stays unresolved (`workspace-index.md` §3.3) is the target itself. An object of another kind, such as a procedure of that name, is none.
+
+```sql
+CREATE TYPE tt_orders AS TABLE (id INTEGER, amount DECIMAL(15, 2));   -- (A)
+CREATE PROCEDURE p_orders (IN it_orders tt_orders, IN iv_id INTEGER) AS
+BEGIN
+  DECLARE lt_open tt_orders;                            -- (A)
+  DECLARE lt_copy TABLE LIKE :lt_open;                  -- (A), the type of lt_open
+  DECLARE lt_ids TABLE (id INTEGER);                    -- its own declaration
+  lt_open = SELECT * FROM :it_orders;                   -- (A) from both names
+  lt_ids = SELECT id FROM :lt_copy WHERE id = :iv_id;   -- nothing from iv_id
+END;
+```
+
+The logic is `findTypeDefinitions(text, offset, index, file)` in `src/sql/type-definition.ts`, without `vscode`. Tests: `test/type-definition.test.ts`, each row of the table from the declaration, a use and the type name; same-file and indexed types, columns, synonyms, CDS types; built-in and unknown types, other kinds of objects, ambiguous names, and no index.
 
 ## 9. Block Snippets `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 
