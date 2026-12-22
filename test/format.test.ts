@@ -259,12 +259,34 @@ test('a list with one item is broken when its line is too long', () => {
   assert.match(f(src, { maxLineLength: 0 }), /^CREATE FUNCTION top_customers \(p_min/);
   assert.match(f(src, { ...narrow, oneItemPerLine: [] }), /^CREATE FUNCTION\n    top_customers \(p_min DECIMAL\(15, 2\)\)\n/);
   const comment = f('create function top_customers (/* lowest */ p_min decimal(15, 2)) returns int as begin end;', narrow);
-  assert.match(comment, /^CREATE FUNCTION\n    top_customers \( ?\/\* lowest \*\/ ?p_min DECIMAL\(15, 2\)\)\n/);
+  assert.match(comment, /^CREATE FUNCTION\n    top_customers \( ?\/\* lowest \*\/ ?p_min\n        DECIMAL\(15, 2\)\)\n/);
   assert.strictEqual(f(comment, narrow), comment);
+});
+
+test('a block comment inside a line counts towards its length (sql-formatting.md §4.6)', () => {
+  const narrow: PartialFormatterOptions = { maxLineLength: 40 };
+  const wraps = (src: string, ...expected: string[]): void => assert.deepStrictEqual(stableLines(src, narrow), expected);
+  wraps('CALL /* daily */ add_order(first_one, second_one);', 'CALL /* daily */ add_order(first_one,', '        second_one);');
+  wraps('CALL add_order(first_one, /* daily */ second_one);', 'CALL add_order(first_one, /* daily */ second_one);'); // no break next to a comment
+  wraps('CALL add_order(first_one, second_one /* daily */);', 'CALL add_order(first_one,', '        second_one /* daily */);');
+  // exactly at the limit, and one column over it
+  wraps('CALL add_order(a_one, second /* abc */);', 'CALL add_order(a_one, second /* abc */);');
+  wraps('CALL add_order(a_one, second /* abcd */);', 'CALL add_order(a_one,', '        second /* abcd */);');
+  // a list with one item
+  wraps('CREATE TABLE orders (order_id INT /* key */);', 'CREATE TABLE orders (', '    order_id INT /* key */', ');');
+  // Negative: trailing comments, a comment over several lines, no limit
+  for (const comment of ['/* daily */', '-- daily, after the import', '/* a */ /* b */ -- c']) {
+    wraps(`CALL add_order(first_one, second_one); ${comment}`, `CALL add_order(first_one, second_one); ${comment}`);
+  }
+  wraps('CALL /* daily\nimport */ add_order(first_one, second_one);', 'CALL /* daily', 'import */ add_order(first_one, second_one);');
+  const long = 'CALL /* daily */ add_order(first_one, second_one);';
+  assert.strictEqual(f(long, { maxLineLength: 0 }), `${long}\n`);
 });
 
 test('wrapping is idempotent and changes only white space, for every limit', () => {
   const src = [
+    'call /* daily */ add_order(first_one /* key */, f(a, /* b */ b) /* c */ + 1, cast(d /* e */ as decimal(15, 2))); /* trailing */',
+    'create audit policy p auditing all select, insert on t, u except for a, b level info;',
     "alter system alter configuration ('indexserver.ini', 'SYSTEM') set ('sql', 'plan_cache_size') = '4000000' with reconfigure;",
     'create function sales.top_customers (p_min decimal(15, 2)) returns table (id int, total decimal(15, 2)) as begin return select id, total from t; end;',
     "select rank() over (partition by region order by coalesce(amount, 0) desc) as r, cast(f(a, b) as decimal(15, 2)) from t where a between f(b, c) and g(d, e) and region not in ('EU', 'US');",
@@ -1114,6 +1136,39 @@ test('GRANT and REVOKE: privileges, FROM and WITH GRANT OPTION stay on the state
   assert.strictEqual(f('do begin grant select on t to r; end;'), 'DO BEGIN\n    GRANT SELECT ON t TO r;\nEND;\n');
   // Negative: the statement after it keeps its clause layout
   assert.strictEqual(f('grant select on t to r; select a, b from t;'), 'GRANT SELECT ON t TO r;\n\nSELECT\n    a,\n    b\nFROM t;\n');
+});
+
+test('CREATE AUDIT POLICY: the audit actions and EXCEPT stay on the statement line (sql-formatting.md §6.3)', () => {
+  const same = (src: string): void => assert.strictEqual(f(src), `${src}\n`);
+  same('CREATE AUDIT POLICY watch_reads AUDITING ALL SELECT ON sales.orders EXCEPT FOR "REPORT_USER" LEVEL INFO;');
+  same('CREATE AUDIT POLICY p AUDITING ALL INSERT, SELECT, UPDATE, DELETE ON t FOR u LEVEL INFO;');
+  same('CREATE /* reads */ AUDIT POLICY p AUDITING ALL SELECT ON t LEVEL INFO;');
+  assert.deepStrictEqual(stableLines('create audit policy p auditing all actions except for u1, u2 level info;', { keywordCase: 'preserve' }), [
+    'create audit policy p auditing all actions except for u1, u2 level info;',
+  ]);
+  // it is wrapped like any other line
+  assert.deepStrictEqual(stableLines('CREATE AUDIT POLICY p AUDITING ALL SELECT, INSERT ON t LEVEL INFO;', { maxLineLength: 50 }), [
+    'CREATE AUDIT POLICY p AUDITING ALL SELECT,',
+    '    INSERT ON t LEVEL INFO;',
+  ]);
+  // Negative: the statement after it, and a query in another CREATE statement, keep their clause layout
+  assert.deepStrictEqual(stableLines('CREATE AUDIT POLICY p AUDITING ALL SELECT ON t LEVEL INFO; SELECT a FROM t EXCEPT SELECT a FROM u;'), [
+    'CREATE AUDIT POLICY p AUDITING ALL SELECT ON t LEVEL INFO;',
+    '',
+    'SELECT a',
+    'FROM t',
+    'EXCEPT',
+    'SELECT a',
+    'FROM u;',
+  ]);
+  assert.deepStrictEqual(stableLines('CREATE VIEW audit_v AS SELECT a FROM t EXCEPT SELECT a FROM u;'), [
+    'CREATE VIEW audit_v AS',
+    'SELECT a',
+    'FROM t',
+    'EXCEPT',
+    'SELECT a',
+    'FROM u;',
+  ]);
 });
 
 test('GRANT and REVOKE: the words of privileges, object kinds and WITH ... OPTION follow keywordCase', () => {

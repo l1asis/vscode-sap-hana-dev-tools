@@ -289,6 +289,15 @@ test('layout invariants L3: lines, parts and closers of a block', () => {
   assert.deepEqual(violations('DO BEGIN\n    IF CASE\n            WHEN a = 1 THEN 1\n        END > 1 THEN\n        x = 1;\n    END IF;\nEND;'), []);
   assert.deepEqual(violations('SELECT\n    CASE\n        WHEN a = 1 THEN 1\n    END,\n    b\nFROM t;'), []);
   assert.deepEqual(violations('SELECT\n    CASE\n            WHEN a = 1 THEN 1\n        END,\n    b\nFROM t;'), ['L3:3', 'L3:4']);
+  // a wrapped WHEN of a CASE in the condition of an ELSEIF or of a statement WHEN
+  const elseif = (pad: string): string =>
+    `DO BEGIN\n    IF a = 1 THEN\n        n = 1;\n    ELSEIF n = CASE\n            WHEN a = b\n${pad}THEN 1\n        END THEN\n        n = 2;\n    END IF;\nEND;`;
+  assert.deepEqual(violations(elseif(' '.repeat(16))), []);
+  assert.deepEqual(violations(elseif(' '.repeat(8))), ['L3:6']);
+  const when = (pad: string): string =>
+    `DO BEGIN\n    CASE\n        WHEN n = CASE\n                WHEN a = b\n${pad}THEN 1\n            END THEN\n            n = 2;\n    END CASE;\nEND;`;
+  assert.deepEqual(violations(when(' '.repeat(20))), []);
+  assert.deepEqual(violations(when(' '.repeat(12))), ['L3:5']);
   // a statement is exactly one level deeper than its block, the one of a WHEN than the WHEN
   assert.deepEqual(violations('BEGIN\n        x = 1;\nEND;'), ['L3:2']);
   assert.deepEqual(violations('BEGIN\n    CASE a\n        WHEN 1 THEN\n        x = 1;\n    END CASE;\nEND;'), ['L3:4']);
