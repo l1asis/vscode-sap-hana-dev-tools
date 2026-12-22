@@ -17,6 +17,8 @@ import {
   diagramToMermaid,
   endText,
   exportFormat,
+  kindsForFocus,
+  NODE_KINDS,
   nodesOfFile,
   pngSize,
   PNG_MAX_PIXELS,
@@ -180,6 +182,8 @@ test('graph: one edge per relation, of every kind', () => {
     'foreign-key shop::Orders -> shop::Customers',
     'foreign-key shop::Orders -> stock::Warehouses',
     'unmanaged-association shop::Orders -> shop::Customers',
+    // the code comes after the data model
+    'reads shop::OpenLines -> shop::Orders',
   ]);
   // XS Classic tables have no foreign key syntax; nothing is inferred from column names
   assert.deepEqual(edgesOf(XSC), [
@@ -448,7 +452,8 @@ const shown = (d: Diagram): string[] =>
 test('selection: the workspace with every filter at its default', () => {
   const d = selectDiagram(HDI);
   assert.equal(d.nodes.length, HDI.nodes.length);
-  assert.equal(d.edges.length, HDI.edges.length);
+  // the data model: every relation but the one of the table function
+  assert.deepEqual(d.edges, HDI.edges.filter((e) => e.kind !== 'reads'));
   assert.ok(d.nodes.every((n) => n.hidden === 0 && !n.context && !n.focus));
 });
 
@@ -1384,6 +1389,15 @@ test('webview: the page has a strict CSP, loads its scripts in order with the no
     ['table table Tables', 'view view Views', 'tableType tableType Table types', 'function function Table functions', 'systemView systemView System views', 'external external External']
   );
   for (const m of kindBoxes) assert.match(m[3], /^<rect class="node-body"[^>]*\/><path class="node-stripe"[^>]*\/>$/);
+  // routines alone are unchecked, between the table functions and the system views; the relations of the code wait for them
+  const inputs = [...html.matchAll(/<input type="checkbox" value="([\w-]+)"([^>]*)>/g)].map((m) => `${m[1]}${m[2]}`);
+  assert.deepEqual(inputs, [
+    'table checked', 'view checked', 'tableType checked', 'function checked', 'routine', 'systemView checked', 'external checked',
+    'foreign-key checked', 'managed-association checked', 'unmanaged-association checked', 'view-source checked',
+    ...['reads', 'writes', 'calls', 'parameter-type'].map((k) => `${k} checked class="code" disabled`),
+  ]);
+  assert.match(html, /<svg class="swatch kind-routine"[^>]*>.*?<\/svg>Routines<\/label>/);
+  for (const label of ['Reads', 'Writes', 'Calls', 'Parameter types']) assert.ok(html.includes(`</svg>${label}</label>`), label);
   // system views: a stripe and a border of their own, solid, on the editor background
   const styles = fs.readFileSync(path.join(REPO_ROOT, 'resources/diagram/diagram.css'), 'utf8');
   const rule = (selector: string): string => {
@@ -1395,6 +1409,14 @@ test('webview: the page has a strict CSP, loads its scripts in order with the no
   assert.match(rule('.kind-systemView .node-body'), /stroke: var\(--system-border\)/);
   assert.doesNotMatch(rule('.kind-systemView .node-body'), /dasharray/);
   assert.match(styles, /--kind-systemView: var\(--vscode-descriptionForeground[^)]*\)/);
+  // each relation of the code has a line, a swatch and an arrowhead of its own; what a routine writes is solid and wide
+  const patterns = ['reads', 'writes', 'calls', 'parameter-type'].map((k) => {
+    assert.match(html, new RegExp(`<marker id="end-${k}"[^>]*><path class="marker-${k}"`), k);
+    assert.match(rule(`.swatch .rel-${k}`), new RegExp(`stroke: var\\(--rel-${k}\\)`), k);
+    return /stroke-dasharray: ([\d ]+);/.exec(rule(`.rel-${k} .edge-line`))?.[1] ?? 'solid';
+  });
+  assert.deepEqual(patterns, ['12 4', 'solid', '4 4', '1 3']);
+  assert.match(rule('.rel-writes .edge-line'), /stroke-width: var\(--writes-width\)/);
   // every file the page loads exists, and the package allow list ships it
   const allow = fs.readFileSync(path.join(REPO_ROOT, '.vscodeignore'), 'utf8').split(/\r?\n/);
   const assertShipped = (p: string): void => {
@@ -1481,8 +1503,250 @@ test('webview: the compiled scripts load no module', () => {
 });
 
 // ---------------------------------------------------------------------------
+// the code: procedures, functions and libraries (§2, §3.2)
+// ---------------------------------------------------------------------------
+
+/** A project with every kind of routine, a view that reads one of its table functions, and a script with a copy. */
+const CODE_FILES: Record<string, [string, string]> = {
+  'src/CUSTOMERS.hdbtable': ['hdbtable', 'COLUMN TABLE CUSTOMERS (ID INTEGER PRIMARY KEY, NAME NVARCHAR(80))'],
+  'src/OPEN_TOTALS.hdbview': ['hdbview', 'VIEW OPEN_TOTALS AS SELECT SUM(AMOUNT) AS TOTAL FROM OPEN_ORDERS()'],
+  'src/ORDERS.hdbtable': ['hdbtable', 'COLUMN TABLE ORDERS (ID INTEGER PRIMARY KEY, CUSTOMER_ID INTEGER REFERENCES CUSTOMERS (ID), AMOUNT INTEGER)'],
+  'src/S_CUSTOMERS.hdbsynonym': ['hdbsynonym', '{ "S_CUSTOMERS": { "target": { "object": "CUSTOMERS" } } }'],
+  'src/TT_IDS.hdbtabletype': ['hdbtabletype', 'TYPE TT_IDS AS TABLE (ID INTEGER)'],
+  'src/ORDER_IDS.hdbsequence': ['hdbsequence', 'SEQUENCE ORDER_IDS'],
+  'src/code/CLOSE_ORDERS.hdbprocedure': [
+    'hdbprocedure',
+    `PROCEDURE CLOSE_ORDERS (IN IT_IDS TT_IDS, IN IV_LOG REMOTE_TYPE, INOUT CV_COUNT INTEGER, OUT ET_OPEN TABLE (ID INTEGER, AMOUNT DECIMAL(15, 2)))
+LANGUAGE SQLSCRIPT AS BEGIN
+  SELECT COUNT(*) INTO CV_COUNT FROM ORDERS AS O JOIN S_CUSTOMERS AS C ON C.ID = O.CUSTOMER_ID;
+  SELECT NAME INTO LV_NAME FROM CUSTOMERS;
+  UPDATE ORDERS SET AMOUNT = RATE_OF('EUR') WHERE ID IN (SELECT ID FROM :IT_IDS);
+  INSERT INTO ARCHIVE SELECT ORDER_IDS.NEXTVAL, ID FROM OLD_ORDERS();
+  SELECT TABLE_NAME INTO LV_NAME FROM SYS.TABLES;
+  CALL SEND_MAIL(:CV_COUNT);
+  LOG_TOOLS:WRITE_LINE('done');
+  EXEC 'DROP TABLE ITEMS_' || :CV_COUNT;
+END`,
+  ],
+  'src/code/LOG_TOOLS.hdblibrary': [
+    'hdblibrary',
+    `LIBRARY LOG_TOOLS LANGUAGE SQLSCRIPT AS BEGIN
+  PUBLIC PROCEDURE WRITE_LINE(IN IV_TEXT NVARCHAR(100)) AS BEGIN INSERT INTO LOG_LINES VALUES (:IV_TEXT); END;
+  PRIVATE FUNCTION PREFIX() RETURNS P NVARCHAR(10) AS BEGIN P = 'x'; END;
+  PUBLIC FUNCTION LAST_LINE() RETURNS L NVARCHAR(100) AS BEGIN SELECT MAX(TEXT) INTO L FROM LOG_LINES; END;
+END`,
+  ],
+  'src/code/OLD_ORDERS.hdbtablefunction': ['hdbtablefunction', 'FUNCTION OLD_ORDERS () RETURNS TT_IDS LANGUAGE SQLSCRIPT AS BEGIN RETURN SELECT ID FROM ORDERS; END'],
+  'src/code/OPEN_ORDERS.hdbfunction': ['hdbfunction', 'FUNCTION OPEN_ORDERS () RETURNS TABLE (AMOUNT INTEGER) LANGUAGE SQLSCRIPT AS BEGIN RETURN SELECT AMOUNT FROM ORDERS; END'],
+  'src/code/RATE_OF.hdbscalarfunction': ['hdbscalarfunction', 'FUNCTION RATE_OF (IV_CURRENCY NVARCHAR(3) DEFAULT \'EUR\') RETURNS RATE INTEGER LANGUAGE SQLSCRIPT AS BEGIN RATE = 1; END'],
+  'zz.sql': [
+    'hanasql',
+    `CREATE COLUMN TABLE ORDERS (ID INTEGER PRIMARY KEY, CUSTOMER_ID INTEGER REFERENCES CUSTOMERS (ID));
+CREATE PROCEDURE CLOSE_ORDERS () AS BEGIN DELETE FROM CUSTOMERS; END;
+CREATE PROCEDURE CLEAN_UP () AS BEGIN DELETE FROM CUSTOMERS; END;`,
+  ],
+};
+const codeIndex = new SchemaIndex();
+codeIndex.useSystemViews(systemViewReader(ALL_PLATFORMS, 'all'));
+const CODE = schemaGraph(indexOf(CODE_FILES, codeIndex));
+const ALL_CODE = { kinds: NODE_KINDS };
+const codeId = (fullName: string): string => node(CODE, fullName).id;
+
+test('code: the nodes of procedures, functions and libraries, after those of the data model', () => {
+  assert.deepEqual(CODE.nodes.map((n) => `${n.kind} ${n.fullName} | ${n.detail}${n.codeOnly ? ' | code only' : ''}`), [
+    'table CUSTOMERS | table',
+    'view OPEN_TOTALS | view',
+    'table ORDERS | table',
+    'tableType TT_IDS | table type',
+    'function OPEN_ORDERS | table function',
+    'routine CLOSE_ORDERS | procedure',
+    'routine LOG_TOOLS | library',
+    'function OLD_ORDERS | table function | code only',
+    'routine RATE_OF | scalar function',
+    // the script's copies of ORDERS and CLOSE_ORDERS are no nodes, and their relations no edges
+    'routine CLEAN_UP | procedure',
+    'external REMOTE_TYPE | not in the workspace',
+    'external ARCHIVE | not in the workspace',
+    'systemView SYS.TABLES | system view',
+    'external SEND_MAIL | not in the workspace',
+    'external LOG_LINES | not in the workspace',
+  ]);
+  assert.equal(node(CODE, 'CLOSE_ORDERS').file, 'mem://ws/src/code/CLOSE_ORDERS.hdbprocedure');
+  // a function whose file does not say what it returns
+  const unknown = schemaGraph(indexOf({ 'F.hdbfunction': ['hdbfunction', 'FUNCTION F (A INTEGER) AS BEGIN END'] }));
+  assert.deepEqual(unknown.nodes.map((n) => `${n.kind} ${n.detail}`), ['routine function']);
+});
+
+test('code: parameters and public members are the rows, and SQL built at run time is marked', () => {
+  const rows = (name: string): string[] => node(CODE, name).columns.map((c) => [c.name, c.mode, c.type].filter((p) => p).join(' '));
+  const close = node(CODE, 'CLOSE_ORDERS');
+  assert.equal(close.rows, 'parameter');
+  assert.deepEqual(rows('CLOSE_ORDERS'), [
+    'IT_IDS IN TT_IDS',
+    'IV_LOG IN REMOTE_TYPE',
+    'CV_COUNT INOUT INTEGER',
+    'ET_OPEN OUT TABLE (ID INTEGER, AMOUNT DECIMAL(15, 2))',
+  ]);
+  const text = CODE_FILES['src/code/CLOSE_ORDERS.hdbprocedure'][1];
+  assert.equal(text.slice(close.columns[2].nameStart, close.columns[2].nameEnd), 'CV_COUNT');
+  assert.equal(close.dynamicSql, true);
+  assert.equal(close.title, 'CLOSE_ORDERS\nprocedure\nsrc/code/CLOSE_ORDERS.hdbprocedure\nBuilds SQL at run time: the objects it uses are not all known.');
+
+  const library = node(CODE, 'LOG_TOOLS');
+  assert.deepEqual([library.rows, library.dynamicSql], ['member', undefined]);
+  assert.deepEqual(rows('LOG_TOOLS'), ['WRITE_LINE procedure', 'LAST_LINE function']);
+  assert.deepEqual(rows('RATE_OF'), ['IV_CURRENCY IN NVARCHAR(3)']);
+  // a table function has the columns of what it returns
+  assert.deepEqual([node(CODE, 'OLD_ORDERS').rows, rows('OLD_ORDERS')], [undefined, ['ID INTEGER']]);
+
+  const cut = node(schemaGraph(indexOf({ 'P.hdbprocedure': ['hdbprocedure', 'PROCEDURE P (IN A INTEGER, IN A INTEGER) AS BEGIN END'] })), 'P');
+  assert.equal(cut.columnsComplete, false);
+  assert.match(cut.title, /\nThe list misses parameters of the object\.$/);
+});
+
+test('code: one edge per kind of relation, with its label, place and tooltip', () => {
+  const codeEdges = CODE.edges.filter((e) => ['reads', 'writes', 'calls', 'parameter-type'].includes(e.kind));
+  // the data model comes first
+  assert.deepEqual(CODE.edges.slice(0, CODE.edges.length - codeEdges.length).map((e) => e.kind), ['view-source', 'foreign-key']);
+  assert.deepEqual(edgesOf({ nodes: CODE.nodes, edges: codeEdges }), [
+    'parameter-type CLOSE_ORDERS -> TT_IDS',
+    'parameter-type CLOSE_ORDERS -> REMOTE_TYPE',
+    'reads CLOSE_ORDERS -> ORDERS',
+    // through S_CUSTOMERS, and then by its own name: one edge; the sequence has none
+    'reads CLOSE_ORDERS -> CUSTOMERS',
+    'writes CLOSE_ORDERS -> ORDERS',
+    'calls CLOSE_ORDERS -> RATE_OF',
+    'writes CLOSE_ORDERS -> ARCHIVE',
+    'reads CLOSE_ORDERS -> OLD_ORDERS',
+    'calls CLOSE_ORDERS -> OLD_ORDERS',
+    'reads CLOSE_ORDERS -> SYS.TABLES',
+    'calls CLOSE_ORDERS -> SEND_MAIL',
+    'calls CLOSE_ORDERS -> LOG_TOOLS',
+    'writes LOG_TOOLS -> LOG_LINES',
+    'reads LOG_TOOLS -> LOG_LINES',
+    'parameter-type OLD_ORDERS -> TT_IDS',
+    'reads OLD_ORDERS -> ORDERS',
+    'reads OPEN_ORDERS -> ORDERS',
+    'writes CLEAN_UP -> CUSTOMERS',
+  ]);
+  const edge = (kind: string, to: string) => codeEdges.find((e) => e.kind === kind && e.from === codeId('CLOSE_ORDERS') && e.to === codeId(to))!;
+  assert.deepEqual(
+    [edge('reads', 'ORDERS'), edge('writes', 'ORDERS'), edge('calls', 'RATE_OF'), edge('parameter-type', 'TT_IDS')].map((e) => `${e.label}: ${e.title}`),
+    [
+      'reads: CLOSE_ORDERS reads ORDERS',
+      'writes: CLOSE_ORDERS writes ORDERS',
+      'calls: CLOSE_ORDERS calls RATE_OF',
+      'parameter type: CLOSE_ORDERS uses TT_IDS as the type of a parameter or result',
+    ]
+  );
+  assert.equal(edge('reads', 'CUSTOMERS').title, 'CLOSE_ORDERS reads CUSTOMERS\nThrough the synonym S_CUSTOMERS');
+  const writes = edge('writes', 'ORDERS');
+  const text = CODE_FILES['src/code/CLOSE_ORDERS.hdbprocedure'][1];
+  assert.equal(writes.file, 'mem://ws/src/code/CLOSE_ORDERS.hdbprocedure');
+  assert.equal(text.slice(writes.start - 'UPDATE '.length, writes.end), 'UPDATE ORDERS');
+  assert.ok(codeEdges.every((e) => !e.ends && !e.identifying && !e.sourceColumns));
+  // what the workspace does not define, by what the routine does with it
+  assert.match(node(CODE, 'ARCHIVE').title, /The workspace defines no table or view ARCHIVE\.$/);
+  assert.match(node(CODE, 'SEND_MAIL').title, /The workspace defines no procedure or function SEND_MAIL\.$/);
+  assert.match(node(CODE, 'REMOTE_TYPE').title, /The workspace defines no table type or table REMOTE_TYPE\.$/);
+  // a system view with arguments is read, not called; a procedure of the repository is no view
+  const other = new SchemaIndex();
+  other.useSystemViews(systemViewReader(ALL_PLATFORMS, 'all'));
+  const g = schemaGraph(
+    indexOf({ 'P.hdbprocedure': ['hdbprocedure', 'PROCEDURE P () AS BEGIN SELECT * FROM SYS.TABLES(1); CALL "_SYS_BIC"."app/LOAD"(); END'] }, other)
+  );
+  assert.deepEqual(edgesOf(g), ['reads P -> SYS.TABLES', 'calls P -> _SYS_BIC.app/LOAD']);
+  assert.match(node(g, '_SYS_BIC.app/LOAD').title, /not in the workspace\nThe workspace defines no procedure or function/);
+});
+
+test('code: without Routines a diagram is the data model alone', () => {
+  const d = selectDiagram(CODE);
+  assert.deepEqual(shown(d), ['CUSTOMERS', 'OPEN_TOTALS', 'ORDERS', 'TT_IDS', 'OPEN_ORDERS']);
+  assert.deepEqual(edgesOf(d), ['view-source OPEN_TOTALS -> OPEN_ORDERS', 'foreign-key ORDERS -> CUSTOMERS']);
+  // the relation filters change nothing about that
+  assert.deepEqual(selectDiagram(CODE, { relations: ['reads', 'writes', 'calls', 'parameter-type'] }).edges, []);
+  // expanding a table: routines join it only with their kind
+  const orders = { name: 'ORDERS', folder: 'src/ORDERS.hdbtable', expanded: [codeId('ORDERS')] };
+  assert.deepEqual(shown(selectDiagram(CODE, orders)), ['CUSTOMERS context', 'ORDERS']);
+  assert.deepEqual(shown(selectDiagram(CODE, { ...orders, ...ALL_CODE })), [
+    'CUSTOMERS context +1',
+    'ORDERS',
+    'OPEN_ORDERS context +1',
+    'CLOSE_ORDERS context +3',
+    'OLD_ORDERS context +1',
+    'REMOTE_TYPE',
+    'ARCHIVE',
+    'SYS.TABLES',
+    'SEND_MAIL',
+  ]);
+  // a table function of the code needs both kinds
+  assert.ok(!names(selectDiagram(CODE, { kinds: NODE_KINDS.filter((k) => k !== 'function') })).includes('OLD_ORDERS'));
+  assert.ok(names(selectDiagram(CODE, ALL_CODE)).includes('OLD_ORDERS'));
+});
+
+test('code: one line for all that a routine does with an object', () => {
+  const line = (relations?: readonly ('reads' | 'writes' | 'calls')[], to = 'ORDERS') =>
+    selectDiagram(CODE, { ...ALL_CODE, ...(relations ? { relations } : {}) }).edges.filter((e) => e.from === codeId('CLOSE_ORDERS') && e.to === codeId(to));
+  const [both, ...rest] = line();
+  assert.equal(rest.length, 0);
+  assert.deepEqual([both.kind, both.label, both.title], ['writes', 'reads, writes', 'CLOSE_ORDERS reads ORDERS\nCLOSE_ORDERS writes ORDERS']);
+  // it shows the place of the write
+  const writes = CODE.edges.find((e) => e.kind === 'writes' && e.to === codeId('ORDERS'))!;
+  assert.deepEqual([both.id, both.start], [writes.id, writes.start]);
+  assert.deepEqual(line(['reads']).map((e) => `${e.kind} ${e.label}`), ['reads reads']);
+  assert.deepEqual(line(['writes']).map((e) => `${e.kind} ${e.label}`), ['writes writes']);
+  // a table function after FROM is read and called
+  assert.deepEqual(line(undefined, 'OLD_ORDERS').map((e) => `${e.kind} ${e.label}`), ['reads reads, calls']);
+});
+
+test('code: routines count in the limit, and Show in Database Diagram on one checks its kind', () => {
+  assert.equal(selectDiagram(CODE, {}, 5).tooMany, undefined);
+  assert.deepEqual(selectDiagram(CODE, ALL_CODE, 9).tooMany, { count: 10, limit: 9 });
+  const inScript = nodesOfFile(CODE, 'mem://ws/zz.sql');
+  assert.deepEqual(inScript.map((n) => n.label), ['CLEAN_UP']);
+  const model = NODE_KINDS.filter((k) => k !== 'routine');
+  assert.deepEqual(kindsForFocus(model, inScript), NODE_KINDS);
+  assert.deepEqual(kindsForFocus(model, [node(CODE, 'ORDERS')]), model);
+  // a table function: its own kind, and the code for what it reads
+  assert.deepEqual(kindsForFocus(['table'], [node(CODE, 'OPEN_ORDERS')]), ['table', 'function', 'routine']);
+  // what the workspace does not define comes with the procedure that uses it (§3.3)
+  const d = selectDiagram(CODE, { focus: [codeId('LOG_TOOLS')], kinds: kindsForFocus(model, [node(CODE, 'LOG_TOOLS')]) });
+  assert.deepEqual(shown(d), ['CLOSE_ORDERS +5', 'LOG_TOOLS focus', 'REMOTE_TYPE', 'ARCHIVE', 'SYS.TABLES', 'SEND_MAIL', 'LOG_LINES']);
+});
+
+test('code: the nodes of a script in the order of the file, tables and routines together', () => {
+  const g = schemaGraph(indexOf({ 's.sql': ['hanasql', 'CREATE PROCEDURE P () AS BEGIN DELETE FROM T; END;\nCREATE TABLE T (ID INTEGER);'] }));
+  assert.deepEqual(nodesOfFile(g, 'mem://ws/s.sql').map((n) => n.label), ['P', 'T']);
+});
+
+// ---------------------------------------------------------------------------
 // Mermaid (§5.2)
 // ---------------------------------------------------------------------------
+
+test('Mermaid: a routine with its parameters or members, and the lines of the code with their labels', () => {
+  const d = selectDiagram(CODE, { ...ALL_CODE, focus: [codeId('LOG_TOOLS'), codeId('CLOSE_ORDERS')] });
+  const text = diagramToMermaid(d);
+  assert.ok(
+    text.includes(
+      [
+        '    CLOSE_ORDERS {',
+        '        TT_IDS IT_IDS "IN"',
+        '        REMOTE_TYPE IV_LOG "IN"',
+        '        INTEGER CV_COUNT "INOUT"',
+        '        TABLE(IDINTEGER_AMOUNTDECIMAL(15_2)) ET_OPEN "TABLE (ID INTEGER, AMOUNT DECIMAL(15, 2)); OUT"',
+        '    }',
+        '    LOG_TOOLS {',
+        '        procedure WRITE_LINE',
+        '        function LAST_LINE',
+        '    }',
+      ].join('\n')
+    ),
+    text
+  );
+  assert.ok(text.includes('    CLOSE_ORDERS }o..o{ ORDERS : "reads, writes"\n'));
+  assert.ok(text.includes('    CLOSE_ORDERS }o..o{ TT_IDS : "parameter type"\n'));
+  assert.ok(text.includes('    CLOSE_ORDERS }o..o{ LOG_TOOLS : "calls"\n'));
+});
 
 test('Mermaid: a system view writes its columns only when its box shows them all', () => {
   const g = withSystemViews(READERS, ['hdi']);

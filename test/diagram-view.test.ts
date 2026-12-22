@@ -35,6 +35,7 @@ class FakeElement {
   clientHeight = 600;
   hidden = false;
   disabled = false;
+  checked = false;
   title = '';
   value = '';
   textContent = '';
@@ -186,6 +187,10 @@ async function openPage(worker?: typeof FakeWorker): Promise<{
   message: DiagramMessage;
   /** Gives the panel another size. */
   resize: (width: number, height: number) => void;
+  /** Runs what waits for a time to pass. */
+  elapse: () => void;
+  /** The checkbox of an object or relation kind. */
+  checkbox: (value: string) => FakeElement;
 }> {
   const elements = new Map<string, FakeElement>();
   const byId = (id: string): FakeElement => {
@@ -221,6 +226,19 @@ async function openPage(worker?: typeof FakeWorker): Promise<{
     createElement: () => new FakeElement(),
     createElementNS: (_: string, tag: string) => new FakeElement(tag),
   });
+  // some checkboxes of the toolbar, each in its label
+  const checkboxes = [['kinds', 'table'], ['kinds', 'routine'], ['relations', 'foreign-key'], ['relations', 'reads']].map(([container, value]) => {
+    const input = new FakeElement('INPUT');
+    input.value = value;
+    new FakeElement('LABEL').appendChild(input);
+    return { container, input };
+  });
+  document.querySelectorAll = (selector) =>
+    checkboxes
+      .filter((c) => selector.includes(`#${c.container} input`) && (!selector.includes('.code') || c.input.value === 'reads'))
+      .map((c) => c.input);
+  const timers = new Map<number, () => void>();
+  let timer = 0;
   document.parent = page;
   byId('canvas').parent = document;
   const context: Record<string, unknown> = {
@@ -255,8 +273,8 @@ async function openPage(worker?: typeof FakeWorker): Promise<{
     document,
     window: Object.assign(page, {
       getSelection: () => ({ removeAllRanges: () => void cleared++ }),
-      setTimeout: () => 0,
-      clearTimeout: () => undefined,
+      setTimeout: (run: () => void) => (timers.set(++timer, run), timer),
+      clearTimeout: (n: number) => void timers.delete(n),
     }),
   };
   byId('auto-layout').title = 'Lay out again';
@@ -299,6 +317,12 @@ async function openPage(worker?: typeof FakeWorker): Promise<{
       Object.assign(byId('canvas'), { clientWidth: width, clientHeight: height });
       resized();
     },
+    elapse: () => {
+      const waiting = [...timers.values()];
+      timers.clear();
+      for (const run of waiting) run();
+    },
+    checkbox: (value) => checkboxes.find((c) => c.input.value === value)!.input,
     arrange: (change) => void page.send('message', { data: { ...message, arrangement: { ...message.arrangement, ...change } } }),
   };
 }
@@ -615,4 +639,96 @@ test('export: the SVG has every row and pattern, whatever the zoom and pan, and 
     assert.equal(boxesWithRows(page), shown, `the drawing at ${k}`);
     assert.equal(page.byId('svg').classList.contains('far'), k < 0.3);
   }
+});
+
+/** The message with `A` a procedure with parameters, `B` a library with one member, and lines of the code. */
+const withRoutines = (message: DiagramMessage, change: Partial<DiagramArrangement> = {}): DiagramMessage => {
+  const nodes = message.diagram.nodes.map((n) => {
+    if (n.id === 'A') {
+      const columns = [
+        { name: 'IV_ID', type: 'INTEGER', mode: 'IN' as const },
+        { name: 'ET_ROWS', type: 'TABLE (ID INTEGER, NAME NVARCHAR(10))', mode: 'OUT' as const },
+        { name: 'IT_IDS', type: `"${'long.'.repeat(20)}types::TT_IDS"`, mode: 'IN' as const },
+      ];
+      return { ...n, kind: 'routine' as const, detail: 'procedure', file: 'mem://A', rows: 'parameter' as const, dynamicSql: true as const, columns };
+    }
+    if (n.id === 'B') return { ...n, kind: 'routine' as const, detail: 'library', file: 'mem://B', rows: 'member' as const, columns: [{ name: 'RUN', type: 'procedure' }] };
+    return n;
+  });
+  const edge = (id: string, kind: 'reads' | 'writes', to: string, label: string) => ({ id, kind, from: 'A', to, label, title: `A ${kind} ${to}`, file: 'mem://A', start: 0, end: 1 });
+  return {
+    ...message,
+    diagram: { nodes, edges: [edge('w', 'writes', 'C', 'reads, writes'), edge('r', 'reads', 'B', 'reads')] },
+    filter: { folder: '', name: '', kinds: ['table', 'routine'], relations: ['reads'] },
+    arrangement: { ...message.arrangement, ...change },
+  };
+};
+const drawRoutines = async (page: Page, change?: Partial<DiagramArrangement>): Promise<void> => {
+  page.send(withRoutines(page.message, change));
+  for (let i = 0; i < 100 && !page.byId('nodes').querySelector('.kind-routine'); i++) await new Promise((r) => setImmediate(r));
+};
+
+test('routines: a box starts closed; its header opens it after the time of a double-click, which opens the file alone', async () => {
+  const page = await openPage();
+  await drawRoutines(page);
+  const more = (id: string): string | undefined => page.box(id).querySelector('.more')?.children[1].textContent;
+  assert.deepEqual([more('A'), more('B')], ['▸ 3 parameters', '▸ 1 member']);
+  assert.equal(page.box('A').querySelectorAll('.col-name').length, 0);
+  assert.match(page.box('A').getAttribute('aria-label')!, /3 parameters, builds SQL at run time/);
+  const header = page.box('A').querySelector('.node-header')!;
+  // one click
+  page.byId('canvas').send('click', { detail: 1 }, header);
+  assert.deepEqual(page.edits(), [], 'the click waits');
+  page.elapse();
+  assert.deepEqual(plain(page.edits()), [{ kind: 'columns', ids: ['A'], value: 'all' }]);
+  // a double-click
+  const before = page.posted.length;
+  page.byId('canvas').send('click', { detail: 1 }, header);
+  page.byId('canvas').send('click', { detail: 2 }, header);
+  page.byId('canvas').send('dblclick', {}, header);
+  page.elapse();
+  assert.deepEqual(plain(page.posted.slice(before)), [{ type: 'open', id: 'A', preview: false }]);
+});
+
+test('routines: the rows show modes and short types, and SQL built at run time has a mark that an export keeps', async () => {
+  const page = await openPage();
+  await drawRoutines(page, { columns: { A: 'all' } });
+  const texts = (cls: string): string[] => page.box('A').querySelectorAll(`.${cls}`).map((t) => t.textContent);
+  assert.deepEqual(texts('col-marker'), ['dynamic SQL', 'IN', 'OUT', 'IN']);
+  const [id, rows, long] = texts('col-type');
+  assert.deepEqual([id, rows], ['INTEGER', 'TABLE (…)']);
+  // a type that is too wide keeps its end, inside the box
+  assert.match(long, /^….*types::TT_IDS"$/);
+  assert.ok(long.length * 6 < 460);
+  assert.equal(page.box('A').querySelector('[data-column="ET_ROWS"]')!.children[0].textContent, 'ET_ROWS OUT TABLE (ID INTEGER, NAME NVARCHAR(10))');
+  assert.equal(page.box('A').querySelector('.more')!.children[1].textContent, '▴ fewer parameters');
+  const mark = page.box('A').querySelector('.built-sql')!;
+  assert.equal(mark.children[0].textContent, 'Builds SQL at run time: the objects it uses are not all known.');
+  assert.equal(page.box('B').querySelector('.built-sql'), null);
+  page.byId('export').send('click');
+  assert.ok(serialized!.querySelectorAll('*').some((e) => e.textContent === 'dynamic SQL'));
+});
+
+test('routines: each line of the code has its label and arrowhead, and no cardinality', async () => {
+  const page = await openPage();
+  await drawRoutines(page);
+  const line = (id: string): FakeElement => page.byId('edges').querySelector(`[data-id="${id}"]`)!;
+  assert.ok(line('w').classList.contains('rel-writes'));
+  assert.equal(line('w').querySelector('.edge-line')!.getAttribute('marker-end'), 'url(#end-writes)');
+  assert.equal(line('r').querySelector('.edge-line')!.getAttribute('marker-end'), 'url(#end-reads)');
+  assert.equal(line('w').querySelector('.end-symbol'), null);
+});
+
+test('routines: the checkboxes of their relations wait for Routines and keep their state', async () => {
+  const page = await openPage();
+  const [routines, reads] = [page.checkbox('routine'), page.checkbox('reads')];
+  // the first diagram of the page shows tables alone
+  assert.deepEqual([routines.checked, reads.disabled, reads.parentElement!.title], [false, true, 'Shown while Routines is checked']);
+  await drawRoutines(page);
+  assert.deepEqual([routines.checked, reads.disabled, reads.checked, reads.parentElement!.title], [true, false, true, '']);
+  page.send({ ...withRoutines(page.message), filter: { folder: '', name: '', kinds: ['table'], relations: ['reads'] } });
+  assert.deepEqual([reads.disabled, reads.checked], [true, true]);
+  // a disabled checkbox is still a part of the filter
+  page.checkbox('table').send('change');
+  assert.deepEqual(plain(page.edits().at(-1)), { kind: 'filter', filter: { folder: '', name: '', kinds: ['table'], relations: ['reads'] } });
 });
