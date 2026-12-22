@@ -149,7 +149,8 @@
       "group": "context",
       "const": "SQL_STATEMENT_STARTERS",
       "emit": [
-        "analyzer"
+        "analyzer",
+        "formatter"
       ],
       "description": "First word of a documented SAP HANA SQL statement (`<X> Statement` chapters of the SQL Reference).",
       "context": "Statement start (HANA-SYN-024 / 025 statement boundaries).",
@@ -159,7 +160,8 @@
       "group": "context",
       "const": "SQLSCRIPT_STATEMENT_STARTERS",
       "emit": [
-        "analyzer"
+        "analyzer",
+        "formatter"
       ],
       "description": "First word of a SQLScript imperative statement.",
       "context": "Statement start inside a procedure, function or DO block body.",
@@ -1261,6 +1263,16 @@
       "description": "Word of a privilege, of the object kind after `ON`, or of `WITH GRANT OPTION`, `WITH ADMIN OPTION` and `GRANTED BY` in a `GRANT` or `REVOKE` statement: a keyword there, a name elsewhere.",
       "context": "GRANT / REVOKE statements (sql-formatting.md §6.3).",
       "source": "SAP HANA SQL Reference Guide for SAP HANA Platform, \"GRANT Statement (Access Control)\", \"REVOKE Statement (Access Control)\" § Syntax, § Syntax Elements; SAP HANA Cloud, SAP HANA Database SQL Reference Guide, the same topics"
+    },
+    "fmt-header-only-word": {
+      "group": "context",
+      "const": "HEADER_ONLY_WORDS",
+      "emit": [
+        "formatter"
+      ],
+      "description": "Word of `AS HEADER ONLY [ON INVALID]` that is a keyword there and a name elsewhere.",
+      "context": "CREATE PROCEDURE / FUNCTION header (sql-formatting.md §7.1).",
+      "source": "SAP HANA SQL Reference Guide for SAP HANA Platform, \"CREATE FUNCTION Statement (Procedural)\" § Syntax"
     }
   },
   "artifactRoots": {
@@ -1599,7 +1611,7 @@
     {"name": "HASHED_RANGE_JOIN", "roles": ["hint"], "description": "Prefers the hashed range join of the row engine.", "hintCategory": "Query Rewriting and Logical Transformations (OPTIMIZER_PHYSICAL_ENUMERATION)", "source": "SAP HANA SQL Reference Guide for SAP HANA Platform, \"HINT Details\" § Hints for Query Rewriting and Logical Transformations; SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"HINT Details\" § Hints for Query Rewriting and Logical Transformations"},
     {"name": "HASH_JOIN", "roles": ["hint"], "description": "Prefers joining the inputs by probing a hash table.", "hintCategory": "Controlling Join Operations", "source": "SAP HANA SQL Reference Guide for SAP HANA Platform, \"HINT Details\" § Hints for Controlling Join Operations, § Hints for Query Rewriting and Logical Transformations; SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"HINT Details\" § Hints for Controlling Join Operations, § Hints for Query Rewriting and Logical Transformations"},
     {"name": "HAVING", "roles": ["dml", "reserved", "query-clause", "non-alias", "select-stop-clause", "incomplete-from-follow", "incomplete-where-follow", "predicate-slot-prev", "expr-clause-terminator", "column-slot-prev", "paren-expression-prev", "fmt-non-value"], "description": "Filters groups after aggregation; `WHERE` filters rows before it.", "syntax": ["HAVING <condition>"]},
-    {"name": "HEADER", "roles": ["routine-clause-starter"]},
+    {"name": "HEADER", "roles": ["routine-clause-starter", "fmt-header-only-word"]},
     {"name": "HEXAGON", "roles": ["clause-word"], "description": "Spatial clustering into hexagonal cells.", "syntax": ["USING HEXAGON X CELLS <n>"]},
     {"name": "HEX_COLLECTION_SEARCH_SEMI_JOIN", "roles": ["hint"], "platforms": ["CLOUD"], "description": "Prefers a HEX semi-join that filters a JSON Document Store collection early.", "hintCategory": "JSON Document Store", "source": "SAP HANA Cloud, SAP HANA Database JSON Document Store Guide, \"Crossing Engine Boundaries\""},
     {"name": "HEX_DISK", "roles": ["hint"], "platforms": ["CLOUD"], "description": "Lets HEX operators spill to disk wherever they can, trading speed for memory.", "hintCategory": "Disk Based Operators (HEX)", "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"HINT Details\" § Hints for Disk Based Operators (HEX)"},
@@ -1665,6 +1677,7 @@
     {"name": "INTERSECT", "roles": ["dml", "reserved", "block-end-stop-prev", "set-operator", "query-clause", "non-alias", "query-start-prev", "select-stop-clause", "incomplete-from-follow", "incomplete-where-follow", "incomplete-having-follow", "expr-clause-terminator", "paren-expression-prev", "fmt-non-value"], "description": "Returns the distinct rows that both queries have in common.", "syntax": ["<query> INTERSECT [DISTINCT] <query>"]},
     {"name": "INTERVAL", "roles": ["quote-protected", "select-prefix-op", "call-prefix-word"]},
     {"name": "INTO", "roles": ["dml", "reserved", "block-end-stop-prev", "query-clause", "non-alias", "select-stop-clause", "ident-context", "expr-clause-terminator", "call-prefix-no-op", "paren-expression-prev", "fmt-non-value"], "description": "Names the target of an insert or merge, or the variables that receive a query result.", "syntax": ["INSERT INTO <table> ...", "SELECT <columns> INTO <variables> FROM ..."]},
+    {"name": "INVALID", "roles": ["fmt-header-only-word"]},
     {"name": "INVERTED", "roles": ["clause-word", "ddl-modifier", "fmt-hdi-first"], "description": "Index of a column table: by value (the default), by hash, or on each column alone.", "syntax": ["CREATE INVERTED { VALUE | HASH | INDIVIDUAL } INDEX <index> ON <table> (<columns>)"], "source": "SAP HANA Cloud, SAP HANA Database SQL Reference Guide, \"Non-Heterogeneous Create Partition Clauses\" § <unique_specification>, <cs_inverted_type_index>"},
     {"name": "INVISIBLE", "roles": ["column-end-modifier"]},
     {"name": "INVOKER", "roles": ["ddl"], "description": "The routine has only the privileges of the user who calls it.", "syntax": ["SQL SECURITY INVOKER"]},

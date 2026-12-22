@@ -298,6 +298,20 @@ export const STATEMENT_NOUNS: ReadonlySet<string> = new Set<string>([
   'VIEW', 'VIRTUAL', 'WORKLOAD', 'WORKSPACE', 'X509',
 ]);
 
+/** First word of a documented SAP HANA SQL statement (`<X> Statement` chapters of the SQL Reference). Context: Statement start (HANA-SYN-024 / 025 statement boundaries). Catalog role `sql-statement-starter`. */
+export const SQL_STATEMENT_STARTERS: ReadonlySet<string> = new Set<string>([
+  'ALTER', 'ANNOTATE', 'BACKUP', 'CALL', 'CANCEL', 'COMMENT', 'COMMIT', 'CONNECT', 'CREATE', 'DELETE', 'DO',
+  'DROP', 'EXPLAIN', 'EXPORT', 'GRANT', 'IMPORT', 'INSERT', 'LOAD', 'LOCK', 'MERGE', 'RECOVER', 'REFRESH',
+  'RELEASE', 'RENAME', 'REPLACE', 'REVOKE', 'ROLLBACK', 'SAVEPOINT', 'SELECT', 'SET', 'TRUNCATE', 'UNLOAD',
+  'UNSET', 'UPDATE', 'UPSERT', 'VALIDATE', 'VALUES', 'WITH',
+]);
+
+/** First word of a SQLScript imperative statement. Context: Statement start inside a procedure, function or DO block body. Catalog role `sqlscript-statement-starter`. */
+export const SQLSCRIPT_STATEMENT_STARTERS: ReadonlySet<string> = new Set<string>([
+  'BEGIN', 'BREAK', 'CALL', 'CASE', 'CLOSE', 'CONTINUE', 'DECLARE', 'DO', 'EXEC', 'EXECUTE', 'FETCH', 'FOR',
+  'IF', 'LOOP', 'OPEN', 'RESIGNAL', 'RETURN', 'SIGNAL', 'USING', 'WHILE', 'WITH',
+]);
+
 /** Word after `END` that closes a compound statement or a `CASE` expression. Context: Directly after `END`. Catalog role `end-suffix`. */
 export const END_SUFFIXES: ReadonlySet<string> = new Set<string>([
   'CASE', 'FOR', 'IF', 'LOOP', 'WHILE',
@@ -408,4 +422,9 @@ export const PRIVILEGE_WORDS: ReadonlySet<string> = new Set<string>([
   'STOP', 'STORAGE', 'STRUCTURED', 'STRUCTUREDPRIVILEGE', 'SUBSCRIPTION', 'SYSTEM', 'TABLE', 'TEMPORARY',
   'TOKEN', 'TRACE', 'TRIGGER', 'TRUST', 'UNMASKED', 'UPDATE', 'USAGE', 'USER', 'USERGROUP', 'VERSION',
   'VIRTUAL', 'WORKLOAD', 'X509',
+]);
+
+/** Word of `AS HEADER ONLY [ON INVALID]` that is a keyword there and a name elsewhere. Context: CREATE PROCEDURE / FUNCTION header (sql-formatting.md §7.1). Catalog role `fmt-header-only-word`. */
+export const HEADER_ONLY_WORDS: ReadonlySet<string> = new Set<string>([
+  'HEADER', 'INVALID',
 ]);
