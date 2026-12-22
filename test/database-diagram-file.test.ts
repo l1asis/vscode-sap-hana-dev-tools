@@ -589,12 +589,19 @@ test('layout: the layered layout keeps the boxes of a group inside its frame', a
   for (const id of ['c', 'd']) assert.ok(!overlaps(boxOf(input, result, id), { x0: frame.x, y0: frame.y, x1: frame.x + frame.width, y1: frame.y + frame.height }), id);
 });
 
-/** The routes of an arranged diagram, stepped with the end room of the symbols, as `from-to` → `x,y` points. */
-const routesOf = (boxes: Record<string, [number, number, number, number]>, lines: readonly (readonly [string, string])[]): Record<string, string[]> => {
+/**
+ * The routes of an arranged diagram, stepped with the end room of the symbols, as `from-to` (or the third name of a
+ * line) → `x,y` points; with `ports`, every line has its ends at columns.
+ */
+const routesOf = (
+  boxes: Record<string, [number, number, number, number]>,
+  lines: readonly (readonly [string, string, string?])[],
+  ports?: { source: number; target: number }
+): Record<string, string[]> => {
   const nodes = Object.entries(boxes).map(([id, [, , width, height]]) => ({ id, width, height }));
   const positions = Object.fromEntries(Object.entries(boxes).map(([id, [x, y]]) => [id, { x, y }]));
-  const edges = lines.map(([from, to]) => ({ id: `${from}-${to}`, from, to }));
-  const routes = routeArranged(nodes, positions, edges, { routing: 'stepped', portPitch: 20, trackMargin: 30 });
+  const edges = lines.map(([from, to, id]) => ({ id: id ?? `${from}-${to}`, from, to, ...(ports ? { ports } : {}) }));
+  const routes = routeArranged(nodes, positions, edges, { routing: 'stepped', portPitch: 20, trackMargin: ports ? 50 : 30 });
   const out: Record<string, string[]> = {};
   for (const e of edges) {
     const p = routes[e.id].points;
@@ -644,6 +651,98 @@ test('layout: an arranged route loses a small step next to its ends, and the end
   assert.deepEqual(routesOf(boxes, lines), routes);
 });
 
+/** The legs of two routes that run beside each other: how far apart and for how long. First and last legs do not count. */
+function legGaps(routes: readonly (readonly Point[])[]): { gap: number; length: number }[] {
+  const out: { gap: number; length: number }[] = [];
+  const legs = routes.flatMap((p, route) => p.slice(2, -1).map((b, i) => ({ route, a: p[i + 1], b })));
+  legs.forEach((l, i) => {
+    for (const m of legs.slice(0, i)) {
+      if (l.route === m.route) continue;
+      for (const [across, along] of [['x', 'y'], ['y', 'x']] as const) {
+        if (l.a[across] !== l.b[across] || m.a[across] !== m.b[across]) continue;
+        const length = Math.min(Math.max(l.a[along], l.b[along]), Math.max(m.a[along], m.b[along])) - Math.max(Math.min(l.a[along], l.b[along]), Math.min(m.a[along], m.b[along]));
+        if (length > 0) out.push({ gap: Math.abs(l.a[across] - m.a[across]), length });
+      }
+    }
+  });
+  return out;
+}
+/** Legs beside each other are on one track or at least the line spacing apart. */
+const assertSpaced = (routes: Record<string, readonly string[]>, what: string): void => {
+  const points = Object.values(routes).map((r) => r.map((p) => ({ x: Number(p.split(',')[0]), y: Number(p.split(',')[1]) })));
+  for (const { gap } of legGaps(points)) assert.ok(gap === 0 || gap >= 16, `${what}: legs ${gap} pixels apart in ${JSON.stringify(routes)}`);
+};
+/** The upright legs of a route between its first and last one. */
+const uprights = (route: readonly string[]): number[] => {
+  const xs = route.map((p) => Number(p.split(',')[0]));
+  return xs.slice(2, -1).filter((x, i) => x === xs[i + 1]);
+};
+
+test('layout: the lines beside boxes of different widths lined up in a column run the line spacing apart, or on one track', () => {
+  const column = (widths: readonly number[]): Record<string, [number, number, number, number]> => Object.fromEntries(widths.map((w, i) => [`t${i}`, [0, i * 200, w, 104]]));
+  const rows = { source: 50, target: 55 };
+  // a box that faces the column: the steps in the gap were meant for 390, 394 and 398
+  for (const ports of [undefined, rows]) {
+    const what = ports ? 'column ends' : 'box ends';
+    const facing = { ...column([180, 188, 196]), c: [600, -300, 160, 104] as [number, number, number, number] };
+    const routes = routesOf(facing, [['t0', 'c'], ['t1', 'c'], ['t2', 'c']], ports);
+    assert.deepEqual(Object.values(routes).map(uprights), [[390], [406], [422]], what);
+    // the other way around, the later steps go to the other side
+    assert.deepEqual(Object.values(routesOf(facing, [['t2', 'c'], ['t1', 'c'], ['t0', 'c']], ports)).map(uprights), [[398], [382], [366]], what);
+    // less than 4 pixels apart: one step
+    assert.deepEqual(Object.values(routesOf({ ...facing, ...column([180, 184, 186]) }, [['t0', 'c'], ['t1', 'c'], ['t2', 'c']], ports)).map(uprights), [[390], [390], [390]], what);
+    // no room in the gap for a second step: one with the first
+    const narrow = 2 * (ports ? 50 : 30) + 20;
+    const tight = Object.values(routesOf({ ...column([180, 188]), c: [188 + narrow, -300, 160, 104] }, [['t0', 'c'], ['t1', 'c']], ports)).map(uprights);
+    assert.equal(tight[0].length, 1, what);
+    assert.deepEqual(tight[0], tight[1], what);
+    for (const widths of [[180, 188, 196, 204, 212, 220], [200, 180, 215, 190, 188, 230], [180, 183, 186, 180, 183, 181]]) {
+      const boxes = { ...column(widths), c: [600, -300, 160, 104] as [number, number, number, number] };
+      const lines = widths.map((_, i) => [`t${i}`, i % 2 === 0 ? 'c' : `t${(i + 3) % widths.length}`] as const);
+      const found = routesOf(boxes, lines, ports);
+      assertSpaced(found, `${what}, ${widths.join(' ')}`);
+      assert.deepEqual(routesOf(boxes, lines, ports), found, 'the same input, the same routes');
+    }
+  }
+  // lines between the boxes of the column, on the tracks right of them: at 230, 238 and 246 before they move apart
+  const beside = routesOf(column([180, 188, 196, 180]), [['t0', 't2'], ['t1', 't3'], ['t0', 't3']], rows);
+  assert.deepEqual([...new Set(Object.values(beside).flatMap(uprights))].sort((a, b) => a - b), [230, 246, 262]);
+  assertSpaced(beside, 'beside the column');
+  // left edges out of line: the tracks left of the boxes move left
+  const left = routesOf({ a: [300, 0, 160, 104], b: [292, 200, 160, 104], c: [0, 100, 60, 400], d: [300, 400, 160, 104], e: [292, 600, 160, 104] }, [['a', 'd'], ['b', 'e']], rows);
+  assertSpaced(left, 'left of the boxes');
+});
+
+test('layout: a track without room to move is one with the next track, and keeps clear of every box', () => {
+  const rows = { source: 50, target: 55 };
+  const boxes: Record<string, [number, number, number, number]> = { a: [0, 0, 180, 104], b: [0, 200, 188, 104], c: [0, 400, 180, 104], d: [0, 600, 188, 104] };
+  const lines = [['a', 'c'], ['b', 'd']] as const;
+  assert.deepEqual([...new Set(Object.values(routesOf(boxes, lines, rows)).flatMap(uprights))], [230, 246]);
+  // a box whose room begins at 244, between them: both lines on the track at 238
+  const wall: [number, number, number, number] = [248, 300, 160, 60];
+  assert.deepEqual([...new Set(Object.values(routesOf({ ...boxes, wall }, lines, rows)).flatMap(uprights))], [238]);
+  // also when it is far down
+  assert.deepEqual([...new Set(Object.values(routesOf({ ...boxes, wall: [248, 3000, 160, 60] }, lines, rows)).flatMap(uprights))], [238]);
+  // its room begins at 234, between the tracks: the outer one, which it stops nowhere, moves on
+  const inner: [number, number, number, number] = [238, 3000, 160, 60];
+  assert.deepEqual([...new Set(Object.values(routesOf({ ...boxes, inner }, lines, rows)).flatMap(uprights))], [230, 246]);
+  // a box after each track: neither reaches the other nor moves away, so they stay where they are
+  assert.deepEqual([...new Set(Object.values(routesOf({ ...boxes, inner, outer: [246, 3200, 160, 60] }, lines, rows)).flatMap(uprights))], [230, 238]);
+});
+
+test('layout: a second line between the same two rows runs clear of the boxes and of the line on the next track', () => {
+  const rows = { source: 50, target: 55 };
+  const boxes: Record<string, [number, number, number, number]> = { a: [0, 0, 180, 104], b: [0, 200, 188, 104], c: [0, 400, 180, 104], d: [0, 600, 188, 104] };
+  const lines = [['a', 'c'], ['b', 'd'], ['a', 'c', 'again']] as const;
+  const free = routesOf(boxes, lines, rows);
+  const at = (routes: Record<string, string[]>, id: string): number => Math.max(...uprights(routes[id]));
+  // the next track, at 246, has the line of b and d: the second line goes on to 262
+  assert.deepEqual(['a-c', 'b-d', 'again'].map((id) => at(free, id)), [230, 246, 262]);
+  assertSpaced(free, 'a second line');
+  // a box right of the tracks: `routesOf` checks that no line passes it closer than 4 pixels
+  routesOf({ ...boxes, wall: [262, 250, 160, 60] }, lines, rows);
+});
+
 test('layout: a large arranged diagram routes every line around the boxes, with tight gaps between them', async () => {
   // a fixed sequence: boxes on a grid with uneven sizes, some only 40 pixels apart, related mostly to near ones
   let seed = 11;
@@ -686,6 +785,27 @@ test('layout: a large arranged diagram routes every line around the boxes, with 
   for (const ids of sharedEnds) assert.ok(result.trunks?.some((t) => ids.every((id) => t.edges.includes(id))), `${ids.join(', ')} share an end without a trunk`);
   assert.ok(straight > 0, 'some lines run straight');
   assert.deepEqual(computeLayout(await engine(), input).edges, result.edges);
+  /** For how many pixels legs of two lines run closer than the line spacing beside each other, not on one track. */
+  const close = (found: LayoutResult): number =>
+    legGaps(edges.filter((e) => e.from !== e.to).map((e) => found.edges[e.id].points)).reduce((n, l) => n + (l.gap >= 0.5 && l.gap < 15.5 ? l.length : 0), 0);
+  assert.equal(close(result), 0, 'the lines run the line spacing apart, or on one track');
+  // the same diagram with line ends at the columns, whose track margin leaves the tracks less room: some stay closer
+  const columns: LayoutInput = { ...input, edges: edges.map((e) => ({ ...e, ports: { source: 30, target: 50 } })) };
+  const startedColumns = Date.now();
+  const byColumn = computeLayout(await engine(), columns);
+  assert.ok(Date.now() - startedColumns < 5000, 'routed in time with column ends');
+  assert.ok(close(byColumn) < 15000, `column ends: ${close(byColumn)} pixels closer than the line spacing`);
+  for (const e of edges) {
+    const p = byColumn.edges[e.id].points;
+    for (let i = 1; i < p.length; i++) {
+      for (const n of nodes) {
+        if ((i === 1 && n.id === e.from) || (i === p.length - 1 && n.id === e.to)) continue;
+        const r = boxOf(columns, byColumn, n.id);
+        assert.ok(!through(p[i - 1], p[i], { x0: r.x0 - 5, y0: r.y0 - 5, x1: r.x1 + 5, y1: r.y1 + 5 }), `column ends: ${e.id} near ${n.id}`);
+      }
+    }
+  }
+  assert.deepEqual(computeLayout(await engine(), columns).edges, byColumn.edges);
 });
 
 // ---------------------------------------------------------------------------
@@ -798,7 +918,7 @@ test('layout: the ends of an arranged diagram at columns meet their rows on the 
 
 test('layout: the marks of branches that run close together at a shared end keep apart, with each routing', async () => {
   const run = await engine();
-  // two tables 8 pixels apart in width: their tracks, and so their branches into row 0 of c, run 8 pixels apart
+  // two tables 8 pixels apart in width: their steps across, and so their branches into row 0 of c, run 16 pixels apart
   const input: LayoutInput = {
     seq: 6,
     routing: 'stepped',
@@ -817,6 +937,10 @@ test('layout: the marks of branches that run close together at a shared end keep
   };
   for (const routing of ['stepped', 'curved', 'straight'] as const) {
     const result = computeLayout(run, { ...input, routing });
+    if (routing !== 'straight') {
+      const [i, t] = ['i-c', 't-c'].map((id) => result.edges[id].points.slice(1, -1).map((p) => p.x));
+      assert.equal(Math.min(...t) - Math.max(...i.filter((x) => i.indexOf(x) !== i.lastIndexOf(x))), 16, `${routing}: branches ${i} and ${t}`);
+    }
     const marks = ['i-c', 't-c'].map((id) => {
       const m = result.edges[id].endMark;
       assert.ok(m, `${routing}: the mark of ${id}`);
