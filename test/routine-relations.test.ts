@@ -107,8 +107,10 @@ test('no relation: other statements, built-in objects and words of the grammar',
   assert.deepEqual(inBody("USING SQLSCRIPT_STRING AS s; a = s:split('a,b', ','); CALL SQLSCRIPT_SYNC:SLEEP_SECONDS(1);"), []);
   assert.deepEqual(inBody('@pushscope(@AnalyzerSuppress(\'X\')) SELECT SHAPE.ST_Area() FROM t WITH HINT (RESULT_LAG(\'r\', 10)); @popscope() a = 1;'), ['reads T']);
   assert.deepEqual(inBody('SELECT * FROM SERIES_GENERATE_INTEGER(1, 0, 10); SELECT * FROM JSON_TABLE(:a, \'$\' COLUMNS (b INTEGER PATH \'$.b\'));'), []);
-  assert.deepEqual(inBody('SELECT a FROM t TABLESAMPLE SYSTEM (10) GROUP BY GROUPING SETS ((a), (b)); SELECT a FROM t WHERE CONTAINS(a, \'x\', FUZZY(0.8));'), ['reads T']);
+  assert.deepEqual(inBody('SELECT a FROM t TABLESAMPLE SYSTEM (10) GROUP BY GROUPING SETS ((a), (b)); SELECT a FROM t WHERE CONTAINS(a, \'x\', FUZZY(0.8), WEIGHT(0.5)) AND f(1) = 1;'), ['reads T', 'calls F']);
+  assert.deepEqual(inBody("SELECT ST_PointFromGeoHash('u33') FROM t WHERE CONTAINS((a, b), pick(1)) AND f(1) = 1;"), ['reads T', 'calls PICK', 'calls F']);
   assert.deepEqual(inBody('CREATE COLUMN TABLE #w (a INTEGER, PRIMARY KEY (a)) PARTITION BY HASH (a) PARTITIONS 4; CREATE INDEX i ON #w (a);'), []);
+  assert.deepEqual(inBody("ALTER TABLE t PARTITION BY RANGE (a) (USING DEFAULT STORAGE (PARTITION 1 <= VALUES < 5)); CREATE VIEW v AS SELECT a FROM t WITH DEFAULT MASK (a USING 'x');"), ['reads T']);
   assert.deepEqual(inBody("-- CALL q();\n/* FROM t */ a = 'SELECT * FROM t';"), []);
 });
 
@@ -198,7 +200,7 @@ SELECT * FROM outside;`;
 test('incomplete bodies are read as far as they go', () => {
   assert.deepEqual(inBody('INSERT INTO t SELECT * FROM'), ['writes T']);
   assert.deepEqual(uses('hdbprocedure', 'PROCEDURE p (IN a tt'), []);
-  for (const text of ['PROCEDURE p () AS BEGIN CALL', 'PROCEDURE p () AS BEGIN UPDATE', 'PROCEDURE p () AS BEGIN EXEC', 'PROCEDURE p () AS BEGIN USING l AS', 'PROCEDURE p () AS BEGIN f(']) {
+  for (const text of ['PROCEDURE p () AS BEGIN CALL', 'PROCEDURE p () AS BEGIN UPDATE', 'PROCEDURE p () AS BEGIN EXEC', 'PROCEDURE p () AS BEGIN USING l AS', 'PROCEDURE p () AS BEGIN f(', "PROCEDURE p () AS BEGIN SELECT 1 FROM t WHERE CONTAINS(a, 'x', FUZZY("]) {
     assert.doesNotThrow(() => content('hdbprocedure', text), text);
   }
 });
