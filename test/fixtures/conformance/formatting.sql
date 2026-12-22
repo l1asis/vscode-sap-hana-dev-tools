@@ -50,6 +50,15 @@ DO BEGIN
   lt2 /* note */ = SELECT a FROM :lt;
 END;
 
+-- @case long lines that break inside nested calls
+SELECT first_value, COALESCE(second_value, CONCAT(third_value, fourth_value || fifth_value), sixth_value) AS best FROM t;
+
+-- @case query and CASE expression inside a call on a wrapped line
+DO BEGIN
+  lt = SELECT id, COALESCE(first_choice, second_choice, CASE WHEN qty = 1 THEN first_choice ELSE second_choice END, last_choice) AS choice FROM t;
+  lt2 = SELECT COALESCE(first_choice, second_choice, (SELECT MAX(qty) FROM u WHERE id IN (SELECT id FROM v)), last_choice) AS choice FROM t;
+END;
+
 -- @case R routine body is kept as written
 CREATE PROCEDURE "SCORE" (IN input1 "T_IN", OUT scores "T_OUT")
 LANGUAGE RLANG AS

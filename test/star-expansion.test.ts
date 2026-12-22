@@ -355,6 +355,11 @@ const FILLED: readonly [string, number][] = [
   ['SELECT o.*, CASE WHEN o.amount > 100 THEN 1 ELSE 0 END AS big FROM orders o;', 0],
   ['SELECT o.*, c.*, CASE WHEN o.amount > 100 THEN 1 ELSE 0 END AS big FROM orders o, customers c;', 1],
   ['SELECT id FROM customers WHERE id IN (SELECT o.customer_id AS cid, o.* FROM orders o);', 0],
+  // breaks inside parentheses, and items after a CASE or a subquery that a wrap moved
+  ['SELECT CONCAT(CONCAT(o.customer_id, o.amount), CONCAT(o.id, o.amount)) AS joined, o.* FROM orders o;', 0],
+  ['SELECT o.id AS oid, COALESCE(o.amount, o.customer_id, CASE WHEN o.id > 3 THEN 1 ELSE 0 END) AS val, o.id AS again, o.* FROM orders o;', 0],
+  ['SELECT o.id AS first_id, COALESCE(o.amount, (SELECT MAX(c.id) FROM customers c), o.customer_id) AS val, o.id AS again, o.* FROM orders o;', 0],
+  ['DO BEGIN lt = SELECT GREATEST(o.id, o.amount, o.customer_id, o.id + o.amount) AS top_value, o.* FROM orders o; END;', 0],
 ];
 
 test('layout: filled lines on formatted code are those that the formatter fills', () => {
@@ -393,6 +398,11 @@ test('layout: filled lines', () => {
   assert.equal(
     expand('SELECT COALESCE(o.amount, 0) AS a, o.|* FROM orders o', at(44)),
     'SELECT COALESCE(o.amount, 0) AS a, o.ID,\n    o.CUSTOMER_ID, o.AMOUNT\nFROM orders o'
+  );
+  // a break that has to go inside the call: one level deeper for the parenthesis
+  assert.equal(
+    expand('SELECT COALESCE(o.amount, o.customer_id) AS a, o.|* FROM orders o', at(30)),
+    'SELECT COALESCE(o.amount,\n        o.customer_id) AS a,\n    o.ID, o.CUSTOMER_ID,\n    o.AMOUNT\nFROM orders o'
   );
   // without a comma before the overflow, before a binary operator; the AND of BETWEEN is no break point
   assert.equal(

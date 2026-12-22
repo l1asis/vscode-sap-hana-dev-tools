@@ -55,6 +55,110 @@ test('max line length wraps after commas', () => {
   assert.ok(out.split('\n').every((l) => l.length <= 50));
 });
 
+test('wrapped lines are indented by the depth of the parentheses they break inside', () => {
+  const narrow: PartialFormatterOptions = { maxLineLength: 30, oneItemPerLine: [] };
+  // depth 0, 1, 2, and back
+  const src = 'select first_value, f(second_value, g(third_value, fourth_value), fifth_value), sixth_value from t';
+  const depths = (unit: string, pad = ''): string =>
+    lines(
+      'SELECT first_value,',
+      `${pad}${unit}f(second_value,`,
+      `${pad}${unit.repeat(2)}g(third_value,`,
+      `${pad}${unit.repeat(3)}fourth_value),`,
+      `${pad}${unit.repeat(2)}fifth_value),`,
+      `${pad}${unit}sixth_value`,
+      `${pad}FROM t`
+    );
+  assert.strictEqual(f(src, narrow), depths('    '));
+  assert.strictEqual(f(src, { ...narrow, indentStyle: 'tabs' }), depths('\t'));
+  // aligned lines keep their pad
+  const aligned = { ...narrow, maxLineLength: 34, embeddedQueryLayout: 'aligned' } as const;
+  assert.strictEqual(f(`lt = ${src};`, aligned), `lt = ${depths('    ', '     ').trimEnd()};\n`);
+  // the outdent of a leading comma is not part of the level
+  assert.strictEqual(
+    f('select a, f(second_value, g(third_value, fourth_value)) from t', { maxLineLength: 30, commaPosition: 'leading' }),
+    lines('SELECT', '    a', '  , f(second_value,', '            g(third_value,', '                fourth_value))', 'FROM t')
+  );
+  // deeper than the line that holds the parenthesis, also when that is a continuation line of the same depth
+  assert.strictEqual(
+    f("create view emp_names comment 'employee names' (emp, name) (in p_dept integer, in p_status integer) as select a from t", { maxLineLength: 40 }),
+    lines(
+      "CREATE VIEW emp_names COMMENT 'employee names' (emp,",
+      '        name) (IN p_dept INTEGER,',
+      '            IN p_status INTEGER) AS',
+      'SELECT a',
+      'FROM t'
+    )
+  );
+  for (const opts of [narrow, { ...narrow, indentStyle: 'tabs' as const }, aligned]) {
+    const once = f(`lt = ${src};`, opts);
+    assert.strictEqual(f(once, opts), once);
+  }
+});
+
+test('what a continuation line opens is placed from that line', () => {
+  const narrow: PartialFormatterOptions = { maxLineLength: 40 };
+  const cases: [string, PartialFormatterOptions, string][] = [
+    [
+      'insert into archive_orders (order_id, amount) (select order_id, amount from orders);',
+      narrow,
+      lines('INSERT INTO archive_orders (order_id,', '        amount) (', '            SELECT', '                order_id,', '                amount', '            FROM orders', '        );'),
+    ],
+    [
+      'select a, coalesce(first_choice, second_choice, case when x = 1 then y else z end, last_choice) as r from t;',
+      narrow,
+      lines(
+        'SELECT',
+        '    a,',
+        '    COALESCE(first_choice,',
+        '            second_choice, CASE',
+        '                WHEN x = 1 THEN y',
+        '                ELSE z',
+        '            END, last_choice) AS r',
+        'FROM t;'
+      ),
+    ],
+    // a query inside a moved query, a CASE on the clause line, tabs
+    [
+      'select coalesce(first_choice, second_choice, (select max(b) from u where c in (select d from v))) as r from t;',
+      { ...narrow, indentStyle: 'tabs' },
+      lines(
+        'SELECT COALESCE(first_choice,',
+        '\t\tsecond_choice, (',
+        '\t\t\tSELECT MAX(b)',
+        '\t\t\tFROM u',
+        '\t\t\tWHERE c IN (',
+        '\t\t\t\tSELECT d',
+        '\t\t\t\tFROM v',
+        '\t\t\t)',
+        '\t\t)) AS r',
+        'FROM t;'
+      ),
+    ],
+    [
+      'select coalesce(first_choice, second_choice, case when x = 1 then y end) as r from t;',
+      narrow,
+      lines('SELECT COALESCE(first_choice,', '        second_choice, CASE', '            WHEN x = 1 THEN y', '        END) AS r', 'FROM t;'),
+    ],
+    // the same with a second item, which breaks the list after the lines of the CASE are placed
+    [
+      'select coalesce(first_choice, second_choice, case when x = 1 then y end) as r, b from t;',
+      narrow,
+      lines('SELECT', '    COALESCE(first_choice,', '            second_choice, CASE', '                WHEN x = 1 THEN y', '            END) AS r,', '    b', 'FROM t;'),
+    ],
+    // no wrap: nothing moves
+    [
+      'select coalesce(first_choice, (select max(b) from u)) as r from t;',
+      narrow,
+      lines('SELECT COALESCE(first_choice, (', '    SELECT MAX(b)', '    FROM u', ')) AS r', 'FROM t;'),
+    ],
+  ];
+  for (const [src, opts, expected] of cases) {
+    assert.strictEqual(f(src, opts), expected, src);
+    assert.strictEqual(f(expected, opts), expected, `idempotent: ${src}`);
+  }
+});
+
 test('BETWEEN ... AND is not a logical break', () => {
   assert.match(f('select 1 from t where a between 1 and 2 and b = 3'), /WHERE a BETWEEN 1 AND 2\n {4}AND b = 3/);
 });
