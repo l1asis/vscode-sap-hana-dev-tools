@@ -6,7 +6,7 @@
  */
 import type { RelationKind } from '../../analyzer/schema-index';
 import type { Diagram, DiagramEdge, DiagramNodeKind, RelationEnd, ShownNode } from '../database-diagram';
-import type { BoxPick, Frame, LayoutInput, LayoutModule, LayoutResult, LayoutTrunk, Point } from '../layout';
+import type { BoxPick, Frame, LayoutInput, LayoutModule, LayoutResult, LayoutTrunk, Point, Size } from '../layout';
 import type { BoxAnchor, ColumnsChoice, DiagramArrangement, DiagramEdit, DiagramFilter, DiagramStyle, FromWebview, ToWebview } from '../protocol';
 
 interface VsCodeApi {
@@ -52,6 +52,16 @@ interface Box {
   readonly missing?: true;
 }
 
+/** A box as it is drawn: its top left corner, and its column rows while they are drawn (§4.3). */
+interface DrawnBox {
+  readonly g: SVGGElement;
+  readonly id: string;
+  readonly box: Box;
+  x: number;
+  y: number;
+  rows?: SVGGElement;
+}
+
 (() => {
   // set by the layout script, which the page loads before this one
   const layoutModule = (globalThis as unknown as { databaseDiagramLayout?: LayoutModule }).databaseDiagramLayout;
@@ -76,6 +86,11 @@ interface Box {
   const TEXT_END_ROOM = { portPitch: 24, trackMargin: 34 };
   /** A diagram with more objects shows a busy state while it is laid out and drawn (§4.2). */
   const LARGE_DIAGRAM = 1000;
+  /** Below this zoom, column rows and the patterns of the lines are too small to tell apart, and not drawn (§4.3, §4.4). */
+  const DETAIL_ZOOM = 0.3;
+  /** Rows are drawn for the boxes up to so many panels outside the panel, and stay up to so many (§4.3). */
+  const ROWS_AHEAD = 0.5;
+  const ROWS_KEPT = 1.5;
   /** How far Alt+Arrow moves a box, and Alt+Shift+Arrow. */
   const NUDGE = 10;
   const FINE_NUDGE = 1;
@@ -108,6 +123,10 @@ interface Box {
   let pendingView: ViewMove = saved.view ? { keep: true } : { fit: true };
   let seq = 0;
   let boxes = new Map<string, Box>();
+  /** The boxes of the last drawing: `boxes` is already that of the next one while its layout runs. */
+  const drawn = new Map<string, DrawnBox>();
+  /** The box under the pointer, which has its rows at every zoom (§4.3). */
+  let hovered: string | undefined;
   let matches: string[] = [];
   let matchAt = -1;
   let focusedId: string | undefined;
@@ -538,8 +557,14 @@ interface Box {
       });
     }
 
-    if (box.rows === 0) return;
-    el('line', { class: 'node-rule', x1: 0, x2: box.width, y1: HEADER_HEIGHT, y2: HEADER_HEIGHT }, g);
+    if (box.rows > 0) el('line', { class: 'node-rule', x1: 0, x2: box.width, y1: HEADER_HEIGHT, y2: HEADER_HEIGHT }, g);
+    drawn.set(id, { g, id, box, x, y });
+  }
+
+  /** The column rows of a box, with their tooltips and clicks (§4.3). */
+  function drawRows({ g: node, id, box }: DrawnBox): SVGGElement {
+    const n = box.node;
+    const g = el('g', { class: 'rows' }, node);
     const shown = shownColumns(n, box.choice);
     let rowY = HEADER_HEIGHT + 4;
     for (const c of shown) {
@@ -569,15 +594,64 @@ interface Box {
       const row = el('g', { class: 'row incomplete', transform: `translate(0,${rowY})` }, g);
       text(n.columns.length > 0 ? '… columns not known' : 'columns not known', { x: PAD, y: 13 }, row);
     }
+    return g;
+  }
+
+  const panelSize = (): Size => ({ width: canvas.clientWidth, height: canvas.clientHeight });
+  /**
+   * Draws the column rows of the boxes in or near the panel at a zoom that makes them readable, and of the box under the
+   * pointer, and takes away the others (§4.3). `panel` is read before the page is changed: later it costs a layout.
+   */
+  function showRows(panel: Size): void {
+    const readable = view.k >= DETAIL_ZOOM;
+    const near = (d: DrawnBox, panels: number): boolean => {
+      const [x, y] = [d.x * view.k + view.x, d.y * view.k + view.y];
+      const [mx, my] = [panel.width * panels, panel.height * panels];
+      return x < panel.width + mx && x + d.box.width * view.k > -mx && y < panel.height + my && y + d.box.height * view.k > -my;
+    };
+    for (const d of drawn.values()) {
+      if (d.box.rows === 0) continue;
+      const wanted = d.id === hovered || (readable && near(d, d.rows ? ROWS_KEPT : ROWS_AHEAD));
+      if (wanted) d.rows ??= drawRows(d);
+      else if (d.rows) {
+        d.rows.remove();
+        d.rows = undefined;
+      }
+    }
+  }
+  const hover = (id: string | undefined): void => {
+    if (id === hovered) return;
+    hovered = id;
+    showRows(panelSize());
+  };
+  canvas.addEventListener('pointerover', (e) => hover((e.target as Element).closest('.node')?.getAttribute('data-id') ?? undefined));
+  canvas.addEventListener('pointerleave', () => hover(undefined));
+  // a larger panel shows more boxes
+  new ResizeObserver(() => showRows(panelSize())).observe(canvas);
+
+  /** Draws a box at another place while it is dragged. */
+  function moveBox(id: string, x: number, y: number): void {
+    const d = drawn.get(id);
+    if (!d) return;
+    [d.x, d.y] = [x, y];
+    d.g.setAttribute('transform', `translate(${x},${y})`);
   }
 
   function placed(result: LayoutResult): void {
     if (result.seq !== seq || !diagram) return;
     running = undefined;
     layout = result;
+    // the view first: the size of the panel costs a layout of the page once the boxes are drawn
+    const pending = pendingView;
+    pendingView = { keep: true };
+    if ('fit' in pending) fit();
+    else if ('center' in pending) center(pending.center);
+    else if ('anchor' in pending) keepInPlace(pending.anchor);
+    const panel = panelSize();
     groupLayer.replaceChildren();
     edgeLayer.replaceChildren();
     nodeLayer.replaceChildren();
+    drawn.clear();
     svg.classList.remove('dragging');
     for (const [name, frame] of Object.entries(result.groups)) drawGroup(name, frame);
     for (const trunk of result.trunks ?? []) drawTrunk(trunk);
@@ -586,12 +660,7 @@ interface Box {
       if (route) drawEdge(e, route);
     }
     for (const id of boxes.keys()) if (result.nodes[id]) drawNode(id, result.nodes[id]);
-    const pending = pendingView;
-    pendingView = { keep: true };
-    if ('fit' in pending) fit();
-    else if ('center' in pending) center(pending.center);
-    else if ('anchor' in pending) keepInPlace(pending.anchor);
-    applyView();
+    applyView(panel);
     if (focusedId) (nodeLayer.querySelector(`[data-id="${CSS.escape(focusedId)}"]`) as SVGGElement | null)?.focus({ preventScroll: true });
     if (busy) {
       setBusy(false);
@@ -637,8 +706,11 @@ interface Box {
   // zoom, pan, fit (§4.5)
   // -------------------------------------------------------------------------
 
-  function applyView(): void {
+  function applyView(panel = panelSize()): void {
+    // the patterns of the lines go with the rows (§4.4)
+    svg.classList.toggle('far', view.k < DETAIL_ZOOM);
     viewport.setAttribute('transform', `translate(${view.x},${view.y}) scale(${view.k})`);
+    showRows(panel);
     save();
   }
 
@@ -893,7 +965,9 @@ interface Box {
     svg.classList.add('dragging');
     const ddx = dx / view.k;
     const ddy = dy / view.k;
-    for (const [id, p] of drag.from) nodeLayer.querySelector(`[data-id="${CSS.escape(id)}"]`)?.setAttribute('transform', `translate(${p.x + ddx},${p.y + ddy})`);
+    const panel = panelSize();
+    for (const [id, p] of drag.from) moveBox(id, p.x + ddx, p.y + ddy);
+    showRows(panel);
     for (const name of drag.groups) groupLayer.querySelector(`[data-group="${CSS.escape(name)}"]`)?.setAttribute('transform', `translate(${ddx},${ddy})`);
   });
   const endDrag = (e: PointerEvent): void => {
@@ -916,8 +990,9 @@ interface Box {
         svg.classList.remove('dragging');
         for (const [id, p] of d.from) {
           const at = cornerOf(id) ?? p;
-          nodeLayer.querySelector(`[data-id="${CSS.escape(id)}"]`)?.setAttribute('transform', `translate(${at.x},${at.y})`);
+          moveBox(id, at.x, at.y);
         }
+        showRows(panelSize());
         for (const name of d.groups) groupLayer.querySelector(`[data-group="${CSS.escape(name)}"]`)?.removeAttribute('transform');
         return;
       }
@@ -1262,6 +1337,10 @@ interface Box {
     const marked = [...nodeLayer.querySelectorAll('.match, .selected'), ...groupLayer.querySelectorAll('.selected')];
     const marks = marked.map((m) => [m, m.getAttribute('class')] as const);
     for (const m of marked) m.classList.remove('match', 'selected');
+    // every row and every pattern, whatever the zoom and pan; nothing of it is painted
+    const far = svg.classList.contains('far');
+    svg.classList.remove('far');
+    const added = [...drawn.values()].filter((d) => !d.rows && d.box.rows > 0).map(drawRows);
     const copy = svg.cloneNode(true) as SVGSVGElement;
     const from = [svg, ...svg.querySelectorAll('*')];
     const to = [copy, ...copy.querySelectorAll('*')];
@@ -1291,6 +1370,8 @@ interface Box {
       }
     });
     for (const [m, cls] of marks) if (cls !== null) m.setAttribute('class', cls);
+    for (const rows of added) rows.remove();
+    svg.classList.toggle('far', far);
     for (const c of controls) c.remove();
     copy.querySelector('#viewport')?.removeAttribute('transform');
     copy.removeAttribute('id');
@@ -1378,6 +1459,7 @@ interface Box {
         groupLayer.replaceChildren();
         edgeLayer.replaceChildren();
         nodeLayer.replaceChildren();
+        drawn.clear();
         showTools();
       }
       if (!busy) showStatus(m.text);

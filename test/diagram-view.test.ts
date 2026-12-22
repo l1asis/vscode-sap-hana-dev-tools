@@ -1,7 +1,7 @@
 /**
  * The compiled webview script of the database diagram, on a small stand-in for its page: what a press, a drag, a
- * cancelled pointer and Select All do, and when Auto Layout is disabled. Spec:
- * docs/specs/diagnostics/database-diagram.md §4.6, docs/specs/diagnostics/database-diagram-file.md §4.1.
+ * cancelled pointer and Select All do, when Auto Layout is disabled, and when column rows and line patterns are drawn. Spec:
+ * docs/specs/diagnostics/database-diagram.md §4.3, §4.4, §4.6, §5.1, docs/specs/diagnostics/database-diagram-file.md §4.1.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -24,20 +24,27 @@ interface FakeEvent {
 }
 type Listener = (e: FakeEvent) => void;
 
-/** The part of an element that the script uses. Selectors: `.class`, `[attribute="value"]` and lists of them. */
+/** The part of an element that the script uses. Selectors: `*`, `#id`, `.class`, `[attribute="value"]` and lists of them. */
 class FakeElement {
   readonly attributes = new Map<string, string>();
   readonly listeners = new Map<string, Listener[]>();
   children: FakeElement[] = [];
   parent: FakeElement | undefined;
   readonly dataset: Record<string, string> = {};
-  readonly clientWidth = 800;
-  readonly clientHeight = 600;
+  clientWidth = 800;
+  clientHeight = 600;
   hidden = false;
   disabled = false;
   title = '';
   value = '';
   textContent = '';
+  constructor(readonly tagName = 'div') {}
+  get parentElement(): FakeElement | null {
+    return this.parent ?? null;
+  }
+  get firstChild(): FakeElement | null {
+    return this.children[0] ?? null;
+  }
 
   readonly classList = {
     list: (): string[] => (this.getAttribute('class') ?? '').split(' ').filter((c) => c),
@@ -61,6 +68,19 @@ class FakeElement {
     this.children.push(child);
     return child;
   }
+  insertBefore(child: FakeElement, before: FakeElement | null): FakeElement {
+    child.parent = this;
+    this.children.splice(before ? this.children.indexOf(before) : this.children.length, 0, child);
+    return child;
+  }
+  /** A deep copy without the listeners, as the browser makes it. */
+  cloneNode(): FakeElement {
+    const copy = new FakeElement(this.tagName);
+    for (const [k, v] of this.attributes) copy.setAttribute(k, v);
+    copy.textContent = this.textContent;
+    for (const c of this.children) copy.appendChild(c.cloneNode());
+    return copy;
+  }
   replaceChildren(...next: FakeElement[]): void {
     this.children = [];
     for (const c of next) this.appendChild(c);
@@ -71,6 +91,8 @@ class FakeElement {
   matches(selector: string): boolean {
     return selector.split(',').some((part) => {
       const s = part.trim();
+      if (s === '*') return true;
+      if (s.startsWith('#')) return this.getAttribute('id') === s.slice(1);
       const attribute = /^\[([\w-]+)="(.*)"\]$/.exec(s);
       if (attribute) return this.getAttribute(attribute[1]) === attribute[2];
       return /^(?:\.[\w-]+)+$/.test(s) && s.slice(1).split('.').every((c) => this.classList.contains(c));
@@ -141,6 +163,9 @@ class FakeWorker {
 
 type DiagramMessage = Extract<ToWebview, { type: 'diagram' }>;
 
+/** What the script exported last, as its serializer got it. */
+let serialized: FakeElement | undefined;
+
 /** Three boxes, `A` alone in group `G`, drawn by the script; the view starts at 0, 0 at 100 %. */
 async function openPage(worker?: typeof FakeWorker): Promise<{
   byId: (id: string) => FakeElement;
@@ -155,6 +180,8 @@ async function openPage(worker?: typeof FakeWorker): Promise<{
   /** Sends a message of the extension. */
   send: (m: ToWebview) => void;
   message: DiagramMessage;
+  /** Gives the panel another size. */
+  resize: (width: number, height: number) => void;
 }> {
   const elements = new Map<string, FakeElement>();
   const byId = (id: string): FakeElement => {
@@ -166,18 +193,21 @@ async function openPage(worker?: typeof FakeWorker): Promise<{
     }
     return e;
   };
-  for (const id of ['groups', 'edges', 'nodes']) {
+  for (const [id, parent] of [['svg', 'canvas'], ['viewport', 'svg'], ['groups', 'viewport'], ['edges', 'viewport'], ['nodes', 'viewport']]) {
     byId(id).replaceChildren();
-    byId('canvas').appendChild(byId(id));
+    byId(id).setAttribute('id', id);
+    byId(parent).appendChild(byId(id));
   }
   const corners: Record<string, { x: number; y: number }> = { A: { x: 0, y: 0 }, B: { x: 300, y: 0 }, C: { x: 0, y: 200 } };
   const layout = (input: LayoutInput): LayoutResult => ({
-    seq: input.seq, left: 0, top: 0, width: 600, height: 400, edges: {},
+    seq: input.seq, left: 0, top: 0, width: 600, height: 400,
+    edges: Object.fromEntries(input.edges.map((e) => [e.id, { points: [{ x: 200, y: 20 }, { x: 300, y: 20 }] }])),
     groups: { G: { x: -10, y: -30, width: 200, height: 120 } },
-    nodes: Object.fromEntries(input.nodes.map((n) => [n.id, { x: (corners[n.id]?.x ?? 300) + n.width / 2, y: (corners[n.id]?.y ?? 200) + n.height / 2 }])),
+    nodes: Object.fromEntries(input.nodes.map((n) => [n.id, { x: (input.positions?.[n.id]?.x ?? corners[n.id]?.x ?? 300) + n.width / 2, y: (input.positions?.[n.id]?.y ?? corners[n.id]?.y ?? 200) + n.height / 2 }])),
   });
   const posted: FromWebview[] = [];
   let cleared = 0;
+  let resized: () => void = () => undefined;
   const page = new FakeElement();
   const context: Record<string, unknown> = {
     exports: {},
@@ -190,14 +220,30 @@ async function openPage(worker?: typeof FakeWorker): Promise<{
     // no worker: the script lays the diagram out on the page
     fetch: () => (worker ? Promise.resolve({ text: () => Promise.resolve('') }) : Promise.reject(new Error('offline'))),
     ...(worker ? { Worker: worker, Blob, URL: { createObjectURL: () => 'blob:layout' } } : {}),
-    getComputedStyle: () => ({ fontStyle: '', fontWeight: '', fontSize: '', fontFamily: '' }),
+    // the pattern of the lines, which the style sheet drops at a small zoom
+    getComputedStyle: (e: FakeElement) => ({
+      fontStyle: '', fontWeight: '', fontSize: '', fontFamily: '', backgroundColor: 'black',
+      getPropertyValue: (p: string) => (p === 'opacity' ? '1' : p === 'stroke-dasharray' && e.matches('.edge-line') && !byId('svg').matches('.far') ? '9 3 2 3' : 'none'),
+    }),
+    ResizeObserver: class {
+      constructor(callback: () => void) {
+        resized = callback;
+      }
+      observe(): void {}
+    },
+    XMLSerializer: class {
+      serializeToString(e: FakeElement): string {
+        serialized = e;
+        return '<svg/>';
+      }
+    },
     CSS: { escape: (s: string) => s },
     document: Object.assign(new FakeElement(), {
       body: new FakeElement(),
       activeElement: null,
       getElementById: byId,
       createElement: () => new FakeElement(),
-      createElementNS: () => new FakeElement(),
+      createElementNS: (_: string, tag: string) => new FakeElement(tag),
     }),
     window: Object.assign(page, {
       getSelection: () => ({ removeAllRanges: () => void cleared++ }),
@@ -238,6 +284,10 @@ async function openPage(worker?: typeof FakeWorker): Promise<{
     posted,
     send: (m) => void page.send('message', { data: m }),
     message,
+    resize: (width, height) => {
+      Object.assign(byId('canvas'), { clientWidth: width, clientHeight: height });
+      resized();
+    },
     arrange: (change) => void page.send('message', { data: { ...message, arrangement: { ...message.arrangement, ...change } } }),
   };
 }
@@ -417,4 +467,122 @@ test('busy: a newer diagram does not wait for the layout of a large one', async 
   assert.equal(FakeWorker.terminated, before + 1);
   FakeWorker.answer();
   FakeWorker.answer();
+});
+
+/** The message with columns in every box, `A` a view that reads `B`; the boxes at `positions`. */
+const withRows = (message: DiagramMessage, positions: Record<string, { x: number; y: number }> = {}): DiagramMessage => {
+  const columns = ['ID', 'NAME'].map((name) => ({ name, type: 'INTEGER', ...(name === 'ID' ? { key: true as const } : {}), notNull: true as const }));
+  const edge = { id: 'r', kind: 'view-source', from: 'A', to: 'B', title: 'A reads B', sourceColumns: [], targetColumns: [] };
+  return {
+    ...message,
+    diagram: { nodes: message.diagram.nodes.map((n) => ({ ...n, columns })), edges: [edge as unknown as DiagramMessage['diagram']['edges'][number]] },
+    arrangement: { ...message.arrangement, positions: { ...message.arrangement.positions, ...positions } },
+  };
+};
+type Page = Awaited<ReturnType<typeof openPage>>;
+/** Sends the message of `withRows` and waits for its drawing, which has a line. */
+const drawRows = async (page: Page, positions?: Record<string, { x: number; y: number }>): Promise<void> => {
+  page.send(withRows(page.message, positions));
+  for (let i = 0; i < 100 && !page.byId('edges').querySelector('.edge'); i++) await new Promise((r) => setImmediate(r));
+  assert.ok(page.byId('edges').querySelector('.edge'), 'the line is drawn');
+};
+/** The boxes that have their column rows. */
+const boxesWithRows = ({ box }: Page): string => ['A', 'B', 'C'].filter((id) => box(id).querySelectorAll('.row').length > 0).join('');
+/** Zooms to `k` around the top left corner of the panel. */
+const zoomTo = ({ byId }: Page, k: number): void => {
+  const now = Number(/scale\((.*)\)/.exec(byId('viewport').getAttribute('transform')!)![1]);
+  byId('canvas').send('wheel', { deltaY: -Math.log(k / now) / 0.0015 });
+};
+const panBy = ({ byId }: Page, dx: number, dy: number): void => {
+  byId('canvas').send('pointerdown', { clientX: 0, clientY: 0 });
+  byId('canvas').send('pointermove', { clientX: dx, clientY: dy });
+  byId('canvas').send('pointerup', { clientX: dx, clientY: dy });
+};
+
+test('rows: a box has its column rows while it is in or near the panel, at a zoom that makes them readable', async () => {
+  const page = await openPage();
+  // a panel of 800 by 600: B is 200 pixels right of it, C 4,200 pixels
+  await drawRows(page, { B: { x: 1000, y: 0 }, C: { x: 5000, y: 0 } });
+  assert.equal(boxesWithRows(page), 'AB', 'in the panel and near it');
+  assert.deepEqual(page.box('B').querySelectorAll('.col-name').map((t) => t.textContent), ['ID', 'NAME']);
+  assert.ok(page.box('C').querySelector('.node-title'), 'a box without its rows has its header');
+  panBy(page, -4500, 0);
+  assert.equal(boxesWithRows(page), 'C', 'the far ones lose theirs');
+  panBy(page, 4500, 0);
+  assert.equal(boxesWithRows(page), 'AB');
+  // rows that are drawn stay longer than new ones come: a small pan back and forth draws nothing
+  panBy(page, -1000, 0);
+  assert.equal(boxesWithRows(page), 'AB');
+  panBy(page, 1000, 0);
+  zoomTo(page, 0.29);
+  assert.equal(boxesWithRows(page), '', 'too small to read');
+  zoomTo(page, 0.31);
+  assert.equal(boxesWithRows(page), 'AB');
+  zoomTo(page, 1);
+  page.resize(3600, 600);
+  assert.equal(boxesWithRows(page), 'ABC', 'a larger panel');
+});
+
+test('rows: the box under the pointer has its rows at every zoom, and a click on one shows its column', async () => {
+  const page = await openPage();
+  await drawRows(page);
+  zoomTo(page, 0.1);
+  assert.equal(boxesWithRows(page), '');
+  page.byId('canvas').send('pointerover', {}, page.box('B').querySelector('.node-body')!);
+  assert.equal(boxesWithRows(page), 'B');
+  const row = page.box('B').querySelector('[data-column="NAME"]')!;
+  assert.equal(row.children[0].textContent, 'NAME INTEGER, NOT NULL', 'its tooltip');
+  page.byId('canvas').send('pointerover', {}, row);
+  assert.equal(page.box('B').querySelector('[data-column="NAME"]'), row, 'the same row while the pointer is on the box');
+  const before = page.posted.length;
+  page.byId('canvas').send('click', { detail: 1 }, row);
+  assert.deepEqual(plain(page.posted.slice(before)), [{ type: 'open', id: 'B', column: 'NAME', preview: true }]);
+  page.byId('canvas').send('pointerover', {}, page.box('A'));
+  assert.equal(boxesWithRows(page), 'A');
+  page.byId('canvas').send('pointerleave');
+  assert.equal(boxesWithRows(page), '');
+});
+
+test('rows: a box that is dragged into the panel from outside gets them', async () => {
+  const page = await openPage();
+  await drawRows(page, { C: { x: 5000, y: 0 } });
+  page.byId('mode-arrange').send('click');
+  page.byId('canvas').send('keydown', { key: 'a', ctrlKey: true });
+  assert.equal(boxesWithRows(page), 'AB');
+  page.byId('canvas').send('pointerdown', { clientX: 700, clientY: 10 }, page.box('A'));
+  page.byId('canvas').send('pointermove', { clientX: -4000, clientY: 10 }, page.box('A'));
+  assert.equal(boxesWithRows(page), 'C');
+  page.byId('canvas').send('pointercancel', {}, page.box('A'));
+  assert.equal(boxesWithRows(page), 'AB', 'everything back in its place');
+});
+
+test('patterns: the lines are solid below the zoom at which a pattern can be told apart, but not in high contrast', async () => {
+  const page = await openPage();
+  await drawRows(page);
+  const far = (): boolean => page.byId('svg').classList.contains('far');
+  assert.equal(far(), false);
+  zoomTo(page, 0.29);
+  assert.equal(far(), true);
+  zoomTo(page, 0.31);
+  assert.equal(far(), false, 'the patterns are back');
+  const styles = fs.readFileSync(path.join(REPO_ROOT, 'resources/diagram/diagram.css'), 'utf8');
+  assert.match(styles, /\nbody:not\(\.vscode-high-contrast, \.vscode-high-contrast-light\) #svg\.far \.edge-line \{\s*stroke-dasharray: none;\s*\}/);
+});
+
+test('export: the SVG has every row and pattern, whatever the zoom and pan, and leaves the drawing as it was', async () => {
+  const page = await openPage();
+  await drawRows(page, { C: { x: 5000, y: 0 } });
+  const exported = (): FakeElement => {
+    page.byId('export').send('click');
+    return serialized!;
+  };
+  for (const [k, shown] of [[0.1, ''], [1, 'AB']] as const) {
+    zoomTo(page, k);
+    const svg = exported();
+    assert.equal(svg.querySelectorAll('[data-column="NAME"]').length, 3, `rows at ${k}`);
+    const patterns = svg.querySelectorAll('*').filter((e) => e.getAttribute('stroke-dasharray') === '9 3 2 3');
+    assert.equal(patterns.length, 1, `the pattern of the line at ${k}`);
+    assert.equal(boxesWithRows(page), shown, `the drawing at ${k}`);
+    assert.equal(page.byId('svg').classList.contains('far'), k < 0.3);
+  }
 });

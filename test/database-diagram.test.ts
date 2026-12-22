@@ -1135,6 +1135,56 @@ test('line ends: three relations at one column share one trunk and branch with t
   }
 });
 
+test('line ends: a mark takes the first place along its branch that is clear, with each routing', async () => {
+  const run = await engine();
+  const base = await metrics();
+  /** The point at `d` along a route. */
+  const pointAt = (points: readonly Point[], d: number): Point => {
+    for (let i = 1; i < points.length; i++) {
+      const [a, b] = [points[i - 1], points[i]];
+      const l = Math.hypot(b.x - a.x, b.y - a.y);
+      if (d <= l || i === points.length - 1) return { x: a.x + ((b.x - a.x) * Math.min(d, l)) / l, y: a.y + ((b.y - a.y) * Math.min(d, l)) / l };
+      d -= l;
+    }
+    return points[0];
+  };
+  /** The distance along a route of a point on it. */
+  const distanceOf = (points: readonly Point[], p: Point): number => {
+    for (let i = 1, d = 0; i < points.length; i++) {
+      if (gapTo(p, points.slice(i - 1, i + 1)) < 1e-6) return d + Math.hypot(p.x - points[i - 1].x, p.y - points[i - 1].y);
+      d += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+    }
+    return NaN;
+  };
+  for (const routing of ['stepped', 'curved', 'straight'] as const) {
+    // forty lines at one column: tall layers, with routes of thousands of pixels
+    const input = sharedInput(routing, Array.from({ length: 40 }, (_, i) => i % 6));
+    const result = computeLayout(run, input, base);
+    const trunk = result.trunks!.find((t) => t.edges.includes('t39'))!;
+    const routes = trunk.edges.map((id) => [...result.edges[id].points].reverse());
+    let passed = 0;
+    trunk.edges.forEach((id, i) => {
+      const split = pathLength(trunk.paths[i]);
+      const start = distanceOf(routes[i], result.edges[id].endMark!.at);
+      assert.ok(start >= split - 1e-6, `${routing}: ${id} after its split`);
+      const others = routes.filter((_, j) => j !== i);
+      // every place before it, in steps of 2 pixels, bends, or comes too close to another line or an earlier mark
+      for (let d = split; d < start - 1e-6; d += 2) {
+        const [a, b] = [pointAt(routes[i], d), pointAt(routes[i], d + 22)];
+        const samples = Array.from({ length: 53 }, (_, k): Point => ({ x: a.x + ((b.x - a.x) * (k - 4)) / 44, y: a.y + ((b.y - a.y) * (k - 4)) / 44 }));
+        const marks = trunk.edges.slice(0, i).map((o) => result.edges[o].endMark!);
+        const taken =
+          Math.hypot(b.x - a.x, b.y - a.y) < 22 - 1e-6 ||
+          samples.some((p) => others.some((o) => gapTo(p, o) < 8.1)) ||
+          marks.some((m) => markGap({ at: a, toward: b }, m) < 14.1);
+        assert.ok(taken, `${routing}: ${id} passes a clear place at ${d}, its mark is at ${start}`);
+        passed++;
+      }
+    });
+    assert.ok(passed > 0, `${routing}: some mark is not where its branch leaves the trunk`);
+  }
+});
+
 test('line ends: the texts of a shared end sit beside its branches, apart', async () => {
   const run = await engine();
   const base = await metrics();
