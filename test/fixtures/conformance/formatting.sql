@@ -99,3 +99,16 @@ select id from t;
 -- @case R routine written on one line
 CREATE PROCEDURE "ECHO" (IN input1 "T_IN") LANGUAGE RLANG AS BEGIN echoed <- input1; END;
 select id from t;
+
+-- @case long lines that break before the owner of a group
+ALTER SYSTEM ALTER CONFIGURATION ('indexserver.ini', 'SYSTEM') SET ('sql', 'plan_cache_size') = '4000000' WITH RECONFIGURE;
+ALTER TABLE order_items ADD CONSTRAINT order_items_key PRIMARY KEY (order_id, item_no);
+SELECT CASE WHEN amount >= 100 AND region IN ('EU', 'US') THEN 'large' END AS size_class, region FROM orders;
+SELECT id, RANK() OVER (PARTITION BY region ORDER BY amount DESC) AS place, CAST(total_amount AS DECIMAL(15, 2)) AS total FROM orders;
+
+-- @case list with one item on a long line
+CREATE FUNCTION top_customers (p_min DECIMAL(15, 2)) RETURNS TABLE (customer_id INTEGER) LANGUAGE SQLSCRIPT AS
+BEGIN
+  RETURN SELECT customer_id FROM orders WHERE amount >= :p_min;
+END;
+CREATE COLUMN TABLE order_numbers (order_id BIGINT) PARTITION BY HASH (order_id) PARTITIONS 4;

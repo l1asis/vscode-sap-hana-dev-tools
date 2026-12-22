@@ -360,6 +360,10 @@ const FILLED: readonly [string, number][] = [
   ['SELECT o.id AS oid, COALESCE(o.amount, o.customer_id, CASE WHEN o.id > 3 THEN 1 ELSE 0 END) AS val, o.id AS again, o.* FROM orders o;', 0],
   ['SELECT o.id AS first_id, COALESCE(o.amount, (SELECT MAX(c.id) FROM customers c), o.customer_id) AS val, o.id AS again, o.* FROM orders o;', 0],
   ['DO BEGIN lt = SELECT GREATEST(o.id, o.amount, o.customer_id, o.id + o.amount) AS top_value, o.* FROM orders o; END;', 0],
+  // breaks before the owner of a group, and a type that stays whole
+  ['SELECT o.*, CAST(o.amount AS DECIMAL(15, 2)) AS rounded, RANK() OVER (PARTITION BY o.id ORDER BY o.amount) AS place FROM orders o;', 0],
+  ['SELECT CAST(o.amount AS DECIMAL(15, 2)) AS rounded, RANK() OVER (PARTITION BY o.id ORDER BY o.amount) AS place, o.* FROM orders o;', 0],
+  ['SELECT CASE WHEN o.id BETWEEN ABS(o.amount) AND ABS(o.customer_id) THEN 1 END AS a, o.* FROM orders o;', 0],
 ];
 
 test('layout: filled lines on formatted code are those that the formatter fills', () => {

@@ -96,13 +96,109 @@ test('wrapped lines are indented by the depth of the parentheses they break insi
   }
 });
 
+test('a long line breaks before the owner of a group instead of inside the group', () => {
+  const narrow: PartialFormatterOptions = { maxLineLength: 40 };
+  const cases: [string, PartialFormatterOptions, string][] = [
+    [
+      "alter system alter configuration ('indexserver.ini', 'SYSTEM') set ('sql', 'plan_cache_size') = '4000000' with reconfigure;",
+      {},
+      lines("ALTER SYSTEM ALTER CONFIGURATION ('indexserver.ini', 'SYSTEM')", "    SET ('sql', 'plan_cache_size') = '4000000' WITH RECONFIGURE;"),
+    ],
+    [
+      "select case when amount >= 100 and region in ('EU', 'US') then 'large' end as c, b from t;",
+      narrow,
+      lines('SELECT', '    CASE', '        WHEN amount >= 100', '            AND region', "            IN ('EU', 'US') THEN 'large'", '    END AS c,', '    b', 'FROM t;'),
+    ],
+    // the whole phrase of the owner moves
+    ['alter table order_items add constraint pk primary key (order_id, item_no);', narrow, lines('ALTER TABLE order_items ADD CONSTRAINT pk', '    PRIMARY KEY (order_id, item_no);')],
+    ['create index idx_orders on sales.orders (customer_id, item);', narrow, lines('CREATE INDEX idx_orders', '    ON sales.orders (customer_id, item);')],
+    ['lv_flag = :some_long_value not in (first_value, second);', narrow, lines('lv_flag = :some_long_value', '    NOT IN (first_value, second);')],
+    ['lv_total = sales.first_part.second_part(a, b);', narrow, lines('lv_total =', '    sales.first_part.second_part(a, b);')],
+    ['lv_is_inside = lv_shape.st_buffer(1).st_within(a, b);', { maxLineLength: 45 }, lines('lv_is_inside =', '    lv_shape.st_buffer(1).st_within(a, b);')],
+    // `,`, `AND` / `OR` and operators at the same depth come first, also further left
+    ['lv_total = first_value || second_value || f(a, b);', narrow, lines('lv_total = first_value || second_value', '    || f(a, b);')],
+    // Negative: the group is too long for one line, or goes on in other lines
+    ['lv = coalesce(first_choice, second_choice, last_choice);', narrow, lines('lv = COALESCE(first_choice,', '        second_choice, last_choice);')],
+    [
+      'create local temporary column table #parameters (name varchar(100), int_value integer);',
+      narrow,
+      lines('CREATE LOCAL TEMPORARY COLUMN TABLE #parameters (', '    name VARCHAR(100),', '    int_value INTEGER', ');'),
+    ],
+    // Negative: a string, a `)` and an operator own nothing, so the group is split
+    ["create view emp_names comment 'names' (emp, name) as select a from t;", narrow, lines("CREATE VIEW emp_names COMMENT 'names' (emp,", '        name) AS', 'SELECT a', 'FROM t;')],
+    // Negative: never between a comment and the owner
+    ['lv_total_value = /* note */ coalesce(first_one, second);', narrow, lines('lv_total_value = /* note */ COALESCE(first_one,', '        second);')],
+  ];
+  for (const [src, options, expected] of cases) {
+    const once = f(src, options);
+    assert.strictEqual(once, expected);
+    assert.strictEqual(f(once, options), once);
+  }
+});
+
+test('the arguments of a type stay together', () => {
+  const narrow: PartialFormatterOptions = { maxLineLength: 40 };
+  assert.strictEqual(f('begin declare lv_exchange_rate decimal(15, 2) default 1; end', narrow), lines('BEGIN', '    DECLARE lv_exchange_rate', '        DECIMAL(15, 2) DEFAULT 1;', 'END'));
+  // nothing but the type could be split
+  assert.strictEqual(f('begin declare a decimal(15, 2) default 12345678901234567890; end', narrow), lines('BEGIN', '    DECLARE a DECIMAL(15, 2) DEFAULT 12345678901234567890;', 'END'));
+  // Negative: a type that is longer than a line, and a constructor
+  assert.match(f('begin declare lv decimal(15, 2); end', { maxLineLength: 12 }), /DECIMAL\(15,\n +2\);/);
+  assert.match(f('lv_shape = new st_point(100000000000000, 200000000000000);', { maxLineLength: 40 }), /\(100000000000000,\n/);
+});
+
+test('a list with one item is broken when its line is too long', () => {
+  const narrow: PartialFormatterOptions = { maxLineLength: 40 };
+  const src = 'create function top_customers (p_min decimal(15, 2)) returns table (id int) as begin return select id from t; end;';
+  const out = f(src, narrow);
+  assert.ok(out.startsWith(lines('CREATE FUNCTION top_customers (', '    p_min DECIMAL(15, 2)', ')', 'RETURNS TABLE (id INT)', 'AS')));
+  assert.strictEqual(f(out, narrow), out);
+  assert.strictEqual(f(src, { ...narrow, indentStyle: 'tabs' }).split('\n')[1], '\tp_min DECIMAL(15, 2)');
+  // the rest of the line follows the `)`, and is wrapped from there
+  assert.strictEqual(
+    f('create column table orders (id int) partition by hash (id) partitions 4;', narrow),
+    lines('CREATE COLUMN TABLE orders (', '    id INT', ') PARTITION BY hash (id) partitions 4;')
+  );
+  // an inner list only when its own line is too long
+  assert.strictEqual(
+    f('create procedure load_orders (in it_orders table (order_id bigint));', narrow),
+    lines('CREATE PROCEDURE load_orders (', '    IN it_orders TABLE (order_id BIGINT)', ');')
+  );
+  // Negative: the line fits, there is no item, no limit, the context is not in the option, or the list starts with a comment
+  assert.match(f(src), /^CREATE FUNCTION top_customers \(p_min DECIMAL\(15, 2\)\)\n/);
+  assert.match(f('create procedure a_procedure_with_a_long_name ();', narrow), /_name \(\);/);
+  assert.match(f(src, { maxLineLength: 0 }), /^CREATE FUNCTION top_customers \(p_min/);
+  assert.match(f(src, { ...narrow, oneItemPerLine: [] }), /^CREATE FUNCTION\n    top_customers \(p_min DECIMAL\(15, 2\)\)\n/);
+  const comment = f('create function top_customers (/* lowest */ p_min decimal(15, 2)) returns int as begin end;', narrow);
+  assert.match(comment, /^CREATE FUNCTION\n    top_customers \( ?\/\* lowest \*\/ ?p_min DECIMAL\(15, 2\)\)\n/);
+  assert.strictEqual(f(comment, narrow), comment);
+});
+
+test('wrapping is idempotent and changes only white space, for every limit', () => {
+  const src = [
+    "alter system alter configuration ('indexserver.ini', 'SYSTEM') set ('sql', 'plan_cache_size') = '4000000' with reconfigure;",
+    'create function sales.top_customers (p_min decimal(15, 2)) returns table (id int, total decimal(15, 2)) as begin return select id, total from t; end;',
+    "select rank() over (partition by region order by coalesce(amount, 0) desc) as r, cast(f(a, b) as decimal(15, 2)) from t where a between f(b, c) and g(d, e) and region not in ('EU', 'US');",
+    'insert into archive.orders (order_id, amount) (select order_id, coalesce(a, b, (select max(c) from u)) from orders);',
+  ];
+  for (const text of src) {
+    for (let maxLineLength = 10; maxLineLength <= 130; maxLineLength++) {
+      for (const extra of [{}, { oneItemPerLine: [], indentSize: 2 }, { commaPosition: 'leading', spacesAroundOperators: false }] as PartialFormatterOptions[]) {
+        const options = { ...extra, maxLineLength };
+        const once = f(text, options);
+        assert.strictEqual(once.replace(/\s+/g, ''), f(text, { ...extra, maxLineLength: 0 }).replace(/\s+/g, ''));
+        assert.strictEqual(f(once, options), once, `maxLineLength ${maxLineLength}`);
+      }
+    }
+  }
+});
+
 test('what a continuation line opens is placed from that line', () => {
   const narrow: PartialFormatterOptions = { maxLineLength: 40 };
   const cases: [string, PartialFormatterOptions, string][] = [
     [
       'insert into archive_orders (order_id, amount) (select order_id, amount from orders);',
       narrow,
-      lines('INSERT INTO archive_orders (order_id,', '        amount) (', '            SELECT', '                order_id,', '                amount', '            FROM orders', '        );'),
+      lines('INSERT INTO', '    archive_orders (order_id, amount) (', '        SELECT', '            order_id,', '            amount', '        FROM orders', '    );'),
     ],
     [
       'select a, coalesce(first_choice, second_choice, case when x = 1 then y else z end, last_choice) as r from t;',

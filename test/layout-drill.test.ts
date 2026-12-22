@@ -321,10 +321,11 @@ test('layout invariants L4: long lines that can break', () => {
   assert.deepEqual(violations('CALL p(first_value, second_value);', max), ['L4:1']);
   assert.deepEqual(violations('x = first_value + second_value;', max), ['L4:1']);
   assert.deepEqual(violations('CALL p(first_value, second_value);', { maxLineLength: 0 }), []);
-  // one long token, a sign, the AND of BETWEEN, a trailing comment
+  // one long token, a sign, the AND of BETWEEN, the arguments of a type, a trailing comment
   assert.deepEqual(violations("x = 'a literal that is long';", max), []);
   assert.deepEqual(violations('RETURN -a_name_that_is_long;', max), []);
   assert.deepEqual(violations('IF abcdef BETWEEN 100 AND 200 THEN', max), []);
+  assert.deepEqual(violations('DECLARE amount DECIMAL(15, 2);', max), []);
   assert.deepEqual(violations('x = 1; -- a, b and a comment past the limit', max), []);
 });
 
