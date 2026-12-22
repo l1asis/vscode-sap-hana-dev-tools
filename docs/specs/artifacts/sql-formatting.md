@@ -534,6 +534,8 @@ END
 
 `IF`, `WHILE`, `FOR`, `LOOP` and statement `CASE` open a block only where a statement starts in the statement frame: as its first word, and at the two positions below. `BEGIN` opens a block anywhere in the statement frame (`AS BEGIN`, `DO BEGIN`). A condition that contains a query (`IF EXISTS (SELECT ...) THEN`) uses a `sub` frame.
 
+The layout of statement `CASE` is for tolerance only: SQLScript in the SAP HANA database has no such statement (`sql-sqlscript.md` §4.1).
+
 ```sql
 BEGIN
     IF :a = 1 THEN
@@ -703,10 +705,37 @@ String prefixes are upper-cased (`n'abc'` → `N'abc'`). String bodies, quoted i
 
 Before each top-level statement: `blankLinesBetweenTopLevelStatements` (if `≥ 0`), inside blocks `blankLinesBetweenStatements` (if `≥ 0`). Otherwise the source count, capped at `maxConsecutiveBlankLines`. A standalone comment without a blank line before the next statement stays attached to it. `removeBlankLinesAtBlockEdges` drops blank lines after a block opener and before `END`.
 
+- **`ELSEIF`, `ELSE` and a later `WHEN`** of a statement `CASE` get the blank lines of a statement: they follow the last statement of the branch before them, so `blankLinesBetweenStatements: 1` puts a blank line before each. This is intended. After a branch without statements they follow a block opener.
+- **The first `WHEN`** of a statement `CASE` follows a header, not a statement: the line of `CASE` counts as a block opener. `blankLinesBetweenStatements` puts no blank line before this `WHEN`, whatever its value.
+
+```sql
+-- blankLinesBetweenStatements: 1
+BEGIN
+    CASE :a
+        WHEN 1 THEN
+            x = 1;
+
+        ELSE
+            x = 2;
+
+            y = 1;
+    END CASE;
+
+    IF :x = 2 THEN
+        y = 2;
+
+    ELSE
+        y = 3;
+    END IF;
+END
+```
+
 ### 8.3 Semicolons
 
 - `;;` → `;`.
 - `add` (not for fragments): terminates every statement before `END`, `ELSE`, `ELSEIF`, `WHEN` (statement `CASE`), and at end of input. Never after an `IF` / `WHILE` / `CASE` header, and never after the root statement of a headerless HDI artifact `[HDI]` (`PROCEDURE "p" ... END`, `TYPE "t" AS TABLE (...)`, `PROJECTION VIEW ...`, the roots in `sql-sqlscript.md` §6, `artifactRoots` in the catalog).
+- `add` never ends a run of annotations (`@<name>`, `@<name>(...)`) that no statement follows: an annotation is no statement, and its syntax has no `;` (SAP HANA SQLScript Reference for SAP HANA Platform, "SQLScript Pragmas" § Syntax). `@popscope()` stays as it is before `END`, `ELSE`, `ELSEIF`, `WHEN` and at the end of input. The same holds for the header of an exception handler without its action. An annotated statement gets its `;` as any other: `@AnalyzerSuppress('X') n = 2 END` → `n = 2;`.
+- `add` adds nothing at the end of a text that ends inside an unclosed string, quoted identifier, block comment or `hanasql-format off` region: the `;` would become part of it, and another one would follow on every pass.
 - `remove` (not for fragments): removes only the last `;` of the document, before a `raw` region stops the search.
 
 ---
@@ -719,7 +748,7 @@ Before each top-level statement: `blankLinesBetweenTopLevelStatements` (if `≥ 
 | Never strip or reorder comments | §8.1 |
 | No `;` appended to headerless HDI root statements `[HDI]` | §8.3, `test/format.test.ts` |
 | `-- hanasql-format off` ... `-- hanasql-format on` (also `/* hanasql-format off */`, optional `:`) is copied verbatim, including its whitespace. An unterminated `off` runs to end of file | `tokenizer.ts` `collapseFormatOff` |
-| Idempotent: `format(format(x)) === format(x)` for every option set. An unterminated string or quoted identifier runs to end of text but never includes the trailing whitespace there, so the final newline of pass 1 cannot widen it on pass 2 | `test/format.test.ts`, conformance harness (`default` and `narrow` profiles) |
+| Idempotent: `format(format(x)) === format(x)` for every option set. An unterminated string, quoted identifier or block comment runs to end of text but never includes the trailing whitespace there, so the final newline of pass 1 cannot widen it on pass 2 | `test/format.test.ts`, conformance harness (`default` and `narrow` profiles) |
 | `[XSC]` Classic KV content in dual-mode files is never given to the SQL formatter | `isKeyValueArtifact()` |
 | The lines between `BEGIN` and the closing `END` of a `LANGUAGE R` / `RLANG` / `GRAPH` routine are copied verbatim (§9.1) | `tokenizer.ts` `rawForeignBodies`, `test/format.test.ts` |
 

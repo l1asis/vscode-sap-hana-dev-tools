@@ -588,12 +588,13 @@ declare_stmt ::=
     | "CONTINUE" "HANDLER" "FOR" condition_value { "," condition_value } sqlscript_stmt
     ) ";" ;
 
+(* No CASE statement: only the guides for Data Lake Relational Engine document CASE ... END CASE. CASE is an expression
+   here. The formatter and the analyzer accept the statement for tolerance (sql-formatting.md §6.2) *)
 sqlscript_stmt ::=
     [ "#[INLINE]" | "#[NO_INLINE]" ]
     ( assignment_stmt
     | select_into_stmt
     | if_stmt
-    | case_stmt
     | while_stmt
     | loop_stmt
     | for_stmt

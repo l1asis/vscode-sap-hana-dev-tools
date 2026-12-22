@@ -1338,3 +1338,96 @@ test('handler actions and annotated statements that are no compound statements k
     '    END;',
   ]);
 });
+
+test('trailingSemicolon: add ends no run of annotations that no statement follows (sql-formatting.md §8.3)', () => {
+  const add = { trailingSemicolon: 'add' } as const;
+  const same = (text: string, opts: PartialFormatterOptions = add): void => assert.strictEqual(f(text, opts), text);
+  for (const run of ['@popscope()', "@AnalyzerSuppress('X') @popscope()", '@popscope() -- why', '@popscope() /* why */', '@marker']) {
+    same(`DO BEGIN\n    n = 2;\n    ${run}\nEND;\n`);
+    same(`DO BEGIN\n    ${run}\nEND;\n`);
+    same(`DO BEGIN\n    IF :n = 1 THEN\n        n = 2;\n        ${run}\n    ELSEIF :n = 2 THEN\n        n = 3;\n        ${run}\n    ELSE\n        n = 4;\n        ${run}\n    END IF;\nEND;\n`);
+    same(`DO BEGIN\n    CASE :n\n        WHEN 1 THEN\n            n = 2;\n            ${run}\n        WHEN 2 THEN\n            n = 3;\n            ${run}\n    END CASE;\nEND;\n`);
+    same(`n = 2;\n${run}\n`, { ...add, blankLinesBetweenTopLevelStatements: 0 });
+  }
+  same('DO BEGIN\n    @popscope()\n    -- why\nEND;\n');
+  same('DO BEGIN\n    @popscope()\n-- hanasql-format off\n    n   = 2;\n-- hanasql-format on\nEND;\n');
+  same('DO BEGIN\n    DECLARE EXIT HANDLER FOR SQLEXCEPTION\nEND;\n');
+  // the blocks around the annotation still get their `;`
+  assert.strictEqual(f('do begin if :n = 1 then n = 2 @popscope() end if end', add).split('\n').slice(-3).join('\n'), '    END IF;\nEND;\n');
+  assert.strictEqual(f('do begin loop break; @popscope() end loop end', add), 'DO BEGIN\n    LOOP\n        BREAK;\n        @popscope()\n    END LOOP;\nEND;\n');
+});
+
+test('trailingSemicolon: add ends a statement after annotations and before a block keyword', () => {
+  const add = { trailingSemicolon: 'add' } as const;
+  for (const run of ['', "@AnalyzerSuppress('X') ", "@pushscope(@AnalyzerSuppress('X')) @AnalyzerSuppress('Y') ", 'DECLARE EXIT HANDLER FOR SQLEXCEPTION ']) {
+    const out = f(`do begin if :n = 1 then ${run}n = 2 elseif :n = 2 then ${run}n = 3 else ${run}n = 4 end if; ${run}n = 5 end`, add);
+    assert.strictEqual(
+      out,
+      ['DO BEGIN', '    IF :n = 1 THEN', `        ${run}n = 2;`, '    ELSEIF :n = 2 THEN', `        ${run}n = 3;`, '    ELSE', `        ${run}n = 4;`, '    END IF;', `    ${run}n = 5;`, 'END;', ''].join('\n')
+    );
+    assert.strictEqual(f(out, add), out);
+    assert.strictEqual(f(`${run}n = 2`, add), `${run}n = 2;\n`);
+  }
+});
+
+test('no blank line between CASE and its first WHEN, whatever blankLinesBetweenStatements is (sql-formatting.md §8.2)', () => {
+  const src = (gap: string): string =>
+    `do begin n = 1; case :n${gap}when 1 then n = 2; when 2 then n = 3; else n = 4; end case; if :n = 1 then n = 2; elseif :n = 2 then n = 3; else n = 4; end if; end;`;
+  for (const blank of [-1, 0, 1, 2]) {
+    const opts = { blankLinesBetweenStatements: blank };
+    const gap = Array<string>(Math.max(0, blank)).fill('');
+    const expected = [
+      'DO BEGIN', '    n = 1;', ...gap,
+      '    CASE :n', '        WHEN 1 THEN', '            n = 2;', ...gap, '        WHEN 2 THEN', '            n = 3;', ...gap, '        ELSE', '            n = 4;', '    END CASE;', ...gap,
+      '    IF :n = 1 THEN', '        n = 2;', ...gap, '    ELSEIF :n = 2 THEN', '        n = 3;', ...gap, '    ELSE', '        n = 4;', '    END IF;',
+      'END;', '',
+    ].join('\n');
+    for (const g of [' ', '\n', '\n\n\n']) assert.strictEqual(f(src(g), opts), expected);
+    assert.strictEqual(f(expected, opts), expected);
+    // a searched CASE, and a comment before the first WHEN
+    assert.match(f('do begin n = 1; case\n\nwhen :n = 1 then n = 2; end case; end;', opts), /CASE\n {8}WHEN :n = 1 THEN\n/);
+    assert.match(f('do begin n = 1; case :n\n\n-- why\n\nwhen 1 then n = 2; end case; end;', opts), /CASE :n\n *-- why\n {8}WHEN 1 THEN\n/);
+  }
+  // the option for block edges decides whether blank lines of the source stay, as after THEN
+  const edges = { blankLinesBetweenStatements: 1, removeBlankLinesAtBlockEdges: false };
+  assert.match(f(src(' '), edges), /CASE :n\n {8}WHEN 1/);
+  assert.match(f(src('\n\n'), edges), /CASE :n\n\n {8}WHEN 1/);
+});
+
+test('trailingSemicolon: add adds nothing after an unclosed literal, comment or format-off region (sql-formatting.md §8.3)', () => {
+  const add = { trailingSemicolon: 'add' } as const;
+  for (const open of ["'abc", "N'abc", "'", "'a''", "'''", '"abc', '"a""', '/* why', '/*/', '/* a\n   b']) {
+    const out = f(`select a, ${open}`, add);
+    assert.ok(out.endsWith(`${open}\n`), out);
+    for (const opts of [add, {}, { ...add, maxLineLength: 20 }] as const) {
+      const once = f(`select a, ${open}\n\n`, opts);
+      assert.strictEqual(f(once, opts), once);
+    }
+  }
+  for (const src of ['select 1\nfrom t\n-- hanasql-format off\nfoo   bar', 'select 1\nfrom t\n-- hanasql-format off', "select 1\nfrom t\n-- hanasql-format off\n'-- hanasql-format on"]) {
+    const out = f(src, add);
+    assert.strictEqual(out, src.replace('select 1\nfrom', 'SELECT 1\nFROM') + '\n');
+    assert.strictEqual(f(out, add), out);
+  }
+  // Negative: closed ones, also with doubled quotes, still get their `;`
+  for (const closed of ["'abc'", "''", "''''", "'a'''", "N'a'", '"abc"', '"a"""']) {
+    const out = f(`select a, ${closed}`, add);
+    assert.ok(out.endsWith(`${closed};\n`), out);
+    assert.strictEqual(f(out, add), out);
+  }
+  assert.match(f('select 1 /* why */', add), /;/);
+  assert.match(f('select 1\n-- hanasql-format off\nfoo\n-- hanasql-format on', add), /on\n *;\n$/);
+});
+
+test('an unclosed block comment does not grow, an unclosed quoted identifier keeps its last character', () => {
+  assert.strictEqual(f('select 1 from t;\n\n/* why\n\n'), 'SELECT 1\nFROM t;\n\n/* why\n');
+  assert.strictEqual(f('select "ABCD', { identifierQuotes: 'removeUnnecessary' }), 'SELECT "ABCD\n');
+  assert.strictEqual(f('select "ABCD"', { identifierQuotes: 'removeUnnecessary' }), f('select ABCD'));
+});
+
+test('trailingSemicolon: add cases END as a keyword after a statement that ends with a dot', () => {
+  const add = { trailingSemicolon: 'add' } as const;
+  const out = f('begin\n    ...\nend', add);
+  assert.strictEqual(out, 'BEGIN\n    ...;\nEND;\n');
+  assert.strictEqual(f(out, add), out);
+});
