@@ -412,6 +412,10 @@ A reference to a database object gets a token at the positions of §3.4.4, also 
 - the sequence of `<sequence>.NEXTVAL` and `.CURRVAL`;
 - the library of `USING <library> AS <alias>;`.
 
+The positions after `UPDATE`, `UPSERT` and `REPLACE` need the start of a statement. That is the start of the text, after a `;`, after a word that opens a list of statements (`BEGIN`, `THEN`, `ELSE`, `DO`, `LOOP`), after the options of a block (`BEGIN PARALLEL EXECUTION`, `BEGIN SEQUENTIAL EXECUTION`, `BEGIN AUTONOMOUS TRANSACTION`), after the conditions of a handler (`DECLARE EXIT HANDLER FOR SQLEXCEPTION UPDATE t SET ...`) and after an annotation (`@AnalyzerSuppress('...')`).
+
+The reader also tells what the statement does with a table reference: `write` for the table that `INSERT INTO`, `UPDATE`, `DELETE`, `MERGE INTO`, `UPSERT`, `REPLACE` or `TRUNCATE TABLE` changes, `read` for the others of a query and for the source of a `MERGE` or a hierarchy function, and nothing where a statement only names the table (`LOCK TABLE t`, `REFERENCES t`). The workspace index reads it (`docs/specs/diagnostics/workspace-index.md` §2.14); the tokens do not.
+
 The workspace schema index gives the kind of the object, after synonyms:
 
 | Token type | Object | Position | Scope |

@@ -93,7 +93,7 @@ An external node has no columns. A synonym's node opens the synonym (§4.6); the
 
 ### 2.4 Edges
 
-Every relation of `relations()` (`workspace-index.md` §3.4) is an edge, in file order, from the node of its source to the node of its target, after synonyms. A synonym passed on the way is no node: the tooltip names it.
+Every relation of `relations()` (`workspace-index.md` §3.4) that is a foreign key, an association or a view source is an edge; what a routine reads, writes and calls (§2.14 there) is not drawn. The edges are in file order, from the node of its source to the node of its target, after synonyms. A synonym passed on the way is no node: the tooltip names it.
 
 | Field | Value |
 | :--- | :--- |
