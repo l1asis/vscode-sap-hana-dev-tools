@@ -46,7 +46,7 @@
 | `HANA-PERF-015` | `Warning` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary` | Yes | Table variable accumulated with `UNION` inside a loop. |
 | `HANA-PERF-016` | `Information` | — | `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary` | No | `ARRAY_AGG(:tab.col)` to reach single cells of a table variable. |
 | `HANA-PERF-017` | `Warning` | — | `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdblibrary` | No | Busy waiting: `WHILE` condition polls the clock. |
-| `HANA-PERF-018` | `Hint` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary` | No | `CALL` with two or more positional arguments inside a body. |
+| `HANA-PERF-018` | `Hint` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary` | Yes | `CALL` with two or more positional arguments inside a body. |
 | `HANA-PERF-019` | `Information` | `USE_OF_SELECT_IN_SCALAR_UDF` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbfunction`, `.hdbscalarfunction` | No | `SELECT` inside a scalar user-defined function. |
 | `HANA-PERF-020` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files, `.hdbdd`, `.hdbcds` | Yes | `ORDER BY` whose order SAP HANA does not keep: in a subquery, a view, `INSERT ... SELECT`, or a table variable that only later queries read; the sorted output of a called procedure (of another file with the workspace index) that only later queries read. |
 | `HANA-PERF-021` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files | Yes | `IMPORT FROM CSV FILE` without `THREADS` or `BATCH`. |
@@ -498,7 +498,7 @@ The Troubleshooting Guides add the hint to measure how long a query takes to com
 - **AST / Lexical Trigger:** a `CALL <name>(<args>)` statement inside a procedure, function or `DO` body with two or more top-level arguments, none written `<param> => <value>`.
 - **Rationale:** named arguments do not depend on the parameter order, and a call with named arguments can omit parameters that have a default, so it survives a signature change. Top-level `CALL` statements in a console script are not reported.
 - **Diagnostic Span & Message:** the procedure name. `CALL passes <n> arguments by position. Name them ('<param> => <value>') so the call keeps working when the signature changes.`
-- **QuickFix:** none (parameter names come from the procedure's signature, which the offline analyzer does not have).
+- **QuickFix:** `Name the arguments`: `CALL p(1, :lv_id, ?)` becomes `CALL p(iv_count => 1, iv_id => :lv_id, ev_result => ?)`. Offered when the called procedure is certain (`type-rules.md` §11.2) and every parameter without an argument has a default. The editor computes it on request; the same action is a refactor for the calls this rule leaves out (`sql-intellisense.md` §16).
 - The guide also asks to prefix read variables with `:` and leave written ones bare (`CALL p(:in_tab, out_tab)`); a bare input variable is not distinguishable from an output parameter without the signature, so this is not checked.
 
 ---

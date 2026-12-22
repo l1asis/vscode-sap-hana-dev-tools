@@ -366,7 +366,7 @@ function layout(
 }
 
 /** The width of `s`, a tab counted as the editor's tab size. */
-const widthOf = (s: string, options: StarExpansionOptions): number => s.replace(/\t/g, ' '.repeat(options.tabSize)).length;
+export const widthOf = (s: string, options: { readonly tabSize: number }): number => s.replace(/\t/g, ' '.repeat(options.tabSize)).length;
 
 /** A token of the line that `fill` cuts: its text, a space before it, and its parenthesis depth. */
 interface FillToken {

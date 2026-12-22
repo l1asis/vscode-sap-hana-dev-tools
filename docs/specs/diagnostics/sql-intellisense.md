@@ -1648,3 +1648,52 @@ END;
 ### 15.4 Implementation and tests
 
 `parameterHints(text, options)` in `src/sql/parameter-hints.ts`, without `vscode`; the `InlayHintsProvider` is in `src/sql/vscode-parameter-hints.ts`. Tests: `test/parameter-hints.test.ts`: positional, named and mixed arguments, names that repeat the parameter, a callee of the file and of another file, unknown and ambiguous callees, procedures of one name with different parameters, too many and empty arguments, library members, scripts, functions, and the setting. `test/host/workspace-index.test.ts`: the provider, over a closed file.
+
+## 16. Name the Arguments of a CALL `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "CALL with Named Parameters", "Default Values for Parameters"; SAP HANA Cloud, SAP HANA SQLScript Reference, the same topics (QRC 3/2026)
+
+The code action `Name the arguments` writes the parameter's name before each argument of a positional `CALL`: `CALL p(1, :lv_id, ?)` becomes `CALL p(iv_count => 1, iv_id => :lv_id, ev_result => ?)`. The values and their order stay as they are.
+
+### 16.1 Where it is offered
+
+The calls are the `CALL` rows of §15.2, with the same lookup of the called procedure: `CALL` in a routine body, also without the word `CALL` and in a member of a library; `CALL` at the top level of an `.sql` script. Calls of functions are left out.
+
+| Call | Action |
+| :--- | :--- |
+| as many arguments as parameters | offered |
+| fewer arguments, and every parameter after the last one has a default | offered: the given arguments are named, the others keep their defaults |
+| fewer arguments, and a parameter without a default is left out | not offered: `HANA-LINT-410` reports the call, and names do not repair it |
+| more arguments than parameters | not offered |
+| no argument, an empty argument (`p(1, , 2)`), or an argument that is already named | not offered |
+| a procedure that is not certain; a routine with `##IF` / `##ifdef` | not offered |
+
+**As a QuickFix of `HANA-PERF-018`.** For each `HANA-PERF-018` diagnostic of the request, the action has kind `quickfix`, `isPreferred` and the diagnostic in its `diagnostics`.
+
+**As a refactor.** With the cursor or the whole selection on a call, from the word `CALL` to its `)`, the action has kind `refactor.rewrite`. This covers the calls the rule leaves out: one argument, the top level of a script, a file or line where the rule is off or suppressed. A call whose QuickFix is in the response has no refactor beside it; a request for refactors only gets the refactor.
+
+### 16.2 Names
+
+The name is written as its declaration writes it (`iv_count`), when it is valid without quotes. A name with other characters or lower-case letters, and a reserved word, is written in double quotes: `"Mixed Case" => 1`, `"From" => :lv_day`.
+
+### 16.3 Layout
+
+- `=>` has a space on both sides, or none with `hanasql.format.spacesAroundOperators` `false`.
+- A call whose arguments stand on several lines keeps its line breaks and comments: only the names are inserted. One argument per line stays one argument per line.
+- A call whose arguments stand on one line stays on it while the line fits `hanasql.format.maxLineLength`. Otherwise the line breaks before each argument that does not fit any more, one indent level deeper than the line of the call, as the formatter fills a long call (`artifacts/sql-formatting.md` §4.6). A comment between the arguments leaves the line as it is.
+
+```sql
+CREATE PROCEDURE p_load (IN id INTEGER, IN "From" DATE, OUT et_rows TABLE (id INTEGER), IN max_rows INTEGER DEFAULT 100) AS BEGIN
+  et_rows = SELECT id FROM orders WHERE id = :id AND created >= :"From" LIMIT :max_rows;
+END;
+DO BEGIN
+  CALL p_load(1, CURRENT_DATE, lt_rows);  -- CALL p_load(id => 1, "From" => CURRENT_DATE, et_rows => lt_rows);
+  CALL p_load(1, CURRENT_DATE);           -- not offered: et_rows has no default
+END;
+```
+
+### 16.4 Implementation and tests
+
+- **Setting:** `hanasql.sql.enableIntelliSense`, for the QuickFix and the refactor alike.
+- **Code:** `nameArgumentsActions(text, start, end, diagnosed, kinds, options)` in `src/sql/named-arguments.ts`, without `vscode`; the `CodeActionProvider` is in `src/sql/providers.ts`. The analyzer computes no fix, as for `HANA-PERF-004` (§12.7).
+- **Tests:** `test/named-arguments.test.ts`: a callee of the file and of another file, unknown and ambiguous callees, library members, synonyms, quoted names, too many, too few and empty arguments, defaults, scripts, the QuickFix against the refactor, wrapped and long calls, and the spacing. A changed call has no `HANA-PERF-018` and no `HANA-LINT-410`. `test/host/workspace-index.test.ts`: the provider, over a closed file.

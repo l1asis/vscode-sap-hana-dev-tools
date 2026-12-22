@@ -9,7 +9,7 @@ Every other folder under `samples/` holds valid artifacts and must stay free of 
 `test/broken-samples.test.ts` parses the tables below. For every file it runs all analyzers (default options, all categories on) with a workspace schema index of `samples/`, the file's own objects left out, and checks that:
 
 - The set of reported `(rule, severity)` pairs is **exactly** the set of rows listed for that file, so new false positives and lost diagnostics both fail.
-- The QuickFixes column lists **exactly** the fix titles offered for that rule and severity. `—` means no QuickFix is offered. The column holds the analyzer's own fixes: `Expand * into columns` and `Expand all * into columns`, which the editor offers for `HANA-PERF-004` when the columns are known, are not listed.
+- The QuickFixes column lists **exactly** the fix titles offered for that rule and severity. `—` means no QuickFix is offered. The column holds the analyzer's own fixes: `Expand * into columns` and `Expand all * into columns`, which the editor offers for `HANA-PERF-004` when the columns are known, and `Name the arguments`, which it offers for `HANA-PERF-018` when the procedure is known, are not listed.
 - Analyzing, formatting (where a headless formatter exists), and analyzing again after applying each QuickFix never throws.
 - Every file in this folder has at least one row, and every row points to an existing file. A row with `—` in every column is a valid companion file: another sample refers to its object, and it reports nothing itself.
 - The samples outside this folder report the same with the index as without it, so an object added here cannot cause a finding in a valid sample.
