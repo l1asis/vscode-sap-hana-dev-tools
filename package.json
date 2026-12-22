@@ -3147,7 +3147,7 @@
             "Multiplicities at both ends of a relation, as 0..1, 1 or 0..*."
           ],
           "default": "symbols",
-          "markdownDescription": "How the database diagram shows the cardinality of foreign keys and associations. An end that the files do not declare shows nothing. The toolbar of a diagram can change it for that diagram."
+          "markdownDescription": "How the database diagram shows the cardinality of foreign keys and associations. An end that neither the files nor a default of CDS or SQL gives shows nothing. The toolbar of a diagram can change it for that diagram."
         },
         "hanasql.diagram.lineEnds": {
           "type": "string",

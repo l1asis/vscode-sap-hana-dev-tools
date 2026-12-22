@@ -378,7 +378,7 @@ test('graph: the cardinality at both ends of each kind of relation, and identify
       'c.hdbtable': ['hdbtable', 'COLUMN TABLE C (ID INTEGER PRIMARY KEY, P_OPT INTEGER REFERENCES P, P_REQ INTEGER NOT NULL REFERENCES P, P_ONE INTEGER UNIQUE REFERENCES P)'],
       'l.hdbtable': ['hdbtable', 'COLUMN TABLE L (P_ID INTEGER, POS INTEGER, PRIMARY KEY (P_ID, POS), FOREIGN KEY (P_ID) REFERENCES P)'],
       'x.hdbtable': ['hdbtable', 'COLUMN TABLE X (ID INTEGER PRIMARY KEY, FOREIGN KEY (ID) REFERENCES P)'],
-      'a.hdbtable': ['hdbtable', 'COLUMN TABLE A (ID INTEGER) WITH ASSOCIATIONS (JOIN P AS plain ON plain.ID = ID, ONE TO MANY JOIN P AS many ON many.ID = ID)'],
+      'a.hdbtable': ['hdbtable', 'COLUMN TABLE A (ID INTEGER) WITH ASSOCIATIONS (JOIN P AS plain ON plain.ID = ID, ONE TO MANY JOIN P AS many ON many.ID = ID, MANY TO ONE JOIN P AS single ON single.ID = ID)'],
       'v.hdbview': ['hdbview', 'VIEW V AS SELECT * FROM P'],
       'm.hdbcds': [
         'hdbcds',
@@ -397,9 +397,10 @@ test('graph: the cardinality at both ends of each kind of relation, and identify
     // the columns are part of the primary key: identifying
     'L foreign-key: 0..* / 1 identifying',
     'X foreign-key: 0..1 / 1 identifying',
-    // SQL declares no minimum, and nothing without ONE / MANY
-    'A PLAIN: - / -',
+    // SQL declares no minimum, and is MANY TO MANY without ONE / MANY
+    'A PLAIN: * / *',
     'A MANY: 1 / *',
+    'A SINGLE: * / 1',
     'V view-source: - / -',
     // CDS: no brackets is [0..1], a key element is never null
     'n::M.S dflt: - / 0..1',
@@ -408,7 +409,11 @@ test('graph: the cardinality at both ends of each kind of relation, and identify
     'n::M.S many: * / 0..*',
   ]);
   assert.match(g.edges[4].title, /\nCardinality: 0\.\.1 to 1\nIdentifying: its columns are part of the key\.$/);
-  assert.match(g.edges[5].title, /\nCardinality: not declared to not declared$/);
+  // the default is no declaration: no brackets after the name
+  assert.equal(g.edges[5].cardinality, undefined);
+  assert.equal(g.edges[5].title, 'Unmanaged association PLAIN\nA → P ON plain.ID = ID\nCardinality: * to *');
+  assert.match(g.edges[7].title, /^Unmanaged association SINGLE \[\*, 1\]\n[^]*\nCardinality: \* to 1$/);
+  assert.match(g.edges[9].title, /\nCardinality: not declared to 0\.\.1$/);
 });
 
 test('graph: the cardinality text', () => {

@@ -78,7 +78,7 @@ export interface DiagramNode {
 
 /** The cardinality at one end of a relation (§2.5). */
 export interface RelationEnd {
-  /** Absent when the files do not declare it. */
+  /** Absent when neither the files nor a default gives it. */
   readonly min?: number;
   readonly max: number | '*';
   /** `0..1`, `1`, `0..*`, `*`: what the end shows as text. */
@@ -100,7 +100,7 @@ export interface DiagramEdge {
   /** `false` when an unmanaged association's condition is more than pairs of equal columns (§2.4). */
   readonly pairsComplete?: false;
   readonly cardinality?: RelationCardinality;
-  /** How many rows each end has for one row of the other end (§2.5); an end the files do not declare is absent. */
+  /** How many rows each end has for one row of the other end (§2.5); an end that neither the files nor a default gives is absent. */
   readonly ends?: { readonly source?: RelationEnd; readonly target?: RelationEnd };
   /** The relation's columns are part of the source's key (§2.5). */
   readonly identifying?: true;
@@ -418,7 +418,7 @@ export function endText(min: number | undefined, max: number | '*'): string {
 
 const relationEnd = (min: number | undefined, max: number | '*'): RelationEnd => ({ ...(min !== undefined ? { min } : {}), max, text: endText(min, max) });
 
-/** The cardinality at both ends of a relation, from what its files declare (§2.5). */
+/** The cardinality at both ends of a relation, from what its files declare and the defaults of CDS and SQL (§2.5). */
 function relationEnds(
   kind: RelationKind,
   cardinality: RelationCardinality | undefined,
@@ -434,15 +434,13 @@ function relationEnds(
     const unique = !!sourceColumns?.length && (from.keys ?? []).some((k) => k.length > 0 && k.every((c) => sourceColumns.includes(c)));
     return { source: relationEnd(0, unique ? 1 : '*'), target: relationEnd(required ? 1 : 0, 1) };
   }
+  // SQL without a join cardinality is MANY TO MANY
+  if (!cardinality && !from.cds) return { source: relationEnd(undefined, '*'), target: relationEnd(undefined, '*') };
   // CDS writes no minimum as 0 and no brackets as [0..1]; SQL associations declare no minimum; a key element is never null
   const cdsMin = key ? 1 : from.cds ? 0 : undefined;
   return {
     ...(cardinality?.sourceMax !== undefined ? { source: relationEnd(undefined, cardinality.sourceMax) } : {}),
-    ...(cardinality
-      ? { target: relationEnd(cardinality.targetMin ?? cdsMin, cardinality.targetMax) }
-      : from.cds
-        ? { target: relationEnd(key ? 1 : 0, 1) }
-        : {}),
+    target: cardinality ? relationEnd(cardinality.targetMin ?? cdsMin, cardinality.targetMax) : relationEnd(cdsMin, 1),
   };
 }
 
