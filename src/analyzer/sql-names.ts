@@ -98,6 +98,17 @@ const isNamedKind = (w: string): boolean => DROP_NAME_NOUNS.has(w) || /^(?:CLASS
 /** A statement may start after `t`. */
 const startsAfter = (t: Token | undefined): boolean => !t || t.text === ';' || COMPOUND_BOUNDARY_PREV_WORDS.has(up(t));
 
+/** `FOR UPDATE`, `FOR JSON`, `FOR SYSTEM_TIME AS OF ...`: words that `FOR` takes in a query, not in `END FOR`. */
+const QUERY_FOR = /^(?:UPDATE|SHARE|JSON|XML|SYSTEM_TIME|APPLICATION_TIME)$/;
+
+/** The block of an `SQL FUNCTION`, with what the reader knew of the query around it. */
+interface EmbeddedBlock {
+  readonly levels: Level[];
+  readonly queries: Set<string>;
+  /** Open `BEGIN` and `CASE` of the block, itself included. */
+  depth: number;
+}
+
 class NameReader {
   readonly names = new Map<number, SqlNameRole>();
   readonly objects: SqlObjectName[] = [];
@@ -105,7 +116,11 @@ class NameReader {
   /** Index of the `(` of a list of column names or definitions that the tokens before it announce. */
   private listAt = -1;
   /** The `WITH` queries of the statement, normalized. */
-  private readonly queries = new Set<string>();
+  private queries = new Set<string>();
+  /** `SQL FUNCTION` was read as a table reference: the next `BEGIN` opens its block. */
+  private embedded = false;
+  /** The open blocks of `SQL FUNCTION`, innermost last. */
+  private readonly blocks: EmbeddedBlock[] = [];
   /** The statement grants or revokes: `TO` and `FROM` take users and roles. */
   private grants = false;
 
@@ -136,7 +151,9 @@ class NameReader {
         this.listAt = -1;
         this.queries.clear();
         this.grants = false;
-      } else if (t.text === '(') this.open(k);
+        this.embedded = false;
+      } else if (this.blockEdge(k)) continue;
+      else if (t.text === '(') this.open(k);
       else if (t.text === ')') {
         if (this.levels.length > 1) this.levels.pop();
         const top = this.top();
@@ -153,6 +170,39 @@ class NameReader {
         if (this.top().changed && code[k + 1]?.text === '(') this.listAt = k + 1;
       }
     }
+  }
+
+  /**
+   * The `BEGIN` at `k` opens the block of an `SQL FUNCTION`, or the `END` at `k` closes it: the reader leaves the query
+   * around the block, or goes on with it. An alias may follow the `END`.
+   */
+  private blockEdge(k: number): boolean {
+    const { code, blocks } = this;
+    const w = up(code[k]);
+    if ((w !== 'BEGIN' && w !== 'CASE' && w !== 'END') || code[k - 1]?.text === '.') return false;
+    if (w === 'BEGIN' && this.embedded) {
+      this.embedded = false;
+      blocks.push({ levels: this.levels, queries: this.queries, depth: 1 });
+      this.levels = [level('other')];
+      this.queries = new Set();
+      return true;
+    }
+    const block = blocks[blocks.length - 1];
+    if (!block) return false;
+    if (w !== 'END') {
+      // `END CASE`
+      if (w === 'BEGIN' || up(code[k - 1]) !== 'END') block.depth++;
+      return false;
+    }
+    const next = up(code[k + 1]);
+    if (/^(?:IF|WHILE|LOOP)$/.test(next) || (next === 'FOR' && !QUERY_FOR.test(up(code[k + 2])))) return false;
+    if (--block.depth > 0) return false;
+    blocks.pop();
+    this.levels = block.levels;
+    this.queries = block.queries;
+    this.listAt = -1;
+    this.top().itemEnd = k;
+    return true;
   }
 
   private isVariable(k: number): boolean {
@@ -328,11 +378,11 @@ class NameReader {
     return code[k].type === 'word' ? this.keyword(k, up(code[k]), top) : k;
   }
 
-  /** `<label>: BEGIN`, `END <label>;` */
+  /** `<label>: BEGIN`, `END <label>;`; the word after the `END` of an `SQL FUNCTION` is an alias. */
   private isBlockLabel(k: number): boolean {
     const { code } = this;
     if (code[k + 1]?.text === ':') return /^(?:BEGIN|LOOP|WHILE|FOR)$/.test(up(code[k + 2]));
-    return code[k + 1]?.text === ';' && up(code[k - 1]) === 'END' && this.top().cases === 0 && !/^(?:IF|LOOP|WHILE|FOR|CASE)$/.test(up(code[k]));
+    return code[k + 1]?.text === ';' && up(code[k - 1]) === 'END' && this.top().itemEnd !== k - 1 && this.top().cases === 0 && !/^(?:IF|LOOP|WHILE|FOR|CASE)$/.test(up(code[k]));
   }
 
   /** `<part>.<part>` outside an object position: a column with its qualifier, a sequence value, or a function. */
@@ -415,6 +465,10 @@ class NameReader {
     const { changed } = top;
     top.item = false;
     top.changed = false;
+    if (last === k && w === 'SQL' && up(code[k + 1]) === 'FUNCTION' && (code[k + 2]?.text === '(' || up(code[k + 2]) === 'RETURNS')) {
+      this.embedded = true;
+      return k + 1;
+    }
     if (last === k && RESERVED.has(w)) return -1;
     const call = code[this.objectEnd(last) + 1]?.text === '(' && !changed;
     // `FROM JSON_TABLE(...)`, `FROM SYS.F(...)`

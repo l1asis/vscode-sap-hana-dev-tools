@@ -913,7 +913,14 @@ function dropParserOwnedHeuristics(
     if (o.kind === 'stop' && o.end < codeTokens.length) stoppedEnds.add(baseOffset + codeTokens[o.end].start);
     const last = Math.min(o.kind === 'stop' ? o.stopTok : o.end - 1, codeTokens.length - 1);
     if (last < o.start || (last === o.start && !o.handlerBody)) continue;
-    owned.push(span(o.handlerBody ? o.start : o.start + 1, last));
+    // The statements of a nested block have outcomes of their own
+    let from = o.handlerBody ? o.start : o.start + 1;
+    for (const [a, b] of o.nested) {
+      if (a > last) break;
+      if (a > from) owned.push(span(from, a - 1));
+      from = b;
+    }
+    if (from <= last) owned.push(span(from, last));
     for (const [a, b] of o.skipped) if (b > a) holes.push(span(a, Math.min(b, codeTokens.length) - 1));
   }
   const inside = (ranges: ReadonlyArray<readonly [number, number]>, at: number): boolean => ranges.some(([a, b]) => at >= a && at < b);
