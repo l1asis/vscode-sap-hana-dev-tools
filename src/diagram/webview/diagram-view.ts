@@ -1081,7 +1081,16 @@ interface DrawnBox {
   // the selection tools follow the box that has the focus
   canvas.addEventListener('focusout', () => window.setTimeout(showTools, 0));
 
+  /** Ctrl or Cmd with A; by its key code too, as VS Code finds the shortcut in a layout without Latin letters. */
+  const isSelectAll = (e: KeyboardEvent): boolean =>
+    (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.key.toLowerCase() === 'a' || e.keyCode === 65);
+
   canvas.addEventListener('keydown', (e) => {
+    // Select All: every shown box in Arrange mode, nothing in View mode; the listener of the document ends the event (§4.6)
+    if (isSelectAll(e)) {
+      if (arranging()) pick(drawnFrames(), { all: true });
+      return;
+    }
     const target = e.target as Element;
     const id = target.getAttribute('data-id') && boxes.has(target.getAttribute('data-id')!) ? target.getAttribute('data-id')! : undefined;
     const arrows: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
@@ -1141,12 +1150,6 @@ interface DrawnBox {
         edit({ kind: 'renameGroup', name });
         break;
       }
-      case 'a':
-      case 'A':
-        // Select All: every shown box in Arrange mode, nothing in View mode; never the text of the page (§4.6)
-        if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
-        if (arrange) pick(drawnFrames(), { all: true });
-        break;
       case 'Escape':
         clearSelection();
         break;
@@ -1168,6 +1171,14 @@ interface DrawnBox {
   });
 
   document.addEventListener('keydown', (e) => {
+    const active = document.activeElement;
+    // Select All selects text in a text field alone (§4.6). VS Code listens on the window and runs its own Select All on
+    // the whole page, also for a cancelled event: it must not get this one
+    if (isSelectAll(e) && !(active?.tagName === 'INPUT' && (active as HTMLInputElement).type !== 'checkbox')) {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     const inInput = document.activeElement?.tagName === 'INPUT' || document.activeElement?.tagName === 'SELECT';
     if (e.key === '/' && !inInput) {
       e.preventDefault();

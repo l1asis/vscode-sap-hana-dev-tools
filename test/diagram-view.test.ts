@@ -169,6 +169,10 @@ let serialized: FakeElement | undefined;
 /** Three boxes, `A` alone in group `G`, drawn by the script; the view starts at 0, 0 at 100 %. */
 async function openPage(worker?: typeof FakeWorker): Promise<{
   byId: (id: string) => FakeElement;
+  /** The document, between the canvas and the window. */
+  document: FakeElement & { activeElement: FakeElement | null };
+  /** How many key presses reached the window, where VS Code listens. */
+  keysAtWindow: () => number;
   box: (id: string) => FakeElement;
   group: () => FakeElement;
   edits: () => DiagramEdit[];
@@ -209,6 +213,16 @@ async function openPage(worker?: typeof FakeWorker): Promise<{
   let cleared = 0;
   let resized: () => void = () => undefined;
   const page = new FakeElement();
+  let keysAtWindow = 0;
+  const document = Object.assign(new FakeElement(), {
+    body: new FakeElement(),
+    activeElement: null as FakeElement | null,
+    getElementById: byId,
+    createElement: () => new FakeElement(),
+    createElementNS: (_: string, tag: string) => new FakeElement(tag),
+  });
+  document.parent = page;
+  byId('canvas').parent = document;
   const context: Record<string, unknown> = {
     exports: {},
     databaseDiagramLayout: { layout, boxFrames, pickBoxes, anchoredView, columnPort },
@@ -238,13 +252,7 @@ async function openPage(worker?: typeof FakeWorker): Promise<{
       }
     },
     CSS: { escape: (s: string) => s },
-    document: Object.assign(new FakeElement(), {
-      body: new FakeElement(),
-      activeElement: null,
-      getElementById: byId,
-      createElement: () => new FakeElement(),
-      createElementNS: (_: string, tag: string) => new FakeElement(tag),
-    }),
+    document,
     window: Object.assign(page, {
       getSelection: () => ({ removeAllRanges: () => void cleared++ }),
       setTimeout: () => 0,
@@ -253,6 +261,7 @@ async function openPage(worker?: typeof FakeWorker): Promise<{
   };
   byId('auto-layout').title = 'Lay out again';
   vm.runInNewContext(fs.readFileSync(SCRIPT, 'utf8'), context, { filename: SCRIPT });
+  page.addEventListener('keydown', () => void keysAtWindow++);
   const message: Extract<ToWebview, { type: 'diagram' }> = {
     type: 'diagram',
     diagram: {
@@ -277,6 +286,8 @@ async function openPage(worker?: typeof FakeWorker): Promise<{
   assert.equal(byId('nodes').children.length, 3, 'the diagram is drawn');
   return {
     byId,
+    document,
+    keysAtWindow: () => keysAtWindow,
     box: (id) => byId('nodes').querySelector(`[data-id="${id}"]`)!,
     group: () => byId('groups').querySelector('.diagram-group')!,
     edits: () => posted.flatMap((m) => (m.type === 'edit' ? [m.edit] : [])),
@@ -305,18 +316,37 @@ test('text selection: a press of the main button clears it, and the drag of sele
 });
 
 test('text selection: Ctrl/Cmd+A on the diagram never selects text, and selects the boxes in Arrange mode alone', async () => {
-  const { byId } = await openPage();
+  const { byId, keysAtWindow } = await openPage();
   const canvas = byId('canvas');
   const selected = (): number => byId('nodes').querySelectorAll('.selected').length;
   for (const mod of ['ctrlKey', 'metaKey']) {
     assert.equal(canvas.send('keydown', { key: 'a', [mod]: true }).defaultPrevented, true, `View, ${mod}`);
     assert.equal(selected(), 0);
   }
+  assert.equal(keysAtWindow(), 0, 'VS Code does not get it');
   assert.equal(canvas.send('keydown', { key: 'a' }).defaultPrevented, false, 'the letter alone');
   assert.equal(canvas.send('keydown', { key: 'a', ctrlKey: true, altKey: true }).defaultPrevented, false, 'another shortcut');
+  assert.equal(keysAtWindow(), 2, 'VS Code gets other keys');
   byId('mode-arrange').send('click');
   assert.equal(canvas.send('keydown', { key: 'a', ctrlKey: true }).defaultPrevented, true, 'Arrange');
   assert.equal(selected(), 3);
+  canvas.send('keydown', { key: 'Escape' });
+  assert.equal(selected(), 0);
+  assert.equal(canvas.send('keydown', { key: 'ф', keyCode: 65, ctrlKey: true }).defaultPrevented, true, 'a layout without Latin letters');
+  assert.equal(selected(), 3);
+  assert.equal(keysAtWindow(), 3, 'Escape alone');
+});
+
+test('text selection: Ctrl/Cmd+A in the toolbar is left to a text field alone', async () => {
+  const { document, keysAtWindow } = await openPage();
+  const press = (tag: string, type: string): boolean => {
+    document.activeElement = Object.assign(new FakeElement(tag), { type });
+    return document.send('keydown', { key: 'a', ctrlKey: true }).defaultPrevented;
+  };
+  for (const [tag, type] of [['BUTTON', 'submit'], ['INPUT', 'checkbox'], ['SELECT', 'select-one']]) assert.equal(press(tag, type), true, type);
+  assert.equal(keysAtWindow(), 0);
+  for (const type of ['text', 'search']) assert.equal(press('INPUT', type), false, type);
+  assert.equal(keysAtWindow(), 2);
 });
 
 test('text selection: only the status line and the text fields of the page are selectable', () => {
