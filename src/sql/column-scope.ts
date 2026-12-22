@@ -73,7 +73,13 @@ interface Level {
   readonly with: number;
 }
 
-/** The statement word at `i`, or `''`. A word of a clause (`FOR UPDATE`, `WHEN MATCHED THEN UPDATE SET`) is none. */
+/** Words after the `UPDATE` of a trigger event or a privilege: `AFTER UPDATE OF c ON t`, `GRANT UPDATE ON t`. */
+const NO_UPDATE = /^(?:SET|ON|OF|OR|EXCEPT)$/;
+
+/**
+ * The statement word at `i`, or `''`. A word of a clause (`FOR UPDATE`, `WHEN MATCHED THEN UPDATE SET`), of a trigger
+ * event or a privilege, and the `REPLACE` of `CREATE OR REPLACE` are none.
+ */
 function statementWord(code: readonly Token[], i: number): string {
   const w = up(code[i]);
   const next = code[i + 1];
@@ -83,14 +89,14 @@ function statementWord(code: readonly Token[], i: number): string {
     case 'MERGE':
       return up(next) === 'INTO' ? w : '';
     case 'UPDATE':
-      return up(code[i - 1]) !== 'FOR' && up(next) !== 'SET' && (next?.type === 'var' || next?.text === ':' || isName(next)) ? w : '';
+      return up(code[i - 1]) !== 'FOR' && !NO_UPDATE.test(up(next)) && (next?.type === 'var' || next?.text === ':' || isName(next)) ? w : '';
     case 'DELETE':
       return up(next) === 'FROM' || up(next) === 'HISTORY' ? w : '';
     case 'INSERT':
       return up(next) === 'INTO' ? w : '';
     case 'UPSERT':
     case 'REPLACE':
-      return isName(next) ? w : '';
+      return isName(next) && up(code[i - 1]) !== 'OR' ? w : '';
     default:
       return '';
   }
@@ -168,6 +174,10 @@ function endOf(code: readonly Token[], i: number): number {
 function firstOf(code: readonly Token[], a: number, b: number, words: readonly string[]): number {
   return Math.min(b, ...words.map((w) => findTop(code, a, b, w)).filter((i) => i >= 0));
 }
+
+/** `true` when the token at `i` may follow the alias of the changed table of a DML statement. */
+export const followsTarget = (code: readonly Token[], i: number): boolean =>
+  !code[i] || /^[;()]$/.test(code[i].text) || AFTER_TARGET.includes(up(code[i]));
 
 /** The words after the changed table, and after the tables of `FROM` and `USING`, of a DML statement. */
 const AFTER_TARGET = ['FROM', 'SET', 'WHERE', 'USING', 'VALUES', 'SELECT', 'WITH'];

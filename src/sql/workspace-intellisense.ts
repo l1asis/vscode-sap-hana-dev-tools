@@ -4,9 +4,9 @@
  */
 import { RESERVED } from '../formatter/keywords';
 import { tokenize, type Token } from '../formatter/tokenizer';
-import { NON_ALIAS } from '../analyzer/keyword-sets';
+import { isTableAlias } from '../analyzer/query-shape';
 import { CDS_LANGUAGES } from '../analyzer/cds-columns';
-import type { ResultColumn, SystemViewReader } from '../analyzer/query-columns';
+import type { QueryCte, QuerySource, ResultColumn, ResultColumns, SystemViewReader } from '../analyzer/query-columns';
 import {
   fullNameOf,
   normalizeNamePart,
@@ -27,6 +27,7 @@ import {
   columnNamed,
   columnPlaceAt,
   databaseObject,
+  followsTarget,
   qualifiedSource,
   readerFor,
   takesSequenceValue,
@@ -183,6 +184,9 @@ interface Relation {
   readonly ref: ObjectReference;
   readonly call: boolean;
   readonly changed: boolean;
+  /** An item of a `FROM` clause, or the table of an `INSERT INTO`: what follows the name may be an alias. */
+  readonly aliasable: boolean;
+  readonly source: QuerySource;
 }
 
 /** `true` when the table after the token `k` is one that the statement changes. */
@@ -190,7 +194,8 @@ const changesAfter = (stmt: readonly Token[], k: number): boolean =>
   /^(?:UPDATE|INTO|UPSERT|TABLE)$/.test(up(stmt[k])) || (up(stmt[k]) === 'FROM' && /^(?:DELETE|HISTORY)$/.test(up(stmt[k - 1])));
 
 /** Aliases and names of the table references of a statement (§6.3), normalized -> reference. */
-function relationsOf(stmt: readonly Token[]): { aliases: Map<string, Relation>; names: Map<string, Relation> } {
+function relationsOf(stmt: readonly Token[]): { all: Relation[]; aliases: Map<string, Relation>; names: Map<string, Relation> } {
+  const all: Relation[] = [];
   const aliases = new Map<string, Relation>();
   const names = new Map<string, Relation>();
   for (let k = 0; k < stmt.length; k++) {
@@ -199,7 +204,6 @@ function relationsOf(stmt: readonly Token[]): { aliases: Map<string, Relation>; 
     const ref = refOf(parts);
     let j = k + parts.length * 2 - 1;
     const call = stmt[j]?.text === '(';
-    const relation = { ref, call, changed: changesAfter(stmt, k - 1) };
     if (call) {
       let depth = 0;
       for (; j < stmt.length; j++) {
@@ -209,16 +213,18 @@ function relationsOf(stmt: readonly Token[]): { aliases: Map<string, Relation>; 
       j++;
     }
     if (up(stmt[j]) === 'AS') j++;
-    const alias = stmt[j];
-    if (isName(alias) && !(alias.type === 'word' && (RESERVED.has(up(alias)) || NON_ALIAS.has(up(alias))))) {
-      aliases.set(normalizeNamePart(alias.text), relation);
-    }
+    const alias = isTableAlias(stmt, j) ? stmt[j] : undefined;
+    const name = alias ? normalizeNamePart(alias.text) : ref.name;
+    const source: QuerySource = { ref, name, ...(alias ? { alias: { start: alias.start, end: alias.end } } : {}), ...(call ? { call } : {}) };
+    const relation: Relation = { ref, call, changed: changesAfter(stmt, k - 1), aliasable: /^(?:FROM|JOIN|)$/.test(up(stmt[k - 1])) || (up(stmt[k - 1]) === 'INTO' && up(stmt[k - 2]) === 'INSERT'), source };
+    all.push(relation);
+    if (alias) aliases.set(name, relation);
     if (!names.has(ref.name)) names.set(ref.name, relation);
-    const { name } = splitLast(ref.name);
-    if (!names.has(name)) names.set(name, relation);
+    const { name: last } = splitLast(ref.name);
+    if (!names.has(last)) names.set(last, relation);
     k = j;
   }
-  return { aliases, names };
+  return { all, aliases, names };
 }
 
 const splitLast = (full: string): { name: string } => {
@@ -230,8 +236,11 @@ const splitLast = (full: string): { name: string } => {
 function qualifierSource(index: SchemaIndex, stmt: readonly Token[], qualifier: string, systemView: SystemViewReader | undefined): VisibleSource | undefined {
   const { aliases, names } = relationsOf(stmt);
   const relation = aliases.get(qualifier) ?? names.get(qualifier);
-  return relation && objectSource(index, relation.ref, relation.call ? undefined : systemView, !relation.changed);
+  return relation && relationSource(index, relation, systemView);
 }
+
+const relationSource = (index: SchemaIndex, { ref, call, changed }: Relation, systemView: SystemViewReader | undefined): VisibleSource | undefined =>
+  objectSource(index, ref, call ? undefined : systemView, !changed);
 
 /** What `ref` names, with its columns. */
 function objectSource(index: SchemaIndex, ref: ObjectReference, systemView: SystemViewReader | undefined, bare = true): VisibleSource | undefined {
@@ -368,6 +377,15 @@ function resultCard(index: SchemaIndex, c: ResultColumn, source: string): string
   if (c.card) return c.card();
   if (c.origin) return columnCard(index, c.origin.object, c.origin.column);
   return `\`\`\`sql\n${quoteNamePart(c.name)}${c.sqlType ? ` ${c.sqlType}` : ''}\n\`\`\`\n\n_Column of ${source}_`;
+}
+
+/** A list of columns after `head`, as a code block. */
+function resultBlock(head: string, { columns, complete }: ResultColumns): string {
+  const named = columns.filter((c) => c.name !== '');
+  const all = complete && named.length === columns.length;
+  const lines = named.map((c, i) => columnLine({ name: c.name, type: c.sqlType || c.type, key: false, notNull: false }, all && i === named.length - 1));
+  if (!all) lines.push('  -- more columns not listed');
+  return `\`\`\`sql\n${head} (\n${lines.join('\n')}\n)\n\`\`\``;
 }
 
 // ---- completion (§6.2) ---------------------------------------------------------------------------------------------
@@ -779,6 +797,17 @@ export function workspaceTargetAt(text: string, offset: number, index: SchemaInd
   return new WorkspaceTargets(text, index, systemView).at(offset);
 }
 
+/** An alias, or a table name that qualifies a column, and the table reference that it stands for (§6.4). */
+interface AliasTarget {
+  /** `declaration` and `use` of an alias; `name`: the name of the table itself. */
+  readonly role: 'declaration' | 'use' | 'name';
+  readonly source: VisibleSource;
+  /** The `WITH` query that the reference names. */
+  readonly cte?: QueryCte;
+  readonly start: number;
+  readonly end: number;
+}
+
 /** {@link workspaceTargetAt} for many offsets of one text: it is read once. */
 export class WorkspaceTargets {
   readonly code: readonly Token[];
@@ -865,6 +894,68 @@ export class WorkspaceTargets {
     const object = index.lookup(ref)[0];
     return object ? { type: 'object', object, ref, start: tok.start, end: tok.end } : null;
   }
+
+  /** The alias or qualifier under `offset` (§6.4), or `null`. */
+  aliasAt(offset: number): AliasTarget | null {
+    const { code, index, systemView } = this;
+    const k = this.nameAt(offset);
+    if (k < 0 || (code[k - 1]?.text === ':' && code[k - 1].end === code[k].start)) return null;
+    const tok = code[k];
+    const { first, parts } = refAround(code, k);
+    const at = (k - first) / 2;
+    const name = normalizeNamePart(tok.text);
+    const place = columnPlaceAt(code, k, false);
+    const scopes = place ? visibleSources(place, index, this.variables(), tok.start, systemView) : [];
+    const target = (role: AliasTarget['role'], source: VisibleSource): AliasTarget => {
+      const { ref } = source.source;
+      const cte = ref && ref.schema === undefined ? place?.ctes.filter((c) => c.name === ref.name).pop() : undefined;
+      return { role, source, ...(cte ? { cte } : {}), start: tok.start, end: tok.end };
+    };
+    const others = (): ReturnType<typeof relationsOf> => relationsOf(statementAt(code, tok.start));
+    const read = (relation: Relation): VisibleSource => ({ ...relationSource(index, relation, systemView), source: relation.source });
+
+    if (code[k + 1]?.text !== '.') {
+      if (parts.length > 1) return null;
+      const declares = ({ source }: { readonly source: QuerySource }): boolean => source.alias?.start === tok.start;
+      const visible = scopes.flat().find(declares);
+      const listed = others().all.find(declares);
+      // the changed table itself, not the item of `FROM` that it names
+      const changes = visible && place!.scopes.some((s) => s.changed === visible.source) && listed?.changed !== false;
+      // `UPDATE t RENAME $.a TO $.b`
+      if (changes && !followsTarget(code, k + 1)) return null;
+      if (visible) return target('declaration', visible);
+      // `UPDATE c SET ... FROM customers c`
+      const updates = up(code[k - 1]) === 'UPDATE' || (up(code[k - 2]) === 'TOP' && up(code[k - 3]) === 'UPDATE');
+      const changed = updates ? scopes[0]?.find((v) => v.source === place!.scopes[0].changed) : undefined;
+      if (changed?.source.alias && changed.source.name === name) return target('use', changed);
+      // outside a query and `INSERT INTO`, a word after a name is none: `ALTER TABLE t ADD`, `IMPORT FROM CSV FILE`
+      const declared = listed?.aliasable && (listed.changed ? followsTarget(code, k + 1) : place !== null);
+      return listed && declared ? target('declaration', read(listed)) : null;
+    }
+
+    // `FROM <schema>.<name>`, `<schema>.<function>(`, `<sequence>.NEXTVAL`
+    const position = objectPositionAt(code, first);
+    if (at > 1 || (position !== null && position !== 'type')) return null;
+    if (at === 0 && parts.length === 2 && code[first + 3]?.text === '(') return null;
+    if (SEQUENCE_VALUE.test(up(code[k + 2])) && isSequence(index, refOf(parts.slice(0, at + 1)))) return null;
+    if (at === 1) {
+      const schema = normalizeNamePart(parts[0].text);
+      const named = scopes.flat().find(({ source }) => !source.alias && source.ref?.schema === schema && source.ref.name === name);
+      return named ? target('name', named) : null;
+    }
+    const role = ({ alias, name: called }: QuerySource): AliasTarget['role'] => (alias && called === name ? 'use' : 'name');
+    const visible = qualifiedSource(scopes, name);
+    if (visible) return target(role(visible.source), visible);
+    const { aliases, names } = others();
+    const relation = aliases.get(name) ?? names.get(name);
+    return relation ? target(role(relation.source), read(relation)) : null;
+  }
+
+  /** The table variable whose reference starts at `start`, as the text writes it: `:lt`, `:"Lt"`. */
+  variableText(start: number): string {
+    const k = this.code.findIndex((t) => t.start === start);
+    return this.code[k].text === ':' ? `:${this.code[k + 1].text}` : this.code[k].text;
+  }
 }
 
 /** The column that the name at `k` reads without a qualifier (§6.4), or `undefined`. */
@@ -894,7 +985,37 @@ export interface WorkspaceHover {
   readonly end: number;
 }
 
+/** The card of an alias or a qualifier (§6.4), or `null` when nothing is known of what it stands for. */
+function aliasCard(targets: WorkspaceTargets, index: SchemaIndex, { role, source: { source, view, result }, cte }: AliasTarget, systemView: SystemViewReader | undefined): string | null {
+  const { ref, builtin, variable, query } = source;
+  const parts: string[] = [];
+  if (role !== 'name') {
+    const name = ref ? `${ref.schema !== undefined ? `${quoteNamePart(ref.schema)}.` : ''}${quoteNamePart(ref.name)}` : builtin;
+    const of = name ?? (variable !== undefined ? `\`${targets.variableText(variable)}\`` : query ? 'a derived table' : undefined);
+    if (of === undefined) return null;
+    parts.push(`_Alias of ${of}_`);
+  }
+  const object = ref && !cte ? index.lookup(ref)[0] : undefined;
+  if (object) parts.push(objectCard(index, object, systemView));
+  else if (view) parts.push(view.card());
+  else if (result && result.columns.length > 0 && (role !== 'name' || cte)) {
+    parts.push(resultBlock(cte ? `WITH ${quoteNamePart(cte.name)}` : 'TABLE', result));
+    if (role === 'name') parts.push('_Query of the WITH clause_');
+  }
+  return parts.length > 0 ? parts.join('\n\n') : null;
+}
+
+/** The hover of an alias, or of a table name that qualifies a column (§6.4). */
+export function getAliasHover(text: string, offset: number, index: SchemaIndex, systemView?: SystemViewReader): WorkspaceHover | null {
+  const targets = new WorkspaceTargets(text, index, systemView);
+  const alias = targets.aliasAt(offset);
+  const markdown = alias && aliasCard(targets, index, alias, systemView);
+  return alias && markdown ? { markdown, start: alias.start, end: alias.end } : null;
+}
+
 export function getWorkspaceHover(text: string, offset: number, index: SchemaIndex, systemView?: SystemViewReader): WorkspaceHover | null {
+  const alias = getAliasHover(text, offset, index, systemView);
+  if (alias) return alias;
   const target = workspaceTargetAt(text, offset, index, systemView);
   if (!target) return null;
   const markdown =
@@ -915,9 +1036,20 @@ export interface WorkspaceLocation {
 
 export const nameLocation = (o: IndexedObject): WorkspaceLocation => ({ file: o.file, start: o.nameStart, end: o.nameEnd });
 
-/** Where the object or column under `offset` is defined (§6.6). */
+/** Where an alias is declared; from the declaration and from a table name, what the reference names (§6.6). */
+function aliasLocations(index: SchemaIndex, { role, source: { source }, cte, start, end }: AliasTarget): WorkspaceLocation[] {
+  if (role === 'use') return [{ start: source.alias!.start, end: source.alias!.end }];
+  if (cte) return [{ start: cte.start!, end: cte.end! }];
+  const found = source.ref ? objectLocations(index, index.lookup(source.ref)) : [];
+  return found.length > 0 || role === 'name' ? found : [{ start, end }];
+}
+
+/** Where the object, column or alias under `offset` is defined (§6.6). */
 export function findWorkspaceDefinitions(text: string, offset: number, index: SchemaIndex): WorkspaceLocation[] {
-  const target = workspaceTargetAt(text, offset, index);
+  const targets = new WorkspaceTargets(text, index);
+  const alias = targets.aliasAt(offset);
+  if (alias) return aliasLocations(index, alias);
+  const target = targets.at(offset);
   if (!target) return [];
   if (target.type === 'result') {
     const { start, end } = target.column;

@@ -24,6 +24,10 @@ const PERIOD = /^(?:SYSTEM_TIME|APPLICATION_TIME)$/;
 
 export const isAlias = (t: Token | undefined): t is Token => isName(t) && !(t.type === 'word' && (RESERVED.has(up(t)) || NON_ALIAS.has(up(t))));
 
+/** `true` when the token at `i` is the alias of a table; `t AS OF UTCTIMESTAMP ...` reads an earlier state of `t`. */
+export const isTableAlias = (code: readonly Token[], i: number): boolean =>
+  isAlias(code[i]) && !(up(code[i]) === 'OF' && up(code[i - 1]) === 'AS' && /^(?:UTCTIMESTAMP|COMMIT)$/.test(up(code[i + 1])));
+
 /** A word that ends a `FROM` clause: also `SET` of an `UPDATE`, whose `FROM` comes first. */
 export function endsFrom(code: readonly Token[], i: number): boolean {
   const w = up(code[i]);
@@ -91,6 +95,8 @@ export function readCtes(code: readonly Token[], i: number, end: number): Read<{
     if (close >= end) return { value: { ctes, closed: false }, next: as };
     ctes.push({
       name: normalizeNamePart(name.text),
+      start: name.start,
+      end: name.end,
       ...(list ? { columns: list } : {}),
       query: readQuery(code, as + 2, close) ?? { branches: [{ items: [], sources: [], document: true }] },
     });
@@ -236,12 +242,12 @@ export function fromSources(code: readonly Token[], a: number, b: number): Query
 }
 
 /** The alias at `i` with its column list. */
-function readAlias(code: readonly Token[], i: number, end: number): Pick<QuerySource, 'name' | 'written' | 'columns'> {
+function readAlias(code: readonly Token[], i: number, end: number): Pick<QuerySource, 'name' | 'written' | 'alias' | 'columns'> {
   const at = up(code[i]) === 'AS' ? i + 1 : i;
   const alias = at < end ? code[at] : undefined;
-  if (!isAlias(alias)) return {};
+  if (!alias || !isTableAlias(code, at)) return {};
   const columns = at + 1 < end && code[at + 1].text === '(' ? nameList(code, at + 1) : undefined;
-  return { name: normalizeNamePart(alias.text), written: alias.text, ...(columns ? { columns } : {}) };
+  return { name: normalizeNamePart(alias.text), written: alias.text, alias: { start: alias.start, end: alias.end }, ...(columns ? { columns } : {}) };
 }
 
 /** The table reference at `s`, before `end`: one item, or the items of a parenthesized join. */
@@ -270,15 +276,20 @@ export function readSource(code: readonly Token[], s: number, end: number): Quer
   const name = readName(code, first)!;
   let j = name.next;
   let known = true;
+  let builtin: string | undefined;
   const call = j < end && code[j].text === '(';
   if (call) {
     const bare = name.schema === undefined ? t.type === 'word' : name.schema === 'SYS';
-    if (bare && (SYS_FUNCTIONS.has(name.full) || HIERARCHY_CLAUSE_FUNCTIONS.has(name.full))) known = false;
+    if (bare && (SYS_FUNCTIONS.has(name.full) || HIERARCHY_CLAUSE_FUNCTIONS.has(name.full))) {
+      known = false;
+      builtin = name.full;
+    }
     j = closeOf(code, j) + 1;
   }
   // `t[<condition>]:<association>`: the target of the association
   if (j < end && (code[j].text === '[' || code[j].text === ':' || code[j].type === 'var')) {
     known = false;
+    builtin = undefined;
     const as = findTop(code, j, end, 'AS');
     j = as >= 0 ? as : end;
   }
@@ -298,5 +309,5 @@ export function readSource(code: readonly Token[], s: number, end: number): Quer
   // `demo.app::Orders` without quotes is several tokens
   const last = code[name.next - 1];
   const written = last.start === name.start ? last.text : quoteNamePart(name.full);
-  return [{ ...(known ? { ref } : {}), ...(call ? { call } : {}), name: name.full, written, ...alias }];
+  return [{ ...(known ? { ref } : {}), ...(builtin !== undefined ? { builtin } : {}), ...(call ? { call } : {}), name: name.full, written, ...alias }];
 }
