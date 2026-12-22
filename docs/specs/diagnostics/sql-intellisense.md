@@ -1697,3 +1697,79 @@ END;
 - **Setting:** `hanasql.sql.enableIntelliSense`, for the QuickFix and the refactor alike.
 - **Code:** `nameArgumentsActions(text, start, end, diagnosed, kinds, options)` in `src/sql/named-arguments.ts`, without `vscode`; the `CodeActionProvider` is in `src/sql/providers.ts`. The analyzer computes no fix, as for `HANA-PERF-004` (§12.7).
 - **Tests:** `test/named-arguments.test.ts`: a callee of the file and of another file, unknown and ambiguous callees, library members, synonyms, quoted names, too many, too few and empty arguments, defaults, scripts, the QuickFix against the refactor, wrapped and long calls, and the spacing. A changed call has no `HANA-PERF-018` and no `HANA-LINT-410`. `test/host/workspace-index.test.ts`: the provider, over a closed file.
+
+## 17. Folding and Expand Selection `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "SELECT Statement (Data Manipulation)" § Syntax; "Operators" § Operator Precedence
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "Imperative SQLScript Logic"
+
+Folding ranges and the steps of Expand Selection come from the structure of the code instead of its indentation. The languages are those of §1.1. Classic key-value artifacts keep VS Code's folding by indentation.
+
+### 17.1 Decisions
+
+- **Clauses:** a clause of a query or DML statement, a group of parentheses or brackets and a `CASE` expression fold when this hides at least two lines, so that short ones add nothing to the gutter. Blocks, branches, statements and comments fold from one hidden line.
+- **One range per line:** VS Code keeps one folding range per first line. When several start on a line, the one that ends last is given: at the first line of `SELECT ... FROM ...`, the statement folds and not its select list.
+- **The end of a block stays visible:** when the `END` of a block, or the `)` or `END` whose partner stands on the first line of the range, starts its line, the range ends on the line before. Otherwise the last line is hidden too, unless more code than `;` and `,` follows on it.
+- **No setting:** folding is no suggestion, so `hanasql.sql.enableIntelliSense` does not turn it off. VS Code's `editor.folding` does, and `editor.foldingStrategy` `indentation` brings back the folding by indentation.
+
+### 17.2 Folding ranges
+
+| Part | From | To |
+| :--- | :--- | :--- |
+| statement, also a routine, handler, loop or `CASE` statement | its first line | its last line, or before its `END` |
+| `BEGIN ... END` | `BEGIN` | before `END` |
+| branch of an `IF` or `CASE` statement | `IF`, `ELSEIF`, `ELSE`, `WHEN` | before the next branch or the `END` |
+| clause of a query, `INSERT`, `UPDATE`, `UPSERT`, `REPLACE`, `DELETE` or `MERGE`; a query of a set operation | its first word | its last line |
+| parentheses, such as a subquery, a `WITH` query or a column list; brackets; a `CASE` expression | the line that opens it | before the `)`, `]` or `END` |
+| block comment; line comments on consecutive lines (`Comment`) | first line | last line |
+| `-- region` ... `-- endregion`, also `-- #region` (`Region`), nested | the start marker | the end marker |
+| brackets in an R or GraphScript body | the line that opens them | before the closing bracket |
+| version or migration of a `.hdbmigrationtable` file | its `==` line | its last line |
+
+An `IF` statement has no range of its own beside those of its branches. A comment after code on its line and a region marker belong to no run of line comments.
+
+```sql
+CREATE PROCEDURE p_close (IN id INTEGER) AS      -- folds to the line before END
+BEGIN                                            -- the same
+  IF id > 0 THEN                                 -- hides the UPDATE
+    UPDATE orders SET state = 'C'
+      WHERE id = :id;
+  ELSE                                           -- hides the SIGNAL
+    SIGNAL SQL_ERROR_CODE 10001;
+  END IF;
+END;
+```
+
+### 17.3 Damaged code
+
+- A block, loop or `IF` without its `END` has no range, and neither has the statement that it ends. The blocks around it keep theirs: an `END` that closes an enclosing block is left to that block, as in `HANA-SYN-020`. The branches before the last one of such an `IF` are complete and fold.
+- An `END IF`, `END FOR`, `END WHILE` or `END LOOP` without an open block of its kind closes nothing in a `BEGIN` block.
+- A parenthesis without its partner has no range. An open one ends at the `;` of its statement, so that the statements after it keep their ranges.
+- A string, quoted name or block comment without its end has no range, and neither has the statement around it.
+
+### 17.4 Expand Selection
+
+Each step selects the smallest part that contains the selection before it. Parts with the same text are one step.
+
+1. The text inside quotes, then the token with its quotes or `:`.
+2. The qualified name (`o.id`, `"S"."T"`, `:lt.id`), then the call with its arguments and its `OVER (...)`.
+3. The operations around it, by the precedence of the operators: `*` `/`, `+` `-`, `||`, comparisons and predicates, `NOT`, `AND`, `OR`. Operands of one level are one step: `a + b + c`.
+4. The list item with its alias or `<name> =>`, the list, and the parentheses around it. In a `FROM` clause, the join with its condition is a step before the item. In a `CASE` expression, the `WHEN ... THEN ...` is one.
+5. The clause, the query of a set operation, the query.
+6. The statement with its `;`, then with its label and pragmas, the statements of its block or branch, the branch, and the `BEGIN ... END`, up to the routine.
+
+In a comment, the steps are its text, the comment, and the run of line comments, then the parts around it. In an R or GraphScript body, they are the brackets and the body. In a `.hdbmigrationtable` file, the version or migration is the last step before the file.
+
+```sql
+SELECT o.id, SUM(i.price * i.pieces) AS total FROM orders o JOIN items i ON i.order_id = o.id GROUP BY o.id;
+-- from `price`: i.price | i.price * i.pieces | (i.price * i.pieces) | SUM(...) | SUM(...) AS total |
+--               o.id, SUM(...) AS total | SELECT o.id, SUM(...) AS total | the query | the statement
+```
+
+VS Code adds the word at the cursor, the lines and the whole file. Its own steps for brackets are gone once a language has a provider, so step 4 has them.
+
+### 17.5 Implementation and tests
+
+- **Code:** `sqlFoldingRanges(text, languageId)` and `sqlSelectionRanges(text, languageId, offsets)` in `src/sql/sql-structure.ts`, without `vscode`; the providers are in `src/sql/vscode-sql-structure.ts`. Blocks, branches and statements come from the statement walker (`src/analyzer/sql-statements.ts`, hook `onPart`), so that both features and the diagnostics agree on where a statement ends.
+- **Out of scope:** CDS models, OData services and the JSON artifacts.
+- **Tests:** `test/sql-structure.test.ts`: each row of §17.2, nested blocks, code on one line, the visible ends, damaged code, the steps of §17.4, and for every sample file that folding ranges never cross and each step contains the one before. `test/host/sql-structure.test.ts`: both providers, and the folding by indentation of a Classic key-value artifact.
