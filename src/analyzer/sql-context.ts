@@ -1,7 +1,7 @@
 import { type Token } from '../formatter/tokenizer';
 import { parseRoutineHeader } from './sql-header';
 import { findLineNumber } from './sql-order';
-import { opensCompoundAfterMissingSemicolon } from './sql-statements';
+import { opensCompoundAfterMissingSemicolon, sqlFunctionBlocks } from './sql-statements';
 import { joinedValue, staticStringLiterals, staticStringRunEnd } from './string-literals';
 import {
   type AnalyzerDiagnostic,
@@ -850,6 +850,37 @@ export function checkSqlScriptOrderAndContext(opts: SqlContextOptions): void {
     });
   };
 
+  /** The `END` at `endTok` closes `scope`, the body of a table function without a `RETURN` of a table. */
+  const reportMissingReturn = (endTok: Token, scope: BlockScope | undefined): void => {
+    if (
+      scope?.isRoutineRoot &&
+      scope.routine?.kind === 'table_function' &&
+      !scope.routine.isVirtual &&
+      !scope.routine.hasForeignLanguage &&
+      scope.routine.hasExplicitReturns &&
+      !scope.routine.hasSawReturnExpr
+    ) {
+      emitDiag(endTok, 'HANA-SYN-029', `Table UDF body is missing a 'RETURN <query_or_table_var>;' statement.`);
+    }
+  };
+
+  /**
+   * The context of the `SQL FUNCTION` whose header starts at `header` and whose `BEGIN` is at `begin`. It is read-only like
+   * any function, and deterministic when the routine around it is. `RETURNS <name> <type>` returns a scalar.
+   */
+  const embeddedFunctionContext = (header: number, begin: number, outer: RoutineContext | undefined): RoutineContext => {
+    let k = header + 2;
+    if (codeTokens[k]?.text === '(') k = findMatchingParen(codeTokens, k) + 1;
+    const type = k + 1;
+    let afterName = type + 1;
+    while (codeTokens[afterName]?.text === '.') afterName += 2;
+    const isTable = wordUpper(codeTokens[k]) !== 'RETURNS' || wordUpper(codeTokens[type]) === 'TABLE' || afterName >= begin;
+    return createRoutineContext(isTable ? 'table_function' : 'scalar_function', {
+      hasExplicitReturns: true,
+      hasDeterministic: outer?.hasDeterministic,
+    });
+  };
+
   const resetBranchScope = (scope: BlockScope): void => {
     scope.phase = BlockPhase.START;
     scope.terminated = false;
@@ -858,10 +889,43 @@ export function checkSqlScriptOrderAndContext(opts: SqlContextOptions): void {
     scope.seenConditions.clear();
   };
 
+  const embedded = sqlFunctionBlocks(codeTokens);
+  /** The query around each open block of an `SQL FUNCTION`, innermost last. */
+  const queries: Array<{ readonly end: number; readonly scopes: number; readonly parenDepth: number; readonly caseDepth: number }> = [];
+
   let i = 0;
   while (i < codeTokens.length) {
     const tok = codeTokens[i];
     const up = wordUpper(tok);
+
+    // 0. The block of an `SQL FUNCTION` is the body of a table function inside a query. The query goes on after its `END`.
+    const block = embedded.byBegin.get(i);
+    if (block) {
+      queries.push({ end: block.end, scopes: scopeStack.length, parenDepth, caseDepth });
+      parenDepth = 0;
+      caseDepth = 0;
+      const outer = scopeStack[scopeStack.length - 1]?.routine;
+      pushScope('begin', true, embeddedFunctionContext(block.header, i, outer), false, false);
+      atStmtStart = true;
+      i++;
+      continue;
+    }
+    if (embedded.byEnd.has(i)) {
+      // A header scan (`IF ... THEN`) may have passed the `BEGIN` of this block
+      const query = queries[queries.length - 1];
+      if (query?.end !== i) {
+        i++;
+        continue;
+      }
+      queries.pop();
+      reportMissingReturn(tok, scopeStack[query.scopes]);
+      scopeStack.length = query.scopes;
+      ({ parenDepth, caseDepth } = query);
+      atStmtStart = false;
+      i++;
+      continue;
+    }
+
     const prevTok = i > 0 ? codeTokens[i - 1] : undefined;
     const nextTok = codeTokens[i + 1];
     const nextUp = wordUpper(nextTok);
@@ -971,16 +1035,7 @@ export function checkSqlScriptOrderAndContext(opts: SqlContextOptions): void {
             scopeStack.pop();
           }
           const popped = scopeStack.length > 0 ? scopeStack.pop() : undefined;
-          if (
-            popped?.isRoutineRoot &&
-            popped.routine?.kind === 'table_function' &&
-            !popped.routine.isVirtual &&
-            !popped.routine.hasForeignLanguage &&
-            popped.routine.hasExplicitReturns &&
-            !popped.routine.hasSawReturnExpr
-          ) {
-            emitDiag(tok, 'HANA-SYN-029', `Table UDF body is missing a 'RETURN <query_or_table_var>;' statement.`);
-          }
+          reportMissingReturn(tok, popped);
           // After the `END` of a top-level routine or `DO` body a statement starts, also when its `;` is missing
           // (`HANA-SYN-025` item 6a): a `DO BEGIN` there opens its block.
           atStmtStart = scopeStack.length === 0 || scopeStack[scopeStack.length - 1].kind === 'library_root';

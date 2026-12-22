@@ -7,6 +7,7 @@
  */
 import type { Token } from '../formatter/tokenizer';
 import { DML_KEYWORDS } from './keyword-sets';
+import { sqlFunctionBlocks } from './sql-statements';
 
 const up = (t: Token | undefined): string => (t?.type === 'word' ? t.text.toUpperCase() : '');
 
@@ -67,7 +68,11 @@ function stepsOf(code: readonly Token[], begin: number, end: number): Step[] {
     steps.push({ kind, start: code[from].start, end: code[to].end, order: from, path: blocks.map((b) => ({ ...b })) });
   };
 
+  const functions = sqlFunctionBlocks(code);
   for (let i = begin; i <= end && i < code.length; i++) {
+    // The block of an `SQL FUNCTION` reads only, and its `RETURN` does not leave the routine
+    i = functions.byBegin.get(i)?.end ?? i;
+    if (functions.byEnd.has(i)) continue;
     const text = code[i].text;
     if (text === '(') paren++;
     else if (text === ')') paren = Math.max(0, paren - 1);

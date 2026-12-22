@@ -16,6 +16,7 @@ import { tokenize, type Token } from '../formatter/tokenizer';
 import { CE_FUNCTIONS, HEADER_WORDS, TABLE_FUNCTIONS, TABLE_VARIABLE_METHODS } from './keyword-sets';
 import { parseRoutineHeader, type HeaderTransition, type ParsedRoutineHeader } from './sql-header';
 import { isGeneratedRowEnd } from './sql-lexical';
+import { sqlFunctionBlocks } from './sql-statements';
 
 export type SqlScriptSymbolKind =
   | 'parameter'
@@ -366,6 +367,7 @@ export function normalizeSqlScriptName(tok: Token): string {
 
 /** Index of the `END` that closes the `BEGIN` at `beginIdx`, or `code.length` when the body is not closed. */
 export function findBodyEnd(code: readonly Token[], beginIdx: number): number {
+  const functions = sqlFunctionBlocks(code);
   const open: string[] = [];
   for (let j = beginIdx; j < code.length; j++) {
     const t = code[j];
@@ -376,7 +378,7 @@ export function findBodyEnd(code: readonly Token[], beginIdx: number): number {
     } else if (w === 'END' && !isGeneratedRowEnd(code, j)) {
       const n = code[j + 1];
       const nw = n?.type === 'word' ? n.text.toUpperCase() : '';
-      if (/^(?:IF|FOR|WHILE|LOOP)$/.test(nw)) continue;
+      if (/^(?:IF|FOR|WHILE|LOOP)$/.test(nw) && !functions.byEnd.has(j)) continue;
       if (nw === 'CASE') j++;
       open.pop();
       if (open.length === 0) return j;
@@ -503,12 +505,19 @@ class Resolver {
 
   /**
    * First index in `[from, to)` where `stop(k)` holds outside parentheses, brackets and `CASE ... END`, or where
-   * the statement ends (`;`, or an `END` / `ELSE` / `ELSEIF` of the enclosing block when `;` is missing).
+   * the statement ends (`;`, or an `END` / `ELSE` / `ELSEIF` of the enclosing block when `;` is missing). The block of an
+   * `SQL FUNCTION` is part of the statement.
    */
   private findStop(from: number, stop: (k: number) => boolean, to = this.limit + 1): number {
     let depth = 0;
     let caseDepth = 0;
+    const { byBegin } = sqlFunctionBlocks(this.code);
     for (let k = from; k < to; k++) {
+      const block = byBegin.get(k);
+      if (block && block.end < to) {
+        k = block.end;
+        continue;
+      }
       const x = this.text(k);
       const w = this.up(k);
       if (x === '(' || x === '[') depth++;
@@ -1685,6 +1694,11 @@ class Resolver {
     if (symbol && !this.seesCte(k)) this.tableNames.push({ symbol, keyword, start: t.start, end: t.end });
   }
 
+  private isInSqlFunction(k: number): boolean {
+    for (const { begin, end } of sqlFunctionBlocks(this.code).byBegin.values()) if (begin < k && k < end) return true;
+    return false;
+  }
+
   /** A bare name at `k` (§8.3 rows 6, 8, 10); returns the last index used. */
   private bare(k: number, ctx: Context): number {
     const t = this.code[k];
@@ -1729,6 +1743,8 @@ class Resolver {
       return k;
     }
     if (u.includes(':')) return k;
+    // The block of an `SQL FUNCTION` declares its own variables: a bare name in it is no name of the routine for sure
+    if (this.isInSqlFunction(k)) return k;
     const sym = this.lookup(normalizeSqlScriptName(t));
     if (!sym) return k;
     if (next?.type === 'sysvar' && !next.wsBefore) this.record(sym, k, 8, 'definite', 'read');

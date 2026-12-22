@@ -18,7 +18,7 @@ import { analyzeSqlPerformance, declaredArrays, type RoutineParam, type RoutineS
 import { analyzeRowOrder, findSortedResults, type SortedResults } from './sql-order-by';
 import { analyzeCrossProducts } from './sql-cross-product';
 import { namedReturnTableTypeEnd, parseRoutineHeader } from './sql-header';
-import { BLOCK_MODIFIERS } from './sql-statements';
+import { BLOCK_MODIFIERS, sqlFunctionBlocks } from './sql-statements';
 import { joinedValue, staticStringLiterals } from './string-literals';
 import { checkColumnNames } from './sql-column-names';
 import { checkCallArguments } from './sqlscript-calls';
@@ -27,6 +27,7 @@ import { checkFunctionCallArguments } from './sqlscript-function-calls';
 import { checkFunctionArguments } from './sqlscript-functions';
 import { dmlTarget, unhandledCommit } from './sqlscript-commits';
 import { checkTableInserts } from './sqlscript-inserts';
+import { findBodyEnd } from './sqlscript-symbols';
 import { checkReturnedColumns } from './sqlscript-results';
 import { checkTypeNames } from './sqlscript-type-names';
 import { checkValueKinds } from './sqlscript-kinds';
@@ -37,7 +38,6 @@ import { checkVariableColon } from './variable-colon';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
 import { sysBicNameToHdi } from './sys-bic';
 import { checkRProcedures } from './cloud-migration';
-import { isGeneratedRowEnd } from './sql-lexical';
 
 interface IndexedStatement {
   readonly tokens: readonly Token[];
@@ -178,6 +178,7 @@ function handlerHeaderEnd(tokens: readonly Token[], i: number): number {
  */
 function extractStatements(codeTokens: readonly Token[], headerDeclStarts: ReadonlySet<number>): IndexedStatement[] {
   const statements: IndexedStatement[] = [];
+  const functions = sqlFunctionBlocks(codeTokens);
   let cur: Token[] = [];
   let inProcedureHeader = false;
   /** Inside the declaration section between `AS` and the body `BEGIN`. */
@@ -271,6 +272,9 @@ function extractStatements(codeTokens: readonly Token[], headerDeclStarts: Reado
       } else if (w === 'END') {
         if (caseDepth > 0) {
           caseDepth--;
+        } else if (functions.byEnd.has(i)) {
+          // The query goes on after the `END`: `END FOR JSON`, `END WHERE ...`
+          bodyBeginDepth = Math.max(0, bodyBeginDepth - 1);
         } else if (isWord(next, 'FOR') || isWord(next, 'WHILE') || isWord(next, 'LOOP')) {
           loopDepth = Math.max(0, loopDepth - 1);
         } else if (isWord(next, 'IF')) {
@@ -517,24 +521,7 @@ function findProcedureHeaders(codeTokens: readonly Token[], text: string): Proce
 
     let bodyEndIdx = codeTokens.length - 1;
     if (bodyBeginIdx >= 0) {
-      // `END` closes the innermost open `BEGIN` or `CASE` (expression `CASE ... END`, statement
-      // `CASE ... END CASE`); `END IF` / `END FOR` / `END WHILE` / `END LOOP` close nothing tracked here.
-      const open: ('BEGIN' | 'CASE')[] = [];
-      for (let j = bodyBeginIdx; j < codeTokens.length; j++) {
-        const uw = codeTokens[j].type === 'word' ? upper(codeTokens[j]) : '';
-        const nxt = codeTokens[j + 1];
-        if (uw === 'CASE' || uw === 'BEGIN') {
-          open.push(uw);
-        } else if (uw === 'END' && !isGeneratedRowEnd(codeTokens, j)) {
-          if (isWord(nxt, 'IF') || isWord(nxt, 'FOR') || isWord(nxt, 'WHILE') || isWord(nxt, 'LOOP')) continue;
-          if (isWord(nxt, 'CASE')) j++;
-          open.pop();
-          if (open.length === 0) {
-            bodyEndIdx = j;
-            break;
-          }
-        }
-      }
+      bodyEndIdx = Math.min(findBodyEnd(codeTokens, bodyBeginIdx), codeTokens.length - 1);
     } else {
       bodyBeginIdx = headerEnd + 1;
       for (let j = bodyBeginIdx; j < codeTokens.length; j++) {

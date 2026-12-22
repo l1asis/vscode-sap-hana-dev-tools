@@ -15,7 +15,7 @@
 import { RESERVED } from '../formatter/keywords';
 import { type Token } from '../formatter/tokenizer';
 import { parseRoutineHeader } from './sql-header';
-import { isTableVariableColumnList } from './sql-lexical';
+import { isGeneratedRowEnd, isTableVariableColumnList } from './sql-lexical';
 import { matchKeywordTypo, suggestSlotKeyword } from './typo';
 import { type AnalyzerDiagnostic, type CodeFixSuggestion } from './types';
 import {
@@ -338,6 +338,91 @@ export function isForLoopHeader(tokens: readonly Token[], i: number): boolean {
   return isNameToken(tokens[i + 1]) && (loopWord === 'IN' || loopWord === 'AS');
 }
 
+/** The words after the `FOR` of a query clause: `FOR UPDATE`, `FOR JSON`, `FOR SYSTEM_TIME AS OF ...`. */
+const QUERY_FOR = /^(?:UPDATE|SHARE|JSON|XML|SYSTEM_TIME|APPLICATION_TIME)$/;
+
+/** The block of an `SQL FUNCTION` (`sql-sqlscript.md` §4.1b), as token indexes. */
+export interface SqlFunctionBlock {
+  /** The `SQL` of its header. */
+  readonly header: number;
+  readonly begin: number;
+  /** The `END` that closes it. */
+  readonly end: number;
+}
+
+export interface SqlFunctionBlocks {
+  readonly byBegin: ReadonlyMap<number, SqlFunctionBlock>;
+  readonly byEnd: ReadonlyMap<number, SqlFunctionBlock>;
+}
+
+const NO_BLOCKS: SqlFunctionBlocks = { byBegin: new Map(), byEnd: new Map() };
+
+/** The blocks of each token list read so far: several checks ask for the same one. */
+const blocksOf = new WeakMap<readonly Token[], SqlFunctionBlocks>();
+
+/**
+ * The closed blocks of the `SQL FUNCTION` table references in `tokens`, nested ones included. A block stands inside a
+ * query: the query, its parentheses and its clauses go on after the `END`. That `END` stands alone, so a `FOR` after it
+ * starts a clause (`END FOR UPDATE`) unless a `FOR` loop of the block is still open.
+ */
+export function sqlFunctionBlocks(tokens: readonly Token[]): SqlFunctionBlocks {
+  let blocks = blocksOf.get(tokens);
+  if (!blocks) blocksOf.set(tokens, (blocks = readSqlFunctionBlocks(tokens)));
+  return blocks;
+}
+
+function readSqlFunctionBlocks(tokens: readonly Token[]): SqlFunctionBlocks {
+  const up = (k: number): string => (tokens[k]?.type === 'word' && tokens[k - 1]?.text !== '.' ? tokens[k].text.toUpperCase() : '');
+  const isHeader = (k: number): boolean => up(k) === 'SQL' && up(k + 1) === 'FUNCTION' && (tokens[k + 2]?.text === '(' || up(k + 2) === 'RETURNS');
+  if (!tokens.some((_, k) => isHeader(k))) return NO_BLOCKS;
+  const byBegin = new Map<number, SqlFunctionBlock>();
+  const byEnd = new Map<number, SqlFunctionBlock>();
+  /** `open`: what an `END` can close, innermost last. `headers`: read, and their `BEGIN` is still to come. */
+  interface Frame {
+    readonly header: number;
+    readonly begin: number;
+    readonly open: Array<'BEGIN' | 'CASE' | 'FOR'>;
+    headers: number[];
+  }
+  const frames: Frame[] = [{ header: -1, begin: -1, open: [], headers: [] }];
+  for (let k = 0; k < tokens.length; k++) {
+    const frame = frames[frames.length - 1];
+    if (tokens[k].text === ';') frame.headers = [];
+    const w = up(k);
+    if (isHeader(k)) frame.headers.push(k);
+    else if (w === 'BEGIN') {
+      const header = frame.headers.pop();
+      if (header !== undefined) frames.push({ header, begin: k, open: ['BEGIN'], headers: [] });
+      else frame.open.push('BEGIN');
+    } else if (w === 'CASE') frame.open.push('CASE');
+    else if (w === 'FOR' && isForLoopHeader(tokens, k) && !QUERY_FOR.test(up(k + 1))) frame.open.push('FOR');
+    else if (w === 'END' && !isGeneratedRowEnd(tokens, k)) {
+      const next = up(k + 1);
+      const innermost = frame.open[frame.open.length - 1];
+      if (next === 'FOR' && (innermost === 'FOR' || !QUERY_FOR.test(up(k + 2)))) {
+        if (innermost === 'FOR') frame.open.pop();
+        k++;
+        continue;
+      }
+      if (next === 'IF' || next === 'WHILE' || next === 'LOOP') {
+        k++;
+        continue;
+      }
+      // A loop without its `END FOR` ends with the block around it
+      while (frame.open[frame.open.length - 1] === 'FOR') frame.open.pop();
+      frame.open.pop();
+      if (next === 'CASE') k++;
+      else if (frame.begin >= 0 && frame.open.length === 0) {
+        frames.pop();
+        const block = { header: frame.header, begin: frame.begin, end: k };
+        byBegin.set(block.begin, block);
+        byEnd.set(block.end, block);
+      }
+    }
+  }
+  return { byBegin, byEnd };
+}
+
 /**
  * `tokens[i]` is the `IF`, `WHILE` or `FOR` loop of a compound statement whose `THEN` / `DO` is missing (`HANA-SYN-025`
  * item 9): no `THEN` / `DO` comes before the header's `;`, `BEGIN` or `END`, but an `END IF` / `END WHILE` / `END FOR`
@@ -509,6 +594,9 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
   const up = (i: number): string => (T[i]?.type === 'word' ? T[i].text.toUpperCase() : '');
   const text = (i: number): string => T[i]?.text ?? '';
   const existingStarts = new Set(diagnostics.map((d) => d.start));
+  const embedded = sqlFunctionBlocks(T);
+  /** The word that the `END` at `k` names (`END IF`), or `''`. The `END` of an `SQL FUNCTION` names none: `END FOR UPDATE`. */
+  const endSuffix = (k: number): string => (END_SUFFIXES.has(up(k + 1)) && !embedded.byEnd.has(k) ? up(k + 1) : '');
   /** Missing `;` between top-level statements (`HANA-SYN-025` item 6) is checked where top-level starters are. */
   const topChecks = opts.validateTopLevel;
   /** `T[k]` is a word that starts a top-level statement (see {@link validateStarter}). */
@@ -604,7 +692,7 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
         if (t.text === ';') return k;
         const w = up(k);
         if (w === 'CASE') caseDepth++;
-        else if (w === 'END' && caseDepth > 0 && !END_SUFFIXES.has(up(k + 1))) caseDepth--;
+        else if (w === 'END' && caseDepth > 0 && !endSuffix(k)) caseDepth--;
         else if (caseDepth === 0 && k > i && stops.has(w)) return k;
         else if (caseDepth === 0 && k > i && inBlock && opensCompoundAfterMissingSemicolon(T, k)) return k;
         else if (caseDepth === 0 && atTop && startsTopLevelStatement(T, k, i)) return k;
@@ -779,7 +867,7 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
     open.pop();
     ending = 'missing';
     if (up(i) !== 'END') return i;
-    const named = END_SUFFIXES.has(up(i + 1)) ? up(i + 1) : kind === 'CASE' ? 'CASE' : 'BEGIN';
+    const named = endSuffix(i) || (kind === 'CASE' ? 'CASE' : 'BEGIN');
     if (named !== kind && open.includes(named)) return i;
     ending = 'end';
     i++;
@@ -834,7 +922,7 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
     const list = i;
     i = parseList(i, scope, BODY_STOPS);
     // an `END IF` without its `IF` closes nothing
-    while (up(i) === 'END' && END_SUFFIXES.has(up(i + 1)) && up(i + 1) !== 'CASE' && !open.includes(up(i + 1))) i = parseList(i + 2, scope, BODY_STOPS);
+    while (up(i) === 'END' && endSuffix(i) && endSuffix(i) !== 'CASE' && !open.includes(endSuffix(i))) i = parseList(i + 2, scope, BODY_STOPS);
     part('list', list, i);
     const next = consumeEnd(i, null, label);
     if (ending === 'end') part('block', begin, text(next - 1) === ';' ? next - 1 : next, true);

@@ -31,6 +31,7 @@ import {
 } from './keyword-sets';
 import { normalizeNamePart } from './schema-index';
 import { closeOf, isName, splitTop, up } from './schema-tokens';
+import { sqlFunctionBlocks, type SqlFunctionBlocks } from './sql-statements';
 
 /**
  * `label`: of an argument (`f(x => 1)`) or a block (`load: BEGIN`). `definition`: the name that a `CREATE` statement or an
@@ -98,15 +99,12 @@ const isNamedKind = (w: string): boolean => DROP_NAME_NOUNS.has(w) || /^(?:CLASS
 /** A statement may start after `t`. */
 const startsAfter = (t: Token | undefined): boolean => !t || t.text === ';' || COMPOUND_BOUNDARY_PREV_WORDS.has(up(t));
 
-/** `FOR UPDATE`, `FOR JSON`, `FOR SYSTEM_TIME AS OF ...`: words that `FOR` takes in a query, not in `END FOR`. */
-const QUERY_FOR = /^(?:UPDATE|SHARE|JSON|XML|SYSTEM_TIME|APPLICATION_TIME)$/;
-
 /** The block of an `SQL FUNCTION`, with what the reader knew of the query around it. */
 interface EmbeddedBlock {
   readonly levels: Level[];
   readonly queries: Set<string>;
-  /** Open `BEGIN` and `CASE` of the block, itself included. */
-  depth: number;
+  /** Index of its `END`; `-1`: it has none. */
+  readonly end: number;
 }
 
 class NameReader {
@@ -121,10 +119,13 @@ class NameReader {
   private embedded = false;
   /** The open blocks of `SQL FUNCTION`, innermost last. */
   private readonly blocks: EmbeddedBlock[] = [];
+  private readonly functionBlocks: SqlFunctionBlocks;
   /** The statement grants or revokes: `TO` and `FROM` take users and roles. */
   private grants = false;
 
-  constructor(private readonly code: readonly Token[]) {}
+  constructor(private readonly code: readonly Token[]) {
+    this.functionBlocks = sqlFunctionBlocks(code);
+  }
 
   private top(): Level {
     return this.levels[this.levels.length - 1];
@@ -178,25 +179,15 @@ class NameReader {
    */
   private blockEdge(k: number): boolean {
     const { code, blocks } = this;
-    const w = up(code[k]);
-    if ((w !== 'BEGIN' && w !== 'CASE' && w !== 'END') || code[k - 1]?.text === '.') return false;
-    if (w === 'BEGIN' && this.embedded) {
+    if (this.embedded && up(code[k]) === 'BEGIN' && code[k - 1]?.text !== '.') {
       this.embedded = false;
-      blocks.push({ levels: this.levels, queries: this.queries, depth: 1 });
+      blocks.push({ levels: this.levels, queries: this.queries, end: this.functionBlocks.byBegin.get(k)?.end ?? -1 });
       this.levels = [level('other')];
       this.queries = new Set();
       return true;
     }
     const block = blocks[blocks.length - 1];
-    if (!block) return false;
-    if (w !== 'END') {
-      // `END CASE`
-      if (w === 'BEGIN' || up(code[k - 1]) !== 'END') block.depth++;
-      return false;
-    }
-    const next = up(code[k + 1]);
-    if (/^(?:IF|WHILE|LOOP)$/.test(next) || (next === 'FOR' && !QUERY_FOR.test(up(code[k + 2])))) return false;
-    if (--block.depth > 0) return false;
+    if (block?.end !== k) return false;
     blocks.pop();
     this.levels = block.levels;
     this.queries = block.queries;
