@@ -46,6 +46,8 @@ interface BaseLayoutToken {
   comment?: boolean;
   multi?: boolean;
   noBreak?: boolean;
+  /** `CASE`, `WHEN`, `THEN`, `ELSE` or `END` of a `CASE` expression. */
+  caseExpr?: boolean;
   /** Clause keyword or option word of a `HIERARCHY*( ... )` call. */
   hier?: boolean;
   /** A `(` or the `CASE` of an expression: what the lines inside it are placed from. */
@@ -1028,7 +1030,7 @@ class Layout {
         } else {
           const opener: Opener = { rise: 0, shift: 0 };
           const level = this.caseLevel(f, st, opener);
-          this.emit(tok, i).opener = opener;
+          Object.assign(this.emit(tok, i), { opener, caseExpr: true });
           this.blocks.push({ kind: 'caseexpr', level, frame: f, opener });
           return 0;
         }
@@ -1052,9 +1054,7 @@ class Layout {
           topBlock.hdrOpen = true;
           break;
         }
-        if (topBlock && topBlock.kind === 'caseexpr' && o.caseLayout === 'multiline') {
-          this.breakLine(topBlock.level + 1);
-        }
+        if (topBlock && topBlock.kind === 'caseexpr') return this.caseBranch(tok, i, topBlock.level + 1);
         break;
       }
 
@@ -1064,6 +1064,10 @@ class Layout {
           topBlock.hdrOpen = false;
           this.level = topBlock.level + (topBlock.kind === 'if' ? 1 : 2);
           this.endHeader();
+          return 0;
+        }
+        if (topBlock && topBlock.kind === 'caseexpr') {
+          this.emit(tok, i).caseExpr = true;
           return 0;
         }
         break;
@@ -1097,9 +1101,7 @@ class Layout {
           this.endHeader();
           return 0;
         }
-        if (topBlock && topBlock.kind === 'caseexpr' && o.caseLayout === 'multiline') {
-          this.breakLine(topBlock.level + 1);
-        }
+        if (topBlock && topBlock.kind === 'caseexpr') return this.caseBranch(tok, i, topBlock.level + 1);
         break;
 
       default:
@@ -1260,6 +1262,13 @@ class Layout {
     return level;
   }
 
+  /** The `WHEN` or `ELSE` of a `CASE` expression. */
+  caseBranch(tok: Token, i: number, level: number): number {
+    if (this.o.caseLayout === 'multiline') this.breakLine(level);
+    this.emit(tok, i).caseExpr = true;
+    return 0;
+  }
+
   ensureSemiAndRestart(tok: Token, i: number): void {
     if (this.ensureSemi()) this.beginStatement(tok, i);
   }
@@ -1292,7 +1301,7 @@ class Layout {
     if (topBlock && topBlock.kind === 'caseexpr') {
       this.blocks.pop();
       if (this.o.caseLayout === 'multiline') this.breakLine(topBlock.level, topBlock.opener);
-      this.emit(tok, i);
+      this.emit(tok, i).caseExpr = true;
       return 0;
     }
 
@@ -1626,6 +1635,7 @@ function wrapTokenOf(t: LayoutToken, j: number, line: readonly LayoutToken[]): W
     type: t.cls === 'type',
     binary: t.op === 'binary',
     noBreak: !!t.noBreak,
+    caseExpr: !!t.caseExpr,
     comment: !!t.comment,
   };
 }

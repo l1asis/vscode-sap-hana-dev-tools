@@ -467,7 +467,7 @@ function fill(
     const selectAt = pieces.findIndex((p) => p.token.start === code[select].start && p.token.text === code[select].text);
     if (selectAt < 0) return null;
     const head = text.slice(lineStart + lead.length, code[select].end);
-    tokens.push({ text: head, space: false, word: '', names: false, type: false, binary: false, noBreak: false, comment: false });
+    tokens.push({ text: head, space: false, word: '', names: false, type: false, binary: false, noBreak: false, caseExpr: false, comment: false });
     from = selectAt + 1;
   }
   /** The open `BETWEEN`s per depth: their `AND` is no break point. */
@@ -488,6 +488,7 @@ function fill(
       type: TYPES.has(word) && !qualified && (!FUNCTIONS.has(word) || (before !== undefined && up(before) === 'AS')),
       binary: t.type === 'op' && valueLike(before),
       noBreak: range,
+      caseExpr: true, // a select list holds no other `CASE`
       comment: false,
     });
     depth += parenthesis(t.text);

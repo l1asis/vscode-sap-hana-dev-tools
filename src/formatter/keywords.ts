@@ -391,7 +391,7 @@ export const KEEPS_NEXT: ReadonlySet<string> = new Set<string>([
   'CONNECT', 'DEFAULT', 'DROP', 'ELSE', 'EXTENDED', 'FOR', 'FOREIGN', 'GENERATED', 'GROUP', 'GROUPING',
   'LANGUAGE', 'NEW', 'NOT', 'NUMA', 'ON', 'OR', 'ORDER', 'PARTITION', 'PERIOD', 'PRIMARY', 'RECONFIGURE',
   'REFERENCES', 'REPLICA', 'SEARCH', 'SERIES', 'STATEMENT', 'SUBPARTITION', 'THEN', 'UNIQUE', 'USING',
-  'WITH', 'WITHIN',
+  'WHEN', 'WITH', 'WITHIN',
 ]);
 
 /** Word of a privilege, of the object kind after `ON`, or of `WITH GRANT OPTION`, `WITH ADMIN OPTION` and `GRANTED BY` in a `GRANT` or `REVOKE` statement: a keyword there, a name elsewhere. Context: GRANT / REVOKE statements (sql-formatting.md §6.3). Catalog role `fmt-privilege-word`. */
