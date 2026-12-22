@@ -4387,5 +4387,12 @@ export function createClauseHooks(
         condition();
         boundary(['AND', 'OR', keyword], `${keyword === 'DO' ? 'WHILE' : 'IF'} condition`, false, 'cond');
       }),
+    checkRangeBound: (start, end) =>
+      run(start, end, 'condition', () => {
+        condition();
+        // The `..` / `DO` after the bound is there, so a word before it is an operand, not a misspelled `DO`
+        operandAfterExpr('expr');
+        boundary([T[end].text.toUpperCase()], 'FOR range bound', false);
+      }),
   };
 }

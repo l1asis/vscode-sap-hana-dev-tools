@@ -396,6 +396,56 @@ test('parser and walker: incomplete SQLScript statements (HANA-SYN-025 item 9)',
   assert.deepEqual(rows(block('  FETCH c\n  CLOSE c;')), ["HANA-SYN-025:CLOSE|Missing ';' at end of preceding statement before 'CLOSE'.|Insert ';'*"]);
 });
 
+test('parser: the bounds of a FOR range are expressions (HANA-SYN-024 / 025)', () => {
+  const loop = (range: string): string => block(`  FOR i IN ${range} DO a = :i; END FOR;`);
+  /** A broken bound, its diagnostic before `..` / `DO`, and the bound after the preferred QuickFix. */
+  const bounds: Array<[string, (next: string) => string, string?]> = [
+    ['CASE a = 0 THEN 1 ELSE 2 END', () => "HANA-SYN-025:CASE|Incomplete CASE expression: missing 'WHEN' after 'CASE'.|Insert 'WHEN'*", 'CASE WHEN a = 0 THEN 1 ELSE 2 END'],
+    ['CASE WHEN a = 0 1 ELSE 2 END', () => "HANA-SYN-025:0|Incomplete CASE expression: missing 'THEN' after '0'.|Insert 'THEN'*", 'CASE WHEN a = 0 THEN 1 ELSE 2 END'],
+    ['a +', (next) => `HANA-SYN-024:+|Dangling operator '+' before '${next}'.|`],
+    ['* 2', () => "HANA-SYN-024:*|Unexpected leading operator '*'.|"],
+    ['a b', () => "HANA-SYN-024:b|Missing operator between 'a' and 'b'.|"],
+    // The `DO` is there: `dd` is no typo of it
+    ['a dd', () => "HANA-SYN-024:dd|Missing operator between 'a' and 'dd'.|"],
+    ['fn(1 2)', () => "HANA-SYN-023:2|Expected ',' before '2'.|Insert ','*", 'fn(1, 2)'],
+    ['a, b', (next) => `HANA-SYN-042:,|Unexpected ',' after FOR range bound; expected '${next}'.|`],
+  ];
+  for (const reverse of ['', 'REVERSE ']) {
+    for (const [bound, expected, fixedBound] of bounds) {
+      for (const [src, next, fixed] of [
+        [loop(`${reverse}${bound} .. 9`), '..', loop(`${reverse}${fixedBound} .. 9`)],
+        [loop(`${reverse}1 .. ${bound}`), 'DO', loop(`${reverse}1 .. ${fixedBound}`)],
+      ]) {
+        assert.deepEqual(rows(src), [expected(next)], src);
+        const fix = syntaxDiags(src).flatMap((d) => d.fixes).find((f) => f.isPreferred);
+        assert.equal(fix && applyTextEdits(src, fix.edits), fixedBound && fixed, src);
+      }
+    }
+  }
+  // Each bound is checked on its own; a header error leaves both unchecked
+  assert.deepEqual(rows(loop('a + .. b *')), ["HANA-SYN-024:+|Dangling operator '+' before '..'.|", "HANA-SYN-024:*|Dangling operator '*' before 'DO'.|"]);
+  assert.deepEqual(rows(loop('a + ..')), ["HANA-SYN-025:..|Incomplete FOR loop: missing upper bound after '..'.|"]);
+  assert.deepEqual(rows(block('  FOR i a + .. 9 DO a = :i; END FOR;')), ["HANA-SYN-025:i|Incomplete FOR loop: missing 'IN' after 'i'.|Insert 'IN'*"]);
+  // The body is checked as before
+  assert.deepEqual(rows(block('  FOR i IN 1..a b DO a = :i +; END FOR;')), [
+    "HANA-SYN-024:b|Missing operator between 'a' and 'b'.|",
+    "HANA-SYN-024:+|Dangling operator '+' before ';'.|",
+  ]);
+  for (const range of [
+    '1..a',
+    '-1..-:a',
+    ':a + 1 .. :b * 2 - 1',
+    'REVERSE 1..RECORD_COUNT(:t) - 1',
+    '1..CARDINALITY(:arr)',
+    ':arr[1]..:t.c[:a]',
+    '1..(SELECT COUNT(*) FROM t WHERE x = 1)',
+    'CASE a WHEN 0 THEN 1 ELSE 2 END..CASE WHEN b = 0 THEN 1 ELSE 2 END',
+    '1..?',
+  ]) {
+    assert.deepEqual(rows(loop(range)), [], range);
+  }
+});
+
 test('header parser: routine parameters without a type and table types without columns (HANA-SYN-025 item 9)', () => {
   const cases: Array<[string, string]> = [
     ['CREATE PROCEDURE p (IN a, OUT o INT) AS BEGIN END;', "HANA-SYN-025:a|Incomplete parameter: missing data type after 'a'.|"],
