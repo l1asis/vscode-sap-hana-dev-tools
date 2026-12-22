@@ -179,3 +179,24 @@ test('parameter name hints of the calls in a block, once in a script', () => {
     assert.deepEqual(hints.map((h) => h.name), ['a', 'b', 'a'], place);
   }
 });
+
+test('HANA-LINT-008 checks the block like a routine body', () => {
+  const colon = (text: string, options: Partial<AnalyzerOptions> = {}): string[] =>
+    analyzeDocument({ languageId: 'hanasql', text, options })
+      .filter((d) => d.ruleId === 'HANA-LINT-008')
+      .sort((a, b) => a.start - b.start)
+      .map((d) => `${d.severity} ${text.slice(d.start, d.end)}`);
+  const load = 'CREATE PROCEDURE p_load (IN a INTEGER) AS BEGIN SELECT :a FROM dummy; END;\n';
+  const bare = query(
+    'DECLARE v_id INTEGER = 1;\nDECLARE lt TABLE (a INTEGER);\nCALL p_load(v_id);\nv_id = v_id + 1;\nlt2 = SELECT a FROM lt WHERE a = v_id;\nRETURN :lt2;',
+    '(IN p_id INTEGER => 1) RETURNS TABLE (a INTEGER)'
+  );
+  const read = query('DECLARE v_id INTEGER = 1;\nlt = SELECT id AS a FROM orders WHERE v_id = :v_id;\nRETURN SELECT a FROM :lt;');
+  for (const [place, wrap] of Object.entries(PLACES)) {
+    const text = load + wrap(bare);
+    assert.deepEqual(colon(text), ['information v_id', 'warning lt', 'information v_id'], place);
+    assert.deepEqual(colon(text, { variableColon: 'all' }), ['information v_id', 'hint v_id', 'warning lt', 'information v_id'], place);
+    assert.deepEqual(colon(text, { variableColon: 'off' }), [], place);
+    assert.deepEqual(colon(wrap(read)), [], place);
+  }
+});
