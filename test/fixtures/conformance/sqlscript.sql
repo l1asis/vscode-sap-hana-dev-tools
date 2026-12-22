@@ -270,6 +270,22 @@ BEGIN
   RETURN SELECT :p_base * 2 AS total FROM DUMMY;
 END;
 
+-- @case ORDER BY after the END of an SQL embedded function
+SELECT total FROM SQL FUNCTION RETURNS TABLE (total INTEGER)
+BEGIN
+  RETURN SELECT 1 AS total FROM DUMMY;
+END
+WHERE total > 0
+ORDER BY total;
+
+-- @case alias after the END of an SQL embedded function
+SELECT totals.total FROM SQL FUNCTION RETURNS TABLE (total INTEGER)
+BEGIN
+  RETURN SELECT 1 AS total FROM DUMMY;
+END AS totals
+WHERE totals.total > 0
+GROUP BY totals.total;
+
 -- @case library procedure call inside a table function
 CREATE FUNCTION traced_emps ()
 RETURNS TABLE (emp_id INTEGER)

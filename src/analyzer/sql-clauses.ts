@@ -160,6 +160,8 @@ export interface StatementOutcome {
   readonly handlerBody: boolean;
   /** `[from, to)` token ranges that were skipped without being checked. */
   readonly skipped: ReadonlyArray<readonly [number, number]>;
+  /** `[from, to)` token ranges of the `SQL FUNCTION` blocks in the statement, in text order: the walker checks their statements. */
+  readonly nested: ReadonlyArray<readonly [number, number]>;
 }
 
 /** Silent abort: the statement uses syntax that is not modelled. */
@@ -206,6 +208,10 @@ export function createClauseHooks(
   let soft: ClauseIssue[] = [];
   /** Token ranges of the current statement that were skipped without being checked. */
   let skipped: Array<readonly [number, number]> = [];
+  /** Token ranges of the `SQL FUNCTION` blocks that the current statement reads as table references. */
+  let nested: Array<readonly [number, number]> = [];
+  /** The index after the `END` of each block that the walker has read, by the index of its `BEGIN`. */
+  const blockEnds = new Map<number, number>();
   /** The `(` of each regular expression call of the current statement whose clause list was checked. */
   let regexprChecked = new Set<number>();
   /** Records `[from, i)` as skipped (after a lenient scan that started at `from`). */
@@ -1822,9 +1828,35 @@ export function createClauseHooks(
     }
   };
 
+  /**
+   * `SQL FUNCTION [(<params>)] RETURNS <type> BEGIN ... END` at `i` (`sql-sqlscript.md` §4.1b): moves past its `END`.
+   * Returns `false` when there is none, or when the walker has not read its block. The walker reads a block before the
+   * statement around it.
+   */
+  const embeddedFunction = (): boolean => {
+    if (!isWord(i, 'SQL') || !isWord(i + 1, 'FUNCTION') || !(tx(i + 2) === '(' || isWord(i + 2, 'RETURNS'))) return false;
+    let k = i + 2;
+    for (let depth = 0; k < lim && !(depth === 0 && isWord(k, 'BEGIN')); k++) {
+      if (tx(k) === '(') depth++;
+      else if (tx(k) === ')' && --depth < 0) return false;
+    }
+    const after = blockEnds.get(k);
+    if (after === undefined || after > lim) return false;
+    const header = i;
+    i = k;
+    skippedFrom(header);
+    nested.push([k, after]);
+    i = after;
+    return true;
+  };
+
   const tableRef = (inParens: boolean): void => {
     const t = tok(i);
     if (!t) throw BAIL;
+    if (embeddedFunction()) {
+      alias(fromFollow(inParens), "'END' of an SQL FUNCTION", true);
+      return;
+    }
     if (t.text === '(') {
       subqueryWithoutSelect(i);
       if (isWord(i + 1, 'SELECT') || isWord(i + 1, 'WITH') || tx(i + 1) === '(') {
@@ -4326,6 +4358,7 @@ export function createClauseHooks(
     i = start;
     soft = [];
     skipped = [];
+    nested = [];
     regexprChecked = new Set();
     stmtStart = start;
     blockScope = scope === 'block';
@@ -4352,10 +4385,14 @@ export function createClauseHooks(
     }
     regexprSweep(start, end, kind === 'stop' ? stopTok : -1);
     for (const issue of soft) if (!hasDiagnosticIn(issue.tokIdx, issue.tokIdx + 1)) report(issue);
-    onOutcome?.({ start, end, kind, stopTok, prior, handlerBody, skipped });
+    onOutcome?.({ start, end, kind, stopTok, prior, handlerBody, skipped, nested });
   };
 
   return {
+    onPart: ({ kind, start, end }) => {
+      // `END <word>;`: the walker reads the word as a label. After an `SQL FUNCTION` it is an alias or a clause word
+      if (kind === 'block') blockEnds.set(start, T[end - 1].text.toUpperCase() === 'END' ? end : end - 1);
+    },
     checkStatement: (start, end, scope, handlerBody) => run(start, end, scope, () => statement(scope), handlerBody),
     // `[DECLARE] CURSOR <c> [(<params>)] FOR <query>` between a routine header's `AS` and `BEGIN`
     checkHeaderCursor: (start, end) =>
