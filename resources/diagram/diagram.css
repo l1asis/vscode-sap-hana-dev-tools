@@ -410,6 +410,11 @@ body.vscode-high-contrast-light .node:focus .node-body {
   stroke-width: 1px;
 }
 
+/* at a small zoom the patterns are too fine to tell apart, and what makes panning slow; high-contrast themes keep them */
+body:not(.vscode-high-contrast, .vscode-high-contrast-light) #svg.far .edge-line {
+  stroke-dasharray: none;
+}
+
 .edge.uncertain .edge-line,
 .trunk.uncertain .edge-line {
   opacity: 0.55;
