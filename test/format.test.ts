@@ -1230,3 +1230,111 @@ test('caseLayout: inline keeps a CASE on the line of its clause', () => {
     `SELECT\n    ${c},\n    b\nFROM t\nWHERE b = ${c}\n    AND d = 2\nORDER BY ${c} DESC, b;\n`
   );
 });
+
+/** The lines of a `DO` block that holds `body`, without its first and last line. */
+const inBlock = (body: string, opts: PartialFormatterOptions = {}): string[] => {
+  const out = f(`do begin ${body} m = 1; end;`, opts);
+  assert.strictEqual(f(out, opts), out);
+  const lines = out.split('\n');
+  assert.deepStrictEqual([lines[0], ...lines.slice(-3)], ['DO BEGIN', '    m = 1;', 'END;', ''], out);
+  return lines.slice(1, -3);
+};
+
+const COMPOUND: readonly (readonly [source: string, lines: readonly string[]])[] = [
+  ['if :n = 1 then n = 2; elseif :n = 2 then n = 3; else resignal; end if;', ['IF :n = 1 THEN', '    n = 2;', 'ELSEIF :n = 2 THEN', '    n = 3;', 'ELSE', '    RESIGNAL;', 'END IF;']],
+  ['while :n < 3 do n = :n + 1; end while;', ['WHILE :n < 3 DO', '    n = :n + 1;', 'END WHILE;']],
+  ['for i in 1..2 do n = :i; end for;', ['FOR i IN 1..2 DO', '    n = :i;', 'END FOR;']],
+  ['loop break; end loop;', ['LOOP', '    BREAK;', 'END LOOP;']],
+  ['case :n when 1 then n = 2; else n = 3; end case;', ['CASE :n', '    WHEN 1 THEN', '        n = 2;', '    ELSE', '        n = 3;', 'END CASE;']],
+];
+
+test('a compound statement opens its block as the action of a handler and after annotations (sql-formatting.md §6.2)', () => {
+  const headers = [
+    ['declare exit handler for sqlexception', 'DECLARE EXIT HANDLER FOR SQLEXCEPTION'],
+    ['declare continue handler for sql_error_code 301, stock_low, "Low"', 'DECLARE CONTINUE HANDLER FOR SQL_ERROR_CODE 301, stock_low, "Low"'],
+    ["@AnalyzerSuppress('X')", "@AnalyzerSuppress('X')"],
+    ["@pushscope(@AnalyzerSuppress('X', 'Y')) @AnalyzerSuppress('Z')", "@pushscope(@AnalyzerSuppress('X', 'Y')) @AnalyzerSuppress('Z')"],
+    ["@AnalyzerSuppress('X') declare exit handler for sqlexception @AnalyzerSuppress('Y')", "@AnalyzerSuppress('X') DECLARE EXIT HANDLER FOR SQLEXCEPTION @AnalyzerSuppress('Y')"],
+  ];
+  const indent = (lines: readonly string[], level: number): string[] => lines.map((l) => ' '.repeat(4 * level) + l);
+  for (const [source, header] of headers) {
+    for (const [statement, lines] of COMPOUND) {
+      const expected = [header, ...lines];
+      assert.deepStrictEqual(inBlock(`${source} ${statement}`), indent(expected, 1));
+      assert.deepStrictEqual(inBlock(`${source}\n\n${statement}`), indent(expected, 1));
+      assert.deepStrictEqual(inBlock(`${source} ${statement}`, { beginOnNewLine: false, trailingSemicolon: 'add' }), indent(expected, 1));
+      assert.deepStrictEqual(
+        inBlock(`if :n = 0 then ${source} ${statement} end if;`),
+        [...indent(['IF :n = 0 THEN'], 1), ...indent(expected, 2), ...indent(['END IF;'], 1)]
+      );
+    }
+  }
+});
+
+test('comments between a handler header or an annotation and its compound statement keep their place', () => {
+  assert.deepStrictEqual(inBlock('declare exit handler for sqlexception -- why\nloop break; end loop;'), [
+    '    DECLARE EXIT HANDLER FOR SQLEXCEPTION -- why',
+    '    LOOP',
+    '        BREAK;',
+    '    END LOOP;',
+  ]);
+  assert.deepStrictEqual(inBlock("@AnalyzerSuppress('X')\n-- why\nloop break; end loop;"), [
+    "    @AnalyzerSuppress('X')",
+    '    -- why',
+    '    LOOP',
+    '        BREAK;',
+    '    END LOOP;',
+  ]);
+});
+
+test('blankLinesBetweenStatements puts no blank line between a header and its compound statement', () => {
+  const out = f("do begin @AnalyzerSuppress('X') loop break; end loop; declare exit handler for sqlexception loop break; end loop; end;", {
+    blankLinesBetweenStatements: 1,
+  });
+  assert.strictEqual(
+    out,
+    [
+      'DO BEGIN',
+      "    @AnalyzerSuppress('X')",
+      '    LOOP',
+      '        BREAK;',
+      '    END LOOP;',
+      '',
+      '    DECLARE EXIT HANDLER FOR SQLEXCEPTION',
+      '    LOOP',
+      '        BREAK;',
+      '    END LOOP;',
+      'END;',
+      '',
+    ].join('\n')
+  );
+});
+
+test('handler actions and annotated statements that are no compound statements keep their layout', () => {
+  const kept = [
+    'DECLARE EXIT HANDLER FOR SQLEXCEPTION n = 2;',
+    'DECLARE EXIT HANDLER FOR SQL_ERROR_CODE 301, stock_low RESIGNAL;',
+    'DECLARE EXIT HANDLER FOR SQLEXCEPTION n = IFNULL(:n, 1);',
+    'DECLARE stock_low CONDITION FOR SQL_ERROR_CODE 10010;',
+    "@AnalyzerSuppress('X') n = 2;",
+    "@AnalyzerSuppress('X') @AnalyzerSuppress('Y') DECLARE a INT;",
+  ];
+  for (const line of kept) assert.deepStrictEqual(inBlock(line), [`    ${line}`]);
+  // the `FOR` of a cursor and of a query and the `CASE` of an expression open no block
+  assert.deepStrictEqual(inBlock("@AnalyzerSuppress('X') declare cursor c for select a from t for update;"), [
+    "    @AnalyzerSuppress('X') DECLARE CURSOR c FOR",
+    '    SELECT a',
+    '    FROM t FOR UPDATE;',
+  ]);
+  assert.deepStrictEqual(inBlock('declare exit handler for sqlexception n = case when :n = 1 then 2 end;'), [
+    '    DECLARE EXIT HANDLER FOR SQLEXCEPTION n = CASE',
+    '        WHEN :n = 1 THEN 2',
+    '    END;',
+  ]);
+  assert.deepStrictEqual(inBlock('declare exit handler for sqlexception begin n = 1; end;'), [
+    '    DECLARE EXIT HANDLER FOR SQLEXCEPTION',
+    '    BEGIN',
+    '        n = 1;',
+    '    END;',
+  ]);
+});

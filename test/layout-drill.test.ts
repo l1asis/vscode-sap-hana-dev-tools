@@ -35,19 +35,10 @@ import {
 const SOURCES = drillSources();
 
 /**
- * Statements that a block does not shift as M2 expects, as `<source>@<line>`. Remove an entry once it passes.
- * The formatter opens the block of `IF`, `WHILE`, `FOR` and `LOOP` only at the first word of a statement.
+ * Statements that a block does not shift as M2 expects, as `<source>@<line>`, with a reason. Remove an entry once it
+ * passes.
  */
-const KNOWN_GAPS: readonly string[] = [
-  // the compound statement is the action of a handler: its `END` closes the block around it
-  'sqlscript.sql#compound statements as handler actions@3',
-  'sqlscript.sql#compound statements as handler actions@13',
-  'sqlscript.sql#compound statements as handler actions@22',
-  'sqlscript.sql#compound statements as handler actions@23',
-  // an annotation stands before the compound statement
-  'sqlscript.sql#compound statements after pragmas@5',
-  'sqlscript.sql#compound statements after pragmas@10',
-];
+const KNOWN_GAPS: readonly string[] = [];
 
 /** The first line that differs, with the input, for a failure that can be read without a run of its own. */
 function difference(id: string, input: string, expected: string, actual: string): string {
