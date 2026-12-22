@@ -50,6 +50,25 @@ export const BLOCK_MODIFIERS: ReadonlyArray<readonly [string, string]> = [
 
 export type StatementScope = 'top' | 'block' | 'library';
 
+/**
+ * A part of the statement structure (`sql-intellisense.md` §17.2): the tokens `[start, end)`.
+ * - `statement`: a statement with its `;`, whose first word is `keyword`; `compound`: it ends with an `END`;
+ * - `prefixed`: the same with the pragmas and labels before it;
+ * - `declaration`: a declaration between a routine header's `AS` and `BEGIN`, with its `;`;
+ * - `header`: a routine header up to its `AS`, the header of a `FOR` loop up to its `DO`, the operand of a `CASE` statement or
+ *   the condition of its `WHEN`;
+ * - `block`: `BEGIN` ... `END [<label>]`;
+ * - `list`: the statements of a block, branch or loop;
+ * - `branch`: `IF`, `ELSEIF`, `ELSE` or `WHEN` with its statements.
+ */
+export interface StatementPart {
+  readonly kind: 'statement' | 'prefixed' | 'declaration' | 'header' | 'block' | 'list' | 'branch';
+  readonly start: number;
+  readonly end: number;
+  readonly keyword: string;
+  readonly compound: boolean;
+}
+
 export interface StatementWalkerHooks {
   /**
    * Validates one simple statement. `start` is its first token (after prefixes, already validated as a
@@ -72,6 +91,11 @@ export interface StatementWalkerHooks {
    * expression has another error, or syntax the parser does not model).
    */
   readonly missingKeyword?: (start: number, end: number, keyword: string, production: string) => number;
+  /**
+   * Receives each part of the structure once its end is known, inner parts first. A block, loop or branch whose `END` is
+   * missing is left out, and so is the statement that it ends.
+   */
+  readonly onPart?: (part: StatementPart) => void;
 }
 
 export interface SqlStatementOptions {
@@ -482,6 +506,15 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
     diagnostics.push({ ruleId, category: 'syntax', severity: 'error', message, start, end: baseOffset + tok.end, fixes });
   };
 
+  /** The kinds of the open blocks, innermost last: `BEGIN` or the word that its `END` names. */
+  const open: string[] = [];
+  /** How the last statement ended: a simple one, a compound one with its `END`, or one whose `END` is missing. */
+  let ending: 'simple' | 'end' | 'missing' = 'simple';
+  const endedBy = (): typeof ending => ending;
+  const part = (kind: StatementPart['kind'], start: number, end: number, compound = false): void => {
+    if (end > start) hooks?.onPart?.({ kind, start, end, keyword: up(start), compound });
+  };
+
   /** Skips `@pragma(...)`, `#[INLINE]`-style hints, and `label:` prefixes. */
   const skipPrefixes = (i: number): number => {
     for (;;) {
@@ -702,13 +735,20 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
 
   /**
    * Consumes `END [<suffix>] [;]` at `i` (if present) and returns the following index. `label` is the label of the
-   * block statement that a bare `END` closes (`-1`: none), when its end label is checked.
+   * block statement that a bare `END` closes (`-1`: none), when its end label is checked. An `END` that closes an enclosing
+   * block instead is left to it, as in the block check of `HANA-SYN-020`: this block lacks its own.
    */
   const consumeEnd = (i: number, suffix: string | null, label?: number): number => {
+    const kind = suffix ?? 'BEGIN';
+    open.pop();
+    ending = 'missing';
     if (up(i) !== 'END') return i;
+    const named = END_SUFFIXES.has(up(i + 1)) ? up(i + 1) : kind === 'CASE' ? 'CASE' : 'BEGIN';
+    if (named !== kind && open.includes(named)) return i;
+    ending = 'end';
     i++;
-    if (suffix && up(i) === suffix) i++;
-    else if (!suffix && END_SUFFIXES.has(up(i)) && up(i) !== 'CASE') return i - 1; // belongs to an outer block
+    // `FOR ... END LOOP;`: the `END` of this block with the wrong word
+    if (suffix && END_SUFFIXES.has(up(i))) i++;
     // `END label;` (`END` + newline + `END;` is the outer block's `END`, not a label)
     // A statement verb is no label: `END` + newline + `COMMIT;` misses its `;` (items 2c and 6a).
     if (
@@ -745,16 +785,24 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
   };
 
   /** `label`: the label of a block statement whose end label is checked (`-1`: none); a body's is not checked. */
-  const parseBeginBlock = (i: number, label?: number): number => {
+  const parseBeginBlock = (i: number, label?: number, scope: StatementScope = 'block'): number => {
     // i points right after BEGIN
-    for (const [a, b] of BLOCK_MODIFIERS) {
+    const begin = i - 1;
+    for (const [a, b] of scope === 'block' ? BLOCK_MODIFIERS : []) {
       if (up(i) === a && up(i + 1) === b) {
         i += 2;
         break;
       }
     }
-    i = parseList(i, 'block', BODY_STOPS);
-    return consumeEnd(i, null, label);
+    open.push('BEGIN');
+    const list = i;
+    i = parseList(i, scope, BODY_STOPS);
+    // an `END IF` without its `IF` closes nothing
+    while (up(i) === 'END' && END_SUFFIXES.has(up(i + 1)) && up(i + 1) !== 'CASE' && !open.includes(up(i + 1))) i = parseList(i + 2, scope, BODY_STOPS);
+    part('list', list, i);
+    const next = consumeEnd(i, null, label);
+    if (ending === 'end') part('block', begin, text(next - 1) === ';' ? next - 1 : next, true);
+    return next;
   };
 
   const parseStatement = (start: number, scope: StatementScope, stops: ReadonlySet<string>, handlerBody = false): number => {
@@ -765,7 +813,12 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
     // `lbl: BEGIN`: the label among the prefixes
     let label = -1;
     for (let k = start; k < i; k++) if (T[k].type === 'word' && text(k + 1) === ':' && T[k + 1].type === 'punct') label = k;
+    ending = 'simple';
     const next = parseCompoundOrSimple(i, scope, stops, handlerBody, label);
+    if (endedBy() !== 'missing') {
+      part('statement', i, next, endedBy() === 'end');
+      if (i > start) part('prefixed', start, next);
+    }
     // `END FOR` + newline + `x = 1;`: a compound statement of a block or library ends with `;` too
     // (`HANA-SYN-025` item 2c). Its own `END` was consumed when the returned index moved past it.
     if (scope !== 'top' && next > i && next < n && up(next - 1) !== '' && text(next - 1) !== ';' && endsCompound(next)) {
@@ -849,12 +902,19 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
       // A management form (`ALTER FUNCTION f DROP CACHE`) has no body: at the top level it is scanned as a simple
       // statement, which the next statement may end (`HANA-SYN-025` item 6b).
       if (hdr && !(hdr.isManagementForm && scope === 'top' && topChecks)) {
-        for (const d of hdr.declarations) if (d.kind === 'cursor') hooks?.checkHeaderCursor?.(d.startIdx, d.endIdx);
+        part('header', i, hdr.asIdx > i ? hdr.asIdx : hdr.beginIdx > i ? hdr.beginIdx : hdr.nextIdx);
+        for (const d of hdr.declarations) {
+          if (d.kind === 'cursor') hooks?.checkHeaderCursor?.(d.startIdx, d.endIdx);
+          part('declaration', d.startIdx, d.endIdx + 1);
+        }
         if (hdr.beginIdx < 0) return hdr.nextIdx;
         // A body in another language: an R or GraphScript body is blanked (`foreign-bodies.ts`), so its `END` follows
         // `BEGIN` and the walk goes on after it. Any other body ends the walk.
-        if (hdr.language !== null && hdr.language !== 'SQLSCRIPT' && up(hdr.nextIdx) !== 'END') return n;
-        const next = hdr.kind === 'library' ? consumeEnd(parseList(hdr.nextIdx, 'library', BODY_STOPS), null) : parseBeginBlock(hdr.nextIdx);
+        if (hdr.language !== null && hdr.language !== 'SQLSCRIPT' && up(hdr.nextIdx) !== 'END') {
+          ending = 'missing';
+          return n;
+        }
+        const next = hdr.kind === 'library' ? parseBeginBlock(hdr.nextIdx, undefined, 'library') : parseBeginBlock(hdr.nextIdx);
         // `HANA-SYN-025` item 6a: a top-level statement after the routine's `END` without `;`. The `;` after the last
         // `END` of a file stays optional, and a `WITH` clause follows the `END` (`END WITH HINT (...)`, `END WITH CACHE ...`).
         if (
@@ -877,18 +937,22 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
           // A block statement, or a labeled block; the end label of a top-level block without one is not checked
           return parseBeginBlock(i + 1, scope === 'block' || label >= 0 ? label : undefined);
         case 'IF': {
+          open.push('IF');
+          let from = i;
           let j = condition(i + 1, 'THEN') + 1;
           for (;;) {
+            const list = j;
             j = parseList(j, 'block', IF_BODY_STOPS);
-            if (up(j) === 'ELSEIF') {
-              j = condition(j + 1, 'THEN') + 1;
+            part('list', list, j);
+            if (up(j) === 'ELSEIF' || up(j) === 'ELSE') {
+              part('branch', from, j);
+              from = j;
+              j = up(j) === 'ELSE' ? j + 1 : condition(j + 1, 'THEN') + 1;
               continue;
             }
-            if (up(j) === 'ELSE') {
-              j++;
-              continue;
-            }
-            return consumeEnd(j, 'IF');
+            const next = consumeEnd(j, 'IF');
+            if (ending === 'end') part('branch', from, j);
+            return next;
           }
         }
         case 'WHILE':
@@ -896,18 +960,35 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
           let doIdx = w === 'WHILE' ? condition(i + 1, 'DO') : scanToKeyword(i + 1, 'DO');
           if (w === 'FOR' && up(doIdx) === 'DO') forHeader(i, doIdx);
           else if (w === 'FOR') doIdx = forBodyAfterMissingDo(i, doIdx);
+          if (w === 'FOR') part('header', i, up(doIdx) === 'DO' ? doIdx : doIdx + 1);
+          open.push(w);
           const j = parseList(doIdx + 1, 'block', BODY_STOPS);
+          part('list', doIdx + 1, j);
           return consumeEnd(j, w);
         }
-        case 'LOOP':
-          return consumeEnd(parseList(i + 1, 'block', BODY_STOPS), 'LOOP');
+        case 'LOOP': {
+          open.push('LOOP');
+          const j = parseList(i + 1, 'block', BODY_STOPS);
+          part('list', i + 1, j);
+          return consumeEnd(j, 'LOOP');
+        }
         case 'CASE': {
+          open.push('CASE');
           let j = scanToKeyword(i + 1, 'WHEN');
-          while (up(j) === 'WHEN') {
-            j = parseList(scanToKeyword(j + 1, 'THEN') + 1, 'block', CASE_BODY_STOPS);
+          part('header', i + 1, j);
+          let from = -1;
+          while (up(j) === 'WHEN' || up(j) === 'ELSE') {
+            const isElse = up(j) === 'ELSE';
+            from = j;
+            const list = isElse ? j + 1 : scanToKeyword(j + 1, 'THEN') + 1;
+            if (!isElse) part('header', j + 1, list - 1);
+            j = parseList(list, 'block', isElse ? BODY_STOPS : CASE_BODY_STOPS);
+            part('list', list, j);
+            if (up(j) === 'WHEN' || up(j) === 'ELSE') part('branch', from, j);
           }
-          if (up(j) === 'ELSE') j = parseList(j + 1, 'block', BODY_STOPS);
-          return consumeEnd(j, 'CASE');
+          const next = consumeEnd(j, 'CASE');
+          if (ending === 'end' && from >= 0) part('branch', from, j);
+          return next;
         }
         case 'DECLARE':
           if ((up(i + 1) === 'EXIT' || up(i + 1) === 'CONTINUE') && up(i + 2) === 'HANDLER') return handler(i, stops);
@@ -919,6 +1000,8 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
 
     validateStarter(i, scope);
     const end = scanToEnd(i, scope === 'top' ? NO_STOPS : stops, scope === 'block', scope === 'top' && topChecks);
+    // a block inside the statement (`FROM SQL FUNCTION ... BEGIN ... END`) has set it
+    if (ending === 'end') ending = 'simple';
     hooks?.checkStatement?.(i, end, scope, handlerBody);
     // `HANA-SYN-025` item 6b: the scan ended the top-level statement where the next one starts.
     if (scope === 'top' && topChecks && end < n && text(end) !== ';') missingSemicolonAt(end - 1, end, i, true);
