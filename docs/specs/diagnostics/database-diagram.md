@@ -315,7 +315,7 @@ The status line under the toolbar reads `<n> object[s], <m> relation[s]`; for an
 | `reads` | long dashes `12 4`, thin, chart green | an open chevron at the object |
 | `writes` | solid, 2.5 pixels wide (3 in high-contrast themes), chart red | a filled arrowhead at the object: what changes a table stands out from what reads it |
 | `calls` | dashed `4 4`, thin, `foreground` | an open chevron at the object |
-| `parameter-type` | dotted `1 4`, thin, chart yellow | an open chevron at the object |
+| `parameter-type` | dotted `1 3`, chart yellow | an open chevron at the object |
 
 What the rest of this section, §4.2 and `database-diagram-file.md` §6 say of a view source holds for the relations of the code too: an arrowhead, no cardinality, and both ends at the box.
 
