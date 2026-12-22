@@ -160,9 +160,7 @@ BEGIN
 END;
 
 -- @case audit policy with an EXCEPT list
--- @todo formatter the audit actions SELECT and EXCEPT are laid out as clauses of a query
 CREATE AUDIT POLICY watch_reads AUDITING ALL SELECT ON sales.orders EXCEPT FOR "REPORT_USER" LEVEL INFO;
 
 -- @case block comment inside a long line
--- @todo formatter a block comment does not count towards the length of its line
 CALL /* reads the orders of all customers */ list_orders(first_value, second_value, third_value, fourth_value, fifth_value);

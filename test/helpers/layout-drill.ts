@@ -799,8 +799,9 @@ function hierarchyClausesOf({ code, pairs, paren }: DrillOutline): [number, numb
 
 function clauseStarts(direct: readonly number[], code: readonly DrillToken[], inCase: readonly boolean[], statement: boolean): number[] {
   const verb = code[direct[0]]?.text ?? '';
-  // privileges and grantees; the clauses of a structured filter (sql-formatting.md §6.3, sql-sqlscript.md §6)
+  // privileges and grantees; audit actions; the clauses of a structured filter (sql-formatting.md §6.3, sql-sqlscript.md §6)
   if (verb === 'GRANT' || verb === 'REVOKE' || verb === 'STRUCTURED' || code[direct[1]]?.text === 'STRUCTURED') return [];
+  if (verb === 'CREATE' && code[direct[1]]?.text === 'AUDIT') return [];
   const starts: number[] = [];
   let clause = '';
   let query = false;
