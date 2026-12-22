@@ -19,20 +19,20 @@
         "kinds": {
           "type": "array",
           "uniqueItems": true,
-          "items": { "enum": ["table", "view", "tableType", "function", "systemView", "external"] },
+          "items": { "enum": ["table", "view", "tableType", "function", "routine", "systemView", "external"] },
           "description": "The kinds of objects the diagram shows."
         },
         "relations": {
           "type": "array",
           "uniqueItems": true,
-          "items": { "enum": ["foreign-key", "managed-association", "unmanaged-association", "view-source"] },
-          "description": "The kinds of relations the diagram shows."
+          "items": { "enum": ["foreign-key", "managed-association", "unmanaged-association", "view-source", "reads", "writes", "calls", "parameter-type"] },
+          "description": "The kinds of relations the diagram shows. Those of procedures and functions (reads, writes, calls, parameter-type) show only while kinds names routine."
         },
         "unchecked": {
           "type": "array",
           "uniqueItems": true,
-          "items": { "enum": ["table", "view", "tableType", "function", "systemView", "external"] },
-          "description": "The kinds of objects the diagram does not show. A kind that neither this list nor kinds names is shown when it is newer than the file (systemView)."
+          "items": { "enum": ["table", "view", "tableType", "function", "routine", "systemView", "external"] },
+          "description": "The kinds of objects the diagram does not show. A kind that neither this list nor kinds names is shown when it is newer than the file (systemView), except routine."
         }
       }
     },

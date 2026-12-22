@@ -447,6 +447,27 @@ test('database diagram: Show in Database Diagram shows the object of the editor 
   await vscode.commands.executeCommand('workbench.action.closeAllEditors');
 });
 
+test('database diagram: Show in Database Diagram on a procedure shows it with the objects it uses', async () => {
+  const filters: (readonly string[])[] = [];
+  const heard = onDiagramMessage((m) => {
+    if (m.type === 'diagram') filters.push(m.filter.kinds);
+  });
+  try {
+    const before = await openDiagram();
+    assert.ok(!shown(before).includes('P_LOAD'), 'the data model alone by default');
+    await eventually(() => assert.ok(filters.length > 0 && !filters.at(-1)!.includes('routine')));
+    const d = await vscode.commands.executeCommand<Diagram | undefined>('hanasql.showInDatabaseDiagram', fileUri('db/src/P_LOAD.hdbprocedure'));
+    assert.deepEqual(edges(d), ['reads P_LOAD -> ORDERS']);
+    assert.ok(shown(d).includes('P_LOAD focus'));
+    // the checkbox of the panel is checked now
+    await eventually(() => assert.ok(filters.at(-1)!.includes('routine')));
+  } finally {
+    heard.dispose();
+    // the panel goes, and its filters with it
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+  }
+});
+
 test('database diagram: no diagram while the workspace index is off', async () => {
   const config = vscode.workspace.getConfiguration('hanasql');
   await config.update('sql.workspaceIndex', false, vscode.ConfigurationTarget.Workspace);

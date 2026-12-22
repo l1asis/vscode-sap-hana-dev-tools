@@ -12,6 +12,7 @@ import {
   diagramFolders,
   diagramToMermaid,
   exportFormat,
+  kindsForFocus,
   nodesOfFile,
   pngSize,
   schemaGraph,
@@ -547,10 +548,12 @@ class DiagramPanel extends DiagramView {
   }
 
   /** Shows `scope`, fitted to the window: a new diagram, with a new history. */
-  setScope(scope: { focus?: string[]; title?: string; folder?: string }): Diagram | undefined {
+  setScope(scope: { focus?: readonly DiagramNode[]; title?: string; folder?: string }): Diagram | undefined {
     const keys = scope.focus ? nodeKeys(this.graph() ?? { nodes: [], edges: [] }) : undefined;
-    const focus = scope.focus?.map((id) => keys!.get(id)).filter((k): k is string => k !== undefined);
-    this.file = emptyDiagramFile({ ...this.file.filter, folder: scope.folder ?? '', name: '' }, focus);
+    const focus = scope.focus?.map((n) => keys!.get(n.id)).filter((k): k is string => k !== undefined);
+    // a routine is of a kind that the filter hides by default
+    const kinds = kindsForFocus(this.file.filter.kinds, scope.focus ?? []);
+    this.file = emptyDiagramFile({ ...this.file.filter, kinds, folder: scope.folder ?? '', name: '' }, focus);
     this.past = [];
     this.future = [];
     this.title = scope.title;
@@ -838,12 +841,12 @@ export function registerDatabaseDiagram(extensionUri: vscode.Uri, host: () => Wo
     const nodes = await objectsToShow(graph, uri instanceof vscode.Uri ? uri : undefined);
     if (!nodes) return undefined;
     if (nodes.length === 0) {
-      void vscode.window.showInformationMessage('The file defines no table, view or table type of the workspace schema index.');
+      void vscode.window.showInformationMessage('The file defines no table, view, table type or routine of the workspace schema index.');
       return undefined;
     }
     const panel = DiagramPanel.show(extensionUri, host, vscode.ViewColumn.Beside);
     const title = nodes.length === 1 ? nodes[0].label : `${nodes[0].label} and ${nodes.length - 1} more`;
-    return panel.setScope({ focus: nodes.map((n) => n.id), title });
+    return panel.setScope({ focus: nodes, title });
   };
 
   const saveDiagram = async (target?: vscode.Uri): Promise<vscode.Uri | undefined> => {

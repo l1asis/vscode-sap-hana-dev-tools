@@ -3,8 +3,7 @@
  * database-diagram-file.md §4). Types only: the webview script imports them as types, so nothing of this module
  * runs there.
  */
-import type { ModelRelationKind } from '../analyzer/schema-index';
-import type { Diagram, DiagramNodeKind } from './database-diagram';
+import type { Diagram, DiagramNodeKind, DiagramRelationKind } from './database-diagram';
 import type { Point, Routing } from './layout';
 
 /** How the lines are drawn (§4.4): `hanasql.diagram.lines`, `hanasql.diagram.cardinality` and `hanasql.diagram.lineEnds`. */
@@ -20,7 +19,7 @@ export interface DiagramFilter {
   readonly folder: string;
   readonly name: string;
   readonly kinds: readonly DiagramNodeKind[];
-  readonly relations: readonly ModelRelationKind[];
+  readonly relations: readonly DiagramRelationKind[];
 }
 
 /** Where the top left corner of a box is on the panel, in its pixels (§4.5). */

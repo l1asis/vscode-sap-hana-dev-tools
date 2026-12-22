@@ -12,7 +12,7 @@ import type { SystemViewReader } from '../src/analyzer/query-columns';
 import { SchemaIndex } from '../src/analyzer/schema-index';
 import { ALL_PLATFORMS } from '../src/analyzer/target-platforms';
 import { systemViewReader } from '../src/sql/object-intellisense';
-import { schemaGraph, type Diagram, type SchemaGraph } from '../src/diagram/database-diagram';
+import { NODE_KINDS, schemaGraph, type Diagram, type SchemaGraph } from '../src/diagram/database-diagram';
 import {
   clearPositions,
   defaultFilter,
@@ -102,7 +102,7 @@ const FULL = `{
     "kinds": ["table", "view", "external"],
     "name": "ord",
     "relations": ["foreign-key", "view-source"],
-    "unchecked": ["tableType", "function", "systemView"]
+    "unchecked": ["tableType", "function", "routine", "systemView"]
   },
   "focus": ["shop::Orders"],
   "groups": {
@@ -131,7 +131,7 @@ test('format: the stable text of a file with every member, sorted whatever the o
     groups: { Core: ['shop::Orders'], Billing: ['shop::Payments', 'shop::Invoices'] },
     focus: ['shop::Orders'],
     filter: {
-      unchecked: ['systemView', 'function', 'tableType'],
+      unchecked: ['systemView', 'routine', 'function', 'tableType'],
       relations: ['view-source', 'foreign-key'],
       name: 'ord',
       kinds: ['external', 'view', 'table'],
@@ -154,7 +154,8 @@ test('format: the stable text of a file with every member, sorted whatever the o
     "folder": "",
     "kinds": ["table", "view", "tableType", "function", "systemView", "external"],
     "name": "",
-    "relations": ["foreign-key", "managed-association", "unmanaged-association", "view-source"]
+    "relations": ["foreign-key", "managed-association", "unmanaged-association", "view-source", "reads", "writes", "calls", "parameter-type"],
+    "unchecked": ["routine"]
   },
   "objects": {},
   "version": 1
@@ -186,11 +187,11 @@ test('format: system views in a file of the first format, and kinds unchecked by
   // a file that unchecks system views keeps them unchecked, also when read and written again
   const unchecked: DiagramFile = fileOf({ filter: { ...defaultFilter(), kinds: ['table', 'view', 'external'] } });
   const text = stringifyDiagramFile(unchecked);
-  assert.match(text, /"relations": \[[^\]]*\],\n {4}"unchecked": \["tableType", "function", "systemView"\]\n {2}\}/);
+  assert.match(text, /"relations": \[[^\]]*\],\n {4}"unchecked": \["tableType", "function", "routine", "systemView"\]\n {2}\}/);
   assert.deepEqual(kindsOf(text), ['table', 'view', 'external']);
   assert.equal(stringifyDiagramFile(fileOf({ filter: { ...defaultFilter(), kinds: kindsOf(text) as DiagramFile['filter']['kinds'] } })), text);
   // every kind checked: no unchecked member
-  assert.ok(!stringifyDiagramFile(emptyDiagramFile()).includes('unchecked'));
+  assert.ok(!stringifyDiagramFile(emptyDiagramFile({ ...defaultFilter(), kinds: NODE_KINDS })).includes('unchecked'));
   // only system views unchecked
   assert.deepEqual(kindsOf('{ "filter": { "kinds": ["table", "view", "tableType", "function", "external"], "unchecked": ["systemView"] }, "objects": {}, "version": 1 }'), [
     'table',
@@ -201,6 +202,31 @@ test('format: system views in a file of the first format, and kinds unchecked by
   ]);
   // an unknown kind in unchecked is ignored
   assert.deepEqual(kindsOf('{ "filter": { "kinds": ["table"], "unchecked": ["synonym"] }, "objects": {}, "version": 1 }'), ['table', 'systemView']);
+});
+
+test('format: routines stay out of a file written before them, and a file that checks them keeps them', () => {
+  const filterOf = (text: string): DiagramFile['filter'] => {
+    const parsed = parseDiagramFile(text);
+    assert.ok('file' in parsed);
+    return parsed.file.filter;
+  };
+  const code = ['reads', 'writes', 'calls', 'parameter-type'];
+  const file = (filter: object): string => JSON.stringify({ version: 1, filter, objects: {} });
+  // written before routines: unchecked, with the relations of the code ready for when they are checked
+  const old = filterOf(file({ kinds: ['table', 'view', 'tableType', 'function', 'systemView', 'external'], relations: ['foreign-key', 'view-source'] }));
+  assert.deepEqual(old.kinds, NODE_KINDS.filter((k) => k !== 'routine'));
+  assert.deepEqual(old.relations, ['foreign-key', 'view-source', ...code]);
+  // the file shows the data model alone, with no line of the table function that a view reads
+  const hdi = graphOf('hdi');
+  const shown = resolveDiagramFile(hdi, fileOf({ filter: { ...old, relations: defaultFilter().relations } })).diagram;
+  assert.ok(shown.nodes.some((n) => n.kind === 'function'));
+  assert.ok(shown.edges.length > 0 && shown.edges.every((e) => !code.includes(e.kind)));
+  // a file that names routines says which relations it shows
+  const own = filterOf(file({ kinds: ['table', 'routine'], relations: ['writes'], unchecked: ['systemView'] }));
+  assert.deepEqual([own.kinds, own.relations], [['table', 'routine'], ['writes']]);
+  assert.deepEqual(filterOf(file({ kinds: ['table'], relations: ['reads'], unchecked: ['routine'] })).relations, ['reads']);
+  // read and written again
+  for (const filter of [old, own]) assert.deepEqual(filterOf(stringifyDiagramFile(fileOf({ filter }))), filter);
 });
 
 test('format: text that is no diagram, members of the wrong type, keys in two groups and a newer version', () => {
