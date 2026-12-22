@@ -39,6 +39,8 @@ body {
   background: var(--vscode-editor-background);
   font-family: var(--vscode-font-family);
   font-size: var(--vscode-font-size, 13px);
+  /* Select All selects no text that spans the diagram, where it would stop the drags (§4.6) */
+  user-select: none;
 }
 
 .toolbar {
@@ -80,6 +82,7 @@ body {
   background: var(--vscode-input-background);
   border: 1px solid var(--vscode-input-border, transparent);
   font: inherit;
+  user-select: text;
 }
 
 .toolbar input:focus,
