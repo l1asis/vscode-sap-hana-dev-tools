@@ -11,6 +11,7 @@ import * as vscode from 'vscode';
 import type { Diagram } from '../../src/diagram/database-diagram';
 // the module the extension runs: the test hands its panel the messages of a click, and hears what its views send
 import { onDiagramMessage, panelMessage } from '../../src/diagram/vscode-diagram';
+import type { ToWebview } from '../../src/diagram/protocol';
 import { eventually, test } from './harness';
 
 const root = (): vscode.Uri => {
@@ -292,6 +293,69 @@ test('database diagram: the panel sends positions after a move and its undone Au
     assert.equal(placed, 0);
   } finally {
     listener.dispose();
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+  }
+});
+
+test('database diagram: Show All ignores the limit until the panel closes, and Change the Limit opens the setting', async () => {
+  await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+  const config = (): vscode.WorkspaceConfiguration => vscode.workspace.getConfiguration('hanasql');
+  /** The last diagram each kind of view sent its webview. */
+  const last: { panel?: Extract<ToWebview, { type: 'diagram' }>; file?: Extract<ToWebview, { type: 'diagram' }> } = {};
+  const listener = onDiagramMessage((m, from) => {
+    if (m.type === 'diagram') last[from] = m;
+  });
+  const EXTRA = 'db/limit/EXTRA.hdbtable';
+  const target = fileUri('diagrams/limit.hanadiagram.json');
+  const all = ['CUSTOMERS', 'INVOICES', 'OPEN_ORDERS', 'ORDERS', 'YEARLY_ORDERS'];
+  try {
+    await config().update('diagram.maxNodes', 2, vscode.ConfigurationTarget.Workspace);
+    const d = await openDiagram();
+    assert.deepEqual([d?.nodes, d?.tooMany], [[], { count: 5, limit: 2 }]);
+    await eventually(() => assert.deepEqual(last.panel?.diagram.tooMany, { count: 5, limit: 2 }));
+
+    await panelMessage({ type: 'showAll' });
+    assert.deepEqual(shown(last.panel?.diagram), all);
+    assert.deepEqual(last.panel?.view, { fit: true });
+    // a filter change and back
+    const filter = last.panel!.filter;
+    await panelMessage({ type: 'edit', edit: { kind: 'filter', filter: { ...filter, name: 'orders' } }, placed: {} });
+    assert.deepEqual(shown(last.panel?.diagram).map((n) => n.split(' ')[0]), ['OPEN_ORDERS', 'ORDERS', 'YEARLY_ORDERS']);
+    await panelMessage({ type: 'edit', edit: { kind: 'filter', filter }, placed: {} });
+    assert.deepEqual(shown(last.panel?.diagram), all);
+    // an index change
+    fs.mkdirSync(path.dirname(fileUri(EXTRA).fsPath), { recursive: true });
+    fs.writeFileSync(fileUri(EXTRA).fsPath, 'COLUMN TABLE EXTRA (ID INTEGER PRIMARY KEY)\n');
+    await vscode.commands.executeCommand('hanasql.rebuildWorkspaceIndex');
+    await eventually(() => assert.deepEqual(shown(last.panel?.diagram), [...all, 'EXTRA'].sort()));
+
+    // the file does not hold it: its editor is over the limit, and has a Show All of its own
+    fs.mkdirSync(path.dirname(target.fsPath), { recursive: true });
+    await vscode.commands.executeCommand('hanasql.saveDatabaseDiagram', target);
+    const data = JSON.parse(fs.readFileSync(target.fsPath, 'utf8')) as object;
+    assert.deepEqual(Object.keys(data).sort(), ['filter', 'objects', 'version']);
+    await eventually(() => assert.deepEqual(last.file?.diagram.tooMany, { count: 6, limit: 2 }));
+
+    // the panel closed with Save Diagram: the next one has the limit again
+    const next = await openDiagram();
+    assert.deepEqual(next?.tooMany, { count: 6, limit: 2 });
+    await eventually(() => assert.equal(last.panel?.diagram.tooMany?.count, 6));
+    // a higher limit draws the diagram, fitted: nothing was drawn before
+    await config().update('diagram.maxNodes', 6, vscode.ConfigurationTarget.Workspace);
+    await eventually(() => assert.equal(last.panel?.diagram.nodes.length, 6));
+    assert.deepEqual(last.panel?.view, { fit: true });
+
+    await panelMessage({ type: 'changeLimit' });
+    await eventually(() => assert.equal(vscode.window.tabGroups.activeTabGroup.activeTab?.label, 'Settings'));
+  } finally {
+    listener.dispose();
+    await config().update('diagram.maxNodes', undefined, vscode.ConfigurationTarget.Workspace);
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+    await eventually(() => assert.ok(!vscode.workspace.textDocuments.some((x) => x.uri.toString() === target.toString()), 'the diagram file is closed'), 60_000);
+    fs.rmSync(path.dirname(target.fsPath), { recursive: true, force: true });
+    fs.rmSync(path.dirname(fileUri(EXTRA).fsPath), { recursive: true, force: true });
+    await vscode.commands.executeCommand('hanasql.rebuildWorkspaceIndex');
+    await eventually(async () => assert.deepEqual(shown(await openDiagram()), all));
     await vscode.commands.executeCommand('workbench.action.closeAllEditors');
   }
 });

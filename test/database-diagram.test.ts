@@ -1399,6 +1399,14 @@ test('webview: every toolbar button has an icon; an icon button has an aria-labe
     assert.match(b.attrs, /title="[^"]+"/, `${b.id} has a tooltip`);
     assert.equal(b.body.replace(/<span class="codicon[^"]*" aria-hidden="true"><\/span>/, ''), '', `${b.id} shows no words`);
   }
+  // the actions of the "too many" message, under the toolbar (§3.4): hidden until a diagram is over its limit
+  const actions = /<div class="group" id="limit-actions" hidden>([\s\S]*?)<\/div>/.exec(html)?.[1] ?? '';
+  assert.deepEqual(
+    [...actions.matchAll(/<button id="([^"]*)" title="[^"]+"><span class="codicon codicon-([a-z-]+)" aria-hidden="true"><\/span><span class="label">([^<]*)<\/span><\/button>/g)].map((m) => m.slice(1)),
+    [['show-all', 'expand-all', 'Show All'], ['change-limit', 'settings-gear', 'Change the Limit']]
+  );
+  assert.match(html, /<span id="busy" class="codicon codicon-loading codicon-modifier-spin" aria-hidden="true" hidden><\/span>/);
+  for (const name of ['expand-all', 'settings-gear', 'loading']) assert.match(css, new RegExp(`\\.codicon-${name}:before`), name);
   // the tooltips name the keys
   const title = (id: string): string | undefined => /title="([^"]*)"/.exec(buttons.find((b) => b.id === id)!.attrs)?.[1];
   assert.equal(title('fit'), 'Fit the diagram to the window (0)');

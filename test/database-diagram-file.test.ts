@@ -391,6 +391,18 @@ test('reconciliation: hidden objects are not shown, counted or expanded through;
   assert.deepEqual(resolveDiagramFile(g, fileOf({ focus: ['GONE'] })).diagram.nodes, []);
 });
 
+test('reconciliation: without a limit every match is shown, and what a write keeps does not hold that', () => {
+  const g = graphOf('hdi');
+  const file = emptyDiagramFile();
+  const limited = resolveDiagramFile(g, file, 3);
+  assert.ok(limited.diagram.tooMany);
+  const all = resolveDiagramFile(g, file, Infinity);
+  assert.equal(all.diagram.tooMany, undefined);
+  assert.equal(all.diagram.nodes.filter((n) => n.kind !== 'external' && n.kind !== 'systemView').length, limited.diagram.tooMany.count);
+  const written = JSON.parse(stringifyDiagramFile(syncObjects(file, all))) as object;
+  assert.deepEqual(Object.keys(written).sort(), ['filter', 'objects', 'version']);
+});
+
 test('reconciliation: a diagram with too many objects keeps its file as it is', () => {
   const g = graphOf(ORDERS);
   const r = resolveDiagramFile(g, SAVED, 1);
