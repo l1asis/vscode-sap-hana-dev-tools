@@ -871,3 +871,112 @@ test('resolver: the cursor of WHERE CURRENT OF', () => {
   // a name that is no cursor stays alone
   assert.equal(resolveSqlScriptSymbols(proc('DECLARE v INT;\nUPDATE t SET id = 1 WHERE CURRENT OF v;')).occurrences.length, 1);
 });
+
+// ---------------------------------------------------------------------------
+// §8.2 SQL embedded functions
+// ---------------------------------------------------------------------------
+
+/** Renames the name at the `nth` `needle` to `x_new`, and expects the names between `<` and `>` of `marked` to change. */
+function expectRenamed(marked: string, needle: string, nth = 0): void {
+  const text = marked.split(/<([a-z]+)>/).join('');
+  const r = renamed(text, at(text, needle, nth), 'x_new');
+  assert.equal(r.text, marked.replace(/<[a-z]+>/g, 'x_new'));
+  assert.ok(r.edits.every((e) => e.confirmation === undefined), 'every reference is certain');
+}
+
+/** A `DO` block and an `SQL FUNCTION` in it that both declare `n`; `outer` and `inner` write the names of each. */
+const hidingBlock = (outer: string, inner: string): string => `DO BEGIN
+  DECLARE ${outer} INTEGER = 5;
+  lt = SELECT a FROM SQL FUNCTION (IN p INTEGER => :${outer}) RETURNS TABLE (a INTEGER)
+    BEGIN
+      DECLARE ${inner} INTEGER = 1;
+      ${inner} = :${inner} + :p;
+      RETURN SELECT :${inner} AS a FROM dummy;
+    END;
+  ${outer} = :${outer} + 1;
+END;`;
+
+test('SQL FUNCTION: a name of the block hides that of the routine until the END', () => {
+  expectRenamed(hidingBlock('<n>', 'n'), 'n INTEGER = 5');
+  expectRenamed(hidingBlock('n', '<n>'), 'n INTEGER = 1');
+  const text = hidingBlock('n', 'n');
+  assert.equal(findSqlScriptReferences(text, at(text, 'n INTEGER = 5'), true).length, 4);
+  assert.equal(findSqlScriptReferences(text, at(text, 'n INTEGER = 1'), true).length, 4);
+  assert.deepEqual(findSqlScriptDefinition(text, at(text, ':n AS a', 0, 1)), { start: at(text, 'n INTEGER = 1'), end: at(text, 'n INTEGER = 1') + 1 });
+  // a name that only the routine declares is seen in the block with `:`
+  const table = resolveSqlScriptSymbols(proc('DECLARE n INT = 1;\nlt = SELECT a FROM SQL FUNCTION RETURNS TABLE (a INT) BEGIN n = 2; RETURN SELECT :n AS a, n AS b FROM dummy; END;'));
+  expectOcc(table, ':n', 0, 2, 'definite', 'read');
+  expectNone(table, 'n = 2');
+  expectNone(table, 'n AS b');
+  // the name after the END is an alias
+  expectNone(resolveSqlScriptSymbols(proc('DECLARE n INT = 1;\nlt = SELECT a FROM SQL FUNCTION RETURNS TABLE (a INT) BEGIN RETURN SELECT 1 AS a FROM dummy; END n;')), 'n;');
+});
+
+test('SQL FUNCTION: parameters in a query outside a routine', () => {
+  const query = (p: string, tail = ''): string =>
+    `SELECT a FROM SQL FUNCTION (IN ${p} INTEGER => 10, IN q INTEGER => 1) RETURNS TABLE (a INTEGER)\nBEGIN\n  RETURN SELECT :${p} * :q AS a FROM dummy;\nEND${tail};`;
+  expectRenamed(query('<p>'), 'p INTEGER');
+  expectRenamed(`${query('p')}\n${query('<p>', ' x ORDER BY x.a')}`, ':p *', 1);
+  expectRenamed(`CREATE VIEW v AS ${query('<p>')}`, 'p INTEGER');
+  // in parentheses, and beside a routine with the same name
+  expectRenamed(`DO BEGIN DECLARE p INTEGER = 1; p = :p; END;\nSELECT a FROM (${query('<p>').slice(0, -1)}) x;`, 'p INTEGER => ');
+  assert.equal(prepareSqlScriptRename(query('p'), 2), null, 'outside the block');
+  const other = `${query('p')} `;
+  assert.equal(refused(other, at(other, 'p INTEGER'), 'q'), RENAME_MESSAGES.sameBlock('q'));
+  assert.deepEqual(resolveSqlScriptSymbols(query('p')).routines, []);
+});
+
+test('SQL FUNCTION: variables, loops, cursors and RETURNS names of the block', () => {
+  const table = resolveSqlScriptSymbols(`SELECT r FROM SQL FUNCTION (IN p TABLE (c INT) => tt) RETURNS r INTEGER, s "S"."t" BEGIN
+  DECLARE v INTEGER = 1;
+  DECLARE CURSOR c1 FOR SELECT c FROM :p;
+  FOR i IN 1 .. :v DO v = :v + :i; END FOR;
+  IF :v > 1 THEN DECLARE w INTEGER = :v; r = :w; END IF;
+  lt = SELECT c FROM :p;
+  SELECT COUNT(*) INTO v FROM :lt;
+END v;`);
+  assert.deepEqual(table.symbols.map((s) => `${s.name} ${s.kind}`), [
+    'P parameter', 'R parameter', 'S parameter', 'V variable', 'C1 cursor', 'I loop-variable', 'W variable', 'LT table-variable',
+  ]);
+  assert.equal(table.occurrences.filter((o) => o.symbol.name === 'V').length, 7);
+  // a type alone is no name
+  for (const type of ['INTEGER', 'DECIMAL(10, 2)', 'INTEGER ARRAY', '"S"."tt"', 'tt']) {
+    assert.deepEqual(resolveSqlScriptSymbols(`SELECT a FROM SQL FUNCTION RETURNS ${type} BEGIN RETURN 1; END;`).symbols, [], type);
+  }
+});
+
+test('SQL FUNCTION: a table variable and a loop variable of the block are its own', () => {
+  const body = (outer: string, inner: string): string => `DO BEGIN
+  DECLARE i INTEGER = 1;
+  ${outer} = SELECT 1 AS a FROM dummy;
+  lt_all = SELECT a FROM SQL FUNCTION RETURNS TABLE (a INTEGER)
+    BEGIN
+      FOR i IN 1 .. 3 DO ${inner} = SELECT :i AS a FROM dummy; END FOR;
+      RETURN :${inner};
+    END;
+  i = :i + RECORD_COUNT(:${outer});
+END;`;
+  expectRenamed(body('<lt>', 'lt'), 'lt = ');
+  expectRenamed(body('lt', '<lt>'), 'lt = ', 1);
+  const text = body('lt', 'lt');
+  assert.equal(findSqlScriptReferences(text, at(text, 'i INTEGER'), true).length, 3);
+  assert.equal(findSqlScriptReferences(text, at(text, 'i IN 1'), true).length, 2);
+});
+
+test('SQL FUNCTION: a nested one opens a scope in that of the block', () => {
+  const nested = (outer: string, inner: string): string => `SELECT a FROM SQL FUNCTION (IN ${outer} INTEGER => 1) RETURNS TABLE (a INTEGER)
+BEGIN
+  DECLARE m INTEGER = :${outer};
+  RETURN SELECT a FROM (SELECT a FROM SQL FUNCTION (IN ${inner} INTEGER => :${outer}) RETURNS TABLE (a INTEGER)
+    BEGIN
+      RETURN SELECT :${inner} + :m AS a FROM dummy;
+    END) x WHERE x.a > :${outer};
+END;`;
+  expectRenamed(nested('<n>', 'n'), 'n INTEGER');
+  expectRenamed(nested('n', '<n>'), 'n INTEGER', 1);
+  const text = nested('n', 'n');
+  assert.equal(findSqlScriptReferences(text, at(text, 'm INTEGER'), true).length, 2);
+  // the inner name would hide the renamed one
+  assert.match(refused(text, at(text, 'm INTEGER'), 'k9; '), /not a valid/);
+  assert.equal(refused(text, at(text, 'n INTEGER', 1), 'm'), RENAME_MESSAGES.hidesOuter('m', 6));
+});

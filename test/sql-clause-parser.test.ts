@@ -448,6 +448,28 @@ test('complete clauses after the END of an SQL FUNCTION are valid', () => {
   assert.deepEqual(blamed('hanasql', `SELECT a FROM ${sqlFunction().replace('FUNCTION', 'FUNCTION (IN p INTEGER => 1)')} ORDER BY a;`), []);
 });
 
+test('HANA-SYN-027: the clause order goes on after the END of an SQL FUNCTION', () => {
+  const messages = (src: string): string[] => syntaxDiags('hanasql', src).map((d) => `${d.ruleId}@${d.start} ${d.message}`);
+  const wrong = "Unexpected 'WHERE' clause after 'ORDER BY' in SELECT query.";
+  const twice = "Duplicate 'WHERE' clause in SELECT query.";
+  const inner = `SELECT a FROM ${sqlFunction()} ORDER BY a`;
+  for (const block of [sqlFunction(), sqlFunction(inner), sqlFunction().replace('BEGIN', 'BEGIN DECLARE n INTEGER = CASE WHEN 1 = 1 THEN 1 END; IF n = 1 THEN n = 2; END IF;')]) {
+    for (const [open, close] of [['', ''], ['SELECT a FROM (', ') x WHERE x.a > 0 ORDER BY x.a'], ['DO BEGIN lt = ', '; END']]) {
+      for (const [clauses, message] of [['ORDER BY a WHERE a > 0', wrong], ['WHERE a > 0 GROUP BY a WHERE a > 1', twice], ['y ORDER BY y.a WHERE y.a > 0', wrong]]) {
+        const src = `${open}SELECT a FROM ${block} ${clauses}${close};`;
+        const at = src.lastIndexOf('WHERE', src.length - close.length - 1);
+        assert.deepEqual(messages(src), [`HANA-SYN-027@${at} ${message}`], src);
+      }
+    }
+  }
+  // in the block, and in the query around it before the block
+  for (const query of ['SELECT 1 AS a FROM dummy ORDER BY a WHERE 1 = 1', 'SELECT a FROM (SELECT 1 AS a FROM dummy ORDER BY a WHERE 1 = 1) z']) {
+    const src = `SELECT a FROM (SELECT a FROM ${sqlFunction(query)} WHERE a > 0) x ORDER BY a;`;
+    assert.deepEqual(messages(src), [`HANA-SYN-027@${src.indexOf('WHERE')} ${wrong}`], src);
+  }
+  assert.deepEqual(messages(`SELECT a FROM ${sqlFunction()} ORDER BY a; SELECT a FROM t WHERE a > 0;`), []);
+});
+
 test('the statements of an SQL FUNCTION block keep their own diagnostics', () => {
   assert.deepEqual(blamed('hanasql', `SELECT a FROM ${sqlFunction('SELECT 1 AS a FROM dummy ORDER BY ')} ORDER BY a;`), ['HANA-SYN-025:ORDER BY']);
   // one missing `,` in the block is reported once
