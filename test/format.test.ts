@@ -1688,3 +1688,121 @@ test('the block of an SQL FUNCTION outside an embedded query stays at the level 
     'END;',
   ]);
 });
+
+/** An `SQL FUNCTION` block without the word that follows its `END`. */
+const SQL_FUNCTION = 'sql function returns table (a int) begin return select 1 as a from t; end';
+
+test('trailingSemicolon: add puts no ; after the END of an SQL FUNCTION when the query goes on (sql-formatting.md §8.3)', () => {
+  const add = { trailingSemicolon: 'add' } as const;
+  const head = ['SELECT a', 'FROM SQL FUNCTION RETURNS TABLE (a INT)', 'BEGIN', '    RETURN SELECT 1 AS a', '        FROM t;'];
+  for (const [next, expected] of [
+    ['where a > 0', ['END', 'WHERE a > 0;']],
+    ['-- note\nwhere a > 0', ['END -- note', 'WHERE a > 0;']],
+    ['group by a', ['END', 'GROUP BY a;']],
+    ['order by a', ['END', 'ORDER BY a;']],
+    ['limit 1', ['END', 'LIMIT 1;']],
+    ['union all select b from u', ['END', 'UNION ALL', 'SELECT b', 'FROM u;']],
+    ['x where x.a > 0', ['END x', 'WHERE x.a > 0;']],
+    ['as "x" where a > 0', ['END AS "x"', 'WHERE a > 0;']],
+    ['"x" where a > 0', ['END "x"', 'WHERE a > 0;']],
+    [', u', ['END, u;']],
+    ['with hint(no_join)', ['END WITH HINT(no_join);']],
+    ['for update', ['END FOR UPDATE;']],
+    ['for system_time as of 1', ['END FOR system_time AS OF 1;']],
+  ] as const) {
+    assert.deepStrictEqual(stableLines(`select a from ${SQL_FUNCTION} ${next}`, add), [...head, ...expected], next);
+  }
+  assert.deepStrictEqual(stableLines(`select a from u join ${SQL_FUNCTION} x on x.a = u.a`, add).slice(-1), ['END x ON x.a = u.a;']);
+});
+
+test('trailingSemicolon: add and an SQL FUNCTION in an embedded query, in another one and in parentheses', () => {
+  const add = { trailingSemicolon: 'add' } as const;
+  const src = 'do begin lt = select a from sql function returns table (a int) begin ' +
+    `return select a from ${SQL_FUNCTION} where a > 1 end where a > 0 end`;
+  assert.deepStrictEqual(stableLines(src, add), [
+    'DO BEGIN',
+    '    lt = SELECT a',
+    '        FROM SQL FUNCTION RETURNS TABLE (a INT)',
+    '        BEGIN',
+    '            RETURN SELECT a',
+    '                FROM SQL FUNCTION RETURNS TABLE (a INT)',
+    '                BEGIN',
+    '                    RETURN SELECT 1 AS a',
+    '                        FROM t;',
+    '                END',
+    '                WHERE a > 1;',
+    '        END',
+    '        WHERE a > 0;',
+    'END;',
+  ]);
+  const body = 'sql function returns table (a int) begin if 1 = 1 then n = 1; end if; return select a from t; end';
+  for (const query of [
+    `select * from (select a from ${SQL_FUNCTION}) x;`,
+    `select * from (select a from ${SQL_FUNCTION} y where a > 0) x;`,
+    `do begin lt = select * from (select a from ${body} y where a > 0) x; end;`,
+  ]) {
+    assert.deepStrictEqual(stableLines(query, add), stableLines(query), query);
+  }
+});
+
+test('trailingSemicolon: add still ends a statement after the END of an SQL FUNCTION', () => {
+  const add = { trailingSemicolon: 'add' } as const;
+  const inBlock = (next: string): string[] => stableLines(`do begin lt = select a from ${SQL_FUNCTION} ${next} end`, add).slice(6);
+  for (const [next, expected] of [
+    ['', []],
+    ['n = 2', ['    n = 2;']],
+    ['"n" := 2', ['    "n" := 2;']],
+    ['n[1] = 2', ['    n[1] = 2;']],
+    [':lt.delete(1)', ['    :lt.delete(1);']],
+    ['select 1 from t', ['    SELECT 1', '    FROM t;']],
+    ['with w as (select 1 from t) select 1 from w', ['    WITH w AS (', '        SELECT 1', '        FROM t', '    )', '    SELECT 1', '    FROM w;']],
+    ['if 1 = 1 then n = 1 end if', ['    IF 1 = 1 THEN', '        n = 1;', '    END IF;']],
+    ['for i in 1..2 do n = 1 end for', ['    FOR i IN 1..2 DO', '        n = 1;', '    END FOR;']],
+    ['for r as c do n = 1 end for', ['    FOR r AS c DO', '        n = 1;', '    END FOR;']],
+  ] as const) {
+    assert.deepStrictEqual(inBlock(next), ['        END;', ...expected, 'END;'], next);
+  }
+  assert.ok(stableLines(`do begin if 1 = 1 then lt = select a from ${SQL_FUNCTION} else n = 1 end if end`, add).includes('            END;'));
+  // the `END` of a block outside a query ends its statement, whatever follows
+  assert.deepStrictEqual(stableLines('begin begin n = 1; end x end', add), ['BEGIN', '    BEGIN', '        n = 1;', '    END;', '    x;', 'END;']);
+});
+
+test('the statement after a query with two SQL FUNCTION blocks is at its own level (sql-formatting.md §6.2)', () => {
+  const src = `do begin lt = select a from ${SQL_FUNCTION} union select a from ${SQL_FUNCTION}; n = 2; end;`;
+  for (const embeddedQueryLayout of ['hanging', 'aligned', 'newLine'] as const) {
+    assert.deepStrictEqual(stableLines(src, { embeddedQueryLayout }).slice(-2), ['    n = 2;', 'END;']);
+  }
+});
+
+test('HEADER and INVALID of AS HEADER ONLY ON INVALID follow keywordCase (sql-formatting.md §7.1)', () => {
+  const upper = { keywordCase: 'upper', identifierCase: 'lower' } as const;
+  const lower = { keywordCase: 'lower', identifierCase: 'upper' } as const;
+  const clause = (src: string, opts: typeof upper | typeof lower): string | undefined => stableLines(src, opts).find((l) => /only/i.test(l));
+  for (const [src, expected] of [
+    ['create procedure p as Header only;', 'AS HEADER ONLY;'],
+    ['procedure "p" as Header only', 'AS HEADER ONLY'],
+    ['create function f returns int as Header only on Invalid begin return 1; end;', 'AS HEADER ONLY ON INVALID'],
+    ['create function f returns int as Header /* a */ only on /* b */ Invalid begin return 1; end;', 'AS HEADER /* a */ ONLY ON /* b */ INVALID'],
+  ]) {
+    assert.strictEqual(clause(src, upper), expected);
+    assert.strictEqual(clause(src, lower), expected.toLowerCase());
+  }
+  assert.strictEqual(clause('alter function f as Header only on Invalid begin return 1; end;', upper), 'ALTER FUNCTION f AS HEADER ONLY ON INVALID');
+});
+
+test('header and invalid are names outside AS HEADER ONLY ON INVALID', () => {
+  const opts = { keywordCase: 'upper', identifierCase: 'lower' } as const;
+  assert.deepStrictEqual(stableLines('create function HEADER (INVALID int) returns int as HEADER int; begin HEADER = 1; return select INVALID as HEADER from t; end;', opts), [
+    'CREATE FUNCTION header (invalid INT)',
+    'RETURNS INT',
+    'AS',
+    '    header INT;',
+    '',
+    'BEGIN',
+    '    header = 1;',
+    '    RETURN SELECT invalid AS header',
+    '        FROM t;',
+    'END;',
+  ]);
+  assert.deepStrictEqual(stableLines('select a as HEADER from t join u on INVALID = 1;', opts), ['SELECT a AS header', 'FROM t', 'JOIN u', '    ON invalid = 1;']);
+});
