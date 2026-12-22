@@ -25,7 +25,7 @@ export interface WrapToken {
   readonly noBreak: boolean;
   /** `CASE`, `WHEN`, `THEN`, `ELSE` and `END`: the word is one of a `CASE` expression, not of a statement. */
   readonly caseExpr: boolean;
-  /** Comments have no width, and no break goes next to them. */
+  /** No break goes next to a comment. It has a width only inside a line (`columnsUpTo`). */
   readonly comment: boolean;
 }
 
@@ -121,6 +121,26 @@ function casePriority(t: WrapToken, before: WrapToken): number {
   return t.word === 'THEN' || t.word === 'END' ? BRANCH_END : 0;
 }
 
+/**
+ * The columns up to each token, on one line, and up to its end. A comment counts when code follows it. A trailing comment
+ * does not, and neither does one over several lines.
+ */
+function columnsUpTo(tokens: readonly WrapToken[]): number[] {
+  let codeEnd = tokens.length;
+  while (codeEnd > 0 && tokens[codeEnd - 1].comment) codeEnd--;
+  const upTo: number[] = [0];
+  tokens.forEach((t, j) => {
+    const counts = !t.comment || (j < codeEnd && !t.text.includes('\n'));
+    upTo.push(upTo[j] + (counts ? t.text.length + (t.space && j > 0 ? 1 : 0) : 0));
+  });
+  return upTo;
+}
+
+/** The width of a line that is not cut. */
+export function lineWidth(tokens: readonly WrapToken[]): number {
+  return columnsUpTo(tokens)[tokens.length];
+}
+
 /** Cuts a line greedily: a token that would pass the limit ends the line at the best candidate before it. */
 export function wrapLine<Indent>(tokens: readonly WrapToken[], layout: WrapLayout<Indent>): WrappedLines<Indent> {
   const { max } = layout;
@@ -128,11 +148,9 @@ export function wrapLine<Indent>(tokens: readonly WrapToken[], layout: WrapLayou
   const indents: Indent[] = [layout.first];
   const groups = new Groups(tokens);
 
-  /** The columns up to each token, on one line. */
-  const upTo: number[] = [0];
-  for (const t of tokens) upTo.push(upTo[upTo.length - 1] + (t.comment ? 0 : t.text.length + (t.space ? 1 : 0)));
+  const upTo = columnsUpTo(tokens);
   /** The width of the tokens `from` to `to` (excluded) at the start of a line. */
-  const widthOf = (from: number, to: number): number => upTo[to] - upTo[from] - (tokens[from].space && !tokens[from].comment ? 1 : 0);
+  const widthOf = (from: number, to: number): number => upTo[to] - upTo[from] - (from > 0 && tokens[from].space && !tokens[from].comment ? 1 : 0);
   if (max <= 0 || layout.firstColumn + widthOf(0, tokens.length) <= max) return { starts, indents };
 
   /** The priority of each candidate; `0`: none. */

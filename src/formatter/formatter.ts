@@ -21,7 +21,7 @@ import {
   OBJ_TYPES,
   STMT_VERBS,
 } from './keywords';
-import { wrapLine, type WrapToken } from './wrap';
+import { lineWidth, wrapLine, type WrapToken } from './wrap';
 
 // ---------------------------------------------------------------------------
 // types & interfaces
@@ -153,6 +153,8 @@ interface StatementState {
   /** Token index where a compound statement may open: `start`, or after a handler header and annotations (§6.2). */
   bodyStart: number;
   alterSystem: boolean;
+  /** `GRANT`, `REVOKE` and `CREATE AUDIT POLICY`: no word is a clause keyword (§6.3). */
+  noClauses: boolean;
   createKind: string | null;
   hdiRoot: boolean;
   paramsSeen: boolean;
@@ -691,6 +693,7 @@ class Layout {
       start: i,
       bodyStart: this.bodyStartOf(i),
       alterSystem: false,
+      noClauses: up === 'GRANT' || up === 'REVOKE',
       createKind: null,
       hdiRoot,
       paramsSeen: false,
@@ -1077,6 +1080,7 @@ class Layout {
     const topBlock = this.blocks[this.blocks.length - 1] || null;
 
     if (up === 'SYSTEM' && st.first === 'ALTER' && st.count === 1) st.alterSystem = true;
+    if (up === 'AUDIT' && nup === 'POLICY' && st.first === 'CREATE' && st.count === 1) st.noClauses = true;
     if (st.kind === 'create' && !st.createKind && OBJ_TYPES.has(up)) st.createKind = up;
     if (up === 'FILTER' && pup === 'STRUCTURED' && st.count <= 2 && this.blocks.length === 0) st.filter = 'header';
 
@@ -1269,8 +1273,8 @@ class Layout {
       const r = this.structuredFilterWord(tok, i, up, nup, pup, f, st);
       if (r !== null) return r;
     }
-    // `GRANT SELECT, INSERT ...`, `REVOKE ... FROM <grantee>`: privileges and grantees, no clauses (§6.3)
-    if (clauseFrame && st.first !== 'GRANT' && st.first !== 'REVOKE') {
+    // `GRANT SELECT, INSERT ...`, `AUDITING ALL SELECT ON ... EXCEPT FOR ...`: privileges and audit actions (§6.3)
+    if (clauseFrame && !st.noClauses) {
       const r = this.clauseWord(tok, i, up, nup, pup, f, st);
       if (r !== null) return r;
     }
@@ -1830,7 +1834,8 @@ function render(lines: readonly Line[], o: ResolvedFormatterOptions): string[] {
 
     const txt = (j: number, first: boolean): string => (first ? '' : toks[j].sp ? ' ' : '') + toks[j].t;
     const firstColumn = widthOf(level) + line.pad - outdent;
-    if (max > 0 && toks.reduce((sum, t, j) => sum + (t.comment ? 0 : txt(j, j === 0).length), firstColumn) > max) {
+    const wrapToks = max > 0 ? toks.map(wrapTokenOf) : [];
+    if (max > 0 && firstColumn + lineWidth(wrapToks) > max) {
       const broken = breakSingleItem(line);
       if (broken) {
         broken.forEach(renderCode);
@@ -1850,7 +1855,7 @@ function render(lines: readonly Line[], o: ResolvedFormatterOptions): string[] {
       return Math.max(base + open.length, open[open.length - 1] ?? base) + 1;
     };
     // what is nested on the first line is relative to the base
-    const { starts, indents: levels } = wrapLine(max > 0 ? toks.map(wrapTokenOf) : [], {
+    const { starts, indents: levels } = wrapLine(wrapToks, {
       max,
       first: base,
       firstColumn,
