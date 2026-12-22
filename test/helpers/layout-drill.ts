@@ -686,7 +686,7 @@ export function layoutViolations(text: string, options: FormatterProfile['option
       if (code[lines[l].first].text === ')') continue; // placed by L1
       if (parts.has(lines[l].first)) {
         if (column(lines[l]) !== partLevel) report('L3', l, `${code[lines[l].first].text} is not at the level of its block, opened on ${at(holder)}`, b.kind);
-      } else if (depthOf.get(lines[l].first) === b.statement.depth + 1) {
+      } else if (b.kind !== 'case-expression' && depthOf.get(lines[l].first) === b.statement.depth + 1) {
         if (column(lines[l]) !== bodyLevel) report('L3', l, `a statement at column ${column(lines[l])}, not ${bodyLevel}, in the block opened on ${at(holder)}`, b.kind);
       } else if (column(lines[l]) <= own) report('L3', l, `not deeper than ${at(holder)}, which opens the block around it`, b.kind);
     }
@@ -780,8 +780,7 @@ function clausesOf(outline: DrillOutline): [number, number][] {
   const read = (direct: readonly number[], end: number, statement: boolean): void => {
     const starts = clauseStarts(direct, code, inCase, statement);
     // `FROM SQL FUNCTION ... BEGIN`: the block is placed by L3
-    const body = statement ? direct.find((i) => code[i].text === 'BEGIN') ?? end : end;
-    starts.forEach((s, k) => out.push([s, Math.min(starts[k + 1] ?? end, body)]));
+    starts.forEach((s, k) => out.push([s, Math.min(starts[k + 1] ?? end, direct.find((i) => i > s && code[i].text === 'BEGIN') ?? end)]));
   };
   for (const s of statements) {
     const direct: number[] = [];

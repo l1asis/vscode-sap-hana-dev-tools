@@ -165,8 +165,6 @@ interface StatementState {
    * while `ON` / `ESCAPE` / `LIKE` / `NOT LIKE` start lines, `condition` after `WHERE` / `CONDITION PROVIDER`.
    */
   filter: 'header' | 'clauses' | 'condition' | null;
-  /** `SQL FUNCTION` was read: the next `BEGIN` opens its block (§6.2). */
-  sqlFunction: boolean;
   /** `END` of an `SQL FUNCTION` block: the query may go on after it (§8.3). */
   inQuery: boolean;
   /** Set by the `END` of a `BEGIN` block: where the statement after this one starts. */
@@ -196,6 +194,8 @@ interface BlockState {
   hdiRoot?: boolean;
   /** `BEGIN` of an `SQL FUNCTION`. */
   inQuery?: boolean;
+  /** `BEGIN` inside parentheses: the statement around it and its frames, which go on after the `END` (§6.2). */
+  around?: { stmt: StatementState; frames: Frame[] };
 }
 
 type LastEndState = 'start' | 'stmtEnd' | 'blockOpen';
@@ -261,6 +261,8 @@ class Frame {
   between: number;
   afterSetOp: boolean;
   hierClause: string;
+  /** `SQL FUNCTION` was read in this frame: the next `BEGIN` in it opens its block (§6.2). */
+  sqlFunction = false;
   /** Extra spaces for every line created in this frame (`embeddedQueryLayout: aligned`). */
   pad: number;
   /** The `(` of the frame. */
@@ -300,8 +302,6 @@ class Layout {
   private nextOpener: Opener | null = null;
   private nextBlank: number;
   private readonly blocks: BlockState[];
-  /** For each open `SQL FUNCTION` block inside parentheses, which is not in `blocks`: the number of `blocks` around it. */
-  private readonly parenBlocks: number[] = [];
   private frames: Frame[];
   private stmt: StatementState | null;
   private atStmtStart: boolean;
@@ -375,6 +375,20 @@ class Layout {
     const f = this.top();
     const b = this.blocks[this.blocks.length - 1];
     return (b && b.kind === 'caseexpr' && b.frame === f && b.opener) || (f ? f.opener : null);
+  }
+
+  /** The `(` around the innermost `SQL FUNCTION` block inside parentheses: the lines of the block move with it. */
+  blockOpener(): Opener | null {
+    for (let k = this.blocks.length - 1; k >= 0; k--) {
+      const { around } = this.blocks[k];
+      if (around) return around.frames[around.frames.length - 1].opener;
+    }
+    return null;
+  }
+
+  /** The level of a `BEGIN` that starts a line in `f`: the clause level, in parentheses without a query one level in. */
+  beginLevel(f: Frame): number {
+    return f.type === 'plain' || f.type === 'list' ? f.closeLevel + 1 : f.level;
   }
 
   /** A new line for the next token: at `nextLevel`, or where the innermost frame goes on. */
@@ -726,11 +740,10 @@ class Layout {
       colsSeen: false,
       insColsSeen: false,
       filter: null,
-      sqlFunction: false,
       inQuery: false,
       resume: null,
     };
-    this.frames = [new Frame('stmt', this.level, undefined, this.pad)];
+    this.frames = [new Frame('stmt', this.level, undefined, this.pad, this.blockOpener())];
     this.atStmtStart = false;
     this.nextLevel = this.level;
   }
@@ -988,7 +1001,7 @@ class Layout {
       let line: Line;
       if (this.atStmtStart) {
         this.nextBlank = this.blankFor(Math.max(0, tok.nlBefore - 1));
-        line = new Line(this.level, this.pad);
+        line = new Line(this.level, this.pad, this.blockOpener());
         this.nextLevel = null;
         this.nextOpener = null;
       } else {
@@ -996,7 +1009,7 @@ class Layout {
         const f = this.top();
         const next = this.upOf(this.nextCode(i));
         if (f?.clause === 'with' && f.type !== 'plain' && next === 'SELECT') this.nextLevel = f.level;
-        if (f && next === 'BEGIN' && this.frames.length === 1 && this.o.beginOnNewLine) this.nextLevel = f.level;
+        if (f && next === 'BEGIN' && (this.frames.length === 1 || f.sqlFunction) && this.o.beginOnNewLine) this.nextLevel = this.beginLevel(f);
         line = this.openLine();
       }
       line.kind = 'comment';
@@ -1141,15 +1154,14 @@ class Layout {
     if (st.kind === 'create' && !st.createKind && OBJ_TYPES.has(up)) st.createKind = up;
     if (up === 'FILTER' && pup === 'STRUCTURED' && st.count <= 2 && this.blocks.length === 0) st.filter = 'header';
 
-    if (up === 'FUNCTION' && pup === 'SQL') st.sqlFunction = true;
+    if (up === 'FUNCTION' && pup === 'SQL') f.sqlFunction = true;
 
     // BETWEEN a AND b: that AND is not a logical operator
     if (up === 'BETWEEN') { f.between++; return this.plain(tok, i); }
 
     switch (up) {
       case 'BEGIN':
-        if (stmtLevel) return this.doBegin(tok, i);
-        if (st.sqlFunction) this.parenBlocks.push(this.blocks.length);
+        if (stmtLevel || f.sqlFunction) return this.doBegin(tok, i);
         break;
 
       case 'END':
@@ -1445,17 +1457,23 @@ class Layout {
 
   doBegin(tok: Token, i: number): number {
     const f = this.top()!;
-    if (this.blocks.length === 0) this.leaveHeaderDecls();
+    // the statement around an `SQL FUNCTION` in parentheses is not at its body: it goes on after the `END`
+    const around = this.frames.length > 1 ? { stmt: this.stmt!, frames: this.frames } : undefined;
+    if (this.blocks.length === 0 && !around) this.leaveHeaderDecls();
     const anonymous = this.cur && this.cur.toks.length === 1 && this.prevCode && this.prevCode.up === 'DO';
-    if (this.o.beginOnNewLine && !anonymous) this.breakLine(f.level); // after a comment too, where no line is open
-    const hdiRoot = !!(this.stmt && this.stmt.hdiRoot) || this.pendingHdiBody;
-    this.pendingHdiBody = false;
-    this.afterHeaderAs = false;
+    if (this.o.beginOnNewLine && !anonymous) this.breakLine(this.beginLevel(f)); // after a comment too, where no line is open
+    const hdiRoot = !around && (!!this.stmt?.hdiRoot || this.pendingHdiBody);
+    if (!around) {
+      this.pendingHdiBody = false;
+      this.afterHeaderAs = false;
+    }
     this.emit(tok, i);
     // the body and the `END` are placed from the line of the `BEGIN`, the next statement from this one (§6.2)
     const { level, pad } = this.cur!;
-    const outer = this.stmt!.resume ?? { level: this.level, pad: this.pad };
-    this.blocks.push({ kind: 'begin', level, pad, outer, frame: f, hdiRoot, inQuery: this.stmt!.sqlFunction });
+    const here = { level: this.level, pad: this.pad };
+    const outer = around ? here : this.stmt!.resume ?? here;
+    this.blocks.push({ kind: 'begin', level, pad, outer, frame: f, hdiRoot, inQuery: f.sqlFunction, around });
+    f.sqlFunction = false;
     this.level = level;
     this.pad = pad;
     let consumed = 0;
@@ -1483,15 +1501,18 @@ class Layout {
 
     const nx = this.t[i + 1];
     let suffix = !!nx && nx.type === 'word' && END_SUFFIXES.has(nx.text.toUpperCase());
-    // the `END` of an `SQL FUNCTION` in parentheses; an `END IF` before it closes a statement of its body
-    const inParens = !suffix && this.blocks.length <= (this.parenBlocks[this.parenBlocks.length - 1] ?? -1);
-    if (inParens) this.parenBlocks.pop();
 
     if (this.frames.length === 1) {
       this.ensureSemiAndRestart(tok, i);
       const nf = this.top()!;
       this.nextBlank = this.o.removeBlankLinesAtBlockEdges ? 0 : this.blankFor(Math.max(0, tok.nlBefore - 1));
       const blk = this.blocks.pop();
+      if (blk?.around) {
+        this.breakLine(blk.level);
+        ({ stmt: this.stmt, frames: this.frames } = blk.around);
+        ({ level: this.level, pad: this.pad } = blk.outer!);
+        return this.plain(tok, i);
+      }
       this.level = blk ? blk.level : Math.max(0, this.level - 1);
       this.pad = blk?.pad ?? this.pad;
       this.stmt!.resume = blk?.outer ?? null;
@@ -1500,7 +1521,7 @@ class Layout {
       nf.lineLevel = this.level + 1;
       this.breakLine(this.level);
       this.stmt!.kind = 'end';
-      this.stmt!.inQuery = inParens || !!blk?.inQuery;
+      this.stmt!.inQuery = !!blk?.inQuery;
       if (blk?.inQuery) suffix = false; // `END FOR UPDATE`: the word is not part of the `END`
       if (blk && blk.hdiRoot && this.blocks.length === 0) this.stmt!.hdiRoot = true;
       this.emit(tok, i);

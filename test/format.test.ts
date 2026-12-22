@@ -1774,6 +1774,155 @@ test('the statement after a query with two SQL FUNCTION blocks is at its own lev
   }
 });
 
+test('the block of an SQL FUNCTION in a subquery in FROM is placed from the clauses of the subquery (sql-formatting.md §6.2)', () => {
+  const src = `do begin lt = select * from (select a from ${SQL_FUNCTION} where a > 0) x; n = 2; end;`;
+  assert.deepStrictEqual(stableLines(src), [
+    'DO BEGIN',
+    '    lt = SELECT *',
+    '        FROM (',
+    '            SELECT a',
+    '            FROM SQL FUNCTION RETURNS TABLE (a INT)',
+    '            BEGIN',
+    '                RETURN SELECT 1 AS a',
+    '                    FROM t;',
+    '            END',
+    '            WHERE a > 0',
+    '        ) x;',
+    '    n = 2;',
+    'END;',
+  ]);
+  assert.deepStrictEqual(stableLines(src, { embeddedQueryLayout: 'aligned' }), [
+    'DO BEGIN',
+    '    lt = SELECT *',
+    '         FROM (',
+    '             SELECT a',
+    '             FROM SQL FUNCTION RETURNS TABLE (a INT)',
+    '             BEGIN',
+    '                 RETURN SELECT 1 AS a',
+    '                        FROM t;',
+    '             END',
+    '             WHERE a > 0',
+    '         ) x;',
+    '    n = 2;',
+    'END;',
+  ]);
+  assert.deepStrictEqual(stableLines(src, { beginOnNewLine: false }).slice(4, 6), [
+    '            FROM SQL FUNCTION RETURNS TABLE (a INT) BEGIN',
+    '                RETURN SELECT 1 AS a',
+  ]);
+});
+
+test('an SQL FUNCTION in the condition of an IF, with an IF in its body', () => {
+  const src = 'do begin if exists (select a from sql function returns table (a int) begin if 1 = 1 then return 1; end if; return 2; end) then n = 1; end if; n = 2; end;';
+  assert.deepStrictEqual(stableLines(src), [
+    'DO BEGIN',
+    '    IF EXISTS (',
+    '        SELECT a',
+    '        FROM SQL FUNCTION RETURNS TABLE (a INT)',
+    '        BEGIN',
+    '            IF 1 = 1 THEN',
+    '                RETURN 1;',
+    '            END IF;',
+    '            RETURN 2;',
+    '        END',
+    '    ) THEN',
+    '        n = 1;',
+    '    END IF;',
+    '    n = 2;',
+    'END;',
+  ]);
+});
+
+test('an SQL FUNCTION in parentheses inside another one, in its body and in the value of a parameter', () => {
+  const src = `do begin lt = select a from sql function (in b int => (select a from ${SQL_FUNCTION})) returns table (a int) begin ` +
+    `return select a from (select a from ${SQL_FUNCTION} y) z end for update; n = 2 end;`;
+  assert.deepStrictEqual(stableLines(src, { trailingSemicolon: 'add' }), [
+    'DO BEGIN',
+    '    lt = SELECT a',
+    '        FROM SQL FUNCTION (IN b INT => (',
+    '            SELECT a',
+    '            FROM SQL FUNCTION RETURNS TABLE (a INT)',
+    '            BEGIN',
+    '                RETURN SELECT 1 AS a',
+    '                    FROM t;',
+    '            END',
+    '        )) RETURNS TABLE (a INT)',
+    '        BEGIN',
+    '            RETURN SELECT a',
+    '                FROM (',
+    '                    SELECT a',
+    '                    FROM SQL FUNCTION RETURNS TABLE (a INT)',
+    '                    BEGIN',
+    '                        RETURN SELECT 1 AS a',
+    '                            FROM t;',
+    '                    END y',
+    '                ) z;',
+    '        END FOR UPDATE;',
+    '    n = 2;',
+    'END;',
+  ]);
+});
+
+test('an SQL FUNCTION in parentheses without a query, with comments, in a list that breaks and on a wrapped line', () => {
+  assert.deepStrictEqual(stableLines('select b from (t join sql function returns table (a int) -- c\n-- d\nbegin -- e\n-- f\nreturn 1; end x on x.a = t.a) where b > 0;'), [
+    'SELECT b',
+    'FROM (t JOIN SQL FUNCTION RETURNS TABLE (a INT) -- c',
+    '    -- d',
+    '    BEGIN -- e',
+    '        -- f',
+    '        RETURN 1;',
+    '    END x ON x.a = t.a)',
+    'WHERE b > 0;',
+  ]);
+  assert.deepStrictEqual(stableLines(`select (select a from ${SQL_FUNCTION}), b from t;`), [
+    'SELECT',
+    '    (',
+    '        SELECT a',
+    '        FROM SQL FUNCTION RETURNS TABLE (a INT)',
+    '        BEGIN',
+    '            RETURN SELECT 1 AS a',
+    '                FROM t;',
+    '        END',
+    '    ),',
+    '    b',
+    'FROM t;',
+  ]);
+  assert.deepStrictEqual(stableLines(`call list_orders(first_value, second_value, (select a from ${SQL_FUNCTION}));`, { maxLineLength: 40 }), [
+    'CALL list_orders(first_value,',
+    '        second_value, (',
+    '            SELECT a',
+    '            FROM SQL FUNCTION RETURNS',
+    '                TABLE (a INT)',
+    '            BEGIN',
+    '                RETURN SELECT 1 AS a',
+    '                    FROM t;',
+    '            END',
+    '        ));',
+  ]);
+});
+
+test('BEGIN in parentheses without SQL FUNCTION opens no block', () => {
+  assert.deepStrictEqual(stableLines('select a from (select begin from t) x where a > 0;'), [
+    'SELECT a', 'FROM (', '    SELECT BEGIN', '    FROM t', ') x', 'WHERE a > 0;',
+  ]);
+});
+
+test('trailingSemicolon: add puts no ; after a headerless HDI routine with an SQL FUNCTION in a subquery (sql-formatting.md §8.3)', () => {
+  const add = { trailingSemicolon: 'add' } as const;
+  const query = `select * from (select a from ${SQL_FUNCTION}) x`;
+  for (const routine of [
+    `procedure "p" as begin lt = ${query}; end`,
+    `procedure "p" as begin lt = ${query} end`,
+    `function "f" returns table (a int) as begin return ${query}; end`,
+    `procedure "p" as cursor c for ${query}; begin n = 1; end`,
+  ]) {
+    const lines = stableLines(routine, add);
+    assert.strictEqual(lines[lines.length - 1], 'END', routine);
+    assert.ok(lines.includes('        ) x;') || lines.includes('    ) x;'), routine);
+    assert.deepStrictEqual(stableLines(`create ${routine}`, add), [`CREATE ${lines[0]}`, ...lines.slice(1, -1), 'END;'], routine);
+  }
+});
+
 test('HEADER and INVALID of AS HEADER ONLY ON INVALID follow keywordCase (sql-formatting.md §7.1)', () => {
   const upper = { keywordCase: 'upper', identifierCase: 'lower' } as const;
   const lower = { keywordCase: 'lower', identifierCase: 'upper' } as const;
