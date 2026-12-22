@@ -102,6 +102,8 @@ interface ListContainer {
   broken: boolean;
   itemLevel: number;
   ctx: ListContext;
+  /** The lines after this one follow a `CASE` that is laid out from `itemLevel` already (§6.4). */
+  settledAfter: Line | null;
 }
 
 type StatementKind =
@@ -624,7 +626,7 @@ class Layout {
 
   openCont(f: Frame, ctx: ListContext, itemLevel: number): void {
     if (!this.cur) return;
-    f.cont = { line: this.cur, idx: this.cur.toks.length, broken: false, itemLevel, ctx };
+    f.cont = { line: this.cur, idx: this.cur.toks.length, broken: false, itemLevel, ctx, settledAfter: null };
   }
 
   splitList(f: Frame, c: ListContainer): void {
@@ -643,11 +645,13 @@ class Layout {
     if (this.cur === line) this.cur = nl;
     c.line = nl;
     c.idx = 0;
-    // everything created after the moved tokens was relative to the base of their old line
+    // everything created after the moved tokens was relative to the base of their old line, up to the first `CASE`
+    // that is laid out from the item level
     const delta = c.itemLevel - line.base;
+    const last = c.settledAfter ? this.lines.indexOf(c.settledAfter) : this.lines.length - 1;
     if (delta !== 0) {
-      for (let k = idx + 2; k < this.lines.length; k++) this.lines[k].level += delta;
-      if (this.nextLevel !== null) this.nextLevel += delta;
+      for (let k = idx + 2; k <= last; k++) this.lines[k].level += delta;
+      if (this.nextLevel !== null && !c.settledAfter) this.nextLevel += delta;
       const fi = this.frames.indexOf(f);
       for (let k = fi + 1; k < this.frames.length; k++) {
         const g = this.frames[k];
@@ -981,12 +985,12 @@ class Layout {
           this.blocks.push({ kind: 'casestmt', level: this.level, hdrOpen: true, frame: f });
           st.kind = 'casehdr';
         } else {
-          this.blocks.push({ kind: 'caseexpr', level: this.cur ? this.cur.base : f.lineLevel, frame: f });
+          this.blocks.push({ kind: 'caseexpr', level: this.caseLevel(f, st), frame: f });
         }
         break;
 
       case 'WHEN': {
-        if (st.kind === 'merge' && clauseFrame && stmtLevel) {
+        if (st.kind === 'merge' && clauseFrame && stmtLevel && topBlock?.kind !== 'caseexpr') {
           this.breakLine(f.level);
           f.lineLevel = f.level + 1;
           break;
@@ -1183,6 +1187,28 @@ class Layout {
     }
     this.push(tk);
     return 0;
+  }
+
+  /**
+   * The level of the `END` of a `CASE` expression (§6.4): the base of the line that holds the `CASE`, but at least
+   * the level at which its clause or block header continues, unless the `CASE` starts the line.
+   */
+  caseLevel(f: Frame, st: StatementState): number {
+    if (!this.cur) return f.lineLevel;
+    const base = this.cur.base;
+    if (this.o.caseLayout !== 'multiline') return base;
+    let k = this.frames.length - 1;
+    while (k > 0 && (this.frames[k].type === 'plain' || this.frames[k].type === 'list')) k--;
+    const outer = this.frames[k];
+    const header = outer.type === 'hier' || (outer.type === 'stmt' && (st.kind === 'cond' || st.kind === 'casehdr'));
+    const level = header ? outer.level + 1 : outer.lineLevel;
+    if (level <= base) return base;
+    // a list that breaks later moves its first item to this level: the lines of the `CASE` are there already
+    for (; k < this.frames.length; k++) {
+      const c = this.frames[k].cont;
+      if (c && !c.broken && !c.settledAfter) c.settledAfter = this.cur;
+    }
+    return level;
   }
 
   ensureSemiAndRestart(tok: Token, i: number): void {
