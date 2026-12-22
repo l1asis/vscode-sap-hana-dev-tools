@@ -10,7 +10,7 @@ import { unescapeSqlLiterals } from './embedded-sql';
 import { SYS_FUNCTIONS } from './function-signatures';
 import { COLUMN_SLOT_PREV, COMPOUND_BOUNDARY_PREV_WORDS, PREDICATE_SLOT_PREV, SPECIAL_CALL_NAMES } from './keyword-sets';
 import { normalizeNamePart, type IndexedRelation, type ObjectReference, type RoutineRelationKind } from './schema-index';
-import { closeOf, isName, libraryMember, readName, tokText, up } from './schema-tokens';
+import { closeOf, isName, libraryMember, readName, splitTop, tokText, up } from './schema-tokens';
 import { inOwnQuery, readSqlNames, type SqlNames, type SqlObjectName } from './sql-names';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
 import { sqlCodeTokens } from './sqlscript-symbols';
@@ -136,9 +136,19 @@ class UseReader {
   ): void {
     /** Alias -> library; `null` for a built-in one. */
     const libraries = new Map<string, Written | null>();
+    /** The first token of the search options of a `CONTAINS`, and its `)`. */
+    let options: { readonly at: number; readonly close: number } | undefined;
     for (let k = 0; k < code.length; k++) {
+      if (k === options?.at) k = options.close;
       const t = code[k];
       const word = up(t);
+      // `CONTAINS (<columns>, <text>, FUZZY(0.8), WEIGHT(0.5))`: only options after the text
+      if (word === 'CONTAINS' && code[k + 1]?.text === '(') {
+        const close = closeOf(code, k + 1);
+        const third = splitTop(code, k + 2, close)[2];
+        if (third) options = { at: third[0], close };
+        continue;
+      }
       // `@AnalyzerSuppress('...')`, `WITH HINT (RESULT_LAG('hana_sr', 10))`
       const before = code[k - 1];
       if (code[k + 1]?.text === '(' && (before?.text === '@' || (word === 'HINT' && up(before) === 'WITH'))) {
@@ -171,7 +181,7 @@ class UseReader {
         !known.has(t.start) &&
         !locals.has(t.start) &&
         (role === undefined || role === 'object') &&
-        startsOperand(before) &&
+        startsOperand(code, k) &&
         !isGrammarWord(code, k, last);
       if (isCall) this.call(code.slice(k, name.next), place);
       k = name.next - 1;
@@ -189,26 +199,26 @@ class UseReader {
 }
 
 /**
- * An operand, or a statement, can start after `t`: after an operator, `(`, `,` and `;`, and after a word that takes one.
+ * An operand, or a statement, can start at the token `k`: after an operator, `(`, `,` and `;`, and after a word that takes one.
  * After any other word or an operand, a name before a `(` is one of the grammar (`GROUPING SETS (`, `'$' COLUMNS (`).
  */
-function startsOperand(t: Token | undefined): boolean {
+function startsOperand(code: readonly Token[], k: number): boolean {
+  const t = code[k - 1];
   if (!t) return true;
   if (t.type !== 'word') return (t.type === 'op' || t.type === 'punct') && t.text !== ')' && t.text !== ']';
   const w = up(t);
-  return COLUMN_SLOT_PREV.has(w) || PREDICATE_SLOT_PREV.has(w) || COMPOUND_BOUNDARY_PREV_WORDS.has(w) || /^(?:DEFAULT|IN|LIMIT|OF|OFFSET|RETURN|REVERSE|TOP|UNTIL)$/.test(w);
+  // `USING DEFAULT STORAGE (...)`, `WITH DEFAULT MASK (...)`
+  if (w === 'DEFAULT') return !/^(?:USING|WITH)$/.test(up(code[k - 2]));
+  return COLUMN_SLOT_PREV.has(w) || PREDICATE_SLOT_PREV.has(w) || COMPOUND_BOUNDARY_PREV_WORDS.has(w) || /^(?:IN|LIMIT|OF|OFFSET|RETURN|REVERSE|TOP|UNTIL)$/.test(w);
 }
-
-/** Options that look like a call: of `CONTAINS(c, 'x', FUZZY(0.8))` and of `XMLTABLE(XMLNAMESPACE('...'), ...)`. */
-const CALL_OPTION = /^(?:EXACT|FULLTEXT|FUZZY|LINGUISTIC|XMLNAMESPACE)$/;
 
 /** The libraries and table types of the SQLScript run time: `SQLSCRIPT_STRING`, `SQLSCRIPT_SYNC`. */
 const isBuiltIn = (name: string): boolean => name.startsWith('SQLSCRIPT_');
 
-/** The name `[k, last]` before a `(` is a word of the grammar or a built-in function, or the spatial method of a column. */
+/** The name `[k, last]` before a `(` is a word of the grammar or a built-in function, or a spatial function or method. */
 function isGrammarWord(code: readonly Token[], k: number, last: number): boolean {
   const w = up(code[last]);
-  if (last === k) return RESERVED.has(w) || TYPES.has(w) || KEYWORDS.has(w) || SYS_FUNCTIONS.has(w) || SPECIAL_CALL_NAMES.has(w) || CALL_OPTION.test(w) || isBuiltIn(w);
+  if (last === k) return RESERVED.has(w) || TYPES.has(w) || KEYWORDS.has(w) || SYS_FUNCTIONS.has(w) || SPECIAL_CALL_NAMES.has(w) || w === 'XMLNAMESPACE' || w.startsWith('ST_') || isBuiltIn(w);
   return w.startsWith('ST_') || (last === k + 2 && normalizeNamePart(code[k].text) === 'SYS' && (SYS_FUNCTIONS.has(w) || isBuiltIn(w)));
 }
 
