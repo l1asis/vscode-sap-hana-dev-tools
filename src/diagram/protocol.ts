@@ -115,6 +115,10 @@ export type FromWebview =
     }
   | { readonly type: 'undo' }
   | { readonly type: 'redo' }
+  /** Show All (§3.4): draws every match in this view, whatever the limit, until the view closes. */
+  | { readonly type: 'showAll' }
+  /** Change the Limit (§3.4): opens the Settings editor at `hanasql.diagram.maxNodes`. */
+  | { readonly type: 'changeLimit' }
   | { readonly type: 'save'; readonly placed: Readonly<Record<string, Point>> }
   /**
    * The source of a box, a column or a line (§4.6). `preview`: show it, in a preview editor while the diagram keeps

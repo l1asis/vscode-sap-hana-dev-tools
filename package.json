@@ -3166,7 +3166,7 @@
           "type": "number",
           "default": 300,
           "minimum": 1,
-          "markdownDescription": "The most objects that **SAP HANA: Open Database Diagram** and **Show in Database Diagram** draw. When more match, the diagram asks for a narrower filter instead."
+          "markdownDescription": "The most objects that **SAP HANA: Open Database Diagram** and **Show in Database Diagram** draw. When more match, the diagram asks for a narrower filter instead and offers to show them all. Up to about 1000 objects is practical: a larger diagram takes seconds to draw and is slow to zoom."
         },
         "hanasql.sql.systemObjects": {
           "type": "string",

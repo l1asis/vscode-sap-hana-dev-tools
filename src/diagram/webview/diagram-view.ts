@@ -74,6 +74,8 @@ interface Box {
   /** Room between line ends on a side, and before the first bend, for the crow's feet and for the texts (§4.2). */
   const SYMBOL_END_ROOM = { portPitch: 20, trackMargin: 30 };
   const TEXT_END_ROOM = { portPitch: 24, trackMargin: 34 };
+  /** A diagram with more objects shows a busy state while it is laid out and drawn (§4.2). */
+  const LARGE_DIAGRAM = 1000;
   /** How far Alt+Arrow moves a box, and Alt+Shift+Arrow. */
   const NUDGE = 10;
   const FINE_NUDGE = 1;
@@ -150,16 +152,26 @@ interface Box {
     placed(layoutModule.layout(input));
   };
 
+  /** The last request, and the one that the worker has not answered yet. */
   let lastInput: LayoutInput | undefined;
-  let worker: Promise<Worker | undefined> = (async () => {
+  let running: LayoutInput | undefined;
+  /** The script of the worker: the one of the page, which then answers requests. */
+  const workerScript = (async () => {
+    const source = await (await fetch(layoutUri)).text();
+    return URL.createObjectURL(new Blob([source, '\n;globalThis.databaseDiagramLayout.startWorker();\n'], { type: 'text/javascript' }));
+  })();
+  const startWorker = async (): Promise<Worker | undefined> => {
     try {
-      // the worker runs the same script as the page, and answers its requests
-      const source = await (await fetch(layoutUri)).text();
-      const blob = new Blob([source, '\n;globalThis.databaseDiagramLayout.startWorker();\n'], { type: 'text/javascript' });
-      const w = new Worker(URL.createObjectURL(blob));
+      const script = await workerScript;
+      const w = new Worker(script);
       w.onmessage = (e: MessageEvent<LayoutResult & { error?: string }>) => {
-        if (e.data.error) showStatus(`The layout failed: ${e.data.error}`);
-        else placed(e.data);
+        if (e.data.seq !== seq) return;
+        if (e.data.error) {
+          running = undefined;
+          settledStatus = `The layout failed: ${e.data.error}`;
+          setBusy(false);
+          showStatus(settledStatus);
+        } else placed(e.data);
       };
       w.onerror = (e) => {
         e.preventDefault();
@@ -171,11 +183,18 @@ interface Box {
     } catch {
       return undefined;
     }
-  })();
+  };
+  let worker = startWorker();
 
   const runLayout = async (input: LayoutInput): Promise<void> => {
-    lastInput = input;
+    // the layout of a large diagram takes seconds: a newer request does not wait for it
+    if (running && running.nodes.length > LARGE_DIAGRAM) {
+      void worker.then((w) => w?.terminate());
+      worker = startWorker();
+    }
+    lastInput = running = input;
     const w = await worker;
+    if (lastInput !== input) return;
     if (w) w.postMessage(input);
     else layoutHere(input);
   };
@@ -265,6 +284,8 @@ interface Box {
   function relayout(): void {
     if (!diagram) return;
     sizeBoxes(diagram);
+    setBusy(boxes.size > LARGE_DIAGRAM);
+    showStatus(busy ? `Laying out ${diagram.nodes.length} objects…` : settledStatus);
     const { lines, cardinality, lineEnds } = style();
     /** Where an end meets its box at a column (§4.4): the row of its first shown column, the `▸` row or the header. */
     const portOf = (id: string, columns: readonly string[] | undefined): number | undefined => {
@@ -552,6 +573,7 @@ interface Box {
 
   function placed(result: LayoutResult): void {
     if (result.seq !== seq || !diagram) return;
+    running = undefined;
     layout = result;
     groupLayer.replaceChildren();
     edgeLayer.replaceChildren();
@@ -571,6 +593,10 @@ interface Box {
     else if ('anchor' in pending) keepInPlace(pending.anchor);
     applyView();
     if (focusedId) (nodeLayer.querySelector(`[data-id="${CSS.escape(focusedId)}"]`) as SVGGElement | null)?.focus({ preventScroll: true });
+    if (busy) {
+      setBusy(false);
+      showStatus(settledStatus);
+    }
     showTools();
   }
 
@@ -1141,6 +1167,12 @@ interface Box {
   }
   for (const box of document.querySelectorAll<HTMLInputElement>('#kinds input, #relations input')) box.addEventListener('change', sendFilter);
 
+  // the buttons go when the diagram is drawn: the diagram takes the focus
+  $('show-all').addEventListener('click', () => {
+    canvas.focus();
+    post({ type: 'showAll' });
+  });
+  $('change-limit').addEventListener('click', () => post({ type: 'changeLimit' }));
   $('fit').addEventListener('click', () => {
     fit();
     applyView();
@@ -1203,6 +1235,8 @@ interface Box {
     $('history-tools').hidden = readOnly || !diagram;
     $('save').hidden = host !== 'panel';
     $('arrange-tools').hidden = !arrange || !diagram;
+    $('limit-actions').hidden = !diagram?.tooMany;
+    if (diagram?.tooMany) $('show-all').querySelector('.label')!.textContent = `Show All ${diagram.tooMany.count}`;
     // without a position the layered layout already places every box: an edit would change nothing
     autoLayout.disabled = Object.keys(arrangement.positions).length === 0 && arrangement.missing.length === 0;
     autoLayout.title = autoLayout.disabled ? 'No box has a position: the automatic layout already places them all.' : autoLayoutTitle;
@@ -1302,7 +1336,16 @@ interface Box {
   // -------------------------------------------------------------------------
 
   function showStatus(message: string): void {
-    status.textContent = message;
+    if (status.textContent !== message) status.textContent = message;
+  }
+  /** What the status line says once the diagram is drawn. */
+  let settledStatus = '';
+  /** The layout of a large diagram runs, or its drawing (§4.2). */
+  let busy = false;
+  function setBusy(on: boolean): void {
+    busy = on;
+    $('busy').hidden = !on;
+    canvas.setAttribute('aria-busy', String(on));
   }
 
   function setFilter(f: DiagramFilter, folders: readonly string[], focus: boolean, expanded: boolean): void {
@@ -1326,8 +1369,10 @@ interface Box {
   window.addEventListener('message', (e: MessageEvent<ToWebview>) => {
     const m = e.data;
     if (m.type === 'status') {
-      showStatus(m.text);
+      settledStatus = m.text;
       if (m.clear) {
+        seq++;
+        setBusy(false);
         diagram = undefined;
         layout = undefined;
         groupLayer.replaceChildren();
@@ -1335,6 +1380,7 @@ interface Box {
         nodeLayer.replaceChildren();
         showTools();
       }
+      if (!busy) showStatus(m.text);
       return;
     }
     if (m.type === 'history') {
@@ -1377,13 +1423,11 @@ interface Box {
     const n = m.diagram.nodes.length;
     const missing = m.arrangement.missingCount > 0 ? ` · ${m.arrangement.missingCount} saved object${m.arrangement.missingCount > 1 ? 's' : ''} not found` : '';
     if (m.diagram.tooMany) {
-      showStatus(
-        `${m.diagram.tooMany.count} objects match, more than the ${m.diagram.tooMany.limit} that a diagram shows (hanasql.diagram.maxNodes). Narrow the diagram with a folder, a name or the object kinds.`
-      );
+      settledStatus = `${m.diagram.tooMany.count} objects match, more than the ${m.diagram.tooMany.limit} that a diagram shows (hanasql.diagram.maxNodes). Narrow the diagram with a folder, a name or the object kinds.`;
     } else if (n === 0) {
-      showStatus(`${filter && (filter.name || filter.folder) ? 'No object matches the filter.' : 'No table, view or table type to show.'}${missing}`);
+      settledStatus = `${filter && (filter.name || filter.folder) ? 'No object matches the filter.' : 'No table, view or table type to show.'}${missing}`;
     } else {
-      showStatus(`${n} object${n > 1 ? 's' : ''}, ${m.diagram.edges.length} relation${m.diagram.edges.length === 1 ? '' : 's'}${missing}`);
+      settledStatus = `${n} object${n > 1 ? 's' : ''}, ${m.diagram.edges.length} relation${m.diagram.edges.length === 1 ? '' : 's'}${missing}`;
     }
     runSearchQuietly();
     showTools();
