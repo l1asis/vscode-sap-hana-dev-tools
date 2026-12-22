@@ -379,6 +379,8 @@ Most keywords of SAP HANA are not reserved. `TYPE`, `KEY`, `DATE`, `COMMENT` or 
 | The transition row or table of a trigger; the cursor of `WHERE CURRENT OF`; the targets of `SELECT ... INTO` | `REFERENCING NEW ROW `**`key`** |
 | A database object (§3.4.7), an argument of `CALL` that is a name alone, a local symbol (§3.4.5) | `CALL p (`**`result`**`)` |
 
+The block of an `SQL FUNCTION` (§4.1b) is a table reference. The reader keeps the clauses of the query around it from its `BEGIN` to the matching `END` and goes on with them there, so the word after `END` or `END AS` is an alias (`END AS `**`type`**` WHERE`) under the same conditions as after a table name. `WHERE`, `ORDER BY`, a set operator or `FOR UPDATE` after the `END` stays a keyword.
+
 Every other word stays undecided: it is a keyword, or a name at a place that the table does not list (a connection restriction, a structured filter). The renaming drill (`docs/specs/diagnostics/conformance-harness.md` §4) measures how many names stay undecided and lists those of the samples and fixtures.
 
 **Tokens.**
