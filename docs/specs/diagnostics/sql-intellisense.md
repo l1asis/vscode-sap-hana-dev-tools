@@ -1598,3 +1598,53 @@ Incoming calls of `ORDERS`: `V_ORDERS`, and below it `TOTAL`. Outgoing calls of 
 - the start: a definition, a use, a parameter, a cursor in a body, a name of several objects, no item outside a definition.
 
 `test/host/workspace-index.test.ts`: the provider over closed files, both directions.
+
+## 15. Parameter Name Hints `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "CALL" § Syntax Elements, "CALL with Named Parameters", "Procedure Parameters", "Function Parameters"; SAP HANA Cloud, SAP HANA SQLScript Reference, the same topics (QRC 3/2026)
+
+Inlay hints show the name of the parameter before each argument that a call passes by position, so that a call reads without the file of the called routine. Nothing is written into the document; `HANA-PERF-018` still asks for named arguments.
+
+### 15.1 Decisions
+
+- **Setting:** `hanasql.sql.parameterNameHints`: `none`; `call` (default), the arguments of `CALL` statements; `all`, also those of calls of user-defined functions. A `CALL` often passes many values and output variables, where the names help most, while a function call in a query is short and stands among other expressions. `hanasql.sql.enableIntelliSense` turns the hints off as well, and VS Code's `editor.inlayHints.enabled` decides when hints are shown at all.
+- **Built-in functions** have no hints. Most take few arguments in a well-known order, and signature help (§6.3) shows their parameters.
+- **The direction** of a parameter (`IN`, `OUT`, `INOUT`) stands in the tooltip, not in the hint, so that the hint is the name to write before `=>`.
+
+### 15.2 Calls
+
+The languages are those of §1.1, except Classic key-value artifacts. The called routine is found as for the argument checks, and a call whose routine is not certain has no hint:
+
+| Call | Read by | Routine by |
+| :--- | :--- | :--- |
+| `CALL` in a routine body, also without the word `CALL`; also in a member of a library | `type-rules.md` §11.2 | `type-rules.md` §11.2: a procedure of the file, then the workspace schema index; library members of the index |
+| `CALL` at the top level of an `.sql` script | `type-rules.md` §11.5 | the index alone; none for a procedure that the script creates or changes |
+| a user-defined function (`all`) | `type-rules.md` §17.2 | `type-rules.md` §17.2 |
+
+A routine with `##IF` / `##ifdef` conditional compilation has no hints in its body. Unlike the checks, hints stay on a call with an empty argument (`p(1, , 2)`, `p(1, )`), which is common while typing.
+
+### 15.3 Arguments
+
+| Argument | Hint |
+| :--- | :--- |
+| by position, a parameter at that position | the parameter's name and `:`, before the value |
+| named (`id => 1`), and every other argument of a call that names one | none: such a call binds only its named arguments (`type-rules.md` §11.1) |
+| the parameter's name itself: `id`, `:id`, `"ID"` or `:"ID"` for `ID`, compared as SAP HANA compares names | none |
+| empty, or after the last parameter | none |
+
+The name is shown as its declaration writes it, without double quotes. The tooltip is the declaration: mode, name and type (`OUT et_rows TABLE (id INTEGER)`). Hints of open documents are asked for again when a signature of the index (`workspace-index.md` §4.4) or one of the settings changes.
+
+```sql
+CREATE PROCEDURE p_load (IN id INTEGER, IN from_day DATE, OUT et_rows TABLE (id INTEGER)) AS BEGIN
+  et_rows = SELECT id FROM orders WHERE id = :id AND created >= :from_day;
+END;
+CREATE PROCEDURE p_main (IN id INTEGER) AS BEGIN
+  CALL p_load(1, CURRENT_DATE, lt_rows);      -- id: 1, from_day: CURRENT_DATE, et_rows: lt_rows
+  CALL p_load(:id, CURRENT_DATE, lt_rows);    -- no hint for :id
+  CALL p_load(id => 1, from_day => CURRENT_DATE, et_rows => lt_rows);   -- no hints
+END;
+```
+
+### 15.4 Implementation and tests
+
+`parameterHints(text, options)` in `src/sql/parameter-hints.ts`, without `vscode`; the `InlayHintsProvider` is in `src/sql/vscode-parameter-hints.ts`. Tests: `test/parameter-hints.test.ts`: positional, named and mixed arguments, names that repeat the parameter, a callee of the file and of another file, unknown and ambiguous callees, procedures of one name with different parameters, too many and empty arguments, library members, scripts, functions, and the setting. `test/host/workspace-index.test.ts`: the provider, over a closed file.

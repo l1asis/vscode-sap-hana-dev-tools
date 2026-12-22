@@ -125,8 +125,6 @@ class FunctionCalls {
     if (close < 0 || close >= end) return undefined;
     // `WITH w (a, b) AS (...)`: the column list of a `WITH` query
     if (up(code[close + 1]) === 'AS' && code[close + 2]?.text === '(') return undefined;
-    // `f(1, )`: an empty last argument is left to the syntax check, as an empty one between two
-    if (code[close - 1].text === ',') return undefined;
     const args: SqlScriptCallArg[] = splitTop(code, open + 1, close).map(([a0, b], index) => {
       let a = a0;
       let parameter: SqlScriptCallArg['parameter'] = null;
@@ -137,6 +135,8 @@ class FunctionCalls {
       const value = a < b ? { start: code[a].start, end: code[b - 1].end } : { start: code[b - 1]?.end ?? 0, end: code[b - 1]?.end ?? 0 };
       return { index, parameter, value };
     });
+    // `f(1, )`: an empty last argument, as an empty one between two
+    if (code[close - 1].text === ',') args.push({ index: args.length, parameter: null, value: { start: code[close - 1].end, end: code[close - 1].end } });
     const qualifiers = parts.slice(0, -1).map(normalizeSqlScriptName);
     return {
       callee: normalizeSqlScriptName(last),
@@ -150,6 +150,11 @@ class FunctionCalls {
       function: true,
     };
   }
+}
+
+/** The calls of user-defined functions in the text of `table` (§17.2), those with an empty argument included. */
+export function userFunctionCalls(table: SqlScriptSymbolTable, callees: Callees): SqlScriptCall[] {
+  return new FunctionCalls(table, callees).find();
 }
 
 /**
@@ -167,6 +172,6 @@ export function checkFunctionCallArguments(
   // Without the index only the functions of the file are known.
   if (!source && !table.routines.some((r) => r.kind === 'function')) return;
   const callees = calleesOf(table, source);
-  const calls = new FunctionCalls(table, callees).find();
+  const calls = userFunctionCalls(table, callees);
   if (calls.length > 0) new CallChecker(table, platforms, callees, out, RULE).run(calls);
 }

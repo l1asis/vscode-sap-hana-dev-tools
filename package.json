@@ -3181,6 +3181,21 @@
           "default": "all",
           "markdownDescription": "Where SQL hover and completion know the `SYS` system views, monitoring views and `DUMMY`. A name without a schema is read through its public synonym, so its card says that an object of the same name in the current schema comes first. Objects of the workspace index (`#hanasql.sql.workspaceIndex#`) always take precedence over a name without a schema."
         },
+        "hanasql.sql.parameterNameHints": {
+          "type": "string",
+          "enum": [
+            "none",
+            "call",
+            "all"
+          ],
+          "enumDescriptions": [
+            "No parameter names.",
+            "Parameter names before the positional arguments of `CALL` statements.",
+            "Parameter names before the positional arguments of `CALL` statements and of calls of user-defined functions."
+          ],
+          "default": "call",
+          "markdownDescription": "Show parameter names as inlay hints before arguments that a call passes by position, when the called procedure or function is in the same file or in the workspace index (`#hanasql.sql.workspaceIndex#`). Named arguments, and variables with the name of the parameter, have no hint. `#editor.inlayHints.enabled#` turns all inlay hints on or off."
+        },
         "hanasql.sql.blockSnippets": {
           "type": "boolean",
           "default": true,
