@@ -140,7 +140,9 @@ function typePositions(text: string): { code: readonly Token[]; places: Readonly
   const table = sqlScriptSymbolsOf(text);
   const code = table.tokens.filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
   const places = new Map<number, Place>();
-  const spans = [...table.symbols.flatMap((s) => s.detail.type ?? []), ...table.routines.flatMap((r) => r.returns ?? [])];
+  // the values of the parameters of an `SQL FUNCTION` belong to the query around it
+  const bodies = [...table.routines, ...table.sqlFunctions.map((f) => ({ start: f.bodyStart, end: f.end }))];
+  const spans = [...table.symbols.flatMap((s) => s.detail.type ?? []), ...[...table.routines, ...table.sqlFunctions].flatMap((r) => r.returns ?? [])];
   const within = (list: readonly SqlScriptSpan[], t: Token): boolean => list.some((s) => t.start >= s.start && t.end <= s.end);
 
   code.forEach((t, k) => {
@@ -148,7 +150,7 @@ function typePositions(text: string): { code: readonly Token[]; places: Readonly
     const word = up(t);
     if (word === 'CAST' && code[k + 1]?.text === '(' && code[k - 1]?.text !== '.') {
       const as = findTop(code, k + 2, closeOf(code, k + 1), 'AS');
-      if (as >= 0) places.set(as + 1, within(table.routines, t) ? 'sqlscript' : 'sql');
+      if (as >= 0) places.set(as + 1, within(bodies, t) ? 'sqlscript' : 'sql');
       return;
     }
     if (SIZED_TYPES.has(word) && code[k + 1]?.text === '(' && !places.has(k) && within(spans, t)) {

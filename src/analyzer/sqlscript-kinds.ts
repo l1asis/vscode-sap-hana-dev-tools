@@ -14,7 +14,7 @@ import type { SqlFunctionEntry, SqlFunctionParamDoc } from '../sql/sql-catalog';
 import { paramsAt, SYS_FUNCTIONS } from './function-signatures';
 import { calleesOf, type CalleeParameter, type Callees, type CalleeSource } from './sqlscript-callees';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
-import { symbolGuard, type SqlScriptRoutine, type SqlScriptSpan, type SqlScriptSymbol, type SqlScriptSymbolTable } from './sqlscript-symbols';
+import { hasSqlScriptBody, symbolGuard, type SqlScriptRoutine, type SqlScriptSpan, type SqlScriptSymbol, type SqlScriptSymbolTable } from './sqlscript-symbols';
 import {
   conversionMode,
   createSqlScriptTyper,
@@ -355,7 +355,6 @@ class KindChecker extends SymbolKinds {
   }
 
   run(): void {
-    if (this.table.routines.length === 0) return;
     this.occurrences();
     this.assignments();
     this.defaults();
@@ -537,6 +536,6 @@ export function checkValueKinds(
   source?: CalleeSource
 ): void {
   const table = sqlScriptSymbolsOf(text);
-  if (table.routines.length === 0) return;
+  if (!hasSqlScriptBody(table)) return;
   new KindChecker(table, platforms, calleesOf(table, source), out).run();
 }

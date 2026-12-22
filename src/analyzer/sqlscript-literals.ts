@@ -12,7 +12,7 @@ import type { Token } from '../formatter/tokenizer';
 import { calleesOf, type Callees, type CalleeSource } from './sqlscript-callees';
 import { insertTargets } from './sqlscript-inserts';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
-import { symbolGuard, type SqlScriptAssignment, type SqlScriptSpan, type SqlScriptSymbol, type SqlScriptSymbolTable } from './sqlscript-symbols';
+import { hasSqlScriptBody, symbolGuard, type SqlScriptAssignment, type SqlScriptSpan, type SqlScriptSymbol, type SqlScriptSymbolTable } from './sqlscript-symbols';
 import { conversionMode, createSqlScriptTyper, formatSqlType, typeLimits, type SqlScalarType, type SqlScriptTyper, type SqlType } from './sqlscript-types';
 import { platformSet, type TargetPlatforms } from './target-platforms';
 import type { AnalyzerDiagnostic, CodeFixSuggestion } from './types';
@@ -315,6 +315,6 @@ export function checkLiteralValues(
   source?: CalleeSource
 ): void {
   const table = sqlScriptSymbolsOf(text);
-  if (table.routines.length === 0) return;
+  if (!hasSqlScriptBody(table)) return;
   new LiteralChecker(table, platforms, calleesOf(table, source), out).run();
 }

@@ -13,7 +13,15 @@ import type { Token } from '../formatter/tokenizer';
 import { IndexTypes } from './sqlscript-index-types';
 import type { IndexedObject, IndexedParameter, ObjectReference, ResultOrder, SchemaIndex } from './schema-index';
 import { TableVariableColumns } from './table-variable-columns';
-import type { SqlScriptCall, SqlScriptCallArgument, SqlScriptRoutine, SqlScriptSymbol, SqlScriptSymbolTable } from './sqlscript-symbols';
+import {
+  hasConditionalCompilation,
+  outermostRoutine,
+  type SqlScriptCall,
+  type SqlScriptCallArgument,
+  type SqlScriptRoutine,
+  type SqlScriptSymbol,
+  type SqlScriptSymbolTable,
+} from './sqlscript-symbols';
 
 /** The workspace schema index and the key of the analyzed document in it, whose own objects are not read. */
 export interface CalleeSource {
@@ -136,10 +144,7 @@ export class Callees {
   /** `true` when the routine has `##IF` / `##ifdef` conditional compilation (§9.2). */
   isConditional(routine: SqlScriptRoutine): boolean {
     let hit = this.conditional.get(routine);
-    if (hit === undefined) {
-      hit = this.table.tokens.some((t) => t.type === 'word' && t.text.startsWith('##') && t.start >= routine.start && t.start < routine.end);
-      this.conditional.set(routine, hit);
-    }
+    if (hit === undefined) this.conditional.set(routine, (hit = hasConditionalCompilation(this.table, routine)));
     return hit;
   }
 
@@ -232,7 +237,7 @@ export class Callees {
   /** `<library | alias>:<member>(...)`: a `PUBLIC` member procedure of a library of the index; `current` as in {@link inScript}. */
   private member(call: SqlScriptCall, current?: string): Callee | undefined {
     if (call.library === null || call.routine.inLibrary) return undefined;
-    const alias = call.schema === null ? this.aliasesOf(call.routine).get(call.library) : undefined;
+    const alias = call.schema === null ? this.aliasesOf(outermostRoutine(this.table, call.routine)).get(call.library) : undefined;
     const ref: ObjectReference = alias ?? { ...(call.schema !== null ? { schema: call.schema } : {}), name: call.library };
     // A library of the file itself is not in the index.
     if (this.table.libraries.includes(ref.name)) return undefined;

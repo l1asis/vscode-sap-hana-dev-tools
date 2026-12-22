@@ -85,8 +85,8 @@ class FunctionCalls {
   }
 
   /**
-   * The innermost routine around `offset`; `undefined` outside routines, `null` in a library and in a routine with
-   * conditional compilation, whose calls are not read.
+   * The innermost routine around `offset`, or the `SQL FUNCTION` of a query outside routines whose body holds it;
+   * `undefined` outside both, `null` in a library and in a routine with conditional compilation, whose calls are not read.
    */
   private routineAt(offset: number): SqlScriptRoutine | null | undefined {
     let inner: SqlScriptRoutine | undefined;
@@ -95,6 +95,8 @@ class FunctionCalls {
       if (r.kind === 'library' || r.inLibrary) return null;
       if (!inner || r.start >= inner.start) inner = r;
     }
+    // the value of a parameter of an `SQL FUNCTION` belongs to the query around it
+    inner ??= this.table.sqlFunctions.find((f) => offset >= f.bodyStart && offset < f.end);
     return inner && this.callees.isConditional(inner) ? null : inner;
   }
 
