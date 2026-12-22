@@ -154,7 +154,7 @@ test('a call that no longer fits its line breaks as the formatter breaks it', ()
     assert.equal(out, format(out!, { maxLineLength }), `maxLineLength ${maxLineLength}`);
   }
   assert.ok(!refactored(text, 'CALL', { maxLineLength: 0 })!.includes(',\n'));
-  assert.ok(refactored(text, 'CALL', { eol: '\r\n' })!.includes(',\r\n        iv_'));
+  assert.ok(refactored(text, 'CALL', { eol: '\r\n' })!.includes(',\r\n            iv_'));
 });
 
 test('spaces around =>', () => {

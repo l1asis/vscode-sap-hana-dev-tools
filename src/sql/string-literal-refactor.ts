@@ -99,12 +99,20 @@ function splitEdits(
   const lineStart = text.lastIndexOf('\n', lit.open - 1) + 1;
   const lead = /^[ \t]*/.exec(text.slice(lineStart, lit.open))?.[0] ?? '';
   const lineOp = options.spacesAroundOperators ? '|| ' : '||';
+  // the parentheses that the line opens before the literal, as the formatter counts them (`sql-formatting.md` §4.6)
+  let depth = 0;
+  for (const t of code.slice(0, ci)) {
+    if (t.start < lineStart) continue;
+    if (t.text === '(' || t.text === '[') depth++;
+    else if ((t.text === ')' || t.text === ']') && depth > 0) depth--;
+  }
+  const indent = lead + options.indentUnit.repeat(1 + depth);
   return [
     { kind: 'split', title: STRING_REFACTOR_TITLES.split, edits: [{ start: at, end: at, newText: `'${op}${reopen}` }] },
     {
       kind: 'split-line',
       title: STRING_REFACTOR_TITLES['split-line'],
-      edits: [{ start: at, end: at, newText: `'${options.eol}${lead}${options.indentUnit}${lineOp}${reopen}` }],
+      edits: [{ start: at, end: at, newText: `'${options.eol}${indent}${lineOp}${reopen}` }],
     },
   ];
 }

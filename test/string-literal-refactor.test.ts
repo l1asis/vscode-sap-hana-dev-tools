@@ -128,6 +128,9 @@ test('split onto a new line: the indent of the line plus one formatter unit', ()
     run("SELECT 'ab ¦cd' || c FROM t;", 'split-line', { ...OPTIONS, spacesAroundOperators: false }),
     "SELECT 'ab '\n    ||'cd' || c FROM t;"
   );
+  // one more for each parenthesis that the line opens before the literal
+  assert.equal(run("SELECT f(a), g(b, h('ab ¦cd' || c)) FROM t;", 'split-line'), "SELECT f(a), g(b, h('ab '\n            || 'cd' || c)) FROM t;");
+  assert.equal(run("SELECT f(a,\n    b) || 'ab ¦cd' FROM t;", 'split-line'), "SELECT f(a,\n    b) || 'ab '\n        || 'cd' FROM t;");
   assert.equal(split("SELECT 'ab ¦cd' || c FROM t;", { ...OPTIONS, spacesAroundOperators: false }), "SELECT 'ab '||'cd' || c FROM t;");
 });
 
