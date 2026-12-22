@@ -42,14 +42,14 @@ key       ::= string ;
 | Member | Meaning |
 | :--- | :--- |
 | `version` | `1`. A file with a higher number opens read-only: `The file was written by a newer version of the extension; the diagram is read-only.` Its filters and expansions do not change either. |
-| `filter` | The filters of `database-diagram.md` §3.2. `kinds` and `relations`, the checked ones, in the order of the toolbar. `unchecked`: the object kinds that are not checked, in the same order; absent when every kind is checked. It tells a kind that the user unchecked from one that the extension added after the file was written (§2.3). |
+| `filter` | The filters of `database-diagram.md` §3.2. `kinds` and `relations`, the checked ones, in the order of the toolbar. `unchecked`: the object kinds that are not checked, in the same order; absent when every kind is checked. It tells a kind that the user unchecked from one that the extension added after the file was written (§2.3). As `routine` is unchecked by default, a file names it in one of the two lists. |
 | `focus` | The objects of a Show in Database Diagram scope (`database-diagram.md` §3.1). Absent for the workspace scope. |
 | `expanded` | The expanded objects (`database-diagram.md` §3.3). Absent when none is. |
 | `groups` | Named groups: the keys of their objects. An object is in one group at most. |
 | `objects` | Every object of the diagram (§3.3), with what the user changed about it. |
 | `x`, `y` | The top left corner of the box, in pixels of the diagram. Both or neither. |
 | `hidden` | The user hid the object: it is not drawn and not counted as a neighbour the diagram does not show. |
-| `columns` | `all`: every column; `none`: the header alone. Absent: the column rows of `database-diagram.md` §4.3 (the first 10 of a long list, the `▸` row of a system view). |
+| `columns` | `all`: every column; `none`: the header alone. Absent: the column rows of `database-diagram.md` §4.3 (the first 10 of a long list, the `▸` row of a system view or a routine). For a routine, its parameters or members. |
 
 ### 2.2 Writing
 
@@ -67,8 +67,8 @@ The extension writes a stable text, so that one change of the diagram changes fe
     "folder": "db/src",
     "kinds": ["table", "view", "tableType", "function", "external"],
     "name": "",
-    "relations": ["foreign-key", "managed-association", "unmanaged-association", "view-source"],
-    "unchecked": ["systemView"]
+    "relations": ["foreign-key", "managed-association", "unmanaged-association", "view-source", "reads", "writes", "calls", "parameter-type"],
+    "unchecked": ["routine", "systemView"]
   },
   "groups": {
     "Billing": ["shop::Invoices", "shop::Payments"]
@@ -90,7 +90,8 @@ The extension writes a stable text, so that one change of the diagram changes fe
 | Not JSON, or not an object | No diagram; the status line reads `The diagram file cannot be read: <reason>. Reopen it with the text editor to fix it.` Nothing is written until the text parses. |
 | A member of the wrong type, an `x` without `y`, a `columns` value other than `all` and `none` | The member is ignored and is gone after the next write. |
 | `filter` absent or partial | The defaults of `database-diagram.md` §3.2 for what is missing; a kind the toolbar does not know is ignored. |
-| A kind that neither `kinds` nor `unchecked` names | Unchecked when it is one of the kinds of the first format (`table`, `view`, `tableType`, `function`, `external`): such a file named every kind it showed. Checked when the extension added it later (`systemView`): the file was written before the kind existed. A file of the first format thus shows system views, which it drew as external objects. |
+| A kind that neither `kinds` nor `unchecked` names | Unchecked when it is one of the kinds of the first format (`table`, `view`, `tableType`, `function`, `external`): such a file named every kind it showed. Checked when the extension added it later (`systemView`): the file was written before the kind existed. A file of the first format thus shows system views, which it drew as external objects. `routine` is the exception among the later kinds: unchecked, as by default, so a diagram saved before routines were drawn does not change. |
+| A relation kind that `relations` does not name | Unchecked. But `reads`, `writes`, `calls` and `parameter-type` are checked when neither `kinds` nor `unchecked` names `routine`: the file was written before they existed. They show only while **Routines** is checked (`database-diagram.md` §3.2), and checking it then shows the routines with their lines. |
 | A key in two groups | The first group, in name order, keeps it. |
 
 ---
@@ -273,7 +274,7 @@ A group is drawn behind the lines: a frame around its shown boxes with 12 pixels
 
 `test/database-diagram-file.test.ts`, without VS Code:
 
-- **Format:** the text of §2.2 for a file with every member, sorted whatever the order of the input; parse and write give the same text; moving one object changes one line; a newer `version`; text that is no JSON and members of the wrong type (§2.3); `unchecked` written only when a kind is unchecked; a file of the first format without `systemView` shows system views and keeps its other kinds unchecked, and one that unchecks it keeps it unchecked.
+- **Format:** the text of §2.2 for a file with every member, sorted whatever the order of the input; parse and write give the same text; moving one object changes one line; a newer `version`; text that is no JSON and members of the wrong type (§2.3); `unchecked` written only when a kind is unchecked; a file of the first format without `systemView` shows system views and keeps its other kinds unchecked, and one that unchecks it keeps it unchecked; a file without `routine` keeps it unchecked, shows the same diagram as before, and has the relations of the code checked; a file that checks `routine` keeps it checked, and the relations that it does not name unchecked.
 - **Keys:** with and without a schema, external and system view nodes, repeated keys with locations and numbers.
 - **Reconciliation:** on a changed index: a removed object is missing and drawn at its place, a hidden missing one counted only; a renamed object is missing and its new name a new object; a new table in the filtered folder is shown without a position; a twin added or removed keeps the place of the saved one; hidden objects are not shown, counted or expanded through; without a limit every match is shown, and the written file has no member for it; groups list their shown members; focus and expanded keys.
 - **Edits:** each action of §4.1, the positions of §4.2, and what a write keeps (§3.4).

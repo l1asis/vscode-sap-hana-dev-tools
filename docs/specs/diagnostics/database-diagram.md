@@ -1,11 +1,13 @@
 # Database Diagram (`database-diagram.md`)
 
 > **Status:** Authoritative Specification (Phase 3)
-> **Applies to:** the tables, views, table types, CDS entities and calculation views of the workspace schema index (`workspace-index.md` §1), the relations between them (`workspace-index.md` §1.3, §2.8, §3.4), and the system views of the reference catalogs that they read (`sql-intellisense.md` §7)
+> **Applies to:** the tables, views, table types, CDS entities, calculation views, procedures, functions and libraries of the workspace schema index (`workspace-index.md` §1), the relations between them (`workspace-index.md` §1.3, §2.8, §2.14, §3.4), and the system views of the reference catalogs that they read (`sql-intellisense.md` §7)
 > **Platforms:** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 > **Code:** `src/diagram/database-diagram.ts` (graph, selection, Mermaid text), `src/diagram/layout.ts` (layout), `scripts/build-diagram-layout.js` (the layout bundle), `src/diagram/page.ts` (the page), `src/diagram/protocol.ts` (messages), `src/diagram/webview/diagram-view.ts` (webview), `resources/diagram/diagram.css` (styles), `resources/diagram/database-diagram*.svg` (tab icon), `src/diagram/vscode-diagram.ts` (commands, panel, exports)
 
 A read-only entity-relationship diagram of the workspace, drawn from the offline workspace schema index: it needs no database connection. The graph, the selection and the Mermaid text import no `vscode` API, so a command-line tool can export the same diagram.
+
+The diagram has two pictures of the workspace. The **data model** is the default: tables, views and table types, with their keys, associations and view sources. With **Routines** checked (§3.2) it also shows the **code**: procedures, functions and libraries, and what they read, write and call. A large project has many routines, so the code is a choice of the user.
 
 ---
 
@@ -18,9 +20,10 @@ A read-only entity-relationship diagram of the workspace, drawn from the offline
 
 | Languages of Show in Database Diagram |
 | :--- |
-| `hanasql`, `hdbtable`, `hdbmigrationtable`, `hdbdropcreatetable`, `hdbvirtualtable`, `hdbview`, `hdbprojectionview`, `calculationview`, `hdbcalculationview`, `hdbtabletype`, `hdbstructure`, `hdbcds`, `hdbdd` |
+| `hanasql`, `hdbtable`, `hdbmigrationtable`, `hdbdropcreatetable`, `hdbvirtualtable`, `hdbview`, `hdbprojectionview`, `calculationview`, `hdbcalculationview`, `hdbtabletype`, `hdbstructure`, `hdbcds`, `hdbdd`, `hdbprocedure`, `hdbfunction`, `hdbtablefunction`, `hdbscalarfunction`, `hdblibrary` |
 
-- **The object of Show in Database Diagram:** of the nodes whose file is the file (§2.1), the one whose definition (`start` – `end`) holds the cursor of the active editor, the innermost when several do. When the file is not the active editor's, all its nodes. When the cursor is in none of several, a Quick Pick lists them; cancelling it shows nothing. A file with no node gives the message `The file defines no table, view or table type of the workspace schema index.`
+- **The object of Show in Database Diagram:** of the nodes whose file is the file (§2.1), the one whose definition (`start` – `end`) holds the cursor of the active editor, the innermost when several do. When the file is not the active editor's, all its nodes. When the cursor is in none of several, a Quick Pick lists them; cancelling it shows nothing. A file with no node gives the message `The file defines no table, view, table type or routine of the workspace schema index.`
+- **Show in Database Diagram on a routine:** when one of the objects is a procedure, function or library, the command checks **Routines** (§3.2), and **Table functions** for a table function: else the filters would hide the object and its relations. The checkboxes stay checked, as every filter of the panel does (below).
 - **Index state:** the open documents are indexed as they are now (`workspace-index.md` §4.2 without the pause), and the commands wait for a running build to end (`whenBuilt`). Until then the panel shows `Reading the workspace…`.
 - **Index off:** when `hanasql.sql.workspaceIndex` is `false`, both commands give the message `The database diagram reads the workspace schema index, which is turned off (hanasql.sql.workspaceIndex).` and open nothing.
 - **One panel:** a window has one diagram panel. A command reveals it and replaces what it shows; the name and folder filters start empty (the folder of the Explorer command excepted), and the kind and relation filters stay. Open Database Diagram opens it in the active editor group, Show in Database Diagram beside it. The panel title is `Database Diagram`, followed by `: <folder>` or `: <object>` (`: <object> and <n> more` for several objects).
@@ -35,7 +38,9 @@ A read-only entity-relationship diagram of the workspace, drawn from the offline
 
 ### 2.1 Nodes
 
-Every object of the index of kind `table`, `view` or `tableType`, in file order, is a node. A script object that an artifact of the same name hides (`workspace-index.md` §3.2 *Scripts*) is not. A table function is a node only when a view reads it (§2.4); an unresolved end of a relation is a system view node (§2.6) or an external node (§2.3).
+The nodes of the data model come first: every object of the index of kind `table`, `view` or `tableType`, in file order, then the other ends of their relations (§2.4), such as a table function that a view reads. The nodes of the code follow: every other procedure, function and library in file order, then the other ends of their relations. The order decides the layout (§4.2), so the data model looks the same with and without the code.
+
+A script object that an artifact of the same name hides (`workspace-index.md` §3.2 *Scripts*) is no node, and its relations are no edges. An unresolved end of a relation is a system view node (§2.6) or an external node (§2.3).
 
 | Node `kind` | Object | `detail` |
 | :--- | :--- | :--- |
@@ -50,7 +55,10 @@ Every object of the index of kind `table`, `view` or `tableType`, in file order,
 | | any other `view` | `view` |
 | `tableType` | `tableType` of `hdbcds`, `hdbdd` | `CDS structured type` |
 | | any other `tableType` | `table type` |
-| `function` | a table function that a view reads | `table function` |
+| `function` | a `function` that returns a table | `table function` |
+| `routine` | `procedure` | `procedure` |
+| | `library` | `library` |
+| | any other `function` | `scalar function`; `function` when the file does not give its return type |
 | `systemView` | §2.6 | `system view` |
 | `external` | §2.3 | §2.3 |
 
@@ -62,7 +70,10 @@ Every object of the index of kind `table`, `view` or `tableType`, in file order,
 | `schema`, `namespace` | When the object has them. |
 | `location` | `displayPath(object)`. |
 | `uncertain` | The object is not certain (`workspace-index.md` §2.10). |
-| `title` | Tooltip lines: the full name with the schema, `detail`, `location`; `The columns are not known.` or `The list misses columns of the object.` when §2.2 says so; `A statement of the script may drop or change the object.` when `uncertain`. |
+| `codeOnly` | `true` for a table function that no view reads: it belongs to the code, so it needs **Routines** as well (§3.2). |
+| `dynamicSql` | `true` for a routine whose body builds SQL at run time (`dynamicSql`, `workspace-index.md` §2.14). |
+| `rows` | What the rows of a `routine` box are: `parameter`, or `member` for a library (§2.2). Absent for columns. |
+| `title` | Tooltip lines: the full name with the schema, `detail`, `location`; `The columns are not known.` or `The list misses columns of the object.` when §2.2 says so (`parameters` in place of `columns` for a routine); `Builds SQL at run time: the objects it uses are not all known.` when `dynamicSql`; `A statement of the script may drop or change the object.` when `uncertain`. |
 
 ### 2.2 Columns
 
@@ -79,6 +90,15 @@ The columns are those the index gives (`workspace-index.md` §3.6 – §3.8), in
 
 `columnsComplete` is `false` when the object has no column list or `hasAllColumns` is `false` (`workspace-index.md` §3.5).
 
+**Routines** list other rows in place of columns, in the order of the file, with the position of the name:
+
+| Object | Row | `name` | `type` | `mode` |
+| :--- | :--- | :--- | :--- | :--- |
+| Procedure, scalar function | each parameter | the normalized name | the type as written | `IN`, `OUT`, `INOUT` |
+| Library | each member that is not `PRIVATE` | the normalized name | `procedure` or `function` | — |
+
+`columnsComplete` is then `false` when `parametersComplete` is (`workspace-index.md` §2.3). A table function keeps the columns of its returned table.
+
 ### 2.3 External objects `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 
 An end of a relation that the index does not resolve to a table, view or table function (`workspace-index.md` §3.4), and that names no system view (§2.6), is an external node, one per name.
@@ -88,12 +108,16 @@ An end of a relation that the index does not resolve to a table, view or table f
 | A synonym that stays unresolved (`workspace-index.md` §3.3) | `external:<synonym file>#<full name>` | the synonym's names | `synonym` | `Its target <database.schema.object> is not in the workspace.` |
 | A name with the schema `_SYS_BIC` `[XSC]` | `external:<schema>.<name>` | the name; with the schema | `repository view` | `No calculation view of the workspace has this name.` |
 | Any other name: another container, the table of an `.hdbconstraint` that no file defines | as above | as above | `not in the workspace` | `The workspace defines no table or view <written>.` |
+| The target of a `calls`, whatever its schema | as above | as above | `not in the workspace` | `The workspace defines no procedure or function <written>.` |
+| The target of a `parameter-type` | as above | as above | `not in the workspace` | `The workspace defines no table type or table <written>.` |
+
+A name that several relations use has the note of the first.
 
 An external node has no columns. A synonym's node opens the synonym (§4.6); the others open nothing.
 
 ### 2.4 Edges
 
-Every relation of `relations()` (`workspace-index.md` §3.4) that is a foreign key, an association or a view source is an edge; what a routine reads, writes and calls (§2.14 there) is not drawn. The edges are in file order, from the node of its source to the node of its target, after synonyms. A synonym passed on the way is no node: the tooltip names it.
+Every relation of `relations()` (`workspace-index.md` §3.4) but `uses-sequence` is an edge, as sequences are no nodes: those of the data model (foreign keys, associations and view sources) in file order, then those of the code (`reads`, `writes`, `calls` and `parameter-type`, §2.14 there) in file order. An edge leads from the node of its source to the node of its target, after synonyms. A synonym passed on the way is no node: the tooltip names it.
 
 | Field | Value |
 | :--- | :--- |
@@ -101,10 +125,16 @@ Every relation of `relations()` (`workspace-index.md` §3.4) that is a foreign k
 | `name`, `cardinality`, `composition` | The relation's. |
 | `sourceColumns`, `targetColumns` | Those of the resolved relation. |
 | `pairsComplete` | `false` for an unmanaged association whose condition selects rows by more than pairs of equal columns (`workspace-index.md` §2.8): its columns are only a part of the condition. Absent otherwise. |
-| `label` | Associations: their `name`. Other kinds: none; a foreign key's name is in its tooltip. The cardinality is at the ends (§2.5, §4.4). |
+| `label` | Associations: their `name`. Relations of the code: `reads`, `writes`, `calls`, `parameter type`. Other kinds: none; a foreign key's name is in its tooltip. The cardinality is at the ends (§2.5, §4.4). |
 | `ends`, `identifying` | §2.5. |
 | `uncertain` | The resolved relation is `uncertain`. |
-| `file`, `start`, `end` | The declaration: the file of the source object (of the `.hdbconstraint` for its relations) and the relation's offsets. |
+| `file`, `start`, `end` | The declaration: the file of the source object (of the `.hdbconstraint` for its relations) and the relation's offsets. For the code, the first place where the routine names the object. |
+
+**Relations of the code:**
+
+- A routine has at most one edge of a kind to an object, the first one, also when it names the object in two ways, such as directly and through a synonym.
+- A `calls` whose name is a system view (§2.6), such as `FROM SYS.<view>(...)`, is left out, as for a view of the workspace (`workspace-index.md` §3.4): its `reads` stays.
+- **One line per object:** the diagram joins the edges of the code that it shows (§3.2) from one routine to one object: a procedure that reads and writes a table has one line, `reads, writes`. The joined edge has the `id`, `kind` and declaration of the first of `writes`, `reads`, `calls`, `parameter-type` among them. Its `label` lists the labels in the order of the toolbar (§3.2), and its tooltip has the lines of each. It is `uncertain` when all of them are.
 
 **Cardinality text** of the first tooltip line: `[<sourceMax>, <targetMin>..<targetMax>]`, each part only when declared (`[0..1]`, `[*, 1]`, `[1]`), as CDS writes it.
 
@@ -116,6 +146,8 @@ Every relation of `relations()` (`workspace-index.md` §3.4) that is a foreign k
 | `managed-association` | `Managed association <name> [<cardinality>]` (`Composition` for a composition); `<source><columns> → <target><columns>` |
 | `unmanaged-association` | `Unmanaged association <name> [<cardinality>]` (`Composition` for a composition); `<source> → <target> ON <condition>`; `The condition selects rows by more than equal columns.` when `pairsComplete` is `false` |
 | `view-source` | `<view> reads <source>` |
+| `reads`, `writes`, `calls` | `<routine> reads <object>`, `<routine> writes <object>`, `<routine> calls <object>` |
+| `parameter-type` | `<routine> uses <object> as the type of a parameter or result` |
 | `foreign-key`, `managed-association`, `unmanaged-association` | `Cardinality: <source end> to <target end>`, an end of §2.5 as text or `not declared`; `Identifying: its columns are part of the key.` when `identifying` |
 | any, through synonyms | `Through the synonym[s] <names>`; the names end with the synonym whose target is a system view (§2.6) |
 | any, `uncertain` | `Several objects of the name have different columns; the line leads to the first.` |
@@ -128,7 +160,7 @@ Every relation of `relations()` (`workspace-index.md` §3.4) that is a foreign k
 > Source: SAP HANA SQL Reference Guide for SAP HANA Platform and SAP HANA Cloud, SAP HANA Database SQL Reference Guide, "SELECT Statement (Data Manipulation)" § `<join_cardinality>`
 > Source: SAP HANA Core Data Services (CDS) Reference, "CDS Association Syntax Options in XS Advanced", "Entity Element Modifiers" § key
 
-`ends` gives, for each end of a foreign key or association, how many rows of that end one row of the other end has: `{ min?, max, text }`, `max` a number or `*`. It holds what the files declare and the defaults of the languages in the table: any other end or minimum is absent, and the diagram shows nothing for it. A view source has no ends.
+`ends` gives, for each end of a foreign key or association, how many rows of that end one row of the other end has: `{ min?, max, text }`, `max` a number or `*`. It holds what the files declare and the defaults of the languages in the table: any other end or minimum is absent, and the diagram shows nothing for it. A view source and the relations of the code are dependencies, not relationships: they have no ends.
 
 | Relation | Source end | Target end |
 | :--- | :--- | :--- |
@@ -187,8 +219,10 @@ A system view has no file: its header opens nothing and shows or hides its colum
 | :--- | :--- | :--- |
 | Folder | `''` | A node whose `location` is the folder or below it (`db/src` takes `db/src/Orders.hdbtable`, not `db/srcx/...`). `''` takes every node. The toolbar offers every folder of the shown paths (`diagramFolders`). Workspace scope only. |
 | Name | `''` | A node whose `fullName` contains the text, in any letter case. Workspace scope only. |
-| Object kinds | all of `table`, `view`, `tableType`, `function`, `systemView`, `external` | A node of an unchecked kind is not shown, also as a neighbour, and its edges are not either. The toolbar's checkboxes under **Objects**, in this order: Tables, Views, Table types, Table functions, System views, External, each with a swatch of the stripe and border of its boxes (§4.3). |
-| Relation kinds | all of `foreign-key`, `managed-association`, `unmanaged-association`, `view-source` | An edge of an unchecked kind is not shown, and does not make its ends neighbours. |
+| Object kinds | `table`, `view`, `tableType`, `function`, `systemView`, `external`; not `routine` | A node of an unchecked kind is not shown, also as a neighbour, and its edges are not either. The toolbar's checkboxes under **Objects**, in this order: Tables, Views, Table types, Table functions, Routines, System views, External, each with a swatch of the stripe and border of its boxes (§4.3). |
+| Relation kinds | all of `foreign-key`, `managed-association`, `unmanaged-association`, `view-source`, `reads`, `writes`, `calls`, `parameter-type` | An edge of an unchecked kind is not shown, and does not make its ends neighbours. The checkboxes under **Relations**, in this order: Foreign keys, Managed associations, Unmanaged associations, View sources, Reads, Writes, Calls, Parameter types. |
+
+**Routines** turns the whole code on and off. While it is unchecked, the diagram also shows no table function that only the code uses (`codeOnly`, §2.1) and no relation of the code, those of a table function that a view reads included. The diagram is then the data model alone, as in a diagram file saved before the code was drawn. The four checkboxes of the code's relations keep their state, but are disabled, with the tooltip `Shown while Routines is checked`.
 
 Changing a filter keeps the expansions (§3.3).
 
@@ -255,7 +289,9 @@ The status line under the toolbar reads `<n> object[s], <m> relation[s]`; for an
 - **Rows on demand:** the rows of a box, its `▸`, `▴` and `columns not known` rows among them, are in the page only while they can be read: at a zoom of 30 % or more, and while the box is in the panel or near it. They come when the box is within half a panel of the panel's edges, and go when it is more than one and a half panels away, so that panning back and forth draws nothing again. Pan, zoom, a panel of another size and dragging boxes all count. Below 30 % (a column name is then under 4 pixels tall) a box shows its header and its empty body. The box under the pointer has its rows at every zoom, so their tooltips, hover color and clicks work everywhere. The size of a box, its `aria-label` and the ends of its lines do not depend on whether its rows are drawn.
 - **Long lists:** a box with more than 12 columns shows the first 10 and a row `▸ <n> more columns`; opening it shows all and a row `▴ fewer columns`. A box whose columns are collapsed (`database-diagram-file.md` §4.1) shows its header alone.
 - **System views:** many have dozens of columns, and they are what the workspace reads rather than what it defines, so a system view with columns starts with its header and a row `▸ <n> column[s]`, whatever the number. Opening it shows all and a row `▴ fewer columns`, as a long list does; closing it shows the `▸` row again.
-- **Incomplete lists:** a node that is not external, with `columnsComplete` `false`, ends with `… columns not known` (`columns not known` without columns): also a system view that the catalog lists without columns.
+- **Routines:** the box of a `routine` with rows (§2.2) starts closed like a system view, as a diagram of the code is about its lines: `▸ <n> parameter[s]`, `▴ fewer parameters`, for a library `▸ <n> member[s]`, `▴ fewer members`. A parameter's marker is its mode. A type wider than its row shows its end after `…`, where the name of a table type stands, and `TABLE (…)` stands for a column list; the row's tooltip has the whole type.
+- **SQL built at run time:** a routine with `dynamicSql` has the mark `dynamic SQL` at the right of the detail line, a text in an outline, with the tooltip `Builds SQL at run time: the objects it uses are not all known.` An export keeps it.
+- **Incomplete lists:** a node that is not external, with `columnsComplete` `false`, ends with `… columns not known` (`columns not known` without columns): also a system view that the catalog lists without columns. For a routine it reads `parameters` in place of `columns`.
 - **Badge:** a node with `hidden > 0` shows `+<hidden>` at the right of its header; its tooltip is `Show <n> more related object[s] (E)`.
 - **Marks:** external nodes have a dashed border and no stripe; system view nodes a stripe and a solid border of their own (§4.7) on the editor background, told apart from the boxes of the workspace and from external ones; `uncertain` nodes a dotted border; `context` nodes are faded; `focus` nodes have the focus border color; search matches (§4.6) the find match colors.
 - Width 150 – 460 pixels, from the widest text.
@@ -276,12 +312,18 @@ The status line under the toolbar reads `<n> object[s], <m> relation[s]`; for an
 | `managed-association` | dashed `7 3`, chart purple | the cardinality of §2.5 |
 | `unmanaged-association` | dotted `2 3`, chart orange | the cardinality of §2.5 |
 | `view-source` | dash-dot `9 3 2 3`, thin, description color | an open chevron at the source a view reads: a dependency, not a relationship |
+| `reads` | long dashes `12 4`, thin, chart green | an open chevron at the object |
+| `writes` | solid, 2.5 pixels wide (3 in high-contrast themes), chart red | a filled arrowhead at the object: what changes a table stands out from what reads it |
+| `calls` | dashed `4 4`, thin, `foreground` | an open chevron at the object |
+| `parameter-type` | dotted `1 4`, thin, chart yellow | an open chevron at the object |
+
+What the rest of this section, §4.2 and `database-diagram-file.md` §6 say of a view source holds for the relations of the code too: an arrowhead, no cardinality, and both ends at the box.
 
 **Cardinality as symbols** (`symbols`, default): a crow's foot mark in the color of the line at each end where the line meets the box, as entity-relationship diagrams draw them. A fork for a `max` over one, a bar for a `max` of one, a bar behind the fork or a second bar for a minimum of one, a circle for a minimum of zero. An absent end, or an absent minimum, draws nothing (`*`: a fork alone; `1`: a bar alone).
 
 **Cardinality as text** (`text`): the `text` of each end, in the color of the line, beside the end.
 
-A composition also has a filled diamond at its source, and a mark of its source end comes after it. An `uncertain` line is faded. The toolbar's relation filters show the same line samples, so a kind is told apart by its pattern, not only by its color. Hovering a line thickens it and shows its tooltip (§2.4); the hover area is 10 pixels wide and covers the whole route, its part of a trunk included. An association's `label` sits in the middle of its line.
+A composition also has a filled diamond at its source, and a mark of its source end comes after it. An `uncertain` line is faded. The toolbar's relation filters show the same line samples, so a kind is told apart by its pattern, not only by its color. Hovering a line thickens it and shows its tooltip (§2.4); the hover area is 10 pixels wide and covers the whole route, its part of a trunk included. The `label` of an association or of a relation of the code sits in the middle of its line.
 
 **Patterns at small zooms:** below a zoom of 30 % every line and trunk is drawn solid. The gaps of a pattern are then under a pixel wide, while drawing them is most of the cost of a pan; the colors still tell the kinds apart. High-contrast themes keep the patterns at every zoom.
 
@@ -324,12 +366,12 @@ With either line end, the ends that share one place of a crowded side (§4.2 Cro
 
 | Action | Effect |
 | :--- | :--- |
-| Click a header (View mode, `database-diagram-file.md` §4.1) | Shows the object's file at its name (below). A Classic object named by its file shows the start of the file. A system view, which has no file, shows all its columns or the `▸` row again, as its `▸` and `▴` rows do. |
+| Click a header (View mode, `database-diagram-file.md` §4.1) | Shows the object's file at its name (below). A Classic object named by its file shows the start of the file. A system view, which has no file, shows all its columns or the `▸` row again, as its `▸` and `▴` rows do. So does a routine with parameters or members, 300 ms after the click: a double-click, which opens the routine, changes no rows and so adds no edit. |
 | Click a column row (View mode) | Shows the file at the column's name; at the object's name when the column has no position. |
 | Click a line (both modes) | Shows the declaration of the relation. |
 | Double-click a box, a column row or a line (both modes) | Opens what a click shows; a double-click on a box outside its rows opens the object. |
 | Click `+<n>` | Expands the node (§3.3). |
-| Click `▸ … more columns` / `▸ <n> columns` / `▴ fewer columns` | Shows all columns, or the first 10 (none for a system view), and lays the diagram out again. |
+| Click `▸ … more columns` / `▸ <n> columns` / `▴ fewer columns` | Shows all columns, or the first 10 (none for a system view or a routine), and lays the diagram out again. |
 | Drag | Pans; in Arrange mode a drag on a box or a group title moves it, and `Shift`+drag elsewhere draws a selection rectangle (`database-diagram-file.md` §4.1). A drag of more than 4 pixels shows and opens nothing, also when it is one press of a double-click. |
 | View, Arrange, Hide, Columns, Group…, Ungroup, Auto Layout, Show Hidden, Remove Missing, Undo, Redo, Save Diagram… | `database-diagram-file.md` §4, §5. |
 | Wheel | Zooms around the pointer, 5 % – 400 %. |
@@ -360,7 +402,7 @@ The second click of a double-click shows nothing again. The `open` and `openEdge
 
 ### 4.7 Themes
 
-Only VS Code theme colors: `editor-background`, `foreground`, `descriptionForeground`, `editorWidget-background` and `-border`, `focusBorder`, the `charts-*` colors (kinds: table blue, view green, table type yellow, table function purple), `descriptionForeground` for the stripe and border of a system view (in high-contrast themes its border is `contrastBorder`, as every border), `badge-*`, `list-hoverBackground`, `editor-findMatch*`, `editorWarning-foreground` (missing objects of a diagram file), and the `input-*`, `button-*` and `checkbox-*` colors of the toolbar. The icons of the toolbar (§4.8) are drawn in the text color of their button. High-contrast themes (`vscode-high-contrast`, `vscode-high-contrast-light`) draw borders in `contrastBorder` and lines 2 pixels wide, the focused box in `contrastActiveBorder`, and the toolbar's buttons with a `contrastBorder` border and a `contrastActiveBorder` outline on hover and on the pressed mode. A disabled button of the toolbar is drawn at 40 % opacity, with no hover background or outline. The diagram's look is the extension's own: no shape, icon or color scheme of another diagram tool; the toolbar's icons are those of VS Code (§4.8).
+Only VS Code theme colors: `editor-background`, `foreground`, `descriptionForeground`, `editorWidget-background` and `-border`, `focusBorder`, the `charts-*` colors (kinds: table blue, view green, table type yellow, table function purple, routine orange), `descriptionForeground` for the stripe and border of a system view (in high-contrast themes its border is `contrastBorder`, as every border), `badge-*`, `list-hoverBackground`, `editor-findMatch*`, `editorWarning-foreground` (missing objects of a diagram file), and the `input-*`, `button-*` and `checkbox-*` colors of the toolbar. The icons of the toolbar (§4.8) are drawn in the text color of their button. High-contrast themes (`vscode-high-contrast`, `vscode-high-contrast-light`) draw borders in `contrastBorder` and lines 2 pixels wide, the focused box in `contrastActiveBorder`, and the toolbar's buttons with a `contrastBorder` border and a `contrastActiveBorder` outline on hover and on the pressed mode. A disabled button of the toolbar is drawn at 40 % opacity, with no hover background or outline. The diagram's look is the extension's own: no shape, icon or color scheme of another diagram tool; the toolbar's icons are those of VS Code (§4.8).
 
 ### 4.8 Toolbar
 
@@ -439,14 +481,16 @@ line         ::= "--" | ".." ;
 | Entity | One per node, in the order of the diagram. A node without columns is the bare `id` with its alias, and so is a system view whose box does not show all its columns (§4.3): the text holds the columns the picture shows. |
 | `type` | The column type without white space, every character outside `A-Z a-z 0-9 _ ( ) [ ] -` as `_` (`DECIMAL(15, 2)` → `DECIMAL(15_2)`); `unknown` for `''`; `_` in front when it starts with no letter or `_`. |
 | `name` | The column name likewise, outside `A-Z a-z 0-9 _ -` (`partner.ID` → `partner_ID`). |
+| Routines | The rows of §2.2 are the attributes, whether the box shows them or not, as for a table with a long list. |
 | Keys | `PK` for `key`, `FK` for `foreignKey`, both as `PK, FK`. |
-| `comment` | Joined by a semicolon and a space: the name as written when `name` differs, the type as written when `type` differs, `NOT NULL` for `notNull` without `key`. Absent when empty. |
+| `comment` | Joined by a semicolon and a space: the name as written when `name` differs, the type as written when `type` differs, `NOT NULL` for `notNull` without `key`, the `mode` of a parameter. Absent when empty. |
 | Text | In aliases, comments and labels `"` becomes `'` and line breaks a space. |
 
 | Edge `kind` | `left` | `line` | `right` | `label` |
 | :--- | :--- | :--- | :--- | :--- |
 | `foreign-key`, `managed-association`, `unmanaged-association` | the source end of §2.5: `\|o` (max 1), `\|\|` (1..1), `}o` (many), `}\|` (1..many); an absent end `}o` | `--` (identifying, Mermaid's solid line) for an `identifying` relation or a composition, else `..` | the target end, mirrored: `o\|`, `\|\|`, `o{`, `\|{`; an absent end `o{` | `name`, else `foreign key` or `association` |
 | `view-source` | `}o` | `..` | `o{` | `reads` |
+| `reads`, `writes`, `calls`, `parameter-type` | `}o` | `..` | `o{` | the `label` of the line: `reads, writes` |
 
 Mermaid needs a mark at each end, so an end or a minimum that §2.5 leaves absent is written as zero or more, and a missing minimum as `0`.
 
@@ -497,7 +541,7 @@ The diagram also needs `hanasql.sql.workspaceIndex` (`workspace-index.md` §4.3)
 
 | Module | Imports | Exports |
 | :--- | :--- | :--- |
-| `database-diagram.ts` | the index (pure) | `schemaGraph`, `selectDiagram`, `diagramFolders`, `nodesOfFile`, `diagramToMermaid`, `exportFormat`, `pngSize`, `cardinalityText`, `outsideWorkspace` (a system view or external node); the model types; `NODE_KINDS`, `RELATION_KINDS`, `DEFAULT_MAX_NODES`, `PNG_SCALE`, `PNG_MAX_SIDE`, `PNG_MAX_PIXELS` |
+| `database-diagram.ts` | the index (pure) | `schemaGraph`, `selectDiagram`, `diagramFolders`, `nodesOfFile`, `diagramToMermaid`, `exportFormat`, `pngSize`, `cardinalityText`, `outsideWorkspace` (a system view or external node), `isCodeRelation`, `kindsForFocus` (the object kinds of Show in Database Diagram, §1); the model types; `NODE_KINDS`, `DEFAULT_NODE_KINDS`, `RELATION_KINDS`, `DEFAULT_MAX_NODES`, `PNG_SCALE`, `PNG_MAX_SIDE`, `PNG_MAX_PIXELS` |
 | `layout.ts` | none (pure) | `computeLayout(engine, input)`, `startLayoutWorker`, `boxFrames`, `pickBoxes` (`database-diagram-file.md` §4.1), `anchoredView` (§4.5), `columnPort` (§4.4), the types of `LayoutModule`; the engine comes from the caller: the bundle, or the tests |
 | `scripts/build-diagram-layout.js` | esbuild, `@mermaid-js/core` (development) | `out/src/diagram/webview/layout-bundle.js` |
 | `page.ts` | `database-diagram.ts` (pure) | `diagramPage({ cspSource, nonce, resource })`: the HTML of §4.1 and the toolbar of §4.8; `LAYOUT_PATH`, `CODICONS_PATH`, `DIAGRAM_ICON` (the light and dark tab icons) |
@@ -516,7 +560,9 @@ The diagram also needs `hanasql.sql.workspaceIndex` (`workspace-index.md` §4.3)
 - A bracket along the rows of a composite key: its end meets the row of its first shown column (§4.4).
 - A choice of direction, such as top to bottom. With the parts packed (§4.2) it would matter only for long chains of views, and it would need its own room at the line ends and its own placing of new boxes (`database-diagram-file.md` §6.2).
 - Wrapping a layer of many boxes, such as the tables that all reference one table: it stays one tall layer.
-- The relations that the index does not hold (`workspace-index.md` §8): `ALTER TABLE ... ADD FOREIGN KEY`, those of CDS extensions, the sources of table functions and procedures, the inputs of calculation views beyond their data sources.
+- The relations that the index does not hold (`workspace-index.md` §8): `ALTER TABLE ... ADD FOREIGN KEY`, those of CDS extensions, the inputs of calculation views beyond their data sources, the objects of SQL that a routine builds at run time.
+- Triggers, sequences and synonyms as boxes, and the sequences that a routine uses.
+- Which columns a routine reads or writes, and their lineage through its body.
 
 ---
 
@@ -525,15 +571,18 @@ The diagram also needs `hanasql.sql.workspaceIndex` (`workspace-index.md` §4.3)
 `test/database-diagram.test.ts`, without VS Code, on the projects of `test/fixtures/database-diagram/`:
 
 - **Graph:** the nodes of each kind and `detail` of §2.1, a script copy of an artifact left out, a table of a script, a table function only as the source of a view; columns with types, `PK`, `FK`, `NN` and incomplete lists; every external case of §2.3 (another container, the table of a constraint, an unresolved synonym, `_SYS_BIC`, a system view's name while the index has no catalog lookup); system views (§2.6): a view over a `SYS` view, a bare name, a name through `PUBLIC` and through a synonym give one system view node with the catalog's columns and the synonym in the edge's tooltip, a bare name with `hanasql.sql.systemObjects` `qualified` stays external, target platform sets with different columns, a view that the catalog lists without columns, a workspace object of the name first; one edge per relation of each kind with its label, columns, cardinality and tooltip, through a synonym, and an uncertain one; `pairsComplete` of an unmanaged association whose condition is more than equal columns; the ends of §2.5 for each row of its table (nullable and `NOT NULL` columns, a unique and a primary key, an identifying key, SQL with `ONE` / `MANY` and without, which gives `*` at both ends in the tooltip, too, CDS without brackets, with a minimum, a `key` association and a source maximum) and the end texts. XS Classic: key-value tables without foreign keys, a Classic view's sources, an `.hdbdd` association.
+- **Graph of the code:** a procedure, a library, a scalar and a table function with their `detail`; a table function that no view reads is `codeOnly`; parameters and public members as rows, an incomplete parameter list; the mark of SQL built at run time; one edge per relation kind with its label, tooltip and place, none for a sequence; an edge through a synonym, to a system view, and to an external object of each note; one edge for an object named in two ways; the nodes and edges of the data model come first, unchanged; no node and no edge for a script copy that an artifact hides.
+- **Selection of the code:** **Routines** unchecked by default, with no table function of the code and no relation of the code; the relation filters with **Routines** checked; one line for an object that a routine reads and writes, and what it is with one of the two unchecked; routines counted in the limit; focus on a routine and the kinds that Show in Database Diagram checks; expanding a table with **Routines** unchecked and checked.
 - **Selection:** the folder, name, kind and relation filters; focus with its neighbours; expansion in focus and workspace scope, expansions of expanded neighbours, `context`, `hidden`; external and system view neighbours; the System views filter alone, with expansion and in focus scope; the limit with and without external and system view nodes, and none (`database-diagram-file.md` §9); edges whose end is hidden.
 - **Layout:** `computeLayout` with the engine places every box without overlap, left to right along each relation, and routes every line, also a self-reference and two relations between the same objects, with each routing; places the texts of both ends beside their ends, outside the boxes, and leaves room for marks at both ends. Parts (§4.2): boxes without relations fill rows rather than one column, about as wide as tall; unrelated parts sit side by side, 48 pixels apart or more, with their lines inside their own rectangle; a group and the boxes related to it stay one part inside its frame; a diagram of one part gets the engine's layout unchanged; the same input gives the same layout. On both fixture projects together, with the room of texts: no end text touches a line, a box or another text, with each routing; the ends on one side of a box are as far apart as the room asks; no stepped line keeps a step of up to 10 pixels next to an end, and every end stays clear of the corners of its box. Line ends at the columns (§4.4), with each routing: an end of each relation kind meets its column's row at both the source and the target, on the side that faces the other box; three relations at one column share one trunk at least the end room long, drawn once, and split into branches whose marks keep apart from each other and clear of the other lines; with forty lines at one column, each mark takes the first place along its branch that is clear; two relations between the same columns split at both ends; a view source and an external node stay at the box; a self-reference keeps its loop; without column ends the layout is what it was. Crowded sides, with each routing and both line ends: six lines into a box 60 pixels tall share one trunk, with their marks and a view source's arrowhead apart and clear of the other lines; three lines into it keep their own places. `columnPort`: the row of the first shown column of a composite key, the `▸` row for a column that a long list or a system view hides, the header of a box that shows its header alone, none for a column the box does not have. The shipped bundle starts with the engine's license notice, holds no module syntax, and lays a diagram out in a context of its own.
 - **View after a column toggle** (§4.5): `anchoredView` puts the corner back at its point when the box moved, at the same zoom; pans up by what an opened box lacks below, and left by what it lacks on the right; brings a box that fits but whose corner is outside the panel wholly into view; puts the corner of a box that does not fit 8 pixels from the edge, or leaves it when it is nearer or outside; and keeps a box that fits where it is. The bundle hands it over.
-- **Mermaid:** the whole text of a small diagram; ids, aliases and repeated ids; types, names, keys and comments; every row of the relationship table, an identifying one-to-one foreign key included; a system view bare until its box shows all its columns.
+- **Mermaid:** the whole text of a small diagram; ids, aliases and repeated ids; types, names, keys and comments; every row of the relationship table, an identifying one-to-one foreign key included; a system view bare until its box shows all its columns; a procedure with its parameters and modes, and the lines of the code with their labels.
 - **Export:** `exportFormat` for each extension of §5 in any letter case, and for a path without one or with another. `pngSize` (§5.3): twice the size of a small diagram; a wide, a tall and a large one scaled down within the limits; an empty one 1 by 1. A diagram of 300 related objects laid out by the engine exports within the limits: 30 packed parts larger than the SVG, a tree with one tall layer smaller.
-- **Page:** the CSP of §4.1, the style sheets and scripts in order with the nonce, the Lines, Cardinality and Line ends choices, a checkbox per kind in the order of §3.2 with the swatch of its boxes (System views among them), the style sheet's own stripe and border for system views, and every file the page loads present and in the package allow list, with the library's license. The toolbar of §4.8: every button has its icon; an icon button has an `aria-label` and a tooltip and no words; a word button's icon is `aria-hidden`; the icon font, its two licenses and the package's `package.json` are present and in the allow list, at the version `package.json` pins. The tab icons: both present and in the allow list, the dark one the light one with the dark colors of `scripts/build-icons.js`.
+- **Page:** the CSP of §4.1, the style sheets and scripts in order with the nonce, the Lines, Cardinality and Line ends choices, a checkbox per kind in the order of §3.2 with the swatch of its boxes (System views among them), the style sheet's own stripe and border for system views, **Routines** alone unchecked, a swatch of its own per relation kind, and every file the page loads present and in the package allow list, with the library's license. The toolbar of §4.8: every button has its icon; an icon button has an `aria-label` and a tooltip and no words; a word button's icon is `aria-hidden`; the icon font, its two licenses and the package's `package.json` are present and in the allow list, at the version `package.json` pins. The tab icons: both present and in the allow list, the dark one the light one with the dark colors of `scripts/build-icons.js`.
 - **Webview script:** the compiled scripts contain no `require`.
 - **Text selection** (§4.6): the style sheet makes the page's text not selectable, and the status line and the text fields selectable. `test/diagram-view.test.ts` runs the compiled webview script on a small stand-in for the page: a press of the main button clears the text selection, `dragstart` is cancelled, `Ctrl`/`Cmd`+`A` is cancelled and does not reach the window in both modes, selects the boxes in Arrange mode alone, and is left to a focused text field, and a cancelled pan stays.
 - **Rows and patterns on demand** (§4.3, §4.4, §5.1), in the same file: a box gets its rows when it comes near the panel, also in a panel made larger and when it is dragged there, and loses them when it is far off; none has them below the zoom limit but the box under the pointer, whose rows have their tooltips and clicks; the lines lose their patterns below the limit and get them back above it, and the style sheet excepts high-contrast themes; an export at a small and a large zoom has every row and pattern, and the drawing is afterwards as it was.
+- **Routines** (§3.2, §4.3, §4.6), in the same file: a closed box with its `▸` row, opened by its header after the time of a double-click, and left alone by a double-click, which opens the file; the words of its rows, the modes, a long type and the mark of SQL built at run time; the arrowheads and labels of the lines; the checkboxes of the code's relations disabled while **Routines** is unchecked, and sent all the same.
 - **Limit and busy state** (§3.4, §4.2), in the same file: the two buttons show only while the diagram is over its limit, with the count, and post `showAll` and `changeLimit`; a diagram of 1,001 objects has the busy state until it is drawn or its layout fails, one of 1,000 has none; a diagram that comes meanwhile ends the running layout of a large one, but not of a small one.
 
-`test/host/database-diagram.test.ts`, in a VS Code extension host: Open Database Diagram returns the fixture workspace's tables, views and relations, and files added to the index are in the next diagram (the case builds the index again: the watcher is the index's to test); the Explorer folder argument sets the folder filter; Show in Database Diagram returns the object at the cursor of an editor with its neighbours, and every object of an Explorer file; the index setting turned off gives no diagram. Show and open (§4.6), on two tables of its own: `open` and `openEdge` with `preview` `true` show the file in a preview editor of the other group, at the column or the declaration, while the panel stays active; `open` with `preview` `false` keeps that editor, at the name, and focuses it. The case deletes its tables through a workspace edit, which closes their documents at once. Export (§5): the panel writes the SVG it is sent to a `.svg` file, the Mermaid text to a `.mmd` file, and the text in a `mermaid` code fence to a `.md` file; the webview of the panel draws a `.png` file that starts with the PNG signature and is twice the size of the SVG, or within the limits for an SVG too wide for that. A column edit with an `anchor` gives the next diagram that view, and the drawing after it keeps the view (§4.5). The limit (§3.4), set to 2: `showAll` gives every match, fitted, also after a filter change and an index change; the saved file does not hold it, and its editor and the next panel are over the limit again; a higher limit gives the diagram, fitted; `changeLimit` opens the Settings editor. The cases create their own files and leave no workspace file open: the other host tests list the objects and open documents of the workspace.
+`test/host/database-diagram.test.ts`, in a VS Code extension host: Open Database Diagram returns the fixture workspace's tables, views and relations, and files added to the index are in the next diagram (the case builds the index again: the watcher is the index's to test); the Explorer folder argument sets the folder filter; Show in Database Diagram returns the object at the cursor of an editor with its neighbours, and every object of an Explorer file; on a procedure it checks **Routines** and returns the procedure with the objects it uses; the index setting turned off gives no diagram. Show and open (§4.6), on two tables of its own: `open` and `openEdge` with `preview` `true` show the file in a preview editor of the other group, at the column or the declaration, while the panel stays active; `open` with `preview` `false` keeps that editor, at the name, and focuses it. The case deletes its tables through a workspace edit, which closes their documents at once. Export (§5): the panel writes the SVG it is sent to a `.svg` file, the Mermaid text to a `.mmd` file, and the text in a `mermaid` code fence to a `.md` file; the webview of the panel draws a `.png` file that starts with the PNG signature and is twice the size of the SVG, or within the limits for an SVG too wide for that. A column edit with an `anchor` gives the next diagram that view, and the drawing after it keeps the view (§4.5). The limit (§3.4), set to 2: `showAll` gives every match, fitted, also after a filter change and an index change; the saved file does not hold it, and its editor and the next panel are over the limit again; a higher limit gives the diagram, fitted; `changeLimit` opens the Settings editor. The cases create their own files and leave no workspace file open: the other host tests list the objects and open documents of the workspace.
