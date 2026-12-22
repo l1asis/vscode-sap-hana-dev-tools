@@ -71,7 +71,7 @@ Every code of the scope that the Platform list has, the Cloud list has too, with
 | 264 | `ERR_SQL_INV_DATATYPE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A data type name that does not exist. Typos of built-in types and table type names close to indexed ones are reported. | partly | `HANA-SYN-021`, `HANA-LINT-413` |
 | 265 | `ERR_SQL_MISSING_EXP` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An expression is missing. | reported | `HANA-SYN-025` |
 | 266 | `ERR_SQL_INCNST_DATATYPE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | Values whose types do not fit together. Reported for SQLScript values, arguments and table variable inserts. | partly | `HANA-LINT-407`, `HANA-LINT-408`, `HANA-LINT-410`, `HANA-LINT-411`, `HANA-LINT-412`, `HANA-LINT-416` |
-| 267 | `ERR_SQL_LONG_LEN_TYPE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A length larger than its data type allows (`NVARCHAR(6000)`). | planned |  |
+| 267 | `ERR_SQL_LONG_LEN_TYPE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A length larger than its data type allows (`NVARCHAR(6000)`). | reported | `HANA-LINT-417` |
 | 268 | `ERR_SQL_AMBG_COLUMN` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | An unqualified column that several tables of the query have. | planned |  |
 | 269 | `ERR_SQL_MANY_VALUES` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | An insert with more values than columns. Reported for table variables; planned for tables. | partly | `HANA-LINT-412` |
 | 270 | `ERR_SQL_FEW_VALUES` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | An insert with fewer values than columns. Reported for table variables; planned for tables. | partly | `HANA-LINT-412` |
@@ -97,8 +97,8 @@ Every code of the scope that the Platform list has, the Cloud list has too, with
 | 313 | `ERR_SQL_INV_SEQ` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A sequence name that the database does not have. | by design |  |
 | 315 | `ERR_SQL_INV_SYNONYM` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A synonym name that the database does not have. | by design |  |
 | 316 | `ERR_SQL_INV_NUM_ARG_FUNC` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A function call with the wrong number of arguments. | reported | `HANA-LINT-411`, `HANA-LINT-416` |
-| 318 | `ERR_SQL_DECIMAL_PRECISION` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A `DECIMAL` precision outside its range. | planned |  |
-| 319 | `ERR_SQL_DECIMAL_SCALE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A `DECIMAL` scale outside its range. | planned |  |
+| 318 | `ERR_SQL_DECIMAL_PRECISION` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A `DECIMAL` precision outside its range. | reported | `HANA-LINT-417` |
+| 319 | `ERR_SQL_DECIMAL_SCALE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A `DECIMAL` scale outside its range. | reported | `HANA-LINT-417` |
 | 320 | `ERR_SQL_LOB_INDEX` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | An index on a LOB column. | not planned |  |
 | 321 | `ERR_SQL_INV_VIEW` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A view name that the database does not have. | by design |  |
 | 322 | `ERR_SQL_EXST_VIEW` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A view name that is already used. Two definitions in the workspace can be seen. | planned |  |
@@ -109,7 +109,7 @@ Every code of the scope that the Platform list has, the Cloud list has too, with
 | 334 | `ERR_SQL_INV_PRIV` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A privilege name that does not exist. The privilege list syntax is checked, not the names. | partly | `HANA-SYN-025`, `HANA-SYN-042` |
 | 335 | `ERR_SQL_EXST_ALIAS` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A column alias given twice in the select list of a view. | planned |  |
 | 336 | `ERR_SQL_INV_DEFAULT` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A default value that the column or variable type cannot hold. | reported | `HANA-LINT-408` |
-| 338 | `ERR_SQL_ZERO_LEN_NOT_ALLOWED` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A column type of length zero. | planned |  |
+| 338 | `ERR_SQL_ZERO_LEN_NOT_ALLOWED` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A column type of length zero. | reported | `HANA-LINT-417` |
 | 340 | `ERR_SQL_VAR_NOT_BOUND` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A parameter without a value. Reported for the bind variables of dynamic SQL. | partly | `HANA-SYN-043` |
 | 342 | `ERR_SQL_COLLATE_CONFLICT` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | Two collations that conflict. | not planned |  |
 | 343 | `ERR_SQL_INV_COLLATE_NAME` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A collation name that does not exist. No catalog of collation names. | not planned |  |
@@ -245,7 +245,6 @@ Each check covers the `planned` codes of §5 that it names. Its rules are specif
 | Columns that several tables of a query have | 268 | index |
 | Columns that are neither grouped nor aggregated | 276, 277 | source |
 | Inserts into tables of the index: number of values, value sizes, required columns | 269, 270, 274, 287 | index |
-| Data type sizes outside their limits (`type-conversions.json`) | 267, 318, 319, 338 | source |
 | Names that one statement gives twice: `FROM` aliases, tables without an alias, columns, select-list aliases of a view, constraints, associations | 271, 272, 335, 387, 457, 672 | source |
 | Query shapes: unknown qualifiers, aggregates where none is allowed or nested, `ORDER BY <n>` past the select list, a view column list and its query | 263, 275, 278, 279, 280, 426 | source |
 | Table definitions and names: more than one primary key, a unique constraint on a temporary table, index columns over the limit, identifiers over 127 bytes | 286, 294, 363, 368 | source |

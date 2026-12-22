@@ -23,9 +23,9 @@
 > - SAP HANA SQL Reference Guide for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA Database SQL Reference Guide (QRC 3/2026), "INSERT Statement (Data Manipulation)", "UPDATE Statement (Data Manipulation)", "UPSERT Statement (Data Manipulation)", "REPLACE Statement (Data Manipulation)", "MERGE INTO Statement (Data Manipulation)", "DELETE Statement (Data Manipulation)"; SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA SQLScript Reference (QRC 3/2026), "SQL DML Statements on Table Variables"
 > - SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA SQLScript Reference (QRC 3/2026), "CREATE FUNCTION" § Syntax Elements, "Function Parameters", "Default Values for Parameters" (User-Defined Functions), "DEFAULT EMPTY for Tabular Parameters", "Library Members" § Syntax, "Supported Error Codes" (`ERR_SQL_INV_ARGUMENT` 293, `ERR_SQL_INV_NUM_ARG_FUNC` 316); SAP HANA SQL Reference Guide for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA Database SQL Reference Guide (QRC 3/2026), "SELECT Statement (Data Manipulation)" § `<from_clause>`
 >
-> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `406`) and `src/analyzer/sqlscript-kinds.ts` (`HANA-LINT-407`), `src/analyzer/sqlscript-literals.ts` (`HANA-LINT-408`, `409`), `src/analyzer/sqlscript-calls.ts` (`HANA-LINT-410`), `src/analyzer/sqlscript-functions.ts` (`HANA-LINT-411`), `src/analyzer/sqlscript-inserts.ts` (`HANA-LINT-412`), `src/analyzer/sqlscript-type-names.ts` (`HANA-LINT-413`), `src/analyzer/sqlscript-results.ts` (`HANA-LINT-414`), `src/analyzer/sql-column-names.ts` (`HANA-LINT-415`), `src/analyzer/sqlscript-function-calls.ts` (`HANA-LINT-416`), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8). The called procedure of a `CALL` (§11.2), for `HANA-LINT-401` – `403`, `407`, `410`, `HANA-LINT-004`, `007` and `008`, and the called function of `HANA-LINT-416` (§17.2): `src/analyzer/sqlscript-callees.ts`, on the workspace schema index (`workspace-index.md`). Type model and expression typer: `src/analyzer/sqlscript-types.ts` (§6 – §8), on the catalog `docs/specs/catalogs/type-conversions.json` (generated `src/analyzer/type-catalog.ts`, `npm run build:reference-catalogs`); the types of other files from the workspace schema index: `src/analyzer/sqlscript-index-types.ts` (§6.4); the columns of table variables: `src/analyzer/table-variable-columns.ts` (§6.5).
+> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `406`) and `src/analyzer/sqlscript-kinds.ts` (`HANA-LINT-407`), `src/analyzer/sqlscript-literals.ts` (`HANA-LINT-408`, `409`), `src/analyzer/sqlscript-calls.ts` (`HANA-LINT-410`), `src/analyzer/sqlscript-functions.ts` (`HANA-LINT-411`), `src/analyzer/sqlscript-inserts.ts` (`HANA-LINT-412`), `src/analyzer/sqlscript-type-names.ts` (`HANA-LINT-413`), `src/analyzer/sqlscript-results.ts` (`HANA-LINT-414`), `src/analyzer/sql-column-names.ts` (`HANA-LINT-415`), `src/analyzer/sqlscript-function-calls.ts` (`HANA-LINT-416`), `src/analyzer/type-sizes.ts` (`HANA-LINT-417`), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8). The called procedure of a `CALL` (§11.2), for `HANA-LINT-401` – `403`, `407`, `410`, `HANA-LINT-004`, `007` and `008`, and the called function of `HANA-LINT-416` (§17.2): `src/analyzer/sqlscript-callees.ts`, on the workspace schema index (`workspace-index.md`). Type model and expression typer: `src/analyzer/sqlscript-types.ts` (§6 – §8), on the catalog `docs/specs/catalogs/type-conversions.json` (generated `src/analyzer/type-catalog.ts`, `npm run build:reference-catalogs`); the types of other files from the workspace schema index: `src/analyzer/sqlscript-index-types.ts` (§6.4); the columns of table variables: `src/analyzer/table-variable-columns.ts` (§6.5).
 
-The rules of this file check that a SQLScript value or variable is used as its declaration allows, that every variable a routine assigns is declared once, and that every condition it signals or handles is declared. §6 – §8 define the types that the type checks compare: they report nothing by themselves. §9 checks the kind of a value (scalar, table, array, cursor) against its position, §10 a literal against the type of its target, §11 the arguments of a `CALL` against the parameters of the called procedure, §12 the arguments of a built-in function against its signatures and parameter types, §13 the values of an insert into a table variable against its columns, §14 a table type name that the workspace schema index does not hold against the names it does, §15 the columns of a returned query against the declared table, §16 the column names of a query, and those of a statement that changes a table, against the tables they read, §17 the arguments of a user-defined function against its parameters.
+The rules of this file check that a SQLScript value or variable is used as its declaration allows, that every variable a routine assigns is declared once, and that every condition it signals or handles is declared. §6 – §8 define the types that the type checks compare: they report nothing by themselves. §9 checks the kind of a value (scalar, table, array, cursor) against its position, §10 a literal against the type of its target, §11 the arguments of a `CALL` against the parameters of the called procedure, §12 the arguments of a built-in function against its signatures and parameter types, §13 the values of an insert into a table variable against its columns, §14 a table type name that the workspace schema index does not hold against the names it does, §15 the columns of a returned query against the declared table, §16 the column names of a query, and those of a statement that changes a table, against the tables they read, §17 the arguments of a user-defined function against its parameters, §18 the size of a declared type against the limits of the type.
 
 ## 1. Principles
 
@@ -33,7 +33,7 @@ The rules of this file check that a SQLScript value or variable is used as its d
 2. **Errors are certain.** A finding is an `error` only when SAP HANA rejects the code. Code that SAP HANA accepts but that looks unintended is at most a `Hint`, and off by default (rule-suppression.md §2). A finding that rests on what the workspace lacks is a `warning`: the database may hold the object (`HANA-LINT-413`).
 3. **Category and switch.** Every rule is category `lint` and runs with `hanasql.analyze.syntax`: the errors are ones SAP HANA reports when it creates the routine. `hanasql.analyze.rules` re-grades or turns off a single rule, and turns on a rule that is off by default; `hanasql-analyze-disable[-next-line|-file] HANA-LINT-40x` comments suppress it locally (rule-suppression.md).
 4. **Rule IDs.** Every rule of this file takes the next free ID of `HANA-LINT-401` – `HANA-LINT-499`, type checks on §6 – §8 included.
-5. **Targets.** SQL and SQLScript files: `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdbtablefunction`, `.hdbscalarfunction`, `.hdblibrary` (member routines), `.hdbtrigger`. Every routine the resolver reads: `CREATE PROCEDURE | FUNCTION | TRIGGER`, headerless HDI routines, library members and `DO` blocks (`sql-intellisense.md` §8.1). `HANA-LINT-410` also reads the top-level `CALL` statements of `.sql` scripts (§11.5). `HANA-LINT-415` also reads the queries and the statements that change a table outside of routines, and the queries of `.hdbview` files (§16.2). `HANA-LINT-416` reads the calls of user-defined functions in the same places (§17.2).
+5. **Targets.** SQL and SQLScript files: `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdbtablefunction`, `.hdbscalarfunction`, `.hdblibrary` (member routines), `.hdbtrigger`. Every routine the resolver reads: `CREATE PROCEDURE | FUNCTION | TRIGGER`, headerless HDI routines, library members and `DO` blocks (`sql-intellisense.md` §8.1). `HANA-LINT-410` also reads the top-level `CALL` statements of `.sql` scripts (§11.5). `HANA-LINT-415` also reads the queries and the statements that change a table outside of routines, and the queries of `.hdbview` files (§16.2). `HANA-LINT-416` reads the calls of user-defined functions in the same places (§17.2). `HANA-LINT-417` also reads table definitions, in scripts and in `.hdbtable`, `.hdbstructure`, `.hdbtabletype`, `.hdbdropcreatetable` and `.hdbmigrationtable` files (§18.2).
 
 ## 2. Rule Index
 
@@ -55,6 +55,7 @@ The rules of this file check that a SQLScript value or variable is used as its d
 | `HANA-LINT-414` | `Error`, `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A query or table variable that a table function returns, or that is assigned to an `OUT` table parameter, whose columns do not have the declared names: another name or letter case, an expression without an alias, more or fewer columns. The declared names in another order are a `Warning`. |
 | `HANA-LINT-415` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A column name in the select list, the `WHERE` clause or an `ON` condition of a query, or a column that `INSERT`, `UPDATE`, `UPSERT`, `REPLACE`, `MERGE` or `DELETE` names in the table it changes (§16.2), that none of the tables it may read has, when the columns of all of them are known. |
 | `HANA-LINT-416` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A call of a user-defined function of the same file or of the workspace schema index, a table function in a `FROM` clause or a scalar function in an expression, in a routine, view or script (§17.2), whose arguments do not fit its parameters: too many or too few, a named argument the function does not have or that is given twice, a table for a scalar parameter or the reverse, a scalar type that does not convert. |
+| `HANA-LINT-417` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A data type with a length, precision or scale outside the limits of the type: in a column definition, a table type, the declaration of a routine or a `CAST`. |
 
 ## 3. Writes
 
@@ -1654,4 +1655,76 @@ PROCEDURE "app::p_price" (IN iv_amount DECIMAL(15, 2), IN iv_time TIME, OUT ev_n
   lt_days = SELECT day FROM "app::open_days"(n => 3, from_day => '2024-01-31', it_closed => :lt_days);  -- no finding
   lt_days = SELECT day FROM "app::open_days"(?, ?);                        -- no finding: parameter markers
 END
+```
+
+## 18. Data Type Sizes
+
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "Character String Data Types", "Binary Data Types", "Numeric Data Types", "SQL Error Codes"; SAP HANA Cloud, SAP HANA Database SQL Reference Guide, the same topics; SAP HANA SQLScript Reference for SAP HANA Platform and SAP HANA Cloud, SAP HANA SQLScript Reference, "Scalar Data Types", "Built-in Library: SQLSCRIPT_STRING"; SAP HANA HDBTable Syntax Reference, "Table Configuration Syntax"; SAP HANA Core Data Services (CDS) Reference, "CDS Primitive Data Types"
+
+### 18.1 Facts
+
+The limits are those of the catalog (§7.1). A size outside them is one of these errors ("SQL Error Codes"):
+
+<!-- wording: facts -->
+| Code | Type name | Raised for |
+| :--- | :--- | :--- |
+| 267 | `ERR_SQL_LONG_LEN_TYPE` | a length above the largest one |
+| 318 | `ERR_SQL_DECIMAL_PRECISION` | a `DECIMAL` precision out of range |
+| 319 | `ERR_SQL_DECIMAL_SCALE` | a `DECIMAL` scale out of range |
+| 338 | `ERR_SQL_ZERO_LEN_NOT_ALLOWED` | a length of zero |
+
+**Read with care**, each in favour of no finding (§1 rule 2):
+
+- **SQLScript.** A `VARCHAR` or `NVARCHAR` of a routine may have up to 8388607 characters ("Scalar Data Types"). The built-in library `SQLSCRIPT_STRING` returns a table with a column of that length, so the limit also holds for the columns of an inline `TABLE (...)` or `ROW (...)` of a routine. Whether it holds for a `CAST` in a routine is not stated; the larger limit is used. The guides extend no other type: `VARBINARY` and `ALPHANUM` keep theirs.
+- **Classic tables.** The examples of "Table Configuration Syntax" have a `DECIMAL` column with a precision of 2 and a scale of 3. In a key-value file a scale above the precision is therefore not reported, only one above the largest precision.
+- **`JSON_TABLE`.** An example of the SAP HANA Cloud guides gives a column of `JSON_TABLE` an `NVARCHAR` length far above 5000. The column definitions of table functions in `FROM` are not checked.
+- **CDS.** The CDS guide gives other limits than the SQL guides for the same types: `String` up to 1333 or 5000 depending on the use, `Binary` up to 4000, `Decimal` up to a precision of 34. The error codes above are those of SQL statements. Element types of `.hdbdd` and `.hdbcds` files are not checked.
+
+### 18.2 Positions
+
+| Position | Limit of `VARCHAR` and `NVARCHAR` |
+| :--- | :--- |
+| The columns of `[CREATE] ... TABLE <name> ( ... )`, not of a virtual table, also inside a routine | `length.max` |
+| The columns of `ALTER TABLE <name> { ADD \| ALTER } ( ... )` | `length.max` |
+| The columns of `[CREATE] TYPE <name> AS TABLE ( ... )` | `length.max` |
+| The columns of `table.columns` in a Classic `.hdbtable` or `.hdbstructure` `[XSC]`: `length`, `precision`, `scale` | `length.max` |
+| The declared type of a routine: parameters, `RETURNS`, header declarations, `DECLARE`, cursor parameters, library variables; the columns of an inline `TABLE (...)` or `ROW (...)` and the element type of an array included | `length.sqlscriptMax` |
+| `CAST(... AS <type>)` in a routine | `length.sqlscriptMax` |
+| `CAST(... AS <type>)` anywhere else, views included | `length.max` |
+
+A `.hdbmigrationtable` is read without its marker lines, every version and migration section included.
+
+### 18.3 `HANA-LINT-417` — Data Type Size Outside Its Limits
+
+- **Trigger:** a type at a position of §18.2 in one of the rows below, on every target platform that has the type. `BINARY` is checked only when `[CLOUD]` is a target, `ALPHANUM` only when another platform is; a Classic key-value file is checked with the limits of `[XSC]`.
+- **Severity:** `error`.
+- **Span:** the number.
+
+| # | Type | Reported when | Code | Message |
+| :--- | :--- | :--- | :--- | :--- |
+| 1 | `VARCHAR`, `NVARCHAR`, `ALPHANUM`, `VARBINARY`, `BINARY` | the length is 0 or above the limit | 338, 267 | `The length 6000 is outside the range of NVARCHAR (1 to 5000).` |
+| 2 | `DECIMAL`, `DEC` | the precision is 0 or above 38 | 318 | `The precision 40 is outside the range of DECIMAL (1 to 38).` |
+| 3 | `DECIMAL`, `DEC` | the scale is negative or above the precision | 319 | `The scale 6 is outside the range of DECIMAL with precision 5 (0 to 5).` |
+
+One type gets at most one finding, the first of rows 2 and 3. In a key-value file the range of row 3 is `(0 to 38)` without the precision.
+
+- **Not reported:** a type without a size; a size that is no whole number (a placeholder, a macro); a type whose size the catalog does not limit (`CHAR`, `NCHAR`, `SHORTTEXT`); `FLOAT(<n>)`, the dimension of a vector and the cardinality of an array; the parameters of a view; the columns of a virtual table, which come from the remote source; statements in a string of dynamic SQL.
+
+```sql
+CREATE COLUMN TABLE parcel_notes (
+  id INTEGER,
+  note NVARCHAR(6000),              -- HANA-LINT-417: 1 to 5000
+  label VARCHAR(0),                 -- HANA-LINT-417
+  weight DECIMAL(40, 2),            -- HANA-LINT-417: precision 1 to 38
+  height DECIMAL(5, 6),             -- HANA-LINT-417: scale 0 to 5
+  width DECIMAL(38, 38)             -- no finding
+);
+ALTER TABLE parcel_notes ADD (stamp VARBINARY(5001));      -- HANA-LINT-417
+SELECT CAST(note AS NVARCHAR(9000)) FROM parcel_notes;     -- HANA-LINT-417
+
+CREATE PROCEDURE p_notes (IN iv_note NVARCHAR(6000)) AS BEGIN   -- no finding: SQLScript
+  DECLARE lv_all NVARCHAR(8388608);                             -- HANA-LINT-417: 1 to 8388607
+  DECLARE lt_notes TABLE (note NVARCHAR(6000));                 -- no finding: SQLScript
+  lv_all = :iv_note;
+END;
 ```

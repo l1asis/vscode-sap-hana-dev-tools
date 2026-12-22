@@ -20,6 +20,7 @@ import { analyzeSyntax, classicKvEmbeddedSql } from './syntax';
 import { analyzeCdsRowOrder } from './sql-order-by';
 import { applyRuleSettings, filterSuppressedDiagnostics } from './suppression';
 import { maskForeignBodies } from './foreign-bodies';
+import { analyzeTableTypeSizes } from './type-sizes';
 import { type AnalyzerContext, type AnalyzerDiagnostic } from './types';
 import { analyzeXsaccess } from './xsaccess';
 import { analyzeXsjs } from './xsjs';
@@ -157,7 +158,9 @@ function analyzeByLanguage(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
     return analyzeCalculationView(ctx);
   }
 
-  const semantic = analyzeSemantics(ctx);
+  // HANA-LINT-417 in table definitions (type-rules.md §18); the SQLScript analyzer reports it in the other SQL files
+  const sizes = ctx.options?.syntax === false ? [] : analyzeTableTypeSizes(languageId, ctx.text, ctx.options?.targetPlatforms);
+  const semantic = [...analyzeSemantics(ctx), ...sizes];
   const syntax = analyzeSyntax(ctx);
   return semantic.length === 0 ? syntax : syntax.length === 0 ? semantic : [...syntax, ...semantic];
 }

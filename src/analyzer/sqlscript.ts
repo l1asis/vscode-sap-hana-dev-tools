@@ -32,6 +32,7 @@ import { checkTypeNames } from './sqlscript-type-names';
 import { checkValueKinds } from './sqlscript-kinds';
 import { checkLiteralValues } from './sqlscript-literals';
 import { checkDeclarations, checkReadOnlyWrites } from './sqlscript-writes';
+import { checkTypeSizes } from './type-sizes';
 import { checkVariableColon } from './variable-colon';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
 import { sysBicNameToHdi } from './sys-bic';
@@ -1734,7 +1735,7 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
     checkVariableColon(text, opts.variableColon ?? 'sql', diagnostics, callees);
   }
 
-  // HANA-LINT-401 .. 416 (type-rules.md §1 item 3: with `syntax`)
+  // HANA-LINT-401 .. 417 (type-rules.md §1 item 3: with `syntax`)
   if (opts.syntax ?? true) {
     checkReadOnlyWrites(text, diagnostics, callees);
     checkDeclarations(text, diagnostics, callees);
@@ -1747,6 +1748,7 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
     checkReturnedColumns(text, diagnostics, callees);
     checkColumnNames(text, diagnostics, callees);
     checkFunctionCallArguments(text, platforms, diagnostics, callees);
+    checkTypeSizes(text, platforms, diagnostics);
   }
 
   if (checkMig) {
