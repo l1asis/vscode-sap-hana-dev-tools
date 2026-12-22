@@ -163,13 +163,26 @@ interface StatementState {
    * while `ON` / `ESCAPE` / `LIKE` / `NOT LIKE` start lines, `condition` after `WHERE` / `CONDITION PROVIDER`.
    */
   filter: 'header' | 'clauses' | 'condition' | null;
+  /** Set by the `END` of a `BEGIN` block: where the statement after this one starts. */
+  resume: Indent | null;
+}
+
+/** A level, and the extra spaces after it (`embeddedQueryLayout: aligned`). */
+interface Indent {
+  level: number;
+  pad: number;
 }
 
 type BlockKind = 'begin' | 'if' | 'while' | 'for' | 'loop' | 'casestmt' | 'caseexpr';
 
 interface BlockState {
   kind: BlockKind;
+  /** The level of the opener's line. For `BEGIN` it can be deeper than the statement (`FROM SQL FUNCTION`, §6.2). */
   level: number;
+  /** `BEGIN`: the pad of its line. */
+  pad?: number;
+  /** `BEGIN`: the indent of the statement that holds the block. */
+  outer?: Indent;
   frame: Frame | null;
   /** The `CASE` of an expression. */
   opener?: Opener;
@@ -270,6 +283,8 @@ class Layout {
   private readonly o: ResolvedFormatterOptions;
   private readonly fragment: boolean;
   private level: number;
+  /** Extra spaces of every line of the innermost block: its `BEGIN` is in an `aligned` query. */
+  private pad = 0;
   private readonly lines: Line[];
   private cur: Line | null;
   private nextLevel: number | null;
@@ -356,7 +371,7 @@ class Layout {
   openLine(): Line {
     const f = this.top();
     const opener = this.nextOpener ?? this.openerHere();
-    const line = new Line(this.nextLevel ?? (f ? f.lineLevel : this.level), f ? f.pad : 0, opener);
+    const line = new Line(this.nextLevel ?? (f ? f.lineLevel : this.level), f ? f.pad : this.pad, opener);
     line.continues = this.nextLevel === null && f?.type === 'plain' && opener !== null && opener === f.opener;
     if (line.continues) opener!.continued = true;
     return line;
@@ -591,20 +606,20 @@ class Layout {
     return 'other';
   }
 
-  /**
-   * `true` for the first word of a declaration right after a routine header's `AS`: `[DECLARE] <name> [, ...] <type>`
-   * or `[DECLARE] CURSOR`, not `BEGIN`, `USING`, `HEADER ONLY`, `BUILTIN` or a misplaced header clause.
-   */
   leaveHeaderDecls(): void {
     if (!this.inHeaderDecls) return;
     this.inHeaderDecls = false;
     this.level = Math.max(0, this.level - 1);
   }
 
+  /**
+   * `true` for the first word of a declaration right after a routine header's `AS`: `[DECLARE] <name> [, ...] <type>`
+   * or `[DECLARE] CURSOR`, not `BEGIN`, `USING`, `HEADER ONLY`, `BUILTIN` or a misplaced header clause.
+   */
   isHeaderDeclStart(tok: Token, i: number, up: string): boolean {
     if (tok.type !== 'word' && tok.type !== 'qident') return false;
     if (up === 'DECLARE' || up === 'CURSOR') return true;
-    if (up === 'BEGIN' || up === 'USING' || up === 'HEADER' || HEADER_WORDS.has(up) || BEGIN_MODS.has(up)) return false;
+    if (up === 'BEGIN' || up === 'USING' || HEADER_WORDS.has(up) || BEGIN_MODS.has(up)) return false;
     const nx = this.nextCode(i);
     return !!nx && (nx.text === ',' || nx.type === 'qident' || (nx.type === 'word' && !HEADER_WORDS.has(nx.text.toUpperCase())));
   }
@@ -682,14 +697,16 @@ class Layout {
       colsSeen: false,
       insColsSeen: false,
       filter: null,
+      resume: null,
     };
-    this.frames = [new Frame('stmt', this.level)];
+    this.frames = [new Frame('stmt', this.level, undefined, this.pad)];
     this.atStmtStart = false;
     this.nextLevel = this.level;
   }
 
   endStatement(): void {
     this.breakLine();
+    if (this.stmt?.resume) ({ level: this.level, pad: this.pad } = this.stmt.resume);
     this.nextLevel = null;
     this.atStmtStart = true;
     this.stmt = null;
@@ -912,13 +929,15 @@ class Layout {
       let line: Line;
       if (this.atStmtStart) {
         this.nextBlank = this.blankFor(Math.max(0, tok.nlBefore - 1));
-        line = new Line(this.level);
+        line = new Line(this.level, this.pad);
         this.nextLevel = null;
         this.nextOpener = null;
       } else {
         // the comment is at the indent of the next line, which keeps its level (§8.1)
         const f = this.top();
-        if (f?.clause === 'with' && f.type !== 'plain' && this.upOf(this.nextCode(i)) === 'SELECT') this.nextLevel = f.level;
+        const next = this.upOf(this.nextCode(i));
+        if (f?.clause === 'with' && f.type !== 'plain' && next === 'SELECT') this.nextLevel = f.level;
+        if (f && next === 'BEGIN' && this.frames.length === 1 && this.o.beginOnNewLine) this.nextLevel = f.level;
         line = this.openLine();
       }
       line.kind = 'comment';
@@ -1133,7 +1152,7 @@ class Layout {
           this.nextBlank = this.blankFor(Math.max(0, tok.nlBefore - 1));
           this.level = topBlock.level + 1;
           nf.level = this.level;
-          nf.pad = 0;
+          nf.pad = this.pad;
           nf.lineLevel = this.level + 1;
           this.breakLine(this.level);
           topBlock.hdrOpen = true;
@@ -1164,7 +1183,7 @@ class Layout {
           this.nextBlank = this.blankFor(Math.max(0, tok.nlBefore - 1));
           this.level = topBlock.level;
           nf.level = this.level;
-          nf.pad = 0;
+          nf.pad = this.pad;
           nf.lineLevel = this.level + 1;
           this.breakLine(this.level);
           topBlock.hdrOpen = true;
@@ -1179,7 +1198,7 @@ class Layout {
           this.nextBlank = this.blankFor(Math.max(0, tok.nlBefore - 1));
           this.level = topBlock.level + (topBlock.kind === 'if' ? 0 : 1);
           nf.level = this.level;
-          nf.pad = 0;
+          nf.pad = this.pad;
           this.breakLine(this.level);
           this.emit(tok, i);
           this.level += 1;
@@ -1204,6 +1223,8 @@ class Layout {
       this.stmt!.hdiRoot = keepHdiRoot;
       return this.plain(tok, i);
     }
+    // `AS HEADER ONLY [ON INVALID]`: no declaration follows (§6.1)
+    if (this.afterHeaderAs && up === 'HEADER' && nup === 'ONLY') this.afterHeaderAs = false;
     // `AS lv_n INTEGER; CURSOR c FOR ...; BEGIN`: declarations between `AS` and `BEGIN` start on their own line,
     // laid out like `USING` there.
     if (stmtLevel && this.blocks.length === 0 && this.afterHeaderAs && st.kind === 'create' &&
@@ -1362,11 +1383,16 @@ class Layout {
     const f = this.top()!;
     if (this.blocks.length === 0) this.leaveHeaderDecls();
     const anonymous = this.cur && this.cur.toks.length === 1 && this.prevCode && this.prevCode.up === 'DO';
-    if (this.o.beginOnNewLine && !anonymous && this.cur && this.cur.toks.length) this.breakLine(f.level);
-    this.blocks.push({ kind: 'begin', level: this.level, frame: f, hdiRoot: !!(this.stmt && this.stmt.hdiRoot) || this.pendingHdiBody });
+    if (this.o.beginOnNewLine && !anonymous) this.breakLine(f.level); // after a comment too, where no line is open
+    const hdiRoot = !!(this.stmt && this.stmt.hdiRoot) || this.pendingHdiBody;
     this.pendingHdiBody = false;
     this.afterHeaderAs = false;
     this.emit(tok, i);
+    // the body and the `END` are placed from the line of the `BEGIN`, the next statement from this one (§6.2)
+    const { level, pad } = this.cur!;
+    this.blocks.push({ kind: 'begin', level, pad, outer: { level: this.level, pad: this.pad }, frame: f, hdiRoot });
+    this.level = level;
+    this.pad = pad;
     let consumed = 0;
     for (;;) {
       const nx = this.t[i + consumed + 1];
@@ -1396,8 +1422,10 @@ class Layout {
       this.nextBlank = this.o.removeBlankLinesAtBlockEdges ? 0 : this.blankFor(Math.max(0, tok.nlBefore - 1));
       const blk = this.blocks.pop();
       this.level = blk ? blk.level : Math.max(0, this.level - 1);
+      this.pad = blk?.pad ?? this.pad;
+      this.stmt!.resume = blk?.outer ?? null;
       nf.level = this.level;
-      nf.pad = 0;
+      nf.pad = this.pad;
       nf.lineLevel = this.level + 1;
       this.breakLine(this.level);
       this.stmt!.kind = 'end';

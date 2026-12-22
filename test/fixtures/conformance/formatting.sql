@@ -138,16 +138,25 @@ UNION ALL
 SELECT order_id, amount FROM archive_orders;
 
 -- @case function with AS HEADER ONLY
--- @todo formatter ONLY ON INVALID is laid out as a declaration between AS and BEGIN, and the body and END do not follow the indent of BEGIN
 CREATE FUNCTION list_rates RETURNS TABLE (rate INTEGER) AS HEADER ONLY ON INVALID
 BEGIN
   RETURN SELECT rate FROM rates;
 END;
 
 -- @case SQL FUNCTION inside an embedded query
--- @todo formatter the body and END of the block are one level too far left for its BEGIN
 DO BEGIN
   lt = SELECT a FROM SQL FUNCTION RETURNS TABLE (a INTEGER) BEGIN RETURN SELECT 1 AS a FROM dummy; END;
+END;
+
+-- @case SQL FUNCTION inside another one, with a comment before BEGIN
+CREATE FUNCTION list_numbers RETURNS TABLE (a INTEGER) AS
+BEGIN
+  RETURN SELECT a FROM SQL FUNCTION RETURNS TABLE (a INTEGER) -- outer
+  BEGIN
+    RETURN SELECT a FROM SQL FUNCTION RETURNS TABLE (a INTEGER)
+    -- inner
+    BEGIN RETURN SELECT 1 AS a FROM dummy; END;
+  END;
 END;
 
 -- @case audit policy with an EXCEPT list

@@ -1542,3 +1542,94 @@ test('comments between common table expressions do not change their level', () =
 test('a comment before another clause keyword keeps the indent of the clause before it (sql-formatting.md §11)', () => {
   assert.deepStrictEqual(stableLines('select a from t\n-- x\nwhere a = 1;'), ['SELECT a', 'FROM t', '    -- x', 'WHERE a = 1;']);
 });
+
+test('AS HEADER ONLY ON INVALID is part of the routine header (sql-formatting.md §6.1)', () => {
+  const src = 'create function f returns table (a int) as HEADER only on INVALID begin return select a from t; end;';
+  const body = ['    RETURN SELECT a', '        FROM t;', 'END;'];
+  const header = ['CREATE FUNCTION f', 'RETURNS TABLE (a INT)'];
+  assert.deepStrictEqual(stableLines(src), [...header, 'AS HEADER ONLY ON INVALID', 'BEGIN', ...body]);
+  assert.deepStrictEqual(stableLines(src, { beginOnNewLine: false }), [...header, 'AS HEADER ONLY ON INVALID BEGIN', ...body]);
+  assert.deepStrictEqual(stableLines(src.replace('only on', 'only -- x\non')), [...header, 'AS HEADER ONLY -- x', 'ON INVALID', 'BEGIN', ...body]);
+  // without a body, and headerless with `trailingSemicolon: add`: the root statement gets no `;`
+  assert.deepStrictEqual(stableLines('create procedure p as HEADER only; select 1 from t;').slice(0, 3), ['CREATE PROCEDURE p', 'AS HEADER ONLY;', '']);
+  assert.strictEqual(stableLines(src.replace('create ', '').replace(/;$/, ''), { trailingSemicolon: 'add' }).pop(), 'END');
+});
+
+test('declarations between AS and BEGIN keep their own lines, also when they are named HEADER or ONLY', () => {
+  assert.deepStrictEqual(stableLines('create procedure p as header int; only int; begin only = 1; end;'), [
+    'CREATE PROCEDURE p',
+    'AS',
+    '    header INT;',
+    '    ONLY INT;',
+    '',
+    'BEGIN',
+    '    ONLY = 1;',
+    'END;',
+  ]);
+});
+
+test('the block of an SQL FUNCTION in an embedded query is placed from its BEGIN (sql-formatting.md §6.2)', () => {
+  const src = 'do begin lt = select a from sql function returns table (a int) begin if 1 = 1 then n = 1; end if; ' +
+    'return select a from sql function returns table (a int) begin return select 1 as a from t; end; end where a > 0; n = 2; end;';
+  assert.deepStrictEqual(stableLines(src), [
+    'DO BEGIN',
+    '    lt = SELECT a',
+    '        FROM SQL FUNCTION RETURNS TABLE (a INT)',
+    '        BEGIN',
+    '            IF 1 = 1 THEN',
+    '                n = 1;',
+    '            END IF;',
+    '            RETURN SELECT a',
+    '                FROM SQL FUNCTION RETURNS TABLE (a INT)',
+    '                BEGIN',
+    '                    RETURN SELECT 1 AS a',
+    '                        FROM t;',
+    '                END;',
+    '        END',
+    '        WHERE a > 0;',
+    '    n = 2;',
+    'END;',
+  ]);
+  assert.deepStrictEqual(stableLines(src, { embeddedQueryLayout: 'aligned' }), [
+    'DO BEGIN',
+    '    lt = SELECT a',
+    '         FROM SQL FUNCTION RETURNS TABLE (a INT)',
+    '         BEGIN',
+    '             IF 1 = 1 THEN',
+    '                 n = 1;',
+    '             END IF;',
+    '             RETURN SELECT a',
+    '                    FROM SQL FUNCTION RETURNS TABLE (a INT)',
+    '                    BEGIN',
+    '                        RETURN SELECT 1 AS a',
+    '                               FROM t;',
+    '                    END;',
+    '         END',
+    '         WHERE a > 0;',
+    '    n = 2;',
+    'END;',
+  ]);
+});
+
+test('BEGIN of an SQL FUNCTION: new line layout, BEGIN on the line of FROM, comments before it', () => {
+  const src = (gap: string): string => `do begin lt = select a from sql function returns table (a int)${gap}begin return 1; end; n = 2; end;`;
+  const from = '        FROM SQL FUNCTION RETURNS TABLE (a INT)';
+  const body = ['            RETURN 1;', '        END;', '    n = 2;', 'END;'];
+  assert.deepStrictEqual(stableLines(src(' '), { embeddedQueryLayout: 'newLine' }), ['DO BEGIN', '    lt =', '        SELECT a', from, '        BEGIN', ...body]);
+  assert.deepStrictEqual(stableLines(src(' '), { beginOnNewLine: false }), ['DO BEGIN', '    lt = SELECT a', `${from} BEGIN`, ...body]);
+  assert.deepStrictEqual(stableLines(src(' -- x\n-- y\n')), ['DO BEGIN', '    lt = SELECT a', `${from} -- x`, '        -- y', '        BEGIN', ...body]);
+});
+
+test('the block of an SQL FUNCTION outside an embedded query stays at the level of the statement', () => {
+  assert.deepStrictEqual(stableLines('begin insert into u select a from sql function returns table (a int) begin return 1; end; n = 2; end;'), [
+    'BEGIN',
+    '    INSERT INTO u',
+    '    SELECT a',
+    '    FROM SQL FUNCTION RETURNS TABLE (a INT)',
+    '    BEGIN',
+    '        RETURN 1;',
+    '    END;',
+    '    n = 2;',
+    'END;',
+  ]);
+});
