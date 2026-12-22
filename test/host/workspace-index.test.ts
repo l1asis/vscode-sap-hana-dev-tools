@@ -145,6 +145,23 @@ test('Go to Type Definition opens the table that a declaration names, and a type
   assert.deepEqual(await target('LT_B'), ['here: TT_OWN']);
 });
 
+test('inlay hints name the parameters of a procedure of a closed file', async () => {
+  const doc = await sqlDocument('CALL P_LOAD(1, ?);\nDO BEGIN\n  DECLARE EV_STATUS NVARCHAR(10);\n  CALL P_LOAD(1, EV_STATUS);\nEND;');
+  const all = new vscode.Range(0, 0, doc.lineCount, 0);
+  const hints = async (): Promise<string[]> => {
+    const found = await vscode.commands.executeCommand<vscode.InlayHint[]>('vscode.executeInlayHintProvider', doc.uri, all);
+    return found.map(({ position, label }) => `${position.line}:${position.character} ${typeof label === 'string' ? label : label.map((p) => p.value).join('')}`);
+  };
+  await eventually(async () => assert.deepEqual(await hints(), ['0:12 IV_ORDER:', '0:15 EV_STATUS:', '3:14 IV_ORDER:']));
+  const settings = vscode.workspace.getConfiguration('hanasql');
+  await settings.update('sql.parameterNameHints', 'none', vscode.ConfigurationTarget.Workspace);
+  try {
+    await eventually(async () => assert.deepEqual(await hints(), []));
+  } finally {
+    await settings.update('sql.parameterNameHints', undefined, vscode.ConfigurationTarget.Workspace);
+  }
+});
+
 test('in artifact files, Go to Definition, hover and completion reach the table of a closed file', async () => {
   // documents that are no files, so they add nothing to the index; no case before opens INVOICES.hdbtable
   const service = await vscode.workspace.openTextDocument({ language: 'xsodata', content: 'service {\n  "INVOICES" as "Invoices";\n}\n' });
