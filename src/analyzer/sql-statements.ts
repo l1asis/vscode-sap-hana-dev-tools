@@ -84,6 +84,8 @@ export interface StatementWalkerHooks {
   readonly checkHeaderCursor?: (start: number, end: number) => void;
   /** Validates an `IF` / `ELSEIF` / `WHILE` condition spanning `[start, end)`; `tokens[end]` is `THEN` / `DO`. */
   readonly checkCondition?: (start: number, end: number, keyword: string) => void;
+  /** Validates a bound of `FOR <v> IN [REVERSE] <a> .. <b> DO` spanning `[start, end)`; `tokens[end]` is `..` / `DO`. */
+  readonly checkRangeBound?: (start: number, end: number) => void;
   /**
    * An `IF` / `ELSEIF` / `WHILE` condition or a `FOR` range bound from `start` lacks its `THEN` / `DO` (`keyword`) before
    * `tokens[end]`, the `;`, `BEGIN` or `END` that ends the header scan: parses the expression, reports the missing
@@ -668,7 +670,8 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
 
   /**
    * The header of the `FOR` loop at `f` up to its `DO` at `d` (`HANA-SYN-025` item 9): `FOR <v> IN [REVERSE] <a> .. <b>`
-   * or `FOR <r> AS <cursor> [(<args>)]`. Reports a missing loop variable, `IN`, `AS`, range, `..`, bound or cursor.
+   * or `FOR <r> AS <cursor> [(<args>)]`. Reports a missing loop variable, `IN`, `AS`, range, `..`, bound or cursor, and
+   * hands both bounds of a complete range to the bound hook.
    */
   const forHeader = (f: number, d: number): void => {
     /** The first `..` at depth 0 in `[from, d)`, or -1. */
@@ -698,6 +701,10 @@ export function checkSqlStatements(opts: SqlStatementOptions): void {
       else if (dots < 0) incompleteAt(kw, `Incomplete FOR loop: missing '..' in the range after '${T[kw].text}'.`);
       else if (dots === from) incompleteAt(dots, "Incomplete FOR loop: missing lower bound before '..'.");
       else if (dots === d - 1) incompleteAt(dots, "Incomplete FOR loop: missing upper bound after '..'.");
+      else {
+        hooks?.checkRangeBound?.(from, dots);
+        hooks?.checkRangeBound?.(dots + 1, d);
+      }
       return;
     }
     if (up(k) === 'AS') {
