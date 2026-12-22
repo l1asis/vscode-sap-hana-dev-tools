@@ -250,8 +250,36 @@ export function assignsSectionVariable(tokens: readonly Token[], i: number, vari
 }
 
 /**
+ * Index of the `END` that closes the `CASE` expression at `tokens[k]`, nested expressions included, or `-1` when the
+ * expression is not closed before `end`, a `;`, a `BEGIN` or the `)` of a group around it. The `END` of
+ * `END IF | WHILE | FOR | LOOP` closes no expression.
+ */
+export function caseExpressionEnd(tokens: readonly Token[], k: number, end = tokens.length): number {
+  let depth = 0;
+  let caseDepth = 0;
+  for (let j = k; j < end; j++) {
+    const t = tokens[j];
+    if (t.text === '(') depth++;
+    else if (t.text === ')') {
+      if (depth-- === 0) return -1;
+    } else if (t.text === ';') return -1;
+    else if (depth === 0 && t.type === 'word' && tokens[j - 1]?.text !== '.') {
+      const up = t.text.toUpperCase();
+      if (up === 'BEGIN') return -1;
+      if (up === 'CASE') caseDepth++;
+      else if (up === 'END') {
+        const next = tokens[j + 1];
+        if (next?.type === 'word' && END_COMPOUND_SUFFIXES.has(next.text.toUpperCase())) return -1;
+        if (--caseDepth === 0) return j;
+      }
+    }
+  }
+  return -1;
+}
+
+/**
  * True when the word `targetWord` (`THEN`, `DO`) follows `tokens[startIdx - 1]` at parenthesis depth 0 before the
- * statement ends at `;`, `BEGIN` or `END`.
+ * statement ends at `;`, `BEGIN` or `END`. The words of a closed `CASE ... END` expression do not count.
  */
 export function hasKeywordBeforeBoundary(tokens: readonly Token[], startIdx: number, targetWord: string): boolean {
   let depth = 0;
@@ -271,6 +299,7 @@ export function hasKeywordBeforeBoundary(tokens: readonly Token[], startIdx: num
         const up = t.text.toUpperCase();
         if (up === targetWord) return true;
         if (up === 'BEGIN' || up === 'END') return false;
+        if (up === 'CASE') k = Math.max(k, caseExpressionEnd(tokens, k));
       }
     }
   }

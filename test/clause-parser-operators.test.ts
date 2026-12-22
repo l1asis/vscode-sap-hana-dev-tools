@@ -524,6 +524,37 @@ test('walker and parser: a missing THEN, DO or WHEN is named after the condition
   }
 });
 
+test('parser: a missing WHEN or THEN of a CASE in a MERGE is named (HANA-SYN-025 item 8)', () => {
+  /** A merge with `on` in its ON condition, `and` in the condition of a branch and `set` in its assignment. */
+  const merge = (on: string, and: string, set: string): string =>
+    `MERGE INTO stock t USING deliveries s\nON t.id = ${on}\nWHEN MATCHED AND s.qty > ${and} THEN UPDATE SET\n    qty = ${set}\nWHEN NOT MATCHED THEN INSERT (id, qty) VALUES (s.id, s.qty);`;
+  const complete = "CASE WHEN s.kind = 'A' THEN s.qty ELSE 0 END";
+  const missingThen = "HANA-SYN-025:'A'|Incomplete CASE expression: missing 'THEN' after ''A''.|Insert 'THEN'*";
+  const missingWhen = "HANA-SYN-025:CASE|Incomplete CASE expression: missing 'WHEN' after 'CASE'.|Insert 'WHEN'*";
+  const cases: Array<[string, string]> = [
+    ["CASE WHEN s.kind = 'A' s.qty ELSE 0 END", missingThen],
+    ["CASE s.kind = 'A' THEN 1 ELSE 0 END", missingWhen],
+    ["CASE WHEN s.kind = 'A' THEN 1 s.kind = 'B' THEN 2 END", "HANA-SYN-025:1|Incomplete CASE expression: missing 'WHEN' after '1'.|Insert 'WHEN'*"],
+    ["COALESCE(CASE s.kind = 'A' THEN 1 ELSE 0 END, 0)", missingWhen],
+    ["CASE WHEN s.qty = CASE WHEN s.kind = 'A' 1 ELSE 0 END THEN 1 END", missingThen],
+  ];
+  for (const [broken, expected] of cases) {
+    for (const src of [merge(broken, '0', '1'), merge('s.id', broken, '1'), merge('s.id', '0', broken), merge(complete, complete, broken)]) {
+      assert.deepEqual(rows(src), [expected], src);
+      assert.deepEqual(rows(block(src)), [expected], `in a block: ${src}`);
+      const fix = syntaxDiags(src)[0].fixes[0];
+      assert.deepEqual(rows(applyTextEdits(src, fix.edits)), [], src);
+    }
+  }
+  assert.deepEqual(rows(merge(complete, complete, complete)), []);
+  // A mistake before the CASE keeps its own diagnostic
+  assert.deepEqual(rows(merge('s.id +', '0', cases[0][0]).replace('AND s.qty > 0 ', '')), ["HANA-SYN-024:+|Dangling operator '+' before 'WHEN'.|", missingThen]);
+  // The WHEN and THEN of a CASE belong to no branch
+  assert.deepEqual(rows(merge('CASE WHEN s.id = matched THEN 1 ELSE 0 END', '0', '1')), []);
+  assert.deepEqual(rows(merge('s.id', complete, '1').replace('END THEN', 'END')), ["HANA-SYN-025:UPDATE|Incomplete MERGE statement: missing 'THEN' before 'UPDATE'.|Insert 'THEN'*"]);
+  assert.deepEqual(rows(merge(complete, '0', complete).replace('WHEN MATCHED', 'MATCHED')), ["HANA-SYN-025:MATCHED|Incomplete MERGE statement: missing 'WHEN' before 'MATCHED'.|Insert 'WHEN'*"]);
+});
+
 test('walker and parser: complete IF, loops, CASE and MERGE branches stay clean (negative)', () => {
   const body = [
     '  IF :a > 1\n    AND :b > 1\n  THEN\n    a = 0;\n  END IF;',

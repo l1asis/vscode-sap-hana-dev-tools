@@ -97,26 +97,6 @@ const KNOWN_GAPS: ReadonlyMap<string, string> = new Map<string, string>([
     'select.sql#string, date and conversion functions:1:drop-close-paren',
     'drop-close-paren: on one line, a `,` and a call after the last argument of a call continue its argument list (`TO_VARCHAR(a, COALESCE(b, 0)` takes a format)',
   ],
-  [
-    'dml.sql#CASE in the clauses of a merge:1:drop-case-when',
-    'drop-case-when: the branches of a CASE are not checked in a MERGE, so its missing WHEN is not found',
-  ],
-  [
-    'dml.sql#CASE in the clauses of a merge:1:drop-case-then',
-    'drop-case-then: the branches of a CASE are not checked in a MERGE, so the error does not name the missing THEN',
-  ],
-  [
-    'dml.sql#CASE in the clauses of a merge:2:drop-case-when',
-    'drop-case-when: the branches of a CASE are not checked in a MERGE, so its missing WHEN is not found',
-  ],
-  [
-    'dml.sql#CASE in the clauses of a merge:2:drop-case-then',
-    'drop-case-then: the branches of a CASE are not checked in a MERGE, so the error does not name the missing THEN',
-  ],
-  [
-    'sqlscript.sql#CASE in the condition of a block:3:drop-semicolon',
-    'drop-semicolon: before a WHILE with a CASE expression in its condition, END WHILE is reported as well',
-  ],
 ]);
 
 interface Source {

@@ -6,7 +6,7 @@
  * statement extents, and these parsers validate the tokens of one statement `[start, end)`.
  *
  * Covered statements: queries (`SELECT`, `WITH ... SELECT`, `( query )`, set operations), `INSERT`, `UPDATE`,
- * `UPSERT` / `REPLACE`, `DELETE`, the head of `MERGE INTO` up to `USING`, SQLScript `DECLARE` (variables / cursors), `RETURN`, assignments, `CALL`,
+ * `UPSERT` / `REPLACE`, `DELETE`, the head of `MERGE INTO` up to `USING`, its branch headers and `CASE` expressions, SQLScript `DECLARE` (variables / cursors), `RETURN`, assignments, `CALL`,
  * `SIGNAL` / `RESIGNAL`, `IF` / `ELSEIF` / `WHILE` conditions, HDI / catalog `VIEW` and `SEQUENCE` DDL, table DDL
  * (`[<table_type>] TABLE`, `TYPE ... AS TABLE`, `ALTER TABLE ... ADD | ALTER | DROP`, index / statistics / graph workspace
  * column lists, `PARTITION BY` column lists, window specifications: `sql-sqlscript.md` §4.12), `CREATE | ALTER USERGROUP`
@@ -32,6 +32,7 @@ import { KEYWORDS, RESERVED, TYPES } from '../formatter/keywords';
 import { type Token } from '../formatter/tokenizer';
 import {
   assignsSectionVariable,
+  caseExpressionEnd,
   collectSectionVariables,
   hasKeywordBeforeBoundary,
   isForLoopHeader,
@@ -452,10 +453,12 @@ export function createClauseHooks(
   /**
    * The branches `WHEN [NOT] MATCHED [AND <condition>] THEN <operation>` of a `MERGE` from `i` (`HANA-SYN-025` item 8):
    * a `[NOT] MATCHED` without its `WHEN`, and an `UPDATE`, `DELETE` or `INSERT` operation without its `THEN`. A
-   * `MATCHED` counts as a branch only where `THEN`, `AND` or an operation follows it, and not after `.`; the source,
-   * the merge condition and the operations stay long tail.
+   * `MATCHED` counts as a branch only where `THEN`, `AND` or an operation follows it, and not after `.`. The words of
+   * a `CASE ... END` expression belong to no branch ({@link mergeCaseExpressions} checks them).
    */
   const mergeBranchKeywords = (): void => {
+    /** The `END` of the `CASE` expression at `k`, or `k` for any other token and a `CASE` without an `END`. */
+    const pastCase = (k: number): number => (isWord(k, 'CASE') ? Math.max(k, caseExpressionEnd(T, k, lim)) : k);
     /** Last token of the branch at `k`: before the next `WHEN` at depth 0, or the statement end. */
     const branchEnd = (k: number): number => {
       let d = 0;
@@ -464,6 +467,7 @@ export function createClauseHooks(
         if (y === '(' || y === '[') d++;
         else if (y === ')' || y === ']') d--;
         else if (d === 0 && (isWord(j, 'WHEN') || y === ';')) return j - 1;
+        else j = pastCase(j);
       }
       return lim - 1;
     };
@@ -485,6 +489,7 @@ export function createClauseHooks(
       const x = T[k].text;
       if (x === '(' || x === '[') depth++;
       else if (x === ')' || x === ']') depth--;
+      else k = pastCase(k);
       if (depth !== 0 || !isWord(k, 'MATCHED') || tx(k - 1) === '.') continue;
       const next = up(k + 1);
       if (next !== 'THEN' && next !== 'AND' && !MERGE_OPERATIONS.has(next)) continue;
@@ -500,7 +505,42 @@ export function createClauseHooks(
         else if (y === ')' || y === ']') d--;
         else if (d === 0 && (isWord(j, 'THEN') || isWord(j, 'WHEN') || y === ';')) break;
         else if (d === 0 && MERGE_OPERATIONS.has(up(j)) && tx(j - 1) !== '.') missing('THEN', j);
+        else j = pastCase(j);
       }
+    }
+  };
+
+  /**
+   * The `CASE` expressions of a `MERGE` from its `ON` (the first one at depth 0 from `i`): throws the missing `WHEN` or
+   * `THEN` of the first incomplete one ({@link missingCaseWord}). The statement around them is not parsed, so every other
+   * mistake inside them is left to the token heuristics, which also keep the tokens before the reported expression.
+   */
+  const mergeCaseExpressions = (): void => {
+    const from = i;
+    let depth = 0;
+    let k = from;
+    for (; k < lim && !(depth === 0 && isWord(k, 'ON')); k++) {
+      if (tx(k) === '(') depth++;
+      else if (tx(k) === ')') depth--;
+    }
+    for (; k < lim; k++) {
+      if (!isWord(k, 'CASE') || tx(k - 1) === '.') continue;
+      const before = { soft: soft.length, skipped: skipped.length, regexpr: new Set(regexprChecked) };
+      i = k;
+      callName = '';
+      cmpSeen = false;
+      try {
+        primary();
+      } catch (e) {
+        if (e instanceof Stop && e.issue.message.startsWith('Incomplete CASE expression')) {
+          skipped.push([from, k]);
+          throw e;
+        }
+        if (!(e instanceof Stop) && !(e instanceof Bail)) throw e;
+      }
+      soft.length = before.soft;
+      skipped.length = before.skipped;
+      regexprChecked = before.regexpr;
     }
   };
 
@@ -2389,7 +2429,7 @@ export function createClauseHooks(
       }
       case 'MERGE': {
         // `MERGE INTO <target> [PARTITION (<n>)] [[AS] <alias>] USING ...`; `MERGE DELTA` is another statement.
-        // The source, the condition and the merge operations after `USING` are long tail.
+        // After `USING`, only the branch headers and the `CASE` expressions are checked; the rest is long tail.
         if (!isWord(i + 1, 'INTO')) throw BAIL;
         ddlEndsStatement = true;
         i += 2;
@@ -2402,6 +2442,7 @@ export function createClauseHooks(
         alias(['USING'], 'MERGE target', false);
         if (isWord(i, 'USING')) {
           mergeBranchKeywords();
+          mergeCaseExpressions();
           throw BAIL;
         }
         // `MERGE INTO t ON ...`, `MERGE INTO t x s ON ...`: no clause but `USING` follows the target and its alias

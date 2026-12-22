@@ -62,6 +62,11 @@ DELETE HISTORY FROM orders WHERE order_id = 1;
 MERGE INTO stock t USING deliveries s ON t.item_id = CASE WHEN s.kind = 'A' THEN s.item_id ELSE 0 END
 WHEN MATCHED AND s.qty > 0 THEN UPDATE SET qty = CASE WHEN s.kind = 'A' THEN s.qty ELSE 0 END;
 
+-- @case CASE in the branch condition of a merge, with a column named like a branch word
+MERGE INTO stock t USING deliveries s ON t.item_id = CASE WHEN s.kind = matched THEN s.item_id ELSE 0 END
+WHEN MATCHED AND s.qty > CASE s.kind WHEN 'A' THEN CASE WHEN s.bulk = 1 THEN 10 ELSE 5 END ELSE 0 END THEN DELETE
+WHEN NOT MATCHED THEN INSERT (item_id, qty) VALUES (s.item_id, COALESCE(CASE WHEN s.kind = 'A' THEN s.qty END, 0));
+
 -- @case merge into a partition without a target alias
 MERGE INTO orders PARTITION (1) USING staged_orders s ON orders.order_id = s.order_id
 WHEN MATCHED THEN DELETE;
