@@ -21,6 +21,7 @@ import {
   OBJ_TYPES,
   STMT_VERBS,
 } from './keywords';
+import { wrapLine, type WrapToken } from './wrap';
 
 // ---------------------------------------------------------------------------
 // types & interfaces
@@ -60,6 +61,8 @@ interface Opener {
   rise: number;
   /** Set by the render pass: the levels that the lines inside it move by. */
   shift: number;
+  /** The `(` of a list that has one item (§4.4), or none. */
+  single?: boolean;
 }
 
 export interface LayoutWordToken extends BaseLayoutToken {
@@ -168,19 +171,6 @@ interface BlockState {
 
 type LastEndState = 'start' | 'stmtEnd' | 'blockOpen';
 
-interface WrapCandidate {
-  j: number;
-  pr: number;
-  depth: number;
-}
-
-// ---------------------------------------------------------------------------
-// constants
-// ---------------------------------------------------------------------------
-
-/** The binary operators that a long line may break before (`sql-formatting.md` §4.6). */
-export const WRAP_BINARY: ReadonlySet<string> = new Set(['||', '+', '-', '*', '/', '%']);
-
 class Line {
   level: number;
   toks: LayoutToken[];
@@ -215,6 +205,16 @@ class Line {
 
   get base(): number {
     return this.level + this.baseShift;
+  }
+
+  /** The line up to token `end`. */
+  head(end: number): Line {
+    const head = new Line(this.level, this.pad, this.opener);
+    head.toks = this.toks.slice(0, end);
+    head.hang = this.hang;
+    head.baseShift = this.baseShift;
+    head.contPad = this.contPad;
+    return head;
   }
 }
 
@@ -798,7 +798,10 @@ class Layout {
     if (this.frames.length > 1) {
       const f = this.frames.pop()!;
       if (f.type === 'sub' || f.type === 'hier' || (f.type === 'list' && f.cont && f.cont.broken)) this.breakLine(f.closeLevel, f.opener);
-      else if (!this.cur) this.nextOpener = f.opener; // after a line comment
+      else {
+        if (f.type === 'list' && f.opener) f.opener.single = true;
+        if (!this.cur) this.nextOpener = f.opener; // after a line comment
+      }
     }
     this.push(tk);
   }
@@ -1612,6 +1615,21 @@ class Layout {
 // render pass
 // ---------------------------------------------------------------------------
 
+/** What the wrap reads of `t`, the token at `j` of a line. */
+function wrapTokenOf(t: LayoutToken, j: number, line: readonly LayoutToken[]): WrapToken {
+  const qualified = line[j - 1]?.t === '.' || line[j + 1]?.t === '.';
+  return {
+    text: t.t,
+    space: !!t.sp,
+    word: t.k === 'word' && !qualified ? t.up : '',
+    names: t.k === 'word' || t.k === 'qident' || t.k === 'var',
+    type: t.cls === 'type',
+    binary: t.op === 'binary',
+    noBreak: !!t.noBreak,
+    comment: !!t.comment,
+  };
+}
+
 function render(lines: readonly Line[], o: ResolvedFormatterOptions): string[] {
   const unit = o.useTabs ? '\t' : ' '.repeat(o.indentWidth);
   const indentOf = (level: number): string => unit.repeat(Math.max(0, level));
@@ -1648,6 +1666,27 @@ function render(lines: readonly Line[], o: ResolvedFormatterOptions): string[] {
     if (line.glue && at > 0 && out.length > at) out[at - 1] += out.splice(at, 1)[0].trimStart();
   });
 
+  /**
+   * The first list in parentheses with one item, broken like a list with several (§4.4): the line up to its `(`, the
+   * item, and the line from its `)` on. `null` when the line holds no such list.
+   */
+  function breakSingleItem(line: Line): Line[] | null {
+    const { toks } = line;
+    for (let open = 0; open < toks.length; open++) {
+      const { opener } = toks[open];
+      if (!opener?.single || toks[open + 1]?.comment) continue;
+      let depth = 0;
+      const close = toks.findIndex((t, j) => j >= open && (depth += t.t === '(' ? 1 : t.t === ')' ? -1 : 0) === 0);
+      if (close <= open + 1) continue; // it ends on another line, or is empty
+      const item = new Line(line.base + 1, line.pad, opener);
+      item.toks = toks.slice(open + 1, close);
+      const rest = new Line(line.base, line.pad, opener);
+      rest.toks = toks.slice(close);
+      return [line.head(open + 1), item, rest];
+    }
+    return null;
+  }
+
   function renderCode(line: Line): void {
     const toks = line.toks;
     if (!toks.length) return;
@@ -1665,39 +1704,19 @@ function render(lines: readonly Line[], o: ResolvedFormatterOptions): string[] {
     const contPad = line.contPad ?? line.pad;
     const max = o.maxLineLength;
 
-    // text pieces
     const txt = (j: number, first: boolean): string => (first ? '' : toks[j].sp ? ' ' : '') + toks[j].t;
-    const w = (j: number, first: boolean): number => (toks[j].comment ? 0 : txt(j, first).length);
-
-    // wrap candidates
-    const cands: WrapCandidate[] = [];
-    if (max > 0) {
-      let depth = 0;
-      const depthAt: number[] = [];
-      for (let j = 0; j < toks.length; j++) {
-        depthAt[j] = depth;
-        if (toks[j].t === '(' || toks[j].t === '[') depth++;
-        else if (toks[j].t === ')' || toks[j].t === ']') depth--;
-      }
-      for (let j = 1; j < toks.length; j++) {
-        const p = toks[j - 1];
-        const t = toks[j];
-        if (t.comment || p.comment || t.t === ')' || t.t === ';') continue;
-        if (j === 1 && line.hang) continue;
-        let pr = 0;
-        if (p.t === ',') pr = 1;
-        else if (t.k === 'word' && t.cls === 'keyword' && (t.up === 'AND' || t.up === 'OR') && !t.noBreak) pr = 2;
-        else if (t.op === 'binary' && WRAP_BINARY.has(t.t)) pr = 3;
-        if (pr) cands.push({ j, pr, depth: depthAt[j] });
+    const firstColumn = widthOf(level) + line.pad - outdent;
+    if (max > 0 && toks.reduce((sum, t, j) => sum + (t.comment ? 0 : txt(j, j === 0).length), firstColumn) > max) {
+      const broken = breakSingleItem(line);
+      if (broken) {
+        broken.forEach(renderCode);
+        return;
       }
     }
 
-    const starts: number[] = [0];
-    /** The level of each rendered line. What is nested on the first one is relative to the base. */
-    const levels: number[] = [base];
-    /** The level of a line that starts at token `next`, after the rendered lines so far (§4.6). */
-    const continuationLevel = (next: number): number => {
-      const open: number[] = []; // for each open parenthesis, the level of the rendered line that holds it
+    /** The level of a line that starts at token `next`, after the lines so far (§4.6). */
+    const indentAt = (next: number, starts: readonly number[], levels: readonly number[]): number => {
+      const open: number[] = []; // for each open parenthesis, the level of the line that holds it
       let s = 0;
       for (let j = 0; j < next; j++) {
         if (starts[s + 1] === j) s++;
@@ -1706,32 +1725,18 @@ function render(lines: readonly Line[], o: ResolvedFormatterOptions): string[] {
       }
       return Math.max(base + open.length, open[open.length - 1] ?? base) + 1;
     };
-    let segStart = 0;
-    let segW = widthOf(level) + line.pad - outdent;
-    if (max > 0) {
-      for (let j = 0; j < toks.length; j++) {
-        for (;;) {
-          const add = w(j, j === segStart);
-          if (segW + add <= max || j === segStart) { segW += add; break; }
-          let best: WrapCandidate | null = null;
-          for (const c of cands) {
-            if (c.j <= segStart || c.j > j) continue;
-            if (!best || c.depth < best.depth || (c.depth === best.depth && (c.pr < best.pr || (c.pr === best.pr && c.j > best.j)))) best = c;
-          }
-          if (!best) { segW += add; break; }
-          const next = continuationLevel(best.j);
-          starts.push(best.j);
-          levels.push(next);
-          segStart = best.j;
-          segW = widthOf(next) + contPad;
-          for (let m = segStart; m < j; m++) segW += w(m, m === segStart);
-        }
-      }
-    }
-    starts.push(toks.length);
-    for (let s = 0; s < starts.length - 1; s++) {
+    // what is nested on the first line is relative to the base
+    const { starts, indents: levels } = wrapLine(max > 0 ? toks.map(wrapTokenOf) : [], {
+      max,
+      first: base,
+      firstColumn,
+      fixed: line.hang ? 1 : 0,
+      indentAt,
+      columnOf: (l) => widthOf(l) + contPad,
+    });
+    for (let s = 0; s < starts.length; s++) {
       let text = '';
-      for (let j = starts[s]; j < starts[s + 1]; j++) {
+      for (let j = starts[s]; j < (starts[s + 1] ?? toks.length); j++) {
         text += txt(j, j === starts[s]);
         const { opener } = toks[j];
         // on a continuation line, the closer goes to the indent of that line, and what is inside moves with it

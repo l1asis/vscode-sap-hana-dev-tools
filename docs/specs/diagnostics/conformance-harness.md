@@ -334,7 +334,7 @@ The others are a draft that only reports.
 | L1 | **Nesting.** A line inside a `(` of an earlier line is deeper than the line that holds the `(`. A line that starts with the matching `)` is at the indent of that line |
 | L2 | **Clause continuation.** A line that continues a clause (`sql-formatting.md` §4.3) is deeper than the line of its clause keyword |
 | L3 | **Blocks.** A line inside a block or a multiline `CASE` expression is deeper than the line of the opener. `END`, `ELSEIF` and the `ELSE` of an `IF` are at the indent of that line, `WHEN` and the `ELSE` of a `CASE` one level deeper. For a `CASE` expression that does not start its line, that indent is at least one level deeper than the line of the clause or block header around it (`sql-formatting.md` §6.4) |
-| L4 | **Line length.** A line longer than `maxLineLength` has no break point (`sql-formatting.md` §4.6) after its first token. A trailing comment does not count |
+| L4 | **Line length.** A line longer than `maxLineLength` has no break point of the priorities 1 to 3 (`sql-formatting.md` §4.6) after its first token. A trailing comment and the arguments of a type do not count |
 | L5 | **Indent unit.** Every indent is a multiple of the unit |
 
 Exceptions that the formatter spec defines:

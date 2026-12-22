@@ -5,10 +5,10 @@
  * A `*` or `<qualifier>.*` item of a select list becomes the list of the columns it stands for. The action is offered
  * only when every column of the table references it reads is known, so that the new list returns the same columns.
  */
-import { WRAP_BINARY } from '../formatter/formatter';
-import { NON_VALUE, RESERVED } from '../formatter/keywords';
+import { FUNCTIONS, NON_VALUE, RESERVED, TYPES } from '../formatter/keywords';
 import type { EmbeddedQueryLayout, ResolvedFormatterOptions } from '../formatter/options';
 import { tokenize, type Token } from '../formatter/tokenizer';
+import { wrapLine, type WrapToken } from '../formatter/wrap';
 import { readSelect } from '../analyzer/query-shape';
 import { sourcesNamed } from '../analyzer/query-columns';
 import { normalizeNamePart, type SchemaIndex } from '../analyzer/schema-index';
@@ -368,15 +368,6 @@ function layout(
 /** The width of `s`, a tab counted as the editor's tab size. */
 export const widthOf = (s: string, options: { readonly tabSize: number }): number => s.replace(/\t/g, ' '.repeat(options.tabSize)).length;
 
-/** A token of the line that `fill` cuts: its text, a space before it, and its parenthesis depth. */
-interface FillToken {
-  readonly text: string;
-  readonly space: boolean;
-  readonly depth: number;
-  /** Its break priority (`sql-formatting.md` §4.6): 1 after `,`, 2 before `AND` / `OR`, 3 before a binary operator. */
-  readonly priority: number;
-}
-
 /** What the token does to the parenthesis depth. */
 const parenthesis = (text: string): number => (text === '(' || text === '[' ? 1 : text === ')' || text === ']' ? -1 : 0);
 
@@ -469,13 +460,14 @@ function fill(
     const line = lineOf(text, t.start);
     trackOpen(openBefore, t.text, line === wrappedLine ? base : (/^[ \t]*/.exec(text.slice(line))?.[0] ?? ''));
   }
-  const tokens: FillToken[] = [];
+  const tokens: WrapToken[] = [];
   let from = 0;
   if (onSelectLine) {
     // the text up to `SELECT` is one token, so that it stays as it is, and no break goes before it
     const selectAt = pieces.findIndex((p) => p.token.start === code[select].start && p.token.text === code[select].text);
     if (selectAt < 0) return null;
-    tokens.push({ text: text.slice(lineStart + lead.length, code[select].end), space: false, depth: 0, priority: 0 });
+    const head = text.slice(lineStart + lead.length, code[select].end);
+    tokens.push({ text: head, space: false, word: '', names: false, type: false, binary: false, noBreak: false, comment: false });
     from = selectAt + 1;
   }
   /** The open `BETWEEN`s per depth: their `AND` is no break point. */
@@ -484,23 +476,25 @@ function fill(
     const { token: t, space } = pieces[j];
     const before = pieces[j - 1]?.token;
     const word = t.type === 'word' ? up(t) : '';
-    let priority = 0;
-    if (word === 'AND' && (between.get(depth) ?? 0) > 0) between.set(depth, (between.get(depth) ?? 0) - 1);
-    else if (!before || t.text === ')' || t.text === ';') priority = 0;
-    else if (before.text === ',') priority = 1;
-    else if (word === 'AND' || word === 'OR') priority = 2;
-    else if (t.type === 'op' && WRAP_BINARY.has(t.text) && valueLike(before)) priority = 3;
+    const qualified = before?.text === '.' || pieces[j + 1]?.token.text === '.';
+    const range = word === 'AND' && (between.get(depth) ?? 0) > 0;
+    if (range) between.set(depth, (between.get(depth) ?? 0) - 1);
     if (word === 'BETWEEN') between.set(depth, (between.get(depth) ?? 0) + 1);
-    tokens.push({ text: t.text, space, depth, priority });
+    tokens.push({
+      text: t.text,
+      space,
+      word: qualified ? '' : word,
+      names: t.type === 'word' || t.type === 'qident' || t.type === 'var',
+      type: TYPES.has(word) && !qualified && (!FUNCTIONS.has(word) || (before !== undefined && up(before) === 'AS')),
+      binary: t.type === 'op' && valueLike(before),
+      noBreak: range,
+      comment: false,
+    });
     depth += parenthesis(t.text);
   }
 
-  // cut greedily, as the formatter does
-  const max = options.maxLineLength;
-  /** The indent of each line. What is nested on the line of `SELECT` is relative to `base`. */
-  const indents: string[] = [lineStart === wrappedLine ? base : lead];
   /** The indent of a line that starts at token `next`, after the lines so far (`sql-formatting.md` §4.6). */
-  const indentAt = (next: number): string => {
+  const indentAt = (next: number, starts: readonly number[], indents: readonly string[]): string => {
     const open = [...openBefore];
     let s = 0;
     for (let j = 0; j < next; j++) {
@@ -511,41 +505,19 @@ function fill(
     const inside = (open[open.length - 1] ?? base) + options.indentUnit;
     return inside.length > byDepth.length ? inside : byDepth;
   };
-  const w = (j: number, starts: boolean): number => (starts ? 0 : tokens[j].space ? 1 : 0) + tokens[j].text.length;
-  const starts: number[] = [0];
-  let segStart = 0;
-  let segW = widthOf(lead, options);
-  for (let j = 0; j < tokens.length; j++) {
-    for (;;) {
-      const width = w(j, j === segStart);
-      if (segW + width <= max || j === segStart) {
-        segW += width;
-        break;
-      }
-      let best = -1;
-      for (let c = segStart + 1; c <= j; c++) {
-        const t = tokens[c];
-        if (!t.priority) continue;
-        const b = tokens[best];
-        if (best < 0 || t.depth < b.depth || (t.depth === b.depth && t.priority <= b.priority)) best = c;
-      }
-      if (best < 0) {
-        segW += width;
-        break;
-      }
-      const indent = indentAt(best);
-      starts.push(best);
-      indents.push(indent);
-      segStart = best;
-      segW = widthOf(indent, options);
-      for (let m = segStart; m < j; m++) segW += w(m, m === segStart);
-    }
-  }
-  starts.push(tokens.length);
+  const { starts, indents } = wrapLine(tokens, {
+    max: options.maxLineLength,
+    // what is nested on the line of `SELECT` is relative to `base`
+    first: lineStart === wrappedLine ? base : lead,
+    firstColumn: widthOf(lead, options),
+    fixed: 0,
+    indentAt,
+    columnOf: (indent) => widthOf(indent, options),
+  });
   const lines: string[] = [];
-  for (let s = 0; s + 1 < starts.length; s++) {
+  for (let s = 0; s < starts.length; s++) {
     let line = s === 0 ? lead : indents[s];
-    for (let j = starts[s]; j < starts[s + 1]; j++) line += (j === starts[s] ? '' : tokens[j].space ? ' ' : '') + tokens[j].text;
+    for (let j = starts[s]; j < (starts[s + 1] ?? tokens.length); j++) line += (j === starts[s] ? '' : tokens[j].space ? ' ' : '') + tokens[j].text;
     lines.push(line.replace(/\s+$/, ''));
   }
   let newText = lines.join(options.eol);

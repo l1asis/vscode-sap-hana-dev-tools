@@ -8,6 +8,7 @@
  * Spec: docs/specs/diagnostics/conformance-harness.md §5
  */
 import * as fs from 'node:fs';
+import { SQL_TYPE_ARG_NAMES } from '../../src/analyzer/keyword-sets';
 import { formatDocument } from '../../src/formatter/dispatch';
 import { loadFixtureCases, scanLexemes, type FormatterProfile } from './conformance';
 import { relativeToRepo, sampleLanguageId, walkSamples } from './samples';
@@ -827,6 +828,8 @@ const BEFORE_OPERAND: ReadonlySet<string> = new Set([
 /** Code tokens that a line may start with when it is too long (sql-formatting.md §4.6). */
 function breakPoints(tokens: readonly DrillToken[], code: readonly DrillToken[], { paren }: DrillOutline): Set<number> {
   const out = new Set<number>();
+  /** The token is an argument of a type, as in `DECIMAL(15, 2)`. */
+  const inType = (i: number): boolean => SQL_TYPE_ARG_NAMES.has(code[paren[i] - 1]?.text) && code[paren[i] - 2]?.text !== 'NEW';
   const afterComment = new Set(tokens.filter((_, i) => tokens[i - 1]?.kind === 'comment'));
   /** Open `BETWEEN`s by parenthesis: their `AND` is no break point. */
   const ranges = new Map<number, number>();
@@ -841,7 +844,7 @@ function breakPoints(tokens: readonly DrillToken[], code: readonly DrillToken[],
     }
     if (afterComment.has(t)) return;
     const binary = /^(?:\|\||[-+*/%])$/.test(t.text) && VALUE_END.test(previous.text) && !BEFORE_OPERAND.has(previous.text);
-    if (previous.text === ',' || t.text === 'AND' || t.text === 'OR' || binary) out.add(i);
+    if ((previous.text === ',' && !inType(i)) || t.text === 'AND' || t.text === 'OR' || binary) out.add(i);
   });
   return out;
 }
