@@ -1,8 +1,7 @@
 /**
  * Layout drill for the SQL formatter: the layout does not depend on the white space of the input (M1) nor on the block
- * around a statement (M2), and expressions generated into every slot keep the safety invariants F1–F6 (M3). Of
- * the layout invariants, L1, L2 and L3 for `CASE` expressions hold for every output. The others are a draft:
- * `npm run drill:layout` reports their violations, and here only the checks are tested.
+ * around a statement (M2), and expressions generated into every slot keep the safety invariants F1–F6 (M3). The
+ * layout invariants L1–L5 hold for the samples and the generated inputs. `npm run drill:layout` reports violations.
  *
  * Spec: docs/specs/diagnostics/conformance-harness.md §5
  */
@@ -19,6 +18,7 @@ import {
   FILLS,
   REFLOWS,
   SLOTS,
+  drillSamples,
   drillSources,
   drillTokens,
   embed,
@@ -101,28 +101,11 @@ for (const profile of DRILL_PROFILES) {
   });
 }
 
+// The fixture cases are checked in `conformance.test.ts`, where `@todo formatter` marks a known failure.
 for (const profile of DRILL_PROFILES) {
-  test(`layout invariant L1 [${profile.name}]: a line inside a parenthesis is deeper than the line that holds it`, () => {
-    const failures = [...SOURCES, ...slotInputs()].flatMap((input) =>
-      layoutViolationsOf(input, profile).filter((v) => v.invariant === 'L1').map((v) => `${input.id} (seed ${DRILL_SEED}), line ${v.line}: ${v.detail}\n${input.text}\n`)
-    );
-    assert.equal(failures.length, 0, `${failures.length} violations\n${failures.slice(0, 5).join('\n')}`);
-  });
-}
-
-for (const profile of DRILL_PROFILES) {
-  test(`layout invariant L2 [${profile.name}]: a line that continues a clause is deeper than its keyword`, () => {
-    const failures = [...SOURCES, ...slotInputs()].flatMap((input) =>
-      layoutViolationsOf(input, profile).filter((v) => v.invariant === 'L2').map((v) => `${input.id} (seed ${DRILL_SEED}), line ${v.line}: ${v.detail}\n${input.text}\n`)
-    );
-    assert.equal(failures.length, 0, `${failures.length} violations\n${failures.slice(0, 5).join('\n')}`);
-  });
-}
-
-for (const profile of DRILL_PROFILES) {
-  test(`layout invariant L3 [${profile.name}]: the lines of a CASE expression are at its level`, () => {
-    const failures = [...SOURCES, ...slotInputs()].flatMap((input) =>
-      layoutViolationsOf(input, profile).filter((v) => v.block === 'case-expression').map((v) => `${input.id} (seed ${DRILL_SEED}), line ${v.line}: ${v.detail}\n${input.text}\n`)
+  test(`layout invariants L1–L5 [${profile.name}]: hold for the samples and in every slot`, () => {
+    const failures = [...drillSamples(), ...slotInputs()].flatMap((input) =>
+      layoutViolationsOf(input, profile).map((v) => `${input.id} (seed ${DRILL_SEED}): ${v.invariant} line ${v.line}: ${v.detail}\n${input.text}\n`)
     );
     assert.equal(failures.length, 0, `${failures.length} violations\n${failures.slice(0, 5).join('\n')}`);
   });
@@ -293,6 +276,9 @@ test('layout invariants L2: lines that continue a clause', () => {
   assert.deepEqual(violations('x = CASE\n    WHEN EXISTS (\n        SELECT 1\n        FROM t\n        WHERE a = 1\n        AND b = 2\n    ) THEN 1\nEND;'), ['L2:6']);
   assert.deepEqual(violations('SELECT a\nFROM t\nWHERE a = 1\nAND b = 2;'), ['L2:4']);
   assert.deepEqual(violations('SELECT a\nFROM t\nWHERE a = 1\n    AND b = 2;'), []);
+  // a join of a subquery starts a clause, the functions LEFT and RIGHT do not
+  assert.deepEqual(violations('SELECT a\nFROM t\nJOIN (\n    SELECT b\n    FROM u\n) s\n    ON a = b;'), []);
+  assert.deepEqual(violations('SELECT a\nFROM t\nINNER JOIN u\n    ON a =\nLEFT(b, 1);'), ['L2:5']);
 });
 
 test('layout invariants L3: lines, parts and closers of a block', () => {
@@ -303,6 +289,15 @@ test('layout invariants L3: lines, parts and closers of a block', () => {
   assert.deepEqual(violations('DO BEGIN\n    IF CASE\n            WHEN a = 1 THEN 1\n        END > 1 THEN\n        x = 1;\n    END IF;\nEND;'), []);
   assert.deepEqual(violations('SELECT\n    CASE\n        WHEN a = 1 THEN 1\n    END,\n    b\nFROM t;'), []);
   assert.deepEqual(violations('SELECT\n    CASE\n            WHEN a = 1 THEN 1\n        END,\n    b\nFROM t;'), ['L3:3', 'L3:4']);
+  // a statement is exactly one level deeper than its block, the one of a WHEN than the WHEN
+  assert.deepEqual(violations('BEGIN\n        x = 1;\nEND;'), ['L3:2']);
+  assert.deepEqual(violations('BEGIN\n    CASE a\n        WHEN 1 THEN\n        x = 1;\n    END CASE;\nEND;'), ['L3:4']);
+  assert.deepEqual(violations('BEGIN\n    x = f(1,\n            2);\nEND;'), []);
+  // a CASE on the line of a clause of a hierarchy function
+  const hierarchy = (pad: string): string =>
+    `SELECT a\nFROM HIERARCHY_DESCENDANTS_AGGREGATE (\n    SOURCE h\n    MEASURES (SUM(CASE\n${pad}        WHEN a = 1 THEN 1\n${pad}    END) AS n)\n);`;
+  assert.deepEqual(violations(hierarchy('    ')), []);
+  assert.deepEqual(violations(hierarchy('')), ['L3:5', 'L3:6']);
   // `caseLayout: inline`: only wrapping places the lines of a CASE
   assert.deepEqual(violations('x = CASE\n        WHEN a = 1 THEN 1\n    END;', { caseLayout: 'inline' }), []);
 });

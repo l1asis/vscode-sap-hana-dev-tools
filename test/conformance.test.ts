@@ -2,7 +2,7 @@
  * Committed conformance fixture suite.
  *
  * Every case in `test/fixtures/conformance/*.sql` is valid SQL / SQLScript and must produce zero
- * `HANA-SYN-*` diagnostics, satisfy the formatter invariants, leave no catalog keyword unscoped by
+ * `HANA-SYN-*` diagnostics, satisfy the formatter invariants (safety and layout), leave no catalog keyword unscoped by
  * the grammar, and leave no name with a keyword scope once the semantic tokens apply. A case marked `-- @todo <check> <reason>` is a known failure: it is reported
  * as a TODO while it still fails, and fails the suite as soon as it passes, so the marker is removed
  * in the same PR that fixes it.
@@ -29,7 +29,9 @@ import {
   problems,
   unknownCalls,
   keywordScopesOf,
+  type ConformanceCheck,
 } from './helpers/conformance';
+import { layoutProblems } from './helpers/layout-drill';
 
 const fixtureFiles = fs.readdirSync(FIXTURE_DIR).filter((f) => f.endsWith('.sql')).sort();
 const allCases = fixtureFiles.flatMap((f) => parseFixture(f, fs.readFileSync(path.join(FIXTURE_DIR, f), 'utf8')));
@@ -50,18 +52,20 @@ test('conformance fixtures: suite is seeded and well-formed', () => {
 for (const c of allCases) {
   const name = `conformance ${c.file}:${c.line} ${c.title}`;
   const result = evaluate(c.text, c.languageId);
+  const layout = layoutProblems({ id: name, text: c.text, languageId: c.languageId });
+  const problemsOf = (check: ConformanceCheck): string[] => [...problems(result, check, c.text), ...(check === 'formatter' ? layout : [])];
   const enforced = CONFORMANCE_CHECKS.filter((check) => !c.todo.has(check));
   // Every check without a known-failure marker must pass.
   test(name, () => {
     assert.deepEqual(
-      enforced.flatMap((check) => problems(result, check, c.text)),
+      enforced.flatMap(problemsOf),
       [],
       `\n${c.text}\n`
     );
   });
   // A known failure is reported as TODO while it fails, and fails the suite once it passes.
   for (const [check, reason] of c.todo) {
-    const found = problems(result, check, c.text);
+    const found = problemsOf(check);
     if (found.length === 0) {
       test(`${name} [${check} todo]`, () => {
         assert.fail(`known ${check} failure (${reason}) now passes: remove its "-- @todo ${check}" marker from ${c.file}:${c.line}`);
@@ -120,6 +124,13 @@ test('harness: formatter invariants also run with a short maxLineLength', () => 
   assert.equal(atLimit.length, 40);
   assert.deepEqual(formatterViolations(atLimit), []);
   assert.deepEqual(formatterViolations('SELECT first_column, second_column FROM t WHERE x = 1;'), []);
+});
+
+test('harness: the layout of a fixture is checked under every profile of the layout drill', () => {
+  const layoutOf = (text: string): string[] => layoutProblems({ id: 'x', text, languageId: 'hanasql' });
+  assert.deepEqual(layoutOf('select a, b from t where x = 1 and y in (1, 2);'), []);
+  // the region is kept as written, so its own layout is no violation, but the text around it is checked
+  assert.deepEqual(layoutOf('-- hanasql-format off\n   select   1;\n-- hanasql-format on\nselect 1 from dummy;'), []);
 });
 
 test('harness: keywordScopesOf ignores strings, comments, quoted and dotted names', () => {
