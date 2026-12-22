@@ -3,7 +3,7 @@
 **Status:** Active
 **Target Platforms:** `[XSC]`, `[XSA]`, `[HDI]`, `[CLOUD]`
 **Components under test:** `source.hanasql` TextMate grammar, semantic tokens, SQL formatter (`formatDocument`), syntax analyzer (`HANA-SYN-*`)
-**Implementation:** `test/helpers/conformance.ts` (checks, fixture parser), `test/conformance.test.ts` (fixture suite), `test/mutation.test.ts` (mutation sweep)
+**Implementation:** `test/helpers/conformance.ts` (checks, fixture parser), `test/conformance.test.ts` (fixture suite), `test/mutation.test.ts` (mutation sweep), `test/name-drill.test.ts` (renaming drill), `test/layout-drill.test.ts` (layout drill)
 
 ---
 
@@ -236,3 +236,123 @@ A variant passes when:
 2. every other word has the same token as before the change.
 
 Positions that the classifier leaves undecided are listed in `KNOWN_GAPS` of the test as `<source> <identifier>`, with the kind of statement. An entry that passes fails the test until it is removed. The second condition has no exceptions: a keyword that turns into a name is worse than a name that keeps the colour of a keyword.
+
+---
+
+## 5. Layout drill
+
+Location: `test/helpers/layout-drill.ts` (sources, generators, checks), `test/layout-drill.test.ts` (run by `npm test`), `test/drill/layout-report.ts` (report, §5.6). F1–F6 check that formatting is safe. The drill checks the layout: M1 and M2 know the right output beforehand, M3 reaches contexts that no fixture has, and L1–L5 describe a readable layout.
+
+| Part | In `npm test` |
+| :--- | :--- |
+| M1 reflow, M2 embedding | enforced |
+| M3 slot substitution | F1–F6 enforced on every input |
+| L1–L5 | the checks are tested on written layouts; on formatter output they only report (§5.6) |
+
+Statements, blocks, clauses and parentheses are found on the lexer of §1.1, by an outline of the drill's own. The drill reads nothing of the formatter but its output.
+
+### 5.1 Sources, profiles and seed
+
+- **Sources:** the samples of §3.1 and every case of §2, with LF line ends.
+- **Seed:** `DRILL_SEED`. The random choices of an input depend on the seed and the ID of the input only, so an input stays the same when others are added. A failure names both.
+- **Profiles** (`DRILL_PROFILES`):
+
+| Profile | Options |
+| :--- | :--- |
+| `default` | none |
+| `narrow` | `maxLineLength: 40` |
+| `all-lists` | `oneItemPerLine` with every list context |
+| `leading-comma` | `commaPosition: leading` |
+| `case-inline` | `caseLayout: inline` |
+| `tabs` | `indentStyle: tabs` |
+| `lower-case` | `keywordCase: lower` |
+
+### 5.2 M1: reflow
+
+The white space between code tokens is rewritten. The output must equal that of the source. Input ID: `M1/<variant>/<source>`.
+
+| Variant | White space between two code tokens |
+| :--- | :--- |
+| `one-line` | one blank |
+| `random-1`, `random-2` | blanks, a tab, or a line break with a random indent; a line break may also open after a `,` without white space |
+
+Kept, because the formatter reads it (`sql-formatting.md` §2, §8, §9):
+
+- a gap without white space, and that a gap has some (the space before `(`);
+- blank lines;
+- the number of line breaks before and after a comment, which decides if it is standalone or trailing;
+- `hanasql-format off` regions, and an R or GraphScript routine from its `BEGIN` to the end of the line of its `END`. That line break decides where the `END` of the body is (`sql-formatting.md` §9.1).
+
+### 5.3 M2: embedding
+
+A statement is put into a block. The output must be the layout of the statement at the top level, shifted by the level of the block, between the lines of the block. Input ID: `M2/<block>/<source>@<line>`.
+
+| Block | Level |
+| :--- | :---: |
+| `do-block`: `DO BEGIN ... END;` | 1 |
+| `procedure`: the body of a procedure | 1 |
+| `if-branch`: the `ELSE` branch of an `IF` in a `DO` block | 2 |
+| `nested-block`: a `BEGIN ... END;` in a `DO` block | 2 |
+
+- **Statements:** every statement of a source, also those inside its blocks. Left out: routine definitions, `DO` blocks, structured filters and headerless HDI roots `[HDI]`, which exist at the top level only, and statements that hold a verbatim region.
+- **Profiles:** those of §5.1 with `maxLineLength: 0`, since a deeper line wraps earlier. `narrow` is then the same as `default` and is left out.
+- **Lines that do not shift by the full level:**
+  - the inner lines of a multi-line literal, and of a block comment whose lines do not start with `*`, are copied;
+  - a `,` that starts a line at column 0 (a `WITH` list, `commaPosition: leading`) has no indent for its outdent of 2 columns (`sql-formatting.md` §4.4). In a block it has.
+
+**Known gaps:** a statement that differs is listed in `KNOWN_GAPS` of the test as `<source>@<line>` with a reason. F1–F6 pass for it, so an `@todo formatter` marker (§2.2) cannot hold it. An entry that passes under a profile fails the test until it is removed.
+
+### 5.4 M3: slot substitution
+
+Each expression is put into each slot. The result has no `HANA-SYN-*` diagnostic, and F1–F6 (§1.1) hold under every profile of §5.1. Input ID: `M3/<slot>/<expression>/<fill>`.
+
+| Item | Values |
+| :--- | :--- |
+| Expressions, value | `CASE`, nested `CASE`, scalar subquery, nested function calls, window function with `PARTITION BY` and `ORDER BY`, `\|\|` chain, `+` chain |
+| Expressions, predicate | `EXISTS (SELECT ...)`, `IN (SELECT ...)`, long `IN` list |
+| Slots | select item (single, first, middle, last); operand of `WHERE`, `HAVING` and `ON` before and after `AND` / `OR`; first and last item of `GROUP BY` and `ORDER BY` (`ASC`, `DESC`); `PARTITION BY` and `ORDER BY` of a window; first and last function argument; first and last `SET` item; assignment; query after `RETURN`; `IF` condition; `VALUES` item |
+| Fill `plain` | columns as operands |
+| Fill `nested` | one operand is another expression in parentheses |
+
+- The seed chooses the columns, the number of branches, items and operands, and the nested expression.
+- A value in the slot of a predicate is compared (`<value> > 1`). A predicate in the slot of a value becomes `CASE WHEN <predicate> THEN 1 ELSE 0 END`.
+- SAP HANA rejects some combinations for their meaning (a window function in `WHERE`). Their syntax is valid, and the layout depends on nothing else.
+- A failure becomes a minimal case of §2 with `-- @todo formatter`.
+
+### 5.5 L1–L5: draft of the layout invariants
+
+Checked on `F = formatDocument(S, P)` for the sources of §5.1 and the inputs of M3.
+
+| ID | Invariant |
+| :--- | :--- |
+| L1 | **Nesting.** A line inside a `(` of an earlier line is deeper than the line that holds the `(`. A line that starts with the matching `)` is at the indent of that line |
+| L2 | **Clause continuation.** A line that continues a clause (`sql-formatting.md` §4.3) is deeper than the line of its clause keyword |
+| L3 | **Blocks.** A line inside a block or a multiline `CASE` expression is deeper than the line of the opener. `END`, `ELSEIF` and the `ELSE` of an `IF` are at the indent of that line, `WHEN` and the `ELSE` of a `CASE` one level deeper |
+| L4 | **Line length.** A line longer than `maxLineLength` has no break point (`sql-formatting.md` §4.6) after its first token. A trailing comment does not count |
+| L5 | **Indent unit.** Every indent is a multiple of the unit |
+
+Exceptions that the formatter spec defines:
+
+| Exception | Invariants | Rule |
+| :--- | :--- | :--- |
+| The line `<target> = SELECT`, `<target> := WITH` or `RETURN SELECT` counts as one level deeper than it is | L1–L3 | `sql-formatting.md` §5.1 (`hanging`) |
+| A line that starts with a `,` outdented by 2 columns counts with the column of its item | L1–L3, L5 | §4.4 |
+| A line that starts with `)` is checked against the line of its own `(` only | L1–L3 | §4.2 |
+| The `END` of a `CASE` expression is checked by L2 and L3 only | L1 | §6.4 |
+| The `ON` of a join and its `AND` / `OR` belong to the clause of the join | L2 | §4.3 |
+| Each common table expression of a `WITH` list starts a clause | L2 | §4.3 |
+| A block inside a clause (`FROM SQL FUNCTION ... BEGIN`) ends it | L2 | §6.2 |
+| `CASE` expressions under `caseLayout: inline` | L3 | §6.4 |
+| Inner lines of literals, comments and verbatim regions | all | §8.1, §9 |
+
+Lines that hold only a comment are checked by L5 alone; §8.1 of the formatter spec places them.
+
+### 5.6 Report
+
+```text
+npm run drill:layout -- [--seed <n>] [--invariant <L1-L5>] [--profile <name>] [--limit <n>] [--show <input ID>]
+```
+
+- Prints the number of L1–L5 violations by invariant and profile, then the first ones of each with input ID, line and seed. `--limit 0` lists all.
+- `--show` prints one source or M3 input with its output and violations under each profile. With `--seed` it gives the input of that seed.
+- A violation never changes the exit code. An unknown option value exits with 2.

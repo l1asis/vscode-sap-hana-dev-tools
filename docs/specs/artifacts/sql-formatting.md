@@ -608,6 +608,7 @@ END;
 - A standalone comment between clauses is indented at the previous clause's continuation level (a `-- c` line after `FROM t` is indented one level deeper than the following `WHERE`).
 - DDL statements (`CREATE TABLE ... PARTITION BY ...`, `ALTER TABLE ...`, `GRANT ...`) get no clause layout beyond list contexts and wrapping.
 - `WINDOW` clauses and `OVER (...)` windows are not broken.
+- `IF`, `WHILE`, `FOR` and `LOOP` open a block only as the first word of a statement (§6.2). As the action of a handler (`DECLARE EXIT HANDLER FOR SQLEXCEPTION IF ...`) or after an annotation (`@AnalyzerSuppress(...) WHILE ...`) they do not, so their `END` closes the block around them and the lines after it are too far left.
 - `WITH` as the first word inside parentheses (`(WITH a AS (...) SELECT ...)`) is not a clause keyword, so its CTE commas do not break.
 - `blankLinesBetweenTopLevelStatements` also applies between `USING ...;` and `BEGIN` of an HDI routine.
 - Declarations between a routine header's `AS` and `BEGIN` (`sql-sqlscript.md` §4.1 `header_decl`) start on the line after `AS`, one per line, indented one level. Between them `blankLinesBetweenStatements` applies, before `BEGIN` `blankLinesBetweenTopLevelStatements`. A headerless HDI root keeps its `END` without `;`.
