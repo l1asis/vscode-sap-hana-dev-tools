@@ -797,6 +797,29 @@ function segmentGap(a: Point, b: Point, c: Point, d: Point): number {
 }
 
 /**
+ * The distances along a route at which a mark may start (§4.2 Shared ends), in order: every `MARK_STEP` pixels from
+ * `split` to `length`, and each later bend, `ends` being where the legs end. One at a time: nearly every mark takes
+ * one of the first, while a long route has tens of thousands.
+ */
+function* markPlaces(split: number, length: number, ends: readonly number[]): Generator<number> {
+  const steps = Math.floor(Math.max(0, length - split) / MARK_STEP);
+  let bend = 0;
+  for (let k = 0; k <= steps; k++) {
+    const step = split + k * MARK_STEP;
+    for (; bend < ends.length && ends[bend] <= step; bend++) if (ends[bend] > split && ends[bend] < step) yield ends[bend];
+    yield step;
+  }
+  for (; bend < ends.length; bend++) if (ends[bend] > split) yield ends[bend];
+}
+
+/** Whether two segments are more than `gap` apart along an axis, and so in any direction: cheaper than `segmentGap`. */
+const farApart = (a: Point, b: Point, c: Point, d: Point, gap: number): boolean =>
+  Math.min(c.x, d.x) - Math.max(a.x, b.x) > gap ||
+  Math.min(a.x, b.x) - Math.max(c.x, d.x) > gap ||
+  Math.min(c.y, d.y) - Math.max(a.y, b.y) > gap ||
+  Math.min(a.y, b.y) - Math.max(c.y, d.y) > gap;
+
+/**
  * The trunks of the ends that several lines share (§4.2 Shared ends, Crowded sides; §4.4): the ends of lines at one place
  * of one box, at a column or on a side too crowded to spread them.
  * Each route that does not leave the place along the side's normal for the trunk length gets a bend there, so the
@@ -892,9 +915,8 @@ function shareEnds(input: LayoutInput, nodes: Readonly<Record<string, Point>>, e
       // the distance along the route at which each leg ends; the places tried: every 2 pixels and each bend
       const ends: number[] = [];
       for (let k = 1, d = 0; k < points.length; k++) ends.push((d += Math.hypot(points[k].x - points[k - 1].x, points[k].y - points[k - 1].y)));
-      const tries = [...new Set([...Array.from({ length: Math.floor(Math.max(0, length - split) / MARK_STEP) + 1 }, (_, k) => split + k * MARK_STEP), ...ends.filter((d) => d > split)])].sort((x, y) => x - y);
       let start = split;
-      search: for (const t of tries) {
+      search: for (const t of markPlaces(split, length, ends)) {
         if (t + mark > length + 1e-6) break;
         // on one leg
         const leg = ends.findIndex((d) => t < d - 1e-6);
@@ -906,7 +928,10 @@ function shareEnds(input: LayoutInput, nodes: Readonly<Record<string, Point>>, e
         const from = { x: a.at.x - dx * MARK_CLEARANCE, y: a.at.y - dy * MARK_CLEARANCE };
         const to = { x: b.at.x + dx * MARK_CLEARANCE, y: b.at.y + dy * MARK_CLEARANCE };
         for (const o of others) {
-          for (let k = 1; k < o.length; k++) if (segmentGap(from, to, o[k - 1], o[k]) < MARK_HALF_WIDTH + MARK_CLEARANCE) continue search;
+          for (let k = 1; k < o.length; k++) {
+            if (farApart(from, to, o[k - 1], o[k], MARK_HALF_WIDTH + MARK_CLEARANCE + 1e-6)) continue;
+            if (segmentGap(from, to, o[k - 1], o[k]) < MARK_HALF_WIDTH + MARK_CLEARANCE) continue search;
+          }
         }
         for (const [p, q] of placed) if (segmentGap(a.at, b.at, p, q) < 2 * MARK_HALF_WIDTH + MARK_CLEARANCE) continue search;
         start = t;
