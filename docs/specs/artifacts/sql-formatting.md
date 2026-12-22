@@ -186,7 +186,7 @@ FROM "SCHEMA"."T"                             AND b <> 2
 
 ## 4. Layout Model
 
-> Source: `src/formatter/formatter.ts` (`Layout`, `Frame`, `clauseWord`, `render`)
+> Source: `src/formatter/formatter.ts` (`Layout`, `Frame`, `clauseWord`, `render`), `src/formatter/wrap.ts` (§4.6)
 
 ### 4.1 Levels
 
@@ -210,13 +210,13 @@ Each statement starts with one `stmt` frame. `(` pushes a frame and `)` pops it.
 
 ```sql
 -- maxLineLength: 40
-INSERT INTO archive_orders (order_id,
-        amount) (
-            SELECT
-                order_id,
-                amount
-            FROM orders
-        );
+INSERT INTO
+    archive_orders (order_id, amount) (
+        SELECT
+            order_id,
+            amount
+        FROM orders
+    );
 ```
 
 Clause keywords (§4.3) are recognised in `stmt` and `sub` frames only. Words inside `plain` and `list` frames never start a clause.
@@ -256,7 +256,7 @@ ORDER BY o.order_id DESC
 
 ### 4.4 Lists
 
-A list is broken one item per line only when its context is in `oneItemPerLine` **and** it has a top-level comma. Single-item lists stay inline (`SELECT a`, `PROCEDURE p (IN a INT)`). When the first comma arrives, the items already emitted move to a new line at item level, and every line created since then is shifted by the same delta. The lines of a `CASE` on the clause line are at item level already (§6.4) and stay, with everything after them.
+A list is broken one item per line only when its context is in `oneItemPerLine` **and** it has a top-level comma. Single-item lists stay inline (`SELECT a`, `PROCEDURE p (IN a INT)`), except for a list in parentheses on a line that is too long (below). When the first comma arrives, the items already emitted move to a new line at item level, and every line created since then is shifted by the same delta. The lines of a `CASE` on the clause line are at item level already (§6.4) and stay, with everything after them.
 
 | Context | Container | Item level |
 | :--- | :--- | :--- |
@@ -268,6 +268,15 @@ A list is broken one item per line only when its context is in `oneItemPerLine` 
 | `columnDefinitions` | first `(` after the table name in `CREATE TABLE`, `TABLE (` in `CREATE` / `DECLARE` (`RETURNS TABLE (...)`, `DECLARE lt TABLE (...)`) | `base + 1` |
 | `insertColumns` | first `(` after the target name in `INSERT` / `CREATE VIEW` | `base + 1` |
 | `values` | `(` after `VALUES` | `base + 1` |
+
+**One item on a line that does not fit.** When a line is longer than `maxLineLength` and holds a whole list in parentheses with one item (`parameters`, `columnDefinitions`, `insertColumns` or `values`, when it is in `oneItemPerLine`), the list is laid out like one with several items: `(` ⏎ the item at `base + 1` ⏎ `)` at `base`, followed by the rest of the line. This comes before wrapping (§4.6), and each of the lines is wrapped if it is still too long. A list that starts with a comment, or whose `)` is on another line, stays as it is.
+
+```sql
+-- maxLineLength: 40
+CREATE FUNCTION top_customers (
+    p_min DECIMAL(15, 2)
+)
+```
 
 `commaPosition: leading` puts `,` first on each item line and outdents it by 2 columns (space indentation, `indentWidth ≥ 2`, level `> 0`), so the item text stays aligned. A trailing comment of the previous item stays on the previous line.
 
@@ -284,8 +293,38 @@ Applied per rendered line after layout. Wrap candidates, by priority:
 1. after `,`
 2. before `AND` / `OR` (not the `BETWEEN` one)
 3. before binary `||`, `+`, `-`, `*`, `/`, `%`
+4. before the owner of a group, when that keeps the group whole (below)
 
 The break is chosen at the lowest parenthesis depth, then the highest priority, then the rightmost position that fits. Never: before `)` or `;`, next to a comment, or after the leading comma of a `hang` line. A token longer than the limit stays on its line (the line may exceed `maxLineLength`).
+
+**Owner of a group.** A break inside parentheses is the last resort. The owner of a `(` is the keyword, function, type, name or `:variable` directly before it. Every such word is one: which words can stand before a `(` is not limited to a list. A string, a number, a `)` or an operator owns nothing. The candidate is at the depth outside the group, before the whole phrase of the owner:
+
+- before the first part of a qualified name (`sales.top_n(`) or of a chain of calls (`shape.ST_Buffer(1).ST_Within(`), and before a sign or other token written against it;
+- before the words of the catalog role `fmt-keeps-next` in front of it, which a line never ends with for the sake of a group: `NOT IN (`, `PRIMARY KEY (`, `PARTITION BY RANGE (`, `WITH HINT(`, `AS DECIMAL(`, `NEW ST_POINT(`, `CALL p(`.
+
+There is no candidate when the group goes on in other lines (a subquery, a broken list, a multiline `CASE`), or when the phrase starts the line, follows `,` or a binary operator of priority 3, or starts with `AND` / `OR`: those have a candidate of their own there, or none (`BETWEEN`).
+
+The candidate counts only when it saves the group. With the break, everything from the owner up to the next candidate at the same or a lower depth, and at least up to the `)` of the group that the limit falls into, must fit on the continuation line. A longer group is broken inside, as if there were no candidate 4. Only when the line has no other candidate at all, the owner is also used for a group that is broken inside later, if the text up to the next candidate at any depth then fits.
+
+```sql
+ALTER SYSTEM ALTER CONFIGURATION ('indexserver.ini', 'SYSTEM')
+    SET ('sql', 'plan_cache_size') = '4000000' WITH RECONFIGURE;
+
+-- maxLineLength: 40
+        WHEN amount >= 100
+            AND region
+            IN ('EU', 'US') THEN 'large'
+
+-- no outer break: the group before the limit has no owner
+CREATE VIEW emp_names COMMENT 'names' (emp,
+        name) AS
+
+-- no outer break: the group is too long for one line
+lv = COALESCE(first_choice,
+        second_choice, last_choice);
+```
+
+**Arguments of a type.** `DECIMAL(15, 2)` has no candidates inside when the type fits on a continuation line, even if the line stays too long. `NEW ST_POINT(1, 2)` is a call, not a type.
 
 **Indent of a continuation line.** The larger of
 
