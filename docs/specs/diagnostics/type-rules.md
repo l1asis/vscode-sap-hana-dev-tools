@@ -756,7 +756,7 @@ Which built-in function takes a table or an array is a fact of `builtin-function
 | any other type (`INTEGER`, `REAL_VECTOR`) | a scalar; an array as well, when the conversion catalog (§7.3) converts `ARRAY` to that type on a target platform (`ARRAY` to `REAL_VECTOR` `[CLOUD]`) |
 | no `type` | a scalar |
 
-A parameter belongs to the argument position where its `<name>` stands in a signature. Several names at one position (`RECORD_COUNT(<table_name> | <table_variable>)`) are alternatives, and a repeated argument (`[{, <unnest_param>}...]`) covers every later position. An argument beyond the positions of every signature, and a function without typed parameters at a position, take a scalar. All entries of one function name in library `SYS` count together.
+A parameter belongs to the argument position where its `<name>` stands in a signature. Several names at one position (`RECORD_COUNT(<table_name> | <table_variable>)`) are alternatives, and a repeated argument covers every later position, whether the repeat names it (`[{, <unnest_param>}...]`) or not (`HASH_MD5(<argument> [,...])`). An argument beyond the positions of every signature, and a function without typed parameters at a position, take a scalar. All entries of one function name in library `SYS` count together.
 
 <!-- wording: facts -->
 | Takes | Functions |
@@ -1493,7 +1493,7 @@ A name counts as a column when it stands where an operand does: at the start of 
 
 - without double quotes: reserved words, also those of SAP HANA Cloud alone; functions without parentheses (`CURRENT_DATE`); `DATE`, `INTERVAL`, `NEW` and other words that start an operand; date parts (`YEAR`);
 - a name with more parts than `t.c`, a method or sequence (`c.ST_X()`, `s.NEXTVAL`), a cell (`:lt.c[1]`), an association path (`orders:customer`, `orders[...]`), the name before `=>`;
-- an argument that may be a keyword: the second or a later one of a built-in function whose parameter is a mode, or that the function catalog leaves open next to a typed first argument (`ROUND(c, 2, ROUND_HALF_UP)`); the arguments of `CONTAINS` after the first one; those of a function with clause syntax that the function catalog does not hold;
+- an argument that may be a keyword: the second or a later one of a built-in function whose parameter is a mode, or that the function catalog leaves open next to a typed first argument (`ROUND(c, 2, ROUND_HALF_UP)`); the arguments of `CONTAINS` after the first one; those of a function with clause syntax that the function catalog does not hold. The later arguments of a function that repeats its first one are values, so a name there is a column (`GREATEST(a, b, c)`, `HASH_MD5(a, b)`);
 - the whole argument of a function that is not built in, which may be a table; the argument of `EXPRESSION_MACRO`;
 - the name of a window (`OVER w`, `OVER (w ...)`).
 
