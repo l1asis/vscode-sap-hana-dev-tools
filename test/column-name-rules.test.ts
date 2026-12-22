@@ -110,6 +110,8 @@ test('expressions: calls, CASE, subscripted and nested arguments, windows', () =
   assert.deepEqual(at('COUNT(DISTINCT c1)'), ['c1']);
   assert.deepEqual(at("COALESCE(title, c1, 'x') || c2"), ['c1', 'c2']);
   assert.deepEqual(at('CASE WHEN c1 = 1 THEN c2 ELSE c3 END AS x'), ['c1', 'c2', 'c3']);
+  // the first argument repeats
+  for (const fn of ['GREATEST', 'LEAST', 'HASH_MD5', 'HASH_SHA256']) assert.deepEqual(at(`${fn}(title, c1, id, c2)`), ['c1', 'c2'], fn);
   assert.deepEqual(at('CAST(c1 AS INTEGER), c2 alias, (c3), -c4'), ['c1', 'c2', 'c3', 'c4']);
   assert.deepEqual(at('EXTRACT(YEAR FROM c1)'), ['c1']);
   assert.deepEqual(at('"app::calc"(c1 + 1, id)'), ['c1']);
@@ -425,6 +427,10 @@ test('words that are no column', () => {
   at('CURRENT_DATE, CURRENT_USER, SYSUUID, NULL, TRUE');
   at("DATE '2024-01-01', INTERVAL 1 DAY, TIMESTAMP '2024-01-01 00:00:00'");
   at('ROUND(price, 2, ROUND_HALF_UP), ROUND(price, 2, ROUND_CEILING)');
+  at("SERIES_ROUND(changed, 'INTERVAL 1 DAY', ROUND_DOWN)");
+  at('LINEAR_APPROX(price, EXTRAPOLATION_LINEAR) OVER (ORDER BY id)');
+  at('CUBIC_SPLINE_APPROX(price, SPLINE_TYPE_NATURAL, EXTRAPOLATION_NONE) OVER (ORDER BY id)');
+  at("GREATEST(changed, CURRENT_TIMESTAMP, DATE '2024-01-01', NULL)");
   at("EXTRACT(YEAR FROM changed), TRIM(BOTH 'a' FROM title), CAST(id AS NVARCHAR), DATEPART(YEAR, changed)");
   at("SUBSTRING_REGEXPR('a' FLAG 'i' IN title FROM 1 OCCURRENCE 2 GROUP 1), STRING_AGG(title, ',' ORDER BY id)");
   at('SUM(price) OVER (PARTITION BY id ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)');

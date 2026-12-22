@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { analyzeDocument } from '../src/analyzer/dispatch';
-import { signatureCount } from '../src/analyzer/function-signatures';
+import { signatureCount, signaturePositions } from '../src/analyzer/function-signatures';
 import type { AnalyzerDiagnostic, AnalyzerOptions } from '../src/analyzer/types';
 
 const RULE = 'HANA-LINT-411';
@@ -96,6 +96,15 @@ test('signatures: countable forms and their argument counts', () => {
   assert.equal(signatureCount('CURRENT_DATE'), undefined);
 });
 
+test('signatures: the parameters at each position, with a repeat', () => {
+  assert.deepEqual(signaturePositions('GREATEST(<argument> [{, <argument>}...])'), { names: [['argument'], ['argument']], repeats: true });
+  // a repeat without a name is no position of its own
+  assert.deepEqual(signaturePositions('HASH_MD5(<argument> [,...])'), { names: [['argument']], repeats: true });
+  assert.deepEqual(signaturePositions('CONVERT_UNIT(<named_parameter_value>, ...)'), { names: [['named_parameter_value']], repeats: true });
+  // an argument that is no placeholder keeps its position
+  assert.deepEqual(signaturePositions('HEXTONUM(<string> [, -1])'), { names: [['string'], []], repeats: false });
+});
+
 test('HANA-LINT-411: a number of arguments that no signature takes', () => {
   assert.deepEqual(calls(['lv_n = ROUND(:lv_n, 2, ROUND_HALF_UP, 1);']), ['ROUND: ROUND takes 1 to 3 arguments, and this call passes 4.']);
   assert.deepEqual(calls(['lv_i = LENGTH(:lv_s, 2);']), ['LENGTH: LENGTH takes 1 argument, and this call passes 2.']);
@@ -169,6 +178,7 @@ test('HANA-LINT-411: an argument whose type converts to none of the accepted typ
       'lv_day = ADD_DAYS(:lv_time, 1);',
       'lv_i = BITAND(:lv_i, :lv_bin);',
       'lv_s = BINTOSTR(:lv_bin);',
+      "lv_bin = HASH_MD5(:lv_bin, '00', :lv_bin, :lv_alnum);",
       'lv_i = DAYS_BETWEEN(5, :lv_stamp);',
       'lv_i = DAYS_BETWEEN(col_a, :lv_stamp);',
     ]),

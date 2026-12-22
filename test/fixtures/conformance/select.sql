@@ -174,6 +174,11 @@ WHERE NOT EXISTS (SELECT 1 FROM terminated x WHERE x.emp_id = e.emp_id)
   AND NOT (salary < 1000)
   AND CAST(hired_on AS DATE) > CAST('2020-01-01' AS DATE);
 
+-- @case functions whose first argument repeats
+SELECT GREATEST(low_mark, high_mark, last_mark) AS top_mark, LEAST(low_mark, high_mark, last_mark) AS bottom_mark, HASH_SHA256(first_part, second_part, third_part) AS digest
+FROM readings
+WHERE HASH_MD5(first_part, second_part) = checksum;
+
 -- @case IN lists of values and subqueries, common table expression with columns
 WITH dept_pay (dept_id, total) AS (SELECT dept_id, SUM(salary) FROM employees GROUP BY dept_id)
 SELECT dept_id FROM dept_pay WHERE dept_id IN (10, 20) AND dept_id IN (SELECT dept_id FROM departments) ORDER BY total DESC LIMIT 5 OFFSET 5;

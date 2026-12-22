@@ -41,6 +41,17 @@ test('sql names: the operands of every clause of a query', () => {
   ]);
 });
 
+test('sql names: every argument of a function that repeats its first one', () => {
+  for (const fn of ['GREATEST', 'LEAST', 'HASH_MD5', 'HASH_SHA256']) {
+    assert.deepEqual(names(`SELECT ${fn}(key, type, date, text) FROM t`), ['key:column', 'type:column', 'date:column', 'text:column', 't:object'], fn);
+  }
+  assert.deepEqual(names('SELECT ARRAY_AGG(type ORDER BY date DESC NULLS LAST, key, text) FROM t'), ['type:column', 'date:column', 'key:column', 'text:column', 't:object']);
+  // the mode of a function may be a keyword
+  for (const call of ['ROUND(a, 2, type)', "SERIES_ROUND(a, 'INTERVAL 1 DAY', type)", 'LINEAR_APPROX(a, type)', 'CUBIC_SPLINE_APPROX(a, type, type)']) {
+    assert.deepEqual(names(`SELECT ${call} FROM t`), ['a:column', 't:object'], call);
+  }
+});
+
 test('sql names: the same words as keywords get no role', () => {
   assert.deepEqual(names('CREATE TYPE tt AS TABLE (a INT PRIMARY KEY)'), ['tt:definition', 'a:column']);
   assert.deepEqual(names("SELECT DATE '2020-01-01', CAST(a AS DATE), CAST(f(a) AS DATE) FROM t"), ['a:column', 'a:column', 't:object']);
