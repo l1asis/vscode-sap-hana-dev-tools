@@ -841,3 +841,101 @@ test('GRANT and REVOKE: the words of privileges, object kinds and WITH ... OPTIO
   // Negative: outside GRANT and REVOKE they are names
   assert.strictEqual(lower('SELECT DEBUG, ADMIN, METADATA FROM LOG;'), 'select\n    DEBUG,\n    ADMIN,\n    METADATA\nfrom LOG;\n');
 });
+
+test('CASE on the line of a clause or block header: WHEN and END are one level deeper (sql-formatting.md §6.4)', () => {
+  const c = "case when c = 1 then 'x' else 'y' end";
+  /** The lines from the one that ends with `CASE` to its `END`. */
+  const lines = (indent: number, before: string, after: string): string => {
+    const pad = ' '.repeat(indent);
+    return `${before}CASE\n${pad}    WHEN c = 1 THEN 'x'\n${pad}    ELSE 'y'\n${pad}END${after}`;
+  };
+  const cases: ReadonlyArray<readonly [string, string]> = [
+    [`select a from t order by ${c} desc, b;`, `SELECT a\nFROM t\n${lines(4, 'ORDER BY ', ' DESC, b;\n')}`],
+    [`select a from t where b = ${c} and d = 2;`, `SELECT a\nFROM t\n${lines(4, 'WHERE b = ', '\n    AND d = 2;\n')}`],
+    [`select a from t group by ${c}, b;`, `SELECT a\nFROM t\n${lines(4, 'GROUP BY ', ', b;\n')}`],
+    [`select a from t group by a having max(${c}) > 'x';`, `SELECT a\nFROM t\nGROUP BY a\n${lines(4, 'HAVING MAX(', ") > 'x';\n")}`],
+    [`select ${c} as x from t;`, lines(4, 'SELECT ', ' AS x\nFROM t;\n')],
+    [
+      `select row_number() over (partition by k order by ${c} desc, b) as rn from t;`,
+      lines(4, 'SELECT ROW_NUMBER() OVER (PARTITION BY k ORDER BY ', ' DESC, b) AS rn\nFROM t;\n'),
+    ],
+    [`update t set a = ${c} where b = 1;`, `UPDATE t\n${lines(4, 'SET a = ', '\nWHERE b = 1;\n')}`],
+    [`insert into t values (${c}, 2);`, `INSERT INTO t\n${lines(4, 'VALUES (', ', 2);\n')}`],
+    // the line that closes a subquery is at the clause level too
+    [`select coalesce((select a from u), ${c}) from t;`, `SELECT COALESCE((\n    SELECT a\n    FROM u\n${lines(4, '), ', ')\nFROM t;\n')}`],
+    [
+      `select * from hierarchy(source t start where a = ${c} cache);`,
+      `SELECT *\nFROM HIERARCHY(\n    SOURCE t\n${lines(8, '    START WHERE a = ', '\n    CACHE\n);\n')}`,
+    ],
+    // the condition of a block
+    [`do begin if ${c} = 'x' then n = 1; end if; end;`, `DO BEGIN\n${lines(8, '    IF ', " = 'x' THEN\n        n = 1;\n    END IF;\nEND;\n")}`],
+    [
+      `do begin if a = 1 then n = 1; elseif b = ${c} then n = 2; end if; end;`,
+      `DO BEGIN\n    IF a = 1 THEN\n        n = 1;\n${lines(8, '    ELSEIF b = ', ' THEN\n        n = 2;\n    END IF;\nEND;\n')}`,
+    ],
+    [`do begin while a = ${c} do n = 1; end while; end;`, `DO BEGIN\n${lines(8, '    WHILE a = ', ' DO\n        n = 1;\n    END WHILE;\nEND;\n')}`],
+    // Negative: the line is not at the level of a clause or header
+    [`update t set a = ${c}, b = 2;`, `UPDATE t\nSET\n${lines(4, '    a = ', ',\n    b = 2;\n')}`],
+    [`select a from t where d = 2 and b = ${c};`, `SELECT a\nFROM t\nWHERE d = 2\n${lines(4, '    AND b = ', ';\n')}`],
+    [`select a from t inner join u on b = ${c};`, `SELECT a\nFROM t\nINNER JOIN u\n${lines(4, '    ON b = ', ';\n')}`],
+    [`do begin lv = ${c}; end;`, `DO BEGIN\n${lines(4, '    lv = ', ';\nEND;\n')}`],
+    [`call p(${c});`, lines(0, 'CALL p(', ');\n')],
+    // Negative: the CASE starts its line
+    [`select a from t order by -- first\n${c};`, `SELECT a\nFROM t\nORDER BY -- first\n${lines(4, '    ', ';\n')}`],
+  ];
+  for (const [src, expected] of cases) {
+    const out = f(src);
+    assert.strictEqual(out, expected);
+    assert.strictEqual(f(out), out, `idempotent: ${src}`);
+  }
+
+  // embedded queries: relative to the clauses of the query
+  const embedded = `begin lt = select a from t order by ${c}; end`;
+  assert.ok(f(embedded).includes(lines(12, '        ORDER BY ', ';\n')));
+  assert.ok(f(embedded, { embeddedQueryLayout: 'aligned' }).includes(lines(13, '         ORDER BY ', ';\n')));
+  assert.ok(f(embedded, { embeddedQueryLayout: 'newLine' }).includes(lines(12, '        ORDER BY ', ';\n')));
+});
+
+test('a list that breaks after a CASE in its first item keeps the lines of the CASE at item level', () => {
+  const c = 'case when c = 1 then 1 else 0 end';
+  const item = (before: string, after: string): string => `    ${before}CASE\n        WHEN c = 1 THEN 1\n        ELSE 0\n    END${after}`;
+  assert.strictEqual(f(`select ${c} as x, b from t;`), `SELECT\n${item('', ' AS x,\n    b\nFROM t;\n')}`);
+  // lines before the CASE move with the item, lines after it stay
+  assert.strictEqual(
+    f(`select (select a from u) + ${c} + (select b from v), b from t;`),
+    `SELECT\n    (\n        SELECT a\n        FROM u\n${item(') + ', ' + (\n        SELECT b\n        FROM v\n    ),\n    b\nFROM t;\n')}`
+  );
+  assert.strictEqual(f(`select a from t order by ${c} desc, b;`, { oneItemPerLine: ['orderBy'] }), `SELECT a\nFROM t\nORDER BY\n${item('', ' DESC,\n    b;\n')}`);
+  assert.strictEqual(f(`insert into t values (${c}, 2);`, { oneItemPerLine: ['values'] }), `INSERT INTO t\nVALUES (\n${item('', ',\n    2\n);\n')}`);
+  assert.strictEqual(f(`select ${c}, b from t;`, { commaPosition: 'leading' }), `SELECT\n${item('', '\n  , b\nFROM t;\n')}`);
+});
+
+test('the WHEN of a CASE expression in a MERGE is no WHEN MATCHED clause', () => {
+  const src = 'merge into t using s on t.id = case when s.a = 1 then 1 end when matched then update set b = case when s.a = 1 then 1 end;';
+  assert.strictEqual(
+    f(src),
+    [
+      'MERGE INTO t',
+      'USING s',
+      'ON t.id = CASE',
+      '        WHEN s.a = 1 THEN 1',
+      '    END',
+      'WHEN MATCHED THEN UPDATE SET b = CASE',
+      '        WHEN s.a = 1 THEN 1',
+      '    END;',
+      '',
+    ].join('\n')
+  );
+  assert.strictEqual(
+    f(src, { caseLayout: 'inline' }),
+    'MERGE INTO t\nUSING s\nON t.id = CASE WHEN s.a = 1 THEN 1 END\nWHEN MATCHED THEN UPDATE SET b = CASE WHEN s.a = 1 THEN 1 END;\n'
+  );
+});
+
+test('caseLayout: inline keeps a CASE on the line of its clause', () => {
+  const c = 'CASE WHEN c = 1 THEN 1 ELSE 0 END';
+  assert.strictEqual(
+    f(`select ${c}, b from t where b = ${c} and d = 2 order by ${c} desc, b;`, { caseLayout: 'inline' }),
+    `SELECT\n    ${c},\n    b\nFROM t\nWHERE b = ${c}\n    AND d = 2\nORDER BY ${c} DESC, b;\n`
+  );
+});

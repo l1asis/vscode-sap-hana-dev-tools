@@ -379,6 +379,11 @@ test('layout: filled lines on formatted code are those that the formatter fills'
 
 test('layout: filled lines', () => {
   const at = (max: number): StarExpansionOptions => ({ ...INLINE, maxLineLength: max });
+  // the line of the END of a CASE is a line of its own, which continues one level deeper
+  assert.equal(
+    expand('SELECT CASE\n        WHEN o.id > 3 THEN 1\n    END AS small, o.|*\nFROM orders o', at(30)),
+    'SELECT CASE\n        WHEN o.id > 3 THEN 1\n    END AS small, o.ID,\n        o.CUSTOMER_ID,\n        o.AMOUNT\nFROM orders o'
+  );
   // items before the star item on earlier lines stay; the rest of the list fills on
   assert.equal(
     expand('SELECT o.id AS oid, o.customer_id AS cid,\n    o.amount AS amt, c.|*, o.id\nFROM orders o, customers c', at(38)),

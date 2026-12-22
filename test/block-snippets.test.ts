@@ -44,8 +44,8 @@ test('block snippets: every entry starts with its trigger and has one final tab 
 function hostOf(s: (typeof BLOCK_SNIPPETS)[number]): string {
   const code = previewBlockSnippet(s.body.replace(/^(\t*)\$\d+$/gm, '$1x = 1;')).replace(/\t/g, '    ');
   if (s.context === 'top' || s.context === 'sql') return `${code}\n`;
-  if (s.context === 'expression') return `SELECT ${code} AS x\nFROM DUMMY;\n`;
   const indented = code.split('\n').map((l) => `    ${l}`).join('\n');
+  if (s.context === 'expression') return `SELECT\n${indented} AS x,\n    dummy\nFROM DUMMY;\n`;
   return `DO BEGIN\n    DECLARE x INT = 0;\n${indented}\nEND;\n`;
 }
 

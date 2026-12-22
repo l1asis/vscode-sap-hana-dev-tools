@@ -7,6 +7,12 @@ SELECT emp_id, last_name AS surname, salary * 12 annual FROM employees;
 -- @case where with logical operators and IN list
 SELECT emp_id FROM employees WHERE dept_id IN (10, 20, 30) AND (salary > 1000 OR grade = 'A') AND NOT active = 0;
 
+-- @case CASE in clause lines
+SELECT emp_id FROM employees WHERE grade = CASE WHEN active = 1 THEN 'A' ELSE 'B' END AND dept_id = 2;
+SELECT emp_id, last_name FROM employees ORDER BY CASE WHEN grade = 'A' THEN 1 ELSE 0 END DESC, last_name;
+SELECT ROW_NUMBER() OVER (PARTITION BY dept_id ORDER BY CASE WHEN grade = 'A' THEN 1 ELSE 0 END DESC, emp_id) AS rn FROM employees;
+SELECT CASE WHEN active = 1 THEN 1 ELSE 0 END AS flag, emp_id FROM employees;
+
 -- @case between, like, is null
 SELECT emp_id FROM employees WHERE hired BETWEEN '2020-01-01' AND '2020-12-31' AND last_name LIKE 'Sm%' AND manager_id IS NOT NULL;
 

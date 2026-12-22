@@ -247,7 +247,8 @@ Location: `test/helpers/layout-drill.ts` (sources, generators, checks), `test/la
 | :--- | :--- |
 | M1 reflow, M2 embedding | enforced |
 | M3 slot substitution | F1–F6 enforced on every input |
-| L1–L5 | the checks are tested on written layouts; on formatter output they only report (§5.6) |
+| L2, and L3 for `CASE` expressions | enforced on the sources and the inputs of M3 (§5.5) |
+| L1, L4, L5 and the rest of L3 | the checks are tested on written layouts; on formatter output they only report (§5.6) |
 
 Statements, blocks, clauses and parentheses are found on the lexer of §1.1, by an outline of the drill's own. The drill reads nothing of the formatter but its output.
 
@@ -310,7 +311,7 @@ Each expression is put into each slot. The result has no `HANA-SYN-*` diagnostic
 | :--- | :--- |
 | Expressions, value | `CASE`, nested `CASE`, scalar subquery, nested function calls, window function with `PARTITION BY` and `ORDER BY`, `\|\|` chain, `+` chain |
 | Expressions, predicate | `EXISTS (SELECT ...)`, `IN (SELECT ...)`, long `IN` list |
-| Slots | select item (single, first, middle, last); operand of `WHERE`, `HAVING` and `ON` before and after `AND` / `OR`; first and last item of `GROUP BY` and `ORDER BY` (`ASC`, `DESC`); `PARTITION BY` and `ORDER BY` of a window; first and last function argument; first and last `SET` item; assignment; query after `RETURN`; `IF` condition; `VALUES` item |
+| Slots | select item (single, first, middle, last); operand of `WHERE`, `HAVING` and `ON` before and after `AND` / `OR`; first and last item of `GROUP BY` and `ORDER BY` (`ASC`, `DESC`); `PARTITION BY` and `ORDER BY` of a window; first and last function argument; first and last `SET` item; assignment; query after `RETURN`; `IF` condition; `VALUES` item; operand of `ON` and `WHEN MATCHED AND`, and last `SET` item, of a `MERGE` |
 | Fill `plain` | columns as operands |
 | Fill `nested` | one operand is another expression in parentheses |
 
@@ -319,15 +320,20 @@ Each expression is put into each slot. The result has no `HANA-SYN-*` diagnostic
 - SAP HANA rejects some combinations for their meaning (a window function in `WHERE`). Their syntax is valid, and the layout depends on nothing else.
 - A failure becomes a minimal case of §2 with `-- @todo formatter`.
 
-### 5.5 L1–L5: draft of the layout invariants
+### 5.5 L1–L5: layout invariants
 
-Checked on `F = formatDocument(S, P)` for the sources of §5.1 and the inputs of M3.
+Checked on `F = formatDocument(S, P)` for the sources of §5.1 and the inputs of M3. Enforced by `npm test`:
+
+- **L2** under every profile of §5.1;
+- **L3 for `CASE` expressions** under the profiles of M2 (`maxLineLength: 0`), since a wrap can move a `CASE` away from the line it is placed from.
+
+The others are a draft that only reports.
 
 | ID | Invariant |
 | :--- | :--- |
 | L1 | **Nesting.** A line inside a `(` of an earlier line is deeper than the line that holds the `(`. A line that starts with the matching `)` is at the indent of that line |
 | L2 | **Clause continuation.** A line that continues a clause (`sql-formatting.md` §4.3) is deeper than the line of its clause keyword |
-| L3 | **Blocks.** A line inside a block or a multiline `CASE` expression is deeper than the line of the opener. `END`, `ELSEIF` and the `ELSE` of an `IF` are at the indent of that line, `WHEN` and the `ELSE` of a `CASE` one level deeper |
+| L3 | **Blocks.** A line inside a block or a multiline `CASE` expression is deeper than the line of the opener. `END`, `ELSEIF` and the `ELSE` of an `IF` are at the indent of that line, `WHEN` and the `ELSE` of a `CASE` one level deeper. For a `CASE` expression that does not start its line, that indent is at least one level deeper than the line of the clause or block header around it (`sql-formatting.md` §6.4) |
 | L4 | **Line length.** A line longer than `maxLineLength` has no break point (`sql-formatting.md` §4.6) after its first token. A trailing comment does not count |
 | L5 | **Indent unit.** Every indent is a multiple of the unit |
 

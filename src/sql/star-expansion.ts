@@ -476,7 +476,9 @@ function fill(
   // cut greedily, as the formatter does
   const max = options.maxLineLength;
   const base = clauseBase(text, code, select, listEnd, options);
-  const indent = base + options.indentUnit;
+  // a line that starts with the `END` of a `CASE` or a `)` continues one unit deeper than itself
+  const closes = !onSelectLine && pieces.length > 0 && (pieces[0].token.text === ')' || (pieces[0].token.type === 'word' && up(pieces[0].token) === 'END'));
+  const indent = (closes ? lead : base) + options.indentUnit;
   const w = (j: number, starts: boolean): number => (starts ? 0 : tokens[j].space ? 1 : 0) + tokens[j].text.length;
   const starts: number[] = [0];
   let segStart = 0;

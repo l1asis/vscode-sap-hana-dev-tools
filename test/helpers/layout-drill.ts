@@ -178,7 +178,7 @@ export interface DrillOutline {
   readonly paren: readonly number[];
   /** The statement that each token belongs to directly; none for the parts and the `END` of a block. */
   readonly statementOf: readonly (DrillStatement | null)[];
-  /** The token lies in a `CASE` expression. */
+  /** The token lies in a `CASE` expression, outside parentheses that opened inside it. */
   readonly inCase: readonly boolean[];
 }
 
@@ -258,7 +258,7 @@ export function outlineOf(tokens: readonly DrillToken[]): DrillOutline {
     if (text === ')' && parens.length) pairs.set(parens.pop()!, i);
     paren.push(parens[parens.length - 1] ?? -1);
     statementOf.push(current);
-    inCase.push(block?.kind === 'case-expression');
+    inCase.push(own && block.kind === 'case-expression');
     if (current) current.last = i;
 
     if (text === '(') parens.push(i);
@@ -529,6 +529,9 @@ export const SLOTS: Readonly<Record<string, string>> = {
   return: 'CREATE FUNCTION f (p INTEGER) RETURNS TABLE (r INTEGER) AS BEGIN RETURN SELECT @v AS r FROM t; END;',
   'if-condition': 'DO BEGIN IF @p THEN n = 1; END IF; END;',
   'values-item': 'INSERT INTO t (a, b) VALUES (@v, 1);',
+  'merge-on': 'MERGE INTO t USING s ON @p AND t.id = s.id WHEN MATCHED THEN UPDATE SET a = 1;',
+  'merge-when': 'MERGE INTO t USING s ON t.id = s.id WHEN MATCHED AND @p THEN UPDATE SET a = 1;',
+  'merge-set': 'MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN UPDATE SET b = 2, a = @v;',
 };
 
 /** `plain` fills the operands with columns, `nested` one of them with another expression. */
@@ -568,7 +571,7 @@ export function slotInputs(seed: number = DRILL_SEED): DrillInput[] {
 }
 
 // ---------------------------------------------------------------------------
-// L1–L5: draft of the layout invariants, report only (§5.5)
+// L1–L5: the layout invariants (§5.5)
 // ---------------------------------------------------------------------------
 
 export type LayoutInvariant = 'L1' | 'L2' | 'L3' | 'L4' | 'L5';
@@ -579,6 +582,8 @@ export interface LayoutViolation {
   /** From 1. */
   readonly line: number;
   readonly detail: string;
+  /** L3: the kind of the block. */
+  readonly block?: BlockKind;
 }
 
 interface OutputLine {
@@ -600,8 +605,8 @@ export function layoutViolations(text: string, options: FormatterProfile['option
   const lineOf = (at: number): number => lineBreaks(text.slice(0, code[at].start));
   const lineIndex = code.map((_, i) => lineOf(i));
   const out: LayoutViolation[] = [];
-  const report = (invariant: LayoutInvariant, line: number, detail: string): void => {
-    out.push({ invariant, line: line + 1, detail });
+  const report = (invariant: LayoutInvariant, line: number, detail: string, block?: BlockKind): void => {
+    out.push({ invariant, line: line + 1, detail, block });
   };
   const at = (line: number): string => `line ${line + 1} (${lines[line].text.trim().slice(0, 40)})`;
 
@@ -635,7 +640,8 @@ export function layoutViolations(text: string, options: FormatterProfile['option
     }
   }
 
-  for (const [start, end] of clausesOf(outline)) {
+  const clauses = clausesOf(outline);
+  for (const [start, end] of clauses) {
     const holder = lineIndex[start];
     for (const l of linesIn(start, end)) {
       if (code[lines[l].first].text === ')') continue; // placed by L1
@@ -643,22 +649,31 @@ export function layoutViolations(text: string, options: FormatterProfile['option
     }
   }
 
+  // A `CASE` expression is relative to the text of its clause or block header, unless it starts its line.
+  const contexts = [...clauses, ...headersOf(outline)];
+  const caseBase = (open: number): number => {
+    const own = base(lineIndex[open]);
+    if (lines[lineIndex[open]].first === open) return own;
+    const start = Math.max(-1, ...contexts.filter(([from, to]) => from < open && open < to).map(([from]) => from));
+    return start < 0 ? own : Math.max(own, base(lineIndex[start]) + UNIT);
+  };
+
   for (const b of blocks) {
     if (b.kind === 'case-expression' && options.caseLayout === 'inline') continue; // wrapping alone places it
     const holder = lineIndex[b.open];
-    const own = base(holder);
+    const own = b.kind === 'case-expression' ? caseBase(b.open) : base(holder);
     const partLevel = b.kind === 'if' ? own : own + UNIT;
     const closed = b.close >= 0 ? b.close : code.length;
     const parts = new Set(b.parts);
     for (const l of linesIn(b.open, closed)) {
       if (code[lines[l].first].text === ')') continue; // placed by L1
       if (parts.has(lines[l].first)) {
-        if (column(lines[l]) !== partLevel) report('L3', l, `${code[lines[l].first].text} is not at the level of its block, opened on ${at(holder)}`);
-      } else if (column(lines[l]) <= own) report('L3', l, `not deeper than ${at(holder)}, which opens the block around it`);
+        if (column(lines[l]) !== partLevel) report('L3', l, `${code[lines[l].first].text} is not at the level of its block, opened on ${at(holder)}`, b.kind);
+      } else if (column(lines[l]) <= own) report('L3', l, `not deeper than ${at(holder)}, which opens the block around it`, b.kind);
     }
     const last = b.close >= 0 ? lineIndex[b.close] : holder;
     if (last !== holder && lines[last].first === b.close && column(lines[last]) !== own) {
-      report('L3', last, `END is not at the indent of ${at(holder)}, which opens the block`);
+      report('L3', last, `END is at column ${column(lines[last])}, not ${own}, for the block opened on ${at(holder)}`, b.kind);
     }
   }
 
@@ -718,6 +733,18 @@ function isPrefixLine({ code, statements }: DrillOutline, lineIndex: readonly nu
     }
     return false;
   });
+}
+
+/** The headers of blocks as `[first token, its THEN or DO]`: `IF`, `ELSEIF`, `WHILE`, `FOR`, statement `CASE` and its `WHEN`. */
+function headersOf({ code, blocks, paren, inCase }: DrillOutline): [number, number][] {
+  return blocks
+    .filter((b) => b.kind === 'if' || b.kind === 'while' || b.kind === 'for' || b.kind === 'case')
+    .flatMap((b) =>
+      [b.open, ...b.parts.filter((i) => code[i].text !== 'ELSE')].map((from): [number, number] => {
+        const end = code.findIndex((t, i) => i > from && (b.parts.includes(i) || (paren[i] === -1 && !inCase[i] && /^(?:THEN|DO)$/.test(t.text))));
+        return [from, end < 0 ? code.length : end];
+      })
+    );
 }
 
 const JOIN_WORDS: ReadonlySet<string> = new Set(['INNER', 'LEFT', 'RIGHT', 'FULL', 'CROSS', 'NATURAL', 'JOIN']);
