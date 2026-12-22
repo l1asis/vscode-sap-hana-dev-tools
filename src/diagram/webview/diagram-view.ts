@@ -779,6 +779,8 @@ interface Box {
   });
   canvas.addEventListener('pointerdown', (e) => {
     if (e.button !== 0) return;
+    // a press on selected text would start the browser's drag of that text, which cancels the pointer (§4.6)
+    window.getSelection()?.removeAllRanges();
     dragged = false;
     const target = e.target as Element;
     const title = target.closest('.group-title');
@@ -805,6 +807,8 @@ interface Box {
     }
     drag = { kind: 'pan', x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false };
   });
+
+  canvas.addEventListener('dragstart', (e) => e.preventDefault());
 
   /** The rectangle being drawn, in the coordinates of the panel. */
   let marquee: SVGRectElement | undefined;
@@ -881,6 +885,16 @@ interface Box {
       return;
     }
     if (d.kind === 'move') {
+      // a cancelled pointer has no position: everything goes back to where it was
+      if (e.type !== 'pointerup') {
+        svg.classList.remove('dragging');
+        for (const [id, p] of d.from) {
+          const at = cornerOf(id) ?? p;
+          nodeLayer.querySelector(`[data-id="${CSS.escape(id)}"]`)?.setAttribute('transform', `translate(${at.x},${at.y})`);
+        }
+        for (const name of d.groups) groupLayer.querySelector(`[data-group="${CSS.escape(name)}"]`)?.removeAttribute('transform');
+        return;
+      }
       const positions: Record<string, Point> = {};
       for (const [id, p] of d.from) positions[id] = { x: Math.round(p.x + (e.clientX - d.x) / view.k), y: Math.round(p.y + (e.clientY - d.y) / view.k) };
       edit({ kind: 'move', positions });
@@ -1028,9 +1042,9 @@ interface Box {
       }
       case 'a':
       case 'A':
-        // Select All: every shown box
-        if (!arrange || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
-        pick(drawnFrames(), { all: true });
+        // Select All: every shown box in Arrange mode, nothing in View mode; never the text of the page (§4.6)
+        if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+        if (arrange) pick(drawnFrames(), { all: true });
         break;
       case 'Escape':
         clearSelection();

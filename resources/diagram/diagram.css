@@ -39,6 +39,8 @@ body {
   background: var(--vscode-editor-background);
   font-family: var(--vscode-font-family);
   font-size: var(--vscode-font-size, 13px);
+  /* the labels and the diagram are no text to select; the status line and the text fields are (§4.6) */
+  user-select: none;
 }
 
 .toolbar {
@@ -80,6 +82,7 @@ body {
   background: var(--vscode-input-background);
   border: 1px solid var(--vscode-input-border, transparent);
   font: inherit;
+  user-select: text;
 }
 
 .toolbar input:focus,
@@ -169,6 +172,8 @@ body.vscode-high-contrast-light .toolbar button:hover:enabled {
 #status {
   padding: 3px 10px;
   min-height: 1.4em;
+  /* its messages can be copied; a press on the diagram clears the selection */
+  user-select: text;
 }
 
 #canvas {
