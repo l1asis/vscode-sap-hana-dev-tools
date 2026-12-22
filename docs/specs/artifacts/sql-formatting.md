@@ -532,7 +532,7 @@ END
 | `LOOP` | `LOOP` | `L + 1` | `END LOOP` |
 | `CASE <expr>` (statement) | `CASE` line | `WHEN ... THEN` at `L + 1`, body at `L + 2` | `ELSE` at `L + 1`, `END CASE` at `L` |
 
-`IF`, `WHILE`, `FOR`, `LOOP` and statement `CASE` are recognised only as the first word of a statement in the statement frame. `BEGIN` opens a block anywhere in the statement frame (`AS BEGIN`, `DO BEGIN`). A condition that contains a query (`IF EXISTS (SELECT ...) THEN`) uses a `sub` frame.
+`IF`, `WHILE`, `FOR`, `LOOP` and statement `CASE` open a block only where a statement starts in the statement frame: as its first word, and at the two positions below. `BEGIN` opens a block anywhere in the statement frame (`AS BEGIN`, `DO BEGIN`). A condition that contains a query (`IF EXISTS (SELECT ...) THEN`) uses a `sub` frame.
 
 ```sql
 BEGIN
@@ -552,6 +552,30 @@ BEGIN
         ELSE
             x = 3;
     END CASE;
+END
+```
+
+**After a handler header or annotations:** a statement also starts
+
+- after the header of an exception handler, `DECLARE [EXIT | CONTINUE] HANDLER FOR <condition> [, ...]`. A condition is `SQLEXCEPTION`, `SQL_ERROR_CODE <n>` or a condition name. The `FOR` of `HANDLER FOR` opens no block;
+- after the annotations `@<name>` or `@<name>(...)` before it, one or more, also between a handler header and its action.
+
+There `IF`, `WHILE`, `FOR`, `LOOP` and statement `CASE` start a line at `L`, without a blank line before it, and are laid out as at the start of a statement. This does not depend on `beginOnNewLine`, which places `BEGIN` only. An action or an annotated statement that is no compound statement keeps the layout of its kind: `n = 2` stays on the line of the header.
+
+```sql
+BEGIN
+    DECLARE EXIT HANDLER FOR SQL_ERROR_CODE 301, SQLEXCEPTION
+    IF :n = 1 THEN
+        n = 2;
+    ELSE
+        RESIGNAL;
+    END IF;
+    DECLARE EXIT HANDLER FOR stock_low n = 2;
+    @AnalyzerSuppress('X')
+    WHILE :n < 3 DO
+        n = :n + 1;
+    END WHILE;
+    @AnalyzerSuppress('X') n = 5;
 END
 ```
 
@@ -755,7 +779,6 @@ END;
 - A standalone comment between clauses is indented at the previous clause's continuation level (a `-- c` line after `FROM t` is indented one level deeper than the following `WHERE`).
 - DDL statements (`CREATE TABLE ... PARTITION BY ...`, `ALTER TABLE ...`, `GRANT ...`) get no clause layout beyond list contexts and wrapping.
 - `WINDOW` clauses and `OVER (...)` windows are not broken.
-- `IF`, `WHILE`, `FOR` and `LOOP` open a block only as the first word of a statement (§6.2). As the action of a handler (`DECLARE EXIT HANDLER FOR SQLEXCEPTION IF ...`) or after an annotation (`@AnalyzerSuppress(...) WHILE ...`) they do not, so their `END` closes the block around them and the lines after it are too far left.
 - `WITH` as the first word inside parentheses (`(WITH a AS (...) SELECT ...)`) is not a clause keyword, so its CTE commas do not break.
 - `blankLinesBetweenTopLevelStatements` also applies between `USING ...;` and `BEGIN` of an HDI routine.
 - Declarations between a routine header's `AS` and `BEGIN` (`sql-sqlscript.md` §4.1 `header_decl`) start on the line after `AS`, one per line, indented one level. Between them `blankLinesBetweenStatements` applies, before `BEGIN` `blankLinesBetweenTopLevelStatements`. A headerless HDI root keeps its `END` without `;`.
