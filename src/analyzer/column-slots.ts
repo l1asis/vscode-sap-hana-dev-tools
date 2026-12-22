@@ -41,7 +41,8 @@ function takesKeyword(name: string, index: number): boolean {
   const params = paramsAt(entries, index) ?? (first.some((p) => p.name.endsWith('_list')) ? first : undefined);
   if (!params || params.length === 0) return true;
   if (index === 0) return false;
-  if (params.some((p) => /(?:mode|argument)$/i.test(p.name))) return true;
+  // `<rounding_mode>`, `<ModeArgument>`; a plain `<argument>` is a value (`GREATEST`)
+  if (params.some((p) => /(?:mode|.argument)$/i.test(p.name))) return true;
   // `any` next to a typed first argument: the catalog leaves open what the argument may be
   const anyValue = (at: typeof params): boolean => at.some((p) => !p.accepts || p.accepts.includes('any'));
   return anyValue(params) && !anyValue(first);
