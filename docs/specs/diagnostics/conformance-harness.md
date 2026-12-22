@@ -14,14 +14,16 @@ Every check takes one snippet `S` (language `hanasql` unless stated) and returns
 | Check | Name in fixtures | Passes when |
 | :--- | :--- | :--- |
 | Analyzer | `syntax` | `analyzeDocument(S)` with only `syntax: true` yields zero diagnostics of category `syntax` |
-| Formatter | `formatter` | All invariants F1–F6 hold for `F = formatDocument(S, P)` under every profile `P` of §1.1 |
+| Formatter | `formatter` | The safety invariants F1–F6 hold for `F = formatDocument(S, P)` under every profile `P` of §1.1. In the fixture suite (§2) the layout invariants L1–L5 hold too, under every profile of §5.1 |
 | Grammar | `grammar` | `source.hanasql` leaves no gap (§1.2): no word of `S` that is a catalog keyword (a `sql-keywords.json` word with at least one role that has a `scope`, see `SPEC_RULES.md` §C.1) and stands in no name position is left without a significant scope |
 | Tokens | `tokens` | Every name that `source.hanasql` scopes as a keyword has a semantic token (§1.2), so grammar and tokens together give it the colour of a name |
 | Catalog | *(report only)* | No `NAME(` call is unknown to both the grammar and `builtin-functions.json` |
 
 ### 1.1 Formatter invariants
 
-Every invariant is checked once per option profile (`FORMATTER_PROFILES` in `test/helpers/conformance.ts`). Options a profile does not list keep their defaults.
+F1–F6 check that formatting is safe, L1–L5 that the layout shows the structure of the code.
+
+**Safety (F1–F6).** Every invariant is checked once per option profile (`FORMATTER_PROFILES` in `test/helpers/conformance.ts`). Options a profile does not list keep their defaults.
 
 | Profile | Options | Why |
 | :--- | :--- | :--- |
@@ -38,6 +40,32 @@ A violation under a non-default profile has its detail prefixed with `[<profile>
 | F4 | `comment-sequence` | Comment bodies in order are equal, internal whitespace collapsed |
 | F5 | `format-off` | Every `-- hanasql-format off` … `-- hanasql-format on` region (or `off` to end of text) of `S` occurs verbatim in `F` |
 | F6 | `foreign-body` | The body of every `LANGUAGE R`, `RLANG` or `GRAPH` routine of `S` occurs verbatim in `F`: the lines after the line of the first `BEGIN` after the language, up to the first line that starts with `END` (not `END TRAVERSE`). The formatter's own rule is finer (`sql-formatting.md` §9.1); this one is simple on purpose and fits the fixtures |
+
+**Layout (L1–L5).** Checked on `F` under the profiles of the layout drill, with an outline of statements, blocks, clauses and parentheses of its own (§5).
+
+| ID | Invariant |
+| :--- | :--- |
+| L1 | **Nesting.** A line inside a `(` of an earlier line is deeper than the line that holds the `(`. A line that starts with the matching `)` is at the indent of that line |
+| L2 | **Clause continuation.** A line that continues a clause (`sql-formatting.md` §4.3) is deeper than the line of its clause keyword |
+| L3 | **Blocks.** A line inside a block or a multiline `CASE` expression is deeper than the line of the opener. A line that starts a statement of a block is exactly one level deeper, in a statement `CASE` two levels (`sql-formatting.md` §6.2). `END`, `ELSEIF` and the `ELSE` of an `IF` are at the indent of that line, `WHEN` and the `ELSE` of a `CASE` one level deeper. For a `CASE` expression that does not start its line, that indent is at least one level deeper than the line of the clause or block header around it, the clauses of `HIERARCHY*` functions included (`sql-formatting.md` §6.4) |
+| L4 | **Line length.** A line longer than `maxLineLength` has no break point of the priorities 1 to 5 (`sql-formatting.md` §4.6) after its first token. A trailing comment and the arguments of a type do not count |
+| L5 | **Indent unit.** Every indent is a multiple of the unit. The pads of `embeddedQueryLayout: aligned` are columns, not levels (`sql-formatting.md` §5.1), so no profile uses that value |
+
+Exceptions that the formatter spec defines:
+
+| Exception | Invariants | Rule |
+| :--- | :--- | :--- |
+| The line `<target> = SELECT`, `<target> := WITH` or `RETURN SELECT` counts as one level deeper than it is | L1–L3 | `sql-formatting.md` §5.1 (`hanging`) |
+| A line that starts with a `,` outdented by 2 columns counts with the column of its item | L1–L3, L5 | §4.4 |
+| A line that starts with `)` is checked against the line of its own `(` only | L1–L3 | §4.2 |
+| The `END` of a `CASE` expression is checked by L2 and L3 only | L1 | §6.4 |
+| The `ON` of a join and its `AND` / `OR` belong to the clause of the join | L2 | §4.3 |
+| Each common table expression of a `WITH` list starts a clause | L2 | §4.3 |
+| A block inside a clause (`FROM SQL FUNCTION ... BEGIN`) ends it | L2 | §6.2 |
+| `CASE` expressions under `caseLayout: inline` | L3 | §6.4 |
+| Inner lines of literals, comments and verbatim regions | all | §8.1, §9 |
+
+Lines that hold only a comment are checked by L5 alone; §8.1 of the formatter spec places them.
 
 `lex` is an independent lexer (no code shared with `src/formatter/tokenizer.ts`):
 
@@ -241,14 +269,13 @@ Positions that the classifier leaves undecided are listed in `KNOWN_GAPS` of the
 
 ## 5. Layout drill
 
-Location: `test/helpers/layout-drill.ts` (sources, generators, checks), `test/layout-drill.test.ts` (run by `npm test`), `test/drill/layout-report.ts` (report, §5.6). F1–F6 check that formatting is safe. The drill checks the layout: M1 and M2 know the right output beforehand, M3 reaches contexts that no fixture has, and L1–L5 describe a readable layout.
+Location: `test/helpers/layout-drill.ts` (sources, generators, checks), `test/layout-drill.test.ts` (run by `npm test`), `test/drill/layout-report.ts` (report, §5.6). The drill checks the layout: M1 and M2 know the right output beforehand, M3 reaches contexts that no fixture has, and L1–L5 (§1.1) hold for any output.
 
 | Part | In `npm test` |
 | :--- | :--- |
 | M1 reflow, M2 embedding | enforced |
 | M3 slot substitution | F1–F6 enforced on every input |
-| L1, L2, and L3 for `CASE` expressions | enforced on the sources and the inputs of M3 (§5.5) |
-| L4, L5 and the rest of L3 | the checks are tested on written layouts; on formatter output they only report (§5.6) |
+| L1–L5 layout invariants | enforced on the sources and the inputs of M3 (§5.5) |
 
 Statements, blocks, clauses and parentheses are found on the lexer of §1.1, by an outline of the drill's own. The drill reads nothing of the formatter but its output.
 
@@ -301,7 +328,7 @@ A statement is put into a block. The output must be the layout of the statement 
   - the inner lines of a multi-line literal, and of a block comment whose lines do not start with `*`, are copied;
   - a `,` that starts a line at column 0 (a `WITH` list, `commaPosition: leading`) has no indent for its outdent of 2 columns (`sql-formatting.md` §4.4). In a block it has.
 
-**Known gaps:** a statement that differs is listed in `KNOWN_GAPS` of the test as `<source>@<line>` with a reason. F1–F6 pass for it, so an `@todo formatter` marker (§2.2) cannot hold it. An entry that passes under a profile fails the test until it is removed.
+**Known gaps:** a statement that differs is listed in `KNOWN_GAPS` of the test as `<source>@<line>` with a reason. The `formatter` check does not run M2, so an `@todo formatter` marker (§2.2) cannot hold it. An entry that passes under a profile fails the test until it is removed.
 
 ### 5.4 M3: slot substitution
 
@@ -322,36 +349,15 @@ Each expression is put into each slot. The result has no `HANA-SYN-*` diagnostic
 
 ### 5.5 L1–L5: layout invariants
 
-Checked on `F = formatDocument(S, P)` for the sources of §5.1 and the inputs of M3. Enforced by `npm test` under every profile of §5.1:
+`npm test` enforces L1–L5 (§1.1) under every profile of §5.1:
 
-- **L1** and **L2**;
-- **L3 for `CASE` expressions**.
-
-The others are a draft that only reports.
-
-| ID | Invariant |
-| :--- | :--- |
-| L1 | **Nesting.** A line inside a `(` of an earlier line is deeper than the line that holds the `(`. A line that starts with the matching `)` is at the indent of that line |
-| L2 | **Clause continuation.** A line that continues a clause (`sql-formatting.md` §4.3) is deeper than the line of its clause keyword |
-| L3 | **Blocks.** A line inside a block or a multiline `CASE` expression is deeper than the line of the opener. `END`, `ELSEIF` and the `ELSE` of an `IF` are at the indent of that line, `WHEN` and the `ELSE` of a `CASE` one level deeper. For a `CASE` expression that does not start its line, that indent is at least one level deeper than the line of the clause or block header around it (`sql-formatting.md` §6.4) |
-| L4 | **Line length.** A line longer than `maxLineLength` has no break point of the priorities 1 to 5 (`sql-formatting.md` §4.6) after its first token. A trailing comment and the arguments of a type do not count |
-| L5 | **Indent unit.** Every indent is a multiple of the unit |
-
-Exceptions that the formatter spec defines:
-
-| Exception | Invariants | Rule |
+| Input | Test | Known failure |
 | :--- | :--- | :--- |
-| The line `<target> = SELECT`, `<target> := WITH` or `RETURN SELECT` counts as one level deeper than it is | L1–L3 | `sql-formatting.md` §5.1 (`hanging`) |
-| A line that starts with a `,` outdented by 2 columns counts with the column of its item | L1–L3, L5 | §4.4 |
-| A line that starts with `)` is checked against the line of its own `(` only | L1–L3 | §4.2 |
-| The `END` of a `CASE` expression is checked by L2 and L3 only | L1 | §6.4 |
-| The `ON` of a join and its `AND` / `OR` belong to the clause of the join | L2 | §4.3 |
-| Each common table expression of a `WITH` list starts a clause | L2 | §4.3 |
-| A block inside a clause (`FROM SQL FUNCTION ... BEGIN`) ends it | L2 | §6.2 |
-| `CASE` expressions under `caseLayout: inline` | L3 | §6.4 |
-| Inner lines of literals, comments and verbatim regions | all | §8.1, §9 |
+| Every case of §2 | `test/conformance.test.ts`, as part of the `formatter` check | `-- @todo formatter` (§2.2) |
+| Every sample of §3.1 | `test/layout-drill.test.ts` | none allowed |
+| Every input of M3 | `test/layout-drill.test.ts` | none allowed |
 
-Lines that hold only a comment are checked by L5 alone; §8.1 of the formatter spec places them.
+A layout defect that is not fixed at once becomes a minimal case of §2 with `-- @todo formatter` and a reason. The checks themselves are tested on written layouts, right and wrong ones.
 
 ### 5.6 Report
 
@@ -361,4 +367,4 @@ npm run drill:layout -- [--seed <n>] [--invariant <L1-L5>] [--profile <name>] [-
 
 - Prints the number of L1–L5 violations by invariant and profile, then the first ones of each with input ID, line and seed. `--limit 0` lists all.
 - `--show` prints one source or M3 input with its output and violations under each profile. With `--seed` it gives the input of that seed.
-- A violation never changes the exit code. An unknown option value exits with 2.
+- The known failures of the fixtures (§2.2) are listed too. A violation never changes the exit code. An unknown option value exits with 2.

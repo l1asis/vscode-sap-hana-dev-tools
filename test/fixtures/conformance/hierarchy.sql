@@ -71,3 +71,11 @@ FROM HIERARCHY_ANCESTORS_AGGREGATE (
     SOURCE HIERARCHY (SOURCE (SELECT HIERARCHY_COMPOSITE_ID(region, city) AS node_id, parent_key AS parent_id FROM sites) SIBLING ORDER BY node_id)
     MEASURES (PRODUCT(rate) AS growth)
 );
+
+-- @case CASE expression in the measures of an aggregate
+SELECT node_id, open_amount
+FROM HIERARCHY_DESCENDANTS_AGGREGATE (
+    SOURCE org_hierarchy
+    JOIN orders s ON s.node_id = org_hierarchy.node_id
+    MEASURES (SUM(CASE WHEN s.status = 'OPEN' THEN s.amount ELSE 0 END) AS open_amount)
+);

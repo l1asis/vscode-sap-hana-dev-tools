@@ -116,3 +116,42 @@ CREATE COLUMN TABLE order_numbers (order_id BIGINT) PARTITION BY HASH (order_id)
 -- @case long lines that break before the THEN of a CASE expression
 SELECT CASE WHEN amount >= 100 AND region NOT IN ('EU', 'US') THEN 'large' WHEN is_overdue_since_last_month = 1 THEN 'overdue_order' END AS size_class, region FROM orders;
 MERGE INTO orders USING changes ON orders.order_id = changes.order_id WHEN MATCHED AND changes.is_deleted_since_last_month = 1 THEN DELETE;
+
+-- @case line comment inside a wrapped list
+-- @todo formatter the line after the comment is not indented below the line that opens the parenthesis
+CALL load_orders(first_table, -- staging
+  second_table, third_table);
+
+-- @case comment between a WITH list and its query
+-- @todo formatter SELECT is indented one level after the comment, but its list is not
+WITH recent AS (SELECT order_id FROM orders)
+-- main query
+SELECT order_id, 1 AS n FROM recent;
+
+-- @case comment between a set operator and its query
+-- @todo formatter SELECT is indented one level after the comment, but its list is not
+SELECT order_id, amount FROM orders
+UNION ALL
+-- older orders
+SELECT order_id, amount FROM archive_orders;
+
+-- @case function with AS HEADER ONLY
+-- @todo formatter ONLY ON INVALID is laid out as a declaration between AS and BEGIN, and the body and END do not follow the indent of BEGIN
+CREATE FUNCTION list_rates RETURNS TABLE (rate INTEGER) AS HEADER ONLY ON INVALID
+BEGIN
+  RETURN SELECT rate FROM rates;
+END;
+
+-- @case SQL FUNCTION inside an embedded query
+-- @todo formatter the body and END of the block are one level too far left for its BEGIN
+DO BEGIN
+  lt = SELECT a FROM SQL FUNCTION RETURNS TABLE (a INTEGER) BEGIN RETURN SELECT 1 AS a FROM dummy; END;
+END;
+
+-- @case audit policy with an EXCEPT list
+-- @todo formatter the audit actions SELECT and EXCEPT are laid out as clauses of a query
+CREATE AUDIT POLICY watch_reads AUDITING ALL SELECT ON sales.orders EXCEPT FOR "REPORT_USER" LEVEL INFO;
+
+-- @case block comment inside a long line
+-- @todo formatter a block comment does not count towards the length of its line
+CALL /* reads the orders of all customers */ list_orders(first_value, second_value, third_value, fourth_value, fifth_value);

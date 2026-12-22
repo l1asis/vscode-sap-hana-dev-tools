@@ -1,6 +1,6 @@
 /**
  * Layout drill for the SQL formatter: inputs made from valid SQL whose formatted output is known beforehand (M1, M2)
- * or must keep the safety invariants (M3), and a draft of the layout invariants L1–L5.
+ * or must keep the safety invariants (M3), and the checks of the layout invariants L1–L5.
  *
  * Where a statement, a block, a clause or a parenthesis starts is decided here, on the independent lexer of the
  * conformance harness. Nothing is read from the formatter but its output, so the drill cannot repeat its mistakes.
@@ -8,7 +8,7 @@
  * Spec: docs/specs/diagnostics/conformance-harness.md §5
  */
 import * as fs from 'node:fs';
-import { SQL_TYPE_ARG_NAMES } from '../../src/analyzer/keyword-sets';
+import { HIERARCHY_CLAUSE_FUNCTIONS, HIERARCHY_CLAUSE_STARTERS, SQL_TYPE_ARG_NAMES } from '../../src/analyzer/keyword-sets';
 import { formatDocument } from '../../src/formatter/dispatch';
 import { loadFixtureCases, scanLexemes, type FormatterProfile } from './conformance';
 import { relativeToRepo, sampleLanguageId, walkSamples } from './samples';
@@ -65,15 +65,19 @@ const SQLSCRIPT_LANGUAGES: ReadonlySet<string> = new Set([
   'sql', 'hanasql', 'hdbprocedure', 'hdbfunction', 'hdbtablefunction', 'hdbscalarfunction', 'hdblibrary', 'hdbtrigger',
 ]);
 
-/** The SQLScript samples outside `samples/broken/` and every conformance fixture case. */
-export function drillSources(): DrillSource[] {
-  const samples = walkSamples({ includeBroken: false }).flatMap((file) => {
+/** The SQLScript samples outside `samples/broken/`. */
+export function drillSamples(): DrillSource[] {
+  return walkSamples({ includeBroken: false }).flatMap((file) => {
     const languageId = sampleLanguageId(file);
     if (!languageId || !SQLSCRIPT_LANGUAGES.has(languageId)) return [];
     return [{ id: relativeToRepo(file), text: fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n'), languageId }];
   });
+}
+
+/** The samples and every conformance fixture case. */
+export function drillSources(): DrillSource[] {
   const fixtures = loadFixtureCases().map((c) => ({ id: `${c.file}#${c.title}`, text: c.text, languageId: c.languageId }));
-  return [...samples, ...fixtures];
+  return [...drillSamples(), ...fixtures];
 }
 
 // ---------------------------------------------------------------------------
@@ -572,7 +576,7 @@ export function slotInputs(seed: number = DRILL_SEED): DrillInput[] {
 }
 
 // ---------------------------------------------------------------------------
-// L1–L5: the layout invariants (§5.5)
+// L1–L5: the layout invariants (§1.1, §5.5)
 // ---------------------------------------------------------------------------
 
 export type LayoutInvariant = 'L1' | 'L2' | 'L3' | 'L4' | 'L5';
@@ -651,7 +655,7 @@ export function layoutViolations(text: string, options: FormatterProfile['option
   }
 
   // A `CASE` expression is relative to the text of its clause or block header, unless it starts its line.
-  const contexts = [...clauses, ...headersOf(outline)];
+  const contexts = [...clauses, ...hierarchyClausesOf(outline), ...headersOf(outline)];
   const caseBase = (open: number): number => {
     const own = base(lineIndex[open]);
     if (lines[lineIndex[open]].first === open) return own;
@@ -659,17 +663,22 @@ export function layoutViolations(text: string, options: FormatterProfile['option
     return start < 0 ? own : Math.max(own, base(lineIndex[start]) + UNIT);
   };
 
+  /** The number of blocks around each statement, by its first token. */
+  const depthOf = new Map(outline.statements.map((s) => [s.first, s.depth]));
   for (const b of blocks) {
     if (b.kind === 'case-expression' && options.caseLayout === 'inline') continue; // wrapping alone places it
     const holder = lineIndex[b.open];
     const own = b.kind === 'case-expression' ? caseBase(b.open) : base(holder);
     const partLevel = b.kind === 'if' ? own : own + UNIT;
+    const bodyLevel = b.kind === 'case' ? own + 2 * UNIT : own + UNIT;
     const closed = b.close >= 0 ? b.close : code.length;
     const parts = new Set(b.parts);
     for (const l of linesIn(b.open, closed)) {
       if (code[lines[l].first].text === ')') continue; // placed by L1
       if (parts.has(lines[l].first)) {
         if (column(lines[l]) !== partLevel) report('L3', l, `${code[lines[l].first].text} is not at the level of its block, opened on ${at(holder)}`, b.kind);
+      } else if (depthOf.get(lines[l].first) === b.statement.depth + 1) {
+        if (column(lines[l]) !== bodyLevel) report('L3', l, `a statement at column ${column(lines[l])}, not ${bodyLevel}, in the block opened on ${at(holder)}`, b.kind);
       } else if (column(lines[l]) <= own) report('L3', l, `not deeper than ${at(holder)}, which opens the block around it`, b.kind);
     }
     const last = b.close >= 0 ? lineIndex[b.close] : holder;
@@ -779,6 +788,15 @@ function clausesOf(outline: DrillOutline): [number, number][] {
   return out;
 }
 
+/** The clauses of the `HIERARCHY*` functions as `[first token, first token of what follows]` (sql-formatting.md §4.2, `hier`). */
+function hierarchyClausesOf({ code, pairs, paren }: DrillOutline): [number, number][] {
+  return [...pairs].flatMap(([open, close]) => {
+    if (!HIERARCHY_CLAUSE_FUNCTIONS.has(code[open - 1]?.text)) return [];
+    const starts = code.flatMap((t, i) => (paren[i] === open && HIERARCHY_CLAUSE_STARTERS.has(t.text) ? [i] : []));
+    return starts.map((s, k): [number, number] => [s, starts[k + 1] ?? close]);
+  });
+}
+
 function clauseStarts(direct: readonly number[], code: readonly DrillToken[], inCase: readonly boolean[], statement: boolean): number[] {
   const verb = code[direct[0]]?.text ?? '';
   // privileges and grantees; the clauses of a structured filter (sql-formatting.md §6.3, sql-sqlscript.md §6)
@@ -809,7 +827,7 @@ function clauseStarts(direct: readonly number[], code: readonly DrillToken[], in
     else if (SET_OPERATORS.has(word) && query) {
       query = false;
       start(i, word);
-    } else if (JOIN_WORDS.has(word) && /^(?:FROM|JOIN)$/.test(clause) && !JOIN_PHRASE_WORDS.has(previous) && next !== '(') start(i, 'JOIN');
+    } else if (JOIN_WORDS.has(word) && /^(?:FROM|JOIN)$/.test(clause) && !JOIN_PHRASE_WORDS.has(previous) && !(next === '(' && /^(?:LEFT|RIGHT)$/.test(word))) start(i, 'JOIN');
     else if (!statement) return;
     else if (word === 'VALUES' && /^(?:INSERT|UPSERT|REPLACE)$/.test(verb)) start(i, word);
     else if (word === 'SET' && verb === 'UPDATE' && clause === '') start(i, word);
@@ -854,4 +872,17 @@ function breakPoints(tokens: readonly DrillToken[], code: readonly DrillToken[],
 /** The violations of `input` formatted under `profile`. */
 export function layoutViolationsOf(input: DrillInput, profile: FormatterProfile): LayoutViolation[] {
   return layoutViolations(formatDocument(input.languageId, input.text, profile.options), profile.options);
+}
+
+/** The violations of `input` under every profile, one line each with the profiles that have it. */
+export function layoutProblems(input: DrillInput): string[] {
+  const found = new Map<string, string[]>();
+  for (const profile of DRILL_PROFILES) {
+    for (const v of layoutViolationsOf(input, profile)) {
+      const problem = `line ${v.line}: ${v.detail}`;
+      const key = `${v.invariant} ${problem}`;
+      found.set(key, [...(found.get(key) ?? []), profile.name]);
+    }
+  }
+  return [...found].map(([key, profiles]) => `layout ${key.slice(0, 2)} [${profiles.join(', ')}] ${key.slice(3)}`);
 }
