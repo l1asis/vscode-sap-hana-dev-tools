@@ -377,6 +377,16 @@ interface FillToken {
   readonly priority: number;
 }
 
+/** What the token does to the parenthesis depth. */
+const parenthesis = (text: string): number => (text === '(' || text === '[' ? 1 : text === ')' || text === ']' ? -1 : 0);
+
+/** Keeps `open`, an entry for each open parenthesis: `indent`, that of the line that holds it. */
+function trackOpen(open: string[], text: string, indent: string): void {
+  const change = parenthesis(text);
+  if (change > 0) open.push(indent);
+  else if (change < 0) open.pop();
+}
+
 /** `true` when an operator after `t` is binary, as the formatter reads it. */
 function valueLike(t: Token | undefined): boolean {
   if (!t) return false;
@@ -439,20 +449,32 @@ function fill(
     add(t, text.slice(prevEnd, t.start));
     prevEnd = t.end;
   }
-  // the depth at the start of the part: the parentheses open since the start of the line of `SELECT`
+  // The line that the formatter wraps starts at `SELECT`, or at the last line before the item that starts with the `END`
+  // of a `CASE` or a `)`; `base` is what its continuation lines are relative to.
+  const clauseColumn = clauseBase(text, code, select, listEnd, options);
+  let wrapped = code[select].end;
+  let base = clauseColumn;
+  for (const t of code) {
+    if (t.start < wrapped || t.start >= itemStart || !(t.text === ')' || (t.type === 'word' && up(t) === 'END')) || !startsLine(text, t.start)) continue;
+    wrapped = t.start;
+    base = columnOf(text, t.start);
+  }
+  const wrappedLine = lineOf(text, wrapped);
+  // the parentheses open at the start of the part, each as the indent of the line that holds it
+  const openBefore: string[] = [];
   let depth = 0;
-  const tracksDepth = (t: Token): void => {
-    if (t.text === '(' || t.text === '[') depth++;
-    else if (t.text === ')' || t.text === ']') depth--;
-  };
-  for (const t of code) if (t.start >= selectLine && t.end <= lineStart) tracksDepth(t);
+  for (const t of code) {
+    if (t.start < wrapped || t.end > lineStart) continue;
+    depth += parenthesis(t.text);
+    const line = lineOf(text, t.start);
+    trackOpen(openBefore, t.text, line === wrappedLine ? base : (/^[ \t]*/.exec(text.slice(line))?.[0] ?? ''));
+  }
   const tokens: FillToken[] = [];
   let from = 0;
   if (onSelectLine) {
     // the text up to `SELECT` is one token, so that it stays as it is, and no break goes before it
     const selectAt = pieces.findIndex((p) => p.token.start === code[select].start && p.token.text === code[select].text);
     if (selectAt < 0) return null;
-    pieces.slice(0, selectAt + 1).forEach((p) => tracksDepth(p.token));
     tokens.push({ text: text.slice(lineStart + lead.length, code[select].end), space: false, depth: 0, priority: 0 });
     from = selectAt + 1;
   }
@@ -470,15 +492,25 @@ function fill(
     else if (t.type === 'op' && WRAP_BINARY.has(t.text) && valueLike(before)) priority = 3;
     if (word === 'BETWEEN') between.set(depth, (between.get(depth) ?? 0) + 1);
     tokens.push({ text: t.text, space, depth, priority });
-    tracksDepth(t);
+    depth += parenthesis(t.text);
   }
 
   // cut greedily, as the formatter does
   const max = options.maxLineLength;
-  const base = clauseBase(text, code, select, listEnd, options);
-  // a line that starts with the `END` of a `CASE` or a `)` continues one unit deeper than itself
-  const closes = !onSelectLine && pieces.length > 0 && (pieces[0].token.text === ')' || (pieces[0].token.type === 'word' && up(pieces[0].token) === 'END'));
-  const indent = (closes ? lead : base) + options.indentUnit;
+  /** The indent of each line. What is nested on the line of `SELECT` is relative to `base`. */
+  const indents: string[] = [lineStart === wrappedLine ? base : lead];
+  /** The indent of a line that starts at token `next`, after the lines so far (`sql-formatting.md` §4.6). */
+  const indentAt = (next: number): string => {
+    const open = [...openBefore];
+    let s = 0;
+    for (let j = 0; j < next; j++) {
+      if (starts[s + 1] === j) s++;
+      trackOpen(open, tokens[j].text, indents[s]);
+    }
+    const byDepth = base + options.indentUnit.repeat(1 + open.length);
+    const inside = (open[open.length - 1] ?? base) + options.indentUnit;
+    return inside.length > byDepth.length ? inside : byDepth;
+  };
   const w = (j: number, starts: boolean): number => (starts ? 0 : tokens[j].space ? 1 : 0) + tokens[j].text.length;
   const starts: number[] = [0];
   let segStart = 0;
@@ -501,7 +533,9 @@ function fill(
         segW += width;
         break;
       }
+      const indent = indentAt(best);
       starts.push(best);
+      indents.push(indent);
       segStart = best;
       segW = widthOf(indent, options);
       for (let m = segStart; m < j; m++) segW += w(m, m === segStart);
@@ -510,7 +544,7 @@ function fill(
   starts.push(tokens.length);
   const lines: string[] = [];
   for (let s = 0; s + 1 < starts.length; s++) {
-    let line = s === 0 ? lead : indent;
+    let line = s === 0 ? lead : indents[s];
     for (let j = starts[s]; j < starts[s + 1]; j++) line += (j === starts[s] ? '' : tokens[j].space ? ' ' : '') + tokens[j].text;
     lines.push(line.replace(/\s+$/, ''));
   }
@@ -520,7 +554,7 @@ function fill(
   const next = all.find((t) => t.start >= listStop);
   if (next && !isComment(next) && ![',', ')', ';'].includes(next.text) && !/\n/.test(text.slice(listStop, next.start))) {
     to = next.start;
-    newText += options.eol + base;
+    newText += options.eol + clauseColumn;
   }
   return trimmed(text, { start: lineStart, end: to, newText });
 }

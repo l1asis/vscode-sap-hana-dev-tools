@@ -47,6 +47,19 @@ interface BaseLayoutToken {
   noBreak?: boolean;
   /** Clause keyword or option word of a `HIERARCHY*( ... )` call. */
   hier?: boolean;
+  /** A `(` or the `CASE` of an expression: what the lines inside it are placed from. */
+  opener?: Opener;
+}
+
+/**
+ * A `(` or the `CASE` of an expression. The layout places the lines inside it from the base of its line. When the
+ * wrap moves it to a continuation line, they move with it (`sql-formatting.md` §4.6).
+ */
+interface Opener {
+  /** The level its closer is laid out at, relative to the base of its line: 1 for a `CASE` on a clause line (§6.4). */
+  rise: number;
+  /** Set by the render pass: the levels that the lines inside it move by. */
+  shift: number;
 }
 
 export interface LayoutWordToken extends BaseLayoutToken {
@@ -104,6 +117,8 @@ interface ListContainer {
   ctx: ListContext;
   /** The lines after this one follow a `CASE` that is laid out from `itemLevel` already (§6.4). */
   settledAfter: Line | null;
+  /** That `CASE`. */
+  settledBy: Opener | null;
 }
 
 type StatementKind =
@@ -145,6 +160,8 @@ interface BlockState {
   kind: BlockKind;
   level: number;
   frame: Frame | null;
+  /** The `CASE` of an expression. */
+  opener?: Opener;
   hdrOpen?: boolean;
   hdiRoot?: boolean;
 }
@@ -179,8 +196,10 @@ class Line {
   contPad: number | null;
   /** Rendered onto the end of the previous line, unindented: a routine body after `BEGIN` or `END` after it (§9.1). */
   glue: boolean;
+  /** The `(` or `CASE` that the line is inside of, or that its first token closes. */
+  readonly opener: Opener | null;
 
-  constructor(level: number, pad = 0) {
+  constructor(level: number, pad = 0, opener: Opener | null = null) {
     this.level = level;
     this.toks = [];
     this.blank = 0;
@@ -191,6 +210,7 @@ class Line {
     this.baseShift = 0;
     this.contPad = null;
     this.glue = false;
+    this.opener = opener;
   }
 
   get base(): number {
@@ -211,8 +231,10 @@ class Frame {
   hierClause: string;
   /** Extra spaces for every line created in this frame (`embeddedQueryLayout: aligned`). */
   pad: number;
+  /** The `(` of the frame. */
+  readonly opener: Opener | null;
 
-  constructor(type: FrameType, level: number, closeLevel?: number, pad = 0) {
+  constructor(type: FrameType, level: number, closeLevel?: number, pad = 0, opener: Opener | null = null) {
     this.type = type; // stmt | sub | list | plain
     this.level = level; // indent of clause-start lines
     this.lineLevel = level; // indent of the next line created in this frame
@@ -224,6 +246,7 @@ class Frame {
     this.afterSetOp = false;
     this.hierClause = ''; // current clause keyword of a `hier` frame
     this.pad = pad;
+    this.opener = opener;
   }
 }
 
@@ -239,6 +262,8 @@ class Layout {
   private readonly lines: Line[];
   private cur: Line | null;
   private nextLevel: number | null;
+  /** The opener of the next line, when its first token closes one that is no longer open by then. */
+  private nextOpener: Opener | null = null;
   private nextBlank: number;
   private readonly blocks: BlockState[];
   private frames: Frame[];
@@ -303,9 +328,17 @@ class Layout {
     return tok && tok.type === 'word' ? tok.text.toUpperCase() : '';
   }
 
-  breakLine(level?: number): void {
+  breakLine(level?: number, opener: Opener | null = null): void {
     if (this.cur && this.cur.toks.length) this.cur = null;
     if (level !== undefined) this.nextLevel = level;
+    this.nextOpener = opener;
+  }
+
+  /** The innermost `(` or `CASE` expression that is open. */
+  openerHere(): Opener | null {
+    const f = this.top();
+    const b = this.blocks[this.blocks.length - 1];
+    return (b && b.kind === 'caseexpr' && b.frame === f && b.opener) || (f ? f.opener : null);
   }
 
   // ---- token conversion & spacing ----------------------------------------
@@ -474,10 +507,11 @@ class Layout {
     const f = this.top();
     if (!this.cur) {
       const level = this.nextLevel !== null ? this.nextLevel : f ? f.lineLevel : this.level;
-      this.cur = new Line(level, f ? f.pad : 0);
+      this.cur = new Line(level, f ? f.pad : 0, this.nextOpener ?? this.openerHere());
       this.cur.blank = this.nextBlank;
       this.nextBlank = 0;
       this.nextLevel = null;
+      this.nextOpener = null;
       if (this.glueNext) {
         this.cur.glue = true;
         this.cur.blank = 0;
@@ -626,7 +660,7 @@ class Layout {
 
   openCont(f: Frame, ctx: ListContext, itemLevel: number): void {
     if (!this.cur) return;
-    f.cont = { line: this.cur, idx: this.cur.toks.length, broken: false, itemLevel, ctx, settledAfter: null };
+    f.cont = { line: this.cur, idx: this.cur.toks.length, broken: false, itemLevel, ctx, settledAfter: null, settledBy: null };
   }
 
   splitList(f: Frame, c: ListContainer): void {
@@ -638,7 +672,7 @@ class Layout {
       if (this.cur === line) { this.cur = null; this.nextLevel = c.itemLevel; }
       return;
     }
-    const nl = new Line(c.itemLevel, f.pad);
+    const nl = new Line(c.itemLevel, f.pad, f.opener);
     nl.toks = tail;
     const idx = this.lines.indexOf(line);
     this.lines.splice(idx + 1, 0, nl);
@@ -649,6 +683,7 @@ class Layout {
     // that is laid out from the item level
     const delta = c.itemLevel - line.base;
     const last = c.settledAfter ? this.lines.indexOf(c.settledAfter) : this.lines.length - 1;
+    if (c.settledBy) c.settledBy.rise = Math.max(0, c.settledBy.rise - delta);
     if (delta !== 0) {
       for (let k = idx + 2; k <= last; k++) this.lines[k].level += delta;
       if (this.nextLevel !== null && !c.settledAfter) this.nextLevel += delta;
@@ -717,14 +752,15 @@ class Layout {
     const f = this.top()!;
     const nx = this.nextCode(i);
     const nup = this.upOf(nx);
-    const tk: LayoutSimpleToken = { t: '(', k: 'punct', srcSp: tok.wsBefore };
+    const opener: Opener = { rise: 0, shift: 0 };
+    const tk: LayoutSimpleToken = { t: '(', k: 'punct', srcSp: tok.wsBefore, opener };
 
     // `HIERARCHY*(`: one clause per line, one level deeper than the call (sql-sqlscript.md §4.5)
     const p = this.prevCode;
     if (p && p.k === 'word' && p.cls === 'function' && K.HIERARCHY_CLAUSE_FUNCTIONS.has(p.up)) {
       this.push(tk);
       const base = this.cur!.base;
-      const hf = new Frame('hier', base + 1, base, f.pad);
+      const hf = new Frame('hier', base + 1, base, f.pad, opener);
       this.frames.push(hf);
       this.breakLine(hf.level);
       return;
@@ -733,7 +769,7 @@ class Layout {
     if (nup === 'SELECT' || nup === 'WITH') {
       this.push(tk);
       const base = this.cur!.base;
-      const sf = new Frame('sub', base + 1, base, f.pad);
+      const sf = new Frame('sub', base + 1, base, f.pad, opener);
       this.frames.push(sf);
       this.breakLine(sf.level);
       return;
@@ -744,7 +780,7 @@ class Layout {
       tk.forceSpace = this.o.spaceBeforeListParenthesis;
       this.push(tk);
       const base = this.cur!.base;
-      const lf = new Frame('list', f.level, base, f.pad);
+      const lf = new Frame('list', f.level, base, f.pad, opener);
       lf.lineLevel = base + 1;
       this.frames.push(lf);
       this.openCont(lf, ctx, base + 1);
@@ -752,7 +788,7 @@ class Layout {
     }
     if (ctx) tk.forceSpace = this.o.spaceBeforeListParenthesis;
     this.push(tk);
-    this.frames.push(new Frame('plain', f.level, this.cur!.base, f.pad));
+    this.frames.push(new Frame('plain', f.level, this.cur!.base, f.pad, opener));
     const pf = this.top()!;
     pf.lineLevel = f.lineLevel;
   }
@@ -761,7 +797,8 @@ class Layout {
     const tk: LayoutSimpleToken = { t: ')', k: 'punct', srcSp: false };
     if (this.frames.length > 1) {
       const f = this.frames.pop()!;
-      if (f.type === 'sub' || f.type === 'hier' || (f.type === 'list' && f.cont && f.cont.broken)) this.breakLine(f.closeLevel);
+      if (f.type === 'sub' || f.type === 'hier' || (f.type === 'list' && f.cont && f.cont.broken)) this.breakLine(f.closeLevel, f.opener);
+      else if (!this.cur) this.nextOpener = f.opener; // after a line comment
     }
     this.push(tk);
   }
@@ -801,7 +838,7 @@ class Layout {
         level = this.nextLevel !== null ? this.nextLevel : f ? f.lineLevel : this.level;
         pad = f ? f.pad : 0;
       }
-      const line = new Line(level, pad);
+      const line = new Line(level, pad, this.nextOpener ?? this.openerHere());
       line.kind = 'comment';
       line.blank = this.nextBlank;
       this.nextBlank = 0;
@@ -810,6 +847,7 @@ class Layout {
       line.toks.push(tk);
       this.cur = null;
       this.nextLevel = null;
+      this.nextOpener = null;
       return;
     }
 
@@ -985,7 +1023,11 @@ class Layout {
           this.blocks.push({ kind: 'casestmt', level: this.level, hdrOpen: true, frame: f });
           st.kind = 'casehdr';
         } else {
-          this.blocks.push({ kind: 'caseexpr', level: this.caseLevel(f, st), frame: f });
+          const opener: Opener = { rise: 0, shift: 0 };
+          const level = this.caseLevel(f, st, opener);
+          this.emit(tok, i).opener = opener;
+          this.blocks.push({ kind: 'caseexpr', level, frame: f, opener });
+          return 0;
         }
         break;
 
@@ -1193,7 +1235,7 @@ class Layout {
    * The level of the `END` of a `CASE` expression (§6.4): the base of the line that holds the `CASE`, but at least
    * the level at which its clause or block header continues, unless the `CASE` starts the line.
    */
-  caseLevel(f: Frame, st: StatementState): number {
+  caseLevel(f: Frame, st: StatementState, opener: Opener): number {
     if (!this.cur) return f.lineLevel;
     const base = this.cur.base;
     if (this.o.caseLayout !== 'multiline') return base;
@@ -1203,10 +1245,14 @@ class Layout {
     const header = outer.type === 'hier' || (outer.type === 'stmt' && (st.kind === 'cond' || st.kind === 'casehdr'));
     const level = header ? outer.level + 1 : outer.lineLevel;
     if (level <= base) return base;
+    opener.rise = level - base;
     // a list that breaks later moves its first item to this level: the lines of the `CASE` are there already
     for (; k < this.frames.length; k++) {
       const c = this.frames[k].cont;
-      if (c && !c.broken && !c.settledAfter) c.settledAfter = this.cur;
+      if (c && !c.broken && !c.settledAfter) {
+        c.settledAfter = this.cur;
+        c.settledBy = opener;
+      }
     }
     return level;
   }
@@ -1242,7 +1288,7 @@ class Layout {
 
     if (topBlock && topBlock.kind === 'caseexpr') {
       this.blocks.pop();
-      if (this.o.caseLayout === 'multiline') this.breakLine(topBlock.level);
+      if (this.o.caseLayout === 'multiline') this.breakLine(topBlock.level, topBlock.opener);
       this.emit(tok, i);
       return 0;
     }
@@ -1572,6 +1618,9 @@ function render(lines: readonly Line[], o: ResolvedFormatterOptions): string[] {
   const widthOf = (level: number): number => Math.max(0, level) * o.indentWidth;
   const out: string[] = [];
 
+  // a line is rendered after the one that holds its opener, so `shift` is set by then
+  const shiftOf = (line: Line): number => line.opener?.shift ?? 0;
+
   lines.forEach((line, idx) => {
     if (idx > 0) for (let k = 0; k < line.blank; k++) out.push('');
 
@@ -1584,7 +1633,7 @@ function render(lines: readonly Line[], o: ResolvedFormatterOptions): string[] {
 
     if (line.kind === 'comment') {
       const tk = line.toks[0];
-      const ind = indentOf(line.level) + ' '.repeat(line.pad);
+      const ind = indentOf(line.level + shiftOf(line)) + ' '.repeat(line.pad);
       if (!tk.multi) { out.push(ind + tk.t); return; }
       const parts = tk.t.split('\n');
       const rest = parts.slice(1);
@@ -1602,16 +1651,18 @@ function render(lines: readonly Line[], o: ResolvedFormatterOptions): string[] {
   function renderCode(line: Line): void {
     const toks = line.toks;
     if (!toks.length) return;
-    let firstIndent = indentOf(line.level) + ' '.repeat(line.pad);
+    const shift = shiftOf(line);
+    const level = line.level + shift;
+    const base = line.base + shift;
+    let firstIndent = indentOf(level) + ' '.repeat(line.pad);
     let outdent = 0;
     if (line.hang) {
-      if (!o.useTabs && ((o.indentWidth >= 2 && line.level > 0) || line.pad >= 2)) {
+      if (!o.useTabs && ((o.indentWidth >= 2 && level > 0) || line.pad >= 2)) {
         firstIndent = firstIndent.slice(0, -2);
         outdent = 2;
       }
     }
     const contPad = line.contPad ?? line.pad;
-    const contIndent = indentOf(line.base + 1) + ' '.repeat(contPad);
     const max = o.maxLineLength;
 
     // text pieces
@@ -1642,9 +1693,21 @@ function render(lines: readonly Line[], o: ResolvedFormatterOptions): string[] {
     }
 
     const starts: number[] = [0];
+    /** The level of each rendered line. What is nested on the first one is relative to the base. */
+    const levels: number[] = [base];
+    /** The level of a line that starts at token `next`, after the rendered lines so far (§4.6). */
+    const continuationLevel = (next: number): number => {
+      const open: number[] = []; // for each open parenthesis, the level of the rendered line that holds it
+      let s = 0;
+      for (let j = 0; j < next; j++) {
+        if (starts[s + 1] === j) s++;
+        if (toks[j].t === '(' || toks[j].t === '[') open.push(levels[s]);
+        else if (toks[j].t === ')' || toks[j].t === ']') open.pop();
+      }
+      return Math.max(base + open.length, open[open.length - 1] ?? base) + 1;
+    };
     let segStart = 0;
-    let segW = widthOf(line.level) + line.pad - outdent;
-    const contW = widthOf(line.base + 1) + contPad;
+    let segW = widthOf(level) + line.pad - outdent;
     if (max > 0) {
       for (let j = 0; j < toks.length; j++) {
         for (;;) {
@@ -1656,9 +1719,11 @@ function render(lines: readonly Line[], o: ResolvedFormatterOptions): string[] {
             if (!best || c.depth < best.depth || (c.depth === best.depth && (c.pr < best.pr || (c.pr === best.pr && c.j > best.j)))) best = c;
           }
           if (!best) { segW += add; break; }
+          const next = continuationLevel(best.j);
           starts.push(best.j);
+          levels.push(next);
           segStart = best.j;
-          segW = contW;
+          segW = widthOf(next) + contPad;
           for (let m = segStart; m < j; m++) segW += w(m, m === segStart);
         }
       }
@@ -1666,8 +1731,14 @@ function render(lines: readonly Line[], o: ResolvedFormatterOptions): string[] {
     starts.push(toks.length);
     for (let s = 0; s < starts.length - 1; s++) {
       let text = '';
-      for (let j = starts[s]; j < starts[s + 1]; j++) text += txt(j, j === starts[s]);
-      out.push(((s === 0 ? firstIndent : contIndent) + text).replace(/\s+$/, ''));
+      for (let j = starts[s]; j < starts[s + 1]; j++) {
+        text += txt(j, j === starts[s]);
+        const { opener } = toks[j];
+        // on a continuation line, the closer goes to the indent of that line, and what is inside moves with it
+        if (opener) opener.shift = shift + (s === 0 ? 0 : levels[s] - base - opener.rise);
+      }
+      const indent = s === 0 ? firstIndent : indentOf(levels[s]) + ' '.repeat(contPad);
+      out.push((indent + text).replace(/\s+$/, ''));
     }
   }
 

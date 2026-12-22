@@ -80,7 +80,8 @@ function layout(text: string, call: SqlScriptCall, parameters: readonly CalleePa
   if (options.maxLineLength <= 0 || !oneLine || !plainGaps) return edits;
 
   const width = (s: string): number => widthOf(s, options);
-  const indent = /^[ \t]*/.exec(text.slice(lineStart))![0] + options.indentUnit;
+  // a continuation line, one level deeper for the parenthesis of the call (`sql-formatting.md` §4.6)
+  const indent = /^[ \t]*/.exec(text.slice(lineStart))![0] + options.indentUnit.repeat(2);
   let column = width(text.slice(lineStart, values[0].start));
   values.forEach((v, i) => {
     // what stays on the line of the value: its `,`, or the `)` and `;` that end the call
