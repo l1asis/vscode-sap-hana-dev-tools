@@ -1393,3 +1393,41 @@ test('no blank line between CASE and its first WHEN, whatever blankLinesBetweenS
   assert.match(f(src(' '), edges), /CASE :n\n {8}WHEN 1/);
   assert.match(f(src('\n\n'), edges), /CASE :n\n\n {8}WHEN 1/);
 });
+
+test('trailingSemicolon: add adds nothing after an unclosed literal, comment or format-off region (sql-formatting.md §8.3)', () => {
+  const add = { trailingSemicolon: 'add' } as const;
+  for (const open of ["'abc", "N'abc", "'", "'a''", "'''", '"abc', '"a""', '/* why', '/*/', '/* a\n   b']) {
+    const out = f(`select a, ${open}`, add);
+    assert.ok(out.endsWith(`${open}\n`), out);
+    for (const opts of [add, {}, { ...add, maxLineLength: 20 }] as const) {
+      const once = f(`select a, ${open}\n\n`, opts);
+      assert.strictEqual(f(once, opts), once);
+    }
+  }
+  for (const src of ['select 1\nfrom t\n-- hanasql-format off\nfoo   bar', 'select 1\nfrom t\n-- hanasql-format off', "select 1\nfrom t\n-- hanasql-format off\n'-- hanasql-format on"]) {
+    const out = f(src, add);
+    assert.strictEqual(out, src.replace('select 1\nfrom', 'SELECT 1\nFROM') + '\n');
+    assert.strictEqual(f(out, add), out);
+  }
+  // Negative: closed ones, also with doubled quotes, still get their `;`
+  for (const closed of ["'abc'", "''", "''''", "'a'''", "N'a'", '"abc"', '"a"""']) {
+    const out = f(`select a, ${closed}`, add);
+    assert.ok(out.endsWith(`${closed};\n`), out);
+    assert.strictEqual(f(out, add), out);
+  }
+  assert.match(f('select 1 /* why */', add), /;/);
+  assert.match(f('select 1\n-- hanasql-format off\nfoo\n-- hanasql-format on', add), /on\n *;\n$/);
+});
+
+test('an unclosed block comment does not grow, an unclosed quoted identifier keeps its last character', () => {
+  assert.strictEqual(f('select 1 from t;\n\n/* why\n\n'), 'SELECT 1\nFROM t;\n\n/* why\n');
+  assert.strictEqual(f('select "ABCD', { identifierQuotes: 'removeUnnecessary' }), 'SELECT "ABCD\n');
+  assert.strictEqual(f('select "ABCD"', { identifierQuotes: 'removeUnnecessary' }), f('select ABCD'));
+});
+
+test('trailingSemicolon: add cases END as a keyword after a statement that ends with a dot', () => {
+  const add = { trailingSemicolon: 'add' } as const;
+  const out = f('begin\n    ...\nend', add);
+  assert.strictEqual(out, 'BEGIN\n    ...;\nEND;\n');
+  assert.strictEqual(f(out, add), out);
+});
