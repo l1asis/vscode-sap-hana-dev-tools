@@ -162,6 +162,25 @@ test('inlay hints name the parameters of a procedure of a closed file', async ()
   }
 });
 
+test('Name the arguments is the preferred QuickFix of HANA-PERF-018 and a refactor elsewhere, over a closed file', async () => {
+  const doc = await sqlDocument('CALL P_LOAD(1, ?);\nDO BEGIN\n  DECLARE LV NVARCHAR(10);\n  CALL P_LOAD(1, LV);\nEND;');
+  const actionsAt = async (line: number, character: number, kind?: string): Promise<vscode.CodeAction[]> => {
+    const range = new vscode.Range(line, character, line, character);
+    const found = await vscode.commands.executeCommand<vscode.CodeAction[]>('vscode.executeCodeActionProvider', doc.uri, range, kind);
+    return found.filter((a) => a.title === 'Name the arguments');
+  };
+  const summary = (actions: readonly vscode.CodeAction[]): unknown[] => actions.map((a) => [a.kind?.value, a.isPreferred ?? false]);
+  const fix = await eventually(async () => {
+    const found = await actionsAt(3, 8);
+    assert.deepEqual(summary(found), [[vscode.CodeActionKind.QuickFix.value, true]]);
+    return found[0];
+  });
+  assert.deepEqual(summary(await actionsAt(0, 0)), [[vscode.CodeActionKind.RefactorRewrite.value, false]]);
+  assert.deepEqual(summary(await actionsAt(3, 8, vscode.CodeActionKind.RefactorRewrite.value)), [[vscode.CodeActionKind.RefactorRewrite.value, false]]);
+  assert.ok(fix.edit && (await vscode.workspace.applyEdit(fix.edit)));
+  assert.equal(doc.lineAt(3).text, '  CALL P_LOAD(IV_ORDER => 1, EV_STATUS => LV);');
+});
+
 test('in artifact files, Go to Definition, hover and completion reach the table of a closed file', async () => {
   // documents that are no files, so they add nothing to the index; no case before opens INVOICES.hdbtable
   const service = await vscode.workspace.openTextDocument({ language: 'xsodata', content: 'service {\n  "INVOICES" as "Invoices";\n}\n' });
