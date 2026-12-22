@@ -851,7 +851,7 @@ END;
 - **Facts from the sources:** a read is written `:<name>` and a write `<name>`; quoted names read as `:"<name>"`. Inside a SQL statement, a bare name is taken for a column when the statement's tables have a column of that name. In a `CALL` argument list the `:` tells inputs (`:<name>`) from outputs (`<name>`). A table variable in `FROM` is `:<name>`.
 - **Severity:** by context, below. **SAP Code Analyzer ID:** none.
 - **Setting:** `hanasql.analyze.variableColon` (`AnalyzerOptions.variableColon`): `off`, `sql` (default), `all`. The rule runs with the performance rules (`hanasql.analyze.performance`).
-- **Routines checked:** every routine the SQLScript resolver reads (`sql-intellisense.md` §8.1): procedures, functions, triggers, library members, `DO` blocks. Symbols: parameters, header declarations, variables, cursor parameters, loop variables, implicit table variables, transition rows and tables, library variables. Cursors and conditions are named without `:` and never reported.
+- **Routines checked:** every routine the SQLScript resolver reads (`sql-intellisense.md` §8.1): procedures, functions, triggers, library members, `DO` blocks, and the block of an `SQL FUNCTION`, in a routine or in a query outside one. Symbols: parameters, header declarations, variables, cursor parameters, loop variables, implicit table variables, transition rows and tables, library variables. Cursors and conditions are named without `:` and never reported.
 - **AST / Lexical Trigger:** the occurrences of `sql-intellisense.md` §8.3 that are written without `:`:
 
 | Mode | Context | Severity | QuickFix preferred | Message |
