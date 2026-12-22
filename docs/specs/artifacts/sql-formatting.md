@@ -519,6 +519,8 @@ The layout applies to every clause of the query: `WITH` CTEs and their `,`, the 
 - `procedureHeaderOnSeparateLines`: `LANGUAGE`, `SQL SECURITY`, `DEFAULT SCHEMA`, `READS SQL DATA`, `MODIFIES SQL DATA`, `DETERMINISTIC`, `RETURNS`, `AS` each start a line at `L`. Not inside the parameter list. `DEFAULT` only before `SCHEMA`, `SQL` only before `SECURITY` and not after `READS` / `MODIFIES`.
 - `RETURNS TABLE (...)`: `columnDefinitions` list.
 - `USING <lib> AS <alias>;` between `AS` and `BEGIN` is its own statement at `L`.
+- Declarations of variables and cursors between `AS` and `BEGIN` (`sql-sqlscript.md` §4.1) each start a line at `L + 1`.
+- `AS HEADER ONLY` and `AS HEADER ONLY ON INVALID` stay on one line. They are no declaration: `BEGIN` ... `END` after `ON INVALID` is laid out as after a plain `AS`. `HEADER` without `ONLY` after it is the name of a variable.
 - `beginOnNewLine`: `BEGIN` starts a line. `false`: it stays after `AS`. `DO BEGIN` always stays together.
 
 ```sql
@@ -534,6 +536,16 @@ AS
 BEGIN
     b = :a;
 END
+```
+
+```sql
+CREATE FUNCTION list_rates
+RETURNS TABLE (rate INTEGER)
+AS HEADER ONLY ON INVALID
+BEGIN
+    RETURN SELECT rate
+        FROM rates;
+END;
 ```
 
 ### 6.2 Blocks
@@ -568,6 +580,21 @@ BEGIN
         ELSE
             x = 3;
     END CASE;
+END
+```
+
+**`BEGIN` inside a query:** the `BEGIN` of `FROM SQL FUNCTION ... BEGIN` (SAP HANA SQLScript Reference for SAP HANA Platform, "SQL Embedded Function") starts a line at the clause level (`beginOnNewLine`), also after a comment. A comment on its own line before it is at that level too. In an embedded query (§5.1) this level is deeper than `L`. The body is one level deeper than the line that holds the `BEGIN`, and `END` is at the level of that line, with the clauses that follow it. With `embeddedQueryLayout: aligned` all of them keep the column of the query. The next statement is at `L` again. The same holds for an `SQL FUNCTION` inside the body of another one.
+
+```sql
+BEGIN
+    lt = SELECT a
+        FROM SQL FUNCTION RETURNS TABLE (a INTEGER)
+        BEGIN
+            RETURN SELECT 1 AS a
+                FROM dummy;
+        END
+        WHERE a > 0;
+    n = 1;
 END
 ```
 
