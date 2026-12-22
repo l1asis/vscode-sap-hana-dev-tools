@@ -1,0 +1,9 @@
+// HANA-LINT-417: a length and a precision outside the limits of their types, in a Classic table.
+table.schemaName = "LOGISTICS";
+table.tableType = COLUMNSTORE;
+table.columns = [
+  {name = "LABEL_ID"; sqlType = INTEGER; nullable = false;},
+  {name = "LABEL_TEXT"; sqlType = NVARCHAR; length = 5001;},
+  {name = "WIDTH_CM"; sqlType = DECIMAL; precision = 39; scale = 2;}
+];
+table.primaryKey.pkcolumns = ["LABEL_ID"];
