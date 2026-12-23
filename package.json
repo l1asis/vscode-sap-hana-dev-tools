@@ -3179,7 +3179,7 @@
         "hanasql.sql.updateReferencesOnFileRename": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "When a file or folder is renamed or moved in the Explorer, change the references that follow its name: the names of XS Classic tables, structures, views and sequences, which come from their file and folder, and the entries of XS Classic roles and OData services that name a file. VS Code asks before it makes the changes and can show a preview. Needs `#hanasql.sql.workspaceIndex#`."
+          "markdownDescription": "When a file or folder is renamed or moved in the Explorer, change the references that follow its name: the names of XS Classic tables, structures, views and sequences, which come from their file and folder, the names of calculation views together with their `id`, and the entries of XS Classic roles and OData services that name a file. VS Code asks before it makes the changes and can show a preview. Needs `#hanasql.sql.workspaceIndex#`."
         },
         "hanasql.diagram.lines": {
           "type": "string",

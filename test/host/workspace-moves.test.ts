@@ -102,14 +102,16 @@ test('a file cut and pasted in the Explorer changes the package in a closed read
 
 test('hanasql.sql.updateReferencesOnFileRename false leaves the references', async () => {
   const config = vscode.workspace.getConfiguration('hanasql');
-  await withFiles({ 'demo/CARTS.hdbtable': TABLE, 'demo/a.sql': 'SELECT * FROM "demo::CARTS";\n' }, async () => {
+  const view = '<Calculation:scenario id="a::CV"/>\n';
+  await withFiles({ 'demo/CARTS.hdbtable': TABLE, 'demo/CV.hdbcalculationview': view, 'demo/a.sql': 'SELECT * FROM "demo::CARTS";\n' }, async () => {
     await config.update('sql.updateReferencesOnFileRename', false, vscode.ConfigurationTarget.Workspace);
     try {
-      await rename(['demo/CARTS.hdbtable', 'demo/BASKETS.hdbtable']);
+      await rename(['demo/CARTS.hdbtable', 'demo/BASKETS.hdbtable'], ['demo/CV.hdbcalculationview', 'demo/NEW.hdbcalculationview']);
     } finally {
       await config.update('sql.updateReferencesOnFileRename', undefined, vscode.ConfigurationTarget.Workspace);
     }
     assert.equal(await textOf('demo/a.sql'), 'SELECT * FROM "demo::CARTS";\n');
+    assert.equal(await textOf('demo/NEW.hdbcalculationview'), view);
   });
 });
 
@@ -142,5 +144,86 @@ test('Rename Symbol makes the edits of its file rename itself', async () => {
     }
     await rename(['demo/BASKETS.hdbtable', 'demo/TROLLEYS.hdbtable']);
     assert.equal(await textOf('demo/a.sql'), 'SELECT * FROM "demo::TROLLEYS";\n-- note\n');
+  });
+});
+
+const cv = (id: string, body = ''): string => `<Calculation:scenario xmlns:Calculation="http://www.sap.com/ndb/BiModelCalculation.ecore" id="${id}">\n${body}</Calculation:scenario>\n`;
+const readsView = (uri: string): string => cv('TOP', `<dataSources><DataSource id="CV"><resourceUri>${uri}</resourceUri></DataSource></dataSources>\n`);
+
+/** Whether the command `undo` reaches the editor: in a window without the focus it does not even undo a typed text. */
+async function takesUndo(): Promise<boolean> {
+  const editor = await vscode.window.showTextDocument(fileUri('demo/note.txt'));
+  await editor.edit((edit) => edit.insert(new vscode.Position(0, 0), 'x'));
+  await vscode.commands.executeCommand('undo');
+  try {
+    await eventually(() => assert.equal(editor.document.getText(), ''), 1000);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+test('a renamed and moved calculation view of the repository changes its id and closed readers', async () => {
+  await withFiles(
+    {
+      'demo/sales/CV.calculationview': cv('CV'),
+      'demo/shop/AT.hdbtable': TABLE,
+      'demo/TOP.calculationview': readsView('/demo.sales/calculationviews/CV'),
+      'demo/a.sql': 'SELECT * FROM "_SYS_BIC"."demo.sales/CV";\n',
+    },
+    async () => {
+      await rename(['demo/sales/CV.calculationview', 'demo/shop/NEW.calculationview']);
+      assert.ok(!fs.existsSync(fileUri('demo/sales/CV.calculationview').fsPath), 'no edit writes the file at the old place again');
+      assert.equal(await textOf('demo/shop/NEW.calculationview'), cv('NEW'));
+      assert.equal(await textOf('demo/TOP.calculationview'), readsView('/demo.shop/calculationviews/NEW'));
+      assert.equal(await textOf('demo/a.sql'), 'SELECT * FROM "_SYS_BIC"."demo.shop/NEW";\n');
+    }
+  );
+});
+
+test('a renamed calculation view of a container, and one undo for everything', async () => {
+  const files = (name: string): Record<string, string> => ({ 'demo/TOP.hdbcalculationview': readsView(`a::${name}`), 'demo/a.sql': `SELECT * FROM "a::${name}";\n` });
+  await withFiles({ 'demo/CV.hdbcalculationview': cv('a::CV'), 'demo/note.txt': '', ...files('CV') }, async () => {
+    await rename(['demo/CV.hdbcalculationview', 'demo/NEW.hdbcalculationview']);
+    assert.equal(await textOf('demo/NEW.hdbcalculationview'), cv('a::NEW'));
+    for (const [relative, text] of Object.entries(files('NEW'))) assert.equal(await textOf(relative), text);
+    if (!(await takesUndo())) {
+      console.log('skipped - the undo of the rename: the window does not have the focus');
+      return;
+    }
+    await vscode.window.showTextDocument(fileUri('demo/NEW.hdbcalculationview'));
+    await vscode.commands.executeCommand('undo');
+    await eventually(() => assert.ok(fs.existsSync(fileUri('demo/CV.hdbcalculationview').fsPath), 'the file has its old name'));
+    assert.ok(!fs.existsSync(fileUri('demo/NEW.hdbcalculationview').fsPath));
+    assert.equal(await textOf('demo/CV.hdbcalculationview'), cv('a::CV'));
+    for (const [relative, text] of Object.entries(files('CV'))) assert.equal(await textOf(relative), text);
+  });
+});
+
+test('Rename Symbol on a calculation view makes the edits of its file rename itself', async () => {
+  await withFiles({ 'demo/CV.hdbcalculationview': cv('a::CV'), 'demo/a.sql': 'SELECT * FROM "a::CV";\n' }, async () => {
+    const references = sessionObjectReferences()!;
+    const edits: (vscode.WorkspaceEdit | undefined)[] = [];
+    const moveEdits = references.moveEdits.bind(references);
+    references.moveEdits = async (...args) => {
+      const edit = await moveEdits(...args);
+      edits.push(edit);
+      return edit;
+    };
+    try {
+      const doc = await vscode.workspace.openTextDocument(fileUri('demo/a.sql'));
+      const at = doc.positionAt(doc.getText().indexOf('CV') + 1);
+      const given = await vscode.commands.executeCommand<vscode.WorkspaceEdit>('vscode.executeDocumentRenameProvider', doc.uri, at, 'NEW');
+      // the text edits first, as a rename in the editor makes them
+      const edit = new vscode.WorkspaceEdit();
+      for (const [uri, edits] of given.entries()) edit.set(uri, edits);
+      edit.renameFile(fileUri('demo/CV.hdbcalculationview'), fileUri('demo/NEW.hdbcalculationview'));
+      assert.ok(await vscode.workspace.applyEdit(edit));
+      assert.deepEqual(edits, [undefined]);
+      assert.equal(doc.getText(), 'SELECT * FROM "a::NEW";\n');
+      assert.equal(await textOf('demo/NEW.hdbcalculationview'), cv('a::NEW'));
+    } finally {
+      references.moveEdits = moveEdits;
+    }
   });
 });

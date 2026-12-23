@@ -13,7 +13,7 @@ import { SYS_FUNCTIONS } from '../analyzer/function-signatures';
 import { findObjectProp, parseJsonAst, type JsonAstNode, type JsonObjectNode, type JsonPrimitiveNode } from '../analyzer/json-parser';
 import { extractSchemaContent } from '../analyzer/schema-extract';
 import { REPOSITORY_FILE } from '../analyzer/odata';
-import { MODELED_VIEWS, normalizeNamePart, type FileSchemaContent, type IndexedObject, type ObjectReference } from '../analyzer/schema-index';
+import { MODELED_VIEWS, normalizeNamePart, REPOSITORY_SCHEMA, type FileSchemaContent, type IndexedObject, type ObjectReference } from '../analyzer/schema-index';
 import { cdsPath } from '../analyzer/schema-relations';
 import { cdsName, cdsSkipAnnotation, closeOf, isCdsName, isName, libraryMember, lower, readName, splitTop, up } from '../analyzer/schema-tokens';
 import { inOwnQuery, readSqlNames } from '../analyzer/sql-names';
@@ -132,7 +132,10 @@ export type SitePlace =
 export interface ObjectSite {
   readonly ref: ObjectReference;
   readonly written: WrittenName;
-  /** The namespace, where it is written apart from the name: `demo.sales` of the CDS name `demo.sales::ORDERS`. */
+  /**
+   * The namespace, where it is written apart from the name: `demo.sales` of the CDS name `demo.sales::ORDERS` and of
+   * the URI `/demo.sales/calculationviews/CV`.
+   */
   readonly namespace?: WrittenName;
   /** The place of a name in an artifact file. */
   readonly place?: SitePlace;
@@ -667,6 +670,14 @@ function xmlName(text: string, t: SiteRange): { name: string; written: WrittenNa
   };
 }
 
+/** The package of a repository URI `/<package>/calculationviews/<view>` at `t`, which names `ref` `[XSC]`; else nothing. */
+function uriPackage(text: string, t: SiteRange, ref: ObjectReference): { namespace?: WrittenName } {
+  const start = t.start + 1;
+  const end = text.indexOf('/', start);
+  if (ref.schema !== REPOSITORY_SCHEMA || text[t.start] !== '/' || end < 0 || end >= t.end) return {};
+  return { namespace: xmlName(text, { start, end }).written };
+}
+
 /** The SQL that the XML text at `t` writes, and where it lies in the file. */
 function xmlSql(text: string, t: SiteRange): { sql: string; host: Host } {
   let sql = '';
@@ -703,7 +714,14 @@ const MODELED_VIEW_PLACES = {
 function modeledViewSites({ text, languageId }: SiteFile, out: ObjectSite[]): void {
   const { objectNames, sqlTexts } = isModeledViewLanguage(languageId) ? { ...readModeledView(text, languageId), sqlTexts: [] } : readCalculationView(text);
   for (const { kind, target, start, end } of objectNames) {
-    if (target) out.push({ ref: target, written: xmlName(text, { start, end }).written, place: MODELED_VIEW_PLACES[kind], ...(kind === 'targetVariable' ? { using: true as const } : {}) });
+    if (!target) continue;
+    out.push({
+      ref: target,
+      written: xmlName(text, { start, end }).written,
+      ...(kind !== 'columnObject' ? uriPackage(text, { start, end }, target) : {}),
+      place: MODELED_VIEW_PLACES[kind],
+      ...(kind === 'targetVariable' ? { using: true as const } : {}),
+    });
   }
   for (const t of sqlTexts) {
     const { sql, host } = xmlSql(text, t);
@@ -717,9 +735,10 @@ function modeledViewSites({ text, languageId }: SiteFile, out: ObjectSite[]): vo
 function analyticPrivilegeSites({ text }: SiteFile, out: ObjectSite[]): void {
   const walk = (node: XmlElementNode): void => {
     if (node.tagName === 'modelUri' && node.attrMap.get('useWildCards')?.value.trim().toLowerCase() !== 'true') {
-      const { name, written } = xmlName(text, xmlTextOf(text, node));
+      const range = xmlTextOf(text, node);
+      const { name, written } = xmlName(text, range);
       const ref = objectOfUri(name);
-      if (ref) out.push({ ref, written, place: 'model' });
+      if (ref) out.push({ ref, written, ...uriPackage(text, range, ref), place: 'model' });
     }
     node.children.forEach(walk);
   };
