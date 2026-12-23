@@ -371,6 +371,44 @@ test('HANA-LINT-416: without the index, a function of another file is unknown', 
 // Silent cases of §17.2 – §17.4
 // ---------------------------------------------------------------------------
 
+test('HANA-LINT-416: the table of CREATE TABLE IF NOT EXISTS and of CREATE INDEX is no call', () => {
+  const days = (name: string): string => `CREATE FUNCTION ${name} (IN a INTEGER) RETURNS r INTEGER AS BEGIN r = :a; END;`;
+  // A function without a schema, and one in the schema of the qualified table names.
+  for (const [ddl, tables] of [
+    [days('days'), ['days', '"DAYS"', 's.days', '"S"."DAYS"']],
+    [days('s.days'), ['days', '"DAYS"', 's.days', '"S"."DAYS"']],
+  ] as const) {
+    const options = withIndex(indexOf({ 'db/days.sql': ['hanasql', ddl] }));
+    for (const table of tables) {
+      const statements = [
+        `CREATE TABLE IF NOT EXISTS ${table} (a INTEGER, b INTEGER);`,
+        ...['i', 's.i', '"S"."I"', 'db.s.i', 'IF NOT EXISTS i', 'IF NOT EXISTS s.i'].map((index) => `CREATE INDEX ${index} ON ${table} (a, b);`),
+        `CREATE UNIQUE INDEX s.i ON ${table} (a, b);`,
+      ];
+      for (const statement of statements) {
+        assert.deepEqual(findings(statement, 'hanasql', options), [], statement);
+        assert.deepEqual(findings(`PROCEDURE p () AS BEGIN\n  ${statement}\nEND`, 'hdbprocedure', options), [], statement);
+      }
+    }
+  }
+});
+
+test('HANA-LINT-416: a call after the ON of a join or after NOT EXISTS is checked', () => {
+  const options = withIndex(indexOf({ 'src/uf.hdbfunction': ['hdbfunction', 'FUNCTION uf (IN a INTEGER) RETURNS r INTEGER AS BEGIN r = :a; END'] }));
+  const expected = ['2: uf has 1 parameter, and this call passes 2 arguments.'];
+  for (const query of [
+    'SELECT t.a FROM x JOIN t ON uf(1, 2) = t.a',
+    'SELECT t.a FROM x JOIN s.t ON uf(1, 2) = t.a',
+    'SELECT i.a FROM x JOIN s.t AS i ON uf(1, 2) = i.a',
+    'SELECT a FROM x WHERE NOT EXISTS (SELECT 1 FROM y WHERE uf(1, 2) = y.a)',
+  ]) {
+    assert.deepEqual(findings(`${query};`, 'hanasql', options), expected, query);
+    assert.deepEqual(findings(`PROCEDURE p () AS BEGIN\n  lt = ${query};\nEND`, 'hdbprocedure', options), expected, query);
+  }
+  const condition = 'PROCEDURE p () AS BEGIN\n  IF NOT EXISTS (SELECT 1 FROM y WHERE uf(1, 2) = y.a) THEN RETURN; END IF;\nEND';
+  assert.deepEqual(findings(condition, 'hdbprocedure', options), expected);
+});
+
 test('HANA-LINT-416: names that are no call of a user-defined function', () => {
   const index = indexOf({ ...FILES, 'src/days.hdbfunction': ['hdbfunction', 'FUNCTION days (IN a INTEGER) RETURNS r INTEGER AS BEGIN r = :a; END'] });
   const script = [
