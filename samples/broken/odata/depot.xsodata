@@ -1,0 +1,15 @@
+service namespace "acme.depot" {
+  // STATSU is no column of the table: STATUS is
+  "acme.depot::PARCELS" as "Parcels" with ("PARCEL_ID", "DEPOT_ID", "STATSU");
+
+  // the key column needs a property
+  "acme.depot::PARCELS" as "Weights" with ("WEIGHT", "DEPOT_ID");
+
+  // one property list: with or without
+  "acme.depot::PARCELS" as "Open" with ("PARCEL_ID", "STATUS") without ("WEIGHT");
+
+  // the ends list two columns and one
+  association "SameDepot"
+    principal "Parcels"("PARCEL_ID", "DEPOT_ID") multiplicity "1"
+    dependent "Weights"("DEPOT_ID") multiplicity "*";
+}
