@@ -39,7 +39,7 @@ A suffix can therefore not be added or dropped silently: change this file in the
 | G-SQL, G-XSODATA | `docs/specs/grammars/sql-sqlscript.md`, `docs/specs/grammars/xsodata.md` |
 | E1 | `@sap/hdi-deploy@5.7.0` (npm): `README.md`, `lib/content.js`, `lib/zdm/` |
 | E2 | https://help.sap.com/doc/28efe66a0e694712bd81994bcc49522c/2.0.2.0/en-US/Hadoop_Integration.pdf (SAP HANA Platform 2.0 SPS 02): § 1.5.1 _Create a Remote Source_ (Page 11) |
-| E3 | Searched without a hit: SAP Help Portal, SAP Community, GitHub code search, `SAP-archive/hana-shine`, `SAP-samples/xsc-xsa-migration`, `codbex/codbex-kronos`, `@sap/hdi-deploy@5.7.0` |
+| E3 | Searched without a hit: SAP Help Portal, SAP Community, GitHub code search, the file trees of the archived SAP repositories (`EXTERNAL_SOURCES.md` §2), `SAP-archive/hana-shine`, `SAP-samples/xsc-xsa-migration`, `codbex/codbex-kronos`, `@sap/hdi-deploy@5.7.0` |
 | A-HDICONFIG, A-FABRIC, A-VPKG, A-LEGACY, A-VIEWS, A-TARGET | `docs/specs/artifacts/hdiconfig.md`, `hdbfabricvirtualtable.md`, `hdbvirtualpackage.md`, `xsc-legacy-artifacts.md`, `xsc-modeled-views.md`, `hdi-target-configs.md` |
 
 | Column | Values |
@@ -203,7 +203,7 @@ A suffix can therefore not be added or dropped silently: change this file in the
 | `.hdbnamespace` | — | — | Documentation spelling of `.hdinamespace` (same description, same naming rules). The HDI Deployer reads only `.hdinamespace`. | H3, X1, E1 |
 | `.hdbvirtualpackage` | — | — | Name of the virtual-package family in section titles and overview tables, not a file suffix: no plug-in or `.hdiconfig` key maps it, and the HDI Deployer knows only `.hdbvirtualpackagehadoop` and `.hdbvirtualpackagesparksql`. The XS Advanced zero-downtime table lists it anyway. | H1, X1, E1, A-VPKG |
 | `.hdbroles` | — | — | Plural of `.hdbrole` in running text. | M1 |
-| `.hdbruledec` | `[XSC]` | — | Typo of `.hdbruldec` in MG (_Migrate Decision Tables_, example file name). M1 and the SHINE object list of the XS Advanced Migration Guide spell `.hdbruldec`. GitHub code search (2026-11-26) finds 18 `.hdbruldec` files and no `.hdbruledec` file (`EXTERNAL_SOURCES.md` S6). | MG, M1 |
+| `.hdbruledec` | `[XSC]` | — | Typo of `.hdbruldec` in MG (_Migrate Decision Tables_, example file name). M1 and the SHINE object list of the XS Advanced Migration Guide spell `.hdbruldec`. GitHub code search (2026-11-26) finds 18 `.hdbruldec` files and no `.hdbruledec` file, and the archived SAP repositories have 3 and none (`EXTERNAL_SOURCES.md` S6). | MG, M1 |
 | `.hdbviewcache` | `[XSC]` `[HDI]` | — | View cache. The SAP guides have only the migration-table row: no syntax, no plug-in. No format found outside the SAP guides either. | M1, E3 |
 | `.hdbdcs` | `[XSA]` `[HDI]` | — | Must be undeployed before migrating to SAP HANA Cloud. No syntax in the SAP guides. | CM |
 | `.project`, `.jsdtscope` | `[XSC]` | — | Eclipse / SAP HANA Studio project descriptors (`.project`, `.settings/.jsdtscope`; M2 spells it `*.jdtscope`). No function in VS Code. | S1, M2 |

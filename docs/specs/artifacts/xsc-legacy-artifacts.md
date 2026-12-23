@@ -34,8 +34,32 @@
 
 > Source: SAP HANA Modeling Guide for SAP HANA Studio, "Working with Decision Tables" … "Use Calculated Attributes in Decision Tables"
 > Source: SAP HANA XS Advanced Migration Guide, "Prepare XS Classic Artifacts for Migration"
+> Source: SAP-archive/cloud-hana-shine-sp8 @ 1faebe9000f8 (GitHub): `shinesp8/models/DT_CUSTOMER_DISCOUNT_CALCULATION.hdbruldec`, `DT_TAX_CALCULATION.hdbruldec`
+> Source: SAP-archive/hana-dynamic-deploy @ c7d429bf5751 (GitHub): `xist/DT00.hdbruldec`
 
-The Studio Modeling Guide describes the decision table editor, not the file. Suffixes: `artifact-registry.md` §2 (`.hdbruldec`, `.decrule`, `.hdbdecisiontable`) and §3 (`.hdbruledec`, a typo). The XML is not printed (`grammars/hana-xml.md` §1 note 6), so the file gets only the well-formedness checks of `hana-xml.md` §5. The facts below describe the model a future content check would need.
+The Studio Modeling Guide describes the decision table editor, not the file. Suffixes: `artifact-registry.md` §2 (`.hdbruldec`, `.decrule`, `.hdbdecisiontable`) and §3 (`.hdbruledec`, a typo). The guides do not print the XML. The structure below comes from three SAP files, which is too few for a content check, so the file gets only the well-formedness checks of `grammars/hana-xml.md` §5. The other facts describe the model that such a check would need.
+
+The root is `dtmodel:decisionTableModel` with the `id` of the table and `schemaVersion="1.0"`. Namespaces:
+
+| Prefix | Namespace |
+| :--- | :--- |
+| `dtmodel` | `http://www.sap.com/ndb/DecisionTableModel1.ecore` |
+| `core` | `http://www.sap.com/ndb/Rules/Core` |
+| `alias` | `http://www.sap.com/ndb/Rules/Alias` |
+| `table` | `http://www.sap.com/ndb/Rules/DecisionTable` |
+
+| Part | XML |
+| :--- | :--- |
+| Data foundation | `privateDataFoundation/tableProxies/tableProxy/table` with `schemaName` and `columnObjectName`. A table type of the repository is in the schema `_SYS_BIC` |
+| Parameter | `dtmodel:variables/core:variable` with `core:name`, `core:type`, `core:length` and `core:scale`; `core:valueDomain core:type="empty"` for the type _Empty_ |
+| Names in the editor | `alias:aliasset/alias:basealias`: `alias:TableAlias` for a column, `alias:Alias` for a parameter |
+| Condition column | `table:decisiontable/table:conditionstub`. Its `core:TableReference` names the column (`core:columnName`) and the table (`core:schemaName`, `core:columnObjectName`, `core:modelType` `table` or `tabletype`) |
+| Condition value | `table:cv` in its condition column, with `core:comparator` (`Equals`, `Greater Than`, `Greater Than Equals`, `Less Than`, `Less Than Equals`) and the value in `core:primitive` |
+| Action column | `table:decisiontable/table:actionstub` with `core:abstractaction`: `core:Action` for a parameter (`core:varname`), `core:TableAction` for a table column |
+| Action value | `table:av` in its action column; `table:ce-id-refs` lists the condition values of its row by `table:id` |
+| Layout | `table:decisiontable/table:tablelayout`: the cells of each condition column with their row span |
+
+Rules of the model:
 
 | Part | Rule |
 | :--- | :--- |
