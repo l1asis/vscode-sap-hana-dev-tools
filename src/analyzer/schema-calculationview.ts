@@ -3,12 +3,13 @@
  * for the workspace schema index (docs/specs/diagnostics/workspace-index.md §2.11). Pure TypeScript, no VS Code
  * dependency.
  */
-import { OUTPUT_GROUPS } from './calculationview-columns';
-import { readCalculationView, xmlTextOf, type CalculationViewDataSource } from './calculationview-model';
+import { OUTPUT_GROUPS, readCalculationViewColumns, type CalculationViewColumn, type CalculationViewRead } from './calculationview-columns';
+import { readCalculationView, xmlTextOf, type CalculationViewDataSource, type CalculationViewModel } from './calculationview-model';
 import {
   baseNameOf,
   REPOSITORY_SCHEMA,
   splitFullName,
+  type ColumnTypeSource,
   type IndexedColumn,
   type IndexedInputParameter,
   type IndexedObject,
@@ -87,6 +88,63 @@ function sourceOf({ element, objects }: CalculationViewDataSource): { target: Ob
   return uri?.target && { target: uri.target, written: uri.name };
 }
 
+/** The aggregations that keep the type of a column, `sum` that of some types only (§2.11). */
+const TYPE_KEEPING: ReadonlySet<string> = new Set(['', 'none', 'min', 'max', 'sum']);
+
+/** The object that a data source names, when the index takes it. */
+type TargetReader = (dataSource: CalculationViewDataSource) => ObjectReference | undefined;
+
+/**
+ * Gives what the type of a column comes from (§2.11): stated types and columns of data sources, which must all agree.
+ * `undefined` when a path of the column ends elsewhere or changes the type.
+ */
+function typeSourceReader(targetOf: TargetReader): (column: CalculationViewColumn) => readonly ColumnTypeSource[] | undefined {
+  // `undefined` also while the sources of the column are read: a cycle has no type
+  const known = new Map<CalculationViewColumn, readonly ColumnTypeSource[] | undefined>();
+  const sourcesOf = (column: CalculationViewColumn): readonly ColumnTypeSource[] | undefined => {
+    if (!known.has(column)) {
+      known.set(column, undefined);
+      known.set(column, read(column));
+    }
+    return known.get(column);
+  };
+  const below = (r: CalculationViewRead): readonly ColumnTypeSource[] | undefined => {
+    if (r.kind === 'column') return sourcesOf(r.column);
+    if (r.kind === 'constant') return r.value === null ? [] : undefined;
+    const object = r.kind === 'source' ? targetOf(r.dataSource) : undefined;
+    return object && r.kind === 'source' ? [{ object, column: r.name }] : undefined;
+  };
+  const read = (column: CalculationViewColumn): readonly ColumnTypeSource[] | undefined => {
+    const type = typeOf(column.element);
+    if (type) return [{ type }];
+    const aggregations = ['aggregationType', 'engineAggregation'].map((name) => (column.element.attrMap.get(name)?.value ?? '').toLowerCase());
+    if (column.kind === 'calculated' || !aggregations.every((a) => TYPE_KEEPING.has(a))) return undefined;
+    const summed = aggregations.includes('sum');
+    const found = new Map<string, ColumnTypeSource>();
+    for (const r of column.reads) {
+      const sources = below(r);
+      if (!sources) return undefined;
+      for (const s of sources) {
+        const source = summed ? { ...s, summed } : s;
+        found.set(JSON.stringify(source), source);
+      }
+    }
+    return [...found.values()];
+  };
+  return sourcesOf;
+}
+
+/** The type sources of the columns of the view that state no type, by the element of the column. */
+function typeSourcesOf(text: string, view: CalculationViewModel, targetOf: TargetReader): ReadonlyMap<XmlElementNode, readonly ColumnTypeSource[]> {
+  const sourcesOf = typeSourceReader(targetOf);
+  const out = new Map<XmlElementNode, readonly ColumnTypeSource[]>();
+  for (const column of readCalculationViewColumns(text, view).output) {
+    const sources = typeOf(column.element) ? undefined : sourcesOf(column);
+    if (sources?.length) out.set(column.element, sources);
+  }
+  return out;
+}
+
 /** The view that the XML `text` defines, or `undefined` when it is no calculation view. */
 export function calculationView(text: string, base: Pick<IndexedObject, 'file' | 'root' | 'path' | 'language'>): IndexedObject | undefined {
   const view = readCalculationView(text);
@@ -101,16 +159,31 @@ export function calculationView(text: string, base: Pick<IndexedObject, 'file' |
   const modelId = model?.attrMap.get('id')?.value;
   const output = modelId ? view.nodes.find((n) => n.id === modelId && inPlace(n, 'calculationViews')) : undefined;
 
+  const targets = new Map(view.dataSources.map((d) => [d, inPlace(d, 'dataSources') ? sourceOf(d) : undefined]));
+  const typeSources = typeSourcesOf(text, view, (d) => targets.get(d)?.target);
+
   const columns: IndexedColumn[] = [];
   // a star join also gives the columns of its dimensions
   let complete = !!model && !!output && output.type !== 'Calculation:StarJoinView';
   for (const node of (model?.children ?? []).filter((c) => OUTPUT_GROUPS.has(c.tagName)).flatMap((c) => c.children)) {
     const name = node.attrMap.get('id');
     if (!name?.value || node.attrMap.get('hidden')?.value === 'true') complete = false;
-    else columns.push({ name: name.value, type: typeOf(node), certainType: '', key: false, notNull: false, nameStart: name.valueStart + 1, nameEnd: name.valueEnd - 1 });
+    else {
+      const sources = typeSources.get(node);
+      columns.push({
+        name: name.value,
+        type: typeOf(node),
+        certainType: '',
+        ...(sources ? { typeSources: sources } : {}),
+        key: false,
+        notNull: false,
+        nameStart: name.valueStart + 1,
+        nameEnd: name.valueEnd - 1,
+      });
+    }
   }
   const relations = view.dataSources.flatMap((dataSource): IndexedRelation[] => {
-    const source = inPlace(dataSource, 'dataSources') ? sourceOf(dataSource) : undefined;
+    const source = targets.get(dataSource);
     return source ? [{ kind: 'view-source', ...source, start: dataSource.element.start, end: dataSource.element.end }] : [];
   });
   const inputParameters = inputParametersOf(text, root);

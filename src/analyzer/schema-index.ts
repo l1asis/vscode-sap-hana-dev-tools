@@ -12,6 +12,7 @@ import {
   withColumnList,
   type QueryShape,
   type QuerySource,
+  type ResultColumn,
   type ResultColumns,
   type SystemView,
   type SystemViewReader,
@@ -44,6 +45,12 @@ export interface CdsAssociationReference {
   readonly elements?: readonly { readonly path: string; readonly as?: string }[];
 }
 
+/**
+ * Where a column of a calculation view gets its type from (§2.11): a type that the file states, or a column of a data
+ * source. `summed`: `sum` aggregates it on the way.
+ */
+export type ColumnTypeSource = ({ readonly type: string } | { readonly object: ObjectReference; readonly column: string }) & { readonly summed?: true };
+
 export interface IndexedColumn {
   /** Normalized name (§3.1). */
   readonly name: string;
@@ -60,6 +67,11 @@ export interface IndexedColumn {
   readonly typeRef?: CdsTypeReference;
   /** Like `typeRef`: the column stands for those of the foreign key of a managed association (§3.7). */
   readonly association?: CdsAssociationReference;
+  /**
+   * Like `typeRef`, a column of a calculation view without a type in the file: the index gives it the type that all of
+   * these have (§2.11). Absent when the type is not known.
+   */
+  readonly typeSources?: readonly ColumnTypeSource[];
   readonly key: boolean;
   readonly notNull: boolean;
   /** A column of a SQL table that a `*` does not give (`HIDDEN`, §2.1). */
@@ -430,6 +442,19 @@ type RelationEnd = ReturnType<SchemaIndex['follow']> & { readonly uncertain: boo
 /** An object that the index gives: a copy of what its file declares, so that the columns of a view can be set once. */
 type BuiltObject = { -readonly [K in keyof IndexedObject]: IndexedObject[K] };
 
+/** The types that `SUM` gives back as they are; it widens the smaller integers. */
+const SUM_KEEPS = /^(?:INT|INTEGER|BIGINT|DEC|DECIMAL|REAL|DOUBLE|FLOAT)\b/i;
+/** `decimal(15,2)` and `DECIMAL(15, 2)` are one type. */
+const sameType = (a: string, b: string): boolean => a.replace(/ /g, '').toUpperCase() === b.replace(/ /g, '').toUpperCase();
+
+/** `true` when the index works out columns or types of the view `o` from the objects that it reads (§2.11, §3.8). */
+const readsColumns = (o: IndexedObject): boolean => !!o.query || (o.kind === 'view' && !!o.columns?.some((c) => c.typeSources));
+
+/** The view `o` with the columns that its file declares, before the index works out the rest. */
+function declaredView({ query: _, ...o }: IndexedObject): BuiltObject {
+  return { ...o, ...(o.columns?.some((c) => c.typeSources) ? { columns: o.columns.map(({ typeSources: _s, ...c }) => c) } : {}) };
+}
+
 /** The kinds that a query reads nothing from. */
 const NOT_READ: ReadonlySet<IndexedObjectKind> = new Set(['tableType', 'procedure', 'library', 'sequence']);
 
@@ -495,8 +520,8 @@ export class SchemaIndex {
     roots: Map<string, number>;
     /** What a file declares -> the object that the index gives for it. */
     built: Map<IndexedObject, IndexedObject>;
-    /** The views whose columns are still to be worked out. */
-    views: Map<IndexedObject, { object: BuiltObject; query: QueryShape }>;
+    /** The views whose columns are still to be worked out, with what their files declare. */
+    views: Map<IndexedObject, { object: BuiltObject; declared: IndexedObject }>;
     readers?: Map<string, Set<string>>;
     /** The foreign keys and associations from and to an object. */
     related?: Map<IndexedObject, ResolvedRelation[]>;
@@ -660,7 +685,7 @@ export class SchemaIndex {
   objectsOf(file: string, content: FileSchemaContent | undefined = this.contentOf(file)): readonly IndexedObject[] {
     if (!content) return [];
     if (content !== this.contentOf(file)) {
-      if (!contributesCdsTypes(content) && !content.objects.some((o) => o.query)) return content.objects;
+      if (!contributesCdsTypes(content) && !content.objects.some(readsColumns)) return content.objects;
       const ahead = new SchemaIndex();
       ahead.useSystemViews(this.systemViews);
       for (const [key, e] of this.files) ahead.set(key, e.content);
@@ -693,9 +718,12 @@ export class SchemaIndex {
         const target = declared.language === 'hdbprojectionview' ? configs.get(fullNameOf(declared)) : undefined;
         const doubtful = changed.size > 0 && isScript(declared) && changed.has(fullNameOf(declared));
         const source = target ? configured(declared, target) : doubtful ? altered(declared) : declared;
-        const { query, ...rest } = source;
-        const o = query ? rest : types.expand(source);
-        if (query) views.set(o, { object: o, query });
+        let o: IndexedObject;
+        if (readsColumns(source)) {
+          const object = declaredView(source);
+          views.set(object, { object, declared: source });
+          o = object;
+        } else o = types.expand(source);
         built.set(declared, o);
         objects.push(o);
         const list = byName.get(o.name);
@@ -725,7 +753,12 @@ export class SchemaIndex {
     const view = views?.get(o);
     if (!view) return;
     views!.delete(o);
-    const result = queryColumns(view.query, new Map(), { object: (ref, source) => this.columnsRead(ref, o, source.call) });
+    const { query } = view.declared;
+    if (!query) {
+      view.object.columns = this.withTypes(view.declared.columns!, o);
+      return;
+    }
+    const result = queryColumns(query, new Map(), { object: (ref, source) => this.columnsRead(ref, o, source.call) });
     const cds = CDS_LANGUAGES.has(o.language);
     // a column list names the columns of the query by position
     const listed = o.columns && o.columnsComplete !== false && !cds ? withColumnList(result, o.columns.map((c) => c.name)) : undefined;
@@ -751,6 +784,29 @@ export class SchemaIndex {
     if (read.revisable) view.object.columnsRevisable = true;
   }
 
+  /** The columns of the calculation view `reader` with the types that their sources have (§2.11). */
+  private withTypes(columns: readonly IndexedColumn[], reader: IndexedObject): IndexedColumn[] {
+    // the columns of a data source share its reference
+    const types = new Map<ObjectReference, ReadonlyMap<string, string>>();
+    const typeIn = (ref: ObjectReference, column: string): string => {
+      let known = types.get(ref);
+      if (!known) {
+        // without a schema, the source is an object of the container, not a system view
+        const result = this.columnsRead(ref, reader, ref.schema === undefined || undefined);
+        types.set(ref, (known = new Map(result?.columns.map((c) => [c.name, c.sqlType ?? '']))));
+      }
+      return known.get(column) ?? '';
+    };
+    return columns.map(({ typeSources, ...c }): IndexedColumn => {
+      if (!typeSources) return c;
+      const found = typeSources.map((s) => {
+        const type = 'type' in s ? s.type : typeIn(s.object, s.column);
+        return s.summed && !SUM_KEEPS.test(type) ? '' : type;
+      });
+      return { ...c, type: found.every((t) => sameType(t, found[0])) ? found[0] : '' };
+    });
+  }
+
   /**
    * The columns of the object that a query of the view `reader` names by `ref`: the matches of its file come first, then
    * those of its workspace folder, then all; without a match, the system view of the name counts, unless the name is a
@@ -762,16 +818,20 @@ export class SchemaIndex {
     return this.commonColumns(nearest(found.filter((o) => o !== reader && !NOT_READ.has(o.kind)), reader));
   }
 
-  /** The columns that all of `objects` have after synonyms, or `undefined` when they differ or are not known. */
+  /**
+   * The columns that all of `objects` have after synonyms, or `undefined` when they differ or are not known. A type that
+   * the diagnostics do not rely on may differ: it is unknown then.
+   */
   private commonColumns(objects: readonly IndexedObject[]): ResultColumns | undefined {
     let out: ResultColumns | undefined;
+    const typeKey = (c: ResultColumn): unknown => (c.certainType === '' ? '' : [c.type, c.sqlType ?? null, c.certainType ?? null]);
     const key = (r: ResultColumns): string =>
-      JSON.stringify([r.complete, r.ordered, r.revisable === true, r.columns.map((c) => [c.name, c.type, c.sqlType ?? null, c.certainType ?? null, c.hidden === true])]);
+      JSON.stringify([r.complete, r.ordered, r.revisable === true, r.columns.map((c) => [c.name, typeKey(c), c.hidden === true])]);
     for (const first of objects) {
       const { object, complete } = this.follow(first);
       const columns = complete ? this.resultOf(object) : this.synonymView(object)?.result;
       if (!columns || (out && key(out) !== key(columns))) return undefined;
-      out ??= columns;
+      out = out ? { ...out, columns: out.columns.map((c, i) => (c.type === columns.columns[i].type ? c : { ...c, type: '', sqlType: '' })) } : columns;
     }
     return out;
   }
