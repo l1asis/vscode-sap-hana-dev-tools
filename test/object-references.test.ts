@@ -368,12 +368,12 @@ test('roles and grants', () => {
   assert.deepEqual(confirm, ['g.hdbgrants:1 The schema comes from the grantor service']);
 });
 
-test('calculation views: their data sources change, they are not renamed', () => {
+test('calculation views: their data sources change', () => {
   const view = (name: string): string =>
     `<Calculation:scenario id="a::CV"><dataSources><DataSource id="T"><resourceUri>a::${name}</resourceUri></DataSource><DataSource id="O"><columnObject columnObjectName="a::${name}"/></DataSource></dataSources></Calculation:scenario>`;
   const ws = new Workspace({ 'def.hdbtable': 'COLUMN TABLE "a::T" (id INTEGER)', 'CV.hdbcalculationview': view('T'), 'q.sql': 'SELECT * FROM "a::CV"' });
   assert.equal(ws.rename('def.hdbtable: "a::|T"', 'U&V').files['CV.hdbcalculationview'], view('U&amp;V'));
-  assert.equal(ws.prepare('q.sql: "a::C|V"'), "Calculation views can't be renamed yet.");
+  assert.equal(ws.prepare('q.sql: "a::C|V"'), 'CV');
   assert.deepEqual(ws.references('q.sql: "a::C|V"', false), ['q.sql:1 "a::CV"']);
 });
 
@@ -396,7 +396,11 @@ test('star joins: the references of a dimension view, and the rename of a synony
     assert.deepEqual(files, { 'def.hdbsynonym': synonym('U&V'), 'CV.hdbcalculationview': uses('U&amp;V') });
     assert.deepEqual(confirm, []);
   }
-  assert.equal(ws.prepare('CV.hdbcalculationview: "a::|D"'), "Calculation views can't be renamed yet.");
+  assert.deepEqual(ws.rename('CV.hdbcalculationview: "a::|D"', 'E').files, {
+    'E.hdbcalculationview': dimension('a::E'),
+    'def.hdbsynonym': '{ "a::S": { "target": { "object": "a::E" } } }',
+    'CV.hdbcalculationview': uses('S').replace(/a::D/g, 'a::E'),
+  });
   assert.equal(ws.prepare('CV.hdbcalculationview: "b::|S"'), "No file of the workspace defines 'S'.");
 });
 
@@ -1138,6 +1142,166 @@ test('analytic privileges: secured models without wildcards', () => {
   ].join('\n');
   const ws = new Workspace({ 'src/CV.hdbcalculationview': view, 'src/AP.hdbanalyticprivilege': privilege });
   assert.deepEqual(ws.references('src/CV.hdbcalculationview: "a::C|V"', false), ['src/AP.hdbanalyticprivilege:3 a::CV']);
-  assert.equal(ws.prepare('src/AP.hdbanalyticprivilege: <modelUri>a::C|V'), "Calculation views can't be renamed yet.");
+  assert.equal(ws.prepare('src/AP.hdbanalyticprivilege: <modelUri>a::C|V'), 'CV');
+  assert.deepEqual(ws.rename('src/AP.hdbanalyticprivilege: <modelUri>a::C|V', 'NEW').files, {
+    'src/NEW.hdbcalculationview': view.replace('a::CV', 'a::NEW'),
+    'src/AP.hdbanalyticprivilege': privilege.replace('<modelUri>a::CV', '<modelUri>a::NEW'),
+  });
   assert.equal(ws.prepare('src/AP.hdbanalyticprivilege: "true">a::C|V'), "This element can't be renamed.");
+});
+
+// ---------------------------------------------------------------------------
+// Calculation views
+// ---------------------------------------------------------------------------
+
+const cv = (id: string, body = ''): string => `<Calculation:scenario id="${id}">\n${body}</Calculation:scenario>`;
+/** A data source that reads `uri` and has the `id` that the modelers give it, with the places that refer to it. */
+const readsView = (uri: string): string =>
+  [
+    `<descriptions defaultDescription="CV"/><variableMappings><mapping dataSource="CV"><targetVariable name="P" resourceUri="${uri}"/><targetVariable name="Q" resourceUri="undefined::CV"/></mapping></variableMappings>`,
+    `<dataSources><DataSource id="CV"><resourceUri>${uri}</resourceUri></DataSource></dataSources>`,
+    '<calculationViews><calculationView id="N"><input node="CV"/></calculationView></calculationViews>\n',
+  ].join('\n');
+
+test('a calculation view of a container is renamed with its file and every reference', () => {
+  const files = (name: string): Files => ({
+    [`src/${name}.hdbcalculationview`]: cv(`a.b::${name}`, '<descriptions defaultDescription="CV"/>'),
+    'src/TOP.hdbcalculationview': cv('a.b::TOP', readsView(`a.b::${name}`)),
+    'src/p.hdbprocedure': `PROCEDURE "a.b::p" AS BEGIN x = SELECT "CV".id FROM "a.b::${name}"('PLACEHOLDER' = ('$$P$$', '1')) AS "CV"; END`,
+    'src/s.hdbsynonym': `{ "a.b::S": { "target": { "object": "a.b::${name}" } } }`,
+    'src/r.hdbrole': `{ "role": { "name": "a.b::R", "object_privileges": [{ "name": "a.b::${name}", "privileges": ["SELECT"] }] } }`,
+    'cfg/g.hdbgrants': `{ "g": { "object_owner": { "object_privileges": [{ "name": "a.b::${name}", "privileges": ["SELECT"] }] } } }`,
+    'src/ap.hdbanalyticprivilege': `<Privilege:analyticPrivilege id="a.b::AP"><securedModels><modelUri>a.b::${name}</modelUri></securedModels></Privilege:analyticPrivilege>`,
+    'src/dyn.hdbprocedure': `PROCEDURE "a.b::dyn" AS BEGIN EXEC 'SELECT * FROM "a.b::${name}"'; END`,
+    'js/x.xsjs': `conn.executeQuery('SELECT * FROM "a.b::${name}"');`,
+    'js/named.xsodata': `service { "a.b::${name}" as "Views"; }`,
+  });
+  const others: Files = {
+    'js/bare.xsodata': 'service { "a.b::CV" key ("ID"); }',
+    'lib/CV.hdbcalculationview': cv('a.c::CV'),
+    'lib/q.sql': 'SELECT * FROM "a.c::CV", "CV", "a.b::CV2"',
+  };
+  const ws = new Workspace({ ...files('CV'), ...others });
+  for (const cursor of ['src/CV.hdbcalculationview: "a.b::|CV"', 'src/p.hdbprocedure: FROM "a.b::C|V"', 'src/TOP.hdbcalculationview: <resourceUri>a.b::C|V', 'src/TOP.hdbcalculationview: resourceUri="a.b::C|V']) {
+    assert.equal(ws.prepare(cursor), 'CV', cursor);
+    const { files: changed, confirm } = ws.rename(cursor, 'CV_NEW 2-x');
+    // the entity set keeps its name, the ids inside a view stay, and so do the names of the other package
+    assert.deepEqual(changed, { ...files('CV_NEW 2-x'), 'js/bare.xsodata': 'service { "a.b::CV_NEW 2-x" as "CV" key ("ID"); }' });
+    assert.deepEqual(confirm.sort(), ['cfg/g.hdbgrants:1 The schema comes from the grantor service', 'js/x.xsjs:1 Dynamic SQL string', 'src/dyn.hdbprocedure:1 Dynamic SQL string']);
+  }
+});
+
+test('a calculation view of the repository takes its name from its file', () => {
+  const files = (name: string, id = name): Files => ({
+    [`demo/sales/${name}.calculationview`]: cv(id),
+    'demo/sales/TOP.calculationview': cv('TOP', readsView(`/demo.sales/calculationviews/${name}`)),
+    'demo/roles/r.hdbrole': `role demo.roles::r { sql object demo.sales:${name}.calculationview: SELECT; catalog sql object "_SYS_BIC"."demo.sales/${name}": SELECT; }`,
+    'demo/q.sql': `SELECT * FROM "_SYS_BIC"."demo.sales/${name}"`,
+  });
+  const others: Files = {
+    'demo/svc.xsodata': 'service { "demo.sales/CV.calculationview"; "_SYS_BIC"."demo.sales/CV" as "V"; }',
+    'demo/other/CV.calculationview': cv('CV'),
+    'demo/other.sql': 'SELECT * FROM "_SYS_BIC"."demo.other/CV", "X"."demo.sales/CV", "_SYS_BIC"."demo.sales/CV2"',
+  };
+  const service = 'service { "demo.sales/N.V.calculationview" as "CV"; "_SYS_BIC"."demo.sales/N.V" as "V"; }';
+  const ws = new Workspace({ ...files('CV'), ...others });
+  for (const cursor of ['demo/sales/CV.calculationview: "C|V"', 'demo/q.sql: demo.sales/|CV', 'demo/roles/r.hdbrole: demo.sales:C|V.calc', 'demo/sales/TOP.calculationview: <resourceUri>/demo.sales/calculationviews/C|V']) {
+    assert.equal(ws.prepare(cursor), 'CV', cursor);
+    const { files: changed, confirm } = ws.rename(cursor, 'N.V');
+    assert.deepEqual(changed, { ...files('N.V'), 'demo/svc.xsodata': service });
+    assert.deepEqual(confirm, []);
+  }
+  // an id that is not the name of the file: the file names the view, and the id follows
+  const stale = new Workspace(files('CV', 'OLD_COPY'));
+  assert.deepEqual(stale.rename('demo/sales/CV.calculationview: "OLD|_COPY"', 'NEW').files, files('NEW'));
+  // a path with the whole name of a view of a container
+  const passed = (name: string): string => cv('a::TOP', `<mapping><targetVariable name="P" resourceUri="/undefined/calculationviews/a::${name}"/></mapping>`);
+  const container = new Workspace({ 'src/CV.hdbcalculationview': cv('a::CV'), 'src/TOP.hdbcalculationview': passed('CV') });
+  assert.equal(container.rename('src/CV.hdbcalculationview: "a::C|V"', 'N').files['src/TOP.hdbcalculationview'], passed('N'));
+  // a view of a container in a file with the Classic suffix
+  const hdi = new Workspace({ 'src/CV.calculationview': cv('a::CV'), 'q.sql': 'SELECT * FROM "a::CV"' });
+  assert.deepEqual(hdi.rename('q.sql: "a::C|V"', 'N').files, { 'src/N.calculationview': cv('a::N'), 'q.sql': 'SELECT * FROM "a::N"' });
+});
+
+test('a calculation view: its snapshot queries and the scripts that read it', () => {
+  const snapshot = (name: string): string =>
+    [
+      '<snapshotViews>',
+      `<query id="Q1" generatedSnapshotView="I_CV_Q1"><queryString>SELECT &quot;CV&quot;, SUM(&quot;M&quot;) AS &quot;M&quot;\nFROM  &quot;${name}&quot;\n(placeholder.&quot;$$P$$&quot;=&gt;'x')&#10;WHERE &quot;M&quot; &lt; 1 GROUP BY &quot;CV&quot;</queryString></query>`,
+      `<query id="Q2" queryString="SELECT &quot;CV&quot;&#xA;FROM &quot;${name}&quot;"/>`,
+      '</snapshotViews>',
+    ].join('\n');
+  const ws = new Workspace({ 'CV.hdbcalculationview': cv('CV', snapshot('CV')) });
+  assert.deepEqual(ws.references('CV.hdbcalculationview: id="C|V"'), ['CV.hdbcalculationview:1 CV', 'CV.hdbcalculationview:4 &quot;CV&quot;', 'CV.hdbcalculationview:6 &quot;CV&quot;']);
+  const { files, confirm } = ws.rename('CV.hdbcalculationview: id="C|V"', 'NEW');
+  assert.deepEqual([files, confirm], [{ 'NEW.hdbcalculationview': cv('NEW', snapshot('NEW')) }, []]);
+
+  const script = (view: string, table: string): string =>
+    cv('S', `<calculationViews><calculationView id="Script_View"><definition> /* begin */ BEGIN var_out = select CV from &quot;_SYS_BIC&quot;.&quot;demo.sales/${view}&quot; where CV &lt; 11; t = SELECT * FROM &quot;demo.sales::${table}&quot;; END</definition></calculationView></calculationViews>`);
+  const classic = new Workspace({ 'demo/sales/CV.calculationview': cv('CV'), 'demo/sales/T.hdbtable': 'table.schemaName = "S";', 'demo/sales/S.calculationview': script('CV', 'T') });
+  assert.equal(classic.rename('demo/sales/CV.calculationview: id="C|V"', 'NEW').files['demo/sales/S.calculationview'], script('NEW', 'T'));
+  assert.equal(classic.rename('demo/sales/S.calculationview: demo.sales::|T', 'U').files['demo/sales/S.calculationview'], script('CV', 'U'));
+});
+
+test('the further objects of a calculation view follow its name', () => {
+  const sql = (name: string): string =>
+    `SELECT * FROM "a::${name}/REGION/hier/REGION"; CALL "a::${name}/Q1/SNAP/SNAPSHOT/INSERT"(); SELECT * FROM "_SYS_BIC"."demo.sales/${name}/REGION/hier/REGION"; SELECT * FROM "a::CV2/R/hier/R", "a::T/CV", "a::CV/OWN";`;
+  const files = {
+    'src/CV.hdbcalculationview': cv('a::CV'),
+    'src/T.hdbtable': 'COLUMN TABLE "a::T" (id INTEGER)',
+    'src/OWN.hdbsynonym': '{ "a::CV/OWN": { "target": { "object": "a::T" } } }',
+    'q.sql': sql('CV'),
+    'r.hdbrole': '{ "role": { "name": "R", "object_privileges": [{ "name": "a::CV/Q1/SNAP/SNAPSHOT" }] } }',
+  };
+  const ws = new Workspace(files);
+  assert.deepEqual(ws.references('src/CV.hdbcalculationview: "a::C|V"', false), ['q.sql:1 "a::CV/REGION/hier/REGION"', 'q.sql:1 "a::CV/Q1/SNAP/SNAPSHOT/INSERT"', 'r.hdbrole:1 "a::CV/Q1/SNAP/SNAPSHOT"']);
+  assert.equal(ws.prepare('q.sql: "a::C|V/REGION'), 'CV');
+  assert.equal(ws.prepare('q.sql: "a::CV/REGION/hi|er'), "No file of the workspace defines 'CV/REGION/hier/REGION'.");
+  const { files: changed, confirm } = ws.rename('q.sql: "a::C|V/REGION', 'NEW');
+  assert.deepEqual(changed, {
+    'src/NEW.hdbcalculationview': cv('a::NEW'),
+    'q.sql': sql('CV').replace('a::CV/REGION', 'a::NEW/REGION').replace('a::CV/Q1', 'a::NEW/Q1'),
+    'r.hdbrole': files['r.hdbrole'].replace('CV', 'NEW'),
+  });
+  assert.deepEqual(confirm, []);
+  // of the repository, after the package
+  const classic = new Workspace({ 'demo/sales/CV.calculationview': cv('CV'), 'q.sql': sql('CV'), 'x.xsjs': `conn.prepareStatement("${'SELECT * FROM \\"_SYS_BIC\\".\\"demo.sales/CV/R/hier/R\\"'}");` });
+  const renamed = classic.rename('demo/sales/CV.calculationview: id="C|V"', 'NEW');
+  assert.equal(renamed.files['q.sql'], sql('CV').replace('demo.sales/CV/', 'demo.sales/NEW/'));
+  assert.equal(renamed.files['x.xsjs'], `conn.prepareStatement("${'SELECT * FROM \\"_SYS_BIC\\".\\"demo.sales/NEW/R/hier/R\\"'}");`);
+  assert.deepEqual(renamed.confirm, ['x.xsjs:1 Dynamic SQL string']);
+});
+
+test('new names that a calculation view is refused', () => {
+  const ws = new Workspace({
+    'src/CV.hdbcalculationview': cv('a::CV'),
+    'src/OTHER.hdbcalculationview': cv('a::OTHER'),
+    'demo/sales/CV.calculationview': cv('CV'),
+    'demo/sales/AT.attributeview': '<Dimension:dimension id="AT"/>',
+  });
+  const hdi = 'src/CV.hdbcalculationview: "a::C|V"';
+  for (const name of ['A.B', 'A&B', 'A/B', 'A"B', 'A$']) assert.equal(ws.refused(hdi, name), `'${name}' can't name a calculation view: only letters, digits, '_', '-' and spaces are allowed.`);
+  assert.equal(ws.refused(hdi, 'b::CV'), "'b::CV' can't contain '::'.");
+  assert.equal(ws.refused(hdi, ' '), 'The new name is empty.');
+  assert.equal(ws.refused(hdi, 'OTHER'), "'OTHER' is already defined in src/OTHER.hdbcalculationview.");
+  const classic = 'demo/sales/CV.calculationview: id="C|V"';
+  assert.equal(ws.refused(classic, 'AT'), "'AT' is already defined in demo/sales/AT.attributeview.");
+  assert.equal(ws.refused(classic, 'A/B'), "'A/B' can't be a file name, and demo/sales/CV.calculationview is named after the object.");
+  assert.equal(ws.refused(classic, 'cv', () => 'CV'), "The file system doesn't tell 'cv' from 'CV', and demo/sales/CV.calculationview is named after the object.");
+  // the name of the other package is free
+  assert.ok(ws.rename(classic, 'OTHER').files['demo/sales/OTHER.calculationview']);
+});
+
+test('a calculation view with another file name, two of one name, and damaged XML', () => {
+  const other = new Workspace({ 'src/view.hdbcalculationview': cv('a::CV'), 'q.sql': 'SELECT * FROM "a::CV"' });
+  assert.deepEqual(Object.keys(other.rename('q.sql: "a::C|V"', 'N').files), ['src/view.hdbcalculationview', 'q.sql']);
+  const two = new Workspace({ 'x/CV.hdbcalculationview': cv('a::CV'), 'y/CV.hdbcalculationview': cv('a::CV'), 'q.sql': 'SELECT * FROM "a::CV"' });
+  assert.equal(two.prepare('q.sql: "a::C|V"'), "'CV' may be one of several objects: x/CV.hdbcalculationview, y/CV.hdbcalculationview. Rename it where it is defined.");
+  const { files, confirm } = two.rename('x/CV.hdbcalculationview: "a::C|V"', 'N');
+  assert.deepEqual([Object.keys(files), confirm], [['x/N.hdbcalculationview', 'q.sql'], ['q.sql:1 Another object of the workspace has this name']]);
+
+  const open = (name: string): string => `<Calculation:scenario id="a::${name}"><dataSources><DataSource id="T"><resourceUri>a::T</resourceUri>`;
+  const reader = (name: string): string => `<Calculation:scenario id="a::R"><dataSources><DataSource id="CV"><resourceUri>a::${name}</resourceUri></dataSources><query><queryString>SELECT * FROM &quot;a::${name}&quot;`;
+  const damaged = new Workspace({ 'CV.hdbcalculationview': open('CV'), 'R.hdbcalculationview': `${reader('CV')}</queryString>` });
+  assert.deepEqual(damaged.rename('CV.hdbcalculationview: "a::C|V"', 'N').files, { 'N.hdbcalculationview': open('N'), 'R.hdbcalculationview': `${reader('N')}</queryString>` });
 });
