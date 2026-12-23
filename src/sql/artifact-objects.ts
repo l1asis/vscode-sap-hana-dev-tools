@@ -7,7 +7,7 @@
  */
 import { CDS_LANGUAGES } from '../analyzer/cds-columns';
 import type { SystemViewReader } from '../analyzer/query-columns';
-import { fullNameOf, isRepositoryView, quoteNamePart, referenceText, type IndexedObject, type IndexedObjectKind, type SchemaIndex } from '../analyzer/schema-index';
+import { CALCULATION_VIEW_LANGUAGES, fullNameOf, isRepositoryView, quoteNamePart, referenceText, type IndexedObject, type IndexedObjectKind, type SchemaIndex } from '../analyzer/schema-index';
 import { isCdsName } from '../analyzer/schema-tokens';
 import { cdsTokenize } from '../formatter/cds';
 import type { ColumnTarget } from './column-references';
@@ -39,7 +39,6 @@ export const ARTIFACT_OBJECT_LANGUAGES: readonly string[] = [
 ];
 
 const LANGUAGES: ReadonlySet<string> = new Set(ARTIFACT_OBJECT_LANGUAGES);
-const CALCULATION_VIEWS: ReadonlySet<string> = new Set(['calculationview', 'hdbcalculationview']);
 /** The languages of the views that the repository creates in `_SYS_BIC` `[XSC]`. */
 const REPOSITORY_VIEWS: ReadonlySet<string> = new Set(['calculationview', 'attributeview', 'analyticview']);
 /** What a view of the repository joins as a dimension: the language of those views, by its own. */
@@ -131,7 +130,7 @@ function takes(place: SitePlace, language: string, o: IndexedObject): boolean {
     case 'dataSource':
       return !REPOSITORY_VIEWS.has(language) && kind('table', 'view', 'function', 'synonym');
     case 'dimension':
-      return !REPOSITORY_VIEWS.has(language) && (kind('synonym') || (kind('view') && CALCULATION_VIEWS.has(o.language)));
+      return !REPOSITORY_VIEWS.has(language) && (kind('synonym') || (kind('view') && CALCULATION_VIEW_LANGUAGES.has(o.language)));
     case 'columnObject':
     case 'entitySet':
     case 'linkTable':
@@ -152,7 +151,7 @@ function takes(place: SitePlace, language: string, o: IndexedObject): boolean {
     case 'cdstable':
       return kind('table') && CDS_LANGUAGES.has(o.language);
     case 'model':
-      return kind('view') && CALCULATION_VIEWS.has(o.language);
+      return kind('view') && CALCULATION_VIEW_LANGUAGES.has(o.language);
     default:
       return false;
   }

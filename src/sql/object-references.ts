@@ -8,12 +8,15 @@ import { CDS_LANGUAGES } from '../analyzer/cds-columns';
 import { INVALID_FILE_NAME } from '../analyzer/object-name';
 import {
   baseNameOf,
+  CALCULATION_VIEW_LANGUAGES,
   type IndexedMember,
   type IndexedVariable,
   folderIsPackage,
   fullNameOf,
+  isRepositoryView,
   MODELED_VIEWS,
   normalizeNamePart,
+  REPOSITORY_SCHEMA,
   SCRIPT_LANGUAGE,
   splitFullName,
   type IndexedObject,
@@ -54,6 +57,7 @@ export const OBJECT_MESSAGES = {
   unknown: (name: string): string => `No file of the workspace defines '${name}'.`,
   several: (name: string, paths: readonly string[]): string => `'${name}' may be one of several objects: ${paths.join(', ')}. Rename it where it is defined.`,
   modeledView: (label: string): string => `${label[0].toUpperCase()}${label.slice(1)}s can't be renamed yet.`,
+  viewName: (name: string): string => `'${name}' can't name a calculation view: only letters, digits, '_', '-' and spaces are allowed.`,
   contains: (name: string, text: string): string => `'${name}' can't contain '${text}'.`,
   empty: 'The new name is empty.',
   exists: (name: string, path: string): string => `'${name}' is already defined in ${path}.`,
@@ -148,6 +152,33 @@ const covers = (r: SiteRange, offset: number): boolean => offset >= r.start && o
 /** The part of the name of `o` that a rename changes: for a CDS object the last step. */
 const baseOf = (o: IndexedObject): string => (CDS_LANGUAGES.has(o.language) ? o.name.slice(o.name.lastIndexOf('.') + 1) : o.name);
 
+/** The characters of the name of a calculation view that is not of the repository (§8.10 new name). */
+const VIEW_NAME = /^[\p{L}\p{N}_ -]+$/u;
+
+/** How many characters of the name `written` in the definition of `o` a rename changes. */
+const definedLength = (o: IndexedObject, written: WrittenName): number => (isRepositoryView(o) ? written.length : baseOf(o).length);
+
+/** A site, or the part of it that names the view which creates the object (§8.10 calculation views). */
+interface NamedSite {
+  readonly ref: ObjectReference;
+  readonly written: WrittenName;
+  /** What follows the name of the view: `/REGION/hier/REGION`; `''` for any other site. */
+  readonly rest: string;
+}
+
+/** `written` without its last characters `rest`: a new name goes in front of them. */
+function headOf(written: WrittenName, rest: string): WrittenName {
+  const start = written.part(rest.length).start;
+  return {
+    start: written.start,
+    end: start,
+    exact: written.exact,
+    length: written.length - rest.length,
+    part: (length) => ({ start: written.part(length + rest.length).start, end: start }),
+    edit: (length, next) => written.edit(length + rest.length, { name: next.name + rest }),
+  };
+}
+
 /** Whether the entry `f` names the file at `path` (§8.10 file name). */
 export function namesFile(f: FileSite, path: string): boolean {
   const base = baseNameOf(path);
@@ -237,6 +268,26 @@ export class ObjectReferences {
     return pool.every(hits) ? 'definite' : 'several';
   }
 
+  /**
+   * The object that `site` names. A modeled view creates further objects, whose names start with its own
+   * (`<view>/<column>/hier/<column>`): a name of no other object that starts with a view and a `/` names that view.
+   */
+  private named({ ref, written }: ObjectSite): NamedSite {
+    const { name } = ref;
+    const sep = name.lastIndexOf('::');
+    // `<package>/<view>` in the schema of the repository
+    const from = sep >= 0 ? sep + 2 : ref.schema === REPOSITORY_SCHEMA ? name.indexOf('/') + 1 : 0;
+    const end = name.indexOf('/', from);
+    if (end > from) {
+      const view: ObjectReference = { ...ref, name: name.slice(0, end) };
+      if (this.index.matches(ref).length === 0 && this.index.matches(view).some((o) => MODELED_VIEWS.has(o.language))) {
+        const rest = name.slice(end);
+        return { ref: view, written: headOf(written, rest), rest };
+      }
+    }
+    return { ref, written, rest: '' };
+  }
+
   /** The annotation label of an edit at `site` that needs confirmation, or `undefined`. `name`: the object's. */
   label(site: { readonly doubt?: SiteDoubt }, verdict: Verdict, name: string): string | undefined {
     if (verdict === 'copy') return LABELS.copy(name);
@@ -257,13 +308,16 @@ export class ObjectReferences {
       if (!written || !covers(written, offset)) continue;
       // a document that the index does not hold shows a copy of a file
       const named = this.index.has(file.file) ? [] : this.objectsOf({ name: fullNameOf(object), ...(object.schema !== null ? { schema: object.schema } : {}) }, file.file);
-      return this.objectTarget(file, named.length > 0 ? named : [object], written);
+      return this.objectTarget(file, named.length > 0 ? named : [object], written, definedLength(object, written));
     }
     const under = sites.filter((s) => covers(s.written, offset) && s.doubt !== 'position');
     for (const site of under) {
-      const objects = this.objectsOf(site.ref, file.file);
+      const { ref, written } = this.named(site);
+      // behind the name of a view: another object, which no file defines
+      if (!covers(written, offset)) continue;
+      const objects = this.objectsOf(ref, file.file);
       if (objects.length === 0) continue;
-      return this.objectTarget(file, objects, site.written, site.alias);
+      return this.objectTarget(file, objects, written, site.alias ? undefined : baseOf(objects[0]).length);
     }
     const column = this.columns.targetAt(file, offset);
     if (column) return column;
@@ -271,14 +325,15 @@ export class ObjectReferences {
     if (entry) {
       // the objects that the file is named after
       const objects = this.objectsOfFile(entry).filter((o) => baseOf(o).toUpperCase() === entry.base.toUpperCase());
-      return objects.length > 0 ? this.objectTarget(file, objects, entry.written) : { error: OBJECT_MESSAGES.unknown(entry.base) };
+      return objects.length > 0 ? this.objectTarget(file, objects, entry.written, baseOf(objects[0]).length) : { error: OBJECT_MESSAGES.unknown(entry.base) };
     }
     return under.length > 0 ? { error: OBJECT_MESSAGES.unknown(splitFullName(under[0].ref.name).name) } : null;
   }
 
-  private objectTarget(file: SiteFile, objects: readonly IndexedObject[], written: WrittenName, alias?: true): ObjectTarget {
-    const range = alias ? written : written.part(baseOf(objects[0]).length);
-    const placeholder = alias ? file.text.slice(range.start, range.end) : written.exact ? baseOf(objects[0]) : file.text.slice(range.start, range.end);
+  /** `length`: how many of the last characters of `written` are the name; without it, `written` is an alias. */
+  private objectTarget(file: SiteFile, objects: readonly IndexedObject[], written: WrittenName, length?: number): ObjectTarget {
+    const range = length === undefined ? written : written.part(length);
+    const placeholder = length !== undefined && written.exact ? baseOf(objects[0]) : file.text.slice(range.start, range.end);
     return { type: 'object', objects, range, placeholder, exact: written.exact };
   }
 
@@ -288,7 +343,8 @@ export class ObjectReferences {
     if (target.type !== 'object') return undefined;
     const { objects } = target;
     if (objects.length > 1) return OBJECT_MESSAGES.several(baseOf(objects[0]), objects.map((o) => o.path));
-    const modeled = MODELED_VIEWS.get(objects[0].language);
+    const { language } = objects[0];
+    const modeled = CALCULATION_VIEW_LANGUAGES.has(language) ? undefined : MODELED_VIEWS.get(language);
     return modeled && OBJECT_MESSAGES.modeledView(modeled);
   }
 
@@ -451,7 +507,7 @@ export class ObjectReferences {
           // an object named by its file is defined at the start of the file
           if (includeDeclaration && keys.has(keyOf(object))) found.push(written ?? { start: 0, end: 0 });
         }
-        for (const s of sites) if (s.doubt !== 'position' && this.verdict(s.ref, file.file, keys)) found.push(s.written);
+        for (const s of sites) if (s.doubt !== 'position' && this.verdict(this.named(s).ref, file.file, keys)) found.push(s.written);
         for (const f of entries) if (target.objects.some((o) => namesFile(f, o.path))) found.push(f.written);
       }
       const starts = new Set<number>();
@@ -481,6 +537,7 @@ export class ObjectReferences {
   /** The rename of `object` to `next`, with its file when it is named after it. */
   renameObject(object: IndexedObject, files: readonly SiteFile[], next: NewName, naming: FileNaming = (base) => base): WorkspaceRenameResult {
     const { index } = this;
+    if (CALCULATION_VIEW_LANGUAGES.has(object.language) && !isRepositoryView(object) && !VIEW_NAME.test(next.name)) return { error: OBJECT_MESSAGES.viewName(next.name) };
     const old = baseOf(object);
     const namespace = index.namespaceOf(object);
     const full = `${namespace ? `${namespace}::` : ''}${object.name.slice(0, object.name.length - old.length)}${next.name}`;
@@ -501,28 +558,34 @@ export class ObjectReferences {
     const keys = new Set([keyOf(object)]);
     const edits: RenameEdit[] = [];
     for (const file of files) {
-      const changed: { readonly name: string; readonly written: WrittenName; readonly edit: SiteEdit; readonly confirmation?: string }[] = [];
-      const add = (name: string, written: WrittenName, confirmation?: string): void => {
-        if (changed.some((c) => c.written.start === written.start)) return;
-        changed.push({ name, written, edit: written.edit(old.length, next), ...(confirmation !== undefined ? { confirmation } : {}) });
+      // `name`: how the place reads after the edit
+      const changed: { readonly name: string; readonly start: number; readonly edit: SiteEdit; readonly confirmation?: string }[] = [];
+      const add = (name: string, { written, rest }: Pick<NamedSite, 'written' | 'rest'>, confirmation?: string, length = old.length): void => {
+        if (changed.some((c) => c.start === written.start)) return;
+        const after = name.slice(0, name.length - old.length) + next.name + rest;
+        changed.push({ name: after, start: written.start, edit: written.edit(length, next), ...(confirmation !== undefined ? { confirmation } : {}) });
       };
       const { definitions, sites } = this.sitesOf(file);
       for (const { object: o, written } of definitions) {
         if (!written) continue;
-        if (keys.has(keyOf(o))) add(fullNameOf(o), written);
+        if (keys.has(keyOf(o))) add(fullNameOf(o), { written, rest: '' }, undefined, definedLength(o, written));
         else if (isScript(o) && o.name === object.name && this.verdict({ name: fullNameOf(o), ...(o.schema !== null ? { schema: o.schema } : {}) }, file.file, keys) === 'copy') {
-          add(fullNameOf(o), written, LABELS.copy(old));
+          add(fullNameOf(o), { written, rest: '' }, LABELS.copy(old));
         }
       }
       for (const s of sites) {
-        const verdict = s.alias ? undefined : this.verdict(s.ref, file.file, keys);
-        if (verdict) add(s.ref.name, s.written, this.label(s, verdict, old));
+        if (s.alias) continue;
+        const named = this.named(s);
+        const verdict = this.verdict(named.ref, file.file, keys);
+        if (verdict) add(named.ref.name, named, this.label(s, verdict, old));
       }
       if (changed.length === 0) continue;
+      const renamed = renames.find((r) => r.file === file.file);
       const error = this.misread(
         file,
-        changed.filter((c) => c.confirmation === undefined).map((c) => ({ start: c.written.start, edit: c.edit, name: c.name.slice(0, c.name.length - old.length) + next.name })),
-        next.name
+        changed.filter((c) => c.confirmation === undefined),
+        next.name,
+        renamed?.base
       );
       if (error) return { error };
       edits.push(...changed.map(({ edit, confirmation }) => ({ file: file.file, ...edit, ...(confirmation !== undefined ? { confirmation } : {}) })));
@@ -555,9 +618,10 @@ export class ObjectReferences {
 
   /**
    * Reads `file` again with the certain `edits`: every edited name must still name an object by its new name, and no
-   * other name may become one. The message of the first line where this fails.
+   * other name may become one. The message of the first line where this fails. `base`: the new name of the file, which
+   * a view of the repository has its name from.
    */
-  private misread(file: SiteFile, edits: readonly { readonly start: number; readonly name: string; readonly edit: SiteEdit }[], name: string): string | undefined {
+  private misread(file: SiteFile, edits: readonly { readonly start: number; readonly name: string; readonly edit: SiteEdit }[], name: string, base = baseNameOf(file.path)): string | undefined {
     if (edits.length === 0) return undefined;
     const sorted = [...edits].sort((a, b) => a.edit.start - b.edit.start);
     let text = '';
@@ -580,7 +644,9 @@ export class ObjectReferences {
       for (const s of sites.sites) if (!s.doubt && !s.alias) add(s.written, s.ref.name);
       return out;
     };
-    const after = names(readObjectSites({ ...file, text }));
+    const at = file.path.lastIndexOf('/') + 1;
+    const path = `${file.path.slice(0, at)}${base}${file.path.slice(at + baseNameOf(file.path).length)}`;
+    const after = names(readObjectSites({ ...file, path, text }));
     const error = (line: number): string => OBJECT_MESSAGES.misread(name, line, file.path);
     const expected = new Set<number>();
     for (const e of sorted) {

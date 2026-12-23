@@ -7,12 +7,12 @@ import { REPOSITORY_SCHEMA, type ObjectReference } from './schema-index';
 import { decodeXmlEntities, parseXmlTree, type XmlElementNode, type XmlParseError } from './xml-parser';
 
 /**
- * The name of a database object in a `<columnObject>`, a `<resourceUri>` or the `associatedObjectUri` of a `<logicalJoin>`
- * (§8.3), and in the elements of attribute and analytic views (xsc-modeled-views.md §2.3).
+ * The name of a database object in a `<columnObject>`, a `<resourceUri>`, the `associatedObjectUri` of a `<logicalJoin>`
+ * or the `resourceUri` of a `<targetVariable>` (§8.3), and in the elements of attribute and analytic views (xsc-modeled-views.md §2.3).
  */
 export interface CalculationViewObjectName {
   /** `columnObject`: any element with `schemaName` and `columnObjectName`; `dimensionUri`: only in analytic views. */
-  readonly kind: 'columnObject' | 'resourceUri' | 'logicalJoin' | 'dimensionUri';
+  readonly kind: 'columnObject' | 'resourceUri' | 'logicalJoin' | 'targetVariable' | 'dimensionUri';
   readonly element: XmlElementNode;
   readonly name: string;
   /** Absent for a path that names no view of the repository. */
@@ -94,6 +94,8 @@ export interface CalculationViewModel {
   readonly output?: CalculationViewNode;
   /** Every object name of the file, also those outside the data sources. */
   readonly objectNames: readonly CalculationViewObjectName[];
+  /** The SQL of the file, entities as written (§8.6): snapshot queries and the script of a script-based view. */
+  readonly sqlTexts: readonly { readonly start: number; readonly end: number }[];
 }
 
 /** `/<package>/calculationviews/<view>`: a modeled view of the repository `[XSC]`. */
@@ -102,9 +104,13 @@ const REPOSITORY_URI = /^\/([^/]+)\/(?:calculationviews|attributeviews|analyticv
 /** The end of the name that the modelers give the join column of the fact data in a star join (§12.1). */
 export const LOCAL_COPY = /\$local$/;
 
-/** The object that the text of a `<resourceUri>` or a `<modelUri>` names: `<package>::<name>`, or a repository path `[XSC]`. */
+/**
+ * The object that the text of a `<resourceUri>` or a `<modelUri>` names: `<package>::<name>`, or a repository path
+ * `[XSC]`. The modelers also write `/undefined/calculationviews/<package>::<name>`, whose end is the whole name.
+ */
 export function objectOfUri(uri: string): ObjectReference | undefined {
   const repository = REPOSITORY_URI.exec(uri);
+  if (repository?.[2].includes('::')) return { name: repository[2] };
   if (repository) return { schema: REPOSITORY_SCHEMA, name: `${repository[1]}/${repository[2]}` };
   return uri && !uri.startsWith('/') ? { name: uri } : undefined;
 }
@@ -139,11 +145,14 @@ export function columnObjectNameOf(element: XmlElementNode): CalculationViewObje
   return { kind: 'columnObject', element, name, target: { ...(schema ? { schema } : {}), name }, start: attribute.valueStart + 1, end: attribute.valueEnd - 1 };
 }
 
-/** The object that `element` names by a URI: in its text, or in the `associatedObjectUri` of a `<logicalJoin>`. */
+/** The attribute that names an object by a URI, by the tag of its element. */
+const URI_ATTRIBUTES = { logicalJoin: 'associatedObjectUri', targetVariable: 'resourceUri' } as const;
+
+/** The object that `element` names by a URI: in its text or, for a `<logicalJoin>` or `<targetVariable>`, in an attribute. */
 export function uriNameOf(text: string, element: XmlElementNode): CalculationViewObjectName | undefined {
   const { tagName: kind } = element;
-  if (kind !== 'resourceUri' && kind !== 'logicalJoin' && kind !== 'dimensionUri') return undefined;
-  const place = kind === 'logicalJoin' ? attributeTextOf(text, element, 'associatedObjectUri') : xmlTextOf(text, element);
+  if (kind !== 'resourceUri' && kind !== 'logicalJoin' && kind !== 'targetVariable' && kind !== 'dimensionUri') return undefined;
+  const place = kind === 'logicalJoin' || kind === 'targetVariable' ? attributeTextOf(text, element, URI_ATTRIBUTES[kind]) : xmlTextOf(text, element);
   if (!place?.text) return undefined;
   const { text: written, start, end } = place;
   const name = decodeXmlEntities(written);
@@ -155,6 +164,18 @@ export function uriNameOf(text: string, element: XmlElementNode): CalculationVie
 function objectNameOf(text: string, element: XmlElementNode): CalculationViewObjectName | undefined {
   if (element.tagName === 'columnObject') return columnObjectNameOf(element);
   return element.tagName === 'dimensionUri' ? undefined : uriNameOf(text, element);
+}
+
+/** The SQL that `element` holds (§8.6): the query of a snapshot, as an element or an attribute, or the script of a node. */
+function sqlTextOf(text: string, element: XmlElementNode): { readonly start: number; readonly end: number } | undefined {
+  const { tagName, parent } = element;
+  const place =
+    tagName === 'query'
+      ? attributeTextOf(text, element, 'queryString')
+      : (tagName === 'queryString' && parent?.tagName === 'query') || (tagName === 'definition' && parent?.tagName === 'calculationView')
+        ? xmlTextOf(text, element)
+        : undefined;
+  return place?.text ? { start: place.start, end: place.end } : undefined;
 }
 
 /** The children of `elements` with the tag `tagName`. */
@@ -210,6 +231,7 @@ export function readCalculationView(text: string): CalculationViewModel {
   const placeOf = root ? placesOf(root) : () => ({});
 
   const objectNames: CalculationViewObjectName[] = [];
+  const sqlTexts: { readonly start: number; readonly end: number }[] = [];
   const dataSources: (CalculationViewDataSource & { readonly objects: CalculationViewObjectName[] })[] = [];
   const nodeElements: XmlElementNode[] = [];
   let model: XmlElementNode | undefined;
@@ -219,7 +241,7 @@ export function readCalculationView(text: string): CalculationViewModel {
     const name = objectNameOf(text, element);
     if (name) {
       objectNames.push(name);
-      if (name.kind !== 'logicalJoin') objects?.push(name);
+      if (name.kind !== 'logicalJoin' && name.kind !== 'targetVariable') objects?.push(name);
     } else if (inRoot) {
       if (element.tagName === 'DataSource' || element.tagName === 'Calculation:DataSource') {
         objects = [];
@@ -228,6 +250,8 @@ export function readCalculationView(text: string): CalculationViewModel {
       } else if (element.tagName === 'calculationView') nodeElements.push(element);
       else if (element.tagName === 'logicalModel') model ??= element;
     }
+    const sql = sqlTextOf(text, element);
+    if (sql) sqlTexts.push(sql);
     for (const child of element.children) walk(child, inRoot, objects);
   };
   for (const r of roots) walk(r, r === root, undefined);
@@ -260,5 +284,5 @@ export function readCalculationView(text: string): CalculationViewModel {
     ...placeOf('MeasureGroup', 'Output'),
   };
   const output = semantics?.id ? nodes.find((n) => n.id === semantics.id) : undefined;
-  return { errors, roots, ...(root ? { root } : {}), dataSources, nodes, ...(semantics ? { semantics } : {}), ...(output ? { output } : {}), objectNames };
+  return { errors, roots, ...(root ? { root } : {}), dataSources, nodes, ...(semantics ? { semantics } : {}), ...(output ? { output } : {}), objectNames, sqlTexts };
 }
