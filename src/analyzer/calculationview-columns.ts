@@ -17,7 +17,8 @@ export type CalculationViewRead =
   | { readonly kind: 'source'; readonly dataSource: CalculationViewDataSource; readonly name: string; readonly element: XmlElementNode }
   /** `null` for a null value. */
   | { readonly kind: 'constant'; readonly value: string | null; readonly element: XmlElementNode }
-  | { readonly kind: 'unknown'; readonly reason: UnknownColumnReason; readonly element: XmlElementNode };
+  /** `name`: the column that was looked for. */
+  | { readonly kind: 'unknown'; readonly reason: UnknownColumnReason; readonly name?: string; readonly element: XmlElementNode };
 
 export interface CalculationViewColumn {
   readonly name: string;
@@ -65,7 +66,7 @@ const childrenOf = (element: XmlElementNode, tagName: string): XmlElementNode[] 
 const childrenIn = (element: XmlElementNode, group: string, tagName: string): XmlElementNode[] => childrenOf(element, group).flatMap((g) => childrenOf(g, tagName));
 
 /** The text of an element without comments and child tags, decoded. */
-function contentOf(text: string, element: XmlElementNode): string {
+export function contentOf(text: string, element: XmlElementNode): string {
   const parts = text.slice(element.openTagEnd, element.end).matchAll(/<!\[CDATA\[([\s\S]*?)\]\]>|<!--[\s\S]*?-->|<[^>]*>|([^<]+)/g);
   return [...parts].map((p) => p[1] ?? decodeXmlEntities(p[2] ?? '')).join('').trim();
 }
@@ -91,23 +92,23 @@ function groupBy<T>(items: readonly T[], keyOf: (item: T) => string): Map<string
 /** Reads the columns of `view`, the model of the XML `text`. */
 export function readCalculationViewColumns(text: string, view: CalculationViewModel): CalculationViewColumns {
   const scopes = new Map<CalculationViewNode, Scope>();
-  const unknown = (reason: UnknownColumnReason, element: XmlElementNode): CalculationViewRead => ({ kind: 'unknown', reason, element });
+  const unknown = (reason: UnknownColumnReason, element: XmlElementNode, name?: string): CalculationViewRead => ({ kind: 'unknown', reason, ...(name ? { name } : {}), element });
 
   /** The column `name` of the first scope that has it. */
   const columnIn = (name: string, element: XmlElementNode, ...from: (Scope | undefined)[]): CalculationViewRead => {
     if (!name) return unknown('unmapped', element);
     const found = from.map((scope) => scope?.get(name)).find((columns) => columns) ?? [];
-    if (found.length === 0) return unknown('missing-column', element);
-    return found.length === 1 ? { kind: 'column', column: found[0], element } : unknown('ambiguous', element);
+    if (found.length === 0) return unknown('missing-column', element, name);
+    return found.length === 1 ? { kind: 'column', column: found[0], element } : unknown('ambiguous', element, name);
   };
   /** The column `name` of the part that an `id` names. */
   const columnOf = (parts: readonly Part[], name: string, element: XmlElementNode): CalculationViewRead => {
-    if (parts.length !== 1) return unknown(parts.length === 0 ? 'missing-input' : 'ambiguous', element);
+    if (parts.length !== 1) return unknown(parts.length === 0 ? 'missing-input' : 'ambiguous', element, name);
     if (!name) return unknown('unmapped', element);
     const [part] = parts;
     if (part.kind === 'dataSource') return { kind: 'source', dataSource: part, name, element };
     // the file does not list the columns of a table function
-    return CODE_NODES.has(part.type) && !scopes.get(part)?.has(name) ? unknown('code', element) : columnIn(name, element, scopes.get(part));
+    return CODE_NODES.has(part.type) && !scopes.get(part)?.has(name) ? unknown('code', element, name) : columnIn(name, element, scopes.get(part));
   };
   const expressionReads = (expression: XmlElementNode, ...from: (Scope | undefined)[]): CalculationViewRead[] =>
     columnsOfExpression(contentOf(text, expression)).map((name) => columnIn(name, expression, ...from));
