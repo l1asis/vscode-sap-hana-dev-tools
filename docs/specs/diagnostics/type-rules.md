@@ -1588,8 +1588,10 @@ A call is `[<database>.][<schema>.]<name>(<arguments>)`, outside strings and com
 
 - a name after `.`, `:`, `NEW`, `CALL`, `AS`, `FUNCTION`, `PROCEDURE`, `TABLE`, `VIEW`, `TYPE`, `CURSOR`, `INTO`, `UPSERT`, `REPLACE` or `REFERENCES`, or after `INDEX <name> ON`: the name of an object that a statement creates, of a table that it changes, or a method (`:lt.SEARCH(...)`, `shape.ST_X()`);
 - a name whose `)` is followed by `AS (`: a `WITH` query with a column list;
-- a name the resolver gives the role of a table or a column (`sql-intellisense.md` §8.3), and a declared type;
+- a name without a schema that the resolver gives the role of a column (`sql-intellisense.md` §8.3), and a declared type;
 - a library member (`lib:f(...)`, `"lib":f(...)`), and a call with an empty argument (`f(1, , 2)`) or a trailing `,`.
+
+A call with a schema is checked as one without, in every place below. A spatial method of a column (`shape.ST_X()`, `t.shape.ST_X()`) and a `SYS` function with its schema (`SYS.ABS(...)`) have the same form; they stay silent because the lookup finds no function of that name in the schema `SHAPE` or `SYS`.
 
 **Where.** In a routine body (§1 items 5 and 6) except in a `LIBRARY` and in a routine with `##IF` / `##ifdef` conditional compilation (§9.2); in a routine header (a parameter default); and outside routines: the statements of an `.sql` script, the query of a view (`.hdbview`, the SQL in `query` of a Classic view, §16.2).
 
