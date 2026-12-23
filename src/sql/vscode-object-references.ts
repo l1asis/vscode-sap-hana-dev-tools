@@ -1,23 +1,29 @@
 /**
  * VS Code side of Find All References and Rename for database objects and parameters
- * (docs/specs/diagnostics/sql-intellisense.md §8.10): reads the files that mention a name and turns offsets into
- * locations and a `WorkspaceEdit`. What a name refers to is decided in `object-references.ts`.
+ * (docs/specs/diagnostics/sql-intellisense.md §8.10), and the edits of files renamed or moved in the Explorer: reads the
+ * files that mention a name and turns offsets into locations and a `WorkspaceEdit`. What a name refers to is decided in
+ * `object-references.ts`, and what it becomes after a move in `file-moves.ts`.
  */
 import * as vscode from 'vscode';
 import { baseNameOf, type IndexedObject, type SchemaIndex } from '../analyzer/schema-index';
 import { DATA_FILE_LANGUAGE } from '../analyzer/tabledata-source';
 import type { CodeFixSuggestion } from '../analyzer/types';
-import { directoryReader } from '../analyzer/vscode-workspace';
+import { directoryReader, relativeTo } from '../analyzer/vscode-workspace';
 import { decodeFileText, discoverFiles, type LanguageContribution } from '../analyzer/workspace-files';
 import { createPositionMapper } from '../analyzer/workspace-summary';
 import { COLUMN_MESSAGES, IMPORTER_LANGUAGES, UNREAD_COLUMN_LANGUAGES } from './column-references';
+import { FILE_MOVE_MESSAGES, FileMoves, hasSomeOf, suffixOf, type FileMove } from './file-moves';
 import { NO_INDEX } from './intellisense-core';
-import { mentions, OBJECT_MESSAGES, ObjectReferences, type FileNaming, type ReferenceTarget, type WorkspaceRenameResult } from './object-references';
+import { mentions, OBJECT_MESSAGES, ObjectReferences, type FileNaming, type ReferenceTarget, type RenameEdit, type WorkspaceRenameResult } from './object-references';
 import { OBJECT_SITE_LANGUAGES, type SiteFile } from './object-sites';
 import { folderRules, isOwnDocument, locate, MAX_INDEX_FILES, type WorkspaceSchemaIndex } from './vscode-schema-index';
 
 /** The languages that a column rename discovers: those it reads, and those whose files it names when they keep the old name. */
 const COLUMN_LANGUAGES: readonly string[] = [...new Set([...OBJECT_SITE_LANGUAGES, ...UNREAD_COLUMN_LANGUAGES])];
+/** The languages with entries that name a file (§8.10 file name). */
+const FILE_ENTRY_LANGUAGES: readonly string[] = ['hdbrole', 'xsodata'];
+/** How long after an edit was given the rename of its file is taken for its own, whatever the texts say (§8.10). */
+export const OWN_RENAME_MS = 2000;
 /** Files read at the same time. */
 const READ_BATCH = 16;
 
@@ -57,6 +63,10 @@ export function rangeIn(file: SiteFile): (start: number, end: number) => vscode.
 export class ObjectReferenceHost {
   /** The URI in lower case of each file that VS Code has seen -> the base name it had first (§8.10 letter case). */
   private readonly seen = new Map<string, string>();
+  /** The last rename of a file that this gave as a part of an edit, with the files as they were before and their edits. */
+  private ownRename:
+    | { readonly from: string; readonly to: string; readonly edited: readonly { readonly file: SiteFile; readonly edits: readonly RenameEdit[] }[]; readonly given: number }
+    | undefined;
   readonly disposables: readonly vscode.Disposable[];
 
   constructor(
@@ -243,6 +253,79 @@ export class ObjectReferenceHost {
     return read && this.toEdit(references.renameObject(object, read.files, { name: fix.renameObject }, await this.namingOf(object)), read.files, read.complete);
   }
 
+  // ---- files renamed or moved in the Explorer ------------------------------------------------------------------------
+
+  /**
+   * The edits of the references to the files and folders that are about to be renamed or moved (§8.10 files renamed or
+   * moved in VS Code), or `undefined` without any.
+   */
+  async moveEdits(files: readonly { readonly oldUri: vscode.Uri; readonly newUri: vscode.Uri }[], token: vscode.CancellationToken): Promise<vscode.WorkspaceEdit | undefined> {
+    const found: FileMove[] = [];
+    for (const { oldUri, newUri } of files) if (!(await this.isOwnRename(oldUri, newUri))) found.push(...(await this.movesOf(oldUri, newUri, token)));
+    if (found.length === 0 || token.isCancellationRequested) return undefined;
+    const index = await this.currentIndex();
+    if (token.isCancellationRequested) return undefined;
+    const moves = new FileMoves(index, new ObjectReferences(index), found);
+    const { names, objects } = moves.search;
+    const read = await this.filesWith(names, [], token, objects ? OBJECT_SITE_LANGUAGES : FILE_ENTRY_LANGUAGES);
+    if (!read) return undefined;
+    const { edits, kept } = moves.edits(read.files);
+    if (kept.length > 0) void vscode.window.showWarningMessage(FILE_MOVE_MESSAGES.kept(kept));
+    if (edits.length === 0) return undefined;
+    const edit = await this.toEdit({ edits, files: [] }, read.files, read.complete);
+    return 'error' in edit ? undefined : edit;
+  }
+
+  /**
+   * Whether an edit of {@link toEdit} renames the file. Its text edits are made by then, also after a long preview; an
+   * edit that comes from the command of the rename provider is applied at once, but renames the file first.
+   */
+  private async isOwnRename(from: vscode.Uri, to: vscode.Uri): Promise<boolean> {
+    const own = this.ownRename;
+    if (!own || own.from !== from.toString().toLowerCase() || own.to !== to.toString().toLowerCase()) return false;
+    this.ownRename = undefined;
+    if (own.edited.length === 0 || Date.now() - own.given < OWN_RENAME_MS) return true;
+    for (const { file, edits } of own.edited) {
+      const now = await siteFileOf(vscode.Uri.parse(file.file), file.languageId);
+      if (now && hasSomeOf(file.text, edits, now.text)) return true;
+    }
+    // the edit was not applied, and the user renames the file, maybe after other changes
+    return false;
+  }
+
+  /** The files that the rename of the file or folder `from` to `to` moves within the workspace, as discovery finds them. */
+  private async movesOf(from: vscode.Uri, to: vscode.Uri, token: vscode.CancellationToken): Promise<FileMove[]> {
+    const folder = vscode.workspace.getWorkspaceFolder(from);
+    const start = folder && relativeTo(folder, from);
+    const target = vscode.workspace.getWorkspaceFolder(to);
+    const end = target && relativeTo(target, to);
+    if (!folder || !start || !target || !end || !this.host.covers(from) || !this.host.covers(to)) return [];
+    const known = this.languages.map((l) => l.id);
+    const rules = folderRules(folder, this.languages, known);
+    const { languageOf, exclude } = folderRules(target, this.languages, known);
+    let paths = [start];
+    try {
+      if ((await vscode.workspace.fs.stat(from)).type & vscode.FileType.Directory) {
+        const discovery = await discoverFiles(directoryReader(folder), { ...rules, maxFiles: MAX_INDEX_FILES, start, isCancelled: () => token.isCancellationRequested });
+        paths = discovery.files.map((f) => f.path);
+      } else if (rules.languageOf(start) === undefined) return [];
+    } catch {
+      return [];
+    }
+    return paths.flatMap((path) => {
+      const moved = `${end}${path.slice(start.length)}`;
+      const parents = moved.split('/').slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join('/'));
+      if (languageOf(moved) === undefined && (!suffixOf(moved) || suffixOf(moved) !== suffixOf(path))) return [];
+      if (exclude.excludesFile(moved, new Set()) || parents.some((p) => exclude.excludesFolder(p))) return [];
+      const place = (of: vscode.WorkspaceFolder, at: string): { file: string; root: string; path: string } => ({
+        file: vscode.Uri.joinPath(of.uri, ...at.split('/')).toString(),
+        root: of.uri.toString(),
+        path: at,
+      });
+      return [{ ...place(folder, path), to: place(target, moved) }];
+    });
+  }
+
   /** `warnings`: shown when the rename has edits. */
   private async toEdit(result: WorkspaceRenameResult, files: readonly SiteFile[], complete: boolean, warnings: readonly string[] = []): Promise<vscode.WorkspaceEdit | { readonly error: string }> {
     if ('error' in result) return result;
@@ -262,6 +345,8 @@ export class ObjectReferenceHost {
       this.see(uri);
       this.see(target);
       edit.renameFile(uri, target, { overwrite: false });
+      const edited = files.map((f) => ({ file: f, edits: result.edits.filter((e) => e.file === f.file) })).filter(({ edits }) => edits.length > 0);
+      this.ownRename = { from: uri.toString().toLowerCase(), to: target.toString().toLowerCase(), edited, given: Date.now() };
     }
     if (!complete) {
       void vscode.window.showWarningMessage(`The rename read only the first ${MAX_INDEX_FILES} files of the workspace. References in other files keep the old name.`);

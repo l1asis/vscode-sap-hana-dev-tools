@@ -82,6 +82,8 @@ export interface SiteEdit extends SiteRange {
 export interface WrittenName extends SiteRange {
   /** The name has quotes, or stands for itself outside SQL: what is typed for it is the name as it stands. */
   readonly exact: boolean;
+  /** The number of characters of the name: fewer than those of the reference when its namespace is written elsewhere. */
+  readonly length: number;
   /** The range of the last `length` characters of the name, without its quotes. */
   part(length: number): SiteRange;
   /** Replaces the last `length` characters. */
@@ -126,6 +128,8 @@ export type SitePlace =
 export interface ObjectSite {
   readonly ref: ObjectReference;
   readonly written: WrittenName;
+  /** The namespace, where it is written apart from the name: `demo.sales` of the CDS name `demo.sales::ORDERS`. */
+  readonly namespace?: WrittenName;
   /** The place of a name in an artifact file. */
   readonly place?: SitePlace;
   /** The place stands for the object under an alias: it keeps its text. */
@@ -155,14 +159,21 @@ export interface MemberSite {
   readonly labels?: readonly ParameterLabel[];
 }
 
-/** `<package>:<file>.<suffix>` of a Classic role, `"<package>/<file>.<suffix>"` of an OData service: a file of the repository. */
-export interface FileSite {
+/** What names a file of the repository. */
+export interface FileEntryName {
   readonly package: string;
   /** Without the suffix. */
   readonly base: string;
   /** With its dot. */
   readonly suffix: string;
+}
+
+/** `<package>:<file>.<suffix>` of a Classic role, `"<package>/<file>.<suffix>"` of an OData service: a file of the repository. */
+export interface FileSite extends FileEntryName {
+  /** The base name. */
   readonly written: WrittenName;
+  /** Makes the entry name another file. */
+  edit(next: FileEntryName): SiteEdit;
 }
 
 /** An object that the file defines, and its name there; no `written` for an object named by its file. */
@@ -217,7 +228,7 @@ export function sqlWord({ name, written }: NewName): string {
 /** A name that stands for itself at `t`. `write`: the new name at this place. */
 export function bare(t: SiteRange, exact: boolean, write: (next: NewName) => string, host: Host = FILE): WrittenName {
   const part = (length: number): SiteRange => ({ start: host.at(t.end - length), end: host.endAt(t.end) });
-  return { start: host.at(t.start), end: host.endAt(t.end), exact, part, edit: (length, next) => ({ ...part(length), newText: host.escape(write(next), t.end - length) }) };
+  return { start: host.at(t.start), end: host.endAt(t.end), exact, length: t.end - t.start, part, edit: (length, next) => ({ ...part(length), newText: host.escape(write(next), t.end - length) }) };
 }
 
 /** The string `emb`, with its quotes at `t` in `text`. */
@@ -618,11 +629,13 @@ function roleSites({ text }: SiteFile, out: ObjectSite[], files: FileSite[]): vo
         k = pathEnd(from);
         if (k > from) {
           const range = { start: toks[from].start, end: toks[k - 2].end };
+          const entry = { start: toks[first].start, end: toks[k].end };
           files.push({
             package: text.slice(toks[first].start, t.end),
             base: text.slice(range.start, range.end),
             suffix: text.slice(range.end, toks[k].end),
             written: bare(range, true, (next) => next.name),
+            edit: (next) => ({ ...entry, newText: `${next.package}:${next.base}${next.suffix}` }),
           });
         }
       }
@@ -643,7 +656,7 @@ function xmlName(text: string, t: SiteRange): { name: string; written: WrittenNa
   const escape = (s: string): string => s.replace(/[&<>"]/g, (c) => Object.keys(ENTITIES).find((e) => ENTITIES[e] === c)!);
   return {
     name: chars.map(([c]) => ENTITIES[c] ?? c).join(''),
-    written: { ...t, exact: true, part, edit: (length, next) => ({ ...part(length), newText: escape(next.name) }) },
+    written: { ...t, exact: true, length: chars.length, part, edit: (length, next) => ({ ...part(length), newText: escape(next.name) }) },
   };
 }
 
@@ -746,7 +759,14 @@ function odataSites({ text }: SiteFile, out: ObjectSite[], files: FileSite[]): v
       const [, pkg, base, suffix] = file;
       const at = pkg.length + 1;
       const written = bare({ start: at, end: at + base.length }, true, (next) => next.name, within(text, emb, FILE));
-      files.push({ package: pkg, base, suffix, written: named ? keepEntitySet(text, written, t.end, base) : written });
+      const entry = stringName(text, t);
+      files.push({
+        package: pkg,
+        base,
+        suffix,
+        written: named ? keepEntitySet(text, written, t.end, base) : written,
+        edit: (next) => (named && next.base !== base ? keepEntitySet(text, entry, t.end, base) : entry).edit(name.length, { name: `${next.package}/${next.base}${next.suffix}` }),
+      });
       return;
     }
     if (!schema && name.includes('/')) return;
@@ -894,6 +914,7 @@ function tableImportSites({ text }: SiteFile, out: ObjectSite[]): void {
 /** `[<namespace>::]<step>{.<step>}` with the token of each step. */
 interface CdsStepName {
   readonly namespace?: string;
+  readonly namespaceTokens: readonly CdsToken[];
   readonly steps: readonly string[];
   readonly tokens: readonly CdsToken[];
   readonly next: number;
@@ -915,7 +936,16 @@ interface CdsReferenceSite {
 export function cdsWritten(text: string, t: CdsToken): WrittenName {
   if (t.type === 'qident') return quotedName(text, t);
   if (t.type === 'bident') return { ...bare({ start: t.start + 2, end: t.end - 1 }, true, ({ name }) => name.replace(/]/g, ']]')), start: t.start, end: t.end };
-  return bare(t, true, ({ name }) => (/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ? name : `"${double(name)}"`));
+  return bare(t, true, ({ name }) => cdsWord(name));
+}
+
+const cdsWord = (name: string): string => (/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ? name : `"${double(name)}"`);
+
+/** The namespace that `tokens` write before a `::`. */
+function cdsNamespace(tokens: readonly CdsToken[]): WrittenName | undefined {
+  if (tokens.length === 0) return undefined;
+  const range = { start: tokens[0].start, end: tokens[tokens.length - 1].end };
+  return bare(range, true, ({ name }) => name.split('.').map(cdsWord).join('.'));
 }
 
 class CdsSiteReader {
@@ -953,6 +983,7 @@ class CdsSiteReader {
     const tokens = this.toks.slice(i, path.next).filter((_, n) => n % 2 === 0);
     return {
       ...(path.namespace !== undefined ? { namespace: path.namespace } : {}),
+      namespaceTokens: tokens.slice(0, tokens.length - path.steps.length),
       steps: path.steps,
       tokens: tokens.slice(tokens.length - path.steps.length),
       next: path.next,
@@ -1077,10 +1108,12 @@ class CdsSiteReader {
     const found = this.fullName(reference);
     if (!found) return;
     const { steps, tokens } = reference.name;
-    const add = (full: string, t: CdsToken, alias: boolean): void => {
+    const namespace = cdsNamespace(reference.name.namespaceTokens);
+    const add = (full: string, t: CdsToken, alias: boolean, namespace?: WrittenName): void => {
       this.out.push({
         ref: { ...(found.schema !== undefined ? { schema: found.schema } : {}), name: full },
         written: cdsWritten(this.text, t),
+        ...(namespace ? { namespace } : {}),
         ...(alias ? { alias: true as const } : {}),
         ...(reference.using ? { using: true as const } : {}),
         ...(reference.place ? { place: reference.place } : {}),
@@ -1089,7 +1122,7 @@ class CdsSiteReader {
     // each step may end the name of an object: `type of Order.customer` names `Order`
     steps.forEach((_, n) => {
       const rest = steps.slice(n + 1).map((step) => `.${step}`).join('');
-      add(found.full.slice(0, found.full.length - rest.length), tokens[n], n === 0 && !!found.alias);
+      add(found.full.slice(0, found.full.length - rest.length), tokens[n], n === 0 && !!found.alias, namespace);
     });
     // `select from Order { Order.id }`
     if (reference.view === undefined) return;
@@ -1124,12 +1157,13 @@ export function jsHost(s: JsText): Host {
  * The object that an XSDS string names (xsjs-language-service.md §9.6): the path of a CDS entity after `namespace`, a
  * full entity name, or a table.
  */
-function entitySite(text: string, argument: StringArgument, form: 'path' | 'name' | 'table', namespace = ''): ObjectSite | undefined {
+function entitySite(text: string, argument: StringArgument, form: 'path' | 'name' | 'table', namespace?: StringArgument): ObjectSite | undefined {
   const string = decodeStringArgument(text, argument.ranges);
   const host = jsHost(string);
   const { value } = string;
-  const cds = (name: string): ObjectSite => ({ ref: { name }, written: bare({ start: 0, end: value.length }, true, (next) => next.name, host) });
-  if (form === 'path') return namespace && value ? cds(`${namespace}::${value}`) : undefined;
+  const whole = (s: JsText): WrittenName => bare({ start: 0, end: s.value.length }, true, (next) => next.name, jsHost(s));
+  const cds = (name: string): ObjectSite => ({ ref: { name }, written: whole(string) });
+  if (form === 'path') return namespace?.value && value ? { ...cds(`${namespace.value}::${value}`), namespace: whole(decodeStringArgument(text, namespace.ranges)) } : undefined;
   // a free entity name is no place
   if (form === 'name' && !value.includes('"')) return value.includes('::') ? cds(value) : undefined;
   if (!TABLE_NAME.test(value)) return undefined;
@@ -1141,7 +1175,7 @@ function xsjsSites({ text }: SiteFile, out: ObjectSite[]): void {
   const calls = findEntityCalls(tokens);
   for (const s of findSqlStrings(text, tokens, calls)) new SqlSiteReader(s.value, jsHost(s), out, { runs: s.runs }).read();
   const strings = [
-    ...calls.flatMap((c) => (c.second ? [entitySite(text, c.second, c.kind === 'import' ? 'path' : 'table', c.first.value)] : [])),
+    ...calls.flatMap((c) => (c.second ? [entitySite(text, c.second, c.kind === 'import' ? 'path' : 'table', c.first)] : [])),
     ...findEntityNames(tokens).map((n) => entitySite(text, n.argument, n.kind)),
   ];
   for (const site of strings) if (site) out.push(site);

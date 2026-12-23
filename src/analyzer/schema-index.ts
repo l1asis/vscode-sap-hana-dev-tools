@@ -372,7 +372,7 @@ export function splitFullName(full: string): { namespace: string; name: string }
 }
 
 /** The folders of `path` (without the file name). */
-function foldersOf(path: string): string[] {
+export function foldersOf(path: string): string[] {
   const parts = path.split('/').filter(Boolean);
   parts.pop();
   return parts;

@@ -258,7 +258,16 @@ export function registerSqlIntelliSense(languages: readonly LanguageContribution
     ...registerArtifactObjectProviders(),
     ...schemaIndex.disposables,
     ...objectReferences.disposables,
+    registerFileMoves(objectReferences),
   ];
+}
+
+/** Changes the references to files that are renamed or moved in the Explorer; VS Code asks first (§8.10). */
+function registerFileMoves(references: ObjectReferenceHost): vscode.Disposable {
+  return vscode.workspace.onWillRenameFiles((event) => {
+    const enabled = vscode.workspace.getConfiguration('hanasql').get<boolean>('sql.updateReferencesOnFileRename', true);
+    if (enabled && isSqlIntelliSenseEnabled() && references.isEnabled()) event.waitUntil(references.moveEdits(event.files, event.token));
+  });
 }
 
 /** The refactor options of `hanasql.format` and the document's editor (§10.3, §12.6). */

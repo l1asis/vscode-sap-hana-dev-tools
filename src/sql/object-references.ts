@@ -64,12 +64,13 @@ export const OBJECT_MESSAGES = {
 } as const;
 
 /** Why an edit needs confirmation in the Refactor Preview. */
-const LABELS = {
+export const LABELS = {
   several: 'Another object of the workspace has this name',
   copy: (name: string): string => `This script creates its own '${name}'`,
   dynamic: 'Dynamic SQL string',
   grantor: 'The schema comes from the grantor service',
   position: 'May be another element with the same name',
+  package: 'The package of the new folder is not certain',
 } as const;
 
 /** Objects of one name: one object, or those that a name in the file under the cursor may stand for. */
@@ -138,7 +139,7 @@ export type WorkspaceRenameResult = WorkspaceRename | { readonly error: string }
 /** How a name refers to an object: as the only one, as one of several, or as the copy of a script. */
 export type Verdict = 'definite' | 'several' | 'copy';
 
-const isScript = (o: IndexedObject): boolean => o.language === SCRIPT_LANGUAGE;
+export const isScript = (o: IndexedObject): boolean => o.language === SCRIPT_LANGUAGE;
 /** What keeps an object apart from the others: its file, schema, namespace and name. */
 export const keyOf = (o: IndexedObject): string => JSON.stringify([o.file, o.schema, o.namespace, o.name]);
 const covers = (r: SiteRange, offset: number): boolean => offset >= r.start && offset <= r.end;
@@ -235,7 +236,8 @@ export class ObjectReferences {
     return pool.every(hits) ? 'definite' : 'several';
   }
 
-  private label(site: { readonly doubt?: SiteDoubt }, verdict: Verdict, name: string): string | undefined {
+  /** The annotation label of an edit at `site` that needs confirmation, or `undefined`. `name`: the object's. */
+  label(site: { readonly doubt?: SiteDoubt }, verdict: Verdict, name: string): string | undefined {
     if (verdict === 'copy') return LABELS.copy(name);
     if (verdict === 'several') return LABELS.several;
     return site.doubt && LABELS[site.doubt];
@@ -544,7 +546,7 @@ export class ObjectReferences {
       files.flatMap((file) =>
         this.sitesOf(file)
           .files.filter((f) => namesFile(f, path))
-          .map((f) => ({ file: file.file, ...f.written.edit(f.base.length, { name: base }) }))
+          .map((f) => ({ file: file.file, ...f.edit({ ...f, base }) }))
       )
     );
   }
