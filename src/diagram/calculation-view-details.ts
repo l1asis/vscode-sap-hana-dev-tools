@@ -10,7 +10,7 @@ import { countedBy, expressionOf, settingsOf, variablesOf, type CalculationViewS
 import { typeOf } from '../analyzer/schema-calculationview';
 import type { XmlElementNode } from '../analyzer/xml-parser';
 import { factsOf } from '../sql/input-parameters';
-import { uniqueIds, type CalculationViewGraph } from './calculation-view-graph';
+import { cardinalityWords, joinTypeWords, uniqueIds, type CalculationViewGraph } from './calculation-view-graph';
 
 /** A line of the panel: what one element or attribute of the file states. */
 export interface DetailEntry {
@@ -57,14 +57,6 @@ const NO_NAME = '(no id)';
 const JOIN_NODES: ReadonlySet<string> = new Set(['Calculation:JoinView', 'Calculation:NonEquiJoinView', 'Calculation:StarJoinView']);
 
 const valueOf = (element: XmlElementNode, name: string): string => element.attrMap.get(name)?.value ?? '';
-/** `leftOuter`: `left outer`. */
-const words = (camelCase: string): string => camelCase.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
-const joinTypeWords = (type: string): string => (type === 'textTable' ? 'text' : words(type));
-/** `CN_1`: `n..1`. */
-const cardinalityWords = (cardinality: string): string => {
-  const sides = /^C([1N])_([1N])$/.exec(cardinality);
-  return sides ? `${sides[1]}..${sides[2]}`.toLowerCase() : cardinality;
-};
 const switchWords = (value: string): string => (value === 'true' ? 'yes' : value === 'false' ? 'no' : value);
 const constantWords = (value: string | null): string => (value === null ? 'null' : `'${value}'`);
 
@@ -127,7 +119,7 @@ export function calculationViewDetails(text: string, view: CalculationViewModel,
     if (read.kind === 'constant' || (read.kind === 'unknown' && read.reason === 'unmapped')) return [];
     const to = linesTo.get(partOfColumn(column)) ?? [];
     if (!column.node) {
-      if (read.kind === 'unknown') return valueOf(read.element, 'columnObjectName') === view.semantics?.id ? to.map((l) => l.id) : [];
+      if (read.kind === 'unknown') return valueOf(read.element, 'columnObjectName') === view.semantics?.id ? to.filter((l) => !l.dimension).map((l) => l.id) : [];
       const from = read.kind === 'source' ? partOf(read.dataSource.element) : partOfColumn(read.column);
       return to.filter((l) => l.from === from).map((l) => l.id);
     }
@@ -253,9 +245,14 @@ export function calculationViewDetails(text: string, view: CalculationViewModel,
   const filterSection = (part: string, { filters }: CalculationViewSettings): void =>
     section(part, 'Filter', filters.map((f) => entry(part, 'filter', f.column ?? '', f, f.column === undefined ? { code: f.text } : { detail: f.text })));
 
+  const setting = (part: string, label: string, value: StatedValue | undefined, toWords: (value: string) => string): DetailEntry[] =>
+    value ? [entry(part, 'join', label, value, { detail: toWords(value.text) })] : [];
+  /** The cardinality, or that `element` states none. */
+  const cardinalityEntry = (part: string, value: StatedValue | undefined, element: XmlElementNode): DetailEntry[] =>
+    value ? setting(part, 'Cardinality', value, cardinalityWords) : [entry(part, 'join', 'Cardinality', { start: element.start, end: element.openTagEnd }, { detail: 'not set' })];
+
   const joinSection = (part: string, node: CalculationViewNode, own: readonly CalculationViewColumn[], s: CalculationViewSettings): void => {
     if (!JOIN_NODES.has(node.type) && !s.joinType && s.joinAttributes.length === 0) return;
-    const setting = (label: string, value: StatedValue | undefined, toWords: (value: string) => string): DetailEntry[] => (value ? [entry(part, 'join', label, value, { detail: toWords(value.text) })] : []);
     /** `A.ID = B.KEY`: the columns that the inputs map to the join column. */
     const joined = (name: string): string =>
       own
@@ -263,13 +260,11 @@ export function calculationViewDetails(text: string, view: CalculationViewModel,
         .flatMap((c) => c.reads.flatMap((r) => (r.element.tagName === 'mapping' && valueOf(r.element, 'source') ? [`${inputOf(c, r)?.targetId || NO_NAME}.${valueOf(r.element, 'source')}`] : [])))
         .join(' = ');
     section(part, 'Join', [
-      ...setting('Type', s.joinType, joinTypeWords),
-      ...(s.cardinality || node.type !== 'Calculation:JoinView'
-        ? setting('Cardinality', s.cardinality, cardinalityWords)
-        : [entry(part, 'join', 'Cardinality', { start: node.element.start, end: node.element.openTagEnd }, { detail: 'not set' })]),
-      ...setting('Language column', s.languageColumn, (v) => v),
-      ...setting('Optimize join columns', s.optimizeJoinColumns, switchWords),
-      ...setting('Dynamic join', s.dynamic, switchWords),
+      ...setting(part, 'Type', s.joinType, joinTypeWords),
+      ...(s.cardinality || node.type === 'Calculation:JoinView' ? cardinalityEntry(part, s.cardinality, node.element) : []),
+      ...setting(part, 'Language column', s.languageColumn, (v) => v),
+      ...setting(part, 'Optimize join columns', s.optimizeJoinColumns, switchWords),
+      ...setting(part, 'Dynamic join', s.dynamic, switchWords),
       ...s.joinAttributes.map((a) => entry(part, 'join column', a.text, a, joined(a.text) ? { detail: joined(a.text) } : {})),
       ...(s.joinExpression ? [entry(part, 'join', 'Condition', s.joinExpression, { code: s.joinExpression.text })] : []),
     ]);
@@ -319,6 +314,25 @@ export function calculationViewDetails(text: string, view: CalculationViewModel,
         });
     section(semantics, 'Input parameters', variableEntries(true));
     section(semantics, 'Variables', variableEntries(false));
+    for (const { element, uri, target, joins, columns: named } of view.semantics.sharedDimensions) {
+      const part = partOf(element);
+      const label = labels.get(part)!;
+      const properties = element.children.find((c) => c.tagName === 'properties') ?? element;
+      const { joinType, cardinality } = settingsOf(text, properties);
+      const at = element.attrMap.get('associatedObjectUri');
+      section(part, 'Object', uri && at ? [entry(part, 'object', target?.name ?? uri, { start: at.attrStart, end: at.attrEnd }, target?.schema ? { detail: target.schema } : {})] : []);
+      section(part, 'Join', [
+        ...setting(part, 'Type', joinType, joinTypeWords),
+        ...cardinalityEntry(part, cardinality, properties),
+        ...joins.map((j) => entry(part, 'join column', j.column || '?', j.element, { detail: `= ${j.dimensionColumn ? `${label}.${j.dimensionColumn}` : '?'}` })),
+      ]);
+      section(
+        part,
+        'Columns',
+        named.map((c) => entry(part, 'dimension column', c.alias && c.alias !== c.name ? `${c.name} \u2192 ${c.alias}` : c.name, c.element, c.hidden ? { detail: 'hidden' } : {})),
+        `${named.length > 0 ? 'The other' : 'All'} columns of the view keep their name`
+      );
+    }
   }
 
   for (const { id, kind } of graph.parts) {

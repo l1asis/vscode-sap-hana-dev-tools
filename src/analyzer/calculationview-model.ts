@@ -61,7 +61,7 @@ export interface CalculationViewSharedDimension {
   /** Absent for a path that names no view of the repository. */
   readonly target?: ObjectReference;
   /** The join columns in pairs, in file order; `''` where one of the two lists is shorter. */
-  readonly joins: readonly { readonly column: string; readonly dimensionColumn: string }[];
+  readonly joins: readonly { readonly column: string; readonly dimensionColumn: string; readonly element: XmlElementNode }[];
   /** The columns of the dimension that the file names. The others keep their name. */
   readonly columns: readonly {
     readonly name: string;
@@ -141,14 +141,18 @@ export function sharedDimensionsOf(text: string, model: XmlElementNode): Calcula
   return children(children([model], 'sharedDimensions'), 'logicalJoin').map((element): CalculationViewSharedDimension => {
     const uri = element.attrMap.get('associatedObjectUri')?.value.trim() ?? '';
     const target = objectOfUri(uri);
-    const names = (group: string, tagName: string): string[] => children(children([element], group), tagName).map((e) => decodeXmlEntities(xmlTextOf(text, e).text));
-    const own = names('attributes', 'attributeRef').map((name) => name.replace(/^#/, '').replace(LOCAL_COPY, ''));
-    const theirs = names('associatedAttributeNames', 'attributeName');
+    const nameOf = (e: XmlElementNode | undefined): string => (e ? decodeXmlEntities(xmlTextOf(text, e).text) : '');
+    const own = children(children([element], 'attributes'), 'attributeRef');
+    const theirs = children(children([element], 'associatedAttributeNames'), 'attributeName');
     return {
       element,
       uri,
       ...(target ? { target } : {}),
-      joins: Array.from({ length: Math.max(own.length, theirs.length) }, (_, i) => ({ column: own[i] ?? '', dimensionColumn: theirs[i] ?? '' })),
+      joins: Array.from({ length: Math.max(own.length, theirs.length) }, (_, i) => ({
+        column: nameOf(own[i]).replace(/^#/, '').replace(LOCAL_COPY, ''),
+        dimensionColumn: nameOf(theirs[i]),
+        element: own[i] ?? theirs[i],
+      })),
       columns: children(children([element], 'associatedAttributeFeatures'), 'attributeReference').flatMap((e) => {
         const name = e.attrMap.get('attributeName')?.value;
         const alias = e.attrMap.get('alias')?.value;

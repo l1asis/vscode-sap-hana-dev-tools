@@ -177,10 +177,11 @@ import type { Lineage } from '../lineage';
       nodes: [...boxes.values()].map((b) => ({ id: b.part.id, width: b.width, height: HEIGHT })),
       edges: m.graph.lines.map((l) => ({ id: l.id, from: l.from, to: l.to, width: 0, height: 0 })),
       ...(m.graph.parts.some((p) => p.place) ? { positions: Object.fromEntries(m.graph.parts.flatMap((p) => (p.place ? [[p.id, p.place] as const] : []))) } : {}),
+      beside: Object.fromEntries(m.graph.parts.flatMap((p) => (p.beside ? [[p.id, p.beside] as const] : []))),
     });
   }
 
-  /** The status line: the note, the size of the graph, what it leaves out, and its findings by severity (§6.4). */
+  /** The status line: the note, the size of the graph, and its findings by severity (§6.4). */
   function summary({ graph: g, findings, note }: Extract<ToGraphView, { type: 'graph' }>): string {
     const all = Object.values(findings).flat();
     const count = (s: GraphFinding['severity'], word: string): string[] => {
@@ -188,11 +189,10 @@ import type { Lineage } from '../lineage';
       return n > 0 ? [plural(n, word)] : [];
     };
     const sources = g.parts.filter((p) => p.kind === 'source').length;
-    const nodes = g.parts.filter((p) => p.kind !== 'source' && p.kind !== 'missing' && p.kind !== 'semantics').length;
+    const nodes = g.parts.filter((p) => p.kind === 'rows' || p.kind === 'combine' || p.kind === 'code').length;
     const size = g.parts.length > 0 ? [`${plural(nodes, 'node')}, ${plural(sources, 'data source')}`] : [];
-    const left = g.sharedDimensions > 0 ? [`${plural(g.sharedDimensions, 'shared dimension')} not shown`] : [];
     const found = [...count('error', 'error'), ...count('warning', 'warning'), ...count('information', 'note'), ...count('hint', 'hint')];
-    return [...(note ? [note] : []), ...size, ...left, ...(found.length > 0 ? [found.join(', ')] : [])].join(' \u00b7 ');
+    return [...(note ? [note] : []), ...size, ...(found.length > 0 ? [found.join(', ')] : [])].join(' \u00b7 ');
   }
   function showStatus(message: string, title = ''): void {
     if (status.textContent !== message) status.textContent = message;
@@ -214,11 +214,11 @@ import type { Lineage } from '../lineage';
   };
 
   function drawLine(line: GraphLine, points: readonly Point[]): void {
-    const g = el('g', { class: `edge rel-read${line.uncertain ? ' uncertain' : ''}${lineage?.lines.includes(line.id) ? ' traced' : ''}`, 'data-line': line.id }, edgeLayer);
+    const g = el('g', { class: `edge ${line.dimension ? 'rel-dimension' : 'rel-read'}${line.uncertain ? ' uncertain' : ''}${lineage?.lines.includes(line.id) ? ' traced' : ''}`, 'data-line': line.id }, edgeLayer);
     el('title', {}, g).textContent = line.title;
     const d = legsPath(points);
     el('path', { class: 'edge-hit', d }, g);
-    el('path', { class: 'edge-line', d, 'marker-end': 'url(#end-read)' }, g);
+    el('path', { class: 'edge-line', d, 'marker-end': `url(#${line.dimension ? 'end-dimension' : 'end-read'})` }, g);
   }
 
   /** The parts that the path of the lineage touches: also one that it ends in without a column (§10.1). */
@@ -233,8 +233,12 @@ import type { Lineage } from '../lineage';
       { class: `node kind-${part.kind}${traced ? ' traced' : ''}`, transform: `translate(${center.x - width / 2},${center.y - HEIGHT / 2})`, tabindex: 0, role: 'group', 'data-id': part.id },
       nodeLayer
     );
-    const reads = graph!.lines.filter((l) => l.to === part.id).map((l) => boxes.get(l.from)?.part.label ?? '');
-    g.setAttribute('aria-label', [part.label, part.detail, ...(reads.length > 0 ? [`reads ${reads.join(', ')}`] : []), ...(path ? [path] : []), ...findings.map((f) => `${f.severity}: ${f.text}`)].join(', '));
+    /** `reads A, B`, and `joins C` for the shared dimensions. */
+    const below = (verb: string, dimension: boolean): string[] => {
+      const names = graph!.lines.filter((l) => l.to === part.id && !!l.dimension === dimension).map((l) => boxes.get(l.from)?.part.label ?? '');
+      return names.length > 0 ? [`${verb} ${names.join(', ')}`] : [];
+    };
+    g.setAttribute('aria-label', [part.label, part.detail, ...below('reads', false), ...below('joins', true), ...(path ? [path] : []), ...findings.map((f) => `${f.severity}: ${f.text}`)].join(', '));
     // the messages show on the whole box
     el('title', {}, g).textContent = [part.title, ...(path ? [path] : []), ...findings.map((f) => `${SIGNS[f.severity]} ${f.text}`)].join('\n');
     el('rect', { class: 'node-body', width, height: HEIGHT, rx: 4 }, g);

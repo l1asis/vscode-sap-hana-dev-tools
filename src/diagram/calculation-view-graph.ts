@@ -3,14 +3,15 @@
  * reads as lines, taken from the node and edge model of the analyzer. Pure: imports no `vscode` API.
  * Spec: docs/specs/diagnostics/calculation-view-graph.md §2, §3.
  */
-import type { CalculationViewDataSource, CalculationViewModel, CalculationViewNode, CalculationViewPlace } from '../analyzer/calculationview-model';
+import type { CalculationViewDataSource, CalculationViewModel, CalculationViewNode, CalculationViewPlace, CalculationViewSharedDimension } from '../analyzer/calculationview-model';
 import type { DiagnosticSeverityLevel } from '../analyzer/types';
 
 /**
  * `rows`: a node that changes the rows of one input; `combine`: one that brings inputs together; `code`: a script or a
- * function; `missing`: an `id` that an input names and nothing in the file has.
+ * function; `dimension`: a shared dimension of a star join; `missing`: an `id` that an input names and nothing in the
+ * file has.
  */
-export type GraphPartKind = 'source' | 'rows' | 'combine' | 'code' | 'semantics' | 'missing';
+export type GraphPartKind = 'source' | 'rows' | 'combine' | 'code' | 'semantics' | 'dimension' | 'missing';
 
 export interface GraphPart {
   /** Stays while the part keeps its `id` in the file. */
@@ -26,6 +27,8 @@ export interface GraphPart {
   readonly end: number;
   /** The place that the modeler saved in the file. */
   readonly place?: CalculationViewPlace;
+  /** The part whose row it takes when that has a saved place: of a shared dimension, the output node. */
+  readonly beside?: string;
 }
 
 /** What one part reads: data runs from `from` up to `to`. */
@@ -37,6 +40,8 @@ export interface GraphLine {
   readonly title: string;
   /** Several parts have the `id` that the input names: a line leads to each. */
   readonly uncertain?: true;
+  /** The join of a shared dimension: no column of the model goes along it. */
+  readonly dimension?: true;
   readonly start: number;
   readonly end: number;
 }
@@ -44,8 +49,6 @@ export interface GraphLine {
 export interface CalculationViewGraph {
   readonly parts: readonly GraphPart[];
   readonly lines: readonly GraphLine[];
-  /** The shared dimensions of a star join, which the graph does not draw: the status line says so (§6.4). */
-  readonly sharedDimensions: number;
 }
 
 /** A finding of the analyzer, as the graph shows it. */
@@ -88,6 +91,28 @@ const UNNAMED = '(no id)';
 function nodeType(type: string): readonly [GraphPartKind, string] {
   const name = type.replace(/^Calculation:/, '');
   return own(NODE_TYPES, name) ?? ['rows', name || 'node without a type'];
+}
+
+/** `leftOuter`: `left outer`. */
+export const joinTypeWords = (type: string): string => (type === 'textTable' ? 'text' : type.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase());
+/** `CN_1`: `n..1`. */
+export function cardinalityWords(cardinality: string): string {
+  const sides = /^C([1N])_([1N])$/.exec(cardinality);
+  return sides ? `${sides[1]}..${sides[2]}`.toLowerCase() : cardinality;
+}
+
+/** The name of the view of a shared dimension, without its namespace or its package. */
+const dimensionLabel = (uri: string): string => /[^/:]*$/.exec(uri)![0] || uri || '(no view)';
+
+/** The type, the cardinality and the columns of the join of a shared dimension, one per line. */
+function dimensionJoin({ element, joins }: CalculationViewSharedDimension, label: string): string[] {
+  const properties = element.children.find((c) => c.tagName === 'properties')?.attrMap;
+  const type = properties?.get('joinType')?.value;
+  const cardinality = properties?.get('cardinality')?.value;
+  return [
+    [...(type ? [joinTypeWords(type)] : []), cardinality ? cardinalityWords(cardinality) : 'cardinality not set'].join(', '),
+    ...joins.map((j) => `${j.column || '?'} = ${j.dimensionColumn ? `${label}.${j.dimensionColumn}` : '?'}`),
+  ];
 }
 
 /** Gives each `id` once: with a number from its second use on. `taken` are in use. */
@@ -178,7 +203,7 @@ export function calculationViewGraph(view: CalculationViewModel): CalculationVie
   }
 
   if (view.semantics) {
-    const { id, element } = view.semantics;
+    const { id, element, sharedDimensions } = view.semantics;
     // a view without nodes has a saved place for the output alone, which places nothing (§4.1)
     const place = parts.some((p) => p.place) ? view.semantics.place : undefined;
     const category = view.root?.attrMap.get('dataCategory')?.value;
@@ -197,11 +222,20 @@ export function calculationViewGraph(view: CalculationViewModel): CalculationVie
     // a view without nodes reads its data source
     const targets = [...view.dataSources, ...view.nodes].filter((p) => p.id === id);
     if (id) read(key, 'Semantics', id, targets, element.start, element.openTagEnd);
+    const beside = targets[0] && idOf.get(targets[0]);
+    for (const dimension of sharedDimensions) {
+      const { uri, element: join } = dimension;
+      const from = unique(`dimension:${uri}`);
+      const label = dimensionLabel(uri);
+      const range = { start: join.start, end: join.end };
+      parts.push({ id: from, kind: 'dimension', label, detail: 'shared dimension', title: [label, 'shared dimension', ...(uri ? [uri] : [])].join('\n'), ...range, ...(beside ? { beside } : {}) });
+      lines.push({ id: unique(`line:${from} ${key}`), from, to: key, title: [`Semantics joins ${label}`, ...dimensionJoin(dimension, label)].join('\n'), dimension: true, ...range });
+    }
   }
-  return { parts, lines, sharedDimensions: view.semantics?.sharedDimensions.length ?? 0 };
+  return { parts, lines };
 }
 
-/** The part whose XML element holds `offset`, the innermost when damaged XML nests them (§3.1). */
+/** The part whose XML element holds `offset`, the innermost when they are nested (§3.1). */
 export function partAt(graph: CalculationViewGraph, offset: number): GraphPart | undefined {
   let best: GraphPart | undefined;
   for (const p of graph.parts) {
