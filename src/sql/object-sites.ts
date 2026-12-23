@@ -105,9 +105,10 @@ export type SiteDoubt = 'dynamic' | 'grantor' | 'position';
 
 /**
  * What a place of an artifact file names, for completion (workspace-index.md §6.12): a CDS `using`, association
- * target or view source; a data source of a calculation view (`resourceUri`, `columnObjectName`); the target or the
- * key of a synonym or a configuration; an object privilege; an OData entity set, link table or procedure; a table of a
- * table import (`table`, `hdbtable`, `cdstable`); a secured model of an analytic privilege.
+ * target or view source; a data source of a calculation view (`resourceUri`, `columnObjectName`) or a shared dimension
+ * of its star join (`associatedObjectUri`); the target or the key of a synonym or a configuration; an object privilege;
+ * an OData entity set, link table or procedure; a table of a table import (`table`, `hdbtable`, `cdstable`); a secured
+ * model of an analytic privilege.
  */
 export type SitePlace =
   | 'cdsUsing'
@@ -115,6 +116,7 @@ export type SitePlace =
   | 'cdsSource'
   | 'dataSource'
   | 'columnObject'
+  | 'dimension'
   | 'target'
   | 'configKey'
   | 'privilege'
@@ -661,10 +663,15 @@ function xmlName(text: string, t: SiteRange): { name: string; written: WrittenNa
   };
 }
 
-/** The objects of the data sources, and those that parameters are derived from (artifacts/calculationview-schema.md §8.3). */
+const CALCULATION_VIEW_PLACES = { resourceUri: 'dataSource', columnObject: 'columnObject', logicalJoin: 'dimension' } as const satisfies Record<string, SitePlace>;
+
+/**
+ * The objects of the data sources, the dimension views of a star join, and the objects that parameters are derived from
+ * (artifacts/calculationview-schema.md §8.3).
+ */
 function calculationViewSites({ text }: SiteFile, out: ObjectSite[]): void {
   for (const { kind, target, start, end } of readCalculationView(text).objectNames) {
-    if (target) out.push({ ref: target, written: xmlName(text, { start, end }).written, place: kind === 'columnObject' ? 'columnObject' : 'dataSource' });
+    if (target) out.push({ ref: target, written: xmlName(text, { start, end }).written, place: CALCULATION_VIEW_PLACES[kind] });
   }
 }
 
