@@ -6,12 +6,13 @@
 import * as vscode from 'vscode';
 import type { CdsTypeTable } from '../analyzer/cds-columns';
 import { DocumentCache, defineSlot } from '../analyzer/document-cache';
-import { extractSchemaContent, INDEX_LANGUAGES } from '../analyzer/schema-extract';
+import { HDI_CONFIG_LANGUAGE } from '../analyzer/hdi-config';
+import { extractSchemaContent, INDEX_LANGUAGES, indexedByName } from '../analyzer/schema-extract';
 import { currentTargetPlatforms } from '../analyzer/platform-tracker';
 import type { SystemViewReader } from '../analyzer/query-columns';
 import { changedSignatureNames, SchemaIndex, SignatureChanges, type FileSchemaContent, type IndexedObject } from '../analyzer/schema-index';
 import { COMPLETENESS_NAME } from '../analyzer/tabledata';
-import { DATA_FILE_LANGUAGE, isDataFilePath } from '../analyzer/tabledata-source';
+import { DATA_FILE_LANGUAGE } from '../analyzer/tabledata-source';
 import { readAhead } from '../analyzer/read-ahead';
 import { directoryReader, relativeTo } from '../analyzer/vscode-workspace';
 import {
@@ -64,6 +65,8 @@ export interface WorkspaceSchemaIndex {
   readonly onDidChangeSignatures: vscode.Event<ReadonlySet<string>>;
   /** Fires after any change of the index: a file read or removed, a build ending, the index emptied (`database-diagram.md` §4.5). */
   readonly onDidChange: vscode.Event<void>;
+  /** Whether discovery reads the folder of a workspace file (§4.1): no exclusion matches it or a folder above it. */
+  covers(uri: vscode.Uri): boolean;
   /** Resolves once no build runs (§4.1) and the files renamed in VS Code are read (§4.2), so that a reader of the index does not read one a build has not finished. */
   whenBuilt(): Promise<void>;
   /** Indexes the open documents as they are now, without the pause of §4.2. */
@@ -94,21 +97,23 @@ export function isOwnDocument({ scheme }: vscode.Uri): boolean {
 }
 
 /**
- * The language a document is indexed as: its own when the index reads it, `DATA_FILE_LANGUAGE` for a data file whatever
- * its language (§2.13), else `undefined`.
+ * The language a document is indexed as: its own when the index reads it, that of its name for a data file or a
+ * `.hdiconfig` whatever its language (§2.13, §2.15), else `undefined`.
  */
 function indexedLanguage(languageId: string, uri: vscode.Uri): string | undefined {
   if (INDEX_LANGUAGE_SET.has(languageId)) return languageId;
-  return isDataFilePath(uri.path) ? DATA_FILE_LANGUAGE : undefined;
+  return indexedByName(uri.path);
 }
 
 function contentOf(text: string, languageId: string, uri: vscode.Uri): FileSchemaContent {
   return extractSchemaContent({ text, languageId: indexedLanguage(languageId, uri) ?? languageId, file: uri.toString(), ...locate(uri) });
 }
 
-/** What the index keeps of a data file that it does not read: a binary one, or one of more than 5 MiB (§2.13). */
-function unreadDataFile(uri: vscode.Uri): FileSchemaContent {
-  return { objects: [], dataFile: { file: uri.toString(), ...locate(uri) } };
+/** What the index keeps of a data file or `.hdiconfig` that it does not read: a binary one, or one of more than 5 MiB (§2.13, §2.15). */
+function unreadFile(uri: vscode.Uri, languageId: string): FileSchemaContent | undefined {
+  const facts = { file: uri.toString(), ...locate(uri) };
+  if (languageId === DATA_FILE_LANGUAGE) return { objects: [], dataFile: facts };
+  return languageId === HDI_CONFIG_LANGUAGE ? { objects: [], hdiConfig: facts } : undefined;
 }
 
 const CONTENT_SLOT = defineSlot('schema-content', (text, languageId, key) => contentOf(text, languageId, vscode.Uri.parse(key)));
@@ -223,8 +228,8 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
     let rules = rulesByFolder.get(key);
     if (!rules) {
       const read = folderRules(folder, languages, INDEX_LANGUAGES);
-      // a data file is one by its name, whatever language it has (§2.13)
-      rules = { ...read, languageOf: (path) => read.languageOf(path) ?? (isDataFilePath(path) ? DATA_FILE_LANGUAGE : undefined) };
+      // a data file or a `.hdiconfig` is one by its name, whatever language it has (§2.13, §2.15)
+      rules = { ...read, languageOf: (path) => read.languageOf(path) ?? indexedByName(path) };
       rulesByFolder.set(key, rules);
     }
     return rules;
@@ -284,7 +289,7 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
     if (!bytes) return undefined;
     const decoded = decodeFileText(bytes);
     if ('text' in decoded) return contentOf(decoded.text, languageId, uri);
-    return languageId === DATA_FILE_LANGUAGE ? unreadDataFile(uri) : undefined;
+    return unreadFile(uri, languageId);
   };
 
   /** Whether a document of the file is open: its text counts, also when its file was away for a moment. */
@@ -644,6 +649,7 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
     objectsOf: (doc) => withSystemViews(current).objectsOf(doc.uri.toString(), cache.get(doc, CONTENT_SLOT)),
     onDidChangeSignatures: signaturesChanged.event,
     onDidChange: changed.event,
+    covers: (uri) => placeOf(uri) !== undefined,
     whenBuilt,
     readOpenDocuments: () => {
       for (const doc of vscode.workspace.textDocuments) {

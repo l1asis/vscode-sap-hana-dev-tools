@@ -24,6 +24,7 @@ import {
 import { currentTargetPlatforms, onDidChangeTargetPlatforms } from './platform-tracker';
 import { resolveOptions } from '../formatter/options';
 import { registerWorkspaceAnalysis } from './vscode-workspace';
+import { createPositionMapper } from './workspace-summary';
 import { indexNames, readsAny } from './workspace-analysis';
 import type { LanguageContribution } from './workspace-files';
 
@@ -186,6 +187,11 @@ function toVsDiagnostics(
  */
 export function registerAnalyzerFeatures(languages: readonly LanguageContribution[], schemaIndex?: WorkspaceSchemaIndex, references?: ObjectReferenceHost): vscode.Disposable[] {
   const languageSet = new Set(ANALYZER_LANGUAGES);
+  /** The options of a file, with whether the index reads its folder (hdi-config-rules.md §3.1). */
+  const optionsFor = (uri: vscode.Uri, languageId: string): AnalyzerOptions | undefined => {
+    const options = analyzerOptionsFor(uri, languageId);
+    return options && schemaIndex ? { ...options, schemaIndexCovers: schemaIndex.covers(uri) } : options;
+  };
   const collection = vscode.languages.createDiagnosticCollection('hanasql');
   const resultsByUri = new Map<string, AnalyzerDiagnostic[]>();
   const pendingTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -197,7 +203,7 @@ export function registerAnalyzerFeatures(languages: readonly LanguageContributio
         const key = uri.toString();
         return vscode.workspace.textDocuments.some((d) => d.uri.toString() === key);
       },
-      optionsFor: analyzerOptionsFor,
+      optionsFor,
       openResult: (uri) => resultsByUri.get(uri.toString()),
       schemaIndex: () => (schemaIndex?.isEnabled() ? schemaIndex.index : undefined),
       indexBuilt: () => schemaIndex?.whenBuilt() ?? Promise.resolve(),
@@ -215,7 +221,7 @@ export function registerAnalyzerFeatures(languages: readonly LanguageContributio
       return;
     }
 
-    const options = analyzerOptionsFor(doc.uri, doc.languageId);
+    const options = optionsFor(doc.uri, doc.languageId);
     if (!options) {
       collection.delete(doc.uri);
       resultsByUri.delete(key);
@@ -282,15 +288,26 @@ export function registerAnalyzerFeatures(languages: readonly LanguageContributio
         return matching.length > 0 ? matching : [new vscode.Diagnostic(diagRange, diag.message, mapSeverity(diag.severity))];
       };
 
+      /** A fix in another file counts until the open document of that file changes; the analysis then follows. */
+      const isCurrent = ({ inFile }: CodeFixSuggestion): boolean =>
+        !inFile || vscode.workspace.textDocuments.every((d) => d.uri.toString() !== inFile.file || d.getText() === inFile.text);
+
       const toAction = (fix: CodeFixSuggestion, diagnostics: vscode.Diagnostic[], at = 0): vscode.CodeAction => {
         const kind = fix.kind === 'refactor' ? vscode.CodeActionKind.RefactorRewrite : vscode.CodeActionKind.QuickFix;
         const action = new vscode.CodeAction(fix.title, kind);
         if (fix.isPreferred) action.isPreferred = true;
         const edit = new vscode.WorkspaceEdit();
+        const uri = fix.inFile ? vscode.Uri.parse(fix.inFile.file) : document.uri;
+        const mapper = fix.inFile && createPositionMapper(fix.inFile.text);
+        const positionAt = (offset: number): vscode.Position => {
+          if (!mapper) return document.positionAt(offset);
+          const p = mapper(offset);
+          return new vscode.Position(p.line, p.character);
+        };
         for (const span of fix.edits) {
           edit.replace(
-            document.uri,
-            new vscode.Range(document.positionAt(span.start), document.positionAt(span.end)),
+            uri,
+            new vscode.Range(positionAt(span.start), positionAt(span.end)),
             span.newText
           );
         }
@@ -312,7 +329,7 @@ export function registerAnalyzerFeatures(languages: readonly LanguageContributio
         if (!firstOfRule.has(diag.ruleId)) firstOfRule.set(diag.ruleId, diag);
         if (diag.fixes.length === 0) continue;
         const vsDiags = vsDiagnosticsOf(diag);
-        for (const fix of diag.fixes) actions.push(toAction(fix, vsDiags, diag.end));
+        for (const fix of diag.fixes) if (isCurrent(fix)) actions.push(toAction(fix, vsDiags, diag.end));
       }
 
       if (firstOfRule.size > 0) {
@@ -346,7 +363,7 @@ export function registerAnalyzerFeatures(languages: readonly LanguageContributio
   const signaturesChanged = (names: ReadonlySet<string>): void => {
     for (const doc of vscode.workspace.textDocuments) {
       if (!resultsByUri.has(doc.uri.toString())) continue;
-      if (readsAny(indexNames(doc.getText(), doc.languageId), names)) scheduleRefresh(doc);
+      if (readsAny(indexNames(doc.getText(), doc.languageId, doc.uri.fsPath), names)) scheduleRefresh(doc);
     }
     workspace.signaturesChanged(names);
   };
