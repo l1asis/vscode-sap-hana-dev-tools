@@ -5,6 +5,7 @@
  */
 import { originsOf, readCalculationViewColumns, type CalculationViewColumn, type CalculationViewRead } from '../analyzer/calculationview-columns';
 import type { CalculationViewDataSource, CalculationViewInput, CalculationViewModel, CalculationViewNode } from '../analyzer/calculationview-model';
+import { noColumn, type CertainSourceReader } from '../analyzer/calculationview-sources';
 import { countedBy, expressionOf, settingsOf, variablesOf, type CalculationViewSettings, type StatedValue } from '../analyzer/calculationview-settings';
 import { typeOf } from '../analyzer/schema-calculationview';
 import type { XmlElementNode } from '../analyzer/xml-parser';
@@ -50,6 +51,7 @@ export interface CalculationViewDetails {
 }
 
 type Unknown = Extract<CalculationViewRead, { kind: 'unknown' }>;
+type SourceRead = Extract<CalculationViewRead, { kind: 'source' }>;
 
 const NO_NAME = '(no id)';
 const JOIN_NODES: ReadonlySet<string> = new Set(['Calculation:JoinView', 'Calculation:NonEquiJoinView', 'Calculation:StarJoinView']);
@@ -66,8 +68,11 @@ const cardinalityWords = (cardinality: string): string => {
 const switchWords = (value: string): string => (value === 'true' ? 'yes' : value === 'false' ? 'no' : value);
 const constantWords = (value: string | null): string => (value === null ? 'null' : `'${value}'`);
 
-/** The details of `view`, the model of the XML `text`, for the parts of its `graph`. */
-export function calculationViewDetails(text: string, view: CalculationViewModel, graph: CalculationViewGraph): CalculationViewDetails {
+/**
+ * The details of `view`, the model of the XML `text`, for the parts of its `graph`. `certain`: the objects of the data
+ * sources in the workspace index, which columns are checked against (§9.4).
+ */
+export function calculationViewDetails(text: string, view: CalculationViewModel, graph: CalculationViewGraph, certain: CertainSourceReader = () => undefined): CalculationViewDetails {
   const { nodes, output } = readCalculationViewColumns(text, view);
   const unique = uniqueIds([...graph.parts, ...graph.lines].map((p) => p.id));
   const partByStart = new Map(graph.parts.filter((p) => p.kind !== 'missing').map((p) => [p.start, p]));
@@ -98,13 +103,18 @@ export function calculationViewDetails(text: string, view: CalculationViewModel,
 
   /** The columns that the view reads from a data source, each with the first element that names it and its readers. */
   const sourceColumns = new Map<CalculationViewDataSource, Map<string, { readonly id: string; readonly element: XmlElementNode; readonly readers: Set<string> }>>();
-  const sourceColumn = (read: Extract<CalculationViewRead, { kind: 'source' }>, reader: string): string => {
+  const sourceColumn = (read: SourceRead, reader: string): string => {
     let columns = sourceColumns.get(read.dataSource);
     if (!columns) sourceColumns.set(read.dataSource, (columns = new Map()));
     let column = columns.get(read.name);
     if (!column) columns.set(read.name, (column = { id: unique(`${partOf(read.dataSource.element)}/column:${read.name}`), element: read.element, readers: new Set() }));
     column.readers.add(reader);
     return column.id;
+  };
+  /** Why the column `name` of a data source is none; `undefined` for one that its object has, or may have. */
+  const missingIn = (dataSource: CalculationViewDataSource, name: string): string | undefined => {
+    const source = certain(dataSource);
+    return source && !source.columns.has(name) ? noColumn(source, name) : undefined;
   };
 
   // ---- the way of a read through the graph
@@ -172,18 +182,27 @@ export function calculationViewDetails(text: string, view: CalculationViewModel,
     const code = expressionOf(text, column);
     columns[columnIds.get(column)!] = { part, name: column.name, ...(code !== undefined ? { code } : {}), reads, ends };
   }
-  for (const [source, found] of sourceColumns) for (const [name, { id }] of found) columns[id] = { part: partOf(source.element), name, reads: [], ends: [] };
+  for (const [source, found] of sourceColumns) {
+    for (const [name, { id }] of found) {
+      const missing = missingIn(source, name);
+      columns[id] = { part: partOf(source.element), name, reads: [], ends: missing ? [{ text: missing, problem: true, lines: [] }] : [] };
+    }
+  }
 
   /** Every reason for which a path of the column ends without a source, with the place when that is another column. */
   const problemOf = (column: CalculationViewColumn): string | undefined => {
     const reasons = originsOf(column).flatMap((origin) => {
-      if (origin.kind !== 'unknown' || origin.reason === 'code') return [];
-      if (origin.reason === 'cycle') return [reasonOf(column, origin)];
-      const at = (endsAt.get(origin.element) ?? []).filter((e) => e.read.reason === origin.reason);
+      if (origin.kind === 'constant' || (origin.kind === 'unknown' && origin.reason === 'code')) return [];
+      if (origin.kind === 'unknown' && origin.reason === 'cycle') return [reasonOf(column, origin)];
+      const missing = origin.kind === 'source' ? missingIn(origin.dataSource, origin.name) : undefined;
+      if (origin.kind === 'source' && !missing) return [];
+      const at =
+        origin.kind === 'source'
+          ? [...reaches(column)].filter((c) => c.reads.some((r) => r.kind === 'source' && r.dataSource === origin.dataSource && r.name === origin.name)).map((c) => ({ column: c, reason: missing! }))
+          : (endsAt.get(origin.element) ?? []).filter((e) => e.read.reason === origin.reason && reaches(column).has(e.column)).map((e) => ({ column: e.column, reason: reasonOf(e.column, e.read) }));
       // one input can leave out several columns, one expression can name several that are missing
       const own = at.filter((e) => e.column === column);
-      const ends = own.length > 0 ? own : at.filter((e) => reaches(column).has(e.column));
-      return ends.map((e) => (e.column === column ? '' : `${labels.get(partOfColumn(e.column))}.${e.column.name}: `) + reasonOf(e.column, e.read));
+      return (own.length > 0 ? own : at).map((e) => (e.column === column ? '' : `${labels.get(partOfColumn(e.column))}.${e.column.name}: `) + e.reason);
     });
     return reasons.length > 0 ? [...new Set(reasons)].join('\n') : undefined;
   };
@@ -224,7 +243,10 @@ export function calculationViewDetails(text: string, view: CalculationViewModel,
     section(
       part,
       'Columns that the view reads',
-      [...(sourceColumns.get(source) ?? [])].map(([name, { id, element, readers }]) => ({ id, label: name, detail: `read by ${[...readers].join(', ')}`, start: element.start, end: element.end }))
+      [...(sourceColumns.get(source) ?? [])].map(([name, { id, element, readers }]) => {
+        const problem = missingIn(source, name);
+        return { id, label: name, detail: `read by ${[...readers].join(', ')}`, ...(problem ? { problem } : {}), start: element.start, end: element.end };
+      })
     );
   }
 

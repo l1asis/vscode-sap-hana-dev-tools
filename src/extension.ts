@@ -268,7 +268,7 @@ export function activate(context: vscode.ExtensionContext): void {
       sessionObjectReferences()
     ),
     ...registerDatabaseDiagram(context.extensionUri, sessionSchemaIndex),
-    ...registerCalculationViewGraph(context.extensionUri),
+    ...registerCalculationViewGraph(context.extensionUri, sessionSchemaIndex),
     ...registerNewArtifact(sessionSchemaIndex),
     vscode.commands.registerCommand('hanasql.openFormatterSettings', () =>
       vscode.commands.executeCommand('workbench.action.openSettings', '@ext:l1asis.sap-hana-dev-tools hanasql')

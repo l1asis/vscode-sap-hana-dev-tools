@@ -5,8 +5,12 @@
  */
 import * as vscode from 'vscode';
 import { readCalculationView, type CalculationViewModel } from '../analyzer/calculationview-model';
+import { calculationViewNames, certainSources } from '../analyzer/calculationview-sources';
+import type { SchemaIndex } from '../analyzer/schema-index';
 import type { DiagnosticSeverityLevel } from '../analyzer/types';
 import { DIAGNOSTIC_SOURCE } from '../analyzer/vscode-provider';
+import { readsAny } from '../analyzer/workspace-analysis';
+import type { WorkspaceSchemaIndex } from '../sql/vscode-schema-index';
 import { calculationViewDetails, type CalculationViewDetails } from './calculation-view-details';
 import { calculationViewGraph, findingsByPart, partAt, type CalculationViewGraph, type GraphFinding } from './calculation-view-graph';
 import { GRAPH_ICON, graphPage } from './graph-page';
@@ -72,8 +76,8 @@ class GraphPanel {
   private ready = false;
   /** Something changed while the panel was hidden. */
   private outdated = false;
-  /** The graph of one version of the text. */
-  private read: { readonly document: vscode.TextDocument; readonly version: number; readonly model: CalculationViewModel; readonly shown: Drawn } | undefined;
+  /** The graph of one version of the text, with the columns checked against one state of the index. */
+  private read: { readonly document: vscode.TextDocument; readonly version: number; readonly index: SchemaIndex | undefined; readonly indexVersion: number | undefined; readonly model: CalculationViewModel; readonly shown: Drawn } | undefined;
   /** The graph of the last text without XML errors (§3.3). */
   private good: Drawn | undefined;
   private current: string | undefined;
@@ -83,21 +87,22 @@ class GraphPanel {
   }
 
   /** The panel of `uri`, shown again, or a new one beside the active editor, which keeps the focus. */
-  static show(extensionUri: vscode.Uri, uri: vscode.Uri): GraphPanel {
+  static show(extensionUri: vscode.Uri, uri: vscode.Uri, schemaIndex: WorkspaceSchemaIndex | undefined): GraphPanel {
     const existing = GraphPanel.of(uri);
     if (existing) {
       existing.panel.reveal(undefined, false);
       return existing;
     }
     const panel = vscode.window.createWebviewPanel(PANEL_TYPE, titleOf(uri), { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true });
-    return new GraphPanel(panel, extensionUri, uri);
+    return new GraphPanel(panel, extensionUri, uri, schemaIndex);
   }
 
   private constructor(
     private readonly panel: vscode.WebviewPanel,
     extensionUri: vscode.Uri,
     /** The file; another one after a rename. */
-    private uri: vscode.Uri
+    private uri: vscode.Uri,
+    private readonly schemaIndex: WorkspaceSchemaIndex | undefined
   ) {
     const at = (p: string): vscode.Uri => vscode.Uri.joinPath(extensionUri, ...p.split('/'));
     GraphPanel.open.set(uri.toString(), this);
@@ -124,6 +129,14 @@ class GraphPanel {
       vscode.languages.onDidChangeDiagnostics((e) => {
         if (e.uris.some(own)) this.schedule();
       }),
+      // the marks of columns follow the tables, also while the rule that reports them is off
+      ...(schemaIndex
+        ? [
+            schemaIndex.onDidChangeSignatures((names) => {
+              if (this.read && readsAny(calculationViewNames(this.read.document.getText()), names)) this.schedule();
+            }),
+          ]
+        : []),
       vscode.window.onDidChangeTextEditorSelection((e) => {
         if (own(e.textEditor.document.uri)) this.followCursor(e.textEditor);
       }),
@@ -185,13 +198,15 @@ class GraphPanel {
     }, UPDATE_DELAY_MS);
   }
 
-  /** The graph of the text as it is now, read once per version. */
+  /** The graph of the text as it is now, read once per version of the text and of the index. */
   private graphOf(document: vscode.TextDocument): NonNullable<GraphPanel['read']> {
-    if (this.read?.document !== document || this.read.version !== document.version) {
+    const index = this.schemaIndex?.isEnabled() ? this.schemaIndex.index : undefined;
+    if (this.read?.document !== document || this.read.version !== document.version || this.read.index !== index || this.read.indexVersion !== index?.version) {
       const text = document.getText();
       const model = readCalculationView(text);
       const graph = calculationViewGraph(model);
-      this.read = { document, version: document.version, model, shown: { graph, details: calculationViewDetails(text, model, graph) } };
+      const details = calculationViewDetails(text, model, graph, certainSources(model, index, this.uri.toString()));
+      this.read = { document, version: document.version, index, indexVersion: index?.version, model, shown: { graph, details } };
     }
     return this.read;
   }
@@ -309,7 +324,7 @@ class GraphPanel {
 }
 
 /** Registers the command of the calculation view graph. It returns the graph it shows, for the tests. */
-export function registerCalculationViewGraph(extensionUri: vscode.Uri): vscode.Disposable[] {
+export function registerCalculationViewGraph(extensionUri: vscode.Uri, schemaIndex: () => WorkspaceSchemaIndex | undefined): vscode.Disposable[] {
   const openGraph = async (target?: vscode.Uri): Promise<ShownGraph | undefined> => {
     const active = vscode.window.activeTextEditor?.document;
     const uri = target instanceof vscode.Uri ? target : active?.uri;
@@ -320,7 +335,7 @@ export function registerCalculationViewGraph(extensionUri: vscode.Uri): vscode.D
     }
     // from the Explorer the file may have no editor yet: the graph opens beside it
     if (!vscode.window.visibleTextEditors.some((e) => e.document === document)) await vscode.window.showTextDocument(document);
-    return GraphPanel.show(extensionUri, document.uri).update();
+    return GraphPanel.show(extensionUri, document.uri, schemaIndex()).update();
   };
   return [vscode.commands.registerCommand(OPEN_GRAPH_COMMAND, openGraph)];
 }
