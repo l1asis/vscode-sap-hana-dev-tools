@@ -12,9 +12,9 @@ import { directoryReader, relativeTo } from '../analyzer/vscode-workspace';
 import { decodeFileText, discoverFiles, type LanguageContribution } from '../analyzer/workspace-files';
 import { createPositionMapper } from '../analyzer/workspace-summary';
 import { COLUMN_MESSAGES, IMPORTER_LANGUAGES, UNREAD_COLUMN_LANGUAGES } from './column-references';
-import { FILE_MOVE_MESSAGES, FileMoves, suffixOf, type FileMove } from './file-moves';
+import { FILE_MOVE_MESSAGES, FileMoves, hasSomeOf, suffixOf, type FileMove } from './file-moves';
 import { NO_INDEX } from './intellisense-core';
-import { mentions, OBJECT_MESSAGES, ObjectReferences, type FileNaming, type ReferenceTarget, type WorkspaceRenameResult } from './object-references';
+import { mentions, OBJECT_MESSAGES, ObjectReferences, type FileNaming, type ReferenceTarget, type RenameEdit, type WorkspaceRenameResult } from './object-references';
 import { OBJECT_SITE_LANGUAGES, type SiteFile } from './object-sites';
 import { folderRules, isOwnDocument, locate, MAX_INDEX_FILES, type WorkspaceSchemaIndex } from './vscode-schema-index';
 
@@ -63,8 +63,10 @@ export function rangeIn(file: SiteFile): (start: number, end: number) => vscode.
 export class ObjectReferenceHost {
   /** The URI in lower case of each file that VS Code has seen -> the base name it had first (§8.10 letter case). */
   private readonly seen = new Map<string, string>();
-  /** The last rename of a file that this gave as a part of an edit, with the files it edits as they were before. */
-  private ownRename: { readonly from: string; readonly to: string; readonly edited: readonly SiteFile[]; readonly given: number } | undefined;
+  /** The last rename of a file that this gave as a part of an edit, with the files as they were before and their edits. */
+  private ownRename:
+    | { readonly from: string; readonly to: string; readonly edited: readonly { readonly file: SiteFile; readonly edits: readonly RenameEdit[] }[]; readonly given: number }
+    | undefined;
   readonly disposables: readonly vscode.Disposable[];
 
   constructor(
@@ -283,8 +285,11 @@ export class ObjectReferenceHost {
     if (!own || own.from !== from.toString().toLowerCase() || own.to !== to.toString().toLowerCase()) return false;
     this.ownRename = undefined;
     if (own.edited.length === 0 || Date.now() - own.given < OWN_RENAME_MS) return true;
-    for (const file of own.edited) if ((await siteFileOf(vscode.Uri.parse(file.file), file.languageId))?.text !== file.text) return true;
-    // the edit was not applied, and the user renames the file
+    for (const { file, edits } of own.edited) {
+      const now = await siteFileOf(vscode.Uri.parse(file.file), file.languageId);
+      if (now && hasSomeOf(file.text, edits, now.text)) return true;
+    }
+    // the edit was not applied, and the user renames the file, maybe after other changes
     return false;
   }
 
@@ -340,8 +345,8 @@ export class ObjectReferenceHost {
       this.see(uri);
       this.see(target);
       edit.renameFile(uri, target, { overwrite: false });
-      const edited = new Set(result.edits.map((e) => e.file));
-      this.ownRename = { from: uri.toString().toLowerCase(), to: target.toString().toLowerCase(), edited: files.filter((f) => edited.has(f.file)), given: Date.now() };
+      const edited = files.map((f) => ({ file: f, edits: result.edits.filter((e) => e.file === f.file) })).filter(({ edits }) => edits.length > 0);
+      this.ownRename = { from: uri.toString().toLowerCase(), to: target.toString().toLowerCase(), edited, given: Date.now() };
     }
     if (!complete) {
       void vscode.window.showWarningMessage(`The rename read only the first ${MAX_INDEX_FILES} files of the workspace. References in other files keep the old name.`);

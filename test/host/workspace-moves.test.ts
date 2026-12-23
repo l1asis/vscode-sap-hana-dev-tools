@@ -130,14 +130,17 @@ test('Rename Symbol makes the edits of its file rename itself', async () => {
       assert.ok(await vscode.workspace.applyEdit(await rename('BASKETS')));
       assert.equal(doc.getText(), 'SELECT * FROM "demo::BASKETS";\n');
       assert.deepEqual(edits, [undefined]);
-      // a rename that was only computed does not hide the same rename of the file in the Explorer
+      // a rename that was only computed does not hide the same rename of the file in the Explorer, also after other changes
       await eventually(() => assert.ok(isIndexed('demo/BASKETS.hdbtable')));
       await rename('TROLLEYS');
       await new Promise((resolve) => setTimeout(resolve, OWN_RENAME_MS));
+      const note = new vscode.WorkspaceEdit();
+      note.insert(doc.uri, doc.positionAt(doc.getText().length), '-- note\n');
+      assert.ok(await vscode.workspace.applyEdit(note));
     } finally {
       references.moveEdits = moveEdits;
     }
     await rename(['demo/BASKETS.hdbtable', 'demo/TROLLEYS.hdbtable']);
-    assert.equal(await textOf('demo/a.sql'), 'SELECT * FROM "demo::TROLLEYS";\n');
+    assert.equal(await textOf('demo/a.sql'), 'SELECT * FROM "demo::TROLLEYS";\n-- note\n');
   });
 });

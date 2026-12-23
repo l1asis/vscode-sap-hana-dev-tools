@@ -244,6 +244,32 @@ export class FileMoves {
   }
 }
 
+/**
+ * Whether `after` is `before` with one or more of `edits` made and nothing else changed: the Refactor Preview may leave
+ * some of them out. Line ends count alike.
+ */
+export function hasSomeOf(before: string, edits: readonly SiteEdit[], after: string): boolean {
+  const plain = (s: string): string => s.replace(/\r\n?/g, '\n');
+  const text = plain(after);
+  // the offsets of `text` that the edits so far can lead to, and whether one of them is made on the way
+  let at = new Map<number, boolean>([[0, false]]);
+  const step = (options: readonly (readonly [string, boolean])[]): void => {
+    const next = new Map<number, boolean>();
+    for (const [offset, made] of at) {
+      for (const [s, makes] of options) if (text.startsWith(s, offset)) next.set(offset + s.length, made || makes || next.get(offset + s.length) === true);
+    }
+    at = next;
+  };
+  let last = 0;
+  for (const { start, end, newText } of [...edits].sort((a, b) => a.start - b.start)) {
+    step([[plain(before.slice(last, start)), false]]);
+    step([[plain(before.slice(start, end)), false], [plain(newText), true]]);
+    last = end;
+  }
+  step([[plain(before.slice(last)), false]]);
+  return at.get(text.length) === true;
+}
+
 /** The place that a reference to one of several files gets: the first one. `several`: the others differ. */
 function chosen(places: readonly Placed[]): { readonly place: Placed; readonly several: boolean } {
   const place = places.find((p) => !('error' in p)) ?? places[0];

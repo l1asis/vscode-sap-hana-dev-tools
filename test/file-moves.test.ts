@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { extractSchemaContent } from '../src/analyzer/schema-extract';
 import { SchemaIndex } from '../src/analyzer/schema-index';
-import { FILE_MOVE_MESSAGES, FileMoves, type FileMove, type FilePlace } from '../src/sql/file-moves';
+import { FILE_MOVE_MESSAGES, FileMoves, hasSomeOf, type FileMove, type FilePlace } from '../src/sql/file-moves';
 import { mentions, ObjectReferences } from '../src/sql/object-references';
 import type { SiteFile } from '../src/sql/object-sites';
 
@@ -285,4 +285,12 @@ test('two moved files that get one name leave their references; two that had one
 test('the warning names three objects and counts the others', () => {
   const kept = ['A', 'B', 'C', 'D', 'E'].map((name) => ({ name: `demo::${name}`, reason: 'Why.' }));
   assert.equal(FILE_MOVE_MESSAGES.kept(kept), "References to 'demo::A', 'demo::B', 'demo::C' and 2 more keep the old names. Why.");
+});
+
+test('a text has some of the edits of a rename only when nothing else changed', () => {
+  const before = 'FROM a, a;\r\n-- a';
+  const edits = [5, 8, 15].map((start) => ({ start, end: start + 1, newText: 'ab' }));
+  for (const after of ['FROM ab, ab;\r\n-- ab', 'FROM a, ab;\r\n-- a', 'FROM ab, a;\n-- a']) assert.equal(hasSomeOf(before, edits, after), true, after);
+  for (const after of [before, 'FROM a, a;\n-- a', 'FROM a, a;\r\n-- a note', 'FROM ab, ab;\r\n-- ab note', 'FROM b, a;\r\n-- a', '']) assert.equal(hasSomeOf(before, edits, after), false, after);
+  assert.equal(hasSomeOf(before, [], before), false);
 });
