@@ -2287,6 +2287,15 @@
         "title": "SAP HANA: Rebuild Workspace Index"
       },
       {
+        "command": "hanasql.newArtifact",
+        "title": "SAP HANA: New Artifact…",
+        "shortTitle": "SAP HANA Artifact"
+      },
+      {
+        "command": "hanasql.newArtifactHere",
+        "title": "New SAP HANA Artifact…"
+      },
+      {
         "command": "hanasql.generateStatement",
         "title": "SAP HANA: Generate SQL Statement…"
       },
@@ -2324,6 +2333,10 @@
         {
           "command": "hanasql.showInDatabaseDiagram",
           "when": "editorLangId =~ /^(hanasql|hdbtable|hdbmigrationtable|hdbdropcreatetable|hdbvirtualtable|hdbview|hdbprojectionview|calculationview|hdbcalculationview|hdbtabletype|hdbstructure|hdbcds|hdbdd|hdbprocedure|hdbfunction|hdbtablefunction|hdbscalarfunction|hdblibrary)$/"
+        },
+        {
+          "command": "hanasql.newArtifactHere",
+          "when": "false"
         }
       ],
       "editor/context": [
@@ -2334,6 +2347,16 @@
         }
       ],
       "explorer/context": [
+        {
+          "command": "hanasql.newArtifactHere",
+          "when": "explorerResourceIsFolder",
+          "group": "navigation@7"
+        },
+        {
+          "command": "hanasql.newArtifactHere",
+          "when": "!explorerResourceIsFolder && resourceLangId =~ /^(hanasql|hd[bi]\\w+|xs(?!l)\\w{2,}|(analytic|attribute|calculation)view|analyticprivilege|proceduretemplate|aflpmml|dqconfig|epm(model|querysource)|(halm|pvs)scenario)$/",
+          "group": "navigation@90"
+        },
         {
           "command": "hanasql.analyzeFolder",
           "when": "explorerResourceIsFolder",
@@ -2353,6 +2376,12 @@
           "command": "hanasql.generateStatement",
           "when": "!explorerResourceIsFolder && resourceLangId =~ /^(hanasql|hdbtable|hdbmigrationtable|hdbdropcreatetable|hdbvirtualtable|hdbview|hdbprojectionview|calculationview|hdbcalculationview|hdbtabletype|hdbstructure|hdbprocedure|hdbfunction|hdbtablefunction|hdbscalarfunction|hdblibrary|hdbsequence|hdbcds|hdbdd|hdbsynonym)$/",
           "group": "7_modification@91"
+        }
+      ],
+      "file/newFile": [
+        {
+          "command": "hanasql.newArtifact",
+          "group": "file"
         }
       ]
     },
@@ -3371,7 +3400,8 @@
     "build:reference-catalogs": "node scripts/build-reference-catalogs.js",
     "build:ts-plugin": "node scripts/build-ts-plugin.js",
     "build:dom-globals": "node scripts/build-dom-globals.js",
-    "build:icons": "node scripts/build-icons.js"
+    "build:icons": "node scripts/build-icons.js",
+    "build:snippets": "npm run compile && node scripts/build-snippets.js"
   },
   "keywords": [
     "SAP HANA",

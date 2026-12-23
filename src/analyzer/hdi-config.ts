@@ -40,6 +40,12 @@ function readMapping(text: string): Mapping | undefined {
   return { root, suffixes, keys: new Set(suffixes.properties.map((p) => p.key.toLowerCase())) };
 }
 
+/** `true` when the `.hdiconfig` text `config` is known and maps no build plug-in to `suffix`, which needs one (§2.2, §2.3). */
+export function leavesOutSuffix(config: string, suffix: string): boolean {
+  const mapping = HDI_SUFFIX_PLUGINS.has(suffix) ? readMapping(config) : undefined;
+  return mapping !== undefined && !mapping.keys.has(suffix) && !mapping.keys.has('*');
+}
+
 /** Every file below a `.hdiconfig` asks for its mapping. */
 const mappings = new WeakMap<IndexedHdiConfig, { readonly mapping: Mapping | undefined }>();
 

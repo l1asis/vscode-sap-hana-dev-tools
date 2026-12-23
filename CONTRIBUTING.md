@@ -38,6 +38,12 @@ Thank you for helping improve SAP HANA language support in VS Code! This documen
 
      `npm test` fails when the dark set is stale, when an icon uses a color outside the palette, or when a palette color drops below its contrast bound on the default light or dark theme backgrounds.
 
+   * The skeletons of new artifacts live in `src/artifacts/templates.ts` (`docs/specs/artifacts/artifact-templates.md`). `snippets/artifacts.code-snippets` is generated from them. After editing a skeleton, run:
+
+     ```bash
+     npm run build:snippets
+     ```
+
 3. **Run unit tests (headless, no VS Code instance needed):**
 
    ```bash

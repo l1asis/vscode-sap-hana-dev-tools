@@ -798,9 +798,12 @@ export class SchemaIndex {
 
   /** The namespace an object is created with: the written one, or the package of its folder (§3.2). */
   namespaceOf(o: IndexedObject): string {
-    if (o.namespace !== null) return o.namespace;
-    const folders = foldersOf(o.path);
-    const drop = this.build().roots.get(o.root) ?? 0;
+    return o.namespace ?? this.packageOfFolder(o.root, foldersOf(o.path));
+  }
+
+  /** The package of the folder that `folders` leads to from the workspace folder `root` (§3.2 package of a file). */
+  packageOfFolder(root: string, folders: readonly string[]): string {
+    const drop = this.build().roots.get(root) ?? 0;
     return folders.slice(Math.min(drop, folders.length)).join('.');
   }
 
