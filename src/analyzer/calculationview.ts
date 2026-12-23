@@ -261,17 +261,18 @@ export function analyzeCalculationView(ctx: AnalyzerContext): AnalyzerDiagnostic
   const dataCategoryAttr = root.attrMap.get('dataCategory');
   const dataCategory = dataCategoryAttr?.value ?? '';
 
-  // HANA-LINT-104: data categories a node type allows (calculationview-schema.md §6.3)
+  // HANA-LINT-104: data categories that a star join and a script view allow (calculationview-schema.md §6.3)
   if (dataCategoryAttr) {
     const nodeTypes = new Set(view.nodes.map((n) => n.type));
     const categoryProblems: string[] = [];
-    if (nodeTypes.has('Calculation:StarJoinView')) {
+    // the modelers write a star join as shared dimensions, without a node type of its own (§12)
+    if (view.semantics?.sharedDimensions.length || nodeTypes.has('Calculation:StarJoinView')) {
       if (!isHdiArtifact && dataCategory !== 'CUBE') {
         categoryProblems.push(
-          `a star join node requires dataCategory="CUBE" in an XS Classic calculation view (found '${dataCategory}')`
+          `a star join requires dataCategory="CUBE" in an XS Classic calculation view (found '${dataCategory}')`
         );
       } else if (isHdiArtifact && dataCategory === 'DIMENSION') {
-        categoryProblems.push('a star join node cannot be used in a view with dataCategory="DIMENSION"');
+        categoryProblems.push('a star join cannot be used in a view with dataCategory="DIMENSION"');
       }
     }
     if (!isHdiArtifact && nodeTypes.has('Calculation:ScriptView') && dataCategory === 'DIMENSION') {
