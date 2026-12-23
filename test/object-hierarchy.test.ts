@@ -211,6 +211,17 @@ const calculationView = (id: string, sources: string): string =>
   <logicalModel id="P"><attributes><attribute id="ID"/></attributes></logicalModel>
 </Calculation:scenario>`;
 
+test('a calculation view does not call itself in its snapshot query, nor the view of a passed parameter twice', () => {
+  const snapshot = calculationView('app::CV', '').replace('</Calculation:scenario>', '<query id="Q"><queryString>SELECT * FROM &quot;app::CV&quot;</queryString></query></Calculation:scenario>');
+  const ws = new Workspace({ 'db/CV.hdbcalculationview': snapshot, 'db/T.hdbtable': 'COLUMN TABLE "app::T" (ID INTEGER)', 'db/S.calculationview': calculationView('app::S', '').replace('</Calculation:scenario>', '<calculationView id="N"><definition>BEGIN var_out = SELECT * FROM &quot;app::T&quot;; END</definition></calculationView></Calculation:scenario>') });
+  assert.deepEqual(ws.tree('db/CV.hdbcalculationview: id="app::C|V"', 'in'), []);
+  assert.deepEqual(ws.tree('db/CV.hdbcalculationview: id="app::C|V"', 'out'), []);
+  // a script uses what it reads
+  assert.deepEqual(ws.tree('db/T.hdbtable: "app::|T"', 'in'), ['app::S (calculation view · db/S.calculationview) [&quot;app::T&quot;]']);
+  const passes = calculationView('app::TOP', '<DataSource id="B"><resourceUri>app::CV</resourceUri></DataSource>').replace('</Calculation:scenario>', '<mapping><targetVariable resourceUri="app::CV"/><targetVariable resourceUri="undefined::CV"/></mapping></Calculation:scenario>');
+  assert.deepEqual(new Workspace({ 'CV.hdbcalculationview': snapshot, 'TOP.hdbcalculationview': passes }).tree('TOP.hdbcalculationview: id="app::T|OP"', 'out'), ['app::CV (calculation view · CV.hdbcalculationview) [app::CV]']);
+});
+
 test('calculation views: data sources, a view over another one, a view of the repository', () => {
   const ws = new Workspace({
     'db/SALES.hdbtable': 'COLUMN TABLE "app::SALES" (ID INT)',

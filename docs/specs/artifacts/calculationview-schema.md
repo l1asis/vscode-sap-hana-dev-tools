@@ -471,7 +471,7 @@ The workspace index reads §7.2, and completion, hover and Go to Definition use 
 | `HANA-LINT-108` (§5.1) | the XML errors, the data sources with their object names |
 | `HANA-PERF-101` – `108` (`diagnostics/performance-rules.md` §6) | the root, nodes and inputs |
 | the workspace index (`diagnostics/workspace-index.md` §2.11) | the root, the names of the data sources, the nodes (§8.4), the shared dimensions (§12) |
-| Find All References and Rename Symbol (`diagnostics/sql-intellisense.md` §8.10), and Go to Definition, hover and completion in the file (`diagnostics/workspace-index.md` §6.12) | the object names |
+| Find All References and Rename Symbol (`diagnostics/sql-intellisense.md` §8.10), and Go to Definition, hover and completion in the file (`diagnostics/workspace-index.md` §6.12) | the object names, the SQL of the file (§8.6) |
 | the column model (§9) | the data sources, nodes, inputs, the semantics node and the output node |
 | the graph (`diagnostics/calculation-view-graph.md`) | the XML errors, the root, data sources, nodes, inputs, the semantics node with its shared dimensions (§12), and the saved places (§10) |
 
@@ -521,10 +521,10 @@ An `id` that is missing is `''`. It never matches an input or the semantics node
 | Field | `<columnObject>` | `<resourceUri>` | `<logicalJoin>` |
 | :--- | :--- | :--- | :--- |
 | `name` | `columnObjectName`, entities decoded | the text up to the first child, trimmed, entities decoded | `associatedObjectUri`, trimmed, entities decoded |
-| `target` | `schemaName`, when it has a value, and `columnObjectName` | `/<package>/calculationviews/<view>` (also `attributeviews`, `analyticviews`): `<package>/<view>` in `_SYS_BIC` `[XSC]`; another text without a leading `/`: the name. Absent for any other path | as for `<resourceUri>` |
+| `target` | `schemaName`, when it has a value, and `columnObjectName` | `/<package>/calculationviews/<view>` (also `attributeviews`, `analyticviews`): `<package>/<view>` in `_SYS_BIC` `[XSC]`, or `<view>` alone when it has a `::`, as in the `/undefined/calculationviews/<package>::<name>` that a modeler wrote; another text without a leading `/`: the name. Absent for any other path | as for `<resourceUri>` |
 | `start`, `end` | the value without its quotes | the trimmed text | the value without its quotes and the spaces around the name |
 
-`objectNames` also holds the names outside the data sources: the `<resourceUri>` of a parameter that is derived from an object (§7.2), and the dimension views of a star join, which are never among the `objects` of a data source. Find All References reads them too. The table of a `<resultColumn>` is not in it.
+`objectNames` also holds the names outside the data sources: the `<resourceUri>` of a parameter that is derived from an object (§7.2), the dimension views of a star join, and the `resourceUri` of a `<targetVariable>`, read like the `associatedObjectUri` of a `<logicalJoin>`. The last two are never among the `objects` of a data source. A `<targetVariable>` stands in a `<mapping>` that passes a parameter on: its `name` is the parameter of the view that `resourceUri` names. Find All References reads them too. The table of a `<resultColumn>` is not in it.
 
 ### 8.4 Damaged XML
 
@@ -536,7 +536,23 @@ The workspace index takes only what is in its place: data sources in `<dataSourc
 
 Columns and their mappings (§9), and the shapes of the modeler that are no places in the graph (§10).
 
-**Tests:** `test/calculationview-model.test.ts`: every node type of §3, one without a type and one that is not listed; several inputs, a missing input, an input without `node`, a cycle, two nodes with one `id`, a data source and a node with one `id`; the output node; a script-based view; each form of an object name with its range; XML cut at every offset, an element left open, and text that is no calculation view.
+### 8.6 SQL in the file
+
+> Source: SAP HANA Cloud, SAP HANA Database Modeling Guide for SAP Business Application Studio, "Create Snapshots"
+> Source: SAP-samples/hana-cloud-learning @ 5777313d3045 (GitHub): the `<query>` elements of its `.hdbcalculationview` files
+> Source: SAP-archive/cloud-hana-shine-sp8 @ 1faebe9000f8 (GitHub): the `<definition>` of its script-based views
+
+`sqlTexts` has the range of each SQL text of the file, entities as written:
+
+| Place | Text |
+| :--- | :--- |
+| `<queryString>` of a `<query>` | the query of a snapshot `[XSA]` `[HDI]` `[CLOUD]`: a `SELECT` that reads the view itself by its name |
+| the attribute `queryString` of a `<query>` | the same, as other versions of the modeler write it |
+| `<definition>` of a `<calculationView>` | the script of a script-based view `[XSC]` |
+
+XML entities and character references (`&quot;`, `&#10;`) are decoded before the text is read as SQL.
+
+**Tests:** `test/calculationview-model.test.ts`: every node type of §3, one without a type and one that is not listed; several inputs, a missing input, an input without `node`, a cycle, two nodes with one `id`, a data source and a node with one `id`; the output node; a script-based view; each form of an object name with its range; each place of SQL; XML cut at every offset, an element left open, and text that is no calculation view.
 
 ---
 

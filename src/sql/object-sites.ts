@@ -1,7 +1,7 @@
 /**
  * The places of one file that name database objects, and how each is rewritten when the object gets another name
  * `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`. Reads SQL and SQLScript, the SQL in string literals and Classic values, CDS, JSON
- * configurations, roles, the data sources of calculation views, the SQL strings and XSDS calls of XSJS code, OData
+ * configurations, roles, the data sources and the SQL of calculation views, the SQL strings and XSDS calls of XSJS code, OData
  * services, table data, table imports and analytic privileges. What a name refers to is decided in
  * `object-references.ts`. Pure: no `vscode` import.
  * Spec: docs/specs/diagnostics/sql-intellisense.md §8.10, xsjs-language-service.md §9.6.
@@ -105,7 +105,8 @@ export type SiteDoubt = 'dynamic' | 'grantor' | 'position';
 
 /**
  * What a place of an artifact file names, for completion (workspace-index.md §6.12): a CDS `using`, association
- * target or view source; a data source of a calculation view (`resourceUri`, `columnObjectName`) or a shared dimension
+ * target or view source; a data source of a calculation view (`resourceUri`, `columnObjectName`), which a
+ * `targetVariable` names again, or a shared dimension
  * of its star join (`associatedObjectUri`); the target or the key of a synonym or a configuration; an object privilege;
  * an OData entity set, link table or procedure; a table of a table import (`table`, `hdbtable`, `cdstable`); a secured
  * model of an analytic privilege.
@@ -144,7 +145,10 @@ export interface ObjectSite {
   readonly memberWritten?: WrittenName;
   /** The named arguments, when the name is called. */
   readonly labels?: readonly ParameterLabel[];
-  /** A CDS `using` declaration: it brings the name into the file and uses nothing (§14.2). */
+  /**
+   * The name uses nothing (§14.2): a CDS `using` declaration only brings it into the file, and the view of a passed
+   * parameter is used by its data source.
+   */
   readonly using?: true;
 }
 
@@ -651,29 +655,59 @@ function roleSites({ text }: SiteFile, out: ObjectSite[], files: FileSite[]): vo
 // ---- calculation, attribute and analytic views ---------------------------------------------------------------------------------------------
 
 const ENTITIES: Readonly<Record<string, string>> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'" };
+const escapeXml = (s: string): string => s.replace(/[&<>"]/g, (c) => Object.keys(ENTITIES).find((e) => ENTITIES[e] === c)!);
 
 /** The name that the XML text at `t` writes, and its place. */
 function xmlName(text: string, t: SiteRange): { name: string; written: WrittenName } {
   const chars = [...text.slice(t.start, t.end).matchAll(/&(?:amp|lt|gt|quot|apos);|[^]/g)];
   const part = (length: number): SiteRange => ({ start: t.start + (chars[chars.length - length]?.index ?? t.end - t.start), end: t.end });
-  const escape = (s: string): string => s.replace(/[&<>"]/g, (c) => Object.keys(ENTITIES).find((e) => ENTITIES[e] === c)!);
   return {
     name: chars.map(([c]) => ENTITIES[c] ?? c).join(''),
-    written: { ...t, exact: true, length: chars.length, part, edit: (length, next) => ({ ...part(length), newText: escape(next.name) }) },
+    written: { ...t, exact: true, length: chars.length, part, edit: (length, next) => ({ ...part(length), newText: escapeXml(next.name) }) },
   };
 }
 
-const MODELED_VIEW_PLACES = { resourceUri: 'dataSource', columnObject: 'columnObject', logicalJoin: 'dimension', dimensionUri: 'dimension' } as const satisfies Record<string, SitePlace>;
+/** The SQL that the XML text at `t` writes, and where it lies in the file. */
+function xmlSql(text: string, t: SiteRange): { sql: string; host: Host } {
+  let sql = '';
+  const starts: number[] = [];
+  const ends: number[] = [];
+  for (const m of text.slice(t.start, t.end).matchAll(/&(?:amp|lt|gt|quot|apos|#\d{1,7}|#x[\da-f]{1,6});|[^]/gi)) {
+    const [written] = m;
+    const code = /^&#(x?)([\da-f]+);$/i.exec(written);
+    const point = code ? parseInt(code[2], code[1] ? 16 : 10) : 0;
+    const decoded = code ? (point <= 0x10ffff ? String.fromCodePoint(point) : ' ') : (ENTITIES[written] ?? written);
+    sql += decoded;
+    // a character above U+FFFF has two offsets
+    for (let i = 0; i < decoded.length; i++) {
+      starts.push(t.start + m.index);
+      ends.push(t.start + m.index + written.length);
+    }
+  }
+  return { sql, host: { at: (i) => starts[i] ?? t.end, endAt: (i) => (i === 0 ? t.start : ends[i - 1]), escape: escapeXml } };
+}
+
+const MODELED_VIEW_PLACES = {
+  resourceUri: 'dataSource',
+  columnObject: 'columnObject',
+  targetVariable: 'dataSource',
+  logicalJoin: 'dimension',
+  dimensionUri: 'dimension',
+} as const satisfies Record<string, SitePlace>;
 
 /**
- * The objects of the data sources, the dimension views of a star join, and the objects that parameters are derived from
- * (artifacts/calculationview-schema.md §8.3); the tables and attribute views of an attribute or analytic view
- * (artifacts/xsc-modeled-views.md §2.3).
+ * The objects of the data sources, the dimension views of a star join, the objects that parameters are derived from or
+ * passed to, and those in the SQL of the file (artifacts/calculationview-schema.md §8.3, §8.6); the tables and attribute
+ * views of an attribute or analytic view (artifacts/xsc-modeled-views.md §2.3).
  */
 function modeledViewSites({ text, languageId }: SiteFile, out: ObjectSite[]): void {
-  const { objectNames } = isModeledViewLanguage(languageId) ? readModeledView(text, languageId) : readCalculationView(text);
+  const { objectNames, sqlTexts } = isModeledViewLanguage(languageId) ? { ...readModeledView(text, languageId), sqlTexts: [] } : readCalculationView(text);
   for (const { kind, target, start, end } of objectNames) {
-    if (target) out.push({ ref: target, written: xmlName(text, { start, end }).written, place: MODELED_VIEW_PLACES[kind] });
+    if (target) out.push({ ref: target, written: xmlName(text, { start, end }).written, place: MODELED_VIEW_PLACES[kind], ...(kind === 'targetVariable' ? { using: true as const } : {}) });
+  }
+  for (const t of sqlTexts) {
+    const { sql, host } = xmlSql(text, t);
+    new SqlSiteReader(sql, host, out).read();
   }
 }
 

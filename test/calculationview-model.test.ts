@@ -132,6 +132,30 @@ test('the object that a parameter is derived from is an object name, but no data
   assert.deepEqual(view.dataSources.map((d) => d.objects.map((o) => o.name)), [['app::A']]);
 });
 
+test('passed parameters: the view that each one names, also in a path with its whole name', () => {
+  const uris = ['app::CV_R&amp;D', ' /acme.base/calculationviews/CV_DAYS ', '/undefined/calculationviews/app::CV', '/other/path', ''];
+  const mapping = (inner: string): string => `<mapping dataSource="A">${inner}</mapping>`;
+  const text = scenario(source('A'), '', `<variableMappings>${uris.map((uri) => mapping(`<targetVariable name="P" resourceUri="${uri}"/>`)).join('')}${mapping('<targetVariable name="P"/>')}</variableMappings>`);
+  const view = readCalculationView(text);
+  assert.deepEqual(view.objectNames.slice(1).map((o) => [o.kind, o.name, o.target, text.slice(o.start, o.end)]), [
+    ['targetVariable', 'app::CV_R&D', { name: 'app::CV_R&D' }, 'app::CV_R&amp;D'],
+    ['targetVariable', '/acme.base/calculationviews/CV_DAYS', { schema: '_SYS_BIC', name: 'acme.base/CV_DAYS' }, '/acme.base/calculationviews/CV_DAYS'],
+    ['targetVariable', '/undefined/calculationviews/app::CV', { name: 'app::CV' }, '/undefined/calculationviews/app::CV'],
+    ['targetVariable', '/other/path', undefined, '/other/path'],
+  ]);
+  const open = readCalculationView('<Calculation:scenario id="CV"><dataSources><DataSource id="A"><targetVariable resourceUri="app::D"/>');
+  assert.deepEqual([open.dataSources[0].objects, open.objectNames.map((o) => o.name)], [[], ['app::D']]);
+});
+
+test('the SQL of the file: snapshot queries and the script of a node', () => {
+  const sqlOf = (text: string): string[] => readCalculationView(text).sqlTexts.map(({ start, end }) => text.slice(start, end));
+  const queries = '<snapshotViews><query id="Q"><queryString> SELECT &quot;A&quot; FROM T\n</queryString></query><query id="R" queryString="SELECT 1 FROM U"/><query id="S"/><query id="E"><queryString/></query></snapshotViews>';
+  assert.deepEqual(sqlOf(scenario('', '', queries)), ['SELECT &quot;A&quot; FROM T', 'SELECT 1 FROM U']);
+  assert.deepEqual(sqlOf(scenario('', '<calculationView id="S"><definition>BEGIN var_out = SELECT 1 FROM T; END</definition></calculationView>')), ['BEGIN var_out = SELECT 1 FROM T; END']);
+  // elsewhere the elements hold no SQL
+  assert.deepEqual(sqlOf(scenario('', '', '<definition>SELECT 1 FROM T</definition><queryString>SELECT 1 FROM T</queryString><other queryString="SELECT 1 FROM T"/>')), []);
+});
+
 test('shared dimensions: the view, the join columns in pairs, and the columns that the file names', () => {
   const list = (group: string, tag: string, names: readonly string[]): string => `<${group}>${names.map((n) => `<${tag}>${n}</${tag}>`).join('')}</${group}>`;
   const join = (uri: string, own: readonly string[], theirs: readonly string[], features = ''): string =>

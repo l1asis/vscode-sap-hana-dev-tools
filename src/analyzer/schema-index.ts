@@ -34,6 +34,9 @@ export const MODELED_VIEWS: ReadonlyMap<string, string> = new Map([
   ['analyticview', 'analytic view'],
 ]);
 
+/** The languages of calculation views. */
+export const CALCULATION_VIEW_LANGUAGES: ReadonlySet<string> = new Set(['calculationview', 'hdbcalculationview']);
+
 /** The user-defined type of a CDS element, as the file names it (§2.4). */
 export interface CdsTypeReference {
   /** `<namespace>::<path>`. */

@@ -750,6 +750,28 @@ test('a Classic table named by its file is renamed through a reference', async (
   assert.equal(fs.existsSync(fileUri('db/rename/CARTS.hdbtable').fsPath), false);
 });
 
+test('a calculation view is renamed with its file, its snapshot query and a closed view that reads it', async () => {
+  const view = (id: string, body: string): string => `<Calculation:scenario xmlns:Calculation="http://www.sap.com/ndb/BiModelCalculation.ecore" id="${id}">\n${body}\n</Calculation:scenario>\n`;
+  const query = (name: string): string => `<query id="Q"><queryString>SELECT * FROM &quot;${name}&quot;</queryString></query>`;
+  const source = (name: string): string => `<dataSources><DataSource id="CV_PIERS"><resourceUri>${name}</resourceUri></DataSource></dataSources>`;
+  writeFile('db/rename/CV_PIERS.hdbcalculationview', view('CV_PIERS', query('CV_PIERS')));
+  writeFile('db/rename/CV_HARBOR.hdbcalculationview', view('CV_HARBOR', source('CV_PIERS')));
+  writeFile('db/rename/piers.sql', 'SELECT * FROM "CV_PIERS";\n');
+  const { doc, position } = await positionIn('db/rename/piers.sql', 'CV_PIERS');
+  const renamed = await eventually(async () => vscode.commands.executeCommand<vscode.WorkspaceEdit>('vscode.executeDocumentRenameProvider', doc.uri, position, 'CV_QUAYS'));
+  // the text edits first, as a rename in the editor makes them
+  const edit = new vscode.WorkspaceEdit();
+  for (const [uri, edits] of renamed.entries()) edit.set(uri, edits);
+  edit.renameFile(fileUri('db/rename/CV_PIERS.hdbcalculationview'), fileUri('db/rename/CV_QUAYS.hdbcalculationview'), { overwrite: false });
+  assert.ok(await vscode.workspace.applyEdit(edit));
+  await eventuallySaved(() => {
+    assert.equal(readDisk('db/rename/piers.sql'), 'SELECT * FROM "CV_QUAYS";\n');
+    assert.equal(readDisk('db/rename/CV_QUAYS.hdbcalculationview'), view('CV_QUAYS', query('CV_QUAYS')));
+    assert.equal(readDisk('db/rename/CV_HARBOR.hdbcalculationview'), view('CV_HARBOR', source('CV_QUAYS')));
+  });
+  assert.equal(fs.existsSync(fileUri('db/rename/CV_PIERS.hdbcalculationview').fsPath), false);
+});
+
 test('a renamed parameter changes the label of a closed caller', async () => {
   writeFile('db/rename/P_STEP.hdbprocedure', 'PROCEDURE P_STEP (IN IV_DAY DATE) AS BEGIN\n  SELECT :IV_DAY AS D FROM DUMMY;\nEND\n');
   writeFile('db/rename/P_ALL.hdbprocedure', 'PROCEDURE P_ALL AS BEGIN\n  CALL P_STEP(IV_DAY => CURRENT_DATE);\nEND\n');

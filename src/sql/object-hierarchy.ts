@@ -4,7 +4,7 @@
  * (`object-references.ts`); it belongs to the object whose definition holds it, else to its file. Pure: no `vscode`
  * import. Spec: docs/specs/diagnostics/sql-intellisense.md §14.
  */
-import { fullNameOf, SCRIPT_LANGUAGE, type IndexedObject, type ObjectReference, type SchemaIndex } from '../analyzer/schema-index';
+import { fullNameOf, MODELED_VIEWS, SCRIPT_LANGUAGE, type IndexedObject, type ObjectReference, type SchemaIndex } from '../analyzer/schema-index';
 import { sqlScriptSymbolsOf } from '../analyzer/sqlscript-rename';
 import { sqlCodeTokens } from '../analyzer/sqlscript-symbols';
 import { execStatements } from '../analyzer/string-literals';
@@ -111,8 +111,8 @@ export class ObjectHierarchy {
   }
 
   /**
-   * The uses of `file`, with their owners: not the name of a definition (`LIBRARY <name>`), and not a call of a member
-   * by another member of its library.
+   * The uses of `file`, with their owners: not the name of a definition (`LIBRARY <name>`), not a call of a member by
+   * another member of its library, and not a view that a query in its own file reads.
    */
   private usesOf(file: SiteFile): Use[] {
     const { sites, definitions, files } = this.references.sitesOf(file);
@@ -122,6 +122,8 @@ export class ObjectHierarchy {
       if (site.doubt === 'position' || site.using || defined.has(site.written.start)) continue;
       const owner = this.ownerAt(file, site.written.start);
       const { ref } = site;
+      // the snapshot query of a calculation view reads the view itself
+      if (owner && MODELED_VIEWS.has(owner.language) && this.references.objectsOf(ref, file.file).some((o) => keyOf(o) === keyOf(owner))) continue;
       if (owner?.kind === 'library' && ref.schema === undefined && site.member === undefined && owner.members?.some((m) => m.name === ref.name)) continue;
       out.push({ site, at: site.written, owner });
     }
