@@ -33,6 +33,7 @@ import {
   type CdsRelation,
 } from './schema-relations';
 import { calculationView } from './schema-calculationview';
+import { modeledView } from './schema-modeled-view';
 import { readScript } from './schema-script';
 import { sortedResultsOf } from './sqlscript';
 import { findBodyEnd } from './sqlscript-symbols';
@@ -92,6 +93,8 @@ export const INDEX_LANGUAGES: readonly string[] = [
   'hdbprojectionviewconfig',
   'calculationview',
   'hdbcalculationview',
+  'attributeview',
+  'analyticview',
   'hdbtabletype',
   'hdbstructure',
   'hdbprocedure',
@@ -145,6 +148,11 @@ export function extractSchemaContent(input: ExtractInput): FileSchemaContent {
       case 'calculationview':
       case 'hdbcalculationview': {
         const view = calculationView(input.text, base);
+        return view ? { objects: [view] } : EMPTY;
+      }
+      case 'attributeview':
+      case 'analyticview': {
+        const view = modeledView(input.text, base);
         return view ? { objects: [view] } : EMPTY;
       }
       case 'hdbsequence':

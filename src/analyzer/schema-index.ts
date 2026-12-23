@@ -26,6 +26,14 @@ export const SCRIPT_LANGUAGE = 'hanasql';
 /** The schema of the views that the XS Classic repository creates from modeled views, as `<package>/<view>` `[XSC]` (§2.11). */
 export const REPOSITORY_SCHEMA = '_SYS_BIC';
 
+/** The views of the SAP HANA modelers, by the language of their file, and what they are called (§2.11, §2.16). */
+export const MODELED_VIEWS: ReadonlyMap<string, string> = new Map([
+  ['calculationview', 'calculation view'],
+  ['hdbcalculationview', 'calculation view'],
+  ['attributeview', 'attribute view'],
+  ['analyticview', 'analytic view'],
+]);
+
 /** The user-defined type of a CDS element, as the file names it (§2.4). */
 export interface CdsTypeReference {
   /** `<namespace>::<path>`. */
@@ -81,7 +89,7 @@ export interface IndexedColumn {
   readonly nameEnd?: number;
 }
 
-/** A dimension view of a star join, whose columns the join also returns (§2.11). */
+/** A dimension view of a star join or an analytic view, whose columns the view also returns (§2.11, §2.16). */
 export interface IndexedSharedDimension {
   /** Absent when the file names no view. */
   readonly target?: ObjectReference;
@@ -262,7 +270,7 @@ export interface IndexedObject {
   /** The database may have other columns: a calculation view (§2.11), or a `*` of a view reads a system view (§3.8). */
   readonly columnsRevisable?: true;
   /**
-   * The dimension views of a star join. Only in what a file contributes, where `columns` and `columnsComplete` are about
+   * The dimension views of a star join or an analytic view. Only in what a file contributes, where `columns` and `columnsComplete` are about
    * the columns that the file lists: the index adds those of the dimensions (§2.11).
    */
   readonly sharedDimensions?: readonly IndexedSharedDimension[];
@@ -841,7 +849,8 @@ export class SchemaIndex {
       for (const c of result?.columns ?? []) {
         const { alias, hidden } = written.get(c.name) ?? {};
         if (hidden) {
-          complete = false;
+          // nothing that reads an analytic view can use a hidden column (§2.16)
+          if (reader.language !== 'analyticview') complete = false;
           continue;
         }
         const name = alias ?? c.name;

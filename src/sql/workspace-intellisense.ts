@@ -9,6 +9,7 @@ import { CDS_LANGUAGES } from '../analyzer/cds-columns';
 import type { QueryCte, QuerySource, ResultColumn, ResultColumns, SystemViewReader } from '../analyzer/query-columns';
 import {
   fullNameOf,
+  MODELED_VIEWS,
   normalizeNamePart,
   quoteNamePart,
   referenceText,
@@ -1249,14 +1250,12 @@ export interface WorkspaceObjectSymbol {
   readonly nameEnd: number;
 }
 
-const CALCULATION_VIEW_LANGUAGES: ReadonlySet<string> = new Set(['calculationview', 'hdbcalculationview']);
-
-/** The container of an object (§6.11): its kind, with CDS and calculation views told apart. */
+/** The container of an object (§6.11): its kind, with CDS and the views of the modelers told apart. */
 export function containerOf(o: IndexedObject): string {
   const cds = CDS_LANGUAGES.has(o.language);
   if (o.kind === 'table' && cds) return 'CDS entity';
   if (o.kind === 'view' && cds) return 'CDS view';
-  if (o.kind === 'view' && CALCULATION_VIEW_LANGUAGES.has(o.language)) return 'calculation view';
+  if (o.kind === 'view') return MODELED_VIEWS.get(o.language) ?? KIND_LABELS.view;
   if (o.kind === 'tableType' && cds) return 'CDS table type';
   return KIND_LABELS[o.kind];
 }

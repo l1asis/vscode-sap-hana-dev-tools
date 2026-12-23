@@ -7,12 +7,13 @@
  * Spec: docs/specs/diagnostics/sql-intellisense.md §8.10, xsjs-language-service.md §9.6.
  */
 import { objectOfUri, readCalculationView, xmlTextOf } from '../analyzer/calculationview-model';
+import { isModeledViewLanguage, readModeledView } from '../analyzer/modeled-view-model';
 import { unescapeKvString, unescapeSqlLiterals, type EmbeddedSql } from '../analyzer/embedded-sql';
 import { SYS_FUNCTIONS } from '../analyzer/function-signatures';
 import { findObjectProp, parseJsonAst, type JsonAstNode, type JsonObjectNode, type JsonPrimitiveNode } from '../analyzer/json-parser';
 import { extractSchemaContent } from '../analyzer/schema-extract';
 import { REPOSITORY_FILE } from '../analyzer/odata';
-import { normalizeNamePart, type FileSchemaContent, type IndexedObject, type ObjectReference } from '../analyzer/schema-index';
+import { MODELED_VIEWS, normalizeNamePart, type FileSchemaContent, type IndexedObject, type ObjectReference } from '../analyzer/schema-index';
 import { cdsPath } from '../analyzer/schema-relations';
 import { cdsName, cdsSkipAnnotation, closeOf, isCdsName, isName, libraryMember, lower, readName, splitTop, up } from '../analyzer/schema-tokens';
 import { inOwnQuery, readSqlNames } from '../analyzer/sql-names';
@@ -36,7 +37,6 @@ import { declaredTableTypes } from './sql-tokens';
 
 const SQL: ReadonlySet<string> = new Set(SQL_INTELLISENSE_LANGUAGES);
 const CDS: ReadonlySet<string> = new Set(['hdbcds', 'hdbdd']);
-const CALCULATION_VIEWS: ReadonlySet<string> = new Set(['calculationview', 'hdbcalculationview']);
 /** JSON files whose top-level keys name objects that other files define. */
 const KEYED: ReadonlySet<string> = new Set(['hdbsynonymconfig', 'hdbprojectionviewconfig', 'hdbvirtualtableconfig', 'hdbvirtualfunctionconfig', 'hdbvirtualprocedureconfig']);
 /** JSON files whose entries have a `target`. */
@@ -50,7 +50,7 @@ const CONSUMERS: ReadonlySet<string> = new Set(['xsodata', 'hdbtabledata', 'hdbt
 
 /** The languages whose files are read (§8.10 scan). */
 export const OBJECT_SITE_LANGUAGES: readonly string[] = [
-  ...new Set([...SQL, ...CDS, ...CALCULATION_VIEWS, ...KEYED, ...TARGETED, ...GRANTS, 'hdbrole', ...XSJS_LANGUAGES, ...CONSUMERS]),
+  ...new Set([...SQL, ...CDS, ...MODELED_VIEWS.keys(), ...KEYED, ...TARGETED, ...GRANTS, 'hdbrole', ...XSJS_LANGUAGES, ...CONSUMERS]),
 ];
 
 export interface SiteFile {
@@ -648,7 +648,7 @@ function roleSites({ text }: SiteFile, out: ObjectSite[], files: FileSite[]): vo
   }
 }
 
-// ---- calculation views ---------------------------------------------------------------------------------------------
+// ---- calculation, attribute and analytic views ---------------------------------------------------------------------------------------------
 
 const ENTITIES: Readonly<Record<string, string>> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'" };
 
@@ -663,15 +663,17 @@ function xmlName(text: string, t: SiteRange): { name: string; written: WrittenNa
   };
 }
 
-const CALCULATION_VIEW_PLACES = { resourceUri: 'dataSource', columnObject: 'columnObject', logicalJoin: 'dimension' } as const satisfies Record<string, SitePlace>;
+const MODELED_VIEW_PLACES = { resourceUri: 'dataSource', columnObject: 'columnObject', logicalJoin: 'dimension', dimensionUri: 'dimension' } as const satisfies Record<string, SitePlace>;
 
 /**
  * The objects of the data sources, the dimension views of a star join, and the objects that parameters are derived from
- * (artifacts/calculationview-schema.md §8.3).
+ * (artifacts/calculationview-schema.md §8.3); the tables and attribute views of an attribute or analytic view
+ * (artifacts/xsc-modeled-views.md §2.3).
  */
-function calculationViewSites({ text }: SiteFile, out: ObjectSite[]): void {
-  for (const { kind, target, start, end } of readCalculationView(text).objectNames) {
-    if (target) out.push({ ref: target, written: xmlName(text, { start, end }).written, place: CALCULATION_VIEW_PLACES[kind] });
+function modeledViewSites({ text, languageId }: SiteFile, out: ObjectSite[]): void {
+  const { objectNames } = isModeledViewLanguage(languageId) ? readModeledView(text, languageId) : readCalculationView(text);
+  for (const { kind, target, start, end } of objectNames) {
+    if (target) out.push({ ref: target, written: xmlName(text, { start, end }).written, place: MODELED_VIEW_PLACES[kind] });
   }
 }
 
@@ -1169,7 +1171,7 @@ function definedName({ text, languageId }: SiteFile, o: IndexedObject): WrittenN
     return t && cdsWritten(text, { ...t, ...range });
   }
   if (languageId === 'hdbsynonym') return stringName(text, range);
-  if (CALCULATION_VIEWS.has(languageId)) return xmlName(text, range).written;
+  if (MODELED_VIEWS.has(languageId)) return xmlName(text, range).written;
   return sqlNameAt(text, range);
 }
 
@@ -1185,7 +1187,7 @@ export function readObjectSites(file: SiteFile): ObjectSites {
   const sites: ObjectSite[] = [];
   const files: FileSite[] = [];
   if (CDS.has(languageId)) new CdsSiteReader(text, sites).read();
-  else if (CALCULATION_VIEWS.has(languageId)) calculationViewSites(file, sites);
+  else if (MODELED_VIEWS.has(languageId)) modeledViewSites(file, sites);
   else if (languageId === 'hdbrole' && isClassicHdbrole(text)) roleSites(file, sites, files);
   else if (XSJS_LANGUAGES.has(languageId)) xsjsSites(file, sites);
   else if (languageId === 'xsodata') odataSites(file, sites, files);

@@ -5,6 +5,7 @@
  * Spec: docs/specs/diagnostics/database-diagram.md §2 – §3, §5.2.
  */
 import {
+  MODELED_VIEWS,
   REPOSITORY_SCHEMA,
   SCRIPT_LANGUAGE,
   fullNameOf,
@@ -192,7 +193,6 @@ export interface DiagramScope {
 }
 
 const CDS_LANGUAGES: ReadonlySet<string> = new Set(['hdbcds', 'hdbdd']);
-const CALCULATION_VIEW_LANGUAGES: ReadonlySet<string> = new Set(['calculationview', 'hdbcalculationview']);
 
 const objectKinds: ReadonlySet<string> = new Set(['table', 'view', 'tableType']);
 const routineKinds: ReadonlySet<string> = new Set(['procedure', 'function', 'library']);
@@ -210,10 +210,9 @@ function detailOf(o: IndexedObject, kind: DiagramNodeKind): string {
       return 'table';
     case 'view':
       if (cds) return 'CDS view';
-      if (CALCULATION_VIEW_LANGUAGES.has(o.language)) return 'calculation view';
       if (o.language === 'hdbprojectionview') return 'projection view';
       if (o.language === SCRIPT_LANGUAGE) return 'view of a script';
-      return 'view';
+      return MODELED_VIEWS.get(o.language) ?? 'view';
     case 'tableType':
       return cds ? 'CDS structured type' : 'table type';
     case 'function':
@@ -355,7 +354,7 @@ export function schemaGraph(index: SchemaIndex, options: GraphOptions = {}): Sch
       note = `The workspace defines no ${relation === 'calls' ? 'procedure or function' : 'table type or table'} ${written}.`;
     } else if (ref.schema === REPOSITORY_SCHEMA) {
       detail = 'repository view';
-      note = 'No calculation view of the workspace has this name.';
+      note = 'No calculation, attribute or analytic view of the workspace has this name.';
     } else {
       detail = 'not in the workspace';
       note = `The workspace defines no table or view ${written}.`;

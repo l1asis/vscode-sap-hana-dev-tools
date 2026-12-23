@@ -9,6 +9,7 @@ import {
   foldersOf,
   fullNameOf,
   splitFullName,
+  MODELED_VIEWS,
   type IndexedObject,
   type ObjectReference,
   type SchemaIndex,
@@ -50,14 +51,13 @@ export const FILE_MOVE_MESSAGES = {
 
 /** The suffixes of the Classic files that name their object (workspace-index.md §2.5). */
 const NAMING_SUFFIXES: ReadonlySet<string> = new Set(['.hdbtable', '.hdbstructure', '.hdbview', '.hdbsequence']);
-const CALCULATION_VIEWS: ReadonlySet<string> = new Set(['calculationview', 'hdbcalculationview']);
 
 /** The suffix of the file at `path` with its dot; `''` without one. */
 export const suffixOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1 + baseNameOf(path).length);
 const folderOf = (path: string): string => path.slice(0, path.lastIndexOf('/') + 1);
 
-/** Whether `o` has its name from its file alone, and a rename changes its references: no calculation view (§8.10). */
-const isNamedByFile = (o: IndexedObject): boolean => o.namespace === null && !isScript(o) && !CALCULATION_VIEWS.has(o.language);
+/** Whether `o` has its name from its file alone, and a rename changes its references: no view of a modeler (§8.10). */
+const isNamedByFile = (o: IndexedObject): boolean => o.namespace === null && !isScript(o) && !MODELED_VIEWS.has(o.language);
 
 /** The names of a moved file as a reference writes them; `sure`: the package is certain. */
 interface NewPlace extends FileEntryName {

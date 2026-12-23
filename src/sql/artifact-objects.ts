@@ -1,6 +1,6 @@
 /**
  * Go to Definition, hover and completion of the database objects that artifact files name `[XSC]` `[XSA]` `[HDI]`
- * `[CLOUD]`: CDS models, calculation views, synonyms and their configurations, grants, roles, OData services, table
+ * `[CLOUD]`: CDS models, calculation, attribute and analytic views, synonyms and their configurations, grants, roles, OData services, table
  * imports and analytic privileges. The names are those that Find All References reads (`object-sites.ts`), matched as
  * it matches them (`object-references.ts`). Pure: no `vscode` import.
  * Spec: docs/specs/diagnostics/workspace-index.md §6.12.
@@ -21,6 +21,8 @@ export const ARTIFACT_OBJECT_LANGUAGES: readonly string[] = [
   'hdbdd',
   'calculationview',
   'hdbcalculationview',
+  'attributeview',
+  'analyticview',
   'hdbsynonym',
   'hdbpublicsynonym',
   'hdbsynonymconfig',
@@ -38,6 +40,10 @@ export const ARTIFACT_OBJECT_LANGUAGES: readonly string[] = [
 
 const LANGUAGES: ReadonlySet<string> = new Set(ARTIFACT_OBJECT_LANGUAGES);
 const CALCULATION_VIEWS: ReadonlySet<string> = new Set(['calculationview', 'hdbcalculationview']);
+/** The languages of the views that the repository creates in `_SYS_BIC` `[XSC]`. */
+const REPOSITORY_VIEWS: ReadonlySet<string> = new Set(['calculationview', 'attributeview', 'analyticview']);
+/** What a view of the repository joins as a dimension: the language of those views, by its own. */
+const DIMENSION_VIEWS: Readonly<Record<string, string>> = { calculationview: 'calculationview', analyticview: 'attributeview' };
 
 // ---- the name under the cursor -------------------------------------------------------------------------------------
 
@@ -119,13 +125,13 @@ const CONFIGURED: Readonly<Record<string, string>> = {
 /** Whether the place `place` of a file of `language` takes the object `o` (§6.12 completion), for the places outside CDS. */
 function takes(place: SitePlace, language: string, o: IndexedObject): boolean {
   const kind = (...kinds: IndexedObjectKind[]): boolean => kinds.includes(o.kind);
-  // a view of the repository has a name of its own only in the paths of a Classic calculation view
-  if (isRepositoryView(o)) return (place === 'dataSource' || place === 'dimension') && language === 'calculationview';
+  // a view of the repository has a name of its own only in the paths of a Classic view
+  if (isRepositoryView(o)) return place === 'dataSource' ? language === 'calculationview' : place === 'dimension' && o.language === DIMENSION_VIEWS[language];
   switch (place) {
     case 'dataSource':
-      return language !== 'calculationview' && kind('table', 'view', 'function', 'synonym');
+      return !REPOSITORY_VIEWS.has(language) && kind('table', 'view', 'function', 'synonym');
     case 'dimension':
-      return language !== 'calculationview' && (kind('synonym') || (kind('view') && CALCULATION_VIEWS.has(o.language)));
+      return !REPOSITORY_VIEWS.has(language) && (kind('synonym') || (kind('view') && CALCULATION_VIEWS.has(o.language)));
     case 'columnObject':
     case 'entitySet':
     case 'linkTable':
@@ -218,7 +224,7 @@ function placeCandidates(site: ObjectSite, file: SiteFile, index: SchemaIndex): 
   return index.objects().flatMap((object) => {
     if (!takes(site.place!, file.languageId, object) || (schema !== undefined && object.schema !== schema)) return [];
     const namespace = index.namespaceOf(object);
-    const name = isRepositoryView(object) ? `/${namespace}/calculationviews/${object.name}` : fullNameOf(object, namespace);
+    const name = isRepositoryView(object) ? `/${namespace}/${object.language}s/${object.name}` : fullNameOf(object, namespace);
     return [{ name, object }];
   });
 }

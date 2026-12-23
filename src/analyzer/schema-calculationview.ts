@@ -4,7 +4,15 @@
  * dependency.
  */
 import { OUTPUT_GROUPS, readCalculationViewColumns, type CalculationViewColumn, type CalculationViewRead } from './calculationview-columns';
-import { LOCAL_COPY, readCalculationView, sharedDimensionsOf, xmlTextOf, type CalculationViewDataSource, type CalculationViewModel } from './calculationview-model';
+import {
+  LOCAL_COPY,
+  readCalculationView,
+  sharedDimensionsOf,
+  xmlTextOf,
+  type CalculationViewDataSource,
+  type CalculationViewModel,
+  type CalculationViewSharedDimension,
+} from './calculationview-model';
 import {
   baseNameOf,
   REPOSITORY_SCHEMA,
@@ -22,12 +30,15 @@ const child = (node: XmlElementNode, tagName: string): XmlElementNode | undefine
 
 const textOf = (text: string, node: XmlElementNode | undefined): string => (node ? xmlTextOf(text, node).text : '');
 
+/** The types that take a length: the modelers also write one for the others, `datatype="INTEGER" length="5"`. */
+const TAKES_LENGTH = /^(?:DEC|DECIMAL|N?CHAR|N?VARCHAR|ALPHANUM|SHORTTEXT|BINARY|VARBINARY)$/i;
+
 /** `NVARCHAR(10)`, `DECIMAL(15, 2)`; `''` when the element states no type. The modelers also write `length="0"` and `scale="NaN"`. */
 export function typeOf(node: XmlElementNode): string {
   const typed = node.attrMap.has('datatype') ? node : child(node, 'keyCalculation');
   const value = (name: string): string => typed?.attrMap.get(name)?.value ?? '';
   const type = value('datatype');
-  if (!type || !/^[1-9]\d*$/.test(value('length'))) return type;
+  if (!TAKES_LENGTH.test(type) || !/^[1-9]\d*$/.test(value('length'))) return type;
   return `${type}(${value('length')}${type === 'DECIMAL' && /^\d+$/.test(value('scale')) ? `, ${value('scale')}` : ''})`;
 }
 
@@ -71,7 +82,7 @@ export function inputParameterOf(text: string, node: XmlElementNode): IndexedInp
 }
 
 /** The input parameters of the view, without its other variables, which the engine does not know. */
-function inputParametersOf(text: string, root: XmlElementNode): IndexedInputParameter[] {
+export function inputParametersOf(text: string, root: XmlElementNode): IndexedInputParameter[] {
   const seen = new Set<string>();
   return root.children
     .filter((c) => c.tagName === 'localVariables')
@@ -95,6 +106,13 @@ export function sourceOf({ element, objects }: CalculationViewDataSource): { tar
 
 /** The aggregations that keep the type of a column, `sum` that of some types only (§2.11). */
 const TYPE_KEEPING: ReadonlySet<string> = new Set(['', 'none', 'min', 'max', 'sum']);
+
+/** Whether a column sums what it reads; `undefined` when its aggregation gives another type. */
+export function keptType(column: XmlElementNode): { readonly summed?: true } | undefined {
+  const aggregations = ['aggregationType', 'engineAggregation'].map((name) => (column.attrMap.get(name)?.value ?? '').toLowerCase());
+  if (!aggregations.every((a) => TYPE_KEEPING.has(a))) return undefined;
+  return aggregations.includes('sum') ? { summed: true } : {};
+}
 
 /** The object that a data source names, when the index takes it. */
 type TargetReader = (dataSource: CalculationViewDataSource) => ObjectReference | undefined;
@@ -122,15 +140,14 @@ function typeSourceReader(targetOf: TargetReader): (column: CalculationViewColum
   const read = (column: CalculationViewColumn): readonly ColumnTypeSource[] | undefined => {
     const type = typeOf(column.element);
     if (type) return [{ type }];
-    const aggregations = ['aggregationType', 'engineAggregation'].map((name) => (column.element.attrMap.get(name)?.value ?? '').toLowerCase());
-    if (column.kind === 'calculated' || !aggregations.every((a) => TYPE_KEEPING.has(a))) return undefined;
-    const summed = aggregations.includes('sum');
+    const kept = keptType(column.element);
+    if (column.kind === 'calculated' || !kept) return undefined;
     const found = new Map<string, ColumnTypeSource>();
     for (const r of column.reads) {
       const sources = below(r);
       if (!sources) return undefined;
       for (const s of sources) {
-        const source = summed ? { ...s, summed } : s;
+        const source = { ...s, ...kept };
         found.set(JSON.stringify(source), source);
       }
     }
@@ -148,6 +165,36 @@ function typeSourcesOf(text: string, view: CalculationViewModel, targetOf: Targe
     if (sources?.length) out.set(column.element, sources);
   }
   return out;
+}
+
+/** An object that a view reads, as its file writes it. */
+interface ViewSource {
+  /** Absent when the name is no object of the index: it gives no relation. */
+  readonly target?: ObjectReference;
+  readonly written: string;
+  readonly element: XmlElementNode;
+}
+
+/** A `view-source` per object of `sources`, for the first place that names it. `known`: relations that the view has already. */
+export function sourceRelations(sources: readonly ViewSource[], known: readonly IndexedRelation[] = []): IndexedRelation[] {
+  const keyOf = ({ schema, name }: ObjectReference): string => JSON.stringify([schema, name]);
+  const read = new Set(known.map((r) => keyOf(r.target)));
+  return sources.flatMap(({ target, written, element }): IndexedRelation[] => {
+    if (!target || read.has(keyOf(target))) return [];
+    read.add(keyOf(target));
+    return [{ kind: 'view-source', target, written, start: element.start, end: element.end }];
+  });
+}
+
+/** `sharedDimensions` of the object of a view with `dimensions`; nothing without one. */
+export function dimensionFields(dimensions: readonly CalculationViewSharedDimension[]): Pick<IndexedObject, 'sharedDimensions'> {
+  if (dimensions.length === 0) return {};
+  return {
+    sharedDimensions: dimensions.map(({ target, columns: named }) => ({
+      ...(target ? { target } : {}),
+      columns: named.map(({ element: _, ...column }) => column),
+    })),
+  };
 }
 
 /** The view that the XML `text` defines, or `undefined` when it is no calculation view. */
@@ -198,27 +245,14 @@ export function calculationView(text: string, base: Pick<IndexedObject, 'file' |
     return source ? [{ kind: 'view-source', ...source, start: dataSource.element.start, end: dataSource.element.end }] : [];
   });
   // a dimension that the view reads already gives no second relation
-  const refKey = ({ schema, name }: ObjectReference): string => JSON.stringify([schema, name]);
-  const read = new Set(relations.map((r) => refKey(r.target)));
-  for (const { target, uri, element } of dimensions) {
-    if (!target || read.has(refKey(target))) continue;
-    read.add(refKey(target));
-    relations.push({ kind: 'view-source', target, written: uri, start: element.start, end: element.end });
-  }
+  relations.push(...sourceRelations(dimensions.map(({ target, uri, element }) => ({ target, written: uri, element })), relations));
   const inputParameters = inputParametersOf(text, root);
   return {
     ...base,
     kind: 'view',
     ...(repository ? { namespace: null, name: baseNameOf(base.path), schema: REPOSITORY_SCHEMA } : { ...splitFullName(id.value), schema: null }),
     ...(model ? { columns, columnsComplete: complete, columnsOrdered: false, columnsRevisable: true } : {}),
-    ...(dimensions.length > 0
-      ? {
-          sharedDimensions: dimensions.map(({ target, columns: named }) => ({
-            ...(target ? { target } : {}),
-            columns: named.map(({ element: _, ...column }) => column),
-          })),
-        }
-      : {}),
+    ...dimensionFields(dimensions),
     ...(inputParameters.length > 0 ? { inputParameters } : {}),
     ...(relations.length > 0 ? { relations } : {}),
     start: root.start,
