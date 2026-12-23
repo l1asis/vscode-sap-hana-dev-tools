@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { readCalculationView } from '../src/analyzer/calculationview-model';
+import type { CertainSourceReader } from '../src/analyzer/calculationview-sources';
 import { calculationViewDetails, type CalculationViewDetails, type DetailEntry } from '../src/diagram/calculation-view-details';
 import { calculationViewGraph, type CalculationViewGraph } from '../src/diagram/calculation-view-graph';
 import { traceColumn } from '../src/diagram/lineage';
@@ -20,10 +21,10 @@ interface Read {
   readonly graph: CalculationViewGraph;
   readonly details: CalculationViewDetails;
 }
-const read = (text: string): Read => {
+const read = (text: string, certain?: CertainSourceReader): Read => {
   const view = readCalculationView(text);
   const graph = calculationViewGraph(view);
-  return { text, graph, details: calculationViewDetails(text, view, graph) };
+  return { text, graph, details: calculationViewDetails(text, view, graph, certain) };
 };
 const entries = ({ details }: Read, part: string): DetailEntry[] => details.parts[part].flatMap((s) => [...s.entries]);
 /** `label | detail | code | !problem` of each entry, without the empty ones. */
@@ -185,6 +186,31 @@ test('details: of several columns that one input leaves out, a column names the 
   assert.equal(entries(r, 'semantics')[0].problem, 'U.X: the input B does not map it');
   const calculatedOutput = '<logicalModel id="N"><calculatedAttributes><calculatedAttribute id="C"><keyCalculation><formula>&quot;Q&quot;</formula></keyCalculation></calculatedAttribute></calculatedAttributes></logicalModel>';
   assert.equal(entries(read(scenario(node('N', 'ProjectionView', 'X', ['A']), calculatedOutput)), 'semantics')[0].problem, 'the view has no column "Q"');
+});
+
+test('details: a column that the object of its data source does not have is marked, and every column above it', () => {
+  // A is certain and has X and K, B is not certain
+  const certain: CertainSourceReader = (d) => (d.id === 'A' ? { shown: 'Table "app::A"', columns: new Set(['X', 'K']) } : undefined);
+  const text = scenario(
+    node('P', 'ProjectionView', 'X OLD', ['A']) +
+      node('Q', 'ProjectionView', 'OLD', ['A']) +
+      node('J', 'JoinView', 'X N M B', ['P X N=OLD', 'Q M=OLD', 'B B=GONE'], calculated('C', '"N" + "M"')),
+    output('J', 'X', 'C', 'B')
+  );
+  const r = read(text, certain);
+  const none = 'Table "app::A" has no column "OLD"';
+  assert.deepEqual(sections(r, 'source:A')['Columns that the view reads'], ['X | read by P', `OLD | read by P, Q | !${none}`]);
+  assert.deepEqual(sections(r, 'source:B')['Columns that the view reads'], ['GONE | read by J']);
+  assert.deepEqual(entries(r, 'node:P').map(show), ['X', `OLD | !${none}`]);
+  assert.deepEqual(entries(r, 'node:J').filter((e) => 'XNMBC'.includes(e.label)).map(show), ['X', `N | !P.OLD: ${none}`, `M | !Q.OLD: ${none}`, 'B', `C | calculated | "N" + "M" | !P.OLD: ${none}\nQ.OLD: ${none}`]);
+  assert.deepEqual(entries(r, 'semantics').map(show), ['X', `C | !P.OLD: ${none}\nQ.OLD: ${none}`, 'B']);
+  // the lineage ends at the column of the data source, over the lines to it
+  assert.deepEqual(endsOf(r, 'semantics/column:C'), [`!${none}`]);
+  assert.deepEqual(pathOf(r, 'node:P/column:OLD'), ['node:P: OLD', 'source:A: OLD']);
+  assert.equal(traceColumn(r.details.columns, 'node:P/column:OLD')!.lines.length, 1);
+  // nothing else depends on the index
+  const marks = /"problem":"[^"\\]*(?:\\.[^"\\]*)*",?|,"problem":"[^"\\]*(?:\\.[^"\\]*)*"/g;
+  assert.equal(JSON.stringify(r.details.parts).replace(marks, ''), JSON.stringify(read(text).details.parts));
 });
 
 // ---------------------------------------------------------------------------

@@ -47,6 +47,8 @@ When you change a rule's behavior, update the row in the same PR. Rows are group
 | [`legacy-settings.hdbcalculationview`](calculationview/legacy-settings.hdbcalculationview) | `HANA-LINT-107` | warning | `Remove 'schemaName' attribute from <columnObject>`<br>`Remove XSC-only 'defaultSchema' attribute` |
 | [`malformed.hdbcalculationview`](calculationview/malformed.hdbcalculationview) | `HANA-LINT-101` | error | — |
 | [`malformed.hdbcalculationview`](calculationview/malformed.hdbcalculationview) | `HANA-LINT-104` | error | — |
+| [`SHIPMENTS.hdbtable`](calculationview/SHIPMENTS.hdbtable) | — | — | — |
+| [`source-columns.hdbcalculationview`](calculationview/source-columns.hdbcalculationview) | `HANA-LINT-108` | error | `Change to "WEIGHT"`<br>`Map "CARIER" to "CARRIER"` |
 | [`xsc-node-rules.calculationview`](calculationview/xsc-node-rules.calculationview) | `HANA-LINT-103` | error | — |
 | [`xsc-node-rules.calculationview`](calculationview/xsc-node-rules.calculationview) | `HANA-LINT-104` | error | — |
 | [`xsc-node-rules.calculationview`](calculationview/xsc-node-rules.calculationview) | `HANA-MIG-013` | information | `Rename to .hdbcalculationview` |

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Calculation:scenario xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:Calculation="http://www.sap.com/ndb/BiModelCalculation.ecore" id="acme.depot::CV_SHIPMENTS" dataCategory="DIMENSION" applyPrivilegeType="SQL_ANALYTIC_PRIVILEGE">
+  <dataSources>
+    <DataSource id="SHIPMENTS">
+      <resourceUri>acme.depot::SHIPMENTS</resourceUri>
+    </DataSource>
+  </dataSources>
+  <calculationViews>
+    <calculationView xsi:type="Calculation:ProjectionView" id="Shipments">
+      <viewAttributes>
+        <viewAttribute id="SHIPMENT_ID"/>
+        <!-- no mapping, so the table needs a column CARIER -->
+        <viewAttribute id="CARIER"/>
+        <viewAttribute id="LOAD"/>
+      </viewAttributes>
+      <input node="#SHIPMENTS">
+        <!-- WEIHGT is no column of the table: WEIGHT is -->
+        <mapping xsi:type="Calculation:AttributeMapping" target="LOAD" source="WEIHGT"/>
+      </input>
+    </calculationView>
+  </calculationViews>
+  <logicalModel id="Shipments">
+    <attributes>
+      <attribute id="SHIPMENT_ID" key="true"><keyMapping columnObjectName="Shipments" columnName="SHIPMENT_ID"/></attribute>
+      <attribute id="CARIER"><keyMapping columnObjectName="Shipments" columnName="CARIER"/></attribute>
+      <attribute id="LOAD"><keyMapping columnObjectName="Shipments" columnName="LOAD"/></attribute>
+    </attributes>
+  </logicalModel>
+</Calculation:scenario>

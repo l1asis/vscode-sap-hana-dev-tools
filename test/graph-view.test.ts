@@ -475,6 +475,20 @@ test('lineage: a column of a data source has none, and one without a source says
   assert.equal(allTexts(page.byId('lineage-path')).at(-1), '! The path comes back to itself.');
 });
 
+test('lineage: a column that the object of its data source does not have is an end, and not counted', async () => {
+  const none = 'Table "app::S" has no column "K"';
+  const missing: GraphMessage['details']['columns'] = { ...DETAILS.columns, 'S/K': { part: 'S', name: 'K', reads: [], ends: [{ text: none, problem: true, lines: [] }] } };
+  const page = await drawn({ details: { ...DETAILS, columns: missing } });
+  click(entry(page, 'semantics/A'));
+  assert.equal(page.byId('lineage-summary').textContent, 'From no column of a data source');
+  assert.deepEqual(allTexts(page.byId('lineage-path')).slice(-3), ['S', 'K', `! ${none}`]);
+  assert.ok(classed(page, 'traced').includes('S'), 'the path still leads to the data source');
+  // beside a column that the object has
+  const columns = { ...missing, 'S/L': { part: 'S', name: 'L', reads: [], ends: [] }, 'P/X': { ...missing['P/X'], reads: ['S/K', 'S/L'].map((column) => ({ column, lines: ['l1'] })) } };
+  await page.send({ ...MESSAGE, details: { ...DETAILS, columns } });
+  assert.equal(page.byId('lineage-summary').textContent, 'From 1 column of 1 data source');
+});
+
 test('details panel: an update keeps the part, the lineage and the focus until they are gone', async () => {
   const page = await drawn({ details: DETAILS });
   await page.send({ type: 'current', id: 'J' });
