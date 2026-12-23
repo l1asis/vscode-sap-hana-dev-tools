@@ -6,6 +6,7 @@ import {
 } from './types';
 import { readCalculationView, type CalculationViewNode } from './calculationview-model';
 import { analyzeCalculationViewPerformance } from './calculationview-performance';
+import { analyzeSourceColumns } from './calculationview-sources';
 import type { XmlAttr, XmlElementNode } from './xml-parser';
 
 interface AritySpec {
@@ -498,6 +499,9 @@ export function analyzeCalculationView(ctx: AnalyzerContext): AnalyzerDiagnostic
       }
     }
   }
+
+  // HANA-LINT-108: columns that the object of a data source does not have (§5.1)
+  diagnostics.push(...analyzeSourceColumns(text, view, options?.schemaIndex, options?.schemaIndexFile));
 
   // HANA-PERF-101 .. 108 (performance-rules.md §6)
   if (options?.performance !== false) {

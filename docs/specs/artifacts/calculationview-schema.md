@@ -1,7 +1,7 @@
 # SAP HANA Calculation View XML Schema & Validation Specification
 
 > **Status:** Authoritative Specification (Phase 3)
-> **Rule Namespace:** `HANA-LINT-101` – `HANA-LINT-107`
+> **Rule Namespace:** `HANA-LINT-101` – `HANA-LINT-108`
 > **Target Extensions:** `.calculationview` `[XSC]`, `.hdbcalculationview` `[XSA]` `[HDI]` `[CLOUD]`
 >
 > **Sources:**
@@ -120,7 +120,7 @@
 
 ---
 
-## 5. Static Validation Rules (`HANA-LINT-101` – `HANA-LINT-107`)
+## 5. Static Validation Rules (`HANA-LINT-101` – `HANA-LINT-108`)
 
 | Rule ID | Severity | QuickFix | Trigger Condition | Message |
 | :--- | :--- | :---: | :--- | :--- |
@@ -131,6 +131,64 @@
 | `HANA-LINT-105` | `Warning` | No | Duplicate `id` across `<DataSource>`/`<calculationView>`/`<attribute>`/`<measure>`, OR `<keyMapping>`/`<measureMapping>` `columnObjectName` does not match any view node or DataSource ID. | `Duplicate ID '<id>' or unknown columnObjectName '<name>' in mapping.` |
 | `HANA-LINT-106` | `Warning` | Yes | `applyPrivilegeType="ANALYTIC_PRIVILEGE"`, `checkAnalyticPrivileges="true"`, or `applyPrivilegeType="NONE"` on `CUBE`/`DIMENSION` view. QuickFix updates to `applyPrivilegeType="SQL_ANALYTIC_PRIVILEGE"`. | `Calculation view uses legacy/missing analytic privilege setting ('<val>'). Prefer 'applyPrivilegeType="SQL_ANALYTIC_PRIVILEGE"'.` |
 | `HANA-LINT-107` | `Warning` | Yes | `.hdbcalculationview` contains XSC `<columnObject schemaName="..."/>`, `defaultSchema="..."`, or deprecated `Calculation:ScriptView`. QuickFix strips `schemaName`/`defaultSchema` where applicable. | `XSC-only construct ('<attr>') found in HDI .hdbcalculationview. Use schema-agnostic <resourceUri> and Table Functions.` |
+| `HANA-LINT-108` | `Error` | Yes | A node or the semantics node reads a column from a data source whose object does not have it (§5.1). Needs the workspace index. | `Table "<object>" has no column "<name>".` |
+
+All rules are off with `hanasql.analyze.calculationView` set to `false`. `HANA-LINT-101` – `107` read the file alone.
+
+### 5.1 `HANA-LINT-108` – no column of the data source
+
+> Source: SAP-samples/hana-cloud-learning @ 5777313d3045 (GitHub): the data sources and mappings of its `.hdbcalculationview` files, with the tables and functions beside them
+> Source: SAP-samples/hana-shine-xsa @ 0cfd539e629e (GitHub): the same, with its CDS entities
+>
+> **Code:** `src/analyzer/calculationview-sources.ts`, pure, built on the models of §8 and §9 and the workspace index.
+
+A view names the columns of its data sources, or takes them under the same name (§9.3). When such a column is renamed or dropped in its table, the view fails only when it is deployed or activated.
+
+- **Columns that are checked:** every read of the column model whose kind is `source` (§9.2): the `source` of a mapping, a column without a mapping in a projection, aggregation or rank node, and the `columnName` of a `keyMapping` or `measureMapping` in a view without nodes. A table function node reads no data source by name (§9.3).
+- **The object** is that of the first `<columnObject>` of the data source, else of its first `<resourceUri>` (§8.3). Of the objects that the name matches in the index (`diagnostics/workspace-index.md` §3.2), those of the workspace folder of the view count; when it has none, all of them. Synonyms are followed under the same conditions, at most 4 times.
+- **Trigger:** the object and its columns are certain (below), and none of them has the name. Names are compared exactly, letter case included: every name that the cited samples read from a certain object is written as its column.
+- **Structured CDS elements** have the name of their column, with a dot (`HISTORY.CREATEDAT`), as the index gives it (`diagnostics/workspace-index.md` §3.6).
+- **Span:** the value of `source` or `columnName`, or of the `id` of a column without a mapping, quotes included. Each place is a finding.
+- **Message:** `Table "<object>" has no column "<name>".`, or `View`, or `Table function`, then `Did you mean "<column>"?` when one column is close, after a space. `<object>` is the object after synonyms. Close is defined in `diagnostics/tabledata-rules.md` §3.3.
+- **QuickFix**, for a close column, preferred: `Change to "<column>"` in a mapping. A column without a mapping keeps its name, as other columns read it by that name, and gets a mapping: `Map "<name>" to "<column>"`.
+
+| Not certain, so no finding | Why |
+| :--- | :--- |
+| XML with an error | a read can be cut off. `HANA-LINT-101` reports the error |
+| the index does not hold the object, or the target of a synonym | it can be in the database |
+| the columns are not all known: `SELECT *` over an unknown object, a table `WITH SCHEMA FLEXIBILITY`, a virtual table, a CDS element of an unknown type, a CDS extension | `SchemaIndex.knowsEveryColumn` |
+| the database can have other columns (`columnsRevisable`): another calculation view, a SQL view that takes `*` from one or from a system view | `diagnostics/workspace-index.md` §2.11, §3.8 |
+| a script can drop or change the object | `diagnostics/workspace-index.md` §2.10 |
+| several objects match, and their column names are not the same | it is open which one is meant |
+
+**Table functions** count as certain: their file declares the result columns, after `RETURNS TABLE` or in a table type.
+
+| Point | Decision |
+| :--- | :--- |
+| Severity | An error, as `HANA-LINT-701` is for OData services: the mistake is the same, and what is not certain stays silent |
+| Another calculation view as a data source | Silent. The index does not rely on the columns of a calculation view |
+
+**Re-analysis.** An open calculation view, and the workspace result of a closed one, is analyzed again when the index announces the name of one of its data sources (`diagnostics/workspace-index.md` §4.4): the name after the last `::`, else after the first `/`. The graph marks the same columns (`diagnostics/calculation-view-graph.md` §9.4).
+
+Before (`app::ORDERS` has `ORDER_ID`, `AMOUNT`):
+
+```xml
+<viewAttributes><viewAttribute id="ORDER_ID"/><viewAttribute id="TOTAL"/></viewAttributes>
+<input node="#ORDERS">
+  <mapping xsi:type="Calculation:AttributeMapping" target="TOTAL" source="AMOUNTS"/>
+</input>
+```
+
+After:
+
+```xml
+<viewAttributes><viewAttribute id="ORDER_ID"/><viewAttribute id="TOTAL"/></viewAttributes>
+<input node="#ORDERS">
+  <mapping xsi:type="Calculation:AttributeMapping" target="TOTAL" source="AMOUNT"/>
+</input>
+```
+
+**Tests:** `test/calculationview-sources.test.ts`: a mapping, a column without a mapping, a join, a union, a view without nodes; tables, CDS entities with structured elements, SQL views, table functions, repository tables `[XSC]`; synonyms; each row of the table above; two objects of one name with equal and different columns; both QuickFixes; settings and suppression; the names that a view reads; a changed table; XML cut at every offset.
 
 ---
 
@@ -385,6 +443,7 @@ The workspace index reads §7.2, and completion, hover and Go to Definition use 
 | Reader | Takes from the model |
 | :--- | :--- |
 | `HANA-LINT-101` – `107` (§5) | the XML errors, the root, data sources, nodes, inputs, the semantics node |
+| `HANA-LINT-108` (§5.1) | the XML errors, the data sources with their object names |
 | `HANA-PERF-101` – `108` (`diagnostics/performance-rules.md` §6) | the root, nodes and inputs |
 | the workspace index (`diagnostics/workspace-index.md` §2.11) | the root, the names of the data sources, the nodes (§8.4) |
 | Find All References and Rename Symbol (`diagnostics/sql-intellisense.md` §8.10), and Go to Definition, hover and completion in the file (`diagnostics/workspace-index.md` §6.12) | the object names |
@@ -465,7 +524,7 @@ Columns and their mappings (§9), and the shapes of the modeler that are no plac
 >
 > **Code:** `src/analyzer/calculationview-columns.ts`, pure, built on the model of §8.
 
-`readCalculationViewColumns(text, view)` gives the columns of every node and of the semantics node, each with what it reads one step below. `originsOf(column)` follows these reads down to the data sources. The workspace index takes the types of the columns from it (`diagnostics/workspace-index.md` §2.11), and the graph its details and lineage (`diagnostics/calculation-view-graph.md` §9, §10). No rule reads the model: it changes no finding.
+`readCalculationViewColumns(text, view)` gives the columns of every node and of the semantics node, each with what it reads one step below. `originsOf(column)` follows these reads down to the data sources. The workspace index takes the types of the columns from it (`diagnostics/workspace-index.md` §2.11), `HANA-LINT-108` the columns that the view reads from its data sources (§5.1), and the graph its details and lineage (`diagnostics/calculation-view-graph.md` §9, §10).
 
 ### 9.1 Columns
 
@@ -502,7 +561,7 @@ A read is one of:
 | Read | Meaning |
 | :--- | :--- |
 | `column` | a column of the model |
-| `source` | a column of a data source, by name. Whether the object has it is a question for the workspace index |
+| `source` | a column of a data source, by name. Whether the object has it is a question for the workspace index (§5.1) |
 | `constant` | the value of a constant mapping, `null` for a null value |
 | `unknown` | the path ends here, with a `reason` (§9.5), and the `name` of the column that was looked for, if there is one |
 

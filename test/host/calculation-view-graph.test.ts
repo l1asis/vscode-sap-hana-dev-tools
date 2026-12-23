@@ -38,7 +38,7 @@ const open = (uri?: vscode.Uri): Thenable<ShownGraph | undefined> => vscode.comm
 const forgotten = (): Promise<void> =>
   eventually(async () => {
     const d = await vscode.commands.executeCommand<Diagram | undefined>('hanasql.openDatabaseDiagram');
-    assert.ok(d && !d.nodes.some((n) => n.fullName === 'lake::BOATS'), 'the index has no view of the test');
+    assert.ok(d && !d.nodes.some((n) => n.fullName.startsWith('lake::')), 'the index has no object of the test');
     await vscode.commands.executeCommand('workbench.action.closeAllEditors');
   });
 const parts = (g: ShownGraph | undefined): string[] => (g?.graph.parts ?? []).map((p) => p.id);
@@ -161,6 +161,55 @@ test('calculation view graph: opens beside the file, shares its selection, and f
     await forgotten();
   }
   assert.equal(await graphMessage(uri, { type: 'ready' }), false, 'a closed panel is gone');
+});
+
+test('calculation view graph: a column that leaves its table on disk is reported and marked until it comes back', async () => {
+  const at = (name: string): vscode.Uri => vscode.Uri.joinPath(root(), 'db', 'lake', name);
+  const [view, table] = [at('AFLOAT.hdbcalculationview'), at('BOATS.hdbtable')];
+  const column = (name: string): void => fs.writeFileSync(table.fsPath, `COLUMN TABLE "lake::BOATS" (ID INTEGER, ${name} NVARCHAR(20))\n`);
+  fs.mkdirSync(path.dirname(view.fsPath), { recursive: true });
+  fs.writeFileSync(view.fsPath, TEXT.replace('id="lake::BOATS"', 'id="lake::AFLOAT"'));
+  column('NAME');
+  let graph: ShownGraph | undefined;
+  const listening = onGraphMessage((m, of) => {
+    if (m.type === 'graph' && of.toString() === view.toString()) graph = m;
+  });
+  const none = 'Table "lake::BOATS" has no column "NAME"';
+  const findings = (): string[] => vscode.languages.getDiagnostics(view).filter((d) => d.code === 'HANA-LINT-108').map((d) => d.message);
+  /** What the graph says of the column of the node and of the one of the data source. */
+  const marks = (): (string | undefined)[] => {
+    const entries = Object.values(graph?.details.parts ?? {}).flatMap((s) => s.flatMap((x) => x.entries));
+    return ['node:boats_afloat/column:NAME', 'source:BOATS/column:NAME'].map((id) => entries.find((e) => e.id === id)?.problem);
+  };
+  const analysis = vscode.workspace.getConfiguration('hanasql.analyze');
+  try {
+    await open(view);
+    await eventually(() => assert.deepEqual([findings(), marks()], [[], [undefined, undefined]]));
+    column('TITLE');
+    await eventually(() => {
+      assert.deepEqual([findings(), marks()], [[`${none}.`], [none, none]]);
+      assert.deepEqual(graph?.findings['node:boats_afloat']?.map((f) => f.text), [`HANA-LINT-108: ${none}.`]);
+    });
+    column('NAME');
+    await eventually(() => assert.deepEqual([findings(), marks()], [[], [undefined, undefined]]));
+    // the marks do not need the rule
+    await analysis.update('calculationView', false, vscode.ConfigurationTarget.Global);
+    column('TITLE');
+    await eventually(() => assert.deepEqual([findings(), marks()], [[], [none, none]]));
+    // without the table, nothing is certain
+    remove(table.fsPath);
+    await eventually(() => assert.deepEqual(marks(), [undefined, undefined]));
+  } finally {
+    listening.dispose();
+    await analysis.update('calculationView', undefined, vscode.ConfigurationTarget.Global);
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+    const edit = new vscode.WorkspaceEdit();
+    edit.deleteFile(view, { ignoreIfNotExists: true });
+    await vscode.workspace.applyEdit(edit);
+    remove(path.dirname(view.fsPath), { force: true });
+    await eventually(() => assert.ok(!vscode.workspace.textDocuments.some((d) => d.uri.toString() === view.toString()), 'the file is closed'));
+    await forgotten();
+  }
 });
 
 test('calculation view graph: goes on with a file that is renamed, and with one in a renamed folder', async () => {

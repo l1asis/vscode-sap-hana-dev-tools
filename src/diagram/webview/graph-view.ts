@@ -385,10 +385,12 @@ import type { Lineage } from '../lineage';
     lineagePath.replaceChildren();
     if (lineage) {
       const kindOf = new Map(graph!.parts.map((p) => [p.id, p]));
-      const sources = lineage.parts.filter((p) => kindOf.get(p.part)?.kind === 'source');
-      const columns = sources.reduce((n, p) => n + p.columns.length, 0);
+      // a column that the object of its data source does not have is an end (§9.4)
+      const found = lineage.parts.filter((p) => kindOf.get(p.part)?.kind === 'source').map((p) => p.columns.filter((c) => details.columns[c].ends.length === 0).length);
+      const sources = found.filter((n) => n > 0).length;
+      const columns = found.reduce((n, m) => n + m, 0);
       lineageTitle.textContent = `Lineage of ${details.columns[tracedId!].name}`;
-      lineageSummary.textContent = columns > 0 ? `From ${plural(columns, 'column')} of ${plural(sources.length, 'data source')}` : 'From no column of a data source';
+      lineageSummary.textContent = columns > 0 ? `From ${plural(columns, 'column')} of ${plural(sources, 'data source')}` : 'From no column of a data source';
       for (const { part, columns: ids } of lineage.parts) {
         html('h3', '', lineagePath, kindOf.get(part)?.label);
         const list = html('ul', '', lineagePath);
