@@ -3,7 +3,7 @@
  * for the workspace schema index (docs/specs/diagnostics/workspace-index.md §2.11). Pure TypeScript, no VS Code
  * dependency.
  */
-import { objectOfUri, readCalculationView, xmlTextOf, type CalculationViewDataSource } from './calculationview-model';
+import { readCalculationView, xmlTextOf, type CalculationViewDataSource } from './calculationview-model';
 import {
   baseNameOf,
   REPOSITORY_SCHEMA,
@@ -81,16 +81,12 @@ function inputParametersOf(text: string, root: XmlElementNode): IndexedInputPara
 }
 
 /** The object that a data source reads, and the text that names it: a `<columnObject>` comes before a `<resourceUri>`. */
-function sourceOf(text: string, { element, objects }: CalculationViewDataSource): { target: ObjectReference; written: string } | undefined {
+function sourceOf({ element, objects }: CalculationViewDataSource): { target: ObjectReference; written: string } | undefined {
   const named = objects.filter((o) => o.element.parent === element);
   const object = named.find((o) => o.kind === 'columnObject');
   if (object?.target) return { target: object.target, written: [object.target.schema, object.name].filter(Boolean).join('.') };
   const uri = named.find((o) => o.kind === 'resourceUri');
-  if (!uri) return undefined;
-  // the text as the file writes it, with its entities
-  const written = text.slice(uri.start, uri.end);
-  const target = objectOfUri(written);
-  return target && { target, written };
+  return uri?.target && { target: uri.target, written: uri.name };
 }
 
 /** The view that the XML `text` defines, or `undefined` when it is no calculation view. */
@@ -116,7 +112,7 @@ export function calculationView(text: string, base: Pick<IndexedObject, 'file' |
     else columns.push({ name: name.value, type: typeOf(node), certainType: '', key: false, notNull: false, nameStart: name.valueStart + 1, nameEnd: name.valueEnd - 1 });
   }
   const relations = view.dataSources.flatMap((dataSource): IndexedRelation[] => {
-    const source = inPlace(dataSource, 'dataSources') ? sourceOf(text, dataSource) : undefined;
+    const source = inPlace(dataSource, 'dataSources') ? sourceOf(dataSource) : undefined;
     return source ? [{ kind: 'view-source', ...source, start: dataSource.element.start, end: dataSource.element.end }] : [];
   });
   const inputParameters = inputParametersOf(text, root);
