@@ -122,7 +122,9 @@ class FunctionCalls {
       if (last.text.includes(':')) return undefined;
       if (parts.length === 1 && (RESERVED.has(last.text.toUpperCase()) || SYS_FUNCTIONS.has(last.text.toUpperCase()))) return undefined;
     }
-    if (this.table.roles.get(last.start) === 'column' || this.typeSpans.some((s) => last.start >= s.start && last.end <= s.end)) return undefined;
+    // The resolver takes every name after a `.` for a column; before a `(` it is a function with its schema.
+    if (parts.length === 1 && this.table.roles.get(last.start) === 'column') return undefined;
+    if (this.typeSpans.some((s) => last.start >= s.start && last.end <= s.end)) return undefined;
     const close = closeAt(code, open);
     if (close < 0 || close >= end) return undefined;
     // `WITH w (a, b) AS (...)`: the column list of a `WITH` query
