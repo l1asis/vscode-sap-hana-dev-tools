@@ -464,7 +464,7 @@ Columns and their mappings (§9), and the layout coordinates of the modeler.
 >
 > **Code:** `src/analyzer/calculationview-columns.ts`, pure, built on the model of §8.
 
-`readCalculationViewColumns(text, view)` gives the columns of every node and of the semantics node, each with what it reads one step below. `originsOf(column)` follows these reads down to the data sources. No rule reads the model: it changes no finding.
+`readCalculationViewColumns(text, view)` gives the columns of every node and of the semantics node, each with what it reads one step below. `originsOf(column)` follows these reads down to the data sources. The workspace index takes the types of the columns from it (`diagnostics/workspace-index.md` §2.11). No rule reads the model: it changes no finding.
 
 ### 9.1 Columns
 
