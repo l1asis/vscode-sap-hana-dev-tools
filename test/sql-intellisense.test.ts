@@ -305,7 +305,7 @@ test('package.json snippets: all snippet files exist, parse as JSON, and contain
       { scope?: string; prefix?: string; body?: string[]; description?: string }
     >;
     const entries = Object.entries(parsed);
-    assert.ok(entries.length >= 5, `${ref.path} should define multiple snippets`);
+    assert.ok(entries.length >= 3, `${ref.path} should define multiple snippets`);
     for (const [title, snip] of entries) {
       assert.ok(typeof snip.scope === 'string' && snip.scope.length > 0, `${title} missing scope`);
       assert.ok(typeof snip.prefix === 'string' && snip.prefix.length > 0, `${title} missing prefix`);

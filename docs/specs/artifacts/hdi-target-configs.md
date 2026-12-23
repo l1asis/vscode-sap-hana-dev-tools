@@ -284,7 +284,7 @@ Invalid: no `format_version`; `"data_type": "XLSX"`; `"import_settings": { "incl
 > Source: SAP HANA Developer Guide for SAP HANA XS Advanced Model (SAP Web IDE), "SAP HDI Containers" … "The SAP HDI Container Configuration File"
 > Source: SAP HANA Deployment Infrastructure (HDI) Reference for SAP HANA Platform, "Content Development in SAP HDI" … "M_ROLES" (Pages 161–264, §5.1.2 _Naming Conventions_)
 
-Applies to its folder and every sub-folder until another `.hdinamespace` takes over.
+Applies to its folder and every sub-folder until another `.hdinamespace` takes over. The name space of a folder: `artifact-templates.md` §3.2.
 
 | Key | Type | Required | Default | Allowed values / constraints |
 | :--- | :--- | :---: | :--- | :--- |

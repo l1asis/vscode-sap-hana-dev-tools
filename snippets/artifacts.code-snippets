@@ -4,11 +4,11 @@
     "prefix": "hdi-table",
     "description": "Headerless HDI COLUMN TABLE artifact (.hdbtable)",
     "body": [
-      "COLUMN TABLE \"${1:MY_TABLE}\" (",
-      "  \"${2:ID}\" NVARCHAR(36) NOT NULL,",
-      "  \"${3:NAME}\" NVARCHAR(128),",
+      "COLUMN TABLE \"${2:MY_TABLE}\" (",
+      "  \"${3:ID}\" NVARCHAR(36) NOT NULL,",
+      "  \"${4:NAME}\" NVARCHAR(128),",
       "  \"CREATED_AT\" TIMESTAMP DEFAULT CURRENT_UTCTIMESTAMP,",
-      "  PRIMARY KEY (\"${2:ID}\")",
+      "  PRIMARY KEY (\"${3:ID}\")",
       ")"
     ]
   },
@@ -17,25 +17,22 @@
     "prefix": "hdi-view",
     "description": "Headerless HDI VIEW artifact (.hdbview)",
     "body": [
-      "VIEW \"${1:V_MY_VIEW}\" AS",
+      "VIEW \"${2:V_MY_VIEW}\" AS",
       "SELECT",
-      "  \"${2:ID}\",",
-      "  \"${3:NAME}\"",
-      "FROM \"${4:MY_TABLE}\""
+      "  \"${3:ID}\",",
+      "  \"${4:NAME}\"",
+      "FROM \"${5:MY_TABLE}\""
     ]
   },
-  "Classic XS Table Definition": {
-    "scope": "hdbtable",
-    "prefix": "xsc-table",
-    "description": "XS Classic Key-Value .hdbtable definition",
+  "HDI Table Type Definition": {
+    "scope": "hdbtabletype",
+    "prefix": "hdi-tabletype",
+    "description": "Headerless HDI table TYPE artifact (.hdbtabletype)",
     "body": [
-      "table.schemaName = \"${1:MY_SCHEMA}\";",
-      "table.tableType = COLUMNSTORE;",
-      "table.columns = [",
-      "  { name = \"${2:ID}\"; sqlType = NVARCHAR; length = 36; nullable = false; },",
-      "  { name = \"${3:NAME}\"; sqlType = NVARCHAR; length = 128; nullable = true; }",
-      "];",
-      "table.primaryKey.pkcolumns = [\"${2:ID}\"];"
+      "TYPE \"${2:TT_ITEMS}\" AS TABLE (",
+      "  \"${3:ID}\" NVARCHAR(36),",
+      "  \"${4:NAME}\" NVARCHAR(128)",
+      ")"
     ]
   },
   "HANA CDS Entity": {
@@ -43,23 +40,171 @@
     "prefix": "cds-entity",
     "description": "SAP HANA CDS entity definition (.hdbdd / .hdbcds)",
     "body": [
-      "entity ${1:SalesOrder} {",
-      "  key ${2:ID} : String(36);",
-      "  ${3:Amount} : Decimal(15, 2);",
+      "entity ${2:SalesOrder} {",
+      "  key ${4:ID} : String(36);",
+      "  ${5:Amount} : Decimal(15, 2);",
       "  CreatedAt : UTCTimestamp;",
       "} technical configuration {",
       "  column store;",
       "};"
     ]
   },
-  "XS OData Service": {
-    "scope": "xsodata",
-    "prefix": "xsodata-service",
-    "description": "XS OData service exposing a table, view, or calculation view (.xsodata)",
+  "HDI Index Definition": {
+    "scope": "hdbindex",
+    "prefix": "hdi-index",
+    "description": "Headerless HDI INDEX artifact (.hdbindex)",
     "body": [
-      "service {",
-      "  \"${1:my.pkg::MY_TABLE}\" as \"${2:Items}\";",
+      "INDEX \"${2:IDX_MY_TABLE_NAME}\" ON \"${3:MY_TABLE}\" (\"${4:NAME}\")"
+    ]
+  },
+  "HDI Sequence Definition": {
+    "scope": "hdbsequence",
+    "prefix": "hdi-sequence",
+    "description": "Headerless HDI SEQUENCE artifact (.hdbsequence)",
+    "body": [
+      "SEQUENCE \"${2:SEQ_ITEM_ID}\" START WITH ${3:1} INCREMENT BY ${4:1} NO CYCLE"
+    ]
+  },
+  "HDI Synonym Target": {
+    "scope": "hdbsynonym,hdbsynonymconfig",
+    "prefix": "hdi-synonym",
+    "description": "HDI synonym with its target (.hdbsynonym / .hdbsynonymconfig)",
+    "body": [
+      "{",
+      "  \"${2:EXT_TABLE_SYN}\": {",
+      "    \"target\": {",
+      "      \"schema\": \"${3:EXT_SCHEMA}\",",
+      "      \"object\": \"${4:EXT_TABLE}\"",
+      "    }",
+      "  }",
       "}"
+    ]
+  },
+  "HDI Table Data Import": {
+    "scope": "hdbtabledata",
+    "prefix": "hdi-tabledata",
+    "description": "HDI import of a CSV file into a table (.hdbtabledata)",
+    "body": [
+      "{",
+      "  \"format_version\": 1,",
+      "  \"imports\": [",
+      "    {",
+      "      \"target_table\": \"${3:MY_TABLE}\",",
+      "      \"source_data\": {",
+      "        \"data_type\": \"CSV\",",
+      "        \"file_name\": \"${2:my_data}.csv\",",
+      "        \"has_header\": true",
+      "      },",
+      "      \"import_settings\": {",
+      "        \"import_columns\": [\"${4:ID}\", \"${5:NAME}\"]",
+      "      },",
+      "      \"column_mappings\": {",
+      "        \"${4:ID}\": \"ID\",",
+      "        \"${5:NAME}\": \"NAME\"",
+      "      }",
+      "    }",
+      "  ]",
+      "}"
+    ]
+  },
+  "SAP HANA SQLScript Procedure (HDI, Secure)": {
+    "scope": "hanasql,sql,hdbprocedure",
+    "prefix": "hana-proc",
+    "description": "Headerless HDI SQLScript PROCEDURE with SQL SECURITY INVOKER and SQLEXCEPTION handler",
+    "body": [
+      "PROCEDURE \"${2:PR_DO_WORK}\" (",
+      "  IN ${4:iv_id} ${5:NVARCHAR(36)},",
+      "  OUT ${6:et_result} TABLE (\"ID\" NVARCHAR(36))",
+      ")",
+      "LANGUAGE SQLSCRIPT",
+      "SQL SECURITY INVOKER",
+      "READS SQL DATA",
+      "AS",
+      "BEGIN",
+      "  DECLARE EXIT HANDLER FOR SQLEXCEPTION",
+      "  BEGIN",
+      "    -- Record ::SQL_ERROR_CODE and ::SQL_ERROR_MESSAGE here",
+      "    RESIGNAL;",
+      "  END;",
+      "",
+      "  ${6:et_result} = SELECT \"ID\"",
+      "    FROM \"${7:MY_TABLE}\"",
+      "    WHERE \"ID\" = :${4:iv_id};",
+      "END"
+    ]
+  },
+  "SAP HANA HDI Table Function": {
+    "scope": "hanasql,sql,hdbfunction,hdbtablefunction",
+    "prefix": "hana-tfunc",
+    "description": "Headerless HDI SQLScript TABLE FUNCTION with SQL SECURITY INVOKER",
+    "body": [
+      "FUNCTION \"${2:TF_GET_ITEMS}\" (IN ${3:iv_filter} ${4:NVARCHAR(64)})",
+      "RETURNS TABLE (",
+      "  \"ID\" NVARCHAR(36),",
+      "  \"AMOUNT\" DECIMAL(15, 2)",
+      ")",
+      "LANGUAGE SQLSCRIPT",
+      "SQL SECURITY INVOKER",
+      "AS",
+      "BEGIN",
+      "  RETURN SELECT",
+      "      \"ID\",",
+      "      \"AMOUNT\"",
+      "    FROM \"${5:MY_TABLE}\"",
+      "    WHERE \"CATEGORY\" = :${3:iv_filter};",
+      "END"
+    ]
+  },
+  "SAP HANA HDI Scalar Function": {
+    "scope": "hanasql,sql,hdbfunction",
+    "prefix": "hana-sfunc",
+    "description": "Headerless HDI SQLScript SCALAR FUNCTION with SQL SECURITY INVOKER",
+    "body": [
+      "FUNCTION \"${2:SF_CALC_DISCOUNT}\" (",
+      "  IN ${3:iv_amount} DECIMAL(15, 2),",
+      "  IN ${4:iv_rate} DECIMAL(5, 4)",
+      ")",
+      "RETURNS ${5:rv_net} DECIMAL(15, 2)",
+      "LANGUAGE SQLSCRIPT",
+      "SQL SECURITY INVOKER",
+      "DETERMINISTIC",
+      "AS",
+      "BEGIN",
+      "  ${5:rv_net} = :${3:iv_amount} * (1 - :${4:iv_rate});",
+      "END"
+    ]
+  },
+  "SAP HANA HDI SQLScript Library": {
+    "scope": "hanasql,sql,hdblibrary",
+    "prefix": "hana-lib",
+    "description": "Headerless HDI SQLScript LIBRARY with a public constant and a public function",
+    "body": [
+      "LIBRARY \"${2:LIB_UTILS}\"",
+      "LANGUAGE SQLSCRIPT",
+      "AS",
+      "BEGIN",
+      "  PUBLIC VARIABLE ${3:gc_default_limit} CONSTANT INTEGER := 100;",
+      "",
+      "  PUBLIC FUNCTION \"${4:FN_NORMALIZE}\" (IN iv_text NVARCHAR(256)) RETURNS rv_out NVARCHAR(256) AS",
+      "  BEGIN",
+      "    rv_out = UPPER(TRIM(:iv_text));",
+      "  END;",
+      "END"
+    ]
+  },
+  "HDI Trigger Definition": {
+    "scope": "hdbtrigger",
+    "prefix": "hdi-trigger",
+    "description": "Headerless HDI statement TRIGGER that logs the changed rows (.hdbtrigger)",
+    "body": [
+      "TRIGGER \"${2:TR_MY_TABLE_LOG}\" ${3|AFTER INSERT,AFTER UPDATE|} ON \"${4:MY_TABLE}\" REFERENCING NEW TABLE ${5:lt_new} FOR EACH STATEMENT",
+      "BEGIN",
+      "  INSERT INTO \"${6:MY_TABLE_LOG}\" (\"ID\", \"CHANGED_AT\")",
+      "  SELECT",
+      "    \"ID\",",
+      "    CURRENT_UTCTIMESTAMP",
+      "  FROM :${5:lt_new};",
+      "END"
     ]
   },
   "HDI JSON Role (Least Privilege)": {
@@ -69,12 +214,12 @@
     "body": [
       "{",
       "  \"role\": {",
-      "    \"name\": \"${1:my.ns::ReaderRole}\",",
+      "    \"name\": \"${2:ReaderRole}\",",
       "    \"object_privileges\": [",
       "      {",
-      "        \"name\": \"${2:MY_VIEW}\",",
-      "        \"type\": \"${3|VIEW,TABLE,PROCEDURE|}\",",
-      "        \"privileges\": [\"${4|SELECT,EXECUTE|}\"]",
+      "        \"name\": \"${3:MY_VIEW}\",",
+      "        \"type\": \"${4|VIEW,TABLE,PROCEDURE|}\",",
+      "        \"privileges\": [\"${5|SELECT,EXECUTE|}\"]",
       "      }",
       "    ]",
       "  }",
@@ -87,11 +232,12 @@
     "description": "HDI .hdbgrants separating #OO object_owner and least-privilege #RT application_user",
     "body": [
       "{",
-      "  \"${1:my-ups-or-grantor-service}\": {",
+      "  \"${3:my-grantor-service}\": {",
       "    \"object_owner\": {",
       "      \"object_privileges\": [",
       "        {",
-      "          \"reference\": \"${2:EXT_TABLE}\",",
+      "          \"schema\": \"${4:EXT_SCHEMA}\",",
+      "          \"name\": \"${5:EXT_TABLE}\",",
       "          \"privileges_with_grant_option\": [\"SELECT\"]",
       "        }",
       "      ]",
@@ -99,12 +245,154 @@
       "    \"application_user\": {",
       "      \"object_privileges\": [",
       "        {",
-      "          \"reference\": \"${2:EXT_TABLE}\",",
+      "          \"schema\": \"${4:EXT_SCHEMA}\",",
+      "          \"name\": \"${5:EXT_TABLE}\",",
       "          \"privileges\": [\"SELECT\"]",
       "        }",
       "      ]",
       "    }",
       "  }",
+      "}"
+    ]
+  },
+  "HDI Container Config (.hdiconfig)": {
+    "scope": "hdiconfig",
+    "prefix": "hdi-config",
+    "description": "HDI .hdiconfig mapping the common file suffixes to their build plug-ins",
+    "body": [
+      "{",
+      "  \"plugin_version\": \"${3:2.0.40.0}\",",
+      "  \"file_suffixes\": {",
+      "    \"hdbtable\": { \"plugin_name\": \"com.sap.hana.di.table\" },",
+      "    \"hdbview\": { \"plugin_name\": \"com.sap.hana.di.view\" },",
+      "    \"hdbtabletype\": { \"plugin_name\": \"com.sap.hana.di.tabletype\" },",
+      "    \"hdbindex\": { \"plugin_name\": \"com.sap.hana.di.index\" },",
+      "    \"hdbsequence\": { \"plugin_name\": \"com.sap.hana.di.sequence\" },",
+      "    \"hdbsynonym\": { \"plugin_name\": \"com.sap.hana.di.synonym\" },",
+      "    \"hdbsynonymconfig\": { \"plugin_name\": \"com.sap.hana.di.synonym.config\" },",
+      "    \"csv\": { \"plugin_name\": \"com.sap.hana.di.tabledata.source\" },",
+      "    \"hdbtabledata\": { \"plugin_name\": \"com.sap.hana.di.tabledata\" },",
+      "    \"hdbprocedure\": { \"plugin_name\": \"com.sap.hana.di.procedure\" },",
+      "    \"hdbfunction\": { \"plugin_name\": \"com.sap.hana.di.function\" },",
+      "    \"hdblibrary\": { \"plugin_name\": \"com.sap.hana.di.library\" },",
+      "    \"hdbtrigger\": { \"plugin_name\": \"com.sap.hana.di.trigger\" },",
+      "    \"hdbrole\": { \"plugin_name\": \"com.sap.hana.di.role\" }",
+      "  }",
+      "}"
+    ]
+  },
+  "Classic XS Table Definition": {
+    "scope": "hdbtable",
+    "prefix": "xsc-table",
+    "description": "XS Classic Key-Value .hdbtable definition",
+    "body": [
+      "table.schemaName = \"${3:MY_SCHEMA}\";",
+      "table.tableType = COLUMNSTORE;",
+      "table.columns = [",
+      "  { name = \"${4:ID}\"; sqlType = NVARCHAR; length = 36; nullable = false; },",
+      "  { name = \"${5:NAME}\"; sqlType = NVARCHAR; length = 128; nullable = true; }",
+      "];",
+      "table.primaryKey.pkcolumns = [\"${4:ID}\"];"
+    ]
+  },
+  "Classic XS View Definition": {
+    "scope": "hdbview",
+    "prefix": "xsc-view",
+    "description": "XS Classic Key-Value .hdbview definition",
+    "body": [
+      "schema = \"${3:MY_SCHEMA}\";",
+      "query = \"",
+      "  SELECT",
+      "    \\\"${4:ID}\\\",",
+      "    \\\"${5:NAME}\\\"",
+      "  FROM \\\"${3:MY_SCHEMA}\\\".\\\"${1:my.pkg}::${6:MY_TABLE}\\\"",
+      "\";",
+      "depends_on = [\"${1:my.pkg}::${6:MY_TABLE}\"];"
+    ]
+  },
+  "Classic XS Schema Definition": {
+    "scope": "hdbschema",
+    "prefix": "xsc-schema",
+    "description": "XS Classic .hdbschema definition; the schema has the name of the file",
+    "body": [
+      "schema_name = \"${2:MY_SCHEMA}\";"
+    ]
+  },
+  "Classic XS Table Import": {
+    "scope": "hdbti",
+    "prefix": "xsc-import",
+    "description": "XS Classic import of a CSV file into a table (.hdbti)",
+    "body": [
+      "import = [",
+      "  {",
+      "    hdbtable = \"${1:my.pkg}::${3:MY_TABLE}\";",
+      "    file = \"${1:my.pkg}:${2:my_data}.csv\";",
+      "    header = true;",
+      "    useHeaderNames = true;",
+      "    delimField = \",\";",
+      "  }",
+      "];"
+    ]
+  },
+  "Classic XS SQLScript Procedure": {
+    "scope": "hdbprocedure",
+    "prefix": "xsc-proc",
+    "description": "XS Classic SQLScript PROCEDURE with its schema, SQL SECURITY INVOKER and SQLEXCEPTION handler",
+    "body": [
+      "PROCEDURE \"${3:MY_SCHEMA}\".\"${1:my.pkg}::${2:PR_DO_WORK}\" (",
+      "  IN ${4:iv_id} ${5:NVARCHAR(36)},",
+      "  OUT ${6:et_result} TABLE (\"ID\" NVARCHAR(36))",
+      ")",
+      "LANGUAGE SQLSCRIPT",
+      "SQL SECURITY INVOKER",
+      "READS SQL DATA",
+      "AS",
+      "BEGIN",
+      "  DECLARE EXIT HANDLER FOR SQLEXCEPTION",
+      "  BEGIN",
+      "    -- Record ::SQL_ERROR_CODE and ::SQL_ERROR_MESSAGE here",
+      "    RESIGNAL;",
+      "  END;",
+      "",
+      "  ${6:et_result} = SELECT \"ID\"",
+      "    FROM \"${3:MY_SCHEMA}\".\"${1:my.pkg}::${7:MY_TABLE}\"",
+      "    WHERE \"ID\" = :${4:iv_id};",
+      "END;"
+    ]
+  },
+  "Classic XS Role": {
+    "scope": "hdbrole",
+    "prefix": "xsc-role",
+    "description": "XS Classic role granting SELECT on a design-time object (.hdbrole)",
+    "body": [
+      "role ${1:my.pkg}::${2:ReaderRole} {",
+      "  sql object ${1:my.pkg}:${3:MY_TABLE}.${4|hdbtable,hdbview|}: SELECT;",
+      "}"
+    ]
+  },
+  "XSJS Service": {
+    "scope": "xsjs",
+    "prefix": "xsjs-service",
+    "description": "XSJS service that returns the rows of a query as JSON (.xsjs)",
+    "body": [
+      "var conn = $.hdb.getConnection();",
+      "try {",
+      "  var rows = conn.executeQuery(\"SELECT \\\"ID\\\", \\\"NAME\\\" FROM \\\"${3:MY_SCHEMA}\\\".\\\"${1:my.pkg}::${4:MY_TABLE}\\\"\");",
+      "  $.response.status = $.net.http.OK;",
+      "  $.response.contentType = \"application/json\";",
+      "  $.response.setBody(JSON.stringify(rows));",
+      "} finally {",
+      "  conn.close();",
+      "}"
+    ]
+  },
+  "XS OData Service": {
+    "scope": "xsodata",
+    "prefix": "xsodata-service",
+    "description": "XS OData service exposing a table, view, or calculation view (.xsodata)",
+    "body": [
+      "service {",
+      "  \"${1:my.pkg}::${3:MY_TABLE}\" as \"${4:Items}\";",
       "}"
     ]
   },
@@ -114,28 +402,18 @@
     "description": "Security-hardened .xsaccess configuration (authentication, XSRF protection, SSL)",
     "body": [
       "{",
-      "  \"exposed\": true,",
-      "  \"authentication\": [",
-      "    { \"method\": \"${1|Form,SAML,Basic,X509|}\" }",
-      "  ],",
+      "  \"exposed\": ${3|true,false|},",
+      "  \"authentication\": { \"method\": \"Form\" },",
       "  \"prevent_xsrf\": true,",
       "  \"force_ssl\": true,",
       "  \"headers\": {",
-      "    \"x_frame_options\": \"SAMEORIGIN\"",
-      "  }",
-      "}"
-    ]
-  },
-  "HDI Container Config (.hdiconfig)": {
-    "scope": "hdiconfig",
-    "prefix": "hdi-config",
-    "description": "Standard HDI .hdiconfig mapping file extensions to build plug-ins",
-    "body": [
-      "{",
-      "  \"plugin_version\": \"${1:2.0.40.0}\",",
-      "  \"minimum_feature_version\": \"1000\",",
-      "  \"file_suffixes\": {",
-      "    \"${2:hdbtable}\": { \"plugin_name\": \"com.sap.hana.di.${3:table}\" }",
+      "    \"enabled\": true,",
+      "    \"customHeaders\": [",
+      "      {",
+      "        \"name\": \"X-Frame-Options\",",
+      "        \"value\": \"SAMEORIGIN\"",
+      "      }",
+      "    ]",
       "  }",
       "}"
     ]

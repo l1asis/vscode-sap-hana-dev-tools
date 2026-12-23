@@ -259,7 +259,8 @@ function statementPieces(o: StatementObject): [StatementKind, Piece[]][] {
 
 // ---- snippets (§13.3, §13.5) --------------------------------------------------------------------------------------
 
-const escapeSnippet = (text: string): string => text.replace(/[$}\\]/g, '\\$&');
+/** `text` as literal text of a snippet. */
+export const escapeSnippet = (text: string): string => text.replace(/[$}\\]/g, '\\$&');
 const escapeChoice = (text: string): string => text.replace(/[$}\\,|]/g, '\\$&');
 const isCode = (t: Token): boolean => t.type !== 'lineComment' && t.type !== 'blockComment';
 const codeTokens = (text: string): Token[] => tokenize(text, { collapseFormatOff: false }).filter(isCode);

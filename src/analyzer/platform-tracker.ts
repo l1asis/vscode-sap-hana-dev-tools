@@ -14,6 +14,7 @@ import {
   PLATFORM_MARKER_LIMIT,
   resolveTargetPlatforms,
   samePlatforms,
+  type PlatformId,
   type PlatformInputs,
   type TargetPlatforms,
 } from './target-platforms';
@@ -22,6 +23,7 @@ const SETTINGS = ['hanasql.targetPlatforms', 'hanasql.analyze.targetPlatform'];
 
 let markers: readonly string[] = [];
 let last: TargetPlatforms = ALL_PLATFORMS;
+let searching: Promise<void> = Promise.resolve();
 const emitter = new vscode.EventEmitter<TargetPlatforms>();
 
 function inputs(): PlatformInputs {
@@ -32,6 +34,17 @@ function inputs(): PlatformInputs {
 /** The resolved set now; every platform until the first marker search ends. */
 export function currentTargetPlatforms(): TargetPlatforms {
   return resolveTargetPlatforms(inputs());
+}
+
+/**
+ * The resolved set for one folder, once the marker search that runs now has ended. While the settings leave the set to
+ * the marker files, `own`, the platforms that those at or above the folder stand for, are part of it: the search may
+ * not have seen them yet, and the folder may be outside the workspace.
+ */
+export async function targetPlatformsWith(own: readonly PlatformId[]): Promise<TargetPlatforms> {
+  await searching;
+  const set = currentTargetPlatforms();
+  return needsMarkers(inputs()) ? ALL_PLATFORMS.filter((p) => set.includes(p) || own.includes(p)) : set;
 }
 
 /** Fires when the resolved set changes (a setting or the markers). */
@@ -55,7 +68,11 @@ export function registerTargetPlatformTracker(): vscode.Disposable {
     emitter.fire(next);
   };
 
-  const search = async (): Promise<void> => {
+  const search = (): void => {
+    searching = readMarkers();
+  };
+
+  const readMarkers = async (): Promise<void> => {
     const mine = ++generation;
     searched = true;
     let found: readonly string[] = [];
@@ -76,13 +93,13 @@ export function registerTargetPlatformTracker(): vscode.Disposable {
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => {
       timer = undefined;
-      if (needsMarkers(inputs())) void search();
+      if (needsMarkers(inputs())) search();
       else searched = false; // the settings decide; search again once they stop deciding
     }, 300);
   };
 
   last = currentTargetPlatforms();
-  if (needsMarkers(inputs())) void search();
+  if (needsMarkers(inputs())) search();
 
   const watcher = vscode.workspace.createFileSystemWatcher(PLATFORM_MARKER_GLOB, false, true, false);
   return vscode.Disposable.from(
@@ -92,7 +109,7 @@ export function registerTargetPlatformTracker(): vscode.Disposable {
     vscode.workspace.onDidChangeWorkspaceFolders(searchSoon),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (!affectsTargetPlatforms(e)) return;
-      if (!searched && needsMarkers(inputs())) void search();
+      if (!searched && needsMarkers(inputs())) search();
       else publish();
     }),
     { dispose: () => timer && clearTimeout(timer) }

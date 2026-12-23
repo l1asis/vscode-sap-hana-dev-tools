@@ -19,6 +19,7 @@ Open a `.hdbprocedure`, `.hdbtable`, `.hdbdd`, `.xsjs`, or `.hdbrole` file and y
 | **IntelliSense** | Completion, hover docs, and signature help for 564 built-in SQL functions, `SQLSCRIPT_*` libraries, and the XSJS `$` API. Rename, references, and go to definition for SQLScript variables, and for tables, views, routines, CDS entities and their columns across the workspace. |
 | **Database diagram** | Draws the tables, views, table types and CDS entities of the workspace with their columns, keys, foreign keys, associations and view sources, offline; on request also the procedures, functions and libraries with what they read, write and call. Arrange it and save it in a file of the workspace. Exports to SVG, PNG and Mermaid. |
 | **Migration** | Converts classic `.hdbtable`, `.hdbview`, `.hdbsequence`, `.hdbstructure`, `.hdbrole`, and `.hdbdd` files to HDI syntax. Tables, views, and sequences also convert back. |
+| **New artifacts** | Creates a table, view, procedure, role, OData service and more from a template, with the right file name and namespace. |
 | **Snippets** | Starter templates for procedures, functions, tables, CDS entities, roles, and XSJS queries. |
 
 ## Highlighting
@@ -193,9 +194,18 @@ Place the cursor in a classic artifact and open the QuickFix menu (`Ctrl+.`), or
 
 Comments are kept: they move into a header block when a file becomes SQL, and come back when you convert it back.
 
+## Creating New Artifacts
+
+Right-click a folder or an SAP HANA file in the Explorer and choose **New SAP HANA Artifact…**, or run **SAP HANA: New Artifact…** from the Command Palette or **File → New File…**. Pick the kind of artifact, type its name, and the file opens with a valid skeleton and the cursor on the first value to fill in. From a file, the new one is created in the same folder.
+
+* **Kinds:** 16 for HDI, such as tables, views, procedures, functions, libraries, triggers, roles and grants, and 12 for XS Classic, from `.hdbtable` and `.hdbdd` to `.xsjs`, `.xsodata` and `.xsaccess`. The list follows `hanasql.targetPlatforms`, and the kinds for the platform of the folder come first.
+* **Namespace:** in HDI from the nearest `.hdinamespace`, with its `append` or `ignore` rule. In XS Classic from the folder path; a file that declares its own namespace, such as an `.hdbdd`, shows where the packages start.
+* **Pairs:** a synonym comes with its `.hdbsynonymconfig`, and a table data import with a CSV file. A CSV file that is there already is kept.
+* **Build plug-in:** a warning tells you when the nearest `.hdiconfig` does not map the suffix, so that HDI could not deploy the file.
+
 ## Snippets
 
-Type a prefix and pick the snippet: `hana-proc`, `hana-tfunc`, `hana-exit-handler`, `hdi-table`, `hdi-view`, `xsc-table`, `cds-entity`, `hdi-role`, `xsodata-service`, `xsjs-hdb-query`, `xsunit-suite`, and more.
+Type a prefix and pick the snippet: `hana-proc`, `hana-tfunc`, `hana-exit-handler`, `hdi-table`, `hdi-view`, `xsc-table`, `cds-entity`, `hdi-role`, `hdi-trigger`, `xsc-proc`, `xsodata-service`, `xsjs-hdb-query`, `xsunit-suite`, and more.
 
 SQL completion also lists whole blocks right after the keywords: type `if` in a procedure body for `IF … END IF`, `IF … ELSE`, `IF … ELSEIF` and `IF … ELSEIF … ELSE`. There are blocks for loops, nested and autonomous blocks, cursor and condition declarations, handlers, `MERGE INTO`, `WITH`, `DO BEGIN … END` and `CASE` expressions. Each block is only offered where its code is valid, so declarations don't appear after the first statement and `DO` doesn't appear inside a body. Keywords follow `hanasql.format.keywordCase`. Set `hanasql.sql.blockSnippets` to `false` to turn them off.
 
