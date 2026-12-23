@@ -12,7 +12,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { dropWatcherEvents } from '../../src/sql/vscode-schema-index';
-import { eventually, test } from './harness';
+import { eventually, remove, test } from './harness';
 
 const EXTENSION_ID = 'l1asis.sap-hana-dev-tools';
 const FIXTURE_OBJECTS = ['CUSTOMERS', 'INVOICES', 'OPEN_ORDERS', 'ORDERS', 'YEARLY_ORDERS'];
@@ -359,7 +359,7 @@ test('a closed file changed on disk is read again', async () => {
 test('a file created on disk is indexed, and deleting it removes its objects', async () => {
   writeFile('db/src/PRODUCTS.hdbtable', 'COLUMN TABLE PRODUCTS (\n  PRODUCT_ID INTEGER NOT NULL\n)\n');
   await awaitOffered(['PRODUCTS']);
-  fs.rmSync(fileUri('db/src/PRODUCTS.hdbtable').fsPath);
+  remove(fileUri('db/src/PRODUCTS.hdbtable').fsPath);
   await awaitOffered([], ['PRODUCTS']);
 });
 
@@ -367,9 +367,9 @@ test('many files created on disk at once are indexed, and deleted at once are re
   const names = Array.from({ length: 300 }, (_, i) => `BULK_${i}`);
   for (const name of names) writeFile(`db/bulk/${name}.hdbtable`, `COLUMN TABLE ${name} (\n  ID INTEGER NOT NULL\n)\n`);
   await awaitOffered(names);
-  for (const name of names) fs.rmSync(fileUri(`db/bulk/${name}.hdbtable`).fsPath);
+  for (const name of names) remove(fileUri(`db/bulk/${name}.hdbtable`).fsPath);
   await awaitOffered(['ORDERS'], names);
-  fs.rmSync(fileUri('db/bulk').fsPath, { recursive: true });
+  remove(fileUri('db/bulk').fsPath);
 });
 
 test('a folder created with files in it, renamed and deleted updates the index', async () => {
@@ -387,7 +387,7 @@ test('a folder created with files in it, renamed and deleted updates the index',
     assert.equal(items.get('ARCHIVED_ITEMS')?.detail, 'table · 1 columns · db/history/2020/ARCHIVED_ITEMS.hdbtable');
   });
 
-  fs.rmSync(fileUri('db/history').fsPath, { recursive: true });
+  remove(fileUri('db/history').fsPath);
   await awaitOffered(['ORDERS'], ['ARCHIVED_ORDERS', 'ARCHIVED_ITEMS']);
 });
 
@@ -412,10 +412,10 @@ test('an open .hdbtabledata follows its data file as it is created, changed and 
   writeFile(data, 'ident,status\n1,open\n');
   await eventually(() => assert.deepEqual(tableDataFindings(fileUri(load)), ['HANA-LINT-504: The header of "data/orders.csv" has no column "id".']));
 
-  fs.rmSync(fileUri('db/src/data').fsPath, { recursive: true });
+  remove(fileUri('db/src/data').fsPath);
   await eventually(() => assert.deepEqual(tableDataFindings(fileUri(load)), [missing]));
   await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
-  fs.rmSync(fileUri(load).fsPath);
+  remove(fileUri(load).fsPath);
 });
 
 test('an open .xsodata follows the columns of its table as they change on disk', async () => {
@@ -432,10 +432,10 @@ test('an open .xsodata follows the columns of its table as they change on disk',
   writeFile(table, 'COLUMN TABLE PALLETS (PALLET_NO INTEGER, MASS DECIMAL(10, 2))\n');
   await eventually(() => assert.equal(findings().length, 1));
   // without the table, nothing is certain
-  fs.rmSync(fileUri(table).fsPath);
+  remove(fileUri(table).fsPath);
   await eventually(() => assert.deepEqual(findings(), []));
   await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
-  fs.rmSync(fileUri('db/odata').fsPath, { recursive: true });
+  remove(fileUri('db/odata').fsPath);
 });
 
 /** The `HANA-LINT-410` messages of a document. */
@@ -510,8 +510,8 @@ test('an open file that reads a CDS entity is analyzed again when a type of the 
   writeFile('db/src/base.hdbcds', types('String(8)'));
   await eventually(() => assert.deepEqual(found(), []));
 
-  fs.rmSync(fileUri('db/src/shop.hdbcds').fsPath);
-  fs.rmSync(fileUri('db/src/base.hdbcds').fsPath);
+  remove(fileUri('db/src/shop.hdbcds').fsPath);
+  remove(fileUri('db/src/base.hdbcds').fsPath);
   await awaitOffered([], ['host::shop.Run']);
 });
 
@@ -585,12 +585,12 @@ test('the files created, changed and deleted right after the build are read agai
 
     writeFile('db/late/NEW.hdbtable', table('NEW'));
     writeFile('db/late/CHANGED.hdbtable', table('AFTER'));
-    fs.rmSync(fileUri('db/late/GONE.hdbtable').fsPath);
+    remove(fileUri('db/late/GONE.hdbtable').fsPath);
     await awaitOffered(['NEW', 'AFTER'], ['GONE', 'BEFORE']);
   } finally {
     dropWatcherEvents(false);
   }
-  fs.rmSync(fileUri('db/late').fsPath, { recursive: true });
+  remove(fileUri('db/late').fsPath);
   await awaitOffered(['ORDERS'], ['NEW', 'AFTER']);
 });
 
@@ -734,7 +734,7 @@ test('a renamed column changes the header of a closed data file that a closed im
       );
     });
   } finally {
-    fs.rmSync(fileUri('db/columns').fsPath, { recursive: true });
+    remove(fileUri('db/columns').fsPath);
   }
 });
 
@@ -846,7 +846,7 @@ test('a file created or renamed while it is open stays indexed when its tab clos
 test('an open file deleted and created again on disk is indexed again', async () => {
   const text = readDisk('db/chain/TAGS.hdbtable');
   await openTab('db/chain/TAGS.hdbtable');
-  fs.rmSync(fileUri('db/chain/TAGS.hdbtable').fsPath);
+  remove(fileUri('db/chain/TAGS.hdbtable').fsPath);
   await awaitOffered([], ['LABELS']);
   writeFile('db/chain/TAGS.hdbtable', text);
   await awaitOffered(['LABELS']);
@@ -924,7 +924,7 @@ test('a rename does not write a deleted file again while its tab is open', async
   writeFile('db/gone/V_BARRELS.hdbview', 'VIEW V_BARRELS AS SELECT BARRELS.ID FROM BARRELS\n');
   await awaitOffered(['BARRELS', 'V_BARRELS']);
   await openTab('db/gone/V_BARRELS.hdbview');
-  fs.rmSync(fileUri('db/gone/V_BARRELS.hdbview').fsPath);
+  remove(fileUri('db/gone/V_BARRELS.hdbview').fsPath);
   await awaitOffered(['BARRELS'], ['V_BARRELS']);
   await renameObject('db/gone/BARRELS.hdbtable', 'BARRELS', 'CASKS');
   await eventually(() => assert.equal(readDisk('db/gone/CASKS.hdbtable'), 'COLUMN TABLE CASKS (\n  ID INTEGER NOT NULL\n)\n'));
@@ -960,7 +960,7 @@ test('a folder deleted right after a rename in it leaves no object', async () =>
     await awaitOffered(['KEGS', 'V_KEGS']);
     await renameObject(`${folder}/V_KEGS.hdbview`, 'KEGS.ID', 'TUBS');
     await saved([`${folder}/TUBS.hdbtable`, `${folder}/V_KEGS.hdbview`], 'TUBS');
-    fs.rmSync(fileUri(folder).fsPath, { recursive: true, maxRetries: 10, retryDelay: 10 });
+    remove(fileUri(folder).fsPath);
     // longer than the index waits after a change
     await new Promise((resolve) => setTimeout(resolve, 1000));
     await awaitOffered([], ['KEGS', 'TUBS', 'V_KEGS']);
@@ -976,7 +976,7 @@ test('the letter case of a file that VS Code has seen counts after the file is d
 
   await openTab('db/letters/VATS.hdbtable');
   await closeTabs();
-  for (const name of ['VATS', 'CANS']) fs.rmSync(fileUri(`db/letters/${name}.hdbtable`).fsPath);
+  for (const name of ['VATS', 'CANS']) remove(fileUri(`db/letters/${name}.hdbtable`).fsPath);
   await assert.rejects(() => renameEdits('db/letters/jugs.sql', 'JUGS', 'vats'), /The file system doesn't tell 'vats' from 'VATS'/);
   // a rename that was not applied has been seen, too
   await assert.rejects(() => renameEdits('db/letters/jugs.sql', 'JUGS', 'pots'), /The file system doesn't tell 'pots' from 'POTS'/);
