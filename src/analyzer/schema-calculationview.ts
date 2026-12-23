@@ -3,6 +3,7 @@
  * for the workspace schema index (docs/specs/diagnostics/workspace-index.md §2.11). Pure TypeScript, no VS Code
  * dependency.
  */
+import { readCalculationView, xmlTextOf, type CalculationViewDataSource } from './calculationview-model';
 import {
   baseNameOf,
   REPOSITORY_SCHEMA,
@@ -13,22 +14,14 @@ import {
   type IndexedRelation,
   type ObjectReference,
 } from './schema-index';
-import { decodeXmlEntities, parseXmlTree, type XmlElementNode } from './xml-parser';
+import { decodeXmlEntities, type XmlElementNode } from './xml-parser';
 
 /** The parts of `<logicalModel>` whose children are output columns. */
 const OUTPUT = /^(?:attributes|calculatedAttributes|measures|baseMeasures|calculatedMeasures|restrictedMeasures)$/;
 
-/** `/<package>/calculationviews/<view>`: a modeled view of the repository `[XSC]`. */
-const REPOSITORY_URI = /^\/([^/]+)\/(?:calculationviews|attributeviews|analyticviews)\/([^/]+)$/;
-
 const child = (node: XmlElementNode, tagName: string): XmlElementNode | undefined => node.children.find((c) => c.tagName === tagName);
 
-/** The text of an element up to its first child, trimmed; as the file writes it. */
-function textOf(text: string, node: XmlElementNode | undefined): string {
-  if (!node || node.selfClosing) return '';
-  const inner = text.slice(node.openTagEnd, node.end);
-  return inner.slice(0, Math.max(inner.indexOf('<'), 0)).trim();
-}
+const textOf = (text: string, node: XmlElementNode | undefined): string => (node ? xmlTextOf(text, node).text : '');
 
 /** `NVARCHAR(10)`, `DECIMAL(15, 2)`; `''` when the element states no type. The modelers also write `length="0"` and `scale="NaN"`. */
 function typeOf(node: XmlElementNode): string {
@@ -87,42 +80,40 @@ function inputParametersOf(text: string, root: XmlElementNode): IndexedInputPara
     });
 }
 
-/** The object that a `<DataSource>` reads, and the text that names it. */
-function sourceOf(text: string, node: XmlElementNode): { target: ObjectReference; written: string } | undefined {
-  const object = child(node, 'columnObject');
-  const name = object?.attrMap.get('columnObjectName')?.value;
-  if (name) {
-    const schema = object!.attrMap.get('schemaName')?.value;
-    return { target: { ...(schema ? { schema } : {}), name }, written: schema ? `${schema}.${name}` : name };
-  }
-  const written = textOf(text, child(node, 'resourceUri'));
-  const repository = REPOSITORY_URI.exec(written);
-  if (repository) return { target: { schema: REPOSITORY_SCHEMA, name: `${repository[1]}/${repository[2]}` }, written };
-  return written && !written.startsWith('/') ? { target: { name: written }, written } : undefined;
+/** The object that a data source reads, and the text that names it: a `<columnObject>` comes before a `<resourceUri>`. */
+function sourceOf({ element, objects }: CalculationViewDataSource): { target: ObjectReference; written: string } | undefined {
+  const named = objects.filter((o) => o.element.parent === element);
+  const object = named.find((o) => o.kind === 'columnObject');
+  if (object?.target) return { target: object.target, written: [object.target.schema, object.name].filter(Boolean).join('.') };
+  const uri = named.find((o) => o.kind === 'resourceUri');
+  return uri?.target && { target: uri.target, written: uri.name };
 }
 
 /** The view that the XML `text` defines, or `undefined` when it is no calculation view. */
 export function calculationView(text: string, base: Pick<IndexedObject, 'file' | 'root' | 'path' | 'language'>): IndexedObject | undefined {
-  const root = parseXmlTree(text).roots.find((r) => r.tagName === 'Calculation:scenario' || r.tagName === 'scenario');
+  const view = readCalculationView(text);
+  const { root } = view;
   const id = root?.attrMap.get('id');
   if (!root || !id?.value) return undefined;
   // a `.calculationview` of an HDI container writes its whole name, as a `.hdbcalculationview` does
   const repository = base.language === 'calculationview' && !id.value.includes('::');
+  // only what is in its place: an element left open holds those after it (calculationview-schema.md §8.4)
+  const inPlace = ({ element }: { readonly element: XmlElementNode }, group: string): boolean => !!element.parent && element.parent === child(root, group);
   const model = child(root, 'logicalModel');
-  const nodes = child(root, 'calculationViews')?.children ?? [];
-  const output = nodes.find((n) => n.attrMap.get('id')?.value === model?.attrMap.get('id')?.value);
+  const modelId = model?.attrMap.get('id')?.value;
+  const output = modelId ? view.nodes.find((n) => n.id === modelId && inPlace(n, 'calculationViews')) : undefined;
 
   const columns: IndexedColumn[] = [];
   // a star join also gives the columns of its dimensions
-  let complete = !!model && !!output && output.attrMap.get('xsi:type')?.value !== 'Calculation:StarJoinView';
+  let complete = !!model && !!output && output.type !== 'Calculation:StarJoinView';
   for (const node of (model?.children ?? []).filter((c) => OUTPUT.test(c.tagName)).flatMap((c) => c.children)) {
     const name = node.attrMap.get('id');
     if (!name?.value || node.attrMap.get('hidden')?.value === 'true') complete = false;
     else columns.push({ name: name.value, type: typeOf(node), certainType: '', key: false, notNull: false, nameStart: name.valueStart + 1, nameEnd: name.valueEnd - 1 });
   }
-  const relations = (child(root, 'dataSources')?.children ?? []).flatMap((node): IndexedRelation[] => {
-    const source = sourceOf(text, node);
-    return source ? [{ kind: 'view-source', ...source, start: node.start, end: node.end }] : [];
+  const relations = view.dataSources.flatMap((dataSource): IndexedRelation[] => {
+    const source = inPlace(dataSource, 'dataSources') ? sourceOf(dataSource) : undefined;
+    return source ? [{ kind: 'view-source', ...source, start: dataSource.element.start, end: dataSource.element.end }] : [];
   });
   const inputParameters = inputParametersOf(text, root);
   return {

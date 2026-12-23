@@ -4,8 +4,9 @@ import {
   type AnalyzerDiagnostic,
   type CodeFixSuggestion,
 } from './types';
+import { readCalculationView, type CalculationViewNode } from './calculationview-model';
 import { analyzeCalculationViewPerformance } from './calculationview-performance';
-import { parseXmlTree, type XmlAttr, type XmlElementNode } from './xml-parser';
+import type { XmlAttr, XmlElementNode } from './xml-parser';
 
 interface AritySpec {
   readonly min: number;
@@ -42,11 +43,10 @@ function collectElementsByName(node: XmlElementNode, names: ReadonlySet<string>,
 }
 
 /**
- * Finds cycles in calculationView -> input(#source) dependency edges.
+ * Finds cycles in the edges between the nodes: the ids of the nodes where one closes.
  */
-function findViewCycles(
-  edges: ReadonlyMap<string, readonly { targetId: string; node: XmlElementNode }[]>
-): Set<string> {
+function findViewCycles(nodes: readonly CalculationViewNode[]): Set<string> {
+  const edges = new Map(nodes.filter((n) => n.id).map((n) => [n.id, n.inputs]));
   const cyclicIds = new Set<string>();
   const state = new Map<string, 'visiting' | 'done'>();
 
@@ -91,11 +91,11 @@ export function analyzeCalculationView(ctx: AnalyzerContext): AnalyzerDiagnostic
   // sql-intellisense.md §11.4: a .calculationview is an XS Advanced one when no target is XS Classic
   const isHdiArtifact = languageId === 'hdbcalculationview' || !targetsPlatform(platforms, 'xsc');
 
-  const parsed = parseXmlTree(text);
+  const view = readCalculationView(text);
   const diagnostics: AnalyzerDiagnostic[] = [];
 
   // HANA-LINT-101: Well-formedness and root <Calculation:scenario id="...">
-  for (const err of parsed.errors) {
+  for (const err of view.errors) {
     diagnostics.push({
       ruleId: 'HANA-LINT-101',
       category: 'calculationview',
@@ -107,10 +107,10 @@ export function analyzeCalculationView(ctx: AnalyzerContext): AnalyzerDiagnostic
     });
   }
 
-  const root = parsed.roots.find((r) => r.tagName === 'Calculation:scenario' || r.tagName === 'scenario');
+  const { root } = view;
   if (!root) {
-    if (parsed.errors.length === 0) {
-      const first = parsed.roots[0];
+    if (view.errors.length === 0) {
+      const first = view.roots[0];
       diagnostics.push({
         ruleId: 'HANA-LINT-101',
         category: 'calculationview',
@@ -137,23 +137,11 @@ export function analyzeCalculationView(ctx: AnalyzerContext): AnalyzerDiagnostic
     });
   }
 
-  // Collect DataSources & CalculationViews
-  const dataSources: XmlElementNode[] = [];
-  const calcViews: XmlElementNode[] = [];
-  const logicalModels: XmlElementNode[] = [];
-  const columnObjects: XmlElementNode[] = [];
-
-  collectElementsByName(root, new Set(['DataSource', 'Calculation:DataSource']), dataSources);
-  collectElementsByName(root, new Set(['calculationView']), calcViews);
-  collectElementsByName(root, new Set(['logicalModel']), logicalModels);
-  collectElementsByName(root, new Set(['columnObject']), columnObjects);
-
   const nodeIds = new Set<string>();
-  const dataSourceIds = new Set<string>();
   const calcViewIds = new Set<string>();
 
-  for (const ds of dataSources) {
-    const idAttr = ds.attrMap.get('id');
+  for (const ds of view.dataSources) {
+    const idAttr = ds.element.attrMap.get('id');
     if (idAttr?.value) {
       if (nodeIds.has(idAttr.value)) {
         diagnostics.push({
@@ -167,12 +155,11 @@ export function analyzeCalculationView(ctx: AnalyzerContext): AnalyzerDiagnostic
         });
       }
       nodeIds.add(idAttr.value);
-      dataSourceIds.add(idAttr.value);
     }
   }
 
-  for (const cv of calcViews) {
-    const idAttr = cv.attrMap.get('id');
+  for (const cv of view.nodes) {
+    const idAttr = cv.element.attrMap.get('id');
     if (idAttr?.value) {
       if (nodeIds.has(idAttr.value)) {
         diagnostics.push({
@@ -191,13 +178,7 @@ export function analyzeCalculationView(ctx: AnalyzerContext): AnalyzerDiagnostic
   }
 
   // Evaluate each <calculationView>: HANA-LINT-102 (inputs/cycles), HANA-LINT-103 (arity), HANA-LINT-107 (ScriptView)
-  const viewEdges = new Map<string, Array<{ targetId: string; node: XmlElementNode }>>();
-
-  for (const cv of calcViews) {
-    const cvId = cv.attrMap.get('id')?.value ?? '';
-    const xsiType = cv.attrMap.get('xsi:type')?.value ?? '';
-    const inputs = cv.children.filter((c) => c.tagName === 'input');
-
+  for (const { id: cvId, type: xsiType, inputs, element: cv } of view.nodes) {
     // HANA-LINT-107: Deprecated Calculation:ScriptView
     if (xsiType === 'Calculation:ScriptView' && isHdiArtifact) {
       const typeAttr = cv.attrMap.get('xsi:type')!;
@@ -228,8 +209,7 @@ export function analyzeCalculationView(ctx: AnalyzerContext): AnalyzerDiagnostic
       });
     }
 
-    const outgoing: Array<{ targetId: string; node: XmlElementNode }> = [];
-    for (const inp of inputs) {
+    for (const { element: inp, targetId, targets } of inputs) {
       const nodeAttr = inp.attrMap.get('node');
       if (!nodeAttr || !nodeAttr.value.trim()) {
         diagnostics.push({
@@ -244,11 +224,7 @@ export function analyzeCalculationView(ctx: AnalyzerContext): AnalyzerDiagnostic
         continue;
       }
 
-      const rawRef = nodeAttr.value.trim();
-      const targetId = rawRef.startsWith('#') ? rawRef.slice(1) : rawRef;
-      outgoing.push({ targetId, node: inp });
-
-      if (!nodeIds.has(targetId) || targetId === cvId) {
+      if (targets.length === 0 || targetId === cvId) {
         diagnostics.push({
           ruleId: 'HANA-LINT-102',
           category: 'calculationview',
@@ -260,15 +236,14 @@ export function analyzeCalculationView(ctx: AnalyzerContext): AnalyzerDiagnostic
         });
       }
     }
-    if (cvId) viewEdges.set(cvId, outgoing);
   }
 
   // Detect indirect cycles among calculationViews
-  const cyclicIds = findViewCycles(viewEdges);
+  const cyclicIds = findViewCycles(view.nodes);
   for (const cid of cyclicIds) {
-    const cvNode = calcViews.find((c) => c.attrMap.get('id')?.value === cid);
+    const cvNode = view.nodes.find((n) => n.id === cid);
     if (cvNode) {
-      const idAttr = cvNode.attrMap.get('id')!;
+      const idAttr = cvNode.element.attrMap.get('id')!;
       diagnostics.push({
         ruleId: 'HANA-LINT-102',
         category: 'calculationview',
@@ -287,7 +262,7 @@ export function analyzeCalculationView(ctx: AnalyzerContext): AnalyzerDiagnostic
 
   // HANA-LINT-104: data categories a node type allows (calculationview-schema.md §6.3)
   if (dataCategoryAttr) {
-    const nodeTypes = new Set(calcViews.map((cv) => cv.attrMap.get('xsi:type')?.value ?? ''));
+    const nodeTypes = new Set(view.nodes.map((n) => n.type));
     const categoryProblems: string[] = [];
     if (nodeTypes.has('Calculation:StarJoinView')) {
       if (!isHdiArtifact && dataCategory !== 'CUBE') {
@@ -315,7 +290,7 @@ export function analyzeCalculationView(ctx: AnalyzerContext): AnalyzerDiagnostic
       });
     }
   }
-  if (logicalModels.length === 0) {
+  if (!view.semantics) {
     diagnostics.push({
       ruleId: 'HANA-LINT-104',
       category: 'calculationview',
@@ -326,7 +301,7 @@ export function analyzeCalculationView(ctx: AnalyzerContext): AnalyzerDiagnostic
       fixes: [],
     });
   } else {
-    const lm = logicalModels[0];
+    const lm = view.semantics.element;
     const lmIdAttr = lm.attrMap.get('id');
     if (lmIdAttr && calcViewIds.size > 0 && !calcViewIds.has(lmIdAttr.value)) {
       diagnostics.push({
@@ -498,6 +473,8 @@ export function analyzeCalculationView(ctx: AnalyzerContext): AnalyzerDiagnostic
       });
     }
 
+    const columnObjects: XmlElementNode[] = [];
+    collectElementsByName(root, new Set(['columnObject']), columnObjects);
     for (const co of columnObjects) {
       const schemaAttr = co.attrMap.get('schemaName');
       if (schemaAttr) {
@@ -524,7 +501,7 @@ export function analyzeCalculationView(ctx: AnalyzerContext): AnalyzerDiagnostic
 
   // HANA-PERF-101 .. 108 (performance-rules.md §6)
   if (options?.performance !== false) {
-    analyzeCalculationViewPerformance(text, root, isHdiArtifact, diagnostics);
+    analyzeCalculationViewPerformance(text, root, view.nodes, isHdiArtifact, diagnostics);
   }
 
   return diagnostics;

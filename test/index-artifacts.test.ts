@@ -406,6 +406,17 @@ test('calculation view of HDI: its name, output columns and sources', () => {
   assert.equal(fullNameOf(only('db/CV_SALES.calculationview', text)), 'app.views::CV_SALES');
 });
 
+test('calculation view: the entities of a source are decoded, so the index finds it', () => {
+  const text = scenario('app::CV').replace('app.data::SALES', 'app.data::R&amp;D').replace('/acme.base/calculationviews/CV_DAYS', '/acme.base/calculationviews/CV_P&amp;L').replace('"RATES"', '"P&amp;L"');
+  assert.deepEqual(only('db/CV.hdbcalculationview', text).relations?.map((r) => [r.target, r.kind === 'view-source' && r.written]), [
+    [{ name: 'app.data::R&D' }, 'app.data::R&D'],
+    [{ schema: 'ERP', name: 'P&L' }, 'ERP.P&L'],
+    [{ schema: '_SYS_BIC', name: 'acme.base/CV_P&L' }, '/acme.base/calculationviews/CV_P&L'],
+  ]);
+  const index = indexOf({ 'db/CV.hdbcalculationview': text, 'db/T.hdbtable': 'COLUMN TABLE "app.data::R&D" (ID INTEGER)' });
+  assert.deepEqual(index.relations(new Set(['view-source'])).map((r) => [r.source?.name, r.target?.name]), [['CV', 'R&D'], ['CV', undefined], ['CV', undefined]]);
+});
+
 test('calculation view: the list is in part for a star join, a hidden column and a missing model', () => {
   assert.equal(only('a.hdbcalculationview', scenario('CV', 'StarJoinView')).columnsComplete, false);
   const hidden = only('a.hdbcalculationview', scenario('CV', 'ProjectionView', '<restrictedMeasures><measure id="SECRET" hidden="true"/></restrictedMeasures>'));
@@ -414,6 +425,12 @@ test('calculation view: the list is in part for a star join, a hidden column and
   for (const text of ['', '<Calculation:scenario>', '<Calculation:scenario id="">', '<Dimension:dimension id="A"/>', '{}']) {
     assert.deepEqual(contentOf('a.hdbcalculationview', text).objects, [], text);
   }
+  // an element left open holds those after it: what is not in its place is left out
+  const open = (tag: string, before: string): IndexedObject => only('a.hdbcalculationview', scenario('CV').replace(before, tag + before));
+  const kept = open('<calculationView id="N1"><logicalModel id="GONE">', '<viewAttributes>');
+  assert.deepEqual([kept.columnsComplete, columns(kept)?.length], [true, 4]);
+  const nested = open('<DataSource id="D0"><resourceUri>app::X</resourceUri>', '<DataSource id="D1"');
+  assert.deepEqual(nested.relations?.map((r) => r.target.name), ['app::X']);
   // damaged XML is read as far as it goes
   const cut = scenario('CV');
   for (let end = 0; end < cut.length; end += 7) assert.doesNotThrow(() => contentOf('a.hdbcalculationview', cut.slice(0, end)));

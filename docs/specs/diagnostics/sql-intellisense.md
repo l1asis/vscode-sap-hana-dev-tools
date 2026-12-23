@@ -707,7 +707,7 @@ Go to Definition, hover and completion read the same names in the artifact files
 | `hdbvirtualtableconfig`, `hdbvirtualfunctionconfig`, `hdbvirtualprocedureconfig` | the key |
 | `hdbrole` | JSON: `name` of `object_privileges` without `pattern_mode`. Classic `[XSC]`: `catalog sql object "<schema>"."<name>"`; `sql object <package>:<file>.<suffix>`, which names a file |
 | `hdbgrants`, `hdbrevokes` | `name` of `object_privileges`, with its `schema` |
-| `calculationview`, `hdbcalculationview` | the object of each data source |
+| `calculationview`, `hdbcalculationview` | the object of each data source, and the `resourceUri` that a parameter is derived from (`artifacts/calculationview-schema.md` §8.3) |
 | `xsjs`, `xsjslib` `[XSC]` `[XSA]` | the names of the string literals that read as SQL, and the object strings of the XSDS calls (`xsjs-language-service.md` §9.5, §9.6) |
 | `xsodata` `[XSC]` `[XSA]` | the object of each entity set and the link table after `over`, in the forms of `grammars/xsodata.md` §5: `"<schema>"."<name>"`, `"<name>"`, `"<package>::<name>"`, and `"<package>/<file>.<suffix>"`, which names a file (file name, below); the procedure after `using` and after an event type of `events`, not an XSJS exit (`"<package>:<file>.xsjslib::<function>"`). A `"<package>/<name>"` without a suffix is no form of the grammar and is not read |
 | `hdbtabledata` `[XSA]` `[HDI]` `[CLOUD]` | `target_table` of each entry of `imports`, as `tabledata-rules.md` §2.2 reads it: a value with a `"` as a SQL name; not an empty value or one that starts with `#` |

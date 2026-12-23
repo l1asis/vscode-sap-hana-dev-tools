@@ -5,6 +5,7 @@
  * `101` – `105` read XML shared by `.calculationview` `[XSC]` and `.hdbcalculationview` `[XSA]` `[HDI]` `[CLOUD]`;
  * `106` – `108` read options only the XS Advanced modelers offer and run on HDI artifacts only.
  */
+import type { CalculationViewInput, CalculationViewNode } from './calculationview-model';
 import type { AnalyzerDiagnostic } from './types';
 import { CONVERSION_FUNCTIONS } from './keyword-sets';
 import type { XmlElementNode } from './xml-parser';
@@ -49,20 +50,20 @@ interface NodeInfo {
   readonly calculated: ReadonlySet<string>;
   readonly measures: ReadonlySet<string>;
   readonly filters: readonly XmlElementNode[];
-  readonly inputs: readonly { readonly target: string; readonly el: XmlElementNode }[];
+  readonly inputs: readonly CalculationViewInput[];
 }
 
-function nodeInfo(el: XmlElementNode): NodeInfo {
+function nodeInfo({ element: el, id, type, inputs }: CalculationViewNode): NodeInfo {
   const ids = (els: XmlElementNode[]): Set<string> =>
     new Set(els.map((e) => e.attrMap.get('id')?.value ?? '').filter((v) => v !== ''));
   return {
     el,
-    id: el.attrMap.get('id')?.value ?? '',
-    type: el.attrMap.get('xsi:type')?.value ?? '',
+    id,
+    type,
     calculated: ids(grandChildren(el, 'calculatedViewAttributes', 'calculatedViewAttribute')),
     measures: ids(grandChildren(el, 'viewAttributes', 'viewAttribute').filter((v) => v.attrMap.has('aggregationType'))),
     filters: childrenNamed(el, 'filter'),
-    inputs: childrenNamed(el, 'input').map((inp) => ({ target: (inp.attrMap.get('node')?.value ?? '').replace(/^#/, ''), el: inp })),
+    inputs,
   };
 }
 
@@ -78,10 +79,11 @@ function info(ruleId: string, severity: AnalyzerDiagnostic['severity'], message:
 export function analyzeCalculationViewPerformance(
   text: string,
   root: XmlElementNode,
+  viewNodes: readonly CalculationViewNode[],
   isHdiArtifact: boolean,
   out: AnalyzerDiagnostic[]
 ): void {
-  const nodes = collect(root, 'calculationView', []).map(nodeInfo);
+  const nodes = viewNodes.map(nodeInfo);
   const byId = new Map(nodes.map((n) => [n.id, n]));
 
   for (const n of nodes) {
@@ -119,9 +121,9 @@ export function analyzeCalculationViewPerformance(
       let kind: string | null = n.calculated.has(c) ? 'calculated attribute' : n.measures.has(c) ? 'measure' : null;
       for (const inp of n.inputs) {
         if (kind) break;
-        const src = byId.get(inp.target);
+        const src = byId.get(inp.targetId);
         if (!src) continue;
-        for (const m of childrenNamed(inp.el, 'mapping')) {
+        for (const m of childrenNamed(inp.element, 'mapping')) {
           if (m.attrMap.get('target')?.value !== c) continue;
           const s = m.attrMap.get('source')?.value ?? '';
           kind = src.calculated.has(s) ? 'calculated attribute' : src.measures.has(s) ? 'measure' : null;
@@ -176,9 +178,9 @@ export function analyzeCalculationViewPerformance(
   const consumers = new Map<string, NodeInfo[]>();
   for (const n of nodes) {
     for (const inp of n.inputs) {
-      const list = consumers.get(inp.target) ?? [];
+      const list = consumers.get(inp.targetId) ?? [];
       if (!list.includes(n)) list.push(n);
-      consumers.set(inp.target, list);
+      consumers.set(inp.targetId, list);
     }
   }
 
