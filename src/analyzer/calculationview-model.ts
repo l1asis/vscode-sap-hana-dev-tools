@@ -62,7 +62,13 @@ export interface CalculationViewModel {
   readonly dataSources: readonly CalculationViewDataSource[];
   readonly nodes: readonly CalculationViewNode[];
   /** The semantics node: `<logicalModel>`. */
-  readonly semantics?: { readonly id: string; readonly element: XmlElementNode; readonly place?: CalculationViewPlace };
+  readonly semantics?: {
+    readonly id: string;
+    readonly element: XmlElementNode;
+    /** The `<logicalJoin>` elements of its star join, one per shared dimension. */
+    readonly sharedDimensions: readonly XmlElementNode[];
+    readonly place?: CalculationViewPlace;
+  };
   /** The node that the semantics node reads. */
   readonly output?: CalculationViewNode;
   /** Every object name of the file, also those outside the data sources. */
@@ -106,11 +112,13 @@ function objectNameOf(text: string, element: XmlElementNode): CalculationViewObj
   return { kind: 'resourceUri', element, name, ...(target ? { target } : {}), start, end };
 }
 
+/** The children of `elements` with the tag `tagName`. */
+const children = (elements: readonly XmlElementNode[], tagName: string): XmlElementNode[] =>
+  elements.flatMap((e) => e.children.filter((c) => c.tagName === tagName));
+
 /** The places of the `<layout>` block, by the namespace and the name of the shape (§10). */
 function placesOf(root: XmlElementNode): (namespace: string, name: string) => { place?: CalculationViewPlace } {
   const places = new Map<string, CalculationViewPlace>();
-  const children = (elements: readonly XmlElementNode[], tagName: string): XmlElementNode[] =>
-    elements.flatMap((e) => e.children.filter((c) => c.tagName === tagName));
   for (const shape of children(children(children([root], 'layout'), 'shapes'), 'shape')) {
     const corner = children([shape], 'upperLeftCorner')[0]?.attrMap;
     const at = (name: string): number => Number(corner?.get(name)?.value.trim() || NaN);
@@ -175,7 +183,12 @@ export function readCalculationView(text: string): CalculationViewModel {
     }
   }
 
-  const semantics = model && { id: idOf(model), element: model, ...placeOf('MeasureGroup', 'Output') };
+  const semantics = model && {
+    id: idOf(model),
+    element: model,
+    sharedDimensions: children(children([model], 'sharedDimensions'), 'logicalJoin'),
+    ...placeOf('MeasureGroup', 'Output'),
+  };
   const output = semantics?.id ? nodes.find((n) => n.id === semantics.id) : undefined;
   return { errors, roots, ...(root ? { root } : {}), dataSources, nodes, ...(semantics ? { semantics } : {}), ...(output ? { output } : {}), objectNames };
 }

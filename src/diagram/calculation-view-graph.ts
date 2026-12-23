@@ -44,6 +44,8 @@ export interface GraphLine {
 export interface CalculationViewGraph {
   readonly parts: readonly GraphPart[];
   readonly lines: readonly GraphLine[];
+  /** The shared dimensions of a star join, which the graph does not draw: the status line says so (§6.4). */
+  readonly sharedDimensions: number;
 }
 
 /** A finding of the analyzer, as the graph shows it. */
@@ -192,7 +194,7 @@ export function calculationViewGraph(view: CalculationViewModel): CalculationVie
     const targets = [...view.dataSources, ...view.nodes].filter((p) => p.id === id);
     if (id) read(key, 'Semantics', id, targets, element.start, element.openTagEnd);
   }
-  return { parts, lines };
+  return { parts, lines, sharedDimensions: view.semantics?.sharedDimensions.length ?? 0 };
 }
 
 /** The part whose XML element holds `offset`, the innermost when damaged XML nests them (§3.1). */

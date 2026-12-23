@@ -402,7 +402,7 @@ Every part keeps its XML element, whose offsets are its source range.
 | `dataSources` | `<DataSource>`, `<Calculation:DataSource>` | `id`; `objects`, the object names in it, in file order; `place`, when the modeler saved one (§10) |
 | `nodes` | `<calculationView>` | `id`; `type`, the `xsi:type` as written; `inputs`, in file order; `place` (§10) |
 | input: an edge | `<input>`, a child of the node | `targetId`: `node` without surrounding spaces and without its `#`, `''` when it is missing or empty; `targets` |
-| `semantics` | the first `<logicalModel>` | `id`; `place` (§10) |
+| `semantics` | the first `<logicalModel>` | `id`; `sharedDimensions`, the `<logicalJoin>` elements of its `<sharedDimensions>`, in file order; `place` (§10) |
 | `output` | the first node whose `id` is that of `semantics` | the node. Absent when there is none, or when `semantics` has no `id` |
 | `objectNames` | every `<columnObject>` with a `columnObjectName` and every `<resourceUri>` with a text, in the whole file | §8.3 |
 
@@ -426,7 +426,7 @@ An `id` that is missing is `''`. It never matches an input or the semantics node
 | `Calculation:ProjectionView`, `Calculation:AggregationView`, `Calculation:RankView`, `Calculation:AnonymizationView` | one |
 | `Calculation:JoinView`, `Calculation:NonEquiJoinView`, `Calculation:UnionView` | one per input, two or more |
 | `Calculation:IntersectView`, `Calculation:MinusView` | two |
-| `Calculation:StarJoinView` | one for the fact input and one per dimension that is an input. The shared dimensions of `<logicalModel>` are no edges |
+| `Calculation:StarJoinView` | one for the fact input and one per dimension that is an input. The shared dimensions of `<logicalModel>` are no edges: `semantics` has them |
 | `Calculation:HierarchyView` | one or more |
 | `Calculation:TableFunctionView` | none or more |
 | `Calculation:GraphView` | none or one |

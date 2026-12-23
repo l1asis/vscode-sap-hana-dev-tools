@@ -159,7 +159,7 @@ The toolbar has **Fit**, **Zoom in** and **Zoom out**. The mouse wheel zooms at 
 
 ### 6.4 Status line
 
-`<note> · <n> nodes, <m> data sources · <e> errors, <w> warnings, <i> notes, <h> hints`, without the parts that do not apply. The semantics node and `missing` parts are not counted as nodes.
+`<note> · <n> nodes, <m> data sources · <d> shared dimensions not shown · <e> errors, <w> warnings, <i> notes, <h> hints`, without the parts that do not apply. The semantics node and `missing` parts are not counted as nodes.
 
 ---
 
@@ -197,6 +197,7 @@ A focused box comes into view. Its accessible name has the label, the detail, wh
 - A change of the text or of the file's diagnostics draws the graph again 300 milliseconds after the last one. The analyzer waits 200, so its findings arrive with the graph.
 - A file that no editor has open is also read again when it changes on the disk.
 - A hidden panel waits until it is shown.
+- When VS Code renames or moves the file, or a folder around it, the panel goes on with the new file and takes its name. When the new name is that of a file whose graph is open, that graph stays and this one closes.
 
 ---
 
@@ -218,7 +219,7 @@ A focused box comes into view. Its accessible name has the label, the detail, wh
 
 - Columns, mappings, join conditions, and the lineage of a column.
 - Changing the view, or its saved places, in the graph.
-- The shared dimensions of a star join in `<logicalModel>`: they are no edges of the model (`artifacts/calculationview-schema.md` §8.2).
+- The shared dimensions of a star join in `<logicalModel>`: they are no edges of the model (`artifacts/calculationview-schema.md` §8.2). The status line says how many the graph leaves out (§6.4).
 - The graphs of other views that a data source names.
 - Attribute views and analytic views `[XSC]`.
 - Export.
@@ -229,4 +230,4 @@ A focused box comes into view. Its accessible name has the label, the detail, wh
 
 - `test/calculation-view-graph.test.ts`, without VS Code, on the files of `test/fixtures/calculation-view-graph/` and small texts: every node type, names, identities; missing, repeated, nameless and circular inputs; `partAt` and `findingsByPart`; the layout with and without saved places: no box over another, no line through a box, every line up, the shape of the saved places kept, the automatic layout when they cannot be; the page with its policy and files.
 - `test/graph-view.test.ts` runs the compiled webview script on a stand-in for its page: what it draws, the marks of findings, clicks, drags, keys, the cursor, a faded graph, and the view across updates.
-- `test/host/calculation-view-graph.test.ts`, in a VS Code extension host: the command, the selection both ways, an edit, damaged XML and its repair, and findings.
+- `test/host/calculation-view-graph.test.ts`, in a VS Code extension host: the command, the selection both ways, an edit, damaged XML and its repair, findings, and renames of the file and of its folder.

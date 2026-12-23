@@ -153,7 +153,7 @@ import type { LayoutInput, LayoutModule, LayoutResult, Point, ViewTransform } fr
     });
   }
 
-  /** The status line: the note, the size of the graph, and its findings by severity (§6.4). */
+  /** The status line: the note, the size of the graph, what it leaves out, and its findings by severity (§6.4). */
   function summary({ graph: g, findings, note }: Extract<ToGraphView, { type: 'graph' }>): string {
     const all = Object.values(findings).flat();
     const count = (s: GraphFinding['severity'], word: string): string[] => {
@@ -163,8 +163,9 @@ import type { LayoutInput, LayoutModule, LayoutResult, Point, ViewTransform } fr
     const sources = g.parts.filter((p) => p.kind === 'source').length;
     const nodes = g.parts.filter((p) => p.kind !== 'source' && p.kind !== 'missing' && p.kind !== 'semantics').length;
     const size = g.parts.length > 0 ? [`${plural(nodes, 'node')}, ${plural(sources, 'data source')}`] : [];
+    const left = g.sharedDimensions > 0 ? [`${plural(g.sharedDimensions, 'shared dimension')} not shown`] : [];
     const found = [...count('error', 'error'), ...count('warning', 'warning'), ...count('information', 'note'), ...count('hint', 'hint')];
-    return [...(note ? [note] : []), ...size, ...(found.length > 0 ? [found.join(', ')] : [])].join(' \u00b7 ');
+    return [...(note ? [note] : []), ...size, ...left, ...(found.length > 0 ? [found.join(', ')] : [])].join(' \u00b7 ');
   }
   function showStatus(message: string, title = ''): void {
     if (status.textContent !== message) status.textContent = message;

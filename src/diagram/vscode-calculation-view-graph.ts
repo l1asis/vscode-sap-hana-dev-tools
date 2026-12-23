@@ -44,10 +44,22 @@ export async function graphMessage(uri: vscode.Uri, m: FromGraphView): Promise<b
   return panel !== undefined;
 }
 
+/** The place of `uri` after a rename of it or of a folder around it; `undefined` when the rename is of something else. */
+function renamed(uri: vscode.Uri, from: vscode.Uri, to: vscode.Uri): vscode.Uri | undefined {
+  if (uri.toString() === from.toString()) return to;
+  const folder = from.path.endsWith('/') ? from.path : `${from.path}/`;
+  const inside = uri.scheme === from.scheme && uri.authority === from.authority && uri.path.startsWith(folder);
+  return inside ? vscode.Uri.joinPath(to, uri.path.slice(folder.length)) : undefined;
+}
+
+const titleOf = (uri: vscode.Uri): string => `Graph: ${uri.path.slice(uri.path.lastIndexOf('/') + 1)}`;
+
 /** The graph of one file. */
 class GraphPanel {
   private static readonly open = new Map<string, GraphPanel>();
   private readonly disposables: vscode.Disposable[] = [];
+  /** Reports changes of the file on the disk. */
+  private watcher: vscode.Disposable | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private ready = false;
   /** Something changed while the panel was hidden. */
@@ -69,15 +81,15 @@ class GraphPanel {
       existing.panel.reveal(undefined, false);
       return existing;
     }
-    const title = `Graph: ${uri.path.slice(uri.path.lastIndexOf('/') + 1)}`;
-    const panel = vscode.window.createWebviewPanel(PANEL_TYPE, title, { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true });
+    const panel = vscode.window.createWebviewPanel(PANEL_TYPE, titleOf(uri), { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true });
     return new GraphPanel(panel, extensionUri, uri);
   }
 
   private constructor(
     private readonly panel: vscode.WebviewPanel,
     extensionUri: vscode.Uri,
-    private readonly uri: vscode.Uri
+    /** The file; another one after a rename. */
+    private uri: vscode.Uri
   ) {
     const at = (p: string): vscode.Uri => vscode.Uri.joinPath(extensionUri, ...p.split('/'));
     GraphPanel.open.set(uri.toString(), this);
@@ -91,7 +103,7 @@ class GraphPanel {
       nonce: pageNonce(),
       resource: (p) => panel.webview.asWebviewUri(at(p)).toString(),
     });
-    const own = (other: vscode.Uri): boolean => other.toString() === uri.toString();
+    const own = (other: vscode.Uri): boolean => other.toString() === this.uri.toString();
     this.disposables.push(
       panel.onDidDispose(() => this.dispose()),
       panel.webview.onDidReceiveMessage((m: FromGraphView) => void this.receive(m)),
@@ -109,23 +121,50 @@ class GraphPanel {
       }),
       vscode.window.onDidChangeActiveTextEditor((e) => {
         if (e && own(e.document.uri)) this.followCursor(e);
+      }),
+      vscode.workspace.onDidRenameFiles(({ files }) => {
+        for (const { oldUri, newUri } of files) {
+          const now = renamed(this.uri, oldUri, newUri);
+          if (now) return this.follow(now);
+        }
       })
     );
-    if (uri.scheme === 'file') {
-      // a file that no editor has open changes on the disk alone
-      const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.joinPath(uri, '..'), '*'), true, false, true);
-      this.disposables.push(
-        watcher,
-        watcher.onDidChange((changed) => {
-          if (own(changed)) this.schedule();
-        })
-      );
+    this.watch();
+  }
+
+  /** Watches the file on the disk: one that no editor has open changes there alone. */
+  private watch(): void {
+    this.watcher?.dispose();
+    this.watcher = undefined;
+    if (this.uri.scheme !== 'file') return;
+    const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.joinPath(this.uri, '..'), '*'), true, false, true);
+    watcher.onDidChange((changed) => {
+      if (changed.toString() === this.uri.toString()) this.schedule();
+    });
+    this.watcher = watcher;
+  }
+
+  /** Goes on with the file under its new name (§8). */
+  private follow(uri: vscode.Uri): void {
+    // the renamed file took the place of one that has a graph of its own, which now shows this file
+    const existing = GraphPanel.of(uri);
+    if (existing) {
+      existing.schedule();
+      this.panel.dispose();
+      return;
     }
+    GraphPanel.open.delete(this.uri.toString());
+    GraphPanel.open.set(uri.toString(), this);
+    this.uri = uri;
+    this.panel.title = titleOf(uri);
+    this.watch();
+    this.schedule();
   }
 
   private dispose(): void {
     GraphPanel.open.delete(this.uri.toString());
     if (this.timer) clearTimeout(this.timer);
+    this.watcher?.dispose();
     for (const d of this.disposables) d.dispose();
   }
 
@@ -154,7 +193,7 @@ class GraphPanel {
     try {
       document = await vscode.workspace.openTextDocument(this.uri);
     } catch {
-      return this.draw({ graph: this.good ?? { parts: [], lines: [] }, findings: {}, stale: true, note: 'The file cannot be read' });
+      return this.draw({ graph: this.good ?? { parts: [], lines: [], sharedDimensions: 0 }, findings: {}, stale: true, note: 'The file cannot be read' });
     }
     const { model, graph } = this.graphOf(document);
     const broken = model.errors.length > 0;
