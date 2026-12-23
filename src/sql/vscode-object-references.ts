@@ -266,8 +266,8 @@ export class ObjectReferenceHost {
     const index = await this.currentIndex();
     if (token.isCancellationRequested) return undefined;
     const moves = new FileMoves(index, new ObjectReferences(index), found);
-    const { names, objects } = moves.search;
-    const read = await this.filesWith(names, [], token, objects ? OBJECT_SITE_LANGUAGES : FILE_ENTRY_LANGUAGES);
+    const { names, files: always, objects } = moves.search;
+    const read = await this.filesWith(names, always, token, objects ? OBJECT_SITE_LANGUAGES : FILE_ENTRY_LANGUAGES);
     if (!read) return undefined;
     const { edits, kept } = moves.edits(read.files);
     if (kept.length > 0) void vscode.window.showWarningMessage(FILE_MOVE_MESSAGES.kept(kept));

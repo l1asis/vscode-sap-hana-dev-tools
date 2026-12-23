@@ -153,13 +153,13 @@ const covers = (r: SiteRange, offset: number): boolean => offset >= r.start && o
 const baseOf = (o: IndexedObject): string => (CDS_LANGUAGES.has(o.language) ? o.name.slice(o.name.lastIndexOf('.') + 1) : o.name);
 
 /** The characters of the name of a calculation view that is not of the repository (§8.10 new name). */
-const VIEW_NAME = /^[\p{L}\p{N}_ -]+$/u;
+export const VIEW_NAME = /^[\p{L}\p{N}_ -]+$/u;
 
 /** How many characters of the name `written` in the definition of `o` a rename changes. */
-const definedLength = (o: IndexedObject, written: WrittenName): number => (isRepositoryView(o) ? written.length : baseOf(o).length);
+export const definedLength = (o: IndexedObject, written: WrittenName): number => (isRepositoryView(o) ? written.length : baseOf(o).length);
 
 /** A site, or the part of it that names the view which creates the object (§8.10 calculation views). */
-interface NamedSite {
+export interface NamedSite {
   readonly ref: ObjectReference;
   readonly written: WrittenName;
   /** What follows the name of the view: `/REGION/hier/REGION`; `''` for any other site. */
@@ -272,7 +272,7 @@ export class ObjectReferences {
    * The object that `site` names. A modeled view creates further objects, whose names start with its own
    * (`<view>/<column>/hier/<column>`): a name of no other object that starts with a view and a `/` names that view.
    */
-  private named({ ref, written }: ObjectSite): NamedSite {
+  named({ ref, written }: ObjectSite): NamedSite {
     const { name } = ref;
     const sep = name.lastIndexOf('::');
     // `<package>/<view>` in the schema of the repository
