@@ -165,7 +165,9 @@ async function takesUndo(): Promise<boolean> {
 
 const secures = (uri: string): string => `<Privilege:analyticPrivilege id="AP"><securedModels><modelUri>${uri}</modelUri></securedModels></Privilege:analyticPrivilege>`;
 
-test('a renamed and moved calculation view of the repository changes its id and closed readers', async () => {
+const loads = (table: string): string => `<flowgraph:ContainerNode name="FG"><nodes name="T" catalogObjectName="${table}"/></flowgraph:ContainerNode>`;
+
+test('a renamed and moved calculation view and table of the repository change closed readers', async () => {
   await withFiles(
     {
       'demo/sales/CV.calculationview': cv('CV'),
@@ -173,13 +175,16 @@ test('a renamed and moved calculation view of the repository changes its id and 
       'demo/TOP.calculationview': readsView('/demo.sales/calculationviews/CV'),
       'demo/AP.analyticprivilege': secures('/demo.sales/calculationviews/CV'),
       'demo/a.sql': 'SELECT * FROM "_SYS_BIC"."demo.sales/CV";\n',
+      'demo/sales/T.hdbtable': TABLE,
+      'demo/load.hdbflowgraph': loads('demo.sales::T'),
     },
     async () => {
-      await rename(['demo/sales/CV.calculationview', 'demo/shop/NEW.calculationview']);
+      await rename(['demo/sales/CV.calculationview', 'demo/shop/NEW.calculationview'], ['demo/sales/T.hdbtable', 'demo/shop/U.hdbtable']);
       assert.ok(!fs.existsSync(fileUri('demo/sales/CV.calculationview').fsPath), 'no edit writes the file at the old place again');
       assert.equal(await textOf('demo/shop/NEW.calculationview'), cv('NEW'));
       assert.equal(await textOf('demo/TOP.calculationview'), readsView('/demo.shop/calculationviews/NEW'));
       assert.equal(await textOf('demo/AP.analyticprivilege'), secures('/demo.shop/calculationviews/NEW'));
+      assert.equal(await textOf('demo/load.hdbflowgraph'), loads('demo.shop::U'));
       assert.equal(await textOf('demo/a.sql'), 'SELECT * FROM "_SYS_BIC"."demo.shop/NEW";\n');
     }
   );

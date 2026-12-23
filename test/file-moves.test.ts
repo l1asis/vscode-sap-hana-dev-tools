@@ -56,7 +56,8 @@ function move(files: Files, ...renames: [string, string, string?][]): Moved {
     }
     changed[path] = out + text.slice(last);
   }
-  return { files: changed, confirm, warning: kept.length > 0 ? FILE_MOVE_MESSAGES.kept(kept) : '' };
+  const note = fileMoves.flowgraphNote(all.filter((f) => mentions(f.text, names)));
+  return { files: changed, confirm, warning: [...(kept.length > 0 ? [FILE_MOVE_MESSAGES.kept(kept)] : []), ...(note !== undefined ? [note] : [])].join(' ') };
 }
 
 const TABLE = 'table.schemaName = "S";\ntable.columns = [ { name = "ID"; sqlType = INTEGER; } ];';
@@ -252,6 +253,22 @@ test('analytic privileges of the repository follow a calculation view to its new
   });
   // the whole package
   assert.deepEqual(move(files, ['src/demo/sales', 'src/demo/shop']).files, { 'src/demo/AP.analyticprivilege': privilege('/demo.shop/calculationviews/CV', 'demo.shop/CV') });
+});
+
+test('flowgraphs follow a moved file, and a notification names the places that do not', () => {
+  const load = (name: string, view = '/demo.sales/calculationviews/CV'): string => `<c><nodes catalogObjectName="${name}"/><nodes resourceURI="${view}"/></c>`;
+  const files = { [CV]: cv('CV'), 'src/demo/sales/T.hdbtable': 'table.schemaName = "S";', 'load.hdbflowgraph': load('demo.sales::T') };
+  const table = move(files, ['src/demo/sales/T.hdbtable', 'src/demo/archive/U.hdbtable']);
+  assert.deepEqual(table, { files: { 'load.hdbflowgraph': load('demo.archive::U') }, confirm: [], warning: '' });
+  const note = (name: string): string => `${name} in 1 flowgraph, in a place that the rename doesn't change: load.hdbflowgraph.`;
+  assert.equal(move(files, [CV, 'src/demo/sales/NEW.calculationview']).warning, note("'CV' still appears"));
+  // another package
+  assert.equal(move(files, [CV, 'src/demo/archive/CV.calculationview']).warning, note("'CV' still appears"));
+  assert.equal(move({ ...files, 'load.hdbflowgraph': load('T', '/demo.hr/calculationviews/CV') }, [CV, 'src/demo/archive/CV.calculationview']).warning, '');
+  // the folder above the packages: no name changes
+  assert.deepEqual(move(files, ['src/demo', 'lib/demo']), { files: {}, confirm: [], warning: '' });
+  // a refused name
+  assert.doesNotMatch(move({ ...files, 'src/demo/sales/AT.attributeview': '<Dimension:dimension id="AT"/>' }, [CV, 'src/demo/sales/AT.calculationview']).warning, /flowgraph/);
 });
 
 test('a calculation view of a container without a namespace, and the letter case of its file', () => {

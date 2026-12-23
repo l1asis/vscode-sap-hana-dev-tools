@@ -14,7 +14,7 @@ import { createPositionMapper } from '../analyzer/workspace-summary';
 import { COLUMN_MESSAGES, IMPORTER_LANGUAGES, UNREAD_COLUMN_LANGUAGES } from './column-references';
 import { FILE_MOVE_MESSAGES, FileMoves, hasSomeOf, suffixOf, type FileMove } from './file-moves';
 import { NO_INDEX } from './intellisense-core';
-import { mentions, OBJECT_MESSAGES, ObjectReferences, type FileNaming, type ReferenceTarget, type RenameEdit, type WorkspaceRenameResult } from './object-references';
+import { mentions, OBJECT_MESSAGES, ObjectReferences, type FileNaming, type ObjectTarget, type ReferenceTarget, type RenameEdit, type WorkspaceRenameResult } from './object-references';
 import { OBJECT_SITE_LANGUAGES, type SiteFile } from './object-sites';
 import { folderRules, isOwnDocument, locate, MAX_INDEX_FILES, type WorkspaceSchemaIndex } from './vscode-schema-index';
 
@@ -219,6 +219,7 @@ export class ObjectReferenceHost {
       const property = references.columns.propertyNote(target, read.files, typed);
       if (property !== undefined) warnings.push(property);
     }
+    if (target.type === 'object') warnings.push(...flowgraphWarnings(references, target, read.files));
     return this.toEdit(references.rename(target, read.files, typed, naming), read.files, read.complete, warnings);
   }
 
@@ -250,7 +251,7 @@ export class ObjectReferenceHost {
     }
     if (fix.renameObject === undefined) return undefined;
     const read = await this.filesOf(references, target, token);
-    return read && this.toEdit(references.renameObject(object, read.files, { name: fix.renameObject }, await this.namingOf(object)), read.files, read.complete);
+    return read && this.toEdit(references.renameObject(object, read.files, { name: fix.renameObject }, await this.namingOf(object)), read.files, read.complete, flowgraphWarnings(references, target, read.files));
   }
 
   // ---- files renamed or moved in the Explorer ------------------------------------------------------------------------
@@ -271,6 +272,8 @@ export class ObjectReferenceHost {
     if (!read) return undefined;
     const { edits, kept } = moves.edits(read.files);
     if (kept.length > 0) void vscode.window.showWarningMessage(FILE_MOVE_MESSAGES.kept(kept));
+    const note = moves.flowgraphNote(read.files);
+    if (note !== undefined) void vscode.window.showWarningMessage(note);
     if (edits.length === 0) return undefined;
     const edit = await this.toEdit({ edits, files: [] }, read.files, read.complete);
     return 'error' in edit ? undefined : edit;
@@ -326,7 +329,7 @@ export class ObjectReferenceHost {
     });
   }
 
-  /** `warnings`: shown when the rename has edits. */
+  /** `warnings`: shown when the rename changes something. */
   private async toEdit(result: WorkspaceRenameResult, files: readonly SiteFile[], complete: boolean, warnings: readonly string[] = []): Promise<vscode.WorkspaceEdit | { readonly error: string }> {
     if ('error' in result) return result;
     const edit = new vscode.WorkspaceEdit();
@@ -351,9 +354,15 @@ export class ObjectReferenceHost {
     if (!complete) {
       void vscode.window.showWarningMessage(`The rename read only the first ${MAX_INDEX_FILES} files of the workspace. References in other files keep the old name.`);
     }
-    if (result.edits.length > 0) for (const warning of warnings) void vscode.window.showWarningMessage(warning);
+    if (result.edits.length + result.files.length > 0) for (const warning of warnings) void vscode.window.showWarningMessage(warning);
     return edit;
   }
+}
+
+/** The notification of the flowgraphs that keep the old name of `target`. */
+function flowgraphWarnings(references: ObjectReferences, target: ObjectTarget, files: readonly SiteFile[]): string[] {
+  const note = references.flowgraphNote(target.objects.map((object) => ({ object })), files);
+  return note === undefined ? [] : [note];
 }
 
 const fileNameOf = (uri: vscode.Uri): string => uri.path.split('/').pop()!;
