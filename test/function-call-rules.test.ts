@@ -371,7 +371,7 @@ test('HANA-LINT-416: without the index, a function of another file is unknown', 
 // Silent cases of §17.2 – §17.4
 // ---------------------------------------------------------------------------
 
-test('HANA-LINT-416: the table of CREATE TABLE IF NOT EXISTS and of CREATE INDEX is no call', () => {
+test('HANA-LINT-416: the table of CREATE TABLE IF NOT EXISTS, of CREATE INDEX and of STATISTICS statements is no call', () => {
   const days = (name: string): string => `CREATE FUNCTION ${name} (IN a INTEGER) RETURNS r INTEGER AS BEGIN r = :a; END;`;
   // A function without a schema, and one in the schema of the qualified table names.
   for (const [ddl, tables] of [
@@ -384,6 +384,8 @@ test('HANA-LINT-416: the table of CREATE TABLE IF NOT EXISTS and of CREATE INDEX
         `CREATE TABLE IF NOT EXISTS ${table} (a INTEGER, b INTEGER);`,
         ...['i', 's.i', '"S"."I"', 'db.s.i', 'IF NOT EXISTS i', 'IF NOT EXISTS s.i'].map((index) => `CREATE INDEX ${index} ON ${table} (a, b);`),
         `CREATE UNIQUE INDEX s.i ON ${table} (a, b);`,
+        ...['CREATE', 'ALTER', 'REFRESH', 'DROP'].map((verb) => `${verb} STATISTICS ON ${table} (a, b) TYPE HISTOGRAM;`),
+        ...['st', 's.st', '"S"."ST"'].map((name) => `CREATE STATISTICS ${name} ON ${table} (a, b) TYPE HISTOGRAM;`),
       ];
       for (const statement of statements) {
         assert.deepEqual(findings(statement, 'hanasql', options), [], statement);
@@ -400,6 +402,9 @@ test('HANA-LINT-416: a call after the ON of a join or after NOT EXISTS is checke
     'SELECT t.a FROM x JOIN t ON uf(1, 2) = t.a',
     'SELECT t.a FROM x JOIN s.t ON uf(1, 2) = t.a',
     'SELECT i.a FROM x JOIN s.t AS i ON uf(1, 2) = i.a',
+    // STATISTICS as the name of a table
+    'SELECT x.a FROM x JOIN statistics ON uf(1, 2) = x.a',
+    'SELECT st.a FROM x JOIN statistics st ON uf(1, 2) = st.a',
     'SELECT a FROM x WHERE NOT EXISTS (SELECT 1 FROM y WHERE uf(1, 2) = y.a)',
   ]) {
     assert.deepEqual(findings(`${query};`, 'hanasql', options), expected, query);
