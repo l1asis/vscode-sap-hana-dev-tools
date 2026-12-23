@@ -49,7 +49,7 @@ import {
   type ResolvedDiagramFile,
 } from './diagram-file';
 import type { Point } from './layout';
-import { CODICONS_PATH, DIAGRAM_ICON, diagramPage } from './page';
+import { CODICONS_PATH, DIAGRAM_ICON, diagramPage, pageNonce } from './page';
 import type { BoxAnchor, DiagramArrangement, DiagramEdit, DiagramStyle, FromWebview, ToWebview } from './protocol';
 
 export const OPEN_DIAGRAM_COMMAND = 'hanasql.openDatabaseDiagram';
@@ -112,13 +112,6 @@ const maxNodes = (): number => {
   return Number.isFinite(value) && value >= 1 ? Math.floor(value) : DEFAULT_MAX_NODES;
 };
 
-const nonce = (): string => {
-  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-  let out = '';
-  for (let i = 0; i < 32; i++) out += chars[Math.floor(Math.random() * chars.length)];
-  return out;
-};
-
 type ViewMove = Extract<ToWebview, { type: 'diagram' }>['view'];
 type History = Omit<Extract<ToWebview, { type: 'history' }>, 'type'>;
 type MessageListener = (m: ToWebview, mode: 'panel' | 'file') => void;
@@ -175,7 +168,7 @@ abstract class DiagramView {
     panel.iconPath = { light: at(DIAGRAM_ICON.light), dark: at(DIAGRAM_ICON.dark) };
     panel.webview.html = diagramPage({
       cspSource: panel.webview.cspSource,
-      nonce: nonce(),
+      nonce: pageNonce(),
       resource: (p) => panel.webview.asWebviewUri(at(p)).toString(),
     });
     const h = host();

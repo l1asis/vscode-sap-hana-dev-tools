@@ -12,9 +12,9 @@ export const CODICONS_PATH = 'node_modules/@vscode/codicons/dist/codicon.css';
 export const DIAGRAM_ICON = { light: 'resources/diagram/database-diagram.svg', dark: 'resources/diagram/database-diagram-dark.svg' } as const;
 
 /** An icon of the toolbar (§4.8): decoration only, the button carries the name. */
-const icon = (name: string): string => `<span class="codicon codicon-${name}" aria-hidden="true"></span>`;
+export const icon = (name: string): string => `<span class="codicon codicon-${name}" aria-hidden="true"></span>`;
 /** A button that an icon names without doubt: the icon alone, its name in `aria-label`, what it does in the tooltip. */
-const iconButton = (id: string, name: string, label: string, title: string, attrs = ''): string =>
+export const iconButton = (id: string, name: string, label: string, title: string, attrs = ''): string =>
   `<button id="${id}" class="icon" aria-label="${label}" title="${title}"${attrs}>${icon(name)}</button>`;
 /** A button with an icon and its words, which are its name; the webview may change the words. */
 const wordButton = (id: string, name: string, words: string, attrs = ''): string =>
@@ -52,8 +52,29 @@ export interface PageOptions {
   readonly resource: (path: string) => string;
 }
 
+/** A nonce for the scripts of one page. */
+export function pageNonce(): string {
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  let out = '';
+  for (let i = 0; i < 32; i++) out += chars[Math.floor(Math.random() * chars.length)];
+  return out;
+}
+
+/** The head of a diagram page (§4.1): its Content Security Policy, the icon font and the style sheets, in order. */
+export function pageHead({ cspSource, nonce: n, resource }: PageOptions, title: string, styles: readonly string[]): string {
+  const sheets = [CODICONS_PATH, ...styles].map((p) => `<link rel="stylesheet" href="${resource(p)}">`).join('\n');
+  return `<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${cspSource}; font-src ${cspSource}; img-src ${cspSource} data:; script-src 'nonce-${n}'; connect-src ${cspSource}; worker-src blob:;">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+${sheets}
+<title>${title}</title>
+</head>`;
+}
+
 /** The page of the webview (§4.1): a strict CSP, local scripts with a nonce, a worker from a `blob:` URL. */
-export function diagramPage({ cspSource, nonce: n, resource }: PageOptions): string {
+export function diagramPage(options: PageOptions): string {
+  const { nonce: n, resource } = options;
   const layout = resource(LAYOUT_PATH);
   const kinds = NODE_KINDS.map((k) => `<label><input type="checkbox" value="${k}"${DEFAULT_NODE_KINDS.includes(k) ? ' checked' : ''}>${kindSwatch(k)}${KIND_LABELS[k]}</label>`).join('');
   const relations = RELATION_KINDS.map(
@@ -62,14 +83,7 @@ export function diagramPage({ cspSource, nonce: n, resource }: PageOptions): str
   ).join('');
   return `<!DOCTYPE html>
 <html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${cspSource}; font-src ${cspSource}; img-src ${cspSource} data:; script-src 'nonce-${n}'; connect-src ${cspSource}; worker-src blob:;">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<link rel="stylesheet" href="${resource(CODICONS_PATH)}">
-<link rel="stylesheet" href="${resource('resources/diagram/diagram.css')}">
-<title>Database Diagram</title>
-</head>
+${pageHead(options, 'Database Diagram', ['resources/diagram/diagram.css'])}
 <body data-layout="${layout}">
 <header class="toolbar" role="toolbar" aria-label="Database diagram">
   <div class="group"><input id="search" type="search" placeholder="Find (/)" aria-label="Find an object by name"><span id="search-count" aria-live="polite"></span></div>

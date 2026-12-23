@@ -1,0 +1,276 @@
+/**
+ * VS Code side of the calculation view graph (docs/specs/diagnostics/calculation-view-graph.md §1, §5 – §8): the
+ * command, a panel per file, its updates from the text document and the analyzer's findings, and the selection that
+ * the graph and the text editor share.
+ */
+import * as vscode from 'vscode';
+import { readCalculationView, type CalculationViewModel } from '../analyzer/calculationview-model';
+import type { DiagnosticSeverityLevel } from '../analyzer/types';
+import { DIAGNOSTIC_SOURCE } from '../analyzer/vscode-provider';
+import { calculationViewGraph, findingsByPart, partAt, type CalculationViewGraph, type GraphFinding } from './calculation-view-graph';
+import { GRAPH_ICON, graphPage } from './graph-page';
+import type { FromGraphView, ToGraphView } from './graph-protocol';
+import { CODICONS_PATH, pageNonce } from './page';
+
+export const OPEN_GRAPH_COMMAND = 'hanasql.openCalculationViewGraph';
+const PANEL_TYPE = 'hanasql.calculationViewGraph';
+const LANGUAGES: readonly string[] = ['calculationview', 'hdbcalculationview'];
+/** After the last change of the text (§8); the analyzer waits 200 ms, so its findings come with the graph. */
+const UPDATE_DELAY_MS = 300;
+
+type GraphMessage = Extract<ToGraphView, { type: 'graph' }>;
+/** The message of an update as the webview gets it, and the file it is of: the result of the command, for the tests. */
+export type ShownGraph = Omit<GraphMessage, 'type'>;
+
+const SEVERITIES: Readonly<Record<vscode.DiagnosticSeverity, DiagnosticSeverityLevel>> = {
+  [vscode.DiagnosticSeverity.Error]: 'error',
+  [vscode.DiagnosticSeverity.Warning]: 'warning',
+  [vscode.DiagnosticSeverity.Information]: 'information',
+  [vscode.DiagnosticSeverity.Hint]: 'hint',
+};
+
+const listeners = new Set<(m: ToGraphView, uri: vscode.Uri) => void>();
+
+/** Reports every message a graph sends its webview, with the graph's file: the host tests read them. */
+export function onGraphMessage(listener: (m: ToGraphView, uri: vscode.Uri) => void): vscode.Disposable {
+  listeners.add(listener);
+  return new vscode.Disposable(() => listeners.delete(listener));
+}
+
+/** Hands the graph of `uri` a message as its webview sends it, and resolves when it is handled; `false` without a graph. */
+export async function graphMessage(uri: vscode.Uri, m: FromGraphView): Promise<boolean> {
+  const panel = GraphPanel.of(uri);
+  await panel?.receive(m);
+  return panel !== undefined;
+}
+
+/** The graph of one file. */
+class GraphPanel {
+  private static readonly open = new Map<string, GraphPanel>();
+  private readonly disposables: vscode.Disposable[] = [];
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private ready = false;
+  /** Something changed while the panel was hidden. */
+  private outdated = false;
+  /** The graph of one version of the text. */
+  private read: { readonly document: vscode.TextDocument; readonly version: number; readonly model: CalculationViewModel; readonly graph: CalculationViewGraph } | undefined;
+  /** The graph of the last text without XML errors (§3.3). */
+  private good: CalculationViewGraph | undefined;
+  private current: string | undefined;
+
+  static of(uri: vscode.Uri): GraphPanel | undefined {
+    return GraphPanel.open.get(uri.toString());
+  }
+
+  /** The panel of `uri`, shown again, or a new one beside the active editor, which keeps the focus. */
+  static show(extensionUri: vscode.Uri, uri: vscode.Uri): GraphPanel {
+    const existing = GraphPanel.of(uri);
+    if (existing) {
+      existing.panel.reveal(undefined, false);
+      return existing;
+    }
+    const title = `Graph: ${uri.path.slice(uri.path.lastIndexOf('/') + 1)}`;
+    const panel = vscode.window.createWebviewPanel(PANEL_TYPE, title, { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true });
+    return new GraphPanel(panel, extensionUri, uri);
+  }
+
+  private constructor(
+    private readonly panel: vscode.WebviewPanel,
+    extensionUri: vscode.Uri,
+    private readonly uri: vscode.Uri
+  ) {
+    const at = (p: string): vscode.Uri => vscode.Uri.joinPath(extensionUri, ...p.split('/'));
+    GraphPanel.open.set(uri.toString(), this);
+    panel.webview.options = {
+      enableScripts: true,
+      localResourceRoots: [at('resources/diagram'), at('out/src/diagram/webview'), at(CODICONS_PATH.slice(0, CODICONS_PATH.lastIndexOf('/')))],
+    };
+    panel.iconPath = { light: at(GRAPH_ICON.light), dark: at(GRAPH_ICON.dark) };
+    panel.webview.html = graphPage({
+      cspSource: panel.webview.cspSource,
+      nonce: pageNonce(),
+      resource: (p) => panel.webview.asWebviewUri(at(p)).toString(),
+    });
+    const own = (other: vscode.Uri): boolean => other.toString() === uri.toString();
+    this.disposables.push(
+      panel.onDidDispose(() => this.dispose()),
+      panel.webview.onDidReceiveMessage((m: FromGraphView) => void this.receive(m)),
+      panel.onDidChangeViewState(() => {
+        if (panel.visible && this.outdated) void this.update();
+      }),
+      vscode.workspace.onDidChangeTextDocument((e) => {
+        if (own(e.document.uri) && e.contentChanges.length > 0) this.schedule();
+      }),
+      vscode.languages.onDidChangeDiagnostics((e) => {
+        if (e.uris.some(own)) this.schedule();
+      }),
+      vscode.window.onDidChangeTextEditorSelection((e) => {
+        if (own(e.textEditor.document.uri)) this.followCursor(e.textEditor);
+      }),
+      vscode.window.onDidChangeActiveTextEditor((e) => {
+        if (e && own(e.document.uri)) this.followCursor(e);
+      })
+    );
+    if (uri.scheme === 'file') {
+      // a file that no editor has open changes on the disk alone
+      const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.joinPath(uri, '..'), '*'), true, false, true);
+      this.disposables.push(
+        watcher,
+        watcher.onDidChange((changed) => {
+          if (own(changed)) this.schedule();
+        })
+      );
+    }
+  }
+
+  private dispose(): void {
+    GraphPanel.open.delete(this.uri.toString());
+    if (this.timer) clearTimeout(this.timer);
+    for (const d of this.disposables) d.dispose();
+  }
+
+  private schedule(): void {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = setTimeout(() => {
+      this.timer = undefined;
+      if (this.panel.visible) void this.update();
+      else this.outdated = true;
+    }, UPDATE_DELAY_MS);
+  }
+
+  /** The graph of the text as it is now, read once per version. */
+  private graphOf(document: vscode.TextDocument): NonNullable<GraphPanel['read']> {
+    if (this.read?.document !== document || this.read.version !== document.version) {
+      const model = readCalculationView(document.getText());
+      this.read = { document, version: document.version, model, graph: calculationViewGraph(model) };
+    }
+    return this.read;
+  }
+
+  /** Reads the text and the findings, and draws them (§3, §8). */
+  async update(): Promise<ShownGraph | undefined> {
+    this.outdated = false;
+    let document: vscode.TextDocument;
+    try {
+      document = await vscode.workspace.openTextDocument(this.uri);
+    } catch {
+      return this.draw({ graph: this.good ?? { parts: [], lines: [] }, findings: {}, stale: true, note: 'The file cannot be read' });
+    }
+    const { model, graph } = this.graphOf(document);
+    const broken = model.errors.length > 0;
+    if (!broken) this.good = graph.parts.length > 0 ? graph : undefined;
+    const stale = broken && this.good !== undefined;
+    const shown = stale ? this.good! : graph;
+    const line = broken ? document.positionAt(model.errors[0].start).line + 1 : 0;
+    const note = stale
+      ? `XML error in line ${line}: this is the last graph before it`
+      : broken
+        ? `XML error in line ${line}: ${graph.parts.length > 0 ? 'parts of the graph may be missing' : 'there is no graph to show'}`
+        : graph.parts.length === 0
+          ? 'The file has no calculation scenario with a data source or a node'
+          : undefined;
+    const drawn = this.draw({ graph: shown, findings: this.findings(document, graph, shown), stale, ...(note ? { note } : {}) });
+    const editor = this.editor();
+    if (editor) this.followCursor(editor);
+    return drawn;
+  }
+
+  private draw(m: ShownGraph): ShownGraph {
+    this.post({ type: 'graph', ...m });
+    return m;
+  }
+
+  /** The analyzer's findings by the part of `shown` that has them; `graph` is that of the text (§3.2). */
+  private findings(document: vscode.TextDocument, graph: CalculationViewGraph, shown: CalculationViewGraph): Record<string, readonly GraphFinding[]> {
+    const own = vscode.languages.getDiagnostics(this.uri).filter((d) => d.source === DIAGNOSTIC_SOURCE);
+    const found = findingsByPart(
+      graph,
+      own.map((d) => {
+        const code = typeof d.code === 'object' ? d.code.value : d.code;
+        return { severity: SEVERITIES[d.severity], text: code === undefined ? d.message : `${code}: ${d.message}`, start: document.offsetAt(d.range.start) };
+      })
+    );
+    if (shown === graph) return found;
+    const ids = new Set(shown.parts.map((p) => p.id));
+    const out: Record<string, GraphFinding[]> = {};
+    for (const [id, list] of Object.entries(found)) (out[ids.has(id) ? id : ''] ??= []).push(...list);
+    return out;
+  }
+
+  /** A text editor that shows the file, the active one first. */
+  private editor(): vscode.TextEditor | undefined {
+    const own = (e: vscode.TextEditor | undefined): boolean => e?.document.uri.toString() === this.uri.toString();
+    return own(vscode.window.activeTextEditor) ? vscode.window.activeTextEditor : vscode.window.visibleTextEditors.find(own);
+  }
+
+  /** Marks the part at the cursor (§7.2). After a change of the text the update that follows does it. */
+  private followCursor(editor: vscode.TextEditor): void {
+    const { document, selection } = editor;
+    if (!this.ready || !this.panel.visible || (this.timer && this.read?.version !== document.version)) return;
+    const id = partAt(this.graphOf(document).graph, document.offsetAt(selection.active))?.id;
+    if (id === this.current) return;
+    this.current = id;
+    this.post({ type: 'current', ...(id !== undefined ? { id } : {}) });
+  }
+
+  async receive(m: FromGraphView): Promise<void> {
+    if (m.type === 'ready') {
+      // a new page knows nothing yet
+      this.ready = true;
+      this.current = undefined;
+      await this.update();
+      return;
+    }
+    await this.reveal(m.id, m.preview);
+  }
+
+  /**
+   * Selects the XML element of a part or a line in the text editor (§7.1), with the cursor at its start, so that its
+   * first line shows and the cursor is in it. `preview`: the graph keeps the focus.
+   */
+  private async reveal(id: string, preview: boolean): Promise<void> {
+    try {
+      const document = await vscode.workspace.openTextDocument(this.uri);
+      const { graph } = this.graphOf(document);
+      const target = graph.parts.find((p) => p.id === id) ?? graph.lines.find((l) => l.id === id);
+      // a faded graph can show a part that the text no longer has
+      if (!target) return;
+      const editor = await vscode.window.showTextDocument(document, { viewColumn: this.editorColumn(), preserveFocus: preview, preview: false });
+      const [start, end] = [document.positionAt(target.start), document.positionAt(target.end)];
+      editor.selection = new vscode.Selection(end, start);
+      editor.revealRange(new vscode.Range(start, start), vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+    } catch {
+      void vscode.window.showWarningMessage('The file of this graph cannot be opened.');
+    }
+  }
+
+  /** The group that has the file open, else the one next to the graph. */
+  private editorColumn(): vscode.ViewColumn {
+    const visible = this.editor()?.viewColumn;
+    if (visible !== undefined) return visible;
+    const group = vscode.window.tabGroups.all.find((g) => g.tabs.some((t) => t.input instanceof vscode.TabInputText && t.input.uri.toString() === this.uri.toString()));
+    return group?.viewColumn ?? (this.panel.viewColumn === vscode.ViewColumn.One ? vscode.ViewColumn.Two : vscode.ViewColumn.One);
+  }
+
+  private post(m: ToGraphView): void {
+    if (this.ready) void this.panel.webview.postMessage(m);
+    for (const listener of listeners) listener(m, this.uri);
+  }
+}
+
+/** Registers the command of the calculation view graph. It returns the graph it shows, for the tests. */
+export function registerCalculationViewGraph(extensionUri: vscode.Uri): vscode.Disposable[] {
+  const openGraph = async (target?: vscode.Uri): Promise<ShownGraph | undefined> => {
+    const active = vscode.window.activeTextEditor?.document;
+    const uri = target instanceof vscode.Uri ? target : active?.uri;
+    const document = uri && (await vscode.workspace.openTextDocument(uri));
+    if (!document || !LANGUAGES.includes(document.languageId)) {
+      void vscode.window.showInformationMessage('Open a calculation view first: a .calculationview or .hdbcalculationview file.');
+      return undefined;
+    }
+    // from the Explorer the file may have no editor yet: the graph opens beside it
+    if (!vscode.window.visibleTextEditors.some((e) => e.document === document)) await vscode.window.showTextDocument(document);
+    return GraphPanel.show(extensionUri, document.uri).update();
+  };
+  return [vscode.commands.registerCommand(OPEN_GRAPH_COMMAND, openGraph)];
+}

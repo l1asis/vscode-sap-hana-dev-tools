@@ -64,6 +64,8 @@ interface DrawnBox {
 (() => {
   // set by the layout script, which the page loads before this one
   const layoutModule = (globalThis as unknown as { databaseDiagramLayout?: LayoutModule }).databaseDiagramLayout;
+  // the geometry it shares with the calculation view graph; nothing is drawn without the script
+  const { corners, legsPath, fittedView, zoomedView, nearestBox } = layoutModule ?? ({} as LayoutModule);
   const vscode = acquireVsCodeApi();
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const HEADER_HEIGHT = 42;
@@ -396,41 +398,6 @@ interface DrawnBox {
     el('title', {}, parent).textContent = content;
   };
 
-  /** The points without repeats and without points along a straight run. */
-  function corners(points: readonly Point[]): Point[] {
-    const out: Point[] = [];
-    for (const p of points) {
-      const last = out[out.length - 1];
-      if (last && Math.abs(last.x - p.x) < 0.01 && Math.abs(last.y - p.y) < 0.01) continue;
-      if (out.length >= 2) {
-        const a = out[out.length - 2];
-        const cross = (last.x - a.x) * (p.y - last.y) - (last.y - a.y) * (p.x - last.x);
-        const dot = (last.x - a.x) * (p.x - last.x) + (last.y - a.y) * (p.y - last.y);
-        if (Math.abs(cross) < 1e-6 && dot > 0) out.pop();
-      }
-      out.push(p);
-    }
-    return out;
-  }
-
-  /** Straight legs with each bend rounded by up to 5 pixels: stepped and straight lines (§4.4). */
-  function legsOf(points: readonly Point[]): string {
-    const p = corners(points);
-    if (p.length === 0) return '';
-    let d = `M${p[0].x},${p[0].y}`;
-    for (let i = 1; i < p.length - 1; i++) {
-      const a = p[i - 1];
-      const b = p[i];
-      const c = p[i + 1];
-      const before = Math.hypot(b.x - a.x, b.y - a.y);
-      const after = Math.hypot(c.x - b.x, c.y - b.y);
-      const r = Math.min(5, before / 2, after / 2);
-      d += ` L${b.x - ((b.x - a.x) / before) * r},${b.y - ((b.y - a.y) / before) * r} Q${b.x},${b.y} ${b.x + ((c.x - b.x) / after) * r},${b.y + ((c.y - b.y) / after) * r}`;
-    }
-    const last = p[p.length - 1];
-    return `${d} L${last.x},${last.y}`;
-  }
-
   /** A path through the points, rounded at the bends: curved lines. */
   function pathOf(points: readonly Point[]): string {
     if (points.length === 0) return '';
@@ -472,7 +439,7 @@ interface DrawnBox {
     const g = el('g', { class: `edge rel-${e.kind}${e.uncertain ? ' uncertain' : ''}`, 'data-id': e.id, 'data-from': e.from, 'data-to': e.to }, edgeLayer);
     tooltip(e.title, g);
     const { lines, cardinality } = style();
-    const draw = (points: readonly Point[]): string => (lines === 'curved' ? pathOf(points) : legsOf(points));
+    const draw = (points: readonly Point[]): string => (lines === 'curved' ? pathOf(points) : legsPath(points));
     // the hover area covers the whole route; the line is drawn from where it leaves the trunk of a shared end (§4.4)
     el('path', { class: 'edge-hit', d: draw(route.points) }, g);
     const line = el('path', { class: 'edge-line', d: draw(route.branch ?? route.points) }, g);
@@ -520,7 +487,7 @@ interface DrawnBox {
     const kind = kinds.size === 1 ? `rel-${[...kinds][0]}` : 'mixed';
     const uncertain = lines.length > 0 && lines.every((e) => e.uncertain);
     const g = el('g', { class: `trunk ${kind}${uncertain ? ' uncertain' : ''}` }, edgeLayer);
-    for (const points of trunk.paths) el('path', { class: 'edge-line', d: style().lines === 'curved' ? pathOf(points) : legsOf(points) }, g);
+    for (const points of trunk.paths) el('path', { class: 'edge-line', d: style().lines === 'curved' ? pathOf(points) : legsPath(points) }, g);
   }
 
   /** The frame of a group with its name (`database-diagram-file.md` §6.4). */
@@ -752,14 +719,7 @@ interface DrawnBox {
   }
 
   function fit(): void {
-    if (!layout || layout.width === 0) {
-      view = { x: 0, y: 0, k: 1 };
-      return;
-    }
-    const w = canvas.clientWidth || 800;
-    const h = canvas.clientHeight || 600;
-    const k = Math.min(1.25, Math.max(0.1, Math.min(w / layout.width, h / layout.height)));
-    view = { k, x: (w - layout.width * k) / 2 - layout.left * k, y: (h - layout.height * k) / 2 - layout.top * k };
+    view = fittedView(layout, panelSize());
   }
 
   function center(id: string): void {
@@ -769,8 +729,7 @@ interface DrawnBox {
   }
 
   function zoomBy(factor: number, cx = canvas.clientWidth / 2, cy = canvas.clientHeight / 2): void {
-    const k = Math.min(4, Math.max(0.05, view.k * factor));
-    view = { k, x: cx - ((cx - view.x) * k) / view.k, y: cy - ((cy - view.y) * k) / view.k };
+    view = zoomedView(view, factor, { x: cx, y: cy });
     applyView();
   }
 
@@ -1087,26 +1046,6 @@ interface DrawnBox {
     showTools();
   }
 
-  /** The nearest node from `from` in a direction, preferring nodes straight ahead. */
-  function nearest(from: string, dx: number, dy: number): string | undefined {
-    const a = layout?.nodes[from];
-    if (!a || !layout) return undefined;
-    let best: string | undefined;
-    let score = Infinity;
-    for (const [id, b] of Object.entries(layout.nodes)) {
-      if (id === from) continue;
-      const along = (b.x - a.x) * dx + (b.y - a.y) * dy;
-      if (along <= 0) continue;
-      const across = Math.abs((b.x - a.x) * dy - (b.y - a.y) * dx);
-      const s = along + 2 * across;
-      if (s < score) {
-        score = s;
-        best = id;
-      }
-    }
-    return best;
-  }
-
   canvas.addEventListener('focusin', (e) => {
     const id = (e.target as Element).getAttribute?.('data-id');
     if (id && boxes.has(id)) {
@@ -1139,7 +1078,7 @@ interface DrawnBox {
         nudge(arrows[e.key][0] * step, arrows[e.key][1] * step);
         return;
       }
-      const next = id ? nearest(id, ...arrows[e.key]) : diagram?.nodes[0]?.id;
+      const next = id ? nearestBox(layout?.nodes ?? {}, id, ...arrows[e.key]) : diagram?.nodes[0]?.id;
       if (!next) return;
       focusNode(next);
       // in Arrange mode the selection follows the focus, as in a list

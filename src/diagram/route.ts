@@ -77,13 +77,14 @@ export const GROUP_TITLE = 24;
 
 /**
  * The top left corner of every box: those of `positions`, and for the others a free place next to a placed
- * neighbour (§6.2), else in rows under the rest. A new box keeps out of the frames of the groups it is not in.
+ * neighbour, `gap` away (§6.2), else in rows under the rest. A new box keeps out of the frames of the groups it is not in.
  */
 export function placeNewBoxes(
   boxes: readonly BoxInput[],
   edges: readonly EdgeEnds[],
   positions: Readonly<Record<string, Point>>,
-  groups: readonly { readonly members: readonly string[] }[] = []
+  groups: readonly { readonly members: readonly string[] }[] = [],
+  gap = PLACE_GAP
 ): Record<string, Point> {
   const out: Record<string, Point> = {};
   const placed = new Cells<Rect>(128);
@@ -121,7 +122,7 @@ export function placeNewBoxes(
       if (!e) continue;
       const other = e.to === b.id ? e.from : e.to;
       const n = rectOf(out[other], size.get(other)!);
-      const x = e.to === b.id ? n.x1 + PLACE_GAP : n.x0 - PLACE_GAP - b.width;
+      const x = e.to === b.id ? n.x1 + gap : n.x0 - gap - b.width;
       let at: Point = { x, y: n.y0 };
       for (let i = 0; i < 400; i++) {
         const y = n.y0 + (i % 2 === 1 ? 1 : -1) * Math.ceil(i / 2) * PLACE_STEP;
@@ -138,7 +139,7 @@ export function placeNewBoxes(
   if (rest.length > 0) {
     const all = Object.entries(out).map(([id, p]) => rectOf(p, size.get(id)!));
     const left = all.length > 0 ? Math.min(...all.map((r) => r.x0)) : 0;
-    let y = all.length > 0 ? Math.max(...all.map((r) => r.y1)) + PLACE_GAP : 0;
+    let y = all.length > 0 ? Math.max(...all.map((r) => r.y1)) + gap : 0;
     let x = left;
     let row = 0;
     for (const b of rest) {
