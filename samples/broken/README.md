@@ -61,6 +61,13 @@ When you change a rule's behavior, update the row in the same PR. Rows are group
 | [`alter-configuration.sql`](configuration/alter-configuration.sql) | `HANA-LINT-205` | warning | — |
 | [`alter-configuration.sql`](configuration/alter-configuration.sql) | `HANA-LINT-206` | information | — |
 
+### `hdi-module/`
+
+| File | Rule | Severity | QuickFixes |
+| :--- | :--- | :--- | :--- |
+| [`.hdiconfig`](hdi-module/.hdiconfig) | `HANA-LINT-602` | warning | `Change to com.sap.hana.di.sequence` |
+| [`PARCEL_WEIGHTS.hdbview`](hdi-module/views/PARCEL_WEIGHTS.hdbview) | `HANA-LINT-601` | warning | `Map "hdbview" to com.sap.hana.di.view in broken/hdi-module/.hdiconfig` |
+
 ### `migration/`
 
 | File | Rule | Severity | QuickFixes |

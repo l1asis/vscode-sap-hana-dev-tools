@@ -965,3 +965,32 @@ test('the letter case of a file that VS Code has seen counts after the file is d
   await eventuallySaved(() => assert.equal(readDisk('db/letters/jugs.sql'), 'SELECT * FROM "db.letters::cans";\n'));
   assert.ok(fs.readdirSync(fileUri('db/letters').fsPath).includes('cans.hdbtable'));
 });
+
+/** The findings of `hdi-config-rules.md` §3.1 in a file. */
+const unmapped = (uri: vscode.Uri): vscode.Diagnostic[] => vscode.languages.getDiagnostics(uri).filter((d) => d.code === 'HANA-LINT-601');
+
+test('a suffix without a build plug-in is reported, and the QuickFix maps it in the .hdiconfig', async () => {
+  writeFile('hdi/src/.hdiconfig', '{\n  "file_suffixes": {\n    "hdbtable": { "plugin_name": "com.sap.hana.di.table" }\n  }\n}\n');
+  writeFile('hdi/src/gen/G.hdbrole', '{ "role": { "name": "G" } }\n');
+  writeFile('hdi/src/roles/R.hdbrole', '{ "role": { "name": "R" } }\n');
+  const role = await vscode.workspace.openTextDocument(fileUri('hdi/src/roles/R.hdbrole'));
+  const generated = await vscode.workspace.openTextDocument(fileUri('hdi/src/gen/G.hdbrole'));
+  const [diagnostic] = await eventually(() => {
+    const list = unmapped(role.uri);
+    assert.equal(list.length, 1);
+    return list;
+  });
+  assert.deepEqual(unmapped(generated.uri), [], 'a file of an excluded folder is not checked');
+
+  const actions = await vscode.commands.executeCommand<vscode.CodeAction[]>('vscode.executeCodeActionProvider', role.uri, diagnostic.range);
+  const fix = actions.find((a) => a.title === 'Map "hdbrole" to com.sap.hana.di.role in hdi/src/.hdiconfig');
+  assert.ok(fix?.edit, actions.map((a) => a.title).join(', '));
+  assert.ok(await vscode.workspace.applyEdit(fix.edit));
+  const config = await vscode.workspace.openTextDocument(fileUri('hdi/src/.hdiconfig'));
+  assert.equal(
+    config.getText().replace(/\r\n/g, '\n'),
+    '{\n  "file_suffixes": {\n    "hdbtable": { "plugin_name": "com.sap.hana.di.table" },\n    "hdbrole": { "plugin_name": "com.sap.hana.di.role" }\n  }\n}\n'
+  );
+  await eventually(() => assert.deepEqual(unmapped(role.uri), []));
+  await config.save();
+});

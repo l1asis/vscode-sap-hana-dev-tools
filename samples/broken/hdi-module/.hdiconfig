@@ -1,0 +1,7 @@
+{
+  "plugin_version": "4.0.0.0",
+  "file_suffixes": {
+    "hdbtable": { "plugin_name": "com.sap.hana.di.table" },
+    "hdbsequence": { "plugin_name": "com.sap.hana.di.hdbsequence" }
+  }
+}
