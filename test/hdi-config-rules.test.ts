@@ -16,7 +16,7 @@ import { DEFAULT_ANALYZER_OPTIONS } from '../src/analyzer/types';
 import { HDI_PLUGIN_VALUES } from '../src/sql/artifact-intellisense';
 import { REPO_ROOT } from './helpers/samples';
 
-const ROOT = 'file:///ws';
+const ROOT = 'mem://ws';
 const VIEW = 'VIEW "V" AS SELECT 1 AS "ONE" FROM DUMMY\n';
 
 const configContent = (rel: string, text: string) =>
