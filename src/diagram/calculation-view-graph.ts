@@ -90,18 +90,22 @@ function nodeType(type: string): readonly [GraphPartKind, string] {
   return own(NODE_TYPES, name) ?? ['rows', name || 'node without a type'];
 }
 
-/** The graph of `view` (§2). Empty without a `<Calculation:scenario>`. */
-export function calculationViewGraph(view: CalculationViewModel): CalculationViewGraph {
-  const parts: GraphPart[] = [];
-  const lines: GraphLine[] = [];
-  const ids = new Set<string>();
-  /** `id`, with a number from the second part of the same `id` on. */
-  const unique = (id: string): string => {
+/** Gives each `id` once: with a number from its second use on. `taken` are in use. */
+export function uniqueIds(taken: Iterable<string> = []): (id: string) => string {
+  const ids = new Set(taken);
+  return (id) => {
     let out = id;
     for (let n = 2; ids.has(out); n++) out = `${id}#${n}`;
     ids.add(out);
     return out;
   };
+}
+
+/** The graph of `view` (§2). Empty without a `<Calculation:scenario>`. */
+export function calculationViewGraph(view: CalculationViewModel): CalculationViewGraph {
+  const parts: GraphPart[] = [];
+  const lines: GraphLine[] = [];
+  const unique = uniqueIds();
   const idOf = new Map<CalculationViewDataSource | CalculationViewNode, string>();
 
   for (const source of view.dataSources) {

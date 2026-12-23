@@ -8,6 +8,7 @@
   --kind-combine: var(--vscode-charts-purple, #b180d7);
   --kind-code: var(--vscode-charts-orange, #d18616);
   --kind-semantics: var(--vscode-foreground, #cccccc);
+  --lineage: var(--vscode-textLink-foreground, #3794ff);
   --finding-error: var(--vscode-editorError-foreground, #f14c4c);
   --finding-warning: var(--vscode-editorWarning-foreground, #cca700);
   --finding-information: var(--vscode-editorInfo-foreground, #3794ff);
@@ -130,4 +131,212 @@ body.vscode-high-contrast-light .node.current .node-body {
 #svg.stale #viewport {
   opacity: 0.4;
   filter: grayscale(1);
+}
+
+/* the details of a part and the lineage of a column, beside the graph or under it (§9, §10) */
+
+#main {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+#canvas {
+  min-width: 0;
+}
+
+#side {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: min(340px, 45%);
+  border-left: 1px solid var(--vscode-panel-border, var(--box-border));
+}
+
+#side[hidden],
+#lineage[hidden] {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  #main {
+    flex-direction: column;
+  }
+
+  #side {
+    width: auto;
+    height: 45%;
+    border-left: 0;
+    border-top: 1px solid var(--vscode-panel-border, var(--box-border));
+  }
+}
+
+body.vscode-high-contrast #side,
+body.vscode-high-contrast-light #side,
+body.vscode-high-contrast #lineage,
+body.vscode-high-contrast-light #lineage {
+  border-color: var(--vscode-contrastBorder, currentColor);
+}
+
+#side .scroll {
+  min-height: 0;
+  overflow-y: auto;
+  outline: none;
+}
+
+#details {
+  flex: 1;
+  padding: 8px 0;
+}
+
+#lineage {
+  flex: none;
+  max-height: 50%;
+  padding: 0 0 8px;
+  border-top: 1px solid var(--vscode-panel-border, var(--box-border));
+}
+
+.lineage-head {
+  position: sticky;
+  top: 0;
+  flex-wrap: nowrap;
+  justify-content: space-between;
+  padding: 6px 6px 4px 0;
+  background: var(--vscode-editor-background);
+  border-bottom: 0;
+}
+
+#side h2,
+#side h3 {
+  margin: 0;
+  padding: 0 10px;
+  font-size: 1em;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+#side h3 {
+  margin-top: 10px;
+  color: var(--vscode-descriptionForeground);
+}
+
+#lineage h3 {
+  margin-top: 6px;
+}
+
+#side p {
+  margin: 0;
+  padding: 2px 10px;
+}
+
+#side .about,
+#side .note,
+#side .end {
+  color: var(--vscode-descriptionForeground);
+}
+
+#side ul {
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+#side .end {
+  padding: 1px 10px 2px 22px;
+}
+
+.entry {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 2px 10px;
+  color: inherit;
+  background: none;
+  border: 0;
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.entry:hover {
+  background: var(--vscode-list-hoverBackground);
+}
+
+.entry:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: -1px;
+}
+
+.entry[aria-current='true'] {
+  color: var(--vscode-list-inactiveSelectionForeground, inherit);
+  background: var(--vscode-list-inactiveSelectionBackground);
+}
+
+body.vscode-high-contrast .entry:hover,
+body.vscode-high-contrast-light .entry:hover {
+  outline: 1px dashed var(--vscode-contrastActiveBorder, currentColor);
+  outline-offset: -1px;
+}
+
+body.vscode-high-contrast .entry[aria-current='true'],
+body.vscode-high-contrast-light .entry[aria-current='true'] {
+  outline: 1px solid var(--vscode-contrastActiveBorder, currentColor);
+  outline-offset: -1px;
+}
+
+.entry-head > * + * {
+  margin-left: 6px;
+}
+
+.entry-detail {
+  color: var(--vscode-descriptionForeground);
+}
+
+.entry-code {
+  display: block;
+  color: var(--vscode-foreground);
+  background: none;
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 0.92em;
+  white-space: pre-wrap;
+}
+
+.entry-mark {
+  font-weight: 700;
+}
+
+.entry-problem {
+  display: block;
+}
+
+.entry-mark,
+#side .entry-problem {
+  color: var(--finding-warning);
+}
+
+/* the path of a column: its lines and boxes stand out, the rest is faded */
+.entry.traced .entry-label {
+  color: var(--lineage);
+  font-weight: 600;
+}
+
+#svg.tracing .node:not(.traced),
+#svg.tracing .edge:not(.traced) {
+  opacity: 0.3;
+}
+
+.edge.traced .edge-line {
+  stroke: var(--lineage);
+  stroke-opacity: 1;
+  stroke-width: 3px;
+}
+
+.node-columns {
+  fill: var(--lineage);
+  font-weight: 600;
+}
+
+#side.stale .scroll {
+  opacity: 0.6;
 }

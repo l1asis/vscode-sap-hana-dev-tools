@@ -2,7 +2,7 @@
  * The page of the calculation view graph (docs/specs/diagnostics/calculation-view-graph.md §5), with the head, the
  * layout script and the styles of the database diagram. Pure: the panel passes the webview's URIs.
  */
-import { LAYOUT_PATH, iconButton, pageHead, type PageOptions } from './page';
+import { LAYOUT_PATH, icon, iconButton, pageHead, type PageOptions } from './page';
 
 export const GRAPH_VIEW_PATH = 'out/src/diagram/webview/graph-view.js';
 /** The tab icon of the graph, by theme kind: the file icon of a calculation view. */
@@ -21,8 +21,12 @@ ${pageHead(options, 'Calculation View Graph', ['resources/diagram/diagram.css', 
     ${iconButton('zoom-in', 'zoom-in', 'Zoom in', 'Zoom in (+)')}
     ${iconButton('zoom-out', 'zoom-out', 'Zoom out', 'Zoom out (-)')}
   </div>
+  <div class="group">
+    <button id="toggle-details" class="icon mode" aria-label="Details" title="Show what the selected node contains" aria-pressed="true">${icon('layout-sidebar-right')}</button>
+  </div>
   <div id="status" role="status" aria-live="polite">Reading the calculation view&#8230;</div>
 </header>
+<div id="main">
 <div id="canvas" tabindex="0" role="application" aria-label="Calculation view graph" aria-describedby="help">
   <svg id="svg">
     <defs>
@@ -31,7 +35,19 @@ ${pageHead(options, 'Calculation View Graph', ['resources/diagram/diagram.css', 
     <g id="viewport"><g id="edges"></g><g id="nodes"></g></g>
   </svg>
 </div>
-<p id="help" class="visually-hidden">Data runs from the data sources at the bottom up to the semantics node. Arrow keys move between nodes. Space selects the XML element of a node in the text editor and leaves the focus here, Enter selects it and moves the focus there. Plus and minus zoom, 0 fits the graph.</p>
+<aside id="side" aria-label="Details">
+  <div id="details" class="scroll" tabindex="-1"></div>
+  <section id="lineage" class="scroll" aria-labelledby="lineage-title" hidden>
+    <div class="toolbar lineage-head">
+      <h2 id="lineage-title"></h2>
+      ${iconButton('lineage-close', 'close', 'Close the lineage', 'Close the lineage (Escape)')}
+    </div>
+    <p id="lineage-summary" class="about" aria-live="polite"></p>
+    <div id="lineage-path"></div>
+  </section>
+</aside>
+</div>
+<p id="help" class="visually-hidden">Data runs from the data sources at the bottom up to the semantics node. Arrow keys move between nodes. Space selects the XML element of a node in the text editor and leaves the focus here, Enter selects it and moves the focus there. D goes to the details of a node, where the arrow keys move between the entries, and Space or Enter on a column also shows its lineage. Escape closes the lineage and then goes back to the graph. Plus and minus zoom, 0 fits the graph.</p>
 <script nonce="${n}">var exports = {};</script>
 <script nonce="${n}" src="${layout}"></script>
 <script nonce="${n}" src="${resource(GRAPH_VIEW_PATH)}"></script>

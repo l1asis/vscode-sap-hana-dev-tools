@@ -1,0 +1,306 @@
+/**
+ * What each part of the calculation view graph contains, as the sections of the details panel, and the columns with
+ * what they read, for the lineage: taken from the models of the analyzer. Pure: imports no `vscode` API.
+ * Spec: docs/specs/diagnostics/calculation-view-graph.md §9, §10.
+ */
+import { originsOf, readCalculationViewColumns, type CalculationViewColumn, type CalculationViewRead } from '../analyzer/calculationview-columns';
+import type { CalculationViewDataSource, CalculationViewInput, CalculationViewModel, CalculationViewNode } from '../analyzer/calculationview-model';
+import { countedBy, expressionOf, settingsOf, variablesOf, type CalculationViewSettings, type StatedValue } from '../analyzer/calculationview-settings';
+import { typeOf } from '../analyzer/schema-calculationview';
+import type { XmlElementNode } from '../analyzer/xml-parser';
+import { factsOf } from '../sql/input-parameters';
+import { uniqueIds, type CalculationViewGraph } from './calculation-view-graph';
+
+/** A line of the panel: what one element or attribute of the file states. */
+export interface DetailEntry {
+  /** Stays while the part, the section and the name do. That of a column is its key in `columns`. */
+  readonly id: string;
+  readonly label: string;
+  /** Words after the label. */
+  readonly detail?: string;
+  /** An expression, as the file has it. */
+  readonly code?: string;
+  /** Why paths of the column end without a source (§9.4), one per line. */
+  readonly problem?: string;
+  readonly start: number;
+  readonly end: number;
+}
+
+export interface DetailSection {
+  readonly title: string;
+  readonly entries: readonly DetailEntry[];
+  readonly note?: string;
+}
+
+/** A column with what it reads one step below, by the `id`s of the columns and of the lines of the graph. */
+export interface GraphColumn {
+  readonly part: string;
+  readonly name: string;
+  readonly code?: string;
+  readonly reads: readonly { readonly column: string; readonly lines: readonly string[] }[];
+  /** What ends a path here and is no source: a constant, code, or a reason of §9.4, which is a `problem`. */
+  readonly ends: readonly { readonly text: string; readonly problem?: true; readonly lines: readonly string[] }[];
+}
+
+export interface CalculationViewDetails {
+  /** By the `id` of the part. */
+  readonly parts: Readonly<Record<string, readonly DetailSection[]>>;
+  /** By the `id` of their entries. */
+  readonly columns: Readonly<Record<string, GraphColumn>>;
+}
+
+type Unknown = Extract<CalculationViewRead, { kind: 'unknown' }>;
+
+const NO_NAME = '(no id)';
+const JOIN_NODES: ReadonlySet<string> = new Set(['Calculation:JoinView', 'Calculation:NonEquiJoinView', 'Calculation:StarJoinView']);
+
+const valueOf = (element: XmlElementNode, name: string): string => element.attrMap.get(name)?.value ?? '';
+/** `leftOuter`: `left outer`. */
+const words = (camelCase: string): string => camelCase.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
+const joinTypeWords = (type: string): string => (type === 'textTable' ? 'text' : words(type));
+/** `CN_1`: `n..1`. */
+const cardinalityWords = (cardinality: string): string => {
+  const sides = /^C([1N])_([1N])$/.exec(cardinality);
+  return sides ? `${sides[1]}..${sides[2]}`.toLowerCase() : cardinality;
+};
+const switchWords = (value: string): string => (value === 'true' ? 'yes' : value === 'false' ? 'no' : value);
+const constantWords = (value: string | null): string => (value === null ? 'null' : `'${value}'`);
+
+/** The details of `view`, the model of the XML `text`, for the parts of its `graph`. */
+export function calculationViewDetails(text: string, view: CalculationViewModel, graph: CalculationViewGraph): CalculationViewDetails {
+  const { nodes, output } = readCalculationViewColumns(text, view);
+  const unique = uniqueIds([...graph.parts, ...graph.lines].map((p) => p.id));
+  const partByStart = new Map(graph.parts.filter((p) => p.kind !== 'missing').map((p) => [p.start, p]));
+  const partOf = (element: XmlElementNode): string => partByStart.get(element.start)!.id;
+  const labels = new Map(graph.parts.map((p) => [p.id, p.label]));
+  const semantics = view.semantics && partOf(view.semantics.element);
+  const linesTo = new Map<string, CalculationViewGraph['lines'][number][]>();
+  for (const line of graph.lines) linesTo.set(line.to, [...(linesTo.get(line.to) ?? []), line]);
+
+  const parts: Record<string, DetailSection[]> = Object.fromEntries(graph.parts.map((p) => [p.id, []]));
+  const section = (part: string, title: string, entries: readonly DetailEntry[], note?: string): void => {
+    if (entries.length > 0 || note) parts[part].push({ title, entries, ...(note ? { note } : {}) });
+  };
+  const entry = (part: string, group: string, label: string, at: { readonly start: number; readonly end: number }, more: Pick<DetailEntry, 'detail' | 'code'> = {}, name = label): DetailEntry => ({
+    id: unique(`${part}/${group}:${name}`),
+    label,
+    ...more,
+    start: at.start,
+    end: at.end,
+  });
+
+  // ---- the columns and their identities
+
+  const partOfColumn = (column: CalculationViewColumn): string => (column.node ? partOf(column.node.element) : semantics!);
+  const columnIds = new Map<CalculationViewColumn, string>();
+  const allColumns = [...[...nodes.values()].flat(), ...output];
+  for (const column of allColumns) columnIds.set(column, unique(`${partOfColumn(column)}/column:${column.name}`));
+
+  /** The columns that the view reads from a data source, each with the first element that names it and its readers. */
+  const sourceColumns = new Map<CalculationViewDataSource, Map<string, { readonly id: string; readonly element: XmlElementNode; readonly readers: Set<string> }>>();
+  const sourceColumn = (read: Extract<CalculationViewRead, { kind: 'source' }>, reader: string): string => {
+    let columns = sourceColumns.get(read.dataSource);
+    if (!columns) sourceColumns.set(read.dataSource, (columns = new Map()));
+    let column = columns.get(read.name);
+    if (!column) columns.set(read.name, (column = { id: unique(`${partOf(read.dataSource.element)}/column:${read.name}`), element: read.element, readers: new Set() }));
+    column.readers.add(reader);
+    return column.id;
+  };
+
+  // ---- the way of a read through the graph
+
+  /** The input through which a column of a node reads: that of its mapping, or the only one for the same name. */
+  const inputOf = ({ node, element, kind }: CalculationViewColumn, read: CalculationViewRead): CalculationViewInput | undefined =>
+    node?.inputs.find((i) => i.element === read.element || i.element === read.element.parent) ?? (kind === 'mapped' && read.element === element && node?.inputs.length === 1 ? node.inputs[0] : undefined);
+  /** The lines of the graph that a read goes along; none inside a node, and none where the input is not reached. */
+  const linesOf = (column: CalculationViewColumn, read: CalculationViewRead): string[] => {
+    if (read.kind === 'constant' || (read.kind === 'unknown' && read.reason === 'unmapped')) return [];
+    const to = linesTo.get(partOfColumn(column)) ?? [];
+    if (!column.node) {
+      if (read.kind === 'unknown') return valueOf(read.element, 'columnObjectName') === view.semantics?.id ? to.map((l) => l.id) : [];
+      const from = read.kind === 'source' ? partOf(read.dataSource.element) : partOfColumn(read.column);
+      return to.filter((l) => l.from === from).map((l) => l.id);
+    }
+    const input = inputOf(column, read);
+    return input ? to.filter((l) => l.start === input.element.start).map((l) => l.id) : [];
+  };
+
+  /** Why a path ends at `read` of `column` (§9.4). */
+  const reasonOf = (column: CalculationViewColumn, read: Unknown): string => {
+    // an expression of the semantics node also names the columns of the output node
+    const own = column.node ? labels.get(partOfColumn(column))! : 'the view';
+    const input = inputOf(column, read);
+    // what the read looks into: an input, the part that a mapping of the semantics node names, or the own columns
+    const targetId = input ? input.targetId : valueOf(read.element, 'columnObjectName');
+    const below = targetId || own;
+    switch (read.reason) {
+      case 'unmapped':
+        if (read.element.tagName === 'input') return `the input ${input?.targetId || NO_NAME} does not map it`;
+        return column.kind === 'calculated' ? 'no expression' : column.kind === 'restricted' ? 'no base column' : 'no mapping';
+      case 'missing-input':
+        return targetId ? `nothing in the file has the id "${targetId}"` : 'its input has no id';
+      case 'missing-column':
+        return `${below} has no column "${read.name ?? column.name}"`;
+      case 'ambiguous': {
+        const several = targetId && [...view.dataSources, ...view.nodes].filter((p) => p.id === targetId).length > 1;
+        return `"${several ? targetId : (read.name ?? column.name)}" is used more than once`;
+      }
+      case 'code':
+        return `made by the code of ${below}`;
+      case 'cycle':
+        return 'its path comes back to itself';
+    }
+  };
+
+  const columns: Record<string, GraphColumn> = {};
+  /** The column in which a path ends, by the element that says so: `originsOf` gives the element alone. */
+  const endsAt = new Map<XmlElementNode, { readonly column: CalculationViewColumn; readonly read: Unknown }[]>();
+  for (const column of allColumns) {
+    const part = partOfColumn(column);
+    const reads: GraphColumn['reads'][number][] = [];
+    const ends: GraphColumn['ends'][number][] = [];
+    for (const read of column.reads) {
+      const lines = linesOf(column, read);
+      if (read.kind === 'column') reads.push({ column: columnIds.get(read.column)!, lines });
+      else if (read.kind === 'source') reads.push({ column: sourceColumn(read, labels.get(part)!), lines });
+      else if (read.kind === 'constant') ends.push({ text: `${constantWords(read.value)} for the input ${inputOf(column, read)?.targetId || NO_NAME}`, lines });
+      else {
+        endsAt.set(read.element, [...(endsAt.get(read.element) ?? []), { column, read }]);
+        ends.push({ text: reasonOf(column, read), ...(read.reason === 'code' ? {} : { problem: true as const }), lines });
+      }
+    }
+    const code = expressionOf(text, column);
+    columns[columnIds.get(column)!] = { part, name: column.name, ...(code !== undefined ? { code } : {}), reads, ends };
+  }
+  for (const [source, found] of sourceColumns) for (const [name, { id }] of found) columns[id] = { part: partOf(source.element), name, reads: [], ends: [] };
+
+  /** Every reason for which a path of the column ends without a source, with the place when that is another column. */
+  const problemOf = (column: CalculationViewColumn): string | undefined => {
+    const reasons = originsOf(column).flatMap((origin) => {
+      if (origin.kind !== 'unknown' || origin.reason === 'code') return [];
+      if (origin.reason === 'cycle') return [reasonOf(column, origin)];
+      const at = (endsAt.get(origin.element) ?? []).filter((e) => e.read.reason === origin.reason);
+      // one input can leave out several columns, one expression can name several that are missing
+      const own = at.filter((e) => e.column === column);
+      const ends = own.length > 0 ? own : at.filter((e) => reaches(column).has(e.column));
+      return ends.map((e) => (e.column === column ? '' : `${labels.get(partOfColumn(e.column))}.${e.column.name}: `) + reasonOf(e.column, e.read));
+    });
+    return reasons.length > 0 ? [...new Set(reasons)].join('\n') : undefined;
+  };
+  const reached = new Map<CalculationViewColumn, ReadonlySet<CalculationViewColumn>>();
+  const reaches = (column: CalculationViewColumn): ReadonlySet<CalculationViewColumn> => {
+    let found = reached.get(column);
+    if (!found) {
+      const all = new Set([column]);
+      for (const c of all) for (const r of c.reads) if (r.kind === 'column') all.add(r.column);
+      reached.set(column, (found = all));
+    }
+    return found;
+  };
+
+  const columnEntry = (column: CalculationViewColumn): DetailEntry => {
+    const { element, kind, name, aggregation, reads } = column;
+    const id = columnIds.get(column)!;
+    const counted = countedBy(column);
+    const below = !column.node && kind === 'mapped' && (reads[0]?.kind === 'column' ? reads[0].column.name : reads[0]?.kind === 'source' ? reads[0].name : name);
+    const base = kind === 'restricted' && (valueOf(element, 'baseViewAttribute') || valueOf(element, 'baseMeasure'));
+    const detail = [
+      ...(below && below !== name ? [`from ${below}`] : []),
+      ...(typeOf(element) ? [typeOf(element)] : []),
+      ...(aggregation && aggregation !== 'none' && !counted ? [aggregation] : []),
+      ...(counted ? [`counter of ${counted.join(', ') || 'nothing'}`] : kind === 'calculated' ? ['calculated'] : base ? [`restricted from ${base}`] : kind === 'restricted' ? ['restricted'] : []),
+      ...(valueOf(element, 'hidden') === 'true' ? ['hidden'] : []),
+    ].join(' \u00b7 ');
+    const problem = problemOf(column);
+    const { code } = columns[id];
+    return { id, label: name, ...(detail ? { detail } : {}), ...(code !== undefined ? { code } : {}), ...(problem ? { problem } : {}), start: element.start, end: element.end };
+  };
+
+  // ---- the sections of each part (§9.2)
+
+  for (const source of view.dataSources) {
+    const part = partOf(source.element);
+    section(part, 'Object', source.objects.map((o) => entry(part, 'object', o.name, o, o.target?.schema ? { detail: o.target.schema } : {})));
+    section(
+      part,
+      'Columns that the view reads',
+      [...(sourceColumns.get(source) ?? [])].map(([name, { id, element, readers }]) => ({ id, label: name, detail: `read by ${[...readers].join(', ')}`, start: element.start, end: element.end }))
+    );
+  }
+
+  const filterSection = (part: string, { filters }: CalculationViewSettings): void =>
+    section(part, 'Filter', filters.map((f) => entry(part, 'filter', f.column ?? '', f, f.column === undefined ? { code: f.text } : { detail: f.text })));
+
+  const joinSection = (part: string, node: CalculationViewNode, own: readonly CalculationViewColumn[], s: CalculationViewSettings): void => {
+    if (!JOIN_NODES.has(node.type) && !s.joinType && s.joinAttributes.length === 0) return;
+    const setting = (label: string, value: StatedValue | undefined, toWords: (value: string) => string): DetailEntry[] => (value ? [entry(part, 'join', label, value, { detail: toWords(value.text) })] : []);
+    /** `A.ID = B.KEY`: the columns that the inputs map to the join column. */
+    const joined = (name: string): string =>
+      own
+        .filter((c) => c.name === name)
+        .flatMap((c) => c.reads.flatMap((r) => (r.element.tagName === 'mapping' && valueOf(r.element, 'source') ? [`${inputOf(c, r)?.targetId || NO_NAME}.${valueOf(r.element, 'source')}`] : [])))
+        .join(' = ');
+    section(part, 'Join', [
+      ...setting('Type', s.joinType, joinTypeWords),
+      ...(s.cardinality || node.type !== 'Calculation:JoinView'
+        ? setting('Cardinality', s.cardinality, cardinalityWords)
+        : [entry(part, 'join', 'Cardinality', { start: node.element.start, end: node.element.openTagEnd }, { detail: 'not set' })]),
+      ...setting('Language column', s.languageColumn, (v) => v),
+      ...setting('Optimize join columns', s.optimizeJoinColumns, switchWords),
+      ...setting('Dynamic join', s.dynamic, switchWords),
+      ...s.joinAttributes.map((a) => entry(part, 'join column', a.text, a, joined(a.text) ? { detail: joined(a.text) } : {})),
+      ...(s.joinExpression ? [entry(part, 'join', 'Condition', s.joinExpression, { code: s.joinExpression.text })] : []),
+    ]);
+  };
+
+  for (const [node, own] of nodes) {
+    const part = partOf(node.element);
+    const settings = settingsOf(text, node.element);
+    joinSection(part, node, own, settings);
+    section(part, node.type === 'Calculation:WindowFunctionView' ? 'Window' : 'Rank', [
+      ...settings.partitionBy.map((p) => entry(part, 'order', 'Partition by', p, { detail: p.text }, `partition ${p.text}`)),
+      ...settings.orderBy.map((o) => entry(part, 'order', 'Order by', o, { detail: o.text + (o.descending ? ' descending' : '') }, `order ${o.text}`)),
+      ...(settings.threshold ? [entry(part, 'order', 'Threshold', settings.threshold, { detail: settings.threshold.text === 'all' ? 'all rows' : settings.threshold.text })] : []),
+    ]);
+    filterSection(part, settings);
+    section(part, 'Columns', own.map(columnEntry));
+    for (const input of node.inputs) {
+      const mappings = input.element.children.filter((c) => c.tagName === 'mapping');
+      // a column that reads the input without a mapping: the element that states the read is its own
+      const sameName = own.filter((c) => c.kind === 'mapped' && c.reads.some((r) => r.element === c.element && linesOf(c, r).length > 0)).length;
+      const name = input.targetId || NO_NAME;
+      section(
+        part,
+        `Input ${name}`,
+        mappings.map((m) => {
+          const constant = valueOf(m, 'xsi:type') === 'Calculation:ConstantAttributeMapping';
+          const from = constant ? constantWords(valueOf(m, 'null') === 'true' ? null : (m.attrMap.get('value')?.value ?? null)) : valueOf(m, 'source') || NO_NAME;
+          return entry(part, `input ${name}`, `${from} \u2192 ${valueOf(m, 'target') || NO_NAME}`, m);
+        }),
+        sameName > 0 ? `${sameName} column${sameName === 1 ? ' has' : 's have'} no mapping: the same name in the input` : undefined
+      );
+    }
+  }
+
+  if (view.semantics && semantics !== undefined) {
+    filterSection(semantics, settingsOf(text, view.semantics.element));
+    const isAttribute = (c: CalculationViewColumn): boolean => /attributes$/i.test(c.element.parent?.tagName ?? '');
+    section(semantics, 'Attributes', output.filter(isAttribute).map(columnEntry));
+    section(semantics, 'Measures', output.filter((c) => !isAttribute(c)).map(columnEntry));
+    const variables = view.root ? variablesOf(text, view.root) : [];
+    const variableEntries = (parameters: boolean): DetailEntry[] =>
+      variables
+        .filter((v) => (v.kind === 'parameter') === parameters)
+        .map(({ kind, facts, filters, element }) => {
+          const detail = [facts.type, kind === 'session' ? 'session variable' : '', filters.length > 0 ? `filters ${filters.join(', ')}` : '', factsOf(facts)].filter(Boolean).join(' \u00b7 ');
+          return entry(semantics, parameters ? 'parameter' : 'variable', facts.name, element, detail ? { detail } : {});
+        });
+    section(semantics, 'Input parameters', variableEntries(true));
+    section(semantics, 'Variables', variableEntries(false));
+  }
+
+  for (const { id, kind } of graph.parts) {
+    if (kind === 'missing') section(id, 'Named by', graph.lines.filter((l) => l.from === id).map((l) => entry(id, 'reader', labels.get(l.to)!, l)));
+  }
+  return { parts, columns };
+}
