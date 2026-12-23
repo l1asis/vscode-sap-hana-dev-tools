@@ -94,7 +94,7 @@
 | `Calculation:RankView` | `= 1` | Partitions and ranks rows (`partitionAttributes`, `orderByElements`). |
 | `Calculation:JoinView` | `>= 2` `[XSA]` `[HDI]`; `= 2` `[XSC]` | Equi-join / temporal join; defines `<joinAttribute>` keys. More than two inputs (multi join) only in the XS Advanced modelers (§6.2). |
 | `Calculation:NonEquiJoinView` | `>= 2` | Non-equi comparisons (`<`, `>=`, `!=`). |
-| `Calculation:StarJoinView` | `>= 1` (1 fact + dims) | `[XSA]` `[HDI]`: `dataCategory` `CUBE` or SQL Access Only, never `DIMENSION`. `[XSC]`: `CUBE` only (§6.3). |
+| `Calculation:StarJoinView` | `>= 1` (1 fact + dims) | The modelers write a star join in another way: §12. `[XSA]` `[HDI]`: `dataCategory` `CUBE` or SQL Access Only, never `DIMENSION`. `[XSC]`: `CUBE` only (§6.3). |
 | `Calculation:UnionView` | `>= 2` | Combines result sets via column mappings. |
 | `Calculation:IntersectView` | `= 2` | Set intersection across two sources. |
 | `Calculation:MinusView` | `= 2` | Set difference across two sources. |
@@ -445,7 +445,7 @@ The workspace index reads §7.2, and completion, hover and Go to Definition use 
 | `HANA-LINT-101` – `107` (§5) | the XML errors, the root, data sources, nodes, inputs, the semantics node |
 | `HANA-LINT-108` (§5.1) | the XML errors, the data sources with their object names |
 | `HANA-PERF-101` – `108` (`diagnostics/performance-rules.md` §6) | the root, nodes and inputs |
-| the workspace index (`diagnostics/workspace-index.md` §2.11) | the root, the names of the data sources, the nodes (§8.4) |
+| the workspace index (`diagnostics/workspace-index.md` §2.11) | the root, the names of the data sources, the nodes (§8.4), the shared dimensions (§12) |
 | Find All References and Rename Symbol (`diagnostics/sql-intellisense.md` §8.10), and Go to Definition, hover and completion in the file (`diagnostics/workspace-index.md` §6.12) | the object names |
 | the column model (§9) | the data sources, nodes, inputs, the semantics node and the output node |
 | the graph (`diagnostics/calculation-view-graph.md`) | the XML errors, the root, data sources, nodes, inputs, the semantics node, and their saved places (§10) |
@@ -461,7 +461,7 @@ Every part keeps its XML element, whose offsets are its source range.
 | `dataSources` | `<DataSource>`, `<Calculation:DataSource>` | `id`; `objects`, the object names in it, in file order; `place`, when the modeler saved one (§10) |
 | `nodes` | `<calculationView>` | `id`; `type`, the `xsi:type` as written; `inputs`, in file order; `place` (§10) |
 | input: an edge | `<input>`, a child of the node | `targetId`: `node` without surrounding spaces and without its `#`, `''` when it is missing or empty; `targets` |
-| `semantics` | the first `<logicalModel>` | `id`; `sharedDimensions`, the `<logicalJoin>` elements of its `<sharedDimensions>`, in file order; `place` (§10) |
+| `semantics` | the first `<logicalModel>` | `id`; `sharedDimensions`, one per `<logicalJoin>` of its `<sharedDimensions>`, in file order (§12.2); `place` (§10) |
 | `output` | the first node whose `id` is that of `semantics` | the node. Absent when there is none, or when `semantics` has no `id` |
 | `objectNames` | every `<columnObject>` with a `columnObjectName` and every `<resourceUri>` with a text, in the whole file | §8.3 |
 
@@ -579,7 +579,7 @@ Every read has the element that states it: the mapping, the expression, or the c
 
 - The rule for the same name needs exactly one input. No other node type of the samples leaves a mapping out, so without one the column is `unknown`.
 - `Calculation:ConstantAttributeMapping` is a constant: `value`, or null with `null="true"` or without a `value`.
-- The columns that the shared dimensions of a star join add to the view (`sharedDimensions/logicalJoin/associatedAttributeFeatures`) are not in the model.
+- The columns that the shared dimensions of a star join add to the view (§12) are not in the model: the file does not list them.
 
 ### 9.4 Expressions
 
@@ -718,3 +718,71 @@ What a node, a column or the view states beside columns and inputs. The reader i
 `variablesOf(text, root)` gives every `<variable>` of `<localVariables>` with its kind (§7.1) and what §7.2 states about it. A variable that is no parameter also has the attributes that it filters: those of `<logicalModel>` with its `id` in `attribute/localVariable`, which is written with or without a leading `#`.
 
 **Tests:** `test/calculationview-settings.test.ts`: each setting and its range; a text join; both kinds of filter, and an unknown type; both forms of window functions; counters; restrictions by expression and by filter; the three kinds of variables; empty and missing values; XML cut at every offset.
+
+---
+
+## 12. Shared Dimensions of a Star Join `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+
+> Source: SAP HANA Cloud, SAP HANA Database Modeling Guide for SAP Business Application Studio, "Create Calculation Views with Star Joins", "Define Output Columns", "Assign Labels to Local and Shared Columns"
+> Source: SAP HANA Modeling Guide for SAP Web IDE for SAP HANA, "Query Shared Hierarchies"
+> Source: SAP-samples/hana-cloud-learning @ 5777313d3045 (GitHub): the 2 star joins of its `.hdbcalculationview` files
+> Source: SAP-samples/hana-shine-xsa @ 0cfd539e629e (GitHub): the 6 star joins of its `.hdbcalculationview` files
+> Source: SAP-archive/xsk @ d74d0127dafb (GitHub): both versions of `testCalculationView.calculationview`, one with repository paths `[XSC]`
+
+### 12.1 XML
+
+The guides describe a star join node and do not print its XML. In the cited files it is no element of its own: the output node is a projection or a join that gives the fact data, and `<logicalModel>` joins the dimension views to it. None of the 232 calculation view files of the rows X19, X20 and X56 – X58 in `EXTERNAL_SOURCES.md` has a `Calculation:StarJoinView` (§3).
+
+```xml
+<logicalModel id="Fact_1">
+  <attributes>
+    <attribute id="ORDER_ID"><keyMapping columnObjectName="Fact_1" columnName="ORDER_ID"/></attribute>
+    <attribute id="DEPOT_ID$local"><keyMapping columnObjectName="Fact_1" columnName="DEPOT_ID"/></attribute>
+  </attributes>
+  ...
+  <sharedDimensions>
+    <logicalJoin associatedObjectUri="fleet::CV_DEPOT">
+      <attributes>
+        <attributeRef>DEPOT_ID$local</attributeRef>
+      </attributes>
+      <associatedAttributeNames>
+        <attributeName>DEPOT_ID</attributeName>
+      </associatedAttributeNames>
+      <properties cardinality="CN_1" joinType="leftOuter" joinOperator="Equal"/>
+      <associatedAttributeFeatures>
+        <attributeReference alias="DEPOT_CITY" attributeName="CITY"/>
+      </associatedAttributeFeatures>
+    </logicalJoin>
+  </sharedDimensions>
+</logicalModel>
+```
+
+<!-- wording: facts -->
+| Element or attribute | Meaning | Values seen |
+| :--- | :--- | :--- |
+| `sharedDimensions` | child of `<logicalModel>`; empty in a view without a star join | |
+| `logicalJoin` | one per dimension | 1 to 4 |
+| `logicalJoin/@associatedObjectUri` | the dimension view, or a synonym of it | `<namespace>::<view>`, `<name>`; `/<package>/calculationviews/<view>` `[XSC]` |
+| `logicalJoin/attributes/attributeRef` | text: the join column of the fact data, an `attribute` of `<logicalModel>` | `<column>$local`, also with a leading `#` |
+| `logicalJoin/associatedAttributeNames/attributeName` | text: the join column of the dimension | one per join |
+| `logicalJoin/properties` | `joinType`, `cardinality`, `joinOperator` (`diagnostics/performance-rules.md` §6.1) | `leftOuter`, `referential`, `fullOuter`; `CN_1`, `CN_N` or none; `Equal` |
+| `logicalJoin/associatedAttributeFeatures/attributeReference` | renames a column of the dimension: `attributeName` in the dimension, `alias` in the star join | all columns of a dimension, one, or none |
+
+- **Which columns:** the output of the star join has every attribute of each dimension view. The file lists only those with an alias. Every other one keeps its name.
+- **Unique names:** the modeler asks for an alias when a column of a dimension has the name of another output column. In the cited files whose dimensions are beside them, no name is left twice. Three views of hana-shine-xsa read 24 columns of dimensions from a star join, each by the name that this rule gives.
+- **Join columns:** `<column>$local` is the name that the modelers give the join column of the fact data, which has no position (`order`) among the output columns. The output has the join column of the dimension: the views over the cited star joins read `PRODUCTID`, none reads `PRODUCTID$local`. In an outer join its values come from the fact data.
+- **Several join columns** of one dimension: the cited files have none. The two lists are read as pairs, in their order.
+- **`hidden="true"`** on an `attributeReference` is in none of the cited files. It is read as a column that may not be in the output (`diagnostics/workspace-index.md` §2.11).
+
+### 12.2 Model
+
+`semantics.sharedDimensions` of §8.1 has one entry per `<logicalJoin>`:
+
+| Field | From |
+| :--- | :--- |
+| `element` | the `<logicalJoin>` |
+| `uri`, `target` | `associatedObjectUri`, `''` without one; the object that it names, as for a `<resourceUri>` (§8.3). No `target` for a path that names no view |
+| `joins` | the pairs of join columns: `column` in the fact data, without the `#` and `$local`, and `dimensionColumn`; `''` for the end that one of the lists lacks |
+| `columns` | each `attributeReference` with an `attributeName`: `name`, `alias` when it has one, `hidden` |
+
+**Tests:** `test/calculationview-model.test.ts`: each field, a repository path, a dimension without a name, two dimensions over one view, join columns in pairs and with an end missing, an empty and a misplaced `<sharedDimensions>`.

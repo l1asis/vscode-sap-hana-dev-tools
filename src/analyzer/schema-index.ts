@@ -81,6 +81,14 @@ export interface IndexedColumn {
   readonly nameEnd?: number;
 }
 
+/** A dimension view of a star join, whose columns the join also returns (§2.11). */
+export interface IndexedSharedDimension {
+  /** Absent when the file names no view. */
+  readonly target?: ObjectReference;
+  /** The columns that the star join renames, or hides. */
+  readonly columns: readonly { readonly name: string; readonly alias?: string; readonly hidden?: true }[];
+}
+
 export type ParameterMode = 'IN' | 'OUT' | 'INOUT';
 
 /** A result that comes from a query with an `ORDER BY` at its own level (§2.7). */
@@ -253,6 +261,11 @@ export interface IndexedObject {
   readonly columnsOrdered?: false;
   /** The database may have other columns: a calculation view (§2.11), or a `*` of a view reads a system view (§3.8). */
   readonly columnsRevisable?: true;
+  /**
+   * The dimension views of a star join. Only in what a file contributes, where `columns` and `columnsComplete` are about
+   * the columns that the file lists: the index adds those of the dimensions (§2.11).
+   */
+  readonly sharedDimensions?: readonly IndexedSharedDimension[];
   /** The key columns in the order of the key constraint, when the file lists them. */
   readonly primaryKey?: readonly string[];
   /**
@@ -448,11 +461,15 @@ const SUM_KEEPS = /^(?:INT|INTEGER|BIGINT|DEC|DECIMAL|REAL|DOUBLE|FLOAT)\b/i;
 const sameType = (a: string, b: string): boolean => a.replace(/ /g, '').toUpperCase() === b.replace(/ /g, '').toUpperCase();
 
 /** `true` when the index works out columns or types of the view `o` from the objects that it reads (§2.11, §3.8). */
-const readsColumns = (o: IndexedObject): boolean => !!o.query || (o.kind === 'view' && !!o.columns?.some((c) => c.typeSources));
+const readsColumns = (o: IndexedObject): boolean => !!o.query || !!o.sharedDimensions || (o.kind === 'view' && !!o.columns?.some((c) => c.typeSources));
 
 /** The view `o` with the columns that its file declares, before the index works out the rest. */
-function declaredView({ query: _, ...o }: IndexedObject): BuiltObject {
-  return { ...o, ...(o.columns?.some((c) => c.typeSources) ? { columns: o.columns.map(({ typeSources: _s, ...c }) => c) } : {}) };
+function declaredView({ query: _, sharedDimensions, ...o }: IndexedObject): BuiltObject {
+  return {
+    ...o,
+    ...(o.columns?.some((c) => c.typeSources) ? { columns: o.columns.map(({ typeSources: _s, ...c }) => c) } : {}),
+    ...(sharedDimensions ? { columnsComplete: false } : {}),
+  };
 }
 
 /** The kinds that a query reads nothing from. */
@@ -755,7 +772,13 @@ export class SchemaIndex {
     views!.delete(o);
     const { query } = view.declared;
     if (!query) {
-      view.object.columns = this.withTypes(view.declared.columns!, o);
+      const { columns = [], columnsComplete, sharedDimensions } = view.declared;
+      view.object.columns = this.withTypes(columns, o);
+      if (sharedDimensions) {
+        const shared = this.withDimensions(view.object.columns, sharedDimensions, o);
+        view.object.columns = shared.columns;
+        view.object.columnsComplete = columnsComplete !== false && shared.complete;
+      }
       return;
     }
     const result = queryColumns(query, new Map(), { object: (ref, source) => this.columnsRead(ref, o, source.call) });
@@ -805,6 +828,31 @@ export class SchemaIndex {
       });
       return { ...c, type: found.every((t) => sameType(t, found[0])) ? found[0] : '' };
     });
+  }
+
+  /** `own`, the columns that the star join `reader` lists, and those of its dimension views (§2.11). */
+  private withDimensions(own: readonly IndexedColumn[], dimensions: readonly IndexedSharedDimension[], reader: IndexedObject): { columns: IndexedColumn[]; complete: boolean } {
+    const columns = new Map(own.map((c) => [c.name, c]));
+    let complete = true;
+    for (const { target, columns: named } of dimensions) {
+      const result = target && this.columnsRead(target, reader, target.schema === undefined || undefined);
+      if (!result?.complete) complete = false;
+      const written = new Map(named.map((c) => [c.name, c]));
+      for (const c of result?.columns ?? []) {
+        const { alias, hidden } = written.get(c.name) ?? {};
+        if (hidden) {
+          complete = false;
+          continue;
+        }
+        const name = alias ?? c.name;
+        const type = c.sqlType ?? '';
+        const known = columns.get(name);
+        // the modeler asks for an alias here: which of the two columns the view has is not certain
+        if (known) columns.set(name, sameType(known.type, type) ? known : { ...known, type: '' });
+        else columns.set(name, { name, type, certainType: '', key: false, notNull: false });
+      }
+    }
+    return { columns: [...columns.values()], complete };
   }
 
   /**

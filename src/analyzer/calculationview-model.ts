@@ -53,6 +53,24 @@ export interface CalculationViewInput {
   readonly targets: readonly (CalculationViewDataSource | CalculationViewNode)[];
 }
 
+/** A dimension view that a star join joins to its fact data: a `<logicalJoin>` (§12). */
+export interface CalculationViewSharedDimension {
+  readonly element: XmlElementNode;
+  /** The `associatedObjectUri` as written; `''` when the element has none. */
+  readonly uri: string;
+  /** Absent for a path that names no view of the repository. */
+  readonly target?: ObjectReference;
+  /** The join columns in pairs, in file order; `''` where one of the two lists is shorter. */
+  readonly joins: readonly { readonly column: string; readonly dimensionColumn: string }[];
+  /** The columns of the dimension that the file names. The others keep their name. */
+  readonly columns: readonly {
+    readonly name: string;
+    readonly alias?: string;
+    readonly hidden?: true;
+    readonly element: XmlElementNode;
+  }[];
+}
+
 export interface CalculationViewModel {
   readonly errors: readonly XmlParseError[];
   /** The top-level elements of the file. */
@@ -65,8 +83,7 @@ export interface CalculationViewModel {
   readonly semantics?: {
     readonly id: string;
     readonly element: XmlElementNode;
-    /** The `<logicalJoin>` elements of its star join, one per shared dimension. */
-    readonly sharedDimensions: readonly XmlElementNode[];
+    readonly sharedDimensions: readonly CalculationViewSharedDimension[];
     readonly place?: CalculationViewPlace;
   };
   /** The node that the semantics node reads. */
@@ -77,6 +94,9 @@ export interface CalculationViewModel {
 
 /** `/<package>/calculationviews/<view>`: a modeled view of the repository `[XSC]`. */
 const REPOSITORY_URI = /^\/([^/]+)\/(?:calculationviews|attributeviews|analyticviews)\/([^/]+)$/;
+
+/** The end of the name that the modelers give the join column of the fact data in a star join (§12.1). */
+export const LOCAL_COPY = /\$local$/;
 
 /** The object that the text of a `<resourceUri>` or a `<modelUri>` names: `<package>::<name>`, or a repository path `[XSC]`. */
 export function objectOfUri(uri: string): ObjectReference | undefined {
@@ -115,6 +135,28 @@ function objectNameOf(text: string, element: XmlElementNode): CalculationViewObj
 /** The children of `elements` with the tag `tagName`. */
 const children = (elements: readonly XmlElementNode[], tagName: string): XmlElementNode[] =>
   elements.flatMap((e) => e.children.filter((c) => c.tagName === tagName));
+
+/** The shared dimensions of the star join in a `<logicalModel>` (§12). */
+export function sharedDimensionsOf(text: string, model: XmlElementNode): CalculationViewSharedDimension[] {
+  return children(children([model], 'sharedDimensions'), 'logicalJoin').map((element): CalculationViewSharedDimension => {
+    const uri = element.attrMap.get('associatedObjectUri')?.value.trim() ?? '';
+    const target = objectOfUri(uri);
+    const names = (group: string, tagName: string): string[] => children(children([element], group), tagName).map((e) => decodeXmlEntities(xmlTextOf(text, e).text));
+    const own = names('attributes', 'attributeRef').map((name) => name.replace(/^#/, '').replace(LOCAL_COPY, ''));
+    const theirs = names('associatedAttributeNames', 'attributeName');
+    return {
+      element,
+      uri,
+      ...(target ? { target } : {}),
+      joins: Array.from({ length: Math.max(own.length, theirs.length) }, (_, i) => ({ column: own[i] ?? '', dimensionColumn: theirs[i] ?? '' })),
+      columns: children(children([element], 'associatedAttributeFeatures'), 'attributeReference').flatMap((e) => {
+        const name = e.attrMap.get('attributeName')?.value;
+        const alias = e.attrMap.get('alias')?.value;
+        return name ? [{ name, ...(alias ? { alias } : {}), ...(e.attrMap.get('hidden')?.value === 'true' ? { hidden: true as const } : {}), element: e }] : [];
+      }),
+    };
+  });
+}
 
 /** The places of the `<layout>` block, by the namespace and the name of the shape (§10). */
 function placesOf(root: XmlElementNode): (namespace: string, name: string) => { place?: CalculationViewPlace } {
@@ -186,7 +228,7 @@ export function readCalculationView(text: string): CalculationViewModel {
   const semantics = model && {
     id: idOf(model),
     element: model,
-    sharedDimensions: children(children([model], 'sharedDimensions'), 'logicalJoin'),
+    sharedDimensions: sharedDimensionsOf(text, model),
     ...placeOf('MeasureGroup', 'Output'),
   };
   const output = semantics?.id ? nodes.find((n) => n.id === semantics.id) : undefined;
