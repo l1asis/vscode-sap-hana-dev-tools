@@ -94,7 +94,7 @@
 | `Calculation:RankView` | `= 1` | Partitions and ranks rows (`partitionAttributes`, `orderByElements`). |
 | `Calculation:JoinView` | `>= 2` `[XSA]` `[HDI]`; `= 2` `[XSC]` | Equi-join / temporal join; defines `<joinAttribute>` keys. More than two inputs (multi join) only in the XS Advanced modelers (§6.2). |
 | `Calculation:NonEquiJoinView` | `>= 2` | Non-equi comparisons (`<`, `>=`, `!=`). |
-| `Calculation:StarJoinView` | `>= 1` (1 fact + dims) | The modelers write a star join in another way: §12. `[XSA]` `[HDI]`: `dataCategory` `CUBE` or SQL Access Only, never `DIMENSION`. `[XSC]`: `CUBE` only (§6.3). |
+| `Calculation:StarJoinView` | `>= 1` (1 fact + dims) | The modelers write a star join without this node, with shared dimensions: §12. The data categories of both forms: §6.3. |
 | `Calculation:UnionView` | `>= 2` | Combines result sets via column mappings. |
 | `Calculation:IntersectView` | `= 2` | Set intersection across two sources. |
 | `Calculation:MinusView` | `= 2` | Set difference across two sources. |
@@ -127,7 +127,7 @@
 | `HANA-LINT-101` | `Error` | No | XML syntax error (unclosed/mismatched tag), missing `<Calculation:scenario>` root, or missing root `id` attribute. | `Malformed calculation view XML: <detail>.` |
 | `HANA-LINT-102` | `Error` | No | `<input node="#X">` points to undefined DataSource/calculationView ID, missing `node` attribute, or cyclic/self input reference. | `Unresolved or cyclic node input '#<X>' in calculationView '<id>'.` |
 | `HANA-LINT-103` | `Error` | No | Node `<input>` count violates arity rules (e.g., `ProjectionView`/`AggregationView`/`RankView` != 1 input; `JoinView`/`UnionView`/`IntersectView`/`MinusView` < 2 inputs). `[XSC]` `.calculationview`: `JoinView` != 2 inputs (§6.2). | `Node '<id>' of type '<xsi:type>' requires <expected> <input> elements (found <actual>).` |
-| `HANA-LINT-104` | `Error` / `Warning` | No | Missing `<logicalModel>` or `logicalModel@id` does not match any `<calculationView id>`; OR `dataCategory="CUBE"` defines 0 measures; OR `dataCategory="DIMENSION"` defines measures; OR a node type is used with a data category it does not allow (§6.3: `StarJoinView` with `DIMENSION`, and in `[XSC]` with anything but `CUBE`; `[XSC]` `ScriptView` with `DIMENSION`). | `LogicalModel validation error: <detail>.` |
+| `HANA-LINT-104` | `Error` / `Warning` | No | Missing `<logicalModel>` or `logicalModel@id` does not match any `<calculationView id>`; OR `dataCategory="CUBE"` defines 0 measures; OR `dataCategory="DIMENSION"` defines measures; OR the data category does not allow what the view has (§6.3: a star join with `DIMENSION`, and in `[XSC]` with anything but `CUBE`; `[XSC]` `ScriptView` with `DIMENSION`). | `LogicalModel validation error: <detail>.` |
 | `HANA-LINT-105` | `Warning` | No | Duplicate `id` across `<DataSource>`/`<calculationView>`/`<attribute>`/`<measure>`, OR `<keyMapping>`/`<measureMapping>` `columnObjectName` does not match any view node or DataSource ID. | `Duplicate ID '<id>' or unknown columnObjectName '<name>' in mapping.` |
 | `HANA-LINT-106` | `Warning` | Yes | `applyPrivilegeType="ANALYTIC_PRIVILEGE"`, `checkAnalyticPrivileges="true"`, or `applyPrivilegeType="NONE"` on `CUBE`/`DIMENSION` view. QuickFix updates to `applyPrivilegeType="SQL_ANALYTIC_PRIVILEGE"`. | `Calculation view uses legacy/missing analytic privilege setting ('<val>'). Prefer 'applyPrivilegeType="SQL_ANALYTIC_PRIVILEGE"'.` |
 | `HANA-LINT-107` | `Warning` | Yes | `.hdbcalculationview` contains XSC `<columnObject schemaName="..."/>`, `defaultSchema="..."`, or deprecated `Calculation:ScriptView`. QuickFix strips `schemaName`/`defaultSchema` where applicable. | `XSC-only construct ('<attr>') found in HDI .hdbcalculationview. Use schema-agnostic <resourceUri> and Table Functions.` |
@@ -238,7 +238,7 @@ Script-based views:
 | Rank | `Calculation:RankView` | 1 | 1 | |
 | Join | `Calculation:JoinView` | **exactly 2** | 2 or more (multi join) | The first source added is the left table. _Swap Left and Right Tables_ exchanges them |
 | Union | `Calculation:UnionView` | 2 or more | 2 or more | An unmapped target column can take a constant; a new constant column is null by default |
-| Star join | `Calculation:StarJoinView` | 1 fact input + dimension sources | same | Chosen at creation (_With Star Join_), only for data category Cube (§6.3) |
+| Star join | that of its output node, with shared dimensions (§12). `Calculation:StarJoinView` is read too | those of the output node; `StarJoinView`: 1 or more | same | Chosen at creation (_With Star Join_), only for data category Cube (§6.3) |
 | Script | `Calculation:ScriptView` | 0 | not supported | Only node of a script-based view (§6.1) |
 
 The node types the XS Advanced modelers add (`NonEquiJoinView`, `IntersectView`, `MinusView`, `HierarchyView`, `GraphView`, `AnonymizationView`, the table function node) are missing from the XS Classic modelers. They are not reported in a `.calculationview`: the guides list what a modeler offers, not what activation rejects.
@@ -273,11 +273,36 @@ Allowed data categories per view type `[XSC]`: graphical calculation view Cube, 
 
 **Validation (`HANA-LINT-104`, `Error`).** Runs only when the root has a `dataCategory` attribute, because the XML spelling of the blank category is not printed. The span is the attribute value.
 
+A view is a **star join** when one of these is true. A view with both gets one finding:
+
+- `<logicalModel>` has at least one `<logicalJoin>` in `<sharedDimensions>`, as the modelers write it (§12). An empty `<sharedDimensions>` is no star join.
+- It has a `Calculation:StarJoinView` node. The files cited in §12 have none, and the guides name a star join node without printing its XML, so the node type stays supported.
+
 | Condition | Platform | Message detail |
 | :--- | :--- | :--- |
-| A `Calculation:StarJoinView` node and `dataCategory` other than `CUBE` | `.calculationview` `[XSC]` | `a star join node requires dataCategory="CUBE" in an XS Classic calculation view (found '<value>')` |
-| A `Calculation:StarJoinView` node and `dataCategory="DIMENSION"` | `.hdbcalculationview` `[XSA]` `[HDI]` | `a star join node cannot be used in a view with dataCategory="DIMENSION"` |
+| A star join and `dataCategory` other than `CUBE` | `.calculationview` `[XSC]` | `a star join requires dataCategory="CUBE" in an XS Classic calculation view (found '<value>')` |
+| A star join and `dataCategory="DIMENSION"` | `.hdbcalculationview` `[XSA]` `[HDI]` | `a star join cannot be used in a view with dataCategory="DIMENSION"` |
 | A `Calculation:ScriptView` node and `dataCategory="DIMENSION"` | `.calculationview` `[XSC]` | `a script-based XS Classic calculation view allows dataCategory="CUBE" or no data category, not "DIMENSION"` |
+
+A `.calculationview` checked with a target platform set without `xsc` follows the `[XSA]` `[HDI]` row, as in §6.2.
+
+Before (a finding on both platforms):
+
+```xml
+<Calculation:scenario id="CV_TRIPS" dataCategory="DIMENSION">
+  ...
+  <logicalModel id="Trips_1">
+    ...
+    <sharedDimensions>
+      <logicalJoin associatedObjectUri="fleet::CV_DEPOT">...</logicalJoin>
+    </sharedDimensions>
+  </logicalModel>
+</Calculation:scenario>
+```
+
+After: `dataCategory="CUBE"`, with at least one measure.
+
+**Tests:** `test/calculationview-validator.test.ts`: both forms of a star join with each data category and without one, for `[XSC]` and `[XSA]` `[HDI]`; both forms in one view; an empty and a misplaced `<sharedDimensions>`; script views.
 
 ### 6.4 View properties
 
