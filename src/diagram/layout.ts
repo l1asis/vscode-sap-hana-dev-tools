@@ -5,7 +5,9 @@
  * worker run; the tests pass the engine themselves. A diagram whose boxes have positions is laid out by `route.ts`
  * instead (docs/specs/diagnostics/database-diagram-file.md §6).
  */
+import type { corners, fittedView, legsPath, nearestBox, zoomedView } from './drawing';
 import { Cells, GROUP_PAD, GROUP_TITLE, placeNewBoxes, routeArranged } from './route';
+import { layoutUpward } from './upward';
 
 /** How the lines run between their boxes. */
 export type Routing = 'curved' | 'stepped' | 'straight';
@@ -27,6 +29,15 @@ export interface LayoutInput {
   readonly positions?: Readonly<Record<string, Point>>;
   /** Named groups of boxes, each framed with room for its title. */
   readonly groups?: readonly LayoutGroupInput[];
+  /**
+   * From the bottom to the top, for the calculation view graph, which has no groups and no ends at columns
+   * (`calculation-view-graph.md` §4); left to right without it.
+   */
+  readonly direction?: 'BT';
+  /** Between two layers, and between a box and one placed next to it; default 90. */
+  readonly rankGap?: number;
+  /** The width-to-height ratio that the packing of the parts aims at (§4.2); default 16:10. */
+  readonly screen?: number;
 }
 
 export interface LayoutGroupInput {
@@ -178,6 +189,7 @@ const groupId = (name: string): string => `group:${name}`;
  * changes; without them the engine uses its defaults.
  */
 export function computeLayout(engine: LayeredEngine, input: LayoutInput, metrics?: EngineMetrics): LayoutResult {
+  if (input.direction === 'BT') return layoutUpward(input, (turned) => computeLayout(engine, turned, metrics));
   if (input.positions && input.nodes.some((n) => input.positions![n.id])) return arrangedLayout(input);
   const parts = partsOf(input);
   const placed = parts.length <= 1 ? layeredLayout(engine, input, metrics) : packedLayout(engine, input, parts, metrics);
@@ -298,7 +310,7 @@ function layeredLayout(engine: LayeredEngine, input: LayoutInput, metrics?: Engi
       padding: { top: GROUP_PAD + GROUP_TITLE, right: GROUP_PAD, bottom: GROUP_PAD, left: GROUP_PAD },
       title: { width: g.titleWidth, height: 16 },
     })),
-    spacing: SPACING,
+    spacing: { ...SPACING, rank: input.rankGap ?? SPACING.rank },
     diagramPadding: PADDING,
     routing: input.routing ?? 'curved',
     headRoom: input.headRoom ?? HEAD_ROOM,
@@ -354,7 +366,7 @@ function packedLayout(engine: LayeredEngine, input: LayoutInput, parts: readonly
       ...(input.groups ? { groups: input.groups.filter((g) => g.members.some((m) => ids.has(m))) } : {}),
     }, metrics);
   });
-  const packing = packRects(laid);
+  const packing = packRects(laid, input.screen ?? SCREEN);
   const nodes: Record<string, Point> = {};
   const edges: Record<string, LayoutRoute> = {};
   laid.forEach((p, i) => {
@@ -382,7 +394,7 @@ const SCREEN = 16 / 10;
  * row width. Of the row widths that change the packing, the one kept is the packing that a 16:10 screen shows
  * largest, the narrowest on a tie. Gives the top left corner of each rectangle.
  */
-function packRects(rects: readonly Size[]): { at: Point[]; width: number; height: number } {
+function packRects(rects: readonly Size[], ratio: number): { at: Point[]; width: number; height: number } {
   const order = rects.map((_, i) => i).sort((a, b) => rects[b].height - rects[a].height || rects[b].width - rects[a].width || a - b);
   /** The packing at a row width, and the least width that would let one more column into a row. */
   const pack = (limit: number): { at: Point[]; width: number; height: number; next: number } => {
@@ -415,8 +427,8 @@ function packRects(rects: readonly Size[]): { at: Point[]; width: number; height
     }
     return { at, width, height: top + rowHeight, next };
   };
-  /** The area of the 16:10 rectangle around a packing. */
-  const screen = (p: { width: number; height: number }): number => Math.max(p.width, p.height * SCREEN) * Math.max(p.height, p.width / SCREEN);
+  /** The area of the rectangle of the screen's ratio around a packing. */
+  const screen = (p: { width: number; height: number }): number => Math.max(p.width, p.height * ratio) * Math.max(p.height, p.width / ratio);
   let limit = Math.max(0, ...rects.map((r) => r.width));
   let best = pack(limit);
   for (let p = best; p.next < Infinity; ) {
@@ -449,7 +461,7 @@ function groupFrames(input: LayoutInput, nodes: Readonly<Record<string, Point>>)
  */
 function arrangedLayout(input: LayoutInput): LayoutResult {
   const routing = input.routing ?? 'curved';
-  const corners = placeNewBoxes(input.nodes, input.edges, input.positions ?? {}, input.groups);
+  const corners = placeNewBoxes(input.nodes, input.edges, input.positions ?? {}, input.groups, input.rankGap);
   const routes = routeArranged(input.nodes, corners, input.edges, {
     routing,
     portPitch: input.endRoom?.portPitch ?? 16,
@@ -1033,6 +1045,11 @@ export interface LayoutModule {
   pickBoxes: typeof pickBoxes;
   anchoredView: typeof anchoredView;
   columnPort: typeof columnPort;
+  corners: typeof corners;
+  legsPath: typeof legsPath;
+  fittedView: typeof fittedView;
+  zoomedView: typeof zoomedView;
+  nearestBox: typeof nearestBox;
   /** Starts answering layout requests: called in the worker. */
   startWorker(): void;
 }

@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Calculation:scenario xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:Calculation="http://www.sap.com/ndb/BiModelCalculation.ecore" schemaVersion="2.3" id="fleet::EVERY_NODE" applyPrivilegeType="NONE" dataCategory="CUBE">
+  <dataSources>
+    <DataSource id="TRIPS" type="DATA_BASE_TABLE">
+      <resourceUri>fleet::TRIPS</resourceUri>
+    </DataSource>
+    <DataSource id="VEHICLES" type="CALCULATION_VIEW">
+      <resourceUri>fleet::CV_VEHICLES</resourceUri>
+    </DataSource>
+    <DataSource id="DRIVERS" type="TABLE_FUNCTION">
+      <resourceUri>fleet::TF_DRIVERS</resourceUri>
+    </DataSource>
+    <DataSource id="DEPOTS" type="ANALYTIC_VIEW">
+      <resourceUri>fleet::AN_DEPOTS</resourceUri>
+    </DataSource>
+  </dataSources>
+  <calculationViews>
+    <calculationView xsi:type="Calculation:ProjectionView" id="trips_done">
+      <input node="#TRIPS"/>
+    </calculationView>
+    <calculationView xsi:type="Calculation:AggregationView" id="trips_per_day">
+      <input node="#trips_done"/>
+    </calculationView>
+    <calculationView xsi:type="Calculation:RankView" id="longest_trips">
+      <input node="#trips_done"/>
+    </calculationView>
+    <calculationView xsi:type="Calculation:WindowFunctionView" id="running_total">
+      <input node="#trips_per_day"/>
+    </calculationView>
+    <calculationView xsi:type="Calculation:AnonymizationView" id="masked_drivers">
+      <input node="#DRIVERS"/>
+    </calculationView>
+    <calculationView xsi:type="Calculation:JoinView" id="trips_with_driver">
+      <input node="#longest_trips"/>
+      <input node="#masked_drivers"/>
+    </calculationView>
+    <calculationView xsi:type="Calculation:NonEquiJoinView" id="trips_in_shift">
+      <input node="#trips_with_driver"/>
+      <input node="#running_total"/>
+    </calculationView>
+    <calculationView xsi:type="Calculation:UnionView" id="all_places">
+      <input node="#DEPOTS"/>
+      <input node="#VEHICLES"/>
+    </calculationView>
+    <calculationView xsi:type="Calculation:IntersectView" id="used_places">
+      <input node="#all_places"/>
+      <input node="#DEPOTS"/>
+    </calculationView>
+    <calculationView xsi:type="Calculation:MinusView" id="idle_places">
+      <input node="#all_places"/>
+      <input node="#used_places"/>
+    </calculationView>
+    <calculationView xsi:type="Calculation:HierarchyView" id="depot_tree">
+      <input node="#idle_places"/>
+    </calculationView>
+    <calculationView xsi:type="Calculation:GraphView" id="roads">
+    </calculationView>
+    <calculationView xsi:type="Calculation:TableFunctionView" id="costs">
+      <input node="#roads"/>
+      <input node="#trips_in_shift"/>
+    </calculationView>
+    <calculationView xsi:type="Calculation:SqlScriptView" id="surcharges">
+    </calculationView>
+    <calculationView xsi:type="Calculation:ScriptView" id="old_rates">
+    </calculationView>
+    <calculationView xsi:type="Calculation:UnionView" id="rates">
+      <input node="#surcharges"/>
+      <input node="#old_rates"/>
+    </calculationView>
+    <calculationView xsi:type="Calculation:StarJoinView" id="fleet_star">
+      <input node="#costs"/>
+      <input node="#depot_tree"/>
+      <input node="#rates"/>
+    </calculationView>
+  </calculationViews>
+  <logicalModel id="fleet_star"/>
+</Calculation:scenario>

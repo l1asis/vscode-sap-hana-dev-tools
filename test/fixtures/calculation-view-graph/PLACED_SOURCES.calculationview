@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Calculation:scenario xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:Calculation="http://www.sap.com/ndb/BiModelCalculation.ecore" schemaVersion="2.3" id="BEEHIVES" applyPrivilegeType="NONE" dataCategory="DIMENSION">
+  <dataSources>
+    <DataSource id="HIVES" type="DATA_BASE_TABLE">
+      <columnObject schemaName="APIARY" columnObjectName="HIVES"/>
+    </DataSource>
+    <DataSource id="QUEENS" type="DATA_BASE_TABLE">
+      <columnObject schemaName="APIARY" columnObjectName="QUEENS"/>
+    </DataSource>
+  </dataSources>
+  <calculationViews>
+    <calculationView xsi:type="Calculation:JoinView" id="hives_queens">
+      <input node="#HIVES"/>
+      <input node="#QUEENS"/>
+    </calculationView>
+  </calculationViews>
+  <logicalModel id="hives_queens"/>
+  <layout>
+    <shapes>
+      <shape expanded="true" modelObjectName="Output" modelObjectNameSpace="MeasureGroup">
+        <upperLeftCorner x="90" y="20"/>
+        <rectangleSize height="50" width="120"/>
+      </shape>
+      <shape expanded="true" modelObjectName="hives_queens" modelObjectNameSpace="CalculationView">
+        <upperLeftCorner x="90" y="140"/>
+      </shape>
+      <shape expanded="true" modelObjectName="HIVES" modelObjectNameSpace="DataSource">
+        <upperLeftCorner x="10" y="260"/>
+      </shape>
+      <shape expanded="true" modelObjectName="QUEENS" modelObjectNameSpace="DataSource">
+        <upperLeftCorner x="210" y="260"/>
+      </shape>
+    </shapes>
+  </layout>
+</Calculation:scenario>

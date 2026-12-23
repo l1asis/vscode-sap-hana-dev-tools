@@ -2312,6 +2312,11 @@
         "title": "SAP HANA: Show in Database Diagram"
       },
       {
+        "command": "hanasql.openCalculationViewGraph",
+        "title": "SAP HANA: Open Calculation View Graph",
+        "icon": "$(type-hierarchy)"
+      },
+      {
         "command": "hanasql.saveDatabaseDiagram",
         "title": "SAP HANA: Save Database Diagram"
       }
@@ -2321,6 +2326,10 @@
         {
           "command": "hanasql.saveDatabaseDiagram",
           "when": "activeWebviewPanelId == 'hanasql.databaseDiagram'"
+        },
+        {
+          "command": "hanasql.openCalculationViewGraph",
+          "when": "editorLangId =~ /^(calculationview|hdbcalculationview)$/"
         },
         {
           "command": "hanasql.analyzeFolder",
@@ -2343,6 +2352,18 @@
         {
           "command": "hanasql.showInDatabaseDiagram",
           "when": "editorLangId =~ /^(hanasql|hdbtable|hdbmigrationtable|hdbdropcreatetable|hdbvirtualtable|hdbview|hdbprojectionview|calculationview|hdbcalculationview|hdbtabletype|hdbstructure|hdbcds|hdbdd|hdbprocedure|hdbfunction|hdbtablefunction|hdbscalarfunction|hdblibrary)$/",
+          "group": "navigation@90"
+        },
+        {
+          "command": "hanasql.openCalculationViewGraph",
+          "when": "editorLangId =~ /^(calculationview|hdbcalculationview)$/",
+          "group": "navigation@91"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "hanasql.openCalculationViewGraph",
+          "when": "resourceLangId =~ /^(calculationview|hdbcalculationview)$/ && !isInDiffEditor",
           "group": "navigation@90"
         }
       ],
@@ -2371,6 +2392,11 @@
           "command": "hanasql.showInDatabaseDiagram",
           "when": "!explorerResourceIsFolder && resourceLangId =~ /^(hanasql|hdbtable|hdbmigrationtable|hdbdropcreatetable|hdbvirtualtable|hdbview|hdbprojectionview|calculationview|hdbcalculationview|hdbtabletype|hdbstructure|hdbcds|hdbdd|hdbprocedure|hdbfunction|hdbtablefunction|hdbscalarfunction|hdblibrary)$/",
           "group": "7_modification@93"
+        },
+        {
+          "command": "hanasql.openCalculationViewGraph",
+          "when": "!explorerResourceIsFolder && resourceLangId =~ /^(calculationview|hdbcalculationview)$/",
+          "group": "7_modification@94"
         },
         {
           "command": "hanasql.generateStatement",

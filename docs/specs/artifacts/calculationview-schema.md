@@ -389,6 +389,7 @@ The workspace index reads §7.2, and completion, hover and Go to Definition use 
 | the workspace index (`diagnostics/workspace-index.md` §2.11) | the root, the names of the data sources, the nodes (§8.4) |
 | Find All References and Rename Symbol (`diagnostics/sql-intellisense.md` §8.10), and Go to Definition, hover and completion in the file (`diagnostics/workspace-index.md` §6.12) | the object names |
 | the column model (§9) | the data sources, nodes, inputs, the semantics node and the output node |
+| the graph (`diagnostics/calculation-view-graph.md`) | the XML errors, the root, data sources, nodes, inputs, the semantics node, and their saved places (§10) |
 
 ### 8.1 Parts
 
@@ -398,10 +399,10 @@ Every part keeps its XML element, whose offsets are its source range.
 | :--- | :--- | :--- |
 | `root` | the first top-level `<Calculation:scenario>`, or `<scenario>` | the element. Absent without one: there are no data sources, nodes and semantics node then |
 | `errors`, `roots` | the XML parser | the well-formedness errors and all top-level elements |
-| `dataSources` | `<DataSource>`, `<Calculation:DataSource>` | `id`; `objects`, the object names in it, in file order |
-| `nodes` | `<calculationView>` | `id`; `type`, the `xsi:type` as written; `inputs`, in file order |
+| `dataSources` | `<DataSource>`, `<Calculation:DataSource>` | `id`; `objects`, the object names in it, in file order; `place`, when the modeler saved one (§10) |
+| `nodes` | `<calculationView>` | `id`; `type`, the `xsi:type` as written; `inputs`, in file order; `place` (§10) |
 | input: an edge | `<input>`, a child of the node | `targetId`: `node` without surrounding spaces and without its `#`, `''` when it is missing or empty; `targets` |
-| `semantics` | the first `<logicalModel>` | `id` |
+| `semantics` | the first `<logicalModel>` | `id`; `sharedDimensions`, the `<logicalJoin>` elements of its `<sharedDimensions>`, in file order; `place` (§10) |
 | `output` | the first node whose `id` is that of `semantics` | the node. Absent when there is none, or when `semantics` has no `id` |
 | `objectNames` | every `<columnObject>` with a `columnObjectName` and every `<resourceUri>` with a text, in the whole file | §8.3 |
 
@@ -425,7 +426,7 @@ An `id` that is missing is `''`. It never matches an input or the semantics node
 | `Calculation:ProjectionView`, `Calculation:AggregationView`, `Calculation:RankView`, `Calculation:AnonymizationView` | one |
 | `Calculation:JoinView`, `Calculation:NonEquiJoinView`, `Calculation:UnionView` | one per input, two or more |
 | `Calculation:IntersectView`, `Calculation:MinusView` | two |
-| `Calculation:StarJoinView` | one for the fact input and one per dimension that is an input. The shared dimensions of `<logicalModel>` are no edges |
+| `Calculation:StarJoinView` | one for the fact input and one per dimension that is an input. The shared dimensions of `<logicalModel>` are no edges: `semantics` has them |
 | `Calculation:HierarchyView` | one or more |
 | `Calculation:TableFunctionView` | none or more |
 | `Calculation:GraphView` | none or one |
@@ -449,7 +450,7 @@ The workspace index takes only what is in its place: data sources in `<dataSourc
 
 ### 8.5 Not covered
 
-Columns and their mappings (§9), and the layout coordinates of the modeler.
+Columns and their mappings (§9), and the shapes of the modeler that are no places in the graph (§10).
 
 **Tests:** `test/calculationview-model.test.ts`: every node type of §3, one without a type and one that is not listed; several inputs, a missing input, an input without `node`, a cycle, two nodes with one `id`, a data source and a node with one `id`; the output node; a script-based view; each form of an object name with its range; XML cut at every offset, an element left open, and text that is no calculation view.
 
@@ -550,3 +551,58 @@ An expression without a column (`'A' || 'B'`) reads nothing.
 The columns of shared dimensions (§9.3), the extra currency column of a currency conversion, the columns that filters, restrictions, join conditions and masking expressions read, and columns inside the data sources.
 
 **Tests:** `test/calculationview-columns.test.ts`: each node type of §3; rename chains; the same name without a mapping, and where that rule does not apply; joins of two and more inputs; unions with constants and with an input that maps nothing; calculated, restricted, rank and window function columns; measures and counters; expressions with strings, comments, functions and parameters; every reason of §9.5; paths that meet again; XML cut at every offset.
+
+---
+
+## 10. Saved Places of the Modeler `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+
+> Source: `SAP-archive/cloud-hana-shine-opensap` @ `4511e66d1e1dcceae7cfdd01ca057ca1f00bdf58`: `shineopensap/models/` (`[XSC]`)
+> Source: `SAP-archive/cloud-hana-shine-sp8` @ `1faebe9000f8dd532ceab0f619eedf56a484a2c2`: `shinesp8/models/` (`[XSC]`)
+> Source: `SAP-archive/xsk` @ `d74d0127dafb038bbeebe20e870b2e6a0c2e919c`: its `.calculationview` and `.hdbcalculationview` files (`[XSC]`, `[HDI]`)
+> Source: `SAP-samples/hana-shine-xsa` @ `0cfd539e629edee37942ee3acc54de25f811c9d3`: `core-db/src/models/` (`[XSA]` `[HDI]`)
+> Source: `SAP-samples/hana-cloud-learning` @ `5777313d3045448569c9faaa695b3d67cdbe4655`: its `.hdbcalculationview` files (`[HDI]` `[CLOUD]`)
+
+A graphical modeler keeps where it drew the parts of a view in the file. The SAP HANA guides do not describe the block: a search for `upperLeftCorner`, `modelObjectNameSpace` and `rectangleSize` finds no topic. The rules below are those that the cited files follow, the same in each variant.
+
+```xml
+<Calculation:scenario ...>
+  ...
+  <logicalModel id="..."> ... </logicalModel>
+  <layout>
+    <shapes>
+      <shape expanded="true" modelObjectName="Output" modelObjectNameSpace="MeasureGroup">
+        <upperLeftCorner x="40" y="85"/>
+        <rectangleSize height="0" width="0"/>
+      </shape>
+      <shape expanded="true" modelObjectName="Join_1" modelObjectNameSpace="CalculationView">
+        <upperLeftCorner x="40" y="200"/>
+        <rectangleSize height="-1" width="-1"/>
+      </shape>
+    </shapes>
+  </layout>
+</Calculation:scenario>
+```
+
+| Element or attribute | Meaning |
+| :--- | :--- |
+| `<layout>` | child of the root after `<logicalModel>`, without attributes, at most once. Optional: some files have none |
+| `<shapes>`, `<shape>` | one `<shape>` per drawn box |
+| `modelObjectNameSpace`, `modelObjectName` | which box it is (below) |
+| `modelObjectType`, `expanded` | optional; how the modeler shows the box |
+| `<upperLeftCorner x y>` | the top left corner in pixels; `x` grows to the right, `y` down. Values can be negative or have decimals |
+| `<rectangleSize height width>` | the size of the box; both optional, and `-1` or `0` when the modeler sizes the box itself |
+
+| `modelObjectNameSpace` | `modelObjectName` | Box |
+| :--- | :--- | :--- |
+| `CalculationView` | the `id` of a view node | the node in the graph |
+| `MeasureGroup` | `Output` | the semantics node in the graph |
+| `DataSource` | the `id` of a data source | the data source in the graph. Rare: most files have no place for a data source, as the modelers list it inside the node that reads it |
+| the `id` of a view node | an input of that node | a table in the join editor of that node: no place in the graph |
+| `StarJoinViewNodeSharedCV`, `StarJoinViewNodeInput` | a shared dimension, an input | a table in the editor of a star join: no place in the graph |
+
+- **Direction:** an input is nearly always below its reader, and the output is always above the output node.
+- **Views without a graph:** a view that has a script, or whose semantics node reads its data source directly, has a place for the output alone.
+
+The model (§8) reads the first three rows into `place` of a data source, a node and the semantics node. The first shape of a box counts; one without two finite numbers gives no place. It keeps no size.
+
+**Tests:** `test/calculationview-model.test.ts`: places of nodes, the semantics node and a data source; shapes of a join editor with the names of nodes; a repeated shape, and one with a missing or invalid number; a file without the block.

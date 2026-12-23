@@ -1,0 +1,348 @@
+/**
+ * The compiled webview script of the calculation view graph, on a small stand-in for its page: what it draws, the marks
+ * of findings, clicks, drags, keys, the cursor of the text editor, a faded graph, and the view across updates.
+ * Spec: docs/specs/diagnostics/calculation-view-graph.md §5 – §7.
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import * as vm from 'node:vm';
+import type { GraphPart } from '../src/diagram/calculation-view-graph';
+import type { FromGraphView, ToGraphView } from '../src/diagram/graph-protocol';
+import type { LayoutInput, LayoutResult } from '../src/diagram/layout';
+import { corners, fittedView, legsPath, nearestBox, zoomedView } from '../src/diagram/drawing';
+import { REPO_ROOT } from './helpers/conformance';
+import { FakeElement } from './helpers/fake-page';
+
+const SCRIPT = path.join(REPO_ROOT, 'out/src/diagram/webview/graph-view.js');
+
+type GraphMessage = Extract<ToGraphView, { type: 'graph' }>;
+const part = (id: string, kind: GraphPart['kind'], detail: string): GraphPart => ({ id, kind, label: id, detail, title: `${id}\n${detail}`, start: 0, end: 1 });
+
+/** `S` is read by `P`, `P` by `J` with a missing input `X`, and `J` by the semantics node. */
+const MESSAGE: GraphMessage = {
+  type: 'graph',
+  graph: {
+    parts: [part('S', 'source', 'table'), part('P', 'rows', 'projection'), part('J', 'combine', 'join'), part('X', 'missing', 'not in the file'), part('semantics', 'semantics', 'output')],
+    lines: [
+      { id: 'l1', from: 'S', to: 'P', title: 'P reads S', start: 0, end: 1 },
+      { id: 'l2', from: 'P', to: 'J', title: 'J reads P', start: 0, end: 1 },
+      { id: 'l3', from: 'X', to: 'J', title: 'J reads X', uncertain: true, start: 0, end: 1 },
+      { id: 'l4', from: 'J', to: 'semantics', title: 'Semantics reads J', start: 0, end: 1 },
+    ],
+    sharedDimensions: 0,
+  },
+  findings: {},
+  stale: false,
+};
+/** The centers that the layout of the tests gives: 600 by 400 in a panel of 800 by 600. */
+const CENTERS: Record<string, { x: number; y: number }> = { semantics: { x: 300, y: 20 }, J: { x: 300, y: 120 }, P: { x: 200, y: 220 }, X: { x: 400, y: 220 }, S: { x: 200, y: 320 } };
+
+interface Page {
+  readonly byId: (id: string) => FakeElement;
+  readonly box: (id: string) => FakeElement;
+  readonly line: (id: string) => FakeElement;
+  readonly posted: FromGraphView[];
+  readonly inputs: LayoutInput[];
+  /** Sends a message and waits until its layout is drawn. */
+  readonly send: (m: ToGraphView) => Promise<void>;
+  /** The box that has the focus. */
+  readonly focused: () => string | null | undefined;
+  readonly transform: () => string | null;
+  readonly key: (key: string, init?: Record<string, unknown>) => boolean;
+  readonly resize: (width: number, height: number) => void;
+}
+
+async function openPage(options: { state?: unknown; bundle?: boolean } = {}): Promise<Page> {
+  const elements = new Map<string, FakeElement>();
+  let active: FakeElement | null = null;
+  const create = (_: string, tag: string): FakeElement => {
+    const e = new FakeElement(tag);
+    e.focus = () => {
+      active = e;
+      e.send('focusin');
+    };
+    return e;
+  };
+  const byId = (id: string): FakeElement => {
+    let e = elements.get(id);
+    if (!e) {
+      elements.set(id, (e = create('', 'div')));
+      e.setAttribute('id', id);
+    }
+    return e;
+  };
+  for (const [id, parent] of [['svg', 'canvas'], ['viewport', 'svg'], ['edges', 'viewport'], ['nodes', 'viewport']]) byId(parent).appendChild(byId(id));
+  const inputs: LayoutInput[] = [];
+  const layout = (input: LayoutInput): LayoutResult => {
+    inputs.push(input);
+    return {
+      seq: input.seq, left: 0, top: 0, width: 600, height: 400, groups: {},
+      nodes: Object.fromEntries(input.nodes.map((n) => [n.id, CENTERS[n.id] ?? { x: 0, y: 0 }])),
+      edges: Object.fromEntries(input.edges.map((e) => [e.id, { points: [CENTERS[e.from], CENTERS[e.to]].map((p) => p ?? { x: 0, y: 0 }) }])),
+    };
+  };
+  const posted: FromGraphView[] = [];
+  let state = options.state;
+  let resized = (): void => undefined;
+  const window = new FakeElement();
+  const document = {
+    body: new FakeElement(),
+    getElementById: byId,
+    createElement: () => new FakeElement(),
+    createElementNS: create,
+    get activeElement(): FakeElement | null {
+      return active;
+    },
+  };
+  vm.runInNewContext(
+    fs.readFileSync(SCRIPT, 'utf8'),
+    {
+      exports: {},
+      ...(options.bundle === false ? {} : { databaseDiagramLayout: { layout, corners, legsPath, fittedView, zoomedView, nearestBox } }),
+      acquireVsCodeApi: () => ({ postMessage: (m: FromGraphView) => posted.push(m), getState: () => state, setState: (s: unknown) => void (state = s) }),
+      // no worker: the script lays the graph out on the page
+      fetch: () => Promise.reject(new Error('offline')),
+      getComputedStyle: () => ({ fontStyle: '', fontWeight: '', fontSize: '', fontFamily: '' }),
+      ResizeObserver: class {
+        constructor(callback: () => void) {
+          resized = callback;
+        }
+        observe(): void {}
+      },
+      CSS: { escape: (s: string) => s },
+      document,
+      window,
+    },
+    { filename: SCRIPT }
+  );
+  const settle = async (): Promise<void> => {
+    for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+  };
+  return {
+    byId,
+    box: (id) => byId('nodes').querySelector(`[data-id="${id}"]`)!,
+    line: (id) => byId('edges').querySelector(`[data-line="${id}"]`)!,
+    posted,
+    inputs,
+    send: async (m) => {
+      window.send('message', { data: m });
+      await settle();
+    },
+    focused: () => active?.getAttribute('data-id'),
+    transform: () => byId('viewport').getAttribute('transform'),
+    key: (key, init = {}) => (active ?? byId('canvas')).send('keydown', { key, ...init }).defaultPrevented,
+    resize: (width, height) => {
+      Object.assign(byId('canvas'), { clientWidth: width, clientHeight: height });
+      resized();
+    },
+  };
+}
+
+/** A page with the graph of `MESSAGE` drawn. */
+async function drawn(change: Partial<GraphMessage> = {}): Promise<Page> {
+  const page = await openPage();
+  await page.send({ ...MESSAGE, ...change });
+  return page;
+}
+const textsOf = (e: FakeElement): string[] => e.querySelectorAll('*').filter((x) => x.tagName === 'text').map((x) => x.textContent);
+const tooltipOf = (e: FakeElement): string => e.children.find((c) => c.tagName === 'title')!.textContent;
+/** The values of the script's realm as plain ones. */
+const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+
+test('graph view: asks for the graph, and draws a box per part and a line per edge', async () => {
+  const page = await openPage();
+  assert.deepEqual(plain(page.posted), [{ type: 'ready' }]);
+  await page.send(MESSAGE);
+  assert.deepEqual(page.byId('nodes').children.map((c) => [c.getAttribute('data-id'), c.getAttribute('class'), ...textsOf(c)]), [
+    ['S', 'node kind-source', 'S', 'table'],
+    ['P', 'node kind-rows', 'P', 'projection'],
+    ['J', 'node kind-combine', 'J', 'join'],
+    ['X', 'node kind-missing', 'X', 'not in the file'],
+    ['semantics', 'node kind-semantics', 'semantics', 'output'],
+  ]);
+  assert.deepEqual(page.byId('edges').children.map((c) => [c.getAttribute('data-line'), c.getAttribute('class'), tooltipOf(c)]), [
+    ['l1', 'edge rel-read', 'P reads S'],
+    ['l2', 'edge rel-read', 'J reads P'],
+    ['l3', 'edge rel-read uncertain', 'J reads X'],
+    ['l4', 'edge rel-read', 'Semantics reads J'],
+  ]);
+  assert.equal(page.line('l1').querySelector('.edge-line')!.getAttribute('marker-end'), 'url(#end-read)');
+  assert.equal(page.box('J').getAttribute('aria-label'), 'J, join, reads P, X');
+  assert.equal(page.byId('status').textContent, '2 nodes, 1 data source');
+});
+
+test('graph view: asks for a layout upward, with the saved places when there are any', async () => {
+  const page = await drawn();
+  const [input] = page.inputs;
+  assert.equal(input.direction, 'BT');
+  assert.equal(input.positions, undefined);
+  assert.deepEqual(plain(input.edges.map((e) => [e.from, e.to])), [['S', 'P'], ['P', 'J'], ['X', 'J'], ['J', 'semantics']]);
+  await page.send({ ...MESSAGE, graph: { ...MESSAGE.graph, parts: MESSAGE.graph.parts.map((p) => (p.id === 'J' ? { ...p, place: { x: 5, y: 7 } } : p)) } });
+  assert.deepEqual(plain(page.inputs[1].positions), { J: { x: 5, y: 7 } });
+});
+
+test('graph view: a long text is cut, and the tooltip has all of it', async () => {
+  const long = 'a_name_that_is_much_too_long_for_a_box_of_a_graph_that_should_stay_readable';
+  const page = await drawn({ graph: { parts: [{ ...part('S', 'source', 'table'), label: long, title: long }], lines: [], sharedDimensions: 0 } });
+  const [label] = textsOf(page.box('S'));
+  assert.match(label, /^a_name_.*\u2026$/);
+  assert.equal(page.inputs[0].nodes[0].width, 320);
+  assert.equal(tooltipOf(page.box('S')), long);
+});
+
+test('graph view: a box shows its findings by the most severe one, and the status line counts them', async () => {
+  const page = await drawn({
+    findings: {
+      J: [{ severity: 'warning', text: 'HANA-PERF-101: slow' }, { severity: 'error', text: 'HANA-LINT-102: missing' }],
+      P: [{ severity: 'information', text: 'HANA-PERF-108: note' }],
+      '': [{ severity: 'warning', text: 'HANA-LINT-104: no output' }],
+    },
+  });
+  const mark = page.box('J').querySelector('.finding')!;
+  assert.equal(mark.getAttribute('class'), 'finding error');
+  assert.deepEqual(textsOf(mark), ['\u00d7 2']);
+  assert.equal(tooltipOf(page.box('J')), 'J\njoin\n! HANA-PERF-101: slow\n\u00d7 HANA-LINT-102: missing');
+  assert.match(page.box('J').getAttribute('aria-label')!, /warning: HANA-PERF-101: slow, error: HANA-LINT-102: missing$/);
+  assert.deepEqual(textsOf(page.box('P').querySelector('.finding')!), ['i 1']);
+  assert.equal(page.box('S').querySelector('.finding'), null);
+  assert.equal(page.byId('status').textContent, '2 nodes, 1 data source \u00b7 1 error, 2 warnings, 1 note');
+  // no box has the finding of the file
+  assert.equal(page.byId('status').title, 'HANA-LINT-104: no output');
+});
+
+test('graph view: the status line says how many shared dimensions the graph leaves out', async () => {
+  const page = await drawn({ graph: { ...MESSAGE.graph, sharedDimensions: 2 }, findings: { J: [{ severity: 'error', text: 'x' }] } });
+  assert.equal(page.byId('status').textContent, '2 nodes, 1 data source \u00b7 2 shared dimensions not shown \u00b7 1 error');
+  await page.send({ ...MESSAGE, graph: { ...MESSAGE.graph, sharedDimensions: 1 } });
+  assert.equal(page.byId('status').textContent, '2 nodes, 1 data source \u00b7 1 shared dimension not shown');
+});
+
+test('graph view: a click shows the element of a box or a line, a double-click opens it once', async () => {
+  const page = await drawn();
+  page.posted.length = 0;
+  page.box('J').querySelector('.node-title')!.send('click', { detail: 1 });
+  page.line('l3').querySelector('.edge-hit')!.send('click', { detail: 1 });
+  page.byId('svg').send('click', { detail: 1 });
+  assert.deepEqual(plain(page.posted), [{ type: 'open', id: 'J', preview: true }, { type: 'open', id: 'l3', preview: true }]);
+  page.posted.length = 0;
+  const title = page.box('P').querySelector('.node-title')!;
+  title.send('click', { detail: 1 });
+  title.send('click', { detail: 2 });
+  title.send('dblclick', { detail: 2 });
+  assert.deepEqual(plain(page.posted), [{ type: 'open', id: 'P', preview: true }, { type: 'open', id: 'P', preview: false }]);
+});
+
+test('graph view: a drag pans and opens nothing; a press that hardly moves is a click', async () => {
+  const page = await drawn();
+  const before = page.transform();
+  page.posted.length = 0;
+  const title = page.box('J').querySelector('.node-title')!;
+  const press = (dx: number): void => {
+    title.send('pointerdown', { clientX: 100, clientY: 100 });
+    title.send('mousedown', { detail: 1 });
+    title.send('pointermove', { clientX: 100 + dx, clientY: 100 });
+    title.send('pointerup', { clientX: 100 + dx, clientY: 100 });
+    title.send('click', { detail: 1 });
+  };
+  press(40);
+  assert.deepEqual(plain(page.posted), []);
+  assert.notEqual(page.transform(), before);
+  press(2);
+  assert.deepEqual(plain(page.posted), [{ type: 'open', id: 'J', preview: true }]);
+});
+
+test('graph view: the keys move between boxes, show, open, zoom and fit', async () => {
+  const page = await drawn();
+  page.posted.length = 0;
+  // the first arrow goes to the semantics node
+  assert.ok(page.key('ArrowDown'));
+  assert.equal(page.focused(), 'semantics');
+  page.key('ArrowDown');
+  assert.equal(page.focused(), 'J');
+  page.key('ArrowDown');
+  assert.ok(['P', 'X'].includes(page.focused()!));
+  page.key('ArrowLeft');
+  assert.equal(page.focused(), 'P');
+  page.key(' ');
+  page.key('Enter');
+  assert.deepEqual(plain(page.posted), [{ type: 'open', id: 'P', preview: true }, { type: 'open', id: 'P', preview: false }]);
+  const fitted = page.transform();
+  page.key('+');
+  assert.notEqual(page.transform(), fitted);
+  page.key('0');
+  assert.equal(page.transform(), fitted);
+  // the shortcuts of VS Code and other keys stay with it
+  assert.equal(page.key('ArrowDown', { ctrlKey: true }), false);
+  assert.equal(page.key('x'), false);
+});
+
+test('graph view: marks the part at the cursor, starts the keys there, and pans to it only when it is outside', async () => {
+  const page = await drawn();
+  const before = page.transform();
+  await page.send({ type: 'current', id: 'P' });
+  assert.equal(page.box('P').getAttribute('aria-current'), 'true');
+  assert.ok(page.box('P').classList.contains('current'));
+  assert.equal(page.transform(), before);
+  page.key('ArrowUp');
+  assert.equal(page.focused(), 'P');
+  await page.send({ type: 'current', id: 'J' });
+  assert.equal(page.byId('nodes').querySelectorAll('.current').length, 1);
+
+  // zoomed in on the top left corner, the data source is outside
+  for (let i = 0; i < 12; i++) page.byId('canvas').send('wheel', { deltaY: -200, clientX: 0, clientY: 0 });
+  const zoomed = page.transform();
+  await page.send({ type: 'current', id: 'S' });
+  assert.notEqual(page.transform(), zoomed);
+
+  await page.send({ type: 'current' });
+  assert.equal(page.byId('nodes').querySelectorAll('.current').length, 0);
+  assert.equal(page.box('S').getAttribute('aria-current'), null);
+});
+
+test('graph view: an update keeps the mark and the focus, and fits the graph until the user moves it', async () => {
+  const page = await drawn();
+  await page.send({ type: 'current', id: 'P' });
+  page.key('ArrowUp');
+  const fitted = page.transform();
+  page.resize(400, 300);
+  assert.notEqual(page.transform(), fitted, 'a smaller panel fits the graph again');
+  page.resize(800, 600);
+  await page.send(MESSAGE);
+  assert.equal(page.transform(), fitted);
+  assert.equal(page.focused(), 'P');
+  assert.ok(page.box('P').classList.contains('current'));
+
+  page.byId('zoom-in').send('click');
+  const zoomed = page.transform();
+  await page.send(MESSAGE);
+  page.resize(500, 400);
+  assert.equal(page.transform(), zoomed);
+  page.resize(800, 600);
+  page.byId('fit').send('click');
+  assert.equal(page.transform(), fitted);
+});
+
+test('graph view: a page that is shown again has the view the user left', async () => {
+  const page = await openPage({ state: { view: { x: 7, y: 8, k: 2 }, moved: true } });
+  await page.send(MESSAGE);
+  assert.equal(page.transform(), 'translate(7,8) scale(2)');
+});
+
+test('graph view: the last graph before an XML error is faded, with the reason in the status line', async () => {
+  const page = await drawn({ stale: true, note: 'XML error in line 4: this is the last graph before it' });
+  assert.ok(page.byId('svg').classList.contains('stale'));
+  assert.equal(page.byId('status').textContent, 'XML error in line 4: this is the last graph before it \u00b7 2 nodes, 1 data source');
+  await page.send(MESSAGE);
+  assert.equal(page.byId('svg').classList.contains('stale'), false);
+  await page.send({ type: 'graph', graph: { parts: [], lines: [], sharedDimensions: 0 }, findings: {}, stale: false, note: 'Nothing to show' });
+  assert.equal(page.byId('nodes').children.length, 0);
+  assert.equal(page.byId('status').textContent, 'Nothing to show');
+});
+
+test('graph view: says so when the layout script did not load', async () => {
+  const page = await openPage({ bundle: false });
+  await page.send(MESSAGE);
+  assert.equal(page.byId('status').textContent, 'The layout script did not load.');
+});

@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Calculation:scenario xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:Calculation="http://www.sap.com/ndb/BiModelCalculation.ecore" schemaVersion="2.3" id="harbour::BERTHS" applyPrivilegeType="NONE" dataCategory="CUBE">
+  <dataSources>
+    <DataSource id="SHIPS" type="DATA_BASE_TABLE">
+      <resourceUri>harbour::SHIPS</resourceUri>
+    </DataSource>
+    <DataSource id="STAYS" type="DATA_BASE_TABLE">
+      <resourceUri>harbour::STAYS</resourceUri>
+    </DataSource>
+    <DataSource id="FEES" type="DATA_BASE_TABLE">
+      <resourceUri>harbour::FEES</resourceUri>
+    </DataSource>
+  </dataSources>
+  <calculationViews>
+    <calculationView xsi:type="Calculation:ProjectionView" id="ships_in_port">
+      <input node="#SHIPS"/>
+    </calculationView>
+    <calculationView xsi:type="Calculation:ProjectionView" id="stays_open">
+      <input node="#STAYS"/>
+    </calculationView>
+    <calculationView xsi:type="Calculation:JoinView" id="berths">
+      <input node="#ships_in_port"/>
+      <input node="#stays_open"/>
+      <input node="#FEES"/>
+    </calculationView>
+    <calculationView xsi:type="Calculation:AggregationView" id="fees_per_ship">
+      <input node="#berths"/>
+    </calculationView>
+  </calculationViews>
+  <logicalModel id="fees_per_ship"/>
+  <layout>
+    <shapes>
+      <shape expanded="true" modelObjectName="Output" modelObjectNameSpace="MeasureGroup">
+        <upperLeftCorner x="-12.5" y="40"/>
+        <rectangleSize height="0" width="0"/>
+      </shape>
+      <shape expanded="true" modelObjectName="fees_per_ship" modelObjectNameSpace="CalculationView">
+        <upperLeftCorner x="-12.5" y="130"/>
+        <rectangleSize height="-1" width="-1"/>
+      </shape>
+      <shape expanded="true" modelObjectName="berths" modelObjectNameSpace="CalculationView">
+        <upperLeftCorner x="-12.5" y="215"/>
+        <rectangleSize height="-1" width="-1"/>
+      </shape>
+      <shape expanded="true" modelObjectName="ships_in_port" modelObjectNameSpace="CalculationView">
+        <upperLeftCorner x="-130" y="320"/>
+        <rectangleSize height="-1" width="-1"/>
+      </shape>
+      <shape expanded="true" modelObjectName="stays_open" modelObjectNameSpace="CalculationView">
+        <upperLeftCorner x="70" y="320"/>
+        <rectangleSize height="-1" width="-1"/>
+      </shape>
+      <shape expanded="true" modelObjectName="ships_in_port" modelObjectNameSpace="berths">
+        <upperLeftCorner x="30" y="15"/>
+      </shape>
+      <shape expanded="true" modelObjectName="stays_open" modelObjectNameSpace="berths">
+        <upperLeftCorner x="400" y="15"/>
+      </shape>
+      <shape expanded="true" modelObjectName="FEES" modelObjectNameSpace="berths">
+        <upperLeftCorner x="400" y="200"/>
+      </shape>
+    </shapes>
+  </layout>
+</Calculation:scenario>
