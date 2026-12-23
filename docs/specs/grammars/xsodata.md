@@ -239,3 +239,9 @@ integer_literal        := digit { digit } ;
 6. **Comment Preservation, Pragmas & Recovery:**
    - Preserve `//` and `/* ... */` comments in relative position and emit `hanasql-format off ... on` regions verbatim.
    - Recover gracefully from missing `;` or unclosed parentheses/braces without dropping tokens.
+
+---
+
+## 7. Checks
+
+`diagnostics/odata-rules.md` (`HANA-LINT-701` – `704`): the columns of an entity set, an association and a link table against the workspace index, the lengths of the column lists that an association joins, key columns without a property, and a second property list.

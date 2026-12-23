@@ -840,6 +840,8 @@ A name reaches a column only when no alias or column list renames it on the way:
 
 A data file whose first line is not known (`tabledata-rules.md` §2.4), or whose name several files may have, is not read. The features do not start in a data file: it has no language of the extension.
 
+**Damaged OData services.** The names of a list that is not closed count, too. An entry whose `;` is missing is read up to where the next one seems to start (`odata-rules.md` §2.3). The checks of these names against the index are `odata-rules.md`.
+
 **OData properties.** `[XSC]` `[XSA]` An entity set has a property for each column of its object that `with` and `without` keep, with the column's name, and the service language gives a property no other name. So a rename of such a column changes the property that the clients of the service read. When the rename has edits and a service of the files exposes the column (the object of an entity set, by the matching of references, and the lists of `with` and `without`), a warning notification says so. It names up to three services, and how many there are:
 
 ```text

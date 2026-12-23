@@ -10,6 +10,7 @@ import { analyzeConfiguration } from './configuration';
 import { analyzeHdiConfig } from './hdi-config';
 import { analyzeMigration } from './migrator';
 import { analyzeObjectFileName } from './object-name';
+import { analyzeODataService } from './odata';
 import { analyzeRolesAndGrants, analyzeXsodata } from './roles-grants';
 import { analyzeSqlScript } from './sqlscript';
 import { analyzeTableData } from './tabledata';
@@ -121,7 +122,7 @@ function analyzeSemantics(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
   }
 
   if (languageId === 'xsodata') {
-    return analyzeXsodata(ctx);
+    return [...analyzeXsodata(ctx), ...analyzeODataService(ctx)];
   }
 
   if (languageId === 'hdbtabledata') {

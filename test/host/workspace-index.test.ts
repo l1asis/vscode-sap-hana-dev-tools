@@ -418,6 +418,26 @@ test('an open .hdbtabledata follows its data file as it is created, changed and 
   fs.rmSync(fileUri(load).fsPath);
 });
 
+test('an open .xsodata follows the columns of its table as they change on disk', async () => {
+  const table = 'db/odata/PALLETS.hdbtable';
+  const service = 'db/odata/pallets.xsodata';
+  writeFile(table, 'COLUMN TABLE PALLETS (PALLET_ID INTEGER, WEIGHT DECIMAL(10, 2))\n');
+  writeFile(service, 'service { "PALLETS" keys ("PALLET_ID") concurrencytoken ("MASS"); }\n');
+  const findings = (): string[] =>
+    vscode.languages.getDiagnostics(fileUri(service)).filter((d) => String(d.code).startsWith('HANA-LINT-70')).map((d) => `${String(d.code)}: ${d.message}`);
+  await vscode.window.showTextDocument(fileUri(service));
+  await eventually(() => assert.deepEqual(findings(), ['HANA-LINT-701: Table "PALLETS" has no column "MASS".']));
+  writeFile(table, 'COLUMN TABLE PALLETS (PALLET_ID INTEGER, MASS DECIMAL(10, 2))\n');
+  await eventually(() => assert.deepEqual(findings(), []));
+  writeFile(table, 'COLUMN TABLE PALLETS (PALLET_NO INTEGER, MASS DECIMAL(10, 2))\n');
+  await eventually(() => assert.equal(findings().length, 1));
+  // without the table, nothing is certain
+  fs.rmSync(fileUri(table).fsPath);
+  await eventually(() => assert.deepEqual(findings(), []));
+  await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+  fs.rmSync(fileUri('db/odata').fsPath, { recursive: true });
+});
+
 /** The `HANA-LINT-410` messages of a document. */
 const callFindings = (doc: vscode.TextDocument): string[] =>
   vscode.languages

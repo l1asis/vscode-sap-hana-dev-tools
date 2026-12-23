@@ -9,8 +9,9 @@ import { CDS_LANGUAGES } from '../analyzer/cds-columns';
 import type { EmbeddedSql } from '../analyzer/embedded-sql';
 import { unescapeKvString } from '../analyzer/embedded-sql';
 import { findObjectProp } from '../analyzer/json-parser';
+import { objectsOfFile, readODataService, type ODataList, type ODataObject } from '../analyzer/odata';
 import { firstSelect } from '../analyzer/query-shape';
-import { baseNameOf, folderIsPackage, fullNameOf, normalizeNamePart, type IndexedObject, type ObjectReference, type SchemaIndex } from '../analyzer/schema-index';
+import { fullNameOf, normalizeNamePart, type IndexedObject, type ObjectReference, type SchemaIndex } from '../analyzer/schema-index';
 import { cdsPath } from '../analyzer/schema-relations';
 import { cdsClose, cdsName, closeOf, isCdsName, isName, lower, readName, splitTop, up } from '../analyzer/schema-tokens';
 import { sqlScriptSymbolsOf } from '../analyzer/sqlscript-rename';
@@ -22,7 +23,6 @@ import { cdsTokenize, type CdsToken } from '../formatter/cds';
 import { kvTokenize } from '../formatter/classic-kv';
 import { isKeyValueArtifact } from '../formatter/detect';
 import type { Token } from '../formatter/tokenizer';
-import { xsodataTokenize, type XsodataToken } from '../formatter/xsodata';
 import { findSqlStrings } from '../xsjs/sql-strings';
 import { SQL_INTELLISENSE_LANGUAGES } from './intellisense-core';
 import {
@@ -31,7 +31,6 @@ import {
   FILE,
   jsHost,
   readsAsSql,
-  REPOSITORY_FILE,
   sqlName,
   sqlStringsOf,
   stringName,
@@ -612,138 +611,44 @@ function tableImportColumns(text: string): NamedColumn[] {
   });
 }
 
-/** The objects of the file \`"<package>/<base><suffix>"\` of an OData service, those named after it first. */
-type FileObjects = (pkg: string, base: string, suffix: string) => ObjectReference[];
-
 /**
- * The column names of an OData service \`[XSC]\` \`[XSA]\` (grammars/xsodata.md §5): of an entity set the lists of \`with\`,
- * \`without\`, \`key\`, \`concurrencytoken\` / \`etag\` and the columns of \`aggregates\`; of an association the lists of its
- * ends, for the objects of their entity sets, and those of \`over\`, for the link table. Also the entity sets and the
- * columns of their \`with\` and \`without\`.
+ * The column names of an OData service `[XSC]` `[XSA]` (odata-rules.md §2.1): those of an entity set for its object, of the
+ * ends of an association for the objects of their entity sets, and of `over` for the link table. Also the entity sets
+ * and the columns of their `with` and `without`. Without `index`, an object that a file names is none.
  */
-function odataColumns(text: string, filesOf: FileObjects): { columns: NamedColumn[]; exposed: ExposedObject[] } {
-  const toks = xsodataTokenize(text).filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
-  const word = (t: XsodataToken | undefined): string => (t?.type === 'word' ? t.text.toLowerCase() : '');
-  const isString = (t: XsodataToken | undefined): t is XsodataToken => t?.type === 'string' && t.end - t.start >= 2 && text[t.end - 1] === '"';
+function odataColumns(text: string, index: SchemaIndex | undefined): { columns: NamedColumn[]; exposed: ExposedObject[] } {
+  const { entities, associations } = readODataService(text);
   const columns: NamedColumn[] = [];
-  const exposed: ExposedObject[] = [];
-
-  // the entries of the service, each up to its `;`
-  const service = toks.findIndex((t, i) => word(t) === 'service' && toks.slice(i + 1).some((n) => n.text === '{'));
-  if (service < 0) return { columns, exposed };
-  const entries: [number, number][] = [];
-  let from = toks.findIndex((t, k) => k > service && t.text === '{') + 1;
-  for (let i = from, depth = 0; i <= toks.length; i++) {
-    const x = toks[i]?.text;
-    if (x === '{') depth++;
-    else if (x === '}' && depth > 0) depth--;
-    else if (x === undefined || (depth === 0 && (x === ';' || x === '}'))) {
-      if (i > from) entries.push([from, i]);
-      if (x !== ';') break;
-      from = i + 1;
-    }
-  }
-
-  /** The `)` of the `(` at `k`, or `end`. */
-  const close = (k: number, end: number): number => {
-    for (let i = k, depth = 0; i < end; i++) {
-      if (toks[i].text === '(') depth++;
-      else if (toks[i].text === ')' && --depth === 0) return i;
-    }
-    return end;
+  const add = (refs: readonly ObjectReference[], list: ODataList | undefined): void => {
+    for (const t of list?.columns ?? []) columns.push(...named(text, refs, t));
   };
-  /** The strings of the list \`(\` at `k` ... \`)\`; none when no list starts there. */
-  const list = (k: number, end: number): XsodataToken[] => {
-    if (toks[k]?.text !== '(') return [];
-    const to = close(k, end);
-    return toks.slice(k + 1, to).filter((t, i, all) => isString(t) && (i === 0 || all[i - 1].text === ','));
+  const refsOf = (o: ODataObject): readonly ObjectReference[] => {
+    if (o.kind === 'name') return [o.ref];
+    if (!index) return [];
+    const { named: own, all } = objectsOfFile(index, o);
+    return (own.length > 0 ? own : all).map((hit) => referenceTo(hit, index));
   };
-  const add = (refs: readonly ObjectReference[], strings: readonly XsodataToken[]): void => {
-    for (const t of strings) columns.push(...named(text, refs, t));
-  };
-  /** The object at `k`, the name that its entity set has without `as`, and the index after it. */
-  const object = (k: number): { refs: ObjectReference[]; set: string; next: number } | undefined => {
-    const schema = isString(toks[k]) && toks[k + 1]?.text === '.' && isString(toks[k + 2]) ? toks[k] : undefined;
-    const t = schema ? toks[k + 2] : toks[k];
-    if (!isString(t)) return undefined;
-    const name = decoded(text, t);
-    if (!name) return undefined;
-    const next = schema ? k + 3 : k + 1;
-    const file = schema || name.includes('::') ? null : REPOSITORY_FILE.exec(name);
-    if (file) return { refs: filesOf(file[1], file[2], file[3]), set: file[2], next };
-    if (!schema && name.includes('/')) return undefined;
-    const at = name.lastIndexOf('::');
-    return { refs: [{ ...(schema ? { schema: decoded(text, schema) } : {}), name }], set: at >= 0 ? name.slice(at + 2) : name, next };
-  };
-
   const sets = new Map<string, readonly ObjectReference[]>();
-  const associations = entries.filter(([a]) => word(toks[a]) === 'association');
-  for (const [a, b] of entries) {
-    if (word(toks[a]) === 'association') continue;
-    const o = object(word(toks[a]) === 'entity' ? a + 1 : a);
-    if (!o) continue;
-    let i = o.next;
-    let set = o.set;
-    if (word(toks[i]) === 'as' && isString(toks[i + 1])) {
-      set = decoded(text, toks[i + 1]);
-      i += 2;
-    }
-    sets.set(set, o.refs);
-    const kept: { with?: string[]; without?: string[] } = {};
-    for (; i < b; i++) {
-      const w = word(toks[i]);
-      if (toks[i].text === '(') i = close(i, b);
-      else if (w === 'with' || w === 'without' || w === 'key' || w === 'keys' || w === 'concurrencytoken' || w === 'etag') {
-        // `keys generate local "<column>"` adds a column: no list
-        const strings = list(i + 1, b);
-        add(o.refs, strings);
-        if (w === 'with') kept.with = strings.map((t) => decoded(text, t));
-        else if (w === 'without') kept.without = strings.map((t) => decoded(text, t));
-        if (toks[i + 1]?.text === '(') i = close(i + 1, b);
-      } else if (w === 'aggregates') {
-        // `aggregates always (SUM of "<column>", ...)`
-        const open = word(toks[i + 1]) === 'always' ? i + 2 : i + 1;
-        if (toks[open]?.text !== '(') continue;
-        const to = close(open, b);
-        for (let x = open + 1; x < to; x++) if (word(toks[x]) === 'of' && isString(toks[x + 1])) add(o.refs, [toks[x + 1]]);
-        i = to;
-      }
-    }
-    exposed.push({ refs: o.refs, ...kept });
-  }
-  for (const [a, b] of associations) {
-    const over = toks.findIndex((t, i) => i > a && i < b && word(t) === 'over');
-    const ends = over < 0 ? b : over;
-    // `principal "<entity set>" ("<column>", ...)`
-    for (let i = a + 1; i < ends; i++) {
-      const w = word(toks[i]);
-      if ((w === 'principal' || w === 'dependent') && isString(toks[i + 1])) add(sets.get(decoded(text, toks[i + 1])) ?? [], list(i + 2, ends));
-    }
-    const link = over < 0 ? undefined : object(over + 1);
-    if (!link) continue;
-    // `over "<link table>" principal ("<column>") dependent ("<column>")`
-    for (let i = link.next; i < b; i++) {
-      const w = word(toks[i]);
-      if ((w === 'principal' || w === 'dependent') && toks[i + 1]?.text === '(') add(link.refs, list(i + 1, b));
-    }
+  const exposed = entities.map((e): ExposedObject => {
+    const refs = refsOf(e.object);
+    sets.set(e.set, refs);
+    for (const list of e.lists) add(refs, list);
+    const kept = (place: ODataList['place']): string[] | undefined => e.lists.filter((l) => l.place === place).pop()?.columns.map((c) => c.name);
+    const [only, without] = [kept('with'), kept('without')];
+    return { refs, ...(only ? { with: only } : {}), ...(without ? { without } : {}) };
+  });
+  for (const { ends, over } of associations) {
+    for (const end of [ends.principal, ends.dependent]) if (end) add(sets.get(end.set) ?? [], end.list);
+    if (over) for (const list of over.lists) add(refsOf(over.object), list);
   }
   return { columns, exposed };
-}
-
-/** The objects of the file that an OData service names: the objects of the index in the file, those named after it. */
-function fileObjects(index: SchemaIndex): FileObjects {
-  return (pkg, base, suffix) => {
-    const objects = index.objects().filter((o) => baseNameOf(o.path) === base && o.path.slice(o.path.lastIndexOf('/') + 1 + base.length) === suffix && folderIsPackage(pkg, o.path));
-    const own = objects.filter((o) => o.name.slice(Math.max(o.name.lastIndexOf(':'), o.name.lastIndexOf('.')) + 1).toUpperCase() === base.toUpperCase());
-    return (own.length > 0 ? own : objects).map((o) => referenceTo(o, index));
-  };
 }
 
 /** The column names of a file of table data, a table import or an OData service; no objects of files without `index`. */
 function consumerColumns({ text, languageId }: SiteFile, index?: SchemaIndex): { columns: NamedColumn[]; exposed: ExposedObject[] } {
   if (languageId === 'hdbtabledata') return { columns: tableDataColumns(text), exposed: [] };
   if (languageId === 'hdbti') return { columns: tableImportColumns(text), exposed: [] };
-  return odataColumns(text, index ? fileObjects(index) : () => []);
+  return odataColumns(text, index);
 }
 
 /** The places of the column names of table data, table imports and OData services, without their quotes. */

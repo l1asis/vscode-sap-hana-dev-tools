@@ -10,6 +10,7 @@ import { unescapeKvString, unescapeSqlLiterals, type EmbeddedSql } from '../anal
 import { SYS_FUNCTIONS } from '../analyzer/function-signatures';
 import { findObjectProp, parseJsonAst, type JsonAstNode, type JsonObjectNode, type JsonPrimitiveNode } from '../analyzer/json-parser';
 import { extractSchemaContent } from '../analyzer/schema-extract';
+import { REPOSITORY_FILE } from '../analyzer/odata';
 import { normalizeNamePart, REPOSITORY_SCHEMA, type FileSchemaContent, type IndexedObject, type ObjectReference } from '../analyzer/schema-index';
 import { cdsPath } from '../analyzer/schema-relations';
 import { cdsName, cdsSkipAnnotation, closeOf, isCdsName, isName, libraryMember, lower, readName, splitTop, up } from '../analyzer/schema-tokens';
@@ -701,8 +702,6 @@ function analyticPrivilegeSites({ text }: SiteFile, out: ObjectSite[]): void {
 
 // ---- OData services `[XSC]` `[XSA]` --------------------------------------------------------------------------------
 
-/** `"<package>/<file>.<suffix>"`: a file of the repository. */
-export const REPOSITORY_FILE = /^(.+)\/([^/]+)(\.[^./]+)$/;
 /** `"<package>:<file>.xsjslib::<function>"`: an XSJS exit, no procedure. */
 const XSJS_EXIT = /(?:^|[^:]):(?!:)/;
 const EVENT_TYPES: ReadonlySet<string> = new Set(['before', 'after', 'precommit', 'postcommit', 'for']);

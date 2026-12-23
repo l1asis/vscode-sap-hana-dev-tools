@@ -10,6 +10,7 @@ import type { SchemaIndex } from './schema-index';
 import { hasBuildPlugin, HDI_CONFIG_NAME } from './hdi-config';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
 import { normalizeSqlScriptName } from './sqlscript-symbols';
+import { odataNames } from './odata';
 import { COMPLETENESS_NAME, tableDataNames } from './tabledata';
 import type { AnalyzerDiagnostic, AnalyzerOptions } from './types';
 import { namePartDistance } from './typo';
@@ -36,8 +37,9 @@ export interface WorkspaceFileAnalysis {
  * The names a text may read from the index (workspace-index.md §4.4): the last name part of every name it writes, after
  * the last `::` and normalized (§3.1), and both parts of a library member call (`lib:member`). A call, a table type, a
  * table or view of a query and a function are all among them. The query of a view counts too, for a Classic view the SQL
- * in its string. An `.hdbtabledata` reads its targets, its data files and `*` (tabledata-rules.md §5). `undefined` for a
- * language outside `SQLSCRIPT_ANALYZER_LANGUAGES`, the views and `.hdbtabledata`.
+ * in its string. An `.hdbtabledata` reads its targets, its data files and `*` (tabledata-rules.md §5), an `.xsodata` the
+ * objects of its entity sets and link tables (odata-rules.md §4). `undefined` for a language outside
+ * `SQLSCRIPT_ANALYZER_LANGUAGES`, the views, `.hdbtabledata` and `.xsodata`.
  */
 export function indexNames(text: string, languageId: string, filePath?: string): ReadonlySet<string> | undefined {
   const names = textNames(text, languageId);
@@ -46,6 +48,7 @@ export function indexNames(text: string, languageId: string, filePath?: string):
 
 function textNames(text: string, languageId: string): ReadonlySet<string> | undefined {
   if (languageId === 'hdbtabledata') return tableDataNames(text);
+  if (languageId === 'xsodata') return odataNames(text);
   if (!SQLSCRIPT_ANALYZER_LANGUAGES.has(languageId) && languageId !== 'hdbview') return undefined;
   const out = new Set<string>();
   const embedded = languageId === 'hdbview' ? classicKvEmbeddedSql(languageId, text).map((e) => e.sql) : [];

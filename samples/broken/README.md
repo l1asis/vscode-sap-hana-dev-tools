@@ -85,6 +85,16 @@ When you change a rule's behavior, update the row in the same PR. Rows are group
 | :--- | :--- | :--- | :--- |
 | [`orders_import.hdbprocedure`](naming/orders_import.hdbprocedure) | `HANA-LINT-301` | warning | `Rename file to 'IMPORT_ORDERS.hdbprocedure'`<br>`Rename object to 'orders_import'` |
 
+### `odata/`
+
+| File | Rule | Severity | QuickFixes |
+| :--- | :--- | :--- | :--- |
+| [`PARCELS.hdbtable`](odata/PARCELS.hdbtable) | — | — | — |
+| [`depot.xsodata`](odata/depot.xsodata) | `HANA-LINT-701` | error | `Change to "STATUS"` |
+| [`depot.xsodata`](odata/depot.xsodata) | `HANA-LINT-702` | error | — |
+| [`depot.xsodata`](odata/depot.xsodata) | `HANA-LINT-703` | warning | `Add "PARCEL_ID" to with` |
+| [`depot.xsodata`](odata/depot.xsodata) | `HANA-LINT-704` | error | — |
+
 ### `performance/`
 
 | File | Rule | Severity | QuickFixes |
