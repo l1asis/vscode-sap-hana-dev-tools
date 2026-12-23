@@ -1,7 +1,7 @@
 /**
  * Go to Definition, hover and completion of the database objects that artifact files name `[XSC]` `[XSA]` `[HDI]`
  * `[CLOUD]`: CDS models, calculation, attribute and analytic views, synonyms and their configurations, grants, roles, OData services, table
- * imports and analytic privileges. The names are those that Find All References reads (`object-sites.ts`), matched as
+ * imports, analytic privileges and flowgraphs. The names are those that Find All References reads (`object-sites.ts`), matched as
  * it matches them (`object-references.ts`). Pure: no `vscode` import.
  * Spec: docs/specs/diagnostics/workspace-index.md §6.12.
  */
@@ -37,6 +37,7 @@ export const ARTIFACT_OBJECT_LANGUAGES: readonly string[] = [
   'hdbti',
   'hdbanalyticprivilege',
   'analyticprivilege',
+  'hdbflowgraph',
 ];
 
 const LANGUAGES: ReadonlySet<string> = new Set(ARTIFACT_OBJECT_LANGUAGES);

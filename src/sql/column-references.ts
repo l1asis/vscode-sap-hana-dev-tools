@@ -16,6 +16,7 @@ import { columnNameAt, readColumnSites, type ColumnDefinitionSite, type ColumnSi
 import { SQL_INTELLISENSE_LANGUAGES } from './intellisense-core';
 import type { ObjectReferences, ReferenceLocation, RenameEdit, Verdict, WorkspaceRenameResult } from './object-references';
 import type { NewName, SiteEdit, SiteFile, SiteRange, WrittenName } from './object-sites';
+import { pathList, wholeWord } from './unread';
 import { WorkspaceTargets, type WorkspaceTarget } from './workspace-intellisense';
 
 export const COLUMN_MESSAGES = {
@@ -27,16 +28,13 @@ export const COLUMN_MESSAGES = {
   contains: (name: string): string => `'${name}' can't contain '.'.`,
   empty: 'The new name is empty.',
   misread: (name: string, line: number, path: string): string => `'${name}' would change how line ${line} of ${path} is read.`,
-  unread: (name: string, paths: readonly string[]): string => {
-    const shown = paths.length > 3 ? `${paths.slice(0, 3).join(', ')}, and ${paths.length - 3} more` : paths.join(', ');
-    return `'${name}' stays in ${paths.length} ${paths.length === 1 ? 'file' : 'files'} that the rename doesn't read: ${shown}.`;
-  },
+  unread: (name: string, paths: readonly string[]): string =>
+    `'${name}' stays in ${paths.length} ${paths.length === 1 ? 'file' : 'files'} that the rename doesn't read: ${pathList(paths)}.`,
   index: 'Renaming columns needs the workspace index.',
   header: (name: string, path: string): string => `'${name}' can't be written in the header of ${path}, whose fields have no quotes.`,
   property: (name: string, next: string, paths: readonly string[]): string => {
     if (paths.length === 1) return `'${name}' is a property of the OData service ${paths[0]}. Its clients read '${next}' after the rename.`;
-    const shown = paths.length > 3 ? `${paths.slice(0, 3).join(', ')}, and ${paths.length - 3} more` : paths.join(', ');
-    return `'${name}' is a property of ${paths.length} OData services: ${shown}. Their clients read '${next}' after the rename.`;
+    return `'${name}' is a property of ${paths.length} OData services: ${pathList(paths)}. Their clients read '${next}' after the rename.`;
   },
 } as const;
 
@@ -409,8 +407,7 @@ export class ColumnReferences {
    * case, as these files write a column (§8.10 columns, not read).
    */
   unread(target: ColumnTarget, files: readonly SiteFile[]): string[] {
-    const name = target.column.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const word = new RegExp(`(?<![\\w#$])${name}(?![\\w#$])`);
+    const word = wholeWord(target.column);
     return files.filter((f) => UNREAD.has(f.languageId) && word.test(f.text)).map((f) => f.path);
   }
 
