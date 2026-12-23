@@ -18,12 +18,19 @@ export interface CalculationViewObjectName {
   readonly end: number;
 }
 
+/** The top left corner that the modeler saved for a part of the graph, in its pixels (§10). */
+export interface CalculationViewPlace {
+  readonly x: number;
+  readonly y: number;
+}
+
 export interface CalculationViewDataSource {
   readonly kind: 'dataSource';
   /** `''` when the element has none. */
   readonly id: string;
   readonly element: XmlElementNode;
   readonly objects: readonly CalculationViewObjectName[];
+  readonly place?: CalculationViewPlace;
 }
 
 export interface CalculationViewNode {
@@ -34,6 +41,7 @@ export interface CalculationViewNode {
   readonly type: string;
   readonly element: XmlElementNode;
   readonly inputs: readonly CalculationViewInput[];
+  readonly place?: CalculationViewPlace;
 }
 
 /** The edge from a node to one of its inputs. */
@@ -54,7 +62,7 @@ export interface CalculationViewModel {
   readonly dataSources: readonly CalculationViewDataSource[];
   readonly nodes: readonly CalculationViewNode[];
   /** The semantics node: `<logicalModel>`. */
-  readonly semantics?: { readonly id: string; readonly element: XmlElementNode };
+  readonly semantics?: { readonly id: string; readonly element: XmlElementNode; readonly place?: CalculationViewPlace };
   /** The node that the semantics node reads. */
   readonly output?: CalculationViewNode;
   /** Every object name of the file, also those outside the data sources. */
@@ -98,10 +106,30 @@ function objectNameOf(text: string, element: XmlElementNode): CalculationViewObj
   return { kind: 'resourceUri', element, name, ...(target ? { target } : {}), start, end };
 }
 
+/** The places of the `<layout>` block, by the namespace and the name of the shape (§10). */
+function placesOf(root: XmlElementNode): (namespace: string, name: string) => { place?: CalculationViewPlace } {
+  const places = new Map<string, CalculationViewPlace>();
+  const children = (elements: readonly XmlElementNode[], tagName: string): XmlElementNode[] =>
+    elements.flatMap((e) => e.children.filter((c) => c.tagName === tagName));
+  for (const shape of children(children(children([root], 'layout'), 'shapes'), 'shape')) {
+    const corner = children([shape], 'upperLeftCorner')[0]?.attrMap;
+    const at = (name: string): number => Number(corner?.get(name)?.value.trim() || NaN);
+    const place = { x: at('x'), y: at('y') };
+    const key = JSON.stringify([shape.attrMap.get('modelObjectNameSpace')?.value, shape.attrMap.get('modelObjectName')?.value]);
+    if (Number.isFinite(place.x) && Number.isFinite(place.y) && !places.has(key)) places.set(key, place);
+  }
+  return (namespace, name) => {
+    const place = places.get(JSON.stringify([namespace, name]));
+    return place ? { place } : {};
+  };
+}
+
 /** Reads the XML `text`. Damaged XML gives what the parser recovers (§8.4). */
 export function readCalculationView(text: string): CalculationViewModel {
   const { roots, errors } = parseXmlTree(text);
   const root = roots.find((r) => r.tagName === 'Calculation:scenario' || r.tagName === 'scenario');
+
+  const placeOf = root ? placesOf(root) : () => ({});
 
   const objectNames: CalculationViewObjectName[] = [];
   const dataSources: (CalculationViewDataSource & { readonly objects: CalculationViewObjectName[] })[] = [];
@@ -117,7 +145,8 @@ export function readCalculationView(text: string): CalculationViewModel {
     } else if (inRoot) {
       if (element.tagName === 'DataSource' || element.tagName === 'Calculation:DataSource') {
         objects = [];
-        dataSources.push({ kind: 'dataSource', id: idOf(element), element, objects });
+        const id = idOf(element);
+        dataSources.push({ kind: 'dataSource', id, element, objects, ...placeOf('DataSource', id) });
       } else if (element.tagName === 'calculationView') nodeElements.push(element);
       else if (element.tagName === 'logicalModel') model ??= element;
     }
@@ -133,6 +162,7 @@ export function readCalculationView(text: string): CalculationViewModel {
     type: element.attrMap.get('xsi:type')?.value ?? '',
     element,
     inputs: [] as CalculationViewInput[],
+    ...placeOf('CalculationView', idOf(element)),
   }));
   for (const part of [...dataSources, ...nodes]) {
     if (part.id) byId.set(part.id, [...(byId.get(part.id) ?? []), part]);
@@ -145,7 +175,7 @@ export function readCalculationView(text: string): CalculationViewModel {
     }
   }
 
-  const semantics = model && { id: idOf(model), element: model };
+  const semantics = model && { id: idOf(model), element: model, ...placeOf('MeasureGroup', 'Output') };
   const output = semantics?.id ? nodes.find((n) => n.id === semantics.id) : undefined;
   return { errors, roots, ...(root ? { root } : {}), dataSources, nodes, ...(semantics ? { semantics } : {}), ...(output ? { output } : {}), objectNames };
 }
