@@ -4,7 +4,6 @@
     xmlns:Calculation="http://www.sap.com/ndb/BiModelCalculation.ecore"
     schemaVersion="2.3"
     id="CV_ORDER_STAR"
-    outputViewType="Aggregation"
     dataCategory="CUBE"
     applyPrivilegeType="SQL_ANALYTIC_PRIVILEGE"
     defaultClient="$$client$$">
@@ -15,9 +14,6 @@
     </DataSource>
     <DataSource id="RETURN_LINES" type="DATA_BASE_TABLE">
       <columnObject schemaName="SHOP_DATA" columnObjectName="RETURN_LINES"/>
-    </DataSource>
-    <DataSource id="CV_SHOP" type="CALCULATION_VIEW">
-      <resourceUri>/app.shop.models/calculationviews/CV_SHOP</resourceUri>
     </DataSource>
   </dataSources>
   <calculationViews>
@@ -39,30 +35,37 @@
       </input>
       <joinAttribute name="LINE_ID"/>
     </calculationView>
-    <calculationView xsi:type="Calculation:StarJoinView" id="star_shop">
-      <viewAttributes>
-        <viewAttribute id="SHOP_ID"/>
-        <viewAttribute id="NET_PRICE" aggregationType="sum"/>
-      </viewAttributes>
-      <input node="#jn_lines">
-        <mapping xsi:type="Calculation:AttributeMapping" target="SHOP_ID" source="SHOP_ID"/>
-        <mapping xsi:type="Calculation:AttributeMapping" target="NET_PRICE" source="NET_PRICE"/>
-      </input>
-      <input node="#CV_SHOP">
-        <mapping xsi:type="Calculation:AttributeMapping" target="SHOP_ID" source="SHOP_ID"/>
-      </input>
-    </calculationView>
   </calculationViews>
-  <logicalModel id="star_shop">
+  <logicalModel id="jn_lines">
     <attributes>
-      <attribute id="SHOP_ID">
-        <keyMapping columnObjectName="star_shop" columnName="SHOP_ID"/>
+      <attribute id="LINE_ID" order="1">
+        <keyMapping columnObjectName="jn_lines" columnName="LINE_ID"/>
+      </attribute>
+      <attribute id="SHOP_ID$local">
+        <keyMapping columnObjectName="jn_lines" columnName="SHOP_ID"/>
       </attribute>
     </attributes>
     <baseMeasures>
-      <measure id="NET_PRICE" aggregationType="sum">
-        <measureMapping columnObjectName="star_shop" columnName="NET_PRICE"/>
+      <measure id="NET_PRICE" order="2" aggregationType="sum">
+        <measureMapping columnObjectName="jn_lines" columnName="NET_PRICE"/>
+      </measure>
+      <measure id="RETURNED_QTY" order="3" aggregationType="sum">
+        <measureMapping columnObjectName="jn_lines" columnName="RETURNED_QTY"/>
       </measure>
     </baseMeasures>
+    <sharedDimensions>
+      <logicalJoin associatedObjectUri="/app.shop.models/calculationviews/CV_SHOP">
+        <attributes>
+          <attributeRef>#SHOP_ID$local</attributeRef>
+        </attributes>
+        <associatedAttributeNames>
+          <attributeName>SHOP_ID</attributeName>
+        </associatedAttributeNames>
+        <properties joinOperator="Equal" joinType="referential" cardinality="CN_1"/>
+        <associatedAttributeFeatures>
+          <attributeReference attributeName="CITY" alias="SHOP_CITY"/>
+        </associatedAttributeFeatures>
+      </logicalJoin>
+    </sharedDimensions>
   </logicalModel>
 </Calculation:scenario>

@@ -249,7 +249,12 @@ test('damaged XML gives what it holds and never throws', () => {
 test('the sample views trace to their tables', () => {
   const sample = (file: string): Record<string, string> => trace(read(fs.readFileSync(path.join(REPO_ROOT, 'samples', file), 'utf8')).output);
   assert.deepEqual(sample('hdi/CV_SALES_PROJECTION.hdbcalculationview'), { CUST_ID: 'DS_ORDERS.CUST_ID', AMOUNT: 'DS_ORDERS.AMOUNT' });
-  assert.deepEqual(sample('xs-classic/CV_ORDER_STAR.calculationview'), { SHOP_ID: 'ORDER_LINES.SHOP_ID CV_SHOP.SHOP_ID', NET_PRICE: 'ORDER_LINES.NET_PRICE' });
+  assert.deepEqual(sample('xs-classic/CV_ORDER_STAR.calculationview'), {
+    LINE_ID: 'ORDER_LINES.LINE_ID RETURN_LINES.LINE_ID',
+    'SHOP_ID$local': 'ORDER_LINES.SHOP_ID',
+    NET_PRICE: 'ORDER_LINES.NET_PRICE',
+    RETURNED_QTY: 'RETURN_LINES.QTY',
+  });
 });
 
 test('an end without a source names the column that was looked for', () => {
