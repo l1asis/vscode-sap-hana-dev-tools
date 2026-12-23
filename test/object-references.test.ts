@@ -809,6 +809,7 @@ test('incomplete files give what they hold and do not throw', () => {
     'l.hdbtabledata': '{ "imports": [ { "target_table": "\\"ORDERS\\"" }, { "target_table": "ORDERS" } ] }',
     'm.hdbti': 'import = [ { table = "ORDERS"; schema = "S"; }, { hdbtable = "ORDERS"; } ];',
     'n.hdbanalyticprivilege': '<a><securedModels><modelUri>ORDERS</modelUri></securedModels></a>',
+    'p.analyticprivilege': '<a><securedModels><modelUri>/p/calculationviews/ORDERS</modelUri></securedModels><whereSql>A IN (SELECT A FROM &quot;ORDERS&quot;)</whereSql></a>',
     'o.hdbcalculationview': '<a><sharedDimensions><logicalJoin associatedObjectUri="ORDERS"/></sharedDimensions></a>',
   };
   for (const [path, text] of Object.entries(texts)) {
@@ -1148,6 +1149,70 @@ test('analytic privileges: secured models without wildcards', () => {
     'src/AP.hdbanalyticprivilege': privilege.replace('<modelUri>a::CV', '<modelUri>a::NEW'),
   });
   assert.equal(ws.prepare('src/AP.hdbanalyticprivilege: "true">a::C|V'), "This element can't be renamed.");
+});
+
+test('analytic privileges: the SQL of the condition', () => {
+  const privilege = (table: string): string =>
+    [
+      '<Privilege:analyticPrivilege id="a::AP" privilegeType="SQL_ANALYTIC_PRIVILEGE">',
+      '  <securedModels><modelUri useWildCards="true">%AREA%</modelUri></securedModels>',
+      `  <whereSql>"AREA" &lt;&gt; 'x' AND AREA IN (SELECT AREA FROM &quot;a::${table}&quot; WHERE UPPER(AREA) = SESSION_USER)</whereSql>`,
+      '</Privilege:analyticPrivilege>',
+    ].join('\n');
+  const table = 'COLUMN TABLE "a::AREAS" (AREA NVARCHAR(10))';
+  const ws = new Workspace({ 'src/AREAS.hdbtable': table, 'src/AP.hdbanalyticprivilege': privilege('AREAS') });
+  assert.deepEqual(ws.references('src/AREAS.hdbtable: "a::AR|EAS"', false), ['src/AP.hdbanalyticprivilege:3 &quot;a::AREAS&quot;']);
+  const { files, confirm } = ws.rename('src/AP.hdbanalyticprivilege: a::AR|EAS', 'REGIONS');
+  assert.deepEqual([files, confirm], [{ 'src/REGIONS.hdbtable': table.replace('AREAS', 'REGIONS'), 'src/AP.hdbanalyticprivilege': privilege('REGIONS') }, []]);
+});
+
+/** An analytic privilege of the repository that names the calculation view `view` in each of its places. */
+const classicPrivilege = (view: string): string =>
+  [
+    '<Privilege:analyticPrivilege id="CV" schemaVersion="1.1">',
+    '  <descriptions defaultDescription="CV"/>',
+    '  <securedModels allInformationModels="false">',
+    `    <modelUri>/demo.sales/calculationviews/${view}</modelUri>`,
+    '    <modelUri>/demo.other/calculationviews/CV</modelUri>',
+    '    <modelUri>/demo.sales/calculationviews/CV2</modelUri>',
+    '    <modelUri> /demo.sales/attributeviews/AT </modelUri>',
+    '  </securedModels>',
+    '  <restriction logicalOperator="AND">',
+    '    <filter attributeName="CV"/>',
+    '    <attributeName>CV</attributeName>',
+    `    <originInformationModelUri>/demo.sales/calculationviews/${view}</originInformationModelUri>`,
+    '  </restriction>',
+    '  <restriction><filter attributeName="A"/><dimensionUri>/demo.sales/attributeviews/AT</dimensionUri></restriction>',
+    `  <whereSql>CV IN (SELECT CV FROM &quot;_SYS_BIC&quot;.&quot;demo.sales/${view}&quot;)</whereSql>`,
+    '</Privilege:analyticPrivilege>',
+  ].join('\n');
+
+test('analytic privileges of the repository: the views of their paths and conditions [XSC]', () => {
+  const view = (id: string): string => `<Calculation:scenario id="${id}"></Calculation:scenario>`;
+  const privilege = 'demo/roles/AP.analyticprivilege';
+  const ws = new Workspace({
+    'demo/sales/CV.calculationview': view('CV'),
+    'demo/other/CV.calculationview': view('CV'),
+    'demo/sales/AT.attributeview': '<Dimension:dimension id="AT"/>',
+    [privilege]: classicPrivilege('CV'),
+    // a view of the same name in another package, and none of the name
+    'demo/roles/OTHER.analyticprivilege': '<Privilege:analyticPrivilege id="CV"><securedModels><modelUri>/demo.other/calculationviews/CV</modelUri></securedModels></Privilege:analyticPrivilege>',
+    'demo/roles/ALL.analyticprivilege': '<Privilege:analyticPrivilege id="ALL"><securedModels allInformationModels="true"/></Privilege:analyticPrivilege>',
+  });
+  assert.deepEqual(ws.references('demo/sales/CV.calculationview: "C|V"', false), [
+    `${privilege}:4 /demo.sales/calculationviews/CV`,
+    `${privilege}:12 /demo.sales/calculationviews/CV`,
+    `${privilege}:15 &quot;demo.sales/CV&quot;`,
+  ]);
+  assert.deepEqual(ws.references(`${privilege}: <dimensionUri>/demo.sales/attributeviews/A|T`, false), [`${privilege}:7 /demo.sales/attributeviews/AT`, `${privilege}:14 /demo.sales/attributeviews/AT`]);
+  for (const cursor of ['demo/sales/CV.calculationview: "C|V"', `${privilege}: <modelUri>/demo.sales/calculationviews/C|V`, `${privilege}: <originInformationModelUri>/demo.sales/calculationviews/C|V`]) {
+    assert.equal(ws.prepare(cursor), 'CV', cursor);
+    const { files, confirm } = ws.rename(cursor, 'CV_NEW');
+    assert.deepEqual([files, confirm], [{ 'demo/sales/CV_NEW.calculationview': view('CV_NEW'), [privilege]: classicPrivilege('CV_NEW') }, []], cursor);
+  }
+  assert.equal(ws.prepare(`${privilege}: /demo.sales/attributeviews/A|T`), "Attribute views can't be renamed yet.");
+  assert.equal(ws.prepare(`${privilege}: <attributeName>C|V`), "This element can't be renamed.");
+  assert.equal(ws.prepare(`${privilege}: /demo.sales/calculationviews/CV|2`), "No file of the workspace defines 'demo.sales/CV2'.");
 });
 
 // ---------------------------------------------------------------------------
