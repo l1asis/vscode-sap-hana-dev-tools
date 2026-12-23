@@ -8,12 +8,14 @@
 > Source: SAP HANA Modeling Guide for SAP HANA Studio, "Quick Reference: Information View Properties" § Analytic View Properties, § Attribute View Properties
 > Source: SAP HANA Modeling Guide for SAP HANA Studio, "Migrating an Object Type to a Different Object Type" … "Best Practice: Migrating an Object Type to a Different Object Type"
 > Source: SAP HANA Modeling Guide for SAP HANA Studio, "Working with SAP BW Models" … "BW Analysis Authorizations as Analytic Privileges"
+> Source: SAP-archive/cloud-hana-shine-sp8 @ 1faebe9000f8 (GitHub): its 9 `.attributeview` and 7 `.analyticview` files
+> Source: SAP-archive/cloud-hana-shine-opensap @ 4511e66d1e1d (GitHub): its 12 `.attributeview` and 3 `.analyticview` files
 
 In the citations below, *Developer Guide* is SAP HANA Developer Guide and *Modeling Guide* is SAP HANA Modeling Guide for SAP HANA Studio, both for SAP HANA Studio.
 
 Attribute and analytic views are the XS Classic information views that HDI no longer supports. The XS Advanced Migration Assistant replaces both with graphical calculation views. Grammar: `docs/specs/grammars/hana-xml.md`. Target format: `docs/specs/artifacts/calculationview-schema.md`. Migration rules: `docs/specs/diagnostics/migration-xsc-to-hdi.md` §2.6.
 
-**Provenance.** The SAP guides describe the model (elements, properties, constraints) but never prints the XML. The XML element and attribute names in §2–§3 are the SAP HANA Studio export format (`BiModelDimension.ecore`, `BiModelCube.ecore`). They are tagged **Studio** and must be checked against a real export before a validator depends on anything below the root element. Rows tagged **Guide** quote the reference.
+**Provenance.** The SAP guides describe the model (elements, properties, constraints) but never print the XML. The XML element and attribute names in §2–§3 are the SAP HANA Studio export format (`BiModelDimension.ecore`, `BiModelCube.ecore`), tagged **Studio**. The names and values of §2 are those of the 21 attribute views and 10 analytic views of the two cited SAP repositories. Rows tagged **Guide** rest on the guides.
 
 ---
 
@@ -28,7 +30,8 @@ Attribute and analytic views are the XS Classic information views that HDI no lo
 | **Minimum version** | SAP HANA 1.0 (XS Classic) | SAP HANA 1.0 (XS Classic) |
 | **Status** | Deprecated with XS Classic (SAP Note 2465027). Replaced by `.calculationview` / `.hdbcalculationview` with `dataCategory="DIMENSION"` | Deprecated with XS Classic. Replaced by `.calculationview` / `.hdbcalculationview` with `dataCategory="CUBE"` |
 | **Migration table** (Guide) | Repository Yes, HDI No, Same syntax No, Migratable Yes | Repository Yes, HDI No, Same syntax No, Migratable Yes |
-| **Formatter / analyzer** | not formatted; XML well-formedness checks (`hana-xml.md` §5) | not formatted; no checks yet |
+| **Formatter / analyzer** | not formatted; XML well-formedness checks (`hana-xml.md` §5) | as for `.attributeview` |
+| **Workspace index** | one view (`diagnostics/workspace-index.md` §2.16) | one view (`diagnostics/workspace-index.md` §2.16) |
 
 > **Guide** (Modeling Guide _Native HANA Models_): graphical calculation views supersede analytic and attribute views, and SAP asks to migrate the older two.
 
@@ -49,12 +52,16 @@ Attribute and analytic views are the XS Classic information views that HDI no lo
     defaultClient="$$client$$ | <client>"
     defaultLanguage="$$language$$"
     visibility="internal | reportingEnabled"
-    dimensionType="STANDARD | TIME">
+    dimensionType="Standard | Time">
   <descriptions defaultDescription="..."/>
+  <defaultSchema schemaName="SALES"/>
   <attributes>
     <attribute id="PRODUCT_ID" key="true" order="1" hidden="false">
       <descriptions defaultDescription="..."/>
       <keyMapping schemaName="SALES" columnObjectName="PRODUCTS" columnName="PRODUCT_ID"/>
+    </attribute>
+    <attribute id="PARENT_CATEGORY" order="3">
+      <keyMapping schemaName="SALES" columnObjectName="CATEGORIES" alias="PARENTS" columnName="NAME"/>
     </attribute>
   </attributes>
   <calculatedAttributes>
@@ -68,6 +75,9 @@ Attribute and analytic views are the XS Classic information views that HDI no lo
     <tableProxies>
       <tableProxy centralTable="true">
         <table schemaName="SALES" columnObjectName="PRODUCTS"/>
+      </tableProxy>
+      <tableProxy>
+        <table schemaName="SALES" columnObjectName="CATEGORIES" alias="PARENTS"/>
       </tableProxy>
     </tableProxies>
     <joins>
@@ -126,21 +136,52 @@ Attribute and analytic views are the XS Classic information views that HDI no lo
       </measure>
     </calculatedMeasures>
     <restrictedMeasures>
-      <measure id="AMOUNT_APJ" baseMeasure="AMOUNT" aggregationType="sum">
-        <restriction logicalOperator="AND">...</restriction>
+      <measure id="AMOUNT_APJ" baseMeasure="#AMOUNT">
+        <restriction logicalOperator="AND">
+          <filter xsi:type="Privilege:AttributeFilter" attributeName="REGION">...</filter>
+          <dimensionUri>/sales.models/attributeviews/AT_STORE</dimensionUri>
+        </restriction>
       </measure>
     </restrictedMeasures>
     <sharedDimensions>
       <logicalJoin associatedObjectUri="/sales.models/attributeviews/AT_PRODUCT">
         <attributes><attributeRef>#PRODUCT_ID</attributeRef></attributes>
         <associatedAttributeNames><attributeName>PRODUCT_ID</attributeName></associatedAttributeNames>
-        <properties joinOperator="Equal" joinType="referential | inner | leftOuter"/>
+        <properties joinOperator="Equal" joinType="referential | inner | leftOuter" cardinality="CN_1"/>
+        <associatedAttributeFeatures>
+          <attributeReference alias="PRODUCT_CITY" attributeName="CITY"/>
+        </associatedAttributeFeatures>
       </logicalJoin>
     </sharedDimensions>
     <layout>...</layout>
   </privateMeasureGroup>
 </Cube:cube>
 ```
+
+### 2.3 Object names and columns
+
+> **Code:** `src/analyzer/modeled-view-model.ts`, pure: `readModeledView(text, language)`.
+
+The reader gives the root element of the language, the element with the columns (the root, or `<privateMeasureGroup>`), the tables of the data foundation, the joined attribute views, and every object name of the file:
+
+| Name | Written in | Names |
+| :--- | :--- | :--- |
+| `columnObjectName` with `schemaName` | `table`, `leftTable`, `rightTable`, `keyMapping`, `measureMapping` | a table of the data foundation. The cited files always have a `schemaName` |
+| `associatedObjectUri` | `logicalJoin` | the joined attribute view, `/<package>/attributeviews/<view>` |
+| text | `dimensionUri` in a `restriction` | the attribute view whose attribute the filter restricts |
+| text | `resourceUri` | the object that a parameter is derived from, as in a calculation view (`artifacts/calculationview-schema.md` §7.2). The cited files have none |
+
+- **Every column names its table:** the mapping of a column repeats the name of the table, so a table has one name per column that is read from it.
+- **An alias is no object name:** `alias` stands beside `columnObjectName`, which stays the name of the table. The mappings and joins of the table repeat the alias.
+- **Names that match no form** of `artifacts/calculationview-schema.md` §8.3 give no object.
+
+**Columns of an analytic view.** Its own are those of `<attributes>`, `<calculatedAttributes>` and the three groups of measures. It also has the attributes of each joined attribute view, which its file lists only when it renames them:
+
+- `<associatedAttributeFeatures>` has an `attributeReference` per renamed attribute, with its `attributeName` in the attribute view and its `alias` in the analytic view. This is the XML of a star join (`artifacts/calculationview-schema.md` §12.1). The others keep their name: the calculation views of cloud-hana-shine-sp8 read such attributes from an analytic view by it.
+- `attributeRef` is the local join column with a `#`, and `attributeName` that of the attribute view. No `$local` marks the local one, as in a star join.
+- **One name twice:** the cited files leave the name of a join column to both sides, although names must be unique (C4). The local one is `hidden="true"` in some of them and visible in others.
+
+**Tests:** `test/modeled-view-model.test.ts`: each element that names an object, with its range; aliases; the root and the body of each language; the root of the other language; XML cut at every offset.
 
 ---
 
@@ -155,8 +196,8 @@ Attribute and analytic views are the XS Classic information views that HDI no lo
 | `applyPrivilegeType` | `Enum` | `ANALYTIC_PRIVILEGE` | `ANALYTIC_PRIVILEGE` (Classical Analytic Privileges), `SQL_ANALYTIC_PRIVILEGE`, `NONE` | both | Guide (Modeling Guide _Quick Reference: Information View Properties_, *Apply Privileges*; `artifacts/analytic-privileges.md` §2); attribute name Studio |
 | `checkAnalyticPrivileges` | `Boolean` | `true` | Older switch for the privilege check. Ignored by the migration | both | Guide (Migration Guide pp. 73–74) |
 | `defaultClient` | `String` | `$$client$$` | `$$client$$` (session client) or a fixed client | both | Guide (*Filter Data for Specific Clients*); attribute name Studio |
-| `defaultSchema` | `String` | none | Default schema for unqualified tables. Removed on migration | both | Guide (Migration Guide pp. 73–74) |
-| `dimensionType` | `Enum` | `STANDARD` | `STANDARD`, `TIME`. Derived views reference a base attribute view and cannot be edited | attribute view | Guide (Modeling Guide _Attribute View Types_: *Standard*, *Time*, *Derived*); attribute name Studio |
+| `<defaultSchema schemaName="..."/>`, a child element | `String` | none | Default schema for unqualified tables. Removed on migration | both | Guide (Migration Guide pp. 73–74) |
+| `dimensionType` | `Enum` | `Standard` | `Standard`, `Time`. Derived views reference a base attribute view and cannot be edited | attribute view | Guide (Modeling Guide _Attribute View Types_: *Standard*, *Time*, *Derived*); attribute name Studio |
 | `visibility` | `Enum` | `internal` (attribute view), `reportingEnabled` (analytic view) | *MultiDimensional Reporting* property: `false` hides the view from multidimensional reporting | both | Guide (Modeling Guide _Using Analytic Views_); attribute name Studio |
 | `translationRelevant` | `Boolean` | `true` | Removed on migration. Texts move to `.properties` | both | Guide (Migration Guide pp. 73–74) |
 | Relational optimization flag | `Boolean` | `false` | *Allow Relational Optimization*: effective only when the view generates a catalog calculation view on top of the OLAP view. Removed on migration | analytic view | Guide (Modeling Guide _Using Analytic Views_, Migration Guide p. 73) |
@@ -174,7 +215,7 @@ Attribute and analytic views are the XS Classic information views that HDI no lo
 | :--- | :--- | :---: | :--- | :--- | :--- |
 | `descriptions` | root, any column | `0..1` | `defaultDescription` label | both | Studio |
 | `attributes` / `attribute` | root (attribute view), `privateMeasureGroup` (analytic view) | `0..N` | Simple attributes. `key="true"` marks a key attribute, `hidden="true"` hides it from reporting tools | both | Guide (Attributes table); element names Studio |
-| `keyMapping` | `attribute` | `1` | `schemaName`, `columnObjectName`, `columnName` of the data-foundation column | both | Studio |
+| `keyMapping` | `attribute` | `1` | `schemaName`, `columnObjectName`, `columnName` of the data-foundation column; `alias` of a table that has one | both | Studio |
 | `calculatedAttributes` / `calculatedAttribute` | as `attributes` | `0..N` | Calculated columns of attribute type, with a `<formula>` expression | both | Guide (Calculated Attributes); element names Studio |
 | `privateDataFoundation` | root (attribute view), `privateMeasureGroup` (analytic view) | `1` | `tableProxies` (data sources), `joins`, `layout` | both | Guide (*data foundation node*); element names Studio |
 | `tableProxy` / `table` | `tableProxies` | `1..N` | One catalog table or alias. `centralTable="true"` marks the table that key attributes point to | both | Guide (central table); element names Studio |
@@ -183,8 +224,8 @@ Attribute and analytic views are the XS Classic information views that HDI no lo
 | `privateMeasureGroup` | root | `1` | Star schema: attributes, data foundation, measures, shared dimensions | analytic view | Studio |
 | `baseMeasures` / `measure` | `privateMeasureGroup` | `1..N` | Simple measures with `aggregationType` (`sum`, `min`, `max`, `count`) and `measureMapping` | analytic view | Guide (Measures table); element names Studio |
 | `calculatedMeasures` | `privateMeasureGroup` | `0..N` | Measures from a `<formula>` over other measures, attributes, constants and functions | analytic view | Guide (Calculated Measures); element name Studio |
-| `restrictedMeasures` | `privateMeasureGroup` | `0..N` | A base measure filtered by attribute values (`REGION = APJ`) | analytic view | Guide (Restricted Measures); element name Studio |
-| `sharedDimensions` / `logicalJoin` | `privateMeasureGroup` | `0..N` | Attribute views joined to the fact table (star join). `associatedObjectUri` is the repository path `/<package>/attributeviews/<id>`. Attributes inherited this way are *shared* attributes | analytic view | Guide (*Shared attributes*, temporal joins: inner or referential only); element names Studio |
+| `restrictedMeasures` | `privateMeasureGroup` | `0..N` | A base measure, `baseMeasure="#<id>"`, filtered by attribute values (`REGION = APJ`) | analytic view | Guide (Restricted Measures); element name Studio |
+| `sharedDimensions` / `logicalJoin` | `privateMeasureGroup` | `0..N` | Attribute views joined to the fact table (star join). `associatedObjectUri` is the repository path `/<package>/attributeviews/<id>`. Attributes inherited this way are *shared* attributes; `associatedAttributeFeatures` renames them (§2.3) | analytic view | Guide (*Shared attributes*, temporal joins: inner or referential only); element names Studio |
 | `localVariables` / `variable` | root | `0..N` | Variables and input parameters (`parameter="true"`) | analytic view | Guide (Variables, Input parameters); element names Studio |
 
 ### 3.3 Constraints (Guide)
@@ -211,7 +252,7 @@ Attribute and analytic views are the XS Classic information views that HDI no lo
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
 <Dimension:dimension xmlns:Dimension="http://www.sap.com/ndb/BiModelDimension.ecore"
-    schemaVersion="1.2" id="AT_PRODUCT" applyPrivilegeType="NONE" dimensionType="STANDARD">
+    schemaVersion="1.2" id="AT_PRODUCT" applyPrivilegeType="NONE" dimensionType="Standard">
   <attributes>
     <attribute id="PRODUCT_ID" key="true" order="1">
       <keyMapping schemaName="SALES" columnObjectName="PRODUCTS" columnName="PRODUCT_ID"/>
@@ -284,7 +325,7 @@ The migration runs in two steps (Guide): (1) convert to the "OneView" model, i.e
 | :--- | :--- | :--- |
 | `.attributeview` root `Dimension:dimension` | `Calculation:scenario dataCategory="DIMENSION"` | Guide (view type); element names Studio |
 | `.analyticview` root `Cube:cube` | `Calculation:scenario dataCategory="CUBE"` with a star join output node | Guide (view type); element names Studio |
-| `dimensionType="TIME"` | `DIMENSION` view of type time | Studio |
+| `dimensionType="Time"` | `DIMENSION` view of type time | Studio |
 | `privateDataFoundation` tables and joins | `DataSource` entries plus `JoinView` / `ProjectionView` nodes | Studio |
 | `<table schemaName="S" columnObjectName="T"/>` | `<resourceUri>T</resourceUri>` via a synonym (schema-agnostic, `HANA-LINT-107`) | Guide (Default Schema removed); Studio |
 | `sharedDimensions/logicalJoin associatedObjectUri="/pkg/attributeviews/AT_X"` | `DataSource type="CALCULATION_VIEW"` with `<resourceUri>pkg::AT_X</resourceUri>` (the migrated dimension view) joined in the star join | Studio |

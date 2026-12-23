@@ -3,7 +3,7 @@
 > **Status:** Authoritative Specification (Phase 3)
 > **Applies to:** the SQL IntelliSense languages of `sql-intellisense.md` §1.1 (completion, hover, signature help, definition), the artifact files that name objects (§6.12: completion, hover, definition), the indexed languages of §2 (document symbols), the workspace (workspace symbols), the SQLScript diagnostics that read a called procedure (`type-rules.md` §11.2) or a type or table of another file (`type-rules.md` §6.4, §14, §16), the row order rules that read the order of a source in another file (`performance-rules.md` `HANA-PERF-020`, `HANA-LINT-009`), and the cross product rule (`HANA-PERF-023` there), and the table data checks of `.hdbtabledata` files (`tabledata-rules.md`)
 > **Platforms:** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
-> **Code:** `src/analyzer/schema-extract.ts` (objects of one file), `src/analyzer/schema-relations.ts` (relations of one file), `src/analyzer/routine-relations.ts` (relations of the routines of one file, §2.14), `src/analyzer/schema-script.ts` (the statements of a script, §2.10), `src/analyzer/table-changes.ts` (the changes of a table in one script, §2.10), `src/analyzer/schema-calculationview.ts` (calculation views, §2.11, over the models of `src/analyzer/calculationview-model.ts` and `src/analyzer/calculationview-columns.ts`), `src/analyzer/schema-tokens.ts` (the token readers they share), `src/analyzer/cds-types.ts` (SQL types of CDS elements), `src/analyzer/cds-columns.ts` (the columns that user-defined CDS types and managed associations stand for, §3.6, §3.7), `src/analyzer/query-shape.ts` and `src/analyzer/cds-query-shape.ts` (the items and sources of a query), `src/analyzer/query-columns.ts` (the columns a query returns, §3.8), `src/analyzer/schema-index.ts` (store, name lookup, synonyms, resolved relations, signature changes), `src/analyzer/document-cache.ts` (per-document cache), `src/sql/workspace-intellisense.ts` (features), `src/sql/artifact-objects.ts` (the features in artifact files, §6.12), `src/sql/column-scope.ts` (the tables whose columns a position reads, §6.3), `src/sql/join-conditions.ts` (the conditions of a join, §6.8), `src/sql/input-parameters.ts` (the input parameters of calculation views in SQL, §6.13), `src/sql/vscode-schema-index.ts` (discovery, watcher, open documents), `src/analyzer/sqlscript-callees.ts`, `src/analyzer/sqlscript-index-types.ts`, `src/analyzer/sql-order-by.ts` and `src/analyzer/vscode-provider.ts` (diagnostics, §4.4)
+> **Code:** `src/analyzer/schema-extract.ts` (objects of one file), `src/analyzer/schema-relations.ts` (relations of one file), `src/analyzer/routine-relations.ts` (relations of the routines of one file, §2.14), `src/analyzer/schema-script.ts` (the statements of a script, §2.10), `src/analyzer/table-changes.ts` (the changes of a table in one script, §2.10), `src/analyzer/schema-calculationview.ts` (calculation views, §2.11, over the models of `src/analyzer/calculationview-model.ts` and `src/analyzer/calculationview-columns.ts`), `src/analyzer/schema-modeled-view.ts` (attribute and analytic views, §2.16, over the model of `src/analyzer/modeled-view-model.ts`), `src/analyzer/schema-tokens.ts` (the token readers they share), `src/analyzer/cds-types.ts` (SQL types of CDS elements), `src/analyzer/cds-columns.ts` (the columns that user-defined CDS types and managed associations stand for, §3.6, §3.7), `src/analyzer/query-shape.ts` and `src/analyzer/cds-query-shape.ts` (the items and sources of a query), `src/analyzer/query-columns.ts` (the columns a query returns, §3.8), `src/analyzer/schema-index.ts` (store, name lookup, synonyms, resolved relations, signature changes), `src/analyzer/document-cache.ts` (per-document cache), `src/sql/workspace-intellisense.ts` (features), `src/sql/artifact-objects.ts` (the features in artifact files, §6.12), `src/sql/column-scope.ts` (the tables whose columns a position reads, §6.3), `src/sql/join-conditions.ts` (the conditions of a join, §6.8), `src/sql/input-parameters.ts` (the input parameters of calculation views in SQL, §6.13), `src/sql/vscode-schema-index.ts` (discovery, watcher, open documents), `src/analyzer/sqlscript-callees.ts`, `src/analyzer/sqlscript-index-types.ts`, `src/analyzer/sql-order-by.ts` and `src/analyzer/vscode-provider.ts` (diagnostics, §4.4)
 
 The index holds the database objects that the files of the workspace define: tables, views, table types, routines, libraries, synonyms and sequences, with their columns and parameters, and the relations between them: foreign keys, associations and the sources of views, and what routines read, write and call. The database diagram draws them (`database-diagram.md`). It is built offline from the design-time files, without a database connection. The pure modules import no `vscode` API, so a command-line analyzer can reuse them.
 
@@ -22,12 +22,12 @@ The index holds the database objects that the files of the workspace define: tab
 | `columns` | `Column[]` | Tables, views, table types and table functions. Absent when the columns are not known (`AS SELECT`, `LIKE`). |
 | `query` | `QueryShape` | Views: the items and the sources of the query (§2.1). Only in what a file contributes (§1.2): the views that the index gives have the types and columns that the query reads (§3.8). |
 | `columnsComplete` | `Boolean` | `false` when the list misses columns: a `*` in a select list whose source is not known in full (§3.8), a select item without a name, a managed association whose foreign key is not known (§3.7). An object that another file extends misses columns too (§3.5). |
-| `columnsOrdered` | `false` | Set when the order of `columns` may differ from the order in the catalog: a CDS entity, the table type of a structured type with a managed association (§3.7), a calculation view (§2.11), and a view with a `*` over one of them. Absent otherwise. |
-| `columnsRevisable` | `true` | Views: the database may have other columns than the list. A `*` of the query reads a system view, so the list holds what the catalog of the extension has (§3.8), or the object is a calculation view (§2.11). Absent otherwise. |
+| `columnsOrdered` | `false` | Set when the order of `columns` may differ from the order in the catalog: a CDS entity, the table type of a structured type with a managed association (§3.7), a calculation view (§2.11), an attribute or analytic view (§2.16), and a view with a `*` over one of them. Absent otherwise. |
+| `columnsRevisable` | `true` | Views: the database may have other columns than the list. A `*` of the query reads a system view, so the list holds what the catalog of the extension has (§3.8), or the object is a calculation view (§2.11) or an attribute or analytic view (§2.16). Absent otherwise. |
 | `sharedDimensions` | `{ target?, columns: { name, alias?, hidden? }[] }[]` | Views: the dimension views of a star join, with the columns that it renames (§2.11). Only in what a file contributes: the index gives the view with their columns, and the `columnsComplete` that follows. |
 | `parameters` | `Parameter[]` | Procedures and functions, in declaration order. |
 | `parametersComplete` | `Boolean` | `false` when the parameter list could not be read in full (§2.3); absent when it was. Also on library members. |
-| `inputParameters` | `InputParameter[]` | Views: the input parameters of a calculation view, in file order (§2.11). Absent without one. |
+| `inputParameters` | `InputParameter[]` | Views: the input parameters of a calculation or analytic view, in file order (§2.11, §2.16). Absent without one. |
 | `returns` | `String` | A scalar function's return type as written; `TABLE` for a table function. |
 | `returnTableType` | `{ schema?, name }` | The table type a table function names after `RETURNS` (§2.3), as a reference (§3.2); also on library members. |
 | `primaryKey` | `String[]` | Tables: the key columns in the order of the key constraint, when the file lists them (`PRIMARY KEY (<columns>)`, Classic `pkcolumns`). Otherwise the key is the columns with `key`, in declaration order. |
@@ -48,7 +48,7 @@ The index holds the database objects that the files of the workspace define: tab
 | `Column` field | Meaning |
 | :--- | :--- |
 | `name` | Normalized column name. |
-| `type` | The declared type as written, inner white space collapsed to one space (`DECIMAL(15, 2)`, `String(100)`); `''` when unknown. A view column has the type of the column it reads (§3.8), a column of a calculation view that of its sources (§2.11). |
+| `type` | The declared type as written, inner white space collapsed to one space (`DECIMAL(15, 2)`, `String(100)`); `''` when unknown. A view column has the type of the column it reads (§3.8), a column of a calculation, attribute or analytic view that of its sources (§2.11, §2.16). |
 | `sqlType` | Elements of CDS entities, structured types and views: the SQL type of the column (`NVARCHAR(100)` for `String(100)`), `''` when the element is one column whose SQL type is not certain. Absent on an element whose type may stand for several columns, and outside CDS (§2.4). |
 | `certainType` | A view column that comes from a system view: the part of its type that the diagnostics rely on, `''` when there is none (`type-rules.md` §6.4). `''` for a column of a calculation view. Absent otherwise. |
 | `typeRef` | `{ name, of? }`: the user-defined type of a CDS element, as `<namespace>::<path>`. With `of`, the path is that of an element (`type of <element>`). Only in what a file contributes (§1.2): the objects that the index gives have the columns that the type stands for (§3.6). |
@@ -138,6 +138,7 @@ A CDS `type` is no object of the catalog, so a CDS file gives its types apart fr
 | `hdbprojectionview` `[XSA]` `[HDI]` `[CLOUD]` | DDL | one `view` (§2.1) |
 | `hdbprojectionviewconfig` `[XSA]` `[HDI]` `[CLOUD]` | JSON | no object; the table that a projection view reads (§2.1) |
 | `calculationview` `[XSC]` `[XSA]` `[HDI]`, `hdbcalculationview` `[XSA]` `[HDI]` `[CLOUD]` | XML | one `view` (§2.11) |
+| `attributeview`, `analyticview` `[XSC]` | XML | one `view`, named by its file (§2.16) |
 | `hdbtabletype` | DDL `TYPE <name> AS TABLE (...)` | one `tableType` |
 | `hdbstructure` | Classic key-value `[XSC]` | one `tableType`, named by its file |
 | `hdbprocedure` | routine header | one `procedure` |
@@ -286,6 +287,7 @@ A table function that returns a table type and an `OUT` parameter of a table typ
 | `hdbtable`, `hdbview` DDL | an item of `WITH ASSOCIATIONS (...)` with `JOIN` | `unmanaged-association` |
 | `hdbview` DDL, Classic `query`, `hdbprojectionview` | an object that the query reads | `view-source` |
 | `calculationview`, `hdbcalculationview` | a `<DataSource>`; a shared dimension of a star join (§2.11) | `view-source` |
+| `attributeview`, `analyticview` | a table of the data foundation; an attribute view that an analytic view joins (§2.16) | `view-source` |
 | `hdbcds`, `hdbdd` entity | an association element without `on` and `via` | `managed-association` |
 | `hdbcds`, `hdbdd` entity | an association element with `on` or `via entity` | `unmanaged-association` |
 | `hdbcds`, `hdbdd` view | an association of `mixin { ... } into` | `unmanaged-association` |
@@ -463,7 +465,7 @@ The XML is that of `artifacts/calculationview-schema.md` §2. The object is one 
 | name `[XSA]` `[HDI]` `[CLOUD]` | `id` of `<Calculation:scenario>`, `<namespace>::<name>` as written: of a `.hdbcalculationview`, and of a `.calculationview` whose `id` has a `::` |
 | name `[XSC]` | any other `.calculationview`: the repository creates `"_SYS_BIC"."<package>/<view>"`. `schema` is `_SYS_BIC`, `namespace` `null`, `name` the base name of the file (§2.5) |
 | `columns` | the `id` of each child of `<attributes>`, `<calculatedAttributes>`, `<measures>`, `<baseMeasures>`, `<calculatedMeasures>` and `<restrictedMeasures>` of `<logicalModel>`, case-sensitive; then those of the shared dimensions (below) |
-| `type` of a column | `datatype` with `length` and `scale`, of the element or its `<keyCalculation>`; without one, that of its sources (below). A `length` that is no number above 0 is left out, and so is a `scale` that is no number or belongs to another type than `DECIMAL` |
+| `type` of a column | `datatype` with `length` and `scale`, of the element or its `<keyCalculation>`; without one, that of its sources (below). A `length` that is no number above 0 is left out, and one of a type that takes none (the modelers write `datatype="INTEGER" length="5"`). So is a `scale` that is no number or belongs to another type than `DECIMAL` |
 | `inputParameters` | each `<variable parameter="true">` with an `id` in `<localVariables>`, the first of several with one `id`; the fields from `artifacts/calculationview-schema.md` §7.2, `type` as for a column |
 | `relations` | a `view-source` per `<DataSource>`: `<columnObject>` with `schemaName` and `columnObjectName`, or `<resourceUri>`, where `/<package>/calculationviews/<view>` (also `attributeviews`, `analyticviews`) is a view of `_SYS_BIC` `[XSC]`. XML entities are decoded: `app::R&amp;D` names `app::R&D` (`artifacts/calculationview-schema.md` §8.3). Then one per shared dimension (below) |
 | `nameStart`, `nameEnd` | the value of `id` |
@@ -604,6 +606,31 @@ The build plug-in configurations, for `hdi-config-rules.md`. A file is one by it
 
 `SchemaIndex.hdiConfigs()` gives those of the workspace folders by the key of their folder.
 
+### 2.16 Attribute and Analytic Views `[XSC]`
+
+> Source: SAP HANA Modeling Guide for SAP HANA Studio, "Create Attribute Views", "Using Analytic Views", "Migration Impact", "Runtime Authorization Check of Analytic Privileges"
+> Source: SAP HANA Developer Guide, "Attribute Views", "Analytic Views"
+> Source: SAP-archive/cloud-hana-shine-sp8 @ 1faebe9000f8, SAP-archive/cloud-hana-shine-opensap @ 4511e66d1e1d (GitHub): the columns that calculation views read from attribute and analytic views, and the join columns of both sides
+
+The XML is that of `artifacts/xsc-modeled-views.md` §2. The object is one `view`, which a query reads like a calculation view, as `"_SYS_BIC"."<package>/<view>"`:
+
+| Field | From |
+| :--- | :--- |
+| name | the repository creates `"_SYS_BIC"."<package>/<view>"`: `schema` is `_SYS_BIC`, `namespace` `null`, `name` the base name of the file (§2.5) |
+| `columns` | the `id` of each child of `<attributes>` and `<calculatedAttributes>`, in an analytic view also of `<baseMeasures>`, `<calculatedMeasures>` and `<restrictedMeasures>`, in the order of the file; then those of the joined attribute views |
+| `type` of a column | the stated one, as in §2.11; else that of the column that `<keyMapping>` or `<measureMapping>` names, by the table of the aggregations of §2.11. A restricted measure has the type of its `baseMeasure` |
+| `inputParameters` | as in §2.11 |
+| `relations` | a `view-source` per table of the data foundation, its range the `<table>`; then one per joined attribute view, its range the `<logicalJoin>`. An object that has one gives no second: a table with two aliases is one source |
+| `nameStart`, `nameEnd` | the value of `id` |
+
+- **Joined attribute views** (`<sharedDimensions>`) follow the table of the shared dimensions of §2.11: the `alias` or the name in the attribute view, the type of the column there, a list in part when the view is missing. A name that the analytic view has too is listed once.
+- **Hidden columns** are left out. Consumers cannot use a hidden attribute or measure of an analytic view, so its list stays complete. The guides do not say so for an attribute view, whose list is then in part, as that of a calculation view.
+- **A converted measure**, with a `<currencyConversion>` and no stated type, has an unknown type: the guides do not say that a conversion keeps the type.
+- **In part:** also without `<attributes>`, and for a column without an `id`. A file without `<privateMeasureGroup>` has no `columns`. The guides do not describe the file of a derived attribute view (`artifacts/xsc-modeled-views.md` C8): its columns are those that it lists.
+- **Not relied on:** `columnsRevisable` is `true`, `columnsOrdered` is `false` and every `certainType` is `''`, as in §2.11. An analytic view has a column `row.count` that its file does not name, and that SQL may read. No diagnostic reports a column by the list.
+- **Not offered:** `"<package>/<view>/olap"`. The repository creates it only for an analytic view with conversions, calculated attributes, or calculated measures over attributes or input parameters. Which files have one is not certain from their XML alone, and no cited file reads one.
+- **The root decides:** a file whose root is not that of its language gives no object.
+
 ---
 
 ## 3. Names
@@ -624,7 +651,7 @@ A reference is `[<schema> .] <name>` in the source (a third part, `<database> .`
    - the object's `namespace` is `null` (§2.5): the reference has a `::`, and the dot-separated parts of its namespace equal the last folders of the object's `path` (`demo.sales::ORDERS` matches `.../demo/sales/ORDERS.hdbtable`, and `sales::ORDERS` too);
 3. the schemas agree: the reference has no schema, or the object's `schema` equals it.
 
-**Views of the repository** `[XSC]`: a calculation view with the schema `_SYS_BIC` (§2.11) also matches `_SYS_BIC."<package>/<name>"`, the name in the catalog: the part before the first `/` is the package, compared with the folders as above. Its reference text is this form, with the schema.
+**Views of the repository** `[XSC]`: a calculation, attribute or analytic view with the schema `_SYS_BIC` (§2.11, §2.16) also matches `_SYS_BIC."<package>/<name>"`, the name in the catalog: the part before the first `/` is the package, compared with the folders as above. Its reference text is this form, with the schema.
 
 **Scripts:** an object of a script matches only when no artifact does. A script may hold an older copy, a test or an example of a table whose artifact the workspace has.
 
@@ -1002,7 +1029,7 @@ Go to Symbol in Workspace lists the objects of the index, of every file of §2, 
 | Item | Symbol kind | Container |
 | :--- | :--- | :--- |
 | table | `Class` | `table`; `CDS entity` in a CDS file (§2.4) |
-| view | `Class` | `view`; `CDS view` in a CDS file; `calculation view` (§2.11) |
+| view | `Class` | `view`; `CDS view` in a CDS file; `calculation view` (§2.11); `attribute view`, `analytic view` (§2.16) |
 | table type | `Struct` | `table type`; `CDS table type` in a CDS file |
 | CDS type that creates no table type (§1.4) | `Struct` | `CDS type` |
 | procedure, function | `Function` | `procedure`, `function` |
@@ -1030,6 +1057,7 @@ Go to Definition, hover and completion of the objects that artifact files name, 
 | :--- | :--- |
 | `hdbcds`, `hdbdd` `[XSC]` `[XSA]` `[HDI]` | `using`, the target of an association, `via entity`, the sources of a view, `extend`, the types of elements and `type of`; the name of a source before an element |
 | `calculationview`, `hdbcalculationview` | `resourceUri` and `columnObjectName` of a data source, `associatedObjectUri` of a shared dimension |
+| `attributeview`, `analyticview` `[XSC]` | `columnObjectName` of a table, a join and a mapping; `associatedObjectUri` and `dimensionUri` of an attribute view |
 | `hdbsynonym`, `hdbpublicsynonym`, `hdbsynonymconfig`, `hdbprojectionviewconfig`, `hdbvirtualtableconfig`, `hdbvirtualfunctionconfig`, `hdbvirtualprocedureconfig` `[XSA]` `[HDI]` `[CLOUD]` | `target.object`; the keys of the configurations |
 | `hdbgrants`, `hdbrevokes`, `hdbrole` | `name` of `object_privileges`; `catalog sql object` and `sql object <package>:<file>.<suffix>` of a Classic role `[XSC]` |
 | `xsodata` `[XSC]` `[XSA]` | the object of an entity set, the link table after `over`, the procedure after `using` and after an event type, `"<package>/<file>.<suffix>"` |
@@ -1051,9 +1079,10 @@ The name of an object in the file that defines it counts as well (`entity Orders
 | CDS `using` | the entities, views and structured types of the CDS files other than this one | `<namespace>::<path>` |
 | CDS association target, `via entity`, source of a view | the entities and views that this file defines; the names that its `using` declarations bring in (the alias, or the last step), and the entities and views in a context that one brings in (`<alias>.<path>`) | `<path>` from the top of the file; the name that `using` gives |
 | `resourceUri` of a `.hdbcalculationview` | tables, views, functions, synonyms | the name |
-| `resourceUri` of a `.calculationview` `[XSC]` | views of `_SYS_BIC` (§2.11) | `/<package>/calculationviews/<name>` |
+| `resourceUri` of a `.calculationview` `[XSC]` | views of `_SYS_BIC` (§2.11, §2.16) | `/<package>/calculationviews/<name>`, of an attribute or analytic view `/<package>/attributeviews/<name>` or `/<package>/analyticviews/<name>` |
 | `associatedObjectUri` of a `.hdbcalculationview` | calculation views, as a dimension is one (`artifacts/calculationview-schema.md` §6.2), and synonyms | the name |
-| `associatedObjectUri` of a `.calculationview` `[XSC]` | views of `_SYS_BIC` | `/<package>/calculationviews/<name>` |
+| `associatedObjectUri` of a `.calculationview` `[XSC]` | calculation views of `_SYS_BIC`: a star join takes no other view (`artifacts/calculationview-schema.md` §6.2) | `/<package>/calculationviews/<name>` |
+| `associatedObjectUri` and `dimensionUri` of an `.analyticview` `[XSC]` | attribute views | `/<package>/attributeviews/<name>` |
 | `columnObjectName` | tables, views, synonyms | the name |
 | `target.object` | tables, views, procedures, functions, sequences, synonyms | the name |
 | the key of a configuration | the objects that files of the configured language define: `.hdbsynonym` for `.hdbsynonymconfig`, `.hdbprojectionview`, `.hdbvirtualtable`, `.hdbvirtualfunction`, `.hdbvirtualprocedure` | the name |
@@ -1071,12 +1100,12 @@ The name of an object in the file that defines it counts as well (`entity Orders
 - **Item:** label the name; kind, detail and documentation as §6.2 (item); it replaces the whole name of the place up to its quotes, namespace and contexts included. Objects of the workspace folder of the file come first. A name is offered once, also when several objects have it.
 - **Not offered:** the entries that name a file, CDS contexts and types that create no table type, objects of another database or remote source (a `target` with `database`, `logical_schema` or `remote`), a privilege with `pattern_mode`, a `modelUri` with wildcards. Those places name no object of the index.
 
-### 6.13 Input parameters of calculation views `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+### 6.13 Input parameters of calculation and analytic views `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 
 > Source: SAP HANA SQLScript Reference for SAP HANA Platform, "Column View Parameter Binding"
 > Source: SAP HANA Analytics Catalog (BIMC Views) Reference, "SAP HANA SQL Syntax for Passing Parameters and Variables"
 
-**Place:** the argument list right after a table reference that a query or a `MERGE` source reads (`grammars/sql-sqlscript.md` §3.4.7) and that resolves to a calculation view with input parameters (§3.2), also through a synonym and as `_SYS_BIC."<package>/<view>"`. A list whose `)` is missing ends at the `;`. The syntax is in `artifacts/calculationview-schema.md` §7.3.
+**Place:** the argument list right after a table reference that a query or a `MERGE` source reads (`grammars/sql-sqlscript.md` §3.4.7) and that resolves to a calculation or analytic view with input parameters (§3.2), also through a synonym and as `_SYS_BIC."<package>/<view>"`. A list whose `)` is missing ends at the `;`. The syntax is in `artifacts/calculationview-schema.md` §7.3.
 
 **Completion:** the parameters that the list does not pass yet, before or after the cursor and in either form, before the keywords (sort group `0`):
 
@@ -1131,7 +1160,8 @@ The expression is shown as it is written, white space collapsed. It is not evalu
 | `routine-relations.ts` | the tokenizers, the keyword sets, `schema-tokens.ts`, `sql-names.ts`, `string-literals.ts` (pure) | `routineUses`: the relations of a routine and its `dynamicSql` (§2.14), for the extractor |
 | `schema-script.ts` | the tokenizers, `sql-header.ts`, `schema-tokens.ts`, `table-changes.ts` (pure) | `readScript`: the `CREATE` statements of a script, the changes that apply to them, and the names that it changes otherwise (§2.10); `scriptStatements`: the top-level statements of a text |
 | `table-changes.ts` | `schema-tokens.ts`, `table-elements.ts` (pure) | `tableStatement`: what an `ALTER TABLE` or `RENAME` does to a table; `applyTableChange`: the table after it (§2.10), for `schema-script.ts` and `text-objects.ts` |
-| `schema-calculationview.ts` | `calculationview-model.ts`, `calculationview-columns.ts` (`artifacts/calculationview-schema.md` §8, §9), the XML parser (pure) | `calculationView`: the view of a calculation view file (§2.11); `sourceOf`: the object of a data source |
+| `schema-calculationview.ts` | `calculationview-model.ts`, `calculationview-columns.ts` (`artifacts/calculationview-schema.md` §8, §9), the XML parser (pure) | `calculationView`: the view of a calculation view file (§2.11); `sourceOf`: the object of a data source; what `schema-modeled-view.ts` shares with it |
+| `schema-modeled-view.ts` | `modeled-view-model.ts` (`artifacts/xsc-modeled-views.md` §2.3), `schema-calculationview.ts` (pure) | `modeledView`: the view of an attribute or analytic view file (§2.16) |
 | `calculationview-sources.ts` | the index, `schema-calculationview.ts`, the models of `artifacts/calculationview-schema.md` §8, §9 (pure) | `certainSources`: the certain columns of the data sources of a view; `analyzeSourceColumns`: `HANA-LINT-108`; `calculationViewNames`: the names that a view reads (§4.4) |
 | `schema-tokens.ts` | the tokenizers (pure) | names, types, library members, lists and brackets in SQL and CDS tokens |
 | `cds-types.ts` | the generated type catalog (pure) | `cdsSqlType`: the SQL type of a CDS element type (§2.4) |
@@ -1178,7 +1208,7 @@ The expression is shown as it is written, white space collapsed. It is not evalu
 - In routines (§2.14): the objects of SQL built at run time, association paths (`orders:customer`), the variables of a library (`<library>:<variable>`), and the objects that a built-in function takes by name (`CE_COLUMN_TABLE("ORDERS")`).
 - Unique indexes that a CDS extension adds (`extend entity E with technical configuration { ... }`), and those that a `.sql` script creates.
 - An order of several scripts, guessed from their file names (`001_create.sql`, `002_alter.sql`): a change in another script leaves the object uncertain (§2.10). The new definition of `ALTER VIEW`, `ALTER PROCEDURE`, `FUNCTION` and `LIBRARY`: the object is uncertain.
-- The types of the columns that a calculation view calculates without stating one, and those of `count`, `avg` and the other aggregations that change the type (§2.11). The further objects that a calculation view creates (`<view>/<column>/hier/<column>`). Attribute views, analytic views and `.procedure` files.
+- The types of the columns that a calculation view calculates without stating one, and those of `count`, `avg` and the other aggregations that change the type (§2.11). The further objects that a calculation or analytic view creates (`<view>/<column>/hier/<column>`, `<view>/olap`). `.procedure` files.
 - The columns of a virtual table in the remote source.
 - The settings of a sequence in its card.
 - Rename, Find All References and Document Highlight of a table alias. The card of an alias of an association path (`orders[...]:customer AS c`).
@@ -1203,6 +1233,8 @@ The expression is shown as it is written, white space collapsed. It is not evalu
 `test/index-artifacts.test.ts`, without VS Code: §2.10 – §2.12 and the DDL artifacts of §2.1 that are not plain tables and views. Migration tables with a development version, without a version; drop-create, virtual and projection views, a configuration with a known and an unknown target. Scripts: each kind with its offsets, statements that create no object, bodies of routines, triggers and `DO` blocks, `SET SCHEMA`, public synonyms, each statement of §2.10 that makes an object uncertain and those that do not, an artifact of the same name. Changes in one script: each row of their table, several in a row, keys and foreign keys after a rename, a statement before the `CREATE`, with another schema, in another script, one that does not read in full and one that does not fit the table, a view created in between, the names a change announces. Calculation views: both names, columns with and without a type, a star join, a hidden column, sources, the dimension views of a star join as sources (each form of the name, one twice, one that is a data source too, one without a name, a misplaced one, synonyms, a missing view), damaged XML; `_SYS_BIC` in lookup, completion, hover and definition. Sequences: both formats, `NEXTVAL` and `CURRVAL`. The findings that a script gives to another file, and the silent cases.
 
 `test/calculationview-types.test.ts`, without VS Code: the types from the sources of §2.11. A projection with and without mappings, a renamed column, a join column with equal and different types, a union with equal and different types, a null constant, a constant with a value and an input that maps nothing; stated types in the semantics node and below; each aggregation, also `engineAggregation`; calculated, restricted and rank columns. Sources: a table, a CDS entity, a SQL view, a table function, a view over a view in any file order, a cycle, synonyms, `_SYS_BIC`, a system view with and without its schema, two objects of one name, a missing object and a missing column. A changed, deleted and added table. The types in completion, hover and the outline, and in a SQL view over the view. Shared dimensions: two of them, a repository path, a synonym, aliases, one name in two dimensions and in the view, a renamed join column, a hidden column, a missing dimension and one in part, one without a name, one view used twice, a cycle, and a dimension that changes, goes and comes back. Negative: no finding in any check, and no announced name. XML cut at every offset.
+
+`test/modeled-view-index.test.ts`, without VS Code: §2.16 and the features that read it. Both languages with the name, columns, types, relations and input parameters; joined attribute views with and without an alias, a missing one, one name on both sides; hidden columns of both languages and of a joined view; restricted, counted, converted and calculated measures; a table with two aliases; the lookup by `_SYS_BIC`; damaged XML, the root of the other language. In SQL and in files: completion, hover, Go to Symbol, the call hierarchy, the diagram, the paths of `resourceUri` and `associatedObjectUri`, references, the rename of a table and each refusal.
 
 `test/input-parameters.test.ts`, without VS Code: §6.13 and the input parameters of §2.11. Extraction: each row of `artifacts/calculationview-schema.md` §7.2, variables and session variables, a repeated and a missing `id`, damaged XML. Completion at each cursor of the table: every parameter, those that the call has before and after the cursor in both forms, a typed prefix, a started and a closed quote, an arrow that follows, `_SYS_BIC` names, synonyms, joins, subqueries, procedures and `MERGE`. Negative: a view without parameters, a table, a table function, `INSERT INTO`, `CREATE VIEW` and `WITH` lists, the value of an argument, comments and strings, no index. Hover and definition of both forms, the card of the view, SQL in XSJS strings.
 
@@ -1268,6 +1300,7 @@ The expression is shown as it is written, white space collapsed. It is not evalu
 - Completion after `ON` and `JOIN` puts the condition of a foreign key before every other item.
 - Go to Definition on a reference opens the defining file at the object's name; the outline of a `.hdbtable` lists the table and its columns; Go to Symbol in Workspace finds the table of a closed `.sql` script by a part of its name, with its kind and file.
 - Artifact files (§6.12): Go to Definition from an OData service opens the table of a file that was never opened, at its name, and hover there shows its card; completion in the `name` of a role's object privileges offers it.
+- Attribute and analytic views `[XSC]` created on disk are in Go to Symbol in Workspace; in an analytic view, Go to Definition on `associatedObjectUri` opens the attribute view of a closed file, and completion offers its path.
 - Editing an open document replaces its objects without saving; reverting and closing it restores the objects of the file on disk.
 - A copy of a file, opened under another scheme, adds no object; a rename from a reference works while it is open and does not edit it.
 - A file created and one renamed while open stay indexed when their tab closes; a file deleted and created again on disk while open, by itself or with its folder, is indexed again.
