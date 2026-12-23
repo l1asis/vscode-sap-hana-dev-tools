@@ -1003,13 +1003,13 @@ The guides name the modeler options but never print their XML. The SAP sample re
 | Star join to a shared dimension | `logicalModel/sharedDimensions/logicalJoin/properties` | `cardinality`, `joinType`, `joinOperator` | `CN_1`, `CN_N`; `leftOuter`; `Equal` | — |
 | Allow Filter Push Down | `calculationView xsi:type="Calculation:RankView"` | `allowFilterPushdown` | `true`, `false` | not set (blocked) |
 | Ignore Multiple Outputs for Filter | any `calculationView` | `ignoreMultipleOutputsForFilter` | `true`, `false` | not set |
-| Node filter | child `filter` of a `calculationView` (text is the expression), language in the node's `filterExpressionLanguage` | — | `SQL` | — |
+| Node filter | child `filter` of a `calculationView` (text is the expression), language in the node's `filterExpressionLanguage` | — | `SQL`, `COLUMN_ENGINE` (hana-xsa-opensap-hana7) | — |
 | Calculated column | `calculatedViewAttributes/calculatedViewAttribute` with child `formula` | `expressionLanguage` | `SQL`, `COLUMN_ENGINE` (hana-shine-xsa) | — |
 | Measure in a node | `viewAttribute` | `aggregationType` | `sum`, `max`, … | the column is an attribute |
 | Execute in SQL Engine | root `Calculation:scenario` | `enforceSqlExecution` | `true`, `false` | — |
 | Execution hints | root child `executionHints` | `name`, `value` | for example `instantiate_rank_node_as_window_function` = `1` | — |
 
-Cardinality `C<l>_<r>`: `<l>` is the number of matching rows each right row can have on the left, `<r>` the number each left row can have on the right, `N` meaning any number (Performance Guide §7.2 notation `1..n` = `C1_N`). No sample sets `filterExpressionLanguage="COLUMN_ENGINE"` (searched, §2 of `EXTERNAL_SOURCES.md`), so filters are not checked for the column engine language. `[XSC]` `.calculationview` files of the repository use the same names for the join attributes (`samples/xs-classic/CV_ORDER_STAR.calculationview`).
+Cardinality `C<l>_<r>`: `<l>` is the number of matching rows each right row can have on the left, `<r>` the number each left row can have on the right, `N` meaning any number (Performance Guide §7.2 notation `1..n` = `C1_N`). `HANA-PERF-108` does not read `filterExpressionLanguage`, so a filter in the column engine language is not reported. `[XSC]` `.calculationview` files of the repository use the same names for the join attributes (`samples/xs-classic/CV_ORDER_STAR.calculationview`).
 
 ### `HANA-PERF-101` Join Without Cardinality
 
@@ -1082,7 +1082,7 @@ Cardinality `C<l>_<r>`: `<l>` is the number of matching rows each right row can 
 - **AST / Lexical Trigger:** a `Calculation:RankView` without `allowFilterPushdown="true"`, and a node that consumes it directly or through other nodes has a `<filter>`.
 - **Rationale:** rank nodes never push filters down by default, since filtering before or after ranking gives different rows. The option is correct only where both give the same result (for example a filter on a partition column).
 - **Diagnostic Span & Message:** the rank node `id` value. `Rank node '<id>' does not pass the filter of node '<consumer>' down (Allow Filter Push Down is not set); the rank reads all rows below it.`
-- **QuickFix:** none (semantic decision). SAP HANA Cloud also has window function nodes with the same option; their `xsi:type` is not in the samples and is not checked.
+- **QuickFix:** none (semantic decision). SAP HANA Cloud also has window function nodes (`Calculation:WindowFunctionView`) with the same option (`allowFilterPushdown`). The rule does not check them.
 
 ### `HANA-PERF-107` Node With Several Consumers Blocks a Filter
 

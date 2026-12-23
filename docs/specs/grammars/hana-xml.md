@@ -18,6 +18,8 @@ The `text.xml.hana` grammar covers every XML-based design-time artifact. It adds
 ## 1. File Extensions & Scope Name
 
 > Source: https://github.com/SAP-archive/hana-shine/blob/main/Tutorials/SHINE-Procedures/README.md (SAP SHINE tutorial): § Procedures (`.procedure` is XML)
+> Source: SAP-archive/cloud-hana-shine-sp8 @ 1faebe9000f8 (GitHub): the `.hdbruldec` files of `shinesp8/models/`
+> Source: SAP-archive/hana-dynamic-deploy @ c7d429bf5751 (GitHub): `xist/DT00.hdbruldec`
 
 | Attribute | Value |
 | :--- | :--- |
@@ -39,7 +41,7 @@ The `text.xml.hana` grammar covers every XML-based design-time artifact. It adds
 | `.hdbtextconfig` | `hdbtextconfig` | `[XSC]` `[XSA]` `[HDI]` | `com.sap.hana.di.textconfig` | `configuration` ³ | `grammars/cgul-text-analysis.md` §5.3 |
 | `.hdbtextdict` | `hdbtextdict` | `[XSC]` `[XSA]` `[HDI]` | `com.sap.hana.di.textdictionary` | `dictionary` ³ | `grammars/cgul-text-analysis.md` §5.2 |
 | `.hdbtextminingconfig`, `.textminingconfig` `[XSC]` | `hdbtextminingconfig` | `[XSA]` `[HDI]` | `com.sap.hana.di.textminingconfig` | not printed ² | none |
-| `.hdbdecisiontable`, `.hdbruldec`, `.decrule` | `hdbdecisiontable` | `[XSC]` | Repository | not printed ⁶ | `artifacts/xsc-legacy-artifacts.md` § Decision Tables |
+| `.hdbdecisiontable`, `.hdbruldec`, `.decrule` | `hdbdecisiontable` | `[XSC]` | Repository | `dtmodel:decisionTableModel` ⁶ | `artifacts/xsc-legacy-artifacts.md` § Decision Tables |
 | `.xswidget` | `xswidget` | `[XSC]` | Repository | not printed ² | `artifacts/xsc-legacy-artifacts.md` |
 | `.procedure` | `xscprocedure` | `[XSC]` | Repository | not printed ²,⁴ | `artifacts/artifact-registry.md` |
 | `.hdbflowgraphtemplate` | `hdbflowgraphtemplate` | `[XSC]` | Repository | not printed ² | `artifacts/artifact-registry.md` (node palette flowgraph: a custom palette of the Application Function Modeler, no runtime object) |
@@ -54,10 +56,10 @@ The `text.xml.hana` grammar covers every XML-based design-time artifact. It adds
 ¹ Not printed in the SAP guides. The root shown is the SAP HANA Studio export format (`artifacts/xsc-modeled-views.md` §2 lists its provenance).
 ² Not printed in the SAP guides (the Text Analysis Developer Guide refers to the UI Integration Services guide, which was not checked). Only the XML well-formedness of §5 applies.
 ³ From `grammars/cgul-text-analysis.md` §5.2 / §5.3. The element schema itself is not printed in the SAP guides.
-⁴ Outside the SAP guides, SAP's SHINE tutorial confirms that "the .procedure file format was used which was XML based" (replaced by `.hdbprocedure` in SPS 07). No public file shows the root element. Searched without a hit: GitHub code search and the SAP sample repositories listed as E3 in `artifacts/artifact-registry.md` §1.
+⁴ Outside the SAP guides, SAP's SHINE tutorial confirms that "the .procedure file format was used which was XML based" (replaced by `.hdbprocedure` in SPS 07). No public file shows the root element. Searched without a hit: GitHub code search, the file trees of the archived SAP repositories, and the SAP sample repositories listed as E3 in `artifacts/artifact-registry.md` §1.
 
 ⁵ Printed only for `.hdbanalyticprivilege` (HDI Reference). The XS Advanced Migration Guide gives the two suffixes different syntax. The files of archived SAP repositories show the same root for `.analyticprivilege`; `artifacts/analytic-privileges.md` §5.2.
-⁶ Not printed in the SAP guides; the Studio Modeling Guide describes only the editor. This table used to list `DecisionTable:decisionTable`, with no source. A third-party copy of SAP SHINE (tier 4, `EXTERNAL_SOURCES.md` X17) has the root `dtmodel:decisionTableModel` in the namespace `http://www.sap.com/ndb/DecisionTableModel1.ecore`. Tier 4 is never the only source of a rule, so no check reads the root. The samples `samples/xs-classic/discount.hdbruldec` and `discount.hdbdecisiontable` still use the old root and are checked for well-formedness only.
+⁶ Not printed in the SAP guides; the Studio Modeling Guide describes only the editor. The three `.hdbruldec` files of archived SAP repositories have this root, in the namespace `http://www.sap.com/ndb/DecisionTableModel1.ecore` (`artifacts/xsc-legacy-artifacts.md` § Decision Tables). No SAP file with one of the other two suffixes was found. No check reads the root.
 
 **Platform notes:**
 

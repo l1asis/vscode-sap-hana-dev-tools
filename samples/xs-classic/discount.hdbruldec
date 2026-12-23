@@ -1,8 +1,65 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<DecisionTable:decisionTable xmlns:DecisionTable="http://www.sap.com/ndb/BiModelRule.ecore" id="discount">
-  <description>Customer Tier Discount Decision Table</description>
-  <dataFoundation>
-    <column name="TIER" sqlType="NVARCHAR" length="20" />
-    <column name="DISCOUNT" sqlType="DECIMAL" precision="5" scale="2" />
-  </dataFoundation>
-</DecisionTable:decisionTable>
+<dtmodel:decisionTableModel xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:alias="http://www.sap.com/ndb/Rules/Alias" xmlns:core="http://www.sap.com/ndb/Rules/Core" xmlns:dtmodel="http://www.sap.com/ndb/DecisionTableModel1.ecore" xmlns:table="http://www.sap.com/ndb/Rules/DecisionTable" schemaVersion="1.0" id="discount" visibility="internal">
+  <descriptions defaultDescription="Discount by customer tier"/>
+  <defaultSchema/>
+  <dataSources/>
+  <privateDataFoundation>
+    <tableProxies>
+      <tableProxy>
+        <table schemaName="SHOP" columnObjectName="CUSTOMERS"/>
+      </tableProxy>
+    </tableProxies>
+    <joins/>
+  </privateDataFoundation>
+  <dtmodel:variables>
+    <core:variable id="P1" core:assignable="true" core:length="5" core:name="DISCOUNT" core:scale="2" core:type="DECIMAL">
+      <descriptions defaultDescription="Discount in percent"/>
+      <core:valueDomain core:type="empty"/>
+    </core:variable>
+  </dtmodel:variables>
+  <alias:aliasset alias:guid="ALIASES">
+    <alias:basealias xsi:type="alias:TableAlias" id="A1" alias:visible="true" alias:columnName="TIER" alias:columnObjectName="CUSTOMERS" alias:columntype="NVARCHAR" alias:modelType="table" alias:schemaName="SHOP">
+      <descriptions defaultDescription="TIER"/>
+    </alias:basealias>
+    <alias:basealias xsi:type="alias:Alias" id="A2" alias:visible="true">
+      <descriptions defaultDescription="DISCOUNT"/>
+      <alias:member alias:returntype="DECIMAL" alias:varname="DISCOUNT"/>
+    </alias:basealias>
+  </alias:aliasset>
+  <table:decisiontable table:guid="TABLE" table:name="discount">
+    <table:conditionstub table:id="C1" table:conditionstubtype="regular" table:type="NVARCHAR">
+      <core:lvalue>
+        <core:simpleexp core:type="NVARCHAR">
+          <core:abstractreference xsi:type="core:TableReference" core:columnName="TIER" core:columnObjectName="CUSTOMERS" core:columnType="NVARCHAR" core:modelType="table" core:schemaName="SHOP"/>
+        </core:simpleexp>
+      </core:lvalue>
+      <table:cv table:id="C1_GOLD">
+        <core:rangeexpression xsi:type="core:SimpleRangeExpression" core:comparator="Equals">
+          <core:simpleexp core:operator="" core:type="NVARCHAR">
+            <core:primitive core:value="GOLD"/>
+          </core:simpleexp>
+        </core:rangeexpression>
+      </table:cv>
+    </table:conditionstub>
+    <table:actionstub table:id="R1" table:actionstubtype="regular">
+      <core:abstractaction xsi:type="core:Action" core:type="assign" core:varname="DISCOUNT">
+        <core:assignmentvalue>
+          <core:simpleexp core:type="DECIMAL">
+            <core:abstractreference xsi:type="core:VariableReference" core:varname="DISCOUNT"/>
+          </core:simpleexp>
+        </core:assignmentvalue>
+      </core:abstractaction>
+      <table:av table:ce-id-refs="C1_GOLD" table:id="R1_GOLD">
+        <core:simpleexp core:operator="" core:type="DECIMAL">
+          <core:primitive core:value="12.5"/>
+        </core:simpleexp>
+      </table:av>
+    </table:actionstub>
+    <table:tablelayout>
+      <table:conditionstub-layout table:stub-id="C1" table:type="vertical">
+        <table:cell table:ref-id="C1_GOLD" table:span="1"/>
+      </table:conditionstub-layout>
+      <table:actionstub-layout table:width="100" table:stub-id="R1"/>
+    </table:tablelayout>
+  </table:decisiontable>
+</dtmodel:decisionTableModel>
