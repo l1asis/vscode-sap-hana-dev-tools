@@ -12,7 +12,7 @@ import type { Diagram } from '../../src/diagram/database-diagram';
 // the module the extension runs: the test hands its panel the messages of a click, and hears what its views send
 import { onDiagramMessage, panelMessage } from '../../src/diagram/vscode-diagram';
 import type { ToWebview } from '../../src/diagram/protocol';
-import { eventually, test } from './harness';
+import { eventually, remove, test } from './harness';
 
 const root = (): vscode.Uri => {
   const folder = vscode.workspace.workspaceFolders?.[0];
@@ -120,7 +120,7 @@ test('database diagram: a click shows the source in a preview editor and keeps t
     const edit = new vscode.WorkspaceEdit();
     for (const file of [PARTS, PART_STOCK]) edit.deleteFile(fileUri(file), { ignoreIfNotExists: true });
     await vscode.workspace.applyEdit(edit);
-    fs.rmSync(path.dirname(fileUri(PARTS).fsPath), { recursive: true, force: true });
+    remove(path.dirname(fileUri(PARTS).fsPath), { force: true });
     await eventually(() => assert.ok(!vscode.workspace.textDocuments.some((doc) => [partsUri, stockUri].includes(doc.uri.toString())), 'the tables are closed'));
     await eventually(async () => assert.deepEqual(shown(await openDiagram()), ['CUSTOMERS', 'INVOICES', 'OPEN_ORDERS', 'ORDERS', 'YEARLY_ORDERS']));
   }
@@ -148,7 +148,7 @@ test('database diagram: Export writes SVG, Mermaid or Markdown by the type of th
     assert.equal(fs.readFileSync(path.join(folder.fsPath, 'picture.svg'), 'utf8'), svg);
     assert.ok(!fs.existsSync(path.join(folder.fsPath, 'picture')));
   } finally {
-    fs.rmSync(folder.fsPath, { recursive: true, force: true });
+    remove(folder.fsPath, { force: true });
   }
 });
 
@@ -196,7 +196,7 @@ test('database diagram: Export draws a PNG in the webview, twice the size of the
     const wide = await exported('wide.PNG', 20000, 40);
     assert.deepEqual([wide.width, wide.height], [16384, 32]);
   } finally {
-    fs.rmSync(folder.fsPath, { recursive: true, force: true });
+    remove(folder.fsPath, { force: true });
   }
 });
 
@@ -352,8 +352,8 @@ test('database diagram: Show All ignores the limit until the panel closes, and C
     await config().update('diagram.maxNodes', undefined, vscode.ConfigurationTarget.Workspace);
     await vscode.commands.executeCommand('workbench.action.closeAllEditors');
     await eventually(() => assert.ok(!vscode.workspace.textDocuments.some((x) => x.uri.toString() === target.toString()), 'the diagram file is closed'), 60_000);
-    fs.rmSync(path.dirname(target.fsPath), { recursive: true, force: true });
-    fs.rmSync(path.dirname(fileUri(EXTRA).fsPath), { recursive: true, force: true });
+    remove(path.dirname(target.fsPath), { force: true });
+    remove(path.dirname(fileUri(EXTRA).fsPath), { force: true });
     await vscode.commands.executeCommand('hanasql.rebuildWorkspaceIndex');
     await eventually(async () => assert.deepEqual(shown(await openDiagram()), all));
     await vscode.commands.executeCommand('workbench.action.closeAllEditors');
@@ -389,7 +389,7 @@ test('database diagram: Save Diagram writes the shown objects to a file and open
     await vscode.commands.executeCommand('workbench.action.closeAllEditors');
     // the index test that follows checks that no file of the workspace is open
     await eventually(() => assert.ok(!vscode.workspace.textDocuments.some((d) => d.uri.toString() === target.toString()), 'the diagram file is closed'), 60_000);
-    fs.rmSync(path.dirname(target.fsPath), { recursive: true, force: true });
+    remove(path.dirname(target.fsPath), { force: true });
   }
 });
 
@@ -476,8 +476,8 @@ test('database diagram: no diagram while the workspace index is off', async () =
   } finally {
     await config.update('sql.workspaceIndex', undefined, vscode.ConfigurationTarget.Workspace);
   }
-  fs.rmSync(fileUri(LINES).fsPath, { force: true });
-  fs.rmSync(path.dirname(fileUri(SHIPMENTS).fsPath), { recursive: true, force: true });
+  remove(fileUri(LINES).fsPath, { force: true });
+  remove(path.dirname(fileUri(SHIPMENTS).fsPath), { force: true });
   await eventually(async () => assert.deepEqual(shown(await openDiagram()), ['CUSTOMERS', 'INVOICES', 'OPEN_ORDERS', 'ORDERS', 'YEARLY_ORDERS']));
   await vscode.commands.executeCommand('workbench.action.closeAllEditors');
 });
