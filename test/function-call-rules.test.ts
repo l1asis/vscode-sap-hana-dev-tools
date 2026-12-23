@@ -242,6 +242,58 @@ test('HANA-LINT-416: SET SCHEMA chooses among functions of one name', () => {
   assert.deepEqual(findings('SELECT sales.f_tax(1, 2) FROM dummy;', 'hanasql'), ['2: f_tax has 1 parameter, and this call passes 2 arguments.']);
 });
 
+/** The places of a routine where a scalar function is called, with `call` in each. */
+const inRoutine = (call: string): string =>
+  [
+    'PROCEDURE p_use (OUT ev INTEGER) AS BEGIN',
+    `  DECLARE lv_n INTEGER = ${call};`,
+    `  ev = ${call};`,
+    `  IF ${call} = 1 THEN ev = 1; END IF;`,
+    `  WHILE ${call} > 1 DO ev = 2; END WHILE;`,
+    `  SELECT ${call} INTO ev FROM dummy;`,
+    `  lt = SELECT x.a FROM t_in AS x WHERE ${call} = x.a;`,
+    'END',
+  ].join('\n');
+
+test('HANA-LINT-416: a call with a schema in a routine, of a function of the index', () => {
+  const tooMany = '2: f_tax has 1 parameter, and this call passes 2 arguments.';
+  for (const call of ['sales.f_tax(1, 2)', 'db.sales.f_tax(1, 2)']) assert.deepEqual(findings(inRoutine(call)), Array(6).fill(tooMany), call);
+  assert.deepEqual(findings(inRoutine('"SALES"."F_TAX"(1, 2)')), Array(6).fill('2: "F_TAX" has 1 parameter, and this call passes 2 arguments.'));
+  // The schema chooses the function; one that fits, one of a schema the index does not hold
+  assert.deepEqual(findings(inRoutine('hr.f_tax(1)')), Array(6).fill("f_tax: f_tax needs a value for 'b': the parameter has no default."));
+  for (const call of ['sales.f_tax(1)', 'hr.f_tax(1, 2)', 'other.f_tax(1, 2, 3)']) assert.deepEqual(findings(inRoutine(call)), [], call);
+});
+
+test('HANA-LINT-416: a call with a schema in a routine, of a function of the same file', () => {
+  const script = (call: string): string =>
+    `CREATE FUNCTION s.uf (IN a INTEGER) RETURNS r INTEGER AS BEGIN r = :a; END;\nCREATE ${inRoutine(call)};`;
+  assert.deepEqual(findings(script('s.uf(1, 2)'), 'hanasql', {}), Array(6).fill('2: uf has 1 parameter, and this call passes 2 arguments.'));
+  assert.deepEqual(findings(script('"S"."UF"(1, 2)'), 'hanasql', {}), Array(6).fill('2: "UF" has 1 parameter, and this call passes 2 arguments.'));
+  for (const call of ['s.uf(1)', 'other.uf(1, 2)']) assert.deepEqual(findings(script(call), 'hanasql', {}), [], call);
+});
+
+test('HANA-LINT-416: methods, SYS functions, library members and column lists with a schema are silent', () => {
+  // Functions of the same names, without the schema
+  const one = (name: string): [string, string] => ['hdbfunction', `FUNCTION ${name} (IN a INTEGER) RETURNS r INTEGER AS BEGIN r = :a; END`];
+  const names = ['st_x', 'st_distance', 'search', 'abs', 'twice', 'days'];
+  const index = indexOf({ ...FILES, ...Object.fromEntries(names.map((n) => [`src/${n}.hdbfunction`, one(n)])) });
+  assert.equal(findings(caller(...names.map((n) => `lv_n = "${n.toUpperCase()}"(1, 2);`)), 'hdbprocedure', withIndex(index)).length, names.length);
+  const text = caller(
+    'SELECT t.shape.ST_X() INTO lv_n FROM places AS t;',
+    'SELECT shape.ST_X() INTO lv_n FROM places;',
+    "SELECT t.shape.ST_Distance(t.other, 'meter') INTO lv_n FROM places AS t WHERE t.shape.ST_X() > 1;",
+    'lv_n = :lt_days.SEARCH(day, :lv_day);',
+    'lv_n = SYS.ABS(1, 2);',
+    'SELECT "SYS"."ABS"(1, 2) INTO lv_n FROM dummy;',
+    'lv_n = app.util:twice(1, 2);',
+    'INSERT INTO app.days (a, b) VALUES (1, 2);',
+    'UPSERT app.days (a, b) VALUES (1, 2) WITH PRIMARY KEY;',
+    'CREATE TABLE app.days (a INTEGER, b INTEGER);',
+    'CREATE INDEX i_days ON app.days (a, b);'
+  );
+  assert.deepEqual(findings(text, 'hdbprocedure', withIndex(index)), []);
+});
+
 test('HANA-LINT-416: through synonyms; an unresolved synonym, a procedure and an incomplete parameter list are silent', () => {
   const text = caller(
     'ev_net = "app::rate_alias"(1, 2);',
