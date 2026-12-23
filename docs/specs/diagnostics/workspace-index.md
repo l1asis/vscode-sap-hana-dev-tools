@@ -285,7 +285,7 @@ A table function that returns a table type and an `OUT` parameter of a table typ
 | `hdbconstraint` | `CONSTRAINT <name> ON <table> FOREIGN KEY ... REFERENCES ...` | `foreign-key` |
 | `hdbtable`, `hdbview` DDL | an item of `WITH ASSOCIATIONS (...)` with `JOIN` | `unmanaged-association` |
 | `hdbview` DDL, Classic `query`, `hdbprojectionview` | an object that the query reads | `view-source` |
-| `calculationview`, `hdbcalculationview` | a `<DataSource>` (§2.11) | `view-source` |
+| `calculationview`, `hdbcalculationview` | a `<DataSource>`; a shared dimension of a star join (§2.11) | `view-source` |
 | `hdbcds`, `hdbdd` entity | an association element without `on` and `via` | `managed-association` |
 | `hdbcds`, `hdbdd` entity | an association element with `on` or `via entity` | `unmanaged-association` |
 | `hdbcds`, `hdbdd` view | an association of `mixin { ... } into` | `unmanaged-association` |
@@ -465,7 +465,7 @@ The XML is that of `artifacts/calculationview-schema.md` §2. The object is one 
 | `columns` | the `id` of each child of `<attributes>`, `<calculatedAttributes>`, `<measures>`, `<baseMeasures>`, `<calculatedMeasures>` and `<restrictedMeasures>` of `<logicalModel>`, case-sensitive; then those of the shared dimensions (below) |
 | `type` of a column | `datatype` with `length` and `scale`, of the element or its `<keyCalculation>`; without one, that of its sources (below). A `length` that is no number above 0 is left out, and so is a `scale` that is no number or belongs to another type than `DECIMAL` |
 | `inputParameters` | each `<variable parameter="true">` with an `id` in `<localVariables>`, the first of several with one `id`; the fields from `artifacts/calculationview-schema.md` §7.2, `type` as for a column |
-| `relations` | a `view-source` per `<DataSource>`: `<columnObject>` with `schemaName` and `columnObjectName`, or `<resourceUri>`, where `/<package>/calculationviews/<view>` (also `attributeviews`, `analyticviews`) is a view of `_SYS_BIC` `[XSC]`. XML entities are decoded: `app::R&amp;D` names `app::R&D` (`artifacts/calculationview-schema.md` §8.3) |
+| `relations` | a `view-source` per `<DataSource>`: `<columnObject>` with `schemaName` and `columnObjectName`, or `<resourceUri>`, where `/<package>/calculationviews/<view>` (also `attributeviews`, `analyticviews`) is a view of `_SYS_BIC` `[XSC]`. XML entities are decoded: `app::R&amp;D` names `app::R&D` (`artifacts/calculationview-schema.md` §8.3). Then one per shared dimension (below) |
 | `nameStart`, `nameEnd` | the value of `id` |
 
 - **In part:** `columnsComplete` is `false` when the output node is not found, or the data source that a view without nodes reads, when it is a `Calculation:StarJoinView` in a file without shared dimensions, when the columns of a shared dimension are not all known (below), and for a column with `hidden="true"`. Such a column is left out: the guides hide it in reporting tools and do not say whether a query may read it. Without `<logicalModel>` the object has no `columns`.
@@ -487,6 +487,12 @@ The XML is that of `artifacts/calculationview-schema.md` §2. The object is one 
 | A dimension that names no view, that the index does not hold, or that several files define with different columns | no columns, and the list is in part |
 | A dimension whose own list is in part | the columns that are known, and the list is in part |
 | Views that are dimensions of each other | the columns that their files declare, and the list is in part |
+
+Each dimension is also a `view-source` of the star join, after those of its data sources. Its range is the `<logicalJoin>`, and `written` the `associatedObjectUri`.
+
+- **A dependency, not a join:** the output of the star join already has the columns of the dimension, so no query joins the two (§6.8). The relation has no join type, cardinality or columns. The graph of the view shows them (`calculation-view-graph.md` §2.2).
+- **Each view once:** a dimension that an earlier data source or dimension of the file names too gives no second relation, as in a SQL or CDS view: it would say the same again. The graph of the view shows every use. Two synonyms of one view are two names and give two relations, each through its synonym.
+- **No relation:** a `<logicalJoin>` without a name, with a path that names no view, or outside `<sharedDimensions>` of the `<logicalModel>`.
 
 The columns are worked out when the index is read (§3.8), so a change in a dimension view shows in every star join over it. As for the types, no name is announced for that.
 
@@ -1023,7 +1029,7 @@ Go to Definition, hover and completion of the objects that artifact files name, 
 | Language | Places |
 | :--- | :--- |
 | `hdbcds`, `hdbdd` `[XSC]` `[XSA]` `[HDI]` | `using`, the target of an association, `via entity`, the sources of a view, `extend`, the types of elements and `type of`; the name of a source before an element |
-| `calculationview`, `hdbcalculationview` | `resourceUri` and `columnObjectName` of a data source |
+| `calculationview`, `hdbcalculationview` | `resourceUri` and `columnObjectName` of a data source, `associatedObjectUri` of a shared dimension |
 | `hdbsynonym`, `hdbpublicsynonym`, `hdbsynonymconfig`, `hdbprojectionviewconfig`, `hdbvirtualtableconfig`, `hdbvirtualfunctionconfig`, `hdbvirtualprocedureconfig` `[XSA]` `[HDI]` `[CLOUD]` | `target.object`; the keys of the configurations |
 | `hdbgrants`, `hdbrevokes`, `hdbrole` | `name` of `object_privileges`; `catalog sql object` and `sql object <package>:<file>.<suffix>` of a Classic role `[XSC]` |
 | `xsodata` `[XSC]` `[XSA]` | the object of an entity set, the link table after `over`, the procedure after `using` and after an event type, `"<package>/<file>.<suffix>"` |
@@ -1046,6 +1052,8 @@ The name of an object in the file that defines it counts as well (`entity Orders
 | CDS association target, `via entity`, source of a view | the entities and views that this file defines; the names that its `using` declarations bring in (the alias, or the last step), and the entities and views in a context that one brings in (`<alias>.<path>`) | `<path>` from the top of the file; the name that `using` gives |
 | `resourceUri` of a `.hdbcalculationview` | tables, views, functions, synonyms | the name |
 | `resourceUri` of a `.calculationview` `[XSC]` | views of `_SYS_BIC` (§2.11) | `/<package>/calculationviews/<name>` |
+| `associatedObjectUri` of a `.hdbcalculationview` | calculation views, as a dimension is one (`artifacts/calculationview-schema.md` §6.2), and synonyms | the name |
+| `associatedObjectUri` of a `.calculationview` `[XSC]` | views of `_SYS_BIC` | `/<package>/calculationviews/<name>` |
 | `columnObjectName` | tables, views, synonyms | the name |
 | `target.object` | tables, views, procedures, functions, sequences, synonyms | the name |
 | the key of a configuration | the objects that files of the configured language define: `.hdbsynonym` for `.hdbsynonymconfig`, `.hdbprojectionview`, `.hdbvirtualtable`, `.hdbvirtualfunction`, `.hdbvirtualprocedure` | the name |
@@ -1170,7 +1178,7 @@ The expression is shown as it is written, white space collapsed. It is not evalu
 - In routines (§2.14): the objects of SQL built at run time, association paths (`orders:customer`), the variables of a library (`<library>:<variable>`), and the objects that a built-in function takes by name (`CE_COLUMN_TABLE("ORDERS")`).
 - Unique indexes that a CDS extension adds (`extend entity E with technical configuration { ... }`), and those that a `.sql` script creates.
 - An order of several scripts, guessed from their file names (`001_create.sql`, `002_alter.sql`): a change in another script leaves the object uncertain (§2.10). The new definition of `ALTER VIEW`, `ALTER PROCEDURE`, `FUNCTION` and `LIBRARY`: the object is uncertain.
-- The types of the columns that a calculation view calculates without stating one, and those of `count`, `avg` and the other aggregations that change the type (§2.11). The further objects that a calculation view creates (`<view>/<column>/hier/<column>`). The shared dimensions of a star join as relations (§2.8): only their columns are read. Attribute views, analytic views and `.procedure` files.
+- The types of the columns that a calculation view calculates without stating one, and those of `count`, `avg` and the other aggregations that change the type (§2.11). The further objects that a calculation view creates (`<view>/<column>/hier/<column>`). Attribute views, analytic views and `.procedure` files.
 - The columns of a virtual table in the remote source.
 - The settings of a sequence in its card.
 - Rename, Find All References and Document Highlight of a table alias. The card of an alias of an association path (`orders[...]:customer AS c`).
@@ -1192,7 +1200,7 @@ The expression is shown as it is written, white space collapsed. It is not evalu
 - Features: completion after each trigger of §6.1 and §6.2 (bare prefix, open quote with closing quote, schema, alias and table qualifiers, columns through a synonym), nothing in comments and strings, no workspace object outside object positions; hover cards; signature help with positional and named arguments and library members; definitions for objects, synonyms and columns; document symbols.
 - The objects of `samples/` (without `samples/broken/`) are read without exceptions, and the samples' tables, views and CDS entities are found.
 
-`test/index-artifacts.test.ts`, without VS Code: §2.10 – §2.12 and the DDL artifacts of §2.1 that are not plain tables and views. Migration tables with a development version, without a version; drop-create, virtual and projection views, a configuration with a known and an unknown target. Scripts: each kind with its offsets, statements that create no object, bodies of routines, triggers and `DO` blocks, `SET SCHEMA`, public synonyms, each statement of §2.10 that makes an object uncertain and those that do not, an artifact of the same name. Changes in one script: each row of their table, several in a row, keys and foreign keys after a rename, a statement before the `CREATE`, with another schema, in another script, one that does not read in full and one that does not fit the table, a view created in between, the names a change announces. Calculation views: both names, columns with and without a type, a star join, a hidden column, sources, damaged XML; `_SYS_BIC` in lookup, completion, hover and definition. Sequences: both formats, `NEXTVAL` and `CURRVAL`. The findings that a script gives to another file, and the silent cases.
+`test/index-artifacts.test.ts`, without VS Code: §2.10 – §2.12 and the DDL artifacts of §2.1 that are not plain tables and views. Migration tables with a development version, without a version; drop-create, virtual and projection views, a configuration with a known and an unknown target. Scripts: each kind with its offsets, statements that create no object, bodies of routines, triggers and `DO` blocks, `SET SCHEMA`, public synonyms, each statement of §2.10 that makes an object uncertain and those that do not, an artifact of the same name. Changes in one script: each row of their table, several in a row, keys and foreign keys after a rename, a statement before the `CREATE`, with another schema, in another script, one that does not read in full and one that does not fit the table, a view created in between, the names a change announces. Calculation views: both names, columns with and without a type, a star join, a hidden column, sources, the dimension views of a star join as sources (each form of the name, one twice, one that is a data source too, one without a name, a misplaced one, synonyms, a missing view), damaged XML; `_SYS_BIC` in lookup, completion, hover and definition. Sequences: both formats, `NEXTVAL` and `CURRVAL`. The findings that a script gives to another file, and the silent cases.
 
 `test/calculationview-types.test.ts`, without VS Code: the types from the sources of §2.11. A projection with and without mappings, a renamed column, a join column with equal and different types, a union with equal and different types, a null constant, a constant with a value and an input that maps nothing; stated types in the semantics node and below; each aggregation, also `engineAggregation`; calculated, restricted and rank columns. Sources: a table, a CDS entity, a SQL view, a table function, a view over a view in any file order, a cycle, synonyms, `_SYS_BIC`, a system view with and without its schema, two objects of one name, a missing object and a missing column. A changed, deleted and added table. The types in completion, hover and the outline, and in a SQL view over the view. Shared dimensions: two of them, a repository path, a synonym, aliases, one name in two dimensions and in the view, a renamed join column, a hidden column, a missing dimension and one in part, one without a name, one view used twice, a cycle, and a dimension that changes, goes and comes back. Negative: no finding in any check, and no announced name. XML cut at every offset.
 

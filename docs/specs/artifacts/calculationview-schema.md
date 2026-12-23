@@ -488,7 +488,7 @@ Every part keeps its XML element, whose offsets are its source range.
 | input: an edge | `<input>`, a child of the node | `targetId`: `node` without surrounding spaces and without its `#`, `''` when it is missing or empty; `targets` |
 | `semantics` | the first `<logicalModel>` | `id`; `sharedDimensions`, one per `<logicalJoin>` of its `<sharedDimensions>`, in file order (§12.2); `place` (§10) |
 | `output` | the first node whose `id` is that of `semantics` | the node. Absent when there is none, or when `semantics` has no `id` |
-| `objectNames` | every `<columnObject>` with a `columnObjectName` and every `<resourceUri>` with a text, in the whole file | §8.3 |
+| `objectNames` | every `<columnObject>` with a `columnObjectName`, every `<resourceUri>` with a text and every `<logicalJoin>` with an `associatedObjectUri` (§12), in the whole file | §8.3 |
 
 An `id` that is missing is `''`. It never matches an input or the semantics node.
 
@@ -518,13 +518,13 @@ An `id` that is missing is `''`. It never matches an input or the semantics node
 
 ### 8.3 Object names
 
-| Field | `<columnObject>` | `<resourceUri>` |
-| :--- | :--- | :--- |
-| `name` | `columnObjectName`, entities decoded | the text up to the first child, trimmed, entities decoded |
-| `target` | `schemaName`, when it has a value, and `columnObjectName` | `/<package>/calculationviews/<view>` (also `attributeviews`, `analyticviews`): `<package>/<view>` in `_SYS_BIC` `[XSC]`; another text without a leading `/`: the name. Absent for any other path |
-| `start`, `end` | the value without its quotes | the trimmed text |
+| Field | `<columnObject>` | `<resourceUri>` | `<logicalJoin>` |
+| :--- | :--- | :--- | :--- |
+| `name` | `columnObjectName`, entities decoded | the text up to the first child, trimmed, entities decoded | `associatedObjectUri`, trimmed, entities decoded |
+| `target` | `schemaName`, when it has a value, and `columnObjectName` | `/<package>/calculationviews/<view>` (also `attributeviews`, `analyticviews`): `<package>/<view>` in `_SYS_BIC` `[XSC]`; another text without a leading `/`: the name. Absent for any other path | as for `<resourceUri>` |
+| `start`, `end` | the value without its quotes | the trimmed text | the value without its quotes and the spaces around the name |
 
-`objectNames` also holds the names outside the data sources: the `<resourceUri>` of a parameter that is derived from an object (§7.2). Find All References reads them too. The table of a `<resultColumn>` is not in it.
+`objectNames` also holds the names outside the data sources: the `<resourceUri>` of a parameter that is derived from an object (§7.2), and the dimension views of a star join, which are never among the `objects` of a data source. Find All References reads them too. The table of a `<resultColumn>` is not in it.
 
 ### 8.4 Damaged XML
 
@@ -797,6 +797,7 @@ The guides describe a star join node and do not print its XML. In the cited file
 - **Unique names:** the modeler asks for an alias when a column of a dimension has the name of another output column. In the cited files whose dimensions are beside them, no name is left twice. Three views of hana-shine-xsa read 24 columns of dimensions from a star join, each by the name that this rule gives.
 - **Join columns:** `<column>$local` is the name that the modelers give the join column of the fact data, which has no position (`order`) among the output columns. The output has the join column of the dimension: the views over the cited star joins read `PRODUCTID`, none reads `PRODUCTID$local`. In an outer join its values come from the fact data.
 - **Several join columns** of one dimension: the cited files have none. The two lists are read as pairs, in their order.
+- **The name of an object:** none of the 22 dimensions of the cited files is a data source of its star join too. `associatedObjectUri` alone says that the view reads them, so it is an object name (§8.3) and gives a relation (`diagnostics/workspace-index.md` §2.11).
 - **`hidden="true"`** on an `attributeReference` is in none of the cited files. It is read as a column that may not be in the output (`diagnostics/workspace-index.md` §2.11).
 
 ### 12.2 Model
@@ -810,4 +811,4 @@ The guides describe a star join node and do not print its XML. In the cited file
 | `joins` | the pairs of join columns: `column` in the fact data, without the `#` and `$local`, and `dimensionColumn`; `''` for the end that one of the lists lacks; `element`, the `<attributeRef>`, else the `<attributeName>` |
 | `columns` | each `attributeReference` with an `attributeName`: `name`, `alias` when it has one, `hidden` |
 
-**Tests:** `test/calculationview-model.test.ts`: each field, a repository path, a dimension without a name, two dimensions over one view, join columns in pairs and with an end missing, an empty and a misplaced `<sharedDimensions>`.
+**Tests:** `test/calculationview-model.test.ts`: each field, a repository path, a dimension without a name, two dimensions over one view, join columns in pairs and with an end missing, an empty and a misplaced `<sharedDimensions>`; the dimension views as object names, with their ranges.
