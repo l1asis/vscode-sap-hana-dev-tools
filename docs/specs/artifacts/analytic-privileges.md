@@ -10,13 +10,13 @@
 
 An analytic privilege filters the rows a user may read from an information view or SQL view. It comes in two kinds: the classical **XML-based** privilege and the **SQL-based** privilege. The design-time file holds either kind. Activation turns it into a catalog structured privilege. Grammar: `docs/specs/grammars/hana-xml.md`. The view property that selects the kind: `artifacts/calculationview-schema.md` §6.4 (`applyPrivilegeType`).
 
-**Provenance.** The SAP guides print no `[XSC]` `.analyticprivilege` file. It prints:
+**Provenance.** The SAP guides print no `[XSC]` `.analyticprivilege` file. They print:
 
 1. the logical model of both kinds and the **catalog XML** of an XML-based privilege, the document passed to `CREATE STRUCTURED PRIVILEGE` (Studio Modeling Guide, Cloud Migration Guide): §3;
 2. the SQL statement of a SQL-based privilege (Studio Modeling Guide): §4;
 3. two **design-time** `.hdbanalyticprivilege` files of the HDI plug-in (HDI Reference): §5.
 
-The XS Advanced Migration Guide says that `.analyticprivilege` and `.hdbanalyticprivilege` do **not** share the same syntax. §5.2 therefore keeps the `[XSC]` file format open.
+The XS Advanced Migration Guide says that `.analyticprivilege` and `.hdbanalyticprivilege` do **not** share the same syntax. The `[XSC]` file format in §5.2 comes from files and a schema in archived SAP repositories.
 
 ---
 
@@ -206,9 +206,10 @@ Privilege:analyticPrivilege @schemaVersion @id @privilegeType   (xmlns:Privilege
 ├── metadata @changedAt @createdAt
 ├── securedModels
 │   └── modelUri @useWildCards @including      (text: pkg::VIEW, % and _ as wildcards)
-└── restriction @logicalOperator               ("AND")
-    └── filter xsi:type="Privilege:AttributeFilter" @attributeName
-        └── valueFilter xsi:type="AccessControl:SingleValueFilter" @including @value
+├── restriction @logicalOperator               ("AND")
+│   └── filter xsi:type="Privilege:AttributeFilter" @attributeName
+│       └── valueFilter xsi:type="AccessControl:SingleValueFilter" @including @value
+└── whereSql                                   (instead of restriction; text: a SQL condition)
 ```
 
 | Attribute | Rule |
@@ -216,16 +217,52 @@ Privilege:analyticPrivilege @schemaVersion @id @privilegeType   (xmlns:Privilege
 | `privilegeType` | `SQL_ANALYTIC_PRIVILEGE` in every printed example |
 | `modelUri` | Without wildcards the model must exist, or the build fails. With `useWildCards="true"`, `including="true"` adds and `including="false"` removes matches. A wildcard privilege that matches nothing is still created (an _empty privilege_) |
 | Secured views | defined `WITH STRUCTURED PRIVILEGE CHECK` |
+| `whereSql` | The condition of the privilege as SQL text, with subqueries. Not printed in the guides; a sample of SAP has it (`EXTERNAL_SOURCES.md` X59) |
 
 The plug-in turns the XML into the same SQL statement as a `.hdbstructuredprivilege`, deployed as an analytic privilege. `SESSION_CONTEXT('XS_<ATTRIBUTE>')` reads XS Advanced user attributes in a filter.
 
 ### 5.2 `.analyticprivilege` `[XSC]`
 
 > Source: SAP HANA XS Advanced Migration Guide, "Migrated XS Database Objects"
+> Source: SAP-archive/cloud-hana-shine-sp8 @ 1faebe9000f8dd532ceab0f619eedf56a484a2c2 and SAP-archive/cloud-hana-shine-opensap @ 4511e66d1e1dcceae7cfdd01ca057ca1f00bdf58 (GitHub): their `.analyticprivilege` files
+> Source: SAP-archive/xsk @ d74d0127dafb038bbeebe20e870b2e6a0c2e919c (GitHub): the schema types of the package `com.sap.ndb.bimodelprivilege`, and the `.analyticprivilege` files of its tests
 > Source: https://github.com/ikiw/cloud-hana-shine/blob/33c809c153a7/shine/models/AP_SALES_ORDER.analyticprivilege (third-party copy of SHINE)
 > Source: https://github.com/codbex/codbex-kronos/blob/d533db3d4a12/samples/products/views/items_ordered_total_ap.analyticprivilege
 
-Not printed in the SAP guides, and not the same syntax as §5.1 (Migration Guide). No SAP repository on GitHub holds one (`EXTERNAL_SOURCES.md` S6). Two third-party repositories (tier 4, supporting evidence only) show files with the root of §5.1, `Privilege:analyticPrivilege`, in the namespace `http://www.sap.com/ndb/BiModelPrivilege.ecore`. They differ in: `securedModels @allInformationModels`, `modelUri` text as a repository path (`/<package>/<views folder>/<view>`), and a `whereSql` element for the condition of a SQL-based privilege. Tier 4 is never the only source of a rule, so no check depends on any of this. Content checks for `.analyticprivilege` wait for a tier 1–3 source; until then the file gets only the XML well-formedness checks of `hana-xml.md` §5.
+Not printed in the SAP guides. The five files of the SHINE repositories (SPS 08 and openSAP) and the schema types agree on the format (tier 3). The third-party copy of SHINE (tier 4) has the same form. The other third-party file (tier 4) has a plain view name in `modelUri`: it is written for another runtime, which names a view without its package.
+
+<!-- wording: facts -->
+```text
+Privilege:analyticPrivilege @schemaVersion @id @privilegeType
+├── origin
+├── descriptions @defaultDescription
+├── metadata @activatedAt @changedAt @createdAt
+├── securedModels @allInformationModels        ("true": every view, no modelUri needed)
+│   └── modelUri                               (0..n, text: a view)
+├── validity                                   (0..n: a value filter)
+└── one of
+    ├── restriction @logicalOperator           (0..n)
+    │   ├── filter xsi:type="Privilege:AttributeFilter" @attributeName        (1..n)
+    │   │   ├── valueFilter xsi:type="AccessControl:SingleValueFilter" @including @value
+    │   │   ├── hierarchyFilter @hierarchyName
+    │   │   └── procedureFilter @operator @procedureName
+    │   └── dimensionUri                       (text: an attribute view)
+    │       | attributeName, originInformationModelUri   (texts: an attribute, and the view that it is from)
+    ├── conditionProcedureName                 (text: a procedure)
+    └── whereSql                               (text: a SQL condition)
+```
+
+| Name | Form | Example |
+| :--- | :--- | :--- |
+| `modelUri`, `originInformationModelUri` | the repository path of a view, `/<package>/<folder>/<view>`. The folder is `calculationviews`, `attributeviews` or `analyticviews` | `/acme.retail/calculationviews/CV_TILL_SALES` |
+| `dimensionUri` | the repository path of an attribute view | `/acme.retail/attributeviews/AT_STORE` |
+| `id` | the name of the file, without a package | `AP_TILLS_EU` |
+| `whereSql` | names a view as SQL does | `"_SYS_BIC"."acme.retail/CV_TILL_SALES"` |
+| `procedureName`, `conditionProcedureName` | open: the schema calls the type a qualified name, and no SAP file shows one | — |
+
+Differences from §5.1: a view is named by its repository path, not by `<package>::<view>`; `modelUri` has no wildcards; `privilegeType` is optional, and also `ANALYTIC_PRIVILEGE` (XML-based) or `NONE`. The root and its namespace are `Privilege:analyticPrivilege` and `http://www.sap.com/ndb/BiModelPrivilege.ecore`.
+
+Used by: Find All References, Rename, Go to Definition, hover and completion of the views in these files (`diagnostics/sql-intellisense.md` §8.10). The file still gets only the XML well-formedness checks of `hana-xml.md` §5.
 
 ---
 
@@ -300,9 +337,31 @@ Our own examples of the formats in §3.2 and §5.1. Object names are invented.
 </Privilege:analyticPrivilege>
 ```
 
-The namespace URIs are the ones both HDI references print (`http://www.acme.com/bla/...`). The tier-4 files of §5.2 use `http://www.sap.com/ndb/BiModelPrivilege.ecore` instead. No check reads the namespace URI.
+The namespace URIs are the ones both HDI references print (`http://www.acme.com/bla/...`). The files of §5.2 and the HDI samples of SAP use `http://www.sap.com/ndb/BiModelPrivilege.ecore` instead. No check reads the namespace URI.
 
-### 7.3 Invalid
+### 7.3 Valid: design-time repository file `[XSC]`
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Privilege:analyticPrivilege xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xmlns:AccessControl="http://www.sap.com/ndb/SQLCoreModelAccessControl.ecore"
+    xmlns:Privilege="http://www.sap.com/ndb/BiModelPrivilege.ecore"
+    schemaVersion="1.1" id="AP_TILLS_EU">
+  <descriptions defaultDescription="Tills of European stores"/>
+  <securedModels allInformationModels="false">
+    <modelUri>/acme.retail/calculationviews/CV_TILL_SALES</modelUri>
+  </securedModels>
+  <restriction logicalOperator="AND">
+    <filter xsi:type="Privilege:AttributeFilter" attributeName="CONTINENT">
+      <valueFilter xsi:type="AccessControl:SingleValueFilter" including="true" value="EU"/>
+    </filter>
+    <attributeName>CONTINENT</attributeName>
+    <originInformationModelUri>/acme.retail/calculationviews/CV_TILL_SALES</originInformationModelUri>
+  </restriction>
+</Privilege:analyticPrivilege>
+```
+
+### 7.4 Invalid
 
 | Case | Violation | Detected by |
 | :--- | :--- | :--- |
@@ -313,4 +372,4 @@ The namespace URIs are the ones both HDI references print (`http://www.acme.com/
 | Condition provider with an `IN` parameter | §4: no input parameters | activation / run time |
 | `<securedModels>` without closing tag | XML well-formedness | `HANA-SYN-003` (`hana-xml.md` §5) |
 
-The rows marked _no offline rule_ concern the catalog XML, which reaches the extension only as a SQL string literal, and the `[XSC]` design-time file, whose format is open (§5.2).
+The rows marked _no offline rule_ concern the catalog XML, which reaches the extension only as a SQL string literal.

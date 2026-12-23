@@ -56,7 +56,7 @@ The `text.xml.hana` grammar covers every XML-based design-time artifact. It adds
 ³ From `grammars/cgul-text-analysis.md` §5.2 / §5.3. The element schema itself is not printed in the SAP guides.
 ⁴ Outside the SAP guides, SAP's SHINE tutorial confirms that "the .procedure file format was used which was XML based" (replaced by `.hdbprocedure` in SPS 07). No public file shows the root element. Searched without a hit: GitHub code search and the SAP sample repositories listed as E3 in `artifacts/artifact-registry.md` §1.
 
-⁵ Printed only for `.hdbanalyticprivilege` (HDI Reference). The XS Advanced Migration Guide gives the two suffixes different syntax. Third-party files (tier 4) show the same root for `.analyticprivilege`; `artifacts/analytic-privileges.md` §5.2.
+⁵ Printed only for `.hdbanalyticprivilege` (HDI Reference). The XS Advanced Migration Guide gives the two suffixes different syntax. The files of archived SAP repositories show the same root for `.analyticprivilege`; `artifacts/analytic-privileges.md` §5.2.
 ⁶ Not printed in the SAP guides; the Studio Modeling Guide describes only the editor. This table used to list `DecisionTable:decisionTable`, with no source. A third-party copy of SAP SHINE (tier 4, `EXTERNAL_SOURCES.md` X17) has the root `dtmodel:decisionTableModel` in the namespace `http://www.sap.com/ndb/DecisionTableModel1.ecore`. Tier 4 is never the only source of a rule, so no check reads the root. The samples `samples/xs-classic/discount.hdbruldec` and `discount.hdbdecisiontable` still use the old root and are checked for well-formedness only.
 
 **Platform notes:**

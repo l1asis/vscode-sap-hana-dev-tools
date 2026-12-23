@@ -1062,7 +1062,8 @@ Go to Definition, hover and completion of the objects that artifact files name, 
 | `hdbgrants`, `hdbrevokes`, `hdbrole` | `name` of `object_privileges`; `catalog sql object` and `sql object <package>:<file>.<suffix>` of a Classic role `[XSC]` |
 | `xsodata` `[XSC]` `[XSA]` | the object of an entity set, the link table after `over`, the procedure after `using` and after an event type, `"<package>/<file>.<suffix>"` |
 | `hdbti` `[XSC]` | `table` with the `schema` of its entry, `hdbtable`, `cdstable` |
-| `hdbanalyticprivilege` `[XSA]` `[HDI]` `[CLOUD]` | `modelUri` without `useWildCards="true"` |
+| `hdbanalyticprivilege` `[XSA]` `[HDI]` `[CLOUD]` | `modelUri` without `useWildCards="true"`; without completion, the names in `whereSql` |
+| `analyticprivilege` `[XSC]` | `modelUri`, `originInformationModelUri`, `dimensionUri`; without completion, the names in `whereSql` |
 
 The name of an object in the file that defines it counts as well (`entity Orders`, the key of a `.hdbsynonym`). `.hdbtabledata` has its own features (`tabledata-rules.md` §4), XSJS code too (§6.10), and the SQL languages those of §6.1 – §6.6. All are gated as §6. They read the index as it is: a running build is not awaited, as in SQL.
 
@@ -1092,7 +1093,9 @@ The name of an object in the file that defines it counts as well (`entity Orders
 | `.hdbti` `table` | tables | the name |
 | `.hdbti` `hdbtable` | tables of Classic `.hdbtable` files, named by their file (§2.5) | the name |
 | `.hdbti` `cdstable` | tables of CDS files | the name |
-| `modelUri` | calculation views | the name |
+| `modelUri` of an `.hdbanalyticprivilege` | calculation views | the name |
+| `modelUri` and `originInformationModelUri` of an `.analyticprivilege` `[XSC]` | views of `_SYS_BIC` (§2.11, §2.16) | as in `resourceUri` of a `.calculationview` |
+| `dimensionUri` of an `.analyticprivilege` `[XSC]` | attribute views | `/<package>/attributeviews/<name>` |
 
 - **The name:** `<namespace>::<name>` when the namespace is not `''`, else `<name>` (`fullNameOf`, an object named by its file with the package of §3.2), written in the form of the place: the escapes of a JSON string, a Classic value, an OData string or XML text and attributes; a SQL identifier in a Classic role, with double quotes when it needs them (§6.2 reference text). A CDS step that is no CDS identifier gets double quotes.
 - **Why CDS names stay local:** CDS reads `<namespace>::<path>` only in `using`; any other place names an artifact of another file through a `using` declaration. A table, view or synonym that is not defined in CDS is not offered in CDS: the guides do not say how a CDS model of these platforms names one.
