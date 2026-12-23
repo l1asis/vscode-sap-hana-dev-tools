@@ -166,3 +166,30 @@ test('a text that is no calculation view has no root and no parts', () => {
   // its object names are still read: the references do not ask for a root
   assert.deepEqual(readCalculationView('<a><columnObject columnObjectName="T"/></a>').objectNames.map((o) => o.name), ['T']);
 });
+
+test('saved places: of nodes, data sources and the output, not of the tables in a join editor', () => {
+  const shape = (name: string, namespace: string, corner: string): string =>
+    `<shape expanded="true" modelObjectName="${name}" modelObjectNameSpace="${namespace}">${corner}<rectangleSize height="-1" width="-1"/></shape>`;
+  const corner = (x: string, y: string): string => `<upperLeftCorner x="${x}" y="${y}"/>`;
+  const view = readCalculationView(
+    scenario(
+      source('A') + source('B'),
+      ['J', 'P', 'Q', 'R', 'S', 'T'].map((id) => node(id, 'JoinView', 'A', 'B')).join(''),
+      '<logicalModel id="J"/><layout><shapes>'
+        + shape('A', 'J', corner('1', '1'))
+        + shape('J', 'CalculationView', corner('40', '-7.25'))
+        + shape('J', 'CalculationView', corner('9', '9'))
+        + shape('A', 'DataSource', corner('5', '300'))
+        + shape('P', 'CalculationView', corner('', '3'))
+        + shape('Q', 'CalculationView', corner('left', '3'))
+        + shape('R', 'CalculationView', '<upperLeftCorner x="3"/>')
+        + shape('S', 'CalculationView', '')
+        + shape('Output', 'MeasureGroup', corner('40', '-90'))
+        + '</shapes></layout>'
+    )
+  );
+  assert.deepEqual(view.nodes.map((n) => [n.id, n.place]), [['J', { x: 40, y: -7.25 }], ['P', undefined], ['Q', undefined], ['R', undefined], ['S', undefined], ['T', undefined]]);
+  assert.deepEqual(view.dataSources.map((d) => d.place), [{ x: 5, y: 300 }, undefined]);
+  assert.deepEqual(view.semantics?.place, { x: 40, y: -90 });
+  assert.equal(readCalculationView(scenario(source('A'), node('P', 'ProjectionView', 'A'))).nodes[0].place, undefined);
+});

@@ -1496,7 +1496,7 @@ test('webview: every toolbar button has an icon; an icon button has an aria-labe
 });
 
 test('webview: the compiled scripts load no module', () => {
-  for (const file of ['out/src/diagram/webview/diagram-view.js']) {
+  for (const file of ['out/src/diagram/webview/diagram-view.js', 'out/src/diagram/webview/graph-view.js']) {
     const text = fs.readFileSync(path.join(REPO_ROOT, file), 'utf8');
     assert.doesNotMatch(text, /\brequire\(/, file);
   }

@@ -1,0 +1,9 @@
+# Calculation views for the graph
+
+Calculation views written for the tests of the calculation view graph (`docs/specs/diagnostics/calculation-view-graph.md`).
+
+| File | Shows |
+| :--- | :--- |
+| `EVERY_NODE.hdbcalculationview` | Every node type and data source type, without a `<layout>` |
+| `PLACED.hdbcalculationview` | Saved places of the nodes and the output, with a negative and a decimal number, and the shapes of a join editor |
+| `PLACED_SOURCES.calculationview` | Saved places of the data sources too |
