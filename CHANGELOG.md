@@ -2,6 +2,54 @@
 
 All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
 
+## [0.41.0] - 2026-12-23
+
+A calculation view now opens as a graph beside its XML, with the contents of each node and the path of every column down to its data source. Queries on calculation views get column types and completion of input parameters. A new command creates HDI and XS Classic artifacts from templates, references follow a file that you rename or move in the Explorer, and the database diagram can show procedures, functions and libraries. New checks cover the columns of calculation views and OData services and the build plug-ins of HDI files, so files that have not changed can get new errors and warnings.
+
+### Added
+
+- **Calculation View Graph:** **SAP HANA: Open Calculation View Graph** draws a `.calculationview` or `.hdbcalculationview` file beside its XML, with the data sources at the bottom and the semantics node at the top. It is in the title bar and the menu of the editor and in the Explorer menu. It needs no database connection and changes nothing in the file.
+  - **Places:** nodes stand where the graphical modeler saved them, or in an automatic layout.
+  - **Selection both ways:** a click on a node or line selects its XML element, a double-click goes there, and the node at the text cursor is marked in the graph.
+  - **Problems:** a node shows the number of its errors and warnings, and hovering it shows the messages. While the XML has an error, the last good graph stays, faded.
+  - **Details:** a panel lists what the selected node contains: its join, filters, columns with their expressions, and the mappings of each input. For the semantics node it lists attributes, measures, input parameters and variables.
+  - **Column lineage:** a click on a column highlights its path down to the data sources and lists it step by step. A column whose path ends without a source is marked with the reason.
+  - **Star joins:** each shared dimension has its own box. Its line shows the join type, the cardinality and the join columns.
+- **Calculation Views in SQL:**
+  - **Input parameters:** in the parentheses after a calculation view, completion offers the parameters that the query does not pass yet, as `PLACEHOLDER."$$IP_YEAR$$" =>`. Hover shows the type, the default and whether a value is mandatory. Go to Definition opens the parameter in the XML. This also works in the SQL strings of XSJS code.
+  - **Column types:** completion, hover, the outline and the database diagram show the type of a column that comes from a data source, also through several views.
+  - **Star joins:** the columns of the dimension views now belong to the view, under the aliases that the star join gives them.
+- **Attribute and Analytic Views `[XSC]`:** `.attributeview` and `.analyticview` files are now part of the workspace index as `"_SYS_BIC"."<package>/<view>"`. SQL gets completion, hover and Go to Definition for them, and their columns and input parameters. Go to Symbol, Show Call Hierarchy and the database diagram show them. Rename Symbol and Find All References of a table include the places where these files name it.
+- **New Artifact:** **SAP HANA: New Artifact…** creates a file with a valid skeleton and the right file name. It is also in **File → New File…** and, as **New SAP HANA Artifact…**, in the Explorer menu.
+  - **Kinds:** 16 for HDI and 12 for XS Classic. The list follows `hanasql.targetPlatforms`, and the kinds for the platform of the folder come first.
+  - **Namespace:** taken from the nearest `.hdinamespace`, or from the folder path in XS Classic.
+  - **Pairs:** a synonym comes with its `.hdbsynonymconfig`, a table data import with its CSV file.
+- **References Follow Renamed Files:** when you rename or move the file of an XS Classic table, structure, view or sequence in the Explorer, or a folder that holds some, the references in all other files change with it. Entries of classic roles and OData services that name a file follow any file. VS Code asks first and can show a preview. The new setting `hanasql.sql.updateReferencesOnFileRename` turns this off.
+- **Procedures, Functions and Libraries in the Database Diagram:** check **Routines** to see them with a line to every object they read, write or call and to the types of their parameters. **Show in Database Diagram** now works on them too. The mark `dynamic SQL` says that a routine builds SQL at run time, so the diagram may miss objects that it uses. **Routines** is unchecked by default, and saved diagrams do not change.
+- **Columns of Calculation Views (`HANA-LINT-108`):** an error for a column that a calculation view reads and its table, view, CDS entity or table function does not have, with a QuickFix for a close name. The calculation view graph marks the column as well.
+- **OData Services (`HANA-LINT-701` – `704`):** the columns that an `.xsodata` service names are checked against the workspace.
+  - **Errors:** a column that the table or view does not have, association ends with a different number of columns, and a second `with` or `without` list.
+  - **Warning:** a key column that the property list leaves out.
+  - **QuickFixes:** for a column with a close name and for the missing key column.
+- **HDI Build Plug-ins (`HANA-LINT-601` – `603`):** a warning for a file whose suffix the nearest `.hdiconfig` does not map to a build plug-in, with a QuickFix that adds the entry. In `.hdiconfig` itself, warnings for a suffix mapped to the wrong plug-in, a plug-in that does not exist, and one that your target platforms do not have.
+- **Shared Dimensions of Star Joins:** the dimension views that a star join names now have Go to Definition, hover and completion. Find All References, Show Call Hierarchy and the database diagram connect the star join with them.
+- **New Snippets:** `hdi-tabletype`, `hdi-index`, `hdi-sequence`, `hdi-synonym`, `hdi-tabledata`, `hdi-trigger`, `xsc-view`, `xsc-schema`, `xsc-import`, `xsc-proc`, `xsc-role` and `xsjs-service`.
+
+### Changed
+
+- **Snippets:** the snippets for artifacts now insert the skeletons of **New Artifact**. Every prefix still works, but some insert different text: `hana-proc` no longer has a `DEFAULT SCHEMA`, `hdi-config` no longer has a `minimum_feature_version`, and `hdi-grants` and `xsc-xsaccess` use corrected keys.
+
+### Fixed
+
+- **Star Joins in Dimension Views (`HANA-LINT-104`):** the check of the data category now recognizes star joins in the form that the graphical modelers write. Before, such a star join in a `DIMENSION` view was not reported.
+- **Arguments of Function Calls (`HANA-LINT-416`):**
+  - **Calls with a schema:** a call such as `s.uf(1, 2)` in a routine is now checked like one without a schema.
+  - **False errors:** the column list after the table of a `CREATE TABLE IF NOT EXISTS`, `CREATE INDEX` or `STATISTICS` statement is no longer taken for the arguments of a function.
+- **Tables After Block Options:** the table of an `UPDATE`, `UPSERT` or `REPLACE` directly after `BEGIN PARALLEL EXECUTION`, `BEGIN AUTONOMOUS TRANSACTION`, an exception handler or an annotation is now colored as a table and found by Find All References.
+- **Data Sources With `&`:** a calculation view that reads an object with `&` in its name is now connected with it in Show Call Hierarchy and the database diagram.
+- **Types in Calculation Views:** a length or scale that does not belong to the type, such as the length of an `INTEGER`, no longer shows up in it.
+- **Second Box in the Database Diagram:** when a script and a design-time file define the same table, the script's copy no longer appears as a box of its own because it declares a foreign key.
+
 ## [0.40.0] - 2026-12-22
 
 Calls now show the names of their parameters, and one click turns the arguments of a positional `CALL` into named ones. Go to Type Definition, hover cards for table aliases, folding by structure and Expand Selection make SQL and SQLScript easier to read. A new check reports data type sizes that SAP HANA rejects, and the formatter places wrapped lines, `CASE` expressions and nested blocks by one set of rules.
