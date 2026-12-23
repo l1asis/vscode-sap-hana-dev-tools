@@ -162,15 +162,19 @@ test('an object keeps its name when its file becomes another kind of artifact', 
   assert.equal(reader('a.sql', 'SELECT * FROM "demo.sales::ORDERS"', 'src/demo/sales/SALES.hdbview'), 'SELECT * FROM "demo.sales::SALES"');
 });
 
-test('an artifact that writes its name and a calculation view keep their references', () => {
+test('an artifact that writes its name and a view of a modeler keep their references', () => {
   const files = {
     'src/app/ORDERS.hdbtable': 'COLUMN TABLE "app::ORDERS" (ID INT)',
     'src/app/CV.calculationview': '<Calculation:scenario xmlns:Calculation="x" id="CV"/>',
-    'a.sql': 'SELECT * FROM "app::ORDERS", "_SYS_BIC"."app/CV";',
+    'src/app/AT.attributeview': '<Dimension:dimension xmlns:Dimension="x" id="AT"/>',
+    'src/app/AN.analyticview': '<Cube:cube xmlns:Cube="x" id="AN"/>',
+    'a.sql': 'SELECT * FROM "app::ORDERS", "_SYS_BIC"."app/CV", "_SYS_BIC"."app/AT", "_SYS_BIC"."app/AN";',
   };
   const none = { files: {}, confirm: [], warning: '' };
   assert.deepEqual(move(files, ['src/app/ORDERS.hdbtable', 'src/lib/SALES.hdbtable']), none);
   assert.deepEqual(move(files, ['src/app/CV.calculationview', 'src/lib/CV2.calculationview']), none);
+  assert.deepEqual(move(files, ['src/app/AT.attributeview', 'src/lib/AT2.attributeview']), none);
+  assert.deepEqual(move(files, ['src/app/AN.analyticview', 'src/lib/AN2.analyticview']), none);
 });
 
 test('another letter case of the name is another name', () => {

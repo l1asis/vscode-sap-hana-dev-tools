@@ -115,6 +115,11 @@ test('a stated type wins, in the semantics node and in a node below', () => {
   assert.deepEqual(typesOf({ nodes, attributes: ['ID datatype="BIGINT"', 'FULL', 'RAW'] }), ['ID BIGINT', 'FULL NVARCHAR(80)', 'RAW ?']);
 });
 
+test('a stated type has a length and a scale only where SQL writes them', () => {
+  const stated = ['ID datatype="INTEGER" length="5"', 'NAME datatype="DATE" length="0"', 'CODE datatype="DOUBLE" length="8" scale="2"', 'NET datatype="DECIMAL" length="13" scale="3"', 'TITLE datatype="NVARCHAR" length="7"'];
+  assert.deepEqual(typesOf({ nodes: [node('OUT', 'ProjectionView', ['ID', 'NAME', 'CODE', 'NET', 'TITLE'], ['A'])], attributes: stated }), ['ID INTEGER', 'NAME DATE', 'CODE DOUBLE', 'NET DECIMAL(13, 3)', 'TITLE NVARCHAR(7)']);
+});
+
 test('calculated and rank columns have no type of their own, a restricted one that of its base', () => {
   const restricted = '<restrictedViewAttributes><restrictedViewAttribute id="R" baseViewAttribute="NET"/></restrictedViewAttributes>';
   const nodes = [node('OUT', 'AggregationView', ['ID', 'NET aggregationType="sum"'], ['A'], restricted)];
