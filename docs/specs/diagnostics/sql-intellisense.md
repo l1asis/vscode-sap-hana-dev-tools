@@ -691,6 +691,7 @@ The typed text filters by prefix without letter case, and a delimited name match
 > Source: SAP HANA Developer Guide, "Table-Import Configuration-File Syntax" § table, § schema
 > Source: SAP HANA Deployment Infrastructure (HDI) Reference for SAP HANA Platform, "Analytic Privileges (.hdbanalyticprivilege)", "Flowgraph (.hdbflowgraph)" § Example Artifact Code
 > Source: SAP HANA Cloud, SAP HANA Database Modeling Guide for SAP Business Application Studio, "Rename Calculation Views", "Create Snapshots"
+> Source: SAP HANA Modeling Guide for SAP Web IDE for SAP HANA, "Rename and Refactor Calculation Views"
 > Source: SAP HANA Performance Guide for Developers, "Creating Snapshots of Queries on Calculation Views", "Avoid Long Build Times for Calculation Views"
 > Source: SAP-samples/hana-cloud-learning @ 5777313d3045 and SAP-samples/hana-shine-xsa @ 0cfd539e629e (GitHub): the names that their `.hdbcalculationview` files write
 
@@ -802,14 +803,16 @@ service { "acme.shop::SALES" as "ORDERS"; "acme.shop::LINES" as "Items"; }
 
 **Letter case of a file name.** On a file system that ignores letter case, VS Code gives a file the letter case that it has seen for the name before. `CARTS.hdbtable` can't become `carts.hdbtable`, and neither can `X.hdbtable` once VS Code has seen a `CARTS.hdbtable` in the folder, even when that file is gone. It has seen the files that it opened, created, renamed or deleted, and the new names of renames that were only previewed; not those that other programs changed. An object that its file names is then not renamed (message above), since its references would not match. The file of any other object keeps the letter case that VS Code gives it, which still counts as the object's name. Fix 2 of `HANA-LINT-301` (`naming-rules.md`) is refused with the same message. Files that were opened and closed before the extension started are not known here.
 
-**Files renamed or moved in VS Code.** `[XSC]` `[XSA]` The reverse of the file name rule: when a file or folder is renamed or moved in the Explorer, the names that follow from its place are changed with it. Setting `hanasql.sql.updateReferencesOnFileRename` (default `true`), which also needs the two settings above.
+**Files renamed or moved in VS Code.** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` The reverse of the file name rule: when a file or folder is renamed or moved in the Explorer, the names that follow from its place are changed with it. Setting `hanasql.sql.updateReferencesOnFileRename` (default `true`), which also needs the two settings above.
 
 | What the file gives a name to | Edits |
 | :--- | :--- |
 | a Classic table, structure, view or sequence, which its file names (`workspace-index.md` §2.5): the base name is the name, the folder the package | those of Rename Symbol, with the new name, the new package, or both |
 | any file that an entry names: `sql object <package>:<file>.<suffix>` of a Classic role, `"<package>/<file>.<suffix>"` of an OData service | the entry, with the new package, base name and suffix |
-| an artifact whose text writes the name of its object (a routine, a CDS file, any HDI artifact) | none for the object: it keeps its name. `HANA-LINT-301` reports a routine that is no longer named like its file |
-| a calculation, attribute or analytic view | none for the view: its text writes the name too, and Rename Symbol changes a calculation view with its file and references. Entries that name the file follow |
+| a calculation view of the repository `[XSC]`: the base name is the name, the folder the package | the same, and the `id` when the base name changes (moved calculation views, below) |
+| a calculation view of an HDI container `[XSA]` `[HDI]` `[CLOUD]` whose file is named after it | those of Rename Symbol when the base name changes (moved calculation views, below) |
+| any other artifact whose text writes the name of its object (a routine, a CDS file, any other HDI artifact) | none for the object: it keeps its name. `HANA-LINT-301` reports a routine that is no longer named like its file |
+| an attribute or analytic view `[XSC]` | none for the view: Rename Symbol does not rename it either. Entries that name the file follow |
 
 **New package.** The package that a reference writes leads to the folder of its root: the old folder without the package's own folders. The new package is the path from there to the new folder.
 
@@ -821,19 +824,40 @@ service { "acme.shop::SALES" as "ORDERS"; "acme.shop::LINES" as "Items"; }
 
 An OData entity without `as` gets one when the base name changes (OData entity sets, above), not when only the package does: its entity set has the same name as before. In CDS the namespace and the name are edited each where they are written, so a name that a `using` declaration brought in changes with the base name alone.
 
+**Moved calculation views.** The modeling tools of SAP HANA rename a view from its file: the `id` changes with the file name, also when the user keeps the references as they are. So a calculation view follows its file, unlike the other artifacts that write their name:
+
+| Point | Rule |
+| :--- | :--- |
+| `id`, of the repository `[XSC]` | the whole value becomes the new base name, also when it was not the name of the file. It has no package, so a move alone leaves it |
+| `id`, of a container | the part after the `::` becomes the new base name. Only for a file that is named after its view (file name, above); any other file has a name of its own, and the view keeps its name |
+| Lower-case file of an upper-case view of a container (`cv_sales` for `CV_SALES`) | a new lower-case name gives an upper-case one, the reverse of the file name rule. A name with a capital letter is taken as typed |
+| References | those of Rename Symbol, with its confirmations, also of the further objects of the view (`<view>/<column>/hier/<column>`) |
+| New package `[XSC]` | in each form where it is written: `"_SYS_BIC"."<package>/<view>"`, `/<package>/calculationviews/<view>`. An OData entity over the first form is named after the whole catalog name, so it gets `as` for a new package, too |
+| A view of a container in another folder | keeps its namespace, like every other HDI artifact: the `id` writes it, and the `.hdinamespace` files say which one a folder needs. A move with a new name changes the name alone |
+| The file gets another suffix | a view of a container also follows from `.calculationview` to `.hdbcalculationview` and back. A view of the repository is no longer one under another suffix: no edits |
+
+```text
+demo/sales/CV_ORDERS.calculationview moved to demo/archive/CV_OLD.calculationview
+id="CV_ORDERS"                                 id="CV_OLD"
+"_SYS_BIC"."demo.sales/CV_ORDERS"              "_SYS_BIC"."demo.archive/CV_OLD"
+/demo.sales/calculationviews/CV_ORDERS         /demo.archive/calculationviews/CV_OLD
+```
+
 **Several files.** A renamed or moved folder counts as each file below it that discovery finds (`workspace-index.md` §4.1), and all files of one operation make one edit. A reference that two moved files match gets the name that both have after the move. When these differ, it gets that of the first file in file order, with confirmation (`Another object of the workspace has this name`). The other cases that need confirmation are those of the table above.
 
-**No edits.** The rename of the file always goes through. The references of an object are left as they are, and a warning says so when there are any:
+**No edits.** The rename of the file always goes through. The references of an object are left as they are, and a warning says so when there are any. The `id` of a calculation view stays with them for the first three causes, so that a view of a container is still found by its old name, and the warning comes also without a reference:
 
 | Cause | Reason in the warning |
 | :--- | :--- |
 | the new base name has a `::` | `'<new>' can't contain '::'.` |
+| the new base name of a calculation view of a container has a character that Rename Symbol refuses (new name, above) | `'<new>' can't name a calculation view: only letters, digits, '_', '-' and spaces are allowed.` |
 | an artifact that stays where it is, or another moved one, has the new name with the same package and schema | `'<new>' is already defined in <path>.` |
 | the new folder is no package: it is the package root, or a folder on the way has a `.` in its name | `The folder of <path> is not a package.` |
 
 ```text
 References to 'demo.sales::ORDERS' keep the old name. 'SALES' is already defined in src/demo/sales/SALES.hdbview.
 References to 'demo.sales::A', 'demo.sales::B', 'demo.sales::C' and 2 more keep the old names. The folder of src/A.hdbtable is not a package.
+The calculation view 'app::CV_ORDERS' and its references keep the old name. 'CV_SALES' is already defined in src/CV_SALES.hdbcalculationview.
 ```
 
 No edits and no warning: a file that leaves the workspace folders or goes to an excluded folder, a file that gets a suffix the extension does not know (`ORDERS.hdbtable.bak`), a Classic object whose file gets the suffix of another kind of artifact, and a rename that is undone, which also undoes the edits.
@@ -845,7 +869,7 @@ No edits and no warning: a file that leaves the workspace folders or goes to an 
 | Changed files | VS Code opens them with unsaved changes, as after any refactoring of an extension. |
 | Letter case | No refusal, unlike Rename Symbol: a rename in the Explorer gives the file the letter case that was typed, also on a file system that ignores it, and the references get the same. |
 | Renames that the extension makes | Rename Symbol and the QuickFixes of `naming-rules.md` rename a file as part of their own edits: these are not computed again. The rename of a file is their own when one of the texts has some of its edits and no other change (the Refactor Preview may leave edits out), or within 2 seconds after the edit was given: the command `vscode.executeDocumentRenameProvider` puts the rename of the file before the text edits. |
-| Which files are read | Those that mention the base name of a moved file; for a folder with more files than folders, those that mention the last folder of a package, which every reference writes. For files that name no object, the Classic roles and OData services alone. |
+| Which files are read | Those that mention the base name of a moved file; for a folder with more files than folders, those that mention the last folder of a package, which every reference writes, and always those that mention a view of a container, whose references need not write a folder. A calculation view whose `id` changes is read itself. For files that name no object, the Classic roles and OData services alone. |
 
 **Parameters.** The rename of a parameter of a procedure, function or library member also updates the label of the callers that pass it by name (`CALL p(<param> => ...)`, `FROM tf(<param> => ...)`, `f(<param> => ...)`, `<library or alias>:<member>(<param> => ...)`), in the same file and in others, also through a synonym. Rename and Find All References start from such a label, too. A caller whose routine only may be the one, by the table above, needs confirmation. The new name follows §8.4 for the routine. A member is called as below (library members).
 
