@@ -3,7 +3,7 @@
 > **Status:** Authoritative Specification (Phase 3)
 > **Applies to:** the SQL IntelliSense languages of `sql-intellisense.md` §1.1 (completion, hover, signature help, definition), the artifact files that name objects (§6.12: completion, hover, definition), the indexed languages of §2 (document symbols), the workspace (workspace symbols), the SQLScript diagnostics that read a called procedure (`type-rules.md` §11.2) or a type or table of another file (`type-rules.md` §6.4, §14, §16), the row order rules that read the order of a source in another file (`performance-rules.md` `HANA-PERF-020`, `HANA-LINT-009`), and the cross product rule (`HANA-PERF-023` there), and the table data checks of `.hdbtabledata` files (`tabledata-rules.md`)
 > **Platforms:** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
-> **Code:** `src/analyzer/schema-extract.ts` (objects of one file), `src/analyzer/schema-relations.ts` (relations of one file), `src/analyzer/routine-relations.ts` (relations of the routines of one file, §2.14), `src/analyzer/schema-script.ts` (the statements of a script, §2.10), `src/analyzer/table-changes.ts` (the changes of a table in one script, §2.10), `src/analyzer/schema-calculationview.ts` (calculation views, §2.11), `src/analyzer/schema-tokens.ts` (the token readers they share), `src/analyzer/cds-types.ts` (SQL types of CDS elements), `src/analyzer/cds-columns.ts` (the columns that user-defined CDS types and managed associations stand for, §3.6, §3.7), `src/analyzer/query-shape.ts` and `src/analyzer/cds-query-shape.ts` (the items and sources of a query), `src/analyzer/query-columns.ts` (the columns a query returns, §3.8), `src/analyzer/schema-index.ts` (store, name lookup, synonyms, resolved relations, signature changes), `src/analyzer/document-cache.ts` (per-document cache), `src/sql/workspace-intellisense.ts` (features), `src/sql/artifact-objects.ts` (the features in artifact files, §6.12), `src/sql/column-scope.ts` (the tables whose columns a position reads, §6.3), `src/sql/join-conditions.ts` (the conditions of a join, §6.8), `src/sql/vscode-schema-index.ts` (discovery, watcher, open documents), `src/analyzer/sqlscript-callees.ts`, `src/analyzer/sqlscript-index-types.ts`, `src/analyzer/sql-order-by.ts` and `src/analyzer/vscode-provider.ts` (diagnostics, §4.4)
+> **Code:** `src/analyzer/schema-extract.ts` (objects of one file), `src/analyzer/schema-relations.ts` (relations of one file), `src/analyzer/routine-relations.ts` (relations of the routines of one file, §2.14), `src/analyzer/schema-script.ts` (the statements of a script, §2.10), `src/analyzer/table-changes.ts` (the changes of a table in one script, §2.10), `src/analyzer/schema-calculationview.ts` (calculation views, §2.11), `src/analyzer/schema-tokens.ts` (the token readers they share), `src/analyzer/cds-types.ts` (SQL types of CDS elements), `src/analyzer/cds-columns.ts` (the columns that user-defined CDS types and managed associations stand for, §3.6, §3.7), `src/analyzer/query-shape.ts` and `src/analyzer/cds-query-shape.ts` (the items and sources of a query), `src/analyzer/query-columns.ts` (the columns a query returns, §3.8), `src/analyzer/schema-index.ts` (store, name lookup, synonyms, resolved relations, signature changes), `src/analyzer/document-cache.ts` (per-document cache), `src/sql/workspace-intellisense.ts` (features), `src/sql/artifact-objects.ts` (the features in artifact files, §6.12), `src/sql/column-scope.ts` (the tables whose columns a position reads, §6.3), `src/sql/join-conditions.ts` (the conditions of a join, §6.8), `src/sql/input-parameters.ts` (the input parameters of calculation views in SQL, §6.13), `src/sql/vscode-schema-index.ts` (discovery, watcher, open documents), `src/analyzer/sqlscript-callees.ts`, `src/analyzer/sqlscript-index-types.ts`, `src/analyzer/sql-order-by.ts` and `src/analyzer/vscode-provider.ts` (diagnostics, §4.4)
 
 The index holds the database objects that the files of the workspace define: tables, views, table types, routines, libraries, synonyms and sequences, with their columns and parameters, and the relations between them: foreign keys, associations and the sources of views, and what routines read, write and call. The database diagram draws them (`database-diagram.md`). It is built offline from the design-time files, without a database connection. The pure modules import no `vscode` API, so a command-line analyzer can reuse them.
 
@@ -26,6 +26,7 @@ The index holds the database objects that the files of the workspace define: tab
 | `columnsRevisable` | `true` | Views: the database may have other columns than the list. A `*` of the query reads a system view, so the list holds what the catalog of the extension has (§3.8), or the object is a calculation view (§2.11). Absent otherwise. |
 | `parameters` | `Parameter[]` | Procedures and functions, in declaration order. |
 | `parametersComplete` | `Boolean` | `false` when the parameter list could not be read in full (§2.3); absent when it was. Also on library members. |
+| `inputParameters` | `InputParameter[]` | Views: the input parameters of a calculation view, in file order (§2.11). Absent without one. |
 | `returns` | `String` | A scalar function's return type as written; `TABLE` for a table function. |
 | `returnTableType` | `{ schema?, name }` | The table type a table function names after `RETURNS` (§2.3), as a reference (§3.2); also on library members. |
 | `primaryKey` | `String[]` | Tables: the key columns in the order of the key constraint, when the file lists them (`PRIMARY KEY (<columns>)`, Classic `pkcolumns`). Otherwise the key is the columns with `key`, in declaration order. |
@@ -64,6 +65,16 @@ The index holds the database objects that the files of the workspace define: tab
 | `type` | As written, collapsed like `Column.type`; `TABLE (...)` keeps its column list. |
 | `hasDefault` | The parameter has a `DEFAULT` value (it may be left out of a call). |
 | `order` | `{ items?, positions? }`: an `OUT` or `INOUT` parameter of a procedure that its body assigns once from a sorting query (§2.7). |
+
+| `InputParameter` field | Meaning |
+| :--- | :--- |
+| `name` | The name as the file writes it, case-sensitive and without `$$`. |
+| `type` | The SQL type (`NVARCHAR(4)`, `DECIMAL(15, 2)`); `''` when the file states none. |
+| `mandatory` | A query must pass a value when there is no default. |
+| `multiple` | `true`: one string holds several values. Absent otherwise. |
+| `defaultValue` | `{ text, expression? }`: the default as the file writes it. `expression` is set for an expression: its language, `''` when the file names none. Absent without a default. |
+| `derivedFrom` | The table, procedure or function that gives the value, as written. Absent otherwise. |
+| `nameStart`, `nameEnd` | The value of `id`. |
 
 ### 1.2 Store
 
@@ -438,6 +449,7 @@ ALTER TABLE goods PRELOAD ALL;   -- no change of columns or keys
 > Source: SAP HANA Deployment Infrastructure (HDI) Reference for SAP HANA Platform, "Calculation Views (.hdbcalculationview)" § Example Artifact Code
 > Source: SAP HANA Analytics Catalog (BIMC Views) Reference, "View BIMC_HIERARCHIES"
 > Source: SAP HANA Modeling Guide for SAP Web IDE for SAP HANA, "Query Shared Hierarchies", "Create Calculated Columns"
+> Source: SAP HANA Analytics Catalog (BIMC Views) Reference, "SAP HANA SQL Syntax for Passing Parameters and Variables"
 
 The XML is that of `artifacts/calculationview-schema.md` §2. The object is one `view`:
 
@@ -446,11 +458,14 @@ The XML is that of `artifacts/calculationview-schema.md` §2. The object is one 
 | name `[XSA]` `[HDI]` `[CLOUD]` | `id` of `<Calculation:scenario>`, `<namespace>::<name>` as written: of a `.hdbcalculationview`, and of a `.calculationview` whose `id` has a `::` |
 | name `[XSC]` | any other `.calculationview`: the repository creates `"_SYS_BIC"."<package>/<view>"`. `schema` is `_SYS_BIC`, `namespace` `null`, `name` the base name of the file (§2.5) |
 | `columns` | the `id` of each child of `<attributes>`, `<calculatedAttributes>`, `<measures>`, `<baseMeasures>`, `<calculatedMeasures>` and `<restrictedMeasures>` of `<logicalModel>`, case-sensitive |
-| `type` of a column | `datatype` with `length` and `scale`, of the element or its `<keyCalculation>`; `''` without one |
+| `type` of a column | `datatype` with `length` and `scale`, of the element or its `<keyCalculation>`; `''` without one. A `length` that is no number above 0 is left out, and so is a `scale` that is no number or belongs to another type than `DECIMAL` |
+| `inputParameters` | each `<variable parameter="true">` with an `id` in `<localVariables>`, the first of several with one `id`; the fields from `artifacts/calculationview-schema.md` §7.2, `type` as for a column |
 | `relations` | a `view-source` per `<DataSource>`: `<columnObject>` with `schemaName` and `columnObjectName`, or `<resourceUri>`, where `/<package>/calculationviews/<view>` (also `attributeviews`, `analyticviews`) is a view of `_SYS_BIC` `[XSC]` |
 | `nameStart`, `nameEnd` | the value of `id` |
 
 - **In part:** `columnsComplete` is `false` when the output node is a `Calculation:StarJoinView`, whose dimensions give further columns, when the output node is not found, and for a column with `hidden="true"`. Such a column is left out: the guides hide it in reporting tools and do not say whether a query may read it. Without `<logicalModel>` the object has no `columns`.
+- **Variables are no input parameters:** a `<variable>` without `parameter="true"` is not in `inputParameters`. The engine does not know it, and a query filters its column in `WHERE` instead (`artifacts/calculationview-schema.md` §7.1).
+- **Damaged XML:** a `<variable>` whose tag is not closed keeps what was read, and the variables after it are still found.
 - **Not relied on:** the plug-in creates a set of objects from the file, and a view property can add columns (the node column of a shared hierarchy). The guides describe the modeler, not the columns of the created view. So `columnsRevisable` is `true`, `columnsOrdered` is `false` and every `certainType` is `''`: completion and hover show the list, and no diagnostic reports a column by it.
 
 ### 2.12 Sequences
@@ -769,6 +784,7 @@ A name is in an **object position** when the word before it (the reference's fir
 | `:<table variable>.` (SQLScript), also a transition row or table of a trigger, not at the start of a statement | the columns of the table variable (§6.3), or of the trigger's table | the column name |
 | right after the `ON` of a join, the word typed so far as prefix, also inside an open `"` | the conditions of the relations between the joined tables (§6.8), before all other candidates (sort group `00`) | the condition |
 | right after `JOIN`, also after `JOIN <schema>.` and inside an open `"` | the objects with a relation to a table of the join (§6.8), before all other candidates (sort group `00`) | the name and the condition, `<name> ON <condition>` |
+| the argument list of a calculation view (§6.13) | its input parameters | `PLACEHOLDER."$$<name>$$" => `, or the name alone |
 | the column list of `INSERT INTO <table> (...)`, `UPSERT`, `REPLACE` and the `INSERT` of a `MERGE`; the left side of `SET` | the columns of the changed table | the column name |
 
 - **Reference text:** `<namespace>::<name>` when the namespace is not `''`, else `<name>`; written without quotes only when it is an undelimited identifier in upper case (`ORDERS`), otherwise in double quotes (`"demo.app::Orders"`). An object named by its file (§2.5) uses the package of §3.2. A view of the repository is `_SYS_BIC."<package>/<name>"` (§3.2), without the schema after `_SYS_BIC.`.
@@ -825,6 +841,7 @@ _Workspace table_ · `src/Orders.hdbtable`
 - Views and table types use `VIEW` / `TYPE ... AS TABLE`; `-- more columns not listed` closes a list that misses columns (§3.5); a view column without type has no type.
 - Routines: `PROCEDURE <name>(<mode> <param> <type>, ...)`, functions with `RETURNS <returns>`, the `TABLE (...)` columns or the name of the returned table type.
 - Libraries: `LIBRARY <name>` and one line per member that is not `PRIVATE`.
+- Calculation views: after the columns, the input parameters (§6.13).
 - Synonyms: `SYNONYM <name> FOR [<schema>.]<object>`, then the card of the target when it resolves, also that of a system view (`sql-intellisense.md` §7.4).
 - Sequences: `SEQUENCE <name>`.
 - Columns: `<column> <type>` with `key` / `not null`, and `_Column of <reference>_`.
@@ -855,7 +872,7 @@ Inside the parentheses of `<reference>(` where the reference resolves to a proce
 
 ### 6.6 Go to Definition
 
-On the positions of §6.4: the locations of every object the reference matches (§3.2), at their name (`nameStart` – `nameEnd`; an object named by its file opens at the start of the file). A synonym goes to the synonym and, when it resolves, its target. A column, with or without a qualifier, goes to the column's name when its offsets are known, else to the object; a column that a `*` of a view gives goes to the `*`. A column of a `WITH` query, a derived table or a table variable goes to the column of the object that it shows, else to its name in the query or the declaration. An alias goes from its use to its declaration in the statement, and from the declaration to what it stands for: the objects of the reference, or the name of the `WITH` query; the declaration itself when neither is known. A table name used as a qualifier goes to the object or the `WITH` query. Local SQLScript symbols keep their own definition (`sql-intellisense.md` §8).
+On the positions of §6.4: the locations of every object the reference matches (§3.2), at their name (`nameStart` – `nameEnd`; an object named by its file opens at the start of the file). A synonym goes to the synonym and, when it resolves, its target. A column, with or without a qualifier, goes to the column's name when its offsets are known, else to the object; a column that a `*` of a view gives goes to the `*`. A column of a `WITH` query, a derived table or a table variable goes to the column of the object that it shows, else to its name in the query or the declaration. An alias goes from its use to its declaration in the statement, and from the declaration to what it stands for: the objects of the reference, or the name of the `WITH` query; the declaration itself when neither is known. A table name used as a qualifier goes to the object or the `WITH` query. The name of an input parameter goes to its `id` in the XML (§6.13). Local SQLScript symbols keep their own definition (`sql-intellisense.md` §8).
 
 ### 6.7 Document symbols
 
@@ -999,6 +1016,55 @@ The name of an object in the file that defines it counts as well (`entity Orders
 - **Item:** label the name; kind, detail and documentation as §6.2 (item); it replaces the whole name of the place up to its quotes, namespace and contexts included. Objects of the workspace folder of the file come first. A name is offered once, also when several objects have it.
 - **Not offered:** the entries that name a file, CDS contexts and types that create no table type, objects of another database or remote source (a `target` with `database`, `logical_schema` or `remote`), a privilege with `pattern_mode`, a `modelUri` with wildcards. Those places name no object of the index.
 
+### 6.13 Input parameters of calculation views `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "Column View Parameter Binding"
+> Source: SAP HANA Analytics Catalog (BIMC Views) Reference, "SAP HANA SQL Syntax for Passing Parameters and Variables"
+
+**Place:** the argument list right after a table reference that a query or a `MERGE` source reads (`grammars/sql-sqlscript.md` §3.4.7) and that resolves to a calculation view with input parameters (§3.2), also through a synonym and as `_SYS_BIC."<package>/<view>"`. A list whose `)` is missing ends at the `;`. The syntax is in `artifacts/calculationview-schema.md` §7.3.
+
+**Completion:** the parameters that the list does not pass yet, before or after the cursor and in either form, before the keywords (sort group `0`):
+
+| Cursor | Insert text |
+| :--- | :--- |
+| at the start of an argument, also in a typed word | `PLACEHOLDER."$$<name>$$" => `, the word in the letter case of `hanasql.format.keywordCase`; without the arrow when one follows |
+| after `PLACEHOLDER.`, also inside an open `"` | `"$$<name>$$"` |
+| in the first string of `'PLACEHOLDER' = ('...', ...)` | `'$$<name>$$'` |
+
+- **Prefix:** a typed word matches the start of the name, of `$$<name>` or of the insert text, ignoring case.
+- **Replaced:** the typed word with its opening quote, and the rest of the name up to a closing quote. At the start of an argument, nothing is offered with the cursor inside a word or before a `.`.
+- **Older form:** a list that already has a `'PLACEHOLDER' = (...)` gets no arguments of the first form. The guides show no list that mixes the two.
+- **Item:** label the insert text without the arrow; kind `Variable`; detail the type and the facts of the card; documentation the card.
+- With every parameter passed, for a view without parameters, a table and a table function, the position has the candidates of §6.2 as before.
+
+**Hover** on `"$$<name>$$"` and `'$$<name>$$'` of such a list, with the letter case of the file:
+
+````text
+```sql
+PLACEHOLDER."$$IP_YEAR$$" NVARCHAR(4)  -- mandatory, default 2026
+```
+
+_Input parameter of "demo.app::CV_SALES"_ · `src/CV_SALES.hdbcalculationview`
+````
+
+The comment has the facts that the file states, in this order:
+
+| Fact | Text |
+| :--- | :--- |
+| `mandatory` | `mandatory` |
+| a constant default | `default <value>` |
+| an expression as the default | `default <expression> (SQL expression)`, `(column engine expression)` for `COLUMN_ENGINE`, `(expression)` without a language |
+| `derivedFrom` | `derived from <object>` |
+| `multiple` | `multiple values` |
+
+The expression is shown as it is written, white space collapsed. It is not evaluated: its value depends on the time and the session.
+
+**The card of the view** (§6.4) has a second code block after the columns, with this line for each parameter.
+
+**Go to Definition** on the same names opens the `id` of the `<variable>`.
+
+**Not covered:** the value of a parameter, a name that the view does not declare (no diagnostic), `HINT.<name>`, `WITH PARAMETERS`, and the parameters that a view passes to its data sources.
+
 ---
 
 ## 7. Module Boundaries
@@ -1029,6 +1095,7 @@ The name of an object in the file that defines it counts as well (`entity Orders
 | `vscode-parameter-hints.ts` | `vscode` | registers the inlay hints provider, which reads the index and asks for new hints on `onDidChangeSignatures` |
 | `column-scope.ts` | the index, the query readers, the keyword sets (pure) | `columnPlaceAt`: the references that a position reads (§6.3); `takesSequenceValue`: whether a position takes a sequence (§6.9); `visibleSources`, `qualifiedSource`, `unqualifiedColumn`; `databaseObject`: the index object or system view of a reference. The system views come from the caller as a `SystemViewReader` (`src/sql/object-intellisense.ts`) |
 | `join-conditions.ts` | the index, the query readers, the keyword sets (pure) | `joinAt`: the tables that the condition of a join names; `conditionsBetween`, `relatedObjects`: the conditions of §6.8 |
+| `input-parameters.ts` | the index, the SQL tokenizer, `sql-names.ts` (pure) | `inputParameterCompletions`, `inputParameterHover`, `inputParameterAt`, `inputParameterBlock`: the features of §6.13 |
 | `vscode-schema-index.ts` | `vscode` | the system views of the index for the target platforms and `hanasql.sql.systemObjects` now, discovery (the data files of §2.13 and the `.hdiconfig` files of §2.15 by their name, and whether a build is complete, §4.1), watcher, open-document updates, the rebuild command, the providers' access to the index, `onDidChangeSignatures` (§4.4), `onDidChange` (any change of the index, for the database diagram of `database-diagram.md` §4.5), `whenBuilt` (resolves once no build runs) |
 | `sqlscript-callees.ts` | the index types, the SQLScript symbol table (pure) | `Callees`, `calleesOf`: the procedure a call calls (`type-rules.md` §11.2), and the index types of the table (`Callees.types`) |
 | `sql-order-by.ts` | the index, the SQLScript symbol table and callees (pure) | `findSortedResults`, `sortedItemsText`: the facts of §2.7 for the extractor; `analyzeRowOrder` reads `order` of the sources of a query and of called procedures |
@@ -1055,7 +1122,7 @@ The name of an object in the file that defines it counts as well (`entity Orders
 - In routines (§2.14): the objects of SQL built at run time, association paths (`orders:customer`), the variables of a library (`<library>:<variable>`), and the objects that a built-in function takes by name (`CE_COLUMN_TABLE("ORDERS")`).
 - Unique indexes that a CDS extension adds (`extend entity E with technical configuration { ... }`), and those that a `.sql` script creates.
 - An order of several scripts, guessed from their file names (`001_create.sql`, `002_alter.sql`): a change in another script leaves the object uncertain (§2.10). The new definition of `ALTER VIEW`, `ALTER PROCEDURE`, `FUNCTION` and `LIBRARY`: the object is uncertain.
-- The types that the columns of a calculation view take from its data sources, its input parameters, and the further objects that its file creates (`<view>/<column>/hier/<column>`). Attribute views, analytic views and `.procedure` files.
+- The types that the columns of a calculation view take from its data sources, and the further objects that its file creates (`<view>/<column>/hier/<column>`). Attribute views, analytic views and `.procedure` files.
 - The columns of a virtual table in the remote source.
 - The settings of a sequence in its card.
 - Rename, Find All References and Document Highlight of a table alias. The card of an alias of an association path (`orders[...]:customer AS c`).
@@ -1078,6 +1145,8 @@ The name of an object in the file that defines it counts as well (`entity Orders
 - The objects of `samples/` (without `samples/broken/`) are read without exceptions, and the samples' tables, views and CDS entities are found.
 
 `test/index-artifacts.test.ts`, without VS Code: §2.10 – §2.12 and the DDL artifacts of §2.1 that are not plain tables and views. Migration tables with a development version, without a version; drop-create, virtual and projection views, a configuration with a known and an unknown target. Scripts: each kind with its offsets, statements that create no object, bodies of routines, triggers and `DO` blocks, `SET SCHEMA`, public synonyms, each statement of §2.10 that makes an object uncertain and those that do not, an artifact of the same name. Changes in one script: each row of their table, several in a row, keys and foreign keys after a rename, a statement before the `CREATE`, with another schema, in another script, one that does not read in full and one that does not fit the table, a view created in between, the names a change announces. Calculation views: both names, columns with and without a type, a star join, a hidden column, sources, damaged XML; `_SYS_BIC` in lookup, completion, hover and definition. Sequences: both formats, `NEXTVAL` and `CURRVAL`. The findings that a script gives to another file, and the silent cases.
+
+`test/input-parameters.test.ts`, without VS Code: §6.13 and the input parameters of §2.11. Extraction: each row of `artifacts/calculationview-schema.md` §7.2, variables and session variables, a repeated and a missing `id`, damaged XML. Completion at each cursor of the table: every parameter, those that the call has before and after the cursor in both forms, a typed prefix, a started and a closed quote, an arrow that follows, `_SYS_BIC` names, synonyms, joins, subqueries, procedures and `MERGE`. Negative: a view without parameters, a table, a table function, `INSERT INTO`, `CREATE VIEW` and `WITH` lists, the value of an argument, comments and strings, no index. Hover and definition of both forms, the card of the view, SQL in XSJS strings.
 
 `test/workspace-symbols.test.ts`, without VS Code: §6.11. Each row of its table with its name, symbol kind, container, file and name offsets. Queries without a qualifier, with a schema, a namespace and a package, a subsequence in another letter case, a query with a second word, and the empty query; a query that matches nothing. The objects of a `.sql` script with and without `SET SCHEMA`, also one that an artifact hides and one that is not certain; CDS entities, views and types in nested contexts, a structured type that is a table type listed once, `@Schema`, offsets of CDS types; members of a library with its namespace; a Classic object named by its file and a calculation view of the repository. An empty index, and a cancelled request.
 

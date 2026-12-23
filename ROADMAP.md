@@ -91,6 +91,7 @@ Our goal is to provide a complete, modern replacement for SAP HANA Studio (Eclip
 * [x] **XSDS Object Completion:** Database objects of the workspace index in XSDS (`$.import("sap.hana.xs.libs.dbutils", "xsds")`) entity imports, and the fields of the imported entities.
 * [x] **Cross-File Row Order Check:** Report callers that depend on the sort of a table function, view or called procedure, using the workspace index.
 * [x] **Database Objects in Artifact Files:** Go to Definition, hover and completion of indexed objects in CDS models, calculation views, synonyms, grants, roles, OData services, table imports and analytic privileges, where Find All References and Rename already read them.
+* [x] **Input Parameters of Calculation Views:** Completion, hover and Go to Definition of `PLACEHOLDER."$$<name>$$"` in queries, with the type, the default and whether a value is mandatory, from the XML of the view.
 * [ ] **File Renames in the Explorer:** Update the references to an object that its file names, and the entries that name the file, when the file is renamed or moved.
 * [x] **Parameter Name Hints:** Inlay hints with the parameter names of positional arguments in `CALL` statements and, as an option, in calls of user-defined functions.
 * [x] **OData Column Checks:** The columns that OData services name in keys, property lists, ETags, aggregates and associations against the workspace index, the lengths of association lists, and key columns without a property (`HANA-LINT-701` – `HANA-LINT-704`).

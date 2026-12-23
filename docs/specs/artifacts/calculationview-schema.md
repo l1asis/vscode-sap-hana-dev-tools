@@ -38,7 +38,7 @@
 
   <descriptions defaultDescription="..."/>
   <localVariables>
-    <variable id="..." parameter="true | false">...</variable>
+    <variable id="..." parameter="true">...</variable> <!-- §7 -->
   </localVariables>
 
   <dataSources>
@@ -294,7 +294,7 @@ Their XML attributes (`joinType`, `cardinality`, `optimizeJoinColumns`, `dynamic
 
 Constraints:
 
-- Expressions write an input parameter as `$$<name>$$`; the query passes the value in the `PLACEHOLDER` clause. A query that gives no value to a parameter without a default fails.
+- Expressions write an input parameter as `$$<name>$$`; the query passes the value in the `PLACEHOLDER` clause (§7.3). What a query without a value gets: §7.2.
 - Input parameters of type _Derived from table_ and _Derived from Procedure/Scalar functions_ can be neither mandatory nor multi-valued.
 - _Drill Down with flat hierarchy (MDX)_ exists only for attributes of Dimension calculation views and of attribute views.
 
@@ -310,3 +310,66 @@ Constraints:
 | Default Schema, `schemaName` | allowed | removed by migration | `HANA-LINT-107` |
 | Default of Apply Privileges | Classical Analytic Privileges (XML-based) | SQL Analytic Privileges | `HANA-LINT-106` |
 | Data source reference | repository path `/<package>/calculationviews/<view>`, `columnObject schemaName` | `pkg::OBJECT` | `HANA-LINT-107` |
+
+---
+
+## 7. Variables and Input Parameters `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+
+> Source: SAP HANA Analytics Catalog (BIMC Views) Reference, "Main Variable and Parameter Types", "SAP HANA SQL Syntax for Passing Parameters and Variables", "Default Values", "Expressions as Special Default Values"
+> Source: SAP HANA Modeling Guide for SAP Web IDE for SAP HANA, "Create Input Parameters", "Input Parameters"
+> Source: SAP HANA Cloud, SAP HANA Database Modeling Guide for SAP Business Application Studio, "Input Parameter Syntax", "Working with Input Parameters, Variables, and Session Variables", "Reference Session Variables"
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "Column View Parameter Binding"
+> Source: SAP-samples/hana-cloud-learning @ 5777313d3045 (GitHub): the `<localVariables>` of its `.hdbcalculationview` files
+> Source: SAP-samples/hana-shine-xsa @ 0cfd539e629e (GitHub): the `<localVariables>` of its `.hdbcalculationview` files
+> Source: SAP-archive/cloud-hana-shine-sp8 @ 1faebe9000f8 (GitHub): the `<localVariables>` of its `.calculationview` files
+
+### 7.1 Kinds
+
+Every kind is a `<variable>` of `<localVariables>`, a child of the root:
+
+| Kind | Mark | Known to the engine | How a query gives the value |
+| :--- | :--- | :---: | :--- |
+| Input parameter | `parameter="true"` | yes | the `PLACEHOLDER` clause (§7.3) |
+| Variable | neither attribute | no | a condition in `WHERE` on the column that the variable filters; the reporting tool writes it |
+| Session variable `[CLOUD]` | `type="session"` | yes | not in the query: the view reads it from the session. Expressions write it as `??<name>??` |
+
+A `PLACEHOLDER` with a name that the view does not declare is ignored without an error `[CLOUD]`. So a value that is passed to a variable, or to a misspelled parameter, has no effect.
+
+### 7.2 XML of an input parameter
+
+The guides name the modeler options and do not print their XML. The sample repositories do:
+
+<!-- wording: facts -->
+| Modeler option | Element | Attribute or text | Values seen |
+| :--- | :--- | :--- | :--- |
+| Name | `variable` | `id` | `IP_YEAR_1`, `StartYear`: case-sensitive, without `$$` |
+| Data type | `variable/variableProperties` | `datatype` | `NVARCHAR`, `VARCHAR`, `INTEGER`, `DATE`, `TIMESTAMP`; absent on a derived parameter |
+| Length, scale | `variable/variableProperties` | `length`, `scale` | a number; also `length="0"`, `scale="0"` on a `VARCHAR`, `scale="NaN"` and `scale="null"`, which state nothing |
+| Is Mandatory | `variable/variableProperties` | `mandatory` | `true`, `false`; absent means `false` |
+| Default value, constant | `variable/variableProperties` | `defaultValue` | the value; `""` is no default |
+| | `variable/variableProperties/defaultRange` | `lowValue` | the value `[XSA]`; an element without the attribute is no default |
+| Default value, expression | `variable/variableProperties/defaultExpression` | text | `current_date`, `year(now())` |
+| Language of the expression | `variable/variableProperties` | `defaultExpressionLanguage` | `SQL`. Also present beside a constant `defaultValue`, where it means nothing |
+| Multiple Entries | `variable/variableProperties/selection` | `multiLine` | `true`, `false` |
+| Derived from a table `[XSC]` | `variable/variableProperties/derivationRule/resultColumn` | `schemaName`, `columnObjectName`, `columnName` | the table and its column |
+| Derived from a table, procedure or function `[XSA]` `[HDI]` `[CLOUD]` | `variable/variableProperties/derivationRule/resourceUri` | text | the name of the object |
+
+- **Precedence:** a constant default wins over an expression when a file has both.
+- **No value in the query:** the default counts. Without a default, a mandatory parameter is an error, and any other is the empty string. The Modeling Guide for SAP Web IDE says that a parameter without a default always fails; the BIMC Views Reference and the SAP HANA Cloud guide make it depend on _Is Mandatory_.
+- **Derived parameter:** the view takes the value from the table, procedure or function. A query needs to pass none.
+
+### 7.3 Passing a value in SQL
+
+```ebnf
+<view_reference> ::= <view_name> '(' <argument> { ',' <argument> } ')'
+<argument>       ::= PLACEHOLDER '.' '"$$' <name> '$$"' '=>' <expression>
+                   | '''PLACEHOLDER''' '=' '(' '''$$' <name> '$$''' ',' <string_literal> ')'
+```
+
+- The first form is the one of the SQLScript Reference. Its value is an expression, so a procedure can pass `:variable`. The second is the older form, whose value is a string.
+- `PLACEHOLDER` is written in any letter case. The name is case-sensitive.
+- A parameter with _Multiple Entries_ takes all values in one string: `'1, 2'` for numbers, `'''A'', ''B'''` for strings, a single string value included (`'''A'''`).
+- The value of one parameter is given once in a view reference.
+- The same argument list also takes `HINT.<name> => <expression>` and `<name> => <expression>` (the parameters of a hierarchy view).
+
+The workspace index reads §7.2, and completion, hover and Go to Definition use it in §7.3 (`diagnostics/workspace-index.md` §2.11, §6.13).
