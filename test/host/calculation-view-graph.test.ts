@@ -25,6 +25,7 @@ const TEXT = `<?xml version="1.0" encoding="UTF-8"?>
   </dataSources>
   <calculationViews>
     <calculationView xsi:type="Calculation:ProjectionView" id="boats_afloat">
+      <viewAttributes><viewAttribute id="NAME"/></viewAttributes>
       <input node="#BOATS"/>
     </calculationView>
   </calculationViews>
@@ -96,9 +97,14 @@ test('calculation view graph: opens beside the file, shares its selection, and f
     const line = lastGraph().graph.lines[0];
     await graphMessage(uri, { type: 'open', id: line.id, preview: true });
     assert.equal(selected(), '<input node="#BOATS"/>');
+    // so does one on an entry of the details; the message of the graph has its lineage
+    const column = 'node:boats_afloat/column:NAME';
+    await graphMessage(uri, { type: 'open', id: column, preview: true });
+    assert.equal(selected(), '<viewAttribute id="NAME"/>');
+    assert.deepEqual(lastGraph().details.columns[column].reads, [{ column: 'source:BOATS/column:NAME', lines: [line.id] }]);
     // one the text does not have changes nothing
     await graphMessage(uri, { type: 'open', id: 'node:GONE', preview: false });
-    assert.equal(selected(), '<input node="#BOATS"/>');
+    assert.equal(selected(), '<viewAttribute id="NAME"/>');
     await graphMessage(uri, { type: 'open', id: 'semantics', preview: false });
     assert.equal(active()?.document, document);
     assert.equal(selected(), '<logicalModel id="boats_afloat"/>');
@@ -134,6 +140,9 @@ test('calculation view graph: opens beside the file, shares its selection, and f
     });
     await graphMessage(uri, { type: 'open', id: 'source:BOATS', preview: true });
     assert.match(selected(), /^<DataSource /);
+    assert.ok(lastGraph().details.columns[column], 'the details of the last graph stay with it');
+    await graphMessage(uri, { type: 'open', id: column, preview: true });
+    assert.equal(selected(), '<viewAttribute id="NAME"/>');
     await replace('</torn', '</calculationViews>');
     await eventually(() => {
       assert.equal(lastGraph().stale, false);

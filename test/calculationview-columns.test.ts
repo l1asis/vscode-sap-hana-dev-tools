@@ -251,3 +251,14 @@ test('the sample views trace to their tables', () => {
   assert.deepEqual(sample('hdi/CV_SALES_PROJECTION.hdbcalculationview'), { CUST_ID: 'DS_ORDERS.CUST_ID', AMOUNT: 'DS_ORDERS.AMOUNT' });
   assert.deepEqual(sample('xs-classic/CV_ORDER_STAR.calculationview'), { SHOP_ID: 'ORDER_LINES.SHOP_ID CV_SHOP.SHOP_ID', NET_PRICE: 'ORDER_LINES.NET_PRICE' });
 });
+
+test('an end without a source names the column that was looked for', () => {
+  const text = scenario(node('P', 'ProjectionView', 'X Y', ['A']) + node('N', 'JoinView', 'X Y Z', ['P X=GONE', 'NOWHERE Y=K'], calculations(calculated('C', '"U" + "V"'))));
+  const names = Object.fromEntries(nodeColumns(text, 'N').map((c) => [c.name, c.reads.map((r) => (r.kind === 'unknown' ? [r.reason, r.name] : [r.kind]))]));
+  assert.deepEqual(names, {
+    X: [['missing-column', 'GONE']],
+    Y: [['missing-input', 'K']],
+    Z: [['unmapped', undefined]],
+    C: [['missing-column', 'U'], ['missing-column', 'V']],
+  });
+});

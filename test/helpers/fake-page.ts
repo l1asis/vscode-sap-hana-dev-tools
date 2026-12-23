@@ -25,6 +25,7 @@ export class FakeElement {
   title = '';
   value = '';
   textContent = '';
+  scrollTop = 0;
   constructor(readonly tagName = 'div') {}
   get parentElement(): FakeElement | null {
     return this.parent ?? null;
@@ -104,6 +105,7 @@ export class FakeElement {
     return { font: '', measureText: (t: string) => ({ width: t.length * 6 }) };
   }
   focus(): void {}
+  scrollIntoView(): void {}
   setPointerCapture(): void {}
   releasePointerCapture(): void {}
   hasPointerCapture(): boolean {

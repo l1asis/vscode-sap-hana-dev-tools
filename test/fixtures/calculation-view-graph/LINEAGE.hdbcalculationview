@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Calculation:scenario xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:Calculation="http://www.sap.com/ndb/BiModelCalculation.ecore" xmlns:AccessControl="http://www.sap.com/ndb/SQLCoreModelAccessControl.ecore" schemaVersion="3.0" id="port::BERTH_FEES" applyPrivilegeType="NONE" dataCategory="CUBE">
+  <localVariables>
+    <variable id="IP_YEAR" parameter="true">
+      <variableProperties datatype="NVARCHAR" length="4" mandatory="true" defaultValue="2026">
+        <valueDomain type="empty"/>
+        <selection multiLine="false" type="SingleValue"/>
+      </variableProperties>
+    </variable>
+    <variable id="VAR_PIER">
+      <variableProperties datatype="NVARCHAR" length="10" mandatory="false">
+        <selection multiLine="true" type="SingleValue"/>
+      </variableProperties>
+    </variable>
+  </localVariables>
+  <dataSources>
+    <DataSource id="STAYS" type="DATA_BASE_TABLE">
+      <resourceUri>port::STAYS</resourceUri>
+    </DataSource>
+    <DataSource id="OLD_STAYS" type="DATA_BASE_TABLE">
+      <resourceUri>port::OLD_STAYS</resourceUri>
+    </DataSource>
+    <DataSource id="SHIPS" type="CALCULATION_VIEW">
+      <resourceUri>port::CV_SHIPS</resourceUri>
+    </DataSource>
+  </dataSources>
+  <calculationViews>
+    <calculationView xsi:type="Calculation:ProjectionView" id="stays_now" filterExpressionLanguage="SQL">
+      <viewAttributes>
+        <viewAttribute id="SHIP_ID"/>
+        <viewAttribute id="PIER"/>
+        <viewAttribute id="HOURS"/>
+        <viewAttribute id="RATE"/>
+        <viewAttribute id="YEAR">
+          <filter xsi:type="AccessControl:SingleValueFilter" including="true" value="$$IP_YEAR$$"/>
+        </viewAttribute>
+      </viewAttributes>
+      <calculatedViewAttributes>
+        <calculatedViewAttribute id="FEE" datatype="DECIMAL" length="15" scale="2" expressionLanguage="SQL">
+          <formula>&quot;HOURS&quot; * &quot;RATE&quot;</formula>
+        </calculatedViewAttribute>
+      </calculatedViewAttributes>
+      <input node="#STAYS">
+        <mapping xsi:type="Calculation:AttributeMapping" target="SHIP_ID" source="SHIP"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="HOURS" source="HOURS_AT_BERTH"/>
+      </input>
+      <filter>&quot;HOURS&quot; &gt; 0</filter>
+    </calculationView>
+    <calculationView xsi:type="Calculation:UnionView" id="all_stays">
+      <viewAttributes>
+        <viewAttribute id="SHIP_ID"/>
+        <viewAttribute id="PIER"/>
+        <viewAttribute id="FEE"/>
+        <viewAttribute id="ORIGIN"/>
+      </viewAttributes>
+      <calculatedViewAttributes/>
+      <input node="#stays_now">
+        <mapping xsi:type="Calculation:AttributeMapping" target="SHIP_ID" source="SHIP_ID"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="PIER" source="PIER"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="FEE" source="FEE"/>
+        <mapping xsi:type="Calculation:ConstantAttributeMapping" target="ORIGIN" null="false" value="now"/>
+      </input>
+      <input node="#OLD_STAYS">
+        <mapping xsi:type="Calculation:AttributeMapping" target="SHIP_ID" source="SHIP"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="FEE" source="FEE"/>
+        <mapping xsi:type="Calculation:ConstantAttributeMapping" target="ORIGIN" null="true" value=""/>
+      </input>
+    </calculationView>
+    <calculationView xsi:type="Calculation:JoinView" id="stays_with_ship" joinType="leftOuter" cardinality="CN_1" optimizeJoinColumns="false">
+      <viewAttributes>
+        <viewAttribute id="SHIP_ID"/>
+        <viewAttribute id="PIER"/>
+        <viewAttribute id="FEE"/>
+        <viewAttribute id="ORIGIN"/>
+        <viewAttribute id="FLAG"/>
+      </viewAttributes>
+      <input node="#all_stays">
+        <mapping xsi:type="Calculation:AttributeMapping" target="SHIP_ID" source="SHIP_ID"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="PIER" source="PIER"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="FEE" source="FEE"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="ORIGIN" source="ORIGIN"/>
+      </input>
+      <input node="#SHIPS">
+        <mapping xsi:type="Calculation:AttributeMapping" target="SHIP_ID" source="ID"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="FLAG" source="COUNTRY"/>
+      </input>
+      <joinAttribute name="SHIP_ID"/>
+    </calculationView>
+    <calculationView xsi:type="Calculation:RankView" id="top_stays">
+      <viewAttributes>
+        <viewAttribute id="SHIP_ID"/>
+        <viewAttribute id="PIER"/>
+        <viewAttribute id="FEE"/>
+        <viewAttribute id="ORIGIN"/>
+        <viewAttribute id="FLAG"/>
+      </viewAttributes>
+      <input node="#stays_with_ship"/>
+      <rankingFilter type="RANK">
+        <partitionViewAttributeName id="PIER"/>
+        <order byViewAttributeName="FEE" direction="DESC"/>
+        <rankThreshold>
+          <value>10</value>
+        </rankThreshold>
+        <rankViewAttributeName>PLACE</rankViewAttributeName>
+      </rankingFilter>
+    </calculationView>
+  </calculationViews>
+  <logicalModel id="top_stays">
+    <attributes>
+      <attribute id="SHIP">
+        <keyMapping columnObjectName="top_stays" columnName="SHIP_ID"/>
+      </attribute>
+      <attribute id="PIER">
+        <keyMapping columnObjectName="top_stays" columnName="PIER"/>
+        <localVariable>#VAR_PIER</localVariable>
+      </attribute>
+      <attribute id="ORIGIN">
+        <keyMapping columnObjectName="top_stays" columnName="ORIGIN"/>
+      </attribute>
+      <attribute id="PLACE" hidden="true">
+        <keyMapping columnObjectName="top_stays" columnName="PLACE"/>
+      </attribute>
+      <attribute id="OWNER">
+        <keyMapping columnObjectName="top_stays" columnName="OWNER"/>
+      </attribute>
+    </attributes>
+    <calculatedAttributes/>
+    <baseMeasures>
+      <measure id="FEES" aggregationType="sum">
+        <measureMapping columnObjectName="top_stays" columnName="FEE"/>
+      </measure>
+    </baseMeasures>
+    <calculatedMeasures>
+      <measure id="FEES_WITH_TAX" datatype="DECIMAL" length="15" scale="2" aggregationType="sum" expressionLanguage="SQL">
+        <formula>&quot;FEES&quot; * 1.2</formula>
+      </measure>
+      <measure id="SHIP_COUNT" datatype="INTEGER" aggregationType="sum" calculatedMeasureType="counter">
+        <exceptionAggregation exceptionAggregationType="countDistinct">
+          <attribute attributeName="SHIP"/>
+        </exceptionAggregation>
+        <formula>1</formula>
+      </measure>
+    </calculatedMeasures>
+    <restrictedMeasures>
+      <measure id="FEES_NOW" aggregationType="sum" baseMeasure="FEES">
+        <restrictionExpression>&quot;ORIGIN&quot; = 'now'</restrictionExpression>
+      </measure>
+    </restrictedMeasures>
+  </logicalModel>
+</Calculation:scenario>
