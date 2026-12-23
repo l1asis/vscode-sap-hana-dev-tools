@@ -35,6 +35,7 @@ import {
   visibleSources,
   type VisibleSource,
 } from './column-scope';
+import { inputParameterAt, inputParameterBlock, inputParameterHover } from './input-parameters';
 import { conditionsBetween, joinAt, relatedObjects, type JoinCondition, type JoinPlace } from './join-conditions';
 
 // ---- tokens --------------------------------------------------------------------------------------------------------
@@ -351,7 +352,8 @@ function codeOfObject(index: SchemaIndex, o: IndexedObject): string {
 
 /** The hover card of an object (§6.4). */
 export function objectCard(index: SchemaIndex, o: IndexedObject, systemView?: SystemViewReader): string {
-  const parts = [`\`\`\`sql\n${codeOfObject(index, o)}\n\`\`\``, `_Workspace ${KIND_LABELS[o.kind]}_ · \`${o.path}\``];
+  const parameters = inputParameterBlock(o);
+  const parts = [`\`\`\`sql\n${codeOfObject(index, o)}\n\`\`\``, ...(parameters ? [parameters] : []), `_Workspace ${KIND_LABELS[o.kind]}_ · \`${o.path}\``];
   if (o.kind === 'synonym') {
     const resolved = index.resolve({ schema: o.schema ?? undefined, name: fullNameOf(o) });
     if (resolved && resolved.object !== o) parts.push(objectCard(index, resolved.object, systemView));
@@ -1014,6 +1016,8 @@ export function getAliasHover(text: string, offset: number, index: SchemaIndex, 
 }
 
 export function getWorkspaceHover(text: string, offset: number, index: SchemaIndex, systemView?: SystemViewReader): WorkspaceHover | null {
+  const parameter = inputParameterHover(text, offset, index);
+  if (parameter) return parameter;
   const alias = getAliasHover(text, offset, index, systemView);
   if (alias) return alias;
   const target = workspaceTargetAt(text, offset, index, systemView);
@@ -1046,6 +1050,8 @@ function aliasLocations(index: SchemaIndex, { role, source: { source }, cte, sta
 
 /** Where the object, column or alias under `offset` is defined (§6.6). */
 export function findWorkspaceDefinitions(text: string, offset: number, index: SchemaIndex): WorkspaceLocation[] {
+  const passed = inputParameterAt(text, offset, index);
+  if (passed) return [{ file: passed.view.file, start: passed.parameter.nameStart, end: passed.parameter.nameEnd }];
   const targets = new WorkspaceTargets(text, index);
   const alias = targets.aliasAt(offset);
   if (alias) return aliasLocations(index, alias);

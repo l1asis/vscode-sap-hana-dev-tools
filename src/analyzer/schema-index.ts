@@ -100,6 +100,24 @@ export interface IndexedParameter {
   readonly nameEnd: number;
 }
 
+/** An input parameter of a calculation view (§2.11). */
+export interface IndexedInputParameter {
+  /** As the file writes it: case-sensitive, without `$$`. */
+  readonly name: string;
+  /** `''` when the file states none. */
+  readonly type: string;
+  readonly mandatory: boolean;
+  /** One string holds several values. */
+  readonly multiple?: true;
+  /** `expression`: the language of a default that is an expression, `''` when the file names none. */
+  readonly defaultValue?: { readonly text: string; readonly expression?: string };
+  /** The table, procedure or function that gives the value, as written. */
+  readonly derivedFrom?: string;
+  /** The value of the `id` in the file. */
+  readonly nameStart: number;
+  readonly nameEnd: number;
+}
+
 export interface IndexedMember {
   readonly kind: 'procedure' | 'function';
   readonly name: string;
@@ -239,6 +257,8 @@ export interface IndexedObject {
   readonly parameters?: readonly IndexedParameter[];
   /** `false` when the parameter list could not be read in full (§2.3); absent when it was. */
   readonly parametersComplete?: boolean;
+  /** The input parameters of a calculation view, in file order (§2.11). */
+  readonly inputParameters?: readonly IndexedInputParameter[];
   /** A scalar function's return type as written; `TABLE` for a table function. */
   readonly returns?: string;
   /** The table type a table function names after `RETURNS` (`RETURNS "S"."p::tt"`); its columns are the function's. */

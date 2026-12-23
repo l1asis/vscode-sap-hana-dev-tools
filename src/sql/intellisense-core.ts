@@ -33,6 +33,7 @@ import {
   type SystemObjectsMode,
 } from './object-intellisense';
 import { SchemaIndex } from '../analyzer/schema-index';
+import { inputParameterCompletions, inputParameterHover } from './input-parameters';
 import {
   activeWorkspaceParameter,
   getWorkspaceCompletions,
@@ -709,7 +710,10 @@ export function getSqlCompletions(
       replaceEnd: c.replaceEnd,
     }));
   }
-  if (state.inString) return [];
+  // 0a. The input parameters of a calculation view in its argument list (workspace-index.md §6.13)
+  const quote = state.inString ? "'" : state.inDoubleQuote ? '"' : '';
+  const parameters = options.schemaIndex && inputParameterCompletions(text, offset, options.schemaIndex, quote, (w) => applyCase(w, options.keywordCase));
+  if (state.inString) return (parameters ?? []).map(fromWorkspaceCompletion);
   if (options.templatePlaceholders && isTypingTemplatePlaceholder(text, offset)) return [];
 
   // 0b. Objects of a cataloged schema after `_SYS_STATISTICS.`, `_SYS_AFL.`, `"SAP_PA_APL"."`, `SYS.`, `PUBLIC.`
@@ -725,7 +729,7 @@ export function getSqlCompletions(
   const quotedVariables = quotedVariable && getVariableCompletions(text, quotedVariable.index, offset);
   if (quotedVariables) return quotedVariables;
   // Objects and columns of the workspace schema index (workspace-index.md §6.2), columns of system views (§7.3)
-  const workspace = getWorkspaceCompletions(
+  const workspace = parameters ?? getWorkspaceCompletions(
     text,
     offset,
     options.schemaIndex ?? NO_INDEX,
@@ -982,7 +986,7 @@ export function getSqlHover(
   const state = scanSqlToMask(text, offset);
   if (state.inComment) return null;
   const platforms = platformSet(options.targetPlatforms);
-  if (state.inString) return getConfigHover(text, offset, platforms);
+  if (state.inString) return getConfigHover(text, offset, platforms) ?? inputParameterHover(text, offset, options.schemaIndex ?? NO_INDEX);
   if (options.templatePlaceholders && isOnTemplatePlaceholder(text, offset)) return null;
   // Local symbols of a SQLScript body (sql-intellisense.md §8.8): declarations, :name references, bare names.
   const symbolHover = getSqlScriptSymbolHover(text, offset);
