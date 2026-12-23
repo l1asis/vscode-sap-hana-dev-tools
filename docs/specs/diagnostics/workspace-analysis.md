@@ -90,7 +90,7 @@ group     ::= "{" glob { "," glob } "}" ;
 | :--- | :--- |
 | `text` | The file decoded as UTF-8 (a byte order mark is removed). An open document uses its editor text instead (§4). |
 | `languageId` | §2.2 |
-| `filePath` | The file system path of the file (`HANA-LINT-301`, `HANA-LINT-302`, `HANA-MIG-013` read it). |
+| `filePath` | The file system path of the file (`HANA-LINT-301`, `HANA-LINT-302`, `HANA-LINT-601`, `HANA-MIG-013` read it). |
 | `options` | The options of an open file: the `hanasql.analyze.*` categories, `rules`, `variableColon`, `fileNameConvention`, `styleConsistency`; the target platform set of `sql-intellisense.md` §11 (settings, then workspace markers); `hanasql.format.*` of the file's folder as `stylePreferences` (`style-rules.md` §2); the XSJS dialect of `xsjs-language-service.md` §7; `xsjsLexicalSyntax` from the current XSJS mode (§6.2 there). |
 | `schemaIndex` | The workspace schema index, as an open file reads it, while `hanasql.sql.workspaceIndex` is `true` (`workspace-index.md` §4.4); `schemaIndexFile` is the file's URI. The `CALL` checks of `type-rules.md` §11.2 read the procedures of other files through it. A run waits for a running index build to end before it analyzes the first file (§5), so it never reads an index that a build has not finished. |
 
@@ -98,7 +98,7 @@ Because the options and the index are the same, opening an analyzed file gives t
 
 The **options key** of a result is the options above as JSON, without the index, and with whether the index was read. The index is large and changes without any setting changing, so it is not compared; its changes reach the results through the signature changes of §4 instead.
 
-The **reads** of a result are the names that a file of a SQLScript language (`SQLSCRIPT_ANALYZER_LANGUAGES`) may read from the index, as at its last analysis: every name of its text after the last `::`, normalized, and both parts of a library member call (`workspace-index.md` §4.4). Other languages have none. TypeScript diagnostics of XSJS files (`xsjs-language-service.md` §4, §5) are not part of a workspace result: the TypeScript service reports open files only.
+The **reads** of a result are the names that a file of a SQLScript language (`SQLSCRIPT_ANALYZER_LANGUAGES`) may read from the index, as at its last analysis: every name of its text after the last `::`, normalized, and both parts of a library member call (`workspace-index.md` §4.4). A file with a suffix of `hdi-config-rules.md` §2.3, in any language, also reads `.hdiconfig` and `*`. Other files have none. TypeScript diagnostics of XSJS files (`xsjs-language-service.md` §4, §5) are not part of a workspace result: the TypeScript service reports open files only.
 
 Files are analyzed one after another, and the analysis yields to the event loop between files. An exception thrown by the analyzer for one file is caught; the file is listed as skipped with the reason `analyzer error`.
 

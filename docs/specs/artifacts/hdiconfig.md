@@ -5,6 +5,8 @@
 > Source: SAP HANA Cloud, SAP HANA Database Deployment Infrastructure (HDI) Reference, "Application Time-Period Tables (.hdbapplicationtime)" … "Virtual Tables (.hdbvirtualtable and .hdbvirtualtableconfig)" (one topic per artifact type, each names its build plug-in)
 > Source: SAP HANA Cloud Migration Guide, "HDI BUILD PLUG-IN", "Manually Migrate an SAP CAP Application to SAP HANA Cloud" § Procedure
 
+> Source: SAP HANA Cloud, SAP HANA Database Deployment Infrastructure (HDI) Reference, "SAP HANA Deployment Infrastructure in the Cloud", "SAP HDI Container Configuration File Syntax" § file_suffixes, § plugin_version (optional)
+
 ---
 
 ## Metadata
@@ -43,10 +45,21 @@ SuffixEntry     ::= StringLiteral ":" "{"
 
 | Key | Type | Platform | Description |
 | :--- | :--- | :--- | :--- |
-| `plugin_version` | `string` | `[XSA]` `[HDI]` `[CLOUD]` | Global HDI plug-in version for the container (e.g. `"2.0.30.0"`, `"4.0.0.0"`). |
+| `plugin_version` | `string` | `[XSA]` `[HDI]` `[CLOUD]` | Minimum version of the build plug-ins (e.g. `"2.0.30.0"`, `"4.0.0.0"`): in the root object for all of them, in an entry of `file_suffixes` for that one. The entry wins. Optional in both. |
 | `minimum_feature_version` | `string` | `[CLOUD]` | Minimum SAP HDI feature version required for build plug-ins. |
 | `file_suffixes` | `object` | `[XSA]` `[HDI]` `[CLOUD]` | Map of file extension suffix (without `.`) to `{ "plugin_name": ... }`. |
 | `plugin_name` | `string` | `[XSA]` `[HDI]` `[CLOUD]` | Fully-qualified HDI build plug-in identifier (e.g. `"com.sap.hana.di.table"`). |
+
+### Scope and Mapping Rules
+
+| Aspect | Rule |
+| :--- | :--- |
+| Default | None: HDI deploys a file only when a `.hdiconfig` maps its suffix. |
+| Folder | The file applies to its folder and all subfolders, down to a subfolder with a `.hdiconfig` of its own, which replaces the mapping there (no merge). |
+| `"*"` | A key of `file_suffixes` that binds every suffix the file does not list, for example to `com.sap.hana.di.copyonly`. |
+| `hdi*` suffixes | Reserved (`.hdiconfig`, `.hdinamespace`); they cannot be mapped. |
+
+**Checks:** `diagnostics/hdi-config-rules.md`: a design-time file whose suffix is not mapped (`HANA-LINT-601`), a build plug-in of another suffix (`HANA-LINT-602`), a build plug-in that the target platforms do not have (`HANA-LINT-603`).
 
 ### Non-`hdb*` Suffix Keys in `file_suffixes` (`entity.name.type.hdiconfig`)
 

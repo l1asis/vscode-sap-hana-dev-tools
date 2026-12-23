@@ -312,6 +312,15 @@ export interface IndexedDataFile {
   readonly multiKey?: true;
 }
 
+/** A `.hdiconfig` file (§2.15). */
+export interface IndexedHdiConfig {
+  readonly file: string;
+  readonly root: string;
+  readonly path: string;
+  /** Absent for a file that is not read: a binary one, or one of more than 5 MiB. */
+  readonly text?: string;
+}
+
 /** What a file contributes to the index. */
 export interface FileSchemaContent {
   readonly objects: readonly IndexedObject[];
@@ -330,6 +339,8 @@ export interface FileSchemaContent {
   readonly declaredNamespace?: string;
   /** What the index keeps of a data file (§2.13). */
   readonly dataFile?: IndexedDataFile;
+  /** The build plug-in configuration of the file's folder (§2.15). */
+  readonly hdiConfig?: IndexedHdiConfig;
 }
 
 /** A reference as written in the source: the name parts after normalization. */
@@ -475,7 +486,7 @@ export class SchemaIndex {
   private systemViews: SystemViewReader | undefined;
   private cdsTable: CdsTypeTable | null = null;
   private extended: { version: number; objects: ReadonlySet<IndexedObject> } | null = null;
-  private factsCache: { version: number; dataFiles: readonly IndexedDataFile[]; roots: ReadonlySet<string> } | null = null;
+  private factsCache: { version: number; dataFiles: readonly IndexedDataFile[]; roots: ReadonlySet<string>; hdiConfigs: ReadonlyMap<string, IndexedHdiConfig> } | null = null;
   private isComplete = false;
 
   /** Replaces what `file` contributes. */
@@ -574,19 +585,27 @@ export class SchemaIndex {
     return this.fileFacts().roots;
   }
 
-  private fileFacts(): { dataFiles: readonly IndexedDataFile[]; roots: ReadonlySet<string> } {
+  /** The `.hdiconfig` files of the workspace folders (§2.15), by the key of their folder. */
+  hdiConfigs(): ReadonlyMap<string, IndexedHdiConfig> {
+    return this.fileFacts().hdiConfigs;
+  }
+
+  private fileFacts(): NonNullable<SchemaIndex['factsCache']> {
     if (this.factsCache?.version !== this.generation) {
       const entries = [...this.files.values()].sort((a, b) => a.order - b.order);
       const dataFiles: IndexedDataFile[] = [];
       const roots = new Set<string>();
+      const hdiConfigs = new Map<string, IndexedHdiConfig>();
       for (const { content } of entries) {
+        const config = content.hdiConfig;
+        if (config?.root) hdiConfigs.set(config.file.replace(/[\\/][^\\/]*$/, ''), config);
         if (content.dataFile) {
           dataFiles.push(content.dataFile);
           roots.add(content.dataFile.root);
         }
         for (const o of content.objects) roots.add(o.root);
       }
-      this.factsCache = { version: this.generation, dataFiles, roots };
+      this.factsCache = { version: this.generation, dataFiles, roots, hdiConfigs };
     }
     return this.factsCache;
   }
@@ -1163,6 +1182,8 @@ function signatures(content: FileSchemaContent | undefined): Map<string, string>
   for (const c of content?.configurations ?? []) add(splitFullName(c.fullName).name, ['config', c.fullName, c.target]);
   const data = content?.dataFile;
   if (data) add(data.path.split('/').pop() ?? data.path, ['data', data.path, data.firstLine ?? null, data.multiKey === true]);
+  const config = content?.hdiConfig;
+  if (config) add('.hdiconfig', ['hdiconfig', config.path, config.text ?? null]);
   return out;
 }
 

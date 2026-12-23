@@ -36,7 +36,8 @@ import { calculationView } from './schema-calculationview';
 import { readScript } from './schema-script';
 import { sortedResultsOf } from './sqlscript';
 import { findBodyEnd } from './sqlscript-symbols';
-import { DATA_FILE_LANGUAGE, dataFileFacts } from './tabledata-source';
+import { HDI_CONFIG_LANGUAGE, isHdiConfigPath } from './hdi-config';
+import { DATA_FILE_LANGUAGE, dataFileFacts, isDataFilePath } from './tabledata-source';
 import {
   baseNameOf,
   fullNameOf,
@@ -107,6 +108,10 @@ export const INDEX_LANGUAGES: readonly string[] = [
   'hdbindex',
 ];
 
+/** The language that the index reads a file as by its name alone, whatever its VS Code language (§2.13, §2.15). */
+export const indexedByName = (path: string): string | undefined =>
+  isDataFilePath(path) ? DATA_FILE_LANGUAGE : isHdiConfigPath(path) ? HDI_CONFIG_LANGUAGE : undefined;
+
 export interface ExtractInput {
   readonly text: string;
   readonly languageId: string;
@@ -174,6 +179,8 @@ export function extractSchemaContent(input: ExtractInput): FileSchemaContent {
         return uniqueIndex(codeTokens(input.text), base);
       case DATA_FILE_LANGUAGE:
         return { objects: [], dataFile: { file: base.file, root: base.root, path: base.path, ...dataFileFacts(input.text) } };
+      case HDI_CONFIG_LANGUAGE:
+        return isHdiConfigPath(base.path) ? { objects: [], hdiConfig: { file: base.file, root: base.root, path: base.path, text: input.text } } : EMPTY;
       default:
         return EMPTY;
     }

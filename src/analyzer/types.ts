@@ -66,6 +66,8 @@ export interface CodeFixSuggestion {
   readonly kind: 'quickfix' | 'refactor' | 'source';
   readonly isPreferred?: boolean;
   readonly edits: readonly TextEditSpan[];
+  /** `edits` change this other file (its key in the schema index) and are spans of `text`, not of the document. */
+  readonly inFile?: { readonly file: string; readonly text: string };
   /**
    * Also rename the document's file in its folder: `toExtension` replaces the last suffix
    * (`f.searchruleset` -> `f.hdbsearchruleset`), `toBaseName` the name before it (`old.hdbprocedure` -> `NEW.hdbprocedure`).
@@ -126,6 +128,8 @@ export interface AnalyzerOptions {
   readonly schemaIndex?: SchemaIndex;
   /** The key of the analyzed document in `schemaIndex` (its URI): its own objects there are not read. */
   readonly schemaIndexFile?: string;
+  /** `false` for a document in a folder that the index leaves out: its `.hdiconfig` may be missing there (hdi-config-rules.md §3.1). */
+  readonly schemaIndexCovers?: boolean;
 }
 
 /** A `hanasql.analyze.rules` value: turn the rule off or give it another severity. */

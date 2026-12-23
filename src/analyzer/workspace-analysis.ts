@@ -7,16 +7,17 @@
 import { analyzeDocument, SQLSCRIPT_ANALYZER_LANGUAGES } from './dispatch';
 import { classicKvEmbeddedSql } from './syntax';
 import type { SchemaIndex } from './schema-index';
+import { hasBuildPlugin, HDI_CONFIG_NAME } from './hdi-config';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
 import { normalizeSqlScriptName } from './sqlscript-symbols';
-import { tableDataNames } from './tabledata';
+import { COMPLETENESS_NAME, tableDataNames } from './tabledata';
 import type { AnalyzerDiagnostic, AnalyzerOptions } from './types';
 import { namePartDistance } from './typo';
 
 export interface WorkspaceFileInput {
   readonly text: string;
   readonly languageId: string;
-  /** The file system path (`HANA-LINT-301`, `HANA-LINT-302`, `HANA-MIG-013` read it). */
+  /** The file system path (`HANA-LINT-301`, `HANA-LINT-302`, `HANA-LINT-601`, `HANA-MIG-013` read it). */
   readonly filePath?: string;
   readonly options: AnalyzerOptions;
   /** The workspace schema index, when it is turned on. */
@@ -38,7 +39,12 @@ export interface WorkspaceFileAnalysis {
  * in its string. An `.hdbtabledata` reads its targets, its data files and `*` (tabledata-rules.md §5). `undefined` for a
  * language outside `SQLSCRIPT_ANALYZER_LANGUAGES`, the views and `.hdbtabledata`.
  */
-export function indexNames(text: string, languageId: string): ReadonlySet<string> | undefined {
+export function indexNames(text: string, languageId: string, filePath?: string): ReadonlySet<string> | undefined {
+  const names = textNames(text, languageId);
+  return hasBuildPlugin(filePath) ? new Set([...(names ?? []), HDI_CONFIG_NAME, COMPLETENESS_NAME]) : names;
+}
+
+function textNames(text: string, languageId: string): ReadonlySet<string> | undefined {
   if (languageId === 'hdbtabledata') return tableDataNames(text);
   if (!SQLSCRIPT_ANALYZER_LANGUAGES.has(languageId) && languageId !== 'hdbview') return undefined;
   const out = new Set<string>();
@@ -104,5 +110,5 @@ export function analyzeWorkspaceFile(input: WorkspaceFileInput): WorkspaceFileAn
     filePath,
     options: index ? { ...options, schemaIndex: index, schemaIndexFile: file } : options,
   });
-  return { diagnostics, reads: indexNames(text, languageId) };
+  return { diagnostics, reads: indexNames(text, languageId, filePath) };
 }

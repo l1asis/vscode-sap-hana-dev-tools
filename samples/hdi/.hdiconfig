@@ -11,6 +11,24 @@
       "plugin_version": "4.0.0.0"
     },
     "hdbcollectionindex": { "plugin_name": "com.sap.hana.di.collection.index" },
-    "hdbcollection": { "plugin_name": "com.sap.hana.di.collection" }
+    "hdbcollection": { "plugin_name": "com.sap.hana.di.collection" },
+    "csv": { "plugin_name": "com.sap.hana.di.tabledata.source" },
+    "hdbafllangprocedure": { "plugin_name": "com.sap.hana.di.afllangprocedure" },
+    "hdbapplicationtime": { "plugin_name": "com.sap.hana.di.applicationtime" },
+    "hdbcalculationview": { "plugin_name": "com.sap.hana.di.calculationview" },
+    "hdbcds": { "plugin_name": "com.sap.hana.di.cds" },
+    "hdbgraphworkspace": { "plugin_name": "com.sap.hana.di.graphworkspace" },
+    "hdblogicalschema": { "plugin_name": "com.sap.hana.di.logicalschema" },
+    "hdbmigrationtable": { "plugin_name": "com.sap.hana.di.table.migration" },
+    "hdbremotetablereplica": { "plugin_name": "com.sap.hana.di.remotetablereplica" },
+    "hdbrole": { "plugin_name": "com.sap.hana.di.role" },
+    "hdbstructuredfilter": { "plugin_name": "com.sap.hana.di.structuredfilter" },
+    "hdbstructuredprivilege": { "plugin_name": "com.sap.hana.di.structuredprivilege" },
+    "hdbsysbicsynonym": { "plugin_name": "com.sap.hana.di.sysbicsynonym" },
+    "hdbtable": { "plugin_name": "com.sap.hana.di.table" },
+    "hdbtabledata": { "plugin_name": "com.sap.hana.di.tabledata" },
+    "hdbtextrule": { "plugin_name": "com.sap.hana.di.textrule" },
+    "hdbvirtualfunction": { "plugin_name": "com.sap.hana.di.virtualfunction" },
+    "hdbvirtualprocedureconfig": { "plugin_name": "com.sap.hana.di.virtualprocedure.config" }
   }
 }

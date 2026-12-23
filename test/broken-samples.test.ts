@@ -111,6 +111,10 @@ for (const file of files) {
           assert.ok(fix.rename, `${d.ruleId} QuickFix "${fix.title}" has neither edits nor a file rename`);
           continue;
         }
+        if (fix.inFile) {
+          assert.notEqual(applyTextEdits(fix.inFile.text, fix.edits), fix.inFile.text, `${d.ruleId} QuickFix "${fix.title}" changes nothing`);
+          continue;
+        }
         const fixed = applyTextEdits(text, fix.edits);
         assert.notEqual(fixed, text, `${d.ruleId} QuickFix "${fix.title}" changes nothing`);
         analyzeDocument({ languageId, text: fixed, filePath: file, options });
