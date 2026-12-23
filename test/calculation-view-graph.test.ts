@@ -115,7 +115,7 @@ test('graph: the semantics node of a view without nodes reads its data source', 
 test('graph: counts the shared dimensions of a star join, which it does not draw', () => {
   const join = (view: string): string => `<logicalJoin associatedObjectUri="${view}"><attributes/></logicalJoin>`;
   const view = readCalculationView(scenario(source('A'), node('S', 'StarJoinView', 'A'), `<logicalModel id="S"><sharedDimensions>${join('CV_DAYS')}${join('CV_SHOPS')}</sharedDimensions></logicalModel>`));
-  assert.deepEqual(view.semantics?.sharedDimensions.map((d) => d.attrMap.get('associatedObjectUri')?.value), ['CV_DAYS', 'CV_SHOPS']);
+  assert.deepEqual(view.semantics?.sharedDimensions.map((d) => d.uri), ['CV_DAYS', 'CV_SHOPS']);
   const g = calculationViewGraph(view);
   assert.equal(g.sharedDimensions, 2);
   assert.deepEqual(lines(g), ['source:A -> node:S', 'node:S -> semantics']);

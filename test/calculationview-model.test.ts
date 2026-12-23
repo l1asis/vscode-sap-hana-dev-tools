@@ -132,6 +132,35 @@ test('the object that a parameter is derived from is an object name, but no data
   assert.deepEqual(view.dataSources.map((d) => d.objects.map((o) => o.name)), [['app::A']]);
 });
 
+test('shared dimensions: the view, the join columns in pairs, and the columns that the file names', () => {
+  const list = (group: string, tag: string, names: readonly string[]): string => `<${group}>${names.map((n) => `<${tag}>${n}</${tag}>`).join('')}</${group}>`;
+  const join = (uri: string, own: readonly string[], theirs: readonly string[], features = ''): string =>
+    `<logicalJoin${uri}>${list('attributes', 'attributeRef', own)}${list('associatedAttributeNames', 'attributeName', theirs)}<associatedAttributeFeatures>${features}</associatedAttributeFeatures></logicalJoin>`;
+  const read = (model: string): CalculationViewModel => readCalculationView(scenario(source('A'), node('P', 'ProjectionView', 'A'), `<logicalModel id="P">${model}</logicalModel>`));
+  const view = read(
+    `<sharedDimensions>${[
+      join(' associatedObjectUri="app::CV_R&amp;D"', ['ID$local'], ['ID'], '<attributeReference alias="CITY_1" attributeName="CITY"/><attributeReference attributeName="CODE" hidden="true"/><attributeReference alias="X"/>'),
+      join(' associatedObjectUri="/acme.base/calculationviews/CV_DAYS"', ['#DAY$local', ' R&amp;D '], ['DATE_SQL', 'KEY']),
+      join(' associatedObjectUri="app::CV_R&amp;D"', ['A', 'B'], ['C']),
+      join('', [], ['D']),
+      join(' associatedObjectUri="/other/path"', [], []),
+    ].join('')}</sharedDimensions>`
+  );
+  assert.deepEqual(
+    view.semantics?.sharedDimensions.map((d) => [d.uri, d.target, d.joins.map((j) => `${j.column}=${j.dimensionColumn}`), d.columns.map(({ element, ...c }) => [c, element.tagName])]),
+    [
+      ['app::CV_R&D', { name: 'app::CV_R&D' }, ['ID=ID'], [[{ name: 'CITY', alias: 'CITY_1' }, 'attributeReference'], [{ name: 'CODE', hidden: true }, 'attributeReference']]],
+      ['/acme.base/calculationviews/CV_DAYS', { schema: '_SYS_BIC', name: 'acme.base/CV_DAYS' }, ['DAY=DATE_SQL', 'R&D=KEY'], []],
+      ['app::CV_R&D', { name: 'app::CV_R&D' }, ['A=C', 'B='], []],
+      ['', undefined, ['=D'], []],
+      ['/other/path', undefined, [], []],
+    ]
+  );
+  assert.deepEqual(read('<sharedDimensions/>').semantics?.sharedDimensions, []);
+  // elsewhere the element is no shared dimension
+  assert.deepEqual(read(join(' associatedObjectUri="app::X"', [], [])).semantics?.sharedDimensions, []);
+});
+
 test('damaged XML gives what it holds', () => {
   // elements left open hold those after them
   const open = '<Calculation:scenario id="CV"><dataSources><DataSource id="A"><resourceUri>app::A</resourceUri><DataSource id="B"><resourceUri>app::B</resourceUri></DataSource></dataSources>'

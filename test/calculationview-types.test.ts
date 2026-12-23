@@ -1,6 +1,6 @@
 /**
- * The types that the columns of a calculation view take from its data sources
- * (docs/specs/diagnostics/workspace-index.md §2.11, "Types from the sources").
+ * What a calculation view takes from other files (docs/specs/diagnostics/workspace-index.md §2.11): the types of its
+ * columns from the data sources, and the columns of the shared dimensions of a star join.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,7 +8,7 @@ import { analyzeDocument } from '../src/analyzer/dispatch';
 import { extractSchemaContent } from '../src/analyzer/schema-extract';
 import { changedSignatureNames, SchemaIndex, type FileSchemaContent } from '../src/analyzer/schema-index';
 import { systemViewReader } from '../src/sql/object-intellisense';
-import { getWorkspaceCompletions, getWorkspaceHover, workspaceDocumentSymbols } from '../src/sql/workspace-intellisense';
+import { findWorkspaceDefinitions, getWorkspaceCompletions, getWorkspaceHover, workspaceDocumentSymbols } from '../src/sql/workspace-intellisense';
 import { ALL_PLATFORMS } from '../src/analyzer/target-platforms';
 
 type Files = Readonly<Record<string, string>>;
@@ -227,6 +227,150 @@ test('a change of a table updates the view, and announces no name of the view', 
   assert.deepEqual([...changedSignatureNames(mapped('ID'), mapped('NAME'))], []);
 });
 
+// ---- shared dimensions of a star join --------------------------------------------------------------------------------
+
+interface Dimension {
+  readonly uri?: string;
+  /** `OWN=THEIRS`: the join columns. */
+  readonly on?: string;
+  /** `NAME=ALIAS`; `NAME!`: hidden. */
+  readonly named?: readonly string[];
+}
+const sharedDimensions = (dimensions: readonly Dimension[]): string =>
+  `<sharedDimensions>${dimensions
+    .map(({ uri, on = 'ID=ID', named = [] }) => {
+      const [own, theirs] = on.split('=');
+      const features = named.map((text) => {
+        const [name, alias] = text.replace('!', '').split('=');
+        return `<attributeReference${alias ? ` alias="${alias}"` : ''} attributeName="${name}"${text.endsWith('!') ? ' hidden="true"' : ''}/>`;
+      });
+      return `<logicalJoin${uri === undefined ? '' : ` associatedObjectUri="${uri}"`}><attributes><attributeRef>${own}$local</attributeRef></attributes><associatedAttributeNames><attributeName>${theirs}</attributeName></associatedAttributeNames><properties joinType="referential" joinOperator="Equal"/><associatedAttributeFeatures>${features.join('')}</associatedAttributeFeatures></logicalJoin>`;
+    })
+    .join('')}</sharedDimensions>`;
+/** A star join over the table `app::A` with the columns `NET` and the join column `ID`. */
+const star = (dimensions: readonly Dimension[], attributes: readonly string[] = ['NET', 'ID$local'], id?: string): string =>
+  scenario({ ...(id ? { id } : {}), nodes: [node('OUT', 'ProjectionView', ['ID', 'NET'], ['A'])], attributes, model: sharedDimensions(dimensions) });
+const dimension = (id: string, columns: readonly string[], more: Partial<Scenario> = {}): string =>
+  scenario({ id, sources: { A: id.replace('CV_', 'T_') }, nodes: [node('OUT', 'ProjectionView', columns, ['A'])], attributes: columns, ...more });
+const DIMENSIONS: Files = {
+  'db/T_DEPOT.hdbtable': 'COLUMN TABLE "app::T_DEPOT" (ID INTEGER, CITY NVARCHAR(30), NAME NVARCHAR(60))',
+  'db/T_DAY.hdbtable': 'COLUMN TABLE "app::T_DAY" (DAY DATE, YEAR VARCHAR(4), NAME NVARCHAR(10))',
+  'db/CV_DEPOT.hdbcalculationview': dimension('app::CV_DEPOT', ['ID', 'CITY', 'NAME']),
+  'db/CV_DAY.hdbcalculationview': dimension('app::CV_DAY', ['DAY', 'YEAR', 'NAME']),
+  ...TABLES,
+};
+const DEPOT = 'app::CV_DEPOT';
+const DAY = 'app::CV_DAY';
+/** The columns of the star join `app::CV`, with `...` when the list is in part. */
+const starColumns = (index: SchemaIndex, name = 'app::CV'): string[] => [...show(index, name)!, ...(index.knowsEveryColumn(index.lookup({ name })[0]) ? [] : ['...'])];
+const starOf = (dimensions: readonly Dimension[], more: Files = {}, attributes?: readonly string[]): string[] =>
+  starColumns(indexOf({ ...DIMENSIONS, 'db/CV.hdbcalculationview': star(dimensions, attributes), ...more }));
+
+test('star join: the columns of two dimensions, under the names that the file gives them', () => {
+  assert.deepEqual(starOf([{ uri: DEPOT }, { uri: DAY, on: 'DAY=DAY', named: ['NAME=DAY_NAME'] }]), [
+    'NET DECIMAL(15, 2)', 'ID INTEGER', 'CITY NVARCHAR(30)', 'NAME NVARCHAR(60)', 'DAY DATE', 'YEAR VARCHAR(4)', 'DAY_NAME NVARCHAR(10)',
+  ]);
+  // an alias of a column that the dimension does not have adds nothing, and one that is empty renames nothing
+  assert.deepEqual(starOf([{ uri: DEPOT, named: ['GONE=X', 'CITY='] }]), ['NET DECIMAL(15, 2)', 'ID INTEGER', 'CITY NVARCHAR(30)', 'NAME NVARCHAR(60)']);
+  // no dimension: the columns of the file alone
+  assert.deepEqual(starOf([], {}, ['NET']), ['NET DECIMAL(15, 2)']);
+});
+
+test('star join: one name twice is listed once, with the type that both have', () => {
+  assert.deepEqual(starOf([{ uri: DEPOT }, { uri: DAY }]), ['NET DECIMAL(15, 2)', 'ID INTEGER', 'CITY NVARCHAR(30)', 'NAME ?', 'DAY DATE', 'YEAR VARCHAR(4)']);
+  // also one of the view itself
+  assert.deepEqual(starOf([{ uri: DEPOT }], {}, ['ID', 'NET']), ['ID INTEGER', 'NET DECIMAL(15, 2)', 'CITY NVARCHAR(30)', 'NAME NVARCHAR(60)']);
+  // one view as two dimensions
+  assert.deepEqual(starOf([{ uri: DEPOT }, { uri: DEPOT, named: ['ID=TO_ID', 'CITY=TO_CITY', 'NAME=TO_NAME'] }]), [
+    'NET DECIMAL(15, 2)', 'ID INTEGER', 'CITY NVARCHAR(30)', 'NAME NVARCHAR(60)', 'TO_ID INTEGER', 'TO_CITY NVARCHAR(30)', 'TO_NAME NVARCHAR(60)',
+  ]);
+});
+
+test("star join: the modeler's copy of a join column is no column, another one with such a name is", () => {
+  const depot = [{ uri: DEPOT }];
+  assert.ok(!starOf(depot).some((c) => c.includes('$local')));
+  assert.ok(starOf(depot, {}, ['NET', 'ID$local', 'NAME$local']).includes('NAME$local ?'));
+  assert.ok(starOf([], {}, ['ID$local']).includes('ID$local ?'), 'no join names it');
+});
+
+test('star join: the list is in part when a column or a dimension is not known', () => {
+  const own = 'NET DECIMAL(15, 2)';
+  const depot = ['ID INTEGER', 'CITY NVARCHAR(30)', 'NAME NVARCHAR(60)'];
+  assert.deepEqual(starOf([{ uri: 'app::GONE' }, { uri: DEPOT }]), [own, ...depot, '...']);
+  for (const uri of [undefined, '', '/other/path']) assert.deepEqual(starOf([{ uri }]), [own, '...'], String(uri));
+  assert.deepEqual(starOf([{ uri: DEPOT, named: ['CITY!'] }]), [own, 'ID INTEGER', 'NAME NVARCHAR(60)', '...']);
+  // the dimension hides a column
+  const hiding = { 'db/CV_DEPOT.hdbcalculationview': dimension(DEPOT, ['ID', 'CITY'], { attributes: ['ID', 'CITY hidden="true"'] }) };
+  assert.deepEqual(starOf([{ uri: DEPOT }], hiding), [own, 'ID INTEGER', '...']);
+  // two views of the name with different columns, and with the same ones
+  assert.deepEqual(starOf([{ uri: DEPOT }], { 'more/X.hdbcalculationview': dimension(DEPOT, ['ID']) }), [own, '...']);
+  assert.deepEqual(starOf([{ uri: DEPOT }], { 'more/X.hdbcalculationview': DIMENSIONS['db/CV_DEPOT.hdbcalculationview'] }), [own, ...depot]);
+  // a dimension without nodes, whose semantics node reads the data source, is known in full; another one is not
+  const direct = (id: string): Files => ({ 'db/CV_DEPOT.hdbcalculationview': dimension(DEPOT, ['ID', 'CITY', 'NAME'], { sources: { [id]: 'app::T_DEPOT' }, nodes: [] }) });
+  assert.deepEqual(starOf([{ uri: DEPOT }], direct('OUT')), [own, ...depot]);
+  assert.deepEqual(starOf([{ uri: DEPOT }], direct('T')).at(-1), '...');
+  // a star join node, whose file does not name the dimensions
+  const starNode = scenario({ nodes: [node('OUT', 'StarJoinView', ['NET'], ['A NET'])], attributes: ['NET'] });
+  assert.deepEqual(starColumns(indexOf({ ...TABLES, 'db/CV.hdbcalculationview': starNode })), [own, '...']);
+  const named = starNode.replace('</logicalModel>', `${sharedDimensions([{ uri: DEPOT }])}</logicalModel>`);
+  assert.deepEqual(starColumns(indexOf({ ...DIMENSIONS, 'db/CV.hdbcalculationview': named })), [own, ...depot]);
+});
+
+test('star join: a dimension by a synonym, as a repository path, and one that is a star join itself', () => {
+  const depot = ['ID INTEGER', 'CITY NVARCHAR(30)', 'NAME NVARCHAR(60)'];
+  assert.deepEqual(starOf([{ uri: 'app::S' }], { 'db/S.hdbsynonym': `{ "app::S": { "target": { "object": "${DEPOT}" } } }` }), ['NET DECIMAL(15, 2)', ...depot]);
+  assert.deepEqual(starOf([{ uri: 'app::S' }], { 'db/S.hdbsynonym': '{ "app::S": { "target": { "object": "app::GONE" } } }' }), ['NET DECIMAL(15, 2)', '...']);
+
+  const view = star([{ uri: '/acme.base/calculationviews/CV_DEPOT' }], undefined, 'CV_STAR');
+  const depotView = dimension('CV_DEPOT', ['ID', 'CITY', 'NAME'], { sources: { A: 'app::T_DEPOT' } });
+  const index = indexOf({ ...TABLES, 'db/T_DEPOT.hdbtable': DIMENSIONS['db/T_DEPOT.hdbtable'], 'acme/top/CV_STAR.calculationview': view, 'acme/base/CV_DEPOT.calculationview': depotView });
+  const [repository] = index.lookup({ schema: '_SYS_BIC', name: 'acme.top/CV_STAR' });
+  assert.deepEqual(repository.columns!.map((c) => `${c.name} ${c.type}`), ['NET DECIMAL(15, 2)', ...depot]);
+
+  // in both orders of the files
+  const files = Object.entries({ ...DIMENSIONS, 'db/CV.hdbcalculationview': star([{ uri: 'app::MID' }]), 'db/MID.hdbcalculationview': star([{ uri: DEPOT }], ['ID$local'], 'app::MID') });
+  for (const list of [files, [...files].reverse()]) assert.deepEqual(starColumns(indexOf(Object.fromEntries(list))), ['NET DECIMAL(15, 2)', ...depot]);
+});
+
+test('star join: views that are dimensions of each other keep what their files declare', () => {
+  const index = indexOf({ ...TABLES, 'db/CV.hdbcalculationview': star([{ uri: 'app::OTHER' }]), 'db/O.hdbcalculationview': star([{ uri: 'app::CV' }], ['ID'], 'app::OTHER') });
+  assert.deepEqual(starColumns(index), ['NET DECIMAL(15, 2)', 'ID INTEGER', '...']);
+  assert.deepEqual(starColumns(index, 'app::OTHER').at(-1), '...');
+  assert.deepEqual(starOf([{ uri: 'app::CV' }]), ['NET DECIMAL(15, 2)', '...'], 'itself');
+});
+
+test('star join: follows its dimensions, and announces no name for that', () => {
+  const index = indexOf({ ...DIMENSIONS, 'db/CV.hdbcalculationview': star([{ uri: DEPOT }]) });
+  const own = 'NET DECIMAL(15, 2)';
+  const before = index.cdsTypes();
+  index.set(...read('db/CV_DEPOT.hdbcalculationview', dimension(DEPOT, ['ID', 'NAME'])));
+  assert.deepEqual(starColumns(index), [own, 'ID INTEGER', 'NAME NVARCHAR(60)']);
+  assert.deepEqual([...index.dependentsOf(new Set(['CV_DEPOT']), before)], ['CV_DEPOT']);
+  index.delete(`${ROOT}/db/CV_DEPOT.hdbcalculationview`);
+  assert.deepEqual(starColumns(index), [own, '...']);
+  index.set(...read('db/CV_DEPOT.hdbcalculationview', DIMENSIONS['db/CV_DEPOT.hdbcalculationview']));
+  assert.deepEqual(starColumns(index), [own, 'ID INTEGER', 'CITY NVARCHAR(30)', 'NAME NVARCHAR(60)']);
+  // no other file reads the dimensions of a view
+  const content = (dimensions: readonly Dimension[]): FileSchemaContent => read('db/CV.hdbcalculationview', star(dimensions))[1];
+  assert.deepEqual([...changedSignatureNames(content([{ uri: DEPOT }]), content([{ uri: DAY, named: ['NAME=X'] }]))], []);
+});
+
+test('star join: completion, hover, definition, the outline and a SQL view over it', () => {
+  const view = star([{ uri: DEPOT, named: ['NAME=DEPOT_NAME'] }]);
+  const index = indexOf({ ...DIMENSIONS, 'db/CV.hdbcalculationview': view, 'db/V.hdbview': 'VIEW "app::V" AS SELECT * FROM "app::CV"' });
+  const at = (text: string): [string, number] => [text.replace('|', ''), text.indexOf('|')];
+  assert.deepEqual(getWorkspaceCompletions(...at('SELECT v.| FROM "app::CV" AS v'), index, false)!.map((c) => c.label), ['NET', 'ID', 'CITY', 'DEPOT_NAME']);
+  assert.match(getWorkspaceHover(...at('SELECT v.DEPOT|_NAME FROM "app::CV" AS v'), index)!.markdown, /^```sql\nDEPOT_NAME NVARCHAR\(60\)\n```/);
+  // the name is not in the file: its definition is the view
+  const [definition] = findWorkspaceDefinitions(...at('SELECT v.CI|TY FROM "app::CV" AS v'), index);
+  assert.deepEqual([definition.file, view.slice(definition.start, definition.end)], [`${ROOT}/db/CV.hdbcalculationview`, 'app::CV']);
+  assert.deepEqual(show(index, 'app::V'), ['NET DECIMAL(15, 2)', 'ID INTEGER', 'CITY NVARCHAR(30)', 'DEPOT_NAME NVARCHAR(60)']);
+  assert.doesNotThrow(() => workspaceDocumentSymbols(index.objectsOf(`${ROOT}/db/CV.hdbcalculationview`)));
+  // no check relies on the list
+  const text = 'SELECT nope FROM "app::CV";';
+  assert.deepEqual(analyzeDocument({ languageId: 'hanasql', text, options: { schemaIndex: index, schemaIndexFile: `${ROOT}/q.sql` } }).filter((d) => d.ruleId.startsWith('HANA-LINT-4')), []);
+});
+
 test('completion, hover, the outline and a SQL view over the view show the types', () => {
   const view = scenario({ nodes: [node('OUT', 'AggregationView', ['NAME', 'NET aggregationType="sum"'], ['A'])], attributes: ['NAME'], measures: ['NET aggregationType="sum"'] });
   const files = { 'db/CV.hdbcalculationview': view, 'db/V.hdbview': 'VIEW "app::V" AS SELECT NAME AS N FROM "app::CV"', ...TABLES };
@@ -283,9 +427,10 @@ test('XML cut at every offset gives no exception', () => {
   const text = scenario({
     nodes: [node('U', 'UnionView', ['ID', 'N'], ['A ID N=NAME', 'B ID N:=']), node('OUT', 'AggregationView', ['ID', 'N aggregationType="max"'], ['U'])],
     attributes: ['ID', 'N'],
+    model: sharedDimensions([{ uri: DEPOT, named: ['ID=DEPOT_ID', 'NAME!'] }]),
   });
-  assert.deepEqual(show(indexOf({ 'a.hdbcalculationview': text, ...TABLES })), ['ID INTEGER', 'N NVARCHAR(40)']);
-  const index = indexOf(TABLES);
+  assert.deepEqual(show(indexOf({ 'a.hdbcalculationview': text, ...DIMENSIONS })), ['ID INTEGER', 'N NVARCHAR(40)', 'DEPOT_ID INTEGER', 'CITY NVARCHAR(30)']);
+  const index = indexOf(DIMENSIONS);
   for (let end = 0; end < text.length; end++) {
     assert.doesNotThrow(() => {
       index.set(...read('a.hdbcalculationview', text.slice(0, end)));
