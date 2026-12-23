@@ -2,9 +2,9 @@
 
 > **Status:** Authoritative Specification (Phase 3)
 > **Applies to:** `.calculationview` `[XSC]`, `.hdbcalculationview` `[XSA]` `[HDI]` `[CLOUD]`
-> **Code:** `src/diagram/calculation-view-graph.ts` (graph), `src/diagram/upward.ts` (layout), `src/diagram/drawing.ts` (geometry shared with the database diagram), `src/diagram/graph-page.ts`, `src/diagram/graph-protocol.ts`, `src/diagram/webview/graph-view.ts` (webview), `src/diagram/vscode-calculation-view-graph.ts` (command, panel)
+> **Code:** `src/diagram/calculation-view-graph.ts` (graph), `src/diagram/calculation-view-details.ts` (details), `src/diagram/lineage.ts` (path of a column), `src/diagram/upward.ts` (layout), `src/diagram/drawing.ts` (geometry shared with the database diagram), `src/diagram/graph-page.ts`, `src/diagram/graph-protocol.ts`, `src/diagram/webview/graph-view.ts` (webview), `src/diagram/vscode-calculation-view-graph.ts` (command, panel)
 
-A read-only drawing of one calculation view next to its XML: data sources at the bottom, view nodes above what they read, the semantics node at the top. It reads the node and edge model of `artifacts/calculationview-schema.md` §8 and parses no XML of its own. It needs no database connection and never changes the file. The look is that of the database diagram (`database-diagram.md` §4), not of an SAP modeler.
+A read-only drawing of one calculation view next to its XML: data sources at the bottom, view nodes above what they read, the semantics node at the top. A panel lists what a part contains, and shows where a column comes from. Both read the models of `artifacts/calculationview-schema.md` §8, §9 and §11 and parse no XML of their own. It needs no database connection and never changes the file. The look is that of the database diagram (`database-diagram.md` §4), not of an SAP modeler.
 
 ---
 
@@ -126,9 +126,9 @@ The page follows `database-diagram.md` §4.1: the same strict Content Security P
 | Message | Direction | Content |
 | :--- | :--- | :--- |
 | `ready` | from the webview | the page has loaded, also when a hidden panel shows again |
-| `graph` | to the webview | `graph`, `findings` by part, `stale` (§3.3), `note` |
+| `graph` | to the webview | `graph`, `details` (§9), `findings` by part, `stale` (§3.3), `note` |
 | `current` | to the webview | the `id` of the part at the cursor, or none (§7.2) |
-| `open` | from the webview | the `id` of a part or a line, and `preview`: whether the graph keeps the focus (§7.1) |
+| `open` | from the webview | the `id` of a part, a line or an entry of the details, and `preview`: whether the graph keeps the focus (§7.1) |
 
 ---
 
@@ -155,7 +155,7 @@ The tooltip of the box lists the findings, each with its sign, after the lines a
 
 ### 6.3 View
 
-The toolbar has **Fit**, **Zoom in** and **Zoom out**. The mouse wheel zooms at the pointer, and dragging pans. The graph stays fitted to the panel, also after an update or a change of the panel's size, until the user zooms or pans; **Fit** starts that again.
+The toolbar has **Fit**, **Zoom in**, **Zoom out** and **Details** (§9.1). The mouse wheel zooms at the pointer, and dragging pans. The graph stays fitted to the panel, also after an update or a change of the panel's size, until the user zooms or pans; **Fit** starts that again.
 
 ### 6.4 Status line
 
@@ -201,11 +201,117 @@ A focused box comes into view. Its accessible name has the label, the detail, wh
 
 ---
 
-## 9. Module Boundaries
+## 9. Details Panel
+
+The panel beside the graph lists what one part contains. `calculationViewDetails(text, view, graph)` builds the lists of all parts from the models of `artifacts/calculationview-schema.md` §8, §9 and §11, and the message `graph` carries them, so the panel needs no answer from the extension.
+
+### 9.1 Which part
+
+The panel shows one part at a time:
+
+- the semantics node when the graph opens, or the first part without one;
+- then the part that the user clicks, or shows with `Space` or `Enter`;
+- and the part at the cursor of the text editor, when it changes (§7.2). A cursor outside every part changes nothing.
+
+An update keeps the part by its identity (§2.1). When it is gone, the panel starts again with the semantics node.
+
+**Details** in the toolbar hides the panel and shows it again. In a narrow panel, below 640 pixels, the details are under the graph.
+
+### 9.2 Sections
+
+A section without entries is left out.
+
+| Part | Sections, in this order |
+| :--- | :--- |
+| data source | **Object**: its objects. **Columns that the view reads**: each column that a mapping or a column of the same name reads, with its readers |
+| node | **Join**, **Rank** or **Window**, **Filter**, **Columns**, and one **Input** per input |
+| semantics node | **Filter**, **Attributes**, **Measures**, **Input parameters**, **Variables** |
+| `missing` part | **Named by**: the parts that name its `id` |
+
+| Section | Entries |
+| :--- | :--- |
+| **Join** | the type in words (`left outer`), the cardinality (`n..1`), or `not set` for a `Calculation:JoinView` without one; the language column, _Optimize Join Columns_ and _Dynamic Join_ when they are written; each join column with the columns that it joins (`ORDERS.ID = ITEMS.ORDER_ID`); the condition of a non-equi join |
+| **Rank**, **Window** | the partition and order columns, the order with `descending` where it applies; the threshold |
+| **Filter** | the expression; the filter of a column, with the column |
+| **Columns**, **Attributes**, **Measures** | each column of `artifacts/calculationview-schema.md` §9.1: its type when the file states one, its aggregation, `calculated`, `restricted` with the base column, `counter` with the counted columns, `hidden`, and its expression. In the semantics node also the column that it reads, when that has another name |
+| **Input** | each mapping, `source → target`, a constant as `'value' → target` or `null → target`. A note says how many columns have no mapping and take the column of the same name |
+| **Input parameters**, **Variables** | the type; for a parameter `mandatory`, its default, what it is derived from, `multiple values`; for a variable the attributes that it filters; `session variable` `[CLOUD]` |
+
+The shared dimensions of a star join have no section, as the graph does not draw them (§12).
+
+### 9.3 Entries and the text
+
+Every entry has the range of the XML element, or of the attribute, that states it. A click selects it in the text editor as a click on a box does (§7.1), and a double-click goes there. A column of a data source has no element of its own: its range is that of the first element that names it.
+
+An entry has an identity made of its part, its section and its name, so it is found again in a faded graph (§3.3).
+
+### 9.4 Columns that end in nothing
+
+A column is marked with `!` when one of its paths ends without a source: the reasons of `artifacts/calculationview-schema.md` §9.5 except `code`. The text under it says where and why:
+
+| Reason | Text |
+| :--- | :--- |
+| `unmapped` | `the input <id> does not map it`, `no mapping`, `no base column`, `no expression` |
+| `missing-input` | `nothing in the file has the id "<id>"` |
+| `missing-column` | `<part> has no column "<name>"` |
+| `ambiguous` | `"<name>" is used more than once` |
+| `cycle` | `its path comes back to itself` |
+
+When the path ends in another column, the text starts with that column: `<part>.<column>: `.
+
+- The mark is no finding: it adds none, and does not change the counts of §6.2 and §6.4. A missing input and a cycle of nodes are also findings (`HANA-LINT-102`), a `columnObjectName` that names nothing is `HANA-LINT-105`. The other reasons have no rule.
+- An input of a union that does not map a column gives null values, which can be intended. The mark only says that no source is behind it.
+- `code` is no mistake: the script or table function makes the column. The lineage says so (§10.2).
+- Whether the object of a data source has the column is not checked: the file does not say.
+
+---
+
+## 10. Column Lineage
+
+Selecting a column in the panel shows its path down to the columns of the data sources, besides selecting its XML element.
+
+### 10.1 Path
+
+`traceColumn(columns, id)` follows what each column reads (`artifacts/calculationview-schema.md` §9.2), down only:
+
+| Case | Path |
+| :--- | :--- |
+| mapping, rename | to the column of the input, along the line of that input |
+| calculated column, window function, rank column, counter | first to the columns of its own node that its expression names, then on from them |
+| restricted column | to its base column. The columns of the restriction are not on the path |
+| join, star join | to each input that maps the column: a join column has several paths. The columns of shared dimensions are not in the model |
+| union, intersect, minus | to each input that maps it. A constant ends the path in that input |
+| the same column by two ways | once |
+
+The path also takes the line of an input where it ends without a source: down to a script, a `missing` part, or a node that does not have the column. An input that does not map the column is not on it.
+
+### 10.2 What shows
+
+- **In the graph:** the lines of the path are thicker and in a color of their own, everything beside it is faded. The boxes on the path show the names of the columns in place of their detail; their accessible name has them too.
+- **In the panel:** **Lineage of `<column>`**, below the details of the part, says how many columns of how many data sources the column comes from. Then come the parts of the path from the top down, each with its columns and their expressions, and with the ends that are no source: constants, `made by the code of <part>`, and the reasons of §9.4 with their mark. An entry selects its XML element. The details follow, as the cursor is in another part then; the lineage stays.
+
+The lineage stays until the user closes it (`Escape`, or the button next to its title) or selects another column. An update keeps it while the column has its identity. A join column, a mapping, a parameter and the other entries select their element and show no lineage.
+
+### 10.3 Keyboard
+
+| Key | Effect |
+| :--- | :--- |
+| `D`, on a box | shows the details of the box and moves the focus there |
+| up, down, `Home`, `End`, in the panel | the previous, next, first and last entry, also from the details to the lineage |
+| `Space`, `Enter`, on an entry | as a click, as a double-click |
+| `Escape` | closes the lineage; without one, in the panel, goes back to the box |
+
+The panel is one stop of the `Tab` key.
+
+---
+
+## 11. Module Boundaries
 
 | Module | Imports | Exports |
 | :--- | :--- | :--- |
-| `calculation-view-graph.ts` | the model of `artifacts/calculationview-schema.md` §8, types (pure) | `calculationViewGraph`, `partAt`, `findingsByPart` |
+| `calculation-view-graph.ts` | the model of `artifacts/calculationview-schema.md` §8, types (pure) | `calculationViewGraph`, `partAt`, `findingsByPart`, `uniqueIds` |
+| `calculation-view-details.ts` | the models of `artifacts/calculationview-schema.md` §8, §9, §11, `calculation-view-graph.ts` (pure) | `calculationViewDetails` |
+| `lineage.ts` | types only (pure) | `traceColumn`; the webview gets it from the layout bundle |
 | `upward.ts` | types of `layout.ts` (pure) | `stretchPlaces`, `layoutUpward`; `computeLayout` calls it for `direction: 'BT'` |
 | `drawing.ts` | types of `layout.ts` (pure) | `corners`, `legsPath`, `fittedView`, `zoomedView`, `nearestBox`; both webview scripts get them from the layout bundle |
 | `graph-page.ts` | `page.ts` (pure) | `graphPage`, `GRAPH_VIEW_PATH`, `GRAPH_ICON` |
@@ -215,19 +321,23 @@ A focused box comes into view. Its accessible name has the label, the detail, wh
 
 ---
 
-## 10. Out of Scope
+## 12. Out of Scope
 
-- Columns, mappings, join conditions, and the lineage of a column.
+- The way up: which columns read a column.
+- The columns that filters, join conditions and restrictions read, as part of a lineage.
+- The entry of the panel at the cursor of the text editor: the cursor marks its part alone.
+- Whether a column exists in the object of a data source (§9.4).
 - Changing the view, or its saved places, in the graph.
-- The shared dimensions of a star join in `<logicalModel>`: they are no edges of the model (`artifacts/calculationview-schema.md` §8.2). The status line says how many the graph leaves out (§6.4).
+- The shared dimensions of a star join in `<logicalModel>`, also in the panel, and the columns that they add: they are no edges of the model (`artifacts/calculationview-schema.md` §8.2). The status line says how many the graph leaves out (§6.4).
 - The graphs of other views that a data source names.
 - Attribute views and analytic views `[XSC]`.
 - Export.
 
 ---
 
-## 11. Tests
+## 13. Tests
 
 - `test/calculation-view-graph.test.ts`, without VS Code, on the files of `test/fixtures/calculation-view-graph/` and small texts: every node type, names, identities; missing, repeated, nameless and circular inputs; `partAt` and `findingsByPart`; the layout with and without saved places: no box over another, no line through a box, every line up, the shape of the saved places kept, the automatic layout when they cannot be; the page with its policy and files.
-- `test/graph-view.test.ts` runs the compiled webview script on a stand-in for its page: what it draws, the marks of findings, clicks, drags, keys, the cursor, a faded graph, and the view across updates.
-- `test/host/calculation-view-graph.test.ts`, in a VS Code extension host: the command, the selection both ways, an edit, damaged XML and its repair, findings, and renames of the file and of its folder.
+- `test/calculation-view-details.test.ts`, without VS Code: the sections of every part, the entries with their ranges, the marks of §9.4, and `traceColumn` for each case of §10.1; every column of a view cut at every offset has an entry.
+- `test/graph-view.test.ts` runs the compiled webview script on a stand-in for its page: what it draws, the marks of findings, clicks, drags, keys, the cursor, a faded graph, the view across updates, the details panel and the lineage.
+- `test/host/calculation-view-graph.test.ts`, in a VS Code extension host: the command, the selection both ways, also from an entry of the details, an edit, damaged XML and its repair, findings, and renames of the file and of its folder.
