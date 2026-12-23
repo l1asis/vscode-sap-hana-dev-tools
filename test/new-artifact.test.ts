@@ -54,7 +54,7 @@ const filesOf = (t: ArtifactTemplate): ArtifactFile[] => (t.companion ? [t.file,
 const textOf = (t: ArtifactTemplate, file: ArtifactFile, name: string, namespace: string): string =>
   snippetText(artifactSnippet(t, file, name, namespace));
 
-const ROOT = 'file:///w';
+const ROOT = 'mem://ws';
 
 /** The findings of every file of `t` with the complete index of a module that holds just them and a `.hdiconfig`. */
 function findings(t: ArtifactTemplate, name: string, namespace: string, targetPlatforms: readonly PlatformId[]): AnalyzerDiagnostic[] {
@@ -285,7 +285,7 @@ test('package [XSC]: the folder path, from the root that the namespaces of other
   const text = 'namespace acme.app;\nentity Model { key ID : Integer; };';
   index.set(file, extractSchemaContent({ text, languageId: 'hdbdd', file, root: ROOT, path: 'repo/acme/app/model.hdbdd' }));
   assert.equal(index.packageOfFolder(ROOT, ['repo', 'acme', 'app', 'data']), 'acme.app.data');
-  assert.equal(index.packageOfFolder('file:///other', ['repo', 'acme']), 'repo.acme');
+  assert.equal(index.packageOfFolder('mem://other', ['repo', 'acme']), 'repo.acme');
 });
 
 test('platforms: the nearest folder with a marker file decides', async () => {
