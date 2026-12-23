@@ -1,0 +1,168 @@
+/** The node and edge model of calculation views (docs/specs/artifacts/calculationview-schema.md §8). */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readCalculationView, type CalculationViewModel } from '../src/analyzer/calculationview-model';
+
+const scenario = (sources: string, nodes: string, rest = ''): string =>
+  `<Calculation:scenario id="app::CV"><dataSources>${sources}</dataSources><calculationViews>${nodes}</calculationViews>${rest}</Calculation:scenario>`;
+const source = (id: string): string => `<DataSource id="${id}"><resourceUri>app::${id}</resourceUri></DataSource>`;
+const node = (id: string, type: string, ...inputs: string[]): string =>
+  `<calculationView xsi:type="Calculation:${type}" id="${id}">${inputs.map((i) => `<input node="#${i}"/>`).join('')}</calculationView>`;
+
+/** `J (Calculation:JoinView) <- A:dataSource, P:node, X:-`: an input with what its `id` names. */
+const graph = (view: CalculationViewModel): string[] =>
+  view.nodes.map((n) => `${n.id} (${n.type}) <- ${n.inputs.map((i) => `${i.targetId}:${i.targets.map((t) => t.kind).join('+') || '-'}`).join(', ')}`);
+
+test('every node type of the spec is a node with its edges', () => {
+  const inputs: Readonly<Record<string, readonly string[]>> = {
+    ProjectionView: ['A'],
+    AggregationView: ['A'],
+    RankView: ['A'],
+    AnonymizationView: ['A'],
+    JoinView: ['A', 'B', 'C'],
+    NonEquiJoinView: ['A', 'B'],
+    UnionView: ['A', 'B', 'C'],
+    IntersectView: ['A', 'B'],
+    MinusView: ['B', 'A'],
+    StarJoinView: ['A', 'B'],
+    HierarchyView: ['A'],
+    TableFunctionView: ['A', 'B'],
+    GraphView: [],
+    ScriptView: [],
+  };
+  for (const [type, ids] of Object.entries(inputs)) {
+    const text = scenario(source('A') + source('B') + source('C'), node('N', type, ...ids));
+    const view = readCalculationView(text);
+    assert.deepEqual(graph(view), [`N (Calculation:${type}) <- ${ids.map((i) => `${i}:dataSource`).join(', ')}`]);
+    const [{ element }] = view.nodes;
+    assert.equal(text.slice(element.start, element.end), node('N', type, ...ids));
+  }
+});
+
+test('a node with an unknown type or none is a node too', () => {
+  const view = readCalculationView(scenario('', `${node('N', 'NewView')}<calculationView id="M"/><calculationView/>`));
+  assert.deepEqual(graph(view), ['N (Calculation:NewView) <- ', 'M () <- ', ' () <- ']);
+});
+
+test('edges: to nodes and data sources, to nothing, without a node, and in the forms of the name', () => {
+  const text = scenario(source('A'), node('P', 'ProjectionView', 'A') + node('J', 'JoinView', 'P', 'A', 'GONE'));
+  const view = readCalculationView(text);
+  assert.deepEqual(graph(view), ['P (Calculation:ProjectionView) <- A:dataSource', 'J (Calculation:JoinView) <- P:node, A:dataSource, GONE:-']);
+  assert.equal(view.nodes[1].inputs[0].targets[0], view.nodes[0]);
+  assert.equal(view.nodes[1].inputs[1].targets[0], view.dataSources[0]);
+  const { element } = view.nodes[1].inputs[2];
+  assert.equal(text.slice(element.start, element.end), '<input node="#GONE"/>');
+
+  const forms = '<calculationView id="N"><input/><input node=""/><input node="#"/><input node="A"/><input node=" #A "/><mapping><input node="#A"/></mapping></calculationView>';
+  // a node without an `id` is no target of an input that names nothing
+  assert.deepEqual(graph(readCalculationView(scenario(source('A'), `${forms}<calculationView/>`))), ['N () <- :-, :-, :-, A:dataSource, A:dataSource', ' () <- ']);
+});
+
+test('cycles stay as written', () => {
+  const view = readCalculationView(scenario('', node('A', 'ProjectionView', 'B') + node('B', 'ProjectionView', 'A') + node('S', 'ProjectionView', 'S')));
+  assert.deepEqual(graph(view).map((g) => g.replace(/ \(.*\)/, '')), ['A <- B:node', 'B <- A:node', 'S <- S:node']);
+  assert.equal(view.nodes[0].inputs[0].targets[0], view.nodes[1]);
+  assert.equal(view.nodes[1].inputs[0].targets[0], view.nodes[0]);
+  assert.equal(view.nodes[2].inputs[0].targets[0], view.nodes[2]);
+});
+
+test('an id that is not unique: an input has every part with it, data sources first', () => {
+  const nodes = node('D', 'ProjectionView', 'A') + node('D', 'RankView', 'A') + node('A', 'ProjectionView') + node('U', 'UnionView', 'D', 'A');
+  const view = readCalculationView(scenario(source('A'), nodes, '<logicalModel id="D"/>'));
+  const [d, a] = view.nodes[3].inputs;
+  assert.deepEqual(d.targets, [view.nodes[0], view.nodes[1]]);
+  assert.deepEqual(a.targets, [view.dataSources[0], view.nodes[2]]);
+  assert.equal(view.output, view.nodes[0]);
+});
+
+test('the semantics node and the output node', () => {
+  const nodes = node('P', 'ProjectionView') + node('Q', 'ProjectionView');
+  const read = (rest: string): [string | undefined, string | undefined] => {
+    const view = readCalculationView(scenario(source('A'), nodes, rest));
+    return [view.semantics?.id, view.output?.id];
+  };
+  assert.deepEqual(read('<logicalModel id="Q"/>'), ['Q', 'Q']);
+  assert.deepEqual(read('<logicalModel id="Q"/><logicalModel id="P"/>'), ['Q', 'Q']);
+  assert.deepEqual(read('<logicalModel id="GONE"/>'), ['GONE', undefined]);
+  // a data source is no output node
+  assert.deepEqual(read('<logicalModel id="A"/>'), ['A', undefined]);
+  assert.deepEqual(read(''), [undefined, undefined]);
+  const without = readCalculationView(scenario('', '<calculationView/>', '<logicalModel/>'));
+  assert.deepEqual([without.semantics?.id, without.output], ['', undefined]);
+});
+
+test('a script-based view has one node and no edges', () => {
+  const script = '<calculationView xsi:type="Calculation:ScriptView" id="Script_View"><viewAttributes><viewAttribute id="ID"/></viewAttributes><definition><![CDATA[BEGIN var_out = SELECT id FROM "S"."T"; END]]></definition></calculationView>';
+  const view = readCalculationView(`<Calculation:scenario id="CV" calculationScenarioType="SCRIPT_BASED"><dataSources/><calculationViews>${script}</calculationViews><logicalModel id="Script_View"/></Calculation:scenario>`);
+  assert.deepEqual(graph(view), ['Script_View (Calculation:ScriptView) <- ']);
+  assert.deepEqual([view.dataSources, view.objectNames, view.output], [[], [], view.nodes[0]]);
+});
+
+test('data sources: the object each one names, and the range of the name', () => {
+  const sources = [
+    '<DataSource id="A"><resourceUri>\n  app::A&amp;B\n</resourceUri></DataSource>',
+    '<DataSource id="B"><resourceUri>/acme.base/calculationviews/CV_DAYS</resourceUri></DataSource>',
+    '<DataSource id="C"><columnObject schemaName="ERP" columnObjectName="RATES"/></DataSource>',
+    '<Calculation:DataSource id="D"><columnObject schemaName="" columnObjectName="a&lt;b"/></Calculation:DataSource>',
+    '<DataSource id="E"><resourceUri>/other/path</resourceUri></DataSource>',
+    '<DataSource id="F"><resourceUri/><resourceUri> </resourceUri><columnObject columnObjectName=""/><columnObject schemaName="S"/></DataSource>',
+    '<DataSource id="G"><columnObject columnObjectName="T"/><resourceUri>app::T</resourceUri></DataSource>',
+  ].join('');
+  const text = scenario(sources, '');
+  const view = readCalculationView(text);
+  assert.deepEqual(
+    view.dataSources.map((d) => [d.id, ...d.objects.map((o) => [o.kind, o.name, o.target, text.slice(o.start, o.end)])]),
+    [
+      ['A', ['resourceUri', 'app::A&B', { name: 'app::A&B' }, 'app::A&amp;B']],
+      ['B', ['resourceUri', '/acme.base/calculationviews/CV_DAYS', { schema: '_SYS_BIC', name: 'acme.base/CV_DAYS' }, '/acme.base/calculationviews/CV_DAYS']],
+      ['C', ['columnObject', 'RATES', { schema: 'ERP', name: 'RATES' }, 'RATES']],
+      ['D', ['columnObject', 'a<b', { name: 'a<b' }, 'a&lt;b']],
+      ['E', ['resourceUri', '/other/path', undefined, '/other/path']],
+      ['F'],
+      ['G', ['columnObject', 'T', { name: 'T' }, 'T'], ['resourceUri', 'app::T', { name: 'app::T' }, 'app::T']],
+    ]
+  );
+  assert.deepEqual(view.objectNames, view.dataSources.flatMap((d) => d.objects));
+});
+
+test('the object that a parameter is derived from is an object name, but no data source', () => {
+  const rule = (inner: string): string => `<localVariables><variable id="P" parameter="true"><variableProperties><derivationRule>${inner}</derivationRule></variableProperties></variable></localVariables>`;
+  const view = readCalculationView(scenario(source('A'), '', rule('<resourceUri>app::latest</resourceUri>') + rule('<resultColumn schemaName="S" columnObjectName="T"/>')));
+  assert.deepEqual(view.objectNames.map((o) => o.name), ['app::A', 'app::latest']);
+  assert.deepEqual(view.dataSources.map((d) => d.objects.map((o) => o.name)), [['app::A']]);
+});
+
+test('damaged XML gives what it holds', () => {
+  // elements left open hold those after them
+  const open = '<Calculation:scenario id="CV"><dataSources><DataSource id="A"><resourceUri>app::A</resourceUri><DataSource id="B"><resourceUri>app::B</resourceUri></DataSource></dataSources>'
+    + '<calculationViews><calculationView id="P"><input node="#A"/><calculationView id="Q"><input node="#P"/><input node="#B"/></calculationView></calculationViews><logicalModel id="Q"/></Calculation:scenario>';
+  const view = readCalculationView(open);
+  assert.ok(view.errors.length > 0);
+  assert.deepEqual(view.dataSources.map((d) => [d.id, d.objects.map((o) => o.name)]), [['A', ['app::A']], ['B', ['app::B']]]);
+  assert.deepEqual(graph(view), ['P () <- A:dataSource', 'Q () <- P:node, B:dataSource']);
+  assert.equal(view.output?.id, 'Q');
+
+  const text = scenario(source('A') + source('B'), node('P', 'ProjectionView', 'A') + node('J', 'JoinView', 'P', 'B'), '<logicalModel id="J"/>');
+  const parts = (end: number): number => {
+    const cut = readCalculationView(text.slice(0, end));
+    return cut.dataSources.length + cut.nodes.length + cut.nodes.flatMap((n) => n.inputs).length + (cut.semantics ? 1 : 0);
+  };
+  // each whole tag more never holds less; a cut inside a tag only must not throw
+  let before = 0;
+  for (let end = 0; end <= text.length; end++) {
+    const count = parts(end);
+    if (text[end - 1] !== '>') continue;
+    assert.ok(count >= before, text.slice(0, end));
+    before = count;
+  }
+  assert.equal(before, 8);
+});
+
+test('a text that is no calculation view has no root and no parts', () => {
+  for (const text of ['', '{}', '<a/>', '<Dimension:dimension id="A"><DataSource id="B"/><calculationView id="C"/><logicalModel id="C"/></Dimension:dimension>']) {
+    const view = readCalculationView(text);
+    assert.deepEqual([view.root, view.dataSources, view.nodes, view.semantics, view.output], [undefined, [], [], undefined, undefined], text);
+  }
+  // its object names are still read: the references do not ask for a root
+  assert.deepEqual(readCalculationView('<a><columnObject columnObjectName="T"/></a>').objectNames.map((o) => o.name), ['T']);
+});

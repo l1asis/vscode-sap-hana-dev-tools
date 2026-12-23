@@ -414,6 +414,12 @@ test('calculation view: the list is in part for a star join, a hidden column and
   for (const text of ['', '<Calculation:scenario>', '<Calculation:scenario id="">', '<Dimension:dimension id="A"/>', '{}']) {
     assert.deepEqual(contentOf('a.hdbcalculationview', text).objects, [], text);
   }
+  // an element left open holds those after it: what is not in its place is left out
+  const open = (tag: string, before: string): IndexedObject => only('a.hdbcalculationview', scenario('CV').replace(before, tag + before));
+  const kept = open('<calculationView id="N1"><logicalModel id="GONE">', '<viewAttributes>');
+  assert.deepEqual([kept.columnsComplete, columns(kept)?.length], [true, 4]);
+  const nested = open('<DataSource id="D0"><resourceUri>app::X</resourceUri>', '<DataSource id="D1"');
+  assert.deepEqual(nested.relations?.map((r) => r.target.name), ['app::X']);
   // damaged XML is read as far as it goes
   const cut = scenario('CV');
   for (let end = 0; end < cut.length; end += 7) assert.doesNotThrow(() => contentOf('a.hdbcalculationview', cut.slice(0, end)));
