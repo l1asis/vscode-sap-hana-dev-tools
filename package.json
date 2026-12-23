@@ -2917,7 +2917,7 @@
         "hanasql.analyze.calculationView": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Enable XML schema and semantic validation for `.calculationview` and `.hdbcalculationview` artifacts."
+          "markdownDescription": "Enable XML schema and semantic validation for `.calculationview` and `.hdbcalculationview` artifacts, and the check of the columns that they read from their data sources against the workspace index (`HANA-LINT-108`)."
         },
         "hanasql.analyze.syntax": {
           "type": "boolean",
