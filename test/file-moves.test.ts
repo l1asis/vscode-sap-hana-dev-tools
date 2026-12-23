@@ -39,8 +39,8 @@ function move(files: Files, ...renames: [string, string, string?][]): Moved {
   );
   assert.ok(moves.length > 0, 'a file is moved');
   const fileMoves = new FileMoves(index, new ObjectReferences(index), moves);
-  const { names, objects } = fileMoves.search;
-  const { edits, kept } = fileMoves.edits(all.filter((f) => mentions(f.text, names) && (objects || ['hdbrole', 'xsodata'].includes(f.languageId))));
+  const { names, files: always, objects } = fileMoves.search;
+  const { edits, kept } = fileMoves.edits(all.filter((f) => (always.includes(f.file) || mentions(f.text, names)) && (objects || ['hdbrole', 'xsodata'].includes(f.languageId))));
   const changed: Files = {};
   const confirm: string[] = [];
   for (const { file, path, text } of all) {
@@ -162,23 +162,138 @@ test('an object keeps its name when its file becomes another kind of artifact', 
   assert.equal(reader('a.sql', 'SELECT * FROM "demo.sales::ORDERS"', 'src/demo/sales/SALES.hdbview'), 'SELECT * FROM "demo.sales::SALES"');
 });
 
-test('an artifact that writes its name and a view of a modeler keep their references', () => {
+test('an artifact that writes its name and an attribute or analytic view keep their references', () => {
   const files = {
     'src/app/ORDERS.hdbtable': 'COLUMN TABLE "app::ORDERS" (ID INT)',
-    'src/app/CV.calculationview': '<Calculation:scenario xmlns:Calculation="x" id="CV"/>',
     'src/app/AT.attributeview': '<Dimension:dimension xmlns:Dimension="x" id="AT"/>',
     'src/app/AN.analyticview': '<Cube:cube xmlns:Cube="x" id="AN"/>',
-    'a.sql': 'SELECT * FROM "app::ORDERS", "_SYS_BIC"."app/CV", "_SYS_BIC"."app/AT", "_SYS_BIC"."app/AN";',
+    'a.sql': 'SELECT * FROM "app::ORDERS", "_SYS_BIC"."app/AT", "_SYS_BIC"."app/AN";',
   };
   const none = { files: {}, confirm: [], warning: '' };
   assert.deepEqual(move(files, ['src/app/ORDERS.hdbtable', 'src/lib/SALES.hdbtable']), none);
-  assert.deepEqual(move(files, ['src/app/CV.calculationview', 'src/lib/CV2.calculationview']), none);
   assert.deepEqual(move(files, ['src/app/AT.attributeview', 'src/lib/AT2.attributeview']), none);
   assert.deepEqual(move(files, ['src/app/AN.analyticview', 'src/lib/AN2.analyticview']), none);
 });
 
 test('another letter case of the name is another name', () => {
   assert.equal(reader('a.sql', 'SELECT * FROM "demo.sales::ORDERS"', 'src/demo/sales/orders.hdbtable'), 'SELECT * FROM "demo.sales::orders"');
+});
+
+// ---------------------------------------------------------------------------
+// calculation views
+// ---------------------------------------------------------------------------
+
+const cv = (id: string, body = ''): string => `<Calculation:scenario id="${id}">\n${body}</Calculation:scenario>`;
+const sources = (uri: string): string =>
+  `<variableMappings><mapping dataSource="CV"><targetVariable name="P" resourceUri="${uri}"/></mapping></variableMappings>\n<dataSources><DataSource id="CV"><resourceUri>${uri}</resourceUri></DataSource></dataSources>\n`;
+const CV = 'src/demo/sales/CV.calculationview';
+
+/** The readers of the repository view `<pkg>/<name>`; `set`: what the OData entity without `as` gets. */
+const repository = (pkg: string, name: string, set = ''): Files => ({
+  'a.sql': `SELECT * FROM "_SYS_BIC"."${pkg}/${name}", "_SYS_BIC"."${pkg}/${name}/REGION/hier/REGION", "_SYS_BIC"."demo.sales/CV2", "X"."demo.sales/CV", "_SYS_BIC"."demo.other/CV";`,
+  'src/demo/TOP.calculationview': cv('TOP', sources(`/${pkg}/calculationviews/${name}`)),
+  'src/demo/R.hdbrole': `role demo::R { sql object ${pkg}:${name}.calculationview: SELECT; catalog sql object "_SYS_BIC"."${pkg}/${name}": SELECT; }`,
+  'src/demo/s.xsodata': `service { "_SYS_BIC"."${pkg}/${name}"${set}; "_SYS_BIC"."${pkg}/${name}" as "V"; }`,
+});
+
+test('a calculation view of the repository: the id, and every form of its references', () => {
+  const files = { [CV]: cv('CV', '<descriptions defaultDescription="CV"/>'), ...repository('demo.sales', 'CV') };
+  const id = { [CV]: files[CV].replace('id="CV"', 'id="NEW"') };
+  const moved = (to: string): Moved => move(files, [CV, to]);
+  const as = ' as "demo.sales/CV"';
+  assert.deepEqual(moved('src/demo/sales/NEW.calculationview'), { files: { ...id, ...repository('demo.sales', 'NEW', as) }, confirm: [], warning: '' });
+  // the id has no package; the entity set has the whole catalog name
+  assert.deepEqual(moved('src/demo/archive/CV.calculationview'), { files: repository('demo.archive', 'CV', as), confirm: [], warning: '' });
+  assert.deepEqual(moved('src/demo/archive/NEW.calculationview'), { files: { ...id, ...repository('demo.archive', 'NEW', as) }, confirm: [], warning: '' });
+});
+
+test('a calculation view of the repository: a folder, dynamic SQL and an id that is not the name of the file', () => {
+  const files = { [CV]: cv('OLD_COPY'), 'src/demo/sales/T.hdbtable': TABLE, 'a.hdbprocedure': `PROCEDURE "P" AS BEGIN EXEC 'SELECT * FROM "_SYS_BIC"."demo.sales/CV"'; END` };
+  assert.deepEqual(move(files, ['src/demo/sales', 'src/demo/shop']), {
+    files: { 'a.hdbprocedure': files['a.hdbprocedure'].replace('demo.sales', 'demo.shop') },
+    confirm: ['a.hdbprocedure:1 Dynamic SQL string'],
+    warning: '',
+  });
+  assert.equal(move(files, [CV, 'src/demo/sales/NEW.calculationview']).files[CV], cv('NEW'));
+  // the file gets the name that the id has
+  assert.equal(move(files, [CV, 'src/demo/sales/OLD_COPY.calculationview']).files[CV], undefined);
+});
+
+test('a calculation view of a container that its file is named after follows a rename, not a move', () => {
+  const files = (name: string): Files => ({
+    'src/CV.hdbcalculationview': cv(`a.b::${name}`, `<snapshotViews><query id="Q"><queryString>SELECT &quot;CV&quot; FROM &quot;a.b::${name}&quot;</queryString></query></snapshotViews>`),
+    'src/TOP.hdbcalculationview': cv('a.b::TOP', sources(`a.b::${name}`)),
+    'src/ap.hdbanalyticprivilege': `<Privilege:analyticPrivilege id="a.b::AP"><securedModels><modelUri>a.b::${name}</modelUri></securedModels></Privilege:analyticPrivilege>`,
+    'src/r.hdbrole': `{ "role": { "name": "a.b::R", "object_privileges": [{ "name": "a.b::${name}/Q/SNAP/SNAPSHOT", "privileges": ["SELECT"] }] } }`,
+    's.xsodata': `service { "a.b::${name}" as "V"; }`,
+  });
+  const others = { 'a.sql': 'SELECT * FROM "a.c::CV", "CV", "a.b::CV2"' };
+  const all = { ...files('CV'), ...others };
+  const renamed = { files: files('NEW x-1'), confirm: [], warning: '' };
+  assert.deepEqual(move(all, ['src/CV.hdbcalculationview', 'src/NEW x-1.hdbcalculationview']), renamed);
+  // the namespace is written in the id
+  assert.deepEqual(move(all, ['src/CV.hdbcalculationview', 'lib/NEW x-1.hdbcalculationview']), renamed);
+  const none = { files: {}, confirm: [], warning: '' };
+  assert.deepEqual(move(all, ['src/CV.hdbcalculationview', 'lib/CV.hdbcalculationview']), none);
+  assert.deepEqual(move(all, ['src', 'db']), none);
+  // the file has another name than the view
+  assert.deepEqual(move({ 'src/view.hdbcalculationview': cv('a.b::CV'), 'a.sql': 'SELECT * FROM "a.b::CV"' }, ['src/view.hdbcalculationview', 'src/NEW.hdbcalculationview']), none);
+});
+
+test('a calculation view of a container without a namespace, and the letter case of its file', () => {
+  const renamed = (from: string, to: string): Files => move({ [from]: cv('CV_A'), 'q.sql': 'SELECT * FROM "CV_A"' }, [from, to]).files;
+  const files = (from: string, name: string): Files => ({ [from]: cv(name), 'q.sql': `SELECT * FROM "${name}"` });
+  assert.deepEqual(renamed('CV_A.hdbcalculationview', 'CV_B.hdbcalculationview'), files('CV_A.hdbcalculationview', 'CV_B'));
+  assert.deepEqual(renamed('CV_A.hdbcalculationview', 'cv_a.hdbcalculationview'), files('CV_A.hdbcalculationview', 'cv_a'));
+  // a lower-case file of an upper-case view
+  assert.deepEqual(renamed('cv_a.hdbcalculationview', 'cv_b.hdbcalculationview'), files('cv_a.hdbcalculationview', 'CV_B'));
+  assert.deepEqual(renamed('cv_a.hdbcalculationview', 'Cv_b.hdbcalculationview'), files('cv_a.hdbcalculationview', 'Cv_b'));
+  assert.deepEqual(renamed('cv_a.hdbcalculationview', 'CV_A.hdbcalculationview'), {});
+});
+
+test('the suffix of a calculation view: a container has both, the repository one', () => {
+  const both = { 'src/CV.calculationview': cv('a::CV'), 'q.sql': 'SELECT * FROM "a::CV"' };
+  assert.deepEqual(move(both, ['src/CV.calculationview', 'src/N.hdbcalculationview']).files, { 'src/CV.calculationview': cv('a::N'), 'q.sql': 'SELECT * FROM "a::N"' });
+  const classic = { [CV]: cv('CV'), 'q.sql': 'SELECT * FROM "_SYS_BIC"."demo.sales/CV"' };
+  for (const to of ['N.hdbcalculationview', 'N.attributeview', 'N.xml']) assert.deepEqual(move(classic, [CV, `src/demo/sales/${to}`]), { files: {}, confirm: [], warning: '' }, to);
+});
+
+test('a refused name leaves the id of a calculation view, too, and says so without a reference', () => {
+  const files = { 'src/CV.hdbcalculationview': cv('a::CV'), 'src/OTHER.hdbcalculationview': cv('a::OTHER'), 'q.sql': 'SELECT * FROM "a::CV"' };
+  const warning = (to: string, all: Files = files): string => {
+    const moved = move(all, ['src/CV.hdbcalculationview', to]);
+    assert.deepEqual(moved.files, {});
+    return moved.warning;
+  };
+  const kept = "The calculation view 'a::CV' and its references keep the old name.";
+  assert.equal(warning('lib/OTHER.hdbcalculationview'), `${kept} 'OTHER' is already defined in src/OTHER.hdbcalculationview.`);
+  assert.equal(warning('src/A.B.hdbcalculationview', { 'src/CV.hdbcalculationview': cv('a::CV') }), `${kept} 'A.B' can't name a calculation view: only letters, digits, '_', '-' and spaces are allowed.`);
+  assert.equal(warning('src/A::B.hdbcalculationview'), `${kept} 'A::B' can't contain '::'.`);
+  // a view that moves in the same operation and keeps its name
+  const both = move(files, ['src/CV.hdbcalculationview', 'src/OTHER.hdbcalculationview'], ['src/OTHER.hdbcalculationview', 'lib/OTHER.hdbcalculationview']);
+  assert.deepEqual([both.files, both.warning], [{}, `${kept} 'OTHER' is already defined in lib/OTHER.hdbcalculationview.`]);
+
+  const classic = { [CV]: cv('CV'), 'src/demo/sales/AT.attributeview': '<Dimension:dimension id="AT"/>', 'q.sql': 'SELECT * FROM "_SYS_BIC"."demo.sales/CV"' };
+  assert.deepEqual(move(classic, [CV, 'src/demo/sales/AT.calculationview']), {
+    files: {},
+    confirm: [],
+    warning: "The calculation view 'demo.sales/CV' and its references keep the old name. 'AT' is already defined in src/demo/sales/AT.attributeview.",
+  });
+  // a folder that is no package: only the references write it
+  assert.deepEqual(move(classic, [CV, 'NEW.calculationview']), {
+    files: { [CV]: cv('NEW') },
+    confirm: [],
+    warning: "References to 'demo.sales/CV' keep the old name. The folder of NEW.calculationview is not a package.",
+  });
+});
+
+test('several calculation views of one folder: each reference is found, also one that writes no folder', () => {
+  const files = { 'src/A.hdbcalculationview': cv('n::A'), 'src/B.hdbcalculationview': cv('n::B'), 'q.sql': 'SELECT * FROM "n::A", "n::B"' };
+  assert.deepEqual(move(files, ['src/A.hdbcalculationview', 'src/B.hdbcalculationview'], ['src/B.hdbcalculationview', 'src/A.hdbcalculationview']).files, {
+    'src/A.hdbcalculationview': cv('n::B'),
+    'src/B.hdbcalculationview': cv('n::A'),
+    'q.sql': 'SELECT * FROM "n::B", "n::A"',
+  });
 });
 
 // ---------------------------------------------------------------------------
