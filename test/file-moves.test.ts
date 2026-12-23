@@ -240,6 +240,20 @@ test('a calculation view of a container that its file is named after follows a r
   assert.deepEqual(move({ 'src/view.hdbcalculationview': cv('a.b::CV'), 'a.sql': 'SELECT * FROM "a.b::CV"' }, ['src/view.hdbcalculationview', 'src/NEW.hdbcalculationview']), none);
 });
 
+test('analytic privileges of the repository follow a calculation view to its new name and package', () => {
+  const privilege = (view: string, sql: string): string =>
+    `<Privilege:analyticPrivilege id="AP"><securedModels><modelUri>${view}</modelUri><modelUri>/demo.hr/calculationviews/CV</modelUri></securedModels><whereSql>A IN (SELECT A FROM &quot;_SYS_BIC&quot;.&quot;${sql}&quot;)</whereSql></Privilege:analyticPrivilege>`;
+  const old = privilege('/demo.sales/calculationviews/CV', 'demo.sales/CV');
+  const files = { [CV]: cv('CV'), 'src/demo/AP.analyticprivilege': old };
+  assert.deepEqual(move(files, [CV, 'src/demo/archive/NEW.calculationview']), {
+    files: { [CV]: cv('NEW'), 'src/demo/AP.analyticprivilege': privilege('/demo.archive/calculationviews/NEW', 'demo.archive/NEW') },
+    confirm: [],
+    warning: '',
+  });
+  // the whole package
+  assert.deepEqual(move(files, ['src/demo/sales', 'src/demo/shop']).files, { 'src/demo/AP.analyticprivilege': privilege('/demo.shop/calculationviews/CV', 'demo.shop/CV') });
+});
+
 test('a calculation view of a container without a namespace, and the letter case of its file', () => {
   const renamed = (from: string, to: string): Files => move({ [from]: cv('CV_A'), 'q.sql': 'SELECT * FROM "CV_A"' }, [from, to]).files;
   const files = (from: string, name: string): Files => ({ [from]: cv(name), 'q.sql': `SELECT * FROM "${name}"` });

@@ -36,13 +36,14 @@ export const ARTIFACT_OBJECT_LANGUAGES: readonly string[] = [
   'xsodata',
   'hdbti',
   'hdbanalyticprivilege',
+  'analyticprivilege',
 ];
 
 const LANGUAGES: ReadonlySet<string> = new Set(ARTIFACT_OBJECT_LANGUAGES);
-/** The languages of the views that the repository creates in `_SYS_BIC` `[XSC]`. */
-const REPOSITORY_VIEWS: ReadonlySet<string> = new Set(['calculationview', 'attributeview', 'analyticview']);
-/** What a view of the repository joins as a dimension: the language of those views, by its own. */
-const DIMENSION_VIEWS: Readonly<Record<string, string>> = { calculationview: 'calculationview', analyticview: 'attributeview' };
+/** The languages of the repository `[XSC]` whose places name its views by their path. */
+const REPOSITORY_FILES: ReadonlySet<string> = new Set(['calculationview', 'attributeview', 'analyticview', 'analyticprivilege']);
+/** The language of the views that a file of the repository names as a dimension, by its own. */
+const DIMENSION_VIEWS: Readonly<Record<string, string>> = { calculationview: 'calculationview', analyticview: 'attributeview', analyticprivilege: 'attributeview' };
 
 // ---- the name under the cursor -------------------------------------------------------------------------------------
 
@@ -124,13 +125,17 @@ const CONFIGURED: Readonly<Record<string, string>> = {
 /** Whether the place `place` of a file of `language` takes the object `o` (§6.12 completion), for the places outside CDS. */
 function takes(place: SitePlace, language: string, o: IndexedObject): boolean {
   const kind = (...kinds: IndexedObjectKind[]): boolean => kinds.includes(o.kind);
-  // a view of the repository has a name of its own only in the paths of a Classic view
-  if (isRepositoryView(o)) return place === 'dataSource' ? language === 'calculationview' : place === 'dimension' && o.language === DIMENSION_VIEWS[language];
+  // a view of the repository has a name of its own only in the paths of a Classic view or analytic privilege
+  if (isRepositoryView(o)) {
+    if (place === 'dataSource') return language === 'calculationview';
+    if (place === 'model') return language === 'analyticprivilege';
+    return place === 'dimension' && o.language === DIMENSION_VIEWS[language];
+  }
   switch (place) {
     case 'dataSource':
-      return !REPOSITORY_VIEWS.has(language) && kind('table', 'view', 'function', 'synonym');
+      return !REPOSITORY_FILES.has(language) && kind('table', 'view', 'function', 'synonym');
     case 'dimension':
-      return !REPOSITORY_VIEWS.has(language) && (kind('synonym') || (kind('view') && CALCULATION_VIEW_LANGUAGES.has(o.language)));
+      return !REPOSITORY_FILES.has(language) && (kind('synonym') || (kind('view') && CALCULATION_VIEW_LANGUAGES.has(o.language)));
     case 'columnObject':
     case 'entitySet':
     case 'linkTable':
@@ -151,7 +156,7 @@ function takes(place: SitePlace, language: string, o: IndexedObject): boolean {
     case 'cdstable':
       return kind('table') && CDS_LANGUAGES.has(o.language);
     case 'model':
-      return kind('view') && CALCULATION_VIEW_LANGUAGES.has(o.language);
+      return !REPOSITORY_FILES.has(language) && kind('view') && CALCULATION_VIEW_LANGUAGES.has(o.language);
     default:
       return false;
   }

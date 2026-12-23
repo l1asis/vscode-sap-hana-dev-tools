@@ -466,6 +466,30 @@ test('completion: the secured models of an analytic privilege are calculation vi
   assert.deepEqual(complete(privilege('<modelUri useWildCards="true">|</modelUri>'), 'db/AP.hdbanalyticprivilege').labels, []);
 });
 
+test('analytic privileges of the repository: definition, hover and completion of their views [XSC]', () => {
+  const files: Files = {
+    ...TABLES,
+    'demo/sales/CV.calculationview': '<Calculation:scenario id="CV"><dataSources/></Calculation:scenario>',
+    'demo/sales/AT.attributeview': '<Dimension:dimension id="AT"/>',
+    'demo/sales/AN.analyticview': '<Cube:cube id="AN"/>',
+    'db/HDI.hdbcalculationview': '<Calculation:scenario id="a::HDI"><dataSources/></Calculation:scenario>',
+  };
+  const path = 'demo/AP.analyticprivilege';
+  const privilege = (body: string): Files => ({ ...files, [path]: `<Privilege:analyticPrivilege id="AP">${body}</Privilege:analyticPrivilege>` });
+  const every = ['/demo.sales/analyticviews/AN', '/demo.sales/attributeviews/AT', '/demo.sales/calculationviews/CV'];
+  const model = complete(privilege('<securedModels><modelUri>|</modelUri></securedModels>'), path);
+  assert.deepEqual(model.labels, every);
+  assert.equal(model.apply(every[2]), privilege(`<securedModels><modelUri>${every[2]}</modelUri></securedModels>`)[path]);
+  assert.deepEqual(complete(privilege('<restriction><originInformationModelUri>|</originInformationModelUri></restriction>'), path).labels, every);
+  assert.deepEqual(complete(privilege('<restriction><dimensionUri>|</dimensionUri></restriction>'), path).labels, [every[1]]);
+  assert.deepEqual(complete(privilege('<restriction><attributeName>|</attributeName></restriction>'), path).labels, []);
+
+  const ws = new Workspace(privilege(`<securedModels><modelUri>${every[2]}</modelUri></securedModels><restriction><dimensionUri>${every[1]}</dimensionUri></restriction>`));
+  assert.deepEqual(ws.definitions(`${path}: /demo.sales/calculationviews/C|V`), ['demo/sales/CV.calculationview:1 CV']);
+  assert.deepEqual(ws.definitions(`${path}: /demo.sales/attributeviews/A|T`), ['demo/sales/AT.attributeview:1 AT']);
+  assert.equal(ws.hover(`${path}: /demo.sales/calculationviews/C|V`)?.covers, 'CV');
+});
+
 test('completion: CDS offers the names of the file and of using; the full name only after using', () => {
   const files: Files = {
     'db/model.hdbcds': 'namespace app;\ncontext db {\n  entity Order { key id : Integer; };\n  entity "Order Line" { key id : Integer; };\n  view Open as select from Order { id };\n  type Amount : Decimal(10, 2);\n};',

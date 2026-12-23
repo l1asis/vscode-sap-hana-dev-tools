@@ -163,12 +163,15 @@ async function takesUndo(): Promise<boolean> {
   }
 }
 
+const secures = (uri: string): string => `<Privilege:analyticPrivilege id="AP"><securedModels><modelUri>${uri}</modelUri></securedModels></Privilege:analyticPrivilege>`;
+
 test('a renamed and moved calculation view of the repository changes its id and closed readers', async () => {
   await withFiles(
     {
       'demo/sales/CV.calculationview': cv('CV'),
       'demo/shop/AT.hdbtable': TABLE,
       'demo/TOP.calculationview': readsView('/demo.sales/calculationviews/CV'),
+      'demo/AP.analyticprivilege': secures('/demo.sales/calculationviews/CV'),
       'demo/a.sql': 'SELECT * FROM "_SYS_BIC"."demo.sales/CV";\n',
     },
     async () => {
@@ -176,6 +179,7 @@ test('a renamed and moved calculation view of the repository changes its id and 
       assert.ok(!fs.existsSync(fileUri('demo/sales/CV.calculationview').fsPath), 'no edit writes the file at the old place again');
       assert.equal(await textOf('demo/shop/NEW.calculationview'), cv('NEW'));
       assert.equal(await textOf('demo/TOP.calculationview'), readsView('/demo.shop/calculationviews/NEW'));
+      assert.equal(await textOf('demo/AP.analyticprivilege'), secures('/demo.shop/calculationviews/NEW'));
       assert.equal(await textOf('demo/a.sql'), 'SELECT * FROM "_SYS_BIC"."demo.shop/NEW";\n');
     }
   );
