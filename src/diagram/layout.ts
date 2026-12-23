@@ -28,6 +28,8 @@ export interface LayoutInput {
   readonly edges: readonly LayoutEdgeInput[];
   /** The top left corners the user gave boxes: with any, the arranged layout runs (`database-diagram-file.md` §6.1). */
   readonly positions?: Readonly<Record<string, Point>>;
+  /** With `direction`: boxes that take the row of another one that has a position (`calculation-view-graph.md` §4.2). */
+  readonly beside?: Readonly<Record<string, string>>;
   /** Named groups of boxes, each framed with room for its title. */
   readonly groups?: readonly LayoutGroupInput[];
   /**

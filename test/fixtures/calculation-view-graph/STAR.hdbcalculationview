@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Calculation:scenario xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:Calculation="http://www.sap.com/ndb/BiModelCalculation.ecore" schemaVersion="3.0" id="orchard::HARVEST" applyPrivilegeType="NONE" dataCategory="CUBE" outputViewType="Aggregation">
+  <dataSources>
+    <DataSource id="PICKS" type="DATA_BASE_TABLE">
+      <resourceUri>orchard::PICKS</resourceUri>
+    </DataSource>
+  </dataSources>
+  <calculationViews>
+    <calculationView xsi:type="Calculation:ProjectionView" id="picks_weighed">
+      <viewAttributes>
+        <viewAttribute id="TREE"/>
+        <viewAttribute id="PICKED_ON"/>
+        <viewAttribute id="SOLD_ON"/>
+        <viewAttribute id="KILOS"/>
+      </viewAttributes>
+      <input node="#PICKS">
+        <mapping xsi:type="Calculation:AttributeMapping" target="TREE" source="TREE_ID"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="PICKED_ON" source="PICKED_ON"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="SOLD_ON" source="SOLD_ON"/>
+        <mapping xsi:type="Calculation:AttributeMapping" target="KILOS" source="KILOS"/>
+      </input>
+    </calculationView>
+  </calculationViews>
+  <logicalModel id="picks_weighed">
+    <attributes>
+      <attribute id="TREE$local">
+        <keyMapping columnObjectName="picks_weighed" columnName="TREE"/>
+      </attribute>
+      <attribute id="PICKED_ON">
+        <keyMapping columnObjectName="picks_weighed" columnName="PICKED_ON"/>
+      </attribute>
+      <attribute id="SOLD_ON">
+        <keyMapping columnObjectName="picks_weighed" columnName="SOLD_ON"/>
+      </attribute>
+    </attributes>
+    <baseMeasures>
+      <measure id="KILOS" aggregationType="sum">
+        <measureMapping columnObjectName="picks_weighed" columnName="KILOS"/>
+      </measure>
+    </baseMeasures>
+    <sharedDimensions>
+      <logicalJoin associatedObjectUri="orchard::CV_TREES">
+        <attributes>
+          <attributeRef>#TREE$local</attributeRef>
+        </attributes>
+        <associatedAttributeNames>
+          <attributeName>TREE</attributeName>
+        </associatedAttributeNames>
+        <properties joinOperator="Equal" joinType="referential" cardinality="CN_1"/>
+        <associatedAttributeFeatures>
+          <attributeReference attributeName="ROW_NO" alias="TREE_ROW"/>
+          <attributeReference attributeName="PLANTED_BY" hidden="true"/>
+        </associatedAttributeFeatures>
+      </logicalJoin>
+      <logicalJoin associatedObjectUri="orchard::CV_DAYS">
+        <attributes>
+          <attributeRef>#PICKED_ON</attributeRef>
+        </attributes>
+        <associatedAttributeNames>
+          <attributeName>DAY</attributeName>
+        </associatedAttributeNames>
+        <properties joinOperator="Equal" joinType="leftOuter"/>
+      </logicalJoin>
+      <logicalJoin associatedObjectUri="orchard::CV_DAYS">
+        <attributes>
+          <attributeRef>#SOLD_ON</attributeRef>
+        </attributes>
+        <associatedAttributeNames>
+          <attributeName>DAY</attributeName>
+        </associatedAttributeNames>
+        <properties joinOperator="Equal" joinType="leftOuter" cardinality="CN_1"/>
+        <associatedAttributeFeatures>
+          <attributeReference attributeName="DAY" alias="SALE_DAY"/>
+          <attributeReference attributeName="WEEK" alias="SALE_WEEK"/>
+        </associatedAttributeFeatures>
+      </logicalJoin>
+    </sharedDimensions>
+  </logicalModel>
+  <layout>
+    <shapes>
+      <shape expanded="true" modelObjectName="Output" modelObjectNameSpace="MeasureGroup">
+        <upperLeftCorner x="60" y="30"/>
+        <rectangleSize height="0" width="0"/>
+      </shape>
+      <shape expanded="true" modelObjectName="picks_weighed" modelObjectNameSpace="CalculationView">
+        <upperLeftCorner x="60" y="140"/>
+        <rectangleSize height="-1" width="-1"/>
+      </shape>
+      <shape expanded="true" modelObjectName="orchard::CV_TREES" modelObjectNameSpace="StarJoinViewNodeSharedCV">
+        <upperLeftCorner x="420" y="15"/>
+      </shape>
+    </shapes>
+  </layout>
+</Calculation:scenario>

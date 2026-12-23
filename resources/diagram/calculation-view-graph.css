@@ -8,6 +8,7 @@
   --kind-combine: var(--vscode-charts-purple, #b180d7);
   --kind-code: var(--vscode-charts-orange, #d18616);
   --kind-semantics: var(--vscode-foreground, #cccccc);
+  --kind-dimension: var(--vscode-charts-yellow, #cca700);
   --lineage: var(--vscode-textLink-foreground, #3794ff);
   --finding-error: var(--vscode-editorError-foreground, #f14c4c);
   --finding-warning: var(--vscode-editorWarning-foreground, #cca700);
@@ -40,6 +41,10 @@
   fill: var(--kind-semantics);
 }
 
+.kind-dimension .node-stripe {
+  fill: var(--kind-dimension);
+}
+
 /* what an input names and the file does not have */
 .kind-missing .node-stripe {
   fill: none;
@@ -67,6 +72,18 @@
 .marker-read {
   fill: none;
   stroke: var(--vscode-foreground);
+  stroke-width: 1.5px;
+}
+
+/* the join of a shared dimension */
+.rel-dimension .edge-line {
+  stroke: var(--kind-dimension);
+  stroke-dasharray: 7 4;
+}
+
+.marker-dimension {
+  fill: none;
+  stroke: var(--kind-dimension);
   stroke-width: 1.5px;
 }
 

@@ -39,7 +39,7 @@ interface Drawn {
   readonly graph: CalculationViewGraph;
   readonly details: CalculationViewDetails;
 }
-const EMPTY: Drawn = { graph: { parts: [], lines: [], sharedDimensions: 0 }, details: { parts: {}, columns: {} } };
+const EMPTY: Drawn = { graph: { parts: [], lines: [] }, details: { parts: {}, columns: {} } };
 
 const listeners = new Set<(m: ToGraphView, uri: vscode.Uri) => void>();
 

@@ -31,6 +31,7 @@ ${pageHead(options, 'Calculation View Graph', ['resources/diagram/diagram.css', 
   <svg id="svg">
     <defs>
       <marker id="end-read" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path class="marker-read" d="M1,1 L9,5 L1,9"/></marker>
+      <marker id="end-dimension" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path class="marker-dimension" d="M1,1 L9,5 L1,9"/></marker>
     </defs>
     <g id="viewport"><g id="edges"></g><g id="nodes"></g></g>
   </svg>

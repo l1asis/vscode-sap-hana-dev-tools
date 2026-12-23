@@ -112,15 +112,54 @@ test('graph: the semantics node of a view without nodes reads its data source', 
   assert.deepEqual(lines(graphOf(scenario(source('A'), '', output('A')))), ['source:A -> semantics']);
 });
 
-test('graph: counts the shared dimensions of a star join, which it does not draw', () => {
-  const join = (view: string): string => `<logicalJoin associatedObjectUri="${view}"><attributes/></logicalJoin>`;
-  const view = readCalculationView(scenario(source('A'), node('S', 'StarJoinView', 'A'), `<logicalModel id="S"><sharedDimensions>${join('CV_DAYS')}${join('CV_SHOPS')}</sharedDimensions></logicalModel>`));
-  assert.deepEqual(view.semantics?.sharedDimensions.map((d) => d.uri), ['CV_DAYS', 'CV_SHOPS']);
-  const g = calculationViewGraph(view);
-  assert.equal(g.sharedDimensions, 2);
-  assert.deepEqual(lines(g), ['source:A -> node:S', 'node:S -> semantics']);
+const logicalJoin = (uri: string | undefined, content = ''): string => `<logicalJoin${uri === undefined ? '' : ` associatedObjectUri="${uri}"`}>${content}</logicalJoin>`;
+const star = (joins: string, rest = ''): string => scenario(source('A'), node('S', 'ProjectionView', 'A'), `<logicalModel id="S"><sharedDimensions>${joins}</sharedDimensions></logicalModel>${rest}`);
+
+test('graph: each shared dimension of a star join is a part with a line to the semantics node', () => {
+  const text = fixture('STAR.hdbcalculationview');
+  const g = graphOf(text);
+  assert.deepEqual(parts(g), [
+    'source:PICKS [source] PICKS | table · orchard::PICKS',
+    'node:picks_weighed [rows] picks_weighed | projection',
+    'semantics [semantics] Semantics | output · CUBE',
+    'dimension:orchard::CV_TREES [dimension] CV_TREES | shared dimension',
+    'dimension:orchard::CV_DAYS [dimension] CV_DAYS | shared dimension',
+    'dimension:orchard::CV_DAYS#2 [dimension] CV_DAYS | shared dimension',
+  ]);
+  assert.deepEqual(lines(g), [
+    'source:PICKS -> node:picks_weighed',
+    'node:picks_weighed -> semantics',
+    'dimension:orchard::CV_TREES -> semantics',
+    'dimension:orchard::CV_DAYS -> semantics',
+    'dimension:orchard::CV_DAYS#2 -> semantics',
+  ]);
+  const joins = g.lines.filter((l) => l.dimension);
+  assert.deepEqual(joins.map((l) => l.title), [
+    'Semantics joins CV_TREES\nreferential, n..1\nTREE = CV_TREES.TREE',
+    'Semantics joins CV_DAYS\nleft outer, cardinality not set\nPICKED_ON = CV_DAYS.DAY',
+    'Semantics joins CV_DAYS\nleft outer, n..1\nSOLD_ON = CV_DAYS.DAY',
+  ]);
+  const dimensions = g.parts.filter((p) => p.kind === 'dimension');
+  assert.equal(dimensions[0].title, 'CV_TREES\nshared dimension\norchard::CV_TREES');
+  for (const p of [...dimensions, ...joins]) assert.match(text.slice(p.start, p.end), /^<logicalJoin [\s\S]*<\/logicalJoin>$/);
+  // the shape of the star join editor is no place
+  assert.ok(dimensions.every((p) => p.place === undefined));
+});
+
+test('graph: shared dimensions by a repository path, without a namespace, without a view and with an incomplete join', () => {
+  const g = graphOf(
+    star(logicalJoin('/orchard.days/calculationviews/CV_DAYS') + logicalJoin('CV_SHOPS', '<attributes><attributeRef>#SHOP</attributeRef></attributes>') + logicalJoin(undefined) + logicalJoin('orchard::'))
+  );
+  assert.deepEqual(parts(g).slice(3), [
+    'dimension:/orchard.days/calculationviews/CV_DAYS [dimension] CV_DAYS | shared dimension',
+    'dimension:CV_SHOPS [dimension] CV_SHOPS | shared dimension',
+    'dimension: [dimension] (no view) | shared dimension',
+    'dimension:orchard:: [dimension] orchard:: | shared dimension',
+  ]);
+  assert.deepEqual(g.lines.slice(2).map((l) => l.title.split('\n').slice(1)), [['cardinality not set'], ['cardinality not set', 'SHOP = ?'], ['cardinality not set'], ['cardinality not set']]);
+  assert.equal(g.parts[5].title, '(no view)\nshared dimension');
   // elsewhere the element is no shared dimension
-  assert.equal(graphOf(scenario(join('X'), '', `<logicalModel id="S">${join('X')}</logicalModel>`)).sharedDimensions, 0);
+  assert.deepEqual(graphOf(scenario(logicalJoin('X'), '', `<logicalModel id="S">${logicalJoin('X')}</logicalModel>`)).parts.map((p) => p.kind), ['semantics', 'missing']);
 });
 
 test('graph: the identities stay while the text around the parts changes', () => {
@@ -131,11 +170,11 @@ test('graph: the identities stay while the text around the parts changes', () =>
 });
 
 test('graph: text that is no calculation view gives no part', () => {
-  for (const text of ['', '<a/>', '{}', '<Calculation:scenario id="CV"/>']) assert.deepEqual(graphOf(text), { parts: [], lines: [], sharedDimensions: 0 }, text);
+  for (const text of ['', '<a/>', '{}', '<Calculation:scenario id="CV"/>']) assert.deepEqual(graphOf(text), { parts: [], lines: [] }, text);
 });
 
 test('graph: XML cut anywhere gives lines between its own parts', () => {
-  const text = scenario(source('A'), node('P', 'ProjectionView', 'A') + node('J', 'JoinView', 'P', 'A'), output('J'));
+  const text = star(logicalJoin('app::D', '<attributes><attributeRef>#X</attributeRef></attributes><properties joinType="leftOuter"/>') + logicalJoin('app::D'));
   for (let end = 0; end <= text.length; end++) {
     const g = graphOf(text.slice(0, end));
     const ids = new Set(g.parts.map((p) => p.id));
@@ -167,6 +206,16 @@ test('partAt: the innermost part when an element is left open', () => {
   assert.equal(partAt(g, text.indexOf('"#A"'))?.id, 'node:P');
 });
 
+test('partAt and findingsByPart: a shared dimension within the semantics node', () => {
+  const text = star(logicalJoin('app::D', '<properties joinType="leftOuter"/>') + logicalJoin('app::E'));
+  const g = graphOf(text);
+  assert.equal(partAt(g, text.indexOf('<properties'))?.id, 'dimension:app::D');
+  assert.equal(partAt(g, text.indexOf('app::E'))?.id, 'dimension:app::E');
+  assert.equal(partAt(g, text.indexOf('<sharedDimensions'))?.id, 'semantics');
+  const finding = (needle: string): { severity: 'warning'; text: string; start: number } => ({ severity: 'warning', text: needle, start: text.indexOf(needle) });
+  assert.deepEqual(Object.keys(findingsByPart(g, ['<properties', '<logicalModel'].map(finding))), ['dimension:app::D', 'semantics']);
+});
+
 test('findingsByPart: at their part, else at the semantics node, else under no part', () => {
   const text = scenario(source('A'), node('P', 'ProjectionView', 'GONE'), output('P'));
   const finding = (start: number, n: string): { severity: 'warning'; text: string; start: number } => ({ severity: 'warning', text: n, start });
@@ -193,6 +242,7 @@ const inputOf = (g: CalculationViewGraph, width = 160): LayoutInput => ({
   nodes: g.parts.map((p) => ({ id: p.id, width, height: HEIGHT })),
   edges: g.lines.map((l) => ({ id: l.id, from: l.from, to: l.to, width: 0, height: 0 })),
   ...(g.parts.some((p) => p.place) ? { positions: Object.fromEntries(g.parts.flatMap((p) => (p.place ? [[p.id, p.place] as const] : []))) } : {}),
+  beside: Object.fromEntries(g.parts.flatMap((p) => (p.beside ? [[p.id, p.beside] as const] : []))),
 });
 const layoutOf = async (input: LayoutInput): Promise<LayoutResult> => {
   const core = await import('@mermaid-js/core/layout');
@@ -295,6 +345,44 @@ test('layout: saved places of the data sources count too', async () => {
 const shape = (name: string, namespace: string, x: number, y: number): string =>
   `<shape modelObjectName="${name}" modelObjectNameSpace="${namespace}"><upperLeftCorner x="${x}" y="${y}"/></shape>`;
 const placed = (...shapes: string[]): string => `<layout><shapes>${shapes.join('')}</shapes></layout>`;
+
+test('layout: shared dimensions stand beside the output node, with and without saved places', async () => {
+  const saved = fixture('STAR.hdbcalculationview');
+  for (const text of [saved, saved.replace(/<layout>[\s\S]*<\/layout>/, ''), star(logicalJoin('app::D')), star(['D', 'E', 'F', 'G', 'H'].map((d) => logicalJoin(`app::${d}`)).join(''))]) {
+    const g = graphOf(text);
+    for (const width of [120, 160, 320]) {
+      const input = inputOf(g, width);
+      const r = await layoutOf(input);
+      checkLayout(input, r);
+      checkUpward(input, r);
+      const out = r.nodes[g.lines[1].from];
+      for (const p of g.parts.filter((q) => q.kind === 'dimension')) assert.equal(r.nodes[p.id].y, out.y, p.id);
+      // with places, to the right: the output node stays below the semantics node
+      if (input.positions) for (const p of g.parts.filter((q) => q.kind === 'dimension')) assert.ok(r.nodes[p.id].x > out.x, p.id);
+    }
+  }
+});
+
+test('layout: shared dimensions pass the boxes in the row of the output node, and need a place below the semantics node', async () => {
+  const dimensions = `<sharedDimensions>${logicalJoin('app::D')}${logicalJoin('app::E')}</sharedDimensions>`;
+  const text = (y: number): string =>
+    scenario(
+      source('A'),
+      node('S', 'ProjectionView', 'N') + node('N', 'ProjectionView', 'A'),
+      `<logicalModel id="S">${dimensions}</logicalModel>${placed(shape('Output', 'MeasureGroup', 0, 100), shape('S', 'CalculationView', 0, y), shape('N', 'CalculationView', 250, y + 10))}`
+    );
+  const input = inputOf(graphOf(text(200)));
+  const r = await layoutOf(input);
+  checkLayout(input, r);
+  const row = ['node:S', 'node:N', 'dimension:app::D', 'dimension:app::E'].map((id) => r.nodes[id].x);
+  assert.deepEqual(row, [...row].sort((a, b) => a - b));
+  assert.equal(r.nodes['dimension:app::E'].y, r.nodes['node:S'].y);
+  // an output node above the semantics node
+  const above = inputOf(graphOf(text(0)));
+  const turned = await layoutOf(above);
+  checkLayout(above, turned);
+  for (const id of ['dimension:app::D', 'dimension:app::E']) assert.ok(turned.nodes[id].y > turned.nodes.semantics.y, id);
+});
 
 test('layout: a place of the output alone is none', () => {
   const g = graphOf(scenario(source('A'), '', output('A') + placed(shape('Output', 'MeasureGroup', 10, 20))));
@@ -422,7 +510,8 @@ test('page: a strict policy, its styles and scripts in order, and every file it 
 
 test('page: the style sheet uses theme colors, and styles every kind and severity', () => {
   const css = fs.readFileSync(path.join(REPO_ROOT, 'resources/diagram/calculation-view-graph.css'), 'utf8');
-  for (const kind of ['source', 'rows', 'combine', 'code', 'semantics', 'missing']) assert.ok(css.includes(`.kind-${kind} .node-stripe`), kind);
+  for (const kind of ['source', 'rows', 'combine', 'code', 'semantics', 'dimension', 'missing']) assert.ok(css.includes(`.kind-${kind} .node-stripe`), kind);
+  assert.ok(css.includes('.rel-dimension .edge-line'));
   for (const severity of ['error', 'warning', 'information', 'hint']) assert.ok(css.includes(`.finding.${severity} rect`), severity);
   // a color of its own is only the fallback of a theme color
   assert.doesNotMatch(css.replace(/var\(--vscode-[\w-]+, #[0-9a-f]+\)/g, ''), /#[0-9a-f]{6}\b|rgb/);

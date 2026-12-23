@@ -3,7 +3,7 @@
  * layout and the routes of `layout.ts` and `route.ts` run from left to right: the graph is turned by a quarter, laid
  * out, and turned back, so that all their rules hold for it too. Pure, and part of the layout bundle.
  */
-import type { LayoutInput, LayoutResult, Point, Size } from './layout';
+import type { Frame, LayoutInput, LayoutResult, Point, Size } from './layout';
 
 /** The room that a stretched place keeps between boxes: for a line above and below, and side by side (§4.2). */
 const GAP_BELOW = 44;
@@ -57,6 +57,28 @@ export function stretchPlaces(nodes: LayoutInput['nodes'], edges: LayoutInput['e
   return Object.fromEntries(boxes.map((b) => [b.id, { x: Math.round(b.x * across), y: Math.round(b.y * down) }]));
 }
 
+/**
+ * Adds the boxes of `beside` to the stretched places: each in the row of its box, in the next free room to the right
+ * (§4.2). Not where the row is no place below what reads the box: such a box is placed like the others.
+ */
+function placeBeside({ nodes, edges, beside = {} }: LayoutInput, places: Readonly<Record<string, Point>>): Record<string, Point> {
+  const size = new Map(nodes.map((n) => [n.id, n]));
+  const frames = Object.entries(places).map(([id, p]): Frame => ({ ...size.get(id)!, ...p }));
+  const out: Record<string, Point> = { ...places };
+  for (const n of nodes) {
+    const row = places[n.id] ? undefined : places[beside[n.id]];
+    if (!row || !edges.every((e) => e.from !== n.id || (places[e.to] && places[e.to].y + size.get(e.to)!.height + GAP_BESIDE <= row.y))) continue;
+    let { x } = row;
+    /** The box in the way at `x`, with the room around it. */
+    const inTheWay = (): Frame | undefined =>
+      frames.find((f) => overlap(x, x + n.width + GAP_BESIDE, f.x, f.x + f.width + GAP_BESIDE) && overlap(row.y, row.y + n.height + GAP_BESIDE, f.y, f.y + f.height + GAP_BESIDE));
+    for (let f = inTheWay(); f; f = inTheWay()) x = f.x + f.width + GAP_BESIDE;
+    out[n.id] = { x, y: row.y };
+    frames.push({ ...n, x, y: row.y });
+  }
+  return out;
+}
+
 const turnedSize = <T extends Size>(s: T): T => ({ ...s, width: s.height, height: s.width });
 /** From the turned diagram back: its right is up, its down is right. */
 const back = (p: Point): Point => ({ x: p.y, y: -p.x });
@@ -85,8 +107,10 @@ export function layoutUpward(input: LayoutInput, leftToRight: (input: LayoutInpu
 }
 
 function turnedLayout(input: LayoutInput, leftToRight: (input: LayoutInput) => LayoutResult): LayoutResult {
-  const { direction: _, positions, groups: __, ...rest } = input;
-  const places = positions && stretchPlaces(input.nodes, input.edges, positions);
+  const { direction: _, positions, groups: __, beside = {}, ...rest } = input;
+  // the boxes beside another one need no room below what reads them
+  const stretched = positions && stretchPlaces(input.nodes.filter((n) => !positions[beside[n.id]]), input.edges, positions);
+  const places = stretched && placeBeside(input, stretched);
   const size = new Map(input.nodes.map((n) => [n.id, n]));
   const turned: LayoutInput = {
     ...rest,

@@ -32,7 +32,6 @@ const MESSAGE: GraphMessage = {
       { id: 'l3', from: 'X', to: 'J', title: 'J reads X', uncertain: true, start: 0, end: 1 },
       { id: 'l4', from: 'J', to: 'semantics', title: 'Semantics reads J', start: 0, end: 1 },
     ],
-    sharedDimensions: 0,
   },
   details: { parts: {}, columns: {} },
   findings: {},
@@ -193,7 +192,7 @@ test('graph view: asks for a layout upward, with the saved places when there are
 
 test('graph view: a long text is cut, and the tooltip has all of it', async () => {
   const long = 'a_name_that_is_much_too_long_for_a_box_of_a_graph_that_should_stay_readable';
-  const page = await drawn({ graph: { parts: [{ ...part('S', 'source', 'table'), label: long, title: long }], lines: [], sharedDimensions: 0 } });
+  const page = await drawn({ graph: { parts: [{ ...part('S', 'source', 'table'), label: long, title: long }], lines: [] } });
   const [label] = textsOf(page.box('S'));
   assert.match(label, /^a_name_.*\u2026$/);
   assert.equal(page.inputs[0].nodes[0].width, 320);
@@ -220,11 +219,20 @@ test('graph view: a box shows its findings by the most severe one, and the statu
   assert.equal(page.byId('status').title, 'HANA-LINT-104: no output');
 });
 
-test('graph view: the status line says how many shared dimensions the graph leaves out', async () => {
-  const page = await drawn({ graph: { ...MESSAGE.graph, sharedDimensions: 2 }, findings: { J: [{ severity: 'error', text: 'x' }] } });
-  assert.equal(page.byId('status').textContent, '2 nodes, 1 data source \u00b7 2 shared dimensions not shown \u00b7 1 error');
-  await page.send({ ...MESSAGE, graph: { ...MESSAGE.graph, sharedDimensions: 1 } });
-  assert.equal(page.byId('status').textContent, '2 nodes, 1 data source \u00b7 1 shared dimension not shown');
+test('graph view: a shared dimension has a line of its own style, and does not count as a node', async () => {
+  const { parts, lines } = MESSAGE.graph;
+  // it takes the place of the missing part in the layout of the tests
+  const graph = {
+    parts: [...parts.filter((p) => p.id !== 'X'), part('X', 'dimension', 'shared dimension')],
+    lines: [...lines.filter((l) => l.id !== 'l3'), { id: 'l5', from: 'X', to: 'semantics', title: 'Semantics joins X', dimension: true as const, start: 0, end: 1 }],
+  };
+  const page = await drawn({ graph, findings: { X: [{ severity: 'warning', text: 'HANA-PERF-101: no cardinality' }] } });
+  assert.equal(page.byId('status').textContent, '2 nodes, 1 data source \u00b7 1 warning');
+  assert.equal(page.line('l5').getAttribute('class'), 'edge rel-dimension');
+  assert.equal(page.line('l5').querySelector('.edge-line')?.getAttribute('marker-end'), 'url(#end-dimension)');
+  assert.equal(page.line('l4').getAttribute('class'), 'edge rel-read');
+  assert.equal(page.box('semantics').getAttribute('aria-label'), 'semantics, output, reads J, joins X');
+  assert.equal(page.box('X').getAttribute('aria-label'), 'X, shared dimension, warning: HANA-PERF-101: no cardinality');
 });
 
 test('graph view: a click shows the element of a box or a line, a double-click opens it once', async () => {
@@ -344,7 +352,7 @@ test('graph view: the last graph before an XML error is faded, with the reason i
   assert.equal(page.byId('status').textContent, 'XML error in line 4: this is the last graph before it \u00b7 2 nodes, 1 data source');
   await page.send(MESSAGE);
   assert.equal(page.byId('svg').classList.contains('stale'), false);
-  await page.send({ type: 'graph', graph: { parts: [], lines: [], sharedDimensions: 0 }, details: { parts: {}, columns: {} }, findings: {}, stale: false, note: 'Nothing to show' });
+  await page.send({ type: 'graph', graph: { parts: [], lines: [] }, details: { parts: {}, columns: {} }, findings: {}, stale: false, note: 'Nothing to show' });
   assert.equal(page.byId('nodes').children.length, 0);
   assert.equal(page.byId('status').textContent, 'Nothing to show');
 });
