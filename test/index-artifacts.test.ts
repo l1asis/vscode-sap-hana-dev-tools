@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { analyzeDocument } from '../src/analyzer/dispatch';
 import { extractSchemaContent } from '../src/analyzer/schema-extract';
-import { changedSignatureNames, fullNameOf, referenceText, SchemaIndex, type FileSchemaContent, type IndexedObject } from '../src/analyzer/schema-index';
+import { changedSignatureNames, fullNameOf, referenceText, SchemaIndex, type FileSchemaContent, type IndexedObject, type IndexedRelation } from '../src/analyzer/schema-index';
 import { indexNames } from '../src/analyzer/workspace-analysis';
 import { findWorkspaceDefinitions, getWorkspaceCompletions, getWorkspaceHover, workspaceDocumentSymbols } from '../src/sql/workspace-intellisense';
 
@@ -389,6 +389,38 @@ const scenario = (id: string, type = 'AggregationView', model = ''): string => `
     <calculatedMeasures><measure id="PER_DAY" datatype="DOUBLE"/></calculatedMeasures>${model}
   </logicalModel>
 </Calculation:scenario>`;
+
+test('star join: each dimension view is a source of the view, once, after the data sources', () => {
+  const join = (uri?: string): string => `<logicalJoin${uri === undefined ? '' : ` associatedObjectUri="${uri}"`}><properties joinType="referential" cardinality="CN_1"/></logicalJoin>`;
+  const star = (joins: string): string => scenario('app::CV', 'ProjectionView', `<sharedDimensions>${joins}</sharedDimensions>`);
+  const relationsOf = (text: string): IndexedRelation[] => [...(only('db/CV.hdbcalculationview', text).relations ?? [])];
+  const text = star(join('app::CV_R&amp;D') + join('CV_SHOPS') + join('/acme.base/calculationviews/CV_TEAMS') + join('app::CV_R&amp;D') + join() + join('') + join('/other/path') + join('/acme.base/calculationviews/CV_DAYS'));
+  const dimensions = relationsOf(text).slice(3);
+  // not the second use of a view, no name, a path without a view, or the view of a data source
+  assert.deepEqual(dimensions.map(({ start, end, ...r }) => [r, text.slice(start, end)]), [
+    [{ kind: 'view-source', target: { name: 'app::CV_R&D' }, written: 'app::CV_R&D' }, join('app::CV_R&amp;D')],
+    [{ kind: 'view-source', target: { name: 'CV_SHOPS' }, written: 'CV_SHOPS' }, join('CV_SHOPS')],
+    [{ kind: 'view-source', target: { schema: '_SYS_BIC', name: 'acme.base/CV_TEAMS' }, written: '/acme.base/calculationviews/CV_TEAMS' }, join('/acme.base/calculationviews/CV_TEAMS')],
+  ]);
+  assert.equal(relationsOf(star('')).length, 3);
+  assert.equal(relationsOf(scenario('app::CV', 'ProjectionView', join('app::D'))).length, 3, 'outside <sharedDimensions>');
+});
+
+test('star join: its dimensions resolve through synonyms, and no query is offered a join over them', () => {
+  const view = (id: string, uris: readonly string[]): string => `<Calculation:scenario id="${id}"><logicalModel id="P"><attributes><attribute id="ID"/></attributes><sharedDimensions>${uris.map((uri) => `<logicalJoin associatedObjectUri="${uri}"/>`).join('')}</sharedDimensions></logicalModel></Calculation:scenario>`;
+  const index = indexOf({
+    'db/CV.hdbcalculationview': view('app::CV', ['app::D', 'app::S1', 'app::S2', 'app::GONE']),
+    'db/D.hdbcalculationview': view('app::D', []),
+    'db/S.hdbsynonym': '{ "app::S1": { "target": { "object": "app::D" } }, "app::S2": { "target": { "object": "app::D" } } }',
+  });
+  assert.deepEqual(index.relations().map((r) => [r.relation.written, r.target && fullNameOf(r.target), r.via.map((s) => s.name)]), [
+    ['app::D', 'app::D', []],
+    ['app::S1', 'app::D', ['S1']],
+    ['app::S2', 'app::D', ['S2']],
+    ['app::GONE', undefined, []],
+  ]);
+  assert.deepEqual(index.relationsOf(index.lookup({ name: 'app::D' })[0]), []);
+});
 
 test('calculation view of HDI: its name, output columns and sources', () => {
   const text = scenario('app.views::CV_SALES');
