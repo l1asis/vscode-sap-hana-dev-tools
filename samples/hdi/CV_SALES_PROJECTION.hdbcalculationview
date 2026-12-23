@@ -9,13 +9,22 @@
     applyPrivilegeType="SQL_ANALYTIC_PRIVILEGE"
     defaultClient="$$client$$">
   <descriptions defaultDescription="Sales projection cube"/>
+  <localVariables>
+    <variable id="IP_MIN_AMOUNT" parameter="true">
+      <descriptions defaultDescription="Smallest amount"/>
+      <variableProperties datatype="DECIMAL" length="15" scale="2" mandatory="false" defaultValue="0">
+        <valueDomain type="empty"/>
+        <selection multiLine="false" type="SingleValue"/>
+      </variableProperties>
+    </variable>
+  </localVariables>
   <dataSources>
     <DataSource id="DS_ORDERS" type="DATA_BASE_TABLE">
       <resourceUri>app.data::ORDERS</resourceUri>
     </DataSource>
   </dataSources>
   <calculationViews>
-    <calculationView xsi:type="Calculation:ProjectionView" id="prj_orders">
+    <calculationView xsi:type="Calculation:ProjectionView" id="prj_orders" filterExpressionLanguage="SQL">
       <viewAttributes>
         <viewAttribute id="CUST_ID"/>
         <viewAttribute id="AMOUNT"/>
@@ -24,6 +33,7 @@
         <mapping xsi:type="Calculation:AttributeMapping" target="CUST_ID" source="CUST_ID"/>
         <mapping xsi:type="Calculation:AttributeMapping" target="AMOUNT" source="AMOUNT"/>
       </input>
+      <filter>"AMOUNT" &gt;= $$IP_MIN_AMOUNT$$</filter>
     </calculationView>
     <calculationView xsi:type="Calculation:AggregationView" id="agg_by_customer">
       <viewAttributes>

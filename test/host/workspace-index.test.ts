@@ -438,6 +438,49 @@ test('an open .xsodata follows the columns of its table as they change on disk',
   remove(fileUri('db/odata').fsPath);
 });
 
+test('the input parameters of a calculation view are offered, shown and opened from a query', async () => {
+  const view = 'db/models/CV_CRATES.hdbcalculationview';
+  writeFile(
+    view,
+    `<Calculation:scenario xmlns:Calculation="http://www.sap.com/ndb/BiModelCalculation.ecore" id="CV_CRATES">
+  <localVariables>
+    <variable id="IP_YEAR" parameter="true"><variableProperties datatype="NVARCHAR" length="4" mandatory="true"/></variable>
+    <variable id="IP_DAY" parameter="true"><variableProperties datatype="DATE"/></variable>
+  </localVariables>
+</Calculation:scenario>\n`
+  );
+  await awaitOffered(['CV_CRATES']);
+  /** The items whose text starts with the word, in the order of the list. */
+  const items = async (content: string): Promise<vscode.CompletionItem[]> => {
+    const doc = await sqlDocument(content.replace('|', ''));
+    const list = await vscode.commands.executeCommand<vscode.CompletionList>('vscode.executeCompletionItemProvider', doc.uri, doc.positionAt(content.indexOf('|')));
+    return list.items.filter((i) => labelOf(i).includes('$$'));
+  };
+  const [year, ...rest] = (await items('SELECT * FROM CV_CRATES (PLACEHOLDER."$$IP_DAY$$" => :d, |)')).sort((a, b) => labelOf(a).localeCompare(labelOf(b)));
+  assert.equal(rest.length, 0);
+  assert.deepEqual([year.insertText, year.detail, year.kind], ['PLACEHOLDER."$$IP_YEAR$$" => ', 'NVARCHAR(4) · mandatory', vscode.CompletionItemKind.Variable]);
+  // in quotes the item replaces both of them
+  const [name] = await items('SELECT * FROM CV_CRATES (PLACEHOLDER."$$IP_Y|" => 1)');
+  const range = name.range instanceof vscode.Range ? name.range : name.range?.replacing;
+  assert.deepEqual([name.insertText, range?.start.character, range?.end.character], ['"$$IP_YEAR$$"', 37, 45]);
+  assert.equal((await items("SELECT * FROM CV_CRATES ('PLACEHOLDER' = ('|'")).length, 2);
+
+  const query = await sqlDocument('SELECT * FROM CV_CRATES (PLACEHOLDER."$$IP_YEAR$$" => 1)');
+  const position = query.positionAt(query.getText().indexOf('IP_YEAR'));
+  const hovers = await vscode.commands.executeCommand<vscode.Hover[]>('vscode.executeHoverProvider', query.uri, position);
+  const text = hovers.flatMap((h) => h.contents.map((c) => (typeof c === 'string' ? c : c.value))).join('\n');
+  assert.ok(text.includes('PLACEHOLDER."$$IP_YEAR$$" NVARCHAR(4)  -- mandatory'), text);
+  const locations = await vscode.commands.executeCommand<vscode.Location[]>('vscode.executeDefinitionProvider', query.uri, position);
+  assert.deepEqual(locations.map((l) => vscode.workspace.asRelativePath(l.uri)), [view]);
+  assert.equal((await vscode.workspace.openTextDocument(locations[0].uri)).getText(locations[0].range), 'IP_YEAR');
+
+  // through VS Code, which closes the document that the definition opened
+  const gone = new vscode.WorkspaceEdit();
+  gone.deleteFile(vscode.Uri.joinPath(root(), 'db', 'models'), { recursive: true });
+  assert.ok(await vscode.workspace.applyEdit(gone));
+  await awaitOffered([], ['CV_CRATES']);
+});
+
 /** The `HANA-LINT-410` messages of a document. */
 const callFindings = (doc: vscode.TextDocument): string[] =>
   vscode.languages
