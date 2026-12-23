@@ -46,7 +46,7 @@ const GRANTS: ReadonlySet<string> = new Set(['hdbgrants', 'hdbrevokes']);
 export const XSJS_LANGUAGES: ReadonlySet<string> = new Set(['xsjs', 'xsjslib']);
 
 /** Files that name objects and define none: OData services, table data, table imports, analytic privileges (§8.10). */
-const CONSUMERS: ReadonlySet<string> = new Set(['xsodata', 'hdbtabledata', 'hdbti', 'hdbanalyticprivilege']);
+const CONSUMERS: ReadonlySet<string> = new Set(['xsodata', 'hdbtabledata', 'hdbti', 'hdbanalyticprivilege', 'analyticprivilege']);
 
 /** The languages whose files are read (§8.10 scan). */
 export const OBJECT_SITE_LANGUAGES: readonly string[] = [
@@ -109,7 +109,7 @@ export type SiteDoubt = 'dynamic' | 'grantor' | 'position';
  * `targetVariable` names again, or a shared dimension
  * of its star join (`associatedObjectUri`); the target or the key of a synonym or a configuration; an object privilege;
  * an OData entity set, link table or procedure; a table of a table import (`table`, `hdbtable`, `cdstable`); a secured
- * model of an analytic privilege.
+ * model of an analytic privilege, whose `dimensionUri` `[XSC]` is a `dimension`.
  */
 export type SitePlace =
   | 'cdsUsing'
@@ -729,16 +729,30 @@ function modeledViewSites({ text, languageId }: SiteFile, out: ObjectSite[]): vo
   }
 }
 
-// ---- analytic privileges `[XSA]` `[HDI]` `[CLOUD]` ---------------------------------------------------------------
+// ---- analytic privileges `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` -------------------------------------------------------
 
-/** The secured models: `modelUri` without wildcards, whose text is a pattern (artifacts/analytic-privileges.md §5.1). */
+/** The elements whose text names a view: a secured model, the view of a restricted attribute, and its dimension `[XSC]`. */
+const PRIVILEGE_PLACES: ReadonlyMap<string, SitePlace> = new Map([
+  ['modelUri', 'model'],
+  ['originInformationModelUri', 'model'],
+  ['dimensionUri', 'dimension'],
+]);
+
+/**
+ * The views that an analytic privilege names, by `<package>::<view>` or by a repository path `[XSC]`, and the names in
+ * the SQL of its condition (artifacts/analytic-privileges.md §5). A `modelUri` with wildcards is a pattern, no name.
+ */
 function analyticPrivilegeSites({ text }: SiteFile, out: ObjectSite[]): void {
   const walk = (node: XmlElementNode): void => {
-    if (node.tagName === 'modelUri' && node.attrMap.get('useWildCards')?.value.trim().toLowerCase() !== 'true') {
+    const place = PRIVILEGE_PLACES.get(node.tagName);
+    if (place && node.attrMap.get('useWildCards')?.value.trim().toLowerCase() !== 'true') {
       const range = xmlTextOf(text, node);
       const { name, written } = xmlName(text, range);
       const ref = objectOfUri(name);
-      if (ref) out.push({ ref, written, ...uriPackage(text, range, ref), place: 'model' });
+      if (ref) out.push({ ref, written, ...uriPackage(text, range, ref), place });
+    } else if (node.tagName === 'whereSql') {
+      const { sql, host } = xmlSql(text, xmlTextOf(text, node));
+      new SqlSiteReader(sql, host, out).read();
     }
     node.children.forEach(walk);
   };
@@ -1246,7 +1260,7 @@ export function readObjectSites(file: SiteFile): ObjectSites {
   else if (languageId === 'xsodata') odataSites(file, sites, files);
   else if (languageId === 'hdbtabledata') tableDataSites(file, sites);
   else if (languageId === 'hdbti') tableImportSites(file, sites);
-  else if (languageId === 'hdbanalyticprivilege') analyticPrivilegeSites(file, sites);
+  else if (languageId === 'hdbanalyticprivilege' || languageId === 'analyticprivilege') analyticPrivilegeSites(file, sites);
   else if (!SQL.has(languageId)) jsonSites(file, sites);
   else if (isKeyValueArtifact(text)) classicSites(file, sites);
   else new SqlSiteReader(text, FILE, sites).read();
