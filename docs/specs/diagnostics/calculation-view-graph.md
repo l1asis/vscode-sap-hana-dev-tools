@@ -4,7 +4,7 @@
 > **Applies to:** `.calculationview` `[XSC]`, `.hdbcalculationview` `[XSA]` `[HDI]` `[CLOUD]`
 > **Code:** `src/diagram/calculation-view-graph.ts` (graph), `src/diagram/calculation-view-details.ts` (details), `src/diagram/lineage.ts` (path of a column), `src/diagram/upward.ts` (layout), `src/diagram/drawing.ts` (geometry shared with the database diagram), `src/diagram/graph-page.ts`, `src/diagram/graph-protocol.ts`, `src/diagram/webview/graph-view.ts` (webview), `src/diagram/vscode-calculation-view-graph.ts` (command, panel)
 
-A read-only drawing of one calculation view next to its XML: data sources at the bottom, view nodes above what they read, the semantics node at the top. A panel lists what a part contains, and shows where a column comes from. Both read the models of `artifacts/calculationview-schema.md` §8, §9 and §11 and parse no XML of their own. It needs no database connection and never changes the file. The look is that of the database diagram (`database-diagram.md` §4), not of an SAP modeler.
+A read-only drawing of one calculation view next to its XML: data sources at the bottom, view nodes above what they read, the semantics node at the top. A panel lists what a part contains, and shows where a column comes from. Both read the models of `artifacts/calculationview-schema.md` §8, §9 and §11 and parse no XML of their own. The workspace index says which columns the objects of the data sources have (§9.4). It needs no database connection and never changes the file. The look is that of the database diagram (`database-diagram.md` §4), not of an SAP modeler.
 
 ---
 
@@ -64,7 +64,7 @@ A line has the range of its `<input>`, and one at the semantics node that of the
 
 ### 3.2 Findings
 
-The graph shows the diagnostics that the analyzer published for the file: `HANA-LINT-101` – `107`, `HANA-PERF-101` – `108` and every other one with the extension's source. It runs no rule itself, so rule settings and suppressions hold.
+The graph shows the diagnostics that the analyzer published for the file: `HANA-LINT-101` – `108`, `HANA-PERF-101` – `108` and every other one with the extension's source. It runs no rule itself, so rule settings and suppressions hold.
 
 `findingsByPart` gives each finding to the part at its start (§3.1). One outside every part, such as a finding on an attribute of the root, concerns the whole view and goes to the semantics node. Without a semantics node it is counted in the status line alone, whose tooltip has the text.
 
@@ -196,6 +196,7 @@ A focused box comes into view. Its accessible name has the label, the detail, wh
 
 - A change of the text or of the file's diagnostics draws the graph again 300 milliseconds after the last one. The analyzer waits 200, so its findings arrive with the graph.
 - A file that no editor has open is also read again when it changes on the disk.
+- The graph is also drawn again when the workspace index announces the name of a data source (`workspace-index.md` §4.4), so that the marks of §9.4 follow the table.
 - A hidden panel waits until it is shown.
 - When VS Code renames or moves the file, or a folder around it, the panel goes on with the new file and takes its name. When the new name is that of a file whose graph is open, that graph stays and this one closes.
 
@@ -203,7 +204,7 @@ A focused box comes into view. Its accessible name has the label, the detail, wh
 
 ## 9. Details Panel
 
-The panel beside the graph lists what one part contains. `calculationViewDetails(text, view, graph)` builds the lists of all parts from the models of `artifacts/calculationview-schema.md` §8, §9 and §11, and the message `graph` carries them, so the panel needs no answer from the extension.
+The panel beside the graph lists what one part contains. `calculationViewDetails(text, view, graph, certain)` builds the lists of all parts from the models of `artifacts/calculationview-schema.md` §8, §9 and §11, and `certain`, the columns of the data sources in the workspace index, and the message `graph` carries them, so the panel needs no answer from the extension.
 
 ### 9.1 Which part
 
@@ -247,7 +248,7 @@ An entry has an identity made of its part, its section and its name, so it is fo
 
 ### 9.4 Columns that end in nothing
 
-A column is marked with `!` when one of its paths ends without a source: the reasons of `artifacts/calculationview-schema.md` §9.5 except `code`. The text under it says where and why:
+A column is marked with `!` when one of its paths ends without a source: the reasons of `artifacts/calculationview-schema.md` §9.5 except `code`, or a column that the object of its data source does not have. The text under it says where and why:
 
 | Reason | Text |
 | :--- | :--- |
@@ -256,13 +257,15 @@ A column is marked with `!` when one of its paths ends without a source: the rea
 | `missing-column` | `<part> has no column "<name>"`; `the view has no column "<name>"` for an expression of the semantics node, which also names the columns of the output node |
 | `ambiguous` | `"<name>" is used more than once` |
 | `cycle` | `its path comes back to itself` |
+| no column of the object | `Table "<object>" has no column "<name>"`, also `View` and `Table function` |
 
 When the path ends in another column, the text starts with that column: `<part>.<column>: `.
 
-- The mark is no finding: it adds none, and does not change the counts of §6.2 and §6.4. A missing input and a cycle of nodes are also findings (`HANA-LINT-102`), a `columnObjectName` that names nothing is `HANA-LINT-105`. The other reasons have no rule.
+The last reason is that of `HANA-LINT-108`, by the same lookup, and as silent when the object or its columns are not certain (`artifacts/calculationview-schema.md` §5.1). The column of the data source has the mark, the column that reads it, and every column above. It does not depend on the settings of the rule. A faded graph (§3.3) keeps the marks that it had.
+
+- The mark is no finding: it adds none, and does not change the counts of §6.2 and §6.4. A missing input and a cycle of nodes are also findings (`HANA-LINT-102`), a `columnObjectName` that names nothing is `HANA-LINT-105`, a column that the object does not have is `HANA-LINT-108`. The other reasons have no rule.
 - An input of a union that does not map a column gives null values, which can be intended. The mark only says that no source is behind it.
 - `code` is no mistake: the script or table function makes the column. The lineage says so (§10.2).
-- Whether the object of a data source has the column is not checked: the file does not say.
 
 ---
 
@@ -288,7 +291,7 @@ The path also takes the line of an input where it ends without a source: down to
 ### 10.2 What shows
 
 - **In the graph:** the lines of the path are thicker and in a color of their own, everything beside it is faded. The boxes on the path show the names of the columns in place of their detail; their accessible name has them too.
-- **In the panel:** **Lineage of `<column>`**, below the details of the part, says how many columns of how many data sources the column comes from. Then come the parts of the path from the top down, each with its columns and their expressions, and with the ends that are no source: constants (`'<value>' for the input <id>`), `made by the code of <part>`, and the reasons of §9.4 with their mark. An entry selects its XML element. The details follow, as the cursor is in another part then; the lineage stays.
+- **In the panel:** **Lineage of `<column>`**, below the details of the part, says how many columns of how many data sources the column comes from, without those that their object does not have (§9.4). Then come the parts of the path from the top down, each with its columns and their expressions, and with the ends that are no source: constants (`'<value>' for the input <id>`), `made by the code of <part>`, and the reasons of §9.4 with their mark. An entry selects its XML element. The details follow, as the cursor is in another part then; the lineage stays.
 
 The lineage stays until the user closes it (`Escape`, or the button next to its title) or selects another column. An update keeps it while the column has its identity. A column of a data source, a join column, a mapping, a parameter and the other entries select their element and show no lineage.
 
@@ -310,7 +313,7 @@ The panel is one stop of the `Tab` key.
 | Module | Imports | Exports |
 | :--- | :--- | :--- |
 | `calculation-view-graph.ts` | the model of `artifacts/calculationview-schema.md` §8, types (pure) | `calculationViewGraph`, `partAt`, `findingsByPart`, `uniqueIds` |
-| `calculation-view-details.ts` | the models of `artifacts/calculationview-schema.md` §8, §9, §11, `calculation-view-graph.ts` (pure) | `calculationViewDetails` |
+| `calculation-view-details.ts` | the models of `artifacts/calculationview-schema.md` §8, §9, §11, the lookup of its §5.1, `calculation-view-graph.ts` (pure) | `calculationViewDetails` |
 | `lineage.ts` | types only (pure) | `traceColumn`; the webview gets it from the layout bundle |
 | `upward.ts` | types of `layout.ts` (pure) | `stretchPlaces`, `layoutUpward`; `computeLayout` calls it for `direction: 'BT'` |
 | `drawing.ts` | types of `layout.ts` (pure) | `corners`, `legsPath`, `fittedView`, `zoomedView`, `nearestBox`; both webview scripts get them from the layout bundle |
@@ -326,7 +329,6 @@ The panel is one stop of the `Tab` key.
 - The way up: which columns read a column.
 - The columns that filters, join conditions and restrictions read, as part of a lineage.
 - The entry of the panel at the cursor of the text editor: the cursor marks its part alone.
-- Whether a column exists in the object of a data source (§9.4).
 - Changing the view, or its saved places, in the graph.
 - The shared dimensions of a star join in `<logicalModel>`, also in the panel, and the columns that they add: they are no edges of the model (`artifacts/calculationview-schema.md` §8.2). The status line says how many the graph leaves out (§6.4).
 - The graphs of other views that a data source names.
@@ -338,6 +340,6 @@ The panel is one stop of the `Tab` key.
 ## 13. Tests
 
 - `test/calculation-view-graph.test.ts`, without VS Code, on the files of `test/fixtures/calculation-view-graph/` and small texts: every node type, names, identities; missing, repeated, nameless and circular inputs; `partAt` and `findingsByPart`; the layout with and without saved places: no box over another, no line through a box, every line up, the shape of the saved places kept, the automatic layout when they cannot be; the page with its policy and files.
-- `test/calculation-view-details.test.ts`, without VS Code: the sections of every part, the entries with their ranges, the marks of §9.4, and `traceColumn` for each case of §10.1; every column of a view cut at every offset has an entry.
+- `test/calculation-view-details.test.ts`, without VS Code: the sections of every part, the entries with their ranges, the marks of §9.4, also those of columns that a table does not have, and `traceColumn` for each case of §10.1; every column of a view cut at every offset has an entry.
 - `test/graph-view.test.ts` runs the compiled webview script on a stand-in for its page: what it draws, the marks of findings, clicks, drags, keys, the cursor, a faded graph, the view across updates, the details panel and the lineage.
-- `test/host/calculation-view-graph.test.ts`, in a VS Code extension host: the command, the selection both ways, also from an entry of the details, an edit, damaged XML and its repair, findings, and renames of the file and of its folder.
+- `test/host/calculation-view-graph.test.ts`, in a VS Code extension host: the command, the selection both ways, also from an entry of the details, an edit, damaged XML and its repair, findings, a column that leaves its table and comes back, and renames of the file and of its folder.
