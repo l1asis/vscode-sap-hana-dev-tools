@@ -252,8 +252,8 @@ A column is marked with `!` when one of its paths ends without a source: the rea
 | Reason | Text |
 | :--- | :--- |
 | `unmapped` | `the input <id> does not map it`, `no mapping`, `no base column`, `no expression` |
-| `missing-input` | `nothing in the file has the id "<id>"` |
-| `missing-column` | `<part> has no column "<name>"` |
+| `missing-input` | `nothing in the file has the id "<id>"`, `its input has no id` |
+| `missing-column` | `<part> has no column "<name>"`; `the view has no column "<name>"` for an expression of the semantics node, which also names the columns of the output node |
 | `ambiguous` | `"<name>" is used more than once` |
 | `cycle` | `its path comes back to itself` |
 
@@ -288,9 +288,9 @@ The path also takes the line of an input where it ends without a source: down to
 ### 10.2 What shows
 
 - **In the graph:** the lines of the path are thicker and in a color of their own, everything beside it is faded. The boxes on the path show the names of the columns in place of their detail; their accessible name has them too.
-- **In the panel:** **Lineage of `<column>`**, below the details of the part, says how many columns of how many data sources the column comes from. Then come the parts of the path from the top down, each with its columns and their expressions, and with the ends that are no source: constants, `made by the code of <part>`, and the reasons of §9.4 with their mark. An entry selects its XML element. The details follow, as the cursor is in another part then; the lineage stays.
+- **In the panel:** **Lineage of `<column>`**, below the details of the part, says how many columns of how many data sources the column comes from. Then come the parts of the path from the top down, each with its columns and their expressions, and with the ends that are no source: constants (`'<value>' for the input <id>`), `made by the code of <part>`, and the reasons of §9.4 with their mark. An entry selects its XML element. The details follow, as the cursor is in another part then; the lineage stays.
 
-The lineage stays until the user closes it (`Escape`, or the button next to its title) or selects another column. An update keeps it while the column has its identity. A join column, a mapping, a parameter and the other entries select their element and show no lineage.
+The lineage stays until the user closes it (`Escape`, or the button next to its title) or selects another column. An update keeps it while the column has its identity. A column of a data source, a join column, a mapping, a parameter and the other entries select their element and show no lineage.
 
 ### 10.3 Keyboard
 
