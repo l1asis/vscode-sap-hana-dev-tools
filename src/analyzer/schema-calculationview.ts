@@ -85,7 +85,7 @@ function inputParametersOf(text: string, root: XmlElementNode): IndexedInputPara
 }
 
 /** The object that a data source reads, and the text that names it: a `<columnObject>` comes before a `<resourceUri>`. */
-function sourceOf({ element, objects }: CalculationViewDataSource): { target: ObjectReference; written: string } | undefined {
+export function sourceOf({ element, objects }: CalculationViewDataSource): { target: ObjectReference; written: string } | undefined {
   const named = objects.filter((o) => o.element.parent === element);
   const object = named.find((o) => o.kind === 'columnObject');
   if (object?.target) return { target: object.target, written: [object.target.schema, object.name].filter(Boolean).join('.') };

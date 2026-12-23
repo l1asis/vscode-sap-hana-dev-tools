@@ -456,7 +456,7 @@ function declaredView({ query: _, ...o }: IndexedObject): BuiltObject {
 }
 
 /** The kinds that a query reads nothing from. */
-const NOT_READ: ReadonlySet<IndexedObjectKind> = new Set(['tableType', 'procedure', 'library', 'sequence']);
+export const NOT_READ: ReadonlySet<IndexedObjectKind> = new Set(['tableType', 'procedure', 'library', 'sequence']);
 
 const TABLES: ReadonlySet<IndexedObjectKind> = new Set(['table', 'view', 'synonym']);
 /** The kinds of the target of a relation (§3.4), a synonym of one included. */
@@ -505,7 +505,7 @@ function altered({ query: _, ...o }: IndexedObject): IndexedObject {
 }
 
 /** The matches `found` of a reference written in `at`: those of its file come first, then of its workspace folder (§3.4). */
-function nearest(found: readonly IndexedObject[], at: Pick<IndexedObject, 'file' | 'root'>): readonly IndexedObject[] {
+export function nearest(found: readonly IndexedObject[], at: Pick<IndexedObject, 'file' | 'root'>): readonly IndexedObject[] {
   return [found.filter((o) => o.file === at.file), found.filter((o) => o.root === at.root)].find((l) => l.length > 0) ?? found;
 }
 
