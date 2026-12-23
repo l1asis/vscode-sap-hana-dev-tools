@@ -6,9 +6,13 @@
 import { REPOSITORY_SCHEMA, type ObjectReference } from './schema-index';
 import { decodeXmlEntities, parseXmlTree, type XmlElementNode, type XmlParseError } from './xml-parser';
 
-/** The name of a database object in a `<columnObject>`, a `<resourceUri>` or the `associatedObjectUri` of a `<logicalJoin>` (§8.3). */
+/**
+ * The name of a database object in a `<columnObject>`, a `<resourceUri>` or the `associatedObjectUri` of a `<logicalJoin>`
+ * (§8.3), and in the elements of attribute and analytic views (xsc-modeled-views.md §2.3).
+ */
 export interface CalculationViewObjectName {
-  readonly kind: 'columnObject' | 'resourceUri' | 'logicalJoin';
+  /** `columnObject`: any element with `schemaName` and `columnObjectName`; `dimensionUri`: only in analytic views. */
+  readonly kind: 'columnObject' | 'resourceUri' | 'logicalJoin' | 'dimensionUri';
   readonly element: XmlElementNode;
   readonly name: string;
   /** Absent for a path that names no view of the repository. */
@@ -126,17 +130,20 @@ function attributeTextOf(text: string, element: XmlElementNode, name: string): {
 
 const idOf = (element: XmlElementNode): string => element.attrMap.get('id')?.value ?? '';
 
-function objectNameOf(text: string, element: XmlElementNode): CalculationViewObjectName | undefined {
-  if (element.tagName === 'columnObject') {
-    const attribute = element.attrMap.get('columnObjectName');
-    if (!attribute?.value) return undefined;
-    const schema = element.attrMap.get('schemaName')?.value;
-    const name = attribute.value;
-    return { kind: 'columnObject', element, name, target: { ...(schema ? { schema } : {}), name }, start: attribute.valueStart + 1, end: attribute.valueEnd - 1 };
-  }
+/** The object that `schemaName` and `columnObjectName` of `element` name. */
+export function columnObjectNameOf(element: XmlElementNode): CalculationViewObjectName | undefined {
+  const attribute = element.attrMap.get('columnObjectName');
+  if (!attribute?.value) return undefined;
+  const schema = element.attrMap.get('schemaName')?.value;
+  const name = attribute.value;
+  return { kind: 'columnObject', element, name, target: { ...(schema ? { schema } : {}), name }, start: attribute.valueStart + 1, end: attribute.valueEnd - 1 };
+}
+
+/** The object that `element` names by a URI: in its text, or in the `associatedObjectUri` of a `<logicalJoin>`. */
+export function uriNameOf(text: string, element: XmlElementNode): CalculationViewObjectName | undefined {
   const { tagName: kind } = element;
-  if (kind !== 'resourceUri' && kind !== 'logicalJoin') return undefined;
-  const place = kind === 'resourceUri' ? xmlTextOf(text, element) : attributeTextOf(text, element, 'associatedObjectUri');
+  if (kind !== 'resourceUri' && kind !== 'logicalJoin' && kind !== 'dimensionUri') return undefined;
+  const place = kind === 'logicalJoin' ? attributeTextOf(text, element, 'associatedObjectUri') : xmlTextOf(text, element);
   if (!place?.text) return undefined;
   const { text: written, start, end } = place;
   const name = decodeXmlEntities(written);
@@ -144,14 +151,20 @@ function objectNameOf(text: string, element: XmlElementNode): CalculationViewObj
   return { kind, element, name, ...(target ? { target } : {}), start, end };
 }
 
+/** The object name of a calculation view in `element`. */
+function objectNameOf(text: string, element: XmlElementNode): CalculationViewObjectName | undefined {
+  if (element.tagName === 'columnObject') return columnObjectNameOf(element);
+  return element.tagName === 'dimensionUri' ? undefined : uriNameOf(text, element);
+}
+
 /** The children of `elements` with the tag `tagName`. */
 const children = (elements: readonly XmlElementNode[], tagName: string): XmlElementNode[] =>
   elements.flatMap((e) => e.children.filter((c) => c.tagName === tagName));
 
-/** The shared dimensions of the star join in a `<logicalModel>` (§12). */
+/** The shared dimensions of the star join in a `<logicalModel>` (§12), or of an analytic view in its `<privateMeasureGroup>`. */
 export function sharedDimensionsOf(text: string, model: XmlElementNode): CalculationViewSharedDimension[] {
   return children(children([model], 'sharedDimensions'), 'logicalJoin').map((element): CalculationViewSharedDimension => {
-    const { name: uri = '', target } = objectNameOf(text, element) ?? {};
+    const { name: uri = '', target } = uriNameOf(text, element) ?? {};
     const nameOf = (e: XmlElementNode | undefined): string => (e ? decodeXmlEntities(xmlTextOf(text, e).text) : '');
     const own = children(children([element], 'attributes'), 'attributeRef');
     const theirs = children(children([element], 'associatedAttributeNames'), 'attributeName');

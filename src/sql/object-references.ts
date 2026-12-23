@@ -12,6 +12,7 @@ import {
   type IndexedVariable,
   folderIsPackage,
   fullNameOf,
+  MODELED_VIEWS,
   normalizeNamePart,
   SCRIPT_LANGUAGE,
   splitFullName,
@@ -52,7 +53,7 @@ import { workspaceTargetAt } from './workspace-intellisense';
 export const OBJECT_MESSAGES = {
   unknown: (name: string): string => `No file of the workspace defines '${name}'.`,
   several: (name: string, paths: readonly string[]): string => `'${name}' may be one of several objects: ${paths.join(', ')}. Rename it where it is defined.`,
-  calculationView: "Calculation views can't be renamed yet.",
+  modeledView: (label: string): string => `${label[0].toUpperCase()}${label.slice(1)}s can't be renamed yet.`,
   contains: (name: string, text: string): string => `'${name}' can't contain '${text}'.`,
   empty: 'The new name is empty.',
   exists: (name: string, path: string): string => `'${name}' is already defined in ${path}.`,
@@ -287,7 +288,8 @@ export class ObjectReferences {
     if (target.type !== 'object') return undefined;
     const { objects } = target;
     if (objects.length > 1) return OBJECT_MESSAGES.several(baseOf(objects[0]), objects.map((o) => o.path));
-    return objects[0].language === 'calculationview' || objects[0].language === 'hdbcalculationview' ? OBJECT_MESSAGES.calculationView : undefined;
+    const modeled = MODELED_VIEWS.get(objects[0].language);
+    return modeled && OBJECT_MESSAGES.modeledView(modeled);
   }
 
   /**

@@ -1,7 +1,7 @@
 # Database Diagram (`database-diagram.md`)
 
 > **Status:** Authoritative Specification (Phase 3)
-> **Applies to:** the tables, views, table types, CDS entities, calculation views, procedures, functions and libraries of the workspace schema index (`workspace-index.md` §1), the relations between them (`workspace-index.md` §1.3, §2.8, §2.14, §3.4), and the system views of the reference catalogs that they read (`sql-intellisense.md` §7)
+> **Applies to:** the tables, views, table types, CDS entities, calculation, attribute and analytic views, procedures, functions and libraries of the workspace schema index (`workspace-index.md` §1), the relations between them (`workspace-index.md` §1.3, §2.8, §2.14, §3.4), and the system views of the reference catalogs that they read (`sql-intellisense.md` §7)
 > **Platforms:** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 > **Code:** `src/diagram/database-diagram.ts` (graph, selection, Mermaid text), `src/diagram/layout.ts` (layout), `scripts/build-diagram-layout.js` (the layout bundle), `src/diagram/page.ts` (the page), `src/diagram/protocol.ts` (messages), `src/diagram/webview/diagram-view.ts` (webview), `resources/diagram/diagram.css` (styles), `resources/diagram/database-diagram*.svg` (tab icon), `src/diagram/vscode-diagram.ts` (commands, panel, exports)
 
@@ -20,7 +20,7 @@ The diagram has two pictures of the workspace. The **data model** is the default
 
 | Languages of Show in Database Diagram |
 | :--- |
-| `hanasql`, `hdbtable`, `hdbmigrationtable`, `hdbdropcreatetable`, `hdbvirtualtable`, `hdbview`, `hdbprojectionview`, `calculationview`, `hdbcalculationview`, `hdbtabletype`, `hdbstructure`, `hdbcds`, `hdbdd`, `hdbprocedure`, `hdbfunction`, `hdbtablefunction`, `hdbscalarfunction`, `hdblibrary` |
+| `hanasql`, `hdbtable`, `hdbmigrationtable`, `hdbdropcreatetable`, `hdbvirtualtable`, `hdbview`, `hdbprojectionview`, `calculationview`, `hdbcalculationview`, `attributeview`, `analyticview`, `hdbtabletype`, `hdbstructure`, `hdbcds`, `hdbdd`, `hdbprocedure`, `hdbfunction`, `hdbtablefunction`, `hdbscalarfunction`, `hdblibrary` |
 
 - **The object of Show in Database Diagram:** of the nodes whose file is the file (§2.1), the one whose definition (`start` – `end`) holds the cursor of the active editor, the innermost when several do. When the file is not the active editor's, all its nodes. When the cursor is in none of several, a Quick Pick lists them; cancelling it shows nothing. A file with no node gives the message `The file defines no table, view, table type or routine of the workspace schema index.`
 - **Show in Database Diagram on a routine:** when one of the objects is a procedure, function or library, the command checks **Routines** (§3.2), and **Table functions** for a table function: else the filters would hide the object and its relations. The checkboxes stay checked, as every filter of the panel does (below).
@@ -50,6 +50,7 @@ A script object that an artifact of the same name hides (`workspace-index.md` §
 | | any other `table` | `table` |
 | `view` | `view` of `hdbcds`, `hdbdd` | `CDS view` |
 | | `view` of `calculationview`, `hdbcalculationview` | `calculation view` |
+| | `view` of `attributeview` `[XSC]`, of `analyticview` `[XSC]` | `attribute view`, `analytic view` |
 | | `view` of `hdbprojectionview` | `projection view` |
 | | `view` of a `.sql` script | `view of a script` |
 | | any other `view` | `view` |
@@ -106,7 +107,7 @@ An end of a relation that the index does not resolve to a table, view or table f
 | End | `id` | `label`, `fullName` | `detail` | `title` note |
 | :--- | :--- | :--- | :--- | :--- |
 | A synonym that stays unresolved (`workspace-index.md` §3.3) | `external:<synonym file>#<full name>` | the synonym's names | `synonym` | `Its target <database.schema.object> is not in the workspace.` |
-| A name with the schema `_SYS_BIC` `[XSC]` | `external:<schema>.<name>` | the name; with the schema | `repository view` | `No calculation view of the workspace has this name.` |
+| A name with the schema `_SYS_BIC` `[XSC]` | `external:<schema>.<name>` | the name; with the schema | `repository view` | `No calculation, attribute or analytic view of the workspace has this name.` |
 | Any other name: another container, the table of an `.hdbconstraint` that no file defines | as above | as above | `not in the workspace` | `The workspace defines no table or view <written>.` |
 | The target of a `calls`, whatever its schema | as above | as above | `not in the workspace` | `The workspace defines no procedure or function <written>.` |
 | The target of a `parameter-type` | as above | as above | `not in the workspace` | `The workspace defines no table type or table <written>.` |

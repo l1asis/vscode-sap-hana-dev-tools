@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Dimension:dimension
+    xmlns:Dimension="http://www.sap.com/ndb/BiModelDimension.ecore"
+    schemaVersion="1.2"
+    id="AT_SHOP"
+    applyPrivilegeType="SQL_ANALYTIC_PRIVILEGE"
+    defaultClient="$$client$$"
+    defaultLanguage="$$language$$"
+    visibility="internal"
+    dimensionType="Standard">
+  <descriptions defaultDescription="Shops with the city and the region of their address"/>
+  <attributes>
+    <attribute id="SHOP_ID" key="true" order="1">
+      <keyMapping schemaName="SHOP_DATA" columnObjectName="SHOPS" columnName="SHOP_ID"/>
+    </attribute>
+    <attribute id="SHOP_NAME" order="2">
+      <keyMapping schemaName="SHOP_DATA" columnObjectName="SHOPS" columnName="NAME"/>
+    </attribute>
+    <attribute id="CITY" order="3">
+      <keyMapping schemaName="SHOP_DATA" columnObjectName="ADDRESSES" alias="SHOP_ADDRESS" columnName="CITY"/>
+    </attribute>
+  </attributes>
+  <calculatedAttributes>
+    <calculatedAttribute id="LABEL" order="4">
+      <keyCalculation datatype="NVARCHAR" length="120">
+        <formula>"SHOP_NAME" + ', ' + "CITY"</formula>
+      </keyCalculation>
+    </calculatedAttribute>
+  </calculatedAttributes>
+  <privateDataFoundation>
+    <tableProxies>
+      <tableProxy centralTable="true">
+        <table schemaName="SHOP_DATA" columnObjectName="SHOPS"/>
+      </tableProxy>
+      <tableProxy>
+        <table schemaName="SHOP_DATA" columnObjectName="ADDRESSES" alias="SHOP_ADDRESS"/>
+      </tableProxy>
+    </tableProxies>
+    <joins>
+      <join>
+        <leftTable schemaName="SHOP_DATA" columnObjectName="SHOPS"/>
+        <rightTable schemaName="SHOP_DATA" columnObjectName="ADDRESSES" alias="SHOP_ADDRESS"/>
+        <leftColumns>
+          <columnName>ADDRESS_ID</columnName>
+        </leftColumns>
+        <rightColumns>
+          <columnName>ADDRESS_ID</columnName>
+        </rightColumns>
+        <properties joinOperator="Equal" joinType="leftOuter" cardinality="CN_1"/>
+      </join>
+    </joins>
+  </privateDataFoundation>
+  <hierarchies/>
+</Dimension:dimension>

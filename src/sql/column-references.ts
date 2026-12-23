@@ -7,7 +7,7 @@
 import { CDS_LANGUAGES } from '../analyzer/cds-columns';
 import { queryColumns } from '../analyzer/query-columns';
 import { extractSchemaContent } from '../analyzer/schema-extract';
-import { baseNameOf, SchemaIndex, type IndexedObject } from '../analyzer/schema-index';
+import { baseNameOf, MODELED_VIEWS, SchemaIndex, type IndexedObject } from '../analyzer/schema-index';
 import { parseNewName, RENAME_MESSAGES } from '../analyzer/sqlscript-rename';
 import { csvHeaderFields, DATA_FILE_LANGUAGE, dataFileFacts, type CsvDialect } from '../analyzer/tabledata-source';
 import { isKeyValueArtifact } from '../formatter/detect';
@@ -22,7 +22,7 @@ export const COLUMN_MESSAGES = {
   several: (name: string, paths: readonly string[]): string => `'${name}' may be a column of several objects: ${paths.join(', ')}. Rename it where it is defined.`,
   star: (name: string, path: string): string => `'${name}' comes from a '*' in ${path}. Rename the column where its source defines it.`,
   structured: (name: string): string => `'${name}' stands for an element of a structure or an association. Rename the element where it is defined.`,
-  calculationView: "Columns of calculation views can't be renamed yet.",
+  modeledView: (label: string): string => `Columns of ${label}s can't be renamed yet.`,
   exists: (name: string, object: string, path: string): string => `'${name}' is already a column of ${object} in ${path}.`,
   contains: (name: string): string => `'${name}' can't contain '.'.`,
   empty: 'The new name is empty.',
@@ -66,9 +66,8 @@ export interface ColumnTarget {
   readonly star?: true;
 }
 
-const CALCULATION_VIEWS: ReadonlySet<string> = new Set(['calculationview', 'hdbcalculationview']);
 /** The languages that name columns in places that the rename does not read (§8.10 columns, not read). */
-export const UNREAD_COLUMN_LANGUAGES: readonly string[] = [...CALCULATION_VIEWS, 'hdbanalyticprivilege', 'analyticprivilege', 'hdbflowgraph'];
+export const UNREAD_COLUMN_LANGUAGES: readonly string[] = [...MODELED_VIEWS.keys(), 'hdbanalyticprivilege', 'analyticprivilege', 'hdbflowgraph'];
 /**
  * The languages whose files are also read when they mention the name of the column's object: an import may fill the
  * column from the header of a data file, a service may expose it (§8.10 columns, table data).
@@ -177,7 +176,8 @@ export class ColumnReferences {
     const { objects, column } = target;
     if (objects.length > 1) return COLUMN_MESSAGES.several(column, objects.map((o) => o.path));
     const [object] = objects;
-    if (CALCULATION_VIEWS.has(object.language)) return COLUMN_MESSAGES.calculationView;
+    const modeled = MODELED_VIEWS.get(object.language);
+    if (modeled) return COLUMN_MESSAGES.modeledView(modeled);
     if (target.star || this.fromStar(object, column)) return COLUMN_MESSAGES.star(column, object.path);
     if (column.includes('.') && CDS_LANGUAGES.has(object.language)) return COLUMN_MESSAGES.structured(column);
     return undefined;
@@ -263,7 +263,7 @@ export class ColumnReferences {
   private followed(objects: readonly IndexedObject[], column: string): Map<string, Followed> {
     const out = new Map<string, Followed>();
     const keys = new Set(objects.map((o) => this.keyOf(o)));
-    const views = this.index.objects().filter((o) => o.kind === 'view' && !CALCULATION_VIEWS.has(o.language) && o.columns?.some((c) => c.name === column));
+    const views = this.index.objects().filter((o) => o.kind === 'view' && !MODELED_VIEWS.has(o.language) && o.columns?.some((c) => c.name === column));
     for (let grown = true; grown; ) {
       grown = false;
       for (const view of views) {

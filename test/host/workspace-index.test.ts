@@ -481,6 +481,34 @@ test('the input parameters of a calculation view are offered, shown and opened f
   await awaitOffered([], ['CV_CRATES']);
 });
 
+test('attribute and analytic views created on disk are found by name and from a file that joins one', async () => {
+  const dimension = 'db/depot/AT_DEPOT.attributeview';
+  const cube = (uri: string): string =>
+    `<Cube:cube xmlns:Cube="http://www.sap.com/ndb/BiModelCube.ecore" id="AN_DEPOT"><privateMeasureGroup id="MeasureGroup"><attributes/><sharedDimensions><logicalJoin associatedObjectUri="${uri}"/></sharedDimensions></privateMeasureGroup></Cube:cube>\n`;
+  const uri = '/db.depot/attributeviews/AT_DEPOT';
+  writeFile(dimension, '<Dimension:dimension xmlns:Dimension="http://www.sap.com/ndb/BiModelDimension.ecore" id="AT_DEPOT"><attributes/></Dimension:dimension>\n');
+  writeFile('db/depot/AN_DEPOT.analyticview', cube(uri));
+  await eventually(async () =>
+    assert.deepEqual(await workspaceSymbolsOf('_DEPOT'), [
+      '_SYS_BIC.db.depot/AN_DEPOT | analytic view | db/depot/AN_DEPOT.analyticview',
+      '_SYS_BIC.db.depot/AT_DEPOT | attribute view | db/depot/AT_DEPOT.attributeview',
+    ])
+  );
+  // documents that are no files, so they add nothing to the index
+  const doc = await vscode.workspace.openTextDocument({ language: 'analyticview', content: cube(uri) });
+  const locations = await vscode.commands.executeCommand<vscode.Location[]>('vscode.executeDefinitionProvider', doc.uri, doc.positionAt(doc.getText().indexOf('AT_DEPOT')));
+  assert.deepEqual(locations.map((l) => vscode.workspace.asRelativePath(l.uri)), [dimension]);
+  const empty = await vscode.workspace.openTextDocument({ language: 'analyticview', content: cube('') });
+  const list = await vscode.commands.executeCommand<vscode.CompletionList>('vscode.executeCompletionItemProvider', empty.uri, empty.positionAt(empty.getText().indexOf('associatedObjectUri="') + 21));
+  assert.ok(list.items.some((i) => labelOf(i) === uri), list.items.map(labelOf).join(', '));
+
+  // through VS Code, which closes the document that the definition opened
+  const gone = new vscode.WorkspaceEdit();
+  gone.deleteFile(fileUri('db/depot'), { recursive: true });
+  assert.ok(await vscode.workspace.applyEdit(gone));
+  await eventually(async () => assert.deepEqual(await workspaceSymbolsOf('_DEPOT'), []));
+});
+
 /** The `HANA-LINT-410` messages of a document. */
 const callFindings = (doc: vscode.TextDocument): string[] =>
   vscode.languages

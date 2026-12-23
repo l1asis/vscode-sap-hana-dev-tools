@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Cube:cube
+    xmlns:Cube="http://www.sap.com/ndb/BiModelCube.ecore"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xmlns:Privilege="http://www.sap.com/ndb/BiModelPrivilege.ecore"
+    xmlns:AccessControl="http://www.sap.com/ndb/SQLCoreModelAccessControl.ecore"
+    schemaVersion="1.5"
+    id="AN_ORDER_LINES"
+    applyPrivilegeType="SQL_ANALYTIC_PRIVILEGE"
+    defaultClient="$$client$$"
+    visibility="reportingEnabled">
+  <descriptions defaultDescription="Order lines per shop, with the attributes of AT_SHOP"/>
+  <localVariables>
+    <variable id="IP_MIN_PRICE" parameter="true">
+      <descriptions defaultDescription="Lowest price to count"/>
+      <variableProperties datatype="DECIMAL" length="15" scale="2" defaultValue="0" mandatory="false">
+        <valueDomain type="empty"/>
+        <selection multiLine="false" type="SingleValue"/>
+      </variableProperties>
+    </variable>
+  </localVariables>
+  <privateMeasureGroup id="MeasureGroup">
+    <attributes>
+      <attribute id="LINE_ID" order="1">
+        <keyMapping schemaName="SHOP_DATA" columnObjectName="ORDER_LINES" columnName="LINE_ID"/>
+      </attribute>
+      <attribute id="LINE_SHOP_ID" order="2" hidden="true">
+        <keyMapping schemaName="SHOP_DATA" columnObjectName="ORDER_LINES" columnName="SHOP_ID"/>
+      </attribute>
+    </attributes>
+    <calculatedAttributes/>
+    <privateDataFoundation>
+      <tableProxies>
+        <tableProxy>
+          <table schemaName="SHOP_DATA" columnObjectName="ORDER_LINES"/>
+        </tableProxy>
+      </tableProxies>
+      <joins/>
+    </privateDataFoundation>
+    <baseMeasures>
+      <measure id="NET_PRICE" order="3" aggregationType="sum" measureType="simple">
+        <measureMapping schemaName="SHOP_DATA" columnObjectName="ORDER_LINES" columnName="NET_PRICE"/>
+      </measure>
+    </baseMeasures>
+    <calculatedMeasures>
+      <measure id="COUNTED_PRICE" order="4" aggregationType="sum" measureType="simple" datatype="DECIMAL" length="15" scale="2">
+        <formula>if("NET_PRICE" &gt;= $$IP_MIN_PRICE$$, "NET_PRICE", 0)</formula>
+      </measure>
+    </calculatedMeasures>
+    <restrictedMeasures>
+      <measure id="NET_PRICE_ULM" order="5" baseMeasure="#NET_PRICE">
+        <restriction logicalOperator="AND">
+          <filter xsi:type="Privilege:AttributeFilter" attributeName="CITY">
+            <valueFilter xsi:type="AccessControl:SingleValueFilter" including="true" value="Ulm"/>
+          </filter>
+          <dimensionUri>/app.shop.models/attributeviews/AT_SHOP</dimensionUri>
+        </restriction>
+      </measure>
+    </restrictedMeasures>
+    <sharedDimensions>
+      <logicalJoin associatedObjectUri="/app.shop.models/attributeviews/AT_SHOP">
+        <attributes>
+          <attributeRef>#LINE_SHOP_ID</attributeRef>
+        </attributes>
+        <associatedAttributeNames>
+          <attributeName>SHOP_ID</attributeName>
+        </associatedAttributeNames>
+        <properties joinOperator="Equal" joinType="referential" cardinality="CN_1"/>
+        <associatedAttributeFeatures>
+          <attributeReference alias="SHOP_CITY" attributeName="CITY"/>
+        </associatedAttributeFeatures>
+      </logicalJoin>
+    </sharedDimensions>
+  </privateMeasureGroup>
+</Cube:cube>
