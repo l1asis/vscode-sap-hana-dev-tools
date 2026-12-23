@@ -562,7 +562,7 @@ A reference is `[<schema> .] <name>` in the source (a third part, `<database> .`
 
 A reference can match several objects (the same name in two folders of an HDI project, or two files for one object). Features use the first in file order, and the definition lists all.
 
-**Package of a file:** to write the name of an object named by its file (completion, hover), the index takes the package from the namespaces that files of the same workspace folder declare for their own folder: a CDS `namespace`, a routine or synonym name with `::`. A declared namespace whose parts are the last folders of its file's folder fixes the root: the folders above them are not in the package. Without such a file, the package is the whole folder path. The first declaring file in file order wins.
+**Package of a file:** to write the name of an object named by its file (completion, hover), the index takes the package from the namespaces that files of the same workspace folder declare for their own folder: a CDS `namespace`, a routine or synonym name with `::`. A declared namespace whose parts are the last folders of its file's folder fixes the root: the folders above them are not in the package. Without such a file, the package is the whole folder path. The first declaring file in file order wins. The names of new XS Classic files use the same rule (`artifacts/artifact-templates.md` §3.2).
 
 ### 3.3 Synonyms
 

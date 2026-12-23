@@ -1006,7 +1006,7 @@ Listed in completion order. `…` in a label stands for the parts to fill in. In
 - **Left out:**
   - one-word statements (`BREAK`, `CONTINUE`, `RETURN`, `COMMIT`, `ROLLBACK`): keyword completion already inserts them whole;
   - call-shaped operators (`MAP_MERGE`, `MAP_REDUCE`, `APPLY_FILTER`, `EXEC`, `EXECUTE IMMEDIATE`);
-  - whole objects (`PROCEDURE`, `FUNCTION`, `LIBRARY`): these stay static snippets in `snippets/sqlscript.code-snippets`;
+  - whole objects (`PROCEDURE`, `FUNCTION`, `LIBRARY`): these are skeletons of new files, `hana-proc`, `hana-tfunc`, `hana-sfunc` and `hana-lib` in `snippets/artifacts.code-snippets` (`artifacts/artifact-templates.md` §5);
   - options that are quick to type afterwards (`REVERSE`, `SEQUENTIAL EXECUTION`, cursor parameters, `SQL_ERROR_CODE <n>` handlers, `WITH HINT`).
 - **Static `hana-exit-handler`** stays. It is a different template: it copies `::SQL_ERROR_CODE` and `::SQL_ERROR_MESSAGE` into variables and appears only under its `hana-` prefix, while the handler snippets appear under `DECLARE`.
 
