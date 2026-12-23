@@ -9,6 +9,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 // the module the extension runs: the test hands its panel the messages of a click, and hears what it sends
 import { graphMessage, onGraphMessage, type ShownGraph } from '../../src/diagram/vscode-calculation-view-graph';
+import type { Diagram } from '../../src/diagram/database-diagram';
 import type { ToGraphView } from '../../src/diagram/graph-protocol';
 import { eventually, remove, test } from './harness';
 
@@ -32,6 +33,13 @@ const TEXT = `<?xml version="1.0" encoding="UTF-8"?>
 `;
 
 const open = (uri?: vscode.Uri): Thenable<ShownGraph | undefined> => vscode.commands.executeCommand('hanasql.openCalculationViewGraph', ...(uri ? [uri] : []));
+/** Waits until the workspace index has dropped the view of a deleted file, which the watcher reports a moment later. */
+const forgotten = (): Promise<void> =>
+  eventually(async () => {
+    const d = await vscode.commands.executeCommand<Diagram | undefined>('hanasql.openDatabaseDiagram');
+    assert.ok(d && !d.nodes.some((n) => n.fullName === 'lake::BOATS'), 'the index has no view of the test');
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+  });
 const parts = (g: ShownGraph | undefined): string[] => (g?.graph.parts ?? []).map((p) => p.id);
 
 test('calculation view graph: opens beside the file, shares its selection, and follows edits, XML errors and findings', async () => {
@@ -141,6 +149,61 @@ test('calculation view graph: opens beside the file, shares its selection, and f
     await vscode.workspace.applyEdit(edit);
     remove(path.dirname(uri.fsPath), { force: true });
     await eventually(() => assert.ok(!vscode.workspace.textDocuments.some((d) => d.uri.toString() === uri.toString()), 'the file is closed'));
+    await forgotten();
   }
   assert.equal(await graphMessage(uri, { type: 'ready' }), false, 'a closed panel is gone');
+});
+
+test('calculation view graph: goes on with a file that is renamed, and with one in a renamed folder', async () => {
+  const at = (folder: string, name: string): vscode.Uri => vscode.Uri.joinPath(root(), 'db', folder, name);
+  const [first, second, third] = [at('graphs', 'BOATS.hdbcalculationview'), at('graphs', 'SHIPS.hdbcalculationview'), at('graphs2', 'SHIPS.hdbcalculationview')];
+  const folder = (uri: vscode.Uri): vscode.Uri => vscode.Uri.joinPath(uri, '..');
+  fs.mkdirSync(path.dirname(first.fsPath), { recursive: true });
+  fs.writeFileSync(first.fsPath, TEXT);
+  const graphs: { uri: string; graph: ShownGraph }[] = [];
+  const listening = onGraphMessage((m, uri) => {
+    if (m.type === 'graph') graphs.push({ uri: uri.toString(), graph: m });
+  });
+  const titles = (): string[] =>
+    vscode.window.tabGroups.all.flatMap((g) => g.tabs).flatMap((t) => (t.input instanceof vscode.TabInputWebview && t.input.viewType.endsWith('hanasql.calculationViewGraph') ? [t.label] : []));
+  const rename = async (from: vscode.Uri, to: vscode.Uri): Promise<void> => {
+    const edit = new vscode.WorkspaceEdit();
+    edit.renameFile(from, to);
+    assert.ok(await vscode.workspace.applyEdit(edit));
+  };
+  /** The graph follows the file `uri`: its messages, a click in it, and an edit of its text. */
+  const follows = async (uri: vscode.Uri, old: vscode.Uri, id: string, next: string): Promise<void> => {
+    await eventually(() => assert.equal(graphs.at(-1)?.uri, uri.toString()));
+    assert.equal(graphs.at(-1)?.graph.stale, false);
+    assert.equal(await graphMessage(old, { type: 'open', id: 'semantics', preview: true }), false, 'the old name has no graph');
+    assert.ok(await graphMessage(uri, { type: 'open', id: `node:${id}`, preview: true }));
+    const editor = vscode.window.visibleTextEditors.find((e) => e.document.uri.toString() === uri.toString());
+    assert.match(editor?.document.getText(editor.selection) ?? '', /^<calculationView /);
+    const text = editor!.document.getText();
+    const edit = new vscode.WorkspaceEdit();
+    edit.replace(uri, new vscode.Range(editor!.document.positionAt(0), editor!.document.positionAt(text.length)), text.replaceAll(id, next));
+    assert.ok(await vscode.workspace.applyEdit(edit));
+    await eventually(() => assert.deepEqual(parts(graphs.at(-1)?.graph), ['source:BOATS', `node:${next}`, 'semantics']));
+    await editor!.document.save();
+  };
+  try {
+    assert.deepEqual(parts(await open(first)), ['source:BOATS', 'node:boats_afloat', 'semantics']);
+    await rename(first, second);
+    await follows(second, first, 'boats_afloat', 'ships_afloat');
+    await eventually(() => assert.deepEqual(titles(), ['Graph: SHIPS.hdbcalculationview']));
+    await rename(folder(second), folder(third));
+    await follows(third, second, 'ships_afloat', 'ships_at_sea');
+    // the command finds the same panel under the new name
+    await open(third);
+    await eventually(() => assert.equal(titles().length, 1));
+  } finally {
+    listening.dispose();
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+    const edit = new vscode.WorkspaceEdit();
+    for (const uri of [first, second, third]) edit.deleteFile(uri, { ignoreIfNotExists: true });
+    await vscode.workspace.applyEdit(edit);
+    for (const uri of [first, third]) remove(path.dirname(uri.fsPath), { force: true });
+    await eventually(() => assert.ok(!vscode.workspace.textDocuments.some((d) => [first, second, third].some((u) => u.toString() === d.uri.toString())), 'the files are closed'));
+    await forgotten();
+  }
 });

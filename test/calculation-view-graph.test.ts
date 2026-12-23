@@ -112,6 +112,17 @@ test('graph: the semantics node of a view without nodes reads its data source', 
   assert.deepEqual(lines(graphOf(scenario(source('A'), '', output('A')))), ['source:A -> semantics']);
 });
 
+test('graph: counts the shared dimensions of a star join, which it does not draw', () => {
+  const join = (view: string): string => `<logicalJoin associatedObjectUri="${view}"><attributes/></logicalJoin>`;
+  const view = readCalculationView(scenario(source('A'), node('S', 'StarJoinView', 'A'), `<logicalModel id="S"><sharedDimensions>${join('CV_DAYS')}${join('CV_SHOPS')}</sharedDimensions></logicalModel>`));
+  assert.deepEqual(view.semantics?.sharedDimensions.map((d) => d.attrMap.get('associatedObjectUri')?.value), ['CV_DAYS', 'CV_SHOPS']);
+  const g = calculationViewGraph(view);
+  assert.equal(g.sharedDimensions, 2);
+  assert.deepEqual(lines(g), ['source:A -> node:S', 'node:S -> semantics']);
+  // elsewhere the element is no shared dimension
+  assert.equal(graphOf(scenario(join('X'), '', `<logicalModel id="S">${join('X')}</logicalModel>`)).sharedDimensions, 0);
+});
+
 test('graph: the identities stay while the text around the parts changes', () => {
   const one = graphOf(scenario(source('A'), node('P', 'ProjectionView', 'A'), output('P')));
   const two = graphOf(scenario(source('NEW') + source('A'), `<!-- more -->${node('Q', 'ProjectionView', 'NEW')}${node('P', 'RankView', 'A')}`, output('P')));
@@ -120,7 +131,7 @@ test('graph: the identities stay while the text around the parts changes', () =>
 });
 
 test('graph: text that is no calculation view gives no part', () => {
-  for (const text of ['', '<a/>', '{}', '<Calculation:scenario id="CV"/>']) assert.deepEqual(graphOf(text), { parts: [], lines: [] }, text);
+  for (const text of ['', '<a/>', '{}', '<Calculation:scenario id="CV"/>']) assert.deepEqual(graphOf(text), { parts: [], lines: [], sharedDimensions: 0 }, text);
 });
 
 test('graph: XML cut anywhere gives lines between its own parts', () => {
