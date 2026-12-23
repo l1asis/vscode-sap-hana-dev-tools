@@ -377,6 +377,29 @@ test('calculation views: their data sources change, they are not renamed', () =>
   assert.deepEqual(ws.references('q.sql: "a::C|V"', false), ['q.sql:1 "a::CV"']);
 });
 
+/** A star join `a::CV` over the dimension views `uris`, whose join columns have the names of objects too. */
+const starJoin = (...uris: readonly string[]): string =>
+  `<Calculation:scenario id="a::CV"><logicalModel id="P">\n<sharedDimensions>${uris
+    .map((uri) => `\n<logicalJoin associatedObjectUri=${uri}><attributes><attributeRef>S$local</attributeRef></attributes><associatedAttributeNames><attributeName>S</attributeName></associatedAttributeNames><associatedAttributeFeatures><attributeReference alias="S" attributeName="D"/></associatedAttributeFeatures></logicalJoin>`)
+    .join('')}</sharedDimensions></logicalModel></Calculation:scenario>`;
+
+test('star joins: the references of a dimension view, and the rename of a synonym that names one', () => {
+  const dimension = (id: string): string => `<Calculation:scenario id="${id}"><dataSources/></Calculation:scenario>`;
+  const synonym = (name: string): string => `{ "a::${name}": { "target": { "object": "a::D" } } }`;
+  const uses = (name: string): string => starJoin('"a::D"', `"a::${name}"`, `' a::${name} '`, '"b::S"', '"a::S1"', '"/a/calculationviews/S"', '"a::D"');
+  const ws = new Workspace({ 'D.hdbcalculationview': dimension('a::D'), 'def.hdbsynonym': synonym('S'), 'CV.hdbcalculationview': uses('S') });
+  assert.deepEqual(ws.references('D.hdbcalculationview: "a::|D"'), ['D.hdbcalculationview:1 a::D', 'def.hdbsynonym:1 "a::D"', 'CV.hdbcalculationview:3 a::D', 'CV.hdbcalculationview:9 a::D']);
+  assert.deepEqual(ws.references('CV.hdbcalculationview: "a::|S"', false), ['CV.hdbcalculationview:4 a::S', 'CV.hdbcalculationview:5 a::S']);
+  // the namespace, the quotes, the spaces and the columns of the element stay
+  for (const cursor of ['def.hdbsynonym: "a::|S"', 'CV.hdbcalculationview: "a::|S"']) {
+    const { files, confirm } = ws.rename(cursor, 'U&V');
+    assert.deepEqual(files, { 'def.hdbsynonym': synonym('U&V'), 'CV.hdbcalculationview': uses('U&amp;V') });
+    assert.deepEqual(confirm, []);
+  }
+  assert.equal(ws.prepare('CV.hdbcalculationview: "a::|D"'), "Calculation views can't be renamed yet.");
+  assert.equal(ws.prepare('CV.hdbcalculationview: "b::|S"'), "No file of the workspace defines 'S'.");
+});
+
 // ---------------------------------------------------------------------------
 // References that only may be the object
 // ---------------------------------------------------------------------------
@@ -782,6 +805,7 @@ test('incomplete files give what they hold and do not throw', () => {
     'l.hdbtabledata': '{ "imports": [ { "target_table": "\\"ORDERS\\"" }, { "target_table": "ORDERS" } ] }',
     'm.hdbti': 'import = [ { table = "ORDERS"; schema = "S"; }, { hdbtable = "ORDERS"; } ];',
     'n.hdbanalyticprivilege': '<a><securedModels><modelUri>ORDERS</modelUri></securedModels></a>',
+    'o.hdbcalculationview': '<a><sharedDimensions><logicalJoin associatedObjectUri="ORDERS"/></sharedDimensions></a>',
   };
   for (const [path, text] of Object.entries(texts)) {
     for (let end = 0; end <= text.length; end++) {

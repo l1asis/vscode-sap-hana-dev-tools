@@ -119,11 +119,13 @@ const CONFIGURED: Readonly<Record<string, string>> = {
 /** Whether the place `place` of a file of `language` takes the object `o` (§6.12 completion), for the places outside CDS. */
 function takes(place: SitePlace, language: string, o: IndexedObject): boolean {
   const kind = (...kinds: IndexedObjectKind[]): boolean => kinds.includes(o.kind);
-  // a view of the repository has a name of its own only in `resourceUri` of a Classic calculation view
-  if (isRepositoryView(o)) return place === 'dataSource' && language === 'calculationview';
+  // a view of the repository has a name of its own only in the paths of a Classic calculation view
+  if (isRepositoryView(o)) return (place === 'dataSource' || place === 'dimension') && language === 'calculationview';
   switch (place) {
     case 'dataSource':
       return language !== 'calculationview' && kind('table', 'view', 'function', 'synonym');
+    case 'dimension':
+      return language !== 'calculationview' && (kind('synonym') || (kind('view') && CALCULATION_VIEWS.has(o.language)));
     case 'columnObject':
     case 'entitySet':
     case 'linkTable':
@@ -185,7 +187,7 @@ export function artifactCompletions(file: SiteFile, offset: number, index: Schem
     candidates = cdsCandidates(site.place, file, read.content.objects, marked.text, index);
   } else {
     const written = site.written.plain ?? site.written;
-    const xml = site.place === 'dataSource' || site.place === 'model' || site.place === 'columnObject';
+    const xml = site.place === 'dataSource' || site.place === 'dimension' || site.place === 'model' || site.place === 'columnObject';
     // the text of an XML place may differ from the name it stands for (a path of the repository)
     range = xml ? written : written.part(site.ref.name.length);
     write = xml ? xmlText : (name) => written.edit(site.ref.name.length, { name }).newText;

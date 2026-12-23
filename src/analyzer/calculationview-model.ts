@@ -6,9 +6,9 @@
 import { REPOSITORY_SCHEMA, type ObjectReference } from './schema-index';
 import { decodeXmlEntities, parseXmlTree, type XmlElementNode, type XmlParseError } from './xml-parser';
 
-/** The name of a database object in a `<columnObject>` or a `<resourceUri>` (§8.3). */
+/** The name of a database object in a `<columnObject>`, a `<resourceUri>` or the `associatedObjectUri` of a `<logicalJoin>` (§8.3). */
 export interface CalculationViewObjectName {
-  readonly kind: 'columnObject' | 'resourceUri';
+  readonly kind: 'columnObject' | 'resourceUri' | 'logicalJoin';
   readonly element: XmlElementNode;
   readonly name: string;
   /** Absent for a path that names no view of the repository. */
@@ -56,7 +56,7 @@ export interface CalculationViewInput {
 /** A dimension view that a star join joins to its fact data: a `<logicalJoin>` (§12). */
 export interface CalculationViewSharedDimension {
   readonly element: XmlElementNode;
-  /** The `associatedObjectUri` as written; `''` when the element has none. */
+  /** The `associatedObjectUri`, entities decoded; `''` when the element has none. */
   readonly uri: string;
   /** Absent for a path that names no view of the repository. */
   readonly target?: ObjectReference;
@@ -114,6 +114,16 @@ export function xmlTextOf(text: string, element: XmlElementNode): { readonly tex
   return { text: trimmed, start, end: start + trimmed.length };
 }
 
+/** The value of the attribute `name` of an element, trimmed, as the file writes it. */
+function attributeTextOf(text: string, element: XmlElementNode, name: string): { readonly text: string; readonly start: number; readonly end: number } | undefined {
+  const attribute = element.attrMap.get(name);
+  if (!attribute) return undefined;
+  const value = text.slice(attribute.valueStart + 1, attribute.valueEnd - 1);
+  const trimmed = value.trim();
+  const start = attribute.valueStart + 1 + value.indexOf(trimmed);
+  return { text: trimmed, start, end: start + trimmed.length };
+}
+
 const idOf = (element: XmlElementNode): string => element.attrMap.get('id')?.value ?? '';
 
 function objectNameOf(text: string, element: XmlElementNode): CalculationViewObjectName | undefined {
@@ -124,12 +134,14 @@ function objectNameOf(text: string, element: XmlElementNode): CalculationViewObj
     const name = attribute.value;
     return { kind: 'columnObject', element, name, target: { ...(schema ? { schema } : {}), name }, start: attribute.valueStart + 1, end: attribute.valueEnd - 1 };
   }
-  if (element.tagName !== 'resourceUri') return undefined;
-  const { text: written, start, end } = xmlTextOf(text, element);
-  if (!written) return undefined;
+  const { tagName: kind } = element;
+  if (kind !== 'resourceUri' && kind !== 'logicalJoin') return undefined;
+  const place = kind === 'resourceUri' ? xmlTextOf(text, element) : attributeTextOf(text, element, 'associatedObjectUri');
+  if (!place?.text) return undefined;
+  const { text: written, start, end } = place;
   const name = decodeXmlEntities(written);
   const target = objectOfUri(name);
-  return { kind: 'resourceUri', element, name, ...(target ? { target } : {}), start, end };
+  return { kind, element, name, ...(target ? { target } : {}), start, end };
 }
 
 /** The children of `elements` with the tag `tagName`. */
@@ -139,8 +151,7 @@ const children = (elements: readonly XmlElementNode[], tagName: string): XmlElem
 /** The shared dimensions of the star join in a `<logicalModel>` (§12). */
 export function sharedDimensionsOf(text: string, model: XmlElementNode): CalculationViewSharedDimension[] {
   return children(children([model], 'sharedDimensions'), 'logicalJoin').map((element): CalculationViewSharedDimension => {
-    const uri = element.attrMap.get('associatedObjectUri')?.value.trim() ?? '';
-    const target = objectOfUri(uri);
+    const { name: uri = '', target } = objectNameOf(text, element) ?? {};
     const nameOf = (e: XmlElementNode | undefined): string => (e ? decodeXmlEntities(xmlTextOf(text, e).text) : '');
     const own = children(children([element], 'attributes'), 'attributeRef');
     const theirs = children(children([element], 'associatedAttributeNames'), 'attributeName');
@@ -195,7 +206,7 @@ export function readCalculationView(text: string): CalculationViewModel {
     const name = objectNameOf(text, element);
     if (name) {
       objectNames.push(name);
-      objects?.push(name);
+      if (name.kind !== 'logicalJoin') objects?.push(name);
     } else if (inRoot) {
       if (element.tagName === 'DataSource' || element.tagName === 'Calculation:DataSource') {
         objects = [];

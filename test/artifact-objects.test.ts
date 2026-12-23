@@ -180,6 +180,37 @@ test('calculation views of the repository [XSC]: the path of a view of _SYS_BIC'
   assert.deepEqual(ws.definitions('demo/sales/CV_BASE.calculationview: calculationviews/OT|HER'), []);
 });
 
+/** A star join `id` over the dimension views `uris`. */
+const starJoin = (id: string, ...uris: readonly string[]): string =>
+  `<Calculation:scenario id="${id}"><logicalModel id="P"><sharedDimensions>${uris.map((uri) => `<logicalJoin associatedObjectUri="${uri}"><properties joinType="inner"/></logicalJoin>`).join('')}</sharedDimensions></logicalModel></Calculation:scenario>`;
+
+test('star joins: the dimension views, by name, by a synonym and by the path of the repository [XSC]', () => {
+  const ws = new Workspace({
+    'db/D.hdbcalculationview': starJoin('a::D'),
+    'db/R.hdbcalculationview': starJoin('a::R&amp;D'),
+    'db/PLAIN.hdbcalculationview': starJoin('PLAIN'),
+    'db/S.hdbsynonym': '{ "a::S": { "target": { "object": "a::D" } } }',
+    'db/CV.hdbcalculationview': starJoin('a::CV', 'a::D', 'a::R&amp;D', 'PLAIN', 'a::S', 'a::GONE'),
+  });
+  const at = (name: string): string => `db/CV.hdbcalculationview: associatedObjectUri="${name}"`;
+  assert.deepEqual(ws.definitions(at('a::|D')), ['db/D.hdbcalculationview:1 a::D']);
+  assert.deepEqual(ws.definitions(at('a::R&amp;|D')), ['db/R.hdbcalculationview:1 a::R&amp;D']);
+  assert.deepEqual(ws.definitions(at('PLA|IN')), ['db/PLAIN.hdbcalculationview:1 PLAIN']);
+  assert.deepEqual(ws.definitions(at('a::|S')), ['db/S.hdbsynonym:1 "a::S"', 'db/D.hdbcalculationview:1 a::D']);
+  assert.deepEqual(ws.definitions(at('a::GO|NE')), []);
+  assert.deepEqual(ws.definitions('db/CV.hdbcalculationview: <logical|Join associatedObjectUri="a::D"'), []);
+  const hover = ws.hover(at('a::|D'))!;
+  assert.match(hover.markdown, /VIEW "a::D"/);
+  assert.equal(hover.covers, 'D');
+  const classic = new Workspace({
+    'demo/sales/CV_BASE.calculationview': starJoin('CV_BASE'),
+    'demo/sales/CV_TOP.calculationview': starJoin('CV_TOP', '/demo.sales/calculationviews/CV_BASE', '/demo.hr/calculationviews/CV_BASE', '/other/CV_BASE'),
+  });
+  assert.deepEqual(classic.definitions('demo/sales/CV_TOP.calculationview: /demo.sales/calculationviews/CV_B|ASE'), ['demo/sales/CV_BASE.calculationview:1 CV_BASE']);
+  assert.deepEqual(classic.definitions('demo/sales/CV_TOP.calculationview: /demo.hr/calculationviews/CV_B|ASE'), []);
+  assert.deepEqual(classic.definitions('demo/sales/CV_TOP.calculationview: /other/CV_B|ASE'), []);
+});
+
 test('synonyms and configurations: targets, keys, a synonym and its target', () => {
   const ws = new Workspace({
     ...TABLES,
@@ -382,6 +413,25 @@ test('completion: calculation views, in XML escapes, and the repository views of
   assert.deepEqual(xsc.labels, ['/demo.sales/calculationviews/CV_BASE', '/demo.sales/calculationviews/CV_TOP']);
   assert.match(xsc.apply('/demo.sales/calculationviews/CV_BASE'), /<resourceUri>\/demo\.sales\/calculationviews\/CV_BASE<\/resourceUri>/);
   assert.deepEqual(complete(classic('|'), 'demo/sales/CV_TOP.calculationview').labels, ['/demo.sales/calculationviews/CV_BASE', '/demo.sales/calculationviews/CV_TOP']);
+});
+
+test('completion: the dimensions of a star join are calculation views and synonyms, and repository views in a Classic one [XSC]', () => {
+  const files = { ...TABLES, 'db/D.hdbcalculationview': starJoin('a::R&amp;D'), 'db/S.hdbsynonym': '{ "a::S": { "target": { "object": "a::R&D" } } }' };
+  for (const typed of ['|', 'a::|', 'a::|Tx']) {
+    const hdi = complete({ ...files, 'db/CV.hdbcalculationview': starJoin('a::CV', typed) }, 'db/CV.hdbcalculationview');
+    // no table, SQL view, function or procedure
+    assert.deepEqual(hdi.labels, ['a::CV', 'a::R&D', 'a::S'], typed);
+    assert.equal(hdi.apply('a::R&D'), starJoin('a::CV', 'a::R&amp;D'), typed);
+  }
+  const base = { 'demo/sales/CV_BASE.calculationview': starJoin('CV_BASE') };
+  for (const typed of ['|', '/demo.sales/calculationviews/CV_B|']) {
+    const xsc = complete({ ...base, 'demo/sales/CV_TOP.calculationview': starJoin('CV_TOP', typed) }, 'demo/sales/CV_TOP.calculationview');
+    assert.deepEqual(xsc.labels, ['/demo.sales/calculationviews/CV_BASE', '/demo.sales/calculationviews/CV_TOP'], typed);
+    assert.equal(xsc.apply('/demo.sales/calculationviews/CV_BASE'), starJoin('CV_TOP', '/demo.sales/calculationviews/CV_BASE'), typed);
+  }
+  // the other attributes and texts of the join name no object
+  const other = starJoin('a::CV', 'a::S').replace('joinType="inner"', 'joinType="|"');
+  assert.deepEqual(complete({ ...files, 'db/CV.hdbcalculationview': other }, 'db/CV.hdbcalculationview').labels, []);
 });
 
 test('completion: OData entity sets, link tables and procedures; an entity set keeps its text', () => {

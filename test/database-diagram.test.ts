@@ -354,6 +354,25 @@ test('graph: a system view that the catalog lists without columns, a bare name i
   assert.equal(node(own, 'ADAPTERS').kind, 'table');
 });
 
+test('graph: a star join has one line per name of a dimension view, also one through a synonym and one to an external view', () => {
+  const view = (id: string, uris: readonly string[]): [string, string] => [
+    'hdbcalculationview',
+    `<Calculation:scenario id="${id}"><dataSources><DataSource id="F"><resourceUri>p::F</resourceUri></DataSource></dataSources><logicalModel id="F"><sharedDimensions>${uris.map((uri) => `<logicalJoin associatedObjectUri="${uri}"><properties joinType="leftOuter" cardinality="CN_1"/></logicalJoin>`).join('')}</sharedDimensions></logicalModel></Calculation:scenario>`,
+  ];
+  const files = {
+    'CV.hdbcalculationview': view('p::CV', ['p::D', 'p::D', 'p::S', '/q/calculationviews/D']),
+    'D.hdbcalculationview': view('p::D', []),
+    'F.hdbtable': ['hdbtable', 'COLUMN TABLE "p::F" (ID INTEGER)'] as [string, string],
+    'S.hdbsynonym': ['hdbsynonym', '{ "p::S": { "target": { "object": "p::D" } } }'] as [string, string],
+  };
+  const g = schemaGraph(indexOf(files));
+  const edges = g.edges.filter((e) => e.file.endsWith('/CV.hdbcalculationview'));
+  assert.deepEqual(edgesOf({ ...g, edges }), ['view-source p::CV -> p::F', 'view-source p::CV -> p::D', 'view-source p::CV -> p::D', 'view-source p::CV -> _SYS_BIC.q/D']);
+  assert.deepEqual(edges.map((e) => e.title), ['p::CV reads p::F', 'p::CV reads p::D', 'p::CV reads p::D\nThrough the synonym S', 'p::CV reads _SYS_BIC.q/D']);
+  assert.deepEqual(edges.slice(1).map((e) => files['CV.hdbcalculationview'][1].slice(e.start, e.end).match(/^<logicalJoin associatedObjectUri="(.*?)".*<\/logicalJoin>$/)?.[1]), ['p::D', 'p::S', '/q/calculationviews/D']);
+  assert.ok(edges.every((e) => e.ends === undefined && e.cardinality === undefined && e.sourceColumns === undefined));
+});
+
 test('graph: relations through a synonym, to one of several different tables, and of an empty index', () => {
   const g = schemaGraph(
     indexOf({

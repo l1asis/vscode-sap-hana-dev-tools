@@ -161,6 +161,21 @@ test('shared dimensions: the view, the join columns in pairs, and the columns th
   assert.deepEqual(read(join(' associatedObjectUri="app::X"', [], [])).semantics?.sharedDimensions, []);
 });
 
+test('the dimension views of a star join are object names, each with the range of the name', () => {
+  const uris = ['app::CV_R&amp;D', ' /acme.base/calculationviews/CV_DAYS ', '/other/path', '', '  '];
+  const joins = `${uris.map((uri) => `<logicalJoin associatedObjectUri="${uri}"/>`).join('')}<logicalJoin/>`;
+  const text = scenario(source('A'), node('P', 'ProjectionView', 'A'), `<logicalModel id="P"><sharedDimensions>${joins}</sharedDimensions></logicalModel>`);
+  assert.deepEqual(readCalculationView(text).objectNames.map((o) => [o.kind, o.name, o.target, text.slice(o.start, o.end)]), [
+    ['resourceUri', 'app::A', { name: 'app::A' }, 'app::A'],
+    ['logicalJoin', 'app::CV_R&D', { name: 'app::CV_R&D' }, 'app::CV_R&amp;D'],
+    ['logicalJoin', '/acme.base/calculationviews/CV_DAYS', { schema: '_SYS_BIC', name: 'acme.base/CV_DAYS' }, '/acme.base/calculationviews/CV_DAYS'],
+    ['logicalJoin', '/other/path', undefined, '/other/path'],
+  ]);
+  // a data source left open holds the elements after it, but the dimension is not its object
+  const open = readCalculationView('<Calculation:scenario id="CV"><dataSources><DataSource id="A"><logicalJoin associatedObjectUri="app::D"/>');
+  assert.deepEqual([open.dataSources[0].objects, open.objectNames.map((o) => o.name)], [[], ['app::D']]);
+});
+
 test('damaged XML gives what it holds', () => {
   // elements left open hold those after them
   const open = '<Calculation:scenario id="CV"><dataSources><DataSource id="A"><resourceUri>app::A</resourceUri><DataSource id="B"><resourceUri>app::B</resourceUri></DataSource></dataSources>'

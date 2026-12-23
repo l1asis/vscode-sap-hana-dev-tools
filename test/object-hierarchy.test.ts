@@ -237,6 +237,35 @@ test('calculation views: data sources, a view over another one, a view of the re
   ]);
 });
 
+test('star joins: a dimension view is used by the star join, once with every place that names it', () => {
+  const star = (id: string, uris: readonly string[]): string =>
+    calculationView(id, '<DataSource id="F"><resourceUri>app::SALES</resourceUri></DataSource>').replace('</logicalModel>', `<sharedDimensions>${uris.map((uri) => `<logicalJoin associatedObjectUri="${uri}"/>`).join('')}</sharedDimensions></logicalModel>`);
+  const ws = new Workspace({
+    'db/CV_DAY.hdbcalculationview': calculationView('app::CV_DAY', ''),
+    'db/CV_STAR.hdbcalculationview': star('app::CV_STAR', ['app::CV_DAY', 'app::DAY', 'app::CV_DAY', 'app::GONE']),
+    'db/DAY.hdbsynonym': '{ "app::DAY": { "target": { "object": "app::CV_DAY" } } }',
+    'db/SALES.hdbtable': 'COLUMN TABLE "app::SALES" (ID INT)',
+  });
+  assert.deepEqual(ws.tree('db/CV_DAY.hdbcalculationview: id="app::CV_|DAY"', 'in'), [
+    'app::CV_STAR (calculation view · db/CV_STAR.hdbcalculationview) [app::CV_DAY, app::CV_DAY]',
+    'app::DAY (synonym · db/DAY.hdbsynonym) ["app::CV_DAY"]',
+    '  app::CV_STAR (calculation view · db/CV_STAR.hdbcalculationview) [app::DAY]',
+  ]);
+  assert.deepEqual(ws.tree('db/CV_STAR.hdbcalculationview: id="app::CV_|STAR"', 'out', 1), [
+    'app::SALES (table · db/SALES.hdbtable) [app::SALES]',
+    'app::CV_DAY (calculation view · db/CV_DAY.hdbcalculationview) [app::CV_DAY, app::CV_DAY]',
+    'app::DAY (synonym · db/DAY.hdbsynonym) [app::DAY]',
+    'app::GONE (not in the workspace) [app::GONE]',
+  ]);
+  const classic = new Workspace({
+    'acme/base/CV_DAYS.calculationview': calculationView('CV_DAYS', ''),
+    'acme/top/CV_TOP.calculationview': star('CV_TOP', ['/acme.base/calculationviews/CV_DAYS']),
+  });
+  assert.deepEqual(classic.tree('acme/base/CV_DAYS.calculationview: id="CV_|DAYS"', 'in'), [
+    '_SYS_BIC.acme.top/CV_TOP (calculation view · acme/top/CV_TOP.calculationview) [/acme.base/calculationviews/CV_DAYS]',
+  ]);
+});
+
 test('scripts: their objects, their top-level statements as the file, their own copy', () => {
   const ws = new Workspace({
     'T.hdbtable': 'COLUMN TABLE T (ID INT)',

@@ -197,6 +197,14 @@ export function calculationView(text: string, base: Pick<IndexedObject, 'file' |
     const source = targets.get(dataSource);
     return source ? [{ kind: 'view-source', ...source, start: dataSource.element.start, end: dataSource.element.end }] : [];
   });
+  // a dimension that the view reads already gives no second relation
+  const refKey = ({ schema, name }: ObjectReference): string => JSON.stringify([schema, name]);
+  const read = new Set(relations.map((r) => refKey(r.target)));
+  for (const { target, uri, element } of dimensions) {
+    if (!target || read.has(refKey(target))) continue;
+    read.add(refKey(target));
+    relations.push({ kind: 'view-source', target, written: uri, start: element.start, end: element.end });
+  }
   const inputParameters = inputParametersOf(text, root);
   return {
     ...base,
