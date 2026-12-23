@@ -373,3 +373,81 @@ The guides name the modeler options and do not print their XML. The sample repos
 - The same argument list also takes `HINT.<name> => <expression>` and `<name> => <expression>` (the parameters of a hierarchy view).
 
 The workspace index reads §7.2, and completion, hover and Go to Definition use it in §7.3 (`diagnostics/workspace-index.md` §2.11, §6.13).
+
+---
+
+## 8. Node and Edge Model `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+
+> **Code:** `src/analyzer/calculationview-model.ts`, pure: it imports the XML parser and types of the index, no `vscode`.
+
+`readCalculationView(text)` reads the XML of §2 for every feature that needs the data sources or the nodes. No other module looks for data sources, nodes or inputs on its own. The model adds no fact about the format: the elements are those of §2, §3 and §7.2.
+
+| Reader | Takes from the model |
+| :--- | :--- |
+| `HANA-LINT-101` – `107` (§5) | the XML errors, the root, data sources, nodes, inputs, the semantics node |
+| `HANA-PERF-101` – `108` (`diagnostics/performance-rules.md` §6) | the root, nodes and inputs |
+| the workspace index (`diagnostics/workspace-index.md` §2.11) | the root, the names of the data sources, the nodes (§8.4) |
+| Find All References and Rename Symbol (`diagnostics/sql-intellisense.md` §8.10), and Go to Definition, hover and completion in the file (`diagnostics/workspace-index.md` §6.12) | the object names |
+
+### 8.1 Parts
+
+Every part keeps its XML element, whose offsets are its source range.
+
+| Part | Read from | Fields |
+| :--- | :--- | :--- |
+| `root` | the first top-level `<Calculation:scenario>`, or `<scenario>` | the element. Absent without one: there are no data sources, nodes and semantics node then |
+| `errors`, `roots` | the XML parser | the well-formedness errors and all top-level elements |
+| `dataSources` | `<DataSource>`, `<Calculation:DataSource>` | `id`; `objects`, the object names in it, in file order |
+| `nodes` | `<calculationView>` | `id`; `type`, the `xsi:type` as written; `inputs`, in file order |
+| input: an edge | `<input>`, a child of the node | `targetId`: `node` without surrounding spaces and without its `#`, `''` when it is missing or empty; `targets` |
+| `semantics` | the first `<logicalModel>` | `id` |
+| `output` | the first node whose `id` is that of `semantics` | the node. Absent when there is none, or when `semantics` has no `id` |
+| `objectNames` | every `<columnObject>` with a `columnObjectName` and every `<resourceUri>` with a text, in the whole file | §8.3 |
+
+An `id` that is missing is `''`. It never matches an input or the semantics node.
+
+### 8.2 Nodes and edges
+
+`targets` of an input are the data sources and nodes with its `targetId`: data sources first, each in file order.
+
+| `targets` | Meaning |
+| :--- | :--- |
+| empty | the input names nothing that the file has. The edge stays, with its `targetId` |
+| one | the usual case |
+| several | the `id` is used more than once (`HANA-LINT-105`). The model does not choose |
+
+- **Cycles:** the model holds the edges as written, also one from a node to itself. A reader that follows edges has to stop at a node it has seen.
+- **Node types:** every `<calculationView>` is a node, also one with a type that §3 does not list or with no type (`''`). The model does not count inputs; `HANA-LINT-103` does.
+
+| Node type (§3) | Edges |
+| :--- | :--- |
+| `Calculation:ProjectionView`, `Calculation:AggregationView`, `Calculation:RankView`, `Calculation:AnonymizationView` | one |
+| `Calculation:JoinView`, `Calculation:NonEquiJoinView`, `Calculation:UnionView` | one per input, two or more |
+| `Calculation:IntersectView`, `Calculation:MinusView` | two |
+| `Calculation:StarJoinView` | one for the fact input and one per dimension that is an input. The shared dimensions of `<logicalModel>` are no edges |
+| `Calculation:HierarchyView` | one or more |
+| `Calculation:TableFunctionView` | none or more |
+| `Calculation:GraphView` | none or one |
+| `Calculation:ScriptView` `[XSC]` | none: what the script reads is in its text |
+
+### 8.3 Object names
+
+| Field | `<columnObject>` | `<resourceUri>` |
+| :--- | :--- | :--- |
+| `name` | `columnObjectName`, entities decoded | the text up to the first child, trimmed, entities decoded |
+| `target` | `schemaName`, when it has a value, and `columnObjectName` | `/<package>/calculationviews/<view>` (also `attributeviews`, `analyticviews`): `<package>/<view>` in `_SYS_BIC` `[XSC]`; another text without a leading `/`: the name. Absent for any other path |
+| `start`, `end` | the value without its quotes | the trimmed text |
+
+`objectNames` also holds the names outside the data sources: the `<resourceUri>` of a parameter that is derived from an object (§7.2). Find All References reads them too. The table of a `<resultColumn>` is not in it.
+
+### 8.4 Damaged XML
+
+The parser goes on after an error (`grammars/hana-xml.md` §5). An element that is not closed holds the elements after it, so data sources, nodes and the semantics node are found at any depth below the root. An object name belongs to the innermost data source around it. An element whose tag name is damaged (`<DataSorce>`) is none of the parts, for no reader.
+
+The workspace index takes only what is in its place: data sources in `<dataSources>`, nodes in `<calculationViews>`, and the `<logicalModel>` right below the root, which need not be the first one. The output node is the node in its place that has the `id` of this `<logicalModel>`. Other files are checked against the index, so it leaves out what it can't be sure of.
+
+### 8.5 Not covered
+
+Columns and their mappings, and the layout coordinates of the modeler.
+
+**Tests:** `test/calculationview-model.test.ts`: every node type of §3, one without a type and one that is not listed; several inputs, a missing input, an input without `node`, a cycle, two nodes with one `id`, a data source and a node with one `id`; the output node; a script-based view; each form of an object name with its range; XML cut at every offset, an element left open, and text that is no calculation view.
