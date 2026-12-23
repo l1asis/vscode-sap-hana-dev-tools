@@ -2,7 +2,7 @@
  * The places of one file that name database objects, and how each is rewritten when the object gets another name
  * `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`. Reads SQL and SQLScript, the SQL in string literals and Classic values, CDS, JSON
  * configurations, roles, the data sources and the SQL of calculation views, the SQL strings and XSDS calls of XSJS code, OData
- * services, table data, table imports and analytic privileges. What a name refers to is decided in
+ * services, table data, table imports, analytic privileges and flowgraphs. What a name refers to is decided in
  * `object-references.ts`. Pure: no `vscode` import.
  * Spec: docs/specs/diagnostics/sql-intellisense.md §8.10, xsjs-language-service.md §9.6.
  */
@@ -21,7 +21,7 @@ import { sqlScriptSymbolsOf } from '../analyzer/sqlscript-rename';
 import { sqlCodeTokens, type SqlScriptSymbolTable } from '../analyzer/sqlscript-symbols';
 import { staticStringLiterals, staticStringRunEnd } from '../analyzer/string-literals';
 import { classicKvEmbeddedSql } from '../analyzer/syntax';
-import { parseXmlTree, type XmlElementNode } from '../analyzer/xml-parser';
+import { parseXmlTree, type XmlAttr, type XmlElementNode } from '../analyzer/xml-parser';
 import { cdsTokenize, type CdsToken } from '../formatter/cds';
 import { kvTokenize, type KvToken } from '../formatter/classic-kv';
 import { isKeyValueArtifact } from '../formatter/detect';
@@ -45,8 +45,8 @@ const GRANTS: ReadonlySet<string> = new Set(['hdbgrants', 'hdbrevokes']);
 /** XSJS code `[XSC]` `[XSA]`: its SQL strings and XSDS calls (xsjs-language-service.md §9.6). */
 export const XSJS_LANGUAGES: ReadonlySet<string> = new Set(['xsjs', 'xsjslib']);
 
-/** Files that name objects and define none: OData services, table data, table imports, analytic privileges (§8.10). */
-const CONSUMERS: ReadonlySet<string> = new Set(['xsodata', 'hdbtabledata', 'hdbti', 'hdbanalyticprivilege', 'analyticprivilege']);
+/** Files that name objects and define none: OData services, table data, table imports, analytic privileges, flowgraphs (§8.10). */
+const CONSUMERS: ReadonlySet<string> = new Set(['xsodata', 'hdbtabledata', 'hdbti', 'hdbanalyticprivilege', 'analyticprivilege', 'hdbflowgraph']);
 
 /** The languages whose files are read (§8.10 scan). */
 export const OBJECT_SITE_LANGUAGES: readonly string[] = [
@@ -100,8 +100,11 @@ export interface ParameterLabel {
   readonly written: WrittenName;
 }
 
-/** Why a name only may be the object: in a string, in the schema of a grantor, or not in an object position (§8.10). */
-export type SiteDoubt = 'dynamic' | 'grantor' | 'position';
+/**
+ * Why a name only may be the object: in a string, in the schema of a grantor, a procedure of a flowgraph, or not in an
+ * object position (§8.10).
+ */
+export type SiteDoubt = 'dynamic' | 'grantor' | 'flowgraph' | 'position';
 
 /**
  * What a place of an artifact file names, for completion (workspace-index.md §6.12): a CDS `using`, association
@@ -109,7 +112,8 @@ export type SiteDoubt = 'dynamic' | 'grantor' | 'position';
  * `targetVariable` names again, or a shared dimension
  * of its star join (`associatedObjectUri`); the target or the key of a synonym or a configuration; an object privilege;
  * an OData entity set, link table or procedure; a table of a table import (`table`, `hdbtable`, `cdstable`); a secured
- * model of an analytic privilege, whose `dimensionUri` `[XSC]` is a `dimension`.
+ * model of an analytic privilege, whose `dimensionUri` `[XSC]` is a `dimension`. A data node of a flowgraph is a
+ * `columnObject`, its procedure node a `procedure`.
  */
 export type SitePlace =
   | 'cdsUsing'
@@ -759,6 +763,46 @@ function analyticPrivilegeSites({ text }: SiteFile, out: ObjectSite[]): void {
   parseXmlTree(text).roots.forEach(walk);
 }
 
+// ---- flowgraphs `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` ---------------------------------------------------------------
+
+/** The attribute of a node that names its object (artifacts/hdbflowgraph.md §2); none in a node with a schema of its own. */
+function flowgraphNames(node: XmlElementNode): XmlAttr[] {
+  if (node.tagName !== 'nodes' || node.attrMap.has('authoringSchemaName')) return [];
+  return ['catalogObjectName', 'procedureName'].flatMap((name) => node.attrMap.get(name) ?? []);
+}
+
+/** The objects of the data nodes and procedure nodes. */
+function flowgraphSites({ text }: SiteFile, out: ObjectSite[]): void {
+  const walk = (node: XmlElementNode): void => {
+    for (const attr of flowgraphNames(node)) {
+      const { name, written } = xmlName(text, { start: attr.valueStart + 1, end: attr.valueEnd - 1 });
+      if (!name) continue;
+      out.push({ ref: { name }, written, ...(attr.name === 'procedureName' ? { place: 'procedure', doubt: 'flowgraph' } : { place: 'columnObject' }) });
+    }
+    node.children.forEach(walk);
+  };
+  parseXmlTree(text).roots.forEach(walk);
+}
+
+/** The annotations of a flowgraph whose value holds columns, or a name or text of the editor. */
+const EDITOR_ANNOTATIONS: ReadonlySet<string> = new Set(['columns', 'sap.afm.displayName', 'sap.afm.description']);
+
+/**
+ * The attribute values of a flowgraph that may name an object and are not read (artifacts/hdbflowgraph.md §3), as the
+ * file writes them.
+ */
+export function unreadFlowgraphValues(text: string): string[] {
+  const out: string[] = [];
+  const walk = (node: XmlElementNode): void => {
+    const read = flowgraphNames(node);
+    const editor = EDITOR_ANNOTATIONS.has(node.attrMap.get('key')?.value ?? '');
+    for (const attr of node.attrs) if (attr.name !== 'name' && !read.includes(attr) && !(editor && attr.name === 'value')) out.push(text.slice(attr.valueStart, attr.valueEnd));
+    node.children.forEach(walk);
+  };
+  parseXmlTree(text).roots.forEach(walk);
+  return out;
+}
+
 // ---- OData services `[XSC]` `[XSA]` --------------------------------------------------------------------------------
 
 /** `"<package>:<file>.xsjslib::<function>"`: an XSJS exit, no procedure. */
@@ -1261,6 +1305,7 @@ export function readObjectSites(file: SiteFile): ObjectSites {
   else if (languageId === 'hdbtabledata') tableDataSites(file, sites);
   else if (languageId === 'hdbti') tableImportSites(file, sites);
   else if (languageId === 'hdbanalyticprivilege' || languageId === 'analyticprivilege') analyticPrivilegeSites(file, sites);
+  else if (languageId === 'hdbflowgraph') flowgraphSites(file, sites);
   else if (!SQL.has(languageId)) jsonSites(file, sites);
   else if (isKeyValueArtifact(text)) classicSites(file, sites);
   else new SqlSiteReader(text, FILE, sites).read();

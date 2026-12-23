@@ -18,7 +18,7 @@ import {
   type ObjectReference,
   type SchemaIndex,
 } from '../analyzer/schema-index';
-import { definedLength, isScript, keyOf, LABELS, namesFile, OBJECT_MESSAGES, VIEW_NAME, type ObjectReferences, type RenameEdit } from './object-references';
+import { definedLength, isScript, keyOf, LABELS, namesFile, OBJECT_MESSAGES, VIEW_NAME, type ObjectReferences, type RenamedObject, type RenameEdit } from './object-references';
 import type { FileEntryName, SiteDoubt, SiteEdit, SiteFile, WrittenName } from './object-sites';
 
 /** A place of a file: its key, workspace folder and path, as in the index. */
@@ -240,6 +240,23 @@ export class FileMoves {
       edits.push(...[...found.values()].sort((a, b) => a.start - b.start));
     }
     return { edits, kept: kept.list() };
+  }
+
+  /** The notification of the flowgraphs of `files` that keep the old name of a moved object (§8.10). */
+  flowgraphNote(files: readonly SiteFile[]): string | undefined {
+    const renamed = [...this.objects.values()].flatMap(({ object, move, name, refusal }): RenamedObject[] => {
+      if (refusal !== undefined) return [];
+      if (object.namespace !== null) return name !== object.name ? [{ object }] : [];
+      if ('error' in this.placeOf(this.index.namespaceOf(object), move)) return [];
+      if (name !== object.name) return [{ object }];
+      // a package is written from the folder of its root (§8.10 new package)
+      const changes = (written: string): boolean => {
+        const place = this.placeOf(written, move);
+        return !('error' in place) && place.package !== written;
+      };
+      return [{ object, hasOldPackage: (text) => (text.match(/[\w.-]+/g) ?? []).some((word) => folderIsPackage(word, move.path) && changes(word)) }];
+    });
+    return this.references.flowgraphNote(renamed, files);
   }
 
   /** The `id` of the calculation views of `file` whose name changes. It has no package in the repository. */

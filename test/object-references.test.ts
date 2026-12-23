@@ -78,6 +78,19 @@ class Workspace {
     );
   }
 
+  /** The notification of the flowgraphs that keep the old name, or `undefined`. */
+  flowgraphNote(cursor: string): string | undefined {
+    const { file, offset } = this.at(cursor);
+    const references = new ObjectReferences(this.index);
+    const target = references.targetAt(file, offset);
+    assert.ok(target && 'objects' in target);
+    const names = references.namesOf(target);
+    return references.flowgraphNote(
+      target.objects.map((object) => ({ object })),
+      this.files.filter((f) => mentions(f.text, names))
+    );
+  }
+
   refused(cursor: string, name: string, naming?: FileNaming): string {
     const result = this.run(cursor, name, naming);
     assert.ok('error' in result, JSON.stringify(result));
@@ -809,6 +822,7 @@ test('incomplete files give what they hold and do not throw', () => {
     'l.hdbtabledata': '{ "imports": [ { "target_table": "\\"ORDERS\\"" }, { "target_table": "ORDERS" } ] }',
     'm.hdbti': 'import = [ { table = "ORDERS"; schema = "S"; }, { hdbtable = "ORDERS"; } ];',
     'n.hdbanalyticprivilege': '<a><securedModels><modelUri>ORDERS</modelUri></securedModels></a>',
+    'r.hdbflowgraph': '<a><nodes catalogObjectName="ORDERS" type="X"/><nodes procedureName="ORDERS" lookupTableName="ORDERS"></nodes></a>',
     'p.analyticprivilege': '<a><securedModels><modelUri>/p/calculationviews/ORDERS</modelUri></securedModels><whereSql>A IN (SELECT A FROM &quot;ORDERS&quot;)</whereSql></a>',
     'o.hdbcalculationview': '<a><sharedDimensions><logicalJoin associatedObjectUri="ORDERS"/></sharedDimensions></a>',
   };
@@ -1213,6 +1227,78 @@ test('analytic privileges of the repository: the views of their paths and condit
   assert.equal(ws.prepare(`${privilege}: /demo.sales/attributeviews/A|T`), "Attribute views can't be renamed yet.");
   assert.equal(ws.prepare(`${privilege}: <attributeName>C|V`), "This element can't be renamed.");
   assert.equal(ws.prepare(`${privilege}: /demo.sales/calculationviews/CV|2`), "No file of the workspace defines 'demo.sales/CV2'.");
+});
+
+// ---------------------------------------------------------------------------
+// Flowgraphs
+// ---------------------------------------------------------------------------
+
+/** A flowgraph of `nodes`: the attributes of each, and what is in it. */
+const flowgraph = (...nodes: [attributes: string, body?: string][]): string =>
+  [
+    '<?xml version="1.0" encoding="UTF-8"?>',
+    '<flowgraph:ContainerNode xmi:id="c" name="ORDERS">',
+    ...nodes.map(([attributes, body = '']) => `  <nodes xmi:id="n" ${attributes}>${body}</nodes>`),
+    '</flowgraph:ContainerNode>',
+  ].join('\n');
+
+test('flowgraphs: the objects of data nodes, not the names of the editor', () => {
+  const table = 'COLUMN TABLE "a::ORDERS" (ORDERS INTEGER)';
+  const load = (name: string): string =>
+    flowgraph(
+      [`name="ORDERS" xsi:type="flowgraph:DataNode" catalogObjectName="${name}" type="DATABASE_TABLE"`, '<annotations key="sap.afm.displayName" value="ORDERS"/><annotations key="columns" value="[{&quot;name&quot;:&quot;ORDERS&quot;}]"/><outputs name="ORDERS"><attributes name="ORDERS"/></outputs>'],
+      ['name="other" xsi:type="flowgraph:DataNode" catalogObjectName="b::ORDERS" type="DATABASE_TABLE"'],
+      ['name="longer" xsi:type="flowgraph:DataNode" catalogObjectName="a::ORDERS2" type="TEMPLATE_TABLE"']
+    );
+  const ws = new Workspace({ 'src/ORDERS.hdbtable': table, 'src/load.hdbflowgraph': load('a::ORDERS') });
+  assert.deepEqual(ws.references('src/ORDERS.hdbtable: "a::OR|DERS"', false), ['src/load.hdbflowgraph:3 a::ORDERS']);
+  for (const cursor of ['src/ORDERS.hdbtable: "a::OR|DERS"', 'src/load.hdbflowgraph: a::OR|DERS']) {
+    assert.equal(ws.prepare(cursor), 'ORDERS');
+    const { files, confirm } = ws.rename(cursor, 'A&B');
+    assert.deepEqual([files, confirm], [{ 'src/A&B.hdbtable': table.replace('a::ORDERS', 'a::A&B'), 'src/load.hdbflowgraph': load('a::A&amp;B') }, []]);
+    assert.equal(ws.flowgraphNote(cursor), undefined);
+  }
+  assert.equal(ws.prepare('src/load.hdbflowgraph: <outputs name="OR|DERS'), "This element can't be renamed.");
+});
+
+test('flowgraphs: a CDS entity, a virtual table and a view', () => {
+  const load = (entity: string, virtual: string, view: string): string =>
+    flowgraph([`catalogObjectName="app::ctx.${entity}" type="DATABASE_TABLE"`], [`catalogObjectName="${virtual}" type="VIRTUAL_TABLE"`], [`catalogObjectName="app::${view}" type="DATABASE_VIEW"`]);
+  const ws = new Workspace({
+    'src/ctx.hdbcds': 'namespace app;\ncontext ctx { entity Item { key id : Integer; }; };',
+    'src/VT.hdbvirtualtable': 'VIRTUAL TABLE "VT" AT "R"."D"."S"."T"',
+    'src/CV.hdbcalculationview': '<Calculation:scenario id="app::CV"></Calculation:scenario>',
+    'src/load.hdbflowgraph': load('Item', 'VT', 'CV'),
+  });
+  assert.equal(ws.rename('src/ctx.hdbcds: entity It|em', 'Line').files['src/load.hdbflowgraph'], load('Line', 'VT', 'CV'));
+  assert.equal(ws.rename('src/VT.hdbvirtualtable: "V|T"', 'VT_NEW').files['src/load.hdbflowgraph'], load('Item', 'VT_NEW', 'CV'));
+  assert.equal(ws.rename('src/CV.hdbcalculationview: "app::C|V"', 'CV_NEW').files['src/load.hdbflowgraph'], load('Item', 'VT', 'CV_NEW'));
+});
+
+test('flowgraphs: the procedure of a procedure node needs confirmation', () => {
+  const load = (name: string): string => flowgraph([`name="P" xsi:type="flowgraph:ProcedureNode" procedureName="${name}"`]);
+  const ws = new Workspace({ 'src/P.hdbprocedure': 'PROCEDURE "P" AS BEGIN END', 'src/load.hdbflowgraph': load('P') });
+  assert.deepEqual(ws.references('src/P.hdbprocedure: "|P"', false), ['src/load.hdbflowgraph:3 P']);
+  const { files, confirm } = ws.rename('src/P.hdbprocedure: "|P"', 'Q');
+  assert.equal(files['src/load.hdbflowgraph'], load('Q'));
+  assert.deepEqual(confirm, ['src/load.hdbflowgraph:3 The form of a procedure name in a flowgraph is not certain']);
+});
+
+test('flowgraphs: a notification names those that keep the old name', () => {
+  const table = { 'src/ORDERS.hdbtable': 'COLUMN TABLE "ORDERS" (ID INTEGER)' };
+  const cursor = 'src/ORDERS.hdbtable: "OR|DERS"';
+  const reader = flowgraph(['name="ORDERS" catalogObjectName="ORDERS" type="VIRTUAL_TABLE"', '<annotations key="__DP_READER_OPTIONS__" value="&lt;PropertyGroup name=&quot;ORDERS&quot;/&gt;"/>']);
+  const lookup = flowgraph(['name="Lookup" lookupTableName="ORDERS" lookupCondition="&quot;ORDERS&quot;.&quot;ID&quot; = &quot;Lookup_IN&quot;.&quot;ID&quot;"']);
+  const schema = flowgraph(['name="N" authoringSchemaName="S" catalogObjectName="ORDERS"']);
+  // read, in another letter case, a part of a word, a name of the editor
+  const others = { 'src/a.hdbflowgraph': flowgraph(['catalogObjectName="ORDERS"']), 'src/b.hdbflowgraph': flowgraph(['name="ORDERS" lookupTableName="orders"'], ['lookupTableName="ORDERS_OLD"']), 'src/q.sql': 'SELECT * FROM orders;' };
+  assert.equal(new Workspace({ ...table, ...others }).flowgraphNote(cursor), undefined);
+  assert.equal(new Workspace({ ...table, ...others, 'src/c.hdbflowgraph': reader }).flowgraphNote(cursor), "'ORDERS' still appears in 1 flowgraph, in a place that the rename doesn't change: src/c.hdbflowgraph.");
+  const many = new Workspace({ ...table, ...others, 'src/c.hdbflowgraph': reader, 'src/d.hdbflowgraph': lookup, 'src/e.hdbflowgraph': schema, 'src/f.hdbflowgraph': lookup });
+  assert.equal(many.flowgraphNote(cursor), "'ORDERS' still appears in 4 flowgraphs, in places that the rename doesn't change: src/c.hdbflowgraph, src/d.hdbflowgraph, src/e.hdbflowgraph, and 1 more.");
+  // what is not read stays
+  assert.equal(many.rename(cursor, 'NEW').files['src/e.hdbflowgraph'], undefined);
+  assert.equal(many.rename(cursor, 'NEW').files['src/c.hdbflowgraph'], reader.replace('catalogObjectName="ORDERS"', 'catalogObjectName="NEW"'));
 });
 
 // ---------------------------------------------------------------------------

@@ -35,7 +35,7 @@ The `text.xml.hana` grammar covers every XML-based design-time artifact. It adds
 | `.analyticview` | `analyticview` | `[XSC]` | Repository (`_SYS_BIC`) | `Cube:cube` ¹ | `artifacts/xsc-modeled-views.md` |
 | `.analyticprivilege` | `analyticprivilege` | `[XSC]` | Repository | `Privilege:analyticPrivilege` ⁵ | `artifacts/analytic-privileges.md` (renamed to `.hdbanalyticprivilege` on migration) |
 | `.hdbanalyticprivilege` | `hdbanalyticprivilege` | `[XSA]` `[HDI]` `[CLOUD]` | `com.sap.hana.di.analyticprivilege` | `Privilege:analyticPrivilege` | `artifacts/analytic-privileges.md` |
-| `.hdbflowgraph` | `hdbflowgraph` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `com.sap.hana.di.flowgraph` | `flowgraph:ContainerNode` | none |
+| `.hdbflowgraph` | `hdbflowgraph` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `com.sap.hana.di.flowgraph` | `flowgraph:ContainerNode` | `artifacts/hdbflowgraph.md` |
 | `.hdbreptask` | `hdbreptask` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `com.sap.hana.di.reptask` | `RepTask` | none |
 | `.hdbsearchruleset`, `.searchruleset` `[XSC]` | `hdbsearchruleset` | `[XSA]` `[HDI]` `[CLOUD]` | `com.sap.hana.di.searchruleset` | `SearchRuleSet:ruleSet` | none |
 | `.hdbtextconfig` | `hdbtextconfig` | `[XSC]` `[XSA]` `[HDI]` | `com.sap.hana.di.textconfig` | `configuration` ³ | `grammars/cgul-text-analysis.md` §5.3 |

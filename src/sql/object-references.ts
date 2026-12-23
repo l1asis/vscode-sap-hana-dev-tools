@@ -38,6 +38,7 @@ import { classicColumnTokens, consumerColumnRanges } from './column-sites';
 import { SQL_INTELLISENSE_LANGUAGES } from './intellisense-core';
 import {
   readObjectSites,
+  unreadFlowgraphValues,
   type FileSite,
   type MemberSite,
   type NewName,
@@ -51,6 +52,7 @@ import {
   type WrittenName,
   XSJS_LANGUAGES,
 } from './object-sites';
+import { flowgraphMessage, wholeWord } from './unread';
 import { workspaceTargetAt } from './workspace-intellisense';
 
 export const OBJECT_MESSAGES = {
@@ -74,9 +76,17 @@ export const LABELS = {
   copy: (name: string): string => `This script creates its own '${name}'`,
   dynamic: 'Dynamic SQL string',
   grantor: 'The schema comes from the grantor service',
+  flowgraph: 'The form of a procedure name in a flowgraph is not certain',
   position: 'May be another element with the same name',
   package: 'The package of the new folder is not certain',
 } as const;
+
+/** An object that gets another name. */
+export interface RenamedObject {
+  readonly object: IndexedObject;
+  /** When only the package changes: whether a text has the old one. */
+  readonly hasOldPackage?: (text: string) => boolean;
+}
 
 /** Objects of one name: one object, or those that a name in the file under the cursor may stand for. */
 export interface ObjectTarget {
@@ -476,6 +486,26 @@ export class ObjectReferences {
   /** The names of which a file mentions one when it refers to one of `objects`. */
   objectNames(objects: readonly IndexedObject[]): string[] {
     return [...new Set(objects.flatMap((o) => [baseOf(o), baseNameOf(o.path)]))];
+  }
+
+  /**
+   * The notification when flowgraphs of `files` have the old name of one of `renamed` in a place that is not read;
+   * `undefined` without any (§8.10 flowgraphs that keep a name).
+   */
+  flowgraphNote(renamed: readonly RenamedObject[], files: readonly SiteFile[]): string | undefined {
+    const names = new Set<string>();
+    const paths: string[] = [];
+    for (const { file, languageId, path, text } of files) {
+      if (languageId !== 'hdbflowgraph') continue;
+      const values = unreadFlowgraphValues(text);
+      const found = renamed.filter(({ object, hasOldPackage }) => {
+        const word = wholeWord(baseOf(object));
+        return values.some((v) => word.test(v) && (!hasOldPackage || hasOldPackage(v)));
+      });
+      if (found.length > 0) paths.push(path || file);
+      for (const { object } of found) names.add(baseOf(object));
+    }
+    return paths.length > 0 ? flowgraphMessage([...names], paths) : undefined;
   }
 
   /** The files that define the target. */
