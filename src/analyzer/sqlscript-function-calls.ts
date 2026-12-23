@@ -44,11 +44,20 @@ function closeAt(code: readonly Token[], open: number): number {
 const afterIfNotExists = (code: readonly Token[], j: number): boolean =>
   up(code[j - 1]) === 'EXISTS' && up(code[j - 2]) === 'NOT' && up(code[j - 3]) === 'IF';
 
-/** `true` when the token `j` follows `INDEX [IF NOT EXISTS] [<schema>.]<name> ON`: the table of a `CREATE INDEX`. */
-function isIndexedTable(code: readonly Token[], j: number): boolean {
+/** `true` when the token `k` is the `STATISTICS` of a statement; without the verb it may be a table of a join. */
+const isStatisticsNoun = (code: readonly Token[], k: number): boolean =>
+  up(code[k]) === 'STATISTICS' && /^(?:CREATE|ALTER|REFRESH|DROP)$/.test(up(code[k - 1]));
+
+/**
+ * `true` when the token `j` is the table of an index or statistics statement (§17.2): it follows
+ * `INDEX [IF NOT EXISTS] [<schema>.]<name> ON` or `<verb> STATISTICS [[<schema>.]<name>] ON`.
+ */
+function isTableOfOnClause(code: readonly Token[], j: number): boolean {
   if (up(code[j - 1]) !== 'ON' || !isName(code[j - 2])) return false;
   let k = j - 2;
+  if (isStatisticsNoun(code, k)) return true;
   while (code[k - 1]?.text === '.' && isName(code[k - 2])) k -= 2;
+  if (isStatisticsNoun(code, k - 1)) return true;
   if (afterIfNotExists(code, k)) k -= 3;
   return up(code[k - 1]) === 'INDEX';
 }
@@ -120,8 +129,8 @@ class FunctionCalls {
     if (!isName(first)) return undefined;
     const prev = code[j - 1];
     if (prev && (prev.text === '.' || prev.text === ':' || NO_CALL_AFTER.test(up(prev)))) return undefined;
-    // `CREATE TABLE IF NOT EXISTS t (c INTEGER)`, `CREATE INDEX s.i ON t (c)`
-    if (afterIfNotExists(code, j) || isIndexedTable(code, j)) return undefined;
+    // `CREATE TABLE IF NOT EXISTS t (c INTEGER)`, `CREATE INDEX s.i ON t (c)`, `CREATE STATISTICS ON t (c)`
+    if (afterIfNotExists(code, j) || isTableOfOnClause(code, j)) return undefined;
     let k = j;
     const parts: Token[] = [first];
     while (code[k + 1]?.text === '.' && isName(code[k + 2])) {
