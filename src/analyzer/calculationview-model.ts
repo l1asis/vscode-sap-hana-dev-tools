@@ -1,0 +1,151 @@
+/**
+ * The data sources, view nodes and edges of a calculation view (`.calculationview` `[XSC]`, `.hdbcalculationview`
+ * `[XSA]` `[HDI]` `[CLOUD]`), read once for the rules, the workspace index and the references
+ * (docs/specs/artifacts/calculationview-schema.md §8). Pure TypeScript, no VS Code dependency.
+ */
+import { REPOSITORY_SCHEMA, type ObjectReference } from './schema-index';
+import { decodeXmlEntities, parseXmlTree, type XmlElementNode, type XmlParseError } from './xml-parser';
+
+/** The name of a database object in a `<columnObject>` or a `<resourceUri>` (§8.3). */
+export interface CalculationViewObjectName {
+  readonly kind: 'columnObject' | 'resourceUri';
+  readonly element: XmlElementNode;
+  readonly name: string;
+  /** Absent for a path that names no view of the repository. */
+  readonly target?: ObjectReference;
+  /** The name in the file, without quotes and surrounding spaces. */
+  readonly start: number;
+  readonly end: number;
+}
+
+export interface CalculationViewDataSource {
+  readonly kind: 'dataSource';
+  /** `''` when the element has none. */
+  readonly id: string;
+  readonly element: XmlElementNode;
+  readonly objects: readonly CalculationViewObjectName[];
+}
+
+export interface CalculationViewNode {
+  readonly kind: 'node';
+  /** `''` when the element has none. */
+  readonly id: string;
+  /** The `xsi:type` as written, `Calculation:JoinView`; `''` when the element has none. */
+  readonly type: string;
+  readonly element: XmlElementNode;
+  readonly inputs: readonly CalculationViewInput[];
+}
+
+/** The edge from a node to one of its inputs. */
+export interface CalculationViewInput {
+  readonly element: XmlElementNode;
+  /** The `id` that `node` names, without its `#`; `''` when it names none. */
+  readonly targetId: string;
+  /** What has this `id`: nothing for a missing input, several when the `id` is not unique. */
+  readonly targets: readonly (CalculationViewDataSource | CalculationViewNode)[];
+}
+
+export interface CalculationViewModel {
+  readonly errors: readonly XmlParseError[];
+  /** The top-level elements of the file. */
+  readonly roots: readonly XmlElementNode[];
+  /** `<Calculation:scenario>`. The parts below are empty or absent without it. */
+  readonly root?: XmlElementNode;
+  readonly dataSources: readonly CalculationViewDataSource[];
+  readonly nodes: readonly CalculationViewNode[];
+  /** The semantics node: `<logicalModel>`. */
+  readonly semantics?: { readonly id: string; readonly element: XmlElementNode };
+  /** The node that the semantics node reads. */
+  readonly output?: CalculationViewNode;
+  /** Every object name of the file, also those outside the data sources. */
+  readonly objectNames: readonly CalculationViewObjectName[];
+}
+
+/** `/<package>/calculationviews/<view>`: a modeled view of the repository `[XSC]`. */
+const REPOSITORY_URI = /^\/([^/]+)\/(?:calculationviews|attributeviews|analyticviews)\/([^/]+)$/;
+
+/** The object that the text of a `<resourceUri>` or a `<modelUri>` names: `<package>::<name>`, or a repository path `[XSC]`. */
+export function objectOfUri(uri: string): ObjectReference | undefined {
+  const repository = REPOSITORY_URI.exec(uri);
+  if (repository) return { schema: REPOSITORY_SCHEMA, name: `${repository[1]}/${repository[2]}` };
+  return uri && !uri.startsWith('/') ? { name: uri } : undefined;
+}
+
+/** The text of an element up to its first child, trimmed, as the file writes it. */
+export function xmlTextOf(text: string, element: XmlElementNode): { readonly text: string; readonly start: number; readonly end: number } {
+  const inner = element.selfClosing ? '' : text.slice(element.openTagEnd, element.end);
+  const content = inner.slice(0, Math.max(inner.indexOf('<'), 0));
+  const trimmed = content.trim();
+  const start = element.openTagEnd + content.indexOf(trimmed);
+  return { text: trimmed, start, end: start + trimmed.length };
+}
+
+const idOf = (element: XmlElementNode): string => element.attrMap.get('id')?.value ?? '';
+
+function objectNameOf(text: string, element: XmlElementNode): CalculationViewObjectName | undefined {
+  if (element.tagName === 'columnObject') {
+    const attribute = element.attrMap.get('columnObjectName');
+    if (!attribute?.value) return undefined;
+    const schema = element.attrMap.get('schemaName')?.value;
+    const name = attribute.value;
+    return { kind: 'columnObject', element, name, target: { ...(schema ? { schema } : {}), name }, start: attribute.valueStart + 1, end: attribute.valueEnd - 1 };
+  }
+  if (element.tagName !== 'resourceUri') return undefined;
+  const { text: written, start, end } = xmlTextOf(text, element);
+  if (!written) return undefined;
+  const name = decodeXmlEntities(written);
+  const target = objectOfUri(name);
+  return { kind: 'resourceUri', element, name, ...(target ? { target } : {}), start, end };
+}
+
+/** Reads the XML `text`. Damaged XML gives what the parser recovers (§8.4). */
+export function readCalculationView(text: string): CalculationViewModel {
+  const { roots, errors } = parseXmlTree(text);
+  const root = roots.find((r) => r.tagName === 'Calculation:scenario' || r.tagName === 'scenario');
+
+  const objectNames: CalculationViewObjectName[] = [];
+  const dataSources: (CalculationViewDataSource & { readonly objects: CalculationViewObjectName[] })[] = [];
+  const nodeElements: XmlElementNode[] = [];
+  let model: XmlElementNode | undefined;
+
+  const walk = (element: XmlElementNode, inRoot: boolean, source: CalculationViewObjectName[] | undefined): void => {
+    let objects = source;
+    const name = objectNameOf(text, element);
+    if (name) {
+      objectNames.push(name);
+      objects?.push(name);
+    } else if (inRoot) {
+      if (element.tagName === 'DataSource' || element.tagName === 'Calculation:DataSource') {
+        objects = [];
+        dataSources.push({ kind: 'dataSource', id: idOf(element), element, objects });
+      } else if (element.tagName === 'calculationView') nodeElements.push(element);
+      else if (element.tagName === 'logicalModel') model ??= element;
+    }
+    for (const child of element.children) walk(child, inRoot, objects);
+  };
+  for (const r of roots) walk(r, r === root, undefined);
+
+  // the edges need every part with an `id`: the lists are filled after the nodes exist
+  const byId = new Map<string, (CalculationViewDataSource | CalculationViewNode)[]>();
+  const nodes = nodeElements.map((element) => ({
+    kind: 'node' as const,
+    id: idOf(element),
+    type: element.attrMap.get('xsi:type')?.value ?? '',
+    element,
+    inputs: [] as CalculationViewInput[],
+  }));
+  for (const part of [...dataSources, ...nodes]) {
+    if (part.id) byId.set(part.id, [...(byId.get(part.id) ?? []), part]);
+  }
+  for (const node of nodes) {
+    for (const element of node.element.children) {
+      if (element.tagName !== 'input') continue;
+      const targetId = (element.attrMap.get('node')?.value ?? '').trim().replace(/^#/, '');
+      node.inputs.push({ element, targetId, targets: byId.get(targetId) ?? [] });
+    }
+  }
+
+  const semantics = model && { id: idOf(model), element: model };
+  const output = semantics?.id ? nodes.find((n) => n.id === semantics.id) : undefined;
+  return { errors, roots, ...(root ? { root } : {}), dataSources, nodes, ...(semantics ? { semantics } : {}), ...(output ? { output } : {}), objectNames };
+}

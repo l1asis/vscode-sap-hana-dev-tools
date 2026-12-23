@@ -6,12 +6,13 @@
  * `object-references.ts`. Pure: no `vscode` import.
  * Spec: docs/specs/diagnostics/sql-intellisense.md §8.10, xsjs-language-service.md §9.6.
  */
+import { objectOfUri, readCalculationView, xmlTextOf } from '../analyzer/calculationview-model';
 import { unescapeKvString, unescapeSqlLiterals, type EmbeddedSql } from '../analyzer/embedded-sql';
 import { SYS_FUNCTIONS } from '../analyzer/function-signatures';
 import { findObjectProp, parseJsonAst, type JsonAstNode, type JsonObjectNode, type JsonPrimitiveNode } from '../analyzer/json-parser';
 import { extractSchemaContent } from '../analyzer/schema-extract';
 import { REPOSITORY_FILE } from '../analyzer/odata';
-import { normalizeNamePart, REPOSITORY_SCHEMA, type FileSchemaContent, type IndexedObject, type ObjectReference } from '../analyzer/schema-index';
+import { normalizeNamePart, type FileSchemaContent, type IndexedObject, type ObjectReference } from '../analyzer/schema-index';
 import { cdsPath } from '../analyzer/schema-relations';
 import { cdsName, cdsSkipAnnotation, closeOf, isCdsName, isName, libraryMember, lower, readName, splitTop, up } from '../analyzer/schema-tokens';
 import { inOwnQuery, readSqlNames } from '../analyzer/sql-names';
@@ -660,57 +661,26 @@ function xmlName(text: string, t: SiteRange): { name: string; written: WrittenNa
   };
 }
 
-/** `/<package>/calculationviews/<view>`. */
-const REPOSITORY_URI = /^\/([^/]+)\/(?:calculationviews|attributeviews|analyticviews)\/([^/]+)$/;
-
-/** The view that the text of a `<resourceUri>` or a `<modelUri>` names: `<package>::<view>`, or a repository path `[XSC]`. */
-function viewUriSite(text: string, node: XmlElementNode): ObjectSite | undefined {
-  if (node.selfClosing) return undefined;
-  const inner = text.slice(node.openTagEnd, node.end);
-  const content = inner.slice(0, Math.max(inner.indexOf('<'), 0));
-  const uri = content.trim();
-  const start = node.openTagEnd + content.indexOf(uri);
-  const { name, written } = xmlName(text, { start, end: start + uri.length });
-  const repository = REPOSITORY_URI.exec(name);
-  const ref = repository ? { schema: REPOSITORY_SCHEMA, name: `${repository[1]}/${repository[2]}` } : name && !name.startsWith('/') ? { name } : undefined;
-  return ref && { ref, written };
-}
-
-/** Calls `visit` on every element of the XML `text`. */
-function eachElement(text: string, visit: (node: XmlElementNode) => void): void {
-  const walk = (node: XmlElementNode): void => {
-    visit(node);
-    node.children.forEach(walk);
-  };
-  parseXmlTree(text).roots.forEach(walk);
-}
-
-/** The objects of the data sources (workspace-index.md §2.11). */
+/** The objects of the data sources, and those that parameters are derived from (artifacts/calculationview-schema.md §8.3). */
 function calculationViewSites({ text }: SiteFile, out: ObjectSite[]): void {
-  eachElement(text, (node) => {
-    if (node.tagName === 'columnObject') {
-      const attribute = node.attrMap.get('columnObjectName');
-      const schema = node.attrMap.get('schemaName')?.value;
-      if (attribute?.value) {
-        const { name, written } = xmlName(text, { start: attribute.valueStart + 1, end: attribute.valueEnd - 1 });
-        out.push({ ref: { ...(schema ? { schema } : {}), name }, written, place: 'columnObject' });
-      }
-    } else if (node.tagName === 'resourceUri') {
-      const site = viewUriSite(text, node);
-      if (site) out.push({ ...site, place: 'dataSource' });
-    }
-  });
+  for (const { kind, target, start, end } of readCalculationView(text).objectNames) {
+    if (target) out.push({ ref: target, written: xmlName(text, { start, end }).written, place: kind === 'columnObject' ? 'columnObject' : 'dataSource' });
+  }
 }
 
 // ---- analytic privileges `[XSA]` `[HDI]` `[CLOUD]` ---------------------------------------------------------------
 
 /** The secured models: `modelUri` without wildcards, whose text is a pattern (artifacts/analytic-privileges.md §5.1). */
 function analyticPrivilegeSites({ text }: SiteFile, out: ObjectSite[]): void {
-  eachElement(text, (node) => {
-    if (node.tagName !== 'modelUri' || node.attrMap.get('useWildCards')?.value.trim().toLowerCase() === 'true') return;
-    const site = viewUriSite(text, node);
-    if (site) out.push({ ...site, place: 'model' });
-  });
+  const walk = (node: XmlElementNode): void => {
+    if (node.tagName === 'modelUri' && node.attrMap.get('useWildCards')?.value.trim().toLowerCase() !== 'true') {
+      const { name, written } = xmlName(text, xmlTextOf(text, node));
+      const ref = objectOfUri(name);
+      if (ref) out.push({ ref, written, place: 'model' });
+    }
+    node.children.forEach(walk);
+  };
+  parseXmlTree(text).roots.forEach(walk);
 }
 
 // ---- OData services `[XSC]` `[XSA]` --------------------------------------------------------------------------------
