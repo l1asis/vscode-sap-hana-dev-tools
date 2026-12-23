@@ -106,6 +106,52 @@ test('details: the semantics node with attributes, measures, parameters and vari
   });
 });
 
+test('details: a shared dimension with its view, its join and the columns that the file names', () => {
+  const r = read(fixture('STAR.hdbcalculationview'));
+  assert.deepEqual(sections(r, 'dimension:orchard::CV_TREES'), {
+    Object: ['orchard::CV_TREES'],
+    Join: ['Type | referential', 'Cardinality | n..1', 'TREE | = CV_TREES.TREE'],
+    Columns: ['(The other columns of the view keep their name)', 'ROW_NO \u2192 TREE_ROW', 'PLANTED_BY | hidden'],
+  });
+  assert.deepEqual(sections(r, 'dimension:orchard::CV_DAYS'), {
+    Object: ['orchard::CV_DAYS'],
+    Join: ['Type | left outer', 'Cardinality | not set', 'PICKED_ON | = CV_DAYS.DAY'],
+    Columns: ['(All columns of the view keep their name)'],
+  });
+  assert.deepEqual(sections(r, 'dimension:orchard::CV_DAYS#2').Columns.slice(1), ['DAY \u2192 SALE_DAY', 'WEEK \u2192 SALE_WEEK']);
+  assert.deepEqual(
+    entries(r, 'dimension:orchard::CV_TREES').map((e) => r.text.slice(e.start, e.end)),
+    [
+      'associatedObjectUri="orchard::CV_TREES"',
+      'joinType="referential"',
+      'cardinality="CN_1"',
+      '<attributeRef>#TREE$local</attributeRef>',
+      '<attributeReference attributeName="ROW_NO" alias="TREE_ROW"/>',
+      '<attributeReference attributeName="PLANTED_BY" hidden="true"/>',
+    ]
+  );
+  const [cardinality] = entries(r, 'dimension:orchard::CV_DAYS').filter((e) => e.label === 'Cardinality');
+  assert.equal(r.text.slice(cardinality.start, cardinality.end), '<properties joinOperator="Equal" joinType="leftOuter"/>');
+});
+
+test('details: a repository path, and a shared dimension without anything', () => {
+  const join = (attributes: string, content = ''): string => `<logicalJoin${attributes}>${content}</logicalJoin>`;
+  const path = '/orchard.days/calculationviews/CV_DAYS';
+  const r = read(scenario('', `<logicalModel id="A"><sharedDimensions>${join(` associatedObjectUri="${path}"`, '<attributes><attributeRef>D</attributeRef></attributes>')}${join('')}</sharedDimensions></logicalModel>`));
+  assert.deepEqual(sections(r, `dimension:${path}`), {
+    Object: ['orchard.days/CV_DAYS | _SYS_BIC'],
+    Join: ['Cardinality | not set', 'D | = ?'],
+    Columns: ['(All columns of the view keep their name)'],
+  });
+  assert.deepEqual(sections(r, 'dimension:'), { Join: ['Cardinality | not set'], Columns: ['(All columns of the view keep their name)'] });
+});
+
+test('lineage: the lines of shared dimensions are on no path', () => {
+  const r = read(fixture('STAR.hdbcalculationview').replace('columnName="KILOS"', 'columnName="GONE"'));
+  const lines = traceColumn(r.details.columns, 'semantics/column:KILOS')!.lines;
+  assert.deepEqual(lines, r.graph.lines.filter((l) => l.to === 'semantics' && !l.dimension).map((l) => l.id));
+});
+
 test('details: a missing part lists who names it, and a node without anything has no section', () => {
   const r = read(scenario(node('P', 'ProjectionView', '', ['GONE']) + node('S', 'ScriptView', '', []), output('GONE')));
   assert.deepEqual(sections(r, 'missing:GONE'), { 'Named by': ['P', 'Semantics'] });
