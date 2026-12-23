@@ -1,5 +1,5 @@
 /**
- * VS Code side of the calculation view graph (docs/specs/diagnostics/calculation-view-graph.md §1, §5 – §8): the
+ * VS Code side of the calculation view graph (docs/specs/diagnostics/calculation-view-graph.md §1, §5 – §9): the
  * command, a panel per file, its updates from the text document and the analyzer's findings, and the selection that
  * the graph and the text editor share.
  */
@@ -7,6 +7,7 @@ import * as vscode from 'vscode';
 import { readCalculationView, type CalculationViewModel } from '../analyzer/calculationview-model';
 import type { DiagnosticSeverityLevel } from '../analyzer/types';
 import { DIAGNOSTIC_SOURCE } from '../analyzer/vscode-provider';
+import { calculationViewDetails, type CalculationViewDetails } from './calculation-view-details';
 import { calculationViewGraph, findingsByPart, partAt, type CalculationViewGraph, type GraphFinding } from './calculation-view-graph';
 import { GRAPH_ICON, graphPage } from './graph-page';
 import type { FromGraphView, ToGraphView } from './graph-protocol';
@@ -28,6 +29,13 @@ const SEVERITIES: Readonly<Record<vscode.DiagnosticSeverity, DiagnosticSeverityL
   [vscode.DiagnosticSeverity.Information]: 'information',
   [vscode.DiagnosticSeverity.Hint]: 'hint',
 };
+
+/** What a text gives to draw. */
+interface Drawn {
+  readonly graph: CalculationViewGraph;
+  readonly details: CalculationViewDetails;
+}
+const EMPTY: Drawn = { graph: { parts: [], lines: [], sharedDimensions: 0 }, details: { parts: {}, columns: {} } };
 
 const listeners = new Set<(m: ToGraphView, uri: vscode.Uri) => void>();
 
@@ -65,9 +73,9 @@ class GraphPanel {
   /** Something changed while the panel was hidden. */
   private outdated = false;
   /** The graph of one version of the text. */
-  private read: { readonly document: vscode.TextDocument; readonly version: number; readonly model: CalculationViewModel; readonly graph: CalculationViewGraph } | undefined;
+  private read: { readonly document: vscode.TextDocument; readonly version: number; readonly model: CalculationViewModel; readonly shown: Drawn } | undefined;
   /** The graph of the last text without XML errors (§3.3). */
-  private good: CalculationViewGraph | undefined;
+  private good: Drawn | undefined;
   private current: string | undefined;
 
   static of(uri: vscode.Uri): GraphPanel | undefined {
@@ -180,8 +188,10 @@ class GraphPanel {
   /** The graph of the text as it is now, read once per version. */
   private graphOf(document: vscode.TextDocument): NonNullable<GraphPanel['read']> {
     if (this.read?.document !== document || this.read.version !== document.version) {
-      const model = readCalculationView(document.getText());
-      this.read = { document, version: document.version, model, graph: calculationViewGraph(model) };
+      const text = document.getText();
+      const model = readCalculationView(text);
+      const graph = calculationViewGraph(model);
+      this.read = { document, version: document.version, model, shown: { graph, details: calculationViewDetails(text, model, graph) } };
     }
     return this.read;
   }
@@ -193,13 +203,14 @@ class GraphPanel {
     try {
       document = await vscode.workspace.openTextDocument(this.uri);
     } catch {
-      return this.draw({ graph: this.good ?? { parts: [], lines: [], sharedDimensions: 0 }, findings: {}, stale: true, note: 'The file cannot be read' });
+      return this.draw({ ...(this.good ?? EMPTY), findings: {}, stale: true, note: 'The file cannot be read' });
     }
-    const { model, graph } = this.graphOf(document);
+    const { model, shown: read } = this.graphOf(document);
+    const { graph } = read;
     const broken = model.errors.length > 0;
-    if (!broken) this.good = graph.parts.length > 0 ? graph : undefined;
+    if (!broken) this.good = graph.parts.length > 0 ? read : undefined;
     const stale = broken && this.good !== undefined;
-    const shown = stale ? this.good! : graph;
+    const shown = stale ? this.good! : read;
     const line = broken ? document.positionAt(model.errors[0].start).line + 1 : 0;
     const note = stale
       ? `XML error in line ${line}: this is the last graph before it`
@@ -208,7 +219,7 @@ class GraphPanel {
         : graph.parts.length === 0
           ? 'The file has no calculation scenario with a data source or a node'
           : undefined;
-    const drawn = this.draw({ graph: shown, findings: this.findings(document, graph, shown), stale, ...(note ? { note } : {}) });
+    const drawn = this.draw({ ...shown, findings: this.findings(document, graph, shown.graph), stale, ...(note ? { note } : {}) });
     const editor = this.editor();
     if (editor) this.followCursor(editor);
     return drawn;
@@ -246,7 +257,7 @@ class GraphPanel {
   private followCursor(editor: vscode.TextEditor): void {
     const { document, selection } = editor;
     if (!this.ready || !this.panel.visible || (this.timer && this.read?.version !== document.version)) return;
-    const id = partAt(this.graphOf(document).graph, document.offsetAt(selection.active))?.id;
+    const id = partAt(this.graphOf(document).shown.graph, document.offsetAt(selection.active))?.id;
     if (id === this.current) return;
     this.current = id;
     this.post({ type: 'current', ...(id !== undefined ? { id } : {}) });
@@ -264,14 +275,14 @@ class GraphPanel {
   }
 
   /**
-   * Selects the XML element of a part or a line in the text editor (§7.1), with the cursor at its start, so that its
+   * Selects the XML element of a part, a line or an entry of the details in the text editor (§7.1, §9.3), with the cursor at its start, so that its
    * first line shows and the cursor is in it. `preview`: the graph keeps the focus.
    */
   private async reveal(id: string, preview: boolean): Promise<void> {
     try {
       const document = await vscode.workspace.openTextDocument(this.uri);
-      const { graph } = this.graphOf(document);
-      const target = graph.parts.find((p) => p.id === id) ?? graph.lines.find((l) => l.id === id);
+      const { graph, details } = this.graphOf(document).shown;
+      const target = [...graph.parts, ...graph.lines, ...Object.values(details.parts).flatMap((sections) => sections.flatMap((s) => s.entries))].find((x) => x.id === id);
       // a faded graph can show a part that the text no longer has
       if (!target) return;
       const editor = await vscode.window.showTextDocument(document, { viewColumn: this.editorColumn(), preserveFocus: preview, preview: false });

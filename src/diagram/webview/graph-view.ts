@@ -1,12 +1,14 @@
 /**
- * The calculation view graph webview (docs/specs/diagnostics/calculation-view-graph.md §5 – §7): lays the graph out in
- * a worker with the layout script of the database diagram, draws it as SVG, and posts what the user opens to the
- * extension. Runs in the webview, not in Node.js: it imports types only, and the page defines `exports` for the module
+ * The calculation view graph webview (docs/specs/diagnostics/calculation-view-graph.md §5 – §10): lays the graph out in
+ * a worker with the layout script of the database diagram, draws it as SVG, lists what a part
+ * contains and the lineage of a column beside it, and posts what the user opens to the extension. Runs in the webview, not in Node.js: it imports types only, and the page defines `exports` for the module
  * marker that the compiler writes.
  */
+import type { CalculationViewDetails, DetailEntry } from '../calculation-view-details';
 import type { CalculationViewGraph, GraphFinding, GraphLine, GraphPart } from '../calculation-view-graph';
 import type { FromGraphView, ToGraphView } from '../graph-protocol';
 import type { LayoutInput, LayoutModule, LayoutResult, Point, ViewTransform } from '../layout';
+import type { Lineage } from '../lineage';
 
 (() => {
   /** What survives the webview being hidden and shown again. */
@@ -14,6 +16,11 @@ import type { LayoutInput, LayoutModule, LayoutResult, Point, ViewTransform } fr
     readonly view?: ViewTransform;
     /** The user zoomed or panned: an update keeps the view instead of fitting the graph again (§6.3). */
     readonly moved?: boolean;
+    /** The details panel is hidden. */
+    readonly hidden?: boolean;
+    /** The part in the details, and the column whose lineage shows. */
+    readonly shown?: string;
+    readonly traced?: string;
   }
   interface Box {
     readonly part: GraphPart;
@@ -46,20 +53,36 @@ import type { LayoutInput, LayoutModule, LayoutResult, Point, ViewTransform } fr
   const edgeLayer = $<SVGGElement>('edges');
   const nodeLayer = $<SVGGElement>('nodes');
   const status = $<HTMLDivElement>('status');
+  const side = $<HTMLElement>('side');
+  const toggle = $<HTMLButtonElement>('toggle-details');
+  const detailsBox = $<HTMLDivElement>('details');
+  const lineageBox = $<HTMLElement>('lineage');
+  const lineageTitle = $<HTMLElement>('lineage-title');
+  const lineageSummary = $<HTMLElement>('lineage-summary');
+  const lineagePath = $<HTMLDivElement>('lineage-path');
 
   const saved = vscode.getState() ?? {};
   let view: ViewTransform = saved.view ?? { x: 0, y: 0, k: 1 };
   let moved = saved.moved ?? false;
   let graph: CalculationViewGraph | undefined;
+  let details: CalculationViewDetails = { parts: {}, columns: {} };
   let boxes = new Map<string, Box>();
   let layout: LayoutResult | undefined;
   let seq = 0;
   let focusedId: string | undefined;
   /** The part at the cursor of the text editor. */
   let currentId: string | undefined;
+  let panelOpen = !saved.hidden;
+  /** The part that the details panel shows (§9.1). */
+  let shownId = saved.shown;
+  /** The column whose lineage shows, and its path (§10). */
+  let tracedId = saved.traced;
+  let lineage: Lineage | undefined;
   /** The box to bring into view after the next layout. */
   let revealNext: string | undefined;
 
+  const saveState = (): void =>
+    vscode.setState({ view, moved, ...(panelOpen ? {} : { hidden: true }), ...(shownId !== undefined ? { shown: shownId } : {}), ...(tracedId !== undefined ? { traced: tracedId } : {}) });
   const post = (m: FromGraphView): void => vscode.postMessage(m);
   const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -138,7 +161,11 @@ import type { LayoutInput, LayoutModule, LayoutResult, Point, ViewTransform } fr
   function show(m: Extract<ToGraphView, { type: 'graph' }>): void {
     graph = m.graph;
     boxes = new Map(m.graph.parts.map((p) => [p.id, boxOf(p, m.findings[p.id] ?? [])]));
+    details = m.details;
     svg.classList.toggle('stale', m.stale);
+    side.classList.toggle('stale', m.stale);
+    showDetails();
+    follow(tracedId);
     showStatus(summary(m), (m.findings[''] ?? []).map((f) => f.text).join('\n'));
     void runLayout({
       seq: ++seq,
@@ -187,30 +214,36 @@ import type { LayoutInput, LayoutModule, LayoutResult, Point, ViewTransform } fr
   };
 
   function drawLine(line: GraphLine, points: readonly Point[]): void {
-    const g = el('g', { class: `edge rel-read${line.uncertain ? ' uncertain' : ''}`, 'data-line': line.id }, edgeLayer);
+    const g = el('g', { class: `edge rel-read${line.uncertain ? ' uncertain' : ''}${lineage?.lines.includes(line.id) ? ' traced' : ''}`, 'data-line': line.id }, edgeLayer);
     el('title', {}, g).textContent = line.title;
     const d = legsPath(points);
     el('path', { class: 'edge-hit', d }, g);
     el('path', { class: 'edge-line', d, 'marker-end': 'url(#end-read)' }, g);
   }
 
-  function drawBox({ part, width, findings, mark }: Box, center: Point): void {
+  /** The parts that the path of the lineage touches: also one that it ends in without a column (§10.1). */
+  const onPath = (): ReadonlySet<string> => new Set([...(lineage?.parts.map((p) => p.part) ?? []), ...(graph?.lines.filter((l) => lineage?.lines.includes(l.id)).flatMap((l) => [l.from, l.to]) ?? [])]);
+
+  function drawBox({ part, width, findings, mark }: Box, center: Point, traced: boolean): void {
+    // the columns of the path take the place of the detail
+    const columns = lineage?.parts.find((p) => p.part === part.id)?.columns.map((c) => details.columns[c].name).join(', ');
+    const path = columns && `Lineage of ${details.columns[tracedId!].name}: ${columns}`;
     const g = el(
       'g',
-      { class: `node kind-${part.kind}`, transform: `translate(${center.x - width / 2},${center.y - HEIGHT / 2})`, tabindex: 0, role: 'group', 'data-id': part.id },
+      { class: `node kind-${part.kind}${traced ? ' traced' : ''}`, transform: `translate(${center.x - width / 2},${center.y - HEIGHT / 2})`, tabindex: 0, role: 'group', 'data-id': part.id },
       nodeLayer
     );
     const reads = graph!.lines.filter((l) => l.to === part.id).map((l) => boxes.get(l.from)?.part.label ?? '');
-    g.setAttribute('aria-label', [part.label, part.detail, ...(reads.length > 0 ? [`reads ${reads.join(', ')}`] : []), ...findings.map((f) => `${f.severity}: ${f.text}`)].join(', '));
+    g.setAttribute('aria-label', [part.label, part.detail, ...(reads.length > 0 ? [`reads ${reads.join(', ')}`] : []), ...(path ? [path] : []), ...findings.map((f) => `${f.severity}: ${f.text}`)].join(', '));
     // the messages show on the whole box
-    el('title', {}, g).textContent = [part.title, ...findings.map((f) => `${SIGNS[f.severity]} ${f.text}`)].join('\n');
+    el('title', {}, g).textContent = [part.title, ...(path ? [path] : []), ...findings.map((f) => `${SIGNS[f.severity]} ${f.text}`)].join('\n');
     el('rect', { class: 'node-body', width, height: HEIGHT, rx: 4 }, g);
     el('path', { class: 'node-stripe', d: `M0,4 a4,4 0 0 1 4,-4 h${width - 8} a4,4 0 0 1 4,4 v0 h-${width} z` }, g);
     const header = el('g', { class: 'node-header' }, g);
     el('rect', { class: 'hit', width, height: HEIGHT }, header);
     const room = width - 2 * PAD;
     text(cut(part.label, fonts.title, room - (mark ? mark.width + 8 : 0)), { class: 'node-title', x: PAD, y: 20 }, header);
-    text(cut(part.detail, fonts.detail, room), { class: 'node-detail', x: PAD, y: 35 }, header);
+    text(cut(columns || part.detail, fonts.detail, room), { class: columns ? 'node-detail node-columns' : 'node-detail', x: PAD, y: 35 }, header);
     if (mark) {
       const badge = el('g', { class: `finding ${mark.severity}`, transform: `translate(${width - mark.width - 6},8)` }, header);
       el('rect', { width: mark.width, height: 16, rx: 3 }, badge);
@@ -224,18 +257,24 @@ import type { LayoutInput, LayoutModule, LayoutResult, Point, ViewTransform } fr
     if (result.seq !== seq || !graph) return;
     layout = result;
     if (!moved) view = fittedView(layout, panelSize());
-    const refocus = focusedId !== undefined && document.activeElement?.getAttribute('data-id') === focusedId;
-    edgeLayer.replaceChildren();
-    nodeLayer.replaceChildren();
-    for (const line of graph.lines) {
-      const route = result.edges[line.id];
-      if (route) drawLine(line, route.points);
-    }
-    for (const [id, box] of boxes) if (result.nodes[id]) drawBox(box, result.nodes[id]);
-    showCurrent();
+    drawGraph();
     applyView();
     if (revealNext) reveal(revealNext);
     revealNext = undefined;
+  }
+  function drawGraph(): void {
+    if (!layout || !graph) return;
+    const refocus = focusedId !== undefined && document.activeElement?.getAttribute('data-id') === focusedId;
+    edgeLayer.replaceChildren();
+    nodeLayer.replaceChildren();
+    svg.classList.toggle('tracing', lineage !== undefined);
+    for (const line of graph.lines) {
+      const route = layout.edges[line.id];
+      if (route) drawLine(line, route.points);
+    }
+    const path = onPath();
+    for (const [id, box] of boxes) if (layout.nodes[id]) drawBox(box, layout.nodes[id], path.has(id));
+    showCurrent();
     if (refocus) (nodeElement(focusedId!) ?? canvas).focus({ preventScroll: true });
   }
 
@@ -250,13 +289,191 @@ import type { LayoutInput, LayoutModule, LayoutResult, Point, ViewTransform } fr
   }
 
   // -------------------------------------------------------------------------
+  // the details of a part, and the lineage of a column (§9, §10)
+  // -------------------------------------------------------------------------
+
+  const html = (tag: string, cls: string, parent: Element, content?: string): HTMLElement => {
+    const e = document.createElement(tag);
+    if (cls) e.setAttribute('class', cls);
+    if (content !== undefined) e.textContent = content;
+    parent.appendChild(e);
+    return e;
+  };
+  const rows = (): Element[] => [...side.querySelectorAll('.entry')];
+  const focusedRow = (within: string): Element | undefined => {
+    const e = document.activeElement;
+    return e?.closest(within) ? e : undefined;
+  };
+  const focus = (e: Element | null | undefined): void => (e as HTMLElement | null | undefined)?.focus({ preventScroll: true });
+
+  function drawEntry({ id, label, detail, code, problem }: Pick<DetailEntry, 'id' | 'label' | 'detail' | 'code' | 'problem'>, parent: Element): void {
+    const row = html('button', 'entry', html('li', '', parent));
+    row.setAttribute('type', 'button');
+    row.setAttribute('data-entry', id);
+    row.setAttribute('tabindex', '-1');
+    const reasons = problem?.split('\n') ?? [];
+    row.setAttribute('aria-label', [label, detail, code, ...reasons.map((r) => `warning: ${r}`)].filter(Boolean).join(', '));
+    if (label || detail) {
+      const head = html('span', 'entry-head', row);
+      if (problem) html('span', 'entry-mark', head, '!');
+      if (label) html('span', 'entry-label', head, label);
+      if (detail) html('span', 'entry-detail', head, detail);
+    }
+    if (code !== undefined) html('code', 'entry-code', row, code);
+    for (const r of reasons) html('span', 'entry-problem', row, r);
+  }
+
+  /** One entry of the panel is a stop of the Tab key: `at`, or the first one. */
+  function setStop(at?: Element): void {
+    const all = rows();
+    const stop = at ?? all.find((r) => r.getAttribute('tabindex') === '0') ?? all[0];
+    for (const r of all) r.setAttribute('tabindex', r === stop ? '0' : '-1');
+  }
+
+  /** Marks the selected column and the others of its path where the details list them. */
+  function markEntries(): void {
+    const path = new Set(lineage?.parts.flatMap((p) => p.columns));
+    for (const row of detailsBox.querySelectorAll('.entry')) {
+      const id = row.getAttribute('data-entry')!;
+      row.classList.toggle('traced', path.has(id));
+      if (id === tracedId) row.setAttribute('aria-current', 'true');
+      else row.removeAttribute('aria-current');
+    }
+  }
+
+  /** Fills the panel with the part `shownId`; without it with the semantics node, or the first part (§9.1). */
+  function showDetails(): void {
+    const part = graph?.parts.find((p) => p.id === shownId) ?? graph?.parts.find((p) => p.kind === 'semantics') ?? graph?.parts[0];
+    const focused = focusedRow('#details')?.getAttribute('data-entry');
+    const top = part?.id === shownId ? detailsBox.scrollTop : 0;
+    shownId = part?.id;
+    detailsBox.replaceChildren();
+    if (part) {
+      html('h2', '', detailsBox, part.label);
+      html('p', 'about', detailsBox, part.detail);
+      const sections = details.parts[part.id] ?? [];
+      for (const { title, entries, note } of sections) {
+        html('h3', '', detailsBox, entries.length > 0 ? `${title} (${entries.length})` : title);
+        if (note) html('p', 'note', detailsBox, note);
+        const list = html('ul', '', detailsBox);
+        for (const e of entries) drawEntry(e, list);
+      }
+      if (sections.length === 0) html('p', 'note', detailsBox, 'The file states nothing more about it.');
+    }
+    detailsBox.scrollTop = top;
+    markEntries();
+    setStop();
+    // the entry that had the focus may be one of another part
+    if (focused) focus(rowOf(focused) ?? rows()[0] ?? canvas);
+  }
+  const rowOf = (id: string): Element | null => detailsBox.querySelector(`[data-entry="${CSS.escape(id)}"]`);
+
+  function showPart(id: string): void {
+    if (id === shownId || !boxes.has(id)) return;
+    shownId = id;
+    detailsBox.scrollTop = 0;
+    showDetails();
+    saveState();
+  }
+
+  /** Follows the column `id` down to its sources, or closes the lineage (§10). The caller draws the graph again. */
+  function follow(id: string | undefined): void {
+    const closing = focusedRow('#lineage');
+    lineage = id === undefined ? undefined : layoutModule?.traceColumn(details.columns, id);
+    tracedId = lineage && id;
+    lineageBox.hidden = !lineage;
+    lineagePath.replaceChildren();
+    if (lineage) {
+      const kindOf = new Map(graph!.parts.map((p) => [p.id, p]));
+      const sources = lineage.parts.filter((p) => kindOf.get(p.part)?.kind === 'source');
+      const columns = sources.reduce((n, p) => n + p.columns.length, 0);
+      lineageTitle.textContent = `Lineage of ${details.columns[tracedId!].name}`;
+      lineageSummary.textContent = columns > 0 ? `From ${plural(columns, 'column')} of ${plural(sources.length, 'data source')}` : 'From no column of a data source';
+      for (const { part, columns: ids } of lineage.parts) {
+        html('h3', '', lineagePath, kindOf.get(part)?.label);
+        const list = html('ul', '', lineagePath);
+        for (const c of ids) {
+          const { name, code, ends } = details.columns[c];
+          drawEntry({ id: c, label: name, ...(code !== undefined ? { code } : {}) }, list);
+          for (const { text: reason, problem } of ends) html('li', problem ? 'end entry-problem' : 'end', list, problem ? `! ${reason}` : reason);
+        }
+      }
+      if (lineage.cycle) html('p', 'end entry-problem', lineagePath, '! The path comes back to itself.');
+    }
+    markEntries();
+    setStop();
+    if (closing && !lineage) focus(rows()[0] ?? canvas);
+    saveState();
+  }
+  function trace(id: string | undefined): void {
+    if (id === tracedId) return;
+    follow(id);
+    if (layout?.seq === seq) drawGraph();
+    // the lineage takes room from the details
+    if (id !== undefined) rowOf(id)?.scrollIntoView({ block: 'nearest' });
+  }
+
+  /** Selects the element of an entry; one of the details that is a column of a node also shows its lineage. */
+  function openEntry(row: Element, preview: boolean): void {
+    const id = row.getAttribute('data-entry')!;
+    const column = Object.hasOwn(details.columns, id) ? details.columns[id] : undefined;
+    if (column && row.closest('#details') && graph?.parts.find((p) => p.id === column.part)?.kind !== 'source') trace(id);
+    post({ type: 'open', id, preview });
+  }
+
+  function showPanel(open: boolean): void {
+    panelOpen = open;
+    side.hidden = !open;
+    toggle.setAttribute('aria-pressed', String(open));
+    saveState();
+  }
+  toggle.addEventListener('click', () => showPanel(!panelOpen));
+  $('lineage-close').addEventListener('click', () => trace(undefined));
+
+  /** The entry of the first click: the second one of a double-click can meet another entry, as the panel has changed. */
+  let clicked: string | undefined;
+  side.addEventListener('click', (e) => {
+    if (e.detail > 1) return;
+    const row = (e.target as Element).closest('.entry');
+    clicked = row?.getAttribute('data-entry') ?? undefined;
+    if (row) openEntry(row, true);
+  });
+  side.addEventListener('dblclick', () => {
+    if (clicked !== undefined) post({ type: 'open', id: clicked, preview: false });
+  });
+  side.addEventListener('focusin', (e) => {
+    const row = (e.target as Element).closest('.entry');
+    if (row) setStop(row);
+  });
+  side.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const row = (e.target as Element).closest('.entry');
+    const all = rows();
+    const at = row ? all.indexOf(row) : -1;
+    const moves: Record<string, number> = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: all.length - 1 };
+    if (row && Object.hasOwn(moves, e.key)) {
+      const next = all[moves[e.key]];
+      focus(next);
+      next?.scrollIntoView({ block: 'nearest' });
+    } else if (row && (e.key === 'Enter' || e.key === ' ')) openEntry(row, e.key === ' ');
+    else if (e.key === 'Escape') leave();
+    else return;
+    e.preventDefault();
+  });
+  /** `Escape`: closes the lineage, and then goes back from the panel to the graph (§10.3). */
+  function leave(): void {
+    if (tracedId !== undefined) trace(undefined);
+    else if (document.activeElement?.closest('#side')) focus((shownId !== undefined && nodeElement(shownId)) || canvas);
+  }
+
+  // -------------------------------------------------------------------------
   // zoom, pan, fit (§6.3)
   // -------------------------------------------------------------------------
 
   const panelSize = (): { width: number; height: number } => ({ width: canvas.clientWidth, height: canvas.clientHeight });
   function applyView(): void {
     viewport.setAttribute('transform', `translate(${view.x},${view.y}) scale(${view.k})`);
-    vscode.setState({ view, moved });
+    saveState();
   }
   function fit(): void {
     moved = false;
@@ -339,8 +556,11 @@ import type { LayoutInput, LayoutModule, LayoutResult, Point, ViewTransform } fr
 
   const openAt = (e: Event, preview: boolean): void => {
     const target = e.target as Element;
-    const id = target.closest('.node')?.getAttribute('data-id') ?? target.closest('.edge')?.getAttribute('data-line');
-    if (id && !dragged) post({ type: 'open', id, preview });
+    const box = target.closest('.node')?.getAttribute('data-id');
+    const id = box ?? target.closest('.edge')?.getAttribute('data-line');
+    if (!id || dragged) return;
+    if (box) showPart(box);
+    post({ type: 'open', id, preview });
   };
   canvas.addEventListener('click', (e) => {
     // the second click of a double-click, which opens, shows nothing again
@@ -367,7 +587,14 @@ import type { LayoutInput, LayoutModule, LayoutResult, Point, ViewTransform } fr
       const first = currentId !== undefined && boxes.has(currentId) ? currentId : (graph?.parts.find((p) => p.kind === 'semantics') ?? graph?.parts[0])?.id;
       const next = id ? nearestBox(layout?.nodes ?? {}, id, ...arrows[e.key]) : first;
       if (next) nodeElement(next)?.focus({ preventScroll: true });
-    } else if ((e.key === 'Enter' || e.key === ' ') && id) post({ type: 'open', id, preview: e.key === ' ' });
+    } else if ((e.key === 'Enter' || e.key === ' ') && id) {
+      showPart(id);
+      post({ type: 'open', id, preview: e.key === ' ' });
+    } else if (e.key === 'd' || e.key === 'D') {
+      showPanel(true);
+      if (id) showPart(id);
+      focus(detailsBox.querySelector('.entry') ?? detailsBox);
+    } else if (e.key === 'Escape') leave();
     else if (e.key === '+' || e.key === '=') zoomBy(1.2);
     else if (e.key === '-') zoomBy(1 / 1.2);
     else if (e.key === '0') fit();
@@ -388,10 +615,12 @@ import type { LayoutInput, LayoutModule, LayoutResult, Point, ViewTransform } fr
     if (m.id === currentId) return;
     currentId = m.id;
     showCurrent();
+    if (m.id !== undefined) showPart(m.id);
     // a box that is not drawn yet comes into view with its layout
     if (m.id !== undefined && layout?.seq === seq) reveal(m.id);
     else revealNext = m.id;
   });
 
+  showPanel(panelOpen);
   post({ type: 'ready' });
 })();

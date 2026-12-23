@@ -23,7 +23,7 @@ const child = (node: XmlElementNode, tagName: string): XmlElementNode | undefine
 const textOf = (text: string, node: XmlElementNode | undefined): string => (node ? xmlTextOf(text, node).text : '');
 
 /** `NVARCHAR(10)`, `DECIMAL(15, 2)`; `''` when the element states no type. The modelers also write `length="0"` and `scale="NaN"`. */
-function typeOf(node: XmlElementNode): string {
+export function typeOf(node: XmlElementNode): string {
   const typed = node.attrMap.has('datatype') ? node : child(node, 'keyCalculation');
   const value = (name: string): string => typed?.attrMap.get(name)?.value ?? '';
   const type = value('datatype');
@@ -32,7 +32,7 @@ function typeOf(node: XmlElementNode): string {
 }
 
 /** The `<variable>` elements below `node`; one whose tag is not closed holds those after it. */
-const variablesIn = (node: XmlElementNode): XmlElementNode[] => node.children.flatMap((c) => [...(c.tagName === 'variable' ? [c] : []), ...variablesIn(c)]);
+export const variablesIn = (node: XmlElementNode): XmlElementNode[] => node.children.flatMap((c) => [...(c.tagName === 'variable' ? [c] : []), ...variablesIn(c)]);
 
 /** The default value of an input parameter: a constant comes before an expression (calculationview-schema.md §7.2). */
 function defaultOf(text: string, properties: XmlElementNode): IndexedInputParameter['defaultValue'] {
@@ -51,6 +51,25 @@ function derivationOf(text: string, properties: XmlElementNode): string | undefi
   return (rule && decodeXmlEntities(textOf(text, child(rule, 'resourceUri')))) || undefined;
 }
 
+/** What a `<variable>` states; `undefined` for one without an `id`. */
+export function inputParameterOf(text: string, node: XmlElementNode): IndexedInputParameter | undefined {
+  const id = node.attrMap.get('id');
+  if (!id?.value) return undefined;
+  const properties = child(node, 'variableProperties');
+  const defaultValue = properties && defaultOf(text, properties);
+  const derivedFrom = properties && derivationOf(text, properties);
+  return {
+    name: id.value,
+    type: properties ? typeOf(properties) : '',
+    mandatory: properties?.attrMap.get('mandatory')?.value === 'true',
+    ...(properties && child(properties, 'selection')?.attrMap.get('multiLine')?.value === 'true' ? { multiple: true } : {}),
+    ...(defaultValue ? { defaultValue } : {}),
+    ...(derivedFrom ? { derivedFrom } : {}),
+    nameStart: id.valueStart + 1,
+    nameEnd: id.valueEnd - 1,
+  };
+}
+
 /** The input parameters of the view, without its other variables, which the engine does not know. */
 function inputParametersOf(text: string, root: XmlElementNode): IndexedInputParameter[] {
   const seen = new Set<string>();
@@ -58,24 +77,10 @@ function inputParametersOf(text: string, root: XmlElementNode): IndexedInputPara
     .filter((c) => c.tagName === 'localVariables')
     .flatMap(variablesIn)
     .flatMap((node): IndexedInputParameter[] => {
-      const id = node.attrMap.get('id');
-      if (!id?.value || node.attrMap.get('parameter')?.value !== 'true' || seen.has(id.value)) return [];
-      seen.add(id.value);
-      const properties = child(node, 'variableProperties');
-      const defaultValue = properties && defaultOf(text, properties);
-      const derivedFrom = properties && derivationOf(text, properties);
-      return [
-        {
-          name: id.value,
-          type: properties ? typeOf(properties) : '',
-          mandatory: properties?.attrMap.get('mandatory')?.value === 'true',
-          ...(properties && child(properties, 'selection')?.attrMap.get('multiLine')?.value === 'true' ? { multiple: true } : {}),
-          ...(defaultValue ? { defaultValue } : {}),
-          ...(derivedFrom ? { derivedFrom } : {}),
-          nameStart: id.valueStart + 1,
-          nameEnd: id.valueEnd - 1,
-        },
-      ];
+      const parameter = node.attrMap.get('parameter')?.value === 'true' ? inputParameterOf(text, node) : undefined;
+      if (!parameter || seen.has(parameter.name)) return [];
+      seen.add(parameter.name);
+      return [parameter];
     });
 }
 

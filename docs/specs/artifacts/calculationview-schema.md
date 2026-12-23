@@ -465,7 +465,7 @@ Columns and their mappings (§9), and the shapes of the modeler that are no plac
 >
 > **Code:** `src/analyzer/calculationview-columns.ts`, pure, built on the model of §8.
 
-`readCalculationViewColumns(text, view)` gives the columns of every node and of the semantics node, each with what it reads one step below. `originsOf(column)` follows these reads down to the data sources. The workspace index takes the types of the columns from it (`diagnostics/workspace-index.md` §2.11). No rule reads the model: it changes no finding.
+`readCalculationViewColumns(text, view)` gives the columns of every node and of the semantics node, each with what it reads one step below. `originsOf(column)` follows these reads down to the data sources. The workspace index takes the types of the columns from it (`diagnostics/workspace-index.md` §2.11), and the graph its details and lineage (`diagnostics/calculation-view-graph.md` §9, §10). No rule reads the model: it changes no finding.
 
 ### 9.1 Columns
 
@@ -504,7 +504,7 @@ A read is one of:
 | `column` | a column of the model |
 | `source` | a column of a data source, by name. Whether the object has it is a question for the workspace index |
 | `constant` | the value of a constant mapping, `null` for a null value |
-| `unknown` | the path ends here, with a `reason` (§9.5) |
+| `unknown` | the path ends here, with a `reason` (§9.5), and the `name` of the column that was looked for, if there is one |
 
 Every read has the element that states it: the mapping, the expression, or the column itself when nothing is written.
 
@@ -606,3 +606,56 @@ A graphical modeler keeps where it drew the parts of a view in the file. The SAP
 The model (§8) reads the first three rows into `place` of a data source, a node and the semantics node. The first shape of a box counts; one without two finite numbers gives no place. It keeps no size.
 
 **Tests:** `test/calculationview-model.test.ts`: places of nodes, the semantics node and a data source; shapes of a join editor with the names of nodes; a repeated shape, and one with a missing or invalid number; a file without the block.
+
+---
+
+## 11. Settings of Nodes, Filters and Variables `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+
+> Source: SAP HANA Cloud, SAP HANA Database Modeling Guide for SAP Business Application Studio, "Create Rank Nodes", "Create Window Function Nodes", "Create Counters", "Create Restricted Columns"
+> Source: SAP-samples/hana-cloud-learning @ 5777313d3045 (GitHub): the join, rank, window function and filter elements of its `.hdbcalculationview` files
+> Source: SAP-samples/hana-shine-xsa @ 0cfd539e629e (GitHub): the counters and variables of its `.hdbcalculationview` files
+> Source: SAP-archive/cloud-hana-shine-sp8 @ 1faebe9000f8 (GitHub): the filter of a column in its `.calculationview` files
+> Source: SAP-archive/xsk @ d74d0127dafb (GitHub): the text joins of its `.hdbcalculationview` and `.calculationview` files
+>
+> **Code:** `src/analyzer/calculationview-settings.ts`, pure, built on the models of §8 and §9.
+
+What a node, a column or the view states beside columns and inputs. The reader is for display: it gives each setting as the file writes it, with its range, and decides nothing. The performance rules keep their own reading (`diagnostics/performance-rules.md` §6.1, which has the attributes of a join).
+
+### 11.1 Node
+
+`settingsOf(text, element)` reads a `<calculationView>`, or `<logicalModel>` for its filter.
+
+<!-- wording: facts -->
+| Setting | Read from | Values seen |
+| :--- | :--- | :--- |
+| `joinType` | attribute of the node | `inner`, `leftOuter`, `rightOuter`, `referential`, `semi`, `textTable` (text join); `fullOuter` in `logicalJoin/properties` |
+| `cardinality` | attribute | `C1_1`, `C1_N`, `CN_1`, `CN_N` |
+| `languageColumn` | attribute, of a text join | `LANGUAGE` |
+| `optimizeJoinColumns`, `dynamic` | attributes | `true`, `false` |
+| `joinAttributes` | `joinAttribute/@name`, in file order | columns of the node |
+| `joinExpression` | text of `joinExpression`, in `Calculation:NonEquiJoinView` | `"P"."LOW" <= "Q"."VALUE"`: the inputs qualify the columns |
+| `filters` | text of `filter`; `viewAttributes/viewAttribute/filter` | an expression over the columns of the node; for one column, a value (below) |
+| `partitionBy` | `rankingFilter/partitionViewAttributeName/@id`, `partitionAttributes/partitionAttribute` | columns of the node |
+| `orderBy` | `rankingFilter/order/@byViewAttributeName`, `orderAttributes/orderAttribute`, each with `direction` | `ASC`, `DESC` |
+| `threshold` | `rankingFilter/rankThreshold`: `value`, or `allValues="true"` | a number |
+
+- **Filter of a column:** a `filter` with `xsi:type="AccessControl:SingleValueFilter"`, `including="true"` and a `value`, which can be a parameter: `$$IP_YEAR$$`. `including="false"` excludes the value. No other type is in the samples, so one is given as its type and attributes.
+- **Empty text:** an element without a text, and an attribute without a value, state nothing.
+
+### 11.2 Expression of a column
+
+`expressionOf(text, column)` gives the text behind a `calculated` or `restricted` column of §9:
+
+| Column | Text |
+| :--- | :--- |
+| Calculated column, calculated measure | `formula` |
+| Counter: `calculatedMeasureType="counter"` | none: its `formula` is `1`. `countedBy` gives the columns of `exceptionAggregation/attribute` |
+| Window function | the function with its arguments: `LAG("AMOUNT", 1)` |
+| Rank column | none |
+| Restricted column or measure | `restrictionExpression`; without one, each `restriction/filter` as a column filter (§11.1) with its `attributeName`, joined by `logicalOperator` |
+
+### 11.3 Variables
+
+`variablesOf(text, root)` gives every `<variable>` of `<localVariables>` with its kind (§7.1) and what §7.2 states about it. A variable that is no parameter also has the attributes that it filters: those of `<logicalModel>` with its `id` in `attribute/localVariable`, which is written with or without a leading `#`.
+
+**Tests:** `test/calculationview-settings.test.ts`: each setting and its range; a text join; both kinds of filter, and an unknown type; both forms of window functions; counters; restrictions by expression and by filter; the three kinds of variables; empty and missing values; XML cut at every offset.

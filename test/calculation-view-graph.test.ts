@@ -408,6 +408,9 @@ test('page: a strict policy, its styles and scripts in order, and every file it 
     ` nonce="N0NCE" src="https://ext.example/${GRAPH_VIEW_PATH}"`,
   ]);
   assert.doesNotMatch(html, / style=| on\w+=/);
+  // the details panel is after the graph, for the Tab key, and starts without a lineage
+  assert.ok(html.indexOf('<div id="canvas"') < html.indexOf('<aside id="side"'));
+  assert.match(html, /<section id="lineage"[^>]* hidden>/);
   for (const button of html.matchAll(/<button ([^>]*)>/g)) assert.match(button[1], /aria-label="[^"]+" title="[^"]+"/);
 
   const allow = fs.readFileSync(path.join(REPO_ROOT, '.vscodeignore'), 'utf8').split(/\r?\n/);

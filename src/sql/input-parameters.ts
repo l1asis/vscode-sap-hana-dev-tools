@@ -75,7 +75,7 @@ const quoted = (name: string, quote: string): string => `${quote}$$${name.split(
 const LANGUAGES: Readonly<Record<string, string>> = { SQL: 'SQL expression', COLUMN_ENGINE: 'column engine expression' };
 
 /** What the file states about a parameter: `mandatory, default 2026`. */
-function factsOf({ mandatory, defaultValue, derivedFrom, multiple }: IndexedInputParameter): string {
+export function factsOf({ mandatory, defaultValue, derivedFrom, multiple }: IndexedInputParameter): string {
   const expression = defaultValue?.expression;
   return [
     ...(mandatory ? ['mandatory'] : []),

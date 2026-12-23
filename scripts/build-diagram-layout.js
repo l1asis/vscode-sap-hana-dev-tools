@@ -23,9 +23,10 @@ const license = fs.readFileSync(path.join(CORE, 'LICENSE'), 'utf8').trim();
 const entry = `
 import { layered, pxProfile } from '@mermaid-js/core/layout';
 import { corners, fittedView, legsPath, nearestBox, zoomedView } from './src/diagram/drawing';
+import { traceColumn } from './src/diagram/lineage';
 import { anchoredView, boxFrames, columnPort, computeLayout, pickBoxes, startLayoutWorker, type EngineMetrics, type LayoutInput, type LayeredEngine, type LayoutModule } from './src/diagram/layout';
 const layout = (input: LayoutInput) => computeLayout(layered as unknown as LayeredEngine, input, pxProfile.engine as unknown as EngineMetrics);
-const module: LayoutModule = { layout, boxFrames, pickBoxes, anchoredView, columnPort, corners, legsPath, fittedView, zoomedView, nearestBox, startWorker: () => startLayoutWorker(layout) };
+const module: LayoutModule = { layout, boxFrames, pickBoxes, anchoredView, columnPort, corners, legsPath, fittedView, zoomedView, nearestBox, traceColumn, startWorker: () => startLayoutWorker(layout) };
 (globalThis as unknown as { databaseDiagramLayout: LayoutModule }).databaseDiagramLayout = module;
 `;
 

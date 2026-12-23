@@ -6,6 +6,7 @@
  * instead (docs/specs/diagnostics/database-diagram-file.md §6).
  */
 import type { corners, fittedView, legsPath, nearestBox, zoomedView } from './drawing';
+import type { traceColumn } from './lineage';
 import { Cells, GROUP_PAD, GROUP_TITLE, placeNewBoxes, routeArranged } from './route';
 import { layoutUpward } from './upward';
 
@@ -1050,6 +1051,8 @@ export interface LayoutModule {
   fittedView: typeof fittedView;
   zoomedView: typeof zoomedView;
   nearestBox: typeof nearestBox;
+  /** For the calculation view graph (`calculation-view-graph.md` §10.1). */
+  traceColumn: typeof traceColumn;
   /** Starts answering layout requests: called in the worker. */
   startWorker(): void;
 }

@@ -1,7 +1,7 @@
 /**
  * The compiled webview script of the calculation view graph, on a small stand-in for its page: what it draws, the marks
- * of findings, clicks, drags, keys, the cursor of the text editor, a faded graph, and the view across updates.
- * Spec: docs/specs/diagnostics/calculation-view-graph.md §5 – §7.
+ * of findings, clicks, drags, keys, the cursor of the text editor, a faded graph, the view across updates, the details
+ * panel and the lineage. Spec: docs/specs/diagnostics/calculation-view-graph.md §5 – §10.
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,6 +12,7 @@ import type { GraphPart } from '../src/diagram/calculation-view-graph';
 import type { FromGraphView, ToGraphView } from '../src/diagram/graph-protocol';
 import type { LayoutInput, LayoutResult } from '../src/diagram/layout';
 import { corners, fittedView, legsPath, nearestBox, zoomedView } from '../src/diagram/drawing';
+import { traceColumn } from '../src/diagram/lineage';
 import { REPO_ROOT } from './helpers/conformance';
 import { FakeElement } from './helpers/fake-page';
 
@@ -33,6 +34,7 @@ const MESSAGE: GraphMessage = {
     ],
     sharedDimensions: 0,
   },
+  details: { parts: {}, columns: {} },
   findings: {},
   stale: false,
 };
@@ -49,6 +51,10 @@ interface Page {
   readonly send: (m: ToGraphView) => Promise<void>;
   /** The box that has the focus. */
   readonly focused: () => string | null | undefined;
+  /** The entry of the details panel that has the focus. */
+  readonly focusedEntry: () => string | null | undefined;
+  /** What the page has saved. */
+  readonly state: () => unknown;
   readonly transform: () => string | null;
   readonly key: (key: string, init?: Record<string, unknown>) => boolean;
   readonly resize: (width: number, height: number) => void;
@@ -73,7 +79,7 @@ async function openPage(options: { state?: unknown; bundle?: boolean } = {}): Pr
     }
     return e;
   };
-  for (const [id, parent] of [['svg', 'canvas'], ['viewport', 'svg'], ['edges', 'viewport'], ['nodes', 'viewport']]) byId(parent).appendChild(byId(id));
+  for (const [id, parent] of [['svg', 'canvas'], ['viewport', 'svg'], ['edges', 'viewport'], ['nodes', 'viewport'], ['details', 'side'], ['lineage', 'side'], ['lineage-close', 'lineage'], ['lineage-path', 'lineage']]) byId(parent).appendChild(byId(id));
   const inputs: LayoutInput[] = [];
   const layout = (input: LayoutInput): LayoutResult => {
     inputs.push(input);
@@ -90,7 +96,7 @@ async function openPage(options: { state?: unknown; bundle?: boolean } = {}): Pr
   const document = {
     body: new FakeElement(),
     getElementById: byId,
-    createElement: () => new FakeElement(),
+    createElement: (tag: string) => create('', tag),
     createElementNS: create,
     get activeElement(): FakeElement | null {
       return active;
@@ -100,7 +106,7 @@ async function openPage(options: { state?: unknown; bundle?: boolean } = {}): Pr
     fs.readFileSync(SCRIPT, 'utf8'),
     {
       exports: {},
-      ...(options.bundle === false ? {} : { databaseDiagramLayout: { layout, corners, legsPath, fittedView, zoomedView, nearestBox } }),
+      ...(options.bundle === false ? {} : { databaseDiagramLayout: { layout, corners, legsPath, fittedView, zoomedView, nearestBox, traceColumn } }),
       acquireVsCodeApi: () => ({ postMessage: (m: FromGraphView) => posted.push(m), getState: () => state, setState: (s: unknown) => void (state = s) }),
       // no worker: the script lays the graph out on the page
       fetch: () => Promise.reject(new Error('offline')),
@@ -131,6 +137,8 @@ async function openPage(options: { state?: unknown; bundle?: boolean } = {}): Pr
       await settle();
     },
     focused: () => active?.getAttribute('data-id'),
+    focusedEntry: () => active?.getAttribute('data-entry'),
+    state: () => state,
     transform: () => byId('viewport').getAttribute('transform'),
     key: (key, init = {}) => (active ?? byId('canvas')).send('keydown', { key, ...init }).defaultPrevented,
     resize: (width, height) => {
@@ -336,7 +344,7 @@ test('graph view: the last graph before an XML error is faded, with the reason i
   assert.equal(page.byId('status').textContent, 'XML error in line 4: this is the last graph before it \u00b7 2 nodes, 1 data source');
   await page.send(MESSAGE);
   assert.equal(page.byId('svg').classList.contains('stale'), false);
-  await page.send({ type: 'graph', graph: { parts: [], lines: [], sharedDimensions: 0 }, findings: {}, stale: false, note: 'Nothing to show' });
+  await page.send({ type: 'graph', graph: { parts: [], lines: [], sharedDimensions: 0 }, details: { parts: {}, columns: {} }, findings: {}, stale: false, note: 'Nothing to show' });
   assert.equal(page.byId('nodes').children.length, 0);
   assert.equal(page.byId('status').textContent, 'Nothing to show');
 });
@@ -345,4 +353,203 @@ test('graph view: says so when the layout script did not load', async () => {
   const page = await openPage({ bundle: false });
   await page.send(MESSAGE);
   assert.equal(page.byId('status').textContent, 'The layout script did not load.');
+});
+
+// ---------------------------------------------------------------------------
+// the details panel and the lineage (§9, §10)
+// ---------------------------------------------------------------------------
+
+const range = { start: 0, end: 1 };
+/** `J.X` reads `P.X`, which reads `S.K` and ends once without a source; `J.C` is calculated from `J.X`. */
+const DETAILS: GraphMessage['details'] = {
+  parts: {
+    S: [{ title: 'Columns that the view reads', entries: [{ id: 'S/K', label: 'K', detail: 'read by P', ...range }] }],
+    P: [
+      { title: 'Filter', entries: [{ id: 'P/filter', label: '', code: '"X" > 0', ...range }] },
+      { title: 'Columns', entries: [{ id: 'P/X', label: 'X', problem: 'no mapping\nno expression', ...range }] },
+      { title: 'Input S', note: '1 column has no mapping: the same name in the input', entries: [] },
+    ],
+    J: [{ title: 'Columns', entries: [{ id: 'J/X', label: 'X', ...range }, { id: 'J/C', label: 'C', detail: 'calculated', code: '"X" + 1', ...range }] }],
+    X: [],
+    semantics: [{ title: 'Attributes', entries: [{ id: 'semantics/A', label: 'A', detail: 'from C', ...range }] }],
+  },
+  columns: {
+    'S/K': { part: 'S', name: 'K', reads: [], ends: [] },
+    'P/X': { part: 'P', name: 'X', reads: [{ column: 'S/K', lines: ['l1'] }], ends: [{ text: 'no mapping', problem: true, lines: [] }] },
+    'J/X': { part: 'J', name: 'X', reads: [{ column: 'P/X', lines: ['l2'] }], ends: [] },
+    'J/C': { part: 'J', name: 'C', code: '"X" + 1', reads: [{ column: 'J/X', lines: [] }], ends: [{ text: "'v' for the input X", lines: [] }] },
+    'semantics/A': { part: 'semantics', name: 'A', reads: [{ column: 'J/C', lines: ['l4'] }], ends: [] },
+  },
+};
+/** The texts of an element and of what is in it, from the top down. */
+const allTexts = (e: FakeElement): string[] => [e, ...e.querySelectorAll('*')].map((x) => x.textContent).filter(Boolean);
+const entry = (page: Page, id: string, within = 'details'): FakeElement => page.byId(within).querySelector(`[data-entry="${id}"]`)!;
+const click = (e: FakeElement): void => {
+  e.focus();
+  e.send('click', { detail: 1 });
+};
+const classed = (page: Page, cls: string): string[] =>
+  [...page.byId('nodes').children, ...page.byId('edges').children].filter((e) => e.classList.contains(cls)).map((e) => (e.getAttribute('data-id') ?? e.getAttribute('data-line'))!);
+
+test('details panel: starts with the semantics node and shows the part that is clicked, or that the cursor is in', async () => {
+  const page = await drawn({ details: DETAILS });
+  const panel = page.byId('details');
+  assert.deepEqual(allTexts(panel), ['semantics', 'output', 'Attributes (1)', 'A', 'from C']);
+  page.box('P').querySelector('.node-title')!.send('click', { detail: 1 });
+  assert.deepEqual(allTexts(panel), [
+    'P', 'projection', 'Filter (1)', '"X" > 0', 'Columns (1)', '!', 'X', 'no mapping', 'no expression', 'Input S', '1 column has no mapping: the same name in the input',
+  ]);
+  assert.equal(entry(page, 'P/X').getAttribute('aria-label'), 'X, warning: no mapping, warning: no expression');
+  await page.send({ type: 'current', id: 'J' });
+  assert.equal(allTexts(panel)[0], 'J');
+  // a cursor outside every part, and one in a part that the graph does not have, change nothing
+  await page.send({ type: 'current' });
+  await page.send({ type: 'current', id: 'NEW' });
+  assert.equal(allTexts(panel)[0], 'J');
+  page.box('X').querySelector('.node-title')!.send('click', { detail: 1 });
+  assert.deepEqual(allTexts(panel), ['X', 'not in the file', 'The file states nothing more about it.']);
+});
+
+test('details panel: a click on an entry shows its element, a double-click goes there, whatever is below the second click', async () => {
+  const page = await drawn({ details: DETAILS });
+  page.box('P').querySelector('.node-title')!.send('click', { detail: 1 });
+  page.posted.length = 0;
+  click(entry(page, 'P/filter'));
+  assert.deepEqual(plain(page.posted), [{ type: 'open', id: 'P/filter', preview: true }]);
+  assert.equal(page.byId('lineage').hidden, true, 'a filter has no lineage');
+  page.posted.length = 0;
+  entry(page, 'P/X').send('click', { detail: 1 });
+  entry(page, 'P/filter').send('click', { detail: 2 });
+  entry(page, 'P/filter').send('dblclick', { detail: 2 });
+  assert.deepEqual(plain(page.posted), [{ type: 'open', id: 'P/X', preview: true }, { type: 'open', id: 'P/X', preview: false }]);
+  // a click between the entries is none
+  page.posted.length = 0;
+  page.byId('details').send('click', { detail: 1 });
+  page.byId('details').send('dblclick', { detail: 2 });
+  assert.deepEqual(plain(page.posted), []);
+});
+
+test('lineage: a column shows its path in the graph and in the panel', async () => {
+  const page = await drawn({ details: DETAILS });
+  assert.deepEqual([classed(page, 'traced'), page.byId('svg').classList.contains('tracing')], [[], false]);
+  click(entry(page, 'semantics/A'));
+  assert.deepEqual(classed(page, 'traced'), ['S', 'P', 'J', 'semantics', 'l1', 'l2', 'l4']);
+  assert.ok(page.byId('svg').classList.contains('tracing'));
+  // the columns take the place of the detail; a box beside the path keeps its own
+  assert.deepEqual(textsOf(page.box('J')), ['J', 'C, X']);
+  assert.deepEqual(textsOf(page.box('X')), ['X', 'not in the file']);
+  assert.match(page.box('J').getAttribute('aria-label')!, /, Lineage of A: C, X$/);
+  assert.match(tooltipOf(page.box('J')), /\nLineage of A: C, X$/);
+
+  assert.equal(page.byId('lineage').hidden, false);
+  assert.equal(page.byId('lineage-title').textContent, 'Lineage of A');
+  assert.equal(page.byId('lineage-summary').textContent, 'From 1 column of 1 data source');
+  assert.deepEqual(allTexts(page.byId('lineage-path')), ['semantics', 'A', 'J', 'C', '"X" + 1', "'v' for the input X", 'X', 'P', 'X', '! no mapping', 'S', 'K']);
+  assert.equal(entry(page, 'semantics/A').getAttribute('aria-current'), 'true');
+
+  // an entry of the lineage shows its element, and the lineage stays when the details follow
+  page.posted.length = 0;
+  click(entry(page, 'P/X', 'lineage'));
+  assert.deepEqual(plain(page.posted), [{ type: 'open', id: 'P/X', preview: true }]);
+  await page.send({ type: 'current', id: 'P' });
+  assert.equal(allTexts(page.byId('details'))[0], 'P');
+  assert.ok(entry(page, 'P/X').classList.contains('traced'));
+  assert.equal(page.byId('lineage-title').textContent, 'Lineage of A');
+
+  page.byId('lineage-close').send('click');
+  assert.equal(page.byId('lineage').hidden, true);
+  assert.deepEqual(classed(page, 'traced'), []);
+  assert.deepEqual(textsOf(page.box('J')), ['J', 'join']);
+});
+
+test('lineage: a column of a data source has none, and one without a source says so', async () => {
+  const page = await drawn({ details: DETAILS });
+  await page.send({ type: 'current', id: 'S' });
+  click(entry(page, 'S/K'));
+  assert.equal(page.byId('lineage').hidden, true);
+  const columns = { ...DETAILS.columns, 'semantics/A': { part: 'semantics', name: 'A', reads: [{ column: 'semantics/A', lines: [] }], ends: [] } };
+  await page.send({ ...MESSAGE, details: { ...DETAILS, columns } });
+  await page.send({ type: 'current', id: 'semantics' });
+  click(entry(page, 'semantics/A'));
+  assert.equal(page.byId('lineage-summary').textContent, 'From no column of a data source');
+  assert.equal(allTexts(page.byId('lineage-path')).at(-1), '! The path comes back to itself.');
+});
+
+test('details panel: an update keeps the part, the lineage and the focus until they are gone', async () => {
+  const page = await drawn({ details: DETAILS });
+  await page.send({ type: 'current', id: 'J' });
+  click(entry(page, 'J/C'));
+  await page.send({ ...MESSAGE, details: DETAILS });
+  assert.equal(allTexts(page.byId('details'))[0], 'J');
+  assert.equal(page.byId('lineage-title').textContent, 'Lineage of C');
+  assert.deepEqual(classed(page, 'traced'), ['S', 'P', 'J', 'l1', 'l2']);
+  assert.equal(page.focusedEntry(), 'J/C');
+
+  const { 'J/C': _, 'semantics/A': __, ...columns } = DETAILS.columns;
+  await page.send({ ...MESSAGE, details: { parts: { ...DETAILS.parts, J: [] }, columns } });
+  assert.equal(page.byId('lineage').hidden, true);
+  assert.deepEqual(classed(page, 'traced'), []);
+  await page.send({ ...MESSAGE, stale: true, graph: { ...MESSAGE.graph, parts: MESSAGE.graph.parts.filter((p) => p.id !== 'J'), lines: [] }, details: DETAILS });
+  assert.equal(allTexts(page.byId('details'))[0], 'semantics');
+  assert.ok(page.byId('side').classList.contains('stale'));
+});
+
+test('details panel: the keys go into it, through its entries, and back to the box', async () => {
+  const page = await drawn({ details: DETAILS });
+  page.key('ArrowDown');
+  page.key('ArrowDown');
+  assert.equal(page.focused(), 'J');
+  assert.ok(page.key('d'));
+  assert.equal(page.focusedEntry(), 'J/X');
+  assert.ok(page.key('ArrowDown'));
+  assert.equal(page.focusedEntry(), 'J/C');
+  page.key('ArrowDown');
+  assert.equal(page.focusedEntry(), 'J/C', 'the last entry');
+  // one entry is a stop of the Tab key
+  const stops = (): string[] => page.byId('side').querySelectorAll('.entry').filter((e) => e.getAttribute('tabindex') === '0').map((e) => e.getAttribute('data-entry')!);
+  assert.deepEqual(stops(), ['J/C']);
+  page.posted.length = 0;
+  page.key(' ');
+  page.key('Enter');
+  assert.deepEqual(plain(page.posted), [{ type: 'open', id: 'J/C', preview: true }, { type: 'open', id: 'J/C', preview: false }]);
+  page.key('End');
+  assert.equal(page.focusedEntry(), 'S/K', 'on into the lineage');
+  page.key('Home');
+  assert.equal(page.focusedEntry(), 'J/X');
+  assert.equal(page.key('ArrowDown', { ctrlKey: true }), false);
+
+  // the lineage closes first, also when it has the focus
+  page.key('End');
+  page.key('Escape');
+  assert.equal(page.byId('lineage').hidden, true);
+  assert.equal(page.focusedEntry(), 'J/X');
+  page.key('Escape');
+  assert.equal(page.focused(), 'J');
+  // from a box, Escape closes a lineage too
+  page.key('d');
+  page.key(' ');
+  page.box('P').focus();
+  page.key('Escape');
+  assert.equal(page.byId('lineage').hidden, true);
+  assert.equal(page.focused(), 'P');
+});
+
+test('details panel: can be hidden, and a page that is shown again has the part, the lineage and the hidden panel', async () => {
+  const page = await drawn({ details: DETAILS });
+  assert.equal(page.byId('side').hidden, false);
+  await page.send({ type: 'current', id: 'J' });
+  click(entry(page, 'J/C'));
+  page.byId('toggle-details').send('click');
+  assert.equal(page.byId('side').hidden, true);
+  assert.equal(page.byId('toggle-details').getAttribute('aria-pressed'), 'false');
+
+  const again = await openPage({ state: page.state() });
+  await again.send({ ...MESSAGE, details: DETAILS });
+  assert.equal(again.byId('side').hidden, true);
+  assert.equal(allTexts(again.byId('details'))[0], 'J');
+  assert.equal(again.byId('lineage-title').textContent, 'Lineage of C');
+  // the key shows the panel
+  again.key('d');
+  assert.equal(again.byId('side').hidden, false);
+  assert.equal(again.focusedEntry(), 'J/X');
 });
