@@ -4,7 +4,7 @@
  * dependency.
  */
 import { OUTPUT_GROUPS, readCalculationViewColumns, type CalculationViewColumn, type CalculationViewRead } from './calculationview-columns';
-import { readCalculationView, xmlTextOf, type CalculationViewDataSource, type CalculationViewModel } from './calculationview-model';
+import { LOCAL_COPY, readCalculationView, sharedDimensionsOf, xmlTextOf, type CalculationViewDataSource, type CalculationViewModel } from './calculationview-model';
 import {
   baseNameOf,
   REPOSITORY_SCHEMA,
@@ -167,11 +167,17 @@ export function calculationView(text: string, base: Pick<IndexedObject, 'file' |
   const targets = new Map(view.dataSources.map((d) => [d, inPlace(d, 'dataSources') ? sourceOf(d) : undefined]));
   const typeSources = typeSourcesOf(text, view, (d) => targets.get(d)?.target);
 
+  const dimensions = model ? sharedDimensionsOf(text, model) : [];
+  const joined = new Set(dimensions.flatMap((d) => d.joins.map((j) => j.column)));
   const columns: IndexedColumn[] = [];
-  // a star join also gives the columns of its dimensions
-  let complete = !!model && !!output && output.type !== 'Calculation:StarJoinView';
+  // a view without nodes reads its data source
+  const reads = output ?? (modelId && view.nodes.length === 0 ? view.dataSources.find((d) => d.id === modelId && inPlace(d, 'dataSources')) : undefined);
+  // the index adds the columns of the shared dimensions, which are in other files
+  let complete = !!reads && (output?.type !== 'Calculation:StarJoinView' || dimensions.length > 0);
   for (const node of (model?.children ?? []).filter((c) => OUTPUT_GROUPS.has(c.tagName)).flatMap((c) => c.children)) {
     const name = node.attrMap.get('id');
+    // the modeler's copy of a join column: the dimension gives the column
+    if (name && LOCAL_COPY.test(name.value) && joined.has(name.value.replace(LOCAL_COPY, ''))) continue;
     if (!name?.value || node.attrMap.get('hidden')?.value === 'true') complete = false;
     else {
       const sources = typeSources.get(node);
@@ -197,6 +203,14 @@ export function calculationView(text: string, base: Pick<IndexedObject, 'file' |
     kind: 'view',
     ...(repository ? { namespace: null, name: baseNameOf(base.path), schema: REPOSITORY_SCHEMA } : { ...splitFullName(id.value), schema: null }),
     ...(model ? { columns, columnsComplete: complete, columnsOrdered: false, columnsRevisable: true } : {}),
+    ...(dimensions.length > 0
+      ? {
+          sharedDimensions: dimensions.map(({ target, columns: named }) => ({
+            ...(target ? { target } : {}),
+            columns: named.map(({ element: _, ...column }) => column),
+          })),
+        }
+      : {}),
     ...(inputParameters.length > 0 ? { inputParameters } : {}),
     ...(relations.length > 0 ? { relations } : {}),
     start: root.start,
