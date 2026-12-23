@@ -1056,7 +1056,7 @@ Go to Definition, hover and completion of the objects that artifact files name, 
 | Language | Places |
 | :--- | :--- |
 | `hdbcds`, `hdbdd` `[XSC]` `[XSA]` `[HDI]` | `using`, the target of an association, `via entity`, the sources of a view, `extend`, the types of elements and `type of`; the name of a source before an element |
-| `calculationview`, `hdbcalculationview` | `resourceUri` and `columnObjectName` of a data source, `associatedObjectUri` of a shared dimension |
+| `calculationview`, `hdbcalculationview` | `resourceUri` and `columnObjectName` of a data source, `associatedObjectUri` of a shared dimension, `resourceUri` of a passed parameter; without completion, the names in the SQL of the file (`artifacts/calculationview-schema.md` §8.6) |
 | `attributeview`, `analyticview` `[XSC]` | `columnObjectName` of a table, a join and a mapping; `associatedObjectUri` and `dimensionUri` of an attribute view |
 | `hdbsynonym`, `hdbpublicsynonym`, `hdbsynonymconfig`, `hdbprojectionviewconfig`, `hdbvirtualtableconfig`, `hdbvirtualfunctionconfig`, `hdbvirtualprocedureconfig` `[XSA]` `[HDI]` `[CLOUD]` | `target.object`; the keys of the configurations |
 | `hdbgrants`, `hdbrevokes`, `hdbrole` | `name` of `object_privileges`; `catalog sql object` and `sql object <package>:<file>.<suffix>` of a Classic role `[XSC]` |
