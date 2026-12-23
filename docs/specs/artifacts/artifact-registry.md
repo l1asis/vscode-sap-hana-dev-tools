@@ -13,6 +13,8 @@ The registry has one row per file suffix or file name the extension recognizes, 
 - `src/analyzer/suffix-migration.ts`
 - the `.hdiconfig` plug-in catalogue (`HDI_PLUGIN_VALUES` in `src/sql/artifact-intellisense.ts`)
 
+`test/hdi-config-rules.test.ts` compares the plug-in and platforms of each suffix with `HDI_SUFFIX_PLUGINS` in `src/analyzer/hdi-plugins.ts` in the same way.
+
 A suffix can therefore not be added or dropped silently: change this file in the same commit.
 
 ---
