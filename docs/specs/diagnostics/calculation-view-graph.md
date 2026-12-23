@@ -4,7 +4,7 @@
 > **Applies to:** `.calculationview` `[XSC]`, `.hdbcalculationview` `[XSA]` `[HDI]` `[CLOUD]`
 > **Code:** `src/diagram/calculation-view-graph.ts` (graph), `src/diagram/calculation-view-details.ts` (details), `src/diagram/lineage.ts` (path of a column), `src/diagram/upward.ts` (layout), `src/diagram/drawing.ts` (geometry shared with the database diagram), `src/diagram/graph-page.ts`, `src/diagram/graph-protocol.ts`, `src/diagram/webview/graph-view.ts` (webview), `src/diagram/vscode-calculation-view-graph.ts` (command, panel)
 
-A read-only drawing of one calculation view next to its XML: data sources at the bottom, view nodes above what they read, the semantics node at the top. A panel lists what a part contains, and shows where a column comes from. Both read the models of `artifacts/calculationview-schema.md` §8, §9 and §11 and parse no XML of their own. The workspace index says which columns the objects of the data sources have (§9.4). It needs no database connection and never changes the file. The look is that of the database diagram (`database-diagram.md` §4), not of an SAP modeler.
+A read-only drawing of one calculation view next to its XML: data sources at the bottom, view nodes above what they read, the semantics node at the top, with the shared dimensions of a star join below it. A panel lists what a part contains, and shows where a column comes from. Both read the models of `artifacts/calculationview-schema.md` §8, §9, §11 and §12 and parse no XML of their own. The workspace index says which columns the objects of the data sources have (§9.4). It needs no database connection and never changes the file. The look is that of the database diagram (`database-diagram.md` §4), not of an SAP modeler.
 
 ---
 
@@ -32,12 +32,13 @@ A read-only drawing of one calculation view next to its XML: data sources at the
 | `combine` | a node that brings inputs together | its `id` | `join`, `non-equi join`, `star join`, `union`, `intersect`, `minus` |
 | `code` | a node whose rows come from code | its `id` | `table function`, `graph`, `script` |
 | `semantics` | `<logicalModel>` | `Semantics` | `output`, then ` · ` and `dataCategory` when the root has one |
+| `dimension` | each `<logicalJoin>` of `<sharedDimensions>` (`artifacts/calculationview-schema.md` §12) | the name of the dimension view without its namespace or package, `(no view)` without an `associatedObjectUri` | `shared dimension`. The tooltip has the `associatedObjectUri` as written |
 | `missing` | an `id` that an input or the semantics node names and the file does not have | that `id` | `not in the file` |
 
 - **Node types:** those of `artifacts/calculationview-schema.md` §3, and two that §3 does not list and files have: `Calculation:WindowFunctionView` (`window function`) and `Calculation:SqlScriptView` (`script`). Another type is a `rows` part with its own name after `Calculation:`; no type gives `node without a type`.
 - **Names:** a part without an `id` is labelled `(no id)`.
 - **Range:** a part has the offsets of its XML element; a `missing` part those of the first element that names it.
-- **Identity:** `source:<id>`, `node:<id>`, `missing:<id>`, `semantics`. A repeated `id` gets `#2`, `#3`, … in file order. The identity stays while the text around a part changes, so an update keeps the focus and the mark of the cursor.
+- **Identity:** `source:<id>`, `node:<id>`, `dimension:<associatedObjectUri>`, `missing:<id>`, `semantics`. A repeated `id`, and one view as two dimensions, gets `#2`, `#3`, … in file order. The identity stays while the text around a part changes, so an update keeps the focus and the mark of the cursor.
 
 ### 2.2 Lines
 
@@ -50,9 +51,12 @@ A line runs the way the data does: from what is read up to its reader, with the 
 | an input whose `id` nothing has (`HANA-LINT-102`) | one from a `missing` part. All inputs with that `id` share the part |
 | an input that names nothing | none: there is no other end. The finding is on the node |
 | the semantics node | one from each part with its `id`. In a view without nodes that is a data source |
+| a shared dimension | one to the semantics node, in a style of its own (§6.1). The file declares the join in `<logicalModel>`, not in the output node, which gives the fact data alone |
 | a node that reads itself, and other cycles (`HANA-LINT-101`) | drawn like any other line |
 
-A line has the range of its `<input>`, and one at the semantics node that of the start tag of `<logicalModel>`.
+A line has the range of its `<input>`, that of a shared dimension the range of its `<logicalJoin>`, and any other at the semantics node that of the start tag of `<logicalModel>`.
+
+The tooltip of a line says what reads what. That of a shared dimension has the join type, the cardinality or `cardinality not set`, and the joined columns, that of the fact data first (`DEPOT_ID = CV_DEPOT.ID`).
 
 ---
 
@@ -60,7 +64,7 @@ A line has the range of its `<input>`, and one at the semantics node that of the
 
 ### 3.1 Part at an offset
 
-`partAt(graph, offset)` gives the part whose element holds the offset. When damaged XML nests elements, it is the smallest one. Outside every data source, node and `<logicalModel>` there is none. A `missing` part is never the answer, as the offset belongs to its reader.
+`partAt(graph, offset)` gives the part whose element holds the offset. It is the smallest one when they are nested: a `<logicalJoin>` in `<logicalModel>`, and the elements of damaged XML. Outside every data source, node and `<logicalModel>` there is none. A `missing` part is never the answer, as the offset belongs to its reader.
 
 ### 3.2 Findings
 
@@ -101,7 +105,7 @@ The graph runs from the bottom to the top: every line goes up, except in a cycle
 
 | File | Layout |
 | :--- | :--- |
-| at least one data source or node has a saved place | the saved places (§4.2). The rest is placed below its reader |
+| at least one data source or node has a saved place | the saved places (§4.2). The rest is placed below its reader, a shared dimension beside the output node |
 | none has one: no `<layout>`, or one that places the output alone | automatic, in layers |
 | the saved places need too much room (§4.2) | automatic |
 
@@ -115,7 +119,9 @@ Saved places are made for the smaller boxes of a modeler. They are stretched alo
 - **Across:** 28 pixels between the boxes of a row. What goes below a box without a place of its own counts with it, unless that makes the factor too large.
 - **Limit:** a factor over 4, as for two boxes at one place, gives the automatic layout.
 
-A part without a saved place, usually every data source, goes below the first part that reads it, into the free place next to it.
+A shared dimension has no saved place: the shapes `StarJoinViewNodeSharedCV` belong to the join editor (`artifacts/calculationview-schema.md` §10). It goes into the row of the output node, to its right, past the boxes that stand there, so that the line of the output node stays straight. This needs a place of the output node below that of the semantics node.
+
+Another part without a saved place, usually every data source, goes below the first part that reads it, into the free place next to it.
 
 ---
 
@@ -138,6 +144,7 @@ The page follows `database-diagram.md` §4.1: the same strict Content Security P
 
 - A box has a stripe in the color of its kind, the label and the detail. It is 120 – 320 pixels wide; a longer text ends with `…`, and the tooltip has all of it.
 - A `missing` part has a dashed border and its label in the error color.
+- The line of a shared dimension is dashed, in the color of its box, with an arrowhead of that color.
 - All colors are theme colors of VS Code. High-contrast themes get the borders and widths of `database-diagram.md` §4.7. Every kind is also named in words, so the color is never the only sign.
 
 ### 6.2 Findings
@@ -159,7 +166,7 @@ The toolbar has **Fit**, **Zoom in**, **Zoom out** and **Details** (§9.1). The 
 
 ### 6.4 Status line
 
-`<note> · <n> nodes, <m> data sources · <d> shared dimensions not shown · <e> errors, <w> warnings, <i> notes, <h> hints`, without the parts that do not apply. The semantics node and `missing` parts are not counted as nodes.
+`<note> · <n> nodes, <m> data sources · <e> errors, <w> warnings, <i> notes, <h> hints`, without the parts that do not apply. The semantics node, shared dimensions and `missing` parts are not counted as nodes.
 
 ---
 
@@ -188,7 +195,7 @@ The part at the cursor (§3.1) is marked, and its box has `aria-current`. When i
 | `Enter` | as a double-click |
 | `+`, `-`, `0` | zoom in, zoom out, fit |
 
-A focused box comes into view. Its accessible name has the label, the detail, what it reads and its findings.
+A focused box comes into view. Its accessible name has the label, the detail, what it reads, the shared dimensions that it joins, and its findings.
 
 ---
 
@@ -227,6 +234,7 @@ A section without entries is left out.
 | data source | **Object**: its objects. **Columns that the view reads**: each column that a mapping or a column of the same name reads, with its readers |
 | node | **Join**, **Rank** or **Window**, **Filter**, **Columns**, and one **Input** per input |
 | semantics node | **Filter**, **Attributes**, **Measures**, **Input parameters**, **Variables** |
+| shared dimension | **Object**: the dimension view. **Join**. **Columns** |
 | `missing` part | **Named by**: the parts that name its `id` |
 
 | Section | Entries |
@@ -235,10 +243,10 @@ A section without entries is left out.
 | **Rank**, **Window** | the partition and order columns, the order with `descending` where it applies; the threshold |
 | **Filter** | the expression; the filter of a column, with the column |
 | **Columns**, **Attributes**, **Measures** | each column of `artifacts/calculationview-schema.md` §9.1: its type when the file states one, its aggregation, `calculated`, `restricted` with the base column, `counter` with the counted columns, `hidden`, and its expression. In the semantics node also the column that it reads, when that has another name |
+| **Join** of a shared dimension | the type, the cardinality or `not set`, and each join column of the fact data with that of the dimension |
+| **Columns** of a shared dimension | those that the file names: `CITY → DEPOT_CITY`, or `hidden`. A note says that the others, or all, keep their name: the file does not list them |
 | **Input** | each mapping, `source → target`, a constant as `'value' → target` or `null → target`. A note says how many columns have no mapping and take the column of the same name |
 | **Input parameters**, **Variables** | the type; for a parameter `mandatory`, its default, what it is derived from, `multiple values`; for a variable the attributes that it filters; `session variable` `[CLOUD]` |
-
-The shared dimensions of a star join have no section, as the graph does not draw them (§12).
 
 ### 9.3 Entries and the text
 
@@ -282,7 +290,7 @@ Selecting a column in the panel shows its path down to the columns of the data s
 | mapping, rename | to the column of the input, along the line of that input |
 | calculated column, window function, rank column, counter | first to the columns of its own node that its expression names, then on from them |
 | restricted column | to its base column. The columns of the restriction are not on the path |
-| join, star join | to each input that maps the column: a join column has several paths. The columns of shared dimensions are not in the model |
+| join, star join | to each input that maps the column: a join column has several paths. The columns of shared dimensions are not in the model, and their lines are on no path |
 | union, intersect, minus | to each input that maps it. A constant ends the path in that input |
 | the same column by two ways | once |
 
@@ -312,7 +320,7 @@ The panel is one stop of the `Tab` key.
 
 | Module | Imports | Exports |
 | :--- | :--- | :--- |
-| `calculation-view-graph.ts` | the model of `artifacts/calculationview-schema.md` §8, types (pure) | `calculationViewGraph`, `partAt`, `findingsByPart`, `uniqueIds` |
+| `calculation-view-graph.ts` | the model of `artifacts/calculationview-schema.md` §8 and §12, types (pure) | `calculationViewGraph`, `partAt`, `findingsByPart`, `uniqueIds`, `joinTypeWords`, `cardinalityWords` |
 | `calculation-view-details.ts` | the models of `artifacts/calculationview-schema.md` §8, §9, §11, the lookup of its §5.1, `calculation-view-graph.ts` (pure) | `calculationViewDetails` |
 | `lineage.ts` | types only (pure) | `traceColumn`; the webview gets it from the layout bundle |
 | `upward.ts` | types of `layout.ts` (pure) | `stretchPlaces`, `layoutUpward`; `computeLayout` calls it for `direction: 'BT'` |
@@ -330,7 +338,7 @@ The panel is one stop of the `Tab` key.
 - The columns that filters, join conditions and restrictions read, as part of a lineage.
 - The entry of the panel at the cursor of the text editor: the cursor marks its part alone.
 - Changing the view, or its saved places, in the graph.
-- The shared dimensions of a star join in `<logicalModel>`, also in the panel, and the columns that they add: they are no edges of the model (`artifacts/calculationview-schema.md` §8.2). The status line says how many the graph leaves out (§6.4).
+- The columns that a shared dimension adds to the view, as a list and in a lineage: they are in the file of the dimension view. The workspace index has them (`workspace-index.md` §2.11).
 - The graphs of other views that a data source names.
 - Attribute views and analytic views `[XSC]`.
 - Export.
@@ -339,7 +347,7 @@ The panel is one stop of the `Tab` key.
 
 ## 13. Tests
 
-- `test/calculation-view-graph.test.ts`, without VS Code, on the files of `test/fixtures/calculation-view-graph/` and small texts: every node type, names, identities; missing, repeated, nameless and circular inputs; `partAt` and `findingsByPart`; the layout with and without saved places: no box over another, no line through a box, every line up, the shape of the saved places kept, the automatic layout when they cannot be; the page with its policy and files.
+- `test/calculation-view-graph.test.ts`, without VS Code, on the files of `test/fixtures/calculation-view-graph/` and small texts: every node type, names, identities; shared dimensions: one and several, one without a view, a repository path, one view used twice, with and without saved places, and their findings; missing, repeated, nameless and circular inputs; `partAt` and `findingsByPart`; the layout with and without saved places: shared dimensions in the row of the output node, no box over another, no line through a box, every line up, the shape of the saved places kept, the automatic layout when they cannot be; the page with its policy and files.
 - `test/calculation-view-details.test.ts`, without VS Code: the sections of every part, the entries with their ranges, the marks of §9.4, also those of columns that a table does not have, and `traceColumn` for each case of §10.1; every column of a view cut at every offset has an entry.
 - `test/graph-view.test.ts` runs the compiled webview script on a stand-in for its page: what it draws, the marks of findings, clicks, drags, keys, the cursor, a faded graph, the view across updates, the details panel and the lineage.
 - `test/host/calculation-view-graph.test.ts`, in a VS Code extension host: the command, the selection both ways, also from an entry of the details, an edit, damaged XML and its repair, findings, a column that leaves its table and comes back, and renames of the file and of its folder.

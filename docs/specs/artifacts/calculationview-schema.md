@@ -448,7 +448,7 @@ The workspace index reads §7.2, and completion, hover and Go to Definition use 
 | the workspace index (`diagnostics/workspace-index.md` §2.11) | the root, the names of the data sources, the nodes (§8.4), the shared dimensions (§12) |
 | Find All References and Rename Symbol (`diagnostics/sql-intellisense.md` §8.10), and Go to Definition, hover and completion in the file (`diagnostics/workspace-index.md` §6.12) | the object names |
 | the column model (§9) | the data sources, nodes, inputs, the semantics node and the output node |
-| the graph (`diagnostics/calculation-view-graph.md`) | the XML errors, the root, data sources, nodes, inputs, the semantics node, and their saved places (§10) |
+| the graph (`diagnostics/calculation-view-graph.md`) | the XML errors, the root, data sources, nodes, inputs, the semantics node with its shared dimensions (§12), and the saved places (§10) |
 
 ### 8.1 Parts
 
@@ -782,7 +782,7 @@ The guides describe a star join node and do not print its XML. In the cited file
 | :--- | :--- |
 | `element` | the `<logicalJoin>` |
 | `uri`, `target` | `associatedObjectUri`, `''` without one; the object that it names, as for a `<resourceUri>` (§8.3). No `target` for a path that names no view |
-| `joins` | the pairs of join columns: `column` in the fact data, without the `#` and `$local`, and `dimensionColumn`; `''` for the end that one of the lists lacks |
+| `joins` | the pairs of join columns: `column` in the fact data, without the `#` and `$local`, and `dimensionColumn`; `''` for the end that one of the lists lacks; `element`, the `<attributeRef>`, else the `<attributeName>` |
 | `columns` | each `attributeReference` with an `attributeName`: `name`, `alias` when it has one, `hidden` |
 
 **Tests:** `test/calculationview-model.test.ts`: each field, a repository path, a dimension without a name, two dimensions over one view, join columns in pairs and with an end missing, an empty and a misplaced `<sharedDimensions>`.
