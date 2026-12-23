@@ -490,6 +490,19 @@ test('analytic privileges of the repository: definition, hover and completion of
   assert.equal(ws.hover(`${path}: /demo.sales/calculationviews/C|V`)?.covers, 'CV');
 });
 
+test('flowgraphs: definition, hover and completion of the objects of their nodes', () => {
+  const path = 'db/load.hdbflowgraph';
+  const load = (attributes: string): Files => ({ ...TABLES, [path]: `<c><nodes name="N" ${attributes}/></c>` });
+  assert.deepEqual(complete(load('catalogObjectName="|"'), path).labels, ['ORDERS', 'a::T', 'a::V']);
+  assert.equal(complete(load('catalogObjectName="a::|"'), path).apply('a::V'), load('catalogObjectName="a::V"')[path]);
+  assert.deepEqual(complete(load('procedureName="|"'), path).labels, ['LOAD', 'a::P']);
+  assert.deepEqual(complete(load('authoringSchemaName="S" catalogObjectName="|"'), path).labels, []);
+  assert.deepEqual(complete(load('lookupTableName="|"'), path).labels, []);
+  const ws = new Workspace(load('catalogObjectName="a::T"'));
+  assert.equal(ws.definitions(`${path}: a::|T`).length, 1);
+  assert.equal(ws.hover(`${path}: a::|T`)?.covers, 'T');
+});
+
 test('completion: CDS offers the names of the file and of using; the full name only after using', () => {
   const files: Files = {
     'db/model.hdbcds': 'namespace app;\ncontext db {\n  entity Order { key id : Integer; };\n  entity "Order Line" { key id : Integer; };\n  view Open as select from Order { id };\n  type Amount : Decimal(10, 2);\n};',
