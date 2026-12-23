@@ -25,16 +25,24 @@
       <input node="#BINS"/>
       <input node="#PALLETS"/>
     </calculationView>
-    <calculationView xsi:type="Calculation:StarJoinView" id="star_depot">
-      <input node="#jn_three_way"/>
-    </calculationView>
     <calculationView xsi:type="Calculation:ScriptView" id="script_bins"/>
   </calculationViews>
-  <logicalModel id="star_depot">
+  <logicalModel id="jn_three_way">
     <attributes>
       <attribute id="DEPOT_ID">
-        <keyMapping columnObjectName="star_depot" columnName="DEPOT_ID"/>
+        <keyMapping columnObjectName="jn_three_way" columnName="DEPOT_ID"/>
       </attribute>
     </attributes>
+    <sharedDimensions>
+      <logicalJoin associatedObjectUri="/stock.models/calculationviews/CV_CARRIER">
+        <attributes>
+          <attributeRef>DEPOT_ID</attributeRef>
+        </attributes>
+        <associatedAttributeNames>
+          <attributeName>HOME_DEPOT</attributeName>
+        </associatedAttributeNames>
+        <properties joinOperator="Equal" joinType="leftOuter" cardinality="CN_1"/>
+      </logicalJoin>
+    </sharedDimensions>
   </logicalModel>
 </Calculation:scenario>

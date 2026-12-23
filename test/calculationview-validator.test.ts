@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { analyzeDocument } from '../src/analyzer/dispatch';
+import type { TargetPlatforms } from '../src/analyzer/target-platforms';
 import { applyTextEdits } from '../src/analyzer/types';
 
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -124,7 +125,7 @@ const THREE_TABLES = ['DEPOTS', 'BINS', 'PALLETS']
   .map((t) => `<DataSource id="${t}" type="DATA_BASE_TABLE"><columnObject columnObjectName="${t}"/></DataSource>`)
   .join('');
 
-test('samples/xs-classic/CV_ORDER_STAR.calculationview: XSC join of two inputs under a CUBE star join passes with zero diagnostics', () => {
+test('samples/xs-classic/CV_ORDER_STAR.calculationview: XSC CUBE star join over a join of two inputs passes with zero diagnostics', () => {
   const samplePath = path.join(ROOT, 'samples', 'xs-classic', 'CV_ORDER_STAR.calculationview');
   const xml = fs.readFileSync(samplePath, 'utf8');
   const diags = analyzeDocument({ text: xml, languageId: 'calculationview', filePath: samplePath });
@@ -164,46 +165,86 @@ test('HANA-LINT-103 [XSC]: a join node of a .calculationview takes exactly two i
   );
 });
 
-test('HANA-LINT-104: data categories allowed for star join and script view nodes', () => {
-  const star = (category: string) =>
-    scenario(
-      `dataCategory="${category}"`,
-      THREE_TABLES,
-      '<calculationView xsi:type="Calculation:StarJoinView" id="star"><input node="#DEPOTS"/></calculationView>',
-      'star'
-    );
+/** The `HANA-LINT-104` findings on the data category of a star join or a script view. */
+const categoryDiags = (text: string, languageId: string, targetPlatforms?: TargetPlatforms) =>
+  analyzeDocument({ text, languageId, ...(targetPlatforms ? { options: { targetPlatforms } } : {}) }).filter(
+    (d) => d.ruleId === 'HANA-LINT-104' && /star join|script-based/.test(d.message)
+  );
+
+const LOGICAL_JOIN = `<logicalJoin associatedObjectUri="CV_YARD">
+  <attributes><attributeRef>#K$local</attributeRef></attributes>
+  <associatedAttributeNames><attributeName>K</attributeName></associatedAttributeNames>
+  <properties joinOperator="Equal" joinType="referential" cardinality="CN_1"/>
+</logicalJoin>`;
+const PROJECTION = '<calculationView xsi:type="Calculation:ProjectionView" id="out"><input node="#DEPOTS"/></calculationView>';
+const STAR_NODE = '<calculationView xsi:type="Calculation:StarJoinView" id="out"><input node="#DEPOTS"/></calculationView>';
+/** A view with `node` as its output node and `extra` at the end of its logical model; `null`: no data category. */
+const categoryView = (category: string | null, node: string, extra = ''): string =>
+  scenario(category === null ? '' : `dataCategory="${category}"`, THREE_TABLES, node, 'out').replace('</logicalModel>', () => `${extra}</logicalModel>`);
+
+const STAR_JOINS: Readonly<Record<string, (category: string | null) => string>> = {
+  'shared dimensions': (category) => categoryView(category, PROJECTION, `<sharedDimensions>${LOGICAL_JOIN}</sharedDimensions>`),
+  'two shared dimensions': (category) => categoryView(category, PROJECTION, `<sharedDimensions>${LOGICAL_JOIN}${LOGICAL_JOIN}</sharedDimensions>`),
+  'a star join node': (category) => categoryView(category, STAR_NODE),
+  'both forms': (category) => categoryView(category, STAR_NODE, `<sharedDimensions>${LOGICAL_JOIN}</sharedDimensions>`),
+};
+
+for (const [form, star] of Object.entries(STAR_JOINS)) {
+  test(`HANA-LINT-104: data categories of a star join, written with ${form}`, () => {
+    const check = (category: string, languageId: string, message: string, targetPlatforms?: TargetPlatforms): void => {
+      const text = star(category);
+      assert.deepEqual(
+        categoryDiags(text, languageId, targetPlatforms).map((d) => [d.severity, text.slice(d.start, d.end), d.message]),
+        [['error', `"${category}"`, `LogicalModel validation error: ${message}.`]]
+      );
+    };
+    // [XSC]: only in a CUBE view
+    for (const category of ['DIMENSION', 'DEFAULT', 'SQL_ACCESS_ONLY', '']) {
+      check(category, 'calculationview', `a star join requires dataCategory="CUBE" in an XS Classic calculation view (found '${category}')`);
+    }
+    assert.deepEqual(categoryDiags(star('CUBE'), 'calculationview'), []);
+
+    // [XSA] [HDI]: not in a DIMENSION view
+    const hdiMessage = 'a star join cannot be used in a view with dataCategory="DIMENSION"';
+    check('DIMENSION', 'hdbcalculationview', hdiMessage);
+    for (const category of ['CUBE', 'DEFAULT', 'SQL_ACCESS_ONLY', '']) assert.deepEqual(categoryDiags(star(category), 'hdbcalculationview'), [], category);
+    // a .calculationview without XS Classic among the target platforms
+    check('DIMENSION', 'calculationview', hdiMessage, ['hdi']);
+    assert.deepEqual(categoryDiags(star('DEFAULT'), 'calculationview', ['hdi']), []);
+
+    // a view without a dataCategory attribute is not checked
+    for (const languageId of ['calculationview', 'hdbcalculationview']) assert.deepEqual(categoryDiags(star(null), languageId), [], languageId);
+  });
+}
+
+test('HANA-LINT-104: a view without a joined dimension is no star join', () => {
+  const extras = {
+    'no <sharedDimensions>': '',
+    'an empty element': '<sharedDimensions/>',
+    'an empty pair of tags': '<sharedDimensions>\n</sharedDimensions>',
+    'another child': '<sharedDimensions><descriptions/></sharedDimensions>',
+    'a join outside of <sharedDimensions>': LOGICAL_JOIN,
+    'a misplaced <sharedDimensions>': `<localDimensions><sharedDimensions>${LOGICAL_JOIN}</sharedDimensions></localDimensions>`,
+    'a comment': `<sharedDimensions><!-- ${LOGICAL_JOIN} --></sharedDimensions>`,
+  };
+  for (const [what, extra] of Object.entries(extras)) {
+    for (const languageId of ['calculationview', 'hdbcalculationview']) {
+      for (const category of ['DIMENSION', 'DEFAULT', 'CUBE']) {
+        assert.deepEqual(categoryDiags(categoryView(category, PROJECTION, extra), languageId), [], `${what}, ${languageId}, ${category}`);
+      }
+    }
+  }
+});
+
+test('HANA-LINT-104: data categories of a script-based view', () => {
   const script = (category: string) =>
     scenario(`dataCategory="${category}"`, '', '<calculationView xsi:type="Calculation:ScriptView" id="script"/>', 'script');
-  const categoryDiags = (text: string, languageId: string) =>
-    analyzeDocument({ text, languageId }).filter(
-      (d) => d.ruleId === 'HANA-LINT-104' && /star join|script-based/.test(d.message)
-    );
-
-  // [XSC]: star join only in a CUBE view
-  for (const category of ['DIMENSION', 'DEFAULT']) {
-    const diags = categoryDiags(star(category), 'calculationview');
-    assert.equal(diags.length, 1, category);
-    assert.equal(diags[0].severity, 'error');
-    assert.match(diags[0].message, new RegExp(`requires dataCategory="CUBE" .*found '${category}'`));
-    const text = star(category);
-    assert.equal(text.slice(diags[0].start, diags[0].end), `"${category}"`);
-  }
-  assert.deepEqual(categoryDiags(star('CUBE'), 'calculationview'), []);
-
-  // [XSA] [HDI]: CUBE or SQL access only; DIMENSION is rejected
-  assert.equal(categoryDiags(star('DIMENSION'), 'hdbcalculationview').length, 1);
-  assert.deepEqual(categoryDiags(star('DEFAULT'), 'hdbcalculationview'), []);
-  assert.deepEqual(categoryDiags(star('CUBE'), 'hdbcalculationview'), []);
-
   // [XSC]: a script-based view is CUBE or has no data category
   const scriptDim = categoryDiags(script('DIMENSION'), 'calculationview');
   assert.equal(scriptDim.length, 1);
   assert.match(scriptDim[0].message, /script-based/);
   assert.deepEqual(categoryDiags(script('CUBE'), 'calculationview'), []);
   assert.deepEqual(categoryDiags(script(''), 'calculationview'), []);
-  // A view without a dataCategory attribute is not checked
-  const noCategory = scenario('', THREE_TABLES, '<calculationView xsi:type="Calculation:StarJoinView" id="star"><input node="#DEPOTS"/></calculationView>', 'star');
-  assert.deepEqual(categoryDiags(noCategory, 'calculationview'), []);
 });
 
 // ---------------------------------------------------------------------------
