@@ -3,6 +3,7 @@
  * for the workspace schema index (docs/specs/diagnostics/workspace-index.md §2.11). Pure TypeScript, no VS Code
  * dependency.
  */
+import { OUTPUT_GROUPS } from './calculationview-columns';
 import { readCalculationView, xmlTextOf, type CalculationViewDataSource } from './calculationview-model';
 import {
   baseNameOf,
@@ -15,9 +16,6 @@ import {
   type ObjectReference,
 } from './schema-index';
 import { decodeXmlEntities, type XmlElementNode } from './xml-parser';
-
-/** The parts of `<logicalModel>` whose children are output columns. */
-const OUTPUT = /^(?:attributes|calculatedAttributes|measures|baseMeasures|calculatedMeasures|restrictedMeasures)$/;
 
 const child = (node: XmlElementNode, tagName: string): XmlElementNode | undefined => node.children.find((c) => c.tagName === tagName);
 
@@ -106,7 +104,7 @@ export function calculationView(text: string, base: Pick<IndexedObject, 'file' |
   const columns: IndexedColumn[] = [];
   // a star join also gives the columns of its dimensions
   let complete = !!model && !!output && output.type !== 'Calculation:StarJoinView';
-  for (const node of (model?.children ?? []).filter((c) => OUTPUT.test(c.tagName)).flatMap((c) => c.children)) {
+  for (const node of (model?.children ?? []).filter((c) => OUTPUT_GROUPS.has(c.tagName)).flatMap((c) => c.children)) {
     const name = node.attrMap.get('id');
     if (!name?.value || node.attrMap.get('hidden')?.value === 'true') complete = false;
     else columns.push({ name: name.value, type: typeOf(node), certainType: '', key: false, notNull: false, nameStart: name.valueStart + 1, nameEnd: name.valueEnd - 1 });
