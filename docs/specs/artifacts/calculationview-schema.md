@@ -388,6 +388,7 @@ The workspace index reads §7.2, and completion, hover and Go to Definition use 
 | `HANA-PERF-101` – `108` (`diagnostics/performance-rules.md` §6) | the root, nodes and inputs |
 | the workspace index (`diagnostics/workspace-index.md` §2.11) | the root, the names of the data sources, the nodes (§8.4) |
 | Find All References and Rename Symbol (`diagnostics/sql-intellisense.md` §8.10), and Go to Definition, hover and completion in the file (`diagnostics/workspace-index.md` §6.12) | the object names |
+| the column model (§9) | the data sources, nodes, inputs, the semantics node and the output node |
 
 ### 8.1 Parts
 
@@ -448,6 +449,104 @@ The workspace index takes only what is in its place: data sources in `<dataSourc
 
 ### 8.5 Not covered
 
-Columns and their mappings, and the layout coordinates of the modeler.
+Columns and their mappings (§9), and the layout coordinates of the modeler.
 
 **Tests:** `test/calculationview-model.test.ts`: every node type of §3, one without a type and one that is not listed; several inputs, a missing input, an input without `node`, a cycle, two nodes with one `id`, a data source and a node with one `id`; the output node; a script-based view; each form of an object name with its range; XML cut at every offset, an element left open, and text that is no calculation view.
+
+---
+
+## 9. Column Model `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+
+> Source: SAP HANA Cloud, SAP HANA Database Modeling Guide for SAP Business Application Studio, "Trace Objects with Data Lineage", "Define Output Columns", "Create Unions", "Create Calculated Columns", "Create Restricted Columns", "Create Counters", "Create Window Function Nodes", "Create Rank Nodes", "User-Defined Functions"
+> Source: SAP-samples/hana-cloud-learning @ 5777313d3045 (GitHub): the columns, mappings and expressions of its `.hdbcalculationview` files
+> Source: SAP-samples/hana-shine-xsa @ 0cfd539e629e (GitHub): the columns, mappings and expressions of its `.hdbcalculationview` files
+> Source: SAP-archive/cloud-hana-shine-sp8 @ 1faebe9000f8 (GitHub): the columns, mappings and expressions of its `.calculationview` files
+>
+> **Code:** `src/analyzer/calculationview-columns.ts`, pure, built on the model of §8.
+
+`readCalculationViewColumns(text, view)` gives the columns of every node and of the semantics node, each with what it reads one step below. `originsOf(column)` follows these reads down to the data sources. No rule reads the model: it changes no finding.
+
+### 9.1 Columns
+
+| Column | Element | Name | Kind |
+| :--- | :--- | :--- | :--- |
+| Column of a node | `viewAttributes/viewAttribute` | `id` | `mapped` |
+| Calculated column of a node | `calculatedViewAttributes/calculatedViewAttribute` | `id` | `calculated` |
+| Restricted column of a node | `restrictedViewAttributes/restrictedViewAttribute` | `id` | `restricted` |
+| Rank column | `rankingFilter/rankViewAttributeName` | text | `calculated` |
+| Result of a window function | `functions/function/resultColumn`, or `windowFunctionResultColumn` beside a single `function` | text | `calculated` |
+| Attribute or measure of the view | child of `attributes`, `baseMeasures` or `measures` in `<logicalModel>` | `id` | `mapped` |
+| Calculated attribute, calculated measure, counter | child of `calculatedAttributes` or `calculatedMeasures` in `<logicalModel>` | `id` | `calculated` |
+| Restricted measure | child of `restrictedMeasures` in `<logicalModel>` | `id` | `restricted` |
+
+- Only elements in their place count: an element left open (§8.4) hides those that it holds.
+- An element without a name is no column. `hidden="true"` changes nothing here: other columns can read a hidden one.
+- `aggregation` is the `aggregationType` as written, on a measure and on a `viewAttribute`. Absent without one.
+
+### 9.2 What a column reads
+
+| Kind | Reads |
+| :--- | :--- |
+| `mapped`, in a node | per input, each `<mapping>` whose `target` is the column: the column `source` of the input (§9.3) |
+| `mapped`, in the semantics node | `keyMapping` or `measureMapping`: the column `columnName` of the node or data source with the `id` in `columnObjectName`. It is a data source in a view without nodes |
+| `calculated` | the columns that its expression names (§9.4) |
+| rank column, window function | the arguments of the function (§9.4), then the columns of `partitionViewAttributeName` or `partitionAttribute`, and of `order` (`byViewAttributeName`) or `orderAttribute` |
+| counter | the columns of `exceptionAggregation/attribute` (`attributeName`), beside its expression, which is `1` |
+| `restricted` | the column in `baseViewAttribute` or `baseMeasure`. The columns of the restriction are not read: SAP's lineage view shows the base measure only |
+
+A `calculated` or `restricted` column reads columns of its own node, also calculated ones. In the semantics node, a name is one of its own columns first, then a column of the output node.
+
+A read is one of:
+
+| Read | Meaning |
+| :--- | :--- |
+| `column` | a column of the model |
+| `source` | a column of a data source, by name. Whether the object has it is a question for the workspace index |
+| `constant` | the value of a constant mapping, `null` for a null value |
+| `unknown` | the path ends here, with a `reason` (§9.5) |
+
+Every read has the element that states it: the mapping, the expression, or the column itself when nothing is written.
+
+### 9.3 Mappings by node type
+
+| Node type (§3) | A column reads |
+| :--- | :--- |
+| `Calculation:ProjectionView`, `Calculation:AggregationView`, `Calculation:RankView` | one column. **Without a mapping, the column with the same name in the input:** the modelers write a mapping only for some columns, often for none |
+| `Calculation:JoinView`, `Calculation:NonEquiJoinView`, `Calculation:StarJoinView` | the column of each input that maps it. A join column (`joinAttribute`) is mapped by several inputs |
+| `Calculation:UnionView`, `Calculation:IntersectView`, `Calculation:MinusView` | one read per input. An input that does not map the column gives `unknown` |
+| `Calculation:ScriptView`, `Calculation:SqlScriptView`, `Calculation:TableFunctionView` | `unknown`: the code of the script or function makes the columns. A table function node does not list them, and its mappings fill the table parameter of the function |
+| any other type, or none | the column of each input that maps it |
+
+- The rule for the same name needs exactly one input. No other node type of the samples leaves a mapping out, so without one the column is `unknown`.
+- `Calculation:ConstantAttributeMapping` is a constant: `value`, or null with `null="true"` or without a `value`.
+- The columns that the shared dimensions of a star join add to the view (`sharedDimensions/logicalJoin/associatedAttributeFeatures`) are not in the model.
+
+### 9.4 Expressions
+
+An expression is the text of `formula` (of the column or its `keyCalculation`), `functionArgument` or `argument`, with entities decoded. It is split into SQL tokens, not parsed. **A column is a name in double quotes**, except:
+
+- a name before `(`: a user-defined function, `"app::toCountry"("ID")`;
+- a name before or after a `.`: part of a qualified name, or a result column of such a function.
+
+Text in single quotes, comments, and `$$<parameter>$$` hold no columns. The rule is the same for both expression languages (`SQL`, `COLUMN_ENGINE`). The expressions of the samples write every column in double quotes, and every other word is a keyword or a function. So a column without quotes is not found: in `EXTRACT(YEAR FROM "D")` it could not be told from a keyword.
+
+An expression without a column (`'A' || 'B'`) reads nothing.
+
+### 9.5 Where a path ends
+
+| `reason` | When |
+| :--- | :--- |
+| `unmapped` | no mapping, a mapping without `source`, no base column, or no expression |
+| `missing-input` | the input or `columnObjectName` names nothing that the file has |
+| `missing-column` | the node has no column with this name |
+| `ambiguous` | an `id` or a column name that is used more than once. The model does not choose |
+| `code` | a script or table function node (§9.3) |
+| `cycle` | only in `originsOf`: the path comes back to a column that it went through |
+
+`originsOf(column)` gives each data source column, constant and unknown end once, in the order of the file. `calculated` is `true` when a `calculated` column is on the path, the column itself included. An origin that is reached both ways is in the list twice, once with each value. A cycle ends only its own path: the other origins stay.
+
+### 9.6 Not covered
+
+The columns of shared dimensions (§9.3), the extra currency column of a currency conversion, the columns that filters, restrictions, join conditions and masking expressions read, and columns inside the data sources.
+
+**Tests:** `test/calculationview-columns.test.ts`: each node type of §3; rename chains; the same name without a mapping, and where that rule does not apply; joins of two and more inputs; unions with constants and with an input that maps nothing; calculated, restricted, rank and window function columns; measures and counters; expressions with strings, comments, functions and parameters; every reason of §9.5; paths that meet again; XML cut at every offset.
