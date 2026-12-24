@@ -640,6 +640,80 @@ test('rename: conflicts of §8.4', () => {
 // §8.1 References, Definition, Highlight
 // ---------------------------------------------------------------------------
 
+/** The result of a rename, after a check that the whole text gives the same as the routine alone (§8.6). */
+function sameEitherWay(text: string, offset: number, newName: string): string {
+  const own = renameSqlScriptSymbol(text, offset, newName);
+  assert.deepEqual(own, renameSqlScriptSymbol(text, offset, newName, { wholeText: true }), `${newName} at ${offset}`);
+  return own === null ? 'none' : 'error' in own ? own.error : 'edits';
+}
+
+test('rename: the check of the routine alone gives the same as that of the whole text (§8.6)', () => {
+  const first = proc('  DECLARE lv_a INT = 1;\n  lv_a = :lv_a + 1;');
+  const second = [
+    'CREATE PROCEDURE demo.p_y (IN iv_a INT, OUT ov_b INT) AS',
+    'BEGIN',
+    '  DECLARE lv_a INT = :iv_a;',
+    '  DECLARE lv_c INT = 0;',
+    '  FOR i IN 1 .. 3 DO',
+    '    DECLARE lv_d INT = :lv_a;',
+    '    lv_c = :lv_c + :i + :lv_d + :lv_a;',
+    '  END FOR;',
+    '  WHILE :lv_c > 5 DO lv_c = :lv_c - 1; END WHILE;',
+    '  SELECT COUNT(*) INTO ov_b FROM orders WHERE lv_c > :lv_a;',
+    'END;',
+  ].join('\n');
+  const block = 'DO (IN p INT => 1) BEGIN DECLARE q INT = :p; SELECT :q FROM DUMMY; END;';
+  const query = 'SELECT SQL FUNCTION (IN a INT => 1) RETURNS r INT BEGIN DECLARE s INT = :a; r = :s; END FROM DUMMY;';
+  const text = [first, second, block, query].join('\n');
+
+  const outcomes = new Set<string>();
+  const table = resolveSqlScriptSymbols(text);
+  assert.ok(table.symbols.length > 10);
+  for (const s of table.symbols) {
+    for (const name of ['q_new', '"New Name"', 'DO', 'BEGIN', ...table.symbols.map((x) => x.name)]) outcomes.add(sameEitherWay(text, s.nameStart, name).replace(/'[^']*'/g, '<name>'));
+  }
+  // the lines are those of the whole text: the second procedure starts at line 6
+  assert.equal(sameEitherWay(text, at(text, 'lv_a INT = :iv_a'), 'lv_d'), RENAME_MESSAGES.innerHides('lv_d', 12));
+  assert.equal(sameEitherWay(text, at(text, 'lv_c INT'), 'i'), RENAME_MESSAGES.loopVariable('i', 10));
+  assert.equal(sameEitherWay(text, at(text, 'lv_d INT'), 'i'), RENAME_MESSAGES.hidesOuter('i', 12));
+  for (const part of ['edits', 'already declared', 'in an inner block', 'would hide', 'loop variable', 'not a valid']) {
+    assert.ok([...outcomes].some((o) => o.includes(part)), `no rename with: ${part}`);
+  }
+});
+
+test('rename: library members are checked with the whole library (§8.6)', () => {
+  const text = [
+    'LIBRARY demo.lib AS BEGIN',
+    '  PUBLIC VARIABLE v_rate INT = 1;',
+    '  PUBLIC PROCEDURE p_one (OUT ov_x INT) AS',
+    '  BEGIN',
+    '    DECLARE lv_x INT = 2;',
+    '    ov_x = :v_rate + :lv_x;',
+    '  END;',
+    'END;',
+  ].join('\n');
+  // the variable of the library is only visible in the procedure because of the text around it
+  assert.equal(sameEitherWay(text, at(text, 'lv_x INT'), 'v_rate'), RENAME_MESSAGES.hidesOuter('v_rate', 6));
+  assert.equal(sameEitherWay(text, at(text, 'v_rate'), 'lv_x'), RENAME_MESSAGES.innerHides('lv_x', 6));
+  assert.equal(sameEitherWay(text, at(text, 'lv_x INT'), 'lv_y'), 'edits');
+});
+
+test('rename: an unclosed body and broken code before a routine (§8.6)', () => {
+  const open = 'CREATE PROCEDURE p_open () AS\nBEGIN\n  DECLARE lv_a INT = 1;\n  DECLARE lv_b INT = :lv_a;\n  IF :lv_b > 1 THEN';
+  const broken = `SELECT FROM (;\n${open}`;
+  for (const text of [open, broken]) {
+    assert.equal(sameEitherWay(text, at(text, 'lv_a'), 'lv_new'), 'edits');
+    assert.equal(sameEitherWay(text, at(text, 'lv_a'), 'lv_b'), RENAME_MESSAGES.sameBlock('lv_b'));
+  }
+});
+
+test('rename: the words that open or close a block are no new names, so a rename keeps the end of the routine (§8.6)', () => {
+  const text = proc('  DECLARE lv_a INT = 1;');
+  for (const word of ['BEGIN', 'CASE', 'END', 'IF', 'FOR', 'WHILE', 'LOOP']) {
+    assert.equal(refused(text, at(text, 'lv_a'), word), RENAME_MESSAGES.invalid(word));
+  }
+});
+
 test('references, definition and highlights of a symbol', () => {
   const text = proc('  DECLARE lv_a INT;\n  lv_a = 1;\n  SELECT lv_a FROM DUMMY;\n  lv = :lv_a;');
   const use = at(text, ':lv_a', 0, 2);
