@@ -1,11 +1,12 @@
 /**
  * `HANA-LINT-419`: a column that a query with `GROUP BY` or an aggregate function reads for each group, though it is
- * neither grouped nor inside an aggregate function `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`.
+ * neither grouped nor inside an aggregate function, and the aggregate functions of `HANA-LINT-420`: in `WHERE`, `ON`
+ * and `GROUP BY`, and inside one another `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`.
  *
  * Checks one `SELECT`. The walk over the queries of a text, and what a name in one of them stands for, belong to
  * `sql-column-names.ts`, which calls it.
  *
- * Spec: `docs/specs/diagnostics/type-rules.md` §20. Pure TypeScript, no `vscode` import.
+ * Spec: `docs/specs/diagnostics/type-rules.md` §20, §21. Pure TypeScript, no `vscode` import.
  */
 import type { Token } from '../formatter/tokenizer';
 import { isClauseWordColumn } from './clause-columns';
@@ -27,11 +28,22 @@ export interface ColumnReference {
   readonly variable: boolean;
 }
 
-/** What the check needs to know about the `SELECT`. */
+type Range = readonly [number, number];
+
+/** The clauses of a `SELECT` after its `FROM` clause, each as the tokens after its first words. */
+export interface SelectClauses {
+  readonly where?: Range;
+  readonly groupBy?: Range;
+  readonly having?: Range;
+  readonly orderBy?: Range;
+}
+
+/** What the checks need to know about the `SELECT`. */
 export interface GroupingContext {
   readonly code: readonly Token[];
   readonly text: string;
   readonly read: SelectRead;
+  readonly clauses: SelectClauses;
   /** The `SELECT` is part of a set operation: an `ORDER BY` after it sorts the result of all of them. */
   readonly setOperation: boolean;
   /** `true` when `reference` is certain to be a column of the tables of this query, and of none around it. */
@@ -39,8 +51,6 @@ export interface GroupingContext {
   /** Words that are no column when they are not quoted. */
   readonly isKeyword: (word: string) => boolean;
 }
-
-type Range = readonly [number, number];
 
 /** A name or a token of an expression, in the form in which two expressions are compared. */
 interface Unit {
@@ -73,12 +83,145 @@ const readsRows = (word: string): boolean => CLAUSE_SYNTAX_CALLS.has(word) || wo
 
 const isVariable = (code: readonly Token[], k: number): boolean => code[k]?.type === 'var' || (code[k]?.text === ':' && code[k + 1]?.type === 'qident');
 
+/** `true` when `GROUPING SETS`, `ROLLUP` or `CUBE` starts at `k`; all of them are reserved words. */
+function isGroupingSet(code: readonly Token[], k: number): boolean {
+  const word = up(code[k]);
+  return word === 'ROLLUP' || word === 'CUBE' || (word === 'GROUPING' && up(code[k + 1]) === 'SETS');
+}
+
+/** `true` when an aggregate function is called at `k`, which may be a window function. */
+const isAggregateCall = (code: readonly Token[], k: number): boolean => code[k + 1]?.text === '(' && code[k - 1]?.text !== '.' && isAggregate(up(code[k]));
+
+/** The index after the window specification of the call at `k`; `-1` when it has none. */
+function windowEnd(code: readonly Token[], k: number): number {
+  let j = closeOf(code, k + 1) + 1;
+  if (up(code[j]) === 'WITHIN' && up(code[j + 1]) === 'GROUP' && code[j + 2]?.text === '(') j = closeOf(code, j + 2) + 1;
+  if (up(code[j + 1]) === 'NULLS') j += 2;
+  if (up(code[j]) !== 'OVER') return -1;
+  return code[j + 1]?.text === '(' ? closeOf(code, j + 1) + 1 : j + 2;
+}
+
+/** `true` when a `BY` in `[a, end)` follows neither `GROUP` nor `ORDER`: `GROP BY c` may group. */
+function isMisspelledBy(code: readonly Token[], a: number, end: number): boolean {
+  for (let k = findTop(code, a, end, 'BY'); k >= 0; k = findTop(code, k + 1, end, 'BY')) {
+    if (!/^(?:GROUP|ORDER|CLUSTER)$/.test(up(code[k - 1])) && code[k - 1].text !== '.') return true;
+  }
+  return false;
+}
+
+/**
+ * The clauses of a `SELECT` with a `FROM` clause; `undefined` when they do not read: the next statement follows without
+ * a `;`, a word before `BY` is misspelled, or the query groups in a way that is not read (`GROUP CLUSTER BY`).
+ */
+export function readClauses(code: readonly Token[], { from, next: end }: SelectRead): SelectClauses | undefined {
+  if (!from || findTop(code, from[0], end, 'SELECT') >= 0 || isMisspelledBy(code, from[0], end)) return undefined;
+  const out: { where?: Range; groupBy?: Range; having?: Range; orderBy?: Range } = {};
+  for (let k = from[1]; k < end; ) {
+    const clause = up(code[k]);
+    const by = up(code[k + 1]) === 'BY';
+    let stop = k + 1;
+    for (; stop < end; stop++) {
+      if (clause === 'GROUP' && isGroupingSet(code, stop)) {
+        // the options before the list may be words that start a clause: `ROLLUP LIMIT 2 WITH SUBTOTAL (a, b)`
+        while (stop < end && code[stop].text !== '(') stop++;
+      }
+      if (code[stop]?.text === '(') stop = closeOf(code, stop);
+      else if (QUERY_CLAUSES.includes(up(code[stop])) && code[stop - 1].text !== '.' && !isClauseWordColumn(code, stop)) break;
+    }
+    stop = Math.min(stop, end);
+    if (clause === 'GROUP') {
+      if (!by || out.groupBy) return undefined;
+      out.groupBy = [k + 2, stop];
+    } else if (clause === 'WHERE') out.where = [k + 1, stop];
+    else if (clause === 'HAVING') out.having = [k + 1, stop];
+    else if (clause === 'ORDER' && by) out.orderBy = [k + 2, stop];
+    k = stop;
+  }
+  return out;
+}
+
+/** What reading the aggregate functions of an expression needs. */
+type AggregateContext = Pick<GroupingContext, 'code' | 'isKeyword'> & {
+  /** `true` when `reference` is certain to be a column of the query itself; absent when no query is around it. */
+  readonly isOwn?: GroupingContext['isOwn'];
+};
+
+/**
+ * The aggregate functions in `[a, b)` outside of subqueries: the index of each name with the names of the aggregate
+ * functions around it. Left out: window functions, and one that may read a column of a query around this one, to which
+ * it then belongs.
+ */
+function aggregateCalls(ctx: AggregateContext, a: number, b: number, around: readonly string[] = []): { readonly at: number; readonly around: readonly string[] }[] {
+  const { code } = ctx;
+  const out: { at: number; around: readonly string[] }[] = [];
+  for (let k = a; k < b; k++) {
+    if (code[k].text === '(' && isQuery(code, k + 1, closeOf(code, k))) k = closeOf(code, k);
+    else if (code[k + 1]?.text === '(' && isName(code[k]) && windowEnd(code, k) >= 0) {
+      const end = windowEnd(code, k);
+      out.push(...aggregateCalls(ctx, k + 1, end));
+      k = end - 1;
+    } else if (isAggregateCall(code, k)) {
+      const close = closeOf(code, k + 1);
+      if (ownColumns(ctx, k + 2, close)) out.push({ at: k, around });
+      out.push(...aggregateCalls(ctx, k + 2, close, [...around, up(code[k])]));
+      k = close;
+    }
+  }
+  return out;
+}
+
+/** `true` when every column in `[a, b)` is certain to be one of the query itself. */
+function ownColumns({ code, isKeyword, isOwn }: AggregateContext, a: number, b: number): boolean {
+  if (!isOwn) return true;
+  for (let k = a; k < b; k++) {
+    if (!isName(code[k]) || (code[k].type === 'word' && isKeyword(up(code[k])))) continue;
+    let last = k;
+    while (code[last + 1]?.text === '.' && isName(code[last + 2])) last += 2;
+    if (code[last + 1]?.text !== '(' || last > k) {
+      const qualifier = last > k ? { qualifier: normalizeNamePart(code[last - 2].text) } : {};
+      if (last - k > 2 || !isOwn({ name: code[last], ...qualifier, variable: code[k - 1].text === ':' })) return false;
+    }
+    k = last;
+  }
+  return true;
+}
+
+/** `true` when an operand follows another one in `[a, b)`, as after a misspelled clause (`a = 1 HAVNG SUM(b) > 1`). */
+function hasStrayWord({ code, isKeyword }: AggregateContext, a: number, b: number): boolean {
+  const names = (t: Token): boolean => t.type === 'qident' || (t.type === 'word' && !isKeyword(up(t)));
+  for (let k = a + 1; k < b; k++) {
+    const prev = code[k - 1];
+    if (names(code[k]) && (names(prev) || prev.type === 'number' || prev.type === 'string' || prev.text === ')')) return true;
+  }
+  return false;
+}
+
+const aggregateFinding = (t: Token, why: string): AnalyzerDiagnostic => ({
+  ruleId: 'HANA-LINT-420',
+  category: 'lint',
+  severity: 'error',
+  message: `'${up(t)}' ${why}`,
+  start: t.start,
+  end: t.end,
+  fixes: [],
+});
+
+const NO_AGGREGATE = {
+  where: 'cannot stand in WHERE, which picks the rows before they are grouped. A condition on a group belongs in HAVING.',
+  change: 'cannot stand in WHERE, which picks single rows. Compute the value in a subquery.',
+  on: 'cannot stand in an ON condition, which matches single rows. Compute the value in a subquery.',
+  groupBy: 'cannot stand in GROUP BY, which forms the groups that aggregate functions read.',
+} as const;
+
+/** The aggregate functions of `[a, b)`, a clause where none may stand (§21.2); `change`: the `WHERE` of a statement that changes a table. */
+export function misplacedAggregates(ctx: AggregateContext, [a, b]: Range, clause: keyof typeof NO_AGGREGATE): AnalyzerDiagnostic[] {
+  const calls = aggregateCalls(ctx, a, b).filter((c) => c.around.length === 0);
+  return calls.length === 0 || hasStrayWord(ctx, a, b) ? [] : calls.map((c) => aggregateFinding(ctx.code[c.at], NO_AGGREGATE[clause]));
+}
+
 class GroupingChecker {
   readonly out: AnalyzerDiagnostic[] = [];
   private readonly code: readonly Token[];
-  private groupBy: Range | undefined;
-  private having: Range | undefined;
-  private orderBy: Range | undefined;
   private grouped: Grouped = { columns: [], expressions: [], inside: new Set() };
 
   constructor(private readonly ctx: GroupingContext) {
@@ -86,87 +229,47 @@ class GroupingChecker {
   }
 
   run(): void {
-    const { code, ctx } = this;
-    const { read } = ctx;
-    if (!read.from) return;
-    // the next statement, while the `;` before it is missing
-    if (findTop(code, read.from[0], read.next, 'SELECT') >= 0 || this.misspelledBy(read.from[0], read.next)) return;
-    if (!this.clauses(read.from[1], read.next)) return;
-    if (!this.groupBy && !this.hasAggregate(read.list) && !(this.having && this.hasAggregate(this.having))) return;
-    if (this.groupBy) {
-      const grouped = this.readGroups(this.groupBy);
+    const { read, setOperation } = this.ctx;
+    const { groupBy, having, orderBy } = this.ctx.clauses;
+    if (!groupBy && !this.hasAggregate(read.list) && !(having && this.hasAggregate(having))) return;
+    if (groupBy) {
+      const grouped = this.readGroups(groupBy);
       if (!grouped) return;
       this.grouped = grouped;
     }
     this.selectList();
-    if (this.having) this.expression(this.having, false, this.aliases());
-    if (this.orderBy && !ctx.setOperation) this.sortItems(this.orderBy);
+    if (having) this.expression(having, false, this.aliases());
+    if (orderBy && !setOperation) this.sortItems(orderBy);
   }
 
-  // ---- clauses -------------------------------------------------------------------------------------------------------
-
-  /** Finds the clauses in `[a, end)`; `false` when the query groups in a way that is not read (`GROUP CLUSTER BY`). */
-  private clauses(a: number, end: number): boolean {
-    const { code } = this;
-    for (let k = a; k < end; ) {
-      const clause = up(code[k]);
-      const by = up(code[k + 1]) === 'BY';
-      let stop = k + 1;
-      for (; stop < end; stop++) {
-        if (clause === 'GROUP' && this.groupingSets(stop)) {
-          // the options before the list may be words that start a clause: `ROLLUP LIMIT 2 WITH SUBTOTAL (a, b)`
-          while (stop < end && code[stop].text !== '(') stop++;
-        }
-        if (code[stop]?.text === '(') stop = closeOf(code, stop);
-        else if (QUERY_CLAUSES.includes(up(code[stop])) && code[stop - 1].text !== '.' && !isClauseWordColumn(code, stop)) break;
+  /** The aggregate functions in `WHERE` and `GROUP BY`, and those inside one another (§21.2). */
+  aggregates(outer: boolean): void {
+    const { code, isKeyword, isOwn, read } = this.ctx;
+    const { where, groupBy, having, orderBy } = this.ctx.clauses;
+    const ctx: AggregateContext = { code, isKeyword, ...(outer ? { isOwn } : {}) };
+    if (where) this.out.push(...misplacedAggregates(ctx, where, 'where'));
+    for (const item of (groupBy && this.groupItems(groupBy)) ?? []) this.out.push(...misplacedAggregates(ctx, item, 'groupBy'));
+    // whether one function may stand in another when the query groups is not certain
+    const least = groupBy ? 2 : 1;
+    for (const range of [read.list, having, orderBy]) {
+      if (!range) continue;
+      for (const { at, around } of aggregateCalls(ctx, ...range)) {
+        if (around.length < least) continue;
+        this.out.push(aggregateFinding(code[at], `stands inside the aggregate function '${around[around.length - 1]}'. Compute the inner value in a subquery.`));
       }
-      stop = Math.min(stop, end);
-      if (clause === 'GROUP') {
-        if (!by || this.groupBy) return false;
-        this.groupBy = [k + 2, stop];
-      } else if (clause === 'HAVING') this.having = [k + 1, stop];
-      else if (clause === 'ORDER' && by) this.orderBy = [k + 2, stop];
-      k = stop;
     }
-    return true;
   }
 
-  /** `true` when a `BY` in `[a, end)` follows neither `GROUP` nor `ORDER`: `GROP BY c` may group. */
-  private misspelledBy(a: number, end: number): boolean {
-    for (let k = findTop(this.code, a, end, 'BY'); k >= 0; k = findTop(this.code, k + 1, end, 'BY')) {
-      if (!/^(?:GROUP|ORDER|CLUSTER)$/.test(up(this.code[k - 1])) && this.code[k - 1].text !== '.') return true;
-    }
-    return false;
-  }
-
-  /** `true` when `GROUPING SETS`, `ROLLUP` or `CUBE` starts at `k`; all of them are reserved words. */
-  private groupingSets(k: number): boolean {
-    const word = up(this.code[k]);
-    return word === 'ROLLUP' || word === 'CUBE' || (word === 'GROUPING' && up(this.code[k + 1]) === 'SETS');
-  }
+  // ---- aggregate functions -------------------------------------------------------------------------------------------
 
   /** `true` when `[a, b)` calls an aggregate function that is no window function, outside of subqueries. */
   private hasAggregate([a, b]: Range): boolean {
     const { code } = this;
     for (let k = a; k < b; k++) {
       if (code[k].text === '(' && isQuery(code, k + 1, closeOf(code, k))) k = closeOf(code, k);
-      else if (this.isAggregateCall(k) && this.windowEnd(k) < 0) return true;
+      else if (isAggregateCall(code, k) && windowEnd(code, k) < 0) return true;
     }
     return false;
-  }
-
-  private isAggregateCall(k: number): boolean {
-    return this.code[k + 1]?.text === '(' && this.code[k - 1]?.text !== '.' && isAggregate(up(this.code[k]));
-  }
-
-  /** The index after the window specification of the call at `k`; `-1` when it has none. */
-  private windowEnd(k: number): number {
-    const { code } = this;
-    let j = closeOf(code, k + 1) + 1;
-    if (up(code[j]) === 'WITHIN' && up(code[j + 1]) === 'GROUP' && code[j + 2]?.text === '(') j = closeOf(code, j + 2) + 1;
-    if (up(code[j + 1]) === 'NULLS') j += 2;
-    if (up(code[j]) !== 'OVER') return -1;
-    return code[j + 1]?.text === '(' ? closeOf(code, j + 1) + 1 : j + 2;
   }
 
   /**
@@ -175,11 +278,11 @@ class GroupingChecker {
    */
   private rowsEnd(k: number): number {
     const { code } = this;
-    const window = this.windowEnd(k);
+    const window = windowEnd(code, k);
     if (window >= 0) return window;
     const close = closeOf(code, k + 1);
     if (up(code[close + 1]) === 'WITHIN' && code[close + 3]?.text === '(') return closeOf(code, close + 3) + 1;
-    return this.isAggregateCall(k) || readsRows(up(code[k])) || findTop(code, k + 2, close, 'ORDER') >= 0 ? close + 1 : k + 1;
+    return isAggregateCall(code, k) || readsRows(up(code[k])) || findTop(code, k + 2, close, 'ORDER') >= 0 ? close + 1 : k + 1;
   }
 
   // ---- GROUP BY ------------------------------------------------------------------------------------------------------
@@ -227,7 +330,7 @@ class GroupingChecker {
     }
     for (const [s, e] of items) {
       let open = s;
-      if (this.groupingSets(s)) while (open < e && code[open].text !== '(') open++;
+      if (isGroupingSet(code, s)) while (open < e && code[open].text !== '(') open++;
       if (open >= e) return undefined;
       if (code[open].text === '(' && closeOf(code, open) === e - 1) {
         // `()` is the set of all rows
@@ -333,7 +436,7 @@ class GroupingChecker {
       const item = value.items[n];
       if (item.kind === 'star') {
         // with a `GROUP BY`, every column of the star may be grouped
-        if (!this.groupBy) this.report('*', range[0], range[1]);
+        if (!this.ctx.clauses.groupBy) this.report('*', range[0], range[1]);
         return;
       }
       this.expression(range, true, new Set(), item.from !== undefined);
@@ -412,7 +515,8 @@ class GroupingChecker {
   }
 
   private report(written: string, a: number, b: number): void {
-    const { code, groupBy } = this;
+    const { code } = this;
+    const { groupBy } = this.ctx.clauses;
     const fixes: CodeFixSuggestion[] = [];
     let message = `'${written}' is not inside an aggregate function. The query has aggregate functions and no GROUP BY, so it returns one row for all rows.`;
     if (groupBy) {
@@ -424,9 +528,10 @@ class GroupingChecker {
   }
 }
 
-/** The findings of `HANA-LINT-419` in one `SELECT`. */
-export function checkGrouping(ctx: GroupingContext): AnalyzerDiagnostic[] {
+/** The findings of `HANA-LINT-419`, and those of `HANA-LINT-420` on aggregate functions, in one `SELECT`. `outer`: a query is around it. */
+export function checkGrouping(ctx: GroupingContext, outer: boolean): AnalyzerDiagnostic[] {
   const checker = new GroupingChecker(ctx);
   checker.run();
+  checker.aggregates(outer);
   return checker.out;
 }

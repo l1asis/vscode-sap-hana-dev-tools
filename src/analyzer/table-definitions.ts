@@ -1,13 +1,13 @@
 /**
  * Readers of the definitions of tables and table types that several rules share: the column lists of SQL and HDI
- * definitions and the columns of a Classic key-value file (docs/specs/diagnostics/type-rules.md §18.2, §19.2). Pure
- * TypeScript on the token stream, no `vscode` import.
+ * definitions, the heads of view definitions and the columns of a Classic key-value file
+ * (docs/specs/diagnostics/type-rules.md §18.2, §19.2, §21.2). Pure TypeScript on the token stream, no `vscode` import.
  */
 import { kvTokenize, type KvToken } from '../formatter/classic-kv';
 import { splitMigrationTable } from '../formatter/migration-table';
 import type { Token } from '../formatter/tokenizer';
 import { VALID_DDL_MODIFIERS } from './keyword-sets';
-import { readName, up } from './schema-tokens';
+import { closeOf, findTop, isName, readName, splitTop, up } from './schema-tokens';
 
 /** Words between `CREATE` and `TABLE`. `VIRTUAL` is none: the columns of a virtual table come from the remote source. */
 const isTableModifier = (word: string): boolean => word === 'COLUMN' || word === 'ROW' || VALID_DDL_MODIFIERS.has(word);
@@ -36,6 +36,38 @@ export function columnListAt(code: readonly Token[], k: number): number {
     open += 2;
   }
   return code[open]?.text === '(' ? open : -1;
+}
+
+/** The head of a view definition. */
+export interface ViewDefinition {
+  /** The names of its column list; absent without one. */
+  readonly columns?: readonly Token[];
+  /** The index of the first token of its query. */
+  readonly query: number;
+  /** The index of the `;` that ends the statement, or the end of the text. */
+  readonly end: number;
+}
+
+/** The definition that has `VIEW` at `k`: `CREATE VIEW`, `ALTER VIEW` or `VIEW` as HDI writes it. */
+export function viewDefinitionAt(code: readonly Token[], k: number): ViewDefinition | undefined {
+  if (up(code[k]) !== 'VIEW') return undefined;
+  let i = k - 1;
+  while (/^(?:COLUMN|PROJECTION|OR|REPLACE)$/.test(up(code[i]))) i--;
+  if (i >= 0 && code[i].text !== ';' && up(code[i]) !== 'CREATE' && up(code[i]) !== 'ALTER') return undefined;
+  const name = readName(code, up(code[k + 1]) === 'IF' && up(code[k + 2]) === 'NOT' ? k + 4 : k + 1);
+  if (!name) return undefined;
+  const semi = code.findIndex((t, n) => n >= name.next && t.text === ';');
+  const end = semi >= 0 ? semi : code.length;
+  let j = name.next;
+  if (up(code[j]) === 'COMMENT') j += 2;
+  let columns: Token[] | undefined;
+  if (code[j]?.text === '(') {
+    const items = splitTop(code, j + 1, closeOf(code, j));
+    // `(IN p INTEGER)`: the parameters of a parameterized view
+    if (items.length > 0 && items.every(([s, e]) => isName(code[s]) && (e - s === 1 || up(code[s + 1]) === 'COMMENT'))) columns = items.map(([s]) => code[s]);
+  }
+  const as = findTop(code, j, end, 'AS');
+  return as < 0 ? undefined : { ...(columns ? { columns } : {}), query: as + 1, end };
 }
 
 /** A `.hdbmigrationtable` with white space in place of its marker lines, at the same offsets. */

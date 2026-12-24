@@ -49,6 +49,11 @@ export class SqlScriptQueries {
     return this.bound.has(name.start) || this.routineAt(name.start)?.parametersRead === false;
   }
 
+  /** `true` when a variable or parameter of the text has the normalized name `name`. */
+  isVariableName(name: string): boolean {
+    return this.symbols.has(name);
+  }
+
   /** The keys of the table that `source` names (workspace-index.md §3.9); none when it is not certain that it is a table. */
   uniqueKeys(source: QuerySource): readonly (readonly string[])[] {
     return !source.ref || source.call || this.mayNameVariable(source) ? [] : this.callees.types.uniqueKeys(source.ref);

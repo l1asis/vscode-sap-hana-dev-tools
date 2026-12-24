@@ -19,7 +19,7 @@ import { associationsAt } from './schema-relations';
 import { closeOf, columnDefinitions, findTop, isName, readName, splitTop, tokText, up, type NameRead } from './schema-tokens';
 import { isPrivilegeSelect } from './sql-order';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
-import { classicColumns, columnListAt, isDefinition, TABLE_LANGUAGES, withoutMarkers } from './table-definitions';
+import { classicColumns, columnListAt, isDefinition, TABLE_LANGUAGES, viewDefinitionAt, withoutMarkers } from './table-definitions';
 import type { AnalyzerDiagnostic, DiagnosticSeverityLevel } from './types';
 
 /** A name at its place in the text. `key`: the name as SAP HANA stores it. */
@@ -197,26 +197,11 @@ class DuplicateNames {
   }
 
   private view(k: number): void {
-    const { code } = this;
-    let i = k - 1;
-    while (/^(?:COLUMN|PROJECTION|OR|REPLACE)$/.test(up(code[i]))) i--;
-    if (i >= 0 && code[i].text !== ';' && up(code[i]) !== 'CREATE' && up(code[i]) !== 'ALTER') return;
-    const name = this.definedName(k);
-    if (!name) return;
-    const stop = this.statementEnd(name.next);
-    let j = name.next;
-    if (up(code[j]) === 'COMMENT') j += 2;
-    let listed = false;
-    if (code[j]?.text === '(') {
-      const items = splitTop(code, j + 1, closeOf(code, j));
-      // `(IN p INTEGER)`: the parameters of a parameterized view
-      listed = items.length > 0 && items.every(([s, e]) => isName(code[s]) && (e - s === 1 || up(code[s + 1]) === 'COMMENT'));
-      if (listed) this.columns(items.map(([s]) => code[s]));
-    }
-    const as = findTop(code, j, stop, 'AS');
-    if (as < 0) return;
-    if (!listed) this.query(as + 1, stop, 'view');
-    this.associations(as + 1, stop);
+    const view = viewDefinitionAt(this.code, k);
+    if (!view) return;
+    if (view.columns) this.columns(view.columns);
+    else this.query(view.query, view.end, 'view');
+    this.associations(view.query, view.end);
   }
 
   /** `CREATE TABLE <name> AS (<query>)` at the `TABLE` `k`. */
