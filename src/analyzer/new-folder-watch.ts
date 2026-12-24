@@ -7,6 +7,7 @@
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { PathMap } from './path-map';
 
 /** The most folders that are watched at once. */
 export const MAX_WATCHED_FOLDERS = 2000;
@@ -27,7 +28,7 @@ export interface NewFolderWatchOptions {
   changed(file: string): void;
   /** Nothing lies at the path any more. */
   deleted(file: string): void;
-  /** Whether a folder is left out, with everything below it. */
+  /** Whether a folder is left out, because of itself or of a folder above it. */
   excludes(folder: string): boolean;
   /** Called once, when a folder is not watched: beyond the limit, or because the system allows no more watchers. */
   onLimit(): void;
@@ -57,7 +58,7 @@ async function found(file: string): Promise<Found | 'other'> {
 }
 
 export class NewFolderWatch {
-  private readonly folders = new Map<string, FolderHandle>();
+  private readonly folders = new PathMap<FolderHandle>(path.sep);
   /** The paths with events that wait, and whether one of them says that the name came or went. */
   private waiting = new Map<string, boolean>();
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -82,12 +83,9 @@ export class NewFolderWatch {
 
   /** Ends the watchers at and below `file`. */
   remove(file: string): void {
-    if (this.folders.size === 0) return;
-    const below = file + path.sep;
-    for (const [folder, handle] of [...this.folders]) {
-      if (folder !== file && !folder.startsWith(below)) continue;
+    for (const folder of this.folders.keysUnder(file)) {
+      this.folders.get(folder)?.close();
       this.folders.delete(folder);
-      handle.close();
     }
   }
 
