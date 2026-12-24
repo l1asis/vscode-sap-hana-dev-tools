@@ -379,6 +379,15 @@ export interface IndexedHdiConfig {
   readonly text?: string;
 }
 
+/** The columns and keys of a table whose keys are certain (§3.9). */
+export interface TableKeys {
+  readonly columns: readonly string[];
+  /** Absent for a table without a primary key. */
+  readonly primary?: readonly string[];
+  /** The primary key, the unique constraints and the unique indexes. */
+  readonly all: readonly (readonly string[])[];
+}
+
 /** What a file contributes to the index. */
 export interface FileSchemaContent {
   readonly objects: readonly IndexedObject[];
@@ -393,6 +402,8 @@ export interface FileSchemaContent {
   readonly types?: readonly IndexedCdsType[];
   /** The names, with their namespace, of the objects that a script alters or renames (§2.10). */
   readonly changed?: readonly string[];
+  /** The names, with their namespace, of the tables to which a script adds a key that the index does not give them (§2.10). */
+  readonly keyed?: readonly string[];
   /** A namespace the file declares for its own folder (§3.2 package of a file). */
   readonly declaredNamespace?: string;
   /** What the index keeps of a data file (§2.13). */
@@ -563,6 +574,8 @@ export class SchemaIndex {
     related?: Map<IndexedObject, ResolvedRelation[]>;
     /** The unique indexes of other files, by table. */
     unique?: Map<IndexedObject, (readonly string[])[]>;
+    /** The names of the tables to which a script adds a key that the index does not give them. */
+    keyed?: ReadonlySet<string>;
   } | null = null;
   private systemViews: SystemViewReader | undefined;
   private cdsTable: CdsTypeTable | null = null;
@@ -1116,6 +1129,24 @@ export class SchemaIndex {
     return [...(primary ? [primary] : []), ...own, ...(cache.unique.get(o) ?? [])];
   }
 
+  /**
+   * The keys of the table `o` when the index holds each of them for certain; `undefined` otherwise: a file that is not
+   * read may hold a unique index, and a script may add a key to the table of another script (§3.9).
+   */
+  certainKeys(o: IndexedObject): TableKeys | undefined {
+    if (o.kind !== 'table' || o.language === 'hdbvirtualtable' || !this.isComplete || !this.knowsEveryColumn(o)) return undefined;
+    if (isScript(o)) {
+      const cache = this.build();
+      cache.keyed ??= new Set(this.entries().flatMap((e) => e.content.keyed ?? []));
+      if (cache.keyed.has(fullNameOf(o))) return undefined;
+    }
+    const primary = this.primaryKeyOf(o);
+    if (!primary && o.columns!.some((c) => c.key)) return undefined;
+    // a key of a CDS entity that is not known in full is left out of the list
+    if (CDS_LANGUAGES.has(o.language) && o.uniqueKeys?.some((paths) => !this.elementColumns(o, paths))) return undefined;
+    return { columns: o.columns!.map((c) => c.name), ...(primary ? { primary } : {}), all: this.uniqueKeys(o) };
+  }
+
   /** The columns of the primary key of the table `o` in key order, or `undefined` (§3.9). */
   primaryKeyOf(o: IndexedObject): readonly string[] | undefined {
     if (CDS_LANGUAGES.has(o.language) && this.cdsTypes().missesColumns(o)) return undefined;
@@ -1344,6 +1375,7 @@ function signatures(content: FileSchemaContent | undefined): Map<string, string>
   for (const e of content?.extensions ?? []) add(splitFullName(e.name).name, ['extension', e.schema, e.name]);
   for (const k of content?.uniqueKeys ?? []) add(splitFullName(k.table.name).name, ['unique', k.table.schema, k.table.name, k.columns]);
   for (const name of content?.changed ?? []) add(splitFullName(name).name, ['changed', name]);
+  for (const name of content?.keyed ?? []) add(splitFullName(name).name, ['keyed', name]);
   for (const c of content?.configurations ?? []) add(splitFullName(c.fullName).name, ['config', c.fullName, c.target]);
   const data = content?.dataFile;
   if (data) add(data.path.split('/').pop() ?? data.path, ['data', data.path, data.firstLine ?? null, data.multiKey === true]);

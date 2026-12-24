@@ -9,7 +9,7 @@ import { codeTokens, findTop, isName, readName, up } from './schema-tokens';
 import { parseRoutineHeader } from './sql-header';
 import { sqlFunctionBlocks } from './sql-statements';
 import { findBodyEnd } from './sqlscript-symbols';
-import { tableStatement, type TableChange, type TableStatement } from './table-changes';
+import { keyStatements, tableStatement, type TableChange, type TableStatement } from './table-changes';
 
 /** A top-level `CREATE` of an object that the index holds. */
 export interface ScriptDefinition {
@@ -33,6 +33,8 @@ export interface ScriptReading {
   readonly definitions: readonly ScriptDefinition[];
   /** The names of the objects whose columns or parameters an `ALTER` or `RENAME` changes, where `changes` does not say how. */
   readonly changed: readonly string[];
+  /** The names of the tables that a statement gives a key that `changes` does not hold. */
+  readonly keyed: readonly string[];
 }
 
 /** A text without one of these words creates and changes nothing. */
@@ -111,8 +113,9 @@ function changedBy(code: readonly Token[], k: number, end: number): string[] {
 export function readScript(text: string): ScriptReading {
   const definitions: ScriptDefinition[] = [];
   const changed = new Set<string>();
-  if (!DDL.test(text)) return { definitions, changed: [] };
+  if (!DDL.test(text)) return { definitions, changed: [], keyed: [] };
   const code = codeTokens(text);
+  const keyed = new Set(keyStatements(code).flatMap((s) => (s.read ? [] : [s.table])));
   let schema: string | undefined;
   /** The definitions that no later statement has dropped, by name, with their schema: the written one or the current one. */
   const kept = new Map<string, { readonly at: number; readonly schema: string | undefined }[]>();
@@ -137,6 +140,7 @@ export function readScript(text: string): ScriptReading {
       if (others.length > 0) kept.set(table.full, others);
       else kept.delete(table.full);
       kept.set(change.to.full, [{ at, schema: change.to.schema ?? inSchema }]);
+      if (keyed.has(table.full)) keyed.add(change.to.full);
     }
     changes.set(at, [...(changes.get(at) ?? []), change]);
     // a view created since read the columns that the table had then
@@ -154,9 +158,10 @@ export function readScript(text: string): ScriptReading {
     else if (verb === 'ALTER' || verb === 'RENAME') {
       const statement = tableStatement(code, k, end);
       if (statement) {
-        // a key added by another script or not to be applied changes nothing, as an unread constraint
-        if (!apply(statement, k) && statement.change?.kind !== 'key') {
-          changed.add(statement.table.full);
+        if (!apply(statement, k)) {
+          // a key added by another script or not to be applied changes no column
+          if (statement.change?.kind === 'key') keyed.add(statement.table.full);
+          else changed.add(statement.table.full);
           if (statement.change?.kind === 'renameTable') changed.add(statement.change.to.full);
         }
       } else if (verb === 'ALTER' && up(code[k + 1]) !== 'TABLE') for (const name of changedBy(code, k, end)) changed.add(name);
@@ -190,5 +195,5 @@ export function readScript(text: string): ScriptReading {
       });
     }
   }
-  return { definitions: definitions.map((d, i) => (changes.has(i) ? { ...d, changes: changes.get(i)! } : d)), changed: [...changed] };
+  return { definitions: definitions.map((d, i) => (changes.has(i) ? { ...d, changes: changes.get(i)! } : d)), changed: [...changed], keyed: [...keyed] };
 }
