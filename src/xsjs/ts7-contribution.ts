@@ -149,7 +149,7 @@ const readConfigFromDisk: ReadConfig = (file) => {
 
 const configCache = new Map<string, boolean>();
 
-/** Forgets cached folder results (a `tsconfig.json` / `jsconfig.json` changed). */
+/** Forgets cached folder results (a `tsconfig.json` / `jsconfig.json` changed, or a file or folder came or went). */
 export function clearProjectLibCache(): void {
   configCache.clear();
 }
