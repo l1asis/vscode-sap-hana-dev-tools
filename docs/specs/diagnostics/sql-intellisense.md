@@ -1412,7 +1412,9 @@ The resolved set is never empty and is kept in the order `xsc`, `hdi`, `cloud`. 
 | `mta.yaml` | `hdi`, `cloud` | MTA development descriptor of an XS Advanced or SAP HANA Cloud application |
 
 - **Search:** every workspace folder, glob `**/{.xsapp,.xsaccess,.hdiconfig,mta.yaml}`, without `**/node_modules/**`, at most 200 files. The base name must equal a marker exactly.
-- **When:** only while steps 1 and 2 give nothing. The search runs again when a setting of §11.1 changes, when a marker file is created or deleted, and when workspace folders are added or removed. Until the first search ends, step 4 applies.
+- **When:** only while steps 1 and 2 give nothing. The search runs again when a setting of §11.1 changes, when a marker file is created or deleted, when a folder comes or goes (below), and when workspace folders are added or removed. Until the first search ends, step 4 applies.
+- **Folders:** VS Code reports a folder that is deleted, moved or renamed as a whole by one event, without the files in it. On Linux so does a new folder that already has files. So a deleted path with a known marker below it starts the search, as does a created path that is a folder. Of up to 20 created paths, each is looked up; more of them start the search without a look. Paths below `node_modules` do not count.
+- **Pace:** the events of 300 ms lead to one search, and the next one starts only when it has ended.
 - **Mixed workspaces:** XS Classic and HDI markers together give all three platforms.
 - **Cloud:** no marker means SAP HANA Cloud alone. A Cloud-only workspace sets `["cloud"]`.
 
@@ -1448,10 +1450,12 @@ Every platform-dependent rule uses one of these predicates. Each is true for the
 
 - reading the list: `xsa` as `hdi`, unknown values, duplicates, order, a non-array value;
 - precedence: list over single value, single value over markers, markers over the fallback; `auto` and unknown single values;
-- markers: each marker, nested paths and both separators, mixed markers, names that only contain a marker (`x.xsaccess`, `.hdiconfig.bak`);
+- markers: each marker, nested paths and both separators, mixed markers, names that only contain a marker (`x.xsaccess`, `.hdiconfig.bak`); which deleted paths have a known marker at or below them;
 - the full set gives the same diagnostics and completions as no option;
 - single sets, the mixed sets `["xsc", "xsa"]` (migration hints and XS Classic naming on) and `["hdi", "cloud"]` (`CE_*` stays a warning); `HANA-MIG-030` for every set (`test/migration-cloud.test.ts`);
 - completion filtering: `xsc` hides a Cloud-only function, data type and schema object, and `cloud` hides an XS Classic-only function; a mixed set offers the union; the hover note for an entry outside the set.
+
+`test/host/workspace-platforms.test.ts`, in a VS Code extension host: a folder with a marker is created, moved out of the workspace and back, and deleted on disk and in VS Code, and the set follows each time.
 
 ---
 
