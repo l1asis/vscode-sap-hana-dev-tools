@@ -57,9 +57,9 @@
 | `HANA-PERF-103` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.calculationview`, `.hdbcalculationview` | No | Calculated attribute or measure used as a join attribute. |
 | `HANA-PERF-104` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.calculationview`, `.hdbcalculationview` | No | Calculated attribute or measure used in a node filter. |
 | `HANA-PERF-105` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.calculationview`, `.hdbcalculationview` | No | Node filter converts a column with a conversion function. |
-| `HANA-PERF-106` | `Information` | `checkFilterPushdownOnRankNode` | `[XSA]` `[HDI]` `[CLOUD]` | `.hdbcalculationview` | No | Rank node below a filter without _Allow Filter Push Down_. |
+| `HANA-PERF-106` | `Information` | `checkFilterPushdownOnRankNode` | `[XSA]` `[HDI]` `[CLOUD]` | `.hdbcalculationview` | No | Rank or window function node below a filter without _Allow Filter Push Down_. |
 | `HANA-PERF-107` | `Information` | — | `[XSA]` `[HDI]` `[CLOUD]` | `.hdbcalculationview` | No | Node with several consumers below a filter without _Ignore Multiple Outputs for Filter_. |
-| `HANA-PERF-108` | `Information` | `checkExpressions` | `[XSA]` `[HDI]` `[CLOUD]` | `.hdbcalculationview` | No | Calculated column written in the column engine expression language. |
+| `HANA-PERF-108` | `Information` | `checkExpressions` | `[XSA]` `[HDI]` `[CLOUD]` | `.hdbcalculationview` | No | Calculated column or node filter written in the column engine expression language. |
 | `HANA-LINT-001` | `Warning` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdblibrary` | Yes | Empty or non-rethrowing `DECLARE EXIT HANDLER FOR SQLEXCEPTION` silently swallows database errors. |
 | `HANA-LINT-002` | `Information` | `ROW_COUNT_AFTER_SELECT` / `ROW_COUNT_AFTER_DYNAMIC_SQL` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure` | No | `COMMIT` between the changes of a procedure without a handler, or unreliable `::ROWCOUNT` usage. |
 | `HANA-LINT-003` | `Information` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdblibrary` | Yes | `SELECT ... INTO <scalar>` that can raise _no data found_ (error 1299). |
@@ -1001,7 +1001,7 @@ The guides name the modeler options but never print their XML. The SAP sample re
 | Dynamic Join | `calculationView xsi:type="Calculation:JoinView"` | `dynamic` | `true`, `false` | not set |
 | Join attributes | child `joinAttribute` of a join node | `name` | an output column id of the join node | — |
 | Star join to a shared dimension | `logicalModel/sharedDimensions/logicalJoin/properties` | `cardinality`, `joinType`, `joinOperator` | `CN_1`, `CN_N`; `leftOuter`; `Equal` | — |
-| Allow Filter Push Down | `calculationView xsi:type="Calculation:RankView"` | `allowFilterPushdown` | `true`, `false` | not set (blocked) |
+| Allow Filter Push Down | `calculationView xsi:type="Calculation:RankView"`, `calculationView xsi:type="Calculation:WindowFunctionView"` | `allowFilterPushdown` | `true`, `false` | not set (blocked) |
 | Ignore Multiple Outputs for Filter | any `calculationView` | `ignoreMultipleOutputsForFilter` | `true`, `false` | not set |
 | Node filter | child `filter` of a `calculationView` (text is the expression), language in the node's `filterExpressionLanguage` | — | `SQL`, `COLUMN_ENGINE` (hana-xsa-opensap-hana7) | — |
 | Calculated column | `calculatedViewAttributes/calculatedViewAttribute` with child `formula` | `expressionLanguage` | `SQL`, `COLUMN_ENGINE` (hana-shine-xsa) | — |
@@ -1009,7 +1009,7 @@ The guides name the modeler options but never print their XML. The SAP sample re
 | Execute in SQL Engine | root `Calculation:scenario` | `enforceSqlExecution` | `true`, `false` | — |
 | Execution hints | root child `executionHints` | `name`, `value` | for example `instantiate_rank_node_as_window_function` = `1` | — |
 
-Cardinality `C<l>_<r>`: `<l>` is the number of matching rows each right row can have on the left, `<r>` the number each left row can have on the right, `N` meaning any number (Performance Guide §7.2 notation `1..n` = `C1_N`). `HANA-PERF-108` does not read `filterExpressionLanguage`, so a filter in the column engine language is not reported. `[XSC]` `.calculationview` files of the repository use the same names for the join attributes (`samples/xs-classic/CV_ORDER_STAR.calculationview`).
+Cardinality `C<l>_<r>`: `<l>` is the number of matching rows each right row can have on the left, `<r>` the number each left row can have on the right, `N` meaning any number (Performance Guide §7.2 notation `1..n` = `C1_N`). `[XSC]` `.calculationview` files of the repository use the same names for the join attributes (`samples/xs-classic/CV_ORDER_STAR.calculationview`).
 
 ### `HANA-PERF-101` Join Without Cardinality
 
@@ -1072,17 +1072,17 @@ Cardinality `C<l>_<r>`: `<l>` is the number of matching rows each right row can 
 - **Diagnostic Span & Message:** the `<filter>` element. `Filter of node '<id>' converts column '<c>' with <FN>. Convert the compared value instead of the column.`
 - **QuickFix:** none.
 
-### `HANA-PERF-106` Rank Node Blocks a Filter Above It
+### `HANA-PERF-106` Rank or Window Function Node Blocks a Filter Above It
 
 > Source: SAP HANA Performance Guide for Developers, "Push Down Filters in Rank Nodes"
 > Source: SAP HANA Cloud, SAP HANA Database Performance Guide for Developers, "Pushing Down Filters", "Example: Push Down Filters in Rank or Window Function Nodes"
 
 - **Severity:** `Information`
 - **Platform Scope:** `[XSA]` `[HDI]` `[CLOUD]`
-- **AST / Lexical Trigger:** a `Calculation:RankView` without `allowFilterPushdown="true"`, and a node that consumes it directly or through other nodes has a `<filter>`.
-- **Rationale:** rank nodes never push filters down by default, since filtering before or after ranking gives different rows. The option is correct only where both give the same result (for example a filter on a partition column).
-- **Diagnostic Span & Message:** the rank node `id` value. `Rank node '<id>' does not pass the filter of node '<consumer>' down (Allow Filter Push Down is not set); the rank reads all rows below it.`
-- **QuickFix:** none (semantic decision). SAP HANA Cloud also has window function nodes (`Calculation:WindowFunctionView`) with the same option (`allowFilterPushdown`). The rule does not check them.
+- **AST / Lexical Trigger:** a `Calculation:RankView` or `Calculation:WindowFunctionView` without `allowFilterPushdown="true"`, and a node that consumes it directly or through other nodes has a `<filter>`.
+- **Rationale:** rank and window function nodes never push filters down by default, since filtering before or after them gives different rows or values. The option is correct only where both give the same result (for example a filter on a partition column).
+- **Diagnostic Span & Message:** the `id` value of the node. `Rank node '<id>' does not pass the filter of node '<consumer>' down (Allow Filter Push Down is not set); the rank reads all rows below it.` For a window function node: `Window function node '<id>' … the window function reads all rows below it.`
+- **QuickFix:** none (semantic decision).
 
 ### `HANA-PERF-107` Node With Several Consumers Blocks a Filter
 
@@ -1099,12 +1099,14 @@ Cardinality `C<l>_<r>`: `<l>` is the number of matching rows each right row can 
 ### `HANA-PERF-108` Column Engine Expression Language
 
 > Source: SAP HANA Cloud, SAP HANA Database Performance Guide for Developers, "Analytical Model Health Check" § Listing the Checks (`checkExpressions`)
+> Source: SAP HANA Modeling Guide for SAP Web IDE for SAP HANA, "Filter Output of View Nodes"
+> Source: SAP HANA Cloud Migration Guide, "Design-time Content Compatibility"
 
 - **Severity:** `Information`
 - **Platform Scope:** `[XSA]` `[HDI]` `[CLOUD]` (the check is in the CLOUD-ready category)
-- **AST / Lexical Trigger:** an element with `expressionLanguage="COLUMN_ENGINE"`.
-- **Diagnostic Span & Message:** the attribute value. `'<id>' uses the column engine expression language. SQL expressions (expressionLanguage="SQL") are optimized better and are the SAP HANA Cloud default.`
-- **QuickFix:** none (the formula has to be rewritten in SQL).
+- **AST / Lexical Trigger:** an element with `expressionLanguage="COLUMN_ENGINE"`, or a `calculationView` with `filterExpressionLanguage="COLUMN_ENGINE"` and a `<filter>` child that has text. The modeler can leave the language on a node without a filter: no finding.
+- **Diagnostic Span & Message:** the attribute value. `'<id>' uses the column engine expression language. SQL expressions (expressionLanguage="SQL") are optimized better and are the SAP HANA Cloud default.` For a filter: `Filter of node '<id>' uses the column engine expression language. SQL expressions (filterExpressionLanguage="SQL") are optimized better and are the SAP HANA Cloud default.`
+- **QuickFix:** none (the expression has to be rewritten in SQL).
 
 ---
 
@@ -1198,7 +1200,7 @@ Every guideline of the two Performance Guides that can be read from source text 
 | Greedy join pruning | Not checked: `[CLOUD]` modeling option without a wrong default |
 | Union pruning, parallelization, currency conversion | Not checked: need the pruning table, partitions or data |
 | Execute in SQL engine, unfolding | Not checked (`checkEnforceSQLExecution`): useful mainly for the topmost views that MDS clients query, which the view file does not tell |
-| Filter push-down in rank nodes | `HANA-PERF-106` |
+| Filter push-down in rank and window function nodes | `HANA-PERF-106` |
 | Ignore multiple outputs | `HANA-PERF-107` (the option is also in the SPS 08 Web IDE modeler) |
 | Filter mapping | Not checked: needs the columns the queries filter on |
 | Static cache and its prerequisites | Not checked: cacheability (deterministic analytic privileges, privileges on underlying views, granularity tracking) needs the deployed views |

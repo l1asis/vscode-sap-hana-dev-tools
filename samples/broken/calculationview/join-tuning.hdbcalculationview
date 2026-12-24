@@ -38,7 +38,7 @@
       <input node="prj_trips"/>
       <filter>&quot;KM_ROUNDED&quot; &gt; 100 AND TO_NVARCHAR(&quot;DEPOT_ID&quot;) = '7'</filter>
     </calculationView>
-    <!-- HANA-PERF-106: rank node below a filter. -->
+    <!-- HANA-PERF-106: rank node below a filter. HANA-PERF-108: the filter is in the column engine language. -->
     <calculationView xsi:type="Calculation:RankView" id="rnk_top_trips">
       <viewAttributes>
         <viewAttribute id="TRIP_ID"/>
@@ -47,14 +47,14 @@
       </viewAttributes>
       <input node="prj_trips"/>
     </calculationView>
-    <calculationView xsi:type="Calculation:ProjectionView" id="prj_depot_7" filterExpressionLanguage="SQL">
+    <calculationView xsi:type="Calculation:ProjectionView" id="prj_depot_7" filterExpressionLanguage="COLUMN_ENGINE">
       <viewAttributes>
         <viewAttribute id="TRIP_ID"/>
         <viewAttribute id="DEPOT_ID"/>
         <viewAttribute id="KM"/>
       </viewAttributes>
       <input node="rnk_top_trips"/>
-      <filter>&quot;DEPOT_ID&quot; = 7</filter>
+      <filter>&quot;DEPOT_ID&quot;==7</filter>
     </calculationView>
     <!-- HANA-PERF-101: no cardinality. -->
     <calculationView xsi:type="Calculation:JoinView" id="jn_trip_depot" joinType="inner">

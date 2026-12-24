@@ -35,7 +35,7 @@ A read-only drawing of one calculation view next to its XML: data sources at the
 | `dimension` | each `<logicalJoin>` of `<sharedDimensions>` (`artifacts/calculationview-schema.md` §12) | the name of the dimension view without its namespace or package, `(no view)` without an `associatedObjectUri` | `shared dimension`. The tooltip has the `associatedObjectUri` as written |
 | `missing` | an `id` that an input or the semantics node names and the file does not have | that `id` | `not in the file` |
 
-- **Node types:** those of `artifacts/calculationview-schema.md` §3, and two that §3 does not list and files have: `Calculation:WindowFunctionView` (`window function`) and `Calculation:SqlScriptView` (`script`). Another type is a `rows` part with its own name after `Calculation:`; no type gives `node without a type`.
+- **Node types:** those of `artifacts/calculationview-schema.md` §3, and two that §3 does not list and files have: `Calculation:WindowFunctionView` (`window function`) and `Calculation:SqlScriptView` (`script`). `Calculation:AnonymizeView` is `anonymization`. Another type is a `rows` part with its own name after `Calculation:`; no type gives `node without a type`.
 - **Names:** a part without an `id` is labelled `(no id)`.
 - **Range:** a part has the offsets of its XML element; a `missing` part those of the first element that names it.
 - **Identity:** `source:<id>`, `node:<id>`, `dimension:<associatedObjectUri>`, `missing:<id>`, `semantics`. A repeated `id`, and one view as two dimensions, gets `#2`, `#3`, … in file order. The identity stays while the text around a part changes, so an update keeps the focus and the mark of the cursor.

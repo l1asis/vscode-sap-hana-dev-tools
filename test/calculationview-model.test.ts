@@ -18,7 +18,7 @@ test('every node type of the spec is a node with its edges', () => {
     ProjectionView: ['A'],
     AggregationView: ['A'],
     RankView: ['A'],
-    AnonymizationView: ['A'],
+    AnonymizeView: ['A'],
     JoinView: ['A', 'B', 'C'],
     NonEquiJoinView: ['A', 'B'],
     UnionView: ['A', 'B', 'C'],

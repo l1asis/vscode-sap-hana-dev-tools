@@ -87,6 +87,11 @@
 
 ## 3. Supported View Node Types & Cardinality Constraints
 
+> Source: SAP HANA Modeling Guide for SAP Web IDE for SAP HANA, "Anonymize Data Using Calculation Views"
+> Source: SAP HANA Cloud Migration Guide, "Design-time Content Compatibility"
+> Source: SAP-archive/hana-data-anonymization-vldb-demo @ 8841f9900d6c (GitHub): `db/src/HRDB_VIEW_DIFF_PRIV.hdbcalculationview`, `db/src/HRDB_VIEW_K_ANON.hdbcalculationview`
+> Source: SAP-archive/hana-xsa-calculation-view-anonymity @ f88e595badfd (GitHub): `db/src/models/K_ANONYMITY.hdbcalculationview`
+
 | `xsi:type` Value | Required `<input>` Count | Notes / Constraints |
 | :--- | :---: | :--- |
 | `Calculation:ProjectionView` | `= 1` | Default leaf/output node for `DIMENSION` and `SQL Access Only`. |
@@ -101,7 +106,7 @@
 | `Calculation:HierarchyView` | `>= 1` | SAP HANA hierarchy functions node. |
 | `Calculation:TableFunctionView` | `0..N` | Invokes tabular/scalar `.hdbfunction` as source node. |
 | `Calculation:GraphView` | `0..1` | Leaf node referencing graph workspace. |
-| `Calculation:AnonymizationView` | `= 1` | Leaf anonymization node (k-anonymity / differential privacy). |
+| `Calculation:AnonymizeView` | `= 1` | Anonymization node `[XSA]` `[HDI]`; SAP HANA Cloud has none. Its input is a table, a view or another node. `method` is `kAnonymity` or `differentialPrivacy`, with the settings in `<anonymizeParameterization>`. Every column has a mapping. |
 | `Calculation:ScriptView` *(Legacy)* | `0` | **Deprecated in HDI / unsupported in HANA Cloud**; convert to Table Function (`.hdbfunction`). `[XSC]`: the only node of a script-based view; `dataCategory` `CUBE` or none (§6.1). |
 
 ---
@@ -126,7 +131,7 @@
 | :--- | :--- | :---: | :--- | :--- |
 | `HANA-LINT-101` | `Error` | No | XML syntax error (unclosed/mismatched tag), missing `<Calculation:scenario>` root, or missing root `id` attribute. | `Malformed calculation view XML: <detail>.` |
 | `HANA-LINT-102` | `Error` | No | `<input node="#X">` points to undefined DataSource/calculationView ID, missing `node` attribute, or cyclic/self input reference. | `Unresolved or cyclic node input '#<X>' in calculationView '<id>'.` |
-| `HANA-LINT-103` | `Error` | No | Node `<input>` count violates arity rules (e.g., `ProjectionView`/`AggregationView`/`RankView` != 1 input; `JoinView`/`UnionView`/`IntersectView`/`MinusView` < 2 inputs). `[XSC]` `.calculationview`: `JoinView` != 2 inputs (§6.2). | `Node '<id>' of type '<xsi:type>' requires <expected> <input> elements (found <actual>).` |
+| `HANA-LINT-103` | `Error` | No | Node `<input>` count violates arity rules (e.g., `ProjectionView`/`AggregationView`/`RankView`/`AnonymizeView` != 1 input; `JoinView`/`UnionView`/`IntersectView`/`MinusView` < 2 inputs). `[XSC]` `.calculationview`: `JoinView` != 2 inputs (§6.2). | `Node '<id>' of type '<xsi:type>' requires <expected> <input> elements (found <actual>).` |
 | `HANA-LINT-104` | `Error` / `Warning` | No | Missing `<logicalModel>` or `logicalModel@id` does not match any `<calculationView id>`; OR `dataCategory="CUBE"` defines 0 measures; OR `dataCategory="DIMENSION"` defines measures; OR the data category does not allow what the view has (§6.3: a star join with `DIMENSION`, and in `[XSC]` with anything but `CUBE`; `[XSC]` `ScriptView` with `DIMENSION`). | `LogicalModel validation error: <detail>.` |
 | `HANA-LINT-105` | `Warning` | No | Duplicate `id` across `<DataSource>`/`<calculationView>`/`<attribute>`/`<measure>`, OR `<keyMapping>`/`<measureMapping>` `columnObjectName` does not match any view node or DataSource ID. | `Duplicate ID '<id>' or unknown columnObjectName '<name>' in mapping.` |
 | `HANA-LINT-106` | `Warning` | Yes | `applyPrivilegeType="ANALYTIC_PRIVILEGE"`, `checkAnalyticPrivileges="true"`, or `applyPrivilegeType="NONE"` on `CUBE`/`DIMENSION` view. QuickFix updates to `applyPrivilegeType="SQL_ANALYTIC_PRIVILEGE"`. | `Calculation view uses legacy/missing analytic privilege setting ('<val>'). Prefer 'applyPrivilegeType="SQL_ANALYTIC_PRIVILEGE"'.` |
@@ -241,7 +246,7 @@ Script-based views:
 | Star join | that of its output node, with shared dimensions (§12). `Calculation:StarJoinView` is read too | those of the output node; `StarJoinView`: 1 or more | same | Chosen at creation (_With Star Join_), only for data category Cube (§6.3) |
 | Script | `Calculation:ScriptView` | 0 | not supported | Only node of a script-based view (§6.1) |
 
-The node types the XS Advanced modelers add (`NonEquiJoinView`, `IntersectView`, `MinusView`, `HierarchyView`, `GraphView`, `AnonymizationView`, the table function node) are missing from the XS Classic modelers. They are not reported in a `.calculationview`: the guides list what a modeler offers, not what activation rejects.
+The node types the XS Advanced modelers add (`NonEquiJoinView`, `IntersectView`, `MinusView`, `HierarchyView`, `GraphView`, `AnonymizeView`, the table function node) are missing from the XS Classic modelers. They are not reported in a `.calculationview`: the guides list what a modeler offers, not what activation rejects.
 
 **Data sources** of a graphical XS Classic view:
 
@@ -507,7 +512,7 @@ An `id` that is missing is `''`. It never matches an input or the semantics node
 
 | Node type (§3) | Edges |
 | :--- | :--- |
-| `Calculation:ProjectionView`, `Calculation:AggregationView`, `Calculation:RankView`, `Calculation:AnonymizationView` | one |
+| `Calculation:ProjectionView`, `Calculation:AggregationView`, `Calculation:RankView`, `Calculation:AnonymizeView` | one |
 | `Calculation:JoinView`, `Calculation:NonEquiJoinView`, `Calculation:UnionView` | one per input, two or more |
 | `Calculation:IntersectView`, `Calculation:MinusView` | two |
 | `Calculation:StarJoinView` | one for the fact input and one per dimension that is an input. The shared dimensions of `<logicalModel>` are no edges: `semantics` has them |

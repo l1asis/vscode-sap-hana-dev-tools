@@ -27,7 +27,7 @@
     <calculationView xsi:type="Calculation:WindowFunctionView" id="running_total">
       <input node="#trips_per_day"/>
     </calculationView>
-    <calculationView xsi:type="Calculation:AnonymizationView" id="masked_drivers">
+    <calculationView xsi:type="Calculation:AnonymizeView" id="masked_drivers">
       <input node="#DRIVERS"/>
     </calculationView>
     <calculationView xsi:type="Calculation:JoinView" id="trips_with_driver">

@@ -19,7 +19,8 @@ const NODE_ARITY_SPECS: Readonly<Record<string, AritySpec>> = {
   'Calculation:ProjectionView': { min: 1, max: 1, label: 'exactly 1' },
   'Calculation:AggregationView': { min: 1, max: 1, label: 'exactly 1' },
   'Calculation:RankView': { min: 1, max: 1, label: 'exactly 1' },
-  'Calculation:AnonymizationView': { min: 1, max: 1, label: 'exactly 1' },
+  // [XSA] [HDI]: SAP HANA Cloud has no anonymization nodes
+  'Calculation:AnonymizeView': { min: 1, max: 1, label: 'exactly 1' },
   'Calculation:JoinView': { min: 2, max: Number.POSITIVE_INFINITY, label: 'at least 2' },
   'Calculation:NonEquiJoinView': { min: 2, max: Number.POSITIVE_INFINITY, label: 'at least 2' },
   'Calculation:UnionView': { min: 2, max: Number.POSITIVE_INFINITY, label: 'at least 2' },
