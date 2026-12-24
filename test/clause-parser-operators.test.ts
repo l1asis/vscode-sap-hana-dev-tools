@@ -517,7 +517,7 @@ test('parser: QuickFixes for a missing FOR, INTO, IN, AS or end label', () => {
 
 test('parser and walker: complete SQLScript statements and parameters stay clean (negative)', () => {
   const valid = [
-    'CREATE PROCEDURE p (IN a INT, b INT, OUT o TABLE (x INT), OUT o2 tt_orders, INOUT d DECIMAL(10, 2) DEFAULT 1, IN arr INT ARRAY, IN e TABLE (x INT) DEFAULT EMPTY) AS BEGIN END;',
+    'CREATE PROCEDURE p (IN a INT, b INT, OUT o TABLE (x INT), OUT o2 tt_orders, INOUT d DECIMAL(10, 2), IN d2 DECIMAL(10, 2) DEFAULT 1, IN arr INT ARRAY, IN e TABLE (x INT) DEFAULT EMPTY) AS BEGIN END;',
     "CREATE PROCEDURE p (@AnalyzerSuppress('HANA-LINT-005') IN q NVARCHAR(10), IN \"Q\" INT) AS BEGIN END;",
     'CREATE FUNCTION f (a INT) RETURNS TABLE (x INT) AS BEGIN RETURN SELECT 1 AS x FROM DUMMY; END;',
     'DO (IN a INT => 5, OUT o TABLE (x INT) => ?) BEGIN o = SELECT :a AS x FROM DUMMY; END;',
