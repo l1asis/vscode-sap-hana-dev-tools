@@ -5,6 +5,7 @@
  *
  * Spec: `docs/specs/diagnostics/type-rules.md` §9.3 (`HANA-LINT-407`), §12.1 – §12.2 (`HANA-LINT-411`).
  */
+import { AGGREGATE_FUNCTIONS, TABLE_FUNCTIONS, WINDOW_FUNCTIONS } from './keyword-sets';
 import { SQL_FUNCTIONS, type SqlFunctionEntry, type SqlFunctionParamDoc } from '../sql/sql-catalog';
 
 /** The entries of library `SYS` by upper-case name: one name may have several (`CARDINALITY` of arrays and vectors). */
@@ -19,6 +20,13 @@ export const SYS_FUNCTIONS: ReadonlyMap<string, readonly SqlFunctionEntry[]> = (
   }
   return out;
 })();
+
+/** `true` for a built-in function that takes and returns values only: no table, no rows of a group. */
+export function isScalarFunction(name: string): boolean {
+  if (AGGREGATE_FUNCTIONS.has(name) || WINDOW_FUNCTIONS.has(name) || TABLE_FUNCTIONS.has(name)) return false;
+  const entries = SYS_FUNCTIONS.get(name);
+  return entries !== undefined && entries.every((e) => !(e.params ?? []).some((p) => p.type?.includes('TABLE') || p.accepts?.includes('TABLE')));
+}
 
 /** The text between the first `(` of a signature and its matching `)`, or `undefined`. */
 function innerText(signature: string): string | undefined {
@@ -122,4 +130,19 @@ export function paramsAt(entries: readonly SqlFunctionEntry[], index: number): S
     }
   }
   return found ? out : undefined;
+}
+
+/** `true` when the argument at `index` of a built-in function may be a keyword, such as the mode of `ROUND`. */
+export function takesKeyword(name: string, index: number): boolean {
+  const entries = SYS_FUNCTIONS.get(name)!;
+  const first = paramsAt(entries, 0) ?? [];
+  // `COALESCE(<expression_list>)`: one parameter for every argument
+  const params = paramsAt(entries, index) ?? (first.some((p) => p.name.endsWith('_list')) ? first : undefined);
+  if (!params || params.length === 0) return true;
+  if (index === 0) return false;
+  // `<rounding_mode>`, `<ModeArgument>`; a plain `<argument>` is a value (`GREATEST`)
+  if (params.some((p) => /(?:mode|.argument)$/i.test(p.name))) return true;
+  // `any` next to a typed first argument: the catalog leaves open what the argument may be
+  const anyValue = (at: typeof params): boolean => at.some((p) => !p.accepts || p.accepts.includes('any'));
+  return anyValue(params) && !anyValue(first);
 }

@@ -730,7 +730,7 @@ test('HANA-SYN-025: missing semicolon after a query, before a block keyword, aft
   // 2a: a SELECT after a complete query, whatever aliases or set operators came before
   reports('  lt = SELECT a AS x FROM t ORDER BY x DESC\n  SELECT COUNT(*) INTO v FROM :lt;', 'SELECT', '  lt = SELECT a AS x FROM t ORDER BY x DESC;\n  SELECT COUNT(*) INTO v FROM :lt;');
   reports('  lt = SELECT a FROM t UNION ALL SELECT b FROM u\n  SELECT COUNT(*) INTO v FROM :lt;', 'SELECT', '  lt = SELECT a FROM t UNION ALL SELECT b FROM u;\n  SELECT COUNT(*) INTO v FROM :lt;');
-  reports('  :lt.INSERT((1))\n  SELECT COUNT(*) INTO v FROM :lt;', 'SELECT', '  :lt.INSERT((1));\n  SELECT COUNT(*) INTO v FROM :lt;');
+  reports('  lt = SELECT 1 AS a FROM dummy;\n  :lt.INSERT((1))\n  SELECT COUNT(*) INTO v FROM :lt;', 'SELECT', '  lt = SELECT 1 AS a FROM dummy;\n  :lt.INSERT((1));\n  SELECT COUNT(*) INTO v FROM :lt;');
   reports("  v = 1\n  WITH c AS (SELECT 1 AS a FROM dummy) SELECT a INTO v FROM c;", 'WITH', "  v = 1;\n  WITH c AS (SELECT 1 AS a FROM dummy) SELECT a INTO v FROM c;");
   reports("  EXEC 'SELECT 1 FROM dummy' INTO v\n  WITH SQL STATISTICS INTO rv DO EXEC 'SELECT 1 FROM dummy';", 'WITH', "  EXEC 'SELECT 1 FROM dummy' INTO v;\n  WITH SQL STATISTICS INTO rv DO EXEC 'SELECT 1 FROM dummy';");
   // 2a: `=` assignments to variables of the section: declared, parameters, FOR variables, table variables
@@ -2670,7 +2670,7 @@ test('HANA-SYN-021 / 023 / 024 / 025 / 042: clause lists of the regular expressi
     "SELECT REPLACE_REGEXPR('a' || x IN UPPER(s) || 'z' WITH flag FROM 1 + n OCCURRENCE occurrence) FROM t;",
     'SELECT LOCATE_REGEXPR(after IN s), LOCATE_REGEXPR(AFTER flag IN s), SUBSTR_REGEXPR(occurrence IN s) FROM t;',
     "UPDATE t SET c = REPLACE_REGEXPR('x' IN c WITH 'y') WHERE OCCURRENCES_REGEXPR('x' FLAG 'i' IN c) > 0;",
-    "DO BEGIN\n  DECLARE v INT = LOCATE_REGEXPR(AFTER '-' IN :s OCCURRENCE 2);\n  IF SUBSTR_REGEXPR('[0-9]+' IN :s GROUP 0) IS NULL THEN\n    v = OCCURRENCES_REGEXPR('a' FLAG 'i' IN :s FROM :v);\n  END IF;\nEND;",
+    "DO (IN s NVARCHAR(10) => 'a-1') BEGIN\n  DECLARE v INT = LOCATE_REGEXPR(AFTER '-' IN :s OCCURRENCE 2);\n  IF SUBSTR_REGEXPR('[0-9]+' IN :s GROUP 0) IS NULL THEN\n    v = OCCURRENCES_REGEXPR('a' FLAG 'i' IN :s FROM :v);\n  END IF;\nEND;",
     "MERGE INTO t USING s ON t.a = s.a WHEN MATCHED THEN UPDATE SET t.b = REPLACE_REGEXPR('x' FLAG 'i' IN s.b WITH 'y' OCCURRENCE ALL);",
     "ALTER TABLE t ADD (c NVARCHAR(10) GENERATED ALWAYS AS SUBSTR_REGEXPR('[0-9]+' IN b GROUP 0));",
   ]) {

@@ -208,6 +208,8 @@ When you change a rule's behavior, update the row in the same PR. Rows are group
 | [`keyword-typos.sql`](syntax/keyword-typos.sql) | `HANA-SYN-021` | error | `Replace 'WHRE' with 'WHERE'` |
 | [`missing-keyword.hdbsequence`](syntax/missing-keyword.hdbsequence) | `HANA-SYN-025` | error | `Insert 'BY'` |
 | [`missing-whitespace.sql`](syntax/missing-whitespace.sql) | `HANA-SYN-006` | warning | `Insert space` |
+| [`parcel-routines.sql`](syntax/parcel-routines.sql) | `HANA-SYN-028` | error | — |
+| [`parcel-routines.sql`](syntax/parcel-routines.sql) | `HANA-SYN-029` | error | — |
 | [`pragma-scopes.sql`](syntax/pragma-scopes.sql) | `HANA-SYN-005` | error | `Move single pragmas after the pragma scopes` |
 | [`reserved-names.sql`](syntax/reserved-names.sql) | `HANA-SYN-045` | error | `Quote as "FROM"`<br>`Quote as "ORDER"`<br>`Quote as "WHERE"` |
 | [`routine-header.sql`](syntax/routine-header.sql) | `HANA-SEC-004` | information | `Add SQL SECURITY DEFINER`<br>`Add SQL SECURITY INVOKER` |
@@ -261,6 +263,7 @@ When you change a rule's behavior, update the row in the same PR. Rows are group
 | [`LOAD_TOTALS.hdbprocedure`](types/LOAD_TOTALS.hdbprocedure) | `HANA-LINT-404` | error | — |
 | [`LOAD_TOTALS.hdbprocedure`](types/LOAD_TOTALS.hdbprocedure) | `HANA-LINT-405` | error | — |
 | [`PLAN_PICKUP.hdbprocedure`](types/PLAN_PICKUP.hdbprocedure) | `HANA-LINT-405` | error | — |
+| [`WEIGH_PARCELS.hdbprocedure`](types/WEIGH_PARCELS.hdbprocedure) | `HANA-LINT-405` | error | — |
 | [`RATE_ORDERS.hdbprocedure`](types/RATE_ORDERS.hdbprocedure) | `HANA-LINT-402` | error | — |
 | [`CHECK_STOCK.hdbprocedure`](types/CHECK_STOCK.hdbprocedure) | `HANA-LINT-406` | error | `Replace 'out_of_stok' with 'out_of_stock'` |
 | [`COUNT_ORDERS.hdbprocedure`](types/COUNT_ORDERS.hdbprocedure) | `HANA-LINT-407` | error | — |

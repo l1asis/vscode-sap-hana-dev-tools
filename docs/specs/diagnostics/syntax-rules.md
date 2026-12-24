@@ -39,8 +39,8 @@
 | `HANA-SYN-025` | `error` | `syntax` | SQL, SQLScript, HDI DDL, `.hdbmigrationtable` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Incomplete/empty SQL clause (`SELECT FROM`, `WHERE AND`), missing join condition, operand, list or query (`JOIN u WHERE`, `LIMIT;`, `UNION;`), missing fixed keyword (`RESET` without `BY`), DML statement without its set clause, value list, table or source (`UPDATE t SET;`, `VALUES 1, 2`, `DELETE FROM WHERE`, `MERGE INTO t ON`), SQLScript statement or routine parameter without its condition, loop variable, range, query, error code, cursor, `INTO` or type (`IF THEN`, `FOR i 1..3`, `DECLARE CURSOR c SELECT`, `FETCH c x`, `(IN a, ...)`), DDL statement without its name, a required keyword, its element or column list (`DROP TABLE;`, `a INT PRIMARY`, `CREATE VIEW v SELECT`, `CREATE INDEX i t (a)`, `GRANT SELECT ON t r`, `ALTER TABLE t ADD c INT`) or missing `;` between SQLScript statements inside `BEGIN ... END` or between top-level statements (with QuickFix) |
 | `HANA-SYN-026` | `error` / `warning` | `syntax` | CDS (`.hdbdd`, `.hdbcds`) | `[XSC]` `[XSA]` `[HDI]` | Missing `:`, missing type, or missing `;` in CDS `entity`/`type` members and top-level `namespace`/`using` headers; select-list alias without `as` (`warning`, with QuickFix) |
 | `HANA-SYN-027` | `error` | `syntax` | SQL, SQLScript, `.hdbprocedure`, `.hdbfunction`, `.hdbtablefunction`, `.hdbtrigger`, `.hdbview`, `.hdblibrary`, `.hdbprojectionview`, `.hdbmigrationtable` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Out-of-order or duplicate `SELECT` query clause (`FROM`, `WHERE`, `GROUP BY`, `HAVING`, `ORDER BY`, `LIMIT`, `OFFSET`, `INTO`, `WITH HINT`) |
-| `HANA-SYN-028` | `error` / `warning` | `syntax` | SQL, SQLScript, `.hdbprocedure`, `.hdbfunction`, `.hdbtablefunction`, `.hdblibrary`, `.hdbtrigger`, `.hdbvirtualprocedure`, `.hdbvirtualfunction`, `.hdbmigrationtable` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Routine header clause placement/compatibility, `USING` library placement, `DECLARE` / `HANDLER` / executable ordering in compound blocks, handler scope conflicts, or unreachable statements |
-| `HANA-SYN-029` | `error` / `warning` | `syntax` | SQL, SQLScript, `.hdbprocedure`, `.hdbfunction`, `.hdbtablefunction`, `.hdblibrary`, `.hdbtrigger`, `.hdbmigrationtable` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Context-sensitive SQL/SQLScript statement legality (`FUNCTION` / `READS SQL DATA` write/DDL/TCL restrictions, `DETERMINISTIC` builtins, `RETURN`, `BREAK`/`CONTINUE`, `RESIGNAL`, `SIGNAL` range, `AUTONOMOUS`/`PARALLEL`/`DO`, top-level imperatives) |
+| `HANA-SYN-028` | `error` / `warning` | `syntax` | SQL, SQLScript, `.hdbprocedure`, `.hdbfunction`, `.hdbtablefunction`, `.hdblibrary`, `.hdbtrigger`, `.hdbvirtualprocedure`, `.hdbvirtualfunction`, `.hdbmigrationtable` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Routine header clause placement/compatibility, `USING` library placement, default of an `OUT` / `INOUT` parameter, `CONSTANT` table variable without a value, `DECLARE` / `HANDLER` / executable ordering in compound blocks, handler scope conflicts, or unreachable statements |
+| `HANA-SYN-029` | `error` / `warning` | `syntax` | SQL, SQLScript, `.hdbprocedure`, `.hdbfunction`, `.hdbtablefunction`, `.hdblibrary`, `.hdbtrigger`, `.hdbmigrationtable` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Context-sensitive SQL/SQLScript statement legality (`FUNCTION` / `READS SQL DATA` write/DDL/TCL restrictions, `DETERMINISTIC` builtins, `RETURN`, `BREAK`/`CONTINUE`, `RESIGNAL`, `SIGNAL` range, `AUTONOMOUS`/`PARALLEL`/`DO`, top-level imperatives, one table changed and used by two statements of a parallel block, a trigger that changes its subject table) |
 | `HANA-SYN-040` | `error` | `syntax` | SQL, SQLScript, `.hdbprocedure`, `.hdbfunction`, `.hdbtablefunction`, `.hdbscalarfunction`, `.hdblibrary`, `.hdbtrigger`, `.hdbvirtualprocedure`, `.hdbvirtualfunction`, `.hdbmigrationtable` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Unconsumed token, malformed clause argument, or missing `AS` in a routine / library / trigger / `DO` header (consuming header parser, with QuickFix) |
 | `HANA-SYN-041` | `error` | `syntax` | SQL, SQLScript, `.hdbprocedure`, `.hdbfunction`, `.hdbtablefunction`, `.hdbscalarfunction`, `.hdblibrary`, `.hdbtrigger`, `.hdbvirtualprocedure`, `.hdbvirtualfunction`, `.hdbmigrationtable` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Invalid top-level or block-level statement start (not a SQL / SQLScript starter, imperative assignment target, or library member), with scope-aware typo QuickFix |
 | `HANA-SYN-044` | `warning` | `syntax` | SQL, SQLScript, headerless HDI DDL, Classic KV embedded SQL, `.hdbmigrationtable` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `TOP` or `ORDER BY` in a correlated subquery (SAP HANA SQL error 309) |
@@ -124,7 +124,7 @@ A fix never produces text that the analyzer or the formatter rejects. `test/quic
 | `HANA-SYN-028` | The same, with a variable read or a non-literal initializer (`DECLARE v INT = :a;`) | ambiguous | Same move; the moved initializer would run before the statements that set its inputs | no |
 | `HANA-SYN-028` | Library variable after member procedures / functions | ambiguous | `Move declaration before first member` (`refactor`) | no |
 | `HANA-SYN-028` | Library variable initializer without `CONSTANT` | deterministic | `Add 'CONSTANT'` | yes |
-| `HANA-SYN-028` | `RETURNS` placement, block modifier in a header, parameter mode / clause compatibility, `USING` placement, handler conflicts, unreachable statement | none | — | — |
+| `HANA-SYN-028` | `RETURNS` placement, block modifier in a header, parameter mode / clause compatibility, a default of an `OUT` / `INOUT` parameter, a `CONSTANT` table variable without a value, `USING` placement, handler conflicts, unreachable statement | none | — | — |
 | `HANA-SYN-029` | Library member without `PUBLIC` / `PRIVATE` | deterministic | `Add 'PRIVATE'` (preferred), `Add 'PUBLIC'` | yes / no |
 | `HANA-SYN-029` | Every other context rule (read-only routines, `RETURN`, `BREAK`, `SIGNAL` range, test annotations, ...) | none | The fix is a design change | — |
 | `HANA-SYN-040` | Missing `AS` before `BEGIN` / `HEADER ONLY` | deterministic | `Insert 'AS'` | yes |
@@ -687,7 +687,7 @@ A fix never produces text that the analyzer or the formatter rejects. `test/quic
 
 ### `HANA-SYN-028` — SQLScript Header & Block Declaration Ordering
 
-> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "Logic Container", "Imperative SQLScript Logic", "Built-In Libraries"
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "Logic Container", "Imperative SQLScript Logic", "Built-In Libraries", "Default Values for Parameters", "DEFAULT EMPTY for Tabular Parameters", "Table Variable Type Definition", "Supported Error Codes" (`ERR_SQLSCRIPT_OUT_PARAM_DEFAULT` 1283, `ERR_SQLSCRIPT_INITIAL_ASSIGNMENT_REQUIRED_FOR_CONSTANT_TABLE` 1349)
 
 - **Platform:** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 - **Applies To:** `sql`, `hanasql`, `sqlscript`, `procedure`, `hdbprocedure`, `hdbfunction`, `hdbtablefunction`, `hdbscalarfunction`, `hdblibrary`, `hdbtrigger`, `hdbvirtualprocedure`, `hdbvirtualfunction`, `hdbmigrationtable`
@@ -731,6 +731,7 @@ header_decl      ::= [ "DECLARE" ] ( <proc_variable> | <proc_table_variable> | <
      - Block modifiers (`SEQUENTIAL EXECUTION`, `PARALLEL EXECUTION`, `AUTONOMOUS TRANSACTION`) MUST NOT appear in the routine header before `AS`.
   2. **Header Clause & Parameter Compatibility (`error`):**
      - `OUT` and `INOUT` parameter modes are disallowed in `FUNCTION` parameter lists (only `IN` is permitted).
+     - An `OUT` or `INOUT` parameter of a `PROCEDURE` (library members included) takes no default value: `DEFAULT <value>` is reported on the word `DEFAULT`. `DEFAULT EMPTY` of an `OUT` parameter is allowed, and reported for `INOUT`. A procedure needs a `BEGIN` or `HEADER ONLY` for the check: the guides print `INOUT` defaults of built-in procedures (`AS BUILTIN`). In a `FUNCTION` the mode itself is reported, and nothing more.
      - `RETURNS` and `[NO] STRUCTURED FILTER CHECK` are disallowed in `PROCEDURE` headers.
      - `AUTOCOMMIT DDL ON|OFF` is disallowed in `FUNCTION` headers and in `READS SQL DATA` `PROCEDURE` headers.
      - `CREATE FUNCTION` / HDI `FUNCTION` / `VIRTUAL FUNCTION` headers MUST declare `RETURNS`.
@@ -741,6 +742,7 @@ header_decl      ::= [ "DECLARE" ] ( <proc_variable> | <proc_table_variable> | <
      - Every compound scope (`BEGIN ... END`, `IF ... THEN`, `ELSEIF ... THEN`, `ELSE`, `FOR ... DO`, `WHILE ... DO`, `LOOP`, handler `BEGIN ... END`) enforces: block option (`SEQUENTIAL EXECUTION`, etc.) -> `<proc_decl_list>` (`DECLARE <var|table|array|cursor|condition>`) -> `<proc_handler_list>` (`DECLARE EXIT|CONTINUE HANDLER FOR ...`) -> `<proc_stmt_list>` (executables).
      - Single-statement handler bodies (`DECLARE EXIT HANDLER FOR ... <stmt>;`) remain scoped to `<proc_handler_list>` and do not advance the enclosing block to `<proc_stmt_list>`.
      - Compound handler bodies (`DECLARE ... HANDLER FOR ... BEGIN ... END;`) open an independent nested child scope allowing local declarations inside the handler.
+     - **Constant table variables:** a `CONSTANT` table variable is read-only, so it gets its rows in its declaration. `DECLARE <name> [, ...] CONSTANT ( TABLE ( ... ) | TABLE LIKE <table> | <table type> );` without `DEFAULT`, `=` or `:=` is reported on each name, in a block and between `AS` and `BEGIN`. A name after `CONSTANT` counts as a table type when it is no built-in type and no near miss of one (`HANA-SYN-021`). A scalar `CONSTANT` without a value is not reported: the guides do not say that it is an error.
   5. **Handler Scope Conflicts & Duplicates (`error`):**
      - `EXIT HANDLER` and `CONTINUE HANDLER` cannot appear in the same scope regardless of declaration order.
      - `EXIT HANDLER` cannot be declared in any nested scope inside an ancestor scope that declared a `CONTINUE HANDLER`. (A `CONTINUE HANDLER` nested inside an `EXIT HANDLER` scope is permitted.)
@@ -754,6 +756,8 @@ header_decl      ::= [ "DECLARE" ] ( <proc_variable> | <proc_table_variable> | <
   - `Header clause 'READS SQL DATA' must appear before 'AS'.`
   - `Parameter mode 'OUT' is not allowed in a FUNCTION header; use PROCEDURE or RETURNS instead.`
   - `'AUTOCOMMIT DDL' is not allowed in a READS SQL DATA procedure or a function.`
+  - `OUT parameter 'EV_TOTAL' cannot have a default value: only IN parameters can.`
+  - `Constant table variable 'LT_ZONES' has no value: assign its rows in the declaration with '=' or DEFAULT.`
   - `'USING' declaration must appear before 'DECLARE' and statements at routine root level.`
   - `'DECLARE' must appear before executable statements in this block.`
   - `'DECLARE' variable/cursor/condition must appear before 'DECLARE ... HANDLER' in this block.`
@@ -767,7 +771,8 @@ header_decl      ::= [ "DECLARE" ] ( <proc_variable> | <proc_table_variable> | <
 
 ### `HANA-SYN-029` — SQLScript Context-Sensitive Statement Rules
 
-> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "Logic Container", "Imperative SQLScript Logic"
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "Logic Container", "Imperative SQLScript Logic", "Explicit Parallel Execution", "Supported Error Codes" (`ERR_SQL_NOT_ALLOWED_SUBJ_TAB_ACCESS_TRIGGER` 451, `ERR_SQLSCRIPT_NOT_ALLOWED_CONCURRENT_WRITES` 1345, `ERR_SQLSCRIPT_NOT_ALLOWED_CONCURRENT_READ_AND_WRITE` 1346)
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "CREATE TRIGGER Statement (Data Definition)", "SELECT Statement (Data Manipulation)" (`INTO <table>`)
 
 - **Platform:** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 - **Applies To:** `sql`, `hanasql`, `sqlscript`, `procedure`, `hdbprocedure`, `hdbfunction`, `hdbtablefunction`, `hdbscalarfunction`, `hdblibrary`, `hdbtrigger`, `hdbmigrationtable`
@@ -799,6 +804,12 @@ header_decl      ::= [ "DECLARE" ] ( <proc_variable> | <proc_table_variable> | <
   7. **`BEGIN AUTONOMOUS TRANSACTION` & `BEGIN PARALLEL EXECUTION` Restrictions (`error`):**
      - Inside `BEGIN PARALLEL EXECUTION`: disallowed in `FUNCTION` and `TRIGGER` bodies; disallow `EXEC` / `EXECUTE IMMEDIATE`, DDL, `COMMIT` / `ROLLBACK` / `SAVEPOINT`, `DECLARE ... HANDLER`, and `RETURN`.
      - Inside `BEGIN AUTONOMOUS TRANSACTION`: disallow `CALL`, DDL, dynamic SQL (`EXEC` / `EXECUTE IMMEDIATE`), and cursor operations (`DECLARE ... CURSOR`, `OPEN`, `FETCH`, `CLOSE`). Disallowed in `TRIGGER` bodies.
+     - **Tables of a parallel block:** two statements of a `BEGIN PARALLEL EXECUTION` block must not change one table, and a table that one statement changes must not be read by another. Two statements that only read a table are allowed, and so is a statement that reads the table it changes itself.
+       - *Changes:* the target of `INSERT INTO`, `UPDATE`, `DELETE FROM`, `UPSERT`, `REPLACE` and `MERGE INTO`, and the table of `SELECT ... FROM ... INTO <table>` (one name that no parameter or declaration has).
+       - *Reads:* the tables of every `FROM` clause of the statement (subqueries, joins and assigned queries included) and of the `USING` of a `MERGE`. Not a table variable, a name of the `WITH` clause, or a function.
+       - A nested `BEGIN ... END` counts as one statement of the block that uses the tables of all its statements.
+       - *Reported on:* the table name in the later statement that changes it, or the table name in the statement that reads it. A statement with both gets the first finding only.
+       - *Not reported:* statements in an `IF` or a loop of the block (they may not run); a `CALL`, whose procedure may change tables; two names of which only one has a schema, or with different schemas (a synonym may join them); a block with conditional compilation; a block in a routine that allows no parallel block or no DML (above, item 1).
      - **Trigger Precedence:** When `BEGIN AUTONOMOUS TRANSACTION` or `BEGIN PARALLEL EXECUTION` is already rejected at the block header inside a `TRIGGER` body, secondary `autonomous`/`parallel` context restrictions are not additionally layered onto inner statements (direct `TRIGGER` restrictions such as DDL, transaction control, and dynamic SQL still apply).
   8. **Top-Level Imperative Statements (`error`):**
      - The block of an `SQL FUNCTION` is a routine body (item 10).
@@ -809,6 +820,9 @@ header_decl      ::= [ "DECLARE" ] ( <proc_variable> | <proc_table_variable> | <
 
        > Source: SAP HANA SQLScript Reference for SAP HANA Platform, "End-User Test Framework in SQLScript"
      - Inside `TRIGGER ... BEGIN ... END`, DDL (`CREATE`, `ALTER`, `DROP`, `RENAME`, `TRUNCATE`), transaction control (`COMMIT`, `ROLLBACK`, `SAVEPOINT`, `LOCK TABLE`, `SET TRANSACTION`), dynamic SQL (`EXEC`, `EXECUTE IMMEDIATE`), `BEGIN AUTONOMOUS TRANSACTION`, and `BEGIN PARALLEL EXECUTION` are rejected.
+     - **Subject table of a trigger:** an `INSERT`, `UPDATE`, `DELETE`, `UPSERT`, `REPLACE` or `MERGE INTO` whose target is the table after `ON` is reported on the target name. In a `BEFORE` trigger, the row is changed by an assignment to the transition variable instead.
+       - The names are the same when both have the same schema, or both none. A name with a schema and one without are not compared.
+       - *Not reported:* an `INSTEAD OF` trigger, whose subject is a view; a query of the subject table: it is allowed unless the table is partitioned, which the trigger does not show.
   10. **SQL Embedded Functions (`sql-sqlscript.md` §4.1b) (`error`):**
      - The block of an `SQL FUNCTION` is the body of a table function, or of a scalar function with `RETURNS <name> <type>`, wherever the query stands. The rules for a function apply in it: it is read-only (item 1) and returns a table (item 3). The loops, handlers and block modifiers around the query do not count in it: `BREAK` needs a loop of the block. Inside a `DETERMINISTIC` routine, item 2 applies to the block too. The context of the statement around it goes on after the `END`.
 
@@ -827,6 +841,9 @@ header_decl      ::= [ "DECLARE" ] ( <proc_variable> | <proc_table_variable> | <
   - `Imperative statement 'DECLARE' is only allowed inside a routine or 'DO BEGIN ... END' block.`
   - `Library member 'FUNCTION' must specify 'PUBLIC' or 'PRIVATE' visibility.`
   - `DDL statement 'CREATE' is not allowed inside a TRIGGER body.`
+  - `'UPDATE' changes 'ORDERS', the table of this trigger: a trigger cannot change its own table.`
+  - `Another statement of this 'BEGIN PARALLEL EXECUTION' block changes 'STOCK' too: only one of them may change a table.`
+  - `Another statement of this 'BEGIN PARALLEL EXECUTION' block changes 'STOCK', so this statement cannot read it.`
 
 ---
 

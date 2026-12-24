@@ -1,8 +1,11 @@
 import { type Token } from '../formatter/tokenizer';
+import { closeOf, findTop, isName, isNamedType, readName, splitTop, tokText, up as wordOf } from './schema-tokens';
 import { parseRoutineHeader } from './sql-header';
 import { findLineNumber } from './sql-order';
-import { opensCompoundAfterMissingSemicolon, sqlFunctionBlocks } from './sql-statements';
+import { collectSectionVariables, opensCompoundAfterMissingSemicolon, sqlFunctionBlocks, variableKey } from './sql-statements';
 import { joinedValue, staticStringLiterals, staticStringRunEnd } from './string-literals';
+import { changedTable, isSameTable, parallelConflicts, statementEnd, subjectTable, type NamedTable } from './table-access';
+import { builtinTypeTypo } from './type-typos';
 import {
   type AnalyzerDiagnostic,
   type CodeFixSuggestion,
@@ -46,6 +49,8 @@ export interface RoutineContext {
   /** A `LIBRARY ... LANGUAGE SQLSCRIPT TEST` (end-user test library) `[XSA]` `[HDI]` `[CLOUD]`. */
   readonly isTestLibrary: boolean;
   readonly returnVarNames: ReadonlySet<string>;
+  /** The table of a trigger, unless it is the view of an `INSTEAD OF` trigger. */
+  readonly subject: NamedTable | undefined;
   hasSawReturnExpr: boolean;
 }
 
@@ -66,8 +71,35 @@ function createRoutineContext(
     hasExplicitReturns: opts.hasExplicitReturns ?? false,
     isTestLibrary: opts.isTestLibrary ?? false,
     returnVarNames: opts.returnVarNames ?? new Set<string>(),
+    subject: opts.subject,
     hasSawReturnExpr: opts.hasSawReturnExpr ?? false,
   };
+}
+
+/** The tokens of the names `<name> [, ...]` at `k`. */
+function nameList(code: readonly Token[], k: number): Token[] {
+  const names: Token[] = [];
+  for (let j = k; isName(code[j]); j += 2) {
+    names.push(code[j]);
+    if (code[j + 1]?.text !== ',') break;
+  }
+  return names;
+}
+
+/**
+ * The names that `<name> [, ...] CONSTANT <table type>;` at `nameIdx` declares without a value; none for any other
+ * declaration, a scalar `CONSTANT` included.
+ */
+function constantTablesWithoutValue(code: readonly Token[], nameIdx: number): Token[] {
+  const names = nameList(code, nameIdx);
+  const type = nameIdx + 2 * names.length;
+  if (names.length === 0 || wordOf(code[type - 1]) !== 'CONSTANT') return [];
+  let next: number | undefined;
+  if (wordOf(code[type]) === 'TABLE') {
+    if (code[type + 1]?.text === '(') next = closeOf(code, type + 1) + 1;
+    else if (wordOf(code[type + 1]) === 'LIKE') next = readName(code, type + 2)?.next;
+  } else if (isNamedType(code, type) && builtinTypeTypo(code, type) === null) next = readName(code, type)?.next;
+  return next !== undefined && code[next]?.text === ';' ? names : [];
 }
 
 const enum BlockPhase {
@@ -456,6 +488,41 @@ export function checkSqlScriptOrderAndContext(opts: SqlContextOptions): void {
     readonly openedKind?: BlockKind;
   }
 
+  /** `CONSTANT` table variables of the declaration at `nameIdx` that get no value (`HANA-SYN-028` item 4). */
+  const reportConstantTables = (nameIdx: number): void => {
+    for (const name of constantTablesWithoutValue(codeTokens, nameIdx)) {
+      emitDiag(
+        name,
+        'HANA-SYN-028',
+        `Constant table variable '${name.text}' has no value: assign its rows in the declaration with '=' or DEFAULT.`
+      );
+    }
+  };
+
+  let sectionVariables: ReadonlySet<string> | undefined;
+  /** The parameters and the declarations between `AS` and `BEGIN` of the routines read so far. */
+  const headerNames = new Set<string>();
+  /** Statements of the parallel block at `beginIdx` that use one table (`HANA-SYN-029` item 7). */
+  const reportParallelTables = (beginIdx: number): void => {
+    const isVariable = (k: number): boolean => {
+      const key = variableKey(codeTokens[k]);
+      return headerNames.has(key) || (sectionVariables ??= collectSectionVariables(codeTokens)).has(key);
+    };
+    for (const { table, kind } of parallelConflicts(codeTokens, beginIdx, isVariable)) {
+      const name = tokText(codeTokens, table.from, table.to);
+      const changes = `Another statement of this 'BEGIN PARALLEL EXECUTION' block changes '${name}'`;
+      emitDiag(
+        codeTokens[table.from],
+        'HANA-SYN-029',
+        kind === 'write' ? `${changes} too: only one of them may change a table.` : `${changes}, so this statement cannot read it.`,
+        'error',
+        undefined,
+        undefined,
+        codeTokens[table.to - 1]
+      );
+    }
+  };
+
   /**
    * Parses a routine/library/trigger/`DO` header at statement start with the consuming header parser
    * (`parseRoutineHeader`), reports its syntax issues (`HANA-SYN-005` / `HANA-SYN-021` / `HANA-SYN-025` / `HANA-SYN-040`), and validates
@@ -515,6 +582,13 @@ export function checkSqlScriptOrderAndContext(opts: SqlContextOptions): void {
       emitDiag(tok, iss.ruleId, iss.message, 'error', undefined, fixes, endTok ?? tok);
     }
 
+    const params = hdr.paramOpenIdx >= 0 && hdr.paramCloseIdx > hdr.paramOpenIdx ? splitTop(codeTokens, hdr.paramOpenIdx + 1, hdr.paramCloseIdx) : [];
+    for (const [a] of params) {
+      const name = codeTokens[/^(?:IN|OUT|INOUT)$/.test(wordUpper(codeTokens[a])) ? a + 1 : a];
+      if (isName(name)) headerNames.add(variableKey(name));
+    }
+    for (const d of hdr.declarations) for (const name of nameList(codeTokens, d.nameIdx)) headerNames.add(variableKey(name));
+
     const kindTok = codeTokens[hdr.kindIdx];
     if (hdr.kind === 'do') {
       return hdr.beginIdx >= 0
@@ -527,7 +601,7 @@ export function checkSqlScriptOrderAndContext(opts: SqlContextOptions): void {
             handled: true,
             nextIdx: hdr.nextIdx,
             openedKind: 'begin',
-            openedRoutine: createRoutineContext('trigger', { isAlter: hdr.isAlter }),
+            openedRoutine: createRoutineContext('trigger', { isAlter: hdr.isAlter, subject: subjectTable(codeTokens, startIdx, hdr.subject) }),
           }
         : { handled: true, nextIdx: hdr.nextIdx };
     }
@@ -573,6 +647,22 @@ export function checkSqlScriptOrderAndContext(opts: SqlContextOptions): void {
         }
       }
     }
+
+    // Default values: only `IN` parameters take one, except `OUT <table type> DEFAULT EMPTY`. Not in `AS BUILTIN`.
+    if (isProcedure && !hasDelimiterError && (hdr.beginIdx >= 0 || hdr.headerOnly)) {
+      for (const [a, b] of params) {
+        const mode = wordUpper(codeTokens[a]);
+        const at = findTop(codeTokens, a, b, 'DEFAULT');
+        if ((mode !== 'OUT' && mode !== 'INOUT') || !isName(codeTokens[a + 1]) || at < a + 3) continue;
+        if (mode === 'OUT' && wordUpper(codeTokens[at + 1]) === 'EMPTY') continue;
+        emitDiag(
+          codeTokens[at],
+          'HANA-SYN-028',
+          `${mode} parameter '${codeTokens[a + 1].text}' cannot have a default value: only IN parameters can.`
+        );
+      }
+    }
+    if (!hasDelimiterError) for (const d of hdr.declarations) if (d.kind === 'variable') reportConstantTables(d.nameIdx);
 
     for (const u of hdr.usingIdxs) {
       if (!u.afterAs) {
@@ -1369,6 +1459,8 @@ export function checkSqlScriptOrderAndContext(opts: SqlContextOptions): void {
             (topScope as { inParallel: boolean }).inParallel = true;
             if (isFunctionRoutine) {
               emitDiag(tok, 'HANA-SYN-029', `'BEGIN PARALLEL EXECUTION' is not allowed inside a FUNCTION.`);
+            } else if (!routine?.hasReadsSqlData) {
+              reportParallelTables(i - 1);
             }
           }
         }
@@ -1510,6 +1602,7 @@ export function checkSqlScriptOrderAndContext(opts: SqlContextOptions): void {
       } else {
         topScope.phase = BlockPhase.DECL;
       }
+      reportConstantTables(i + 1);
       atStmtStart = false;
       i++;
       continue;
@@ -1605,6 +1698,19 @@ export function checkSqlScriptOrderAndContext(opts: SqlContextOptions): void {
             tok,
             'HANA-SYN-029',
             `'${up}' on persistent table '${targetTok.text}' is not allowed inside a FUNCTION or READS SQL DATA procedure.`
+          );
+        }
+        const changed = routine?.subject && changedTable(codeTokens, i, statementEnd(codeTokens, i));
+        if (routine?.subject && changed && isSameTable(changed, routine.subject)) {
+          const name = tokText(codeTokens, changed.from, changed.to);
+          emitDiag(
+            codeTokens[changed.from],
+            'HANA-SYN-029',
+            `'${up}' changes '${name}', the table of this trigger: a trigger cannot change its own table.`,
+            'error',
+            undefined,
+            undefined,
+            codeTokens[changed.to - 1]
           );
         }
       } else if (DDL_KEYWORDS.has(up) && (nextTok?.type === 'word' || nextTok?.type === 'qident')) {

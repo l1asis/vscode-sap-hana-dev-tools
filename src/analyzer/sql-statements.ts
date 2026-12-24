@@ -175,7 +175,7 @@ export function isImperativeTarget(tokens: readonly Token[], i: number): boolean
 }
 
 /** Lookup key of a variable name token: `:lt` -> `LT`, `lt` -> `LT`, `"Lt"` -> `Lt`. */
-function variableKey(t: Token): string {
+export function variableKey(t: Token): string {
   if (t.type === 'var') return t.text.slice(1).toUpperCase();
   if (t.type === 'qident') return t.text.slice(1, -1);
   return t.text.toUpperCase();

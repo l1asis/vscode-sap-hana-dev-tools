@@ -1,0 +1,17 @@
+-- HANA-LINT-405: names that are read, but declared nowhere.
+PROCEDURE "app.sales::WEIGH_PARCELS" (
+  IN iv_station INTEGER,
+  OUT ev_total DECIMAL(15, 2)
+)
+  LANGUAGE SQLSCRIPT
+  SQL SECURITY INVOKER
+  READS SQL DATA AS
+BEGIN
+  DECLARE lv_count INTEGER;
+
+  lt_parcels = SELECT weight_g FROM "app.sales::PARCELS" WHERE station = :iv_station AND weight_g > :iv_min_weight;
+  lv_count = RECORD_COUNT(:lt_parcels);
+  IF lv_count > lv_limit THEN
+    SELECT SUM(weight_g) INTO ev_total FROM :lt_parcels;
+  END IF;
+END;

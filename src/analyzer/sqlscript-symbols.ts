@@ -13,7 +13,8 @@
  */
 import { FUNCTIONS, KEYWORDS, RESERVED, TYPES } from '../formatter/keywords';
 import { foreignBodySpans, tokenize, type Token } from '../formatter/tokenizer';
-import { CE_FUNCTIONS, HEADER_WORDS, TABLE_FUNCTIONS, TABLE_VARIABLE_METHODS } from './keyword-sets';
+import { isScalarFunction, takesKeyword } from './function-signatures';
+import { CE_FUNCTIONS, EXPR_INFIX_DIRECT, HEADER_WORDS, SQL_STATEMENT_STARTERS, SQLSCRIPT_STATEMENT_STARTERS, TABLE_FUNCTIONS, TABLE_VARIABLE_METHODS } from './keyword-sets';
 import { parseRoutineHeader, type HeaderTransition, type ParsedRoutineHeader } from './sql-header';
 import { isGeneratedRowEnd } from './sql-lexical';
 import { sqlFunctionBlocks, type SqlFunctionBlock } from './sql-statements';
@@ -234,6 +235,19 @@ export interface SqlScriptUndeclaredWrite {
   readonly routine: SqlScriptRoutine;
 }
 
+/**
+ * A use of a name that no visible symbol has (type-rules.md `HANA-LINT-405`): `:<name>`, or a bare name that is a whole
+ * operand outside SQL. A name that the routine also writes without a declaration is left out.
+ */
+export interface SqlScriptUndeclaredRead {
+  /** Normalized name (§8.2). */
+  readonly name: string;
+  /** The name, double quotes included, without the `:`. */
+  readonly start: number;
+  readonly end: number;
+  readonly routine: SqlScriptRoutine;
+}
+
 /** A name of the column list of an insert into a table variable. */
 export interface SqlScriptInsertColumn {
   /** Normalized name (§8.2). */
@@ -332,6 +346,8 @@ export interface SqlScriptSymbolTable {
   readonly undeclaredWrites: readonly SqlScriptUndeclaredWrite[];
   /** Assignments of a call of a user-defined function to an undeclared name, in text order. */
   readonly undeclaredCalls: readonly SqlScriptUndeclaredCall[];
+  /** Uses of names that no declaration has, routine by routine. */
+  readonly undeclaredReads: readonly SqlScriptUndeclaredRead[];
   /** Condition names that name no visible symbol, in text order. */
   readonly undeclaredConditions: readonly SqlScriptUndeclaredCondition[];
   /** Assignment statements, in text order. */
@@ -428,7 +444,12 @@ class Resolver {
   readonly duplicates: SqlScriptDuplicate[] = [];
   readonly undeclaredWrites: SqlScriptUndeclaredWrite[] = [];
   readonly undeclaredCalls: SqlScriptUndeclaredCall[] = [];
+  readonly undeclaredReads: SqlScriptUndeclaredRead[] = [];
   readonly undeclaredConditions: SqlScriptUndeclaredCondition[] = [];
+  /** The uses of undeclared names in the current routine, by token index; `null` when its declarations may not all be known. */
+  private uses: Map<number, SqlScriptUndeclaredRead> | null = null;
+  /** The names that the current routine writes without a visible symbol. */
+  private written = new Set<string>();
   readonly assignments: SqlScriptAssignment[] = [];
   readonly tableInserts: SqlScriptTableInsert[] = [];
   readonly calls: SqlScriptCall[] = [];
@@ -779,6 +800,10 @@ class Resolver {
     this.routines.push(this.routine);
     this.stack = library ? [library] : [];
     this.root = this.pushScope(startIdx);
+    const known = this.routine.parametersRead && header.issues.length === 0 && endIdx < this.code.length && header.transitions.every((t) => this.isName(t.nameIdx));
+    this.uses = known ? new Map() : null;
+    this.written = new Set();
+    const firstSymbol = this.symbols.length;
 
     if (header.kind !== 'do') this.objectName(header.kindIdx + 1);
     if (header.paramOpenIdx >= 0) {
@@ -793,6 +818,167 @@ class Resolver {
     }
     this.body(this.blockOption(header.beginIdx + 1), endIdx);
     this.stack = [];
+    this.keepUndeclaredReads(header.beginIdx, endIdx, this.symbols.slice(firstSymbol));
+  }
+
+  /**
+   * Keeps the uses of undeclared names of the routine with the body `[beginIdx, endIdx]` and the symbols `symbols`, but
+   * not those of a name that may have a declaration: one that is written without it, a table variable that a later
+   * statement declares, a loop variable after its loop, and one that a statement after a missing `;` declares or writes.
+   */
+  private keepUndeclaredReads(beginIdx: number, endIdx: number, symbols: readonly SqlScriptSymbol[]): void {
+    const { uses } = this;
+    this.uses = null;
+    if (!uses || uses.size === 0) return;
+    const starts = new Set(symbols.map((s) => s.start));
+    const maybe = new Set(this.written);
+    for (const s of symbols) if (s.kind === 'table-variable' || s.kind === 'loop-variable') maybe.add(s.name);
+    for (let k = beginIdx; k < endIdx; k++) for (const j of this.mayWrite(k)) if (!starts.has(this.code[j].start)) maybe.add(normalizeSqlScriptName(this.code[j]));
+    // `DECLARE a INT = 1` / `EXEC '...' USING :a;`: without its `;`, the value of the declaration holds the next statement
+    const inOwnValue = (use: SqlScriptUndeclaredRead): boolean =>
+      symbols.some(({ name, detail: { initializer, definition } }) => {
+        const value = initializer?.value ?? definition;
+        return name === use.name && value !== undefined && value.start <= use.start && use.end <= value.end;
+      });
+    for (const use of uses.values()) if (!maybe.has(use.name) && !inOwnValue(use)) this.undeclaredReads.push(use);
+  }
+
+  /**
+   * The names that a statement at `k` declares or writes, also when it did not read as one because the `;` before it is
+   * missing: `DECLARE`, `FOR <name>`, `INTO`, the whole arguments of a `CALL`, and on a new line `<name> =` and a call without
+   * `CALL`.
+   */
+  private mayWrite(k: number): number[] {
+    const list = (from: number): number[] => {
+      const names: number[] = [];
+      for (let j = from; this.isName(j); j += 2) {
+        names.push(j);
+        if (this.text(j + 1) !== ',') break;
+      }
+      return names;
+    };
+    const w = this.up(k);
+    if (w === 'DECLARE') return list(this.up(k + 1) === 'CURSOR' ? k + 2 : k + 1);
+    if (w === 'INTO') return list(k + 1);
+    if (w === 'FOR') return this.isName(k + 1) && this.is(k + 2, /^(?:IN|AS)$/) ? [k + 1] : [];
+    const startsLine = this.startsLine(k);
+    if (w === 'CALL' || startsLine) {
+      let open = w === 'CALL' ? k + 1 : k;
+      if (startsLine && (this.text(k + 1) === '=' || this.text(k + 1) === ':=')) return [k];
+      while (this.isName(open) && this.text(open + 1) === '.') open += 2;
+      open++;
+      if (this.t(open)?.type === 'var' && !this.t(open)!.wsBefore) open++;
+      if (this.text(open) !== '(') return [];
+      return this.segments(open + 1, this.matchClose(open)).flatMap(([a, b]) => ((this.t(b - 1)?.type === 'var' || this.isName(b - 1)) && (b - a === 1 || this.text(b - 2) === '=>' || this.isColonQident(b - 2)) ? [b - 1] : []));
+    }
+    return [];
+  }
+
+  /** `true` for a name on a new line where a statement may start: after a `;`, a block word or a complete operand. */
+  private startsLine(k: number): boolean {
+    const p = this.t(k - 1);
+    if (!p || !this.isName(k) || this.t(k)!.nlBefore === 0) return false;
+    if (p.type === 'word') return !RESERVED.has(this.up(k - 1)) || this.is(k - 1, /^(?:BEGIN|THEN|ELSE|DO|LOOP|END|NULL|TRUE|FALSE)$/);
+    return /^[;)\]]$/.test(p.text) || (p.type !== 'op' && p.type !== 'punct');
+  }
+
+  /** Notes a write to the name token `tok`, which no visible symbol has. */
+  private writesUndeclared(tok: Token): void {
+    this.written.add(normalizeSqlScriptName(tok));
+  }
+
+  /** Notes the use of the name token at `k`, which no visible symbol has. */
+  private usesUndeclared(k: number): void {
+    const tok = this.code[k];
+    if (!this.uses || this.uses.has(k)) return;
+    this.uses.set(k, { name: normalizeSqlScriptName(tok), start: tok.type === 'var' ? tok.start + 1 : tok.start, end: tok.end, routine: this.routine });
+  }
+
+  /**
+   * `true` when the `:` at `k` may start no variable: it is glued to a name, a string or a bracket (`"lib":f(...)`,
+   * `{'a':b}`, `t[...]:association`) or a glued `:` follows it, it stands in the braces of a JSON object after its key, or
+   * a `(` follows the name.
+   */
+  private isOtherColon(k: number): boolean {
+    const p = this.t(k - 1);
+    const next = this.t(this.isColonQident(k) ? k + 2 : k + 1);
+    if (next && !next.wsBefore && (next.type === 'var' || next.text === ':' || next.text === '(')) return true;
+    if (p?.text === ']') return true;
+    if (!p || !(p.type === 'word' || p.type === 'qident' || p.type === 'string' || p.type === 'var')) return false;
+    if (!this.t(k)!.wsBefore) return true;
+    let depth = 0;
+    for (let j = k - 1; j >= 0 && this.text(j) !== ';'; j--) {
+      if (this.text(j) === '}') depth++;
+      else if (this.text(j) === '{' && --depth < 0) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Notes the bare names of the value or condition `[from, to)` that no visible symbol has (type-rules.md
+   * `HANA-LINT-405`). A name counts when it is certain to stand for a value: a whole operand, outside subqueries, in
+   * parentheses that group, hold an `IN` list or the arguments of a built-in scalar function.
+   */
+  private operands(from: number, to: number): void {
+    if (!this.uses) return;
+    // the next statement, after a missing `;`
+    for (let k = from; k < to; k++) {
+      const w = this.up(k);
+      if (w !== 'CASE' && (SQL_STATEMENT_STARTERS.has(w) || SQLSCRIPT_STATEMENT_STARTERS.has(w)) && this.text(k - 1) !== '(' && this.text(k + 1) !== '(') return;
+    }
+    const { byHeader } = sqlFunctionBlocks(this.code);
+    /** The open parentheses: the built-in function of a call, with the index of the argument at `k`. */
+    const parens: { readonly call?: string; argument: number }[] = [];
+    for (let k = from; k < to; k++) {
+      const block = byHeader.get(k);
+      if (block) {
+        k = block.end;
+        continue;
+      }
+      const x = this.text(k);
+      const paren = parens[parens.length - 1];
+      if (x === '(') {
+        const groups = k === from || this.boundsOperand(k - 1, '([');
+        const call = !groups && isScalarFunction(this.up(k - 1)) && this.text(k - 2) !== '.' ? this.up(k - 1) : undefined;
+        if ((groups || call) && !this.isQueryStart(k + 1)) parens.push({ argument: 0, ...(call ? { call } : {}) });
+        else k = this.matchClose(k, to);
+        continue;
+      }
+      if (x === ')') parens.pop();
+      else if (x === ',' && paren) paren.argument++;
+      if (!this.isName(k)) continue;
+      const u = this.up(k);
+      // `ROUND(x, 2, ROUND_HALF_UP)`
+      if (u && paren?.call && takesKeyword(paren.call, paren.argument)) continue;
+      if (u && (KEYWORDS.has(u) || TYPES.has(u) || FUNCTIONS.has(u) || u.startsWith('#'))) continue;
+      if ((k === from || this.boundsOperand(k - 1, '([')) && (k + 1 === to || this.boundsOperand(k + 1, ')]')) && this.isUndeclared(k)) this.usesUndeclared(k);
+    }
+  }
+
+  /** `true` for a word between operands: `AND`, `IN`, `THEN`, ... */
+  private joinsOperands(k: number): boolean {
+    return EXPR_INFIX_DIRECT.has(this.up(k)) || this.is(k, /^(?:NOT|IS|CASE|WHEN|THEN|ELSE|END)$/);
+  }
+
+  /** `true` when the token at `k` ends the operand next to it: an operator, a `,`, a bracket of `brackets`, a joining word. */
+  private boundsOperand(k: number, brackets: string): boolean {
+    const x = this.text(k);
+    if (this.t(k)?.type === 'word') return this.joinsOperands(k);
+    return x === ',' || brackets.includes(x) || /^(?:[-+*/=<>]|\|\||<=|>=|<>|!=|\.\.)$/.test(x);
+  }
+
+  /** `true` when `sym` is declared with a built-in scalar type. */
+  private hasScalarType(sym: SqlScriptSymbol): boolean {
+    const { type } = sym.detail;
+    const k = type ? this.code.findIndex((t) => t.start === type.start) : -1;
+    return k >= 0 && this.isScalarType(k, type!.end);
+  }
+
+  /** `true` when the type that starts at `k` and ends at the offset `end` is a built-in scalar type. */
+  private isScalarType(k: number, end: number): boolean {
+    if (!TYPES.has(this.up(k))) return false;
+    for (let j = k + 1; j < this.code.length && this.code[j].start < end; j++) if (this.code[j].text.toUpperCase() === 'ARRAY') return false;
+    return true;
   }
 
   /** Resolves an `SQL FUNCTION` of a query outside every routine (§8.2). */
@@ -817,7 +1003,7 @@ class Resolver {
       this.walk(arrow + 1, b, ctx);
     }
 
-    const { routine, root, stack, limit } = this;
+    const { routine, root, stack, limit, uses } = this;
     this.routine = {
       start: this.code[header].start,
       end: this.code[end].end,
@@ -832,6 +1018,7 @@ class Resolver {
     const returns = this.up(close + 1) === 'RETURNS' ? this.span(close + 2, begin - 1) : undefined;
     if (returns) this.routine = { ...this.routine, returns };
     this.sqlFunctions.push(this.routine);
+    if (!this.routine.parametersRead) this.uses = null;
     this.stack = [...stack];
     this.limit = end;
     this.root = this.pushScope(header);
@@ -843,6 +1030,7 @@ class Resolver {
     this.root = root;
     this.stack = stack;
     this.limit = limit;
+    this.uses = uses;
   }
 
   /** The text `[from, to)` after the `RETURNS` of an `SQL FUNCTION`: `<name> <type> {, ...}` declares names, a type none. */
@@ -1016,7 +1204,7 @@ class Resolver {
         i = this.blockOption(i + 1);
       } else if (w === 'IF') {
         const then = this.findStop(i + 1, (k) => this.up(k) === 'THEN', endIdx);
-        this.walk(i + 1, then, 'imperative');
+        this.logical(i + 1, then, 'THEN');
         open('if', then);
         i = this.blockOption(then + 1);
       } else if ((w === 'ELSEIF' || w === 'ELSE') && top().kind === 'if') {
@@ -1026,14 +1214,14 @@ class Resolver {
         let next = i + 1;
         if (w === 'ELSEIF') {
           next = this.findStop(i + 1, (k) => this.up(k) === 'THEN', endIdx);
-          this.walk(i + 1, next, 'imperative');
+          this.logical(i + 1, next, 'THEN');
           next++;
         }
         f.scopes.push(this.pushScope(i));
         i = this.blockOption(next);
       } else if (w === 'WHILE') {
         const doIdx = this.findStop(i + 1, (k) => this.up(k) === 'DO', endIdx);
-        this.walk(i + 1, doIdx, 'imperative');
+        this.logical(i + 1, doIdx, 'DO');
         open('while', doIdx);
         i = this.blockOption(doIdx + 1);
       } else if (w === 'LOOP') {
@@ -1049,6 +1237,12 @@ class Resolver {
       // A stray `ELSE` / `ELSEIF` (no open `IF`) ends a statement where it starts: always move on.
       if (i <= start) i = start + 1;
     }
+  }
+
+  /** The condition `[from, to)` of an `IF` or `WHILE`, which the word `closer` ends. */
+  private logical(from: number, to: number, closer: string): void {
+    this.walk(from, to, 'imperative');
+    if (this.up(to) === closer) this.operands(from, to);
   }
 
   /** `<label>:` before a block or a loop. */
@@ -1075,10 +1269,12 @@ class Resolver {
     }
     const doIdx = this.findStop(k, (j) => this.up(j) === 'DO', endIdx);
     if (!(named && word) && this.up(doIdx) !== 'DO') {
+      if (named) this.writesUndeclared(this.code[i + 1]);
       frames.push({ kind: 'for', scopes: [this.pushScope(i)] });
       return i + 1;
     }
     this.walk(k, doIdx, 'imperative');
+    if (word === 'IN' && this.up(doIdx) === 'DO') this.operands(k, doIdx);
     if (!named) {
       frames.push({ kind: 'for', scopes: [this.pushScope(doIdx)] });
       return this.blockOption(doIdx + 1);
@@ -1160,6 +1356,7 @@ class Resolver {
     const typeEnd = this.findStop(k, (j) => this.up(j) === 'DEFAULT' || this.text(j) === '=' || this.text(j) === ':=', end);
     this.typeRegion(k, typeEnd);
     if (typeEnd < end) this.walk(typeEnd + 1, end, this.isQueryStart(typeEnd + 1) ? 'sql' : 'imperative');
+    if (typeEnd < end && (end - typeEnd > 2 || this.isScalarType(k, this.code[typeEnd].start))) this.value(typeEnd + 1, end);
     const value = typeEnd < end ? this.span(typeEnd + 1, end - 1) : undefined;
     const detail: SqlScriptSymbolDetail = {
       ...extra,
@@ -1168,6 +1365,11 @@ class Resolver {
       ...(value ? { initializer: { operator: this.text(typeEnd), value } } : {}),
     };
     for (const n of names) this.declare(kind, n, undefined, detail);
+  }
+
+  /** The bare names of the assigned value `[from, end)`: a table expression has none that is certain. */
+  private value(from: number, end: number): void {
+    if (!this.isTableExpression(from, end)) this.operands(from, end);
   }
 
   /** A condition name at `k` (§8.3 row 9); one that names no visible symbol is undeclared (`HANA-LINT-406`). */
@@ -1239,6 +1441,7 @@ class Resolver {
       for (const [a] of this.segments(i + 1, close)) {
         const sym = this.isName(a) ? this.lookupBare(a) : undefined;
         if (sym) this.record(sym, a, 4, 'definite', 'write', false, { statement, effectiveAt: statement?.end });
+        else if (this.isName(a)) this.writesUndeclared(this.code[a]);
       }
       this.walk(close + 2, end, 'imperative');
       return true;
@@ -1294,6 +1497,8 @@ class Resolver {
     for (const f of fields) this.role(f, 'column');
     for (const [a, b] of indexes) this.walk(a, b, 'imperative');
     this.walk(rhs, end, table ? 'sql' : 'imperative');
+    if (!table && (!single || (sym && fields.length === 0 && this.hasScalarType(sym)))) this.operands(rhs, end);
+    if (!sym) this.writesUndeclared(tok);
     // Declared after its value: `lt = SELECT * FROM lt` reads the table LT, not the variable being defined.
     if (!sym && table && indexes.length === 0 && fields.length === 0) {
       this.declare('table-variable', i, this.root, { definition: this.span(rhs, end - 1) });
@@ -1446,7 +1651,10 @@ class Resolver {
         : undefined;
     }
     if ((b - a === 1 && tok?.type === 'var') || (b - a === 2 && this.isColonQident(a))) {
-      return this.reference(a);
+      const sym = this.reference(a);
+      // `CALL p(:lt_in, :lt_out)` binds an output table variable too
+      if (!sym && via === 'CALL') this.writesUndeclared(this.code[b - 1]);
+      return sym;
     }
     this.walk(a, b, 'imperative');
     return undefined;
@@ -1533,6 +1741,8 @@ class Resolver {
       if (sym) {
         this.record(sym, k, 5, 'definite', 'write', false, { via, effectiveAt });
         bound?.set(normalizeSqlScriptName(nt.tok), sym);
+      } else {
+        this.writesUndeclared(nt.tok);
       }
       k += this.isColonQident(k) ? 2 : 1;
       for (;;) {
@@ -1611,6 +1821,7 @@ class Resolver {
     if (this.t(k)?.type === 'var' || this.isColonQident(k)) {
       sym = this.lookup(normalizeSqlScriptName(this.code[nameIdx]));
       if (sym) this.record(sym, k, 3, 'definite', 'write', false, { effectiveAt: this.code[to - 1]?.end });
+      else this.usesUndeclared(nameIdx);
       next = k + (this.isColonQident(k) ? 2 : 1);
     } else {
       this.tableName(k, 'INTO');
@@ -1669,7 +1880,10 @@ class Resolver {
   private reference(k: number): SqlScriptSymbol | undefined {
     const nameIdx = this.isColonQident(k) ? k + 1 : k;
     const sym = this.lookup(normalizeSqlScriptName(this.code[nameIdx]));
-    if (!sym) return undefined;
+    if (!sym) {
+      if (!this.isOtherColon(k)) this.usesUndeclared(nameIdx);
+      return undefined;
+    }
     const prev = this.up(k - 1);
     let write = prev === 'UPDATE' || (prev === 'FROM' && this.up(k - 2) === 'DELETE');
     let j = nameIdx + 1;
@@ -1876,6 +2090,7 @@ export function resolveSqlScriptSymbols(text: string): SqlScriptSymbolTable {
     duplicates: resolver.duplicates,
     undeclaredWrites: resolver.undeclaredWrites,
     undeclaredCalls: resolver.undeclaredCalls,
+    undeclaredReads: resolver.undeclaredReads,
     undeclaredConditions: resolver.undeclaredConditions,
     assignments: resolver.assignments,
     tableInserts: resolver.tableInserts,

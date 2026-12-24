@@ -51,7 +51,7 @@ test('HANA-SYN-042: statements inside SQLScript blocks and HDI DDL', () => {
 });
 
 test('HANA-SYN-025 / 042: SIGNAL without a condition, error code or MESSAGE_TEXT', () => {
-  const block = (s: string): string => doBlock(`  DECLARE c CONDITION FOR SQL_ERROR_CODE 10001;\n  DECLARE EXIT HANDLER FOR c\n    ${s}`);
+  const block = (s: string): string => doBlock(`  DECLARE c CONDITION FOR SQL_ERROR_CODE 10001;\n  DECLARE n INT = 10001;\n  DECLARE EXIT HANDLER FOR c\n    ${s}`);
   /** `RULE:blamed-text:message` of every diagnostic, and the text after the first fix of the first one. */
   const check = (s: string): [string[], string] => {
     const src = block(s);
