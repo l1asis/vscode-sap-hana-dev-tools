@@ -216,7 +216,7 @@ export function applyTableChange(o: IndexedObject, change: TableChange): Indexed
         const altered = change.columns.find((a) => a.name === c.name);
         if (!altered) return c;
         const { hidden: _h, ...kept } = c;
-        return { ...kept, type: altered.type, notNull: altered.notNull, ...(altered.hidden ? { hidden: true as const } : {}) };
+        return { ...kept, type: altered.type, notNull: altered.notNull, ...(altered.hidden ? { hidden: true as const } : {}), ...(altered.generated ? { generated: true as const } : {}) };
       });
       return { ...rest, ...keyed(next, primary.length > 0 ? primary : undefined) };
     }

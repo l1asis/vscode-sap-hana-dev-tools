@@ -1737,7 +1737,7 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
     checkTableInserts(text, platforms, diagnostics, callees);
     checkTypeNames(text, diagnostics, callees);
     checkReturnedColumns(text, diagnostics, callees);
-    checkColumnNames(text, diagnostics, callees);
+    checkColumnNames(text, platforms, diagnostics, callees);
     checkFunctionCallArguments(text, platforms, diagnostics, callees);
     checkTypeSizes(text, platforms, diagnostics);
     checkDuplicateNames(text, diagnostics, ctx.embeddedQuery === 'view');

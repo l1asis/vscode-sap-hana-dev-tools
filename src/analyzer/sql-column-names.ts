@@ -11,7 +11,8 @@
  * The same walk gives `HANA-LINT-420`: a qualifier that names no table of the query, a position of `ORDER BY` past the
  * select list, and the numbers of columns of a union and of a view. It hands every query to `sql-grouping.ts` for
  * `HANA-LINT-419` and the aggregate functions of `HANA-LINT-420`, with what its names stand for. A name without a
- * qualifier that several tables have is `HANA-LINT-421` (`ambiguous-columns.ts`).
+ * qualifier that several tables have is `HANA-LINT-421` (`ambiguous-columns.ts`). The values and the query of an
+ * `INSERT`, `UPSERT` or `REPLACE` go to `table-inserts.ts` for `HANA-LINT-412`.
  *
  * Spec: `docs/specs/diagnostics/type-rules.md` §16, §21, §22. Pure TypeScript, no `vscode` import.
  */
@@ -45,6 +46,8 @@ import { sqlScriptSymbolsOf } from './sqlscript-rename';
 import type { SqlScriptSymbolTable } from './sqlscript-symbols';
 import { replacementFor } from './sqlscript-type-names';
 import { associationsAt } from './schema-relations';
+import { TableInsertChecker } from './table-inserts';
+import type { TargetPlatforms } from './target-platforms';
 import { viewDefinitionAt } from './table-definitions';
 import { namePartDistance } from './typo';
 import type { AnalyzerDiagnostic, CodeFixSuggestion } from './types';
@@ -138,15 +141,19 @@ class ColumnNameChecker {
   private readonly partial = new Map<QuerySource, ResultColumns | undefined>();
   /** The tables next to each subquery of a `FROM` clause around the current one, which it does not read without `LATERAL`. */
   private readonly beside: (readonly QuerySource[])[] = [];
+  private readonly inserts: TableInsertChecker;
 
   constructor(
     private readonly table: SqlScriptSymbolTable,
+    platforms: TargetPlatforms | undefined,
     source: CalleeSource | undefined,
     private readonly out: AnalyzerDiagnostic[]
   ) {
     this.code = table.tokens.filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
     this.queries = new SqlScriptQueries(table, source);
     this.callees = this.queries.callees;
+    const count = (a: number, b: number): number | undefined => this.columnCount(readQuery(this.code, a, b) ?? undefined, NO_CTES);
+    this.inserts = new TableInsertChecker(table, platforms, this.callees, this.code, { count, end: (k) => this.queryEnd(k) }, out);
   }
 
   // ---- queries -------------------------------------------------------------------------------------------------------
@@ -448,6 +455,16 @@ class ColumnNameChecker {
     return code.length;
   }
 
+  /** The index after the query at `k`: its set operations and the `SELECT` after its `WITH` clause belong to it. */
+  private queryEnd(k: number): number {
+    const { code } = this;
+    // a query in parentheses is read from before the `(`
+    let j = this.statementEnd(code[k].text === '(' ? k - 1 : k);
+    if (up(code[k]) === 'WITH' && up(code[j]) === 'SELECT') j = this.statementEnd(j);
+    while (up(code[j]) === 'SELECT' && this.followsSetOperator(j)) j = this.statementEnd(j);
+    return j;
+  }
+
   /** The index of the first `word` in `[a, b)` outside parentheses and `CASE ... END`, or `-1`. */
   private topWord(a: number, b: number, word: string): number {
     const { code } = this;
@@ -482,6 +499,9 @@ class ColumnNameChecker {
         const target = this.changed(up(code[k + 1]) === 'INTO' ? k + 2 : k + 1, end, false);
         if (!target) return undefined;
         const scope = this.changing([target.source]);
+        if (checked) {
+          this.inserts.check({ shown: this.label(target.source), start: target.next, result: this.columnsOf(target.source, scope), object: this.queries.tableOf(target.source) });
+        }
         let j = target.next;
         if (code[j]?.text === '(' && !isQuery(code, j + 1, closeOf(code, j))) {
           if (checked) for (const [a, b] of splitTop(code, j + 1, closeOf(code, j))) this.assigned(a, b, scope);
@@ -886,10 +906,11 @@ class ColumnNameChecker {
 }
 
 /**
- * Adds the `HANA-LINT-415` and `HANA-LINT-419` – `421` findings of `text` to `out` (type-rules.md §16, §20 – §22). `source`: the workspace schema index, for
+ * Adds the `HANA-LINT-415` and `HANA-LINT-419` – `421` findings of `text` to `out` (type-rules.md §16, §20 – §22), and
+ * those of `HANA-LINT-412`, `408` and `409` for inserts into tables (§13.4). `source`: the workspace schema index, for
  * the tables, views and table functions of other files (§6.4).
  */
-export function checkColumnNames(text: string, out: AnalyzerDiagnostic[], source?: CalleeSource): void {
+export function checkColumnNames(text: string, platforms: TargetPlatforms | undefined, out: AnalyzerDiagnostic[], source?: CalleeSource): void {
   if (!/\b(?:select|insert|update|upsert|replace|merge|delete)\b/i.test(text)) return;
-  new ColumnNameChecker(sqlScriptSymbolsOf(text), source, out).run();
+  new ColumnNameChecker(sqlScriptSymbolsOf(text), platforms, source, out).run();
 }
