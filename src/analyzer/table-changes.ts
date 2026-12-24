@@ -8,6 +8,7 @@
  */
 import { RESERVED } from '../formatter/keywords';
 import type { Token } from '../formatter/tokenizer';
+import { indexFrom } from '../formatter/token-search';
 import { TABLE_CONSTRAINT_STARTERS } from './keyword-sets';
 import { normalizeNamePart, splitFullName, type IndexedColumn, type IndexedObject, type IndexedRelation } from './schema-index';
 import { closeOf, findTop, isName, readName, splitTop, typeEnd, up, type NameRead } from './schema-tokens';
@@ -189,7 +190,7 @@ export function keyStatements(code: readonly Token[]): KeyStatement[] {
       if (!table || up(code[table.next]) !== 'ADD') return;
       const at = up(code[table.next + 1]) === 'CONSTRAINT' ? table.next + 3 : table.next + 1;
       if (!/^(?:PRIMARY|UNIQUE)$/.test(up(code[at]))) return;
-      const semi = code.findIndex((t, i) => i > at && t.text === ';');
+      const semi = indexFrom(code, at + 1, (t) => t.text === ';');
       out.push({ table: table.full, read: tableStatement(code, k, semi < 0 ? code.length : semi + 1) !== undefined });
     } else if (word === 'UNIQUE') {
       // `UNIQUE [BTREE | CPBTREE | INVERTED { HASH | VALUE | INDIVIDUAL }] INDEX <name> ON <table>`

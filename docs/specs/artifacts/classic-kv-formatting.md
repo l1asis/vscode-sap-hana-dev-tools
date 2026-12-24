@@ -58,7 +58,7 @@ type KvValue =
   | { kind: 'array'; items: KvArrayItem[]; unclosed: boolean }
   | { kind: 'struct'; fields: KvStructMember[]; unclosed: boolean }
   | { kind: 'pair'; key: KvValue; value: KvValue } // .hdbti keys: "COL" : "VAL"
-  | { kind: 'rawExpr'; text: string };             // malformed fallback
+  | { kind: 'rawExpr'; text: string; fields?: true }; // malformed fallback; `fields`: struct fields without their `{` (§2.3)
 ```
 
 ### 2.2 Complete Classic KV EBNF
@@ -86,6 +86,15 @@ StructField      ::= KeyPath "=" PropertyValue [ ";" ] ;
 (* 1. Missing ';' on scalar assignments in .hdbview/.hdbsequence (e.g. public=false) *)
 (* 2. Unbracketed comma-separated string list in .hdbview (depends_on = "a", "b";)  *)
 ```
+
+### 2.3 Assignments Inside a List
+
+An assignment (`KeyPath "="`) is no element of a list. While a file is being typed, one can stand there for two reasons:
+
+- **Missing `{`:** a `}` without its `{` follows, before any `]` without its `[`, and the list is not inside a struct. The text from the assignment to that `}` is one element, a `rawExpr` with `fields`. The list goes on after it.
+- **Missing `]`:** otherwise the list ends before the assignment, with `unclosed = true`. The assignment, with the comments above it, belongs to what holds the list: the document, or the struct around it.
+
+Every step of the parser reads at least one token or ends the list, so that it ends for every text.
 
 ---
 
@@ -161,6 +170,7 @@ StructField      ::= KeyPath "=" PropertyValue [ ";" ] ;
 3. **Semicolon Placement & Tolerance:**
    - Every assignment (top-level and inside `{ ... }` structs) terminates with `;`.
    - On parse, tolerate missing `;` (such as `public=false` in SAP `.hdbview` examples) and recover at the next `key =` assignment or EOF, emitting the canonical `;` in formatted output.
+   - A list or struct without its closing bracket gets no `;` when the file has none. A `;` that the file has goes on a line of its own after a `//` comment, never into the comment.
    - Items inside `[ ... ]` arrays are separated by `,` (never `;`); trailing `,` before `]` is stripped.
 4. **Array & Struct Indentation:**
    - **Scalar string arrays** (`["ORDER_ID", "LINE_NO"]`): stay single-line without inner padding spaces (`["ORDER_ID", "LINE_NO"]`) when fitting within `maxLineLength` and free of internal comments; wrap one item per line at `+1` indent with `[` on the opening line and `]` at parent indent when exceeding `maxLineLength` or containing comments.
@@ -168,6 +178,7 @@ StructField      ::= KeyPath "=" PropertyValue [ ";" ] ;
    - **Struct arrays** (`table.columns`, `table.indexes`, `.hdbti` `import`):
      - Opening `[` stays on the `key = [` line; each `{ ... }` element starts on a new line at `+1` indent; closing `];` sits on its own line at the parent indent level.
      - Inside `table.columns` / `table.indexes`, a struct `{ name = "ORDER_ID"; sqlType = VARCHAR; ... }` stays single-line when free of internal comments, free of nested multi-line arrays, and fitting within `maxLineLength`; otherwise it expands with `{` on the opening line, each `field = value;` at `+2` indent (relative to top-level), and `}` at `+1` indent.
+     - The fields of a struct without its `{` (§2.3) keep their text and start on a new line at `+1` indent.
      - `.hdbti` `import` struct blocks always expand multi-line (fields at `+2` indent) for readability.
 5. **Comment Preservation & Pragmas:**
    - Preserve `//` line comments and `/* ... */` block comments in their relative positions (leading comments before assignments/array items/struct fields, inline trailing comments on the same line).
@@ -229,4 +240,26 @@ query = "
     FROM \"MYSCHEMA\".\"ORDERS\" AS O
 ";
 depends_on = ["pkg::ORDERS", "pkg::V1"];
+```
+
+### List That Is Being Typed
+
+Input (the second column lacks its `{`, and `table.indexes` its `]`):
+```text
+table.columns = [
+{name = "ORDER_ID"; sqlType = INTEGER;},
+name = "LINE_NO"; sqlType = INTEGER;}
+];
+table.indexes = [
+table.primaryKey.pkcolumns = ["ORDER_ID"];
+```
+
+Output (no text is lost, and the lists after the broken place keep their layout):
+```text
+table.columns = [
+    { name = "ORDER_ID"; sqlType = INTEGER; },
+    name = "LINE_NO"; sqlType = INTEGER;}
+];
+table.indexes = [
+table.primaryKey.pkcolumns = ["ORDER_ID"];
 ```

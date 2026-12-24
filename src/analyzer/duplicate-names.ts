@@ -10,6 +10,7 @@
 import { isKeyValueArtifact } from '../formatter/detect';
 import { RESERVED } from '../formatter/keywords';
 import type { Token } from '../formatter/tokenizer';
+import { indexFrom } from '../formatter/token-search';
 import { SYS_FUNCTIONS } from './function-signatures';
 import { RESERVED_OPERANDS } from './keyword-sets';
 import type { SelectItem } from './query-columns';
@@ -234,7 +235,7 @@ class DuplicateNames {
 
   /** The index of the `;` that ends the statement around `k`, or the end of the text. */
   private statementEnd(k: number): number {
-    const semi = this.code.findIndex((t, i) => i >= k && t.text === ';');
+    const semi = indexFrom(this.code, k, (t) => t.text === ';');
     return semi >= 0 ? semi : this.code.length;
   }
 

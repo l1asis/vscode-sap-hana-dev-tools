@@ -8,6 +8,7 @@
 import type { Token } from '../formatter/tokenizer';
 import { isClauseWordColumn } from './clause-columns';
 import { RESERVED, TYPES } from '../formatter/keywords';
+import { tokensWithin } from '../formatter/token-search';
 import type { AnalyzerDiagnostic, CodeFixSuggestion, TextEditSpan } from './types';
 import {
   AGGREGATE_FUNCTIONS,
@@ -724,7 +725,7 @@ function checkVariables(ctx: PerfContext, out: AnalyzerDiagnostic[]): void {
 
   for (const decl of decls) {
     const scope = scopeOf(scopes, decl.stmt.start, text.length);
-    const scopeToks = codeTokens.filter((t) => t.start >= scope.start && t.end <= scope.end);
+    const scopeToks = tokensWithin(codeTokens, scope.start, scope.end);
     for (const nameTok of decl.names) {
       const name = nameTok.text.toUpperCase();
       // An unquoted reserved word is no name (`syntax-rules.md` `HANA-SYN-045` reports it).
@@ -770,7 +771,7 @@ function checkParameters(ctx: PerfContext, out: AnalyzerDiagnostic[]): void {
   const { codeTokens, scopes, callParameterMode } = ctx;
   for (const scope of scopes) {
     if (!scope.params?.length) continue;
-    const scopeToks = codeTokens.filter((t) => t.start >= scope.start && t.end <= scope.end);
+    const scopeToks = tokensWithin(codeTokens, scope.start, scope.end);
     for (const param of scope.params) {
       const { name: nameTok, mode } = param;
       const { bare, reads, tableWrites, callWrites } = countUses(scopeToks, nameTok, -1, -1, callParameterMode);
@@ -825,7 +826,7 @@ function checkSelectInto(ctx: PerfContext, stmt: PerfStatement, decls: readonly 
   if (onlyAggregates && !groupBy) return;
 
   const scope = scopeOf(ctx.scopes, stmt.start, ctx.text.length);
-  const scopeToks = ctx.codeTokens.filter((t) => t.start >= scope.start && t.end <= scope.end);
+  const scopeToks = tokensWithin(ctx.codeTokens, scope.start, scope.end);
   const handled = scopeToks.some((t, i) =>
     (isWord(t, 'SQL_ERROR_CODE') && scopeToks[i + 1]?.text === '1299') ||
     (isWord(t, 'HANDLER') && isWord(scopeToks[i + 1], 'FOR') && isWord(scopeToks[i + 2], 'SQLEXCEPTION') && isWord(scopeToks[i - 1], 'EXIT')));

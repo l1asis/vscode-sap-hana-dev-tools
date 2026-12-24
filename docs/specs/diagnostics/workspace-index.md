@@ -189,7 +189,7 @@ element    ::= column_name type_text { column_constraint } | [ "CONSTRAINT" name
 | `hdbtable`, `hdbstructure` | `table.schemaName`; `table.columns` (`name`, `sqlType`, `length`, `precision`, `scale`, `nullable`, `unique`); `table.primaryKey.pkcolumns`; `table.indexes` (`unique`, `indexColumns`) |
 | `hdbview` | `schema`; `query` (the string value, read as a view's query, §2.1) |
 
-The type is `sqlType`, followed by `(<length>)` or `(<precision>, <scale>)` / `(<precision>)` when given. Column names of `table.columns` are taken as written (they are created quoted); the names of a `query` are SQL and normalize as §3.1.
+The type is `sqlType`, followed by `(<length>)` or `(<precision>, <scale>)` / `(<precision>)` when given. Column names of `table.columns` are taken as written (they are created quoted); the names of a `query` are SQL and normalize as §3.1. `columnsComplete` is `false` when `table.columns` has no `]` or has an item without a readable `name`: a file that is being typed may miss columns.
 
 ### 2.3 Routines and libraries
 

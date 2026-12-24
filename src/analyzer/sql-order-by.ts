@@ -11,6 +11,7 @@
  */
 import { tokenize, type Token } from '../formatter/tokenizer';
 import { RESERVED } from '../formatter/keywords';
+import { tokensWithin } from '../formatter/token-search';
 import { AGGREGATE_FUNCTIONS, JOIN_STARTERS, NON_ALIAS, ORDER_SENSITIVE_CALLS, SET_OPERATORS, TABLE_CONSTRAINT_STARTERS } from './keyword-sets';
 import { quoteNamePart, type ObjectReference, type ResultOrder } from './schema-index';
 import { isCallArgument, type PerfStatement, type RoutineScope } from './sql-performance';
@@ -861,7 +862,7 @@ interface Prepared {
  * statement writes it bare or reads it positionally (`HANA-PERF-020` trigger 4).
  */
 function scanReads(ctx: RowOrderContext, headerDeclStarts: ReadonlySet<number>, v: OrderedVariable): void {
-  const scopeToks = ctx.codeTokens.filter((t) => t.start >= v.scope.start && t.end <= v.scope.end);
+  const scopeToks = tokensWithin(ctx.codeTokens, v.scope.start, v.scope.end);
   for (let k = 0; k < scopeToks.length && v.eligible; k++) {
     const t = scopeToks[k];
     if (t.start >= v.writeStart && t.end <= v.writeEnd) continue;
@@ -929,7 +930,7 @@ function calledOutputs(
       if (!p || p.mode === 'IN') continue;
       const order = callee.routine ? localOrder(callee.routine, p) : p.order;
       if (!order) continue;
-      const value = codeTokens.filter((t) => t.start >= arg.value.start && t.end <= arg.value.end);
+      const value = tokensWithin(codeTokens, arg.value.start, arg.value.end);
       if (value.length !== 1 || !isIdent(value[0])) continue;
       const key = nameKey(value[0]);
       // The caller's own output: an outermost call keeps the order.
@@ -1103,7 +1104,7 @@ class PositionalReads {
   private mayBeSorted(symbol: SqlScriptSymbol): boolean {
     const span = symbol.detail.type;
     if (!span) return symbol.kind !== 'table-variable';
-    const toks = this.code.filter((t) => t.start >= span.start && t.end <= span.end);
+    const toks = tokensWithin(this.code, span.start, span.end);
     if (toks.some((t, i) => isWord(t, 'SEARCH') && isWord(toks[i + 1], 'KEY'))) return true;
     if (isWord(toks[0], 'TABLE') && toks[1]?.text === '(') return false;
     const at = isWord(toks[0], 'TABLE') && isWord(toks[1], 'LIKE') ? 2 : 0;

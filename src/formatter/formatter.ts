@@ -21,6 +21,7 @@ import {
   OBJ_TYPES,
   STMT_VERBS,
 } from './keywords';
+import { indexFrom } from './token-search';
 import { lineWidth, wrapLine, type WrapToken } from './wrap';
 
 // ---------------------------------------------------------------------------
@@ -1893,7 +1894,7 @@ function render(lines: readonly Line[], o: ResolvedFormatterOptions): string[] {
       const { opener } = toks[open];
       if (!opener?.single || toks[open + 1]?.comment) continue;
       let depth = 0;
-      const close = toks.findIndex((t, j) => j >= open && (depth += t.t === '(' ? 1 : t.t === ')' ? -1 : 0) === 0);
+      const close = indexFrom(toks, open, (t) => (depth += t.t === '(' ? 1 : t.t === ')' ? -1 : 0) === 0);
       if (close <= open + 1) continue; // it ends on another line, or is empty
       const item = new Line(line.base + 1, line.pad, opener);
       item.toks = toks.slice(open + 1, close);
@@ -1932,12 +1933,18 @@ function render(lines: readonly Line[], o: ResolvedFormatterOptions): string[] {
       }
     }
 
+    /** The start of a line that `indentAt` read up to, and what is open there: the next call goes on from it. */
+    let known: { readonly at: number; readonly line: number; readonly open: readonly number[] } = { at: 0, line: 0, open: [] };
     /** The level of a line that starts at token `next`, after the lines so far (§4.6). */
     const indentAt = (next: number, starts: readonly number[], levels: readonly number[]): number => {
-      const open: number[] = []; // for each open parenthesis, the level of the line that holds it
-      let s = 0;
-      for (let j = 0; j < next; j++) {
-        if (starts[s + 1] === j) s++;
+      if (next < known.at) known = { at: 0, line: 0, open: [] };
+      let s = known.line;
+      const open = known.open.slice(); // for each open parenthesis, the level of the line that holds it
+      for (let j = known.at; j < next; j++) {
+        if (starts[s + 1] === j) {
+          s++;
+          known = { at: j, line: s, open: open.slice() };
+        }
         if (toks[j].t === '(' || toks[j].t === '[') open.push(levels[s]);
         else if (toks[j].t === ')' || toks[j].t === ']') open.pop();
       }

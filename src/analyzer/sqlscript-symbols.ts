@@ -389,8 +389,17 @@ export function normalizeSqlScriptName(tok: Token): string {
   return tok.text.toUpperCase();
 }
 
-/** The code tokens of `tokens`, those of `text`, outside the bodies of R and GraphScript routines. */
-export function sqlCodeTokens({ text, tokens }: { readonly text: string; readonly tokens: readonly Token[] }): Token[] {
+/** The lists of {@link sqlCodeTokens}, by all tokens of the text. */
+const codeByTokens = new WeakMap<readonly Token[], readonly Token[]>();
+
+/** The code tokens of `tokens`, those of `text`, outside the bodies of R and GraphScript routines; one list per `tokens`. */
+export function sqlCodeTokens({ text, tokens }: { readonly text: string; readonly tokens: readonly Token[] }): readonly Token[] {
+  let code = codeByTokens.get(tokens);
+  if (!code) codeByTokens.set(tokens, (code = readCodeTokens(text, tokens)));
+  return code;
+}
+
+function readCodeTokens(text: string, tokens: readonly Token[]): Token[] {
   const bodies = /\bLANGUAGE\s+(?:R|RLANG|GRAPH)\b/i.test(text) ? foreignBodySpans(text) : [];
   let b = 0;
   return tokens.filter((t) => {
@@ -2158,13 +2167,21 @@ export function outermostRoutine(table: SqlScriptSymbolTable, routine: SqlScript
   return table.routines.find(holds) ?? table.sqlFunctions.find(holds) ?? routine;
 }
 
+/** Where the `##IF` / `##ifdef` words of a symbol table start. */
+const compilerWords = new WeakMap<SqlScriptSymbolTable, readonly number[]>();
+
 /**
  * `true` when the routine, or the one around an `SQL FUNCTION`, has `##IF` / `##ifdef` conditional compilation: the
  * scopes that the resolver reads in it may be shifted (type-rules.md §9.2).
  */
 export function hasConditionalCompilation(table: SqlScriptSymbolTable, routine: SqlScriptRoutine): boolean {
   const { start, end } = outermostRoutine(table, routine);
-  return table.tokens.some((t) => t.type === 'word' && t.text.startsWith('##') && t.start >= start && t.start < end);
+  let starts = compilerWords.get(table);
+  if (!starts) {
+    starts = table.tokens.filter((t) => t.type === 'word' && t.text.startsWith('##')).map((t) => t.start);
+    compilerWords.set(table, starts);
+  }
+  return starts.some((at) => at >= start && at < end);
 }
 
 /** The symbols visible at a reference (see {@link sqlScriptSymbolsAt}). */

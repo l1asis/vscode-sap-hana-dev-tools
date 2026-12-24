@@ -3,10 +3,17 @@
  * (docs/specs/diagnostics/workspace-index.md §2.1, §2.8). Pure TypeScript, no VS Code dependency.
  */
 import type { Token } from '../formatter/tokenizer';
+import { indexFrom } from '../formatter/token-search';
 import { TABLE_CONSTRAINT_STARTERS } from './keyword-sets';
 import { normalizeNamePart, type IndexedColumn, type IndexedRelation } from './schema-index';
 import { columnForeignKey, constraintForeignKey } from './schema-relations';
 import { closeOf, findTop, isName, splitTop, tokText, typeEnd, up } from './schema-tokens';
+
+/** The index of the first `(` of `[from, to)`, or `-1`. */
+function openIn(code: readonly Token[], from: number, to: number): number {
+  const open = indexFrom(code, from, (t) => t.text === '(');
+  return open < to ? open : -1;
+}
 
 /** `PRIMARY KEY` (and `NOT NULL`) at depth 0 in `[a, b)`. */
 function constraintFlags(code: readonly Token[], a: number, b: number): { key: boolean; notNull: boolean } {
@@ -47,12 +54,12 @@ export function elementList(code: readonly Token[], open: number, close: number)
       const fk = constraintForeignKey(code, s, e);
       if (fk) foreignKeys.push(fk);
       const unique = findTop(code, s, e, 'UNIQUE');
-      const uniqueOpen = unique >= 0 ? code.findIndex((t, k) => k > unique && k < e && t.text === '(') : -1;
+      const uniqueOpen = unique >= 0 ? openIn(code, unique + 1, e) : -1;
       const uniqueKey = uniqueOpen >= 0 ? keyList(code, uniqueOpen) : null;
       if (uniqueKey) uniqueKeys.push(uniqueKey);
       const pk = findTop(code, s, e, 'PRIMARY');
       if (pk >= 0 && up(code[pk + 1]) === 'KEY') {
-        const listOpen = code.findIndex((t, k) => k > pk + 1 && k < e && t.text === '(');
+        const listOpen = openIn(code, pk + 2, e);
         if (listOpen > 0) {
           for (const [a, b] of splitTop(code, listOpen + 1, closeOf(code, listOpen))) {
             if (isName(code[a]) && b > a) keys.add(normalizeNamePart(code[a].text));

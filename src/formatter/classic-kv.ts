@@ -234,6 +234,8 @@ export interface KvStructValue {
 export interface KvRawExprValue {
   readonly kind: 'rawExpr';
   readonly text: string;
+  /** The text is the fields of a struct whose `{` is missing. */
+  readonly fields?: true;
 }
 
 export type KvValueNode =
@@ -286,6 +288,8 @@ class KvParser {
   private readonly t: readonly KvToken[];
   private readonly src: string;
   private i = 0;
+  /** The structs around the current token. */
+  private structs = 0;
 
   constructor(tokens: readonly KvToken[], src: string) {
     this.t = tokens;
@@ -462,7 +466,12 @@ class KvParser {
       return { kind: 'rawExpr', text: '' };
     }
     if (tok.text === '[') return this.parseArray();
-    if (tok.text === '{') return this.parseStruct();
+    if (tok.text === '{') {
+      this.structs++;
+      const struct = this.parseStruct();
+      this.structs--;
+      return struct;
+    }
 
     let base: KvValueNode;
     if (tok.type === 'string') {
@@ -512,6 +521,24 @@ class KvParser {
     return base;
   }
 
+  /**
+   * The index of the `}` that ends the fields starting at `from`, whose `{` is missing; `-1` when none does. In a
+   * struct, that `}` is the one of the struct.
+   */
+  private strayFieldsEnd(from: number): number {
+    if (this.structs > 0) return -1;
+    let depth = 0;
+    for (let k = from; k < this.t.length; k++) {
+      const { text } = this.t[k];
+      if (text === '{' || text === '[') depth++;
+      else if (text === '}' || text === ']') {
+        if (depth === 0) return text === '}' ? k : -1;
+        depth--;
+      }
+    }
+    return -1;
+  }
+
   private parseArray(): KvArrayValue {
     this.i++; // consume '['
     const items: KvArrayItem[] = [];
@@ -519,6 +546,7 @@ class KvParser {
     let unclosed = true;
 
     while (this.i < this.t.length) {
+      const itemStart = this.i;
       const leading = this.collectTrivia();
       if (this.i >= this.t.length) {
         trailingComments = leading;
@@ -543,7 +571,20 @@ class KvParser {
         continue;
       }
 
-      const val = this.parseValue(true);
+      let val: KvValueNode;
+      if (this.matchAssignmentAt(this.i)) {
+        const end = this.strayFieldsEnd(this.i);
+        if (end < 0) {
+          // Recover missing ']' before the next assignment, which keeps its comments
+          this.i = itemStart;
+          break;
+        }
+        // Fields without their '{' stay as they are written
+        val = { kind: 'rawExpr', fields: true, text: this.src.slice(cur.start, this.t[end].end).replace(/\r\n?/g, '\n') };
+        this.i = end + 1;
+      } else {
+        val = this.parseValue(true);
+      }
       let tc = this.collectInlineTrailingComment();
       const commaPos = this.nextNonTriviaOffset(this.i);
       if (commaPos < this.t.length && this.t[commaPos].text === ',') {
@@ -819,13 +860,24 @@ class KvRenderer {
 
     const forceMultiStruct = level === 0 && key === 'import';
     const valLines = this.renderValue(node.value, level, prefix.length, forceMultiStruct);
-    if (valLines.length === 1) {
-      this.out.push(prefix + valLines[0] + ';' + this.trailingSuffix(node.trailingComment));
-    } else {
-      this.out.push(prefix + valLines[0]);
-      for (let k = 1; k < valLines.length - 1; k++) this.out.push(valLines[k]);
-      this.out.push(valLines[valLines.length - 1] + ';' + this.trailingSuffix(node.trailingComment));
+    this.out.push(...this.assignmentLines(prefix, valLines, node, level));
+  }
+
+  /** The lines of an assignment whose value is `valLines`, with its `;` and its trailing comment. */
+  private assignmentLines(prefix: string, valLines: readonly string[], node: KvAssignmentNode | KvStructField, level: number): string[] {
+    const lines = [prefix + valLines[0], ...valLines.slice(1)];
+    const { value, hasSemi } = node;
+    let semi = ';';
+    if ((value.kind === 'array' || value.kind === 'struct') && value.unclosed) {
+      // A list or struct that is being typed gets no `;` of its own, and a written one stays outside a comment
+      if (!hasSemi) semi = '';
+      else {
+        const last = kvTokenize(lines.join('\n')).pop();
+        if (last && isTrivia(last) && last.type !== 'blockComment') lines.push(indentStr(level, this.o));
+      }
     }
+    lines[lines.length - 1] += semi + this.trailingSuffix(node.trailingComment);
+    return lines;
   }
 
   private renderValue(
@@ -842,7 +894,7 @@ class KvRenderer {
       case 'ident':
         return [val.text];
       case 'rawExpr':
-        return val.text ? [val.text] : [''];
+        return val.fields ? val.text.split('\n') : [val.text];
       case 'pair': {
         const k = this.renderValue(val.key, level, inlinePrefixLen, false)[0];
         const v = this.renderValue(val.value, level, inlinePrefixLen, false)[0];
@@ -861,7 +913,7 @@ class KvRenderer {
       v.kind === 'number' ||
       v.kind === 'ident' ||
       v.kind === 'pair' ||
-      v.kind === 'rawExpr'
+      (v.kind === 'rawExpr' && !v.fields)
     );
   }
 
@@ -1003,15 +1055,7 @@ class KvRenderer {
       }
       const keyPrefix = fieldIndent + m.keyPath.join('.') + ' = ';
       const vLines = this.renderValue(m.value, level + 1, keyPrefix.length, false);
-      if (vLines.length === 1) {
-        lines.push(keyPrefix + vLines[0] + ';' + this.trailingSuffix(m.trailingComment));
-      } else {
-        lines.push(keyPrefix + vLines[0]);
-        for (let k = 1; k < vLines.length - 1; k++) lines.push(vLines[k]);
-        lines.push(
-          vLines[vLines.length - 1] + ';' + this.trailingSuffix(m.trailingComment)
-        );
-      }
+      lines.push(...this.assignmentLines(keyPrefix, vLines, m, level + 1));
     }
     for (const tr of st.trailingComments) {
       if (tr.kind === 'raw') {
