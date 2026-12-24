@@ -312,6 +312,11 @@ When you change a rule's behavior, update the row in the same PR. Rows are group
 | [`table-limits.sql`](types/table-limits.sql) | `HANA-LINT-423` | warning | — |
 | [`table-limits.sql`](types/table-limits.sql) | `HANA-LINT-424` | error | — |
 | [`table-limits.sql`](types/table-limits.sql) | `HANA-LINT-424` | warning | — |
+| [`REPORT_STOPS.hdbprocedure`](types/REPORT_STOPS.hdbprocedure) | `HANA-PERF-003` | warning | — |
+| [`REPORT_STOPS.hdbprocedure`](types/REPORT_STOPS.hdbprocedure) | `HANA-LINT-425` | error | `Replace 'c_stop' with 'c_stops'` |
+| [`COLLECT_ROUTES.hdbprocedure`](types/COLLECT_ROUTES.hdbprocedure) | `HANA-PERF-003` | warning | — |
+| [`COLLECT_ROUTES.hdbprocedure`](types/COLLECT_ROUTES.hdbprocedure) | `HANA-LINT-426` | error | — |
+| [`COLLECT_ROUTES.hdbprocedure`](types/COLLECT_ROUTES.hdbprocedure) | `HANA-LINT-426` | warning | — |
 | [`defined-twice.sql`](types/defined-twice.sql) | `HANA-LINT-801` | warning | — |
 | [`defined-twice.sql`](types/defined-twice.sql) | `HANA-LINT-802` | warning | — |
 | [`PICK_LOG.hdbtable`](types/PICK_LOG.hdbtable) | — | — | — |

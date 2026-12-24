@@ -323,6 +323,49 @@ export interface SqlScriptUndeclaredCondition {
   readonly visible: readonly SqlScriptSymbol[];
 }
 
+/** `OPEN`, `FETCH` or `CLOSE` of a name, or a loop `FOR <row> AS <name>` (type-rules.md §26). */
+export interface SqlScriptCursorUse {
+  readonly verb: 'OPEN' | 'FETCH' | 'CLOSE' | 'FOR';
+  /** Normalized name (§8.2). */
+  readonly name: string;
+  /** The name token, double quotes included. */
+  readonly start: number;
+  readonly end: number;
+  /** What the name names, which may be no cursor; absent when no visible symbol has it. */
+  readonly symbol?: SqlScriptSymbol;
+  /** Without `symbol`: the cursors visible at the name, innermost scope first. */
+  readonly visible?: readonly SqlScriptSymbol[];
+  /** The targets after the `INTO` of a `FETCH`. */
+  readonly into?: readonly SqlScriptSpan[];
+}
+
+/**
+ * A step of a routine body that decides which cursors are open (type-rules.md §27): what the body does with a cursor,
+ * and the blocks, branches, handlers and exits around it.
+ */
+export type SqlScriptStep =
+  /** A block opens, up to its `end`. `cursor`: the one that `FOR <row> AS <cursor>` reads. */
+  | { readonly kind: 'block'; readonly block: 'begin' | 'if' | 'loop' | 'while' | 'for'; readonly cursor?: SqlScriptCursorUse }
+  /** `ELSEIF`, whose condition ends at the next `then`, or `ELSE`. */
+  | { readonly kind: 'branch'; readonly last: boolean }
+  | { readonly kind: 'then' }
+  /** A handler, whose statement or block ends at its `end`. `continues`: `CONTINUE`, not `EXIT`. */
+  | { readonly kind: 'handler'; readonly continues: boolean }
+  | { readonly kind: 'end' }
+  | { readonly kind: 'leave'; readonly word: 'RETURN' | 'SIGNAL' | 'RESIGNAL' | 'BREAK' | 'CONTINUE' }
+  | { readonly kind: 'declare'; readonly cursor: SqlScriptSymbol }
+  /** `<cursor>::<name>`. */
+  | { readonly kind: 'attribute'; readonly cursor: SqlScriptSymbol; readonly name: string }
+  | { readonly kind: 'use'; readonly use: SqlScriptCursorUse };
+
+/** The steps of the body of a routine that uses cursors. */
+export interface SqlScriptCursorFlow {
+  readonly routine: SqlScriptRoutine;
+  readonly steps: readonly SqlScriptStep[];
+  /** `false` when a block or a cursor statement of the body does not read: the steps may miss some, or nest wrongly. */
+  readonly sound: boolean;
+}
+
 /** Why a name token is never an occurrence (§8.3, §8.4): a column or row field, or a database object. */
 export type SqlScriptNameRole = 'column' | 'object';
 
@@ -356,6 +399,8 @@ export interface SqlScriptSymbolTable {
   readonly tableInserts: readonly SqlScriptTableInsert[];
   /** Procedure calls in routine bodies, in text order. */
   readonly calls: readonly SqlScriptCall[];
+  /** The bodies that use cursors, an `SQL FUNCTION` before the routine around it. */
+  readonly cursorFlows: readonly SqlScriptCursorFlow[];
   /** The normalized last name parts of the `LIBRARY` definitions of the text. */
   readonly libraries: readonly string[];
 }
@@ -462,6 +507,9 @@ class Resolver {
   readonly assignments: SqlScriptAssignment[] = [];
   readonly tableInserts: SqlScriptTableInsert[] = [];
   readonly calls: SqlScriptCall[] = [];
+  readonly cursorFlows: SqlScriptCursorFlow[] = [];
+  /** The body that is read. */
+  private flow: { readonly steps: SqlScriptStep[]; uses: boolean; sound: boolean } | null = null;
   private readonly seen = new Set<number>();
   /** The common table expressions, by token indexes: the name, and the tokens `[from, to)` that see it. */
   private readonly ctes: { readonly name: string; readonly nameIdx: number; readonly from: number; readonly to: number }[] = [];
@@ -1165,14 +1213,36 @@ class Resolver {
   }
 
   private body(from: number, endIdx: number): void {
+    const outer = this.flow;
+    const flow = { steps: [] as SqlScriptStep[], uses: false, sound: endIdx < this.code.length };
+    this.flow = flow;
+    this.statements(from, endIdx);
+    if (flow.uses) this.cursorFlows.push({ routine: this.routine, steps: flow.steps, sound: flow.sound });
+    this.flow = outer;
+  }
+
+  private step(step: SqlScriptStep): void {
+    this.flow?.steps.push(step);
+  }
+
+  /** Notes that the body has a part that does not read, unless `reads`. */
+  private expect(reads: boolean): void {
+    if (!reads && this.flow) this.flow.sound = false;
+  }
+
+  private statements(from: number, endIdx: number): void {
     const frames: Frame[] = [{ kind: 'root', scopes: [] }];
+    /** The handlers whose statement is not read yet, by the number of frames around them. */
+    const handlers: number[] = [];
     const top = (): Frame => frames[frames.length - 1];
-    const open = (kind: FrameKind, ...starts: number[]): void => {
+    const open = (kind: 'begin' | 'if' | 'loop' | 'while', ...starts: number[]): void => {
       frames.push({ kind, scopes: starts.map((s) => this.pushScope(s)) });
+      this.step({ kind: 'block', block: kind });
     };
     const close = (endTok: number): void => {
       const f = frames.pop();
       if (f) for (let n = f.scopes.length; n > 0; n--) this.popScope(endTok);
+      this.step({ kind: 'end' });
     };
 
     let i = from;
@@ -1200,9 +1270,11 @@ class Resolver {
           // Closes the block of its kind with the unclosed ones in it; a stray one closes nothing (§8.2).
           const kind = this.up(i + 1).toLowerCase();
           const open = frames.map((f) => f.kind as string).lastIndexOf(kind);
+          this.expect(open > 0 && open === frames.length - 1);
           while (open > 0 && frames.length > open) close(i + 1);
           i += 2;
         } else {
+          this.expect(top().kind === 'begin');
           if (frames.length === 1) break;
           close(i);
           i++;
@@ -1214,6 +1286,7 @@ class Resolver {
       } else if (w === 'IF') {
         const then = this.findStop(i + 1, (k) => this.up(k) === 'THEN', endIdx);
         this.logical(i + 1, then, 'THEN');
+        this.expect(this.up(then) === 'THEN');
         open('if', then);
         i = this.blockOption(then + 1);
       } else if ((w === 'ELSEIF' || w === 'ELSE') && top().kind === 'if') {
@@ -1221,9 +1294,12 @@ class Resolver {
         this.popScope(i - 1);
         f.scopes.pop();
         let next = i + 1;
+        this.step({ kind: 'branch', last: w === 'ELSE' });
         if (w === 'ELSEIF') {
           next = this.findStop(i + 1, (k) => this.up(k) === 'THEN', endIdx);
           this.logical(i + 1, next, 'THEN');
+          this.expect(this.up(next) === 'THEN');
+          this.step({ kind: 'then' });
           next++;
         }
         f.scopes.push(this.pushScope(i));
@@ -1231,6 +1307,7 @@ class Resolver {
       } else if (w === 'WHILE') {
         const doIdx = this.findStop(i + 1, (k) => this.up(k) === 'DO', endIdx);
         this.logical(i + 1, doIdx, 'DO');
+        this.expect(this.up(doIdx) === 'DO');
         open('while', doIdx);
         i = this.blockOption(doIdx + 1);
       } else if (w === 'LOOP') {
@@ -1239,13 +1316,48 @@ class Resolver {
       } else if (w === 'FOR') {
         i = this.forLoop(i, endIdx, frames);
       } else if (w === 'DECLARE') {
+        const handler = this.is(i + 1, /^(?:EXIT|CONTINUE)$/) && this.up(i + 2) === 'HANDLER';
         i = this.declaration(i + 1, false);
+        if (handler) {
+          this.step({ kind: 'handler', continues: this.up(start + 1) === 'CONTINUE' });
+          handlers.push(frames.length);
+          continue;
+        }
       } else {
+        this.expect(w !== 'ELSE' && w !== 'ELSEIF');
         i = this.statement(i, endIdx);
+      }
+      for (; frames.length <= handlers[handlers.length - 1]; handlers.pop()) {
+        // the block ends before the statement of its handler
+        this.expect(frames.length === handlers[handlers.length - 1]);
+        this.step({ kind: 'end' });
       }
       // A stray `ELSE` / `ELSEIF` (no open `IF`) ends a statement where it starts: always move on.
       if (i <= start) i = start + 1;
     }
+    this.expect(frames.length === 1 && handlers.length === 0);
+  }
+
+  /**
+   * Notes the use of a cursor by the name at `k`. `reads`: the statement has its whole form; another one is not HANA's
+   * (`FETCH NEXT c`), or holds the next statement after a missing `;`.
+   */
+  private cursorUse(verb: SqlScriptCursorUse['verb'], k: number, reads: boolean, into?: readonly SqlScriptSpan[]): SqlScriptCursorUse | undefined {
+    this.expect(reads);
+    const symbol = this.lookupBare(k);
+    if (!reads || !this.flow || (!symbol && !this.isUndeclared(k))) return undefined;
+    this.flow.uses = true;
+    const tok = this.code[k];
+    const visible = symbol ? undefined : this.visibleSymbols().filter((v) => v.kind === 'cursor' && (this.routine.kind !== 'sql-function' || v.routine === this.routine));
+    return {
+      verb,
+      name: normalizeSqlScriptName(tok),
+      start: tok.start,
+      end: tok.end,
+      ...(symbol ? { symbol } : {}),
+      ...(visible ? { visible } : {}),
+      ...(into ? { into } : {}),
+    };
   }
 
   /** The condition `[from, to)` of an `IF` or `WHILE`, which the word `closer` ends. */
@@ -1268,6 +1380,7 @@ class Resolver {
     const named = this.isName(i + 1) && this.up(i + 1) !== 'DO';
     let k = named ? i + 2 : i + 1;
     const word = this.is(k, /^(?:IN|AS)$/) ? this.up(k++) : '';
+    const cursorIdx = word === 'AS' && this.isName(k) ? k : -1;
     if (word === 'IN') {
       if (this.up(k) === 'REVERSE') k++;
     } else {
@@ -1280,10 +1393,15 @@ class Resolver {
     if (!(named && word) && this.up(doIdx) !== 'DO') {
       if (named) this.writesUndeclared(this.code[i + 1]);
       frames.push({ kind: 'for', scopes: [this.pushScope(i)] });
+      this.expect(false);
+      this.step({ kind: 'block', block: 'for' });
       return i + 1;
     }
     this.walk(k, doIdx, 'imperative');
     if (word === 'IN' && this.up(doIdx) === 'DO') this.operands(k, doIdx);
+    this.expect(named && word !== '' && this.up(doIdx) === 'DO');
+    const cursor = cursorIdx >= 0 ? this.cursorUse('FOR', cursorIdx, k === doIdx || (this.text(k) === '(' && this.matchClose(k, doIdx) === doIdx - 1)) : undefined;
+    this.step({ kind: 'block', block: 'for', ...(cursor ? { cursor } : {}) });
     if (!named) {
       frames.push({ kind: 'for', scopes: [this.pushScope(doIdx)] });
       return this.blockOption(doIdx + 1);
@@ -1336,7 +1454,8 @@ class Resolver {
       const forIdx = this.findStop(k, (j) => this.up(j) === 'FOR', end);
       this.walk(forIdx + 1, end, 'sql');
       if (paramScope) this.popScope(end);
-      this.declare('cursor', i + 1, undefined, { type: params, definition: this.span(forIdx + 1, end - 1) });
+      const cursor = this.declare('cursor', i + 1, undefined, { type: params, definition: this.span(forIdx + 1, end - 1) });
+      if (cursor) this.step({ kind: 'declare', cursor });
       return end;
     }
 
@@ -1416,8 +1535,17 @@ class Resolver {
       const cursor = this.lookupBare(i + 1);
       if (cursor) this.record(cursor, i + 1, 8, 'definite', 'read');
       let k = i + 2;
-      if (w === 'FETCH' && this.up(k) === 'INTO') k = this.targets(k + 1, end, 'FETCH ... INTO', this.code[end - 1]?.end);
+      let into: SqlScriptSpan[] | undefined;
+      if (w === 'FETCH' && this.up(k) === 'INTO') {
+        const targets = this.segments(k + 1, end).map(([a, b]) => this.span(a, b - 1));
+        // `INTO a, , b`
+        if (targets.every((t) => t !== undefined)) into = targets;
+        k = this.targets(k + 1, end, 'FETCH ... INTO', this.code[end - 1]?.end);
+      }
       this.walk(k, end, 'imperative');
+      const args = w === 'OPEN' && this.text(k) === '(';
+      const use = this.cursorUse(w as 'OPEN' | 'FETCH' | 'CLOSE', i + 1, args ? this.matchClose(k, end) === end - 1 : k === end && (w !== 'FETCH' || into !== undefined), into);
+      if (use) this.step({ kind: 'use', use });
     } else if (w === 'SIGNAL' || w === 'RESIGNAL') {
       let k = i + 1;
       // The name ends the statement or comes before `SET`; anything else is the next statement after a missing `;`
@@ -1428,10 +1556,12 @@ class Resolver {
         (k + 1 >= end || this.up(k + 1) === 'SET' || this.lookupBare(k)?.kind === 'condition');
       if (named) this.condition(k++);
       this.walk(k, end, 'imperative');
+      this.step({ kind: 'leave', word: w });
     } else if (w === 'RETURN') {
       this.walk(i + 1, end, this.isQueryStart(i + 1) ? 'sql' : 'imperative');
+      this.step({ kind: 'leave', word: w });
     } else if (w === 'BREAK' || w === 'CONTINUE') {
-      // no names
+      this.step({ kind: 'leave', word: w });
     } else {
       this.walk(i, end, this.t(i)?.type === 'var' || this.isColonQident(i) ? 'imperative' : 'sql');
     }
@@ -2067,8 +2197,10 @@ class Resolver {
     if (u.includes(':')) return k;
     const sym = this.lookupBare(k);
     if (!sym) return k;
-    if (next?.type === 'sysvar' && !next.wsBefore) this.record(sym, k, 8, 'definite', 'read');
-    else if (ctx === 'sql' && this.isCte(k)) {
+    if (next?.type === 'sysvar' && !next.wsBefore) {
+      this.record(sym, k, 8, 'definite', 'read');
+      if (sym.kind === 'cursor') this.step({ kind: 'attribute', cursor: sym, name: next.text.slice(2).toUpperCase() });
+    } else if (ctx === 'sql' && this.isCte(k)) {
       this.role(k, 'object');
       if (next?.text === '.') this.role(k + 2, 'column');
     } else if (ctx === 'sql') this.record(sym, k, 10, 'ambiguous', null);
@@ -2104,6 +2236,7 @@ export function resolveSqlScriptSymbols(text: string): SqlScriptSymbolTable {
     assignments: resolver.assignments,
     tableInserts: resolver.tableInserts,
     calls: resolver.calls,
+    cursorFlows: resolver.cursorFlows,
     libraries,
   };
 }

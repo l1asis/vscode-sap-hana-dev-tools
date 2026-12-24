@@ -22,10 +22,11 @@
 > - SAP HANA SQL Reference Guide for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA Database SQL Reference Guide (QRC 3/2026), "CALL Statement (Procedural)", "DO BEGIN...END Statement (Procedural)"; SAP HANA Client Interface Programming Reference (2.30), "Substitution Variables"
 > - SAP HANA SQL Reference Guide for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA Database SQL Reference Guide (QRC 3/2026), "INSERT Statement (Data Manipulation)", "UPDATE Statement (Data Manipulation)", "UPSERT Statement (Data Manipulation)", "REPLACE Statement (Data Manipulation)", "MERGE INTO Statement (Data Manipulation)", "DELETE Statement (Data Manipulation)"; SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA SQLScript Reference (QRC 3/2026), "SQL DML Statements on Table Variables"
 > - SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA SQLScript Reference (QRC 3/2026), "CREATE FUNCTION" § Syntax Elements, "Function Parameters", "Default Values for Parameters" (User-Defined Functions), "DEFAULT EMPTY for Tabular Parameters", "Library Members" § Syntax, "Supported Error Codes" (`ERR_SQL_INV_ARGUMENT` 293, `ERR_SQL_INV_NUM_ARG_FUNC` 316); SAP HANA SQL Reference Guide for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA Database SQL Reference Guide (QRC 3/2026), "SELECT Statement (Data Manipulation)" § `<from_clause>`
+> - SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA SQLScript Reference (QRC 3/2026), "Define Cursor", "Open Cursor", "Close Cursor", "Fetch Query Results of a Cursor", "Attributes of a Cursor", "Looping Over Result Sets", "Cursor Holdability", "Supported Error Codes" (`ERR_SQLSCRIPT_NOT_CURSOR` 1296, `ERR_SQLSCRIPT_NUM_FETCH_VALUES` 1297, `ERR_SQLSCRIPT_CURSOR_ALREADY_OPEN` 1304, `ERR_SQLSCRIPT_CURSOR_NOT_OPENED` 1354)
 >
-> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `406`) and `src/analyzer/sqlscript-kinds.ts` (`HANA-LINT-407`), `src/analyzer/sqlscript-literals.ts` (`HANA-LINT-408`, `409`), `src/analyzer/sqlscript-calls.ts` (`HANA-LINT-410`), `src/analyzer/sqlscript-functions.ts` (`HANA-LINT-411`), `src/analyzer/sqlscript-inserts.ts` and, for tables, `src/analyzer/table-inserts.ts` (`HANA-LINT-412`; the second is called by `sql-column-names.ts`), `src/analyzer/sqlscript-type-names.ts` (`HANA-LINT-413`), `src/analyzer/sqlscript-results.ts` (`HANA-LINT-414`), `src/analyzer/sql-column-names.ts` (`HANA-LINT-415`), `src/analyzer/sqlscript-function-calls.ts` (`HANA-LINT-416`), `src/analyzer/type-sizes.ts` (`HANA-LINT-417`), `src/analyzer/duplicate-names.ts` (`HANA-LINT-418`), `src/analyzer/sql-grouping.ts` (`HANA-LINT-419` and the aggregate functions of `HANA-LINT-420`, called by `sql-column-names.ts`, which has the rest of `HANA-LINT-420`), `src/analyzer/ambiguous-columns.ts` (`HANA-LINT-421`, called by `sql-column-names.ts`), `src/analyzer/foreign-keys.ts` (`HANA-LINT-422`), `src/analyzer/table-limits.ts` (`HANA-LINT-423`), `src/analyzer/name-length.ts` (`HANA-LINT-424`), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8). The called procedure of a `CALL` (§11.2), for `HANA-LINT-401` – `403`, `407`, `410`, `HANA-LINT-004`, `007` and `008`, and the called function of `HANA-LINT-416` (§17.2): `src/analyzer/sqlscript-callees.ts`, on the workspace schema index (`workspace-index.md`). Type model and expression typer: `src/analyzer/sqlscript-types.ts` (§6 – §8), on the catalog `docs/specs/catalogs/type-conversions.json` (generated `src/analyzer/type-catalog.ts`, `npm run build:reference-catalogs`); the types of other files from the workspace schema index: `src/analyzer/sqlscript-index-types.ts` (§6.4); the columns of table variables: `src/analyzer/table-variable-columns.ts` (§6.5).
+> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `406`), `src/analyzer/sqlscript-kinds.ts` (`HANA-LINT-407`), `src/analyzer/sqlscript-literals.ts` (`HANA-LINT-408`, `409`), `src/analyzer/sqlscript-calls.ts` (`HANA-LINT-410`), `src/analyzer/sqlscript-functions.ts` (`HANA-LINT-411`), `src/analyzer/sqlscript-inserts.ts` and, for tables, `src/analyzer/table-inserts.ts` (`HANA-LINT-412`; the second is called by `sql-column-names.ts`), `src/analyzer/sqlscript-type-names.ts` (`HANA-LINT-413`), `src/analyzer/sqlscript-results.ts` (`HANA-LINT-414`), `src/analyzer/sql-column-names.ts` (`HANA-LINT-415`), `src/analyzer/sqlscript-function-calls.ts` (`HANA-LINT-416`), `src/analyzer/type-sizes.ts` (`HANA-LINT-417`), `src/analyzer/duplicate-names.ts` (`HANA-LINT-418`), `src/analyzer/sql-grouping.ts` (`HANA-LINT-419` and the aggregate functions of `HANA-LINT-420`, called by `sql-column-names.ts`, which has the rest of `HANA-LINT-420`), `src/analyzer/ambiguous-columns.ts` (`HANA-LINT-421`, called by `sql-column-names.ts`), `src/analyzer/foreign-keys.ts` (`HANA-LINT-422`), `src/analyzer/table-limits.ts` (`HANA-LINT-423`), `src/analyzer/name-length.ts` (`HANA-LINT-424`), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8). The called procedure of a `CALL` (§11.2), for `HANA-LINT-401` – `403`, `407`, `410`, `HANA-LINT-004`, `007` and `008`, and the called function of `HANA-LINT-416` (§17.2): `src/analyzer/sqlscript-callees.ts`, on the workspace schema index (`workspace-index.md`). Cursors: `src/analyzer/sqlscript-cursors.ts` (`HANA-LINT-425`, `426`). Type model and expression typer: `src/analyzer/sqlscript-types.ts` (§6 – §8), on the catalog `docs/specs/catalogs/type-conversions.json` (generated `src/analyzer/type-catalog.ts`, `npm run build:reference-catalogs`); the types of other files from the workspace schema index: `src/analyzer/sqlscript-index-types.ts` (§6.4); the columns of table variables: `src/analyzer/table-variable-columns.ts` (§6.5).
 
-The rules of this file check that a SQLScript value or variable is used as its declaration allows, that every variable a routine assigns or reads is declared once, and that every condition it signals or handles is declared. §6 – §8 define the types that the type checks compare: they report nothing by themselves. §9 checks the kind of a value (scalar, table, array, cursor) against its position, §10 a literal against the type of its target, §11 the arguments of a `CALL` against the parameters of the called procedure, §12 the arguments of a built-in function against its signatures and parameter types, §13 the values of an insert into a table variable against its columns, §14 a table type name that the workspace schema index does not hold against the names it does, §15 the columns of a returned query against the declared table, §16 the column names of a query, and those of a statement that changes a table, against the tables they read, §17 the arguments of a user-defined function against its parameters, §18 the size of a declared type against the limits of the type. §19 checks that a statement does not give one name twice where names must differ, §20 that a query that groups reads no column that is neither grouped nor aggregated, §21 that a query has a shape that SAP HANA accepts, §22 that a column without a qualifier belongs to one table of the query, §23 that a foreign key fits a key of the table it references, §24 that a table or an index keeps to the limits of its definition, §25 that a name is not too long.
+The rules of this file check that a SQLScript value or variable is used as its declaration allows, that every variable a routine assigns or reads is declared once, and that every condition it signals or handles is declared. §6 – §8 define the types that the type checks compare: they report nothing by themselves. §9 checks the kind of a value (scalar, table, array, cursor) against its position, §10 a literal against the type of its target, §11 the arguments of a `CALL` against the parameters of the called procedure, §12 the arguments of a built-in function against its signatures and parameter types, §13 the values of an insert into a table variable against its columns, §14 a table type name that the workspace schema index does not hold against the names it does, §15 the columns of a returned query against the declared table, §16 the column names of a query, and those of a statement that changes a table, against the tables they read, §17 the arguments of a user-defined function against its parameters, §18 the size of a declared type against the limits of the type. §19 checks that a statement does not give one name twice where names must differ, §20 that a query that groups reads no column that is neither grouped nor aggregated, §21 that a query has a shape that SAP HANA accepts, §22 that a column without a qualifier belongs to one table of the query, §23 that a foreign key fits a key of the table it references, §24 that a table or an index keeps to the limits of its definition, §25 that a name is not too long, §26 that a cursor statement names a cursor and fetches into the right number of variables, §27 that a cursor is open where it is fetched and closed where it is opened.
 
 ## 1. Principles
 
@@ -64,6 +65,8 @@ The rules of this file check that a SQLScript value or variable is used as its d
 | `HANA-LINT-422` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A foreign key whose columns do not match the referenced ones in number, whose referenced columns are no primary key or unique key of the referenced table, or that names none for a table without a primary key. |
 | `HANA-LINT-423` | `Error`, `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A second primary key of a table (a `Warning` when a later statement of a script adds it), a `UNIQUE` constraint on a temporary table that takes none, more than 16 columns in an index, a `UNIQUE` constraint or the primary key of a row table, more than 1,000 in any other primary key. |
 | `HANA-LINT-424` | `Error`, `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A name with more than 127 characters, or an alias with more than 128. A name with more than 127 bytes in UTF-8, but not more characters, is a `Warning`, unless SAP HANA Cloud is the only target platform. |
+| `HANA-LINT-425` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | `OPEN`, `FETCH`, `CLOSE` or a `FOR` loop over a name that is no cursor or is not declared, and a `FETCH` into another number of variables than the cursor's query has columns. |
+| `HANA-LINT-426` | `Error`, `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | `OPEN` of a cursor that is open on every path to it, and `FETCH` from one that is open on none. A `FOR` loop over an open cursor is a `Warning`. |
 
 ## 3. Writes
 
@@ -2358,3 +2361,126 @@ The files are all files with SQL: the SQL files of §1 item 5, every HDI file wi
 - **Message:** `This name has 131 characters. SAP HANA allows at most 127.`, `This alias has 130 characters. SAP HANA allows at most 128.`, `This name has 70 characters, but 140 bytes in UTF-8. SAP HANA Platform may allow only 127 bytes.`
 - **QuickFix:** none. The new name is the author's choice.
 - **Not reported:** an alias of 128 characters that becomes the column of a view or table; the catalog name that XS Classic builds from the package and the file name; CDS files; calculation views; statements in a string of dynamic SQL.
+
+## 26. Cursors
+
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "Define Cursor", "Open Cursor", "Close Cursor", "Fetch Query Results of a Cursor", "Attributes of a Cursor", "Looping Over Result Sets", "Cursor Holdability", "Row-Type Variable", "Supported Error Codes"; SAP HANA Cloud, SAP HANA SQLScript Reference, the same topics
+
+### 26.1 Facts
+
+<!-- wording: facts -->
+| Fact | Topic |
+| :--- | :--- |
+| 1296, `ERR_SQLSCRIPT_NOT_CURSOR`: the name is no cursor. 1297, `ERR_SQLSCRIPT_NUM_FETCH_VALUES`: a wrong number of values after the `INTO` of a `FETCH` | "Supported Error Codes" |
+| `OPEN`, `FETCH`, `CLOSE` and `FOR <row> AS <name>` take the name of a cursor | "Open Cursor", "Fetch Query Results of a Cursor", "Close Cursor", "Looping Over Result Sets" |
+| `FETCH ... INTO` takes a list of variables. A single row variable takes the whole row | "Fetch Query Results of a Cursor", "Row-Type Variable" |
+
+A cursor is declared by `DECLARE CURSOR`, or by `CURSOR` between `AS` and `BEGIN`; its scope is that of `sql-intellisense.md` §8.2.
+
+### 26.2 Checks
+
+| Row | Code | Reported | Span |
+| ---: | ---: | :--- | :--- |
+| 1 | 1296 | `OPEN`, `FETCH`, `CLOSE` or `FOR ... AS` with the name of a variable, parameter, condition or loop variable | the name |
+| 2 | 1287 | the same with a name that no visible declaration has | the name |
+| 3 | 1297 | `FETCH ... INTO` with more or fewer variables than the cursor's query has columns | the variables past the last column, or all when there are too few |
+
+**Row 3** counts the items of the select list, for a set operation those of its first query. Each variable must take one value for certain: a scalar variable, a field of a row variable or an element of an array.
+
+### 26.3 `HANA-LINT-425` — Not a Cursor, or a Wrong Number of Variables
+
+- **Trigger:** a row of §26.2.
+- **Severity:** `error`.
+
+| Row | Message |
+| ---: | :--- |
+| 1 | `'lv_id' is not a cursor: OPEN needs a name that DECLARE CURSOR declares.` For a loop: `FOR ... AS needs` |
+| 2 | `Cursor 'c_ordrs' is not declared: declare it with DECLARE CURSOR c_ordrs FOR <query>.` |
+| 3 | `Cursor 'c_orders' returns 2 columns, and this FETCH has 3 variables.` |
+
+- **QuickFix:** row 2 replaces the name with the one visible cursor that is close to it, as `HANA-LINT-406` does (§5): `Replace 'c_ordrs' with 'c_orders'`.
+- **Not reported:**
+  - row 3 for a select list with `*`, for `FOR JSON` and `FOR XML`, for a row variable, and for a variable whose type is not known;
+  - a variable of the form `DECLARE <name> CURSOR FOR <query>`, which other databases use, and their `FETCH NEXT <name>`;
+  - row 2 when a block or a cursor statement of the routine does not read, or when a statement after a missing `;` may declare the name;
+  - `UPDATE` and `DELETE ... WHERE CURRENT OF <name>`;
+  - names that two declarations of one scope share, and routines with `##IF` / `##ifdef`.
+
+```sql
+CREATE PROCEDURE first_stop (OUT ov_city NVARCHAR(40)) AS
+BEGIN
+  DECLARE lv_stop INTEGER;
+  DECLARE CURSOR c_stops FOR SELECT stop_id, city FROM stops;
+  OPEN lv_stop;                             -- HANA-LINT-425: a variable
+  OPEN c_stop;                              -- HANA-LINT-425: not declared, c_stops is
+  OPEN c_stops;
+  FETCH c_stops INTO ov_city;               -- HANA-LINT-425: two columns
+  FETCH c_stops INTO lv_stop, ov_city;      -- no finding
+  CLOSE c_stops;
+END;
+```
+
+## 27. Open Cursors
+
+> Source: the topics of §26
+
+### 27.1 Facts
+
+<!-- wording: facts -->
+| Fact | Topic |
+| :--- | :--- |
+| 1304, `ERR_SQLSCRIPT_CURSOR_ALREADY_OPEN`: the cursor is open already. 1354, `ERR_SQLSCRIPT_CURSOR_NOT_OPENED`: a fetch from a cursor that is not open | "Supported Error Codes" |
+| A `FOR` loop opens its cursor, and closes it after the last row | "Looping Over Result Sets" |
+| `<cursor>::ISCLOSED` tells whether the cursor is closed; `::NOTFOUND` is true for a closed one, too | "Attributes of a Cursor" |
+| `COMMIT` and `ROLLBACK` may invalidate a cursor, but do not close it | "Cursor Holdability" |
+
+**Read with care:**
+
+- **`CLOSE` of a cursor that is not open.** The text of 1354 names only the fetch, and no guide says that `CLOSE` fails (`EXTERNAL_SOURCES.md` S20). It is not reported.
+- **A `FOR` loop over an open cursor.** The loop opens the cursor, which is what 1304 is about, but no source shows that a loop raises it. It is a `warning`.
+
+### 27.2 The State of a Cursor
+
+A cursor is closed where its declaration ends. `OPEN` opens it, `CLOSE` closes it. A state counts only when it is the same on every path to a statement:
+
+| Part of the body | State |
+| :--- | :--- |
+| `IF`, `ELSEIF`, `ELSE` | after `END IF`, what all branches agree on; without an `ELSE`, also the state before the `IF` |
+| `RETURN`, `SIGNAL`, `RESIGNAL`, `BREAK`, `CONTINUE` | the path ends: its branch does not count after `END IF`, and the statements after it are not checked |
+| `LOOP`, `WHILE`, `FOR` | a cursor that the loop opens or closes is unknown at its start and after it; any other one keeps its state |
+| `FOR <row> AS <cursor>` | open in the loop, closed after it; unknown when the loop also opens or closes it, and after a loop with `BREAK` |
+| body of a handler | unknown |
+| block with an `EXIT` handler | after the block, a cursor that the block or its handler opens or closes is unknown |
+| `CONTINUE` handler | a cursor that the handler opens or closes is unknown from there on. Below it in the block, `OPEN` and `CLOSE` leave the state unknown, since a failed one goes on, and `SIGNAL` ends no path |
+| `<cursor>::ISCLOSED` | unknown from there on: the code tests the state. `::NOTFOUND` and `::ROWCOUNT` do the same for a closed cursor |
+
+### 27.3 `HANA-LINT-426` — Cursor Opened Twice or Not Open
+
+| Row | Code | Reported | Severity | Message |
+| ---: | ---: | :--- | :--- | :--- |
+| 1 | 1354 | `FETCH` from a closed cursor | `error` | `Cursor 'c_stops' is not open at this FETCH: open it first with OPEN c_stops.` |
+| 2 | 1304 | `OPEN` of an open cursor | `error` | `Cursor 'c_stops' is already open at this OPEN: close it first with CLOSE c_stops.` |
+| 3 | — | `FOR ... AS` over an open cursor | `warning` | `Cursor 'c_stops' is already open, and this FOR loop opens it, too: remove the OPEN, or close the cursor first.` |
+
+- **Span:** the name of the cursor. After a finding of row 1 the state is unknown, so one missing `OPEN` gives one finding and not one for each `FETCH`.
+- **QuickFix:** none. Where the `OPEN` or `CLOSE` belongs is the author's choice.
+- **Not reported:**
+  - `CLOSE` of a cursor that is not open, and a cursor that is never closed;
+  - 1304 or 1354 in a routine that names the code after `SQL_ERROR_CODE`, since it expects the error;
+  - a routine with a name of §26.2 rows 1 and 2, or with a block or cursor statement that does not read;
+  - the cases of the last item of §26.3.
+
+```sql
+CREATE PROCEDURE count_stops (IN iv_mode INTEGER) AS
+BEGIN
+  DECLARE lv_stop INTEGER;
+  DECLARE CURSOR c_stops FOR SELECT stop_id FROM stops;
+  FETCH c_stops INTO lv_stop;               -- HANA-LINT-426: not open yet
+  OPEN c_stops;
+  OPEN c_stops;                             -- HANA-LINT-426: open already
+  IF :iv_mode = 1 THEN
+    CLOSE c_stops;
+  END IF;
+  OPEN c_stops;                             -- no finding: closed on one of the two paths
+END;
+```

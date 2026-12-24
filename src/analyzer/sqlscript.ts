@@ -28,6 +28,7 @@ import { joinedValue, staticStringLiterals } from './string-literals';
 import { checkColumnNames } from './sql-column-names';
 import { checkCallArguments } from './sqlscript-calls';
 import { calleesOf, type Callees, type CalleeSource } from './sqlscript-callees';
+import { checkCursors } from './sqlscript-cursors';
 import { checkFunctionCallArguments } from './sqlscript-function-calls';
 import { checkFunctionArguments } from './sqlscript-functions';
 import { dmlTarget, unhandledCommit } from './sqlscript-commits';
@@ -1729,7 +1730,7 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
     checkNullComparisons(text, codeTokens, diagnostics);
   }
 
-  // HANA-LINT-401 .. 422 (type-rules.md §1 item 3: with `syntax`)
+  // HANA-LINT-401 .. 426 (type-rules.md §1 item 3: with `syntax`)
   if (opts.syntax ?? true) {
     checkReadOnlyWrites(text, diagnostics, callees);
     checkDeclarations(text, diagnostics, callees);
@@ -1747,6 +1748,7 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
     checkForeignKeys(text, diagnostics, callees);
     checkTableLimits(text, diagnostics, (languageId === 'hanasql' || languageId === 'sql') && !ctx.embeddedQuery);
     checkNameLengths(text, platforms, diagnostics);
+    checkCursors(text, diagnostics);
   }
 
   if (checkMig) {

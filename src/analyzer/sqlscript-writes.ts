@@ -21,7 +21,6 @@ import {
   type SqlScriptRoutine,
   type SqlScriptSpan,
   type SqlScriptSymbolTable,
-  type SqlScriptUndeclaredCondition,
   type SqlScriptUndeclaredWrite,
 } from './sqlscript-symbols';
 import { createSqlScriptTyper } from './sqlscript-types';
@@ -138,22 +137,23 @@ export function checkDeclarations(text: string, out: AnalyzerDiagnostic[], sourc
       message: `Condition '${name}' is not declared: declare it with DECLARE ${name} CONDITION before signaling or handling it.`,
       start: c.start,
       end: c.end,
-      fixes: conditionTypoFixes(text, c),
+      fixes: closestSymbolFix(text, c, c.visible),
     });
   }
 }
 
 /**
- * The `HANA-LINT-406` typo fix: the one visible condition of the same first letter that is closest to the name, at
- * most one edit away (names of up to five characters) or two, for names of four or more characters.
+ * The typo fix of `HANA-LINT-406` and `425` for the undeclared name `c`: the one symbol of `visible` with the same first
+ * letter that is closest to it, at most one edit away (names of up to five characters) or two, for names of four or more
+ * characters.
  */
-function conditionTypoFixes(text: string, c: SqlScriptUndeclaredCondition): CodeFixSuggestion[] {
+export function closestSymbolFix(text: string, c: SqlScriptSpan & { readonly name: string }, visible: readonly SqlScriptSymbol[]): CodeFixSuggestion[] {
   const typo = c.name.toUpperCase();
   if (typo.length < 4) return [];
   let best: SqlScriptSymbol | null = null;
   let bestDist = Infinity;
   let tied = false;
-  for (const v of c.visible) {
+  for (const v of visible) {
     const cand = v.name.toUpperCase();
     if (cand[0] !== typo[0]) continue;
     const d = damerauLevenshtein(typo, cand);

@@ -1,0 +1,25 @@
+-- HANA-LINT-426: a cursor that is fetched before it is opened, and one that is opened twice.
+PROCEDURE "app.tours::COLLECT_ROUTES" (IN iv_depot INTEGER, OUT ov_routes INTEGER)
+  LANGUAGE SQLSCRIPT
+  SQL SECURITY INVOKER
+  READS SQL DATA AS
+BEGIN
+  DECLARE lv_route INTEGER;
+  DECLARE CURSOR c_routes FOR SELECT route_id FROM "app.tours::ROUTES" ORDER BY route_id;
+  DECLARE CURSOR c_depots FOR SELECT depot_id FROM "app.tours::DEPOTS" ORDER BY depot_id;
+
+  ov_routes = 0;
+  FETCH c_routes INTO lv_route;
+  WHILE NOT c_routes::NOTFOUND DO
+    ov_routes = :ov_routes + 1;
+    FETCH c_routes INTO lv_route;
+  END WHILE;
+
+  OPEN c_depots;
+  IF :iv_depot > 0 THEN
+    OPEN c_depots;
+  END IF;
+  FOR r_depot AS c_depots DO
+    ov_routes = :ov_routes + r_depot.depot_id;
+  END FOR;
+END;

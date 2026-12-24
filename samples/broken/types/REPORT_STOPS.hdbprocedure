@@ -1,0 +1,15 @@
+-- HANA-LINT-425: names that are no cursors, and FETCH with a wrong number of variables.
+PROCEDURE "app.tours::REPORT_STOPS" (IN iv_tour INTEGER, OUT ov_city NVARCHAR(40))
+  LANGUAGE SQLSCRIPT
+  SQL SECURITY INVOKER
+  READS SQL DATA AS
+BEGIN
+  DECLARE lv_stop, lv_tour INTEGER;
+  DECLARE CURSOR c_stops (p_tour INTEGER) FOR
+    SELECT stop_id, city FROM "app.tours::STOPS" WHERE tour_id = :p_tour ORDER BY stop_id;
+
+  OPEN c_stop(:iv_tour);
+  FETCH c_stops INTO lv_stop;
+  FETCH c_stops INTO lv_stop, ov_city, lv_tour;
+  CLOSE lv_stop;
+END;
