@@ -334,6 +334,25 @@ test('names: synonyms resolve to indexed targets; chains stop at cycles and exte
   assert.equal(resolved('app::SOURCE'), 'SOURCE', 'an object of a remote source');
 });
 
+test('names: a synonym with the name of its target leads to it, whatever the order of the files', () => {
+  const table: [string, string] = ['hdbtable', 'COLUMN TABLE "User" ("Id" INTEGER)'];
+  const synonym = (target = '"object": "User"'): [string, string] => ['hdbsynonym', `{ "User": { "target": { ${target} } } }`];
+  const ends = (files: Record<string, [string, string]>): string[] => {
+    const index = indexOf(files);
+    return index.lookup({ name: 'User' }).map((o) => `${o.path} -> ${index.follow(o).object.path}`);
+  };
+  assert.deepEqual(ends({ 'a/s.hdbsynonym': synonym(), 'b/t.hdbtable': table }), ['a/s.hdbsynonym -> b/t.hdbtable', 'b/t.hdbtable -> b/t.hdbtable']);
+  assert.deepEqual(ends({ 'b/t.hdbtable': table, 'c/s.hdbsynonym': synonym() }), ['b/t.hdbtable -> b/t.hdbtable', 'c/s.hdbsynonym -> b/t.hdbtable']);
+  // more containers with the same synonym than a chain has steps
+  const many = Object.fromEntries(['a', 'b', 'c', 'd', 'e', 'f'].map((d) => [`${d}/s.hdbsynonym`, synonym()]));
+  assert.ok(ends({ ...many, 'z/t.hdbtable': table }).every((e) => e.endsWith('-> z/t.hdbtable')));
+  // a table that only a script creates
+  assert.deepEqual(ends({ 'a/s.hdbsynonym': synonym(), 'b/t.sql': ['hanasql', 'CREATE TABLE "User" ("Id" INTEGER);'] }), ['a/s.hdbsynonym -> b/t.sql']);
+  // without the table, each stays itself
+  assert.deepEqual(ends({ 'a/s.hdbsynonym': synonym(), 'b/s.hdbsynonym': synonym() }), ['a/s.hdbsynonym -> a/s.hdbsynonym', 'b/s.hdbsynonym -> b/s.hdbsynonym']);
+  assert.deepEqual(ends({ 'a/s.hdbsynonym': synonym('"object": "User", "schema": "ERP"'), 'b/t.hdbtable': table })[0], 'a/s.hdbsynonym -> a/s.hdbsynonym');
+});
+
 test('store: set replaces, delete and deleteUnder remove, objects keep file order', () => {
   const index = new SchemaIndex();
   const put = (p: string, text: string): void =>
