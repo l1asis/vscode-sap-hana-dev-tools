@@ -217,14 +217,14 @@ function selectItem(code: readonly Token[], s: number, e: number): SelectItem {
   return { kind: 'column' };
 }
 
-/** The items of the `FROM` clause `[a, b)`, split at its `,` and `JOIN`; a parenthesized join gives its own items. */
-export function fromSources(code: readonly Token[], a: number, b: number): QuerySource[] {
-  const out: QuerySource[] = [];
+/**
+ * The token ranges of the items of the `FROM` clause `[a, b)`, split at its `,` and `JOIN`; each ends with the condition
+ * after the item. `caseJoin`: a `CASE JOIN` follows, whose tables are not read.
+ */
+export function fromItems(code: readonly Token[], a: number, b: number): { readonly items: readonly (readonly [number, number])[]; readonly caseJoin: boolean } {
+  const items: [number, number][] = [];
   let depth = 0;
   let start = a;
-  const flush = (end: number): void => {
-    if (end > start) out.push(...readSource(code, start, end));
-  };
   for (let i = a; i < b; i++) {
     const t = code[i].text;
     if (t === '(' || t === '[') depth++;
@@ -232,13 +232,20 @@ export function fromSources(code: readonly Token[], a: number, b: number): Query
     if (depth > 0) continue;
     const join = up(code[i]) === 'JOIN';
     if (t !== ',' && !join) continue;
-    flush(i);
+    if (i > start) items.push([start, i]);
     start = i + 1;
     // `LEFT OUTER MANY TO ONE CASE JOIN WHEN ... THEN RETURN ... FROM ... ON ... END`
-    if (join && up(code[i - 1]) === 'CASE') return [...out, {}];
+    if (join && up(code[i - 1]) === 'CASE') return { items, caseJoin: true };
   }
-  flush(b);
-  return out;
+  if (b > start) items.push([start, b]);
+  return { items, caseJoin: false };
+}
+
+/** The items of the `FROM` clause `[a, b)`; a parenthesized join gives its own items. */
+export function fromSources(code: readonly Token[], a: number, b: number): QuerySource[] {
+  const { items, caseJoin } = fromItems(code, a, b);
+  const out = items.flatMap(([s, e]) => readSource(code, s, e));
+  return caseJoin ? [...out, {}] : out;
 }
 
 /** The alias at `i` with its column list. */

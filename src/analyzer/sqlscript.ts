@@ -16,6 +16,7 @@ import {
 import { RESERVED, TYPES } from '../formatter/keywords';
 import { analyzeSqlPerformance, declaredArrays, type RoutineParam, type RoutineScope } from './sql-performance';
 import { analyzeRowOrder, findSortedResults, type SortedResults } from './sql-order-by';
+import { checkDuplicateNames } from './duplicate-names';
 import { analyzeCrossProducts } from './sql-cross-product';
 import { namedReturnTableTypeEnd, parseRoutineHeader } from './sql-header';
 import { BLOCK_MODIFIERS, sqlFunctionBlocks } from './sql-statements';
@@ -1722,7 +1723,7 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
     checkVariableColon(text, opts.variableColon ?? 'sql', diagnostics, callees);
   }
 
-  // HANA-LINT-401 .. 417 (type-rules.md §1 item 3: with `syntax`)
+  // HANA-LINT-401 .. 418 (type-rules.md §1 item 3: with `syntax`)
   if (opts.syntax ?? true) {
     checkReadOnlyWrites(text, diagnostics, callees);
     checkDeclarations(text, diagnostics, callees);
@@ -1736,6 +1737,7 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
     checkColumnNames(text, diagnostics, callees);
     checkFunctionCallArguments(text, platforms, diagnostics, callees);
     checkTypeSizes(text, platforms, diagnostics);
+    checkDuplicateNames(text, diagnostics, ctx.embeddedQuery === 'view');
   }
 
   if (checkMig) {
