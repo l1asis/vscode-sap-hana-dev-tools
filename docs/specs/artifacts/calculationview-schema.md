@@ -653,7 +653,7 @@ An expression without a column (`'A' || 'B'`) reads nothing.
 
 ### 9.6 Not covered
 
-The columns of shared dimensions (§9.3), the extra currency column of a currency conversion, the columns that filters, restrictions, join conditions and masking expressions read, and columns inside the data sources.
+The columns of shared dimensions (§9.3), the extra currency column of a currency conversion, and columns inside the data sources. The columns that filters, restrictions, join conditions and masking expressions name are no reads of a column; their places are in §13.
 
 **Tests:** `test/calculationview-columns.test.ts`: each node type of §3; rename chains; the same name without a mapping, and where that rule does not apply; joins of two and more inputs; unions with constants and with an input that maps nothing; calculated, restricted, rank and window function columns; measures and counters; expressions with strings, comments, functions and parameters; every reason of §9.5; paths that meet again; XML cut at every offset.
 
@@ -833,3 +833,89 @@ The guides describe a star join node and do not print its XML. In the cited file
 | `columns` | each `attributeReference` with an `attributeName`: `name`, `alias` when it has one, `hidden` |
 
 **Tests:** `test/calculationview-model.test.ts`: each field, a repository path, a dimension without a name, two dimensions over one view, join columns in pairs and with an end missing, an empty and a misplaced `<sharedDimensions>`; the dimension views as object names, with their ranges.
+
+---
+
+## 13. Names of Columns `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
+
+> Source: SAP HANA Cloud, SAP HANA Database Modeling Guide for SAP Business Application Studio, "Rename Columns and Input Parameters in Calculation Views", "Where-Used Functionality", "Text Joins"
+> Source: SAP-samples/hana-cloud-learning @ 5777313d3045 (GitHub): the places of column names in its `.hdbcalculationview` files
+> Source: SAP-samples/hana-shine-xsa @ 0cfd539e629e (GitHub): the places of column names in its `.hdbcalculationview` files
+> Source: SAP-archive/cloud-hana-shine-sp8 @ 1faebe9000f8 (GitHub): the places of column names in its `.calculationview` files
+
+> **Code:** `src/sql/calculationview-names.ts`, pure, on the models of §8 and §9.
+
+Every place of a view that writes the name of a column, and whose column it is. Find All References and Rename read them (`diagnostics/sql-intellisense.md` §8.10, columns), and Go to Definition and hover (`diagnostics/workspace-index.md` §6.12).
+
+### 13.1 Whose column a name is
+
+| Owner | The name is a column of |
+| :--- | :--- |
+| data source | the object of the data source (§8.3) |
+| node | one node of the view |
+| view | the view: an output column |
+| object | the table, view or procedure that is named beside the column |
+
+- **A name in a node** is a column of the node when it has one of the name, or a mapping with that `target`. Otherwise, with one input, it is a column of the input.
+- **A name in the semantics node** is an output column first, also one that an `attributeReference` names, then a column of the output node (§9.2), or of the data source in a view without nodes. Any other name is an output column that a dimension of a star join gives (§12), and so is `<column>` beside a copy `<column>$local`.
+- **An `id` that several parts have** gives several owners: which one is meant is not known (`ambiguous`, §9.5).
+
+### 13.2 Places
+
+`#`: the name may start with a `#`, which is not part of it. An expression names its columns as in §9.4.
+
+<!-- wording: facts -->
+| Element | Name | Owner |
+| :--- | :--- | :--- |
+| `DataSource` | `clientColumn` | data source |
+| `input/mapping` | `source` | the input: a data source or a node |
+| `input/mapping` | `target` | node |
+| `viewAttribute`, `calculatedViewAttribute`, `restrictedViewAttribute` | `id`, the definition | node |
+| `viewAttribute` without a mapping, in a node where it reads the same name (§9.3) | `id`, a second time | the input |
+| `rankViewAttributeName`, `resultColumn` and `windowFunctionResultColumn` of a node | text, the definition | node |
+| `restrictedViewAttribute` | `baseViewAttribute` | node |
+| `joinAttribute` | `name` | node |
+| `joinExpression` | `"<id>"."<column>"` | the input with that `id`. The node need not map the column |
+| `calculationView` of a text join | `languageColumn` | the second input: the text table is the right one |
+| `partitionViewAttributeName`, `order` | `id`, `byViewAttributeName` | node |
+| `partitionAttribute`, `orderAttribute` | text | node |
+| `semanticAttributeMapping` | `attribute1`, `attribute2` | node |
+| `columnBasedPruningAttribute` | `id` | node |
+| `qidColumn`, `qidColumnHierarchy`; `seqColumn`, `noisedColumn` | `id`; text | node |
+| `formula`, `filter`, `restrictionExpression`, `argument`, `functionArgument` in a node | expression | node |
+| `restriction/filter`, `restriction/attributeName` | `attributeName`; text | node or view |
+| the children of the output groups of `<logicalModel>` (§9.1) | `id`, the definition | view |
+| `keyMapping`, `measureMapping` | `columnName` | the part with the `id` in `columnObjectName` |
+| `attribute`, `calculatedAttribute` | `descriptionColumnName` | view |
+| `measure` of `restrictedMeasures` | `baseMeasure` | view |
+| `attribute` of a counter or a currency conversion, `unitCurrencyAttribute` | `attributeName` | view |
+| `formula`, `filter`, `restrictionExpression`, `maskingExpression` in `<logicalModel>` | expression | view |
+| `sortAttribute` | `id` | view |
+| `localDimension/attributeRef` | text, `#` | view |
+| `level`; `attributeParentPair` | `levelAttribute`, `orderAttribute`; `attribute`, `parentAttribute`; `#` | view |
+| `validFromElement`, `validToElement` | text, `#` | view |
+| `valueDomain/attribute` of a variable | `name`, `#` | view |
+| `mdsCubeDimension`, `mdsCubeMeasure` | `id` | view |
+| `logicalJoin/attributes/attributeRef` | text, `#` | view |
+| `associatedAttributeNames/attributeName` | text | the dimension view |
+| `associatedAttributeFeatures/attributeReference` | `attributeName` | the dimension view |
+| the same | `alias`, the definition | view |
+| `externalLikeElementName` | text | the object in `externalLikeStructureName` beside it |
+| `derivationRule/resultColumn`, `columnFilter` | `columnName` | the table of the `resultColumn` (§7.2) |
+| `derivationRule/resultElementName` | text | the object in `resourceUri` beside it |
+
+- **Not a name of a column:** labels (`defaultDescription`), the `id` of a part, and the shapes of the saved layout (§10).
+- **Text joins:** in the cited files the language column of the text table is often not mapped by the join.
+
+### 13.3 Edits
+
+| Case | Edit |
+| :--- | :--- |
+| an attribute or a text | the new name, with `&`, `<`, `>` and `"` as entities, and `'` in an attribute that has single quotes |
+| an expression | a `"` of the name is doubled, then escaped as XML text; in a CDATA section it is not escaped |
+| a column without a mapping | a new `<mapping xsi:type="Calculation:AttributeMapping">` in front of the first one of the input, as the QuickFix of §5.1 writes it |
+| a dimension's column that the file does not write | a new `<attributeReference>` after the last one, in `<associatedAttributeFeatures>`, which comes after `<properties>` |
+
+Damaged XML gives the names of what the parser recovers (§8.4).
+
+**Tests:** `test/calculationview-column-references.test.ts`.
