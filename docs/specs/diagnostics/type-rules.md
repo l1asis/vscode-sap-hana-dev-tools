@@ -23,9 +23,9 @@
 > - SAP HANA SQL Reference Guide for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA Database SQL Reference Guide (QRC 3/2026), "INSERT Statement (Data Manipulation)", "UPDATE Statement (Data Manipulation)", "UPSERT Statement (Data Manipulation)", "REPLACE Statement (Data Manipulation)", "MERGE INTO Statement (Data Manipulation)", "DELETE Statement (Data Manipulation)"; SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA SQLScript Reference (QRC 3/2026), "SQL DML Statements on Table Variables"
 > - SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA SQLScript Reference (QRC 3/2026), "CREATE FUNCTION" § Syntax Elements, "Function Parameters", "Default Values for Parameters" (User-Defined Functions), "DEFAULT EMPTY for Tabular Parameters", "Library Members" § Syntax, "Supported Error Codes" (`ERR_SQL_INV_ARGUMENT` 293, `ERR_SQL_INV_NUM_ARG_FUNC` 316); SAP HANA SQL Reference Guide for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA Database SQL Reference Guide (QRC 3/2026), "SELECT Statement (Data Manipulation)" § `<from_clause>`
 >
-> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `406`) and `src/analyzer/sqlscript-kinds.ts` (`HANA-LINT-407`), `src/analyzer/sqlscript-literals.ts` (`HANA-LINT-408`, `409`), `src/analyzer/sqlscript-calls.ts` (`HANA-LINT-410`), `src/analyzer/sqlscript-functions.ts` (`HANA-LINT-411`), `src/analyzer/sqlscript-inserts.ts` (`HANA-LINT-412`), `src/analyzer/sqlscript-type-names.ts` (`HANA-LINT-413`), `src/analyzer/sqlscript-results.ts` (`HANA-LINT-414`), `src/analyzer/sql-column-names.ts` (`HANA-LINT-415`), `src/analyzer/sqlscript-function-calls.ts` (`HANA-LINT-416`), `src/analyzer/type-sizes.ts` (`HANA-LINT-417`), `src/analyzer/duplicate-names.ts` (`HANA-LINT-418`), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8). The called procedure of a `CALL` (§11.2), for `HANA-LINT-401` – `403`, `407`, `410`, `HANA-LINT-004`, `007` and `008`, and the called function of `HANA-LINT-416` (§17.2): `src/analyzer/sqlscript-callees.ts`, on the workspace schema index (`workspace-index.md`). Type model and expression typer: `src/analyzer/sqlscript-types.ts` (§6 – §8), on the catalog `docs/specs/catalogs/type-conversions.json` (generated `src/analyzer/type-catalog.ts`, `npm run build:reference-catalogs`); the types of other files from the workspace schema index: `src/analyzer/sqlscript-index-types.ts` (§6.4); the columns of table variables: `src/analyzer/table-variable-columns.ts` (§6.5).
+> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `406`) and `src/analyzer/sqlscript-kinds.ts` (`HANA-LINT-407`), `src/analyzer/sqlscript-literals.ts` (`HANA-LINT-408`, `409`), `src/analyzer/sqlscript-calls.ts` (`HANA-LINT-410`), `src/analyzer/sqlscript-functions.ts` (`HANA-LINT-411`), `src/analyzer/sqlscript-inserts.ts` (`HANA-LINT-412`), `src/analyzer/sqlscript-type-names.ts` (`HANA-LINT-413`), `src/analyzer/sqlscript-results.ts` (`HANA-LINT-414`), `src/analyzer/sql-column-names.ts` (`HANA-LINT-415`), `src/analyzer/sqlscript-function-calls.ts` (`HANA-LINT-416`), `src/analyzer/type-sizes.ts` (`HANA-LINT-417`), `src/analyzer/duplicate-names.ts` (`HANA-LINT-418`), `src/analyzer/sql-grouping.ts` (`HANA-LINT-419`, called by `sql-column-names.ts`), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8). The called procedure of a `CALL` (§11.2), for `HANA-LINT-401` – `403`, `407`, `410`, `HANA-LINT-004`, `007` and `008`, and the called function of `HANA-LINT-416` (§17.2): `src/analyzer/sqlscript-callees.ts`, on the workspace schema index (`workspace-index.md`). Type model and expression typer: `src/analyzer/sqlscript-types.ts` (§6 – §8), on the catalog `docs/specs/catalogs/type-conversions.json` (generated `src/analyzer/type-catalog.ts`, `npm run build:reference-catalogs`); the types of other files from the workspace schema index: `src/analyzer/sqlscript-index-types.ts` (§6.4); the columns of table variables: `src/analyzer/table-variable-columns.ts` (§6.5).
 
-The rules of this file check that a SQLScript value or variable is used as its declaration allows, that every variable a routine assigns is declared once, and that every condition it signals or handles is declared. §6 – §8 define the types that the type checks compare: they report nothing by themselves. §9 checks the kind of a value (scalar, table, array, cursor) against its position, §10 a literal against the type of its target, §11 the arguments of a `CALL` against the parameters of the called procedure, §12 the arguments of a built-in function against its signatures and parameter types, §13 the values of an insert into a table variable against its columns, §14 a table type name that the workspace schema index does not hold against the names it does, §15 the columns of a returned query against the declared table, §16 the column names of a query, and those of a statement that changes a table, against the tables they read, §17 the arguments of a user-defined function against its parameters, §18 the size of a declared type against the limits of the type. §19 checks that a statement does not give one name twice where names must differ.
+The rules of this file check that a SQLScript value or variable is used as its declaration allows, that every variable a routine assigns is declared once, and that every condition it signals or handles is declared. §6 – §8 define the types that the type checks compare: they report nothing by themselves. §9 checks the kind of a value (scalar, table, array, cursor) against its position, §10 a literal against the type of its target, §11 the arguments of a `CALL` against the parameters of the called procedure, §12 the arguments of a built-in function against its signatures and parameter types, §13 the values of an insert into a table variable against its columns, §14 a table type name that the workspace schema index does not hold against the names it does, §15 the columns of a returned query against the declared table, §16 the column names of a query, and those of a statement that changes a table, against the tables they read, §17 the arguments of a user-defined function against its parameters, §18 the size of a declared type against the limits of the type. §19 checks that a statement does not give one name twice where names must differ, §20 that a query that groups reads no column that is neither grouped nor aggregated.
 
 ## 1. Principles
 
@@ -33,7 +33,7 @@ The rules of this file check that a SQLScript value or variable is used as its d
 2. **Errors are certain.** A finding is an `error` only when SAP HANA rejects the code. Code that SAP HANA accepts but that looks unintended is at most a `Hint`, and off by default (rule-suppression.md §2). A finding that rests on what the workspace lacks is a `warning`: the database may hold the object (`HANA-LINT-413`). So is one whose error the guides do not describe (`HANA-LINT-418` on a table named twice, §19.1).
 3. **Category and switch.** Every rule is category `lint` and runs with `hanasql.analyze.syntax`: the errors are ones SAP HANA reports when it creates the routine. `hanasql.analyze.rules` re-grades or turns off a single rule, and turns on a rule that is off by default; `hanasql-analyze-disable[-next-line|-file] HANA-LINT-40x` comments suppress it locally (rule-suppression.md).
 4. **Rule IDs.** Every rule of this file takes the next free ID of `HANA-LINT-401` – `HANA-LINT-499`, type checks on §6 – §8 included.
-5. **Targets.** SQL and SQLScript files: `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdbtablefunction`, `.hdbscalarfunction`, `.hdblibrary` (member routines), `.hdbtrigger`. Every routine the resolver reads: `CREATE PROCEDURE | FUNCTION | TRIGGER`, headerless HDI routines, library members and `DO` blocks (`sql-intellisense.md` §8.1), and the block of an `SQL FUNCTION` in any query (item 6). `HANA-LINT-410` also reads the top-level `CALL` statements of `.sql` scripts (§11.5). `HANA-LINT-415` also reads the queries and the statements that change a table outside of routines, and the queries of `.hdbview` files (§16.2). `HANA-LINT-416` reads the calls of user-defined functions in the same places (§17.2). `HANA-LINT-417` also reads table definitions, in scripts and in `.hdbtable`, `.hdbstructure`, `.hdbtabletype`, `.hdbdropcreatetable` and `.hdbmigrationtable` files (§18.2). `HANA-LINT-418` reads the same files, every query, and `.hdbview` and `.hdbprojectionview` files (§19.2).
+5. **Targets.** SQL and SQLScript files: `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdbtablefunction`, `.hdbscalarfunction`, `.hdblibrary` (member routines), `.hdbtrigger`. Every routine the resolver reads: `CREATE PROCEDURE | FUNCTION | TRIGGER`, headerless HDI routines, library members and `DO` blocks (`sql-intellisense.md` §8.1), and the block of an `SQL FUNCTION` in any query (item 6). `HANA-LINT-410` also reads the top-level `CALL` statements of `.sql` scripts (§11.5). `HANA-LINT-415` also reads the queries and the statements that change a table outside of routines, and the queries of `.hdbview` files (§16.2). `HANA-LINT-416` reads the calls of user-defined functions in the same places (§17.2). `HANA-LINT-417` also reads table definitions, in scripts and in `.hdbtable`, `.hdbstructure`, `.hdbtabletype`, `.hdbdropcreatetable` and `.hdbmigrationtable` files (§18.2). `HANA-LINT-418` reads the same files, every query, and `.hdbview` and `.hdbprojectionview` files (§19.2). `HANA-LINT-419` reads the queries that `HANA-LINT-415` reads (§20.2).
 6. **SQL embedded functions.** The block of an `SQL FUNCTION` (`sql-intellisense.md` §8.2) is checked like the body of a function: in a routine, in a query outside routines, and in the block of another `SQL FUNCTION`. "Routine body" in this file includes it. Its parameters, its `RETURNS` and its declarations are those of a function; the value after the `=>` of a parameter belongs to the query around it. Three things come from the routine around the block: its `##IF` / `##ifdef` conditional compilation (§9.2), the aliases of its `USING` statements (§11.2), and that it is a member of a `LIBRARY` (§11.2, §17.2).
 
 ## 2. Rule Index
@@ -58,6 +58,7 @@ The rules of this file check that a SQLScript value or variable is used as its d
 | `HANA-LINT-416` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A call of a user-defined function of the same file or of the workspace schema index, a table function in a `FROM` clause or a scalar function in an expression, in a routine, view or script (§17.2), whose arguments do not fit its parameters: too many or too few, a named argument the function does not have or that is given twice, a table for a scalar parameter or the reverse, a scalar type that does not convert. |
 | `HANA-LINT-417` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A data type with a length, precision or scale outside the limits of the type: in a column definition, a table type, the declaration of a routine or a `CAST`. |
 | `HANA-LINT-418` | `Error`, `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A name that one statement gives twice: an alias of a `FROM` clause, a column of a table, table type or view, a constraint of a table, an association. A table named twice in a `FROM` clause without an alias is a `Warning`. |
+| `HANA-LINT-419` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A column in the select list, `HAVING` or `ORDER BY` of a query with `GROUP BY` or an aggregate function that is neither grouped nor inside an aggregate function. |
 
 ## 3. Writes
 
@@ -1807,4 +1808,95 @@ CREATE VIEW courier_stops AS
   SELECT c.id, s.id FROM couriers AS c JOIN stops AS s ON s.courier_id = c.id;         -- HANA-LINT-418 on s.id
 CREATE VIEW courier_stop_ids (courier, stop) AS
   SELECT c.id, s.id FROM couriers AS c JOIN stops AS s ON s.courier_id = c.id;         -- no finding: the view names its columns
+```
+
+## 20. Grouped Queries
+
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "SQL Error Codes", "SELECT Statement (Data Manipulation)" § `<group_by_clause>`, § `<having_clause>`, § `<order_by_clause>`, "Aggregate Functions", "Window Functions and the Window Specification", "GROUPING Function (Miscellaneous)", "GROUP_SCORE Function (Miscellaneous)"; SAP HANA Cloud, SAP HANA Database SQL Reference Guide, the same topics; SAP HANA Spatial Reference, "GROUP CLUSTER BY" and the topics of the `ST_...Aggr` functions
+
+A query groups when it has a `GROUP BY` clause, or an aggregate function in its select list or `HAVING`. It then returns one row for each group, and a column that is neither grouped nor aggregated has no single value for that row.
+
+### 20.1 Facts
+
+<!-- wording: facts -->
+| Fact | Topic |
+| :--- | :--- |
+| 276, `ERR_SQL_NOT_SINGLE_GROUP`: an aggregation or a grouping is missing | "SQL Error Codes" |
+| 277, `ERR_SQL_NOT_GROUP_EXP`: an expression is not one of `GROUP BY` | "SQL Error Codes" |
+| An item of `GROUP BY` is an expression, a list in parentheses, or `GROUPING SETS`, `ROLLUP` or `CUBE` with options and a list; a list in parentheses may have an `ORDER BY` | "SELECT Statement (Data Manipulation)" |
+| Items next to a grouping set belong to every set of it | "SELECT Statement (Data Manipulation)" |
+| `ORDER BY` takes an expression or the position of a select item | "SELECT Statement (Data Manipulation)" |
+| An aggregate function with a window specification (`OVER`) is a window function | "Window Functions and the Window Specification" |
+| `GROUP_SCORE` reads the rows of a group, though the guides do not list it as an aggregate function | "GROUP_SCORE Function (Miscellaneous)" |
+| `GROUP CLUSTER BY` groups the rows by the place of a geometry | "GROUP CLUSTER BY" |
+
+**Read with care:**
+
+- **276 and 277.** The guides give only the names. SAP Community questions show 277 for a selected column that `GROUP BY` leaves out; no source shows a statement that raises 276 (`EXTERNAL_SOURCES.md` S14). Its name fits a query without `GROUP BY`. The messages of the rule name no code.
+- **Aliases.** The guides do not say whether `GROUP BY` may name an alias of the select list. If a `GROUP BY` item has the name of an alias, both the column of that name and the expression with the alias count as grouped. An alias in `HAVING` is error 260 by a SAP Community answer, and is left to that error.
+- **Positions.** The syntax of `ORDER BY` has a position, that of `GROUP BY` has none. A query with a number as a `GROUP BY` item is not checked.
+- **Equal expressions.** The guides do not say when two expressions are the same. §20.3 compares their text, and stays silent where another spelling could be the same expression.
+
+### 20.2 Positions
+
+Every query that §16.2 checks and that has a `FROM` clause, each `SELECT` of a set operation, `WITH` clause or subquery for itself.
+
+| Place | Checked |
+| :--- | :--- |
+| Select list | every item |
+| `HAVING` | the condition; not a name that is an alias of the select list |
+| `ORDER BY` | every item; not a name that the select list gives a column, a position, or the `ORDER BY` after a set operation, which sorts the result of all its queries |
+
+In these places a name counts as a column under the rules of §16.3. It is not checked in the arguments of
+
+- an aggregate function: category `aggregate` of `builtin-functions.json`, and the spatial functions `ST_...Aggr`;
+- a window function, `WITHIN GROUP ( ... )` and `OVER ( ... )` included;
+- a function that reads the rows of a group: `GROUP_SCORE`, `ST_AsMVT` and the other functions with clause syntax (catalog role `clause-syntax-call`), and any call with an `ORDER BY` in its arguments.
+
+A subquery in these places is a query of its own.
+
+### 20.3 Grouped Columns and Expressions
+
+The items of `GROUP BY` are read through parentheses and through the lists of `GROUPING SETS`, `ROLLUP` and `CUBE`. A column of any of the sets is grouped.
+
+- **Column.** Names compare as SAP HANA stores them. A qualifier counts only when both names have one: `GROUP BY t.c` groups `c` and `t.c`, but not `u.c`, also when a join makes the two equal.
+- **Expression.** An expression in the text that has the tokens of a grouped one is grouped. Letter case of unquoted names, white space, comments and qualifiers do not count: `UPPER(t.name)` and `upper("NAME")` are the same.
+- **Column inside a grouped expression.** With `GROUP BY UPPER(name)`, the column `name` is reported where it is a whole select or `ORDER BY` item. In another expression (`LOWER(name)`, `SUBSTRING(name, 1, 3)`) it is not: SAP HANA may read a different spelling as the grouped expression.
+
+### 20.4 `HANA-LINT-419` — Column Neither Grouped nor Aggregated
+
+- **Trigger:** a column of the query at a position of §20.2 that is not grouped by §20.3; without `GROUP BY` also a `*` or `t.*` of the select list, since every table has a column.
+- **Severity:** `error`.
+- **Span:** the column with its qualifier.
+
+| Query | Message |
+| :--- | :--- |
+| With `GROUP BY` | `'o.status' is neither in GROUP BY nor inside an aggregate function, so it has no single value for a group.` |
+| Without | `'status' is not inside an aggregate function. The query has aggregate functions and no GROUP BY, so it returns one row for all rows.` |
+
+- **QuickFix**, with a `GROUP BY` clause: `Add 'o.status' to GROUP BY`. It adds the column as written after the last item, also after a grouping set. It is not preferred: it can change the number of rows, and an aggregate function around the column may be what was meant. Without `GROUP BY` there is none.
+- **Not reported:**
+  - a column of a query around the subquery. In a subquery of an expression or after `LATERAL`, a name without a qualifier counts only when a table of the subquery is known to have it (§16.2); a qualified name always when its qualifier names a table of the subquery;
+  - a name that no table of the query has when all are known, which `HANA-LINT-415` reports in the select list;
+  - a variable or parameter, with or without `:`, literals, functions without parentheses, a name that starts with `$`;
+  - a name with more than two parts, a method call or cell of a column (`shape.ST_X()`, `c[1]`), the sole argument of a function that is not built in, which may be a table;
+  - `SELECT *` with `GROUP BY`: whether the clause names every column depends on the table. `HANA-PERF-004` reports the `*`;
+  - a query with `GROUP CLUSTER BY`, an empty `GROUP BY` item, or one that is a number, a keyword or a column followed by a word (`GROUP BY c HAVNG ...`), and one with a `BY` that follows neither `GROUP` nor `ORDER` (`GROP BY c`);
+  - a query whose only aggregate function stands in `ORDER BY`;
+  - CDS views (`.hdbcds`, `.hdbdd`), whose `group by` has names of its own (`cds.md` §4), and dynamic SQL that is no static string.
+
+```sql
+SELECT o.region, o.status, SUM(o.amount) AS total       -- HANA-LINT-419 on o.status
+  FROM orders AS o
+  GROUP BY o.region
+  HAVING SUM(o.amount) > 0 AND o.priority = 1           -- HANA-LINT-419 on o.priority
+  ORDER BY total DESC, o.created_at;                    -- HANA-LINT-419 on o.created_at
+
+SELECT region, COUNT(*) FROM orders;                    -- HANA-LINT-419: no GROUP BY
+SELECT region, COUNT(*) OVER (PARTITION BY region) FROM orders;               -- no finding: a window function
+SELECT UPPER(region), region, COUNT(*) FROM orders GROUP BY UPPER(region);    -- HANA-LINT-419 on the second item
+SELECT region, status, COUNT(*) FROM orders GROUP BY ROLLUP(region, status);  -- no finding
+
+SELECT c.id, (SELECT MAX(o.amount) + c.credit FROM orders AS o WHERE o.customer_id = c.id) AS best
+  FROM customers AS c;                                  -- no finding: c belongs to the query around
 ```

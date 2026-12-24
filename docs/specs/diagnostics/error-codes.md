@@ -47,8 +47,8 @@ Each of the 145 codes of the classes `source` and `index` has one status:
 | Status | Meaning | Codes |
 | :--- | :--- | ---: |
 | `reported` | A rule reports the cases that the source shows. | 32 |
-| `partly` | A rule reports some forms; the row says which. | 22 |
-| `planned` | No rule yet; a planned check of §8 covers it. | 36 |
+| `partly` | A rule reports some forms; the row says which. | 24 |
+| `planned` | No rule yet; a planned check of §8 covers it. | 34 |
 | `by design` | Not reported on purpose; the row says why. An object that the workspace index does not hold may exist in the database (`workspace-index.md`, principle *Unknown stays silent*). | 34 |
 | `not planned` | Rare, or it needs facts that the extension does not have; the row says which. | 21 |
 
@@ -79,8 +79,8 @@ Every code of the scope that the Platform list has, the Cloud list has too, with
 | 272 | `ERR_SQL_DPLC_COLUMN` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A column name given twice in a table, table type or view definition, or in the column list of an insert. The columns behind a `*` in a view are not compared, and only inserts into table variables are. | partly | `HANA-LINT-412`, `HANA-LINT-418` |
 | 274 | `ERR_SQL_INS_LARGE_VALUE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A value too large for its column. Reported for literals of variables and table variables; planned for tables. | partly | `HANA-LINT-408`, `HANA-LINT-412` |
 | 275 | `ERR_SQL_NOT_FUNCTION` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An aggregate function where none is allowed, such as `WHERE` or `GROUP BY`. | planned |  |
-| 276 | `ERR_SQL_NOT_SINGLE_GROUP` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A query that groups and reads a column that is neither grouped nor aggregated. | planned |  |
-| 277 | `ERR_SQL_NOT_GROUP_EXP` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An expression that is not one of the `GROUP BY` expressions. | planned |  |
+| 276 | `ERR_SQL_NOT_SINGLE_GROUP` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A query that groups and reads a column that is neither grouped nor aggregated. Not reported: the arguments of window functions. | partly | `HANA-LINT-419` |
+| 277 | `ERR_SQL_NOT_GROUP_EXP` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An expression that is not one of the `GROUP BY` expressions. Reported for columns; not for the arguments of window functions, nor for a column in an expression when another expression with it is grouped. | partly | `HANA-LINT-419` |
 | 278 | `ERR_SQL_NESTED_WO_GROUP` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | Nested aggregate functions without `GROUP BY`. | planned |  |
 | 279 | `ERR_SQL_TOO_DEEP_NESTED` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An aggregate function nested in another one. | planned |  |
 | 280 | `ERR_SQL_ORDER_EXCEED_NUM` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | `ORDER BY <n>` with no `n`-th item in the select list. | planned |  |
@@ -243,7 +243,6 @@ Each check covers the `planned` codes of §5 that it names. Its rules are specif
 | Check | Codes | Needs |
 | :--- | :--- | :--- |
 | Columns that several tables of a query have | 268 | index |
-| Columns that are neither grouped nor aggregated | 276, 277 | source |
 | Inserts into tables of the index: number of values, value sizes, required columns | 269, 270, 274, 287 | index |
 | Query shapes: unknown qualifiers, aggregates where none is allowed or nested, `ORDER BY <n>` past the select list, a view column list and its query | 263, 275, 278, 279, 280, 426 | source |
 | Table definitions and names: more than one primary key, a unique constraint on a temporary table, index columns over the limit, identifiers over 127 bytes | 286, 294, 363, 368 | source |
