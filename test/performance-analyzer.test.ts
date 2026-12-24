@@ -250,6 +250,28 @@ test('HANA-PERF-023: join condition that does not relate the joined sides (join 
   assert.deepEqual(spans('SELECT * FROM a JOIN b ON a.f = 5 JOIN c ON c.k = b.k;'), ['ON a.f = 5']);
 });
 
+test('HANA-PERF-023: a join that is being typed at the end of the text', () => {
+  const joins = [
+    'JOIN', 'INNER JOIN', 'LEFT JOIN', 'LEFT OUTER JOIN', 'RIGHT OUTER JOIN', 'FULL OUTER JOIN', 'CROSS JOIN', 'NATURAL JOIN',
+    'MANY TO ONE JOIN', 'LEFT OUTER MANY TO EXACT ONE JOIN', 'LEFT OUTER CASE JOIN',
+  ];
+  for (const from of ['a', 'a, b', 'a JOIN b ON a.x = b.x', 'a CROSS JOIN b']) {
+    for (const join of joins) {
+      const words = join.split(' ');
+      for (let n = 1; n <= words.length; n++) {
+        // the statement before it keeps its finding, and the other rules read both
+        const sql = `SELECT * FROM c, d;\nSELECT * FROM ${from} ${words.slice(0, n).join(' ')}`;
+        const found = analyzeDocument({ text: sql, languageId: 'sql' });
+        assert.deepEqual(found.filter((d) => d.ruleId === 'HANA-PERF-023').map((d) => sql.slice(d.start, d.end)), ['d'], sql);
+        assert.equal(found.filter((d) => d.ruleId === 'HANA-PERF-004').length, 2, sql);
+        if (/^(INNER|LEFT|RIGHT|FULL|OUTER|CROSS)$/.test(words[n - 1])) {
+          assert.deepEqual(found.filter((d) => d.category === 'syntax').map((d) => d.message), [`Incomplete join: missing 'JOIN' after '${words[n - 1]}'.`], sql);
+        }
+      }
+    }
+  }
+});
+
 test('HANA-PERF-023: not reported for related, one-row or doubtful sources', () => {
   const none = (sql: string, languageId = 'sql'): void =>
     assert.deepEqual(only(sql, 'HANA-PERF-023', languageId).map((d) => d.message), [], sql);
