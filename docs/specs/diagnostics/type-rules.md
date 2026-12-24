@@ -23,7 +23,7 @@
 > - SAP HANA SQL Reference Guide for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA Database SQL Reference Guide (QRC 3/2026), "INSERT Statement (Data Manipulation)", "UPDATE Statement (Data Manipulation)", "UPSERT Statement (Data Manipulation)", "REPLACE Statement (Data Manipulation)", "MERGE INTO Statement (Data Manipulation)", "DELETE Statement (Data Manipulation)"; SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA SQLScript Reference (QRC 3/2026), "SQL DML Statements on Table Variables"
 > - SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA SQLScript Reference (QRC 3/2026), "CREATE FUNCTION" § Syntax Elements, "Function Parameters", "Default Values for Parameters" (User-Defined Functions), "DEFAULT EMPTY for Tabular Parameters", "Library Members" § Syntax, "Supported Error Codes" (`ERR_SQL_INV_ARGUMENT` 293, `ERR_SQL_INV_NUM_ARG_FUNC` 316); SAP HANA SQL Reference Guide for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA Database SQL Reference Guide (QRC 3/2026), "SELECT Statement (Data Manipulation)" § `<from_clause>`
 >
-> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `406`) and `src/analyzer/sqlscript-kinds.ts` (`HANA-LINT-407`), `src/analyzer/sqlscript-literals.ts` (`HANA-LINT-408`, `409`), `src/analyzer/sqlscript-calls.ts` (`HANA-LINT-410`), `src/analyzer/sqlscript-functions.ts` (`HANA-LINT-411`), `src/analyzer/sqlscript-inserts.ts` (`HANA-LINT-412`), `src/analyzer/sqlscript-type-names.ts` (`HANA-LINT-413`), `src/analyzer/sqlscript-results.ts` (`HANA-LINT-414`), `src/analyzer/sql-column-names.ts` (`HANA-LINT-415`), `src/analyzer/sqlscript-function-calls.ts` (`HANA-LINT-416`), `src/analyzer/type-sizes.ts` (`HANA-LINT-417`), `src/analyzer/duplicate-names.ts` (`HANA-LINT-418`), `src/analyzer/sql-grouping.ts` (`HANA-LINT-419` and the aggregate functions of `HANA-LINT-420`, called by `sql-column-names.ts`, which has the rest of `HANA-LINT-420`), `src/analyzer/ambiguous-columns.ts` (`HANA-LINT-421`, called by `sql-column-names.ts`), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8). The called procedure of a `CALL` (§11.2), for `HANA-LINT-401` – `403`, `407`, `410`, `HANA-LINT-004`, `007` and `008`, and the called function of `HANA-LINT-416` (§17.2): `src/analyzer/sqlscript-callees.ts`, on the workspace schema index (`workspace-index.md`). Type model and expression typer: `src/analyzer/sqlscript-types.ts` (§6 – §8), on the catalog `docs/specs/catalogs/type-conversions.json` (generated `src/analyzer/type-catalog.ts`, `npm run build:reference-catalogs`); the types of other files from the workspace schema index: `src/analyzer/sqlscript-index-types.ts` (§6.4); the columns of table variables: `src/analyzer/table-variable-columns.ts` (§6.5).
+> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `406`) and `src/analyzer/sqlscript-kinds.ts` (`HANA-LINT-407`), `src/analyzer/sqlscript-literals.ts` (`HANA-LINT-408`, `409`), `src/analyzer/sqlscript-calls.ts` (`HANA-LINT-410`), `src/analyzer/sqlscript-functions.ts` (`HANA-LINT-411`), `src/analyzer/sqlscript-inserts.ts` and, for tables, `src/analyzer/table-inserts.ts` (`HANA-LINT-412`; the second is called by `sql-column-names.ts`), `src/analyzer/sqlscript-type-names.ts` (`HANA-LINT-413`), `src/analyzer/sqlscript-results.ts` (`HANA-LINT-414`), `src/analyzer/sql-column-names.ts` (`HANA-LINT-415`), `src/analyzer/sqlscript-function-calls.ts` (`HANA-LINT-416`), `src/analyzer/type-sizes.ts` (`HANA-LINT-417`), `src/analyzer/duplicate-names.ts` (`HANA-LINT-418`), `src/analyzer/sql-grouping.ts` (`HANA-LINT-419` and the aggregate functions of `HANA-LINT-420`, called by `sql-column-names.ts`, which has the rest of `HANA-LINT-420`), `src/analyzer/ambiguous-columns.ts` (`HANA-LINT-421`, called by `sql-column-names.ts`), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8). The called procedure of a `CALL` (§11.2), for `HANA-LINT-401` – `403`, `407`, `410`, `HANA-LINT-004`, `007` and `008`, and the called function of `HANA-LINT-416` (§17.2): `src/analyzer/sqlscript-callees.ts`, on the workspace schema index (`workspace-index.md`). Type model and expression typer: `src/analyzer/sqlscript-types.ts` (§6 – §8), on the catalog `docs/specs/catalogs/type-conversions.json` (generated `src/analyzer/type-catalog.ts`, `npm run build:reference-catalogs`); the types of other files from the workspace schema index: `src/analyzer/sqlscript-index-types.ts` (§6.4); the columns of table variables: `src/analyzer/table-variable-columns.ts` (§6.5).
 
 The rules of this file check that a SQLScript value or variable is used as its declaration allows, that every variable a routine assigns or reads is declared once, and that every condition it signals or handles is declared. §6 – §8 define the types that the type checks compare: they report nothing by themselves. §9 checks the kind of a value (scalar, table, array, cursor) against its position, §10 a literal against the type of its target, §11 the arguments of a `CALL` against the parameters of the called procedure, §12 the arguments of a built-in function against its signatures and parameter types, §13 the values of an insert into a table variable against its columns, §14 a table type name that the workspace schema index does not hold against the names it does, §15 the columns of a returned query against the declared table, §16 the column names of a query, and those of a statement that changes a table, against the tables they read, §17 the arguments of a user-defined function against its parameters, §18 the size of a declared type against the limits of the type. §19 checks that a statement does not give one name twice where names must differ, §20 that a query that groups reads no column that is neither grouped nor aggregated, §21 that a query has a shape that SAP HANA accepts, §22 that a column without a qualifier belongs to one table of the query.
 
@@ -51,7 +51,7 @@ The rules of this file check that a SQLScript value or variable is used as its d
 | `HANA-LINT-409` | `Hint` | off | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A literal that fits only through an implicit conversion: a quoted number for a numeric target, a number for a string target. |
 | `HANA-LINT-410` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A `CALL` of a procedure of the same file or of the workspace schema index, a library member included, in a routine body or at the top level of a script (§11.5), whose arguments do not fit its parameters: too many or too few, a named argument the procedure does not have or that is given twice, a value that is no variable for an `OUT` or `INOUT` parameter, a table for a scalar parameter or the reverse, a scalar type that does not convert. |
 | `HANA-LINT-411` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A call of a built-in function with a number of arguments that no signature takes, or with an argument whose type converts to none of the types its parameter accepts. |
-| `HANA-LINT-412` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | An insert of a row of values into a table variable whose columns are known: more or fewer values than columns, a column list that names a column the table variable does not have or names one twice, a value whose type does not convert to its column's. |
+| `HANA-LINT-412` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | An insert into a table variable or a table that does not fit its columns: more or fewer values than columns, a query that returns another number of columns (tables), a column list that names one twice or, for a table variable, one it does not have, a value whose type does not convert to its column's. |
 | `HANA-LINT-413` | `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A table type name of a parameter, variable or `RETURNS`, or the name after `TABLE LIKE` / `ROW LIKE`, that names no object of the workspace schema index, close to the name of a table type (or table or view) the index holds. |
 | `HANA-LINT-414` | `Error`, `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A query or table variable that a table function returns, or that is assigned to an `OUT` table parameter, whose columns do not have the declared names: another name or letter case, an expression without an alias, more or fewer columns. The declared names in another order are a `Warning`. |
 | `HANA-LINT-415` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A column name in the select list, the `WHERE` clause or an `ON` condition of a query, or a column that `INSERT`, `UPDATE`, `UPSERT`, `REPLACE`, `MERGE` or `DELETE` names in the table it changes (§16.2), that none of the tables it may read has, when the columns of all of them are known. |
@@ -885,7 +885,7 @@ A literal is the whole value: a literal of §6.3, also with a sign or in parenth
 | The value of `<name> = <literal>;` or `<name> := <literal>;` | the type of the variable or parameter |
 | The value of `<array>[<index>] = <literal>;` | the element type |
 | The value of `<row>.<field> = <literal>;` and `<table>.<column>[<index>] = <literal>;` | the type of the field or column of an inline `ROW (...)` / `TABLE (...)`, or of a table type, table or view of the index (§6.4); for a transition row (`new_row.amount = ...`), the type of the column of the trigger's table |
-| A value of an insert into a table variable (§13.2), when every value has its column | the column's type |
+| A value of an insert into a table variable (§13.2) or a table (§13.4), when every value has its column | the column's type |
 
 Not a target: an array, table or row as a whole, a named type, `LIKE` (unless the index gives the column's type, §6.4), `AUTO`, an `INTO` list, an argument of `CALL` (§11 checks its kind and type, not its value), a name that two symbols of one scope share, and every symbol of a routine with `##IF` / `##ifdef` conditional compilation (§9.2).
 
@@ -1184,9 +1184,11 @@ DO BEGIN
 END;
 ```
 
-## 13. Inserts into Table Variables
+## 13. Inserts
 
-> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "SQL DML Statements on Table Variables", "Modifying the Content of Table Variables" § Inserting Data Records into Table Variables, "Supported Error Codes" (`ERR_SQL_INV_COLUMN` 260, `ERR_SQL_MANY_VALUES` 269, `ERR_SQL_FEW_VALUES` 270, `ERR_SQL_DPLC_COLUMN` 272, `ERR_SQL_INS_LARGE_VALUE` 274); SAP HANA SQL Reference Guide for SAP HANA Platform, "INSERT Statement (Data Manipulation)" § Syntax Elements; SAP HANA Cloud, the same topics
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "SQL DML Statements on Table Variables", "Modifying the Content of Table Variables" § Inserting Data Records into Table Variables, "Supported Error Codes" (`ERR_SQL_INV_COLUMN` 260, `ERR_SQL_MANY_VALUES` 269, `ERR_SQL_FEW_VALUES` 270, `ERR_SQL_DPLC_COLUMN` 272, `ERR_SQL_INS_LARGE_VALUE` 274); SAP HANA SQL Reference Guide for SAP HANA Platform, "INSERT Statement (Data Manipulation)" § Syntax Elements, "UPSERT Statement (Data Manipulation)" § Syntax, § Description, "REPLACE Statement (Data Manipulation)", "CREATE TABLE Statement (Data Definition)" § `<col_gen_as_ident>`, § `<col_calculated_field>`, § HIDDEN, "CREATE TRIGGER Statement (Data Definition)"; SAP HANA Cloud, the same topics
+
+§13.1 – §13.3 are the inserts into table variables, §13.4 those into tables.
 
 A row added to a table variable must match its columns, like a row added to a table. `HANA-LINT-412` compares the values of an insert with the columns of the table variable when the typer knows them (§6.2, §6.4, §6.5): from a `TABLE (...)` declaration, a table type or `TABLE LIKE`, or from what binds the variable: a query, another table variable, or a `CALL` with an `OUT` table parameter. A literal that the column's type cannot hold is `HANA-LINT-408`'s, a literal that needs an implicit conversion `HANA-LINT-409`'s (§10.1).
 
@@ -1220,9 +1222,9 @@ The resolver records an insert into a table variable (`SqlScriptTableInsert`) fo
 
 The values are split at top-level commas. Each value goes into the column at its position, when the numbers agree and the column list names only columns of the table variable, each once. Without a column list, the order of the columns must be certain (§6.4): it is not for a CDS entity, so only the number of the values is checked there.
 
-Not an insert of values, and not checked: `INSERT INTO :<name> <subquery>`, `:<name>.INSERT(:<other>)` (a table variable), `UPSERT`, `REPLACE` and `MERGE`, an insert into a table, and a column list with an item that is no single name.
+Not an insert of values, and not checked: `INSERT INTO :<name> <subquery>`, `:<name>.INSERT(:<other>)` (a table variable), `UPSERT`, `REPLACE` and `MERGE`, and a column list with an item that is no single name. An insert into a table is §13.4.
 
-### 13.3 `HANA-LINT-412` — Insert Does Not Fit the Table Variable
+### 13.3 `HANA-LINT-412` — Insert Does Not Fit the Table
 
 - **Trigger:** an insert of §13.2 into a table variable whose columns are known (§6.2, §6.4, §6.5), in one of the rows below.
 - **Severity:** `error`.
@@ -1234,6 +1236,7 @@ Not an insert of values, and not checked: `INSERT INTO :<name> <subquery>`, `:<n
 | 3 | More values than the table variable has columns, or than the column list names | from the first value too many to the last | `Table variable 'lt_orders' has 2 columns, and this insert gives 3 values.` / `The column list names 1 column, and this insert gives 2 values.` |
 | 4 | Fewer values | the value list | the same |
 | 5 | A value of a known scalar type (§8) that is no literal, where the conversion catalog (§7.3) gives `none` or `explicit` from its type to the column's on every target platform | the value | `Cannot insert a TIME value into column CREATED of 'lt_orders', which is declared as DATE: SAP HANA does not convert TIME to DATE.` / `...: SAP HANA converts TIME to TIMESTAMP only with CAST or a conversion function.` |
+| 6 | Tables only (§13.4): a query that returns more or fewer columns than the table has, or than the column list names | the first `SELECT` of the query | `"app::orders" has 3 columns, and this query returns 2.` / `The column list names 2 columns, and this query returns 3.` |
 
 A column is shown as the column list writes it, else by its normalized name (§6.4). An insert with a finding of row 1 or 2 gets none of rows 3 and 4, and an insert with a finding of rows 1 – 4 gets none of row 5, nor of `HANA-LINT-408` / `409`: its values have no certain columns.
 
@@ -1257,6 +1260,64 @@ AS BEGIN
   :lt_orders.(id).INSERT((:iv_id), 1);                             -- no finding: created_on is NULL
   INSERT INTO :lt_orders SELECT id, CURRENT_DATE FROM orders;      -- no finding: a subquery is not checked
 END
+```
+
+### 13.4 Inserts into Tables
+
+An insert into a table has the rows of §13.3, with the table in place of the table variable. The statements are those of §16.2 with a column list or without one:
+
+```text
+INSERT INTO <table> [PARTITION <n>] [[AS] <alias>] [( <columns> )] { VALUES ( <values> ) | [OVERRIDING { SYSTEM | USER } VALUE] <query> }
+UPSERT <table> [PARTITION ( <n> )] [( <columns> )] { VALUES ( <values> ) | <query> }
+REPLACE <table> [( <columns> )] { VALUES ( <values> ) | <query> }
+```
+
+<!-- wording: facts -->
+| Fact | Topic |
+| :--- | :--- |
+| `UPSERT` and `REPLACE` are two names of one statement; their column list gives the columns in the order of the values or of the query, as that of `INSERT` | "UPSERT Statement (Data Manipulation)", "REPLACE Statement (Data Manipulation)" |
+| Without a column list, `INSERT` fills all columns of the table. A column that the list leaves out gets its default | "INSERT Statement (Data Manipulation)" |
+| `VALUES` without a column list leaves out a `HIDDEN` column | "CREATE TABLE Statement (Data Definition)" |
+| A column may be filled by the database: `GENERATED { ALWAYS \| BY DEFAULT } AS IDENTITY`, `GENERATED ALWAYS AS <expression>`, `GENERATED ALWAYS AS ROW { START \| END }`, `AS <expression>` | "CREATE TABLE Statement (Data Definition)" |
+| In examples, `INSERT INTO <table> VALUES` without a column list gives no value for a `GENERATED ALWAYS` column: an identity column (also "CREATE VIEW Statement (Data Definition)") or the column of a `VECTOR_EMBEDDING` expression | "Example (k-Anonymity)", "Example (l-Diversity)", "Example (Differential Privacy)" (SAP HANA Data Anonymization Guide), "CROSS_ENCODE Function" |
+| `OVERRIDING { SYSTEM \| USER } VALUE` before a query says whether its value for the identity column counts | "INSERT Statement (Data Manipulation)" |
+| A `BEFORE` trigger may change the values of the new row, but not those of a generated column | "CREATE TRIGGER Statement (Data Definition)" |
+
+**What the statement must give:**
+
+| Written | Expected number | Needs the table |
+| :--- | :--- | :--- |
+| With a column list | the columns of the list | no: rows 2, 3, 4 and 6 are also reported for a table that no file defines, and without the index |
+| Without one | the columns of the table without the `HIDDEN` ones; columns that the database fills may be left out (below) | yes: a table (no view) that the name certainly stands for (§6.4), known in full and with a certain order |
+
+- **Values** (rows 3 – 5, `HANA-LINT-408` / `409`): the column of a value is the one at its position. Its type is that of the table or view (§6.4), when all its columns are known.
+- **Query** (row 6): its columns are counted as in §21.2, a `*` over known tables, `WITH` queries and set operations included; the first query counts for a set operation. The types of its columns are not compared.
+- **Column names:** a column that the table does not have is `HANA-LINT-415`'s (§16.4), not row 1. As with rows 1 and 2, the values are not checked then.
+- **`HANA-LINT-412` and no new rule:** the errors are those of the inserts into table variables (269, 270, 272, `error-codes.md` §5).
+
+**Read with care**, in favour of no finding (§1 rule 2):
+
+- **Generated columns.** The examples leave a `GENERATED ALWAYS` column out of `VALUES`. The guides do not say whether a statement may give a value for it, nor what holds for `BY DEFAULT`, for `AS <expression>` and for a query. So the number may be anything from the columns that are not `generated` (`workspace-index.md` §1.1) to all columns. The message then names both: `"app::log" has 2 columns, 1 of them generated, and this insert gives 3 values.` The values are checked against their columns when they are as many as either.
+- **Hidden columns and queries.** The guide names only `VALUES`. A query without a column list may return a column for a `HIDDEN` one or none; the message then says `1 of them hidden`, or `generated or hidden` for a table with both.
+- **CDS entities.** Their columns have no certain order (§6.4), so they are checked only with a column list.
+- **Required columns.** A `NOT NULL` column without a default that the column list leaves out (287, `ERR_SQL_NOT_NULL`) is not reported: a `BEFORE INSERT` trigger may fill it, and the index holds no defaults.
+
+**Not reported:** `MERGE INTO`; a view without a column list; a value list with a missing `,` (`HANA-SYN-023`), an empty item or a client's placeholder (§11.5), or with a row variable among its values, and the same for a select list; a table whose name may be a table variable; routines with conditional compilation (§9.2), dynamic SQL.
+
+```sql
+-- Another file: COLUMN TABLE "app::orders" (id INTEGER, item NVARCHAR(3), created TIME)
+-- Another file: COLUMN TABLE "app::log" (id BIGINT GENERATED ALWAYS AS IDENTITY, note NVARCHAR(100))
+INSERT INTO "app::orders" VALUES (1, 'ab');                       -- HANA-LINT-412: 2 values for 3 columns
+INSERT INTO "app::orders" (id, item, id) VALUES (1, 'ab', 2);     -- HANA-LINT-412: id named twice
+UPSERT "app::orders" (id, created) VALUES (1, CURRENT_DATE)       -- HANA-LINT-412: DATE does not convert to TIME
+  WITH PRIMARY KEY;
+INSERT INTO "app::orders" (id, item) VALUES (1, 'bolts');         -- HANA-LINT-408: 5 characters for NVARCHAR(3)
+INSERT INTO "app::orders" SELECT id, note FROM "app::log";        -- HANA-LINT-412: the query returns 2 columns
+INSERT INTO "other::missing" (a, b) VALUES (1);                   -- HANA-LINT-412: 1 value for 2 listed columns
+INSERT INTO "app::log" VALUES (1, 'started', 2);                  -- HANA-LINT-412: 3 values for 2 columns
+
+INSERT INTO "app::log" VALUES ('started');                        -- no finding: the database fills id
+INSERT INTO "other::missing" VALUES (1);                          -- no finding: the table is not known
 ```
 
 ## 14. Table Type Names
@@ -1547,7 +1608,7 @@ A name counts as a column when it stands where an operand does: at the start of 
   - `GROUP BY`, `HAVING` and `ORDER BY` of the query; their subqueries are checked;
   - a name that two tables have, which `HANA-LINT-421` reports (§22);
   - `UPDATE ... FROM`, the branches of `MERGE INTO` but for the columns of the changed table, and the parts of a statement that §16.2 does not read;
-  - the column list of an insert into a table variable, which `HANA-LINT-412` checks (§13);
+  - the column list of an insert into a table variable, and a column that a list names twice, which `HANA-LINT-412` checks (§13);
   - a column of the changed table whose qualifier names neither the changed table nor its alias, or that has more parts than `a.c`;
   - a query with a bracket that does not close, a `WITH` clause that does not read, dynamic SQL, and routines with conditional compilation (§9.2).
 

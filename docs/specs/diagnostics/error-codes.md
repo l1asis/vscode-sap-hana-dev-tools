@@ -70,14 +70,14 @@ Every code of the scope that the Platform list has, the Cloud list has too, with
 | 263 | `ERR_SQL_INV_ALIAS` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A qualifier (`x.c`) that names no table, alias or subquery of the query. Not reported: one that may be a path into an unknown table, and the name of a table that has an alias. | partly | `HANA-LINT-420` |
 | 264 | `ERR_SQL_INV_DATATYPE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A data type name that does not exist. Typos of built-in types and table type names close to indexed ones are reported. | partly | `HANA-SYN-021`, `HANA-LINT-413` |
 | 265 | `ERR_SQL_MISSING_EXP` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An expression is missing. | reported | `HANA-SYN-025` |
-| 266 | `ERR_SQL_INCNST_DATATYPE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | Values whose types do not fit together. Reported for SQLScript values, arguments and table variable inserts. | partly | `HANA-LINT-407`, `HANA-LINT-408`, `HANA-LINT-410`, `HANA-LINT-411`, `HANA-LINT-412`, `HANA-LINT-416` |
+| 266 | `ERR_SQL_INCNST_DATATYPE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | Values whose types do not fit together. Reported for SQLScript values, arguments and inserts. | partly | `HANA-LINT-407`, `HANA-LINT-408`, `HANA-LINT-410`, `HANA-LINT-411`, `HANA-LINT-412`, `HANA-LINT-416` |
 | 267 | `ERR_SQL_LONG_LEN_TYPE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A length larger than its data type allows (`NVARCHAR(6000)`). | reported | `HANA-LINT-417` |
 | 268 | `ERR_SQL_AMBG_COLUMN` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | An unqualified column that several tables of the query have. Not reported: `UPDATE ... FROM` and the branches of `MERGE INTO`. | partly | `HANA-LINT-421` |
-| 269 | `ERR_SQL_MANY_VALUES` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | An insert with more values than columns. Reported for table variables; planned for tables. | partly | `HANA-LINT-412` |
-| 270 | `ERR_SQL_FEW_VALUES` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | An insert with fewer values than columns. Reported for table variables; planned for tables. | partly | `HANA-LINT-412` |
+| 269 | `ERR_SQL_MANY_VALUES` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | An insert with more values than columns, or a query with more columns. Not reported: `MERGE INTO`, and tables whose columns have no certain order without a column list. | partly | `HANA-LINT-412` |
+| 270 | `ERR_SQL_FEW_VALUES` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | An insert with fewer values than columns, or a query with fewer columns. Not reported: the cases of 269. | partly | `HANA-LINT-412` |
 | 271 | `ERR_SQL_DPLC_ALIAS` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | Two items of one `FROM` clause with the same alias. | reported | `HANA-LINT-418` |
-| 272 | `ERR_SQL_DPLC_COLUMN` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A column name given twice in a table, table type or view definition, or in the column list of an insert. The columns behind a `*` in a view are not compared, and only inserts into table variables are. | partly | `HANA-LINT-412`, `HANA-LINT-418` |
-| 274 | `ERR_SQL_INS_LARGE_VALUE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A value too large for its column. Reported for literals of variables and table variables; planned for tables. | partly | `HANA-LINT-408`, `HANA-LINT-412` |
+| 272 | `ERR_SQL_DPLC_COLUMN` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A column name given twice in a table, table type or view definition, or in the column list of an insert. The columns behind a `*` in a view are not compared, nor the column list of an insert in `MERGE INTO`. | partly | `HANA-LINT-412`, `HANA-LINT-418` |
+| 274 | `ERR_SQL_INS_LARGE_VALUE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A value too large for its column. Reported for literals of variables and of inserts into table variables and tables. Not reported: `UPDATE` and `MERGE INTO`. | partly | `HANA-LINT-408`, `HANA-LINT-412` |
 | 275 | `ERR_SQL_NOT_FUNCTION` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An aggregate function where none is allowed, such as `WHERE` or `GROUP BY`. Not reported: the values of `UPDATE ... SET`. | partly | `HANA-LINT-420` |
 | 276 | `ERR_SQL_NOT_SINGLE_GROUP` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A query that groups and reads a column that is neither grouped nor aggregated. Not reported: the arguments of window functions. | partly | `HANA-LINT-419` |
 | 277 | `ERR_SQL_NOT_GROUP_EXP` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An expression that is not one of the `GROUP BY` expressions. Reported for columns; not for the arguments of window functions, nor for a column in an expression when another expression with it is grouped. | partly | `HANA-LINT-419` |
@@ -242,7 +242,7 @@ Each check covers the `planned` codes of §5 that it names. Its rules are specif
 
 | Check | Codes | Needs |
 | :--- | :--- | :--- |
-| Inserts into tables of the index: number of values, value sizes, required columns | 269, 270, 274, 287 | index |
+| Inserts that give a required column no value, or `NULL` | 287 | index |
 | Table definitions and names: more than one primary key, a unique constraint on a temporary table, index columns over the limit, identifiers over 127 bytes | 286, 294, 363, 368 | source |
 | Foreign keys against the referenced table: its primary or unique keys, the number of columns | 365, 366, 367 | index |
 | Objects that the workspace defines twice, and columns added that a table has | 288, 308, 322, 324, 329, 330, 396, 651, 671 | index |
