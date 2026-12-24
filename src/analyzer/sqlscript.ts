@@ -15,6 +15,7 @@ import {
 } from './keyword-sets';
 import { RESERVED, TYPES } from '../formatter/keywords';
 import { analyzeSqlPerformance, declaredArrays, type RoutineParam, type RoutineScope } from './sql-performance';
+import { checkNullComparisons } from './null-comparison';
 import { analyzeRowOrder, findSortedResults, type SortedResults } from './sql-order-by';
 import { checkDuplicateNames } from './duplicate-names';
 import { analyzeCrossProducts } from './sql-cross-product';
@@ -1721,6 +1722,8 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
     analyzeCrossProducts(text, statements, diagnostics, callees);
     // HANA-LINT-008 (performance-rules.md §4)
     checkVariableColon(text, opts.variableColon ?? 'sql', diagnostics, callees);
+    // HANA-LINT-011 (performance-rules.md §4)
+    checkNullComparisons(text, codeTokens, diagnostics);
   }
 
   // HANA-LINT-401 .. 420 (type-rules.md §1 item 3: with `syntax`)
