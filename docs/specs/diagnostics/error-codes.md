@@ -1,7 +1,7 @@
 # SAP HANA Error Codes and Analyzer Rules (`error-codes.md`)
 
 > **Status:** Authoritative Specification (Phase 3)
-> **Applies to:** the SQL and SQLScript rules of `syntax-rules.md`, `type-rules.md`, `performance-rules.md`, `naming-rules.md` and `tabledata-rules.md`
+> **Applies to:** the SQL and SQLScript rules of `syntax-rules.md`, `type-rules.md`, `performance-rules.md`, `naming-rules.md`, `tabledata-rules.md` and `workspace-index.md` §4.5
 > **Platforms:** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 > **Tests:** `test/error-codes.test.ts`
 
@@ -47,8 +47,8 @@ Each of the 145 codes of the classes `source` and `index` has one status:
 | Status | Meaning | Codes |
 | :--- | :--- | ---: |
 | `reported` | A rule reports the cases that the source shows. | 41 |
-| `partly` | A rule reports some forms; the row says which. | 30 |
-| `planned` | No rule yet; a planned check of §8 covers it. | 18 |
+| `partly` | A rule reports some forms; the row says which. | 39 |
+| `planned` | No rule yet; a planned check of §8 covers it. | 9 |
 | `by design` | Not reported on purpose; the row says why. An object that the workspace index does not hold may exist in the database (`workspace-index.md`, principle *Unknown stays silent*). | 35 |
 | `not planned` | Rare, or it needs facts that the extension does not have; the row says which. | 21 |
 
@@ -86,12 +86,12 @@ Every code of the scope that the Platform list has, the Cloud list has too, with
 | 280 | `ERR_SQL_ORDER_EXCEED_NUM` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | `ORDER BY <n>` with no `n`-th item in the select list. | reported | `HANA-LINT-420` |
 | 286 | `ERR_SQL_LONG_IDENTIFIER` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An identifier longer than 127 bytes. | planned |  |
 | 287 | `ERR_SQL_NOT_NULL` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A `NULL` for a `NOT NULL` column. At run time from data; a literal `NULL` or a left-out required column can be seen in the source. | planned |  |
-| 288 | `ERR_SQL_EXST_TABLE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A table name that is already used. Two definitions of one table in the workspace can be seen. | planned |  |
+| 288 | `ERR_SQL_EXST_TABLE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A table name that is already used. Two files of one HDI container or one Classic package that define it, and a script that creates it twice, are seen. | partly | `HANA-LINT-801` |
 | 292 | `ERR_SQL_FEW_ARGUMENT` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A call with the wrong number of arguments. | reported | `HANA-LINT-410`, `HANA-LINT-411`, `HANA-LINT-416` |
 | 293 | `ERR_SQL_INV_ARGUMENT` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An argument of the wrong type. | reported | `HANA-LINT-410`, `HANA-LINT-411`, `HANA-LINT-416` |
 | 294 | `ERR_SQL_MANY_PRIMARY_KEY` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A table with more than one primary key. | planned |  |
 | 295 | `ERR_SQL_LONG_MULTIKEY` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | Key columns whose sizes add up to more than the key size limit. Needs the byte size of each column. | not planned |  |
-| 308 | `ERR_SQL_EXST_COLUMN` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A column added that the table already has. | planned |  |
+| 308 | `ERR_SQL_EXST_COLUMN` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A column added that the table already has. Not reported: a table that another script creates. | partly | `HANA-LINT-802` |
 | 309 | `ERR_SQL_SUBQ_TOP_ORDERBY` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | `TOP` or `ORDER BY` in a correlated subquery. | reported | `HANA-SYN-044` |
 | 311 | `ERR_SQL_DROP_ALL_COLUMNS` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | Dropping every column of a table. | not planned |  |
 | 313 | `ERR_SQL_INV_SEQ` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A sequence name that the database does not have. | by design |  |
@@ -101,11 +101,11 @@ Every code of the scope that the Platform list has, the Cloud list has too, with
 | 319 | `ERR_SQL_DECIMAL_SCALE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A `DECIMAL` scale outside its range. | reported | `HANA-LINT-417` |
 | 320 | `ERR_SQL_LOB_INDEX` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | An index on a LOB column. | not planned |  |
 | 321 | `ERR_SQL_INV_VIEW` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A view name that the database does not have. | by design |  |
-| 322 | `ERR_SQL_EXST_VIEW` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A view name that is already used. Two definitions in the workspace can be seen. | planned |  |
-| 324 | `ERR_SQL_EXST_SEQ` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A sequence name that is already used. Two definitions in the workspace can be seen. | planned |  |
+| 322 | `ERR_SQL_EXST_VIEW` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A view name that is already used. As 288. | partly | `HANA-LINT-801` |
+| 324 | `ERR_SQL_EXST_SEQ` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A sequence name that is already used. As 288. | partly | `HANA-LINT-801` |
 | 328 | `ERR_SQL_INV_FUNC_PROC` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A function or procedure name that the database does not have. | by design |  |
-| 329 | `ERR_SQL_EXST_FUNC_PROC` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A function or procedure name that is already used. Two definitions in the workspace can be seen. | planned |  |
-| 330 | `ERR_SQL_EXST_SYNONYM` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A synonym name that is already used. Two definitions in the workspace can be seen. | planned |  |
+| 329 | `ERR_SQL_EXST_FUNC_PROC` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A function or procedure name that is already used. As 288. | partly | `HANA-LINT-801` |
+| 330 | `ERR_SQL_EXST_SYNONYM` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A synonym name that is already used. As 288. | partly | `HANA-LINT-801` |
 | 334 | `ERR_SQL_INV_PRIV` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A privilege name that does not exist. The privilege list syntax is checked, not the names. | partly | `HANA-SYN-025`, `HANA-SYN-042` |
 | 336 | `ERR_SQL_INV_DEFAULT` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A default value that the column or variable type cannot hold. | reported | `HANA-LINT-408` |
 | 338 | `ERR_SQL_ZERO_LEN_NOT_ALLOWED` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A column type of length zero. | reported | `HANA-LINT-417` |
@@ -124,7 +124,7 @@ Every code of the scope that the Platform list has, the Cloud list has too, with
 | 384 | `ERR_SQL_TOO_LONG_CONSTANT` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A string literal longer than the limit. | not planned |  |
 | 386 | `ERR_SQL_EXST_SCHEMA` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A schema name that is already used. | not planned |  |
 | 395 | `ERR_SQL_INV_USER_DEFINED_TYPE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A user-defined type name that the database does not have. | by design |  |
-| 396 | `ERR_SQL_EXST_USER_DEFINED_TYPE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A user-defined type name that is already used. Two definitions in the workspace can be seen. | planned |  |
+| 396 | `ERR_SQL_EXST_USER_DEFINED_TYPE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A user-defined type name that is already used. As 288. | partly | `HANA-LINT-801` |
 | 397 | `ERR_SQL_INV_OBJ_NAME` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | An object name that the database does not have. | by design |  |
 | 398 | `ERR_SQL_MANY_ORDER_BY` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | Two `ORDER BY` clauses in one query. | reported | `HANA-SYN-027` |
 | 406 | `ERR_SQL_CANT_UPDATE_GEN_COL` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A write to a generated column. Needs generated and identity columns in the index. | not planned |  |
@@ -149,8 +149,8 @@ Every code of the scope that the Platform list has, the Cloud list has too, with
 | 468 | `ERR_SQL_HINT` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A hint that SAP HANA rejects. The hint catalog lists the documented hints only. | by design |  |
 | 501 | `ERR_SQL_SERIES_INVALID_SPEC` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A series definition that is not valid. | not planned |  |
 | 647 | `ERR_SQL_NOT_ALLOWED_SYNTAX_FOR_TRIGGER` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A statement that a trigger body may not contain. | reported | `HANA-SYN-029` |
-| 651 | `ERR_SQL_EXST_OBJECT` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | An object name that is already used. Two definitions in the workspace can be seen. | planned |  |
-| 671 | `ERR_SQL_EXST_LIBRARY` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A library name that is already used. Two definitions in the workspace can be seen. | planned |  |
+| 651 | `ERR_SQL_EXST_OBJECT` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | An object name that is already used. As 288. | partly | `HANA-LINT-801` |
+| 671 | `ERR_SQL_EXST_LIBRARY` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A library name that is already used. As 288. | partly | `HANA-LINT-801` |
 | 672 | `ERR_SQL_DPLC_ASSOCIATION` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An association name given twice. | reported | `HANA-LINT-418` |
 | 724 | `ERR_SQL_INV_LIBRARY` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A library name that the database does not have. | by design |  |
 | 1281 | `ERR_SQLSCRIPT_WRONG_PARAMS` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A call with the wrong number or types of arguments. | reported | `HANA-LINT-410`, `HANA-LINT-416` |
@@ -244,7 +244,6 @@ Each check covers the `planned` codes of §5 that it names. Its rules are specif
 | :--- | :--- | :--- |
 | Inserts that give a required column no value, or `NULL` | 287 | index |
 | Table definitions and names: more than one primary key, a unique constraint on a temporary table, index columns over the limit, identifiers over 127 bytes | 286, 294, 363, 368 | source |
-| Objects that the workspace defines twice, and columns added that a table has | 288, 308, 322, 324, 329, 330, 396, 651, 671 | index |
 | Cursors: `OPEN`, `FETCH` and `CLOSE` of a name that is no cursor, the number of `FETCH` variables, a cursor opened twice or fetched before it is opened | 1296, 1297, 1304, 1354 | source |
 
 ---
