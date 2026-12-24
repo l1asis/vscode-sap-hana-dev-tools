@@ -12,7 +12,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { sessionSchemaIndex } from '../../src/sql/providers';
-import { dropWatcherEvents } from '../../src/sql/vscode-schema-index';
+import { dropWatcherEvents, reportWatcherEvent } from '../../src/sql/vscode-schema-index';
 import { eventually, remove, test } from './harness';
 
 const EXTENSION_ID = 'l1asis.sap-hana-dev-tools';
@@ -1119,6 +1119,43 @@ test('a file deleted in VS Code right after a change leaves the index at once, t
     dropWatcherEvents(false);
   }
   await awaitOffered([], ['VIALS']);
+});
+
+test('a late event of the watcher does not bring a deleted file back, though its document is still open', async () => {
+  const file = 'db/belated/FLASKS.hdbtable';
+  const text = 'COLUMN TABLE FLASKS (\n  ID INTEGER NOT NULL\n)\n';
+  const uri = fileUri(file);
+  const indexed = (): boolean => sessionSchemaIndex()!.index.has(uri.toString());
+  writeFile(file, text);
+  await awaitOffered(['FLASKS']);
+  await openTab(file);
+  // only the events that the test reports reach the index
+  dropWatcherEvents(true);
+  try {
+    for (const kind of ['created', 'changed'] as const) {
+      remove(uri.fsPath);
+      await vscode.commands.executeCommand('hanasql.rebuildWorkspaceIndex');
+      await eventually(() => assert.equal(indexed(), false, 'the build leaves the deleted file out'));
+      assert.equal(isOpenFile(file), true);
+
+      reportWatcherEvent(kind, uri);
+      // longer than the index waits after a change
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      assert.equal(isOpenFile(file), true);
+      assert.equal(indexed(), false, `the ${kind} event brings the deleted file back`);
+
+      // the same event counts when the file is there again
+      writeFile(file, text);
+      reportWatcherEvent(kind, uri);
+      await eventually(() => assert.equal(indexed(), true, `the ${kind} event indexes the file again`));
+    }
+  } finally {
+    dropWatcherEvents(false);
+  }
+  // closing the tab reads the file again, and Windows keeps a folder while a file in it is read
+  remove(fileUri('db/belated').fsPath);
+  await closeTabs();
+  await awaitOffered([], ['FLASKS']);
 });
 
 test('the letter case of a file that VS Code has seen counts after the file is deleted', async () => {
