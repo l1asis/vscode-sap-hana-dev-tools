@@ -9,6 +9,7 @@ VS Code language support, formatters, static analyzers, and tooling for **SAP HA
 - `syntaxes/` — TextMate grammars (`*.tmLanguage.json`).
 - `scripts/` — Code/grammar generators (`build-grammars.js`, `build-keywords.js`, ...).
 - `scripts/demo/` — Records the README demo GIF `docs/media/demo.gif` (`CONTRIBUTING.md`, "README Demo GIF").
+- `scripts/perf/` — Development tools that find hangs, changed outputs and slow operations: `npm run perf` (`CONTRIBUTING.md`, "Performance and Robustness Tools").
 - `src/` — Extension source, AST formatters, offline analyzers, and DB connectivity.
 - `test/` — Headless unit and integration tests (`*.test.ts`, run via `npm test`).
 - `test/host/` — Extension host tests in a real VS Code instance (`npm run test:host`), on a copy of `test/fixtures/host-workspace/`.
