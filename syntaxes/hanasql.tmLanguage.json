@@ -1474,6 +1474,20 @@
           "match": "(?i)(?:\\b|(?<=\\\\[nrt]))LOCATION\\b(?=\\s*(?:'|\\(\\s*'))"
         },
         {
+          "match": "(?i)(?:\\b|(?<=\\\\[nrt]))(MANY|(?:EXACT\\s+)?ONE)\\s+(TO)\\s+(MANY|(?:EXACT\\s+)?ONE)\\b(?=\\s+(?:CASE\\s+)?JOIN\\b)",
+          "captures": {
+            "1": {
+              "name": "keyword.other.clause.hanasql"
+            },
+            "2": {
+              "name": "keyword.other.preposition.hanasql"
+            },
+            "3": {
+              "name": "keyword.other.clause.hanasql"
+            }
+          }
+        },
+        {
           "name": "keyword.other.clause.hanasql",
           "match": "(?i)(?:\\b|(?<=\\\\[nrt]))ESCAPE\\b(?=\\s*')"
         },

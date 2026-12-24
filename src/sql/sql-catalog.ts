@@ -5428,6 +5428,23 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     ]
   },
   {
+    "name": "MANY",
+    "kind": "keyword",
+    "category": "non-reserved",
+    "scope": "keyword.other.clause.hanasql",
+    "platforms": [
+      "XSC",
+      "XSA",
+      "HDI",
+      "CLOUD"
+    ],
+    "description": "Join cardinality: any number of matching rows on this side.",
+    "syntax": [
+      "<table> LEFT OUTER MANY TO ONE JOIN <table> ON <condition>",
+      "WITH ASSOCIATIONS (MANY TO ONE JOIN <table> AS <alias> ON <condition>)"
+    ]
+  },
+  {
     "name": "MAP_MERGE_CONCURRENCY",
     "kind": "hint",
     "category": "non-reserved",
@@ -7831,6 +7848,23 @@ export const SQL_KEYWORD_ENTRIES: readonly SqlKeywordEntry[] = [
     "description": "Gives the condition of a join, or the object a statement works on.",
     "syntax": [
       "JOIN <table> ON <condition>"
+    ]
+  },
+  {
+    "name": "ONE",
+    "kind": "keyword",
+    "category": "non-reserved",
+    "scope": "keyword.other.clause.hanasql",
+    "platforms": [
+      "XSC",
+      "XSA",
+      "HDI",
+      "CLOUD"
+    ],
+    "description": "Join cardinality: at most one matching row on this side; `EXACT ONE` promises one.",
+    "syntax": [
+      "<table> LEFT OUTER MANY TO ONE JOIN <table> ON <condition>",
+      "WITH ASSOCIATIONS (MANY TO ONE JOIN <table> AS <alias> ON <condition>)"
     ]
   },
   {
@@ -17530,6 +17564,23 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
       "WITH EXPRESSION MACROS (<expression> AS <name>[, ...])"
     ]
   },
+  "MANY": {
+    "name": "MANY",
+    "kind": "keyword",
+    "category": "non-reserved",
+    "scope": "keyword.other.clause.hanasql",
+    "platforms": [
+      "XSC",
+      "XSA",
+      "HDI",
+      "CLOUD"
+    ],
+    "description": "Join cardinality: any number of matching rows on this side.",
+    "syntax": [
+      "<table> LEFT OUTER MANY TO ONE JOIN <table> ON <condition>",
+      "WITH ASSOCIATIONS (MANY TO ONE JOIN <table> AS <alias> ON <condition>)"
+    ]
+  },
   "MAP_MERGE_CONCURRENCY": {
     "name": "MAP_MERGE_CONCURRENCY",
     "kind": "hint",
@@ -19934,6 +19985,23 @@ export const SQL_KEYWORDS_MAP: Readonly<Record<string, SqlKeywordEntry>> = {
     "description": "Gives the condition of a join, or the object a statement works on.",
     "syntax": [
       "JOIN <table> ON <condition>"
+    ]
+  },
+  "ONE": {
+    "name": "ONE",
+    "kind": "keyword",
+    "category": "non-reserved",
+    "scope": "keyword.other.clause.hanasql",
+    "platforms": [
+      "XSC",
+      "XSA",
+      "HDI",
+      "CLOUD"
+    ],
+    "description": "Join cardinality: at most one matching row on this side; `EXACT ONE` promises one.",
+    "syntax": [
+      "<table> LEFT OUTER MANY TO ONE JOIN <table> ON <condition>",
+      "WITH ASSOCIATIONS (MANY TO ONE JOIN <table> AS <alias> ON <condition>)"
     ]
   },
   "ONLINE": {
