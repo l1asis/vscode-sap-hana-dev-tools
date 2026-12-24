@@ -1723,7 +1723,7 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
     checkVariableColon(text, opts.variableColon ?? 'sql', diagnostics, callees);
   }
 
-  // HANA-LINT-401 .. 419 (type-rules.md §1 item 3: with `syntax`)
+  // HANA-LINT-401 .. 420 (type-rules.md §1 item 3: with `syntax`)
   if (opts.syntax ?? true) {
     checkReadOnlyWrites(text, diagnostics, callees);
     checkDeclarations(text, diagnostics, callees);

@@ -8,9 +8,11 @@
  * subqueries of the statement (`query-columns.ts`), and the table variables (`table-variable-columns.ts`). Stays silent
  * when one table that may have the name is not known in full.
  *
- * Hands every query to `sql-grouping.ts` for `HANA-LINT-419`, with what its names stand for.
+ * The same walk gives `HANA-LINT-420`: a qualifier that names no table of the query, a position of `ORDER BY` past the
+ * select list, and the numbers of columns of a union and of a view. It hands every query to `sql-grouping.ts` for
+ * `HANA-LINT-419` and the aggregate functions of `HANA-LINT-420`, with what its names stand for.
  *
- * Spec: `docs/specs/diagnostics/type-rules.md` §16. Pure TypeScript, no `vscode` import.
+ * Spec: `docs/specs/diagnostics/type-rules.md` §16, §21. Pure TypeScript, no `vscode` import.
  */
 import { RESERVED } from '../formatter/keywords';
 import type { Token } from '../formatter/tokenizer';
@@ -30,20 +32,26 @@ import {
   SELECT_PREFIX_OP_WORDS,
   SET_OPERATORS,
 } from './keyword-sets';
-import { cteColumns, sourceColumns, sourcesNamed, type CteColumns, type QuerySource, type ResultColumns } from './query-columns';
-import { fromSources, isAlias, isQuery, readCtes, readSelect, readSource } from './query-shape';
+import { cteColumns, queryColumns, sourceColumns, sourcesNamed, type CteColumns, type QueryShape, type QuerySource, type ResultColumns, type SelectShape } from './query-columns';
+import { fromSources, isAlias, isQuery, readCtes, readQuery, readSelect, readSource } from './query-shape';
 import { normalizeNamePart, quoteNamePart } from './schema-index';
 import { closeOf, isName, readName, splitTop, up } from './schema-tokens';
-import { checkGrouping, type ColumnReference } from './sql-grouping';
+import { checkGrouping, misplacedAggregates, readClauses, type ColumnReference } from './sql-grouping';
 import type { Callees, CalleeSource } from './sqlscript-callees';
 import { SqlScriptQueries } from './sqlscript-queries';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
 import type { SqlScriptSymbolTable } from './sqlscript-symbols';
 import { replacementFor } from './sqlscript-type-names';
+import { associationsAt } from './schema-relations';
+import { viewDefinitionAt } from './table-definitions';
 import { namePartDistance } from './typo';
 import type { AnalyzerDiagnostic, CodeFixSuggestion } from './types';
 
 const RULE = 'HANA-LINT-415';
+const SHAPE_RULE = 'HANA-LINT-420';
+
+/** The names that an expression is checked for: columns with their qualifiers, or qualifiers alone. */
+type CheckedNames = 'all' | 'qualifiers' | 'none';
 
 /** The tables that a name in one query may read. */
 interface Scope {
@@ -55,6 +63,20 @@ interface Scope {
   readonly open?: true;
   /** A statement that changes its first table: a name without a qualifier in its subqueries may be a column of it. */
   readonly changes?: true;
+  /** The clauses of the query do not read: its text may hold names of another statement. */
+  readonly unread?: true;
+  /** The tokens of the `FROM` clause that `sources` were read from. */
+  readonly from?: readonly [number, number];
+}
+
+/** A query of a set operation, or the only one. */
+interface Branch {
+  /** Absent when it does not read. */
+  readonly shape?: SelectShape | QueryShape;
+  /** The index of its `SELECT` or `(`. */
+  readonly at: number;
+  /** `UNION` stands before it. */
+  readonly union: boolean;
 }
 
 const NO_CTES: CteColumns = new Map();
@@ -83,11 +105,27 @@ const isKeyword = (w: string): boolean =>
   COLUMN_SLOT_PREV.has(w) ||
   !!SYS_FUNCTIONS.get(w)?.some((f) => f.kind === 'niladic');
 
+const columns = (count: number): string => (count === 1 ? '1 column' : `${count} columns`);
+
+/** The one of `names` that is closest to the written one, when it is alone and stands in `names` once. */
+function closest(written: string, names: readonly string[]): string | undefined {
+  let best: { names: string[]; distance: number } | undefined;
+  for (const name of new Set(names)) {
+    const distance = name.toUpperCase() === written.toUpperCase() ? -1 : namePartDistance(written, name);
+    if (distance === undefined || (best && distance > best.distance)) continue;
+    if (best?.distance === distance) best.names.push(name);
+    else best = { names: [name], distance };
+  }
+  return best?.names.length === 1 && names.filter((n) => n === best.names[0]).length === 1 ? best.names[0] : undefined;
+}
+
 class ColumnNameChecker {
   private readonly code: readonly Token[];
   private readonly callees: Callees;
   private readonly queries: SqlScriptQueries;
   private readonly known = new Map<QuerySource, ResultColumns | undefined>();
+  /** The tables next to each subquery of a `FROM` clause around the current one, which it does not read without `LATERAL`. */
+  private readonly beside: (readonly QuerySource[])[] = [];
 
   constructor(
     private readonly table: SqlScriptSymbolTable,
@@ -111,7 +149,8 @@ class ColumnNameChecker {
     let until = 0;
     for (let k = 0; k < code.length; k++) {
       const t = code[k];
-      if (t.text === '(') depth++;
+      const set = this.startsSet(k);
+      if (t.text === '(' && !set) depth++;
       else if (t.text === ')') depth = Math.max(0, depth - 1);
       else if (t.text === ';') {
         depth = 0;
@@ -119,17 +158,27 @@ class ColumnNameChecker {
       }
       if (k >= until) around = undefined;
       const w = up(t);
-      if (!w || code[k - 1]?.text === '.') continue;
+      if (!set && (!w || code[k - 1]?.text === '.')) continue;
+      if (w === 'VIEW') this.viewColumns(k);
       if (DML_WRITE_KEYWORDS.has(w) && w !== 'INSERT') changes = true;
       const word = depth === 0 ? this.changeAt(k) : '';
       if (word) {
         until = this.statementEnd(k);
         around = this.change(k, until, word);
       }
-      if (!this.startsQuery(k)) continue;
+      if (!set && !this.startsQuery(k)) continue;
       const outer = depth > 0 && changes && up(code[k - 2]) !== 'USING' ? [around ?? openScope(NO_CTES)] : [];
       k = Math.max(k, this.query(k, code.length, outer, NO_CTES) - 1);
     }
+  }
+
+  /** `true` when a query in parentheses starts at `k` that a set operator or an `ORDER BY` follows. */
+  private startsSet(k: number): boolean {
+    const { code } = this;
+    if (code[k].text !== '(' || !/^(?:SELECT|WITH|\()$/.test(up(code[k + 1]) || (code[k + 1]?.text ?? ''))) return false;
+    const close = closeOf(code, k);
+    const after = up(code[close + 1]);
+    return (SET_OPERATORS.has(after) || (after === 'ORDER' && up(code[close + 2]) === 'BY')) && isQuery(code, k + 1, close);
   }
 
   private startsQuery(k: number): boolean {
@@ -167,38 +216,108 @@ class ColumnNameChecker {
       }
       j = read.next;
     }
+    const branches: Branch[] = [];
+    let orderBy: readonly [number, number] | undefined;
+    let union = false;
     for (;;) {
-      if (up(code[j]) === 'SELECT' && j < end) j = this.select(j, end, outer, ctes);
-      else if (code[j]?.text === '(' && j < end) {
+      const at = j;
+      if (up(code[j]) === 'SELECT' && j < end) {
+        const read = this.select(j, end, outer, ctes);
+        branches.push({ ...(read.shape ? { shape: read.shape } : {}), at, union });
+        orderBy = read.orderBy;
+        j = read.next;
+      } else if (code[j]?.text === '(' && j < end) {
         const close = Math.min(closeOf(code, j), end);
         this.query(j + 1, close, outer, ctes);
+        const shape = readQuery(code, j + 1, close);
+        branches.push({ ...(shape ? { shape } : {}), at, union });
         // `( ... ) ORDER BY ...`
         for (j = close + 1; j < end && !SET_OPERATORS.has(up(code[j])) && code[j].text !== ';' && code[j].text !== ')'; j++) {
           if (code[j].text === '(') j = closeOf(code, j);
         }
-      } else return Math.max(j, i + 1);
-      if (j >= end || !SET_OPERATORS.has(up(code[j]))) return Math.min(j, end);
+        orderBy = readClauses(code, { value: { items: [], sources: [] }, list: [at, at], from: [close + 1, close + 1], next: Math.min(j, end) })?.orderBy;
+      } else {
+        this.results(branches, undefined, ctes);
+        return Math.max(j, i + 1);
+      }
+      if (j >= end || !SET_OPERATORS.has(up(code[j]))) {
+        this.results(branches, orderBy, ctes);
+        return Math.min(j, end);
+      }
+      union = up(code[j]) === 'UNION';
       j++;
       if (up(code[j]) === 'ALL' || up(code[j]) === 'DISTINCT') j++;
     }
   }
 
-  /** Checks the `SELECT` at `i`; returns the index of the token after it. */
-  private select(i: number, end: number, outer: readonly Scope[], ctes: CteColumns): number {
+  // ---- numbers of columns (§21.2) ------------------------------------------------------------------------------------
+
+  /** The number of columns that a query returns; `undefined` when it is not known. */
+  private columnCount(shape: SelectShape | QueryShape | undefined, ctes: CteColumns): number | undefined {
+    const result = shape && queryColumns({ branches: [shape] }, ctes, this.queries.read);
+    return result?.complete ? result.columns.length : undefined;
+  }
+
+  /** Checks the queries of a set operation against its first one, and the positions of the `ORDER BY` items `[a, b)` after the last. */
+  private results(branches: readonly Branch[], orderBy: readonly [number, number] | undefined, ctes: CteColumns): void {
+    const { code } = this;
+    if (branches.length === 0 || (branches.length === 1 && !orderBy) || this.isConditional(branches[0].at)) return;
+    const first = this.columnCount(branches[0].shape, ctes);
+    if (first === undefined) return;
+    for (const { shape, at, union } of branches) {
+      const count = union ? this.columnCount(shape, ctes) : undefined;
+      if (count === undefined || count === first) continue;
+      const select = code.findIndex((t, k) => k >= at && up(t) === 'SELECT');
+      const message = `This query returns ${columns(count)}, but the first query of the set operation returns ${first}. The queries of a UNION must return the same number.`;
+      this.shape(code[select], code[select], message);
+    }
+    for (const [s, e] of orderBy ? splitTop(code, ...orderBy) : []) {
+      if (!/^\d+$/.test(code[s].text) || (e - s > 1 && !/^(?:ASC|DESC|NULLS|COLLATE)$/.test(up(code[s + 1])))) continue;
+      const position = Number(code[s].text);
+      if (position < 1 || position > first) this.shape(code[s], code[s], `ORDER BY ${code[s].text} names no column: the query returns ${first}.`);
+    }
+  }
+
+  /** Checks the column list of the view definition that has `VIEW` at `k` against its query. */
+  private viewColumns(k: number): void {
+    const { code } = this;
+    const view = viewDefinitionAt(code, k);
+    if (!view?.columns || associationsAt(code, view.query, view.end) >= 0 || !this.balanced(k, view.end)) return;
+    const count = this.columnCount(readQuery(code, view.query, view.end) ?? undefined, NO_CTES);
+    if (count === undefined || count === view.columns.length) return;
+    const { length } = view.columns;
+    this.shape(view.columns[length > count ? count : 0], view.columns[length - 1], `The column list has ${length === 1 ? '1 name' : `${length} names`}, but the query of the view returns ${columns(count)}.`);
+  }
+
+  private shape(first: Token, last: Token, message: string, severity: 'error' | 'warning' = 'error', fixes: readonly CodeFixSuggestion[] = []): void {
+    this.out.push({ ruleId: SHAPE_RULE, category: 'lint', severity, message, start: first.start, end: last.end, fixes: [...fixes] });
+  }
+
+  private isConditional(k: number): boolean {
+    const routine = this.queries.routineAt(this.code[k].start);
+    return !!routine && this.callees.isConditional(routine);
+  }
+
+  /** Checks the `SELECT` at `i`; returns the index of the token after it, and what it reads when it reads. */
+  private select(i: number, end: number, outer: readonly Scope[], ctes: CteColumns): { next: number; shape?: SelectShape; orderBy?: readonly [number, number] } {
     const { code } = this;
     const read = readSelect(code, i, end);
     const { value, next, list, from } = read;
-    if (!this.balanced(i, next)) return next;
+    if (!this.balanced(i, next)) return { next };
+    const clauses = readClauses(code, read);
     const names = value.items.flatMap((item) => (item.kind === 'column' && item.name !== undefined && item.from?.column !== item.name ? [item.name] : []));
-    const scopes: Scope[] = [from ? { sources: value.sources, ctes, aliases: new Set(names) } : openScope(ctes), ...outer];
-    const routine = this.queries.routineAt(code[i].start);
-    const checked = !!from && !(routine && this.callees.isConditional(routine));
-    this.expression(list[0], list[1], scopes, checked, true);
-    if (!from) return next;
+    const scopes: Scope[] = [from ? { sources: value.sources, ctes, aliases: new Set(names), from, ...(clauses ? {} : { unread: true as const }) } : openScope(ctes), ...outer];
+    const checked = !!from && !this.isConditional(i);
+    this.expression(list[0], list[1], scopes, checked ? 'all' : 'none', true);
+    // `SELECT a, FROM t`: an item is missing
+    const whole = code[list[1] - 1].text !== ',';
+    if (!from) return { next, ...(whole ? { shape: value } : {}) };
+    const setOperation = SET_OPERATORS.has(up(code[next])) || this.followsSetOperator(i);
     if (checked) {
-      const setOperation = SET_OPERATORS.has(up(code[next])) || this.followsSetOperator(i);
       const isOwn = (c: ColumnReference): boolean => this.isOwn(c, scopes);
-      this.out.push(...checkGrouping({ code, text: this.table.text, read, setOperation, isOwn, isKeyword }));
+      if (clauses) this.out.push(...checkGrouping({ code, text: this.table.text, read, clauses, setOperation, isOwn, isKeyword }, outer.length > 0));
+      // `x.*`
+      for (const [s, e] of splitTop(code, ...list)) if (e - s === 3 && code[s + 1].text === '.' && code[s + 2].text === '*' && isName(code[s])) this.unknownQualifier(code[s], scopes);
     }
     this.from(from[0], from[1], scopes, outer, checked);
     // the clauses after `FROM`
@@ -211,10 +330,11 @@ class ColumnNameChecker {
         else if (t === ')' || t === ']') depth--;
         else if (depth === 0 && QUERY_CLAUSES.includes(up(code[stop])) && code[stop - 1].text !== '.' && !isClauseWordColumn(code, stop)) break;
       }
-      this.expression(k + 1, stop, scopes, checked && clause === 'WHERE', false);
+      const qualifiers = clause === 'GROUP' || clause === 'HAVING' || (clause === 'ORDER' && !setOperation);
+      this.expression(k + 1, stop, scopes, !checked ? 'none' : clause === 'WHERE' ? 'all' : qualifiers ? 'qualifiers' : 'none', false);
       k = stop;
     }
-    return next;
+    return { next, ...(whole && clauses ? { shape: value, ...(clauses.orderBy ? { orderBy: clauses.orderBy } : {}) } : {}) };
   }
 
   /** `true` when a set operator stands before the `SELECT` at `i`. */
@@ -231,14 +351,17 @@ class ColumnNameChecker {
       if (t.text === '(') {
         const close = closeOf(code, k);
         const lateral = up(code[k - 1]) === 'LATERAL';
-        if (isQuery(code, k + 1, close)) this.query(k + 1, close, lateral ? scopes : outer, scopes[0].ctes);
-        else if (!lateral && isName(code[k - 1]) && !/^(?:JOIN|FROM)$/.test(up(code[k - 1]))) {
+        if (isQuery(code, k + 1, close)) {
+          this.beside.push(lateral ? [] : scopes[0].sources);
+          this.query(k + 1, close, lateral ? scopes : outer, scopes[0].ctes);
+          this.beside.pop();
+        } else if (!lateral && isName(code[k - 1]) && !/^(?:JOIN|FROM)$/.test(up(code[k - 1]))) {
           // the arguments of a table function, the column list of an alias
-          this.expression(k + 1, close, [openScope(scopes[0].ctes), ...scopes], false, false);
+          this.expression(k + 1, close, [openScope(scopes[0].ctes), ...scopes], 'none', false);
         } else {
           // `(a JOIN b ON ...) AS j`: the condition reads `a` and `b`, which the query does not see
           const named = up(code[close + 1]) === 'AS' || isAlias(code[close + 1]);
-          const inner = named ? [{ sources: fromSources(code, k + 1, close), ctes: scopes[0].ctes, aliases: scopes[0].aliases }, ...outer] : scopes;
+          const inner = named ? [{ sources: fromSources(code, k + 1, close), ctes: scopes[0].ctes, aliases: scopes[0].aliases, ...(scopes[0].unread ? { unread: true as const } : {}) }, ...outer] : scopes;
           this.from(k + 1, close, inner, outer, checked);
         }
         k = close;
@@ -250,10 +373,17 @@ class ColumnNameChecker {
           else if (x === ')' || x === ']') depth--;
           else if (depth === 0 && (x === ',' || (JOIN_STARTERS.includes(up(code[stop])) && code[stop + 1]?.text !== '(' && code[stop - 1].text !== '.'))) break;
         }
-        this.expression(k + 1, stop, scopes, checked, false);
+        this.expression(k + 1, stop, scopes, checked ? 'all' : 'none', false);
+        if (checked && !scopes[0].unread) this.aggregates(k + 1, stop, scopes, 'on');
         k = stop - 1;
       }
     }
+  }
+
+  /** The aggregate functions in the condition `[a, b)` of `ON`, or of the `WHERE` of a statement that changes a table. */
+  private aggregates(a: number, b: number, scopes: readonly Scope[], clause: 'on' | 'change'): void {
+    const isOwn = (c: ColumnReference): boolean => this.isOwn(c, scopes);
+    this.out.push(...misplacedAggregates({ code: this.code, isKeyword, ...(scopes.length > 1 ? { isOwn } : {}) }, [a, b], clause));
   }
 
   // ---- statements that change a table --------------------------------------------------------------------------------
@@ -327,8 +457,7 @@ class ColumnNameChecker {
   private change(k: number, end: number, word: string): Scope | undefined {
     const { code } = this;
     if (!this.balanced(k, end)) return undefined;
-    const routine = this.queries.routineAt(code[k].start);
-    const checked = !(routine && this.callees.isConditional(routine));
+    const checked = !this.isConditional(k);
     switch (word) {
       case 'INSERT':
       case 'UPSERT':
@@ -353,10 +482,11 @@ class ColumnNameChecker {
         const at = up(code[k + 1]) === 'TOP' ? k + 3 : k + 1;
         const set = this.topWord(at, end, 'SET');
         if (set < 0) return undefined;
-        // `UPDATE t FROM <sources> SET ...`: which table a name reads is not settled; `FOR PORTION OF APPLICATION_TIME FROM`
-        for (let j = at; j < set; j++) {
+        // `UPDATE t SET ... FROM <sources>`, `UPDATE t FROM <sources> SET ...`: which table a name reads is not settled;
+        // not `FOR PORTION OF APPLICATION_TIME FROM` and `IS DISTINCT FROM`
+        for (let j = at; j < end; j++) {
           if (code[j].text === '(') j = closeOf(code, j);
-          else if (up(code[j]) === 'FROM' && up(code[j - 1]) !== 'APPLICATION_TIME') return undefined;
+          else if (up(code[j]) === 'FROM' && !/^(?:APPLICATION_TIME|DISTINCT)$/.test(up(code[j - 1])) && code[j - 1].text !== '.') return undefined;
         }
         const target = this.changed(at, set, true);
         if (!target) return undefined;
@@ -385,7 +515,10 @@ class ColumnNameChecker {
         const scope = this.changing(source ? [target.source, source] : [target.source]);
         const branches: number[] = [];
         for (let when = this.topWord(on + 1, end, 'WHEN'); when >= 0; when = this.topWord(when + 1, end, 'WHEN')) branches.push(when);
-        if (checked) this.expression(on + 1, branches[0] ?? end, [scope], true, false, false);
+        if (checked) {
+          this.expression(on + 1, branches[0] ?? end, [scope], 'all', false, false);
+          this.aggregates(on + 1, branches[0] ?? end, [scope], 'on');
+        }
         branches.forEach((when, n) => {
           const stop = branches[n + 1] ?? end;
           const then = this.topWord(when + 1, stop, 'THEN');
@@ -435,7 +568,7 @@ class ColumnNameChecker {
     partition();
     const at = up(code[j]) === 'AS' ? j + 1 : j;
     if (at < end && isAlias(code[at]) && !NO_TARGET_ALIAS.test(up(code[at]))) {
-      source = { ...source, name: normalizeNamePart(code[at].text), written: code[at].text };
+      source = { ...source, name: normalizeNamePart(code[at].text), written: code[at].text, alias: { start: code[at].start, end: code[at].end } };
       j = at + 1;
       partition();
     }
@@ -452,7 +585,7 @@ class ColumnNameChecker {
       // `SET (<query>)`
       if (eq >= e || code[s].text === '(') continue;
       this.assigned(s, eq, scope);
-      if (values) this.expression(eq + 1, e, [scope], true, false, false);
+      if (values) this.expression(eq + 1, e, [scope], 'all', false, false);
     }
   }
 
@@ -478,16 +611,18 @@ class ColumnNameChecker {
     const { code } = this;
     if (!checked || (up(code[where + 1]) === 'CURRENT' && up(code[where + 2]) === 'OF')) return;
     const hint = this.topWord(where + 1, end, 'WITH');
-    this.expression(where + 1, hint >= 0 ? hint : end, [scope], true, false, false);
+    const stop = hint >= 0 ? hint : end;
+    this.expression(where + 1, stop, [scope], 'all', false, false);
+    this.aggregates(where + 1, stop, [scope], 'change');
   }
 
   // ---- names ---------------------------------------------------------------------------------------------------------
 
   /**
-   * The expressions of `[a, b)`: their subqueries, and with `checked` the column names. `list`: they are a select list.
+   * The expressions of `[a, b)`: their subqueries, and the names that `checked` says. `list`: they are a select list.
    * `queries`: the subqueries are checked here; the statements that change a table leave them to `run`.
    */
-  private expression(a: number, b: number, scopes: readonly Scope[], checked: boolean, list: boolean, queries = true): void {
+  private expression(a: number, b: number, scopes: readonly Scope[], checked: CheckedNames, list: boolean, queries = true): void {
     const { code } = this;
     const parens: Paren[] = [];
     for (let k = a; k < b; k++) {
@@ -506,16 +641,21 @@ class ColumnNameChecker {
         continue;
       }
       if (t.text === ',' && top) top.argument++;
-      if (!checked || !isName(t) || code[k - 1]?.text === '.') {
-        if (checked && (t.type === 'var' || (t.text === ':' && code[k + 1]?.type === 'qident'))) k = this.variablePath(k, b, scopes);
+      if (checked === 'none' || !isName(t) || code[k - 1]?.text === '.') {
+        if (checked === 'all' && (t.type === 'var' || (t.text === ':' && code[k + 1]?.type === 'qident'))) k = this.variablePath(k, b, scopes);
         continue;
       }
       let last = k;
       while (last + 2 < b && code[last + 1].text === '.' && isName(code[last + 2])) last += 2;
       if (isColumnName(code, [k, last], [a, b], top, list && parens.length === 0, isKeyword)) {
         const parts = (last - k) / 2 + 1;
-        if (parts === 1) this.bare(code[k], scopes);
-        else if (parts === 2) this.qualified(normalizeNamePart(code[k].text), code[last], scopes, false);
+        if (parts === 1 && checked === 'all') this.bare(code[k], scopes);
+        else if (parts === 2) {
+          const known = checked === 'all' ? this.qualified(normalizeNamePart(code[k].text), code[last], scopes, false) : this.isQualifier(normalizeNamePart(code[k].text), scopes);
+          // `f(s.t)`: the argument may be a table
+          const table = top?.tables && /^[(,]$/.test(code[k - 1].text) && /^[),]$/.test(code[last + 1]?.text ?? '');
+          if (!known && !table) this.unknownQualifier(code[k], scopes);
+        }
       }
       k = last;
     }
@@ -557,10 +697,17 @@ class ColumnNameChecker {
     return this.known.get(source);
   }
 
-  /** The column `name` of the table that `qualifier` names, in the innermost query that has one. */
-  private qualified(qualifier: string, name: Token, scopes: readonly Scope[], variable: boolean): void {
+  /** `true` when `qualifier` names a table of one of `scopes`, or may name one. */
+  private isQualifier(qualifier: string, scopes: readonly Scope[]): boolean {
+    return scopes.some((s) => s.open || s.sources.some((x) => x.name === undefined && !x.query) || sourcesNamed(s.sources, qualifier).length > 0);
+  }
+
+  /**
+   * The column `name` of the table that `qualifier` names, in the innermost query that has one; `false` when none has.
+   */
+  private qualified(qualifier: string, name: Token, scopes: readonly Scope[], variable: boolean): boolean {
     const column = normalizeNamePart(name.text);
-    if (column.startsWith('$')) return;
+    if (column.startsWith('$')) return true;
     for (const scope of scopes) {
       const named = sourcesNamed(scope.sources, qualifier);
       // `:lt.c` names the variable itself, not a table of that name
@@ -569,8 +716,57 @@ class ColumnNameChecker {
       if (sources.length === 0 && !scope.open && scope.sources.every((s) => s.name !== undefined || s.query)) continue;
       const result = sources.length === 1 ? this.columnsOf(sources[0], scope) : undefined;
       if (result && !result.columns.some((c) => c.name === column)) this.report(name, column, [{ source: sources[0], result }]);
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Reports the qualifier `name` when no table of `scopes` has the name (§21.2). `name.c` may still be a path through an
+   * association, or into a document when the query reads one collection.
+   */
+  private unknownQualifier(name: Token, scopes: readonly Scope[]): void {
+    const qualifier = normalizeNamePart(name.text);
+    if (qualifier.startsWith('$') || this.queries.isVariableName(qualifier) || scopes.some((s) => s.unread || this.standsInFrom(qualifier, s)) || this.isQualifier(qualifier, scopes)) return;
+    let known = true;
+    for (const scope of scopes) {
+      for (const source of scope.sources) {
+        const starts = this.startsPath(source, qualifier, scope);
+        if (starts || (starts === undefined && scope.sources.length === 1 && !source.alias && !source.query)) return;
+        known &&= starts === false;
+      }
+    }
+    const severity = known ? 'error' : 'warning';
+    const shown = quoteNamePart(qualifier);
+    if (this.beside.some((sources) => sourcesNamed(sources, qualifier).length > 0)) {
+      this.shape(name, name, `${shown} stands next to this subquery in the FROM clause. A subquery reads the tables next to it only after LATERAL.`, severity);
       return;
     }
+    const names = scopes.flatMap((s) => s.sources.flatMap((x) => (x.name !== undefined ? [x.name] : [])));
+    const { text, fixes } = this.suggestion(name, qualifier, closest(qualifier, names));
+    this.shape(name, name, `No table of this ${scopes[0].changes ? 'statement' : 'query'} is called ${shown}.${text}`, severity, fixes);
+  }
+
+  /**
+   * `true` when the `FROM` clause of `scope` holds `name` as a word of its own: it may be the alias of a table that is
+   * not read (`FROM c UNNEST $."items" AS "i"`, `FROM a JION b`).
+   */
+  private standsInFrom(name: string, { from }: Scope): boolean {
+    const { code } = this;
+    if (!from) return false;
+    for (let k = from[0]; k < from[1]; k++) {
+      if (code[k].text === '(') k = closeOf(code, k);
+      else if (isName(code[k]) && code[k + 1]?.text !== '.' && code[k - 1].text !== '.' && normalizeNamePart(code[k].text) === name) return true;
+    }
+    return false;
+  }
+
+  /** `true` when `<name>.<part>` may be a path that starts at `source`, `false` when it is certain that it is none. */
+  private startsPath(source: QuerySource, name: string, scope: Scope): boolean | undefined {
+    if (source.variable !== undefined) return false;
+    const result = sourceColumns(source, scope.ctes, this.queries.read);
+    const starts = result?.columns.some((c) => c.name === name || c.name.startsWith(`${name}.`) || c.origin?.object.relations?.some((r) => r.name === name));
+    return starts || (result?.complete ? false : undefined);
   }
 
   /** A name without a qualifier, which may be a column of any table of the query or of those around it. */
@@ -610,39 +806,29 @@ class ColumnNameChecker {
   private report(name: Token, column: string, read: readonly { source: QuerySource; result: ResultColumns }[], statement?: true): void {
     const who = read.length === 1 ? this.label(read[0].source) : `No table of this ${statement ? 'statement' : 'query'}`;
     const verb = read.length === 1 ? 'has no' : 'has a';
-    const close = this.closest(column, read.map((r) => r.result));
-    const sameLetters = close !== undefined && close.toUpperCase() === column.toUpperCase();
-    const why = !sameLetters ? '' : name.type === 'word' ? ' An unquoted name is stored in upper case.' : ' Names in another letter case are different names.';
-    const fixes: CodeFixSuggestion[] = [];
-    let hint = '';
-    if (close !== undefined) {
-      const text = replacementFor(name, close);
-      hint = ` Did you mean ${text}?`;
-      fixes.push({ title: `Replace '${name.text}' with '${text}'`, kind: 'quickfix', isPreferred: true, edits: [{ start: name.start, end: name.end, newText: text }] });
-    }
+    const { text, fixes } = this.suggestion(name, column, closest(column, read.flatMap((r) => r.result.columns.map((c) => c.name))));
     this.out.push({
       ruleId: RULE,
       category: 'lint',
       severity: 'error',
-      message: `${who} ${verb} column ${quoteNamePart(column)}.${why}${hint}`,
+      message: `${who} ${verb} column ${quoteNamePart(column)}.${text}`,
       start: name.start,
       end: name.end,
       fixes,
     });
   }
 
-  /** The column closest to the written one, when it is one column alone and one table has it. */
-  private closest(column: string, results: readonly ResultColumns[]): string | undefined {
-    const count = new Map<string, number>();
-    for (const r of results) for (const c of r.columns) count.set(c.name, (count.get(c.name) ?? 0) + 1);
-    let best: { names: string[]; distance: number } | undefined;
-    for (const name of count.keys()) {
-      const distance = name.toUpperCase() === column.toUpperCase() ? -1 : namePartDistance(column, name);
-      if (distance === undefined || (best && distance > best.distance)) continue;
-      if (best?.distance === distance) best.names.push(name);
-      else best = { names: [name], distance };
-    }
-    return best?.names.length === 1 && count.get(best.names[0]) === 1 ? best.names[0] : undefined;
+  /** The end of a message about the name `written`, stored as `name`, for which `close` may be meant, and its QuickFix. */
+  private suggestion(written: Token, name: string, close: string | undefined): { readonly text: string; readonly fixes: CodeFixSuggestion[] } {
+    if (close === undefined) return { text: '', fixes: [] };
+    const sameLetters = close.toUpperCase() === name.toUpperCase();
+    const why = !sameLetters ? '' : written.type === 'word' ? ' An unquoted name is stored in upper case.' : ' Names in another letter case are different names.';
+    const newText = replacementFor(written, close);
+    const edits = [{ start: written.start, end: written.end, newText }];
+    return {
+      text: `${why} Did you mean ${newText}?`,
+      fixes: [{ title: `Replace '${written.text}' with '${newText}'`, kind: 'quickfix', isPreferred: true, edits }],
+    };
   }
 
   /** How a message names an item of a `FROM` clause. */
@@ -657,7 +843,7 @@ class ColumnNameChecker {
 }
 
 /**
- * Adds the `HANA-LINT-415` and `HANA-LINT-419` findings of `text` to `out` (type-rules.md §16, §20). `source`: the workspace schema index, for
+ * Adds the `HANA-LINT-415`, `HANA-LINT-419` and `HANA-LINT-420` findings of `text` to `out` (type-rules.md §16, §20, §21). `source`: the workspace schema index, for
  * the tables, views and table functions of other files (§6.4).
  */
 export function checkColumnNames(text: string, out: AnalyzerDiagnostic[], source?: CalleeSource): void {
