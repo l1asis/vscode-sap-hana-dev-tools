@@ -89,6 +89,8 @@ interface Level {
   cases: number;
   /** The arguments of a hierarchy function: `SOURCE` takes a table reference. */
   hierarchy?: true;
+  /** One association of `WITH ASSOCIATIONS (...)`: a `,` starts the next one, not a table reference. */
+  associations?: true;
 }
 
 /** Made for every parenthesis: a plain literal, since a spread is several times slower. */
@@ -169,7 +171,7 @@ class NameReader {
         if (this.levels.length > 1) this.levels.pop();
         const top = this.top();
         if (top.clause === 'from' && !top.item) top.itemEnd = k;
-      } else if (t.text === ',') this.comma();
+      } else if (t.text === ',') this.comma(k);
       else if (isName(t) && !this.isVariable(k)) k = this.name(k);
       else if (this.top().item) {
         this.top().item = false;
@@ -211,9 +213,12 @@ class NameReader {
     return t.type === 'var' || (t.text === ':' && this.code[k + 1]?.type === 'qident' && this.code[k + 1].start === t.end);
   }
 
-  private comma(): void {
+  private comma(k: number): void {
     const top = this.top();
-    if (top.paren) top.paren.argument++;
+    if (top.associations) {
+      this.levels.pop();
+      this.association(k + 1);
+    } else if (top.paren) top.paren.argument++;
     else if (top.cases === 0 && (top.clause === 'from' || top.clause === 'on')) this.item(top, 'from');
     else if (top.clause === 'with') top.item = true;
   }
@@ -269,6 +274,11 @@ class NameReader {
       this.levels.push(level('list'));
       return;
     }
+    // not the `WITH` query `associations (a) AS (...)`
+    if (prev === 'ASSOCIATIONS' && up(code[k - 2]) === 'WITH' && k !== this.listAt) {
+      this.association(k + 1);
+      return;
+    }
     const next = up(code[k + 1]);
     const inHierarchy = HIERARCHY_CLAUSE_FUNCTIONS.has(prev);
     if (top.item) {
@@ -287,6 +297,22 @@ class NameReader {
     else if (top.clause === 'other' && SYS_FUNCTIONS.has(prev) && !TYPES.has(prev) && !inHierarchy) this.levels.push(level('expression', openParen(code, k, 0, isKeyword)));
     else this.levels.push(level('other'));
     if (inHierarchy) this.top().hierarchy = true;
+  }
+
+  /**
+   * Opens the level of the association at `k`: `[<cardinality>] JOIN <target> ...`, whose `JOIN` starts a table reference,
+   * or `[[<schema>.]<table>.]<association> [AS <alias>]`, an association that the view passes on.
+   */
+  private association(k: number): void {
+    const { code } = this;
+    this.levels.push({ ...level('other'), associations: true });
+    if (!isName(code[k]) || up(code[k]) === 'JOIN' || (/^(?:MANY|ONE)$/.test(up(code[k])) && up(code[k + 1]) === 'TO')) return;
+    const last = this.pathEnd(k);
+    const next = code[last + 1];
+    // a word that no association ends after: a statement that is still being typed
+    if (next && !/^[,)]$/.test(next.text) && up(next) !== 'AS') return;
+    for (let i = k; i <= last; i += 2) this.mark(i, 'column');
+    if (up(next) === 'AS') this.mark(last + 2, 'alias');
   }
 
   /** The call of the function at `i` takes clauses rather than arguments, or it is no call. */
