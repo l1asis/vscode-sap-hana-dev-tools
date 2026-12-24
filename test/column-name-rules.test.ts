@@ -284,6 +284,7 @@ test('statements that change a table: no findings', () => {
     // UPDATE ... FROM, and the branches of MERGE but for the columns of the changed table
     'UPDATE o FROM "app::orders" AS o, stock AS s SET o.x = s.y WHERE o.z = s.id;',
     'UPDATE "app::orders" o FROM stock s SET o.x = s.y;',
+    'UPDATE stock SET quantity = amount FROM stock, "app::orders" AS o WHERE stock.id = item_id;',
     'MERGE INTO stock s USING "app::items" i ON s.id = i.id WHEN MATCHED AND i.x = 1 THEN UPDATE SET quantity = i.y WHEN NOT MATCHED AND z = 1 THEN INSERT VALUES (i.w, 1);',
     // parts that are not read
     'UPDATE stock SET quantity = 1 WHERE CURRENT OF c;',
