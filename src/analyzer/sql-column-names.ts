@@ -8,6 +8,8 @@
  * subqueries of the statement (`query-columns.ts`), and the table variables (`table-variable-columns.ts`). Stays silent
  * when one table that may have the name is not known in full.
  *
+ * Hands every query to `sql-grouping.ts` for `HANA-LINT-419`, with what its names stand for.
+ *
  * Spec: `docs/specs/diagnostics/type-rules.md` §16. Pure TypeScript, no `vscode` import.
  */
 import { RESERVED } from '../formatter/keywords';
@@ -32,6 +34,7 @@ import { cteColumns, sourceColumns, sourcesNamed, type CteColumns, type QuerySou
 import { fromSources, isAlias, isQuery, readCtes, readSelect, readSource } from './query-shape';
 import { normalizeNamePart, quoteNamePart } from './schema-index';
 import { closeOf, isName, readName, splitTop, up } from './schema-tokens';
+import { checkGrouping, type ColumnReference } from './sql-grouping';
 import type { Callees, CalleeSource } from './sqlscript-callees';
 import { SqlScriptQueries } from './sqlscript-queries';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
@@ -183,7 +186,8 @@ class ColumnNameChecker {
   /** Checks the `SELECT` at `i`; returns the index of the token after it. */
   private select(i: number, end: number, outer: readonly Scope[], ctes: CteColumns): number {
     const { code } = this;
-    const { value, next, list, from } = readSelect(code, i, end);
+    const read = readSelect(code, i, end);
+    const { value, next, list, from } = read;
     if (!this.balanced(i, next)) return next;
     const names = value.items.flatMap((item) => (item.kind === 'column' && item.name !== undefined && item.from?.column !== item.name ? [item.name] : []));
     const scopes: Scope[] = [from ? { sources: value.sources, ctes, aliases: new Set(names) } : openScope(ctes), ...outer];
@@ -191,6 +195,11 @@ class ColumnNameChecker {
     const checked = !!from && !(routine && this.callees.isConditional(routine));
     this.expression(list[0], list[1], scopes, checked, true);
     if (!from) return next;
+    if (checked) {
+      const setOperation = SET_OPERATORS.has(up(code[next])) || this.followsSetOperator(i);
+      const isOwn = (c: ColumnReference): boolean => this.isOwn(c, scopes);
+      this.out.push(...checkGrouping({ code, text: this.table.text, read, setOperation, isOwn, isKeyword }));
+    }
     this.from(from[0], from[1], scopes, outer, checked);
     // the clauses after `FROM`
     for (let k = from[1]; k < next; ) {
@@ -206,6 +215,12 @@ class ColumnNameChecker {
       k = stop;
     }
     return next;
+  }
+
+  /** `true` when a set operator stands before the `SELECT` at `i`. */
+  private followsSetOperator(i: number): boolean {
+    const before = up(this.code[i - 1]);
+    return SET_OPERATORS.has(before === 'ALL' || before === 'DISTINCT' ? up(this.code[i - 2]) : before);
   }
 
   /** The `FROM` clause `[a, b)`: the `ON` conditions of its joins and the subqueries in it. */
@@ -574,6 +589,22 @@ class ColumnNameChecker {
     if (read.length > 0) this.report(name, column, read, scopes[0].changes);
   }
 
+  /** `true` when `reference` is certain to be a column of the first of `scopes`, not of a query around it or a variable. */
+  private isOwn({ name, qualifier, variable }: ColumnReference, scopes: readonly Scope[]): boolean {
+    const column = normalizeNamePart(name.text);
+    if (column.startsWith('$')) return false;
+    const [scope, ...outer] = scopes;
+    if (qualifier !== undefined) {
+      const sources = sourcesNamed(scope.sources, qualifier).filter((s) => !variable || s.variable !== undefined);
+      if (sources.length !== 1) return false;
+      const result = this.columnsOf(sources[0], scope);
+      return !result || result.columns.some((c) => c.name === column);
+    }
+    if (this.queries.mayBeVariable(name) || scope.sources.some((s) => s.name === column)) return false;
+    const results = scope.sources.map((s) => this.columnsOf(s, scope));
+    return results.some((r) => r?.columns.some((c) => c.name === column)) || (outer.length === 0 && results.some((r) => !r));
+  }
+
   // ---- findings ------------------------------------------------------------------------------------------------------
 
   private report(name: Token, column: string, read: readonly { source: QuerySource; result: ResultColumns }[], statement?: true): void {
@@ -626,7 +657,7 @@ class ColumnNameChecker {
 }
 
 /**
- * Adds the `HANA-LINT-415` findings of `text` to `out` (type-rules.md §16). `source`: the workspace schema index, for
+ * Adds the `HANA-LINT-415` and `HANA-LINT-419` findings of `text` to `out` (type-rules.md §16, §20). `source`: the workspace schema index, for
  * the tables, views and table functions of other files (§6.4).
  */
 export function checkColumnNames(text: string, out: AnalyzerDiagnostic[], source?: CalleeSource): void {

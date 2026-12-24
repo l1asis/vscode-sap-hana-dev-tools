@@ -295,6 +295,7 @@ When you change a rule's behavior, update the row in the same PR. Rows are group
 | [`given-twice.sql`](types/given-twice.sql) | `HANA-LINT-418` | warning | — |
 | [`LOCKER_SLOTS.hdbtable`](types/LOCKER_SLOTS.hdbtable) | `HANA-LINT-418` | error | — |
 | [`LOCKER_SLOTS.hdbtable`](types/LOCKER_SLOTS.hdbtable) | `HANA-MIG-001` | information | `Convert Classic .hdbtable to HDI DDL syntax` |
+| [`ungrouped.sql`](types/ungrouped.sql) | `HANA-LINT-419` | error | `Add 'p.weight_g' to GROUP BY`<br>`Add 'p.shelf' to GROUP BY`<br>`Add 'station' to GROUP BY` |
 | [`PICK_LOG.hdbtable`](types/PICK_LOG.hdbtable) | — | — | — |
 | [`PICKUP_TIME.hdbfunction`](types/PICKUP_TIME.hdbfunction) | — | — | — |
 | [`PICKUP_SLOTS.hdbfunction`](types/PICKUP_SLOTS.hdbfunction) | — | — | — |
