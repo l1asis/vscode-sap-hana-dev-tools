@@ -297,7 +297,9 @@ class GraphPanel {
     try {
       const document = await vscode.workspace.openTextDocument(this.uri);
       const { graph, details } = this.graphOf(document).shown;
-      const target = [...graph.parts, ...graph.lines, ...Object.values(details.parts).flatMap((sections) => sections.flatMap((s) => s.entries))].find((x) => x.id === id);
+      const entries = Object.values(details.parts).flatMap((sections) => sections.flatMap((s) => s.entries));
+      const uses = Object.values(details.columns).flatMap((c) => c.uses);
+      const target = [...graph.parts, ...graph.lines, ...entries, ...uses].find((x) => x.id === id);
       // a faded graph can show a part that the text no longer has
       if (!target) return;
       const editor = await vscode.window.showTextDocument(document, { viewColumn: this.editorColumn(), preserveFocus: preview, preview: false });

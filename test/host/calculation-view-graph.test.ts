@@ -27,6 +27,7 @@ const TEXT = `<?xml version="1.0" encoding="UTF-8"?>
     <calculationView xsi:type="Calculation:ProjectionView" id="boats_afloat">
       <viewAttributes><viewAttribute id="NAME"/></viewAttributes>
       <input node="#BOATS"/>
+      <filter>&quot;AFLOAT&quot; = 1</filter>
     </calculationView>
   </calculationViews>
   <logicalModel id="boats_afloat"/>
@@ -102,6 +103,12 @@ test('calculation view graph: opens beside the file, shares its selection, and f
     await graphMessage(uri, { type: 'open', id: column, preview: true });
     assert.equal(selected(), '<viewAttribute id="NAME"/>');
     assert.deepEqual(lastGraph().details.columns[column].reads, [{ column: 'source:BOATS/column:NAME', lines: [line.id] }]);
+    // the column of the data source has the filter that uses it, which is an entry too
+    const [use] = lastGraph().details.columns['source:BOATS/column:AFLOAT'].uses;
+    assert.deepEqual([use.label, use.detail, use.lines], ['Filter', 'in boats_afloat', [line.id]]);
+    await graphMessage(uri, { type: 'open', id: use.id, preview: true });
+    assert.equal(selected(), '<filter>&quot;AFLOAT&quot; = 1</filter>');
+    await graphMessage(uri, { type: 'open', id: column, preview: true });
     // one the text does not have changes nothing
     await graphMessage(uri, { type: 'open', id: 'node:GONE', preview: false });
     assert.equal(selected(), '<viewAttribute id="NAME"/>');

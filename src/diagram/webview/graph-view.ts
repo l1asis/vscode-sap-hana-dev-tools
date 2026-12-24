@@ -8,7 +8,7 @@ import type { CalculationViewDetails, DetailEntry } from '../calculation-view-de
 import type { CalculationViewGraph, GraphFinding, GraphLine, GraphPart } from '../calculation-view-graph';
 import type { FromGraphView, ToGraphView } from '../graph-protocol';
 import type { LayoutInput, LayoutModule, LayoutResult, Point, ViewTransform } from '../layout';
-import type { Lineage } from '../lineage';
+import type { Lineage, LineageDirection } from '../lineage';
 
 (() => {
   /** What survives the webview being hidden and shown again. */
@@ -21,6 +21,8 @@ import type { Lineage } from '../lineage';
     /** The part in the details, and the column whose lineage shows. */
     readonly shown?: string;
     readonly traced?: string;
+    /** The lineage goes up: what uses the column (§10.4). */
+    readonly up?: boolean;
   }
   interface Box {
     readonly part: GraphPart;
@@ -60,6 +62,7 @@ import type { Lineage } from '../lineage';
   const lineageTitle = $<HTMLElement>('lineage-title');
   const lineageSummary = $<HTMLElement>('lineage-summary');
   const lineagePath = $<HTMLDivElement>('lineage-path');
+  const directions = $<HTMLElement>('lineage-directions');
 
   const saved = vscode.getState() ?? {};
   let view: ViewTransform = saved.view ?? { x: 0, y: 0, k: 1 };
@@ -78,11 +81,13 @@ import type { Lineage } from '../lineage';
   /** The column whose lineage shows, and its path (§10). */
   let tracedId = saved.traced;
   let lineage: Lineage | undefined;
+  /** The direction that the user chose. */
+  let chosen: LineageDirection = saved.up ? 'up' : 'down';
   /** The box to bring into view after the next layout. */
   let revealNext: string | undefined;
 
   const saveState = (): void =>
-    vscode.setState({ view, moved, ...(panelOpen ? {} : { hidden: true }), ...(shownId !== undefined ? { shown: shownId } : {}), ...(tracedId !== undefined ? { traced: tracedId } : {}) });
+    vscode.setState({ view, moved, ...(panelOpen ? {} : { hidden: true }), ...(shownId !== undefined ? { shown: shownId } : {}), ...(tracedId !== undefined ? { traced: tracedId } : {}), ...(chosen === 'up' ? { up: true } : {}) });
   const post = (m: FromGraphView): void => vscode.postMessage(m);
   const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -221,13 +226,18 @@ import type { Lineage } from '../lineage';
     el('path', { class: 'edge-line', d, 'marker-end': `url(#${line.dimension ? 'end-dimension' : 'end-read'})` }, g);
   }
 
+  const partKind = (id: string): GraphPart['kind'] | undefined => graph?.parts.find((p) => p.id === id)?.kind;
+  /** The direction that shows: a column of a data source comes from nothing in the file. */
+  const directionOf = (id: string): LineageDirection => (partKind(details.columns[id]?.part) === 'source' ? 'up' : chosen);
+  const lineageName = (id: string): string => `${directionOf(id) === 'up' ? 'Uses' : 'Lineage'} of ${details.columns[id].name}`;
+
   /** The parts that the path of the lineage touches: also one that it ends in without a column (§10.1). */
   const onPath = (): ReadonlySet<string> => new Set([...(lineage?.parts.map((p) => p.part) ?? []), ...(graph?.lines.filter((l) => lineage?.lines.includes(l.id)).flatMap((l) => [l.from, l.to]) ?? [])]);
 
   function drawBox({ part, width, findings, mark }: Box, center: Point, traced: boolean): void {
     // the columns of the path take the place of the detail
     const columns = lineage?.parts.find((p) => p.part === part.id)?.columns.map((c) => details.columns[c].name).join(', ');
-    const path = columns && `Lineage of ${details.columns[tracedId!].name}: ${columns}`;
+    const path = columns && `${lineageName(tracedId!)}: ${columns}`;
     const g = el(
       'g',
       { class: `node kind-${part.kind}${traced ? ' traced' : ''}`, transform: `translate(${center.x - width / 2},${center.y - HEIGHT / 2})`, tabindex: 0, role: 'group', 'data-id': part.id },
@@ -310,8 +320,8 @@ import type { Lineage } from '../lineage';
   };
   const focus = (e: Element | null | undefined): void => (e as HTMLElement | null | undefined)?.focus({ preventScroll: true });
 
-  function drawEntry({ id, label, detail, code, problem }: Pick<DetailEntry, 'id' | 'label' | 'detail' | 'code' | 'problem'>, parent: Element): void {
-    const row = html('button', 'entry', html('li', '', parent));
+  function drawEntry({ id, label, detail, code, problem }: Pick<DetailEntry, 'id' | 'label' | 'detail' | 'code' | 'problem'>, parent: Element, cls = 'entry'): void {
+    const row = html('button', cls, html('li', '', parent));
     row.setAttribute('type', 'button');
     row.setAttribute('data-entry', id);
     row.setAttribute('tabindex', '-1');
@@ -380,28 +390,45 @@ import type { Lineage } from '../lineage';
     saveState();
   }
 
-  /** Follows the column `id` down to its sources, or closes the lineage (§10). The caller draws the graph again. */
+  /** How many columns of data sources a path down ends in (§10.4). */
+  function sourcesOf({ parts }: Lineage): string {
+    // a column that the object of its data source does not have is an end (§9.4)
+    const found = parts.filter((p) => partKind(p.part) === 'source').map((p) => p.columns.filter((c) => details.columns[c].ends.length === 0).length);
+    const columns = found.reduce((n, m) => n + m, 0);
+    return columns > 0 ? `From ${plural(columns, 'column')} of ${plural(found.filter((n) => n > 0).length, 'data source')}` : 'From no column of a data source';
+  }
+  /** How many output columns a path up from `id` leads to, and the other uses on it (§10.4). */
+  function usesOf({ parts }: Lineage, id: string): string {
+    const isOutput = (c: string): boolean => partKind(details.columns[c].part) === 'semantics';
+    const made = parts.flatMap((p) => p.columns).filter((c) => c !== id && isOutput(c)).length;
+    const all = Object.keys(details.columns).filter(isOutput).length;
+    const others = parts.flatMap((p) => p.columns).reduce((n, c) => n + details.columns[c].uses.length, 0);
+    const which = isOutput(id) ? `${made || 'No'} other output column${made > 1 ? 's' : ''}` : made > 0 ? `${made} of ${plural(all, 'output column')}` : 'No output column';
+    return `${which} ${made > 1 ? 'are' : 'is'} made from it${others > 0 ? ` \u00b7 ${plural(others, 'other use')}` : ''}`;
+  }
+
+  /** Follows the column `id` in the direction that shows for it, or closes the lineage (§10). The caller draws the graph again. */
   function follow(id: string | undefined): void {
     const closing = focusedRow('#lineage');
-    lineage = id === undefined ? undefined : layoutModule?.traceColumn(details.columns, id);
+    const up = id !== undefined && directionOf(id) === 'up';
+    lineage = id === undefined ? undefined : layoutModule?.traceColumn(details.columns, id, up ? 'up' : 'down');
     tracedId = lineage && id;
     lineageBox.hidden = !lineage;
     lineagePath.replaceChildren();
-    if (lineage) {
-      const kindOf = new Map(graph!.parts.map((p) => [p.id, p]));
-      // a column that the object of its data source does not have is an end (§9.4)
-      const found = lineage.parts.filter((p) => kindOf.get(p.part)?.kind === 'source').map((p) => p.columns.filter((c) => details.columns[c].ends.length === 0).length);
-      const sources = found.filter((n) => n > 0).length;
-      const columns = found.reduce((n, m) => n + m, 0);
-      lineageTitle.textContent = `Lineage of ${details.columns[tracedId!].name}`;
-      lineageSummary.textContent = columns > 0 ? `From ${plural(columns, 'column')} of ${plural(sources, 'data source')}` : 'From no column of a data source';
+    if (lineage && id !== undefined) {
+      directions.hidden = partKind(details.columns[id].part) === 'source';
+      $('lineage-down').setAttribute('aria-pressed', String(!up));
+      $('lineage-up').setAttribute('aria-pressed', String(up));
+      lineageTitle.textContent = lineageName(id);
+      lineageSummary.textContent = up ? usesOf(lineage, id) : sourcesOf(lineage);
       for (const { part, columns: ids } of lineage.parts) {
-        html('h3', '', lineagePath, kindOf.get(part)?.label);
+        html('h3', '', lineagePath, graph?.parts.find((p) => p.id === part)?.label);
         const list = html('ul', '', lineagePath);
         for (const c of ids) {
-          const { name, code, ends } = details.columns[c];
+          const { name, code, ends, uses } = details.columns[c];
           drawEntry({ id: c, label: name, ...(code !== undefined ? { code } : {}) }, list);
-          for (const { text: reason, problem } of ends) html('li', problem ? 'end entry-problem' : 'end', list, problem ? `! ${reason}` : reason);
+          if (up) for (const use of uses) drawEntry(use, list, 'entry use');
+          else for (const { text: reason, problem } of ends) html('li', problem ? 'end entry-problem' : 'end', list, problem ? `! ${reason}` : reason);
         }
       }
       if (lineage.cycle) html('p', 'end entry-problem', lineagePath, '! The path comes back to itself.');
@@ -418,12 +445,21 @@ import type { Lineage } from '../lineage';
     // the lineage takes room from the details
     if (id !== undefined) rowOf(id)?.scrollIntoView({ block: 'nearest' });
   }
+  /** Shows the lineage in the other direction, also for the columns that are selected next. */
+  function turn(to: LineageDirection): void {
+    if (to === chosen) return;
+    chosen = to;
+    follow(tracedId);
+    lineageBox.scrollTop = 0;
+    if (layout?.seq === seq) drawGraph();
+  }
+  $('lineage-down').addEventListener('click', () => turn('down'));
+  $('lineage-up').addEventListener('click', () => turn('up'));
 
-  /** Selects the element of an entry; one of the details that is a column of a node also shows its lineage. */
+  /** Selects the element of an entry; one of the details that is a column also shows its lineage. */
   function openEntry(row: Element, preview: boolean): void {
     const id = row.getAttribute('data-entry')!;
-    const column = Object.hasOwn(details.columns, id) ? details.columns[id] : undefined;
-    if (column && row.closest('#details') && graph?.parts.find((p) => p.id === column.part)?.kind !== 'source') trace(id);
+    if (Object.hasOwn(details.columns, id) && row.closest('#details')) trace(id);
     post({ type: 'open', id, preview });
   }
 

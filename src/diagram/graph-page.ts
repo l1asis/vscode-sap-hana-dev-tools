@@ -43,12 +43,16 @@ ${pageHead(options, 'Calculation View Graph', ['resources/diagram/diagram.css', 
       <h2 id="lineage-title"></h2>
       ${iconButton('lineage-close', 'close', 'Close the lineage', 'Close the lineage (Escape)')}
     </div>
+    <div id="lineage-directions" class="toolbar" role="group" aria-label="Direction">
+      <button id="lineage-down" class="mode" aria-pressed="true" title="Show the columns that this column is made from">Comes from</button>
+      <button id="lineage-up" class="mode" aria-pressed="false" title="Show the columns that are made from this column, and what else uses it">Used by</button>
+    </div>
     <p id="lineage-summary" class="about" aria-live="polite"></p>
     <div id="lineage-path"></div>
   </section>
 </aside>
 </div>
-<p id="help" class="visually-hidden">Data runs from the data sources at the bottom up to the semantics node. Arrow keys move between nodes. Space selects the XML element of a node in the text editor and leaves the focus here, Enter selects it and moves the focus there. D goes to the details of a node, where the arrow keys move between the entries, and Space or Enter on a column also shows its lineage. Escape closes the lineage and then goes back to the graph. Plus and minus zoom, 0 fits the graph.</p>
+<p id="help" class="visually-hidden">Data runs from the data sources at the bottom up to the semantics node. Arrow keys move between nodes. Space selects the XML element of a node in the text editor and leaves the focus here, Enter selects it and moves the focus there. D goes to the details of a node, where the arrow keys move between the entries, and Space or Enter on a column also shows its lineage: the columns that it comes from, or, with the button Used by and for a column of a data source, the columns that are made from it. Escape closes the lineage and then goes back to the graph. Plus and minus zoom, 0 fits the graph.</p>
 <script nonce="${n}">var exports = {};</script>
 <script nonce="${n}" src="${layout}"></script>
 <script nonce="${n}" src="${resource(GRAPH_VIEW_PATH)}"></script>

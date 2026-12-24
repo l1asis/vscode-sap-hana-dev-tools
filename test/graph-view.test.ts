@@ -78,7 +78,7 @@ async function openPage(options: { state?: unknown; bundle?: boolean } = {}): Pr
     }
     return e;
   };
-  for (const [id, parent] of [['svg', 'canvas'], ['viewport', 'svg'], ['edges', 'viewport'], ['nodes', 'viewport'], ['details', 'side'], ['lineage', 'side'], ['lineage-close', 'lineage'], ['lineage-path', 'lineage']]) byId(parent).appendChild(byId(id));
+  for (const [id, parent] of [['svg', 'canvas'], ['viewport', 'svg'], ['edges', 'viewport'], ['nodes', 'viewport'], ['details', 'side'], ['lineage', 'side'], ['lineage-close', 'lineage'], ['lineage-directions', 'lineage'], ['lineage-down', 'lineage-directions'], ['lineage-up', 'lineage-directions'], ['lineage-path', 'lineage']]) byId(parent).appendChild(byId(id));
   const inputs: LayoutInput[] = [];
   const layout = (input: LayoutInput): LayoutResult => {
     inputs.push(input);
@@ -382,11 +382,11 @@ const DETAILS: GraphMessage['details'] = {
     semantics: [{ title: 'Attributes', entries: [{ id: 'semantics/A', label: 'A', detail: 'from C', ...range }] }],
   },
   columns: {
-    'S/K': { part: 'S', name: 'K', reads: [], ends: [] },
-    'P/X': { part: 'P', name: 'X', reads: [{ column: 'S/K', lines: ['l1'] }], ends: [{ text: 'no mapping', problem: true, lines: [] }] },
-    'J/X': { part: 'J', name: 'X', reads: [{ column: 'P/X', lines: ['l2'] }], ends: [] },
-    'J/C': { part: 'J', name: 'C', code: '"X" + 1', reads: [{ column: 'J/X', lines: [] }], ends: [{ text: "'v' for the input X", lines: [] }] },
-    'semantics/A': { part: 'semantics', name: 'A', reads: [{ column: 'J/C', lines: ['l4'] }], ends: [] },
+    'S/K': { part: 'S', name: 'K', reads: [], ends: [], uses: [] },
+    'P/X': { part: 'P', name: 'X', reads: [{ column: 'S/K', lines: ['l1'] }], ends: [{ text: 'no mapping', problem: true, lines: [] }], uses: [] },
+    'J/X': { part: 'J', name: 'X', reads: [{ column: 'P/X', lines: ['l2'] }], ends: [], uses: [] },
+    'J/C': { part: 'J', name: 'C', code: '"X" + 1', reads: [{ column: 'J/X', lines: [] }], ends: [{ text: "'v' for the input X", lines: [] }], uses: [] },
+    'semantics/A': { part: 'semantics', name: 'A', reads: [{ column: 'J/C', lines: ['l4'] }], ends: [], uses: [] },
   },
 };
 /** The texts of an element and of what is in it, from the top down. */
@@ -470,12 +470,9 @@ test('lineage: a column shows its path in the graph and in the panel', async () 
   assert.deepEqual(textsOf(page.box('J')), ['J', 'join']);
 });
 
-test('lineage: a column of a data source has none, and one without a source says so', async () => {
+test('lineage: a column without a source, whose path comes back to itself, says so', async () => {
   const page = await drawn({ details: DETAILS });
-  await page.send({ type: 'current', id: 'S' });
-  click(entry(page, 'S/K'));
-  assert.equal(page.byId('lineage').hidden, true);
-  const columns = { ...DETAILS.columns, 'semantics/A': { part: 'semantics', name: 'A', reads: [{ column: 'semantics/A', lines: [] }], ends: [] } };
+  const columns = { ...DETAILS.columns, 'semantics/A': { part: 'semantics', name: 'A', reads: [{ column: 'semantics/A', lines: [] }], ends: [], uses: [] } };
   await page.send({ ...MESSAGE, details: { ...DETAILS, columns } });
   await page.send({ type: 'current', id: 'semantics' });
   click(entry(page, 'semantics/A'));
@@ -485,16 +482,107 @@ test('lineage: a column of a data source has none, and one without a source says
 
 test('lineage: a column that the object of its data source does not have is an end, and not counted', async () => {
   const none = 'Table "app::S" has no column "K"';
-  const missing: GraphMessage['details']['columns'] = { ...DETAILS.columns, 'S/K': { part: 'S', name: 'K', reads: [], ends: [{ text: none, problem: true, lines: [] }] } };
+  const missing: GraphMessage['details']['columns'] = { ...DETAILS.columns, 'S/K': { part: 'S', name: 'K', reads: [], ends: [{ text: none, problem: true, lines: [] }], uses: [] } };
   const page = await drawn({ details: { ...DETAILS, columns: missing } });
   click(entry(page, 'semantics/A'));
   assert.equal(page.byId('lineage-summary').textContent, 'From no column of a data source');
   assert.deepEqual(allTexts(page.byId('lineage-path')).slice(-3), ['S', 'K', `! ${none}`]);
   assert.ok(classed(page, 'traced').includes('S'), 'the path still leads to the data source');
   // beside a column that the object has
-  const columns = { ...missing, 'S/L': { part: 'S', name: 'L', reads: [], ends: [] }, 'P/X': { ...missing['P/X'], reads: ['S/K', 'S/L'].map((column) => ({ column, lines: ['l1'] })) } };
+  const columns = { ...missing, 'S/L': { part: 'S', name: 'L', reads: [], ends: [], uses: [] }, 'P/X': { ...missing['P/X'], reads: ['S/K', 'S/L'].map((column) => ({ column, lines: ['l1'] })) } };
   await page.send({ ...MESSAGE, details: { ...DETAILS, columns } });
   assert.equal(page.byId('lineage-summary').textContent, 'From 1 column of 1 data source');
+});
+
+test('lineage up: a column of a data source shows what is made from it, without the switch', async () => {
+  const page = await drawn({ details: DETAILS });
+  await page.send({ type: 'current', id: 'S' });
+  page.posted.length = 0;
+  click(entry(page, 'S/K'));
+  assert.deepEqual(plain(page.posted), [{ type: 'open', id: 'S/K', preview: true }]);
+  assert.deepEqual(classed(page, 'traced'), ['S', 'P', 'J', 'semantics', 'l1', 'l2', 'l4']);
+  assert.equal(page.byId('lineage-title').textContent, 'Uses of K');
+  assert.equal(page.byId('lineage-summary').textContent, '1 of 1 output column is made from it');
+  assert.deepEqual(allTexts(page.byId('lineage-path')), ['S', 'K', 'P', 'X', 'J', 'X', 'C', '"X" + 1', 'semantics', 'A'], 'the ends of the way down are not in it');
+  assert.equal(page.byId('lineage-directions').hidden, true);
+  assert.match(page.box('J').getAttribute('aria-label')!, /, Uses of K: X, C$/);
+  // the next column of a node goes down again
+  await page.send({ type: 'current', id: 'J' });
+  click(entry(page, 'J/X'));
+  assert.equal(page.byId('lineage-title').textContent, 'Lineage of X');
+  assert.equal(page.byId('lineage-directions').hidden, false);
+});
+
+test('lineage up: the buttons switch the direction, which stays for the next column and a page that is shown again', async () => {
+  const page = await drawn({ details: DETAILS });
+  const pressed = (p: Page): (string | null)[] => ['lineage-down', 'lineage-up'].map((id) => p.byId(id).getAttribute('aria-pressed'));
+  await page.send({ type: 'current', id: 'P' });
+  click(entry(page, 'P/X'));
+  assert.deepEqual([classed(page, 'traced'), pressed(page)], [['S', 'P', 'l1'], ['true', 'false']]);
+  page.posted.length = 0;
+  page.byId('lineage-up').send('click');
+  assert.deepEqual([classed(page, 'traced'), pressed(page)], [['P', 'J', 'semantics', 'l2', 'l4'], ['false', 'true']]);
+  assert.equal(page.byId('lineage-title').textContent, 'Uses of X');
+  assert.equal(entry(page, 'P/X').getAttribute('aria-current'), 'true');
+  assert.deepEqual(plain(page.posted), [], 'the text editor stays where it is');
+
+  await page.send({ type: 'current', id: 'J' });
+  click(entry(page, 'J/C'));
+  assert.equal(page.byId('lineage-title').textContent, 'Uses of C');
+  await page.send({ ...MESSAGE, details: DETAILS });
+  assert.deepEqual(classed(page, 'traced'), ['J', 'semantics', 'l4'], 'an update keeps the direction');
+  const again = await openPage({ state: page.state() });
+  await again.send({ ...MESSAGE, details: DETAILS });
+  assert.deepEqual([again.byId('lineage-title').textContent, pressed(again)], ['Uses of C', ['false', 'true']]);
+  again.byId('lineage-down').send('click');
+  assert.deepEqual([classed(again, 'traced'), pressed(again)], [['S', 'P', 'J', 'l1', 'l2'], ['true', 'false']]);
+});
+
+test('lineage up: says how many output columns are made from a column, and what else uses it', async () => {
+  const use = (id: string, label: string, lines: readonly string[] = []) => ({ id, label, lines, ...range });
+  const columns: GraphMessage['details']['columns'] = {
+    ...DETAILS.columns,
+    'S/STATUS': { part: 'S', name: 'STATUS', reads: [], ends: [], uses: [{ ...use('S/STATUS/use', 'Filter', ['l1']), detail: 'in P', code: '"STATUS" = 1' }] },
+    'S/K': { ...DETAILS.columns['S/K'], uses: [use('S/K/use', 'Filter', ['l1'])] },
+    'P/X': { ...DETAILS.columns['P/X'], uses: [use('P/X/use', 'Join column'), use('P/X/use2', 'Filter')] },
+    'semantics/B': { part: 'semantics', name: 'B', reads: [{ column: 'semantics/A', lines: [] }], ends: [], uses: [] },
+    'semantics/D': { part: 'semantics', name: 'D', reads: [{ column: 'semantics/A', lines: [] }], ends: [], uses: [] },
+  };
+  const parts = {
+    ...DETAILS.parts,
+    S: [{ title: 'Columns that the view reads', entries: ['K', 'STATUS'].map((label) => ({ id: `S/${label}`, label, ...range })) }],
+    semantics: [{ title: 'Attributes', entries: ['A', 'B', 'D'].map((label) => ({ id: `semantics/${label}`, label, ...range })) }],
+  };
+  const page = await drawn({ details: { parts, columns } });
+  const summary = (): string => page.byId('lineage-summary').textContent;
+  await page.send({ type: 'current', id: 'S' });
+  click(entry(page, 'S/K'));
+  assert.equal(summary(), '3 of 3 output columns are made from it \u00b7 3 other uses');
+  // a column that only a filter uses does not look unused, and the way to the filter is marked
+  click(entry(page, 'S/STATUS'));
+  assert.equal(summary(), 'No output column is made from it \u00b7 1 other use');
+  assert.deepEqual(allTexts(page.byId('lineage-path')), ['S', 'STATUS', 'Filter', 'in P', '"STATUS" = 1']);
+  assert.deepEqual(classed(page, 'traced'), ['S', 'P', 'l1']);
+  assert.deepEqual(textsOf(page.box('P')), ['P', 'projection'], 'no column of it is on the path');
+  // a use is an entry of its own
+  page.posted.length = 0;
+  click(entry(page, 'S/STATUS/use', 'lineage'));
+  assert.deepEqual(plain(page.posted), [{ type: 'open', id: 'S/STATUS/use', preview: true }]);
+  assert.equal(page.byId('lineage-title').textContent, 'Uses of STATUS');
+  page.key('ArrowUp');
+  assert.equal(page.focusedEntry(), 'S/STATUS');
+
+  await page.send({ type: 'current', id: 'semantics' });
+  click(entry(page, 'semantics/A'));
+  page.byId('lineage-up').send('click');
+  assert.equal(summary(), '2 other output columns are made from it');
+  click(entry(page, 'semantics/B'));
+  assert.equal(summary(), 'No other output column is made from it');
+  // the way down has no other uses
+  await page.send({ type: 'current', id: 'P' });
+  click(entry(page, 'P/X'));
+  page.byId('lineage-down').send('click');
+  assert.deepEqual(allTexts(page.byId('lineage-path')), ['P', 'X', '! no mapping', 'S', 'K']);
 });
 
 test('details panel: an update keeps the part, the lineage and the focus until they are gone', async () => {

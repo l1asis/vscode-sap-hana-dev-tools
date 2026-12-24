@@ -653,7 +653,7 @@ An expression without a column (`'A' || 'B'`) reads nothing.
 
 ### 9.6 Not covered
 
-The columns of shared dimensions (§9.3), the extra currency column of a currency conversion, and columns inside the data sources. The columns that filters, restrictions, join conditions and masking expressions name are no reads of a column; their places are in §13.
+The columns of shared dimensions (§9.3), the extra currency column of a currency conversion, and columns inside the data sources. The columns that filters, restrictions, join conditions and masking expressions name are no reads of a column; their places are in §13, and the graph lists them as other uses (`diagnostics/calculation-view-graph.md` §10.3).
 
 **Tests:** `test/calculationview-columns.test.ts`: each node type of §3; rename chains; the same name without a mapping, and where that rule does not apply; joins of two and more inputs; unions with constants and with an input that maps nothing; calculated, restricted, rank and window function columns; measures and counters; expressions with strings, comments, functions and parameters; every reason of §9.5; paths that meet again; XML cut at every offset.
 
@@ -845,7 +845,7 @@ The guides describe a star join node and do not print its XML. In the cited file
 
 > **Code:** `src/sql/calculationview-names.ts`, pure, on the models of §8 and §9.
 
-Every place of a view that writes the name of a column, and whose column it is. Find All References and Rename read them (`diagnostics/sql-intellisense.md` §8.10, columns), and Go to Definition and hover (`diagnostics/workspace-index.md` §6.12).
+Every place of a view that writes the name of a column, and whose column it is. Find All References and Rename read them (`diagnostics/sql-intellisense.md` §8.10, columns), and so do Go to Definition and hover (`diagnostics/workspace-index.md` §6.12), and the graph for the uses of a column (`diagnostics/calculation-view-graph.md` §10.3).
 
 ### 13.1 Whose column a name is
 
