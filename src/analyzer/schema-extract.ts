@@ -7,6 +7,7 @@ import { parseClassicKv, type KvValueNode } from '../formatter/classic-kv';
 import { isKeyValueArtifact } from '../formatter/detect';
 import { splitMigrationTable } from '../formatter/migration-table';
 import type { Token } from '../formatter/tokenizer';
+import { indexFrom } from '../formatter/token-search';
 import { cdsSelects, cdsViewQuery, type CdsSelect } from './cds-query-shape';
 import { cdsSqlType } from './cds-types';
 import { findObjectProp, parseJsonAst, type JsonAstNode, type JsonObjectNode } from './json-parser';
@@ -269,7 +270,7 @@ export function currentVersion(text: string): string {
 
 /** The object that the name `name` and the statement `code` around it define, without its columns. */
 function objectHead(code: readonly Token[], name: NameRead, base: Base, kind: IndexedObjectKind): IndexedObject {
-  const semi = code.findIndex((t, k) => k >= name.next && t.text === ';');
+  const semi = indexFrom(code, name.next, (t) => t.text === ';');
   return {
     ...base,
     kind,
@@ -299,7 +300,7 @@ function ddlObject(text: string, base: Base, kind: 'table' | 'view' | 'tableType
   // `TABLE IF NOT EXISTS <name>`
   const name = readName(code, up(code[nounIdx + 1]) === 'IF' ? nounIdx + 4 : nounIdx + 1);
   if (!name) return EMPTY;
-  const semi = code.findIndex((t, k) => k >= name.next && t.text === ';');
+  const semi = indexFrom(code, name.next, (t) => t.text === ';');
   const stop = semi >= 0 ? semi : code.length;
   const head = objectHead(code, name, base, kind);
   let j = name.next;
@@ -641,7 +642,7 @@ function readRoutine(code: readonly Token[], i: number, inLibrary: boolean): Rou
     return { ...base, returns: 'TABLE', ...(returnTableType ? { returnTableType } : {}) };
   }
   if (h.returnKind === 'table') {
-    const open = code.findIndex((t, k) => k > h.returnsIdx && t.text === '(');
+    const open = indexFrom(code, h.returnsIdx + 1, (t) => t.text === '(');
     const columns = open > 0 && open <= h.returnsIdx + 2 ? elementColumns(code, open, closeOf(code, open)) : undefined;
     return { ...base, returns: 'TABLE', columns };
   }
@@ -1140,7 +1141,7 @@ function cds(text: string, base: Base, selects?: Map<number, readonly CdsSelect[
       annotatedKeys = [];
       const nameTok = toks[j + 1];
       if (w === 'context' && isCdsName(nameTok)) {
-        const open = toks.findIndex((x, k) => k > j && x.text === '{');
+        const open = indexFrom(toks, j + 1, (x) => x.text === '{');
         if (open < 0) return;
         const close = cdsClose(toks, open);
         definitions.add([...prefix, cdsName(nameTok)].join('.'));
@@ -1149,13 +1150,13 @@ function cds(text: string, base: Base, selects?: Map<number, readonly CdsSelect[
         continue;
       }
       if ((w === 'entity' || w === 'view') && isCdsName(nameTok)) {
-        let open = toks.findIndex((x, k) => k > j && (x.text === '{' || x.text === ';'));
+        let open = indexFrom(toks, j + 1, (x) => x.text === '{' || x.text === ';');
         const relations: CdsRelation[] = [];
         if (w === 'view' && open > 0 && lower(toks[open - 1]) === 'mixin') {
           // `mixin { <associations> } into { <projection> }`
           relations.push(...cdsMixins(toks, open));
           const from = cdsClose(toks, open);
-          open = toks.findIndex((x, k) => k > from && (x.text === '{' || x.text === ';'));
+          open = indexFrom(toks, from + 1, (x) => x.text === '{' || x.text === ';');
         }
         if (open < 0 || toks[open].text === ';') {
           j = cdsSkipDefinition(toks, j);
@@ -1169,7 +1170,7 @@ function cds(text: string, base: Base, selects?: Map<number, readonly CdsSelect[
         let next = close + 1;
         if (!view && lower(toks[next]) === 'series' && toks[next + 1]?.text === '(') next = cdsClose(toks, next + 1) + 1;
         if (lower(toks[next]) === 'technical') {
-          const tcOpen = toks.findIndex((x, k) => k > next && x.text === '{');
+          const tcOpen = indexFrom(toks, next + 1, (x) => x.text === '{');
           if (tcOpen >= 0) {
             uniqueKeys.push(...cdsConfiguredKeys(toks, tcOpen));
             next = cdsClose(toks, tcOpen) + 1;

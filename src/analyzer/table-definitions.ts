@@ -6,6 +6,7 @@
 import { kvTokenize, type KvToken } from '../formatter/classic-kv';
 import { splitMigrationTable } from '../formatter/migration-table';
 import type { Token } from '../formatter/tokenizer';
+import { indexFrom } from '../formatter/token-search';
 import { VALID_DDL_MODIFIERS } from './keyword-sets';
 import { closeOf, findTop, isName, readName, splitTop, up } from './schema-tokens';
 
@@ -56,7 +57,7 @@ export function viewDefinitionAt(code: readonly Token[], k: number): ViewDefinit
   if (i >= 0 && code[i].text !== ';' && up(code[i]) !== 'CREATE' && up(code[i]) !== 'ALTER') return undefined;
   const name = readName(code, up(code[k + 1]) === 'IF' && up(code[k + 2]) === 'NOT' ? k + 4 : k + 1);
   if (!name) return undefined;
-  const semi = code.findIndex((t, n) => n >= name.next && t.text === ';');
+  const semi = indexFrom(code, name.next, (t) => t.text === ';');
   const end = semi >= 0 ? semi : code.length;
   let j = name.next;
   if (up(code[j]) === 'COMMENT') j += 2;

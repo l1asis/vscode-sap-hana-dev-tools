@@ -29,6 +29,7 @@ import { isClassicHdbrole, roleTokenize, type RoleToken } from '../formatter/hdb
 import { KEYWORDS, RESERVED, TYPES } from '../formatter/keywords';
 import type { Token } from '../formatter/tokenizer';
 import { xsodataTokenize, type XsodataToken } from '../formatter/xsodata';
+import { tokensWithin } from '../formatter/token-search';
 import { findEntityCalls, findEntityNames, TABLE_NAME, type StringArgument } from '../xsjs/entities';
 import { scanJsTokens } from '../xsjs/js-view';
 import { decodeStringArgument, encodeJsString, findSqlStrings, type JsText } from '../xsjs/sql-strings';
@@ -295,6 +296,22 @@ export interface SqlString {
   readonly runs: boolean;
 }
 
+/** For each token of a code token list, whether `EXEC` or `IMMEDIATE` stands before it in its statement. */
+const runsByCode = new WeakMap<readonly Token[], Uint8Array>();
+
+function runsAt(code: readonly Token[], k: number): boolean {
+  let runs = runsByCode.get(code);
+  if (!runs) {
+    runs = new Uint8Array(code.length);
+    for (let i = 1; i < code.length; i++) {
+      const before = code[i - 1];
+      runs[i] = before.text === ';' ? 0 : runs[i - 1] || /^(?:EXEC|IMMEDIATE)$/.test(up(before)) ? 1 : 0;
+    }
+    runsByCode.set(code, runs);
+  }
+  return runs[k] === 1;
+}
+
 /**
  * The static SQL string that starts at the string token `code[k]` of the SQL code tokens `code` of `text`, and the index
  * after its literals. No `string` for a literal that is no static SQL string (a binary one, an open one).
@@ -305,8 +322,7 @@ export function sqlStringAt(text: string, code: readonly Token[], k: number): { 
   const literals = staticStringLiterals(code, k, end);
   const emb = literals && unescapeSqlLiterals(text, literals, '');
   if (!emb) return { end };
-  let runs = code[k - 1]?.text === '||' || code[end]?.text === '||';
-  for (let i = k - 1; !runs && i >= 0 && code[i].text !== ';'; i--) runs = /^(?:EXEC|IMMEDIATE)$/.test(up(code[i]));
+  const runs = code[k - 1]?.text === '||' || code[end]?.text === '||' || runsAt(code, k);
   return { end, string: { emb, runs } };
 }
 
@@ -1314,7 +1330,7 @@ function definedName({ text, languageId }: SiteFile, o: IndexedObject): WrittenN
 
 /** The SQL name written at `range` of `text`. */
 export function sqlNameAt(text: string, range: SiteRange): WrittenName | undefined {
-  const tokens = sqlCodeTokens(sqlScriptSymbolsOf(text)).filter((t) => t.start >= range.start && t.end <= range.end);
+  const tokens = tokensWithin(sqlCodeTokens(sqlScriptSymbolsOf(text)), range.start, range.end);
   return tokens.length > 0 ? sqlName(text, tokens, FILE)?.written : undefined;
 }
 

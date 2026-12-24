@@ -26,6 +26,7 @@ import { cdsTokenize, type CdsToken } from '../formatter/cds';
 import { kvTokenize } from '../formatter/classic-kv';
 import { isKeyValueArtifact } from '../formatter/detect';
 import type { Token } from '../formatter/tokenizer';
+import { indexFrom } from '../formatter/token-search';
 import { findSqlStrings } from '../xsjs/sql-strings';
 import { readCalculationViewNames } from './calculationview-names';
 import { SQL_INTELLISENSE_LANGUAGES } from './intellisense-core';
@@ -643,7 +644,7 @@ class CdsColumnReader {
   /** The names that the elements of the entity or type `d` have in its body, the lists of its managed associations, and its `type of`. */
   private elements(d: CdsDefinition): void {
     const { toks } = this;
-    const body = toks.findIndex((t, i) => i >= this.at(d.nameStart ?? d.start) && t.text === '{');
+    const body = indexFrom(toks, this.at(d.nameStart ?? d.start), (t) => t.text === '{');
     const derived = isCdsType(d) && !!d.derived;
     if (body >= 0 && !derived) {
       this.definitions(d, body, '');

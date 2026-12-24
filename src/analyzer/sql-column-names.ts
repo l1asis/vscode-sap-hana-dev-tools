@@ -18,6 +18,7 @@
  */
 import { RESERVED } from '../formatter/keywords';
 import type { Token } from '../formatter/tokenizer';
+import { indexFrom } from '../formatter/token-search';
 import { ambiguousColumn, certainlyHas, givenAliases, isAmbiguousResult, joinedTables, mergesColumns, type JoinedTables } from './ambiguous-columns';
 import { isClauseWordColumn } from './clause-columns';
 import { isColumnName, openParen, type Paren } from './column-slots';
@@ -286,7 +287,7 @@ class ColumnNameChecker {
     for (const { shape, at, union } of branches) {
       const count = union ? this.columnCount(shape, ctes) : undefined;
       if (count === undefined || count === first) continue;
-      const select = code.findIndex((t, k) => k >= at && up(t) === 'SELECT');
+      const select = indexFrom(code, at, (t) => up(t) === 'SELECT');
       const message = `This query returns ${columns(count)}, but the first query of the set operation returns ${first}. The queries of a UNION must return the same number.`;
       this.shape(code[select], code[select], message);
     }

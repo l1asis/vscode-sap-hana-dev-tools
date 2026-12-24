@@ -89,29 +89,38 @@ function inFunctionCall(code: readonly Token[], k: number): boolean {
   return false;
 }
 
-/** `,` at `k` separates items of a `FROM` list of the same query level. */
-function isFromListComma(code: readonly Token[], k: number): boolean {
-  let depth = 0;
-  for (let i = k - 1; i >= 0; i--) {
-    const t = code[i];
-    if (t.text === ')') depth++;
-    else if (t.text === '(') {
-      if (depth === 0) return false;
-      depth--;
-    } else if (depth > 0) continue;
-    else if (t.text === ';') return false;
+/** The words that end a `FROM` list, or start another one. */
+const NO_FROM_LIST = /^(?:SELECT|WHERE|GROUP|ORDER|HAVING|SET|VALUES|BEGIN|BY|INTO|LIMIT|RETURNS)$/;
+
+/** For each token of a code token list, whether the last clause word before it at its query level is `FROM`. */
+const fromLists = new WeakMap<readonly Token[], Uint8Array>();
+
+function readFromLists(code: readonly Token[]): Uint8Array {
+  const out = new Uint8Array(code.length);
+  /** The levels around the current one. */
+  const outer: number[] = [];
+  let inFrom = 0;
+  code.forEach((t, k) => {
+    out[k] = inFrom;
+    if (t.text === '(') {
+      outer.push(inFrom);
+      inFrom = 0;
+    } else if (t.text === ')') inFrom = outer.pop() ?? 0;
+    else if (t.text === ';') inFrom = 0;
     else if (t.type === 'word') {
       const w = up(t);
-      if (w === 'FROM') return true;
-      if (
-        w === 'SELECT' || w === 'WHERE' || w === 'GROUP' || w === 'ORDER' || w === 'HAVING' || w === 'SET' ||
-        w === 'VALUES' || w === 'BEGIN' || w === 'BY' || w === 'INTO' || w === 'LIMIT' || w === 'RETURNS'
-      ) {
-        return false;
-      }
+      if (w === 'FROM') inFrom = 1;
+      else if (NO_FROM_LIST.test(w)) inFrom = 0;
     }
-  }
-  return false;
+  });
+  return out;
+}
+
+/** `,` at `k` separates items of a `FROM` list of the same query level. */
+function isFromListComma(code: readonly Token[], k: number): boolean {
+  let lists = fromLists.get(code);
+  if (!lists) fromLists.set(code, (lists = readFromLists(code)));
+  return lists[k] === 1;
 }
 
 /** The position a reference starting at code index `k` is in (§6.1), or `null`. */
