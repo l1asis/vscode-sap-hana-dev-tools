@@ -2,6 +2,44 @@
 
 All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
 
+## [0.43.0] - 2026-12-24
+
+Many mistakes that SAP HANA reports only when a view, procedure or table is created now show up in the editor: ambiguous columns, columns missing from `GROUP BY`, names given twice, inserts that do not fit their table, and foreign keys that fit no key. A new warning finds comparisons with `NULL` that are never true. Files that have not changed can therefore get new errors and warnings. Format Document no longer deletes comments in XS Classic files, and an unfinished column list in such a file no longer sends the extension into an endless loop.
+
+### Added
+
+- **Grouped Queries (`HANA-LINT-419`):** an error for a column in the select list, `HAVING` or `ORDER BY` that is neither in `GROUP BY` nor inside an aggregate function, such as `status` in `SELECT region, status, COUNT(*) FROM orders GROUP BY region`. When the query has a `GROUP BY`, a QuickFix adds the column to it.
+- **Ambiguous Columns (`HANA-LINT-421`):** an error for a column without a qualifier that several tables of the query have. A QuickFix for each table puts its alias or name before the column.
+- **Query Shapes (`HANA-LINT-420`):** errors for queries that SAP HANA rejects whatever the tables hold:
+  - **Unknown qualifier:** `c.name` when the alias is `cu`, with a QuickFix for a close name. It is a warning when a table of the query is not known.
+  - **Aggregate functions:** in `WHERE`, `ON` or `GROUP BY`, or inside another aggregate function.
+  - **Numbers of columns:** `ORDER BY 3` in a query with two columns, queries of a `UNION` with different numbers of columns, and a view whose column list does not match its query.
+- **Names Given Twice (`HANA-LINT-418`):** an error for two equal aliases in a `FROM` clause, two equal columns of a table, table type or view, and two equal constraints or associations. A table that a `FROM` clause names twice without an alias is a warning.
+- **Foreign Keys (`HANA-LINT-422`):** an error for a foreign key that references columns that are no primary or unique key, that has more or fewer columns than it references, or that names no columns for a table without a primary key. It covers `CREATE TABLE`, `ALTER TABLE` and the HDI files for tables and constraints. For a foreign key of one column, QuickFixes name the keys that it can reference.
+- **Comparisons With `NULL` (`HANA-LINT-011`):** a warning for conditions that a literal `NULL` keeps from being true: `= NULL`, `<> NULL`, `IN (NULL)`, `NOT IN (..., NULL)` and `CASE x WHEN NULL`. A QuickFix writes `IS NULL` or `IS NOT NULL`, or removes `NULL` from the list. The rule belongs to `hanasql.analyze.performance`.
+- **Rejected SQLScript (`HANA-SYN-028`, `HANA-SYN-029`):** errors for a default value of an `OUT` or `INOUT` parameter, a `CONSTANT` table variable without a value, two statements of a `BEGIN PARALLEL EXECUTION` block that change the same table or change and read it, and a trigger that changes its own table.
+
+### Changed
+
+- **Inserts Into Tables (`HANA-LINT-412`):** `INSERT`, `UPSERT` and `REPLACE` are now checked for tables too, not only for table variables: the number of values or of columns that a query returns, a column named twice, and values whose type does not convert. A literal that does not fit its column, such as `'bolts'` for an `NVARCHAR(3)`, is reported by `HANA-LINT-408` and `409`.
+- **Reads of Undeclared Names (`HANA-LINT-405`):** the rule now also reports a variable that is read but not declared: `:lv_count`, or a bare name outside SQL. Before, it reported only assignments.
+- **Scripts That Drop and Create Again:** after `DROP TABLE stock; CREATE TABLE stock (...)`, the checks now know the columns of `stock`. Before, the `DROP` turned the type and column checks off for that table. The same goes for views and types, and for a `DROP` at the end of the script.
+- **Conversion of Incomplete Classic Files:** the QuickFixes of `HANA-MIG-001`, `002`, `003` and `006` are no longer offered while the file has an assignment that cannot be read, because the conversion would leave it out. The conversion command still runs and tells you so.
+- **Speed:** results do not change. The times are from generated files of about 130 KB on Windows.
+  - **Analysis:** a file of procedures takes about 210 ms instead of 510.
+  - **Format Document:** a long list of values takes 7 ms instead of 143.
+  - **Naming conventions:** with `hanasql.analyze.namingConventions` on, a 26 KB script with 119 rename QuickFixes takes 40 ms instead of 460.
+
+### Fixed
+
+- **Comments in XS Classic Files:** Format Document deleted comments at some places of `.hdbtable`, `.hdbstructure` and other key-value files, for example between `=` and the value. All comments now stay.
+- **XS Classic Files With Mistakes:**
+  - **Endless loop:** a list without its `]` or a struct without its `{` could keep the extension busy until it ran out of memory, just by typing in the file.
+  - **Formatted as SQL:** a file whose first assignment is broken, such as `table.schemaName "S";`, was formatted as SQL. It is now read as what it is.
+- **Unfinished Joins:** while you typed a join at the end of a file, as in `SELECT * FROM a, b LEFT OUTER`, the analysis could fail and the Problems panel kept its old results.
+- **False Error in `UPDATE ... FROM` (`HANA-LINT-415`):** `UPDATE t SET c = d FROM t, u` no longer reports `d`, a column of `u`, as missing.
+- **Lists of Associations:** in `WITH ASSOCIATIONS (...)`, the `MANY` or `ONE` of every association after the first was colored as a table and listed by Find All References. Cardinalities such as `MANY TO ONE` before `JOIN` are now colored as keywords.
+
 ## [0.42.0] - 2026-12-24
 
 Calculation views can now be renamed, and so can their columns, from any file that names them. Rename Symbol and Find All References also read analytic privileges and flowgraphs, and in CDS models they cover associations, structures and the columns that SAP HANA generates from them. The calculation view graph follows the active editor and shows where a column is used. Two performance checks of calculation views find more cases, so files that have not changed can get new findings.
