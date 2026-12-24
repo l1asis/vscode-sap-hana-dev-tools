@@ -3002,7 +3002,7 @@
               "Report the rule as a hint."
             ]
           },
-          "markdownDescription": "Turn single rules off or change their severity, by rule ID: `{ \"HANA-PERF-004\": \"off\", \"HANA-SEC-001\": \"error\" }`. A rule whose category switch (`hanasql.analyze.security`, ...) is off stays off. In files that take comments, `-- hanasql-analyze-disable-next-line <rule>` and `hanasql-analyze-disable-file <rule>` suppress a rule locally. `HANA-LINT-403` (a write to an `IN` parameter) and `HANA-LINT-409` (a literal that needs an implicit conversion) are off until this setting gives them a severity."
+          "markdownDescription": "Turn single rules off or change their severity, by rule ID: `{ \"HANA-PERF-004\": \"off\", \"HANA-SEC-001\": \"error\" }`. A rule whose category switch (`hanasql.analyze.security`, ...) is off stays off. In files that take comments, `-- hanasql-analyze-disable-next-line <rule>` and `hanasql-analyze-disable-file <rule>` suppress a rule locally. `HANA-LINT-012` (`UPDATE` or `DELETE` without `WHERE`), `HANA-LINT-403` (a write to an `IN` parameter) and `HANA-LINT-409` (a literal that needs an implicit conversion) are off until this setting gives them a severity."
         },
         "hanasql.analyze.fileNameConvention": {
           "type": "boolean",

@@ -60,6 +60,7 @@ Our goal is to provide a complete, modern replacement for SAP HANA Studio (Eclip
   * Troubleshooting Guide rules: CSV imports without `THREADS` / `BATCH` (`HANA-PERF-021`), the ESX or HEX engine turned off (`HANA-PERF-022`), `EXEC 'COMMIT'` / `'ROLLBACK'` replaced with the SQLScript statement and a leftover `IGNORE_PLAN_CACHE` hint (`HANA-PERF-006`).
   * Row order: `ORDER BY` that SAP HANA does not keep, in subqueries, views, CDS views, `INSERT ... SELECT` and table variables that only later queries read (`HANA-PERF-020`). Also code that depends on such an order: sorted table function results, and `TOP`, `LIMIT`, `STRING_AGG` or `ROW_NUMBER` over a sorted source (`HANA-LINT-009`).
   * Conditions that a literal `NULL` keeps from being true: `= NULL`, `<> NULL`, `NOT IN` with `NULL` in the list, `WHEN NULL` of a simple `CASE` (`HANA-LINT-011`).
+  * `UPDATE` and `DELETE` without `WHERE`, as an optional hint that is off by default (`HANA-LINT-012`).
   * Flag security risks (`HANA-SEC-001` – `HANA-SEC-042`: dynamic SQL string concatenation without `USING` bind variables, `SQL SECURITY DEFINER` escalation, XSJS `$.db`/`$.response.setBody`, `.xsaccess`, `.hdbrole`, `.hdbgrants`, and `.hdbrevokes` least-privilege rules) and Calculation View XML schema/graph errors (`HANA-LINT-101` – `HANA-LINT-107`), and the columns that a calculation view reads from its data sources against the workspace index (`HANA-LINT-108`).
 * [x] **Interactive XSC <-> XSA Migration CodeActions (`HANA-MIG-001` – `HANA-MIG-020`):**
   * Bidirectional AST conversion between classic `.hdbtable`/`.hdbview`/`.hdbsequence` and HDI DDL, plus `.hdbrole` -> JSON, `.hdbdd` -> `.hdbcds`, and `.hdbstructure` -> `.hdbtabletype` CodeActions and Command Palette commands, with source comments preserved.
@@ -97,7 +98,7 @@ Our goal is to provide a complete, modern replacement for SAP HANA Studio (Eclip
 * [ ] **File Renames in the Explorer:** Update the references to an object that its file names, and the entries that name the file, when the file is renamed or moved.
 * [x] **Parameter Name Hints:** Inlay hints with the parameter names of positional arguments in `CALL` statements and, as an option, in calls of user-defined functions.
 * [x] **OData Column Checks:** The columns that OData services name in keys, property lists, ETags, aggregates and associations against the workspace index, the lengths of association lists, and key columns without a property (`HANA-LINT-701` – `HANA-LINT-704`).
-* [ ] **SQL Statement Checks:** Report what SAP HANA rejects, such as inserts that leave out a required column, and, as an optional hint, `UPDATE` and `DELETE` without `WHERE`.
+* [ ] **SQL Statement Checks:** Report what SAP HANA rejects, such as inserts that leave out a required column.
 * [x] **Named Arguments QuickFix:** Name the arguments of positional `CALL` statements (`HANA-PERF-018`) from the parameters of the called procedure.
 * [x] **Structural Folding & Expand Selection:** Fold blocks, branches, loops, statements, clauses, subqueries and comments by the parsed structure, and expand a selection from a token to an expression, clause, statement and block.
 * [x] **Go to Type Definition:** Jump from a variable, parameter or `RETURNS` to the table type, table or view it is declared with, in the same file or through the workspace index.
