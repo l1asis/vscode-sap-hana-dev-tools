@@ -245,8 +245,10 @@ function sweepFiles(): { file: string; languageId: string }[] {
 }
 
 test('every SQL sample and conformance fixture: each rename QuickFix adds no syntax error and clears its own diagnostic', () => {
+  // only the syntax findings are compared, so the other rules need not run
+  const options: Partial<AnalyzerOptions> = { security: false, performance: false, migration: false };
   const syntax = (t: string, languageId: string, filePath: string): string[] =>
-    analyzeDocument({ text: t, languageId, filePath }).filter((d) => d.category === 'syntax').map((d) => d.ruleId).sort();
+    analyzeDocument({ text: t, languageId, filePath, options }).filter((d) => d.category === 'syntax').map((d) => d.ruleId).sort();
   // the preset, and a prefix no sample uses for every kind, so that every symbol is reported and renamed
   const everything: Partial<AnalyzerOptions> = {
     namingConventions: 'custom',

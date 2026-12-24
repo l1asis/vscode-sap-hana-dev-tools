@@ -9,6 +9,7 @@ import { FUNCTIONS, KEYWORDS, RESERVED, TYPES } from '../formatter/keywords';
 import { type Token } from '../formatter/tokenizer';
 import {
   isInResolvedRoutine,
+  outermostRoutine,
   resolveSqlScriptSymbols,
   type SqlScriptOccurrence,
   type SqlScriptSymbol,
@@ -161,6 +162,8 @@ export function parseNewName(newName: string): { written: string; name: string }
  */
 export interface SqlScriptRenameOptions {
   readonly callers?: boolean;
+  /** Always resolve the whole text again, for the tests that compare the check of one routine with it (§8.6). */
+  readonly wholeText?: boolean;
 }
 
 /** Edits that rename `symbol` to `written` (§8.4 edits). */
@@ -207,13 +210,74 @@ function shifter(edits: readonly SqlScriptRenameEdit[]): (offset: number) => num
   };
 }
 
+/** A routine that reads the same on its own as in its text (§8.6). */
+interface RoutineText {
+  /** The routine's own symbol table. */
+  readonly table: SqlScriptSymbolTable;
+  /** Where the routine starts in the whole text, and the number of lines before that line. */
+  readonly start: number;
+  readonly linesBefore: number;
+}
+
+/** The routines of a symbol table that were read on their own, by their start; `null`: only the whole text will do. */
+const routineTexts = new WeakMap<SqlScriptSymbolTable, Map<number, RoutineText | null>>();
+
+/** `true` when the first routine of `table` is its whole text. */
+function isOneRoutine(table: SqlScriptSymbolTable): boolean {
+  const routine = table.routines[0] ?? table.sqlFunctions[0];
+  return routine !== undefined && routine.start === 0 && routine.end === table.text.length;
+}
+
+/** The outermost routine of `symbol` on its own; `null` when it reads differently there, as a library member may. */
+function routineTextOf(table: SqlScriptSymbolTable, symbol: SqlScriptSymbol): RoutineText | null {
+  const { start, end, inLibrary, kind } = outermostRoutine(table, symbol.routine);
+  if (inLibrary || kind === 'library') return null;
+  let known = routineTexts.get(table);
+  if (!known) routineTexts.set(table, (known = new Map<number, RoutineText | null>()));
+  const cached = known.get(start);
+  if (cached !== undefined) return cached;
+  const own = resolveSqlScriptSymbols(table.text.slice(start, end));
+  const inText = table.occurrences.filter((o) => o.start >= start && o.end <= end);
+  const same =
+    isOneRoutine(own) &&
+    own.occurrences.length === inText.length &&
+    own.occurrences.every((o, i) => {
+      const t = inText[i];
+      return o.start + start === t.start && o.end + start === t.end && o.kind === t.kind && o.symbol.start + start === t.symbol.start;
+    });
+  const result = same ? { table: own, start, linesBefore: lineOf(table.text, start) - 1 } : null;
+  known.set(start, result);
+  return result;
+}
+
 /**
  * Resolves the renamed text again and refuses the rename when any occurrence binds to a different symbol than
  * before (§8.4 conflicts). Returns the message of the first conflict by row, then by line, or `null`.
+ *
+ * A symbol is only visible in its routine, and no new name moves the end of the routine: the words that open or close
+ * a block are reserved. So the routine alone is resolved where it reads the same without the text around it (§8.6).
  */
-function conflict(table: SqlScriptSymbolTable, symbol: SqlScriptSymbol, edits: readonly SqlScriptRenameEdit[], written: string): string | null {
+function conflict(table: SqlScriptSymbolTable, symbol: SqlScriptSymbol, edits: readonly SqlScriptRenameEdit[], written: string, wholeText = false): string | null {
+  const routine = wholeText ? null : routineTextOf(table, symbol);
+  const own = routine?.table.symbols.find((s) => s.start + routine.start === symbol.start);
+  if (routine && own) {
+    const ownEdits = edits.map((e) => ({ ...e, start: e.start - routine.start, end: e.end - routine.start }));
+    const after = resolveSqlScriptSymbols(applyEdits(routine.table.text, ownEdits));
+    if (isOneRoutine(after)) return changedOccurrence(routine.table, after, own, ownEdits, written, routine.linesBefore);
+  }
+  return changedOccurrence(table, resolveSqlScriptSymbols(applyEdits(table.text, edits)), symbol, edits, written, 0);
+}
+
+/** The message of the first conflict between `table` and `after`, the same text with `edits`; lines count from `linesBefore`. */
+function changedOccurrence(
+  table: SqlScriptSymbolTable,
+  after: SqlScriptSymbolTable,
+  symbol: SqlScriptSymbol,
+  edits: readonly SqlScriptRenameEdit[],
+  written: string,
+  linesBefore: number
+): string | null {
   const shift = shifter(edits);
-  const after = resolveSqlScriptSymbols(applyEdits(table.text, edits));
   const keyOld = (s: SqlScriptSymbol): number => shift(s.start);
   const newAt = new Map<number, SqlScriptOccurrence>();
   for (const o of after.occurrences) if (o.kind !== 'string') newAt.set(o.start, o);
@@ -221,7 +285,7 @@ function conflict(table: SqlScriptSymbolTable, symbol: SqlScriptSymbol, edits: r
 
   const found: Array<{ rank: number; line: number; message: string }> = [];
   const report = (rank: number, offset: number, message: (name: string, line: number) => string): void => {
-    const line = lineOf(table.text, offset);
+    const line = linesBefore + lineOf(table.text, offset);
     found.push({ rank, line, message: message(written, line) });
   };
 
@@ -277,7 +341,7 @@ export function renameSqlScriptSymbol(text: string, offset: number, newName: str
     if (clash) return { error: RENAME_MESSAGES.sameBlock(parsed.written) };
   }
   const edits = renameEdits(table, symbol, parsed.written, options);
-  const message = conflict(table, symbol, edits, parsed.written);
+  const message = conflict(table, symbol, edits, parsed.written, options.wholeText);
   return message ? { error: message } : { edits };
 }
 

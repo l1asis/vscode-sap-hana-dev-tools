@@ -191,7 +191,7 @@ A parameter's type is a SQL data type, optionally with `ARRAY`, or a table type.
 
 ## 5. Rename fix
 
-The QuickFix of `HANA-STYLE-102` (and of `HANA-STYLE-101` in an anonymous block) renames the symbol with `renameSqlScriptSymbol` (`sql-intellisense.md` §8.4), so the declaration and every definite occurrence change together.
+The QuickFix of `HANA-STYLE-102` (and of `HANA-STYLE-101` in an anonymous block) renames the symbol with `renameSqlScriptSymbol` (`sql-intellisense.md` §8.4), so the declaration and every definite occurrence change together. The fix of each finding is checked while the document is analyzed; the check reads only the routine of the symbol (`sql-intellisense.md` §8.6), so its cost does not grow with the rest of the file.
 
 - **New name:** the name without a prefix that the convention assigns to another kind (the longest that matches, compared without regard to case), with the kind's prefix in front: `items` → `lt_items`, `lv_items` (declared as a table) → `lt_items`. The prefix takes the case of the name when the name is in upper case (`ITEMS` → `LT_ITEMS`), otherwise it is written as configured. A delimited name stays delimited (`"items"` → `"lt_items"`).
 - **No fix** when the rename is refused (a conflict of §8.4, such as a visible symbol of the new name), or when any of its edits needs confirmation (an ambiguous occurrence that may be a column, or a dynamic SQL placeholder). Both cases need the Rename Symbol preview, which a QuickFix cannot show.
