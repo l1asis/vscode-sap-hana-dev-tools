@@ -66,3 +66,37 @@ test('later changes in nested folders that were created in one go reach the inde
   }
   await isIndexed('KILNS', false);
 });
+
+/** The folders that this process watches, as Linux counts them. */
+function watchedFolders(): number {
+  let count = 0;
+  for (const fd of fs.readdirSync('/proc/self/fdinfo')) {
+    try {
+      count += (fs.readFileSync(`/proc/self/fdinfo/${fd}`, 'utf8').match(/^inotify wd:/gm) ?? []).length;
+    } catch {
+      // closed meanwhile
+    }
+  }
+  return count;
+}
+
+test('folders added to an excluded folder get no watcher', async () => {
+  if (process.platform !== 'linux') return; // VS Code reports all changes there, so the extension watches no folder
+  fs.mkdirSync(fileUri('node_modules').fsPath);
+  try {
+    writeFile('room/one/FIRST_GLAZE.hdbview', 'VIEW FIRST_GLAZE AS SELECT 1 AS ID FROM DUMMY\n');
+    await isIndexed('FIRST_GLAZE', true);
+    const before = watchedFolders();
+    for (let k = 0; k < 40; k++) writeFile(`node_modules/package${k}/lib/index.js`, '');
+    // a folder that comes after them, and the change that only its own watcher reports
+    const view = 'room2/a/b/GLAZE.hdbview';
+    writeFile(view, 'VIEW SECOND_GLAZE AS SELECT 1 AS ID FROM DUMMY\n');
+    await isIndexed('SECOND_GLAZE', true);
+    writeFile(view, 'VIEW THIRD_GLAZE AS SELECT 1 AS ID FROM DUMMY\n');
+    await isIndexed('THIRD_GLAZE', true);
+    assert.equal(watchedFolders() - before, 3, 'room2, room2/a and room2/a/b');
+  } finally {
+    for (const folder of ['node_modules', 'room', 'room2']) remove(fileUri(folder).fsPath);
+  }
+  await isIndexed('THIRD_GLAZE', false);
+});

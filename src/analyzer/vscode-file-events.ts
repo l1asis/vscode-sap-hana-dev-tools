@@ -4,7 +4,7 @@
  */
 import * as vscode from 'vscode';
 import { MAX_WATCHED_FOLDERS, NewFolderWatch } from './new-folder-watch';
-import { createExcludeMatcher, DEFAULT_WORKSPACE_EXCLUDE, relativeUriPath } from './workspace-files';
+import { createExcludeMatcher, DEFAULT_WORKSPACE_EXCLUDE, isInExcludedFolder, relativeUriPath } from './workspace-files';
 
 const created = new vscode.EventEmitter<vscode.Uri>();
 const changed = new vscode.EventEmitter<vscode.Uri>();
@@ -45,7 +45,7 @@ function excludesOf(folder: vscode.WorkspaceFolder): (relative: string) => boole
   ]);
   // apart: an entry of this setting must not replace one of the others
   const watchers = createExcludeMatcher([cfg.get('files.watcherExclude')]);
-  const matches = (relative: string): boolean => index.excludesFolder(relative) || watchers.excludesFolder(relative);
+  const matches = (relative: string): boolean => isInExcludedFolder(index, relative) || isInExcludedFolder(watchers, relative);
   excludes.set(key, matches);
   return matches;
 }
