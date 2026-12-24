@@ -162,15 +162,27 @@ function renderKvDefaultValue(defNode: KvValueNode, sqlType: string): string {
   return readKvScalarString(defNode) ?? 'NULL';
 }
 
-/** `false` when `table.columns` is cut off or has an item that is no column: a conversion would leave columns out. */
-function readsEveryColumn(text: string): boolean {
+/** Whether `val` holds text that is no field of its struct. */
+function hasMalformed(val: KvValueNode): boolean {
+  if (val.kind === 'array') return val.items.some((item) => hasMalformed(item.value));
+  return val.kind === 'struct' && val.members.some((m) => m.kind === 'malformed' || hasMalformed(m.value));
+}
+
+/**
+ * Why a conversion would leave out a part of the Classic file: text that is no assignment, or a `table.columns` that is
+ * cut off or has an item that is no column. `undefined` when it reads the whole file.
+ */
+function unreadPart(text: string): string | undefined {
+  if (parseClassicKv(text).items.some((item) => item.kind === 'malformed' || (item.kind === 'assignment' && hasMalformed(item.value)))) {
+    return 'Not every assignment could be read: the output misses a part of the file';
+  }
   const list = getAssignmentsMap(text).get('table.columns')?.value;
-  if (!list) return true;
-  return (
-    list.kind === 'array' &&
-    !list.unclosed &&
-    list.items.every(({ value }) => value.kind === 'struct' && !value.unclosed && !!readKvScalarString(getStructFieldsMap(value).get('name')))
-  );
+  const complete =
+    !list ||
+    (list.kind === 'array' &&
+      !list.unclosed &&
+      list.items.every(({ value }) => value.kind === 'struct' && !value.unclosed && !!readKvScalarString(getStructFieldsMap(value).get('name'))));
+  return complete ? undefined : 'Not every column could be read: the output misses columns';
 }
 
 function renderHdiColumnDefinitions(columnsNode: KvValueNode | undefined): string[] {
@@ -1326,36 +1338,33 @@ export function convertArtifactDirection(
   filePath?: string
 ): { content: string; note?: string } | null {
   const objectName = deriveObjectName(filePath);
-  const missing = 'Not every column could be read: the output misses columns';
+  const withNote = (content: string, note = unreadPart(text)): { content: string; note?: string } => (note ? { content, note } : { content });
 
   if (languageId === 'hdbtable') {
-    if (direction === 'toHdi' && isKeyValueArtifact(text)) {
-      const content = convertHdbtableKvToHdi(text, objectName);
-      return readsEveryColumn(text) ? { content } : { content, note: missing };
+    if (direction === 'toHdi' && isKeyValueArtifact(languageId, text)) {
+      return withNote(convertHdbtableKvToHdi(text, objectName));
     }
-    if (direction === 'toXsc' && !isKeyValueArtifact(text)) {
+    if (direction === 'toXsc' && !isKeyValueArtifact(languageId, text)) {
       return { content: convertHdbtableHdiToKv(text) };
     }
   } else if (languageId === 'hdbview') {
-    if (direction === 'toHdi' && isKeyValueArtifact(text)) {
-      return { content: convertHdbviewKvToHdi(text, objectName) };
+    if (direction === 'toHdi' && isKeyValueArtifact(languageId, text)) {
+      return withNote(convertHdbviewKvToHdi(text, objectName));
     }
-    if (direction === 'toXsc' && !isKeyValueArtifact(text)) {
+    if (direction === 'toXsc' && !isKeyValueArtifact(languageId, text)) {
       return { content: convertHdbviewHdiToKv(text) };
     }
   } else if (languageId === 'hdbsequence') {
-    if (direction === 'toHdi' && isKeyValueArtifact(text)) {
-      return { content: convertHdbsequenceKvToHdi(text, objectName) };
+    if (direction === 'toHdi' && isKeyValueArtifact(languageId, text)) {
+      return withNote(convertHdbsequenceKvToHdi(text, objectName));
     }
-    if (direction === 'toXsc' && !isKeyValueArtifact(text)) {
+    if (direction === 'toXsc' && !isKeyValueArtifact(languageId, text)) {
       return { content: convertHdbsequenceHdiToKv(text) };
     }
   } else if (languageId === 'hdbstructure' && direction === 'toHdi') {
+    const missing = unreadPart(text);
     const note = 'HDI replaces .hdbstructure with .hdbtabletype';
-    return {
-      content: convertHdbstructureKvToTableType(text, objectName),
-      note: readsEveryColumn(text) ? note : `${note}. ${missing}`,
-    };
+    return withNote(convertHdbstructureKvToTableType(text, objectName), missing ? `${note}. ${missing}` : note);
   } else if (languageId === 'hdbrole' && direction === 'toHdi' && isClassicHdbrole(text)) {
     const { content, notes } = convertClassicHdbroleToHdiJsonWithNotes(text);
     return notes.length > 0 ? { content, note: notes.join('\n') } : { content };
@@ -1384,8 +1393,11 @@ export function analyzeMigration(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
     kind: 'quickfix',
     edits: [{ start: 0, end: text.length, newText }],
   });
+  /** No QuickFix for a Classic file that is not read as a whole. */
+  const classicFix = (title: string, convert: (text: string, objectName: string) => string): CodeFixSuggestion[] =>
+    unreadPart(text) ? [] : [fullRangeFix(title, convert(text, deriveObjectName(filePath)))];
 
-  if (languageId === 'hdbtable' && isKeyValueArtifact(text)) {
+  if (languageId === 'hdbtable' && isKeyValueArtifact(languageId, text)) {
     diagnostics.push({
       ruleId: 'HANA-MIG-001',
       category: 'migration',
@@ -1393,12 +1405,9 @@ export function analyzeMigration(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
       message: 'XS Classic KV .hdbtable artifact can be converted to HDI DDL (COLUMN TABLE / ROW TABLE).',
       start: 0,
       end: endOffset,
-      fixes: readsEveryColumn(text)
-        ? [fullRangeFix('Convert Classic .hdbtable to HDI DDL syntax', convertHdbtableKvToHdi(text, deriveObjectName(filePath)))]
-        : [],
+      fixes: classicFix('Convert Classic .hdbtable to HDI DDL syntax', convertHdbtableKvToHdi),
     });
-  } else if (languageId === 'hdbview' && isKeyValueArtifact(text)) {
-    const converted = convertHdbviewKvToHdi(text, deriveObjectName(filePath));
+  } else if (languageId === 'hdbview' && isKeyValueArtifact(languageId, text)) {
     diagnostics.push({
       ruleId: 'HANA-MIG-002',
       category: 'migration',
@@ -1406,10 +1415,9 @@ export function analyzeMigration(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
       message: 'XS Classic KV .hdbview artifact can be converted to HDI DDL (VIEW ... AS ...).',
       start: 0,
       end: endOffset,
-      fixes: [fullRangeFix('Convert Classic .hdbview to HDI DDL syntax', converted)],
+      fixes: classicFix('Convert Classic .hdbview to HDI DDL syntax', convertHdbviewKvToHdi),
     });
-  } else if (languageId === 'hdbsequence' && isKeyValueArtifact(text)) {
-    const converted = convertHdbsequenceKvToHdi(text, deriveObjectName(filePath));
+  } else if (languageId === 'hdbsequence' && isKeyValueArtifact(languageId, text)) {
     diagnostics.push({
       ruleId: 'HANA-MIG-003',
       category: 'migration',
@@ -1417,7 +1425,7 @@ export function analyzeMigration(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
       message: 'XS Classic KV .hdbsequence artifact can be converted to HDI DDL (SEQUENCE ...).',
       start: 0,
       end: endOffset,
-      fixes: [fullRangeFix('Convert Classic .hdbsequence to HDI DDL syntax', converted)],
+      fixes: classicFix('Convert Classic .hdbsequence to HDI DDL syntax', convertHdbsequenceKvToHdi),
     });
   } else if (languageId === 'hdbrole' && isClassicHdbrole(text)) {
     const { content, notes } = convertClassicHdbroleToHdiJsonWithNotes(text);
@@ -1456,7 +1464,7 @@ export function analyzeMigration(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
         });
       }
     }
-  } else if (languageId === 'hdbstructure' && isKeyValueArtifact(text)) {
+  } else if (languageId === 'hdbstructure' && isKeyValueArtifact(languageId, text)) {
     diagnostics.push({
       ruleId: 'HANA-MIG-006',
       category: 'migration',
@@ -1464,12 +1472,7 @@ export function analyzeMigration(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
       message: 'XS Classic .hdbstructure is replaced by HDI .hdbtabletype (TYPE ... AS TABLE (...)).',
       start: 0,
       end: endOffset,
-      fixes: [
-        fullRangeFix(
-          'Convert .hdbstructure to HDI .hdbtabletype DDL',
-          convertHdbstructureKvToTableType(text, deriveObjectName(filePath))
-        ),
-      ],
+      fixes: classicFix('Convert .hdbstructure to HDI .hdbtabletype DDL', convertHdbstructureKvToTableType),
     });
   } else if (languageId === 'hdbschema') {
     diagnostics.push({

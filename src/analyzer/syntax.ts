@@ -106,8 +106,6 @@ const SQL_SYNTAX_SET = new Set<string>([...SQL_LANGUAGES, 'sql']);
 const JSON_SYNTAX_SET = new Set<string>(JSON_ARTIFACT_LANGUAGES);
 const XML_SYNTAX_SET = new Set<string>(XML_SYNTAX_LANGUAGES);
 const CGUL_SYNTAX_SET = new Set<string>(CGUL_SYNTAX_LANGUAGES);
-const CLASSIC_KV_ALWAYS_SET = new Set<string>(['hdbschema', 'hdbti', 'hdbtid', 'hdbtim', 'xshttpdest']);
-const DUAL_SQL_KV_SET = new Set<string>(['hdbtable', 'hdbstructure', 'hdbview', 'hdbsequence', 'hdbprocedure']);
 const CDS_SET = new Set<string>(['hdbdd', 'hdbcds']);
 
 const SQLSCRIPT_BLOCK_LANGUAGES = new Set<string>([
@@ -161,8 +159,6 @@ const CDS_TOP_KEYWORDS = new Set<string>([
 ]);
 
 // A known Classic KV key followed by `=` (a bare `public` in broken HDI DDL is not a key)
-const VALID_KV_KEYS_RE = /\b(?:table\.(?:schemaName|tableType|columns|primaryKey|indexes|temporary|loggingType)|schema|query|public|depends_on|import|host|port|sql|default_schema|increment_by|start_with|maxvalue|minvalue|cycles|reset_by)\b\s*=/;
-
 function makeReplaceFix(title: string, start: number, end: number, replacement: string): CodeFixSuggestion {
   return {
     title,
@@ -5238,22 +5234,9 @@ function findKvEmbeddedSql(
 
 /** The embedded SQL values of a Classic KV `.hdbview` / `.hdbsequence` (empty for HDI DDL or other languages). */
 export function classicKvEmbeddedSql(languageId: string, text: string): EmbeddedSql[] {
-  if (!KV_EMBEDDED_SQL_KEYS[languageId] || !looksLikeKeyValueMode(languageId, text)) return [];
+  if (!KV_EMBEDDED_SQL_KEYS[languageId] || !isKeyValueArtifact(languageId, text)) return [];
   const { tokens } = scanNonSqlArtifacts(text, { kv: { sqlKeys: new Set([KV_EMBEDDED_SQL_KEYS[languageId]]) } });
   return findKvEmbeddedSql(text, tokens, languageId, null);
-}
-
-function looksLikeKeyValueMode(languageId: string, text: string): boolean {
-  if (CLASSIC_KV_ALWAYS_SET.has(languageId)) return true;
-  if (!DUAL_SQL_KV_SET.has(languageId)) return false;
-  if (isKeyValueArtifact(text)) return true;
-
-  // Fallback for Classic KV files whose very first line is missing `=`
-  const stripped = text.replace(/^\s*(?:\/\/|--).*/gm, '').replace(/\/\*[\s\S]*?\*\//g, '').trimStart();
-  if (/^(?:CREATE|ALTER|DROP|COLUMN|ROW|VIEW|PROJECTION|PROCEDURE|SEQUENCE|GLOBAL|LOCAL|TEMPORARY|PUBLIC|TYPE|STRUCTURED|FUNC|FUNCTON|PROC|PROCEDUR|TABEL|VEIW|COLUM)\b/i.test(stripped)) {
-    return false;
-  }
-  return VALID_KV_KEYS_RE.test(stripped);
 }
 
 /**
@@ -5357,7 +5340,7 @@ export function analyzeSyntax(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
     return diagnostics;
   }
 
-  if (looksLikeKeyValueMode(languageId, text)) {
+  if (isKeyValueArtifact(languageId, text)) {
     const sqlKey = KV_EMBEDDED_SQL_KEYS[languageId];
     const { tokens, diagnostics } = scanNonSqlArtifacts(text, { kv: { sqlKeys: new Set(sqlKey ? [sqlKey] : []) } });
     if (!diagnostics.some((d) => d.ruleId === 'HANA-SYN-001' || d.ruleId === 'HANA-SYN-002')) {

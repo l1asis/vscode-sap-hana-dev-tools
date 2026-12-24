@@ -284,8 +284,8 @@ TargetProp         ::= ( '"object"' ":" StringLiteral )
 ## 6. Canonical Formatting Rules (Phase 2)
 
 1. **Key-Value vs. HDI Headerless DDL Disambiguation:**
-   - If the first non-comment token sequence matches `Identifier { "." Identifier } "="` (`table.schemaName =`, `schema =`, `import =`, `schema_name =`), the document is parsed as an `[XSC]` Key-Value artifact.
-   - Otherwise, if the document starts with DDL keywords (`COLUMN TABLE`, `ROW TABLE`, `VIEW`, `SEQUENCE`), it is parsed and formatted as `[HDI]` Headerless SQL DDL.
+   - A document that starts with `Identifier { "." Identifier } "="` (`table.schemaName =`, `schema =`), or whose first assignment is broken, is parsed as an `[XSC]` Key-Value artifact. `classic-kv-formatting.md` §1.1 has the rules.
+   - Any other document is parsed and formatted as `[HDI]` Headerless SQL DDL.
 2. **Block Openers & Closers:**
    - `[` and `{` increase indentation by `+1` level when multi-line.
    - `]` and `}` decrease indentation by `-1` level.

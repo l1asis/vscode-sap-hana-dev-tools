@@ -913,20 +913,15 @@ function getKvArtifactHover(languageId: string, text: string, offset: number): S
 }
 
 const JSON_CONFIG_LANGUAGES = new Set(['xsaccess', 'hdiconfig', 'hdbgrants', 'hdbrevokes']);
-const KV_ONLY_LANGUAGES = new Set(['hdbschema', 'hdbti', 'xshttpdest']);
-const DUAL_SQL_OR_KV_LANGUAGES = new Set(['hdbtable', 'hdbstructure', 'hdbview', 'hdbsequence']);
 
 export function isDesignTimeConfigOrKvMode(languageId: string, text: string): boolean {
-  if (JSON_CONFIG_LANGUAGES.has(languageId) || KV_ONLY_LANGUAGES.has(languageId)) {
+  if (JSON_CONFIG_LANGUAGES.has(languageId)) {
     return true;
   }
   if (languageId === 'hdbrole') {
     return !isClassicHdbrole(text);
   }
-  if (DUAL_SQL_OR_KV_LANGUAGES.has(languageId)) {
-    return isKeyValueArtifact(text);
-  }
-  return false;
+  return isKeyValueArtifact(languageId, text);
 }
 
 export function getArtifactCompletions(
@@ -937,10 +932,7 @@ export function getArtifactCompletions(
   if (JSON_CONFIG_LANGUAGES.has(languageId) || (languageId === 'hdbrole' && !isClassicHdbrole(text))) {
     return getJsonArtifactCompletions(languageId, text, offset);
   }
-  if (
-    KV_ONLY_LANGUAGES.has(languageId) ||
-    (DUAL_SQL_OR_KV_LANGUAGES.has(languageId) && isKeyValueArtifact(text))
-  ) {
+  if (isKeyValueArtifact(languageId, text)) {
     return getKvArtifactCompletions(languageId, text, offset);
   }
   return [];
@@ -954,10 +946,7 @@ export function getArtifactHover(
   if (JSON_CONFIG_LANGUAGES.has(languageId) || (languageId === 'hdbrole' && !isClassicHdbrole(text))) {
     return getJsonArtifactHover(languageId, text, offset);
   }
-  if (
-    KV_ONLY_LANGUAGES.has(languageId) ||
-    (DUAL_SQL_OR_KV_LANGUAGES.has(languageId) && isKeyValueArtifact(text))
-  ) {
+  if (isKeyValueArtifact(languageId, text)) {
     return getKvArtifactHover(languageId, text, offset);
   }
   return null;

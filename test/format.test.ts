@@ -417,13 +417,13 @@ test('control flow indentation', () => {
 test('empty input', () => assert.strictEqual(f(''), ''));
 
 test('XS Classic key=value artifacts are detected (formatter must skip them)', () => {
-  assert.ok(isKeyValueArtifact('table.schemaName = "S";\ntable.tableType = COLUMNSTORE;'));
-  assert.ok(isKeyValueArtifact('// comment\nschema="MYSCHEMA";\nquery="SELECT 1";'));
-  assert.ok(isKeyValueArtifact('schema_name="X";'));
-  assert.ok(!isKeyValueArtifact('COLUMN TABLE "T" ("A" INT)'));
-  assert.ok(!isKeyValueArtifact('-- c\nVIEW "V" AS SELECT 1 FROM DUMMY'));
-  assert.ok(!isKeyValueArtifact('PROCEDURE "P" () AS BEGIN END'));
-  assert.ok(!isKeyValueArtifact(''));
+  assert.ok(isKeyValueArtifact('hdbtable', 'table.schemaName = "S";\ntable.tableType = COLUMNSTORE;'));
+  assert.ok(isKeyValueArtifact('hdbview', '// comment\nschema="MYSCHEMA";\nquery="SELECT 1";'));
+  assert.ok(isKeyValueArtifact('hdbschema', 'schema_name="X";'));
+  assert.ok(!isKeyValueArtifact('hdbtable', 'COLUMN TABLE "T" ("A" INT)'));
+  assert.ok(!isKeyValueArtifact('hdbview', '-- c\nVIEW "V" AS SELECT 1 FROM DUMMY'));
+  assert.ok(!isKeyValueArtifact('hdbprocedure', 'PROCEDURE "P" () AS BEGIN END'));
+  assert.ok(!isKeyValueArtifact('hdbtable', ''));
 });
 
 test('SQLScript library calls and ALTER SYSTEM statements (Administration Guide samples)', () => {

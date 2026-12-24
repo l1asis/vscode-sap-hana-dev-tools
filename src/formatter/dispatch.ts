@@ -111,8 +111,6 @@ export const ALL_FORMATTER_LANGUAGES: readonly string[] = [
   ...XSJS_LANGUAGES,
 ];
 
-const DUAL_KV_DDL_LANGUAGES = new Set(['hdbtable', 'hdbstructure', 'hdbview', 'hdbsequence']);
-const ALWAYS_KV_LANGUAGES = new Set(['hdbschema', 'hdbti', 'hdbtid', 'hdbtim', 'xshttpdest']);
 const CDS_LANGUAGES = new Set(['hdbdd', 'hdbcds']);
 const JSON_LANGUAGES = new Set(JSON_ARTIFACT_LANGUAGES);
 
@@ -127,13 +125,8 @@ export function formatDocument(
   editor?: EditorOptions,
   extra?: FormatExtraOptions
 ): string {
-  if (ALWAYS_KV_LANGUAGES.has(languageId)) {
+  if (isKeyValueArtifact(languageId, text)) {
     return formatClassicKv(text, userOptions, editor);
-  }
-  if (DUAL_KV_DDL_LANGUAGES.has(languageId)) {
-    return isKeyValueArtifact(text)
-      ? formatClassicKv(text, userOptions, editor)
-      : format(text, userOptions, editor, extra);
   }
   if (CDS_LANGUAGES.has(languageId)) {
     return formatCds(text, userOptions, editor);
@@ -157,20 +150,14 @@ export function formatDocument(
 
 /** Whether partial range formatting applies cleanly to the given language & content. */
 export function supportsRangeFormatting(languageId: string, text: string): boolean {
-  if (
-    ALWAYS_KV_LANGUAGES.has(languageId) ||
+  return !(
     CDS_LANGUAGES.has(languageId) ||
     languageId === 'xsodata' ||
     languageId === 'hdbrole' ||
     languageId === 'hdbmigrationtable' ||
-    JSON_LANGUAGES.has(languageId)
-  ) {
-    return false;
-  }
-  if (DUAL_KV_DDL_LANGUAGES.has(languageId) && isKeyValueArtifact(text)) {
-    return false;
-  }
-  return true;
+    JSON_LANGUAGES.has(languageId) ||
+    isKeyValueArtifact(languageId, text)
+  );
 }
 
 /**

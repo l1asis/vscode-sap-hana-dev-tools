@@ -29,7 +29,6 @@ const SINGLE_OBJECT_LANGUAGES: ReadonlySet<string> = new Set([
 ]);
 
 /** Extensions that may also be a Classic key-value artifact, which names no object (§2.1). */
-const KEY_VALUE_LANGUAGES: ReadonlySet<string> = new Set(['hdbtable', 'hdbview', 'hdbsequence']);
 
 export interface RootObjectName {
   /** The last part of the object reference (a `word` or `qident` token). */
@@ -141,7 +140,7 @@ function renameFixes(root: RootObjectName, base: string, suffix: string): CodeFi
 export function analyzeObjectFileName(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
   const { text, languageId, filePath, options } = ctx;
   if (!filePath || !SINGLE_OBJECT_LANGUAGES.has(languageId)) return [];
-  if (KEY_VALUE_LANGUAGES.has(languageId) && isKeyValueArtifact(text)) return [];
+  if (isKeyValueArtifact(languageId, text)) return [];
   const { base, suffix } = splitFileName(filePath);
   if (!base) return [];
   const root = rootObjectName(text, languageId);

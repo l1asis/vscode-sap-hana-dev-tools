@@ -23,7 +23,7 @@
 Triggered for:
 - Core SQL / SQLScript: `hanasql`, `sql`, `hdbprocedure`, `hdbfunction`, `hdbtablefunction`, `hdbscalarfunction`, `hdbtrigger`, `hdblibrary`
 - Headerless HDI DDL: `hdbindex`, `hdbfulltextindex`, `hdbconstraint`, `hdbvirtualtable`, `hdbtabletype`, `hdbprojectionview`, `hdbstructuredprivilege`, `hdbstructuredfilter`, `hdbresultcache`, `hdbstatistics`, `hdbsystemversioning`, `hdbschedulerjob`, `hdbremotetablereplica`, `hdbcollection`, `hdbcollectionindex`, `hdbcollectionadjindex`, `hdbfabricvirtualtable`, `hdbdropcreatetable`, `hdbapplicationtime`, `hdbgraphworkspace`, `hdbvirtualprocedure`, `hdbvirtualfunction`
-- Dual-mode extensions when NOT Classic Key-Value (`!isKeyValueArtifact(text)`): `hdbtable`, `hdbstructure`, `hdbview`, `hdbsequence`
+- Dual-mode extensions when NOT Classic Key-Value (`!isKeyValueArtifact(languageId, text)`): `hdbtable`, `hdbstructure`, `hdbview`, `hdbsequence`
 - SQL bodies that are not formatted as SQL: `proceduretemplate` `[XSC]` and `hdbmigrationtable` `[XSA]` `[HDI]` `[CLOUD]`. They are not in `SQL_LANGUAGES` (the formatter and SQL analyzer list). `SQL_INTELLISENSE_LANGUAGES` in `src/sql/intellisense-core.ts` is the list for this section.
   - `.hdbmigrationtable`: the `== version = N` / `== migration = N` markers (`artifact-registry.md`) are not SQL words, so they get no hover or completion.
   - `.proceduretemplate` (`artifact-registry.md` §4.2): a template parameter is an identifier between `<` and `>`. Hovering the identifier of `<Name>` shows nothing, even when it is also a keyword (`<Table>`, `<Schema>`). Completion offers nothing while the word before the cursor follows a `<` directly, e.g. `FROM <Ta`. A `<` followed by a space still gets completion, so `WHERE a < b` keeps it, but `a<b` without a space does not. Signature help works inside placeholder arguments, e.g. `UPPER(<Value>)`.
@@ -32,7 +32,7 @@ Triggered for:
 
 Triggered for:
 - JSON Config / Security Artifacts: `xsaccess`, `hdiconfig`, `hdbgrants`, `hdbrevokes`, `hdbrole` (when JSON)
-- Classic Key-Value Artifacts: `hdbtable`, `hdbstructure`, `hdbview`, `hdbsequence`, `hdbschema`, `hdbti`, `xshttpdest` (when `isKeyValueArtifact(text)` or dedicated KV language)
+- Classic Key-Value Artifacts: `hdbtable`, `hdbstructure`, `hdbview`, `hdbsequence`, `hdbschema`, `hdbti`, `xshttpdest` (when `isKeyValueArtifact(languageId, text)`)
 
 ### 1.3 Extended XSJS / XSDS / XSUnit IntelliSense (`hanasql.xsjs.enableIntelliSense`)
 

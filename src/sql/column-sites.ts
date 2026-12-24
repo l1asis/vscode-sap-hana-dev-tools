@@ -1083,7 +1083,7 @@ export function readColumnSites(file: SiteFile, name: string, index: SchemaIndex
   } else if (CDS_LANGUAGES.has(languageId)) cdsSites(file, name, index, objects, declared, out);
   else if (XSJS_LANGUAGES.has(languageId)) for (const s of xsjsSqlStrings(text)) new SqlColumnReader(s.sql, s.host, index, [], out, undefined, true).read(name);
   else if (SQL.has(languageId)) {
-    if (isKeyValueArtifact(text)) classicColumnSites(file, name, index, objects, out);
+    if (isKeyValueArtifact(languageId, text)) classicColumnSites(file, name, index, objects, out);
     else new SqlColumnReader(text, FILE, index, objects, out).read(name);
   } else {
     const sql = (code: string, host: Host): ColumnSite[] => {
@@ -1123,7 +1123,7 @@ export function columnNameAt(file: SiteFile, offset: number): string | undefined
   if (XSJS_LANGUAGES.has(languageId)) return nameIn(xsjsSqlStrings(text), offset);
   if (CALCULATION_VIEW_LANGUAGES.has(languageId) || PRIVILEGES.has(languageId)) return modeledNames(file).find((c) => covers(c.written, offset))?.name ?? nameIn(modeledSql(file), offset);
   if (!SQL.has(languageId)) return undefined;
-  if (isKeyValueArtifact(text)) {
+  if (isKeyValueArtifact(languageId, text)) {
     const column = CLASSIC_COLUMN_FILES.has(languageId) ? classicColumnTokens(text).find((c) => covers(c.range, offset)) : undefined;
     if (column) return unescapeKvString(text, column.range.start, column.range.end, '').sql;
     // the SQL strings of the Classic file (`query`, `reset_by`), and the string literals in them

@@ -1349,7 +1349,7 @@ export function readObjectSites(file: SiteFile): ObjectSites {
   else if (languageId === 'hdbanalyticprivilege' || languageId === 'analyticprivilege') analyticPrivilegeSites(file, sites);
   else if (languageId === 'hdbflowgraph') flowgraphSites(file, sites);
   else if (!SQL.has(languageId)) jsonSites(file, sites);
-  else if (isKeyValueArtifact(text)) classicSites(file, sites);
+  else if (isKeyValueArtifact(languageId, text)) classicSites(file, sites);
   else new SqlSiteReader(text, FILE, sites).read();
 
   const content = extractSchemaContent({ text, languageId, file: file.file, root: file.root, path: file.path });

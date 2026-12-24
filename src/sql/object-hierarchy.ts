@@ -256,7 +256,7 @@ export class ObjectHierarchy {
 
   /** The keywords of the `EXEC` and `EXECUTE IMMEDIATE` statements of `file` whose argument is not a string literal alone. */
   private builtStatements(file: SiteFile): SiteRange[] {
-    if (!SQL.has(file.languageId) || !/\bEXEC/i.test(file.text) || isKeyValueArtifact(file.text)) return [];
+    if (!SQL.has(file.languageId) || !/\bEXEC/i.test(file.text) || isKeyValueArtifact(file.languageId, file.text)) return [];
     const code = sqlCodeTokens(sqlScriptSymbolsOf(file.text));
     return execStatements(code).flatMap(({ at, arg, built }) => (built ? [{ start: code[at].start, end: code[arg - 1].end }] : []));
   }

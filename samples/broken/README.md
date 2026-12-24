@@ -179,9 +179,9 @@ When you change a rule's behavior, update the row in the same PR. Rows are group
 | [`cds-members.hdbcds`](syntax/cds-members.hdbcds) | `HANA-SYN-026` | error | `Insert ':'`<br>`Insert ';'` |
 | [`cgul-rules.hdbtextrule`](syntax/cgul-rules.hdbtextrule) | `HANA-SYN-003` | error | — |
 | [`cgul-rules.hdbtextrule`](syntax/cgul-rules.hdbtextrule) | `HANA-SYN-021` | error | `Replace with '#include'` |
-| [`classic-kv.hdbtable`](syntax/classic-kv.hdbtable) | `HANA-MIG-001` | information | `Convert Classic .hdbtable to HDI DDL syntax` |
+| [`classic-kv.hdbtable`](syntax/classic-kv.hdbtable) | `HANA-MIG-001` | information | — |
 | [`classic-kv.hdbtable`](syntax/classic-kv.hdbtable) | `HANA-SYN-022` | error | — |
-| [`classic-view-sql.hdbview`](syntax/classic-view-sql.hdbview) | `HANA-MIG-002` | information | `Convert Classic .hdbview to HDI DDL syntax` |
+| [`classic-view-sql.hdbview`](syntax/classic-view-sql.hdbview) | `HANA-MIG-002` | information | — |
 | [`classic-view-sql.hdbview`](syntax/classic-view-sql.hdbview) | `HANA-SYN-022` | error | `Use double quotes` |
 | [`classic-view-sql.hdbview`](syntax/classic-view-sql.hdbview) | `HANA-SYN-023` | error | `Insert ','` |
 | [`classic-view-sql.hdbview`](syntax/classic-view-sql.hdbview) | `HANA-SYN-024` | error | — |

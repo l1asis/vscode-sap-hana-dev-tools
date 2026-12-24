@@ -281,7 +281,7 @@ function checkClassicColumns(text: string, out: AnalyzerDiagnostic[]): void {
 export function analyzeDefinitionNames(languageId: string, text: string): AnalyzerDiagnostic[] {
   const out: AnalyzerDiagnostic[] = [];
   if (!TABLE_LANGUAGES.has(languageId) && languageId !== 'hdbprojectionview') return out;
-  if ((languageId === 'hdbtable' || languageId === 'hdbstructure') && isKeyValueArtifact(text)) checkClassicColumns(text, out);
+  if ((languageId === 'hdbtable' || languageId === 'hdbstructure') && isKeyValueArtifact(languageId, text)) checkClassicColumns(text, out);
   else checkDuplicateNames(languageId === 'hdbmigrationtable' ? withoutMarkers(text) : text, out);
   return out;
 }

@@ -169,7 +169,7 @@ function checkClassicTypeSizes(text: string, out: AnalyzerDiagnostic[]): void {
 export function analyzeTableTypeSizes(languageId: string, text: string, platforms: TargetPlatforms | undefined): AnalyzerDiagnostic[] {
   const out: AnalyzerDiagnostic[] = [];
   if (!TABLE_LANGUAGES.has(languageId)) return out;
-  if ((languageId === 'hdbtable' || languageId === 'hdbstructure') && isKeyValueArtifact(text)) checkClassicTypeSizes(text, out);
+  if ((languageId === 'hdbtable' || languageId === 'hdbstructure') && isKeyValueArtifact(languageId, text)) checkClassicTypeSizes(text, out);
   else checkTypeSizes(languageId === 'hdbmigrationtable' ? withoutMarkers(text) : text, platforms, out);
   return out;
 }

@@ -41,8 +41,7 @@ const JSON_LANGUAGES = new Set(JSON_ARTIFACT_LANGUAGES);
 const XML_LANGUAGES = new Set(['calculationview', 'hdbcalculationview', ...XML_SYNTAX_LANGUAGES]);
 const CGUL_LANGUAGES = new Set(CGUL_SYNTAX_LANGUAGES);
 const JS_LANGUAGES = new Set(XSJS_LANGUAGES);
-const DUAL_KV_LANGUAGES = new Set(['hdbtable', 'hdbstructure', 'hdbview', 'hdbsequence']);
-const CLIKE_LANGUAGES = new Set(['hdbschema', 'hdbti', 'hdbtid', 'hdbtim', 'xshttpdest', 'hdbdd', 'hdbcds', 'xsodata', 'xsxmla']);
+const CLIKE_LANGUAGES = new Set(['hdbdd', 'hdbcds', 'xsodata', 'xsxmla']);
 const SQL_FAMILY_LANGUAGES = new Set(['sql', 'hdbmigrationtable', ...SQL_LANGUAGES]);
 
 /** `true` when the first character after whitespace and comments is `{` (an HDI JSON `.hdbrole`). */
@@ -60,8 +59,7 @@ export function commentFamily(languageId: string, text: string): CommentFamily {
   if (languageId === 'hdbrole') return startsWithBrace(text) ? 'hdi-json' : 'clike';
   if (XSC_JSON_LANGUAGES.has(languageId)) return 'xsc-json';
   if (JSON_LANGUAGES.has(languageId)) return 'hdi-json';
-  if (DUAL_KV_LANGUAGES.has(languageId)) return isKeyValueArtifact(text) ? 'clike' : 'sql';
-  if (CLIKE_LANGUAGES.has(languageId)) return 'clike';
+  if (isKeyValueArtifact(languageId, text) || CLIKE_LANGUAGES.has(languageId)) return 'clike';
   if (SQL_FAMILY_LANGUAGES.has(languageId)) return 'sql';
   return 'none';
 }
