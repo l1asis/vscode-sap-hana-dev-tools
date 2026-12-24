@@ -1726,7 +1726,7 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
     checkNullComparisons(text, codeTokens, diagnostics);
   }
 
-  // HANA-LINT-401 .. 420 (type-rules.md §1 item 3: with `syntax`)
+  // HANA-LINT-401 .. 421 (type-rules.md §1 item 3: with `syntax`)
   if (opts.syntax ?? true) {
     checkReadOnlyWrites(text, diagnostics, callees);
     checkDeclarations(text, diagnostics, callees);

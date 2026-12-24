@@ -102,7 +102,7 @@ BEGIN
   DECLARE lv INT;
   o = SELECT t.a, t.# FROM t, u WHERE t.# = u.#;
   o = SELECT t.a, t.# FROM t, u WHERE t.# = 1;
-  o = SELECT t.a, t.# FROM t JOIN u ON t.# = u.# AND # = 1;
+  o = SELECT t.a, t.# FROM t JOIN (SELECT a FROM u) AS v ON t.a = v.a AND # = 1;
   lt = SELECT a, # FROM t ORDER BY #;
   SELECT a, # FROM :lt WHERE # = 1 AND bad = 2;
   SELECT a FROM (SELECT a, # FROM u ORDER BY a, #) WHERE worse = 1;

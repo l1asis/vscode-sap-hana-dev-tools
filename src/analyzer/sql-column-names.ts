@@ -10,12 +10,14 @@
  *
  * The same walk gives `HANA-LINT-420`: a qualifier that names no table of the query, a position of `ORDER BY` past the
  * select list, and the numbers of columns of a union and of a view. It hands every query to `sql-grouping.ts` for
- * `HANA-LINT-419` and the aggregate functions of `HANA-LINT-420`, with what its names stand for.
+ * `HANA-LINT-419` and the aggregate functions of `HANA-LINT-420`, with what its names stand for. A name without a
+ * qualifier that several tables have is `HANA-LINT-421` (`ambiguous-columns.ts`).
  *
- * Spec: `docs/specs/diagnostics/type-rules.md` §16, §21. Pure TypeScript, no `vscode` import.
+ * Spec: `docs/specs/diagnostics/type-rules.md` §16, §21, §22. Pure TypeScript, no `vscode` import.
  */
 import { RESERVED } from '../formatter/keywords';
 import type { Token } from '../formatter/tokenizer';
+import { ambiguousColumn, certainlyHas, givenAliases, isAmbiguousResult, joinedTables, mergesColumns, type JoinedTables } from './ambiguous-columns';
 import { isClauseWordColumn } from './clause-columns';
 import { isColumnName, openParen, type Paren } from './column-slots';
 import { SYS_FUNCTIONS } from './function-signatures';
@@ -32,7 +34,7 @@ import {
   SELECT_PREFIX_OP_WORDS,
   SET_OPERATORS,
 } from './keyword-sets';
-import { cteColumns, queryColumns, sourceColumns, sourcesNamed, type CteColumns, type QueryShape, type QuerySource, type ResultColumns, type SelectShape } from './query-columns';
+import { cteColumns, queryColumns, sourceColumns, sourcesNamed, type CteColumns, type QueryShape, type QuerySource, type ResultColumns, type SelectItem, type SelectShape } from './query-columns';
 import { fromSources, isAlias, isQuery, readCtes, readQuery, readSelect, readSource } from './query-shape';
 import { normalizeNamePart, quoteNamePart } from './schema-index';
 import { closeOf, isName, readName, splitTop, up } from './schema-tokens';
@@ -50,8 +52,8 @@ import type { AnalyzerDiagnostic, CodeFixSuggestion } from './types';
 const RULE = 'HANA-LINT-415';
 const SHAPE_RULE = 'HANA-LINT-420';
 
-/** The names that an expression is checked for: columns with their qualifiers, or qualifiers alone. */
-type CheckedNames = 'all' | 'qualifiers' | 'none';
+/** What the names of an expression are checked for: every rule, or every one but `HANA-LINT-415`. */
+type CheckedNames = 'all' | 'tables' | 'none';
 
 /** The tables that a name in one query may read. */
 interface Scope {
@@ -67,6 +69,14 @@ interface Scope {
   readonly unread?: true;
   /** The tokens of the `FROM` clause that `sources` were read from. */
   readonly from?: readonly [number, number];
+  /** In an `ON` condition: the tables that it joins. */
+  readonly joined?: readonly QuerySource[];
+  /** A join of the query makes one column of two: no name is certain to be ambiguous. */
+  readonly merges?: boolean;
+  /** Every alias of the select list, also one that is the name of the column (`t.c AS c`). */
+  readonly given?: ReadonlySet<string>;
+  /** In `ORDER BY`: the select list, whose columns a name may mean. */
+  readonly sorts?: readonly SelectItem[];
 }
 
 /** A query of a set operation, or the only one. */
@@ -124,6 +134,8 @@ class ColumnNameChecker {
   private readonly callees: Callees;
   private readonly queries: SqlScriptQueries;
   private readonly known = new Map<QuerySource, ResultColumns | undefined>();
+  /** The same with the columns of tables that are known in part. */
+  private readonly partial = new Map<QuerySource, ResultColumns | undefined>();
   /** The tables next to each subquery of a `FROM` clause around the current one, which it does not read without `LATERAL`. */
   private readonly beside: (readonly QuerySource[])[] = [];
 
@@ -306,7 +318,7 @@ class ColumnNameChecker {
     if (!this.balanced(i, next)) return { next };
     const clauses = readClauses(code, read);
     const names = value.items.flatMap((item) => (item.kind === 'column' && item.name !== undefined && item.from?.column !== item.name ? [item.name] : []));
-    const scopes: Scope[] = [from ? { sources: value.sources, ctes, aliases: new Set(names), from, ...(clauses ? {} : { unread: true as const }) } : openScope(ctes), ...outer];
+    const scopes: Scope[] = [from ? { sources: value.sources, ctes, aliases: new Set(names), from, merges: mergesColumns(code, ...from), given: givenAliases(value.items), ...(clauses ? {} : { unread: true as const }) } : openScope(ctes), ...outer];
     const checked = !!from && !this.isConditional(i);
     this.expression(list[0], list[1], scopes, checked ? 'all' : 'none', true);
     // `SELECT a, FROM t`: an item is missing
@@ -319,7 +331,7 @@ class ColumnNameChecker {
       // `x.*`
       for (const [s, e] of splitTop(code, ...list)) if (e - s === 3 && code[s + 1].text === '.' && code[s + 2].text === '*' && isName(code[s])) this.unknownQualifier(code[s], scopes);
     }
-    this.from(from[0], from[1], scopes, outer, checked);
+    this.from(from[0], from[1], scopes, outer, checked, joinedTables(code, from[0], from[1], value.sources));
     // the clauses after `FROM`
     for (let k = from[1]; k < next; ) {
       const clause = up(code[k]);
@@ -330,8 +342,10 @@ class ColumnNameChecker {
         else if (t === ')' || t === ']') depth--;
         else if (depth === 0 && QUERY_CLAUSES.includes(up(code[stop])) && code[stop - 1].text !== '.' && !isClauseWordColumn(code, stop)) break;
       }
-      const qualifiers = clause === 'GROUP' || clause === 'HAVING' || (clause === 'ORDER' && !setOperation);
-      this.expression(k + 1, stop, scopes, !checked ? 'none' : clause === 'WHERE' ? 'all' : qualifiers ? 'qualifiers' : 'none', false);
+      const sorts = clause === 'ORDER' && !setOperation;
+      const tables = clause === 'GROUP' || clause === 'HAVING' || sorts;
+      const reads = sorts ? [{ ...scopes[0], sorts: value.items }, ...outer] : scopes;
+      this.expression(k + 1, stop, reads, !checked ? 'none' : clause === 'WHERE' ? 'all' : tables ? 'tables' : 'none', false);
       k = stop;
     }
     return { next, ...(whole && clauses ? { shape: value, ...(clauses.orderBy ? { orderBy: clauses.orderBy } : {}) } : {}) };
@@ -343,8 +357,8 @@ class ColumnNameChecker {
     return SET_OPERATORS.has(before === 'ALL' || before === 'DISTINCT' ? up(this.code[i - 2]) : before);
   }
 
-  /** The `FROM` clause `[a, b)`: the `ON` conditions of its joins and the subqueries in it. */
-  private from(a: number, b: number, scopes: readonly Scope[], outer: readonly Scope[], checked: boolean): void {
+  /** The `FROM` clause `[a, b)`: the `ON` conditions of its joins, whose tables `joins` gives, and the subqueries in it. */
+  private from(a: number, b: number, scopes: readonly Scope[], outer: readonly Scope[], checked: boolean, joins: JoinedTables): void {
     const { code } = this;
     for (let k = a; k < b; k++) {
       const t = code[k];
@@ -361,8 +375,10 @@ class ColumnNameChecker {
         } else {
           // `(a JOIN b ON ...) AS j`: the condition reads `a` and `b`, which the query does not see
           const named = up(code[close + 1]) === 'AS' || isAlias(code[close + 1]);
-          const inner = named ? [{ sources: fromSources(code, k + 1, close), ctes: scopes[0].ctes, aliases: scopes[0].aliases, ...(scopes[0].unread ? { unread: true as const } : {}) }, ...outer] : scopes;
-          this.from(k + 1, close, inner, outer, checked);
+          const { ctes, aliases, unread, merges, given } = scopes[0];
+          const sources = named ? fromSources(code, k + 1, close) : [];
+          const inner: readonly Scope[] = named ? [{ sources, ctes, aliases, merges, given, ...(unread ? { unread } : {}) }, ...outer] : scopes;
+          this.from(k + 1, close, inner, outer, checked, named ? joinedTables(code, k + 1, close, sources) : joins);
         }
         k = close;
       } else if (up(t) === 'ON' && code[k - 1]?.text !== '.') {
@@ -371,9 +387,9 @@ class ColumnNameChecker {
           const x = code[stop].text;
           if (x === '(' || x === '[') depth++;
           else if (x === ')' || x === ']') depth--;
-          else if (depth === 0 && (x === ',' || (JOIN_STARTERS.includes(up(code[stop])) && code[stop + 1]?.text !== '(' && code[stop - 1].text !== '.'))) break;
+          else if (depth === 0 && (x === ',' || (up(code[stop]) === 'ON' && code[stop - 1].text !== '.') || (JOIN_STARTERS.includes(up(code[stop])) && code[stop + 1]?.text !== '(' && code[stop - 1].text !== '.'))) break;
         }
-        this.expression(k + 1, stop, scopes, checked ? 'all' : 'none', false);
+        this.expression(k + 1, stop, [{ ...scopes[0], joined: joins.get(k) ?? [] }, ...scopes.slice(1)], checked ? 'all' : 'none', false);
         if (checked && !scopes[0].unread) this.aggregates(k + 1, stop, scopes, 'on');
         k = stop - 1;
       }
@@ -558,7 +574,9 @@ class ColumnNameChecker {
     } else {
       const name = readName(code, a);
       if (!name || (t.type === 'word' && RESERVED.has(up(t)))) return undefined;
-      source = { ref: { ...(name.schema !== undefined ? { schema: name.schema } : {}), name: name.full }, name: name.full };
+      const last = code[name.next - 1];
+      const written = last.start === name.start ? last.text : quoteNamePart(name.full);
+      source = { ref: { ...(name.schema !== undefined ? { schema: name.schema } : {}), name: name.full }, name: name.full, written };
       j = name.next;
     }
     const partition = (): void => {
@@ -649,7 +667,7 @@ class ColumnNameChecker {
       while (last + 2 < b && code[last + 1].text === '.' && isName(code[last + 2])) last += 2;
       if (isColumnName(code, [k, last], [a, b], top, list && parens.length === 0, isKeyword)) {
         const parts = (last - k) / 2 + 1;
-        if (parts === 1 && checked === 'all') this.bare(code[k], scopes);
+        if (parts === 1) this.bare(code[k], scopes, checked === 'all');
         else if (parts === 2) {
           const known = checked === 'all' ? this.qualified(normalizeNamePart(code[k].text), code[last], scopes, false) : this.isQualifier(normalizeNamePart(code[k].text), scopes);
           // `f(s.t)`: the argument may be a table
@@ -691,10 +709,16 @@ class ColumnNameChecker {
   /** The columns of an item of a `FROM` clause when every one is known by its name. */
   private columnsOf(source: QuerySource, scope: Scope): ResultColumns | undefined {
     if (!this.known.has(source)) {
-      const result = sourceColumns(source, scope.ctes, this.queries.read);
+      const result = this.partialColumns(source, scope);
       this.known.set(source, result?.complete && result.columns.length > 0 && result.columns.every((c) => c.name !== '') ? result : undefined);
     }
     return this.known.get(source);
+  }
+
+  /** The columns of an item of a `FROM` clause that are known, though the list may miss some. */
+  private partialColumns(source: QuerySource, scope: Scope): ResultColumns | undefined {
+    if (!this.partial.has(source)) this.partial.set(source, sourceColumns(source, scope.ctes, this.queries.read));
+    return this.partial.get(source);
   }
 
   /** `true` when `qualifier` names a table of one of `scopes`, or may name one. */
@@ -764,25 +788,44 @@ class ColumnNameChecker {
   /** `true` when `<name>.<part>` may be a path that starts at `source`, `false` when it is certain that it is none. */
   private startsPath(source: QuerySource, name: string, scope: Scope): boolean | undefined {
     if (source.variable !== undefined) return false;
-    const result = sourceColumns(source, scope.ctes, this.queries.read);
+    const result = this.partialColumns(source, scope);
     const starts = result?.columns.some((c) => c.name === name || c.name.startsWith(`${name}.`) || c.origin?.object.relations?.some((r) => r.name === name));
     return starts || (result?.complete ? false : undefined);
   }
 
-  /** A name without a qualifier, which may be a column of any table of the query or of those around it. */
-  private bare(name: Token, scopes: readonly Scope[]): void {
+  /**
+   * A name without a qualifier, which may be a column of any table of the query or of those around it. `missing`: it is
+   * reported when no table has it, not only when several have.
+   */
+  private bare(name: Token, scopes: readonly Scope[], missing: boolean): void {
     const column = normalizeNamePart(name.text);
     if (column.startsWith('$') || this.queries.mayBeVariable(name)) return;
     const read: { source: QuerySource; result: ResultColumns }[] = [];
     for (const scope of scopes) {
       if (scope.open || scope.aliases.has(column) || (scope.changes && scope !== scopes[0])) return;
+      if (this.isAmbiguous(name, column, scopes, scope)) return;
       for (const source of scope.sources) {
         const result = source.name === column ? undefined : this.columnsOf(source, scope);
         if (!result || result.columns.some((c) => c.name === column)) return;
         read.push({ source, result });
       }
     }
-    if (read.length > 0) this.report(name, column, read, scopes[0].changes);
+    if (missing && read.length > 0) this.report(name, column, read, scopes[0].changes);
+  }
+
+  /** Reports `name` when several tables of `scope`, the innermost query that has the column, are certain to have it (§22). */
+  private isAmbiguous(name: Token, column: string, scopes: readonly Scope[], scope: Scope): boolean {
+    const { sources } = scope;
+    if (scope.unread || scope.merges || scope.given?.has(column) || sources.some((s) => s.name === column)) return false;
+    const holders = (scope.joined ?? sources).filter((s) => certainlyHas(this.partialColumns(s, scope), column));
+    // no qualifier tells two tables of one name apart: `HANA-LINT-418` reports the second one
+    if (new Set(holders.map((s) => s.name ?? s)).size < 2) return false;
+    const has = (s: QuerySource): boolean | undefined => holders.includes(s) || (this.columnsOf(s, scope) ? false : undefined);
+    if (scope.sorts && !isAmbiguousResult(column, scope.sorts, sources, has)) return false;
+    const inner = scopes.slice(0, scopes.indexOf(scope));
+    const usable = (qualifier: string): boolean => sourcesNamed(sources, qualifier).length === 1 && !this.isQualifier(qualifier, inner);
+    this.out.push(ambiguousColumn(name, column, holders, usable));
+    return true;
   }
 
   /** `true` when `reference` is certain to be a column of the first of `scopes`, not of a query around it or a variable. */
@@ -843,7 +886,7 @@ class ColumnNameChecker {
 }
 
 /**
- * Adds the `HANA-LINT-415`, `HANA-LINT-419` and `HANA-LINT-420` findings of `text` to `out` (type-rules.md §16, §20, §21). `source`: the workspace schema index, for
+ * Adds the `HANA-LINT-415` and `HANA-LINT-419` – `421` findings of `text` to `out` (type-rules.md §16, §20 – §22). `source`: the workspace schema index, for
  * the tables, views and table functions of other files (§6.4).
  */
 export function checkColumnNames(text: string, out: AnalyzerDiagnostic[], source?: CalleeSource): void {
