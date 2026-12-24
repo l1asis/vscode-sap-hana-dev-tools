@@ -308,6 +308,10 @@ When you change a rule's behavior, update the row in the same PR. Rows are group
 | [`dock-visits.sql`](types/dock-visits.sql) | `HANA-LINT-408` | error | — |
 | [`dock-visits.sql`](types/dock-visits.sql) | `HANA-LINT-412` | error | — |
 | [`foreign-keys.sql`](types/foreign-keys.sql) | `HANA-LINT-422` | error | `Reference PARKING_HUBS (HUB_ID)`<br>`Reference PARKING_HUBS (CODE)` |
+| [`table-limits.sql`](types/table-limits.sql) | `HANA-LINT-423` | error | — |
+| [`table-limits.sql`](types/table-limits.sql) | `HANA-LINT-423` | warning | — |
+| [`table-limits.sql`](types/table-limits.sql) | `HANA-LINT-424` | error | — |
+| [`table-limits.sql`](types/table-limits.sql) | `HANA-LINT-424` | warning | — |
 | [`defined-twice.sql`](types/defined-twice.sql) | `HANA-LINT-801` | warning | — |
 | [`defined-twice.sql`](types/defined-twice.sql) | `HANA-LINT-802` | warning | — |
 | [`PICK_LOG.hdbtable`](types/PICK_LOG.hdbtable) | — | — | — |

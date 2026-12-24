@@ -18,6 +18,8 @@ import { analyzeSqlPerformance, declaredArrays, type RoutineParam, type RoutineS
 import { checkNullComparisons } from './null-comparison';
 import { analyzeRowOrder, findSortedResults, type SortedResults } from './sql-order-by';
 import { checkDuplicateNames } from './duplicate-names';
+import { checkNameLengths } from './name-length';
+import { checkTableLimits } from './table-limits';
 import { checkForeignKeys } from './foreign-keys';
 import { analyzeCrossProducts } from './sql-cross-product';
 import { namedReturnTableTypeEnd, parseRoutineHeader } from './sql-header';
@@ -1743,6 +1745,8 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
     checkTypeSizes(text, platforms, diagnostics);
     checkDuplicateNames(text, diagnostics, ctx.embeddedQuery === 'view');
     checkForeignKeys(text, diagnostics, callees);
+    checkTableLimits(text, diagnostics, (languageId === 'hanasql' || languageId === 'sql') && !ctx.embeddedQuery);
+    checkNameLengths(text, platforms, diagnostics);
   }
 
   if (checkMig) {

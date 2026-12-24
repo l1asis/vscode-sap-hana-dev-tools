@@ -23,9 +23,9 @@
 > - SAP HANA SQL Reference Guide for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA Database SQL Reference Guide (QRC 3/2026), "INSERT Statement (Data Manipulation)", "UPDATE Statement (Data Manipulation)", "UPSERT Statement (Data Manipulation)", "REPLACE Statement (Data Manipulation)", "MERGE INTO Statement (Data Manipulation)", "DELETE Statement (Data Manipulation)"; SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA SQLScript Reference (QRC 3/2026), "SQL DML Statements on Table Variables"
 > - SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA SQLScript Reference (QRC 3/2026), "CREATE FUNCTION" § Syntax Elements, "Function Parameters", "Default Values for Parameters" (User-Defined Functions), "DEFAULT EMPTY for Tabular Parameters", "Library Members" § Syntax, "Supported Error Codes" (`ERR_SQL_INV_ARGUMENT` 293, `ERR_SQL_INV_NUM_ARG_FUNC` 316); SAP HANA SQL Reference Guide for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA Database SQL Reference Guide (QRC 3/2026), "SELECT Statement (Data Manipulation)" § `<from_clause>`
 >
-> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `406`) and `src/analyzer/sqlscript-kinds.ts` (`HANA-LINT-407`), `src/analyzer/sqlscript-literals.ts` (`HANA-LINT-408`, `409`), `src/analyzer/sqlscript-calls.ts` (`HANA-LINT-410`), `src/analyzer/sqlscript-functions.ts` (`HANA-LINT-411`), `src/analyzer/sqlscript-inserts.ts` and, for tables, `src/analyzer/table-inserts.ts` (`HANA-LINT-412`; the second is called by `sql-column-names.ts`), `src/analyzer/sqlscript-type-names.ts` (`HANA-LINT-413`), `src/analyzer/sqlscript-results.ts` (`HANA-LINT-414`), `src/analyzer/sql-column-names.ts` (`HANA-LINT-415`), `src/analyzer/sqlscript-function-calls.ts` (`HANA-LINT-416`), `src/analyzer/type-sizes.ts` (`HANA-LINT-417`), `src/analyzer/duplicate-names.ts` (`HANA-LINT-418`), `src/analyzer/sql-grouping.ts` (`HANA-LINT-419` and the aggregate functions of `HANA-LINT-420`, called by `sql-column-names.ts`, which has the rest of `HANA-LINT-420`), `src/analyzer/ambiguous-columns.ts` (`HANA-LINT-421`, called by `sql-column-names.ts`), `src/analyzer/foreign-keys.ts` (`HANA-LINT-422`), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8). The called procedure of a `CALL` (§11.2), for `HANA-LINT-401` – `403`, `407`, `410`, `HANA-LINT-004`, `007` and `008`, and the called function of `HANA-LINT-416` (§17.2): `src/analyzer/sqlscript-callees.ts`, on the workspace schema index (`workspace-index.md`). Type model and expression typer: `src/analyzer/sqlscript-types.ts` (§6 – §8), on the catalog `docs/specs/catalogs/type-conversions.json` (generated `src/analyzer/type-catalog.ts`, `npm run build:reference-catalogs`); the types of other files from the workspace schema index: `src/analyzer/sqlscript-index-types.ts` (§6.4); the columns of table variables: `src/analyzer/table-variable-columns.ts` (§6.5).
+> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `406`) and `src/analyzer/sqlscript-kinds.ts` (`HANA-LINT-407`), `src/analyzer/sqlscript-literals.ts` (`HANA-LINT-408`, `409`), `src/analyzer/sqlscript-calls.ts` (`HANA-LINT-410`), `src/analyzer/sqlscript-functions.ts` (`HANA-LINT-411`), `src/analyzer/sqlscript-inserts.ts` and, for tables, `src/analyzer/table-inserts.ts` (`HANA-LINT-412`; the second is called by `sql-column-names.ts`), `src/analyzer/sqlscript-type-names.ts` (`HANA-LINT-413`), `src/analyzer/sqlscript-results.ts` (`HANA-LINT-414`), `src/analyzer/sql-column-names.ts` (`HANA-LINT-415`), `src/analyzer/sqlscript-function-calls.ts` (`HANA-LINT-416`), `src/analyzer/type-sizes.ts` (`HANA-LINT-417`), `src/analyzer/duplicate-names.ts` (`HANA-LINT-418`), `src/analyzer/sql-grouping.ts` (`HANA-LINT-419` and the aggregate functions of `HANA-LINT-420`, called by `sql-column-names.ts`, which has the rest of `HANA-LINT-420`), `src/analyzer/ambiguous-columns.ts` (`HANA-LINT-421`, called by `sql-column-names.ts`), `src/analyzer/foreign-keys.ts` (`HANA-LINT-422`), `src/analyzer/table-limits.ts` (`HANA-LINT-423`), `src/analyzer/name-length.ts` (`HANA-LINT-424`), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8). The called procedure of a `CALL` (§11.2), for `HANA-LINT-401` – `403`, `407`, `410`, `HANA-LINT-004`, `007` and `008`, and the called function of `HANA-LINT-416` (§17.2): `src/analyzer/sqlscript-callees.ts`, on the workspace schema index (`workspace-index.md`). Type model and expression typer: `src/analyzer/sqlscript-types.ts` (§6 – §8), on the catalog `docs/specs/catalogs/type-conversions.json` (generated `src/analyzer/type-catalog.ts`, `npm run build:reference-catalogs`); the types of other files from the workspace schema index: `src/analyzer/sqlscript-index-types.ts` (§6.4); the columns of table variables: `src/analyzer/table-variable-columns.ts` (§6.5).
 
-The rules of this file check that a SQLScript value or variable is used as its declaration allows, that every variable a routine assigns or reads is declared once, and that every condition it signals or handles is declared. §6 – §8 define the types that the type checks compare: they report nothing by themselves. §9 checks the kind of a value (scalar, table, array, cursor) against its position, §10 a literal against the type of its target, §11 the arguments of a `CALL` against the parameters of the called procedure, §12 the arguments of a built-in function against its signatures and parameter types, §13 the values of an insert into a table variable against its columns, §14 a table type name that the workspace schema index does not hold against the names it does, §15 the columns of a returned query against the declared table, §16 the column names of a query, and those of a statement that changes a table, against the tables they read, §17 the arguments of a user-defined function against its parameters, §18 the size of a declared type against the limits of the type. §19 checks that a statement does not give one name twice where names must differ, §20 that a query that groups reads no column that is neither grouped nor aggregated, §21 that a query has a shape that SAP HANA accepts, §22 that a column without a qualifier belongs to one table of the query.
+The rules of this file check that a SQLScript value or variable is used as its declaration allows, that every variable a routine assigns or reads is declared once, and that every condition it signals or handles is declared. §6 – §8 define the types that the type checks compare: they report nothing by themselves. §9 checks the kind of a value (scalar, table, array, cursor) against its position, §10 a literal against the type of its target, §11 the arguments of a `CALL` against the parameters of the called procedure, §12 the arguments of a built-in function against its signatures and parameter types, §13 the values of an insert into a table variable against its columns, §14 a table type name that the workspace schema index does not hold against the names it does, §15 the columns of a returned query against the declared table, §16 the column names of a query, and those of a statement that changes a table, against the tables they read, §17 the arguments of a user-defined function against its parameters, §18 the size of a declared type against the limits of the type. §19 checks that a statement does not give one name twice where names must differ, §20 that a query that groups reads no column that is neither grouped nor aggregated, §21 that a query has a shape that SAP HANA accepts, §22 that a column without a qualifier belongs to one table of the query, §23 that a foreign key fits a key of the table it references, §24 that a table or an index keeps to the limits of its definition, §25 that a name is not too long.
 
 ## 1. Principles
 
@@ -62,6 +62,8 @@ The rules of this file check that a SQLScript value or variable is used as its d
 | `HANA-LINT-420` | `Error`, `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A query that SAP HANA rejects by its shape: a qualifier that names no table of the query (a `Warning` when a table is not known), an aggregate function in `WHERE`, `ON` or `GROUP BY` or inside another one, `ORDER BY <n>` past the select list, queries of a `UNION` or a view column list with different numbers of columns. |
 | `HANA-LINT-421` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A column without a qualifier that several tables of the query have, in the select list, `ON`, `WHERE`, `GROUP BY`, `HAVING` or `ORDER BY` of a query, or in the `ON` condition of `MERGE INTO`. |
 | `HANA-LINT-422` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A foreign key whose columns do not match the referenced ones in number, whose referenced columns are no primary key or unique key of the referenced table, or that names none for a table without a primary key. |
+| `HANA-LINT-423` | `Error`, `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A second primary key of a table (a `Warning` when a later statement of a script adds it), a `UNIQUE` constraint on a temporary table that takes none, more than 16 columns in an index, a `UNIQUE` constraint or the primary key of a row table, more than 1,000 in any other primary key. |
+| `HANA-LINT-424` | `Error`, `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A name with more than 127 characters, or an alias with more than 128. A name with more than 127 bytes in UTF-8, but not more characters, is a `Warning`, unless SAP HANA Cloud is the only target platform. |
 
 ## 3. Writes
 
@@ -2257,3 +2259,102 @@ CREATE COLUMN TABLE vans (
   FOREIGN KEY (bay) REFERENCES bays (bay)                   -- HANA-LINT-422: a part of the key
 );
 ```
+
+## 24. Limits of Tables and Indexes
+
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "SQL Error Codes", "System Limitations", "CREATE TABLE Statement (Data Definition)" § `<table_type>`, § `<unique_specification>`, "ALTER TABLE Statement (Data Definition)" § `<add_constraint_clause>`, § `<add_primary_key_clause>`, "CREATE INDEX Statement (Data Definition)"; SAP HANA Cloud, SAP HANA Database SQL Reference Guide, the same topics; SAP HANA HDBTable Syntax Reference, "Table Configuration Syntax"
+
+### 24.1 Facts
+
+<!-- wording: facts -->
+| Fact | Topic |
+| :--- | :--- |
+| 294, `ERR_SQL_MANY_PRIMARY_KEY`: a second primary key. 363, `ERR_SQL_MAX_NUM_INDEX_COLUMN`: too many index columns. 368, `ERR_SQL_TEMP_TABLE_WITH_UNIQUE`: a unique constraint on a temporary table | "SQL Error Codes" |
+| At most 16 columns in an index, in a `UNIQUE` constraint and in a primary key; 1,000 in the primary key of a column table | "System Limitations" |
+| Without `ROW` or `COLUMN`, a temporary table is a row table and any other one a column table | "CREATE TABLE Statement (Data Definition)" |
+| The operations of a global temporary row table include adding and dropping a unique constraint; the lists of the other three temporary tables name none | "CREATE TABLE Statement (Data Definition)" |
+
+**Read with care:**
+
+- **368.** Its text speaks of any temporary table, but a global temporary row table supports unique constraints. The rule reports the other three kinds: local temporary tables, and global temporary column tables. No source shows a statement that raises the code (`EXTERNAL_SOURCES.md` S19).
+- **Primary keys of temporary column tables.** The guides list only the creation without a primary key. They name no error for one with a key, so it is not reported.
+- **Primary keys over 16 columns.** The limit depends on the store of the table. 16 applies where the text says that it is a row table, 1,000 everywhere else.
+- **363.** The code names index columns. A `UNIQUE` constraint and a primary key have limits of their own in "System Limitations"; whether SAP HANA raises the same code for them is not stated.
+
+### 24.2 Checks
+
+| Row | Code | Reported | Read in | Span |
+| ---: | ---: | :--- | :--- | :--- |
+| 1 | 294 | each `PRIMARY KEY` after the first of one element list, of a column or of the table | `[CREATE] ... TABLE <name> ( ... )`, `ALTER TABLE <name> { ADD \| ALTER } ( ... )` | `PRIMARY KEY` |
+| 2 | 294 | `ALTER TABLE <name> ADD [CONSTRAINT <name>] PRIMARY KEY ( ... )` for a table that has a primary key | a script that creates the table | `PRIMARY KEY` |
+| 3 | 368 | `UNIQUE` of a column or of the table, for a local temporary table or a global temporary column table | the lists of row 1, `ALTER TABLE #<name> ADD`: a name with `#` is a local temporary table | `UNIQUE` |
+| 4 | 363 | more than 16 columns in an index | `[CREATE] [UNIQUE] [<index type>] INDEX`, `table.indexes` of a Classic `.hdbtable` `[XSC]` | the columns past the limit |
+| 5 | — | more than 16 columns in a `UNIQUE` constraint | the lists of row 1, `ALTER TABLE <name> ADD` | the columns past the limit |
+| 6 | — | more than 16 columns in the primary key of a row table, more than 1,000 in any other | the same, `table.primaryKey.pkcolumns` of a Classic `.hdbtable` `[XSC]` | the columns past the limit |
+
+The files are the SQL files of §1 item 5, `.hdbtable`, `.hdbstructure`, `.hdbtabletype`, `.hdbdropcreatetable`, `.hdbmigrationtable` and `.hdbindex`.
+
+**Row 2** reads the script as `HANA-LINT-802` does (`workspace-index.md` §4.5): the table as the statements before leave it. It is silent after `CREATE TABLE IF NOT EXISTS`, after a change that does not fit the table, and after a statement that may change the table unseen, such as `CALL`.
+
+### 24.3 `HANA-LINT-423` — Definition over a Limit
+
+- **Trigger:** a row of §24.2.
+- **Severity:** `error`; row 2 `warning`, since a script may be run in parts.
+
+| Row | Message |
+| ---: | :--- |
+| 1 | `This table already has a primary key: column 'id'. A key of several columns is written once, as PRIMARY KEY (<column>, <column>).` For a table constraint: `the PRIMARY KEY constraint` |
+| 2 | `VANS already has a primary key, (ID), so this statement fails.` |
+| 3 | `A local temporary table cannot have a UNIQUE constraint.`, `A global temporary column table cannot have a UNIQUE constraint.` |
+| 4, 5 | `This index has 17 columns. SAP HANA allows at most 16.`, `This UNIQUE constraint has 17 columns. SAP HANA allows at most 16.` |
+| 6 | `This primary key of a row table has 17 columns. SAP HANA allows at most 16.`, `This primary key has 1001 columns. SAP HANA allows at most 1000.` |
+
+- **QuickFix:** none. Which columns form the key is the author's choice.
+- **Not reported:** a primary key added to a table that another file defines; a unique index on a temporary table; the number of columns of a table; the size of a key in bytes; full-text, fuzzy search and vector indexes; a list with an item that is no plain name, as while it is typed; `table.temporary` of a Classic `.hdbtable`; CDS files; statements in a string of dynamic SQL.
+
+```sql
+CREATE COLUMN TABLE vans (
+  id INTEGER PRIMARY KEY,
+  depot INTEGER PRIMARY KEY                          -- HANA-LINT-423: write PRIMARY KEY (id, depot)
+);
+CREATE LOCAL TEMPORARY TABLE #picks (id INTEGER UNIQUE);         -- HANA-LINT-423
+CREATE GLOBAL TEMPORARY ROW TABLE picks (id INTEGER UNIQUE);     -- no finding: this kind takes unique constraints
+```
+
+## 25. Length of Names
+
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "SQL Error Codes", "System Limitations", "Introduction to SQL" § Identifiers; SAP HANA Cloud, SAP HANA Database SQL Reference Guide, the same topics; SAP HANA Deployment Infrastructure (HDI) Reference for SAP HANA Platform, "Naming Conventions in SAP HDI"
+
+### 25.1 Facts
+
+<!-- wording: facts -->
+| Fact | Topic |
+| :--- | :--- |
+| 286, `ERR_SQL_LONG_IDENTIFIER`: an identifier that is too long | "SQL Error Codes" |
+| An identifier has at most 127 bytes `[XSC]` `[XSA]` `[HDI]`, or 127 characters `[CLOUD]`; table and column names have the limit of an identifier | "System Limitations" of the two guides |
+| An identifier has at most 127 characters, on every platform | "Introduction to SQL" |
+| An alias has at most 128 characters | "System Limitations" |
+| In HDI, the 127 characters include the namespace | "Naming Conventions in SAP HDI" |
+
+**Read with care:**
+
+- **Bytes or characters.** The guides of SAP HANA Platform contradict each other, and no source shows a name with characters of several bytes at the limit (`EXTERNAL_SOURCES.md` S19). More than 127 characters break both readings and are an `error`. A name between the two is a `warning`, and none when Cloud is the only target platform.
+- **Characters.** A character is a Unicode code point, so an emoji counts as one.
+
+### 25.2 Names
+
+Every name that a statement defines or uses: a word without quotes, a quoted name without its delimiters and with `""` as one character, a variable without its `:`. `app.db::VANS` without quotes is one name.
+
+- **Aliases.** A name is an alias when the text gives it after `AS`, or right after an expression or a table. All its uses then have the limit of an alias.
+- **No names:** the parts of a remote object after `AT <remote source>`, whose limits are those of the remote database; the word after `PASSWORD`; the keys of a JSON object (`{"key": 1}`); a quoted name that is not closed or runs over several lines (`HANA-SYN-001`).
+
+The files are all files with SQL: the SQL files of §1 item 5, every HDI file with a DDL statement, and the SQL of Classic `.hdbview` and `.hdbsequence` files. Of a Classic `.hdbtable` or `.hdbstructure`: the names of the schema, the columns and the indexes, and the columns of keys and indexes `[XSC]`.
+
+### 25.3 `HANA-LINT-424` — Name Too Long
+
+- **Trigger:** a name of §25.2 over its limit.
+- **Severity:** `error`; `warning` for bytes.
+- **Span:** the name.
+- **Message:** `This name has 131 characters. SAP HANA allows at most 127.`, `This alias has 130 characters. SAP HANA allows at most 128.`, `This name has 70 characters, but 140 bytes in UTF-8. SAP HANA Platform may allow only 127 bytes.`
+- **QuickFix:** none. The new name is the author's choice.
+- **Not reported:** an alias of 128 characters that becomes the column of a view or table; the catalog name that XS Classic builds from the package and the file name; CDS files; calculation views; statements in a string of dynamic SQL.

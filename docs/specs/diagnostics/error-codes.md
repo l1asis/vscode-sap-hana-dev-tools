@@ -22,7 +22,7 @@ SAP HANA reports each error with a number and a type name. This spec maps the SQ
 | The Platform list has 1,118 codes, the Cloud list 968 distinct codes (it prints 1896 three times) | "SQL Error Codes" |
 | Each code has a type name; the types of SQL statements start with `ERR_SQL_`, `WRN_SQL_` or `ERROR_SQL_`, those of SQLScript with `ERR_SQLSCRIPT_` or `WRN_SQLSCRIPT_` | "SQL Error Codes" |
 | The SQLScript list names the codes that an exit handler accepts, and adds none to the SQL Reference lists | "Supported Error Codes" |
-| An identifier has at most 127 bytes; an index and a unique constraint at most 16 columns | "System Limitations" |
+| An identifier has at most 127 bytes, on Cloud 127 characters; an index and a unique constraint at most 16 columns | "System Limitations" |
 
 ---
 
@@ -46,9 +46,9 @@ Each of the 145 codes of the classes `source` and `index` has one status:
 
 | Status | Meaning | Codes |
 | :--- | :--- | ---: |
-| `reported` | A rule reports the cases that the source shows. | 41 |
-| `partly` | A rule reports some forms; the row says which. | 39 |
-| `planned` | No rule yet; a planned check of §8 covers it. | 9 |
+| `reported` | A rule reports the cases that the source shows. | 43 |
+| `partly` | A rule reports some forms; the row says which. | 41 |
+| `planned` | No rule yet; a planned check of §8 covers it. | 5 |
 | `by design` | Not reported on purpose; the row says why. An object that the workspace index does not hold may exist in the database (`workspace-index.md`, principle *Unknown stays silent*). | 35 |
 | `not planned` | Rare, or it needs facts that the extension does not have; the row says which. | 21 |
 
@@ -84,12 +84,12 @@ Every code of the scope that the Platform list has, the Cloud list has too, with
 | 278 | `ERR_SQL_NESTED_WO_GROUP` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | Nested aggregate functions without `GROUP BY`. | reported | `HANA-LINT-420` |
 | 279 | `ERR_SQL_TOO_DEEP_NESTED` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An aggregate function nested in another one. With `GROUP BY`, reported from the third level on. | partly | `HANA-LINT-420` |
 | 280 | `ERR_SQL_ORDER_EXCEED_NUM` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | `ORDER BY <n>` with no `n`-th item in the select list. | reported | `HANA-LINT-420` |
-| 286 | `ERR_SQL_LONG_IDENTIFIER` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An identifier longer than 127 bytes. | planned |  |
+| 286 | `ERR_SQL_LONG_IDENTIFIER` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An identifier longer than 127 characters, or 127 bytes (`type-rules.md` §25.1). Not reported: the names of CDS files and the catalog names that XS Classic builds from packages. | partly | `HANA-LINT-424` |
 | 287 | `ERR_SQL_NOT_NULL` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A `NULL` for a `NOT NULL` column. At run time from data; a literal `NULL` or a left-out required column can be seen in the source. | planned |  |
 | 288 | `ERR_SQL_EXST_TABLE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A table name that is already used. Two files of one HDI container or one Classic package that define it, and a script that creates it twice, are seen. | partly | `HANA-LINT-801` |
 | 292 | `ERR_SQL_FEW_ARGUMENT` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A call with the wrong number of arguments. | reported | `HANA-LINT-410`, `HANA-LINT-411`, `HANA-LINT-416` |
 | 293 | `ERR_SQL_INV_ARGUMENT` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An argument of the wrong type. | reported | `HANA-LINT-410`, `HANA-LINT-411`, `HANA-LINT-416` |
-| 294 | `ERR_SQL_MANY_PRIMARY_KEY` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A table with more than one primary key. | planned |  |
+| 294 | `ERR_SQL_MANY_PRIMARY_KEY` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A table with more than one primary key. Not reported: a key added to a table that another file defines. | partly | `HANA-LINT-423` |
 | 295 | `ERR_SQL_LONG_MULTIKEY` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | Key columns whose sizes add up to more than the key size limit. Needs the byte size of each column. | not planned |  |
 | 308 | `ERR_SQL_EXST_COLUMN` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A column added that the table already has. Not reported: a table that another script creates. | partly | `HANA-LINT-802` |
 | 309 | `ERR_SQL_SUBQ_TOP_ORDERBY` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | `TOP` or `ORDER BY` in a correlated subquery. | reported | `HANA-SYN-044` |
@@ -114,11 +114,11 @@ Every code of the scope that the Platform list has, the Cloud list has too, with
 | 343 | `ERR_SQL_INV_COLLATE_NAME` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A collation name that does not exist. No catalog of collation names. | not planned |  |
 | 348 | `ERR_SQL_INV_DATETIME_FORMAT` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A date and time format that is not valid. Needs a grammar of format strings. | not planned |  |
 | 362 | `ERR_SQL_INV_SCHEMA` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A schema name that the database does not have. | by design |  |
-| 363 | `ERR_SQL_MAX_NUM_INDEX_COLUMN` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An index with more columns than the limit (16). | planned |  |
+| 363 | `ERR_SQL_MAX_NUM_INDEX_COLUMN` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An index with more columns than the limit (16). | reported | `HANA-LINT-423` |
 | 365 | `ERR_SQL_NO_MATCHING_UNIQUE_OR_PRIMARY_KEY` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A foreign key whose referenced columns are no primary key or unique key of the referenced table. Not reported: the columns of a key in another order. | partly | `HANA-LINT-422` |
 | 366 | `ERR_SQL_NO_PRIMARY_KEY` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A foreign key without referenced columns to a table without a primary key. | reported | `HANA-LINT-422` |
 | 367 | `ERR_SQL_MISMATCH_OF_COLUMN_NUMBERS` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A foreign key with another number of columns than it references. | reported | `HANA-LINT-422` |
-| 368 | `ERR_SQL_TEMP_TABLE_WITH_UNIQUE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A unique constraint on a temporary table. | planned |  |
+| 368 | `ERR_SQL_TEMP_TABLE_WITH_UNIQUE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A unique constraint on a temporary table. A global temporary row table takes one. | reported | `HANA-LINT-423` |
 | 369 | `ERR_SQL_MAX_VIEW_DEPTH` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | Views nested deeper than the limit. | not planned |  |
 | 383 | `ERR_SQL_INV_IDENTIFIER` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An identifier that is not valid. | partly | `HANA-SYN-005`, `HANA-SYN-006`, `HANA-SYN-045` |
 | 384 | `ERR_SQL_TOO_LONG_CONSTANT` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A string literal longer than the limit. | not planned |  |
@@ -243,7 +243,6 @@ Each check covers the `planned` codes of §5 that it names. Its rules are specif
 | Check | Codes | Needs |
 | :--- | :--- | :--- |
 | Inserts that give a required column no value, or `NULL` | 287 | index |
-| Table definitions and names: more than one primary key, a unique constraint on a temporary table, index columns over the limit, identifiers over 127 bytes | 286, 294, 363, 368 | source |
 | Cursors: `OPEN`, `FETCH` and `CLOSE` of a name that is no cursor, the number of `FETCH` variables, a cursor opened twice or fetched before it is opened | 1296, 1297, 1304, 1354 | source |
 
 ---

@@ -20,11 +20,13 @@ import { analyzeTableData } from './tabledata';
 import { analyzeStyle, refreshStyleDocumentFixes } from './style';
 import { analyzeSuffixMigration, SUFFIX_MIGRATION_LANGUAGES } from './suffix-migration';
 import { mapEmbeddedDiagnostics } from './embedded-sql';
+import { analyzeNameLengths } from './name-length';
 import { analyzeNamingConventions } from './naming-conventions';
 import { analyzeSyntax, classicKvEmbeddedSql } from './syntax';
 import { analyzeCdsRowOrder } from './sql-order-by';
 import { applyRuleSettings, filterSuppressedDiagnostics } from './suppression';
 import { maskForeignBodies } from './foreign-bodies';
+import { analyzeTableLimits } from './table-limits';
 import { analyzeTableTypeSizes } from './type-sizes';
 import { type AnalyzerContext, type AnalyzerDiagnostic } from './types';
 import { analyzeXsaccess } from './xsaccess';
@@ -44,6 +46,9 @@ export const SQLSCRIPT_ANALYZER_LANGUAGES: ReadonlySet<string> = new Set([
 
 /** Languages whose text the SQL tokenizer reads, and whose R and GraphScript routine bodies are blanked. */
 const SQL_TEXT_LANGUAGES = new Set<string>(['sql', ...SQL_LANGUAGES, ...SQLSCRIPT_ANALYZER_LANGUAGES]);
+
+/** Files with SQL whose names no other analyzer reads: the SQLScript analyzer reads those of its languages and of `.hdbview`. */
+const NAME_LANGUAGES: ReadonlySet<string> = new Set([...SQL_LANGUAGES, 'hdbmigrationtable'].filter((l) => l !== 'hdbview' && !SQLSCRIPT_ANALYZER_LANGUAGES.has(l)));
 
 export const ANALYZER_LANGUAGES: readonly string[] = Array.from(
   new Set<string>([
@@ -163,9 +168,17 @@ function analyzeByLanguage(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
     return analyzeCalculationView(ctx);
   }
 
-  // HANA-LINT-417, 418 and 422 in files with a definition (type-rules.md §18, §19, §23); the SQLScript analyzer reports them in the other SQL files
+  // HANA-LINT-417, 418 and 422 to 424 in files with a definition (type-rules.md §18, §19, §23 to §25); the SQLScript analyzer reports them in the other SQL files
   const definitions =
-    ctx.options?.syntax === false ? [] : [...analyzeTableTypeSizes(languageId, ctx.text, ctx.options?.targetPlatforms), ...analyzeDefinitionNames(languageId, ctx.text), ...analyzeForeignKeys(languageId, ctx.text, ctx.options)];
+    ctx.options?.syntax === false
+      ? []
+      : [
+          ...analyzeTableTypeSizes(languageId, ctx.text, ctx.options?.targetPlatforms),
+          ...analyzeDefinitionNames(languageId, ctx.text),
+          ...analyzeForeignKeys(languageId, ctx.text, ctx.options),
+          ...analyzeTableLimits(languageId, ctx.text),
+          ...(NAME_LANGUAGES.has(languageId) ? analyzeNameLengths(languageId, ctx.text, ctx.options?.targetPlatforms) : []),
+        ];
   const semantic = [...analyzeSemantics(ctx), ...definitions];
   const syntax = analyzeSyntax(ctx);
   return semantic.length === 0 ? syntax : syntax.length === 0 ? semantic : [...syntax, ...semantic];

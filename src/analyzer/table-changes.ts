@@ -14,12 +14,12 @@ import { normalizeNamePart, splitFullName, type IndexedColumn, type IndexedObjec
 import { closeOf, findTop, isName, readName, splitTop, typeEnd, up, type NameRead } from './schema-tokens';
 import { elementList, keyList } from './table-elements';
 
-/** What one statement does to a table. Offsets are those of the text the statement was read from. */
+/** What one statement does to a table. Offsets are those of the text the statement was read from; of a key, those of `PRIMARY KEY` or `UNIQUE`. */
 export type TableChange =
   | { readonly kind: 'add'; readonly columns: readonly IndexedColumn[]; readonly primaryKey?: readonly string[]; readonly relations: readonly IndexedRelation[] }
   | { readonly kind: 'alter'; readonly columns: readonly IndexedColumn[] }
   | { readonly kind: 'drop'; readonly names: readonly string[] }
-  | { readonly kind: 'key'; readonly primary: boolean; readonly columns: readonly string[] }
+  | { readonly kind: 'key'; readonly primary: boolean; readonly columns: readonly string[]; readonly start: number; readonly end: number }
   | { readonly kind: 'dropPrimaryKey' }
   | { readonly kind: 'renameColumn'; readonly from: string; readonly to: string; readonly nameStart: number; readonly nameEnd: number }
   | { readonly kind: 'renameTable'; readonly to: NameRead };
@@ -34,6 +34,7 @@ export interface TableStatement {
 
 /** The index types that may stand between `PRIMARY KEY` or `UNIQUE` and the column list. */
 const INDEX_TYPE = /^(?:BTREE|CPBTREE|INVERTED|HASH|VALUE|INDIVIDUAL)$/;
+export const isIndexType = (t: Token | undefined): boolean => INDEX_TYPE.test(up(t));
 
 /** Whether `[a, b)` holds nothing but `ONLINE [PREFERRED]` and the closing `;`. */
 function onlyOnline(code: readonly Token[], a: number, b: number): boolean {
@@ -107,13 +108,15 @@ function keyClause(code: readonly Token[], at: number, end: number): TableChange
   if (up(code[i]) === 'CONSTRAINT') i += 2;
   const primary = up(code[i]) === 'PRIMARY' && up(code[i + 1]) === 'KEY';
   if (!primary && up(code[i]) !== 'UNIQUE') return undefined;
+  const { start } = code[i];
   i += primary ? 2 : 1;
+  const { end: wordsEnd } = code[i - 1];
   while (INDEX_TYPE.test(up(code[i]))) i++;
   if (code[i]?.text !== '(') return undefined;
   const close = closeOf(code, i);
   const columns = close < end ? keyList(code, i) : null;
   if (!columns || new Set(columns).size !== columns.length || !onlyOnline(code, close + 1, end)) return undefined;
-  return { kind: 'key', primary, columns };
+  return { kind: 'key', primary, columns, start, end: wordsEnd };
 }
 
 /**
@@ -205,7 +208,7 @@ export function keyStatements(code: readonly Token[]): KeyStatement[] {
 }
 
 /** The columns of the primary key of `o`, from its key constraint or its key columns. */
-const primaryKeyOf = (o: IndexedObject): readonly string[] => o.primaryKey ?? (o.columns ?? []).filter((c) => c.key).map((c) => c.name);
+export const primaryKeyOf = (o: IndexedObject): readonly string[] => o.primaryKey ?? (o.columns ?? []).filter((c) => c.key).map((c) => c.name);
 
 /** Whether a relation of `o` other than a foreign key may name the column `name` in a condition. */
 const hasAssociation = (o: IndexedObject): boolean => (o.relations ?? []).some((r) => r.kind !== 'foreign-key' && r.kind !== 'view-source');

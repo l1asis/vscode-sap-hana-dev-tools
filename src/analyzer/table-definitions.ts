@@ -13,6 +13,13 @@ import { closeOf, findTop, isName, readName, splitTop, up } from './schema-token
 /** Words between `CREATE` and `TABLE`. `VIRTUAL` is none: the columns of a virtual table come from the remote source. */
 const isTableModifier = (word: string): boolean => word === 'COLUMN' || word === 'ROW' || VALID_DDL_MODIFIERS.has(word);
 
+/** The words between `CREATE` and the `TABLE` at `k`, in upper case: `GLOBAL`, `TEMPORARY`, `COLUMN`, ... */
+export function tableModifiers(code: readonly Token[], k: number): ReadonlySet<string> {
+  const words = new Set<string>();
+  for (let i = k - 1; i >= 0 && isTableModifier(up(code[i])); i--) words.add(up(code[i]));
+  return words;
+}
+
 /** Whether the statement that has `TABLE` or `TYPE` at `k` starts with `CREATE`, or with its noun as HDI writes it. */
 export function isDefinition(code: readonly Token[], k: number): boolean {
   let i = k - 1;
@@ -98,6 +105,55 @@ export function classicColumns(text: string): Map<string, KvToken>[] {
     }
   }
   return columns;
+}
+
+/** A string of a Classic key-value file without its quotes, with the offsets of the text in it. */
+export interface ClassicName {
+  readonly value: string;
+  readonly start: number;
+  readonly end: number;
+}
+
+/** The store, the key and the indexes that a Classic `.hdbtable` gives its table. */
+export interface ClassicTable {
+  /** `table.tableType = ROWSTORE`. */
+  readonly rowStore: boolean;
+  /** The columns of `table.primaryKey.pkcolumns`. */
+  readonly primaryKey: readonly ClassicName[];
+  /** The `indexColumns` of each index. */
+  readonly indexes: readonly (readonly ClassicName[])[];
+}
+
+const classicCode = (text: string): KvToken[] => kvTokenize(text).filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
+const isKey = (toks: readonly KvToken[], k: number, key: string): boolean => toks[k]?.type === 'ident' && toks[k].text.toLowerCase() === key && toks[k + 1]?.text === '=';
+const isClosedString = (t: KvToken | undefined): t is KvToken => t?.type === 'string' && t.text.length >= 2 && t.text.endsWith('"');
+const classicName = (t: KvToken): ClassicName => ({ value: t.text.slice(1, -1), start: t.start + 1, end: t.end - 1 });
+
+/** The strings of the array `<key> = [ "...", ... ]` whose key is at `k`. */
+function classicArray(toks: readonly KvToken[], k: number): ClassicName[] {
+  const out: ClassicName[] = [];
+  if (toks[k + 2]?.text !== '[') return out;
+  for (let i = k + 3; isClosedString(toks[i]) || toks[i]?.text === ','; i++) if (toks[i].text !== ',') out.push(classicName(toks[i]));
+  return out;
+}
+
+export function classicTable(text: string): ClassicTable {
+  const toks = classicCode(text);
+  const arrays = (key: string): ClassicName[][] => toks.flatMap((_, k) => (isKey(toks, k, key) ? [classicArray(toks, k)] : []));
+  return {
+    rowStore: toks.some((_, k) => isKey(toks, k, 'tabletype') && toks[k + 2]?.text.toUpperCase() === 'ROWSTORE'),
+    primaryKey: arrays('pkcolumns')[0] ?? [],
+    indexes: arrays('indexcolumns'),
+  };
+}
+
+/** The names of a Classic `.hdbtable` or `.hdbstructure`: of the schema, the columns and indexes, and of the columns in keys. */
+export function classicNames(text: string): ClassicName[] {
+  const toks = classicCode(text);
+  return toks.flatMap((_, k) => {
+    if ((isKey(toks, k, 'name') || isKey(toks, k, 'schemaname')) && isClosedString(toks[k + 2])) return [classicName(toks[k + 2])];
+    return isKey(toks, k, 'pkcolumns') || isKey(toks, k, 'indexcolumns') ? classicArray(toks, k) : [];
+  });
 }
 
 /** Languages that define a table or table type and that the SQLScript analyzer does not read. */
