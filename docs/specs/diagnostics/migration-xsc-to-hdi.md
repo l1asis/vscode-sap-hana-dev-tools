@@ -70,6 +70,8 @@
 | `defaultValue = <val>;` | `DEFAULT <literal>` | String literals `'...'`; unquoted keywords (`CURRENT_TIMESTAMP`, integers, booleans) kept unquoted unless string-typed. |
 | `comment = "...";` | `COMMENT '...'` | Escapes internal `'`. |
 
+**Unreadable columns:** when `table.columns` has no `]`, or has an item that is no `{ ... }` with a `name`, the conversion would leave columns out. `HANA-MIG-001` then has no QuickFix, and the conversion command says that the output misses columns (`.hdbstructure` too).
+
 #### HDI DDL -> Classic KV Reverse Mapping
 - Object name extracted from `<COLUMN|ROW> TABLE ["schema".]"name"` -> derives fallback identifier for `table.schemaName = "<TARGET_SCHEMA>";` (default `"MYSCHEMA"` unless workspace/file annotation provides it) and `table.tableType = COLUMNSTORE | ROWSTORE;`.
 - Column definitions (`"COL" TYPE[(len|p,s)] [DEFAULT ...] [NOT NULL] [COMMENT '...']`) map back to `{name = "..."; sqlType = ...; nullable = true|false; length/precision/scale; defaultValue; comment;}`.
