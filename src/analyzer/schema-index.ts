@@ -989,6 +989,11 @@ export class SchemaIndex {
     return preferArtifacts(this.matches(ref));
   }
 
+  /** Every object whose `name` is `name`, whatever its namespace and schema, in file order. */
+  named(name: string): readonly IndexedObject[] {
+    return this.build().byName.get(name) ?? [];
+  }
+
   /** As {@link lookup}, with the objects of scripts that an artifact hides. */
   matches(ref: ObjectReference): IndexedObject[] {
     const { namespace, name } = splitFullName(ref.name);

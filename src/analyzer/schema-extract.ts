@@ -35,7 +35,7 @@ import {
 } from './schema-relations';
 import { calculationView } from './schema-calculationview';
 import { modeledView } from './schema-modeled-view';
-import { readScript } from './schema-script';
+import { readScript, type ScriptDefinition } from './schema-script';
 import { sortedResultsOf } from './sqlscript';
 import { findBodyEnd } from './sqlscript-symbols';
 import { HDI_CONFIG_LANGUAGE, isHdiConfigPath } from './hdi-config';
@@ -539,16 +539,22 @@ function shifted<T>(value: T, by: number): T {
   return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, typeof v === 'number' && OFFSETS.has(k) ? v + by : shifted(v, by)])) as T;
 }
 
+/** The object that the definition `d` of the script `text` creates, before the later statements change it. */
+export function scriptObject(text: string, d: ScriptDefinition, base: Pick<IndexedObject, 'file' | 'root' | 'path' | 'language'>): IndexedObject | undefined {
+  const [read] = createdObject(text.slice(d.start, d.end), base, d.kind).objects;
+  if (!read) return undefined;
+  const o = shifted(read, d.start);
+  const target = o.target && o.target.schema === undefined && d.targetSchema !== undefined ? { target: { ...o.target, schema: d.targetSchema } } : {};
+  return { ...o, schema: o.schema ?? d.schema ?? null, ...target, ...(d.certain ? {} : { certain: false as const }) };
+}
+
 /** The objects that the top-level statements of an `.sql` script create, and the names that they change. */
 function script(text: string, base: Base): FileSchemaContent {
   const reading = readScript(text);
   const changed = [...reading.changed];
   const objects = reading.definitions.flatMap((d): IndexedObject[] => {
-    const [read] = createdObject(text.slice(d.start, d.end), base, d.kind).objects;
-    if (!read) return [];
-    const o = shifted(read, d.start);
-    const target = o.target && o.target.schema === undefined && d.targetSchema !== undefined ? { target: { ...o.target, schema: d.targetSchema } } : {};
-    let object: IndexedObject = { ...o, schema: o.schema ?? d.schema ?? null, ...target, ...(d.certain ? {} : { certain: false as const }) };
+    let object = scriptObject(text, d, base);
+    if (!object) return [];
     // the changes of later statements of the script, with offsets in the whole text (§2.10)
     for (const change of d.changes ?? []) {
       const next = applyTableChange(object, change);

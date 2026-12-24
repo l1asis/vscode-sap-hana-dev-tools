@@ -68,6 +68,49 @@ export function governingConfig(index: SchemaIndex, key: string): IndexedHdiConf
   }
 }
 
+/** The folders of a database module that the HDI Deployer reads. */
+const MODULE_FOLDER = /^(?:src|cfg|lib)$/;
+
+/** A design-time file in the container that its module fills (workspace-index.md §4.5). */
+export interface ContainerPlace {
+  /** The key of the folder of the module. */
+  readonly container: string;
+  /** Below `src/data/` or `src/access/`, which zero-downtime maintenance deploys into two schemas. */
+  readonly part?: 'data' | 'access';
+}
+
+/** The container that the file `key` is deployed into; `undefined` without a `.hdiconfig` at or above it. */
+export function containerOf(index: SchemaIndex, key: string): ContainerPlace | undefined {
+  const configs = index.hdiConfigs();
+  if (configs.size === 0) return undefined;
+  const parts = key.split(/[\\/]/);
+  const folderAt = (n: number): string => key.slice(0, parts.slice(0, n).join('/').length);
+  let topmost = 0;
+  let module = 0;
+  for (let n = parts.length - 1; n > 0; n--) {
+    if (!configs.has(folderAt(n))) continue;
+    topmost = n;
+    if (MODULE_FOLDER.test(parts[n - 1])) module = n - 1;
+  }
+  const depth = module || topmost;
+  if (depth === 0) return undefined;
+  const below = parts.slice(depth, -1);
+  const part = /^(?:src|cfg)$/.test(below[0] ?? '') && (below[1] === 'data' || below[1] === 'access') ? below[1] : undefined;
+  return { container: folderAt(depth), ...(part ? { part } : {}) };
+}
+
+/** `true` when the `.hdiconfig` of the file `key` is known and maps its suffix to a build plug-in that creates objects. */
+export function isDeployed(index: SchemaIndex, key: string): boolean {
+  const suffix = suffixOf(key);
+  const config = suffix === undefined ? undefined : governingConfig(index, key);
+  const mapping = config && mappingOf(config);
+  if (!mapping) return false;
+  const entry = (name: string): JsonAstNode | undefined => mapping.suffixes.properties.find((p) => p.key.toLowerCase() === name)?.value;
+  const value = entry(suffix!) ?? entry('*');
+  const plugin = isObject(value) ? findObjectProp(value, 'plugin_name')?.value : undefined;
+  return value !== undefined && !(plugin?.kind === 'string' && plugin.value === COPY_ONLY_PLUGIN);
+}
+
 // ---- the QuickFix (§3.1) --------------------------------------------------------------------------------------------
 
 /** The version a new entry needs in a file that gives each entry its own, else `undefined`. */

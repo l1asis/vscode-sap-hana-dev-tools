@@ -8,6 +8,7 @@ import { CGUL_SYNTAX_LANGUAGES, XML_SYNTAX_LANGUAGES } from './artifact-syntax';
 import { analyzeCalculationView } from './calculationview';
 import { analyzeConfiguration } from './configuration';
 import { analyzeDefinitionNames } from './duplicate-names';
+import { analyzeDuplicateObjects } from './duplicate-objects';
 import { analyzeForeignKeys } from './foreign-keys';
 import { analyzeHdiConfig } from './hdi-config';
 import { analyzeMigration } from './migrator';
@@ -141,7 +142,7 @@ function analyzeSemantics(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
 export function analyzeDocument(input: AnalyzerContext): AnalyzerDiagnostic[] {
   // R and GraphScript routine bodies are blank for every SQL rule (syntax-rules.md §1 item 6)
   const ctx = SQL_TEXT_LANGUAGES.has(input.languageId) ? { ...input, text: maskForeignBodies(input.text) } : input;
-  const fileLevel = [...analyzeSuffixMigration(ctx), ...analyzeObjectFileName(ctx), ...analyzeHdiConfig(ctx)];
+  const fileLevel = [...analyzeSuffixMigration(ctx), ...analyzeObjectFileName(ctx), ...analyzeHdiConfig(ctx), ...analyzeDuplicateObjects(ctx)];
   const rest = analyzeByLanguage(ctx);
   const style = analyzeStyle(ctx);
   const all = [...fileLevel, ...rest, ...style, ...analyzeNamingConventions(ctx)];
