@@ -108,8 +108,6 @@ test('a name whose definition is not certain is unknown', () => {
   const uncertain: Array<[string, string]> = [
     ['created twice', `${TABLE}${TABLE}${query}`],
     ['created in two schemas', `CREATE TABLE a.stock (id INTEGER);\nCREATE TABLE b.stock (amount INTEGER);\n${query}`],
-    ['created and dropped', `DROP TABLE stock;\n${TABLE}${query}`],
-    ['dropped if it exists', `DROP TABLE IF EXISTS stock;\n${TABLE}${query}`],
     ['altered before it is created', `ALTER TABLE stock ADD (amount INTEGER);\n${TABLE}${query}`],
     ['altered in a routine', `${TABLE}CREATE PROCEDURE p AS BEGIN\n  ALTER TABLE stock ADD (note INTEGER);\nEND;\n${query}`],
     ['renamed', `${TABLE}RENAME TABLE stock TO old_stock;\n${query}`],
@@ -138,6 +136,50 @@ test('a name whose definition is not certain is unknown', () => {
   ]) {
     assert.deepEqual(findings(`${other}${TABLE}${query}`, /^HANA-LINT-415$/), ['HANA-LINT-415@amount'], other);
   }
+});
+
+test('a DROP before the definition or after the last use leaves the name known', () => {
+  const query = 'SELECT amount FROM stock;\n';
+  const known: Array<[string, string]> = [
+    ['dropped first', `DROP TABLE stock;\n${TABLE}${query}`],
+    ['dropped if it exists', `DROP TABLE IF EXISTS stock CASCADE;\n${TABLE}${query}`],
+    ['dropped twice', `DROP VIEW stock;\nDROP TABLE stock RESTRICT;\n${TABLE}${query}`],
+    ['other statements between', `SET SCHEMA app;\nDROP TABLE stock;\nDROP TABLE other;\nCREATE TABLE other (id INTEGER);\n${TABLE}${query}`],
+    ['dropped at the end', `${TABLE}${query}DROP TABLE stock;\nDROP TABLE other;`],
+    ['dropped first and at the end', `DROP TABLE stock;\n${TABLE}${query}DROP TABLE IF EXISTS stock`],
+    ['the same schema', `DROP TABLE app.stock;\nCREATE TABLE app.stock (id INTEGER);\n${query}DROP TABLE app.stock;`],
+    ['changed after the drop', `DROP TABLE stock;\n${TABLE}ALTER TABLE stock ADD (place INTEGER);\n${query}`],
+    ['a copy that takes the name', `DROP TABLE stock;\nCREATE TABLE fresh (id INTEGER);\nRENAME TABLE fresh TO stock;\n${query}`],
+  ];
+  for (const [name, text] of known) assert.deepEqual(findings(text, /^HANA-LINT-415$/), ['HANA-LINT-415@amount'], name);
+
+  const unknown: Array<[string, string]> = [
+    ['named before the drop', `SELECT id FROM stock;\nDROP TABLE stock;\n${TABLE}${query}`],
+    ['a routine that saw the earlier table', `${proc('OUT ev INTEGER', 'SELECT COUNT(*) INTO ev FROM stock;')}\nDROP TABLE stock;\n${TABLE}${query}`],
+    ['named after the last drop', `${TABLE}DROP TABLE stock;\n${query}`],
+    ['named between two drops', `DROP TABLE stock;\nSELECT id FROM stock;\nDROP TABLE stock;\n${TABLE}${query}`],
+    ['created again', `DROP TABLE stock;\n${TABLE}${query}DROP TABLE stock;\nCREATE TABLE stock (amount INTEGER);\n${query}`],
+    ['dropped in a block', `DO BEGIN\n  DROP TABLE stock;\nEND;\n${TABLE}${query}`],
+    ['dropped in a block after the use', `${TABLE}${query}DO BEGIN\n  DROP TABLE stock;\nEND;`],
+    ['dropped by dynamic SQL', `DO BEGIN\n  EXEC 'DROP TABLE stock';\nEND;\n${TABLE}${query}`],
+    ['created in a block', `DROP TABLE stock;\nDO BEGIN\n  CREATE TABLE stock (id INTEGER);\nEND;\n${query}`],
+    ['another schema', `DROP TABLE app.stock;\n${TABLE}${query}`],
+    ['another schema at the end', `${TABLE}${query}DROP TABLE app.stock;`],
+    ['another kind at the end', `${TABLE}${query}DROP VIEW stock;`],
+    ['altered between', `DROP TABLE stock;\nALTER TABLE stock ADD (amount INTEGER);\n${TABLE}${query}`],
+    ['renamed to it between', `DROP TABLE stock;\nRENAME TABLE other TO stock;\n${TABLE}${query}`],
+    ['a drop without its end', `DROP TABLE stock ${TABLE}${query}`],
+    ['only dropped', `DROP TABLE stock;\n${query}`],
+    ['only if it does not exist', `DROP TABLE stock;\n${TABLE.replace('TABLE', 'TABLE IF NOT EXISTS')}${query}`],
+  ];
+  for (const [name, text] of unknown) assert.deepEqual(findings(text, /^HANA-LINT-415$/), [], name);
+
+  // a table type, and the other rules
+  const body = proc('OUT et tt_stock', 'INSERT INTO :et VALUES (1, 2);');
+  assert.deepEqual(findings(`DROP TYPE tt_stock;\n${TYPE}${body}\nDROP PROCEDURE p_stock;\nDROP TYPE tt_stock;`), ['HANA-LINT-412@(1, 2)']);
+  assert.deepEqual(findings(`${TYPE}${body}\nDROP TABLE tt_stock;`), []);
+  assert.deepEqual(findings(`DROP TABLE stock;\n${TABLE}INSERT INTO stock VALUES (1, 'many');`), ["HANA-LINT-412@(1, 'many')"]);
+  assert.deepEqual(findings(`DROP TABLE stock;\n${TABLE}INSERT INTO stock VALUES (1, 'many', NULL);`), ["HANA-LINT-408@'many'"]);
 });
 
 test('the changes of a table that the script creates, applied in their order', () => {
