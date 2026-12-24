@@ -24,6 +24,7 @@ const part = (id: string, kind: GraphPart['kind'], detail: string): GraphPart =>
 /** `S` is read by `P`, `P` by `J` with a missing input `X`, and `J` by the semantics node. */
 const MESSAGE: GraphMessage = {
   type: 'graph',
+  file: 1,
   graph: {
     parts: [part('S', 'source', 'table'), part('P', 'rows', 'projection'), part('J', 'combine', 'join'), part('X', 'missing', 'not in the file'), part('semantics', 'semantics', 'output')],
     lines: [
@@ -341,9 +342,56 @@ test('graph view: an update keeps the mark and the focus, and fits the graph unt
 });
 
 test('graph view: a page that is shown again has the view the user left', async () => {
-  const page = await openPage({ state: { view: { x: 7, y: 8, k: 2 }, moved: true } });
+  const page = await openPage({ state: { file: 1, view: { x: 7, y: 8, k: 2 }, moved: true } });
   await page.send(MESSAGE);
   assert.equal(page.transform(), 'translate(7,8) scale(2)');
+});
+
+test('graph view: another file starts afresh, in the same page and in one that is shown again', async () => {
+  const page = await drawn({ details: DETAILS });
+  const fitted = page.transform();
+  /** Zooms, selects a part and follows a column up, in the file that shows. */
+  const use = async (p: Page): Promise<void> => {
+    p.byId('zoom-in').send('click');
+    await p.send({ type: 'current', id: 'J' });
+    click(entry(p, 'J/C'));
+    p.byId('lineage-up').send('click');
+    assert.notEqual(p.transform(), fitted);
+    assert.equal(allTexts(p.byId('details'))[0], 'J');
+    assert.equal(p.byId('lineage').hidden, false);
+  };
+  const fresh = (p: Page): void => {
+    assert.equal(p.transform(), fitted);
+    assert.equal(allTexts(p.byId('details'))[0], 'semantics');
+    assert.equal(p.byId('lineage').hidden, true);
+    assert.deepEqual([classed(p, 'traced'), classed(p, 'current')], [[], []]);
+  };
+  await use(page);
+  const left = page.state();
+  await page.send({ ...MESSAGE, details: DETAILS, file: 2 });
+  fresh(page);
+  // the cursor can be in the part of the same name
+  await page.send({ type: 'current', id: 'J' });
+  assert.deepEqual(classed(page, 'current'), ['J']);
+  assert.equal(allTexts(page.byId('details'))[0], 'J');
+  click(entry(page, 'J/C'));
+  assert.equal(page.byId('lineage-title').textContent, 'Uses of C', 'the direction is a choice for the panel');
+
+  const again = await openPage({ state: left });
+  await again.send({ ...MESSAGE, details: DETAILS, file: 2 });
+  fresh(again);
+});
+
+test('graph view: the focus of a box goes to the graph when another file shows', async () => {
+  const page = await drawn();
+  page.box('P').focus();
+  await page.send(MESSAGE);
+  assert.equal(page.focused(), 'P', 'an update keeps it');
+  await page.send({ ...MESSAGE, file: 2 });
+  assert.equal(page.focused(), null);
+  // the arrow keys start at the semantics node again
+  page.key('ArrowDown');
+  assert.equal(page.focused(), 'semantics');
 });
 
 test('graph view: the last graph before an XML error is faded, with the reason in the status line', async () => {
@@ -352,7 +400,7 @@ test('graph view: the last graph before an XML error is faded, with the reason i
   assert.equal(page.byId('status').textContent, 'XML error in line 4: this is the last graph before it \u00b7 2 nodes, 1 data source');
   await page.send(MESSAGE);
   assert.equal(page.byId('svg').classList.contains('stale'), false);
-  await page.send({ type: 'graph', graph: { parts: [], lines: [] }, details: { parts: {}, columns: {} }, findings: {}, stale: false, note: 'Nothing to show' });
+  await page.send({ type: 'graph', file: 1, graph: { parts: [], lines: [] }, details: { parts: {}, columns: {} }, findings: {}, stale: false, note: 'Nothing to show' });
   assert.equal(page.byId('nodes').children.length, 0);
   assert.equal(page.byId('status').textContent, 'Nothing to show');
 });

@@ -9,6 +9,8 @@ import type { CalculationViewGraph, GraphFinding } from './calculation-view-grap
 export type ToGraphView =
   | {
       readonly type: 'graph';
+      /** Another number when the panel shows another file, and the same one after a rename: the page starts afresh with it (§1.1). */
+      readonly file: number;
       readonly graph: CalculationViewGraph;
       /** What the parts of `graph` contain, for the panel beside it (§9). */
       readonly details: CalculationViewDetails;

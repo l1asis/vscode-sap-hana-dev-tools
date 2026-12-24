@@ -1,7 +1,7 @@
 /**
  * VS Code side of the calculation view graph (docs/specs/diagnostics/calculation-view-graph.md §1, §5 – §9): the
- * command, a panel per file, its updates from the text document and the analyzer's findings, and the selection that
- * the graph and the text editor share.
+ * commands, the panel that follows the active text editor and those locked to their file, their updates from the text
+ * document and the analyzer's findings, and the selection that the graph and the text editor share.
  */
 import * as vscode from 'vscode';
 import { readCalculationView, type CalculationViewModel } from '../analyzer/calculationview-model';
@@ -18,6 +18,7 @@ import type { FromGraphView, ToGraphView } from './graph-protocol';
 import { CODICONS_PATH, pageNonce } from './page';
 
 export const OPEN_GRAPH_COMMAND = 'hanasql.openCalculationViewGraph';
+export const TOGGLE_LOCK_COMMAND = 'hanasql.toggleCalculationViewGraphLock';
 const PANEL_TYPE = 'hanasql.calculationViewGraph';
 const LANGUAGES: readonly string[] = ['calculationview', 'hdbcalculationview'];
 /** After the last change of the text (§8); the analyzer waits 200 ms, so its findings come with the graph. */
@@ -26,6 +27,8 @@ const UPDATE_DELAY_MS = 300;
 type GraphMessage = Extract<ToGraphView, { type: 'graph' }>;
 /** The message of an update as the webview gets it, and the file it is of: the result of the command, for the tests. */
 export type ShownGraph = Omit<GraphMessage, 'type'>;
+/** What there is to draw, before the panel adds which file it is of. */
+type Drawing = Omit<ShownGraph, 'file'>;
 
 const SEVERITIES: Readonly<Record<vscode.DiagnosticSeverity, DiagnosticSeverityLevel>> = {
   [vscode.DiagnosticSeverity.Error]: 'error',
@@ -64,11 +67,12 @@ function renamed(uri: vscode.Uri, from: vscode.Uri, to: vscode.Uri): vscode.Uri 
   return inside ? vscode.Uri.joinPath(to, uri.path.slice(folder.length)) : undefined;
 }
 
-const titleOf = (uri: vscode.Uri): string => `Graph: ${uri.path.slice(uri.path.lastIndexOf('/') + 1)}`;
+const titleOf = (uri: vscode.Uri, locked = false): string => `Graph: ${uri.path.slice(uri.path.lastIndexOf('/') + 1)}${locked ? ' (locked)' : ''}`;
 
-/** The graph of one file. */
+/** The graph of one file: of the one that is being read, or, once locked, always of the same one (§1.1, §1.2). */
 class GraphPanel {
-  private static readonly open = new Map<string, GraphPanel>();
+  /** At most one of them is not locked, and at most one is locked to the same file. */
+  private static readonly open = new Set<GraphPanel>();
   private readonly disposables: vscode.Disposable[] = [];
   /** Reports changes of the file on the disk. */
   private watcher: vscode.Disposable | undefined;
@@ -81,16 +85,43 @@ class GraphPanel {
   /** The graph of the last text without XML errors (§3.3). */
   private good: Drawn | undefined;
   private current: string | undefined;
+  private locked = false;
+  /** Counts the files that the panel has shown (§5). */
+  private file = 1;
+  /** The graph of the file was sent: until then the cursor has nothing to mark. */
+  private drawn = false;
+  /** The name that a rename under way gives the file: its editor can become active before the rename is reported. */
+  private renaming: vscode.Uri | undefined;
+  private disposed = false;
 
+  /** The panel that shows `uri`, a locked one first. */
   static of(uri: vscode.Uri): GraphPanel | undefined {
-    return GraphPanel.open.get(uri.toString());
+    return GraphPanel.lockedTo(uri) ?? [...GraphPanel.open].find((p) => p.shows(uri));
+  }
+  private static lockedTo(uri: vscode.Uri): GraphPanel | undefined {
+    return [...GraphPanel.open].find((p) => p.locked && p.shows(uri));
+  }
+  private static follower(): GraphPanel | undefined {
+    return [...GraphPanel.open].find((p) => !p.locked);
   }
 
-  /** The panel of `uri`, shown again, or a new one beside the active editor, which keeps the focus. */
-  static show(extensionUri: vscode.Uri, uri: vscode.Uri, schemaIndex: WorkspaceSchemaIndex | undefined): GraphPanel {
-    const existing = GraphPanel.of(uri);
+  /** The panel for the lock command: the active one, else the only one in sight. */
+  static inSight(): GraphPanel | undefined {
+    const visible = [...GraphPanel.open].filter((p) => p.panel.visible);
+    return visible.find((p) => p.panel.active) ?? (visible.length === 1 ? visible[0] : undefined);
+  }
+
+  /**
+   * The panel locked to `uri`, else the one that follows, else a new one. It stands beside the text editor, which
+   * keeps the focus, unless `focus`.
+   */
+  static show(extensionUri: vscode.Uri, uri: vscode.Uri, focus: boolean, schemaIndex: WorkspaceSchemaIndex | undefined): GraphPanel {
+    const existing = GraphPanel.lockedTo(uri) ?? GraphPanel.follower();
     if (existing) {
-      existing.panel.reveal(undefined, false);
+      existing.goTo(uri);
+      // in the group of the text editor it would cover the text
+      const column = existing.editor()?.viewColumn;
+      existing.panel.reveal(column !== undefined && column === existing.panel.viewColumn ? column + 1 : undefined, !focus);
       return existing;
     }
     const panel = vscode.window.createWebviewPanel(PANEL_TYPE, titleOf(uri), { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true });
@@ -100,12 +131,12 @@ class GraphPanel {
   private constructor(
     private readonly panel: vscode.WebviewPanel,
     extensionUri: vscode.Uri,
-    /** The file; another one after a rename. */
+    /** The file; another one after a rename, and in a panel that follows. */
     private uri: vscode.Uri,
     private readonly schemaIndex: WorkspaceSchemaIndex | undefined
   ) {
     const at = (p: string): vscode.Uri => vscode.Uri.joinPath(extensionUri, ...p.split('/'));
-    GraphPanel.open.set(uri.toString(), this);
+    GraphPanel.open.add(this);
     panel.webview.options = {
       enableScripts: true,
       localResourceRoots: [at('resources/diagram'), at('out/src/diagram/webview'), at(CODICONS_PATH.slice(0, CODICONS_PATH.lastIndexOf('/')))],
@@ -116,7 +147,7 @@ class GraphPanel {
       nonce: pageNonce(),
       resource: (p) => panel.webview.asWebviewUri(at(p)).toString(),
     });
-    const own = (other: vscode.Uri): boolean => other.toString() === this.uri.toString();
+    const own = (other: vscode.Uri): boolean => this.shows(other);
     this.disposables.push(
       panel.onDidDispose(() => this.dispose()),
       panel.webview.onDidReceiveMessage((m: FromGraphView) => void this.receive(m)),
@@ -143,10 +174,18 @@ class GraphPanel {
       vscode.window.onDidChangeActiveTextEditor((e) => {
         if (e && own(e.document.uri)) this.followCursor(e);
       }),
+      // the tab can be active before its document is known, which the visible editors then tell
+      vscode.window.tabGroups.onDidChangeTabs(() => this.followTab()),
+      vscode.window.tabGroups.onDidChangeTabGroups(() => this.followTab()),
+      vscode.window.onDidChangeVisibleTextEditors(() => this.followTab()),
+      vscode.workspace.onWillRenameFiles(({ files }) => {
+        this.renaming = files.map((f) => renamed(this.uri, f.oldUri, f.newUri)).find((to) => to !== undefined);
+      }),
       vscode.workspace.onDidRenameFiles(({ files }) => {
+        this.renaming = undefined;
         for (const { oldUri, newUri } of files) {
           const now = renamed(this.uri, oldUri, newUri);
-          if (now) return this.follow(now);
+          if (now) return this.goOn(now);
         }
       })
     );
@@ -165,25 +204,77 @@ class GraphPanel {
     this.watcher = watcher;
   }
 
+  private shows(uri: vscode.Uri): boolean {
+    return uri.toString() === this.uri.toString();
+  }
+
   /** Goes on with the file under its new name (§8). */
-  private follow(uri: vscode.Uri): void {
-    // the renamed file took the place of one that has a graph of its own, which now shows this file
-    const existing = GraphPanel.of(uri);
+  private goOn(uri: vscode.Uri): void {
+    // the renamed file took the place of one with a locked graph, which now shows this file
+    const existing = this.locked ? GraphPanel.lockedTo(uri) : undefined;
     if (existing) {
       existing.schedule();
       this.panel.dispose();
       return;
     }
-    GraphPanel.open.delete(this.uri.toString());
-    GraphPanel.open.set(uri.toString(), this);
     this.uri = uri;
-    this.panel.title = titleOf(uri);
+    this.panel.title = titleOf(uri, this.locked);
     this.watch();
     this.schedule();
   }
 
+  /** Takes another file, of which nothing is known yet (§1.1). The caller draws it. */
+  private goTo(uri: vscode.Uri): void {
+    if (this.shows(uri)) return;
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = undefined;
+    this.file++;
+    this.drawn = false;
+    this.read = this.good = this.current = this.renaming = undefined;
+    this.uri = uri;
+    this.panel.title = titleOf(uri);
+    this.watch();
+  }
+
+  /**
+   * Shows the calculation view of the active tab, unless the panel is locked (§1.1). The tab tells more than the active
+   * text editor, which VS Code still reports while the graph has the focus, and which can be a side of a diff editor or
+   * inside a peek view.
+   */
+  private followTab(): void {
+    const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+    if (this.locked || !(input instanceof vscode.TabInputText) || this.shows(input.uri)) return;
+    const { uri } = input;
+    const document = vscode.workspace.textDocuments.find((d) => d.uri.toString() === uri.toString());
+    if (!document || !LANGUAGES.includes(document.languageId)) return;
+    // the file of the graph under its new name: the graph stays as it is
+    if (uri.toString() === this.renaming?.toString()) return this.goOn(uri);
+    this.goTo(uri);
+    if (this.panel.visible) void this.update();
+    else this.outdated = true;
+  }
+
+  /** Locks the panel to its file, or lets it follow again in place of the one that did (§1.2). */
+  toggleLock(): void {
+    if (!this.locked) {
+      this.lock();
+      return;
+    }
+    const other = GraphPanel.follower();
+    this.locked = false;
+    this.panel.title = titleOf(this.uri);
+    other?.lock();
+    this.followTab();
+  }
+  private lock(): void {
+    GraphPanel.lockedTo(this.uri)?.panel.dispose();
+    this.locked = true;
+    this.panel.title = titleOf(this.uri, true);
+  }
+
   private dispose(): void {
-    GraphPanel.open.delete(this.uri.toString());
+    this.disposed = true;
+    GraphPanel.open.delete(this);
     if (this.timer) clearTimeout(this.timer);
     this.watcher?.dispose();
     for (const d of this.disposables) d.dispose();
@@ -214,10 +305,15 @@ class GraphPanel {
   /** Reads the text and the findings, and draws them (§3, §8). */
   async update(): Promise<ShownGraph | undefined> {
     this.outdated = false;
-    let document: vscode.TextDocument;
-    try {
-      document = await vscode.workspace.openTextDocument(this.uri);
-    } catch {
+    const { uri } = this;
+    const document = await vscode.workspace.openTextDocument(uri).then(
+      (d) => d,
+      () => undefined
+    );
+    if (this.disposed) return undefined;
+    // the panel went to another file in the meantime
+    if (!this.shows(uri)) return this.update();
+    if (!document) {
       return this.draw({ ...(this.good ?? EMPTY), findings: {}, stale: true, note: 'The file cannot be read' });
     }
     const { model, shown: read } = this.graphOf(document);
@@ -240,8 +336,10 @@ class GraphPanel {
     return drawn;
   }
 
-  private draw(m: ShownGraph): ShownGraph {
+  private draw(drawing: Drawing): ShownGraph {
+    const m = { file: this.file, ...drawing };
     this.post({ type: 'graph', ...m });
+    this.drawn = true;
     return m;
   }
 
@@ -264,14 +362,14 @@ class GraphPanel {
 
   /** A text editor that shows the file, the active one first. */
   private editor(): vscode.TextEditor | undefined {
-    const own = (e: vscode.TextEditor | undefined): boolean => e?.document.uri.toString() === this.uri.toString();
+    const own = (e: vscode.TextEditor | undefined): boolean => e !== undefined && this.shows(e.document.uri);
     return own(vscode.window.activeTextEditor) ? vscode.window.activeTextEditor : vscode.window.visibleTextEditors.find(own);
   }
 
   /** Marks the part at the cursor (§7.2). After a change of the text the update that follows does it. */
   private followCursor(editor: vscode.TextEditor): void {
     const { document, selection } = editor;
-    if (!this.ready || !this.panel.visible || (this.timer && this.read?.version !== document.version)) return;
+    if (!this.ready || !this.drawn || !this.panel.visible || (this.timer && this.read?.version !== document.version)) return;
     const id = partAt(this.graphOf(document).shown.graph, document.offsetAt(selection.active))?.id;
     if (id === this.current) return;
     this.current = id;
@@ -325,7 +423,7 @@ class GraphPanel {
   }
 }
 
-/** Registers the command of the calculation view graph. It returns the graph it shows, for the tests. */
+/** Registers the commands of the calculation view graph. The one that opens it returns the graph it shows, for the tests. */
 export function registerCalculationViewGraph(extensionUri: vscode.Uri, schemaIndex: () => WorkspaceSchemaIndex | undefined): vscode.Disposable[] {
   const openGraph = async (target?: vscode.Uri): Promise<ShownGraph | undefined> => {
     const active = vscode.window.activeTextEditor?.document;
@@ -335,9 +433,16 @@ export function registerCalculationViewGraph(extensionUri: vscode.Uri, schemaInd
       void vscode.window.showInformationMessage('Open a calculation view first: a .calculationview or .hdbcalculationview file.');
       return undefined;
     }
+    // before its editor opens, which a panel that follows takes for its next file
+    const again = GraphPanel.of(document.uri) !== undefined;
     // from the Explorer the file may have no editor yet: the graph opens beside it
     if (!vscode.window.visibleTextEditors.some((e) => e.document === document)) await vscode.window.showTextDocument(document);
-    return GraphPanel.show(extensionUri, document.uri, schemaIndex()).update();
+    return GraphPanel.show(extensionUri, document.uri, again, schemaIndex()).update();
   };
-  return [vscode.commands.registerCommand(OPEN_GRAPH_COMMAND, openGraph)];
+  const toggleLock = (): void => {
+    const panel = GraphPanel.inSight();
+    if (panel) panel.toggleLock();
+    else void vscode.window.showInformationMessage('Select the calculation view graph to lock or unlock first.');
+  };
+  return [vscode.commands.registerCommand(OPEN_GRAPH_COMMAND, openGraph), vscode.commands.registerCommand(TOGGLE_LOCK_COMMAND, toggleLock)];
 }

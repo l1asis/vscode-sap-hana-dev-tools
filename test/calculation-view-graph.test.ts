@@ -530,3 +530,14 @@ test('package.json: the command has an icon and shows for calculation views alon
     assert.match(when ?? '', /LangId =~ \/\^\(calculationview\|hdbcalculationview\)\$\//, menu);
   }
 });
+
+test('package.json: the lock has an icon in the title bar of the graph, and shows for the graph alone', () => {
+  const { contributes } = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')) as {
+    contributes: { commands: { command: string; title: string; icon?: string }[]; menus: Record<string, { command: string; when?: string; group?: string }[]> };
+  };
+  const command = 'hanasql.toggleCalculationViewGraphLock';
+  const when = "activeWebviewPanelId == 'hanasql.calculationViewGraph'";
+  assert.deepEqual(contributes.commands.find((c) => c.command === command), { command, title: 'SAP HANA: Lock or Unlock Calculation View Graph', icon: '$(lock)' });
+  const menus = Object.entries(contributes.menus).flatMap(([menu, items]) => items.filter((m) => m.command === command).map((m) => [menu, m]));
+  assert.deepEqual(menus, [['commandPalette', { command, when }], ['editor/title', { command, when, group: 'navigation@90' }]]);
+});

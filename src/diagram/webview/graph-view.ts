@@ -13,6 +13,8 @@ import type { Lineage, LineageDirection } from '../lineage';
 (() => {
   /** What survives the webview being hidden and shown again. */
   interface SavedState {
+    /** The file that the rest is of (§5). */
+    readonly file?: number;
     readonly view?: ViewTransform;
     /** The user zoomed or panned: an update keeps the view instead of fitting the graph again (§6.3). */
     readonly moved?: boolean;
@@ -65,6 +67,7 @@ import type { Lineage, LineageDirection } from '../lineage';
   const directions = $<HTMLElement>('lineage-directions');
 
   const saved = vscode.getState() ?? {};
+  let file = saved.file;
   let view: ViewTransform = saved.view ?? { x: 0, y: 0, k: 1 };
   let moved = saved.moved ?? false;
   let graph: CalculationViewGraph | undefined;
@@ -87,7 +90,7 @@ import type { Lineage, LineageDirection } from '../lineage';
   let revealNext: string | undefined;
 
   const saveState = (): void =>
-    vscode.setState({ view, moved, ...(panelOpen ? {} : { hidden: true }), ...(shownId !== undefined ? { shown: shownId } : {}), ...(tracedId !== undefined ? { traced: tracedId } : {}), ...(chosen === 'up' ? { up: true } : {}) });
+    vscode.setState({ ...(file !== undefined ? { file } : {}), view, moved, ...(panelOpen ? {} : { hidden: true }), ...(shownId !== undefined ? { shown: shownId } : {}), ...(tracedId !== undefined ? { traced: tracedId } : {}), ...(chosen === 'up' ? { up: true } : {}) });
   const post = (m: FromGraphView): void => vscode.postMessage(m);
   const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -163,7 +166,16 @@ import type { Lineage, LineageDirection } from '../lineage';
     return { part, findings, width: Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.ceil(width) + 2 * PAD)), ...(mark ? { mark } : {}) };
   }
 
+  /** Forgets what belongs to the file before: the view, the selected part and the lineage (§1.1). */
+  function startAfresh(): void {
+    if (focusedId !== undefined && document.activeElement?.getAttribute('data-id') === focusedId) focus(canvas);
+    moved = false;
+    focusedId = currentId = shownId = tracedId = revealNext = undefined;
+  }
+
   function show(m: Extract<ToGraphView, { type: 'graph' }>): void {
+    if (m.file !== file) startAfresh();
+    file = m.file;
     graph = m.graph;
     boxes = new Map(m.graph.parts.map((p) => [p.id, boxOf(p, m.findings[p.id] ?? [])]));
     details = m.details;
