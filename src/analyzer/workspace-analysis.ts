@@ -7,6 +7,7 @@
 import { analyzeDocument, SQLSCRIPT_ANALYZER_LANGUAGES } from './dispatch';
 import { classicKvEmbeddedSql } from './syntax';
 import type { SchemaIndex } from './schema-index';
+import { definedNames } from './duplicate-objects';
 import { calculationViewNames } from './calculationview-sources';
 import { hasBuildPlugin, HDI_CONFIG_NAME } from './hdi-config';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
@@ -42,11 +43,14 @@ export interface WorkspaceFileAnalysis {
  * in its string. An `.hdbtabledata` reads its targets, its data files and `*` (tabledata-rules.md §5), an `.xsodata` the
  * objects of its entity sets and link tables (odata-rules.md §4), a calculation view those of its data sources
  * (calculationview-schema.md §5.1), and an HDI file with a foreign key the names it writes and `*` (type-rules.md §23).
+ * A file that defines objects reads their names, since another file may define them too (workspace-index.md §4.5).
  * `undefined` for any other file outside `SQLSCRIPT_ANALYZER_LANGUAGES`, the views, `.hdbtabledata`, `.xsodata` and the
  * calculation views.
  */
 export function indexNames(text: string, languageId: string, filePath?: string): ReadonlySet<string> | undefined {
-  const names = textNames(text, languageId);
+  const read = textNames(text, languageId);
+  const defined = definedNames(text, languageId, filePath);
+  const names = defined.length > 0 ? new Set([...(read ?? []), ...defined]) : read;
   return hasBuildPlugin(filePath) ? new Set([...(names ?? []), HDI_CONFIG_NAME, COMPLETENESS_NAME]) : names;
 }
 

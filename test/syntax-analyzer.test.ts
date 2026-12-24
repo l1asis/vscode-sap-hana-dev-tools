@@ -917,7 +917,7 @@ test('HANA-SYN-025: missing semicolon between top-level statements', () => {
   // Valid look-alikes and the optional `;` after the last statement stay clean
   for (const valid of [
     proc,
-    `${proc};\n${proc}`,
+    `${proc};\n${proc.replace(' p ', ' q ')}`,
     'SELECT a FROM t;\nSELECT b FROM u',
     'DO BEGIN\n  SELECT 1 FROM DUMMY;\nEND WITH HINT (NO_INLINE);',
     `${proc}\nWITH HINT (NO_INLINE);`,

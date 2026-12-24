@@ -420,9 +420,10 @@ test('one file: a signature change of the callee concerns the caller, and its an
   // a change of the body announces nothing, so the caller is not analyzed again
   const body = CALLEE.replace("'NEW'", "'OPEN'");
   assert.equal(readsAny(calls, changedSignatureNames(before.contentOf(`${WS}/${CALLEE_PATH}`), contentOfFile(CALLEE_PATH, body))), false);
-  // another procedure's name does not concern it either; a language that calls nothing never does
+  // another procedure's name does not concern it either; a file that calls nothing reads only the names it defines
   assert.equal(readsAny(calls, new Set(['P_OTHER'])), false);
-  assert.equal(indexNames('COLUMN TABLE T (A INTEGER)', 'hdbtable'), undefined);
+  assert.deepEqual([...(indexNames('COLUMN TABLE T (A INTEGER)', 'hdbtable') ?? [])], ['T']);
+  assert.equal(indexNames('{}', 'hdbrole'), undefined);
   assert.equal(readsAny(undefined, new Set(['P_SHIP'])), false);
 });
 
