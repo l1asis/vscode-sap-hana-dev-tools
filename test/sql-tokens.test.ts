@@ -139,13 +139,20 @@ test('sql tokens: keywords keep the colour of the grammar', () => {
     'COMMENT ON COLUMN a IS NULL;',
     'SELECT CAST(a AS DATE) AS b;',
     'SELECT a NULLS FIRST;',
+    'CREATE TABLE t (a INT) WITH ASSOCIATIONS (MANY TO ONE JOIN u AS x ON x.a = a,\n  MANY TO ONE JOIN w AS y ON y.a = a, ONE TO MANY JOIN z ON z.a = a);',
   ]) {
     assert.deepEqual(show(sql).filter((t) => /^sql(?:Name|Keyword)/.test(t)), [], sql);
   }
 });
 
+test('sql tokens: the targets of an association list are its only objects', () => {
+  assert.deepEqual(show('CREATE TABLE t (a INT) WITH ASSOCIATIONS (\n  MANY TO ONE JOIN u AS x ON x.a = a,\n  MANY TO ONE JOIN w AS y ON y.a = a\n);'), ['sqlObject u', 'sqlObject w']);
+  assert.deepEqual(show('CREATE VIEW v AS SELECT a FROM t WITH ASSOCIATIONS (t.x, t.key AS type);'), ['sqlObject t', 'sqlName key', 'sqlName type']);
+});
+
 test('sql tokens: a clause phrase over a line break or a comment', () => {
   assert.deepEqual(show('SELECT a FROM t ORDER BY a NULLS\nLAST;'), ['sqlObject t', 'sqlKeyword NULLS', 'sqlKeyword LAST']);
+  assert.deepEqual(show('SELECT a FROM t MANY TO\nONE JOIN u ON u.a = t.a;'), ['sqlObject t', 'sqlKeyword MANY', 'sqlKeyword ONE', 'sqlObject u']);
   assert.deepEqual(show('SELECT a FROM t ORDER BY a NULLS /* c */ LAST;'), ['sqlObject t', 'sqlKeyword NULLS', 'sqlKeyword LAST']);
   assert.deepEqual(show('SELECT a FROM t ORDER BY a NULLS -- c\n  LAST;'), ['sqlObject t', 'sqlKeyword NULLS', 'sqlKeyword LAST']);
   // `ROW` is scoped everywhere, so only the other words miss their phrase

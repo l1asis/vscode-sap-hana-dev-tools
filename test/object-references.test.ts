@@ -164,11 +164,20 @@ test('HDI artifacts name a table in their own clauses', () => {
     'c.hdbconstraint': 'CONSTRAINT c ON items FOREIGN KEY (o) REFERENCES orders (id)',
     't.hdbtrigger': 'TRIGGER t AFTER INSERT ON orders REFERENCING NEW ROW n FOR EACH ROW BEGIN INSERT INTO log VALUES (:n.id); END',
     'v.hdbview': 'VIEW v AS SELECT orders.id FROM orders WITH ASSOCIATIONS (JOIN items AS i ON orders.id = i.o)',
+    't.hdbtable': 'COLUMN TABLE t (id INTEGER) WITH ASSOCIATIONS (MANY TO ONE JOIN items AS i ON i.o = id, MANY TO ONE JOIN orders AS o ON o.id = id)',
     's.hdbstructuredprivilege': 'STRUCTURED PRIVILEGE s FOR SELECT ON orders WHERE id = 1',
     'h.hdbsystemversioning': 'SYSTEM VERSIONING h ON orders (a, b) HISTORY TABLE orders NOT VALIDATED',
     'p.hdbprojectionview': 'PROJECTION VIEW p AS SELECT id FROM orders',
   };
   for (const [path, text] of Object.entries(cases)) assert.equal(orders(path, text), text.replace(/orders/g, 'sales'), path);
+});
+
+test('a cardinality of an association list is no reference to a table of that name', () => {
+  const ws = new Workspace({
+    'db/many.hdbtable': 'COLUMN TABLE many (id INTEGER)',
+    'db/t.hdbtable': 'COLUMN TABLE t (id INTEGER) WITH ASSOCIATIONS (\n  MANY TO ONE JOIN items AS i ON i.o = id,\n  MANY TO ONE JOIN many AS m ON m.id = id,\n  MANY TO ONE JOIN items AS j ON j.p = id\n)',
+  });
+  assert.deepEqual(ws.references('db/many.hdbtable: TABLE ma|ny', false), ['db/t.hdbtable:3 many']);
 });
 
 test('a routine body: statements, types of variables, and no local symbol of the same name', () => {
