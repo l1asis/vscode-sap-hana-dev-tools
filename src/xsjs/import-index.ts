@@ -7,38 +7,88 @@
  */
 import * as fs from 'fs';
 import * as vscode from 'vscode';
+import { watchWorkspaceFiles } from '../analyzer/vscode-file-events';
 import { libraryPath, listLibraryMembers, pickNearest, type LibraryMember, type XsjsImport } from './imports';
 
 const EXCLUDE = '**/node_modules/**';
+/** The created paths of this time are looked up together. */
+const LOOKUP_DELAY_MS = 300;
+/** The most paths that are looked up on the disk at once. */
+const LOOKUP_WIDTH = 20;
+
+const isLibrary = ({ path }: vscode.Uri): boolean => path.toLowerCase().endsWith('.xsjslib');
+
+async function isFolder(uri: vscode.Uri): Promise<boolean> {
+  try {
+    return ((await vscode.workspace.fs.stat(uri)).type & vscode.FileType.Directory) !== 0;
+  } catch {
+    return false; // gone again
+  }
+}
 
 export class XsjsLibraryIndex implements vscode.Disposable {
   private readonly locations = new Map<string, Thenable<vscode.Uri[]>>();
   private readonly members = new Map<string, { stamp: string; members: LibraryMember[] }>();
   private readonly emitter = new vscode.EventEmitter<void>();
   private readonly disposables: vscode.Disposable[] = [];
-  /** Fires when a library file is created, deleted or changed. */
+  /** The created paths that may be folders, until they are looked up. */
+  private created: vscode.Uri[] = [];
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  /** Fires when a library file is created, deleted or changed, and when a folder that may hold one comes or goes. */
   readonly onDidChange = this.emitter.event;
 
   constructor() {
-    const watcher = vscode.workspace.createFileSystemWatcher('**/*.xsjslib');
-    const moved = (): void => {
-      this.locations.clear();
-      this.emitter.fire();
-    };
     this.disposables.push(
-      watcher,
-      watcher.onDidCreate(moved),
-      watcher.onDidDelete((uri) => {
-        this.members.delete(uri.toString());
-        moved();
+      watchWorkspaceFiles({
+        created: (uri) => {
+          if (isLibrary(uri)) this.moved();
+          else this.lookUp(uri);
+        },
+        changed: (uri) => {
+          if (!isLibrary(uri)) return;
+          this.members.delete(uri.toString());
+          this.emitter.fire();
+        },
+        deleted: (uri) => {
+          this.members.delete(uri.toString());
+          if (isLibrary(uri)) this.moved();
+          else void this.forgetBelow(uri);
+        },
       }),
-      watcher.onDidChange((uri) => {
-        this.members.delete(uri.toString());
-        this.emitter.fire();
-      }),
-      vscode.workspace.onDidChangeWorkspaceFolders(moved),
+      vscode.workspace.onDidChangeWorkspaceFolders(() => this.moved()),
       this.emitter
     );
+  }
+
+  private moved(): void {
+    this.locations.clear();
+    this.emitter.fire();
+  }
+
+  /** VS Code may report a new folder without the files in it, so a folder counts as a library that moved. */
+  private lookUp(uri: vscode.Uri): void {
+    if (/\/node_modules(?:\/|$)/.test(uri.path)) return;
+    this.created.push(uri);
+    this.timer ??= setTimeout(() => {
+      this.timer = undefined;
+      const paths = this.created;
+      this.created = [];
+      void this.findFolder(paths);
+    }, LOOKUP_DELAY_MS);
+  }
+
+  private async findFolder(paths: readonly vscode.Uri[]): Promise<void> {
+    for (let k = 0; k < paths.length; k += LOOKUP_WIDTH) {
+      if (!(await Promise.all(paths.slice(k, k + LOOKUP_WIDTH).map(isFolder))).includes(true)) continue;
+      this.moved();
+      return;
+    }
+  }
+
+  /** A deleted folder has one event for all its files: the libraries found below it are gone. */
+  private async forgetBelow({ path }: vscode.Uri): Promise<void> {
+    const found = await Promise.all([...this.locations.values()].map((uris) => Promise.resolve(uris).catch(() => [])));
+    if (found.flat().some((uri) => uri.path.startsWith(`${path}/`))) this.moved();
   }
 
   /** The library file an import of `importer` loads, or `undefined` when the workspace has none. */
@@ -84,6 +134,7 @@ export class XsjsLibraryIndex implements vscode.Disposable {
   }
 
   dispose(): void {
+    if (this.timer) clearTimeout(this.timer);
     for (const d of this.disposables) d.dispose();
   }
 }

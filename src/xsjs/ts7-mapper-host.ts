@@ -8,6 +8,7 @@
  * registration. Settings changes register again.
  */
 import { currentTargetPlatforms, onDidChangeTargetPlatforms } from '../analyzer/platform-tracker';
+import { watchWorkspaceFiles } from '../analyzer/vscode-file-events';
 import { execFile } from 'child_process';
 import * as vscode from 'vscode';
 import { resolveDialect } from '../ts-plugin/dialect';
@@ -130,7 +131,6 @@ export function registerXsjsContentMapper(context: vscode.ExtensionContext): vsc
     if (!started && XSJS_LANGUAGE_IDS.has(doc.languageId)) void register();
   };
   vscode.workspace.textDocuments.forEach(startFor);
-  const configWatcher = vscode.workspace.createFileSystemWatcher('**/{tsconfig,jsconfig}.json');
 
   return vscode.Disposable.from(
     vscode.workspace.onDidOpenTextDocument(startFor),
@@ -148,10 +148,14 @@ export function registerXsjsContentMapper(context: vscode.ExtensionContext): vsc
     onDidChangeTargetPlatforms(() => {
       if (started) void register();
     }),
-    configWatcher,
-    configWatcher.onDidCreate(clearProjectLibCache),
-    configWatcher.onDidChange(clearProjectLibCache),
-    configWatcher.onDidDelete(clearProjectLibCache),
+    // a folder comes or goes without an event for the files in it; the next completion reads the nearest file again
+    watchWorkspaceFiles({
+      created: clearProjectLibCache,
+      changed: (uri) => {
+        if (/\/(?:ts|js)config\.json$/i.test(uri.path)) clearProjectLibCache();
+      },
+      deleted: clearProjectLibCache,
+    }),
     { dispose: () => registration?.dispose() }
   );
 }
