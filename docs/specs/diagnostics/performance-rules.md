@@ -1,7 +1,7 @@
 # SAP HANA SQLScript Performance & Lint Diagnostics Specification
 
 > **Status:** Authoritative Specification (Phase 3)
-> **Rule Namespaces:** `HANA-PERF-001` – `HANA-PERF-023` (SQL and SQLScript), `HANA-PERF-101` – `HANA-PERF-108` (calculation views), `HANA-LINT-001` – `HANA-LINT-009`, `HANA-LINT-011` (`HANA-LINT-010`, XSJS `$.import`: `xsjs-language-service.md` §8.3)
+> **Rule Namespaces:** `HANA-PERF-001` – `HANA-PERF-023` (SQL and SQLScript), `HANA-PERF-101` – `HANA-PERF-108` (calculation views), `HANA-LINT-001` – `HANA-LINT-009`, `HANA-LINT-011`, `HANA-LINT-012` (`HANA-LINT-010`, XSJS `$.import`: `xsjs-language-service.md` §8.3)
 > **Platforms:** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 >
 > **Sources:**
@@ -70,6 +70,7 @@
 | `HANA-LINT-008` | `Information` / `Warning` / `Hint` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdbtrigger`, `.hdblibrary` | Yes | Variable read without `:`: in SQL a bare name may read a column, after `FROM` a table (`hanasql.analyze.variableColon`). |
 | `HANA-LINT-009` | `Warning` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files | Yes | Code that depends on an order SAP HANA does not keep: a sorted table function result, or `TOP`, `LIMIT`, `STRING_AGG`, `ROW_NUMBER` over a sorted source without an `ORDER BY` of their own, or the first or last row of a table variable that such a source fills, read by index. The source may also be a called procedure's output, and with the workspace index a view or table function of another file. |
 | `HANA-LINT-011` | `Warning` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files | Yes | Condition that a literal `NULL` keeps from ever being true: `= NULL`, `<> NULL`, `!= NULL`, `NOT IN` with `NULL` in the list, `IN (NULL)`, `WHEN NULL` of a simple `CASE`. |
+| `HANA-LINT-012` | `Hint`, off by default | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files | No | `UPDATE` or `DELETE` without a `WHERE` clause, which reaches every row of the table. |
 
 **Target extensions.** "SQL and SQLScript files" are the languages `analyzeSqlScript` runs on: `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdbtablefunction`, `.hdbscalarfunction`, `.hdblibrary`, `.hdbtrigger`, DDL-style `.hdbview`, and the embedded SQL of a Classic `.hdbview` / `.hdbsequence` `[XSC]`. `HANA-PERF-020` also checks the views of CDS sources (`.hdbdd` `[XSC]`, `.hdbcds` `[XSA]` `[HDI]`).
 
@@ -693,7 +694,7 @@ The Troubleshooting Guides add the hint to measure how long a query takes to com
 
 ---
 
-## 4. SQLScript Error-Handling & Reliability Rules (`HANA-LINT-001` – `HANA-LINT-009`, `HANA-LINT-011`)
+## 4. SQLScript Error-Handling & Reliability Rules (`HANA-LINT-001` – `HANA-LINT-009`, `HANA-LINT-011`, `HANA-LINT-012`)
 
 ### `HANA-LINT-001` Swallowed Exception in `DECLARE EXIT HANDLER`
 - **Severity:** `Warning`
@@ -1021,6 +1022,46 @@ UPDATE parcels SET zone = NULL WHERE id = 7;                  -- no finding: an 
 IF :lv_zone = NULL THEN                                       -- HANA-LINT-011, fix: IS NULL
   lv_zone = NULL;                                             -- no finding: an assignment
 END IF;
+```
+
+### `HANA-LINT-012` `UPDATE` or `DELETE` Without `WHERE`
+
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "UPDATE Statement (Data Manipulation)", "DELETE Statement (Data Manipulation)", "TRUNCATE TABLE Statement (Data Manipulation)"; SAP HANA Cloud, SAP HANA Database SQL Reference Guide, the same topics
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "SQL DML Statements on Table Variables"
+
+An `UPDATE` or `DELETE` without `WHERE` reaches every row of its table. A staging table is emptied this way on purpose, but a condition that was forgotten or commented out looks the same.
+
+- **Severity:** `Hint`. **Default:** off (`rule-suppression.md` §2): the statement is valid and often meant. `"hanasql.analyze.rules": { "HANA-LINT-012": "hint" }` (or any severity) turns it on.
+- **Trigger:** one of these statements, in a script, a routine body or the action of an exception handler:
+
+  | Statement | Reported when |
+  | :--- | :--- |
+  | `DELETE FROM <table> [[AS] <alias>]` | nothing follows, or only `WITH HINT (...)` |
+  | `UPDATE <table> [[AS] <alias>] SET ...` | no `WHERE` of its own follows. A `WHERE` in a subquery of the `SET` list only chooses the value: the rows without a match are set to `NULL`. |
+  | `UPDATE ... FROM <tables>` `[XSC]` `[XSA]` `[HDI]` | the same, and no join of the `FROM` clause has a condition (`ON`); that of an outer join counts, too |
+
+- **Static dynamic SQL** (`sql-intellisense.md` §10.5): the string of `EXEC` and `EXECUTE IMMEDIATE` is checked as SQL of its own, and the finding stands inside the literal.
+- **Diagnostic Span & Message:** from the keyword to the end of the table name.
+  - `UPDATE without WHERE changes every row of the table. Add a WHERE clause unless this is intended.`
+  - `DELETE without WHERE deletes every row of the table. Add a WHERE clause unless this is intended.`
+- **QuickFix:** none. The missing condition is the author's to write. `TRUNCATE TABLE` is no replacement for a `DELETE`: it cannot be rolled back, and outside of SQLScript it usually commits the transaction. A comment (`rule-suppression.md` §3) keeps a single intended statement silent.
+- **Not reported:**
+  - a statement that another clause limits: `UPDATE TOP <n>`, `PARTITION (<n>)`, `FOR PORTION OF APPLICATION_TIME`;
+  - local temporary tables (`#t`), also through an alias of the `FROM` clause: their rows belong to one session, which often empties them before it fills them again;
+  - table variables: `UPDATE :lt`, `DELETE FROM :lt`, `:lt.DELETE()`;
+  - `TRUNCATE TABLE`, which has no `WHERE`, and `DELETE HISTORY` `[XSC]` `[XSA]` `[HDI]`, which removes old versions of rows;
+  - the `UPDATE` and `DELETE` of a `MERGE INTO`, whose `ON` chooses the rows;
+  - `EXPLAIN PLAN FOR` a statement, which does not run it;
+  - a statement that does not read: a misspelled `WHERE`, a parenthesis that is not closed, a missing `;` before the next statement, other words after the table of a `DELETE`;
+  - dynamic SQL that is no static string, and SQL in XSJS strings.
+
+```sql
+DELETE FROM parcel_staging;                          -- HANA-LINT-012, when turned on
+UPDATE parcels SET zone = 'N';                       -- HANA-LINT-012, when turned on
+UPDATE parcels SET zone = (SELECT z.code FROM zones AS z WHERE z.id = parcels.zone_id);  -- HANA-LINT-012: every parcel gets a value
+UPDATE parcels SET zone = 'N' WHERE id = 7;          -- no finding
+UPDATE TOP 1000 parcels SET zone = 'N';              -- no finding: at most 1000 rows
+DELETE FROM #parcels;                                -- no finding: a local temporary table
 ```
 
 ---
