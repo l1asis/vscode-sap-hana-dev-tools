@@ -234,9 +234,9 @@ test('HANA-LINT-108: no finding in XML that is cut at any offset', () => {
 
 test('HANA-LINT-108: a view reads the names of its data sources, and follows a changed table', () => {
   const text = scenario(['app::ORDERS', 'CRM|classic::CLIENTS'], node('OUT', 'ProjectionView', 'AMOUNT', 'A'));
-  for (const languageId of ['calculationview', 'hdbcalculationview']) assert.deepEqual([...(indexNames(text, languageId) ?? [])], ['ORDERS', 'CLIENTS']);
-  assert.deepEqual([...(indexNames(reads('_SYS_BIC|app.sales/BASE', 'A'), 'calculationview') ?? [])], ['BASE']);
-  assert.deepEqual([...(indexNames(reads('/app.sales/calculationviews/BASE', 'A'), 'calculationview') ?? [])], ['BASE']);
+  for (const languageId of ['calculationview', 'hdbcalculationview']) assert.deepEqual([...(indexNames(text, languageId) ?? [])], ['ORDERS', 'CLIENTS', 'CV']);
+  assert.deepEqual([...(indexNames(reads('_SYS_BIC|app.sales/BASE', 'A'), 'calculationview') ?? [])], ['BASE', 'CV']);
+  assert.deepEqual([...(indexNames(reads('/app.sales/calculationviews/BASE', 'A'), 'calculationview') ?? [])], ['BASE', 'CV']);
   assert.deepEqual([...(indexNames('', 'hdbcalculationview') ?? [])], []);
 
   const run = (index: SchemaIndex): string[] =>

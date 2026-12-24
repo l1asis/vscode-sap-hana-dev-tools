@@ -184,5 +184,5 @@ test('workspace index: a key that a script adds changes the signature, and forei
     const names = indexNames(text, languageId);
     assert.ok(names?.has('orders') && names.has('*'), languageId);
   }
-  assert.equal(indexNames('COLUMN TABLE child (a INTEGER)', 'hdbtable'), undefined);
+  assert.deepEqual([...(indexNames('COLUMN TABLE child (a INTEGER)', 'hdbtable') ?? [])], ['CHILD']);
 });

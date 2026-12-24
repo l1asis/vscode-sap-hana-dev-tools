@@ -69,6 +69,8 @@ When you change a rule's behavior, update the row in the same PR. Rows are group
 | :--- | :--- | :--- | :--- |
 | [`.hdiconfig`](hdi-module/.hdiconfig) | `HANA-LINT-602` | warning | `Change to com.sap.hana.di.sequence` |
 | [`PARCEL_WEIGHTS.hdbview`](hdi-module/views/PARCEL_WEIGHTS.hdbview) | `HANA-LINT-601` | warning | `Map "hdbview" to com.sap.hana.di.view in broken/hdi-module/.hdiconfig` |
+| [`RETURN_BINS.hdbtable`](hdi-module/tables/RETURN_BINS.hdbtable) | `HANA-LINT-801` | error | — |
+| [`RETURN_BINS_OLD.hdbtable`](hdi-module/archive/RETURN_BINS_OLD.hdbtable) | `HANA-LINT-801` | error | — |
 
 ### `migration/`
 
@@ -306,6 +308,8 @@ When you change a rule's behavior, update the row in the same PR. Rows are group
 | [`dock-visits.sql`](types/dock-visits.sql) | `HANA-LINT-408` | error | — |
 | [`dock-visits.sql`](types/dock-visits.sql) | `HANA-LINT-412` | error | — |
 | [`foreign-keys.sql`](types/foreign-keys.sql) | `HANA-LINT-422` | error | `Reference PARKING_HUBS (HUB_ID)`<br>`Reference PARKING_HUBS (CODE)` |
+| [`defined-twice.sql`](types/defined-twice.sql) | `HANA-LINT-801` | warning | — |
+| [`defined-twice.sql`](types/defined-twice.sql) | `HANA-LINT-802` | warning | — |
 | [`PICK_LOG.hdbtable`](types/PICK_LOG.hdbtable) | — | — | — |
 | [`PICKUP_TIME.hdbfunction`](types/PICKUP_TIME.hdbfunction) | — | — | — |
 | [`PICKUP_SLOTS.hdbfunction`](types/PICKUP_SLOTS.hdbfunction) | — | — | — |

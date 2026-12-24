@@ -1177,6 +1177,25 @@ test('the letter case of a file that VS Code has seen counts after the file is d
   assert.ok(fs.readdirSync(fileUri('db/letters').fsPath).includes('cans.hdbtable'));
 });
 
+test('Analyze Workspace reports an object of two closed files of a container, and a rename ends both findings', async () => {
+  // the folder is part of the fixture: on Linux, VS Code may miss changes in folders that were created just before.
+  // The .hdiconfig is not: with it the workspace targets HDI, and the Classic rules of earlier cases stop
+  const [table, view] = ['twice/src/CASKS.hdbtable', 'twice/src/CASKS.hdbview'];
+  const twice = (file: string): vscode.Diagnostic[] => vscode.languages.getDiagnostics(fileUri(file)).filter((d) => d.code === 'HANA-LINT-801');
+  writeFile(
+    'twice/src/.hdiconfig',
+    '{ "file_suffixes": { "hdbtable": { "plugin_name": "com.sap.hana.di.table" }, "hdbview": { "plugin_name": "com.sap.hana.di.view" } } }\n'
+  );
+  writeFile(table, 'COLUMN TABLE CASKS (ID INTEGER)\n');
+  writeFile(view, 'VIEW CASKS AS SELECT 1 AS ID FROM DUMMY\n');
+  await vscode.commands.executeCommand('hanasql.analyzeWorkspace');
+  await eventually(() => assert.deepEqual([twice(table).length, twice(view).length], [1, 1]));
+  assert.equal(twice(table)[0].severity, vscode.DiagnosticSeverity.Error);
+  writeFile(view, 'VIEW OPEN_CASKS AS SELECT 1 AS ID FROM DUMMY\n');
+  await eventually(() => assert.deepEqual([twice(table).length, twice(view).length], [0, 0]));
+  for (const file of [table, view]) assert.equal(isOpenFile(file), false);
+});
+
 /** The findings of `hdi-config-rules.md` §3.1 in a file. */
 const unmapped = (uri: vscode.Uri): vscode.Diagnostic[] => vscode.languages.getDiagnostics(uri).filter((d) => d.code === 'HANA-LINT-601');
 

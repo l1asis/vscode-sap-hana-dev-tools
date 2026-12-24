@@ -332,5 +332,5 @@ test('index: column and return type changes are announced, and a file that names
   const reads = indexNames(caller('CALL "app::p_rows"(1, lt_o, lt_t);', 'SELECT id INTO lv_n FROM orders;', 'lv_n = lib:twice(1);'), 'hdbprocedure');
   for (const name of ['tt_orders', 'p_rows', 'ORDERS', 'LIB', 'TWICE']) assert.equal(reads?.has(name), true, name);
   assert.equal(readsAny(reads, new Set(['tt_dup'])), false);
-  assert.equal(indexNames('COLUMN TABLE t (a INTEGER)', 'hdbtable'), undefined);
+  assert.deepEqual([...(indexNames('COLUMN TABLE t (a INTEGER)', 'hdbtable') ?? [])], ['T']);
 });
