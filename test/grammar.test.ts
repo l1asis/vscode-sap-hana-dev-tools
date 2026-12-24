@@ -726,6 +726,12 @@ test('hanasql: clause phrases scope context-only keywords', () => {
     ['CREATE SEQUENCE s INCREMENT BY 1 MAXVALUE 100 NO CYCLE;', ['INCREMENT BY', 'MAXVALUE', 'NO CYCLE']],
     ['CREATE USER u PASSWORD Initial1 NO FORCE_FIRST_PASSWORD_CHANGE;', ['NO']],
     ["SELECT a FROM t WHERE b LIKE 'x!%' ESCAPE '!';", ['ESCAPE']],
+    ['SELECT * FROM t LEFT OUTER MANY TO ONE JOIN u ON t.a = u.a;', ['MANY', 'ONE']],
+    ['SELECT * FROM t INNER JOIN u ON t.a = u.a LEFT OUTER EXACT ONE TO MANY JOIN w ON w.a = u.a;', ['EXACT ONE', 'MANY']],
+    ['SELECT * FROM t MANY TO EXACT ONE JOIN u ON t.a = u.a;', ['MANY', 'EXACT ONE']],
+    ['SELECT * FROM t LEFT OUTER MANY TO ONE CASE JOIN WHEN t.a = 1 THEN RETURN (b) FROM u ON u.a = t.a END;', ['MANY', 'ONE']],
+    ['CREATE COLUMN TABLE t (a INT) WITH ASSOCIATIONS (JOIN u AS x ON x.a = a, MANY TO ONE JOIN w AS y ON y.a = a);', ['MANY', 'ONE']],
+    ['CREATE COLUMN TABLE t (a INT) WITH ASSOCIATIONS (\n  JOIN u AS x ON x.a = a,\n  ONE TO MANY JOIN w AS y ON y.a = a\n);', ['ONE', 'MANY']],
     ["SELECT LOCATE_REGEXPR(AFTER '[0-9]+' IN s), LOCATE_REGEXPR(AFTER :pat IN s) FROM t;", ['AFTER']],
     ['CREATE GLOBAL TEMPORARY TABLE g (a INT) ON COMMIT PRESERVE ROWS;', ['PRESERVE ROWS']],
     ['CREATE STRUCTURED FILTER f FOR SELECT ON v CONDITION PROVIDER p;', ['CONDITION PROVIDER']],
@@ -741,6 +747,9 @@ test('hanasql: context-only keywords stay identifiers outside their clause', () 
   // PROVIDER outside `CONDITION PROVIDER` is a column name
   bareIn('source.hanasql', 'SELECT provider FROM t;', ['provider']);
   bareIn('source.hanasql', 'SELECT a FROM t WHERE no = 1;', ['no']);
+  // a cardinality only before JOIN
+  bareIn('source.hanasql', 'SELECT one, many FROM t;', ['one', 'many']);
+  bareIn('source.hanasql', 'RENAME COLUMN t.a TO many; RENAME TABLE one TO two;', ['many', 'one']);
   // a CTE named `data` is not `WITH DATA`
   bareIn('source.hanasql', 'WITH data AS (SELECT 1 AS a FROM DUMMY) SELECT a FROM data;', ['data']);
   bareIn('source.hanasql', 'WITH data (a) AS (SELECT 1 FROM DUMMY) SELECT a FROM data;', ['data']);

@@ -218,6 +218,36 @@ test('sql names: object references, one per name', () => {
   assert.deepEqual(objects('WITH c AS (SELECT a FROM t) SELECT a FROM c; SELECT a FROM c'), ['relation=t', 'query=c', 'relation=c']);
 });
 
+test('sql names: each association of a list starts at its cardinality, JOIN or name', () => {
+  const two = 'MANY TO ONE JOIN u AS x ON x.a = a, ONE TO MANY JOIN s.w y ON y.b = a';
+  for (const [sql, before] of [
+    [`CREATE TABLE t (a INT) WITH ASSOCIATIONS (${two})`, []],
+    [`CREATE VIEW v AS SELECT a FROM t WITH ASSOCIATIONS (${two})`, ['relation=t']],
+    [`ALTER VIEW v AS SELECT a FROM t, r WITH ASSOCIATIONS (${two})`, ['relation=t', 'relation=r']],
+  ] as const) {
+    assert.deepEqual(objects(sql), [...before, 'relation=u', 'relation=s.w'], sql);
+    assert.deepEqual(names(sql).filter((n) => /^(?:MANY|TO|ONE|JOIN):/.test(n)), [], sql);
+    assert.deepEqual(names(sql).filter((n) => /^[xy]:alias$/.test(n)), ['x:alias', 'y:alias'], sql);
+  }
+  // without a cardinality, after a default filter and after a call with a comma
+  assert.deepEqual(objects('CREATE TABLE t (a INT) WITH ASSOCIATIONS (JOIN u AS x ON x.a = a WITH DEFAULT FILTER b < 3, JOIN w AS y ON y.b = MOD(a, 2), MANY TO MANY JOIN z ON z.a = a)'), [
+    'relation=u', 'relation=w', 'relation=z',
+  ]);
+  // associations that the view passes on name no table
+  const passed = 'CREATE VIEW v AS SELECT a FROM t WITH ASSOCIATIONS (type, t.key AS date, s.t.x, MANY TO ONE JOIN u AS n ON n.a = a, t.text)';
+  assert.deepEqual(objects(passed), ['relation=t', 'relation=u']);
+  assert.deepEqual(names(passed).slice(3), [
+    'type:column', 't:column', 'key:column', 'date:alias', 's:column', 't:column', 'x:column', 'u:object', 'n:alias', 'n:column', 'a:column', 'a:column', 't:column', 'text:column',
+  ]);
+  // an association named like a cardinality
+  assert.deepEqual(names('CREATE VIEW v AS SELECT a FROM t WITH ASSOCIATIONS (one, many AS x)').slice(3), ['one:column', 'many:column', 'x:alias']);
+  // a list that is still being typed
+  assert.deepEqual(objects('CREATE VIEW v AS SELECT a FROM t WITH ASSOCIATIONS (JOIN u AS x ON x.a = a, MANY'), ['relation=t', 'relation=u']);
+  // after the list, and a WITH query of that name
+  assert.deepEqual(objects('CREATE TABLE t (a INT) WITH ASSOCIATIONS (JOIN u ON u.a = a, JOIN w ON w.a = a); SELECT a FROM b, c'), ['relation=u', 'relation=w', 'relation=b', 'relation=c']);
+  assert.deepEqual(objects('WITH associations (a, b) AS (SELECT a, b FROM t, u) SELECT a FROM associations, w'), ['relation=t', 'relation=u', 'query=associations', 'relation=w']);
+});
+
 test('sql names: no object where FROM, JOIN and ON mean something else, and none for built-in objects', () => {
   for (const sql of [
     'SELECT EXTRACT(YEAR FROM d), TRIM(LEADING 0 FROM a)',

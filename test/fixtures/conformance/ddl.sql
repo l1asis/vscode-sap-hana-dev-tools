@@ -101,6 +101,12 @@ WITH ASSOCIATIONS (JOIN departments AS dept ON dept.dept_id = dept_id, MANY TO O
 CREATE COLUMN TABLE assignments_assoc (emp_id INT, dept_id INT)
 WITH ASSOCIATIONS (MANY TO ONE JOIN departments AS d ON d.dept_id = dept_id);
 
+-- @case association list with cardinalities, a default filter and passed-on associations
+CREATE COLUMN TABLE shift_plan (emp_id INT, dept_id INT, loc_id INT)
+WITH ASSOCIATIONS (MANY TO ONE JOIN departments AS dept ON dept.dept_id = dept_id, MANY TO ONE JOIN locations AS loc ON loc.loc_id = loc_id WITH DEFAULT FILTER loc_id > 0, ONE TO MANY JOIN shift_swaps AS swaps ON swaps.emp_id = emp_id);
+CREATE VIEW shift_overview AS SELECT emp_id, dept_id FROM shift_plan
+WITH ASSOCIATIONS (shift_plan.dept, shift_plan.loc AS place, MANY TO MANY JOIN shift_swaps AS swaps ON swaps.emp_id = emp_id);
+
 -- @case projection view with association
 CREATE PROJECTION VIEW emp_projection AS SELECT emp_id, dept_id FROM employees
 WITH ASSOCIATIONS (JOIN departments AS dept ON dept.dept_id = dept_id);

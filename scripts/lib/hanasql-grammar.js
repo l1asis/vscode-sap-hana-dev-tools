@@ -385,6 +385,9 @@ const CLAUSE_PHRASES = [
   // AT LOCATION ('h:1', 'h:2'), SET AT LOCATION 'c' ..., ALTER SYSTEM ... SET LOCATION 'a' TO 'b'; the placement parameter
   // `SET (LOCATION => 'worker')` is a parameter name like SCHEMA_NAME, and `location (a, b)` a table
   String.raw`\bLOCATION\b(?=\s*(?:'|\(\s*'))`,
+  // LEFT OUTER MANY TO EXACT ONE JOIN u, MANY TO ONE CASE JOIN, WITH ASSOCIATIONS (MANY TO ONE JOIN u AS a ON ...); not
+  // RENAME TABLE one TO many
+  { match: String.raw`\b(MANY|(?:EXACT\s+)?ONE)\s+(TO)\s+(MANY|(?:EXACT\s+)?ONE)\b(?=\s+(?:CASE\s+)?JOIN\b)`, captures: { 1: 'clause', 2: 'role:preposition', 3: 'clause' } },
   // LIKE ... ESCAPE '\'
   String.raw`\bESCAPE\b(?=\s*')`,
   // IMPORT FROM CSV FILE ... SKIP FIRST 1 ROW, COLUMN LIST IN FIRST ROW

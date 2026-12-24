@@ -139,6 +139,7 @@ TRUE, UNION, UNKNOWN, USING, UTCTIMESTAMP, VALUES, WHEN, WHERE, WHILE, WITH
 
 > Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "Reserved Words"
 > Source: SAP HANA Cloud, SAP HANA Database Hierarchy Developer Guide, "HIERARCHY Generator Function" … "HIERARCHY_ANCESTORS_AGGREGATE Navigation Function"
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "SELECT Statement (Data Manipulation)" § `<join_cardinality>`, § `<association_cardinality>`; SAP HANA Cloud, SAP HANA Database SQL Reference Guide, the same topic
 > Source: SAP HANA SQLScript Reference for SAP HANA Platform, "Sorted Table Variables" § Variable Declaration, § Procedure or Function Parameters; SAP HANA Cloud, SAP HANA SQLScript Reference, "Sorted Table Variables"
 
 Only the 88 reserved words (§3.1) are keywords in every position. Non-reserved words such as `RANGE`, `DATA`, `FIRST`, `SOURCE` or `MATCHED` are valid unquoted column and table names, so `source.hanasql` scopes them only where they act as keywords. The word lists come from the catalog (`docs/specs/catalogs/sql-keywords.json`, `SPEC_RULES.md` §C.1). The phrases are in `scripts/lib/hanasql-grammar.js` (`CLAUSE_PHRASES`).
@@ -174,6 +175,7 @@ Only the 88 reserved words (§3.1) are keywords in every position. Non-reserved 
 | Transactions, routines | `ISOLATION LEVEL`, `READ ONLY\|WRITE\|COMMITTED\|UNCOMMITTED`, `READS\|MODIFIES SQL DATA`, `HEADER\|DDL ONLY` |
 | Table data | `WITH [NO] DATA` (not before `(` or `AS`: a CTE named `data`), `IMPORT\|EXPORT DATA`, `[VALID] FOR DATA DEPENDENCY`, `DELETE\|PRESERVE ROWS` |
 | Predicates | `ESCAPE` before `'` |
+| Join cardinalities | `MANY\|ONE\|EXACT ONE` on both sides of `TO`, before `[CASE] JOIN` (`LEFT OUTER MANY TO ONE JOIN`, `WITH ASSOCIATIONS (MANY TO ONE JOIN ...)`, `t:a[b > 1 USING ONE TO MANY JOIN]`); `TO` keeps `keyword.other.preposition`. Not `RENAME TABLE one TO many` |
 | Regular expression functions | `AFTER` before `'` or `:<name>` (`LOCATE_REGEXPR(AFTER '[0-9]+' IN s)`; `docs/specs/diagnostics/syntax-rules.md`, `HANA-SYN-023` *Clause-Syntax Function Exclusions*) |
 | Import | `SKIP FIRST`, `FIRST ROW` |
 | Sequences | `INCREMENT BY`, `RESET BY`, `NO CYCLE\|MINVALUE\|MAXVALUE`, `MINVALUE\|MAXVALUE` before a number |
@@ -195,7 +197,7 @@ Only the 88 reserved words (§3.1) are keywords in every position. Non-reserved 
 
 **Limits:** a phrase does not match across a line break (`NULLS` at the end of one line, `LAST` on the next); the semantic tokens of §3.4.6 scope its words there. The exceptions are the regions, and the `SERIES (` and `FILE <name> '...'` forms of §4.17 that open a line. Anywhere else, a bare `range`, `data`, `first`, `source` or `no` stays unscoped. A phrase that ends at `;` (`ALTER AUDIT POLICY p ENABLE;`, `ALTER REMOTE SUBSCRIPTION s RESET;`, `DROP TRIGGER t ONLINE;`) also scopes a column of that name right before `;` (`... ORDER BY enable;`), like `IMMEDIATE` before `;`. A word that is scoped everywhere but not reserved (`TYPE`, `KEY`, `DATE`) has the keyword scope in a name position too. The semantic tokens of §3.4.6 give both the colour of a name.
 
-**Catalog words of these phrases** (role `clause-word`, so the conformance check measures them): `ALLOW`, `ANALYSIS`, `BTREE`, `CPBTREE`, `DEFERRED`, `DENY`, `DETECTION`, `ENFORCED`, `FLEXIBILITY`, `INITIALLY`, `INVERTED`, `MIME`, `PHRASE`, `PREPROCESS`, `RATIO`, `RECOMPILED`, `THRESHOLD`, `VALIDATED`. Left out on purpose:
+**Catalog words of these phrases** (role `clause-word`, so the conformance check measures them): `ALLOW`, `ANALYSIS`, `BTREE`, `CPBTREE`, `DEFERRED`, `DENY`, `DETECTION`, `ENFORCED`, `FLEXIBILITY`, `INITIALLY`, `INVERTED`, `MANY`, `MIME`, `ONE`, `PHRASE`, `PREPROCESS`, `RATIO`, `RECOMPILED`, `THRESHOLD`, `VALIDATED`. Left out on purpose:
 
 - `STATEMENT_NAME` is a column of `EXPLAIN_PLAN_TABLE` and `EXPLAIN_CALL_PLANS`, and the reference code uses it as one in most blocks (`WHERE statement_name = 'x'`). The `EXPLAIN ... PLAN SET STATEMENT_NAME` phrase highlights it; as a catalog keyword it would turn those identifiers into conformance findings.
 - Words that only occur inside the phrases above (`SEPARATORS`, `FLUSH`, `QUEUE`, `MINUTES`, `DOCUMENTS`, `NODE`, `MODE`, `VARIANT`, `CLIENT`, `ADMIN`, `PARAMETER`, `OTHERS`, `IP`, `AUTHENTICATION`, `BIDIRECTIONAL`, `DECREASING`, `INCREASING`, `INDIVIDUAL`) are highlighted there but not cataloged, so they get no hover. `RANDOM` / `DETERMINISTIC` after `CLIENTSIDE ENCRYPTION ... WITH <key>` stay unscoped: the key name in between has no fixed shape.
@@ -360,6 +362,7 @@ Modifiers: `declaration` on the declaring name, `modification` on a write (an as
 
 > Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "Reserved Words"
 > Source: §3.4 (the phrases and the words scoped everywhere), §3.4.4 (object references)
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "CREATE VIEW Statement (Data Definition)" § `<with_association_clause>`; SAP HANA Cloud, SAP HANA Database SQL Reference Guide, the same topic
 
 Most keywords of SAP HANA are not reserved. `TYPE`, `KEY`, `DATE`, `COMMENT` or `LANGUAGE` is a valid column name, and the grammar scopes such a word wherever it stands. `src/analyzer/sql-names.ts` reads the statements and tells where a word is certain to be a name. It makes one pass over the tokens and keeps the clause of each parenthesis level, so line breaks do not matter and an incomplete statement is read as far as it goes.
 
@@ -373,6 +376,7 @@ Most keywords of SAP HANA are not reserved. `TYPE`, `KEY`, `DATE`, `COMMENT` or 
 | The text of a search function with `IN` | `SCORE('x' IN `**`content`**` EXACT)` |
 | An alias of a select item, a table reference or a `WITH` query, with or without `AS` | `SUM(n) AS `**`key`**, `FROM t `**`source`**` WHERE` |
 | An item of a column list: `INSERT INTO t (...)`, the elements of `TABLE (...)`, `PRIMARY KEY (...)`, `UNIQUE (...)`, `HASH (...)`, `RANGE (...)`, `USING (...)`, `ROW (...)`, `COLUMNS (...)` of `JSON_TABLE`, `PERIOD FOR ... (...)`, `MASK (...)`, `LEVELS (...)`, `PRELOAD (...)`, `ADD \| ALTER \| DROP (...)`, `:lt.(...)`, the columns of an index, a view (and its parameters) or a `WITH` query | `CREATE TABLE t (`**`date`**` DATE)` |
+| An association that `WITH ASSOCIATIONS (...)` passes on, with its qualifier, and its alias | `WITH ASSOCIATIONS (o.`**`key`**` AS `**`type`**`)` |
 | The label of an argument; the label of a block and its repetition after `END` | `SET (`**`LOCATION`**` => 'worker')`, **`load`**`: BEGIN` |
 | The object of `ALTER`, `DROP`, `RENAME ... TO`, `SET SCHEMA` and `COMMENT ON`, when its kind is one of catalog role `drop-name-noun`, `CLASS`, `DATABASE`, `EXCHANGER`, `FILTER`, `MAPPING`, `POLICY`, `PROVIDER`, `SOURCE` or `WORKSPACE`; a constraint; a library variable or routine. A keyword counts as the name only when the end, `(`, `,` or a word that follows a name comes next (`DROP TABLE type;`, not `CREATE TABLE TYPE t`) | `DROP TABLE `**`type`**`;`, `ALTER TABLE `**`key`**` ADD (...)` |
 | The users and roles after `TO` and `FROM` of `GRANT` and `REVOKE`, and the object after their `ON` | `GRANT SELECT ON t TO `**`user`** |
@@ -380,6 +384,8 @@ Most keywords of SAP HANA are not reserved. `TYPE`, `KEY`, `DATE`, `COMMENT` or 
 | A database object (§3.4.7), an argument of `CALL` that is a name alone, a local symbol (§3.4.5) | `CALL p (`**`result`**`)` |
 
 The block of an `SQL FUNCTION` (§4.1b) is a table reference. The reader keeps the clauses of the query around it from its `BEGIN` to the matching `END` and goes on with them there, so the word after `END` or `END AS` is an alias (`END AS `**`type`**` WHERE`) under the same conditions as after a table name. `WHERE`, `ORDER BY`, a set operator or `FOR UPDATE` after the `END` stays a keyword.
+
+**Association lists.** Each `,` of `WITH ASSOCIATIONS (...)` starts another association, not another table reference as in a `FROM` list. An association names a database object only after `JOIN`, so the `MANY`, `TO` and `ONE` before it are keywords in every association of the list, and an association without `JOIN` names no table.
 
 Every other word stays undecided: it is a keyword, or a name at a place that the table does not list (a connection restriction, a structured filter). The renaming drill (`docs/specs/diagnostics/conformance-harness.md` §4) measures how many names stay undecided and lists those of the samples and fixtures.
 
