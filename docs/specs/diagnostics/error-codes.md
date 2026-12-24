@@ -46,9 +46,9 @@ Each of the 145 codes of the classes `source` and `index` has one status:
 
 | Status | Meaning | Codes |
 | :--- | :--- | ---: |
-| `reported` | A rule reports the cases that the source shows. | 32 |
-| `partly` | A rule reports some forms; the row says which. | 24 |
-| `planned` | No rule yet; a planned check of §8 covers it. | 34 |
+| `reported` | A rule reports the cases that the source shows. | 35 |
+| `partly` | A rule reports some forms; the row says which. | 27 |
+| `planned` | No rule yet; a planned check of §8 covers it. | 28 |
 | `by design` | Not reported on purpose; the row says why. An object that the workspace index does not hold may exist in the database (`workspace-index.md`, principle *Unknown stays silent*). | 34 |
 | `not planned` | Rare, or it needs facts that the extension does not have; the row says which. | 21 |
 
@@ -67,7 +67,7 @@ Every code of the scope that the Platform list has, the Cloud list has too, with
 | 257 | `ERR_SQL_PARSE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A statement that does not parse. | reported | `HANA-SYN-*` |
 | 259 | `ERR_SQL_INV_TABLE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A table or view name that the database does not have. | by design |  |
 | 260 | `ERR_SQL_INV_COLUMN` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A column name that none of the tables read has. | reported | `HANA-LINT-415` |
-| 263 | `ERR_SQL_INV_ALIAS` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A qualifier (`x.c`) that names no table, alias or subquery of the query. | planned |  |
+| 263 | `ERR_SQL_INV_ALIAS` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A qualifier (`x.c`) that names no table, alias or subquery of the query. Not reported: one that may be a path into an unknown table, and the name of a table that has an alias. | partly | `HANA-LINT-420` |
 | 264 | `ERR_SQL_INV_DATATYPE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A data type name that does not exist. Typos of built-in types and table type names close to indexed ones are reported. | partly | `HANA-SYN-021`, `HANA-LINT-413` |
 | 265 | `ERR_SQL_MISSING_EXP` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An expression is missing. | reported | `HANA-SYN-025` |
 | 266 | `ERR_SQL_INCNST_DATATYPE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | Values whose types do not fit together. Reported for SQLScript values, arguments and table variable inserts. | partly | `HANA-LINT-407`, `HANA-LINT-408`, `HANA-LINT-410`, `HANA-LINT-411`, `HANA-LINT-412`, `HANA-LINT-416` |
@@ -78,12 +78,12 @@ Every code of the scope that the Platform list has, the Cloud list has too, with
 | 271 | `ERR_SQL_DPLC_ALIAS` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | Two items of one `FROM` clause with the same alias. | reported | `HANA-LINT-418` |
 | 272 | `ERR_SQL_DPLC_COLUMN` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A column name given twice in a table, table type or view definition, or in the column list of an insert. The columns behind a `*` in a view are not compared, and only inserts into table variables are. | partly | `HANA-LINT-412`, `HANA-LINT-418` |
 | 274 | `ERR_SQL_INS_LARGE_VALUE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A value too large for its column. Reported for literals of variables and table variables; planned for tables. | partly | `HANA-LINT-408`, `HANA-LINT-412` |
-| 275 | `ERR_SQL_NOT_FUNCTION` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An aggregate function where none is allowed, such as `WHERE` or `GROUP BY`. | planned |  |
+| 275 | `ERR_SQL_NOT_FUNCTION` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An aggregate function where none is allowed, such as `WHERE` or `GROUP BY`. Not reported: the values of `UPDATE ... SET`. | partly | `HANA-LINT-420` |
 | 276 | `ERR_SQL_NOT_SINGLE_GROUP` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A query that groups and reads a column that is neither grouped nor aggregated. Not reported: the arguments of window functions. | partly | `HANA-LINT-419` |
 | 277 | `ERR_SQL_NOT_GROUP_EXP` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An expression that is not one of the `GROUP BY` expressions. Reported for columns; not for the arguments of window functions, nor for a column in an expression when another expression with it is grouped. | partly | `HANA-LINT-419` |
-| 278 | `ERR_SQL_NESTED_WO_GROUP` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | Nested aggregate functions without `GROUP BY`. | planned |  |
-| 279 | `ERR_SQL_TOO_DEEP_NESTED` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An aggregate function nested in another one. | planned |  |
-| 280 | `ERR_SQL_ORDER_EXCEED_NUM` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | `ORDER BY <n>` with no `n`-th item in the select list. | planned |  |
+| 278 | `ERR_SQL_NESTED_WO_GROUP` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | Nested aggregate functions without `GROUP BY`. | reported | `HANA-LINT-420` |
+| 279 | `ERR_SQL_TOO_DEEP_NESTED` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An aggregate function nested in another one. With `GROUP BY`, reported from the third level on. | partly | `HANA-LINT-420` |
+| 280 | `ERR_SQL_ORDER_EXCEED_NUM` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | `ORDER BY <n>` with no `n`-th item in the select list. | reported | `HANA-LINT-420` |
 | 286 | `ERR_SQL_LONG_IDENTIFIER` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An identifier longer than 127 bytes. | planned |  |
 | 287 | `ERR_SQL_NOT_NULL` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A `NULL` for a `NOT NULL` column. At run time from data; a literal `NULL` or a left-out required column can be seen in the source. | planned |  |
 | 288 | `ERR_SQL_EXST_TABLE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A table name that is already used. Two definitions of one table in the workspace can be seen. | planned |  |
@@ -131,7 +131,7 @@ Every code of the scope that the Platform list has, the Cloud list has too, with
 | 407 | `ERR_SQL_INV_DATE_FORMAT` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A date format that is not valid. Needs a grammar of format strings. | not planned |  |
 | 411 | `ERR_SQL_INV_TABLE_TYPE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A table type name that the database does not have. `HANA-LINT-413` suggests close indexed names. | by design |  |
 | 422 | `ERR_SQL_MIXED_PRIVILEGE_NAMESPACES` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | One `GRANT` with SQL privileges and privileges of a namespace. | not planned |  |
-| 426 | `ERR_SQL_NUM_COLUMN_MISMATCH` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | Column counts that do not match: a view column list and its query. | planned |  |
+| 426 | `ERR_SQL_NUM_COLUMN_MISMATCH` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | Column counts that do not match: a view column list and its query. | reported | `HANA-LINT-420` |
 | 432 | `WRN_SQL_DEPRECATED_SYNTAX` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | Syntax that SAP HANA marks deprecated. Reported for the `CE_*` operators. | partly | `HANA-PERF-001` |
 | 435 | `ERR_SQL_INV_EXP` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An expression that is not valid. | partly | `HANA-SYN-024`, `HANA-SYN-042` |
 | 440 | `ERR_SQL_TABLE_TYPE_CONVERSION_ERROR` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A table that does not convert to the declared table type. Reported for returned and `OUT` tables. | partly | `HANA-LINT-414` |
@@ -244,7 +244,6 @@ Each check covers the `planned` codes of §5 that it names. Its rules are specif
 | :--- | :--- | :--- |
 | Columns that several tables of a query have | 268 | index |
 | Inserts into tables of the index: number of values, value sizes, required columns | 269, 270, 274, 287 | index |
-| Query shapes: unknown qualifiers, aggregates where none is allowed or nested, `ORDER BY <n>` past the select list, a view column list and its query | 263, 275, 278, 279, 280, 426 | source |
 | Table definitions and names: more than one primary key, a unique constraint on a temporary table, index columns over the limit, identifiers over 127 bytes | 286, 294, 363, 368 | source |
 | Foreign keys against the referenced table: its primary or unique keys, the number of columns | 365, 366, 367 | index |
 | Objects that the workspace defines twice, and columns added that a table has | 288, 308, 322, 324, 329, 330, 396, 651, 671 | index |
