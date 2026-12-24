@@ -23,6 +23,13 @@ import { codeTokens } from '../analyzer/schema-tokens';
 import type { XmlElementNode } from '../analyzer/xml-parser';
 import { sqlName, xmlName, xmlSql, type NewName, type SiteEdit, type SiteRange, type WrittenName } from './object-sites';
 
+/** A name, and the element that has it in an attribute or in its text. */
+export interface ReadName {
+  readonly name: string;
+  readonly written: WrittenName;
+  readonly element: XmlElementNode;
+}
+
 /** Whose column a name is: the view's own, a node's, that of the object of a data source, or of an object named beside it. */
 export type ColumnOwner =
   | { readonly kind: 'output' }
@@ -30,9 +37,7 @@ export type ColumnOwner =
   | { readonly kind: 'source'; readonly dataSource: CalculationViewDataSource; readonly ref?: ObjectReference }
   | { readonly kind: 'object'; readonly ref: ObjectReference };
 
-export interface CalculationViewColumnName {
-  readonly name: string;
-  readonly written: WrittenName;
+export interface CalculationViewColumnName extends ReadName {
   /** Several when the `id` of the part is not unique. */
   readonly owners: readonly ColumnOwner[];
   readonly definition?: true;
@@ -95,10 +100,10 @@ const OTHER_SCOPES: ReadonlySet<string> = new Set(['dataSources', 'calculationVi
 const child = (element: XmlElementNode, tagName: string): XmlElementNode | undefined => element.children.find((c) => c.tagName === tagName);
 
 /** The name in the attribute `name` of `element`, unless it is empty. */
-export function attributeName(text: string, element: XmlElementNode, name: string): { name: string; written: WrittenName } | undefined {
+export function attributeName(text: string, element: XmlElementNode, name: string): ReadName | undefined {
   const attribute = element.attrMap.get(name);
   if (!attribute?.value) return undefined;
-  const read = xmlName(text, { start: attribute.valueStart + 1, end: attribute.valueEnd - 1 });
+  const read = { ...xmlName(text, { start: attribute.valueStart + 1, end: attribute.valueEnd - 1 }), element };
   if (text[attribute.valueStart] !== "'") return read;
   const { written } = read;
   const edit = (length: number, next: NewName): SiteEdit => {
@@ -109,19 +114,19 @@ export function attributeName(text: string, element: XmlElementNode, name: strin
 }
 
 /** The name that is the text of `element`, unless it is empty. */
-export function textName(text: string, element: XmlElementNode): { name: string; written: WrittenName } | undefined {
+export function textName(text: string, element: XmlElementNode): ReadName | undefined {
   const { start, end } = xmlTextOf(text, element);
-  return end > start ? xmlName(text, { start, end }) : undefined;
+  return end > start ? { ...xmlName(text, { start, end }), element } : undefined;
 }
 
 /** A reference to a column of the semantics node may start with a `#`, which is no part of the name. */
-function withoutHash(text: string, read: { name: string; written: WrittenName } | undefined): { name: string; written: WrittenName } | undefined {
+function withoutHash(text: string, read: ReadName | undefined): ReadName | undefined {
   if (!read?.name.startsWith('#')) return read;
-  return read.name.length > 1 ? xmlName(text, { start: read.written.start + 1, end: read.written.end }) : undefined;
+  return read.name.length > 1 ? { ...xmlName(text, { start: read.written.start + 1, end: read.written.end }), element: read.element } : undefined;
 }
 
 /** The columns that the expression in `element` names (calculationview-schema.md §9.4), and what qualifies each one. */
-function expressionNames(text: string, element: XmlElementNode): { name: string; written: WrittenName; qualifier?: string }[] {
+function expressionNames(text: string, element: XmlElementNode): (ReadName & { readonly qualifier?: string })[] {
   const { sql, host } = xmlSql(text, { start: element.openTagEnd, end: element.end }, true);
   const code = codeTokens(sql);
   return code.flatMap((t, i) => {
@@ -130,7 +135,7 @@ function expressionNames(text: string, element: XmlElementNode): { name: string;
     const before = qualified ? code[i - 2] : undefined;
     if (qualified && before?.type !== 'qident') return [];
     const written = sqlName(sql, [t], host)!.written;
-    return [{ name: normalizeNamePart(t.text), written, ...(before ? { qualifier: normalizeNamePart(before.text) } : {}) }];
+    return [{ name: normalizeNamePart(t.text), written, element, ...(before ? { qualifier: normalizeNamePart(before.text) } : {}) }];
   });
 }
 
@@ -150,13 +155,13 @@ function columnsOfNode(text: string, node: CalculationViewNode): ReadonlySet<str
 
 class NameReader {
   readonly names: CalculationViewColumnName[] = [];
-  private readonly view: CalculationViewModel;
   private readonly outputs = new Set<string>();
   private readonly known = new Map<CalculationViewNode, ReadonlySet<string>>();
 
-  constructor(private readonly text: string) {
-    this.view = readCalculationView(text);
-  }
+  constructor(
+    private readonly text: string,
+    private readonly view: CalculationViewModel
+  ) {}
 
   readonly columnsOf = (node: CalculationViewNode): ReadonlySet<string> => {
     let columns = this.known.get(node);
@@ -179,8 +184,8 @@ class NameReader {
     return { view, names: this.names, columnsOf: this.columnsOf };
   }
 
-  private add(read: { name: string; written: WrittenName } | undefined, owners: readonly ColumnOwner[], extra: Pick<CalculationViewColumnName, 'definition' | 'unmapped' | 'dimension'> = {}): void {
-    if (read && owners.length > 0) this.names.push({ name: read.name, written: read.written, owners, ...extra });
+  private add(read: ReadName | undefined, owners: readonly ColumnOwner[], extra: Pick<CalculationViewColumnName, 'definition' | 'unmapped' | 'dimension'> = {}): void {
+    if (read && owners.length > 0) this.names.push({ name: read.name, written: read.written, element: read.element, owners, ...extra });
   }
 
   private ownerOf(part: CalculationViewDataSource | CalculationViewNode): ColumnOwner {
@@ -212,7 +217,7 @@ class NameReader {
     const { inputs, element } = node;
     /** A name of the node is one of its columns, else one of its only input. */
     const scope = (name: string): ColumnOwner[] => (inputs.length !== 1 || this.columnsOf(node).has(name) ? own : this.inputOwners(inputs[0]));
-    const use = (read: { name: string; written: WrittenName } | undefined): void => this.add(read, read ? scope(read.name) : []);
+    const use = (read: ReadName | undefined): void => this.add(read, read ? scope(read.name) : []);
 
     // the text table of a text join is its right input
     if (inputs.length === 2) this.add(attributeName(text, element, 'languageColumn'), this.inputOwners(inputs[1]));
@@ -246,13 +251,13 @@ class NameReader {
   }
 
   /** The read of the column `id` of `node` when it has no mapping (calculationview-schema.md §9.3). */
-  private unmapped(node: CalculationViewNode, { name, written }: { name: string; written: WrittenName }): void {
+  private unmapped(node: CalculationViewNode, { name, written, element }: ReadName): void {
     const [input] = node.inputs;
     if (!SAME_NAME_NODES.has(node.type) || node.inputs.length !== 1) return;
     if (input.element.children.some((m) => m.tagName === 'mapping' && m.attrMap.get('target')?.value === name)) return;
     const edit = (_: number, next: NewName): SiteEdit => addMapping(this.text, input.element, name, next.name);
     const addition = { at: input.element.start, element: (next: NewName) => mappingText(name, next.name), edit: (mappings: readonly string[]) => addMappings(this.text, input.element, mappings) };
-    this.add({ name, written: { ...written, edit, addition } }, this.inputOwners(input), { unmapped: { node, input } });
+    this.add({ name, written: { ...written, edit, addition }, element }, this.inputOwners(input), { unmapped: { node, input } });
   }
 
   // ---- the semantics node, the variables, the cubes ------------------------------------------------------------------
@@ -269,7 +274,7 @@ class NameReader {
 
   private semantics(element: XmlElementNode): void {
     const { text } = this;
-    const use = (read: { name: string; written: WrittenName } | undefined): void => {
+    const use = (read: ReadName | undefined): void => {
       const n = withoutHash(text, read);
       if (n) this.add(n, this.semanticsOwners(n.name));
     };
@@ -332,8 +337,8 @@ class NameReader {
   }
 }
 
-/** The names of columns in the calculation view `text`. Damaged XML gives those of what the parser recovers. */
-export const readCalculationViewNames = (text: string): CalculationViewNames => new NameReader(text).read();
+/** The names of columns in the calculation view `text`, whose model is `view`. Damaged XML gives those of what the parser recovers. */
+export const readCalculationViewNames = (text: string, view: CalculationViewModel = readCalculationView(text)): CalculationViewNames => new NameReader(text, view).read();
 
 // ---- the columns of the nodes --------------------------------------------------------------------------------------
 

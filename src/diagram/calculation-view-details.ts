@@ -11,6 +11,7 @@ import { typeOf } from '../analyzer/schema-calculationview';
 import type { XmlElementNode } from '../analyzer/xml-parser';
 import { factsOf } from '../sql/input-parameters';
 import { cardinalityWords, joinTypeWords, uniqueIds, type CalculationViewGraph } from './calculation-view-graph';
+import { columnUsesOf, type ColumnUse } from './calculation-view-uses';
 
 /** A line of the panel: what one element or attribute of the file states. */
 export interface DetailEntry {
@@ -41,6 +42,13 @@ export interface GraphColumn {
   readonly reads: readonly { readonly column: string; readonly lines: readonly string[] }[];
   /** What ends a path here and is no source: a constant, code, or a reason of §9.4, which is a `problem`. */
   readonly ends: readonly { readonly text: string; readonly problem?: true; readonly lines: readonly string[] }[];
+  readonly uses: readonly GraphColumnUse[];
+}
+
+/** What uses a column and makes no other column from it (§10.3): an entry of the path up. */
+export interface GraphColumnUse extends DetailEntry {
+  /** The lines from the part of the column to the part that uses it; none inside a part. */
+  readonly lines: readonly string[];
 }
 
 export interface CalculationViewDetails {
@@ -51,7 +59,7 @@ export interface CalculationViewDetails {
 }
 
 type Unknown = Extract<CalculationViewRead, { kind: 'unknown' }>;
-type SourceRead = Extract<CalculationViewRead, { kind: 'source' }>;
+type SourceRead = Pick<Extract<CalculationViewRead, { kind: 'source' }>, 'dataSource' | 'name' | 'element'>;
 
 const NO_NAME = '(no id)';
 const JOIN_NODES: ReadonlySet<string> = new Set(['Calculation:JoinView', 'Calculation:NonEquiJoinView', 'Calculation:StarJoinView']);
@@ -65,7 +73,8 @@ const constantWords = (value: string | null): string => (value === null ? 'null'
  * sources in the workspace index, which columns are checked against (§9.4).
  */
 export function calculationViewDetails(text: string, view: CalculationViewModel, graph: CalculationViewGraph, certain: CertainSourceReader = () => undefined): CalculationViewDetails {
-  const { nodes, output } = readCalculationViewColumns(text, view);
+  const read = readCalculationViewColumns(text, view);
+  const { nodes, output } = read;
   const unique = uniqueIds([...graph.parts, ...graph.lines].map((p) => p.id));
   const partByStart = new Map(graph.parts.filter((p) => p.kind !== 'missing').map((p) => [p.start, p]));
   const partOf = (element: XmlElementNode): string => partByStart.get(element.start)!.id;
@@ -93,7 +102,7 @@ export function calculationViewDetails(text: string, view: CalculationViewModel,
   const allColumns = [...[...nodes.values()].flat(), ...output];
   for (const column of allColumns) columnIds.set(column, unique(`${partOfColumn(column)}/column:${column.name}`));
 
-  /** The columns that the view reads from a data source, each with the first element that names it and its readers. */
+  /** The columns that the view reads from a data source, or uses otherwise, each with the first element that names it and its readers. */
   const sourceColumns = new Map<CalculationViewDataSource, Map<string, { readonly id: string; readonly element: XmlElementNode; readonly readers: Set<string> }>>();
   const sourceColumn = (read: SourceRead, reader: string): string => {
     let columns = sourceColumns.get(read.dataSource);
@@ -154,7 +163,7 @@ export function calculationViewDetails(text: string, view: CalculationViewModel,
     }
   };
 
-  const columns: Record<string, GraphColumn> = {};
+  const columns: Record<string, GraphColumn & { readonly uses: GraphColumnUse[] }> = {};
   /** The column in which a path ends, by the element that says so: `originsOf` gives the element alone. */
   const endsAt = new Map<XmlElementNode, { readonly column: CalculationViewColumn; readonly read: Unknown }[]>();
   for (const column of allColumns) {
@@ -172,13 +181,39 @@ export function calculationViewDetails(text: string, view: CalculationViewModel,
       }
     }
     const code = expressionOf(text, column);
-    columns[columnIds.get(column)!] = { part, name: column.name, ...(code !== undefined ? { code } : {}), reads, ends };
+    columns[columnIds.get(column)!] = { part, name: column.name, ...(code !== undefined ? { code } : {}), reads, ends, uses: [] };
   }
+
+  // ---- what else uses a column (§10.3)
+
+  /** The `id` of the column that `use` names; of several with the name, the one that is meant is not known. */
+  const usedColumn = ({ owner, name, element }: ColumnUse, reader: string | undefined): string | undefined => {
+    if (owner.kind === 'source') return reader === undefined ? undefined : sourceColumn({ dataSource: owner.dataSource, name, element }, labels.get(reader)!);
+    const found = ((owner.kind === 'node' ? nodes.get(owner.node) : output) ?? []).filter((c) => c.name === name);
+    return found.length === 1 ? columnIds.get(found[0]) : undefined;
+  };
+  // after the reads: the first of them stands for a column of a data source
+  const uses = columnUsesOf(text, view, read).flatMap((use) => {
+    const reader = use.node ? partOf(use.node.element) : semantics;
+    const id = usedColumn(use, reader);
+    return id === undefined ? [] : [{ id, use, reader }];
+  });
   for (const [source, found] of sourceColumns) {
     for (const [name, { id }] of found) {
       const missing = missingIn(source, name);
-      columns[id] = { part: partOf(source.element), name, reads: [], ends: missing ? [{ text: missing, problem: true, lines: [] }] : [] };
+      columns[id] = { part: partOf(source.element), name, reads: [], ends: missing ? [{ text: missing, problem: true, lines: [] }] : [], uses: [] };
     }
+  }
+  for (const { id, use, reader } of uses) {
+    const { label, code, element } = use;
+    const { part } = columns[id];
+    const elsewhere = reader !== undefined && reader !== part;
+    const detail = [...(use.detail ? [use.detail] : []), ...(elsewhere ? [`in ${labels.get(reader)}`] : [])].join(' \u00b7 ');
+    /** The line of a mapping is that of its input, of a join with a dimension its own; another use can go along each line between the parts. */
+    const along = (l: CalculationViewGraph['lines'][number]): boolean =>
+      elsewhere ? l.from === part && (element.tagName !== 'mapping' || l.start === element.parent?.start) : l.dimension === true && l.start <= element.start && element.end <= l.end;
+    const lines = (linesTo.get(reader ?? part) ?? []).filter(along).map((l) => l.id);
+    columns[id].uses.push({ ...entry(id, 'use', label, element, { ...(detail ? { detail } : {}), ...(code ? { code } : {}) }), lines });
   }
 
   /** Every reason for which a path of the column ends without a source, with the place when that is another column. */
