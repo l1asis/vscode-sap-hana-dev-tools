@@ -2,7 +2,8 @@
  * The table types and tables that an SQL text creates itself `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`, for the type model of
  * its routines and queries. A name is known only when one statement defines it and nothing else in the text may change
  * it, except the top-level `ALTER TABLE` and `RENAME` statements that `table-changes.ts` reads and applies in their
- * order; every other name that the text creates, alters, renames or drops is unknown.
+ * order, and a `DROP` before the definition or after the last use; every other name that the text creates, alters,
+ * renames or drops is unknown.
  *
  * Spec: `docs/specs/diagnostics/type-rules.md` §6.4 (objects that the text creates). Pure TypeScript, no `vscode` import.
  */
@@ -85,17 +86,49 @@ function definition(code: readonly Token[], verb: number, noun: number, name: Na
 /** The objects that the statements of `code`, the tokens of a text without comments, create or change. */
 export function textObjects(code: readonly Token[]): TextObjects {
   const out = new Map<string, IndexedObject | null>();
+  /** The names that were dropped before any other statement about them: the schema that the `DROP` names, and its end. */
+  const freed = new Map<string, { readonly schema: string | null; readonly end: number }>();
   /** A second statement about a name makes it unknown. */
-  const add = (name: string, object: IndexedObject | null): void => void out.set(name, out.has(name) ? null : object);
+  const add = (name: string, object: IndexedObject | null): void => {
+    freed.delete(name);
+    out.set(name, out.has(name) ? null : object);
+  };
+  /** Whether a top-level statement may give `name` to a table: no statement before is about it, or only a `DROP`. */
+  const isFree = (name: string, schema: string | null): boolean => !out.has(name) || freed.get(name)?.schema === schema;
   /** The top-level statements: the end of each by its first token. */
   let tops: Map<number, number> | undefined;
   const topEnd = (k: number): number | undefined => (tops ??= new Map(scriptStatements(code))).get(k);
   /** The tables that later top-level statements may change: the end of the last statement that defined or changed each. */
   const since = new Map<string, number>();
+  /** The tokens that start each name. */
+  let uses: Map<string, number[]> | undefined;
   /** Whether a token of `[a, b)` names `name`: a statement that saw the table as it was then. */
   const namedIn = (name: string, a: number, b: number): boolean => {
-    for (let j = a; j < b; j++) if (readName(code, j)?.full === name) return true;
-    return false;
+    if (!uses) {
+      uses = new Map();
+      for (let j = 0; j < code.length; j++) {
+        const full = readName(code, j)?.full;
+        if (full === undefined) continue;
+        const at = uses.get(full);
+        if (at) at.push(j);
+        else uses.set(full, [j]);
+      }
+    }
+    return uses.get(name)?.some((j) => j >= a && j < b) ?? false;
+  };
+  /** Whether the `DROP` at `verb` of the object `name` leaves the name known (§6.4, drops). */
+  const drops = (verb: number, name: NameRead): boolean => {
+    const end = topEnd(verb);
+    const noun = up(code[verb + 1]);
+    if (end === undefined || !/^(?:TABLE|VIEW|TYPE)$/.test(noun)) return false;
+    for (let j = name.next; j < end; j++) if (code[j].text !== ';' && !/^(?:CASCADE|RESTRICT)$/.test(up(code[j]))) return false;
+    const schema = name.schema ?? null;
+    const o = out.get(name.full);
+    if (o) return o.schema === schema && o.kind === (noun === 'TYPE' ? 'tableType' : 'table') && noun !== 'VIEW' && !namedIn(name.full, end, code.length);
+    if (!isFree(name.full, schema) || namedIn(name.full, freed.get(name.full)?.end ?? 0, verb)) return false;
+    out.set(name.full, null);
+    freed.set(name.full, { schema, end });
+    return true;
   };
   /** The table after the top-level `ALTER TABLE` or `RENAME` at `[verb, end)`, or the name unknown (§6.4, changes of a table). */
   const change = ({ table, change }: TableStatement, verb: number, end: number): void => {
@@ -107,6 +140,7 @@ export function textObjects(code: readonly Token[]): TextObjects {
     const fits = o && change && last !== undefined && (table.schema ?? null) === o.schema && !namedIn(name, last, verb);
     const next = fits ? applyTableChange(o, change) : null;
     since.delete(name);
+    freed.delete(name);
     if (change?.kind !== 'renameTable') {
       out.set(name, next);
       if (next) since.set(name, end);
@@ -114,7 +148,8 @@ export function textObjects(code: readonly Token[]): TextObjects {
     }
     out.set(name, null);
     const to = change.to.full;
-    if (next && !out.has(to)) {
+    if (next && isFree(to, change.to.schema ?? next.schema)) {
+      freed.delete(to);
       out.set(to, next);
       since.set(to, end);
     } else add(to, null);
@@ -145,7 +180,9 @@ export function textObjects(code: readonly Token[]): TextObjects {
       if (name.schema !== undefined) add(name.schema, null);
       continue;
     }
+    if (action === 'DROP' && drops(verb, name)) continue;
     const creates = action === 'CREATE' && noun !== 'VIEW' && !conditional;
+    if (creates && topEnd(verb) !== undefined && isFree(name.full, name.schema ?? null)) out.delete(name.full);
     add(name.full, creates ? definition(code, verb, k, name) : null);
     const end = creates && noun === 'TABLE' && out.get(name.full) ? topEnd(verb) : undefined;
     if (end !== undefined) since.set(name.full, end);

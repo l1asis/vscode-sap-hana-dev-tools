@@ -425,10 +425,25 @@ An object of an `.sql` script counts when no artifact defines the name and no st
 
 The elements are read as those of an `.hdbtable` or `.hdbtabletype` (`workspace-index.md` §2.1). The position of the statement does not matter: a script that uses a table before it creates it must drop or rename an earlier one in between. The object is known only when all of this holds, else the name is unknown:
 
-- It is the only statement of the text that creates, alters or drops something of that name, in any schema, or that renames something from or to it, except the changes of a table below. A string literal with one of the words `CREATE`, `ALTER`, `RENAME` and `DROP` may be dynamic SQL, so it must not contain the name.
+- It is the only statement of the text that creates, alters or drops something of that name, in any schema, or that renames something from or to it, except the drops and the changes of a table below. A string literal with one of the words `CREATE`, `ALTER`, `RENAME` and `DROP` may be dynamic SQL, so it must not contain the name.
 - It has no `IF NOT EXISTS`: the object that exists may have other columns.
 - Each element is a constraint or a column with a name that is no reserved word, and a type; no name stands twice, and the list has its `)`. `CREATE TABLE ... AS`, `LIKE` and views have no such list.
 - No `SET SCHEMA` follows it, and a reference with a schema does not name another schema than the statement.
+
+**Drops.** A setup script often drops its tables first, so that it can be run again, or at its end. A top-level `DROP { TABLE | VIEW | TYPE } [IF EXISTS] <name> [CASCADE | RESTRICT]` leaves the name known when it names the schema that the `CREATE` names (or neither names one), and:
+
+- it stands before the `CREATE`, and no statement before it names the object: such a statement saw the earlier one. Several drops may follow each other. The `CREATE` is then a top-level statement, too, or a `RENAME TABLE ... TO <name>` (below) gives the name to another table of the text;
+- or it stands after the `CREATE`, drops an object of that kind, and no statement after it names the object.
+
+A drop in a routine, a trigger, a `DO` block or a string leaves the name unknown, and so does a second `CREATE` of the name.
+
+```sql
+-- One .sql script
+DROP TABLE stock;
+CREATE COLUMN TABLE stock (id INTEGER, qty INTEGER);
+SELECT amount FROM stock;                                   -- HANA-LINT-415: no column AMOUNT
+DROP TABLE stock;
+```
 
 **Changes of a table.** The `ALTER TABLE` and `RENAME` statements of `workspace-index.md` §2.10 (*Changes in one script*) change a table that the text creates, as they change one of the index: in their order, read by the same code. A statement that changes no column, key or name (`ALTER TABLE <t> PRELOAD ALL`, `ADD FOREIGN KEY`) does not count. After `RENAME TABLE <t> TO <u>`, the table is known as `<u>`, and `<t>` is unknown. The name is unknown when a change:
 
