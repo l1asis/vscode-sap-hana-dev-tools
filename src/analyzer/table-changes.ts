@@ -171,6 +171,38 @@ export function tableStatement(code: readonly Token[], k: number, end: number): 
   return { table, change: null };
 }
 
+/** A statement that gives a table a key. */
+export interface KeyStatement {
+  /** The table, normalized, with its namespace. */
+  readonly table: string;
+  /** Whether {@link tableStatement} reads the key, so that a table of the same script gets it. */
+  readonly read: boolean;
+}
+
+/** The statements of `code`, at any level, that add a primary key, a unique constraint or a unique index to a table. */
+export function keyStatements(code: readonly Token[]): KeyStatement[] {
+  const out: KeyStatement[] = [];
+  code.forEach((_, k) => {
+    const word = up(code[k]);
+    if (word === 'ALTER' && up(code[k + 1]) === 'TABLE') {
+      const table = readName(code, k + 2);
+      if (!table || up(code[table.next]) !== 'ADD') return;
+      const at = up(code[table.next + 1]) === 'CONSTRAINT' ? table.next + 3 : table.next + 1;
+      if (!/^(?:PRIMARY|UNIQUE)$/.test(up(code[at]))) return;
+      const semi = code.findIndex((t, i) => i > at && t.text === ';');
+      out.push({ table: table.full, read: tableStatement(code, k, semi < 0 ? code.length : semi + 1) !== undefined });
+    } else if (word === 'UNIQUE') {
+      // `UNIQUE [BTREE | CPBTREE | INVERTED { HASH | VALUE | INDIVIDUAL }] INDEX <name> ON <table>`
+      let i = k + 1;
+      while (INDEX_TYPE.test(up(code[i]))) i++;
+      const index = up(code[i]) === 'INDEX' ? readName(code, i + 1) : null;
+      const table = index && up(code[index.next]) === 'ON' ? readName(code, index.next + 1) : null;
+      if (table) out.push({ table: table.full, read: false });
+    }
+  });
+  return out;
+}
+
 /** The columns of the primary key of `o`, from its key constraint or its key columns. */
 const primaryKeyOf = (o: IndexedObject): readonly string[] => o.primaryKey ?? (o.columns ?? []).filter((c) => c.key).map((c) => c.name);
 

@@ -18,6 +18,7 @@ import { analyzeSqlPerformance, declaredArrays, type RoutineParam, type RoutineS
 import { checkNullComparisons } from './null-comparison';
 import { analyzeRowOrder, findSortedResults, type SortedResults } from './sql-order-by';
 import { checkDuplicateNames } from './duplicate-names';
+import { checkForeignKeys } from './foreign-keys';
 import { analyzeCrossProducts } from './sql-cross-product';
 import { namedReturnTableTypeEnd, parseRoutineHeader } from './sql-header';
 import { BLOCK_MODIFIERS, sqlFunctionBlocks } from './sql-statements';
@@ -1726,7 +1727,7 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
     checkNullComparisons(text, codeTokens, diagnostics);
   }
 
-  // HANA-LINT-401 .. 421 (type-rules.md §1 item 3: with `syntax`)
+  // HANA-LINT-401 .. 422 (type-rules.md §1 item 3: with `syntax`)
   if (opts.syntax ?? true) {
     checkReadOnlyWrites(text, diagnostics, callees);
     checkDeclarations(text, diagnostics, callees);
@@ -1741,6 +1742,7 @@ export function analyzeSqlScript(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
     checkFunctionCallArguments(text, platforms, diagnostics, callees);
     checkTypeSizes(text, platforms, diagnostics);
     checkDuplicateNames(text, diagnostics, ctx.embeddedQuery === 'view');
+    checkForeignKeys(text, diagnostics, callees);
   }
 
   if (checkMig) {

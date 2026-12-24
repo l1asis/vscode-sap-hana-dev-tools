@@ -12,6 +12,7 @@ import { hasBuildPlugin, HDI_CONFIG_NAME } from './hdi-config';
 import { sqlScriptSymbolsOf } from './sqlscript-rename';
 import { normalizeSqlScriptName } from './sqlscript-symbols';
 import { odataNames } from './odata';
+import { TABLE_LANGUAGES } from './table-definitions';
 import { COMPLETENESS_NAME, tableDataNames } from './tabledata';
 import type { AnalyzerDiagnostic, AnalyzerOptions } from './types';
 import { namePartDistance } from './typo';
@@ -40,8 +41,9 @@ export interface WorkspaceFileAnalysis {
  * table or view of a query and a function are all among them. The query of a view counts too, for a Classic view the SQL
  * in its string. An `.hdbtabledata` reads its targets, its data files and `*` (tabledata-rules.md §5), an `.xsodata` the
  * objects of its entity sets and link tables (odata-rules.md §4), a calculation view those of its data sources
- * (calculationview-schema.md §5.1). `undefined` for a language outside `SQLSCRIPT_ANALYZER_LANGUAGES`, the views,
- * `.hdbtabledata`, `.xsodata` and the calculation views.
+ * (calculationview-schema.md §5.1), and an HDI file with a foreign key the names it writes and `*` (type-rules.md §23).
+ * `undefined` for any other file outside `SQLSCRIPT_ANALYZER_LANGUAGES`, the views, `.hdbtabledata`, `.xsodata` and the
+ * calculation views.
  */
 export function indexNames(text: string, languageId: string, filePath?: string): ReadonlySet<string> | undefined {
   const names = textNames(text, languageId);
@@ -52,7 +54,10 @@ function textNames(text: string, languageId: string): ReadonlySet<string> | unde
   if (languageId === 'hdbtabledata') return tableDataNames(text);
   if (languageId === 'xsodata') return odataNames(text);
   if (languageId === 'calculationview' || languageId === 'hdbcalculationview') return calculationViewNames(text);
-  if (!SQLSCRIPT_ANALYZER_LANGUAGES.has(languageId) && languageId !== 'hdbview') return undefined;
+  // the tables that a foreign key of an HDI file references (type-rules.md §23)
+  const definition = TABLE_LANGUAGES.has(languageId) || languageId === 'hdbconstraint';
+  if (definition && !/\bREFERENCES\b/i.test(text)) return undefined;
+  if (!SQLSCRIPT_ANALYZER_LANGUAGES.has(languageId) && languageId !== 'hdbview' && !definition) return undefined;
   const out = new Set<string>();
   const embedded = languageId === 'hdbview' ? classicKvEmbeddedSql(languageId, text).map((e) => e.sql) : [];
   for (const t of (embedded.length > 0 ? embedded : [text]).flatMap((sql) => sqlScriptSymbolsOf(sql).tokens)) {
@@ -65,6 +70,8 @@ function textNames(text: string, languageId: string): ReadonlySet<string> | unde
       for (const part of t.text.split(':')) if (part) out.add(part.toUpperCase());
     }
   }
+  // the keys of a table are certain only in a complete index (§3.9)
+  if (out.has('REFERENCES')) out.add(COMPLETENESS_NAME);
   return out;
 }
 

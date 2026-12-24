@@ -12,11 +12,12 @@
 import type { Token } from '../formatter/tokenizer';
 import { CDS_LANGUAGES } from './cds-columns';
 import { columnsOfObject, reliableColumns, type QuerySource, type ResultColumns } from './query-columns';
-import type { IndexedColumn, IndexedObject, IndexedObjectKind, ObjectReference } from './schema-index';
+import { fullNameOf, type IndexedColumn, type IndexedObject, type IndexedObjectKind, type ObjectReference, type TableKeys } from './schema-index';
 import type { CalleeSource } from './sqlscript-callees';
 import type { SqlScriptSymbolTable } from './sqlscript-symbols';
 import { normalizeSqlScriptName } from './sqlscript-symbols';
 import { columnTypeOf, objectReference, parseSqlType, sqlColumns, type SqlColumnList, type SqlTableType, type SqlType, type SqlTypeSource } from './sqlscript-types';
+import { keyStatements, type KeyStatement } from './table-changes';
 import type { TableObjects, TableVariableColumns } from './table-variable-columns';
 import { textObjects, type TextObjects } from './text-objects';
 
@@ -67,6 +68,7 @@ export class IndexTypes implements SqlTypeSource, TableObjects {
   private symbolNames: Set<string> | undefined;
   /** The objects that the text creates or changes itself (§6.4). */
   private ownObjects: TextObjects | undefined;
+  private keyChanges: readonly KeyStatement[] | undefined;
   /** Names that a `WITH` clause defines. */
   private ctes: Set<string> | undefined;
   private readonly blocks = new Map<number, QueryBlock | null>();
@@ -207,6 +209,25 @@ export class IndexTypes implements SqlTypeSource, TableObjects {
     if (!this.isCreated(o)) return this.source!.index.uniqueKeys(o);
     const primary = o.primaryKey ?? o.columns!.filter((c) => c.key).map((c) => c.name);
     return [...(primary.length > 0 ? [primary] : []), ...(o.uniqueKeys ?? [])];
+  }
+
+  /**
+   * The columns and keys of the one table that `ref` names, when every key is certain (workspace-index.md §3.9): no
+   * statement of the text gives the table a key that is not among them.
+   */
+  tableKeys(ref: ObjectReference): TableKeys | undefined {
+    const o = this.tableNamed(ref);
+    if (!o?.columns) return undefined;
+    const created = this.isCreated(o);
+    this.keyChanges ??= keyStatements(this.tokens());
+    const names = [ref.name, fullNameOf(o)];
+    // the keys that the text adds to its own table are among those of the table
+    if (this.keyChanges.some((c) => names.includes(c.table) && !(created && c.read))) return undefined;
+    if (!created) return this.source!.index.certainKeys(o);
+    if (o.columnsComplete === false) return undefined;
+    const all = this.uniqueKeys(ref);
+    const hasPrimary = o.columns.some((c) => c.key);
+    return { columns: o.columns.map((c) => c.name), ...(hasPrimary ? { primary: all[0] } : {}), all };
   }
 
   tableType(ref: ObjectReference): ResultColumns | undefined {

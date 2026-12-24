@@ -8,6 +8,7 @@ import { CGUL_SYNTAX_LANGUAGES, XML_SYNTAX_LANGUAGES } from './artifact-syntax';
 import { analyzeCalculationView } from './calculationview';
 import { analyzeConfiguration } from './configuration';
 import { analyzeDefinitionNames } from './duplicate-names';
+import { analyzeForeignKeys } from './foreign-keys';
 import { analyzeHdiConfig } from './hdi-config';
 import { analyzeMigration } from './migrator';
 import { analyzeObjectFileName } from './object-name';
@@ -161,9 +162,9 @@ function analyzeByLanguage(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
     return analyzeCalculationView(ctx);
   }
 
-  // HANA-LINT-417 and 418 in files with a definition (type-rules.md §18, §19); the SQLScript analyzer reports them in the other SQL files
+  // HANA-LINT-417, 418 and 422 in files with a definition (type-rules.md §18, §19, §23); the SQLScript analyzer reports them in the other SQL files
   const definitions =
-    ctx.options?.syntax === false ? [] : [...analyzeTableTypeSizes(languageId, ctx.text, ctx.options?.targetPlatforms), ...analyzeDefinitionNames(languageId, ctx.text)];
+    ctx.options?.syntax === false ? [] : [...analyzeTableTypeSizes(languageId, ctx.text, ctx.options?.targetPlatforms), ...analyzeDefinitionNames(languageId, ctx.text), ...analyzeForeignKeys(languageId, ctx.text, ctx.options)];
   const semantic = [...analyzeSemantics(ctx), ...definitions];
   const syntax = analyzeSyntax(ctx);
   return semantic.length === 0 ? syntax : syntax.length === 0 ? semantic : [...syntax, ...semantic];

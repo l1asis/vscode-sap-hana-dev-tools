@@ -262,7 +262,7 @@ function declaredColumns(query: QueryShape): QueryColumns {
 const LEADING_DROP = /^\s*DROP\b[^;]*;/i;
 
 /** A `.hdbmigrationtable` with white space in place of everything but the definition after `== version` (§2.1). */
-function currentVersion(text: string): string {
+export function currentVersion(text: string): string {
   const current = splitMigrationTable(text).find((s) => s.marker?.kind === 'version');
   return current ? ' '.repeat(current.bodyStart) + text.slice(current.bodyStart, current.bodyEnd) : '';
 }
@@ -558,7 +558,7 @@ function script(text: string, base: Base): FileSchemaContent {
     }
     return [object];
   });
-  return { objects, ...(changed.length > 0 ? { changed: [...new Set(changed)] } : {}) };
+  return { objects, ...(changed.length > 0 ? { changed: [...new Set(changed)] } : {}), ...(reading.keyed.length > 0 ? { keyed: reading.keyed } : {}) };
 }
 
 // ---- routines and libraries (§2.3) ---------------------------------------------------------------------------------
