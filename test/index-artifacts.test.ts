@@ -169,7 +169,6 @@ test('script: statements that create no object of the index', () => {
   const none = [
     'CREATE LOCAL TEMPORARY TABLE #t (a INTEGER);',
     'CREATE FULLTEXT INDEX i ON t (a);',
-    'CREATE UNIQUE INDEX i ON t (a);',
     'CREATE SCHEMA s;',
     'CREATE SCHEMA SYNONYM s FOR t;',
     'CREATE TRIGGER tr AFTER INSERT ON t BEGIN CREATE TABLE x (a INTEGER); END;',
@@ -184,6 +183,8 @@ test('script: statements that create no object of the index', () => {
     'DROP',
   ];
   for (const text of none) assert.deepEqual(contentOf('a.sql', text), { objects: [] }, text);
+  // a unique index of a script is no key of the table, but its keys are no longer certain (§3.9)
+  assert.deepEqual(contentOf('a.sql', 'CREATE UNIQUE INDEX i ON t (a);'), { objects: [], keyed: ['T'] });
   // a routine body without a `;` after it does not hide the next statement
   assert.deepEqual(names(contentOf('a.sql', 'CREATE PROCEDURE p AS BEGIN CREATE TABLE x (a INTEGER); END CREATE TABLE t (a INTEGER);')), ['procedure P', 'table T']);
 });
