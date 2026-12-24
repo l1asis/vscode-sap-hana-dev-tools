@@ -51,9 +51,9 @@ export const OUTPUT_GROUPS: ReadonlyMap<string, CalculationViewColumn['kind']> =
 ]);
 
 /** Node types whose columns come from code: a script or a table function. */
-const CODE_NODES: ReadonlySet<string> = new Set(['Calculation:ScriptView', 'Calculation:SqlScriptView', 'Calculation:TableFunctionView']);
+export const CODE_NODES: ReadonlySet<string> = new Set(['Calculation:ScriptView', 'Calculation:SqlScriptView', 'Calculation:TableFunctionView']);
 /** Node types where a column without a mapping has the name of the input column. */
-const SAME_NAME_NODES: ReadonlySet<string> = new Set(['Calculation:ProjectionView', 'Calculation:AggregationView', 'Calculation:RankView']);
+export const SAME_NAME_NODES: ReadonlySet<string> = new Set(['Calculation:ProjectionView', 'Calculation:AggregationView', 'Calculation:RankView']);
 /** Node types that put the rows of their inputs into one set of columns. */
 const SET_NODES: ReadonlySet<string> = new Set(['Calculation:UnionView', 'Calculation:IntersectView', 'Calculation:MinusView']);
 

@@ -7,10 +7,21 @@
 import { CDS_LANGUAGES } from '../analyzer/cds-columns';
 import { queryColumns } from '../analyzer/query-columns';
 import { extractSchemaContent } from '../analyzer/schema-extract';
-import { baseNameOf, MODELED_VIEWS, SchemaIndex, type IndexedObject } from '../analyzer/schema-index';
+import { baseNameOf, CALCULATION_VIEW_LANGUAGES, MODELED_VIEWS, SchemaIndex, splitFullName, type IndexedObject } from '../analyzer/schema-index';
 import { parseNewName, RENAME_MESSAGES } from '../analyzer/sqlscript-rename';
 import { csvHeaderFields, DATA_FILE_LANGUAGE, dataFileFacts, type CsvDialect } from '../analyzer/tabledata-source';
 import { isKeyValueArtifact } from '../formatter/detect';
+import {
+  misreadName,
+  nodeColumnAt,
+  nodeColumnDefinitions,
+  nodeColumnPlaces,
+  nodeColumnRefusal,
+  readCalculationViewNames,
+  renameNodeColumn,
+  type CalculationViewNames,
+  type NodeColumn,
+} from './calculationview-names';
 import { databaseObject } from './column-scope';
 import { columnNameAt, readColumnSites, type ColumnDefinitionSite, type ColumnSite, type ColumnSites } from './column-sites';
 import { SQL_INTELLISENSE_LANGUAGES } from './intellisense-core';
@@ -45,6 +56,10 @@ const LABELS = {
   unsure: 'A table of the statement whose columns are not all known may have this column',
   variable: (name: string): string => `May be the SQLScript variable '${name}'`,
   dynamic: 'Dynamic SQL string',
+  script: 'Script of a calculation view',
+  parts: 'Several parts of the view have this id',
+  models: 'The privilege also secures other views',
+  pattern: 'The privilege secures the views that match a pattern',
   star: (view: string): string => `Reads the column through the '*' of ${view}`,
   header: 'Header of a data file',
   headerName: 'Header name of a data file',
@@ -64,13 +79,22 @@ export interface ColumnTarget {
   readonly star?: true;
 }
 
+/** A column of a node of a calculation view, which only its file reads (§8.10 columns of a node). */
+export interface NodeColumnTarget extends NodeColumn {
+  readonly type: 'nodeColumn';
+  readonly file: string;
+  /** Why it can't be renamed. */
+  readonly refusal?: string;
+}
+
 /** The languages that name columns in places that the rename does not read (§8.10 columns, not read). */
-export const UNREAD_COLUMN_LANGUAGES: readonly string[] = [...MODELED_VIEWS.keys(), 'hdbanalyticprivilege', 'analyticprivilege', 'hdbflowgraph'];
+export const UNREAD_COLUMN_LANGUAGES: readonly string[] = [...[...MODELED_VIEWS.keys()].filter((l) => !CALCULATION_VIEW_LANGUAGES.has(l)), 'hdbflowgraph'];
 /**
  * The languages whose files are also read when they mention the name of the column's object: an import may fill the
- * column from the header of a data file, a service may expose it (§8.10 columns, table data).
+ * column from the header of a data file, a service may expose it, a star join passes on the columns of its dimensions
+ * (§8.10 columns, table data; calculation views).
  */
-export const IMPORTER_LANGUAGES: readonly string[] = ['hdbtabledata', 'xsodata'];
+export const IMPORTER_LANGUAGES: readonly string[] = ['hdbtabledata', 'xsodata', ...CALCULATION_VIEW_LANGUAGES];
 const UNREAD: ReadonlySet<string> = new Set(UNREAD_COLUMN_LANGUAGES);
 const SQL: ReadonlySet<string> = new Set(SQL_INTELLISENSE_LANGUAGES);
 const covers = (r: SiteRange, offset: number): boolean => offset >= r.start && offset <= r.end;
@@ -89,6 +113,26 @@ function rewritten(text: string, written: WrittenName, length: number, next: New
 
 /** `<read> AS <name>`, with `as` in CDS. */
 const aliased = (site: ColumnDefinitionSite | ColumnSite, read: string, name: string): string => `${read} ${site.cds ? 'as' : 'AS'} ${name}`;
+
+/** The text with `edits`, and where an offset of the old text is in it. */
+function applied(text: string, edits: readonly SiteEdit[]): { text: string; shift: (offset: number) => number } {
+  const own = [...edits].sort((a, b) => a.start - b.start);
+  let out = '';
+  let last = 0;
+  for (const e of own) {
+    out += text.slice(last, e.start) + e.newText;
+    last = e.end;
+  }
+  const shift = (offset: number): number => own.reduce((at, e) => (e.start < offset || (e.start === offset && e.end === offset) ? at + e.newText.length - (e.end - e.start) : at), offset);
+  return { text: out + text.slice(last), shift };
+}
+
+/** A new name as typed at a place where a name stands for itself: quotes around it are not part of it. */
+function exactName(typed: string): NewName | { readonly error: string } {
+  const quoted = /^"((?:[^"]|"")+)"$/.exec(typed);
+  const name = quoted ? quoted[1].replace(/""/g, '"') : typed;
+  return name.trim() ? { name } : { error: COLUMN_MESSAGES.empty };
+}
 
 /** A header field of a data file that an import fills the column from (§8.10, header of a data file). */
 interface HeaderField extends SiteRange {
@@ -116,6 +160,7 @@ interface Followed {
 
 export class ColumnReferences {
   private readonly read = new Map<string, ColumnSites>();
+  private readonly views = new Map<string, CalculationViewNames>();
 
   constructor(
     private readonly index: SchemaIndex,
@@ -143,18 +188,68 @@ export class ColumnReferences {
     return sites;
   }
 
+  /** The column names of the calculation view `file`, read once. */
+  private viewNames(file: SiteFile): CalculationViewNames {
+    let names = this.views.get(file.file);
+    if (!names) this.views.set(file.file, (names = readCalculationViewNames(file.text)));
+    return names;
+  }
+
+  // ---- the columns of the nodes of a calculation view ----------------------------------------------------------------
+
+  /** Where the node of `target` defines the column, in the file `file` of the view. */
+  nodeDefinitions(target: NodeColumnTarget, file: SiteFile): SiteRange[] {
+    return nodeColumnDefinitions(this.viewNames(file), target);
+  }
+
+  nodeReferences(target: NodeColumnTarget, files: readonly SiteFile[], includeDeclaration: boolean): ReferenceLocation[] {
+    const file = files.find((f) => f.file === target.file);
+    return file ? nodeColumnPlaces(this.viewNames(file), target, includeDeclaration).map((r) => ({ file: file.file, ...r })) : [];
+  }
+
+  renameNode(target: NodeColumnTarget, files: readonly SiteFile[], typed: string): WorkspaceRenameResult {
+    const file = files.find((f) => f.file === target.file);
+    if (!file) return { edits: [], files: [] };
+    if (target.refusal !== undefined) return { error: target.refusal };
+    const names = this.viewNames(file);
+    const next = exactName(typed);
+    if ('error' in next) return next;
+    if (next.name === target.column) return { edits: [], files: [] };
+    const result = renameNodeColumn(file.text, names, target, next.name);
+    if ('error' in result) return result;
+    const edits = result.edits.map(({ several, ...e }): RenameEdit => ({ file: file.file, ...e, ...(several ? { confirmation: LABELS.parts } : {}) }));
+    const error = this.misreadView(file, edits, target.column, next.name);
+    return error ? { error } : { edits, files: [] };
+  }
+
+  /** The message of the first column name of the view `file` that names another part's column after `edits`. */
+  private misreadView(file: SiteFile, edits: readonly RenameEdit[], old: string, next: string): string | undefined {
+    const { text, shift } = applied(file.text, edits);
+    const at = misreadName(this.viewNames(file), text, shift, old, next);
+    return at === undefined ? undefined : COLUMN_MESSAGES.misread(next, lineOf(file.text, at), file.path);
+  }
+
   // ---- the name under the cursor -------------------------------------------------------------------------------------
 
   /** The column that the name at `offset` of `file` stands for, or `null`. */
-  targetAt(file: SiteFile, offset: number): ColumnTarget | null {
+  targetAt(file: SiteFile, offset: number): ColumnTarget | NodeColumnTarget | null {
+    const node = CALCULATION_VIEW_LANGUAGES.has(file.languageId) ? nodeColumnAt(file.text, this.viewNames(file), offset) : undefined;
+    if (node) {
+      const refusal = nodeColumnRefusal(this.viewNames(file), node);
+      return { type: 'nodeColumn', file: file.file, ...node, ...(refusal !== undefined ? { refusal } : {}) };
+    }
     const name = columnNameAt(file, offset);
     if (name === undefined) return null;
     const { definitions, sites } = this.sitesOf(file, name);
-    const definition = definitions.find((d) => covers(d.written, offset));
+    const definition = definitions.find((d) => !d.implied && !d.unwritten && covers(d.written, offset));
     if (definition) return this.target(file, [definition.object], name, definition.written, definition.star);
-    const site = sites.find((s) => covers(s.written, offset));
+    const site = sites.find((s) => !s.unwritten && covers(s.written, offset));
     if (!site) return null;
-    const objects = this.objects.objectsOf(site.ref, file.file).filter((o) => this.columnOf(o, name));
+    // a hidden column of a calculation view is only in its file
+    const own = new Set(definitions.map((d) => this.keyOf(d.object)));
+    const refs = sites.filter((s) => !s.unwritten && s.written.start === site.written.start).map((s) => s.ref);
+    const found = new Map(refs.flatMap((ref) => this.objects.objectsOf(ref, file.file)).map((o) => [this.keyOf(o), o]));
+    const objects = [...found.values()].filter((o) => this.columnOf(o, name) || own.has(this.keyOf(o)));
     return objects.length > 0 ? this.target(file, objects, name, site.written) : null;
   }
 
@@ -170,11 +265,12 @@ export class ColumnReferences {
   }
 
   /** Why the column can't be renamed (§8.10 columns), or `undefined`. */
-  refusal(target: ColumnTarget): string | undefined {
+  refusal(target: ColumnTarget | NodeColumnTarget): string | undefined {
+    if (target.type === 'nodeColumn') return target.refusal;
     const { objects, column } = target;
     if (objects.length > 1) return COLUMN_MESSAGES.several(column, objects.map((o) => o.path));
     const [object] = objects;
-    const modeled = MODELED_VIEWS.get(object.language);
+    const modeled = CALCULATION_VIEW_LANGUAGES.has(object.language) ? undefined : MODELED_VIEWS.get(object.language);
     if (modeled) return COLUMN_MESSAGES.modeledView(modeled);
     if (target.star || this.fromStar(object, column)) return COLUMN_MESSAGES.star(column, object.path);
     if (column.includes('.') && CDS_LANGUAGES.has(object.language)) return COLUMN_MESSAGES.structured(column);
@@ -197,7 +293,8 @@ export class ColumnReferences {
   importerNames(target: ColumnTarget): string[] {
     const objects = [...target.objects, ...[...this.followed(target.objects, target.column).values()].map((f) => f.object)];
     const last = (name: string): string => name.slice(Math.max(name.lastIndexOf(':'), name.lastIndexOf('.')) + 1);
-    return [...new Set(objects.flatMap((o) => [last(o.name), baseNameOf(o.path)]))];
+    const names = this.index.withSynonymsOf(new Set(objects.map((o) => splitFullName(o.name).name)));
+    return [...new Set([...objects.flatMap((o) => [last(o.name), baseNameOf(o.path)]), ...names])];
   }
 
   /** The keys of the data files whose header `files` fill the column from: they are read, too (§8.10, header of a data file). */
@@ -314,8 +411,8 @@ export class ColumnReferences {
     for (const file of files) {
       const { definitions, sites } = this.sitesOf(file, target.column);
       const found: SiteRange[] = [...(headers.get(file.file) ?? [])];
-      if (includeDeclaration) for (const d of definitions) if (keys.has(this.keyOf(d.object))) found.push(d.written);
-      for (const s of sites) if (s.column === target.column && this.verdict(s, file, all)) found.push(s.written);
+      if (includeDeclaration) for (const d of definitions) if (!d.implied && !d.unwritten && keys.has(this.keyOf(d.object))) found.push(d.written);
+      for (const s of sites) if (!s.unwritten && s.column === target.column && this.verdict(s, file, all)) found.push(s.written);
       const starts = new Set<number>();
       for (const { start, end } of found.sort((a, b) => a.start - b.start)) {
         if (starts.has(start)) continue;
@@ -348,7 +445,7 @@ export class ColumnReferences {
     const followed = this.followed(target.objects, old);
     if (next.name !== old) {
       for (const o of [object, ...[...followed.values()].map((f) => f.object)]) {
-        if (o.columns?.some((c) => c.name === next.name)) return { error: COLUMN_MESSAGES.exists(next.name, o.name, o.path) };
+        if (o.columns?.some((c) => c.name === next.name) || this.definedIn(o, next.name, files)) return { error: COLUMN_MESSAGES.exists(next.name, o.name, o.path) };
       }
     }
     const keys = new Set([this.keyOf(object)]);
@@ -357,6 +454,8 @@ export class ColumnReferences {
     const headers = next.name === old ? new Map<string, HeaderField[]>() : this.headerFields(old, files, all);
     const edits: RenameEdit[] = [];
     for (const file of files) {
+      // the same name needs no mapping and no alias
+      if (next.name === old && CALCULATION_VIEW_LANGUAGES.has(file.languageId)) continue;
       const { definitions, sites, headerNames } = this.sitesOf(file, old);
       const changed: RenameEdit[] = [];
       const push = (edit: SiteEdit, confirmation?: string): void => {
@@ -388,10 +487,16 @@ export class ColumnReferences {
     return error ? { error } : { edits, files: [] };
   }
 
+  /** Whether the file of `o`, one of `files`, defines the column `name`: the index has no hidden column of a view. */
+  private definedIn(o: IndexedObject, name: string, files: readonly SiteFile[]): boolean {
+    const file = CALCULATION_VIEW_LANGUAGES.has(o.language) ? files.find((f) => f.file === o.file) : undefined;
+    return !!file && this.sitesOf(file, name).definitions.some((d) => this.keyOf(d.object) === this.keyOf(o));
+  }
+
   private label(site: ColumnSite, verdict: Verdict, file: SiteFile, followed: ReadonlyMap<string, Followed>): string | undefined {
     if (verdict === 'copy') return LABELS.copy(site.ref.name);
     if (verdict === 'several') return LABELS.several;
-    if (site.doubt === 'dynamic') return LABELS.dynamic;
+    if (site.doubt !== undefined && site.doubt !== 'unsure' && site.doubt !== 'variable') return LABELS[site.doubt];
     const via = this.objects
       .objectsOf(site.ref, file.file)
       .map((o) => followed.get(this.keyOf(o)))
@@ -423,17 +528,9 @@ export class ColumnReferences {
     const doubtful = edits.filter((e) => e.confirmation !== undefined);
     const after = new Map<string, { text: string; shift: (offset: number) => number }>();
     for (const file of files) {
-      const own = certain.filter((e) => e.file === file.file).sort((a, b) => a.start - b.start);
+      const own = certain.filter((e) => e.file === file.file);
       if (own.length === 0) continue;
-      let text = '';
-      let last = 0;
-      for (const e of own) {
-        text += file.text.slice(last, e.start) + e.newText;
-        last = e.end;
-      }
-      text += file.text.slice(last);
-      const shift = (offset: number): number => own.reduce((at, e) => (e.start < offset ? at + e.newText.length - (e.end - e.start) : at), offset);
-      after.set(file.file, { text, shift });
+      after.set(file.file, applied(file.text, own));
     }
     if (after.size === 0) return undefined;
     const index = new SchemaIndex();
@@ -453,6 +550,9 @@ export class ColumnReferences {
       return `column ${key} ${name}`;
     };
     for (const file of files) {
+      const own = CALCULATION_VIEW_LANGUAGES.has(file.languageId) ? certain.filter((e) => e.file === file.file) : [];
+      const error = own.length > 0 ? this.misreadView(file, own, old, next.name) : undefined;
+      if (error !== undefined) return error;
       if (!SQL.has(file.languageId) || isKeyValueArtifact(file.text)) continue;
       const changed = after.get(file.file);
       const before = new WorkspaceTargets(file.text, this.index);

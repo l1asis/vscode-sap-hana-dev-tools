@@ -1225,7 +1225,7 @@ test('analytic privileges of the repository: the views of their paths and condit
     assert.deepEqual([files, confirm], [{ 'demo/sales/CV_NEW.calculationview': view('CV_NEW'), [privilege]: classicPrivilege('CV_NEW') }, []], cursor);
   }
   assert.equal(ws.prepare(`${privilege}: /demo.sales/attributeviews/A|T`), "Attribute views can't be renamed yet.");
-  assert.equal(ws.prepare(`${privilege}: <attributeName>C|V`), "This element can't be renamed.");
+  assert.equal(ws.prepare(`${privilege}: <attributeName>C|V`), "Row fields, and columns that no file of the workspace defines, can't be renamed.");
   assert.equal(ws.prepare(`${privilege}: /demo.sales/calculationviews/CV|2`), "No file of the workspace defines 'demo.sales/CV2'.");
 });
 

@@ -159,8 +159,13 @@ export class ObjectReferenceHost {
     return { files: files.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0)), complete };
   }
 
-  private async filesOf(references: ObjectReferences, target: ReferenceTarget, token: vscode.CancellationToken | undefined, typed?: string): ReturnType<ObjectReferenceHost['filesWith']> {
+  private async filesOf(references: ObjectReferences, target: ReferenceTarget, languageId: string, token: vscode.CancellationToken | undefined, typed?: string): ReturnType<ObjectReferenceHost['filesWith']> {
     const names = references.namesOf(target, typed);
+    if (target.type === 'nodeColumn') {
+      // no other file reads a column of a node
+      const file = await siteFileOf(vscode.Uri.parse(target.file), languageId);
+      return token?.isCancellationRequested ? undefined : { files: file ? [file] : [], complete: true };
+    }
     if (target.type !== 'column') return this.filesWith(names, references.filesOf(target), token);
     // the imports and services of the column's object, and the data files that they fill it from (§8.10 columns)
     const read = await this.filesWith(names, references.filesOf(target), token, COLUMN_LANGUAGES, { names: references.columns.importerNames(target), languages: IMPORTER_LANGUAGES });
@@ -195,7 +200,7 @@ export class ObjectReferenceHost {
     const references = await this.reader();
     const target = references.targetAt(openFile(document), document.offsetAt(position));
     if (!target || 'error' in target) return undefined;
-    const read = await this.filesOf(references, target, token);
+    const read = await this.filesOf(references, target, document.languageId, token);
     if (!read) return undefined;
     const ranges = new Map(read.files.map((f) => [f.file, rangeIn(f)]));
     return references
@@ -208,7 +213,7 @@ export class ObjectReferenceHost {
     const references = await this.reader();
     const target = references.targetAt(openFile(document), document.offsetAt(position));
     if (!target || 'error' in target) return target ?? undefined;
-    const read = await this.filesOf(references, target, token, typed);
+    const read = await this.filesOf(references, target, document.languageId, token, typed);
     if (!read) return undefined;
     const naming = target.type === 'object' ? await this.namingOf(target.objects[0]) : undefined;
     // the files of a column that the rename does not read (§8.10 columns, not read)
@@ -250,7 +255,7 @@ export class ObjectReferenceHost {
       return read && this.toEdit({ edits: references.fileReferences(files, read.files), files }, read.files, read.complete);
     }
     if (fix.renameObject === undefined) return undefined;
-    const read = await this.filesOf(references, target, token);
+    const read = await this.filesOf(references, target, document.languageId, token);
     return read && this.toEdit(references.renameObject(object, read.files, { name: fix.renameObject }, await this.namingOf(object)), read.files, read.complete, flowgraphWarnings(references, target, read.files));
   }
 

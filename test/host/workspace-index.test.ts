@@ -831,6 +831,36 @@ test('a renamed column changes the header of a closed data file that a closed im
   }
 });
 
+test('a renamed column changes a closed calculation view, its star join and its privilege, and a column of a node only its file', async () => {
+  const view = (id: string, body: string): string => `<Calculation:scenario xmlns:Calculation="http://www.sap.com/ndb/BiModelCalculation.ecore" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" id="${id}">\n${body}\n</Calculation:scenario>\n`;
+  const source = '<dataSources><DataSource id="S"><resourceUri>BUOYS</resourceUri></DataSource></dataSources>';
+  const node = '<calculationViews><calculationView xsi:type="Calculation:ProjectionView" id="P"><viewAttributes><viewAttribute id="TINT"/></viewAttributes><input node="#S"><mapping target="TINT" source="COLOR"/></input></calculationView></calculationViews>';
+  const output = '<attributes><attribute id="SHADE"><keyMapping columnObjectName="P" columnName="TINT"/></attribute></attributes>';
+  const join = '<sharedDimensions><logicalJoin associatedObjectUri="CV_BUOYS"><properties/></logicalJoin></sharedDimensions>';
+  writeFile('db/columns/BUOYS.hdbtable', 'COLUMN TABLE BUOYS (COLOR NVARCHAR(10))\n');
+  writeFile('db/columns/CV_BUOYS.hdbcalculationview', view('CV_BUOYS', `${source}${node}<logicalModel id="P">${output}</logicalModel>`));
+  // it does not write the column: it is read for the view
+  writeFile('db/columns/CV_BAY.hdbcalculationview', view('CV_BAY', `<logicalModel id="P">${join}</logicalModel>`));
+  writeFile('db/columns/AP_BUOYS.hdbanalyticprivilege', '<Privilege:analyticPrivilege id="AP_BUOYS"><securedModels><modelUri>CV_BUOYS</modelUri></securedModels><restriction><filter attributeName="SHADE"/></restriction></Privilege:analyticPrivilege>\n');
+  const renames = async (relative: string, name: string, next: string): Promise<[string, string[]][]> => {
+    const { doc, position } = await positionIn(relative, name);
+    const edit = await vscode.commands.executeCommand<vscode.WorkspaceEdit>('vscode.executeDocumentRenameProvider', doc.uri, position, next);
+    return edit.entries().map(([uri, edits]): [string, string[]] => [vscode.workspace.asRelativePath(uri), edits.map((e) => e.newText)]).sort();
+  };
+  try {
+    await eventually(async () => assert.deepEqual(await renames('db/columns/BUOYS.hdbtable', 'COLOR', 'PAINT'), [['db/columns/BUOYS.hdbtable', ['PAINT']], ['db/columns/CV_BUOYS.hdbcalculationview', ['PAINT']]]));
+    await eventually(async () => {
+      const [privilege, star, own, ...rest] = await renames('db/columns/CV_BUOYS.hdbcalculationview', 'SHADE', 'HUE');
+      assert.deepEqual([privilege, own, rest], [['db/columns/AP_BUOYS.hdbanalyticprivilege', ['HUE']], ['db/columns/CV_BUOYS.hdbcalculationview', ['HUE']], []]);
+      assert.equal(star[0], 'db/columns/CV_BAY.hdbcalculationview');
+      assert.match(star[1].join(), /<attributeReference attributeName="HUE" alias="SHADE"\/>/);
+    });
+    assert.deepEqual(await renames('db/columns/CV_BUOYS.hdbcalculationview', 'TINT', 'TONE'), [['db/columns/CV_BUOYS.hdbcalculationview', ['TONE', 'TONE', 'TONE']]]);
+  } finally {
+    remove(fileUri('db/columns').fsPath);
+  }
+});
+
 test('the QuickFix of HANA-LINT-301 changes the callers in other files', async () => {
   writeFile('db/rename/P_NEW.hdbprocedure', 'PROCEDURE "APP"."app::P_OLD" () AS BEGIN\n  SELECT 1 AS N FROM DUMMY;\nEND\n');
   writeFile('db/rename/P_USE.hdbprocedure', 'PROCEDURE P_USE AS BEGIN\n  CALL "APP"."app::P_OLD"();\nEND\n');

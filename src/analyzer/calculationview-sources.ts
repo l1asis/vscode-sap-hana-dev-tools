@@ -90,10 +90,10 @@ export function calculationViewNames(text: string): ReadonlySet<string> {
 
 // ---- HANA-LINT-108 (§5.1) ------------------------------------------------------------------------------------------
 
-const attributeText = (value: string): string => `"${value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;')}"`;
+export const attributeText = (value: string): string => `"${value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;')}"`;
 
 /** The edit that gives the column `target` a mapping from `source` in its input, on a line of its own where the input has lines. */
-function addMapping(text: string, input: XmlElementNode, target: string, source: string): CodeFixSuggestion['edits'][number] {
+export function addMapping(text: string, input: XmlElementNode, target: string, source: string): CodeFixSuggestion['edits'][number] {
   const mapping = `<mapping xsi:type="Calculation:AttributeMapping" target=${attributeText(target)} source=${attributeText(source)}/>`;
   if (!input.selfClosing) {
     const [before] = /^\s*/.exec(text.slice(input.openTagEnd))!;

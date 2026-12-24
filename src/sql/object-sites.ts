@@ -662,10 +662,10 @@ function roleSites({ text }: SiteFile, out: ObjectSite[], files: FileSite[]): vo
 // ---- calculation, attribute and analytic views ---------------------------------------------------------------------------------------------
 
 const ENTITIES: Readonly<Record<string, string>> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'" };
-const escapeXml = (s: string): string => s.replace(/[&<>"]/g, (c) => Object.keys(ENTITIES).find((e) => ENTITIES[e] === c)!);
+export const escapeXml = (s: string): string => s.replace(/[&<>"]/g, (c) => Object.keys(ENTITIES).find((e) => ENTITIES[e] === c)!);
 
 /** The name that the XML text at `t` writes, and its place. */
-function xmlName(text: string, t: SiteRange): { name: string; written: WrittenName } {
+export function xmlName(text: string, t: SiteRange): { name: string; written: WrittenName } {
   const chars = [...text.slice(t.start, t.end).matchAll(/&(?:amp|lt|gt|quot|apos);|[^]/g)];
   const part = (length: number): SiteRange => ({ start: t.start + (chars[chars.length - length]?.index ?? t.end - t.start), end: t.end });
   return {
@@ -682,24 +682,48 @@ function uriPackage(text: string, t: SiteRange, ref: ObjectReference): { namespa
   return { namespace: xmlName(text, { start, end }).written };
 }
 
-/** The SQL that the XML text at `t` writes, and where it lies in the file. */
-function xmlSql(text: string, t: SiteRange): { sql: string; host: Host } {
+/** Comments and tags of XML, and CDATA sections with their text. */
+const XML_MARKUP = /<!\[CDATA\[([^]*?)\]\]>|<!--[^]*?-->|<[^>]*>/g;
+
+/** The SQL that the XML text at `t` writes, and where it lies in the file. `markup`: the text is that of an element, with its tags. */
+export function xmlSql(text: string, t: SiteRange, markup = false): { sql: string; host: Host } {
   let sql = '';
   const starts: number[] = [];
   const ends: number[] = [];
-  for (const m of text.slice(t.start, t.end).matchAll(/&(?:amp|lt|gt|quot|apos|#\d{1,7}|#x[\da-f]{1,6});|[^]/gi)) {
-    const [written] = m;
+  const skipped = new Map<number, number>();
+  /** The offsets in CDATA sections, whose text has no entities. */
+  const raw = new Set<number>();
+  for (const m of markup ? text.slice(t.start, t.end).matchAll(XML_MARKUP) : []) {
+    const at = t.start + m.index;
+    if (m[1] === undefined) skipped.set(at, at + m[0].length);
+    else {
+      const from = at + '<![CDATA['.length;
+      skipped.set(at, from).set(from + m[1].length, at + m[0].length);
+      for (let i = from; i < from + m[1].length; i++) raw.add(i);
+    }
+  }
+  const entity = /&(?:amp|lt|gt|quot|apos|#\d{1,7}|#x[\da-f]{1,6});/iy;
+  for (let at = t.start; at < t.end; ) {
+    const end = skipped.get(at);
+    if (end !== undefined) {
+      at = end;
+      continue;
+    }
+    entity.lastIndex = at;
+    const written = (raw.has(at) ? undefined : entity.exec(text)?.[0]) ?? text[at];
     const code = /^&#(x?)([\da-f]+);$/i.exec(written);
     const point = code ? parseInt(code[2], code[1] ? 16 : 10) : 0;
     const decoded = code ? (point <= 0x10ffff ? String.fromCodePoint(point) : ' ') : (ENTITIES[written] ?? written);
     sql += decoded;
     // a character above U+FFFF has two offsets
     for (let i = 0; i < decoded.length; i++) {
-      starts.push(t.start + m.index);
-      ends.push(t.start + m.index + written.length);
+      starts.push(at);
+      ends.push(at + written.length);
     }
+    at += written.length;
   }
-  return { sql, host: { at: (i) => starts[i] ?? t.end, endAt: (i) => (i === 0 ? t.start : ends[i - 1]), escape: escapeXml } };
+  const escape = (s: string, i: number): string => (raw.has(starts[i]) ? s : escapeXml(s));
+  return { sql, host: { at: (i) => starts[i] ?? t.end, endAt: (i) => (i === 0 ? t.start : ends[i - 1]), escape } };
 }
 
 const MODELED_VIEW_PLACES = {

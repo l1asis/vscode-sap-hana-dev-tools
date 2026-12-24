@@ -33,8 +33,8 @@ import {
   sqlScriptSymbolsOf,
 } from '../analyzer/sqlscript-rename';
 import { isKeyValueArtifact } from '../formatter/detect';
-import { COLUMN_MESSAGES, ColumnReferences, type ColumnTarget } from './column-references';
-import { classicColumnTokens, consumerColumnRanges } from './column-sites';
+import { COLUMN_MESSAGES, ColumnReferences, type ColumnTarget, type NodeColumnTarget } from './column-references';
+import { classicColumnTokens, consumerColumnRanges, modeledColumnRanges } from './column-sites';
 import { SQL_INTELLISENSE_LANGUAGES } from './intellisense-core';
 import {
   readObjectSites,
@@ -122,7 +122,7 @@ export interface MemberTarget {
   readonly placeholder: string;
 }
 
-export type ReferenceTarget = ObjectTarget | ParameterTarget | MemberTarget | ColumnTarget;
+export type ReferenceTarget = ObjectTarget | ParameterTarget | MemberTarget | ColumnTarget | NodeColumnTarget;
 
 export interface ReferenceLocation extends SiteRange {
   readonly file: string;
@@ -349,7 +349,7 @@ export class ObjectReferences {
 
   /** Why the object under the cursor can't be renamed (§8.10 `prepareRename`), or `undefined`. */
   refusal(target: ReferenceTarget): string | undefined {
-    if (target.type === 'column') return this.columns.refusal(target);
+    if (target.type === 'column' || target.type === 'nodeColumn') return this.columns.refusal(target);
     if (target.type !== 'object') return undefined;
     const { objects } = target;
     if (objects.length > 1) return OBJECT_MESSAGES.several(baseOf(objects[0]), objects.map((o) => o.path));
@@ -371,8 +371,8 @@ export class ObjectReferences {
     const sql = SQL_INTELLISENSE_LANGUAGES.includes(file.languageId);
     const classic = sql && isKeyValueArtifact(file.text);
     if (classic) columns.push(...classicColumnTokens(file.text).map(({ range }) => ({ start: range.start + 1, end: range.end - 1 })));
-    // a column name of table data, a table import or an OData service
-    columns.push(...consumerColumnRanges(file));
+    // a column name of table data, a table import, an OData service, a calculation view or an analytic privilege
+    columns.push(...consumerColumnRanges(file), ...modeledColumnRanges(file));
     const column = indexed ? RENAME_MESSAGES.column : COLUMN_MESSAGES.index;
     if (columns.some((c) => covers(c, offset))) return column;
     if (sql && !classic) {
@@ -476,6 +476,7 @@ export class ObjectReferences {
   /** The names of which a file mentions one when it refers to the target; `typed`: the new name of a rename. */
   namesOf(target: ReferenceTarget, typed?: string): string[] {
     if (target.type === 'column') return this.columns.namesOf(target, typed);
+    if (target.type === 'nodeColumn') return [target.column];
     // every reference writes the member's name
     if (target.type === 'member') return [target.name];
     const names = new Set(this.objectNames(target.type === 'object' ? target.objects : [target.object]));
@@ -511,6 +512,7 @@ export class ObjectReferences {
   /** The files that define the target. */
   filesOf(target: ReferenceTarget): string[] {
     if (target.type === 'column') return this.columns.filesOf(target);
+    if (target.type === 'nodeColumn') return [target.file];
     return (target.type === 'object' ? target.objects : [target.object]).map((o) => o.file);
   }
 
@@ -519,6 +521,7 @@ export class ObjectReferences {
   /** The references to `target` in `files`, in file order (§8.10 Find All References). */
   references(target: ReferenceTarget, files: readonly SiteFile[], includeDeclaration: boolean): ReferenceLocation[] {
     if (target.type === 'column') return this.columns.references(target, files, includeDeclaration);
+    if (target.type === 'nodeColumn') return this.columns.nodeReferences(target, files, includeDeclaration);
     const out: ReferenceLocation[] = [];
     for (const file of files) {
       const found: SiteRange[] = [];
@@ -557,6 +560,7 @@ export class ObjectReferences {
     if (target.type === 'parameter') return this.renameParameter(target, files, typed);
     if (target.type === 'member') return this.renameMember(target, files, typed);
     if (target.type === 'column') return this.columns.rename(target, files, typed);
+    if (target.type === 'nodeColumn') return this.columns.renameNode(target, files, typed);
     const refusal = this.refusal(target);
     if (refusal !== undefined) return { error: refusal };
     const [object] = target.objects;

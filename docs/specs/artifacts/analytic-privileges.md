@@ -262,7 +262,7 @@ Privilege:analyticPrivilege @schemaVersion @id @privilegeType
 
 Differences from §5.1: a view is named by its repository path, not by `<package>::<view>`; `modelUri` has no wildcards; `privilegeType` is optional, and also `ANALYTIC_PRIVILEGE` (XML-based) or `NONE`. The root and its namespace are `Privilege:analyticPrivilege` and `http://www.sap.com/ndb/BiModelPrivilege.ecore`.
 
-Used by: Find All References, Rename, Go to Definition, hover and completion of the views in these files (`diagnostics/sql-intellisense.md` §8.10). The file still gets only the XML well-formedness checks of `hana-xml.md` §5.
+Used by: Find All References, Rename, Go to Definition, hover and completion of the views in these files (`diagnostics/sql-intellisense.md` §8.10); the same without completion for the columns that a restriction and `whereSql` name, in these files and in those of §5.1 (§8.10 there, columns). The file still gets only the XML well-formedness checks of `hana-xml.md` §5.
 
 ---
 
