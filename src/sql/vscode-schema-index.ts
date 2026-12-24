@@ -49,6 +49,15 @@ export function dropWatcherEvents(drop: boolean): void {
   watcherEventsDropped = drop;
 }
 
+type WatcherEvents = Record<'created' | 'changed', (uri: vscode.Uri) => void>;
+let watcherEvents: WatcherEvents | undefined;
+
+/** Hands the index an event of its watcher, also while `dropWatcherEvents` drops them: the host tests choose with it when a late event comes (§4.2). */
+export function reportWatcherEvent(kind: keyof WatcherEvents, uri: vscode.Uri): void {
+  if (!watcherEvents) throw new Error('The index has no watcher.');
+  watcherEvents[kind](uri);
+}
+
 const INDEX_LANGUAGE_SET: ReadonlySet<string> = new Set(INDEX_LANGUAGES);
 
 export interface WorkspaceSchemaIndex {
@@ -477,6 +486,7 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
   const stopWatcher = (): void => {
     watcher?.dispose();
     watcher = undefined;
+    watcherEvents = undefined;
     for (const timer of checkTimers) clearTimeout(timer);
     checkTimers = [];
     checkAfterBuild = false;
@@ -491,20 +501,24 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
     checkTimers = WATCHER_CHECK_DELAYS_MS.map((ms) => setTimeout(requestCheck, ms));
     const changed = (uri: vscode.Uri): void => {
       const key = uri.toString();
-      if (watcherEventsDropped) return;
       const doc = openDocument(key);
       if (doc) void readOpen(doc);
       else if (languageOfFile(uri)) schedule(key, () => void readFromDisk(uri));
     };
-    watcher.onDidCreate((uri) => {
+    const created = (uri: vscode.Uri): void => {
       const key = uri.toString();
-      if (watcherEventsDropped) return;
       const doc = openDocument(key);
       if (doc) void readOpen(doc);
       else if (languageOfFile(uri)) schedule(key, () => void readFromDisk(uri));
       else if (placeOf(uri)) schedule(key, () => void readFolder(uri));
+    };
+    watcherEvents = { created, changed };
+    watcher.onDidCreate((uri) => {
+      if (!watcherEventsDropped) created(uri);
     });
-    watcher.onDidChange(changed);
+    watcher.onDidChange((uri) => {
+      if (!watcherEventsDropped) changed(uri);
+    });
     watcher.onDidDelete((uri) => {
       if (!watcherEventsDropped) void readDeleted(uri);
     });

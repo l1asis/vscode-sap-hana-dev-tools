@@ -1317,6 +1317,7 @@ The expression is shown as it is written, white space collapsed. It is not evalu
 - Many files created on disk at once are indexed, and deleted at once are removed.
 - A file created, one changed and one deleted on disk right after the build ends update completion through the walks of §4.2 (Missed changes) alone, with the watcher made to drop its events (`dropWatcherEvents`), as one that does not report yet.
 - A file that is changed and then deleted in VS Code leaves the index at once and stays out of it, with the events of the watcher dropped and its document still open.
+- A created and a changed event that the watcher reports late, for a file that is gone while its document is open, do not bring the file back into the index; the same events index the file when it is there again (`reportWatcherEvent`).
 - An open caller gets `HANA-LINT-410` for a procedure of a file it never opened, and is analyzed again when that file changes on disk, is edited without saving, and is reverted and closed.
 - An open file that reads a CDS entity is analyzed again when the file of a type that the entity uses changes on disk.
 - Analyze Workspace reports `HANA-LINT-410` for a closed caller; a change of its callee on disk updates the closed caller's result; a caller edited and closed keeps the finding of its file on disk (`workspace-analysis.md` §4).
