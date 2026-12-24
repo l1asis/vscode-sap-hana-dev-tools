@@ -23,7 +23,7 @@
 > - SAP HANA SQL Reference Guide for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA Database SQL Reference Guide (QRC 3/2026), "INSERT Statement (Data Manipulation)", "UPDATE Statement (Data Manipulation)", "UPSERT Statement (Data Manipulation)", "REPLACE Statement (Data Manipulation)", "MERGE INTO Statement (Data Manipulation)", "DELETE Statement (Data Manipulation)"; SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA SQLScript Reference (QRC 3/2026), "SQL DML Statements on Table Variables"
 > - SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA SQLScript Reference (QRC 3/2026), "CREATE FUNCTION" § Syntax Elements, "Function Parameters", "Default Values for Parameters" (User-Defined Functions), "DEFAULT EMPTY for Tabular Parameters", "Library Members" § Syntax, "Supported Error Codes" (`ERR_SQL_INV_ARGUMENT` 293, `ERR_SQL_INV_NUM_ARG_FUNC` 316); SAP HANA SQL Reference Guide for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA Database SQL Reference Guide (QRC 3/2026), "SELECT Statement (Data Manipulation)" § `<from_clause>`
 >
-> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `406`) and `src/analyzer/sqlscript-kinds.ts` (`HANA-LINT-407`), `src/analyzer/sqlscript-literals.ts` (`HANA-LINT-408`, `409`), `src/analyzer/sqlscript-calls.ts` (`HANA-LINT-410`), `src/analyzer/sqlscript-functions.ts` (`HANA-LINT-411`), `src/analyzer/sqlscript-inserts.ts` and, for tables, `src/analyzer/table-inserts.ts` (`HANA-LINT-412`; the second is called by `sql-column-names.ts`), `src/analyzer/sqlscript-type-names.ts` (`HANA-LINT-413`), `src/analyzer/sqlscript-results.ts` (`HANA-LINT-414`), `src/analyzer/sql-column-names.ts` (`HANA-LINT-415`), `src/analyzer/sqlscript-function-calls.ts` (`HANA-LINT-416`), `src/analyzer/type-sizes.ts` (`HANA-LINT-417`), `src/analyzer/duplicate-names.ts` (`HANA-LINT-418`), `src/analyzer/sql-grouping.ts` (`HANA-LINT-419` and the aggregate functions of `HANA-LINT-420`, called by `sql-column-names.ts`, which has the rest of `HANA-LINT-420`), `src/analyzer/ambiguous-columns.ts` (`HANA-LINT-421`, called by `sql-column-names.ts`), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8). The called procedure of a `CALL` (§11.2), for `HANA-LINT-401` – `403`, `407`, `410`, `HANA-LINT-004`, `007` and `008`, and the called function of `HANA-LINT-416` (§17.2): `src/analyzer/sqlscript-callees.ts`, on the workspace schema index (`workspace-index.md`). Type model and expression typer: `src/analyzer/sqlscript-types.ts` (§6 – §8), on the catalog `docs/specs/catalogs/type-conversions.json` (generated `src/analyzer/type-catalog.ts`, `npm run build:reference-catalogs`); the types of other files from the workspace schema index: `src/analyzer/sqlscript-index-types.ts` (§6.4); the columns of table variables: `src/analyzer/table-variable-columns.ts` (§6.5).
+> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `406`) and `src/analyzer/sqlscript-kinds.ts` (`HANA-LINT-407`), `src/analyzer/sqlscript-literals.ts` (`HANA-LINT-408`, `409`), `src/analyzer/sqlscript-calls.ts` (`HANA-LINT-410`), `src/analyzer/sqlscript-functions.ts` (`HANA-LINT-411`), `src/analyzer/sqlscript-inserts.ts` and, for tables, `src/analyzer/table-inserts.ts` (`HANA-LINT-412`; the second is called by `sql-column-names.ts`), `src/analyzer/sqlscript-type-names.ts` (`HANA-LINT-413`), `src/analyzer/sqlscript-results.ts` (`HANA-LINT-414`), `src/analyzer/sql-column-names.ts` (`HANA-LINT-415`), `src/analyzer/sqlscript-function-calls.ts` (`HANA-LINT-416`), `src/analyzer/type-sizes.ts` (`HANA-LINT-417`), `src/analyzer/duplicate-names.ts` (`HANA-LINT-418`), `src/analyzer/sql-grouping.ts` (`HANA-LINT-419` and the aggregate functions of `HANA-LINT-420`, called by `sql-column-names.ts`, which has the rest of `HANA-LINT-420`), `src/analyzer/ambiguous-columns.ts` (`HANA-LINT-421`, called by `sql-column-names.ts`), `src/analyzer/foreign-keys.ts` (`HANA-LINT-422`), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8). The called procedure of a `CALL` (§11.2), for `HANA-LINT-401` – `403`, `407`, `410`, `HANA-LINT-004`, `007` and `008`, and the called function of `HANA-LINT-416` (§17.2): `src/analyzer/sqlscript-callees.ts`, on the workspace schema index (`workspace-index.md`). Type model and expression typer: `src/analyzer/sqlscript-types.ts` (§6 – §8), on the catalog `docs/specs/catalogs/type-conversions.json` (generated `src/analyzer/type-catalog.ts`, `npm run build:reference-catalogs`); the types of other files from the workspace schema index: `src/analyzer/sqlscript-index-types.ts` (§6.4); the columns of table variables: `src/analyzer/table-variable-columns.ts` (§6.5).
 
 The rules of this file check that a SQLScript value or variable is used as its declaration allows, that every variable a routine assigns or reads is declared once, and that every condition it signals or handles is declared. §6 – §8 define the types that the type checks compare: they report nothing by themselves. §9 checks the kind of a value (scalar, table, array, cursor) against its position, §10 a literal against the type of its target, §11 the arguments of a `CALL` against the parameters of the called procedure, §12 the arguments of a built-in function against its signatures and parameter types, §13 the values of an insert into a table variable against its columns, §14 a table type name that the workspace schema index does not hold against the names it does, §15 the columns of a returned query against the declared table, §16 the column names of a query, and those of a statement that changes a table, against the tables they read, §17 the arguments of a user-defined function against its parameters, §18 the size of a declared type against the limits of the type. §19 checks that a statement does not give one name twice where names must differ, §20 that a query that groups reads no column that is neither grouped nor aggregated, §21 that a query has a shape that SAP HANA accepts, §22 that a column without a qualifier belongs to one table of the query.
 
@@ -33,7 +33,7 @@ The rules of this file check that a SQLScript value or variable is used as its d
 2. **Errors are certain.** A finding is an `error` only when SAP HANA rejects the code. Code that SAP HANA accepts but that looks unintended is at most a `Hint`, and off by default (rule-suppression.md §2). A finding that rests on what the workspace lacks is a `warning`: the database may hold the object (`HANA-LINT-413`). So is one whose error the guides do not describe (`HANA-LINT-418` on a table named twice, §19.1). `HANA-LINT-420` is a `warning` where a table that is not known could make the name valid (§21.2).
 3. **Category and switch.** Every rule is category `lint` and runs with `hanasql.analyze.syntax`: the errors are ones SAP HANA reports when it creates the routine. `hanasql.analyze.rules` re-grades or turns off a single rule, and turns on a rule that is off by default; `hanasql-analyze-disable[-next-line|-file] HANA-LINT-40x` comments suppress it locally (rule-suppression.md).
 4. **Rule IDs.** Every rule of this file takes the next free ID of `HANA-LINT-401` – `HANA-LINT-499`, type checks on §6 – §8 included.
-5. **Targets.** SQL and SQLScript files: `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdbtablefunction`, `.hdbscalarfunction`, `.hdblibrary` (member routines), `.hdbtrigger`. Every routine the resolver reads: `CREATE PROCEDURE | FUNCTION | TRIGGER`, headerless HDI routines, library members and `DO` blocks (`sql-intellisense.md` §8.1), and the block of an `SQL FUNCTION` in any query (item 6). `HANA-LINT-410` also reads the top-level `CALL` statements of `.sql` scripts (§11.5). `HANA-LINT-415` also reads the queries and the statements that change a table outside of routines, and the queries of `.hdbview` files (§16.2). `HANA-LINT-416` reads the calls of user-defined functions in the same places (§17.2). `HANA-LINT-417` also reads table definitions, in scripts and in `.hdbtable`, `.hdbstructure`, `.hdbtabletype`, `.hdbdropcreatetable` and `.hdbmigrationtable` files (§18.2). `HANA-LINT-418` reads the same files, every query, and `.hdbview` and `.hdbprojectionview` files (§19.2). `HANA-LINT-419` and `HANA-LINT-420` read the queries that `HANA-LINT-415` reads (§20.2, §21.2).
+5. **Targets.** SQL and SQLScript files: `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdbtablefunction`, `.hdbscalarfunction`, `.hdblibrary` (member routines), `.hdbtrigger`. Every routine the resolver reads: `CREATE PROCEDURE | FUNCTION | TRIGGER`, headerless HDI routines, library members and `DO` blocks (`sql-intellisense.md` §8.1), and the block of an `SQL FUNCTION` in any query (item 6). `HANA-LINT-410` also reads the top-level `CALL` statements of `.sql` scripts (§11.5). `HANA-LINT-415` also reads the queries and the statements that change a table outside of routines, and the queries of `.hdbview` files (§16.2). `HANA-LINT-416` reads the calls of user-defined functions in the same places (§17.2). `HANA-LINT-417` also reads table definitions, in scripts and in `.hdbtable`, `.hdbstructure`, `.hdbtabletype`, `.hdbdropcreatetable` and `.hdbmigrationtable` files (§18.2). `HANA-LINT-418` reads the same files, every query, and `.hdbview` and `.hdbprojectionview` files (§19.2). `HANA-LINT-419` and `HANA-LINT-420` read the queries that `HANA-LINT-415` reads (§20.2, §21.2). `HANA-LINT-422` reads the table definitions that `HANA-LINT-417` reads, and `.hdbconstraint` files (§23.2).
 6. **SQL embedded functions.** The block of an `SQL FUNCTION` (`sql-intellisense.md` §8.2) is checked like the body of a function: in a routine, in a query outside routines, and in the block of another `SQL FUNCTION`. "Routine body" in this file includes it. Its parameters, its `RETURNS` and its declarations are those of a function; the value after the `=>` of a parameter belongs to the query around it. Three things come from the routine around the block: its `##IF` / `##ifdef` conditional compilation (§9.2), the aliases of its `USING` statements (§11.2), and that it is a member of a `LIBRARY` (§11.2, §17.2).
 
 ## 2. Rule Index
@@ -61,6 +61,7 @@ The rules of this file check that a SQLScript value or variable is used as its d
 | `HANA-LINT-419` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A column in the select list, `HAVING` or `ORDER BY` of a query with `GROUP BY` or an aggregate function that is neither grouped nor inside an aggregate function. |
 | `HANA-LINT-420` | `Error`, `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A query that SAP HANA rejects by its shape: a qualifier that names no table of the query (a `Warning` when a table is not known), an aggregate function in `WHERE`, `ON` or `GROUP BY` or inside another one, `ORDER BY <n>` past the select list, queries of a `UNION` or a view column list with different numbers of columns. |
 | `HANA-LINT-421` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A column without a qualifier that several tables of the query have, in the select list, `ON`, `WHERE`, `GROUP BY`, `HAVING` or `ORDER BY` of a query, or in the `ON` condition of `MERGE INTO`. |
+| `HANA-LINT-422` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A foreign key whose columns do not match the referenced ones in number, whose referenced columns are no primary key or unique key of the referenced table, or that names none for a table without a primary key. |
 
 ## 3. Writes
 
@@ -2183,4 +2184,76 @@ SELECT a.amount FROM orders AS a JOIN orders AS b
 
 SELECT name FROM customers AS c
   WHERE EXISTS (SELECT 1 FROM orders WHERE region = 'N'); -- no finding: the nearest query has REGION
+```
+
+## 23. Foreign Keys
+
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "SQL Error Codes", "CREATE TABLE Statement (Data Definition)" § `<references_specification>`, § `<referential_constraint_definition>`, "ALTER TABLE Statement (Data Definition)" § `<add_constraint_clause>`; SAP HANA Cloud, SAP HANA Database SQL Reference Guide, the same topics; SAP HANA Deployment Infrastructure (HDI) Reference for SAP HANA Platform, "Constraints (.hdbconstraint)"; SAP HANA Core Data Services (CDS) Reference, "CDS Associations" § Foreign Keys in Associations
+
+A foreign key references a key of another table, one column for each of its own. `HANA-LINT-422` compares it with the keys of the referenced table.
+
+### 23.1 Facts
+
+<!-- wording: facts -->
+| Fact | Topic |
+| :--- | :--- |
+| 365, `ERR_SQL_NO_MATCHING_UNIQUE_OR_PRIMARY_KEY`: no key fits the column list. 366, `ERR_SQL_NO_PRIMARY_KEY`: the referenced table lacks a primary key. 367, `ERR_SQL_MISMATCH_OF_COLUMN_NUMBERS`: the numbers of referencing and referenced columns differ | "SQL Error Codes" |
+| A foreign key targets a whole primary key or a unique column. It may reference its own table | "CREATE TABLE Statement (Data Definition)" |
+| Each referencing column belongs to one referenced column; without a list, to one column of the primary key | "CREATE TABLE Statement (Data Definition)" |
+| In HDI, a `.hdbconstraint` holds foreign keys, and a unique constraint is an `.hdbindex` | "Constraints (.hdbconstraint)" |
+| The foreign key of a managed association may consist of elements that are no key of the target. The association then has the cardinality to-many | "CDS Associations" |
+
+**Read with care:**
+
+- **365.** The guides give only the name. An SAP Community question shows it for a foreign key that names one column of a primary key of three (`EXTERNAL_SOURCES.md` S18).
+- **Unique keys of several columns.** The guides speak of a unique column. A unique constraint may have several columns, and each one counts as a key here.
+- **Unique indexes.** For HDI they stand for unique constraints. An SAP Community answer says that an index made by `CREATE UNIQUE INDEX` is not enough. The guides do not say so, and a unique index counts as a key.
+- **Order.** Whether a foreign key may name the columns of a key in another order is not stated. Such a list is not reported.
+- **Column types.** The guides do not say which types may reference each other, and no source shows an error for two types that differ. The rule does not compare them.
+- **CDS associations.** They have no such error: a foreign key that is no key of the target is allowed. Their columns are not checked.
+
+### 23.2 Positions
+
+| Foreign key | Read in |
+| :--- | :--- |
+| `<column> <type> ... REFERENCES <table> [( ... )]` | the element list of `CREATE TABLE` and of `ALTER TABLE <name> { ADD \| ALTER } ( ... )` |
+| `[CONSTRAINT <name>] FOREIGN KEY ( ... ) REFERENCES <table> [( ... )]` | the element list of a table, `ALTER TABLE <name> ADD`, `.hdbconstraint` |
+
+The files are the SQL files of §1 item 5, `.hdbtable`, `.hdbdropcreatetable`, `.hdbmigrationtable` and `.hdbconstraint`. Of a `.hdbmigrationtable` only the current version is read: its migration steps work on earlier versions of the tables.
+
+**Keys of the referenced table.** The number of columns that a list names needs no other table. Everything else needs the one table that the name stands for (§6.4), and all of its keys:
+
+- **A table that the text creates**, with the keys that later statements of the text add (§6.4).
+- **The table that the HDI file defines itself**, with the unique indexes of the index (`workspace-index.md` §3.9).
+- **A table of the index** whose keys are certain (`workspace-index.md` §3.9).
+
+The keys are not certain, and the rule is silent, when the text or another script adds a key that the table read does not have (`CREATE UNIQUE INDEX`, `ALTER TABLE ... ADD PRIMARY KEY` for a table of another script), when not every column is known, and while the index is not complete.
+
+### 23.3 `HANA-LINT-422` — Foreign Key That Fits No Key
+
+- **Trigger:** the first row that applies.
+- **Severity:** `error`.
+- **Span:** the referenced columns; without a list, the name of the table; in row 3 the column.
+
+| Row | Code | Reported | Message |
+| ---: | ---: | :--- | :--- |
+| 1 | 367 | a list with another number of columns than the foreign key | `This foreign key has 2 columns, but references 1. Each column needs one referenced column.` |
+| 2 | 367, 366 | without a list: a primary key with another number of columns, or none | `This foreign key has 1 column, but the primary key of BAYS has 2: (DEPOT_ID, BAY).`; `BAY_NOTES has no primary key, which a foreign key without referenced columns needs.` |
+| 3 | — | a referenced column that the table does not have | `DEPOTS has no column DEPOT_NR.` |
+| 4 | 365 | a list that is neither the primary key nor a unique key, in any order | `(CITY) is no primary key or unique key of DEPOTS, so a foreign key cannot reference it. Its keys: (DEPOT_ID), (CODE).` For a table without keys: `It has neither.` |
+
+- **QuickFix:** for a foreign key of one column, `Reference DEPOTS (CODE)` for each key of one column, never preferred: only the author knows which key the values belong to. None for more columns, since the pairs are not certain, and none for row 1.
+- **Not reported:** a referenced view; a virtual table; a table outside the index, or one that several files define; the referencing columns; what a list with an item that is no plain name stands for, as while it is typed; the data lake's `FOREIGN KEY <name> ( ... )`; CDS files; statements in a string of dynamic SQL.
+
+```sql
+CREATE COLUMN TABLE bays (depot_id INTEGER, bay INTEGER, label NVARCHAR(9) UNIQUE, PRIMARY KEY (depot_id, bay));
+
+CREATE COLUMN TABLE vans (
+  depot_id INTEGER,
+  bay INTEGER REFERENCES bays,                              -- HANA-LINT-422: the key has 2 columns
+  label NVARCHAR(9) REFERENCES bays (label),                -- no finding: a unique column
+  FOREIGN KEY (depot_id, bay) REFERENCES bays,              -- no finding
+  FOREIGN KEY (bay, depot_id) REFERENCES bays (bay, depot_id),  -- no finding: the key in another order
+  FOREIGN KEY (bay) REFERENCES bays (bay)                   -- HANA-LINT-422: a part of the key
+);
 ```

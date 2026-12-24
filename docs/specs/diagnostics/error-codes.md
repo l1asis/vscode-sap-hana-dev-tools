@@ -46,9 +46,9 @@ Each of the 145 codes of the classes `source` and `index` has one status:
 
 | Status | Meaning | Codes |
 | :--- | :--- | ---: |
-| `reported` | A rule reports the cases that the source shows. | 39 |
-| `partly` | A rule reports some forms; the row says which. | 29 |
-| `planned` | No rule yet; a planned check of §8 covers it. | 21 |
+| `reported` | A rule reports the cases that the source shows. | 41 |
+| `partly` | A rule reports some forms; the row says which. | 30 |
+| `planned` | No rule yet; a planned check of §8 covers it. | 18 |
 | `by design` | Not reported on purpose; the row says why. An object that the workspace index does not hold may exist in the database (`workspace-index.md`, principle *Unknown stays silent*). | 35 |
 | `not planned` | Rare, or it needs facts that the extension does not have; the row says which. | 21 |
 
@@ -115,9 +115,9 @@ Every code of the scope that the Platform list has, the Cloud list has too, with
 | 348 | `ERR_SQL_INV_DATETIME_FORMAT` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A date and time format that is not valid. Needs a grammar of format strings. | not planned |  |
 | 362 | `ERR_SQL_INV_SCHEMA` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A schema name that the database does not have. | by design |  |
 | 363 | `ERR_SQL_MAX_NUM_INDEX_COLUMN` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An index with more columns than the limit (16). | planned |  |
-| 365 | `ERR_SQL_NO_MATCHING_UNIQUE_OR_PRIMARY_KEY` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A foreign key whose referenced columns are no primary key or unique key of the referenced table. | planned |  |
-| 366 | `ERR_SQL_NO_PRIMARY_KEY` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A foreign key to a table without a primary key. | planned |  |
-| 367 | `ERR_SQL_MISMATCH_OF_COLUMN_NUMBERS` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A foreign key with another number of columns than the referenced key. | planned |  |
+| 365 | `ERR_SQL_NO_MATCHING_UNIQUE_OR_PRIMARY_KEY` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A foreign key whose referenced columns are no primary key or unique key of the referenced table. Not reported: the columns of a key in another order. | partly | `HANA-LINT-422` |
+| 366 | `ERR_SQL_NO_PRIMARY_KEY` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A foreign key without referenced columns to a table without a primary key. | reported | `HANA-LINT-422` |
+| 367 | `ERR_SQL_MISMATCH_OF_COLUMN_NUMBERS` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A foreign key with another number of columns than it references. | reported | `HANA-LINT-422` |
 | 368 | `ERR_SQL_TEMP_TABLE_WITH_UNIQUE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A unique constraint on a temporary table. | planned |  |
 | 369 | `ERR_SQL_MAX_VIEW_DEPTH` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | Views nested deeper than the limit. | not planned |  |
 | 383 | `ERR_SQL_INV_IDENTIFIER` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An identifier that is not valid. | partly | `HANA-SYN-005`, `HANA-SYN-006`, `HANA-SYN-045` |
@@ -244,7 +244,6 @@ Each check covers the `planned` codes of §5 that it names. Its rules are specif
 | :--- | :--- | :--- |
 | Inserts that give a required column no value, or `NULL` | 287 | index |
 | Table definitions and names: more than one primary key, a unique constraint on a temporary table, index columns over the limit, identifiers over 127 bytes | 286, 294, 363, 368 | source |
-| Foreign keys against the referenced table: its primary or unique keys, the number of columns | 365, 366, 367 | index |
 | Objects that the workspace defines twice, and columns added that a table has | 288, 308, 322, 324, 329, 330, 396, 651, 671 | index |
 | Cursors: `OPEN`, `FETCH` and `CLOSE` of a name that is no cursor, the number of `FETCH` variables, a cursor opened twice or fetched before it is opened | 1296, 1297, 1304, 1354 | source |
 
