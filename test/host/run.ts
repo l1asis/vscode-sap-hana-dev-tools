@@ -9,10 +9,31 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { runTests } from '@vscode/test-electron';
-import { remove } from './harness';
 
 const ROOT = path.resolve(__dirname, '..', '..', '..');
 const FIXTURE = path.join(ROOT, 'test', 'fixtures', 'host-workspace');
+
+const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Deletes the temporary folder. On Windows, VS Code may hold the log files of its profile for some seconds after it has
+ * ended, so this is tried for 10 seconds. A folder that stays gives a warning: the tests alone decide the exit code.
+ */
+async function removeTemp(dir: string): Promise<void> {
+  const end = Date.now() + 10_000;
+  for (;;) {
+    try {
+      fs.rmSync(dir, { recursive: true, force: true });
+      return;
+    } catch (err) {
+      if (Date.now() > end) {
+        console.warn(`${dir} was not deleted: ${err instanceof Error ? err.message : String(err)}`);
+        return;
+      }
+    }
+    await pause(200);
+  }
+}
 
 async function main(): Promise<void> {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'hanasql-host-'));
@@ -35,7 +56,7 @@ async function main(): Promise<void> {
       ],
     });
   } finally {
-    remove(temp, { force: true });
+    await removeTemp(temp);
   }
 }
 
