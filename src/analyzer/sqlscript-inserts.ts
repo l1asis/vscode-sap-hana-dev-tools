@@ -3,6 +3,8 @@
  * `[HDI]` `[CLOUD]`: more or fewer values than columns, a column list that names a column the table variable does not
  * have or names one twice, and a value of known type that does not convert to its column's type.
  *
+ * An insert into a table is `table-inserts.ts`, with the messages of this file.
+ *
  * Reads `INSERT INTO :lt [(<columns>)] VALUES (...)` and `:lt[.(<columns>)].INSERT((...) [, <index>])` from the
  * SQLScript resolver, and checks only a table variable whose columns the typer knows (§6.2, §6.4). A literal value is
  * `HANA-LINT-408` / `409`'s (`sqlscript-literals.ts`), which take their target column from `insertTargets`.
@@ -27,6 +29,47 @@ export interface InsertTarget {
 }
 
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** A finding of the rule. */
+export const insertFinding = (start: number, end: number, message: string): AnalyzerDiagnostic => ({ ruleId: RULE, category: 'lint', severity: 'error', message, start, end, fixes: [] });
+
+/** Row 2 of §13.3: the column `written` stands twice in the column list. `into`: the table as the message names it. */
+export const repeatedColumn = (written: string, into: string): string => `Column ${written} is named twice in this insert into ${into}.`;
+
+/** How many values an insert may give: a table may have columns that need none (§13.4). */
+export interface InsertCount {
+  readonly min: number;
+  readonly max: number;
+  /** What the columns are that need no value, as the message names them: `generated`. */
+  readonly without?: string;
+}
+
+/** Rows 3, 4 and 6 of §13.3. `table`: what has the `want` columns, when no column list names them. */
+export const countMessage = ({ min, max, without }: InsertCount, table: string | undefined, got: string): string =>
+  `${table === undefined ? 'The column list names' : `${table} has`} ${plural(max, 'column')}, ${without ? `${max - min} of them ${without}, ` : ''}and this ${got}.`;
+
+/** Rows 3 and 4 of §13.3: more or fewer `values` than `want`; `list` is the value list. */
+export function valueCountFinding(values: readonly SqlScriptSpan[], list: SqlScriptSpan, want: InsertCount, table: string | undefined): AnalyzerDiagnostic | undefined {
+  const got = values.length;
+  if (got >= want.min && got <= want.max) return undefined;
+  const message = countMessage(want, table, `insert gives ${plural(got, 'value')}`);
+  return got > want.max ? insertFinding(values[want.max].start, values[got - 1].end, message) : insertFinding(list.start, list.end, message);
+}
+
+/** Row 5 of §13.3: a value of known type that converts to the column's type on no target platform. */
+export function valueFinding(typer: SqlScriptTyper, platforms: TargetPlatforms, { value: span, column, shown }: InsertTarget, into: string): AnalyzerDiagnostic | undefined {
+  const target = column.type;
+  if (target.kind !== 'scalar' || !target.name) return undefined;
+  const value = typer.typeOfRange(span.start, span.end);
+  // A literal is HANA-LINT-408's (§10.1).
+  if (value.kind !== 'scalar' || !value.name || value.literal) return undefined;
+  const modes = platforms.map((p) => conversionMode(value, target, p));
+  if (!modes.every((m) => m === 'none' || m === 'explicit')) return undefined;
+  const why = modes.includes('none')
+    ? `SAP HANA does not convert ${value.name} to ${target.name}.`
+    : `SAP HANA converts ${value.name} to ${target.name} only with CAST or a conversion function.`;
+  return insertFinding(span.start, span.end, `Cannot insert a ${value.name} value into column ${shown} of ${into}, which is declared as ${formatSqlType(target)}: ${why}`);
+}
 
 /** The columns of the table variable an insert writes, when the typer knows them all. */
 function columnsOf(typer: SqlScriptTyper, insert: SqlScriptTableInsert): readonly SqlColumnType[] | undefined {
@@ -81,15 +124,19 @@ class InsertChecker {
       if (!certain(insert.symbol)) continue;
       const columns = columnsOf(this.typer, insert);
       if (!columns || (insert.hasColumnList && !insert.columns)) continue;
-      const name = this.table.text.slice(insert.start, insert.end);
+      const name = `'${this.table.text.slice(insert.start, insert.end)}'`;
       if (this.columnList(insert, columns, name)) continue;
-      if (this.count(insert, columns, name)) continue;
-      for (const t of insertTargets(this.table.text, this.typer, insert) ?? []) this.value(t, name);
+      const want = insert.columns?.length ?? columns.length;
+      const count = valueCountFinding(insert.values, insert.list, { min: want, max: want }, insert.columns ? undefined : `Table variable ${name}`);
+      if (count) {
+        this.out.push(count);
+        continue;
+      }
+      for (const t of insertTargets(this.table.text, this.typer, insert) ?? []) {
+        const value = valueFinding(this.typer, this.platforms, t, name);
+        if (value) this.out.push(value);
+      }
     }
-  }
-
-  private push(start: number, end: number, message: string): void {
-    this.out.push({ ruleId: RULE, category: 'lint', severity: 'error', message, start, end, fixes: [] });
   }
 
   /** Rows 1 and 2 of §13.3: a column the table variable does not have, a column named twice. `true` on a finding. */
@@ -99,42 +146,15 @@ class InsertChecker {
     for (const c of insert.columns ?? []) {
       const written = this.table.text.slice(c.start, c.end);
       if (!columns.some((k) => k.name === c.name)) {
-        this.push(c.start, c.end, `Table variable '${name}' has no column ${written}.`);
+        this.out.push(insertFinding(c.start, c.end, `Table variable ${name} has no column ${written}.`));
         found = true;
       } else if (seen.has(c.name)) {
-        this.push(c.start, c.end, `Column ${written} is named twice in this insert into '${name}'.`);
+        this.out.push(insertFinding(c.start, c.end, repeatedColumn(written, name)));
         found = true;
       }
       seen.add(c.name);
     }
     return found;
-  }
-
-  /** Rows 3 and 4 of §13.3: more or fewer values than columns. `true` on a finding. */
-  private count(insert: SqlScriptTableInsert, columns: readonly SqlColumnType[], name: string): boolean {
-    const want = insert.columns?.length ?? columns.length;
-    const got = insert.values.length;
-    if (got === want) return false;
-    const has = insert.columns ? `The column list names ${plural(want, 'column')}` : `Table variable '${name}' has ${plural(want, 'column')}`;
-    const message = `${has}, and this insert gives ${plural(got, 'value')}.`;
-    if (got > want) this.push(insert.values[want].start, insert.values[got - 1].end, message);
-    else this.push(insert.list.start, insert.list.end, message);
-    return true;
-  }
-
-  /** Row 5 of §13.3: a value of known type that converts to the column's type on no target platform. */
-  private value(t: InsertTarget, name: string): void {
-    const target = t.column.type;
-    if (target.kind !== 'scalar' || !target.name) return;
-    const value = this.typer.typeOfRange(t.value.start, t.value.end);
-    // A literal is HANA-LINT-408's (§10.1).
-    if (value.kind !== 'scalar' || !value.name || value.literal) return;
-    const modes = this.platforms.map((p) => conversionMode(value, target, p));
-    if (!modes.every((m) => m === 'none' || m === 'explicit')) return;
-    const why = modes.includes('none')
-      ? `SAP HANA does not convert ${value.name} to ${target.name}.`
-      : `SAP HANA converts ${value.name} to ${target.name} only with CAST or a conversion function.`;
-    this.push(t.value.start, t.value.end, `Cannot insert a ${value.name} value into column ${t.shown} of '${name}', which is declared as ${formatSqlType(target)}: ${why}`);
   }
 }
 

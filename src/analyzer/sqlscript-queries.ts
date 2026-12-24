@@ -7,6 +7,7 @@
 import type { Token } from '../formatter/tokenizer';
 import type { QueryReader, QuerySource } from './query-columns';
 import { calleesOf, type Callees, type CalleeSource } from './sqlscript-callees';
+import type { IndexedObject } from './schema-index';
 import type { SqlScriptRoutine, SqlScriptSymbolTable } from './sqlscript-symbols';
 
 export class SqlScriptQueries {
@@ -52,6 +53,11 @@ export class SqlScriptQueries {
   /** `true` when a variable or parameter of the text has the normalized name `name`. */
   isVariableName(name: string): boolean {
     return this.symbols.has(name);
+  }
+
+  /** The table that `source` names, when it is certain which one and that it is a table. */
+  tableOf(source: QuerySource): IndexedObject | undefined {
+    return !source.ref || source.call || this.mayNameVariable(source) ? undefined : this.callees.types.tableNamed(source.ref);
   }
 
   /** The keys of the table that `source` names (workspace-index.md §3.9); none when it is not certain that it is a table. */

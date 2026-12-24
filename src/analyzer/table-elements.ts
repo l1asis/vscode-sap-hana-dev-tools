@@ -66,6 +66,8 @@ export function elementList(code: readonly Token[], open: number, close: number)
     const flags = constraintFlags(code, te, e);
     const name = normalizeNamePart(code[s].text);
     const hidden = findTop(code, te, e, 'HIDDEN');
+    // `<name> AS <expression>` has no type, so `AS` may stand where the type does
+    const generated = findTop(code, s + 1, e, 'GENERATED') >= 0 || findTop(code, s + 1, e, 'AS') >= 0;
     const fk = columnForeignKey(code, te, e, name);
     if (fk) foreignKeys.push(fk);
     if (findTop(code, te, e, 'UNIQUE') >= 0) uniqueKeys.push([name]);
@@ -76,6 +78,7 @@ export function elementList(code: readonly Token[], open: number, close: number)
         key: false,
         notNull: false,
         ...(hidden >= 0 && up(code[hidden - 1]) !== 'NOT' ? { hidden: true as const } : {}),
+        ...(generated ? { generated: true as const } : {}),
         nameStart: code[s].start,
         nameEnd: code[s].end,
       },

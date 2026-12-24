@@ -87,6 +87,8 @@ export interface IndexedColumn {
   readonly notNull: boolean;
   /** A column of a SQL table that a `*` does not give (`HIDDEN`, §2.1). */
   readonly hidden?: true;
+  /** A column of a SQL table that the database fills: `GENERATED ...` or `AS <expression>` (§2.1). */
+  readonly generated?: true;
   /** The name in the file; absent when the column comes from a string. */
   readonly nameStart?: number;
   readonly nameEnd?: number;
@@ -1304,6 +1306,7 @@ const columnKey = (columns: readonly IndexedColumn[] | undefined, keys = false):
     c.association ? [c.association.target, c.association.elements?.map((e) => [e.path, e.as ?? null]) ?? null] : null,
     keys && c.key,
     c.hidden === true,
+    c.generated === true,
   ]) ?? null;
 
 /**

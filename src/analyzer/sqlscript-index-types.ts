@@ -195,9 +195,14 @@ export class IndexTypes implements SqlTypeSource, TableObjects {
     return this.views.get(key);
   }
 
+  /** The one table that `ref` names; not a view. */
+  tableNamed(ref: ObjectReference): IndexedObject | undefined {
+    return this.one(ref, ['table']);
+  }
+
   /** The keys of the table that `ref` names (workspace-index.md §3.9); none when it is not certain which table it is. */
   uniqueKeys(ref: ObjectReference): readonly (readonly string[])[] {
-    const o = this.one(ref, ['table']);
+    const o = this.tableNamed(ref);
     if (!o) return [];
     if (!this.isCreated(o)) return this.source!.index.uniqueKeys(o);
     const primary = o.primaryKey ?? o.columns!.filter((c) => c.key).map((c) => c.name);

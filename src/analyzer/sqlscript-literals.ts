@@ -3,8 +3,9 @@
  * through an implicit conversion `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`.
  *
  * Checks the literal defaults of declarations and parameters, the literal values of assignments and the literal values
- * of an insert into a table variable (`sqlscript-inserts.ts`) against the declared type: the conversion catalog, the value limits of `type-conversions.json`, the length of a string and the
- * parts of a date or time. Numbers are compared as exact integers, never as floating-point values.
+ * of an insert into a table variable (`sqlscript-inserts.ts`) against the declared type: the conversion catalog, the
+ * value limits of `type-conversions.json`, the length of a string and the parts of a date or time. `table-inserts.ts`
+ * hands over the literal values of an insert into a table. Numbers are compared as exact integers, never as floating-point values.
  *
  * Spec: `docs/specs/diagnostics/type-rules.md` §10. `HANA-LINT-409` is off by default (`DEFAULT_OFF_RULES`).
  */
@@ -115,7 +116,8 @@ const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' 
 
 type ScalarLiteral = SqlScalarType & { readonly literal: NonNullable<SqlScalarType['literal']> };
 
-class LiteralChecker {
+/** Checks literals against the types of their targets. */
+export class LiteralChecker {
   private readonly code: readonly Token[];
   private readonly typer: SqlScriptTyper;
   private readonly platforms: TargetPlatforms;
@@ -176,7 +178,8 @@ class LiteralChecker {
     return base.columns?.find((c) => c.name === a.fields[0])?.type;
   }
 
-  private check(target: SqlType | undefined, span: SqlScriptSpan): void {
+  /** Reports the value at `span` when it is a literal that does not fit `target`, or only by a conversion. */
+  check(target: SqlType | undefined, span: SqlScriptSpan): void {
     if (!target || target.kind !== 'scalar' || !target.name) return;
     const value = this.typer.typeOfRange(span.start, span.end);
     if (value.kind !== 'scalar' || !value.literal) return;
