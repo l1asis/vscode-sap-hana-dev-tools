@@ -375,6 +375,7 @@ function checkSelect(
       let oneCard = false;
       let outer: string | undefined;
       for (;;) {
+        if (j >= end) throw BAIL; // the text ends before `JOIN`
         const w = upper(toks[j]);
         if (w === 'NATURAL' || w === 'CROSS') conditionless = true;
         else if (w === 'ONE') oneCard = true;

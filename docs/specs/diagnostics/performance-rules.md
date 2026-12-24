@@ -640,7 +640,7 @@ The Troubleshooting Guides add the hint to measure how long a query takes to com
   - a group of one-row and function sources only;
   - a join with a cardinality of `ONE` or `EXACT ONE` on either side (`MANY TO ONE JOIN`): it declares at most one matching row;
   - the whole level when a `WHERE` conjunct has an unqualified column outside its nested subqueries, which may belong to any source (`FROM t1, t2 WHERE a1 = b1`, a SQLScript variable written without `:`);
-  - the whole level when its `FROM` clause has a form the rule does not read: `LATERAL`, `CASE JOIN`, `APPLY`, a parenthesized join tree, nested joins whose `ON` conditions follow each other (`a JOIN b JOIN c ON ... ON ...`), `FOR SYSTEM_TIME` / `FOR APPLICATION_TIME`, a missing `)`, or any other unexpected token.
+  - the whole level when its `FROM` clause has a form the rule does not read: `LATERAL`, `CASE JOIN`, `APPLY`, a parenthesized join tree, nested joins whose `ON` conditions follow each other (`a JOIN b JOIN c ON ... ON ...`), `FOR SYSTEM_TIME` / `FOR APPLICATION_TIME`, a missing `)`, a join that ends before its `JOIN` or its right side (`FROM a, b LEFT OUTER`, while it is typed), or any other unexpected token.
   
   A filter on one key that leaves a single row (`FROM orders o, settings s WHERE s.key = 'X'`) is reported without the workspace index: the query alone does not tell a key from another column.
 - **With the workspace index** (`workspace-index.md` §4.4) the rule also reads the columns and keys of the tables. Without it, and for tables it does not hold, everything above stays as it is. With the index, a table that the text itself creates is read from the text (`type-rules.md` §6.4).
