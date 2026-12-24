@@ -2,9 +2,9 @@
 
 > **Status:** Authoritative Specification (Phase 3)
 > **Applies to:** `.calculationview` `[XSC]`, `.hdbcalculationview` `[XSA]` `[HDI]` `[CLOUD]`
-> **Code:** `src/diagram/calculation-view-graph.ts` (graph), `src/diagram/calculation-view-details.ts` (details), `src/diagram/lineage.ts` (path of a column), `src/diagram/upward.ts` (layout), `src/diagram/drawing.ts` (geometry shared with the database diagram), `src/diagram/graph-page.ts`, `src/diagram/graph-protocol.ts`, `src/diagram/webview/graph-view.ts` (webview), `src/diagram/vscode-calculation-view-graph.ts` (command, panel)
+> **Code:** `src/diagram/calculation-view-graph.ts` (graph), `src/diagram/calculation-view-details.ts` (details), `src/diagram/calculation-view-uses.ts` (what else names a column), `src/diagram/lineage.ts` (path of a column), `src/diagram/upward.ts` (layout), `src/diagram/drawing.ts` (geometry shared with the database diagram), `src/diagram/graph-page.ts`, `src/diagram/graph-protocol.ts`, `src/diagram/webview/graph-view.ts` (webview), `src/diagram/vscode-calculation-view-graph.ts` (command, panel)
 
-A read-only drawing of one calculation view next to its XML: data sources at the bottom, view nodes above what they read, the semantics node at the top, with the shared dimensions of a star join below it. A panel lists what a part contains, and shows where a column comes from. Both read the models of `artifacts/calculationview-schema.md` §8, §9, §11 and §12 and parse no XML of their own. The workspace index says which columns the objects of the data sources have (§9.4). It needs no database connection and never changes the file. The look is that of the database diagram (`database-diagram.md` §4), not of an SAP modeler.
+A read-only drawing of one calculation view next to its XML: data sources at the bottom, view nodes above what they read, the semantics node at the top, with the shared dimensions of a star join below it. A panel lists what a part contains, and shows where a column comes from and where it is used. Both read the models of `artifacts/calculationview-schema.md` §8, §9, §11, §12 and §13 and parse no XML of their own. The workspace index says which columns the objects of the data sources have (§9.4). It needs no database connection and never changes the file. The look is that of the database diagram (`database-diagram.md` §4), not of an SAP modeler.
 
 ---
 
@@ -231,7 +231,7 @@ A section without entries is left out.
 
 | Part | Sections, in this order |
 | :--- | :--- |
-| data source | **Object**: its objects. **Columns that the view reads**: each column that a mapping or a column of the same name reads, with its readers |
+| data source | **Object**: its objects. **Columns that the view reads**: each column that a mapping, a column of the same name, or another use (§10.3) names, with its readers |
 | node | **Join**, **Rank** or **Window**, **Filter**, **Columns**, and one **Input** per input |
 | semantics node | **Filter**, **Attributes**, **Measures**, **Input parameters**, **Variables** |
 | shared dimension | **Object**: the dimension view. **Join**. **Columns** |
@@ -279,11 +279,11 @@ The last reason is that of `HANA-LINT-108`, by the same lookup, and as silent wh
 
 ## 10. Column Lineage
 
-Selecting a column in the panel shows its path down to the columns of the data sources, besides selecting its XML element.
+Selecting a column in the panel shows its path, besides selecting its XML element: down to the columns of the data sources that it comes from, or up to the columns that are made from it. One direction shows at a time (§10.4).
 
-### 10.1 Path
+### 10.1 Path down
 
-`traceColumn(columns, id)` follows what each column reads (`artifacts/calculationview-schema.md` §9.2), down only:
+`traceColumn(columns, id, 'down')` follows what each column reads (`artifacts/calculationview-schema.md` §9.2):
 
 | Case | Path |
 | :--- | :--- |
@@ -296,14 +296,61 @@ Selecting a column in the panel shows its path down to the columns of the data s
 
 The path also takes the line of an input where it ends without a source: down to a script, a `missing` part, or a node that does not have the column. An input that does not map the column is not on it.
 
-### 10.2 What shows
+### 10.2 Path up
+
+`traceColumn(columns, id, 'up')` follows the same reads the other way round: from a column to each column that reads it, up to the semantics node. The message `graph` has every column with what it reads, so the page needs nothing more.
+
+- It is the exact reverse of §10.1: a column is on the path up of another one when that one is on its path down, over the same lines.
+- A column that is used twice, as by two inputs or in two expressions, has a path for each use. The columns in which they meet are on it once.
+- An output column can have a path up too: to the calculated measures, restricted measures and counters of the semantics node that read it.
+- A read that does not say which column it means (`ambiguous`, §9.4) is on no path up.
+- The path up also takes the line along which another use (§10.3) reads the column from another part.
+
+### 10.3 Other uses
+
+What decides on rows or on the display of a column is no read of a column (`artifacts/calculationview-schema.md` §9.6). These uses make no output column, but a change of the column affects them. `columnUsesOf` takes them from the names of `artifacts/calculationview-schema.md` §13 that no read of §9.2 states, and from the filters of single columns:
+
+| The column is named by | Entry |
+| :--- | :--- |
+| a filter of a node or of the view; the filter of the column itself | `Filter`, with the expression or the condition |
+| a join column; the language column of a text join | `Join column`, `Language column` |
+| the condition of a non-equi join | `Join condition`, with the expression |
+| the join with a shared dimension | `Join with <dimension>` |
+| the partition or the order of a rank node, also when a rank column reads them | `Rank partition`, `Rank order` |
+| a restriction, a masking expression | `Restriction of <column>`, `Masking of <column>`, with the expression |
+| a mapping whose target the node does not list, as for the parameter of a table function | `Mapping to <target>` |
+| the filter mapping, the pruning and the anonymization of a node | `Filter mapping`, `Column pruning`, `Anonymization` |
+| the label column, the unit or currency, the exception aggregation of a column | `Label of <column>`, `Unit or currency of <column>`, `Exception aggregation of <column>` |
+| a hierarchy; a local dimension; a cube; the sort order of the view | `Hierarchy <id>`, `Dimension <id>`, `Cube`, `Sort order` |
+| a variable that filters the column, or that lists its values | `Variable <id>` |
+| anything else | `Named in <element>` |
+
+- A use in another part than that of the column has `in <part>` after it, and the lines from the part of the column to it: a join condition, and a filter over a column of the input that the node does not list. The join with a shared dimension has the line of that dimension.
+- The path does not go on from a use. A restricted column is made from its base column alone, so the columns of its restriction show the restriction as a use, and not the restricted column in the path.
+- The uses of every column on the path up show, not only those of the selected one.
+- A name that several parts or columns can have is no use of any of them.
+
+### 10.4 What shows
 
 - **In the graph:** the lines of the path are thicker and in a color of their own, everything beside it is faded. The boxes on the path show the names of the columns in place of their detail; their accessible name has them too.
 - **In the panel:** **Lineage of `<column>`**, below the details of the part, says how many columns of how many data sources the column comes from, without those that their object does not have (§9.4). Then come the parts of the path from the top down, each with its columns and their expressions, and with the ends that are no source: constants (`'<value>' for the input <id>`), `made by the code of <part>`, and the reasons of §9.4 with their mark. An entry selects its XML element. The details follow, as the cursor is in another part then; the lineage stays.
+- **In the panel, for the path up:** **Uses of `<column>`**, with the parts from that of the column up to the semantics node, each with its columns, their expressions, and under each column its other uses (§10.3), which are entries as well.
 
-The lineage stays until the user closes it (`Escape`, or the button next to its title) or selects another column. An update keeps it while the column has its identity. A column of a data source, a join column, a mapping, a parameter and the other entries select their element and show no lineage.
+The line under the title of the path up counts the output columns of the view that are made from the column, and the other uses on the path:
 
-### 10.3 Keyboard
+| Column | Text |
+| :--- | :--- |
+| of a data source or a node | `3 of 9 output columns are made from it`, or `No output column is made from it` |
+| of the semantics node | `2 other output columns are made from it`, or `No other output column is made from it` |
+| with other uses on the path | the same, then ` · 1 other use` |
+
+So a column that only a filter reads does not look unused. The columns that shared dimensions add are not counted (§12).
+
+**Comes from** and **Used by**, two buttons above the path, switch the direction. The selected one stays for the next column, and in a panel that shows again; the first is **Comes from**. A column of a data source has the path up alone, without the buttons, and does not change the direction for the next column. One direction at a time keeps the graph readable: both together would highlight most of a small view.
+
+The lineage stays until the user closes it (`Escape`, or the button next to its title) or selects another column. An update keeps it while the column has its identity. A join column, a mapping, a parameter and the other entries select their element and show no lineage.
+
+### 10.5 Keyboard
 
 | Key | Effect |
 | :--- | :--- |
@@ -312,7 +359,7 @@ The lineage stays until the user closes it (`Escape`, or the button next to its 
 | `Space`, `Enter`, on an entry | as a click, as a double-click |
 | `Escape` | closes the lineage; without one, in the panel, goes back to the box |
 
-The panel is one stop of the `Tab` key.
+The entries are one stop of the `Tab` key. The buttons of the lineage are stops of their own.
 
 ---
 
@@ -322,6 +369,7 @@ The panel is one stop of the `Tab` key.
 | :--- | :--- | :--- |
 | `calculation-view-graph.ts` | the model of `artifacts/calculationview-schema.md` §8 and §12, types (pure) | `calculationViewGraph`, `partAt`, `findingsByPart`, `uniqueIds`, `joinTypeWords`, `cardinalityWords` |
 | `calculation-view-details.ts` | the models of `artifacts/calculationview-schema.md` §8, §9, §11, the lookup of its §5.1, `calculation-view-graph.ts` (pure) | `calculationViewDetails` |
+| `calculation-view-uses.ts` | the models of `artifacts/calculationview-schema.md` §8, §9, §11, §13 (pure) | `columnUsesOf` |
 | `lineage.ts` | types only (pure) | `traceColumn`; the webview gets it from the layout bundle |
 | `upward.ts` | types of `layout.ts` (pure) | `stretchPlaces`, `layoutUpward`; `computeLayout` calls it for `direction: 'BT'` |
 | `drawing.ts` | types of `layout.ts` (pure) | `corners`, `legsPath`, `fittedView`, `zoomedView`, `nearestBox`; both webview scripts get them from the layout bundle |
@@ -334,8 +382,8 @@ The panel is one stop of the `Tab` key.
 
 ## 12. Out of Scope
 
-- The way up: which columns read a column.
-- The columns that filters, join conditions and restrictions read, as part of a lineage.
+- Readers outside the file, such as SQL, other calculation views and OData services: Find All References has them (`sql-intellisense.md` §8.10).
+- The columns that filters, join conditions and restrictions read, on the path down.
 - The entry of the panel at the cursor of the text editor: the cursor marks its part alone.
 - Changing the view, or its saved places, in the graph.
 - The columns that a shared dimension adds to the view, as a list and in a lineage: they are in the file of the dimension view. The workspace index has them (`workspace-index.md` §2.11).
@@ -348,6 +396,6 @@ The panel is one stop of the `Tab` key.
 ## 13. Tests
 
 - `test/calculation-view-graph.test.ts`, without VS Code, on the files of `test/fixtures/calculation-view-graph/` and small texts: every node type, names, identities; shared dimensions: one and several, one without a view, a repository path, one view used twice, with and without saved places, and their findings; missing, repeated, nameless and circular inputs; `partAt` and `findingsByPart`; the layout with and without saved places: shared dimensions in the row of the output node, no box over another, no line through a box, every line up, the shape of the saved places kept, the automatic layout when they cannot be; the page with its policy and files.
-- `test/calculation-view-details.test.ts`, without VS Code: the sections of every part, the entries with their ranges, the marks of §9.4, also those of columns that a table does not have, and `traceColumn` for each case of §10.1; every column of a view cut at every offset has an entry.
-- `test/graph-view.test.ts` runs the compiled webview script on a stand-in for its page: what it draws, the marks of findings, clicks, drags, keys, the cursor, a faded graph, the view across updates, the details panel and the lineage.
+- `test/calculation-view-details.test.ts`, without VS Code: the sections of every part, the entries with their ranges, the marks of §9.4, also those of columns that a table does not have, and `traceColumn` for each case of §10.1 and §10.2, also that each direction is the reverse of the other; each use of §10.3; every column of a view cut at every offset has an entry.
+- `test/graph-view.test.ts` runs the compiled webview script on a stand-in for its page: what it draws, the marks of findings, clicks, drags, keys, the cursor, a faded graph, the view across updates, the details panel, and the lineage in both directions.
 - `test/host/calculation-view-graph.test.ts`, in a VS Code extension host: the command, the selection both ways, also from an entry of the details, an edit, damaged XML and its repair, findings, a column that leaves its table and comes back, and renames of the file and of its folder.
