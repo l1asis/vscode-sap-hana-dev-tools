@@ -391,7 +391,7 @@ test('HANA-SYN-001 & HANA-SYN-023: real test.hdbfunction quote localization, mis
     'SELECT "NAME" "ITEM_ALIAS", DATE \'2025-01-01\',',
     '  SUM("AMOUNT") OVER (PARTITION BY "DEPT" ORDER BY "ID" DESC),',
     '  STRING_AGG("NAME", \',\' ORDER BY "NAME") WITHIN GROUP (ORDER BY "NAME")',
-    'FROM "T" WHERE "ARR"[1] = 1;',
+    'FROM "T" WHERE "ARR"[1] = 1 GROUP BY "NAME", "AMOUNT", "DEPT", "ID";',
   ].join('\n');
   assert.deepEqual(syntaxDiags('hanasql', validComplexSql), []);
 
@@ -651,7 +651,8 @@ test('HANA-SYN-024: SQL missing, dangling, duplicate operators, trailing commas 
     '  AND t1."NAME" LIKE \'%foo%\' ESCAPE \'\\\'',
     '  AND t1."FLAG" IS NOT DISTINCT FROM t2."FLAG"',
     '  AND t1."NEG" = -1',
-    '  AND ROUND((1.0 + :im_tax_rate), 2) > 0;',
+    '  AND ROUND((1.0 + :im_tax_rate), 2) > 0',
+    'GROUP BY "A", "B";',
   ].join('\n');
   assert.deepEqual(syntaxDiags('hanasql', validComplexSql), []);
 });

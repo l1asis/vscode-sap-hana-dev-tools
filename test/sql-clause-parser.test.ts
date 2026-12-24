@@ -139,7 +139,7 @@ test('HANA-SYN-042: IF / ELSEIF / WHILE conditions', () => {
 test('HANA-SYN-042: zero false positives on valid queries and expressions', () => {
   const valid = [
     'SELECT DISTINCT TOP 10 a, b AS "B", c alias_c, t.*, COUNT(*) AS n FROM s.t AS t WHERE a = 1 AND (b > 2 OR c IS NOT NULL) GROUP BY a, b, c HAVING COUNT(*) > 1 ORDER BY a DESC NULLS LAST, 2 LIMIT 10 OFFSET 5;',
-    "SELECT CAST(a AS INT), EXTRACT(YEAR FROM d), TRIM(BOTH ' ' FROM s), SUBSTRING(s, 1, 2), STRING_AGG(s, ',' ORDER BY s) FROM t;",
+    "SELECT CAST(a AS INT), EXTRACT(YEAR FROM d), TRIM(BOTH ' ' FROM s), SUBSTRING(s, 1, 2), STRING_AGG(s, ',' ORDER BY s) FROM t GROUP BY a, d, s;",
     'SELECT ROW_NUMBER() OVER (PARTITION BY a ORDER BY b) AS rn, PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY b) FROM t;',
     "SELECT CASE WHEN a = 1 THEN 'x' WHEN a = 2 THEN 'y' ELSE 'z' END, CASE a WHEN 1 THEN 2 END FROM t;",
     "SELECT * FROM t WHERE a BETWEEN 1 AND 10 AND b NOT IN (1, 2) AND c LIKE 'a%' ESCAPE '\\' AND EXISTS (SELECT 1 FROM u WHERE u.a = t.a) AND e > ANY (SELECT f FROM v) AND g IS DISTINCT FROM h;",
