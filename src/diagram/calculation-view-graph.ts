@@ -63,7 +63,7 @@ const NODE_TYPES: Readonly<Record<string, readonly [GraphPartKind, string]>> = {
   AggregationView: ['rows', 'aggregation'],
   RankView: ['rows', 'rank'],
   WindowFunctionView: ['rows', 'window function'],
-  AnonymizationView: ['rows', 'anonymization'],
+  AnonymizeView: ['rows', 'anonymization'],
   HierarchyView: ['rows', 'hierarchy'],
   JoinView: ['combine', 'join'],
   NonEquiJoinView: ['combine', 'non-equi join'],

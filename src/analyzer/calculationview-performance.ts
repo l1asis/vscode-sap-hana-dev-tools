@@ -8,6 +8,7 @@
 import type { CalculationViewInput, CalculationViewNode } from './calculationview-model';
 import type { AnalyzerDiagnostic } from './types';
 import { CONVERSION_FUNCTIONS } from './keyword-sets';
+import { contentOf } from './calculationview-columns';
 import type { XmlElementNode } from './xml-parser';
 
 /** `joinType` → cardinalities that leave a join partner prunable (§`HANA-PERF-102`). */
@@ -16,6 +17,12 @@ const PRUNABLE_CARDINALITIES: Readonly<Record<string, readonly string[]>> = {
   rightOuter: ['C1_N', 'C1_1'],
   referential: ['CN_1', 'C1_N', 'C1_1'],
 };
+
+/** Node types that never push a filter down by default (§`HANA-PERF-106`): the node and its function, for the message. */
+const FILTER_BLOCKERS: ReadonlyMap<string, readonly [string, string]> = new Map([
+  ['Calculation:RankView', ['Rank node', 'rank']],
+  ['Calculation:WindowFunctionView', ['Window function node', 'window function']], // [CLOUD]
+]);
 
 function decodeXml(s: string): string {
   return s
@@ -186,7 +193,8 @@ export function analyzeCalculationViewPerformance(
 
   // HANA-PERF-106
   for (const n of nodes) {
-    if (n.type !== 'Calculation:RankView' || n.el.attrMap.get('allowFilterPushdown')?.value === 'true') continue;
+    const blocker = FILTER_BLOCKERS.get(n.type);
+    if (!blocker || n.el.attrMap.get('allowFilterPushdown')?.value === 'true') continue;
     const seen = new Set<string>();
     const queue = [...(consumers.get(n.id) ?? [])];
     let filtered: NodeInfo | undefined;
@@ -199,7 +207,7 @@ export function analyzeCalculationViewPerformance(
     }
     if (filtered) {
       out.push(info('HANA-PERF-106', 'information',
-        `Rank node '${n.id}' does not pass the filter of node '${filtered.id}' down (Allow Filter Push Down is not set); the rank reads all rows below it.`,
+        `${blocker[0]} '${n.id}' does not pass the filter of node '${filtered.id}' down (Allow Filter Push Down is not set); the ${blocker[1]} reads all rows below it.`,
         idSpan(n.el)));
     }
   }
@@ -226,4 +234,12 @@ export function analyzeCalculationViewPerformance(
     el.children.forEach(walk);
   };
   walk(root);
+  for (const n of nodes) {
+    const lang = n.el.attrMap.get('filterExpressionLanguage');
+    // the language can stay on a node without a filter
+    if (lang?.value !== 'COLUMN_ENGINE' || !n.filters.some((f) => contentOf(text, f))) continue;
+    out.push(info('HANA-PERF-108', 'information',
+      `Filter of node '${n.id}' uses the column engine expression language. SQL expressions (filterExpressionLanguage="SQL") are optimized better and are the SAP HANA Cloud default.`,
+      { start: lang.valueStart, end: lang.valueEnd }));
+  }
 }

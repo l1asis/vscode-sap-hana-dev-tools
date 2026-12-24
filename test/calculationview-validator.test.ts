@@ -134,6 +134,21 @@ test('samples/xs-classic/CV_ORDER_STAR.calculationview: XSC CUBE star join over 
   assert.deepEqual(diags.map((d) => d.ruleId), ['HANA-MIG-013']);
 });
 
+test('HANA-LINT-103: an anonymization node takes exactly one input', () => {
+  const anonymize = (inputs: string[]): string =>
+    scenario(
+      '',
+      THREE_TABLES,
+      `<calculationView xsi:type="Calculation:AnonymizeView" id="hidden_depots" method="kAnonymity">${inputs.map((i) => `<input node="${i}"/>`).join('')}</calculationView>`,
+      'hidden_depots'
+    );
+  const arity = (inputs: string[]): string[] =>
+    analyzeDocument({ text: anonymize(inputs), languageId: 'hdbcalculationview' }).filter((d) => d.ruleId === 'HANA-LINT-103').map((d) => d.message);
+  assert.deepEqual(arity(['DEPOTS']), []);
+  assert.deepEqual(arity(['DEPOTS', 'BINS']), ["Node 'hidden_depots' of type 'Calculation:AnonymizeView' requires exactly 1 <input> elements (found 2)."]);
+  assert.equal(arity([]).length, 1);
+});
+
 test('HANA-LINT-103 [XSC]: a join node of a .calculationview takes exactly two inputs; HDI allows a multi join', () => {
   const join = (inputs: string[]) =>
     scenario(
@@ -362,6 +377,17 @@ ${out('flt')}`;
   const noFilter = `    <calculationView xsi:type="Calculation:RankView" id="rnk"><input node="A"/></calculationView>\n${out('rnk')}`;
   assert.equal(perf(cv(noFilter), 'HANA-PERF-106').length, 0, 'no filter above');
 
+  const window = (opt: string, filter = '<filter>&quot;K&quot; = 1</filter>'): string => `    <calculationView xsi:type="Calculation:WindowFunctionView" id="win" ${opt}><input node="A"/></calculationView>
+    <calculationView xsi:type="Calculation:ProjectionView" id="flt"><input node="win"/>${filter}</calculationView>
+${out('flt')}`;
+  assert.deepEqual(perf(cv(window('')), 'HANA-PERF-106').map((d) => d.message), [
+    "Window function node 'win' does not pass the filter of node 'flt' down (Allow Filter Push Down is not set); the window function reads all rows below it.",
+  ]);
+  assert.equal(perf(cv(window('allowFilterPushdown="false"')), 'HANA-PERF-106').length, 1);
+  assert.equal(perf(cv(window('allowFilterPushdown="true"')), 'HANA-PERF-106').length, 0);
+  assert.equal(perf(cv(window('', '')), 'HANA-PERF-106').length, 0, 'no filter above');
+  assert.match(perf(cv(rank('')), 'HANA-PERF-106')[0].message, /^Rank node 'rnk' .*; the rank reads/);
+
   const shared = (opt: string, filter: string): string => `    <calculationView xsi:type="Calculation:ProjectionView" id="src" ${opt}><input node="A"/></calculationView>
     <calculationView xsi:type="Calculation:ProjectionView" id="p1"><input node="src"/>${filter}</calculationView>
     <calculationView xsi:type="Calculation:ProjectionView" id="p2"><input node="src"/></calculationView>
@@ -381,4 +407,16 @@ ${out('prj')}`;
   assert.equal(perf(cv(calc('COLUMN_ENGINE')), 'HANA-PERF-108').length, 1);
   assert.equal(perf(cv(calc('SQL')), 'HANA-PERF-108').length, 0);
   assert.equal(perf(cv(calc('COLUMN_ENGINE')), 'HANA-PERF-108', 'calculationview').length, 0);
+
+  const filter = (lang: string, text: string): string => `    <calculationView xsi:type="Calculation:ProjectionView" id="prj" filterExpressionLanguage="${lang}"><input node="A"/>${text}</calculationView>
+${out('prj')}`;
+  const written = '<filter>&quot;K&quot;==1</filter>';
+  const text = cv(filter('COLUMN_ENGINE', written));
+  const [found, ...more] = perf(text, 'HANA-PERF-108');
+  assert.match(found.message, /^Filter of node 'prj' uses the column engine/);
+  assert.equal(text.slice(found.start, found.end), '"COLUMN_ENGINE"');
+  assert.equal(more.length, 0);
+  assert.equal(perf(cv(filter('SQL', written)), 'HANA-PERF-108').length, 0);
+  for (const none of ['', '<filter/>', '<filter> </filter>']) assert.equal(perf(cv(filter('COLUMN_ENGINE', none)), 'HANA-PERF-108').length, 0, `no filter: ${none}`);
+  assert.equal(perf(text, 'HANA-PERF-108', 'calculationview').length, 0);
 });

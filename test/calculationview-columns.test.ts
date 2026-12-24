@@ -77,7 +77,7 @@ test('a column without a mapping has the name of the input column, in the nodes 
     assert.deepEqual(trace(nodeColumns(scenario(node('P', type, 'X', ['A', 'B'])), 'P')), { X: '?unmapped' }, type);
     assert.deepEqual(trace(nodeColumns(scenario(node('P', type, 'X', [])), 'P')), { X: '?unmapped' }, type);
   }
-  for (const type of ['JoinView', 'NonEquiJoinView', 'StarJoinView', 'UnionView', 'IntersectView', 'MinusView', 'WindowFunctionView', 'HierarchyView', 'GraphView', 'AnonymizationView', 'NewView']) {
+  for (const type of ['JoinView', 'NonEquiJoinView', 'StarJoinView', 'UnionView', 'IntersectView', 'MinusView', 'WindowFunctionView', 'HierarchyView', 'GraphView', 'AnonymizeView', 'NewView']) {
     const text = scenario(node('N', type, 'X Y', ['A Y']));
     assert.deepEqual(trace(nodeColumns(text, 'N')), { X: '?unmapped', Y: 'A.Y' }, type);
   }
