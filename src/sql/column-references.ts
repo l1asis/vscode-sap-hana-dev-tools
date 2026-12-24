@@ -628,7 +628,8 @@ export class ColumnReferences {
         const name = t.text.startsWith('"') ? t.text.slice(1, -1).replace(/""/g, '"') : t.text.toUpperCase();
         const next = names.get(name);
         if (next === undefined) continue;
-        if (skipped.some((e) => t.start >= e.start && t.start < e.end)) continue;
+        // the edit of a name in quotes starts after the quote
+        if (skipped.some((e) => e.start < t.end && e.end > t.start)) continue;
         if (describe(before.at(t.start), true) !== describe(later.at(shift(t.start)), false)) return COLUMN_MESSAGES.misread(next, lineOf(file.text, t.start), file.path);
       }
     }

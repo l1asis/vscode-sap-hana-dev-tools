@@ -13,7 +13,7 @@ import { objectsOfFile, readODataService, type ODataList, type ODataObject } fro
 import { firstSelect } from '../analyzer/query-shape';
 import { CALCULATION_VIEW_LANGUAGES, normalizeNamePart, type IndexedObject, type ObjectReference, type SchemaIndex } from '../analyzer/schema-index';
 import { cdsPath, type CdsPath } from '../analyzer/schema-relations';
-import { cdsClose, cdsName, closeOf, isCdsName, isName, lower, readName, splitTop, up } from '../analyzer/schema-tokens';
+import { cdsClose, cdsName, cdsSkipAnnotation, closeOf, isCdsName, isName, lower, readName, splitTop, up } from '../analyzer/schema-tokens';
 import { sqlScriptSymbolsOf } from '../analyzer/sqlscript-rename';
 import { sqlCodeTokens } from '../analyzer/sqlscript-symbols';
 import { classicKvEmbeddedSql } from '../analyzer/syntax';
@@ -513,7 +513,7 @@ class CdsColumnReader {
     }
   }
 
-  /** The associations, `type of`, and the indexes of the technical configuration of the entity `o`. */
+  /** The associations and `type of` of the entity `o`, its indexes and partitions. */
   private entity(o: IndexedObject, name: string): void {
     const { toks } = this;
     const from = this.at(o.start);
@@ -533,16 +533,43 @@ class CdsColumnReader {
         j = p.next - 1;
       }
     }
-    // `technical configuration { index i on (a, b); }`
+    // `@Catalog.index : [ { name : 'I', elementNames : ['a', 'customer.id'] } ]` in front of the entity
+    for (let i = 0; i < from; i++) {
+      if (toks[i].type !== 'annot') continue;
+      const after = cdsSkipAnnotation(toks, i);
+      let next = after;
+      while (toks[next]?.type === 'annot') next = cdsSkipAnnotation(toks, next);
+      if (next >= from - 1 && next <= from && /^@catalog(?:\.index)?$/i.test(toks[i].text)) this.indexNames(o, i, after, name);
+      i = after - 1;
+    }
+    // `technical configuration { index i on (a, b); partition by hash (a) partitions 4; }`
     const technical = toks.findIndex((t, i) => i > from && i < end && lower(t) === 'technical');
     for (let k = technical; technical >= 0 && k < end; k++) {
-      if (lower(toks[k]) !== 'on' || toks[k + 1]?.text !== '(') continue;
+      if (!/^(?:on|hash|range)$/.test(lower(toks[k])) || toks[k + 1]?.text !== '(') continue;
       const close = cdsClose(toks, k + 1);
       for (let i = k + 2; i < close; i++) {
         const p = toks[i - 1].text === '(' || toks[i - 1].text === ',' ? cdsPath(toks, i) : null;
         if (p) own(p);
       }
       k = close;
+    }
+  }
+
+  /** The `elementNames` in the annotation `[from, to)` of the entity `o` that end in the element `name` `[XSC]`. */
+  private indexNames(o: IndexedObject, from: number, to: number, name: string): void {
+    const { toks } = this;
+    for (let i = from; i < to; i++) {
+      if (lower(toks[i]) !== 'elementnames' || toks[i + 1]?.text !== ':' || toks[i + 2]?.text !== '[') continue;
+      const close = cdsClose(toks, i + 2);
+      for (const t of toks.slice(i + 3, close)) {
+        if (t.type !== 'string') continue;
+        const path = t.text.slice(1, -1).replace(/''/g, "'").split('.');
+        const place = this.types.elementAt(o, path);
+        if (place?.element !== name || isCdsType(place.definition)) continue;
+        const inner = bare({ start: t.start + 1, end: t.end - 1 }, true, (next) => next.name.replace(/'/g, "''"));
+        this.out.sites.push({ ref: referenceTo(place.definition, this.index), column: name, written: { ...inner, edit: (length, next) => inner.edit(length + (name.split("'").length - 1), next) }, cds: true });
+      }
+      i = close;
     }
   }
 
@@ -588,7 +615,7 @@ class CdsColumnReader {
     const to = this.at(o.end);
     const end = to < 0 ? toks.length : to;
     /** The braces of the select list. */
-    const open = toks.findIndex((t, i) => i > from && i < end && t.text === '{');
+    const open = toks.findIndex((t, i) => i > from && i < end && t.text === '{' && lower(toks[i - 1]) !== 'mixin');
     const close = open >= 0 ? cdsClose(toks, open) : -1;
     const known = sources.map((s) => (s.ref ? index.lookup(s.ref).map((x) => index.resultOf(x)) : []));
     /** What the steps of a path are read from: a source, an association of the `mixin`, or the one source that has the first step. */
@@ -606,7 +633,9 @@ class CdsColumnReader {
     };
     for (let k = from + 2; k < end; k++) {
       const t = toks[k];
-      if (!isCdsName(t) || toks[k - 1]?.text === '.' || toks[k - 1]?.text === '::' || toks[k - 1]?.text === '$projection') continue;
+      // `$projection.<element>` in a `mixin`: an element of the view itself
+      if (t.text === '$projection' && isCdsName(toks[k + 2]) && cdsName(toks[k + 2]) === name && toks[k + 3]?.text !== '.') this.site(referenceTo(o, index), name, toks[k + 2]);
+      if (!isCdsName(t) || toks[k - 1]?.text === '.' || toks[k - 1]?.text === '::') continue;
       const prev = lower(toks[k - 1]);
       if (prev === 'from' || prev === 'join' || prev === 'as') {
         // the filter of a source names its elements
