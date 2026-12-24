@@ -476,8 +476,11 @@ test('database diagram: no diagram while the workspace index is off', async () =
   } finally {
     await config.update('sql.workspaceIndex', undefined, vscode.ConfigurationTarget.Workspace);
   }
-  remove(fileUri(LINES).fsPath, { force: true });
-  remove(path.dirname(fileUri(SHIPMENTS).fsPath), { force: true });
+  // while the index is built again, Windows may refuse to delete the folder for longer than `remove` tries
+  await eventually(() => {
+    remove(fileUri(LINES).fsPath, { force: true });
+    remove(path.dirname(fileUri(SHIPMENTS).fsPath), { force: true });
+  });
   await eventually(async () => assert.deepEqual(shown(await openDiagram()), ['CUSTOMERS', 'INVOICES', 'OPEN_ORDERS', 'ORDERS', 'YEARLY_ORDERS']));
   await vscode.commands.executeCommand('workbench.action.closeAllEditors');
 });
