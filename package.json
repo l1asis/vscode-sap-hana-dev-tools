@@ -2317,6 +2317,11 @@
         "icon": "$(type-hierarchy)"
       },
       {
+        "command": "hanasql.toggleCalculationViewGraphLock",
+        "title": "SAP HANA: Lock or Unlock Calculation View Graph",
+        "icon": "$(lock)"
+      },
+      {
         "command": "hanasql.saveDatabaseDiagram",
         "title": "SAP HANA: Save Database Diagram"
       }
@@ -2326,6 +2331,10 @@
         {
           "command": "hanasql.saveDatabaseDiagram",
           "when": "activeWebviewPanelId == 'hanasql.databaseDiagram'"
+        },
+        {
+          "command": "hanasql.toggleCalculationViewGraphLock",
+          "when": "activeWebviewPanelId == 'hanasql.calculationViewGraph'"
         },
         {
           "command": "hanasql.openCalculationViewGraph",
@@ -2364,6 +2373,11 @@
         {
           "command": "hanasql.openCalculationViewGraph",
           "when": "resourceLangId =~ /^(calculationview|hdbcalculationview)$/ && !isInDiffEditor",
+          "group": "navigation@90"
+        },
+        {
+          "command": "hanasql.toggleCalculationViewGraphLock",
+          "when": "activeWebviewPanelId == 'hanasql.calculationViewGraph'",
           "group": "navigation@90"
         }
       ],
