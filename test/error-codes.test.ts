@@ -68,6 +68,14 @@ test('error codes: every row has a class and a status of §3', () => {
   }
 });
 
+test('error codes: §3 counts the rows of §5', () => {
+  const text = section(3);
+  const count = (name: string): number => Number(new RegExp(`^\\| \`${name}\` \\|.*\\| (\\d+) \\|$`, 'm').exec(text)?.[1]);
+  for (const cls of ['source', 'index']) assert.equal(count(cls), ROWS.filter((r) => r.cls === cls).length, cls);
+  for (const status of STATUSES) assert.equal(count(status), ROWS.filter((r) => r.status === status).length, status);
+  assert.ok(text.includes(`Each of the ${ROWS.length} codes`));
+});
+
 test('error codes: every rule named exists, reported rows name one and planned rows none', () => {
   for (const r of ROWS) {
     for (const rule of r.rules) {

@@ -23,17 +23,17 @@
 > - SAP HANA SQL Reference Guide for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA Database SQL Reference Guide (QRC 3/2026), "INSERT Statement (Data Manipulation)", "UPDATE Statement (Data Manipulation)", "UPSERT Statement (Data Manipulation)", "REPLACE Statement (Data Manipulation)", "MERGE INTO Statement (Data Manipulation)", "DELETE Statement (Data Manipulation)"; SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA SQLScript Reference (QRC 3/2026), "SQL DML Statements on Table Variables"
 > - SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA SQLScript Reference (QRC 3/2026), "CREATE FUNCTION" § Syntax Elements, "Function Parameters", "Default Values for Parameters" (User-Defined Functions), "DEFAULT EMPTY for Tabular Parameters", "Library Members" § Syntax, "Supported Error Codes" (`ERR_SQL_INV_ARGUMENT` 293, `ERR_SQL_INV_NUM_ARG_FUNC` 316); SAP HANA SQL Reference Guide for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA Database SQL Reference Guide (QRC 3/2026), "SELECT Statement (Data Manipulation)" § `<from_clause>`
 >
-> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `406`) and `src/analyzer/sqlscript-kinds.ts` (`HANA-LINT-407`), `src/analyzer/sqlscript-literals.ts` (`HANA-LINT-408`, `409`), `src/analyzer/sqlscript-calls.ts` (`HANA-LINT-410`), `src/analyzer/sqlscript-functions.ts` (`HANA-LINT-411`), `src/analyzer/sqlscript-inserts.ts` (`HANA-LINT-412`), `src/analyzer/sqlscript-type-names.ts` (`HANA-LINT-413`), `src/analyzer/sqlscript-results.ts` (`HANA-LINT-414`), `src/analyzer/sql-column-names.ts` (`HANA-LINT-415`), `src/analyzer/sqlscript-function-calls.ts` (`HANA-LINT-416`), `src/analyzer/type-sizes.ts` (`HANA-LINT-417`), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8). The called procedure of a `CALL` (§11.2), for `HANA-LINT-401` – `403`, `407`, `410`, `HANA-LINT-004`, `007` and `008`, and the called function of `HANA-LINT-416` (§17.2): `src/analyzer/sqlscript-callees.ts`, on the workspace schema index (`workspace-index.md`). Type model and expression typer: `src/analyzer/sqlscript-types.ts` (§6 – §8), on the catalog `docs/specs/catalogs/type-conversions.json` (generated `src/analyzer/type-catalog.ts`, `npm run build:reference-catalogs`); the types of other files from the workspace schema index: `src/analyzer/sqlscript-index-types.ts` (§6.4); the columns of table variables: `src/analyzer/table-variable-columns.ts` (§6.5).
+> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `406`) and `src/analyzer/sqlscript-kinds.ts` (`HANA-LINT-407`), `src/analyzer/sqlscript-literals.ts` (`HANA-LINT-408`, `409`), `src/analyzer/sqlscript-calls.ts` (`HANA-LINT-410`), `src/analyzer/sqlscript-functions.ts` (`HANA-LINT-411`), `src/analyzer/sqlscript-inserts.ts` (`HANA-LINT-412`), `src/analyzer/sqlscript-type-names.ts` (`HANA-LINT-413`), `src/analyzer/sqlscript-results.ts` (`HANA-LINT-414`), `src/analyzer/sql-column-names.ts` (`HANA-LINT-415`), `src/analyzer/sqlscript-function-calls.ts` (`HANA-LINT-416`), `src/analyzer/type-sizes.ts` (`HANA-LINT-417`), `src/analyzer/duplicate-names.ts` (`HANA-LINT-418`), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8). The called procedure of a `CALL` (§11.2), for `HANA-LINT-401` – `403`, `407`, `410`, `HANA-LINT-004`, `007` and `008`, and the called function of `HANA-LINT-416` (§17.2): `src/analyzer/sqlscript-callees.ts`, on the workspace schema index (`workspace-index.md`). Type model and expression typer: `src/analyzer/sqlscript-types.ts` (§6 – §8), on the catalog `docs/specs/catalogs/type-conversions.json` (generated `src/analyzer/type-catalog.ts`, `npm run build:reference-catalogs`); the types of other files from the workspace schema index: `src/analyzer/sqlscript-index-types.ts` (§6.4); the columns of table variables: `src/analyzer/table-variable-columns.ts` (§6.5).
 
-The rules of this file check that a SQLScript value or variable is used as its declaration allows, that every variable a routine assigns is declared once, and that every condition it signals or handles is declared. §6 – §8 define the types that the type checks compare: they report nothing by themselves. §9 checks the kind of a value (scalar, table, array, cursor) against its position, §10 a literal against the type of its target, §11 the arguments of a `CALL` against the parameters of the called procedure, §12 the arguments of a built-in function against its signatures and parameter types, §13 the values of an insert into a table variable against its columns, §14 a table type name that the workspace schema index does not hold against the names it does, §15 the columns of a returned query against the declared table, §16 the column names of a query, and those of a statement that changes a table, against the tables they read, §17 the arguments of a user-defined function against its parameters, §18 the size of a declared type against the limits of the type.
+The rules of this file check that a SQLScript value or variable is used as its declaration allows, that every variable a routine assigns is declared once, and that every condition it signals or handles is declared. §6 – §8 define the types that the type checks compare: they report nothing by themselves. §9 checks the kind of a value (scalar, table, array, cursor) against its position, §10 a literal against the type of its target, §11 the arguments of a `CALL` against the parameters of the called procedure, §12 the arguments of a built-in function against its signatures and parameter types, §13 the values of an insert into a table variable against its columns, §14 a table type name that the workspace schema index does not hold against the names it does, §15 the columns of a returned query against the declared table, §16 the column names of a query, and those of a statement that changes a table, against the tables they read, §17 the arguments of a user-defined function against its parameters, §18 the size of a declared type against the limits of the type. §19 checks that a statement does not give one name twice where names must differ.
 
 ## 1. Principles
 
 1. **Unknown is silent.** A rule reports only when everything it compares is known: a declaration, a parameter mode, the signature of a procedure of the same file or of the workspace schema index (§11.2), a type that the index or a statement of the text gives (§6.4). Dynamic SQL is unknown offline; a routine, table type, table or column of another file is unknown without the index, and when the index cannot settle it. `HANA-LINT-413` alone reports a name the index does not hold, and only when the index holds a name close to it (§14).
-2. **Errors are certain.** A finding is an `error` only when SAP HANA rejects the code. Code that SAP HANA accepts but that looks unintended is at most a `Hint`, and off by default (rule-suppression.md §2). A finding that rests on what the workspace lacks is a `warning`: the database may hold the object (`HANA-LINT-413`).
+2. **Errors are certain.** A finding is an `error` only when SAP HANA rejects the code. Code that SAP HANA accepts but that looks unintended is at most a `Hint`, and off by default (rule-suppression.md §2). A finding that rests on what the workspace lacks is a `warning`: the database may hold the object (`HANA-LINT-413`). So is one whose error the guides do not describe (`HANA-LINT-418` on a table named twice, §19.1).
 3. **Category and switch.** Every rule is category `lint` and runs with `hanasql.analyze.syntax`: the errors are ones SAP HANA reports when it creates the routine. `hanasql.analyze.rules` re-grades or turns off a single rule, and turns on a rule that is off by default; `hanasql-analyze-disable[-next-line|-file] HANA-LINT-40x` comments suppress it locally (rule-suppression.md).
 4. **Rule IDs.** Every rule of this file takes the next free ID of `HANA-LINT-401` – `HANA-LINT-499`, type checks on §6 – §8 included.
-5. **Targets.** SQL and SQLScript files: `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdbtablefunction`, `.hdbscalarfunction`, `.hdblibrary` (member routines), `.hdbtrigger`. Every routine the resolver reads: `CREATE PROCEDURE | FUNCTION | TRIGGER`, headerless HDI routines, library members and `DO` blocks (`sql-intellisense.md` §8.1), and the block of an `SQL FUNCTION` in any query (item 6). `HANA-LINT-410` also reads the top-level `CALL` statements of `.sql` scripts (§11.5). `HANA-LINT-415` also reads the queries and the statements that change a table outside of routines, and the queries of `.hdbview` files (§16.2). `HANA-LINT-416` reads the calls of user-defined functions in the same places (§17.2). `HANA-LINT-417` also reads table definitions, in scripts and in `.hdbtable`, `.hdbstructure`, `.hdbtabletype`, `.hdbdropcreatetable` and `.hdbmigrationtable` files (§18.2).
+5. **Targets.** SQL and SQLScript files: `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdbtablefunction`, `.hdbscalarfunction`, `.hdblibrary` (member routines), `.hdbtrigger`. Every routine the resolver reads: `CREATE PROCEDURE | FUNCTION | TRIGGER`, headerless HDI routines, library members and `DO` blocks (`sql-intellisense.md` §8.1), and the block of an `SQL FUNCTION` in any query (item 6). `HANA-LINT-410` also reads the top-level `CALL` statements of `.sql` scripts (§11.5). `HANA-LINT-415` also reads the queries and the statements that change a table outside of routines, and the queries of `.hdbview` files (§16.2). `HANA-LINT-416` reads the calls of user-defined functions in the same places (§17.2). `HANA-LINT-417` also reads table definitions, in scripts and in `.hdbtable`, `.hdbstructure`, `.hdbtabletype`, `.hdbdropcreatetable` and `.hdbmigrationtable` files (§18.2). `HANA-LINT-418` reads the same files, every query, and `.hdbview` and `.hdbprojectionview` files (§19.2).
 6. **SQL embedded functions.** The block of an `SQL FUNCTION` (`sql-intellisense.md` §8.2) is checked like the body of a function: in a routine, in a query outside routines, and in the block of another `SQL FUNCTION`. "Routine body" in this file includes it. Its parameters, its `RETURNS` and its declarations are those of a function; the value after the `=>` of a parameter belongs to the query around it. Three things come from the routine around the block: its `##IF` / `##ifdef` conditional compilation (§9.2), the aliases of its `USING` statements (§11.2), and that it is a member of a `LIBRARY` (§11.2, §17.2).
 
 ## 2. Rule Index
@@ -57,6 +57,7 @@ The rules of this file check that a SQLScript value or variable is used as its d
 | `HANA-LINT-415` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A column name in the select list, the `WHERE` clause or an `ON` condition of a query, or a column that `INSERT`, `UPDATE`, `UPSERT`, `REPLACE`, `MERGE` or `DELETE` names in the table it changes (§16.2), that none of the tables it may read has, when the columns of all of them are known. |
 | `HANA-LINT-416` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A call of a user-defined function of the same file or of the workspace schema index, a table function in a `FROM` clause or a scalar function in an expression, in a routine, view or script (§17.2), whose arguments do not fit its parameters: too many or too few, a named argument the function does not have or that is given twice, a table for a scalar parameter or the reverse, a scalar type that does not convert. |
 | `HANA-LINT-417` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A data type with a length, precision or scale outside the limits of the type: in a column definition, a table type, the declaration of a routine or a `CAST`. |
+| `HANA-LINT-418` | `Error`, `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A name that one statement gives twice: an alias of a `FROM` clause, a column of a table, table type or view, a constraint of a table, an association. A table named twice in a `FROM` clause without an alias is a `Warning`. |
 
 ## 3. Writes
 
@@ -1733,4 +1734,77 @@ CREATE PROCEDURE p_notes (IN iv_note NVARCHAR(6000)) AS BEGIN   -- no finding: S
   DECLARE lt_notes TABLE (note NVARCHAR(6000));                 -- no finding: SQLScript
   lv_all = :iv_note;
 END;
+```
+
+## 19. Names Given Twice
+
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "SQL Error Codes", "SELECT Statement (Data Manipulation)" § `<from_clause>`, "CREATE TABLE Statement (Data Definition)" § `<table_contents_source>`, `<column_constraint>`, `<table_constraint>`, `<association_def>`, "CREATE VIEW Statement (Data Definition)" § `<column_list>`, `<parameterized_view_clause>`, `<with_association_clause>`; SAP HANA Cloud, SAP HANA Database SQL Reference Guide, the same topics; SAP HANA Troubleshooting and Performance Analysis Guide, "SQL Error Reference"
+
+### 19.1 Facts
+
+<!-- wording: facts -->
+| Code | Type name | Raised for |
+| :--- | :--- | :--- |
+| 271 | `ERR_SQL_DPLC_ALIAS` | an alias given twice |
+| 272 | `ERR_SQL_DPLC_COLUMN` | a column name given twice |
+| 457 | `ERR_SQL_DPLC_CONSTRAINT` | a constraint name given twice |
+| 672 | `ERR_SQL_DPLC_ASSOCIATION` | an association name given twice |
+
+SAP HANA stores an unquoted name in upper case and a quoted one as written, so `id`, `ID` and `"ID"` are one name and `"id"` is another. The names of a Classic key-value file keep their letter case.
+
+**Read with care:**
+
+- **A table named twice.** 387 (`ERR_SQL_AMBG_TABLE`) reads like the error for `FROM t, t`, but the guides give only its name, and no source shows a statement that raises it (`EXTERNAL_SOURCES.md` S13). Either way no qualifier can tell the two tables apart, so a column of one of them is ambiguous (268, `ERR_SQL_AMBG_COLUMN`). The finding is a `warning` and names no code.
+- **The select list of a view.** 335 (`ERR_SQL_EXST_ALIAS`) reads like the error for an alias given twice there, and again no source shows a statement that raises it. A view needs a different name for each column, as a table does; SAP Community reports 272 for a view whose select list reads a column of the same name from two tables. Items without an alias are therefore checked, too: `SELECT a.id, b.id`.
+- **Other queries.** A query that defines no view or table may return two columns of one name. Whether a derived table, a `WITH` query or a table variable may have them is not stated, so none of them is checked.
+
+### 19.2 Positions
+
+| # | Names that must differ | Read in |
+| ---: | :--- | :--- |
+| 1 | the aliases of the items of a `FROM` clause: tables, functions, table variables, derived tables | every `SELECT`, and an `UPDATE` with a `FROM` clause |
+| 2 | the tables, views, `WITH` queries and table variables of a `FROM` clause that have no alias; the schema is part of the name | the same |
+| 3 | the columns of a list | `[CREATE] ... TABLE <name> ( ... )`, `ALTER TABLE <name> { ADD \| ALTER } ( ... )`, `[CREATE] TYPE <name> AS TABLE ( ... )`; an inline `TABLE ( ... )` of a variable, a parameter or `RETURNS`; the column list of a view; `table.columns` of a Classic `.hdbtable` or `.hdbstructure` `[XSC]` |
+| 4 | the output names of a select list: the alias, or the name of the column that an item without one reads | `[CREATE] [PROJECTION] VIEW` and `ALTER VIEW` without a column list, `CREATE TABLE <name> AS ( ... )`, the `query` of a Classic `.hdbview` `[XSC]`; of a set operation, the first query |
+| 5 | the names after `CONSTRAINT`, of columns and of the table | the lists of row 3 that may have constraints |
+| 6 | the associations: the alias, or the name of the target | `WITH ASSOCIATIONS ( ... )` of a table or view |
+
+**One `FROM` clause.** The tables of a join in parentheses belong to the clause around it. With an alias (`( a JOIN b ON ... ) AS j`) the join is one item, and the names in it are a clause of their own. A subquery, a `WITH` query and each query of a set operation has its own `FROM` clause.
+
+### 19.3 `HANA-LINT-418` — Name Given Twice
+
+- **Trigger:** a name at a position of §19.2 that an earlier name of the same row and statement has. A third one is reported, too.
+- **Severity:** `error`; row 2 `warning`.
+- **Span:** the later name. In row 2 the name of the table with its schema.
+
+| Row | Code | Message |
+| ---: | :--- | :--- |
+| 1 | 271 | `Duplicate alias 'o': 'orders' in this FROM clause already has it.` For a derived table or join: `an item in parentheses` |
+| 2 | — | `'orders' is named twice in this FROM clause without an alias, so its columns are ambiguous. Give one of the two an alias.` |
+| 3 | 272 | `Duplicate column 'ID': column 1 of the list, 'id', has the same name.` In a key-value file without the name of the first column, which is the same |
+| 4 | 272 | `Duplicate column 'id': 'c.id' in the select list of this view already gives the name. Give one of the two another alias.` |
+| 5 | 457 | `Duplicate constraint name 'uq_code': an earlier constraint of this table, 'UQ_CODE', has the same name.` |
+| 6 | 672 | `Duplicate association 'customer': an earlier association, 'CUSTOMER', has the same name.` |
+
+- **QuickFix:** none. The new name is the author's choice, and the references to the old one have to follow it.
+- **Not reported:** an alias that is the name of another table of the clause (`FROM orders, items AS orders`); tables of the same name in different schemas, or one with and one without its schema; a function called twice without an alias; the target of an `UPDATE` that its `FROM` clause names again; the columns that a `*` stands for; an item without an alias that is an expression, a constant or a function (`NULL`, `CURRENT_DATE`); the constraints of other tables; CDS files; statements in a string of dynamic SQL.
+
+```sql
+CREATE COLUMN TABLE couriers (
+  id INTEGER,
+  code NVARCHAR(10) CONSTRAINT uq_code UNIQUE,
+  "ID" INTEGER,                                      -- HANA-LINT-418: 'id' is stored as ID
+  "code" NVARCHAR(10),                               -- no finding: another letter case
+  CONSTRAINT UQ_CODE CHECK (id > 0)                  -- HANA-LINT-418
+);
+
+SELECT c.id FROM couriers AS c JOIN stops AS C ON c.id = c.courier_id;   -- HANA-LINT-418 on the second alias
+SELECT COUNT(*) FROM couriers, couriers;                                 -- HANA-LINT-418, a warning
+SELECT c.id FROM couriers AS c
+  WHERE EXISTS (SELECT 1 FROM stops AS c WHERE c.day = CURRENT_DATE);    -- no finding: two FROM clauses
+
+CREATE VIEW courier_stops AS
+  SELECT c.id, s.id FROM couriers AS c JOIN stops AS s ON s.courier_id = c.id;         -- HANA-LINT-418 on s.id
+CREATE VIEW courier_stop_ids (courier, stop) AS
+  SELECT c.id, s.id FROM couriers AS c JOIN stops AS s ON s.courier_id = c.id;         -- no finding: the view names its columns
 ```

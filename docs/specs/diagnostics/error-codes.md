@@ -36,19 +36,19 @@ The 540 codes whose type names start with `ERR_SQL`, `WRN_SQL` or `ERROR_SQL` (t
 
 | Class | The error depends on | Codes |
 | :--- | :--- | ---: |
-| `source` | the statement or the file alone | 109 |
+| `source` | the statement or the file alone | 107 |
 | `index` | the definitions of other objects, as the workspace schema index holds them (`workspace-index.md`) | 38 |
 | `run time` | values, the state of a cursor or a session, or a limit reached while the statement runs (§6.1) | 80 |
 | `database` | catalog objects that no design-time file defines (users, roles, remote sources, adapters, workload classes, ...), administration, licenses, replication and plan stability (§6.2) | 199 |
-| `unclear` | the list's name and short text, which do not say which statement raises it (§7) | 114 |
+| `unclear` | the list's name and short text, which do not say which statement raises it (§7) | 116 |
 
-Each of the 147 codes of the classes `source` and `index` has one status:
+Each of the 145 codes of the classes `source` and `index` has one status:
 
 | Status | Meaning | Codes |
 | :--- | :--- | ---: |
-| `reported` | A rule reports the cases that the source shows. | 26 |
-| `partly` | A rule reports some forms; the row says which. | 20 |
-| `planned` | No rule yet; a planned check of §8 covers it. | 46 |
+| `reported` | A rule reports the cases that the source shows. | 32 |
+| `partly` | A rule reports some forms; the row says which. | 22 |
+| `planned` | No rule yet; a planned check of §8 covers it. | 36 |
 | `by design` | Not reported on purpose; the row says why. An object that the workspace index does not hold may exist in the database (`workspace-index.md`, principle *Unknown stays silent*). | 34 |
 | `not planned` | Rare, or it needs facts that the extension does not have; the row says which. | 21 |
 
@@ -75,8 +75,8 @@ Every code of the scope that the Platform list has, the Cloud list has too, with
 | 268 | `ERR_SQL_AMBG_COLUMN` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | An unqualified column that several tables of the query have. | planned |  |
 | 269 | `ERR_SQL_MANY_VALUES` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | An insert with more values than columns. Reported for table variables; planned for tables. | partly | `HANA-LINT-412` |
 | 270 | `ERR_SQL_FEW_VALUES` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | An insert with fewer values than columns. Reported for table variables; planned for tables. | partly | `HANA-LINT-412` |
-| 271 | `ERR_SQL_DPLC_ALIAS` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | Two items of one `FROM` clause with the same alias. | planned |  |
-| 272 | `ERR_SQL_DPLC_COLUMN` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A column name given twice in a table, table type or view definition. | planned |  |
+| 271 | `ERR_SQL_DPLC_ALIAS` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | Two items of one `FROM` clause with the same alias. | reported | `HANA-LINT-418` |
+| 272 | `ERR_SQL_DPLC_COLUMN` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A column name given twice in a table, table type or view definition, or in the column list of an insert. The columns behind a `*` in a view are not compared, and only inserts into table variables are. | partly | `HANA-LINT-412`, `HANA-LINT-418` |
 | 274 | `ERR_SQL_INS_LARGE_VALUE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A value too large for its column. Reported for literals of variables and table variables; planned for tables. | partly | `HANA-LINT-408`, `HANA-LINT-412` |
 | 275 | `ERR_SQL_NOT_FUNCTION` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An aggregate function where none is allowed, such as `WHERE` or `GROUP BY`. | planned |  |
 | 276 | `ERR_SQL_NOT_SINGLE_GROUP` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A query that groups and reads a column that is neither grouped nor aggregated. | planned |  |
@@ -107,7 +107,6 @@ Every code of the scope that the Platform list has, the Cloud list has too, with
 | 329 | `ERR_SQL_EXST_FUNC_PROC` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A function or procedure name that is already used. Two definitions in the workspace can be seen. | planned |  |
 | 330 | `ERR_SQL_EXST_SYNONYM` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A synonym name that is already used. Two definitions in the workspace can be seen. | planned |  |
 | 334 | `ERR_SQL_INV_PRIV` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A privilege name that does not exist. The privilege list syntax is checked, not the names. | partly | `HANA-SYN-025`, `HANA-SYN-042` |
-| 335 | `ERR_SQL_EXST_ALIAS` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A column alias given twice in the select list of a view. | planned |  |
 | 336 | `ERR_SQL_INV_DEFAULT` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A default value that the column or variable type cannot hold. | reported | `HANA-LINT-408` |
 | 338 | `ERR_SQL_ZERO_LEN_NOT_ALLOWED` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A column type of length zero. | reported | `HANA-LINT-417` |
 | 340 | `ERR_SQL_VAR_NOT_BOUND` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A parameter without a value. Reported for the bind variables of dynamic SQL. | partly | `HANA-SYN-043` |
@@ -124,7 +123,6 @@ Every code of the scope that the Platform list has, the Cloud list has too, with
 | 383 | `ERR_SQL_INV_IDENTIFIER` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An identifier that is not valid. | partly | `HANA-SYN-005`, `HANA-SYN-006`, `HANA-SYN-045` |
 | 384 | `ERR_SQL_TOO_LONG_CONSTANT` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A string literal longer than the limit. | not planned |  |
 | 386 | `ERR_SQL_EXST_SCHEMA` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A schema name that is already used. | not planned |  |
-| 387 | `ERR_SQL_AMBG_TABLE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A table named twice in one `FROM` clause without an alias that tells them apart. | planned |  |
 | 395 | `ERR_SQL_INV_USER_DEFINED_TYPE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A user-defined type name that the database does not have. | by design |  |
 | 396 | `ERR_SQL_EXST_USER_DEFINED_TYPE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A user-defined type name that is already used. Two definitions in the workspace can be seen. | planned |  |
 | 397 | `ERR_SQL_INV_OBJ_NAME` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | An object name that the database does not have. | by design |  |
@@ -145,7 +143,7 @@ Every code of the scope that the Platform list has, the Cloud list has too, with
 | 451 | `ERR_SQL_NOT_ALLOWED_SUBJ_TAB_ACCESS_TRIGGER` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A trigger body that changes the trigger's subject table. | planned |  |
 | 454 | `WRN_SQL_WRONG_HINT_SYNTAX` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A hint that is not written correctly. The hint catalog lists the documented hints only. | by design |  |
 | 455 | `ERR_SQL_READ_ONLY_SESSION_VARIABLE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | `SET` of a predefined session variable that cannot be set. | not planned |  |
-| 457 | `ERR_SQL_DPLC_CONSTRAINT` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A constraint name given twice. | planned |  |
+| 457 | `ERR_SQL_DPLC_CONSTRAINT` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A constraint name given twice. The constraints of other tables are not compared. | partly | `HANA-LINT-418` |
 | 463 | `ERR_SQL_MAX_NUM_TABLE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | More tables in a statement than the limit. | not planned |  |
 | 464 | `ERR_SQL_MAX_PARSE_TREE_DEPTH` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A statement nested deeper than the parse tree limit. | not planned |  |
 | 468 | `ERR_SQL_HINT` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A hint that SAP HANA rejects. The hint catalog lists the documented hints only. | by design |  |
@@ -153,7 +151,7 @@ Every code of the scope that the Platform list has, the Cloud list has too, with
 | 647 | `ERR_SQL_NOT_ALLOWED_SYNTAX_FOR_TRIGGER` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A statement that a trigger body may not contain. | reported | `HANA-SYN-029` |
 | 651 | `ERR_SQL_EXST_OBJECT` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | An object name that is already used. Two definitions in the workspace can be seen. | planned |  |
 | 671 | `ERR_SQL_EXST_LIBRARY` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A library name that is already used. Two definitions in the workspace can be seen. | planned |  |
-| 672 | `ERR_SQL_DPLC_ASSOCIATION` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An association name given twice. | planned |  |
+| 672 | `ERR_SQL_DPLC_ASSOCIATION` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An association name given twice. | reported | `HANA-LINT-418` |
 | 724 | `ERR_SQL_INV_LIBRARY` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A library name that the database does not have. | by design |  |
 | 1281 | `ERR_SQLSCRIPT_WRONG_PARAMS` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A call with the wrong number or types of arguments. | reported | `HANA-LINT-410`, `HANA-LINT-416` |
 | 1282 | `ERR_SQLSCRIPT_OUT_PARAM_VAR` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A value instead of a variable for an output parameter. | reported | `HANA-LINT-410` |
@@ -230,9 +228,11 @@ Every code of the scope that the Platform list has, the Cloud list has too, with
 
 ## 7. Unclear Codes
 
-256, 262, 273, 281–285, 290, 291, 325, 333, 337, 347, 400, 401, 418, 421, 458, 467, 485, 499, 500, 652, 733, 1280, 1289, 1294, 1307, 1308, 1311–1313, 1347, 1351, 1352, 1355, 1360, 2816–2891.
+256, 262, 273, 281–285, 290, 291, 325, 333, 335, 337, 347, 387, 400, 401, 418, 421, 458, 467, 485, 499, 500, 652, 733, 1280, 1289, 1294, 1307, 1308, 1311–1313, 1347, 1351, 1352, 1355, 1360, 2816–2891.
 
 The list describes 2816–2891 only as `SqlScript`. Their type names are close to those of 1281–1365, and some name the `CE_*` operators and routines of other languages. A code moves to §5 when a guide shows which statement raises it.
+
+`HANA-LINT-418` reports the statements that 335 (an alias given twice in the select list of a view) and 387 (a table named twice in a `FROM` clause) may stand for, without these codes (`type-rules.md` §19.1).
 
 ---
 
@@ -245,7 +245,6 @@ Each check covers the `planned` codes of §5 that it names. Its rules are specif
 | Columns that several tables of a query have | 268 | index |
 | Columns that are neither grouped nor aggregated | 276, 277 | source |
 | Inserts into tables of the index: number of values, value sizes, required columns | 269, 270, 274, 287 | index |
-| Names that one statement gives twice: `FROM` aliases, tables without an alias, columns, select-list aliases of a view, constraints, associations | 271, 272, 335, 387, 457, 672 | source |
 | Query shapes: unknown qualifiers, aggregates where none is allowed or nested, `ORDER BY <n>` past the select list, a view column list and its query | 263, 275, 278, 279, 280, 426 | source |
 | Table definitions and names: more than one primary key, a unique constraint on a temporary table, index columns over the limit, identifiers over 127 bytes | 286, 294, 363, 368 | source |
 | Foreign keys against the referenced table: its primary or unique keys, the number of columns | 365, 366, 367 | index |
@@ -265,4 +264,4 @@ Each check covers the `planned` codes of §5 that it names. Its rules are specif
 
 ## 10. Tests
 
-`test/error-codes.test.ts` reads §5 and checks: codes in ascending order, each once, within the scope; a class and a status of the lists of §3; every rule named is a rule of a spec of `docs/specs/diagnostics/`; a `reported` or `partly` row names at least one rule, and a `planned` row none; every `planned` code appears in §8, and §8 names only codes that are `planned` or `partly`.
+`test/error-codes.test.ts` reads §5 and checks: codes in ascending order, each once, within the scope; a class and a status of the lists of §3; every rule named is a rule of a spec of `docs/specs/diagnostics/`; a `reported` or `partly` row names at least one rule, and a `planned` row none; every `planned` code appears in §8, and §8 names only codes that are `planned` or `partly`; the numbers of codes in §3 are those of §5.

@@ -291,6 +291,10 @@ When you change a rule's behavior, update the row in the same PR. Rows are group
 | [`type-sizes.sql`](types/type-sizes.sql) | `HANA-LINT-417` | error | — |
 | [`PALLET_LABELS.hdbtable`](types/PALLET_LABELS.hdbtable) | `HANA-LINT-417` | error | — |
 | [`PALLET_LABELS.hdbtable`](types/PALLET_LABELS.hdbtable) | `HANA-MIG-001` | information | `Convert Classic .hdbtable to HDI DDL syntax` |
+| [`given-twice.sql`](types/given-twice.sql) | `HANA-LINT-418` | error | — |
+| [`given-twice.sql`](types/given-twice.sql) | `HANA-LINT-418` | warning | — |
+| [`LOCKER_SLOTS.hdbtable`](types/LOCKER_SLOTS.hdbtable) | `HANA-LINT-418` | error | — |
+| [`LOCKER_SLOTS.hdbtable`](types/LOCKER_SLOTS.hdbtable) | `HANA-MIG-001` | information | `Convert Classic .hdbtable to HDI DDL syntax` |
 | [`PICK_LOG.hdbtable`](types/PICK_LOG.hdbtable) | — | — | — |
 | [`PICKUP_TIME.hdbfunction`](types/PICKUP_TIME.hdbfunction) | — | — | — |
 | [`PICKUP_SLOTS.hdbfunction`](types/PICKUP_SLOTS.hdbfunction) | — | — | — |
