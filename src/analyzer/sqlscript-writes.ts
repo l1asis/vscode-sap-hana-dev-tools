@@ -19,6 +19,7 @@ import {
   type SqlScriptOccurrence,
   type SqlScriptSymbol,
   type SqlScriptRoutine,
+  type SqlScriptSpan,
   type SqlScriptSymbolTable,
   type SqlScriptUndeclaredCondition,
   type SqlScriptUndeclaredWrite,
@@ -105,18 +106,11 @@ export function checkDeclarations(text: string, out: AnalyzerDiagnostic[], sourc
     const message = duplicateMessage(text, symbol);
     if (message) out.push({ ruleId: 'HANA-LINT-404', category: 'lint', severity: 'error', message, start: symbol.start, end: symbol.end, fixes: [] });
   }
-  const undeclared = (w: SqlScriptUndeclaredWrite): void => {
-    const name = text.slice(w.start, w.end);
-    out.push({
-      ruleId: 'HANA-LINT-405',
-      category: 'lint',
-      severity: 'error',
-      message: `'${name}' is not declared: declare it with DECLARE before assigning a value to it.`,
-      start: w.start,
-      end: w.end,
-      fixes: [],
-    });
+  const report = ({ start, end }: SqlScriptSpan, fix: string): void => {
+    const message = `'${text.slice(start, end)}' is not declared: ${fix}`;
+    out.push({ ruleId: 'HANA-LINT-405', category: 'lint', severity: 'error', message, start, end, fixes: [] });
   };
+  const undeclared = (w: SqlScriptUndeclaredWrite): void => report(w, 'declare it with DECLARE before assigning a value to it.');
   table.undeclaredWrites.forEach(undeclared);
   // A call of a scalar function of another file cannot declare a table variable (type-rules.md `HANA-LINT-405`).
   const calls = source ? table.undeclaredCalls : [];
@@ -128,10 +122,14 @@ export function checkDeclarations(text: string, out: AnalyzerDiagnostic[], sourc
     }
   }
   const conditional = new Map<SqlScriptRoutine, boolean>();
+  const isConditional = (routine: SqlScriptRoutine): boolean => {
+    let hit = conditional.get(routine);
+    if (hit === undefined) conditional.set(routine, (hit = hasConditionalCompilation(table, routine)));
+    return hit;
+  };
+  for (const r of table.undeclaredReads) if (!isConditional(r.routine)) report(r, 'declare it, or add a parameter, before using it.');
   for (const c of table.undeclaredConditions) {
-    let skip = conditional.get(c.routine);
-    if (skip === undefined) conditional.set(c.routine, (skip = hasConditionalCompilation(table, c.routine)));
-    if (skip) continue;
+    if (isConditional(c.routine)) continue;
     const name = text.slice(c.start, c.end);
     out.push({
       ruleId: 'HANA-LINT-406',

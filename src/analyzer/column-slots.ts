@@ -6,7 +6,7 @@
  */
 import type { Token } from '../formatter/tokenizer';
 import { followsOperand } from './clause-columns';
-import { paramsAt, SYS_FUNCTIONS } from './function-signatures';
+import { SYS_FUNCTIONS, takesKeyword } from './function-signatures';
 import {
   COLUMN_SLOT_PREV,
   DATETIME_FIELDS,
@@ -31,21 +31,6 @@ export interface Paren {
   readonly keywords?: true;
   /** The arguments of a function that is not built in: a name alone may be a table. */
   readonly tables?: true;
-}
-
-/** `true` when the argument at `index` of a built-in function may be a keyword, such as the mode of `ROUND`. */
-function takesKeyword(name: string, index: number): boolean {
-  const entries = SYS_FUNCTIONS.get(name)!;
-  const first = paramsAt(entries, 0) ?? [];
-  // `COALESCE(<expression_list>)`: one parameter for every argument
-  const params = paramsAt(entries, index) ?? (first.some((p) => p.name.endsWith('_list')) ? first : undefined);
-  if (!params || params.length === 0) return true;
-  if (index === 0) return false;
-  // `<rounding_mode>`, `<ModeArgument>`; a plain `<argument>` is a value (`GREATEST`)
-  if (params.some((p) => /(?:mode|.argument)$/i.test(p.name))) return true;
-  // `any` next to a typed first argument: the catalog leaves open what the argument may be
-  const anyValue = (at: typeof params): boolean => at.some((p) => !p.accepts || p.accepts.includes('any'));
-  return anyValue(params) && !anyValue(first);
 }
 
 /** The parenthesis at `k` of an expression that starts at `a`. `isKeyword`: a word that is no name when it is not quoted. */
