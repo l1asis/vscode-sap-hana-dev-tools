@@ -1,4 +1,5 @@
 import { registerTargetPlatformTracker } from './analyzer/platform-tracker';
+import { registerNewFolderWatch } from './analyzer/vscode-file-events';
 import * as vscode from 'vscode';
 import { registerAnalyzerFeatures, runMigrationCommand } from './analyzer/vscode-provider';
 import type { LanguageContribution } from './analyzer/workspace-files';
@@ -245,6 +246,7 @@ export function activate(context: vscode.ExtensionContext): void {
   // first: providers and the analyzer read the mode (xsjs-language-service.md §6.1)
   context.subscriptions.push(registerTargetPlatformTracker());
   context.subscriptions.push(registerXsjsModeTracker());
+  context.subscriptions.push(registerNewFolderWatch((line) => output?.appendLine(line)));
   context.subscriptions.push(
     output,
     xsjsVirtual,

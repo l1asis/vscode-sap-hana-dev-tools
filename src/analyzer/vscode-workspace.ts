@@ -8,6 +8,7 @@ import * as vscode from 'vscode';
 import { currentTargetPlatforms } from './platform-tracker';
 import type { SchemaIndex } from './schema-index';
 import type { AnalyzerDiagnostic, AnalyzerOptions } from './types';
+import { watchWorkspaceFiles } from './vscode-file-events';
 import { analysisKey, analyzeWorkspaceFile, readsAny } from './workspace-analysis';
 import {
   createExcludeMatcher,
@@ -230,10 +231,8 @@ export function registerWorkspaceAnalysis(
 
   const ensureWatcher = (): void => {
     if (watcher || results.size === 0) return;
-    const fsw = vscode.workspace.createFileSystemWatcher('**/*', true, false, false);
-    watcher = vscode.Disposable.from(
-      fsw,
-      fsw.onDidChange((uri) => {
+    watcher = watchWorkspaceFiles({
+      changed: (uri) => {
         const key = uri.toString();
         const entry = results.get(key);
         if (!entry || isOpen(uri)) return;
@@ -246,13 +245,13 @@ export function registerWorkspaceAnalysis(
             void reanalyze(entry);
           }, DISK_CHANGE_DELAY_MS)
         );
-      }),
-      fsw.onDidDelete((uri) => {
+      },
+      deleted: (uri) => {
         const prefix = uri.toString();
         for (const key of [...results.keys()]) if (isUnder(key, prefix)) dropEntry(key);
         if (results.size === 0) stopWatcher();
-      })
-    );
+      },
+    });
   };
 
   const clear = (): void => {

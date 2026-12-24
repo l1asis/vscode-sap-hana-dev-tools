@@ -21,6 +21,7 @@ import {
   type PlatformInputs,
   type TargetPlatforms,
 } from './target-platforms';
+import { watchWorkspaceFiles } from './vscode-file-events';
 
 /** The events of this time lead to one search. */
 const SEARCH_DELAY_MS = 300;
@@ -164,11 +165,8 @@ export function registerTargetPlatformTracker(): vscode.Disposable {
   last = currentTargetPlatforms();
   if (needsMarkers(inputs())) search();
 
-  const watcher = vscode.workspace.createFileSystemWatcher('**/*', false, true, false);
   return vscode.Disposable.from(
-    watcher,
-    watcher.onDidCreate(onCreated),
-    watcher.onDidDelete(onDeleted),
+    watchWorkspaceFiles({ created: onCreated, deleted: onDeleted }),
     vscode.workspace.onDidChangeWorkspaceFolders(searchSoon),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (!affectsTargetPlatforms(e)) return;

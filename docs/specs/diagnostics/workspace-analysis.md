@@ -127,7 +127,7 @@ A **workspace result** is the diagnostic list of one file that the last run of �
 
 **Background passes.** A pass walks every workspace result of a closed file and analyzes again those whose options key differs or that are marked out of date; any analysis from disk clears the mark. A newer pass cancels an older one and, because it checks every result, takes over the files the older pass did not reach. A change during a run of §1 starts its pass when the run ends; the run itself reads the current options and index for the files it has not reached yet.
 
-The file watcher exists only while workspace results exist. It watches every path and ignores events of files without a workspace result.
+The file watcher exists only while workspace results exist. It watches every path and ignores events of files without a workspace result. On Linux it also gets the events of folders created during the session, which VS Code may not report (`workspace-index.md` §4.2, New folders on Linux).
 
 ---
 
