@@ -32,19 +32,19 @@ const KIND_WORDS: Partial<Record<IndexedObject['kind'], string>> = { table: 'Tab
 /** The objects that `ref` may stand for in a file of `at`, after synonyms; `undefined` when one of them is not certain. */
 function objectsOf(index: SchemaIndex, ref: ObjectReference, at: { readonly file: string; readonly root: string }): readonly IndexedObject[] | undefined {
   const out = new Set<IndexedObject>();
-  const add = (reference: ObjectReference | undefined, synonyms: number): boolean => {
-    const found = reference ? nearest(index.lookup(reference).filter((o) => !NOT_READ.has(o.kind)), at) : [];
+  const add = (matches: readonly IndexedObject[], synonyms: number): boolean => {
+    const found = nearest(matches.filter((o) => !NOT_READ.has(o.kind)), at);
     return (
       found.length > 0 &&
       found.every((o) => {
         if (o.certain === false) return false;
-        if (o.kind === 'synonym') return synonyms < MAX_SYNONYMS && add(index.localTarget(o), synonyms + 1);
+        if (o.kind === 'synonym') return synonyms < MAX_SYNONYMS && add(index.targetsOf(o), synonyms + 1);
         out.add(o);
         return true;
       })
     );
   };
-  return add(ref, 0) ? [...out] : undefined;
+  return add(index.lookup(ref), 0) ? [...out] : undefined;
 }
 
 /** The names of all columns that `o` certainly has. */

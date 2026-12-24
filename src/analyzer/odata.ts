@@ -280,18 +280,15 @@ const EXPOSED: ReadonlySet<IndexedObject['kind']> = new Set(['table', 'view', 's
 /** The one table or view that `object` of the file `from` certainly names, after synonyms. */
 function knownObject(index: SchemaIndex, object: ODataObject, from: string | undefined): IndexedObject | undefined {
   const root = from !== undefined ? rootOf(index, from) : undefined;
-  let found: readonly IndexedObject[] = object.kind === 'file' ? objectsOfFile(index, object).named : index.lookup(object.ref);
-  for (let synonyms = 0; synonyms <= 4; synonyms++) {
+  const out = new Set<IndexedObject>();
+  // a synonym may have the name of its table: both lead to one object
+  const add = (found: readonly IndexedObject[], synonyms: number): boolean => {
     const hits = found.filter((o) => EXPOSED.has(o.kind));
     const own = hits.filter((o) => o.root === root);
     const counted = own.length > 0 ? own : hits;
-    if (counted.length !== 1 || counted[0].certain === false) return undefined;
-    if (counted[0].kind !== 'synonym') return counted[0];
-    const target = index.localTarget(counted[0]);
-    if (!target) return undefined;
-    found = index.lookup(target);
-  }
-  return undefined;
+    return counted.length > 0 && counted.every((o) => o.certain !== false && (o.kind === 'synonym' ? synonyms < 4 && add(index.targetsOf(o), synonyms + 1) : !!out.add(o)));
+  };
+  return add(object.kind === 'file' ? objectsOfFile(index, object).named : index.lookup(object.ref), 0) && out.size === 1 ? [...out][0] : undefined;
 }
 
 /** An object whose columns are all known. */

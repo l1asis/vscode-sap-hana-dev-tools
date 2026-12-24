@@ -136,15 +136,16 @@ class TypeDefinitions {
   }
 
   /** The table types, tables and views that `ref` leads to, through synonyms; a synonym that stays unresolved itself. */
-  private objects(ref: ObjectReference, synonyms = 0): IndexedObject[] {
-    const takes = (o: IndexedObject): boolean => TYPE_KINDS.has(o.kind) || o.kind === 'synonym';
+  private objects(ref: ObjectReference, synonyms = 0, from?: IndexedObject): IndexedObject[] {
+    // `from`: the synonym whose target `ref` is
+    const takes = (o: IndexedObject): boolean => TYPE_KINDS.has(o.kind) || (o.kind === 'synonym' && !(from && this.index.sharesTarget(o, from)));
     const own = this.own().lookup(ref).filter(takes);
     // the index may hold an older state of this file
     const found = own.length > 0 ? own : this.index.lookup(ref).filter((o) => takes(o) && o.file !== this.file);
     return found.flatMap((o) => {
       if (o.kind !== 'synonym') return [o];
       const target = synonyms < MAX_SYNONYMS ? this.index.localTarget(o) : undefined;
-      const next = target ? this.objects(target, synonyms + 1) : [];
+      const next = target ? this.objects(target, synonyms + 1, o) : [];
       return next.length > 0 ? next : [o];
     });
   }

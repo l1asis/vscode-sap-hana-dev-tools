@@ -537,6 +537,12 @@ export function nearest(found: readonly IndexedObject[], at: Pick<IndexedObject,
   return [found.filter((o) => o.file === at.file), found.filter((o) => o.root === at.root)].find((l) => l.length > 0) ?? found;
 }
 
+/** Those of `found` that a file of its own defines, the objects of scripts only without any. */
+function preferArtifacts(found: IndexedObject[]): IndexedObject[] {
+  const artifacts = found.filter((o) => !isScript(o));
+  return artifacts.length > 0 ? artifacts : found;
+}
+
 export class SchemaIndex {
   private readonly files = new Map<string, FileEntry>();
   private counter = 0;
@@ -936,6 +942,22 @@ export class SchemaIndex {
     return localReference(this.synonymTarget(o));
   }
 
+  /**
+   * Whether `x` is the synonym `o` or one with the same target. A synonym may have the name of its target, also in several
+   * containers: none of them is the target (§3.3).
+   */
+  sharesTarget(x: IndexedObject, o: IndexedObject): boolean {
+    if (x.kind !== 'synonym') return false;
+    const [a, b] = [this.localTarget(x), this.localTarget(o)];
+    return !!a && !!b && a.name === b.name && a.schema === b.schema;
+  }
+
+  /** The objects that the target of the synonym `o` names (§3.3), as {@link lookup} gives those of a reference. */
+  targetsOf(o: IndexedObject): readonly IndexedObject[] {
+    const target = this.localTarget(o);
+    return target ? preferArtifacts(this.matches(target).filter((x) => !this.sharesTarget(x, o))) : [];
+  }
+
   /** The namespace an object is created with: the written one, or the package of its folder (§3.2). */
   namespaceOf(o: IndexedObject): string {
     return o.namespace ?? this.packageOfFolder(o.root, foldersOf(o.path));
@@ -949,9 +971,7 @@ export class SchemaIndex {
 
   /** Every object a reference matches (§3.2), in file order. The objects of scripts only when no artifact matches. */
   lookup(ref: ObjectReference): IndexedObject[] {
-    const found = this.matches(ref);
-    const artifacts = found.filter((o) => !isScript(o));
-    return artifacts.length > 0 ? artifacts : found;
+    return preferArtifacts(this.matches(ref));
   }
 
   /** As {@link lookup}, with the objects of scripts that an artifact hides. */
@@ -1019,9 +1039,8 @@ export class SchemaIndex {
     const via: IndexedObject[] = [];
     let current = first;
     while (current.kind === 'synonym' && via.length < 4) {
-      const target = this.localTarget(current);
-      const next = target && this.lookup(target)[0];
-      if (!next || next === current || via.includes(next)) break;
+      const [next] = this.targetsOf(current);
+      if (!next || via.includes(next)) break;
       via.push(current);
       current = next;
     }
