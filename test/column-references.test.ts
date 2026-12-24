@@ -142,7 +142,7 @@ test('columns: CDS elements, associations, type of and views', () => {
   const { files } = ws.rename('src/m.hdbcds: key i|d : Integer; status', 'hid');
   assert.deepEqual(files, {
     'src/m.hdbcds':
-      'namespace app;\ncontext m {\n  entity Head { key hid : Integer; status : String(10); items : association to Item on items.head = hid; };\n  entity Item { key id : Integer; head : Integer; s : type of Head.status; h : association to Head { hid }; };\n  define view V as select from Head { hid as id, status as st } where status = \'A\';\n};',
+      'namespace app;\ncontext m {\n  entity Head { key hid : Integer; status : String(10); items : association to Item on items.head = hid; };\n  entity Item { key id : Integer; head : Integer; s : type of Head.status; h : association to Head { hid as id }; };\n  define view V as select from Head { hid as id, status as st } where status = \'A\';\n};',
     'src/q.sql': 'SELECT "hid" FROM "app::m.Head";',
   });
   assert.deepEqual(ws.rename('src/m.hdbcds: sta|tus : String', 'state').files['src/m.hdbcds'].includes('s : type of Head.state'), true);
@@ -250,6 +250,17 @@ test('columns: a column of a view from a *, a structured column, and calculation
     'src/q.sql': 'SELECT status FROM v;',
   });
   assert.equal(ws.prepare('src/q.sql: SELECT sta|tus'), "'STATUS' comes from a '*' in src/v.hdbview. Rename the column where its source defines it.");
+});
+
+test('columns: a name in quotes that needs confirmation is renamed, too', () => {
+  const ws = new Workspace({
+    'src/t.hdbtable': 'COLUMN TABLE "t" ("state" INTEGER)',
+    'src/v.hdbview': 'VIEW "v" AS SELECT * FROM "t"',
+    'src/q.sql': 'SELECT "state" FROM "v";',
+  });
+  const { files, confirm } = ws.rename('src/t.hdbtable: "st|ate"', 'status');
+  assert.equal(files['src/q.sql'], 'SELECT "status" FROM "v";');
+  assert.deepEqual(confirm, ["src/q.sql:1 Reads the column through the '*' of v"]);
 });
 
 test('columns: the select items of a Classic view keep its columns [XSC]', () => {
