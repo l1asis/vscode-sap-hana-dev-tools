@@ -1,7 +1,7 @@
 # SAP HANA SQLScript Performance & Lint Diagnostics Specification
 
 > **Status:** Authoritative Specification (Phase 3)
-> **Rule Namespaces:** `HANA-PERF-001` – `HANA-PERF-023` (SQL and SQLScript), `HANA-PERF-101` – `HANA-PERF-108` (calculation views), `HANA-LINT-001` – `HANA-LINT-009` (`HANA-LINT-010`, XSJS `$.import`: `xsjs-language-service.md` §8.3)
+> **Rule Namespaces:** `HANA-PERF-001` – `HANA-PERF-023` (SQL and SQLScript), `HANA-PERF-101` – `HANA-PERF-108` (calculation views), `HANA-LINT-001` – `HANA-LINT-009`, `HANA-LINT-011` (`HANA-LINT-010`, XSJS `$.import`: `xsjs-language-service.md` §8.3)
 > **Platforms:** `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`
 >
 > **Sources:**
@@ -69,6 +69,7 @@
 | `HANA-LINT-007` | `Warning` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdblibrary` | No | `OUT` parameter never assigned in the body. |
 | `HANA-LINT-008` | `Information` / `Warning` / `Hint` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdbtrigger`, `.hdblibrary` | Yes | Variable read without `:`: in SQL a bare name may read a column, after `FROM` a table (`hanasql.analyze.variableColon`). |
 | `HANA-LINT-009` | `Warning` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files | Yes | Code that depends on an order SAP HANA does not keep: a sorted table function result, or `TOP`, `LIMIT`, `STRING_AGG`, `ROW_NUMBER` over a sorted source without an `ORDER BY` of their own, or the first or last row of a table variable that such a source fills, read by index. The source may also be a called procedure's output, and with the workspace index a view or table function of another file. |
+| `HANA-LINT-011` | `Warning` | — | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | SQL and SQLScript files | Yes | Condition that a literal `NULL` keeps from ever being true: `= NULL`, `<> NULL`, `!= NULL`, `NOT IN` with `NULL` in the list, `IN (NULL)`, `WHEN NULL` of a simple `CASE`. |
 
 **Target extensions.** "SQL and SQLScript files" are the languages `analyzeSqlScript` runs on: `.sql`, `.hdbprocedure`, `.hdbfunction`, `.hdbtablefunction`, `.hdbscalarfunction`, `.hdblibrary`, `.hdbtrigger`, DDL-style `.hdbview`, and the embedded SQL of a Classic `.hdbview` / `.hdbsequence` `[XSC]`. `HANA-PERF-020` also checks the views of CDS sources (`.hdbdd` `[XSC]`, `.hdbcds` `[XSA]` `[HDI]`).
 
@@ -692,7 +693,7 @@ The Troubleshooting Guides add the hint to measure how long a query takes to com
 
 ---
 
-## 4. SQLScript Error-Handling & Reliability Rules (`HANA-LINT-001` – `HANA-LINT-009`)
+## 4. SQLScript Error-Handling & Reliability Rules (`HANA-LINT-001` – `HANA-LINT-009`, `HANA-LINT-011`)
 
 ### `HANA-LINT-001` Swallowed Exception in `DECLARE EXIT HANDLER`
 - **Severity:** `Warning`
@@ -946,6 +947,81 @@ END;
   lv_latest = :lt_recent.order_id[1];
   -- HANA-LINT-009 at :lt_recent.order_id[1]; the QuickFix adds 'ORDER BY placed_at DESC' to the query above
   ```
+
+---
+
+### `HANA-LINT-011` Condition That `NULL` Keeps from Being True
+
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "Predicates", "Comparison Predicates (ANY, SOME, and ALL)", "IN Predicate", "NULL Predicate", "Expressions" § Case Expressions, "Operators" § Logical Operators, "NULLIF Function (Miscellaneous)"; SAP HANA Cloud, SAP HANA Database SQL Reference Guide, the same topics
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "Conditionals", "While Loop"
+
+<!-- wording: facts -->
+| Fact | Topic |
+| :--- | :--- |
+| A comparison returns true, false or unknown | "Comparison Predicates (ANY, SOME, and ALL)" |
+| `<expression> IS [NOT] NULL` tests for `NULL`; the expression may be a scalar subquery | "NULL Predicate" |
+| `NOT` of an unknown condition is unknown; `AND` with an unknown condition is never true | "Operators" |
+| `=` is equivalent to `IN`, `<>` to `NOT IN` | "IN Predicate" |
+| A simple `CASE` returns the value of the `WHEN` whose expression equals that of the `CASE` | "Expressions" |
+| `NULLIF(a, NULL)` returns `a`: nothing equals `NULL` | "NULLIF Function (Miscellaneous)" |
+| A condition of `IF` and `WHILE` is a comparison or `IS [NOT] NULL` | "Conditionals", "While Loop" |
+
+**Read with care:** no SAP HANA topic says in words that a comparison with a `NULL` operand is unknown. The facts above imply it, and the SQL reference of the Data Lake Relational Engine (another engine; supporting evidence only) states it.
+
+- **Severity:** `Warning`. SAP HANA accepts the condition; the mistake shows only as missing rows or a branch that never runs.
+- **Trigger:** a condition that can never be true because of a literal `NULL`, also in parentheses (`= (NULL)`):
+
+  | Form | Example | Why |
+  | :--- | :--- | :--- |
+  | `NULL` as a whole operand of `=`, `<>` or `!=`, on either side | `status = NULL`, `NULL <> :lv_x` | unknown for every value |
+  | `NOT IN` with `NULL` in the list | `status NOT IN ('A', NULL)` | false for a value of the list, else unknown |
+  | `IN` with nothing but `NULL` in the list | `status IN (NULL)` | the same as `= NULL` |
+  | `WHEN NULL` of a simple `CASE` | `CASE status WHEN NULL THEN ...` | the same as `= NULL` |
+
+- **Places.** `=` also assigns, so the rule reports a comparison and an `IN` only where the source shows a condition. Read from the operator to the left, the operand must start right after `WHERE`, `ON`, `HAVING`, `WHEN`, `IF`, `ELSEIF`, `WHILE`, `AND` or `OR`, with only `NOT` and opening parentheses between them. An operand is one or more names, literals, variables, calls, subqueries, `CASE` expressions or parentheses, joined by arithmetic operators or `||`. Two operands side by side are not one: the statement before may lack its `;`. A simple `CASE` is checked wherever it stands.
+- **Static dynamic SQL** (`sql-intellisense.md` §10.5): the string of `EXEC` and `EXECUTE IMMEDIATE` is checked as SQL of its own, and the finding stands inside the literal.
+- **Diagnostic Span & Message:**
+
+  | Form | Message | Span |
+  | :--- | :--- | :--- |
+  | `= NULL` | `A comparison with NULL by '=' is never true, not even for NULL. Use IS NULL.` | operator and `NULL` |
+  | `<> NULL`, `!= NULL` | `A comparison with NULL by '<>' is never true, whatever the value. Use IS NOT NULL.` (the operator as written) | operator and `NULL` |
+  | `NOT IN` | `NOT IN is never true when the list holds NULL. Remove NULL from the list.` | the first `NULL` |
+  | `NOT IN` with only `NULL` | `NOT IN (NULL) is never true. Use IS NOT NULL.` | the first `NULL` |
+  | `IN` | `IN (NULL) is never true, not even for NULL. Use IS NULL.` | the first `NULL` |
+  | `WHEN NULL` | `WHEN NULL never matches: a simple CASE compares by '=', which is never true for NULL. Use CASE WHEN ... IS NULL.` | the `NULL` |
+
+- **QuickFix** (preferred):
+
+  | Form | Title | Edit |
+  | :--- | :--- | :--- |
+  | `=`, `<>`, `!=` | `Replace with IS NULL`, `Replace with IS NOT NULL` | `status = NULL` → `status IS NULL`; `NULL = status` → `status IS NULL` |
+  | `IN`, `NOT IN` with only `NULL` | the same | `status NOT IN (NULL)` → `status IS NOT NULL` |
+  | `NOT IN` | `Remove NULL from the list` | `status NOT IN ('A', NULL)` → `status NOT IN ('A')`, which leaves out the rows without a value too, since `NOT IN` is unknown for them |
+  | `WHEN NULL` | `Rewrite as CASE WHEN ... IS NULL` | `CASE status WHEN NULL THEN 0 WHEN 'A' THEN 1 END` → `CASE WHEN status IS NULL THEN 0 WHEN status = 'A' THEN 1 END` |
+
+  No fix when a comment stands in the text that the edit replaces. The `CASE` fix repeats the expression, so with more than one `WHEN` it is offered only for a name or a variable: a call could return another value each time.
+- **Not reported:**
+  - assignments and other uses of `=`: the `SET` list of `UPDATE`, `UPSERT` and `MERGE`, `lv = NULL` and `lv := NULL` in SQLScript, `DECLARE lv INTEGER = NULL`, `DEFAULT NULL`, named arguments (`=>`), `VALUES`, `SET <variable> = NULL`;
+  - `DECLARE lv INTEGER NOT NULL = 5`: the `NOT NULL` belongs to the type;
+  - `status IN ('A', NULL)`: the other values still match;
+  - `NULL` as part of an operand (`= NULL || 'x'`, `= CAST(NULL AS DATE)`), in a row of values (`(a, b) = (1, NULL)`) or after `ANY`, `SOME` or `ALL`;
+  - `<`, `>`, `<=`, `>=`, `LIKE` and `BETWEEN` with `NULL`: never true either, but `IS NULL` is not what they stand for;
+  - `CHECK` constraints: the guides do not say what an unknown condition does to a row;
+  - a variable that is always `NULL` (`= :lv_x`): `HANA-LINT-004`;
+  - CDS views (`.hdbdd`, `.hdbcds`), and dynamic SQL that is no static string.
+
+```sql
+SELECT id FROM parcels WHERE delivered_on = NULL;             -- HANA-LINT-011, fix: IS NULL
+SELECT id FROM parcels WHERE NOT (zone <> NULL);              -- HANA-LINT-011, fix: IS NOT NULL
+SELECT id FROM parcels WHERE zone NOT IN ('N', NULL);         -- HANA-LINT-011, fix: NOT IN ('N')
+SELECT CASE zone WHEN NULL THEN 'none' ELSE zone END FROM parcels;  -- HANA-LINT-011
+UPDATE parcels SET zone = NULL WHERE id = 7;                  -- no finding: an assignment
+
+IF :lv_zone = NULL THEN                                       -- HANA-LINT-011, fix: IS NULL
+  lv_zone = NULL;                                             -- no finding: an assignment
+END IF;
+```
 
 ---
 

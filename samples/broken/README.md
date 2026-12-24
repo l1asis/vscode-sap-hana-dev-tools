@@ -108,6 +108,7 @@ When you change a rule's behavior, update the row in the same PR. Rows are group
 | [`load-and-tuning.sql`](performance/load-and-tuning.sql) | `HANA-PERF-006` | information | `Replace with 'COMMIT;'` |
 | [`load-and-tuning.sql`](performance/load-and-tuning.sql) | `HANA-PERF-021` | information | `Add 'THREADS 10 BATCH 10000'` |
 | [`load-and-tuning.sql`](performance/load-and-tuning.sql) | `HANA-PERF-022` | information | — |
+| [`null-comparisons.hdbprocedure`](performance/null-comparisons.hdbprocedure) | `HANA-LINT-011` | warning | `Remove NULL from the list`<br>`Replace with IS NOT NULL`<br>`Replace with IS NULL`<br>`Rewrite as CASE WHEN ... IS NULL` |
 | [`query-tuning.sql`](performance/query-tuning.sql) | `HANA-PERF-008` | information | — |
 | [`query-tuning.sql`](performance/query-tuning.sql) | `HANA-PERF-009` | information | — |
 | [`query-tuning.sql`](performance/query-tuning.sql) | `HANA-PERF-010` | information | `Replace UNION with UNION ALL (keeps duplicate rows)` |

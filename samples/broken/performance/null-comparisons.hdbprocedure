@@ -1,0 +1,24 @@
+PROCEDURE "app.fleet::OPEN_TRIPS" (IN iv_depot NVARCHAR(4), OUT et_trips TABLE (trip_id INTEGER, shift NVARCHAR(10)))
+LANGUAGE SQLSCRIPT
+SQL SECURITY INVOKER
+READS SQL DATA
+AS
+BEGIN
+  DECLARE lv_depot NVARCHAR(4) = :iv_depot;
+
+  -- HANA-LINT-011: the branch never runs. The assignment in it is valid.
+  IF :lv_depot = NULL THEN
+    lv_depot = 'MAIN';
+  END IF;
+
+  et_trips =
+    SELECT trip_id,
+           -- HANA-LINT-011: WHEN NULL never matches.
+           CASE shift_code WHEN NULL THEN 'none' WHEN 'N' THEN 'night' ELSE 'day' END AS shift
+      FROM night_trips
+     WHERE depot = :lv_depot
+       -- HANA-LINT-011: the query returns no rows, because of each of these conditions.
+       AND ended_at = NULL
+       AND truck_id <> NULL
+       AND status NOT IN ('CANCELLED', NULL);
+END
