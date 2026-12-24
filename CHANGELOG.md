@@ -2,6 +2,46 @@
 
 All notable changes to the **Developer Tools for SAP HANA** extension will be documented in this file.
 
+## [0.42.0] - 2026-12-24
+
+Calculation views can now be renamed, and so can their columns, from any file that names them. Rename Symbol and Find All References also read analytic privileges and flowgraphs, and in CDS models they cover associations, structures and the columns that SAP HANA generates from them. The calculation view graph follows the active editor and shows where a column is used. Two performance checks of calculation views find more cases, so files that have not changed can get new findings.
+
+### Added
+
+- **Rename Calculation Views:** Rename Symbol now works on a calculation view and changes its `id`, its file and the references in all other files.
+  - **References:** SQL and SQLScript, other calculation views, synonyms, roles, grants, analytic privileges, OData services and CDS. Names in strings wait for confirmation.
+  - **Generated objects:** the names of the objects that the view creates for its hierarchies and snapshots, such as `"CV_ORDERS/REGION/hier/REGION"`, change with it.
+  - **In the Explorer:** renaming the file does the same. When the file of an XS Classic view moves, the references get the new package. A view of an HDI container keeps its namespace. The setting `hanasql.sql.updateReferencesOnFileRename` covers this too.
+- **Columns of Calculation Views:** Find All References and Rename Symbol work on them, from the XML and from the files that read them.
+  - **Output column:** the formulas, filters, hierarchies and variables of the view change with it, and so do its readers in SQL, other calculation views, OData services and analytic privileges.
+  - **Column of a data source:** when you rename a column of a table or view, the calculation views that read it follow and keep their own output columns.
+  - **Column of a node:** can be renamed on its own, within the file.
+- **CDS Associations, Structures and Generated Columns:**
+  - **New rename targets:** associations, structures and the elements of structured types, from the definition or from any step of a path such as `customer.region.name`.
+  - **Generated columns:** a column such as `"customer.id"` changes in all files when you rename the association or the key of its target. Before, it kept the old name.
+- **Analytic Privileges:** Find All References and Rename Symbol read the views that XS Classic `.analyticprivilege` files name. In these files and in `.hdbanalyticprivilege` files they also read the attributes and the SQL conditions. Go to Definition, hover and completion work on the view names of the classic files.
+- **Flowgraphs:** Find All References, Rename Symbol, Go to Definition, hover and completion work on the tables, views and procedures that `.hdbflowgraph` files name. A warning lists the flowgraphs that still have the old name in a place that the rename does not change. Columns in flowgraphs are not covered.
+- **Where a Column Is Used:** in the calculation view graph, **Used by** highlights the columns that are made from the selected one, up to the output of the view. The panel lists them step by step, counts the output columns and shows the filters, joins and restrictions that use the column. A column of a data source now has a lineage as well.
+- **Lock the Calculation View Graph:** the lock in the title bar of the graph, or **SAP HANA: Lock or Unlock Calculation View Graph**, keeps it on its file. The command on another view then opens a second graph, for example to compare the two.
+
+### Changed
+
+- **The Graph Follows the Editor:** one calculation view graph now shows the calculation view that you are editing, instead of one graph for each file. Lock it to keep it on one file.
+- **Column Engine Filters (`HANA-PERF-108`):** a node whose filter is written in the column engine language is now reported too.
+- **Filters Above Window Functions (`HANA-PERF-106`):** a window function node that blocks a filter above it is now reported too.
+
+### Fixed
+
+- **Synonyms Named Like Their Target:** when a synonym has the name of its table, as when one HDI container reads a table of another, the table could stay hidden behind it. Go to Definition did not find its columns, a rename missed their readers, and the column checks of calculation views and OData services did not reach the table.
+- **Rename in CDS Models:**
+  - **Views with several queries:** in a view with `union` or a subquery, a rename could change the wrong query. Each query is now read with its own sources.
+  - **Views with a `mixin`:** a renamed element gets an alias there, so the view keeps its column. `$projection.<element>` changes with the column of the view.
+  - **Places that kept the old name:** `partition by`, the `elementNames` of `@Catalog.index`, calculated elements and `series` clauses.
+  - **View parameters:** a parameter such as `:status` is no longer renamed with an element of the same name.
+- **Indexes of Series Entities:** the unique indexes in a `technical configuration` after a `series` clause are now read.
+- **Anonymization Nodes:** the calculation view graph now labels them, and `HANA-LINT-103` checks that such a node has exactly one input.
+- **Deleted Files:** a file that was changed and then deleted could come back into the workspace index for a moment, so that Rename Symbol refused a name that was free.
+
 ## [0.41.0] - 2026-12-23
 
 A calculation view now opens as a graph beside its XML, with the contents of each node and the path of every column down to its data source. Queries on calculation views get column types and completion of input parameters. A new command creates HDI and XS Classic artifacts from templates, references follow a file that you rename or move in the Explorer, and the database diagram can show procedures, functions and libraries. New checks cover the columns of calculation views and OData services and the build plug-ins of HDI files, so files that have not changed can get new errors and warnings.
