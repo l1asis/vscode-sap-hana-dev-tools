@@ -14,15 +14,40 @@
 
 | Extension | Runtime | Repository / HDI Plugin | Minimum HANA Version | Dual-Mode Disambiguation |
 | :--- | :--- | :--- | :--- | :--- |
-| `.hdbtable` | `[XSC]` | `_SYS_REPO` HDBTable (`hdbtable`) | HANA 1.0 SPS 04+ | Classic KV when first non-comment tokens match `ident ('.' ident)* '='`; otherwise `[HDI]` SQL DDL (`com.sap.hana.di.table`). |
-| `.hdbstructure` | `[XSC]` | `_SYS_REPO` HDBStructure | HANA 1.0 SPS 04+ | Classic KV (`table.*` subset); replaced by `.hdbtabletype` in `[HDI]`. |
-| `.hdbview` | `[XSC]` | `_SYS_REPO` HDBView | HANA 1.0 SPS 04+ | Classic KV when first non-comment tokens match `ident ('.' ident)* '='`; otherwise `[HDI]` SQL DDL (`com.sap.hana.di.view`). |
-| `.hdbsequence` | `[XSC]` | `_SYS_REPO` HDBSequence | HANA 1.0 SPS 04+ | Classic KV when first non-comment tokens match `ident ('.' ident)* '='`; otherwise `[HDI]` SQL DDL (`com.sap.hana.di.sequence`). |
+| `.hdbtable` | `[XSC]` | `_SYS_REPO` HDBTable (`hdbtable`) | HANA 1.0 SPS 04+ | Classic KV by its content (§1.1); otherwise `[HDI]` SQL DDL (`com.sap.hana.di.table`). |
+| `.hdbstructure` | `[XSC]` | `_SYS_REPO` HDBStructure | HANA 1.0 SPS 04+ | Classic KV (`table.*` subset) by its content (§1.1); replaced by `.hdbtabletype` in `[HDI]`. |
+| `.hdbview` | `[XSC]` | `_SYS_REPO` HDBView | HANA 1.0 SPS 04+ | Classic KV by its content (§1.1); otherwise `[HDI]` SQL DDL (`com.sap.hana.di.view`). |
+| `.hdbsequence` | `[XSC]` | `_SYS_REPO` HDBSequence | HANA 1.0 SPS 04+ | Classic KV by its content (§1.1); otherwise `[HDI]` SQL DDL (`com.sap.hana.di.sequence`). |
 | `.hdbschema` | `[XSC]` | `_SYS_REPO` HDBSchema | HANA 1.0 SPS 04+ | Always Classic KV (`schema_name = "...";`). |
 | `.hdbti` | `[XSC]` | `_SYS_REPO` Table Import | HANA 1.0 SPS 05+ | Always Classic KV (`import = [ { ... } ];`); replaced by `.hdbtabledata` in `[HDI]`. |
 | `.xshttpdest` | `[XSC]` | `_SYS_REPO` HTTP Destination | HANA 1.0 SPS 05+ | Always Classic KV (`host = "...";`, `port = 80;`, `authType = none;`). |
 | `.hdbtid` | `[XSC]` | `_SYS_REPO` Legacy Table Import Data | HANA 1.0 SPS 04–05 | Always Classic KV (`import = [ { ... } ];`); deprecated predecessor to `.hdbti`. |
 | `.hdbtim` | `[XSC]` | `_SYS_REPO` Legacy Table Import Map | HANA 1.0 SPS 04–05 | Always Classic KV (`import = [ { ... } ];`); deprecated predecessor to `.hdbti`. |
+
+### 1.1 Key-Value or SQL
+
+`.hdbtable`, `.hdbstructure`, `.hdbview` and `.hdbsequence` hold either form. `isKeyValueArtifact(languageId, text)` (`src/formatter/detect.ts`) decides it from the text, for the formatter, the workspace index and the analysis alike. It is `true` for the suffixes that are always key-value and `false` for every other language.
+
+Comments (`//`, `--`, `/* */`) and white space do not count. The file is key-value when one of these holds:
+
+1. **First assignment:** it starts with `KeyPath "="` (§2.2).
+2. **Broken first assignment, by its key:** it starts with `table` and a `.`, or with a key of §3.2 or §3.3 in its letter case. `minvalue` and `maxvalue` do not count here, since they are words of the SQL statement too.
+3. **Broken first assignment, by a later one:** an assignment of a Classic key follows, before any `(`. A Classic key is `table.<name>` or a key of §3.2 or §3.3. The token before the assignment ends a value or a statement (a string, a number, `true`, `false`, `]`, `}`, `;`), or the text before it is only a key that is being typed.
+
+Every other file is SQL. A DDL statement with a mistake stays SQL: the columns of a table stand after a `(`, and the word before a comparison in a query is no value (`WHERE public = 1`, `AND schema = 'S'`).
+
+| Text | Read as | Rule |
+| :--- | :--- | :--- |
+| `table.schemaName = "S";` | key-value | 1 |
+| `table.schemaName "S";` | key-value | 2 |
+| `public false;` | key-value | 2 |
+| `shema "S";` ⏎ `query = "SELECT 1 FROM DUMMY";` | key-value | 3 |
+| `= "S";` ⏎ `table.columns = [];` | key-value | 3 |
+| `que` ⏎ `schema = "S";` | key-value | 3 |
+| `VIWE "V" AS SELECT id FROM t WHERE public = 1` | SQL | |
+| `COLUM TABLE "T" (schema INT DEFAULT 1)` | SQL | |
+
+Range formatting is off for a key-value file.
 
 ---
 
@@ -48,7 +73,8 @@ interface KvAssignment {
   value: KvValue;
   hasSemi: boolean;             // tolerated if omitted on input, normalized to ';'
   leadingComments: KvTrivia[];
-  trailingComment?: KvComment;
+  valueComments: KvComment[];   // between the key and the value (§4 rule 5)
+  trailingComments: KvComment[];
 }
 
 type KvValue =
@@ -58,6 +84,7 @@ type KvValue =
   | { kind: 'array'; items: KvArrayItem[]; unclosed: boolean }
   | { kind: 'struct'; fields: KvStructMember[]; unclosed: boolean }
   | { kind: 'pair'; key: KvValue; value: KvValue } // .hdbti keys: "COL" : "VAL"
+  | { kind: 'raw'; text: string }     // a `hanasql-format off` region in place of a value
   | { kind: 'rawExpr'; text: string; fields?: true }; // malformed fallback; `fields`: struct fields without their `{` (§2.3)
 ```
 
@@ -95,6 +122,10 @@ An assignment (`KeyPath "="`) is no element of a list. While a file is being typ
 - **Missing `]`:** otherwise the list ends before the assignment, with `unclosed = true`. The assignment, with the comments above it, belongs to what holds the list: the document, or the struct around it.
 
 Every step of the parser reads at least one token or ends the list, so that it ends for every text.
+
+### 2.4 Text That Is No Assignment
+
+Text that does not start an assignment (`table.schemaName "S";`, `table.columns [ ... ];`) keeps its characters, at the top level and in a struct. It goes up to its `;` with the comments on the line of that `;`, or to the next assignment. A list or struct in it that has its closing bracket is one piece: the assignments inside it do not end the text.
 
 ---
 
@@ -181,7 +212,13 @@ Every step of the parser reads at least one token or ends the list, so that it e
      - The fields of a struct without its `{` (§2.3) keep their text and start on a new line at `+1` indent.
      - `.hdbti` `import` struct blocks always expand multi-line (fields at `+2` indent) for readability.
 5. **Comment Preservation & Pragmas:**
-   - Preserve `//` line comments and `/* ... */` block comments in their relative positions (leading comments before assignments/array items/struct fields, inline trailing comments on the same line).
+   - No comment is lost, wherever it stands. `//` line comments and `/* ... */` block comments keep their relative positions: leading comments before assignments, array items and struct fields, trailing comments on the same line.
+   - **Between `=` and the value:** the comment stays there, on the line of the `=`. After a `//` comment the value starts a new line: `[` and `{` at the indent of the key, any other value at `+1` indent. A struct with such a `//` comment expands, one with a `/* ... */` comment on one line can stay single-line.
+   - **In a key, or between the key and its `=`:** the comment goes behind the `=`.
+   - **Between a value and its `;` or `,`:** the comment goes behind the `;` or `,`. One that starts a line stays on a line of its own there.
+   - **Around the `:` of a pair:** the comment goes behind the pair.
+   - **Before a `,` that follows no value:** the `,` is dropped, and the comment stays in the list.
+   - **Without a value** (`key = // note` ⏎ `;`): the comment goes behind the `;`.
    - Regions enclosed by `// hanasql-format off`, `-- hanasql-format off`, or `/* hanasql-format off` through the matching `hanasql-format on` pragma are emitted verbatim.
 6. **Embedded SQL Formatting (`query = "..."` and `reset_by = "..."`):**
    - Unescape the string literal (`\"` $\rightarrow$ `"`, `\\` $\rightarrow$ `\`, `\n` $\rightarrow$ newline, `\r` $\rightarrow$ CR, `\t` $\rightarrow$ tab).
@@ -240,6 +277,44 @@ query = "
     FROM \"MYSCHEMA\".\"ORDERS\" AS O
 ";
 depends_on = ["pkg::ORDERS", "pkg::V1"];
+```
+
+### Comments Between `=` and the Value
+
+Input:
+```text
+table.columns = // the columns
+[
+  {name = /* the key */ "ORDER_ID"; sqlType = INTEGER;}
+];
+table.description = // shown in the catalog
+"Orders";
+```
+
+Output:
+```text
+table.columns = // the columns
+[
+    { name = /* the key */ "ORDER_ID"; sqlType = INTEGER; }
+];
+table.description = // shown in the catalog
+    "Orders";
+```
+
+### Broken First Assignment
+
+Input (the first assignment lacks its `=`):
+```text
+table.schemaName "S"; // the schema
+table.columns=[{name="ORDER_ID";sqlType=INTEGER;}];
+```
+
+Output (the broken assignment keeps its characters):
+```text
+table.schemaName "S"; // the schema
+table.columns = [
+    { name = "ORDER_ID"; sqlType = INTEGER; }
+];
 ```
 
 ### List That Is Being Typed

@@ -70,7 +70,9 @@
 | `defaultValue = <val>;` | `DEFAULT <literal>` | String literals `'...'`; unquoted keywords (`CURRENT_TIMESTAMP`, integers, booleans) kept unquoted unless string-typed. |
 | `comment = "...";` | `COMMENT '...'` | Escapes internal `'`. |
 
-**Unreadable columns:** when `table.columns` has no `]`, or has an item that is no `{ ... }` with a `name`, the conversion would leave columns out. `HANA-MIG-001` then has no QuickFix, and the conversion command says that the output misses columns (`.hdbstructure` too).
+**Unreadable columns:** when `table.columns` has no `]`, or has an item that is no `{ ... }` with a `name`, the conversion would leave columns out. `HANA-MIG-001` and `HANA-MIG-006` then have no QuickFix, and the conversion command says that the output misses columns.
+
+**Unreadable assignments:** text that is no assignment, such as a key without its `=` (`classic-kv-formatting.md` §2.4), would be left out as well. `HANA-MIG-001`, `002`, `003` and `006` then have no QuickFix, and the conversion command says that the output misses a part of the file.
 
 #### HDI DDL -> Classic KV Reverse Mapping
 - Object name extracted from `<COLUMN|ROW> TABLE ["schema".]"name"` -> derives fallback identifier for `table.schemaName = "<TARGET_SCHEMA>";` (default `"MYSCHEMA"` unless workspace/file annotation provides it) and `table.tableType = COLUMNSTORE | ROWSTORE;`.
