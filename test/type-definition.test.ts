@@ -126,6 +126,14 @@ test('synonyms lead to their target, an unresolved one to itself', () => {
   assert.deepEqual(declared('sy_loop'), ['syn.hdbsynonym: "SY_LOOP"']);
 });
 
+test('a synonym with the name of its target leads to it alone', () => {
+  const index = new SchemaIndex();
+  add(index, 'a.hdbsynonym', '{ "app::tt_orders": { "target": { "object": "app::tt_orders" } } }');
+  add(index, 'tt.hdbtabletype', FILES['tt.hdbtabletype']);
+  add(index, 'z.hdbsynonym', '{ "app::tt_orders": { "target": { "object": "app::tt_orders" } } }');
+  assert.deepEqual(types('DO BEGIN DECLARE |x "app::tt_orders"; END;', index), TT);
+});
+
 test('CDS types, with and without a table type', () => {
   assert.deepEqual(declared('"app::m.Line"'), ['m.hdbcds: Line']);
   assert.deepEqual(declared('"app::m.Label"'), ['m.hdbcds: Label']);

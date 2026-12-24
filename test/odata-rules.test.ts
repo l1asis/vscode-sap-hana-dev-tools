@@ -125,6 +125,13 @@ test('HANA-LINT-701: the object of the name, by schema, file and synonym', () =>
   assert.deepEqual(found('"STEADY" keys ("A", "QTY");'), ['701 "QTY"']);
 });
 
+test('HANA-LINT-701: a synonym with the name of its table', () => {
+  const synonym = '{ "shop::ORDERS": { "target": { "object": "shop::ORDERS" } } }';
+  for (const files of [{ 'core/syn.hdbsynonym': synonym, ...FILES }, { ...FILES, 'web/syn.hdbsynonym': synonym }]) {
+    assert.deepEqual(found('"shop::ORDERS" keys ("QTY");', { schemaIndex: makeIndex(files), schemaIndexFile: FROM }), ['701 "QTY"']);
+  }
+});
+
 test('HANA-LINT-701: an object that is not certain, or whose columns are not, is not reported', () => {
   for (const name of ['"shop::NOPE"', '"OTHER"."classic::CLIENTS"', '"other/CLIENTS.hdbtable"', '"shop/ORDERS"', '"TWICE"', '"shop::PARTIAL"', '"shop::STAR"', '"shop::FAR"', '"SHAKY"', '"shop::CV"']) {
     assert.deepEqual(found(`${name} as "S" keys ("QTY"); association "A" principal "S"("QTY") multiplicity "1" dependent "S"("QTY") multiplicity "*" over ${name} principal ("QTY") dependent ("QTY");`), [], name);

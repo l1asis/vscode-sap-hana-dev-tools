@@ -143,6 +143,13 @@ test('HANA-LINT-108: synonyms, and the table of the workspace folder', () => {
   assert.deepEqual(analyze(reads('app::ORDERS', 'ORDER_ID'), { schemaIndexFile: `${OTHER}/db/CV.hdbcalculationview` }).map((d) => d.message), ['Table "app::ORDERS" has no column "ORDER_ID".']);
 });
 
+test('HANA-LINT-108: a synonym with the name of its table', () => {
+  const synonym = '{ "app::ORDERS": { "target": { "object": "app::ORDERS" } } }';
+  for (const files of [{ 'core/syn.hdbsynonym': synonym, ...FILES }, { ...FILES, 'web/syn.hdbsynonym': synonym }]) {
+    assert.deepEqual(analyze(reads('app::ORDERS', 'ORDER_ID GONE'), { schemaIndex: makeIndex(files) }).map((d) => d.message), ['Table "app::ORDERS" has no column "GONE".']);
+  }
+});
+
 test('HANA-LINT-108: silent when the object or its columns are not certain', () => {
   for (const name of [
     'app::NOWHERE',

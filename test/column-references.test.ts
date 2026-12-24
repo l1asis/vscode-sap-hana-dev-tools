@@ -5,6 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { COLUMN_MESSAGES } from '../src/sql/column-references';
+import { findWorkspaceDefinitions } from '../src/sql/workspace-intellisense';
 import { Workspace } from './helpers/column-workspace';
 
 const TABLE = 'COLUMN TABLE orders (id INTEGER, status NVARCHAR(10), PRIMARY KEY (id))';
@@ -725,4 +726,22 @@ test('columns: the header of a data file is read only for an import that maps by
   const other = new Workspace({ ...csv, 'src/items.hdbtable': ITEMS, 'src/load.hdbtabledata': tableData(byHeader('orders.csv').replace('ORDERS', 'ITEMS')) });
   assert.equal(other.rename(status, 'state').files['src/orders.csv'], undefined);
   assert.deepEqual(other.references('src/items.hdbtable: sta|tus'), ['src/items.hdbtable:1 status', 'src/orders.csv:1 STATUS']);
+});
+
+test('columns: a table with a synonym of the same name, in both orders of the files', () => {
+  const table = { 'user/t.hdbtable': 'COLUMN TABLE "User" ("Id" INTEGER, "Email" NVARCHAR(80))' };
+  const synonym = '{ "User": { "target": { "object": "User" } } }';
+  const procedure = { 'user/z.hdbprocedure': 'PROCEDURE "get" () LANGUAGE SQLSCRIPT AS\nBEGIN\n  SELECT "Email" FROM "User";\nEND;' };
+  for (const files of [
+    { 'core/s.hdbsynonym': synonym, ...table, ...procedure },
+    { ...table, ...procedure, 'web/s.hdbsynonym': synonym },
+  ]) {
+    const ws = new Workspace(files);
+    const { files: changed, confirm } = ws.rename('user/t.hdbtable: "Em|ail"', 'Mail');
+    assert.equal(changed['user/z.hdbprocedure'], procedure['user/z.hdbprocedure'].replace('Email', 'Mail'));
+    assert.deepEqual(confirm, ['user/z.hdbprocedure:3 Another object of the workspace has this name']);
+    assert.equal(ws.prepare('user/z.hdbprocedure: SELECT "Em|ail"'), 'Email');
+    const at = procedure['user/z.hdbprocedure'].indexOf('Email');
+    assert.deepEqual(findWorkspaceDefinitions(procedure['user/z.hdbprocedure'], at, ws.index).map((d) => d.file), ['mem://ws/user/t.hdbtable']);
+  }
 });
