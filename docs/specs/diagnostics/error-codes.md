@@ -13,7 +13,7 @@ SAP HANA reports each error with a number and a type name. This spec maps the SQ
 
 > Source: SAP HANA SQL Reference Guide for SAP HANA Platform (2.0 SPS 08), "SQL Error Codes"
 > Source: SAP HANA Cloud, SAP HANA Database SQL Reference Guide (QRC 3/2026), "SQL Error Codes"
-> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "Supported Error Codes"
+> Source: SAP HANA SQLScript Reference for SAP HANA Platform, "Supported Error Codes", "UDL Member Procedure Call Without SQLScript Artifacts" (1358)
 > Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "System Limitations"
 
 <!-- wording: facts -->
@@ -46,10 +46,10 @@ Each of the 145 codes of the classes `source` and `index` has one status:
 
 | Status | Meaning | Codes |
 | :--- | :--- | ---: |
-| `reported` | A rule reports the cases that the source shows. | 35 |
-| `partly` | A rule reports some forms; the row says which. | 27 |
-| `planned` | No rule yet; a planned check of §8 covers it. | 28 |
-| `by design` | Not reported on purpose; the row says why. An object that the workspace index does not hold may exist in the database (`workspace-index.md`, principle *Unknown stays silent*). | 34 |
+| `reported` | A rule reports the cases that the source shows. | 39 |
+| `partly` | A rule reports some forms; the row says which. | 28 |
+| `planned` | No rule yet; a planned check of §8 covers it. | 22 |
+| `by design` | Not reported on purpose; the row says why. An object that the workspace index does not hold may exist in the database (`workspace-index.md`, principle *Unknown stays silent*). | 35 |
 | `not planned` | Rare, or it needs facts that the extension does not have; the row says which. | 21 |
 
 ---
@@ -140,7 +140,7 @@ Every code of the scope that the Platform list has, the Cloud list has too, with
 | 443 | `ERR_SQL_INV_CALC_SCENARIO` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A calculation view name that the database does not have. | by design |  |
 | 445 | `ERR_SQL_INV_TRIGGER` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A trigger name that the database does not have. | by design |  |
 | 446 | `ERR_SQL_EXST_TRIGGER` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A trigger name that is already used. | not planned |  |
-| 451 | `ERR_SQL_NOT_ALLOWED_SUBJ_TAB_ACCESS_TRIGGER` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A trigger body that changes the trigger's subject table. | planned |  |
+| 451 | `ERR_SQL_NOT_ALLOWED_SUBJ_TAB_ACCESS_TRIGGER` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A trigger body that changes the trigger's subject table. Not reported: a target with a schema where the subject has none, or the reverse. | reported | `HANA-SYN-029` |
 | 454 | `WRN_SQL_WRONG_HINT_SYNTAX` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A hint that is not written correctly. The hint catalog lists the documented hints only. | by design |  |
 | 455 | `ERR_SQL_READ_ONLY_SESSION_VARIABLE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | `SET` of a predefined session variable that cannot be set. | not planned |  |
 | 457 | `ERR_SQL_DPLC_CONSTRAINT` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A constraint name given twice. The constraints of other tables are not compared. | partly | `HANA-LINT-418` |
@@ -155,11 +155,11 @@ Every code of the scope that the Platform list has, the Cloud list has too, with
 | 724 | `ERR_SQL_INV_LIBRARY` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A library name that the database does not have. | by design |  |
 | 1281 | `ERR_SQLSCRIPT_WRONG_PARAMS` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A call with the wrong number or types of arguments. | reported | `HANA-LINT-410`, `HANA-LINT-416` |
 | 1282 | `ERR_SQLSCRIPT_OUT_PARAM_VAR` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | A value instead of a variable for an output parameter. | reported | `HANA-LINT-410` |
-| 1283 | `ERR_SQLSCRIPT_OUT_PARAM_DEFAULT` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A default value for an `OUT` or `INOUT` parameter (`DEFAULT EMPTY` of a table is allowed). | planned |  |
+| 1283 | `ERR_SQLSCRIPT_OUT_PARAM_DEFAULT` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A default value for an `OUT` or `INOUT` parameter (`DEFAULT EMPTY` of an `OUT` table is allowed). | reported | `HANA-SYN-028` |
 | 1284 | `ERR_SQLSCRIPT_DUP_PARAMETERS` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A parameter name given twice. | reported | `HANA-LINT-404` |
 | 1285 | `ERR_SQLSCRIPT_DUP_DECL` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A name declared twice. | reported | `HANA-LINT-404` |
 | 1286 | `ERR_SQLSCRIPT_CURSOR_SELECT_STMT` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A cursor whose statement is no query. Reported where the query does not parse. | partly | `HANA-SYN-025`, `HANA-SYN-042` |
-| 1287 | `ERR_SQLSCRIPT_ID_NOT_DECLARED` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A name that is not declared. Reported for assignments and conditions; planned for reads. | partly | `HANA-LINT-405`, `HANA-LINT-406` |
+| 1287 | `ERR_SQLSCRIPT_ID_NOT_DECLARED` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A name that is not declared. Reported for assignments, reads and conditions. Not reported: a bare name inside SQL, which may be a column. | reported | `HANA-LINT-405`, `HANA-LINT-406` |
 | 1288 | `ERR_SQLSCRIPT_NOT_ASSIGN_TARGET` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An expression as the target of an assignment. | partly | `HANA-SYN-042` |
 | 1290 | `ERR_SQLSCRIPT_LHS_CANNOT_ASSIGNED` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An expression as the left side of an assignment. | partly | `HANA-SYN-042` |
 | 1291 | `ERR_SQLSCRIPT_EXPR_WRONG_TYPE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An expression of the wrong type. | reported | `HANA-LINT-407`, `HANA-LINT-408`, `HANA-LINT-411` |
@@ -200,14 +200,14 @@ Every code of the scope that the Platform list has, the Cloud list has too, with
 | 1338 | `ERR_SQLSCRIPT_CE_CONVERSION_CUSTOM_TAB_MISSING` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An error in a call of a `CE_*` operator. The operators are deprecated, and the rule reports every call. | by design | `HANA-PERF-001` |
 | 1342 | `ERR_SQLSCRIPT_CE_CALC_ATTRIBUTE_AND_ALIAS_ARE_SAME` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An error in a call of a `CE_*` operator. The operators are deprecated, and the rule reports every call. | by design | `HANA-PERF-001` |
 | 1344 | `ERR_SQLSCRIPT_NOT_ALLOWED_DYNAMIC_SQL` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | Dynamic SQL or DDL where the routine kind or block does not allow it. | reported | `HANA-SYN-029` |
-| 1345 | `ERR_SQLSCRIPT_NOT_ALLOWED_CONCURRENT_WRITES` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | Two statements of a parallel block that write one table. | planned |  |
-| 1346 | `ERR_SQLSCRIPT_NOT_ALLOWED_CONCURRENT_READ_AND_WRITE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A parallel block that reads and writes one table. | planned |  |
-| 1349 | `ERR_SQLSCRIPT_INITIAL_ASSIGNMENT_REQUIRED_FOR_CONSTANT_TABLE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A constant table variable declared without a value. | planned |  |
+| 1345 | `ERR_SQLSCRIPT_NOT_ALLOWED_CONCURRENT_WRITES` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | Two statements of a parallel block that write one table. Not reported: the tables that a called procedure writes. | partly | `HANA-SYN-029` |
+| 1346 | `ERR_SQLSCRIPT_NOT_ALLOWED_CONCURRENT_READ_AND_WRITE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A parallel block that reads and writes one table. Not reported: the tables that a called procedure or function uses. | partly | `HANA-SYN-029` |
+| 1349 | `ERR_SQLSCRIPT_INITIAL_ASSIGNMENT_REQUIRED_FOR_CONSTANT_TABLE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A constant table variable declared without a value. | reported | `HANA-SYN-028` |
 | 1350 | `ERR_SQLSCRIPT_NOT_ALLOWED_NON_DETERMINISTIC_FEATURE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A non-deterministic function in a deterministic routine. | reported | `HANA-SYN-029` |
 | 1353 | `ERR_SQLSCRIPT_NOT_NULL_COLUMN_IGNORED` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | `NOT NULL` in a table type of SQLScript. Whether SAP HANA ignores it depends on a configuration parameter and a session variable. | not planned |  |
 | 1354 | `ERR_SQLSCRIPT_CURSOR_NOT_OPENED` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | `FETCH` from a cursor that is not open. | planned |  |
 | 1357 | `ERR_SQLSCRIPT_CE_TYPE_MISMATCH` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An error in a call of a `CE_*` operator. The operators are deprecated, and the rule reports every call. | by design | `HANA-PERF-001` |
-| 1358 | `ERR_SQLSCRIPT_LIB_WITHOUT_USING` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A library member used without `USING` of its library. | planned |  |
+| 1358 | `ERR_SQLSCRIPT_LIB_WITHOUT_USING` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A library member used without `USING` of its library. The guides call members this way, by the name of the library (`lib:proc(...)`): without `USING`, SAP HANA looks for the library in the default schema. | by design |  |
 | 1361 | `ERR_SQLSCRIPT_INVALID_PRAGMA` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A pragma that does not exist. | reported | `HANA-SYN-005` |
 
 ---
@@ -248,7 +248,6 @@ Each check covers the `planned` codes of §5 that it names. Its rules are specif
 | Foreign keys against the referenced table: its primary or unique keys, the number of columns | 365, 366, 367 | index |
 | Objects that the workspace defines twice, and columns added that a table has | 288, 308, 322, 324, 329, 330, 396, 651, 671 | index |
 | Cursors: `OPEN`, `FETCH` and `CLOSE` of a name that is no cursor, the number of `FETCH` variables, a cursor opened twice or fetched before it is opened | 1296, 1297, 1304, 1354 | source |
-| SQLScript routines: defaults of `OUT` and `INOUT` parameters, reads of undeclared names, parallel blocks that write a table twice or read and write it, constant table variables without a value, library members without `USING`, triggers that change their subject table | 451, 1283, 1287, 1345, 1346, 1349, 1358 | source |
 
 ---
 
