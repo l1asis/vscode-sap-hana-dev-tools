@@ -9,6 +9,7 @@ import { DocumentCache, defineSlot } from '../analyzer/document-cache';
 import { HDI_CONFIG_LANGUAGE } from '../analyzer/hdi-config';
 import { extractSchemaContent, INDEX_LANGUAGES, indexedByName } from '../analyzer/schema-extract';
 import { currentTargetPlatforms } from '../analyzer/platform-tracker';
+import { watchWorkspaceFiles } from '../analyzer/vscode-file-events';
 import type { SystemViewReader } from '../analyzer/query-columns';
 import { changedSignatureNames, SchemaIndex, SignatureChanges, type FileSchemaContent, type IndexedObject } from '../analyzer/schema-index';
 import { COMPLETENESS_NAME } from '../analyzer/tabledata';
@@ -171,7 +172,7 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
   let buildRun: Promise<void> | undefined;
   /** Ends when the files renamed or deleted in VS Code so far are read or removed. */
   let movesRead: Promise<void> = Promise.resolve();
-  let watcher: vscode.FileSystemWatcher | undefined;
+  let watcher: vscode.Disposable | undefined;
   /** When the watcher was created: a change since then may have no event (§4.2). */
   let watchedSince = 0;
   /** The walks still to come for the changes the watcher missed. */
@@ -495,7 +496,6 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
 
   const startWatcher = (): void => {
     if (watcher) return;
-    watcher = vscode.workspace.createFileSystemWatcher('**/*');
     // VS Code may report its changes only a moment later
     watchedSince = Date.now();
     checkTimers = WATCHER_CHECK_DELAYS_MS.map((ms) => setTimeout(requestCheck, ms));
@@ -513,14 +513,13 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
       else if (placeOf(uri)) schedule(key, () => void readFolder(uri));
     };
     watcherEvents = { created, changed };
-    watcher.onDidCreate((uri) => {
-      if (!watcherEventsDropped) created(uri);
-    });
-    watcher.onDidChange((uri) => {
-      if (!watcherEventsDropped) changed(uri);
-    });
-    watcher.onDidDelete((uri) => {
-      if (!watcherEventsDropped) void readDeleted(uri);
+    const unlessDropped = (handler: (uri: vscode.Uri) => void) => (uri: vscode.Uri): void => {
+      if (!watcherEventsDropped) handler(uri);
+    };
+    watcher = watchWorkspaceFiles({
+      created: unlessDropped(created),
+      changed: unlessDropped(changed),
+      deleted: unlessDropped((uri) => void readDeleted(uri)),
     });
   };
 
