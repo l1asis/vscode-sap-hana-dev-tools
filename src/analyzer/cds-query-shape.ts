@@ -39,6 +39,82 @@ export function cdsViewQuery(
   return branches.length > 0 ? { branches } : null;
 }
 
+/** A source of a {@link CdsSelect}. */
+export interface CdsSelectSource {
+  /** Its alias, else its last step. */
+  readonly name: string;
+  /** The whole path, with the steps through associations: `shop::m.Order.customer`. */
+  readonly ref: ObjectReference;
+  readonly start: number;
+}
+
+/** One `select` of a CDS view, also below another one, with offsets into the text. */
+export interface CdsSelect {
+  readonly start: number;
+  readonly end: number;
+  readonly sources: readonly CdsSelectSource[];
+  /** The braces of the select list. */
+  readonly list?: { readonly start: number; readonly end: number };
+  /** The place in the result of the `select` around it. */
+  readonly parent?: number;
+}
+
+/** Every `select` in `[a, b)`, one around another first. `reference` gives the catalog name of a path after `from` or `join`. */
+export function cdsSelects(toks: readonly CdsToken[], a: number, b: number, reference: (path: Pick<CdsPath, 'namespace' | 'steps'>) => ObjectReference): CdsSelect[] {
+  const out: CdsSelect[] = [];
+  const read = (from: number, end: number, parent?: number): void => {
+    for (let i = from; i < end; i++) {
+      if (lower(toks[i]) !== 'select') continue;
+      const at = out.length;
+      const sources: CdsSelectSource[] = [];
+      let list: CdsSelect['list'];
+      let expect = false;
+      out.push({ start: toks[i].start, end: toks[i].end, sources });
+      let k = i + 1;
+      while (k < end && toks[k].text !== ';' && !isSetOperator(toks[k])) {
+        const t = toks[k];
+        // a group of joins starts inside
+        if (t.text === '(' && expect) k++;
+        else if (t.text === '(' || t.text === '[' || t.text === '{') {
+          const close = Math.min(cdsClose(toks, k), end);
+          if (t.text === '{' && !list && lower(toks[k - 1]) !== 'mixin') list = { start: t.start, end: toks[close]?.end ?? t.end };
+          read(k + 1, close, at);
+          expect = false;
+          k = close + 1;
+        } else if (expect) {
+          expect = false;
+          const path = cdsPath(toks, k);
+          if (!path) {
+            k++;
+            continue;
+          }
+          const steps = [...path.steps];
+          k = path.next;
+          // `V(PAR1: 1)`, `Order[no > 1].customer`
+          for (;;) {
+            while (toks[k]?.text === '(' || toks[k]?.text === '[') k = cdsClose(toks, k) + 1;
+            const more = toks[k]?.text === '.' && isCdsName(toks[k + 1]) ? cdsPath(toks, k + 1) : null;
+            if (!more) break;
+            steps.push(...more.steps);
+            k = more.next;
+          }
+          const alias = lower(toks[k]) === 'as' && isCdsName(toks[k + 1]) ? cdsName(toks[k + 1]) : undefined;
+          sources.push({ name: alias ?? steps[steps.length - 1], ref: reference({ ...(path.namespace !== undefined ? { namespace: path.namespace } : {}), steps }), start: path.start });
+        } else {
+          const w = lower(t);
+          if (w === 'from' || w === 'join') expect = true;
+          k++;
+        }
+      }
+      const last = toks[Math.min(k, end) - 1];
+      out[at] = { start: toks[i].start, end: last.end, sources, ...(list ? { list } : {}), ...(parent !== undefined ? { parent } : {}) };
+      i = k - 1;
+    }
+  };
+  read(a, b);
+  return out;
+}
+
 /** The `select` whose next token is `i`, up to the set operator after it. */
 function cdsSelect(
   toks: readonly CdsToken[],

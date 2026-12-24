@@ -205,6 +205,13 @@ test('extract: CDS contexts, entities, views, @Schema; virtual elements and asso
   assert.equal(objects[1].columnsComplete, false);
 });
 
+test('CDS: a technical configuration behind a series clause belongs to the entity', () => {
+  const text = 'entity Reading { key at : UTCTimestamp; code : Integer; } series ( period for series (at) ) technical configuration { unique index i on (code); };';
+  const [entity] = extract('hdbcds', text);
+  assert.deepEqual(entity.uniqueKeys, [['code']]);
+  assert.equal(text.slice(entity.start, entity.end).trimEnd().replace(/;$/, ''), text.slice(0, -1));
+});
+
 test('extract: CDS definitions with define and temporary', () => {
   const objects = extract(
     'hdbcds',

@@ -61,6 +61,13 @@ function prefixesOf(path: string): string[] {
   return out;
 }
 
+/** Per step of the name of a column, the elements that the step is the name of. */
+export type ColumnOrigins = readonly (readonly CdsElementPlace[])[];
+
+/** The steps of the element `name` of `definition`, in the inline structure `within` (with a `.`): `home.zip` names `home` and `home.zip`. */
+const ownSteps = (definition: CdsDefinition, name: string, within = ''): ColumnOrigins =>
+  name.split('.').map((_, i, steps) => [{ definition, element: within + steps.slice(0, i + 1).join('.') }]);
+
 export const isCdsType = (d: CdsDefinition): d is IndexedCdsType => !('kind' in d);
 const isType = isCdsType;
 
@@ -83,8 +90,8 @@ export class CdsTypeTable {
   private readonly expanded = new Map<IndexedObject, IndexedObject>();
   /** What {@link expand} gives -> the object as its file declares it. */
   private readonly declared = new Map<IndexedObject, IndexedObject>();
-  /** A column that this works out -> the elements that its last step is the name of: one per definition of the name. */
-  private readonly origins = new WeakMap<IndexedColumn, readonly CdsElementPlace[]>();
+  /** A column that this works out -> per step of its name, the elements that the step is the name of. */
+  private readonly origins = new WeakMap<IndexedColumn, ColumnOrigins>();
   /** The definition that is read leads to a cycle of types or associations. */
   private cyclic = false;
   /** The name of a type or entity -> the names of the types and objects with an element that names it. */
@@ -161,12 +168,11 @@ export class CdsTypeTable {
   }
 
   /**
-   * The elements whose name the last step of `column`, a column of what {@link expand} gives, takes on (§3.7 origin):
-   * several when several definitions of one name give the column. None for a column that an alias names, and for one of
-   * an object without elements that stand for others.
+   * Per step of the name of `column`, a column of the object `o` as {@link expand} gives it, the elements that the step is
+   * the name of (§3.7 origin): several when several definitions of one name give the column, none when an alias names it.
    */
-  originsOf(column: IndexedColumn): readonly CdsElementPlace[] {
-    return this.origins.get(column) ?? [];
+  originsOf(o: IndexedObject, column: IndexedColumn): ColumnOrigins {
+    return this.origins.get(column) ?? ownSteps(this.asDeclared(o), column.name);
   }
 
   /**
@@ -174,38 +180,34 @@ export class CdsTypeTable {
    * its target, one through an element of a structured type in the type. Of several definitions of one name the first.
    */
   elementAt(from: CdsDefinition, steps: readonly string[]): CdsElementPlace | undefined {
-    const place = this.walk(this.asDeclared(from), steps, 0);
-    return place?.element ? place : undefined;
+    return this.walk(this.asDeclared(from), steps, 0);
   }
 
-  /** The entity that the path `steps`, read from `from`, ends in: its last step is an association. */
-  targetAt(from: CdsDefinition, steps: readonly string[]): CdsDefinition | undefined {
-    const place = this.walk(this.asDeclared(from), steps, 0, true);
-    return place && !place.element ? place.definition : undefined;
-  }
-
-  /** The element that `type of` names in an element of `at`, or the type definition that a type name does (`element` `''`). */
-  typePlace(ref: CdsTypeReference, at: CdsDefinition): CdsElementPlace | undefined {
+  /** The definition that `ref` in an element of `at` names, and the steps of the element of `type of` in it. */
+  typePath(ref: CdsTypeReference, at: CdsDefinition): { readonly definition: CdsDefinition; readonly steps: readonly string[] } | undefined {
     const { element, found } = this.definedBy(ref);
     const [definition] = nearest(found, at);
-    if (!definition) return undefined;
-    return element === '' ? { definition, element } : this.walk(definition, element.split('.'), 0);
+    return definition && { definition, steps: element === '' ? [] : element.split('.') };
+  }
+
+  /** The types with the name of `type`, seen from the file `at`: those of this file, else of its workspace folder, else all. */
+  typesNamedLike(type: IndexedCdsType, at: { readonly file: string; readonly root: string }): readonly IndexedCdsType[] {
+    return nearest((this.definitions.get(type.name) ?? []).filter((d) => isType(d) && d.namespace === type.namespace), at).filter(isType);
   }
 
   private asDeclared(d: CdsDefinition): CdsDefinition {
     return isType(d) ? d : (this.declared.get(d) ?? d);
   }
 
-  /** The place of `steps` in `d`; with `through`, the target of an association that they end in (`element` `''`). */
-  private walk(d: CdsDefinition, steps: readonly string[], depth: number, through = false): CdsElementPlace | undefined {
-    // a cycle of derived types or of `type of`
-    if (depth > MAX_STEPS) return undefined;
-    if (steps.length === 0) return { definition: d, element: '' };
+  /** The place of `steps` in `d`; `undefined` without steps. */
+  private walk(d: CdsDefinition, steps: readonly string[], depth: number): CdsElementPlace | undefined {
+    // more is a cycle of derived types or of `type of`
+    if (depth > MAX_STEPS || steps.length === 0) return undefined;
     const inType = (ref: CdsTypeReference | undefined, rest: readonly string[]): CdsElementPlace | undefined => {
       if (!ref) return undefined;
       const { element, found } = this.definedBy(ref);
       const [next] = nearest(found, d);
-      return next && this.walk(next, [...(element ? element.split('.') : []), ...rest], depth + 1, through);
+      return next && this.walk(next, [...(element ? element.split('.') : []), ...rest], depth + 1);
     };
     if (isType(d) && d.derived) return inType(d.derived.typeRef, steps);
     for (let n = 1; n <= steps.length; n++) {
@@ -214,10 +216,13 @@ export class CdsTypeTable {
       const c = d.columns?.find((x) => x.name === element);
       const unmanaged = isType(d) ? undefined : d.relations?.find((r) => r.kind === 'unmanaged-association' && r.name === element);
       const target = c?.association?.target ?? unmanaged?.target.name;
-      if (rest.length === 0 && (c || unmanaged) && !(through && target !== undefined)) return { definition: d, element };
+      if (rest.length === 0) {
+        // an inline structure has no entry of its own
+        return c || unmanaged || d.columns?.some((x) => x.name.startsWith(`${element}.`)) ? { definition: d, element } : undefined;
+      }
       if (target !== undefined) {
         const [entity] = nearest(this.entitiesOf(target), d);
-        return entity && this.walk(entity, rest, depth + 1, through);
+        return entity && this.walk(entity, rest, depth + 1);
       }
       if (c) return inType(c.typeRef, rest);
     }
@@ -252,11 +257,10 @@ export class CdsTypeTable {
     return JSON.stringify(objects.map((o) => [o.columns?.map((c) => [c.name, c.type, c.sqlType ?? null]), o.columnsComplete, o.columnsOrdered]));
   }
 
-  /** `{ ...from, ...fields }`, a column of the same origin as `from`. */
-  private derived(from: IndexedColumn, fields: Partial<IndexedColumn>): IndexedColumn {
+  /** `{ ...from, ...fields }` with the origins `origins` gives from those of `from`. */
+  private derived(from: IndexedColumn, fields: Partial<IndexedColumn>, origins: (of: ColumnOrigins) => ColumnOrigins): IndexedColumn {
     const out = { ...from, ...fields };
-    const origins = this.origins.get(from);
-    if (origins) this.origins.set(out, origins);
+    this.origins.set(out, origins(this.origins.get(from) ?? from.name.split('.').map(() => [])));
     return out;
   }
 
@@ -264,7 +268,7 @@ export class CdsTypeTable {
   private columnsOf(list: readonly IndexedColumn[], at: Definition, within = ''): ColumnList {
     const columns: IndexedColumn[] = [];
     const own = (c: IndexedColumn, column: IndexedColumn): void => {
-      this.origins.set(column, [{ definition: at, element: within + c.name }]);
+      this.origins.set(column, ownSteps(at, c.name, within));
       columns.push(column);
     };
     let complete = true;
@@ -280,7 +284,7 @@ export class CdsTypeTable {
           continue;
         }
         for (const n of key.columns) {
-          columns.push(this.derived(n, { name: `${c.name}.${n.name}`, key: c.key, notNull: c.notNull, nameStart: c.nameStart, nameEnd: c.nameEnd }));
+          columns.push(this.derived(n, { name: `${c.name}.${n.name}`, key: c.key, notNull: c.notNull, nameStart: c.nameStart, nameEnd: c.nameEnd }, (of) => [...ownSteps(at, c.name, within), ...of]));
         }
         continue;
       }
@@ -291,7 +295,7 @@ export class CdsTypeTable {
         if (!type.complete) complete = false;
         if (!type.ordered) ordered = false;
         for (const n of type.columns) {
-          columns.push(this.derived(n, { name: `${c.name}.${n.name}`, key: c.key, notNull: c.notNull || n.notNull, nameStart: c.nameStart, nameEnd: c.nameEnd }));
+          columns.push(this.derived(n, { name: `${c.name}.${n.name}`, key: c.key, notNull: c.notNull || n.notNull, nameStart: c.nameStart, nameEnd: c.nameEnd }, (of) => [...ownSteps(at, c.name, within), ...of]));
         }
       }
     }
@@ -332,7 +336,7 @@ export class CdsTypeTable {
       const known = d.columns?.find((c) => c.name === path && !c.association);
       if (element?.kind === 'structure') {
         if (!element.complete) complete = false;
-        columns.push(...element.columns.map((c) => this.derived(c, { name: `${as}.${c.name}` })));
+        columns.push(...element.columns.map((c) => this.derived(c, { name: `${as}.${c.name}` }, (of) => [[], ...of])));
       } else if (as !== undefined && (element || known)) {
         columns.push({ name: as, type: element?.type ?? known!.type, key: false, notNull: false, ...(element ? { sqlType: element.sqlType } : {}) });
       } else complete = false;
@@ -391,7 +395,7 @@ export class CdsTypeTable {
     if (type.kind !== 'structure') return undefined;
     const exact = type.columns.find((c) => c.name === path);
     if (exact) return exact.sqlType !== undefined ? { kind: 'column', type: exact.type, sqlType: exact.sqlType } : undefined;
-    const columns = type.columns.filter((c) => c.name.startsWith(`${path}.`)).map((c) => this.derived(c, { name: c.name.slice(path.length + 1) }));
+    const columns = type.columns.filter((c) => c.name.startsWith(`${path}.`)).map((c) => this.derived(c, { name: c.name.slice(path.length + 1) }, (of) => of.slice(path.split('.').length)));
     return columns.length > 0 ? { ...type, columns } : undefined;
   }
 
@@ -421,14 +425,13 @@ export class CdsTypeTable {
 
   /** `c` with the origins of `other`, the same column of another definition of the name, added. */
   private withOrigins(c: IndexedColumn, other: IndexedColumn): IndexedColumn {
-    const out = { ...c };
-    this.origins.set(out, [...new Set([...this.originsOf(c), ...this.originsOf(other)])]);
-    return out;
+    const more = this.origins.get(other) ?? [];
+    return this.derived(c, {}, (of) => of.map((places, i) => [...new Set([...places, ...(more[i] ?? [])])]));
   }
 }
 
 /** Those of the definitions `found` in the file of `at`; without any, those in its workspace folder, then all. */
-function nearest(found: readonly Definition[], at: Definition): readonly Definition[] {
+function nearest(found: readonly Definition[], at: { readonly file: string; readonly root: string }): readonly Definition[] {
   return [found.filter((d) => d.file === at.file), found.filter((d) => d.root === at.root), found].find((l) => l.length > 0) ?? [];
 }
 

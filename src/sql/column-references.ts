@@ -4,7 +4,7 @@
  * each name in them refers to, and gives offsets, edits and messages. Pure: no `vscode` import.
  * Spec: docs/specs/diagnostics/sql-intellisense.md §8.10 (columns).
  */
-import { CDS_LANGUAGES, isCdsType } from '../analyzer/cds-columns';
+import { CDS_LANGUAGES } from '../analyzer/cds-columns';
 import { queryColumns } from '../analyzer/query-columns';
 import { extractSchemaContent } from '../analyzer/schema-extract';
 import { baseNameOf, CALCULATION_VIEW_LANGUAGES, MODELED_VIEWS, SchemaIndex, splitFullName, type IndexedObject } from '../analyzer/schema-index';
@@ -23,7 +23,7 @@ import {
   type NodeColumn,
 } from './calculationview-names';
 import { databaseObject } from './column-scope';
-import { columnNameAt, readColumnSites, type ColumnDefinitionSite, type ColumnSite, type ColumnSites } from './column-sites';
+import { cdsElementNameAt, columnNameAt, lastStepOf, objectOfDefinition, readColumnSites, type ColumnDefinitionSite, type ColumnSite, type ColumnSites } from './column-sites';
 import { SQL_INTELLISENSE_LANGUAGES } from './intellisense-core';
 import type { ObjectReferences, ReferenceLocation, RenameEdit, Verdict, WorkspaceRenameResult } from './object-references';
 import type { NewName, SiteEdit, SiteFile, SiteRange, WrittenName } from './object-sites';
@@ -77,6 +77,8 @@ export interface ColumnTarget {
   readonly exact: boolean;
   /** The cursor is on the `*` that gives a view the column. */
   readonly star?: true;
+  /** `column` is the path of an element in an inline structure of a CDS entity or type (`home.street`), of which the cursor is on the last step. */
+  readonly nested?: true;
 }
 
 /** A column of a node of a calculation view, which only its file reads (§8.10 columns of a node). */
@@ -160,22 +162,43 @@ interface Followed {
 
 /**
  * A column whose name a rename changes: the target's, or one that CDS generates from the renamed element, such as
- * `customer.id` from `id` (§8.10 columns that CDS generates).
+ * `customer.id` from `id` or from `customer` (§8.10 columns that CDS generates).
  */
 interface RenamedColumn {
   readonly column: string;
-  /** What stands in front of the renamed element: `customer.`; `''` for the target's own column. */
-  readonly prefix: string;
+  /** The steps of `column` that are the renamed element; absent for a target without steps. */
+  readonly steps?: readonly number[];
+  /** The target itself: its definition changes, too. */
+  readonly own?: true;
+  /** An association or a structure, which is no column: only CDS files name it. */
+  readonly cdsOnly?: true;
   /** The keys of the objects that have the column, and of the views that a `*` passes it to. */
   readonly keys: ReadonlySet<string>;
   readonly followed: ReadonlyMap<string, Followed>;
   readonly objects: readonly IndexedObject[];
-  /** The keys of the objects whose column another definition of the element's entity may give. */
+  /** The keys of the objects whose column another definition of the element's entity or type may give. */
   readonly several: ReadonlySet<string>;
 }
 
 /** The name that `c` gets when the renamed element is `next`. */
-const newNameOf = (c: RenamedColumn, next: NewName): NewName => (c.prefix ? { name: c.prefix + next.name } : next);
+const newNameOf = ({ column, steps }: RenamedColumn, next: NewName): NewName =>
+  steps
+    ? {
+        name: column
+          .split('.')
+          .map((s, i) => (steps.includes(i) ? next.name : s))
+          .join('.'),
+      }
+    : next;
+
+/**
+ * Whether the file names `c` by its name. An association or a structure is only named in CDS. There, each step of a path is
+ * read as the element that it names, so a generated column counts only for its last step.
+ */
+const namedIn = (file: SiteFile, { column, steps, own, cdsOnly }: RenamedColumn): boolean =>
+  CDS_LANGUAGES.has(file.languageId) ? !!own || !steps || steps.includes(column.split('.').length - 1) : !cdsOnly;
+
+const isElementOwner = (o: IndexedObject): boolean => CDS_LANGUAGES.has(o.language) && o.kind !== 'view';
 
 export class ColumnReferences {
   private readonly read = new Map<string, ColumnSites>();
@@ -260,26 +283,49 @@ export class ColumnReferences {
     }
     const name = columnNameAt(file, offset);
     if (name === undefined) return null;
+    return this.targetOf(file, offset, name) ?? this.nestedAt(file, offset, name);
+  }
+
+  /** The element of an inline structure that `offset` of a CDS file names: `last` is only the last step of its path. */
+  private nestedAt(file: SiteFile, offset: number, last: string): ColumnTarget | null {
+    if (!CDS_LANGUAGES.has(file.languageId)) return null;
+    const { built, declared } = this.objectsIn(file);
+    const name = cdsElementNameAt(file, offset, this.index, built, declared);
+    return name === undefined || name === last ? null : this.targetOf(file, offset, name, true);
+  }
+
+  /** The column `name` that the name at `offset` of `file` stands for, or `null`. */
+  private targetOf(file: SiteFile, offset: number, name: string, nested?: true): ColumnTarget | null {
     const { definitions, sites } = this.sitesOf(file, name);
     const definition = definitions.find((d) => !d.implied && !d.unwritten && covers(d.written, offset));
-    if (definition) return this.target(file, [definition.object], name, definition.written, definition.star);
+    if (definition) return this.target(file, [definition.object], name, definition.written, definition.star, nested);
     const site = sites.find((s) => !s.unwritten && covers(s.written, offset));
     if (!site) return null;
     // a hidden column of a calculation view is only in its file
     const own = new Set(definitions.map((d) => this.keyOf(d.object)));
-    const refs = sites.filter((s) => !s.unwritten && s.written.start === site.written.start).map((s) => s.ref);
-    const found = new Map(refs.flatMap((ref) => this.objects.objectsOf(ref, file.file)).map((o) => [this.keyOf(o), o]));
+    const same = sites.filter((s) => !s.unwritten && s.written.start === site.written.start);
+    const found = new Map(same.flatMap((s) => this.objectsAt(s, file)).map((o) => [this.keyOf(o), o]));
     const objects = [...found.values()].filter((o) => this.columnOf(o, name) || own.has(this.keyOf(o)));
-    return objects.length > 0 ? this.target(file, objects, name, site.written) : null;
+    return objects.length > 0 ? this.target(file, objects, name, site.written, undefined, nested) : null;
   }
 
-  private target(file: SiteFile, objects: readonly IndexedObject[], column: string, written: WrittenName, star?: true): ColumnTarget {
-    const range = star ? { start: written.start, end: written.end } : written.part(column.length);
-    return { type: 'column', objects, column, range, placeholder: file.text.slice(range.start, range.end), exact: written.exact, ...(star ? { star } : {}) };
+  /** The objects that `site` in `file` may name a column of. */
+  private objectsAt(site: ColumnSite, file: SiteFile): readonly IndexedObject[] {
+    return site.owners ?? this.objects.objectsOf(site.ref, file.file);
+  }
+
+  private target(file: SiteFile, objects: readonly IndexedObject[], column: string, written: WrittenName, star?: true, nested?: true): ColumnTarget {
+    const range = star ? { start: written.start, end: written.end } : written.part(nested ? lastStepOf(column).length : column.length);
+    return { type: 'column', objects, column, range, placeholder: file.text.slice(range.start, range.end), exact: written.exact, ...(star ? { star } : {}), ...(nested ? { nested } : {}) };
+  }
+
+  /** Whether `o` has the column `name`, or, as a CDS entity or type, the element. */
+  private columnOf(o: IndexedObject, name: string): boolean {
+    return this.columnNamed(o, name) || (isElementOwner(o) && !!this.index.cdsTypes().elementAt(o, name.split('.')));
   }
 
   /** The column `name` of `o` as the index gives it. */
-  private columnOf(o: IndexedObject, name: string): boolean {
+  private columnNamed(o: IndexedObject, name: string): boolean {
     const built = this.index.objectsOf(o.file).find((x) => this.keyOf(x) === this.keyOf(o)) ?? o;
     return !!(built.columns ?? this.index.resultOf(built)?.columns)?.some((c) => c.name === name);
   }
@@ -293,7 +339,7 @@ export class ColumnReferences {
     const modeled = CALCULATION_VIEW_LANGUAGES.has(object.language) ? undefined : MODELED_VIEWS.get(object.language);
     if (modeled) return COLUMN_MESSAGES.modeledView(modeled);
     if (target.star || this.fromStar(object, column)) return COLUMN_MESSAGES.star(column, object.path);
-    if (column.includes('.') && CDS_LANGUAGES.has(object.language)) return COLUMN_MESSAGES.structured(column);
+    if (column.includes('.') && !target.nested && CDS_LANGUAGES.has(object.language)) return COLUMN_MESSAGES.structured(column);
     return undefined;
   }
 
@@ -302,7 +348,7 @@ export class ColumnReferences {
   /** The names of which a file mentions one when it refers to the column; with `typed`, also the new name. */
   namesOf(target: ColumnTarget, typed?: string): string[] {
     const next = typed === undefined ? undefined : this.parse(target, typed);
-    return [target.column, ...(next && !('error' in next) ? [next.name] : [])];
+    return [target.nested ? lastStepOf(target.column) : target.column, ...(next && !('error' in next) ? [next.name] : [])];
   }
 
   filesOf(target: ColumnTarget): string[] {
@@ -333,29 +379,37 @@ export class ColumnReferences {
     let out = this.renamed.get(target);
     if (out) return out;
     const { objects, column } = target;
-    const generated = new Map<string, { objects: IndexedObject[]; several: Set<string> }>();
-    const entities = new Set(objects.filter((o) => CDS_LANGUAGES.has(o.language) && o.kind === 'table').map((o) => this.keyOf(o)));
-    if (entities.size > 0) {
+    const generated = new Map<string, { column: string; steps: number[]; objects: IndexedObject[]; several: Set<string> }>();
+    const owners = new Set(objects.filter(isElementOwner).map((o) => this.keyOf(o)));
+    if (owners.size > 0) {
       const types = this.index.cdsTypes();
+      const last = lastStepOf(column);
       for (const o of this.index.objects()) {
-        if (!CDS_LANGUAGES.has(o.language) || o.kind === 'view') continue;
+        if (!isElementOwner(o)) continue;
+        const key = this.keyOf(o);
         for (const c of o.columns ?? []) {
-          if (!c.name.endsWith(`.${column}`)) continue;
-          const origins = types.originsOf(c);
-          if (!origins.some((x) => x.element === column && !isCdsType(x.definition) && entities.has(this.keyOf(x.definition)))) continue;
-          const group = generated.get(c.name) ?? { objects: [], several: new Set() };
+          if (!c.name.includes(last) || (c.name === column && owners.has(key))) continue;
+          const origins = types.originsOf(o, c);
+          const steps = origins.flatMap((places, i) => (places.some((p) => p.element === column && owners.has(this.keyOf(objectOfDefinition(p.definition, this.index)))) ? [i] : []));
+          if (steps.length === 0) continue;
+          const id = JSON.stringify([c.name, steps]);
+          const group = generated.get(id) ?? { column: c.name, steps, objects: [], several: new Set() };
           group.objects.push(o);
-          if (origins.length > 1) group.several.add(this.keyOf(o));
-          generated.set(c.name, group);
+          if (steps.some((i) => origins[i].length > 1)) group.several.add(key);
+          generated.set(id, group);
         }
       }
     }
-    const group = (name: string, own: readonly IndexedObject[], several: ReadonlySet<string>): RenamedColumn => {
+    const group = (name: string, own: readonly IndexedObject[], extra: Pick<RenamedColumn, 'steps' | 'own' | 'cdsOnly' | 'several'>): RenamedColumn => {
       const followed = this.followed(own, name);
       const keys = new Set([...own.map((o) => this.keyOf(o)), ...followed.keys()]);
-      return { column: name, prefix: name.slice(0, name.length - column.length), keys, followed, objects: [...own, ...[...followed.values()].map((f) => f.object)], several };
+      return { column: name, keys, followed, objects: [...own, ...[...followed.values()].map((f) => f.object)], ...extra };
     };
-    out = [group(column, objects, new Set()), ...[...generated].map(([name, g]) => group(name, g.objects, g.several))];
+    const cdsOnly = owners.size > 0 && !objects.some((o) => this.columnNamed(o, column));
+    out = [
+      group(column, objects, { own: true, several: new Set(), ...(target.nested ? { steps: [column.split('.').length - 1] } : {}), ...(cdsOnly ? { cdsOnly: true as const } : {}) }),
+      ...[...generated.values()].map((g) => group(g.column, g.objects, { steps: g.steps, several: g.several })),
+    ];
     this.renamed.set(target, out);
     return out;
   }
@@ -387,9 +441,10 @@ export class ColumnReferences {
    */
   propertyNotes(target: ColumnTarget, files: readonly SiteFile[], typed: string): string[] {
     const next = this.parse(target, typed);
-    if ('error' in next || next.name === target.column) return [];
+    if ('error' in next || next.name === (target.nested ? lastStepOf(target.column) : target.column)) return [];
     return this.renamedColumns(target).flatMap((c) => {
-      const { column, keys } = c;
+      const { column, keys, cdsOnly } = c;
+      if (cdsOnly) return [];
       const paths = files
         .filter((f) => f.languageId === 'xsodata')
         .filter((f) =>
@@ -447,7 +502,10 @@ export class ColumnReferences {
 
   /** Whether `site` in `file` names the column of one of `keys`. */
   private verdict(site: ColumnSite, file: SiteFile, keys: ReadonlySet<string>): Verdict | undefined {
-    return this.objects.verdict(site.ref, file.file, keys);
+    const { owners } = site;
+    if (!owners) return this.objects.verdict(site.ref, file.file, keys);
+    const hits = owners.filter((o) => keys.has(this.keyOf(o)));
+    return hits.length === 0 ? undefined : hits.length === owners.length ? 'definite' : 'several';
   }
 
   /** The references to the column `target` in `files`, in file order (§8.10 Find All References). */
@@ -458,9 +516,10 @@ export class ColumnReferences {
     for (const file of files) {
       const found: SiteRange[] = [];
       for (const c of columns) {
+        if (!namedIn(file, c)) continue;
         const { definitions, sites } = this.sitesOf(file, c.column);
         found.push(...(c.headers.get(file.file) ?? []));
-        if (includeDeclaration && !c.prefix) for (const d of definitions) if (!d.implied && !d.unwritten && keys.has(this.keyOf(d.object))) found.push(d.written);
+        if (includeDeclaration && c.own) for (const d of definitions) if (!d.implied && !d.unwritten && keys.has(this.keyOf(d.object))) found.push(d.written);
         for (const s of sites) if (!s.unwritten && s.column === c.column && this.verdict(s, file, c.keys)) found.push(s.written);
       }
       const starts = new Set<number>();
@@ -490,13 +549,13 @@ export class ColumnReferences {
     if (refusal !== undefined) return { error: refusal };
     const next = this.parse(target, typed);
     if ('error' in next) return next;
-    const old = target.column;
+    const old = target.nested ? lastStepOf(target.column) : target.column;
     const key = this.keyOf(target.objects[0]);
     // the header fields of data files, and the header names that read them (§8.10, header of a data file)
     const columns = this.renamedColumns(target).map((c) => ({ ...c, next: newNameOf(c, next), headers: next.name === old ? new Map<string, HeaderField[]>() : this.headerFields(c.column, files, c.keys) }));
     if (next.name !== old) {
       for (const { next: { name }, objects } of columns) {
-        const o = objects.find((x) => x.columns?.some((c) => c.name === name) || this.definedIn(x, name, files));
+        const o = objects.find((x) => this.columnOf(x, name) || this.definedIn(x, name, files));
         if (o) return { error: COLUMN_MESSAGES.exists(name, o.name, o.path) };
       }
     }
@@ -511,6 +570,7 @@ export class ColumnReferences {
       };
       for (const c of columns) {
         const { column, next, headers } = c;
+        if (!namedIn(file, c)) continue;
         const { definitions, sites, headerNames } = this.sitesOf(file, column);
         const add = (written: WrittenName, newText: string | undefined, confirmation?: string): void => {
           const { addition } = written;
@@ -529,7 +589,7 @@ export class ColumnReferences {
         }
         for (const h of headerNames) if (headers.has(h.dataFile)) push(h.written.edit(h.length, next), LABELS.headerName);
         for (const d of definitions) {
-          if (c.prefix || this.keyOf(d.object) !== key) continue;
+          if (!c.own || this.keyOf(d.object) !== key) continue;
           // `SELECT a FROM t` gives the view the column `a`: it gets an alias
           add(d.written, d.plain ? aliased(d, file.text.slice(d.written.start, d.written.end), rewritten(file.text, d.written, column.length, next)) : undefined);
         }
@@ -537,7 +597,10 @@ export class ColumnReferences {
           const verdict = s.column === column ? this.verdict(s, file, c.keys) : undefined;
           if (!verdict) continue;
           // a select item of a view keeps the column of the view
-          add(s.written, s.keeps ? aliased(s, rewritten(file.text, s.written, column.length, next), file.text.slice(s.written.start, s.written.end)) : undefined, this.label(s, verdict, file, c));
+          const label = this.label(s, verdict, file, c);
+          const old = file.text.slice(s.written.start, s.written.end);
+          add(s.written, s.keeps && s.aliasAt === undefined ? aliased(s, rewritten(file.text, s.written, column.length, next), old) : undefined, label);
+          if (s.aliasAt !== undefined) push({ start: s.aliasAt, end: s.aliasAt, newText: aliased(s, '', old) }, label);
         }
       }
       for (const { edit, elements, confirmation } of additions.values()) push(edit(elements), confirmation);
@@ -555,7 +618,7 @@ export class ColumnReferences {
 
   private label(site: ColumnSite, verdict: Verdict, file: SiteFile, { followed, several }: RenamedColumn): string | undefined {
     if (verdict === 'copy') return LABELS.copy(site.ref.name);
-    const read = this.objects.objectsOf(site.ref, file.file);
+    const read = this.objectsAt(site, file);
     if (verdict === 'several' || read.some((o) => several.has(this.keyOf(o)))) return LABELS.several;
     if (site.doubt !== undefined && site.doubt !== 'unsure' && site.doubt !== 'variable') return LABELS[site.doubt];
     const via = read
@@ -572,7 +635,7 @@ export class ColumnReferences {
    * case, as these files write a column (§8.10 columns, not read).
    */
   unread(target: ColumnTarget, files: readonly SiteFile[]): string[] {
-    const word = wholeWord(target.column);
+    const word = wholeWord(target.nested ? lastStepOf(target.column) : target.column);
     return files.filter((f) => UNREAD.has(f.languageId) && word.test(f.text)).map((f) => f.path);
   }
 
@@ -614,6 +677,7 @@ export class ColumnReferences {
     for (const file of files) {
       const own = CALCULATION_VIEW_LANGUAGES.has(file.languageId) ? certain.filter((e) => e.file === file.file) : [];
       for (const c of own.length > 0 ? columns : []) {
+        if (c.cdsOnly) continue;
         const error = this.misreadView(file, own, c.column, c.next.name);
         if (error !== undefined) return error;
       }
