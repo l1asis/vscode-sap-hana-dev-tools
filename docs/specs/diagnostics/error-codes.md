@@ -47,8 +47,8 @@ Each of the 145 codes of the classes `source` and `index` has one status:
 | Status | Meaning | Codes |
 | :--- | :--- | ---: |
 | `reported` | A rule reports the cases that the source shows. | 39 |
-| `partly` | A rule reports some forms; the row says which. | 28 |
-| `planned` | No rule yet; a planned check of §8 covers it. | 22 |
+| `partly` | A rule reports some forms; the row says which. | 29 |
+| `planned` | No rule yet; a planned check of §8 covers it. | 21 |
 | `by design` | Not reported on purpose; the row says why. An object that the workspace index does not hold may exist in the database (`workspace-index.md`, principle *Unknown stays silent*). | 35 |
 | `not planned` | Rare, or it needs facts that the extension does not have; the row says which. | 21 |
 
@@ -72,7 +72,7 @@ Every code of the scope that the Platform list has, the Cloud list has too, with
 | 265 | `ERR_SQL_MISSING_EXP` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | An expression is missing. | reported | `HANA-SYN-025` |
 | 266 | `ERR_SQL_INCNST_DATATYPE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | Values whose types do not fit together. Reported for SQLScript values, arguments and table variable inserts. | partly | `HANA-LINT-407`, `HANA-LINT-408`, `HANA-LINT-410`, `HANA-LINT-411`, `HANA-LINT-412`, `HANA-LINT-416` |
 | 267 | `ERR_SQL_LONG_LEN_TYPE` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | A length larger than its data type allows (`NVARCHAR(6000)`). | reported | `HANA-LINT-417` |
-| 268 | `ERR_SQL_AMBG_COLUMN` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | An unqualified column that several tables of the query have. | planned |  |
+| 268 | `ERR_SQL_AMBG_COLUMN` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | An unqualified column that several tables of the query have. Not reported: `UPDATE ... FROM` and the branches of `MERGE INTO`. | partly | `HANA-LINT-421` |
 | 269 | `ERR_SQL_MANY_VALUES` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | An insert with more values than columns. Reported for table variables; planned for tables. | partly | `HANA-LINT-412` |
 | 270 | `ERR_SQL_FEW_VALUES` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | index | An insert with fewer values than columns. Reported for table variables; planned for tables. | partly | `HANA-LINT-412` |
 | 271 | `ERR_SQL_DPLC_ALIAS` | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | source | Two items of one `FROM` clause with the same alias. | reported | `HANA-LINT-418` |
@@ -242,7 +242,6 @@ Each check covers the `planned` codes of §5 that it names. Its rules are specif
 
 | Check | Codes | Needs |
 | :--- | :--- | :--- |
-| Columns that several tables of a query have | 268 | index |
 | Inserts into tables of the index: number of values, value sizes, required columns | 269, 270, 274, 287 | index |
 | Table definitions and names: more than one primary key, a unique constraint on a temporary table, index columns over the limit, identifiers over 127 bytes | 286, 294, 363, 368 | source |
 | Foreign keys against the referenced table: its primary or unique keys, the number of columns | 365, 366, 367 | index |

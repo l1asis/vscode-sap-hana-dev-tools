@@ -23,9 +23,9 @@
 > - SAP HANA SQL Reference Guide for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA Database SQL Reference Guide (QRC 3/2026), "INSERT Statement (Data Manipulation)", "UPDATE Statement (Data Manipulation)", "UPSERT Statement (Data Manipulation)", "REPLACE Statement (Data Manipulation)", "MERGE INTO Statement (Data Manipulation)", "DELETE Statement (Data Manipulation)"; SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA SQLScript Reference (QRC 3/2026), "SQL DML Statements on Table Variables"
 > - SAP HANA SQLScript Reference for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA SQLScript Reference (QRC 3/2026), "CREATE FUNCTION" § Syntax Elements, "Function Parameters", "Default Values for Parameters" (User-Defined Functions), "DEFAULT EMPTY for Tabular Parameters", "Library Members" § Syntax, "Supported Error Codes" (`ERR_SQL_INV_ARGUMENT` 293, `ERR_SQL_INV_NUM_ARG_FUNC` 316); SAP HANA SQL Reference Guide for SAP HANA Platform (2.0 SPS 08) and SAP HANA Cloud, SAP HANA Database SQL Reference Guide (QRC 3/2026), "SELECT Statement (Data Manipulation)" § `<from_clause>`
 >
-> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `406`) and `src/analyzer/sqlscript-kinds.ts` (`HANA-LINT-407`), `src/analyzer/sqlscript-literals.ts` (`HANA-LINT-408`, `409`), `src/analyzer/sqlscript-calls.ts` (`HANA-LINT-410`), `src/analyzer/sqlscript-functions.ts` (`HANA-LINT-411`), `src/analyzer/sqlscript-inserts.ts` (`HANA-LINT-412`), `src/analyzer/sqlscript-type-names.ts` (`HANA-LINT-413`), `src/analyzer/sqlscript-results.ts` (`HANA-LINT-414`), `src/analyzer/sql-column-names.ts` (`HANA-LINT-415`), `src/analyzer/sqlscript-function-calls.ts` (`HANA-LINT-416`), `src/analyzer/type-sizes.ts` (`HANA-LINT-417`), `src/analyzer/duplicate-names.ts` (`HANA-LINT-418`), `src/analyzer/sql-grouping.ts` (`HANA-LINT-419` and the aggregate functions of `HANA-LINT-420`, called by `sql-column-names.ts`, which has the rest of `HANA-LINT-420`), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8). The called procedure of a `CALL` (§11.2), for `HANA-LINT-401` – `403`, `407`, `410`, `HANA-LINT-004`, `007` and `008`, and the called function of `HANA-LINT-416` (§17.2): `src/analyzer/sqlscript-callees.ts`, on the workspace schema index (`workspace-index.md`). Type model and expression typer: `src/analyzer/sqlscript-types.ts` (§6 – §8), on the catalog `docs/specs/catalogs/type-conversions.json` (generated `src/analyzer/type-catalog.ts`, `npm run build:reference-catalogs`); the types of other files from the workspace schema index: `src/analyzer/sqlscript-index-types.ts` (§6.4); the columns of table variables: `src/analyzer/table-variable-columns.ts` (§6.5).
+> **Code:** `src/analyzer/sqlscript-writes.ts` (`HANA-LINT-401` – `406`) and `src/analyzer/sqlscript-kinds.ts` (`HANA-LINT-407`), `src/analyzer/sqlscript-literals.ts` (`HANA-LINT-408`, `409`), `src/analyzer/sqlscript-calls.ts` (`HANA-LINT-410`), `src/analyzer/sqlscript-functions.ts` (`HANA-LINT-411`), `src/analyzer/sqlscript-inserts.ts` (`HANA-LINT-412`), `src/analyzer/sqlscript-type-names.ts` (`HANA-LINT-413`), `src/analyzer/sqlscript-results.ts` (`HANA-LINT-414`), `src/analyzer/sql-column-names.ts` (`HANA-LINT-415`), `src/analyzer/sqlscript-function-calls.ts` (`HANA-LINT-416`), `src/analyzer/type-sizes.ts` (`HANA-LINT-417`), `src/analyzer/duplicate-names.ts` (`HANA-LINT-418`), `src/analyzer/sql-grouping.ts` (`HANA-LINT-419` and the aggregate functions of `HANA-LINT-420`, called by `sql-column-names.ts`, which has the rest of `HANA-LINT-420`), `src/analyzer/ambiguous-columns.ts` (`HANA-LINT-421`, called by `sql-column-names.ts`), on the symbol resolver `src/analyzer/sqlscript-symbols.ts` (`sql-intellisense.md` §8). The called procedure of a `CALL` (§11.2), for `HANA-LINT-401` – `403`, `407`, `410`, `HANA-LINT-004`, `007` and `008`, and the called function of `HANA-LINT-416` (§17.2): `src/analyzer/sqlscript-callees.ts`, on the workspace schema index (`workspace-index.md`). Type model and expression typer: `src/analyzer/sqlscript-types.ts` (§6 – §8), on the catalog `docs/specs/catalogs/type-conversions.json` (generated `src/analyzer/type-catalog.ts`, `npm run build:reference-catalogs`); the types of other files from the workspace schema index: `src/analyzer/sqlscript-index-types.ts` (§6.4); the columns of table variables: `src/analyzer/table-variable-columns.ts` (§6.5).
 
-The rules of this file check that a SQLScript value or variable is used as its declaration allows, that every variable a routine assigns or reads is declared once, and that every condition it signals or handles is declared. §6 – §8 define the types that the type checks compare: they report nothing by themselves. §9 checks the kind of a value (scalar, table, array, cursor) against its position, §10 a literal against the type of its target, §11 the arguments of a `CALL` against the parameters of the called procedure, §12 the arguments of a built-in function against its signatures and parameter types, §13 the values of an insert into a table variable against its columns, §14 a table type name that the workspace schema index does not hold against the names it does, §15 the columns of a returned query against the declared table, §16 the column names of a query, and those of a statement that changes a table, against the tables they read, §17 the arguments of a user-defined function against its parameters, §18 the size of a declared type against the limits of the type. §19 checks that a statement does not give one name twice where names must differ, §20 that a query that groups reads no column that is neither grouped nor aggregated, §21 that a query has a shape that SAP HANA accepts.
+The rules of this file check that a SQLScript value or variable is used as its declaration allows, that every variable a routine assigns or reads is declared once, and that every condition it signals or handles is declared. §6 – §8 define the types that the type checks compare: they report nothing by themselves. §9 checks the kind of a value (scalar, table, array, cursor) against its position, §10 a literal against the type of its target, §11 the arguments of a `CALL` against the parameters of the called procedure, §12 the arguments of a built-in function against its signatures and parameter types, §13 the values of an insert into a table variable against its columns, §14 a table type name that the workspace schema index does not hold against the names it does, §15 the columns of a returned query against the declared table, §16 the column names of a query, and those of a statement that changes a table, against the tables they read, §17 the arguments of a user-defined function against its parameters, §18 the size of a declared type against the limits of the type. §19 checks that a statement does not give one name twice where names must differ, §20 that a query that groups reads no column that is neither grouped nor aggregated, §21 that a query has a shape that SAP HANA accepts, §22 that a column without a qualifier belongs to one table of the query.
 
 ## 1. Principles
 
@@ -60,6 +60,7 @@ The rules of this file check that a SQLScript value or variable is used as its d
 | `HANA-LINT-418` | `Error`, `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | No | A name that one statement gives twice: an alias of a `FROM` clause, a column of a table, table type or view, a constraint of a table, an association. A table named twice in a `FROM` clause without an alias is a `Warning`. |
 | `HANA-LINT-419` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A column in the select list, `HAVING` or `ORDER BY` of a query with `GROUP BY` or an aggregate function that is neither grouped nor inside an aggregate function. |
 | `HANA-LINT-420` | `Error`, `Warning` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A query that SAP HANA rejects by its shape: a qualifier that names no table of the query (a `Warning` when a table is not known), an aggregate function in `WHERE`, `ON` or `GROUP BY` or inside another one, `ORDER BY <n>` past the select list, queries of a `UNION` or a view column list with different numbers of columns. |
+| `HANA-LINT-421` | `Error` | on | `[XSC]` `[XSA]` `[HDI]` `[CLOUD]` | Yes | A column without a qualifier that several tables of the query have, in the select list, `ON`, `WHERE`, `GROUP BY`, `HAVING` or `ORDER BY` of a query, or in the `ON` condition of `MERGE INTO`. |
 
 ## 3. Writes
 
@@ -1544,7 +1545,7 @@ A name counts as a column when it stands where an operand does: at the start of 
   - a name that starts with `$`;
   - in a subquery of `UPDATE`, `DELETE`, `MERGE`, `UPSERT` or `REPLACE`, a name without a qualifier that the tables of the subquery do not have: the changed table may have it. The query after `USING` reads no such table;
   - `GROUP BY`, `HAVING` and `ORDER BY` of the query; their subqueries are checked;
-  - a name that two tables have;
+  - a name that two tables have, which `HANA-LINT-421` reports (§22);
   - `UPDATE ... FROM`, the branches of `MERGE INTO` but for the columns of the changed table, and the parts of a statement that §16.2 does not read;
   - the column list of an insert into a table variable, which `HANA-LINT-412` checks (§13);
   - a column of the changed table whose qualifier names neither the changed table nor its alias, or that has more parts than `a.c`;
@@ -2022,4 +2023,88 @@ SELECT d.total FROM customers AS c,
 
 CREATE VIEW order_totals (id, total, currency)   -- HANA-LINT-420 on currency
   AS SELECT id, SUM(amount) FROM orders GROUP BY id;
+```
+
+## 22. Ambiguous Columns
+
+> Source: SAP HANA SQL Reference Guide for SAP HANA Platform, "SQL Error Codes", "SELECT Statement (Data Manipulation)" § `<select_list>`, § `<from_clause>`, § `<group_by_clause>`, § `<order_by_clause>`, § `<for_update_clause>`, "MERGE INTO Statement (Data Manipulation)", "Reserved Words"; SAP HANA Cloud, SAP HANA Database SQL Reference Guide, the same topics; SAP HANA SQLScript Reference for SAP HANA Platform, "Supported Error Codes"; SAP HANA Troubleshooting and Performance Analysis Guide, "SQL Error Reference"
+
+When two tables of a query have a column `id`, the name `id` without a qualifier may mean either, and SAP HANA rejects the query. `HANA-LINT-415` (§16) reports a name that no table has, `HANA-LINT-421` one that several have.
+
+### 22.1 Facts
+
+<!-- wording: facts -->
+| Fact | Topic |
+| :--- | :--- |
+| 268, `ERR_SQL_AMBG_COLUMN`: the definition of a column is ambiguous | "SQL Error Codes", "Supported Error Codes" |
+| Where two tables of an example with `FOR UPDATE OF` have the same columns, the statement that is marked as valid names its column with the table | "SELECT Statement (Data Manipulation)" |
+| A join has an `ON` condition, or is a `CROSS JOIN`. The syntax has neither `NATURAL JOIN` nor `JOIN ... USING (...)`, though `NATURAL` and `USING` are reserved words | "SELECT Statement (Data Manipulation)", "Reserved Words" |
+| `ORDER BY` sorts by an expression or by the position of a select item | "SELECT Statement (Data Manipulation)" |
+
+**Read with care:**
+
+- **268.** The guides give only the name. SAP Community questions show it for a column that two joined tables have, with a qualifier as the answer (`EXTERNAL_SOURCES.md` S17).
+- **Aliases.** The guides do not say which clauses may read an alias of the select list (§16.1, §20.1). A name that is one is not reported in any clause, also when the alias repeats the name of the column (`o.id AS id`).
+- **`ORDER BY`.** The guides do not say whether a name in it means a column of the result before it means one of the tables. The rule stays silent where the first reading gives one column, and reports a name that is ambiguous in both.
+- **`ON`.** The guides do not say whether the condition of a join sees the tables that later joins of the clause add, or those before a comma. Only the tables that the join connects count.
+- **Hidden columns.** A query may name a `HIDDEN` column (§16.1). Whether it makes a name ambiguous is not stated, so it does not count.
+
+### 22.2 Checked Names and Tables
+
+The rule reads the queries and the `ON` condition of `MERGE INTO` as §16.2 does, and the names that count as columns by §16.3, without a qualifier:
+
+| Place | Tables | Silent for |
+| :--- | :--- | :--- |
+| Select list, `WHERE`, `GROUP BY`, `HAVING` | those of the query | an alias of the select list |
+| `ON` | those on both sides of the join, joins in them included | the same |
+| `ORDER BY`, not after a set operation | those of the query | the same, and a name that the select list gives the column of one table: `o.id`, `o.*` |
+| `ON` of `MERGE INTO` | the changed table and the one after `USING` | — |
+
+**`ORDER BY` with the name in the select list.** The name is ambiguous in both readings, and reported, when the select list takes the column from two tables: `SELECT *`, or `SELECT o.id, c.id`. In `SELECT id ... ORDER BY id` only the select item is reported: with a qualifier there, the sort name is clear.
+
+**A table has the column** when it is certain that the column exists. The list may miss others, unlike in §16.2:
+
+| Table | Counts |
+| :--- | :--- |
+| Tables, views, table functions and CDS entities of other files, tables that the text creates, `WITH` queries, derived tables, table variables, as in §16.2 | yes, also when their columns are known in part |
+| An object of a script that a later step may drop or change (`workspace-index.md` §2.10), or one that several files define differently | no |
+| A system view, a calculation view, and a `*` over one: another revision may lack the column (§6.4) | no. A view that names the column (`SELECT schema_name FROM SYS.TABLES`) counts |
+| A CDS element that may be structured (§6.4), a hidden column | no |
+| A join in parentheses with an alias | one table |
+
+**Two tables are enough.** Other tables of the query may be unknown: they cannot make the name clear. In a subquery the name belongs to the nearest query that has the column. A query around it counts only when no table of the queries inside has the column, and all of these are known in full.
+
+### 22.3 `HANA-LINT-421` — Ambiguous Column
+
+- **Trigger:** a name of §22.2 that at least two tables of the same query have.
+- **Severity:** `error`.
+- **Message:** `'id' is ambiguous: o and c have a column ID. Put the name of the table that is meant before it.` The tables are named as the query calls them: by alias, by name, as `:lt` for a table variable, or as `a subquery without an alias`.
+- **Span:** the name.
+- **QuickFix:** `Qualify with 'o'`, one for each table that has the column. None is preferred: only the author knows which table is meant. There is none for a subquery without an alias, nor for a table whose name means another one in the subquery where the name stands.
+- **A rule of its own.** The error, its code and its fixes differ from those of `HANA-LINT-415`, and either can be turned off alone.
+- **Not reported:**
+  - a name that is a variable or parameter in scope, or the name of a table of the query, and one that starts with `$` (§16.4);
+  - a query with `NATURAL JOIN` or `JOIN ... USING (...)`: other databases make one column of the two;
+  - two tables of the same name without an alias, which `HANA-LINT-418` reports;
+  - `UPDATE ... FROM`, the branches of `MERGE INTO`, and a name in a subquery of a statement that changes a table when only the tables of that statement have it;
+  - a query whose clauses do not read (§21.3), dynamic SQL, routines with conditional compilation (§9.2), CDS views.
+
+```sql
+-- ORDERS (id, customer_id, amount, region) and CUSTOMERS (id, name, region)
+SELECT id, name, amount                                   -- HANA-LINT-421 on id
+  FROM orders AS o
+  JOIN customers AS c ON c.id = customer_id               -- no finding: only ORDERS has CUSTOMER_ID
+  WHERE region = 'N'                                      -- HANA-LINT-421
+  ORDER BY amount;
+
+SELECT o.region, COUNT(*) FROM orders AS o
+  JOIN customers AS c ON c.id = o.customer_id
+  GROUP BY region                                         -- HANA-LINT-421
+  ORDER BY region;                                        -- no finding: the result has one column REGION
+
+SELECT a.amount FROM orders AS a JOIN orders AS b
+  ON a.id = b.id AND amount > 0;                          -- HANA-LINT-421: a self-join
+
+SELECT name FROM customers AS c
+  WHERE EXISTS (SELECT 1 FROM orders WHERE region = 'N'); -- no finding: the nearest query has REGION
 ```
