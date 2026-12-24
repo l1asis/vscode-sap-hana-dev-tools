@@ -75,6 +75,13 @@ export interface CalculationViewSharedDimension {
   }[];
 }
 
+/** A text of SQL in the file. `script`: the script of a node, not a query. */
+export interface CalculationViewSql {
+  readonly start: number;
+  readonly end: number;
+  readonly script?: true;
+}
+
 export interface CalculationViewModel {
   readonly errors: readonly XmlParseError[];
   /** The top-level elements of the file. */
@@ -95,7 +102,7 @@ export interface CalculationViewModel {
   /** Every object name of the file, also those outside the data sources. */
   readonly objectNames: readonly CalculationViewObjectName[];
   /** The SQL of the file, entities as written (§8.6): snapshot queries and the script of a script-based view. */
-  readonly sqlTexts: readonly { readonly start: number; readonly end: number }[];
+  readonly sqlTexts: readonly CalculationViewSql[];
 }
 
 /** `/<package>/calculationviews/<view>`: a modeled view of the repository `[XSC]`. */
@@ -167,7 +174,7 @@ function objectNameOf(text: string, element: XmlElementNode): CalculationViewObj
 }
 
 /** The SQL that `element` holds (§8.6): the query of a snapshot, as an element or an attribute, or the script of a node. */
-function sqlTextOf(text: string, element: XmlElementNode): { readonly start: number; readonly end: number } | undefined {
+function sqlTextOf(text: string, element: XmlElementNode): CalculationViewSql | undefined {
   const { tagName, parent } = element;
   const place =
     tagName === 'query'
@@ -175,7 +182,7 @@ function sqlTextOf(text: string, element: XmlElementNode): { readonly start: num
       : (tagName === 'queryString' && parent?.tagName === 'query') || (tagName === 'definition' && parent?.tagName === 'calculationView')
         ? xmlTextOf(text, element)
         : undefined;
-  return place?.text ? { start: place.start, end: place.end } : undefined;
+  return place?.text ? { start: place.start, end: place.end, ...(tagName === 'definition' ? { script: true as const } : {}) } : undefined;
 }
 
 /** The children of `elements` with the tag `tagName`. */
@@ -231,7 +238,7 @@ export function readCalculationView(text: string): CalculationViewModel {
   const placeOf = root ? placesOf(root) : () => ({});
 
   const objectNames: CalculationViewObjectName[] = [];
-  const sqlTexts: { readonly start: number; readonly end: number }[] = [];
+  const sqlTexts: CalculationViewSql[] = [];
   const dataSources: (CalculationViewDataSource & { readonly objects: CalculationViewObjectName[] })[] = [];
   const nodeElements: XmlElementNode[] = [];
   let model: XmlElementNode | undefined;

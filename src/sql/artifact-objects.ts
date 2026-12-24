@@ -10,7 +10,7 @@ import type { SystemViewReader } from '../analyzer/query-columns';
 import { CALCULATION_VIEW_LANGUAGES, fullNameOf, isRepositoryView, quoteNamePart, referenceText, type IndexedObject, type IndexedObjectKind, type SchemaIndex } from '../analyzer/schema-index';
 import { isCdsName } from '../analyzer/schema-tokens';
 import { cdsTokenize } from '../formatter/cds';
-import type { ColumnTarget } from './column-references';
+import type { ColumnTarget, NodeColumnTarget } from './column-references';
 import { keyOf, ObjectReferences, type ObjectTarget } from './object-references';
 import { cdsUsings, readObjectSites, type ObjectSite, type SitePlace, type SiteFile, type SiteRange } from './object-sites';
 import { columnCard, completionKindOf, detailOf, nameLocation, objectCard, objectLocations, type WorkspaceCompletion, type WorkspaceHover, type WorkspaceLocation } from './workspace-intellisense';
@@ -49,10 +49,10 @@ const DIMENSION_VIEWS: Readonly<Record<string, string>> = { calculationview: 'ca
 // ---- the name under the cursor -------------------------------------------------------------------------------------
 
 /** The objects or the column that the name at `offset` of `file` stands for, as Find All References reads it. */
-function targetAt(file: SiteFile, offset: number, index: SchemaIndex): ObjectTarget | ColumnTarget | null {
+function targetAt(file: SiteFile, offset: number, references: ObjectReferences): ObjectTarget | ColumnTarget | NodeColumnTarget | null {
   if (!LANGUAGES.has(file.languageId)) return null;
-  const target = new ObjectReferences(index).targetAt(file, offset);
-  return target && !('error' in target) && (target.type === 'object' || target.type === 'column') ? target : null;
+  const target = references.targetAt(file, offset);
+  return target && !('error' in target) && (target.type === 'object' || target.type === 'column' || target.type === 'nodeColumn') ? target : null;
 }
 
 /** The objects without a second one of the same file and name. */
@@ -74,8 +74,10 @@ function columnOf(index: SchemaIndex, o: IndexedObject, name: string): { locatio
 
 /** Go to Definition at `offset` of `file` (§6.12): the objects of the name, or its column in each of them. */
 export function artifactDefinitions(file: SiteFile, offset: number, index: SchemaIndex): WorkspaceLocation[] {
-  const target = targetAt(file, offset, index);
+  const references = new ObjectReferences(index);
+  const target = targetAt(file, offset, references);
   if (!target) return [];
+  if (target.type === 'nodeColumn') return references.columns.nodeDefinitions(target, file).map((r) => ({ file: file.file, ...r }));
   const objects = distinct(target.objects);
   if (target.type === 'object') return objectLocations(index, objects);
   return objects.flatMap((o) => {
@@ -86,8 +88,8 @@ export function artifactDefinitions(file: SiteFile, offset: number, index: Schem
 
 /** Hover at `offset` of `file` (§6.12): the card of each object of the name, or of its column. */
 export function artifactHover(file: SiteFile, offset: number, index: SchemaIndex, systemView?: SystemViewReader): WorkspaceHover | null {
-  const target = targetAt(file, offset, index);
-  if (!target) return null;
+  const target = targetAt(file, offset, new ObjectReferences(index));
+  if (!target || target.type === 'nodeColumn') return null;
   const objects = distinct(target.objects);
   const cards = target.type === 'object' ? objects.map((o) => objectCard(index, o, systemView)) : objects.flatMap((o) => columnOf(index, o, target.column)?.card ?? []);
   return cards.length > 0 ? { markdown: cards.join('\n\n---\n\n'), ...target.range } : null;

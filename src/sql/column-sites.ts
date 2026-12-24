@@ -1,8 +1,8 @@
 /**
  * The places of one file that name a column of a table, view or table type, or an element of a CDS entity or view
  * `[XSC]` `[XSA]` `[HDI]` `[CLOUD]`: its definition, and the names in SQL, SQLScript and CDS that read or write it, also
- * in the strings of SQL and of XSJS code, and the column names of table data, table imports and OData services, with
- * the object that each one names it by. What a place refers to is decided in `column-references.ts`. Pure: no `vscode`
+ * in the strings of SQL and of XSJS code, and the column names of table data, table imports, OData services, calculation
+ * views and analytic privileges, with the object that each one names it by. What a place refers to is decided in `column-references.ts`. Pure: no `vscode`
  * import. Spec: docs/specs/diagnostics/sql-intellisense.md §8.10 (columns).
  */
 import { CDS_LANGUAGES } from '../analyzer/cds-columns';
@@ -11,7 +11,7 @@ import { unescapeKvString } from '../analyzer/embedded-sql';
 import { findObjectProp } from '../analyzer/json-parser';
 import { objectsOfFile, readODataService, type ODataList, type ODataObject } from '../analyzer/odata';
 import { firstSelect } from '../analyzer/query-shape';
-import { fullNameOf, normalizeNamePart, type IndexedObject, type ObjectReference, type SchemaIndex } from '../analyzer/schema-index';
+import { CALCULATION_VIEW_LANGUAGES, normalizeNamePart, type IndexedObject, type ObjectReference, type SchemaIndex } from '../analyzer/schema-index';
 import { cdsPath } from '../analyzer/schema-relations';
 import { cdsClose, cdsName, closeOf, isCdsName, isName, lower, readName, splitTop, up } from '../analyzer/schema-tokens';
 import { sqlScriptSymbolsOf } from '../analyzer/sqlscript-rename';
@@ -24,7 +24,9 @@ import { kvTokenize } from '../formatter/classic-kv';
 import { isKeyValueArtifact } from '../formatter/detect';
 import type { Token } from '../formatter/tokenizer';
 import { findSqlStrings } from '../xsjs/sql-strings';
+import { readCalculationViewNames } from './calculationview-names';
 import { SQL_INTELLISENSE_LANGUAGES } from './intellisense-core';
+import { calculationViewColumnSites, privilegeColumnSites, privilegeNames, privilegeSql, referenceTo, viewSql } from './modeled-column-sites';
 import {
   bare,
   cdsWritten,
@@ -52,8 +54,14 @@ const CLASSIC_COLUMN_FILES: ReadonlySet<string> = new Set(['hdbtable', 'hdbstruc
 /** Table data, table imports and OData services: they name columns as they stand (§8.10 columns). */
 const CONSUMERS: ReadonlySet<string> = new Set(['hdbtabledata', 'hdbti', 'xsodata']);
 
-/** Why a name only may be the column (§8.10 columns); `dynamic`: it is in a string. */
-export type ColumnDoubt = 'unsure' | 'variable' | 'dynamic';
+const PRIVILEGES: ReadonlySet<string> = new Set(['hdbanalyticprivilege', 'analyticprivilege']);
+
+/**
+ * Why a name needs confirmation in a rename (§8.10 columns). `dynamic`: it is in a string; `script`: in the script of a
+ * calculation view; `parts`: the `id` of its part is not unique in the view; `several`: its synonyms lead to several
+ * objects; `models`, `pattern`: an analytic privilege secures other views, too, or views that match a pattern.
+ */
+export type ColumnDoubt = 'unsure' | 'variable' | 'dynamic' | 'script' | 'parts' | 'several' | 'models' | 'pattern';
 
 /** A definition of a column in the file. */
 export interface ColumnDefinitionSite {
@@ -67,6 +75,10 @@ export interface ColumnDefinitionSite {
   readonly star?: true;
   /** The definition is CDS: an alias is written `as`. */
   readonly cds?: true;
+  /** The name is that of a dimension's column, which a star join has under the same name: it stands for that one. */
+  readonly implied?: true;
+  /** The file does not write the column, which a star join takes from a dimension: `written` only has the edit. */
+  readonly unwritten?: true;
 }
 
 /** A name that reads or writes a column of the object that `ref` names. */
@@ -80,6 +92,8 @@ export interface ColumnSite {
   readonly doubt?: ColumnDoubt;
   /** The place is CDS: an alias is written `as`. */
   readonly cds?: true;
+  /** The file does not write the column, which a star join passes on: `written` only has the edit that keeps its name. */
+  readonly unwritten?: true;
 }
 
 /** An import of `.hdbtabledata` that fills the columns of `ref` from the header of a data file (§8.10, header of a data file). */
@@ -112,9 +126,6 @@ export interface ColumnSites {
   readonly headerNames: readonly HeaderName[];
   readonly exposed: readonly ExposedObject[];
 }
-
-/** The reference by which the features name the object `o`: its full name, with the package of a Classic file, and schema. */
-export const referenceTo = (o: IndexedObject, index: SchemaIndex): ObjectReference => ({ ...(o.schema !== null ? { schema: o.schema } : {}), name: fullNameOf(o, index.namespaceOf(o)) });
 
 const covers = (r: SiteRange, offset: number): boolean => offset >= r.start && offset <= r.end;
 
@@ -697,9 +708,32 @@ export function readColumnSites(file: SiteFile, name: string, index: SchemaIndex
   else if (SQL.has(languageId)) {
     if (isKeyValueArtifact(text)) classicColumnSites(file, name, index, objects, out);
     else new SqlColumnReader(text, FILE, index, objects, out).read(name);
+  } else {
+    const sql = (code: string, host: Host): ColumnSite[] => {
+      const found = { definitions: [] as ColumnDefinitionSite[], sites: [] as ColumnSite[] };
+      new SqlColumnReader(code, host, index, [], found).read(name);
+      return found.sites;
+    };
+    if (CALCULATION_VIEW_LANGUAGES.has(languageId)) calculationViewColumnSites(file, name, index, objects, sql, out);
+    else if (PRIVILEGES.has(languageId)) privilegeColumnSites(file, name, index, sql, out);
   }
   return out;
 }
+
+/** The column names that a calculation view or an analytic privilege writes in its elements. */
+function modeledNames({ text, languageId }: SiteFile): readonly { readonly name: string; readonly written: WrittenName }[] {
+  if (CALCULATION_VIEW_LANGUAGES.has(languageId)) return readCalculationViewNames(text).names;
+  return PRIVILEGES.has(languageId) ? privilegeNames(text) : [];
+}
+
+/** The SQL of a calculation view or an analytic privilege, with that in its strings. */
+function modeledSql({ text, languageId }: SiteFile): SqlText[] {
+  const own: SqlText[] = CALCULATION_VIEW_LANGUAGES.has(languageId) ? viewSql(text, readCalculationViewNames(text)) : privilegeSql(text);
+  return [...own, ...own.flatMap((s) => sqlStringsIn(s.sql, s.host))];
+}
+
+/** The places of the column names in the elements of a calculation view or an analytic privilege. */
+export const modeledColumnRanges = (file: SiteFile): SiteRange[] => modeledNames(file).map(({ written: { start, end } }) => ({ start, end }));
 
 /** The normalized name of a column that the name at `offset` of `file` may stand for, or `undefined`. */
 export function columnNameAt(file: SiteFile, offset: number): string | undefined {
@@ -710,6 +744,7 @@ export function columnNameAt(file: SiteFile, offset: number): string | undefined
     return t && cdsName(t);
   }
   if (XSJS_LANGUAGES.has(languageId)) return nameIn(xsjsSqlStrings(text), offset);
+  if (CALCULATION_VIEW_LANGUAGES.has(languageId) || PRIVILEGES.has(languageId)) return modeledNames(file).find((c) => covers(c.written, offset))?.name ?? nameIn(modeledSql(file), offset);
   if (!SQL.has(languageId)) return undefined;
   if (isKeyValueArtifact(text)) {
     const column = CLASSIC_COLUMN_FILES.has(languageId) ? classicColumnTokens(text).find((c) => covers(c.range, offset)) : undefined;
