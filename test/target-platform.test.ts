@@ -10,6 +10,8 @@ import {
   ALL_PLATFORMS,
   availableOn,
   detectPlatforms,
+  hasMarkerAt,
+  isOutsideMarkerSearch,
   needsMarkers,
   onlyPlatform,
   PLATFORM_MARKER_GLOB,
@@ -88,6 +90,16 @@ test('detectPlatforms: XS Classic and HDI markers, nested paths, both separators
   assert.deepEqual(detectPlatforms(['/ws/x.xsaccess', '/ws/.hdiconfig.bak', '/ws/mta.yml', '/ws/MTA.YAML', '/ws/xs-app.json']), []);
   assert.deepEqual(detectPlatforms([]), []);
   assert.equal(PLATFORM_MARKER_GLOB, '**/{.xsapp,.xsaccess,.hdiconfig,mta.yaml}');
+});
+
+test('hasMarkerAt: a deleted marker, or a folder with one below it', () => {
+  const markers = ['/ws/app/ui/.xsapp', '/ws/db/src/.hdiconfig'];
+  for (const path of ['/ws/app/ui/.xsapp', '/ws/app/ui', '/ws/app', '/ws/db']) assert.equal(hasMarkerAt(markers, path), true, path);
+  for (const path of ['/ws/ap', '/ws/app/ui/.xs', '/ws/app/other', '/ws/data', '/ws/db/src/.hdiconfig/x']) assert.equal(hasMarkerAt(markers, path), false, path);
+  assert.equal(hasMarkerAt([], '/ws'), false);
+
+  for (const path of ['/ws/node_modules', '/ws/a/node_modules/x/mta.yaml']) assert.equal(isOutsideMarkerSearch(path), true, path);
+  for (const path of ['/ws/node_modules_old/mta.yaml', '/ws/a']) assert.equal(isOutsideMarkerSearch(path), false, path);
 });
 
 // ---------------------------------------------------------------------------
