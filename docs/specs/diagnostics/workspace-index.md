@@ -661,7 +661,7 @@ A reference can match several objects (the same name in two folders of an HDI pr
 
 ### 3.3 Synonyms
 
-A reference that matches a synonym resolves to the synonym's target when it is in the index: `target.object` as a name, `target.schema` as a schema (absent: no schema). A synonym with `database`, `logicalSchema` or `remote`, or a target the index does not hold, stays unresolved: features show the synonym itself and its target as written. A chain stops after 4 synonyms or at a synonym seen before. A chain with an object that is not certain (§2.10) is not certain either.
+A reference that matches a synonym resolves to the synonym's target when it is in the index: `target.object` as a name, `target.schema` as a schema (absent: no schema). A synonym with `database`, `logicalSchema` or `remote`, or a target the index does not hold, stays unresolved: features show the synonym itself and its target as written. A synonym often has the name of its target, as in a container that reads a table of another one, and several containers may have the same one. So a synonym is never its own target, nor is another one with the same target: they are left out where the target is looked up, whatever the order of the files. A chain stops after 4 synonyms or at a synonym seen before. A chain with an object that is not certain (§2.10) is not certain either.
 
 A synonym that stays unresolved may name a system view: completion and hover (`sql-intellisense.md` §7.3), the columns of workspace views (§3.8) and the type model (`type-rules.md` §6.4) then read the view. Definition does not.
 
