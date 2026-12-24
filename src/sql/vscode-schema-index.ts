@@ -8,6 +8,7 @@ import type { CdsTypeTable } from '../analyzer/cds-columns';
 import { DocumentCache, defineSlot } from '../analyzer/document-cache';
 import { HDI_CONFIG_LANGUAGE } from '../analyzer/hdi-config';
 import { extractSchemaContent, INDEX_LANGUAGES, indexedByName } from '../analyzer/schema-extract';
+import { PathMap } from '../analyzer/path-map';
 import { currentTargetPlatforms } from '../analyzer/platform-tracker';
 import { watchWorkspaceFiles } from '../analyzer/vscode-file-events';
 import type { SystemViewReader } from '../analyzer/query-columns';
@@ -183,9 +184,9 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
   let checking: Promise<void> | undefined;
   let checkAgain = false;
   /** Files of the workspace found by the last build or the watcher. */
-  let diskFiles = new Set<string>();
+  let diskFiles = new PathMap<true>();
   const cache = new DocumentCache();
-  const timers = new Map<string, ReturnType<typeof setTimeout>>();
+  const timers = new PathMap<ReturnType<typeof setTimeout>>();
   const rulesByFolder = new Map<string, FolderRules>();
   const signaturesChanged = new vscode.EventEmitter<ReadonlySet<string>>();
   const changed = new vscode.EventEmitter<void>();
@@ -339,7 +340,7 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
     if (openDocument(key)) return;
     if (content) {
       setFile(key, content);
-      diskFiles.add(key);
+      diskFiles.set(key, true);
     } else {
       deleteFile(key);
       diskFiles.delete(key);
@@ -394,14 +395,8 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
   /** Removes what lay at a deleted file or folder, unless it is back: the event may come after the next change (§4.2). */
   const readDeleted = async (uri: vscode.Uri): Promise<void> => {
     const key = uri.toString();
-    const below = (k: string): boolean => k === key || k.startsWith(`${key}/`);
-    const anyBelow = (keys: Iterable<string>): boolean => {
-      for (const k of keys) if (below(k)) return true;
-      return false;
-    };
-    // a file the index knows has nothing below it: a burst of deleted files does not look through every key for each
     const file = current.has(key) || building?.has(key) === true || diskFiles.has(key);
-    if (!file && !current.hasUnder(key) && !building?.hasUnder(key) && !anyBelow(timers.keys()) && !anyBelow(diskFiles)) return;
+    if (!file && !current.hasUnder(key) && !building?.hasUnder(key) && !timers.hasUnder(key) && !diskFiles.hasUnder(key)) return;
     const type = await typeNow(uri);
     const folder = type !== undefined && (type & vscode.FileType.Directory) !== 0;
     if (type !== undefined && !folder) {
@@ -411,7 +406,7 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
       return;
     }
     // a change just made in an open document of the file would index it again
-    const waiting = file ? [key] : [...timers.keys()].filter(below);
+    const waiting = file ? [key] : timers.keysUnder(key);
     for (const k of waiting) {
       clearTimeout(timers.get(k));
       timers.delete(k);
@@ -421,7 +416,7 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
     if (!file) {
       for (const k of current.keysUnder(key)) deleteFile(k);
       building?.deleteUnder(key);
-      for (const k of [...diskFiles]) if (below(k)) diskFiles.delete(k);
+      for (const k of diskFiles.keysUnder(key)) diskFiles.delete(k);
     }
     if (folder) schedule(key, () => void readFolder(uri));
   };
@@ -462,7 +457,7 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
       // beyond the limit a file that the walk did not reach may still be there
       if (discovery.limitReached) return;
       const prefix = `${folder.uri.toString()}/`;
-      for (const key of [...diskFiles]) {
+      for (const key of [...diskFiles.keys()]) {
         if (key.startsWith(prefix) && !seen.has(key)) await readFromDisk(vscode.Uri.parse(key));
       }
     }
@@ -532,7 +527,7 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
     rulesByFolder.clear();
     if (!isEnabled()) {
       replaceCurrent(withSystemViews(new SchemaIndex()));
-      diskFiles = new Set();
+      diskFiles = new PathMap();
       stopWatcher();
       return;
     }
@@ -541,7 +536,7 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
     const token = source.token;
     const next = withSystemViews(new SchemaIndex());
     building = next;
-    const found = new Set<string>();
+    const found = new PathMap<true>();
     let complete = true;
     startWatcher();
 
@@ -560,7 +555,7 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
         openDocument(uri.toString()) ? Promise.resolve(null) : readBytes(uri);
       await readAhead(files, READ_WIDTH, fetch, async ({ file, uri }, bytes) => {
         const key = uri.toString();
-        found.add(key);
+        found.set(key, true);
         if (!openDocument(key)) {
           const content = contentFrom(bytes === null ? await readBytes(uri) : bytes, uri, file.languageId);
           if (token.isCancellationRequested) return false;

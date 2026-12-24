@@ -4,6 +4,7 @@
  * §1, §3). Pure TypeScript, no VS Code dependency.
  */
 import { CDS_LANGUAGES, CdsTypeTable, contributesCdsTypes } from './cds-columns';
+import { PathMap } from './path-map';
 import {
   columnsOfObject,
   objectsRead,
@@ -557,7 +558,7 @@ function preferArtifacts(found: IndexedObject[]): IndexedObject[] {
 }
 
 export class SchemaIndex {
-  private readonly files = new Map<string, FileEntry>();
+  private readonly files = new PathMap<FileEntry>();
   private counter = 0;
   private generation = 0;
   private cache: {
@@ -643,17 +644,14 @@ export class SchemaIndex {
     return [...this.files.keys()];
   }
 
-  /** Whether a key starts with `prefix` followed by `/`, or equals it; without a copy of the keys. */
+  /** Whether a key starts with `prefix` followed by `/`, or equals it. */
   hasUnder(prefix: string): boolean {
-    const base = prefix.endsWith('/') ? prefix : `${prefix}/`;
-    for (const key of this.files.keys()) if (key === prefix || key.startsWith(base)) return true;
-    return false;
+    return this.files.hasUnder(prefix);
   }
 
   /** The keys that start with `prefix` followed by `/`, or equal it. */
   keysUnder(prefix: string): string[] {
-    const base = prefix.endsWith('/') ? prefix : `${prefix}/`;
-    return this.keys().filter((key) => key === prefix || key.startsWith(base));
+    return this.files.keysUnder(prefix);
   }
 
   /**

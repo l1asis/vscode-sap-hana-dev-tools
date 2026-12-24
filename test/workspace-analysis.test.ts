@@ -15,6 +15,7 @@ import {
   decodeFileText,
   DEFAULT_WORKSPACE_EXCLUDE,
   discoverFiles,
+  isInExcludedFolder,
   relativeUriPath,
   WORKSPACE_MAX_FILE_BYTES,
   type DirectoryReader,
@@ -137,6 +138,22 @@ test('exclusions: folders prune, trailing / and /** name the folder, absolute gl
   assert.equal(m.excludesFolder('abs/path'), false);
   assert.equal(m.excludesFolder('src'), false);
   assert.equal(m.excludesFile('src/a.sql', new Set()), false);
+});
+
+test('exclusions: a folder below an excluded one', () => {
+  const m = createExcludeMatcher([{ '**/node_modules': true, '**/.git/objects/**': true, db: true }]);
+  const cases: [string, boolean][] = [
+    ['node_modules', true],
+    ['node_modules/pkg', true],
+    ['app/node_modules/pkg/lib', true],
+    ['.git/objects/ab', true],
+    ['.git/refs', false],
+    ['db/src', true],
+    ['dbx/src', false],
+    ['app/db', false],
+    ['', false],
+  ];
+  for (const [folder, expected] of cases) assert.equal(isInExcludedFolder(m, folder), expected, folder);
 });
 
 test('exclusions: later settings replace earlier keys, false drops a pattern', () => {

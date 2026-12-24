@@ -94,6 +94,14 @@ interface ExcludeRule {
 
 const isAbsoluteGlob = (glob: string): boolean => glob.startsWith('/') || /^[A-Za-z]:/.test(glob);
 
+/** Whether the folder at `path` is skipped, itself or with a folder above it, which discovery does not enter. */
+export function isInExcludedFolder(exclude: ExcludeMatcher, path: string): boolean {
+  for (let end = path.indexOf('/'); end >= 0; end = path.indexOf('/', end + 1)) {
+    if (exclude.excludesFolder(path.slice(0, end))) return true;
+  }
+  return exclude.excludesFolder(path);
+}
+
 /** `gen`, `gen/` and `gen/**` name the same folder. */
 function normalizeExcludeGlob(glob: string): string {
   let g = glob.trim();

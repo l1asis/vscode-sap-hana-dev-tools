@@ -5,6 +5,7 @@
  * `workspace-analysis.ts` and `workspace-summary.ts`.
  */
 import * as vscode from 'vscode';
+import { PathMap } from './path-map';
 import { currentTargetPlatforms } from './platform-tracker';
 import type { SchemaIndex } from './schema-index';
 import type { AnalyzerDiagnostic, AnalyzerOptions } from './types';
@@ -146,7 +147,7 @@ export function registerWorkspaceAnalysis(
   languages: readonly LanguageContribution[],
   analyzerLanguages: readonly string[]
 ): WorkspaceAnalysis {
-  const results = new Map<string, Entry>();
+  const results = new PathMap<Entry>();
   /** Keys of results whose callee changed since their last analysis (§4). */
   const outdated = new Set<string>();
   const diskTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -247,8 +248,7 @@ export function registerWorkspaceAnalysis(
         );
       },
       deleted: (uri) => {
-        const prefix = uri.toString();
-        for (const key of [...results.keys()]) if (isUnder(key, prefix)) dropEntry(key);
+        for (const key of results.keysUnder(uri.toString())) dropEntry(key);
         if (results.size === 0) stopWatcher();
       },
     });
