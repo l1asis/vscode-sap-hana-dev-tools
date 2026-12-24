@@ -1,0 +1,10 @@
+// HANA-LINT-418: two columns with one name, in a Classic table.
+table.schemaName = "LOGISTICS";
+table.tableType = COLUMNSTORE;
+table.columns = [
+  {name = "SLOT_ID"; sqlType = INTEGER; nullable = false;},
+  {name = "WIDTH_CM"; sqlType = INTEGER;},
+  {name = "slot_id"; sqlType = INTEGER;},
+  {name = "WIDTH_CM"; sqlType = DECIMAL; precision = 5; scale = 1;}
+];
+table.primaryKey.pkcolumns = ["SLOT_ID"];
