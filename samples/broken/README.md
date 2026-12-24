@@ -303,6 +303,8 @@ When you change a rule's behavior, update the row in the same PR. Rows are group
 | [`query-shapes.sql`](types/query-shapes.sql) | `HANA-LINT-420` | error | `Replace 'heavvy' with 'heavy'` |
 | [`query-shapes.sql`](types/query-shapes.sql) | `HANA-LINT-420` | warning | — |
 | [`ambiguous-columns.sql`](types/ambiguous-columns.sql) | `HANA-LINT-421` | error | `Qualify with 'l'`<br>`Qualify with 'd'`<br>`Qualify with 'loads'`<br>`Qualify with 'late'` |
+| [`dock-visits.sql`](types/dock-visits.sql) | `HANA-LINT-408` | error | — |
+| [`dock-visits.sql`](types/dock-visits.sql) | `HANA-LINT-412` | error | — |
 | [`PICK_LOG.hdbtable`](types/PICK_LOG.hdbtable) | — | — | — |
 | [`PICKUP_TIME.hdbfunction`](types/PICKUP_TIME.hdbfunction) | — | — | — |
 | [`PICKUP_SLOTS.hdbfunction`](types/PICKUP_SLOTS.hdbfunction) | — | — | — |
