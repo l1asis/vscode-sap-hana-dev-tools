@@ -67,7 +67,7 @@ export interface WorkspaceSchemaIndex {
   readonly onDidChange: vscode.Event<void>;
   /** Whether discovery reads the folder of a workspace file (§4.1): no exclusion matches it or a folder above it. */
   covers(uri: vscode.Uri): boolean;
-  /** Resolves once no build runs (§4.1) and the files renamed in VS Code are read (§4.2), so that a reader of the index does not read one a build has not finished. */
+  /** Resolves once no build runs (§4.1) and the files renamed or deleted in VS Code are read or removed (§4.2), so that a reader of the index does not read one a build has not finished. */
   whenBuilt(): Promise<void>;
   /** Indexes the open documents as they are now, without the pause of §4.2. */
   readOpenDocuments(): void;
@@ -160,8 +160,8 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
   let run: vscode.CancellationTokenSource | undefined;
   /** The last build started, until it ends. */
   let buildRun: Promise<void> | undefined;
-  /** Ends when the files renamed in VS Code so far are read. */
-  let renamesRead: Promise<void> = Promise.resolve();
+  /** Ends when the files renamed or deleted in VS Code so far are read or removed. */
+  let movesRead: Promise<void> = Promise.resolve();
   let watcher: vscode.FileSystemWatcher | undefined;
   /** When the watcher was created: a change since then may have no event (§4.2). */
   let watchedSince = 0;
@@ -292,17 +292,33 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
     return unreadFile(uri, languageId);
   };
 
-  /** Whether a document of the file is open: its text counts, also when its file was away for a moment. */
-  const readOpen = (key: string): boolean => {
-    const doc = openDocument(key);
-    if (doc && !current.has(key)) indexDocument(doc);
-    return doc !== undefined;
+  /** The type of the file or folder that now has exactly the name of `uri`, also in letter case; `undefined` without one. */
+  const typeNow = async (uri: vscode.Uri): Promise<vscode.FileType | undefined> => {
+    const name = uri.path.split('/').pop();
+    try {
+      return (await vscode.workspace.fs.readDirectory(vscode.Uri.joinPath(uri, '..'))).find(([entry]) => entry === name)?.[1];
+    } catch {
+      return undefined;
+    }
+  };
+
+  /**
+   * Indexes an open document that the index does not hold: its text counts, also when its file was away for a moment.
+   * Not that of a file that is gone, which stays open for a while, unless it has unsaved changes (§4.2).
+   */
+  const readOpen = async (doc: vscode.TextDocument): Promise<void> => {
+    const key = doc.uri.toString();
+    if (current.has(key) || (!doc.isDirty && (await typeNow(doc.uri)) === undefined)) return;
+    // it may have closed or changed meanwhile
+    if (!doc.isClosed && !current.has(key)) indexDocument(doc);
   };
 
   /** Reads a closed workspace file again (§4.2). `read`: its bytes, when they were read ahead. */
   const readFromDisk = async (uri: vscode.Uri, read: () => Promise<Uint8Array | undefined> = () => readBytes(uri)): Promise<void> => {
     const key = uri.toString();
-    if (!isEnabled() || readOpen(key)) return;
+    if (!isEnabled()) return;
+    const doc = openDocument(key);
+    if (doc) return readOpen(doc);
     const languageId = languageOfFile(uri);
     if (!languageId) {
       deleteFile(key);
@@ -363,16 +379,6 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
         action();
       }, UPDATE_DELAY_MS)
     );
-  };
-
-  /** The type of the file or folder that now has exactly the name of `uri`, also in letter case; `undefined` without one. */
-  const typeNow = async (uri: vscode.Uri): Promise<vscode.FileType | undefined> => {
-    const name = uri.path.split('/').pop();
-    try {
-      return (await vscode.workspace.fs.readDirectory(vscode.Uri.joinPath(uri, '..'))).find(([entry]) => entry === name)?.[1];
-    } catch {
-      return undefined;
-    }
   };
 
   /** Removes what lay at a deleted file or folder, unless it is back: the event may come after the next change (§4.2). */
@@ -485,13 +491,17 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
     checkTimers = WATCHER_CHECK_DELAYS_MS.map((ms) => setTimeout(requestCheck, ms));
     const changed = (uri: vscode.Uri): void => {
       const key = uri.toString();
-      if (watcherEventsDropped || readOpen(key) || !languageOfFile(uri)) return;
-      schedule(key, () => void readFromDisk(uri));
+      if (watcherEventsDropped) return;
+      const doc = openDocument(key);
+      if (doc) void readOpen(doc);
+      else if (languageOfFile(uri)) schedule(key, () => void readFromDisk(uri));
     };
     watcher.onDidCreate((uri) => {
       const key = uri.toString();
-      if (watcherEventsDropped || readOpen(key)) return;
-      if (languageOfFile(uri)) schedule(key, () => void readFromDisk(uri));
+      if (watcherEventsDropped) return;
+      const doc = openDocument(key);
+      if (doc) void readOpen(doc);
+      else if (languageOfFile(uri)) schedule(key, () => void readFromDisk(uri));
       else if (placeOf(uri)) schedule(key, () => void readFolder(uri));
     });
     watcher.onDidChange(changed);
@@ -582,12 +592,12 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
     void startBuild();
   };
 
-  /** Waits for the build that runs, for any build that starts before it ends, and for the files just renamed. */
+  /** Waits for the build that runs, for any build that starts before it ends, and for the files just renamed or deleted. */
   const whenBuilt = async (): Promise<void> => {
     for (let waited = buildRun; waited; waited = buildRun === waited ? undefined : buildRun) {
       await waited.catch(() => undefined);
     }
-    await renamesRead;
+    await movesRead;
   };
 
   const disposables: vscode.Disposable[] = [
@@ -610,8 +620,13 @@ export function registerWorkspaceSchemaIndex(languages: readonly LanguageContrib
       else deleteFile(key);
     }),
     vscode.workspace.onDidRenameFiles(({ files }) => {
-      const read = Promise.all([renamesRead, ...files.map(({ oldUri, newUri }) => readRenamed(oldUri, newUri))]).then(() => undefined);
-      renamesRead = read.catch(() => undefined);
+      const read = Promise.all([movesRead, ...files.map(({ oldUri, newUri }) => readRenamed(oldUri, newUri))]).then(() => undefined);
+      movesRead = read.catch(() => undefined);
+    }),
+    vscode.workspace.onDidDeleteFiles(({ files }) => {
+      // after the reads of a rename, which would bring a file back
+      const removed = movesRead.then(() => Promise.all(files.map(readDeleted))).then(() => undefined);
+      movesRead = removed.catch(() => undefined);
     }),
     vscode.workspace.onDidChangeWorkspaceFolders(rebuildSoon),
     vscode.workspace.onDidChangeConfiguration((e) => {

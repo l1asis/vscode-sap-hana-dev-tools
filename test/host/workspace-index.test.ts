@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { sessionSchemaIndex } from '../../src/sql/providers';
 import { dropWatcherEvents } from '../../src/sql/vscode-schema-index';
 import { eventually, remove, test } from './harness';
 
@@ -1088,6 +1089,36 @@ test('a folder deleted right after a rename in it leaves no object', async () =>
     await new Promise((resolve) => setTimeout(resolve, 1000));
     await awaitOffered([], ['KEGS', 'TUBS', 'V_KEGS']);
   }
+});
+
+test('a file deleted in VS Code right after a change leaves the index at once, though its document is still open', async () => {
+  const [file, folder] = ['db/spilled/VIALS.hdbtable', 'db/spilled'];
+  writeFile(file, 'COLUMN TABLE VIALS (\n  ID INTEGER NOT NULL\n)\n');
+  await awaitOffered(['VIALS']);
+  const index = sessionSchemaIndex()!;
+  const uri = fileUri(file);
+  // the deletion alone tells the index
+  dropWatcherEvents(true);
+  try {
+    const doc = await vscode.workspace.openTextDocument(uri);
+    const change = new vscode.WorkspaceEdit();
+    change.insert(uri, new vscode.Position(0, 0), '-- changed\n');
+    assert.ok(await vscode.workspace.applyEdit(change));
+    assert.ok(await doc.save());
+    const gone = new vscode.WorkspaceEdit();
+    gone.deleteFile(fileUri(folder), { recursive: true });
+    assert.ok(await vscode.workspace.applyEdit(gone));
+    // as a rename does, which reads the open documents before their pause ends
+    await index.whenBuilt();
+    index.readOpenDocuments();
+    assert.equal(index.index.has(uri.toString()), false, 'the index has the deleted file');
+    // longer than the index waits after a change
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    assert.equal(index.index.has(uri.toString()), false, 'the change that waited brings the file back');
+  } finally {
+    dropWatcherEvents(false);
+  }
+  await awaitOffered([], ['VIALS']);
 });
 
 test('the letter case of a file that VS Code has seen counts after the file is deleted', async () => {
