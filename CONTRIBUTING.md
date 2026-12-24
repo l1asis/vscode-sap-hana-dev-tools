@@ -75,6 +75,28 @@ Thank you for helping improve SAP HANA language support in VS Code! This documen
 6. **Launch the Extension Development Host:**
    * Open this repository in VS Code and press `F5` to launch a new Extension Development Host window with the extension loaded.
 
+## Performance and Robustness Tools
+
+Four tools in `scripts/perf/` find hangs, changed outputs and slow operations. They read the samples, the test fixtures and generated files. Compile first; each run then ends in about a minute:
+
+```bash
+npm run compile
+npm run perf -- fuzz
+```
+
+| Tool | Use it | What it does |
+| :--- | :--- | :--- |
+| `fuzz` | after a change to a parser, tokenizer or analyzer | Removes, doubles and cuts off tokens, and reports each operation that hangs, runs out of memory, fails or takes over a second. The text of each finding is saved in `out/perf/fuzz/`. |
+| `compare` | after a refactoring or a speedup | Runs the same operations in two builds, `main` and your checkout by default, and lists each output that differs. The first 20 pairs are saved in `out/perf/compare/`. |
+| `scale` | after a change that searches or loops over a file | Times each operation on files of growing size, and marks those whose time grows faster than the file. |
+| `profile <kind> <operation>` | when an operation is slow | Lists the functions that take the most time, on a generated file or on `--file <file>`. |
+
+* `npm run perf -- --help` lists the options, the kinds of generated files and the operations.
+* `--build` and `--base` take a git revision or a folder with a compiled `out/`. A revision is compiled into `out/perf/builds/` once; delete that folder to free the space.
+* `--files <folder>` adds your own files to `fuzz` and `compare`, and `--only <text>` keeps the files whose path contains the text.
+* The last line of `fuzz` says how many of the variants ran before the time was up. To run all of them, give it more `--seconds`, or split it into parts such as `--part 1/3` to `--part 3/3`, which can run at the same time. A worker that meets an endless loop takes up to 500 MB, so lower `--workers` when several parts run at once.
+* Close other programs for `scale` and `profile`, and run them alone: load on the computer changes the times. No tool runs in CI for the same reason.
+
 ## Packaging
 
 * `.vscodeignore` is an allow list: the VSIX holds only the files it names (`out/src/`, `syntaxes/`, `resources/`, `snippets/`, `images/`, the language configurations and the TypeScript server plugin). A new runtime file ships only once it is listed there.
