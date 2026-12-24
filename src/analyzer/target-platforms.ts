@@ -57,15 +57,22 @@ export const PLATFORM_MARKER_GLOB = `**/{${[...PLATFORM_MARKERS.keys()].join(','
 export const PLATFORM_MARKER_EXCLUDE = '**/node_modules/**';
 export const PLATFORM_MARKER_LIMIT = 200;
 
+const markerPlatforms = (path: string): readonly PlatformId[] | undefined =>
+  PLATFORM_MARKERS.get(path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1));
+
 /** Platforms of the marker files among `paths` (paths or base names); `[]` when none is a marker. */
 export function detectPlatforms(paths: readonly string[]): PlatformId[] {
-  const ids: PlatformId[] = [];
-  for (const path of paths) {
-    const base = path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
-    ids.push(...(PLATFORM_MARKERS.get(base) ?? []));
-  }
-  return ordered(ids);
+  return ordered(paths.flatMap((path) => markerPlatforms(path) ?? []));
 }
+
+/** Whether the file at `path` is a marker by its name. */
+export const isPlatformMarker = (path: string): boolean => markerPlatforms(path) !== undefined;
+
+/** Whether the search of the markers skips `path`. */
+export const isOutsideMarkerSearch = (path: string): boolean => path.includes('/node_modules/') || path.endsWith('/node_modules');
+
+/** Whether one of `markers` is `path` or lies below it (`/` separated paths): VS Code reports a deleted folder alone (§11.3). */
+export const hasMarkerAt = (markers: readonly string[], path: string): boolean => markers.some((m) => m === path || m.startsWith(`${path}/`));
 
 export interface PlatformInputs {
   /** `hanasql.targetPlatforms`. */
