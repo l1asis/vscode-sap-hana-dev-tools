@@ -2,7 +2,7 @@
 
 > **Status:** Authoritative Specification (Phase 3)
 > **Applies to:** `.calculationview` `[XSC]`, `.hdbcalculationview` `[XSA]` `[HDI]` `[CLOUD]`
-> **Code:** `src/diagram/calculation-view-graph.ts` (graph), `src/diagram/calculation-view-details.ts` (details), `src/diagram/calculation-view-uses.ts` (what else names a column), `src/diagram/lineage.ts` (path of a column), `src/diagram/upward.ts` (layout), `src/diagram/drawing.ts` (geometry shared with the database diagram), `src/diagram/graph-page.ts`, `src/diagram/graph-protocol.ts`, `src/diagram/webview/graph-view.ts` (webview), `src/diagram/vscode-calculation-view-graph.ts` (command, panel)
+> **Code:** `src/diagram/calculation-view-graph.ts` (graph), `src/diagram/calculation-view-details.ts` (details), `src/diagram/calculation-view-uses.ts` (what else names a column), `src/diagram/lineage.ts` (path of a column), `src/diagram/upward.ts` (layout), `src/diagram/drawing.ts` (geometry shared with the database diagram), `src/diagram/graph-page.ts`, `src/diagram/graph-protocol.ts`, `src/diagram/webview/graph-view.ts` (webview), `src/diagram/vscode-calculation-view-graph.ts` (commands, panels)
 
 A read-only drawing of one calculation view next to its XML: data sources at the bottom, view nodes above what they read, the semantics node at the top, with the shared dimensions of a star join below it. A panel lists what a part contains, and shows where a column comes from and where it is used. Both read the models of `artifacts/calculationview-schema.md` §8, §9, §11, §12 and §13 and parse no XML of their own. The workspace index says which columns the objects of the data sources have (§9.4). It needs no database connection and never changes the file. The look is that of the database diagram (`database-diagram.md` §4), not of an SAP modeler.
 
@@ -15,7 +15,34 @@ A read-only drawing of one calculation view next to its XML: data sources at the
 | Command | `hanasql.openCalculationViewGraph`, **SAP HANA: Open Calculation View Graph**, icon `type-hierarchy` |
 | Where | the editor title bar, the editor menu, the Explorer menu and the Command Palette, each for the languages `calculationview` and `hdbcalculationview` only |
 | File | the argument (title bar, Explorer), else the active text editor. Another language or no editor: an information message |
-| Panel | one per file, titled `Graph: <file name>`, with the icon of a calculation view. It opens beside the text editor, which keeps the focus. A file without a visible editor gets one first. The command on a file whose panel is open shows that panel and gives it the focus |
+| Panel | it follows the active text editor (§1.1), titled `Graph: <file name>`, with the icon of a calculation view. It opens beside the text editor, which keeps the focus. A file without a visible editor gets one first |
+| Again | the command on a file that a panel shows brings that panel to the front and gives it the focus, a locked one (§1.2) first. On another file, the panel that follows shows it, and the text editor keeps the focus. Without a panel that follows, a new one opens. A panel in the group of the text editor would cover the text: it moves to the next group |
+
+### 1.1 The panel that follows
+
+At most one panel follows. The graph opens on request alone; from then on the panel shows the calculation view that is being read.
+
+| Active tab | Panel |
+| :--- | :--- |
+| a text editor with another calculation view | shows its graph and takes its name, also when a locked panel shows that file |
+| a text editor with a file of another language, another kind of editor, the graph itself, or none | keeps the last graph |
+| a diff editor | keeps the last graph: two versions of a file are no single view |
+
+The active tab decides, not the active text editor of the VS Code API: that one can be a side of a diff editor or the editor of a peek view, and it stays while the graph has the focus.
+
+With another file the panel starts afresh: the whole graph in view, no lineage, the details of the part at the cursor or else of the semantics node, and no faded graph of the file before (§3.3). What the user chose for the panel itself stays: whether the details show, and the direction of the lineage (§10.4).
+
+### 1.2 The lock
+
+| Aspect | Rule |
+| :--- | :--- |
+| Command | `hanasql.toggleCalculationViewGraphLock`, **SAP HANA: Lock or Unlock Calculation View Graph**, icon `lock` |
+| Where | the title bar of the panel, and the Command Palette while the panel is active |
+| Panel | the active one; without one, the only one that is visible. Otherwise an information message |
+| Locked | the panel stays with its file, titled `Graph: <file name> (locked)`. The command of §1 on another file then opens a new panel, which follows |
+| Unlocked | the panel follows again, from the next calculation view that becomes active, also when the user goes back to its text editor. One that followed until then is locked to its file, so that its graph stays on the screen |
+
+A file has one locked panel at most: when a panel is locked to a file that has one, the older one closes. The panel that follows can show the same file as a locked one.
 
 ---
 
@@ -132,7 +159,7 @@ The page follows `database-diagram.md` §4.1: the same strict Content Security P
 | Message | Direction | Content |
 | :--- | :--- | :--- |
 | `ready` | from the webview | the page has loaded, also when a hidden panel shows again |
-| `graph` | to the webview | `graph`, `details` (§9), `findings` by part, `stale` (§3.3), `note` |
+| `graph` | to the webview | `file`, `graph`, `details` (§9), `findings` by part, `stale` (§3.3), `note`. `file` is a number that changes when the panel shows another file, and not when its file is renamed. The page keeps it with its view, so that one that was hidden also starts afresh (§1.1) |
 | `current` | to the webview | the `id` of the part at the cursor, or none (§7.2) |
 | `open` | from the webview | the `id` of a part, a line or an entry of the details, and `preview`: whether the graph keeps the focus (§7.1) |
 
@@ -204,8 +231,9 @@ A focused box comes into view. Its accessible name has the label, the detail, wh
 - A change of the text or of the file's diagnostics draws the graph again 300 milliseconds after the last one. The analyzer waits 200, so its findings arrive with the graph.
 - A file that no editor has open is also read again when it changes on the disk.
 - The graph is also drawn again when the workspace index announces the name of a data source (`workspace-index.md` §4.4), so that the marks of §9.4 follow the table.
-- A hidden panel waits until it is shown.
-- When VS Code renames or moves the file, or a folder around it, the panel goes on with the new file and takes its name. When the new name is that of a file whose graph is open, that graph stays and this one closes.
+- Another file in the panel that follows (§1.1) is drawn at once.
+- A hidden panel waits until it is shown. One that follows takes the name of each calculation view that becomes active, and draws the last of them when it is shown.
+- When VS Code renames or moves the file, or a folder around it, the panel goes on with the new file and takes its name, whether it is locked or follows. It keeps its view, its details and its lineage. When the new name is that of a file with a locked panel, that panel stays, and a locked one of the renamed file closes.
 
 ---
 
@@ -217,7 +245,7 @@ The panel beside the graph lists what one part contains. `calculationViewDetails
 
 The panel shows one part at a time:
 
-- the semantics node when the graph opens, or the first part without one;
+- the semantics node when the graph opens or the panel goes to another file (§1.1), or the first part without one;
 - then the part that the user clicks, or shows with `Space` or `Enter`;
 - and the part at the cursor of the text editor, when it changes (§7.2). A cursor outside every part changes nothing.
 
@@ -376,7 +404,7 @@ The entries are one stop of the `Tab` key. The buttons of the lineage are stops 
 | `graph-page.ts` | `page.ts` (pure) | `graphPage`, `GRAPH_VIEW_PATH`, `GRAPH_ICON` |
 | `graph-protocol.ts` | types only | `ToGraphView`, `FromGraphView` |
 | `webview/graph-view.ts` | types only; runs in the webview | — |
-| `vscode-calculation-view-graph.ts` | `vscode` | `registerCalculationViewGraph`, the command ID; `graphMessage` and `onGraphMessage` for the host tests |
+| `vscode-calculation-view-graph.ts` | `vscode` | `registerCalculationViewGraph`, the command IDs; `graphMessage` and `onGraphMessage` for the host tests |
 
 ---
 
@@ -397,5 +425,5 @@ The entries are one stop of the `Tab` key. The buttons of the lineage are stops 
 
 - `test/calculation-view-graph.test.ts`, without VS Code, on the files of `test/fixtures/calculation-view-graph/` and small texts: every node type, names, identities; shared dimensions: one and several, one without a view, a repository path, one view used twice, with and without saved places, and their findings; missing, repeated, nameless and circular inputs; `partAt` and `findingsByPart`; the layout with and without saved places: shared dimensions in the row of the output node, no box over another, no line through a box, every line up, the shape of the saved places kept, the automatic layout when they cannot be; the page with its policy and files.
 - `test/calculation-view-details.test.ts`, without VS Code: the sections of every part, the entries with their ranges, the marks of §9.4, also those of columns that a table does not have, and `traceColumn` for each case of §10.1 and §10.2, also that each direction is the reverse of the other; each use of §10.3; every column of a view cut at every offset has an entry.
-- `test/graph-view.test.ts` runs the compiled webview script on a stand-in for its page: what it draws, the marks of findings, clicks, drags, keys, the cursor, a faded graph, the view across updates, the details panel, and the lineage in both directions.
-- `test/host/calculation-view-graph.test.ts`, in a VS Code extension host: the command, the selection both ways, also from an entry of the details, an edit, damaged XML and its repair, findings, a column that leaves its table and comes back, and renames of the file and of its folder.
+- `test/graph-view.test.ts` runs the compiled webview script on a stand-in for its page: what it draws, the marks of findings, clicks, drags, keys, the cursor, a faded graph, the view across updates, another file in the same page, also after it was hidden, the details panel, and the lineage in both directions.
+- `test/host/calculation-view-graph.test.ts`, in a VS Code extension host: the command, the selection both ways, also from an entry of the details, an edit, damaged XML and its repair, findings, a column that leaves its table and comes back, and renames of the file and of its folder. The panel that follows: two views, a file of another language, a diff editor, the focus in the graph, a hidden panel, locking and unlocking, the command with and without a locked panel, and renames of the shown file with a locked panel and one that follows.
