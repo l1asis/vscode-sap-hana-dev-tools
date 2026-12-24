@@ -158,7 +158,7 @@ function ownTable(languageId: string, text: string, source: CalleeSource | undef
 /** The findings of `HANA-LINT-422` in an HDI file that defines a table or a constraint; none for any other language. */
 export function analyzeForeignKeys(languageId: string, text: string, options: Partial<AnalyzerOptions> | undefined): AnalyzerDiagnostic[] {
   const out: AnalyzerDiagnostic[] = [];
-  if ((!TABLE_LANGUAGES.has(languageId) && languageId !== 'hdbconstraint') || !REFERENCES.test(text) || isKeyValueArtifact(text)) return out;
+  if ((!TABLE_LANGUAGES.has(languageId) && languageId !== 'hdbconstraint') || !REFERENCES.test(text) || isKeyValueArtifact(languageId, text)) return out;
   const { schemaIndex: index, schemaIndexFile: file } = options ?? {};
   const source = index ? { index, ...(file !== undefined ? { file } : {}) } : undefined;
   let own: { readonly table: OwnTable | undefined } | undefined;

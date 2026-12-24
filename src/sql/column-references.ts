@@ -681,7 +681,7 @@ export class ColumnReferences {
         const error = this.misreadView(file, own, c.column, c.next.name);
         if (error !== undefined) return error;
       }
-      if (!SQL.has(file.languageId) || isKeyValueArtifact(file.text)) continue;
+      if (!SQL.has(file.languageId) || isKeyValueArtifact(file.languageId, file.text)) continue;
       const changed = after.get(file.file);
       const before = new WorkspaceTargets(file.text, this.index);
       const later = new WorkspaceTargets(changed?.text ?? file.text, index);

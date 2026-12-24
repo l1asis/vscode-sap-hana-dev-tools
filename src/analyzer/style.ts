@@ -27,7 +27,6 @@ import {
 } from './types';
 
 const STYLE_LANGUAGES = new Set<string>(['sql', ...SQL_LANGUAGES]);
-const DUAL_KV_LANGUAGES = new Set(['hdbtable', 'hdbstructure', 'hdbview', 'hdbsequence']);
 /** Classic key-value languages whose `query` / `reset_by` value is SQL (§3.5). */
 const KV_SQL_LANGUAGES = new Set(['hdbview', 'hdbsequence']);
 
@@ -155,7 +154,7 @@ function checkedTexts(languageId: string, text: string): Segment[] {
       });
   }
   if (!STYLE_LANGUAGES.has(languageId)) return [];
-  if (DUAL_KV_LANGUAGES.has(languageId) && isKeyValueArtifact(text)) {
+  if (isKeyValueArtifact(languageId, text)) {
     // §3.5: the SQL of `query` / `reset_by`; other Classic key-value files have none
     if (!KV_SQL_LANGUAGES.has(languageId)) return [];
     return classicKvEmbeddedSql(languageId, text).map((emb) => segment(emb.sql, emb, true));

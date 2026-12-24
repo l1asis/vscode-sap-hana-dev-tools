@@ -157,13 +157,13 @@ export function extractSchemaContent(input: ExtractInput): FileSchemaContent {
         return view ? { objects: [view] } : EMPTY;
       }
       case 'hdbsequence':
-        return isKeyValueArtifact(input.text) ? classicSequence(input.text, base) : sequence(input.text, base);
+        return isKeyValueArtifact(input.languageId, input.text) ? classicSequence(input.text, base) : sequence(input.text, base);
       case 'hdbtable':
-        return isKeyValueArtifact(input.text) ? classicTable(input.text, base, 'table') : ddlObject(input.text, base, 'table');
+        return isKeyValueArtifact(input.languageId, input.text) ? classicTable(input.text, base, 'table') : ddlObject(input.text, base, 'table');
       case 'hdbstructure':
         return classicTable(input.text, base, 'tableType');
       case 'hdbview':
-        return isKeyValueArtifact(input.text) ? classicView(input.text, base) : ddlObject(input.text, base, 'view');
+        return isKeyValueArtifact(input.languageId, input.text) ? classicView(input.text, base) : ddlObject(input.text, base, 'view');
       case 'hdbtabletype':
         return ddlObject(input.text, base, 'tableType');
       case 'hdbprocedure':

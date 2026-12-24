@@ -84,7 +84,7 @@ function analyzeSemantics(ctx: AnalyzerContext): AnalyzerDiagnostic[] {
   }
 
   if (languageId === 'hdbview') {
-    if (isKeyValueArtifact(text)) {
+    if (isKeyValueArtifact(languageId, text)) {
       return [...analyzeMigration(ctx), ...analyzeKvEmbeddedSql(ctx)];
     }
     return analyzeSqlScript(ctx);

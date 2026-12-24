@@ -369,7 +369,7 @@ export class ObjectReferences {
       for (const { nameStart, nameEnd } of object.columns ?? []) if (nameStart !== undefined && nameEnd !== undefined) columns.push({ start: nameStart, end: nameEnd });
     }
     const sql = SQL_INTELLISENSE_LANGUAGES.includes(file.languageId);
-    const classic = sql && isKeyValueArtifact(file.text);
+    const classic = sql && isKeyValueArtifact(file.languageId, file.text);
     if (classic) columns.push(...classicColumnTokens(file.text).map(({ range }) => ({ start: range.start + 1, end: range.end - 1 })));
     // a column name of table data, a table import, an OData service, a calculation view or an analytic privilege
     columns.push(...consumerColumnRanges(file), ...modeledColumnRanges(file));
