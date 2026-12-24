@@ -10,9 +10,12 @@ import type { EmbeddedSql } from '../analyzer/embedded-sql';
 import { unescapeKvString } from '../analyzer/embedded-sql';
 import { findObjectProp } from '../analyzer/json-parser';
 import { objectsOfFile, readODataService, type ODataList, type ODataObject } from '../analyzer/odata';
+import type { CdsSelect } from '../analyzer/cds-query-shape';
+import type { ResultColumns } from '../analyzer/query-columns';
 import { firstSelect } from '../analyzer/query-shape';
-import { CALCULATION_VIEW_LANGUAGES, normalizeNamePart, type IndexedObject, type ObjectReference, type SchemaIndex } from '../analyzer/schema-index';
-import { cdsPath, type CdsPath } from '../analyzer/schema-relations';
+import { cdsViewSelects } from '../analyzer/schema-extract';
+import { CALCULATION_VIEW_LANGUAGES, normalizeNamePart, splitFullName, type IndexedCdsType, type IndexedObject, type ObjectReference, type SchemaIndex } from '../analyzer/schema-index';
+import { cdsPath } from '../analyzer/schema-relations';
 import { cdsClose, cdsName, cdsSkipAnnotation, closeOf, isCdsName, isName, lower, readName, splitTop, up } from '../analyzer/schema-tokens';
 import { sqlScriptSymbolsOf } from '../analyzer/sqlscript-rename';
 import { sqlCodeTokens } from '../analyzer/sqlscript-symbols';
@@ -89,11 +92,15 @@ export interface ColumnSite {
   readonly written: WrittenName;
   /** A select item of a view without an alias: a rename keeps the view's column (`<new> AS <old>`). */
   readonly keeps?: true;
+  /** Where the alias goes when the name does not end the item: behind the filter in `items[no > 1]`. */
+  readonly aliasAt?: number;
   readonly doubt?: ColumnDoubt;
   /** The place is CDS: an alias is written `as`. */
   readonly cds?: true;
   /** The file does not write the column, which a star join passes on: `written` only has the edit that keeps its name. */
   readonly unwritten?: true;
+  /** An element of a CDS type, which no reference names: the types that it may be an element of. */
+  readonly owners?: readonly IndexedObject[];
 }
 
 /** An import of `.hdbtabledata` that fills the columns of `ref` from the header of a data file (§8.10, header of a data file). */
@@ -410,26 +417,54 @@ function classicColumnSites(file: SiteFile, name: string, index: SchemaIndex, ob
 
 // ---- CDS `[XSC]` `[XSA]` `[HDI]` -----------------------------------------------------------------------------------
 
+/** A step of a CDS path, or the name of an element. */
+interface CdsStep extends SiteRange {
+  readonly name: string;
+  readonly written: WrittenName;
+}
+
 /**
- * A path of a CDS view: its steps with their tokens, and the brackets after some of them, whose names are elements of what
- * the association in front leads to: a filter `toCustomer[id = 1].name`, a projection `toCustomer.{ name }`.
+ * A path of a CDS file, and the brackets after some of its steps, whose names are elements of what the association in
+ * front leads to: a filter `toCustomer[id = 1].name`, a projection `toCustomer.{ name }`.
  */
 interface ViewPath {
   readonly namespace?: string;
-  readonly steps: readonly string[];
-  readonly tokens: readonly CdsToken[];
+  readonly steps: readonly CdsStep[];
   /** `steps`: how many of the steps stand in front of the bracket `open` ... `close`. */
   readonly inner: readonly { readonly steps: number; readonly open: number; readonly close: number }[];
   readonly next: number;
 }
 
+/** What a path is read from: a definition, or a source of a view; `before`: the steps that lead to its first one. */
+interface CdsOrigin {
+  readonly from: CdsDefinition | { readonly ref: ObjectReference };
+  readonly before: readonly string[];
+}
+
+/** What a site has beside its name. */
+type SiteExtra = Pick<ColumnSite, 'keeps' | 'aliasAt' | 'doubt'>;
+
+/** What a {@link CdsColumnReader} reports, for the steps that are `wanted`. */
+interface CdsSink {
+  wanted(step: CdsStep): boolean;
+  /** `step` names the element `place`; `defines`: it is its definition. */
+  element(place: CdsElementPlace, step: CdsStep, extra: SiteExtra, defines?: true): void;
+  /** `step` names a column of a source that is no CDS entity. */
+  column(ref: ObjectReference, step: CdsStep, extra: SiteExtra): void;
+  /** `step` gives the view `object` its column. */
+  defines(object: IndexedObject, step: CdsStep, extra: Pick<ColumnDefinitionSite, 'plain' | 'star'>): void;
+}
+
 /** The most views that a path is followed through: more is a cycle. */
 const MAX_VIEWS = 16;
+/** The words in front of the name of an element. */
+const ELEMENT_WORDS: ReadonlySet<string> = new Set(['key', 'virtual', 'masked', 'element']);
 
-/** The CDS names of the file that name `name`, with the contexts that each path sits in. */
+/** The names of elements in a CDS file, with the entity, type or view that each one names an element of. */
 class CdsColumnReader {
   private readonly toks: readonly CdsToken[];
   private readonly types: CdsTypeTable;
+  private selects: ReadonlyMap<number, readonly CdsSelect[]> | undefined;
 
   constructor(
     private readonly file: SiteFile,
@@ -437,41 +472,42 @@ class CdsColumnReader {
     /** The objects of the file as the index gives them, and as the file declares them (relations, queries). */
     private readonly objects: readonly IndexedObject[],
     private readonly declared: readonly IndexedObject[],
-    private readonly out: { definitions: ColumnDefinitionSite[]; sites: ColumnSite[] }
+    private readonly sink: CdsSink
   ) {
     this.toks = cdsTokenize(file.text).filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
     this.types = index.cdsTypes();
   }
 
+  /** The first token at or behind `offset`; the end of the file without one. */
   private at(offset: number): number {
-    return this.toks.findIndex((t) => t.start >= offset);
+    const k = this.toks.findIndex((t) => t.start >= offset);
+    return k < 0 ? this.toks.length : k;
   }
 
-  private site(ref: ObjectReference, name: string, t: CdsToken, extra: Partial<ColumnSite> = {}): void {
-    this.out.sites.push({ ref, column: name, written: cdsWritten(this.file.text, t), cds: true, ...extra });
+  private step(t: CdsToken): CdsStep {
+    return { name: cdsName(t), start: t.start, end: t.end, written: cdsWritten(this.file.text, t) };
   }
 
-  /** The site `t` when `place` is the element `name` of an entity. */
-  private element(place: CdsElementPlace | undefined, name: string, t: CdsToken, extra: Partial<ColumnSite> = {}): void {
-    if (place?.element === name && !isCdsType(place.definition)) this.site(referenceTo(place.definition, this.index), name, t, extra);
-  }
-
-  read(name: string): void {
-    const { toks } = this;
+  read(): void {
+    const { toks, sink } = this;
+    const types = this.index.contentOf(this.file.file)?.types ?? [];
     this.objects.forEach((o) => {
-      const declared = this.declared.find((d) => d.name === o.name && d.start === o.start);
+      const declared = this.declared.find((d) => d.name === o.name && d.start === o.start) ?? o;
+      if (o.kind === 'table') this.entity(declared);
+      // a type that creates a table type is read as the type
+      else if (o.kind === 'tableType' && !types.some((x) => x.start === o.start)) this.elements(declared);
+      if (o.kind !== 'view') return;
       for (const c of o.columns ?? []) {
-        if (c.name !== name || c.nameStart === undefined) continue;
-        const k = this.at(c.nameStart);
-        if (k < 0) continue;
+        const k = c.nameStart === undefined ? toks.length : this.at(c.nameStart);
+        if (!toks[k]) continue;
         const star = toks[k].text === '*';
-        const plain = !star && o.kind === 'view' && lower(toks[k - 1]) !== 'as' && this.selectItemEnd(k);
-        this.out.definitions.push({ object: o, column: name, written: cdsWritten(this.file.text, toks[k]), cds: true, ...(star ? { star: true as const } : {}), ...(plain ? { plain: true as const } : {}) });
+        const step = { ...this.step(toks[k]), ...(star ? { name: c.name } : {}) };
+        const plain = !star && lower(toks[k - 1]) !== 'as' && this.selectItemEnd(k);
+        if (star || sink.wanted(step)) sink.defines(o, step, { ...(star ? { star: true as const } : {}), ...(plain ? { plain: true as const } : {}) });
       }
-      if (o.kind === 'view') this.view(o, declared ?? o, name);
-      else if (o.kind === 'table') this.entity(declared ?? o, name);
+      this.view(o, declared);
     });
-    for (const t of this.index.contentOf(this.file.file)?.types ?? []) this.elements(t, name);
+    for (const t of types) this.elements(t);
   }
 
   /** `true` when the name at `k` ends a select item of the view (it is followed by `,`, `}` or `;`). */
@@ -480,104 +516,18 @@ class CdsColumnReader {
     return next === ',' || next === '}' || next === ';';
   }
 
-  /** The lists of the managed associations of the entity or type `d`, and its `type of`. */
-  private elements(d: CdsDefinition, name: string): void {
+  /** `true` when the name at `k` is a parameter of the view, `:name`, and not the value in `parameter: name`. */
+  private isParameter(k: number): boolean {
     const { toks } = this;
-    // a `type <name> : type of <element>;` has no element
-    const derived = isCdsType(d) && d.derived ? [{ ...d.derived, nameStart: d.nameStart }] : [];
-    for (const c of [...(d.columns ?? []), ...derived]) {
-      const ref = c.typeRef?.of || c.association ? c.nameStart : undefined;
-      if (ref === undefined) continue;
-      let k = this.at(ref) + 1;
-      if (k <= 0 || toks[k]?.text !== ':') continue;
-      if (c.typeRef) {
-        const p = cdsPath(toks, k + 3);
-        if (p) this.element(this.types.typePlace(c.typeRef, d), name, toks[p.next - 1]);
-        continue;
-      }
-      while (toks[k] && toks[k].text !== ';' && lower(toks[k]) !== 'to') k++;
-      const target = cdsPath(toks, k + 1);
-      const entity = this.types.targetAt(d, c.name.split('.'));
-      if (!target || !entity || toks[target.next]?.text !== '{') continue;
-      // `{ id, code as c }`: the elements of the target
-      const close = cdsClose(toks, target.next);
-      for (let i = target.next + 1; i < close; i++) {
-        const p = cdsPath(toks, i);
-        if (!p) continue;
-        i = p.next - 1;
-        // without an alias, the name of the element is that of the column: an alias keeps it
-        const keeps = p.steps.length === 1 && this.selectItemEnd(i);
-        this.element(this.types.elementAt(entity, p.steps), name, toks[i], keeps ? { keeps: true } : {});
-        if (lower(toks[p.next]) === 'as') i = p.next + 1;
-      }
-    }
+    return toks[k - 1]?.text === ':' && toks[k - 1].end === toks[k].start && !(isCdsName(toks[k - 2]) && toks[k - 2].end === toks[k - 1].start);
   }
 
-  /** The associations and `type of` of the entity `o`, its indexes and partitions. */
-  private entity(o: IndexedObject, name: string): void {
-    const { toks } = this;
-    const from = this.at(o.start);
-    const to = this.at(o.end);
-    const end = to < 0 ? toks.length : to;
-    this.elements(o, name);
-    const own = (p: CdsPath): void => this.element(this.types.elementAt(o, p.steps), name, toks[p.next - 1]);
-    for (const r of o.relations ?? []) {
-      if (r.kind !== 'unmanaged-association') continue;
-      const stop = this.at(r.end);
-      const on = toks.findIndex((t) => t.start > r.start && t.start < r.end && lower(t) === 'on');
-      for (let j = on + 1; on >= 0 && j < (stop < 0 ? end : stop) && toks[j].text !== ';'; j++) {
-        if (toks[j - 1]?.text === '.' || !isCdsName(toks[j])) continue;
-        const p = cdsPath(toks, toks[j].text === '$self' ? j + 2 : j);
-        if (!p) continue;
-        own(p);
-        j = p.next - 1;
-      }
-    }
-    // `@Catalog.index : [ { name : 'I', elementNames : ['a', 'customer.id'] } ]` in front of the entity
-    for (let i = 0; i < from; i++) {
-      if (toks[i].type !== 'annot') continue;
-      const after = cdsSkipAnnotation(toks, i);
-      let next = after;
-      while (toks[next]?.type === 'annot') next = cdsSkipAnnotation(toks, next);
-      if (next >= from - 1 && next <= from && /^@catalog(?:\.index)?$/i.test(toks[i].text)) this.indexNames(o, i, after, name);
-      i = after - 1;
-    }
-    // `technical configuration { index i on (a, b); partition by hash (a) partitions 4; }`
-    const technical = toks.findIndex((t, i) => i > from && i < end && lower(t) === 'technical');
-    for (let k = technical; technical >= 0 && k < end; k++) {
-      if (!/^(?:on|hash|range)$/.test(lower(toks[k])) || toks[k + 1]?.text !== '(') continue;
-      const close = cdsClose(toks, k + 1);
-      for (let i = k + 2; i < close; i++) {
-        const p = toks[i - 1].text === '(' || toks[i - 1].text === ',' ? cdsPath(toks, i) : null;
-        if (p) own(p);
-      }
-      k = close;
-    }
-  }
-
-  /** The `elementNames` in the annotation `[from, to)` of the entity `o` that end in the element `name` `[XSC]`. */
-  private indexNames(o: IndexedObject, from: number, to: number, name: string): void {
-    const { toks } = this;
-    for (let i = from; i < to; i++) {
-      if (lower(toks[i]) !== 'elementnames' || toks[i + 1]?.text !== ':' || toks[i + 2]?.text !== '[') continue;
-      const close = cdsClose(toks, i + 2);
-      for (const t of toks.slice(i + 3, close)) {
-        if (t.type !== 'string') continue;
-        const path = t.text.slice(1, -1).replace(/''/g, "'").split('.');
-        const place = this.types.elementAt(o, path);
-        if (place?.element !== name || isCdsType(place.definition)) continue;
-        const inner = bare({ start: t.start + 1, end: t.end - 1 }, true, (next) => next.name.replace(/'/g, "''"));
-        this.out.sites.push({ ref: referenceTo(place.definition, this.index), column: name, written: { ...inner, edit: (length, next) => inner.edit(length + (name.split("'").length - 1), next) }, cds: true });
-      }
-      i = close;
-    }
-  }
+  // ---- paths ---------------------------------------------------------------------------------------------------------
 
   /** The path at `k`, also behind the filters of its associations, up to a projection. */
   private path(k: number): ViewPath | null {
     const { toks } = this;
-    const steps: string[] = [];
-    const tokens: CdsToken[] = [];
+    const steps: CdsStep[] = [];
     const inner: { steps: number; open: number; close: number }[] = [];
     let namespace: string | undefined;
     let next = k;
@@ -585,8 +535,7 @@ class CdsColumnReader {
       const p = cdsPath(toks, next);
       if (!p || (steps.length > 0 && p.namespace !== undefined)) return null;
       namespace ??= p.namespace;
-      steps.push(...p.steps);
-      p.steps.forEach((_, n) => tokens.push(toks[p.next - 1 - 2 * (p.steps.length - 1 - n)]));
+      for (let i = p.next - 2 * p.steps.length + 1; i < p.next; i += 2) steps.push(this.step(toks[i]));
       next = p.next;
       if (toks[next]?.text === '[') {
         const close = cdsClose(toks, next);
@@ -603,116 +552,332 @@ class CdsColumnReader {
       if (!isCdsName(toks[next + 1])) break;
       next++;
     }
-    return { ...(namespace !== undefined ? { namespace } : {}), steps, tokens, inner, next };
+    return { ...(namespace !== undefined ? { namespace } : {}), steps, inner, next };
   }
 
-  /** The names of the view `o`: `<source>.<element>`, `<element>` and paths through associations in its select list and its conditions. */
-  private view(o: IndexedObject, declared: IndexedObject, name: string): void {
-    const { toks, index } = this;
-    const first = declared.query?.branches[0];
-    const sources = first && 'items' in first ? first.sources : [];
-    const from = this.at(o.start);
-    const to = this.at(o.end);
-    const end = to < 0 ? toks.length : to;
-    /** The braces of the select list. */
-    const open = toks.findIndex((t, i) => i > from && i < end && t.text === '{' && lower(toks[i - 1]) !== 'mixin');
-    const close = open >= 0 ? cdsClose(toks, open) : -1;
-    const known = sources.map((s) => (s.ref ? index.lookup(s.ref).map((x) => index.resultOf(x)) : []));
-    /** What the steps of a path are read from: a source, an association of the `mixin`, or the one source that has the first step. */
-    const start = (steps: readonly string[], through = false): { ref?: ObjectReference; rest: readonly string[]; unsure?: boolean } | undefined => {
-      if (steps.length > 1 || through) {
-        const source = sources.find((s) => s.name === steps[0]);
-        if (source) return { ref: source.ref, rest: steps.slice(1) };
-        const association = declared.relations?.find((r) => r.kind === 'unmanaged-association' && r.name === steps[0]);
-        if (association) return { ref: association.target, rest: steps.slice(1) };
-      }
-      const having = sources.filter((s, n) => (!through && steps.length === 1 && known[n].some((r) => r?.columns.some((c) => c.name === steps[0]))) || !!this.follow(s.ref, steps, through));
-      if (having.length !== 1) return undefined;
-      const unsure = known.some((list, n) => sources[n] !== having[0] && !list.some((r) => r?.complete));
-      return { ref: having[0].ref, rest: steps, unsure };
-    };
-    for (let k = from + 2; k < end; k++) {
-      const t = toks[k];
-      // `$projection.<element>` in a `mixin`: an element of the view itself
-      if (t.text === '$projection' && isCdsName(toks[k + 2]) && cdsName(toks[k + 2]) === name && toks[k + 3]?.text !== '.') this.site(referenceTo(o, index), name, toks[k + 2]);
-      if (!isCdsName(t) || toks[k - 1]?.text === '.' || toks[k - 1]?.text === '::') continue;
-      const prev = lower(toks[k - 1]);
-      if (prev === 'from' || prev === 'join' || prev === 'as') {
-        // the filter of a source names its elements
-        k = (cdsPath(toks, k)?.next ?? k + 1) - 1;
-        continue;
-      }
-      const p = this.path(k);
-      if (!p) continue;
-      const head = k;
-      k = p.next - 1;
-      if (p.namespace !== undefined) continue;
-      for (const { steps, open, close } of p.inner) {
-        const at = start(p.steps.slice(0, steps), true);
-        const entity = at && this.follow(at.ref, at.rest, true);
-        if (entity) this.inner(entity.definition, open, close, name);
-      }
-      if (p.steps[p.steps.length - 1] !== name || (p.steps.length === 1 && (toks[p.next]?.text === '(' || toks[p.next]?.text === ':'))) continue;
-      const at = start(p.steps);
-      if (!at?.ref) continue;
-      const token = p.tokens[p.tokens.length - 1];
-      const extra: Partial<ColumnSite> = { ...this.keeps(k, head, open, close), ...(at.unsure ? { doubt: 'unsure' as const } : {}) };
-      if (at.rest.length > 1) this.element(this.follow(at.ref, at.rest), name, token, extra);
-      else this.site(at.ref, name, token, extra);
-    }
+  /** Reports each of `steps`, read from `origin`; `extra` is that of the last one. */
+  private report(origin: CdsOrigin, steps: readonly CdsStep[], extra: SiteExtra = {}): void {
+    const names = [...origin.before];
+    steps.forEach((step, i) => {
+      names.push(step.name);
+      if (!this.sink.wanted(step)) return;
+      const own = i === steps.length - 1 ? extra : extra.doubt ? { doubt: extra.doubt } : {};
+      const { from } = origin;
+      // the first step from a source is its column, also when the source is a view or a table of another language
+      if ('ref' in from && names.length === 1 && !this.entityOf(from.ref)) this.sink.column(from.ref, step, own);
+      const place = this.resolve(origin, names.slice(origin.before.length));
+      if (place) this.sink.element(place, step, own);
+    });
   }
 
-  /** The names in the filter or projection `open` ... `close` after an association: elements of its target `entity`. */
-  private inner(entity: CdsDefinition, open: number, close: number, name: string): void {
-    const { toks, types } = this;
+  /** The names in the filter or projection `open` ... `close`, read from `origin`. */
+  private inner(origin: CdsOrigin, open: number, close: number): void {
+    const { toks } = this;
     for (let i = open + 1; i < close; i++) {
-      if (!isCdsName(toks[i]) || lower(toks[i - 1]) === 'as') continue;
+      if (!isCdsName(toks[i]) || lower(toks[i - 1]) === 'as' || this.isParameter(i)) continue;
       const p = this.path(i);
       if (!p) continue;
-      const head = i;
+      this.brackets(origin, p.steps, p);
+      this.report(origin, p.steps, toks[open].text === '{' ? this.keeps(p.next - 1, i, open, close) : {});
       i = p.next - 1;
-      for (const b of p.inner) {
-        const target = types.targetAt(entity, p.steps.slice(0, b.steps));
-        if (target) this.inner(target, b.open, b.close, name);
-      }
-      const keeps = toks[open].text === '{' ? this.keeps(i, head, open, close) : {};
-      if (toks[p.next - 1].text !== '}') this.element(types.elementAt(entity, p.steps), name, p.tokens[p.tokens.length - 1], keeps);
     }
+  }
+
+  /** The names in the brackets of `p`, whose last steps `steps` are read from `origin`. */
+  private brackets(origin: CdsOrigin, steps: readonly CdsStep[], p: ViewPath): void {
+    const skipped = p.steps.length - steps.length;
+    for (const b of p.inner) this.inner({ from: origin.from, before: [...origin.before, ...steps.slice(0, Math.max(0, b.steps - skipped)).map((s) => s.name)] }, b.open, b.close);
+  }
+
+  /** The element that `steps` end in, read from `origin`. */
+  private resolve({ from, before }: CdsOrigin, steps: readonly string[]): CdsElementPlace | undefined {
+    return 'ref' in from ? this.follow(from.ref, [...before, ...steps]) : this.types.elementAt(from, [...before, ...steps]);
+  }
+
+  private entityOf(ref: ObjectReference): IndexedObject | undefined {
+    return this.index.lookup(ref).find((x) => x.kind === 'table' && CDS_LANGUAGES.has(x.language));
   }
 
   /**
-   * The element that `steps` end in, read from the entity or view `ref`; with `through`, the entity that an association
-   * at their end leads to. A view passes on the associations of its `mixin` and those of its sources that it publishes.
+   * The element that `steps` end in, read from the entity or view `ref`. A view passes on the associations of its
+   * `mixin` and those of its sources that it publishes. An element of the view itself is no element of its source, unless a
+   * `*` gives it.
    */
-  private follow(ref: ObjectReference | undefined, steps: readonly string[], through = false, depth = 0): CdsElementPlace | undefined {
-    const o = ref && this.index.lookup(ref).find((x) => CDS_LANGUAGES.has(x.language) && (x.kind === 'table' || x.kind === 'view'));
-    if (!o || depth > MAX_VIEWS) return undefined;
-    if (o.kind === 'table') {
-      if (!through) return this.types.elementAt(o, steps);
-      if (steps.length === 0) return { definition: o, element: '' };
-      const definition = this.types.targetAt(o, steps);
-      return definition && { definition, element: '' };
-    }
-    const view = this.index.contentOf(o.file)?.objects.find((x) => x.name === o.name && x.start === o.start);
+  private follow(ref: ObjectReference, steps: readonly string[], depth = 0): CdsElementPlace | undefined {
+    const entity = this.entityOf(ref);
+    if (entity) return this.types.elementAt(entity, steps);
+    const o = this.index.lookup(ref).find((x) => x.kind === 'view' && CDS_LANGUAGES.has(x.language));
     const [first, ...rest] = steps;
+    if (!o || first === undefined || depth > MAX_VIEWS) return undefined;
+    const view = this.index.contentOf(o.file)?.objects.find((x) => x.name === o.name && x.start === o.start);
     const mixin = view?.relations?.find((r) => r.kind === 'unmanaged-association' && r.name === first);
-    if (mixin) return this.follow(mixin.target, rest, through, depth + 1);
-    // an element of the view itself is no element of its source
+    if (mixin) return this.follow(mixin.target, rest, depth + 1);
     const branch = view?.query?.branches[0];
-    if (!branch || !('items' in branch) || first === undefined || (rest.length === 0 && !through)) return undefined;
+    if (!branch || !('items' in branch)) return undefined;
     for (const item of branch.items) {
-      const from = item.kind === 'star' ? { qualifier: item.qualifier, column: first } : item.name === first ? item.from : undefined;
+      const from = item.kind === 'star' ? { qualifier: item.qualifier, column: first } : item.name === first && rest.length > 0 ? item.from : undefined;
       if (!from) continue;
       for (const s of branch.sources) {
-        const found = from.qualifier === undefined || s.name === from.qualifier ? this.follow(s.ref, [...from.column.split('.'), ...rest], through, depth + 1) : undefined;
+        if (!s.ref || (from.qualifier !== undefined && s.name !== from.qualifier)) continue;
+        const base = this.base(s.ref);
+        const found = this.follow(base.ref, [...base.before, ...from.column.split('.'), ...rest], depth + 1);
         if (found) return found;
       }
     }
     return undefined;
   }
 
+  /** The object that the path `ref` of a source starts with, and the steps through associations behind it: `Order.customer`. */
+  private base(ref: ObjectReference): { readonly ref: ObjectReference; readonly before: readonly string[] } {
+    const { namespace, name } = splitFullName(ref.name);
+    const steps = name.split('.');
+    for (let n = steps.length; n > 0; n--) {
+      const start = { ...ref, name: (namespace ? `${namespace}::` : '') + steps.slice(0, n).join('.') };
+      if (this.index.lookup(start).length > 0) return { ref: start, before: steps.slice(n) };
+    }
+    return { ref, before: [] };
+  }
+
+  // ---- entities and types --------------------------------------------------------------------------------------------
+
+  /** The names that the elements of the entity or type `d` have in its body, the lists of its managed associations, and its `type of`. */
+  private elements(d: CdsDefinition): void {
+    const { toks } = this;
+    const body = toks.findIndex((t, i) => i >= this.at(d.nameStart ?? d.start) && t.text === '{');
+    const derived = isCdsType(d) && !!d.derived;
+    if (body >= 0 && !derived) {
+      this.definitions(d, body, '');
+      const close = cdsClose(toks, body);
+      if (lower(toks[close + 1]) === 'series') this.valueNames(d, close + 1, this.at(d.end));
+    }
+    // a `type <name> : type of <element>;` has no element
+    for (const c of derived ? [{ ...d.derived!, nameStart: d.nameStart }] : (d.columns ?? [])) {
+      if (c.nameStart === undefined || !(c.typeRef?.of || c.association)) continue;
+      let k = this.at(c.nameStart) + 1;
+      if (toks[k]?.text !== ':') continue;
+      if (c.typeRef) {
+        const p = cdsPath(toks, k + 3) && this.path(k + 3);
+        const of = p && this.types.typePath(c.typeRef, d);
+        if (!of) continue;
+        // the steps that the path writes: an element beside this one has no steps in front
+        const from = of.steps.length - Math.min(of.steps.length, p.steps.length);
+        this.report({ from: of.definition, before: of.steps.slice(0, from) }, p.steps.slice(p.steps.length - (of.steps.length - from)));
+        continue;
+      }
+      while (toks[k] && toks[k].text !== ';' && lower(toks[k]) !== 'to') k++;
+      const open = cdsPath(toks, k + 1)?.next ?? toks.length;
+      if (toks[open]?.text !== '{') continue;
+      // `{ id, code as c }`: the elements of the target
+      const close = cdsClose(toks, open);
+      for (let i = open + 1; i < close; i++) {
+        const p = this.path(i);
+        if (!p) continue;
+        // without an alias, the name of the element is that of the column: an alias keeps it
+        const keeps = p.steps.length === 1 && this.selectItemEnd(p.next - 1);
+        this.report({ from: d, before: c.name.split('.') }, p.steps, keeps ? { keeps: true } : {});
+        i = lower(toks[p.next]) === 'as' ? p.next + 1 : p.next - 1;
+      }
+    }
+  }
+
+  /** The names of the elements in the body `{` at `open` of `d`; `within`: the inline structure around it, with a `.`. */
+  private definitions(d: CdsDefinition, open: number, within: string): void {
+    const { toks } = this;
+    const close = cdsClose(toks, open);
+    let i = open + 1;
+    while (i < close) {
+      while (i < close && toks[i].type === 'annot') i = cdsSkipAnnotation(toks, i);
+      while (i < close && ELEMENT_WORDS.has(lower(toks[i])) && toks[i + 1]?.text !== ':' && toks[i + 1]?.text !== '{') i++;
+      const next = toks[i + 1]?.text;
+      if (i < close && isCdsName(toks[i]) && (next === ':' || next === '{')) {
+        const step = this.step(toks[i]);
+        const place = this.sink.wanted(step) ? this.types.elementAt(d, (within + step.name).split('.')) : undefined;
+        if (place && place.element === within + step.name) this.sink.element(place, step, {}, true);
+        if (next === '{') this.definitions(d, i + 1, `${within}${step.name}.`);
+      }
+      const from = i;
+      while (i < close && toks[i].text !== ';') i = toks[i].text === '{' || toks[i].text === '(' || toks[i].text === '[' ? cdsClose(toks, i) + 1 : i + 1;
+      if (!isCdsType(d)) this.valueNames(d, from, Math.min(i, close));
+      i++;
+    }
+  }
+
+  /**
+   * The names in the value of a calculated element, `total : Integer = net + tax` or `... generated always as net + tax`,
+   * and in the lists of a `series (...)` clause, in the part `[from, end)` of the entity `d`.
+   */
+  private valueNames(d: CdsDefinition, from: number, end: number): void {
+    const { toks } = this;
+    const series = lower(toks[from]) === 'series' && toks[from + 1]?.text === '(';
+    let start = from;
+    if (!series) {
+      // the condition of an association is read with its relation
+      while (start < end && toks[start].text !== '=' && !/^(?:as|association)$/.test(lower(toks[start]))) start++;
+      if (start >= end || lower(toks[start]) === 'association' || lower(toks[start + 1]) === 'identity') return;
+    }
+    let depth = 0;
+    for (let i = start + 1; i < end; i++) {
+      if (toks[i].text === '(') depth++;
+      else if (toks[i].text === ')') depth--;
+      // `cast(a as Integer)`
+      const type = i > start + 1 && lower(toks[i - 1]) === 'as';
+      if (!isCdsName(toks[i]) || type || (series && depth < 2)) continue;
+      const p = this.path(i);
+      if (!p) continue;
+      i = p.next - 1;
+      if (toks[p.next]?.text !== '(') this.report({ from: d, before: [] }, p.steps);
+    }
+  }
+
+  /** The elements and associations of the entity `o`, its indexes and partitions. */
+  private entity(o: IndexedObject): void {
+    const { toks } = this;
+    const from = this.at(o.start);
+    const end = this.at(o.end);
+    const own: CdsOrigin = { from: o, before: [] };
+    this.elements(o);
+    for (const r of o.relations ?? []) {
+      if (r.kind !== 'unmanaged-association') continue;
+      const stop = this.at(r.end);
+      const on = toks.findIndex((t) => t.start > r.start && t.start < r.end && lower(t) === 'on');
+      for (let j = on + 1; on >= 0 && j < stop && toks[j].text !== ';'; j++) {
+        if (toks[j - 1]?.text === '.' || !isCdsName(toks[j])) continue;
+        const p = this.path(toks[j].text === '$self' ? j + 2 : j);
+        if (!p) continue;
+        this.report(own, p.steps);
+        j = p.next - 1;
+      }
+    }
+    // `@Catalog.index : [ { name : 'I', elementNames : ['a', 'customer.id'] } ]` in front of the entity
+    for (let i = 0; i < from; i++) {
+      if (toks[i].type !== 'annot') continue;
+      const after = cdsSkipAnnotation(toks, i);
+      let next = after;
+      while (toks[next]?.type === 'annot') next = cdsSkipAnnotation(toks, next);
+      if (next >= from - 1 && next <= from && /^@catalog(?:\.index)?$/i.test(toks[i].text)) this.indexNames(own, i, after);
+      i = after - 1;
+    }
+    // `technical configuration { index i on (a, b); partition by hash (a) partitions 4; }`
+    const technical = toks.findIndex((t, i) => i > from && i < end && lower(t) === 'technical');
+    for (let k = technical; technical >= 0 && k < end; k++) {
+      if (!/^(?:on|hash|range)$/.test(lower(toks[k])) || toks[k + 1]?.text !== '(') continue;
+      const close = cdsClose(toks, k + 1);
+      for (let i = k + 2; i < close; i++) {
+        const p = toks[i - 1].text === '(' || toks[i - 1].text === ',' ? this.path(i) : null;
+        if (p) this.report(own, p.steps);
+      }
+      k = close;
+    }
+  }
+
+  /** The `elementNames` in the annotation `[from, to)` of an entity `[XSC]`. */
+  private indexNames(own: CdsOrigin, from: number, to: number): void {
+    const { toks } = this;
+    for (let i = from; i < to; i++) {
+      if (lower(toks[i]) !== 'elementnames' || toks[i + 1]?.text !== ':' || toks[i + 2]?.text !== '[') continue;
+      const close = cdsClose(toks, i + 2);
+      for (const t of toks.slice(i + 3, close)) {
+        if (t.type !== 'string') continue;
+        const steps: CdsStep[] = [];
+        for (const m of t.text.slice(1, -1).matchAll(/[^.]+/g)) {
+          const start = t.start + 1 + m.index;
+          const range = { start, end: start + m[0].length };
+          const whole = bare(range, true, (next) => next.name.replace(/'/g, "''"));
+          steps.push({ name: m[0].replace(/''/g, "'"), ...range, written: { ...whole, edit: (_, next) => whole.edit(m[0].length, next) } });
+        }
+        this.report(own, steps);
+      }
+      i = close;
+    }
+  }
+
+  // ---- views ---------------------------------------------------------------------------------------------------------
+
+  /**
+   * The names of the view `o` in its select lists and conditions: `<source>.<element>`, `<element>`, and paths through
+   * associations, each read from the sources of its own query, or of a query around it.
+   */
+  private view(o: IndexedObject, declared: IndexedObject): void {
+    const { toks, index } = this;
+    const from = this.at(o.start);
+    const end = this.at(o.end);
+    if (!toks.slice(from + 2, end).some((t) => isCdsName(t) && this.sink.wanted(this.step(t)))) return;
+    this.selects ??= cdsViewSelects(this.file.text);
+    const selects = this.selects.get(o.start) ?? [];
+    const sources = selects.map((s) => s.sources.map((x) => ({ name: x.name, start: x.start, base: this.base(x.ref) })));
+    type Source = (typeof sources)[number][number];
+    const origin = ({ base }: Source): CdsOrigin => ({ from: { ref: base.ref }, before: base.before });
+    const results = new Map<Source, readonly (ResultColumns | undefined)[]>();
+    const resultsOf = (s: Source): readonly (ResultColumns | undefined)[] => {
+      let known = results.get(s);
+      if (!known) results.set(s, (known = s.base.before.length > 0 ? [] : index.lookup(s.base.ref).map((x) => index.resultOf(x))));
+      return known;
+    };
+    /** Whether `s` has the element `name`, an association of a view included. */
+    const has = (s: Source, name: string): boolean =>
+      !!this.resolve(origin(s), [name]) ||
+      resultsOf(s).some((r) => r?.columns.some((c) => c.name === name)) ||
+      (s.base.before.length === 0 && index.lookup(s.base.ref).some((x) => x.kind === 'view' && !!x.relations?.some((r) => r.kind === 'unmanaged-association' && r.name === name)));
+    // the columns of a path through an association are those of an entity
+    const complete = (s: Source): boolean => s.base.before.length > 0 || resultsOf(s).some((r) => r?.complete);
+    /** What the path `p` in the query `n` is read from, and how many of its steps name the source. */
+    const start = (p: ViewPath, n: number | undefined): { origin: CdsOrigin; skipped: number; unsure?: boolean } | undefined => {
+      const [first] = p.steps;
+      const leads = p.steps.length > 1 || p.inner.length > 0;
+      for (let k = n; k !== undefined; k = selects[k].parent) {
+        const named = leads ? sources[k].find((s) => s.name === first.name) : undefined;
+        if (named) return { origin: origin(named), skipped: 1 };
+        const mixin = leads ? declared.relations?.find((r) => r.kind === 'unmanaged-association' && r.name === first.name) : undefined;
+        if (mixin) return { origin: { from: { ref: mixin.target }, before: [] }, skipped: 1 };
+        // a name without a source is an element of the one source that has it
+        const having = sources[k].filter((s) => has(s, first.name));
+        if (having.length > 1) return undefined;
+        if (having.length === 1) return { origin: origin(having[0]), skipped: 0, unsure: sources[k].some((s) => s !== having[0] && !complete(s)) };
+      }
+      return undefined;
+    };
+    /** The innermost query that the offset lies in: a query comes behind the one around it. */
+    const queryAt = (offset: number): number | undefined => selects.reduce<number | undefined>((found, s, n) => (offset >= s.start && offset < s.end ? n : found), undefined);
+    for (let k = from + 2; k < end; k++) {
+      const t = toks[k];
+      // `$projection.<element>` in a `mixin`: an element of the view itself
+      if (t.text === '$projection' && isCdsName(toks[k + 2]) && toks[k + 3]?.text !== '.') {
+        const step = this.step(toks[k + 2]);
+        if (this.sink.wanted(step)) this.sink.column(referenceTo(o, index), step, {});
+      }
+      if (!isCdsName(t) || toks[k - 1]?.text === '.' || toks[k - 1]?.text === '::') continue;
+      const prev = lower(toks[k - 1]);
+      if (prev === 'as' || this.isParameter(k)) continue;
+      const p = this.path(k);
+      if (!p) continue;
+      const head = k;
+      k = p.next - 1;
+      const n = queryAt(t.start);
+      const source = n === undefined ? undefined : sources[n].find((s) => s.start === t.start);
+      if (source) {
+        // `select from Order[no > 1].customer`: the steps behind the object, and the names in the filters
+        const { ref, before } = source.base;
+        const steps = before.length > 0 ? p.steps.slice(-before.length) : [];
+        this.brackets({ from: { ref }, before: [] }, steps, p);
+        this.report({ from: { ref }, before: [] }, steps);
+        continue;
+      }
+      if (prev === 'from' || prev === 'join' || p.namespace !== undefined) continue;
+      const at = start(p, n);
+      if (!at) continue;
+      const steps = p.steps.slice(at.skipped);
+      this.brackets(at.origin, steps, p);
+      if (p.steps.length === 1 && (toks[p.next]?.text === '(' || toks[p.next]?.text === ':')) continue;
+      const list = n === undefined ? undefined : selects[n].list;
+      const keeps = list ? this.keeps(k, head, this.at(list.start), this.at(list.end) - 1) : {};
+      this.report(at.origin, steps, { ...keeps, ...(at.unsure ? { doubt: 'unsure' as const } : {}) });
+    }
+  }
+
   /** Whether the path from `i` to `k` is a select item without an alias at the top of the select list `{` `open` ... `}` `close`. */
-  private keeps(k: number, i: number, open: number, close: number): Partial<ColumnSite> {
+  private keeps(k: number, i: number, open: number, close: number): Pick<ColumnSite, 'keeps' | 'aliasAt'> {
+    // a projection has its own items
+    if (this.toks[k]?.text === '}') return {};
     if (k <= open || k >= close || lower(this.toks[k + 1]) === 'as' || !this.selectItemEnd(k)) return {};
     // the item starts after `{` or `,` at the top of the list
     if (lower(this.toks[i - 1]) === 'key') i--;
@@ -724,8 +889,70 @@ class CdsColumnReader {
       if (text === '{' || text === '(' || text === '[') depth++;
       else if (text === '}' || text === ')' || text === ']') depth--;
     }
-    return depth === 0 ? { keeps: true } : {};
+    return depth === 0 ? { keeps: true, ...(this.toks[k].text === ']' ? { aliasAt: this.toks[k].end } : {}) } : {};
   }
+}
+
+/** The last step of the dotted name `name` of an element in an inline structure. */
+export const lastStepOf = (name: string): string => name.slice(name.lastIndexOf('.') + 1);
+
+/** The written step `written` of the element `name`: a new name of the whole element changes this step alone. */
+function lastStep(written: WrittenName, name: string): WrittenName {
+  const { length } = lastStepOf(name);
+  return name.includes('.') ? { ...written, edit: (_, next) => written.edit(length, { name: lastStepOf(next.name) }) } : written;
+}
+
+/** The types without a table type -> the object that stands for each. */
+const typeObjects = new WeakMap<IndexedCdsType, IndexedObject>();
+
+/** The object that a CDS definition stands for: a type stands for its table type, or for one that no catalog has. */
+export function objectOfDefinition(d: CdsDefinition, index: SchemaIndex): IndexedObject {
+  if (!isCdsType(d)) return d;
+  const created = index.objectsOf(d.file).find((o) => o.kind === 'tableType' && o.start === d.start && o.name === d.name);
+  if (created) return created;
+  let o = typeObjects.get(d);
+  if (!o) {
+    const path = decodeURIComponent(d.file.slice(d.root.length + 1));
+    o = { kind: 'tableType', schema: null, language: path.slice(path.lastIndexOf('.') + 1), path, ...d };
+    typeObjects.set(d, o);
+  }
+  return o;
+}
+
+/** The definitions and the sites of the element or column `name` in a CDS file. */
+function cdsSites(file: SiteFile, name: string, index: SchemaIndex, objects: readonly IndexedObject[], declared: readonly IndexedObject[], out: { definitions: ColumnDefinitionSite[]; sites: ColumnSite[] }): void {
+  const last = lastStepOf(name);
+  const built = (o: IndexedObject): IndexedObject => objects.find((x) => x.start === o.start && x.name === o.name && x.file === o.file) ?? o;
+  new CdsColumnReader(file, index, objects, declared, {
+    wanted: (step) => step.name === last,
+    element({ definition, element }, step, extra, defines) {
+      if (element !== name) return;
+      const written = lastStep(step.written, name);
+      if (defines) out.definitions.push({ object: built(objectOfDefinition(definition, index)), column: name, written, cds: true });
+      else if (isCdsType(definition)) {
+        const owners = index.cdsTypes().typesNamedLike(definition, file).map((t) => objectOfDefinition(t, index));
+        out.sites.push({ ref: referenceTo(owners[0], index), owners, column: name, written, cds: true, ...extra });
+      } else out.sites.push({ ref: referenceTo(definition, index), column: name, written, cds: true, ...extra });
+    },
+    column(ref, step, extra) {
+      if (step.name === name) out.sites.push({ ref, column: name, written: step.written, cds: true, ...extra });
+    },
+    defines(object, step, extra) {
+      if (step.name === name) out.definitions.push({ object, column: name, written: step.written, cds: true, ...extra });
+    },
+  }).read();
+}
+
+/** The element of an entity or type that the step at `offset` of a CDS file names. */
+export function cdsElementNameAt(file: SiteFile, offset: number, index: SchemaIndex, objects: readonly IndexedObject[], declared: readonly IndexedObject[]): string | undefined {
+  let found: string | undefined;
+  new CdsColumnReader(file, index, objects, declared, {
+    wanted: (step) => covers(step, offset),
+    element: ({ element }) => void (found ??= element),
+    column: () => undefined,
+    defines: () => undefined,
+  }).read();
+  return found;
 }
 
 // ---- table data, table imports, OData services ---------------------------------------------------------------------
@@ -852,7 +1079,7 @@ export function readColumnSites(file: SiteFile, name: string, index: SchemaIndex
     for (const c of columns) if (c.column === name) for (const ref of c.refs) out.sites.push({ ref, column: name, written: c.written });
     out.exposed.push(...exposed);
     if (languageId === 'hdbtabledata') tableDataHeaders(file, name, index, out);
-  } else if (CDS_LANGUAGES.has(languageId)) new CdsColumnReader(file, index, objects, declared, out).read(name);
+  } else if (CDS_LANGUAGES.has(languageId)) cdsSites(file, name, index, objects, declared, out);
   else if (XSJS_LANGUAGES.has(languageId)) for (const s of xsjsSqlStrings(text)) new SqlColumnReader(s.sql, s.host, index, [], out, undefined, true).read(name);
   else if (SQL.has(languageId)) {
     if (isKeyValueArtifact(text)) classicColumnSites(file, name, index, objects, out);

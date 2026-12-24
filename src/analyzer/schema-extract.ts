@@ -7,7 +7,7 @@ import { parseClassicKv, type KvValueNode } from '../formatter/classic-kv';
 import { isKeyValueArtifact } from '../formatter/detect';
 import { splitMigrationTable } from '../formatter/migration-table';
 import type { Token } from '../formatter/tokenizer';
-import { cdsViewQuery } from './cds-query-shape';
+import { cdsSelects, cdsViewQuery, type CdsSelect } from './cds-query-shape';
 import { cdsSqlType } from './cds-types';
 import { findObjectProp, parseJsonAst, type JsonAstNode, type JsonObjectNode } from './json-parser';
 import { LIBRARY_MEMBER_STARTERS, PARAM_MODES } from './keyword-sets';
@@ -1060,7 +1060,15 @@ function cdsViewOrder(toks: readonly CdsToken[], from: number, to: number, colum
   return parts.length > 0 ? { items: parts.join(', ') } : {};
 }
 
-function cds(text: string, base: Base): FileSchemaContent {
+/** Every `select` of the CDS views of `text`, by the offset that the view starts at. */
+export function cdsViewSelects(text: string): ReadonlyMap<number, readonly CdsSelect[]> {
+  const out = new Map<number, readonly CdsSelect[]>();
+  cds(text, { language: 'hdbcds', file: '', root: '', path: '' }, out);
+  return out;
+}
+
+/** `selects`: gets the queries of each view, by its offset. */
+function cds(text: string, base: Base, selects?: Map<number, readonly CdsSelect[]>): FileSchemaContent {
   const toks = cdsTokenize(text).filter((t) => t.type !== 'lineComment' && t.type !== 'blockComment');
   const objects: IndexedObject[] = [];
   let i = 0;
@@ -1158,6 +1166,7 @@ function cds(text: string, base: Base): FileSchemaContent {
         definitions.add(full);
         const body = view ? undefined : cdsElements(toks, open, close, relations);
         let next = close + 1;
+        if (!view && lower(toks[next]) === 'series' && toks[next + 1]?.text === '(') next = cdsClose(toks, next + 1) + 1;
         if (lower(toks[next]) === 'technical') {
           const tcOpen = toks.findIndex((x, k) => k > next && x.text === '{');
           if (tcOpen >= 0) {
@@ -1260,6 +1269,7 @@ function cds(text: string, base: Base): FileSchemaContent {
     const columns = body ? { columns: columnsOf(body, o.name, scope) } : {};
     const mixins = new Set(declared[n].relations.filter((r) => r.relation.kind !== 'view-source').map((r) => r.relation.name ?? ''));
     const query = view ? cdsViewQuery(toks, view.from, view.to, mixins, (path) => cdsSourceReference(path, scope, names)) : null;
+    if (view) selects?.set(o.start, cdsSelects(toks, view.from, view.to, (path) => cdsSourceReference(path, scope, names)));
     return { ...o, schema, ...columns, ...(query ? { query } : {}), ...(relations.length > 0 ? { relations } : {}) };
   });
   const types = typeDefinitions.map(({ name, scope, body, at }): IndexedCdsType => {
