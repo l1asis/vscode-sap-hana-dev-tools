@@ -435,7 +435,8 @@ function classicTable(text: string, base: Base, kind: 'table' | 'tableType'): Fi
         namespace: null,
         name: baseNameOf(base.path),
         schema: kvString(a.get('table.schemaname')) ?? null,
-        ...(cols ? { columns, columnsComplete: true } : {}),
+        // a column list that is being typed may miss columns
+        ...(cols ? { columns, columnsComplete: cols.kind === 'array' && !cols.unclosed && columns.length === cols.items.length } : {}),
         ...(kind === 'table' && keys.size > 0 ? { primaryKey: [...keys] } : {}),
         ...(kind === 'table' && uniqueKeys.length > 0 ? { uniqueKeys } : {}),
         start: 0,
