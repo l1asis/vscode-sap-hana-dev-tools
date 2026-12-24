@@ -221,8 +221,7 @@ export class ObjectReferenceHost {
     if (target.type === 'column') {
       const unread = references.columns.unread(target, read.files);
       if (unread.length > 0) warnings.push(COLUMN_MESSAGES.unread(target.column, unread));
-      const property = references.columns.propertyNote(target, read.files, typed);
-      if (property !== undefined) warnings.push(property);
+      warnings.push(...references.columns.propertyNotes(target, read.files, typed));
     }
     if (target.type === 'object') warnings.push(...flowgraphWarnings(references, target, read.files));
     return this.toEdit(references.rename(target, read.files, typed, naming), read.files, read.complete, warnings);

@@ -92,21 +92,27 @@ export function calculationViewNames(text: string): ReadonlySet<string> {
 
 export const attributeText = (value: string): string => `"${value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;')}"`;
 
+/** The mapping that gives the column `target` of a node the column `source` of its input. */
+export const mappingText = (target: string, source: string): string =>
+  `<mapping xsi:type="Calculation:AttributeMapping" target=${attributeText(target)} source=${attributeText(source)}/>`;
+
 /** The edit that gives the column `target` a mapping from `source` in its input, on a line of its own where the input has lines. */
-export function addMapping(text: string, input: XmlElementNode, target: string, source: string): CodeFixSuggestion['edits'][number] {
-  const mapping = `<mapping xsi:type="Calculation:AttributeMapping" target=${attributeText(target)} source=${attributeText(source)}/>`;
+export const addMapping = (text: string, input: XmlElementNode, target: string, source: string): CodeFixSuggestion['edits'][number] => addMappings(text, input, [mappingText(target, source)]);
+
+/** The edit that adds `mappings` to the input, each on a line of its own where the input has lines. */
+export function addMappings(text: string, input: XmlElementNode, mappings: readonly string[]): CodeFixSuggestion['edits'][number] {
   if (!input.selfClosing) {
     const [before] = /^\s*/.exec(text.slice(input.openTagEnd))!;
     const [first] = input.children;
     // in front of the first mapping, with the space that this one has
     return first && input.openTagEnd + before.length === first.start
-      ? { start: first.start, end: first.start, newText: `${mapping}${before}` }
-      : { start: input.openTagEnd, end: input.openTagEnd, newText: mapping };
+      ? { start: first.start, end: first.start, newText: mappings.map((m) => `${m}${before}`).join('') }
+      : { start: input.openTagEnd, end: input.openTagEnd, newText: mappings.join('') };
   }
   const slash = text.lastIndexOf('/', input.end);
   const [lineBreak] = /\r?\n[ \t]*$/.exec(text.slice(0, input.start)) ?? [''];
   const start = text.slice(0, slash).trimEnd().length;
-  return { start, end: input.end, newText: `>${lineBreak && `${lineBreak}  `}${mapping}${lineBreak}</input>` };
+  return { start, end: input.end, newText: `>${mappings.map((m) => `${lineBreak && `${lineBreak}  `}${m}`).join('')}${lineBreak}</input>` };
 }
 
 type SourceRead = Extract<CalculationViewRead, { kind: 'source' }>;

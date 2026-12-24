@@ -91,6 +91,8 @@ export interface WrittenName extends SiteRange {
   edit(length: number, next: NewName): SiteEdit;
   /** The name alone, when `edit` writes more than the name: an OData entity set keeps its name with `as`. */
   readonly plain?: WrittenName;
+  /** `edit` adds an element to the one at `at`: the elements of several names are added in one edit. */
+  readonly addition?: { readonly at: number; element(next: NewName): string; edit(elements: readonly string[]): SiteEdit };
 }
 
 /** `<name> =>` of a call. */

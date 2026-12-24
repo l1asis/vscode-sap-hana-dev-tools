@@ -79,11 +79,11 @@ export class Workspace {
     return references.rename(target, files, name);
   }
 
-  /** The message of the OData services whose property the rename at `cursor` to `name` changes, if any. */
+  /** The messages of the OData services whose properties the rename at `cursor` to `name` changes, one per line, if any. */
   property(cursor: string, name: string): string | undefined {
     const references = new ObjectReferences(this.index);
     const { target, files } = this.read(references, cursor, name);
-    return target.type === 'column' ? references.columns.propertyNote(target, files, name) : undefined;
+    return target.type === 'column' ? references.columns.propertyNotes(target, files, name).join('\n') || undefined : undefined;
   }
 
   /** The message of the files that the rename at `cursor` does not read but that write the column's name, if any. */

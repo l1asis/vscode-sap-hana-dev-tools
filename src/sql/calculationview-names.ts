@@ -16,7 +16,7 @@ import {
   type CalculationViewModel,
   type CalculationViewNode,
 } from '../analyzer/calculationview-model';
-import { addMapping } from '../analyzer/calculationview-sources';
+import { addMapping, addMappings, mappingText } from '../analyzer/calculationview-sources';
 import { sourceOf } from '../analyzer/schema-calculationview';
 import { normalizeNamePart, type ObjectReference } from '../analyzer/schema-index';
 import { codeTokens } from '../analyzer/schema-tokens';
@@ -251,7 +251,8 @@ class NameReader {
     if (!SAME_NAME_NODES.has(node.type) || node.inputs.length !== 1) return;
     if (input.element.children.some((m) => m.tagName === 'mapping' && m.attrMap.get('target')?.value === name)) return;
     const edit = (_: number, next: NewName): SiteEdit => addMapping(this.text, input.element, name, next.name);
-    this.add({ name, written: { ...written, edit } }, this.inputOwners(input), { unmapped: { node, input } });
+    const addition = { at: input.element.start, element: (next: NewName) => mappingText(name, next.name), edit: (mappings: readonly string[]) => addMappings(this.text, input.element, mappings) };
+    this.add({ name, written: { ...written, edit, addition } }, this.inputOwners(input), { unmapped: { node, input } });
   }
 
   // ---- the semantics node, the variables, the cubes ------------------------------------------------------------------
